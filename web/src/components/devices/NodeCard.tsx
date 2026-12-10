@@ -5,6 +5,7 @@ import { NodeIcon, type NodeIconStatus } from "../ade/NodeIcon";
 import {
   foldNodeStatus,
   formatGiB,
+  isHarnessTripped,
   isLocalNode,
   meterFillRatio,
   nodeHasCapability,
@@ -84,7 +85,7 @@ export function NodeCard({ node, systemInfo, onOpen }: NodeCardProps) {
   const cpuSeries = online ? series.map((p) => p.cpu_usage) : [];
   const memSeries = online ? series.map((p) => p.mem_ratio) : [];
 
-  const unhealthyHarnesses = (node.harness_health ?? []).filter((h) => h.state && h.state !== "healthy");
+  const unhealthyHarnesses = (node.harness_health ?? []).filter((h) => isHarnessTripped(h.state));
   const healthById = new Map((node.harness_health ?? []).map((h) => [h.harness_instance_id, h]));
   const descById = new Map((node.harness_descriptors ?? []).map((d) => [d.id, d]));
   const harnesses = node.harness_instances ?? [];
@@ -92,7 +93,7 @@ export function NodeCard({ node, systemInfo, onOpen }: NodeCardProps) {
     .map((id) => {
       const label = harnessDisplayName(id, descById.get(id)?.kind);
       const hh = healthById.get(id);
-      return hh && hh.state !== "healthy" ? `${label}(限流)` : label;
+      return hh && isHarnessTripped(hh.state) ? `${label}(限流)` : label;
     })
     .join(" · ");
 

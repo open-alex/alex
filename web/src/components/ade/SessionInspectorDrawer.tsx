@@ -34,7 +34,7 @@ interface SessionInspectorDrawerProps {
   transcript: string;
   onReloadTranscript: (runId: string) => void;
   onRollback: (runId: string, ref: string) => Promise<void>;
-  onPrepareMerge: (targetBranch: string, upstreamIntent: string) => Promise<void>;
+  onPrepareMerge: (targetBranch: string, upstreamIntent: string, push: boolean) => Promise<void>;
   onRequestDesignConfirm: (title: string, summary: string) => Promise<void>;
   onCompleteMatter: (summary: string) => Promise<void>;
   onUpdatePack: (patch: UpdateContextPackRequest) => Promise<void>;

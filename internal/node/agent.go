@@ -605,7 +605,7 @@ func (a *Agent) handleStartRun(ctx, nodeCtx context.Context, traceparent string,
 		extraWritePaths = prep.ExtraWritePaths
 		ephemeralWorktrees = prep.Ephemeral
 		releaseWorkspace = prep.Release
-	} else if cmd.RepoDir != "" {
+	} else if cmd.RepoDir != "" && !strings.HasPrefix(cmd.RepoDir, "managed:") && !strings.HasPrefix(cmd.RepoDir, "worktree:") {
 		if a.worktrees == nil {
 			a.releaseActiveSlot(cmd.RunId)
 			if delErr := a.journal.DeleteRun(ctx, cmd.RunId); delErr != nil {

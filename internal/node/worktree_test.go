@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/node"
 )
 
@@ -171,5 +172,104 @@ func TestWorktreeMergeBranchCleansUpWorktreeAndTempBranch(t *testing.T) {
 	}
 	if out, err := exec.CommandContext(ctx, "git", "-C", repo, "rev-parse", "--verify", "refs/heads/alex/matter-merge-clean").CombinedOutput(); err == nil {
 		t.Fatalf("expected temporary alex/* branch to be deleted after merge, still exists: %s", string(out))
+	}
+}
+
+func TestWorktreeManagedBareMirrorRebaseAndMergePush(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	tmp := t.TempDir()
+
+	// 1. Create a bare upstream "origin" repository seeded with an initial commit on main.
+	originBare := filepath.Join(tmp, "origin.git")
+	seedWork := filepath.Join(tmp, "seed")
+	run := func(dir string, args ...string) string {
+		t.Helper()
+		cmd := exec.CommandContext(ctx, "git", args...)
+		if dir != "" {
+			cmd.Dir = dir
+		}
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v (dir=%s): %v (%s)", args, dir, err, string(out))
+		}
+		return strings.TrimSpace(string(out))
+	}
+	run("", "init", "--bare", "-b", "main", originBare)
+	run("", "clone", originBare, seedWork)
+	run(seedWork, "config", "user.name", "Alex Test")
+	run(seedWork, "config", "user.email", "alex@example.com")
+	if err := os.WriteFile(filepath.Join(seedWork, "base.txt"), []byte("v1\n"), 0o600); err != nil {
+		t.Fatalf("write base: %v", err)
+	}
+	run(seedWork, "add", "base.txt")
+	run(seedWork, "commit", "-m", "init")
+	run(seedWork, "push", "-u", "origin", "main")
+
+	// 2. Create an Alex-managed bare mirror via RepoManager + a writable worktree for matter-1.
+	reposDir := filepath.Join(tmp, "repos")
+	wsDir := filepath.Join(tmp, "workspaces")
+	rm := node.NewRepoManager(tmp, reposDir, wsDir, 0)
+	prep, err := rm.PrepareRunWorkspace(ctx, node.PrepareWorkspaceRequest{
+		TenantID:  "default",
+		UserID:    "owner",
+		SpaceSlug: "work",
+		ScopeID:   "matter-managed-1",
+		Mounts: []domain.MountedRepoSpec{
+			{
+				RepositoryID:  "repo-1",
+				Slug:          "alex",
+				Alias:         "alex",
+				VCSType:       string(domain.RepoVCSGit),
+				MountMode:     domain.RepoMountManaged,
+				RemoteURL:     "file://" + originBare,
+				DefaultBranch: "main",
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("PrepareRunWorkspace: %v", err)
+	}
+	defer prep.Release()
+
+	// Make a feature commit inside the managed worktree.
+	run(prep.WorktreePath, "config", "user.name", "Alex Test")
+	run(prep.WorktreePath, "config", "user.email", "alex@example.com")
+	if err := os.WriteFile(filepath.Join(prep.WorktreePath, "feature.txt"), []byte("new feature\n"), 0o600); err != nil {
+		t.Fatalf("write feature: %v", err)
+	}
+	run(prep.WorktreePath, "add", "feature.txt")
+	run(prep.WorktreePath, "commit", "-m", "feat: add feature")
+
+	// Advance upstream origin/main with a non-conflicting commit so AutoRebase must fetch & rebase onto origin/main.
+	if err := os.WriteFile(filepath.Join(seedWork, "upstream.txt"), []byte("upstream\n"), 0o600); err != nil {
+		t.Fatalf("write upstream: %v", err)
+	}
+	run(seedWork, "add", "upstream.txt")
+	run(seedWork, "commit", "-m", "chore: upstream advance")
+	upstreamSHA := run(seedWork, "rev-parse", "HEAD")
+	run(seedWork, "push", "origin", "main")
+
+	// 3. AutoRebase must fetch origin/main and cleanly rebase the managed worktree onto upstreamSHA.
+	wm := node.NewWorktreeManager(wsDir, "default")
+	reb, err := wm.AutoRebase(ctx, prep.WorktreePath, "main", false)
+	if err != nil || !reb.Clean {
+		t.Fatalf("AutoRebase on managed mirror failed: res=%+v err=%v", reb, err)
+	}
+	if _, ancErr := exec.CommandContext(ctx, "git", "-C", prep.WorktreePath, "merge-base", "--is-ancestor", upstreamSHA, reb.HeadSHA).CombinedOutput(); ancErr != nil {
+		t.Fatalf("expected rebased HEAD %s to include upstream %s: %v", reb.HeadSHA, upstreamSHA, ancErr)
+	}
+
+	// 4. MergeBranch with virtual key "managed:work/alex" and push=true must update the bare mirror AND push to origin!
+	mRes, err := wm.MergeBranch(ctx, "managed:work/alex", prep.WorktreePath, "main", reb.HeadSHA, true)
+	if err != nil {
+		t.Fatalf("MergeBranch on managed bare mirror: %v", err)
+	}
+	if !mRes.Pushed || mRes.MergedSHA != reb.HeadSHA {
+		t.Fatalf("unexpected MergeResult: %+v", mRes)
+	}
+	originMain := run(originBare, "rev-parse", "refs/heads/main")
+	if originMain != reb.HeadSHA {
+		t.Fatalf("expected origin main=%s after push, got %s", reb.HeadSHA, originMain)
 	}
 }

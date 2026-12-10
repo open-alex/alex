@@ -628,12 +628,13 @@ export default function ThreadView({
     }
   };
 
-  const handlePrepareMerge = async (targetBranch: string, upstreamIntent: string) => {
+  const handlePrepareMerge = async (targetBranch: string, upstreamIntent: string, push: boolean) => {
     if (!matter) return;
     try {
       const res = await api.mergeMatter(matter.id, {
         target_branch: targetBranch,
         upstream_intent: upstreamIntent || undefined,
+        push,
       });
       onNotify("info", `合并状态：${res.status}`);
       if (res.status === "gate_open") setInspectorOpen(false);

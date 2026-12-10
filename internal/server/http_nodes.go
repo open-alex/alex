@@ -118,19 +118,31 @@ func (s *Server) handleUpdateNode(w http.ResponseWriter, r *http.Request, scope 
 		if h.NodeID != nodeID {
 			continue
 		}
-		qp := h.QuotaPool
-		lr := h.LastReason
-		ua := h.UpdatedAt
-		hh = append(hh, openapi.HarnessHealthDTO{
-			HarnessInstanceId: h.HarnessInstanceID,
-			QuotaPool:         &qp,
-			State:             string(h.State),
-			CooldownUntil:     h.CooldownUntil,
-			LastReason:        &lr,
-			UpdatedAt:         &ua,
-		})
+		hh = append(hh, buildHarnessHealthDTO(h, now))
 	}
 	writeJSON(w, http.StatusOK, s.buildNodeDTO(updated, hh, revokedIDs[nodeID]))
+}
+
+func buildHarnessHealthDTO(h domain.HarnessHealth, now time.Time) openapi.HarnessHealthDTO {
+	qp := h.QuotaPool
+	lr := h.LastReason
+	ua := h.UpdatedAt
+	state := h.State
+	cooldown := h.CooldownUntil
+	if (state == domain.CircuitStateRateLimited || state == domain.CircuitStateQuotaExhausted) &&
+		cooldown != nil && !now.Before(*cooldown) {
+		state = domain.CircuitStateHalfOpen
+		cooldown = nil
+		lr = "cooldown expired; ready for probe"
+	}
+	return openapi.HarnessHealthDTO{
+		HarnessInstanceId: h.HarnessInstanceID,
+		QuotaPool:         &qp,
+		State:             string(state),
+		CooldownUntil:     cooldown,
+		LastReason:        &lr,
+		UpdatedAt:         &ua,
+	}
 }
 
 func (s *Server) handleListNodes(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
@@ -149,19 +161,10 @@ func (s *Server) handleListNodes(w http.ResponseWriter, r *http.Request, scope d
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	now := time.Now().UTC()
 	healthByNode := make(map[string][]openapi.HarnessHealthDTO, len(nodes))
 	for _, h := range healthAll {
-		qp := h.QuotaPool
-		lr := h.LastReason
-		ua := h.UpdatedAt
-		healthByNode[h.NodeID] = append(healthByNode[h.NodeID], openapi.HarnessHealthDTO{
-			HarnessInstanceId: h.HarnessInstanceID,
-			QuotaPool:         &qp,
-			State:             string(h.State),
-			CooldownUntil:     h.CooldownUntil,
-			LastReason:        &lr,
-			UpdatedAt:         &ua,
-		})
+		healthByNode[h.NodeID] = append(healthByNode[h.NodeID], buildHarnessHealthDTO(h, now))
 	}
 	out := make([]openapi.NodeDTO, 0, len(nodes))
 	for _, n := range nodes {

@@ -3018,6 +3018,9 @@ components:
       properties:
         target_branch: { type: string }
         upstream_intent: { type: string }
+        push:
+          type: boolean
+          description: Push merged target branch to origin after approval (defaults to true for managed mirrors, false for local attached repos).
         fallback_harnesses:
           type: array
           items: { type: string }

@@ -2268,6 +2268,8 @@ export interface components {
         MergeMatterRequest: {
             target_branch: string;
             upstream_intent?: string;
+            /** @description Push merged target branch to origin after approval (defaults to true for managed mirrors, false for local attached repos). */
+            push?: boolean;
             fallback_harnesses?: string[];
         };
         MergeMatterResponse: {

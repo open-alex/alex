@@ -2043,8 +2043,11 @@ type MatterDetailResponse struct {
 // MergeMatterRequest defines model for MergeMatterRequest.
 type MergeMatterRequest struct {
 	FallbackHarnesses *[]string `json:"fallback_harnesses,omitempty"`
-	TargetBranch      string    `json:"target_branch"`
-	UpstreamIntent    *string   `json:"upstream_intent,omitempty"`
+
+	// Push Push merged target branch to origin after approval (defaults to true for managed mirrors, false for local attached repos).
+	Push           *bool   `json:"push,omitempty"`
+	TargetBranch   string  `json:"target_branch"`
+	UpstreamIntent *string `json:"upstream_intent,omitempty"`
 }
 
 // MergeMatterResponse defines model for MergeMatterResponse.

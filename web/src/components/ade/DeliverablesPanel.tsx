@@ -15,7 +15,7 @@ import { ValuePill } from "../beautifui/ValuePill";
 interface DeliverablesPanelProps {
   matter: MatterDTO;
   runs: RunDTO[];
-  onPrepareMerge: (targetBranch: string, upstreamIntent: string) => Promise<void>;
+  onPrepareMerge: (targetBranch: string, upstreamIntent: string, push: boolean) => Promise<void>;
   onRequestDesignConfirm: (title: string, summary: string) => Promise<void>;
   onCompleteMatter: (summary: string) => Promise<void>;
 }
@@ -28,8 +28,10 @@ export function DeliverablesPanel({
   onCompleteMatter,
 }: DeliverablesPanelProps) {
   const latestWorktreeRun = [...runs].reverse().find((r) => r.worktree_path || r.repo_dir);
+  const isManagedRepo = Boolean(latestWorktreeRun?.repo_dir?.startsWith("managed:"));
   const [targetBranch, setTargetBranch] = useState(latestWorktreeRun?.base_ref || "main");
   const [upstreamIntent, setUpstreamIntent] = useState("");
+  const [pushAfterMerge, setPushAfterMerge] = useState(isManagedRepo);
   const [showSignoff, setShowSignoff] = useState(false);
   const [designTitle, setDesignTitle] = useState(matter.title);
   const [designSummary, setDesignSummary] = useState(matter.context_pack?.intent ?? "");
@@ -45,7 +47,7 @@ export function DeliverablesPanel({
   const runMerge = async () => {
     setBusy("merge");
     try {
-      await onPrepareMerge(targetBranch.trim() || "main", upstreamIntent.trim());
+      await onPrepareMerge(targetBranch.trim() || "main", upstreamIntent.trim(), pushAfterMerge);
     } finally {
       setBusy(null);
     }
@@ -181,6 +183,17 @@ export function DeliverablesPanel({
                   placeholder="Optional upstream intent for conflict resolution…"
                   className="ade-input text-[12px]"
                 />
+                <label className="flex cursor-pointer items-center gap-2 text-[12px] text-ink-2 select-none">
+                  <input
+                    type="checkbox"
+                    checked={pushAfterMerge}
+                    onChange={(e) => setPushAfterMerge(e.target.checked)}
+                    className="size-3.5 rounded accent-[var(--accent)]"
+                  />
+                  <span>
+                    合并批准后推送到远端（<code className="font-mono text-[11px]">git push</code>）
+                  </span>
+                </label>
                 <Button
                   variant="accent"
                   size="sm"

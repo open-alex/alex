@@ -467,6 +467,7 @@ func (s *Server) handleMergeMatter(w http.ResponseWriter, r *http.Request, scope
 	}
 	in := engine.MergeInput{
 		TargetBranch: req.TargetBranch,
+		Push:         req.Push,
 	}
 	if req.UpstreamIntent != nil {
 		in.UpstreamIntent = *req.UpstreamIntent

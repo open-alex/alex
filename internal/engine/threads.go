@@ -586,6 +586,17 @@ func (s *Service) dispatchThreadTurnNow(
 		fallbacks = s.defaultFallbacksExcluding(in.HarnessInstanceID)
 	}
 
+	runMounts, runRemotes := topoPlan.resolveRunMounts(schedRes.Chosen.ID, in.BaseRef)
+	effectiveRepoDir := in.RepoDir
+	effectiveBaseRef := in.BaseRef
+	if effectiveRepoDir == "" {
+		if key, defBase := primaryMountRepoKey(topoPlan.spaceSlug, runMounts); key != "" {
+			effectiveRepoDir = key
+			if effectiveBaseRef == "" {
+				effectiveBaseRef = defBase
+			}
+		}
+	}
 	corr := obs.GetCorrelation(ctx)
 	turnID := domain.NewID()
 	runID := domain.NewID()
@@ -602,8 +613,8 @@ func (s *Service) dispatchThreadTurnNow(
 		State:             domain.RunStateQueued,
 		ParkedSessionID:   nativeSessionID,
 		Workdir:           in.Workdir,
-		RepoDir:           in.RepoDir,
-		BaseRef:           in.BaseRef,
+		RepoDir:           effectiveRepoDir,
+		BaseRef:           effectiveBaseRef,
 		ReadOnly:          in.ReadOnly,
 		FallbackHarnesses: fallbacks,
 		TraceID:           corr.TraceID,
@@ -628,8 +639,8 @@ func (s *Service) dispatchThreadTurnNow(
 		RepoDir:               run.RepoDir,
 		SpaceSlug:             topoPlan.spaceSlug,
 		ProjectSlug:           topoPlan.projectSlug,
-		RepoMounts:            topoMounts(topoPlan, run.NodeID, run.BaseRef),
-		RemoteRepos:           topoRemotes(topoPlan, run.NodeID, run.BaseRef),
+		RepoMounts:            runMounts,
+		RemoteRepos:           runRemotes,
 		RepoAccessMode:        topoPlan.repoAccessMode,
 		BaseRef:               run.BaseRef,
 		ParkedSessionID:       run.ParkedSessionID,
@@ -859,16 +870,6 @@ func mergeInboxItems(items []domain.ThreadInboxItem) (SendThreadTurnInput, strin
 	merged := strings.TrimSpace(b.String())
 	in.Prompt = merged
 	return in, merged, ids
-}
-
-func topoMounts(p topologySchedulePlan, nodeID, baseRef string) []domain.MountedRepoSpec {
-	m, _ := p.resolveRunMounts(nodeID, baseRef)
-	return m
-}
-
-func topoRemotes(p topologySchedulePlan, nodeID, baseRef string) []domain.RemoteRepoHint {
-	_, r := p.resolveRunMounts(nodeID, baseRef)
-	return r
 }
 
 func (s *Service) scheduleForThread(

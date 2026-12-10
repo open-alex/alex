@@ -17,6 +17,7 @@ type fakeSupervisorStore struct {
 	activeRuns  []domain.Run
 	deadLetters int64
 	nodes       []domain.Node
+	health      []domain.HarnessHealth
 	events      []domain.Event
 }
 
@@ -149,11 +150,24 @@ func (f *fakeSupervisorStore) UpdateNodeCapacityTotals(context.Context, domain.A
 func (f *fakeSupervisorStore) UpdateNodeCachedRepos(context.Context, domain.AuthScope, string, []string, time.Time) error {
 	return nil
 }
-func (f *fakeSupervisorStore) UpsertHarnessHealth(context.Context, domain.AuthScope, domain.HarnessHealth) error {
+func (f *fakeSupervisorStore) UpsertHarnessHealth(_ context.Context, _ domain.AuthScope, h domain.HarnessHealth) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for i := range f.health {
+		if f.health[i].NodeID == h.NodeID && f.health[i].HarnessInstanceID == h.HarnessInstanceID {
+			f.health[i] = h
+			return nil
+		}
+	}
+	f.health = append(f.health, h)
 	return nil
 }
-func (f *fakeSupervisorStore) ListHarnessHealth(context.Context, domain.AuthScope) ([]domain.HarnessHealth, error) {
-	return nil, nil
+func (f *fakeSupervisorStore) ListHarnessHealth(_ context.Context, _ domain.AuthScope) ([]domain.HarnessHealth, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make([]domain.HarnessHealth, len(f.health))
+	copy(out, f.health)
+	return out, nil
 }
 
 // OutboxTimerRepo subset.
@@ -285,4 +299,47 @@ func TestSupervisorWatchdogWithSynctest(t *testing.T) {
 			t.Fatalf("expected watchdog events re-emitted after cooldown, got %d", evCount)
 		}
 	})
+}
+
+func TestSupervisorAdvancesExpiredCircuitBreakers(t *testing.T) {
+	t.Parallel()
+	now := time.Now().UTC()
+	past := now.Add(-5 * time.Minute)
+	future := now.Add(10 * time.Minute)
+
+	st := &fakeSupervisorStore{
+		health: []domain.HarnessHealth{
+			{
+				TenantID:          domain.DefaultTenantID,
+				NodeID:            "n1",
+				HarnessInstanceID: "claude-code",
+				State:             domain.CircuitStateRateLimited,
+				CooldownUntil:     &past,
+				LastReason:        "503 upstream",
+			},
+			{
+				TenantID:          domain.DefaultTenantID,
+				NodeID:            "n1",
+				HarnessInstanceID: "codex",
+				State:             domain.CircuitStateQuotaExhausted,
+				CooldownUntil:     &future,
+				LastReason:        "quota exhausted",
+			},
+		},
+	}
+	sup := reactor.NewSupervisor(st, nil, obs.NewMetrics(), reactor.SupervisorConfig{})
+	if err := sup.CheckOnce(context.Background(), domain.DefaultAuthScope()); err != nil {
+		t.Fatalf("CheckOnce: %v", err)
+	}
+	got, _ := st.ListHarnessHealth(context.Background(), domain.DefaultAuthScope())
+	byID := make(map[string]domain.HarnessHealth, len(got))
+	for _, h := range got {
+		byID[h.HarnessInstanceID] = h
+	}
+	if byID["claude-code"].State != domain.CircuitStateHalfOpen || byID["claude-code"].CooldownUntil != nil {
+		t.Fatalf("expected expired rate_limited -> half_open with nil cooldown, got %+v", byID["claude-code"])
+	}
+	if byID["codex"].State != domain.CircuitStateQuotaExhausted {
+		t.Fatalf("expected unexpired quota_exhausted unchanged, got %+v", byID["codex"])
+	}
 }

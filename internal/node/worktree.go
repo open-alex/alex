@@ -291,20 +291,39 @@ func (m *WorktreeManager) AutoRebase(ctx context.Context, worktreeDir, targetRef
 		return RebaseResult{}, fmt.Errorf("worktree.rebase: %w", err)
 	}
 	// Best-effort fetch when an origin remote exists (no-op on local-only repos).
+	fetchedOrigin := false
 	if !strings.Contains(targetRef, "/") {
 		if _, remoteErr := runGit(ctx, "-C", worktreeDir, "remote", "get-url", "origin"); remoteErr == nil {
 			if _, fetchErr := runGit(ctx, "-C", worktreeDir, "fetch", "--quiet", "origin", "--", targetRef); fetchErr != nil {
 				obs.Logger(ctx).Debug("git fetch origin skipped", "ref", targetRef, "err", fetchErr)
+			} else {
+				fetchedOrigin = true
 			}
 		}
 	}
 	// Resolve targetRef via --end-of-options to a verified 40-char commit SHA before calling
 	// `git rebase`, making flag injection (such as `--exec=...`) structurally impossible.
-	resolvedSHA, err := runGit(ctx, "-C", worktreeDir, "rev-parse", "--verify", "--end-of-options", targetRef+"^{commit}")
-	if err != nil {
-		return RebaseResult{}, fmt.Errorf("worktree.rebase.resolve(%s): %w", targetRef, err)
+	// On bare mirrors (and when origin/targetRef was freshly fetched and is at or ahead of local),
+	// prefer refs/remotes/origin/<targetRef> so rebases track upstream rather than a stale local ref.
+	var resolvedSHA string
+	if fetchedOrigin && !strings.Contains(targetRef, "/") {
+		if remoteOut, rErr := runGit(ctx, "-C", worktreeDir, "rev-parse", "--verify", "--end-of-options", "refs/remotes/origin/"+targetRef+"^{commit}"); rErr == nil {
+			remoteSHA := strings.TrimSpace(remoteOut)
+			localOut, lErr := runGit(ctx, "-C", worktreeDir, "rev-parse", "--verify", "--end-of-options", "refs/heads/"+targetRef+"^{commit}")
+			if lErr != nil {
+				resolvedSHA = remoteSHA
+			} else if _, ancErr := runGit(ctx, "-C", worktreeDir, "merge-base", "--is-ancestor", strings.TrimSpace(localOut), remoteSHA); ancErr == nil {
+				resolvedSHA = remoteSHA
+			}
+		}
 	}
-	resolvedSHA = strings.TrimSpace(resolvedSHA)
+	if resolvedSHA == "" {
+		out, rErr := runGit(ctx, "-C", worktreeDir, "rev-parse", "--verify", "--end-of-options", targetRef+"^{commit}")
+		if rErr != nil {
+			return RebaseResult{}, fmt.Errorf("worktree.rebase.resolve(%s): %w", targetRef, rErr)
+		}
+		resolvedSHA = strings.TrimSpace(out)
+	}
 	if !gitSHAPattern.MatchString(resolvedSHA) {
 		return RebaseResult{}, fmt.Errorf("worktree.rebase: unexpected commit hash %q", resolvedSHA)
 	}
@@ -347,8 +366,34 @@ type MergeResult struct {
 	Cleaned      bool   `json:"cleaned"`
 }
 
+// resolveMergeRepoDir returns the canonical repository path and whether it is a bare mirror.
+// When repoDir is empty or a logical Hub key ("managed:..." / "worktree:..."), it resolves
+// the actual backing git repository directly from worktreeDir via `git rev-parse --git-common-dir`.
+func resolveMergeRepoDir(ctx context.Context, repoDir, worktreeDir string) (absRepo string, isBare bool, err error) {
+	trimmed := strings.TrimSpace(repoDir)
+	if trimmed == "" || strings.HasPrefix(trimmed, "managed:") || strings.HasPrefix(trimmed, "worktree:") {
+		commonOut, cErr := runGit(ctx, "-C", worktreeDir, "rev-parse", "--path-format=absolute", "--git-common-dir")
+		if cErr != nil {
+			return "", false, fmt.Errorf("worktree.merge.common_dir: %w (%s)", cErr, strings.TrimSpace(commonOut))
+		}
+		commonDir := filepath.Clean(strings.TrimSpace(commonOut))
+		bareOut, bErr := runGit(ctx, "-C", commonDir, "rev-parse", "--is-bare-repository")
+		if bErr == nil && strings.TrimSpace(bareOut) == "true" {
+			return commonDir, true, nil
+		}
+		return filepath.Dir(commonDir), false, nil
+	}
+	absRepo, err = filepath.Abs(trimmed)
+	if err != nil {
+		return "", false, fmt.Errorf("worktree.merge.repo_abs: %w", err)
+	}
+	bareOut, bErr := runGit(ctx, "-C", absRepo, "rev-parse", "--is-bare-repository")
+	return absRepo, bErr == nil && strings.TrimSpace(bareOut) == "true", nil
+}
+
 // MergeBranch atomically merges the worktree's verified HEAD commit onto targetRef in repoDir
 // (requiring fast-forward after rebase) and optionally pushes to origin.
+// Supports both normal local repositories and Alex-managed bare mirrors.
 func (m *WorktreeManager) MergeBranch(ctx context.Context, repoDir, worktreeDir, targetRef, expectedHeadSHA string, push bool) (MergeResult, error) {
 	worktreeDir, err := m.validateWorktreePath(worktreeDir)
 	if err != nil {
@@ -357,9 +402,9 @@ func (m *WorktreeManager) MergeBranch(ctx context.Context, repoDir, worktreeDir,
 	if err := validateGitRef(targetRef); err != nil {
 		return MergeResult{}, fmt.Errorf("worktree.merge: %w", err)
 	}
-	absRepo, err := filepath.Abs(repoDir)
+	absRepo, isBare, err := resolveMergeRepoDir(ctx, repoDir, worktreeDir)
 	if err != nil {
-		return MergeResult{}, fmt.Errorf("worktree.merge.repo_abs: %w", err)
+		return MergeResult{}, err
 	}
 	headOut, err := runGit(ctx, "-C", worktreeDir, "rev-parse", "HEAD")
 	if err != nil {
@@ -373,11 +418,19 @@ func (m *WorktreeManager) MergeBranch(ctx context.Context, repoDir, worktreeDir,
 		return MergeResult{}, fmt.Errorf("worktree.merge: HEAD %s does not match approved head_sha %s: %w", headSHA, expectedHeadSHA, domain.ErrConflict)
 	}
 
-	targetSHAOut, err := runGit(ctx, "-C", absRepo, "rev-parse", "--verify", "--end-of-options", "refs/heads/"+targetRef+"^{commit}")
-	if err != nil {
-		return MergeResult{}, fmt.Errorf("worktree.merge.target(%s): %w", targetRef, err)
+	var targetSHA string
+	if isBare {
+		if out, rErr := runGit(ctx, "-C", absRepo, "rev-parse", "--verify", "--end-of-options", "refs/remotes/origin/"+targetRef+"^{commit}"); rErr == nil {
+			targetSHA = strings.TrimSpace(out)
+		}
 	}
-	targetSHA := strings.TrimSpace(targetSHAOut)
+	if targetSHA == "" {
+		targetSHAOut, rErr := runGit(ctx, "-C", absRepo, "rev-parse", "--verify", "--end-of-options", "refs/heads/"+targetRef+"^{commit}")
+		if rErr != nil {
+			return MergeResult{}, fmt.Errorf("worktree.merge.target(%s): %w", targetRef, rErr)
+		}
+		targetSHA = strings.TrimSpace(targetSHAOut)
+	}
 
 	// Verify targetSHA is an ancestor of headSHA (clean fast-forward merge).
 	if _, ancErr := runGit(ctx, "-C", absRepo, "merge-base", "--is-ancestor", targetSHA, headSHA); ancErr != nil {
@@ -391,23 +444,34 @@ func (m *WorktreeManager) MergeBranch(ctx context.Context, repoDir, worktreeDir,
 		wtBranch = strings.TrimSpace(bOut)
 	}
 
-	// If repoDir currently has targetRef checked out, use `git merge --ff-only`; otherwise
-	// atomically advance refs/heads/<targetRef> with compare-and-swap update-ref.
-	curBranch, curErr := runGit(ctx, "-C", absRepo, "symbolic-ref", "--short", "HEAD")
-	if curErr == nil && strings.TrimSpace(curBranch) == targetRef {
-		if out, mErr := runGit(ctx, "-C", absRepo, "merge", "--ff-only", headSHA); mErr != nil {
-			return MergeResult{}, fmt.Errorf("worktree.merge.ff_only: %w (%s)", mErr, out)
+	// Advance targetRef: bare mirrors MUST use update-ref (git merge requires a working tree);
+	// non-bare repos with targetRef checked out use `git merge --ff-only`, otherwise CAS update-ref.
+	if isBare {
+		if out, uErr := runGit(ctx, "-C", absRepo, "update-ref", "refs/heads/"+targetRef, headSHA); uErr != nil {
+			return MergeResult{}, fmt.Errorf("worktree.merge.update_ref_bare: %w (%s)", uErr, out)
 		}
 	} else {
-		if out, uErr := runGit(ctx, "-C", absRepo, "update-ref", "refs/heads/"+targetRef, headSHA, targetSHA); uErr != nil {
-			return MergeResult{}, fmt.Errorf("worktree.merge.update_ref: %w (%s)", uErr, out)
+		curBranch, curErr := runGit(ctx, "-C", absRepo, "symbolic-ref", "--short", "HEAD")
+		if curErr == nil && strings.TrimSpace(curBranch) == targetRef {
+			if out, mErr := runGit(ctx, "-C", absRepo, "merge", "--ff-only", headSHA); mErr != nil {
+				return MergeResult{}, fmt.Errorf("worktree.merge.ff_only: %w (%s)", mErr, out)
+			}
+		} else {
+			if out, uErr := runGit(ctx, "-C", absRepo, "update-ref", "refs/heads/"+targetRef, headSHA, targetSHA); uErr != nil {
+				return MergeResult{}, fmt.Errorf("worktree.merge.update_ref: %w (%s)", uErr, out)
+			}
 		}
 	}
 
 	pushed := false
 	if push {
-		if out, pErr := runGit(ctx, "-C", absRepo, "push", "origin", "refs/heads/"+targetRef); pErr != nil {
+		if out, pErr := runGit(ctx, "-C", absRepo, "push", "origin", headSHA+":refs/heads/"+targetRef); pErr != nil {
 			return MergeResult{}, fmt.Errorf("worktree.merge.push: %w (%s)", pErr, out)
+		}
+		if isBare {
+			if out, refErr := runGit(ctx, "-C", absRepo, "update-ref", "refs/remotes/origin/"+targetRef, headSHA); refErr != nil {
+				obs.Logger(ctx).Warn("update bare origin ref after push failed", "ref", targetRef, "err", refErr, "out", strings.TrimSpace(out))
+			}
 		}
 		pushed = true
 	}

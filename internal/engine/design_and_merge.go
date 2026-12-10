@@ -270,7 +270,31 @@ func CheckBudget(matter domain.Matter, runCostUSD, dailySpentUSD float64, limits
 type MergeInput struct {
 	TargetBranch      string
 	UpstreamIntent    string
+	Push              *bool
 	FallbackHarnesses []string
+}
+
+// primaryMountRepoKey derives a stable merge-queue repository key and default base ref
+// for a single Git repository mount (attached local path or managed bare-mirror key).
+func primaryMountRepoKey(spaceSlug string, mounts []domain.MountedRepoSpec) (repoDir, baseRef string) {
+	if len(mounts) != 1 || mounts[0].VCSType == string(domain.RepoVCSDirectory) {
+		return "", ""
+	}
+	m := mounts[0]
+	baseRef = strings.TrimSpace(m.BaseRef)
+	if baseRef == "" {
+		baseRef = strings.TrimSpace(m.DefaultBranch)
+	}
+	if m.MountMode == domain.RepoMountAttached && strings.TrimSpace(m.LocalPath) != "" {
+		return strings.TrimSpace(m.LocalPath), baseRef
+	}
+	if strings.TrimSpace(spaceSlug) != "" && strings.TrimSpace(m.Slug) != "" {
+		return "managed:" + strings.TrimSpace(spaceSlug) + "/" + strings.TrimSpace(m.Slug), baseRef
+	}
+	if strings.TrimSpace(m.RepositoryID) != "" {
+		return "managed:" + strings.TrimSpace(m.RepositoryID), baseRef
+	}
+	return "", baseRef
 }
 
 // MergeOutcome reports whether a merge request was queued, opened a code_merge Gate, or spawned a conflict resolver Run.
@@ -302,9 +326,18 @@ func (s *Service) RequestMerge(ctx context.Context, scope domain.AuthScope, matt
 		return MergeOutcome{}, err
 	}
 
+	repoKey := strings.TrimSpace(sourceRun.RepoDir)
+	if repoKey == "" {
+		repoKey = "worktree:" + sourceRun.WorktreePath
+	}
+	pushAfterMerge := strings.HasPrefix(repoKey, "managed:")
+	if in.Push != nil {
+		pushAfterMerge = *in.Push
+	}
+
 	now := s.now()
 	acquired, pos, entry, err := s.store.MergeQueue().EnqueueOrAcquire(ctx, scope, domain.MergeQueueEntry{
-		RepoDir:        sourceRun.RepoDir,
+		RepoDir:        repoKey,
 		TargetBranch:   in.TargetBranch,
 		MatterID:       matterID,
 		NodeID:         sourceRun.NodeID,
@@ -324,7 +357,7 @@ func (s *Service) RequestMerge(ctx context.Context, scope domain.AuthScope, matt
 			Kind:       "decision.merge.queued",
 			MatterID:   matter.ID,
 			TraceID:    obs.GetCorrelation(ctx).TraceID,
-			Summary:    fmt.Sprintf("Merge queued at position %d for %s (%s)", pos, sourceRun.RepoDir, in.TargetBranch),
+			Summary:    fmt.Sprintf("Merge queued at position %d for %s (%s)", pos, repoKey, in.TargetBranch),
 			OccurredAt: now,
 		}); evErr != nil {
 			obs.Logger(ctx).Warn("append merge queued event failed", "err", evErr)
@@ -332,7 +365,7 @@ func (s *Service) RequestMerge(ctx context.Context, scope domain.AuthScope, matt
 		return MergeOutcome{Status: "queued", QueuePosition: pos}, nil
 	}
 
-	return s.runRebaseForMergeEntry(ctx, scope, matter, sourceRun, entry, in.FallbackHarnesses)
+	return s.runRebaseForMergeEntry(ctx, scope, matter, sourceRun, entry, in.FallbackHarnesses, pushAfterMerge)
 }
 
 func (s *Service) findLatestWorktreeRun(ctx context.Context, scope domain.AuthScope, matterID string) (domain.Run, error) {
@@ -341,7 +374,7 @@ func (s *Service) findLatestWorktreeRun(ctx context.Context, scope domain.AuthSc
 		return domain.Run{}, fmt.Errorf("engine.merge.list_runs: %w", err)
 	}
 	for i := len(runs) - 1; i >= 0; i-- {
-		if runs[i].WorktreePath != "" && runs[i].RepoDir != "" {
+		if runs[i].WorktreePath != "" {
 			return runs[i], nil
 		}
 	}
@@ -355,6 +388,7 @@ func (s *Service) runRebaseForMergeEntry(
 	sourceRun domain.Run,
 	entry domain.MergeQueueEntry,
 	fallbacks []string,
+	pushAfterMerge bool,
 ) (MergeOutcome, error) {
 	rebaseRes, err := s.commander.RebaseWorktree(ctx, entry.NodeID, entry.MatterID, entry.WorktreePath, entry.TargetBranch, false)
 	if err != nil {
@@ -367,7 +401,11 @@ func (s *Service) runRebaseForMergeEntry(
 		if upErr := s.store.MergeQueue().UpdateHeadSHA(ctx, scope, entry.ID, rebaseRes.HeadSHA, s.now()); upErr != nil {
 			obs.Logger(ctx).Warn("update merge queue head_sha failed", "entry_id", entry.ID, "err", upErr)
 		}
-		g, gErr := s.openCodeMergeGate(ctx, scope, matter, sourceRun, entry.TargetBranch, rebaseRes.HeadSHA, leaseRef, "Clean rebase ready for merge")
+		summary := "Clean rebase ready for merge"
+		if pushAfterMerge {
+			summary = "Clean rebase ready for merge & push to origin"
+		}
+		g, gErr := s.openCodeMergeGate(ctx, scope, matter, sourceRun, entry.TargetBranch, rebaseRes.HeadSHA, leaseRef, pushAfterMerge, summary)
 		if gErr != nil {
 			s.releaseMergeLeaseAndPromoteNext(ctx, scope, entry.RepoDir, entry.TargetBranch, entry.MatterID, domain.MergeQueueStateCanceled)
 			return MergeOutcome{}, gErr
@@ -394,7 +432,7 @@ func (s *Service) runRebaseForMergeEntry(
 			obs.Logger(ctx).Warn("abort conflicted rebase failed", "matter_id", matter.ID, "err", abortErr)
 		}
 		s.releaseMergeLeaseAndPromoteNext(ctx, scope, entry.RepoDir, entry.TargetBranch, entry.MatterID, domain.MergeQueueStateCanceled)
-		g, gErr := s.openCodeMergeGate(ctx, scope, matter, sourceRun, entry.TargetBranch, "", "",
+		g, gErr := s.openCodeMergeGate(ctx, scope, matter, sourceRun, entry.TargetBranch, "", "", false,
 			fmt.Sprintf("Auto conflict resolution hit cap (%d rounds); manual merge required for files: %s",
 				maxMergeResolveRounds, strings.Join(rebaseRes.ConflictFiles, ", ")))
 		if gErr != nil {
@@ -443,7 +481,7 @@ func (s *Service) handleMergeResolveTerminal(ctx context.Context, scope domain.A
 			}
 		}
 		s.releaseMergeLeaseAndPromoteNext(ctx, scope, entry.RepoDir, entry.TargetBranch, entry.MatterID, domain.MergeQueueStateCanceled)
-		if _, gErr := s.openCodeMergeGate(ctx, scope, matter, run, entry.TargetBranch, "", "",
+		if _, gErr := s.openCodeMergeGate(ctx, scope, matter, run, entry.TargetBranch, "", "", false,
 			"Automated merge conflict resolution failed; manual merge review required"); gErr != nil {
 			obs.Logger(ctx).Warn("open manual code_merge gate after merge_resolve failure failed", "matter_id", matter.ID, "err", gErr)
 		}
@@ -453,7 +491,8 @@ func (s *Service) handleMergeResolveTerminal(ctx context.Context, scope domain.A
 		s.releaseMergeLeaseAndPromoteNext(ctx, scope, entry.RepoDir, entry.TargetBranch, entry.MatterID, domain.MergeQueueStateCanceled)
 		return
 	}
-	if _, rErr := s.runRebaseForMergeEntry(ctx, scope, matter, run, entry, nil); rErr != nil {
+	pushAfterMerge := strings.HasPrefix(entry.RepoDir, "managed:")
+	if _, rErr := s.runRebaseForMergeEntry(ctx, scope, matter, run, entry, nil, pushAfterMerge); rErr != nil {
 		obs.Logger(ctx).Warn("continue merge after merge_resolve succeeded failed", "matter_id", matter.ID, "err", rErr)
 	}
 }
@@ -463,10 +502,12 @@ func (s *Service) openCodeMergeGate(
 	scope domain.AuthScope,
 	matter domain.Matter,
 	sourceRun domain.Run,
-	targetBranch, headSHA, leaseRef, summary string,
+	targetBranch, headSHA, leaseRef string,
+	pushAfterMerge bool,
+	summary string,
 ) (domain.Gate, error) {
 	now := s.now()
-	evidence := make([]string, 0, 4)
+	evidence := make([]string, 0, 5)
 	if headSHA != "" {
 		evidence = append(evidence, "head_sha:"+headSHA)
 	}
@@ -478,6 +519,15 @@ func (s *Service) openCodeMergeGate(
 	}
 	if sourceRun.WorktreePath != "" {
 		evidence = append(evidence, "worktree:"+sourceRun.WorktreePath)
+	}
+	if pushAfterMerge {
+		evidence = append(evidence, "push:true")
+	} else {
+		evidence = append(evidence, "push:false")
+	}
+	approveLabel := "Approve & Merge"
+	if pushAfterMerge {
+		approveLabel = "Approve, Merge & Push"
 	}
 	g := domain.Gate{
 		ID:             domain.NewID(),
@@ -495,7 +545,7 @@ func (s *Service) openCodeMergeGate(
 		EvidenceRefs:   evidence,
 		IdempotencyKey: "code_merge:" + matter.ID + ":" + headSHA + ":" + domain.NewID(),
 		Options: []domain.GateOption{
-			{ID: "approve", Label: "Approve & Merge", Style: "primary"},
+			{ID: "approve", Label: approveLabel, Style: "primary"},
 			{ID: "reject", Label: "Reject", Style: "danger"},
 		},
 		CreatedAt: now,
@@ -534,7 +584,8 @@ func (s *Service) openCodeMergeGate(
 	return g, err
 }
 
-func parseMergeGateRefs(g domain.Gate) (repo, branch, headSHA, nodeID, worktreePath string) {
+func parseMergeGateRefs(g domain.Gate) (repo, branch, headSHA, nodeID, worktreePath string, push bool) {
+	pushExplicit := false
 	for _, ref := range g.EvidenceRefs {
 		switch {
 		case strings.HasPrefix(ref, "merge_lease:"):
@@ -547,15 +598,24 @@ func parseMergeGateRefs(g domain.Gate) (repo, branch, headSHA, nodeID, worktreeP
 			nodeID = strings.TrimPrefix(ref, "node_id:")
 		case strings.HasPrefix(ref, "worktree:"):
 			worktreePath = strings.TrimPrefix(ref, "worktree:")
+		case ref == "push:true":
+			push = true
+			pushExplicit = true
+		case ref == "push:false":
+			push = false
+			pushExplicit = true
 		}
 	}
-	return repo, branch, headSHA, nodeID, worktreePath
+	if !pushExplicit {
+		push = strings.HasPrefix(repo, "managed:")
+	}
+	return repo, branch, headSHA, nodeID, worktreePath, push
 }
 
 // executeCodeMergeGateResolution executes the real Node git merge on approval, marks the Matter done,
 // and releases the persistent MergeQueue lease while waking the next FIFO queued Matter.
 func (s *Service) executeCodeMergeGateResolution(ctx context.Context, scope domain.AuthScope, g domain.Gate, chosenOption string) error {
-	repo, branch, headSHA, nodeID, worktreePath := parseMergeGateRefs(g)
+	repo, branch, headSHA, nodeID, worktreePath, push := parseMergeGateRefs(g)
 	if entry, found, err := s.store.MergeQueue().GetActiveByMatter(ctx, scope, g.MatterID); err == nil && found {
 		if repo == "" {
 			repo = entry.RepoDir
@@ -588,7 +648,7 @@ func (s *Service) executeCodeMergeGateResolution(ctx context.Context, scope doma
 		return fmt.Errorf("engine.merge.approve: node commander unavailable: %w", domain.ErrNodeNotOnline)
 	}
 
-	mergeRes, err := s.commander.MergeWorktree(ctx, nodeID, g.MatterID, repo, worktreePath, branch, headSHA, false)
+	mergeRes, err := s.commander.MergeWorktree(ctx, nodeID, g.MatterID, repo, worktreePath, branch, headSHA, push)
 	if err != nil {
 		now := s.now()
 		if evErr := s.store.Events().AppendEvent(ctx, scope, domain.Event{
@@ -616,6 +676,9 @@ func (s *Service) executeCodeMergeGateResolution(ctx context.Context, scope doma
 		shortSHA = shortSHA[:10]
 	}
 	doneSummary := fmt.Sprintf("Merged into %s (%s)", branch, shortSHA)
+	if mergeRes.Pushed {
+		doneSummary = fmt.Sprintf("Merged into %s (%s) and pushed to origin", branch, shortSHA)
+	}
 	if m, mErr := s.store.Matters().GetMatter(ctx, scope, g.MatterID); mErr == nil {
 		if tErr := s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
 			if m.State != domain.MatterStateDone {
@@ -677,7 +740,8 @@ func (s *Service) releaseMergeLeaseAndPromoteNext(
 	if rErr != nil {
 		return
 	}
-	if _, err := s.runRebaseForMergeEntry(ctx, scope, nextMatter, sourceRun, *promoted, nil); err != nil {
+	pushAfterMerge := strings.HasPrefix(promoted.RepoDir, "managed:")
+	if _, err := s.runRebaseForMergeEntry(ctx, scope, nextMatter, sourceRun, *promoted, nil, pushAfterMerge); err != nil {
 		obs.Logger(ctx).Warn("auto-advance promoted merge waiter failed", "matter_id", promoted.MatterID, "err", err)
 	}
 }

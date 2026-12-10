@@ -145,13 +145,15 @@ func ToolchainEnv(cacheRoot string) map[string]string {
 		return nil
 	}
 	return map[string]string{
-		"GOPATH":           filepath.Join(cacheRoot, "go", "path"),
-		"GOMODCACHE":       filepath.Join(cacheRoot, "go", "pkg", "mod"),
-		"GOCACHE":          filepath.Join(cacheRoot, "go", "build"),
-		"CARGO_HOME":       filepath.Join(cacheRoot, "cargo"),
-		"NPM_CONFIG_CACHE": filepath.Join(cacheRoot, "npm"),
-		"PIP_CACHE_DIR":    filepath.Join(cacheRoot, "pip"),
-		"UV_CACHE_DIR":     filepath.Join(cacheRoot, "uv"),
+		"GOPATH":               filepath.Join(cacheRoot, "go", "path"),
+		"GOMODCACHE":           filepath.Join(cacheRoot, "go", "pkg", "mod"),
+		"GOCACHE":              filepath.Join(cacheRoot, "go", "build"),
+		"GOLANGCI_LINT_CACHE":  filepath.Join(cacheRoot, "golangci-lint"),
+		"CARGO_HOME":           filepath.Join(cacheRoot, "cargo"),
+		"NPM_CONFIG_CACHE":     filepath.Join(cacheRoot, "npm"),
+		"npm_config_store_dir": filepath.Join(cacheRoot, "pnpm-store"),
+		"PIP_CACHE_DIR":        filepath.Join(cacheRoot, "pip"),
+		"UV_CACHE_DIR":         filepath.Join(cacheRoot, "uv"),
 	}
 }
 
@@ -286,7 +288,9 @@ func BuildBwrapArgs(cfg SandboxConfig, cmdPath string, cmdArgs []string) []strin
 			}
 		}
 		if cfg.ToolchainCacheDir != "" {
-			args = append(args, "--bind", cfg.ToolchainCacheDir, cfg.ToolchainCacheDir)
+			if _, err := os.Stat(cfg.ToolchainCacheDir); err == nil {
+				args = append(args, "--bind", cfg.ToolchainCacheDir, cfg.ToolchainCacheDir)
+			}
 		}
 	}
 	for _, d := range collectAllDenyPaths(cfg) {
@@ -371,6 +375,11 @@ func NewOSExecWrapper(baseCfg SandboxConfig) ExecWrapper {
 			}
 			cfg.RunDir = spec.RunDir
 			cfg.RunTmpDir = runTmp
+		}
+		if !cfg.ReadOnly && strings.TrimSpace(cfg.ToolchainCacheDir) != "" {
+			if err := os.MkdirAll(cfg.ToolchainCacheDir, 0o750); err != nil {
+				return nil, fmt.Errorf("confine: create toolchain cache dir: %w", err)
+			}
 		}
 		env := mergeEnv(cmd.Env, ToolchainEnv(cfg.ToolchainCacheDir))
 		if cfg.RunTmpDir != "" {

@@ -31,6 +31,12 @@ export function isNodeRevoked(node: Pick<NodeDTO, "state" | "revoked">): boolean
   return Boolean(node.revoked) || (node.state || "").toLowerCase() === "revoked";
 }
 
+/** Returns true only while a harness circuit is actively blocking scheduling (rate_limited / quota_exhausted). */
+export function isHarnessTripped(state?: string | null): boolean {
+  const s = (state || "").toLowerCase();
+  return s === "rate_limited" || s === "quota_exhausted";
+}
+
 /** Folds Node online/revoked/circuit/capability state into a single prioritized status label. */
 export function foldNodeStatus(node: NodeDTO): FoldedNodeStatus {
   const st = (node.state || "").toLowerCase();
@@ -41,7 +47,7 @@ export function foldNodeStatus(node: NodeDTO): FoldedNodeStatus {
     return { kind: "offline", label: "离线", tone: "off", quiet: false };
   }
   const reported = (node.harness_health ?? []).filter((h) => Boolean(h.state));
-  const unhealthy = reported.filter((h) => h.state !== "healthy");
+  const unhealthy = reported.filter((h) => isHarnessTripped(h.state));
   if (unhealthy.length > 0) {
     const totalCount = Math.max(reported.length, node.harness_instances?.length ?? 0);
     const allUnhealthy = totalCount > 0 && unhealthy.length >= totalCount;

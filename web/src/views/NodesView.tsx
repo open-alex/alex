@@ -27,6 +27,7 @@ import { NodeDetailView, type NodeDetailTab } from "../components/devices/NodeDe
 import {
   foldNodeStatus,
   formatVersionTag,
+  isHarnessTripped,
   isLocalNode,
   isNodeRevoked,
 } from "../lib/devices";
@@ -298,7 +299,7 @@ export default function NodesView({
   );
   const degradedHarnesses = activeNodes.reduce(
     (sum, n) =>
-      sum + (n.harness_health ?? []).filter((h) => h.state && h.state !== "healthy").length,
+      sum + (n.harness_health ?? []).filter((h) => isHarnessTripped(h.state)).length,
     0,
   );
   const readyHarnesses = Math.max(0, totalHarnesses - degradedHarnesses);

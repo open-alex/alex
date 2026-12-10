@@ -153,6 +153,30 @@ func (s *Supervisor) CheckOnce(ctx context.Context, scope domain.AuthScope) erro
 				fmt.Sprintf("Node %s (%s) disk free %.2f GiB below watermark", n.Name, n.ID, float64(n.DiskFreeBytes)/(1024*1024*1024)), now)
 		}
 	}
+
+	// 4. Advance expired harness circuit breakers (rate_limited | quota_exhausted -> half_open)
+	// so cooled-down harnesses stop surfacing stale outage banners and are ready to probe.
+	health, err := s.store.Nodes().ListHarnessHealth(ctx, scope)
+	if err != nil {
+		return fmt.Errorf("supervisor.list_harness_health: %w", err)
+	}
+	for _, h := range health {
+		if (h.State == domain.CircuitStateRateLimited || h.State == domain.CircuitStateQuotaExhausted) &&
+			h.CooldownUntil != nil && !now.Before(*h.CooldownUntil) {
+			if upErr := s.store.Nodes().UpsertHarnessHealth(ctx, scope, domain.HarnessHealth{
+				TenantID:          h.TenantID,
+				NodeID:            h.NodeID,
+				HarnessInstanceID: h.HarnessInstanceID,
+				QuotaPool:         h.QuotaPool,
+				State:             domain.CircuitStateHalfOpen,
+				CooldownUntil:     nil,
+				LastReason:        "cooldown expired; ready for probe",
+				UpdatedAt:         now,
+			}); upErr != nil {
+				obs.Logger(ctx).Warn("supervisor advance expired circuit failed", "node_id", h.NodeID, "harness", h.HarnessInstanceID, "err", upErr)
+			}
+		}
+	}
 	return nil
 }
 

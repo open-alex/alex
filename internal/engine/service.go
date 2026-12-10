@@ -499,6 +499,17 @@ func (s *Service) DispatchRun(ctx context.Context, scope domain.AuthScope, matte
 	}
 	effectivePrompt := BuildRunPrompt(matter.ContextPack, in.Prompt)
 
+	repoMounts, remoteRepos := topoPlan.resolveRunMounts(schedRes.Chosen.ID, in.BaseRef)
+	effectiveRepoDir := in.RepoDir
+	effectiveBaseRef := in.BaseRef
+	if effectiveRepoDir == "" {
+		if key, defBase := primaryMountRepoKey(topoPlan.spaceSlug, repoMounts); key != "" {
+			effectiveRepoDir = key
+			if effectiveBaseRef == "" {
+				effectiveBaseRef = defBase
+			}
+		}
+	}
 	step := domain.Step{
 		ID:                domain.NewID(),
 		TenantID:          scope.TenantID,
@@ -510,10 +521,10 @@ func (s *Service) DispatchRun(ctx context.Context, scope domain.AuthScope, matte
 		ReasoningEffort:   in.ReasoningEffort,
 		Prompt:            in.Prompt,
 		Workdir:           in.Workdir,
-		RepoDir:           in.RepoDir,
+		RepoDir:           effectiveRepoDir,
 		RepoIDs:           topoPlan.repoIDs,
 		RepoAccessMode:    topoPlan.repoAccessMode,
-		BaseRef:           in.BaseRef,
+		BaseRef:           effectiveBaseRef,
 		ReadOnly:          in.ReadOnly,
 		NodeSelector:      in.Selector,
 		MaxHandoffs:       2,
@@ -537,8 +548,8 @@ func (s *Service) DispatchRun(ctx context.Context, scope domain.AuthScope, matte
 		State:             domain.RunStateQueued,
 		ParkedSessionID:   in.ParkedSessionID,
 		Workdir:           in.Workdir,
-		RepoDir:           in.RepoDir,
-		BaseRef:           in.BaseRef,
+		RepoDir:           effectiveRepoDir,
+		BaseRef:           effectiveBaseRef,
 		ReadOnly:          in.ReadOnly,
 		FallbackHarnesses: fallbacks,
 		TraceID:           corr.TraceID,
@@ -547,7 +558,6 @@ func (s *Service) DispatchRun(ctx context.Context, scope domain.AuthScope, matte
 		UpdatedAt:         now,
 	}
 	staticL0, finalPrompt := s.prepareMatterL0L3(ctx, scope, matter, run.HarnessInstanceID, run.NodeID, effectivePrompt, now)
-	repoMounts, remoteRepos := topoPlan.resolveRunMounts(run.NodeID, run.BaseRef)
 	outboxPayload, err := json.Marshal(DispatchStartRunPayload{
 		TenantID:              scope.TenantID,
 		UserID:                scope.UserID,
@@ -1468,12 +1478,15 @@ func (s *Service) openBudgetGate(ctx context.Context, scope domain.AuthScope, ma
 				return err
 			}
 		}
-		if matter.ID != "" && matter.State == domain.MatterStateActive {
-			if err := tx.Matters().TransitionMatterState(ctx, scope, matter.ID, domain.MatterStateActive, domain.MatterStateWaitingHuman, now); err != nil {
-				return err
-			}
-			if err := enqueueMatterMilestoneTx(ctx, tx, scope, matter, domain.MatterStateActive, domain.MatterStateWaitingHuman, reason, now); err != nil {
-				return err
+		if matter.ID != "" {
+			if fresh, getErr := tx.Matters().GetMatter(ctx, scope, matter.ID); getErr == nil &&
+				(fresh.State == domain.MatterStateActive || fresh.State == domain.MatterStateVerifying) {
+				if err := tx.Matters().TransitionMatterState(ctx, scope, matter.ID, fresh.State, domain.MatterStateWaitingHuman, now); err != nil {
+					return err
+				}
+				if err := enqueueMatterMilestoneTx(ctx, tx, scope, fresh, fresh.State, domain.MatterStateWaitingHuman, reason, now); err != nil {
+					return err
+				}
 			}
 		}
 		return tx.Events().AppendEvent(ctx, scope, domain.Event{

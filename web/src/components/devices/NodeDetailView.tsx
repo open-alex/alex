@@ -29,6 +29,7 @@ import {
   foldNodeStatus,
   formatGiB,
   formatVersionTag,
+  isHarnessTripped,
   isLocalNode,
   isNodeRevoked,
   meterFillRatio,
@@ -118,7 +119,7 @@ export function NodeDetailView({
   }, [node.harness_descriptors]);
 
   const unhealthyHarnesses = useMemo(
-    () => (node.harness_health ?? []).filter((h) => h.state && h.state !== "healthy"),
+    () => (node.harness_health ?? []).filter((h) => isHarnessTripped(h.state)),
     [node.harness_health],
   );
 
@@ -564,7 +565,7 @@ export function NodeDetailView({
               const hh = healthByHarness.get(id);
               const desc = descByHarness.get(id);
               const cState = hh?.state || "healthy";
-              const isWarn = cState !== "healthy";
+              const isWarn = isHarnessTripped(cState);
               const models = desc?.available_models ?? [];
               return (
                 <section
