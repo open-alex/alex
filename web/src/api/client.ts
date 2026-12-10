@@ -284,6 +284,8 @@ export const api = {
     ),
   revokeNode: (nodeId: string) =>
     request<StatusResponse>(`/api/v1/nodes/${encodeURIComponent(nodeId)}/revoke`, { method: "POST" }),
+  deleteNode: (nodeId: string) =>
+    request<void>(`/api/v1/nodes/${encodeURIComponent(nodeId)}`, { method: "DELETE" }),
   createPairingToken: (nodeName: string, ttlSeconds = 600) =>
     request<CreatePairingTokenResponse>("/api/v1/nodes/pair/tokens", {
       method: "POST",
@@ -1173,9 +1175,14 @@ export interface SystemInfoDTO {
   os_version?: string;
   arch?: string;
   cpu_cores?: number;
+  cpu_usage?: number;
   mem_total_bytes?: number;
+  mem_free_bytes?: number;
+  disk_total_bytes?: number;
+  disk_free_bytes?: number;
   started_at?: string;
   nodes_total: number;
+  nodes_revoked?: number;
   nodes_online: number;
   active_slots: number;
   capacity_slots: number;

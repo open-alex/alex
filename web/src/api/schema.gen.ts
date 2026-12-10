@@ -228,6 +228,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/nodes/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["deleteNode"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/nodes/pair/tokens": {
         parameters: {
             query?: never;
@@ -1958,10 +1974,17 @@ export interface components {
             supported_efforts?: string[];
             default_effort?: string;
         };
+        NodeVitalPointDTO: {
+            /** Format: date-time */
+            at: string;
+            cpu_usage: number;
+            mem_ratio: number;
+        };
         NodeDTO: {
             id: string;
             name: string;
             state: string;
+            revoked?: boolean;
             labels?: {
                 [key: string]: string;
             };
@@ -1987,6 +2010,7 @@ export interface components {
             node_commit?: string;
             capabilities?: string[];
             cached_repo_keys?: string[];
+            vitals_series?: components["schemas"]["NodeVitalPointDTO"][];
             /** Format: date-time */
             last_heartbeat_at?: string | null;
         };
@@ -3608,6 +3632,26 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["StatusResponse"];
                 };
+            };
+        };
+    };
+    deleteNode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Offline or revoked node permanently removed from Hub */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

@@ -2090,7 +2090,16 @@ type NodeDTO struct {
 	NodeCommit         *string                 `json:"node_commit,omitempty"`
 	NodeVersion        *string                 `json:"node_version,omitempty"`
 	OsVersion          *string                 `json:"os_version,omitempty"`
+	Revoked            *bool                   `json:"revoked,omitempty"`
 	State              string                  `json:"state"`
+	VitalsSeries       *[]NodeVitalPointDTO    `json:"vitals_series,omitempty"`
+}
+
+// NodeVitalPointDTO defines model for NodeVitalPointDTO.
+type NodeVitalPointDTO struct {
+	At       time.Time `json:"at"`
+	CpuUsage float32   `json:"cpu_usage"`
+	MemRatio float32   `json:"mem_ratio"`
 }
 
 // OwnerProfileDTO defines model for OwnerProfileDTO.
@@ -3655,6 +3664,9 @@ type ServerInterface interface {
 
 	// (POST /api/v1/nodes/pair/tokens)
 	CreatePairingToken(w http.ResponseWriter, r *http.Request)
+
+	// (DELETE /api/v1/nodes/{id})
+	DeleteNode(w http.ResponseWriter, r *http.Request, id string)
 
 	// (GET /api/v1/nodes/{id}/fs)
 	ListNodeDir(w http.ResponseWriter, r *http.Request, id string, params ListNodeDirParams)
@@ -5658,6 +5670,32 @@ func (siw *ServerInterfaceWrapper) CreatePairingToken(w http.ResponseWriter, r *
 	handler.ServeHTTP(w, r)
 }
 
+// DeleteNode operation middleware
+func (siw *ServerInterfaceWrapper) DeleteNode(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteNode(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListNodeDir operation middleware
 func (siw *ServerInterfaceWrapper) ListNodeDir(w http.ResponseWriter, r *http.Request) {
 
@@ -7265,6 +7303,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/nodes/{id}/fs", wrapper.ListNodeDir)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/nodes/{id}/fs/inspect", wrapper.InspectNodePath)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/nodes/{id}/revoke", wrapper.RevokeNodeCredential)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/nodes/{id}", wrapper.DeleteNode)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/nodes/pair/tokens", wrapper.CreatePairingToken)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/nodes/pair/exchange", wrapper.ExchangePairingToken)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/matters", wrapper.ListMatters)

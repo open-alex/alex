@@ -69,18 +69,18 @@ const RUN_STATE_META: Record<string, { label: string; tone: PillTone }> = {
 };
 
 const CIRCUIT_STATE_META: Record<string, { label: string; tone: PillTone }> = {
-  healthy: { label: "Healthy", tone: "green" },
-  rate_limited: { label: "Rate Limited", tone: "orange" },
-  quota_exhausted: { label: "Quota Exhausted", tone: "red" },
-  half_open: { label: "Probing", tone: "accent" },
+  healthy: { label: "就绪", tone: "green" },
+  rate_limited: { label: "限流 · 待探测", tone: "orange" },
+  quota_exhausted: { label: "额度耗尽", tone: "red" },
+  half_open: { label: "半开探测", tone: "accent" },
 };
 
 const NODE_STATE_META: Record<string, { label: string; tone: PillTone }> = {
-  online: { label: "Online", tone: "green" },
-  handshaking: { label: "Handshaking", tone: "accent" },
-  reconciling: { label: "Reconciling", tone: "orange" },
-  draining: { label: "Draining", tone: "orange" },
-  offline: { label: "Offline", tone: "neutral" },
+  online: { label: "在线", tone: "green" },
+  handshaking: { label: "握手中", tone: "accent" },
+  reconciling: { label: "对账中", tone: "orange" },
+  draining: { label: "排空中", tone: "orange" },
+  offline: { label: "离线", tone: "neutral" },
 };
 
 export function MatterStatePill({

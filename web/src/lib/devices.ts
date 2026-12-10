@@ -27,10 +27,14 @@ export function isLocalNode(node: NodeDTO, sys: SystemInfoDTO | null): boolean {
 
 const REQUIRED_NODE_CAPABILITIES = ["fs_browse", "repo_verify", "dir_mount"] as const;
 
+export function isNodeRevoked(node: Pick<NodeDTO, "state" | "revoked">): boolean {
+  return Boolean(node.revoked) || (node.state || "").toLowerCase() === "revoked";
+}
+
 /** Folds Node online/revoked/circuit/capability state into a single prioritized status label. */
 export function foldNodeStatus(node: NodeDTO): FoldedNodeStatus {
   const st = (node.state || "").toLowerCase();
-  if (st === "revoked") {
+  if (isNodeRevoked(node)) {
     return { kind: "revoked", label: "已吊销", tone: "off", quiet: false };
   }
   if (st !== "online") {
@@ -43,7 +47,7 @@ export function foldNodeStatus(node: NodeDTO): FoldedNodeStatus {
     const allUnhealthy = totalCount > 0 && unhealthy.length >= totalCount;
     return {
       kind: "circuit_open",
-      label: allUnhealthy ? "执行器熔断" : "部分执行器降级",
+      label: allUnhealthy ? "执行器熔断" : "部分限流",
       tone: allUnhealthy ? "bad" : "warn",
       quiet: false,
     };
@@ -79,6 +83,10 @@ function normalizeArch(arch?: string): string {
 export function formatGiB(bytes?: number | null, digits = 1): string {
   if (!bytes || bytes <= 0) return "";
   const gib = bytes / (1024 ** 3);
+  if (gib >= 1024) {
+    const tib = gib / 1024;
+    return `${Number(tib.toFixed(1))} TB`;
+  }
   if (gib >= 100) return `${Math.round(gib)} GB`;
   const rounded = Number(gib.toFixed(digits));
   return `${rounded} GB`;

@@ -493,6 +493,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/nodes/{id}/fs/inspect", s.withAuth(s.handleInspectNodePath, false))
 	mux.HandleFunc("POST /api/v1/nodes/pair/tokens", s.withAuth(s.handleCreatePairToken, true))
 	mux.HandleFunc("POST /api/v1/nodes/{id}/revoke", s.withAuth(s.handleRevokeNode, true))
+	mux.HandleFunc("DELETE /api/v1/nodes/{id}", s.withAuth(s.handleDeleteNode, true))
 	mux.HandleFunc("GET /api/v1/spaces", s.withAuth(s.handleListSpaces, false))
 	mux.HandleFunc("POST /api/v1/spaces", s.withAuth(s.handleCreateSpace, true))
 	mux.HandleFunc("GET /api/v1/spaces/{id}", s.withAuth(s.handleGetSpace, false))

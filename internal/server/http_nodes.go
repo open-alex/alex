@@ -32,6 +32,25 @@ func (s *Server) handleRevokeNode(w http.ResponseWriter, r *http.Request, scope 
 	writeJSON(w, http.StatusOK, map[string]string{"status": "revoked", "node_id": nodeID})
 }
 
+func (s *Server) handleDeleteNode(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	nodeID := strings.TrimSpace(r.PathValue("id"))
+	if err := s.store.Nodes().DeleteNode(r.Context(), scope, nodeID); err != nil {
+		code := http.StatusInternalServerError
+		switch {
+		case errors.Is(err, domain.ErrNotFound):
+			code = http.StatusNotFound
+		case errors.Is(err, domain.ErrInvalidInput):
+			code = http.StatusBadRequest
+		case errors.Is(err, domain.ErrConflict):
+			code = http.StatusConflict
+		}
+		writeJSONError(w, code, err.Error())
+		return
+	}
+	s.nodeHub.ClearNodeVitals(nodeID)
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s *Server) handleListNodes(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
 	nodes, err := s.store.Nodes().ListNodes(r.Context(), scope)
 	if err != nil {
@@ -39,6 +58,11 @@ func (s *Server) handleListNodes(w http.ResponseWriter, r *http.Request, scope d
 		return
 	}
 	healthAll, err := s.store.Nodes().ListHarnessHealth(r.Context(), scope)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	revokedIDs, err := s.store.Auth().ListRevokedNodeIDs(r.Context(), scope)
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -99,16 +123,28 @@ func (s *Server) handleListNodes(w http.ResponseWriter, r *http.Request, scope d
 		if cached == nil {
 			cached = []string{}
 		}
+		isRevoked := revokedIDs[n.ID]
+		seriesRaw := s.nodeHub.NodeVitalsSeries(n.ID)
+		seriesDTO := make([]openapi.NodeVitalPointDTO, 0, len(seriesRaw))
+		for _, pt := range seriesRaw {
+			seriesDTO = append(seriesDTO, openapi.NodeVitalPointDTO{
+				At:       pt.At,
+				CpuUsage: float32(pt.CPUUsage),
+				MemRatio: float32(pt.MemRatio),
+			})
+		}
 		dto := openapi.NodeDTO{
 			Id:                 n.ID,
 			Name:               n.Name,
 			State:              string(n.State),
+			Revoked:            &isRevoked,
 			Labels:             &lbls,
 			HarnessInstances:   &harnesses,
 			HarnessDescriptors: &descs,
 			HarnessHealth:      &hh,
 			CachedRepoKeys:     &cached,
 			Capabilities:       &caps,
+			VitalsSeries:       &seriesDTO,
 			CapacitySlots:      n.CapacitySlots,
 			ActiveSlots:        n.ActiveSlots,
 			CpuUsage:           &cpu,
@@ -156,24 +192,57 @@ func (s *Server) handleGetSystemInfo(w http.ResponseWriter, r *http.Request, sco
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	spec := hostinfo.Read()
+	revokedIDs, err := s.store.Auth().ListRevokedNodeIDs(r.Context(), scope)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
 	online := 0
+	activeNodes := 0
+	revokedNodes := 0
 	activeSlots := 0
 	capacitySlots := 0
 	cachedMirrors := 0
+	var hostCPU *float64
+	var hostMemFree *int64
+	var hostDiskTotal *int64
+	var hostDiskFree *int64
 	for _, n := range nodes {
+		if revokedIDs[n.ID] {
+			revokedNodes++
+			continue
+		}
+		activeNodes++
 		cachedMirrors += len(n.CachedRepoKeys)
 		if n.State == domain.NodeStateOnline {
 			online++
 			activeSlots += n.ActiveSlots
 			capacitySlots += n.CapacitySlots
+			isLocalHost := n.ID == "local-workstation" || (spec.Hostname != "" && strings.EqualFold(n.Hostname, spec.Hostname))
+			if isLocalHost {
+				c := n.CPUUsage
+				mf := n.MemFreeBytes
+				dt := n.DiskTotalBytes
+				df := n.DiskFreeBytes
+				hostCPU = &c
+				if mf > 0 {
+					hostMemFree = &mf
+				}
+				if dt > 0 {
+					hostDiskTotal = &dt
+				}
+				if df > 0 {
+					hostDiskFree = &df
+				}
+			}
 		}
 	}
-	spec := hostinfo.Read()
 	dataDir := ""
 	if s.hubRoot != nil && s.hubRoot.Root != nil {
 		dataDir = s.hubRoot.Root.Name()
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	payload := map[string]any{
 		"hub_id":               s.cfg.HubID,
 		"version":              spec.Version,
 		"commit":               spec.Commit,
@@ -187,13 +256,27 @@ func (s *Server) handleGetSystemInfo(w http.ResponseWriter, r *http.Request, sco
 		"cpu_cores":            spec.CPUCores,
 		"mem_total_bytes":      spec.MemTotalBytes,
 		"started_at":           s.startedAt,
-		"nodes_total":          len(nodes),
+		"nodes_total":          activeNodes,
+		"nodes_revoked":        revokedNodes,
 		"nodes_online":         online,
 		"active_slots":         activeSlots,
 		"capacity_slots":       capacitySlots,
 		"spaces_count":         len(spaces),
 		"cached_mirrors_count": cachedMirrors,
-	})
+	}
+	if hostCPU != nil {
+		payload["cpu_usage"] = *hostCPU
+	}
+	if hostMemFree != nil {
+		payload["mem_free_bytes"] = *hostMemFree
+	}
+	if hostDiskTotal != nil {
+		payload["disk_total_bytes"] = *hostDiskTotal
+	}
+	if hostDiskFree != nil {
+		payload["disk_free_bytes"] = *hostDiskFree
+	}
+	writeJSON(w, http.StatusOK, payload)
 }
 
 func (s *Server) handleListNodeDir(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {

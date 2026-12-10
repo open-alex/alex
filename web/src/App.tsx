@@ -38,7 +38,7 @@ import { Button } from "./components/beautifui/Button";
 import LoadingState from "./components/beautifui/LoadingState";
 import { CmdKSwitcher } from "./components/streams/CmdKSwitcher";
 import { resolveDefaultSpaceId } from "./lib/spaces";
-import { foldNodeStatus } from "./lib/devices";
+import { foldNodeStatus, isNodeRevoked } from "./lib/devices";
 import type { SpaceDetailTab } from "./views/SpacesManagerView";
 
 const LoginView = lazy(() => import("./views/LoginView"));
@@ -475,7 +475,7 @@ export function App() {
   const nodeAttentionCount = useMemo(
     () =>
       nodes.filter(
-        (n) => n.state !== "revoked" && foldNodeStatus(n).kind !== "online",
+        (n) => !isNodeRevoked(n) && foldNodeStatus(n).kind !== "online",
       ).length,
     [nodes],
   );

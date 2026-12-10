@@ -131,6 +131,9 @@ func (f *fakeSupervisorStore) ListNodes(_ context.Context, _ domain.AuthScope) (
 	copy(out, f.nodes)
 	return out, nil
 }
+func (f *fakeSupervisorStore) DeleteNode(context.Context, domain.AuthScope, string) error {
+	return nil
+}
 func (f *fakeSupervisorStore) TransitionNodeState(context.Context, domain.AuthScope, string, domain.NodeState, domain.NodeState, time.Time) error {
 	return nil
 }

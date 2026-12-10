@@ -428,6 +428,26 @@ func RunStoreContractSuite(t *testing.T, newStore Factory) {
 		if err == nil && revokedCred.RevokedAt == nil {
 			t.Fatalf("expected revoked node credential to carry RevokedAt or return error, got %+v", revokedCred)
 		}
+		revokedIDs, err := st.Auth().ListRevokedNodeIDs(ctx, scope)
+		if err != nil || !revokedIDs[n.ID] {
+			t.Fatalf("expected ListRevokedNodeIDs to include %s, got %v err=%v", n.ID, revokedIDs, err)
+		}
+		// Online node cannot be deleted; once offline, DeleteNode removes it and its credentials.
+		if err := st.Nodes().DeleteNode(ctx, scope, n.ID); !errors.Is(err, domain.ErrConflict) {
+			t.Fatalf("expected ErrConflict deleting online node, got %v", err)
+		}
+		if err := st.Nodes().TransitionNodeState(ctx, scope, n.ID, domain.NodeStateOnline, domain.NodeStateOffline, now); err != nil {
+			t.Fatalf("TransitionNodeState online->offline: %v", err)
+		}
+		if err := st.Nodes().DeleteNode(ctx, otherScope, n.ID); !errors.Is(err, domain.ErrNotFound) {
+			t.Fatalf("expected ErrNotFound deleting node from other tenant, got %v", err)
+		}
+		if err := st.Nodes().DeleteNode(ctx, scope, n.ID); err != nil {
+			t.Fatalf("DeleteNode offline: %v", err)
+		}
+		if _, err := st.Nodes().GetNode(ctx, scope, n.ID); !errors.Is(err, domain.ErrNotFound) {
+			t.Fatalf("expected ErrNotFound after DeleteNode, got %v", err)
+		}
 	})
 
 	t.Run("merge_queue_fifo_and_session_logout", func(t *testing.T) {

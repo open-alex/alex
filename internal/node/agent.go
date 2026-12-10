@@ -133,6 +133,10 @@ func NewAgent(cfg Config, journal *Journal, drivers map[string]driver.HarnessDri
 	}
 }
 
+const revokedReconnectDelay = 60 * time.Second
+
+var errNodeCredentialRevoked = errors.New("node credential rejected by hub")
+
 // Run maintains a persistent outbound WebSocket connection to the Hub until ctx is canceled.
 // Active harness executions survive Hub disconnects and reconcile automatically on reconnect.
 func (a *Agent) Run(ctx context.Context) error {
@@ -148,7 +152,12 @@ func (a *Agent) Run(ctx context.Context) error {
 		if reachedOnline {
 			backoff = a.cfg.ReconnectDelay
 		}
-		obs.Logger(ctx).Warn("node disconnected from hub, will reconnect", "node_id", a.cfg.NodeID, "err", err, "backoff", backoff)
+		if errors.Is(err, errNodeCredentialRevoked) {
+			backoff = revokedReconnectDelay
+			obs.Logger(ctx).Error("node credential revoked or rejected by hub; backing off — re-pair or uninstall node", "node_id", a.cfg.NodeID, "err", err, "backoff", backoff)
+		} else {
+			obs.Logger(ctx).Warn("node disconnected from hub, will reconnect", "node_id", a.cfg.NodeID, "err", err, "backoff", backoff)
+		}
 		timer := time.NewTimer(backoff)
 		select {
 		case <-ctx.Done():
@@ -156,7 +165,9 @@ func (a *Agent) Run(ctx context.Context) error {
 			return ctx.Err()
 		case <-timer.C:
 		}
-		backoff = min(backoff*2, maxReconnectDelay)
+		if !errors.Is(err, errNodeCredentialRevoked) {
+			backoff = min(backoff*2, maxReconnectDelay)
+		}
 	}
 }
 
@@ -175,6 +186,9 @@ func (a *Agent) connectAndServe(ctx context.Context) (bool, error) {
 		}
 	}
 	if err != nil {
+		if resp != nil && (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden) {
+			return false, fmt.Errorf("node.dial(%s) HTTP %d: %w: %w", a.cfg.HubWSURL, resp.StatusCode, errNodeCredentialRevoked, err)
+		}
 		return false, fmt.Errorf("node.dial(%s): %w", a.cfg.HubWSURL, err)
 	}
 	conn.SetReadLimit(maxWSFrameBytes)

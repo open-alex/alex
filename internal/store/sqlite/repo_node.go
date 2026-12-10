@@ -132,6 +132,57 @@ func (b *repoBundle) ListNodes(ctx context.Context, scope domain.AuthScope) ([]d
 	return out, nil
 }
 
+func (b *repoBundle) DeleteNode(ctx context.Context, scope domain.AuthScope, id string) error {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return err
+	}
+	if id == "" {
+		return fmt.Errorf("node id required: %w", domain.ErrInvalidInput)
+	}
+	return b.w.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var row nodeRow
+		if err := tx.Where("tenant_id = ? AND id = ?", scope.TenantID, id).First(&row).Error; err != nil {
+			return b.store.classifyErr(err)
+		}
+		if row.State == string(domain.NodeStateOnline) {
+			return fmt.Errorf("node(%s) is still online; revoke or disconnect before deleting: %w", id, domain.ErrConflict)
+		}
+		var activeRuns int64
+		if err := tx.Model(&runRow{}).
+			Where("tenant_id = ? AND node_id = ? AND state IN ?", scope.TenantID, id, []string{
+				string(domain.RunStateQueued),
+				string(domain.RunStateDispatching),
+				string(domain.RunStateRunning),
+				string(domain.RunStateAwaitingApproval),
+				string(domain.RunStateCancelling),
+			}).Count(&activeRuns).Error; err != nil {
+			return b.store.classifyErr(err)
+		}
+		if activeRuns > 0 {
+			return fmt.Errorf("node(%s) still has %d active runs: %w", id, activeRuns, domain.ErrConflict)
+		}
+		for _, del := range []struct {
+			table string
+			col   string
+		}{
+			{"repo_node_bindings", "node_id"},
+			{"project_node_bindings", "node_id"},
+			{"space_node_bindings", "node_id"},
+			{"harness_health", "node_id"},
+			{"node_credentials", "node_id"},
+			{"nodes", "id"},
+		} {
+			if err := tx.Table(del.table).Where("tenant_id = ? AND "+del.col+" = ?", scope.TenantID, id).Delete(nil).Error; err != nil {
+				return b.store.classifyErr(err)
+			}
+		}
+		b.metrics.NodeOnline.WithLabelValues(id).Set(0)
+		b.metrics.NodeSlotsUsed.WithLabelValues(id).Set(0)
+		return nil
+	})
+}
+
 func (b *repoBundle) TransitionNodeState(ctx context.Context, scope domain.AuthScope, id string, from, to domain.NodeState, updatedAt time.Time) error {
 	scope, err := requireScope(scope)
 	if err != nil {

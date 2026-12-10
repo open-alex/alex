@@ -180,6 +180,7 @@ type NodeRepo interface {
 	UpsertNode(ctx context.Context, scope AuthScope, n Node) error
 	GetNode(ctx context.Context, scope AuthScope, id string) (Node, error)
 	ListNodes(ctx context.Context, scope AuthScope) ([]Node, error)
+	DeleteNode(ctx context.Context, scope AuthScope, id string) error
 	TransitionNodeState(ctx context.Context, scope AuthScope, id string, from, to NodeState, updatedAt time.Time) error
 	UpdateNodeVitals(ctx context.Context, scope AuthScope, id string, activeSlots int, cpu float64, memFree, diskFree int64, hb time.Time) error
 	UpdateNodeCapacityTotals(ctx context.Context, scope AuthScope, id string, cpuCores int, memTotal, diskTotal int64, updatedAt time.Time) error
@@ -244,6 +245,7 @@ type AuthRepo interface {
 	SaveNodeCredential(ctx context.Context, cred NodeCredential) error
 	GetNodeCredentialByHash(ctx context.Context, tokenHash string) (NodeCredential, error)
 	RevokeNodeCredential(ctx context.Context, scope AuthScope, nodeID string, revokedAt time.Time) error
+	ListRevokedNodeIDs(ctx context.Context, scope AuthScope) (map[string]bool, error)
 }
 
 // ChannelRepo manages vendor-agnostic multi-instance channel plugin configurations and status.

@@ -431,3 +431,30 @@ func (b *repoBundle) RevokeNodeCredential(ctx context.Context, scope domain.Auth
 	}
 	return nil
 }
+
+func (b *repoBundle) ListRevokedNodeIDs(ctx context.Context, scope domain.AuthScope) (map[string]bool, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return nil, err
+	}
+	type credAgg struct {
+		NodeID      string
+		ActiveCount int64
+		TotalCount  int64
+	}
+	var rows []credAgg
+	if err := b.r.WithContext(ctx).Table("node_credentials").
+		Select("node_id, SUM(CASE WHEN revoked_at IS NULL THEN 1 ELSE 0 END) AS active_count, COUNT(*) AS total_count").
+		Where("tenant_id = ?", scope.TenantID).
+		Group("node_id").
+		Scan(&rows).Error; err != nil {
+		return nil, b.store.classifyErr(err)
+	}
+	out := make(map[string]bool, len(rows))
+	for _, r := range rows {
+		if r.TotalCount > 0 && r.ActiveCount == 0 {
+			out[r.NodeID] = true
+		}
+	}
+	return out, nil
+}

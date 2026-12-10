@@ -24,10 +24,19 @@ import (
 )
 
 const (
-	protocolVersion = 1
-	commandAckWait  = 10 * time.Second
-	maxWSFrameBytes = 16 * 1024 * 1024 // 16 MiB — avoids coder/websocket's 32 KiB default reconnect loop
+	protocolVersion        = 1
+	commandAckWait         = 10 * time.Second
+	maxWSFrameBytes        = 16 * 1024 * 1024 // 16 MiB — avoids coder/websocket's 32 KiB default reconnect loop
+	nodeVitalsRingCapacity = 60
+	nodeVitalsMinInterval  = 15 * time.Second
 )
+
+// NodeVitalSample captures a single bounded CPU/memory sample for sparkline rendering.
+type NodeVitalSample struct {
+	At       time.Time
+	CPUUsage float64
+	MemRatio float64
+}
 
 type nodeSession struct {
 	nodeID       string
@@ -96,6 +105,9 @@ type NodeHub struct {
 	connGen  map[string]uint64
 	conns    map[*websocket.Conn]context.CancelFunc
 	wg       sync.WaitGroup
+
+	vitalsMu sync.RWMutex // guards vitals
+	vitals   map[string][]NodeVitalSample
 }
 
 // SetSecretStore attaches the Vault SecretStore used for ephemeral one-time secret_env injection.
@@ -116,7 +128,57 @@ func NewNodeHub(hubID string, store domain.Store, auth *vault.AuthService, eng *
 		sessions:         make(map[string]*nodeSession),
 		connGen:          make(map[string]uint64),
 		conns:            make(map[*websocket.Conn]context.CancelFunc),
+		vitals:           make(map[string][]NodeVitalSample),
 	}
+}
+
+// recordVitalSample appends a bounded CPU/memory snapshot for nodeID at most once per nodeVitalsMinInterval.
+func (h *NodeHub) recordVitalSample(nodeID string, at time.Time, cpuUsage float64, memFree, memTotal int64) {
+	if nodeID == "" {
+		return
+	}
+	memRatio := 0.0
+	if memTotal > 0 && memFree >= 0 {
+		used := max(int64(0), memTotal-memFree)
+		memRatio = min(1.0, float64(used)/float64(memTotal))
+	}
+	clampedCPU := min(1.0, max(0.0, cpuUsage))
+
+	h.vitalsMu.Lock()
+	defer h.vitalsMu.Unlock()
+	series := h.vitals[nodeID]
+	if n := len(series); n > 0 && at.Sub(series[n-1].At) < nodeVitalsMinInterval {
+		return
+	}
+	series = append(series, NodeVitalSample{
+		At:       at,
+		CPUUsage: clampedCPU,
+		MemRatio: memRatio,
+	})
+	if len(series) > nodeVitalsRingCapacity {
+		series = append([]NodeVitalSample(nil), series[len(series)-nodeVitalsRingCapacity:]...)
+	}
+	h.vitals[nodeID] = series
+}
+
+// NodeVitalsSeries returns a snapshot copy of recent in-memory CPU/memory samples for nodeID.
+func (h *NodeHub) NodeVitalsSeries(nodeID string) []NodeVitalSample {
+	h.vitalsMu.RLock()
+	defer h.vitalsMu.RUnlock()
+	src := h.vitals[nodeID]
+	if len(src) == 0 {
+		return nil
+	}
+	out := make([]NodeVitalSample, len(src))
+	copy(out, src)
+	return out
+}
+
+// ClearNodeVitals removes cached sparkline samples for a deleted node.
+func (h *NodeHub) ClearNodeVitals(nodeID string) {
+	h.vitalsMu.Lock()
+	delete(h.vitals, nodeID)
+	h.vitalsMu.Unlock()
 }
 
 // DisconnectNode forcibly closes an active Node WebSocket session for (tenantID, nodeID),
@@ -594,6 +656,7 @@ func (h *NodeHub) readLoop(ctx context.Context, scope domain.AuthScope, nodeID s
 			if err := h.store.Nodes().UpdateNodeVitals(frameCtx, scope, nodeID, int(hb.ActiveSlots), hb.CpuUsage, hb.MemFreeBytes, hb.DiskFreeBytes, now); err != nil {
 				obs.Logger(frameCtx).Warn("update node vitals failed", "err", err)
 			}
+			h.recordVitalSample(nodeID, now, hb.CpuUsage, hb.MemFreeBytes, hb.MemTotalBytes)
 			if hb.CpuCores > 0 || hb.MemTotalBytes > 0 || hb.DiskTotalBytes > 0 {
 				if err := h.store.Nodes().UpdateNodeCapacityTotals(frameCtx, scope, nodeID, int(hb.CpuCores), hb.MemTotalBytes, hb.DiskTotalBytes, now); err != nil {
 					obs.Logger(frameCtx).Warn("update node capacity totals failed", "err", err)

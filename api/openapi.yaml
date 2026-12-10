@@ -237,6 +237,17 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/StatusResponse"
+  /api/v1/nodes/{id}:
+    delete:
+      operationId: deleteNode
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204":
+          description: Offline or revoked node permanently removed from Hub
   /api/v1/nodes/pair/tokens:
     post:
       operationId: createPairingToken
@@ -2572,6 +2583,15 @@ components:
           type: array
           items: { type: string }
         default_effort: { type: string }
+    NodeVitalPointDTO:
+      type: object
+      required: [at, cpu_usage, mem_ratio]
+      properties:
+        at:
+          type: string
+          format: date-time
+        cpu_usage: { type: number }
+        mem_ratio: { type: number }
     NodeDTO:
       type: object
       required: [id, name, state, capacity_slots, active_slots]
@@ -2579,6 +2599,7 @@ components:
         id: { type: string }
         name: { type: string }
         state: { type: string }
+        revoked: { type: boolean }
         labels:
           type: object
           additionalProperties: { type: string }
@@ -2612,6 +2633,10 @@ components:
         cached_repo_keys:
           type: array
           items: { type: string }
+        vitals_series:
+          type: array
+          items:
+            $ref: "#/components/schemas/NodeVitalPointDTO"
         last_heartbeat_at:
           type: string
           format: date-time
