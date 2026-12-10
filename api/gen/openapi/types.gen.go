@@ -3853,6 +3853,9 @@ type ServerInterface interface {
 	// (POST /api/v1/threads/{id}/sediment)
 	SedimentThread(w http.ResponseWriter, r *http.Request, id string)
 
+	// (POST /api/v1/threads/{id}/summarize-title)
+	SummarizeThreadTitle(w http.ResponseWriter, r *http.Request, id string)
+
 	// (POST /api/v1/threads/{id}/turns)
 	SendThreadTurn(w http.ResponseWriter, r *http.Request, id string)
 
@@ -7152,6 +7155,32 @@ func (siw *ServerInterfaceWrapper) SedimentThread(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
+// SummarizeThreadTitle operation middleware
+func (siw *ServerInterfaceWrapper) SummarizeThreadTitle(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SummarizeThreadTitle(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // SendThreadTurn operation middleware
 func (siw *ServerInterfaceWrapper) SendThreadTurn(w http.ResponseWriter, r *http.Request) {
 
@@ -7540,6 +7569,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/channels/message-refs", wrapper.RecordChannelMessageRef)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/settings", wrapper.GetHubSettings)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/settings", wrapper.UpdateHubSettings)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/threads/{id}/summarize-title", wrapper.SummarizeThreadTitle)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/threads/{id}/sediment", wrapper.SedimentThread)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/frontdesk/streams", wrapper.ListFrontDeskStreams)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/frontdesk/send", wrapper.SendFrontDeskMessage)

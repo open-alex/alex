@@ -637,6 +637,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/v1/threads/{id}/inbox", s.withAuth(s.handleCancelThreadInbox, true))
 	mux.HandleFunc("POST /api/v1/threads/{id}/promote", s.withAuth(s.handlePromoteThread, true))
 	mux.HandleFunc("POST /api/v1/threads/{id}/sediment", s.withAuth(s.handleSedimentThread, true))
+	mux.HandleFunc("POST /api/v1/threads/{id}/summarize-title", s.withAuth(s.handleSummarizeThreadTitle, true))
 	mux.HandleFunc("GET /api/v1/frontdesk/streams", s.withAuth(s.handleListFrontDeskStreams, false))
 	mux.HandleFunc("POST /api/v1/frontdesk/send", s.withAuth(s.handleFrontDeskSend, true))
 	mux.HandleFunc("POST /api/v1/frontdesk/disambiguations/{id}/resolve", s.withAuth(s.handleResolveFrontDeskDisambiguation, true))

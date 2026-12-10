@@ -342,6 +342,10 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify(body),
     }),
+  summarizeThreadTitle: (id: string) =>
+    request<ThreadDTO>(`/api/v1/threads/${encodeURIComponent(id)}/summarize-title`, {
+      method: "POST",
+    }),
   sendThreadTurn: (id: string, body: SendThreadTurnRequest) =>
     request<SendThreadTurnResponse>(`/api/v1/threads/${encodeURIComponent(id)}/turns`, {
       method: "POST",

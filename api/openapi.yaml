@@ -1533,6 +1533,21 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HubSettingsDTO"
+  /api/v1/threads/{id}/summarize-title:
+    post:
+      operationId: summarizeThreadTitle
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Re-summarizes the thread title (and linked Matter title) via the configured small LLM
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ThreadDTO"
   /api/v1/threads/{id}/sediment:
     post:
       operationId: sedimentThread

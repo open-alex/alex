@@ -587,18 +587,43 @@ Return ONLY valid JSON: {"tasks":[{"title":"6-12字简洁中文或英文标题",
 	return out, nil
 }
 
-// GenerateTitle produces a crisp 6-12 character Stream title for a new topic.
+// GenerateTitle produces a crisp, informative Stream title summarizing the task's core goal.
+// Uses a generous token budget so reasoning-capable lightweight models (e.g. Flash Lite)
+// never exhaust output tokens before producing the title.
 func (c *OpenAICompatClient) GenerateTitle(ctx context.Context, prompt string) (string, error) {
-	const sys = "Generate a crisp, scannable title (6-14 Chinese characters or 3-6 English words, no quotes or punctuation) for this task/topic."
-	title, err := c.complete(ctx, sys, prompt, 40, false)
+	const sys = `You are naming a conversation thread for a developer workspace sidebar.
+Summarize the concrete goal and subject into ONE concise, scannable title:
+- 6 to 16 Chinese characters (or 3 to 7 English words)
+- Strip filler/context prefixes such as "帮我", "在 xxx 项目中", "做第 N 个", "请检查", repo owner/slug boilerplate
+- Preserve concrete feature/module names (e.g. "alex doctor 定时唤醒统计", "清理未引用前端视图", "飞书原生富文本适配")
+- Output ONLY the plain title on a single line: no quotes, no markdown, no bullets, no trailing punctuation or ellipsis.`
+	raw, err := c.complete(ctx, sys, truncateRunes(strings.TrimSpace(prompt), 1600), 256, false)
 	if err != nil {
 		return "", err
 	}
-	title = strings.Trim(strings.TrimSpace(title), "\"'“”《》` ")
+	title := cleanGeneratedTitle(raw)
 	if title == "" {
-		return deriveConciseTitle(prompt), nil
+		return "", errors.New("local_llm returned empty title")
 	}
 	return truncateRunes(title, 28), nil
+}
+
+func cleanGeneratedTitle(raw string) string {
+	s := strings.TrimSpace(raw)
+	if idx := strings.IndexByte(s, '\n'); idx >= 0 {
+		// Prefer the first non-empty line if the model emitted extra commentary.
+		for line := range strings.SplitSeq(s, "\n") {
+			if trimmed := strings.TrimSpace(line); trimmed != "" {
+				s = trimmed
+				break
+			}
+		}
+	}
+	s = strings.NewReplacer("**", "", "__", "", "`", "", "~~", "").Replace(s)
+	s = strings.TrimLeft(s, "#-•*0123456789.、 ")
+	s = strings.Trim(s, "\"'“”‘’《》【】[]()（）` ")
+	s = strings.TrimRight(s, "。！？.!?;；…")
+	return strings.TrimSpace(s)
 }
 
 // ExpandSearchQueries generates 3-5 concise synonym/alias search terms when initial BM25 hits are sparse.
@@ -829,14 +854,42 @@ func splitPromptHeuristically(prompt string) []SplitSubtask {
 
 func deriveConciseTitle(prompt string) string {
 	clean := strings.TrimSpace(strings.ReplaceAll(prompt, "\n", " "))
-	for _, prefix := range []string{"请帮我", "帮我", "顺便帮我", "顺便", "请", "我想让你", "能不能"} {
-		clean = strings.TrimPrefix(clean, prefix)
+	for {
+		before := clean
+		for _, prefix := range []string{"请帮我", "帮我", "顺便帮我", "顺便", "请", "我想让你", "能不能", "麻烦"} {
+			clean = strings.TrimSpace(strings.TrimPrefix(clean, prefix))
+		}
+		// Strip leading project/repo framing like "在 Alex 项目（open-alex/alex）中..." or "在 xxx 仓库里..."
+		if strings.HasPrefix(clean, "在") {
+			for _, marker := range []string{"项目中", "项目里", "项目", "仓库中", "仓库里", "仓库"} {
+				if idx := strings.Index(clean, marker); idx > 0 && idx < 48 {
+					rest := strings.TrimSpace(clean[idx+len(marker):])
+					// Also skip an immediately following parenthetical repo slug like "（open-alex/alex）"
+					if strings.HasPrefix(rest, "（") {
+						if end := strings.Index(rest, "）"); end > 0 && end < 48 {
+							rest = strings.TrimSpace(rest[end+len("）"):])
+						}
+					} else if strings.HasPrefix(rest, "(") {
+						if end := strings.Index(rest, ")"); end > 0 && end < 48 {
+							rest = strings.TrimSpace(rest[end+1:])
+						}
+					}
+					rest = strings.TrimLeft(rest, "中里，,:： ")
+					if rest != "" {
+						clean = rest
+					}
+					break
+				}
+			}
+		}
+		if clean == before {
+			break
+		}
 	}
-	clean = strings.TrimSpace(clean)
-	if idx := strings.IndexAny(clean, "。！？\n;；"); idx > 0 && idx < 42 {
+	if idx := strings.IndexAny(clean, "。！？\n;；"); idx > 0 && idx < 48 {
 		clean = clean[:idx]
 	}
-	return truncateRunes(strings.TrimSpace(clean), 18)
+	return truncateRunes(strings.TrimSpace(clean), 22)
 }
 
 func stripJSONFence(s string) string {

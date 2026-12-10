@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -463,6 +464,26 @@ func (b *repoBundle) UpdateMatterBudget(ctx context.Context, scope domain.AuthSc
 		Updates(map[string]any{
 			"max_budget_usd": maxBudgetUSD,
 			"updated_at":     updatedAt.UTC().UnixNano(),
+		})
+	if res.Error != nil {
+		return b.store.classifyErr(res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
+func (b *repoBundle) UpdateMatterTitle(ctx context.Context, scope domain.AuthScope, id, title string, updatedAt time.Time) error {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return err
+	}
+	res := b.w.WithContext(ctx).Model(&matterRow{}).
+		Where("tenant_id = ? AND id = ?", scope.TenantID, id).
+		Updates(map[string]any{
+			"title":      strings.TrimSpace(title),
+			"updated_at": updatedAt.UTC().UnixNano(),
 		})
 	if res.Error != nil {
 		return b.store.classifyErr(res.Error)

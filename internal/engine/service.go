@@ -282,6 +282,7 @@ type CreateMatterInput struct {
 	AgentID        string
 	RepoIDs        []string
 	Title          string
+	TitleUnlocked  bool
 	Kind           domain.MatterKind
 	Mode           domain.MatterMode
 	Intent         string
@@ -324,7 +325,7 @@ func (s *Service) CreateMatter(ctx context.Context, scope domain.AuthScope, in C
 		Kind:          domain.ThreadKindMatter,
 		State:         domain.ThreadStateOpen,
 		Title:         in.Title,
-		TitleLocked:   true,
+		TitleLocked:   !in.TitleUnlocked,
 		SourceChannel: in.SourceChannel,
 		SourceActor:   in.SourceActor,
 		CreatedAt:     now,

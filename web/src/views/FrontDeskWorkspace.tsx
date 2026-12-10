@@ -11,6 +11,7 @@ import {
   Menu,
   Pencil,
   Plus,
+  Sparkles,
   X,
 } from "lucide-react";
 import {
@@ -157,6 +158,7 @@ export default function FrontDeskWorkspace({
   const [sending, setSending] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [mentionOpen, setMentionOpen] = useState(false);
+  const [summarizingTitle, setSummarizingTitle] = useState(false);
   const [routeTargetId, setRouteTargetId] = useState<string | null>(null);
   const [reassignOpenTurnId, setReassignOpenTurnId] = useState<string | null>(null);
   const [lastTrace, setLastTrace] = useState<TriageTrace | null>(null);
@@ -962,6 +964,21 @@ export default function FrontDeskWorkspace({
   const routeTarget = isFrontDesk && routeTargetId ? streamMap.get(routeTargetId) ?? null : null;
   const queuedInbox = detail?.inbox ?? [];
   const activeSpaceTone = getSpaceToneStyle(activeSpace?.tone);
+  const handleSummarizeTitle = useCallback(async () => {
+    if (!effectiveThreadId || isFrontDesk || summarizingTitle) return;
+    setSummarizingTitle(true);
+    try {
+      const updated = await api.summarizeThreadTitle(effectiveThreadId);
+      setDetail((cur) => (cur ? { ...cur, thread: updated } : cur));
+      await onRefreshStreams();
+      onNotify("success", `已更新标题：${updated.title}`);
+    } catch (err) {
+      onNotify("error", err instanceof Error ? err.message : "重拟标题失败");
+    } finally {
+      setSummarizingTitle(false);
+    }
+  }, [effectiveThreadId, isFrontDesk, onNotify, onRefreshStreams, summarizingTitle]);
+
   const headerTitle = isFrontDesk
     ? activeSpace
       ? `${activeSpace.name} · 主对话`
@@ -1051,6 +1068,18 @@ export default function FrontDeskWorkspace({
           )}
         </div>
         <div className="flex shrink-0 items-center gap-1">
+          {!isFrontDesk && effectiveThreadId && (
+            <button
+              type="button"
+              disabled={summarizingTitle}
+              onClick={() => void handleSummarizeTitle()}
+              title="使用模型重新总结当前话题标题"
+              className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-[7px] px-2 text-[12px] text-ink-3 transition-colors hover:bg-hover hover:text-ink disabled:opacity-50"
+            >
+              <Sparkles className={`size-3.5 ${summarizingTitle ? "animate-pulse text-accent" : ""}`} />
+              <span className="hidden sm:inline">{summarizingTitle ? "总结中…" : "重拟标题"}</span>
+            </button>
+          )}
           {!isFrontDesk && (
             <button
               type="button"

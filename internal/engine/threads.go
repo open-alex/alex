@@ -29,6 +29,7 @@ type CreateThreadInput struct {
 	RepoIDs       []string
 	Title         string
 	TitleLocked   bool
+	TitleUnlocked bool
 	AgentID       string
 	SourceChannel string
 	SourceActor   string
@@ -174,7 +175,7 @@ func (s *Service) CreateThread(ctx context.Context, scope domain.AuthScope, in C
 		Kind:          domain.ThreadKindTopic,
 		State:         domain.ThreadStateOpen,
 		Title:         title,
-		TitleLocked:   in.TitleLocked || title != "",
+		TitleLocked:   !in.TitleUnlocked && (in.TitleLocked || title != ""),
 		AgentID:       strings.TrimSpace(in.AgentID),
 		SourceChannel: strings.TrimSpace(in.SourceChannel),
 		SourceActor:   strings.TrimSpace(in.SourceActor),
@@ -222,6 +223,67 @@ func (s *Service) UpdateThread(ctx context.Context, scope domain.AuthScope, thre
 	t.UpdatedAt = s.now()
 	if err := s.store.Threads().UpdateThread(ctx, scope, t); err != nil {
 		return domain.Thread{}, fmt.Errorf("engine.update_thread(%s): %w", threadID, err)
+	}
+	if in.Title != nil && t.Title != "" {
+		if m, ok, mErr := s.store.Matters().GetMatterByThread(ctx, scope, t.ID); mErr == nil && ok {
+			if uErr := s.store.Matters().UpdateMatterTitle(ctx, scope, m.ID, t.Title, t.UpdatedAt); uErr != nil {
+				obs.Logger(ctx).Warn("sync linked matter title failed", "thread_id", t.ID, "matter_id", m.ID, "err", uErr)
+			}
+		}
+	}
+	return t, nil
+}
+
+// SummarizeThreadTitle uses the configured small LLM (with clean fallback) to generate an
+// informative title from the thread's conversation turns and linked Matter intent, updating
+// both the Thread and any linked Matter.
+func (s *Service) SummarizeThreadTitle(ctx context.Context, scope domain.AuthScope, threadID string) (domain.Thread, error) {
+	t, err := s.store.Threads().GetThread(ctx, scope, threadID)
+	if err != nil {
+		return domain.Thread{}, err
+	}
+	if t.Kind == domain.ThreadKindMain {
+		return t, nil
+	}
+	turns, err := s.store.Threads().ListTurnsByThread(ctx, scope, t.ID, 6)
+	if err != nil {
+		return domain.Thread{}, fmt.Errorf("engine.summarize_title.list_turns(%s): %w", threadID, err)
+	}
+	var source strings.Builder
+	if m, ok, mErr := s.store.Matters().GetMatterByThread(ctx, scope, t.ID); mErr == nil && ok && strings.TrimSpace(m.ContextPack.Intent) != "" {
+		fmt.Fprintf(&source, "Task intent: %s\n", truncateRunes(strings.TrimSpace(m.ContextPack.Intent), 600))
+	}
+	for _, turn := range turns {
+		if u := strings.TrimSpace(turn.UserText); u != "" {
+			fmt.Fprintf(&source, "User: %s\n", truncateRunes(u, 500))
+		}
+		if a := strings.TrimSpace(turn.AssistantText); a != "" {
+			fmt.Fprintf(&source, "Result: %s\n", truncateRunes(stripMarkdownSyntax(a), 400))
+		}
+		if source.Len() >= 1400 {
+			break
+		}
+	}
+	input := strings.TrimSpace(source.String())
+	if input == "" {
+		input = t.Title
+	}
+	gen := s.resolveTextGenerator(ctx, scope, s.TriageConfig())
+	newTitle, byLLM := s.generateTitleWithFallback(ctx, gen, input)
+	if newTitle == "" {
+		return t, nil
+	}
+	now := s.now()
+	t.Title = newTitle
+	t.TitleLocked = byLLM
+	t.UpdatedAt = now
+	if err := s.store.Threads().UpdateThread(ctx, scope, t); err != nil {
+		return domain.Thread{}, fmt.Errorf("engine.summarize_title.update_thread(%s): %w", threadID, err)
+	}
+	if m, ok, mErr := s.store.Matters().GetMatterByThread(ctx, scope, t.ID); mErr == nil && ok {
+		if uErr := s.store.Matters().UpdateMatterTitle(ctx, scope, m.ID, newTitle, now); uErr != nil {
+			obs.Logger(ctx).Warn("sync summarized matter title failed", "thread_id", t.ID, "matter_id", m.ID, "err", uErr)
+		}
 	}
 	return t, nil
 }
@@ -1022,6 +1084,66 @@ func (s *Service) buildColdStartTurnPrompt(
 	return effectivePrompt, nil
 }
 
+func (s *Service) refineUnlockedThreadTitle(ctx context.Context, scope domain.AuthScope, th domain.Thread, run domain.Run, now time.Time) {
+	gen := s.resolveTextGenerator(ctx, scope, s.TriageConfig())
+	if gen == nil {
+		return
+	}
+	var b strings.Builder
+	if p := strings.TrimSpace(run.Prompt); p != "" {
+		fmt.Fprintf(&b, "User request: %s\n", truncateRunes(p, 700))
+	}
+	if sum := strings.TrimSpace(stripMarkdownSyntax(run.Summary)); sum != "" {
+		fmt.Fprintf(&b, "Outcome: %s\n", truncateRunes(sum, 500))
+	}
+	if b.Len() == 0 {
+		return
+	}
+	title, byLLM := s.generateTitleWithFallback(ctx, gen, b.String())
+	if !byLLM || title == "" || title == th.Title {
+		return
+	}
+	th.Title = title
+	th.TitleLocked = true
+	th.UpdatedAt = now
+	if err := s.store.Threads().UpdateThread(ctx, scope, th); err != nil {
+		obs.Logger(ctx).Debug("auto-refine thread title failed", "thread_id", th.ID, "err", err)
+		return
+	}
+	if m, ok, mErr := s.store.Matters().GetMatterByThread(ctx, scope, th.ID); mErr == nil && ok {
+		if uErr := s.store.Matters().UpdateMatterTitle(ctx, scope, m.ID, title, now); uErr != nil {
+			obs.Logger(ctx).Debug("auto-refine linked matter title failed", "matter_id", m.ID, "err", uErr)
+		}
+	}
+}
+
+func stripMarkdownSyntax(s string) string {
+	out := strings.TrimSpace(s)
+	if out == "" {
+		return ""
+	}
+	for {
+		openIdx := strings.IndexByte(out, '[')
+		if openIdx < 0 {
+			break
+		}
+		midIdx := strings.Index(out[openIdx:], "](")
+		if midIdx < 0 {
+			break
+		}
+		midIdx += openIdx
+		closeIdx := strings.IndexByte(out[midIdx+2:], ')')
+		if closeIdx < 0 {
+			break
+		}
+		closeIdx += midIdx + 2
+		label := out[openIdx+1 : midIdx]
+		out = out[:openIdx] + label + out[closeIdx+1:]
+	}
+	out = strings.NewReplacer("**", "", "__", "", "`", "", "~~", "").Replace(out)
+	return strings.TrimSpace(out)
+}
+
 func isStaleSessionError(errMsg string) bool {
 	lower := strings.ToLower(strings.TrimSpace(errMsg))
 	if lower == "" {
@@ -1042,10 +1164,13 @@ func (s *Service) handleTurnRunTerminal(ctx context.Context, scope domain.AuthSc
 	if run.State == domain.RunStateSucceeded {
 		s.recoverCircuitHealthy(ctx, scope, run.NodeID, run.HarnessInstanceID, now)
 		if run.ThreadID != "" {
-			if statusText := strings.TrimSpace(run.Summary); statusText != "" && statusText != "agy turn completed" {
+			if statusText := strings.TrimSpace(stripMarkdownSyntax(run.Summary)); statusText != "" && statusText != "agy turn completed" {
 				if uErr := s.store.Threads().UpdateThreadStatusLine(ctx, scope, run.ThreadID, truncateRunes(strings.ReplaceAll(statusText, "\n", " "), 64), now); uErr != nil {
 					obs.Logger(ctx).Debug("update thread status_line on terminal failed", "thread_id", run.ThreadID, "err", uErr)
 				}
+			}
+			if th, tErr := s.store.Threads().GetThread(ctx, scope, run.ThreadID); tErr == nil && !th.TitleLocked && th.Kind != domain.ThreadKindMain {
+				s.refineUnlockedThreadTitle(ctx, scope, th, run, now)
 			}
 		}
 		if !run.ReadOnly && run.ParkedSessionID != "" && run.ThreadID != "" {

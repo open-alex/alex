@@ -277,16 +277,12 @@ func (s *Service) ResolveFrontDeskDisambiguation(ctx context.Context, scope doma
 	var lane domain.TriageLane
 	if chosenThreadID == "__new__" {
 		gen := s.resolveTextGenerator(ctx, scope, s.TriageConfig())
-		title := deriveConciseTitle(disambig.OriginalPrompt)
-		if gen != nil {
-			if t, tErr := gen.GenerateTitle(ctx, disambig.OriginalPrompt); tErr == nil && t != "" {
-				title = t
-			}
-		}
+		title, byLLM := s.generateTitleWithFallback(ctx, gen, disambig.OriginalPrompt)
 		created, cErr := s.CreateThread(ctx, scope, CreateThreadInput{
 			SpaceID:       mainThread.SpaceID,
 			Title:         title,
-			TitleLocked:   true,
+			TitleLocked:   byLLM,
+			TitleUnlocked: !byLLM,
 			AgentID:       mainThread.AgentID,
 			SourceChannel: "frontdesk",
 		})
@@ -362,10 +358,13 @@ func (s *Service) ReassignFrontDeskTurn(ctx context.Context, scope domain.AuthSc
 	now := s.now()
 	var target domain.Thread
 	if targetThreadID == "__new__" {
+		gen := s.resolveTextGenerator(ctx, scope, s.TriageConfig())
+		title, byLLM := s.generateTitleWithFallback(ctx, gen, turn.UserText)
 		created, cErr := s.CreateThread(ctx, scope, CreateThreadInput{
 			SpaceID:       mainThread.SpaceID,
-			Title:         deriveConciseTitle(turn.UserText),
-			TitleLocked:   true,
+			Title:         title,
+			TitleLocked:   byLLM,
+			TitleUnlocked: !byLLM,
 			AgentID:       mainThread.AgentID,
 			SourceChannel: "frontdesk",
 		})
@@ -428,12 +427,7 @@ func (s *Service) PromoteOneShotTurnToStream(ctx context.Context, scope domain.A
 		return domain.Thread{}, err
 	}
 	gen := s.resolveTextGenerator(ctx, scope, s.TriageConfig())
-	title := deriveConciseTitle(turn.UserText)
-	if gen != nil {
-		if t, tErr := gen.GenerateTitle(ctx, turn.UserText); tErr == nil && t != "" {
-			title = t
-		}
-	}
+	title, byLLM := s.generateTitleWithFallback(ctx, gen, turn.UserText)
 	now := s.now()
 	targetAgentID := s.resolveDelegatedWorkerID(ctx, scope, mainThread.AgentID, "")
 	if targetAgentID == "" {
@@ -442,7 +436,8 @@ func (s *Service) PromoteOneShotTurnToStream(ctx context.Context, scope domain.A
 	created, err := s.CreateThread(ctx, scope, CreateThreadInput{
 		SpaceID:       mainThread.SpaceID,
 		Title:         title,
-		TitleLocked:   true,
+		TitleLocked:   byLLM,
+		TitleUnlocked: !byLLM,
 		AgentID:       targetAgentID,
 		SourceChannel: "frontdesk",
 	})
@@ -780,7 +775,12 @@ func (s *Service) spawnMultiIntentStreams(
 	refs := make([]FrontDeskStreamRef, 0, len(subtasks))
 	spawnedIDs := make([]string, 0, len(subtasks))
 	for _, st := range subtasks {
-		createdID, createdTitle, cErr := s.createSpawnedStreamTarget(ctx, scope, mainThread, in, st.Title, st.Prompt, targetAgentID)
+		title := strings.TrimSpace(st.Title)
+		byLLM := title != ""
+		if !byLLM {
+			title, byLLM = s.generateTitleWithFallback(ctx, gen, st.Prompt)
+		}
+		createdID, createdTitle, cErr := s.createSpawnedStreamTarget(ctx, scope, mainThread, in, title, byLLM, st.Prompt, targetAgentID)
 		if cErr != nil {
 			return FrontDeskResult{}, cErr
 		}
@@ -825,18 +825,13 @@ func (s *Service) spawnSingleStream(
 	gen TriageTextGenerator,
 	trace *domain.TriageTrace,
 ) (FrontDeskResult, error) {
-	title := deriveConciseTitle(prompt)
-	if gen != nil {
-		if t, tErr := gen.GenerateTitle(ctx, prompt); tErr == nil && t != "" {
-			title = t
-		}
-	}
+	title, byLLM := s.generateTitleWithFallback(ctx, gen, prompt)
 	now := s.now()
 	targetAgentID := s.resolveDelegatedWorkerID(ctx, scope, mainThread.AgentID, "")
 	if targetAgentID == "" {
 		targetAgentID = mainThread.AgentID
 	}
-	createdID, createdTitle, err := s.createSpawnedStreamTarget(ctx, scope, mainThread, in, title, prompt, targetAgentID)
+	createdID, createdTitle, err := s.createSpawnedStreamTarget(ctx, scope, mainThread, in, title, byLLM, prompt, targetAgentID)
 	if err != nil {
 		return FrontDeskResult{}, err
 	}
@@ -889,7 +884,9 @@ func (s *Service) createSpawnedStreamTarget(
 	scope domain.AuthScope,
 	mainThread domain.Thread,
 	in SendFrontDeskInput,
-	title, prompt, targetAgentID string,
+	title string,
+	titleLocked bool,
+	prompt, targetAgentID string,
 ) (threadID, resolvedTitle string, err error) {
 	if shouldSpawnAsMatter(in) {
 		kind := domain.MatterKindGeneral
@@ -903,6 +900,7 @@ func (s *Service) createSpawnedStreamTarget(
 			OriginThreadID: mainThread.ID,
 			AgentID:        targetAgentID,
 			Title:          title,
+			TitleUnlocked:  !titleLocked,
 			Kind:           kind,
 			Intent:         prompt,
 			SourceChannel:  "frontdesk",
@@ -915,7 +913,8 @@ func (s *Service) createSpawnedStreamTarget(
 	created, cErr := s.CreateThread(ctx, scope, CreateThreadInput{
 		SpaceID:       mainThread.SpaceID,
 		Title:         title,
-		TitleLocked:   true,
+		TitleLocked:   titleLocked,
+		TitleUnlocked: !titleLocked,
 		AgentID:       targetAgentID,
 		SourceChannel: "frontdesk",
 	})
@@ -1000,12 +999,7 @@ func (s *Service) crystallizeFrontDeskTurns(
 	gen TriageTextGenerator,
 	trace *domain.TriageTrace,
 ) (FrontDeskResult, error) {
-	title := deriveConciseTitle(prompt)
-	if gen != nil {
-		if t, tErr := gen.GenerateTitle(ctx, prompt); tErr == nil && t != "" {
-			title = t
-		}
-	}
+	title, byLLM := s.generateTitleWithFallback(ctx, gen, prompt)
 	now := s.now()
 	targetAgentID := s.resolveDelegatedWorkerID(ctx, scope, mainThread.AgentID, "")
 	if targetAgentID == "" {
@@ -1014,7 +1008,8 @@ func (s *Service) crystallizeFrontDeskTurns(
 	created, err := s.CreateThread(ctx, scope, CreateThreadInput{
 		SpaceID:       mainThread.SpaceID,
 		Title:         title,
-		TitleLocked:   true,
+		TitleLocked:   byLLM,
+		TitleUnlocked: !byLLM,
 		AgentID:       targetAgentID,
 		SourceChannel: "frontdesk",
 	})
@@ -1318,6 +1313,21 @@ func (s *Service) setTurnTriageMetaBestEffort(ctx context.Context, scope domain.
 	if err := s.store.Threads().UpdateTurnTriageMeta(ctx, scope, turnID, raw, now); err != nil {
 		obs.Logger(ctx).Debug("update turn triage_meta failed", "turn_id", turnID, "err", err)
 	}
+}
+
+func (s *Service) generateTitleWithFallback(ctx context.Context, gen TriageTextGenerator, prompt string) (title string, generatedByLLM bool) {
+	if gen != nil {
+		tCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
+		t, err := gen.GenerateTitle(tCtx, prompt)
+		cancel()
+		if err == nil && strings.TrimSpace(t) != "" {
+			return strings.TrimSpace(t), true
+		}
+		if err != nil {
+			obs.Logger(ctx).Warn("generate stream title via small llm failed; using unlocked fallback", "err", err)
+		}
+	}
+	return deriveConciseTitle(prompt), false
 }
 
 func (s *Service) resolveTextGenerator(ctx context.Context, scope domain.AuthScope, cfg domain.TriageConfig) TriageTextGenerator {
@@ -1624,12 +1634,7 @@ func (s *Service) spawnStreamWithWorker(
 	gen TriageTextGenerator,
 	trace *domain.TriageTrace,
 ) (FrontDeskResult, error) {
-	title := deriveConciseTitle(prompt)
-	if gen != nil {
-		if t, tErr := gen.GenerateTitle(ctx, prompt); tErr == nil && t != "" {
-			title = t
-		}
-	}
+	title, byLLM := s.generateTitleWithFallback(ctx, gen, prompt)
 	workerID := s.resolveDelegatedWorkerID(ctx, scope, mainThread.AgentID, explicitWorkerID)
 	if workerID == "" {
 		workerID = strings.TrimSpace(explicitWorkerID)
@@ -1644,7 +1649,8 @@ func (s *Service) spawnStreamWithWorker(
 	created, err := s.CreateThread(ctx, scope, CreateThreadInput{
 		SpaceID:       mainThread.SpaceID,
 		Title:         title,
-		TitleLocked:   true,
+		TitleLocked:   byLLM,
+		TitleUnlocked: !byLLM,
 		AgentID:       workerID,
 		SourceChannel: "frontdesk",
 	})

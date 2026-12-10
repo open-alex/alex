@@ -1204,6 +1204,22 @@ export interface paths {
         patch: operations["updateHubSettings"];
         trace?: never;
     };
+    "/api/v1/threads/{id}/summarize-title": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["summarizeThreadTitle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/threads/{id}/sediment": {
         parameters: {
             query?: never;
@@ -5509,6 +5525,28 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HubSettingsDTO"];
+                };
+            };
+        };
+    };
+    summarizeThreadTitle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Re-summarizes the thread title (and linked Matter title) via the configured small LLM */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThreadDTO"];
                 };
             };
         };

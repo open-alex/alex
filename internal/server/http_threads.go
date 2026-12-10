@@ -204,6 +204,15 @@ func (s *Server) handleUpdateThread(w http.ResponseWriter, r *http.Request, scop
 	writeJSON(w, http.StatusOK, s.enrichThreadDTO(r.Context(), scope, updated))
 }
 
+func (s *Server) handleSummarizeThreadTitle(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	updated, err := s.engine.SummarizeThreadTitle(r.Context(), scope, r.PathValue("id"))
+	if err != nil {
+		writeJSONError(w, statusForDomainErr(err), err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, s.enrichThreadDTO(r.Context(), scope, updated))
+}
+
 func (s *Server) handleSendThreadTurn(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
 	var req openapi.SendThreadTurnRequest
 	if err := readJSON(w, r, &req); err != nil {

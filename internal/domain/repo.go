@@ -115,6 +115,7 @@ type MatterRepo interface {
 	UpdateContextPack(ctx context.Context, scope AuthScope, id string, pack ContextPack, updatedAt time.Time) error
 	AddMatterSpent(ctx context.Context, scope AuthScope, id string, deltaUSD float64, updatedAt time.Time) error
 	UpdateMatterBudget(ctx context.Context, scope AuthScope, id string, maxBudgetUSD float64, updatedAt time.Time) error
+	UpdateMatterTitle(ctx context.Context, scope AuthScope, id, title string, updatedAt time.Time) error
 }
 
 // StepRunRepo persists Steps and Runs while enforcing the single-active-run-per-step invariant.

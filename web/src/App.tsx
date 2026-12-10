@@ -4,20 +4,20 @@ import {
   BookOpen,
   ChevronDown,
   ChevronRight,
-  ChevronsUpDown,
   Clock,
   Folder,
   GitBranch,
   Kanban,
   Layers,
   LogOut,
+  MessageSquare,
   Moon,
   Network,
   PanelLeft,
   RefreshCw,
   Search,
-  Server,
   Settings,
+  SquarePen,
   Sun,
   X,
 } from "lucide-react";
@@ -659,6 +659,15 @@ export function App() {
     );
   }
 
+function stripTooltipMarkdown(text?: string): string {
+  if (!text) return "";
+  return text
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, "$1")
+    .replace(/[`*_~]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
   const renderStreamRow = (
     s: FrontDeskStreamItemDTO,
     dotClass: string,
@@ -668,12 +677,13 @@ export function App() {
     const hasDraft = Boolean(drafts[s.id]?.trim());
     const hasTimers = (s.timer_count ?? 0) > 0;
     const primaryRepo = opts?.showRepo && s.repo_names && s.repo_names.length > 0 ? s.repo_names[0] : "";
+    const cleanStatus = stripTooltipMarkdown(s.status_line);
     return (
       <button
         key={s.id}
         type="button"
         onClick={() => selectStream(s.id)}
-        title={[s.title, s.repo_names?.length ? `仓库: ${s.repo_names.join(", ")}` : "", s.status_line]
+        title={[s.title, s.repo_names?.length ? `仓库: ${s.repo_names.join(", ")}` : "", cleanStatus]
           .filter(Boolean)
           .join("\n")}
         className={`mb-0.5 flex h-[32px] w-full items-center justify-between gap-2 rounded-[7px] px-2 text-left text-[12.5px] transition-colors ${
@@ -707,61 +717,68 @@ export function App() {
     );
   };
 
-  const railContent = (
+  const firstTimerStream = streams.find((s) => (s.timer_count ?? 0) > 0);
+  const totalScheduledTimers = streams.reduce((acc, s) => acc + (s.timer_count ?? 0), 0);
+  const showDesktopSessionDrawer = section === "workspace" && !railCollapsed;
+
+  const sessionDrawerContent = (
     <div className="flex h-full flex-col select-none">
-      {/* Sidebar Header: Brand + Collapse (⌘B) + Lifted Search Field (⌘K) */}
-      <div className="shrink-0 space-y-2 px-2.5 pt-3 pb-2">
-        <div className="flex items-center justify-between px-1.5">
+      {/* Dedicated Session Drawer Top Bar (52px, aligned with workspace header) */}
+      <div className="flex h-[52px] shrink-0 items-center justify-between gap-1.5 border-b border-line px-2.5">
+        <div className="min-w-0 flex-1">
+          <SpaceSwitcher
+            spaces={spaces}
+            activeSpace={activeSpace}
+            totalNodes={nodes.length}
+            variant="pill"
+            onSelectSpace={handleSelectSpace}
+            onOpenCreate={() => {
+              setMobileRailOpen(false);
+              setCreateSpaceOpen(true);
+            }}
+            onOpenManage={() => handleOpenManageSpace()}
+          />
+        </div>
+        <div className="flex shrink-0 items-center gap-0.5">
           <button
             type="button"
+            title="回到总台主对话"
+            aria-label="回到总台主对话"
             onClick={selectFrontDesk}
-            className="flex items-center gap-1.5 text-[14.5px] font-semibold tracking-tight text-ink hover:opacity-80"
+            className="inline-flex size-7 items-center justify-center rounded-[7px] text-ink-3 transition-colors hover:bg-hover hover:text-ink"
           >
-            <span>✦</span>
-            <span>Alex</span>
+            <SquarePen className="size-3.5" />
           </button>
-          <div className="flex items-center gap-0.5">
-            <button
-              type="button"
-              title="折叠侧栏 (⌘B)"
-              aria-label="折叠侧栏"
-              onClick={() => setRailCollapsed(true)}
-              className="hidden size-7 items-center justify-center rounded-[7px] text-ink-3 transition-colors hover:bg-hover hover:text-ink md:inline-flex"
-            >
-              <PanelLeft className="size-3.5" />
-            </button>
-            <button
-              type="button"
-              aria-label="关闭侧栏"
-              onClick={() => setMobileRailOpen(false)}
-              className="inline-flex size-7 items-center justify-center rounded-[7px] text-ink-3 hover:bg-hover hover:text-ink md:hidden"
-            >
-              <X className="size-4" />
-            </button>
-          </div>
+          <button
+            type="button"
+            title="收起会话列表 (⌘B)"
+            aria-label="收起会话列表"
+            onClick={() => setRailCollapsed(true)}
+            className="hidden size-7 items-center justify-center rounded-[7px] text-ink-3 transition-colors hover:bg-hover hover:text-ink md:inline-flex"
+          >
+            <PanelLeft className="size-3.5" />
+          </button>
+          <button
+            type="button"
+            aria-label="关闭侧栏"
+            onClick={() => setMobileRailOpen(false)}
+            className="inline-flex size-7 items-center justify-center rounded-[7px] text-ink-3 hover:bg-hover hover:text-ink md:hidden"
+          >
+            <X className="size-4" />
+          </button>
         </div>
+      </div>
 
-        <SpaceSwitcher
-          spaces={spaces}
-          activeSpace={activeSpace}
-          totalNodes={nodes.length}
-          variant="rail"
-          onSelectSpace={handleSelectSpace}
-          onOpenCreate={() => {
-            setMobileRailOpen(false);
-            setCreateSpaceOpen(true);
-          }}
-          onOpenManage={() => handleOpenManageSpace()}
-        />
-
+      {/* Search & Optional Live Task Strip */}
+      <div className="shrink-0 space-y-2 px-2.5 pt-2.5 pb-1.5">
         <button
           type="button"
           onClick={() => setCmdKOpen(true)}
-          className="flex h-[31px] w-full items-center justify-between gap-2 rounded-[8px] border border-line bg-surface px-2.5 text-left text-[12.5px] text-ink-3 shadow-hairline transition-colors hover:border-line-strong hover:text-ink-2"
+          className="flex h-[31px] w-full items-center justify-between gap-2 rounded-[8px] border border-line bg-surface px-2.5 text-left text-[12px] text-ink-3 shadow-hairline transition-colors hover:border-line-strong hover:text-ink-2"
         >
           <span className="flex items-center gap-2 truncate">
             <Search className="size-3.5 shrink-0 opacity-75" />
-            <span className="truncate">搜索或跳转…</span>
+            <span className="truncate">搜索话题、事项…</span>
           </span>
           <kbd className="rounded-[5px] border border-line px-1 py-0.5 font-mono text-[10px] text-ink-3">
             ⌘K
@@ -769,125 +786,57 @@ export function App() {
         </button>
 
         {runningNowTasks.length > 0 && (
-          <div className="pt-0.5">
-            <RunningNow
-              tasks={runningNowTasks}
-              align="start"
-              onOpen={(id) => selectStream(id)}
-              onOpenAll={() => {
-                setSection("board");
-                setMobileRailOpen(false);
-              }}
-              labels={{
-                title: "后台推进中",
-                running: "运行中",
-                needsYou: "待拍板",
-                needsYouOne: "待拍板",
-                needsYouBadge: "待拍板",
-                paused: "定时唤醒",
-                pausedCount: "定时唤醒",
-                done: "已完成",
-                pause: "暂停",
-                resume: "恢复",
-                open: "打开",
-                openAll: "查看总览看板",
-                empty: "当前无后台任务",
-                idle: "当前空闲",
-              }}
-            />
-          </div>
-        )}
-      </div>
-
-      {/* Scrollable Middle: High-Frequency Workflow & Concurrent Streams ONLY */}
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-        <div className="mb-3 space-y-0.5">
-          <button
-            type="button"
-            onClick={selectFrontDesk}
-            className={`flex h-[32px] w-full items-center justify-between rounded-[8px] px-2.5 text-left text-[13px] transition-colors ${
-              section === "workspace" && selectedStreamId === "frontdesk"
-                ? "bg-hover font-medium text-ink"
-                : "text-ink-2 hover:bg-hover/65 hover:text-ink"
-            }`}
-          >
-            <span className="flex items-center gap-2">
-              <span>✦</span>
-              <span>总台</span>
-            </span>
-            {Boolean(drafts[`frontdesk:${activeSpaceId || "default"}`]?.trim()) && (
-              <span className="size-1.5 rounded-full bg-accent" title="有未发草稿" />
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleOpenManageSpace()}
-            className={`flex h-[32px] w-full items-center justify-between rounded-[8px] px-2.5 text-left text-[13px] transition-colors ${
-              section === "spaces"
-                ? "bg-hover font-medium text-ink"
-                : "text-ink-2 hover:bg-hover/65 hover:text-ink"
-            }`}
-          >
-            <span className="flex items-center gap-2">
-              <Layers className="size-3.5 text-ink-3" />
-              <span>空间管理</span>
-            </span>
-            {spaces.length > 0 && (
-              <span className="font-mono text-[11px] text-ink-3">{spaces.length}</span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
+          <RunningNow
+            tasks={runningNowTasks}
+            align="start"
+            onOpen={(id) => selectStream(id)}
+            onOpenAll={() => {
               setSection("board");
               setMobileRailOpen(false);
             }}
-            className={`flex h-[32px] w-full items-center justify-between rounded-[8px] px-2.5 text-left text-[13px] transition-colors ${
-              section === "board"
-                ? "bg-hover font-medium text-ink"
-                : "text-ink-2 hover:bg-hover/65 hover:text-ink"
-            }`}
-          >
-            <span className="flex items-center gap-2">
-              <Kanban className="size-3.5 text-ink-3" />
-              <span>总览看板</span>
-            </span>
-            {openMatterCount > 0 && (
-              <span className="font-mono text-[11px] text-ink-3">{openMatterCount}</span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setSection("nodes");
-              setMobileRailOpen(false);
+            labels={{
+              title: "后台推进中",
+              running: "运行中",
+              needsYou: "待拍板",
+              needsYouOne: "待拍板",
+              needsYouBadge: "待拍板",
+              paused: "定时唤醒",
+              pausedCount: "定时唤醒",
+              done: "已完成",
+              pause: "暂停",
+              resume: "恢复",
+              open: "打开",
+              openAll: "查看总览看板",
+              empty: "当前无后台任务",
+              idle: "当前空闲",
             }}
-            className={`flex h-[32px] w-full items-center justify-between rounded-[8px] px-2.5 text-left text-[13px] transition-colors ${
-              section === "nodes"
-                ? "bg-hover font-medium text-ink"
-                : "text-ink-2 hover:bg-hover/65 hover:text-ink"
-            }`}
-          >
-            <span className="flex items-center gap-2">
-              <Network className={`size-3.5 ${section === "nodes" ? "text-ink" : "text-ink-3"}`} />
-              <span>Hub 与节点</span>
-            </span>
-            {nodeAttentionCount > 0 ? (
-              <span className="rounded-full bg-[var(--orange-tint)] px-1.5 text-[11px] font-medium text-[var(--orange)] tabular-nums">
-                {nodeAttentionCount}
-              </span>
-            ) : (
-              <span className="font-mono text-[11px] text-ink-3">{onlineNodeCount}</span>
-            )}
-          </button>
-        </div>
+          />
+        )}
+      </div>
+
+      {/* Pure Conversation & Project Tree */}
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 pt-1 pb-3">
+        <button
+          type="button"
+          onClick={selectFrontDesk}
+          className={`mb-2 flex h-[32px] w-full items-center justify-between rounded-[7px] px-2 text-left text-[12.5px] transition-colors ${
+            section === "workspace" && selectedStreamId === "frontdesk"
+              ? "bg-hover font-medium text-ink"
+              : "text-ink-2 hover:bg-hover/65 hover:text-ink"
+          }`}
+        >
+          <span className="flex items-center gap-2">
+            <span className="text-[12px] text-accent">✦</span>
+            <span>总台 · 主对话</span>
+          </span>
+          {Boolean(drafts[`frontdesk:${activeSpaceId || "default"}`]?.trim()) && (
+            <span className="size-1.5 rounded-full bg-accent" title="有未发草稿" />
+          )}
+        </button>
 
         {needsStreams.length > 0 && (
           <div className="mb-2">
-            <div className="flex items-center justify-between px-2.5 pt-2 pb-1 text-[11px] font-medium text-ink-3">
+            <div className="flex items-center justify-between px-2 pt-1.5 pb-1 text-[11px] font-medium text-ink-3">
               <span>待拍板</span>
               <span className="font-mono">{needsStreams.length}</span>
             </div>
@@ -897,7 +846,7 @@ export function App() {
 
         {workingStreams.length > 0 && (
           <div className="mb-2">
-            <div className="flex items-center justify-between px-2.5 pt-2 pb-1 text-[11px] font-medium text-ink-3">
+            <div className="flex items-center justify-between px-2 pt-1.5 pb-1 text-[11px] font-medium text-ink-3">
               <span>进行中</span>
               <span className="font-mono">{workingStreams.length}</span>
             </div>
@@ -909,7 +858,7 @@ export function App() {
 
         {activeStreamTree.projects.length > 0 && (
           <div className="mb-2 space-y-1">
-            <div className="flex items-center justify-between px-2.5 pt-2 pb-0.5 text-[11px] font-medium text-ink-3">
+            <div className="flex items-center justify-between px-2 pt-1.5 pb-0.5 text-[11px] font-medium text-ink-3">
               <span>项目与仓库</span>
               <span className="font-mono">{activeStreamTree.projects.length}</span>
             </div>
@@ -935,7 +884,7 @@ export function App() {
                     </span>
                     <span className="flex shrink-0 items-center gap-1">
                       {proj.repoNames.length > 0 && (
-                        <span className="inline-flex max-w-[66px] items-center gap-0.5 truncate rounded-[4px] bg-inset px-1.5 py-0.5 font-mono text-[10px] text-ink-3">
+                        <span className="inline-flex max-w-[74px] items-center gap-0.5 truncate rounded-[4px] bg-inset px-1.5 py-0.5 font-mono text-[10px] text-ink-3">
                           <GitBranch className="size-2.5 shrink-0" />
                           <span className="truncate">{proj.repoNames[0]}</span>
                         </span>
@@ -977,7 +926,7 @@ export function App() {
 
         {activeStreamTree.standalone.length > 0 && (
           <div className="mb-2">
-            <div className="flex items-center justify-between px-2.5 pt-2 pb-1 text-[11px] font-medium text-ink-3">
+            <div className="flex items-center justify-between px-2 pt-1.5 pb-1 text-[11px] font-medium text-ink-3">
               <span>{activeStreamTree.projects.length > 0 ? "独立话题" : "近期"}</span>
               <span className="font-mono">{activeStreamTree.standalone.length}</span>
             </div>
@@ -1009,7 +958,7 @@ export function App() {
             <button
               type="button"
               onClick={() => setArchivedOpen((v) => !v)}
-              className="flex w-full items-center justify-between px-2.5 py-1.5 text-[11px] font-medium text-ink-3 hover:text-ink-2"
+              className="flex w-full items-center justify-between px-2 py-1.5 text-[11px] font-medium text-ink-3 hover:text-ink-2"
             >
               <span>已沉降归档 ({archivedStreams.length})</span>
               <span>{archivedOpen ? "▾" : "▸"}</span>
@@ -1022,208 +971,348 @@ export function App() {
         )}
       </div>
 
-      {/* Sidebar Footer: ONE Account Popover Trigger + ONE Quiet Theme Button */}
-      <div ref={accountMenuRef} className="relative shrink-0 border-t border-line px-2 py-2">
-        {accountMenuOpen && (
-          <div
-            role="menu"
-            aria-label="账号与系统菜单"
-            className="absolute right-2 bottom-[50px] left-2 z-50 rounded-[12px] border border-line-strong bg-surface p-1.5 shadow-overlay"
-          >
-            <div className="mb-1 flex items-center gap-2.5 border-b border-line px-2 py-2">
-              <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-accent-tint text-[12.5px] font-semibold text-accent">
-                A
-              </span>
-              <div className="min-w-0">
-                <div className="truncate text-[13px] font-semibold text-ink">Hub Owner</div>
-                <div className="flex items-center gap-1.5 text-[11px] text-ink-3">
-                  <span
-                    className={`size-1.5 rounded-full ${sseOnline ? "bg-green" : "bg-orange"}`}
-                  />
-                  <span className="truncate">
-                    {hubId} · {sseOnline ? "实时在线" : "重连中"}
-                  </span>
-                </div>
-              </div>
-            </div>
+      {/* Mobile-only compact bottom section switcher inside drawer */}
+      <div className="flex shrink-0 items-center justify-around border-t border-line px-2 py-2 md:hidden">
+        <button
+          type="button"
+          aria-label="总览看板"
+          onClick={() => {
+            setSection("board");
+            setMobileRailOpen(false);
+          }}
+          className={`inline-flex size-8 items-center justify-center rounded-[8px] ${
+            section === "board" ? "bg-hover text-ink" : "text-ink-3"
+          }`}
+        >
+          <Kanban className="size-4" />
+        </button>
+        <button
+          type="button"
+          aria-label="空间管理"
+          onClick={() => handleOpenManageSpace()}
+          className={`inline-flex size-8 items-center justify-center rounded-[8px] ${
+            section === "spaces" ? "bg-hover text-ink" : "text-ink-3"
+          }`}
+        >
+          <Layers className="size-4" />
+        </button>
+        <button
+          type="button"
+          aria-label="Hub 与节点"
+          onClick={() => {
+            setSection("nodes");
+            setMobileRailOpen(false);
+          }}
+          className={`inline-flex size-8 items-center justify-center rounded-[8px] ${
+            section === "nodes" ? "bg-hover text-ink" : "text-ink-3"
+          }`}
+        >
+          <Network className="size-4" />
+        </button>
+        <button
+          type="button"
+          aria-label="知识库与密钥"
+          onClick={() => {
+            setSection("brain");
+            setMobileRailOpen(false);
+          }}
+          className={`inline-flex size-8 items-center justify-center rounded-[8px] ${
+            section === "brain" ? "bg-hover text-ink" : "text-ink-3"
+          }`}
+        >
+          <BookOpen className="size-4" />
+        </button>
+        <button
+          type="button"
+          aria-label="系统设置"
+          onClick={() => {
+            setSection("settings");
+            setMobileRailOpen(false);
+          }}
+          className={`inline-flex size-8 items-center justify-center rounded-[8px] ${
+            section === "settings" ? "bg-hover text-ink" : "text-ink-3"
+          }`}
+        >
+          <Settings className="size-4" />
+        </button>
+        <button
+          type="button"
+          aria-label="切换深浅色"
+          onClick={() => setDark((d) => !d)}
+          className="inline-flex size-8 items-center justify-center rounded-[8px] text-ink-3"
+        >
+          {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
+        </button>
+      </div>
+    </div>
+  );
 
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                openSettingsTab("owner");
-                setAccountMenuOpen(false);
-                setMobileRailOpen(false);
-              }}
-              className="flex w-full items-center justify-between gap-2 rounded-[8px] px-2.5 py-2 text-left text-[13px] text-ink-2 transition-colors hover:bg-hover hover:text-ink"
-            >
-              <span className="flex items-center gap-2">
-                <Settings className="size-3.5 text-ink-3" />
-                <span>我的档案与环境</span>
-              </span>
-              <span className="text-[11px] text-ink-3">L0 · 飞书</span>
-            </button>
+  const navIconButtonClass = (active: boolean) =>
+    `relative inline-flex size-9 items-center justify-center rounded-[9px] transition-colors ${
+      active
+        ? "bg-hover text-ink"
+        : "text-ink-3 hover:bg-hover/70 hover:text-ink"
+    }`;
 
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setSection("nodes");
-                setAccountMenuOpen(false);
-                setMobileRailOpen(false);
-              }}
-              className={`flex w-full items-center justify-between gap-2 rounded-[8px] px-2.5 py-2 text-left text-[13px] transition-colors ${
-                section === "nodes"
-                  ? "bg-accent-tint/65 font-medium text-ink"
-                  : "text-ink-2 hover:bg-hover hover:text-ink"
-              }`}
-            >
-              <span className="flex items-center gap-2">
-                <Server className="size-3.5 text-ink-3" />
-                <span>Hub 与节点</span>
-              </span>
-              <span className="font-mono text-[11px] text-ink-3">{onlineNodeCount} 在线</span>
-            </button>
+  return (
+    <div className="flex h-dvh w-full overflow-hidden bg-page text-ink">
+      {/* Column 1: Slim 48px Primary App Navigation Rail (always visible on desktop) */}
+      <nav
+        aria-label="主菜单"
+        className="hidden w-12 shrink-0 flex-col items-center border-r border-line bg-inset/55 py-2.5 select-none md:flex"
+      >
+        <button
+          type="button"
+          title="Alex · 回到总台主对话"
+          onClick={() => {
+            setRailCollapsed(false);
+            selectFrontDesk();
+          }}
+          className="mb-1.5 flex size-8 items-center justify-center rounded-[8px] bg-ink text-[13px] font-semibold text-canvas transition-opacity hover:opacity-85"
+        >
+          ✦
+        </button>
 
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setSection("brain");
-                setAccountMenuOpen(false);
-                setMobileRailOpen(false);
-              }}
-              className={`flex w-full items-center justify-between gap-2 rounded-[8px] px-2.5 py-2 text-left text-[13px] transition-colors ${
-                section === "brain"
-                  ? "bg-accent-tint/65 font-medium text-ink"
-                  : "text-ink-2 hover:bg-hover hover:text-ink"
-              }`}
-            >
-              <span className="flex items-center gap-2">
-                <BookOpen className="size-3.5 text-ink-3" />
-                <span>知识库与密钥</span>
-              </span>
-            </button>
+        <button
+          type="button"
+          title="搜索或跳转 (⌘K)"
+          aria-label="搜索或跳转"
+          onClick={() => setCmdKOpen(true)}
+          className={navIconButtonClass(false)}
+        >
+          <Search className="size-[17px]" />
+        </button>
 
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setSection("settings");
-                setAccountMenuOpen(false);
-                setMobileRailOpen(false);
-              }}
-              className={`flex w-full items-center justify-between gap-2 rounded-[8px] px-2.5 py-2 text-left text-[13px] transition-colors ${
-                section === "settings"
-                  ? "bg-accent-tint/65 font-medium text-ink"
-                  : "text-ink-2 hover:bg-hover hover:text-ink"
-              }`}
-            >
-              <span className="flex items-center gap-2">
-                <Settings className="size-3.5 text-ink-3" />
-                <span>系统设置</span>
-              </span>
-              <span className="text-[11px] text-ink-3">分诊 · Agent · Bot</span>
-            </button>
+        <div className="my-2 h-px w-5 bg-line" />
 
-            <div className="my-1 h-px bg-line" />
-
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setAccountMenuOpen(false);
-                void handleSignOut();
-              }}
-              className="flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-[13px] text-red transition-colors hover:bg-red-tint"
-            >
-              <LogOut className="size-3.5" />
-              <span>退出登录</span>
-            </button>
-          </div>
-        )}
-
-        <div className="flex items-center gap-1">
+        <div className="flex flex-col items-center gap-1">
           <button
             type="button"
-            aria-expanded={accountMenuOpen}
-            onClick={() => setAccountMenuOpen((v) => !v)}
-            className={`flex h-[34px] min-w-0 flex-1 items-center gap-2 rounded-[8px] px-2 text-left text-[13px] font-medium transition-colors ${
-              accountMenuOpen || accountSectionActive
-                ? "bg-hover text-ink"
-                : "text-ink-2 hover:bg-hover/70 hover:text-ink"
-            }`}
+            title={
+              section === "workspace"
+                ? railCollapsed
+                  ? "展开会话列表 (⌘B)"
+                  : "收起会话列表 (⌘B)"
+                : "总台与对话"
+            }
+            aria-label="总台与对话"
+            onClick={() => {
+              if (section === "workspace") {
+                setRailCollapsed((v) => !v);
+              } else {
+                setSection("workspace");
+              }
+            }}
+            className={navIconButtonClass(section === "workspace")}
           >
-            <span className="relative flex size-5.5 shrink-0 items-center justify-center rounded-full bg-accent-tint text-[11px] font-semibold text-accent">
-              A
-              <span
-                className={`absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-[1.5px] ring-page ${
-                  sseOnline ? "bg-green" : "bg-orange"
-                }`}
-              />
-            </span>
-            <span className="min-w-0 flex-1 truncate">Owner</span>
-            <ChevronsUpDown className="size-3.5 shrink-0 text-ink-3" />
+            {section === "workspace" && (
+              <span className="absolute top-2 bottom-2 -left-1.5 w-[2.5px] rounded-r bg-accent" />
+            )}
+            <MessageSquare className="size-[17px]" />
+            {needsStreams.length > 0 ? (
+              <span className="absolute top-0.5 right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-orange px-1 text-[9px] font-bold text-black tabular-nums">
+                {needsStreams.length}
+              </span>
+            ) : workingStreams.length > 0 ? (
+              <span className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-accent" />
+            ) : null}
           </button>
+
+          <button
+            type="button"
+            title={`总览看板${openMatterCount > 0 ? ` (${openMatterCount})` : ""}`}
+            aria-label="总览看板"
+            onClick={() => setSection("board")}
+            className={navIconButtonClass(section === "board")}
+          >
+            {section === "board" && (
+              <span className="absolute top-2 bottom-2 -left-1.5 w-[2.5px] rounded-r bg-accent" />
+            )}
+            <Kanban className="size-[17px]" />
+          </button>
+
+          <button
+            type="button"
+            title={`空间与仓库管理 (${spaces.length})`}
+            aria-label="空间与仓库管理"
+            onClick={() => handleOpenManageSpace()}
+            className={navIconButtonClass(section === "spaces")}
+          >
+            {section === "spaces" && (
+              <span className="absolute top-2 bottom-2 -left-1.5 w-[2.5px] rounded-r bg-accent" />
+            )}
+            <Layers className="size-[17px]" />
+          </button>
+
+          <button
+            type="button"
+            title={`Hub 与节点 (${onlineNodeCount} 在线)`}
+            aria-label="Hub 与节点"
+            onClick={() => setSection("nodes")}
+            className={navIconButtonClass(section === "nodes")}
+          >
+            {section === "nodes" && (
+              <span className="absolute top-2 bottom-2 -left-1.5 w-[2.5px] rounded-r bg-accent" />
+            )}
+            <Network className="size-[17px]" />
+            {nodeAttentionCount > 0 ? (
+              <span className="absolute top-0.5 right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-orange px-1 text-[9px] font-bold text-black tabular-nums">
+                {nodeAttentionCount}
+              </span>
+            ) : onlineNodeCount > 0 ? (
+              <span className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-green" />
+            ) : null}
+          </button>
+
+          <button
+            type="button"
+            title="知识库与密钥"
+            aria-label="知识库与密钥"
+            onClick={() => setSection("brain")}
+            className={navIconButtonClass(section === "brain")}
+          >
+            {section === "brain" && (
+              <span className="absolute top-2 bottom-2 -left-1.5 w-[2.5px] rounded-r bg-accent" />
+            )}
+            <BookOpen className="size-[17px]" />
+          </button>
+        </div>
+
+        <div className="flex-1" />
+
+        <div className="flex flex-col items-center gap-1">
+          {totalScheduledTimers > 0 && firstTimerStream && (
+            <button
+              type="button"
+              title={`${totalScheduledTimers} 个定时唤醒等待中`}
+              aria-label="查看定时唤醒"
+              onClick={() => {
+                setRailCollapsed(false);
+                selectStream(firstTimerStream.id);
+              }}
+              className="relative inline-flex size-9 items-center justify-center rounded-[9px] text-orange transition-colors hover:bg-hover/70"
+            >
+              <Clock className="size-[17px]" />
+              <span className="absolute top-0.5 right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-orange px-1 text-[9px] font-bold text-black tabular-nums">
+                {totalScheduledTimers}
+              </span>
+            </button>
+          )}
 
           <button
             type="button"
             aria-label="切换深浅色"
             title={dark ? "切换为浅色主题" : "切换为深色主题"}
             onClick={() => setDark((d) => !d)}
-            className="inline-flex size-8 shrink-0 items-center justify-center rounded-[8px] text-ink-3 transition-colors hover:bg-hover hover:text-ink"
+            className={navIconButtonClass(false)}
           >
-            {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
+            {dark ? <Sun className="size-[17px]" /> : <Moon className="size-[17px]" />}
           </button>
-        </div>
-      </div>
-    </div>
-  );
 
-  return (
-    <div className="flex h-dvh w-full overflow-hidden bg-page text-ink">
-      {/* Calm Desktop Stream Rail (244px, collapsible via ⌘B) */}
-      {!railCollapsed ? (
-        <aside className="hidden w-[244px] shrink-0 border-r border-line bg-inset/35 md:block">
-          {railContent}
-        </aside>
-      ) : (
-        <aside className="hidden w-12 shrink-0 flex-col items-center justify-between border-r border-line bg-inset/35 py-3 md:flex">
-          <div className="flex flex-col items-center gap-1.5">
-            <button
-              type="button"
-              title="展开侧栏 (⌘B)"
-              aria-label="展开侧栏"
-              onClick={() => setRailCollapsed(false)}
-              className="inline-flex size-8 items-center justify-center rounded-[8px] text-ink-3 hover:bg-hover hover:text-ink"
-            >
-              <PanelLeft className="size-4" />
-            </button>
-            <button
-              type="button"
-              title="搜索或跳转 (⌘K)"
-              onClick={() => setCmdKOpen(true)}
-              className="inline-flex size-8 items-center justify-center rounded-[8px] text-ink-3 hover:bg-hover hover:text-ink"
-            >
-              <Search className="size-4" />
-            </button>
-          </div>
           <button
             type="button"
-            title="展开菜单与设置"
-            onClick={() => {
-              setRailCollapsed(false);
-              setAccountMenuOpen(true);
-            }}
-            className="relative flex size-7 items-center justify-center rounded-full bg-accent-tint text-[11px] font-semibold text-accent"
+            title="系统设置"
+            aria-label="系统设置"
+            onClick={() => setSection("settings")}
+            className={navIconButtonClass(section === "settings")}
           >
-            A
-            <span
-              className={`absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-[1.5px] ring-page ${
-                sseOnline ? "bg-green" : "bg-orange"
-              }`}
-            />
+            {section === "settings" && (
+              <span className="absolute top-2 bottom-2 -left-1.5 w-[2.5px] rounded-r bg-accent" />
+            )}
+            <Settings className="size-[17px]" />
           </button>
+
+          <div ref={accountMenuRef} className="relative mt-1">
+            {accountMenuOpen && (
+              <div
+                role="menu"
+                aria-label="账号菜单"
+                className="absolute bottom-0 left-11 z-50 w-56 rounded-[12px] border border-line-strong bg-surface p-1.5 shadow-overlay"
+              >
+                <div className="mb-1 flex items-center gap-2.5 border-b border-line px-2 py-2">
+                  <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-accent-tint text-[12.5px] font-semibold text-accent">
+                    A
+                  </span>
+                  <div className="min-w-0">
+                    <div className="truncate text-[13px] font-semibold text-ink">Hub Owner</div>
+                    <div className="flex items-center gap-1.5 text-[11px] text-ink-3">
+                      <span
+                        className={`size-1.5 rounded-full ${sseOnline ? "bg-green" : "bg-orange"}`}
+                      />
+                      <span className="truncate">
+                        {hubId} · {sseOnline ? "实时在线" : "重连中"}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    openSettingsTab("owner");
+                    setAccountMenuOpen(false);
+                  }}
+                  className="flex w-full items-center justify-between gap-2 rounded-[8px] px-2.5 py-2 text-left text-[13px] text-ink-2 transition-colors hover:bg-hover hover:text-ink"
+                >
+                  <span>我的档案与环境</span>
+                  <span className="text-[11px] text-ink-3">L0 · 飞书</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setSection("settings");
+                    setAccountMenuOpen(false);
+                  }}
+                  className="flex w-full items-center justify-between gap-2 rounded-[8px] px-2.5 py-2 text-left text-[13px] text-ink-2 transition-colors hover:bg-hover hover:text-ink"
+                >
+                  <span>系统设置</span>
+                  <span className="text-[11px] text-ink-3">分诊 · Bot</span>
+                </button>
+
+                <div className="my-1 h-px bg-line" />
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setAccountMenuOpen(false);
+                    void handleSignOut();
+                  }}
+                  className="flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-[13px] text-red transition-colors hover:bg-red-tint"
+                >
+                  <LogOut className="size-3.5" />
+                  <span>退出登录</span>
+                </button>
+              </div>
+            )}
+
+            <button
+              type="button"
+              aria-expanded={accountMenuOpen}
+              title={`Owner (${hubId})`}
+              onClick={() => setAccountMenuOpen((v) => !v)}
+              className={`relative flex size-8 items-center justify-center rounded-full bg-accent-tint text-[11.5px] font-semibold text-accent transition-opacity hover:opacity-90 ${
+                accountMenuOpen || accountSectionActive ? "ring-2 ring-accent/40" : ""
+              }`}
+            >
+              A
+              <span
+                className={`absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-[1.5px] ring-page ${
+                  sseOnline ? "bg-green" : "bg-orange"
+                }`}
+              />
+            </button>
+          </div>
+        </div>
+      </nav>
+
+      {/* Column 2: Dedicated Session List Drawer (auto-hides on board/spaces/nodes/brain/settings) */}
+      {showDesktopSessionDrawer && (
+        <aside className="hidden w-[254px] shrink-0 border-r border-line bg-inset/25 md:block">
+          {sessionDrawerContent}
         </aside>
       )}
 
@@ -1234,8 +1323,8 @@ export function App() {
             className="fixed inset-0 bg-black/45"
             onClick={() => setMobileRailOpen(false)}
           />
-          <aside className="relative z-10 w-[82%] max-w-[280px] border-r border-line bg-page shadow-overlay">
-            {railContent}
+          <aside className="relative z-10 w-[82%] max-w-[286px] border-r border-line bg-page shadow-overlay">
+            {sessionDrawerContent}
           </aside>
         </div>
       )}
