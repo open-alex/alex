@@ -269,13 +269,23 @@ func (s *Service) SummarizeThreadTitle(ctx context.Context, scope domain.AuthSco
 		input = t.Title
 	}
 	gen := s.resolveTextGenerator(ctx, scope, s.TriageConfig())
-	newTitle, byLLM := s.generateTitleWithFallback(ctx, gen, input)
+	if gen == nil {
+		return domain.Thread{}, fmt.Errorf("未配置小模型（请在 设置 → 智能分诊 配置小模型地址与密钥）: %w", domain.ErrInvalidInput)
+	}
+	tCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	newTitle, genErr := gen.GenerateTitle(tCtx, input)
+	cancel()
+	if genErr != nil {
+		obs.Logger(ctx).Warn("manual summarize thread title via small llm failed", "thread_id", threadID, "err", genErr)
+		return domain.Thread{}, fmt.Errorf("模型总结标题失败: %w", genErr)
+	}
+	newTitle = strings.TrimSpace(newTitle)
 	if newTitle == "" {
-		return t, nil
+		return domain.Thread{}, errors.New("模型返回了空标题")
 	}
 	now := s.now()
 	t.Title = newTitle
-	t.TitleLocked = byLLM
+	t.TitleLocked = true
 	t.UpdatedAt = now
 	if err := s.store.Threads().UpdateThread(ctx, scope, t); err != nil {
 		return domain.Thread{}, fmt.Errorf("engine.summarize_title.update_thread(%s): %w", threadID, err)
