@@ -35,6 +35,8 @@ func TestDoctorCommand(t *testing.T) {
 		outcomeUnknownRuns int
 		deadLetterOutbox   int64
 		brainDocs          int
+		scheduledTimers    int64
+		overdueTimers      int64
 	}
 
 	cases := []struct {
@@ -70,6 +72,8 @@ func TestDoctorCommand(t *testing.T) {
 				outcomeUnknownRuns: 1,
 				deadLetterOutbox:   1,
 				brainDocs:          1,
+				scheduledTimers:    2,
+				overdueTimers:      1,
 			},
 		},
 		{
@@ -84,6 +88,8 @@ func TestDoctorCommand(t *testing.T) {
 				outcomeUnknownRuns: 1,
 				deadLetterOutbox:   1,
 				brainDocs:          1,
+				scheduledTimers:    2,
+				overdueTimers:      1,
 			},
 		},
 	}
@@ -157,6 +163,12 @@ func TestDoctorCommand(t *testing.T) {
 				if got.BrainDocs != tt.want.brainDocs {
 					t.Errorf("brain_docs = %d, want %d", got.BrainDocs, tt.want.brainDocs)
 				}
+				if got.ScheduledTimers != tt.want.scheduledTimers {
+					t.Errorf("scheduled_timers = %d, want %d", got.ScheduledTimers, tt.want.scheduledTimers)
+				}
+				if got.OverdueTimers != tt.want.overdueTimers {
+					t.Errorf("overdue_timers = %d, want %d", got.OverdueTimers, tt.want.overdueTimers)
+				}
 				if got.LocalHarnesses == nil {
 					t.Fatal("local_harnesses decoded as nil, want non-nil slice")
 				}
@@ -170,7 +182,7 @@ func TestDoctorCommand(t *testing.T) {
 			}
 
 			lines := strings.Split(strings.TrimSuffix(raw, "\n"), "\n")
-			const expectedLineCount = 11
+			const expectedLineCount = 13
 			if len(lines) != expectedLineCount {
 				t.Fatalf("text line count = %d, want %d (raw=%q)", len(lines), expectedLineCount, raw)
 			}
@@ -211,6 +223,12 @@ func TestDoctorCommand(t *testing.T) {
 			if !slices.Contains(harnesses, "mock") {
 				t.Errorf("text local_harnesses %v missing mock", harnesses)
 			}
+			if want := fmt.Sprintf("scheduled_timers=%d", tt.want.scheduledTimers); lines[11] != want {
+				t.Errorf("line[11] = %q, want %q", lines[11], want)
+			}
+			if want := fmt.Sprintf("overdue_timers=%d", tt.want.overdueTimers); lines[12] != want {
+				t.Errorf("line[12] = %q, want %q", lines[12], want)
+			}
 		})
 	}
 }
@@ -242,6 +260,8 @@ func TestWriteDoctorReport(t *testing.T) {
 				DeadLetterOutbox:   4,
 				BrainDocs:          5,
 				LocalHarnesses:     []string{"mock", "agy", "codex"},
+				ScheduledTimers:    2,
+				OverdueTimers:      1,
 			},
 			asJSON: false,
 			wantText: "hub_id=default\n" +
@@ -254,7 +274,9 @@ func TestWriteDoctorReport(t *testing.T) {
 				"outcome_unknown_runs=0\n" +
 				"dead_letter_outbox=4\n" +
 				"brain_docs=5\n" +
-				"local_harnesses=agy,codex,mock\n",
+				"local_harnesses=agy,codex,mock\n" +
+				"scheduled_timers=2\n" +
+				"overdue_timers=1\n",
 		},
 		{
 			name: "json format normalizes nil harnesses to empty array and keeps null disk bytes",
@@ -271,6 +293,8 @@ func TestWriteDoctorReport(t *testing.T) {
 				`"disk_free":"unknown"`,
 				`"disk_free_bytes":null`,
 				`"local_harnesses":[]`,
+				`"scheduled_timers":0`,
+				`"overdue_timers":0`,
 			},
 			wantHarnesses: []string{},
 		},
@@ -434,9 +458,29 @@ func seedDoctorTestHub(t *testing.T, home fsroot.Home, hubID string) {
 	if err != nil || finalState != domain.OutboxStateDeadLetter {
 		t.Fatalf("dead-letter outbox: state=%q err=%v", finalState, err)
 	}
+	seedDoctorTestTimers(t, st.Outbox(), now)
 
 	docRelPath := filepath.Join("brain", "tenants", scope.TenantID, "spaces", domain.DefaultSpaceID, "knowledge", "doctor.md")
 	if err := hubRoot.WriteAtomic(docRelPath, []byte("# Doctor Diagnostics\n"), testPrivateFilePerm); err != nil {
 		t.Fatalf("write brain doc: %v", err)
 	}
+}
+
+func seedDoctorTestTimers(t *testing.T, repo domain.OutboxTimerRepo, now time.Time) {
+	t.Helper()
+	ctx := context.Background()
+	scope := domain.DefaultAuthScope()
+	schedule := func(key string, fireAt time.Time) {
+		t.Helper()
+		if err := repo.ScheduleTimer(ctx, scope, domain.Timer{Kind: "thread.wakeup", Key: key, FireAt: fireAt}); err != nil {
+			t.Fatalf("schedule timer %s: %v", key, err)
+		}
+	}
+	schedule("leased", now.Add(-time.Hour))
+	leased, err := repo.LeaseDueTimers(ctx, now, testLeaseTTL, testLeaseBatchLimit)
+	if err != nil || len(leased) != 1 {
+		t.Fatalf("lease timer: len=%d err=%v", len(leased), err)
+	}
+	schedule("overdue", now.Add(-time.Hour))
+	schedule("future", now.Add(time.Hour))
 }

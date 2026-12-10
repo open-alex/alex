@@ -359,6 +359,23 @@ func (b *repoBundle) CountDeadLetters(ctx context.Context, scope domain.AuthScop
 	return count, nil
 }
 
+// CountScheduledTimers returns the total and strictly overdue scheduled timer counts in one snapshot.
+func (s *Store) CountScheduledTimers(ctx context.Context, scope domain.AuthScope, now time.Time) (int64, int64, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return 0, 0, err
+	}
+	row := s.readerDB.WithContext(ctx).Model(&timerRow{}).
+		Select("COUNT(*), COUNT(CASE WHEN fire_at < ? THEN 1 END)", now.UnixNano()).
+		Where("tenant_id = ? AND state = ?", scope.TenantID, string(domain.TimerStateScheduled)).
+		Row()
+	var scheduled, overdue int64
+	if err := row.Scan(&scheduled, &overdue); err != nil {
+		return 0, 0, s.classifyErr(err)
+	}
+	return scheduled, overdue, nil
+}
+
 func (b *repoBundle) ScheduleTimer(ctx context.Context, scope domain.AuthScope, timer domain.Timer) error {
 	scope, err := requireScope(scope)
 	if err != nil {

@@ -46,6 +46,8 @@ type doctorReport struct {
 	DeadLetterOutbox   int64    `json:"dead_letter_outbox"`
 	BrainDocs          int      `json:"brain_docs"`
 	LocalHarnesses     []string `json:"local_harnesses"`
+	ScheduledTimers    int64    `json:"scheduled_timers"`
+	OverdueTimers      int64    `json:"overdue_timers"`
 }
 
 func newDoctorCmd(homeOverride *string) *cobra.Command {
@@ -112,6 +114,10 @@ func collectDoctorReport(ctx context.Context, homeOverride, hubID string) (_ doc
 	if err != nil {
 		return doctorReport{}, fmt.Errorf("list open gates: %w", err)
 	}
+	scheduledTimers, overdueTimers, err := st.CountScheduledTimers(ctx, scope, time.Now())
+	if err != nil {
+		return doctorReport{}, fmt.Errorf("count scheduled timers: %w", err)
+	}
 
 	diskFreeStr := diskFreeUnknown
 	var diskFreePtr *int64
@@ -151,6 +157,8 @@ func collectDoctorReport(ctx context.Context, homeOverride, hubID string) (_ doc
 		DeadLetterOutbox:   deadLetters,
 		BrainDocs:          brainCount,
 		LocalHarnesses:     harnesses,
+		ScheduledTimers:    scheduledTimers,
+		OverdueTimers:      overdueTimers,
 	}, nil
 }
 
@@ -170,7 +178,7 @@ func writeDoctorReport(out io.Writer, report doctorReport, jsonOutput bool) erro
 		return err
 	}
 	_, err := fmt.Fprintf(out,
-		"hub_id=%s\nbase_path=%s\nsqlite_quick_check=%s\ndisk_free=%s\nnodes=%d\nmatters=%d\nopen_gates=%d\noutcome_unknown_runs=%d\ndead_letter_outbox=%d\nbrain_docs=%d\nlocal_harnesses=%s\n",
+		"hub_id=%s\nbase_path=%s\nsqlite_quick_check=%s\ndisk_free=%s\nnodes=%d\nmatters=%d\nopen_gates=%d\noutcome_unknown_runs=%d\ndead_letter_outbox=%d\nbrain_docs=%d\nlocal_harnesses=%s\nscheduled_timers=%d\noverdue_timers=%d\n",
 		report.HubID,
 		report.BasePath,
 		report.SQLiteQuickCheck,
@@ -182,6 +190,8 @@ func writeDoctorReport(out io.Writer, report doctorReport, jsonOutput bool) erro
 		report.DeadLetterOutbox,
 		report.BrainDocs,
 		strings.Join(report.LocalHarnesses, ","),
+		report.ScheduledTimers,
+		report.OverdueTimers,
 	)
 	return err
 }
