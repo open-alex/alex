@@ -1,0 +1,369 @@
+package server
+
+import (
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/open-alex/alex/api/gen/openapi"
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/mcp"
+	"github.com/open-alex/alex/internal/vault"
+)
+
+func parseRequestedVisibility(raw string) (domain.Visibility, bool) {
+	switch strings.TrimSpace(raw) {
+	case "":
+		return "", true
+	case string(domain.VisibilityPrivate):
+		return domain.VisibilityPrivate, true
+	case string(domain.VisibilitySpace):
+		return domain.VisibilitySpace, true
+	case string(domain.VisibilityExternalSafe):
+		return domain.VisibilityExternalSafe, true
+	default:
+		return "", false
+	}
+}
+
+func clampVisibility(maxVis, requested domain.Visibility) domain.Visibility {
+	if requested == "" {
+		return maxVis
+	}
+	switch maxVis {
+	case domain.VisibilityExternalSafe:
+		return domain.VisibilityExternalSafe
+	case domain.VisibilitySpace:
+		if requested == domain.VisibilityExternalSafe {
+			return domain.VisibilityExternalSafe
+		}
+		return domain.VisibilitySpace
+	case domain.VisibilityPrivate:
+		return requested
+	default:
+		return domain.VisibilityExternalSafe
+	}
+}
+
+func (s *Server) handleMCPAuthed(w http.ResponseWriter, r *http.Request) {
+	reqVis, validVis := parseRequestedVisibility(r.Header.Get("X-Alex-Visibility"))
+	if !validVis {
+		s.metrics.SecurityDenials.WithLabelValues("mcp_invalid_visibility").Inc()
+		writeJSONError(w, http.StatusBadRequest, "invalid X-Alex-Visibility header")
+		return
+	}
+	if raw := extractBearer(r.Header.Get("Authorization")); raw != "" {
+		rec, err := s.auth.AuthenticateBearerRecord(r.Context(), raw)
+		if err != nil {
+			s.metrics.SecurityDenials.WithLabelValues("mcp_bearer_auth").Inc()
+			writeJSONError(w, http.StatusUnauthorized, "unauthorized")
+			return
+		}
+		scope := domain.AuthScope{TenantID: rec.TenantID, UserID: rec.UserID}
+		var maxVis domain.Visibility
+		switch {
+		case vault.HasScope(rec.Scopes, vault.ScopeMCPPrivate):
+			maxVis = domain.VisibilityPrivate
+		case vault.HasScope(rec.Scopes, vault.ScopeMCPSpace):
+			maxVis = domain.VisibilitySpace
+		case vault.HasScope(rec.Scopes, vault.ScopeMCPExternalSafe):
+			maxVis = domain.VisibilityExternalSafe
+		default:
+			s.metrics.SecurityDenials.WithLabelValues("mcp_scope_denied").Inc()
+			writeJSONError(w, http.StatusForbidden, "token lacks MCP scope")
+			return
+		}
+		req := r
+		if rec.RunCapability != nil {
+			maxVis = clampVisibility(maxVis, rec.RunCapability.Visibility)
+			req = r.WithContext(mcp.WithRunContext(r.Context(), mcp.RunContext{
+				ThreadID:               rec.RunCapability.ThreadID,
+				TurnID:                 rec.RunCapability.TurnID,
+				MatterID:               rec.RunCapability.MatterID,
+				RunID:                  rec.RunCapability.RunID,
+				SpaceID:                rec.RunCapability.SpaceID,
+				AgentID:                rec.RunCapability.AgentID,
+				AllowedToolsRestricted: rec.RunCapability.AllowedToolsRestricted,
+				AllowedTools:           rec.RunCapability.AllowedTools,
+			}))
+		} else if vault.IsEphemeralRunToken(rec.Name) {
+			// Fail closed on legacy ephemeral run tokens missing persisted capability metadata.
+			s.metrics.SecurityDenials.WithLabelValues("mcp_run_context_missing").Inc()
+			writeJSONError(w, http.StatusUnauthorized, "run token capability metadata missing")
+			return
+		}
+		s.mcpGW.ServeMCP(w, req, scope, clampVisibility(maxVis, reqVis))
+		return
+	}
+	if ck, err := r.Cookie(sessionCookieName); err == nil {
+		scope, err := s.auth.AuthenticateSession(r.Context(), ck.Value, r.Header.Get(csrfHeaderName), r.Method != http.MethodGet)
+		if err != nil {
+			code := http.StatusUnauthorized
+			if errors.Is(err, domain.ErrForbidden) {
+				code = http.StatusForbidden
+			}
+			s.metrics.SecurityDenials.WithLabelValues("mcp_session_auth").Inc()
+			writeJSONError(w, code, err.Error())
+			return
+		}
+		s.mcpGW.ServeMCP(w, r, scope, clampVisibility(domain.VisibilityPrivate, reqVis))
+		return
+	}
+	s.metrics.SecurityDenials.WithLabelValues("mcp_missing_auth").Inc()
+	writeJSONError(w, http.StatusUnauthorized, "authentication required")
+}
+
+func (s *Server) handleListBrainDocs(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	if s.brain == nil {
+		writeJSON(w, http.StatusOK, []openapi.BrainDocDTO{})
+		return
+	}
+	spaceID := strings.TrimSpace(r.URL.Query().Get("space_id"))
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	if q != "" {
+		hits, err := s.brain.SearchDocs(r.Context(), scope, spaceID, q, domain.VisibilityPrivate, 50)
+		if err != nil {
+			writeJSONError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		out := make([]openapi.BrainDocDTO, 0, len(hits))
+		for _, h := range hits {
+			sn := h.Snippet
+			ut := h.UpdatedAt
+			out = append(out, openapi.BrainDocDTO{
+				Path:       h.Path,
+				SpaceId:    h.SpaceID,
+				Category:   h.Category,
+				Title:      h.Title,
+				Visibility: string(h.Visibility),
+				Snippet:    &sn,
+				UpdatedAt:  &ut,
+			})
+		}
+		writeJSON(w, http.StatusOK, out)
+		return
+	}
+	docs, err := s.brain.ListDocs(r.Context(), scope, spaceID, domain.VisibilityPrivate)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	out := make([]openapi.BrainDocDTO, 0, len(docs))
+	for _, d := range docs {
+		out = append(out, toBrainDocDTO(d))
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handleReadBrainDoc(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	if s.brain == nil {
+		writeJSONError(w, http.StatusNotFound, "brain store unavailable")
+		return
+	}
+	doc, err := s.brain.ReadDoc(r.Context(), scope, r.URL.Query().Get("path"), domain.VisibilityPrivate)
+	if err != nil {
+		code := http.StatusInternalServerError
+		if errors.Is(err, domain.ErrNotFound) {
+			code = http.StatusNotFound
+		} else if errors.Is(err, domain.ErrInvalidInput) {
+			code = http.StatusBadRequest
+		}
+		writeJSONError(w, code, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, toBrainDocDTO(doc))
+}
+
+func (s *Server) handleWriteBrainDoc(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	if s.brain == nil {
+		writeJSONError(w, http.StatusServiceUnavailable, "brain store unavailable")
+		return
+	}
+	var req openapi.WriteBrainDocRequest
+	if err := readJSON(w, r, &req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	doc := domain.BrainDoc{
+		Title: req.Title,
+		Body:  req.Body,
+	}
+	if req.SpaceId != nil {
+		doc.SpaceID = *req.SpaceId
+	}
+	if req.Category != nil {
+		doc.Category = *req.Category
+	}
+	if req.Slug != nil {
+		doc.Slug = *req.Slug
+	}
+	if req.Visibility != nil {
+		doc.Visibility = domain.Visibility(*req.Visibility)
+	}
+	saved, err := s.brain.WriteDoc(r.Context(), scope, doc)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, toBrainDocDTO(saved))
+}
+
+func (s *Server) handleListExternalMCP(w http.ResponseWriter, _ *http.Request, _ domain.AuthScope) {
+	list := s.mcpGW.ListExternalServers()
+	out := make([]openapi.ExternalMCPServerDTO, 0, len(list))
+	for _, item := range list {
+		u := item.URL
+		c := item.Command
+		out = append(out, openapi.ExternalMCPServerDTO{
+			Name:         item.Name,
+			Url:          &u,
+			Command:      &c,
+			ExternalSafe: item.ExternalSafe,
+			Tools:        item.Tools,
+		})
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handleRegisterExternalMCP(w http.ResponseWriter, r *http.Request, _ domain.AuthScope) {
+	var req openapi.RegisterExternalMCPRequest
+	if err := readJSON(w, r, &req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	cfg := mcp.ExternalServerConfig{Name: req.Name}
+	if req.Url != nil {
+		cfg.URL = *req.Url
+	}
+	if req.BearerToken != nil {
+		cfg.BearerToken = *req.BearerToken
+	}
+	if req.Command != nil {
+		cfg.Command = *req.Command
+	}
+	if req.Args != nil {
+		cfg.Args = *req.Args
+	}
+	if req.ExternalSafe != nil {
+		cfg.ExternalSafe = *req.ExternalSafe
+	}
+	info, err := s.mcpGW.RegisterExternalServer(r.Context(), cfg)
+	if err != nil {
+		code := http.StatusBadRequest
+		if errors.Is(err, domain.ErrForbidden) {
+			code = http.StatusForbidden
+		}
+		writeJSONError(w, code, err.Error())
+		return
+	}
+	u := info.URL
+	c := info.Command
+	writeJSON(w, http.StatusCreated, openapi.ExternalMCPServerDTO{
+		Name:         info.Name,
+		Url:          &u,
+		Command:      &c,
+		ExternalSafe: info.ExternalSafe,
+		Tools:        info.Tools,
+	})
+}
+
+func (s *Server) handleListVaultSecrets(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	if s.secrets == nil {
+		writeJSON(w, http.StatusOK, []openapi.SecretMetadataDTO{})
+		return
+	}
+	reqSpace := strings.TrimSpace(r.URL.Query().Get("space_id"))
+	if domain.IsReservedSecretSpace(reqSpace) {
+		writeJSON(w, http.StatusOK, []openapi.SecretMetadataDTO{})
+		return
+	}
+	list, err := s.secrets.ListSecrets(r.Context(), scope, reqSpace)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	out := make([]openapi.SecretMetadataDTO, 0, len(list))
+	for _, item := range list {
+		if domain.IsReservedSecretSpace(item.SpaceID) {
+			continue
+		}
+		desc := item.Description
+		ut := item.UpdatedAt
+		out = append(out, openapi.SecretMetadataDTO{
+			SpaceId:     item.SpaceID,
+			Name:        item.Name,
+			Description: &desc,
+			UpdatedAt:   &ut,
+		})
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handlePutVaultSecret(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	if s.secrets == nil {
+		writeJSONError(w, http.StatusServiceUnavailable, "vault secret store unavailable")
+		return
+	}
+	var req openapi.PutSecretRequest
+	if err := readJSON(w, r, &req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if domain.IsReservedSecretSpace(req.SpaceId) {
+		writeJSONError(w, http.StatusForbidden, "space_id starting with '_' is reserved for internal Hub credentials")
+		return
+	}
+	var desc string
+	if req.Description != nil {
+		desc = *req.Description
+	}
+	if err := s.secrets.PutSecret(r.Context(), scope, req.SpaceId, req.Name, desc, []byte(req.Value)); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	now := time.Now().UTC()
+	writeJSON(w, http.StatusCreated, openapi.SecretMetadataDTO{
+		SpaceId:     req.SpaceId,
+		Name:        req.Name,
+		Description: &desc,
+		UpdatedAt:   &now,
+	})
+}
+
+func (s *Server) handleDeleteVaultSecret(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	if s.secrets == nil {
+		writeJSONError(w, http.StatusServiceUnavailable, "vault secret store unavailable")
+		return
+	}
+	space := r.PathValue("space")
+	if domain.IsReservedSecretSpace(space) {
+		writeJSONError(w, http.StatusForbidden, "space_id starting with '_' is reserved for internal Hub credentials")
+		return
+	}
+	if err := s.secrets.DeleteSecret(r.Context(), scope, space, r.PathValue("name")); err != nil {
+		code := http.StatusInternalServerError
+		if errors.Is(err, domain.ErrNotFound) {
+			code = http.StatusNotFound
+		}
+		writeJSONError(w, code, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func toBrainDocDTO(d domain.BrainDoc) openapi.BrainDocDTO {
+	slug := d.Slug
+	body := d.Body
+	ut := d.UpdatedAt
+	return openapi.BrainDocDTO{
+		Path:       d.Path,
+		SpaceId:    d.SpaceID,
+		Category:   d.Category,
+		Slug:       &slug,
+		Title:      d.Title,
+		Visibility: string(d.Visibility),
+		Body:       &body,
+		UpdatedAt:  &ut,
+	}
+}

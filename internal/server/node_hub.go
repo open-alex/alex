@@ -1,0 +1,1797 @@
+// Package server exposes Alex Hub's HTTP/OpenAPI API, SSE event stream, /mcp gateway,
+// /metrics endpoint, static /p/{id} HTML publisher, and /ws/node Protobuf WSS hub.
+package server
+
+import (
+	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/coder/websocket"
+	"google.golang.org/protobuf/proto"
+
+	"github.com/open-alex/alex/api/gen/nodepb"
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/engine"
+	"github.com/open-alex/alex/internal/obs"
+	"github.com/open-alex/alex/internal/vault"
+)
+
+const (
+	protocolVersion = 1
+	commandAckWait  = 10 * time.Second
+	maxWSFrameBytes = 16 * 1024 * 1024 // 16 MiB — avoids coder/websocket's 32 KiB default reconnect loop
+)
+
+type nodeSession struct {
+	nodeID       string
+	tenantID     string
+	conn         *websocket.Conn
+	cancel       context.CancelFunc
+	done         <-chan struct{}
+	sendCh       chan *nodepb.Envelope
+	capabilities map[string]struct{}
+
+	ackMu   sync.Mutex // guards pending
+	pending map[string]chan *nodepb.CommandAck
+}
+
+func (s *nodeSession) hasCapability(capName string) bool {
+	if s == nil || len(s.capabilities) == 0 {
+		return false
+	}
+	_, ok := s.capabilities[capName]
+	return ok
+}
+
+func (s *nodeSession) registerAck(cmdID string) chan *nodepb.CommandAck {
+	ch := make(chan *nodepb.CommandAck, 1)
+	s.ackMu.Lock()
+	s.pending[cmdID] = ch
+	s.ackMu.Unlock()
+	return ch
+}
+
+func (s *nodeSession) deliverAck(ack *nodepb.CommandAck) {
+	s.ackMu.Lock()
+	ch, ok := s.pending[ack.CommandId]
+	if ok {
+		delete(s.pending, ack.CommandId)
+	}
+	s.ackMu.Unlock()
+	if ok {
+		ch <- ack
+	}
+}
+
+func (s *nodeSession) cancelAck(cmdID string) {
+	s.ackMu.Lock()
+	delete(s.pending, cmdID)
+	s.ackMu.Unlock()
+}
+
+// TranscriptAppender persists raw Run protocol frames to append-only cold NDJSON files.
+type TranscriptAppender func(runID string, occurredAt time.Time, line []byte) (string, error)
+
+// NodeHub terminates outbound WSS connections from execution Nodes, manages strict
+// handshaking -> reconciling -> online FSM transitions, and dispatches StartRun outbox items.
+type NodeHub struct {
+	hubID            string
+	store            domain.Store
+	auth             *vault.AuthService
+	engine           *engine.Service
+	secrets          domain.SecretStore
+	metrics          *obs.Metrics
+	broad            *sseBroker
+	appendTranscript TranscriptAppender
+
+	mu       sync.RWMutex // guards sessions, connGen, and conns
+	sessions map[string]*nodeSession
+	connGen  map[string]uint64
+	conns    map[*websocket.Conn]context.CancelFunc
+	wg       sync.WaitGroup
+}
+
+// SetSecretStore attaches the Vault SecretStore used for ephemeral one-time secret_env injection.
+func (h *NodeHub) SetSecretStore(s domain.SecretStore) {
+	h.secrets = s
+}
+
+// NewNodeHub constructs a NodeHub manager.
+func NewNodeHub(hubID string, store domain.Store, auth *vault.AuthService, eng *engine.Service, metrics *obs.Metrics, broad *sseBroker, appendTranscript TranscriptAppender) *NodeHub {
+	return &NodeHub{
+		hubID:            hubID,
+		store:            store,
+		auth:             auth,
+		engine:           eng,
+		metrics:          metrics,
+		broad:            broad,
+		appendTranscript: appendTranscript,
+		sessions:         make(map[string]*nodeSession),
+		connGen:          make(map[string]uint64),
+		conns:            make(map[*websocket.Conn]context.CancelFunc),
+	}
+}
+
+// DisconnectNode forcibly closes an active Node WebSocket session for (tenantID, nodeID),
+// e.g. immediately after credential revocation.
+func (h *NodeHub) DisconnectNode(tenantID, nodeID string) {
+	h.mu.RLock()
+	sess, ok := h.sessions[nodeID]
+	h.mu.RUnlock()
+	if !ok || (tenantID != "" && sess.tenantID != tenantID) {
+		return
+	}
+	if sess.cancel != nil {
+		sess.cancel()
+	}
+	if sess.conn != nil {
+		if err := sess.conn.Close(websocket.StatusPolicyViolation, "node credential revoked"); err != nil {
+			obs.Logger(context.Background()).Debug("close revoked node ws", "node_id", nodeID, "err", err)
+		}
+	}
+}
+
+// ResetStaleOnlineState sweeps any nodes left non-offline after an ungraceful Hub crash
+// (e.g. SIGKILL), marking them offline and moving in-flight runs to outcome_unknown so
+// the scheduler cannot dispatch to disconnected nodes before journal reconciliation.
+func (h *NodeHub) ResetStaleOnlineState(ctx context.Context, scope domain.AuthScope) error {
+	nodes, err := h.store.Nodes().ListNodes(ctx, scope)
+	if err != nil {
+		return fmt.Errorf("node_hub.reset_stale.list_nodes: %w", err)
+	}
+	now := time.Now().UTC()
+	for _, n := range nodes {
+		if n.State != domain.NodeStateOffline {
+			if err := h.store.Nodes().TransitionNodeState(ctx, scope, n.ID, n.State, domain.NodeStateOffline, now); err != nil {
+				return fmt.Errorf("node_hub.reset_stale.node(%s): %w", n.ID, err)
+			}
+		}
+		activeRuns, err := h.store.Runs().ListRunsByNodeAndStates(ctx, scope, n.ID, []domain.RunState{
+			domain.RunStateDispatching,
+			domain.RunStateRunning,
+			domain.RunStateAwaitingApproval,
+			domain.RunStateCancelling,
+		})
+		if err != nil {
+			return fmt.Errorf("node_hub.reset_stale.runs(%s): %w", n.ID, err)
+		}
+		for _, r := range activeRuns {
+			if err := h.store.Runs().TransitionRunState(ctx, scope, r.ID, r.State, domain.RunStateOutcomeUnknown, domain.RunPatch{
+				Summary:   "Hub restarted after ungraceful shutdown; awaiting node journal reconciliation",
+				UpdatedAt: now,
+			}); err != nil {
+				return fmt.Errorf("node_hub.reset_stale.run(%s): %w", r.ID, err)
+			}
+		}
+	}
+	if _, err := h.store.Auth().RevokeTerminalRunAccessTokens(ctx, scope, now); err != nil {
+		return fmt.Errorf("node_hub.reset_stale.revoke_run_tokens: %w", err)
+	}
+	return nil
+}
+
+func resolveRunSpaceIDTx(ctx context.Context, tx domain.Repos, scope domain.AuthScope, run domain.Run) string {
+	if run.ThreadID != "" {
+		if th, err := tx.Threads().GetThread(ctx, scope, run.ThreadID); err == nil && strings.TrimSpace(th.SpaceID) != "" {
+			return th.SpaceID
+		}
+	}
+	if run.MatterID != "" {
+		if m, err := tx.Matters().GetMatter(ctx, scope, run.MatterID); err == nil && strings.TrimSpace(m.SpaceID) != "" {
+			return m.SpaceID
+		}
+	}
+	return domain.DefaultSpaceID
+}
+
+// Close closes all hijacked Node WebSocket connections and waits for disconnect handlers to finish
+// before the underlying database is closed.
+func (h *NodeHub) Close() {
+	h.mu.Lock()
+	conns := make([]*websocket.Conn, 0, len(h.conns))
+	cancels := make([]context.CancelFunc, 0, len(h.conns))
+	for c, cancel := range h.conns {
+		conns = append(conns, c)
+		cancels = append(cancels, cancel)
+	}
+	h.mu.Unlock()
+
+	for _, cancel := range cancels {
+		cancel()
+	}
+	for _, c := range conns {
+		if err := c.Close(websocket.StatusGoingAway, "hub shutting down"); err != nil {
+			obs.Logger(context.Background()).Debug("close node ws on hub shutdown", "err", err)
+		}
+	}
+	h.wg.Wait()
+}
+
+// HandleNodeWS upgrades an authenticated outbound Node WebSocket connection.
+func (h *NodeHub) HandleNodeWS(w http.ResponseWriter, r *http.Request) {
+	rawTok := extractBearer(r.Header.Get("Authorization"))
+	nodeID, tenantID, err := h.auth.AuthenticateNode(r.Context(), rawTok)
+	if err != nil {
+		h.metrics.SecurityDenials.WithLabelValues("node_ws_auth").Inc()
+		http.Error(w, "unauthorized node", http.StatusUnauthorized)
+		return
+	}
+
+	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
+		InsecureSkipVerify: true, // Auth is enforced via per-node Bearer token above.
+	})
+	if err != nil {
+		obs.Logger(r.Context()).Warn("websocket accept failed", "node_id", nodeID, "err", err)
+		return
+	}
+	conn.SetReadLimit(maxWSFrameBytes)
+	connCtx, connCancel := context.WithCancel(r.Context())
+	h.wg.Add(1)
+	h.mu.Lock()
+	h.conns[conn] = connCancel
+	h.mu.Unlock()
+	defer func() {
+		connCancel()
+		h.mu.Lock()
+		delete(h.conns, conn)
+		h.mu.Unlock()
+		if closeErr := conn.Close(websocket.StatusNormalClosure, "bye"); closeErr != nil {
+			obs.Logger(r.Context()).Debug("hub ws close notice", "node_id", nodeID, "err", closeErr)
+		}
+		h.wg.Done()
+	}()
+
+	ctx := obs.WithCorrelation(connCtx, obs.Correlation{NodeID: nodeID})
+	scope := domain.AuthScope{TenantID: tenantID, UserID: domain.DefaultOwnerUserID}
+	if err := h.serveNodeSession(ctx, scope, nodeID, conn); err != nil && !errors.Is(err, context.Canceled) {
+		obs.Logger(ctx).Info("node ws session ended", "err", err)
+	}
+}
+
+func (h *NodeHub) serveNodeSession(ctx context.Context, scope domain.AuthScope, authNodeID string, conn *websocket.Conn) error {
+	// 1. Read NodeHello.
+	helloEnv, err := readProto(ctx, conn)
+	if err != nil {
+		return fmt.Errorf("node_hub.read_hello: %w", err)
+	}
+	hello := helloEnv.GetNodeHello()
+	if hello == nil {
+		return errors.New("expected NodeHello as first frame")
+	}
+	if hello.NodeId != "" && hello.NodeId != authNodeID {
+		h.metrics.SecurityDenials.WithLabelValues("node_id_spoof").Inc()
+		return errors.New("node_id mismatch with credential")
+	}
+	now := time.Now().UTC()
+
+	// Claim connection generation and cancel any superseded stale session so rapid reconnects
+	// cannot have their live session clobbered by the old connection's deferred cleanup.
+	h.mu.Lock()
+	gen := h.connGen[authNodeID] + 1
+	h.connGen[authNodeID] = gen
+	oldSess := h.sessions[authNodeID]
+	if oldSess != nil {
+		delete(h.sessions, authNodeID)
+	}
+	h.mu.Unlock()
+	if oldSess != nil {
+		if oldSess.cancel != nil {
+			oldSess.cancel()
+		}
+		if oldSess.conn != nil {
+			if closeErr := oldSess.conn.Close(websocket.StatusGoingAway, "superseded by newer connection"); closeErr != nil {
+				obs.Logger(ctx).Debug("close superseded node session", "err", closeErr)
+			}
+		}
+	}
+
+	// Ensure Node record exists and transition offline -> handshaking -> reconciling.
+	if err := h.ensureAndEnterReconciling(ctx, scope, authNodeID, hello, now); err != nil {
+		return fmt.Errorf("node_hub.enter_reconciling: %w", err)
+	}
+	h.metrics.WSReconnects.WithLabelValues(authNodeID).Inc()
+
+	defer func() {
+		h.detachAndMarkOffline(context.Background(), scope, authNodeID, gen)
+	}()
+
+	// 2. Build reconcile_cursors from DB for all unknown/active runs on this Node + snapshots.
+	reconcileStart := time.Now()
+	cursors, err := h.buildReconcileCursors(ctx, scope, authNodeID, hello.ActiveRuns)
+	if err != nil {
+		return fmt.Errorf("node_hub.reconcile_cursors: %w", err)
+	}
+
+	// Send HubWelcome with reconcile_cursors.
+	welcome := &nodepb.Envelope{
+		ProtocolVersion: protocolVersion,
+		SentAtUnixNs:    time.Now().UTC().UnixNano(),
+		Payload: &nodepb.Envelope_HubWelcome{
+			HubWelcome: &nodepb.HubWelcome{
+				HubId:            h.hubID,
+				Accepted:         true,
+				ReconcileCursors: cursors,
+			},
+		},
+	}
+	if err := writeProto(ctx, conn, welcome); err != nil {
+		return fmt.Errorf("node_hub.send_welcome: %w", err)
+	}
+
+	// 3. Reconciling loop: ingest replayed journal events until ReconcileComplete.
+	// Node is NOT yet in h.sessions and remains in NodeStateReconciling, so Scheduler cannot dispatch new runs!
+	for {
+		env, err := readProto(ctx, conn)
+		if err != nil {
+			return fmt.Errorf("node_hub.reconcile_read: %w", err)
+		}
+		switch p := env.Payload.(type) {
+		case *nodepb.Envelope_RunJournalEvent:
+			if err := h.ingestRunJournalEvent(ctx, scope, authNodeID, p.RunJournalEvent, func(c context.Context, e *nodepb.Envelope) error {
+				return writeProto(c, conn, e)
+			}); err != nil {
+				return fmt.Errorf("node_hub.reconcile_event: %w", err)
+			}
+		case *nodepb.Envelope_ReconcileComplete:
+			if err := h.store.Nodes().TransitionNodeState(ctx, scope, authNodeID, domain.NodeStateReconciling, domain.NodeStateOnline, time.Now().UTC()); err != nil {
+				return fmt.Errorf("node_hub.reconciling_to_online: %w", err)
+			}
+			h.metrics.NodeReconcileSeconds.Observe(time.Since(reconcileStart).Seconds())
+			obs.Logger(ctx).Info("node reconciliation completed", "replayed_events", p.ReconcileComplete.ReplayedEvents)
+			goto ONLINE
+		default:
+			// Ignore heartbeats during reconciliation.
+		}
+	}
+
+ONLINE:
+	sessCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	capSet := make(map[string]struct{}, len(hello.GetCapabilities()))
+	for _, c := range hello.GetCapabilities() {
+		if trimmed := strings.TrimSpace(c); trimmed != "" {
+			capSet[trimmed] = struct{}{}
+		}
+	}
+	sess := &nodeSession{
+		nodeID:       authNodeID,
+		tenantID:     scope.TenantID,
+		conn:         conn,
+		cancel:       cancel,
+		done:         sessCtx.Done(),
+		sendCh:       make(chan *nodepb.Envelope, 128),
+		capabilities: capSet,
+		pending:      make(map[string]chan *nodepb.CommandAck),
+	}
+	h.mu.Lock()
+	if h.connGen[authNodeID] != gen {
+		h.mu.Unlock()
+		return errors.New("node session superseded before online")
+	}
+	h.sessions[authNodeID] = sess
+	h.mu.Unlock()
+
+	errCh := make(chan error, 2)
+	go func() {
+		errCh <- h.writeLoop(sessCtx, conn, sess)
+	}()
+	go func() {
+		errCh <- h.readLoop(sessCtx, scope, authNodeID, conn, sess)
+	}()
+
+	firstErr := <-errCh
+	cancel()
+	if secondErr := <-errCh; firstErr == nil {
+		firstErr = secondErr
+	}
+	return firstErr
+}
+
+func (h *NodeHub) ensureAndEnterReconciling(ctx context.Context, scope domain.AuthScope, nodeID string, hello *nodepb.NodeHello, now time.Time) error {
+	name := hello.NodeName
+	if name == "" {
+		name = nodeID
+	}
+	descs := make([]domain.HarnessDescriptor, 0, len(hello.HarnessDescriptors))
+	for _, hd := range hello.HarnessDescriptors {
+		descs = append(descs, domain.HarnessDescriptor{
+			ID:               hd.GetId(),
+			Kind:             hd.GetKind(),
+			DefaultModel:     hd.GetDefaultModel(),
+			AvailableModels:  hd.GetAvailableModels(),
+			SupportedEfforts: hd.GetSupportedEfforts(),
+			DefaultEffort:    hd.GetDefaultEffort(),
+		})
+	}
+	n := domain.Node{
+		ID:                 nodeID,
+		TenantID:           scope.TenantID,
+		OwnerUserID:        scope.UserID,
+		SharedScope:        domain.SharedScopePersonal,
+		Name:               name,
+		State:              domain.NodeStateOffline,
+		Labels:             hello.Labels,
+		HarnessInstances:   hello.HarnessInstances,
+		HarnessDescriptors: descs,
+		CachedRepoKeys:     hello.CachedRepoKeys,
+		CapacitySlots:      int(hello.CapacitySlots),
+		ActiveSlots:        int(hello.ActiveSlots),
+		CPUUsage:           hello.CpuUsage,
+		MemFreeBytes:       hello.MemFreeBytes,
+		MemTotalBytes:      hello.MemTotalBytes,
+		DiskFreeBytes:      hello.DiskFreeBytes,
+		DiskTotalBytes:     hello.DiskTotalBytes,
+		Hostname:           strings.TrimSpace(hello.Hostname),
+		OSVersion:          strings.TrimSpace(hello.OsVersion),
+		Arch:               strings.TrimSpace(hello.Arch),
+		CPUCores:           int(hello.CpuCores),
+		NodeVersion:        strings.TrimSpace(hello.NodeVersion),
+		NodeCommit:         strings.TrimSpace(hello.NodeCommit),
+		Capabilities:       hello.Capabilities,
+		ProtocolVersion:    protocolVersion,
+		LastHeartbeatAt:    &now,
+		CreatedAt:          now,
+		UpdatedAt:          now,
+	}
+	if err := h.store.Nodes().UpsertNode(ctx, scope, n); err != nil {
+		return err
+	}
+	if len(hello.HarnessQuotaPools) > 0 {
+		existing, listErr := h.store.Nodes().ListHarnessHealth(ctx, scope)
+		if listErr != nil {
+			obs.Logger(ctx).Warn("list harness health for quota pools failed", "node_id", nodeID, "err", listErr)
+		}
+		byKey := make(map[string]domain.HarnessHealth, len(existing))
+		for _, hh := range existing {
+			byKey[hh.NodeID+"|"+hh.HarnessInstanceID] = hh
+		}
+		for harnessID, pool := range hello.HarnessQuotaPools {
+			if harnessID == "" || pool == "" {
+				continue
+			}
+			hh := byKey[nodeID+"|"+harnessID]
+			if hh.State == "" {
+				hh.State = domain.CircuitStateHealthy
+			}
+			hh.TenantID = scope.TenantID
+			hh.NodeID = nodeID
+			hh.HarnessInstanceID = harnessID
+			hh.QuotaPool = pool
+			hh.UpdatedAt = now
+			if upErr := h.store.Nodes().UpsertHarnessHealth(ctx, scope, hh); upErr != nil {
+				obs.Logger(ctx).Warn("register harness quota pool failed", "node_id", nodeID, "harness", harnessID, "err", upErr)
+			}
+		}
+	}
+	h.metrics.NodeSlotsCapacity.WithLabelValues(nodeID).Set(float64(n.CapacitySlots))
+
+	cur, err := h.store.Nodes().GetNode(ctx, scope, nodeID)
+	if err != nil {
+		return err
+	}
+	if cur.State != domain.NodeStateOffline {
+		if err := h.store.Nodes().TransitionNodeState(ctx, scope, nodeID, cur.State, domain.NodeStateOffline, now); err != nil {
+			return err
+		}
+	}
+	if err := h.store.Nodes().TransitionNodeState(ctx, scope, nodeID, domain.NodeStateOffline, domain.NodeStateHandshaking, now); err != nil {
+		return err
+	}
+	return h.store.Nodes().TransitionNodeState(ctx, scope, nodeID, domain.NodeStateHandshaking, domain.NodeStateReconciling, now)
+}
+
+func (h *NodeHub) buildReconcileCursors(ctx context.Context, scope domain.AuthScope, nodeID string, snaps []*nodepb.RunSnapshot) (map[string]int64, error) {
+	cursors := make(map[string]int64)
+	runs, err := h.store.Runs().ListRunsByNodeAndStates(ctx, scope, nodeID, []domain.RunState{
+		domain.RunStateDispatching,
+		domain.RunStateRunning,
+		domain.RunStateAwaitingApproval,
+		domain.RunStateCancelling,
+		domain.RunStateOutcomeUnknown,
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range runs {
+		cursors[r.ID] = r.LastAckedSeq
+	}
+	for _, snap := range snaps {
+		if _, exists := cursors[snap.RunId]; !exists {
+			if r, err := h.store.Runs().GetRun(ctx, scope, snap.RunId); err == nil {
+				cursors[r.ID] = r.LastAckedSeq
+			}
+		}
+	}
+	return cursors, nil
+}
+
+func (h *NodeHub) detachAndMarkOffline(ctx context.Context, scope domain.AuthScope, nodeID string, gen uint64) {
+	h.mu.Lock()
+	if h.connGen[nodeID] != gen {
+		// A newer connection has already taken ownership of this node; never clobber it.
+		h.mu.Unlock()
+		return
+	}
+	delete(h.sessions, nodeID)
+	h.mu.Unlock()
+
+	now := time.Now().UTC()
+	cur, err := h.store.Nodes().GetNode(ctx, scope, nodeID)
+	if err == nil && cur.State != domain.NodeStateOffline {
+		if tErr := h.store.Nodes().TransitionNodeState(ctx, scope, nodeID, cur.State, domain.NodeStateOffline, now); tErr != nil {
+			obs.Logger(ctx).Warn("transition node offline failed", "node_id", nodeID, "err", tErr)
+		}
+	}
+
+	// Mark all in-flight runs on this Node as outcome_unknown (never blindly retry!).
+	activeRuns, err := h.store.Runs().ListRunsByNodeAndStates(ctx, scope, nodeID, []domain.RunState{
+		domain.RunStateDispatching,
+		domain.RunStateRunning,
+		domain.RunStateAwaitingApproval,
+		domain.RunStateCancelling,
+	})
+	if err != nil {
+		return
+	}
+	for _, r := range activeRuns {
+		if err := h.store.Runs().TransitionRunState(ctx, scope, r.ID, r.State, domain.RunStateOutcomeUnknown, domain.RunPatch{
+			Summary:   "Node disconnected; awaiting Local Execution Journal reconciliation",
+			UpdatedAt: now,
+		}); err != nil {
+			obs.Logger(ctx).Warn("mark run outcome_unknown failed", "run_id", r.ID, "err", err)
+		}
+		if err := h.store.Events().AppendEvent(ctx, scope, domain.Event{
+			SpaceID:    domain.DefaultSpaceID,
+			Visibility: domain.VisibilityPrivate,
+			Source:     "node_hub",
+			Identity:   domain.IdentitySystem,
+			Kind:       "run.outcome_unknown",
+			MatterID:   r.MatterID,
+			StepID:     r.StepID,
+			RunID:      r.ID,
+			NodeID:     nodeID,
+			TraceID:    r.TraceID,
+			Summary:    "Node disconnected; run marked outcome_unknown pending journal replay",
+			OccurredAt: now,
+		}); err != nil {
+			obs.Logger(ctx).Warn("append outcome_unknown event failed", "run_id", r.ID, "err", err)
+		}
+	}
+}
+
+func (h *NodeHub) writeLoop(ctx context.Context, conn *websocket.Conn, sess *nodeSession) error {
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case env := <-sess.sendCh:
+			if err := writeProto(ctx, conn, env); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+func (h *NodeHub) readLoop(ctx context.Context, scope domain.AuthScope, nodeID string, conn *websocket.Conn, sess *nodeSession) error {
+	for {
+		env, err := readProto(ctx, conn)
+		if err != nil {
+			return err
+		}
+		frameCtx := obs.ExtractTraceparent(ctx, env.Traceparent)
+		switch p := env.Payload.(type) {
+		case *nodepb.Envelope_Heartbeat:
+			hb := p.Heartbeat
+			now := time.Now().UTC()
+			if err := h.store.Nodes().UpdateNodeVitals(frameCtx, scope, nodeID, int(hb.ActiveSlots), hb.CpuUsage, hb.MemFreeBytes, hb.DiskFreeBytes, now); err != nil {
+				obs.Logger(frameCtx).Warn("update node vitals failed", "err", err)
+			}
+			if hb.CpuCores > 0 || hb.MemTotalBytes > 0 || hb.DiskTotalBytes > 0 {
+				if err := h.store.Nodes().UpdateNodeCapacityTotals(frameCtx, scope, nodeID, int(hb.CpuCores), hb.MemTotalBytes, hb.DiskTotalBytes, now); err != nil {
+					obs.Logger(frameCtx).Warn("update node capacity totals failed", "err", err)
+				}
+			}
+			if err := h.store.Nodes().UpdateNodeCachedRepos(frameCtx, scope, nodeID, hb.CachedRepoKeys, now); err != nil {
+				obs.Logger(frameCtx).Warn("update node cached repos failed", "err", err)
+			}
+		case *nodepb.Envelope_RunJournalEvent:
+			if err := h.ingestRunJournalEvent(frameCtx, scope, nodeID, p.RunJournalEvent, func(c context.Context, e *nodepb.Envelope) error {
+				return h.enqueueSessionFrame(c, sess, e)
+			}); err != nil {
+				obs.Logger(frameCtx).Warn("ingest run journal event failed", "err", err)
+			}
+		case *nodepb.Envelope_CommandAck:
+			sess.deliverAck(p.CommandAck)
+		case *nodepb.Envelope_PermissionRequest:
+			pr := p.PermissionRequest
+			if pr != nil && h.engine != nil {
+				opts := make([]domain.GateOption, 0, len(pr.Options))
+				for _, o := range pr.Options {
+					style := ""
+					if strings.Contains(strings.ToLower(o.Kind), "allow") {
+						style = "primary"
+					} else if strings.Contains(strings.ToLower(o.Kind), "reject") {
+						style = "danger"
+					}
+					opts = append(opts, domain.GateOption{
+						ID:    o.Id,
+						Label: o.Label,
+						Style: style,
+					})
+				}
+				if _, gErr := h.engine.OpenPermissionRequestGate(
+					frameCtx, scope, nodeID, pr.RunId, pr.MatterId, pr.StepId, pr.RequestId, pr.ToolName, pr.Summary, opts,
+				); gErr != nil {
+					obs.Logger(frameCtx).Warn("open permission request gate failed", "run_id", pr.RunId, "err", gErr)
+				}
+			}
+		}
+	}
+}
+
+func (h *NodeHub) enqueueSessionFrame(ctx context.Context, sess *nodeSession, env *nodepb.Envelope) error {
+	select {
+	case sess.sendCh <- env:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (h *NodeHub) ingestRunJournalEvent(ctx context.Context, scope domain.AuthScope, nodeID string, ev *nodepb.RunJournalEvent, sendFrame func(context.Context, *nodepb.Envelope) error) error {
+	if ev == nil {
+		return nil
+	}
+	run, err := h.store.Runs().GetRun(ctx, scope, ev.RunId)
+	if err != nil {
+		return err
+	}
+	// Idempotent deduplication by monotonic seq!
+	if ev.Seq <= run.LastAckedSeq {
+		return sendFrame(ctx, &nodepb.Envelope{
+			ProtocolVersion: protocolVersion,
+			SentAtUnixNs:    time.Now().UTC().UnixNano(),
+			Payload: &nodepb.Envelope_EventAck{
+				EventAck: &nodepb.EventAck{RunId: ev.RunId, AckedSeq: run.LastAckedSeq},
+			},
+		})
+	}
+
+	now := time.Now().UTC()
+	occ := now
+	if ev.OccurredAtUnixNs > 0 {
+		occ = time.Unix(0, ev.OccurredAtUnixNs).UTC()
+	}
+
+	// Cold/hot separation: spill raw protocol payloads into append-only NDJSON transcript files
+	// so SQLite events and FTS5 never bloat on verbose wire frames.
+	isEphemeralDelta := ev.Kind == "message_delta"
+	hotPayload := ev.PayloadJson
+	if !isEphemeralDelta && len(ev.PayloadJson) > 0 && h.appendTranscript != nil {
+		coldLine, mErr := json.Marshal(struct {
+			Seq        int64          `json:"seq"`
+			Kind       string         `json:"kind"`
+			OccurredAt string         `json:"occurred_at"`
+			Summary    string         `json:"summary,omitempty"`
+			Raw        jsontext.Value `json:"raw"`
+		}{
+			Seq:        ev.Seq,
+			Kind:       ev.Kind,
+			OccurredAt: occ.Format(time.RFC3339Nano),
+			Summary:    ev.Summary,
+			Raw:        jsontext.Value(ev.PayloadJson),
+		})
+		if mErr != nil {
+			coldLine = ev.PayloadJson
+		}
+		if ref, aErr := h.appendTranscript(ev.RunId, occ, coldLine); aErr != nil {
+			obs.Logger(ctx).Warn("append cold transcript failed", "run_id", ev.RunId, "err", aErr)
+		} else if ptrJSON, pErr := json.Marshal(map[string]any{"transcript_ref": ref, "seq": ev.Seq}); pErr == nil {
+			hotPayload = ptrJSON
+		}
+	}
+
+	var (
+		progressed       bool
+		terminalReached  bool
+		terminalStateVal domain.RunState
+		effectiveSessID  string
+		eventSpaceID     = domain.DefaultSpaceID
+		turnOrigin       string
+		finalTurnReply   string
+	)
+	payloadText := strings.TrimSpace(extractPayloadText(ev.Kind, ev.PayloadJson))
+	extractedText := clampEventText(payloadText, ev.Summary, ev.Kind)
+	err = h.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
+		cur, err := tx.Runs().GetRun(ctx, scope, ev.RunId)
+		if err != nil {
+			return err
+		}
+		if ev.Seq <= cur.LastAckedSeq {
+			return nil
+		}
+		progressed = true
+		eventSpaceID = resolveRunSpaceIDTx(ctx, tx, scope, cur)
+		effectiveSessID = ev.SessionId
+		if effectiveSessID == "" {
+			effectiveSessID = cur.ParkedSessionID
+		}
+		prog := domain.RunProgress{
+			LastAckedSeq:      ev.Seq,
+			Summary:           ev.Summary,
+			ParkedSessionID:   ev.SessionId,
+			WorktreePath:      ev.WorktreePath,
+			LastCheckpointRef: ev.CheckpointRef,
+			UpdatedAt:         now,
+		}
+		if !ev.Terminal {
+			prog.TokensIn = ev.TokensIn
+			prog.TokensOut = ev.TokensOut
+			prog.CostUSD = ev.CostUsd
+		}
+		if err := tx.Runs().UpdateRunProgress(ctx, scope, ev.RunId, prog); err != nil {
+			return err
+		}
+		// Only park native CLI sessions for writable runs when the live harness reported a session ID
+		// (ReadOnly OS sandboxes deny writes to CLI state directories, so their session IDs are ephemeral;
+		// never re-upsert a stale ParkedSessionID on terminal failure).
+		if cur.ThreadID != "" && !cur.ReadOnly && ev.SessionId != "" && (!ev.Terminal || domain.RunState(ev.TerminalState) == domain.RunStateSucceeded || ev.TerminalState == "") {
+			agentID := ""
+			if th, tErr := tx.Threads().GetThread(ctx, scope, cur.ThreadID); tErr == nil {
+				agentID = th.AgentID
+			}
+			if err := tx.Threads().UpsertThreadSession(ctx, scope, domain.ThreadSession{
+				ThreadID:          cur.ThreadID,
+				AgentID:           agentID,
+				NodeID:            nodeID,
+				HarnessInstanceID: cur.HarnessInstanceID,
+				WorkdirKey:        domain.WorkspaceKey(cur.Workdir, cur.RepoDir),
+				NativeSessionID:   ev.SessionId,
+				UpdatedAt:         now,
+			}); err != nil {
+				return err
+			}
+		}
+		if ev.CostUsd > 0 && cur.MatterID != "" {
+			if err := tx.Matters().AddMatterSpent(ctx, scope, cur.MatterID, ev.CostUsd, now); err != nil {
+				return err
+			}
+		}
+		if !isEphemeralDelta {
+			eventSummary := ev.Summary
+			if ev.Kind == "message" && extractedText != "" {
+				// Preserve lossless full Markdown text on hot run.message rows instead of the driver's 240-rune preview.
+				eventSummary = extractedText
+			}
+			if err := tx.Events().AppendEvent(ctx, scope, domain.Event{
+				SpaceID:     eventSpaceID,
+				Visibility:  domain.VisibilityPrivate,
+				Source:      "node:" + nodeID,
+				Identity:    domain.IdentitySystem,
+				Kind:        "run." + ev.Kind,
+				ThreadID:    cur.ThreadID,
+				MatterID:    cur.MatterID,
+				StepID:      cur.StepID,
+				RunID:       cur.ID,
+				NodeID:      nodeID,
+				TraceID:     cur.TraceID,
+				Summary:     eventSummary,
+				PayloadJSON: hotPayload,
+				OccurredAt:  occ,
+			}); err != nil {
+				return err
+			}
+		}
+		if cur.TurnID != "" && ev.Kind == "message" && extractedText != "" {
+			if tErr := tx.Threads().CompleteTurn(ctx, scope, cur.TurnID, domain.TurnStatusRunning, extractedText, now); tErr != nil {
+				obs.Logger(ctx).Debug("record intermediate turn message failed", "turn_id", cur.TurnID, "err", tErr)
+			}
+		}
+
+		// Reconcile state transitions cleanly through FSM.
+		if !ev.Terminal {
+			if cur.State == domain.RunStateOutcomeUnknown || cur.State == domain.RunStateDispatching {
+				if err := tx.Runs().TransitionRunState(ctx, scope, cur.ID, cur.State, domain.RunStateRunning, domain.RunPatch{
+					ParkedSessionID:   ev.SessionId,
+					WorktreePath:      ev.WorktreePath,
+					LastCheckpointRef: ev.CheckpointRef,
+					UpdatedAt:         now,
+				}); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+
+		target := domain.RunState(ev.TerminalState)
+		if target == "" {
+			target = domain.RunStateSucceeded
+		}
+		if cur.State == domain.RunStateQueued {
+			if err := tx.Runs().TransitionRunState(ctx, scope, cur.ID, cur.State, domain.RunStateDispatching, domain.RunPatch{UpdatedAt: now}); err != nil {
+				return err
+			}
+			cur.State = domain.RunStateDispatching
+		}
+		if cur.State == domain.RunStateDispatching {
+			if err := tx.Runs().TransitionRunState(ctx, scope, cur.ID, cur.State, domain.RunStateRunning, domain.RunPatch{UpdatedAt: now}); err != nil {
+				return err
+			}
+			cur.State = domain.RunStateRunning
+		}
+		if domain.IsActiveRunState(cur.State) {
+			if err := tx.Runs().TransitionRunState(ctx, scope, cur.ID, cur.State, target, domain.RunPatch{
+				Summary:           ev.Summary,
+				ParkedSessionID:   ev.SessionId,
+				WorktreePath:      ev.WorktreePath,
+				LastCheckpointRef: ev.CheckpointRef,
+				ErrorCode:         ev.ErrorCode,
+				ErrorMessage:      ev.ErrorMessage,
+				TokensIn:          ev.TokensIn,
+				TokensOut:         ev.TokensOut,
+				CostUSD:           ev.CostUsd,
+				FinishedAt:        &now,
+				UpdatedAt:         now,
+			}); err != nil {
+				return err
+			}
+			terminalReached = true
+			terminalStateVal = target
+			if _, revErr := tx.Auth().RevokeAccessTokenByRunID(ctx, scope, cur.ID, now); revErr != nil {
+				return revErr
+			}
+			if cur.StepID != "" {
+				if err := transitionStepOnRunTerminal(ctx, tx, scope, cur.StepID, target, ev.ErrorCode, now); err != nil {
+					return err
+				}
+			} else if cur.TurnID != "" {
+				turnStatus := domain.TurnStatusFailed
+				switch target {
+				case domain.RunStateSucceeded:
+					turnStatus = domain.TurnStatusSucceeded
+				case domain.RunStateCanceled:
+					turnStatus = domain.TurnStatusCanceled
+				case domain.RunStateQueued, domain.RunStateDispatching, domain.RunStateRunning,
+					domain.RunStateAwaitingApproval, domain.RunStateCancelling,
+					domain.RunStateFailedQuota, domain.RunStateFailedTransient,
+					domain.RunStateFailedFatal, domain.RunStateOutcomeUnknown:
+				}
+				var existingText string
+				if existingTurn, gErr := tx.Threads().GetTurn(ctx, scope, cur.TurnID); gErr == nil {
+					turnOrigin = existingTurn.Origin
+					existingText = existingTurn.AssistantText
+				}
+				reply := chooseTerminalTurnReply(payloadText, existingText, extractedText, cur.Summary)
+				finalTurnReply = reply
+				if err := tx.Threads().CompleteTurn(ctx, scope, cur.TurnID, turnStatus, reply, now); err != nil {
+					return err
+				}
+			}
+			if err := engine.EnqueueRunTerminalTx(ctx, tx, scope, cur.ID, ev.ChangedFiles, cur.TraceID, now); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	if progressed {
+		modelLabel := strings.TrimSpace(run.Model)
+		if modelLabel == "" {
+			modelLabel = "default"
+		}
+		if ev.TokensIn > 0 {
+			h.metrics.TokensTotal.WithLabelValues(eventSpaceID, run.HarnessInstanceID, modelLabel, "in").Add(float64(ev.TokensIn))
+		}
+		if ev.TokensOut > 0 {
+			h.metrics.TokensTotal.WithLabelValues(eventSpaceID, run.HarnessInstanceID, modelLabel, "out").Add(float64(ev.TokensOut))
+		}
+		if ev.CostUsd > 0 {
+			h.metrics.CostUSDTotal.WithLabelValues(eventSpaceID, run.HarnessInstanceID, modelLabel).Add(ev.CostUsd)
+		}
+	}
+	if h.broad != nil {
+		payload := map[string]any{
+			"run_id":              ev.RunId,
+			"thread_id":           run.ThreadID,
+			"turn_id":             run.TurnID,
+			"turn_origin":         turnOrigin,
+			"matter_id":           run.MatterID,
+			"step_id":             run.StepID,
+			"node_id":             nodeID,
+			"harness_instance_id": run.HarnessInstanceID,
+			"model":               run.Model,
+			"parked_session_id":   effectiveSessID,
+			"seq":                 ev.Seq,
+			"kind":                ev.Kind,
+			"summary":             ev.Summary,
+			"terminal":            ev.Terminal,
+			"terminal_state":      string(terminalStateVal),
+			"checkpoint_ref":      ev.CheckpointRef,
+			"worktree_path":       ev.WorktreePath,
+			"tokens_in":           ev.TokensIn,
+			"tokens_out":          ev.TokensOut,
+			"cost_usd":            ev.CostUsd,
+			"error_message":       ev.ErrorMessage,
+		}
+		if fullText := finalTurnReply; fullText != "" {
+			payload["text"] = fullText
+		} else if extractedText != "" {
+			payload["text"] = extractedText
+		}
+		h.broad.Publish(scope.TenantID, "run."+ev.Kind, payload)
+	}
+	ackErr := sendFrame(ctx, &nodepb.Envelope{
+		ProtocolVersion: protocolVersion,
+		SentAtUnixNs:    time.Now().UTC().UnixNano(),
+		Payload: &nodepb.Envelope_EventAck{
+			EventAck: &nodepb.EventAck{RunId: ev.RunId, AckedSeq: ev.Seq},
+		},
+	})
+	if progressed && h.engine != nil && !ev.Terminal && ev.CostUsd > 0 {
+		if latest, gErr := h.store.Runs().GetRun(ctx, scope, ev.RunId); gErr == nil {
+			if bErr := h.engine.CheckActiveRunBudget(ctx, scope, latest); bErr != nil {
+				obs.Logger(ctx).Warn("active run exceeded budget guardrail", "run_id", latest.ID, "err", bErr)
+			}
+		}
+	}
+	_ = terminalReached
+	return ackErr
+}
+
+func transitionStepOnRunTerminal(
+	ctx context.Context,
+	tx domain.Repos,
+	scope domain.AuthScope,
+	stepID string,
+	runTarget domain.RunState,
+	errCode string,
+	now time.Time,
+) error {
+	// Keep Step in running state for quota/rate-limit failures so automatic HandleQuotaHandoff
+	// can dispatch a replacement Run or escalate Step -> blocked cleanly.
+	if runTarget == domain.RunStateFailedQuota || (runTarget == domain.RunStateFailedTransient && errCode == "rate_limited") {
+		return nil
+	}
+	st, err := tx.Runs().GetStep(ctx, scope, stepID)
+	if err != nil || st.State != domain.StepStateRunning {
+		return nil
+	}
+	var nextStep domain.StepState
+	switch runTarget {
+	case domain.RunStateSucceeded:
+		nextStep = domain.StepStateSucceeded
+	case domain.RunStateCanceled:
+		nextStep = domain.StepStateCanceled
+	case domain.RunStateFailedFatal, domain.RunStateFailedTransient:
+		nextStep = domain.StepStateFailed
+	case domain.RunStateQueued, domain.RunStateDispatching, domain.RunStateRunning,
+		domain.RunStateAwaitingApproval, domain.RunStateCancelling,
+		domain.RunStateFailedQuota, domain.RunStateOutcomeUnknown:
+		return nil
+	}
+	return tx.Runs().TransitionStepState(ctx, scope, st.ID, domain.StepStateRunning, nextStep, now)
+}
+
+// HandleStartRunOutbox implements reactor.OutboxHandler for engine.OutboxTopicNodeStartRun.
+func (h *NodeHub) HandleStartRunOutbox(ctx context.Context, task domain.OutboxTask) error {
+	var payload engine.DispatchStartRunPayload
+	if err := json.Unmarshal(task.PayloadJSON, &payload); err != nil {
+		return fmt.Errorf("node_hub.unmarshal_start_run: %w", err)
+	}
+	scope := domain.AuthScope{TenantID: payload.TenantID, UserID: payload.UserID}
+
+	h.mu.RLock()
+	sess, ok := h.sessions[payload.NodeID]
+	h.mu.RUnlock()
+	if !ok {
+		return fmt.Errorf("node %s not connected: %w", payload.NodeID, domain.ErrNodeNotOnline)
+	}
+
+	now := time.Now().UTC()
+	cur, err := h.store.Runs().GetRun(ctx, scope, payload.RunID)
+	if err != nil {
+		return err
+	}
+	if cur.State == domain.RunStateDispatching {
+		// Re-leased while transmission outcome is uncertain; move explicitly to outcome_unknown
+		// so journal reconciliation resolves it rather than stranding the run in dispatching.
+		if tErr := h.store.Runs().TransitionRunState(ctx, scope, payload.RunID, domain.RunStateDispatching, domain.RunStateOutcomeUnknown, domain.RunPatch{
+			Summary:   "Outbox re-leased while dispatching; awaiting node journal reconciliation",
+			UpdatedAt: now,
+		}); tErr != nil && !errors.Is(tErr, domain.ErrConflict) {
+			return tErr
+		}
+		return nil
+	}
+	if cur.State != domain.RunStateQueued {
+		// Already running, terminal, or reconciled — idempotent no-op.
+		return nil
+	}
+	if err := h.store.Runs().TransitionRunState(ctx, scope, payload.RunID, domain.RunStateQueued, domain.RunStateDispatching, domain.RunPatch{
+		StartedAt: &now,
+		UpdatedAt: now,
+	}); err != nil {
+		return err
+	}
+
+	cmdID := domain.NewID()
+	ackCh := sess.registerAck(cmdID)
+	defer sess.cancelAck(cmdID)
+
+	vis := payload.Visibility
+	if vis == "" {
+		vis = domain.VisibilityPrivate
+	}
+	var mcpTok string
+	if h.auth != nil {
+		spaceID := ""
+		agentID := ""
+		if payload.ThreadID != "" {
+			th, tErr := h.store.Threads().GetThread(ctx, scope, payload.ThreadID)
+			if tErr != nil {
+				return fmt.Errorf("node_hub.start_run.get_thread(%s): %w", payload.ThreadID, tErr)
+			}
+			spaceID = th.SpaceID
+			agentID = th.AgentID
+		} else if payload.MatterID != "" {
+			m, mErr := h.store.Matters().GetMatter(ctx, scope, payload.MatterID)
+			if mErr != nil {
+				return fmt.Errorf("node_hub.start_run.get_matter(%s): %w", payload.MatterID, mErr)
+			}
+			spaceID = m.SpaceID
+			if m.ThreadID != "" {
+				th, tErr := h.store.Threads().GetThread(ctx, scope, m.ThreadID)
+				if tErr != nil {
+					return fmt.Errorf("node_hub.start_run.get_matter_thread(%s): %w", m.ThreadID, tErr)
+				}
+				agentID = th.AgentID
+			}
+		}
+		var (
+			allowedToolsRestricted bool
+			allowedTools           []string
+		)
+		if agentID != "" {
+			profile, pErr := h.store.Agents().GetAgentProfile(ctx, scope, agentID)
+			if pErr != nil {
+				return fmt.Errorf("node_hub.start_run.get_agent(%s): %w", agentID, pErr)
+			}
+			if profile.AllowedToolsRestricted || len(profile.AllowedTools) > 0 {
+				allowedToolsRestricted = true
+				allowedTools = append([]string(nil), profile.AllowedTools...)
+			}
+		}
+		issued, tokErr := h.auth.CreateRunAccessToken(ctx, scope, domain.RunMCPCapability{
+			RunID:                  payload.RunID,
+			ThreadID:               payload.ThreadID,
+			TurnID:                 payload.TurnID,
+			MatterID:               payload.MatterID,
+			SpaceID:                spaceID,
+			AgentID:                agentID,
+			Visibility:             vis,
+			AllowedToolsRestricted: allowedToolsRestricted,
+			AllowedTools:           allowedTools,
+		}, 2*time.Hour)
+		if tokErr != nil {
+			return fmt.Errorf("node_hub.start_run.issue_mcp_token(%s): %w", payload.RunID, tokErr)
+		}
+		mcpTok = issued.Token
+	}
+
+	var secretEnv map[string]string
+	if h.engine != nil && h.secrets != nil && payload.MatterID != "" {
+		if refs := h.engine.ConsumeApprovedSecrets(scope.TenantID, payload.MatterID); len(refs) > 0 {
+			secretEnv = make(map[string]string, len(refs))
+			for _, ref := range refs {
+				plain, sErr := h.secrets.ResolveSecret(ctx, scope, ref.SpaceID, ref.Name)
+				if sErr != nil {
+					obs.Logger(ctx).Warn("resolve approved secret failed", "space_id", ref.SpaceID, "secret", ref.Name, "err", sErr)
+					continue
+				}
+				secretEnv[ref.Name] = string(plain)
+				for i := range plain {
+					plain[i] = 0
+				}
+			}
+		}
+	}
+
+	var pbMounts []*nodepb.RepoMountSpec
+	for _, rm := range payload.RepoMounts {
+		pbMounts = append(pbMounts, &nodepb.RepoMountSpec{
+			RepositoryId:  rm.RepositoryID,
+			Slug:          rm.Slug,
+			Alias:         rm.Alias,
+			VcsType:       rm.VCSType,
+			MountMode:     string(rm.MountMode),
+			RemoteUrl:     rm.RemoteURL,
+			LocalPath:     rm.LocalPath,
+			DefaultBranch: rm.DefaultBranch,
+			BaseRef:       rm.BaseRef,
+		})
+	}
+	var pbRemotes []*nodepb.RemoteRepoHint
+	for _, rr := range payload.RemoteRepos {
+		pbRemotes = append(pbRemotes, &nodepb.RemoteRepoHint{
+			RepositoryId: rr.RepositoryID,
+			Alias:        rr.Alias,
+			HostNodeIds:  rr.HostNodeIDs,
+		})
+	}
+	env := &nodepb.Envelope{
+		ProtocolVersion: protocolVersion,
+		RequestId:       cmdID,
+		Traceparent:     payload.Traceparent,
+		SentAtUnixNs:    now.UnixNano(),
+		Payload: &nodepb.Envelope_StartRun{
+			StartRun: &nodepb.StartRunCommand{
+				CommandId:             cmdID,
+				RunId:                 payload.RunID,
+				MatterId:              payload.MatterID,
+				StepId:                payload.StepID,
+				HarnessInstanceId:     payload.HarnessInstanceID,
+				Prompt:                payload.Prompt,
+				ContextPackJson:       payload.ContextPackJSON,
+				Workdir:               payload.Workdir,
+				TenantId:              payload.TenantID,
+				UserId:                payload.UserID,
+				RepoDir:               payload.RepoDir,
+				BaseRef:               payload.BaseRef,
+				ParkedSessionId:       payload.ParkedSessionID,
+				Readonly:              payload.ReadOnly,
+				McpToken:              mcpTok,
+				Visibility:            string(vis),
+				Model:                 payload.Model,
+				ReasoningEffort:       payload.ReasoningEffort,
+				SecretEnv:             secretEnv,
+				StaticContextMarkdown: payload.StaticContextMarkdown,
+				SpaceSlug:             payload.SpaceSlug,
+				ProjectSlug:           payload.ProjectSlug,
+				RepoMounts:            pbMounts,
+				RemoteRepos:           pbRemotes,
+				RepoAccessMode:        string(payload.RepoAccessMode),
+			},
+		},
+	}
+
+	markDispatchOutcomeUnknown := func(reason string) {
+		uCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if tErr := h.store.Runs().TransitionRunState(uCtx, scope, payload.RunID, domain.RunStateDispatching, domain.RunStateOutcomeUnknown, domain.RunPatch{
+			Summary:   reason,
+			UpdatedAt: time.Now().UTC(),
+		}); tErr != nil && !errors.Is(tErr, domain.ErrConflict) {
+			obs.Logger(ctx).Warn("transition dispatching run to outcome_unknown failed", "run_id", payload.RunID, "err", tErr)
+		}
+	}
+
+	select {
+	case sess.sendCh <- env:
+	case <-sess.done:
+		markDispatchOutcomeUnknown("Node session closed before start_run frame was queued; pending journal reconciliation")
+		return nil
+	case <-ctx.Done():
+		markDispatchOutcomeUnknown("Dispatch context canceled before start_run frame was queued; pending journal reconciliation")
+		return nil
+	}
+
+	timer := time.NewTimer(commandAckWait)
+	defer timer.Stop()
+	select {
+	case ack := <-ackCh:
+		if !ack.Accepted {
+			rejNow := time.Now().UTC()
+			if tErr := h.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
+				if err := tx.Runs().TransitionRunState(ctx, scope, payload.RunID, domain.RunStateDispatching, domain.RunStateFailedTransient, domain.RunPatch{
+					ErrorCode:    "node_rejected",
+					ErrorMessage: ack.RejectReason,
+					FinishedAt:   &rejNow,
+					UpdatedAt:    rejNow,
+				}); err != nil {
+					return err
+				}
+				if _, revErr := tx.Auth().RevokeAccessTokenByRunID(ctx, scope, payload.RunID, rejNow); revErr != nil {
+					return revErr
+				}
+				if payload.StepID != "" {
+					if err := transitionStepOnRunTerminal(ctx, tx, scope, payload.StepID, domain.RunStateFailedTransient, "node_rejected", rejNow); err != nil {
+						return err
+					}
+				} else if payload.TurnID != "" {
+					if err := tx.Threads().CompleteTurn(ctx, scope, payload.TurnID, domain.TurnStatusFailed, "节点拒绝执行："+ack.RejectReason, rejNow); err != nil && !errors.Is(err, domain.ErrNotFound) {
+						return err
+					}
+				}
+				return engine.EnqueueRunTerminalTx(ctx, tx, scope, payload.RunID, nil, cur.TraceID, rejNow)
+			}); tErr != nil && !errors.Is(tErr, domain.ErrConflict) {
+				obs.Logger(ctx).Warn("transition rejected run failed", "run_id", payload.RunID, "err", tErr)
+			}
+			obs.Logger(ctx).Warn("node rejected start_run", "node_id", payload.NodeID, "run_id", payload.RunID, "reason", ack.RejectReason)
+			return nil
+		}
+		if err := h.store.Runs().TransitionRunState(ctx, scope, payload.RunID, domain.RunStateDispatching, domain.RunStateRunning, domain.RunPatch{
+			UpdatedAt: time.Now().UTC(),
+		}); err != nil && !errors.Is(err, domain.ErrConflict) {
+			return err
+		}
+		return nil
+	case <-sess.done:
+		markDispatchOutcomeUnknown("Node session disconnected awaiting CommandAck; pending journal reconciliation")
+		return nil
+	case <-timer.C:
+		// Command was transmitted; do NOT blindly retry — mark outcome_unknown for journal reconciliation.
+		markDispatchOutcomeUnknown("Timed out awaiting node CommandAck; pending journal reconciliation")
+		return nil
+	case <-ctx.Done():
+		markDispatchOutcomeUnknown("Dispatch context canceled awaiting CommandAck; pending journal reconciliation")
+		return nil
+	}
+}
+
+// HandleCancelRunOutbox implements reactor.OutboxHandler for engine.OutboxTopicNodeCancelRun.
+func (h *NodeHub) HandleCancelRunOutbox(ctx context.Context, task domain.OutboxTask) error {
+	var payload engine.NodeCancelRunPayload
+	if err := json.Unmarshal(task.PayloadJSON, &payload); err != nil {
+		return fmt.Errorf("node_hub.unmarshal_cancel_run: %w", err)
+	}
+	if payload.NodeID == "" || payload.RunID == "" {
+		return nil
+	}
+	scope := domain.AuthScope{TenantID: payload.TenantID, UserID: payload.UserID}
+	if scope.TenantID == "" {
+		scope = domain.DefaultAuthScope()
+	}
+	if cur, err := h.store.Runs().GetRun(ctx, scope, payload.RunID); err == nil && !domain.IsActiveRunState(cur.State) {
+		return nil
+	}
+	return h.CancelRun(ctx, payload.NodeID, payload.RunID, payload.SubtaskID)
+}
+
+// HandleResolvePermissionOutbox implements reactor.OutboxHandler for engine.OutboxTopicNodeResolvePermission.
+func (h *NodeHub) HandleResolvePermissionOutbox(ctx context.Context, task domain.OutboxTask) error {
+	var payload engine.NodeResolvePermissionPayload
+	if err := json.Unmarshal(task.PayloadJSON, &payload); err != nil {
+		return fmt.Errorf("node_hub.unmarshal_resolve_permission: %w", err)
+	}
+	if payload.NodeID == "" || payload.RunID == "" || payload.RequestID == "" {
+		return nil
+	}
+	scope := domain.AuthScope{TenantID: payload.TenantID, UserID: payload.UserID}
+	if scope.TenantID == "" {
+		scope = domain.DefaultAuthScope()
+	}
+	cur, err := h.store.Runs().GetRun(ctx, scope, payload.RunID)
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil
+		}
+		return err
+	}
+	if !domain.IsActiveRunState(cur.State) {
+		return nil
+	}
+	if err := h.ResolvePermission(ctx, payload.NodeID, payload.RunID, payload.RequestID, payload.ChosenOption, payload.Note); err != nil {
+		return err
+	}
+	if cur.State == domain.RunStateAwaitingApproval {
+		if tErr := h.store.Runs().TransitionRunState(ctx, scope, cur.ID, domain.RunStateAwaitingApproval, domain.RunStateRunning, domain.RunPatch{
+			Summary:   fmt.Sprintf("Permission resolved with %q", payload.ChosenOption),
+			UpdatedAt: time.Now().UTC(),
+		}); tErr != nil && !errors.Is(tErr, domain.ErrConflict) {
+			return tErr
+		}
+	}
+	return nil
+}
+
+// CancelRun sends a CancelRunCommand to an online Node.
+func (h *NodeHub) CancelRun(ctx context.Context, nodeID, runID, subtaskID string) error {
+	h.mu.RLock()
+	sess, ok := h.sessions[nodeID]
+	h.mu.RUnlock()
+	if !ok {
+		return fmt.Errorf("node %s not connected: %w", nodeID, domain.ErrNodeNotOnline)
+	}
+	cmdID := domain.NewID()
+	env := &nodepb.Envelope{
+		ProtocolVersion: protocolVersion,
+		RequestId:       cmdID,
+		Traceparent:     obs.InjectTraceparent(ctx),
+		SentAtUnixNs:    time.Now().UTC().UnixNano(),
+		Payload: &nodepb.Envelope_CancelRun{
+			CancelRun: &nodepb.CancelRunCommand{
+				CommandId: cmdID,
+				RunId:     runID,
+				SubtaskId: subtaskID,
+			},
+		},
+	}
+	select {
+	case sess.sendCh <- env:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// ResolvePermission relays a human Gate approval choice to a paused Run on an online Node.
+func (h *NodeHub) ResolvePermission(ctx context.Context, nodeID, runID, requestID, chosenOption, note string) error {
+	h.mu.RLock()
+	sess, ok := h.sessions[nodeID]
+	h.mu.RUnlock()
+	if !ok {
+		return fmt.Errorf("node %s not connected: %w", nodeID, domain.ErrNodeNotOnline)
+	}
+	cmdID := domain.NewID()
+	env := &nodepb.Envelope{
+		ProtocolVersion: protocolVersion,
+		RequestId:       cmdID,
+		Traceparent:     obs.InjectTraceparent(ctx),
+		SentAtUnixNs:    time.Now().UTC().UnixNano(),
+		Payload: &nodepb.Envelope_ResolvePermission{
+			ResolvePermission: &nodepb.ResolvePermissionCommand{
+				CommandId:    cmdID,
+				RunId:        runID,
+				GateId:       requestID,
+				ChosenOption: chosenOption,
+				Note:         note,
+			},
+		},
+	}
+	select {
+	case sess.sendCh <- env:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// RollbackCheckpoint sends a RollbackCheckpointCommand and waits for the Node's CommandAck.
+func (h *NodeHub) RollbackCheckpoint(ctx context.Context, nodeID, runID, matterID, worktreeDir, checkpointRef string) error {
+	cmdID := domain.NewID()
+	env := &nodepb.Envelope{
+		ProtocolVersion: protocolVersion,
+		RequestId:       cmdID,
+		Traceparent:     obs.InjectTraceparent(ctx),
+		SentAtUnixNs:    time.Now().UTC().UnixNano(),
+		Payload: &nodepb.Envelope_RollbackCheckpoint{
+			RollbackCheckpoint: &nodepb.RollbackCheckpointCommand{
+				CommandId:     cmdID,
+				RunId:         runID,
+				MatterId:      matterID,
+				WorktreeDir:   worktreeDir,
+				CheckpointRef: checkpointRef,
+			},
+		},
+	}
+	_, err := h.sendCommandAndWaitAck(ctx, nodeID, cmdID, env)
+	return err
+}
+
+// RebaseWorktree asks the Node to run AutoRebase on a worktree and returns the structured outcome.
+func (h *NodeHub) RebaseWorktree(ctx context.Context, nodeID, matterID, worktreeDir, targetRef string, abortOnConflict bool) (engine.RebaseOutcome, error) {
+	cmdID := domain.NewID()
+	env := &nodepb.Envelope{
+		ProtocolVersion: protocolVersion,
+		RequestId:       cmdID,
+		Traceparent:     obs.InjectTraceparent(ctx),
+		SentAtUnixNs:    time.Now().UTC().UnixNano(),
+		Payload: &nodepb.Envelope_RebaseWorktree{
+			RebaseWorktree: &nodepb.RebaseWorktreeCommand{
+				CommandId:       cmdID,
+				MatterId:        matterID,
+				WorktreeDir:     worktreeDir,
+				TargetRef:       targetRef,
+				AbortOnConflict: abortOnConflict,
+			},
+		},
+	}
+	ack, err := h.sendCommandAndWaitAck(ctx, nodeID, cmdID, env)
+	if err != nil {
+		return engine.RebaseOutcome{}, err
+	}
+	var res engine.RebaseOutcome
+	if len(ack.ResultJson) > 0 {
+		if err := json.Unmarshal(ack.ResultJson, &res); err != nil {
+			return engine.RebaseOutcome{}, fmt.Errorf("node_hub.rebase.unmarshal: %w", err)
+		}
+	}
+	return res, nil
+}
+
+// MergeWorktree asks the Node to execute a verified SHA-pinned git branch merge (and optional push).
+func (h *NodeHub) MergeWorktree(
+	ctx context.Context,
+	nodeID, matterID, repoDir, worktreeDir, targetRef, expectedHeadSHA string,
+	push bool,
+) (engine.MergeBranchOutcome, error) {
+	cmdID := domain.NewID()
+	env := &nodepb.Envelope{
+		ProtocolVersion: protocolVersion,
+		RequestId:       cmdID,
+		Traceparent:     obs.InjectTraceparent(ctx),
+		SentAtUnixNs:    time.Now().UTC().UnixNano(),
+		Payload: &nodepb.Envelope_MergeWorktree{
+			MergeWorktree: &nodepb.MergeWorktreeCommand{
+				CommandId:       cmdID,
+				MatterId:        matterID,
+				RepoDir:         repoDir,
+				WorktreeDir:     worktreeDir,
+				TargetRef:       targetRef,
+				ExpectedHeadSha: expectedHeadSHA,
+				Push:            push,
+			},
+		},
+	}
+	ack, err := h.sendCommandAndWaitAck(ctx, nodeID, cmdID, env)
+	if err != nil {
+		return engine.MergeBranchOutcome{}, err
+	}
+	var res engine.MergeBranchOutcome
+	if len(ack.ResultJson) > 0 {
+		if err := json.Unmarshal(ack.ResultJson, &res); err != nil {
+			return engine.MergeBranchOutcome{}, fmt.Errorf("node_hub.merge.unmarshal: %w", err)
+		}
+	}
+	return res, nil
+}
+
+// VerifyRepoAccess dispatches an asynchronous Git access probe to nodeID and waits for its CommandAck.
+func (h *NodeHub) VerifyRepoAccess(ctx context.Context, nodeID string, req engine.VerifyRepoAccessInput) (engine.VerifyRepoAccessOutcome, error) {
+	cmdID := domain.NewID()
+	timeoutSec := req.TimeoutSeconds
+	if timeoutSec <= 0 {
+		timeoutSec = 20
+	}
+	if timeoutSec > 60 {
+		timeoutSec = 60
+	}
+	env := &nodepb.Envelope{
+		ProtocolVersion: protocolVersion,
+		RequestId:       cmdID,
+		Traceparent:     obs.InjectTraceparent(ctx),
+		SentAtUnixNs:    time.Now().UTC().UnixNano(),
+		Payload: &nodepb.Envelope_VerifyRepoAccess{
+			VerifyRepoAccess: &nodepb.VerifyRepoAccessCommand{
+				CommandId:        cmdID,
+				MountMode:        string(req.MountMode),
+				VcsType:          req.VCSType,
+				RemoteUrl:        req.RemoteURL,
+				NormalizedRemote: req.NormalizedRemote,
+				LocalPath:        req.LocalPath,
+				AccessMode:       string(req.AccessMode),
+				TimeoutSeconds:   int32(timeoutSec),
+				TenantId:         req.TenantID,
+				SpaceSlug:        req.SpaceSlug,
+				RepoSlug:         req.RepoSlug,
+			},
+		},
+	}
+	wait := time.Duration(timeoutSec+5) * time.Second
+	ack, err := h.sendCommandAndWaitRawAck(ctx, nodeID, cmdID, env, wait)
+	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return engine.VerifyRepoAccessOutcome{}, fmt.Errorf("node %s timed out responding to verify_repo_access (network slow or node binary predates M2.9B; upgrade alex node or pass allow_pending=true)", nodeID)
+		}
+		return engine.VerifyRepoAccessOutcome{}, err
+	}
+	if len(ack.ResultJson) > 0 {
+		var out engine.VerifyRepoAccessOutcome
+		if uErr := json.Unmarshal(ack.ResultJson, &out); uErr != nil {
+			return engine.VerifyRepoAccessOutcome{}, fmt.Errorf("node_hub.verify_repo_access.unmarshal: %w", uErr)
+		}
+		return out, nil
+	}
+	return engine.VerifyRepoAccessOutcome{
+		OK:           ack.Accepted,
+		VerifyStatus: domain.RepoVerifyFailed,
+		Message:      ack.RejectReason,
+	}, nil
+}
+
+// HasCapability reports whether nodeID is currently connected and advertised capName in NodeHello.
+func (h *NodeHub) HasCapability(nodeID, capName string) (connected, supported bool) {
+	h.mu.RLock()
+	sess, ok := h.sessions[nodeID]
+	h.mu.RUnlock()
+	if !ok {
+		return false, false
+	}
+	return true, sess.hasCapability(capName)
+}
+
+// ListNodeDirResult mirrors node.ListNodeDirResult without pulling node process internals into RPC callers.
+type ListNodeDirResult struct {
+	OK        bool              `json:"ok"`
+	Path      string            `json:"path"`
+	HomeDir   string            `json:"home_dir,omitempty"`
+	Parent    string            `json:"parent,omitempty"`
+	IsGit     bool              `json:"is_git"`
+	Entries   []NodeDirEntryDTO `json:"entries"`
+	More      bool              `json:"more,omitempty"`
+	ErrorCode string            `json:"error_code,omitempty"`
+	Message   string            `json:"message,omitempty"`
+}
+
+// NodeDirEntryDTO represents one browsable subdirectory returned by a Node.
+type NodeDirEntryDTO struct {
+	Name  string `json:"name"`
+	Path  string `json:"path"`
+	IsGit bool   `json:"is_git"`
+}
+
+// ListNodeDir asks an online Node advertising fs_browse to enumerate immediate subdirectories at rawPath.
+// Older Nodes lacking fs_browse fail immediately with ErrNodeCapabilityUnsupported instead of waiting for timeout.
+func (h *NodeHub) ListNodeDir(ctx context.Context, nodeID, rawPath string, includeHidden bool, maxEntries int) (ListNodeDirResult, error) {
+	connected, supported := h.HasCapability(nodeID, domain.NodeCapFSBrowse)
+	if !connected {
+		return ListNodeDirResult{}, fmt.Errorf("node %s not connected: %w", nodeID, domain.ErrNodeNotOnline)
+	}
+	if !supported {
+		return ListNodeDirResult{}, fmt.Errorf("node %s predates directory browsing (upgrade alex node to enable browsing): %w", nodeID, domain.ErrNodeCapabilityUnsupported)
+	}
+	if maxEntries <= 0 {
+		maxEntries = 200
+	}
+	if maxEntries > 500 {
+		maxEntries = 500
+	}
+	cmdID := domain.NewID()
+	env := &nodepb.Envelope{
+		ProtocolVersion: protocolVersion,
+		RequestId:       cmdID,
+		Traceparent:     obs.InjectTraceparent(ctx),
+		SentAtUnixNs:    time.Now().UTC().UnixNano(),
+		Payload: &nodepb.Envelope_ListNodeDir{
+			ListNodeDir: &nodepb.ListNodeDirCommand{
+				CommandId:     cmdID,
+				Path:          rawPath,
+				IncludeHidden: includeHidden,
+				MaxEntries:    int32(maxEntries),
+			},
+		},
+	}
+	ack, err := h.sendCommandAndWaitRawAck(ctx, nodeID, cmdID, env, 12*time.Second)
+	if err != nil {
+		return ListNodeDirResult{}, err
+	}
+	if len(ack.ResultJson) > 0 {
+		var out ListNodeDirResult
+		if uErr := json.Unmarshal(ack.ResultJson, &out); uErr != nil {
+			return ListNodeDirResult{}, fmt.Errorf("node_hub.list_node_dir.unmarshal: %w", uErr)
+		}
+		if out.Entries == nil {
+			out.Entries = []NodeDirEntryDTO{}
+		}
+		return out, nil
+	}
+	return ListNodeDirResult{
+		OK:      ack.Accepted,
+		Message: ack.RejectReason,
+		Entries: []NodeDirEntryDTO{},
+	}, nil
+}
+
+// CleanupWorkspace instructs nodeID to remove a managed mirror or run workspace and/or prune an attached repo.
+func (h *NodeHub) CleanupWorkspace(ctx context.Context, nodeID string, req engine.CleanupWorkspaceInput) (engine.CleanupWorkspaceOutcome, error) {
+	cmdID := domain.NewID()
+	env := &nodepb.Envelope{
+		ProtocolVersion: protocolVersion,
+		RequestId:       cmdID,
+		Traceparent:     obs.InjectTraceparent(ctx),
+		SentAtUnixNs:    time.Now().UTC().UnixNano(),
+		Payload: &nodepb.Envelope_CleanupWorkspace{
+			CleanupWorkspace: &nodepb.CleanupWorkspaceCommand{
+				CommandId:        cmdID,
+				Kind:             req.Kind,
+				TargetRelPath:    req.TargetRelPath,
+				AttachedRepoPath: req.AttachedRepoPath,
+			},
+		},
+	}
+	ack, err := h.sendCommandAndWaitRawAck(ctx, nodeID, cmdID, env, 30*time.Second)
+	if err != nil {
+		return engine.CleanupWorkspaceOutcome{}, err
+	}
+	if len(ack.ResultJson) > 0 {
+		var out engine.CleanupWorkspaceOutcome
+		if uErr := json.Unmarshal(ack.ResultJson, &out); uErr != nil {
+			return engine.CleanupWorkspaceOutcome{}, fmt.Errorf("node_hub.cleanup_workspace.unmarshal: %w", uErr)
+		}
+		return out, nil
+	}
+	return engine.CleanupWorkspaceOutcome{OK: ack.Accepted, Message: ack.RejectReason}, nil
+}
+
+func (h *NodeHub) sendCommandAndWaitAck(ctx context.Context, nodeID, cmdID string, env *nodepb.Envelope) (*nodepb.CommandAck, error) {
+	ack, err := h.sendCommandAndWaitRawAck(ctx, nodeID, cmdID, env, commandAckWait)
+	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return nil, fmt.Errorf("node %s timed out waiting for command ack", nodeID)
+		}
+		return nil, err
+	}
+	if !ack.Accepted {
+		return nil, fmt.Errorf("node %s rejected command: %s", nodeID, ack.RejectReason)
+	}
+	return ack, nil
+}
+
+func (h *NodeHub) sendCommandAndWaitRawAck(ctx context.Context, nodeID, cmdID string, env *nodepb.Envelope, timeout time.Duration) (*nodepb.CommandAck, error) {
+	h.mu.RLock()
+	sess, ok := h.sessions[nodeID]
+	h.mu.RUnlock()
+	if !ok {
+		return nil, fmt.Errorf("node %s not connected: %w", nodeID, domain.ErrNodeNotOnline)
+	}
+	ackCh := sess.registerAck(cmdID)
+	defer sess.cancelAck(cmdID)
+
+	select {
+	case sess.sendCh <- env:
+	case <-sess.done:
+		return nil, fmt.Errorf("node %s disconnected before command dispatch: %w", nodeID, domain.ErrNodeNotOnline)
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+
+	if timeout <= 0 {
+		timeout = commandAckWait
+	}
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case ack := <-ackCh:
+		return ack, nil
+	case <-sess.done:
+		return nil, fmt.Errorf("node %s disconnected while awaiting command ack: %w", nodeID, domain.ErrNodeNotOnline)
+	case <-timer.C:
+		return nil, fmt.Errorf("node %s command ack timeout: %w", nodeID, context.DeadlineExceeded)
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func extractBearer(header string) string {
+	const prefix = "Bearer "
+	if len(header) > len(prefix) && strings.EqualFold(header[:len(prefix)], prefix) {
+		return strings.TrimSpace(header[len(prefix):])
+	}
+	return ""
+}
+
+func writeProto(ctx context.Context, conn *websocket.Conn, env *nodepb.Envelope) error {
+	raw, err := proto.Marshal(env)
+	if err != nil {
+		return err
+	}
+	return conn.Write(ctx, websocket.MessageBinary, raw)
+}
+
+func readProto(ctx context.Context, conn *websocket.Conn) (*nodepb.Envelope, error) {
+	typ, data, err := conn.Read(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if typ != websocket.MessageBinary {
+		return nil, errors.New("expected binary protobuf frame")
+	}
+	var env nodepb.Envelope
+	if err := proto.Unmarshal(data, &env); err != nil {
+		return nil, err
+	}
+	return &env, nil
+}
+
+const maxSSEEventTextRunes = 64000
+
+// extractRunEventText extracts the full assistant markdown text from a driver's
+// raw JSON event payload, falling back to summary when the payload has no text body.
+func extractRunEventText(kind string, payloadJSON []byte, summary string) string {
+	return clampEventText(extractPayloadText(kind, payloadJSON), summary, kind)
+}
+
+func clampEventText(payloadText, summary, kind string) string {
+	if kind != "message" && kind != "message_delta" && kind != "terminal" {
+		return ""
+	}
+	text := strings.TrimSpace(payloadText)
+	if text == "" {
+		text = strings.TrimSpace(summary)
+	}
+	runes := []rune(text)
+	if len(runes) > maxSSEEventTextRunes {
+		return string(runes[:maxSSEEventTextRunes]) + "\n\n...(truncated)"
+	}
+	return text
+}
+
+// chooseTerminalTurnReply prevents a driver's empty-body terminal frame (whose summary is truncated
+// to a 240-rune preview, e.g. Codex turn.completed) from overwriting a fuller captured message.
+func chooseTerminalTurnReply(payloadText, existingText, fallbackExtracted, runSummary string) string {
+	payloadText = strings.TrimSpace(payloadText)
+	existingText = strings.TrimSpace(existingText)
+	if existingText != "" && (payloadText == "" || len([]rune(payloadText)) < len([]rune(existingText))) {
+		return clampEventText(existingText, "", "terminal")
+	}
+	if payloadText != "" {
+		return clampEventText(payloadText, "", "terminal")
+	}
+	if s := strings.TrimSpace(fallbackExtracted); s != "" {
+		return s
+	}
+	return strings.TrimSpace(runSummary)
+}
+
+func extractPayloadText(kind string, payloadJSON []byte) string {
+	if kind != "message" && kind != "message_delta" && kind != "terminal" {
+		return ""
+	}
+	if len(payloadJSON) == 0 {
+		return ""
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(payloadJSON, &raw); err != nil {
+		return ""
+	}
+	var text string
+	switch {
+	case raw["result"] != nil:
+		switch r := raw["result"].(type) {
+		case string:
+			text = r
+		case map[string]any:
+			if resp, ok := r["response"].(string); ok {
+				text = resp
+			}
+		}
+	case raw["message"] != nil:
+		if msg, ok := raw["message"].(map[string]any); ok {
+			if blocks, ok := msg["content"].([]any); ok {
+				var b strings.Builder
+				for _, blk := range blocks {
+					m, ok := blk.(map[string]any)
+					if !ok || m["type"] != "text" {
+						continue
+					}
+					if s, ok := m["text"].(string); ok && s != "" {
+						if b.Len() > 0 {
+							b.WriteByte('\n')
+						}
+						b.WriteString(s)
+					}
+				}
+				text = b.String()
+			}
+		}
+	case raw["item"] != nil:
+		if item, ok := raw["item"].(map[string]any); ok {
+			if s, ok := item["text"].(string); ok {
+				text = s
+			}
+		}
+	case raw["step_update"] != nil:
+		if su, ok := raw["step_update"].(map[string]any); ok {
+			if s, ok := su["text_delta"].(string); ok {
+				text = s
+			}
+		}
+	}
+	if text == "" {
+		if s, ok := raw["text"].(string); ok {
+			text = s
+		}
+	}
+	return strings.TrimSpace(text)
+}

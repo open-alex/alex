@@ -1,0 +1,1019 @@
+package sqlite
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+
+	"github.com/open-alex/alex/internal/domain"
+)
+
+func (b *repoBundle) CreateThread(ctx context.Context, scope domain.AuthScope, t domain.Thread) error {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return err
+	}
+	if t.ID == "" {
+		t.ID = domain.NewID()
+	}
+	if t.SpaceID == "" {
+		t.SpaceID = domain.DefaultSpaceID
+	}
+	if t.Kind == "" {
+		t.Kind = domain.ThreadKindTopic
+	}
+	if t.State == "" {
+		t.State = domain.ThreadStateOpen
+	}
+	if t.SourceChannel == "" {
+		t.SourceChannel = "web"
+	}
+	owner := t.OwnerUserID
+	if owner == "" {
+		owner = scope.UserID
+	}
+	now := time.Now().UTC().UnixNano()
+	created, updated := now, now
+	if !t.CreatedAt.IsZero() {
+		created = t.CreatedAt.UTC().UnixNano()
+	}
+	if !t.UpdatedAt.IsZero() {
+		updated = t.UpdatedAt.UTC().UnixNano()
+	}
+	repoIDs := t.RepoIDs
+	if repoIDs == nil {
+		repoIDs = []string{}
+	}
+	repoIDsJSON, err := marshalJSONString(repoIDs)
+	if err != nil {
+		return err
+	}
+	return b.store.classifyErr(b.w.WithContext(ctx).Create(&threadRow{
+		ID:            t.ID,
+		TenantID:      scope.TenantID,
+		SpaceID:       t.SpaceID,
+		ProjectID:     t.ProjectID,
+		RepoIDsJSON:   repoIDsJSON,
+		OwnerUserID:   owner,
+		Kind:          string(t.Kind),
+		State:         string(t.State),
+		Title:         t.Title,
+		TitleLocked:   boolToInt(t.TitleLocked),
+		StatusLine:    t.StatusLine,
+		AgentID:       t.AgentID,
+		SourceChannel: t.SourceChannel,
+		SourceActor:   t.SourceActor,
+		LastTurnAt:    int64PtrFromTime(t.LastTurnAt),
+		CreatedAt:     created,
+		UpdatedAt:     updated,
+	}).Error)
+}
+
+func (b *repoBundle) GetThread(ctx context.Context, scope domain.AuthScope, id string) (domain.Thread, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return domain.Thread{}, err
+	}
+	var row threadRow
+	if err := b.r.WithContext(ctx).Where("tenant_id = ? AND id = ?", scope.TenantID, id).First(&row).Error; err != nil {
+		return domain.Thread{}, b.store.classifyErr(err)
+	}
+	return mapThread(row), nil
+}
+
+func (b *repoBundle) GetMainThread(ctx context.Context, scope domain.AuthScope, spaceID string) (domain.Thread, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return domain.Thread{}, err
+	}
+	if spaceID == "" {
+		spaceID = domain.DefaultSpaceID
+	}
+	var row threadRow
+	if err := b.r.WithContext(ctx).
+		Where("tenant_id = ? AND space_id = ? AND kind = ?", scope.TenantID, spaceID, string(domain.ThreadKindMain)).
+		First(&row).Error; err != nil {
+		return domain.Thread{}, b.store.classifyErr(err)
+	}
+	return mapThread(row), nil
+}
+
+func (b *repoBundle) ListThreads(ctx context.Context, scope domain.AuthScope, filter domain.ThreadFilter) ([]domain.Thread, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return nil, err
+	}
+	q := b.r.WithContext(ctx).Model(&threadRow{}).Where("tenant_id = ?", scope.TenantID)
+	if filter.SpaceID != "" {
+		q = q.Where("space_id = ?", filter.SpaceID)
+	}
+	if filter.Kind != "" {
+		q = q.Where("kind = ?", string(filter.Kind))
+	}
+	if filter.State != "" {
+		q = q.Where("state = ?", string(filter.State))
+	}
+	var rows []threadRow
+	if err := q.Order("COALESCE(last_turn_at, created_at) DESC, id DESC").
+		Limit(normalizeLimit(filter.Limit)).
+		Find(&rows).Error; err != nil {
+		return nil, b.store.classifyErr(err)
+	}
+	out := make([]domain.Thread, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, mapThread(row))
+	}
+	return out, nil
+}
+
+func (b *repoBundle) UpdateThread(ctx context.Context, scope domain.AuthScope, t domain.Thread) error {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return err
+	}
+	updatedAt := t.UpdatedAt
+	if updatedAt.IsZero() {
+		updatedAt = time.Now().UTC()
+	}
+	res := b.w.WithContext(ctx).Model(&threadRow{}).
+		Where("tenant_id = ? AND id = ?", scope.TenantID, t.ID).
+		Updates(map[string]any{
+			"kind":         string(t.Kind),
+			"state":        string(t.State),
+			"title":        t.Title,
+			"title_locked": boolToInt(t.TitleLocked),
+			"status_line":  t.StatusLine,
+			"agent_id":     t.AgentID,
+			"last_turn_at": int64PtrFromTime(t.LastTurnAt),
+			"updated_at":   updatedAt.UTC().UnixNano(),
+		})
+	if res.Error != nil {
+		return b.store.classifyErr(res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
+func (b *repoBundle) CreateTurn(ctx context.Context, scope domain.AuthScope, turn domain.Turn) (domain.Turn, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return domain.Turn{}, err
+	}
+	var threadCount int64
+	if err := b.w.WithContext(ctx).Model(&threadRow{}).
+		Where("tenant_id = ? AND id = ?", scope.TenantID, turn.ThreadID).
+		Count(&threadCount).Error; err != nil {
+		return domain.Turn{}, b.store.classifyErr(err)
+	}
+	if threadCount == 0 {
+		return domain.Turn{}, fmt.Errorf("thread(%s) not found in tenant: %w", turn.ThreadID, domain.ErrNotFound)
+	}
+	if turn.ID == "" {
+		turn.ID = domain.NewID()
+	}
+	if turn.Seq <= 0 {
+		var maxSeq int64
+		if err := b.w.WithContext(ctx).Model(&turnRow{}).
+			Select("COALESCE(MAX(seq), 0)").
+			Where("tenant_id = ? AND thread_id = ?", scope.TenantID, turn.ThreadID).
+			Scan(&maxSeq).Error; err != nil {
+			return domain.Turn{}, b.store.classifyErr(err)
+		}
+		turn.Seq = maxSeq + 1
+	}
+	if turn.Status == "" {
+		turn.Status = domain.TurnStatusRunning
+	}
+	if turn.SourceChannel == "" {
+		turn.SourceChannel = "web"
+	}
+	if turn.Origin == "" {
+		turn.Origin = "web"
+	}
+	now := time.Now().UTC()
+	if turn.CreatedAt.IsZero() {
+		turn.CreatedAt = now
+	}
+	turn.UpdatedAt = now
+	row := turnRow{
+		ID:              turn.ID,
+		TenantID:        scope.TenantID,
+		ThreadID:        turn.ThreadID,
+		Seq:             turn.Seq,
+		SourceChannel:   turn.SourceChannel,
+		SourceActor:     turn.SourceActor,
+		SourceMessageID: turn.SourceMessageID,
+		Origin:          turn.Origin,
+		UserText:        turn.UserText,
+		AssistantText:   turn.AssistantText,
+		ActiveRunID:     turn.ActiveRunID,
+		Status:          string(turn.Status),
+		TriageMetaJSON:  turn.TriageMetaJSON,
+		CreatedAt:       turn.CreatedAt.UTC().UnixNano(),
+		CompletedAt:     int64PtrFromTime(turn.CompletedAt),
+		UpdatedAt:       turn.UpdatedAt.UTC().UnixNano(),
+	}
+	if err := b.w.WithContext(ctx).Create(&row).Error; err != nil {
+		return domain.Turn{}, b.store.classifyErr(err)
+	}
+	ts := turn.CreatedAt.UTC().UnixNano()
+	if err := b.w.WithContext(ctx).Model(&threadRow{}).
+		Where("tenant_id = ? AND id = ?", scope.TenantID, turn.ThreadID).
+		Updates(map[string]any{
+			"last_turn_at": ts,
+			"updated_at":   ts,
+		}).Error; err != nil {
+		return domain.Turn{}, b.store.classifyErr(err)
+	}
+	return mapTurn(row), nil
+}
+
+func (b *repoBundle) GetTurn(ctx context.Context, scope domain.AuthScope, id string) (domain.Turn, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return domain.Turn{}, err
+	}
+	var row turnRow
+	if err := b.r.WithContext(ctx).Where("tenant_id = ? AND id = ?", scope.TenantID, id).First(&row).Error; err != nil {
+		return domain.Turn{}, b.store.classifyErr(err)
+	}
+	return mapTurn(row), nil
+}
+
+func (b *repoBundle) ListTurnsByThread(ctx context.Context, scope domain.AuthScope, threadID string, limit int) ([]domain.Turn, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return nil, err
+	}
+	var rows []turnRow
+	if err := b.r.WithContext(ctx).
+		Where("tenant_id = ? AND thread_id = ?", scope.TenantID, threadID).
+		Order("seq ASC").
+		Limit(normalizeLimit(limit)).
+		Find(&rows).Error; err != nil {
+		return nil, b.store.classifyErr(err)
+	}
+	out := make([]domain.Turn, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, mapTurn(row))
+	}
+	return out, nil
+}
+
+func (b *repoBundle) ListRecentCompletedTurns(ctx context.Context, scope domain.AuthScope, threadID string, limit int) ([]domain.Turn, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return nil, err
+	}
+	var rows []turnRow
+	if err := b.r.WithContext(ctx).
+		Where("tenant_id = ? AND thread_id = ? AND status = ?", scope.TenantID, threadID, string(domain.TurnStatusSucceeded)).
+		Order("seq DESC").
+		Limit(normalizeLimit(limit)).
+		Find(&rows).Error; err != nil {
+		return nil, b.store.classifyErr(err)
+	}
+	slices.Reverse(rows)
+	out := make([]domain.Turn, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, mapTurn(row))
+	}
+	return out, nil
+}
+
+func (b *repoBundle) UpdateTurnRun(ctx context.Context, scope domain.AuthScope, turnID, runID string, status domain.TurnStatus, updatedAt time.Time) error {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return err
+	}
+	if updatedAt.IsZero() {
+		updatedAt = time.Now().UTC()
+	}
+	updates := map[string]any{
+		"active_run_id": runID,
+		"status":        string(status),
+		"updated_at":    updatedAt.UTC().UnixNano(),
+	}
+	if status == domain.TurnStatusRunning {
+		updates["completed_at"] = nil
+	}
+	res := b.w.WithContext(ctx).Model(&turnRow{}).
+		Where("tenant_id = ? AND id = ?", scope.TenantID, turnID).
+		Updates(updates)
+	if res.Error != nil {
+		return b.store.classifyErr(res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
+func (b *repoBundle) CompleteTurn(ctx context.Context, scope domain.AuthScope, turnID string, status domain.TurnStatus, assistantText string, completedAt time.Time) error {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return err
+	}
+	if completedAt.IsZero() {
+		completedAt = time.Now().UTC()
+	}
+	ts := completedAt.UTC().UnixNano()
+	updates := map[string]any{
+		"status":       string(status),
+		"completed_at": ts,
+		"updated_at":   ts,
+	}
+	if assistantText != "" {
+		updates["assistant_text"] = assistantText
+	}
+	res := b.w.WithContext(ctx).Model(&turnRow{}).
+		Where("tenant_id = ? AND id = ?", scope.TenantID, turnID).
+		Updates(updates)
+	if res.Error != nil {
+		return b.store.classifyErr(res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
+func (b *repoBundle) UpsertThreadSession(ctx context.Context, scope domain.AuthScope, sess domain.ThreadSession) error {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return err
+	}
+	if sess.ThreadID == "" || sess.NodeID == "" || sess.HarnessInstanceID == "" || sess.NativeSessionID == "" {
+		return fmt.Errorf("thread_session requires thread_id, node_id, harness_instance_id, and native_session_id: %w", domain.ErrInvalidInput)
+	}
+	updatedAt := sess.UpdatedAt
+	if updatedAt.IsZero() {
+		updatedAt = time.Now().UTC()
+	}
+	row := threadSessionRow{
+		TenantID:          scope.TenantID,
+		ThreadID:          sess.ThreadID,
+		AgentID:           sess.AgentID,
+		NodeID:            sess.NodeID,
+		HarnessInstanceID: sess.HarnessInstanceID,
+		WorkdirKey:        sess.WorkdirKey,
+		NativeSessionID:   sess.NativeSessionID,
+		UpdatedAt:         updatedAt.UTC().UnixNano(),
+	}
+	return b.store.classifyErr(b.w.WithContext(ctx).Clauses(clause.OnConflict{
+		Columns: []clause.Column{
+			{Name: "tenant_id"},
+			{Name: "thread_id"},
+			{Name: "agent_id"},
+			{Name: "node_id"},
+			{Name: "harness_instance_id"},
+			{Name: "workdir_key"},
+		},
+		DoUpdates: clause.AssignmentColumns([]string{"native_session_id", "updated_at"}),
+	}).Create(&row).Error)
+}
+
+func (b *repoBundle) GetThreadSession(ctx context.Context, scope domain.AuthScope, threadID, agentID, nodeID, harnessID, workdirKey string) (domain.ThreadSession, bool, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return domain.ThreadSession{}, false, err
+	}
+	var row threadSessionRow
+	err = b.r.WithContext(ctx).Where(
+		"tenant_id = ? AND thread_id = ? AND agent_id = ? AND node_id = ? AND harness_instance_id = ? AND workdir_key = ?",
+		scope.TenantID, threadID, agentID, nodeID, harnessID, workdirKey,
+	).First(&row).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return domain.ThreadSession{}, false, nil
+		}
+		return domain.ThreadSession{}, false, b.store.classifyErr(err)
+	}
+	return domain.ThreadSession{
+		TenantID:          row.TenantID,
+		ThreadID:          row.ThreadID,
+		AgentID:           row.AgentID,
+		NodeID:            row.NodeID,
+		HarnessInstanceID: row.HarnessInstanceID,
+		WorkdirKey:        row.WorkdirKey,
+		NativeSessionID:   row.NativeSessionID,
+		UpdatedAt:         time.Unix(0, row.UpdatedAt).UTC(),
+	}, true, nil
+}
+
+func (b *repoBundle) DeleteThreadSession(ctx context.Context, scope domain.AuthScope, threadID, agentID, nodeID, harnessID, workdirKey string) error {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return err
+	}
+	return b.store.classifyErr(b.w.WithContext(ctx).Where(
+		"tenant_id = ? AND thread_id = ? AND agent_id = ? AND node_id = ? AND harness_instance_id = ? AND workdir_key = ?",
+		scope.TenantID, threadID, agentID, nodeID, harnessID, workdirKey,
+	).Delete(&threadSessionRow{}).Error)
+}
+
+func (b *repoBundle) EnqueueThreadInbox(ctx context.Context, scope domain.AuthScope, item domain.ThreadInboxItem) (domain.ThreadInboxItem, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return domain.ThreadInboxItem{}, err
+	}
+	if item.ThreadID == "" || item.Prompt == "" {
+		return domain.ThreadInboxItem{}, fmt.Errorf("thread_inbox requires thread_id and prompt: %w", domain.ErrInvalidInput)
+	}
+	var threadCount int64
+	if err := b.w.WithContext(ctx).Model(&threadRow{}).
+		Where("tenant_id = ? AND id = ?", scope.TenantID, item.ThreadID).
+		Count(&threadCount).Error; err != nil {
+		return domain.ThreadInboxItem{}, b.store.classifyErr(err)
+	}
+	if threadCount == 0 {
+		return domain.ThreadInboxItem{}, fmt.Errorf("thread(%s) not found in tenant: %w", item.ThreadID, domain.ErrNotFound)
+	}
+	if item.ID == "" {
+		item.ID = domain.NewID()
+	}
+	if item.SourceChannel == "" {
+		item.SourceChannel = "web"
+	}
+	if item.Origin == "" {
+		item.Origin = "web"
+	}
+	if item.Status == "" {
+		item.Status = domain.ThreadInboxStatusQueued
+	}
+	now := time.Now().UTC()
+	if item.CreatedAt.IsZero() {
+		item.CreatedAt = now
+	}
+	if item.UpdatedAt.IsZero() {
+		item.UpdatedAt = item.CreatedAt
+	}
+	selectorJSON, err := marshalJSONString(item.Selector)
+	if err != nil {
+		return domain.ThreadInboxItem{}, fmt.Errorf("sqlite.enqueue_thread_inbox.selector: %w", err)
+	}
+	fallbacks := item.FallbackHarnesses
+	if fallbacks == nil {
+		fallbacks = []string{}
+	}
+	fallbacksJSON, err := marshalJSONString(fallbacks)
+	if err != nil {
+		return domain.ThreadInboxItem{}, fmt.Errorf("sqlite.enqueue_thread_inbox.fallbacks: %w", err)
+	}
+	row := threadInboxRow{
+		ID:                    item.ID,
+		TenantID:              scope.TenantID,
+		ThreadID:              item.ThreadID,
+		SourceChannel:         item.SourceChannel,
+		SourceActor:           item.SourceActor,
+		SourceMessageID:       item.SourceMessageID,
+		Origin:                item.Origin,
+		Prompt:                item.Prompt,
+		HarnessInstanceID:     item.HarnessInstanceID,
+		Model:                 item.Model,
+		ReasoningEffort:       item.ReasoningEffort,
+		Workdir:               item.Workdir,
+		RepoDir:               item.RepoDir,
+		BaseRef:               item.BaseRef,
+		ReadOnly:              boolToInt(item.ReadOnly),
+		PreferredNodeID:       item.PreferredNodeID,
+		SelectorJSON:          selectorJSON,
+		FallbackHarnessesJSON: fallbacksJSON,
+		Status:                string(item.Status),
+		ConsumedTurnID:        item.ConsumedTurnID,
+		CreatedAt:             item.CreatedAt.UTC().UnixNano(),
+		UpdatedAt:             item.UpdatedAt.UTC().UnixNano(),
+	}
+	if err := b.w.WithContext(ctx).Create(&row).Error; err != nil {
+		return domain.ThreadInboxItem{}, b.store.classifyErr(err)
+	}
+	return mapThreadInbox(row)
+}
+
+func (b *repoBundle) ListQueuedThreadInbox(ctx context.Context, scope domain.AuthScope, threadID string, limit int) ([]domain.ThreadInboxItem, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return nil, err
+	}
+	var rows []threadInboxRow
+	if err := b.r.WithContext(ctx).
+		Where("tenant_id = ? AND thread_id = ? AND status = ?", scope.TenantID, threadID, string(domain.ThreadInboxStatusQueued)).
+		Order("created_at ASC, id ASC").
+		Limit(normalizeLimit(limit)).
+		Find(&rows).Error; err != nil {
+		return nil, b.store.classifyErr(err)
+	}
+	out := make([]domain.ThreadInboxItem, 0, len(rows))
+	for _, row := range rows {
+		item, mapErr := mapThreadInbox(row)
+		if mapErr != nil {
+			return nil, mapErr
+		}
+		out = append(out, item)
+	}
+	return out, nil
+}
+
+func (b *repoBundle) ConsumeThreadInboxItems(ctx context.Context, scope domain.AuthScope, ids []string, consumedTurnID string, updatedAt time.Time) error {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return err
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	if updatedAt.IsZero() {
+		updatedAt = time.Now().UTC()
+	}
+	return b.store.classifyErr(b.w.WithContext(ctx).Model(&threadInboxRow{}).
+		Where("tenant_id = ? AND id IN ? AND status = ?", scope.TenantID, ids, string(domain.ThreadInboxStatusQueued)).
+		Updates(map[string]any{
+			"status":           string(domain.ThreadInboxStatusConsumed),
+			"consumed_turn_id": consumedTurnID,
+			"updated_at":       updatedAt.UTC().UnixNano(),
+		}).Error)
+}
+
+func (b *repoBundle) CancelThreadInboxItems(ctx context.Context, scope domain.AuthScope, threadID string, ids []string, updatedAt time.Time) (int64, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return 0, err
+	}
+	if updatedAt.IsZero() {
+		updatedAt = time.Now().UTC()
+	}
+	q := b.w.WithContext(ctx).Model(&threadInboxRow{}).
+		Where("tenant_id = ? AND thread_id = ? AND status = ?", scope.TenantID, threadID, string(domain.ThreadInboxStatusQueued))
+	if len(ids) > 0 {
+		q = q.Where("id IN ?", ids)
+	}
+	res := q.Updates(map[string]any{
+		"status":     string(domain.ThreadInboxStatusCanceled),
+		"updated_at": updatedAt.UTC().UnixNano(),
+	})
+	if res.Error != nil {
+		return 0, b.store.classifyErr(res.Error)
+	}
+	return res.RowsAffected, nil
+}
+
+func (b *repoBundle) UpdateThreadStatusLine(ctx context.Context, scope domain.AuthScope, threadID, statusLine string, updatedAt time.Time) error {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return err
+	}
+	if updatedAt.IsZero() {
+		updatedAt = time.Now().UTC()
+	}
+	res := b.w.WithContext(ctx).Model(&threadRow{}).
+		Where("tenant_id = ? AND id = ?", scope.TenantID, threadID).
+		Updates(map[string]any{
+			"status_line": statusLine,
+			"updated_at":  updatedAt.UTC().UnixNano(),
+		})
+	if res.Error != nil {
+		return b.store.classifyErr(res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
+func (b *repoBundle) UpdateTurnTriageMeta(ctx context.Context, scope domain.AuthScope, turnID, triageMetaJSON string, updatedAt time.Time) error {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return err
+	}
+	if updatedAt.IsZero() {
+		updatedAt = time.Now().UTC()
+	}
+	res := b.w.WithContext(ctx).Model(&turnRow{}).
+		Where("tenant_id = ? AND id = ?", scope.TenantID, turnID).
+		Updates(map[string]any{
+			"triage_meta_json": triageMetaJSON,
+			"updated_at":       updatedAt.UTC().UnixNano(),
+		})
+	if res.Error != nil {
+		return b.store.classifyErr(res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
+func (b *repoBundle) CreateDisambiguation(ctx context.Context, scope domain.AuthScope, d domain.FrontDeskDisambiguation) error {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return err
+	}
+	if d.ID == "" {
+		d.ID = domain.NewID()
+	}
+	if d.MainThreadID == "" || d.OriginalPrompt == "" {
+		return fmt.Errorf("disambiguation requires main_thread_id and original_prompt: %w", domain.ErrInvalidInput)
+	}
+	if d.Status == "" {
+		d.Status = domain.DisambiguationStatusOpen
+	}
+	now := time.Now().UTC()
+	if d.CreatedAt.IsZero() {
+		d.CreatedAt = now
+	}
+	if d.UpdatedAt.IsZero() {
+		d.UpdatedAt = d.CreatedAt
+	}
+	opts := d.Options
+	if opts == nil {
+		opts = []domain.TriageDisambiguationOption{}
+	}
+	optsJSON, err := marshalJSONString(opts)
+	if err != nil {
+		return fmt.Errorf("sqlite.create_disambiguation.options: %w", err)
+	}
+	traceJSON := ""
+	if d.Trace != nil {
+		traceJSON, err = marshalJSONString(d.Trace)
+		if err != nil {
+			return fmt.Errorf("sqlite.create_disambiguation.trace: %w", err)
+		}
+	}
+	row := frontDeskDisambiguationRow{
+		ID:               d.ID,
+		TenantID:         scope.TenantID,
+		MainThreadID:     d.MainThreadID,
+		TurnID:           d.TurnID,
+		OriginalPrompt:   d.OriginalPrompt,
+		OptionsJSON:      optsJSON,
+		TraceJSON:        traceJSON,
+		Status:           string(d.Status),
+		ResolvedThreadID: d.ResolvedThreadID,
+		CreatedAt:        d.CreatedAt.UTC().UnixNano(),
+		UpdatedAt:        d.UpdatedAt.UTC().UnixNano(),
+	}
+	return b.store.classifyErr(b.w.WithContext(ctx).Create(&row).Error)
+}
+
+func (b *repoBundle) GetDisambiguation(ctx context.Context, scope domain.AuthScope, id string) (domain.FrontDeskDisambiguation, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return domain.FrontDeskDisambiguation{}, err
+	}
+	var row frontDeskDisambiguationRow
+	if err := b.r.WithContext(ctx).Where("tenant_id = ? AND id = ?", scope.TenantID, id).First(&row).Error; err != nil {
+		return domain.FrontDeskDisambiguation{}, b.store.classifyErr(err)
+	}
+	return mapDisambiguation(row)
+}
+
+func (b *repoBundle) ListOpenDisambiguations(ctx context.Context, scope domain.AuthScope, mainThreadID string) ([]domain.FrontDeskDisambiguation, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return nil, err
+	}
+	var rows []frontDeskDisambiguationRow
+	if err := b.r.WithContext(ctx).
+		Where("tenant_id = ? AND main_thread_id = ? AND status = ?", scope.TenantID, mainThreadID, string(domain.DisambiguationStatusOpen)).
+		Order("created_at DESC").
+		Limit(20).
+		Find(&rows).Error; err != nil {
+		return nil, b.store.classifyErr(err)
+	}
+	out := make([]domain.FrontDeskDisambiguation, 0, len(rows))
+	for _, r := range rows {
+		item, mapErr := mapDisambiguation(r)
+		if mapErr != nil {
+			return nil, mapErr
+		}
+		out = append(out, item)
+	}
+	return out, nil
+}
+
+func (b *repoBundle) ResolveDisambiguation(ctx context.Context, scope domain.AuthScope, id string, status domain.DisambiguationStatus, resolvedThreadID string, updatedAt time.Time) error {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return err
+	}
+	if updatedAt.IsZero() {
+		updatedAt = time.Now().UTC()
+	}
+	res := b.w.WithContext(ctx).Model(&frontDeskDisambiguationRow{}).
+		Where("tenant_id = ? AND id = ? AND status = ?", scope.TenantID, id, string(domain.DisambiguationStatusOpen)).
+		Updates(map[string]any{
+			"status":             string(status),
+			"resolved_thread_id": resolvedThreadID,
+			"updated_at":         updatedAt.UTC().UnixNano(),
+		})
+	if res.Error != nil {
+		return b.store.classifyErr(res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return domain.ErrConflict
+	}
+	return nil
+}
+
+func (b *repoBundle) UpsertChannelBinding(ctx context.Context, scope domain.AuthScope, binding domain.ChannelBinding) error {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return err
+	}
+	prefsJSON, err := marshalJSONString(binding.Prefs)
+	if err != nil {
+		return fmt.Errorf("sqlite.upsert_channel_binding.marshal: %w", err)
+	}
+	updatedAt := binding.UpdatedAt
+	if updatedAt.IsZero() {
+		updatedAt = time.Now().UTC()
+	}
+	row := channelBindingRow{
+		TenantID:       scope.TenantID,
+		Channel:        binding.Channel,
+		SessionKey:     binding.SessionKey,
+		ChatID:         binding.ChatID,
+		ThreadKey:      binding.ThreadKey,
+		ChatType:       binding.ChatType,
+		ActiveThreadID: binding.ActiveThreadID,
+		PrefsJSON:      prefsJSON,
+		UpdatedAt:      updatedAt.UTC().UnixNano(),
+	}
+	return b.store.classifyErr(b.w.WithContext(ctx).Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "tenant_id"}, {Name: "channel"}, {Name: "session_key"}},
+		DoUpdates: clause.AssignmentColumns([]string{"chat_id", "thread_key", "chat_type", "active_thread_id", "prefs_json", "updated_at"}),
+	}).Create(&row).Error)
+}
+
+func (b *repoBundle) GetChannelBinding(ctx context.Context, scope domain.AuthScope, channel, sessionKey string) (domain.ChannelBinding, bool, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return domain.ChannelBinding{}, false, err
+	}
+	var row channelBindingRow
+	err = b.r.WithContext(ctx).
+		Where("tenant_id = ? AND channel = ? AND session_key = ?", scope.TenantID, channel, sessionKey).
+		First(&row).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return domain.ChannelBinding{}, false, nil
+		}
+		return domain.ChannelBinding{}, false, b.store.classifyErr(err)
+	}
+	out, mapErr := mapChannelBinding(row)
+	return out, mapErr == nil, mapErr
+}
+
+func (b *repoBundle) ListChannelBindingsByThread(ctx context.Context, scope domain.AuthScope, threadID string) ([]domain.ChannelBinding, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return nil, err
+	}
+	var rows []channelBindingRow
+	if err := b.r.WithContext(ctx).
+		Where("tenant_id = ? AND active_thread_id = ?", scope.TenantID, threadID).
+		Order("updated_at DESC").
+		Find(&rows).Error; err != nil {
+		return nil, b.store.classifyErr(err)
+	}
+	out := make([]domain.ChannelBinding, 0, len(rows))
+	for _, row := range rows {
+		item, err := mapChannelBinding(row)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, item)
+	}
+	return out, nil
+}
+
+func (b *repoBundle) ListChannelBindingsByChannel(ctx context.Context, scope domain.AuthScope, channel string) ([]domain.ChannelBinding, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return nil, err
+	}
+	var rows []channelBindingRow
+	if err := b.r.WithContext(ctx).
+		Where("tenant_id = ? AND channel = ?", scope.TenantID, channel).
+		Order("updated_at DESC").
+		Find(&rows).Error; err != nil {
+		return nil, b.store.classifyErr(err)
+	}
+	out := make([]domain.ChannelBinding, 0, len(rows))
+	for _, row := range rows {
+		item, err := mapChannelBinding(row)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, item)
+	}
+	return out, nil
+}
+
+func (b *repoBundle) DeleteChannelBinding(ctx context.Context, scope domain.AuthScope, channel, sessionKey string) error {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return err
+	}
+	return b.store.classifyErr(b.w.WithContext(ctx).
+		Where("tenant_id = ? AND channel = ? AND session_key = ?", scope.TenantID, channel, sessionKey).
+		Delete(&channelBindingRow{}).Error)
+}
+
+func (b *repoBundle) RecordChannelMessageRef(ctx context.Context, scope domain.AuthScope, ref domain.ChannelMessageRef) error {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return err
+	}
+	if ref.Channel == "" || ref.ExternalMessageID == "" || ref.ThreadID == "" {
+		return fmt.Errorf("channel_message_ref requires channel, external_message_id, and thread_id: %w", domain.ErrInvalidInput)
+	}
+	createdAt := ref.CreatedAt
+	if createdAt.IsZero() {
+		createdAt = time.Now().UTC()
+	}
+	row := channelMessageRefRow{
+		TenantID:          scope.TenantID,
+		Channel:           ref.Channel,
+		ExternalMessageID: ref.ExternalMessageID,
+		ThreadID:          ref.ThreadID,
+		TurnID:            ref.TurnID,
+		CreatedAt:         createdAt.UTC().UnixNano(),
+	}
+	return b.store.classifyErr(b.w.WithContext(ctx).Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "tenant_id"}, {Name: "channel"}, {Name: "external_message_id"}},
+		DoUpdates: clause.AssignmentColumns([]string{"thread_id", "turn_id"}),
+	}).Create(&row).Error)
+}
+
+func (b *repoBundle) LookupChannelMessageRef(ctx context.Context, scope domain.AuthScope, channel, externalMessageID string) (domain.ChannelMessageRef, bool, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return domain.ChannelMessageRef{}, false, err
+	}
+	if channel == "" || externalMessageID == "" {
+		return domain.ChannelMessageRef{}, false, nil
+	}
+	var row channelMessageRefRow
+	err = b.r.WithContext(ctx).
+		Where("tenant_id = ? AND channel = ? AND external_message_id = ?", scope.TenantID, channel, externalMessageID).
+		First(&row).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return domain.ChannelMessageRef{}, false, nil
+		}
+		return domain.ChannelMessageRef{}, false, b.store.classifyErr(err)
+	}
+	return domain.ChannelMessageRef{
+		TenantID:          row.TenantID,
+		Channel:           row.Channel,
+		ExternalMessageID: row.ExternalMessageID,
+		ThreadID:          row.ThreadID,
+		TurnID:            row.TurnID,
+		CreatedAt:         time.Unix(0, row.CreatedAt).UTC(),
+	}, true, nil
+}
+
+func (b *repoBundle) PruneChannelMessageRefs(ctx context.Context, olderThan time.Time) (int64, error) {
+	res := b.w.WithContext(ctx).
+		Where("created_at < ?", olderThan.UTC().UnixNano()).
+		Delete(&channelMessageRefRow{})
+	if res.Error != nil {
+		return 0, b.store.classifyErr(res.Error)
+	}
+	return res.RowsAffected, nil
+}
+
+func mapThread(row threadRow) domain.Thread {
+	var repoIDs []string
+	if err := unmarshalJSONString(row.RepoIDsJSON, &repoIDs); err != nil {
+		repoIDs = nil
+	}
+	return domain.Thread{
+		ID:            row.ID,
+		TenantID:      row.TenantID,
+		SpaceID:       row.SpaceID,
+		ProjectID:     row.ProjectID,
+		RepoIDs:       repoIDs,
+		OwnerUserID:   row.OwnerUserID,
+		Kind:          domain.ThreadKind(row.Kind),
+		State:         domain.ThreadState(row.State),
+		Title:         row.Title,
+		TitleLocked:   row.TitleLocked != 0,
+		StatusLine:    row.StatusLine,
+		AgentID:       row.AgentID,
+		SourceChannel: row.SourceChannel,
+		SourceActor:   row.SourceActor,
+		LastTurnAt:    timePtrFromInt64Ptr(row.LastTurnAt),
+		CreatedAt:     time.Unix(0, row.CreatedAt).UTC(),
+		UpdatedAt:     time.Unix(0, row.UpdatedAt).UTC(),
+	}
+}
+
+func mapTurn(row turnRow) domain.Turn {
+	return domain.Turn{
+		ID:              row.ID,
+		TenantID:        row.TenantID,
+		ThreadID:        row.ThreadID,
+		Seq:             row.Seq,
+		SourceChannel:   row.SourceChannel,
+		SourceActor:     row.SourceActor,
+		SourceMessageID: row.SourceMessageID,
+		Origin:          row.Origin,
+		UserText:        row.UserText,
+		AssistantText:   row.AssistantText,
+		ActiveRunID:     row.ActiveRunID,
+		Status:          domain.TurnStatus(row.Status),
+		TriageMetaJSON:  row.TriageMetaJSON,
+		CreatedAt:       time.Unix(0, row.CreatedAt).UTC(),
+		CompletedAt:     timePtrFromInt64Ptr(row.CompletedAt),
+		UpdatedAt:       time.Unix(0, row.UpdatedAt).UTC(),
+	}
+}
+
+func mapChannelBinding(row channelBindingRow) (domain.ChannelBinding, error) {
+	var prefs domain.ChannelBindingPrefs
+	if err := unmarshalJSONString(row.PrefsJSON, &prefs); err != nil {
+		return domain.ChannelBinding{}, fmt.Errorf("sqlite.map_channel_binding.prefs: %w", err)
+	}
+	return domain.ChannelBinding{
+		TenantID:       row.TenantID,
+		Channel:        row.Channel,
+		SessionKey:     row.SessionKey,
+		ChatID:         row.ChatID,
+		ThreadKey:      row.ThreadKey,
+		ChatType:       row.ChatType,
+		ActiveThreadID: row.ActiveThreadID,
+		Prefs:          prefs,
+		UpdatedAt:      time.Unix(0, row.UpdatedAt).UTC(),
+	}, nil
+}
+
+func mapThreadInbox(row threadInboxRow) (domain.ThreadInboxItem, error) {
+	var selector domain.NodeSelector
+	if err := unmarshalJSONString(row.SelectorJSON, &selector); err != nil {
+		return domain.ThreadInboxItem{}, fmt.Errorf("sqlite.map_thread_inbox.selector: %w", err)
+	}
+	var fallbacks []string
+	if err := unmarshalJSONString(row.FallbackHarnessesJSON, &fallbacks); err != nil {
+		return domain.ThreadInboxItem{}, fmt.Errorf("sqlite.map_thread_inbox.fallbacks: %w", err)
+	}
+	return domain.ThreadInboxItem{
+		ID:                row.ID,
+		TenantID:          row.TenantID,
+		ThreadID:          row.ThreadID,
+		SourceChannel:     row.SourceChannel,
+		SourceActor:       row.SourceActor,
+		SourceMessageID:   row.SourceMessageID,
+		Origin:            row.Origin,
+		Prompt:            row.Prompt,
+		HarnessInstanceID: row.HarnessInstanceID,
+		Model:             row.Model,
+		ReasoningEffort:   row.ReasoningEffort,
+		Workdir:           row.Workdir,
+		RepoDir:           row.RepoDir,
+		BaseRef:           row.BaseRef,
+		ReadOnly:          row.ReadOnly != 0,
+		PreferredNodeID:   row.PreferredNodeID,
+		Selector:          selector,
+		FallbackHarnesses: fallbacks,
+		Status:            domain.ThreadInboxStatus(row.Status),
+		ConsumedTurnID:    row.ConsumedTurnID,
+		CreatedAt:         time.Unix(0, row.CreatedAt).UTC(),
+		UpdatedAt:         time.Unix(0, row.UpdatedAt).UTC(),
+	}, nil
+}
+
+func mapDisambiguation(row frontDeskDisambiguationRow) (domain.FrontDeskDisambiguation, error) {
+	var opts []domain.TriageDisambiguationOption
+	if err := unmarshalJSONString(row.OptionsJSON, &opts); err != nil {
+		return domain.FrontDeskDisambiguation{}, fmt.Errorf("sqlite.map_disambiguation.options: %w", err)
+	}
+	var trace *domain.TriageTrace
+	if row.TraceJSON != "" {
+		var tr domain.TriageTrace
+		if err := unmarshalJSONString(row.TraceJSON, &tr); err == nil {
+			trace = &tr
+		}
+	}
+	return domain.FrontDeskDisambiguation{
+		ID:               row.ID,
+		TenantID:         row.TenantID,
+		MainThreadID:     row.MainThreadID,
+		TurnID:           row.TurnID,
+		OriginalPrompt:   row.OriginalPrompt,
+		Options:          opts,
+		Trace:            trace,
+		Status:           domain.DisambiguationStatus(row.Status),
+		ResolvedThreadID: row.ResolvedThreadID,
+		CreatedAt:        time.Unix(0, row.CreatedAt).UTC(),
+		UpdatedAt:        time.Unix(0, row.UpdatedAt).UTC(),
+	}, nil
+}

@@ -1,0 +1,1639 @@
+package engine
+
+import (
+	"context"
+	"encoding/json/v2"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/obs"
+)
+
+const (
+	triageHighConfidenceThreshold = 0.78
+	triageConfidenceMargin        = 0.15
+	triageAmbiguousFloor          = 0.35
+	triageStatusInquiryThreshold  = 0.65
+	triageMultiIntentThreshold    = 0.72
+	triageHeavyToolsThreshold     = 0.45
+	triageOneShotThreshold        = 0.65
+	triageCrystallizeThreshold    = 0.75
+	maxTriageCandidates           = 12
+)
+
+// SendFrontDeskInput carries an unanchored (or explicit @topic-targeted) Front-Desk prompt.
+type SendFrontDeskInput struct {
+	SpaceID           string
+	Prompt            string
+	TargetThreadID    string // Layer 0: explicit @topic target (0ms, bypasses System-1 classifier)
+	HarnessInstanceID string
+	Model             string
+	ReasoningEffort   string
+	Workdir           string
+	RepoDir           string
+	ProjectID         string
+	RepoIDs           []string
+	RepoAccessMode    domain.RepoAccessMode
+	ReadOnly          bool
+	ExplicitNodeID    string
+	PreferredNodeID   string
+	SourceChannel     string
+	SourceActor       string
+	SourceMessageID   string
+	Origin            string
+}
+
+// FrontDeskStreamRef identifies a spawned or routed Stream referenced by a Front-Desk reply.
+type FrontDeskStreamRef struct {
+	ThreadID   string `json:"thread_id"`
+	Title      string `json:"title"`
+	StatusLine string `json:"status_line"`
+	Group      string `json:"group"`
+}
+
+// FrontDeskResult summarizes the immediate, non-blocking outcome of a Front-Desk message.
+type FrontDeskResult struct {
+	Lane           domain.TriageLane               `json:"lane"`
+	MainThreadID   string                          `json:"main_thread_id"`
+	Turn           *domain.Turn                    `json:"turn,omitempty"`
+	Run            *domain.Run                     `json:"run,omitempty"`
+	Queued         bool                            `json:"queued,omitempty"`
+	ReplyText      string                          `json:"reply_text,omitempty"`
+	RoutedStream   *FrontDeskStreamRef             `json:"routed_stream,omitempty"`
+	SpawnedStreams []FrontDeskStreamRef            `json:"spawned_streams,omitempty"`
+	Disambiguation *domain.FrontDeskDisambiguation `json:"disambiguation,omitempty"`
+	Trace          *domain.TriageTrace             `json:"trace,omitempty"`
+}
+
+// TriageBackendTestResult reports live connectivity of the Jev and local small-model backends.
+type TriageBackendTestResult struct {
+	JevConfigured   bool   `json:"jev_configured"`
+	JevOK           bool   `json:"jev_ok"`
+	JevLatencyMS    int64  `json:"jev_latency_ms"`
+	JevDetail       string `json:"jev_detail"`
+	LocalConfigured bool   `json:"local_configured"`
+	LocalOK         bool   `json:"local_ok"`
+	LocalLatencyMS  int64  `json:"local_latency_ms"`
+	LocalDetail     string `json:"local_detail"`
+}
+
+// SetSecretStore attaches the Hub's Vault SecretStore so Front-Desk triage resolves API keys on demand.
+func (s *Service) SetSecretStore(ss domain.SecretStore) {
+	s.triageMu.Lock()
+	s.secretStore = ss
+	s.triageMu.Unlock()
+}
+
+// SetTriageConfig updates live Front-Desk System-1 & local small-model settings without restart.
+func (s *Service) SetTriageConfig(cfg domain.TriageConfig) {
+	s.triageMu.Lock()
+	s.triageCfg = cfg
+	s.triageMu.Unlock()
+}
+
+// TriageConfig returns the current non-secret Front-Desk triage configuration.
+func (s *Service) TriageConfig() domain.TriageConfig {
+	s.triageMu.RLock()
+	defer s.triageMu.RUnlock()
+	cp := s.triageCfg
+	if len(s.triageCfg.SpaceModes) > 0 {
+		cp.SpaceModes = make(map[string]domain.TriageMode, len(s.triageCfg.SpaceModes))
+		for k, v := range s.triageCfg.SpaceModes {
+			cp.SpaceModes[k] = v
+		}
+	}
+	if len(s.triageCfg.Rules) > 0 {
+		cp.Rules = append([]domain.TriageRule(nil), s.triageCfg.Rules...)
+	}
+	if s.triageCfg.AutoCrystallizeTurns != nil {
+		v := *s.triageCfg.AutoCrystallizeTurns
+		cp.AutoCrystallizeTurns = &v
+	}
+	return cp
+}
+
+// SetTriageTestHooks injects deterministic classifier/generator doubles in unit tests.
+func (s *Service) SetTriageTestHooks(cls TopicClassifier, gen TriageTextGenerator) {
+	s.triageMu.Lock()
+	s.triageClassifier = cls
+	s.triageGenerator = gen
+	s.triageMu.Unlock()
+}
+
+// TriageSecretStatus reports whether JEV_API_KEY and LOCAL_LLM_API_KEY exist in Vault (never returns plaintext).
+func (s *Service) TriageSecretStatus(ctx context.Context, scope domain.AuthScope) (jevSet, localSet bool) {
+	s.triageMu.RLock()
+	ss := s.secretStore
+	s.triageMu.RUnlock()
+	if ss == nil {
+		return false, false
+	}
+	list, err := ss.ListSecrets(ctx, scope, TriageSecretSpace)
+	if err != nil {
+		return false, false
+	}
+	for _, meta := range list {
+		switch meta.Name {
+		case SecretNameJevAPIKey:
+			jevSet = true
+		case SecretNameLocalLLMAPIKey:
+			localSet = true
+		}
+	}
+	return jevSet, localSet
+}
+
+// SendFrontDeskMessage executes Layer 0 hard rules (0ms @topic routing) followed by calibrated
+// Layer 1 System-1 five-lane triage so the Front-Desk stays non-blocking while avoiding both
+// single-chat soup and "everything becomes a ticket".
+func (s *Service) SendFrontDeskMessage(ctx context.Context, scope domain.AuthScope, in SendFrontDeskInput) (FrontDeskResult, error) {
+	prompt := strings.TrimSpace(in.Prompt)
+	if prompt == "" {
+		return FrontDeskResult{}, fmt.Errorf("prompt required: %w", domain.ErrInvalidInput)
+	}
+	spaceID := strings.TrimSpace(in.SpaceID)
+	if spaceID == "" {
+		spaceID = domain.DefaultSpaceID
+	}
+	mainThread, err := s.EnsureMainThread(ctx, scope, spaceID)
+	if err != nil {
+		return FrontDeskResult{}, err
+	}
+
+	// Layer 0 (0ms): Explicit @topic routing bypasses all classifiers deterministically.
+	if targetID := strings.TrimSpace(in.TargetThreadID); targetID != "" && targetID != mainThread.ID {
+		return s.routeExplicitTarget(ctx, scope, mainThread, targetID, in, prompt)
+	}
+
+	cfg := s.TriageConfig()
+	mode := cfg.EffectiveMode(spaceID)
+
+	// Layer 0b (0ms): User-editable hard rules evaluated in order before any System-1 model.
+	if handled, res, ruleErr := s.applyCustomTriageRules(ctx, scope, &mainThread, &spaceID, &in, &mode, cfg, prompt); ruleErr != nil {
+		return FrontDeskResult{}, ruleErr
+	} else if handled {
+		return res, nil
+	}
+
+	if mode == domain.TriageModeOff {
+		res, sendErr := s.SendThreadTurn(ctx, scope, mainThread.ID, s.toThreadTurnInput(in, prompt))
+		if sendErr != nil {
+			return FrontDeskResult{}, sendErr
+		}
+		return FrontDeskResult{
+			Lane:         domain.TriageLaneOneShotLookup,
+			MainThreadID: mainThread.ID,
+			Turn:         res.Turn,
+			Run:          res.Run,
+			Queued:       res.Queued,
+		}, nil
+	}
+
+	candidates, allActive, err := s.loadActiveStreamCandidates(ctx, scope, spaceID, mainThread.ID)
+	if err != nil {
+		return FrontDeskResult{}, err
+	}
+	recentEphemeral := s.recentConsecutiveDirectTurns(ctx, scope, mainThread.ID)
+
+	start := time.Now()
+	clsOut, fallbackReason := s.runClassifier(ctx, scope, mode, cfg, prompt, candidates, len(recentEphemeral))
+	latencyMS := time.Since(start).Milliseconds()
+
+	gen := s.resolveTextGenerator(ctx, scope, cfg)
+	top1ID, top1Prob, top2ID, top2Prob := topTwoCandidateProbs(clsOut, candidates)
+	highConfFloor := max(triageHighConfidenceThreshold, cfg.EffectiveDisambiguateThreshold())
+	// When user sets a lower threshold (e.g. 0.55) or higher threshold (e.g. 0.80), honor it directly.
+	if cfg.DisambiguateThreshold >= 0.40 && cfg.DisambiguateThreshold <= 0.95 {
+		highConfFloor = cfg.DisambiguateThreshold
+	}
+
+	// Lane 4b (High-Entropy Ambiguity): never guess when two active streams are close or below configured confidence floor.
+	if top1ID != "" && top2ID != "" &&
+		top1Prob >= triageAmbiguousFloor && top2Prob >= triageAmbiguousFloor &&
+		((top1Prob-top2Prob) < triageConfidenceMargin || top1Prob < highConfFloor) {
+		trace := buildTriageTrace("Layer 1 · 高熵拦截", clsOut, latencyMS, "AMBIGUOUS_ASK_USER", candidates, fallbackReason)
+		return s.openFrontDeskDisambiguation(ctx, scope, mainThread, prompt, top1ID, top1Prob, top2ID, top2Prob, candidates, trace)
+	}
+
+	// High-confidence hit on an existing active stream.
+	if top1ID != "" && top1Prob >= highConfFloor && (top1Prob-top2Prob) >= triageConfidenceMargin {
+		if clsOut.IsStatusInquiry >= triageStatusInquiryThreshold {
+			// Lane 2 (Read Status): answer from snapshot without disturbing or waking the worker.
+			trace := buildTriageTrace("Layer 1 · 只读快照", clsOut, latencyMS, "READ_STREAM_STATUS", candidates, fallbackReason)
+			return s.answerStreamStatusReadOnly(ctx, scope, mainThread, top1ID, prompt, gen, trace)
+		}
+		// Lane 4a (Route Stream): deliver to matched stream and record 1-line receipt in Front-Desk.
+		trace := buildTriageTrace("Layer 1 · 自动归并", clsOut, latencyMS, "ROUTE_EXISTING_STREAM", candidates, fallbackReason)
+		return s.routeMatchedStream(ctx, scope, mainThread, top1ID, in, prompt, trace)
+	}
+
+	// Lane 5 (Multi-Intent Concurrent Split): split composite request into 2-3 concurrent streams.
+	if clsOut.IsMultiIntent >= triageMultiIntentThreshold && clsOut.NeedsHeavyTools >= triageHeavyToolsThreshold {
+		trace := buildTriageTrace("Layer 1 · 并发拆流", clsOut, latencyMS, "SPLIT_CONCURRENT_STREAMS", candidates, fallbackReason)
+		return s.spawnMultiIntentStreams(ctx, scope, mainThread, in, prompt, gen, trace)
+	}
+
+	// Lane 1 (Lightweight Direct Answer) or Auto-Crystallize after configured focused turns.
+	if clsOut.NeedsHeavyTools < triageHeavyToolsThreshold {
+		crystallizeTurns := cfg.EffectiveAutoCrystallizeTurns()
+		if crystallizeTurns > 0 && len(recentEphemeral) >= crystallizeTurns-1 && clsOut.ShouldCrystallize >= triageCrystallizeThreshold {
+			trace := buildTriageTrace("Layer 1 · 自然结晶", clsOut, latencyMS, "CRYSTALLIZE_TO_STREAM", candidates, fallbackReason)
+			return s.crystallizeFrontDeskTurns(ctx, scope, mainThread, recentEphemeral, in, prompt, gen, trace)
+		}
+		trace := buildTriageTrace("Layer 1 · 总台直答", clsOut, latencyMS, "DIRECT_ANSWER", candidates, fallbackReason)
+		return s.answerFrontDeskDirectly(ctx, scope, mainThread, allActive, prompt, gen, trace)
+	}
+
+	// Lane 3 (One-Shot Read-Only Lookup): runs inline on Front-Desk without cluttering sidebar.
+	if clsOut.IsOneShotLookup >= triageOneShotThreshold {
+		trace := buildTriageTrace("Layer 1 · 一次性查证", clsOut, latencyMS, "ONE_SHOT_LOOKUP", candidates, fallbackReason)
+		return s.dispatchOneShotLookup(ctx, scope, mainThread, in, prompt, trace)
+	}
+
+	// Lane 5 (Single Heavy Task): spawn a dedicated concurrent Living Stream immediately.
+	trace := buildTriageTrace("Layer 1 · 新开并发泳道", clsOut, latencyMS, "SPAWN_STREAM", candidates, fallbackReason)
+	return s.spawnSingleStream(ctx, scope, mainThread, in, prompt, gen, trace)
+}
+
+// ResolveFrontDeskDisambiguation resolves a pending high-entropy disambiguation prompt idempotently.
+func (s *Service) ResolveFrontDeskDisambiguation(ctx context.Context, scope domain.AuthScope, disambigID, chosenThreadID string) (FrontDeskResult, error) {
+	disambig, err := s.store.Threads().GetDisambiguation(ctx, scope, disambigID)
+	if err != nil {
+		return FrontDeskResult{}, err
+	}
+	if disambig.Status != domain.DisambiguationStatusOpen {
+		return FrontDeskResult{}, fmt.Errorf("disambiguation %s already %s: %w", disambigID, disambig.Status, domain.ErrConflict)
+	}
+	mainThread, err := s.store.Threads().GetThread(ctx, scope, disambig.MainThreadID)
+	if err != nil {
+		return FrontDeskResult{}, err
+	}
+
+	now := s.now()
+	var targetThread domain.Thread
+	var lane domain.TriageLane
+	if chosenThreadID == "__new__" {
+		gen := s.resolveTextGenerator(ctx, scope, s.TriageConfig())
+		title := deriveConciseTitle(disambig.OriginalPrompt)
+		if gen != nil {
+			if t, tErr := gen.GenerateTitle(ctx, disambig.OriginalPrompt); tErr == nil && t != "" {
+				title = t
+			}
+		}
+		created, cErr := s.CreateThread(ctx, scope, CreateThreadInput{
+			SpaceID:       mainThread.SpaceID,
+			Title:         title,
+			TitleLocked:   true,
+			AgentID:       mainThread.AgentID,
+			SourceChannel: "frontdesk",
+		})
+		if cErr != nil {
+			return FrontDeskResult{}, cErr
+		}
+		targetThread = created
+		lane = domain.TriageLaneSpawnStreams
+	} else {
+		t, gErr := s.store.Threads().GetThread(ctx, scope, chosenThreadID)
+		if gErr != nil {
+			return FrontDeskResult{}, gErr
+		}
+		targetThread = t
+		lane = domain.TriageLaneRouteStream
+	}
+
+	if err := s.store.Threads().ResolveDisambiguation(ctx, scope, disambig.ID, domain.DisambiguationStatusResolved, targetThread.ID, now); err != nil {
+		return FrontDeskResult{}, err
+	}
+	sendRes, sendErr := s.SendThreadTurn(ctx, scope, targetThread.ID, SendThreadTurnInput{
+		Prompt:        disambig.OriginalPrompt,
+		SourceChannel: "frontdesk",
+		Origin:        "web",
+	})
+	if sendErr != nil {
+		return FrontDeskResult{}, sendErr
+	}
+	s.setThreadStatusLineBestEffort(ctx, scope, targetThread.ID, "已按你的确认收到新指令，推进中…", now)
+
+	if disambig.TurnID != "" {
+		meta := domain.TurnTriageMeta{
+			Lane:                  domain.TriageLaneDisambiguate,
+			DisambiguationID:      disambig.ID,
+			DisambiguationOptions: disambig.Options,
+			ResolvedThreadID:      targetThread.ID,
+			ResolvedThreadTitle:   targetThread.Title,
+			Trace:                 disambig.Trace,
+		}
+		if raw, mErr := json.Marshal(meta); mErr == nil {
+			s.setTurnTriageMetaBestEffort(ctx, scope, disambig.TurnID, string(raw), now)
+		}
+	}
+
+	ref := FrontDeskStreamRef{
+		ThreadID:   targetThread.ID,
+		Title:      targetThread.Title,
+		StatusLine: "已收到你的指令，正在推进…",
+		Group:      "working",
+	}
+	return FrontDeskResult{
+		Lane:         lane,
+		MainThreadID: mainThread.ID,
+		Turn:         sendRes.Turn,
+		Run:          sendRes.Run,
+		Queued:       sendRes.Queued,
+		RoutedStream: &ref,
+		Trace:        disambig.Trace,
+	}, nil
+}
+
+// ReassignFrontDeskTurn handles 1-click "改归属" from a Front-Desk routed receipt, sending the
+// original prompt to another existing stream or spinning off a fresh stream ("__new__").
+func (s *Service) ReassignFrontDeskTurn(ctx context.Context, scope domain.AuthScope, turnID, targetThreadID string) (FrontDeskResult, error) {
+	turn, err := s.store.Threads().GetTurn(ctx, scope, turnID)
+	if err != nil {
+		return FrontDeskResult{}, err
+	}
+	mainThread, err := s.store.Threads().GetThread(ctx, scope, turn.ThreadID)
+	if err != nil {
+		return FrontDeskResult{}, err
+	}
+	now := s.now()
+	var target domain.Thread
+	if targetThreadID == "__new__" {
+		created, cErr := s.CreateThread(ctx, scope, CreateThreadInput{
+			SpaceID:       mainThread.SpaceID,
+			Title:         deriveConciseTitle(turn.UserText),
+			TitleLocked:   true,
+			AgentID:       mainThread.AgentID,
+			SourceChannel: "frontdesk",
+		})
+		if cErr != nil {
+			return FrontDeskResult{}, cErr
+		}
+		target = created
+	} else {
+		got, gErr := s.store.Threads().GetThread(ctx, scope, targetThreadID)
+		if gErr != nil {
+			return FrontDeskResult{}, gErr
+		}
+		target = got
+	}
+
+	sendRes, err := s.SendThreadTurn(ctx, scope, target.ID, SendThreadTurnInput{
+		Prompt:        turn.UserText,
+		SourceChannel: "frontdesk",
+		Origin:        "web",
+	})
+	if err != nil {
+		return FrontDeskResult{}, err
+	}
+	var meta domain.TurnTriageMeta
+	if turn.TriageMetaJSON != "" {
+		if uErr := json.Unmarshal([]byte(turn.TriageMetaJSON), &meta); uErr != nil {
+			obs.Logger(ctx).Debug("unmarshal turn triage meta failed", "turn_id", turn.ID, "err", uErr)
+		}
+	}
+	meta.Lane = domain.TriageLaneRouteStream
+	meta.RoutedThreadID = target.ID
+	if raw, mErr := json.Marshal(meta); mErr == nil {
+		s.setTurnTriageMetaBestEffort(ctx, scope, turn.ID, string(raw), now)
+	}
+	ref := FrontDeskStreamRef{
+		ThreadID:   target.ID,
+		Title:      target.Title,
+		StatusLine: "已改归属并收到指令",
+		Group:      "working",
+	}
+	return FrontDeskResult{
+		Lane:         domain.TriageLaneRouteStream,
+		MainThreadID: mainThread.ID,
+		Turn:         sendRes.Turn,
+		Run:          sendRes.Run,
+		Queued:       sendRes.Queued,
+		RoutedStream: &ref,
+	}, nil
+}
+
+// PromoteOneShotTurnToStream converts an ephemeral Front-Desk one-shot lookup Turn into a
+// dedicated sidebar Stream preserving its Q&A context.
+func (s *Service) PromoteOneShotTurnToStream(ctx context.Context, scope domain.AuthScope, turnID string) (domain.Thread, error) {
+	turn, err := s.store.Threads().GetTurn(ctx, scope, turnID)
+	if err != nil {
+		return domain.Thread{}, err
+	}
+	mainThread, err := s.store.Threads().GetThread(ctx, scope, turn.ThreadID)
+	if err != nil {
+		return domain.Thread{}, err
+	}
+	gen := s.resolveTextGenerator(ctx, scope, s.TriageConfig())
+	title := deriveConciseTitle(turn.UserText)
+	if gen != nil {
+		if t, tErr := gen.GenerateTitle(ctx, turn.UserText); tErr == nil && t != "" {
+			title = t
+		}
+	}
+	now := s.now()
+	targetAgentID := s.resolveDelegatedWorkerID(ctx, scope, mainThread.AgentID, "")
+	if targetAgentID == "" {
+		targetAgentID = mainThread.AgentID
+	}
+	created, err := s.CreateThread(ctx, scope, CreateThreadInput{
+		SpaceID:       mainThread.SpaceID,
+		Title:         title,
+		TitleLocked:   true,
+		AgentID:       targetAgentID,
+		SourceChannel: "frontdesk",
+	})
+	if err != nil {
+		return domain.Thread{}, err
+	}
+	if _, err := s.store.Threads().CreateTurn(ctx, scope, domain.Turn{
+		ID:            domain.NewID(),
+		ThreadID:      created.ID,
+		SourceChannel: "frontdesk",
+		Origin:        "web",
+		UserText:      turn.UserText,
+		AssistantText: turn.AssistantText,
+		Status:        domain.TurnStatusSucceeded,
+		CreatedAt:     now,
+		CompletedAt:   &now,
+	}); err != nil {
+		return domain.Thread{}, err
+	}
+	s.setThreadStatusLineBestEffort(ctx, scope, created.ID, truncateRunes(strings.TrimSpace(turn.AssistantText), 60), now)
+
+	var meta domain.TurnTriageMeta
+	if turn.TriageMetaJSON != "" {
+		if uErr := json.Unmarshal([]byte(turn.TriageMetaJSON), &meta); uErr != nil {
+			obs.Logger(ctx).Debug("unmarshal turn triage meta failed", "turn_id", turn.ID, "err", uErr)
+		}
+	}
+	meta.OneShotPromotedThreadID = created.ID
+	if raw, mErr := json.Marshal(meta); mErr == nil {
+		s.setTurnTriageMetaBestEffort(ctx, scope, turn.ID, string(raw), now)
+	}
+	return created, nil
+}
+
+// TestTriageBackends actively probes both Jev and the configured local OpenAI-compatible model.
+func (s *Service) TestTriageBackends(ctx context.Context, scope domain.AuthScope) TriageBackendTestResult {
+	cfg := s.TriageConfig()
+	res := TriageBackendTestResult{}
+
+	jevKey := s.resolveSecretString(ctx, scope, SecretNameJevAPIKey)
+	if jevKey != "" {
+		res.JevConfigured = true
+		jCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+		start := time.Now()
+		cls := &JevClassifier{Endpoint: cfg.JevURL, Model: cfg.JevModel, APIKey: jevKey}
+		out, err := cls.Classify(jCtx, "ping health check", nil, 0)
+		cancel()
+		res.JevLatencyMS = time.Since(start).Milliseconds()
+		if err != nil {
+			res.JevDetail = err.Error()
+		} else {
+			res.JevOK = true
+			res.JevDetail = fmt.Sprintf("%s OK (needs_heavy=%.2f)", out.Backend, out.NeedsHeavyTools)
+		}
+	} else {
+		res.JevDetail = "未配置 JEV_API_KEY"
+	}
+
+	if strings.TrimSpace(cfg.LocalURL) != "" && strings.TrimSpace(cfg.LocalModel) != "" {
+		res.LocalConfigured = true
+		lCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
+		start := time.Now()
+		client := &OpenAICompatClient{
+			Endpoint: cfg.LocalURL,
+			Model:    cfg.LocalModel,
+			APIKey:   s.resolveSecretString(ctx, scope, SecretNameLocalLLMAPIKey),
+		}
+		reply, err := client.GenerateTitle(lCtx, "检查网络连接健康状态")
+		cancel()
+		res.LocalLatencyMS = time.Since(start).Milliseconds()
+		if err != nil {
+			res.LocalDetail = err.Error()
+		} else {
+			res.LocalOK = true
+			res.LocalDetail = fmt.Sprintf("%s OK → %q", cfg.LocalModel, reply)
+		}
+	} else {
+		res.LocalDetail = "未配置本地小模型端点或模型名"
+	}
+	return res
+}
+
+func (s *Service) routeExplicitTarget(
+	ctx context.Context,
+	scope domain.AuthScope,
+	mainThread domain.Thread,
+	targetID string,
+	in SendFrontDeskInput,
+	prompt string,
+) (FrontDeskResult, error) {
+	target, err := s.store.Threads().GetThread(ctx, scope, targetID)
+	if err != nil {
+		return FrontDeskResult{}, fmt.Errorf("frontdesk.direct_route: %w", err)
+	}
+	sendRes, err := s.SendThreadTurn(ctx, scope, target.ID, s.toThreadTurnInput(in, prompt))
+	if err != nil {
+		return FrontDeskResult{}, err
+	}
+	now := s.now()
+	trace := &domain.TriageTrace{
+		Layer:     "Layer 0 · 硬规则（@直达）",
+		Backend:   "deterministic",
+		LatencyMS: 0,
+		Decision:  "DIRECT_ROUTE → " + fallbackTitleStr(target.Title, target.ID),
+		Probs:     []domain.TriageProbability{{Label: "bypass_classifier", Prob: 1.0}},
+	}
+	meta := domain.TurnTriageMeta{
+		Lane:                domain.TriageLaneDirectRoute,
+		ExplicitTargetTitle: fallbackTitleStr(target.Title, target.ID),
+		RoutedThreadID:      target.ID,
+		Trace:               trace,
+	}
+	receiptTurn, err := s.createFrontDeskReceiptTurn(ctx, scope, mainThread.ID, prompt, fmt.Sprintf("已定向发送至《%s》。", fallbackTitleStr(target.Title, target.ID)), meta, now)
+	if err != nil {
+		return FrontDeskResult{}, err
+	}
+	ref := FrontDeskStreamRef{
+		ThreadID:   target.ID,
+		Title:      fallbackTitleStr(target.Title, target.ID),
+		StatusLine: fallbackTitleStr(target.StatusLine, "已收到新指令"),
+		Group:      "working",
+	}
+	return FrontDeskResult{
+		Lane:         domain.TriageLaneDirectRoute,
+		MainThreadID: mainThread.ID,
+		Turn:         &receiptTurn,
+		Run:          sendRes.Run,
+		Queued:       sendRes.Queued,
+		RoutedStream: &ref,
+		Trace:        trace,
+	}, nil
+}
+
+func (s *Service) answerStreamStatusReadOnly(
+	ctx context.Context,
+	scope domain.AuthScope,
+	mainThread domain.Thread,
+	targetID string,
+	prompt string,
+	gen TriageTextGenerator,
+	trace *domain.TriageTrace,
+) (FrontDeskResult, error) {
+	target, err := s.store.Threads().GetThread(ctx, scope, targetID)
+	if err != nil {
+		return FrontDeskResult{}, err
+	}
+	turns, tErr := s.store.Threads().ListTurnsByThread(ctx, scope, target.ID, 5)
+	if tErr != nil {
+		turns = nil
+	}
+	runs, rErr := s.store.Runs().ListRunsByThread(ctx, scope, target.ID)
+	if rErr != nil {
+		runs = nil
+	}
+	group, derivedStatus := s.computeStreamGroupAndStatus(ctx, scope, target, runs, turns)
+
+	var lastReply string
+	for i := len(turns) - 1; i >= 0; i-- {
+		if txt := strings.TrimSpace(turns[i].AssistantText); txt != "" {
+			lastReply = truncateRunes(txt, 500)
+			break
+		}
+	}
+	reply := fmt.Sprintf("**《%s》** 当前状态：%s。", fallbackTitleStr(target.Title, target.ID), derivedStatus)
+	if lastReply != "" {
+		reply += "\n\n最近进展：" + lastReply
+	}
+	if gen != nil {
+		snapshot := fmt.Sprintf("Stream: %s\nGroup: %s\nStatus: %s\nLatest reply:\n%s", target.Title, group, derivedStatus, lastReply)
+		if polished, gErr := gen.AnswerQuick(ctx, prompt, snapshot, ""); gErr == nil && strings.TrimSpace(polished) != "" {
+			reply = strings.TrimSpace(polished)
+		}
+	}
+
+	now := s.now()
+	meta := domain.TurnTriageMeta{
+		Lane:             domain.TriageLaneReadStatus,
+		SpawnedThreadIDs: []string{target.ID},
+		Trace:            trace,
+	}
+	turn, err := s.createFrontDeskReceiptTurn(ctx, scope, mainThread.ID, prompt, reply, meta, now)
+	if err != nil {
+		return FrontDeskResult{}, err
+	}
+	ref := FrontDeskStreamRef{
+		ThreadID:   target.ID,
+		Title:      fallbackTitleStr(target.Title, target.ID),
+		StatusLine: derivedStatus,
+		Group:      group,
+	}
+	return FrontDeskResult{
+		Lane:           domain.TriageLaneReadStatus,
+		MainThreadID:   mainThread.ID,
+		Turn:           &turn,
+		ReplyText:      reply,
+		RoutedStream:   &ref,
+		SpawnedStreams: []FrontDeskStreamRef{ref},
+		Trace:          trace,
+	}, nil
+}
+
+func (s *Service) routeMatchedStream(
+	ctx context.Context,
+	scope domain.AuthScope,
+	mainThread domain.Thread,
+	targetID string,
+	in SendFrontDeskInput,
+	prompt string,
+	trace *domain.TriageTrace,
+) (FrontDeskResult, error) {
+	target, err := s.store.Threads().GetThread(ctx, scope, targetID)
+	if err != nil {
+		return FrontDeskResult{}, err
+	}
+	sendRes, err := s.SendThreadTurn(ctx, scope, target.ID, s.toThreadTurnInput(in, prompt))
+	if err != nil {
+		return FrontDeskResult{}, err
+	}
+	now := s.now()
+	s.setThreadStatusLineBestEffort(ctx, scope, target.ID, "已收到补充指令，推进中…", now)
+	meta := domain.TurnTriageMeta{
+		Lane:           domain.TriageLaneRouteStream,
+		RoutedThreadID: target.ID,
+		Trace:          trace,
+	}
+	turn, err := s.createFrontDeskReceiptTurn(ctx, scope, mainThread.ID, prompt, fmt.Sprintf("已归入《%s》继续处理。", fallbackTitleStr(target.Title, target.ID)), meta, now)
+	if err != nil {
+		return FrontDeskResult{}, err
+	}
+	ref := FrontDeskStreamRef{
+		ThreadID:   target.ID,
+		Title:      fallbackTitleStr(target.Title, target.ID),
+		StatusLine: "已收到补充指令，推进中…",
+		Group:      "working",
+	}
+	return FrontDeskResult{
+		Lane:         domain.TriageLaneRouteStream,
+		MainThreadID: mainThread.ID,
+		Turn:         &turn,
+		Run:          sendRes.Run,
+		Queued:       sendRes.Queued,
+		RoutedStream: &ref,
+		Trace:        trace,
+	}, nil
+}
+
+func (s *Service) openFrontDeskDisambiguation(
+	ctx context.Context,
+	scope domain.AuthScope,
+	mainThread domain.Thread,
+	prompt string,
+	top1ID string, top1Prob float64,
+	top2ID string, top2Prob float64,
+	candidates []TriageCandidate,
+	trace *domain.TriageTrace,
+) (FrontDeskResult, error) {
+	findTitle := func(id string) string {
+		for _, c := range candidates {
+			if c.ThreadID == id {
+				return c.Title
+			}
+		}
+		return id
+	}
+	opts := []domain.TriageDisambiguationOption{
+		{ThreadID: top1ID, Label: findTitle(top1ID), Prob: top1Prob},
+		{ThreadID: top2ID, Label: findTitle(top2ID), Prob: top2Prob},
+		{ThreadID: "__new__", Label: "新开一个话题"},
+	}
+	now := s.now()
+	disambigID := domain.NewID()
+	question := "这句话同时接近两个正在进行的话题，你想发给哪一个？"
+	meta := domain.TurnTriageMeta{
+		Lane:                  domain.TriageLaneDisambiguate,
+		DisambiguationID:      disambigID,
+		DisambiguationOptions: opts,
+		Trace:                 trace,
+	}
+	turn, err := s.createFrontDeskReceiptTurn(ctx, scope, mainThread.ID, prompt, question, meta, now)
+	if err != nil {
+		return FrontDeskResult{}, err
+	}
+	disambig := domain.FrontDeskDisambiguation{
+		ID:             disambigID,
+		TenantID:       scope.TenantID,
+		MainThreadID:   mainThread.ID,
+		TurnID:         turn.ID,
+		OriginalPrompt: prompt,
+		Options:        opts,
+		Trace:          trace,
+		Status:         domain.DisambiguationStatusOpen,
+		CreatedAt:      now,
+		UpdatedAt:      now,
+	}
+	if err := s.store.Threads().CreateDisambiguation(ctx, scope, disambig); err != nil {
+		return FrontDeskResult{}, err
+	}
+	return FrontDeskResult{
+		Lane:           domain.TriageLaneDisambiguate,
+		MainThreadID:   mainThread.ID,
+		Turn:           &turn,
+		ReplyText:      question,
+		Disambiguation: &disambig,
+		Trace:          trace,
+	}, nil
+}
+
+func (s *Service) spawnMultiIntentStreams(
+	ctx context.Context,
+	scope domain.AuthScope,
+	mainThread domain.Thread,
+	in SendFrontDeskInput,
+	prompt string,
+	gen TriageTextGenerator,
+	trace *domain.TriageTrace,
+) (FrontDeskResult, error) {
+	var subtasks []SplitSubtask
+	if gen != nil {
+		if split, sErr := gen.SplitAndTitle(ctx, prompt); sErr == nil && len(split) >= 2 {
+			subtasks = split
+		}
+	}
+	if len(subtasks) < 2 {
+		subtasks = splitPromptHeuristically(prompt)
+	}
+	if len(subtasks) > 3 {
+		subtasks = subtasks[:3]
+	}
+
+	now := s.now()
+	refs := make([]FrontDeskStreamRef, 0, len(subtasks))
+	spawnedIDs := make([]string, 0, len(subtasks))
+	for _, st := range subtasks {
+		created, cErr := s.CreateThread(ctx, scope, CreateThreadInput{
+			SpaceID:       mainThread.SpaceID,
+			Title:         st.Title,
+			TitleLocked:   true,
+			AgentID:       mainThread.AgentID,
+			SourceChannel: "frontdesk",
+		})
+		if cErr != nil {
+			return FrontDeskResult{}, cErr
+		}
+		s.setThreadStatusLineBestEffort(ctx, scope, created.ID, "正在后台执行…", now)
+		if _, dErr := s.SendThreadTurn(ctx, scope, created.ID, s.toThreadTurnInput(in, st.Prompt)); dErr != nil {
+			obs.Logger(ctx).Warn("spawned stream dispatch failed", "thread_id", created.ID, "err", dErr)
+		}
+		spawnedIDs = append(spawnedIDs, created.ID)
+		refs = append(refs, FrontDeskStreamRef{
+			ThreadID:   created.ID,
+			Title:      created.Title,
+			StatusLine: "正在后台执行…",
+			Group:      "working",
+		})
+	}
+	reply := fmt.Sprintf("已拆成 %d 个并行话题交由后台推进，总台保持空闲：", len(refs))
+	meta := domain.TurnTriageMeta{
+		Lane:             domain.TriageLaneSpawnStreams,
+		SpawnedThreadIDs: spawnedIDs,
+		Trace:            trace,
+	}
+	turn, err := s.createFrontDeskReceiptTurn(ctx, scope, mainThread.ID, prompt, reply, meta, now)
+	if err != nil {
+		return FrontDeskResult{}, err
+	}
+	return FrontDeskResult{
+		Lane:           domain.TriageLaneSpawnStreams,
+		MainThreadID:   mainThread.ID,
+		Turn:           &turn,
+		ReplyText:      reply,
+		SpawnedStreams: refs,
+		Trace:          trace,
+	}, nil
+}
+
+func (s *Service) spawnSingleStream(
+	ctx context.Context,
+	scope domain.AuthScope,
+	mainThread domain.Thread,
+	in SendFrontDeskInput,
+	prompt string,
+	gen TriageTextGenerator,
+	trace *domain.TriageTrace,
+) (FrontDeskResult, error) {
+	title := deriveConciseTitle(prompt)
+	if gen != nil {
+		if t, tErr := gen.GenerateTitle(ctx, prompt); tErr == nil && t != "" {
+			title = t
+		}
+	}
+	now := s.now()
+	targetAgentID := s.resolveDelegatedWorkerID(ctx, scope, mainThread.AgentID, "")
+	if targetAgentID == "" {
+		targetAgentID = mainThread.AgentID
+	}
+	created, err := s.CreateThread(ctx, scope, CreateThreadInput{
+		SpaceID:       mainThread.SpaceID,
+		Title:         title,
+		TitleLocked:   true,
+		AgentID:       targetAgentID,
+		SourceChannel: "frontdesk",
+	})
+	if err != nil {
+		return FrontDeskResult{}, err
+	}
+	s.setThreadStatusLineBestEffort(ctx, scope, created.ID, "正在后台执行…", now)
+	sendRes, err := s.SendThreadTurn(ctx, scope, created.ID, s.toThreadTurnInput(in, prompt))
+	if err != nil {
+		return FrontDeskResult{}, err
+	}
+	reply := "已新开话题泳道交由后台处理，你可以继续在总台安排其他事："
+	meta := domain.TurnTriageMeta{
+		Lane:             domain.TriageLaneSpawnStreams,
+		SpawnedThreadIDs: []string{created.ID},
+		Trace:            trace,
+	}
+	turn, err := s.createFrontDeskReceiptTurn(ctx, scope, mainThread.ID, prompt, reply, meta, now)
+	if err != nil {
+		return FrontDeskResult{}, err
+	}
+	ref := FrontDeskStreamRef{
+		ThreadID:   created.ID,
+		Title:      created.Title,
+		StatusLine: "正在后台执行…",
+		Group:      "working",
+	}
+	return FrontDeskResult{
+		Lane:           domain.TriageLaneSpawnStreams,
+		MainThreadID:   mainThread.ID,
+		Turn:           &turn,
+		Run:            sendRes.Run,
+		ReplyText:      reply,
+		SpawnedStreams: []FrontDeskStreamRef{ref},
+		Trace:          trace,
+	}, nil
+}
+
+func (s *Service) answerFrontDeskDirectly(
+	ctx context.Context,
+	scope domain.AuthScope,
+	mainThread domain.Thread,
+	activeStreams []FrontDeskStreamRef,
+	prompt string,
+	gen TriageTextGenerator,
+	trace *domain.TriageTrace,
+) (FrontDeskResult, error) {
+	var hubSnap strings.Builder
+	var needs, working []string
+	for _, st := range activeStreams {
+		fmt.Fprintf(&hubSnap, "- [%s] %s: %s\n", st.Group, st.Title, st.StatusLine)
+		switch st.Group {
+		case "needs_you":
+			needs = append(needs, st.Title)
+		case "working":
+			working = append(working, st.Title)
+		}
+	}
+	var brainCtx strings.Builder
+	if s.brain != nil {
+		if docs, bErr := s.brain.SearchDocs(ctx, scope, mainThread.SpaceID, prompt, domain.VisibilityPrivate, 3); bErr == nil {
+			for _, d := range docs {
+				fmt.Fprintf(&brainCtx, "## %s (%s)\n%s\n\n", d.Title, d.Path, truncateRunes(d.Snippet, 600))
+			}
+		}
+	}
+
+	var reply string
+	if gen != nil {
+		if ans, aErr := gen.AnswerQuick(ctx, prompt, hubSnap.String(), brainCtx.String()); aErr == nil && strings.TrimSpace(ans) != "" {
+			reply = strings.TrimSpace(ans)
+		}
+	}
+	if reply == "" {
+		// Deterministic live overview fallback when no local small model is configured yet.
+		if len(needs) > 0 || len(working) > 0 {
+			reply = fmt.Sprintf("当前有 **%d 件事待拍板**（%s），**%d 件事在后台进行中**（%s）。需要深入了解哪项可以直接点左侧泳道或 `@话题名` 提问。",
+				len(needs), fallbackTitleStr(strings.Join(needs, "、"), "无"),
+				len(working), fallbackTitleStr(strings.Join(working, "、"), "无"))
+		} else {
+			// If nothing to summarize and no fast model configured, fall back cleanly to one-shot lookup on the harness.
+			return s.dispatchOneShotLookup(ctx, scope, mainThread, SendFrontDeskInput{SpaceID: mainThread.SpaceID, Prompt: prompt, ReadOnly: true}, prompt, trace)
+		}
+	}
+
+	now := s.now()
+	meta := domain.TurnTriageMeta{
+		Lane:  domain.TriageLaneDirectAnswer,
+		Trace: trace,
+	}
+	turn, err := s.createFrontDeskReceiptTurn(ctx, scope, mainThread.ID, prompt, reply, meta, now)
+	if err != nil {
+		return FrontDeskResult{}, err
+	}
+	return FrontDeskResult{
+		Lane:         domain.TriageLaneDirectAnswer,
+		MainThreadID: mainThread.ID,
+		Turn:         &turn,
+		ReplyText:    reply,
+		Trace:        trace,
+	}, nil
+}
+
+func (s *Service) crystallizeFrontDeskTurns(
+	ctx context.Context,
+	scope domain.AuthScope,
+	mainThread domain.Thread,
+	priorTurns []domain.Turn,
+	in SendFrontDeskInput,
+	prompt string,
+	gen TriageTextGenerator,
+	trace *domain.TriageTrace,
+) (FrontDeskResult, error) {
+	title := deriveConciseTitle(prompt)
+	if gen != nil {
+		if t, tErr := gen.GenerateTitle(ctx, prompt); tErr == nil && t != "" {
+			title = t
+		}
+	}
+	now := s.now()
+	targetAgentID := s.resolveDelegatedWorkerID(ctx, scope, mainThread.AgentID, "")
+	if targetAgentID == "" {
+		targetAgentID = mainThread.AgentID
+	}
+	created, err := s.CreateThread(ctx, scope, CreateThreadInput{
+		SpaceID:       mainThread.SpaceID,
+		Title:         title,
+		TitleLocked:   true,
+		AgentID:       targetAgentID,
+		SourceChannel: "frontdesk",
+	})
+	if err != nil {
+		return FrontDeskResult{}, err
+	}
+	for _, pt := range priorTurns {
+		if _, ctErr := s.store.Threads().CreateTurn(ctx, scope, domain.Turn{
+			ID:            domain.NewID(),
+			ThreadID:      created.ID,
+			SourceChannel: "frontdesk",
+			Origin:        "web",
+			UserText:      pt.UserText,
+			AssistantText: pt.AssistantText,
+			Status:        domain.TurnStatusSucceeded,
+			CreatedAt:     pt.CreatedAt,
+			CompletedAt:   pt.CompletedAt,
+		}); ctErr != nil {
+			obs.Logger(ctx).Warn("copy crystallized turn failed", "thread_id", created.ID, "err", ctErr)
+		}
+	}
+	s.setThreadStatusLineBestEffort(ctx, scope, created.ID, "已从总台连续 3 轮对话结晶迁出，推进中…", now)
+	sendRes, err := s.SendThreadTurn(ctx, scope, created.ID, s.toThreadTurnInput(in, prompt))
+	if err != nil {
+		return FrontDeskResult{}, err
+	}
+	reply := fmt.Sprintf("这个主题已连续深聊 %d 轮，我已将前文整理成独立话题泳道，你可以切进去继续：", len(priorTurns)+1)
+	meta := domain.TurnTriageMeta{
+		Lane:             domain.TriageLaneCrystallize,
+		SpawnedThreadIDs: []string{created.ID},
+		Trace:            trace,
+	}
+	turn, err := s.createFrontDeskReceiptTurn(ctx, scope, mainThread.ID, prompt, reply, meta, now)
+	if err != nil {
+		return FrontDeskResult{}, err
+	}
+	ref := FrontDeskStreamRef{
+		ThreadID:   created.ID,
+		Title:      created.Title,
+		StatusLine: "已从总台结晶迁出，推进中…",
+		Group:      "working",
+	}
+	return FrontDeskResult{
+		Lane:           domain.TriageLaneCrystallize,
+		MainThreadID:   mainThread.ID,
+		Turn:           &turn,
+		Run:            sendRes.Run,
+		ReplyText:      reply,
+		SpawnedStreams: []FrontDeskStreamRef{ref},
+		Trace:          trace,
+	}, nil
+}
+
+func (s *Service) dispatchOneShotLookup(
+	ctx context.Context,
+	scope domain.AuthScope,
+	mainThread domain.Thread,
+	in SendFrontDeskInput,
+	prompt string,
+	trace *domain.TriageTrace,
+) (FrontDeskResult, error) {
+	turnIn := s.toThreadTurnInput(in, prompt)
+	turnIn.ReadOnly = true
+	sendRes, err := s.SendThreadTurn(ctx, scope, mainThread.ID, turnIn)
+	if err != nil {
+		return FrontDeskResult{}, err
+	}
+	if sendRes.Turn != nil {
+		meta := domain.TurnTriageMeta{
+			Lane:  domain.TriageLaneOneShotLookup,
+			Trace: trace,
+		}
+		if raw, mErr := json.Marshal(meta); mErr == nil {
+			s.setTurnTriageMetaBestEffort(ctx, scope, sendRes.Turn.ID, string(raw), s.now())
+			sendRes.Turn.TriageMetaJSON = string(raw)
+		}
+	}
+	return FrontDeskResult{
+		Lane:         domain.TriageLaneOneShotLookup,
+		MainThreadID: mainThread.ID,
+		Turn:         sendRes.Turn,
+		Run:          sendRes.Run,
+		Queued:       sendRes.Queued,
+		Trace:        trace,
+	}, nil
+}
+
+func (s *Service) createFrontDeskReceiptTurn(
+	ctx context.Context,
+	scope domain.AuthScope,
+	mainThreadID, userText, assistantText string,
+	meta domain.TurnTriageMeta,
+	now time.Time,
+) (domain.Turn, error) {
+	raw, err := json.Marshal(meta)
+	if err != nil {
+		return domain.Turn{}, err
+	}
+	return s.store.Threads().CreateTurn(ctx, scope, domain.Turn{
+		ID:             domain.NewID(),
+		ThreadID:       mainThreadID,
+		SourceChannel:  "web",
+		Origin:         "web",
+		UserText:       userText,
+		AssistantText:  assistantText,
+		Status:         domain.TurnStatusSucceeded,
+		TriageMetaJSON: string(raw),
+		CreatedAt:      now,
+		CompletedAt:    &now,
+	})
+}
+
+func (s *Service) loadActiveStreamCandidates(ctx context.Context, scope domain.AuthScope, spaceID, mainThreadID string) ([]TriageCandidate, []FrontDeskStreamRef, error) {
+	threads, err := s.store.Threads().ListThreads(ctx, scope, domain.ThreadFilter{
+		SpaceID: spaceID,
+		State:   domain.ThreadStateOpen,
+		Limit:   32,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	cands := make([]TriageCandidate, 0, min(len(threads), maxTriageCandidates))
+	refs := make([]FrontDeskStreamRef, 0, len(threads))
+	for _, th := range threads {
+		if th.ID == mainThreadID || th.Kind == domain.ThreadKindMain {
+			continue
+		}
+		runs, rErr := s.store.Runs().ListRunsByThread(ctx, scope, th.ID)
+		if rErr != nil {
+			runs = nil
+		}
+		turns, tErr := s.store.Threads().ListTurnsByThread(ctx, scope, th.ID, 3)
+		if tErr != nil {
+			turns = nil
+		}
+		group, status := s.computeStreamGroupAndStatus(ctx, scope, th, runs, turns)
+		title := fallbackTitleStr(th.Title, "未命名话题")
+		refs = append(refs, FrontDeskStreamRef{
+			ThreadID:   th.ID,
+			Title:      title,
+			StatusLine: status,
+			Group:      group,
+		})
+		if len(cands) < maxTriageCandidates {
+			cands = append(cands, TriageCandidate{
+				ThreadID:   th.ID,
+				Title:      title,
+				StatusLine: status,
+				Group:      group,
+			})
+		}
+	}
+	return cands, refs, nil
+}
+
+func (s *Service) computeStreamGroupAndStatus(
+	ctx context.Context,
+	scope domain.AuthScope,
+	th domain.Thread,
+	runs []domain.Run,
+	turns []domain.Turn,
+) (group string, statusLine string) {
+	if th.State == domain.ThreadStateArchived {
+		return "archived", fallbackTitleStr(th.StatusLine, "已归档")
+	}
+	statusLine = strings.TrimSpace(th.StatusLine)
+	if m, found, mErr := s.store.Matters().GetMatterByThread(ctx, scope, th.ID); mErr == nil && found {
+		if gates, gErr := s.store.Gates().ListGatesByMatter(ctx, scope, m.ID); gErr == nil {
+			for _, g := range gates {
+				if g.State == domain.GateStateOpen {
+					if statusLine == "" {
+						statusLine = "待拍板：" + g.Title
+					}
+					return "needs_you", statusLine
+				}
+			}
+		}
+		if m.State == domain.MatterStateWaitingHuman {
+			if statusLine == "" {
+				statusLine = "等待你的确认"
+			}
+			return "needs_you", statusLine
+		}
+	}
+	for i := len(runs) - 1; i >= 0; i-- {
+		if domain.IsActiveRunState(runs[i].State) {
+			if statusLine == "" {
+				statusLine = fmt.Sprintf("%s @%s 执行中…", runs[i].HarnessInstanceID, runs[i].NodeID)
+			}
+			return "working", statusLine
+		}
+	}
+	if statusLine == "" && len(turns) > 0 {
+		last := turns[len(turns)-1]
+		if txt := strings.TrimSpace(last.AssistantText); txt != "" {
+			statusLine = truncateRunes(strings.ReplaceAll(txt, "\n", " "), 52)
+		}
+	}
+	if statusLine == "" {
+		statusLine = "就绪"
+	}
+	return "active", statusLine
+}
+
+func (s *Service) recentConsecutiveDirectTurns(ctx context.Context, scope domain.AuthScope, mainThreadID string) []domain.Turn {
+	turns, err := s.store.Threads().ListRecentCompletedTurns(ctx, scope, mainThreadID, 4)
+	if err != nil || len(turns) == 0 {
+		return nil
+	}
+	var streak []domain.Turn
+	for i := len(turns) - 1; i >= 0; i-- {
+		var meta domain.TurnTriageMeta
+		if turns[i].TriageMetaJSON != "" {
+			if uErr := json.Unmarshal([]byte(turns[i].TriageMetaJSON), &meta); uErr != nil {
+				obs.Logger(ctx).Debug("unmarshal recent turn triage meta failed", "turn_id", turns[i].ID, "err", uErr)
+			}
+		}
+		if meta.Lane != domain.TriageLaneDirectAnswer {
+			break
+		}
+		streak = append(streak, turns[i])
+	}
+	slices.Reverse(streak)
+	return streak
+}
+
+func (s *Service) runClassifier(
+	ctx context.Context,
+	scope domain.AuthScope,
+	mode domain.TriageMode,
+	cfg domain.TriageConfig,
+	prompt string,
+	candidates []TriageCandidate,
+	recentEphemeral int,
+) (ClassifierOutput, string) {
+	s.triageMu.RLock()
+	override := s.triageClassifier
+	s.triageMu.RUnlock()
+	if override != nil {
+		if out, err := override.Classify(ctx, prompt, candidates, recentEphemeral); err == nil {
+			return out, ""
+		}
+	}
+
+	timeout := time.Duration(cfg.TimeoutMS) * time.Millisecond
+	if timeout <= 0 {
+		timeout = DefaultTriageTimeoutMS * time.Millisecond
+	}
+	var fallbackReason string
+
+	// 1. Try Jev System-1 when allowed by mode and JEV_API_KEY is present in Vault.
+	if mode != domain.TriageModeLocalOnly {
+		if jevKey := s.resolveSecretString(ctx, scope, SecretNameJevAPIKey); jevKey != "" {
+			jCtx, cancel := context.WithTimeout(ctx, timeout)
+			cls := &JevClassifier{Endpoint: cfg.JevURL, Model: cfg.JevModel, APIKey: jevKey}
+			out, err := cls.Classify(jCtx, prompt, candidates, recentEphemeral)
+			cancel()
+			if err == nil {
+				return out, ""
+			}
+			fallbackReason = "jev failed: " + err.Error()
+			obs.Logger(ctx).Warn("jev classifier failed; falling back", "err", err)
+		}
+	}
+
+	// 2. Fallback to local OpenAI-compatible small model when configured.
+	if strings.TrimSpace(cfg.LocalURL) != "" && strings.TrimSpace(cfg.LocalModel) != "" {
+		lCtx, cancel := context.WithTimeout(ctx, max(timeout, 3500*time.Millisecond))
+		client := &OpenAICompatClient{
+			Endpoint: cfg.LocalURL,
+			Model:    cfg.LocalModel,
+			APIKey:   s.resolveSecretString(ctx, scope, SecretNameLocalLLMAPIKey),
+		}
+		out, err := client.Classify(lCtx, prompt, candidates, recentEphemeral)
+		cancel()
+		if err == nil {
+			return out, fallbackReason
+		}
+		if fallbackReason != "" {
+			fallbackReason += "; "
+		}
+		fallbackReason += "local_llm failed: " + err.Error()
+		obs.Logger(ctx).Warn("local llm classifier failed; falling back to heuristic", "err", err)
+	}
+
+	// 3. Deterministic 0ms heuristic fallback.
+	out, hErr := HeuristicClassifier{}.Classify(ctx, prompt, candidates, recentEphemeral)
+	if hErr != nil {
+		obs.Logger(ctx).Debug("heuristic classifier returned error", "err", hErr)
+	}
+	return out, fallbackReason
+}
+
+func (s *Service) setThreadStatusLineBestEffort(ctx context.Context, scope domain.AuthScope, threadID, statusLine string, now time.Time) {
+	if err := s.store.Threads().UpdateThreadStatusLine(ctx, scope, threadID, statusLine, now); err != nil {
+		obs.Logger(ctx).Debug("update thread status_line failed", "thread_id", threadID, "err", err)
+	}
+}
+
+func (s *Service) setTurnTriageMetaBestEffort(ctx context.Context, scope domain.AuthScope, turnID, raw string, now time.Time) {
+	if err := s.store.Threads().UpdateTurnTriageMeta(ctx, scope, turnID, raw, now); err != nil {
+		obs.Logger(ctx).Debug("update turn triage_meta failed", "turn_id", turnID, "err", err)
+	}
+}
+
+func (s *Service) resolveTextGenerator(ctx context.Context, scope domain.AuthScope, cfg domain.TriageConfig) TriageTextGenerator {
+	s.triageMu.RLock()
+	override := s.triageGenerator
+	s.triageMu.RUnlock()
+	if override != nil {
+		return override
+	}
+	if strings.TrimSpace(cfg.LocalURL) == "" || strings.TrimSpace(cfg.LocalModel) == "" {
+		return nil
+	}
+	return &OpenAICompatClient{
+		Endpoint: cfg.LocalURL,
+		Model:    cfg.LocalModel,
+		APIKey:   s.resolveSecretString(ctx, scope, SecretNameLocalLLMAPIKey),
+	}
+}
+
+func (s *Service) resolveSecretString(ctx context.Context, scope domain.AuthScope, name string) string {
+	s.triageMu.RLock()
+	ss := s.secretStore
+	s.triageMu.RUnlock()
+	if ss == nil {
+		return ""
+	}
+	plain, err := ss.ResolveSecret(ctx, scope, TriageSecretSpace, name)
+	if err != nil {
+		return ""
+	}
+	val := strings.TrimSpace(string(plain))
+	for i := range plain {
+		plain[i] = 0
+	}
+	return val
+}
+
+func (s *Service) toThreadTurnInput(in SendFrontDeskInput, prompt string) SendThreadTurnInput {
+	return SendThreadTurnInput{
+		Prompt:            prompt,
+		HarnessInstanceID: in.HarnessInstanceID,
+		Model:             in.Model,
+		ReasoningEffort:   in.ReasoningEffort,
+		Workdir:           in.Workdir,
+		RepoDir:           in.RepoDir,
+		ProjectID:         in.ProjectID,
+		RepoIDs:           in.RepoIDs,
+		RepoAccessMode:    in.RepoAccessMode,
+		ReadOnly:          in.ReadOnly,
+		ExplicitNodeID:    in.ExplicitNodeID,
+		PreferredNodeID:   in.PreferredNodeID,
+		SourceChannel:     fallbackTitleStr(in.SourceChannel, "web"),
+		SourceActor:       in.SourceActor,
+		SourceMessageID:   in.SourceMessageID,
+		Origin:            fallbackTitleStr(in.Origin, "web"),
+	}
+}
+
+func topTwoCandidateProbs(out ClassifierOutput, candidates []TriageCandidate) (id1 string, p1 float64, id2 string, p2 float64) {
+	type pair struct {
+		id string
+		p  float64
+	}
+	valid := make(map[string]struct{}, len(candidates))
+	for _, c := range candidates {
+		valid[c.ThreadID] = struct{}{}
+	}
+	list := make([]pair, 0, len(out.CandidateProbs)+1)
+	for id, p := range out.CandidateProbs {
+		if _, ok := valid[id]; ok {
+			list = append(list, pair{id: id, p: p})
+		}
+	}
+	if _, ok := valid[out.TargetChoice]; ok && out.TargetConfidence > 0 {
+		found := false
+		for i := range list {
+			if list[i].id == out.TargetChoice {
+				if out.TargetConfidence > list[i].p {
+					list[i].p = out.TargetConfidence
+				}
+				found = true
+				break
+			}
+		}
+		if !found {
+			list = append(list, pair{id: out.TargetChoice, p: out.TargetConfidence})
+		}
+	}
+	slices.SortFunc(list, func(a, b pair) int {
+		if a.p > b.p {
+			return -1
+		}
+		if a.p < b.p {
+			return 1
+		}
+		return 0
+	})
+	if len(list) >= 1 {
+		id1, p1 = list[0].id, list[0].p
+	}
+	if len(list) >= 2 {
+		id2, p2 = list[1].id, list[1].p
+	}
+	return id1, p1, id2, p2
+}
+
+func buildTriageTrace(layer string, out ClassifierOutput, latencyMS int64, decision string, candidates []TriageCandidate, fallbackReason string) *domain.TriageTrace {
+	titleByID := make(map[string]string, len(candidates))
+	for _, c := range candidates {
+		titleByID[c.ThreadID] = c.Title
+	}
+	probs := make([]domain.TriageProbability, 0, 5)
+	if id1, p1, id2, p2 := topTwoCandidateProbs(out, candidates); id1 != "" {
+		probs = append(probs, domain.TriageProbability{Label: "match: " + fallbackTitleStr(titleByID[id1], id1), Prob: p1})
+		if id2 != "" && p2 >= 0.15 {
+			probs = append(probs, domain.TriageProbability{Label: "match: " + fallbackTitleStr(titleByID[id2], id2), Prob: p2})
+		}
+	}
+	if out.IsStatusInquiry > 0 {
+		probs = append(probs, domain.TriageProbability{Label: "is_status_inquiry", Prob: out.IsStatusInquiry})
+	}
+	if out.NeedsHeavyTools > 0 {
+		probs = append(probs, domain.TriageProbability{Label: "needs_heavy_tools", Prob: out.NeedsHeavyTools})
+	}
+	if out.IsOneShotLookup > 0 {
+		probs = append(probs, domain.TriageProbability{Label: "is_one_shot_lookup", Prob: out.IsOneShotLookup})
+	}
+	if out.IsMultiIntent > 0 {
+		probs = append(probs, domain.TriageProbability{Label: "is_multi_intent", Prob: out.IsMultiIntent})
+	}
+	return &domain.TriageTrace{
+		Layer:          layer,
+		Backend:        out.Backend,
+		LatencyMS:      latencyMS,
+		Decision:       decision,
+		Probs:          probs,
+		FallbackReason: fallbackReason,
+	}
+}
+
+func (s *Service) resolveDelegatedWorkerID(ctx context.Context, scope domain.AuthScope, sourceAgentID, explicitWorkerID string) string {
+	candidate := strings.TrimSpace(explicitWorkerID)
+	if candidate == "" && strings.TrimSpace(sourceAgentID) != "" {
+		if srcAgent, err := s.resolveThreadAgent(ctx, scope, sourceAgentID); err == nil && srcAgent != nil {
+			candidate = strings.TrimSpace(srcAgent.Profile.DelegateWorkerID)
+		}
+	}
+	if candidate == "" {
+		return ""
+	}
+	if workerCtx, err := s.resolveThreadAgent(ctx, scope, candidate); err == nil && workerCtx != nil {
+		return workerCtx.Profile.ID
+	}
+	return ""
+}
+
+func matchTriageRule(rule domain.TriageRule, prompt, sourceChannel string) bool {
+	if !rule.Enabled {
+		return false
+	}
+	val := strings.TrimSpace(rule.MatchValue)
+	if val == "" {
+		return false
+	}
+	lowerPrompt := strings.ToLower(strings.TrimSpace(prompt))
+	switch rule.MatchKind {
+	case domain.TriageRuleMatchKeywordAny:
+		replacer := strings.NewReplacer("，", ",", "、", ",", "|", ",", "/", ",")
+		parts := strings.Split(replacer.Replace(val), ",")
+		for _, part := range parts {
+			kw := strings.ToLower(strings.TrimSpace(part))
+			if kw != "" && strings.Contains(lowerPrompt, kw) {
+				return true
+			}
+		}
+		return false
+	case domain.TriageRuleMatchPrefix:
+		return strings.HasPrefix(lowerPrompt, strings.ToLower(val))
+	case domain.TriageRuleMatchSourceChannel:
+		ch := strings.ToLower(strings.TrimSpace(sourceChannel))
+		if ch == "" {
+			ch = "web"
+		}
+		target := strings.ToLower(val)
+		return ch == target || strings.Contains(ch, target)
+	default:
+		return false
+	}
+}
+
+func (s *Service) applyCustomTriageRules(
+	ctx context.Context,
+	scope domain.AuthScope,
+	mainThread *domain.Thread,
+	spaceID *string,
+	in *SendFrontDeskInput,
+	mode *domain.TriageMode,
+	cfg domain.TriageConfig,
+	prompt string,
+) (bool, FrontDeskResult, error) {
+	if len(cfg.Rules) == 0 {
+		return false, FrontDeskResult{}, nil
+	}
+	for _, rule := range cfg.Rules {
+		if !matchTriageRule(rule, prompt, in.SourceChannel) {
+			continue
+		}
+		ruleLabel := strings.TrimSpace(rule.Name)
+		if ruleLabel == "" {
+			ruleLabel = string(rule.MatchKind) + ":" + rule.MatchValue
+		}
+		trace := &domain.TriageTrace{
+			Layer:     "Layer 0 · 自定义规则",
+			Backend:   "rule:" + ruleLabel,
+			LatencyMS: 0,
+			Decision:  string(rule.Action),
+		}
+		switch rule.Action {
+		case domain.TriageRuleActionRouteThread:
+			targetID, err := s.resolveOrCreateRuleTargetThread(ctx, scope, mainThread.SpaceID, mainThread.ID, mainThread.AgentID, rule.TargetThread)
+			if err != nil {
+				return true, FrontDeskResult{}, err
+			}
+			res, err := s.routeMatchedStream(ctx, scope, *mainThread, targetID, *in, prompt, trace)
+			return true, res, err
+
+		case domain.TriageRuleActionDirectAnswer:
+			_, allActive, err := s.loadActiveStreamCandidates(ctx, scope, *spaceID, mainThread.ID)
+			if err != nil {
+				return true, FrontDeskResult{}, err
+			}
+			gen := s.resolveTextGenerator(ctx, scope, cfg)
+			res, err := s.answerFrontDeskDirectly(ctx, scope, *mainThread, allActive, prompt, gen, trace)
+			return true, res, err
+
+		case domain.TriageRuleActionForceSpaceReadOnly:
+			in.ReadOnly = true
+			if targetSpace := strings.TrimSpace(rule.TargetSpace); targetSpace != "" && targetSpace != *spaceID {
+				*spaceID = targetSpace
+				in.SpaceID = targetSpace
+				nextMain, err := s.EnsureMainThread(ctx, scope, targetSpace)
+				if err != nil {
+					return true, FrontDeskResult{}, err
+				}
+				*mainThread = nextMain
+				*mode = cfg.EffectiveMode(targetSpace)
+			}
+			continue
+
+		case domain.TriageRuleActionSpawnWithWorker:
+			gen := s.resolveTextGenerator(ctx, scope, cfg)
+			res, err := s.spawnStreamWithWorker(ctx, scope, *mainThread, *in, prompt, rule.TargetAgentID, gen, trace)
+			return true, res, err
+		}
+	}
+	return false, FrontDeskResult{}, nil
+}
+
+func (s *Service) resolveOrCreateRuleTargetThread(
+	ctx context.Context,
+	scope domain.AuthScope,
+	spaceID, mainThreadID, defaultAgentID, targetSpec string,
+) (string, error) {
+	spec := strings.TrimSpace(targetSpec)
+	if th, err := s.store.Threads().GetThread(ctx, scope, spec); err == nil && th.ID != mainThreadID {
+		return th.ID, nil
+	}
+	threads, err := s.store.Threads().ListThreads(ctx, scope, domain.ThreadFilter{
+		SpaceID: spaceID,
+		Limit:   80,
+	})
+	if err != nil {
+		return "", err
+	}
+	lowerSpec := strings.ToLower(spec)
+	for _, th := range threads {
+		if th.ID == mainThreadID || th.Kind == domain.ThreadKindMain {
+			continue
+		}
+		if strings.EqualFold(strings.TrimSpace(th.Title), spec) || strings.Contains(strings.ToLower(th.Title), lowerSpec) {
+			return th.ID, nil
+		}
+	}
+	created, err := s.CreateThread(ctx, scope, CreateThreadInput{
+		SpaceID:       spaceID,
+		Title:         spec,
+		TitleLocked:   true,
+		AgentID:       defaultAgentID,
+		SourceChannel: "frontdesk",
+	})
+	if err != nil {
+		return "", err
+	}
+	return created.ID, nil
+}
+
+func (s *Service) spawnStreamWithWorker(
+	ctx context.Context,
+	scope domain.AuthScope,
+	mainThread domain.Thread,
+	in SendFrontDeskInput,
+	prompt string,
+	explicitWorkerID string,
+	gen TriageTextGenerator,
+	trace *domain.TriageTrace,
+) (FrontDeskResult, error) {
+	title := deriveConciseTitle(prompt)
+	if gen != nil {
+		if t, tErr := gen.GenerateTitle(ctx, prompt); tErr == nil && t != "" {
+			title = t
+		}
+	}
+	workerID := s.resolveDelegatedWorkerID(ctx, scope, mainThread.AgentID, explicitWorkerID)
+	if workerID == "" {
+		workerID = strings.TrimSpace(explicitWorkerID)
+	}
+	statusLine := "已按规则派工后台执行…"
+	if workerID != "" {
+		if wCtx, err := s.resolveThreadAgent(ctx, scope, workerID); err == nil && wCtx != nil && wCtx.Profile.Name != "" {
+			statusLine = "已派工给 " + wCtx.Profile.Name
+		}
+	}
+	now := s.now()
+	created, err := s.CreateThread(ctx, scope, CreateThreadInput{
+		SpaceID:       mainThread.SpaceID,
+		Title:         title,
+		TitleLocked:   true,
+		AgentID:       workerID,
+		SourceChannel: "frontdesk",
+	})
+	if err != nil {
+		return FrontDeskResult{}, err
+	}
+	s.setThreadStatusLineBestEffort(ctx, scope, created.ID, statusLine, now)
+	sendRes, err := s.SendThreadTurn(ctx, scope, created.ID, s.toThreadTurnInput(in, prompt))
+	if err != nil {
+		return FrontDeskResult{}, err
+	}
+	reply := "命中自定义规则，已自动派工并开启独立话题："
+	meta := domain.TurnTriageMeta{
+		Lane:             domain.TriageLaneSpawnStreams,
+		SpawnedThreadIDs: []string{created.ID},
+		Trace:            trace,
+	}
+	turn, err := s.createFrontDeskReceiptTurn(ctx, scope, mainThread.ID, prompt, reply, meta, now)
+	if err != nil {
+		return FrontDeskResult{}, err
+	}
+	return FrontDeskResult{
+		Lane:         domain.TriageLaneSpawnStreams,
+		MainThreadID: mainThread.ID,
+		Turn:         &turn,
+		Run:          sendRes.Run,
+		Queued:       sendRes.Queued,
+		ReplyText:    reply,
+		SpawnedStreams: []FrontDeskStreamRef{{
+			ThreadID:   created.ID,
+			Title:      created.Title,
+			StatusLine: statusLine,
+			Group:      "working",
+		}},
+		Trace: trace,
+	}, nil
+}

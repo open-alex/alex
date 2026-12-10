@@ -1,0 +1,572 @@
+package sqlite
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/open-alex/alex/internal/domain"
+)
+
+func (b *repoBundle) AppendEvent(ctx context.Context, scope domain.AuthScope, ev domain.Event) error {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return err
+	}
+	if ev.ID == "" {
+		ev.ID = domain.NewID()
+	}
+	if ev.SpaceID == "" {
+		ev.SpaceID = domain.DefaultSpaceID
+	}
+	if ev.Visibility == "" {
+		ev.Visibility = domain.VisibilityPrivate
+	}
+	if ev.Admission == "" {
+		ev.Admission = domain.EventAdmissionAmbient
+	}
+	if ev.Identity == "" {
+		ev.Identity = domain.IdentitySystem
+	}
+	payload := "{}"
+	if len(ev.PayloadJSON) > 0 {
+		payload = string(ev.PayloadJSON)
+	}
+	occ := ev.OccurredAt
+	if occ.IsZero() {
+		occ = time.Now().UTC()
+	}
+	actor := ev.ActorUserID
+	if actor == "" {
+		actor = scope.UserID
+	}
+	return b.store.classifyErr(b.w.WithContext(ctx).Create(&eventRow{
+		ID:          ev.ID,
+		TenantID:    scope.TenantID,
+		SpaceID:     ev.SpaceID,
+		Visibility:  string(ev.Visibility),
+		Admission:   string(ev.Admission),
+		Source:      ev.Source,
+		Identity:    string(ev.Identity),
+		Kind:        ev.Kind,
+		ActorUserID: actor,
+		ThreadID:    ev.ThreadID,
+		MatterID:    ev.MatterID,
+		StepID:      ev.StepID,
+		RunID:       ev.RunID,
+		NodeID:      ev.NodeID,
+		GateID:      ev.GateID,
+		TraceID:     ev.TraceID,
+		DedupKey:    ev.DedupKey,
+		Summary:     ev.Summary,
+		PayloadJSON: payload,
+		OccurredAt:  occ.UTC().UnixNano(),
+	}).Error)
+}
+
+// sanitizeFTSQuery quotes each whitespace-separated term so punctuation, hyphens, colons,
+// and FTS5 boolean operators (OR/NOT/NEAR) in user search queries never raise syntax errors.
+func sanitizeFTSQuery(raw string) string {
+	fields := strings.Fields(raw)
+	if len(fields) == 0 {
+		return ""
+	}
+	quoted := make([]string, 0, len(fields))
+	for _, f := range fields {
+		escaped := strings.ReplaceAll(f, `"`, `""`)
+		if escaped != "" {
+			quoted = append(quoted, `"`+escaped+`"`)
+		}
+	}
+	return strings.Join(quoted, " ")
+}
+
+func (b *repoBundle) QueryEvents(ctx context.Context, scope domain.AuthScope, q domain.EventQuery) ([]domain.Event, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return nil, err
+	}
+	db := b.r.WithContext(ctx).Table("events e").Select("e.*").Where("e.tenant_id = ?", scope.TenantID)
+	if ftsQ := sanitizeFTSQuery(q.SearchText); ftsQ != "" {
+		db = db.Joins("JOIN events_fts ON events_fts.event_id = e.id").Where("events_fts.body MATCH ?", ftsQ)
+	}
+	if q.SpaceID != "" {
+		db = db.Where("e.space_id = ?", q.SpaceID)
+	}
+	if q.ThreadID != "" {
+		db = db.Where("e.thread_id = ?", q.ThreadID)
+	}
+	if q.MatterID != "" {
+		db = db.Where("e.matter_id = ?", q.MatterID)
+	}
+	if q.RunID != "" {
+		db = db.Where("e.run_id = ?", q.RunID)
+	}
+	if q.Visibility != "" {
+		db = db.Where("e.visibility = ?", string(q.Visibility))
+	}
+	if q.MaxVisibility != "" {
+		allowed := domain.AllowedVisibilities(q.MaxVisibility)
+		if len(allowed) == 0 {
+			return make([]domain.Event, 0), nil
+		}
+		vals := make([]string, len(allowed))
+		for i, v := range allowed {
+			vals[i] = string(v)
+		}
+		db = db.Where("e.visibility IN ?", vals)
+	}
+	var rows []eventRow
+	if err := db.Order("e.occurred_at ASC, e.id ASC").Limit(normalizeLimit(q.Limit)).Find(&rows).Error; err != nil {
+		return nil, b.store.classifyErr(err)
+	}
+	out := make([]domain.Event, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, domain.Event{
+			ID:          row.ID,
+			TenantID:    row.TenantID,
+			SpaceID:     row.SpaceID,
+			Visibility:  domain.Visibility(row.Visibility),
+			Admission:   domain.EventAdmission(row.Admission),
+			Source:      row.Source,
+			Identity:    domain.IdentityMode(row.Identity),
+			Kind:        row.Kind,
+			ActorUserID: row.ActorUserID,
+			ThreadID:    row.ThreadID,
+			MatterID:    row.MatterID,
+			StepID:      row.StepID,
+			RunID:       row.RunID,
+			NodeID:      row.NodeID,
+			GateID:      row.GateID,
+			TraceID:     row.TraceID,
+			DedupKey:    row.DedupKey,
+			Summary:     row.Summary,
+			PayloadJSON: []byte(row.PayloadJSON),
+			OccurredAt:  time.Unix(0, row.OccurredAt).UTC(),
+		})
+	}
+	return out, nil
+}
+
+func (b *repoBundle) EnqueueOutbox(ctx context.Context, scope domain.AuthScope, task domain.OutboxTask) error {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return err
+	}
+	if task.ID == "" {
+		task.ID = domain.NewID()
+	}
+	if task.IdempotencyKey == "" {
+		task.IdempotencyKey = task.ID
+	}
+	if task.MaxAttempts <= 0 {
+		task.MaxAttempts = 5
+	}
+	now := time.Now().UTC()
+	runAt := task.RunAt
+	if runAt.IsZero() {
+		runAt = now
+	}
+	payload := "{}"
+	if len(task.PayloadJSON) > 0 {
+		payload = string(task.PayloadJSON)
+	}
+	return b.store.classifyErr(b.w.WithContext(ctx).Create(&outboxRow{
+		ID:             task.ID,
+		TenantID:       scope.TenantID,
+		Topic:          task.Topic,
+		State:          string(domain.OutboxStateScheduled),
+		PayloadJSON:    payload,
+		IdempotencyKey: task.IdempotencyKey,
+		TraceID:        task.TraceID,
+		RunAt:          runAt.UTC().UnixNano(),
+		Attempts:       0,
+		MaxAttempts:    task.MaxAttempts,
+		CreatedAt:      now.UnixNano(),
+		UpdatedAt:      now.UnixNano(),
+	}).Error)
+}
+
+func (b *repoBundle) LeaseDueOutbox(ctx context.Context, now time.Time, leaseTTL time.Duration, limit int) ([]domain.OutboxTask, error) {
+	nowNS := now.UTC().UnixNano()
+	leasedUntilNS := now.UTC().Add(leaseTTL).UnixNano()
+
+	// Step 0: Dead-letter expired leases that already exhausted max_attempts so unfinalized
+	// or repeatedly crashing tasks cannot loop indefinitely.
+	if err := domain.TransitionOutbox(domain.OutboxStateLeased, domain.OutboxStateDeadLetter); err != nil {
+		return nil, err
+	}
+	deadLettered := b.w.WithContext(ctx).Model(&outboxRow{}).
+		Where("state = ? AND leased_until IS NOT NULL AND leased_until <= ? AND max_attempts > 0 AND attempts >= max_attempts", string(domain.OutboxStateLeased), nowNS).
+		Updates(map[string]any{
+			"state":        string(domain.OutboxStateDeadLetter),
+			"leased_until": nil,
+			"last_error":   gorm.Expr("CASE WHEN last_error = '' THEN 'lease expired after exhausting max_attempts' ELSE last_error END"),
+			"updated_at":   nowNS,
+		})
+	if deadLettered.Error != nil {
+		return nil, b.store.classifyErr(deadLettered.Error)
+	}
+	if deadLettered.RowsAffected > 0 {
+		b.metrics.FSMTransitions.WithLabelValues("outbox", string(domain.OutboxStateLeased), string(domain.OutboxStateDeadLetter), "ok").Add(float64(deadLettered.RowsAffected))
+	}
+
+	// Step 1: Reclaim remaining expired leases via explicit FSM transition leased -> scheduled.
+	if err := domain.TransitionOutbox(domain.OutboxStateLeased, domain.OutboxStateScheduled); err != nil {
+		return nil, err
+	}
+	reclaimed := b.w.WithContext(ctx).Model(&outboxRow{}).
+		Where("state = ? AND leased_until IS NOT NULL AND leased_until <= ?", string(domain.OutboxStateLeased), nowNS).
+		Updates(map[string]any{
+			"state":        string(domain.OutboxStateScheduled),
+			"leased_until": nil,
+			"updated_at":   nowNS,
+		})
+	if reclaimed.Error != nil {
+		return nil, b.store.classifyErr(reclaimed.Error)
+	}
+	if reclaimed.RowsAffected > 0 {
+		b.metrics.FSMTransitions.WithLabelValues("outbox", string(domain.OutboxStateLeased), string(domain.OutboxStateScheduled), "ok").Add(float64(reclaimed.RowsAffected))
+	}
+
+	// Step 2: Lease due scheduled tasks via explicit FSM transition scheduled -> leased.
+	if err := domain.TransitionOutbox(domain.OutboxStateScheduled, domain.OutboxStateLeased); err != nil {
+		return nil, err
+	}
+	var rows []outboxRow
+	if err := b.w.WithContext(ctx).
+		Where("state = ? AND run_at <= ?", string(domain.OutboxStateScheduled), nowNS).
+		Order("run_at ASC, id ASC").
+		Limit(normalizeLimit(limit)).
+		Find(&rows).Error; err != nil {
+		return nil, b.store.classifyErr(err)
+	}
+	leased := make([]domain.OutboxTask, 0, len(rows))
+	for _, row := range rows {
+		res := b.w.WithContext(ctx).Model(&outboxRow{}).
+			Where("id = ? AND state = ? AND run_at <= ?", row.ID, string(domain.OutboxStateScheduled), nowNS).
+			Updates(map[string]any{
+				"state":        string(domain.OutboxStateLeased),
+				"leased_until": leasedUntilNS,
+				"attempts":     gorm.Expr("attempts + 1"),
+				"updated_at":   nowNS,
+			})
+		if res.Error != nil {
+			return nil, b.store.classifyErr(res.Error)
+		}
+		if res.RowsAffected == 0 {
+			continue
+		}
+		b.metrics.FSMTransitions.WithLabelValues("outbox", string(domain.OutboxStateScheduled), string(domain.OutboxStateLeased), "ok").Inc()
+		until := time.Unix(0, leasedUntilNS).UTC()
+		leased = append(leased, domain.OutboxTask{
+			ID:             row.ID,
+			TenantID:       row.TenantID,
+			Topic:          row.Topic,
+			State:          domain.OutboxStateLeased,
+			PayloadJSON:    []byte(row.PayloadJSON),
+			IdempotencyKey: row.IdempotencyKey,
+			TraceID:        row.TraceID,
+			RunAt:          time.Unix(0, row.RunAt).UTC(),
+			LeasedUntil:    &until,
+			Attempts:       row.Attempts + 1,
+			MaxAttempts:    row.MaxAttempts,
+			LastError:      row.LastError,
+			CreatedAt:      time.Unix(0, row.CreatedAt).UTC(),
+			UpdatedAt:      now.UTC(),
+		})
+	}
+	return leased, nil
+}
+
+func (b *repoBundle) MarkOutboxFired(ctx context.Context, id string, updatedAt time.Time) error {
+	if err := domain.TransitionOutbox(domain.OutboxStateLeased, domain.OutboxStateFired); err != nil {
+		b.metrics.FSMConflicts.WithLabelValues("outbox").Inc()
+		return err
+	}
+	res := b.w.WithContext(ctx).Model(&outboxRow{}).
+		Where("id = ? AND state = ?", id, string(domain.OutboxStateLeased)).
+		Updates(map[string]any{
+			"state":        string(domain.OutboxStateFired),
+			"leased_until": nil,
+			"updated_at":   updatedAt.UTC().UnixNano(),
+		})
+	if res.Error != nil {
+		return b.store.classifyErr(res.Error)
+	}
+	if res.RowsAffected == 0 {
+		b.metrics.FSMConflicts.WithLabelValues("outbox").Inc()
+		return domain.ErrConflict
+	}
+	b.metrics.FSMTransitions.WithLabelValues("outbox", string(domain.OutboxStateLeased), string(domain.OutboxStateFired), "ok").Inc()
+	return nil
+}
+
+func (b *repoBundle) RetryOrDeadLetterOutbox(ctx context.Context, id string, nextRunAt time.Time, errMsg string, updatedAt time.Time) (domain.OutboxState, error) {
+	var row outboxRow
+	if err := b.w.WithContext(ctx).Where("id = ?", id).First(&row).Error; err != nil {
+		return "", b.store.classifyErr(err)
+	}
+	from := domain.OutboxState(row.State)
+	target := domain.OutboxStateScheduled
+	if row.Attempts >= row.MaxAttempts {
+		target = domain.OutboxStateDeadLetter
+	}
+	if err := domain.TransitionOutbox(from, target); err != nil {
+		b.metrics.FSMConflicts.WithLabelValues("outbox").Inc()
+		b.metrics.FSMTransitions.WithLabelValues("outbox", string(from), string(target), "invalid").Inc()
+		return "", err
+	}
+	updates := map[string]any{
+		"state":        string(target),
+		"leased_until": nil,
+		"last_error":   errMsg,
+		"updated_at":   updatedAt.UTC().UnixNano(),
+	}
+	if target == domain.OutboxStateScheduled {
+		updates["run_at"] = nextRunAt.UTC().UnixNano()
+	}
+	res := b.w.WithContext(ctx).Model(&outboxRow{}).
+		Where("id = ? AND state = ?", id, string(from)).
+		Updates(updates)
+	if res.Error != nil {
+		return "", b.store.classifyErr(res.Error)
+	}
+	if res.RowsAffected == 0 {
+		b.metrics.FSMConflicts.WithLabelValues("outbox").Inc()
+		return "", domain.ErrConflict
+	}
+	if target == domain.OutboxStateDeadLetter {
+		b.metrics.OutboxDeadLetters.Inc()
+	}
+	b.metrics.FSMTransitions.WithLabelValues("outbox", string(from), string(target), "ok").Inc()
+	return target, nil
+}
+
+func (b *repoBundle) CountDeadLetters(ctx context.Context, scope domain.AuthScope) (int64, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return 0, err
+	}
+	var count int64
+	if err := b.r.WithContext(ctx).Model(&outboxRow{}).
+		Where("tenant_id = ? AND state = ?", scope.TenantID, string(domain.OutboxStateDeadLetter)).
+		Count(&count).Error; err != nil {
+		return 0, b.store.classifyErr(err)
+	}
+	return count, nil
+}
+
+func (b *repoBundle) ScheduleTimer(ctx context.Context, scope domain.AuthScope, timer domain.Timer) error {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return err
+	}
+	if timer.ID == "" {
+		timer.ID = domain.NewID()
+	}
+	payload := "{}"
+	if len(timer.PayloadJSON) > 0 {
+		payload = string(timer.PayloadJSON)
+	}
+	now := time.Now().UTC().UnixNano()
+	return b.store.classifyErr(b.w.WithContext(ctx).Create(&timerRow{
+		ID:          timer.ID,
+		TenantID:    scope.TenantID,
+		Kind:        timer.Kind,
+		State:       string(domain.TimerStateScheduled),
+		Key:         timer.Key,
+		CancelOnKey: timer.CancelOnKey,
+		PayloadJSON: payload,
+		TraceID:     timer.TraceID,
+		FireAt:      timer.FireAt.UTC().UnixNano(),
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}).Error)
+}
+
+func (b *repoBundle) ListScheduledTimers(ctx context.Context, scope domain.AuthScope, kind string, limit int) ([]domain.Timer, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return nil, err
+	}
+	q := b.r.WithContext(ctx).Model(&timerRow{}).
+		Where("tenant_id = ? AND state IN ?", scope.TenantID, []string{string(domain.TimerStateScheduled), string(domain.TimerStateLeased)})
+	if kind != "" {
+		q = q.Where("kind = ?", kind)
+	}
+	var rows []timerRow
+	if err := q.Order("fire_at ASC, id ASC").Limit(normalizeLimit(limit)).Find(&rows).Error; err != nil {
+		return nil, b.store.classifyErr(err)
+	}
+	out := make([]domain.Timer, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, domain.Timer{
+			ID:          row.ID,
+			TenantID:    row.TenantID,
+			Kind:        row.Kind,
+			State:       domain.TimerState(row.State),
+			Key:         row.Key,
+			CancelOnKey: row.CancelOnKey,
+			PayloadJSON: []byte(row.PayloadJSON),
+			TraceID:     row.TraceID,
+			FireAt:      time.Unix(0, row.FireAt).UTC(),
+			LeasedUntil: timePtrFromInt64Ptr(row.LeasedUntil),
+			CreatedAt:   time.Unix(0, row.CreatedAt).UTC(),
+			UpdatedAt:   time.Unix(0, row.UpdatedAt).UTC(),
+		})
+	}
+	return out, nil
+}
+
+func (b *repoBundle) CancelTimerByID(ctx context.Context, scope domain.AuthScope, id string, updatedAt time.Time) (bool, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return false, err
+	}
+	if updatedAt.IsZero() {
+		updatedAt = time.Now().UTC()
+	}
+	for _, from := range []domain.TimerState{domain.TimerStateScheduled, domain.TimerStateLeased} {
+		if err := domain.TransitionTimer(from, domain.TimerStateCanceled); err != nil {
+			return false, err
+		}
+		res := b.w.WithContext(ctx).Model(&timerRow{}).
+			Where("tenant_id = ? AND id = ? AND state = ?", scope.TenantID, id, string(from)).
+			Updates(map[string]any{
+				"state":        string(domain.TimerStateCanceled),
+				"leased_until": nil,
+				"updated_at":   updatedAt.UTC().UnixNano(),
+			})
+		if res.Error != nil {
+			return false, b.store.classifyErr(res.Error)
+		}
+		if res.RowsAffected > 0 {
+			b.metrics.FSMTransitions.WithLabelValues("timer", string(from), string(domain.TimerStateCanceled), "ok").Inc()
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (b *repoBundle) CancelTimersByKey(ctx context.Context, scope domain.AuthScope, cancelOnKey string, updatedAt time.Time) (int64, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return 0, err
+	}
+	var total int64
+	for _, from := range []domain.TimerState{domain.TimerStateScheduled, domain.TimerStateLeased} {
+		if err := domain.TransitionTimer(from, domain.TimerStateCanceled); err != nil {
+			return total, err
+		}
+		res := b.w.WithContext(ctx).Model(&timerRow{}).
+			Where("tenant_id = ? AND cancel_on_key = ? AND state = ?", scope.TenantID, cancelOnKey, string(from)).
+			Updates(map[string]any{
+				"state":        string(domain.TimerStateCanceled),
+				"leased_until": nil,
+				"updated_at":   updatedAt.UTC().UnixNano(),
+			})
+		if res.Error != nil {
+			return total, b.store.classifyErr(res.Error)
+		}
+		if res.RowsAffected > 0 {
+			total += res.RowsAffected
+			b.metrics.FSMTransitions.WithLabelValues("timer", string(from), string(domain.TimerStateCanceled), "ok").Add(float64(res.RowsAffected))
+		}
+	}
+	return total, nil
+}
+
+func (b *repoBundle) LeaseDueTimers(ctx context.Context, now time.Time, leaseTTL time.Duration, limit int) ([]domain.Timer, error) {
+	nowNS := now.UTC().UnixNano()
+	leasedUntilNS := now.UTC().Add(leaseTTL).UnixNano()
+
+	// Step 1: Reclaim expired timer leases via explicit FSM transition leased -> scheduled.
+	if err := domain.TransitionTimer(domain.TimerStateLeased, domain.TimerStateScheduled); err != nil {
+		return nil, err
+	}
+	reclaimed := b.w.WithContext(ctx).Model(&timerRow{}).
+		Where("state = ? AND leased_until IS NOT NULL AND leased_until <= ?", string(domain.TimerStateLeased), nowNS).
+		Updates(map[string]any{
+			"state":        string(domain.TimerStateScheduled),
+			"leased_until": nil,
+			"updated_at":   nowNS,
+		})
+	if reclaimed.Error != nil {
+		return nil, b.store.classifyErr(reclaimed.Error)
+	}
+	if reclaimed.RowsAffected > 0 {
+		b.metrics.FSMTransitions.WithLabelValues("timer", string(domain.TimerStateLeased), string(domain.TimerStateScheduled), "ok").Add(float64(reclaimed.RowsAffected))
+	}
+
+	// Step 2: Lease due scheduled timers via explicit FSM transition scheduled -> leased.
+	if err := domain.TransitionTimer(domain.TimerStateScheduled, domain.TimerStateLeased); err != nil {
+		return nil, err
+	}
+	var rows []timerRow
+	if err := b.w.WithContext(ctx).
+		Where("state = ? AND fire_at <= ?", string(domain.TimerStateScheduled), nowNS).
+		Order("fire_at ASC, id ASC").
+		Limit(normalizeLimit(limit)).
+		Find(&rows).Error; err != nil {
+		return nil, b.store.classifyErr(err)
+	}
+	out := make([]domain.Timer, 0, len(rows))
+	for _, row := range rows {
+		res := b.w.WithContext(ctx).Model(&timerRow{}).
+			Where("id = ? AND state = ? AND fire_at <= ?", row.ID, string(domain.TimerStateScheduled), nowNS).
+			Updates(map[string]any{
+				"state":        string(domain.TimerStateLeased),
+				"leased_until": leasedUntilNS,
+				"updated_at":   nowNS,
+			})
+		if res.Error != nil {
+			return nil, b.store.classifyErr(res.Error)
+		}
+		if res.RowsAffected == 0 {
+			continue
+		}
+		b.metrics.FSMTransitions.WithLabelValues("timer", string(domain.TimerStateScheduled), string(domain.TimerStateLeased), "ok").Inc()
+		until := time.Unix(0, leasedUntilNS).UTC()
+		out = append(out, domain.Timer{
+			ID:          row.ID,
+			TenantID:    row.TenantID,
+			Kind:        row.Kind,
+			State:       domain.TimerStateLeased,
+			Key:         row.Key,
+			CancelOnKey: row.CancelOnKey,
+			PayloadJSON: []byte(row.PayloadJSON),
+			TraceID:     row.TraceID,
+			FireAt:      time.Unix(0, row.FireAt).UTC(),
+			LeasedUntil: &until,
+			CreatedAt:   time.Unix(0, row.CreatedAt).UTC(),
+			UpdatedAt:   now.UTC(),
+		})
+	}
+	return out, nil
+}
+
+func (b *repoBundle) MarkTimerFired(ctx context.Context, id string, updatedAt time.Time) error {
+	if err := domain.TransitionTimer(domain.TimerStateLeased, domain.TimerStateFired); err != nil {
+		b.metrics.FSMConflicts.WithLabelValues("timer").Inc()
+		return err
+	}
+	res := b.w.WithContext(ctx).Model(&timerRow{}).
+		Where("id = ? AND state = ?", id, string(domain.TimerStateLeased)).
+		Updates(map[string]any{
+			"state":        string(domain.TimerStateFired),
+			"leased_until": nil,
+			"updated_at":   updatedAt.UTC().UnixNano(),
+		})
+	if res.Error != nil {
+		return b.store.classifyErr(res.Error)
+	}
+	if res.RowsAffected == 0 {
+		b.metrics.FSMConflicts.WithLabelValues("timer").Inc()
+		return domain.ErrConflict
+	}
+	b.metrics.FSMTransitions.WithLabelValues("timer", string(domain.TimerStateLeased), string(domain.TimerStateFired), "ok").Inc()
+	return nil
+}

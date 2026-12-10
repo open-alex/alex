@@ -1,0 +1,224 @@
+package engine
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/obs"
+)
+
+// SedimentThreadResult summarizes the L1 archive card and candidate L0 suggestions produced
+// when a completed conversation stream is sedimented into Brain.
+type SedimentThreadResult struct {
+	ArchivePath        string                          `json:"archive_path"`
+	Title              string                          `json:"title"`
+	Summary            string                          `json:"summary"`
+	UsedLLM            bool                            `json:"used_llm"`
+	ThreadArchived     bool                            `json:"thread_archived"`
+	SuggestionsCreated []domain.OwnerProfileSuggestion `json:"suggestions_created"`
+}
+
+// SedimentThread distills a completed Thread into a structured L1 knowledge archive card under
+// brain/spaces/<space_id>/archive/<slug>.md (auto-indexed into SAG2) and records any durable
+// owner preference/project hints as pending OwnerProfileSuggestions (never silently mutating L0).
+func (s *Service) SedimentThread(ctx context.Context, scope domain.AuthScope, threadID string, archiveAfter bool) (SedimentThreadResult, error) {
+	if s.brain == nil {
+		return SedimentThreadResult{}, fmt.Errorf("brain store unavailable: %w", domain.ErrInvalidInput)
+	}
+	thread, err := s.store.Threads().GetThread(ctx, scope, threadID)
+	if err != nil {
+		return SedimentThreadResult{}, err
+	}
+	turns, err := s.store.Threads().ListTurnsByThread(ctx, scope, thread.ID, 60)
+	if err != nil {
+		return SedimentThreadResult{}, fmt.Errorf("engine.sediment.list_turns: %w", err)
+	}
+	var linkedMatter *domain.Matter
+	if m, found, mErr := s.store.Matters().GetMatterByThread(ctx, scope, thread.ID); mErr == nil && found {
+		linkedMatter = &m
+	}
+
+	topicTitle := strings.TrimSpace(thread.Title)
+	if topicTitle == "" && linkedMatter != nil {
+		topicTitle = strings.TrimSpace(linkedMatter.Title)
+	}
+	if topicTitle == "" {
+		topicTitle = "话题沉降-" + thread.ID[:min(len(thread.ID), 8)]
+	}
+
+	transcript := buildSedimentTranscript(turns, linkedMatter)
+	var (
+		distilled DistilledTopic
+		usedLLM   bool
+	)
+	_, llmHelper, _, llmConfigured := s.resolveSAG2Providers(ctx, scope)
+	s.sag2Mu.Lock()
+	llmAllowed := llmConfigured && s.sag2LLMCB.allow(s.now())
+	s.sag2Mu.Unlock()
+
+	if llmAllowed && llmHelper != nil && strings.TrimSpace(transcript) != "" {
+		if d, dErr := llmHelper.DistillTopic(ctx, topicTitle, transcript); dErr == nil {
+			s.sag2Mu.Lock()
+			s.sag2LLMCB.recordSuccess()
+			s.sag2Mu.Unlock()
+			distilled = d
+			usedLLM = true
+		} else {
+			s.sag2Mu.Lock()
+			s.sag2LLMCB.recordFailure(s.now())
+			s.sag2Mu.Unlock()
+			obs.Logger(ctx).Warn("sediment llm distill failed; using deterministic fallback", "thread_id", thread.ID, "err", dErr)
+		}
+	}
+	if !usedLLM {
+		distilled = buildDeterministicDistillation(topicTitle, turns, linkedMatter)
+	}
+
+	now := s.now()
+	slug := fmt.Sprintf("%s-%s", now.UTC().Format("20060102"), thread.ID[:min(len(thread.ID), 8)])
+	body := formatSedimentArchiveMarkdown(distilled, thread, linkedMatter, now)
+
+	doc, err := s.brain.WriteDoc(ctx, scope, domain.BrainDoc{
+		SpaceID:    thread.SpaceID,
+		Category:   "archive",
+		Slug:       slug,
+		Title:      distilled.Title,
+		Visibility: domain.VisibilitySpace,
+		Body:       body,
+	})
+	if err != nil {
+		return SedimentThreadResult{}, fmt.Errorf("engine.sediment.write_brain: %w", err)
+	}
+
+	createdSugs := make([]domain.OwnerProfileSuggestion, 0, len(distilled.OwnerSuggestions))
+	for _, hint := range distilled.OwnerSuggestions {
+		if strings.TrimSpace(hint.ProposedText) == "" {
+			continue
+		}
+		sug, sErr := s.AddOwnerSuggestion(ctx, scope, domain.OwnerProfileSuggestion{
+			Field:          normalizeSuggestionField(hint.Field),
+			ProposedText:   strings.TrimSpace(hint.ProposedText),
+			Reason:         strings.TrimSpace(hint.Reason),
+			SourceThreadID: thread.ID,
+		})
+		if sErr == nil {
+			createdSugs = append(createdSugs, sug)
+		}
+	}
+
+	archived := false
+	if archiveAfter && thread.Kind != domain.ThreadKindMain && thread.State != domain.ThreadStateArchived {
+		st := domain.ThreadStateArchived
+		if _, uErr := s.UpdateThread(ctx, scope, thread.ID, UpdateThreadInput{State: &st}); uErr == nil {
+			archived = true
+		}
+	}
+
+	return SedimentThreadResult{
+		ArchivePath:        doc.Path,
+		Title:              doc.Title,
+		Summary:            distilled.Summary,
+		UsedLLM:            usedLLM,
+		ThreadArchived:     archived,
+		SuggestionsCreated: createdSugs,
+	}, nil
+}
+
+func normalizeSuggestionField(field string) string {
+	switch strings.ToLower(strings.TrimSpace(field)) {
+	case "location", "timezone", "active_projects", "preferences":
+		return strings.ToLower(strings.TrimSpace(field))
+	default:
+		return "preferences"
+	}
+}
+
+func buildSedimentTranscript(turns []domain.Turn, matter *domain.Matter) string {
+	var b strings.Builder
+	if matter != nil && strings.TrimSpace(matter.ContextPack.Intent) != "" {
+		fmt.Fprintf(&b, "[Matter Intent] %s\n", strings.TrimSpace(matter.ContextPack.Intent))
+		for _, d := range matter.ContextPack.Directives {
+			fmt.Fprintf(&b, "- Directive: %s\n", d.Text)
+		}
+		for _, p := range matter.ContextPack.Pitfalls {
+			fmt.Fprintf(&b, "- Pitfall: %s -> %s\n", p.Tried, p.FailedBecause)
+		}
+		b.WriteString("\n")
+	}
+	for _, t := range turns {
+		if u := strings.TrimSpace(t.UserText); u != "" {
+			fmt.Fprintf(&b, "User (#%d): %s\n", t.Seq, truncateRunes(u, 600))
+		}
+		if a := strings.TrimSpace(t.AssistantText); a != "" {
+			fmt.Fprintf(&b, "Assistant (#%d): %s\n", t.Seq, truncateRunes(a, 900))
+		}
+	}
+	return strings.TrimSpace(b.String())
+}
+
+func buildDeterministicDistillation(title string, turns []domain.Turn, matter *domain.Matter) DistilledTopic {
+	out := DistilledTopic{
+		Title:   title,
+		Aliases: []string{title},
+	}
+	if matter != nil {
+		if strings.TrimSpace(matter.ContextPack.Intent) != "" {
+			out.Summary = truncateRunes(strings.TrimSpace(matter.ContextPack.Intent), 320)
+		}
+		for _, d := range matter.ContextPack.Directives {
+			out.Decisions = append(out.Decisions, d.Text)
+		}
+		for _, p := range matter.ContextPack.Pitfalls {
+			out.Pitfalls = append(out.Pitfalls, fmt.Sprintf("%s（失败原因：%s）", p.Tried, p.FailedBecause))
+		}
+	}
+	if len(turns) > 0 {
+		last := turns[len(turns)-1]
+		reply := strings.TrimSpace(last.AssistantText)
+		if reply == "" {
+			reply = strings.TrimSpace(last.UserText)
+		}
+		if out.Summary == "" {
+			out.Summary = truncateRunes(reply, 360)
+		} else if reply != "" {
+			out.Summary += "\n\n最终进展：" + truncateRunes(reply, 260)
+		}
+	}
+	if out.Summary == "" {
+		out.Summary = "该话题已归档沉降至知识库。"
+	}
+	return out
+}
+
+func formatSedimentArchiveMarkdown(d DistilledTopic, th domain.Thread, matter *domain.Matter, now time.Time) string {
+	var b strings.Builder
+	if len(d.Aliases) > 0 {
+		fmt.Fprintf(&b, "aliases: [%s]\n\n", strings.Join(d.Aliases, ", "))
+	}
+	b.WriteString("## 结论摘要\n")
+	b.WriteString(strings.TrimSpace(d.Summary) + "\n\n")
+	if len(d.Decisions) > 0 {
+		b.WriteString("## 关键决策\n")
+		for _, item := range d.Decisions {
+			fmt.Fprintf(&b, "- %s\n", strings.TrimSpace(item))
+		}
+		b.WriteString("\n")
+	}
+	if len(d.Pitfalls) > 0 {
+		b.WriteString("## 踩坑与约束\n")
+		for _, item := range d.Pitfalls {
+			fmt.Fprintf(&b, "- %s\n", strings.TrimSpace(item))
+		}
+		b.WriteString("\n")
+	}
+	b.WriteString("## 来源索引\n")
+	fmt.Fprintf(&b, "- Thread ID: `%s`\n", th.ID)
+	if matter != nil {
+		fmt.Fprintf(&b, "- Matter ID: `%s` (%s)\n", matter.ID, matter.State)
+	}
+	fmt.Fprintf(&b, "- Sedimented At: %s\n", now.UTC().Format(time.RFC3339))
+	return b.String()
+}

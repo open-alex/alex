@@ -1,0 +1,1127 @@
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  AlertTriangle,
+  BookOpen,
+  ChevronsUpDown,
+  Kanban,
+  Layers,
+  LogOut,
+  Moon,
+  Network,
+  PanelLeft,
+  RefreshCw,
+  Search,
+  Server,
+  Settings,
+  Sun,
+  X,
+} from "lucide-react";
+import {
+  ApiError,
+  api,
+  clearCsrfToken,
+  subscribeSSE,
+  type ChannelInstanceDTO,
+  type ChannelPluginDTO,
+  type FrontDeskStreamItemDTO,
+  type GateDTO,
+  type MatterDTO,
+  type NodeDTO,
+  type SpaceDTO,
+  type ThreadDTO,
+} from "./api/client";
+import { CreateSpaceModal } from "./components/ade/CreateSpaceModal";
+import { setChannelMetaRegistry } from "./components/ade/SourceBadge";
+import { SpaceSwitcher } from "./components/ade/SpaceSwitcher";
+import { ToastStack, type ToastItem } from "./components/ade/ToastStack";
+import { Button } from "./components/beautifui/Button";
+import LoadingState from "./components/beautifui/LoadingState";
+import { CmdKSwitcher } from "./components/streams/CmdKSwitcher";
+import { resolveDefaultSpaceId } from "./lib/spaces";
+import { foldNodeStatus } from "./lib/devices";
+import type { SpaceDetailTab } from "./views/SpacesManagerView";
+
+const LoginView = lazy(() => import("./views/LoginView"));
+const FrontDeskWorkspace = lazy(() => import("./views/FrontDeskWorkspace"));
+const SpacesManagerView = lazy(() => import("./views/SpacesManagerView"));
+const MattersBoardView = lazy(() => import("./views/MattersBoardView"));
+const NodesView = lazy(() => import("./views/NodesView"));
+const BrainVaultView = lazy(() => import("./views/BrainVaultView"));
+const SettingsView = lazy(() => import("./views/SettingsView"));
+
+type SecondarySection = "workspace" | "spaces" | "board" | "nodes" | "brain" | "settings";
+type AuthState = "checking" | "unauthenticated" | "authenticated" | "boot_error";
+
+function readInitialRoute(): {
+  section: SecondarySection;
+  streamTarget: string;
+  matterId: string | null;
+  spaceId: string;
+} {
+  let savedSpace = "";
+  try {
+    savedSpace = window.localStorage.getItem("alex_active_space") || "";
+  } catch {
+    // ignore
+  }
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const s = params.get("s");
+    const t = params.get("t");
+    const m = params.get("m");
+    const spaceId = (params.get("space") || savedSpace).trim();
+    if (s === "spaces" || s === "nodes" || s === "brain" || s === "settings") {
+      return { section: s, streamTarget: "frontdesk", matterId: null, spaceId };
+    }
+    if (s === "matters" || s === "board") {
+      return { section: "board", streamTarget: "frontdesk", matterId: m || null, spaceId };
+    }
+    if (t) {
+      return { section: "workspace", streamTarget: t, matterId: m || null, spaceId };
+    }
+    return { section: "workspace", streamTarget: "frontdesk", matterId: m || null, spaceId };
+  } catch {
+    return { section: "workspace", streamTarget: "frontdesk", matterId: null, spaceId: savedSpace };
+  }
+}
+
+export function App() {
+  const initialRoute = useMemo(() => readInitialRoute(), []);
+  const pendingMatterDeepLinkRef = useRef<string | null>(
+    initialRoute.section === "workspace" && initialRoute.streamTarget === "frontdesk"
+      ? initialRoute.matterId
+      : null,
+  );
+
+  const [authState, setAuthState] = useState<AuthState>("checking");
+  const [bootError, setBootError] = useState<string | null>(null);
+  const [hubId, setHubId] = useState("default");
+  const [section, setSection] = useState<SecondarySection>(initialRoute.section);
+  const [selectedStreamId, setSelectedStreamId] = useState<string>(initialRoute.streamTarget);
+  const [mainThreadId, setMainThreadId] = useState<string | null>(null);
+  const [boardMatterId, setBoardMatterId] = useState<string | null>(initialRoute.matterId);
+  const [archivedOpen, setArchivedOpen] = useState(false);
+  const [mobileRailOpen, setMobileRailOpen] = useState(false);
+  const [railCollapsed, setRailCollapsed] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [cmdKOpen, setCmdKOpen] = useState(false);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+
+  const [spaces, setSpaces] = useState<SpaceDTO[]>([]);
+  const [activeSpaceId, setActiveSpaceId] = useState<string>(initialRoute.spaceId);
+  const activeSpaceIdRef = useRef<string>(initialRoute.spaceId);
+  const [manageSpaceId, setManageSpaceId] = useState<string | null>(null);
+  const [manageSpaceTab, setManageSpaceTab] = useState<SpaceDetailTab>("overview");
+  const [createSpaceOpen, setCreateSpaceOpen] = useState(false);
+
+  const [streams, setStreams] = useState<FrontDeskStreamItemDTO[]>([]);
+  const [threads, setThreads] = useState<ThreadDTO[]>([]);
+  const [matters, setMatters] = useState<MatterDTO[]>([]);
+  const [gates, setGates] = useState<GateDTO[]>([]);
+  const [nodes, setNodes] = useState<NodeDTO[]>([]);
+  const [channelInstances, setChannelInstances] = useState<ChannelInstanceDTO[]>([]);
+  const [sseOnline, setSseOnline] = useState(false);
+  const [refreshToken, setRefreshToken] = useState(0);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const accountMenuRef = useRef<HTMLDivElement | null>(null);
+
+  const [dark, setDark] = useState<boolean>(() => {
+    try {
+      const saved = window.localStorage.getItem("alex_theme");
+      if (saved === "dark") return true;
+      if (saved === "light") return false;
+    } catch {
+      // ignore
+    }
+    return window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? true;
+  });
+
+  const firstThemeMountRef = useRef(true);
+  useEffect(() => {
+    const root = document.documentElement;
+    if (!firstThemeMountRef.current) root.classList.add("theme-switching");
+    firstThemeMountRef.current = false;
+    root.classList.toggle("dark", dark);
+    root.dataset.theme = dark ? "dark" : "light";
+    try {
+      window.localStorage.setItem("alex_theme", dark ? "dark" : "light");
+    } catch {
+      // ignore
+    }
+    const raf = window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => root.classList.remove("theme-switching"));
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [dark]);
+
+  const defaultSpaceId = useMemo(
+    () => resolveDefaultSpaceId(spaces, activeSpaceId),
+    [spaces, activeSpaceId],
+  );
+  const activeSpace = useMemo(
+    () => spaces.find((s) => s.id === activeSpaceId) ?? spaces.find((s) => s.is_default) ?? spaces[0],
+    [spaces, activeSpaceId],
+  );
+
+  // Keep URL query synced cleanly across reloads.
+  useEffect(() => {
+    try {
+      const url = new URL(window.location.href);
+      if (activeSpaceId && activeSpaceId !== defaultSpaceId) {
+        url.searchParams.set("space", activeSpaceId);
+      } else {
+        url.searchParams.delete("space");
+      }
+      if (section === "workspace") {
+        url.searchParams.delete("s");
+        url.searchParams.delete("tab");
+        url.searchParams.delete("m");
+        if (selectedStreamId !== "frontdesk") {
+          url.searchParams.set("t", selectedStreamId);
+        } else {
+          url.searchParams.delete("t");
+        }
+      } else {
+        url.searchParams.set("s", section);
+        url.searchParams.delete("t");
+        if (section !== "settings") url.searchParams.delete("tab");
+        if (section === "board" && boardMatterId) {
+          url.searchParams.set("m", boardMatterId);
+        } else {
+          url.searchParams.delete("m");
+        }
+      }
+      window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+    } catch {
+      // ignore restricted history
+    }
+  }, [section, selectedStreamId, boardMatterId, activeSpaceId, defaultSpaceId]);
+
+  const notify = useCallback((tone: "success" | "error" | "info", message: string) => {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setToasts((cur) => [...cur.slice(-3), { id, tone, message }]);
+    window.setTimeout(() => {
+      setToasts((cur) => cur.filter((t) => t.id !== id));
+    }, 4200);
+  }, []);
+
+  const syncChannelMeta = useCallback(
+    (_list: ChannelInstanceDTO[], plugins: ChannelPluginDTO[]) => {
+      setChannelMetaRegistry(plugins, _list);
+    },
+    [],
+  );
+
+  const refreshCore = useCallback(
+    async (overrideSpaceId?: string) => {
+      try {
+        const spList = await api.listSpaces(true);
+        const preferred = (overrideSpaceId ?? activeSpaceIdRef.current).trim();
+        const preferredEntry = spList.find((s) => s.id === preferred);
+        const nextSpaceId =
+          preferredEntry && preferredEntry.subscription.state !== "hidden"
+            ? preferredEntry.id
+            : resolveDefaultSpaceId(spList, preferred);
+        setSpaces(spList);
+        if (nextSpaceId && nextSpaceId !== activeSpaceIdRef.current) {
+          activeSpaceIdRef.current = nextSpaceId;
+          setActiveSpaceId(nextSpaceId);
+          try {
+            window.localStorage.setItem("alex_active_space", nextSpaceId);
+          } catch {
+            // ignore
+          }
+        }
+        const [fd, th, m, g, n, ch, plugs] = await Promise.all([
+          api.listFrontDeskStreams(nextSpaceId || undefined),
+          api.listThreads(),
+          api.listMatters(),
+          api.listOpenGates(),
+          api.listNodes(),
+          api.listChannelInstances().catch(() => [] as ChannelInstanceDTO[]),
+          api.listChannelPlugins().catch(() => [] as ChannelPluginDTO[]),
+        ]);
+        syncChannelMeta(ch, plugs);
+        setChannelInstances(ch);
+        setMainThreadId(fd.main_thread_id);
+        setStreams(fd.streams);
+        setThreads(th);
+        setMatters(m);
+        setGates(g);
+        setNodes(n);
+
+        // Resolve legacy ?m=<matterId> deep link directly into its owning Stream.
+        if (pendingMatterDeepLinkRef.current) {
+          const mid = pendingMatterDeepLinkRef.current;
+          pendingMatterDeepLinkRef.current = null;
+          const matched = fd.streams.find((s) => s.matter_id === mid);
+          if (matched) {
+            setSelectedStreamId(matched.id);
+            setSection("workspace");
+          }
+        }
+        setBootError(null);
+        setAuthState("authenticated");
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) {
+          clearCsrfToken();
+          setAuthState("unauthenticated");
+          return;
+        }
+        const msg = err instanceof Error ? err.message : "Unable to reach Alex Hub";
+        setBootError(msg);
+        setAuthState((cur) => (cur === "authenticated" ? "authenticated" : "boot_error"));
+      }
+    },
+    [syncChannelMeta],
+  );
+
+  const boot = useCallback(async () => {
+    setAuthState("checking");
+    setBootError(null);
+    try {
+      const h = await api.healthz();
+      setHubId(h.hub_id || "default");
+    } catch {
+      // continue
+    }
+    try {
+      await api.getSession();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        clearCsrfToken();
+        setAuthState("unauthenticated");
+        return;
+      }
+      const msg = err instanceof Error ? err.message : "Unable to reach Alex Hub";
+      setBootError(msg);
+      setAuthState("boot_error");
+      return;
+    }
+    await refreshCore();
+  }, [refreshCore]);
+
+  useEffect(() => {
+    void boot();
+  }, [boot]);
+
+  const refreshTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (authState !== "authenticated") return;
+    const unsub = subscribeSSE(
+      (env) => {
+        if (env.event === "gate.opened") {
+          notify("info", "有新的决策项等待你拍板");
+        }
+        if (refreshTimerRef.current) window.clearTimeout(refreshTimerRef.current);
+        refreshTimerRef.current = window.setTimeout(() => {
+          void refreshCore();
+          setRefreshToken((x) => x + 1);
+        }, 200);
+      },
+      (connected) => setSseOnline(connected),
+    );
+    return () => {
+      unsub();
+      if (refreshTimerRef.current) window.clearTimeout(refreshTimerRef.current);
+    };
+  }, [authState, refreshCore, notify]);
+
+  const needsStreams = useMemo(
+    () => streams.filter((s) => s.group === "needs_you"),
+    [streams],
+  );
+  const workingStreams = useMemo(
+    () => streams.filter((s) => s.group === "working"),
+    [streams],
+  );
+  const activeStreams = useMemo(
+    () => streams.filter((s) => s.group === "active"),
+    [streams],
+  );
+  const archivedStreams = useMemo(
+    () => streams.filter((s) => s.group === "archived"),
+    [streams],
+  );
+
+  const orderedQuickIds = useMemo(
+    () => [
+      "frontdesk",
+      ...needsStreams.map((s) => s.id),
+      ...workingStreams.map((s) => s.id),
+      ...activeStreams.map((s) => s.id),
+    ],
+    [needsStreams, workingStreams, activeStreams],
+  );
+
+  // Global keyboard shortcuts: Cmd+K switcher & Cmd+ArrowUp/Down instant lane switching.
+  useEffect(() => {
+    if (authState !== "authenticated") return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCmdKOpen((v) => !v);
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+        e.preventDefault();
+        if (orderedQuickIds.length === 0) return;
+        const curIdx = section === "workspace" ? orderedQuickIds.indexOf(selectedStreamId) : -1;
+        const nextIdx =
+          e.key === "ArrowDown"
+            ? (curIdx + 1) % orderedQuickIds.length
+            : (curIdx - 1 + orderedQuickIds.length) % orderedQuickIds.length;
+        setSection("workspace");
+        setSelectedStreamId(orderedQuickIds[nextIdx]);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [authState, orderedQuickIds, section, selectedStreamId]);
+
+  const handleDraftChange = useCallback((key: string, value: string) => {
+    setDrafts((prev) => {
+      if (!value) {
+        if (!(key in prev)) return prev;
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      }
+      return { ...prev, [key]: value };
+    });
+  }, []);
+
+  const selectFrontDesk = useCallback(() => {
+    setSection("workspace");
+    setSelectedStreamId("frontdesk");
+    setMobileRailOpen(false);
+  }, []);
+
+  const handleSelectSpace = useCallback(
+    (spaceId: string) => {
+      activeSpaceIdRef.current = spaceId;
+      setActiveSpaceId(spaceId);
+      try {
+        window.localStorage.setItem("alex_active_space", spaceId);
+      } catch {
+        // ignore
+      }
+      setSection("workspace");
+      setSelectedStreamId("frontdesk");
+      setMobileRailOpen(false);
+      void api.updateSpaceSubscription(spaceId, { mark_viewed: true }).catch(() => undefined);
+      void refreshCore(spaceId);
+    },
+    [refreshCore],
+  );
+
+  const handleOpenManageSpace = useCallback((spaceId?: string, tab: SpaceDetailTab = "overview") => {
+    setManageSpaceId(spaceId ?? activeSpaceIdRef.current ?? null);
+    setManageSpaceTab(tab);
+    setSection("spaces");
+    setMobileRailOpen(false);
+  }, []);
+
+  const selectStream = useCallback(
+    (streamId: string) => {
+      if (streamId === mainThreadId) {
+        selectFrontDesk();
+        return;
+      }
+      setSection("workspace");
+      setSelectedStreamId(streamId);
+      setMobileRailOpen(false);
+    },
+    [mainThreadId, selectFrontDesk],
+  );
+
+  const openSettingsTab = useCallback((tab: string) => {
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set("s", "settings");
+      url.searchParams.set("tab", tab);
+      window.history.replaceState(null, "", url.pathname + url.search);
+    } catch {
+      // ignore
+    }
+    setSection("settings");
+    setMobileRailOpen(false);
+  }, []);
+
+  const handleSignOut = async () => {
+    await api.logout().catch(() => clearCsrfToken());
+    setSpaces([]);
+    setStreams([]);
+    setThreads([]);
+    setMatters([]);
+    setGates([]);
+    setNodes([]);
+    setDrafts({});
+    setSection("workspace");
+    setSelectedStreamId("frontdesk");
+    setMobileRailOpen(false);
+    setAuthState("unauthenticated");
+    notify("info", "已退出登录");
+  };
+
+  const onlineNodeCount = useMemo(
+    () => nodes.filter((n) => n.state === "online").length,
+    [nodes],
+  );
+  const openMatterCount = useMemo(
+    () => matters.filter((m) => m.state !== "done" && m.state !== "canceled").length,
+    [matters],
+  );
+  const nodeAttentionCount = useMemo(
+    () =>
+      nodes.filter(
+        (n) => n.state !== "revoked" && foldNodeStatus(n).kind !== "online",
+      ).length,
+    [nodes],
+  );
+
+  const accountSectionActive = section === "brain" || section === "settings";
+
+  // Close ProfileMenu popover on outside click or Escape, and support Cmd+B rail toggle.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "b") {
+        e.preventDefault();
+        setRailCollapsed((v) => !v);
+      } else if (e.key === "Escape" && accountMenuOpen) {
+        setAccountMenuOpen(false);
+      }
+    };
+    const onMouseDown = (e: MouseEvent) => {
+      if (
+        accountMenuOpen &&
+        accountMenuRef.current &&
+        !accountMenuRef.current.contains(e.target as Node)
+      ) {
+        setAccountMenuOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("mousedown", onMouseDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("mousedown", onMouseDown);
+    };
+  }, [accountMenuOpen]);
+
+  if (authState === "checking") {
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-page text-ink">
+        <LoadingState variant="Orbit" label="Connecting to Alex Hub…" />
+      </div>
+    );
+  }
+
+  if (authState === "boot_error") {
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-page p-4 text-ink">
+        <div className="ade-card w-full max-w-md space-y-4 p-6">
+          <div className="flex items-center gap-2.5 text-orange">
+            <AlertTriangle className="size-5 shrink-0" />
+            <h1 className="text-[15px] font-semibold text-ink">Cannot reach Alex Hub</h1>
+          </div>
+          <p className="text-[13px] leading-relaxed text-ink-2">
+            {bootError || "Unable to restore session."}
+          </p>
+          <div className="flex items-center gap-2">
+            <Button variant="primary" size="sm" onClick={() => void boot()}>
+              <RefreshCw className="size-3.5" />
+              Retry
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                clearCsrfToken();
+                setAuthState("unauthenticated");
+              }}
+            >
+              Sign in with token
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (authState === "unauthenticated") {
+    return (
+      <Suspense fallback={null}>
+        <LoginView hubId={hubId} onAuthenticated={() => void refreshCore()} />
+        <ToastStack
+          toasts={toasts}
+          onDismiss={(id) => setToasts((cur) => cur.filter((t) => t.id !== id))}
+        />
+      </Suspense>
+    );
+  }
+
+  const renderStreamRow = (s: FrontDeskStreamItemDTO, dotClass: string) => {
+    const isSelected = section === "workspace" && selectedStreamId === s.id;
+    const hasDraft = Boolean(drafts[s.id]?.trim());
+    return (
+      <button
+        key={s.id}
+        type="button"
+        onClick={() => selectStream(s.id)}
+        title={s.status_line}
+        className={`mb-0.5 flex h-[34px] w-full items-center justify-between gap-2 rounded-[8px] px-2.5 text-left text-[13px] transition-colors ${
+          isSelected
+            ? "bg-hover font-medium text-ink"
+            : "text-ink-2 hover:bg-hover/65 hover:text-ink"
+        }`}
+      >
+        <span className="flex min-w-0 items-center gap-2">
+          <span className={`size-1.5 shrink-0 rounded-full ${dotClass}`} />
+          <span className="truncate">{s.title}</span>
+        </span>
+        {hasDraft && <span className="size-1.5 shrink-0 rounded-full bg-accent" title="有未发草稿" />}
+      </button>
+    );
+  };
+
+  const railContent = (
+    <div className="flex h-full flex-col select-none">
+      {/* Sidebar Header: Brand + Collapse (⌘B) + Lifted Search Field (⌘K) */}
+      <div className="shrink-0 space-y-2 px-2.5 pt-3 pb-2">
+        <div className="flex items-center justify-between px-1.5">
+          <button
+            type="button"
+            onClick={selectFrontDesk}
+            className="flex items-center gap-1.5 text-[14.5px] font-semibold tracking-tight text-ink hover:opacity-80"
+          >
+            <span>✦</span>
+            <span>Alex</span>
+          </button>
+          <div className="flex items-center gap-0.5">
+            <button
+              type="button"
+              title="折叠侧栏 (⌘B)"
+              aria-label="折叠侧栏"
+              onClick={() => setRailCollapsed(true)}
+              className="hidden size-7 items-center justify-center rounded-[7px] text-ink-3 transition-colors hover:bg-hover hover:text-ink md:inline-flex"
+            >
+              <PanelLeft className="size-3.5" />
+            </button>
+            <button
+              type="button"
+              aria-label="关闭侧栏"
+              onClick={() => setMobileRailOpen(false)}
+              className="inline-flex size-7 items-center justify-center rounded-[7px] text-ink-3 hover:bg-hover hover:text-ink md:hidden"
+            >
+              <X className="size-4" />
+            </button>
+          </div>
+        </div>
+
+        <SpaceSwitcher
+          spaces={spaces}
+          activeSpace={activeSpace}
+          totalNodes={nodes.length}
+          variant="rail"
+          onSelectSpace={handleSelectSpace}
+          onOpenCreate={() => {
+            setMobileRailOpen(false);
+            setCreateSpaceOpen(true);
+          }}
+          onOpenManage={() => handleOpenManageSpace()}
+        />
+
+        <button
+          type="button"
+          onClick={() => setCmdKOpen(true)}
+          className="flex h-[31px] w-full items-center justify-between gap-2 rounded-[8px] border border-line bg-surface px-2.5 text-left text-[12.5px] text-ink-3 shadow-hairline transition-colors hover:border-line-strong hover:text-ink-2"
+        >
+          <span className="flex items-center gap-2 truncate">
+            <Search className="size-3.5 shrink-0 opacity-75" />
+            <span className="truncate">搜索或跳转…</span>
+          </span>
+          <kbd className="rounded-[5px] border border-line px-1 py-0.5 font-mono text-[10px] text-ink-3">
+            ⌘K
+          </kbd>
+        </button>
+      </div>
+
+      {/* Scrollable Middle: High-Frequency Workflow & Concurrent Streams ONLY */}
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+        <div className="mb-3 space-y-0.5">
+          <button
+            type="button"
+            onClick={selectFrontDesk}
+            className={`flex h-[32px] w-full items-center justify-between rounded-[8px] px-2.5 text-left text-[13px] transition-colors ${
+              section === "workspace" && selectedStreamId === "frontdesk"
+                ? "bg-hover font-medium text-ink"
+                : "text-ink-2 hover:bg-hover/65 hover:text-ink"
+            }`}
+          >
+            <span className="flex items-center gap-2">
+              <span>✦</span>
+              <span>总台</span>
+            </span>
+            {Boolean(drafts[`frontdesk:${activeSpaceId || "default"}`]?.trim()) && (
+              <span className="size-1.5 rounded-full bg-accent" title="有未发草稿" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleOpenManageSpace()}
+            className={`flex h-[32px] w-full items-center justify-between rounded-[8px] px-2.5 text-left text-[13px] transition-colors ${
+              section === "spaces"
+                ? "bg-hover font-medium text-ink"
+                : "text-ink-2 hover:bg-hover/65 hover:text-ink"
+            }`}
+          >
+            <span className="flex items-center gap-2">
+              <Layers className="size-3.5 text-ink-3" />
+              <span>空间管理</span>
+            </span>
+            {spaces.length > 0 && (
+              <span className="font-mono text-[11px] text-ink-3">{spaces.length}</span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSection("board");
+              setMobileRailOpen(false);
+            }}
+            className={`flex h-[32px] w-full items-center justify-between rounded-[8px] px-2.5 text-left text-[13px] transition-colors ${
+              section === "board"
+                ? "bg-hover font-medium text-ink"
+                : "text-ink-2 hover:bg-hover/65 hover:text-ink"
+            }`}
+          >
+            <span className="flex items-center gap-2">
+              <Kanban className="size-3.5 text-ink-3" />
+              <span>总览看板</span>
+            </span>
+            {openMatterCount > 0 && (
+              <span className="font-mono text-[11px] text-ink-3">{openMatterCount}</span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSection("nodes");
+              setMobileRailOpen(false);
+            }}
+            className={`flex h-[32px] w-full items-center justify-between rounded-[8px] px-2.5 text-left text-[13px] transition-colors ${
+              section === "nodes"
+                ? "bg-hover font-medium text-ink"
+                : "text-ink-2 hover:bg-hover/65 hover:text-ink"
+            }`}
+          >
+            <span className="flex items-center gap-2">
+              <Network className={`size-3.5 ${section === "nodes" ? "text-ink" : "text-ink-3"}`} />
+              <span>Hub 与节点</span>
+            </span>
+            {nodeAttentionCount > 0 ? (
+              <span className="rounded-full bg-[var(--orange-tint)] px-1.5 text-[11px] font-medium text-[var(--orange)] tabular-nums">
+                {nodeAttentionCount}
+              </span>
+            ) : (
+              <span className="font-mono text-[11px] text-ink-3">{onlineNodeCount}</span>
+            )}
+          </button>
+        </div>
+
+        {needsStreams.length > 0 && (
+          <div className="mb-2">
+            <div className="flex items-center justify-between px-2.5 pt-2 pb-1 text-[11px] font-medium text-ink-3">
+              <span>待拍板</span>
+              <span className="font-mono">{needsStreams.length}</span>
+            </div>
+            {needsStreams.map((s) => renderStreamRow(s, "bg-orange"))}
+          </div>
+        )}
+
+        {workingStreams.length > 0 && (
+          <div className="mb-2">
+            <div className="flex items-center justify-between px-2.5 pt-2 pb-1 text-[11px] font-medium text-ink-3">
+              <span>进行中</span>
+              <span className="font-mono">{workingStreams.length}</span>
+            </div>
+            {workingStreams.map((s) => renderStreamRow(s, "ade-live-dot bg-accent text-accent"))}
+          </div>
+        )}
+
+        {activeStreams.length > 0 && (
+          <div className="mb-2">
+            <div className="flex items-center justify-between px-2.5 pt-2 pb-1 text-[11px] font-medium text-ink-3">
+              <span>近期</span>
+              <span className="font-mono">{activeStreams.length}</span>
+            </div>
+            {activeStreams.map((s) =>
+              renderStreamRow(s, "border-[1.5px] border-line-strong bg-transparent"),
+            )}
+          </div>
+        )}
+
+        {archivedStreams.length > 0 && (
+          <div className="mt-2">
+            <button
+              type="button"
+              onClick={() => setArchivedOpen((v) => !v)}
+              className="flex w-full items-center justify-between px-2.5 py-1.5 text-[11px] font-medium text-ink-3 hover:text-ink-2"
+            >
+              <span>已沉降归档 ({archivedStreams.length})</span>
+              <span>{archivedOpen ? "▾" : "▸"}</span>
+            </button>
+            {archivedOpen &&
+              archivedStreams.map((s) =>
+                renderStreamRow(s, "border-[1.5px] border-line-strong/60 bg-transparent"),
+              )}
+          </div>
+        )}
+      </div>
+
+      {/* Sidebar Footer: ONE Account Popover Trigger + ONE Quiet Theme Button */}
+      <div ref={accountMenuRef} className="relative shrink-0 border-t border-line px-2 py-2">
+        {accountMenuOpen && (
+          <div
+            role="menu"
+            aria-label="账号与系统菜单"
+            className="absolute right-2 bottom-[50px] left-2 z-50 rounded-[12px] border border-line-strong bg-surface p-1.5 shadow-overlay"
+          >
+            <div className="mb-1 flex items-center gap-2.5 border-b border-line px-2 py-2">
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-accent-tint text-[12.5px] font-semibold text-accent">
+                A
+              </span>
+              <div className="min-w-0">
+                <div className="truncate text-[13px] font-semibold text-ink">Hub Owner</div>
+                <div className="flex items-center gap-1.5 text-[11px] text-ink-3">
+                  <span
+                    className={`size-1.5 rounded-full ${sseOnline ? "bg-green" : "bg-orange"}`}
+                  />
+                  <span className="truncate">
+                    {hubId} · {sseOnline ? "实时在线" : "重连中"}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                openSettingsTab("owner");
+                setAccountMenuOpen(false);
+                setMobileRailOpen(false);
+              }}
+              className="flex w-full items-center justify-between gap-2 rounded-[8px] px-2.5 py-2 text-left text-[13px] text-ink-2 transition-colors hover:bg-hover hover:text-ink"
+            >
+              <span className="flex items-center gap-2">
+                <Settings className="size-3.5 text-ink-3" />
+                <span>我的档案与环境</span>
+              </span>
+              <span className="text-[11px] text-ink-3">L0 · 飞书</span>
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setSection("nodes");
+                setAccountMenuOpen(false);
+                setMobileRailOpen(false);
+              }}
+              className={`flex w-full items-center justify-between gap-2 rounded-[8px] px-2.5 py-2 text-left text-[13px] transition-colors ${
+                section === "nodes"
+                  ? "bg-accent-tint/65 font-medium text-ink"
+                  : "text-ink-2 hover:bg-hover hover:text-ink"
+              }`}
+            >
+              <span className="flex items-center gap-2">
+                <Server className="size-3.5 text-ink-3" />
+                <span>Hub 与节点</span>
+              </span>
+              <span className="font-mono text-[11px] text-ink-3">{onlineNodeCount} 在线</span>
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setSection("brain");
+                setAccountMenuOpen(false);
+                setMobileRailOpen(false);
+              }}
+              className={`flex w-full items-center justify-between gap-2 rounded-[8px] px-2.5 py-2 text-left text-[13px] transition-colors ${
+                section === "brain"
+                  ? "bg-accent-tint/65 font-medium text-ink"
+                  : "text-ink-2 hover:bg-hover hover:text-ink"
+              }`}
+            >
+              <span className="flex items-center gap-2">
+                <BookOpen className="size-3.5 text-ink-3" />
+                <span>知识库与密钥</span>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setSection("settings");
+                setAccountMenuOpen(false);
+                setMobileRailOpen(false);
+              }}
+              className={`flex w-full items-center justify-between gap-2 rounded-[8px] px-2.5 py-2 text-left text-[13px] transition-colors ${
+                section === "settings"
+                  ? "bg-accent-tint/65 font-medium text-ink"
+                  : "text-ink-2 hover:bg-hover hover:text-ink"
+              }`}
+            >
+              <span className="flex items-center gap-2">
+                <Settings className="size-3.5 text-ink-3" />
+                <span>系统设置</span>
+              </span>
+              <span className="text-[11px] text-ink-3">分诊 · Agent · Bot</span>
+            </button>
+
+            <div className="my-1 h-px bg-line" />
+
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setAccountMenuOpen(false);
+                void handleSignOut();
+              }}
+              className="flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-[13px] text-red transition-colors hover:bg-red-tint"
+            >
+              <LogOut className="size-3.5" />
+              <span>退出登录</span>
+            </button>
+          </div>
+        )}
+
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            aria-expanded={accountMenuOpen}
+            onClick={() => setAccountMenuOpen((v) => !v)}
+            className={`flex h-[34px] min-w-0 flex-1 items-center gap-2 rounded-[8px] px-2 text-left text-[13px] font-medium transition-colors ${
+              accountMenuOpen || accountSectionActive
+                ? "bg-hover text-ink"
+                : "text-ink-2 hover:bg-hover/70 hover:text-ink"
+            }`}
+          >
+            <span className="relative flex size-5.5 shrink-0 items-center justify-center rounded-full bg-accent-tint text-[11px] font-semibold text-accent">
+              A
+              <span
+                className={`absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-[1.5px] ring-page ${
+                  sseOnline ? "bg-green" : "bg-orange"
+                }`}
+              />
+            </span>
+            <span className="min-w-0 flex-1 truncate">Owner</span>
+            <ChevronsUpDown className="size-3.5 shrink-0 text-ink-3" />
+          </button>
+
+          <button
+            type="button"
+            aria-label="切换深浅色"
+            title={dark ? "切换为浅色主题" : "切换为深色主题"}
+            onClick={() => setDark((d) => !d)}
+            className="inline-flex size-8 shrink-0 items-center justify-center rounded-[8px] text-ink-3 transition-colors hover:bg-hover hover:text-ink"
+          >
+            {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="flex h-dvh w-full overflow-hidden bg-page text-ink">
+      {/* Calm Desktop Stream Rail (244px, collapsible via ⌘B) */}
+      {!railCollapsed ? (
+        <aside className="hidden w-[244px] shrink-0 border-r border-line bg-inset/35 md:block">
+          {railContent}
+        </aside>
+      ) : (
+        <aside className="hidden w-12 shrink-0 flex-col items-center justify-between border-r border-line bg-inset/35 py-3 md:flex">
+          <div className="flex flex-col items-center gap-1.5">
+            <button
+              type="button"
+              title="展开侧栏 (⌘B)"
+              aria-label="展开侧栏"
+              onClick={() => setRailCollapsed(false)}
+              className="inline-flex size-8 items-center justify-center rounded-[8px] text-ink-3 hover:bg-hover hover:text-ink"
+            >
+              <PanelLeft className="size-4" />
+            </button>
+            <button
+              type="button"
+              title="搜索或跳转 (⌘K)"
+              onClick={() => setCmdKOpen(true)}
+              className="inline-flex size-8 items-center justify-center rounded-[8px] text-ink-3 hover:bg-hover hover:text-ink"
+            >
+              <Search className="size-4" />
+            </button>
+          </div>
+          <button
+            type="button"
+            title="展开菜单与设置"
+            onClick={() => {
+              setRailCollapsed(false);
+              setAccountMenuOpen(true);
+            }}
+            className="relative flex size-7 items-center justify-center rounded-full bg-accent-tint text-[11px] font-semibold text-accent"
+          >
+            A
+            <span
+              className={`absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-[1.5px] ring-page ${
+                sseOnline ? "bg-green" : "bg-orange"
+              }`}
+            />
+          </button>
+        </aside>
+      )}
+
+      {/* Mobile Rail Drawer */}
+      {mobileRailOpen && (
+        <div className="fixed inset-0 z-40 flex md:hidden">
+          <div
+            className="fixed inset-0 bg-black/45"
+            onClick={() => setMobileRailOpen(false)}
+          />
+          <aside className="relative z-10 w-[82%] max-w-[280px] border-r border-line bg-page shadow-overlay">
+            {railContent}
+          </aside>
+        </div>
+      )}
+
+      {/* Main Single-Focus Stage */}
+      <main className="min-w-0 flex-1 overflow-hidden">
+        <Suspense
+          fallback={
+            <div className="flex h-48 items-center justify-center">
+              <LoadingState variant="Dots" label="Loading…" />
+            </div>
+          }
+        >
+          {section === "workspace" && (
+            <FrontDeskWorkspace
+              spaceId={activeSpaceId}
+              spaces={spaces}
+              activeSpace={activeSpace}
+              targetId={selectedStreamId}
+              mainThreadId={mainThreadId}
+              streams={streams}
+              nodes={nodes}
+              gates={gates}
+              channels={channelInstances}
+              refreshToken={refreshToken}
+              drafts={drafts}
+              onDraftChange={handleDraftChange}
+              onSelectFrontDesk={selectFrontDesk}
+              onSelectStream={selectStream}
+              onSelectSpace={handleSelectSpace}
+              onOpenCreateSpace={() => setCreateSpaceOpen(true)}
+              onOpenManageSpace={handleOpenManageSpace}
+              onOpenSettingsTriage={() => openSettingsTab("triage")}
+              onOpenMobileRail={() => setMobileRailOpen(true)}
+              onRefreshStreams={() => refreshCore()}
+              onNotify={notify}
+            />
+          )}
+          {section === "spaces" && (
+            <SpacesManagerView
+              spaces={spaces}
+              nodes={nodes}
+              initialSelectedId={manageSpaceId}
+              initialTab={manageSpaceTab}
+              refreshToken={refreshToken}
+              onEnterSpace={handleSelectSpace}
+              onOpenCreate={() => setCreateSpaceOpen(true)}
+              onOpenMobileRail={() => setMobileRailOpen(true)}
+              onRefreshSpaces={() => refreshCore()}
+              onNotify={notify}
+            />
+          )}
+          {section === "board" && (
+            <MattersBoardView
+              matters={matters}
+              gates={gates}
+              nodes={nodes}
+              refreshToken={refreshToken}
+              activeMatterId={boardMatterId}
+              onSelectMatter={setBoardMatterId}
+              onOpenThread={(tid) => selectStream(tid)}
+              onStartNewTask={selectFrontDesk}
+              onRefresh={() => refreshCore()}
+              onNotify={notify}
+            />
+          )}
+          {section === "nodes" && (
+            <NodesView
+              nodes={nodes}
+              onOpenMobileRail={() => setMobileRailOpen(true)}
+              onRefresh={() => refreshCore()}
+              onNotify={notify}
+            />
+          )}
+          {section === "brain" && (
+            <BrainVaultView
+              spaces={spaces}
+              defaultSpaceId={activeSpaceId || defaultSpaceId}
+              onNotify={notify}
+            />
+          )}
+          {section === "settings" && (
+            <SettingsView
+              spaces={spaces}
+              defaultSpaceId={activeSpaceId || defaultSpaceId}
+              nodes={nodes}
+              threads={threads}
+              onNotify={notify}
+              onChannelsChanged={syncChannelMeta}
+              onSessionInvalidated={() => {
+                clearCsrfToken();
+                setAuthState("unauthenticated");
+              }}
+            />
+          )}
+        </Suspense>
+      </main>
+
+      <CmdKSwitcher
+        open={cmdKOpen}
+        streams={streams}
+        onClose={() => setCmdKOpen(false)}
+        onSelectFrontDesk={selectFrontDesk}
+        onSelectStream={selectStream}
+        onSelectSection={(sec) => {
+          setSection(sec);
+          setMobileRailOpen(false);
+        }}
+      />
+
+      <CreateSpaceModal
+        open={createSpaceOpen}
+        spaces={spaces}
+        nodes={nodes}
+        onClose={() => setCreateSpaceOpen(false)}
+        onCreated={(created) => handleSelectSpace(created.id)}
+        onNotify={notify}
+      />
+
+      <ToastStack
+        toasts={toasts}
+        onDismiss={(id) => setToasts((cur) => cur.filter((t) => t.id !== id))}
+      />
+    </div>
+  );
+}
+
+export default App;

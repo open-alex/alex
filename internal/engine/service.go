@@ -1,0 +1,1736 @@
+package engine
+
+import (
+	"context"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/obs"
+)
+
+const (
+	// OutboxTopicNodeStartRun is emitted transactionally when a Run is queued for a Node.
+	OutboxTopicNodeStartRun = "node.start_run"
+	// OutboxTopicGateResolved is emitted transactionally when a Gate reaches resolved.
+	OutboxTopicGateResolved = "gate.resolved"
+	// OutboxTopicMatterMilestone is emitted transactionally when a derived Matter reaches a milestone state.
+	OutboxTopicMatterMilestone = "matter.milestone"
+
+	defaultMaxRunCostUSD    = 5.0
+	defaultMaxMatterCostUSD = 25.0
+	defaultMaxDailyCostUSD  = 100.0
+)
+
+// DispatchStartRunPayload is the JSON body stored in OutboxTopicNodeStartRun.
+type DispatchStartRunPayload struct {
+	TenantID              string                   `json:"tenant_id"`
+	UserID                string                   `json:"user_id"`
+	MatterID              string                   `json:"matter_id,omitempty"`
+	StepID                string                   `json:"step_id,omitempty"`
+	ThreadID              string                   `json:"thread_id,omitempty"`
+	TurnID                string                   `json:"turn_id,omitempty"`
+	RunID                 string                   `json:"run_id"`
+	NodeID                string                   `json:"node_id"`
+	HarnessInstanceID     string                   `json:"harness_instance_id"`
+	Model                 string                   `json:"model,omitempty"`
+	ReasoningEffort       string                   `json:"reasoning_effort,omitempty"`
+	Prompt                string                   `json:"prompt"`
+	ContextPackJSON       []byte                   `json:"context_pack_json,omitempty"`
+	Workdir               string                   `json:"workdir,omitempty"`
+	RepoDir               string                   `json:"repo_dir,omitempty"`
+	SpaceSlug             string                   `json:"space_slug,omitempty"`
+	ProjectSlug           string                   `json:"project_slug,omitempty"`
+	RepoMounts            []domain.MountedRepoSpec `json:"repo_mounts,omitempty"`
+	RemoteRepos           []domain.RemoteRepoHint  `json:"remote_repos,omitempty"`
+	RepoAccessMode        domain.RepoAccessMode    `json:"repo_access_mode,omitempty"`
+	BaseRef               string                   `json:"base_ref,omitempty"`
+	ParkedSessionID       string                   `json:"parked_session_id,omitempty"`
+	ReadOnly              bool                     `json:"readonly,omitempty"`
+	Visibility            domain.Visibility        `json:"visibility,omitempty"`
+	StaticContextMarkdown string                   `json:"static_context_markdown,omitempty"`
+	Traceparent           string                   `json:"traceparent,omitempty"`
+}
+
+// RebaseOutcome carries the result of a Node-side deterministic AutoRebase.
+type RebaseOutcome struct {
+	Clean         bool     `json:"clean"`
+	HeadSHA       string   `json:"head_sha"`
+	ConflictFiles []string `json:"conflict_files,omitempty"`
+}
+
+// MergeBranchOutcome carries the verified result of a Node-side git merge (and optional push).
+type MergeBranchOutcome struct {
+	MergedSHA    string `json:"merged_sha"`
+	TargetBranch string `json:"target_branch"`
+	Pushed       bool   `json:"pushed"`
+}
+
+// SecretRef identifies an approved one-time Vault secret reference (never holds plaintext).
+type SecretRef struct {
+	SpaceID string
+	Name    string
+}
+
+// VerifyRepoAccessInput instructs an execution Node to probe Git or directory access for a binding.
+type VerifyRepoAccessInput struct {
+	MountMode        domain.RepoMountMode
+	VCSType          string // "" (auto-detect for attached) | git | directory
+	RemoteURL        string
+	NormalizedRemote string
+	LocalPath        string
+	AccessMode       domain.RepoAccessMode
+	TimeoutSeconds   int
+	TenantID         string
+	SpaceSlug        string
+	RepoSlug         string
+}
+
+// VerifyRepoAccessOutcome captures the structured probe returned by a Node inside CommandAck.result_json.
+type VerifyRepoAccessOutcome struct {
+	OK                    bool                    `json:"ok"`
+	VerifyStatus          domain.RepoVerifyStatus `json:"verify_status"`
+	VCSType               string                  `json:"vcs_type,omitempty"`
+	DetectedRemoteURL     string                  `json:"detected_remote_url,omitempty"`
+	CanonicalPath         string                  `json:"canonical_path,omitempty"`
+	Shareable             bool                    `json:"shareable,omitempty"`
+	ResolvedDefaultBranch string                  `json:"resolved_default_branch,omitempty"`
+	NormalizedOrigin      string                  `json:"normalized_origin,omitempty"`
+	ErrorCode             string                  `json:"error_code,omitempty"`
+	Message               string                  `json:"message,omitempty"`
+}
+
+// CleanupWorkspaceInput requests cleanup of a Node-managed bare mirror or run workspace directory.
+type CleanupWorkspaceInput struct {
+	Kind             string
+	TargetRelPath    string
+	AttachedRepoPath string
+}
+
+// CleanupWorkspaceOutcome reports what the Node removed or pruned.
+type CleanupWorkspaceOutcome struct {
+	OK      bool   `json:"ok"`
+	Removed bool   `json:"removed"`
+	Pruned  bool   `json:"pruned"`
+	Message string `json:"message,omitempty"`
+}
+
+// NodeCommander is the narrow transport port Engine uses to send synchronous control commands to a Node.
+type NodeCommander interface {
+	CancelRun(ctx context.Context, nodeID, runID, subtaskID string) error
+	ResolvePermission(ctx context.Context, nodeID, runID, requestID, chosenOption, note string) error
+	RollbackCheckpoint(ctx context.Context, nodeID, runID, matterID, worktreeDir, checkpointRef string) error
+	RebaseWorktree(ctx context.Context, nodeID, matterID, worktreeDir, targetRef string, abortOnConflict bool) (RebaseOutcome, error)
+	MergeWorktree(ctx context.Context, nodeID, matterID, repoDir, worktreeDir, targetRef, expectedHeadSHA string, push bool) (MergeBranchOutcome, error)
+	VerifyRepoAccess(ctx context.Context, nodeID string, req VerifyRepoAccessInput) (VerifyRepoAccessOutcome, error)
+	CleanupWorkspace(ctx context.Context, nodeID string, req CleanupWorkspaceInput) (CleanupWorkspaceOutcome, error)
+}
+
+// HTMLPublishFunc renders Markdown and writes an immutable page under /p/{id}, returning its path.
+type HTMLPublishFunc func(ctx context.Context, title, markdownBody string) (string, error)
+
+// Service coordinates Matters, Steps, Runs, Gates, Budget Guardrails, persistent MergeQueue, and Scheduling.
+type Service struct {
+	store                domain.Store
+	metrics              *obs.Metrics
+	now                  func() time.Time
+	budgetMu             sync.RWMutex // guards budgetLimits
+	budgetLimits         BudgetLimits
+	defaultFallbacks     []string
+	commander            NodeCommander
+	onGateOpened         func(domain.Gate)
+	onTurnCreated        func(tenantID string, turn domain.Turn, run domain.Run, linkedMatter *domain.Matter, mergedCount int)
+	onThreadInboxUpdated func(tenantID, threadID string, queuedCount int)
+	onMatterMilestone    func(payload MatterMilestonePayload, turn domain.Turn)
+	publishHTML          HTMLPublishFunc
+	brain                domain.BrainStore
+	secretStore          domain.SecretStore
+	artifactStore        ArtifactBlobStore
+
+	triageMu         sync.RWMutex // guards triageCfg, triageClassifier, triageGenerator
+	triageCfg        domain.TriageConfig
+	triageClassifier TopicClassifier
+	triageGenerator  TriageTextGenerator
+
+	sag2Mu      sync.Mutex // guards sag2Index, sag2Scorer, sag2LLM, sag2JevCB, sag2LLMCB
+	sag2WriteMu sync.Mutex // serializes incremental SAG2 upserts against full atomic rebuilds
+	sag2Index   domain.SAG2Index
+	sag2Scorer  EvidenceScorer
+	sag2LLM     KnowledgeLLMHelper
+	sag2JevCB   sag2CircuitBreaker
+	sag2LLMCB   sag2CircuitBreaker
+
+	secretMu        sync.Mutex // guards approvedSecrets
+	approvedSecrets map[string][]SecretRef
+}
+
+// NewService constructs a core Engine service.
+func NewService(store domain.Store, metrics *obs.Metrics) *Service {
+	if metrics == nil {
+		metrics = obs.NewMetrics()
+	}
+	return &Service{
+		store:           store,
+		metrics:         metrics,
+		now:             func() time.Time { return time.Now().UTC() },
+		approvedSecrets: make(map[string][]SecretRef),
+		budgetLimits: BudgetLimits{
+			MaxRunCostUSD:    defaultMaxRunCostUSD,
+			MaxMatterCostUSD: defaultMaxMatterCostUSD,
+			MaxDailyCostUSD:  defaultMaxDailyCostUSD,
+		},
+		defaultFallbacks: []string{"claude-code", "codex", "agy"},
+	}
+}
+
+// ConsumeApprovedSecrets atomically drains all one-time owner-approved Vault secret references
+// queued for the next Run dispatched on (tenantID, matterID).
+func (s *Service) ConsumeApprovedSecrets(tenantID, matterID string) []SecretRef {
+	if tenantID == "" || matterID == "" {
+		return nil
+	}
+	key := tenantID + "|" + matterID
+	s.secretMu.Lock()
+	refs := s.approvedSecrets[key]
+	delete(s.approvedSecrets, key)
+	s.secretMu.Unlock()
+	return refs
+}
+
+func (s *Service) recordApprovedSecret(tenantID, matterID string, ref SecretRef) {
+	if tenantID == "" || matterID == "" || ref.Name == "" {
+		return
+	}
+	key := tenantID + "|" + matterID
+	s.secretMu.Lock()
+	if s.approvedSecrets == nil {
+		s.approvedSecrets = make(map[string][]SecretRef)
+	}
+	s.approvedSecrets[key] = append(s.approvedSecrets[key], ref)
+	s.secretMu.Unlock()
+}
+
+// WithBudgetLimits overrides the 3-tier cost hard caps.
+func (s *Service) WithBudgetLimits(limits BudgetLimits) *Service {
+	s.SetBudgetLimits(limits)
+	return s
+}
+
+// BudgetLimits returns the active 3-tier cost hard caps safely under read lock.
+func (s *Service) BudgetLimits() BudgetLimits {
+	s.budgetMu.RLock()
+	defer s.budgetMu.RUnlock()
+	return s.budgetLimits
+}
+
+// SetBudgetLimits updates the active 3-tier cost hard caps safely at runtime.
+func (s *Service) SetBudgetLimits(limits BudgetLimits) {
+	s.budgetMu.Lock()
+	s.budgetLimits = limits
+	s.budgetMu.Unlock()
+}
+
+// SetCommander binds the live Hub -> Node command transport (implemented by server.NodeHub).
+func (s *Service) SetCommander(cmd NodeCommander) {
+	s.commander = cmd
+}
+
+// SetGateOpenedHook registers a best-effort observer invoked whenever Engine opens a Gate.
+func (s *Service) SetGateOpenedHook(fn func(domain.Gate)) {
+	s.onGateOpened = fn
+}
+
+// SetTurnCreatedHook registers a best-effort observer invoked whenever a Turn Run is created
+// (including automatic drains from the per-thread inbox queue).
+func (s *Service) SetTurnCreatedHook(fn func(tenantID string, turn domain.Turn, run domain.Run, linkedMatter *domain.Matter, mergedCount int)) {
+	s.onTurnCreated = fn
+}
+
+// SetThreadInboxHook registers a best-effort observer invoked when a Thread's queued inbox count changes.
+func (s *Service) SetThreadInboxHook(fn func(tenantID, threadID string, queuedCount int)) {
+	s.onThreadInboxUpdated = fn
+}
+
+// SetMatterMilestoneHook registers a best-effort observer invoked after a derived Matter milestone
+// receipt Turn is appended to its origin Thread.
+func (s *Service) SetMatterMilestoneHook(fn func(payload MatterMilestonePayload, turn domain.Turn)) {
+	s.onMatterMilestone = fn
+}
+
+// SetHTMLPublisher binds the built-in HTML renderer used when Design Mode gates select publish_html.
+func (s *Service) SetHTMLPublisher(fn HTMLPublishFunc) {
+	s.publishHTML = fn
+}
+
+// SetBrainStore attaches the Brain Markdown store so AgentProfiles can load/save soul.md and MEMORY.md.
+func (s *Service) SetBrainStore(brain domain.BrainStore) {
+	s.brain = brain
+}
+
+// CreateMatterInput holds user parameters to open a Matter.
+type CreateMatterInput struct {
+	SpaceID        string
+	ProjectID      string
+	ParentMatterID string
+	RepoIDs        []string
+	Title          string
+	Kind           domain.MatterKind
+	Mode           domain.MatterMode
+	Intent         string
+	SourceChannel  string
+	SourceActor    string
+	SourceRef      string
+	MaxBudgetUSD   float64
+}
+
+// CreateMatter persists a new Matter and appends its intake Event in one transaction.
+func (s *Service) CreateMatter(ctx context.Context, scope domain.AuthScope, in CreateMatterInput) (domain.Matter, error) {
+	if in.Title == "" {
+		return domain.Matter{}, fmt.Errorf("title required: %w", domain.ErrInvalidInput)
+	}
+	if in.SpaceID == "" {
+		in.SpaceID = domain.DefaultSpaceID
+	}
+	if in.Kind == "" {
+		in.Kind = domain.MatterKindGeneral
+	}
+	if in.Mode == "" {
+		in.Mode = domain.MatterModeAuto
+	}
+	if in.SourceChannel == "" {
+		in.SourceChannel = "web"
+	}
+	parentMatterID := strings.TrimSpace(in.ParentMatterID)
+	if err := s.checkDelegationDepth(ctx, scope, in.SpaceID, parentMatterID); err != nil {
+		return domain.Matter{}, err
+	}
+	now := s.now()
+	thread := domain.Thread{
+		ID:            domain.NewID(),
+		TenantID:      scope.TenantID,
+		SpaceID:       in.SpaceID,
+		ProjectID:     strings.TrimSpace(in.ProjectID),
+		RepoIDs:       dedupNonEmpty(in.RepoIDs),
+		OwnerUserID:   scope.UserID,
+		Kind:          domain.ThreadKindMatter,
+		State:         domain.ThreadStateOpen,
+		Title:         in.Title,
+		TitleLocked:   true,
+		SourceChannel: in.SourceChannel,
+		SourceActor:   in.SourceActor,
+		CreatedAt:     now,
+		UpdatedAt:     now,
+	}
+	m := domain.Matter{
+		ID:             domain.NewID(),
+		TenantID:       scope.TenantID,
+		SpaceID:        in.SpaceID,
+		ProjectID:      strings.TrimSpace(in.ProjectID),
+		ParentMatterID: parentMatterID,
+		ThreadID:       thread.ID,
+		OwnerUserID:    scope.UserID,
+		Kind:           in.Kind,
+		Mode:           in.Mode,
+		State:          domain.MatterStateIntake,
+		Title:          in.Title,
+		SourceChannel:  in.SourceChannel,
+		SourceActor:    in.SourceActor,
+		SourceRef:      in.SourceRef,
+		ContextPack: domain.ContextPack{
+			Version: 1,
+			Intent:  in.Intent,
+		},
+		MaxBudgetUSD: in.MaxBudgetUSD,
+		CreatedAt:    now,
+		UpdatedAt:    now,
+	}
+	corr := obs.GetCorrelation(ctx)
+	err := s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
+		if err := tx.Threads().CreateThread(ctx, scope, thread); err != nil {
+			return err
+		}
+		if err := tx.Matters().CreateMatter(ctx, scope, m); err != nil {
+			return err
+		}
+		return tx.Events().AppendEvent(ctx, scope, domain.Event{
+			SpaceID:    m.SpaceID,
+			Visibility: domain.VisibilitySpace,
+			Source:     "engine",
+			Identity:   domain.IdentityOwner,
+			Kind:       "matter.created",
+			ThreadID:   thread.ID,
+			MatterID:   m.ID,
+			TraceID:    corr.TraceID,
+			Summary:    "Created matter: " + m.Title,
+			OccurredAt: now,
+		})
+	})
+	if err != nil {
+		return domain.Matter{}, fmt.Errorf("engine.create_matter: %w", err)
+	}
+	return m, nil
+}
+
+// DispatchRunInput describes a Step + Run to schedule and dispatch to a Node.
+type DispatchRunInput struct {
+	StepName          string
+	HarnessInstanceID string
+	Model             string
+	ReasoningEffort   string
+	Prompt            string
+	Workdir           string
+	RepoDir           string
+	RepoIDs           []string
+	RepoAccessMode    domain.RepoAccessMode
+	BaseRef           string
+	ReadOnly          bool
+	ParkedSessionID   string
+	FallbackHarnesses []string
+	ExplicitNodeID    string
+	PreferredNodeID   string
+	Selector          domain.NodeSelector
+}
+
+// DispatchRun runs the budget guardrail and two-phase scheduler, records a Decision Audit event,
+// and atomically creates Step + Run + Event + OutboxTask inside a single DB transaction.
+func (s *Service) DispatchRun(ctx context.Context, scope domain.AuthScope, matterID string, in DispatchRunInput) (domain.Run, ScheduleResult, error) {
+	if in.StepName == "" || in.Prompt == "" {
+		return domain.Run{}, ScheduleResult{}, fmt.Errorf("step_name and prompt required: %w", domain.ErrInvalidInput)
+	}
+	if err := domain.ValidateModelName(in.Model); err != nil {
+		return domain.Run{}, ScheduleResult{}, fmt.Errorf("invalid model: %w", err)
+	}
+	if err := domain.ValidateReasoningEffort(in.ReasoningEffort); err != nil {
+		return domain.Run{}, ScheduleResult{}, fmt.Errorf("invalid reasoning_effort: %w", err)
+	}
+	if in.HarnessInstanceID == "" {
+		in.HarnessInstanceID = "mock"
+	}
+	matter, err := s.store.Matters().GetMatter(ctx, scope, matterID)
+	if err != nil {
+		return domain.Run{}, ScheduleResult{}, fmt.Errorf("engine.dispatch_run.get_matter: %w", err)
+	}
+	if matter.State == domain.MatterStateDone || matter.State == domain.MatterStateCanceled {
+		return domain.Run{}, ScheduleResult{}, fmt.Errorf("matter %s is %s; reopen before dispatching a step: %w", matter.ID, matter.State, domain.ErrInvalidTransition)
+	}
+
+	now := s.now()
+	dailySpent, err := s.store.Runs().SumSpentSince(ctx, scope, utcDayStart(now))
+	if err != nil {
+		return domain.Run{}, ScheduleResult{}, fmt.Errorf("engine.dispatch_run.daily_spent: %w", err)
+	}
+	if budgetErr := CheckBudget(matter, 0, dailySpent, s.BudgetLimits()); budgetErr != nil {
+		s.metrics.LoopCapHits.WithLabelValues("budget_precheck").Inc()
+		if _, gErr := s.openBudgetGate(ctx, scope, matter, domain.Step{}, domain.Run{}, budgetErr.Error()); gErr != nil {
+			obs.Logger(ctx).Warn("open pre-dispatch budget gate failed", "matter_id", matter.ID, "err", gErr)
+		}
+		return domain.Run{}, ScheduleResult{}, fmt.Errorf("engine.dispatch_run.budget: %w", budgetErr)
+	}
+
+	nodes, err := s.store.Nodes().ListNodes(ctx, scope)
+	if err != nil {
+		return domain.Run{}, ScheduleResult{}, fmt.Errorf("engine.dispatch_run.list_nodes: %w", err)
+	}
+	health, err := s.store.Nodes().ListHarnessHealth(ctx, scope)
+	if err != nil {
+		return domain.Run{}, ScheduleResult{}, fmt.Errorf("engine.dispatch_run.list_health: %w", err)
+	}
+
+	// Hard invariant #4: never inject follow-up instructions while a Run on this Matter is awaiting human approval.
+	if existingRuns, listErr := s.store.Runs().ListRunsByMatter(ctx, scope, matter.ID); listErr == nil {
+		for _, r := range existingRuns {
+			if err := domain.CanInjectRunMessage(r.State); errors.Is(err, domain.ErrAwaitingApproval) {
+				return domain.Run{}, ScheduleResult{}, fmt.Errorf("run %s is %s: %w", r.ID, r.State, err)
+			}
+		}
+	}
+
+	topoPlan, topoErr := s.prepareTopologySchedule(ctx, scope, nodes, topologyScheduleInput{
+		SpaceID:           matter.SpaceID,
+		ProjectID:         matter.ProjectID,
+		RepoIDs:           in.RepoIDs,
+		RepoAccessMode:    in.RepoAccessMode,
+		ReadOnly:          in.ReadOnly,
+		HasLegacyRepoDir:  in.RepoDir != "",
+		HarnessInstanceID: in.HarnessInstanceID,
+		Selector:          in.Selector,
+		ExplicitNodeID:    in.ExplicitNodeID,
+		PreferredNodeID:   in.PreferredNodeID,
+		Now:               now,
+	})
+	if topoErr != nil {
+		return domain.Run{}, ScheduleResult{}, topoErr
+	}
+	schedRes, schedErr := PickNode(nodes, health, topoPlan.req)
+	auditPayload, marshalErr := json.Marshal(schedRes)
+	if marshalErr != nil {
+		return domain.Run{}, schedRes, fmt.Errorf("engine.dispatch_run.marshal_audit: %w", marshalErr)
+	}
+	corr := obs.GetCorrelation(ctx)
+	if schedErr != nil {
+		// Record scheduler failure decision so alex inspect explains why dispatch failed.
+		if auditErr := s.store.Events().AppendEvent(ctx, scope, domain.Event{
+			SpaceID:     matter.SpaceID,
+			Visibility:  domain.VisibilityPrivate,
+			Source:      "scheduler",
+			Identity:    domain.IdentitySystem,
+			Kind:        "decision.scheduler.rejected",
+			MatterID:    matter.ID,
+			TraceID:     corr.TraceID,
+			Summary:     "Scheduler found no eligible node: " + schedErr.Error(),
+			PayloadJSON: auditPayload,
+			OccurredAt:  now,
+		}); auditErr != nil {
+			obs.Logger(ctx).Warn("failed to append scheduler rejection audit", "err", auditErr)
+		}
+		return domain.Run{}, schedRes, fmt.Errorf("engine.dispatch_run.pick_node: %w", schedErr)
+	}
+	s.markCircuitHalfOpenIfExpired(ctx, scope, health, schedRes.Chosen.ID, in.HarnessInstanceID, now)
+
+	packJSON, err := json.Marshal(matter.ContextPack)
+	if err != nil {
+		return domain.Run{}, schedRes, fmt.Errorf("engine.dispatch_run.marshal_pack: %w", err)
+	}
+	effectivePrompt := BuildRunPrompt(matter.ContextPack, in.Prompt)
+
+	step := domain.Step{
+		ID:                domain.NewID(),
+		TenantID:          scope.TenantID,
+		MatterID:          matter.ID,
+		Name:              in.StepName,
+		State:             domain.StepStateReady,
+		CapabilityProfile: in.HarnessInstanceID,
+		Model:             in.Model,
+		ReasoningEffort:   in.ReasoningEffort,
+		Prompt:            in.Prompt,
+		Workdir:           in.Workdir,
+		RepoDir:           in.RepoDir,
+		RepoIDs:           topoPlan.repoIDs,
+		RepoAccessMode:    topoPlan.repoAccessMode,
+		BaseRef:           in.BaseRef,
+		ReadOnly:          in.ReadOnly,
+		NodeSelector:      in.Selector,
+		MaxHandoffs:       2,
+		MaxAutoFixRounds:  2,
+		CreatedAt:         now,
+		UpdatedAt:         now,
+	}
+	fallbacks := in.FallbackHarnesses
+	if fallbacks == nil && in.HarnessInstanceID != "mock" {
+		fallbacks = s.defaultFallbacksExcluding(in.HarnessInstanceID)
+	}
+	run := domain.Run{
+		ID:                domain.NewID(),
+		TenantID:          scope.TenantID,
+		MatterID:          matter.ID,
+		StepID:            step.ID,
+		NodeID:            schedRes.Chosen.ID,
+		HarnessInstanceID: in.HarnessInstanceID,
+		Model:             in.Model,
+		ReasoningEffort:   in.ReasoningEffort,
+		State:             domain.RunStateQueued,
+		ParkedSessionID:   in.ParkedSessionID,
+		Workdir:           in.Workdir,
+		RepoDir:           in.RepoDir,
+		BaseRef:           in.BaseRef,
+		ReadOnly:          in.ReadOnly,
+		FallbackHarnesses: fallbacks,
+		TraceID:           corr.TraceID,
+		Prompt:            in.Prompt,
+		CreatedAt:         now,
+		UpdatedAt:         now,
+	}
+	staticL0, finalPrompt := s.prepareMatterL0L3(ctx, scope, matter, run.HarnessInstanceID, run.NodeID, effectivePrompt, now)
+	repoMounts, remoteRepos := topoPlan.resolveRunMounts(run.NodeID, run.BaseRef)
+	outboxPayload, err := json.Marshal(DispatchStartRunPayload{
+		TenantID:              scope.TenantID,
+		UserID:                scope.UserID,
+		MatterID:              matter.ID,
+		StepID:                step.ID,
+		ThreadID:              matter.ThreadID,
+		RunID:                 run.ID,
+		NodeID:                run.NodeID,
+		HarnessInstanceID:     run.HarnessInstanceID,
+		Model:                 run.Model,
+		ReasoningEffort:       run.ReasoningEffort,
+		Prompt:                finalPrompt,
+		ContextPackJSON:       packJSON,
+		Workdir:               run.Workdir,
+		RepoDir:               run.RepoDir,
+		SpaceSlug:             topoPlan.spaceSlug,
+		ProjectSlug:           topoPlan.projectSlug,
+		RepoMounts:            repoMounts,
+		RemoteRepos:           remoteRepos,
+		RepoAccessMode:        topoPlan.repoAccessMode,
+		BaseRef:               run.BaseRef,
+		ParkedSessionID:       run.ParkedSessionID,
+		ReadOnly:              run.ReadOnly,
+		StaticContextMarkdown: staticL0,
+		Traceparent:           obs.InjectTraceparent(ctx),
+	})
+	if err != nil {
+		return domain.Run{}, schedRes, fmt.Errorf("engine.dispatch_run.marshal_outbox: %w", err)
+	}
+
+	err = s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
+		switch matter.State {
+		case domain.MatterStateIntake, domain.MatterStateWaitingHuman, domain.MatterStateVerifying:
+			if err := tx.Matters().TransitionMatterState(ctx, scope, matter.ID, matter.State, domain.MatterStateActive, now); err != nil {
+				return err
+			}
+		case domain.MatterStateActive, domain.MatterStateWaitingExternal, domain.MatterStateDone, domain.MatterStateCanceled:
+		}
+		if err := tx.Runs().CreateStep(ctx, scope, step); err != nil {
+			return err
+		}
+		if err := tx.Runs().TransitionStepState(ctx, scope, step.ID, domain.StepStateReady, domain.StepStateRunning, now); err != nil {
+			return err
+		}
+		if err := tx.Runs().CreateRun(ctx, scope, run); err != nil {
+			return err
+		}
+		if err := tx.Events().AppendEvent(ctx, scope, domain.Event{
+			SpaceID:     matter.SpaceID,
+			Visibility:  domain.VisibilityPrivate,
+			Source:      "scheduler",
+			Identity:    domain.IdentitySystem,
+			Kind:        "decision.scheduler.picked",
+			MatterID:    matter.ID,
+			StepID:      step.ID,
+			RunID:       run.ID,
+			NodeID:      run.NodeID,
+			TraceID:     corr.TraceID,
+			Summary:     fmt.Sprintf("Scheduled run onto node %s (%s)", schedRes.Chosen.ID, schedRes.Chosen.Name),
+			PayloadJSON: auditPayload,
+			OccurredAt:  now,
+		}); err != nil {
+			return err
+		}
+		return tx.Outbox().EnqueueOutbox(ctx, scope, domain.OutboxTask{
+			ID:             domain.NewID(),
+			Topic:          OutboxTopicNodeStartRun,
+			PayloadJSON:    outboxPayload,
+			IdempotencyKey: "start_run:" + run.ID,
+			TraceID:        corr.TraceID,
+			RunAt:          now,
+			MaxAttempts:    5,
+		})
+	})
+	if err != nil {
+		return domain.Run{}, schedRes, fmt.Errorf("engine.dispatch_run.tx: %w", err)
+	}
+	return run, schedRes, nil
+}
+
+// CancelRun transitions an active Run to cancelling and sends a CancelRun command to its Node.
+func (s *Service) CancelRun(ctx context.Context, scope domain.AuthScope, runID string) (domain.Run, error) {
+	run, err := s.store.Runs().GetRun(ctx, scope, runID)
+	if err != nil {
+		return domain.Run{}, fmt.Errorf("engine.cancel_run(%s): %w", runID, err)
+	}
+	if !domain.IsActiveRunState(run.State) {
+		return run, fmt.Errorf("run %s is not active (state=%s): %w", runID, run.State, domain.ErrConflict)
+	}
+	now := s.now()
+	if run.State == domain.RunStateQueued {
+		if err := s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
+			if err := tx.Runs().TransitionRunState(ctx, scope, run.ID, run.State, domain.RunStateCanceled, domain.RunPatch{
+				Summary:    "Canceled before execution started",
+				FinishedAt: &now,
+				UpdatedAt:  now,
+			}); err != nil {
+				return err
+			}
+			if _, revErr := tx.Auth().RevokeAccessTokenByRunID(ctx, scope, run.ID, now); revErr != nil {
+				return revErr
+			}
+			if run.IsTurnRun() {
+				if tErr := tx.Threads().CompleteTurn(ctx, scope, run.TurnID, domain.TurnStatusCanceled, "", now); tErr != nil && !errors.Is(tErr, domain.ErrNotFound) {
+					return tErr
+				}
+			} else if run.StepID != "" {
+				if st, sErr := tx.Runs().GetStep(ctx, scope, run.StepID); sErr == nil && (st.State == domain.StepStatePending || st.State == domain.StepStateReady || st.State == domain.StepStateRunning) {
+					if tErr := tx.Runs().TransitionStepState(ctx, scope, st.ID, st.State, domain.StepStateCanceled, now); tErr != nil {
+						return tErr
+					}
+				}
+			}
+			if err := EnqueueRunTerminalTx(ctx, tx, scope, run.ID, nil, run.TraceID, now); err != nil {
+				return err
+			}
+			return tx.Events().AppendEvent(ctx, scope, domain.Event{
+				SpaceID:    domain.DefaultSpaceID,
+				Visibility: domain.VisibilityPrivate,
+				Source:     "engine",
+				Identity:   domain.IdentityOwner,
+				Kind:       "run.canceled",
+				ThreadID:   run.ThreadID,
+				MatterID:   run.MatterID,
+				StepID:     run.StepID,
+				RunID:      run.ID,
+				NodeID:     run.NodeID,
+				TraceID:    obs.GetCorrelation(ctx).TraceID,
+				Summary:    "Canceled queued run " + run.ID,
+				OccurredAt: now,
+			})
+		}); err != nil {
+			return domain.Run{}, fmt.Errorf("engine.cancel_run.tx(%s): %w", runID, err)
+		}
+		return s.store.Runs().GetRun(ctx, scope, runID)
+	}
+	if err := s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
+		if run.State != domain.RunStateCancelling {
+			if err := tx.Runs().TransitionRunState(ctx, scope, run.ID, run.State, domain.RunStateCancelling, domain.RunPatch{
+				Summary:   "Cancellation requested",
+				UpdatedAt: now,
+			}); err != nil {
+				return err
+			}
+			if err := tx.Events().AppendEvent(ctx, scope, domain.Event{
+				SpaceID:    domain.DefaultSpaceID,
+				Visibility: domain.VisibilityPrivate,
+				Source:     "engine",
+				Identity:   domain.IdentityOwner,
+				Kind:       "run.cancel_requested",
+				ThreadID:   run.ThreadID,
+				MatterID:   run.MatterID,
+				StepID:     run.StepID,
+				RunID:      run.ID,
+				NodeID:     run.NodeID,
+				TraceID:    obs.GetCorrelation(ctx).TraceID,
+				Summary:    "Cancellation requested for run " + run.ID,
+				OccurredAt: now,
+			}); err != nil {
+				return err
+			}
+		}
+		return EnqueueNodeCancelRunTx(ctx, tx, scope, run.NodeID, run.ID, "", run.TraceID, now)
+	}); err != nil {
+		return domain.Run{}, fmt.Errorf("engine.cancel_run.tx(%s): %w", runID, err)
+	}
+	return s.store.Runs().GetRun(ctx, scope, runID)
+}
+
+// RollbackRunCheckpoint asks the Run's Node to restore its isolated worktree to checkpointRef.
+func (s *Service) RollbackRunCheckpoint(ctx context.Context, scope domain.AuthScope, runID, checkpointRef string) (domain.Run, string, error) {
+	if s.commander == nil {
+		return domain.Run{}, "", fmt.Errorf("node commander not attached: %w", domain.ErrNodeNotOnline)
+	}
+	run, err := s.store.Runs().GetRun(ctx, scope, runID)
+	if err != nil {
+		return domain.Run{}, "", fmt.Errorf("engine.rollback(%s): %w", runID, err)
+	}
+	if run.WorktreePath == "" {
+		return domain.Run{}, "", fmt.Errorf("run %s has no isolated worktree: %w", runID, domain.ErrInvalidInput)
+	}
+	if checkpointRef == "" {
+		checkpointRef = run.LastCheckpointRef
+	}
+	if !strings.HasPrefix(checkpointRef, "refs/alex/checkpoints/") {
+		return domain.Run{}, "", fmt.Errorf("valid refs/alex/checkpoints/ ref required: %w", domain.ErrInvalidInput)
+	}
+	if err := s.commander.RollbackCheckpoint(ctx, run.NodeID, run.ID, run.MatterID, run.WorktreePath, checkpointRef); err != nil {
+		return domain.Run{}, "", fmt.Errorf("engine.rollback.node: %w", err)
+	}
+	now := s.now()
+	if err := s.store.Events().AppendEvent(ctx, scope, domain.Event{
+		SpaceID:    domain.DefaultSpaceID,
+		Visibility: domain.VisibilityPrivate,
+		Source:     "engine",
+		Identity:   domain.IdentityOwner,
+		Kind:       "worktree.rolled_back",
+		MatterID:   run.MatterID,
+		StepID:     run.StepID,
+		RunID:      run.ID,
+		NodeID:     run.NodeID,
+		TraceID:    obs.GetCorrelation(ctx).TraceID,
+		Summary:    "Rolled back worktree to " + checkpointRef,
+		OccurredAt: now,
+	}); err != nil {
+		obs.Logger(ctx).Warn("append rollback audit event failed", "run_id", run.ID, "err", err)
+	}
+	return run, checkpointRef, nil
+}
+
+// CheckActiveRunBudget enforces 3-tier cost hard caps during live Run execution and cancels
+// the Run with an urgent Gate if any limit is breached.
+func (s *Service) CheckActiveRunBudget(ctx context.Context, scope domain.AuthScope, run domain.Run) error {
+	var matter domain.Matter
+	if run.MatterID != "" {
+		var err error
+		matter, err = s.store.Matters().GetMatter(ctx, scope, run.MatterID)
+		if err != nil {
+			return err
+		}
+	}
+	now := s.now()
+	dailySpent, err := s.store.Runs().SumSpentSince(ctx, scope, utcDayStart(now))
+	if err != nil {
+		return err
+	}
+	// Run cost has already been accumulated into matter.SpentUSD and dailySpent by the caller;
+	// check incremental delta 0 against Matter/Daily caps plus run.CostUSD against per-Run cap.
+	budgetErr := CheckBudget(domain.Matter{
+		MaxBudgetUSD: matter.MaxBudgetUSD,
+		SpentUSD:     matter.SpentUSD - run.CostUSD,
+	}, run.CostUSD, dailySpent-run.CostUSD, s.BudgetLimits())
+	if budgetErr == nil {
+		return nil
+	}
+	s.metrics.LoopCapHits.WithLabelValues("budget_runtime").Inc()
+	var step domain.Step
+	if run.StepID != "" {
+		var stepErr error
+		step, stepErr = s.store.Runs().GetStep(ctx, scope, run.StepID)
+		if stepErr != nil {
+			obs.Logger(ctx).Warn("load step for budget gate failed", "step_id", run.StepID, "err", stepErr)
+		}
+	}
+	if _, gErr := s.openBudgetGate(ctx, scope, matter, step, run, budgetErr.Error()); gErr != nil && !errors.Is(gErr, domain.ErrConflict) {
+		obs.Logger(ctx).Warn("open runtime budget gate failed", "run_id", run.ID, "err", gErr)
+	}
+	if domain.IsActiveRunState(run.State) && run.State != domain.RunStateOutcomeUnknown {
+		if _, cErr := s.CancelRun(ctx, scope, run.ID); cErr != nil && !errors.Is(cErr, domain.ErrConflict) {
+			obs.Logger(ctx).Warn("cancel over-budget run failed", "run_id", run.ID, "err", cErr)
+		}
+	}
+	return budgetErr
+}
+
+// OnRunTerminal handles post-commit side effects when a Run reaches a terminal state:
+// circuit recovery (half_open -> healthy), deterministic ContextPack.Progress extraction,
+// merge_resolve continuation/cleanup, Step DAG auto-advancement, and quota handoff.
+func (s *Service) OnRunTerminal(ctx context.Context, scope domain.AuthScope, run domain.Run, changedFiles []string) {
+	if run.IsTurnRun() {
+		s.handleTurnRunTerminal(ctx, scope, run)
+		return
+	}
+	if run.State == domain.RunStateSucceeded {
+		s.recoverCircuitHealthy(ctx, scope, run.NodeID, run.HarnessInstanceID, s.now())
+		s.recordRunProgressFact(ctx, scope, run, changedFiles)
+		if st, err := s.store.Runs().GetStep(ctx, scope, run.StepID); err == nil && st.Name == "merge_resolve" {
+			s.handleMergeResolveTerminal(ctx, scope, run, true)
+			return
+		}
+		if _, err := s.AdvanceMatterDAG(ctx, scope, run.MatterID); err != nil {
+			obs.Logger(ctx).Warn("advance DAG after run succeeded failed", "matter_id", run.MatterID, "run_id", run.ID, "err", err)
+		}
+		return
+	}
+
+	isRateLimit := run.State == domain.RunStateFailedTransient && run.ErrorCode == "rate_limited"
+	if run.State != domain.RunStateFailedQuota && !isRateLimit {
+		if st, err := s.store.Runs().GetStep(ctx, scope, run.StepID); err == nil && st.Name == "merge_resolve" {
+			s.handleMergeResolveTerminal(ctx, scope, run, false)
+			return
+		}
+		if _, err := s.AdvanceMatterDAG(ctx, scope, run.MatterID); err != nil {
+			obs.Logger(ctx).Warn("advance DAG after run failure failed", "matter_id", run.MatterID, "run_id", run.ID, "err", err)
+		}
+		return
+	}
+	fallbacks := filterFallbacks(run.FallbackHarnesses, run.HarnessInstanceID)
+	cooldown := 15 * time.Minute
+	if isRateLimit {
+		cooldown = 2 * time.Minute
+	}
+	if len(fallbacks) == 0 {
+		// Caller explicitly opted out of fallback handoff: still trip circuit breaker and fail the Step.
+		now := s.now()
+		until := now.Add(cooldown)
+		cState := domain.CircuitStateQuotaExhausted
+		if isRateLimit {
+			cState = domain.CircuitStateRateLimited
+		}
+		if err := s.tripHarnessCircuit(ctx, scope, run.NodeID, run.HarnessInstanceID, cState, &until, run.ErrorMessage, now); err != nil {
+			obs.Logger(ctx).Warn("trip circuit without fallback failed", "run_id", run.ID, "err", err)
+		}
+		if st, err := s.store.Runs().GetStep(ctx, scope, run.StepID); err == nil && st.State == domain.StepStateRunning {
+			if tErr := s.store.Runs().TransitionStepState(ctx, scope, st.ID, domain.StepStateRunning, domain.StepStateFailed, now); tErr != nil {
+				obs.Logger(ctx).Warn("transition step failed after no-fallback quota error", "step_id", st.ID, "err", tErr)
+			}
+		}
+		if _, err := s.AdvanceMatterDAG(ctx, scope, run.MatterID); err != nil {
+			obs.Logger(ctx).Warn("advance DAG after no-fallback failure", "matter_id", run.MatterID, "err", err)
+		}
+		return
+	}
+	res, err := s.HandleQuotaHandoff(ctx, scope, run, fallbacks, cooldown)
+	if err != nil {
+		obs.Logger(ctx).Warn("automatic quota handoff escalated or failed",
+			"run_id", run.ID, "harness", run.HarnessInstanceID, "err", err)
+	}
+	if res.EscalatedGate != nil && s.onGateOpened != nil {
+		s.onGateOpened(*res.EscalatedGate)
+	}
+}
+
+func (s *Service) recordRunProgressFact(ctx context.Context, scope domain.AuthScope, run domain.Run, changedFiles []string) {
+	matter, err := s.store.Matters().GetMatter(ctx, scope, run.MatterID)
+	if err != nil {
+		return
+	}
+	stepName := run.StepID
+	if st, stErr := s.store.Runs().GetStep(ctx, scope, run.StepID); stErr == nil && st.Name != "" {
+		stepName = st.Name
+	}
+	pack := matter.ContextPack
+	entry := fmt.Sprintf("step %s (%s): %s", stepName, run.HarnessInstanceID, strings.TrimSpace(run.Summary))
+	entry = truncateRunes(entry, 180)
+	if !slices.Contains(pack.Progress.Completed, entry) {
+		pack.Progress.Completed = append(pack.Progress.Completed, entry)
+	}
+	for _, f := range changedFiles {
+		if f != "" && !slices.Contains(pack.Progress.ChangedFiles, f) {
+			pack.Progress.ChangedFiles = append(pack.Progress.ChangedFiles, f)
+		}
+	}
+	pack.Version++
+	if err := s.store.Matters().UpdateContextPack(ctx, scope, matter.ID, pack, s.now()); err != nil {
+		obs.Logger(ctx).Warn("update context pack progress failed", "matter_id", matter.ID, "run_id", run.ID, "err", err)
+	}
+}
+
+func truncateRunes(s string, maxRunes int) string {
+	s = strings.ToValidUTF8(s, "\uFFFD")
+	if utf8.RuneCountInString(s) <= maxRunes {
+		return s
+	}
+	var b strings.Builder
+	n := 0
+	for _, r := range s {
+		if n >= maxRunes {
+			break
+		}
+		b.WriteRune(r)
+		n++
+	}
+	b.WriteString("...")
+	return b.String()
+}
+
+// IngestEvent records an external/internal Event with deterministic alert storm dedup_key folding.
+// Duplicate alerts sharing a dedup_key fold into the existing active Incident Matter instead of
+// spawning concurrent Agents.
+func (s *Service) IngestEvent(ctx context.Context, scope domain.AuthScope, ev domain.Event) (domain.Event, bool, error) {
+	now := s.now()
+	if ev.ID == "" {
+		ev.ID = domain.NewID()
+	}
+	if ev.SpaceID == "" {
+		ev.SpaceID = domain.DefaultSpaceID
+	}
+	if ev.OccurredAt.IsZero() {
+		ev.OccurredAt = now
+	}
+	if ev.TraceID == "" {
+		ev.TraceID = obs.GetCorrelation(ctx).TraceID
+	}
+
+	decision, matchedRule := s.EvaluateEventAdmission(ctx, scope, ev)
+	ev.Admission = decision.Admission
+
+	var folded bool
+	if ev.DedupKey != "" {
+		existing, found, err := s.store.Matters().FindActiveByDedupKey(ctx, scope, ev.DedupKey)
+		if err != nil {
+			return domain.Event{}, false, fmt.Errorf("engine.ingest_event.find_dedup: %w", err)
+		}
+		if found {
+			ev.MatterID = existing.ID
+			folded = true
+			s.metrics.AlertDedupMerged.Inc()
+		} else if decision.Admission == domain.EventAdmissionActionable && decision.Action == domain.EventRuleActionOpenMatter {
+			inc := domain.Matter{
+				ID:            domain.NewID(),
+				TenantID:      scope.TenantID,
+				SpaceID:       ev.SpaceID,
+				OwnerUserID:   scope.UserID,
+				Kind:          domain.MatterKindIncident,
+				Mode:          domain.MatterModeAuto,
+				State:         domain.MatterStateIntake,
+				Title:         ev.Summary,
+				SourceChannel: "alert",
+				SourceActor:   ev.Source,
+				SourceRef:     ev.DedupKey,
+				DedupKey:      ev.DedupKey,
+				ContextPack: domain.ContextPack{
+					Version: 1,
+					Intent:  "Investigate alert: " + ev.Summary,
+				},
+				CreatedAt: now,
+				UpdatedAt: now,
+			}
+			if err := s.store.Matters().CreateMatter(ctx, scope, inc); err != nil {
+				return domain.Event{}, false, fmt.Errorf("engine.ingest_event.create_incident: %w", err)
+			}
+			ev.MatterID = inc.ID
+			decision.TargetID = inc.ID
+		}
+	} else if decision.Admission == domain.EventAdmissionActionable && decision.Action == domain.EventRuleActionOpenMatter {
+		inc := domain.Matter{
+			ID:            domain.NewID(),
+			TenantID:      scope.TenantID,
+			SpaceID:       ev.SpaceID,
+			OwnerUserID:   scope.UserID,
+			Kind:          domain.MatterKindIncident,
+			Mode:          domain.MatterModeAuto,
+			State:         domain.MatterStateIntake,
+			Title:         ev.Summary,
+			SourceChannel: ev.Source,
+			SourceActor:   extractEventSender(ev),
+			ContextPack: domain.ContextPack{
+				Version: 1,
+				Intent:  "Investigate external event: " + ev.Summary,
+			},
+			CreatedAt: now,
+			UpdatedAt: now,
+		}
+		if err := s.store.Matters().CreateMatter(ctx, scope, inc); err != nil {
+			return domain.Event{}, false, fmt.Errorf("engine.ingest_event.create_event_matter: %w", err)
+		}
+		ev.MatterID = inc.ID
+		decision.TargetID = inc.ID
+	}
+
+	if !folded && decision.Admission == domain.EventAdmissionActionable && decision.Action == domain.EventRuleActionRouteThread {
+		if targetThreadID, rErr := s.routeActionableEventToThread(ctx, scope, ev, matchedRule); rErr != nil {
+			obs.Logger(ctx).Warn("route actionable event to thread failed", "event_id", ev.ID, "thread_id", targetThreadID, "err", rErr)
+		} else {
+			ev.ThreadID = targetThreadID
+			decision.TargetID = targetThreadID
+		}
+	}
+
+	decisionPayload, mErr := json.Marshal(decision)
+	if mErr != nil {
+		decisionPayload = []byte("{}")
+	}
+
+	if err := s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
+		if err := tx.Events().AppendEvent(ctx, scope, ev); err != nil {
+			return err
+		}
+		if err := tx.Events().AppendEvent(ctx, scope, domain.Event{
+			SpaceID:     ev.SpaceID,
+			Visibility:  domain.VisibilityPrivate,
+			Admission:   domain.EventAdmissionAmbient,
+			Source:      "reactor",
+			Identity:    domain.IdentitySystem,
+			Kind:        "decision.event.admission",
+			ThreadID:    ev.ThreadID,
+			MatterID:    ev.MatterID,
+			DedupKey:    ev.DedupKey,
+			TraceID:     ev.TraceID,
+			Summary:     fmt.Sprintf("Event %s (%s) classified as %s / %s (%s)", ev.Source, ev.Kind, decision.Admission, decision.Action, decision.Reason),
+			PayloadJSON: decisionPayload,
+			OccurredAt:  now,
+		}); err != nil {
+			return err
+		}
+		if folded {
+			return tx.Events().AppendEvent(ctx, scope, domain.Event{
+				SpaceID:    ev.SpaceID,
+				Visibility: domain.VisibilityPrivate,
+				Admission:  domain.EventAdmissionAmbient,
+				Source:     "reactor",
+				Identity:   domain.IdentitySystem,
+				Kind:       "decision.alert.folded",
+				MatterID:   ev.MatterID,
+				DedupKey:   ev.DedupKey,
+				TraceID:    ev.TraceID,
+				Summary:    fmt.Sprintf("Folded duplicate event (%s) into active matter %s", ev.DedupKey, ev.MatterID),
+				OccurredAt: now,
+			})
+		}
+		return nil
+	}); err != nil {
+		return domain.Event{}, false, fmt.Errorf("engine.ingest_event.tx: %w", err)
+	}
+	return ev, folded, nil
+}
+
+// OpenStallGate escalates a stalled active Run into an idempotent urgent Gate.
+func (s *Service) OpenStallGate(ctx context.Context, scope domain.AuthScope, run domain.Run, idleFor time.Duration) (domain.Gate, error) {
+	return s.OpenWatchdogGate(
+		ctx,
+		scope,
+		run,
+		"stall",
+		fmt.Sprintf("Run %s on node %s (%s) emitted no progress for %s.", run.ID, run.NodeID, run.HarnessInstanceID, idleFor.Round(time.Second)),
+	)
+}
+
+// OpenWatchdogGate escalates any deterministic Watchdog trip (stall, consecutive tool failures,
+// or repeated command loop) into an idempotent urgent Gate for either a Matter Run or a Thread Run.
+func (s *Service) OpenWatchdogGate(ctx context.Context, scope domain.AuthScope, run domain.Run, tripCode, summary string) (domain.Gate, error) {
+	spaceID := domain.DefaultSpaceID
+	titleTarget := "conversation"
+	var matter domain.Matter
+	if run.MatterID != "" {
+		m, err := s.store.Matters().GetMatter(ctx, scope, run.MatterID)
+		if err != nil {
+			return domain.Gate{}, err
+		}
+		matter = m
+		spaceID = m.SpaceID
+		titleTarget = m.Title
+	}
+	now := s.now()
+	if tripCode == "" {
+		tripCode = "stall"
+	}
+	g := domain.Gate{
+		ID:             domain.NewID(),
+		TenantID:       scope.TenantID,
+		SpaceID:        spaceID,
+		ThreadID:       run.ThreadID,
+		MatterID:       run.MatterID,
+		StepID:         run.StepID,
+		RunID:          run.ID,
+		OwnerUserID:    scope.UserID,
+		Kind:           domain.GateKindHumanQuestion,
+		Priority:       domain.GatePriorityUrgent,
+		State:          domain.GateStateOpen,
+		Title:          fmt.Sprintf("Watchdog (%s): %s", tripCode, titleTarget),
+		Summary:        summary,
+		IdempotencyKey: fmt.Sprintf("watchdog:%s:%s", tripCode, run.ID),
+		Options: []domain.GateOption{
+			{ID: "continue", Label: "Keep Waiting"},
+			{ID: "abort", Label: "Cancel Matter", Style: "danger"},
+		},
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+	err := s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
+		if err := tx.Gates().CreateGate(ctx, scope, g); err != nil {
+			return err
+		}
+		if matter.ID != "" && matter.State == domain.MatterStateActive {
+			if err := tx.Matters().TransitionMatterState(ctx, scope, matter.ID, domain.MatterStateActive, domain.MatterStateWaitingHuman, now); err != nil {
+				return err
+			}
+			if err := enqueueMatterMilestoneTx(ctx, tx, scope, matter, domain.MatterStateActive, domain.MatterStateWaitingHuman, summary, now); err != nil {
+				return err
+			}
+		}
+		return tx.Events().AppendEvent(ctx, scope, domain.Event{
+			SpaceID:    spaceID,
+			Visibility: domain.VisibilityPrivate,
+			Source:     "supervisor",
+			Identity:   domain.IdentitySystem,
+			Kind:       "decision.watchdog.tripped",
+			ThreadID:   run.ThreadID,
+			MatterID:   run.MatterID,
+			StepID:     run.StepID,
+			RunID:      run.ID,
+			GateID:     g.ID,
+			TraceID:    run.TraceID,
+			Summary:    summary,
+			OccurredAt: now,
+		})
+	})
+	if err == nil && s.onGateOpened != nil {
+		s.onGateOpened(g)
+	}
+	return g, err
+}
+
+func (s *Service) defaultFallbacksExcluding(current string) []string {
+	return filterFallbacks(s.defaultFallbacks, current)
+}
+
+func filterFallbacks(candidates []string, current string) []string {
+	out := make([]string, 0, len(candidates))
+	for _, c := range candidates {
+		if c != "" && c != current {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func (s *Service) tripHarnessCircuit(
+	ctx context.Context,
+	scope domain.AuthScope,
+	nodeID, harnessID string,
+	state domain.CircuitState,
+	until *time.Time,
+	reason string,
+	now time.Time,
+) error {
+	var pool string
+	if existing, err := s.store.Nodes().ListHarnessHealth(ctx, scope); err == nil {
+		for _, h := range existing {
+			if h.NodeID == nodeID && h.HarnessInstanceID == harnessID {
+				pool = h.QuotaPool
+				break
+			}
+		}
+	}
+	return s.store.Nodes().UpsertHarnessHealth(ctx, scope, domain.HarnessHealth{
+		TenantID:          scope.TenantID,
+		NodeID:            nodeID,
+		HarnessInstanceID: harnessID,
+		QuotaPool:         pool,
+		State:             state,
+		CooldownUntil:     until,
+		LastReason:        reason,
+		UpdatedAt:         now,
+	})
+}
+
+// markCircuitHalfOpenIfExpired moves a cooled-down rate_limited/quota_exhausted harness into
+// half_open right before dispatching its single probe run.
+func (s *Service) markCircuitHalfOpenIfExpired(ctx context.Context, scope domain.AuthScope, health []domain.HarnessHealth, nodeID, harnessID string, now time.Time) {
+	for _, h := range health {
+		if h.NodeID != nodeID || h.HarnessInstanceID != harnessID {
+			continue
+		}
+		if (h.State == domain.CircuitStateRateLimited || h.State == domain.CircuitStateQuotaExhausted) &&
+			h.CooldownUntil != nil && !now.Before(*h.CooldownUntil) {
+			if err := s.store.Nodes().UpsertHarnessHealth(ctx, scope, domain.HarnessHealth{
+				TenantID:          scope.TenantID,
+				NodeID:            nodeID,
+				HarnessInstanceID: harnessID,
+				QuotaPool:         h.QuotaPool,
+				State:             domain.CircuitStateHalfOpen,
+				LastReason:        "cooldown expired; single probe dispatched",
+				UpdatedAt:         now,
+			}); err != nil {
+				obs.Logger(ctx).Warn("transition harness circuit to half_open failed", "node_id", nodeID, "harness", harnessID, "err", err)
+			}
+		}
+		return
+	}
+}
+
+// recoverCircuitHealthy transitions a non-healthy harness (e.g. half_open probe) back to healthy
+// after a run succeeds cleanly.
+func (s *Service) recoverCircuitHealthy(ctx context.Context, scope domain.AuthScope, nodeID, harnessID string, now time.Time) {
+	if nodeID == "" || harnessID == "" {
+		return
+	}
+	health, err := s.store.Nodes().ListHarnessHealth(ctx, scope)
+	if err != nil {
+		return
+	}
+	for _, h := range health {
+		if h.NodeID == nodeID && h.HarnessInstanceID == harnessID {
+			if h.State != domain.CircuitStateHealthy {
+				if upErr := s.store.Nodes().UpsertHarnessHealth(ctx, scope, domain.HarnessHealth{
+					TenantID:          scope.TenantID,
+					NodeID:            nodeID,
+					HarnessInstanceID: harnessID,
+					QuotaPool:         h.QuotaPool,
+					State:             domain.CircuitStateHealthy,
+					CooldownUntil:     nil,
+					LastReason:        "",
+					UpdatedAt:         now,
+				}); upErr != nil {
+					obs.Logger(ctx).Warn("recover harness circuit to healthy failed", "node_id", nodeID, "harness", harnessID, "err", upErr)
+				}
+			}
+			return
+		}
+	}
+}
+
+// ContextPackPatch updates editable sections of a Matter's ContextPack.
+type ContextPackPatch struct {
+	Intent             *string
+	AcceptanceCriteria *[]string
+	NonGoals           *[]string
+	Pointers           *[]string
+}
+
+// UpdateMatterContextPack atomically updates Intent, AcceptanceCriteria, NonGoals, and Pointers.
+func (s *Service) UpdateMatterContextPack(ctx context.Context, scope domain.AuthScope, matterID string, patch ContextPackPatch) (domain.ContextPack, error) {
+	matter, err := s.store.Matters().GetMatter(ctx, scope, matterID)
+	if err != nil {
+		return domain.ContextPack{}, err
+	}
+	pack := matter.ContextPack
+	if patch.Intent != nil {
+		pack.Intent = strings.TrimSpace(*patch.Intent)
+	}
+	if patch.AcceptanceCriteria != nil {
+		cleaned := make([]string, 0, len(*patch.AcceptanceCriteria))
+		for _, item := range *patch.AcceptanceCriteria {
+			if s := strings.TrimSpace(item); s != "" {
+				cleaned = append(cleaned, s)
+			}
+		}
+		pack.AcceptanceCriteria = cleaned
+	}
+	if patch.NonGoals != nil {
+		cleaned := make([]string, 0, len(*patch.NonGoals))
+		for _, item := range *patch.NonGoals {
+			if s := strings.TrimSpace(item); s != "" {
+				cleaned = append(cleaned, s)
+			}
+		}
+		pack.NonGoals = cleaned
+	}
+	if patch.Pointers != nil {
+		pack.Pointers = *patch.Pointers
+	}
+	pack.Version++
+	now := s.now()
+	if err := s.store.Matters().UpdateContextPack(ctx, scope, matterID, pack, now); err != nil {
+		return domain.ContextPack{}, err
+	}
+	return pack, nil
+}
+
+// CompleteMatter transitions an active/verifying/intake Matter to MatterStateDone via FSM.
+func (s *Service) CompleteMatter(ctx context.Context, scope domain.AuthScope, matterID, summary string) (domain.Matter, error) {
+	matter, err := s.store.Matters().GetMatter(ctx, scope, matterID)
+	if err != nil {
+		return domain.Matter{}, err
+	}
+	if matter.State == domain.MatterStateDone {
+		return matter, nil
+	}
+	now := s.now()
+	corr := obs.GetCorrelation(ctx)
+	err = s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
+		if err := tx.Matters().TransitionMatterState(ctx, scope, matter.ID, matter.State, domain.MatterStateDone, now); err != nil {
+			return err
+		}
+		if trimmed := strings.TrimSpace(summary); trimmed != "" {
+			pack := matter.ContextPack
+			pack.Version++
+			if !slices.Contains(pack.Progress.Completed, trimmed) {
+				pack.Progress.Completed = append(pack.Progress.Completed, trimmed)
+			}
+			if err := tx.Matters().UpdateContextPack(ctx, scope, matter.ID, pack, now); err != nil {
+				return err
+			}
+		}
+		msg := strings.TrimSpace(summary)
+		if msg == "" {
+			msg = "Matter marked done"
+		}
+		if err := enqueueMatterMilestoneTx(ctx, tx, scope, matter, matter.State, domain.MatterStateDone, msg, now); err != nil {
+			return err
+		}
+		return tx.Events().AppendEvent(ctx, scope, domain.Event{
+			SpaceID:    matter.SpaceID,
+			Visibility: domain.VisibilitySpace,
+			Source:     "matter",
+			Identity:   domain.IdentityOwner,
+			Kind:       "matter.completed",
+			MatterID:   matter.ID,
+			TraceID:    corr.TraceID,
+			Summary:    msg,
+			OccurredAt: now,
+		})
+	})
+	if err != nil {
+		return domain.Matter{}, fmt.Errorf("engine.complete_matter(%s): %w", matterID, err)
+	}
+	return s.store.Matters().GetMatter(ctx, scope, matterID)
+}
+
+// CancelMatter transitions a Matter to MatterStateCanceled, cancels non-terminal steps/open gates,
+// releases any merge queue lease, and sends CancelRun to any active Runs on Nodes.
+func (s *Service) CancelMatter(ctx context.Context, scope domain.AuthScope, matterID, reason string) (domain.Matter, error) {
+	matter, err := s.store.Matters().GetMatter(ctx, scope, matterID)
+	if err != nil {
+		return domain.Matter{}, err
+	}
+	if matter.State == domain.MatterStateCanceled {
+		return matter, nil
+	}
+	now := s.now()
+	corr := obs.GetCorrelation(ctx)
+	runs, err := s.store.Runs().ListRunsByMatter(ctx, scope, matterID)
+	if err != nil {
+		return domain.Matter{}, fmt.Errorf("engine.cancel_matter.list_runs(%s): %w", matterID, err)
+	}
+	steps, err := s.store.Runs().ListStepsByMatter(ctx, scope, matterID)
+	if err != nil {
+		return domain.Matter{}, fmt.Errorf("engine.cancel_matter.list_steps(%s): %w", matterID, err)
+	}
+	gates, err := s.store.Gates().ListGatesByMatter(ctx, scope, matterID)
+	if err != nil {
+		return domain.Matter{}, fmt.Errorf("engine.cancel_matter.list_gates(%s): %w", matterID, err)
+	}
+
+	err = s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
+		if err := tx.Matters().TransitionMatterState(ctx, scope, matter.ID, matter.State, domain.MatterStateCanceled, now); err != nil {
+			return err
+		}
+		for _, st := range steps {
+			switch st.State {
+			case domain.StepStatePending, domain.StepStateReady, domain.StepStateRunning, domain.StepStateBlocked, domain.StepStateFailed:
+				if tErr := tx.Runs().TransitionStepState(ctx, scope, st.ID, st.State, domain.StepStateCanceled, now); tErr != nil {
+					obs.Logger(ctx).Warn("cancel step during cancel_matter failed", "step_id", st.ID, "err", tErr)
+				}
+			case domain.StepStateSucceeded, domain.StepStateSkipped, domain.StepStateCanceled:
+			}
+		}
+		for _, g := range gates {
+			if g.State == domain.GateStateOpen {
+				if gErr := tx.Gates().TransitionGateState(ctx, scope, g.ID, domain.GateStateOpen, domain.GateStateCanceled, "", "matter canceled", &now, now); gErr != nil {
+					obs.Logger(ctx).Warn("cancel gate during cancel_matter failed", "gate_id", g.ID, "err", gErr)
+				}
+			}
+		}
+		msg := strings.TrimSpace(reason)
+		if msg == "" {
+			msg = "Matter canceled"
+		}
+		if matter.ThreadID != "" {
+			if _, cErr := tx.Threads().CancelThreadInboxItems(ctx, scope, matter.ThreadID, nil, now); cErr != nil {
+				obs.Logger(ctx).Warn("cancel inbox items during cancel_matter failed", "thread_id", matter.ThreadID, "err", cErr)
+			}
+		}
+		for _, r := range runs {
+			if domain.IsActiveRunState(r.State) {
+				if _, revErr := tx.Auth().RevokeAccessTokenByRunID(ctx, scope, r.ID, now); revErr != nil {
+					return revErr
+				}
+				if err := EnqueueNodeCancelRunTx(ctx, tx, scope, r.NodeID, r.ID, "", corr.TraceID, now); err != nil {
+					return err
+				}
+			}
+		}
+		if err := enqueueMatterMilestoneTx(ctx, tx, scope, matter, matter.State, domain.MatterStateCanceled, msg, now); err != nil {
+			return err
+		}
+		return tx.Events().AppendEvent(ctx, scope, domain.Event{
+			SpaceID:    matter.SpaceID,
+			Visibility: domain.VisibilityPrivate,
+			Source:     "matter",
+			Identity:   domain.IdentityOwner,
+			Kind:       "matter.canceled",
+			MatterID:   matter.ID,
+			TraceID:    corr.TraceID,
+			Summary:    msg,
+			OccurredAt: now,
+		})
+	})
+	if err != nil {
+		return domain.Matter{}, fmt.Errorf("engine.cancel_matter(%s): %w", matterID, err)
+	}
+	if entry, found, mErr := s.store.MergeQueue().GetActiveByMatter(ctx, scope, matterID); mErr == nil && found {
+		s.releaseMergeLeaseAndPromoteNext(ctx, scope, entry.RepoDir, entry.TargetBranch, matterID, domain.MergeQueueStateCanceled)
+	}
+	return s.store.Matters().GetMatter(ctx, scope, matterID)
+}
+
+func (s *Service) openBudgetGate(ctx context.Context, scope domain.AuthScope, matter domain.Matter, step domain.Step, run domain.Run, reason string) (domain.Gate, error) {
+	now := s.now()
+	keySuffix := run.ID
+	if keySuffix == "" {
+		keySuffix = matter.ID + ":" + now.Format("2006010215")
+	}
+	spaceID := matter.SpaceID
+	if spaceID == "" {
+		spaceID = domain.DefaultSpaceID
+	}
+	g := domain.Gate{
+		ID:             domain.NewID(),
+		TenantID:       scope.TenantID,
+		SpaceID:        spaceID,
+		ThreadID:       run.ThreadID,
+		MatterID:       matter.ID,
+		StepID:         step.ID,
+		RunID:          run.ID,
+		OwnerUserID:    scope.UserID,
+		Kind:           domain.GateKindBudgetCap,
+		Priority:       domain.GatePriorityUrgent,
+		State:          domain.GateStateOpen,
+		Title:          "Budget guardrail breached: " + fallbackTitleStr(matter.Title, "conversation"),
+		Summary:        reason,
+		IdempotencyKey: "budget:" + keySuffix,
+		Options: []domain.GateOption{
+			{ID: "raise_budget", Label: "Approve & Continue", Style: "primary"},
+			{ID: "abort", Label: "Cancel Matter", Style: "danger"},
+		},
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+	err := s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
+		if err := tx.Gates().CreateGate(ctx, scope, g); err != nil {
+			return err
+		}
+		if step.ID != "" && step.State == domain.StepStateRunning {
+			if err := tx.Runs().TransitionStepState(ctx, scope, step.ID, domain.StepStateRunning, domain.StepStateBlocked, now); err != nil {
+				return err
+			}
+		}
+		if matter.ID != "" && matter.State == domain.MatterStateActive {
+			if err := tx.Matters().TransitionMatterState(ctx, scope, matter.ID, domain.MatterStateActive, domain.MatterStateWaitingHuman, now); err != nil {
+				return err
+			}
+			if err := enqueueMatterMilestoneTx(ctx, tx, scope, matter, domain.MatterStateActive, domain.MatterStateWaitingHuman, reason, now); err != nil {
+				return err
+			}
+		}
+		return tx.Events().AppendEvent(ctx, scope, domain.Event{
+			SpaceID:    spaceID,
+			Visibility: domain.VisibilityPrivate,
+			Source:     "budget",
+			Identity:   domain.IdentitySystem,
+			Kind:       "budget.exceeded",
+			ThreadID:   run.ThreadID,
+			MatterID:   matter.ID,
+			StepID:     step.ID,
+			RunID:      run.ID,
+			GateID:     g.ID,
+			TraceID:    obs.GetCorrelation(ctx).TraceID,
+			Summary:    reason,
+			OccurredAt: now,
+		})
+	})
+	if err == nil && s.onGateOpened != nil {
+		s.onGateOpened(g)
+	}
+	return g, err
+}
+
+func utcDayStart(t time.Time) time.Time {
+	u := t.UTC()
+	return time.Date(u.Year(), u.Month(), u.Day(), 0, 0, 0, 0, time.UTC)
+}
+
+// ResolveGate atomically transitions a Gate open -> resolving -> resolved, logs an audit Event,
+// and releases any MergeQueue lease or unblocks Matter state as appropriate.
+func (s *Service) ResolveGate(ctx context.Context, scope domain.AuthScope, gateID, chosenOption, note string) (domain.Gate, error) {
+	if chosenOption == "" {
+		return domain.Gate{}, fmt.Errorf("chosen_option required: %w", domain.ErrInvalidInput)
+	}
+	now := s.now()
+	corr := obs.GetCorrelation(ctx)
+	var resolved domain.Gate
+	err := s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
+		if err := tx.Gates().TransitionGateState(ctx, scope, gateID, domain.GateStateOpen, domain.GateStateResolving, chosenOption, note, nil, now); err != nil {
+			return err
+		}
+		if err := tx.Gates().TransitionGateState(ctx, scope, gateID, domain.GateStateResolving, domain.GateStateResolved, chosenOption, note, &now, now); err != nil {
+			return err
+		}
+		g, err := tx.Gates().GetGate(ctx, scope, gateID)
+		if err != nil {
+			return err
+		}
+		resolved = g
+		if g.MatterID != "" {
+			if m, mErr := tx.Matters().GetMatter(ctx, scope, g.MatterID); mErr == nil {
+				switch {
+				case chosenOption == "abort" && (m.State == domain.MatterStateWaitingHuman || m.State == domain.MatterStateActive || m.State == domain.MatterStateVerifying):
+					if tErr := tx.Matters().TransitionMatterState(ctx, scope, m.ID, m.State, domain.MatterStateCanceled, now); tErr != nil {
+						return tErr
+					}
+					if mErr := enqueueMatterMilestoneTx(ctx, tx, scope, m, m.State, domain.MatterStateCanceled, fallbackTitleStr(note, "审批选择取消事项"), now); mErr != nil {
+						return mErr
+					}
+					if g.StepID != "" {
+						if st, stErr := tx.Runs().GetStep(ctx, scope, g.StepID); stErr == nil {
+							switch st.State {
+							case domain.StepStatePending, domain.StepStateReady, domain.StepStateRunning, domain.StepStateBlocked, domain.StepStateFailed:
+								if cErr := tx.Runs().TransitionStepState(ctx, scope, st.ID, st.State, domain.StepStateCanceled, now); cErr != nil {
+									return cErr
+								}
+							case domain.StepStateSucceeded, domain.StepStateSkipped, domain.StepStateCanceled:
+							}
+						}
+					}
+				case m.State == domain.MatterStateWaitingHuman:
+					if tErr := tx.Matters().TransitionMatterState(ctx, scope, m.ID, domain.MatterStateWaitingHuman, domain.MatterStateActive, now); tErr != nil {
+						return tErr
+					}
+				}
+				if chosenOption == "raise_budget" {
+					newCap := max(m.MaxBudgetUSD, m.SpentUSD) + 10.0
+					if bErr := tx.Matters().UpdateMatterBudget(ctx, scope, m.ID, newCap, now); bErr != nil {
+						return bErr
+					}
+				}
+			}
+		}
+		// Unblock StepStateBlocked when user approves raising budget or retrying a step.
+		if g.StepID != "" && (chosenOption == "raise_budget" || chosenOption == "retry" || chosenOption == "continue") {
+			if st, stErr := tx.Runs().GetStep(ctx, scope, g.StepID); stErr == nil && st.State == domain.StepStateBlocked {
+				if err := tx.Runs().TransitionStepState(ctx, scope, st.ID, domain.StepStateBlocked, domain.StepStateFailed, now); err != nil {
+					return err
+				}
+				if err := tx.Runs().TransitionStepState(ctx, scope, st.ID, domain.StepStateFailed, domain.StepStateReady, now); err != nil {
+					return err
+				}
+			}
+		}
+		if g.Kind == domain.GateKindHighRiskTool && g.RunID != "" {
+			var reqID, nodeID string
+			for _, ref := range g.EvidenceRefs {
+				if v, ok := strings.CutPrefix(ref, "perm_req:"); ok {
+					reqID = v
+				} else if v, ok := strings.CutPrefix(ref, "node_id:"); ok {
+					nodeID = v
+				}
+			}
+			if reqID != "" {
+				if nodeID == "" {
+					if curRun, rErr := tx.Runs().GetRun(ctx, scope, g.RunID); rErr == nil {
+						nodeID = curRun.NodeID
+					}
+				}
+				if err := EnqueueNodeResolvePermissionTx(ctx, tx, scope, NodeResolvePermissionPayload{
+					GateID:       g.ID,
+					NodeID:       nodeID,
+					RunID:        g.RunID,
+					RequestID:    reqID,
+					ChosenOption: chosenOption,
+					Note:         note,
+				}, corr.TraceID, now); err != nil {
+					return err
+				}
+			}
+		}
+		if chosenOption == "abort" && g.RunID != "" {
+			if curRun, rErr := tx.Runs().GetRun(ctx, scope, g.RunID); rErr == nil && domain.IsActiveRunState(curRun.State) {
+				if curRun.State == domain.RunStateQueued || curRun.State == domain.RunStateDispatching || curRun.State == domain.RunStateRunning || curRun.State == domain.RunStateAwaitingApproval {
+					nextState := domain.RunStateCancelling
+					if curRun.State == domain.RunStateQueued {
+						nextState = domain.RunStateCanceled
+					}
+					if err := tx.Runs().TransitionRunState(ctx, scope, curRun.ID, curRun.State, nextState, domain.RunPatch{
+						Summary:   "Aborted via gate resolution",
+						UpdatedAt: now,
+					}); err != nil {
+						return err
+					}
+					if nextState == domain.RunStateCanceled {
+						if _, revErr := tx.Auth().RevokeAccessTokenByRunID(ctx, scope, curRun.ID, now); revErr != nil {
+							return revErr
+						}
+						if err := EnqueueRunTerminalTx(ctx, tx, scope, curRun.ID, nil, corr.TraceID, now); err != nil {
+							return err
+						}
+					}
+				}
+				if err := EnqueueNodeCancelRunTx(ctx, tx, scope, curRun.NodeID, curRun.ID, "", corr.TraceID, now); err != nil {
+					return err
+				}
+			}
+		}
+		return tx.Events().AppendEvent(ctx, scope, domain.Event{
+			SpaceID:    g.SpaceID,
+			Visibility: domain.VisibilityPrivate,
+			Source:     "gate",
+			Identity:   domain.IdentityOwner,
+			Kind:       "gate.resolved",
+			MatterID:   g.MatterID,
+			StepID:     g.StepID,
+			RunID:      g.RunID,
+			GateID:     g.ID,
+			TraceID:    corr.TraceID,
+			Summary:    fmt.Sprintf("Gate resolved with option %q", chosenOption),
+			OccurredAt: now,
+		})
+	})
+	if err != nil {
+		return domain.Gate{}, fmt.Errorf("engine.resolve_gate(%s): %w", gateID, err)
+	}
+	if resolved.Kind == domain.GateKindCodeMerge {
+		if mergeErr := s.executeCodeMergeGateResolution(ctx, scope, resolved, chosenOption); mergeErr != nil {
+			return resolved, mergeErr
+		}
+	}
+	if (chosenOption == "raise_budget" || chosenOption == "retry") && resolved.MatterID != "" {
+		if _, dErr := s.AdvanceMatterDAG(ctx, scope, resolved.MatterID); dErr != nil {
+			obs.Logger(ctx).Warn("advance DAG after gate resolution failed", "matter_id", resolved.MatterID, "option", chosenOption, "err", dErr)
+		}
+	}
+	if resolved.Kind == domain.GateKindDesignConfirm && resolved.MatterID != "" {
+		s.executeDesignConfirmAction(ctx, scope, resolved, chosenOption)
+	}
+	if resolved.Kind == domain.GateKindSecretGrant && chosenOption == "approve_once" && resolved.MatterID != "" {
+		for _, ref := range resolved.EvidenceRefs {
+			if rest, ok := strings.CutPrefix(ref, "secret:"); ok {
+				spaceID, name, hasSep := strings.Cut(rest, ":")
+				if hasSep && name != "" {
+					s.recordApprovedSecret(scope.TenantID, resolved.MatterID, SecretRef{
+						SpaceID: spaceID,
+						Name:    name,
+					})
+				}
+			}
+		}
+	}
+	return resolved, nil
+}
+
+func (s *Service) executeDesignConfirmAction(ctx context.Context, scope domain.AuthScope, g domain.Gate, chosenOption string) {
+	switch chosenOption {
+	case "publish_html":
+		if s.publishHTML == nil {
+			return
+		}
+		m, err := s.store.Matters().GetMatter(ctx, scope, g.MatterID)
+		if err != nil {
+			return
+		}
+		body := AssembleHandoffPrompt(m.ContextPack, nil, defaultHandoffMaxChars)
+		if g.Summary != "" {
+			body = "## Summary\n\n" + g.Summary + "\n\n" + body
+		}
+		pubPath, err := s.publishHTML(ctx, m.Title, body)
+		if err != nil {
+			obs.Logger(ctx).Warn("design confirm publish_html failed", "matter_id", m.ID, "err", err)
+			return
+		}
+		pack := m.ContextPack
+		pack.Version++
+		if !slices.Contains(pack.Progress.Artifacts, pubPath) {
+			pack.Progress.Artifacts = append(pack.Progress.Artifacts, pubPath)
+		}
+		now := s.now()
+		if err := s.store.Matters().UpdateContextPack(ctx, scope, m.ID, pack, now); err != nil {
+			obs.Logger(ctx).Warn("save published html artifact to context pack failed", "matter_id", m.ID, "err", err)
+		}
+		if err := s.store.Events().AppendEvent(ctx, scope, domain.Event{
+			SpaceID:    m.SpaceID,
+			Visibility: domain.VisibilitySpace,
+			Source:     "design_mode",
+			Identity:   domain.IdentitySystem,
+			Kind:       "design.published_html",
+			MatterID:   m.ID,
+			GateID:     g.ID,
+			TraceID:    obs.GetCorrelation(ctx).TraceID,
+			Summary:    "Published design HTML to " + pubPath,
+			OccurredAt: now,
+		}); err != nil {
+			obs.Logger(ctx).Warn("append design.published_html event failed", "matter_id", m.ID, "err", err)
+		}
+	case "spawn_coding":
+		if _, err := s.AdvanceMatterDAG(ctx, scope, g.MatterID); err != nil {
+			obs.Logger(ctx).Warn("advance DAG after design spawn_coding failed", "matter_id", g.MatterID, "err", err)
+		}
+	}
+}
+
+// InspectRun returns a Run together with its full causal Event timeline.
+func (s *Service) InspectRun(ctx context.Context, scope domain.AuthScope, runID string) (domain.Run, []domain.Event, error) {
+	run, err := s.store.Runs().GetRun(ctx, scope, runID)
+	if err != nil {
+		return domain.Run{}, nil, fmt.Errorf("engine.inspect_run(%s): %w", runID, err)
+	}
+	events, err := s.store.Events().QueryEvents(ctx, scope, domain.EventQuery{
+		RunID: runID,
+		Limit: 500,
+	})
+	if err != nil {
+		return domain.Run{}, nil, fmt.Errorf("engine.inspect_run.events(%s): %w", runID, err)
+	}
+	return run, events, nil
+}

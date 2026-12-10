@@ -1,0 +1,1715 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  AlertTriangle,
+  ArrowUp,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Folder,
+  Lock,
+  Menu,
+  Pencil,
+  Plus,
+  X,
+} from "lucide-react";
+import {
+  api,
+  type ChannelInstanceDTO,
+  type EventDTO,
+  type FrontDeskStreamItemDTO,
+  type GateDTO,
+  type NodeDTO,
+  type ProjectDTO,
+  type RepoAccessMode,
+  type RepositoryDTO,
+  type RunDTO,
+  type SpaceDTO,
+  type ThreadDetailResponse,
+  type TriageTrace,
+  type TurnDTO,
+  type TurnTriageMeta,
+} from "../api/client";
+import { AgentTurnCard } from "../components/ade/AgentTurnCard";
+import { MarkdownText } from "../components/ade/MarkdownText";
+import { NodeIcon } from "../components/ade/NodeIcon";
+import { RepoKindIcon } from "../components/ade/RepoKindIcon";
+import { SpaceSwitcher } from "../components/ade/SpaceSwitcher";
+import { isActiveRunState } from "../components/ade/StatusPills";
+import { formatSpaceNodeSummary, getSpaceToneStyle } from "../lib/spaces";
+import {
+  extractDisjointRepoNodes,
+  repoAccessLabel,
+  repoVerifyAllows,
+  resolveNodeDisplayName,
+} from "../lib/topology";
+import type { SpaceDetailTab } from "./SpacesManagerView";
+
+interface FrontDeskWorkspaceProps {
+  spaceId: string;
+  spaces: SpaceDTO[];
+  activeSpace?: SpaceDTO;
+  /** "frontdesk" or a specific stream thread ID */
+  targetId: string;
+  mainThreadId: string | null;
+  streams: FrontDeskStreamItemDTO[];
+  nodes: NodeDTO[];
+  gates: GateDTO[];
+  channels?: ChannelInstanceDTO[];
+  refreshToken: number;
+  drafts: Record<string, string>;
+  onDraftChange: (key: string, value: string) => void;
+  onSelectFrontDesk: () => void;
+  onSelectStream: (streamId: string) => void;
+  onSelectSpace: (spaceId: string) => void;
+  onOpenCreateSpace: () => void;
+  onOpenManageSpace: (spaceId?: string, tab?: SpaceDetailTab) => void;
+  onOpenSettingsTriage: () => void;
+  onOpenMobileRail: () => void;
+  onRefreshStreams: () => Promise<void>;
+  onNotify: (tone: "success" | "error" | "info", message: string) => void;
+}
+
+function parseTriageMeta(raw?: string): TurnTriageMeta | null {
+  if (!raw || !raw.trim()) return null;
+  try {
+    return JSON.parse(raw) as TurnTriageMeta;
+  } catch {
+    return null;
+  }
+}
+
+function formatSenderBadge(
+  turn: TurnDTO,
+  channelBySource: Map<string, ChannelInstanceDTO>,
+  spaceById: Map<string, SpaceDTO>,
+  fallbackTone?: string,
+): { label: string; pillClass: string } {
+  const src = (turn.source_channel || "").trim();
+  const rawActor = (turn.source_actor || "").trim();
+  const isOpaqueID = /^(ou_|on_|oc_|cli_|user_)[A-Za-z0-9_-]{6,}$/.test(rawActor);
+  const actorLabel = rawActor && !isOpaqueID ? rawActor : "我";
+
+  if (!src || src === "web" || src === "frontdesk") {
+    return {
+      label: `Web · ${actorLabel}`,
+      pillClass: "border border-line bg-surface text-ink-3",
+    };
+  }
+  const inst = channelBySource.get(src);
+  const platform = src.startsWith("feishu") ? "飞书" : inst?.plugin_id || src.split(":")[0] || "外部";
+  let channelTitle = inst?.display_name || src;
+  // Strip trailing " · BotName" so user bubble shows the channel/account rather than the Bot identity.
+  if (channelTitle.includes("·")) {
+    channelTitle = channelTitle.split("·")[0].trim() || channelTitle;
+  }
+  const cfgSpace = typeof inst?.config?.default_space_id === "string" ? inst.config.default_space_id.trim() : "";
+  const matchedSpace = cfgSpace ? spaceById.get(cfgSpace) : undefined;
+  const toneStyle = getSpaceToneStyle(matchedSpace?.tone ?? fallbackTone);
+  return {
+    label: `${platform} · ${channelTitle} · ${actorLabel}`,
+    pillClass: toneStyle.pillClass,
+  };
+}
+
+function formatTurnClock(iso?: string): string {
+  if (!iso) return "";
+  try {
+    return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  } catch {
+    return "";
+  }
+}
+
+export default function FrontDeskWorkspace({
+  spaceId,
+  spaces,
+  activeSpace,
+  targetId,
+  mainThreadId,
+  streams,
+  nodes,
+  gates,
+  channels = [],
+  refreshToken,
+  drafts,
+  onDraftChange,
+  onSelectFrontDesk,
+  onSelectStream,
+  onSelectSpace,
+  onOpenCreateSpace,
+  onOpenManageSpace,
+  onOpenSettingsTriage,
+  onOpenMobileRail,
+  onRefreshStreams,
+  onNotify,
+}: FrontDeskWorkspaceProps) {
+  const isFrontDesk = targetId === "frontdesk";
+  const effectiveThreadId = isFrontDesk ? mainThreadId : targetId;
+  const draftKey = isFrontDesk ? `frontdesk:${spaceId || "default"}` : targetId;
+
+  const [detail, setDetail] = useState<ThreadDetailResponse | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [mentionOpen, setMentionOpen] = useState(false);
+  const [routeTargetId, setRouteTargetId] = useState<string | null>(null);
+  const [reassignOpenTurnId, setReassignOpenTurnId] = useState<string | null>(null);
+  const [lastTrace, setLastTrace] = useState<TriageTrace | null>(null);
+  const [resolvingGateId, setResolvingGateId] = useState<string | null>(null);
+  const [spaceProjects, setSpaceProjects] = useState<ProjectDTO[]>([]);
+  const [spaceRepos, setSpaceRepos] = useState<RepositoryDTO[]>([]);
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+  const [selectedRepoIds, setSelectedRepoIds] = useState<string[]>([]);
+  const [repoAccessMode, setRepoAccessMode] = useState<RepoAccessMode>("read_write");
+  const [anchorOpen, setAnchorOpen] = useState(false);
+  const [disjointState, setDisjointState] = useState<{
+    prompt: string;
+    repoNodes: Record<string, string[]>;
+    showRaw: boolean;
+  } | null>(null);
+  const [splittingDisjoint, setSplittingDisjoint] = useState(false);
+
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const anchorContainerRef = useRef<HTMLDivElement | null>(null);
+
+  const streamMap = useMemo(() => {
+    const m = new Map<string, FrontDeskStreamItemDTO>();
+    for (const s of streams) m.set(s.id, s);
+    return m;
+  }, [streams]);
+
+  const channelBySource = useMemo(() => {
+    const m = new Map<string, ChannelInstanceDTO>();
+    for (const c of channels) {
+      if (c.source_channel) m.set(c.source_channel, c);
+    }
+    return m;
+  }, [channels]);
+
+  const spaceById = useMemo(() => {
+    const m = new Map<string, SpaceDTO>();
+    for (const sp of spaces) m.set(sp.id, sp);
+    return m;
+  }, [spaces]);
+
+  const nodeMap = useMemo(() => {
+    const m = new Map<string, NodeDTO>();
+    for (const n of nodes) m.set(n.id, n);
+    return m;
+  }, [nodes]);
+
+  const projectMap = useMemo(() => {
+    const m = new Map<string, ProjectDTO>();
+    for (const p of spaceProjects) m.set(p.id, p);
+    return m;
+  }, [spaceProjects]);
+
+  const repoMap = useMemo(() => {
+    const m = new Map<string, RepositoryDTO>();
+    for (const r of spaceRepos) m.set(r.id, r);
+    return m;
+  }, [spaceRepos]);
+
+  const selectedProject = selectedProjectId ? projectMap.get(selectedProjectId) ?? null : null;
+
+  const aliasByRepoId = useMemo(() => {
+    const m = new Map<string, string>();
+    if (selectedProject) {
+      for (const link of selectedProject.repositories ?? []) {
+        if (link.alias) m.set(link.repository_id, link.alias);
+      }
+    }
+    return m;
+  }, [selectedProject]);
+
+  const orderedSpaceRepos = useMemo(() => {
+    if (!selectedProject) return spaceRepos;
+    const linkedOrder = new Map<string, number>();
+    (selectedProject.repositories ?? []).forEach((link, idx) => {
+      linkedOrder.set(link.repository_id, link.is_primary ? -1 : idx);
+    });
+    return [...spaceRepos].sort((a, b) => {
+      const la = linkedOrder.has(a.id) ? linkedOrder.get(a.id)! : 10_000;
+      const lb = linkedOrder.has(b.id) ? linkedOrder.get(b.id)! : 10_000;
+      if (la !== lb) return la - lb;
+      return (a.name || a.slug).localeCompare(b.name || b.slug);
+    });
+  }, [spaceRepos, selectedProject]);
+
+  const hasTopologyAnchors = spaceProjects.length > 0 || spaceRepos.length > 0;
+
+  const activeStreams = useMemo(
+    () => streams.filter((s) => s.group !== "archived"),
+    [streams],
+  );
+
+  const currentStream = !isFrontDesk ? streamMap.get(targetId) ?? null : null;
+  const draft = drafts[draftKey] ?? "";
+
+  const loadDetail = useCallback(async () => {
+    if (!effectiveThreadId && !isFrontDesk) return;
+    setLoading((prev) => prev && !detail);
+    try {
+      const next = isFrontDesk
+        ? await api.getMainThread(spaceId || undefined)
+        : await api.getThreadDetail(effectiveThreadId!);
+      setDetail(next);
+      // Extract latest triage trace from Front-Desk turns for the collapsed inspector drawer.
+      if (isFrontDesk && next.turns?.length) {
+        for (let i = next.turns.length - 1; i >= 0; i--) {
+          const meta = parseTriageMeta(next.turns[i].triage_meta);
+          if (meta?.trace) {
+            setLastTrace(meta.trace);
+            break;
+          }
+        }
+      }
+    } catch (err) {
+      onNotify("error", err instanceof Error ? err.message : "加载对话失败");
+    } finally {
+      setLoading(false);
+    }
+  }, [effectiveThreadId, isFrontDesk, spaceId, onNotify]);
+
+  useEffect(() => {
+    setRouteTargetId(null);
+    setMentionOpen(false);
+    setReassignOpenTurnId(null);
+    setLastTrace(null);
+    void loadDetail();
+  }, [targetId, spaceId, refreshToken, loadDetail]);
+
+  useEffect(() => {
+    setSelectedProjectId(null);
+    setSelectedRepoIds([]);
+    setRepoAccessMode("read_write");
+    setAnchorOpen(false);
+    setDisjointState(null);
+  }, [spaceId]);
+
+  useEffect(() => {
+    if (!spaceId) {
+      setSpaceProjects([]);
+      setSpaceRepos([]);
+      return;
+    }
+    let cancelled = false;
+    void Promise.all([
+      api.listProjects(spaceId, false).catch(() => null),
+      api.listRepositories(spaceId).catch(() => null),
+    ]).then(([projs, repos]) => {
+      if (cancelled) return;
+      if (projs) {
+        setSpaceProjects(projs);
+        const validProjectIds = new Set(projs.map((p) => p.id));
+        setSelectedProjectId((prev) => (prev && validProjectIds.has(prev) ? prev : null));
+      }
+      if (repos) {
+        setSpaceRepos(repos);
+        const validRepoIds = new Set(repos.map((r) => r.id));
+        setSelectedRepoIds((prev) => prev.filter((id) => validRepoIds.has(id)));
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [spaceId, refreshToken]);
+
+  useEffect(() => {
+    if (!anchorOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (
+        anchorContainerRef.current &&
+        !anchorContainerRef.current.contains(e.target as Node)
+      ) {
+        setAnchorOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setAnchorOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [anchorOpen]);
+
+  const prevTurnCountRef = useRef(0);
+  useEffect(() => {
+    const count = detail?.turns?.length ?? 0;
+    if (count !== prevTurnCountRef.current) {
+      prevTurnCountRef.current = count;
+      window.setTimeout(() => {
+        if (scrollRef.current) {
+          scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+        }
+      }, 20);
+    }
+  }, [detail?.turns?.length, targetId]);
+
+  const runsByTurn = useMemo(() => {
+    const m = new Map<string, RunDTO[]>();
+    for (const r of detail?.runs ?? []) {
+      const tid = r.turn_id || "";
+      if (!tid) continue;
+      const list = m.get(tid) ?? [];
+      list.push(r);
+      m.set(tid, list);
+    }
+    return m;
+  }, [detail?.runs]);
+
+  const eventsByRun = useMemo(() => {
+    const m = new Map<string, EventDTO[]>();
+    for (const ev of detail?.events ?? []) {
+      if (!ev.run_id) continue;
+      const list = m.get(ev.run_id) ?? [];
+      list.push(ev);
+      m.set(ev.run_id, list);
+    }
+    return m;
+  }, [detail?.events]);
+
+  const openGatesForStream = useMemo(() => {
+    if (isFrontDesk || !detail) return [] as GateDTO[];
+    const mid = detail.matter?.id;
+    const tid = detail.thread.id;
+    return gates.filter(
+      (g) => g.state === "open" && (g.thread_id === tid || (mid && g.matter_id === mid)),
+    );
+  }, [isFrontDesk, detail, gates]);
+
+  const activeRun = useMemo(() => {
+    const runs = detail?.runs ?? [];
+    for (let i = runs.length - 1; i >= 0; i--) {
+      if (isActiveRunState(runs[i].state)) return runs[i];
+    }
+    return null;
+  }, [detail?.runs]);
+
+  const defaultHarness = useMemo(() => {
+    for (const n of nodes) {
+      if (n.state === "online" && n.harness_instances?.length) {
+        if (n.harness_instances.includes("agy")) return "agy";
+        return n.harness_instances[0];
+      }
+    }
+    return "";
+  }, [nodes]);
+
+  const resolveRepoLabel = useCallback(
+    (repoId: string) => {
+      const alias = aliasByRepoId.get(repoId);
+      if (alias) return alias;
+      const repo = repoMap.get(repoId);
+      return repo?.name || repo?.slug || repoId;
+    },
+    [aliasByRepoId, repoMap],
+  );
+
+  const toggleProjectAnchor = (proj: ProjectDTO) => {
+    setDisjointState(null);
+    if (selectedProjectId === proj.id) {
+      setSelectedProjectId(null);
+      return;
+    }
+    setSelectedProjectId(proj.id);
+    const linked = (proj.repositories ?? []).map((r) => r.repository_id);
+    if (linked.length > 0) {
+      setSelectedRepoIds(linked);
+    }
+  };
+
+  const toggleRepoAnchor = (repoId: string) => {
+    setDisjointState(null);
+    setSelectedRepoIds((prev) =>
+      prev.includes(repoId) ? prev.filter((id) => id !== repoId) : [...prev, repoId],
+    );
+  };
+
+  const handleSend = async (interrupt = false) => {
+    const text = draft.trim();
+    if (!text || sending) return;
+    setSending(true);
+    const chosenTarget = isFrontDesk ? routeTargetId : null;
+    const projectPayload = selectedProjectId ?? undefined;
+    const repoIdsPayload = selectedRepoIds.length > 0 ? selectedRepoIds : undefined;
+    const accessPayload = selectedRepoIds.length > 0 ? repoAccessMode : undefined;
+    const readonlyPayload =
+      selectedRepoIds.length > 0 && repoAccessMode === "read_only" ? true : undefined;
+    onDraftChange(draftKey, "");
+    setRouteTargetId(null);
+    setMentionOpen(false);
+    setAnchorOpen(false);
+    setDisjointState(null);
+    try {
+      if (isFrontDesk) {
+        const res = await api.sendFrontDesk({
+          space_id: spaceId || undefined,
+          prompt: text,
+          target_thread_id: chosenTarget ?? undefined,
+          harness_instance_id: defaultHarness || undefined,
+          project_id: projectPayload,
+          repo_ids: repoIdsPayload,
+          repo_access_mode: accessPayload,
+          readonly: readonlyPayload,
+        });
+        if (res.trace) setLastTrace(res.trace);
+      } else if (effectiveThreadId) {
+        const res = await api.sendThreadTurn(effectiveThreadId, {
+          prompt: text,
+          harness_instance_id: defaultHarness || undefined,
+          project_id: projectPayload,
+          repo_ids: repoIdsPayload,
+          repo_access_mode: accessPayload,
+          readonly: readonlyPayload,
+          interrupt,
+        });
+        if (res.queued) {
+          onNotify("info", `已加入本话题排队（共 ${res.queued_count ?? 1} 条）`);
+        }
+      }
+      await Promise.all([loadDetail(), onRefreshStreams()]);
+      window.setTimeout(() => {
+        if (scrollRef.current) {
+          scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+        }
+      }, 30);
+    } catch (err) {
+      onDraftChange(draftKey, text);
+      const disjoint = extractDisjointRepoNodes(err);
+      if (disjoint) {
+        setDisjointState({ prompt: text, repoNodes: disjoint, showRaw: false });
+      } else {
+        onNotify("error", err instanceof Error ? err.message : "发送失败");
+      }
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handleSplitDisjoint = async () => {
+    if (!disjointState || splittingDisjoint) return;
+    const entries = Object.entries(disjointState.repoNodes);
+    if (entries.length < 2) {
+      setDisjointState(null);
+      return;
+    }
+    setSplittingDisjoint(true);
+    try {
+      const firstLine = disjointState.prompt.split(/\r?\n/, 1)[0].trim();
+      const title = firstLine.length > 48 ? `${firstLine.slice(0, 48)}…` : firstLine || "跨主机分步任务";
+      const matter = await api.createMatter({
+        space_id: spaceId || undefined,
+        project_id: selectedProjectId ?? undefined,
+        title,
+        intent: disjointState.prompt,
+      });
+      const stepNames: string[] = [];
+      const steps = entries.map(([repoId], idx) => {
+        const label = resolveRepoLabel(repoId);
+        const safeSlug = label
+          .toLowerCase()
+          .replace(/[^a-z0-9-]+/g, "-")
+          .replace(/^-+|-+$/g, "") || `repo-${idx + 1}`;
+        const stepName = `step-${idx + 1}-${safeSlug}`;
+        stepNames.push(stepName);
+        const handoffHints: string[] = [];
+        if (idx > 0) {
+          handoffHints.push(
+            `如上一步（${resolveRepoLabel(entries[idx - 1][0])}）通过 Hub 产物交接了上下文，请先调用 alex_artifact_get 读取。`,
+          );
+        }
+        if (idx < entries.length - 1) {
+          handoffHints.push(
+            `完成后请把下一步（${resolveRepoLabel(entries[idx + 1][0])}）所需的接口契约、补丁或摘要通过 alex_artifact_put 上传交接。`,
+          );
+        }
+        return {
+          name: stepName,
+          harness_instance_id: defaultHarness || undefined,
+          repo_ids: [repoId],
+          repo_access_mode: repoAccessMode,
+          readonly: repoAccessMode === "read_only" ? true : undefined,
+          depends_on: idx > 0 ? [stepNames[idx - 1]] : undefined,
+          prompt: [
+            `【跨主机分步任务 ${idx + 1}/${entries.length} · 仓库：${label}】`,
+            disjointState.prompt,
+            ...handoffHints,
+          ].join("\n\n"),
+        };
+      });
+      await api.planSteps(matter.id, { steps });
+      onDraftChange(draftKey, "");
+      setDisjointState(null);
+      await onRefreshStreams();
+      if (matter.thread_id) {
+        onSelectStream(matter.thread_id);
+      } else {
+        await loadDetail();
+      }
+      onNotify("success", `已拆分为 ${steps.length} 步跨主机执行`);
+    } catch (err) {
+      onNotify("error", err instanceof Error ? err.message : "拆分执行失败");
+    } finally {
+      setSplittingDisjoint(false);
+    }
+  };
+
+  const handleResolveDisambig = async (disambigId: string, chosenThreadId: string) => {
+    try {
+      await api.resolveFrontDeskDisambiguation(disambigId, chosenThreadId);
+      await Promise.all([loadDetail(), onRefreshStreams()]);
+    } catch (err) {
+      onNotify("error", err instanceof Error ? err.message : "处理失败");
+    }
+  };
+
+  const handleReassign = async (turnId: string, nextThreadId: string) => {
+    try {
+      await api.reassignFrontDeskTurn(turnId, nextThreadId);
+      setReassignOpenTurnId(null);
+      await Promise.all([loadDetail(), onRefreshStreams()]);
+      onNotify("success", "已改归属");
+    } catch (err) {
+      onNotify("error", err instanceof Error ? err.message : "改归属失败");
+    }
+  };
+
+  const handlePromoteOneShot = async (turnId: string) => {
+    try {
+      const created = await api.promoteOneShotTurn(turnId);
+      await Promise.all([loadDetail(), onRefreshStreams()]);
+      onNotify("success", `已转为独立话题「${created.title}」`);
+    } catch (err) {
+      onNotify("error", err instanceof Error ? err.message : "升级话题失败");
+    }
+  };
+
+  const handleResolveGate = async (gateId: string, decision: "approved" | "rejected") => {
+    setResolvingGateId(gateId);
+    try {
+      await api.resolveGate(gateId, decision);
+      await Promise.all([loadDetail(), onRefreshStreams()]);
+      onNotify("success", decision === "approved" ? "已批准执行" : "已暂缓执行");
+    } catch (err) {
+      onNotify("error", err instanceof Error ? err.message : "审批失败");
+    } finally {
+      setResolvingGateId(null);
+    }
+  };
+
+  const handleArchiveCurrent = async () => {
+    if (!effectiveThreadId || isFrontDesk) return;
+    try {
+      const res = await api.sedimentThread(effectiveThreadId, true);
+      await onRefreshStreams();
+      onSelectFrontDesk();
+      const sugHint =
+        res.suggestions_created.length > 0
+          ? `，并提取 ${res.suggestions_created.length} 条 L0 画像建议待你在设置页确认`
+          : "";
+      onNotify("success", `已沉降至 ${res.archive_path}${sugHint}`);
+    } catch (err) {
+      onNotify("error", err instanceof Error ? err.message : "沉降归档失败");
+    }
+  };
+
+  const handleInterruptQueued = async () => {
+    if (!effectiveThreadId || !activeRun) return;
+    try {
+      await api.cancelRun(activeRun.id);
+      await Promise.all([loadDetail(), onRefreshStreams()]);
+      onNotify("info", "已打断当前运行，排队消息即将切入");
+    } catch (err) {
+      onNotify("error", err instanceof Error ? err.message : "打断失败");
+    }
+  };
+
+  const renderInlineRows = (ids: string[]) => {
+    const items = ids
+      .map((id) => streamMap.get(id))
+      .filter((x): x is FrontDeskStreamItemDTO => Boolean(x));
+    if (items.length === 0) return null;
+    return (
+      <div className="overflow-hidden rounded-[10px] border border-line bg-surface">
+        {items.map((st) => {
+          const dotCls =
+            st.group === "needs_you"
+              ? "bg-orange"
+              : st.group === "working"
+                ? "ade-live-dot bg-accent text-accent"
+                : "border-[1.5px] border-line-strong bg-transparent";
+          return (
+            <button
+              key={st.id}
+              type="button"
+              onClick={() => onSelectStream(st.id)}
+              className="flex w-full items-center justify-between gap-3 border-b border-line px-3.5 py-2.5 text-left text-[13px] transition-colors last:border-b-0 hover:bg-hover"
+            >
+              <span className="flex min-w-0 items-center gap-2.5">
+                <span className={`size-1.5 shrink-0 rounded-full ${dotCls}`} />
+                <span className="truncate font-medium text-ink">{st.title}</span>
+                <span className="truncate text-[12px] text-ink-3">{st.status_line}</span>
+              </span>
+              <span className="shrink-0 text-[12px] text-ink-3">进入 →</span>
+            </button>
+          );
+        })}
+      </div>
+    );
+  };
+
+  const renderTurn = (turn: TurnDTO, idx: number, total: number) => {
+    const meta = parseTriageMeta(turn.triage_meta);
+    const turnRuns = runsByTurn.get(turn.id) ?? [];
+    const latestRun = turnRuns[turnRuns.length - 1];
+    const isLatest = idx === total - 1;
+
+    // System milestone receipt (origin === "system" with empty UserText)
+    if (turn.origin === "system" && !turn.user_text?.trim()) {
+      return (
+        <div key={turn.id} className="space-y-2 text-[13.5px] text-ink-2">
+          <MarkdownText text={turn.assistant_text} />
+        </div>
+      );
+    }
+
+    const sender = formatSenderBadge(turn, channelBySource, spaceById, activeSpace?.tone);
+    const clock = formatTurnClock(turn.created_at);
+    const senderPillCls = sender.pillClass;
+
+    return (
+      <div key={turn.id} className="flex flex-col gap-3.5">
+        {turn.user_text?.trim() && (
+          <div className="flex max-w-[78%] flex-col items-end gap-1 self-end">
+            <div className="flex items-center gap-1.5 text-[11px] text-ink-3">
+              <span className={`inline-flex items-center rounded-full px-2 py-0.5 font-medium whitespace-nowrap ${senderPillCls}`}>
+                {sender.label}
+              </span>
+              {clock && <span className="tabular-nums">{clock}</span>}
+            </div>
+            <div className="w-full rounded-[16px] rounded-br-[4px] bg-inset px-3.5 py-2.5 text-[14px] leading-relaxed text-ink whitespace-pre-wrap break-words">
+              {meta?.explicit_target_title && (
+                <span className="mr-1.5 inline-block rounded-[5px] bg-accent-tint px-1.5 py-0.5 text-[11.5px] font-medium text-accent">
+                  @{meta.explicit_target_title}
+                </span>
+              )}
+              {turn.user_text}
+            </div>
+          </div>
+        )}
+
+        {/* Front-Desk Triaged Turn Rendering */}
+        {isFrontDesk && meta ? (
+          <div className="flex flex-col gap-2.5">
+            {(meta.lane === "route_stream" || meta.lane === "direct_route") && meta.routed_thread_id ? (
+              <>
+                <div className="overflow-hidden rounded-[10px] border border-line bg-surface">
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-[13px]">
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span className="size-1.5 shrink-0 rounded-full bg-accent" />
+                      <span className="text-[12.5px] text-ink-3">已归入</span>
+                      <button
+                        type="button"
+                        onClick={() => onSelectStream(meta.routed_thread_id!)}
+                        className="truncate font-medium text-ink hover:underline"
+                      >
+                        {streamMap.get(meta.routed_thread_id)?.title ?? meta.explicit_target_title ?? "目标话题"}
+                      </button>
+                    </span>
+                    <span className="flex items-center gap-3 text-[12px] text-ink-3">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setReassignOpenTurnId((cur) => (cur === turn.id ? null : turn.id))
+                        }
+                        className="underline decoration-line-strong underline-offset-4 hover:text-ink"
+                      >
+                        改归属
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onSelectStream(meta.routed_thread_id!)}
+                        className="hover:text-ink"
+                      >
+                        进入 →
+                      </button>
+                    </span>
+                  </div>
+                </div>
+                {reassignOpenTurnId === turn.id && (
+                  <div className="flex flex-wrap gap-2">
+                    {activeStreams
+                      .filter((s) => s.id !== meta.routed_thread_id)
+                      .slice(0, 3)
+                      .map((s) => (
+                        <button
+                          key={s.id}
+                          type="button"
+                          onClick={() => void handleReassign(turn.id, s.id)}
+                          className="h-8 rounded-[8px] border border-line-strong bg-surface px-3 text-[12px] font-medium text-ink hover:bg-hover"
+                        >
+                          改发给「{s.title}」
+                        </button>
+                      ))}
+                    <button
+                      type="button"
+                      onClick={() => void handleReassign(turn.id, "__new__")}
+                      className="h-8 rounded-[8px] border border-line-strong bg-surface px-3 text-[12px] font-medium text-ink hover:bg-hover"
+                    >
+                      + 新开话题
+                    </button>
+                  </div>
+                )}
+              </>
+            ) : meta.lane === "disambiguate" && meta.disambiguation_id ? (
+              <div className="space-y-2.5">
+                <div className="text-[14px] text-ink">{turn.assistant_text}</div>
+                {meta.resolved_thread_id ? (
+                  <div className="flex items-center gap-3 text-[12px] text-ink-3">
+                    <span>已发给「{meta.resolved_thread_title || streamMap.get(meta.resolved_thread_id)?.title || "目标话题"}」</span>
+                    <button
+                      type="button"
+                      onClick={() => onSelectStream(meta.resolved_thread_id!)}
+                      className="underline decoration-line-strong underline-offset-4 hover:text-ink"
+                    >
+                      进入 →
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {(meta.disambiguation_options ?? []).map((opt, optIdx) => (
+                      <button
+                        key={opt.thread_id}
+                        type="button"
+                        onClick={() =>
+                          void handleResolveDisambig(meta.disambiguation_id!, opt.thread_id)
+                        }
+                        className={`h-8 rounded-[8px] border px-3.5 text-[12.5px] font-medium transition-colors ${
+                          optIdx === 0
+                            ? "border-ink bg-ink text-canvas hover:opacity-90"
+                            : "border-line-strong bg-surface text-ink hover:bg-hover"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : meta.lane === "one_shot_lookup" && latestRun ? (
+              <div className="space-y-2">
+                <AgentTurnCard
+                  run={latestRun}
+                  events={eventsByRun.get(latestRun.id) ?? []}
+                  isLatest={isLatest}
+                  fallbackText={turn.assistant_text}
+                  onCopyResume={(cmd) => {
+                    void navigator.clipboard?.writeText(cmd);
+                    onNotify("info", "已复制恢复命令");
+                  }}
+                  onStopRun={(rid) => {
+                    void api.cancelRun(rid).then(() => loadDetail());
+                  }}
+                  onOpenInspector={() => setDrawerOpen(true)}
+                />
+                {!isActiveRunState(latestRun.state) && (
+                  <div className="pl-8 text-[12px] text-ink-3">
+                    {meta.one_shot_promoted_thread_id ? (
+                      <button
+                        type="button"
+                        onClick={() => onSelectStream(meta.one_shot_promoted_thread_id!)}
+                        className="underline decoration-line-strong underline-offset-4 hover:text-ink"
+                      >
+                        已转为独立话题 →
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void handlePromoteOneShot(turn.id)}
+                        className="underline decoration-line-strong underline-offset-4 hover:text-ink"
+                      >
+                        想深挖？转为独立话题
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <>
+                {turn.assistant_text?.trim() && <MarkdownText text={turn.assistant_text} />}
+                {meta.spawned_thread_ids && meta.spawned_thread_ids.length > 0 && renderInlineRows(meta.spawned_thread_ids)}
+              </>
+            )}
+          </div>
+        ) : latestRun ? (
+          <AgentTurnCard
+            run={latestRun}
+            events={eventsByRun.get(latestRun.id) ?? []}
+            isLatest={isLatest}
+            fallbackText={turn.assistant_text}
+            resumed={Boolean(latestRun.parked_session_id)}
+            onCopyResume={(cmd) => {
+              void navigator.clipboard?.writeText(cmd);
+              onNotify("info", "已复制恢复命令");
+            }}
+            onStopRun={(rid) => {
+              void api.cancelRun(rid).then(() => loadDetail());
+            }}
+            onOpenInspector={() => setDrawerOpen(true)}
+          />
+        ) : turn.assistant_text?.trim() ? (
+          <MarkdownText text={turn.assistant_text} />
+        ) : null}
+      </div>
+    );
+  };
+
+  const routeTarget = isFrontDesk && routeTargetId ? streamMap.get(routeTargetId) ?? null : null;
+  const queuedInbox = detail?.inbox ?? [];
+  const activeSpaceTone = getSpaceToneStyle(activeSpace?.tone);
+  const headerTitle = isFrontDesk
+    ? activeSpace
+      ? `${activeSpace.name} · 主对话`
+      : "总台"
+    : currentStream?.title || detail?.thread.title || "话题";
+  const headerStatus = isFrontDesk
+    ? ""
+    : currentStream?.status_line || detail?.thread.status_line || "";
+
+  return (
+    <div className="flex h-full min-h-0 flex-col bg-page">
+      {/* Calm Single-Line Header (52px) */}
+      <header className="flex h-[52px] shrink-0 items-center justify-between gap-2 border-b border-line px-3.5 sm:px-5">
+        <div className="flex min-w-0 items-center gap-2">
+          <button
+            type="button"
+            aria-label="打开话题栏"
+            onClick={onOpenMobileRail}
+            className="inline-flex size-7 shrink-0 items-center justify-center rounded-[7px] text-ink-3 hover:bg-hover hover:text-ink md:hidden"
+          >
+            <Menu className="size-4" />
+          </button>
+          <div className="md:hidden">
+            <SpaceSwitcher
+              spaces={spaces}
+              activeSpace={activeSpace}
+              totalNodes={nodes.length}
+              variant="pill"
+              onSelectSpace={onSelectSpace}
+              onOpenCreate={onOpenCreateSpace}
+              onOpenManage={() => onOpenManageSpace(activeSpace?.id)}
+            />
+          </div>
+          <h1
+            className={`truncate whitespace-nowrap text-[14px] font-semibold text-ink ${
+              isFrontDesk ? "hidden md:block" : ""
+            }`}
+          >
+            {headerTitle}
+          </h1>
+          {isFrontDesk && activeSpace && (
+            <span
+              className={`hidden shrink-0 items-center rounded-full px-2 py-0.5 text-[11px] font-medium sm:inline-flex ${activeSpaceTone.pillClass}`}
+            >
+              {activeSpace.subscription.state === "muted"
+                ? "已静音"
+                : activeSpace.is_default
+                  ? "默认"
+                  : "独立隔离"}
+            </span>
+          )}
+          {headerStatus && (
+            <span className="hidden truncate text-[12px] text-ink-3 sm:inline">
+              {headerStatus}
+            </span>
+          )}
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          {!isFrontDesk && (
+            <button
+              type="button"
+              onClick={onSelectFrontDesk}
+              className="h-7 whitespace-nowrap rounded-[7px] px-2.5 text-[12px] text-ink-3 transition-colors hover:bg-hover hover:text-ink"
+            >
+              总台
+            </button>
+          )}
+          {isFrontDesk && activeSpace && (
+            <button
+              type="button"
+              onClick={() => onOpenManageSpace(activeSpace.id, "overview")}
+              className="h-7 whitespace-nowrap rounded-[7px] px-2 text-[12px] text-ink-3 transition-colors hover:bg-hover hover:text-ink sm:px-2.5"
+            >
+              <span className="sm:hidden">空间</span>
+              <span className="hidden sm:inline">空间与仓库</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setDrawerOpen((v) => !v)}
+            className={`h-7 whitespace-nowrap rounded-[7px] px-2 text-[12px] transition-colors sm:px-2.5 ${
+              drawerOpen
+                ? "bg-accent-tint font-medium text-accent"
+                : "text-ink-3 hover:bg-hover hover:text-ink"
+            }`}
+          >
+            细节
+          </button>
+        </div>
+      </header>
+
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        {/* Reading-First Center Column */}
+        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+          <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-5 py-7">
+            <div className="mx-auto flex w-full max-w-[680px] flex-col gap-6">
+              {isFrontDesk && activeSpace?.subscription.state === "muted" && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-line bg-surface px-3.5 py-2 text-[12.5px] text-ink-2">
+                  <span>
+                    该空间当前处于 <strong className="text-ink">静音</strong> 状态，非紧急外发通知已抑制。
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void api
+                        .updateSpaceSubscription(activeSpace.id, { state: "active" })
+                        .then(async () => {
+                          await onRefreshStreams();
+                          onNotify("success", `已恢复「${activeSpace.name}」正常通知`);
+                        })
+                        .catch((err) =>
+                          onNotify("error", err instanceof Error ? err.message : "操作失败"),
+                        );
+                    }}
+                    className="rounded-[6px] border border-line px-2.5 py-0.5 text-[11.5px] font-medium text-ink hover:bg-hover"
+                  >
+                    恢复通知
+                  </button>
+                </div>
+              )}
+              {loading && !detail ? (
+                <div className="py-12 text-center text-[13px] text-ink-3">加载中…</div>
+              ) : (detail?.turns?.length ?? 0) === 0 ? (
+                !isFrontDesk && detail?.matter?.context_pack?.intent ? (
+                  <div className="ade-card mx-auto my-6 w-full max-w-[600px] space-y-3.5 p-5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[14.5px] font-semibold text-ink">{headerTitle}</span>
+                      <span className="rounded-full bg-inset px-2.5 py-0.5 font-mono text-[11px] text-ink-3">
+                        {detail.matter.state}
+                      </span>
+                    </div>
+                    <div className="space-y-1 text-[13px] leading-relaxed text-ink-2">
+                      <div className="text-[11.5px] font-medium text-ink-3">事项任务目标</div>
+                      <MarkdownText text={detail.matter.context_pack.intent} />
+                    </div>
+                    {detail.matter.context_pack.background && (
+                      <details className="rounded-[8px] border border-line bg-inset/60 px-3 py-2 text-[12px] text-ink-3">
+                        <summary className="cursor-pointer select-none font-medium text-ink-2">
+                          查看来源对话上下文快照
+                        </summary>
+                        <pre className="mt-2 max-h-48 overflow-y-auto whitespace-pre-wrap font-mono text-[11.5px] text-ink-2">
+                          {detail.matter.context_pack.background}
+                        </pre>
+                      </details>
+                    )}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <span className="text-[12px] text-ink-3">
+                        该事项尚未开始首轮执行，点击立即派工或在下方补充指令。
+                      </span>
+                      <button
+                        type="button"
+                        disabled={sending}
+                        onClick={() => {
+                          const intentPrompt = detail.matter?.context_pack?.intent?.trim();
+                          if (!intentPrompt || !effectiveThreadId) return;
+                          setSending(true);
+                          void api
+                            .sendThreadTurn(effectiveThreadId, {
+                              prompt: intentPrompt,
+                              harness_instance_id: defaultHarness || undefined,
+                            })
+                            .then(async () => {
+                              await Promise.all([loadDetail(), onRefreshStreams()]);
+                            })
+                            .catch((err) => {
+                              onNotify(
+                                "error",
+                                err instanceof Error ? err.message : "派工启动失败",
+                              );
+                            })
+                            .finally(() => setSending(false));
+                        }}
+                        className="h-8 rounded-[8px] bg-ink px-3.5 text-[12.5px] font-medium text-canvas hover:opacity-90 disabled:opacity-50"
+                      >
+                        {sending ? "启动中…" : "立即开始执行"}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="mx-auto my-8 max-w-[460px] space-y-3 rounded-[14px] border border-dashed border-line-strong bg-surface/60 px-6 py-10 text-center">
+                    {isFrontDesk && activeSpace && (
+                      <div className="flex justify-center">
+                        <span className={`size-2.5 rounded-full ${activeSpaceTone.dotClass}`} />
+                      </div>
+                    )}
+                    <div className="text-[15px] font-semibold text-ink">
+                      {isFrontDesk
+                        ? activeSpace
+                          ? `${activeSpace.name} · 主对话`
+                          : "随时在总台说任何事"
+                        : headerTitle}
+                    </div>
+                    <p className="text-[13px] leading-relaxed text-ink-3">
+                      {isFrontDesk
+                        ? `独立隔离上下文（${activeSpace ? formatSpaceNodeSummary(activeSpace, nodes.length) : "默认节点策略"}）· 轻问答原地直答 · 重活自动拆并发泳道 · 输入 @ 可直达话题`
+                        : "当前锁定在这个话题里，所有补充都在独立上下文中连续推进。"}
+                    </p>
+                    {isFrontDesk && activeSpace && (
+                      <div className="flex flex-wrap justify-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => onOpenManageSpace(activeSpace.id, "repos")}
+                          className="h-8 rounded-full border border-line bg-surface px-3.5 text-[12px] font-medium text-ink-2 transition-colors hover:border-line-strong hover:text-ink"
+                        >
+                          项目与仓库
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onOpenManageSpace(activeSpace.id, "overview")}
+                          className="h-8 rounded-full border border-line bg-surface px-3.5 text-[12px] font-medium text-ink-2 transition-colors hover:border-line-strong hover:text-ink"
+                        >
+                          配置节点策略
+                        </button>
+                        <button
+                          type="button"
+                          onClick={onOpenCreateSpace}
+                          className="h-8 rounded-full border border-line bg-surface px-3.5 text-[12px] font-medium text-ink-2 transition-colors hover:border-line-strong hover:text-ink"
+                        >
+                          新建隔离空间
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )
+              ) : (
+                (detail?.turns ?? []).map((t, i, arr) => renderTurn(t, i, arr.length))
+              )}
+
+              {/* Calm Inline Gate Decision Box (only prominent card when waiting for owner) */}
+              {openGatesForStream.map((g) => (
+                <div
+                  key={g.id}
+                  className="space-y-2.5 rounded-[10px] border border-line-strong border-l-[3px] border-l-orange bg-surface px-4 py-3.5"
+                >
+                  <div className="text-[13.5px] font-semibold text-ink">{g.title}</div>
+                  {g.summary && (
+                    <div className="text-[13px] leading-relaxed text-ink-2">{g.summary}</div>
+                  )}
+                  <div className="flex flex-wrap gap-2 pt-0.5">
+                    <button
+                      type="button"
+                      disabled={resolvingGateId === g.id}
+                      onClick={() => void handleResolveGate(g.id, "approved")}
+                      className="h-8 rounded-[8px] bg-ink px-3.5 text-[12.5px] font-medium text-canvas hover:opacity-90 disabled:opacity-50"
+                    >
+                      批准执行
+                    </button>
+                    <button
+                      type="button"
+                      disabled={resolvingGateId === g.id}
+                      onClick={() => void handleResolveGate(g.id, "rejected")}
+                      className="h-8 rounded-[8px] border border-line-strong bg-surface px-3.5 text-[12.5px] font-medium text-ink hover:bg-hover disabled:opacity-50"
+                    >
+                      暂不执行
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Clean Single-Focus Composer */}
+          <div className="shrink-0 px-5 pt-2 pb-4">
+            <div className="relative mx-auto w-full max-w-[680px]">
+              {/* @ Topic Direct Route Popover (Layer 0, 0ms) */}
+              {isFrontDesk && mentionOpen && activeStreams.length > 0 && (
+                <div className="absolute bottom-[calc(100%+8px)] left-0 z-30 flex w-full max-w-[340px] flex-col gap-0.5 rounded-[11px] border border-line-strong bg-surface p-1.5 shadow-overlay">
+                  <div className="px-2.5 py-1 text-[11px] text-ink-3">
+                    定向发给某个话题（0ms 绕过分类器）
+                  </div>
+                  {activeStreams.slice(0, 8).map((st) => (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() => {
+                        if (draft.endsWith("@")) {
+                          onDraftChange(draftKey, draft.slice(0, -1));
+                        }
+                        setRouteTargetId(st.id);
+                        setMentionOpen(false);
+                        window.setTimeout(() => inputRef.current?.focus(), 10);
+                      }}
+                      className="flex w-full items-center justify-between gap-2 rounded-[7px] px-2.5 py-1.5 text-left text-[12.5px] text-ink hover:bg-hover"
+                    >
+                      <span className="truncate">{st.title}</span>
+                      <span className="shrink-0 text-[11px] text-ink-3">
+                        {st.group === "working" ? "进行中" : st.group === "needs_you" ? "待拍板" : "活跃"}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {/* Quiet Inline 409 disjoint_repo_nodes Split Sheet */}
+              {disjointState && (() => {
+                const entries = Object.entries(disjointState.repoNodes);
+                const firstRepoId = entries[0]?.[0];
+                const firstLabel = firstRepoId ? resolveRepoLabel(firstRepoId) : "";
+                return (
+                  <div className="mb-2.5 rounded-[16px] border border-line-strong bg-surface p-4 shadow-card">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex min-w-0 items-start gap-2.5">
+                        <AlertTriangle className="mt-0.5 size-4 shrink-0 text-[var(--orange)]" />
+                        <div className="min-w-0">
+                          <div className="text-[13.5px] font-semibold text-ink">
+                            所选仓库没有共同可用的主机
+                          </div>
+                          <p className="mt-0.5 text-[12px] leading-relaxed text-ink-3">
+                            各仓库仅在不同主机上通过了{repoAccessLabel(repoAccessMode)}校验，无法在单次执行中同时挂载。
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        aria-label="关闭提示"
+                        onClick={() => setDisjointState(null)}
+                        className="inline-flex size-6 shrink-0 items-center justify-center rounded-full text-ink-3 transition-colors hover:bg-hover hover:text-ink"
+                      >
+                        <X className="size-3.5" />
+                      </button>
+                    </div>
+
+                    <div className="mt-3 divide-y divide-line-soft rounded-[12px] bg-inset px-3">
+                      {entries.map(([repoId, hostIds]) => (
+                        <div
+                          key={repoId}
+                          className="flex flex-wrap items-center justify-between gap-2 py-2"
+                        >
+                          <span className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-ink">
+                            <RepoKindIcon vcsType={repoMap.get(repoId)?.vcs_type} size={14} className="text-ink-3" />
+                            <span>{resolveRepoLabel(repoId)}</span>
+                          </span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {hostIds.length === 0 ? (
+                              <span className="text-[11.5px] text-ink-3">暂无可用主机</span>
+                            ) : (
+                              hostIds.map((nid) => {
+                                const host = nodeMap.get(nid);
+                                return (
+                                  <span
+                                    key={nid}
+                                    className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-0.5 text-[11.5px] text-ink-2"
+                                  >
+                                    <NodeIcon
+                                      node={host}
+                                      nodeId={nid}
+                                      size={12}
+                                      status={host?.state === "online" ? "online" : "offline"}
+                                      ringClassName="ring-surface"
+                                    />
+                                    <span>{resolveNodeDisplayName(nid, nodeMap)}</span>
+                                  </span>
+                                );
+                              })
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                      {entries.length >= 2 && (
+                        <button
+                          type="button"
+                          disabled={splittingDisjoint}
+                          onClick={() => void handleSplitDisjoint()}
+                          className="h-8 rounded-full bg-ink px-3.5 text-[12px] font-medium text-canvas transition-opacity hover:opacity-90 disabled:opacity-50"
+                        >
+                          {splittingDisjoint
+                            ? "正在拆分…"
+                            : `拆分为 ${entries.length} 步执行`}
+                        </button>
+                      )}
+                      {firstRepoId && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedRepoIds([firstRepoId]);
+                            setDisjointState(null);
+                          }}
+                          className="h-8 rounded-full border border-line-strong bg-surface px-3 text-[12px] font-medium text-ink transition-colors hover:bg-hover"
+                        >
+                          仅保留 {firstLabel}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => onOpenManageSpace(activeSpace?.id ?? spaceId, "repos")}
+                        className="h-8 rounded-full px-2.5 text-[12px] text-ink-2 transition-colors hover:bg-hover hover:text-ink"
+                      >
+                        去绑定主机
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDisjointState((prev) =>
+                            prev ? { ...prev, showRaw: !prev.showRaw } : null,
+                          )
+                        }
+                        className="ml-auto inline-flex items-center gap-1 text-[11.5px] text-ink-3 transition-colors hover:text-ink-2"
+                      >
+                        {disjointState.showRaw ? (
+                          <ChevronDown className="size-3" />
+                        ) : (
+                          <ChevronRight className="size-3" />
+                        )}
+                        <span>详情</span>
+                      </button>
+                    </div>
+
+                    {disjointState.showRaw && (
+                      <pre className="mt-2.5 max-h-40 overflow-auto rounded-[10px] bg-inset p-2.5 font-mono text-[11px] leading-relaxed text-ink-2">
+                        {JSON.stringify(
+                          { code: "disjoint_repo_nodes", repo_nodes: disjointState.repoNodes },
+                          null,
+                          2,
+                        )}
+                      </pre>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {/* Local Queue Strip inside Working Stream */}
+              {!isFrontDesk && queuedInbox.length > 0 && (
+                <div className="mb-2 flex items-center justify-between gap-2 rounded-[9px] bg-inset px-3 py-1.5 text-[12px] text-ink-2">
+                  <span>已排队 {queuedInbox.length} 条补充（本轮结束后自动合并）</span>
+                  {activeRun && (
+                    <button
+                      type="button"
+                      onClick={() => void handleInterruptQueued()}
+                      className="font-medium text-accent hover:underline"
+                    >
+                      立刻打断切入
+                    </button>
+                  )}
+                </div>
+              )}
+
+              <div
+                ref={anchorContainerRef}
+                className="relative rounded-[16px] border border-line-strong bg-surface px-3.5 py-2.5 transition-colors focus-within:border-ink-3"
+              >
+                {/* Floating Project / Repository Anchor Popover */}
+                {anchorOpen && hasTopologyAnchors && (
+                  <div className="absolute bottom-[calc(100%+8px)] left-0 z-30 w-full max-w-[390px] rounded-[16px] border border-line-strong bg-surface p-3 shadow-overlay">
+                    <div className="flex items-center justify-between gap-2 pb-2">
+                      <span className="text-[12px] font-semibold text-ink">关联项目与仓库</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAnchorOpen(false);
+                          onOpenManageSpace(activeSpace?.id ?? spaceId, "repos");
+                        }}
+                        className="text-[11.5px] text-ink-3 transition-colors hover:text-ink"
+                      >
+                        管理
+                      </button>
+                    </div>
+
+                    {spaceProjects.length > 0 && (
+                      <div className="mb-2.5">
+                        <div className="mb-1.5 text-[11px] text-ink-3">项目</div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {spaceProjects.map((proj) => {
+                            const active = selectedProjectId === proj.id;
+                            return (
+                              <button
+                                key={proj.id}
+                                type="button"
+                                onClick={() => toggleProjectAnchor(proj)}
+                                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12px] transition-colors ${
+                                  active
+                                    ? "border-ink bg-ink font-medium text-canvas"
+                                    : "border-line bg-canvas text-ink-2 hover:border-line-strong hover:text-ink"
+                                }`}
+                              >
+                                <Folder className="size-3 shrink-0" />
+                                <span className="max-w-[160px] truncate">{proj.title}</span>
+                                <span
+                                  className={`text-[10.5px] ${
+                                    active ? "text-canvas/70" : "text-ink-3"
+                                  }`}
+                                >
+                                  {proj.repositories?.length ?? 0}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {orderedSpaceRepos.length > 0 && (
+                      <div>
+                        <div className="mb-1 text-[11px] text-ink-3">代码仓库</div>
+                        <div className="max-h-52 space-y-0.5 overflow-y-auto pr-0.5">
+                          {orderedSpaceRepos.map((repo) => {
+                            const checked = selectedRepoIds.includes(repo.id);
+                            const alias = aliasByRepoId.get(repo.id);
+                            const usableBindings = (repo.bindings ?? []).filter((b) =>
+                              repoVerifyAllows(b.verify_status, repoAccessMode),
+                            );
+                            return (
+                              <button
+                                key={repo.id}
+                                type="button"
+                                onClick={() => toggleRepoAnchor(repo.id)}
+                                className={`flex w-full items-center justify-between gap-2.5 rounded-[10px] px-2.5 py-2 text-left transition-colors ${
+                                  checked ? "bg-inset text-ink" : "text-ink-2 hover:bg-hover"
+                                }`}
+                              >
+                                <div className="flex min-w-0 items-center gap-2">
+                                  <span
+                                    className={`inline-flex size-4 shrink-0 items-center justify-center rounded-[5px] border transition-colors ${
+                                      checked
+                                        ? "border-ink bg-ink text-canvas"
+                                        : "border-line-strong bg-surface"
+                                    }`}
+                                  >
+                                    {checked && <Check className="size-2.5 stroke-[2.5]" />}
+                                  </span>
+                                  <RepoKindIcon vcsType={repo.vcs_type} size={15} className="text-ink-2" />
+                                  <div className="min-w-0">
+                                    <div className="truncate text-[12.5px] font-medium text-ink">
+                                      {alias || repo.name || repo.slug}
+                                    </div>
+                                    <div className="truncate text-[11px] text-ink-3">
+                                      {repo.vcs_type === "directory"
+                                        ? "普通目录 · 原目录写互斥"
+                                        : alias && alias !== repo.name
+                                          ? `${repo.name}${repo.default_branch ? ` · ${repo.default_branch}` : ""}`
+                                          : repo.default_branch || "git"}
+                                    </div>
+                                  </div>
+                                </div>
+                                <div className="flex shrink-0 items-center gap-1.5">
+                                  {usableBindings.length > 0 ? (
+                                    usableBindings.slice(0, 3).map((b) => {
+                                      const host = nodeMap.get(b.node_id);
+                                      return (
+                                        <span
+                                          key={b.node_id}
+                                          title={resolveNodeDisplayName(b.node_id, nodeMap)}
+                                          className="inline-flex size-6 items-center justify-center rounded-full border border-line bg-surface text-ink-2"
+                                        >
+                                          <NodeIcon
+                                            node={host}
+                                            nodeId={b.node_id}
+                                            size={12}
+                                            status={host?.state === "online" ? "online" : "offline"}
+                                            ringClassName="ring-surface"
+                                          />
+                                        </span>
+                                      );
+                                    })
+                                  ) : (
+                                    <span className="text-[11px] text-ink-3">
+                                      未通{repoAccessLabel(repoAccessMode)}
+                                    </span>
+                                  )}
+                                  {usableBindings.length > 3 && (
+                                    <span className="text-[11px] text-ink-3">
+                                      +{usableBindings.length - 3}
+                                    </span>
+                                  )}
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-line-soft pt-2.5">
+                      <div className="inline-flex items-center rounded-full bg-inset p-0.5 text-[11.5px]">
+                        {(["read_write", "read_only"] as const).map((mode) => {
+                          const active = repoAccessMode === mode;
+                          return (
+                            <button
+                              key={mode}
+                              type="button"
+                              onClick={() => {
+                                setRepoAccessMode(mode);
+                                setDisjointState(null);
+                              }}
+                              className={`rounded-full px-2.5 py-0.5 transition-colors ${
+                                active
+                                  ? "bg-surface font-medium text-ink shadow-hairline"
+                                  : "text-ink-3 hover:text-ink-2"
+                              }`}
+                            >
+                              {repoAccessLabel(mode)}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {(selectedProjectId || selectedRepoIds.length > 0) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedProjectId(null);
+                            setSelectedRepoIds([]);
+                            setDisjointState(null);
+                          }}
+                          className="text-[11.5px] text-ink-3 transition-colors hover:text-ink"
+                        >
+                          清空
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {routeTarget && (
+                  <div className="mb-2 flex items-center">
+                    <span className="inline-flex items-center gap-1.5 rounded-[6px] bg-accent-tint px-2 py-0.5 text-[12px] font-medium text-accent">
+                      给：{routeTarget.title}
+                      <button
+                        type="button"
+                        onClick={() => setRouteTargetId(null)}
+                        className="font-bold hover:opacity-75"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  </div>
+                )}
+
+                <div className="flex items-end gap-2.5">
+                  <textarea
+                    ref={inputRef}
+                    rows={1}
+                    value={draft}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      onDraftChange(draftKey, val);
+                      if (isFrontDesk) {
+                        setMentionOpen(val.endsWith("@"));
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !e.shiftKey) {
+                        e.preventDefault();
+                        void handleSend(false);
+                      } else if (e.key === "Escape" && mentionOpen) {
+                        setMentionOpen(false);
+                      }
+                    }}
+                    placeholder={
+                      isFrontDesk
+                        ? "说任何事，或输入 @ 定向发给某个话题…"
+                        : activeRun
+                          ? "补充指令（仅排本话题队列）…"
+                          : "继续这个话题…"
+                    }
+                    className="max-h-32 min-h-[24px] flex-1 resize-none border-none bg-transparent text-[14px] leading-relaxed text-ink outline-none placeholder:text-ink-3"
+                  />
+                  <button
+                    type="button"
+                    disabled={sending || !draft.trim()}
+                    onClick={() => void handleSend(false)}
+                    aria-label="发送"
+                    className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-ink text-canvas transition-opacity hover:opacity-88 disabled:opacity-35"
+                  >
+                    <ArrowUp className="size-4" />
+                  </button>
+                </div>
+
+                {hasTopologyAnchors && (
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-line-soft pt-2">
+                    {selectedProject && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-inset px-2.5 py-0.5 text-[11.5px] font-medium text-ink">
+                        <Folder className="size-3 text-ink-3" />
+                        <span className="max-w-[140px] truncate">{selectedProject.title}</span>
+                        <button
+                          type="button"
+                          aria-label={`移除项目 ${selectedProject.title}`}
+                          onClick={() => {
+                            setSelectedProjectId(null);
+                            setDisjointState(null);
+                          }}
+                          className="ml-0.5 text-ink-3 hover:text-ink"
+                        >
+                          <X className="size-3" />
+                        </button>
+                      </span>
+                    )}
+                    {selectedRepoIds.map((rid) => {
+                      const label = resolveRepoLabel(rid);
+                      return (
+                        <span
+                          key={rid}
+                          className="inline-flex items-center gap-1 rounded-full border border-line bg-canvas px-2.5 py-0.5 text-[11.5px] text-ink-2"
+                        >
+                          <RepoKindIcon vcsType={repoMap.get(rid)?.vcs_type} size={12.5} className="text-ink-3" />
+                          <span className="max-w-[140px] truncate">{label}</span>
+                          <button
+                            type="button"
+                            aria-label={`移除仓库 ${label}`}
+                            onClick={() => toggleRepoAnchor(rid)}
+                            className="ml-0.5 text-ink-3 hover:text-ink"
+                          >
+                            <X className="size-3" />
+                          </button>
+                        </span>
+                      );
+                    })}
+                    {selectedRepoIds.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRepoAccessMode((m) =>
+                            m === "read_write" ? "read_only" : "read_write",
+                          );
+                          setDisjointState(null);
+                        }}
+                        title="点击切换读写 / 只读权限"
+                        className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] text-ink-3 transition-colors hover:bg-hover hover:text-ink"
+                      >
+                        {repoAccessMode === "read_only" ? (
+                          <Lock className="size-3" />
+                        ) : (
+                          <Pencil className="size-3" />
+                        )}
+                        <span>{repoAccessLabel(repoAccessMode)}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setAnchorOpen((v) => !v)}
+                      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11.5px] transition-colors ${
+                        anchorOpen
+                          ? "bg-inset font-medium text-ink"
+                          : "text-ink-3 hover:bg-hover hover:text-ink"
+                      }`}
+                    >
+                      <Plus className="size-3" />
+                      <span>{selectedRepoIds.length > 0 || selectedProject ? "调整" : "关联目录/仓库"}</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="mt-1.5 flex items-center justify-between px-1 text-[11.5px] text-ink-3">
+                <span>
+                  {isFrontDesk
+                    ? "支持 @ 话题直达 · ⌘K 秒切"
+                    : "当前锁定在本话题 · 切换自动保留草稿"}
+                </span>
+                {!isFrontDesk && activeRun && draft.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => void handleSend(true)}
+                    className="text-accent hover:underline"
+                  >
+                    发送并立刻打断
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Collapsed-by-Default Details / Telemetry Drawer */}
+        {drawerOpen && (
+          <aside className="w-[280px] shrink-0 space-y-4 overflow-y-auto border-l border-line bg-page p-4 text-[12px] text-ink-2">
+            {isFrontDesk ? (
+              <>
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-semibold text-ink-3">最近一次分诊</div>
+                  {lastTrace ? (
+                    <div className="space-y-1.5 rounded-[9px] border border-line bg-surface p-3">
+                      <div className="font-mono text-[11.5px] font-medium text-ink">
+                        {lastTrace.decision}
+                      </div>
+                      <div className="text-[11px] text-ink-3">
+                        {lastTrace.layer} · {lastTrace.backend} · {lastTrace.latency_ms}ms
+                      </div>
+                      {(lastTrace.probs ?? []).map((p) => (
+                        <div key={p.label} className="flex items-center gap-2 font-mono text-[11px]">
+                          <span className="w-28 truncate">{p.label}</span>
+                          <div className="h-1 flex-1 overflow-hidden rounded-full bg-line-strong">
+                            <div
+                              className="h-full bg-accent"
+                              style={{ width: `${Math.round(p.prob * 100)}%` }}
+                            />
+                          </div>
+                          <span>{Math.round(p.prob * 100)}%</span>
+                        </div>
+                      ))}
+                      {lastTrace.fallback_reason && (
+                        <div className="pt-1 text-[11px] text-orange">
+                          降级原因：{lastTrace.fallback_reason}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="text-[12px] text-ink-3">发出第一条消息后可在此查看分诊概率。</div>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={onOpenSettingsTriage}
+                  className="h-8 w-full rounded-[8px] border border-line-strong bg-surface text-[12px] font-medium text-ink hover:bg-hover"
+                >
+                  配置 Jev / 本地小模型
+                </button>
+              </>
+            ) : (
+              <>
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-semibold text-ink-3">话题运行态</div>
+                  <div className="space-y-1 rounded-[9px] border border-line bg-surface p-3 font-mono text-[11px]">
+                    <div>id: {detail?.thread.id.slice(0, 12)}…</div>
+                    <div>
+                      harness: {currentStream?.active_harness || "auto"} @{" "}
+                      {currentStream?.active_node_id || "auto"}
+                    </div>
+                    <div>worktree: {currentStream?.worktree_path || "无（纯对话/只读）"}</div>
+                    <div>timers: {currentStream?.timer_count ?? 0}</div>
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <div className="text-[11px] font-semibold text-ink-3">话题操作</div>
+                  <button
+                    type="button"
+                    onClick={() => void handleArchiveCurrent()}
+                    className="h-8 w-full rounded-[8px] border border-line-strong bg-surface text-[12px] font-medium text-ink hover:bg-hover"
+                  >
+                    沉降归档 → Brain
+                  </button>
+                </div>
+              </>
+            )}
+          </aside>
+        )}
+      </div>
+    </div>
+  );
+}

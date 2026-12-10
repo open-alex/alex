@@ -1,0 +1,63 @@
+name: CI Gate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: Check formatting
+        run: |
+          unformatted=$(gofmt -s -l .)
+          if [ -n "$unformatted" ]; then
+            echo "Unformatted files:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Go vet
+        run: go vet ./...
+
+      - name: Install golangci-lint
+        uses: golangci/golangci-lint-action@v7
+        with:
+          version: v2.15.0
+
+      - name: Run tests with race detector
+        run: go test -race -count=1 ./...
+
+      - name: Web typecheck and build
+        run: |
+          pnpm --dir web install --frozen-lockfile
+          pnpm --dir web run typecheck
+          pnpm --dir web run build
+
+      - name: Check OpenAPI & TS contract zero-drift
+        run: |
+          go install github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.9.0
+          export PATH="$(go env GOPATH)/bin:$PATH"
+          make gen-openapi gen-ts
+          git diff --exit-code -- api/gen/openapi web/src/api/schema.gen.ts
+
+      - name: Build binary
+        run: go build -o bin/alex ./cmd/alex

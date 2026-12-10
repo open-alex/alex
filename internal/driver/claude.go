@@ -1,0 +1,550 @@
+package driver
+
+import (
+	"bufio"
+	"context"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"github.com/open-alex/alex/internal/domain"
+)
+
+const maxStreamLineBytes = 4 * 1024 * 1024
+
+// ClaudeDriver drives Claude Code via `claude -p --output-format stream-json --verbose`.
+type ClaudeDriver struct {
+	profile InstanceProfile
+	wrap    ExecWrapper
+
+	mu      sync.Mutex // guards cancels
+	cancels map[string]context.CancelFunc
+}
+
+// NewClaudeDriver creates a HarnessDriver for a Claude Code instance profile.
+func NewClaudeDriver(profile InstanceProfile, wrap ExecWrapper) *ClaudeDriver {
+	if profile.Binary == "" {
+		profile.Binary = "claude"
+	}
+	return &ClaudeDriver{
+		profile: profile,
+		wrap:    wrap,
+		cancels: make(map[string]context.CancelFunc),
+	}
+}
+
+type streamHandle struct {
+	ch chan Event
+}
+
+func (h *streamHandle) Events() <-chan Event { return h.ch }
+
+// Start spawns Claude Code in structured stream-json mode and streams normalized events.
+func (d *ClaudeDriver) Start(ctx context.Context, spec RunSpec) (Handle, error) {
+	model := strings.TrimSpace(spec.Model)
+	if model == "" {
+		model = strings.TrimSpace(d.profile.DefaultModel)
+	}
+	if err := domain.ValidateModelName(model); err != nil {
+		return nil, fmt.Errorf("claude.invalid_model: %w", err)
+	}
+	effort := strings.TrimSpace(spec.ReasoningEffort)
+	if effort == "" {
+		effort = strings.TrimSpace(d.profile.DefaultEffort)
+	}
+	if err := domain.ValidateReasoningEffort(effort); err != nil {
+		return nil, fmt.Errorf("claude.invalid_effort: %w", err)
+	}
+
+	args := make([]string, 0, 16+len(d.profile.Args))
+	args = append(args, "-p", spec.Prompt, "--output-format", "stream-json", "--verbose")
+	if model != "" {
+		args = append(args, "--model", model)
+	}
+	if effort != "" {
+		args = append(args, "--effort", effort)
+	}
+	if spec.ParkedSessionID != "" {
+		args = append(args, "--resume", spec.ParkedSessionID)
+	}
+	mode := effectivePermissionMode(d.profile.PermissionMode, spec)
+	switch mode {
+	case PermissionReadOnly:
+		args = append(args, "--permission-mode", "plan")
+	case PermissionAuto:
+		args = append(args, "--permission-mode", "acceptEdits")
+	case PermissionFullAccess:
+		args = append(args, "--dangerously-skip-permissions")
+	case PermissionAsk:
+		// Default interactive/plan-safe mode.
+	}
+	var mcpCfgFile string
+	var mcpOwnedByDriver bool
+	if spec.MCPURL != "" && spec.MCPToken != "" {
+		cfgPath, owned, cfgErr := stageClaudeMCPConfig(spec.RunDir, spec.MCPURL, spec.MCPToken)
+		if cfgErr != nil {
+			return nil, fmt.Errorf("claude.stage_mcp_config: %w", cfgErr)
+		}
+		mcpCfgFile = cfgPath
+		mcpOwnedByDriver = owned
+		args = append(args, "--mcp-config", mcpCfgFile)
+	}
+	var l0File string
+	var l0OwnedByDriver bool
+	if strings.TrimSpace(spec.StaticContextMarkdown) != "" {
+		ctxPath, owned, ctxErr := stageStaticContextFile(spec.RunDir, spec.StaticContextMarkdown)
+		if ctxErr != nil {
+			if mcpOwnedByDriver && mcpCfgFile != "" {
+				if rmErr := os.Remove(mcpCfgFile); rmErr != nil {
+					return nil, fmt.Errorf("claude.stage_static_context: %w (cleanup mcp config: %w)", ctxErr, rmErr)
+				}
+			}
+			return nil, fmt.Errorf("claude.stage_static_context: %w", ctxErr)
+		}
+		l0File = ctxPath
+		l0OwnedByDriver = owned
+		args = append(args, "--append-system-prompt-file", l0File)
+	}
+	args = append(args, d.profile.Args...)
+
+	cleanupStaged := func() {
+		if mcpOwnedByDriver {
+			removeFileBestEffort(mcpCfgFile)
+		}
+		if l0OwnedByDriver {
+			removeFileBestEffort(l0File)
+		}
+	}
+
+	runCtx, cancel := context.WithCancel(ctx)
+	cmd := exec.CommandContext(runCtx, d.profile.Binary, args...)
+	if spec.Workdir != "" {
+		cmd.Dir = spec.Workdir
+	}
+	cmd.Env = mergeEnv(os.Environ(), d.profile.Env)
+	if len(spec.SecretEnv) > 0 {
+		cmd.Env = mergeEnv(cmd.Env, spec.SecretEnv)
+	}
+	if d.wrap != nil {
+		var err error
+		cmd, err = d.wrap(runCtx, cmd, spec, mode == PermissionReadOnly)
+		if err != nil {
+			cancel()
+			cleanupStaged()
+			return nil, fmt.Errorf("claude.wrap: %w", err)
+		}
+	}
+
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		cancel()
+		cleanupStaged()
+		return nil, fmt.Errorf("claude.stdout_pipe: %w", err)
+	}
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		cancel()
+		cleanupStaged()
+		return nil, fmt.Errorf("claude.stderr_pipe: %w", err)
+	}
+	if err := cmd.Start(); err != nil {
+		cancel()
+		cleanupStaged()
+		return nil, fmt.Errorf("claude.start(%s): %w", d.profile.Binary, err)
+	}
+
+	d.mu.Lock()
+	d.cancels[spec.RunID] = cancel
+	d.mu.Unlock()
+
+	ch := make(chan Event, 64)
+	go func() {
+		defer close(ch)
+		defer cleanupStaged()
+		defer func() {
+			d.mu.Lock()
+			delete(d.cancels, spec.RunID)
+			d.mu.Unlock()
+		}()
+
+		ch <- Event{
+			Kind:       "started",
+			Summary:    fmt.Sprintf("claude instance %q started", d.profile.ID),
+			OccurredAt: time.Now().UTC(),
+		}
+
+		stderrDone := make(chan string, 1)
+		go func() {
+			stderrDone <- readLimitedString(stderr, 64*1024)
+		}()
+
+		var sawTerminal bool
+		ParseClaudeStream(stdout, func(ev Event) {
+			if ev.Terminal {
+				sawTerminal = true
+			}
+			ch <- ev
+		})
+
+		// Drain stderr pipe completely before cmd.Wait per os/exec.Cmd.StderrPipe contract.
+		errText := <-stderrDone
+		waitErr := cmd.Wait()
+		if !sawTerminal {
+			ch <- terminalFromWait(runCtx, waitErr, errText)
+		}
+	}()
+	return &streamHandle{ch: ch}, nil
+}
+
+// Send is unsupported in single-turn print mode; follow-ups use ParkedSessionID resume.
+func (d *ClaudeDriver) Send(_ context.Context, _, _ string) error {
+	return fmt.Errorf("claude print mode uses resume via ParkedSessionID: %w", domain.ErrConflict)
+}
+
+// Cancel terminates the running Claude process.
+func (d *ClaudeDriver) Cancel(_ context.Context, runID, _ string) error {
+	d.mu.Lock()
+	cancel, ok := d.cancels[runID]
+	d.mu.Unlock()
+	if ok {
+		cancel()
+	}
+	return nil
+}
+
+// ResolvePermission is a no-op for non-interactive print runs.
+func (d *ClaudeDriver) ResolvePermission(_ context.Context, _, _, _, _ string) error { return nil }
+
+// Probe checks whether the Claude binary is installed and reports its version.
+func (d *ClaudeDriver) Probe(ctx context.Context) (ProbeResult, error) {
+	return probeBinaryVersion(ctx, d.profile.ID, d.profile.Binary, d.profile.Env, "--version")
+}
+
+type claudeWireLine struct {
+	Type         string  `json:"type"`
+	Subtype      string  `json:"subtype"`
+	SessionID    string  `json:"session_id"`
+	Model        string  `json:"model"`
+	IsError      bool    `json:"is_error"`
+	Result       string  `json:"result"`
+	TotalCostUSD float64 `json:"total_cost_usd"`
+	Usage        struct {
+		InputTokens              int64 `json:"input_tokens"`
+		OutputTokens             int64 `json:"output_tokens"`
+		CacheReadInputTokens     int64 `json:"cache_read_input_tokens"`
+		CacheCreationInputTokens int64 `json:"cache_creation_input_tokens"`
+	} `json:"usage"`
+	Message struct {
+		Content []struct {
+			Type  string         `json:"type"`
+			Text  string         `json:"text"`
+			ID    string         `json:"id"`
+			Name  string         `json:"name"`
+			Input map[string]any `json:"input"`
+		} `json:"content"`
+	} `json:"message"`
+}
+
+// ParseClaudeStream parses Claude Code `stream-json` NDJSON output into normalized Events.
+func ParseClaudeStream(r io.Reader, emit func(Event)) {
+	scanner := bufio.NewScanner(r)
+	scanner.Buffer(make([]byte, 0, 64*1024), maxStreamLineBytes)
+	var sessionID string
+
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" {
+			continue
+		}
+		var msg claudeWireLine
+		if err := json.Unmarshal([]byte(line), &msg); err != nil {
+			continue
+		}
+		now := time.Now().UTC()
+		if msg.SessionID != "" {
+			sessionID = msg.SessionID
+		}
+		switch msg.Type {
+		case "system":
+			if msg.Subtype == "" || msg.Subtype == "init" {
+				emit(Event{
+					Kind:        "progress",
+					Summary:     fmt.Sprintf("session %s initialized (model=%s)", sessionID, msg.Model),
+					SessionID:   sessionID,
+					PayloadJSON: []byte(line),
+					OccurredAt:  now,
+				})
+			}
+		case "assistant":
+			for _, block := range msg.Message.Content {
+				switch block.Type {
+				case "text":
+					if t := strings.TrimSpace(block.Text); t != "" {
+						emit(Event{
+							Kind:        "message",
+							Summary:     truncateSummary(t),
+							SessionID:   sessionID,
+							PayloadJSON: []byte(line),
+							OccurredAt:  now,
+						})
+					}
+				case "tool_use":
+					subtaskID := ""
+					if block.Name == "Task" || block.Name == "Agent" {
+						subtaskID = block.ID
+					}
+					emit(Event{
+						Kind:        "tool_call",
+						Summary:     "tool_use: " + block.Name,
+						SessionID:   sessionID,
+						SubtaskID:   subtaskID,
+						PayloadJSON: []byte(line),
+						OccurredAt:  now,
+					})
+				}
+			}
+		case "result":
+			totalIn := msg.Usage.InputTokens + msg.Usage.CacheReadInputTokens + msg.Usage.CacheCreationInputTokens
+			costUSD := msg.TotalCostUSD
+			if costUSD == 0 && (totalIn > 0 || msg.Usage.OutputTokens > 0) {
+				costUSD = EstimateTokenCostUSDWithCache(
+					"claude-code", msg.Model,
+					msg.Usage.InputTokens, msg.Usage.CacheReadInputTokens, msg.Usage.CacheCreationInputTokens,
+					msg.Usage.OutputTokens,
+				)
+			}
+			ev := Event{
+				Kind:          "terminal",
+				Summary:       truncateSummary(msg.Result),
+				SessionID:     sessionID,
+				PayloadJSON:   []byte(line),
+				Terminal:      true,
+				TerminalState: domain.RunStateSucceeded,
+				TokensIn:      totalIn,
+				TokensOut:     msg.Usage.OutputTokens,
+				CostUSD:       costUSD,
+				OccurredAt:    now,
+			}
+			if msg.IsError || msg.Subtype == "error" {
+				code, isQuota, isRate := ClassifyFailure(msg.Result)
+				ev.ErrorCode = code
+				ev.ErrorMessage = strings.ToValidUTF8(msg.Result, "\uFFFD")
+				switch {
+				case isQuota:
+					ev.TerminalState = domain.RunStateFailedQuota
+				case isRate:
+					ev.TerminalState = domain.RunStateFailedTransient
+				default:
+					ev.TerminalState = domain.RunStateFailedFatal
+				}
+			}
+			emit(ev)
+		}
+	}
+}
+
+func effectivePermissionMode(profileMode PermissionMode, spec RunSpec) PermissionMode {
+	// Invariant: read-only research/diagnostics can NEVER be relaxed.
+	if spec.ReadOnly || spec.PermissionMode == PermissionReadOnly || profileMode == PermissionReadOnly {
+		return PermissionReadOnly
+	}
+	if spec.PermissionMode != "" {
+		return spec.PermissionMode
+	}
+	if profileMode != "" {
+		return profileMode
+	}
+	return PermissionAuto
+}
+
+func mergeEnv(base []string, extra map[string]string) []string {
+	if len(extra) == 0 {
+		return base
+	}
+	out := make([]string, 0, len(base)+len(extra))
+	for _, entry := range base {
+		if k, _, ok := strings.Cut(entry, "="); ok {
+			if _, override := extra[k]; override {
+				continue
+			}
+		}
+		out = append(out, entry)
+	}
+	for k, v := range extra {
+		out = append(out, k+"="+v)
+	}
+	return out
+}
+
+func terminalFromWait(ctx context.Context, waitErr error, stderr string) Event {
+	now := time.Now().UTC()
+	if ctx.Err() != nil {
+		return Event{
+			Kind:          "terminal",
+			Summary:       "harness canceled",
+			Terminal:      true,
+			TerminalState: domain.RunStateCanceled,
+			OccurredAt:    now,
+		}
+	}
+	if waitErr == nil {
+		return Event{
+			Kind:          "terminal",
+			Summary:       "harness process exited cleanly",
+			Terminal:      true,
+			TerminalState: domain.RunStateSucceeded,
+			OccurredAt:    now,
+		}
+	}
+	detail := strings.TrimSpace(stderr)
+	if detail == "" {
+		detail = waitErr.Error()
+	}
+	code, isQuota, isRate := ClassifyFailure(detail)
+	state := domain.RunStateFailedFatal
+	switch {
+	case isQuota:
+		state = domain.RunStateFailedQuota
+	case isRate:
+		state = domain.RunStateFailedTransient
+	}
+	return Event{
+		Kind:          "terminal",
+		Summary:       truncateSummary(detail),
+		Terminal:      true,
+		TerminalState: state,
+		ErrorCode:     code,
+		ErrorMessage:  strings.ToValidUTF8(detail, "\uFFFD"),
+		OccurredAt:    now,
+	}
+}
+
+func probeBinaryVersion(ctx context.Context, id, binary string, extraEnv map[string]string, args ...string) (ProbeResult, error) {
+	path, err := ResolveBinary(binary, nil)
+	if err != nil {
+		return ProbeResult{HarnessInstanceID: id, Available: false}, nil
+	}
+	pCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(pCtx, path, args...)
+	if len(extraEnv) > 0 {
+		cmd.Env = mergeEnv(os.Environ(), extraEnv)
+	}
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return ProbeResult{HarnessInstanceID: id, Available: true, Version: "unknown"}, nil
+	}
+	return ProbeResult{
+		HarnessInstanceID: id,
+		Available:         true,
+		Version:           strings.TrimSpace(strings.Split(string(out), "\n")[0]),
+	}, nil
+}
+
+func truncateSummary(s string) string {
+	s = strings.ToValidUTF8(strings.TrimSpace(s), "\uFFFD")
+	if utf8.RuneCountInString(s) <= 240 {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(244)
+	n := 0
+	for _, r := range s {
+		if n >= 240 {
+			break
+		}
+		b.WriteRune(r)
+		n++
+	}
+	b.WriteString("...")
+	return b.String()
+}
+
+func stageClaudeMCPConfig(runDir, mcpURL, mcpToken string) (string, bool, error) {
+	payload, err := json.Marshal(map[string]any{
+		"mcpServers": map[string]any{
+			"alex": map[string]any{
+				"type": "http",
+				"url":  mcpURL,
+				"headers": map[string]string{
+					"Authorization": "Bearer " + mcpToken,
+				},
+			},
+		},
+	})
+	if err != nil {
+		return "", false, err
+	}
+	if strings.TrimSpace(runDir) != "" {
+		dir := filepath.Join(runDir, "mcp")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return "", false, err
+		}
+		target := filepath.Join(dir, "mcp-config.json")
+		if err := os.WriteFile(target, payload, 0o600); err != nil {
+			return "", false, err
+		}
+		return target, false, nil
+	}
+	f, err := os.CreateTemp("", "alex-mcp-*.json")
+	if err != nil {
+		return "", false, err
+	}
+	name := f.Name()
+	if err := f.Chmod(0o600); err != nil {
+		return "", false, errors.Join(err, f.Close(), os.Remove(name))
+	}
+	if _, err := f.Write(payload); err != nil {
+		return "", false, errors.Join(err, f.Close(), os.Remove(name))
+	}
+	if err := f.Close(); err != nil {
+		return "", false, errors.Join(err, os.Remove(name))
+	}
+	return name, true, nil
+}
+
+func stageStaticContextFile(runDir, content string) (string, bool, error) {
+	if strings.TrimSpace(runDir) != "" {
+		dir := filepath.Join(runDir, "context")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return "", false, err
+		}
+		target := filepath.Join(dir, "alex-l0.md")
+		if err := os.WriteFile(target, []byte(content), 0o600); err != nil {
+			return "", false, err
+		}
+		return target, false, nil
+	}
+	f, err := os.CreateTemp("", "alex-l0-*.md")
+	if err != nil {
+		return "", false, err
+	}
+	name := f.Name()
+	if err := f.Chmod(0o600); err != nil {
+		return "", false, errors.Join(err, f.Close(), os.Remove(name))
+	}
+	if _, err := f.WriteString(content); err != nil {
+		return "", false, errors.Join(err, f.Close(), os.Remove(name))
+	}
+	if err := f.Close(); err != nil {
+		return "", false, errors.Join(err, os.Remove(name))
+	}
+	return name, true, nil
+}
+
+func removeFileBestEffort(path string) {
+	if path == "" {
+		return
+	}
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		return
+	}
+}

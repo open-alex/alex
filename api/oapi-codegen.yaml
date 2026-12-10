@@ -1,0 +1,5 @@
+package: openapi
+output: api/gen/openapi/types.gen.go
+generate:
+  models: true
+  std-http-server: true

@@ -1,0 +1,540 @@
+package plugin
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+)
+
+const (
+	defaultHubHTTPTimeout  = 30 * time.Second
+	maxHubResponseBytes    = 8 * 1024 * 1024
+	maxSSEScannerLineBytes = 4 * 1024 * 1024
+	sseInitialBackoff      = 1 * time.Second
+	sseMaxBackoff          = 30 * time.Second
+)
+
+// HubAPI is the narrow client contract used by Runtime to communicate with Alex Hub
+// strictly through its public Events/REST/SSE and MCP registration endpoints.
+type HubAPI interface {
+	BaseURL() string
+	IngestEvent(ctx context.Context, req IngestEventRequest) error
+	RouteInboundChannel(ctx context.Context, req RouteInboundChannelRequest) (RouteInboundChannelResponse, error)
+	ResetChannelBinding(ctx context.Context, req ResetChannelBindingRequest) (RouteInboundChannelResponse, error)
+	UpdateChannelBindingPrefs(ctx context.Context, req UpdateChannelBindingPrefsRequest) (ChannelBindingInfo, error)
+	ListChannelBindings(ctx context.Context, channel string) ([]ChannelBindingInfo, error)
+	RecordChannelMessageRef(ctx context.Context, req RecordChannelMessageRefRequest) error
+	SendThreadTurn(ctx context.Context, threadID string, req SendThreadTurnRequest) (SendThreadTurnResponse, error)
+	PromoteThreadToMatter(ctx context.Context, threadID string, req PromoteThreadRequest) (PromoteThreadResponse, error)
+	CancelRun(ctx context.Context, runID string) error
+	ResolveGate(ctx context.Context, gateID, chosenOption, note string) error
+	ListNodes(ctx context.Context) ([]NodeSummary, error)
+	GetRunTranscript(ctx context.Context, runID string) (string, error)
+	RegisterMCPServer(ctx context.Context, req MCPServerRegistration) error
+	StreamEvents(ctx context.Context, onEvent func(SSEEvent)) error
+}
+
+// IngestEventRequest mirrors POST /api/v1/events.
+type IngestEventRequest struct {
+	SpaceID    string         `json:"space_id,omitempty"`
+	Visibility string         `json:"visibility,omitempty"`
+	Source     string         `json:"source"`
+	Identity   string         `json:"identity,omitempty"`
+	Kind       string         `json:"kind"`
+	DedupKey   string         `json:"dedup_key,omitempty"`
+	Summary    string         `json:"summary"`
+	Payload    map[string]any `json:"payload,omitempty"`
+}
+
+// ThreadInfo captures key fields from ThreadDTO.
+type ThreadInfo struct {
+	ID      string `json:"id"`
+	SpaceID string `json:"space_id"`
+	Kind    string `json:"kind"` // "main" | "topic" | "matter"
+	State   string `json:"state"`
+	Title   string `json:"title"`
+}
+
+// TurnInfo captures key fields from TurnDTO.
+type TurnInfo struct {
+	ID            string `json:"id"`
+	ThreadID      string `json:"thread_id"`
+	Seq           int64  `json:"seq"`
+	UserText      string `json:"user_text"`
+	AssistantText string `json:"assistant_text"`
+	Status        string `json:"status"`
+}
+
+// MatterInfo captures key fields from MatterDTO.
+type MatterInfo struct {
+	ID       string `json:"id"`
+	ThreadID string `json:"thread_id"`
+	Title    string `json:"title"`
+	State    string `json:"state"`
+}
+
+// ChannelBindingPrefsInfo carries Hub-persisted per-channel conversational defaults.
+type ChannelBindingPrefsInfo struct {
+	Harness     string `json:"harness,omitempty"`
+	Model       string `json:"model,omitempty"`
+	ShowProcess *bool  `json:"show_process,omitempty"`
+}
+
+// ChannelBindingInfo mirrors ChannelBindingDTO returned by Hub SQLite routing endpoints.
+type ChannelBindingInfo struct {
+	Channel        string                  `json:"channel"`
+	SessionKey     string                  `json:"session_key"`
+	ChatID         string                  `json:"chat_id,omitempty"`
+	ThreadKey      string                  `json:"thread_key,omitempty"`
+	ChatType       string                  `json:"chat_type,omitempty"`
+	ActiveThreadID string                  `json:"active_thread_id"`
+	Prefs          ChannelBindingPrefsInfo `json:"prefs"`
+	UpdatedAt      time.Time               `json:"updated_at"`
+}
+
+// RouteInboundChannelRequest mirrors POST /api/v1/channels/route.
+type RouteInboundChannelRequest struct {
+	Channel         string `json:"channel"`
+	SessionKey      string `json:"session_key"`
+	ChatID          string `json:"chat_id,omitempty"`
+	ThreadKey       string `json:"thread_key,omitempty"`
+	ChatType        string `json:"chat_type,omitempty"`
+	ParentMessageID string `json:"parent_message_id,omitempty"`
+	RootMessageID   string `json:"root_message_id,omitempty"`
+	SpaceID         string `json:"space_id,omitempty"`
+	P2PMode         string `json:"p2p_mode,omitempty"`
+	AgentID         string `json:"agent_id,omitempty"`
+	DefaultTitle    string `json:"default_title,omitempty"`
+	SourceActor     string `json:"source_actor,omitempty"`
+}
+
+// RouteInboundChannelResponse mirrors the resolved Thread and binding returned by Hub.
+type RouteInboundChannelResponse struct {
+	Thread    ThreadInfo         `json:"thread"`
+	Matter    *MatterInfo        `json:"matter,omitempty"`
+	Binding   ChannelBindingInfo `json:"binding"`
+	MatchedBy string             `json:"matched_by"`
+}
+
+// ResetChannelBindingRequest mirrors POST /api/v1/channels/bindings/reset.
+type ResetChannelBindingRequest struct {
+	Channel     string `json:"channel"`
+	SessionKey  string `json:"session_key"`
+	ChatID      string `json:"chat_id,omitempty"`
+	ThreadKey   string `json:"thread_key,omitempty"`
+	ChatType    string `json:"chat_type,omitempty"`
+	SpaceID     string `json:"space_id,omitempty"`
+	TargetMode  string `json:"target_mode"` // "main" | "new_topic"
+	Title       string `json:"title,omitempty"`
+	SourceActor string `json:"source_actor,omitempty"`
+}
+
+// UpdateChannelBindingPrefsRequest mirrors PATCH /api/v1/channels/bindings.
+type UpdateChannelBindingPrefsRequest struct {
+	Channel      string  `json:"channel"`
+	SessionKey   string  `json:"session_key"`
+	ChatID       string  `json:"chat_id,omitempty"`
+	ThreadKey    string  `json:"thread_key,omitempty"`
+	ChatType     string  `json:"chat_type,omitempty"`
+	SpaceID      string  `json:"space_id,omitempty"`
+	P2PMode      string  `json:"p2p_mode,omitempty"`
+	DefaultTitle string  `json:"default_title,omitempty"`
+	Harness      *string `json:"harness,omitempty"`
+	Model        *string `json:"model,omitempty"`
+	ShowProcess  *bool   `json:"show_process,omitempty"`
+}
+
+// RecordChannelMessageRefRequest mirrors POST /api/v1/channels/message-refs.
+type RecordChannelMessageRefRequest struct {
+	Channel           string `json:"channel"`
+	ExternalMessageID string `json:"external_message_id"`
+	ThreadID          string `json:"thread_id"`
+	TurnID            string `json:"turn_id,omitempty"`
+}
+
+// SendThreadTurnRequest mirrors POST /api/v1/threads/{id}/turns.
+type SendThreadTurnRequest struct {
+	Prompt            string `json:"prompt"`
+	HarnessInstanceID string `json:"harness_instance_id,omitempty"`
+	Model             string `json:"model,omitempty"`
+	ReasoningEffort   string `json:"reasoning_effort,omitempty"`
+	Workdir           string `json:"workdir,omitempty"`
+	ReadOnly          bool   `json:"readonly,omitempty"`
+	SourceChannel     string `json:"source_channel,omitempty"`
+	SourceActor       string `json:"source_actor,omitempty"`
+	SourceMessageID   string `json:"source_message_id,omitempty"`
+	Origin            string `json:"origin,omitempty"`
+	Interrupt         bool   `json:"interrupt,omitempty"`
+}
+
+// SendThreadTurnResponse captures the created Turn/Run or queued per-thread inbox status.
+type SendThreadTurnResponse struct {
+	Queued      bool     `json:"queued,omitempty"`
+	QueuedCount int      `json:"queued_count,omitempty"`
+	Turn        TurnInfo `json:"turn"`
+	Run         RunInfo  `json:"run"`
+}
+
+// PromoteThreadRequest mirrors POST /api/v1/threads/{id}/promote.
+type PromoteThreadRequest struct {
+	Title  string `json:"title"`
+	Intent string `json:"intent,omitempty"`
+	Fork   bool   `json:"fork,omitempty"`
+}
+
+// PromoteThreadResponse captures the promoted Matter and its canonical Thread.
+type PromoteThreadResponse struct {
+	Matter MatterInfo `json:"matter"`
+	Thread ThreadInfo `json:"thread"`
+}
+
+// RunInfo captures key fields from RunDTO.
+type RunInfo struct {
+	ID                string `json:"id"`
+	ThreadID          string `json:"thread_id"`
+	TurnID            string `json:"turn_id"`
+	MatterID          string `json:"matter_id"`
+	StepID            string `json:"step_id"`
+	NodeID            string `json:"node_id"`
+	HarnessInstanceID string `json:"harness_instance_id"`
+	Model             string `json:"model"`
+	State             string `json:"state"`
+	ParkedSessionID   string `json:"parked_session_id"`
+}
+
+// NodeSummary captures key fields from NodeDTO.
+type NodeSummary struct {
+	ID               string            `json:"id"`
+	Name             string            `json:"name"`
+	State            string            `json:"state"`
+	ActiveSlots      int               `json:"active_slots"`
+	CapacitySlots    int               `json:"capacity_slots"`
+	HarnessInstances []string          `json:"harness_instances"`
+	Labels           map[string]string `json:"labels"`
+}
+
+// MCPServerRegistration mirrors POST /api/v1/mcp/servers.
+type MCPServerRegistration struct {
+	Name         string `json:"name"`
+	URL          string `json:"url"`
+	BearerToken  string `json:"bearer_token,omitempty"`
+	ExternalSafe bool   `json:"external_safe"`
+}
+
+// SSEEvent represents one decoded Server-Sent Event frame from GET /api/v1/events/stream.
+type SSEEvent struct {
+	Event string         `json:"event"`
+	Data  map[string]any `json:"data"`
+}
+
+// HubClient implements HubAPI over HTTP and SSE using Bearer token auth.
+type HubClient struct {
+	baseURL    string
+	token      string
+	httpClient *http.Client
+	sseClient  *http.Client
+}
+
+// NewHubClient constructs a HubClient pointing at baseURL (e.g. http://127.0.0.1:9740).
+func NewHubClient(baseURL, bearerToken string) *HubClient {
+	return &HubClient{
+		baseURL: strings.TrimRight(strings.TrimSpace(baseURL), "/"),
+		token:   strings.TrimSpace(bearerToken),
+		httpClient: &http.Client{
+			Timeout: defaultHubHTTPTimeout,
+		},
+		sseClient: &http.Client{
+			Timeout: 0, // long-lived SSE stream; bounded via request context
+		},
+	}
+}
+
+// BaseURL returns the normalized Hub base URL.
+func (c *HubClient) BaseURL() string {
+	return c.baseURL
+}
+
+// IngestEvent posts a normalized event into the Hub Event Bus.
+func (c *HubClient) IngestEvent(ctx context.Context, req IngestEventRequest) error {
+	return c.doJSON(ctx, http.MethodPost, "/api/v1/events", req, nil)
+}
+
+// RouteInboundChannel resolves an inbound IM locus to its Hub-managed Thread and binding.
+func (c *HubClient) RouteInboundChannel(ctx context.Context, req RouteInboundChannelRequest) (RouteInboundChannelResponse, error) {
+	var out RouteInboundChannelResponse
+	err := c.doJSON(ctx, http.MethodPost, "/api/v1/channels/route", req, &out)
+	return out, err
+}
+
+// ResetChannelBinding rebinds a channel locus to the Space main Thread or a fresh topic Thread.
+func (c *HubClient) ResetChannelBinding(ctx context.Context, req ResetChannelBindingRequest) (RouteInboundChannelResponse, error) {
+	var out RouteInboundChannelResponse
+	err := c.doJSON(ctx, http.MethodPost, "/api/v1/channels/bindings/reset", req, &out)
+	return out, err
+}
+
+// UpdateChannelBindingPrefs persists per-channel harness/model/process preferences on Hub.
+func (c *HubClient) UpdateChannelBindingPrefs(ctx context.Context, req UpdateChannelBindingPrefsRequest) (ChannelBindingInfo, error) {
+	var out ChannelBindingInfo
+	err := c.doJSON(ctx, http.MethodPatch, "/api/v1/channels/bindings", req, &out)
+	return out, err
+}
+
+// ListChannelBindings fetches Hub-persisted bindings owned by channel.
+func (c *HubClient) ListChannelBindings(ctx context.Context, channel string) ([]ChannelBindingInfo, error) {
+	var out []ChannelBindingInfo
+	err := c.doJSON(ctx, http.MethodGet, "/api/v1/channels/bindings?channel="+url.QueryEscape(channel), nil, &out)
+	return out, err
+}
+
+// RecordChannelMessageRef stores an external message/card ID mapped to threadID/turnID for citation routing.
+func (c *HubClient) RecordChannelMessageRef(ctx context.Context, req RecordChannelMessageRefRequest) error {
+	return c.doJSON(ctx, http.MethodPost, "/api/v1/channels/message-refs", req, nil)
+}
+
+// SendThreadTurn creates a Turn inside threadID and dispatches its Run on Hub.
+func (c *HubClient) SendThreadTurn(ctx context.Context, threadID string, req SendThreadTurnRequest) (SendThreadTurnResponse, error) {
+	var out SendThreadTurnResponse
+	path := "/api/v1/threads/" + url.PathEscape(threadID) + "/turns"
+	err := c.doJSON(ctx, http.MethodPost, path, req, &out)
+	return out, err
+}
+
+// PromoteThreadToMatter promotes or forks threadID into a tracked Matter on Hub.
+func (c *HubClient) PromoteThreadToMatter(ctx context.Context, threadID string, req PromoteThreadRequest) (PromoteThreadResponse, error) {
+	var out PromoteThreadResponse
+	path := "/api/v1/threads/" + url.PathEscape(threadID) + "/promote"
+	err := c.doJSON(ctx, http.MethodPost, path, req, &out)
+	return out, err
+}
+
+// CancelRun requests cancellation of an active Run.
+func (c *HubClient) CancelRun(ctx context.Context, runID string) error {
+	path := "/api/v1/runs/" + url.PathEscape(runID) + "/cancel"
+	return c.doJSON(ctx, http.MethodPost, path, nil, nil)
+}
+
+// ResolveGate resolves an open human-in-the-loop Gate.
+func (c *HubClient) ResolveGate(ctx context.Context, gateID, chosenOption, note string) error {
+	path := "/api/v1/gates/" + url.PathEscape(gateID) + "/resolve"
+	body := map[string]string{
+		"chosen_option": chosenOption,
+		"note":          note,
+	}
+	return c.doJSON(ctx, http.MethodPost, path, body, nil)
+}
+
+// ListNodes returns registered execution Nodes and their online status.
+func (c *HubClient) ListNodes(ctx context.Context) ([]NodeSummary, error) {
+	var out []NodeSummary
+	err := c.doJSON(ctx, http.MethodGet, "/api/v1/nodes", nil, &out)
+	return out, err
+}
+
+// GetRunTranscript fetches the raw NDJSON transcript for runID and extracts the last assistant text.
+func (c *HubClient) GetRunTranscript(ctx context.Context, runID string) (text string, retErr error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/api/v1/runs/"+url.PathEscape(runID)+"/transcript", nil)
+	if err != nil {
+		return "", err
+	}
+	c.applyAuth(req)
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("hub.transcript(%s): %w", runID, err)
+	}
+	defer func() {
+		if closeErr := resp.Body.Close(); closeErr != nil && retErr == nil {
+			retErr = fmt.Errorf("hub.transcript.close(%s): %w", runID, closeErr)
+		}
+	}()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxHubResponseBytes))
+	if err != nil {
+		return "", fmt.Errorf("hub.transcript.read(%s): %w", runID, err)
+	}
+	if resp.StatusCode >= 300 {
+		return "", fmt.Errorf("hub.transcript(%s): status %d: %s", runID, resp.StatusCode, strings.TrimSpace(string(raw)))
+	}
+	return extractLastAssistantTextFromTranscript(string(raw)), nil
+}
+
+// RegisterMCPServer registers an external Streamable HTTP MCP server onto Hub's /mcp gateway.
+func (c *HubClient) RegisterMCPServer(ctx context.Context, req MCPServerRegistration) error {
+	return c.doJSON(ctx, http.MethodPost, "/api/v1/mcp/servers", req, nil)
+}
+
+// StreamEvents subscribes to GET /api/v1/events/stream with automatic exponential-backoff reconnection.
+func (c *HubClient) StreamEvents(ctx context.Context, onEvent func(SSEEvent)) error {
+	backoff := sseInitialBackoff
+	for {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		err := c.streamOnce(ctx, onEvent)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err == nil {
+			backoff = sseInitialBackoff
+		}
+		timer := time.NewTimer(backoff)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
+		backoff = min(backoff*2, sseMaxBackoff)
+	}
+}
+
+func (c *HubClient) streamOnce(ctx context.Context, onEvent func(SSEEvent)) (retErr error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/api/v1/events/stream", nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Accept", "text/event-stream")
+	c.applyAuth(req)
+	resp, err := c.sseClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("hub.sse.connect: %w", err)
+	}
+	defer func() {
+		if closeErr := resp.Body.Close(); closeErr != nil && retErr == nil {
+			retErr = fmt.Errorf("hub.sse.close: %w", closeErr)
+		}
+	}()
+	if resp.StatusCode != http.StatusOK {
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		if readErr != nil {
+			return fmt.Errorf("hub.sse.status %d (body read failed: %w)", resp.StatusCode, readErr)
+		}
+		return fmt.Errorf("hub.sse.status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+
+	scanner := bufio.NewScanner(resp.Body)
+	scanner.Buffer(make([]byte, 0, 64*1024), maxSSEScannerLineBytes)
+	for scanner.Scan() {
+		line := scanner.Text()
+		if !strings.HasPrefix(line, "data:") {
+			continue
+		}
+		raw := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
+		if raw == "" {
+			continue
+		}
+		var ev SSEEvent
+		if err := json.Unmarshal([]byte(raw), &ev); err != nil {
+			continue
+		}
+		onEvent(ev)
+	}
+	if err := scanner.Err(); err != nil && !errors.Is(err, context.Canceled) {
+		return fmt.Errorf("hub.sse.read: %w", err)
+	}
+	return nil
+}
+
+func (c *HubClient) doJSON(ctx context.Context, method, path string, in, out any) (retErr error) {
+	var body io.Reader
+	if in != nil {
+		raw, err := json.Marshal(in)
+		if err != nil {
+			return fmt.Errorf("hub.marshal(%s %s): %w", method, path, err)
+		}
+		body = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, body)
+	if err != nil {
+		return err
+	}
+	if in != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	c.applyAuth(req)
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("hub.request(%s %s): %w", method, path, err)
+	}
+	defer func() {
+		if closeErr := resp.Body.Close(); closeErr != nil && retErr == nil {
+			retErr = fmt.Errorf("hub.close(%s %s): %w", method, path, closeErr)
+		}
+	}()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxHubResponseBytes))
+	if err != nil {
+		return fmt.Errorf("hub.read(%s %s): %w", method, path, err)
+	}
+	if resp.StatusCode >= 300 {
+		return fmt.Errorf("hub.%s %s failed (%d): %s", method, path, resp.StatusCode, strings.TrimSpace(string(raw)))
+	}
+	if out != nil && len(bytes.TrimSpace(raw)) > 0 {
+		if err := json.Unmarshal(raw, out); err != nil {
+			return fmt.Errorf("hub.unmarshal(%s %s): %w", method, path, err)
+		}
+	}
+	return nil
+}
+
+func (c *HubClient) applyAuth(req *http.Request) {
+	if c.token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
+	}
+}
+
+func extractLastAssistantTextFromTranscript(raw string) string {
+	var last string
+	for line := range strings.SplitSeq(raw, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		var entry map[string]any
+		if err := json.Unmarshal([]byte(line), &entry); err != nil {
+			continue
+		}
+		if res, ok := entry["result"].(map[string]any); ok {
+			if resp, ok := res["response"].(string); ok && strings.TrimSpace(resp) != "" {
+				last = strings.TrimSpace(resp)
+				continue
+			}
+		}
+		if resp, ok := entry["result"].(string); ok && strings.TrimSpace(resp) != "" {
+			last = strings.TrimSpace(resp)
+			continue
+		}
+		if msg, ok := entry["message"].(map[string]any); ok {
+			if blocks, ok := msg["content"].([]any); ok {
+				var b strings.Builder
+				for _, blk := range blocks {
+					m, ok := blk.(map[string]any)
+					if !ok || m["type"] != "text" {
+						continue
+					}
+					if s, ok := m["text"].(string); ok && s != "" {
+						if b.Len() > 0 {
+							b.WriteByte('\n')
+						}
+						b.WriteString(s)
+					}
+				}
+				if s := strings.TrimSpace(b.String()); s != "" {
+					last = s
+				}
+			}
+		}
+		if item, ok := entry["item"].(map[string]any); ok {
+			if s, ok := item["text"].(string); ok && strings.TrimSpace(s) != "" {
+				last = strings.TrimSpace(s)
+			}
+		}
+	}
+	return last
+}

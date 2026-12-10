@@ -1,0 +1,1074 @@
+package node
+
+import (
+	"context"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"maps"
+	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/coder/websocket"
+	"google.golang.org/protobuf/proto"
+
+	"github.com/open-alex/alex/api/gen/nodepb"
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/driver"
+	"github.com/open-alex/alex/internal/obs"
+)
+
+const (
+	// ProtocolVersion is the current Hub <-> Node Protobuf wire protocol version.
+	ProtocolVersion       = 1
+	defaultReconnectDelay = 300 * time.Millisecond
+	maxReconnectDelay     = 5 * time.Second
+	defaultHeartbeatEvery = 3 * time.Second
+	maxWSFrameBytes       = 16 * 1024 * 1024 // 16 MiB — avoids coder/websocket's 32 KiB default reconnect loop
+)
+
+// Config configures a running alex node agent.
+type Config struct {
+	NodeID             string
+	NodeName           string
+	HubRef             string
+	HubWSURL           string
+	NodeToken          string
+	Labels             map[string]string
+	HarnessInstances   []string
+	HarnessDescriptors []domain.HarnessDescriptor
+	HarnessQuotaPools  map[string]string
+	CapacitySlots      int
+	// AlexHome roots the local Node installation and is passed to sensitive-path guards.
+	AlexHome string
+	// WorkspacesDir hosts isolated git worktrees and is checked on each heartbeat for real disk free bytes.
+	WorkspacesDir string
+	// ReposDir hosts Alex-managed per-Hub bare repository mirrors under nodes/<id>/hubs/<hub_ref>/repos/.
+	ReposDir string
+	// RuntimeRunsDir hosts ephemeral per-run staging artifacts under $ALEX_HOME/nodes/<id>/runtime/runs/.
+	// Orphan directories are swept on startup and each run's directory is removed on exit.
+	RuntimeRunsDir    string
+	MinDiskFreeBytes  int64
+	HeartbeatInterval time.Duration
+	ReconnectDelay    time.Duration
+}
+
+// Agent runs on an execution host, dials out to the Hub over WSS, executes runs via
+// HarnessDriver, and buffers all events in its Local Execution Journal across Hub restarts.
+type Agent struct {
+	cfg       Config
+	journal   *Journal
+	drivers   map[string]driver.HarnessDriver
+	worktrees *WorktreeManager
+	repoMgr   *RepoManager
+
+	sendCh chan *nodepb.Envelope
+
+	mu         sync.Mutex // guards activeRuns and connAlive
+	activeRuns map[string]struct{}
+	connAlive  bool
+	runWG      sync.WaitGroup
+}
+
+// NewAgent builds a Node Agent bound to a Local Execution Journal and Harness drivers.
+func NewAgent(cfg Config, journal *Journal, drivers map[string]driver.HarnessDriver) *Agent {
+	if cfg.CapacitySlots <= 0 {
+		cfg.CapacitySlots = 4
+	}
+	if cfg.HubRef == "" {
+		cfg.HubRef = "default"
+	}
+	if cfg.HeartbeatInterval <= 0 {
+		cfg.HeartbeatInterval = defaultHeartbeatEvery
+	}
+	if cfg.ReconnectDelay <= 0 {
+		cfg.ReconnectDelay = defaultReconnectDelay
+	}
+	labels := make(map[string]string, len(cfg.Labels)+2)
+	maps.Copy(labels, cfg.Labels)
+	if _, ok := labels["os"]; !ok {
+		labels["os"] = runtime.GOOS
+	}
+	if _, ok := labels["arch"]; !ok {
+		labels["arch"] = runtime.GOARCH
+	}
+	cfg.Labels = labels
+
+	if len(cfg.HarnessInstances) == 0 {
+		for k := range drivers {
+			cfg.HarnessInstances = append(cfg.HarnessInstances, k)
+		}
+	}
+
+	var wm *WorktreeManager
+	if cfg.WorkspacesDir != "" {
+		wm = NewWorktreeManager(cfg.WorkspacesDir, cfg.HubRef)
+		if cfg.MinDiskFreeBytes >= 0 && cfg.MinDiskFreeBytes != 0 {
+			wm.WithMinDiskBytes(cfg.MinDiskFreeBytes)
+		}
+	}
+
+	var rm *RepoManager
+	reposDir := cfg.ReposDir
+	if reposDir == "" && cfg.WorkspacesDir != "" {
+		reposDir = filepath.Join(filepath.Dir(filepath.Clean(cfg.WorkspacesDir)), "repos")
+	}
+	if reposDir != "" || cfg.WorkspacesDir != "" {
+		rm = NewRepoManager(cfg.AlexHome, reposDir, cfg.WorkspacesDir, cfg.MinDiskFreeBytes)
+	}
+
+	return &Agent{
+		cfg:        cfg,
+		journal:    journal,
+		drivers:    drivers,
+		worktrees:  wm,
+		repoMgr:    rm,
+		sendCh:     make(chan *nodepb.Envelope, 256),
+		activeRuns: make(map[string]struct{}),
+	}
+}
+
+// Run maintains a persistent outbound WebSocket connection to the Hub until ctx is canceled.
+// Active harness executions survive Hub disconnects and reconcile automatically on reconnect.
+func (a *Agent) Run(ctx context.Context) error {
+	defer a.runWG.Wait()
+	a.sweepStaleRunDirs(ctx)
+
+	backoff := a.cfg.ReconnectDelay
+	for {
+		reachedOnline, err := a.connectAndServe(ctx)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if reachedOnline {
+			backoff = a.cfg.ReconnectDelay
+		}
+		obs.Logger(ctx).Warn("node disconnected from hub, will reconnect", "node_id", a.cfg.NodeID, "err", err, "backoff", backoff)
+		timer := time.NewTimer(backoff)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
+		backoff = min(backoff*2, maxReconnectDelay)
+	}
+}
+
+func (a *Agent) connectAndServe(ctx context.Context) (bool, error) {
+	dialCtx, cancelDial := context.WithTimeout(ctx, 10*time.Second)
+	defer cancelDial()
+
+	conn, resp, err := websocket.Dial(dialCtx, a.cfg.HubWSURL, &websocket.DialOptions{
+		HTTPHeader: http.Header{
+			"Authorization": []string{"Bearer " + a.cfg.NodeToken},
+		},
+	})
+	if resp != nil && resp.Body != nil {
+		if closeErr := resp.Body.Close(); closeErr != nil {
+			obs.Logger(ctx).Warn("close dial response body failed", "err", closeErr)
+		}
+	}
+	if err != nil {
+		return false, fmt.Errorf("node.dial(%s): %w", a.cfg.HubWSURL, err)
+	}
+	conn.SetReadLimit(maxWSFrameBytes)
+	defer func() {
+		a.setConnAlive(false)
+		if closeErr := conn.Close(websocket.StatusNormalClosure, "bye"); closeErr != nil {
+			obs.Logger(ctx).Debug("websocket close notice", "err", closeErr)
+		}
+	}()
+
+	// 1. Send NodeHello with active/unacked run snapshots from Local Execution Journal.
+	snaps, err := a.journal.ListSnapshots(ctx)
+	if err != nil {
+		return false, fmt.Errorf("node.list_snapshots: %w", err)
+	}
+	vitals := SampleVitals(a.cfg.WorkspacesDir)
+	pbDescs := make([]*nodepb.HarnessDescriptor, 0, len(a.cfg.HarnessDescriptors))
+	for _, hd := range a.cfg.HarnessDescriptors {
+		pbDescs = append(pbDescs, &nodepb.HarnessDescriptor{
+			Id:               hd.ID,
+			Kind:             hd.Kind,
+			DefaultModel:     hd.DefaultModel,
+			AvailableModels:  hd.AvailableModels,
+			SupportedEfforts: hd.SupportedEfforts,
+			DefaultEffort:    hd.DefaultEffort,
+		})
+	}
+	spec := ReadHostSpec()
+	hello := &nodepb.Envelope{
+		ProtocolVersion: ProtocolVersion,
+		SentAtUnixNs:    time.Now().UTC().UnixNano(),
+		Payload: &nodepb.Envelope_NodeHello{
+			NodeHello: &nodepb.NodeHello{
+				NodeId:             a.cfg.NodeID,
+				NodeName:           a.cfg.NodeName,
+				Labels:             a.cfg.Labels,
+				HarnessInstances:   a.cfg.HarnessInstances,
+				HarnessDescriptors: pbDescs,
+				CapacitySlots:      int32(a.cfg.CapacitySlots),
+				ActiveSlots:        int32(a.activeSlotCount()),
+				ActiveRuns:         snaps,
+				CpuUsage:           vitals.CPUUsage,
+				MemFreeBytes:       vitals.MemFreeBytes,
+				MemTotalBytes:      vitals.MemTotalBytes,
+				DiskFreeBytes:      vitals.DiskFreeBytes,
+				DiskTotalBytes:     vitals.DiskTotalBytes,
+				Hostname:           spec.Hostname,
+				OsVersion:          spec.OSVersion,
+				Arch:               spec.Arch,
+				CpuCores:           int32(spec.CPUCores),
+				NodeVersion:        spec.Version,
+				NodeCommit:         spec.Commit,
+				Capabilities:       []string{domain.NodeCapFSBrowse, domain.NodeCapRepoVerify, domain.NodeCapDirMount},
+				HarnessQuotaPools:  a.cfg.HarnessQuotaPools,
+				CachedRepoKeys:     a.cachedRepoKeys(),
+			},
+		},
+	}
+	if err := writeProtoFrame(ctx, conn, hello); err != nil {
+		return false, fmt.Errorf("node.send_hello: %w", err)
+	}
+
+	// 2. Receive HubWelcome with reconcile_cursors.
+	welcomeEnv, err := readProtoFrame(ctx, conn)
+	if err != nil {
+		return false, fmt.Errorf("node.read_welcome: %w", err)
+	}
+	welcome := welcomeEnv.GetHubWelcome()
+	if welcome == nil || !welcome.Accepted {
+		reason := "unexpected frame"
+		if welcome != nil {
+			reason = welcome.RejectReason
+		}
+		return false, fmt.Errorf("node.welcome rejected: %s", reason)
+	}
+
+	// 3. Replay all journal events strictly after Hub's last_acked_seq for every tracked run.
+	var replayed int64
+	replayedRuns := make(map[string]struct{}, len(snaps)+len(welcome.ReconcileCursors))
+	for _, snap := range snaps {
+		replayedRuns[snap.RunId] = struct{}{}
+	}
+	for runID := range welcome.ReconcileCursors {
+		replayedRuns[runID] = struct{}{}
+	}
+	for runID := range replayedRuns {
+		cursor := welcome.ReconcileCursors[runID]
+		missed, err := a.journal.ReplayAfter(ctx, runID, cursor)
+		if err != nil {
+			return false, fmt.Errorf("node.replay(%s): %w", runID, err)
+		}
+		for _, ev := range missed {
+			if err := writeProtoFrame(ctx, conn, &nodepb.Envelope{
+				ProtocolVersion: ProtocolVersion,
+				SentAtUnixNs:    time.Now().UTC().UnixNano(),
+				Payload:         &nodepb.Envelope_RunJournalEvent{RunJournalEvent: ev},
+			}); err != nil {
+				return false, fmt.Errorf("node.send_replayed(%s,seq=%d): %w", runID, ev.Seq, err)
+			}
+			replayed++
+		}
+	}
+
+	if err := writeProtoFrame(ctx, conn, &nodepb.Envelope{
+		ProtocolVersion: ProtocolVersion,
+		SentAtUnixNs:    time.Now().UTC().UnixNano(),
+		Payload: &nodepb.Envelope_ReconcileComplete{
+			ReconcileComplete: &nodepb.ReconcileComplete{ReplayedEvents: replayed},
+		},
+	}); err != nil {
+		return false, fmt.Errorf("node.send_reconcile_complete: %w", err)
+	}
+
+	// Drain any stale pre-disconnect frames before starting live writeLoop.
+	a.drainSendCh()
+	a.setConnAlive(true)
+	obs.Logger(ctx).Info("node reconciled and online", "node_id", a.cfg.NodeID, "hub_id", welcome.HubId, "replayed_events", replayed)
+
+	// 4. Run concurrent writer (events + heartbeats) and reader (Hub commands + EventAcks).
+	sessCtx, cancelSess := context.WithCancel(ctx)
+	defer cancelSess()
+
+	errCh := make(chan error, 2)
+	go func() {
+		errCh <- a.writeLoop(sessCtx, conn)
+	}()
+	go func() {
+		errCh <- a.readLoop(sessCtx, ctx, conn)
+	}()
+
+	firstErr := <-errCh
+	cancelSess()
+	if secondErr := <-errCh; firstErr == nil {
+		firstErr = secondErr
+	}
+	return true, firstErr
+}
+
+func (a *Agent) drainSendCh() {
+	for {
+		select {
+		case <-a.sendCh:
+		default:
+			return
+		}
+	}
+}
+
+func (a *Agent) writeLoop(ctx context.Context, conn *websocket.Conn) error {
+	hb := time.NewTicker(a.cfg.HeartbeatInterval)
+	defer hb.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-hb.C:
+			vitals := SampleVitals(a.cfg.WorkspacesDir)
+			env := &nodepb.Envelope{
+				ProtocolVersion: ProtocolVersion,
+				SentAtUnixNs:    time.Now().UTC().UnixNano(),
+				Payload: &nodepb.Envelope_Heartbeat{
+					Heartbeat: &nodepb.Heartbeat{
+						ActiveSlots:    int32(a.activeSlotCount()),
+						CpuUsage:       vitals.CPUUsage,
+						CpuCores:       int32(vitals.CPUCores),
+						MemFreeBytes:   vitals.MemFreeBytes,
+						MemTotalBytes:  vitals.MemTotalBytes,
+						DiskFreeBytes:  vitals.DiskFreeBytes,
+						DiskTotalBytes: vitals.DiskTotalBytes,
+						CachedRepoKeys: a.cachedRepoKeys(),
+					},
+				},
+			}
+			if err := writeProtoFrame(ctx, conn, env); err != nil {
+				return err
+			}
+		case env := <-a.sendCh:
+			if err := writeProtoFrame(ctx, conn, env); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+func (a *Agent) readLoop(sessCtx, nodeCtx context.Context, conn *websocket.Conn) error {
+	for {
+		env, err := readProtoFrame(sessCtx, conn)
+		if err != nil {
+			return err
+		}
+		frameCtx := obs.ExtractTraceparent(sessCtx, env.Traceparent)
+		switch p := env.Payload.(type) {
+		case *nodepb.Envelope_StartRun:
+			cmd := p.StartRun
+			hasDirMount := false
+			for _, rm := range cmd.GetRepoMounts() {
+				if rm.GetVcsType() == string(domain.RepoVCSDirectory) {
+					hasDirMount = true
+					break
+				}
+			}
+			if hasDirMount {
+				tp := env.Traceparent
+				go a.handleStartRun(frameCtx, nodeCtx, tp, cmd)
+			} else {
+				a.handleStartRun(frameCtx, nodeCtx, env.Traceparent, cmd)
+			}
+		case *nodepb.Envelope_CancelRun:
+			a.handleCancelRun(frameCtx, p.CancelRun)
+		case *nodepb.Envelope_ResolvePermission:
+			a.handleResolvePermission(frameCtx, p.ResolvePermission)
+		case *nodepb.Envelope_RollbackCheckpoint:
+			a.handleRollbackCheckpoint(frameCtx, env.Traceparent, p.RollbackCheckpoint)
+		case *nodepb.Envelope_RebaseWorktree:
+			a.handleRebaseWorktree(frameCtx, env.Traceparent, p.RebaseWorktree)
+		case *nodepb.Envelope_MergeWorktree:
+			a.handleMergeWorktree(frameCtx, env.Traceparent, p.MergeWorktree)
+		case *nodepb.Envelope_VerifyRepoAccess:
+			cmd := p.VerifyRepoAccess
+			tp := env.Traceparent
+			go a.handleVerifyRepoAccess(frameCtx, tp, cmd)
+		case *nodepb.Envelope_CleanupWorkspace:
+			cmd := p.CleanupWorkspace
+			tp := env.Traceparent
+			go a.handleCleanupWorkspace(frameCtx, tp, cmd)
+		case *nodepb.Envelope_ListNodeDir:
+			cmd := p.ListNodeDir
+			tp := env.Traceparent
+			go a.handleListNodeDir(tp, cmd)
+		case *nodepb.Envelope_EventAck:
+			if err := a.journal.MarkAcked(frameCtx, p.EventAck.RunId, p.EventAck.AckedSeq); err != nil {
+				obs.Logger(frameCtx).Warn("mark journal acked failed", "run_id", p.EventAck.RunId, "err", err)
+			}
+		case *nodepb.Envelope_Drain:
+			obs.Logger(frameCtx).Info("node received drain command", "reason", p.Drain.Reason)
+		}
+	}
+}
+
+func (a *Agent) handleStartRun(ctx, nodeCtx context.Context, traceparent string, cmd *nodepb.StartRunCommand) {
+	if cmd == nil {
+		return
+	}
+	drv, ok := a.drivers[cmd.HarnessInstanceId]
+	if !ok {
+		a.enqueueSend(&nodepb.Envelope{
+			ProtocolVersion: ProtocolVersion,
+			Traceparent:     traceparent,
+			SentAtUnixNs:    time.Now().UTC().UnixNano(),
+			Payload: &nodepb.Envelope_CommandAck{
+				CommandAck: &nodepb.CommandAck{
+					CommandId:    cmd.CommandId,
+					RunId:        cmd.RunId,
+					Accepted:     false,
+					RejectReason: "unknown_harness:" + cmd.HarnessInstanceId,
+				},
+			},
+		})
+		return
+	}
+
+	// Deduplicate by run_id against Local Execution Journal.
+	inserted, err := a.journal.RegisterRun(ctx, cmd.RunId, cmd.MatterId, cmd.StepId)
+	if err != nil {
+		a.enqueueSend(&nodepb.Envelope{
+			ProtocolVersion: ProtocolVersion,
+			Traceparent:     traceparent,
+			SentAtUnixNs:    time.Now().UTC().UnixNano(),
+			Payload: &nodepb.Envelope_CommandAck{
+				CommandAck: &nodepb.CommandAck{
+					CommandId:    cmd.CommandId,
+					RunId:        cmd.RunId,
+					Accepted:     false,
+					RejectReason: "journal_error:" + err.Error(),
+				},
+			},
+		})
+		return
+	}
+	if !inserted {
+		// Already known locally: acknowledge idempotently without starting a duplicate run.
+		a.enqueueSend(&nodepb.Envelope{
+			ProtocolVersion: ProtocolVersion,
+			Traceparent:     traceparent,
+			SentAtUnixNs:    time.Now().UTC().UnixNano(),
+			Payload: &nodepb.Envelope_CommandAck{
+				CommandAck: &nodepb.CommandAck{
+					CommandId: cmd.CommandId,
+					RunId:     cmd.RunId,
+					Accepted:  true,
+				},
+			},
+		})
+		return
+	}
+
+	// Atomic global slot admission check (prevents oversubscription).
+	a.mu.Lock()
+	if len(a.activeRuns) >= a.cfg.CapacitySlots {
+		a.mu.Unlock()
+		if delErr := a.journal.DeleteRun(ctx, cmd.RunId); delErr != nil {
+			obs.Logger(ctx).Warn("cleanup rejected journal run failed", "run_id", cmd.RunId, "err", delErr)
+		}
+		a.sendCommandAck(traceparent, cmd.CommandId, cmd.RunId, false, "capacity_full", nil)
+		return
+	}
+	a.activeRuns[cmd.RunId] = struct{}{}
+	a.mu.Unlock()
+
+	effectiveWorkdir := cmd.Workdir
+	worktreePath := ""
+	var extraWritePaths []string
+	var ephemeralWorktrees []EphemeralWorktree
+	var releaseWorkspace func()
+	if len(cmd.RepoMounts) > 0 {
+		if a.repoMgr == nil {
+			a.releaseActiveSlot(cmd.RunId)
+			if delErr := a.journal.DeleteRun(ctx, cmd.RunId); delErr != nil {
+				obs.Logger(ctx).Warn("cleanup rejected journal run failed", "run_id", cmd.RunId, "err", delErr)
+			}
+			a.sendCommandAck(traceparent, cmd.CommandId, cmd.RunId, false, "repo_manager_unavailable", nil)
+			return
+		}
+		tenantID := cmd.TenantId
+		if tenantID == "" {
+			tenantID = domain.DefaultTenantID
+		}
+		userID := cmd.UserId
+		if userID == "" {
+			userID = domain.DefaultOwnerUserID
+		}
+		worktreeScope := cmd.MatterId
+		if worktreeScope == "" {
+			worktreeScope = cmd.RunId
+		}
+		mounts := make([]domain.MountedRepoSpec, 0, len(cmd.RepoMounts))
+		for _, pm := range cmd.RepoMounts {
+			mounts = append(mounts, domain.MountedRepoSpec{
+				RepositoryID:  pm.RepositoryId,
+				Slug:          pm.Slug,
+				Alias:         pm.Alias,
+				VCSType:       pm.VcsType,
+				MountMode:     domain.RepoMountMode(pm.MountMode),
+				RemoteURL:     pm.RemoteUrl,
+				LocalPath:     pm.LocalPath,
+				DefaultBranch: pm.DefaultBranch,
+				BaseRef:       pm.BaseRef,
+			})
+		}
+		remotes := make([]domain.RemoteRepoHint, 0, len(cmd.RemoteRepos))
+		for _, pr := range cmd.RemoteRepos {
+			remotes = append(remotes, domain.RemoteRepoHint{
+				RepositoryID: pr.RepositoryId,
+				Alias:        pr.Alias,
+				HostNodeIDs:  pr.HostNodeIds,
+			})
+		}
+		readOnlyMount := cmd.Readonly || domain.RepoAccessMode(cmd.RepoAccessMode) == domain.RepoAccessReadOnly
+		prep, prepErr := a.repoMgr.PrepareRunWorkspace(nodeCtx, PrepareWorkspaceRequest{
+			TenantID:    tenantID,
+			UserID:      userID,
+			SpaceSlug:   cmd.SpaceSlug,
+			ProjectSlug: cmd.ProjectSlug,
+			ScopeID:     worktreeScope,
+			ReadOnly:    readOnlyMount,
+			Mounts:      mounts,
+			RemoteRepos: remotes,
+		})
+		if prepErr != nil {
+			a.releaseActiveSlot(cmd.RunId)
+			if delErr := a.journal.DeleteRun(ctx, cmd.RunId); delErr != nil {
+				obs.Logger(ctx).Warn("cleanup rejected journal run failed", "run_id", cmd.RunId, "err", delErr)
+			}
+			a.sendCommandAck(traceparent, cmd.CommandId, cmd.RunId, false, "workspace_error:"+prepErr.Error(), nil)
+			return
+		}
+		effectiveWorkdir = prep.Workdir
+		worktreePath = prep.WorktreePath
+		extraWritePaths = prep.ExtraWritePaths
+		ephemeralWorktrees = prep.Ephemeral
+		releaseWorkspace = prep.Release
+	} else if cmd.RepoDir != "" {
+		if a.worktrees == nil {
+			a.releaseActiveSlot(cmd.RunId)
+			if delErr := a.journal.DeleteRun(ctx, cmd.RunId); delErr != nil {
+				obs.Logger(ctx).Warn("cleanup rejected journal run failed", "run_id", cmd.RunId, "err", delErr)
+			}
+			a.sendCommandAck(traceparent, cmd.CommandId, cmd.RunId, false, "worktree_manager_unavailable", nil)
+			return
+		}
+		tenantID := cmd.TenantId
+		if tenantID == "" {
+			tenantID = domain.DefaultTenantID
+		}
+		userID := cmd.UserId
+		if userID == "" {
+			userID = domain.DefaultOwnerUserID
+		}
+		worktreeScope := cmd.MatterId
+		if worktreeScope == "" {
+			worktreeScope = cmd.RunId
+		}
+		lease, wtErr := a.worktrees.Create(nodeCtx, cmd.RepoDir, tenantID, userID, worktreeScope, cmd.BaseRef)
+		if wtErr != nil {
+			a.releaseActiveSlot(cmd.RunId)
+			if delErr := a.journal.DeleteRun(ctx, cmd.RunId); delErr != nil {
+				obs.Logger(ctx).Warn("cleanup rejected journal run failed", "run_id", cmd.RunId, "err", delErr)
+			}
+			a.sendCommandAck(traceparent, cmd.CommandId, cmd.RunId, false, "worktree_error:"+wtErr.Error(), nil)
+			return
+		}
+		effectiveWorkdir = lease.Path
+		worktreePath = lease.Path
+	}
+
+	runDir := a.prepareRunDir(cmd.RunId)
+	handle, err := drv.Start(nodeCtx, driver.RunSpec{
+		RunID:                 cmd.RunId,
+		MatterID:              cmd.MatterId,
+		StepID:                cmd.StepId,
+		HarnessInstanceID:     cmd.HarnessInstanceId,
+		Model:                 cmd.Model,
+		ReasoningEffort:       cmd.ReasoningEffort,
+		Prompt:                cmd.Prompt,
+		ContextPackJSON:       cmd.ContextPackJson,
+		Workdir:               effectiveWorkdir,
+		ExtraWritePaths:       extraWritePaths,
+		ParkedSessionID:       cmd.ParkedSessionId,
+		ReadOnly:              cmd.Readonly,
+		MCPURL:                deriveHubMCPURL(a.cfg.HubWSURL),
+		MCPToken:              cmd.McpToken,
+		RunDir:                runDir,
+		StaticContextMarkdown: cmd.StaticContextMarkdown,
+		SecretEnv:             cmd.SecretEnv,
+	})
+	if err != nil {
+		if a.repoMgr != nil && len(ephemeralWorktrees) > 0 {
+			a.repoMgr.CleanupEphemeral(context.Background(), ephemeralWorktrees)
+		}
+		if releaseWorkspace != nil {
+			releaseWorkspace()
+		}
+		cleanupRunDirBestEffort(runDir)
+		a.releaseActiveSlot(cmd.RunId)
+		if delErr := a.journal.DeleteRun(ctx, cmd.RunId); delErr != nil {
+			obs.Logger(ctx).Warn("cleanup rejected journal run failed", "run_id", cmd.RunId, "err", delErr)
+		}
+		a.sendCommandAck(traceparent, cmd.CommandId, cmd.RunId, false, "driver_start_failed:"+err.Error(), nil)
+		return
+	}
+
+	a.sendCommandAck(traceparent, cmd.CommandId, cmd.RunId, true, "", nil)
+
+	// Detached from WSS session ctx: survives Hub disconnects/restarts!
+	a.runWG.Go(func() {
+		defer func() {
+			if a.repoMgr != nil && len(ephemeralWorktrees) > 0 {
+				a.repoMgr.CleanupEphemeral(context.Background(), ephemeralWorktrees)
+			}
+			if releaseWorkspace != nil {
+				releaseWorkspace()
+			}
+		}()
+		defer cleanupRunDirBestEffort(runDir)
+		defer a.releaseActiveSlot(cmd.RunId)
+		var (
+			turn         int
+			dirtySinceCP bool
+		)
+		for ev := range handle.Events() {
+			if ev.Kind == "permission_request" && ev.PermissionRequest != nil {
+				opts := make([]*nodepb.PermissionOption, 0, len(ev.PermissionRequest.Options))
+				for _, o := range ev.PermissionRequest.Options {
+					opts = append(opts, &nodepb.PermissionOption{
+						Id:    o.ID,
+						Label: o.Label,
+						Kind:  o.Kind,
+					})
+				}
+				a.enqueueSend(&nodepb.Envelope{
+					ProtocolVersion: ProtocolVersion,
+					Traceparent:     traceparent,
+					SentAtUnixNs:    time.Now().UTC().UnixNano(),
+					Payload: &nodepb.Envelope_PermissionRequest{
+						PermissionRequest: &nodepb.PermissionRequest{
+							RunId:     cmd.RunId,
+							MatterId:  cmd.MatterId,
+							StepId:    cmd.StepId,
+							RequestId: ev.PermissionRequest.RequestID,
+							ToolName:  ev.PermissionRequest.ToolName,
+							Summary:   ev.PermissionRequest.Summary,
+							Options:   opts,
+						},
+					},
+				})
+				continue
+			}
+			if ev.Kind == "tool_call" {
+				dirtySinceCP = true
+			}
+			var cpRef string
+			var changedFiles []string
+			if worktreePath != "" && a.worktrees != nil && (ev.Terminal || (dirtySinceCP && ev.Kind == "message")) {
+				turn++
+				ref, cpErr := a.worktrees.CreateCheckpoint(nodeCtx, worktreePath, cmd.RunId, turn)
+				if cpErr != nil {
+					obs.Logger(nodeCtx).Warn("create hidden checkpoint failed", "run_id", cmd.RunId, "turn", turn, "err", cpErr)
+				} else {
+					cpRef = ref
+					dirtySinceCP = false
+				}
+			}
+			if ev.Terminal && worktreePath != "" && a.worktrees != nil {
+				changedFiles = a.worktrees.ChangedFiles(nodeCtx, worktreePath, cmd.BaseRef)
+			}
+			pbEv := &nodepb.RunJournalEvent{
+				RunId:            cmd.RunId,
+				MatterId:         cmd.MatterId,
+				StepId:           cmd.StepId,
+				Kind:             ev.Kind,
+				Summary:          ev.Summary,
+				PayloadJson:      ev.PayloadJSON,
+				Terminal:         ev.Terminal,
+				TerminalState:    string(ev.TerminalState),
+				ErrorCode:        ev.ErrorCode,
+				ErrorMessage:     ev.ErrorMessage,
+				TokensIn:         ev.TokensIn,
+				TokensOut:        ev.TokensOut,
+				CostUsd:          ev.CostUSD,
+				SessionId:        ev.SessionID,
+				CheckpointRef:    cpRef,
+				WorktreePath:     worktreePath,
+				ChangedFiles:     changedFiles,
+				OccurredAtUnixNs: ev.OccurredAt.UTC().UnixNano(),
+			}
+			// Always persist to Local Execution Journal FIRST (survives Hub downtime).
+			if _, err := a.journal.AppendEvent(nodeCtx, pbEv); err != nil {
+				obs.Logger(nodeCtx).Error("append local journal event failed", "run_id", cmd.RunId, "err", err)
+				continue
+			}
+			if a.isConnAlive() {
+				a.enqueueSend(&nodepb.Envelope{
+					ProtocolVersion: ProtocolVersion,
+					Traceparent:     traceparent,
+					SentAtUnixNs:    time.Now().UTC().UnixNano(),
+					Payload:         &nodepb.Envelope_RunJournalEvent{RunJournalEvent: pbEv},
+				})
+			}
+		}
+	})
+}
+
+func (a *Agent) releaseActiveSlot(runID string) {
+	a.mu.Lock()
+	delete(a.activeRuns, runID)
+	a.mu.Unlock()
+}
+
+func (a *Agent) sweepStaleRunDirs(ctx context.Context) {
+	base := strings.TrimSpace(a.cfg.RuntimeRunsDir)
+	if base == "" {
+		return
+	}
+	entries, err := os.ReadDir(base)
+	if err != nil {
+		return
+	}
+	swept := 0
+	for _, entry := range entries {
+		if err := os.RemoveAll(filepath.Join(base, entry.Name())); err == nil {
+			swept++
+		}
+	}
+	if swept > 0 {
+		obs.Logger(ctx).Info("swept stale node runtime run dirs on startup", "count", swept, "dir", base)
+	}
+}
+
+func (a *Agent) prepareRunDir(runID string) string {
+	base := strings.TrimSpace(a.cfg.RuntimeRunsDir)
+	cleanID := strings.TrimSpace(runID)
+	if base == "" || cleanID == "" || strings.ContainsAny(cleanID, `/\`) || cleanID == "." || cleanID == ".." {
+		return ""
+	}
+	dir := filepath.Join(base, cleanID)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return ""
+	}
+	return dir
+}
+
+func cleanupRunDirBestEffort(dir string) {
+	if dir == "" {
+		return
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		return
+	}
+}
+
+func (a *Agent) sendCommandAck(traceparent, cmdID, runID string, accepted bool, rejectReason string, resultJSON []byte) {
+	env := &nodepb.Envelope{
+		ProtocolVersion: ProtocolVersion,
+		Traceparent:     traceparent,
+		SentAtUnixNs:    time.Now().UTC().UnixNano(),
+		Payload: &nodepb.Envelope_CommandAck{
+			CommandAck: &nodepb.CommandAck{
+				CommandId:    cmdID,
+				RunId:        runID,
+				Accepted:     accepted,
+				RejectReason: rejectReason,
+				ResultJson:   resultJSON,
+			},
+		},
+	}
+	// CommandAck is not journaled; wait briefly rather than dropping silently on transient backpressure.
+	timer := time.NewTimer(2 * time.Second)
+	defer timer.Stop()
+	select {
+	case a.sendCh <- env:
+	case <-timer.C:
+		obs.Logger(context.Background()).Warn("command ack dropped due to full send queue", "command_id", cmdID, "run_id", runID)
+	}
+}
+
+func (a *Agent) cachedRepoKeys() []string {
+	if a.repoMgr == nil {
+		return nil
+	}
+	return a.repoMgr.ListCachedRepoKeys(domain.DefaultTenantID)
+}
+
+func (a *Agent) handleVerifyRepoAccess(ctx context.Context, traceparent string, cmd *nodepb.VerifyRepoAccessCommand) {
+	if cmd == nil {
+		return
+	}
+	if a.repoMgr == nil {
+		a.sendCommandAck(traceparent, cmd.CommandId, "", false, "repo_manager_unavailable", nil)
+		return
+	}
+	res := a.repoMgr.VerifyRepoAccess(ctx, VerifyRepoAccessRequest{
+		MountMode:        domain.RepoMountMode(cmd.MountMode),
+		VCSType:          cmd.VcsType,
+		RemoteURL:        cmd.RemoteUrl,
+		NormalizedRemote: cmd.NormalizedRemote,
+		LocalPath:        cmd.LocalPath,
+		AccessMode:       domain.RepoAccessMode(cmd.AccessMode),
+		Timeout:          time.Duration(cmd.TimeoutSeconds) * time.Second,
+	})
+	raw, err := json.Marshal(res)
+	if err != nil {
+		a.sendCommandAck(traceparent, cmd.CommandId, "", false, "marshal_error:"+err.Error(), nil)
+		return
+	}
+	a.sendCommandAck(traceparent, cmd.CommandId, "", res.OK, res.Message, raw)
+}
+
+func (a *Agent) handleListNodeDir(traceparent string, cmd *nodepb.ListNodeDirCommand) {
+	if cmd == nil {
+		return
+	}
+	if a.repoMgr == nil {
+		a.sendCommandAck(traceparent, cmd.CommandId, "", false, "repo_manager_unavailable", nil)
+		return
+	}
+	res := a.repoMgr.ListNodeDir(ListNodeDirRequest{
+		Path:          cmd.Path,
+		IncludeHidden: cmd.IncludeHidden,
+		MaxEntries:    int(cmd.MaxEntries),
+	})
+	raw, err := json.Marshal(res)
+	if err != nil {
+		a.sendCommandAck(traceparent, cmd.CommandId, "", false, "marshal_error:"+err.Error(), nil)
+		return
+	}
+	a.sendCommandAck(traceparent, cmd.CommandId, "", res.OK, res.Message, raw)
+}
+
+func (a *Agent) handleCleanupWorkspace(ctx context.Context, traceparent string, cmd *nodepb.CleanupWorkspaceCommand) {
+	if cmd == nil {
+		return
+	}
+	if a.repoMgr == nil {
+		a.sendCommandAck(traceparent, cmd.CommandId, "", false, "repo_manager_unavailable", nil)
+		return
+	}
+	res := a.repoMgr.CleanupWorkspace(ctx, CleanupWorkspaceRequest{
+		Kind:             cmd.Kind,
+		TargetRelPath:    cmd.TargetRelPath,
+		AttachedRepoPath: cmd.AttachedRepoPath,
+	})
+	raw, err := json.Marshal(res)
+	if err != nil {
+		a.sendCommandAck(traceparent, cmd.CommandId, "", false, "marshal_error:"+err.Error(), nil)
+		return
+	}
+	a.sendCommandAck(traceparent, cmd.CommandId, "", res.OK, res.Message, raw)
+}
+
+func (a *Agent) handleRollbackCheckpoint(ctx context.Context, traceparent string, cmd *nodepb.RollbackCheckpointCommand) {
+	if cmd == nil {
+		return
+	}
+	if a.worktrees == nil {
+		a.sendCommandAck(traceparent, cmd.CommandId, cmd.RunId, false, "worktree_manager_unavailable", nil)
+		return
+	}
+	if err := a.worktrees.RollbackToCheckpoint(ctx, cmd.WorktreeDir, cmd.CheckpointRef); err != nil {
+		a.sendCommandAck(traceparent, cmd.CommandId, cmd.RunId, false, "rollback_failed:"+err.Error(), nil)
+		return
+	}
+	a.sendCommandAck(traceparent, cmd.CommandId, cmd.RunId, true, "", nil)
+}
+
+func (a *Agent) handleRebaseWorktree(ctx context.Context, traceparent string, cmd *nodepb.RebaseWorktreeCommand) {
+	if cmd == nil {
+		return
+	}
+	if a.worktrees == nil {
+		a.sendCommandAck(traceparent, cmd.CommandId, "", false, "worktree_manager_unavailable", nil)
+		return
+	}
+	res, err := a.worktrees.AutoRebase(ctx, cmd.WorktreeDir, cmd.TargetRef, cmd.AbortOnConflict)
+	if err != nil {
+		a.sendCommandAck(traceparent, cmd.CommandId, "", false, "rebase_failed:"+err.Error(), nil)
+		return
+	}
+	raw, err := json.Marshal(struct {
+		Clean         bool     `json:"clean"`
+		HeadSHA       string   `json:"head_sha"`
+		ConflictFiles []string `json:"conflict_files,omitempty"`
+	}{
+		Clean:         res.Clean,
+		HeadSHA:       res.HeadSHA,
+		ConflictFiles: res.ConflictFiles,
+	})
+	if err != nil {
+		a.sendCommandAck(traceparent, cmd.CommandId, "", false, "rebase_marshal:"+err.Error(), nil)
+		return
+	}
+	a.sendCommandAck(traceparent, cmd.CommandId, "", true, "", raw)
+}
+
+func (a *Agent) handleMergeWorktree(ctx context.Context, traceparent string, cmd *nodepb.MergeWorktreeCommand) {
+	if cmd == nil {
+		return
+	}
+	if a.worktrees == nil {
+		a.sendCommandAck(traceparent, cmd.CommandId, "", false, "worktree_manager_unavailable", nil)
+		return
+	}
+	res, err := a.worktrees.MergeBranch(ctx, cmd.RepoDir, cmd.WorktreeDir, cmd.TargetRef, cmd.ExpectedHeadSha, cmd.Push)
+	if err != nil {
+		a.sendCommandAck(traceparent, cmd.CommandId, "", false, "merge_failed:"+err.Error(), nil)
+		return
+	}
+	raw, err := json.Marshal(res)
+	if err != nil {
+		a.sendCommandAck(traceparent, cmd.CommandId, "", false, "merge_marshal:"+err.Error(), nil)
+		return
+	}
+	a.sendCommandAck(traceparent, cmd.CommandId, "", true, "", raw)
+}
+
+func (a *Agent) handleCancelRun(ctx context.Context, cmd *nodepb.CancelRunCommand) {
+	if cmd == nil {
+		return
+	}
+	for _, drv := range a.drivers {
+		if err := drv.Cancel(ctx, cmd.RunId, cmd.SubtaskId); err != nil {
+			obs.Logger(ctx).Warn("driver cancel failed", "run_id", cmd.RunId, "err", err)
+		}
+	}
+}
+
+func (a *Agent) handleResolvePermission(ctx context.Context, cmd *nodepb.ResolvePermissionCommand) {
+	if cmd == nil {
+		return
+	}
+	for _, drv := range a.drivers {
+		if err := drv.ResolvePermission(ctx, cmd.RunId, cmd.GateId, cmd.ChosenOption, cmd.Note); err != nil {
+			obs.Logger(ctx).Warn("driver resolve permission failed", "run_id", cmd.RunId, "err", err)
+		}
+	}
+}
+
+func (a *Agent) enqueueSend(env *nodepb.Envelope) {
+	select {
+	case a.sendCh <- env:
+	default:
+		// If channel is full during disconnect, Local Execution Journal guarantees replay on reconnect.
+	}
+}
+
+func (a *Agent) activeSlotCount() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return len(a.activeRuns)
+}
+
+func (a *Agent) setConnAlive(v bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.connAlive = v
+}
+
+func (a *Agent) isConnAlive() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.connAlive
+}
+
+func writeProtoFrame(ctx context.Context, conn *websocket.Conn, env *nodepb.Envelope) error {
+	sanitizeEnvelopeUTF8(env)
+	raw, err := proto.Marshal(env)
+	if err != nil {
+		return err
+	}
+	return conn.Write(ctx, websocket.MessageBinary, raw)
+}
+
+// sanitizeEnvelopeUTF8 defends the Protobuf v3 UTF-8 wire invariant at the Node egress boundary
+// (covering both live harness events and Local Execution Journal replays) so malformed bytes can
+// never poison-pill a WebSocket session or cause an infinite reconnect loop.
+func sanitizeEnvelopeUTF8(env *nodepb.Envelope) {
+	if env == nil {
+		return
+	}
+	clean := func(s string) string {
+		if s == "" {
+			return s
+		}
+		return strings.ToValidUTF8(s, "\uFFFD")
+	}
+	switch p := env.Payload.(type) {
+	case *nodepb.Envelope_RunJournalEvent:
+		if ev := p.RunJournalEvent; ev != nil {
+			ev.Kind = clean(ev.Kind)
+			ev.Summary = clean(ev.Summary)
+			ev.TerminalState = clean(ev.TerminalState)
+			ev.ErrorCode = clean(ev.ErrorCode)
+			ev.ErrorMessage = clean(ev.ErrorMessage)
+			ev.SessionId = clean(ev.SessionId)
+			ev.CheckpointRef = clean(ev.CheckpointRef)
+			ev.WorktreePath = clean(ev.WorktreePath)
+			for i, f := range ev.ChangedFiles {
+				ev.ChangedFiles[i] = clean(f)
+			}
+		}
+	case *nodepb.Envelope_PermissionRequest:
+		if pr := p.PermissionRequest; pr != nil {
+			pr.ToolName = clean(pr.ToolName)
+			pr.Summary = clean(pr.Summary)
+			for _, o := range pr.Options {
+				if o != nil {
+					o.Label = clean(o.Label)
+				}
+			}
+		}
+	case *nodepb.Envelope_CommandAck:
+		if ack := p.CommandAck; ack != nil {
+			ack.RejectReason = clean(ack.RejectReason)
+		}
+	}
+}
+
+func readProtoFrame(ctx context.Context, conn *websocket.Conn) (*nodepb.Envelope, error) {
+	typ, data, err := conn.Read(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if typ != websocket.MessageBinary {
+		return nil, errors.New("expected binary protobuf websocket frame")
+	}
+	var env nodepb.Envelope
+	if err := proto.Unmarshal(data, &env); err != nil {
+		return nil, err
+	}
+	return &env, nil
+}
+
+func deriveHubMCPURL(hubWSURL string) string {
+	u := strings.TrimSpace(hubWSURL)
+	switch {
+	case strings.HasPrefix(u, "wss://"):
+		u = "https://" + strings.TrimPrefix(u, "wss://")
+	case strings.HasPrefix(u, "ws://"):
+		u = "http://" + strings.TrimPrefix(u, "ws://")
+	default:
+		return ""
+	}
+	if base, ok := strings.CutSuffix(u, "/ws/node"); ok {
+		return base + "/mcp"
+	}
+	return strings.TrimRight(u, "/") + "/mcp"
+}

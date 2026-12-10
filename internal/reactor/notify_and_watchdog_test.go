@@ -1,0 +1,151 @@
+package reactor_test
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/reactor"
+)
+
+func TestNotificationPolicyQuietHoursCoalescingAndRateLimit(t *testing.T) {
+	t.Parallel()
+	presence := reactor.NewPresenceTracker(2 * time.Minute)
+	policy := reactor.NewNotificationPolicy(presence, reactor.NotificationPolicyConfig{
+		QuietHours: reactor.QuietHoursConfig{
+			Enabled:   true,
+			StartHour: 23,
+			EndHour:   8,
+			Location:  time.UTC,
+		},
+		Window:        10 * time.Minute,
+		MaxPerWindow:  2,
+		DedupCooldown: 60 * time.Second,
+	})
+
+	// 1. Overnight quiet hours (02:00 UTC) suppresses normal milestone, allows urgent Gate.
+	quietTime := time.Date(2026, 12, 9, 2, 0, 0, 0, time.UTC)
+	d1 := policy.Evaluate(reactor.NotificationRequest{
+		UserID:   "owner",
+		MatterID: "m-1",
+		DedupKey: "milestone:m-1:done",
+		Priority: domain.GatePriorityNormal,
+		Kind:     "matter.milestone",
+	}, quietTime)
+	if d1.Deliver || !d1.SuppressedByQuietHours {
+		t.Fatalf("expected normal notification suppressed during quiet hours, got %+v", d1)
+	}
+	dUrgent := policy.Evaluate(reactor.NotificationRequest{
+		UserID:   "owner",
+		MatterID: "m-1",
+		DedupKey: "gate:g-urgent",
+		Priority: domain.GatePriorityUrgent,
+		Kind:     "gate.opened",
+	}, quietTime)
+	if !dUrgent.Deliver {
+		t.Fatalf("expected urgent gate to bypass quiet hours, got %+v", dUrgent)
+	}
+
+	// 2. Daytime (14:00 UTC): first delivery succeeds, duplicate within 60s coalesces, 3rd distinct hits rate limit.
+	day := time.Date(2026, 12, 9, 14, 0, 0, 0, time.UTC)
+	p2 := reactor.NewNotificationPolicy(presence, reactor.NotificationPolicyConfig{
+		Window:        10 * time.Minute,
+		MaxPerWindow:  2,
+		DedupCooldown: 60 * time.Second,
+	})
+	ok1 := p2.Evaluate(reactor.NotificationRequest{UserID: "owner", DedupKey: "k1", Priority: domain.GatePriorityNormal}, day)
+	if !ok1.Deliver {
+		t.Fatalf("expected 1st daytime delivery allowed, got %+v", ok1)
+	}
+	coal := p2.Evaluate(reactor.NotificationRequest{UserID: "owner", DedupKey: "k1", Priority: domain.GatePriorityNormal}, day.Add(20*time.Second))
+	if coal.Deliver || !coal.Coalesced {
+		t.Fatalf("expected duplicate within cooldown coalesced, got %+v", coal)
+	}
+	ok2 := p2.Evaluate(reactor.NotificationRequest{UserID: "owner", DedupKey: "k2", Priority: domain.GatePriorityNormal}, day.Add(30*time.Second))
+	if !ok2.Deliver {
+		t.Fatalf("expected 2nd distinct delivery allowed, got %+v", ok2)
+	}
+	limited := p2.Evaluate(reactor.NotificationRequest{UserID: "owner", DedupKey: "k3", Priority: domain.GatePriorityNormal}, day.Add(40*time.Second))
+	if limited.Deliver || !limited.RateLimited {
+		t.Fatalf("expected 3rd delivery rate limited, got %+v", limited)
+	}
+}
+
+type richWatchdogSpy struct {
+	trips []string
+}
+
+func (r *richWatchdogSpy) OpenStallGate(_ context.Context, _ domain.AuthScope, _ domain.Run, _ time.Duration) (domain.Gate, error) {
+	r.trips = append(r.trips, "stall")
+	return domain.Gate{}, nil
+}
+
+func (r *richWatchdogSpy) OpenWatchdogGate(_ context.Context, _ domain.AuthScope, _ domain.Run, tripCode, _ string) (domain.Gate, error) {
+	r.trips = append(r.trips, tripCode)
+	return domain.Gate{}, nil
+}
+
+func TestSupervisorZeroTokenProgressWatchdog(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	scope := domain.DefaultAuthScope()
+	now := time.Now().UTC()
+
+	// Case 1: 5 consecutive tool failures trip consecutive_tool_failures.
+	stFail := &fakeSupervisorStore{
+		activeRuns: []domain.Run{{
+			ID:        "run-fail-streak",
+			MatterID:  "m-1",
+			State:     domain.RunStateRunning,
+			UpdatedAt: now.Add(-1 * time.Minute),
+		}},
+		events: []domain.Event{
+			{RunID: "run-fail-streak", Kind: "run.tool_call", Summary: "run_command [failed] exit status 1"},
+			{RunID: "run-fail-streak", Kind: "run.tool_call", Summary: "run_command [failed] exit status 1"},
+			{RunID: "run-fail-streak", Kind: "run.tool_call", Summary: "run_command [failed] exit status 2"},
+			{RunID: "run-fail-streak", Kind: "run.tool_call", Summary: "edit_file [error] permission denied"},
+			{RunID: "run-fail-streak", Kind: "run.tool_call", Summary: "run_command [failed] command failed"},
+		},
+	}
+	spyFail := &richWatchdogSpy{}
+	supFail := reactor.NewSupervisor(stFail, spyFail, nil, reactor.SupervisorConfig{
+		StallTimeout:               15 * time.Minute,
+		MaxConsecutiveToolFailures: 5,
+		MaxRepeatedToolSignatures:  4,
+	})
+	if err := supFail.CheckOnce(ctx, scope); err != nil {
+		t.Fatalf("CheckOnce fail streak: %v", err)
+	}
+	if len(spyFail.trips) != 1 || spyFail.trips[0] != "consecutive_tool_failures" {
+		t.Fatalf("expected consecutive_tool_failures trip, got %v", spyFail.trips)
+	}
+
+	// Case 2: 4 repeated identical tool signatures trip repeated_tool_loop.
+	stLoop := &fakeSupervisorStore{
+		activeRuns: []domain.Run{{
+			ID:        "run-loop",
+			MatterID:  "m-2",
+			State:     domain.RunStateRunning,
+			UpdatedAt: now.Add(-1 * time.Minute),
+		}},
+		events: []domain.Event{
+			{RunID: "run-loop", Kind: "run.tool_call", Summary: "read_file foo.go [done]"},
+			{RunID: "run-loop", Kind: "run.tool_call", Summary: "read_file foo.go [done]"},
+			{RunID: "run-loop", Kind: "run.tool_call", Summary: "read_file foo.go [done]"},
+			{RunID: "run-loop", Kind: "run.tool_call", Summary: "read_file foo.go [done]"},
+		},
+	}
+	spyLoop := &richWatchdogSpy{}
+	supLoop := reactor.NewSupervisor(stLoop, spyLoop, nil, reactor.SupervisorConfig{
+		StallTimeout:               15 * time.Minute,
+		MaxConsecutiveToolFailures: 5,
+		MaxRepeatedToolSignatures:  4,
+	})
+	if err := supLoop.CheckOnce(ctx, scope); err != nil {
+		t.Fatalf("CheckOnce loop: %v", err)
+	}
+	if len(spyLoop.trips) != 1 || spyLoop.trips[0] != "repeated_tool_loop" {
+		t.Fatalf("expected repeated_tool_loop trip, got %v", spyLoop.trips)
+	}
+}

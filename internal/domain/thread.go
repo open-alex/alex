@@ -1,0 +1,224 @@
+package domain
+
+import (
+	"context"
+	"strings"
+	"time"
+)
+
+// ThreadKind differentiates the persistent Space main conversation, standalone/channel topic
+// conversations, and the canonical 1:1 discussion thread attached to a tracked Matter.
+type ThreadKind string
+
+// ThreadKind values govern lifecycle visibility and IM card chrome.
+const (
+	ThreadKindMain   ThreadKind = "main"
+	ThreadKindTopic  ThreadKind = "topic"
+	ThreadKindMatter ThreadKind = "matter"
+)
+
+// ThreadState represents the minimal two-state lifecycle of a conversational Thread.
+type ThreadState string
+
+// ThreadState values for Thread archiving.
+const (
+	ThreadStateOpen     ThreadState = "open"
+	ThreadStateArchived ThreadState = "archived"
+)
+
+// TurnStatus tracks the execution outcome of one linear user -> assistant Turn inside a Thread.
+type TurnStatus string
+
+// TurnStatus values mirror the terminal/active phase of a Turn's latest Run.
+const (
+	TurnStatusRunning   TurnStatus = "running"
+	TurnStatusSucceeded TurnStatus = "succeeded"
+	TurnStatusFailed    TurnStatus = "failed"
+	TurnStatusCanceled  TurnStatus = "canceled"
+)
+
+// ThreadInboxStatus tracks the lifecycle of a queued inbound message waiting for a Thread's
+// active Run to finish before being batch-consumed into the next Turn.
+type ThreadInboxStatus string
+
+// ThreadInboxStatus values govern per-thread inbox queue consumption.
+const (
+	ThreadInboxStatusQueued   ThreadInboxStatus = "queued"
+	ThreadInboxStatusConsumed ThreadInboxStatus = "consumed"
+	ThreadInboxStatusCanceled ThreadInboxStatus = "canceled"
+)
+
+// ThreadInboxItem persists a user/channel prompt queued while a Thread already has an active
+// Turn Run, eliminating concurrent --resume races and enabling FIFO batch coalescing.
+type ThreadInboxItem struct {
+	ID                string
+	TenantID          string
+	ThreadID          string
+	SourceChannel     string
+	SourceActor       string
+	SourceMessageID   string
+	Origin            string
+	Prompt            string
+	HarnessInstanceID string
+	Model             string
+	ReasoningEffort   string
+	Workdir           string
+	RepoDir           string
+	BaseRef           string
+	ReadOnly          bool
+	PreferredNodeID   string
+	Selector          NodeSelector
+	FallbackHarnesses []string
+	Status            ThreadInboxStatus
+	ConsumedTurnID    string
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+}
+
+// Thread is a linear human-Agent dialogue context independent of Matter deliverable lifecycles.
+type Thread struct {
+	ID            string
+	TenantID      string
+	SpaceID       string
+	ProjectID     string
+	RepoIDs       []string
+	OwnerUserID   string
+	Kind          ThreadKind
+	State         ThreadState
+	Title         string
+	TitleLocked   bool
+	StatusLine    string
+	AgentID       string
+	SourceChannel string
+	SourceActor   string
+	LastTurnAt    *time.Time
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+}
+
+// Turn captures a single user prompt and Agent reply pair inside a Thread.
+// Unlike Step (a planned DAG stage inside a Matter), a Turn never advances Matter FSM state
+// and never writes casual dialogue text into Matter.ContextPack.Progress.
+type Turn struct {
+	ID              string
+	TenantID        string
+	ThreadID        string
+	Seq             int64
+	SourceChannel   string
+	SourceActor     string
+	SourceMessageID string
+	Origin          string // "web" | "channel" | "api" | "system"
+	UserText        string
+	AssistantText   string
+	ActiveRunID     string
+	Status          TurnStatus
+	TriageMetaJSON  string
+	CreatedAt       time.Time
+	CompletedAt     *time.Time
+	UpdatedAt       time.Time
+}
+
+// ThreadSession stores the parked native CLI/SDK session handle scoped strictly to
+// (tenant, thread, agent, node, harness_instance, workdir_key) so Prompt Cache and multi-turn
+// continuity persist even when switching across multiple Agents or Harnesses on the same Thread.
+type ThreadSession struct {
+	TenantID          string
+	ThreadID          string
+	AgentID           string
+	NodeID            string
+	HarnessInstanceID string
+	WorkdirKey        string
+	NativeSessionID   string
+	UpdatedAt         time.Time
+}
+
+// WorkspaceKey normalizes the execution working directory tuple used to key native CLI sessions.
+func WorkspaceKey(workdir, repoDir string) string {
+	if clean := strings.TrimSpace(repoDir); clean != "" {
+		return "repo:" + clean
+	}
+	if clean := strings.TrimSpace(workdir); clean != "" {
+		return "dir:" + clean
+	}
+	return ""
+}
+
+// ChannelBindingPrefs persists per-channel conversational defaults inside Hub SQLite.
+type ChannelBindingPrefs struct {
+	Harness     string `json:"harness,omitempty"`
+	Model       string `json:"model,omitempty"`
+	ShowProcess *bool  `json:"show_process,omitempty"`
+}
+
+// ChannelBinding maps a vendor-agnostic external conversation locus (channel instance tag + session_key)
+// to its currently active Thread in Hub SQLite, serving as the single source of truth across restarts.
+type ChannelBinding struct {
+	TenantID       string
+	Channel        string
+	SessionKey     string
+	ChatID         string
+	ThreadKey      string
+	ChatType       string
+	ActiveThreadID string
+	Prefs          ChannelBindingPrefs
+	UpdatedAt      time.Time
+}
+
+// ChannelMessageRef links an inbound or outbound external message/card ID to the owning Thread and Turn
+// so replying to or quoting any historical IM card routes accurately back to that exact conversation.
+type ChannelMessageRef struct {
+	TenantID          string
+	Channel           string
+	ExternalMessageID string
+	ThreadID          string
+	TurnID            string
+	CreatedAt         time.Time
+}
+
+// ThreadFilter constrains Thread list queries.
+type ThreadFilter struct {
+	SpaceID string
+	Kind    ThreadKind
+	State   ThreadState
+	Limit   int
+}
+
+// ThreadRepo persists Threads, Turns, and per-harness native ThreadSessions.
+type ThreadRepo interface {
+	CreateThread(ctx context.Context, scope AuthScope, t Thread) error
+	GetThread(ctx context.Context, scope AuthScope, id string) (Thread, error)
+	GetMainThread(ctx context.Context, scope AuthScope, spaceID string) (Thread, error)
+	ListThreads(ctx context.Context, scope AuthScope, filter ThreadFilter) ([]Thread, error)
+	UpdateThread(ctx context.Context, scope AuthScope, t Thread) error
+	CreateTurn(ctx context.Context, scope AuthScope, turn Turn) (Turn, error)
+	GetTurn(ctx context.Context, scope AuthScope, id string) (Turn, error)
+	ListTurnsByThread(ctx context.Context, scope AuthScope, threadID string, limit int) ([]Turn, error)
+	ListRecentCompletedTurns(ctx context.Context, scope AuthScope, threadID string, limit int) ([]Turn, error)
+	UpdateTurnRun(ctx context.Context, scope AuthScope, turnID, runID string, status TurnStatus, updatedAt time.Time) error
+	CompleteTurn(ctx context.Context, scope AuthScope, turnID string, status TurnStatus, assistantText string, completedAt time.Time) error
+	UpsertThreadSession(ctx context.Context, scope AuthScope, sess ThreadSession) error
+	GetThreadSession(ctx context.Context, scope AuthScope, threadID, agentID, nodeID, harnessID, workdirKey string) (ThreadSession, bool, error)
+	DeleteThreadSession(ctx context.Context, scope AuthScope, threadID, agentID, nodeID, harnessID, workdirKey string) error
+	EnqueueThreadInbox(ctx context.Context, scope AuthScope, item ThreadInboxItem) (ThreadInboxItem, error)
+	ListQueuedThreadInbox(ctx context.Context, scope AuthScope, threadID string, limit int) ([]ThreadInboxItem, error)
+	ConsumeThreadInboxItems(ctx context.Context, scope AuthScope, ids []string, consumedTurnID string, updatedAt time.Time) error
+	CancelThreadInboxItems(ctx context.Context, scope AuthScope, threadID string, ids []string, updatedAt time.Time) (int64, error)
+	UpdateThreadStatusLine(ctx context.Context, scope AuthScope, threadID, statusLine string, updatedAt time.Time) error
+	UpdateTurnTriageMeta(ctx context.Context, scope AuthScope, turnID, triageMetaJSON string, updatedAt time.Time) error
+	CreateDisambiguation(ctx context.Context, scope AuthScope, d FrontDeskDisambiguation) error
+	GetDisambiguation(ctx context.Context, scope AuthScope, id string) (FrontDeskDisambiguation, error)
+	ListOpenDisambiguations(ctx context.Context, scope AuthScope, mainThreadID string) ([]FrontDeskDisambiguation, error)
+	ResolveDisambiguation(ctx context.Context, scope AuthScope, id string, status DisambiguationStatus, resolvedThreadID string, updatedAt time.Time) error
+}
+
+// ChannelRoutingRepo persists external channel-to-thread bindings and message-reference lookup indices.
+type ChannelRoutingRepo interface {
+	UpsertChannelBinding(ctx context.Context, scope AuthScope, binding ChannelBinding) error
+	GetChannelBinding(ctx context.Context, scope AuthScope, channel, sessionKey string) (ChannelBinding, bool, error)
+	ListChannelBindingsByThread(ctx context.Context, scope AuthScope, threadID string) ([]ChannelBinding, error)
+	ListChannelBindingsByChannel(ctx context.Context, scope AuthScope, channel string) ([]ChannelBinding, error)
+	DeleteChannelBinding(ctx context.Context, scope AuthScope, channel, sessionKey string) error
+	RecordChannelMessageRef(ctx context.Context, scope AuthScope, ref ChannelMessageRef) error
+	LookupChannelMessageRef(ctx context.Context, scope AuthScope, channel, externalMessageID string) (ChannelMessageRef, bool, error)
+	PruneChannelMessageRefs(ctx context.Context, olderThan time.Time) (int64, error)
+}

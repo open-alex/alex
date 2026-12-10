@@ -1,0 +1,719 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strings"
+
+	"github.com/open-alex/alex/api/gen/openapi"
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/engine"
+)
+
+func (s *Server) handleListThreads(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	q := r.URL.Query()
+	filter := domain.ThreadFilter{
+		SpaceID: strings.TrimSpace(q.Get("space_id")),
+		Kind:    domain.ThreadKind(strings.TrimSpace(q.Get("kind"))),
+		State:   domain.ThreadState(strings.TrimSpace(q.Get("state"))),
+		Limit:   200,
+	}
+	threads, err := s.store.Threads().ListThreads(r.Context(), scope, filter)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	out := make([]openapi.ThreadDTO, 0, len(threads))
+	for _, t := range threads {
+		out = append(out, s.enrichThreadDTO(r.Context(), scope, t))
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handleGetMainThread(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	spaceID := strings.TrimSpace(r.URL.Query().Get("space_id"))
+	t, err := s.engine.EnsureMainThread(r.Context(), scope, spaceID)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.writeThreadDetail(r.Context(), w, scope, t)
+}
+
+func (s *Server) handleCreateThread(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	var req openapi.CreateThreadRequest
+	if r.Body != nil && r.ContentLength != 0 {
+		if err := readJSON(w, r, &req); err != nil {
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+	var createRepoIDs []string
+	if req.RepoIds != nil {
+		createRepoIDs = *req.RepoIds
+	}
+	t, err := s.engine.CreateThread(r.Context(), scope, engine.CreateThreadInput{
+		SpaceID:       optStr(req.SpaceId),
+		ProjectID:     optStr(req.ProjectId),
+		RepoIDs:       createRepoIDs,
+		Title:         optStr(req.Title),
+		AgentID:       optStr(req.AgentId),
+		SourceChannel: optStr(req.SourceChannel),
+		SourceActor:   optStr(req.SourceActor),
+	})
+	if err != nil {
+		writeJSONError(w, statusForDomainErr(err), err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, toThreadDTO(t))
+}
+
+func (s *Server) handleGetThreadDetail(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	t, err := s.store.Threads().GetThread(r.Context(), scope, r.PathValue("id"))
+	if err != nil {
+		writeJSONError(w, statusForDomainErr(err), err.Error())
+		return
+	}
+	s.writeThreadDetail(r.Context(), w, scope, t)
+}
+
+func (s *Server) writeThreadDetail(ctx context.Context, w http.ResponseWriter, scope domain.AuthScope, t domain.Thread) {
+	turns, err := s.store.Threads().ListTurnsByThread(ctx, scope, t.ID, 500)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	runs, err := s.store.Runs().ListRunsByThread(ctx, scope, t.ID)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	gates, err := s.store.Gates().ListGatesByThread(ctx, scope, t.ID)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	bindings, err := s.store.Routing().ListChannelBindingsByThread(ctx, scope, t.ID)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	dto := s.enrichThreadDTO(ctx, scope, t)
+	var matterDTO *openapi.MatterDTO
+	var stepDTOs []openapi.StepDTO
+	if m, found, mErr := s.store.Matters().GetMatterByThread(ctx, scope, t.ID); mErr == nil && found {
+		md := toMatterDTO(m)
+		if mRuns, rErr := s.store.Runs().ListRunsByMatter(ctx, scope, m.ID); rErr == nil {
+			applyMatterRunSummary(&md, mRuns)
+			runs = mergeRunsByID(runs, mRuns)
+		}
+		matterDTO = &md
+		if steps, sErr := s.store.Runs().ListStepsByMatter(ctx, scope, m.ID); sErr == nil {
+			stepDTOs = make([]openapi.StepDTO, 0, len(steps))
+			for _, st := range steps {
+				stepDTOs = append(stepDTOs, toStepDTO(st))
+			}
+		}
+		if mGates, gErr := s.store.Gates().ListGatesByMatter(ctx, scope, m.ID); gErr == nil {
+			gates = mergeGatesByID(gates, mGates)
+		}
+	}
+	turnDTOs := make([]openapi.TurnDTO, 0, len(turns))
+	for _, item := range turns {
+		turnDTOs = append(turnDTOs, toTurnDTO(item))
+	}
+	runDTOs := make([]openapi.RunDTO, 0, len(runs))
+	for _, item := range runs {
+		runDTOs = append(runDTOs, toRunDTO(item))
+	}
+	gateDTOs := make([]openapi.GateDTO, 0, len(gates))
+	for _, item := range gates {
+		gateDTOs = append(gateDTOs, toGateDTO(item))
+	}
+	bindingDTOs := make([]openapi.ChannelBindingDTO, 0, len(bindings))
+	for _, item := range bindings {
+		bindingDTOs = append(bindingDTOs, toChannelBindingDTO(item))
+	}
+	var eventDTOs []openapi.EventDTO
+	if events, evErr := s.store.Events().QueryEvents(ctx, scope, domain.EventQuery{ThreadID: t.ID, Limit: 500}); evErr == nil {
+		eventDTOs = make([]openapi.EventDTO, 0, len(events))
+		for _, ev := range events {
+			eventDTOs = append(eventDTOs, toEventDTO(ev))
+		}
+	}
+	var spawnedDTOs []openapi.MatterDTO
+	if spawned, spErr := s.store.Matters().ListMattersByOriginThread(ctx, scope, t.ID); spErr == nil && len(spawned) > 0 {
+		spawnedDTOs = make([]openapi.MatterDTO, 0, len(spawned))
+		for _, sm := range spawned {
+			smd := toMatterDTO(sm)
+			if smRuns, rErr := s.store.Runs().ListRunsByMatter(ctx, scope, sm.ID); rErr == nil {
+				applyMatterRunSummary(&smd, smRuns)
+			}
+			spawnedDTOs = append(spawnedDTOs, smd)
+		}
+	}
+	var inboxDTOs []openapi.ThreadInboxItemDTO
+	if inboxItems, iErr := s.store.Threads().ListQueuedThreadInbox(ctx, scope, t.ID, 64); iErr == nil && len(inboxItems) > 0 {
+		inboxDTOs = make([]openapi.ThreadInboxItemDTO, 0, len(inboxItems))
+		for _, it := range inboxItems {
+			inboxDTOs = append(inboxDTOs, toThreadInboxItemDTO(it))
+		}
+	}
+	resp := openapi.ThreadDetailResponse{
+		Thread:   dto,
+		Matter:   matterDTO,
+		Turns:    turnDTOs,
+		Runs:     runDTOs,
+		Gates:    gateDTOs,
+		Bindings: bindingDTOs,
+		Events:   &eventDTOs,
+	}
+	if len(inboxDTOs) > 0 {
+		resp.Inbox = &inboxDTOs
+	}
+	if len(spawnedDTOs) > 0 {
+		resp.SpawnedMatters = &spawnedDTOs
+	}
+	if len(stepDTOs) > 0 {
+		resp.Steps = &stepDTOs
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleUpdateThread(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	var req openapi.UpdateThreadRequest
+	if err := readJSON(w, r, &req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	var st *domain.ThreadState
+	if req.State != nil {
+		v := domain.ThreadState(*req.State)
+		st = &v
+	}
+	updated, err := s.engine.UpdateThread(r.Context(), scope, r.PathValue("id"), engine.UpdateThreadInput{
+		Title:   req.Title,
+		AgentID: req.AgentId,
+		State:   st,
+	})
+	if err != nil {
+		writeJSONError(w, statusForDomainErr(err), err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, s.enrichThreadDTO(r.Context(), scope, updated))
+}
+
+func (s *Server) handleSendThreadTurn(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	var req openapi.SendThreadTurnRequest
+	if err := readJSON(w, r, &req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	var turnRepoIDs []string
+	if req.RepoIds != nil {
+		turnRepoIDs = *req.RepoIds
+	}
+	var turnRepoAccess domain.RepoAccessMode
+	if req.RepoAccessMode != nil {
+		turnRepoAccess = domain.RepoAccessMode(*req.RepoAccessMode)
+	}
+	res, err := s.engine.SendThreadTurn(r.Context(), scope, r.PathValue("id"), engine.SendThreadTurnInput{
+		Prompt:            req.Prompt,
+		HarnessInstanceID: optStr(req.HarnessInstanceId),
+		Model:             optStr(req.Model),
+		ReasoningEffort:   optStr(req.ReasoningEffort),
+		Workdir:           optStr(req.Workdir),
+		RepoDir:           optStr(req.RepoDir),
+		ProjectID:         optStr(req.ProjectId),
+		RepoIDs:           turnRepoIDs,
+		RepoAccessMode:    turnRepoAccess,
+		BaseRef:           optStr(req.BaseRef),
+		ReadOnly:          req.Readonly != nil && *req.Readonly,
+		ParkedSessionID:   optStr(req.ParkedSessionId),
+		ExplicitNodeID:    optStr(req.ExplicitNodeId),
+		PreferredNodeID:   optStr(req.PreferredNodeId),
+		SourceChannel:     optStr(req.SourceChannel),
+		SourceActor:       optStr(req.SourceActor),
+		SourceMessageID:   optStr(req.SourceMessageId),
+		Origin:            optStr(req.Origin),
+		Interrupt:         req.Interrupt != nil && *req.Interrupt,
+	})
+	if err != nil {
+		writeTopologyErr(w, err)
+		return
+	}
+	if res.Queued {
+		queued := true
+		cnt := res.QueuedCount
+		resp := openapi.SendThreadTurnResponse{
+			Queued:      &queued,
+			QueuedCount: &cnt,
+		}
+		if res.InboxItem != nil {
+			itemDTO := toThreadInboxItemDTO(*res.InboxItem)
+			resp.InboxItem = &itemDTO
+		}
+		writeJSON(w, http.StatusAccepted, resp)
+		return
+	}
+	queued := false
+	turnDTO := toTurnDTO(*res.Turn)
+	runDTO := toRunDTO(*res.Run)
+	writeJSON(w, http.StatusCreated, openapi.SendThreadTurnResponse{
+		Queued: &queued,
+		Turn:   &turnDTO,
+		Run:    &runDTO,
+	})
+}
+
+func (s *Server) handleCancelThreadInbox(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	threadID := r.PathValue("id")
+	var ids []string
+	if itemID := strings.TrimSpace(r.URL.Query().Get("item_id")); itemID != "" {
+		ids = []string{itemID}
+	}
+	canceled, err := s.engine.CancelThreadInbox(r.Context(), scope, threadID, ids)
+	if err != nil {
+		writeJSONError(w, statusForDomainErr(err), err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"canceled": canceled})
+}
+
+func (s *Server) handlePromoteThread(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	var req openapi.PromoteThreadRequest
+	if err := readJSON(w, r, &req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	var mode domain.MatterMode
+	if req.Mode != nil {
+		mode = domain.MatterMode(*req.Mode)
+	}
+	var maxBudget float64
+	if req.MaxBudgetUsd != nil {
+		maxBudget = *req.MaxBudgetUsd
+	}
+	matter, thread, err := s.engine.PromoteThreadToMatter(r.Context(), scope, r.PathValue("id"), engine.PromoteThreadInput{
+		Title:        req.Title,
+		Kind:         domain.MatterKind(optStr(req.Kind)),
+		Mode:         mode,
+		Intent:       optStr(req.Intent),
+		OriginTurnID: optStr(req.OriginTurnId),
+		MaxBudgetUSD: maxBudget,
+		Fork:         req.Fork != nil && *req.Fork,
+	})
+	if err != nil {
+		writeJSONError(w, statusForDomainErr(err), err.Error())
+		return
+	}
+	if s.broker != nil {
+		s.broker.Publish(scope.TenantID, "matter.created", map[string]any{
+			"matter_id":        matter.ID,
+			"thread_id":        thread.ID,
+			"origin_thread_id": matter.OriginThreadID,
+			"origin_turn_id":   matter.OriginTurnID,
+			"title":            matter.Title,
+		})
+	}
+	writeJSON(w, http.StatusCreated, openapi.PromoteThreadResponse{
+		Matter: toMatterDTO(matter),
+		Thread: s.enrichThreadDTO(r.Context(), scope, thread),
+	})
+}
+
+func (s *Server) handleMoveMatter(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	var req openapi.MoveMatterRequest
+	if err := readJSON(w, r, &req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	moved, err := s.engine.MoveMatter(r.Context(), scope, r.PathValue("id"), domain.MatterState(req.State), optStr(req.Reason))
+	if err != nil {
+		writeJSONError(w, statusForDomainErr(err), err.Error())
+		return
+	}
+	if s.broker != nil {
+		s.broker.Publish(scope.TenantID, "matter.moved", map[string]any{
+			"matter_id": moved.ID,
+			"thread_id": moved.ThreadID,
+			"state":     string(moved.State),
+		})
+	}
+	writeJSON(w, http.StatusOK, toMatterDTO(moved))
+}
+
+func (s *Server) handleRouteInboundChannel(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	var req openapi.RouteInboundChannelRequest
+	if err := readJSON(w, r, &req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	p2pMode := ""
+	if req.P2pMode != nil {
+		p2pMode = string(*req.P2pMode)
+	}
+	res, err := s.engine.ResolveInboundRoute(r.Context(), scope, engine.RouteInboundChannelInput{
+		Channel:         req.Channel,
+		SessionKey:      req.SessionKey,
+		ChatID:          optStr(req.ChatId),
+		ThreadKey:       optStr(req.ThreadKey),
+		ChatType:        optStr(req.ChatType),
+		ParentMessageID: optStr(req.ParentMessageId),
+		RootMessageID:   optStr(req.RootMessageId),
+		SpaceID:         optStr(req.SpaceId),
+		P2PMode:         p2pMode,
+		AgentID:         optStr(req.AgentId),
+		DefaultTitle:    optStr(req.DefaultTitle),
+		SourceActor:     optStr(req.SourceActor),
+	})
+	if err != nil {
+		writeJSONError(w, statusForDomainErr(err), err.Error())
+		return
+	}
+	resp := openapi.RouteInboundChannelResponse{
+		Thread:    toThreadDTO(res.Thread),
+		Binding:   toChannelBindingDTO(res.Binding),
+		MatchedBy: res.MatchedBy,
+	}
+	if res.Matter != nil {
+		md := toMatterDTO(*res.Matter)
+		resp.Matter = &md
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleListChannelBindings(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	channel := strings.TrimSpace(r.URL.Query().Get("channel"))
+	threadID := strings.TrimSpace(r.URL.Query().Get("thread_id"))
+	var (
+		items []domain.ChannelBinding
+		err   error
+	)
+	switch {
+	case threadID != "":
+		items, err = s.store.Routing().ListChannelBindingsByThread(r.Context(), scope, threadID)
+	case channel != "":
+		items, err = s.store.Routing().ListChannelBindingsByChannel(r.Context(), scope, channel)
+	default:
+		writeJSONError(w, http.StatusBadRequest, "channel or thread_id query parameter required")
+		return
+	}
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	out := make([]openapi.ChannelBindingDTO, 0, len(items))
+	for _, b := range items {
+		out = append(out, toChannelBindingDTO(b))
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handleUpdateChannelBindingPrefs(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	var req openapi.UpdateChannelBindingPrefsRequest
+	if err := readJSON(w, r, &req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	p2pMode := ""
+	if req.P2pMode != nil {
+		p2pMode = string(*req.P2pMode)
+	}
+	updated, err := s.engine.UpdateChannelBindingPrefs(r.Context(), scope, engine.RouteInboundChannelInput{
+		Channel:      req.Channel,
+		SessionKey:   req.SessionKey,
+		ChatID:       optStr(req.ChatId),
+		ThreadKey:    optStr(req.ThreadKey),
+		ChatType:     optStr(req.ChatType),
+		SpaceID:      optStr(req.SpaceId),
+		P2PMode:      p2pMode,
+		DefaultTitle: optStr(req.DefaultTitle),
+	}, req.Harness, req.Model, req.ShowProcess)
+	if err != nil {
+		writeJSONError(w, statusForDomainErr(err), err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, toChannelBindingDTO(updated))
+}
+
+func (s *Server) handleResetChannelBinding(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	var req openapi.ResetChannelBindingRequest
+	if err := readJSON(w, r, &req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	t, b, err := s.engine.ResetChannelBinding(
+		r.Context(),
+		scope,
+		req.Channel,
+		req.SessionKey,
+		optStr(req.ChatId),
+		optStr(req.ThreadKey),
+		optStr(req.ChatType),
+		optStr(req.SpaceId),
+		string(req.TargetMode),
+		optStr(req.Title),
+		optStr(req.SourceActor),
+	)
+	if err != nil {
+		writeJSONError(w, statusForDomainErr(err), err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, openapi.RouteInboundChannelResponse{
+		Thread:    toThreadDTO(t),
+		Binding:   toChannelBindingDTO(b),
+		MatchedBy: string(req.TargetMode),
+	})
+}
+
+func (s *Server) handleRecordChannelMessageRef(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	var req openapi.RecordChannelMessageRefRequest
+	if err := readJSON(w, r, &req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := s.engine.RecordChannelMessageRef(r.Context(), scope, domain.ChannelMessageRef{
+		Channel:           req.Channel,
+		ExternalMessageID: req.ExternalMessageId,
+		ThreadID:          req.ThreadId,
+		TurnID:            optStr(req.TurnId),
+	}); err != nil {
+		writeJSONError(w, statusForDomainErr(err), err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) enrichThreadDTO(ctx context.Context, scope domain.AuthScope, t domain.Thread) openapi.ThreadDTO {
+	dto := toThreadDTO(t)
+	if m, found, err := s.store.Matters().GetMatterByThread(ctx, scope, t.ID); err == nil && found {
+		mid := m.ID
+		mst := string(m.State)
+		dto.MatterId = &mid
+		dto.MatterState = &mst
+	}
+	if turns, err := s.store.Threads().ListTurnsByThread(ctx, scope, t.ID, 500); err == nil {
+		cnt := len(turns)
+		dto.TurnCount = &cnt
+		if cnt > 0 {
+			last := turns[cnt-1]
+			preview := strings.TrimSpace(last.AssistantText)
+			if preview == "" {
+				preview = strings.TrimSpace(last.UserText)
+			}
+			runes := []rune(preview)
+			if len(runes) > 120 {
+				preview = string(runes[:120]) + "…"
+			}
+			dto.LastTurnPreview = &preview
+			active := last.Status == domain.TurnStatusRunning
+			dto.HasActiveRun = &active
+		}
+	}
+	if queued, err := s.store.Threads().ListQueuedThreadInbox(ctx, scope, t.ID, 64); err == nil && len(queued) > 0 {
+		qCnt := len(queued)
+		dto.QueuedInboxCount = &qCnt
+	}
+	return dto
+}
+
+func toThreadDTO(t domain.Thread) openapi.ThreadDTO {
+	dto := openapi.ThreadDTO{
+		Id:            t.ID,
+		SpaceId:       t.SpaceID,
+		Kind:          openapi.ThreadDTOKind(t.Kind),
+		State:         openapi.ThreadDTOState(t.State),
+		Title:         t.Title,
+		TitleLocked:   t.TitleLocked,
+		SourceChannel: t.SourceChannel,
+		LastTurnAt:    t.LastTurnAt,
+		CreatedAt:     t.CreatedAt,
+		UpdatedAt:     t.UpdatedAt,
+	}
+	if t.SourceActor != "" {
+		v := t.SourceActor
+		dto.SourceActor = &v
+	}
+	if t.AgentID != "" {
+		v := t.AgentID
+		dto.AgentId = &v
+	}
+	if t.StatusLine != "" {
+		v := t.StatusLine
+		dto.StatusLine = &v
+	}
+	return dto
+}
+
+func toTurnDTO(t domain.Turn) openapi.TurnDTO {
+	dto := openapi.TurnDTO{
+		Id:            t.ID,
+		ThreadId:      t.ThreadID,
+		Seq:           t.Seq,
+		SourceChannel: t.SourceChannel,
+		Origin:        t.Origin,
+		UserText:      t.UserText,
+		AssistantText: t.AssistantText,
+		Status:        openapi.TurnDTOStatus(t.Status),
+		CreatedAt:     t.CreatedAt,
+		CompletedAt:   t.CompletedAt,
+		UpdatedAt:     t.UpdatedAt,
+	}
+	if t.SourceActor != "" {
+		v := t.SourceActor
+		dto.SourceActor = &v
+	}
+	if t.SourceMessageID != "" {
+		v := t.SourceMessageID
+		dto.SourceMessageId = &v
+	}
+	if t.ActiveRunID != "" {
+		v := t.ActiveRunID
+		dto.ActiveRunId = &v
+	}
+	if t.TriageMetaJSON != "" {
+		v := t.TriageMetaJSON
+		dto.TriageMeta = &v
+	}
+	return dto
+}
+
+func toThreadInboxItemDTO(it domain.ThreadInboxItem) openapi.ThreadInboxItemDTO {
+	dto := openapi.ThreadInboxItemDTO{
+		Id:            it.ID,
+		ThreadId:      it.ThreadID,
+		SourceChannel: it.SourceChannel,
+		Origin:        it.Origin,
+		Prompt:        it.Prompt,
+		Status:        openapi.ThreadInboxItemDTOStatus(it.Status),
+		CreatedAt:     it.CreatedAt,
+		UpdatedAt:     it.UpdatedAt,
+	}
+	if it.SourceActor != "" {
+		v := it.SourceActor
+		dto.SourceActor = &v
+	}
+	if it.SourceMessageID != "" {
+		v := it.SourceMessageID
+		dto.SourceMessageId = &v
+	}
+	if it.HarnessInstanceID != "" {
+		v := it.HarnessInstanceID
+		dto.HarnessInstanceId = &v
+	}
+	if it.Model != "" {
+		v := it.Model
+		dto.Model = &v
+	}
+	if it.ReasoningEffort != "" {
+		v := it.ReasoningEffort
+		dto.ReasoningEffort = &v
+	}
+	if it.ConsumedTurnID != "" {
+		v := it.ConsumedTurnID
+		dto.ConsumedTurnId = &v
+	}
+	return dto
+}
+
+func toChannelBindingDTO(b domain.ChannelBinding) openapi.ChannelBindingDTO {
+	prefs := openapi.ChannelBindingPrefsDTO{
+		ShowProcess: b.Prefs.ShowProcess,
+	}
+	if b.Prefs.Harness != "" {
+		v := b.Prefs.Harness
+		prefs.Harness = &v
+	}
+	if b.Prefs.Model != "" {
+		v := b.Prefs.Model
+		prefs.Model = &v
+	}
+	dto := openapi.ChannelBindingDTO{
+		Channel:        b.Channel,
+		SessionKey:     b.SessionKey,
+		ActiveThreadId: b.ActiveThreadID,
+		Prefs:          prefs,
+		UpdatedAt:      b.UpdatedAt,
+	}
+	if b.ChatID != "" {
+		v := b.ChatID
+		dto.ChatId = &v
+	}
+	if b.ThreadKey != "" {
+		v := b.ThreadKey
+		dto.ThreadKey = &v
+	}
+	if b.ChatType != "" {
+		v := b.ChatType
+		dto.ChatType = &v
+	}
+	return dto
+}
+
+func optStr(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return *p
+}
+
+func statusForDomainErr(err error) int {
+	switch {
+	case errors.Is(err, domain.ErrNotFound):
+		return http.StatusNotFound
+	case errors.Is(err, domain.ErrInvalidInput), errors.Is(err, domain.ErrLabelConflict):
+		return http.StatusBadRequest
+	case errors.Is(err, domain.ErrInvalidTransition), errors.Is(err, domain.ErrConflict),
+		errors.Is(err, domain.ErrActiveRunExists), errors.Is(err, domain.ErrAwaitingApproval),
+		errors.Is(err, domain.ErrNodeBoundaryLocked), errors.Is(err, domain.ErrDisjointRepoNodes):
+		return http.StatusConflict
+	case errors.Is(err, domain.ErrNodeNotOnline):
+		return http.StatusServiceUnavailable
+	case errors.Is(err, domain.ErrUnauthorized):
+		return http.StatusUnauthorized
+	case errors.Is(err, domain.ErrForbidden):
+		return http.StatusForbidden
+	default:
+		return http.StatusInternalServerError
+	}
+}
+
+func mergeRunsByID(a, b []domain.Run) []domain.Run {
+	if len(b) == 0 {
+		return a
+	}
+	seen := make(map[string]struct{}, len(a)+len(b))
+	out := make([]domain.Run, 0, len(a)+len(b))
+	for _, r := range a {
+		seen[r.ID] = struct{}{}
+		out = append(out, r)
+	}
+	for _, r := range b {
+		if _, ok := seen[r.ID]; !ok {
+			seen[r.ID] = struct{}{}
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func mergeGatesByID(a, b []domain.Gate) []domain.Gate {
+	if len(b) == 0 {
+		return a
+	}
+	seen := make(map[string]struct{}, len(a)+len(b))
+	out := make([]domain.Gate, 0, len(a)+len(b))
+	for _, g := range a {
+		seen[g.ID] = struct{}{}
+		out = append(out, g)
+	}
+	for _, g := range b {
+		if _, ok := seen[g.ID]; !ok {
+			seen[g.ID] = struct{}{}
+			out = append(out, g)
+		}
+	}
+	return out
+}

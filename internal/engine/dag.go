@@ -1,0 +1,577 @@
+package engine
+
+import (
+	"context"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/dominikbraun/graph"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/obs"
+)
+
+// PlannedStepSpec defines one node in a Matter's Step DAG.
+type PlannedStepSpec struct {
+	Name              string
+	HarnessInstanceID string
+	Model             string
+	ReasoningEffort   string
+	Prompt            string
+	Workdir           string
+	RepoDir           string
+	RepoIDs           []string
+	RepoAccessMode    domain.RepoAccessMode
+	BaseRef           string
+	ReadOnly          bool
+	DependsOn         []string // References other step names in the same plan or existing Step IDs.
+	FallbackHarnesses []string
+	Selector          domain.NodeSelector
+}
+
+// PlanStepsResult reports the topologically ordered persisted Steps and any root Runs dispatched immediately.
+type PlanStepsResult struct {
+	Steps          []domain.Step
+	DispatchedRuns []domain.Run
+}
+
+// PlanSteps validates an acyclic Step DAG using dominikbraun/graph, persists all Steps atomically
+// as a single source of truth on the Matter, and immediately advances root Steps whose dependencies are satisfied.
+func (s *Service) PlanSteps(ctx context.Context, scope domain.AuthScope, matterID string, specs []PlannedStepSpec) (PlanStepsResult, error) {
+	if len(specs) == 0 {
+		return PlanStepsResult{}, fmt.Errorf("at least one step required: %w", domain.ErrInvalidInput)
+	}
+	matter, err := s.store.Matters().GetMatter(ctx, scope, matterID)
+	if err != nil {
+		return PlanStepsResult{}, fmt.Errorf("engine.plan_steps.get_matter: %w", err)
+	}
+	if matter.State == domain.MatterStateDone || matter.State == domain.MatterStateCanceled {
+		return PlanStepsResult{}, fmt.Errorf("matter %s is %s; reopen before planning steps: %w", matter.ID, matter.State, domain.ErrInvalidTransition)
+	}
+	existingSteps, err := s.store.Runs().ListStepsByMatter(ctx, scope, matterID)
+	if err != nil {
+		return PlanStepsResult{}, fmt.Errorf("engine.plan_steps.list_existing: %w", err)
+	}
+
+	// Generator-Evaluator guardrail: for high-risk Matters (coding/incident or repo-mutating plans),
+	// deterministically append a terminal read-only independent verification Step unless one already exists.
+	var autoEvaluatorAttached bool
+	if shouldAttachReadOnlyEvaluator(matter, existingSteps, specs) {
+		specs = appendReadOnlyEvaluatorStep(matter, specs, s.defaultFallbacks)
+		autoEvaluatorAttached = true
+	}
+
+	// Build name -> ID map (existing steps + newly planned steps) and validate DAG via dominikbraun/graph.
+	existingByID := make(map[string]domain.Step, len(existingSteps))
+	existingByName := make(map[string]string, len(existingSteps))
+	for _, st := range existingSteps {
+		existingByID[st.ID] = st
+		existingByName[st.Name] = st.ID
+	}
+
+	specByID := make(map[string]PlannedStepSpec, len(specs))
+	newIDByName := make(map[string]string, len(specs))
+	for _, sp := range specs {
+		name := strings.TrimSpace(sp.Name)
+		if name == "" || strings.TrimSpace(sp.Prompt) == "" {
+			return PlanStepsResult{}, fmt.Errorf("step name and prompt required: %w", domain.ErrInvalidInput)
+		}
+		if err := domain.ValidateModelName(sp.Model); err != nil {
+			return PlanStepsResult{}, fmt.Errorf("step %q invalid model: %w", name, err)
+		}
+		if err := domain.ValidateReasoningEffort(sp.ReasoningEffort); err != nil {
+			return PlanStepsResult{}, fmt.Errorf("step %q invalid reasoning_effort: %w", name, err)
+		}
+		if _, dup := newIDByName[name]; dup {
+			return PlanStepsResult{}, fmt.Errorf("duplicate step name %q in plan: %w", name, domain.ErrInvalidInput)
+		}
+		id := domain.NewID()
+		newIDByName[name] = id
+		sp.Name = name
+		if sp.HarnessInstanceID == "" {
+			sp.HarnessInstanceID = "mock"
+		}
+		specByID[id] = sp
+	}
+
+	dag := graph.New(graph.StringHash, graph.Directed(), graph.PreventCycles())
+	for id := range existingByID {
+		if err := dag.AddVertex(id); err != nil && !errors.Is(err, graph.ErrVertexAlreadyExists) {
+			return PlanStepsResult{}, err
+		}
+	}
+	for id := range specByID {
+		if err := dag.AddVertex(id); err != nil {
+			return PlanStepsResult{}, err
+		}
+	}
+	for id, st := range existingByID {
+		for _, dep := range st.DependsOn {
+			if err := dag.AddEdge(dep, id); err != nil && !errors.Is(err, graph.ErrEdgeAlreadyExists) {
+				return PlanStepsResult{}, fmt.Errorf("engine.plan_steps.existing_edge: %w", err)
+			}
+		}
+	}
+
+	resolvedDeps := make(map[string][]string, len(specs))
+	for id, sp := range specByID {
+		deps := make([]string, 0, len(sp.DependsOn))
+		for _, rawDep := range sp.DependsOn {
+			depKey := strings.TrimSpace(rawDep)
+			if depKey == "" {
+				continue
+			}
+			var depID string
+			switch {
+			case newIDByName[depKey] != "":
+				depID = newIDByName[depKey]
+			case existingByID[depKey].ID != "":
+				depID = depKey
+			case existingByName[depKey] != "":
+				depID = existingByName[depKey]
+			default:
+				return PlanStepsResult{}, fmt.Errorf("step %q depends on unknown step %q: %w", sp.Name, depKey, domain.ErrInvalidInput)
+			}
+			if depID == id {
+				return PlanStepsResult{}, fmt.Errorf("step %q cannot depend on itself: %w", sp.Name, domain.ErrInvalidInput)
+			}
+			if err := dag.AddEdge(depID, id); err != nil {
+				if errors.Is(err, graph.ErrEdgeCreatesCycle) {
+					return PlanStepsResult{}, fmt.Errorf("step DAG contains cycle at %q -> %q: %w", depKey, sp.Name, domain.ErrInvalidInput)
+				}
+				return PlanStepsResult{}, fmt.Errorf("engine.plan_steps.edge: %w", err)
+			}
+			if !slices.Contains(deps, depID) {
+				deps = append(deps, depID)
+			}
+		}
+		resolvedDeps[id] = deps
+	}
+
+	order, err := graph.TopologicalSort(dag)
+	if err != nil {
+		return PlanStepsResult{}, fmt.Errorf("engine.plan_steps.topo_sort: %w", err)
+	}
+
+	now := s.now()
+	created := make([]domain.Step, 0, len(specs))
+	for _, id := range order {
+		sp, isNew := specByID[id]
+		if !isNew {
+			continue
+		}
+		fallbacks := sp.FallbackHarnesses
+		if fallbacks == nil && sp.HarnessInstanceID != "mock" {
+			fallbacks = s.defaultFallbacksExcluding(sp.HarnessInstanceID)
+		}
+		created = append(created, domain.Step{
+			ID:                id,
+			TenantID:          scope.TenantID,
+			MatterID:          matter.ID,
+			Name:              sp.Name,
+			State:             domain.StepStatePending,
+			CapabilityProfile: sp.HarnessInstanceID,
+			Model:             sp.Model,
+			ReasoningEffort:   sp.ReasoningEffort,
+			Prompt:            sp.Prompt,
+			Workdir:           sp.Workdir,
+			RepoDir:           sp.RepoDir,
+			RepoIDs:           dedupNonEmpty(sp.RepoIDs),
+			RepoAccessMode:    sp.RepoAccessMode,
+			BaseRef:           sp.BaseRef,
+			ReadOnly:          sp.ReadOnly,
+			FallbackHarnesses: fallbacks,
+			NodeSelector:      sp.Selector,
+			DependsOn:         resolvedDeps[id],
+			MaxHandoffs:       2,
+			MaxAutoFixRounds:  2,
+			CreatedAt:         now,
+			UpdatedAt:         now,
+		})
+	}
+
+	err = s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
+		switch matter.State {
+		case domain.MatterStateIntake, domain.MatterStateWaitingHuman, domain.MatterStateVerifying:
+			if err := tx.Matters().TransitionMatterState(ctx, scope, matter.ID, matter.State, domain.MatterStateActive, now); err != nil {
+				return err
+			}
+		case domain.MatterStateActive, domain.MatterStateWaitingExternal, domain.MatterStateDone, domain.MatterStateCanceled:
+		}
+		for _, st := range created {
+			if err := tx.Runs().CreateStep(ctx, scope, st); err != nil {
+				return err
+			}
+		}
+		if autoEvaluatorAttached {
+			if err := tx.Events().AppendEvent(ctx, scope, domain.Event{
+				SpaceID:    matter.SpaceID,
+				Visibility: domain.VisibilityPrivate,
+				Source:     "dag",
+				Identity:   domain.IdentitySystem,
+				Kind:       "decision.dag.evaluator_attached",
+				ThreadID:   matter.ThreadID,
+				MatterID:   matter.ID,
+				TraceID:    obs.GetCorrelation(ctx).TraceID,
+				Summary:    "Attached terminal read-only evaluator_verify Step for high-risk Matter",
+				OccurredAt: now,
+			}); err != nil {
+				return err
+			}
+		}
+		return tx.Events().AppendEvent(ctx, scope, domain.Event{
+			SpaceID:    matter.SpaceID,
+			Visibility: domain.VisibilitySpace,
+			Source:     "dag",
+			Identity:   domain.IdentityOwner,
+			Kind:       "matter.plan_created",
+			MatterID:   matter.ID,
+			TraceID:    obs.GetCorrelation(ctx).TraceID,
+			Summary:    fmt.Sprintf("Planned %d DAG step(s) for matter %q", len(created), matter.Title),
+			OccurredAt: now,
+		})
+	})
+	if err != nil {
+		return PlanStepsResult{}, fmt.Errorf("engine.plan_steps.tx: %w", err)
+	}
+
+	dispatched, advErr := s.AdvanceMatterDAG(ctx, scope, matterID)
+	if advErr != nil {
+		obs.Logger(ctx).Warn("initial DAG advance partial or deferred", "matter_id", matterID, "err", advErr)
+	}
+	latestSteps, listErr := s.store.Runs().ListStepsByMatter(ctx, scope, matterID)
+	if listErr != nil {
+		return PlanStepsResult{Steps: created, DispatchedRuns: dispatched}, nil
+	}
+	return PlanStepsResult{Steps: latestSteps, DispatchedRuns: dispatched}, nil
+}
+
+// SkipStep transitions a non-terminal Step to skipped and immediately advances any unblocked downstream Steps.
+func (s *Service) SkipStep(ctx context.Context, scope domain.AuthScope, stepID string) (domain.Step, error) {
+	st, err := s.store.Runs().GetStep(ctx, scope, stepID)
+	if err != nil {
+		return domain.Step{}, fmt.Errorf("engine.skip_step(%s): %w", stepID, err)
+	}
+	now := s.now()
+	if err := s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
+		if err := tx.Runs().TransitionStepState(ctx, scope, st.ID, st.State, domain.StepStateSkipped, now); err != nil {
+			return err
+		}
+		return tx.Events().AppendEvent(ctx, scope, domain.Event{
+			SpaceID:    domain.DefaultSpaceID,
+			Visibility: domain.VisibilityPrivate,
+			Source:     "dag",
+			Identity:   domain.IdentityOwner,
+			Kind:       "step.skipped",
+			MatterID:   st.MatterID,
+			StepID:     st.ID,
+			TraceID:    obs.GetCorrelation(ctx).TraceID,
+			Summary:    fmt.Sprintf("Skipped step %q", st.Name),
+			OccurredAt: now,
+		})
+	}); err != nil {
+		return domain.Step{}, fmt.Errorf("engine.skip_step.tx(%s): %w", stepID, err)
+	}
+	if _, advErr := s.AdvanceMatterDAG(ctx, scope, st.MatterID); advErr != nil {
+		obs.Logger(ctx).Warn("advance DAG after skip failed", "matter_id", st.MatterID, "err", advErr)
+	}
+	return s.store.Runs().GetStep(ctx, scope, stepID)
+}
+
+// AdvanceMatterDAG evaluates all Steps on matterID using dominikbraun/graph, cancels Steps
+// whose upstream failed/canceled, and dispatches every pending Step whose dependencies are
+// satisfied (succeeded or skipped). When all Steps complete cleanly, Matter transitions to verifying.
+func (s *Service) AdvanceMatterDAG(ctx context.Context, scope domain.AuthScope, matterID string) ([]domain.Run, error) {
+	matter, err := s.store.Matters().GetMatter(ctx, scope, matterID)
+	if err != nil {
+		return nil, err
+	}
+	steps, err := s.store.Runs().ListStepsByMatter(ctx, scope, matterID)
+	if err != nil || len(steps) == 0 {
+		return nil, err
+	}
+
+	byID := make(map[string]domain.Step, len(steps))
+	dag := graph.New(graph.StringHash, graph.Directed(), graph.PreventCycles())
+	for _, st := range steps {
+		byID[st.ID] = st
+		if addErr := dag.AddVertex(st.ID); addErr != nil && !errors.Is(addErr, graph.ErrVertexAlreadyExists) {
+			return nil, addErr
+		}
+	}
+	for _, st := range steps {
+		for _, depID := range st.DependsOn {
+			if _, ok := byID[depID]; ok {
+				if edgeErr := dag.AddEdge(depID, st.ID); edgeErr != nil && !errors.Is(edgeErr, graph.ErrEdgeAlreadyExists) {
+					return nil, edgeErr
+				}
+			}
+		}
+	}
+
+	preds, err := dag.PredecessorMap()
+	if err != nil {
+		return nil, err
+	}
+	order, err := graph.TopologicalSort(dag)
+	if err != nil {
+		return nil, err
+	}
+
+	now := s.now()
+	var (
+		dispatched []domain.Run
+		firstErr   error
+	)
+	for _, id := range order {
+		st := byID[id]
+		if st.State != domain.StepStatePending && st.State != domain.StepStateReady {
+			continue
+		}
+		if st.State == domain.StepStatePending {
+			deps := preds[id]
+			allDone := true
+			anyFailed := false
+			for depID := range deps {
+				depState := byID[depID].State
+				switch depState {
+				case domain.StepStateSucceeded, domain.StepStateSkipped:
+					// satisfied
+				case domain.StepStateFailed, domain.StepStateCanceled:
+					anyFailed = true
+					allDone = false
+				case domain.StepStatePending, domain.StepStateReady, domain.StepStateRunning, domain.StepStateBlocked:
+					allDone = false
+				}
+			}
+			if anyFailed {
+				if cErr := s.store.Runs().TransitionStepState(ctx, scope, st.ID, domain.StepStatePending, domain.StepStateCanceled, now); cErr == nil {
+					st.State = domain.StepStateCanceled
+					byID[id] = st
+				}
+				continue
+			}
+			if !allDone {
+				continue
+			}
+		}
+		run, dispErr := s.dispatchExistingStep(ctx, scope, matter, st)
+		if dispErr != nil {
+			if firstErr == nil {
+				firstErr = dispErr
+			}
+			obs.Logger(ctx).Warn("DAG dispatch ready step failed", "matter_id", matterID, "step_id", st.ID, "step_name", st.Name, "err", dispErr)
+			continue
+		}
+		st.State = domain.StepStateRunning
+		byID[id] = st
+		dispatched = append(dispatched, run)
+	}
+
+	// If every Step on the Matter has succeeded/skipped, advance Matter active -> verifying.
+	allComplete := true
+	for _, st := range byID {
+		if st.State != domain.StepStateSucceeded && st.State != domain.StepStateSkipped {
+			allComplete = false
+			break
+		}
+	}
+	if allComplete && matter.State == domain.MatterStateActive {
+		summary := fmt.Sprintf("All %d DAG step(s) completed; matter moved to verifying", len(byID))
+		if tErr := s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
+			if err := tx.Matters().TransitionMatterState(ctx, scope, matter.ID, domain.MatterStateActive, domain.MatterStateVerifying, now); err != nil {
+				return err
+			}
+			if err := enqueueMatterMilestoneTx(ctx, tx, scope, matter, domain.MatterStateActive, domain.MatterStateVerifying, summary, now); err != nil {
+				return err
+			}
+			return tx.Events().AppendEvent(ctx, scope, domain.Event{
+				SpaceID:    matter.SpaceID,
+				Visibility: domain.VisibilitySpace,
+				Source:     "dag",
+				Identity:   domain.IdentitySystem,
+				Kind:       "matter.all_steps_succeeded",
+				MatterID:   matter.ID,
+				TraceID:    obs.GetCorrelation(ctx).TraceID,
+				Summary:    summary,
+				OccurredAt: now,
+			})
+		}); tErr != nil && !errors.Is(tErr, domain.ErrConflict) {
+			obs.Logger(ctx).Warn("transition matter to verifying failed", "matter_id", matter.ID, "err", tErr)
+		}
+	}
+	return dispatched, firstErr
+}
+
+func (s *Service) dispatchExistingStep(ctx context.Context, scope domain.AuthScope, matter domain.Matter, step domain.Step) (domain.Run, error) {
+	now := s.now()
+	dailySpent, err := s.store.Runs().SumSpentSince(ctx, scope, utcDayStart(now))
+	if err != nil {
+		return domain.Run{}, err
+	}
+	if budgetErr := CheckBudget(matter, 0, dailySpent, s.BudgetLimits()); budgetErr != nil {
+		s.metrics.LoopCapHits.WithLabelValues("budget_precheck").Inc()
+		if _, gErr := s.openBudgetGate(ctx, scope, matter, step, domain.Run{}, budgetErr.Error()); gErr != nil {
+			obs.Logger(ctx).Warn("open DAG budget gate failed", "step_id", step.ID, "err", gErr)
+		}
+		return domain.Run{}, budgetErr
+	}
+
+	nodes, err := s.store.Nodes().ListNodes(ctx, scope)
+	if err != nil {
+		return domain.Run{}, err
+	}
+	health, err := s.store.Nodes().ListHarnessHealth(ctx, scope)
+	if err != nil {
+		return domain.Run{}, err
+	}
+	harness := step.CapabilityProfile
+	if harness == "" {
+		harness = "mock"
+	}
+	topoPlan, topoErr := s.prepareTopologySchedule(ctx, scope, nodes, topologyScheduleInput{
+		SpaceID:           matter.SpaceID,
+		ProjectID:         matter.ProjectID,
+		RepoIDs:           step.RepoIDs,
+		RepoAccessMode:    step.RepoAccessMode,
+		ReadOnly:          step.ReadOnly,
+		HasLegacyRepoDir:  step.RepoDir != "",
+		HarnessInstanceID: harness,
+		Selector:          step.NodeSelector,
+		Now:               now,
+	})
+	if topoErr != nil {
+		return domain.Run{}, topoErr
+	}
+	schedRes, schedErr := PickNode(nodes, health, topoPlan.req)
+	if schedErr != nil {
+		if rejPayload, mErr := json.Marshal(schedRes); mErr == nil {
+			if aErr := s.store.Events().AppendEvent(ctx, scope, domain.Event{
+				SpaceID:     matter.SpaceID,
+				Visibility:  domain.VisibilityPrivate,
+				Source:      "scheduler",
+				Identity:    domain.IdentitySystem,
+				Kind:        "decision.scheduler.rejected",
+				ThreadID:    matter.ThreadID,
+				MatterID:    matter.ID,
+				StepID:      step.ID,
+				TraceID:     obs.GetCorrelation(ctx).TraceID,
+				Summary:     "DAG scheduler found no eligible node: " + schedErr.Error(),
+				PayloadJSON: rejPayload,
+				OccurredAt:  now,
+			}); aErr != nil {
+				obs.Logger(ctx).Warn("append DAG scheduler rejected audit failed", "step_id", step.ID, "err", aErr)
+			}
+		}
+		return domain.Run{}, schedErr
+	}
+	s.markCircuitHalfOpenIfExpired(ctx, scope, health, schedRes.Chosen.ID, harness, now)
+	auditPayload, err := json.Marshal(schedRes)
+	if err != nil {
+		return domain.Run{}, err
+	}
+	packJSON, err := json.Marshal(matter.ContextPack)
+	if err != nil {
+		return domain.Run{}, err
+	}
+	effectivePrompt := BuildRunPrompt(matter.ContextPack, step.Prompt)
+	corr := obs.GetCorrelation(ctx)
+
+	run := domain.Run{
+		ID:                domain.NewID(),
+		TenantID:          scope.TenantID,
+		MatterID:          matter.ID,
+		StepID:            step.ID,
+		NodeID:            schedRes.Chosen.ID,
+		HarnessInstanceID: harness,
+		Model:             step.Model,
+		ReasoningEffort:   step.ReasoningEffort,
+		State:             domain.RunStateQueued,
+		Workdir:           step.Workdir,
+		RepoDir:           step.RepoDir,
+		BaseRef:           step.BaseRef,
+		ReadOnly:          step.ReadOnly,
+		FallbackHarnesses: step.FallbackHarnesses,
+		TraceID:           corr.TraceID,
+		Prompt:            step.Prompt,
+		CreatedAt:         now,
+		UpdatedAt:         now,
+	}
+	staticL0, dispatchPrompt := s.prepareMatterL0L3(ctx, scope, matter, run.HarnessInstanceID, run.NodeID, effectivePrompt, now)
+	repoMounts, remoteRepos := topoPlan.resolveRunMounts(run.NodeID, run.BaseRef)
+	outboxPayload, err := json.Marshal(DispatchStartRunPayload{
+		TenantID:              scope.TenantID,
+		UserID:                scope.UserID,
+		MatterID:              matter.ID,
+		StepID:                step.ID,
+		ThreadID:              matter.ThreadID,
+		RunID:                 run.ID,
+		NodeID:                run.NodeID,
+		HarnessInstanceID:     run.HarnessInstanceID,
+		Model:                 run.Model,
+		ReasoningEffort:       run.ReasoningEffort,
+		Prompt:                dispatchPrompt,
+		ContextPackJSON:       packJSON,
+		Workdir:               run.Workdir,
+		RepoDir:               run.RepoDir,
+		SpaceSlug:             topoPlan.spaceSlug,
+		ProjectSlug:           topoPlan.projectSlug,
+		RepoMounts:            repoMounts,
+		RemoteRepos:           remoteRepos,
+		RepoAccessMode:        topoPlan.repoAccessMode,
+		BaseRef:               run.BaseRef,
+		ReadOnly:              run.ReadOnly,
+		StaticContextMarkdown: staticL0,
+		Traceparent:           obs.InjectTraceparent(ctx),
+	})
+	if err != nil {
+		return domain.Run{}, err
+	}
+
+	err = s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
+		if step.State == domain.StepStatePending {
+			if err := tx.Runs().TransitionStepState(ctx, scope, step.ID, domain.StepStatePending, domain.StepStateReady, now); err != nil {
+				return err
+			}
+		}
+		if err := tx.Runs().TransitionStepState(ctx, scope, step.ID, domain.StepStateReady, domain.StepStateRunning, now); err != nil {
+			return err
+		}
+		if err := tx.Runs().CreateRun(ctx, scope, run); err != nil {
+			return err
+		}
+		if err := tx.Events().AppendEvent(ctx, scope, domain.Event{
+			SpaceID:     matter.SpaceID,
+			Visibility:  domain.VisibilityPrivate,
+			Source:      "dag",
+			Identity:    domain.IdentitySystem,
+			Kind:        "decision.scheduler.picked",
+			MatterID:    matter.ID,
+			StepID:      step.ID,
+			RunID:       run.ID,
+			NodeID:      run.NodeID,
+			TraceID:     corr.TraceID,
+			Summary:     fmt.Sprintf("DAG auto-dispatched step %q onto node %s (%s)", step.Name, schedRes.Chosen.ID, schedRes.Chosen.Name),
+			PayloadJSON: auditPayload,
+			OccurredAt:  now,
+		}); err != nil {
+			return err
+		}
+		return tx.Outbox().EnqueueOutbox(ctx, scope, domain.OutboxTask{
+			ID:             domain.NewID(),
+			Topic:          OutboxTopicNodeStartRun,
+			PayloadJSON:    outboxPayload,
+			IdempotencyKey: "start_run:" + run.ID,
+			TraceID:        corr.TraceID,
+			RunAt:          now,
+			MaxAttempts:    5,
+		})
+	})
+	if err != nil {
+		return domain.Run{}, err
+	}
+	return run, nil
+}

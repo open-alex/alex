@@ -1,0 +1,999 @@
+package server
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"maps"
+	"net/http"
+	"net/url"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/open-alex/alex/api/gen/openapi"
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/engine"
+	"github.com/open-alex/alex/internal/obs"
+	"github.com/open-alex/alex/internal/vault"
+)
+
+var channelKeyPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,47}$`)
+
+func validateChannelKey(label, val string) (string, error) {
+	clean := strings.ToLower(strings.TrimSpace(val))
+	if !channelKeyPattern.MatchString(clean) {
+		return "", fmt.Errorf("%s must match ^[a-z0-9][a-z0-9_-]{0,47}$: %w", label, domain.ErrInvalidInput)
+	}
+	return clean, nil
+}
+
+func (s *Server) handleListChannelPlugins(w http.ResponseWriter, _ *http.Request, _ domain.AuthScope) {
+	if s.channels == nil {
+		writeJSON(w, http.StatusOK, []openapi.ChannelPluginDTO{})
+		return
+	}
+	plugins := s.channels.ListPlugins()
+	out := make([]openapi.ChannelPluginDTO, 0, len(plugins))
+	for _, p := range plugins {
+		caps := p.Capabilities
+		if caps == nil {
+			caps = []string{}
+		}
+		fields := make([]openapi.ChannelFieldSpecDTO, 0, len(p.Fields))
+		for _, f := range p.Fields {
+			fd := openapi.ChannelFieldSpecDTO{
+				Key:      f.Key,
+				Label:    f.Label,
+				Kind:     openapi.ChannelFieldSpecDTOKind(f.Kind),
+				Required: f.Required,
+			}
+			if f.Placeholder != "" {
+				v := f.Placeholder
+				fd.Placeholder = &v
+			}
+			if f.Description != "" {
+				v := f.Description
+				fd.Description = &v
+			}
+			if f.Default != "" {
+				v := f.Default
+				fd.Default = &v
+			}
+			if len(f.Options) > 0 {
+				opts := make([]openapi.ChannelFieldOptionDTO, 0, len(f.Options))
+				for _, o := range f.Options {
+					opts = append(opts, openapi.ChannelFieldOptionDTO{Value: o.Value, Label: o.Label})
+				}
+				fd.Options = &opts
+			}
+			fields = append(fields, fd)
+		}
+		dto := openapi.ChannelPluginDTO{
+			Id:             p.ID,
+			Name:           p.Name,
+			Version:        p.Version,
+			Description:    p.Description,
+			Builtin:        p.Builtin,
+			SupportsWizard: p.SupportsWizard,
+			Capabilities:   caps,
+			Fields:         fields,
+		}
+		if iconURL := s.channelPluginIconURL(p.ID, ""); iconURL != "" {
+			dto.IconUrl = &iconURL
+		}
+		out = append(out, dto)
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handleGetChannelPluginIcon(w http.ResponseWriter, r *http.Request, _ domain.AuthScope) {
+	if s.channels == nil {
+		writeJSONError(w, http.StatusNotFound, "channel plugin host unavailable")
+		return
+	}
+	pluginID, err := validateChannelKey("plugin_id", r.PathValue("plugin_id"))
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	variant := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("variant")))
+	if variant != "" {
+		variant, err = validateChannelKey("variant", variant)
+		if err != nil {
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+	contentType, data, ok := s.channels.PluginIcon(pluginID, variant)
+	if !ok || len(data) == 0 {
+		writeJSONError(w, http.StatusNotFound, "channel plugin icon not found")
+		return
+	}
+	switch contentType {
+	case "image/svg+xml", "image/png", "image/webp":
+	default:
+		writeJSONError(w, http.StatusInternalServerError, "unsupported channel plugin icon media type")
+		return
+	}
+	w.Header().Set("Content-Type", contentType)
+	// Isolate plugin-supplied SVG in a script-free sandbox even if opened directly as a document.
+	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; img-src 'none'; style-src 'unsafe-inline'")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "private, max-age=3600")
+	w.WriteHeader(http.StatusOK)
+	if _, err := w.Write(data); err != nil {
+		obs.Logger(r.Context()).Debug("write channel plugin icon failed", "plugin_id", pluginID, "err", err)
+	}
+}
+
+func (s *Server) channelPluginIconURL(pluginID, variant string) string {
+	if s.channels == nil {
+		return ""
+	}
+	_, data, ok := s.channels.PluginIcon(pluginID, variant)
+	if !ok || len(data) == 0 {
+		return ""
+	}
+	sum := sha256.Sum256(data)
+	q := url.Values{}
+	if variant != "" {
+		q.Set("variant", variant)
+	}
+	q.Set("v", hex.EncodeToString(sum[:4]))
+	return "/api/v1/channels/plugins/" + url.PathEscape(pluginID) + "/icon?" + q.Encode()
+}
+
+func (s *Server) handleListChannelInstances(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	items, err := s.store.Channels().ListChannelInstances(r.Context(), scope)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	secretIndex := s.configuredChannelSecretsIndex(r.Context(), scope)
+	out := make([]openapi.ChannelInstanceDTO, 0, len(items))
+	for _, inst := range items {
+		out = append(out, s.channelInstanceToDTO(inst, secretIndex))
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handleCreateChannelInstance(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	var req openapi.CreateChannelInstanceRequest
+	if err := readJSON(w, r, &req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	mode := domain.ChannelModeManaged
+	if req.Mode != nil && *req.Mode != "" {
+		switch *req.Mode {
+		case openapi.CreateChannelInstanceRequestModeManaged:
+			mode = domain.ChannelModeManaged
+		case openapi.CreateChannelInstanceRequestModeExternal:
+			mode = domain.ChannelModeExternal
+		default:
+			writeJSONError(w, http.StatusBadRequest, "mode must be 'managed' or 'external'")
+			return
+		}
+	}
+	enabled := req.Enabled == nil || *req.Enabled
+	var cfgMap map[string]any
+	if req.Config != nil {
+		cfgMap = *req.Config
+	}
+	var secretMap map[string]string
+	if req.Secrets != nil {
+		secretMap = *req.Secrets
+	}
+	var rawKey string
+	if req.InstanceKey != nil {
+		rawKey = *req.InstanceKey
+	}
+	var rawDisplayName string
+	if req.DisplayName != nil {
+		rawDisplayName = *req.DisplayName
+	}
+	var rawAgentID string
+	if req.AgentId != nil {
+		rawAgentID = strings.TrimSpace(*req.AgentId)
+	}
+	inst, extTok, extCmd, code, err := s.createChannelInstanceCore(r.Context(), scope, req.PluginId, rawKey, rawDisplayName, rawAgentID, mode, enabled, cfgMap, secretMap)
+	if err != nil {
+		writeJSONError(w, code, err.Error())
+		return
+	}
+	secretIndex := s.configuredChannelSecretsIndex(r.Context(), scope)
+	resp := openapi.CreateChannelInstanceResponse{
+		Instance: s.channelInstanceToDTO(inst, secretIndex),
+	}
+	if extTok != "" {
+		resp.ExternalHubToken = &extTok
+		resp.ExternalCommand = &extCmd
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusCreated, resp)
+}
+
+func (s *Server) createChannelInstanceCore(
+	ctx context.Context,
+	scope domain.AuthScope,
+	rawPluginID, rawKey, rawDisplayName, rawAgentID string,
+	mode domain.ChannelMode,
+	enabled bool,
+	cfgMap map[string]any,
+	secretMap map[string]string,
+) (domain.ChannelInstance, string, string, int, error) {
+	pluginID, err := validateChannelKey("plugin_id", rawPluginID)
+	if err != nil {
+		return domain.ChannelInstance{}, "", "", http.StatusBadRequest, err
+	}
+	var instanceKey string
+	if strings.TrimSpace(rawKey) == "" {
+		instanceKey, err = generateChannelInstanceKey()
+		if err != nil {
+			return domain.ChannelInstance{}, "", "", http.StatusInternalServerError, err
+		}
+	} else {
+		instanceKey, err = validateChannelKey("instance_key", rawKey)
+		if err != nil {
+			return domain.ChannelInstance{}, "", "", http.StatusBadRequest, err
+		}
+	}
+	displayName := strings.TrimSpace(rawDisplayName)
+	if mode == domain.ChannelModeManaged && s.channels != nil && !s.channels.HasPlugin(pluginID) {
+		return domain.ChannelInstance{}, "", "", http.StatusBadRequest, fmt.Errorf("unknown built-in channel plugin %q", pluginID)
+	}
+	cleanCfg, extractedSecrets := s.splitConfigAndSecrets(pluginID, cfgMap, secretMap)
+	cfgBytes, err := json.Marshal(cleanCfg)
+	if err != nil {
+		return domain.ChannelInstance{}, "", "", http.StatusBadRequest, fmt.Errorf("encode config: %w", err)
+	}
+
+	// Mint a dedicated revocable Hub API token scoped to this bot instance.
+	tokName := fmt.Sprintf("bridge:%s:%s", pluginID, instanceKey)
+	issued, err := s.auth.CreateAccessToken(ctx, scope, tokName, []string{vault.ScopeAPIFull}, 0)
+	if err != nil {
+		return domain.ChannelInstance{}, "", "", http.StatusInternalServerError, fmt.Errorf("mint bridge token: %w", err)
+	}
+
+	if len(extractedSecrets) > 0 && s.secrets == nil {
+		s.rollbackChannelToken(ctx, scope, issued.Record.ID)
+		return domain.ChannelInstance{}, "", "", http.StatusServiceUnavailable, errors.New("vault secret store unavailable")
+	}
+	storedSecretNames := make([]string, 0, len(extractedSecrets)+1)
+	if s.secrets != nil {
+		if mode == domain.ChannelModeManaged {
+			secName := domain.ChannelSecretName(pluginID, instanceKey, domain.ChannelHubTokenSecretKey)
+			if err := s.secrets.PutSecret(ctx, scope, domain.ReservedChannelSecretSpace, secName, "managed bridge hub token", []byte(issued.Token)); err != nil {
+				s.rollbackChannelToken(ctx, scope, issued.Record.ID)
+				return domain.ChannelInstance{}, "", "", http.StatusInternalServerError, fmt.Errorf("seal bridge hub token: %w", err)
+			}
+			storedSecretNames = append(storedSecretNames, secName)
+		}
+		for k, v := range extractedSecrets {
+			secName := domain.ChannelSecretName(pluginID, instanceKey, k)
+			if err := s.secrets.PutSecret(ctx, scope, domain.ReservedChannelSecretSpace, secName, "channel plugin secret", []byte(v)); err != nil {
+				s.cleanupChannelSecrets(ctx, scope, storedSecretNames)
+				s.rollbackChannelToken(ctx, scope, issued.Record.ID)
+				return domain.ChannelInstance{}, "", "", http.StatusInternalServerError, fmt.Errorf("seal channel secret %q: %w", k, err)
+			}
+			storedSecretNames = append(storedSecretNames, secName)
+		}
+	}
+
+	now := time.Now().UTC()
+	inst := domain.ChannelInstance{
+		ID:          domain.NewID(),
+		TenantID:    scope.TenantID,
+		OwnerUserID: scope.UserID,
+		PluginID:    pluginID,
+		InstanceKey: instanceKey,
+		DisplayName: displayName,
+		AgentID:     strings.TrimSpace(rawAgentID),
+		Mode:        mode,
+		Enabled:     enabled,
+		ConfigJSON:  cfgBytes,
+		HubTokenID:  issued.Record.ID,
+		Status:      domain.ChannelStatusStopped,
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}
+	if inst.DisplayName == "" {
+		inst.DisplayName = s.resolveDefaultChannelDisplayName(ctx, inst)
+	}
+	if err := s.store.Channels().CreateChannelInstance(ctx, inst); err != nil {
+		s.cleanupChannelSecrets(ctx, scope, storedSecretNames)
+		s.rollbackChannelToken(ctx, scope, issued.Record.ID)
+		code := http.StatusInternalServerError
+		if errors.Is(err, domain.ErrConflict) {
+			code = http.StatusConflict
+		}
+		return domain.ChannelInstance{}, "", "", code, err
+	}
+
+	if mode == domain.ChannelModeManaged && enabled && s.channels != nil {
+		if syncErr := s.channels.SyncInstance(ctx, inst); syncErr != nil {
+			obs.Logger(ctx).Warn("sync new channel instance failed", "instance_id", inst.ID, "err", syncErr)
+			s.recordChannelStateBestEffort(ctx, scope, inst.ID, domain.ChannelStatusError, syncErr.Error())
+			inst.Status = domain.ChannelStatusError
+			inst.LastError = syncErr.Error()
+		}
+	}
+
+	var extTok, extCmd string
+	if mode == domain.ChannelModeExternal {
+		extTok = issued.Token
+		hubURL := s.effectivePublicWebURL()
+		if hubURL == "" {
+			hubURL = "http://127.0.0.1:9740"
+		}
+		extCmd = fmt.Sprintf("alex bridge %s --instance %s --hub-url %s --hub-token %s",
+			pluginID, instanceKey, hubURL, issued.Token)
+	}
+	return inst, extTok, extCmd, http.StatusCreated, nil
+}
+
+func (s *Server) handleUpdateChannelInstance(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	existing, err := s.store.Channels().GetChannelInstance(r.Context(), scope, id)
+	if err != nil {
+		code := http.StatusInternalServerError
+		if errors.Is(err, domain.ErrNotFound) {
+			code = http.StatusNotFound
+		}
+		writeJSONError(w, code, err.Error())
+		return
+	}
+	var req openapi.UpdateChannelInstanceRequest
+	if err := readJSON(w, r, &req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	clearDisplayName := false
+	if req.DisplayName != nil {
+		dn := strings.TrimSpace(*req.DisplayName)
+		if dn == "" {
+			clearDisplayName = true
+		} else {
+			existing.DisplayName = dn
+		}
+	}
+	if req.AgentId != nil {
+		existing.AgentID = strings.TrimSpace(*req.AgentId)
+	}
+	if req.Mode != nil {
+		switch *req.Mode {
+		case openapi.UpdateChannelInstanceRequestModeManaged:
+			existing.Mode = domain.ChannelModeManaged
+		case openapi.UpdateChannelInstanceRequestModeExternal:
+			existing.Mode = domain.ChannelModeExternal
+		default:
+			writeJSONError(w, http.StatusBadRequest, "mode must be 'managed' or 'external'")
+			return
+		}
+	}
+	if req.Enabled != nil {
+		existing.Enabled = *req.Enabled
+	}
+
+	mergedCfg := make(map[string]any)
+	if len(existing.ConfigJSON) > 0 {
+		if uErr := json.Unmarshal(existing.ConfigJSON, &mergedCfg); uErr != nil {
+			mergedCfg = make(map[string]any)
+		}
+	}
+	var incomingCfg map[string]any
+	if req.Config != nil {
+		incomingCfg = *req.Config
+	}
+	var incomingSecrets map[string]string
+	if req.Secrets != nil {
+		incomingSecrets = *req.Secrets
+	}
+	cleanIncoming, extractedSecrets := s.splitConfigAndSecrets(existing.PluginID, incomingCfg, incomingSecrets)
+	maps.Copy(mergedCfg, cleanIncoming)
+
+	cfgBytes, err := json.Marshal(mergedCfg)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, fmt.Sprintf("encode config: %v", err))
+		return
+	}
+	if len(extractedSecrets) > 0 {
+		if s.secrets == nil {
+			writeJSONError(w, http.StatusServiceUnavailable, "vault secret store unavailable")
+			return
+		}
+		for k, v := range extractedSecrets {
+			secName := domain.ChannelSecretName(existing.PluginID, existing.InstanceKey, k)
+			if err := s.secrets.PutSecret(r.Context(), scope, domain.ReservedChannelSecretSpace, secName, "channel plugin secret", []byte(v)); err != nil {
+				writeJSONError(w, http.StatusInternalServerError, fmt.Sprintf("seal secret %q: %v", k, err))
+				return
+			}
+		}
+	}
+
+	existing.ConfigJSON = cfgBytes
+	if clearDisplayName {
+		existing.DisplayName = s.resolveDefaultChannelDisplayName(r.Context(), existing)
+	}
+	existing.UpdatedAt = time.Now().UTC()
+	if err := s.store.Channels().UpdateChannelInstance(r.Context(), scope, existing); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if s.channels != nil {
+		if existing.Mode == domain.ChannelModeManaged && existing.Enabled {
+			if syncErr := s.channels.SyncInstance(r.Context(), existing); syncErr != nil {
+				s.recordChannelStateBestEffort(r.Context(), scope, existing.ID, domain.ChannelStatusError, syncErr.Error())
+				existing.Status = domain.ChannelStatusError
+				existing.LastError = syncErr.Error()
+			}
+		} else {
+			if stopErr := s.channels.StopInstance(r.Context(), existing.ID); stopErr != nil {
+				obs.Logger(r.Context()).Warn("stop channel instance on update failed", "instance_id", existing.ID, "err", stopErr)
+			}
+			s.recordChannelStateBestEffort(r.Context(), scope, existing.ID, domain.ChannelStatusStopped, "")
+			existing.Status = domain.ChannelStatusStopped
+			existing.LastError = ""
+		}
+	}
+	secretIndex := s.configuredChannelSecretsIndex(r.Context(), scope)
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, s.channelInstanceToDTO(existing, secretIndex))
+}
+
+func (s *Server) handleDeleteChannelInstance(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	existing, err := s.store.Channels().GetChannelInstance(r.Context(), scope, id)
+	if err != nil {
+		code := http.StatusInternalServerError
+		if errors.Is(err, domain.ErrNotFound) {
+			code = http.StatusNotFound
+		}
+		writeJSONError(w, code, err.Error())
+		return
+	}
+	if s.channels != nil {
+		if stopErr := s.channels.StopInstance(r.Context(), existing.ID); stopErr != nil {
+			obs.Logger(r.Context()).Warn("stop channel instance before delete failed", "instance_id", existing.ID, "err", stopErr)
+		}
+	}
+	if existing.HubTokenID != "" {
+		if _, revErr := s.auth.RevokeAccessToken(r.Context(), scope, existing.HubTokenID); revErr != nil && !errors.Is(revErr, domain.ErrNotFound) {
+			obs.Logger(r.Context()).Warn("revoke channel hub token failed", "token_id", existing.HubTokenID, "err", revErr)
+		}
+		s.broker.DisconnectByAccessToken(scope.TenantID, existing.HubTokenID)
+	}
+	if s.secrets != nil {
+		prefix := existing.PluginID + "." + existing.InstanceKey + "."
+		if metas, lErr := s.secrets.ListSecrets(r.Context(), scope, domain.ReservedChannelSecretSpace); lErr == nil {
+			for _, m := range metas {
+				if strings.HasPrefix(m.Name, prefix) {
+					if dErr := s.secrets.DeleteSecret(r.Context(), scope, domain.ReservedChannelSecretSpace, m.Name); dErr != nil && !errors.Is(dErr, domain.ErrNotFound) {
+						obs.Logger(r.Context()).Warn("delete channel secret failed", "secret", m.Name, "err", dErr)
+					}
+				}
+			}
+		}
+	}
+	if err := s.store.Channels().DeleteChannelInstance(r.Context(), scope, existing.ID); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleStartChannelInstance(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	s.setChannelInstanceEnabled(w, r, scope, true)
+}
+
+func (s *Server) handleStopChannelInstance(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	s.setChannelInstanceEnabled(w, r, scope, false)
+}
+
+func (s *Server) setChannelInstanceEnabled(w http.ResponseWriter, r *http.Request, scope domain.AuthScope, enable bool) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	inst, err := s.store.Channels().GetChannelInstance(r.Context(), scope, id)
+	if err != nil {
+		code := http.StatusInternalServerError
+		if errors.Is(err, domain.ErrNotFound) {
+			code = http.StatusNotFound
+		}
+		writeJSONError(w, code, err.Error())
+		return
+	}
+	inst.Enabled = enable
+	inst.UpdatedAt = time.Now().UTC()
+	if err := s.store.Channels().UpdateChannelInstance(r.Context(), scope, inst); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if s.channels != nil && inst.Mode == domain.ChannelModeManaged {
+		if enable {
+			if syncErr := s.channels.SyncInstance(r.Context(), inst); syncErr != nil {
+				s.recordChannelStateBestEffort(r.Context(), scope, inst.ID, domain.ChannelStatusError, syncErr.Error())
+				inst.Status = domain.ChannelStatusError
+				inst.LastError = syncErr.Error()
+			}
+		} else {
+			if stopErr := s.channels.StopInstance(r.Context(), inst.ID); stopErr != nil {
+				obs.Logger(r.Context()).Warn("stop channel instance failed", "instance_id", inst.ID, "err", stopErr)
+			}
+			s.recordChannelStateBestEffort(r.Context(), scope, inst.ID, domain.ChannelStatusStopped, "")
+			inst.Status = domain.ChannelStatusStopped
+			inst.LastError = ""
+		}
+	}
+	secretIndex := s.configuredChannelSecretsIndex(r.Context(), scope)
+	writeJSON(w, http.StatusOK, s.channelInstanceToDTO(inst, secretIndex))
+}
+
+func (s *Server) handleTestChannelInstance(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	if s.channels == nil {
+		writeJSONError(w, http.StatusServiceUnavailable, "channel plugin controller unavailable")
+		return
+	}
+	id := strings.TrimSpace(r.PathValue("id"))
+	inst, err := s.store.Channels().GetChannelInstance(r.Context(), scope, id)
+	if err != nil {
+		code := http.StatusInternalServerError
+		if errors.Is(err, domain.ErrNotFound) {
+			code = http.StatusNotFound
+		}
+		writeJSONError(w, code, err.Error())
+		return
+	}
+	var req openapi.TestChannelInstanceRequest
+	if r.ContentLength != 0 {
+		if err := readJSON(w, r, &req); err != nil {
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+	sendPreview := req.SendPreview == nil || *req.SendPreview
+	var targetOpenID string
+	if req.TargetOpenId != nil {
+		targetOpenID = strings.TrimSpace(*req.TargetOpenId)
+	}
+	res, err := s.channels.TestInstance(r.Context(), inst, sendPreview, targetOpenID)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	dto := openapi.ChannelTestResultDTO{
+		Ok:     res.OK,
+		Detail: res.Detail,
+	}
+	if res.BotName != "" {
+		v := res.BotName
+		dto.BotName = &v
+	}
+	if res.BotOpenID != "" {
+		v := res.BotOpenID
+		dto.BotOpenId = &v
+	}
+	if res.MessageID != "" {
+		v := res.MessageID
+		dto.MessageId = &v
+	}
+	writeJSON(w, http.StatusOK, dto)
+}
+
+func (s *Server) handleHeartbeatChannelInstance(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	var req openapi.ChannelHeartbeatRequest
+	if err := readJSON(w, r, &req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	var status domain.ChannelStatus
+	switch req.Status {
+	case openapi.ChannelHeartbeatRequestStatusStopped:
+		status = domain.ChannelStatusStopped
+	case openapi.ChannelHeartbeatRequestStatusStarting:
+		status = domain.ChannelStatusStarting
+	case openapi.ChannelHeartbeatRequestStatusConnected:
+		status = domain.ChannelStatusConnected
+	case openapi.ChannelHeartbeatRequestStatusError:
+		status = domain.ChannelStatusError
+	default:
+		writeJSONError(w, http.StatusBadRequest, "invalid status")
+		return
+	}
+	var lastErr string
+	if req.LastError != nil {
+		lastErr = *req.LastError
+	}
+	now := time.Now().UTC()
+	if err := s.store.Channels().UpdateChannelRuntimeState(r.Context(), scope, id, status, lastErr, &now); err != nil {
+		code := http.StatusInternalServerError
+		if errors.Is(err, domain.ErrNotFound) {
+			code = http.StatusNotFound
+		}
+		writeJSONError(w, code, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, openapi.StatusResponse{Status: "ok"})
+}
+
+func (s *Server) handleStartChannelWizard(w http.ResponseWriter, r *http.Request, _ domain.AuthScope) {
+	if s.channels == nil {
+		writeJSONError(w, http.StatusServiceUnavailable, "channel plugin controller unavailable")
+		return
+	}
+	pluginID, err := validateChannelKey("plugin_id", r.PathValue("plugin_id"))
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	var req openapi.StartChannelWizardRequest
+	if r.ContentLength != 0 {
+		if err := readJSON(w, r, &req); err != nil {
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+	botName := "Alex"
+	if req.BotName != nil && strings.TrimSpace(*req.BotName) != "" {
+		botName = strings.TrimSpace(*req.BotName)
+	}
+	sess, err := s.channels.StartWizard(r.Context(), pluginID, botName)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	dto := openapi.ChannelWizardSessionDTO{
+		SessionId:   sess.SessionID,
+		PluginId:    sess.PluginID,
+		CreateUrl:   sess.CreateURL,
+		ExpiresAt:   sess.ExpiresAt,
+		IntervalSec: sess.IntervalSec,
+	}
+	if sess.UserCode != "" {
+		v := sess.UserCode
+		dto.UserCode = &v
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusCreated, dto)
+}
+
+func (s *Server) handlePollChannelWizard(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	if s.channels == nil {
+		writeJSONError(w, http.StatusServiceUnavailable, "channel plugin controller unavailable")
+		return
+	}
+	pluginID, err := validateChannelKey("plugin_id", r.PathValue("plugin_id"))
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	sessionID := strings.TrimSpace(r.PathValue("session_id"))
+	if sessionID == "" {
+		writeJSONError(w, http.StatusBadRequest, "session_id required")
+		return
+	}
+	var req openapi.PollChannelWizardRequest
+	if r.ContentLength != 0 {
+		if err := readJSON(w, r, &req); err != nil {
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+	res, err := s.channels.PollWizard(r.Context(), pluginID, sessionID)
+	if err != nil {
+		code := http.StatusBadRequest
+		if errors.Is(err, domain.ErrNotFound) {
+			code = http.StatusNotFound
+		}
+		writeJSONError(w, code, err.Error())
+		return
+	}
+	resp := openapi.ChannelWizardPollResponse{
+		Status: openapi.ChannelWizardPollResponseStatus(res.Status),
+	}
+	if res.Message != "" {
+		v := res.Message
+		resp.Message = &v
+	}
+	if res.BotName != "" {
+		v := res.BotName
+		resp.BotName = &v
+	}
+	if res.BotOpenID != "" {
+		v := res.BotOpenID
+		resp.BotOpenId = &v
+	}
+	if res.Status == "completed" {
+		var key string
+		if req.InstanceKey != nil {
+			key = strings.TrimSpace(*req.InstanceKey)
+		}
+		displayName := res.BotName
+		if req.DisplayName != nil && strings.TrimSpace(*req.DisplayName) != "" {
+			displayName = strings.TrimSpace(*req.DisplayName)
+		}
+		enabled := req.Enabled == nil || *req.Enabled
+		mergedCfg := make(map[string]any)
+		if req.Config != nil {
+			maps.Copy(mergedCfg, *req.Config)
+		}
+		maps.Copy(mergedCfg, res.Config)
+		inst, _, _, code, cErr := s.createChannelInstanceCore(r.Context(), scope, pluginID, key, displayName, "", domain.ChannelModeManaged, enabled, mergedCfg, res.Secrets)
+		if cErr != nil {
+			writeJSONError(w, code, cErr.Error())
+			return
+		}
+		dto := s.channelInstanceToDTO(inst, s.configuredChannelSecretsIndex(r.Context(), scope))
+		resp.Instance = &dto
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleGetHubSettings(w http.ResponseWriter, _ *http.Request, _ domain.AuthScope) {
+	writeJSON(w, http.StatusOK, s.buildHubSettingsDTO())
+}
+
+func (s *Server) handleUpdateHubSettings(w http.ResponseWriter, r *http.Request, _ domain.AuthScope) {
+	var req openapi.UpdateHubSettingsRequest
+	if err := readJSON(w, r, &req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	publicURL := s.effectivePublicWebURL()
+	if req.PublicWebUrl != nil {
+		clean := strings.TrimRight(strings.TrimSpace(*req.PublicWebUrl), "/")
+		if clean != "" {
+			u, err := url.Parse(clean)
+			if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+				writeJSONError(w, http.StatusBadRequest, "public_web_url must be a valid http:// or https:// URL")
+				return
+			}
+		}
+		publicURL = clean
+	}
+	limits := engine.BudgetLimits{}
+	if s.engine != nil {
+		limits = s.engine.BudgetLimits()
+	}
+	if req.MaxRunCostUsd != nil {
+		if *req.MaxRunCostUsd < 0 {
+			writeJSONError(w, http.StatusBadRequest, "max_run_cost_usd must be >= 0")
+			return
+		}
+		limits.MaxRunCostUSD = float64(*req.MaxRunCostUsd)
+	}
+	if req.MaxMatterCostUsd != nil {
+		if *req.MaxMatterCostUsd < 0 {
+			writeJSONError(w, http.StatusBadRequest, "max_matter_cost_usd must be >= 0")
+			return
+		}
+		limits.MaxMatterCostUSD = float64(*req.MaxMatterCostUsd)
+	}
+	if req.MaxDailyCostUsd != nil {
+		if *req.MaxDailyCostUsd < 0 {
+			writeJSONError(w, http.StatusBadRequest, "max_daily_cost_usd must be >= 0")
+			return
+		}
+		limits.MaxDailyCostUSD = float64(*req.MaxDailyCostUsd)
+	}
+
+	if s.settingsPersister != nil {
+		if err := s.settingsPersister.SaveRuntimeSettings(publicURL, limits.MaxRunCostUSD, limits.MaxMatterCostUSD, limits.MaxDailyCostUSD); err != nil {
+			writeJSONError(w, http.StatusInternalServerError, fmt.Sprintf("persist config.toml: %v", err))
+			return
+		}
+	}
+	s.settingsMu.Lock()
+	s.publicWebURL = publicURL
+	s.settingsMu.Unlock()
+	if s.engine != nil {
+		s.engine.SetBudgetLimits(limits)
+	}
+	if s.channels != nil {
+		s.channels.SetDefaultWebURL(publicURL)
+	}
+	writeJSON(w, http.StatusOK, s.buildHubSettingsDTO())
+}
+
+func (s *Server) effectivePublicWebURL() string {
+	s.settingsMu.RLock()
+	defer s.settingsMu.RUnlock()
+	return s.publicWebURL
+}
+
+func (s *Server) buildHubSettingsDTO() openapi.HubSettingsDTO {
+	limits := engine.BudgetLimits{}
+	if s.engine != nil {
+		limits = s.engine.BudgetLimits()
+	}
+	listen := s.cfg.ListenAddr
+	if listen == "" {
+		listen = "127.0.0.1:9740"
+	}
+	return openapi.HubSettingsDTO{
+		HubId:              s.cfg.HubID,
+		ListenAddr:         listen,
+		PublicWebUrl:       s.effectivePublicWebURL(),
+		MaxRunCostUsd:      float32(limits.MaxRunCostUSD),
+		MaxMatterCostUsd:   float32(limits.MaxMatterCostUSD),
+		MaxDailyCostUsd:    float32(limits.MaxDailyCostUSD),
+		SecureCookie:       s.cfg.SecureCookie,
+		MetricsAuthEnabled: s.cfg.MetricsAdminTok != "",
+		TrustedProxyCount:  len(s.cfg.TrustedProxies),
+		AllowStdioMcp:      s.cfg.AllowStdioMCP,
+	}
+}
+
+func (s *Server) splitConfigAndSecrets(pluginID string, cfgMap map[string]any, secretMap map[string]string) (map[string]any, map[string]string) {
+	var knownSecretKeys []string
+	if s.channels != nil {
+		knownSecretKeys = s.channels.SecretKeys(pluginID)
+	}
+	cleanCfg := make(map[string]any, len(cfgMap))
+	secrets := make(map[string]string, len(secretMap))
+	for k, v := range cfgMap {
+		if slices.Contains(knownSecretKeys, k) || isLikelySecretKey(k) {
+			if str, ok := v.(string); ok && strings.TrimSpace(str) != "" {
+				secrets[k] = strings.TrimSpace(str)
+			}
+			continue
+		}
+		cleanCfg[k] = v
+	}
+	for k, v := range secretMap {
+		key := strings.TrimSpace(k)
+		val := strings.TrimSpace(v)
+		if key != "" && val != "" && key != domain.ChannelHubTokenSecretKey {
+			secrets[key] = val
+		}
+	}
+	return cleanCfg, secrets
+}
+
+func isLikelySecretKey(key string) bool {
+	lower := strings.ToLower(strings.TrimSpace(key))
+	return strings.Contains(lower, "secret") || strings.Contains(lower, "password") || strings.HasSuffix(lower, "_token")
+}
+
+func generateChannelInstanceKey() (string, error) {
+	var buf [5]byte
+	if _, err := rand.Read(buf[:]); err != nil {
+		return "", fmt.Errorf("generate instance_key: %w", err)
+	}
+	return hex.EncodeToString(buf[:]), nil
+}
+
+func (s *Server) resolveDefaultChannelDisplayName(ctx context.Context, inst domain.ChannelInstance) string {
+	fallback := inst.PluginID + ":" + inst.InstanceKey
+	if inst.Mode != domain.ChannelModeManaged || s.channels == nil {
+		return fallback
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	res, err := s.channels.TestInstance(probeCtx, inst, false, "")
+	if err == nil && strings.TrimSpace(res.BotName) != "" {
+		return strings.TrimSpace(res.BotName)
+	}
+	return fallback
+}
+
+func (s *Server) rollbackChannelToken(ctx context.Context, scope domain.AuthScope, tokenID string) {
+	if _, err := s.auth.RevokeAccessToken(ctx, scope, tokenID); err != nil && !errors.Is(err, domain.ErrNotFound) {
+		obs.Logger(ctx).Warn("rollback channel access token failed", "token_id", tokenID, "err", err)
+	}
+}
+
+func (s *Server) recordChannelStateBestEffort(ctx context.Context, scope domain.AuthScope, id string, status domain.ChannelStatus, lastErr string) {
+	if err := s.store.Channels().UpdateChannelRuntimeState(ctx, scope, id, status, lastErr, nil); err != nil {
+		obs.Logger(ctx).Warn("update channel runtime state failed", "instance_id", id, "err", err)
+	}
+}
+
+func (s *Server) cleanupChannelSecrets(ctx context.Context, scope domain.AuthScope, names []string) {
+	if s.secrets == nil {
+		return
+	}
+	for _, n := range names {
+		if err := s.secrets.DeleteSecret(ctx, scope, domain.ReservedChannelSecretSpace, n); err != nil && !errors.Is(err, domain.ErrNotFound) {
+			obs.Logger(ctx).Warn("cleanup channel secret failed", "secret", n, "err", err)
+		}
+	}
+}
+
+func (s *Server) configuredChannelSecretsIndex(ctx context.Context, scope domain.AuthScope) map[string][]string {
+	idx := make(map[string][]string)
+	if s.secrets == nil {
+		return idx
+	}
+	metas, err := s.secrets.ListSecrets(ctx, scope, domain.ReservedChannelSecretSpace)
+	if err != nil {
+		return idx
+	}
+	for _, m := range metas {
+		parts := strings.SplitN(m.Name, ".", 3)
+		if len(parts) != 3 || parts[2] == domain.ChannelHubTokenSecretKey {
+			continue
+		}
+		key := parts[0] + "." + parts[1]
+		idx[key] = append(idx[key], parts[2])
+	}
+	for k := range idx {
+		slices.Sort(idx[k])
+	}
+	return idx
+}
+
+func (s *Server) channelInstanceToDTO(inst domain.ChannelInstance, secretIndex map[string][]string) openapi.ChannelInstanceDTO {
+	cfg := make(map[string]any)
+	if len(inst.ConfigJSON) > 0 {
+		if err := json.Unmarshal(inst.ConfigJSON, &cfg); err != nil {
+			cfg = make(map[string]any)
+		}
+	}
+	// Defense in depth: strip any key resembling a secret before serialization.
+	for k := range cfg {
+		if isLikelySecretKey(k) {
+			delete(cfg, k)
+		}
+	}
+	status := inst.Status
+	lastErr := inst.LastError
+	hb := inst.LastHeartbeatAt
+	bindingCount := 0
+	if s.channels != nil && inst.Mode == domain.ChannelModeManaged {
+		if live, ok := s.channels.LiveStats(inst.ID); ok {
+			status = live.Status
+			lastErr = live.LastError
+			bindingCount = live.BindingCount
+			if live.LastHeartbeat != nil {
+				hb = live.LastHeartbeat
+			}
+		}
+	}
+	confSecrets := secretIndex[inst.PluginID+"."+inst.InstanceKey]
+	if confSecrets == nil {
+		confSecrets = []string{}
+	}
+	dto := openapi.ChannelInstanceDTO{
+		Id:                inst.ID,
+		PluginId:          inst.PluginID,
+		InstanceKey:       inst.InstanceKey,
+		DisplayName:       inst.DisplayName,
+		SourceChannel:     inst.SourceChannelTag(),
+		Mode:              openapi.ChannelInstanceDTOMode(inst.Mode),
+		Enabled:           inst.Enabled,
+		Config:            cfg,
+		ConfiguredSecrets: confSecrets,
+		Status:            openapi.ChannelInstanceDTOStatus(status),
+		BindingCount:      bindingCount,
+		LastHeartbeatAt:   hb,
+		CreatedAt:         inst.CreatedAt,
+		UpdatedAt:         inst.UpdatedAt,
+	}
+	if inst.AgentID != "" {
+		v := inst.AgentID
+		dto.AgentId = &v
+	}
+	if s.channels != nil {
+		variant := s.channels.InstanceIconVariant(inst.PluginID, cfg)
+		if iconURL := s.channelPluginIconURL(inst.PluginID, variant); iconURL != "" {
+			dto.IconUrl = &iconURL
+		}
+	}
+	if inst.HubTokenID != "" {
+		v := inst.HubTokenID
+		dto.HubTokenId = &v
+	}
+	if lastErr != "" {
+		v := lastErr
+		dto.LastError = &v
+	}
+	return dto
+}

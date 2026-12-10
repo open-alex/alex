@@ -1,0 +1,392 @@
+package driver
+
+import (
+	"bufio"
+	"context"
+	"encoding/json/v2"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/open-alex/alex/internal/domain"
+)
+
+// CodexDriver drives Codex CLI via `codex exec --json`.
+type CodexDriver struct {
+	profile InstanceProfile
+	wrap    ExecWrapper
+
+	mu      sync.Mutex // guards cancels
+	cancels map[string]context.CancelFunc
+}
+
+// NewCodexDriver creates a HarnessDriver for a Codex CLI instance profile.
+func NewCodexDriver(profile InstanceProfile, wrap ExecWrapper) *CodexDriver {
+	if profile.Binary == "" {
+		profile.Binary = "codex"
+	}
+	return &CodexDriver{
+		profile: profile,
+		wrap:    wrap,
+		cancels: make(map[string]context.CancelFunc),
+	}
+}
+
+// Start executes Codex in structured JSONL mode and emits normalized Events.
+func (d *CodexDriver) Start(ctx context.Context, spec RunSpec) (Handle, error) {
+	model := strings.TrimSpace(spec.Model)
+	if model == "" {
+		model = strings.TrimSpace(d.profile.DefaultModel)
+	}
+	if err := domain.ValidateModelName(model); err != nil {
+		return nil, fmt.Errorf("codex.invalid_model: %w", err)
+	}
+	effort := strings.TrimSpace(spec.ReasoningEffort)
+	if effort == "" {
+		effort = strings.TrimSpace(d.profile.DefaultEffort)
+	}
+	if err := domain.ValidateReasoningEffort(effort); err != nil {
+		return nil, fmt.Errorf("codex.invalid_effort: %w", err)
+	}
+	if effort == "max" {
+		// Codex's highest reasoning tier is xhigh.
+		effort = "xhigh"
+	}
+
+	args := make([]string, 0, 18+len(d.profile.Args))
+	args = append(args, "exec", "--json", "--skip-git-repo-check")
+	if model != "" {
+		args = append(args, "-m", model)
+	}
+	if effort != "" {
+		args = append(args, "-c", "model_reasoning_effort="+effort)
+	}
+	if spec.Workdir != "" {
+		args = append(args, "-C", spec.Workdir)
+	}
+	mode := effectivePermissionMode(d.profile.PermissionMode, spec)
+	if d.wrap != nil {
+		// Alex's outer OS sandbox (Seatbelt/bwrap) already enforces physical path & read-only
+		// confinement. Disable Codex's inner Seatbelt to avoid macOS nested sandbox_init EPERM.
+		args = append(args, "--dangerously-bypass-approvals-and-sandbox")
+	} else {
+		switch mode {
+		case PermissionReadOnly:
+			args = append(args, "-s", "read-only")
+		case PermissionAuto, PermissionAsk:
+			args = append(args, "-s", "workspace-write")
+		case PermissionFullAccess:
+			args = append(args, "-s", "danger-full-access")
+		}
+	}
+	if spec.MCPURL != "" && spec.MCPToken != "" {
+		args = append(args,
+			"-c", fmt.Sprintf("mcp_servers.alex.url=%q", spec.MCPURL),
+			"-c", `mcp_servers.alex.bearer_token_env_var="ALEX_MCP_TOKEN"`,
+		)
+	}
+	if l0 := strings.TrimSpace(spec.StaticContextMarkdown); l0 != "" {
+		// Mirror to RunDir/context/alex-l0.md when RunDir is present for clean single-root auditability,
+		// and pass natively via Codex's `developer_instructions` TOML config override.
+		if strings.TrimSpace(spec.RunDir) != "" {
+			ctxDir := filepath.Join(spec.RunDir, "context")
+			if mkErr := os.MkdirAll(ctxDir, 0o700); mkErr == nil {
+				if wErr := os.WriteFile(filepath.Join(ctxDir, "alex-l0.md"), []byte(l0), 0o600); wErr != nil {
+					// Best-effort audit mirror; CLI still receives developer_instructions directly.
+					args = append(args, "-c", "developer_instructions="+encodeTOMLBasicString(l0))
+					goto afterCodexL0
+				}
+			}
+		}
+		args = append(args, "-c", "developer_instructions="+encodeTOMLBasicString(l0))
+	}
+afterCodexL0:
+	args = append(args, d.profile.Args...)
+	if spec.ParkedSessionID != "" {
+		args = append(args, "resume", spec.ParkedSessionID, spec.Prompt)
+	} else {
+		args = append(args, spec.Prompt)
+	}
+
+	runCtx, cancel := context.WithCancel(ctx)
+	cmd := exec.CommandContext(runCtx, d.profile.Binary, args...)
+	if spec.Workdir != "" {
+		cmd.Dir = spec.Workdir
+	}
+	cmd.Env = mergeEnv(os.Environ(), d.profile.Env)
+	if len(spec.SecretEnv) > 0 {
+		cmd.Env = mergeEnv(cmd.Env, spec.SecretEnv)
+	}
+	if spec.MCPURL != "" && spec.MCPToken != "" {
+		cmd.Env = mergeEnv(cmd.Env, map[string]string{"ALEX_MCP_TOKEN": spec.MCPToken})
+	}
+	if d.wrap != nil {
+		var err error
+		cmd, err = d.wrap(runCtx, cmd, spec, mode == PermissionReadOnly)
+		if err != nil {
+			cancel()
+			return nil, fmt.Errorf("codex.wrap: %w", err)
+		}
+	}
+
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		cancel()
+		return nil, fmt.Errorf("codex.stdout_pipe: %w", err)
+	}
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		cancel()
+		return nil, fmt.Errorf("codex.stderr_pipe: %w", err)
+	}
+	if err := cmd.Start(); err != nil {
+		cancel()
+		return nil, fmt.Errorf("codex.start(%s): %w", d.profile.Binary, err)
+	}
+
+	d.mu.Lock()
+	d.cancels[spec.RunID] = cancel
+	d.mu.Unlock()
+
+	ch := make(chan Event, 64)
+	go func() {
+		defer close(ch)
+		defer func() {
+			d.mu.Lock()
+			delete(d.cancels, spec.RunID)
+			d.mu.Unlock()
+		}()
+
+		ch <- Event{
+			Kind:       "started",
+			Summary:    fmt.Sprintf("codex instance %q started", d.profile.ID),
+			OccurredAt: time.Now().UTC(),
+		}
+
+		stderrDone := make(chan string, 1)
+		go func() {
+			stderrDone <- readLimitedString(stderr, 64*1024)
+		}()
+
+		var sawTerminal bool
+		parseCodexStreamWithModel(stdout, spec.Model, func(ev Event) {
+			if ev.Terminal {
+				sawTerminal = true
+			}
+			ch <- ev
+		})
+
+		// Drain stderr pipe completely before cmd.Wait per os/exec.Cmd.StderrPipe contract.
+		errText := <-stderrDone
+		waitErr := cmd.Wait()
+		if !sawTerminal {
+			ch <- terminalFromWait(runCtx, waitErr, errText)
+		}
+	}()
+	return &streamHandle{ch: ch}, nil
+}
+
+// Send is unsupported in codex exec single-turn mode; follow-ups resume via ParkedSessionID.
+func (d *CodexDriver) Send(_ context.Context, _, _ string) error {
+	return fmt.Errorf("codex exec uses resume via ParkedSessionID: %w", domain.ErrConflict)
+}
+
+// Cancel terminates the running Codex process.
+func (d *CodexDriver) Cancel(_ context.Context, runID, _ string) error {
+	d.mu.Lock()
+	cancel, ok := d.cancels[runID]
+	d.mu.Unlock()
+	if ok {
+		cancel()
+	}
+	return nil
+}
+
+// ResolvePermission is a no-op for non-interactive codex exec runs.
+func (d *CodexDriver) ResolvePermission(_ context.Context, _, _, _, _ string) error { return nil }
+
+// Probe verifies Codex CLI availability.
+func (d *CodexDriver) Probe(ctx context.Context) (ProbeResult, error) {
+	return probeBinaryVersion(ctx, d.profile.ID, d.profile.Binary, d.profile.Env, "--version")
+}
+
+type codexWireLine struct {
+	Type     string `json:"type"`
+	ThreadID string `json:"thread_id"`
+	Message  string `json:"message"`
+	Error    struct {
+		Message string `json:"message"`
+	} `json:"error"`
+	Usage struct {
+		InputTokens           int64 `json:"input_tokens"`
+		CachedInputTokens     int64 `json:"cached_input_tokens"`
+		CacheWriteInputTokens int64 `json:"cache_write_input_tokens"`
+		OutputTokens          int64 `json:"output_tokens"`
+	} `json:"usage"`
+	Item struct {
+		ID      string `json:"id"`
+		Type    string `json:"type"`
+		Text    string `json:"text"`
+		Command string `json:"command"`
+		Status  string `json:"status"`
+	} `json:"item"`
+}
+
+// ParseCodexStream parses Codex `exec --json` JSONL events into normalized Events.
+func ParseCodexStream(r io.Reader, emit func(Event)) {
+	parseCodexStreamWithModel(r, "", emit)
+}
+
+func parseCodexStreamWithModel(r io.Reader, model string, emit func(Event)) {
+	scanner := bufio.NewScanner(r)
+	scanner.Buffer(make([]byte, 0, 64*1024), maxStreamLineBytes)
+	var threadID string
+	var lastMessage string
+
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" {
+			continue
+		}
+		var msg codexWireLine
+		if err := json.Unmarshal([]byte(line), &msg); err != nil {
+			continue
+		}
+		now := time.Now().UTC()
+		if msg.ThreadID != "" {
+			threadID = msg.ThreadID
+		}
+		switch msg.Type {
+		case "thread.started":
+			emit(Event{
+				Kind:        "progress",
+				Summary:     "codex thread started: " + threadID,
+				SessionID:   threadID,
+				PayloadJSON: []byte(line),
+				OccurredAt:  now,
+			})
+		case "item.completed", "item.started":
+			switch msg.Item.Type {
+			case "agent_message":
+				if msg.Item.Text != "" {
+					lastMessage = msg.Item.Text
+					emit(Event{
+						Kind:        "message",
+						Summary:     truncateSummary(msg.Item.Text),
+						SessionID:   threadID,
+						PayloadJSON: []byte(line),
+						OccurredAt:  now,
+					})
+				}
+			case "command_execution", "mcp_tool_call", "file_change":
+				summary := msg.Item.Type
+				if msg.Item.Status != "" {
+					summary += " [" + msg.Item.Status + "]"
+				}
+				if msg.Item.Command != "" {
+					summary += ": " + truncateSummary(msg.Item.Command)
+				}
+				emit(Event{
+					Kind:        "tool_call",
+					Summary:     summary,
+					SessionID:   threadID,
+					PayloadJSON: []byte(line),
+					OccurredAt:  now,
+				})
+			case "collab_tool_call":
+				emit(Event{
+					Kind:        "tool_call",
+					Summary:     "subagent: " + msg.Item.Status,
+					SessionID:   threadID,
+					SubtaskID:   msg.Item.ID,
+					PayloadJSON: []byte(line),
+					OccurredAt:  now,
+				})
+			}
+		case "turn.completed":
+			summary := lastMessage
+			if summary == "" {
+				summary = "codex turn completed"
+			}
+			uncachedIn := max(0, msg.Usage.InputTokens-msg.Usage.CachedInputTokens-msg.Usage.CacheWriteInputTokens)
+			emit(Event{
+				Kind:          "terminal",
+				Summary:       truncateSummary(summary),
+				SessionID:     threadID,
+				PayloadJSON:   []byte(line),
+				Terminal:      true,
+				TerminalState: domain.RunStateSucceeded,
+				TokensIn:      msg.Usage.InputTokens,
+				TokensOut:     msg.Usage.OutputTokens,
+				CostUSD: EstimateTokenCostUSDWithCache(
+					"codex", model,
+					uncachedIn, msg.Usage.CachedInputTokens, msg.Usage.CacheWriteInputTokens,
+					msg.Usage.OutputTokens,
+				),
+				OccurredAt: now,
+			})
+		case "turn.failed", "error":
+			errText := msg.Error.Message
+			if errText == "" {
+				errText = msg.Message
+			}
+			code, isQuota, isRate := ClassifyFailure(errText)
+			state := domain.RunStateFailedFatal
+			switch {
+			case isQuota:
+				state = domain.RunStateFailedQuota
+			case isRate:
+				state = domain.RunStateFailedTransient
+			}
+			emit(Event{
+				Kind:          "terminal",
+				Summary:       truncateSummary(errText),
+				SessionID:     threadID,
+				PayloadJSON:   []byte(line),
+				Terminal:      true,
+				TerminalState: state,
+				ErrorCode:     code,
+				ErrorMessage:  errText,
+				OccurredAt:    now,
+			})
+		}
+	}
+}
+
+// encodeTOMLBasicString encodes s as an RFC-compliant TOML basic string ("...") safe for `-c key=...`.
+func encodeTOMLBasicString(s string) string {
+	var b strings.Builder
+	b.Grow(len(s) + 16)
+	b.WriteByte('"')
+	for _, r := range s {
+		switch r {
+		case '\\':
+			b.WriteString(`\\`)
+		case '"':
+			b.WriteString(`\"`)
+		case '\b':
+			b.WriteString(`\b`)
+		case '\t':
+			b.WriteString(`\t`)
+		case '\n':
+			b.WriteString(`\n`)
+		case '\f':
+			b.WriteString(`\f`)
+		case '\r':
+			b.WriteString(`\r`)
+		default:
+			if r < 0x20 || r == 0x7f {
+				fmt.Fprintf(&b, `\u%04X`, r)
+			} else {
+				b.WriteRune(r)
+			}
+		}
+	}
+	b.WriteByte('"')
+	return b.String()
+}

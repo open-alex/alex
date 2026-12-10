@@ -1,0 +1,276 @@
+syntax = "proto3";
+
+package alex.node.v1;
+
+option go_package = "github.com/open-alex/alex/api/gen/nodepb;nodepb";
+
+// Envelope wraps every Hub <-> Node WebSocket binary frame.
+// Fields are strictly append-only to guarantee forward/backward compatibility across upgrades.
+message Envelope {
+  uint32 protocol_version = 1;
+  string request_id = 2;
+  string traceparent = 3; // W3C traceparent for distributed Hub <-> Node tracing.
+  int64 sent_at_unix_ns = 4;
+
+  oneof payload {
+    // Node -> Hub
+    NodeHello node_hello = 10;
+    Heartbeat heartbeat = 11;
+    RunJournalEvent run_journal_event = 12;
+    ReconcileComplete reconcile_complete = 13;
+    CommandAck command_ack = 14;
+    PermissionRequest permission_request = 15;
+
+    // Hub -> Node
+    HubWelcome hub_welcome = 20;
+    StartRunCommand start_run = 21;
+    CancelRunCommand cancel_run = 22;
+    ResolvePermissionCommand resolve_permission = 23;
+    EventAck event_ack = 24;
+    DrainCommand drain = 25;
+    RollbackCheckpointCommand rollback_checkpoint = 26;
+    RebaseWorktreeCommand rebase_worktree = 27;
+    MergeWorktreeCommand merge_worktree = 28;
+    VerifyRepoAccessCommand verify_repo_access = 29;
+    CleanupWorkspaceCommand cleanup_workspace = 30;
+    ListNodeDirCommand list_node_dir = 31;
+  }
+}
+
+message RunSnapshot {
+  string run_id = 1;
+  string matter_id = 2;
+  string step_id = 3;
+  string state = 4; // running | awaiting_approval | succeeded | failed_* | canceled
+  int64 latest_seq = 5;
+}
+
+message HarnessDescriptor {
+  string id = 1;
+  string kind = 2; // claude-code | codex | agy | acp | mock
+  string default_model = 3;
+  repeated string available_models = 4;
+  repeated string supported_efforts = 5; // e.g. low | medium | high | xhigh | max
+  string default_effort = 6;
+}
+
+message NodeHello {
+  string node_id = 1;
+  string node_name = 2;
+  map<string, string> labels = 3;
+  repeated string harness_instances = 4;
+  int32 capacity_slots = 5;
+  int32 active_slots = 6;
+  repeated RunSnapshot active_runs = 7;
+  double cpu_usage = 8;
+  int64 mem_free_bytes = 9;
+  int64 disk_free_bytes = 10;
+  map<string, string> harness_quota_pools = 11;
+  repeated HarnessDescriptor harness_descriptors = 12;
+  repeated string cached_repo_keys = 13; // e.g. "<space_slug>/<repo_slug>"
+  string hostname = 14;
+  string os_version = 15;
+  string arch = 16;
+  int32 cpu_cores = 17;
+  int64 mem_total_bytes = 18;
+  int64 disk_total_bytes = 19;
+  string node_version = 20;
+  string node_commit = 21;
+  repeated string capabilities = 22;
+}
+
+message Heartbeat {
+  int32 active_slots = 1;
+  double cpu_usage = 2;
+  int64 mem_free_bytes = 3;
+  int64 disk_free_bytes = 4;
+  repeated string cached_repo_keys = 5;
+  int64 mem_total_bytes = 6;
+  int64 disk_total_bytes = 7;
+  int32 cpu_cores = 8;
+}
+
+message RunJournalEvent {
+  string run_id = 1;
+  string matter_id = 2;
+  string step_id = 3;
+  int64 seq = 4;
+  string kind = 5; // started | message | tool_call | tool_result | artifact | progress | terminal
+  string summary = 6;
+  bytes payload_json = 7;
+  bool terminal = 8;
+  string terminal_state = 9; // succeeded | failed_quota | failed_transient | failed_fatal | canceled
+  string error_code = 10;
+  string error_message = 11;
+  int64 tokens_in = 12;
+  int64 tokens_out = 13;
+  double cost_usd = 14;
+  int64 occurred_at_unix_ns = 15;
+  string session_id = 16;
+  string checkpoint_ref = 17;
+  string worktree_path = 18;
+  repeated string changed_files = 19;
+}
+
+message ReconcileComplete {
+  int64 replayed_events = 1;
+}
+
+message CommandAck {
+  string command_id = 1;
+  string run_id = 2;
+  bool accepted = 3;
+  string reject_reason = 4; // e.g. capacity_full | duplicate_run
+  bytes result_json = 5;    // optional structured command result (e.g. RebaseResult)
+}
+
+message PermissionOption {
+  string id = 1;
+  string label = 2;
+  string kind = 3;
+}
+
+message PermissionRequest {
+  string run_id = 1;
+  string matter_id = 2;
+  string step_id = 3;
+  string request_id = 4;
+  string tool_name = 5;
+  string summary = 6;
+  repeated PermissionOption options = 7;
+}
+
+message HubWelcome {
+  string hub_id = 1;
+  bool accepted = 2;
+  string reject_reason = 3;
+  // run_id -> last_acked_seq known by Hub, telling Node from which seq to replay Local Journal.
+  map<string, int64> reconcile_cursors = 4;
+}
+
+message StartRunCommand {
+  string command_id = 1;
+  string run_id = 2;
+  string matter_id = 3;
+  string step_id = 4;
+  string harness_instance_id = 5;
+  string prompt = 6;
+  bytes context_pack_json = 7;
+  string workdir = 8;
+  string tenant_id = 9;
+  string user_id = 10;
+  string repo_dir = 11;
+  string base_ref = 12;
+  string parked_session_id = 13;
+  bool readonly = 14;
+  string mcp_token = 15;
+  string visibility = 16;
+  string model = 17;
+  string reasoning_effort = 18;
+  // Ephemeral one-time Vault secrets injected directly into the child process env on the Node.
+  // Never persisted in SQLite, Outbox, Journal, Prompt, or Transcripts.
+  map<string, string> secret_env = 19;
+  // Byte-stable L0 static context (Owner Kernel + Agent Soul/Memory) projected natively
+  // by the Node's HarnessDriver inside runtime/runs/<run_id>/ for maximum Prefix Prompt Cache hit rate.
+  string static_context_markdown = 20;
+  string space_slug = 21;
+  string project_slug = 22;
+  repeated RepoMountSpec repo_mounts = 23;
+  repeated RemoteRepoHint remote_repos = 24;
+  string repo_access_mode = 25; // read_only | read_write
+}
+
+message RepoMountSpec {
+  string repository_id = 1;
+  string slug = 2;
+  string alias = 3;
+  string mount_mode = 4; // managed | attached
+  string remote_url = 5;
+  string local_path = 6;
+  string default_branch = 7;
+  string base_ref = 8;
+  string vcs_type = 9; // git | directory
+}
+
+message RemoteRepoHint {
+  string repository_id = 1;
+  string alias = 2;
+  repeated string host_node_ids = 3;
+}
+
+message VerifyRepoAccessCommand {
+  string command_id = 1;
+  string mount_mode = 2;        // managed | attached
+  string remote_url = 3;
+  string normalized_remote = 4;
+  string local_path = 5;
+  string access_mode = 6;       // read_only | read_write
+  int32 timeout_seconds = 7;
+  string tenant_id = 8;
+  string space_slug = 9;
+  string repo_slug = 10;
+  string vcs_type = 11; // "" (auto-detect for attached) | git | directory
+}
+
+message ListNodeDirCommand {
+  string command_id = 1;
+  string path = 2;
+  bool include_hidden = 3;
+  int32 max_entries = 4;
+}
+
+message CleanupWorkspaceCommand {
+  string command_id = 1;
+  string kind = 2;               // repo_mirror | run_workspace
+  string target_rel_path = 3;    // relative to hubs/<hub_ref>/ (must stay inside repos/ or workspaces/)
+  string attached_repo_path = 4; // optional attached repo root for `git worktree prune` ONLY (never removed)
+}
+
+message CancelRunCommand {
+  string command_id = 1;
+  string run_id = 2;
+  string subtask_id = 3;
+}
+
+message ResolvePermissionCommand {
+  string command_id = 1;
+  string run_id = 2;
+  string gate_id = 3;
+  string chosen_option = 4;
+  string note = 5;
+}
+
+message EventAck {
+  string run_id = 1;
+  int64 acked_seq = 2;
+}
+
+message DrainCommand {
+  string reason = 1;
+}
+
+message RollbackCheckpointCommand {
+  string command_id = 1;
+  string run_id = 2;
+  string matter_id = 3;
+  string worktree_dir = 4;
+  string checkpoint_ref = 5;
+}
+
+message RebaseWorktreeCommand {
+  string command_id = 1;
+  string matter_id = 2;
+  string worktree_dir = 3;
+  string target_ref = 4;
+  bool abort_on_conflict = 5;
+}
+
+message MergeWorktreeCommand {
+  string command_id = 1;
+  string matter_id = 2;
+  string repo_dir = 3;
+  string worktree_dir = 4;
+  string target_ref = 5;
+  string expected_head_sha = 6;
+  bool push = 7;
+}

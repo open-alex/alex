@@ -1,0 +1,4260 @@
+openapi: 3.0.3
+info:
+  title: Alex Hub API
+  version: 0.1.0
+  description: Single contract source for Alex Hub REST, Event Ingress, Node Pairing, and Diagnostics APIs.
+paths:
+  /healthz:
+    get:
+      operationId: getHealthz
+      responses:
+        "200":
+          description: Healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+  /api/v1/auth/login:
+    post:
+      operationId: loginWithToken
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Session cookie issued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginResponse"
+  /api/v1/auth/logout:
+    post:
+      operationId: logoutSession
+      responses:
+        "200":
+          description: Browser session revoked server-side
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StatusResponse"
+  /api/v1/auth/session:
+    get:
+      operationId: getCurrentSession
+      responses:
+        "200":
+          description: Current authenticated browser session metadata and CSRF token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionInfoResponse"
+  /api/v1/auth/tokens:
+    get:
+      operationId: listAccessTokens
+      parameters:
+        - name: include_ephemeral
+          in: query
+          required: false
+          schema: { type: boolean }
+      responses:
+        "200":
+          description: Access tokens owned by the authenticated scope (hashes are never returned)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AccessTokenDTO"
+    post:
+      operationId: createAccessToken
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAccessTokenRequest"
+      responses:
+        "201":
+          description: New access token created (plaintext returned once)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateAccessTokenResponse"
+  /api/v1/auth/tokens/{id}/revoke:
+    post:
+      operationId: revokeAccessToken
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Access token revoked and all browser sessions minted from it cascaded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RevokeAccessTokenResponse"
+  /api/v1/auth/sessions:
+    get:
+      operationId: listAuthSessions
+      parameters:
+        - name: include_inactive
+          in: query
+          required: false
+          schema: { type: boolean }
+      responses:
+        "200":
+          description: Browser sessions belonging to the authenticated scope
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SessionDTO"
+  /api/v1/auth/sessions/{id}/revoke:
+    post:
+      operationId: revokeAuthSession
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Browser session revoked
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StatusResponse"
+  /api/v1/auth/sessions/revoke-all:
+    post:
+      operationId: revokeAllAuthSessions
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RevokeAllSessionsRequest"
+      responses:
+        "200":
+          description: Active browser sessions revoked
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RevokeAllSessionsResponse"
+  /api/v1/system:
+    get:
+      operationId: getSystemInfo
+      responses:
+        "200":
+          description: Hub runtime identity, host specification, and live summary counters
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/nodes:
+    get:
+      operationId: listNodes
+      responses:
+        "200":
+          description: Registered nodes with live harness circuit health
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/NodeDTO"
+  /api/v1/nodes/{id}/fs:
+    get:
+      operationId: listNodeDir
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: path
+          in: query
+          required: false
+          schema: { type: string }
+        - name: include_hidden
+          in: query
+          required: false
+          schema: { type: boolean }
+        - name: max_entries
+          in: query
+          required: false
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Immediate subdirectories reported by the execution Node
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/nodes/{id}/fs/inspect:
+    post:
+      operationId: inspectNodePath
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [local_path]
+              properties:
+                local_path: { type: string }
+                access_mode: { type: string, enum: [read_only, read_write] }
+      responses:
+        "200":
+          description: Non-mutating Git or directory probe snapshot for local_path
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/nodes/{id}/revoke:
+    post:
+      operationId: revokeNodeCredential
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Node credentials revoked and active session terminated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StatusResponse"
+  /api/v1/nodes/pair/tokens:
+    post:
+      operationId: createPairingToken
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreatePairingTokenRequest"
+      responses:
+        "201":
+          description: One-time pairing token created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatePairingTokenResponse"
+  /api/v1/nodes/pair/exchange:
+    post:
+      operationId: exchangePairingToken
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExchangePairingTokenRequest"
+      responses:
+        "200":
+          description: Per-node credential minted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExchangePairingTokenResponse"
+  /api/v1/matters:
+    get:
+      operationId: listMatters
+      responses:
+        "200":
+          description: Matters list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/MatterDTO"
+    post:
+      operationId: createMatter
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateMatterRequest"
+      responses:
+        "201":
+          description: Matter created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MatterDTO"
+  /api/v1/matters/{id}:
+    get:
+      operationId: getMatterDetail
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Matter detail with steps, runs, and open gates
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MatterDetailResponse"
+  /api/v1/matters/{id}/complete:
+    post:
+      operationId: completeMatter
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CompleteMatterRequest"
+      responses:
+        "200":
+          description: Matter transitioned to done
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MatterDTO"
+  /api/v1/matters/{id}/cancel:
+    post:
+      operationId: cancelMatter
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CancelMatterRequest"
+      responses:
+        "200":
+          description: Matter canceled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MatterDTO"
+  /api/v1/matters/{id}/context-pack:
+    patch:
+      operationId: updateMatterContextPack
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateContextPackRequest"
+      responses:
+        "200":
+          description: Updated ContextPack
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContextPackDTO"
+  /api/v1/matters/{id}/directives:
+    post:
+      operationId: pinMatterDirective
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PinDirectiveRequest"
+      responses:
+        "201":
+          description: Directive pinned onto ContextPack
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContextPackDTO"
+  /api/v1/matters/{id}/pitfalls:
+    post:
+      operationId: recordMatterPitfall
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecordPitfallRequest"
+      responses:
+        "201":
+          description: Pitfall recorded onto ContextPack
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContextPackDTO"
+  /api/v1/matters/{id}/design-confirm:
+    post:
+      operationId: requestDesignConfirm
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DesignConfirmRequest"
+      responses:
+        "201":
+          description: Design confirmation gate opened
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GateDTO"
+  /api/v1/matters/{id}/plan:
+    post:
+      operationId: planMatterSteps
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlanStepsRequest"
+      responses:
+        "201":
+          description: Step DAG validated, persisted, and root steps dispatched
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanStepsResponse"
+  /api/v1/steps/{id}/skip:
+    post:
+      operationId: skipStep
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Step skipped and downstream DAG advanced
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StepDTO"
+  /api/v1/matters/{id}/dispatch:
+    post:
+      operationId: dispatchMatterRun
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DispatchRunRequest"
+      responses:
+        "202":
+          description: Run queued via transactional outbox
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunDTO"
+  /api/v1/matters/{id}/merge:
+    post:
+      operationId: mergeMatter
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MergeMatterRequest"
+      responses:
+        "200":
+          description: Merge queue / rebase / gate outcome
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MergeMatterResponse"
+  /api/v1/runs/{id}/inspect:
+    get:
+      operationId: inspectRun
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Causal timeline for run
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InspectRunResponse"
+  /api/v1/runs/{id}/transcript:
+    get:
+      operationId: getRunTranscript
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Raw append-only NDJSON transcript lines
+          content:
+            application/x-ndjson:
+              schema:
+                type: string
+  /api/v1/runs/{id}/cancel:
+    post:
+      operationId: cancelRun
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "202":
+          description: Run cancellation dispatched to node
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunDTO"
+  /api/v1/runs/{id}/rollback:
+    post:
+      operationId: rollbackRunCheckpoint
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RollbackRunRequest"
+      responses:
+        "200":
+          description: Worktree rolled back to hidden checkpoint
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RollbackRunResponse"
+  /api/v1/gates:
+    get:
+      operationId: listOpenGates
+      responses:
+        "200":
+          description: Open human gates
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/GateDTO"
+  /api/v1/gates/{id}/resolve:
+    post:
+      operationId: resolveGate
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResolveGateRequest"
+      responses:
+        "200":
+          description: Gate resolved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GateDTO"
+  /api/v1/events:
+    post:
+      operationId: ingestEvent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IngestEventRequest"
+      responses:
+        "202":
+          description: Event recorded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EventDTO"
+  /api/v1/events/search:
+    get:
+      operationId: searchEvents
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string }
+        - name: space_id
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Matching events from SQLite FTS5
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/EventDTO"
+  /api/v1/events/stream:
+    get:
+      operationId: streamEvents
+      responses:
+        "200":
+          description: Tenant-scoped Server-Sent Events stream
+          content:
+            text/event-stream:
+              schema:
+                type: string
+  /api/v1/presence/heartbeat:
+    post:
+      operationId: postPresenceHeartbeat
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PresenceHeartbeatRequest"
+      responses:
+        "200":
+          description: Presence recorded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StatusResponse"
+  /api/v1/brain/doc:
+    get:
+      operationId: readBrainDoc
+      parameters:
+        - name: path
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Single Brain Markdown document
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BrainDocDTO"
+  /api/v1/brain/docs:
+    get:
+      operationId: listBrainDocs
+      parameters:
+        - name: space_id
+          in: query
+          schema: { type: string }
+        - name: q
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Brain Markdown docs
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/BrainDocDTO"
+    post:
+      operationId: writeBrainDoc
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WriteBrainDocRequest"
+      responses:
+        "201":
+          description: Brain doc written and committed to Git
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BrainDocDTO"
+  /api/v1/mcp/servers:
+    get:
+      operationId: listExternalMCPServers
+      responses:
+        "200":
+          description: Mounted external MCP servers
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ExternalMCPServerDTO"
+    post:
+      operationId: registerExternalMCPServer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterExternalMCPRequest"
+      responses:
+        "201":
+          description: External MCP server connected and mounted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExternalMCPServerDTO"
+  /api/v1/vault/secrets:
+    get:
+      operationId: listVaultSecrets
+      responses:
+        "200":
+          description: Vault secret metadata (never plaintext)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SecretMetadataDTO"
+    post:
+      operationId: putVaultSecret
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PutSecretRequest"
+      responses:
+        "201":
+          description: Secret encrypted and stored
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SecretMetadataDTO"
+  /api/v1/vault/secrets/{space}/{name}:
+    delete:
+      operationId: deleteVaultSecret
+      parameters:
+        - name: space
+          in: path
+          required: true
+          schema: { type: string }
+        - name: name
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204":
+          description: Secret deleted
+  /api/v1/channels/plugins:
+    get:
+      operationId: listChannelPlugins
+      responses:
+        "200":
+          description: Registered built-in channel plugin descriptors and declarative field schemas
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ChannelPluginDTO"
+  /api/v1/channels/plugins/{plugin_id}/icon:
+    get:
+      operationId: getChannelPluginIcon
+      parameters:
+        - name: plugin_id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: variant
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        "200":
+          description: Plugin-registered brand icon asset served with strict sandbox CSP headers
+          content:
+            image/svg+xml:
+              schema:
+                type: string
+                format: binary
+        "404":
+          description: Plugin or icon not registered
+  /api/v1/channels/plugins/{plugin_id}/wizard/start:
+    post:
+      operationId: startChannelWizard
+      parameters:
+        - name: plugin_id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StartChannelWizardRequest"
+      responses:
+        "201":
+          description: One-click / QR bot creation session initiated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChannelWizardSessionDTO"
+  /api/v1/channels/plugins/{plugin_id}/wizard/{session_id}/poll:
+    post:
+      operationId: pollChannelWizard
+      parameters:
+        - name: plugin_id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: session_id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PollChannelWizardRequest"
+      responses:
+        "200":
+          description: Non-blocking wizard poll status; on completion credentials are sealed into Vault server-side and the instance is created/started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChannelWizardPollResponse"
+  /api/v1/channels/instances:
+    get:
+      operationId: listChannelInstances
+      responses:
+        "200":
+          description: Configured channel bot instances (multiple instances per plugin supported; secrets are never returned)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ChannelInstanceDTO"
+    post:
+      operationId: createChannelInstance
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateChannelInstanceRequest"
+      responses:
+        "201":
+          description: Channel bot instance created (with one-time external launch token when mode=external)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateChannelInstanceResponse"
+  /api/v1/channels/instances/{id}:
+    patch:
+      operationId: updateChannelInstance
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateChannelInstanceRequest"
+      responses:
+        "200":
+          description: Channel instance updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChannelInstanceDTO"
+    delete:
+      operationId: deleteChannelInstance
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204":
+          description: Channel instance stopped, dedicated Hub token revoked, Vault secrets wiped, and row deleted
+  /api/v1/channels/instances/{id}/start:
+    post:
+      operationId: startChannelInstance
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Managed channel instance started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChannelInstanceDTO"
+  /api/v1/channels/instances/{id}/stop:
+    post:
+      operationId: stopChannelInstance
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Managed channel instance stopped
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChannelInstanceDTO"
+  /api/v1/channels/instances/{id}/test:
+    post:
+      operationId: testChannelInstance
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TestChannelInstanceRequest"
+      responses:
+        "200":
+          description: Connectivity and optional preview card check result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChannelTestResultDTO"
+  /api/v1/channels/instances/{id}/heartbeat:
+    post:
+      operationId: heartbeatChannelInstance
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChannelHeartbeatRequest"
+      responses:
+        "200":
+          description: External or managed channel instance status recorded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StatusResponse"
+  /api/v1/threads:
+    get:
+      operationId: listThreads
+      parameters:
+        - name: space_id
+          in: query
+          required: false
+          schema: { type: string }
+        - name: kind
+          in: query
+          required: false
+          schema: { type: string, enum: [main, topic, matter] }
+        - name: state
+          in: query
+          required: false
+          schema: { type: string, enum: [open, archived] }
+      responses:
+        "200":
+          description: List of conversational Threads ordered by latest activity
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ThreadDTO"
+    post:
+      operationId: createThread
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateThreadRequest"
+      responses:
+        "201":
+          description: Standalone topic Thread created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ThreadDTO"
+  /api/v1/threads/main:
+    get:
+      operationId: getMainThread
+      parameters:
+        - name: space_id
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        "200":
+          description: Canonical persistent main Thread for the requested Space (created lazily if absent)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ThreadDetailResponse"
+  /api/v1/threads/{id}:
+    get:
+      operationId: getThreadDetail
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Thread metadata, ordered Turns, backing Matter (if any), Runs, Gates, and bound channels
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ThreadDetailResponse"
+    patch:
+      operationId: updateThread
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateThreadRequest"
+      responses:
+        "200":
+          description: Thread updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ThreadDTO"
+  /api/v1/threads/{id}/turns:
+    post:
+      operationId: sendThreadTurn
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SendThreadTurnRequest"
+      responses:
+        "201":
+          description: Turn persisted and scheduled onto a Node (resuming the 4-tuple native session when available)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SendThreadTurnResponse"
+        "202":
+          description: Thread already has an active Run; message persisted into per-thread serial inbox queue for FIFO batching
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SendThreadTurnResponse"
+  /api/v1/threads/{id}/inbox:
+    delete:
+      operationId: cancelThreadInbox
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: item_id
+          in: query
+          required: false
+          description: Optional single inbox item ID to cancel; omit to cancel all queued inbox items on the thread
+          schema: { type: string }
+      responses:
+        "200":
+          description: Canceled queued inbox items
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [canceled]
+                properties:
+                  canceled: { type: integer }
+  /api/v1/threads/{id}/promote:
+    post:
+      operationId: promoteThreadToMatter
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PromoteThreadRequest"
+      responses:
+        "201":
+          description: Tracked Matter created from Thread (forked when invoked on main)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PromoteThreadResponse"
+  /api/v1/matters/{id}/move:
+    post:
+      operationId: moveMatter
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MoveMatterRequest"
+      responses:
+        "200":
+          description: Matter moved to target Kanban column state (closing cancels active Runs and open Gates)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MatterDTO"
+  /api/v1/agents:
+    get:
+      operationId: listAgentProfiles
+      parameters:
+        - name: space_id
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        "200":
+          description: Configured AgentProfiles with their Brain-backed soul.md and MEMORY.md
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AgentProfileDTO"
+    post:
+      operationId: createAgentProfile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAgentProfileRequest"
+      responses:
+        "201":
+          description: Created AgentProfile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentProfileDTO"
+  /api/v1/agents/{id}:
+    get:
+      operationId: getAgentProfile
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: AgentProfile detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentProfileDTO"
+    patch:
+      operationId: updateAgentProfile
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateAgentProfileRequest"
+      responses:
+        "200":
+          description: Updated AgentProfile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentProfileDTO"
+    delete:
+      operationId: deleteAgentProfile
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204":
+          description: Deleted AgentProfile
+  /api/v1/timers:
+    get:
+      operationId: listScheduledTimers
+      parameters:
+        - name: thread_id
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        "200":
+          description: Active scheduled wakeup timers
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ScheduledTimerDTO"
+    post:
+      operationId: scheduleWakeupTimer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ScheduleWakeupRequest"
+      responses:
+        "201":
+          description: Scheduled wakeup timer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScheduledTimerDTO"
+  /api/v1/timers/{id}:
+    delete:
+      operationId: cancelScheduledTimer
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Canceled scheduled timer
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [canceled]
+                properties:
+                  canceled: { type: integer }
+  /api/v1/events/rules:
+    get:
+      operationId: listEventAdmissionRules
+      responses:
+        "200":
+          description: Deterministic inbound event admission rules (ambient vs actionable)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/EventAdmissionRuleDTO"
+    post:
+      operationId: createEventAdmissionRule
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateEventAdmissionRuleRequest"
+      responses:
+        "201":
+          description: Created event admission rule
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EventAdmissionRuleDTO"
+  /api/v1/events/rules/{id}:
+    delete:
+      operationId: deleteEventAdmissionRule
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204":
+          description: Deleted event admission rule
+  /api/v1/channels/route:
+    post:
+      operationId: routeInboundChannel
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RouteInboundChannelRequest"
+      responses:
+        "200":
+          description: Deterministically resolved Thread and Hub-persisted channel binding for an inbound IM message
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RouteInboundChannelResponse"
+  /api/v1/channels/bindings:
+    get:
+      operationId: listChannelBindings
+      parameters:
+        - name: channel
+          in: query
+          required: false
+          schema: { type: string }
+        - name: thread_id
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        "200":
+          description: Hub-persisted channel bindings
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ChannelBindingDTO"
+    patch:
+      operationId: updateChannelBindingPrefs
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateChannelBindingPrefsRequest"
+      responses:
+        "200":
+          description: Channel binding preferences updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChannelBindingDTO"
+  /api/v1/channels/bindings/reset:
+    post:
+      operationId: resetChannelBinding
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResetChannelBindingRequest"
+      responses:
+        "200":
+          description: Channel binding switched to the Space main Thread or a fresh topic Thread
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RouteInboundChannelResponse"
+  /api/v1/channels/message-refs:
+    post:
+      operationId: recordChannelMessageRef
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecordChannelMessageRefRequest"
+      responses:
+        "204":
+          description: Channel message reference recorded
+  /api/v1/settings:
+    get:
+      operationId: getHubSettings
+      responses:
+        "200":
+          description: Current Hub runtime settings and read-only security baseline indicators
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HubSettingsDTO"
+    patch:
+      operationId: updateHubSettings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateHubSettingsRequest"
+      responses:
+        "200":
+          description: Updated Hub runtime settings (persisted atomically to config.toml)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HubSettingsDTO"
+  /api/v1/threads/{id}/sediment:
+    post:
+      operationId: sedimentThread
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SedimentThreadRequest"
+      responses:
+        "200":
+          description: Thread sedimented into Brain archive card and optional pending L0 profile suggestions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SedimentThreadResultDTO"
+  /api/v1/frontdesk/streams:
+    get:
+      operationId: listFrontDeskStreams
+      parameters:
+        - name: space_id
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        "200":
+          description: Front-Desk stream rail listing grouped by attention priority
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FrontDeskStreamsResponseDTO"
+  /api/v1/frontdesk/send:
+    post:
+      operationId: sendFrontDeskMessage
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FrontDeskSendRequest"
+      responses:
+        "200":
+          description: Front-Desk deterministic/fast-model triage outcome
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FrontDeskResultDTO"
+  /api/v1/frontdesk/disambiguations/{id}/resolve:
+    post:
+      operationId: resolveFrontDeskDisambiguation
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResolveDisambiguationRequest"
+      responses:
+        "200":
+          description: Resolved disambiguation routed to selected or new thread
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FrontDeskResultDTO"
+  /api/v1/frontdesk/turns/{id}/reassign:
+    post:
+      operationId: reassignFrontDeskTurn
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReassignFrontDeskTurnRequest"
+      responses:
+        "200":
+          description: Reassigned Front-Desk turn to another thread
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FrontDeskResultDTO"
+  /api/v1/frontdesk/turns/{id}/promote:
+    post:
+      operationId: promoteFrontDeskOneShotTurn
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "201":
+          description: Promoted one-shot Front-Desk turn into a standalone topic thread
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ThreadDTO"
+  /api/v1/settings/triage:
+    get:
+      operationId: getTriageSettings
+      responses:
+        "200":
+          description: Current Front-Desk System-1 triage settings and editable 0ms rules
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TriageSettingsDTO"
+    put:
+      operationId: updateTriageSettings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateTriageSettingsRequest"
+      responses:
+        "200":
+          description: Updated Front-Desk triage settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TriageSettingsDTO"
+  /api/v1/settings/triage/test:
+    post:
+      operationId: testTriageSettings
+      responses:
+        "200":
+          description: Live probe result for configured fast triage scorer and helper backends
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TriageBackendTestResultDTO"
+  /api/v1/settings/owner:
+    get:
+      operationId: getOwnerSettings
+      responses:
+        "200":
+          description: L0 owner profile kernel, rendered L0/L3 previews, and pending profile suggestions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OwnerSettingsResponseDTO"
+    put:
+      operationId: updateOwnerSettings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateOwnerSettingsRequest"
+      responses:
+        "200":
+          description: Updated L0 owner profile kernel and refreshed previews
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OwnerSettingsResponseDTO"
+  /api/v1/settings/owner/suggestions/{id}/resolve:
+    post:
+      operationId: resolveOwnerSuggestion
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResolveOwnerSuggestionRequest"
+      responses:
+        "200":
+          description: Suggestion decision recorded and updated owner settings snapshot returned
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResolveOwnerSuggestionResponseDTO"
+  /api/v1/integrations/feishu-self/status:
+    get:
+      operationId: getFeishuSelfStatus
+      parameters:
+        - name: space_id
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        "200":
+          description: Sanitized Feishu personal read-only OAuth sync status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FeishuSelfStatusDTO"
+  /api/v1/integrations/feishu-self/auth-url:
+    post:
+      operationId: createFeishuSelfAuthURL
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FeishuSelfAuthURLRequest"
+      responses:
+        "200":
+          description: Generated Feishu OAuth authorization URL and state nonce
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FeishuSelfAuthURLResponseDTO"
+  /api/v1/integrations/feishu-self/callback:
+    get:
+      operationId: handleFeishuSelfCallback
+      security: []
+      parameters:
+        - name: code
+          in: query
+          required: true
+          schema: { type: string }
+        - name: state
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: OAuth callback HTML confirmation page
+          content:
+            text/html:
+              schema: { type: string }
+        "400":
+          description: OAuth callback HTML error page
+          content:
+            text/html:
+              schema: { type: string }
+  /api/v1/integrations/feishu-self/sync:
+    post:
+      operationId: syncFeishuSelf
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FeishuSelfSyncRequest"
+      responses:
+        "200":
+          description: Summary of files synced from Feishu user identity into Brain
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FeishuSelfSyncResultDTO"
+  /api/v1/integrations/feishu-self/disconnect:
+    delete:
+      operationId: disconnectFeishuSelf
+      parameters:
+        - name: space_id
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        "200":
+          description: Disconnected Feishu user OAuth sync credentials for the space
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FeishuSelfDisconnectResponseDTO"
+  /api/v1/brain/search:
+    get:
+      operationId: searchBrainSAG2
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string }
+        - name: space_id
+          in: query
+          required: false
+          schema: { type: string }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 30 }
+      responses:
+        "200":
+          description: Ranked multi-hop SAG2 knowledge search result with degradation telemetry
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SAG2SearchResultDTO"
+  /api/v1/brain/sag2/status:
+    get:
+      operationId: getSAG2Status
+      responses:
+        "200":
+          description: Derived SAG2 FTS5 index metrics and upstream circuit breaker states
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SAG2StatusDTO"
+  /api/v1/brain/sag2/rebuild:
+    post:
+      operationId: rebuildSAG2Index
+      responses:
+        "200":
+          description: Atomically rebuilt derived SAG2 index status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SAG2StatusDTO"
+  /api/v1/spaces:
+    get:
+      operationId: listSpaces
+      parameters:
+        - name: include_hidden
+          in: query
+          required: false
+          schema:
+            type: boolean
+      responses:
+        "200":
+          description: List of generic Spaces with caller subscription state and resolved Node policy
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SpaceDTO"
+    post:
+      operationId: createSpace
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateSpaceRequest"
+      responses:
+        "201":
+          description: Created generic Space
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpaceDTO"
+  /api/v1/spaces/{id}:
+    get:
+      operationId: getSpace
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Space detail with subscription, resolved Node bindings, and live usage counts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpaceDTO"
+    patch:
+      operationId: updateSpace
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateSpaceRequest"
+      responses:
+        "200":
+          description: Updated Space detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpaceDTO"
+    delete:
+      operationId: deleteSpace
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Empty non-default Space deleted
+  /api/v1/spaces/{id}/node-policy:
+    put:
+      operationId: updateSpaceNodePolicy
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateSpaceNodePolicyRequest"
+      responses:
+        "200":
+          description: Updated Space Node policy and any automatic upward expansions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UpdateSpaceNodePolicyResponse"
+  /api/v1/spaces/{id}/subscription:
+    put:
+      operationId: updateSpaceSubscription
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateSpaceSubscriptionRequest"
+      responses:
+        "200":
+          description: Updated Space with caller subscription state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpaceDTO"
+  /api/v1/spaces/{id}/projects:
+    get:
+      operationId: listProjects
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: include_archived
+          in: query
+          required: false
+          schema: { type: boolean }
+      responses:
+        "200":
+          description: Projects inside a Space with resolved Node bindings and linked Repositories
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ProjectDTO"
+    post:
+      operationId: createProject
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateProjectRequest"
+      responses:
+        "201":
+          description: Created Project and any automatic ancestor expansions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectMutationResponse"
+  /api/v1/projects/{id}:
+    get:
+      operationId: getProject
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Project details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectDTO"
+    patch:
+      operationId: updateProject
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateProjectRequest"
+      responses:
+        "200":
+          description: Updated Project and any automatic ancestor expansions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectMutationResponse"
+    delete:
+      operationId: deleteProject
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204":
+          description: Project deleted
+  /api/v1/projects/{id}/node-policy:
+    put:
+      operationId: updateProjectNodePolicy
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateProjectNodePolicyRequest"
+      responses:
+        "200":
+          description: Updated Project Node policy and any automatic ancestor expansions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectMutationResponse"
+  /api/v1/projects/{id}/repositories:
+    post:
+      operationId: linkProjectRepository
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LinkProjectRepositoryRequest"
+      responses:
+        "201":
+          description: Linked Repository and updated Project view
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectMutationResponse"
+  /api/v1/projects/{id}/repositories/{repo_id}:
+    delete:
+      operationId: unlinkProjectRepository
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: repo_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Updated Project after unlinking Repository
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectDTO"
+  /api/v1/spaces/{id}/repositories:
+    get:
+      operationId: listRepositories
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Repositories registered under a Space
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RepositoryDTO"
+    post:
+      operationId: createRepository
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateRepositoryRequest"
+      responses:
+        "201":
+          description: Registered Repository with verified Node bindings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepositoryMutationResponse"
+        "200":
+          description: Reused existing Repository matching normalized_remote
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepositoryMutationResponse"
+  /api/v1/repositories/{id}:
+    get:
+      operationId: getRepository
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Repository details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepositoryDTO"
+    delete:
+      operationId: deleteRepository
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: cleanup_managed
+          in: query
+          required: false
+          schema: { type: boolean }
+      responses:
+        "204":
+          description: Repository deleted
+  /api/v1/repositories/{id}/bindings:
+    post:
+      operationId: bindRepositoryNode
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RepoBindingRequest"
+      responses:
+        "200":
+          description: Updated Repository bindings and any automatic ancestor expansions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepositoryMutationResponse"
+  /api/v1/repositories/{id}/bindings/{node_id}/verify:
+    post:
+      operationId: verifyRepositoryNodeBinding
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: node_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Refreshed Git access probe snapshot for the Node binding
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepoNodeBindingDTO"
+  /api/v1/repositories/{id}/bindings/{node_id}:
+    delete:
+      operationId: unbindRepositoryNode
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: node_id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: cleanup_managed
+          in: query
+          required: false
+          schema: { type: boolean }
+      responses:
+        "200":
+          description: Updated Repository after removing Node binding
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnbindRepositoryNodeResponse"
+  /api/v1/matters/{id}/artifacts:
+    get:
+      operationId: listMatterArtifacts
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Hub-mediated transfer artifacts associated with a Matter
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ArtifactDTO"
+  /api/v1/artifacts:
+    post:
+      operationId: createArtifact
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateArtifactRequest"
+      responses:
+        "201":
+          description: Stored transfer artifact metadata with SHA-256 digest
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArtifactDTO"
+  /api/v1/artifacts/{id}:
+    get:
+      operationId: getArtifact
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: space_id
+          in: query
+          required: false
+          schema: { type: string }
+        - name: meta
+          in: query
+          required: false
+          schema: { type: boolean }
+      responses:
+        "200":
+          description: Raw artifact blob (or JSON metadata when meta=true)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArtifactDTO"
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+
+components:
+  schemas:
+    HealthResponse:
+      type: object
+      required: [status, hub_id]
+      properties:
+        status: { type: string }
+        hub_id: { type: string }
+    LoginRequest:
+      type: object
+      required: [access_token]
+      properties:
+        access_token: { type: string }
+        remember:
+          type: boolean
+          description: Issue a persistent 30-day cached browser cookie (defaults to true). Set false for a browser-session cookie (12h server TTL).
+    LoginResponse:
+      type: object
+      required: [csrf_token, expires_at]
+      properties:
+        csrf_token: { type: string }
+        expires_at: { type: string, format: date-time }
+        session_id: { type: string }
+        access_token_id: { type: string }
+        remember: { type: boolean }
+    SessionInfoResponse:
+      type: object
+      required: [authenticated, session_id, csrf_token, created_at, expires_at]
+      properties:
+        authenticated: { type: boolean }
+        session_id: { type: string }
+        access_token_id: { type: string }
+        csrf_token: { type: string }
+        created_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+    AccessTokenDTO:
+      type: object
+      required: [id, name, scopes, active_sessions, ephemeral, created_at]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        scopes:
+          type: array
+          items: { type: string }
+        active_sessions: { type: integer }
+        ephemeral: { type: boolean }
+        is_current: { type: boolean }
+        expires_at: { type: string, format: date-time, nullable: true }
+        revoked_at: { type: string, format: date-time, nullable: true }
+        created_at: { type: string, format: date-time }
+    CreateAccessTokenRequest:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+        scopes:
+          type: array
+          items: { type: string }
+        ttl_seconds:
+          type: integer
+          description: Optional expiry in seconds (0 or omitted means no expiry until revoked).
+    CreateAccessTokenResponse:
+      type: object
+      required: [token, metadata]
+      properties:
+        token: { type: string }
+        metadata:
+          $ref: "#/components/schemas/AccessTokenDTO"
+    RevokeAccessTokenResponse:
+      type: object
+      required: [status, token_id, revoked_sessions]
+      properties:
+        status: { type: string }
+        token_id: { type: string }
+        revoked_sessions: { type: integer }
+    SessionDTO:
+      type: object
+      required: [id, is_current, created_at, expires_at]
+      properties:
+        id: { type: string }
+        access_token_id: { type: string }
+        token_name: { type: string }
+        user_agent: { type: string }
+        client_ip: { type: string }
+        is_current: { type: boolean }
+        created_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        revoked_at: { type: string, format: date-time, nullable: true }
+    RevokeAllSessionsRequest:
+      type: object
+      properties:
+        keep_current:
+          type: boolean
+          description: Keep the caller's current browser session active when true.
+    RevokeAllSessionsResponse:
+      type: object
+      required: [status, revoked_sessions]
+      properties:
+        status: { type: string }
+        revoked_sessions: { type: integer }
+    StatusResponse:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string }
+    ChannelFieldOptionDTO:
+      type: object
+      required: [value, label]
+      properties:
+        value: { type: string }
+        label: { type: string }
+    ChannelFieldSpecDTO:
+      type: object
+      required: [key, label, kind, required]
+      properties:
+        key: { type: string }
+        label: { type: string }
+        kind: { type: string, enum: [text, secret, select, bool] }
+        required: { type: boolean }
+        placeholder: { type: string }
+        description: { type: string }
+        default: { type: string }
+        options:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChannelFieldOptionDTO"
+    ChannelPluginDTO:
+      type: object
+      required: [id, name, version, description, builtin, supports_wizard, capabilities, fields]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        version: { type: string }
+        description: { type: string }
+        builtin: { type: boolean }
+        supports_wizard: { type: boolean }
+        icon_url:
+          type: string
+          description: Same-origin authenticated URL for the plugin's self-registered icon asset, if provided.
+        capabilities:
+          type: array
+          items: { type: string }
+        fields:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChannelFieldSpecDTO"
+    ChannelInstanceDTO:
+      type: object
+      required: [id, plugin_id, instance_key, display_name, source_channel, mode, enabled, config, configured_secrets, status, binding_count, created_at, updated_at]
+      properties:
+        id: { type: string }
+        plugin_id: { type: string }
+        instance_key: { type: string }
+        display_name: { type: string }
+        agent_id: { type: string }
+        source_channel: { type: string }
+        icon_url:
+          type: string
+          description: Same-origin authenticated URL for the instance's plugin-registered icon asset, if provided.
+        mode: { type: string, enum: [managed, external] }
+        enabled: { type: boolean }
+        config:
+          type: object
+          additionalProperties: true
+        configured_secrets:
+          type: array
+          items: { type: string }
+        hub_token_id: { type: string }
+        status: { type: string, enum: [stopped, starting, connected, error] }
+        last_error: { type: string }
+        binding_count: { type: integer }
+        last_heartbeat_at: { type: string, format: date-time, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    CreateChannelInstanceRequest:
+      type: object
+      required: [plugin_id]
+      properties:
+        plugin_id: { type: string }
+        instance_key:
+          type: string
+          description: Optional unique instance slug; automatically generated by Hub when omitted.
+        display_name:
+          type: string
+          description: Optional display label; when omitted or blank on managed instances, Hub resolves the bot's own name from the plugin and falls back to plugin_id:instance_key.
+        agent_id:
+          type: string
+          description: Optional AgentProfile ID bound to this channel instance (persona, role, default node/workdir).
+        mode: { type: string, enum: [managed, external] }
+        enabled: { type: boolean }
+        config:
+          type: object
+          additionalProperties: true
+        secrets:
+          type: object
+          additionalProperties: { type: string }
+    CreateChannelInstanceResponse:
+      type: object
+      required: [instance]
+      properties:
+        instance:
+          $ref: "#/components/schemas/ChannelInstanceDTO"
+        external_hub_token:
+          type: string
+          description: Returned once when mode=external so the remote bridge host can connect without sharing the root owner token.
+        external_command:
+          type: string
+    UpdateChannelInstanceRequest:
+      type: object
+      properties:
+        display_name: { type: string }
+        agent_id: { type: string }
+        mode: { type: string, enum: [managed, external] }
+        enabled: { type: boolean }
+        config:
+          type: object
+          additionalProperties: true
+        secrets:
+          type: object
+          additionalProperties: { type: string }
+          description: Optional write-only secret updates; omitted or empty values keep the existing Vault secret unchanged.
+    TestChannelInstanceRequest:
+      type: object
+      properties:
+        send_preview: { type: boolean }
+        target_open_id: { type: string }
+    ChannelTestResultDTO:
+      type: object
+      required: [ok, detail]
+      properties:
+        ok: { type: boolean }
+        bot_name: { type: string }
+        bot_open_id: { type: string }
+        message_id: { type: string }
+        detail: { type: string }
+    ChannelHeartbeatRequest:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [stopped, starting, connected, error] }
+        last_error: { type: string }
+    StartChannelWizardRequest:
+      type: object
+      properties:
+        bot_name: { type: string }
+    ChannelWizardSessionDTO:
+      type: object
+      required: [session_id, plugin_id, create_url, expires_at, interval_sec]
+      properties:
+        session_id: { type: string }
+        plugin_id: { type: string }
+        create_url: { type: string }
+        user_code: { type: string }
+        expires_at: { type: string, format: date-time }
+        interval_sec: { type: integer }
+    PollChannelWizardRequest:
+      type: object
+      properties:
+        instance_key: { type: string }
+        display_name: { type: string }
+        enabled: { type: boolean }
+        config:
+          type: object
+          additionalProperties: true
+    ChannelWizardPollResponse:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [pending, completed, expired, error] }
+        message: { type: string }
+        bot_name: { type: string }
+        bot_open_id: { type: string }
+        instance:
+          $ref: "#/components/schemas/ChannelInstanceDTO"
+    HubSettingsDTO:
+      type: object
+      required: [hub_id, listen_addr, public_web_url, max_run_cost_usd, max_matter_cost_usd, max_daily_cost_usd, secure_cookie, metrics_auth_enabled, trusted_proxy_count, allow_stdio_mcp]
+      properties:
+        hub_id: { type: string }
+        listen_addr: { type: string }
+        public_web_url: { type: string }
+        max_run_cost_usd: { type: number }
+        max_matter_cost_usd: { type: number }
+        max_daily_cost_usd: { type: number }
+        secure_cookie: { type: boolean }
+        metrics_auth_enabled: { type: boolean }
+        trusted_proxy_count: { type: integer }
+        allow_stdio_mcp: { type: boolean }
+    UpdateHubSettingsRequest:
+      type: object
+      properties:
+        public_web_url: { type: string }
+        max_run_cost_usd: { type: number }
+        max_matter_cost_usd: { type: number }
+        max_daily_cost_usd: { type: number }
+    HarnessHealthDTO:
+      type: object
+      required: [harness_instance_id, state]
+      properties:
+        harness_instance_id: { type: string }
+        quota_pool: { type: string }
+        state: { type: string }
+        cooldown_until: { type: string, format: date-time }
+        last_reason: { type: string }
+        updated_at: { type: string, format: date-time }
+    HarnessDescriptorDTO:
+      type: object
+      required: [id, kind]
+      properties:
+        id: { type: string }
+        kind: { type: string }
+        default_model: { type: string }
+        available_models:
+          type: array
+          items: { type: string }
+        supported_efforts:
+          type: array
+          items: { type: string }
+        default_effort: { type: string }
+    NodeDTO:
+      type: object
+      required: [id, name, state, capacity_slots, active_slots]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        state: { type: string }
+        labels:
+          type: object
+          additionalProperties: { type: string }
+        harness_instances:
+          type: array
+          items: { type: string }
+        harness_descriptors:
+          type: array
+          items:
+            $ref: "#/components/schemas/HarnessDescriptorDTO"
+        harness_health:
+          type: array
+          items:
+            $ref: "#/components/schemas/HarnessHealthDTO"
+        capacity_slots: { type: integer }
+        active_slots: { type: integer }
+        cpu_usage: { type: number }
+        cpu_cores: { type: integer }
+        mem_free_bytes: { type: integer, format: int64 }
+        mem_total_bytes: { type: integer, format: int64 }
+        disk_free_bytes: { type: integer, format: int64 }
+        disk_total_bytes: { type: integer, format: int64 }
+        hostname: { type: string }
+        os_version: { type: string }
+        arch: { type: string }
+        node_version: { type: string }
+        node_commit: { type: string }
+        capabilities:
+          type: array
+          items: { type: string }
+        cached_repo_keys:
+          type: array
+          items: { type: string }
+        last_heartbeat_at:
+          type: string
+          format: date-time
+          nullable: true
+    CreatePairingTokenRequest:
+      type: object
+      required: [node_name]
+      properties:
+        node_name: { type: string }
+        ttl_seconds: { type: integer }
+    CreatePairingTokenResponse:
+      type: object
+      required: [pairing_token, expires_at]
+      properties:
+        pairing_token: { type: string }
+        expires_at: { type: string, format: date-time }
+    ExchangePairingTokenRequest:
+      type: object
+      required: [pairing_token, node_id]
+      properties:
+        pairing_token: { type: string }
+        node_id: { type: string }
+    ExchangePairingTokenResponse:
+      type: object
+      required: [node_id, node_token, hub_id]
+      properties:
+        node_id: { type: string }
+        node_token: { type: string }
+        hub_id: { type: string }
+    CreateMatterRequest:
+      type: object
+      required: [title]
+      properties:
+        space_id: { type: string }
+        project_id: { type: string }
+        repo_ids:
+          type: array
+          items: { type: string }
+        title: { type: string }
+        kind: { type: string }
+        mode: { type: string }
+        intent: { type: string }
+        source_channel: { type: string }
+        source_actor: { type: string }
+        source_ref: { type: string }
+        max_budget_usd: { type: number, format: double }
+    DirectiveDTO:
+      type: object
+      required: [id, text, pinned]
+      properties:
+        id: { type: string }
+        text: { type: string }
+        source_ref: { type: string }
+        pinned: { type: boolean }
+    PitfallDTO:
+      type: object
+      required: [tried, failed_because, do_not_repeat]
+      properties:
+        tried: { type: string }
+        failed_because: { type: string }
+        do_not_repeat: { type: string }
+    ProgressFactsDTO:
+      type: object
+      properties:
+        completed:
+          type: array
+          items: { type: string }
+        remaining:
+          type: array
+          items: { type: string }
+        changed_files:
+          type: array
+          items: { type: string }
+        test_status: { type: string }
+        artifacts:
+          type: array
+          items: { type: string }
+    ContextPackDTO:
+      type: object
+      required: [version, intent]
+      properties:
+        version: { type: integer }
+        intent: { type: string }
+        background:
+          type: string
+          description: Optional bounded snapshot of origin conversation turns captured when forking a Matter from a Thread
+        acceptance_criteria:
+          type: array
+          items: { type: string }
+        non_goals:
+          type: array
+          items: { type: string }
+        directives:
+          type: array
+          items:
+            $ref: "#/components/schemas/DirectiveDTO"
+        pitfalls:
+          type: array
+          items:
+            $ref: "#/components/schemas/PitfallDTO"
+        progress:
+          $ref: "#/components/schemas/ProgressFactsDTO"
+        pointers:
+          type: array
+          items: { type: string }
+    MatterDTO:
+      type: object
+      required: [id, space_id, kind, mode, state, title]
+      properties:
+        id: { type: string }
+        space_id: { type: string }
+        project_id: { type: string }
+        parent_matter_id: { type: string }
+        thread_id: { type: string }
+        origin_thread_id: { type: string }
+        origin_turn_id: { type: string }
+        kind: { type: string }
+        mode: { type: string }
+        state: { type: string }
+        title: { type: string }
+        source_channel: { type: string }
+        source_actor: { type: string }
+        source_ref: { type: string }
+        max_budget_usd: { type: number, format: double }
+        spent_usd: { type: number, format: double }
+        latest_harness_id: { type: string }
+        latest_model: { type: string }
+        latest_node_id: { type: string }
+        latest_run_state: { type: string }
+        latest_summary: { type: string }
+        run_count: { type: integer }
+        context_pack:
+          $ref: "#/components/schemas/ContextPackDTO"
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    StepDTO:
+      type: object
+      required: [id, matter_id, name, state]
+      properties:
+        id: { type: string }
+        matter_id: { type: string }
+        name: { type: string }
+        state: { type: string }
+        capability_profile: { type: string }
+        model: { type: string }
+        reasoning_effort: { type: string }
+        depends_on:
+          type: array
+          items: { type: string }
+        prompt: { type: string }
+        handoff_count: { type: integer }
+        max_handoffs: { type: integer }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    PlannedStepSpec:
+      type: object
+      required: [name, prompt]
+      properties:
+        name: { type: string }
+        harness_instance_id: { type: string }
+        model: { type: string }
+        reasoning_effort: { type: string }
+        prompt: { type: string }
+        workdir: { type: string }
+        repo_dir: { type: string }
+        repo_ids:
+          type: array
+          items: { type: string }
+        repo_access_mode:
+          type: string
+          enum: [read_only, read_write]
+        base_ref: { type: string }
+        readonly: { type: boolean }
+        depends_on:
+          type: array
+          items: { type: string }
+        fallback_harnesses:
+          type: array
+          items: { type: string }
+        requires:
+          type: object
+          additionalProperties: { type: string }
+        prefers:
+          type: object
+          additionalProperties: { type: string }
+    PlanStepsRequest:
+      type: object
+      required: [steps]
+      properties:
+        steps:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlannedStepSpec"
+    PlanStepsResponse:
+      type: object
+      required: [steps, dispatched_runs]
+      properties:
+        steps:
+          type: array
+          items:
+            $ref: "#/components/schemas/StepDTO"
+        dispatched_runs:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunDTO"
+    MatterDetailResponse:
+      type: object
+      required: [matter, steps, runs, gates]
+      properties:
+        matter:
+          $ref: "#/components/schemas/MatterDTO"
+        steps:
+          type: array
+          items:
+            $ref: "#/components/schemas/StepDTO"
+        runs:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunDTO"
+        gates:
+          type: array
+          items:
+            $ref: "#/components/schemas/GateDTO"
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/EventDTO"
+    DispatchRunRequest:
+      type: object
+      required: [step_name, prompt]
+      properties:
+        step_name: { type: string }
+        harness_instance_id: { type: string }
+        model: { type: string }
+        reasoning_effort: { type: string }
+        prompt: { type: string }
+        workdir: { type: string }
+        repo_dir: { type: string }
+        repo_ids:
+          type: array
+          items: { type: string }
+        repo_access_mode:
+          type: string
+          enum: [read_only, read_write]
+        explicit_node_id: { type: string }
+        preferred_node_id: { type: string }
+        base_ref: { type: string }
+        readonly: { type: boolean }
+        parked_session_id: { type: string }
+        fallback_harnesses:
+          type: array
+          items: { type: string }
+        requires:
+          type: object
+          additionalProperties: { type: string }
+        prefers:
+          type: object
+          additionalProperties: { type: string }
+    CompleteMatterRequest:
+      type: object
+      properties:
+        summary: { type: string }
+    CancelMatterRequest:
+      type: object
+      properties:
+        reason: { type: string }
+    UpdateContextPackRequest:
+      type: object
+      properties:
+        intent: { type: string }
+        acceptance_criteria:
+          type: array
+          items: { type: string }
+        non_goals:
+          type: array
+          items: { type: string }
+    PinDirectiveRequest:
+      type: object
+      required: [text]
+      properties:
+        text: { type: string }
+        source_ref: { type: string }
+    RecordPitfallRequest:
+      type: object
+      required: [tried, failed_because]
+      properties:
+        tried: { type: string }
+        failed_because: { type: string }
+        do_not_repeat: { type: string }
+    DesignConfirmRequest:
+      type: object
+      required: [draft_title]
+      properties:
+        draft_title: { type: string }
+        draft_summary: { type: string }
+    PresenceHeartbeatRequest:
+      type: object
+      properties:
+        active_matter_id: { type: string }
+    RunDTO:
+      type: object
+      required: [id, matter_id, step_id, node_id, harness_instance_id, state, last_acked_seq]
+      properties:
+        id: { type: string }
+        matter_id: { type: string }
+        step_id: { type: string }
+        thread_id: { type: string }
+        turn_id: { type: string }
+        node_id: { type: string }
+        harness_instance_id: { type: string }
+        model: { type: string }
+        reasoning_effort: { type: string }
+        state: { type: string }
+        parked_session_id: { type: string }
+        resume_command: { type: string }
+        workdir: { type: string }
+        repo_dir: { type: string }
+        base_ref: { type: string }
+        readonly: { type: boolean }
+        worktree_path: { type: string }
+        last_checkpoint_ref: { type: string }
+        last_acked_seq: { type: integer, format: int64 }
+        trace_id: { type: string }
+        prompt: { type: string }
+        summary: { type: string }
+        error_code: { type: string }
+        error_message: { type: string }
+        tokens_in: { type: integer, format: int64 }
+        tokens_out: { type: integer, format: int64 }
+        cost_usd: { type: number, format: double }
+        started_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    RollbackRunRequest:
+      type: object
+      required: [checkpoint_ref]
+      properties:
+        checkpoint_ref: { type: string }
+    RollbackRunResponse:
+      type: object
+      required: [run_id, checkpoint_ref, worktree_path]
+      properties:
+        run_id: { type: string }
+        checkpoint_ref: { type: string }
+        worktree_path: { type: string }
+    MergeMatterRequest:
+      type: object
+      required: [target_branch]
+      properties:
+        target_branch: { type: string }
+        upstream_intent: { type: string }
+        fallback_harnesses:
+          type: array
+          items: { type: string }
+    MergeMatterResponse:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string }
+        queue_position: { type: integer }
+        head_sha: { type: string }
+        conflict_files:
+          type: array
+          items: { type: string }
+        gate:
+          $ref: "#/components/schemas/GateDTO"
+        resolve_run:
+          $ref: "#/components/schemas/RunDTO"
+    EventDTO:
+      type: object
+      required: [id, kind, summary, occurred_at]
+      properties:
+        id: { type: string }
+        space_id: { type: string }
+        visibility: { type: string }
+        admission: { type: string, enum: [ambient, actionable] }
+        source: { type: string }
+        identity: { type: string }
+        kind: { type: string }
+        thread_id: { type: string }
+        matter_id: { type: string }
+        step_id: { type: string }
+        run_id: { type: string }
+        node_id: { type: string }
+        gate_id: { type: string }
+        trace_id: { type: string }
+        summary: { type: string }
+        occurred_at: { type: string, format: date-time }
+    InspectRunResponse:
+      type: object
+      required: [run, events]
+      properties:
+        run:
+          $ref: "#/components/schemas/RunDTO"
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/EventDTO"
+    GateOptionDTO:
+      type: object
+      required: [id, label]
+      properties:
+        id: { type: string }
+        label: { type: string }
+        style: { type: string }
+    GateDTO:
+      type: object
+      required: [id, kind, priority, state, title, summary]
+      properties:
+        id: { type: string }
+        thread_id: { type: string }
+        matter_id: { type: string }
+        step_id: { type: string }
+        run_id: { type: string }
+        kind: { type: string }
+        priority: { type: string }
+        state: { type: string }
+        title: { type: string }
+        summary: { type: string }
+        evidence_refs:
+          type: array
+          items: { type: string }
+        options:
+          type: array
+          items:
+            $ref: "#/components/schemas/GateOptionDTO"
+        chosen_option: { type: string }
+        decision_note: { type: string }
+        created_at: { type: string, format: date-time }
+        resolved_at: { type: string, format: date-time }
+    ResolveGateRequest:
+      type: object
+      required: [chosen_option]
+      properties:
+        chosen_option: { type: string }
+        note: { type: string }
+    IngestEventRequest:
+      type: object
+      required: [source, kind, summary]
+      properties:
+        space_id: { type: string }
+        visibility: { type: string }
+        admission: { type: string, enum: [ambient, actionable] }
+        source: { type: string }
+        identity: { type: string }
+        kind: { type: string }
+        dedup_key: { type: string }
+        summary: { type: string }
+        payload:
+          type: object
+          additionalProperties: true
+    BrainDocDTO:
+      type: object
+      required: [path, space_id, category, title, visibility]
+      properties:
+        path: { type: string }
+        space_id: { type: string }
+        category: { type: string }
+        slug: { type: string }
+        title: { type: string }
+        visibility: { type: string }
+        body: { type: string }
+        snippet: { type: string }
+        updated_at: { type: string, format: date-time }
+    WriteBrainDocRequest:
+      type: object
+      required: [title, body]
+      properties:
+        space_id: { type: string }
+        category: { type: string }
+        slug: { type: string }
+        title: { type: string }
+        visibility: { type: string }
+        body: { type: string }
+    ExternalMCPServerDTO:
+      type: object
+      required: [name, external_safe, tools]
+      properties:
+        name: { type: string }
+        url: { type: string }
+        command: { type: string }
+        external_safe: { type: boolean }
+        tools:
+          type: array
+          items: { type: string }
+    RegisterExternalMCPRequest:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+        url: { type: string }
+        bearer_token: { type: string }
+        command: { type: string }
+        args:
+          type: array
+          items: { type: string }
+        external_safe: { type: boolean }
+    SecretMetadataDTO:
+      type: object
+      required: [space_id, name]
+      properties:
+        space_id: { type: string }
+        name: { type: string }
+        description: { type: string }
+        updated_at: { type: string, format: date-time }
+    PutSecretRequest:
+      type: object
+      required: [space_id, name, value]
+      properties:
+        space_id: { type: string }
+        name: { type: string }
+        description: { type: string }
+        value: { type: string }
+    ThreadDTO:
+      type: object
+      required: [id, space_id, kind, state, title, title_locked, source_channel, created_at, updated_at]
+      properties:
+        id: { type: string }
+        space_id: { type: string }
+        kind: { type: string, enum: [main, topic, matter] }
+        state: { type: string, enum: [open, archived] }
+        title: { type: string }
+        title_locked: { type: boolean }
+        status_line: { type: string }
+        agent_id: { type: string }
+        source_channel: { type: string }
+        source_actor: { type: string }
+        matter_id: { type: string }
+        matter_state: { type: string }
+        last_turn_preview: { type: string }
+        turn_count: { type: integer }
+        has_active_run: { type: boolean }
+        queued_inbox_count: { type: integer }
+        last_turn_at: { type: string, format: date-time, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    TurnDTO:
+      type: object
+      required: [id, thread_id, seq, source_channel, origin, user_text, assistant_text, status, created_at, updated_at]
+      properties:
+        id: { type: string }
+        thread_id: { type: string }
+        seq: { type: integer, format: int64 }
+        source_channel: { type: string }
+        source_actor: { type: string }
+        source_message_id: { type: string }
+        origin: { type: string }
+        user_text: { type: string }
+        assistant_text: { type: string }
+        active_run_id: { type: string }
+        status: { type: string, enum: [running, succeeded, failed, canceled] }
+        triage_meta: { type: string }
+        created_at: { type: string, format: date-time }
+        completed_at: { type: string, format: date-time, nullable: true }
+        updated_at: { type: string, format: date-time }
+    ThreadInboxItemDTO:
+      type: object
+      required: [id, thread_id, source_channel, origin, prompt, status, created_at, updated_at]
+      properties:
+        id: { type: string }
+        thread_id: { type: string }
+        source_channel: { type: string }
+        source_actor: { type: string }
+        source_message_id: { type: string }
+        origin: { type: string }
+        prompt: { type: string }
+        harness_instance_id: { type: string }
+        model: { type: string }
+        reasoning_effort: { type: string }
+        status: { type: string, enum: [queued, consumed, canceled] }
+        consumed_turn_id: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    ChannelBindingPrefsDTO:
+      type: object
+      properties:
+        harness: { type: string }
+        model: { type: string }
+        show_process: { type: boolean, nullable: true }
+    ChannelBindingDTO:
+      type: object
+      required: [channel, session_key, active_thread_id, prefs, updated_at]
+      properties:
+        channel: { type: string }
+        session_key: { type: string }
+        chat_id: { type: string }
+        thread_key: { type: string }
+        chat_type: { type: string }
+        active_thread_id: { type: string }
+        prefs:
+          $ref: "#/components/schemas/ChannelBindingPrefsDTO"
+        updated_at: { type: string, format: date-time }
+    ThreadDetailResponse:
+      type: object
+      required: [thread, turns, runs, gates, bindings]
+      properties:
+        thread:
+          $ref: "#/components/schemas/ThreadDTO"
+        matter:
+          $ref: "#/components/schemas/MatterDTO"
+        steps:
+          type: array
+          items:
+            $ref: "#/components/schemas/StepDTO"
+        turns:
+          type: array
+          items:
+            $ref: "#/components/schemas/TurnDTO"
+        runs:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunDTO"
+        gates:
+          type: array
+          items:
+            $ref: "#/components/schemas/GateDTO"
+        bindings:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChannelBindingDTO"
+        inbox:
+          type: array
+          description: FIFO queued messages waiting for the current active Turn Run to finish
+          items:
+            $ref: "#/components/schemas/ThreadInboxItemDTO"
+        spawned_matters:
+          type: array
+          description: Matters forked from this Thread (ordered oldest first) for inline reverse links
+          items:
+            $ref: "#/components/schemas/MatterDTO"
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/EventDTO"
+    CreateThreadRequest:
+      type: object
+      properties:
+        space_id: { type: string }
+        project_id: { type: string }
+        repo_ids:
+          type: array
+          items: { type: string }
+        title: { type: string }
+        agent_id: { type: string }
+        source_channel: { type: string }
+        source_actor: { type: string }
+    UpdateThreadRequest:
+      type: object
+      properties:
+        title: { type: string }
+        agent_id: { type: string }
+        state: { type: string, enum: [open, archived] }
+    SendThreadTurnRequest:
+      type: object
+      required: [prompt]
+      properties:
+        prompt: { type: string }
+        harness_instance_id: { type: string }
+        model: { type: string }
+        reasoning_effort: { type: string }
+        workdir: { type: string }
+        repo_dir: { type: string }
+        project_id: { type: string }
+        repo_ids:
+          type: array
+          items: { type: string }
+        repo_access_mode:
+          type: string
+          enum: [read_only, read_write]
+        base_ref: { type: string }
+        readonly: { type: boolean }
+        parked_session_id: { type: string }
+        explicit_node_id: { type: string }
+        preferred_node_id: { type: string }
+        source_channel: { type: string }
+        source_actor: { type: string }
+        source_message_id: { type: string }
+        origin: { type: string }
+        interrupt:
+          type: boolean
+          description: When true and the Thread has an active Turn Run, enqueue this prompt and cancel the active Run so it runs next
+    SendThreadTurnResponse:
+      type: object
+      properties:
+        queued: { type: boolean }
+        queued_count: { type: integer }
+        turn:
+          $ref: "#/components/schemas/TurnDTO"
+        run:
+          $ref: "#/components/schemas/RunDTO"
+        inbox_item:
+          $ref: "#/components/schemas/ThreadInboxItemDTO"
+    PromoteThreadRequest:
+      type: object
+      required: [title]
+      properties:
+        title: { type: string }
+        kind: { type: string }
+        mode: { type: string, enum: [auto, design] }
+        intent: { type: string }
+        origin_turn_id: { type: string }
+        max_budget_usd: { type: number, format: double }
+        fork: { type: boolean }
+    PromoteThreadResponse:
+      type: object
+      required: [matter, thread]
+      properties:
+        matter:
+          $ref: "#/components/schemas/MatterDTO"
+        thread:
+          $ref: "#/components/schemas/ThreadDTO"
+    MoveMatterRequest:
+      type: object
+      required: [state]
+      properties:
+        state:
+          type: string
+          enum: [intake, active, waiting_human, waiting_external, verifying, done, canceled]
+        reason: { type: string }
+    RouteInboundChannelRequest:
+      type: object
+      required: [channel, session_key]
+      properties:
+        channel: { type: string }
+        session_key: { type: string }
+        chat_id: { type: string }
+        thread_key: { type: string }
+        chat_type: { type: string }
+        parent_message_id: { type: string }
+        root_message_id: { type: string }
+        space_id: { type: string }
+        p2p_mode: { type: string, enum: [main, dedicated] }
+        agent_id: { type: string }
+        default_title: { type: string }
+        source_actor: { type: string }
+    RouteInboundChannelResponse:
+      type: object
+      required: [thread, binding, matched_by]
+      properties:
+        thread:
+          $ref: "#/components/schemas/ThreadDTO"
+        matter:
+          $ref: "#/components/schemas/MatterDTO"
+        binding:
+          $ref: "#/components/schemas/ChannelBindingDTO"
+        matched_by: { type: string }
+    UpdateChannelBindingPrefsRequest:
+      type: object
+      required: [channel, session_key]
+      properties:
+        channel: { type: string }
+        session_key: { type: string }
+        chat_id: { type: string }
+        thread_key: { type: string }
+        chat_type: { type: string }
+        space_id: { type: string }
+        p2p_mode: { type: string, enum: [main, dedicated] }
+        agent_id: { type: string }
+        default_title: { type: string }
+        harness: { type: string }
+        model: { type: string }
+        show_process: { type: boolean }
+    ResetChannelBindingRequest:
+      type: object
+      required: [channel, session_key, target_mode]
+      properties:
+        channel: { type: string }
+        session_key: { type: string }
+        chat_id: { type: string }
+        thread_key: { type: string }
+        chat_type: { type: string }
+        space_id: { type: string }
+        target_mode: { type: string, enum: [main, new_topic] }
+        title: { type: string }
+        source_actor: { type: string }
+    RecordChannelMessageRefRequest:
+      type: object
+      required: [channel, external_message_id, thread_id]
+      properties:
+        channel: { type: string }
+        external_message_id: { type: string }
+        thread_id: { type: string }
+        turn_id: { type: string }
+    AgentProfileDTO:
+      type: object
+      required: [id, space_id, name, role, readonly_default, enabled, created_at, updated_at]
+      properties:
+        id: { type: string }
+        space_id: { type: string }
+        name: { type: string }
+        role: { type: string, enum: [router, worker] }
+        description: { type: string }
+        default_harness: { type: string }
+        default_model: { type: string }
+        default_effort: { type: string }
+        default_node_id: { type: string }
+        default_workdir: { type: string }
+        delegate_worker_id: { type: string }
+        allowed_tools:
+          type: array
+          items: { type: string }
+        readonly_default: { type: boolean }
+        enabled: { type: boolean }
+        soul_path: { type: string }
+        memory_path: { type: string }
+        soul_markdown: { type: string }
+        memory_markdown: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    CreateAgentProfileRequest:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string }
+        space_id: { type: string }
+        name: { type: string }
+        role: { type: string, enum: [router, worker] }
+        description: { type: string }
+        default_harness: { type: string }
+        default_model: { type: string }
+        default_effort: { type: string }
+        default_node_id: { type: string }
+        default_workdir: { type: string }
+        delegate_worker_id: { type: string }
+        allowed_tools:
+          type: array
+          items: { type: string }
+        readonly_default: { type: boolean }
+        enabled: { type: boolean }
+        soul_markdown: { type: string }
+        memory_markdown: { type: string }
+    UpdateAgentProfileRequest:
+      type: object
+      properties:
+        space_id: { type: string }
+        name: { type: string }
+        role: { type: string, enum: [router, worker] }
+        description: { type: string }
+        default_harness: { type: string }
+        default_model: { type: string }
+        default_effort: { type: string }
+        default_node_id: { type: string }
+        default_workdir: { type: string }
+        delegate_worker_id: { type: string }
+        allowed_tools:
+          type: array
+          items: { type: string }
+        readonly_default: { type: boolean }
+        enabled: { type: boolean }
+        soul_markdown: { type: string }
+        memory_markdown: { type: string }
+    ScheduledTimerDTO:
+      type: object
+      required: [id, kind, state, thread_id, prompt, fire_at, created_at]
+      properties:
+        id: { type: string }
+        kind: { type: string }
+        state: { type: string }
+        thread_id: { type: string }
+        matter_id: { type: string }
+        cancel_on_key: { type: string }
+        reason: { type: string }
+        prompt: { type: string }
+        fire_at: { type: string, format: date-time }
+        created_at: { type: string, format: date-time }
+    ScheduleWakeupRequest:
+      type: object
+      required: [thread_id, prompt]
+      properties:
+        thread_id: { type: string }
+        prompt: { type: string }
+        reason: { type: string }
+        delay_seconds: { type: integer, format: int64 }
+        fire_at: { type: string, format: date-time }
+        cancel_on_key: { type: string }
+        mark_waiting_external: { type: boolean }
+    EventAdmissionRuleDTO:
+      type: object
+      required: [id, space_id, name, source_pattern, kind_pattern, admission, action, enabled, priority, created_at, updated_at]
+      properties:
+        id: { type: string }
+        space_id: { type: string }
+        name: { type: string }
+        source_pattern: { type: string }
+        kind_pattern: { type: string }
+        sender_allowlist:
+          type: array
+          items: { type: string }
+        admission: { type: string, enum: [ambient, actionable] }
+        action: { type: string, enum: [observe_only, route_thread, open_matter] }
+        target_thread_id: { type: string }
+        agent_id: { type: string }
+        enabled: { type: boolean }
+        priority: { type: integer }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    CreateEventAdmissionRuleRequest:
+      type: object
+      required: [name, admission, action]
+      properties:
+        space_id: { type: string }
+        name: { type: string }
+        source_pattern: { type: string }
+        kind_pattern: { type: string }
+        sender_allowlist:
+          type: array
+          items: { type: string }
+        admission: { type: string, enum: [ambient, actionable] }
+        action: { type: string, enum: [observe_only, route_thread, open_matter] }
+        target_thread_id: { type: string }
+        agent_id: { type: string }
+        enabled: { type: boolean }
+        priority: { type: integer }
+    SedimentThreadRequest:
+      type: object
+      properties:
+        archive: { type: boolean }
+    SedimentThreadResultDTO:
+      type: object
+      required: [archive_path, title, summary, used_llm, thread_archived, suggestions_created]
+      properties:
+        archive_path: { type: string }
+        title: { type: string }
+        summary: { type: string }
+        used_llm: { type: boolean }
+        thread_archived: { type: boolean }
+        suggestions_created:
+          type: array
+          items:
+            $ref: "#/components/schemas/OwnerProfileSuggestionDTO"
+    FrontDeskStreamItemDTO:
+      type: object
+      required: [id, space_id, kind, state, title, status_line, group, open_gate_count, queued_count, timer_count, updated_at]
+      properties:
+        id: { type: string }
+        space_id: { type: string }
+        kind: { type: string }
+        state: { type: string }
+        title: { type: string }
+        status_line: { type: string }
+        group: { type: string, enum: [needs_you, working, active, archived] }
+        agent_id: { type: string }
+        matter_id: { type: string }
+        matter_state: { type: string }
+        open_gate_count: { type: integer }
+        active_run_state: { type: string }
+        active_node_id: { type: string }
+        active_harness: { type: string }
+        worktree_path: { type: string }
+        queued_count: { type: integer }
+        timer_count: { type: integer }
+        last_turn_at: { type: string, format: date-time, nullable: true }
+        updated_at: { type: string, format: date-time }
+    FrontDeskStreamsResponseDTO:
+      type: object
+      required: [main_thread_id, streams]
+      properties:
+        main_thread_id: { type: string }
+        streams:
+          type: array
+          items:
+            $ref: "#/components/schemas/FrontDeskStreamItemDTO"
+    FrontDeskSendRequest:
+      type: object
+      required: [prompt]
+      properties:
+        space_id: { type: string }
+        prompt: { type: string }
+        target_thread_id: { type: string }
+        harness_instance_id: { type: string }
+        model: { type: string }
+        reasoning_effort: { type: string }
+        workdir: { type: string }
+        repo_dir: { type: string }
+        readonly: { type: boolean }
+        preferred_node_id: { type: string }
+    ResolveDisambiguationRequest:
+      type: object
+      required: [thread_id]
+      properties:
+        thread_id: { type: string }
+    ReassignFrontDeskTurnRequest:
+      type: object
+      required: [target_thread_id]
+      properties:
+        target_thread_id: { type: string }
+    FrontDeskStreamRefDTO:
+      type: object
+      required: [thread_id, title, status_line, group]
+      properties:
+        thread_id: { type: string }
+        title: { type: string }
+        status_line: { type: string }
+        group: { type: string }
+    TriageTraceDTO:
+      type: object
+      properties:
+        layer: { type: string }
+        backend: { type: string }
+        latency_ms: { type: integer, format: int64 }
+        decision: { type: string }
+        probs:
+          type: object
+          additionalProperties: { type: number, format: double }
+        fallback_reason: { type: string }
+    FrontDeskResultDTO:
+      type: object
+      required: [lane, main_thread_id]
+      description: Wire payload of engine.FrontDeskResult; nested turn/run/disambiguation carry domain struct JSON serialization.
+      properties:
+        lane: { type: string }
+        main_thread_id: { type: string }
+        turn:
+          type: object
+          additionalProperties: true
+        run:
+          type: object
+          additionalProperties: true
+        queued: { type: boolean }
+        reply_text: { type: string }
+        routed_stream:
+          $ref: "#/components/schemas/FrontDeskStreamRefDTO"
+        spawned_streams:
+          type: array
+          items:
+            $ref: "#/components/schemas/FrontDeskStreamRefDTO"
+        disambiguation:
+          type: object
+          additionalProperties: true
+        trace:
+          $ref: "#/components/schemas/TriageTraceDTO"
+    TriageRuleDTO:
+      type: object
+      required: [id, enabled, match_kind, match_value, action]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        enabled: { type: boolean }
+        match_kind: { type: string }
+        match_value: { type: string }
+        action: { type: string }
+        target_thread: { type: string }
+        target_space: { type: string }
+        target_agent_id: { type: string }
+    TriageSettingsDTO:
+      type: object
+      required: [mode, jev_url, jev_model, local_url, local_model, timeout_ms, disambiguate_threshold, auto_crystallize_turns, rules, jev_key_configured, local_key_configured]
+      properties:
+        mode: { type: string }
+        jev_url: { type: string }
+        jev_model: { type: string }
+        local_url: { type: string }
+        local_model: { type: string }
+        timeout_ms: { type: integer }
+        disambiguate_threshold: { type: number, format: double }
+        auto_crystallize_turns: { type: integer }
+        rules:
+          type: array
+          items:
+            $ref: "#/components/schemas/TriageRuleDTO"
+        space_modes:
+          type: object
+          additionalProperties: { type: string }
+        jev_key_configured: { type: boolean }
+        local_key_configured: { type: boolean }
+    UpdateTriageSettingsRequest:
+      type: object
+      properties:
+        mode: { type: string }
+        jev_url: { type: string }
+        jev_model: { type: string }
+        local_url: { type: string }
+        local_model: { type: string }
+        timeout_ms: { type: integer }
+        disambiguate_threshold: { type: number, format: double }
+        auto_crystallize_turns: { type: integer }
+        rules:
+          type: array
+          items:
+            $ref: "#/components/schemas/TriageRuleDTO"
+        space_modes:
+          type: object
+          additionalProperties: { type: string }
+        jev_api_key: { type: string }
+        clear_jev_api_key: { type: boolean }
+        local_api_key: { type: string }
+        clear_local_api_key: { type: boolean }
+    TriageBackendTestResultDTO:
+      type: object
+      required: [jev_configured, jev_ok, jev_latency_ms, jev_detail, local_configured, local_ok, local_latency_ms, local_detail]
+      properties:
+        jev_configured: { type: boolean }
+        jev_ok: { type: boolean }
+        jev_latency_ms: { type: integer, format: int64 }
+        jev_detail: { type: string }
+        local_configured: { type: boolean }
+        local_ok: { type: boolean }
+        local_latency_ms: { type: integer, format: int64 }
+        local_detail: { type: string }
+    OwnerProfileDTO:
+      type: object
+      required: [name, location, timezone, preferences, active_projects, updated_at]
+      properties:
+        name: { type: string }
+        location: { type: string }
+        timezone: { type: string }
+        preferences: { type: string }
+        active_projects: { type: string }
+        updated_at: { type: string, format: date-time }
+    OwnerProfileSuggestionDTO:
+      type: object
+      required: [id, field, proposed_text, reason, status, created_at]
+      properties:
+        id: { type: string }
+        field: { type: string }
+        proposed_text: { type: string }
+        reason: { type: string }
+        source_thread_id: { type: string }
+        status: { type: string, enum: [pending, accepted, dismissed] }
+        created_at: { type: string, format: date-time }
+        resolved_at: { type: string, format: date-time, nullable: true }
+    OwnerSettingsResponseDTO:
+      type: object
+      required: [profile, l0_preview, l3_preview, suggestions, brain_path]
+      properties:
+        profile:
+          $ref: "#/components/schemas/OwnerProfileDTO"
+        l0_preview: { type: string }
+        l3_preview: { type: string }
+        suggestions:
+          type: array
+          items:
+            $ref: "#/components/schemas/OwnerProfileSuggestionDTO"
+        brain_path: { type: string }
+    UpdateOwnerSettingsRequest:
+      type: object
+      properties:
+        name: { type: string }
+        location: { type: string }
+        timezone: { type: string }
+        preferences: { type: string }
+        active_projects: { type: string }
+    ResolveOwnerSuggestionRequest:
+      type: object
+      required: [accept]
+      properties:
+        accept: { type: boolean }
+    ResolveOwnerSuggestionResponseDTO:
+      type: object
+      required: [suggestion, settings]
+      properties:
+        suggestion:
+          $ref: "#/components/schemas/OwnerProfileSuggestionDTO"
+        settings:
+          $ref: "#/components/schemas/OwnerSettingsResponseDTO"
+    FeishuSelfStatusDTO:
+      type: object
+      required: [space_id, domain, app_id_configured, connected, synced_files]
+      properties:
+        space_id: { type: string }
+        domain: { type: string }
+        app_id: { type: string }
+        app_id_configured: { type: boolean }
+        connected: { type: boolean }
+        user_name: { type: string }
+        user_email: { type: string }
+        last_sync_at: { type: string, format: date-time, nullable: true }
+        synced_files:
+          type: array
+          items: { type: string }
+        last_sync_note: { type: string }
+        callback_url: { type: string }
+    FeishuSelfAuthURLRequest:
+      type: object
+      properties:
+        space_id: { type: string }
+        domain: { type: string }
+        app_id: { type: string }
+        app_secret: { type: string }
+        redirect_uri: { type: string }
+    FeishuSelfAuthURLResponseDTO:
+      type: object
+      required: [authorize_url, callback_url, state]
+      properties:
+        authorize_url: { type: string }
+        callback_url: { type: string }
+        state: { type: string }
+    FeishuSelfSyncRequest:
+      type: object
+      properties:
+        space_id: { type: string }
+    FeishuSelfSyncResultDTO:
+      type: object
+      required: [space_id, synced_files]
+      properties:
+        space_id: { type: string }
+        user_name: { type: string }
+        synced_files:
+          type: array
+          items: { type: string }
+        warnings:
+          type: array
+          items: { type: string }
+    FeishuSelfDisconnectResponseDTO:
+      type: object
+      required: [disconnected, space_id]
+      properties:
+        disconnected: { type: boolean }
+        space_id: { type: string }
+    SAG2HitDTO:
+      type: object
+      required: [path, space_id, category, title, visibility, snippet, bm25_score, hop, updated_at]
+      properties:
+        path: { type: string }
+        space_id: { type: string }
+        category: { type: string }
+        title: { type: string }
+        heading: { type: string }
+        visibility: { type: string }
+        snippet: { type: string }
+        bm25_score: { type: number, format: double }
+        evidence_score: { type: number, format: double }
+        hop: { type: integer }
+        updated_at: { type: string, format: date-time }
+    SAG2SearchResultDTO:
+      type: object
+      required: [query, level, backend, hops, hits]
+      properties:
+        query: { type: string }
+        level: { type: integer }
+        backend: { type: string }
+        hops: { type: integer }
+        degraded_reason: { type: string }
+        hits:
+          type: array
+          items:
+            $ref: "#/components/schemas/SAG2HitDTO"
+        related_paths:
+          type: array
+          items: { type: string }
+    SAG2StatusDTO:
+      type: object
+      required: [available, indexed_docs, indexed_chunks, jev_breaker, llm_breaker, degradation_hint]
+      properties:
+        available: { type: boolean }
+        indexed_docs: { type: integer }
+        indexed_chunks: { type: integer }
+        last_indexed_at: { type: string, format: date-time, nullable: true }
+        jev_breaker: { type: string }
+        llm_breaker: { type: string }
+        degradation_hint: { type: string }
+    SpaceSubscriptionDTO:
+      type: object
+      required: [space_id, state, pinned, sort_order, notify_mode]
+      properties:
+        space_id: { type: string }
+        state:
+          type: string
+          enum: [active, muted, hidden]
+        pinned: { type: boolean }
+        sort_order: { type: integer }
+        notify_mode:
+          type: string
+          enum: [all, deliverables_only, mentions_only]
+        last_viewed_at: { type: string, format: date-time, nullable: true }
+    TopologyDerivedReasonDTO:
+      type: object
+      required: [node_id, source_type, source_id]
+      properties:
+        node_id: { type: string }
+        source_type: { type: string }
+        source_id: { type: string }
+        source_label: { type: string }
+        project_id: { type: string }
+    ResolvedNodeBindingDTO:
+      type: object
+      required: [mode, explicit_node_ids, derived_node_ids, effective_node_ids, derived_reasons, expanded_to_all]
+      properties:
+        mode:
+          type: string
+          enum: [all, explicit, inherit]
+        explicit_node_ids:
+          type: array
+          items: { type: string }
+        derived_node_ids:
+          type: array
+          items: { type: string }
+        effective_node_ids:
+          type: array
+          items: { type: string }
+        derived_reasons:
+          type: array
+          items:
+            $ref: "#/components/schemas/TopologyDerivedReasonDTO"
+        expanded_to_all: { type: boolean }
+    TopologyAutoExpansionDTO:
+      type: object
+      required: [entity_type, entity_id, added_node_ids, expanded_to_all, reasons]
+      properties:
+        entity_type: { type: string }
+        entity_id: { type: string }
+        added_node_ids:
+          type: array
+          items: { type: string }
+        expanded_to_all: { type: boolean }
+        reasons:
+          type: array
+          items:
+            $ref: "#/components/schemas/TopologyDerivedReasonDTO"
+    SpaceUsageCountsDTO:
+      type: object
+      required: [projects, active_matters, open_threads, agents, channel_instances, secrets]
+      properties:
+        projects: { type: integer, format: int64 }
+        repositories: { type: integer, format: int64 }
+        active_matters: { type: integer, format: int64 }
+        open_threads: { type: integer, format: int64 }
+        agents: { type: integer, format: int64 }
+        channel_instances: { type: integer, format: int64 }
+        secrets: { type: integer, format: int64 }
+    SpaceDTO:
+      type: object
+      required: [id, name, description, tone, is_default, node_policy_mode, lock_node_boundary, default_requires, subscription, node_binding, created_at, updated_at]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        description: { type: string }
+        tone:
+          type: string
+          enum: [accent, emerald, amber, violet, rose, slate]
+        is_default: { type: boolean }
+        node_policy_mode:
+          type: string
+          enum: [all, explicit]
+        lock_node_boundary: { type: boolean }
+        default_requires:
+          type: object
+          additionalProperties: { type: string }
+        subscription:
+          $ref: "#/components/schemas/SpaceSubscriptionDTO"
+        node_binding:
+          $ref: "#/components/schemas/ResolvedNodeBindingDTO"
+        usage:
+          $ref: "#/components/schemas/SpaceUsageCountsDTO"
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    CreateSpaceRequest:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        description: { type: string }
+        tone:
+          type: string
+          enum: [accent, emerald, amber, violet, rose, slate]
+        default_requires:
+          type: object
+          additionalProperties: { type: string }
+        node_policy_mode:
+          type: string
+          enum: [all, explicit]
+        lock_node_boundary: { type: boolean }
+        explicit_node_ids:
+          type: array
+          items: { type: string }
+        is_default: { type: boolean }
+        pinned: { type: boolean }
+        sort_order: { type: integer }
+        notify_mode:
+          type: string
+          enum: [all, deliverables_only, mentions_only]
+    UpdateSpaceRequest:
+      type: object
+      properties:
+        name: { type: string }
+        description: { type: string }
+        tone:
+          type: string
+          enum: [accent, emerald, amber, violet, rose, slate]
+        default_requires:
+          type: object
+          additionalProperties: { type: string }
+        is_default: { type: boolean }
+    UpdateSpaceNodePolicyRequest:
+      type: object
+      required: [node_policy_mode]
+      properties:
+        node_policy_mode:
+          type: string
+          enum: [all, explicit]
+        lock_node_boundary: { type: boolean }
+        explicit_node_ids:
+          type: array
+          items: { type: string }
+    UpdateSpaceNodePolicyResponse:
+      type: object
+      required: [space, auto_expanded]
+      properties:
+        space:
+          $ref: "#/components/schemas/SpaceDTO"
+        auto_expanded:
+          type: array
+          items:
+            $ref: "#/components/schemas/TopologyAutoExpansionDTO"
+    UpdateSpaceSubscriptionRequest:
+      type: object
+      properties:
+        state:
+          type: string
+          enum: [active, muted, hidden]
+        pinned: { type: boolean }
+        sort_order: { type: integer }
+        notify_mode:
+          type: string
+          enum: [all, deliverables_only, mentions_only]
+        mark_viewed: { type: boolean }
+    RepoNodeBindingDTO:
+      type: object
+      required: [id, repository_id, node_id, mount_mode, local_path, access_mode, verify_status, resolved_default_branch, last_error, created_at, updated_at]
+      properties:
+        id: { type: string }
+        repository_id: { type: string }
+        node_id: { type: string }
+        mount_mode:
+          type: string
+          enum: [managed, attached]
+        local_path: { type: string }
+        access_mode:
+          type: string
+          enum: [read_only, read_write]
+        verify_status:
+          type: string
+          enum: [pending, ok_ro, ok_rw, failed, stale]
+        resolved_default_branch: { type: string }
+        last_error: { type: string }
+        verified_at: { type: string, format: date-time }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    RepositoryCoreDTO:
+      type: object
+      required: [id, space_id, slug, name, vcs_type, remote_url, normalized_remote, default_branch, created_at, updated_at]
+      properties:
+        id: { type: string }
+        space_id: { type: string }
+        slug: { type: string }
+        name: { type: string }
+        vcs_type: { type: string }
+        remote_url: { type: string }
+        normalized_remote: { type: string }
+        default_branch: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    RepositoryDTO:
+      allOf:
+        - $ref: "#/components/schemas/RepositoryCoreDTO"
+        - type: object
+          required: [bindings, linked_project_count]
+          properties:
+            bindings:
+              type: array
+              items:
+                $ref: "#/components/schemas/RepoNodeBindingDTO"
+            linked_project_count: { type: integer, format: int64 }
+    ProjectRepoSummaryDTO:
+      type: object
+      required: [project_id, repository_id, alias, is_primary, created_at, repository, bindings]
+      properties:
+        project_id: { type: string }
+        repository_id: { type: string }
+        alias: { type: string }
+        is_primary: { type: boolean }
+        created_at: { type: string, format: date-time }
+        repository:
+          $ref: "#/components/schemas/RepositoryCoreDTO"
+        bindings:
+          type: array
+          items:
+            $ref: "#/components/schemas/RepoNodeBindingDTO"
+    ProjectDTO:
+      type: object
+      required: [id, space_id, slug, title, description, brain_path, status, node_policy_mode, default_requires, node_binding, repositories, created_at, updated_at]
+      properties:
+        id: { type: string }
+        space_id: { type: string }
+        slug: { type: string }
+        title: { type: string }
+        description: { type: string }
+        brain_path: { type: string }
+        status:
+          type: string
+          enum: [active, archived]
+        node_policy_mode:
+          type: string
+          enum: [inherit, all, explicit]
+        default_requires:
+          type: object
+          additionalProperties: { type: string }
+        node_binding:
+          $ref: "#/components/schemas/ResolvedNodeBindingDTO"
+        repositories:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProjectRepoSummaryDTO"
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    CreateProjectRequest:
+      type: object
+      required: [slug, title]
+      properties:
+        slug: { type: string }
+        title: { type: string }
+        description: { type: string }
+        brain_path: { type: string }
+        node_policy_mode:
+          type: string
+          enum: [inherit, all, explicit]
+        explicit_node_ids:
+          type: array
+          items: { type: string }
+        default_requires:
+          type: object
+          additionalProperties: { type: string }
+    UpdateProjectRequest:
+      type: object
+      properties:
+        title: { type: string }
+        description: { type: string }
+        brain_path: { type: string }
+        status:
+          type: string
+          enum: [active, archived]
+        default_requires:
+          type: object
+          additionalProperties: { type: string }
+    UpdateProjectNodePolicyRequest:
+      type: object
+      required: [node_policy_mode]
+      properties:
+        node_policy_mode:
+          type: string
+          enum: [inherit, all, explicit]
+        explicit_node_ids:
+          type: array
+          items: { type: string }
+    LinkProjectRepositoryRequest:
+      type: object
+      required: [repository_id]
+      properties:
+        repository_id: { type: string }
+        alias: { type: string }
+        is_primary: { type: boolean }
+    ProjectMutationResponse:
+      type: object
+      required: [project, auto_expanded]
+      properties:
+        project:
+          $ref: "#/components/schemas/ProjectDTO"
+        auto_expanded:
+          type: array
+          items:
+            $ref: "#/components/schemas/TopologyAutoExpansionDTO"
+    RepoBindingRequest:
+      type: object
+      required: [node_id, mount_mode]
+      properties:
+        node_id: { type: string }
+        mount_mode:
+          type: string
+          enum: [managed, attached]
+        local_path: { type: string }
+        access_mode:
+          type: string
+          enum: [read_only, read_write]
+        allow_pending: { type: boolean }
+    CreateRepositoryRequest:
+      type: object
+      required: [slug, initial_bindings]
+      properties:
+        slug: { type: string }
+        name: { type: string }
+        vcs_type: { type: string, enum: [git, directory] }
+        remote_url: { type: string }
+        default_branch: { type: string }
+        initial_bindings:
+          type: array
+          items:
+            $ref: "#/components/schemas/RepoBindingRequest"
+        reuse_if_remote_exists: { type: boolean }
+        project_id: { type: string }
+        alias: { type: string }
+        is_primary: { type: boolean }
+    RepositoryMutationResponse:
+      type: object
+      required: [repository, auto_expanded]
+      properties:
+        repository:
+          $ref: "#/components/schemas/RepositoryDTO"
+        reused: { type: boolean }
+        auto_expanded:
+          type: array
+          items:
+            $ref: "#/components/schemas/TopologyAutoExpansionDTO"
+    UnbindRepositoryNodeResponse:
+      type: object
+      required: [repository]
+      properties:
+        repository:
+          $ref: "#/components/schemas/RepositoryDTO"
+        cleanup_warning: { type: string }
+    ArtifactDTO:
+      type: object
+      required: [id, space_id, project_id, matter_id, run_id, visibility, name, media_type, sha256, size_bytes, created_at]
+      properties:
+        id: { type: string }
+        space_id: { type: string }
+        project_id: { type: string }
+        matter_id: { type: string }
+        run_id: { type: string }
+        visibility:
+          type: string
+          enum: [private, space, external_safe]
+        name: { type: string }
+        media_type: { type: string }
+        sha256: { type: string }
+        size_bytes: { type: integer, format: int64 }
+        created_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+    CreateArtifactRequest:
+      type: object
+      required: [space_id, name, content]
+      properties:
+        space_id: { type: string }
+        project_id: { type: string }
+        matter_id: { type: string }
+        run_id: { type: string }
+        visibility:
+          type: string
+          enum: [private, space, external_safe]
+        name: { type: string }
+        media_type: { type: string }
+        content: { type: string }
+        encoding:
+          type: string
+          enum: [utf8, base64]

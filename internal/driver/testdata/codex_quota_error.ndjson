@@ -1,0 +1,2 @@
+{"type":"thread.started","thread_id":"codex-th-err"}
+{"type":"turn.failed","error":{"message":"You have hit your usage limit (insufficient_quota). Please retry later."}}

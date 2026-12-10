@@ -1,0 +1,1991 @@
+package engine
+
+import (
+	"context"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/obs"
+)
+
+const (
+	defaultTurnHistoryLimit     = 12
+	defaultTurnHistoryMaxChars  = 16000
+	defaultForkSnapshotTurns    = 6
+	defaultForkSnapshotMaxChars = 6000
+	defaultMatterBudgetZero     = 0
+	defaultInboxDrainBatchLimit = 64
+)
+
+// CreateThreadInput configures creating a standalone conversational topic Thread.
+type CreateThreadInput struct {
+	SpaceID       string
+	ProjectID     string
+	RepoIDs       []string
+	Title         string
+	TitleLocked   bool
+	AgentID       string
+	SourceChannel string
+	SourceActor   string
+}
+
+// UpdateThreadInput modifies mutable Thread metadata (rename, agent binding, and archive/unarchive).
+type UpdateThreadInput struct {
+	Title   *string
+	AgentID *string
+	State   *domain.ThreadState
+}
+
+// SendThreadTurnInput executes one user -> assistant dialogue turn inside a Thread.
+type SendThreadTurnInput struct {
+	Prompt            string
+	HarnessInstanceID string
+	Model             string
+	ReasoningEffort   string
+	Workdir           string
+	RepoDir           string
+	ProjectID         string
+	RepoIDs           []string
+	RepoAccessMode    domain.RepoAccessMode
+	BaseRef           string
+	ReadOnly          bool
+	ParkedSessionID   string
+	ExplicitNodeID    string
+	PreferredNodeID   string
+	Selector          domain.NodeSelector
+	FallbackHarnesses []string
+	SourceChannel     string
+	SourceActor       string
+	SourceMessageID   string
+	Origin            string // "web" | "channel" | "api"
+	Interrupt         bool   // when true and a Turn Run is active, enqueue + cancel active Run to preempt it
+}
+
+// SendThreadTurnResult indicates whether the prompt started a Turn/Run immediately or was
+// persisted into the Thread's serial inbox queue while an active Run is still executing.
+type SendThreadTurnResult struct {
+	Turn         *domain.Turn
+	Run          *domain.Run
+	LinkedMatter *domain.Matter
+	Queued       bool
+	InboxItem    *domain.ThreadInboxItem
+	QueuedCount  int
+}
+
+// PromoteThreadInput escalates a conversational Thread into a tracked Matter.
+type PromoteThreadInput struct {
+	Title           string
+	Kind            domain.MatterKind
+	Mode            domain.MatterMode
+	Intent          string
+	OriginTurnID    string
+	ParentMatterID  string
+	ProjectID       string
+	RepoIDs         []string
+	PreferredNodeID string
+	MaxBudgetUSD    float64
+	Fork            bool
+	WorkerAgentID   string
+	AutoDispatch    bool
+}
+
+// RouteInboundChannelInput supplies vendor-agnostic IM metadata for Hub-side thread routing.
+// No idle timeout is applied; direct chats remain on a continuous Thread unless explicitly reset
+// or directed at a historical card/thread via reply references.
+type RouteInboundChannelInput struct {
+	Channel         string
+	SessionKey      string
+	ChatID          string
+	ThreadKey       string
+	ChatType        string // "p2p" | "group" | "topic"
+	ParentMessageID string
+	RootMessageID   string
+	SpaceID         string
+	P2PMode         string // "dedicated" (default, one persistent thread per bot) | "main"
+	AgentID         string // optional AgentProfile ID bound to this channel instance
+	DefaultTitle    string
+	SourceActor     string
+}
+
+// RouteInboundChannelResult identifies the resolved Thread, optional backing Matter, and binding preferences.
+type RouteInboundChannelResult struct {
+	Thread    domain.Thread
+	Matter    *domain.Matter
+	Binding   domain.ChannelBinding
+	MatchedBy string // "message_ref" | "thread_binding" | "channel_binding" | "main_thread" | "dedicated_thread"
+}
+
+// EnsureMainThread returns the canonical persistent main conversation Thread for spaceID,
+// creating it lazily and idempotently on first access.
+func (s *Service) EnsureMainThread(ctx context.Context, scope domain.AuthScope, spaceID string) (domain.Thread, error) {
+	if strings.TrimSpace(spaceID) == "" {
+		spaceID = domain.DefaultSpaceID
+	}
+	if t, err := s.store.Threads().GetMainThread(ctx, scope, spaceID); err == nil {
+		return t, nil
+	} else if !errors.Is(err, domain.ErrNotFound) {
+		return domain.Thread{}, fmt.Errorf("engine.ensure_main_thread.get(%s): %w", spaceID, err)
+	}
+	now := s.now()
+	created := domain.Thread{
+		ID:            domain.NewID(),
+		TenantID:      scope.TenantID,
+		SpaceID:       spaceID,
+		OwnerUserID:   scope.UserID,
+		Kind:          domain.ThreadKindMain,
+		State:         domain.ThreadStateOpen,
+		Title:         "",
+		TitleLocked:   true,
+		SourceChannel: "web",
+		CreatedAt:     now,
+		UpdatedAt:     now,
+	}
+	if err := s.store.Threads().CreateThread(ctx, scope, created); err != nil {
+		if errors.Is(err, domain.ErrConflict) {
+			return s.store.Threads().GetMainThread(ctx, scope, spaceID)
+		}
+		return domain.Thread{}, fmt.Errorf("engine.ensure_main_thread.create(%s): %w", spaceID, err)
+	}
+	return created, nil
+}
+
+// CreateThread creates an open standalone topic Thread.
+func (s *Service) CreateThread(ctx context.Context, scope domain.AuthScope, in CreateThreadInput) (domain.Thread, error) {
+	if strings.TrimSpace(in.SpaceID) == "" {
+		in.SpaceID = domain.DefaultSpaceID
+	}
+	if strings.TrimSpace(in.SourceChannel) == "" {
+		in.SourceChannel = "web"
+	}
+	title := strings.TrimSpace(in.Title)
+	now := s.now()
+	t := domain.Thread{
+		ID:            domain.NewID(),
+		TenantID:      scope.TenantID,
+		SpaceID:       in.SpaceID,
+		ProjectID:     strings.TrimSpace(in.ProjectID),
+		RepoIDs:       dedupNonEmpty(in.RepoIDs),
+		OwnerUserID:   scope.UserID,
+		Kind:          domain.ThreadKindTopic,
+		State:         domain.ThreadStateOpen,
+		Title:         title,
+		TitleLocked:   in.TitleLocked || title != "",
+		AgentID:       strings.TrimSpace(in.AgentID),
+		SourceChannel: strings.TrimSpace(in.SourceChannel),
+		SourceActor:   strings.TrimSpace(in.SourceActor),
+		CreatedAt:     now,
+		UpdatedAt:     now,
+	}
+	if err := s.store.Threads().CreateThread(ctx, scope, t); err != nil {
+		return domain.Thread{}, fmt.Errorf("engine.create_thread: %w", err)
+	}
+	return t, nil
+}
+
+// UpdateThread renames (locking the title) or archives/unarchives a Thread.
+func (s *Service) UpdateThread(ctx context.Context, scope domain.AuthScope, threadID string, in UpdateThreadInput) (domain.Thread, error) {
+	t, err := s.store.Threads().GetThread(ctx, scope, threadID)
+	if err != nil {
+		return domain.Thread{}, err
+	}
+	if in.Title != nil {
+		t.Title = strings.TrimSpace(*in.Title)
+		t.TitleLocked = true
+	}
+	if in.AgentID != nil {
+		clean := strings.TrimSpace(*in.AgentID)
+		if clean != "" {
+			if _, aErr := s.store.Agents().GetAgentProfile(ctx, scope, clean); aErr != nil {
+				return domain.Thread{}, fmt.Errorf("agent profile %q not found: %w", clean, aErr)
+			}
+		}
+		t.AgentID = clean
+	}
+	if in.State != nil {
+		switch *in.State {
+		case domain.ThreadStateOpen:
+			t.State = domain.ThreadStateOpen
+		case domain.ThreadStateArchived:
+			if t.Kind == domain.ThreadKindMain {
+				return domain.Thread{}, fmt.Errorf("canonical main thread cannot be archived: %w", domain.ErrInvalidInput)
+			}
+			t.State = domain.ThreadStateArchived
+		default:
+			return domain.Thread{}, fmt.Errorf("invalid thread state %q: %w", *in.State, domain.ErrInvalidInput)
+		}
+	}
+	t.UpdatedAt = s.now()
+	if err := s.store.Threads().UpdateThread(ctx, scope, t); err != nil {
+		return domain.Thread{}, fmt.Errorf("engine.update_thread(%s): %w", threadID, err)
+	}
+	return t, nil
+}
+
+// SendThreadTurn records a linear dialogue Turn on threadID, automatically resumes the parked
+// native session for the chosen (thread, node, harness, workdir) tuple when present, or assembles
+// bounded cold-start context (linked Matter.ContextPack + recent full Turns) otherwise.
+// When the Thread already has an active Turn Run (and is not awaiting approval), the message is
+// persisted into thread_inbox for FIFO batch consumption once the active Run terminates, preventing
+// concurrent --resume races; setting Interrupt cancels the active Run so this message runs next.
+func (s *Service) SendThreadTurn(ctx context.Context, scope domain.AuthScope, threadID string, in SendThreadTurnInput) (SendThreadTurnResult, error) {
+	prompt := strings.TrimSpace(in.Prompt)
+	if prompt == "" {
+		return SendThreadTurnResult{}, fmt.Errorf("prompt required: %w", domain.ErrInvalidInput)
+	}
+	if err := domain.ValidateModelName(in.Model); err != nil {
+		return SendThreadTurnResult{}, fmt.Errorf("invalid model: %w", err)
+	}
+	if err := domain.ValidateReasoningEffort(in.ReasoningEffort); err != nil {
+		return SendThreadTurnResult{}, fmt.Errorf("invalid reasoning_effort: %w", err)
+	}
+	thread, err := s.store.Threads().GetThread(ctx, scope, threadID)
+	if err != nil {
+		return SendThreadTurnResult{}, fmt.Errorf("engine.send_turn.get_thread: %w", err)
+	}
+	if thread.State != domain.ThreadStateOpen {
+		return SendThreadTurnResult{}, fmt.Errorf("thread %s is %s: %w", thread.ID, thread.State, domain.ErrConflict)
+	}
+	if in.HarnessInstanceID == "" {
+		if agentCtx, aErr := s.resolveThreadAgent(ctx, scope, thread.AgentID); aErr == nil && agentCtx != nil && agentCtx.Profile.DefaultHarness != "" {
+			in.HarnessInstanceID = agentCtx.Profile.DefaultHarness
+		} else {
+			in.HarnessInstanceID = "mock"
+		}
+	}
+	var linkedMatter *domain.Matter
+	if m, found, mErr := s.store.Matters().GetMatterByThread(ctx, scope, thread.ID); mErr != nil {
+		return SendThreadTurnResult{}, fmt.Errorf("engine.send_turn.get_matter: %w", mErr)
+	} else if found {
+		if m.State == domain.MatterStateDone || m.State == domain.MatterStateCanceled {
+			return SendThreadTurnResult{}, fmt.Errorf("matter %s is %s; reopen before sending follow-up: %w", m.ID, m.State, domain.ErrInvalidTransition)
+		}
+		linkedMatter = &m
+	}
+
+	now := s.now()
+	dailySpent, err := s.store.Runs().SumSpentSince(ctx, scope, utcDayStart(now))
+	if err != nil {
+		return SendThreadTurnResult{}, fmt.Errorf("engine.send_turn.daily_spent: %w", err)
+	}
+	budgetTarget := domain.Matter{MaxBudgetUSD: defaultMatterBudgetZero}
+	if linkedMatter != nil {
+		budgetTarget = *linkedMatter
+	}
+	if budgetErr := CheckBudget(budgetTarget, 0, dailySpent, s.BudgetLimits()); budgetErr != nil {
+		s.metrics.LoopCapHits.WithLabelValues("budget_precheck").Inc()
+		return SendThreadTurnResult{}, fmt.Errorf("engine.send_turn.budget: %w", budgetErr)
+	}
+
+	activeRun, err := s.findActiveThreadTurnRun(ctx, scope, thread.ID)
+	if err != nil {
+		return SendThreadTurnResult{}, err
+	}
+	if activeRun != nil {
+		return s.enqueueThreadInboxAndMaybeInterrupt(ctx, scope, thread, linkedMatter, *activeRun, in, prompt, now)
+	}
+
+	turn, run, err := s.dispatchThreadTurnNow(ctx, scope, thread, linkedMatter, in, prompt, nil, now)
+	if err != nil {
+		if errors.Is(err, domain.ErrConflict) {
+			// Concurrent writer won the idx_runs_one_active_per_thread slot; fall back cleanly to inbox queueing.
+			raceRun, rErr := s.findActiveThreadTurnRun(ctx, scope, thread.ID)
+			if rErr != nil {
+				return SendThreadTurnResult{}, rErr
+			}
+			if raceRun != nil {
+				return s.enqueueThreadInboxAndMaybeInterrupt(ctx, scope, thread, linkedMatter, *raceRun, in, prompt, now)
+			}
+		}
+		return SendThreadTurnResult{}, err
+	}
+	if s.onTurnCreated != nil {
+		s.onTurnCreated(scope.TenantID, turn, run, linkedMatter, 0)
+	}
+	return SendThreadTurnResult{
+		Turn:         &turn,
+		Run:          &run,
+		LinkedMatter: linkedMatter,
+		Queued:       false,
+	}, nil
+}
+
+func (s *Service) findActiveThreadTurnRun(ctx context.Context, scope domain.AuthScope, threadID string) (*domain.Run, error) {
+	existingRuns, err := s.store.Runs().ListRunsByThread(ctx, scope, threadID)
+	if err != nil {
+		return nil, fmt.Errorf("engine.send_turn.list_runs: %w", err)
+	}
+	var active *domain.Run
+	for i := range existingRuns {
+		r := existingRuns[i]
+		if cErr := domain.CanInjectRunMessage(r.State); errors.Is(cErr, domain.ErrAwaitingApproval) {
+			return nil, fmt.Errorf("run %s is %s: %w", r.ID, r.State, cErr)
+		}
+		if r.IsTurnRun() && domain.IsActiveRunState(r.State) && active == nil {
+			copied := r
+			active = &copied
+		}
+	}
+	return active, nil
+}
+
+func (s *Service) enqueueThreadInboxAndMaybeInterrupt(
+	ctx context.Context,
+	scope domain.AuthScope,
+	thread domain.Thread,
+	linkedMatter *domain.Matter,
+	activeRun domain.Run,
+	in SendThreadTurnInput,
+	prompt string,
+	now time.Time,
+) (SendThreadTurnResult, error) {
+	sourceChannel := strings.TrimSpace(in.SourceChannel)
+	if sourceChannel == "" {
+		sourceChannel = "web"
+	}
+	origin := strings.TrimSpace(in.Origin)
+	if origin == "" {
+		if sourceChannel == "web" {
+			origin = "web"
+		} else {
+			origin = "channel"
+		}
+	}
+	corr := obs.GetCorrelation(ctx)
+	var item domain.ThreadInboxItem
+	var linkedMatterID string
+	if linkedMatter != nil {
+		linkedMatterID = linkedMatter.ID
+	}
+	err := s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
+		var eErr error
+		item, eErr = tx.Threads().EnqueueThreadInbox(ctx, scope, domain.ThreadInboxItem{
+			ID:                domain.NewID(),
+			TenantID:          scope.TenantID,
+			ThreadID:          thread.ID,
+			SourceChannel:     sourceChannel,
+			SourceActor:       strings.TrimSpace(in.SourceActor),
+			SourceMessageID:   strings.TrimSpace(in.SourceMessageID),
+			Origin:            origin,
+			Prompt:            prompt,
+			HarnessInstanceID: in.HarnessInstanceID,
+			Model:             in.Model,
+			ReasoningEffort:   in.ReasoningEffort,
+			Workdir:           in.Workdir,
+			RepoDir:           in.RepoDir,
+			BaseRef:           in.BaseRef,
+			ReadOnly:          in.ReadOnly,
+			PreferredNodeID:   in.PreferredNodeID,
+			Selector:          in.Selector,
+			FallbackHarnesses: in.FallbackHarnesses,
+			Status:            domain.ThreadInboxStatusQueued,
+			CreatedAt:         now,
+			UpdatedAt:         now,
+		})
+		if eErr != nil {
+			return eErr
+		}
+		if in.SourceMessageID != "" && sourceChannel != "web" {
+			if err := tx.Routing().RecordChannelMessageRef(ctx, scope, domain.ChannelMessageRef{
+				Channel:           sourceChannel,
+				ExternalMessageID: strings.TrimSpace(in.SourceMessageID),
+				ThreadID:          thread.ID,
+				CreatedAt:         now,
+			}); err != nil {
+				return err
+			}
+		}
+		return tx.Events().AppendEvent(ctx, scope, domain.Event{
+			SpaceID:    thread.SpaceID,
+			Visibility: domain.VisibilityPrivate,
+			Source:     "inbox",
+			Identity:   domain.IdentityOwner,
+			Kind:       "thread.inbox.queued",
+			ThreadID:   thread.ID,
+			MatterID:   linkedMatterID,
+			RunID:      activeRun.ID,
+			TraceID:    corr.TraceID,
+			Summary:    fmt.Sprintf("Queued message while run %s is %s", activeRun.ID, activeRun.State),
+			OccurredAt: now,
+		})
+	})
+	if err != nil {
+		return SendThreadTurnResult{}, fmt.Errorf("engine.send_turn.enqueue_inbox: %w", err)
+	}
+
+	if in.Interrupt {
+		if _, cErr := s.CancelRun(ctx, scope, activeRun.ID); cErr != nil && !errors.Is(cErr, domain.ErrConflict) {
+			obs.Logger(ctx).Warn("interrupt active turn run failed", "thread_id", thread.ID, "run_id", activeRun.ID, "err", cErr)
+		}
+	}
+
+	queuedItems, qErr := s.store.Threads().ListQueuedThreadInbox(ctx, scope, thread.ID, defaultInboxDrainBatchLimit)
+	if qErr != nil {
+		obs.Logger(ctx).Warn("list queued thread inbox count failed", "thread_id", thread.ID, "err", qErr)
+	}
+	queuedCount := len(queuedItems)
+	if s.onThreadInboxUpdated != nil {
+		s.onThreadInboxUpdated(scope.TenantID, thread.ID, queuedCount)
+	}
+	return SendThreadTurnResult{
+		LinkedMatter: linkedMatter,
+		Queued:       true,
+		InboxItem:    &item,
+		QueuedCount:  queuedCount,
+	}, nil
+}
+
+func (s *Service) dispatchThreadTurnNow(
+	ctx context.Context,
+	scope domain.AuthScope,
+	thread domain.Thread,
+	linkedMatter *domain.Matter,
+	in SendThreadTurnInput,
+	prompt string,
+	consumedInboxIDs []string,
+	now time.Time,
+) (domain.Turn, domain.Run, error) {
+	agentCtx, err := s.resolveThreadAgent(ctx, scope, thread.AgentID)
+	if err != nil {
+		return domain.Turn{}, domain.Run{}, fmt.Errorf("engine.send_turn.resolve_agent: %w", err)
+	}
+	if agentCtx != nil {
+		p := agentCtx.Profile
+		if in.HarnessInstanceID == "" || in.HarnessInstanceID == "mock" {
+			if p.DefaultHarness != "" {
+				in.HarnessInstanceID = p.DefaultHarness
+			}
+		}
+		if in.Model == "" && p.DefaultModel != "" {
+			in.Model = p.DefaultModel
+		}
+		if in.ReasoningEffort == "" && p.DefaultEffort != "" && !domain.ModelHasEffortSuffix(in.Model) {
+			in.ReasoningEffort = p.DefaultEffort
+		}
+		if in.PreferredNodeID == "" && p.DefaultNodeID != "" {
+			in.PreferredNodeID = p.DefaultNodeID
+		}
+		if in.Workdir == "" && in.RepoDir == "" && p.DefaultWorkdir != "" {
+			in.Workdir = p.DefaultWorkdir
+		}
+		if len(in.Selector.Requires) == 0 && len(in.Selector.Prefers) == 0 && (len(p.Selector.Requires) > 0 || len(p.Selector.Prefers) > 0) {
+			in.Selector = p.Selector
+		}
+		if !in.ReadOnly && (p.ReadOnlyDefault || p.Role == domain.AgentRoleRouter) {
+			in.ReadOnly = true
+		}
+	}
+	if in.HarnessInstanceID == "" {
+		in.HarnessInstanceID = "mock"
+	}
+
+	agentDefaultNodeID := ""
+	if agentCtx != nil {
+		agentDefaultNodeID = strings.TrimSpace(agentCtx.Profile.DefaultNodeID)
+	}
+	effectiveProjectID := strings.TrimSpace(in.ProjectID)
+	if effectiveProjectID == "" && linkedMatter != nil {
+		effectiveProjectID = strings.TrimSpace(linkedMatter.ProjectID)
+	}
+	if effectiveProjectID == "" {
+		effectiveProjectID = strings.TrimSpace(thread.ProjectID)
+	}
+	effectiveRepoIDs := dedupNonEmpty(in.RepoIDs)
+	if len(effectiveRepoIDs) == 0 {
+		effectiveRepoIDs = dedupNonEmpty(thread.RepoIDs)
+	}
+	schedRes, topoPlan, err := s.scheduleForThread(ctx, scope, thread, linkedMatter, topologyScheduleInput{
+		SpaceID:            thread.SpaceID,
+		ProjectID:          effectiveProjectID,
+		RepoIDs:            effectiveRepoIDs,
+		RepoAccessMode:     in.RepoAccessMode,
+		ReadOnly:           in.ReadOnly,
+		HasLegacyRepoDir:   in.RepoDir != "",
+		HarnessInstanceID:  in.HarnessInstanceID,
+		Selector:           in.Selector,
+		ExplicitNodeID:     in.ExplicitNodeID,
+		PreferredNodeID:    in.PreferredNodeID,
+		AgentDefaultNodeID: agentDefaultNodeID,
+		Now:                now,
+	})
+	if err != nil {
+		return domain.Turn{}, domain.Run{}, err
+	}
+	workdirKey := domain.WorkspaceKey(in.Workdir, in.RepoDir)
+	nativeSessionID := strings.TrimSpace(in.ParkedSessionID)
+	// ReadOnly OS sandboxes block writes to CLI state dirs (~/.gemini, ~/.claude, ~/.codex),
+	// so ReadOnly turns always run via deterministic cold-start history instead of native --resume.
+	if nativeSessionID == "" && !in.ReadOnly {
+		if sess, ok, sErr := s.store.Threads().GetThreadSession(ctx, scope, thread.ID, thread.AgentID, schedRes.Chosen.ID, in.HarnessInstanceID, workdirKey); sErr == nil && ok {
+			nativeSessionID = sess.NativeSessionID
+		}
+	}
+
+	sourceChannel := strings.TrimSpace(in.SourceChannel)
+	if sourceChannel == "" {
+		sourceChannel = "web"
+	}
+	origin := strings.TrimSpace(in.Origin)
+	if origin == "" {
+		if sourceChannel == "web" {
+			origin = "web"
+		} else {
+			origin = "channel"
+		}
+	}
+
+	var staticL0 string
+	var inlineAgentCtx *AgentProfileWithDocs
+	if in.HarnessInstanceID != "mock" {
+		// Real harnesses (claude-code, agy, codex) receive byte-stable L0 context natively via
+		// Harness instruction channels so Prefix Prompt Cache stays warm across turns.
+		staticL0 = s.buildL0StaticContext(ctx, scope, agentCtx)
+	} else {
+		inlineAgentCtx = agentCtx
+	}
+
+	var effectivePrompt string
+	var packJSON []byte
+	var linkedMatterID string
+	var linkedPack *domain.ContextPack
+	if linkedMatter != nil {
+		linkedMatterID = linkedMatter.ID
+		linkedPack = &linkedMatter.ContextPack
+		packJSON, err = json.Marshal(linkedMatter.ContextPack)
+		if err != nil {
+			return domain.Turn{}, domain.Run{}, fmt.Errorf("engine.send_turn.marshal_pack: %w", err)
+		}
+	}
+	if nativeSessionID != "" {
+		// Native CLI session resumes on the exact (thread, agent, node, harness, workdir) tuple, keeping Prompt Cache warm.
+		effectivePrompt = prompt
+	} else {
+		effectivePrompt, err = s.buildColdStartTurnPrompt(ctx, scope, thread, inlineAgentCtx, linkedPack, prompt)
+		if err != nil {
+			return domain.Turn{}, domain.Run{}, fmt.Errorf("engine.send_turn.history: %w", err)
+		}
+	}
+	if in.HarnessInstanceID != "mock" {
+		// Append L3 ephemeral per-turn metadata strictly to the TAIL of the user prompt (both cold-start and --resume)
+		// so the static L0 prefix and conversation history prefix remain 100% cache-hit stable.
+		l3Tail := s.buildL3TurnMetaTail(ctx, scope, now, sourceChannel, in.SourceActor, thread.SpaceID, schedRes.Chosen.ID)
+		if l3Tail != "" {
+			if in.ReadOnly {
+				l3Tail += "\n[Output Policy: readonly workspace; keep scratch files under $TMPDIR and deliver durable reports inline or via alex_brain_write / alex_publish_html instead of host /tmp.]"
+			}
+			effectivePrompt = strings.TrimRight(effectivePrompt, "\n") + "\n\n" + l3Tail
+		}
+	}
+
+	fallbacks := in.FallbackHarnesses
+	if fallbacks == nil && in.HarnessInstanceID != "mock" {
+		fallbacks = s.defaultFallbacksExcluding(in.HarnessInstanceID)
+	}
+
+	corr := obs.GetCorrelation(ctx)
+	turnID := domain.NewID()
+	runID := domain.NewID()
+	run := domain.Run{
+		ID:                runID,
+		TenantID:          scope.TenantID,
+		MatterID:          linkedMatterID,
+		ThreadID:          thread.ID,
+		TurnID:            turnID,
+		NodeID:            schedRes.Chosen.ID,
+		HarnessInstanceID: in.HarnessInstanceID,
+		Model:             in.Model,
+		ReasoningEffort:   in.ReasoningEffort,
+		State:             domain.RunStateQueued,
+		ParkedSessionID:   nativeSessionID,
+		Workdir:           in.Workdir,
+		RepoDir:           in.RepoDir,
+		BaseRef:           in.BaseRef,
+		ReadOnly:          in.ReadOnly,
+		FallbackHarnesses: fallbacks,
+		TraceID:           corr.TraceID,
+		Prompt:            prompt,
+		CreatedAt:         now,
+		UpdatedAt:         now,
+	}
+	outboxPayload, err := json.Marshal(DispatchStartRunPayload{
+		TenantID:              scope.TenantID,
+		UserID:                scope.UserID,
+		MatterID:              linkedMatterID,
+		ThreadID:              thread.ID,
+		TurnID:                turnID,
+		RunID:                 run.ID,
+		NodeID:                run.NodeID,
+		HarnessInstanceID:     run.HarnessInstanceID,
+		Model:                 run.Model,
+		ReasoningEffort:       run.ReasoningEffort,
+		Prompt:                effectivePrompt,
+		ContextPackJSON:       packJSON,
+		Workdir:               run.Workdir,
+		RepoDir:               run.RepoDir,
+		SpaceSlug:             topoPlan.spaceSlug,
+		ProjectSlug:           topoPlan.projectSlug,
+		RepoMounts:            topoMounts(topoPlan, run.NodeID, run.BaseRef),
+		RemoteRepos:           topoRemotes(topoPlan, run.NodeID, run.BaseRef),
+		RepoAccessMode:        topoPlan.repoAccessMode,
+		BaseRef:               run.BaseRef,
+		ParkedSessionID:       run.ParkedSessionID,
+		ReadOnly:              run.ReadOnly,
+		StaticContextMarkdown: staticL0,
+		Traceparent:           obs.InjectTraceparent(ctx),
+	})
+	if err != nil {
+		return domain.Turn{}, domain.Run{}, fmt.Errorf("engine.send_turn.marshal_outbox: %w", err)
+	}
+	auditPayload, err := json.Marshal(schedRes)
+	if err != nil {
+		return domain.Turn{}, domain.Run{}, fmt.Errorf("engine.send_turn.marshal_audit: %w", err)
+	}
+
+	var createdTurn domain.Turn
+	err = s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
+		var tErr error
+		createdTurn, tErr = tx.Threads().CreateTurn(ctx, scope, domain.Turn{
+			ID:              turnID,
+			TenantID:        scope.TenantID,
+			ThreadID:        thread.ID,
+			SourceChannel:   sourceChannel,
+			SourceActor:     strings.TrimSpace(in.SourceActor),
+			SourceMessageID: strings.TrimSpace(in.SourceMessageID),
+			Origin:          origin,
+			UserText:        prompt,
+			ActiveRunID:     run.ID,
+			Status:          domain.TurnStatusRunning,
+			CreatedAt:       now,
+		})
+		if tErr != nil {
+			return tErr
+		}
+		if err := tx.Runs().CreateRun(ctx, scope, run); err != nil {
+			return err
+		}
+		if linkedMatter != nil && (linkedMatter.State == domain.MatterStateIntake || linkedMatter.State == domain.MatterStateVerifying) {
+			if err := tx.Matters().TransitionMatterState(ctx, scope, linkedMatter.ID, linkedMatter.State, domain.MatterStateActive, now); err != nil {
+				return err
+			}
+			linkedMatter.State = domain.MatterStateActive
+		}
+		if len(consumedInboxIDs) > 0 {
+			if err := tx.Threads().ConsumeThreadInboxItems(ctx, scope, consumedInboxIDs, createdTurn.ID, now); err != nil {
+				return err
+			}
+		}
+		if in.SourceMessageID != "" && sourceChannel != "web" {
+			if err := tx.Routing().RecordChannelMessageRef(ctx, scope, domain.ChannelMessageRef{
+				Channel:           sourceChannel,
+				ExternalMessageID: strings.TrimSpace(in.SourceMessageID),
+				ThreadID:          thread.ID,
+				TurnID:            createdTurn.ID,
+				CreatedAt:         now,
+			}); err != nil {
+				return err
+			}
+		}
+		if err := tx.Events().AppendEvent(ctx, scope, domain.Event{
+			SpaceID:     thread.SpaceID,
+			Visibility:  domain.VisibilityPrivate,
+			Source:      "scheduler",
+			Identity:    domain.IdentitySystem,
+			Kind:        "decision.scheduler.picked",
+			ThreadID:    thread.ID,
+			MatterID:    linkedMatterID,
+			RunID:       run.ID,
+			NodeID:      run.NodeID,
+			TraceID:     corr.TraceID,
+			Summary:     fmt.Sprintf("Scheduled turn onto node %s (%s)", schedRes.Chosen.ID, schedRes.Chosen.Name),
+			PayloadJSON: auditPayload,
+			OccurredAt:  now,
+		}); err != nil {
+			return err
+		}
+		return tx.Outbox().EnqueueOutbox(ctx, scope, domain.OutboxTask{
+			ID:             domain.NewID(),
+			Topic:          OutboxTopicNodeStartRun,
+			PayloadJSON:    outboxPayload,
+			IdempotencyKey: "start_run:" + run.ID,
+			TraceID:        corr.TraceID,
+			RunAt:          now,
+			MaxAttempts:    5,
+		})
+	})
+	if err != nil {
+		return domain.Turn{}, domain.Run{}, fmt.Errorf("engine.send_turn.tx: %w", err)
+	}
+	return createdTurn, run, nil
+}
+
+// CancelThreadInbox cancels queued inbox items for threadID (all queued items when itemIDs is empty).
+func (s *Service) CancelThreadInbox(ctx context.Context, scope domain.AuthScope, threadID string, itemIDs []string) (int64, error) {
+	canceled, err := s.store.Threads().CancelThreadInboxItems(ctx, scope, threadID, itemIDs, s.now())
+	if err != nil {
+		return 0, fmt.Errorf("engine.cancel_thread_inbox(%s): %w", threadID, err)
+	}
+	if s.onThreadInboxUpdated != nil {
+		if remaining, rErr := s.store.Threads().ListQueuedThreadInbox(ctx, scope, threadID, defaultInboxDrainBatchLimit); rErr != nil {
+			obs.Logger(ctx).Warn("list remaining thread inbox after cancel failed", "thread_id", threadID, "err", rErr)
+		} else {
+			s.onThreadInboxUpdated(scope.TenantID, threadID, len(remaining))
+		}
+	}
+	return canceled, nil
+}
+
+// drainThreadInbox coalesces all queued FIFO messages on threadID into a single Turn and dispatches
+// it once the thread has no active Turn Run.
+func (s *Service) drainThreadInbox(ctx context.Context, scope domain.AuthScope, threadID string) bool {
+	if threadID == "" {
+		return false
+	}
+	items, err := s.store.Threads().ListQueuedThreadInbox(ctx, scope, threadID, defaultInboxDrainBatchLimit)
+	if err != nil || len(items) == 0 {
+		return false
+	}
+	thread, err := s.store.Threads().GetThread(ctx, scope, threadID)
+	if err != nil || thread.State != domain.ThreadStateOpen {
+		return false
+	}
+	var linkedMatter *domain.Matter
+	if m, found, mErr := s.store.Matters().GetMatterByThread(ctx, scope, thread.ID); mErr == nil && found {
+		if m.State == domain.MatterStateDone || m.State == domain.MatterStateCanceled {
+			return false
+		}
+		linkedMatter = &m
+	}
+	if active, aErr := s.findActiveThreadTurnRun(ctx, scope, thread.ID); aErr != nil || active != nil {
+		return false
+	}
+
+	now := s.now()
+	dailySpent, err := s.store.Runs().SumSpentSince(ctx, scope, utcDayStart(now))
+	if err != nil {
+		obs.Logger(ctx).Warn("drain inbox: sum daily spent failed", "thread_id", threadID, "err", err)
+		return false
+	}
+	budgetTarget := domain.Matter{MaxBudgetUSD: defaultMatterBudgetZero}
+	if linkedMatter != nil {
+		budgetTarget = *linkedMatter
+	}
+	if budgetErr := CheckBudget(budgetTarget, 0, dailySpent, s.BudgetLimits()); budgetErr != nil {
+		s.metrics.LoopCapHits.WithLabelValues("budget_precheck").Inc()
+		obs.Logger(ctx).Warn("drain inbox blocked by budget cap", "thread_id", threadID, "err", budgetErr)
+		return false
+	}
+
+	mergedInput, mergedPrompt, ids := mergeInboxItems(items)
+	turn, run, dErr := s.dispatchThreadTurnNow(ctx, scope, thread, linkedMatter, mergedInput, mergedPrompt, ids, now)
+	if dErr != nil {
+		obs.Logger(ctx).Warn("drain thread inbox dispatch failed", "thread_id", threadID, "count", len(items), "err", dErr)
+		return false
+	}
+	if s.onTurnCreated != nil {
+		s.onTurnCreated(scope.TenantID, turn, run, linkedMatter, len(items))
+	}
+	if s.onThreadInboxUpdated != nil {
+		if remaining, rErr := s.store.Threads().ListQueuedThreadInbox(ctx, scope, thread.ID, defaultInboxDrainBatchLimit); rErr != nil {
+			obs.Logger(ctx).Warn("list remaining thread inbox after drain failed", "thread_id", thread.ID, "err", rErr)
+		} else {
+			s.onThreadInboxUpdated(scope.TenantID, thread.ID, len(remaining))
+		}
+	}
+	return true
+}
+
+func mergeInboxItems(items []domain.ThreadInboxItem) (SendThreadTurnInput, string, []string) {
+	ids := make([]string, 0, len(items))
+	var in SendThreadTurnInput
+	for _, it := range items {
+		ids = append(ids, it.ID)
+		if it.HarnessInstanceID != "" {
+			in.HarnessInstanceID = it.HarnessInstanceID
+		}
+		if it.Model != "" {
+			in.Model = it.Model
+		}
+		if it.ReasoningEffort != "" {
+			in.ReasoningEffort = it.ReasoningEffort
+		}
+		if it.Workdir != "" {
+			in.Workdir = it.Workdir
+		}
+		if it.RepoDir != "" {
+			in.RepoDir = it.RepoDir
+		}
+		if it.BaseRef != "" {
+			in.BaseRef = it.BaseRef
+		}
+		in.ReadOnly = it.ReadOnly
+		if it.PreferredNodeID != "" {
+			in.PreferredNodeID = it.PreferredNodeID
+		}
+		if len(it.Selector.Requires) > 0 || len(it.Selector.Prefers) > 0 {
+			in.Selector = it.Selector
+		}
+		if it.FallbackHarnesses != nil {
+			in.FallbackHarnesses = it.FallbackHarnesses
+		}
+		if it.SourceChannel != "" {
+			in.SourceChannel = it.SourceChannel
+		}
+		if it.SourceActor != "" {
+			in.SourceActor = it.SourceActor
+		}
+		if it.SourceMessageID != "" {
+			in.SourceMessageID = it.SourceMessageID
+		}
+		if it.Origin != "" {
+			in.Origin = it.Origin
+		}
+	}
+	if in.HarnessInstanceID == "" {
+		in.HarnessInstanceID = "mock"
+	}
+	if len(items) == 1 {
+		in.Prompt = items[0].Prompt
+		return in, items[0].Prompt, ids
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "[合并了排队期间收到的 %d 条消息，请一并理解并统一回应]\n", len(items))
+	for i, it := range items {
+		fmt.Fprintf(&b, "\n%d. (%s) %s\n", i+1, it.CreatedAt.UTC().Format("15:04:05"), strings.TrimSpace(it.Prompt))
+	}
+	merged := strings.TrimSpace(b.String())
+	in.Prompt = merged
+	return in, merged, ids
+}
+
+func topoMounts(p topologySchedulePlan, nodeID, baseRef string) []domain.MountedRepoSpec {
+	m, _ := p.resolveRunMounts(nodeID, baseRef)
+	return m
+}
+
+func topoRemotes(p topologySchedulePlan, nodeID, baseRef string) []domain.RemoteRepoHint {
+	_, r := p.resolveRunMounts(nodeID, baseRef)
+	return r
+}
+
+func (s *Service) scheduleForThread(
+	ctx context.Context,
+	scope domain.AuthScope,
+	thread domain.Thread,
+	linkedMatter *domain.Matter,
+	topoIn topologyScheduleInput,
+) (ScheduleResult, topologySchedulePlan, error) {
+	nodes, err := s.store.Nodes().ListNodes(ctx, scope)
+	if err != nil {
+		return ScheduleResult{}, topologySchedulePlan{}, fmt.Errorf("engine.send_turn.list_nodes: %w", err)
+	}
+	health, err := s.store.Nodes().ListHarnessHealth(ctx, scope)
+	if err != nil {
+		return ScheduleResult{}, topologySchedulePlan{}, fmt.Errorf("engine.send_turn.list_health: %w", err)
+	}
+	topoPlan, topoErr := s.prepareTopologySchedule(ctx, scope, nodes, topoIn)
+	if topoErr != nil {
+		return ScheduleResult{}, topologySchedulePlan{}, topoErr
+	}
+	schedRes, schedErr := PickNode(nodes, health, topoPlan.req)
+	if schedErr != nil {
+		auditPayload, mErr := json.Marshal(schedRes)
+		if mErr == nil {
+			matterID := ""
+			if linkedMatter != nil {
+				matterID = linkedMatter.ID
+			}
+			if aErr := s.store.Events().AppendEvent(ctx, scope, domain.Event{
+				SpaceID:     thread.SpaceID,
+				Visibility:  domain.VisibilityPrivate,
+				Source:      "scheduler",
+				Identity:    domain.IdentitySystem,
+				Kind:        "decision.scheduler.rejected",
+				ThreadID:    thread.ID,
+				MatterID:    matterID,
+				TraceID:     obs.GetCorrelation(ctx).TraceID,
+				Summary:     "Scheduler found no eligible node: " + schedErr.Error(),
+				PayloadJSON: auditPayload,
+				OccurredAt:  topoIn.Now,
+			}); aErr != nil {
+				obs.Logger(ctx).Warn("failed to append turn scheduler rejection audit", "err", aErr)
+			}
+		}
+		return schedRes, topoPlan, fmt.Errorf("engine.send_turn.pick_node: %w", schedErr)
+	}
+	s.markCircuitHalfOpenIfExpired(ctx, scope, health, schedRes.Chosen.ID, topoIn.HarnessInstanceID, topoIn.Now)
+	return schedRes, topoPlan, nil
+}
+
+// BuildTurnColdStartPrompt deterministically injects an optional linked Matter ContextPack plus
+// the newest completed Turns (both user prompt and assistant reply) fitting within maxChars when
+// starting without a parked native CLI session.
+func BuildTurnColdStartPrompt(pack *domain.ContextPack, recentTurns []domain.Turn, prompt string, maxChars int) string {
+	var sections []string
+	if pack != nil {
+		prefix := BuildRunPrompt(*pack, "")
+		prefix = strings.TrimSuffix(prefix, "\n[Task]\n")
+		if trimmed := strings.TrimSpace(prefix); trimmed != "" {
+			sections = append(sections, trimmed)
+		}
+	}
+	if len(recentTurns) > 0 && maxChars > 0 {
+		remaining := maxChars
+		var selected []string
+		for i := len(recentTurns) - 1; i >= 0; i-- {
+			t := recentTurns[i]
+			var block strings.Builder
+			userTxt := strings.TrimSpace(t.UserText)
+			reply := strings.TrimSpace(t.AssistantText)
+			if t.Origin == "system" && userTxt == "" && reply != "" {
+				fmt.Fprintf(&block, "[System Milestone] %s\n", reply)
+			} else {
+				if userTxt != "" {
+					fmt.Fprintf(&block, "User: %s\n", userTxt)
+				}
+				if reply != "" {
+					fmt.Fprintf(&block, "Assistant: %s\n", reply)
+				}
+			}
+			entry := block.String()
+			rLen := len([]rune(entry))
+			if rLen > remaining {
+				if len(selected) == 0 && remaining > 64 {
+					selected = append(selected, truncateRunes(entry, remaining))
+				}
+				break
+			}
+			remaining -= rLen
+			selected = append(selected, entry)
+		}
+		slices.Reverse(selected)
+		if len(selected) > 0 {
+			sections = append(sections, "[Recent Conversation]\n"+strings.TrimSpace(strings.Join(selected, "\n")))
+		}
+	}
+	if len(sections) == 0 {
+		return prompt
+	}
+	return strings.Join(sections, "\n\n") + "\n\n[User]\n" + prompt
+}
+
+func (s *Service) buildColdStartTurnPrompt(
+	ctx context.Context,
+	scope domain.AuthScope,
+	thread domain.Thread,
+	inlineAgentCtx *AgentProfileWithDocs,
+	linkedPack *domain.ContextPack,
+	prompt string,
+) (string, error) {
+	recent, err := s.store.Threads().ListRecentCompletedTurns(ctx, scope, thread.ID, defaultTurnHistoryLimit)
+	if err != nil {
+		return "", err
+	}
+	effectivePrompt := BuildTurnColdStartPrompt(linkedPack, recent, prompt, defaultTurnHistoryMaxChars)
+	if inlineAgentCtx != nil {
+		if preamble := BuildAgentSystemPreamble(inlineAgentCtx.Profile, inlineAgentCtx.SoulMarkdown, inlineAgentCtx.MemoryMarkdown); preamble != "" {
+			effectivePrompt = preamble + "\n\n" + effectivePrompt
+		}
+	}
+	return effectivePrompt, nil
+}
+
+func isStaleSessionError(errMsg string) bool {
+	lower := strings.ToLower(strings.TrimSpace(errMsg))
+	if lower == "" {
+		return false
+	}
+	if strings.Contains(lower, "no conversation found") ||
+		strings.Contains(lower, "no such session") ||
+		strings.Contains(lower, "session does not exist") ||
+		strings.Contains(lower, "conversation does not exist") {
+		return true
+	}
+	return strings.Contains(lower, "not found") &&
+		(strings.Contains(lower, "conversation") || strings.Contains(lower, "session") || strings.Contains(lower, "thread"))
+}
+
+func (s *Service) handleTurnRunTerminal(ctx context.Context, scope domain.AuthScope, run domain.Run) {
+	now := s.now()
+	if run.State == domain.RunStateSucceeded {
+		s.recoverCircuitHealthy(ctx, scope, run.NodeID, run.HarnessInstanceID, now)
+		if run.ThreadID != "" {
+			if statusText := strings.TrimSpace(run.Summary); statusText != "" && statusText != "agy turn completed" {
+				if uErr := s.store.Threads().UpdateThreadStatusLine(ctx, scope, run.ThreadID, truncateRunes(strings.ReplaceAll(statusText, "\n", " "), 64), now); uErr != nil {
+					obs.Logger(ctx).Debug("update thread status_line on terminal failed", "thread_id", run.ThreadID, "err", uErr)
+				}
+			}
+		}
+		if !run.ReadOnly && run.ParkedSessionID != "" && run.ThreadID != "" {
+			agentID := ""
+			if th, tErr := s.store.Threads().GetThread(ctx, scope, run.ThreadID); tErr == nil {
+				agentID = th.AgentID
+			}
+			if err := s.store.Threads().UpsertThreadSession(ctx, scope, domain.ThreadSession{
+				ThreadID:          run.ThreadID,
+				AgentID:           agentID,
+				NodeID:            run.NodeID,
+				HarnessInstanceID: run.HarnessInstanceID,
+				WorkdirKey:        domain.WorkspaceKey(run.Workdir, run.RepoDir),
+				NativeSessionID:   run.ParkedSessionID,
+				UpdatedAt:         now,
+			}); err != nil {
+				obs.Logger(ctx).Warn("upsert thread session on terminal failed", "thread_id", run.ThreadID, "run_id", run.ID, "err", err)
+			}
+		}
+		if !s.drainThreadInbox(ctx, scope, run.ThreadID) {
+			s.completeDerivedMatterTurnMilestone(ctx, scope, run, now)
+		}
+		return
+	}
+	if (run.State == domain.RunStateFailedFatal || run.State == domain.RunStateFailedTransient) &&
+		run.ParkedSessionID != "" && run.ThreadID != "" && isStaleSessionError(run.ErrorMessage) {
+		if s.evictStaleSessionAndRetryTurn(ctx, scope, run, now) {
+			return
+		}
+	}
+	isRateLimit := run.State == domain.RunStateFailedTransient && run.ErrorCode == "rate_limited"
+	if run.State != domain.RunStateFailedQuota && !isRateLimit {
+		s.drainThreadInbox(ctx, scope, run.ThreadID)
+		return
+	}
+	cooldown := 15 * time.Minute
+	cState := domain.CircuitStateQuotaExhausted
+	if isRateLimit {
+		cooldown = 2 * time.Minute
+		cState = domain.CircuitStateRateLimited
+	}
+	until := now.Add(cooldown)
+	if err := s.tripHarnessCircuit(ctx, scope, run.NodeID, run.HarnessInstanceID, cState, &until, run.ErrorMessage, now); err != nil {
+		obs.Logger(ctx).Warn("trip harness circuit for turn run failed", "run_id", run.ID, "err", err)
+	}
+	if !run.ReadOnly && run.ParkedSessionID != "" && run.ThreadID != "" {
+		agentID := ""
+		if th, tErr := s.store.Threads().GetThread(ctx, scope, run.ThreadID); tErr == nil {
+			agentID = th.AgentID
+		}
+		if err := s.store.Threads().UpsertThreadSession(ctx, scope, domain.ThreadSession{
+			ThreadID:          run.ThreadID,
+			AgentID:           agentID,
+			NodeID:            run.NodeID,
+			HarnessInstanceID: run.HarnessInstanceID,
+			WorkdirKey:        domain.WorkspaceKey(run.Workdir, run.RepoDir),
+			NativeSessionID:   run.ParkedSessionID,
+			UpdatedAt:         now,
+		}); err != nil {
+			obs.Logger(ctx).Warn("park interrupted turn session failed", "thread_id", run.ThreadID, "run_id", run.ID, "err", err)
+		}
+	}
+	fallbacks := filterFallbacks(run.FallbackHarnesses, run.HarnessInstanceID)
+	if len(fallbacks) == 0 {
+		s.drainThreadInbox(ctx, scope, run.ThreadID)
+		return
+	}
+	if !s.retryTurnOnFallback(ctx, scope, run, fallbacks, now) {
+		s.drainThreadInbox(ctx, scope, run.ThreadID)
+	}
+}
+
+// evictStaleSessionAndRetryTurn deletes a missing/expired native CLI session from thread_sessions
+// and dispatches a single cold-start retry on the same Turn (ParkedSessionID=""), preventing loops.
+func (s *Service) evictStaleSessionAndRetryTurn(ctx context.Context, scope domain.AuthScope, failedRun domain.Run, now time.Time) bool {
+	thread, err := s.store.Threads().GetThread(ctx, scope, failedRun.ThreadID)
+	if err != nil {
+		return false
+	}
+	workdirKey := domain.WorkspaceKey(failedRun.Workdir, failedRun.RepoDir)
+	if dErr := s.store.Threads().DeleteThreadSession(ctx, scope, failedRun.ThreadID, thread.AgentID, failedRun.NodeID, failedRun.HarnessInstanceID, workdirKey); dErr != nil {
+		obs.Logger(ctx).Warn("evict stale thread session failed", "thread_id", failedRun.ThreadID, "session_id", failedRun.ParkedSessionID, "err", dErr)
+	}
+	if thread.AgentID != "" {
+		if dErr := s.store.Threads().DeleteThreadSession(ctx, scope, failedRun.ThreadID, "", failedRun.NodeID, failedRun.HarnessInstanceID, workdirKey); dErr != nil {
+			obs.Logger(ctx).Debug("evict legacy unscoped thread session failed", "thread_id", failedRun.ThreadID, "err", dErr)
+		}
+	}
+
+	var linkedPack *domain.ContextPack
+	var packJSON []byte
+	if failedRun.MatterID != "" {
+		if m, mErr := s.store.Matters().GetMatter(ctx, scope, failedRun.MatterID); mErr == nil {
+			linkedPack = &m.ContextPack
+			packJSON, _ = json.Marshal(m.ContextPack) //nolint:errcheck // best-effort context attachment during cold-start retry
+		}
+	}
+	agentCtx, _ := s.resolveThreadAgent(ctx, scope, thread.AgentID) //nolint:errcheck // best-effort agent context on cold-start retry
+	var staticL0 string
+	var inlineAgentCtx *AgentProfileWithDocs
+	if failedRun.HarnessInstanceID != "mock" {
+		staticL0 = s.buildL0StaticContext(ctx, scope, agentCtx)
+	} else {
+		inlineAgentCtx = agentCtx
+	}
+	effectivePrompt, pErr := s.buildColdStartTurnPrompt(ctx, scope, thread, inlineAgentCtx, linkedPack, failedRun.Prompt)
+	if pErr != nil {
+		effectivePrompt = failedRun.Prompt
+	}
+	if failedRun.HarnessInstanceID != "mock" {
+		if l3Tail := s.buildL3TurnMetaTail(ctx, scope, now, thread.SourceChannel, thread.SourceActor, thread.SpaceID, failedRun.NodeID); l3Tail != "" {
+			effectivePrompt = strings.TrimRight(effectivePrompt, "\n") + "\n\n" + l3Tail
+		}
+	}
+
+	nextRun := domain.Run{
+		ID:                domain.NewID(),
+		TenantID:          scope.TenantID,
+		MatterID:          failedRun.MatterID,
+		ThreadID:          failedRun.ThreadID,
+		TurnID:            failedRun.TurnID,
+		NodeID:            failedRun.NodeID,
+		HarnessInstanceID: failedRun.HarnessInstanceID,
+		Model:             failedRun.Model,
+		ReasoningEffort:   failedRun.ReasoningEffort,
+		Workdir:           failedRun.Workdir,
+		RepoDir:           failedRun.RepoDir,
+		BaseRef:           failedRun.BaseRef,
+		ReadOnly:          failedRun.ReadOnly,
+		FallbackHarnesses: failedRun.FallbackHarnesses,
+		TraceID:           failedRun.TraceID,
+		Prompt:            failedRun.Prompt,
+		State:             domain.RunStateQueued,
+		CreatedAt:         now,
+		UpdatedAt:         now,
+	}
+	outboxPayload, err := json.Marshal(DispatchStartRunPayload{
+		TenantID:              scope.TenantID,
+		UserID:                scope.UserID,
+		MatterID:              nextRun.MatterID,
+		ThreadID:              nextRun.ThreadID,
+		TurnID:                nextRun.TurnID,
+		RunID:                 nextRun.ID,
+		NodeID:                nextRun.NodeID,
+		HarnessInstanceID:     nextRun.HarnessInstanceID,
+		Model:                 nextRun.Model,
+		ReasoningEffort:       nextRun.ReasoningEffort,
+		Prompt:                effectivePrompt,
+		ContextPackJSON:       packJSON,
+		Workdir:               nextRun.Workdir,
+		RepoDir:               nextRun.RepoDir,
+		BaseRef:               nextRun.BaseRef,
+		ReadOnly:              nextRun.ReadOnly,
+		StaticContextMarkdown: staticL0,
+		Traceparent:           obs.InjectTraceparent(ctx),
+	})
+	if err != nil {
+		return false
+	}
+	if err := s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
+		if err := tx.Runs().CreateRun(ctx, scope, nextRun); err != nil {
+			return err
+		}
+		if err := tx.Threads().UpdateTurnRun(ctx, scope, nextRun.TurnID, nextRun.ID, domain.TurnStatusRunning, now); err != nil {
+			return err
+		}
+		if err := tx.Events().AppendEvent(ctx, scope, domain.Event{
+			SpaceID:    thread.SpaceID,
+			Visibility: domain.VisibilityPrivate,
+			Source:     "engine",
+			Identity:   domain.IdentitySystem,
+			Kind:       "decision.session.evicted",
+			ThreadID:   nextRun.ThreadID,
+			MatterID:   nextRun.MatterID,
+			RunID:      nextRun.ID,
+			NodeID:     nextRun.NodeID,
+			TraceID:    nextRun.TraceID,
+			Summary:    fmt.Sprintf("Evicted stale native session %s and retried with cold-start history", failedRun.ParkedSessionID),
+			OccurredAt: now,
+		}); err != nil {
+			return err
+		}
+		return tx.Outbox().EnqueueOutbox(ctx, scope, domain.OutboxTask{
+			ID:             domain.NewID(),
+			Topic:          OutboxTopicNodeStartRun,
+			PayloadJSON:    outboxPayload,
+			IdempotencyKey: "start_run:" + nextRun.ID,
+			TraceID:        nextRun.TraceID,
+			RunAt:          now,
+			MaxAttempts:    5,
+		})
+	}); err != nil {
+		obs.Logger(ctx).Warn("cold-start retry after stale session eviction failed", "turn_id", failedRun.TurnID, "err", err)
+		return false
+	}
+	return true
+}
+
+func (s *Service) retryTurnOnFallback(ctx context.Context, scope domain.AuthScope, failedRun domain.Run, fallbacks []string, now time.Time) bool {
+	thread, err := s.store.Threads().GetThread(ctx, scope, failedRun.ThreadID)
+	if err != nil {
+		return false
+	}
+	var linkedPack *domain.ContextPack
+	var packJSON []byte
+	if failedRun.MatterID != "" {
+		if m, mErr := s.store.Matters().GetMatter(ctx, scope, failedRun.MatterID); mErr == nil {
+			linkedPack = &m.ContextPack
+			packJSON, _ = json.Marshal(m.ContextPack) //nolint:errcheck // best-effort context attachment during quota retry
+		}
+	}
+	nodes, err := s.store.Nodes().ListNodes(ctx, scope)
+	if err != nil {
+		return false
+	}
+	health, err := s.store.Nodes().ListHarnessHealth(ctx, scope)
+	if err != nil {
+		return false
+	}
+	agentCtx, _ := s.resolveThreadAgent(ctx, scope, thread.AgentID) //nolint:errcheck // best-effort agent context on fallback retry
+	var fallbackSelector domain.NodeSelector
+	agentDefaultNode := ""
+	if agentCtx != nil {
+		fallbackSelector = agentCtx.Profile.Selector
+		agentDefaultNode = strings.TrimSpace(agentCtx.Profile.DefaultNodeID)
+	}
+	var chosenHarness string
+	var chosenNode *domain.Node
+	var chosenPlan topologySchedulePlan
+	for _, candidate := range fallbacks {
+		topoPlan, tErr := s.prepareTopologySchedule(ctx, scope, nodes, topologyScheduleInput{
+			SpaceID:            thread.SpaceID,
+			ProjectID:          thread.ProjectID,
+			RepoIDs:            thread.RepoIDs,
+			ReadOnly:           failedRun.ReadOnly,
+			HasLegacyRepoDir:   failedRun.RepoDir != "",
+			HarnessInstanceID:  candidate,
+			Selector:           fallbackSelector,
+			PreferredNodeID:    failedRun.NodeID,
+			AgentDefaultNodeID: agentDefaultNode,
+			Now:                now,
+		})
+		if tErr != nil {
+			continue
+		}
+		res, pErr := PickNode(nodes, health, topoPlan.req)
+		if pErr == nil {
+			chosenHarness = candidate
+			chosenNode = res.Chosen
+			chosenPlan = topoPlan
+			break
+		}
+	}
+	if chosenHarness == "" {
+		return false
+	}
+	var staticL0 string
+	var inlineAgentCtx *AgentProfileWithDocs
+	if chosenHarness != "mock" {
+		staticL0 = s.buildL0StaticContext(ctx, scope, agentCtx)
+	} else {
+		inlineAgentCtx = agentCtx
+	}
+	effectivePrompt, pErr := s.buildColdStartTurnPrompt(ctx, scope, thread, inlineAgentCtx, linkedPack, failedRun.Prompt)
+	if pErr != nil {
+		effectivePrompt = failedRun.Prompt
+	}
+	if chosenHarness != "mock" {
+		if l3Tail := s.buildL3TurnMetaTail(ctx, scope, now, thread.SourceChannel, thread.SourceActor, thread.SpaceID, chosenNode.ID); l3Tail != "" {
+			effectivePrompt = strings.TrimRight(effectivePrompt, "\n") + "\n\n" + l3Tail
+		}
+	}
+	nextRun := domain.Run{
+		ID:                domain.NewID(),
+		TenantID:          scope.TenantID,
+		MatterID:          failedRun.MatterID,
+		ThreadID:          failedRun.ThreadID,
+		TurnID:            failedRun.TurnID,
+		NodeID:            chosenNode.ID,
+		HarnessInstanceID: chosenHarness,
+		Workdir:           failedRun.Workdir,
+		RepoDir:           failedRun.RepoDir,
+		BaseRef:           failedRun.BaseRef,
+		ReadOnly:          failedRun.ReadOnly,
+		FallbackHarnesses: filterFallbacks(fallbacks, chosenHarness),
+		TraceID:           failedRun.TraceID,
+		Prompt:            failedRun.Prompt,
+		State:             domain.RunStateQueued,
+		CreatedAt:         now,
+		UpdatedAt:         now,
+	}
+	retryMounts, retryRemotes := chosenPlan.resolveRunMounts(nextRun.NodeID, nextRun.BaseRef)
+	outboxPayload, err := json.Marshal(DispatchStartRunPayload{
+		TenantID:              scope.TenantID,
+		UserID:                scope.UserID,
+		MatterID:              nextRun.MatterID,
+		ThreadID:              nextRun.ThreadID,
+		TurnID:                nextRun.TurnID,
+		RunID:                 nextRun.ID,
+		NodeID:                nextRun.NodeID,
+		HarnessInstanceID:     nextRun.HarnessInstanceID,
+		Prompt:                effectivePrompt,
+		ContextPackJSON:       packJSON,
+		Workdir:               nextRun.Workdir,
+		RepoDir:               nextRun.RepoDir,
+		SpaceSlug:             chosenPlan.spaceSlug,
+		ProjectSlug:           chosenPlan.projectSlug,
+		RepoMounts:            retryMounts,
+		RemoteRepos:           retryRemotes,
+		RepoAccessMode:        chosenPlan.repoAccessMode,
+		BaseRef:               nextRun.BaseRef,
+		ReadOnly:              nextRun.ReadOnly,
+		StaticContextMarkdown: staticL0,
+		Traceparent:           obs.InjectTraceparent(ctx),
+	})
+	if err != nil {
+		return false
+	}
+	if err := s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
+		if err := tx.Runs().CreateRun(ctx, scope, nextRun); err != nil {
+			return err
+		}
+		if err := tx.Threads().UpdateTurnRun(ctx, scope, nextRun.TurnID, nextRun.ID, domain.TurnStatusRunning, now); err != nil {
+			return err
+		}
+		return tx.Outbox().EnqueueOutbox(ctx, scope, domain.OutboxTask{
+			ID:             domain.NewID(),
+			Topic:          OutboxTopicNodeStartRun,
+			PayloadJSON:    outboxPayload,
+			IdempotencyKey: "start_run:" + nextRun.ID,
+			TraceID:        nextRun.TraceID,
+			RunAt:          now,
+			MaxAttempts:    5,
+		})
+	}); err != nil {
+		obs.Logger(ctx).Warn("retry turn on fallback harness failed", "turn_id", failedRun.TurnID, "harness", chosenHarness, "err", err)
+		return false
+	}
+	return true
+}
+
+// PromoteThreadToMatter converts a topic Thread in-place into a tracked Matter, or forks a
+// dedicated Matter Thread when invoked from the canonical main Thread (or when Fork is true)
+// so the user's continuous main conversation is never locked inside a Matter's terminal lifecycle.
+func (s *Service) PromoteThreadToMatter(ctx context.Context, scope domain.AuthScope, threadID string, in PromoteThreadInput) (domain.Matter, domain.Thread, error) {
+	title := strings.TrimSpace(in.Title)
+	if title == "" {
+		return domain.Matter{}, domain.Thread{}, fmt.Errorf("title required: %w", domain.ErrInvalidInput)
+	}
+	src, err := s.store.Threads().GetThread(ctx, scope, threadID)
+	if err != nil {
+		return domain.Matter{}, domain.Thread{}, err
+	}
+	shouldFork := in.Fork || src.Kind == domain.ThreadKindMain
+	if !shouldFork {
+		if existing, found, mErr := s.store.Matters().GetMatterByThread(ctx, scope, src.ID); mErr != nil {
+			return domain.Matter{}, domain.Thread{}, mErr
+		} else if found {
+			return existing, src, fmt.Errorf("thread %s already belongs to matter %s: %w", src.ID, existing.ID, domain.ErrConflict)
+		}
+	}
+	if in.Kind == "" {
+		in.Kind = domain.MatterKindGeneral
+	}
+	if in.Mode == "" {
+		in.Mode = domain.MatterModeAuto
+	}
+	intent := strings.TrimSpace(in.Intent)
+	if intent == "" {
+		intent = title
+	}
+	delegateWorkerID := strings.TrimSpace(in.WorkerAgentID)
+	delegateWorkerName := ""
+	explicitNoDelegate := false
+	if delegateWorkerID == "" && src.AgentID != "" {
+		if srcAgent, aErr := s.resolveThreadAgent(ctx, scope, src.AgentID); aErr == nil && srcAgent != nil {
+			if srcAgent.Profile.DelegateWorkerID != "" {
+				delegateWorkerID = strings.TrimSpace(srcAgent.Profile.DelegateWorkerID)
+			} else if srcAgent.Profile.Role == domain.AgentRoleRouter {
+				// Respect explicit "no auto-delegate" on a configured router profile unless overridden.
+				explicitNoDelegate = true
+			}
+		}
+	}
+	if delegateWorkerID == "" && in.AutoDispatch && !explicitNoDelegate {
+		// Fallback for legacy threads without an AgentProfile: pick the first enabled worker in scope.
+		if profiles, pErr := s.store.Agents().ListAgentProfiles(ctx, scope, ""); pErr == nil {
+			for _, p := range profiles {
+				if p.Enabled && p.Role == domain.AgentRoleWorker && (p.SpaceID == src.SpaceID || p.SpaceID == domain.SharedSpaceID) {
+					delegateWorkerID = p.ID
+					break
+				}
+			}
+		}
+	}
+	if delegateWorkerID != "" {
+		if workerCtx, wErr := s.resolveThreadAgent(ctx, scope, delegateWorkerID); wErr == nil && workerCtx != nil {
+			delegateWorkerID = workerCtx.Profile.ID
+			delegateWorkerName = workerCtx.Profile.Name
+		} else {
+			delegateWorkerID = ""
+		}
+	}
+
+	now := s.now()
+	targetThread := src
+	var originThreadID, originTurnID string
+	var background string
+	originSourceChannel := src.SourceChannel
+	originSourceActor := src.SourceActor
+	if shouldFork {
+		originThreadID = src.ID
+		originTurnID = strings.TrimSpace(in.OriginTurnID)
+		if srcTurns, lErr := s.store.Threads().ListTurnsByThread(ctx, scope, src.ID, 200); lErr == nil {
+			background = buildForkBackgroundSnapshot(srcTurns, originTurnID, defaultForkSnapshotTurns, defaultForkSnapshotMaxChars)
+			originTurnID, originSourceChannel, originSourceActor = resolveForkOriginProvenance(src, srcTurns, originTurnID)
+		} else {
+			obs.Logger(ctx).Warn("promote thread: failed to snapshot origin turns", "thread_id", src.ID, "err", lErr)
+		}
+		statusLine := ""
+		if delegateWorkerName != "" {
+			statusLine = "已派工给 " + delegateWorkerName
+		}
+		targetThread = domain.Thread{
+			ID:            domain.NewID(),
+			TenantID:      scope.TenantID,
+			SpaceID:       src.SpaceID,
+			OwnerUserID:   scope.UserID,
+			Kind:          domain.ThreadKindMatter,
+			State:         domain.ThreadStateOpen,
+			Title:         title,
+			TitleLocked:   true,
+			StatusLine:    statusLine,
+			AgentID:       delegateWorkerID,
+			SourceChannel: originSourceChannel,
+			SourceActor:   originSourceActor,
+			CreatedAt:     now,
+			UpdatedAt:     now,
+		}
+	} else {
+		targetThread.Kind = domain.ThreadKindMatter
+		targetThread.State = domain.ThreadStateOpen
+		targetThread.Title = title
+		targetThread.TitleLocked = true
+		if delegateWorkerID != "" && targetThread.AgentID == "" {
+			targetThread.AgentID = delegateWorkerID
+		}
+		targetThread.UpdatedAt = now
+	}
+	parentMatterID := strings.TrimSpace(in.ParentMatterID)
+	if parentMatterID == "" {
+		if srcMatter, found, pmErr := s.store.Matters().GetMatterByThread(ctx, scope, src.ID); pmErr == nil && found {
+			parentMatterID = srcMatter.ID
+		}
+	}
+	if err := s.checkDelegationDepth(ctx, scope, src.SpaceID, parentMatterID); err != nil {
+		return domain.Matter{}, domain.Thread{}, err
+	}
+	projectID := strings.TrimSpace(in.ProjectID)
+	if projectID == "" {
+		projectID = src.ProjectID
+	}
+	repoIDs := dedupNonEmpty(in.RepoIDs)
+	if len(repoIDs) == 0 {
+		repoIDs = dedupNonEmpty(src.RepoIDs)
+	}
+	targetThread.ProjectID = projectID
+	targetThread.RepoIDs = repoIDs
+	m := domain.Matter{
+		ID:             domain.NewID(),
+		TenantID:       scope.TenantID,
+		SpaceID:        src.SpaceID,
+		ProjectID:      projectID,
+		ParentMatterID: parentMatterID,
+		ThreadID:       targetThread.ID,
+		OriginThreadID: originThreadID,
+		OriginTurnID:   originTurnID,
+		OwnerUserID:    scope.UserID,
+		Kind:           in.Kind,
+		Mode:           in.Mode,
+		State:          domain.MatterStateIntake,
+		Title:          title,
+		SourceChannel:  originSourceChannel,
+		SourceActor:    originSourceActor,
+		ContextPack: domain.ContextPack{
+			Version:    1,
+			Intent:     intent,
+			Background: background,
+		},
+		MaxBudgetUSD: in.MaxBudgetUSD,
+		CreatedAt:    now,
+		UpdatedAt:    now,
+	}
+	corr := obs.GetCorrelation(ctx)
+	err = s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
+		if shouldFork {
+			if err := tx.Threads().CreateThread(ctx, scope, targetThread); err != nil {
+				return err
+			}
+		} else {
+			if err := tx.Threads().UpdateThread(ctx, scope, targetThread); err != nil {
+				return err
+			}
+		}
+		if err := tx.Matters().CreateMatter(ctx, scope, m); err != nil {
+			return err
+		}
+		return tx.Events().AppendEvent(ctx, scope, domain.Event{
+			SpaceID:    m.SpaceID,
+			Visibility: domain.VisibilitySpace,
+			Source:     "engine",
+			Identity:   domain.IdentityOwner,
+			Kind:       "matter.created",
+			ThreadID:   targetThread.ID,
+			MatterID:   m.ID,
+			TraceID:    corr.TraceID,
+			Summary:    "Promoted matter from thread: " + m.Title,
+			OccurredAt: now,
+		})
+	})
+	if err != nil {
+		return domain.Matter{}, domain.Thread{}, fmt.Errorf("engine.promote_thread(%s): %w", threadID, err)
+	}
+	if in.AutoDispatch && delegateWorkerID != "" {
+		if _, dErr := s.SendThreadTurn(ctx, scope, targetThread.ID, SendThreadTurnInput{
+			Prompt:          intent,
+			ProjectID:       projectID,
+			RepoIDs:         repoIDs,
+			PreferredNodeID: strings.TrimSpace(in.PreferredNodeID),
+			SourceChannel:   originSourceChannel,
+			SourceActor:     originSourceActor,
+			Origin:          "delegation",
+		}); dErr != nil {
+			obs.Logger(ctx).Warn("promote thread: auto-dispatch to delegated worker failed",
+				"matter_id", m.ID,
+				"thread_id", targetThread.ID,
+				"worker_agent_id", delegateWorkerID,
+				"err", dErr,
+			)
+		} else if refreshed, gErr := s.store.Matters().GetMatter(ctx, scope, m.ID); gErr == nil {
+			m = refreshed
+		}
+	}
+	return m, targetThread, nil
+}
+
+func resolveForkOriginProvenance(src domain.Thread, turns []domain.Turn, originTurnID string) (turnID, channel, actor string) {
+	channel = src.SourceChannel
+	actor = src.SourceActor
+	turnID = originTurnID
+	var matched *domain.Turn
+	if originTurnID != "" {
+		for i := range turns {
+			if turns[i].ID == originTurnID {
+				matched = &turns[i]
+				break
+			}
+		}
+	}
+	if matched == nil {
+		for i := len(turns) - 1; i >= 0; i-- {
+			if turns[i].Origin == "system" {
+				continue
+			}
+			matched = &turns[i]
+			turnID = turns[i].ID
+			break
+		}
+	}
+	if matched != nil {
+		if isMeaningfulOriginChannel(matched.SourceChannel) {
+			channel = strings.TrimSpace(matched.SourceChannel)
+		}
+		if strings.TrimSpace(matched.SourceActor) != "" {
+			actor = strings.TrimSpace(matched.SourceActor)
+		}
+	}
+	return turnID, channel, actor
+}
+
+// ResolveInboundRoute deterministically maps an inbound IM message to its owning Thread without
+// idle timeouts: explicit reply/quote citations win first, then native topic thread bindings, then
+// persisted channel bindings, and finally either the Space's canonical main Thread or a dedicated Thread.
+func (s *Service) ResolveInboundRoute(ctx context.Context, scope domain.AuthScope, in RouteInboundChannelInput) (RouteInboundChannelResult, error) {
+	channel := strings.TrimSpace(in.Channel)
+	sessionKey := strings.TrimSpace(in.SessionKey)
+	if channel == "" || sessionKey == "" {
+		return RouteInboundChannelResult{}, fmt.Errorf("channel and session_key required: %w", domain.ErrInvalidInput)
+	}
+	spaceID := strings.TrimSpace(in.SpaceID)
+	if spaceID == "" {
+		spaceID = domain.DefaultSpaceID
+	}
+	binding, hasBinding, err := s.store.Routing().GetChannelBinding(ctx, scope, channel, sessionKey)
+	if err != nil {
+		return RouteInboundChannelResult{}, fmt.Errorf("engine.route.get_binding: %w", err)
+	}
+
+	// 1. Direct reply/quote citation routes strictly back to the referenced Thread (e.g. an older Matter card).
+	for _, refMsgID := range []string{strings.TrimSpace(in.ParentMessageID), strings.TrimSpace(in.RootMessageID)} {
+		if refMsgID == "" {
+			continue
+		}
+		ref, found, rErr := s.store.Routing().LookupChannelMessageRef(ctx, scope, channel, refMsgID)
+		if rErr != nil {
+			return RouteInboundChannelResult{}, fmt.Errorf("engine.route.lookup_ref: %w", rErr)
+		}
+		if !found {
+			continue
+		}
+		if t, tErr := s.store.Threads().GetThread(ctx, scope, ref.ThreadID); tErr == nil {
+			return s.buildRouteResult(ctx, scope, t, binding, "message_ref"), nil
+		}
+	}
+
+	// 2. Existing active binding (native topic thread, P2P, or group) if still open and non-terminal.
+	if hasBinding {
+		if t, tErr := s.store.Threads().GetThread(ctx, scope, binding.ActiveThreadID); tErr == nil && s.isThreadAcceptingInbound(ctx, scope, t) {
+			if cleanAgent := strings.TrimSpace(in.AgentID); cleanAgent != "" && t.AgentID == "" && t.Kind != domain.ThreadKindMain {
+				t.AgentID = cleanAgent
+				t.UpdatedAt = s.now()
+				if uErr := s.store.Threads().UpdateThread(ctx, scope, t); uErr != nil {
+					obs.Logger(ctx).Debug("backfill agent_id on bound thread failed", "thread_id", t.ID, "err", uErr)
+				}
+			}
+			matched := "channel_binding"
+			if in.ThreadKey != "" {
+				matched = "thread_binding"
+			}
+			return s.buildRouteResult(ctx, scope, t, binding, matched), nil
+		}
+	}
+
+	// 3. Establish initial (or replacement after archive/terminal Matter) binding.
+	var target domain.Thread
+	var matchedBy string
+	switch {
+	case in.ThreadKey != "":
+		target, err = s.CreateThread(ctx, scope, CreateThreadInput{
+			SpaceID:       spaceID,
+			Title:         "",
+			TitleLocked:   false,
+			AgentID:       strings.TrimSpace(in.AgentID),
+			SourceChannel: channel,
+			SourceActor:   in.SourceActor,
+		})
+		matchedBy = "thread_binding"
+	case in.ChatType == "p2p" && strings.EqualFold(strings.TrimSpace(in.P2PMode), "main"):
+		target, err = s.EnsureMainThread(ctx, scope, spaceID)
+		matchedBy = "main_thread"
+	default:
+		defaultTitle := strings.TrimSpace(in.DefaultTitle)
+		target, err = s.CreateThread(ctx, scope, CreateThreadInput{
+			SpaceID:       spaceID,
+			Title:         defaultTitle,
+			TitleLocked:   defaultTitle != "",
+			AgentID:       strings.TrimSpace(in.AgentID),
+			SourceChannel: channel,
+			SourceActor:   in.SourceActor,
+		})
+		matchedBy = "dedicated_thread"
+	}
+	if err != nil {
+		return RouteInboundChannelResult{}, err
+	}
+	binding = domain.ChannelBinding{
+		Channel:        channel,
+		SessionKey:     sessionKey,
+		ChatID:         strings.TrimSpace(in.ChatID),
+		ThreadKey:      strings.TrimSpace(in.ThreadKey),
+		ChatType:       strings.TrimSpace(in.ChatType),
+		ActiveThreadID: target.ID,
+		Prefs:          binding.Prefs,
+		UpdatedAt:      s.now(),
+	}
+	if err := s.store.Routing().UpsertChannelBinding(ctx, scope, binding); err != nil {
+		return RouteInboundChannelResult{}, fmt.Errorf("engine.route.upsert_binding: %w", err)
+	}
+	return s.buildRouteResult(ctx, scope, target, binding, matchedBy), nil
+}
+
+func (s *Service) isThreadAcceptingInbound(ctx context.Context, scope domain.AuthScope, t domain.Thread) bool {
+	if t.State != domain.ThreadStateOpen {
+		return false
+	}
+	if m, found, err := s.store.Matters().GetMatterByThread(ctx, scope, t.ID); err == nil && found {
+		return m.State != domain.MatterStateDone && m.State != domain.MatterStateCanceled
+	}
+	return true
+}
+
+func (s *Service) buildRouteResult(ctx context.Context, scope domain.AuthScope, t domain.Thread, b domain.ChannelBinding, matchedBy string) RouteInboundChannelResult {
+	res := RouteInboundChannelResult{
+		Thread:    t,
+		Binding:   b,
+		MatchedBy: matchedBy,
+	}
+	if m, found, err := s.store.Matters().GetMatterByThread(ctx, scope, t.ID); err == nil && found {
+		res.Matter = &m
+	}
+	return res
+}
+
+// ResetChannelBinding rebinds (channel, sessionKey) either back to the Space canonical main Thread
+// (targetMode == "main") or to a fresh standalone topic Thread (targetMode == "new_topic"), keeping
+// existing per-channel harness/model/show_process preferences intact.
+func (s *Service) ResetChannelBinding(
+	ctx context.Context,
+	scope domain.AuthScope,
+	channel, sessionKey, chatID, threadKey, chatType, spaceID, targetMode, title, sourceActor string,
+) (domain.Thread, domain.ChannelBinding, error) {
+	channel = strings.TrimSpace(channel)
+	sessionKey = strings.TrimSpace(sessionKey)
+	if channel == "" || sessionKey == "" {
+		return domain.Thread{}, domain.ChannelBinding{}, fmt.Errorf("channel and session_key required: %w", domain.ErrInvalidInput)
+	}
+	if strings.TrimSpace(spaceID) == "" {
+		spaceID = domain.DefaultSpaceID
+	}
+	existing, _, err := s.store.Routing().GetChannelBinding(ctx, scope, channel, sessionKey)
+	if err != nil {
+		return domain.Thread{}, domain.ChannelBinding{}, err
+	}
+	var target domain.Thread
+	if strings.EqualFold(strings.TrimSpace(targetMode), "main") {
+		target, err = s.EnsureMainThread(ctx, scope, spaceID)
+	} else {
+		target, err = s.CreateThread(ctx, scope, CreateThreadInput{
+			SpaceID:       spaceID,
+			Title:         strings.TrimSpace(title),
+			TitleLocked:   strings.TrimSpace(title) != "",
+			SourceChannel: channel,
+			SourceActor:   sourceActor,
+		})
+	}
+	if err != nil {
+		return domain.Thread{}, domain.ChannelBinding{}, err
+	}
+	binding := domain.ChannelBinding{
+		Channel:        channel,
+		SessionKey:     sessionKey,
+		ChatID:         strings.TrimSpace(chatID),
+		ThreadKey:      strings.TrimSpace(threadKey),
+		ChatType:       strings.TrimSpace(chatType),
+		ActiveThreadID: target.ID,
+		Prefs:          existing.Prefs,
+		UpdatedAt:      s.now(),
+	}
+	if err := s.store.Routing().UpsertChannelBinding(ctx, scope, binding); err != nil {
+		return domain.Thread{}, domain.ChannelBinding{}, err
+	}
+	return target, binding, nil
+}
+
+// UpdateChannelBindingPrefs updates harness/model/show_process defaults on a Hub-persisted channel binding.
+func (s *Service) UpdateChannelBindingPrefs(
+	ctx context.Context,
+	scope domain.AuthScope,
+	route RouteInboundChannelInput,
+	harness, model *string,
+	showProcess *bool,
+) (domain.ChannelBinding, error) {
+	resolved, err := s.ResolveInboundRoute(ctx, scope, route)
+	if err != nil {
+		return domain.ChannelBinding{}, err
+	}
+	b := resolved.Binding
+	if b.Channel == "" {
+		b.Channel = strings.TrimSpace(route.Channel)
+		b.SessionKey = strings.TrimSpace(route.SessionKey)
+		b.ChatID = strings.TrimSpace(route.ChatID)
+		b.ThreadKey = strings.TrimSpace(route.ThreadKey)
+		b.ChatType = strings.TrimSpace(route.ChatType)
+		b.ActiveThreadID = resolved.Thread.ID
+	}
+	if harness != nil {
+		b.Prefs.Harness = strings.TrimSpace(*harness)
+	}
+	if model != nil {
+		if err := domain.ValidateModelName(*model); err != nil {
+			return domain.ChannelBinding{}, err
+		}
+		b.Prefs.Model = strings.TrimSpace(*model)
+	}
+	if showProcess != nil {
+		v := *showProcess
+		b.Prefs.ShowProcess = &v
+	}
+	b.UpdatedAt = s.now()
+	if err := s.store.Routing().UpsertChannelBinding(ctx, scope, b); err != nil {
+		return domain.ChannelBinding{}, err
+	}
+	return b, nil
+}
+
+// RecordChannelMessageRef persists an external IM message/card reference mapped to threadID/turnID.
+func (s *Service) RecordChannelMessageRef(ctx context.Context, scope domain.AuthScope, ref domain.ChannelMessageRef) error {
+	ref.CreatedAt = s.now()
+	return s.store.Routing().RecordChannelMessageRef(ctx, scope, ref)
+}
+
+// MoveMatter executes an explicit human Kanban column move or reopen across any two canonical
+// Matter states (including done/canceled -> active). Moving into done or canceled atomically
+// cancels pending/running Steps, open Gates, active MergeQueue leases, and active Node Runs.
+func (s *Service) MoveMatter(ctx context.Context, scope domain.AuthScope, matterID string, to domain.MatterState, reason string) (domain.Matter, error) {
+	if !domain.IsValidMatterState(to) {
+		return domain.Matter{}, fmt.Errorf("invalid target matter state %q: %w", to, domain.ErrInvalidTransition)
+	}
+	matter, err := s.store.Matters().GetMatter(ctx, scope, matterID)
+	if err != nil {
+		return domain.Matter{}, err
+	}
+	if matter.State == to {
+		return matter, nil
+	}
+	closing := to == domain.MatterStateDone || to == domain.MatterStateCanceled
+	var runs []domain.Run
+	var steps []domain.Step
+	var gates []domain.Gate
+	if closing {
+		runs, err = s.store.Runs().ListRunsByMatter(ctx, scope, matterID)
+		if err != nil {
+			return domain.Matter{}, fmt.Errorf("engine.move_matter.list_runs: %w", err)
+		}
+		steps, err = s.store.Runs().ListStepsByMatter(ctx, scope, matterID)
+		if err != nil {
+			return domain.Matter{}, fmt.Errorf("engine.move_matter.list_steps: %w", err)
+		}
+		gates, err = s.store.Gates().ListGatesByMatter(ctx, scope, matterID)
+		if err != nil {
+			return domain.Matter{}, fmt.Errorf("engine.move_matter.list_gates: %w", err)
+		}
+	}
+	now := s.now()
+	corr := obs.GetCorrelation(ctx)
+	note := strings.TrimSpace(reason)
+	if note == "" {
+		note = fmt.Sprintf("Moved matter from %s to %s", matter.State, to)
+	}
+	err = s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
+		if err := tx.Matters().MoveMatterState(ctx, scope, matter.ID, matter.State, to, now); err != nil {
+			return err
+		}
+		if closing {
+			for _, st := range steps {
+				switch st.State {
+				case domain.StepStatePending, domain.StepStateReady, domain.StepStateRunning, domain.StepStateBlocked, domain.StepStateFailed:
+					if tErr := tx.Runs().TransitionStepState(ctx, scope, st.ID, st.State, domain.StepStateCanceled, now); tErr != nil {
+						obs.Logger(ctx).Warn("cancel step during move_matter failed", "step_id", st.ID, "err", tErr)
+					}
+				case domain.StepStateSucceeded, domain.StepStateSkipped, domain.StepStateCanceled:
+				}
+			}
+			for _, g := range gates {
+				if g.State == domain.GateStateOpen {
+					if gErr := tx.Gates().TransitionGateState(ctx, scope, g.ID, domain.GateStateOpen, domain.GateStateCanceled, "", note, &now, now); gErr != nil {
+						obs.Logger(ctx).Warn("cancel gate during move_matter failed", "gate_id", g.ID, "err", gErr)
+					}
+				}
+			}
+			if matter.ThreadID != "" {
+				if _, iErr := tx.Threads().CancelThreadInboxItems(ctx, scope, matter.ThreadID, nil, now); iErr != nil {
+					obs.Logger(ctx).Warn("cancel inbox during move_matter failed", "thread_id", matter.ThreadID, "err", iErr)
+				}
+			}
+			for _, r := range runs {
+				if domain.IsActiveRunState(r.State) {
+					if _, revErr := tx.Auth().RevokeAccessTokenByRunID(ctx, scope, r.ID, now); revErr != nil {
+						return revErr
+					}
+					if r.NodeID != "" {
+						if cErr := EnqueueNodeCancelRunTx(ctx, tx, scope, r.NodeID, r.ID, "", corr.TraceID, now); cErr != nil {
+							return cErr
+						}
+					}
+				}
+			}
+		}
+		if err := enqueueMatterMilestoneTx(ctx, tx, scope, matter, matter.State, to, note, now); err != nil {
+			return err
+		}
+		return tx.Events().AppendEvent(ctx, scope, domain.Event{
+			SpaceID:    matter.SpaceID,
+			Visibility: domain.VisibilitySpace,
+			Source:     "matter",
+			Identity:   domain.IdentityOwner,
+			Kind:       "matter.moved",
+			ThreadID:   matter.ThreadID,
+			MatterID:   matter.ID,
+			TraceID:    corr.TraceID,
+			Summary:    note,
+			OccurredAt: now,
+		})
+	})
+	if err != nil {
+		return domain.Matter{}, fmt.Errorf("engine.move_matter(%s): %w", matterID, err)
+	}
+	if closing {
+		if entry, found, mErr := s.store.MergeQueue().GetActiveByMatter(ctx, scope, matterID); mErr == nil && found {
+			mqFinal := domain.MergeQueueStateCanceled
+			if to == domain.MatterStateDone {
+				mqFinal = domain.MergeQueueStateDone
+			}
+			s.releaseMergeLeaseAndPromoteNext(ctx, scope, entry.RepoDir, entry.TargetBranch, matterID, mqFinal)
+		}
+	}
+	return s.store.Matters().GetMatter(ctx, scope, matterID)
+}
+
+// buildForkBackgroundSnapshot extracts up to maxTurns newest turns from srcTurns (stopping at
+// originTurnID when specified) bounded to maxChars runes so a forked Matter inherits immediate
+// conversational context without sharing the source thread's mutable native CLI session ID.
+func buildForkBackgroundSnapshot(srcTurns []domain.Turn, originTurnID string, maxTurns, maxChars int) string {
+	if len(srcTurns) == 0 || maxTurns <= 0 || maxChars <= 0 {
+		return ""
+	}
+	cutoff := len(srcTurns)
+	if originTurnID != "" {
+		for i, t := range srcTurns {
+			if t.ID == originTurnID {
+				cutoff = i + 1
+				break
+			}
+		}
+	}
+	window := srcTurns[:cutoff]
+	formatted := make([]string, 0, min(len(window), maxTurns))
+	remaining := maxChars
+	for i := len(window) - 1; i >= 0 && len(formatted) < maxTurns && remaining > 0; i-- {
+		t := window[i]
+		isOrigin := originTurnID != "" && t.ID == originTurnID
+		if t.Status != domain.TurnStatusSucceeded && !isOrigin {
+			continue
+		}
+		var entry strings.Builder
+		if u := strings.TrimSpace(t.UserText); u != "" {
+			fmt.Fprintf(&entry, "Turn #%d User: %s\n", t.Seq, u)
+		}
+		if a := strings.TrimSpace(t.AssistantText); a != "" {
+			fmt.Fprintf(&entry, "Turn #%d Assistant: %s\n", t.Seq, a)
+		}
+		block := strings.TrimSpace(entry.String())
+		if block == "" {
+			continue
+		}
+		runes := []rune(block)
+		if len(runes) > remaining {
+			if len(formatted) > 0 {
+				break
+			}
+			block = string(runes[:remaining]) + "…"
+			remaining = 0
+		} else {
+			remaining -= len(runes) + 2
+		}
+		formatted = append(formatted, block)
+	}
+	if len(formatted) == 0 {
+		return ""
+	}
+	for i, j := 0, len(formatted)-1; i < j; i, j = i+1, j-1 {
+		formatted[i], formatted[j] = formatted[j], formatted[i]
+	}
+	return strings.Join(formatted, "\n\n")
+}
+
+func fallbackTitleStr(v, fallback string) string {
+	if s := strings.TrimSpace(v); s != "" {
+		return s
+	}
+	return fallback
+}
