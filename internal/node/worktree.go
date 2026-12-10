@@ -228,7 +228,14 @@ func (m *WorktreeManager) CreateCheckpoint(ctx context.Context, worktreeDir, run
 	}()
 
 	// Seed temp index from HEAD, then add working tree state.
-	env := append(os.Environ(), "GIT_INDEX_FILE="+tmpIndexPath)
+	// Provide fallback Git identity so checkpoints work on headless CI runners without global git config.
+	env := append(os.Environ(),
+		"GIT_INDEX_FILE="+tmpIndexPath,
+		"GIT_AUTHOR_NAME=Alex Checkpoint",
+		"GIT_AUTHOR_EMAIL=checkpoint@alex.local",
+		"GIT_COMMITTER_NAME=Alex Checkpoint",
+		"GIT_COMMITTER_EMAIL=checkpoint@alex.local",
+	)
 	if out, err := runGitEnv(ctx, env, "-C", worktreeDir, "read-tree", headSHA); err != nil {
 		return "", fmt.Errorf("worktree.checkpoint.read_tree: %w (%s)", err, out)
 	}

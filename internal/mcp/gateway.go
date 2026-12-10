@@ -1104,7 +1104,7 @@ func (g *Gateway) toolContextPitfall(ctx context.Context, _ *sdkmcp.CallToolRequ
 
 type planStepDTO struct {
 	Name              string   `json:"name" jsonschema:"Unique step name within the plan"`
-	HarnessInstanceID string   `json:"harness_instance_id" jsonschema:"Target harness instance ID (e.g. claude-code, codex, agy)"`
+	HarnessInstanceID string   `json:"harness_instance_id,omitempty" jsonschema:"Optional target harness instance ID (e.g. claude-code, codex, agy; defaults to Matter's assigned harness)"`
 	Model             string   `json:"model,omitempty" jsonschema:"Optional model override"`
 	ReasoningEffort   string   `json:"reasoning_effort,omitempty" jsonschema:"Optional reasoning effort (low|medium|high|xhigh|max)"`
 	Prompt            string   `json:"prompt" jsonschema:"Concrete task instruction for this step"`
@@ -1115,7 +1115,7 @@ type planStepDTO struct {
 }
 
 type planStepsInput struct {
-	MatterID string        `json:"matter_id" jsonschema:"Target Matter ID"`
+	MatterID string        `json:"matter_id,omitempty" jsonschema:"Optional target Matter ID (defaults to active run's Matter automatically)"`
 	Steps    []planStepDTO `json:"steps" jsonschema:"Ordered or DAG-linked steps to schedule on this Matter"`
 }
 
@@ -1127,23 +1127,32 @@ type planStepsOutput struct {
 
 func (g *Gateway) toolPlanSteps(ctx context.Context, _ *sdkmcp.CallToolRequest, in planStepsInput) (*sdkmcp.CallToolResult, planStepsOutput, error) {
 	auth := authFromContext(ctx)
+	rc := runContextFromContext(ctx)
 	start := time.Now()
 	if g.deps.Planner == nil {
 		g.recordToolMetric("alex_plan_steps", auth.vis, "error", start)
 		return nil, planStepsOutput{}, errors.New("step planner unavailable")
 	}
+	matterID := strings.TrimSpace(in.MatterID)
+	if matterID == "" {
+		matterID = strings.TrimSpace(rc.MatterID)
+	}
+	if matterID == "" {
+		g.recordToolMetric("alex_plan_steps", auth.vis, "error", start)
+		return nil, planStepsOutput{}, errors.New("matter_id is required (call alex_open_matter first if running in a plain topic thread)")
+	}
 	specs := make([]StepPlanInput, 0, len(in.Steps))
 	for _, s := range in.Steps {
 		specs = append(specs, StepPlanInput(s))
 	}
-	created, dispatched, err := g.deps.Planner.PlanAgentSteps(ctx, auth.scope, in.MatterID, specs)
+	created, dispatched, err := g.deps.Planner.PlanAgentSteps(ctx, auth.scope, matterID, specs)
 	if err != nil {
 		g.recordToolMetric("alex_plan_steps", auth.vis, "error", start)
 		return nil, planStepsOutput{}, err
 	}
 	g.recordToolMetric("alex_plan_steps", auth.vis, "ok", start)
 	return nil, planStepsOutput{
-		MatterID:       in.MatterID,
+		MatterID:       matterID,
 		StepsCreated:   created,
 		RunsDispatched: dispatched,
 	}, nil

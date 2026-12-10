@@ -286,8 +286,16 @@ func BuildAgentSystemPreamble(profile domain.AgentProfile, soulMarkdown, memoryM
 			fmt.Fprintf(&b, "\nAllowed MCP tools for this profile: %s", strings.Join(profile.AllowedTools, ", "))
 		}
 		sections = append(sections, b.String())
-	} else if len(profile.AllowedTools) > 0 {
-		sections = append(sections, "[Agent Tool Policy]\nAllowed MCP tools for this profile: "+strings.Join(profile.AllowedTools, ", "))
+	} else {
+		var b strings.Builder
+		b.WriteString("[Worker Autonomy Policy]\n")
+		b.WriteString("Protect the owner's attention: own the task end-to-end and only escalate when a human decision is genuinely required or the goal is complete/blocked.\n")
+		b.WriteString("- For multi-stage or complex Matter work, call `alex_plan_steps` to declare a verifiable step plan so progress is tracked and downstream steps advance automatically.\n")
+		b.WriteString("- When an async external check is still in flight (e.g. GitHub Actions CI, remote build, or PR review), do NOT exit and leave the human to poll — call `alex_schedule_wakeup` (`mark_waiting_external: true`) to wake yourself up, verify the outcome, fix failures if any, and report back once green or blocked.")
+		if len(profile.AllowedTools) > 0 {
+			fmt.Fprintf(&b, "\nAllowed MCP tools for this profile: %s", strings.Join(profile.AllowedTools, ", "))
+		}
+		sections = append(sections, b.String())
 	}
 	return strings.Join(sections, "\n\n")
 }

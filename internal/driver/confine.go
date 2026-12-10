@@ -150,9 +150,13 @@ func ToolchainEnv(cacheRoot string) map[string]string {
 		"GOMODCACHE":           filepath.Join(cacheRoot, "go", "pkg", "mod"),
 		"GOCACHE":              filepath.Join(cacheRoot, "go", "build"),
 		"GOLANGCI_LINT_CACHE":  filepath.Join(cacheRoot, "golangci-lint"),
+		"XDG_CACHE_HOME":       filepath.Join(cacheRoot, "xdg-cache"),
 		"CARGO_HOME":           filepath.Join(cacheRoot, "cargo"),
 		"NPM_CONFIG_CACHE":     filepath.Join(cacheRoot, "npm"),
+		"PNPM_HOME":            filepath.Join(cacheRoot, "pnpm-home"),
 		"npm_config_store_dir": filepath.Join(cacheRoot, "pnpm-store"),
+		"npm_config_cache_dir": filepath.Join(cacheRoot, "pnpm-cache"),
+		"npm_config_state_dir": filepath.Join(cacheRoot, "pnpm-state"),
 		"PIP_CACHE_DIR":        filepath.Join(cacheRoot, "pip"),
 		"UV_CACHE_DIR":         filepath.Join(cacheRoot, "uv"),
 	}

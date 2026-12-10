@@ -212,21 +212,44 @@ func TestAGYDriverSkipsDefaultEffortForSuffixedModel(t *testing.T) {
 			wantEffort: "high",
 		},
 	}
+	// Pre-create fake-agy scripts before launching parallel subtests to avoid Linux ETXTBSY
+	// ("text file busy") when one goroutine forks/execs while another holds a write fd open.
+	type preparedCase struct {
+		name         string
+		defaultModel string
+		model        string
+		effort       string
+		wantEffort   string
+		fakeBin      string
+		argsLog      string
+	}
+	prepared := make([]preparedCase, 0, len(cases))
 	for _, tc := range cases {
+		dir := t.TempDir()
+		argsLog := filepath.Join(dir, "agy-args.txt")
+		fakeBin := filepath.Join(dir, "fake-agy")
+		script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > " + argsLog + "\n"
+		if err := os.WriteFile(fakeBin, []byte(script), 0o700); err != nil {
+			t.Fatalf("write fake agy (%s): %v", tc.name, err)
+		}
+		prepared = append(prepared, preparedCase{
+			name:         tc.name,
+			defaultModel: tc.defaultModel,
+			model:        tc.model,
+			effort:       tc.effort,
+			wantEffort:   tc.wantEffort,
+			fakeBin:      fakeBin,
+			argsLog:      argsLog,
+		})
+	}
+	for _, tc := range prepared {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			dir := t.TempDir()
-			argsLog := filepath.Join(dir, "agy-args.txt")
-			fakeBin := filepath.Join(dir, "fake-agy")
-			script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > " + argsLog + "\n"
-			if err := os.WriteFile(fakeBin, []byte(script), 0o700); err != nil {
-				t.Fatalf("write fake agy: %v", err)
-			}
 
 			drv := driver.NewAGYDriver(driver.InstanceProfile{
 				ID:            "agy",
 				Kind:          "agy",
-				Binary:        fakeBin,
+				Binary:        tc.fakeBin,
 				DefaultModel:  tc.defaultModel,
 				DefaultEffort: "medium",
 			}, nil)
@@ -246,7 +269,7 @@ func TestAGYDriverSkipsDefaultEffortForSuffixedModel(t *testing.T) {
 			for range h.Events() {
 			}
 
-			raw, err := os.ReadFile(argsLog)
+			raw, err := os.ReadFile(tc.argsLog)
 			if err != nil {
 				t.Fatalf("read args: %v", err)
 			}

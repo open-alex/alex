@@ -278,6 +278,8 @@ type CreateMatterInput struct {
 	SpaceID        string
 	ProjectID      string
 	ParentMatterID string
+	OriginThreadID string
+	AgentID        string
 	RepoIDs        []string
 	Title          string
 	Kind           domain.MatterKind
@@ -317,6 +319,7 @@ func (s *Service) CreateMatter(ctx context.Context, scope domain.AuthScope, in C
 		SpaceID:       in.SpaceID,
 		ProjectID:     strings.TrimSpace(in.ProjectID),
 		RepoIDs:       dedupNonEmpty(in.RepoIDs),
+		AgentID:       strings.TrimSpace(in.AgentID),
 		OwnerUserID:   scope.UserID,
 		Kind:          domain.ThreadKindMatter,
 		State:         domain.ThreadStateOpen,
@@ -334,6 +337,7 @@ func (s *Service) CreateMatter(ctx context.Context, scope domain.AuthScope, in C
 		ProjectID:      strings.TrimSpace(in.ProjectID),
 		ParentMatterID: parentMatterID,
 		ThreadID:       thread.ID,
+		OriginThreadID: strings.TrimSpace(in.OriginThreadID),
 		OwnerUserID:    scope.UserID,
 		Kind:           in.Kind,
 		Mode:           in.Mode,

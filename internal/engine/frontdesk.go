@@ -773,27 +773,25 @@ func (s *Service) spawnMultiIntentStreams(
 	}
 
 	now := s.now()
+	targetAgentID := s.resolveDelegatedWorkerID(ctx, scope, mainThread.AgentID, "")
+	if targetAgentID == "" {
+		targetAgentID = mainThread.AgentID
+	}
 	refs := make([]FrontDeskStreamRef, 0, len(subtasks))
 	spawnedIDs := make([]string, 0, len(subtasks))
 	for _, st := range subtasks {
-		created, cErr := s.CreateThread(ctx, scope, CreateThreadInput{
-			SpaceID:       mainThread.SpaceID,
-			Title:         st.Title,
-			TitleLocked:   true,
-			AgentID:       mainThread.AgentID,
-			SourceChannel: "frontdesk",
-		})
+		createdID, createdTitle, cErr := s.createSpawnedStreamTarget(ctx, scope, mainThread, in, st.Title, st.Prompt, targetAgentID)
 		if cErr != nil {
 			return FrontDeskResult{}, cErr
 		}
-		s.setThreadStatusLineBestEffort(ctx, scope, created.ID, "正在后台执行…", now)
-		if _, dErr := s.SendThreadTurn(ctx, scope, created.ID, s.toThreadTurnInput(in, st.Prompt)); dErr != nil {
-			obs.Logger(ctx).Warn("spawned stream dispatch failed", "thread_id", created.ID, "err", dErr)
+		s.setThreadStatusLineBestEffort(ctx, scope, createdID, "正在后台执行…", now)
+		if _, dErr := s.SendThreadTurn(ctx, scope, createdID, s.toThreadTurnInput(in, st.Prompt)); dErr != nil {
+			obs.Logger(ctx).Warn("spawned stream dispatch failed", "thread_id", createdID, "err", dErr)
 		}
-		spawnedIDs = append(spawnedIDs, created.ID)
+		spawnedIDs = append(spawnedIDs, createdID)
 		refs = append(refs, FrontDeskStreamRef{
-			ThreadID:   created.ID,
-			Title:      created.Title,
+			ThreadID:   createdID,
+			Title:      createdTitle,
 			StatusLine: "正在后台执行…",
 			Group:      "working",
 		})
@@ -838,25 +836,22 @@ func (s *Service) spawnSingleStream(
 	if targetAgentID == "" {
 		targetAgentID = mainThread.AgentID
 	}
-	created, err := s.CreateThread(ctx, scope, CreateThreadInput{
-		SpaceID:       mainThread.SpaceID,
-		Title:         title,
-		TitleLocked:   true,
-		AgentID:       targetAgentID,
-		SourceChannel: "frontdesk",
-	})
+	createdID, createdTitle, err := s.createSpawnedStreamTarget(ctx, scope, mainThread, in, title, prompt, targetAgentID)
 	if err != nil {
 		return FrontDeskResult{}, err
 	}
-	s.setThreadStatusLineBestEffort(ctx, scope, created.ID, "正在后台执行…", now)
-	sendRes, err := s.SendThreadTurn(ctx, scope, created.ID, s.toThreadTurnInput(in, prompt))
+	s.setThreadStatusLineBestEffort(ctx, scope, createdID, "正在后台执行…", now)
+	sendRes, err := s.SendThreadTurn(ctx, scope, createdID, s.toThreadTurnInput(in, prompt))
 	if err != nil {
 		return FrontDeskResult{}, err
 	}
-	reply := "已新开话题泳道交由后台处理，你可以继续在总台安排其他事："
+	reply := "已新开事项泳道交由后台推进，里程碑会自动回流总台："
+	if !shouldSpawnAsMatter(in) {
+		reply = "已新开话题泳道交由后台处理，你可以继续在总台安排其他事："
+	}
 	meta := domain.TurnTriageMeta{
 		Lane:             domain.TriageLaneSpawnStreams,
-		SpawnedThreadIDs: []string{created.ID},
+		SpawnedThreadIDs: []string{createdID},
 		Trace:            trace,
 	}
 	turn, err := s.createFrontDeskReceiptTurn(ctx, scope, mainThread.ID, prompt, reply, meta, now)
@@ -864,8 +859,8 @@ func (s *Service) spawnSingleStream(
 		return FrontDeskResult{}, err
 	}
 	ref := FrontDeskStreamRef{
-		ThreadID:   created.ID,
-		Title:      created.Title,
+		ThreadID:   createdID,
+		Title:      createdTitle,
 		StatusLine: "正在后台执行…",
 		Group:      "working",
 	}
@@ -878,6 +873,56 @@ func (s *Service) spawnSingleStream(
 		SpawnedStreams: []FrontDeskStreamRef{ref},
 		Trace:          trace,
 	}, nil
+}
+
+func shouldSpawnAsMatter(in SendFrontDeskInput) bool {
+	return strings.TrimSpace(in.ProjectID) != "" ||
+		len(dedupNonEmpty(in.RepoIDs)) > 0 ||
+		strings.TrimSpace(in.RepoDir) != ""
+}
+
+// createSpawnedStreamTarget creates a tracked Matter (+ 1:1 Thread linked back to mainThread for
+// automatic milestone receipts, Step DAG planning, and MergeQueue delivery) whenever the spawned
+// work carries a Project or Repository context; otherwise it creates a lightweight topic Thread.
+func (s *Service) createSpawnedStreamTarget(
+	ctx context.Context,
+	scope domain.AuthScope,
+	mainThread domain.Thread,
+	in SendFrontDeskInput,
+	title, prompt, targetAgentID string,
+) (threadID, resolvedTitle string, err error) {
+	if shouldSpawnAsMatter(in) {
+		kind := domain.MatterKindGeneral
+		if len(dedupNonEmpty(in.RepoIDs)) > 0 || strings.TrimSpace(in.RepoDir) != "" {
+			kind = domain.MatterKindCoding
+		}
+		m, mErr := s.CreateMatter(ctx, scope, CreateMatterInput{
+			SpaceID:        mainThread.SpaceID,
+			ProjectID:      strings.TrimSpace(in.ProjectID),
+			RepoIDs:        dedupNonEmpty(in.RepoIDs),
+			OriginThreadID: mainThread.ID,
+			AgentID:        targetAgentID,
+			Title:          title,
+			Kind:           kind,
+			Intent:         prompt,
+			SourceChannel:  "frontdesk",
+		})
+		if mErr != nil {
+			return "", "", mErr
+		}
+		return m.ThreadID, m.Title, nil
+	}
+	created, cErr := s.CreateThread(ctx, scope, CreateThreadInput{
+		SpaceID:       mainThread.SpaceID,
+		Title:         title,
+		TitleLocked:   true,
+		AgentID:       targetAgentID,
+		SourceChannel: "frontdesk",
+	})
+	if cErr != nil {
+		return "", "", cErr
+	}
+	return created.ID, created.Title, nil
 }
 
 func (s *Service) answerFrontDeskDirectly(

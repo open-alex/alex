@@ -56,6 +56,32 @@ func (s *Service) PlanSteps(ctx context.Context, scope domain.AuthScope, matterI
 		return PlanStepsResult{}, fmt.Errorf("engine.plan_steps.list_existing: %w", err)
 	}
 
+	// Inherit Matter's companion Thread repositories and assigned Agent default harness so
+	// agent-proposed Step plans never silently lose repo mounts or fall back to "mock".
+	var matterRepoIDs []string
+	defaultStepHarness := ""
+	if matter.ThreadID != "" {
+		if mThread, tErr := s.store.Threads().GetThread(ctx, scope, matter.ThreadID); tErr == nil {
+			matterRepoIDs = dedupNonEmpty(mThread.RepoIDs)
+			if mThread.AgentID != "" {
+				if ag, aErr := s.resolveThreadAgent(ctx, scope, mThread.AgentID); aErr == nil && ag != nil && ag.Profile.DefaultHarness != "" {
+					defaultStepHarness = ag.Profile.DefaultHarness
+				}
+			}
+		}
+	}
+	if defaultStepHarness == "" {
+		for _, fb := range s.defaultFallbacks {
+			if fb != "" && fb != "mock" {
+				defaultStepHarness = fb
+				break
+			}
+		}
+	}
+	if defaultStepHarness == "" {
+		defaultStepHarness = "mock"
+	}
+
 	// Generator-Evaluator guardrail: for high-risk Matters (coding/incident or repo-mutating plans),
 	// deterministically append a terminal read-only independent verification Step unless one already exists.
 	var autoEvaluatorAttached bool
@@ -92,7 +118,10 @@ func (s *Service) PlanSteps(ctx context.Context, scope domain.AuthScope, matterI
 		newIDByName[name] = id
 		sp.Name = name
 		if sp.HarnessInstanceID == "" {
-			sp.HarnessInstanceID = "mock"
+			sp.HarnessInstanceID = defaultStepHarness
+		}
+		if len(sp.RepoIDs) == 0 && len(matterRepoIDs) > 0 {
+			sp.RepoIDs = append([]string(nil), matterRepoIDs...)
 		}
 		specByID[id] = sp
 	}
