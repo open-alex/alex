@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   BookOpen,
   ChevronsUpDown,
+  Clock,
   Kanban,
   Layers,
   LogOut,
@@ -34,6 +35,7 @@ import { CreateSpaceModal } from "./components/ade/CreateSpaceModal";
 import { setChannelMetaRegistry } from "./components/ade/SourceBadge";
 import { SpaceSwitcher } from "./components/ade/SpaceSwitcher";
 import { ToastStack, type ToastItem } from "./components/ade/ToastStack";
+import { RunningNow, type RunningTask } from "./components/affect/RunningNow";
 import { Button } from "./components/beautifui/Button";
 import LoadingState from "./components/beautifui/LoadingState";
 import { CmdKSwitcher } from "./components/streams/CmdKSwitcher";
@@ -509,6 +511,36 @@ export function App() {
     };
   }, [accountMenuOpen]);
 
+  const runningNowTasks: RunningTask[] = useMemo(() => {
+    const out: RunningTask[] = [];
+    for (const s of streams) {
+      if (s.group === "archived") continue;
+      const hasOpenGate = (s.open_gate_count ?? 0) > 0 || s.group === "needs_you";
+      const isWorking = s.group === "working" || Boolean(s.active_run_state);
+      const hasTimer = (s.timer_count ?? 0) > 0;
+      if (!hasOpenGate && !isWorking && !hasTimer) continue;
+      const state: RunningTask["state"] = hasOpenGate
+        ? "needs-you"
+        : isWorking
+          ? "running"
+          : "paused";
+      const stepLabel = hasOpenGate
+        ? `等待拍板（${s.open_gate_count || 1} 项）`
+        : isWorking
+          ? [s.active_node_id, s.active_harness, s.status_line].filter(Boolean).join(" · ") || "后台执行中"
+          : `定时唤醒中（${s.timer_count}）`;
+      out.push({
+        id: s.id,
+        title: s.title,
+        step: stepLabel,
+        done: hasOpenGate ? 1 : 0,
+        total: hasOpenGate ? 2 : 1,
+        state,
+      });
+    }
+    return out;
+  }, [streams]);
+
   if (authState === "checking") {
     return (
       <div className="flex min-h-dvh items-center justify-center bg-page text-ink">
@@ -564,6 +596,7 @@ export function App() {
   const renderStreamRow = (s: FrontDeskStreamItemDTO, dotClass: string) => {
     const isSelected = section === "workspace" && selectedStreamId === s.id;
     const hasDraft = Boolean(drafts[s.id]?.trim());
+    const hasTimers = (s.timer_count ?? 0) > 0;
     return (
       <button
         key={s.id}
@@ -580,7 +613,14 @@ export function App() {
           <span className={`size-1.5 shrink-0 rounded-full ${dotClass}`} />
           <span className="truncate">{s.title}</span>
         </span>
-        {hasDraft && <span className="size-1.5 shrink-0 rounded-full bg-accent" title="有未发草稿" />}
+        <span className="flex shrink-0 items-center gap-1.5">
+          {hasTimers && (
+            <span title={`已设 ${s.timer_count} 个定时唤醒`} className="text-orange">
+              <Clock className="size-3" />
+            </span>
+          )}
+          {hasDraft && <span className="size-1.5 rounded-full bg-accent" title="有未发草稿" />}
+        </span>
       </button>
     );
   };
@@ -645,6 +685,36 @@ export function App() {
             ⌘K
           </kbd>
         </button>
+
+        {runningNowTasks.length > 0 && (
+          <div className="pt-0.5">
+            <RunningNow
+              tasks={runningNowTasks}
+              align="start"
+              onOpen={(id) => selectStream(id)}
+              onOpenAll={() => {
+                setSection("board");
+                setMobileRailOpen(false);
+              }}
+              labels={{
+                title: "后台推进中",
+                running: "运行中",
+                needsYou: "待拍板",
+                needsYouOne: "待拍板",
+                needsYouBadge: "待拍板",
+                paused: "定时唤醒",
+                pausedCount: "定时唤醒",
+                done: "已完成",
+                pause: "暂停",
+                resume: "恢复",
+                open: "打开",
+                openAll: "查看总览看板",
+                empty: "当前无后台任务",
+                idle: "当前空闲",
+              }}
+            />
+          </div>
+        )}
       </div>
 
       {/* Scrollable Middle: High-Frequency Workflow & Concurrent Streams ONLY */}

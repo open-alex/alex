@@ -919,3 +919,74 @@ func TestLegacyIntakeMatterFallsBackToOriginTurnChannelOnCompletion(t *testing.T
 		t.Fatalf("expected origin turn fallback channel feishu:personal, got %+v", payloads)
 	}
 }
+
+func TestSendThreadTurnInheritsRepoDirAndWritableDefaultWorkdir(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	st, eng := openThreadTestEngine(t)
+	scope := domain.DefaultAuthScope()
+
+	// 1. Follow-up turn on a legacy repo_dir thread must inherit RepoDir and BaseRef instead of bare Workdir.
+	th, err := eng.CreateThread(ctx, scope, engine.CreateThreadInput{
+		SpaceID: domain.DefaultSpaceID,
+		Title:   "legacy repo thread",
+	})
+	if err != nil {
+		t.Fatalf("CreateThread: %v", err)
+	}
+	r1, err := eng.SendThreadTurn(ctx, scope, th.ID, engine.SendThreadTurnInput{
+		Prompt:            "first turn in repo",
+		HarnessInstanceID: "codex",
+		RepoDir:           "/tmp/example-repo",
+		BaseRef:           "main",
+	})
+	if err != nil || r1.Run == nil {
+		t.Fatalf("first turn failed: %v", err)
+	}
+	now := time.Now().UTC()
+	_ = st.Threads().CompleteTurn(ctx, scope, r1.Turn.ID, domain.TurnStatusSucceeded, "done", now)
+	_ = st.Runs().TransitionRunState(ctx, scope, r1.Run.ID, domain.RunStateQueued, domain.RunStateDispatching, domain.RunPatch{UpdatedAt: now})
+	_ = st.Runs().TransitionRunState(ctx, scope, r1.Run.ID, domain.RunStateDispatching, domain.RunStateRunning, domain.RunPatch{UpdatedAt: now})
+	_ = st.Runs().TransitionRunState(ctx, scope, r1.Run.ID, domain.RunStateRunning, domain.RunStateSucceeded, domain.RunPatch{UpdatedAt: now})
+
+	r2, err := eng.SendThreadTurn(ctx, scope, th.ID, engine.SendThreadTurnInput{
+		Prompt:            "follow-up turn without explicit repo_dir",
+		HarnessInstanceID: "codex",
+	})
+	if err != nil || r2.Run == nil {
+		t.Fatalf("second turn failed: %v", err)
+	}
+	if r2.Run.RepoDir != "/tmp/example-repo" || r2.Run.BaseRef != "main" {
+		t.Fatalf("expected follow-up turn to inherit RepoDir=/tmp/example-repo BaseRef=main, got repo_dir=%q base_ref=%q workdir=%q",
+			r2.Run.RepoDir, r2.Run.BaseRef, r2.Run.Workdir)
+	}
+
+	// 2. Writable AgentProfile with DefaultWorkdir must route through RepoDir (isolated worktree), not bare Workdir.
+	if _, err := eng.CreateAgentProfile(ctx, scope, engine.CreateAgentProfileInput{
+		ID:             "worker-default-dir",
+		Name:           "Worker",
+		Role:           domain.AgentRoleWorker,
+		DefaultHarness: "codex",
+		DefaultWorkdir: "/tmp/agent-default-repo",
+	}); err != nil {
+		t.Fatalf("CreateAgentProfile: %v", err)
+	}
+	th2, err := eng.CreateThread(ctx, scope, engine.CreateThreadInput{
+		SpaceID: domain.DefaultSpaceID,
+		Title:   "agent default dir thread",
+		AgentID: "worker-default-dir",
+	})
+	if err != nil {
+		t.Fatalf("CreateThread th2: %v", err)
+	}
+	r3, err := eng.SendThreadTurn(ctx, scope, th2.ID, engine.SendThreadTurnInput{
+		Prompt: "run writable turn with agent default dir",
+	})
+	if err != nil || r3.Run == nil {
+		t.Fatalf("third turn failed: %v", err)
+	}
+	if r3.Run.RepoDir != "/tmp/agent-default-repo" || r3.Run.Workdir != "" {
+		t.Fatalf("expected writable DefaultWorkdir routed to RepoDir, got repo_dir=%q workdir=%q",
+			r3.Run.RepoDir, r3.Run.Workdir)
+	}
+}

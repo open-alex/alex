@@ -28,6 +28,7 @@ import {
   type MoveMatterRequest,
   type NodeDTO,
   type RunDTO,
+  type ScheduledTimerDTO,
   type ThreadDTO,
   type ThreadDetailResponse,
   type TurnDTO,
@@ -36,6 +37,7 @@ import {
 import { AgentControlBar, type AgentSelection } from "../components/ade/AgentControlBar";
 import { AgentTurnCard, HandoffDivider } from "../components/ade/AgentTurnCard";
 import { GateCard } from "../components/ade/GateCard";
+import { ThreadProgressTrail } from "../components/ade/ThreadProgressTrail";
 import { resolveHarnessCatalog } from "../components/ade/HarnessIcons";
 import { MarkdownText } from "../components/ade/MarkdownText";
 import {
@@ -198,6 +200,7 @@ export default function ThreadView({
   useChannelMetaVersion();
 
   const [detail, setDetail] = useState<ThreadDetailResponse | null>(null);
+  const [timers, setTimers] = useState<ScheduledTimerDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -287,6 +290,10 @@ export default function ThreadView({
           : await api.getThreadDetail(threadId!);
       setDetail(res);
       setError(null);
+      api
+        .listScheduledTimers(res.thread.id)
+        .then((list) => setTimers(Array.isArray(list) ? list : []))
+        .catch(() => {});
       setSelectedRunId((cur) => {
         if (cur && res.runs.some((r) => r.id === cur)) return cur;
         return res.runs.length > 0 ? res.runs[res.runs.length - 1].id : "";
@@ -358,6 +365,20 @@ export default function ThreadView({
     }, 45_000);
     return () => window.clearInterval(id);
   }, [matter?.id]);
+
+  const handleCancelTimer = useCallback(
+    async (timerId: string) => {
+      try {
+        await api.cancelScheduledTimer(timerId);
+        setTimers((cur) => cur.filter((t) => t.id !== timerId));
+        onNotify("info", "已取消定时唤醒");
+        await onGlobalRefresh();
+      } catch (err) {
+        onNotify("error", err instanceof Error ? err.message : "取消定时唤醒失败");
+      }
+    },
+    [onGlobalRefresh, onNotify],
+  );
 
   const loadTranscript = useCallback(async (runId: string) => {
     if (!runId) {
@@ -1026,6 +1047,14 @@ export default function ThreadView({
                   </pre>
                 </details>
               )}
+
+              <ThreadProgressTrail
+                steps={detail.steps ?? []}
+                runs={runs}
+                timers={timers}
+                agentLabel={thread.agent_id || undefined}
+                onCancelTimer={handleCancelTimer}
+              />
 
               {timeline.length === 0 ? (
                 <div className="flex flex-col items-center justify-center gap-2.5 rounded-card border border-dashed border-line px-6 py-12 text-center">

@@ -453,6 +453,23 @@ func (s *Service) dispatchThreadTurnNow(
 	if err != nil {
 		return domain.Turn{}, domain.Run{}, fmt.Errorf("engine.send_turn.resolve_agent: %w", err)
 	}
+	// Inherit legacy RepoDir / BaseRef from the thread's most recent run when no explicit repo/workdir
+	// override is supplied, so follow-up turns and wakeup timers continue inside an isolated worktree
+	// instead of falling back to a bare host workdir rejected by the writable OS sandbox.
+	if in.RepoDir == "" && in.Workdir == "" && len(in.RepoIDs) == 0 && len(thread.RepoIDs) == 0 {
+		if prevRuns, rErr := s.store.Runs().ListRunsByThread(ctx, scope, thread.ID); rErr == nil {
+			for i := len(prevRuns) - 1; i >= 0; i-- {
+				if prevDir := strings.TrimSpace(prevRuns[i].RepoDir); prevDir != "" {
+					in.RepoDir = prevDir
+					if in.BaseRef == "" {
+						in.BaseRef = strings.TrimSpace(prevRuns[i].BaseRef)
+					}
+					break
+				}
+			}
+		}
+	}
+
 	if agentCtx != nil {
 		p := agentCtx.Profile
 		if in.HarnessInstanceID == "" || in.HarnessInstanceID == "mock" {
@@ -469,14 +486,19 @@ func (s *Service) dispatchThreadTurnNow(
 		if in.PreferredNodeID == "" && p.DefaultNodeID != "" {
 			in.PreferredNodeID = p.DefaultNodeID
 		}
-		if in.Workdir == "" && in.RepoDir == "" && p.DefaultWorkdir != "" {
-			in.Workdir = p.DefaultWorkdir
-		}
 		if len(in.Selector.Requires) == 0 && len(in.Selector.Prefers) == 0 && (len(p.Selector.Requires) > 0 || len(p.Selector.Prefers) > 0) {
 			in.Selector = p.Selector
 		}
 		if !in.ReadOnly && (p.ReadOnlyDefault || p.Role == domain.AgentRoleRouter) {
 			in.ReadOnly = true
+		}
+		if in.Workdir == "" && in.RepoDir == "" && len(in.RepoIDs) == 0 && len(thread.RepoIDs) == 0 && p.DefaultWorkdir != "" {
+			if in.ReadOnly {
+				in.Workdir = p.DefaultWorkdir
+			} else {
+				// Writable turns must execute inside an isolated worktree under the node's workspaces root.
+				in.RepoDir = p.DefaultWorkdir
+			}
 		}
 	}
 	if in.HarnessInstanceID == "" {

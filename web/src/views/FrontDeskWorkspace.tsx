@@ -23,6 +23,7 @@ import {
   type RepoAccessMode,
   type RepositoryDTO,
   type RunDTO,
+  type ScheduledTimerDTO,
   type SpaceDTO,
   type ThreadDetailResponse,
   type TriageTrace,
@@ -30,11 +31,13 @@ import {
   type TurnTriageMeta,
 } from "../api/client";
 import { AgentTurnCard } from "../components/ade/AgentTurnCard";
+import { GateCard } from "../components/ade/GateCard";
 import { MarkdownText } from "../components/ade/MarkdownText";
 import { NodeIcon } from "../components/ade/NodeIcon";
 import { RepoKindIcon } from "../components/ade/RepoKindIcon";
 import { SpaceSwitcher } from "../components/ade/SpaceSwitcher";
 import { isActiveRunState } from "../components/ade/StatusPills";
+import { ThreadProgressTrail } from "../components/ade/ThreadProgressTrail";
 import { formatSpaceNodeSummary, getSpaceToneStyle } from "../lib/spaces";
 import {
   extractDisjointRepoNodes,
@@ -148,6 +151,7 @@ export default function FrontDeskWorkspace({
   const draftKey = isFrontDesk ? `frontdesk:${spaceId || "default"}` : targetId;
 
   const [detail, setDetail] = useState<ThreadDetailResponse | null>(null);
+  const [timers, setTimers] = useState<ScheduledTimerDTO[]>([]);
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -155,7 +159,6 @@ export default function FrontDeskWorkspace({
   const [routeTargetId, setRouteTargetId] = useState<string | null>(null);
   const [reassignOpenTurnId, setReassignOpenTurnId] = useState<string | null>(null);
   const [lastTrace, setLastTrace] = useState<TriageTrace | null>(null);
-  const [resolvingGateId, setResolvingGateId] = useState<string | null>(null);
   const [spaceProjects, setSpaceProjects] = useState<ProjectDTO[]>([]);
   const [spaceRepos, setSpaceRepos] = useState<RepositoryDTO[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
@@ -255,6 +258,14 @@ export default function FrontDeskWorkspace({
         ? await api.getMainThread(spaceId || undefined)
         : await api.getThreadDetail(effectiveThreadId!);
       setDetail(next);
+      if (next.thread?.id) {
+        api
+          .listScheduledTimers(next.thread.id)
+          .then((list) => setTimers(Array.isArray(list) ? list : []))
+          .catch(() => {});
+      } else {
+        setTimers([]);
+      }
       // Extract latest triage trace from Front-Desk turns for the collapsed inspector drawer.
       if (isFrontDesk && next.turns?.length) {
         for (let i = next.turns.length - 1; i >= 0; i--) {
@@ -589,16 +600,25 @@ export default function FrontDeskWorkspace({
     }
   };
 
-  const handleResolveGate = async (gateId: string, decision: "approved" | "rejected") => {
-    setResolvingGateId(gateId);
+  const handleResolveGate = async (gateId: string, chosenOption: string, note: string) => {
     try {
-      await api.resolveGate(gateId, decision);
+      await api.resolveGate(gateId, chosenOption, note);
       await Promise.all([loadDetail(), onRefreshStreams()]);
-      onNotify("success", decision === "approved" ? "已批准执行" : "已暂缓执行");
+      onNotify("success", chosenOption === "rejected" || chosenOption === "reject" ? "已暂缓执行" : "已提交决定");
     } catch (err) {
       onNotify("error", err instanceof Error ? err.message : "审批失败");
-    } finally {
-      setResolvingGateId(null);
+      throw err;
+    }
+  };
+
+  const handleCancelTimer = async (timerId: string) => {
+    try {
+      await api.cancelScheduledTimer(timerId);
+      setTimers((cur) => cur.filter((t) => t.id !== timerId));
+      await onRefreshStreams();
+      onNotify("info", "已取消定时唤醒");
+    } catch (err) {
+      onNotify("error", err instanceof Error ? err.message : "取消定时唤醒失败");
     }
   };
 
@@ -992,6 +1012,16 @@ export default function FrontDeskWorkspace({
                   </button>
                 </div>
               )}
+              {detail && (
+                <ThreadProgressTrail
+                  steps={detail.steps ?? []}
+                  runs={detail.runs ?? []}
+                  timers={timers}
+                  agentLabel={detail.thread?.agent_id || undefined}
+                  onCancelTimer={handleCancelTimer}
+                />
+              )}
+
               {loading && !detail ? (
                 <div className="py-12 text-center text-[13px] text-ink-3">加载中…</div>
               ) : (detail?.turns?.length ?? 0) === 0 ? (
@@ -1100,35 +1130,13 @@ export default function FrontDeskWorkspace({
                 (detail?.turns ?? []).map((t, i, arr) => renderTurn(t, i, arr.length))
               )}
 
-              {/* Calm Inline Gate Decision Box (only prominent card when waiting for owner) */}
+              {/* Refined affectUI Pro ApprovalCard for open Gates */}
               {openGatesForStream.map((g) => (
-                <div
+                <GateCard
                   key={g.id}
-                  className="space-y-2.5 rounded-[10px] border border-line-strong border-l-[3px] border-l-orange bg-surface px-4 py-3.5"
-                >
-                  <div className="text-[13.5px] font-semibold text-ink">{g.title}</div>
-                  {g.summary && (
-                    <div className="text-[13px] leading-relaxed text-ink-2">{g.summary}</div>
-                  )}
-                  <div className="flex flex-wrap gap-2 pt-0.5">
-                    <button
-                      type="button"
-                      disabled={resolvingGateId === g.id}
-                      onClick={() => void handleResolveGate(g.id, "approved")}
-                      className="h-8 rounded-[8px] bg-ink px-3.5 text-[12.5px] font-medium text-canvas hover:opacity-90 disabled:opacity-50"
-                    >
-                      批准执行
-                    </button>
-                    <button
-                      type="button"
-                      disabled={resolvingGateId === g.id}
-                      onClick={() => void handleResolveGate(g.id, "rejected")}
-                      className="h-8 rounded-[8px] border border-line-strong bg-surface px-3.5 text-[12.5px] font-medium text-ink hover:bg-hover disabled:opacity-50"
-                    >
-                      暂不执行
-                    </button>
-                  </div>
-                </div>
+                  gate={g}
+                  onResolve={handleResolveGate}
+                />
               ))}
             </div>
           </div>
