@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { Clock, ListChecks } from "lucide-react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { ChevronDown, ChevronRight, Clock, ListChecks, X } from "lucide-react";
 import type { RunDTO, ScheduledTimerDTO, StepDTO } from "../../api/client";
 import {
   AgentTrail,
@@ -74,6 +74,9 @@ export function ThreadProgressTrail({
   );
 
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [expandedTimerId, setExpandedTimerId] = useState<string | null>(null);
+  const [cancelingId, setCancelingId] = useState<string | null>(null);
+
   useEffect(() => {
     if (activeTimers.length === 0) return;
     setNowMs(Date.now());
@@ -95,7 +98,6 @@ export function ThreadProgressTrail({
 
   const trailSteps = useMemo<TrailStep[]>(() => {
     const out: TrailStep[] = [];
-
     for (const st of steps) {
       const run = latestRunByStep.get(st.id);
       const state = mapStepState(st.state);
@@ -123,73 +125,118 @@ export function ThreadProgressTrail({
         substeps: substeps.length > 0 ? substeps : undefined,
       });
     }
-
-    for (const tm of activeTimers) {
-      const countdown = formatCountdown(tm.fire_at, nowMs);
-      const fireClock = new Date(tm.fire_at).toLocaleTimeString([], {
-        hour: "2-digit",
-        minute: "2-digit",
-      });
-      const reason = tm.reason?.trim() || "定时自动唤醒复检";
-      out.push({
-        id: `timer:${tm.id}`,
-        title: `${reason}（${countdown}）`,
-        state: "waiting",
-        tool: { logo: <Clock className="size-3.5 text-orange" />, name: "定时唤醒" },
-        ask: `计划于 ${fireClock} 自动唤醒执行：\n${tm.prompt}`,
-      });
-    }
-
     return out;
-  }, [steps, latestRunByStep, activeTimers, nowMs]);
+  }, [steps, latestRunByStep]);
 
-  if (trailSteps.length === 0) return null;
+  if (trailSteps.length === 0 && activeTimers.length === 0) return null;
 
-  const title =
-    steps.length > 0 && activeTimers.length > 0
-      ? "推进计划与定时唤醒"
-      : steps.length > 0
-        ? "推进计划"
-        : "定时唤醒";
+  const fullWidthStyle = { "--ui-atrc-w": "100%" } as CSSProperties;
 
   return (
-    <div className="ade-view-enter w-full">
-      <AgentTrail
-        steps={trailSteps}
-        title={title}
-        agent={
-          agentLabel
-            ? { name: agentLabel, logo: <ListChecks className="size-3.5 text-ink-3" /> }
-            : undefined
-        }
-        onDecline={
-          onCancelTimer
-            ? (step) => {
-                if (step.id.startsWith("timer:")) {
-                  void onCancelTimer(step.id.slice("timer:".length));
-                }
-              }
-            : undefined
-        }
-        labels={{
-          title,
-          running: "执行中",
-          approval: "需审批",
-          waiting: activeTimers.length > 0 ? "定时唤醒" : "等待中",
-          failed: "失败",
-          declined: "已取消",
-          done: "已完成",
-          pending: "待执行",
-          empty: "暂无步骤",
-          untitled: "未命名步骤",
-          earlier: "更早",
-          more: "更多",
-          fewer: "收起",
-          approve: "确认",
-          decline: "取消唤醒",
-        }}
-        className="w-full"
-      />
+    <div className="ade-view-enter w-full space-y-2.5">
+      {/* Multi-step DAG plan via affectUI Pro AgentTrail (full-width flush with reading column) */}
+      {trailSteps.length > 0 && (
+        <div style={fullWidthStyle}>
+          <AgentTrail
+            steps={trailSteps}
+            title="推进计划"
+            agent={
+              agentLabel
+                ? { name: agentLabel, logo: <ListChecks className="size-3.5 text-ink-3" /> }
+                : undefined
+            }
+            labels={{
+              title: "推进计划",
+              running: "执行中",
+              approval: "需审批",
+              waiting: "等待中",
+              failed: "失败",
+              declined: "已取消",
+              done: "已完成",
+              pending: "待执行",
+              empty: "暂无步骤",
+              untitled: "未命名步骤",
+              earlier: "更早",
+              more: "更多",
+              fewer: "收起",
+              approve: "确认",
+              decline: "取消",
+            }}
+            className="w-full"
+          />
+        </div>
+      )}
+
+      {/* Slim, full-width hairline wakeup timer bar(s) — crisp countdown, zero visual clutter */}
+      {activeTimers.length > 0 && (
+        <div className="overflow-hidden rounded-[10px] border border-line bg-surface shadow-hairline">
+          {activeTimers.map((tm) => {
+            const countdown = formatCountdown(tm.fire_at, nowMs);
+            const fireClock = new Date(tm.fire_at).toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+            });
+            const reason = tm.reason?.trim() || "定时自动唤醒复检";
+            const expanded = expandedTimerId === tm.id;
+            const busy = cancelingId === tm.id;
+
+            return (
+              <div key={tm.id} className="border-b border-line last:border-b-0">
+                <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setExpandedTimerId(expanded ? null : tm.id)}
+                    className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                  >
+                    <span className="flex size-5 shrink-0 items-center justify-center rounded-[6px] bg-orange-tint text-orange">
+                      <Clock className="size-3" />
+                    </span>
+                    <span className="truncate text-[12.5px] font-medium text-ink">{reason}</span>
+                    {tm.prompt && (
+                      <span className="shrink-0 text-ink-3">
+                        {expanded ? (
+                          <ChevronDown className="size-3.5" />
+                        ) : (
+                          <ChevronRight className="size-3.5" />
+                        )}
+                      </span>
+                    )}
+                  </button>
+
+                  <div className="flex shrink-0 items-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-orange-tint px-2.5 py-0.5 text-[11.5px] font-medium text-orange tabular-nums">
+                      <span>{countdown}</span>
+                      <span className="opacity-55">·</span>
+                      <span className="font-mono text-[11px]">{fireClock}</span>
+                    </span>
+                    {onCancelTimer && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        title="取消这次定时唤醒"
+                        onClick={() => {
+                          setCancelingId(tm.id);
+                          void onCancelTimer(tm.id).finally(() => setCancelingId(null));
+                        }}
+                        className="inline-flex h-6 items-center gap-1 rounded-[6px] px-2 text-[11.5px] text-ink-3 transition-colors hover:bg-hover hover:text-ink disabled:opacity-50"
+                      >
+                        <X className="size-3" />
+                        <span>{busy ? "取消中" : "取消"}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {expanded && tm.prompt && (
+                  <div className="border-t border-line/70 bg-inset/45 px-3.5 py-2 text-[12px] leading-relaxed text-ink-2 whitespace-pre-wrap break-words">
+                    {tm.prompt}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

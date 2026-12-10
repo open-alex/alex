@@ -1862,7 +1862,12 @@ type FrontDeskStreamItemDTO struct {
 	MatterId       *string                     `json:"matter_id,omitempty"`
 	MatterState    *string                     `json:"matter_state,omitempty"`
 	OpenGateCount  int                         `json:"open_gate_count"`
+	OriginThreadId *string                     `json:"origin_thread_id,omitempty"`
+	ProjectId      *string                     `json:"project_id,omitempty"`
+	ProjectTitle   *string                     `json:"project_title,omitempty"`
 	QueuedCount    int                         `json:"queued_count"`
+	RepoIds        *[]string                   `json:"repo_ids,omitempty"`
+	RepoNames      *[]string                   `json:"repo_names,omitempty"`
 	SpaceId        string                      `json:"space_id"`
 	State          string                      `json:"state"`
 	StatusLine     string                      `json:"status_line"`

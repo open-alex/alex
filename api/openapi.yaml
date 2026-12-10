@@ -3614,6 +3614,15 @@ components:
         agent_id: { type: string }
         matter_id: { type: string }
         matter_state: { type: string }
+        origin_thread_id: { type: string }
+        project_id: { type: string }
+        project_title: { type: string }
+        repo_ids:
+          type: array
+          items: { type: string }
+        repo_names:
+          type: array
+          items: { type: string }
         open_gate_count: { type: integer }
         active_run_state: { type: string }
         active_node_id: { type: string }

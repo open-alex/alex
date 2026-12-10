@@ -730,27 +730,7 @@ export interface TurnTriageMeta {
   trace?: TriageTrace;
 }
 
-export interface FrontDeskStreamItemDTO {
-  id: string;
-  space_id: string;
-  kind: string;
-  state: string;
-  title: string;
-  status_line: string;
-  group: "needs_you" | "working" | "active" | "archived";
-  agent_id?: string;
-  matter_id?: string;
-  matter_state?: string;
-  open_gate_count: number;
-  active_run_state?: string;
-  active_node_id?: string;
-  active_harness?: string;
-  worktree_path?: string;
-  queued_count: number;
-  timer_count: number;
-  last_turn_at?: string | null;
-  updated_at: string;
-}
+export type FrontDeskStreamItemDTO = components["schemas"]["FrontDeskStreamItemDTO"];
 
 export interface FrontDeskStreamsResponse {
   main_thread_id: string;

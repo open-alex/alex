@@ -969,7 +969,19 @@ export default function FrontDeskWorkspace({
     : currentStream?.title || detail?.thread.title || "话题";
   const headerStatus = isFrontDesk
     ? ""
-    : currentStream?.status_line || detail?.thread.status_line || "";
+    : stripInlineMarkdown(currentStream?.status_line || detail?.thread.status_line || "");
+  const headerProjectTitle = !isFrontDesk
+    ? currentStream?.project_title ||
+      (currentStream?.project_id ? projectMap.get(currentStream.project_id)?.title : undefined) ||
+      ""
+    : "";
+  const headerRepoNames = !isFrontDesk
+    ? currentStream?.repo_names && currentStream.repo_names.length > 0
+      ? currentStream.repo_names
+      : (currentStream?.repo_ids ?? [])
+          .map((id) => repoMap.get(id)?.name || repoMap.get(id)?.slug || "")
+          .filter(Boolean)
+    : [];
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-page">
@@ -1013,8 +1025,27 @@ export default function FrontDeskWorkspace({
                   : "独立隔离"}
             </span>
           )}
+          {!isFrontDesk && (headerProjectTitle || headerRepoNames.length > 0) && (
+            <span className="hidden shrink-0 items-center gap-1.5 sm:inline-flex">
+              {headerProjectTitle && (
+                <span className="inline-flex items-center gap-1 rounded-[6px] border border-line bg-surface px-2 py-0.5 text-[11px] font-medium text-ink-2">
+                  <Folder className="size-3 text-ink-3" />
+                  <span className="max-w-[100px] truncate">{headerProjectTitle}</span>
+                </span>
+              )}
+              {headerRepoNames.slice(0, 2).map((rn) => (
+                <span
+                  key={rn}
+                  className="inline-flex items-center gap-1 rounded-[6px] border border-line bg-inset px-2 py-0.5 font-mono text-[11px] text-ink-2"
+                >
+                  <RepoKindIcon vcsType="git" size={11} className="text-ink-3" />
+                  <span className="max-w-[110px] truncate">{rn}</span>
+                </span>
+              ))}
+            </span>
+          )}
           {headerStatus && (
-            <span className="hidden truncate text-[12px] text-ink-3 sm:inline">
+            <span className="hidden truncate text-[12px] text-ink-3 md:inline">
               {headerStatus}
             </span>
           )}

@@ -2756,6 +2756,11 @@ export interface components {
             agent_id?: string;
             matter_id?: string;
             matter_state?: string;
+            origin_thread_id?: string;
+            project_id?: string;
+            project_title?: string;
+            repo_ids?: string[];
+            repo_names?: string[];
             open_gate_count: number;
             active_run_state?: string;
             active_node_id?: string;

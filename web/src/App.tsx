@@ -2,8 +2,12 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import {
   AlertTriangle,
   BookOpen,
+  ChevronDown,
+  ChevronRight,
   ChevronsUpDown,
   Clock,
+  Folder,
+  GitBranch,
   Kanban,
   Layers,
   LogOut,
@@ -103,6 +107,7 @@ export function App() {
   const [mainThreadId, setMainThreadId] = useState<string | null>(null);
   const [boardMatterId, setBoardMatterId] = useState<string | null>(initialRoute.matterId);
   const [archivedOpen, setArchivedOpen] = useState(false);
+  const [collapsedProjects, setCollapsedProjects] = useState<Record<string, boolean>>({});
   const [mobileRailOpen, setMobileRailOpen] = useState(false);
   const [railCollapsed, setRailCollapsed] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
@@ -541,6 +546,67 @@ export function App() {
     return out;
   }, [streams]);
 
+  const activeStreamTree = useMemo(() => {
+    // Group active streams into a clean collapsible tree:
+    // 1) Project folders (with associated repo names), preserving parent -> child origin_thread_id nesting;
+    // 2) Ungrouped independent topics.
+    const byId = new Map<string, FrontDeskStreamItemDTO>();
+    for (const s of activeStreams) byId.set(s.id, s);
+
+    type TreeNode = { stream: FrontDeskStreamItemDTO; children: FrontDeskStreamItemDTO[] };
+    const buildNodes = (list: FrontDeskStreamItemDTO[]): TreeNode[] => {
+      const localIds = new Set(list.map((s) => s.id));
+      const childrenByParent = new Map<string, FrontDeskStreamItemDTO[]>();
+      const roots: FrontDeskStreamItemDTO[] = [];
+      for (const s of list) {
+        const pid = s.origin_thread_id;
+        if (pid && pid !== s.id && localIds.has(pid)) {
+          const arr = childrenByParent.get(pid) ?? [];
+          arr.push(s);
+          childrenByParent.set(pid, arr);
+        } else {
+          roots.push(s);
+        }
+      }
+      return roots.map((r) => ({ stream: r, children: childrenByParent.get(r.id) ?? [] }));
+    };
+
+    const projectBuckets = new Map<
+      string,
+      { id: string; title: string; repoNames: Set<string>; items: FrontDeskStreamItemDTO[] }
+    >();
+    const standalone: FrontDeskStreamItemDTO[] = [];
+
+    for (const s of activeStreams) {
+      if (s.project_id || s.project_title) {
+        const key = s.project_id || `title:${s.project_title}`;
+        const bucket = projectBuckets.get(key) ?? {
+          id: key,
+          title: s.project_title || "未命名项目",
+          repoNames: new Set<string>(),
+          items: [],
+        };
+        for (const rn of s.repo_names ?? []) {
+          if (rn) bucket.repoNames.add(rn);
+        }
+        bucket.items.push(s);
+        projectBuckets.set(key, bucket);
+      } else {
+        standalone.push(s);
+      }
+    }
+
+    const projects = Array.from(projectBuckets.values()).map((b) => ({
+      id: b.id,
+      title: b.title,
+      repoNames: Array.from(b.repoNames),
+      nodes: buildNodes(b.items),
+      count: b.items.length,
+    }));
+
+    return { projects, standalone: buildNodes(standalone) };
+  }, [activeStreams]);
+
   if (authState === "checking") {
     return (
       <div className="flex min-h-dvh items-center justify-center bg-page text-ink">
@@ -593,27 +659,43 @@ export function App() {
     );
   }
 
-  const renderStreamRow = (s: FrontDeskStreamItemDTO, dotClass: string) => {
+  const renderStreamRow = (
+    s: FrontDeskStreamItemDTO,
+    dotClass: string,
+    opts?: { showRepo?: boolean; nested?: boolean },
+  ) => {
     const isSelected = section === "workspace" && selectedStreamId === s.id;
     const hasDraft = Boolean(drafts[s.id]?.trim());
     const hasTimers = (s.timer_count ?? 0) > 0;
+    const primaryRepo = opts?.showRepo && s.repo_names && s.repo_names.length > 0 ? s.repo_names[0] : "";
     return (
       <button
         key={s.id}
         type="button"
         onClick={() => selectStream(s.id)}
-        title={s.status_line}
-        className={`mb-0.5 flex h-[34px] w-full items-center justify-between gap-2 rounded-[8px] px-2.5 text-left text-[13px] transition-colors ${
+        title={[s.title, s.repo_names?.length ? `仓库: ${s.repo_names.join(", ")}` : "", s.status_line]
+          .filter(Boolean)
+          .join("\n")}
+        className={`mb-0.5 flex h-[32px] w-full items-center justify-between gap-2 rounded-[7px] px-2 text-left text-[12.5px] transition-colors ${
           isSelected
             ? "bg-hover font-medium text-ink"
             : "text-ink-2 hover:bg-hover/65 hover:text-ink"
         }`}
       >
         <span className="flex min-w-0 items-center gap-2">
-          <span className={`size-1.5 shrink-0 rounded-full ${dotClass}`} />
+          {opts?.nested ? (
+            <span className="shrink-0 font-mono text-[10px] text-ink-3">└</span>
+          ) : (
+            <span className={`size-1.5 shrink-0 rounded-full ${dotClass}`} />
+          )}
           <span className="truncate">{s.title}</span>
         </span>
         <span className="flex shrink-0 items-center gap-1.5">
+          {primaryRepo && (
+            <span className="max-w-[62px] truncate rounded-[4px] bg-inset px-1.5 py-0.5 font-mono text-[10px] text-ink-3">
+              {primaryRepo}
+            </span>
+          )}
           {hasTimers && (
             <span title={`已设 ${s.timer_count} 个定时唤醒`} className="text-orange">
               <Clock className="size-3" />
@@ -809,7 +891,7 @@ export function App() {
               <span>待拍板</span>
               <span className="font-mono">{needsStreams.length}</span>
             </div>
-            {needsStreams.map((s) => renderStreamRow(s, "bg-orange"))}
+            {needsStreams.map((s) => renderStreamRow(s, "bg-orange", { showRepo: true }))}
           </div>
         )}
 
@@ -819,19 +901,106 @@ export function App() {
               <span>进行中</span>
               <span className="font-mono">{workingStreams.length}</span>
             </div>
-            {workingStreams.map((s) => renderStreamRow(s, "ade-live-dot bg-accent text-accent"))}
+            {workingStreams.map((s) =>
+              renderStreamRow(s, "ade-live-dot bg-accent text-accent", { showRepo: true }),
+            )}
           </div>
         )}
 
-        {activeStreams.length > 0 && (
+        {activeStreamTree.projects.length > 0 && (
+          <div className="mb-2 space-y-1">
+            <div className="flex items-center justify-between px-2.5 pt-2 pb-0.5 text-[11px] font-medium text-ink-3">
+              <span>项目与仓库</span>
+              <span className="font-mono">{activeStreamTree.projects.length}</span>
+            </div>
+            {activeStreamTree.projects.map((proj) => {
+              const collapsed = Boolean(collapsedProjects[proj.id]);
+              return (
+                <div key={proj.id}>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCollapsedProjects((cur) => ({ ...cur, [proj.id]: !cur[proj.id] }))
+                    }
+                    className="flex h-[30px] w-full items-center justify-between gap-1.5 rounded-[7px] px-2 text-left text-[12px] font-medium text-ink-2 transition-colors hover:bg-hover/65 hover:text-ink"
+                  >
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      {collapsed ? (
+                        <ChevronRight className="size-3 shrink-0 text-ink-3" />
+                      ) : (
+                        <ChevronDown className="size-3 shrink-0 text-ink-3" />
+                      )}
+                      <Folder className="size-3.5 shrink-0 text-ink-3" />
+                      <span className="truncate">{proj.title}</span>
+                    </span>
+                    <span className="flex shrink-0 items-center gap-1">
+                      {proj.repoNames.length > 0 && (
+                        <span className="inline-flex max-w-[66px] items-center gap-0.5 truncate rounded-[4px] bg-inset px-1.5 py-0.5 font-mono text-[10px] text-ink-3">
+                          <GitBranch className="size-2.5 shrink-0" />
+                          <span className="truncate">{proj.repoNames[0]}</span>
+                        </span>
+                      )}
+                      <span className="font-mono text-[10.5px] text-ink-3">{proj.count}</span>
+                    </span>
+                  </button>
+                  {!collapsed && (
+                    <div className="mt-0.5 ml-3 border-l border-line pl-2">
+                      {proj.nodes.map((node) => (
+                        <div key={node.stream.id}>
+                          {renderStreamRow(
+                            node.stream,
+                            node.stream.matter_state === "verifying"
+                              ? "bg-accent"
+                              : "border-[1.5px] border-line-strong bg-transparent",
+                            { showRepo: proj.repoNames.length > 1 },
+                          )}
+                          {node.children.length > 0 && (
+                            <div className="ml-2 border-l border-line/70 pl-1.5">
+                              {node.children.map((ch) =>
+                                renderStreamRow(
+                                  ch,
+                                  "border-[1.5px] border-line-strong bg-transparent",
+                                  { nested: true },
+                                ),
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {activeStreamTree.standalone.length > 0 && (
           <div className="mb-2">
             <div className="flex items-center justify-between px-2.5 pt-2 pb-1 text-[11px] font-medium text-ink-3">
-              <span>近期</span>
-              <span className="font-mono">{activeStreams.length}</span>
+              <span>{activeStreamTree.projects.length > 0 ? "独立话题" : "近期"}</span>
+              <span className="font-mono">{activeStreamTree.standalone.length}</span>
             </div>
-            {activeStreams.map((s) =>
-              renderStreamRow(s, "border-[1.5px] border-line-strong bg-transparent"),
-            )}
+            {activeStreamTree.standalone.map((node) => (
+              <div key={node.stream.id}>
+                {renderStreamRow(
+                  node.stream,
+                  "border-[1.5px] border-line-strong bg-transparent",
+                  { showRepo: true },
+                )}
+                {node.children.length > 0 && (
+                  <div className="ml-3 border-l border-line pl-2">
+                    {node.children.map((ch) =>
+                      renderStreamRow(
+                        ch,
+                        "border-[1.5px] border-line-strong bg-transparent",
+                        { nested: true, showRepo: true },
+                      ),
+                    )}
+                  </div>
+                )}
+              </div>
+            ))}
           </div>
         )}
 

@@ -24,6 +24,11 @@ type frontDeskStreamItemDTO struct {
 	AgentID        string     `json:"agent_id,omitempty"`
 	MatterID       string     `json:"matter_id,omitempty"`
 	MatterState    string     `json:"matter_state,omitempty"`
+	OriginThreadID string     `json:"origin_thread_id,omitempty"`
+	ProjectID      string     `json:"project_id,omitempty"`
+	ProjectTitle   string     `json:"project_title,omitempty"`
+	RepoIDs        []string   `json:"repo_ids,omitempty"`
+	RepoNames      []string   `json:"repo_names,omitempty"`
 	OpenGateCount  int        `json:"open_gate_count"`
 	ActiveRunState string     `json:"active_run_state,omitempty"`
 	ActiveNodeID   string     `json:"active_node_id,omitempty"`
@@ -147,6 +152,27 @@ func (s *Server) handleListFrontDeskStreams(w http.ResponseWriter, r *http.Reque
 		}
 	}
 
+	projectTitleByID := make(map[string]string)
+	if projs, pErr := s.store.Projects().ListProjectsBySpace(r.Context(), scope, spaceID, true); pErr == nil {
+		for _, p := range projs {
+			title := strings.TrimSpace(p.Title)
+			if title == "" {
+				title = p.Slug
+			}
+			projectTitleByID[p.ID] = title
+		}
+	}
+	repoNameByID := make(map[string]string)
+	if repos, rErr := s.store.Repositories().ListRepositoriesBySpace(r.Context(), scope, spaceID); rErr == nil {
+		for _, rp := range repos {
+			name := strings.TrimSpace(rp.Name)
+			if name == "" {
+				name = rp.Slug
+			}
+			repoNameByID[rp.ID] = name
+		}
+	}
+
 	items := make([]frontDeskStreamItemDTO, 0, len(threads))
 	for _, th := range threads {
 		if th.ID == mainTh.ID || th.Kind == domain.ThreadKindMain {
@@ -161,6 +187,8 @@ func (s *Server) handleListFrontDeskStreams(w http.ResponseWriter, r *http.Reque
 			StatusLine: strings.TrimSpace(th.StatusLine),
 			Group:      "active",
 			AgentID:    th.AgentID,
+			ProjectID:  strings.TrimSpace(th.ProjectID),
+			RepoIDs:    append([]string(nil), th.RepoIDs...),
 			TimerCount: timersByThread[th.ID],
 			LastTurnAt: th.LastTurnAt,
 			UpdatedAt:  th.UpdatedAt,
@@ -173,12 +201,30 @@ func (s *Server) handleListFrontDeskStreams(w http.ResponseWriter, r *http.Reque
 		if m, found, mErr := s.store.Matters().GetMatterByThread(r.Context(), scope, th.ID); mErr == nil && found {
 			item.MatterID = m.ID
 			item.MatterState = string(m.State)
+			item.OriginThreadID = strings.TrimSpace(m.OriginThreadID)
+			if item.ProjectID == "" {
+				item.ProjectID = strings.TrimSpace(m.ProjectID)
+			}
 			if gm := gatesByMatter[m.ID]; gm > gateCount {
 				gateCount = gm
 			}
 			firstGateTitle = gateTitleByMatter[m.ID]
 			if m.State == domain.MatterStateDone || m.State == domain.MatterStateCanceled {
 				item.Group = "archived"
+			}
+		}
+		if item.ProjectID != "" {
+			item.ProjectTitle = projectTitleByID[item.ProjectID]
+		}
+		if len(item.RepoIDs) > 0 {
+			names := make([]string, 0, len(item.RepoIDs))
+			for _, rid := range item.RepoIDs {
+				if rn := repoNameByID[rid]; rn != "" {
+					names = append(names, rn)
+				}
+			}
+			if len(names) > 0 {
+				item.RepoNames = names
 			}
 		}
 		item.OpenGateCount = gateCount
