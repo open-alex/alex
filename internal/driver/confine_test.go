@@ -80,6 +80,9 @@ func TestOSSandboxBlocksSecretsAndReadOnlyWrites(t *testing.T) {
 func TestBuildBwrapArgsIsolationAndReadOnly(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
+	if realRoot, err := filepath.EvalSymlinks(root); err == nil {
+		root = realRoot
+	}
 	hubsDir := filepath.Join(root, "hubs")
 	nodeDir := filepath.Join(root, "nodes", "n1")
 	otherNodeDir := filepath.Join(root, "nodes", "n2")

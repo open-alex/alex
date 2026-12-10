@@ -451,10 +451,17 @@ func (s *Service) DispatchRun(ctx context.Context, scope domain.AuthScope, matte
 		}
 	}
 
+	effectiveRepoIDs := dedupNonEmpty(in.RepoIDs)
+	if len(effectiveRepoIDs) == 0 && matter.ThreadID != "" {
+		if mThread, tErr := s.store.Threads().GetThread(ctx, scope, matter.ThreadID); tErr == nil {
+			effectiveRepoIDs = dedupNonEmpty(mThread.RepoIDs)
+		}
+	}
+
 	topoPlan, topoErr := s.prepareTopologySchedule(ctx, scope, nodes, topologyScheduleInput{
 		SpaceID:           matter.SpaceID,
 		ProjectID:         matter.ProjectID,
-		RepoIDs:           in.RepoIDs,
+		RepoIDs:           effectiveRepoIDs,
 		RepoAccessMode:    in.RepoAccessMode,
 		ReadOnly:          in.ReadOnly,
 		HasLegacyRepoDir:  in.RepoDir != "",

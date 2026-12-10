@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 )
 
@@ -259,6 +260,69 @@ func writeSBPLPathRule(b *strings.Builder, action, ops, p string) {
 	}
 }
 
+// bwrapExtraReadOnlyMounts inspects /proc/self/mountinfo on Linux and returns any
+// non-root host mountpoints (e.g. /data00, /home, /opt) that contain one or more
+// resolved sandbox paths. Because `bwrap --ro-bind / /` does not recursively bind
+// submounts, mounting those parents read-only first prevents dangling home symlinks
+// (such as /home/user -> /data00/home/user) and broken submount bind targets.
+func bwrapExtraReadOnlyMounts(resolvedPaths []string) []string {
+	if runtime.GOOS != "linux" {
+		return nil
+	}
+	raw, err := os.ReadFile("/proc/self/mountinfo")
+	if err != nil {
+		return nil
+	}
+	return parseLinuxMountPoints(string(raw), resolvedPaths)
+}
+
+func parseLinuxMountPoints(mountinfo string, resolvedPaths []string) []string {
+	var mounts []string
+	seenMount := make(map[string]struct{})
+	for line := range strings.SplitSeq(mountinfo, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 5 {
+			continue
+		}
+		mp := strings.ReplaceAll(fields[4], `\040`, " ")
+		if mp == "" || mp == "/" || mp == "/dev" || mp == "/proc" || mp == "/sys" || mp == "/tmp" || mp == "/run" {
+			continue
+		}
+		if strings.HasPrefix(mp, "/dev/") || strings.HasPrefix(mp, "/proc/") || strings.HasPrefix(mp, "/sys/") || strings.HasPrefix(mp, "/tmp/") || strings.HasPrefix(mp, "/run/") {
+			continue
+		}
+		mp = filepath.Clean(mp)
+		if _, dup := seenMount[mp]; dup {
+			continue
+		}
+		seenMount[mp] = struct{}{}
+		mounts = append(mounts, mp)
+	}
+	needed := make(map[string]struct{})
+	for _, p := range resolvedPaths {
+		if p == "" {
+			continue
+		}
+		clean := filepath.Clean(p)
+		for _, mp := range mounts {
+			if clean == mp || strings.HasPrefix(clean, mp+"/") {
+				needed[mp] = struct{}{}
+			}
+		}
+	}
+	out := make([]string, 0, len(needed))
+	for mp := range needed {
+		out = append(out, mp)
+	}
+	slices.SortFunc(out, func(a, b string) int {
+		if len(a) != len(b) {
+			return len(a) - len(b)
+		}
+		return strings.Compare(a, b)
+	})
+	return out
+}
+
 // BuildBwrapArgs builds Linux Bubblewrap (bwrap) arguments enforcing the same confinement contract.
 func BuildBwrapArgs(cfg SandboxConfig, cmdPath string, cmdArgs []string) []string {
 	args := []string{
@@ -272,24 +336,63 @@ func BuildBwrapArgs(cfg SandboxConfig, cmdPath string, cmdArgs []string) []strin
 		"--proc", "/proc",
 		"--tmpfs", "/tmp",
 	}
+
+	// Collect all canonicalized paths so separate data mountpoints (e.g. /data00)
+	// are mounted read-only before writable bind mounts and --tmpfs deny masks.
+	var probePaths []string
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		probePaths = append(probePaths, resolveRealPath(home))
+	}
+	if cfg.AlexHome != "" {
+		probePaths = append(probePaths, resolveRealPath(cfg.AlexHome))
+	}
+	if cmdPath != "" {
+		probePaths = append(probePaths, resolveRealPath(cmdPath))
+	}
+	for _, p := range cfg.HarnessStatePaths {
+		if p != "" {
+			probePaths = append(probePaths, resolveRealPath(p))
+		}
+	}
+	for _, p := range cfg.AllowedWritePaths {
+		if p != "" {
+			probePaths = append(probePaths, resolveRealPath(p))
+		}
+	}
+	if cfg.ToolchainCacheDir != "" {
+		probePaths = append(probePaths, resolveRealPath(cfg.ToolchainCacheDir))
+	}
+	if cfg.RunDir != "" {
+		probePaths = append(probePaths, resolveRealPath(cfg.RunDir))
+	}
+	if cfg.RunTmpDir != "" {
+		probePaths = append(probePaths, resolveRealPath(cfg.RunTmpDir))
+	}
+	for _, mp := range bwrapExtraReadOnlyMounts(probePaths) {
+		args = append(args, "--ro-bind", mp, mp)
+	}
+
 	if !cfg.ReadOnly {
 		for _, stPath := range cfg.HarnessStatePaths {
 			if stPath != "" {
-				if _, err := os.Stat(stPath); err == nil {
-					args = append(args, "--bind", stPath, stPath)
+				rp := resolveRealPath(stPath)
+				if _, err := os.Stat(rp); err == nil {
+					args = append(args, "--bind", rp, rp)
 				}
 			}
 		}
 		for _, w := range cfg.AllowedWritePaths {
 			if w != "" {
-				if _, err := os.Stat(w); err == nil {
-					args = append(args, "--bind", w, w)
+				rp := resolveRealPath(w)
+				if _, err := os.Stat(rp); err == nil {
+					args = append(args, "--bind", rp, rp)
 				}
 			}
 		}
 		if cfg.ToolchainCacheDir != "" {
-			if _, err := os.Stat(cfg.ToolchainCacheDir); err == nil {
-				args = append(args, "--bind", cfg.ToolchainCacheDir, cfg.ToolchainCacheDir)
+			rp := resolveRealPath(cfg.ToolchainCacheDir)
+			if _, err := os.Stat(rp); err == nil {
+				args = append(args, "--bind", rp, rp)
 			}
 		}
 	}
@@ -297,14 +400,15 @@ func BuildBwrapArgs(cfg SandboxConfig, cmdPath string, cmdArgs []string) []strin
 		if d == "" {
 			continue
 		}
-		info, err := os.Stat(d)
+		rp := resolveRealPath(d)
+		info, err := os.Stat(rp)
 		if err != nil {
 			continue
 		}
 		if info.IsDir() {
-			args = append(args, "--tmpfs", d)
+			args = append(args, "--tmpfs", rp)
 		} else {
-			args = append(args, "--ro-bind", "/dev/null", d)
+			args = append(args, "--ro-bind", "/dev/null", rp)
 		}
 	}
 	if cfg.RunDir != "" {
@@ -313,18 +417,20 @@ func BuildBwrapArgs(cfg SandboxConfig, cmdPath string, cmdArgs []string) []strin
 				args = append(args, "--tmpfs", runsRoot)
 			}
 		}
-		if _, err := os.Stat(cfg.RunDir); err == nil {
-			args = append(args, "--ro-bind", cfg.RunDir, cfg.RunDir)
+		rp := resolveRealPath(cfg.RunDir)
+		if _, err := os.Stat(rp); err == nil {
+			args = append(args, "--ro-bind", rp, rp)
 		}
 	}
 	if cfg.RunTmpDir != "" {
-		if _, err := os.Stat(cfg.RunTmpDir); err == nil {
-			args = append(args, "--bind", cfg.RunTmpDir, cfg.RunTmpDir)
+		rp := resolveRealPath(cfg.RunTmpDir)
+		if _, err := os.Stat(rp); err == nil {
+			args = append(args, "--bind", rp, rp)
 		}
 		args = append(args,
-			"--setenv", "TMPDIR", cfg.RunTmpDir,
-			"--setenv", "TMP", cfg.RunTmpDir,
-			"--setenv", "TEMP", cfg.RunTmpDir,
+			"--setenv", "TMPDIR", rp,
+			"--setenv", "TMP", rp,
+			"--setenv", "TEMP", rp,
 		)
 	}
 	args = append(args, "--", cmdPath)
