@@ -1,4 +1,4 @@
-SHELL := /bin/zsh
+SHELL := /bin/sh
 PATH := $(shell go env GOPATH)/bin:$(PATH)
 export PATH
 
@@ -45,4 +45,5 @@ check-drift: gen
 
 ci: vet lint test check-drift
 	pnpm --dir web run typecheck
+	python3 scripts/affectui-pull.py --verify-headers
 	@test -z "$$(gofmt -s -l .)" || (echo "Unformatted files:" && gofmt -s -l . && exit 1)
