@@ -241,7 +241,7 @@ export interface paths {
         delete: operations["deleteNode"];
         options?: never;
         head?: never;
-        patch?: never;
+        patch: operations["updateNode"];
         trace?: never;
     };
     "/api/v1/nodes/pair/tokens": {
@@ -1992,6 +1992,7 @@ export interface components {
             harness_descriptors?: components["schemas"]["HarnessDescriptorDTO"][];
             harness_health?: components["schemas"]["HarnessHealthDTO"][];
             capacity_slots: number;
+            recommended_capacity_slots?: number;
             active_slots: number;
             cpu_usage?: number;
             cpu_cores?: number;
@@ -2013,6 +2014,10 @@ export interface components {
             vitals_series?: components["schemas"]["NodeVitalPointDTO"][];
             /** Format: date-time */
             last_heartbeat_at?: string | null;
+        };
+        UpdateNodeRequest: {
+            /** @description Concurrent slot limit (1..64), or 0 to reset to hardware-recommended value. */
+            capacity_slots?: number;
         };
         CreatePairingTokenRequest: {
             node_name: string;
@@ -3652,6 +3657,32 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    updateNode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateNodeRequest"];
+            };
+        };
+        responses: {
+            /** @description Node configuration updated and pushed to online node if connected */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeDTO"];
+                };
             };
         };
     };

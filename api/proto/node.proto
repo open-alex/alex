@@ -34,6 +34,7 @@ message Envelope {
     VerifyRepoAccessCommand verify_repo_access = 29;
     CleanupWorkspaceCommand cleanup_workspace = 30;
     ListNodeDirCommand list_node_dir = 31;
+    UpdateNodeConfigCommand update_node_config = 32;
   }
 }
 
@@ -146,6 +147,8 @@ message HubWelcome {
   string reject_reason = 3;
   // run_id -> last_acked_seq known by Hub, telling Node from which seq to replay Local Journal.
   map<string, int64> reconcile_cursors = 4;
+  // Authoritative slot capacity persisted on Hub (>0 overrides Node's initial value).
+  int32 effective_capacity_slots = 5;
 }
 
 message StartRunCommand {
@@ -273,4 +276,8 @@ message MergeWorktreeCommand {
   string target_ref = 5;
   string expected_head_sha = 6;
   bool push = 7;
+}
+
+message UpdateNodeConfigCommand {
+  int32 capacity_slots = 1;
 }

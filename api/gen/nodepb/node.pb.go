@@ -49,6 +49,7 @@ type Envelope struct {
 	//	*Envelope_VerifyRepoAccess
 	//	*Envelope_CleanupWorkspace
 	//	*Envelope_ListNodeDir
+	//	*Envelope_UpdateNodeConfig
 	Payload       isEnvelope_Payload `protobuf_oneof:"payload"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -281,6 +282,15 @@ func (x *Envelope) GetListNodeDir() *ListNodeDirCommand {
 	return nil
 }
 
+func (x *Envelope) GetUpdateNodeConfig() *UpdateNodeConfigCommand {
+	if x != nil {
+		if x, ok := x.Payload.(*Envelope_UpdateNodeConfig); ok {
+			return x.UpdateNodeConfig
+		}
+	}
+	return nil
+}
+
 type isEnvelope_Payload interface {
 	isEnvelope_Payload()
 }
@@ -359,6 +369,10 @@ type Envelope_ListNodeDir struct {
 	ListNodeDir *ListNodeDirCommand `protobuf:"bytes,31,opt,name=list_node_dir,json=listNodeDir,proto3,oneof"`
 }
 
+type Envelope_UpdateNodeConfig struct {
+	UpdateNodeConfig *UpdateNodeConfigCommand `protobuf:"bytes,32,opt,name=update_node_config,json=updateNodeConfig,proto3,oneof"`
+}
+
 func (*Envelope_NodeHello) isEnvelope_Payload() {}
 
 func (*Envelope_Heartbeat) isEnvelope_Payload() {}
@@ -394,6 +408,8 @@ func (*Envelope_VerifyRepoAccess) isEnvelope_Payload() {}
 func (*Envelope_CleanupWorkspace) isEnvelope_Payload() {}
 
 func (*Envelope_ListNodeDir) isEnvelope_Payload() {}
+
+func (*Envelope_UpdateNodeConfig) isEnvelope_Payload() {}
 
 type RunSnapshot struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -1334,8 +1350,10 @@ type HubWelcome struct {
 	RejectReason string                 `protobuf:"bytes,3,opt,name=reject_reason,json=rejectReason,proto3" json:"reject_reason,omitempty"`
 	// run_id -> last_acked_seq known by Hub, telling Node from which seq to replay Local Journal.
 	ReconcileCursors map[string]int64 `protobuf:"bytes,4,rep,name=reconcile_cursors,json=reconcileCursors,proto3" json:"reconcile_cursors,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// Authoritative slot capacity persisted on Hub (>0 overrides Node's initial value).
+	EffectiveCapacitySlots int32 `protobuf:"varint,5,opt,name=effective_capacity_slots,json=effectiveCapacitySlots,proto3" json:"effective_capacity_slots,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
 }
 
 func (x *HubWelcome) Reset() {
@@ -1394,6 +1412,13 @@ func (x *HubWelcome) GetReconcileCursors() map[string]int64 {
 		return x.ReconcileCursors
 	}
 	return nil
+}
+
+func (x *HubWelcome) GetEffectiveCapacitySlots() int32 {
+	if x != nil {
+		return x.EffectiveCapacitySlots
+	}
+	return 0
 }
 
 type StartRunCommand struct {
@@ -2540,12 +2565,56 @@ func (x *MergeWorktreeCommand) GetPush() bool {
 	return false
 }
 
+type UpdateNodeConfigCommand struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	CapacitySlots int32                  `protobuf:"varint,1,opt,name=capacity_slots,json=capacitySlots,proto3" json:"capacity_slots,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdateNodeConfigCommand) Reset() {
+	*x = UpdateNodeConfigCommand{}
+	mi := &file_node_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateNodeConfigCommand) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateNodeConfigCommand) ProtoMessage() {}
+
+func (x *UpdateNodeConfigCommand) ProtoReflect() protoreflect.Message {
+	mi := &file_node_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateNodeConfigCommand.ProtoReflect.Descriptor instead.
+func (*UpdateNodeConfigCommand) Descriptor() ([]byte, []int) {
+	return file_node_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *UpdateNodeConfigCommand) GetCapacitySlots() int32 {
+	if x != nil {
+		return x.CapacitySlots
+	}
+	return 0
+}
+
 var File_node_proto protoreflect.FileDescriptor
 
 const file_node_proto_rawDesc = "" +
 	"\n" +
 	"\n" +
-	"node.proto\x12\falex.node.v1\"\xb7\v\n" +
+	"node.proto\x12\falex.node.v1\"\x8e\f\n" +
 	"\bEnvelope\x12)\n" +
 	"\x10protocol_version\x18\x01 \x01(\rR\x0fprotocolVersion\x12\x1d\n" +
 	"\n" +
@@ -2574,7 +2643,8 @@ const file_node_proto_rawDesc = "" +
 	"\x0emerge_worktree\x18\x1c \x01(\v2\".alex.node.v1.MergeWorktreeCommandH\x00R\rmergeWorktree\x12U\n" +
 	"\x12verify_repo_access\x18\x1d \x01(\v2%.alex.node.v1.VerifyRepoAccessCommandH\x00R\x10verifyRepoAccess\x12T\n" +
 	"\x11cleanup_workspace\x18\x1e \x01(\v2%.alex.node.v1.CleanupWorkspaceCommandH\x00R\x10cleanupWorkspace\x12F\n" +
-	"\rlist_node_dir\x18\x1f \x01(\v2 .alex.node.v1.ListNodeDirCommandH\x00R\vlistNodeDirB\t\n" +
+	"\rlist_node_dir\x18\x1f \x01(\v2 .alex.node.v1.ListNodeDirCommandH\x00R\vlistNodeDir\x12U\n" +
+	"\x12update_node_config\x18  \x01(\v2%.alex.node.v1.UpdateNodeConfigCommandH\x00R\x10updateNodeConfigB\t\n" +
 	"\apayload\"\x8f\x01\n" +
 	"\vRunSnapshot\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x1b\n" +
@@ -2679,13 +2749,14 @@ const file_node_proto_rawDesc = "" +
 	"request_id\x18\x04 \x01(\tR\trequestId\x12\x1b\n" +
 	"\ttool_name\x18\x05 \x01(\tR\btoolName\x12\x18\n" +
 	"\asummary\x18\x06 \x01(\tR\asummary\x128\n" +
-	"\aoptions\x18\a \x03(\v2\x1e.alex.node.v1.PermissionOptionR\aoptions\"\x86\x02\n" +
+	"\aoptions\x18\a \x03(\v2\x1e.alex.node.v1.PermissionOptionR\aoptions\"\xc0\x02\n" +
 	"\n" +
 	"HubWelcome\x12\x15\n" +
 	"\x06hub_id\x18\x01 \x01(\tR\x05hubId\x12\x1a\n" +
 	"\baccepted\x18\x02 \x01(\bR\baccepted\x12#\n" +
 	"\rreject_reason\x18\x03 \x01(\tR\frejectReason\x12[\n" +
-	"\x11reconcile_cursors\x18\x04 \x03(\v2..alex.node.v1.HubWelcome.ReconcileCursorsEntryR\x10reconcileCursors\x1aC\n" +
+	"\x11reconcile_cursors\x18\x04 \x03(\v2..alex.node.v1.HubWelcome.ReconcileCursorsEntryR\x10reconcileCursors\x128\n" +
+	"\x18effective_capacity_slots\x18\x05 \x01(\x05R\x16effectiveCapacitySlots\x1aC\n" +
 	"\x15ReconcileCursorsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\x03R\x05value:\x028\x01\"\xeb\a\n" +
@@ -2816,7 +2887,9 @@ const file_node_proto_rawDesc = "" +
 	"\n" +
 	"target_ref\x18\x05 \x01(\tR\ttargetRef\x12*\n" +
 	"\x11expected_head_sha\x18\x06 \x01(\tR\x0fexpectedHeadSha\x12\x12\n" +
-	"\x04push\x18\a \x01(\bR\x04pushB1Z/github.com/open-alex/alex/api/gen/nodepb;nodepbb\x06proto3"
+	"\x04push\x18\a \x01(\bR\x04push\"@\n" +
+	"\x17UpdateNodeConfigCommand\x12%\n" +
+	"\x0ecapacity_slots\x18\x01 \x01(\x05R\rcapacitySlotsB1Z/github.com/open-alex/alex/api/gen/nodepb;nodepbb\x06proto3"
 
 var (
 	file_node_proto_rawDescOnce sync.Once
@@ -2830,7 +2903,7 @@ func file_node_proto_rawDescGZIP() []byte {
 	return file_node_proto_rawDescData
 }
 
-var file_node_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
+var file_node_proto_msgTypes = make([]protoimpl.MessageInfo, 29)
 var file_node_proto_goTypes = []any{
 	(*Envelope)(nil),                  // 0: alex.node.v1.Envelope
 	(*RunSnapshot)(nil),               // 1: alex.node.v1.RunSnapshot
@@ -2856,10 +2929,11 @@ var file_node_proto_goTypes = []any{
 	(*RollbackCheckpointCommand)(nil), // 21: alex.node.v1.RollbackCheckpointCommand
 	(*RebaseWorktreeCommand)(nil),     // 22: alex.node.v1.RebaseWorktreeCommand
 	(*MergeWorktreeCommand)(nil),      // 23: alex.node.v1.MergeWorktreeCommand
-	nil,                               // 24: alex.node.v1.NodeHello.LabelsEntry
-	nil,                               // 25: alex.node.v1.NodeHello.HarnessQuotaPoolsEntry
-	nil,                               // 26: alex.node.v1.HubWelcome.ReconcileCursorsEntry
-	nil,                               // 27: alex.node.v1.StartRunCommand.SecretEnvEntry
+	(*UpdateNodeConfigCommand)(nil),   // 24: alex.node.v1.UpdateNodeConfigCommand
+	nil,                               // 25: alex.node.v1.NodeHello.LabelsEntry
+	nil,                               // 26: alex.node.v1.NodeHello.HarnessQuotaPoolsEntry
+	nil,                               // 27: alex.node.v1.HubWelcome.ReconcileCursorsEntry
+	nil,                               // 28: alex.node.v1.StartRunCommand.SecretEnvEntry
 }
 var file_node_proto_depIdxs = []int32{
 	3,  // 0: alex.node.v1.Envelope.node_hello:type_name -> alex.node.v1.NodeHello
@@ -2880,20 +2954,21 @@ var file_node_proto_depIdxs = []int32{
 	14, // 15: alex.node.v1.Envelope.verify_repo_access:type_name -> alex.node.v1.VerifyRepoAccessCommand
 	16, // 16: alex.node.v1.Envelope.cleanup_workspace:type_name -> alex.node.v1.CleanupWorkspaceCommand
 	15, // 17: alex.node.v1.Envelope.list_node_dir:type_name -> alex.node.v1.ListNodeDirCommand
-	24, // 18: alex.node.v1.NodeHello.labels:type_name -> alex.node.v1.NodeHello.LabelsEntry
-	1,  // 19: alex.node.v1.NodeHello.active_runs:type_name -> alex.node.v1.RunSnapshot
-	25, // 20: alex.node.v1.NodeHello.harness_quota_pools:type_name -> alex.node.v1.NodeHello.HarnessQuotaPoolsEntry
-	2,  // 21: alex.node.v1.NodeHello.harness_descriptors:type_name -> alex.node.v1.HarnessDescriptor
-	8,  // 22: alex.node.v1.PermissionRequest.options:type_name -> alex.node.v1.PermissionOption
-	26, // 23: alex.node.v1.HubWelcome.reconcile_cursors:type_name -> alex.node.v1.HubWelcome.ReconcileCursorsEntry
-	27, // 24: alex.node.v1.StartRunCommand.secret_env:type_name -> alex.node.v1.StartRunCommand.SecretEnvEntry
-	12, // 25: alex.node.v1.StartRunCommand.repo_mounts:type_name -> alex.node.v1.RepoMountSpec
-	13, // 26: alex.node.v1.StartRunCommand.remote_repos:type_name -> alex.node.v1.RemoteRepoHint
-	27, // [27:27] is the sub-list for method output_type
-	27, // [27:27] is the sub-list for method input_type
-	27, // [27:27] is the sub-list for extension type_name
-	27, // [27:27] is the sub-list for extension extendee
-	0,  // [0:27] is the sub-list for field type_name
+	24, // 18: alex.node.v1.Envelope.update_node_config:type_name -> alex.node.v1.UpdateNodeConfigCommand
+	25, // 19: alex.node.v1.NodeHello.labels:type_name -> alex.node.v1.NodeHello.LabelsEntry
+	1,  // 20: alex.node.v1.NodeHello.active_runs:type_name -> alex.node.v1.RunSnapshot
+	26, // 21: alex.node.v1.NodeHello.harness_quota_pools:type_name -> alex.node.v1.NodeHello.HarnessQuotaPoolsEntry
+	2,  // 22: alex.node.v1.NodeHello.harness_descriptors:type_name -> alex.node.v1.HarnessDescriptor
+	8,  // 23: alex.node.v1.PermissionRequest.options:type_name -> alex.node.v1.PermissionOption
+	27, // 24: alex.node.v1.HubWelcome.reconcile_cursors:type_name -> alex.node.v1.HubWelcome.ReconcileCursorsEntry
+	28, // 25: alex.node.v1.StartRunCommand.secret_env:type_name -> alex.node.v1.StartRunCommand.SecretEnvEntry
+	12, // 26: alex.node.v1.StartRunCommand.repo_mounts:type_name -> alex.node.v1.RepoMountSpec
+	13, // 27: alex.node.v1.StartRunCommand.remote_repos:type_name -> alex.node.v1.RemoteRepoHint
+	28, // [28:28] is the sub-list for method output_type
+	28, // [28:28] is the sub-list for method input_type
+	28, // [28:28] is the sub-list for extension type_name
+	28, // [28:28] is the sub-list for extension extendee
+	0,  // [0:28] is the sub-list for field type_name
 }
 
 func init() { file_node_proto_init() }
@@ -2920,6 +2995,7 @@ func file_node_proto_init() {
 		(*Envelope_VerifyRepoAccess)(nil),
 		(*Envelope_CleanupWorkspace)(nil),
 		(*Envelope_ListNodeDir)(nil),
+		(*Envelope_UpdateNodeConfig)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -2927,7 +3003,7 @@ func file_node_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_node_proto_rawDesc), len(file_node_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   28,
+			NumMessages:   29,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

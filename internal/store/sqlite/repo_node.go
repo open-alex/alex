@@ -241,6 +241,35 @@ func (b *repoBundle) UpdateNodeVitals(ctx context.Context, scope domain.AuthScop
 	return nil
 }
 
+func (b *repoBundle) UpdateNodeCapacitySlots(ctx context.Context, scope domain.AuthScope, id string, capacitySlots int, updatedAt time.Time) error {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return err
+	}
+	if capacitySlots < domain.DefaultMinCapacitySlots || capacitySlots > domain.MaxAllowedCapacitySlots {
+		return fmt.Errorf("capacity_slots %d out of range [%d,%d]: %w",
+			capacitySlots, domain.DefaultMinCapacitySlots, domain.MaxAllowedCapacitySlots, domain.ErrInvalidInput)
+	}
+	ns := updatedAt.UTC().UnixNano()
+	if updatedAt.IsZero() {
+		ns = time.Now().UTC().UnixNano()
+	}
+	res := b.w.WithContext(ctx).Model(&nodeRow{}).
+		Where("tenant_id = ? AND id = ?", scope.TenantID, id).
+		Updates(map[string]any{
+			"capacity_slots": capacitySlots,
+			"updated_at":     ns,
+		})
+	if res.Error != nil {
+		return b.store.classifyErr(res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return domain.ErrNotFound
+	}
+	b.metrics.NodeSlotsCapacity.WithLabelValues(id).Set(float64(capacitySlots))
+	return nil
+}
+
 func (b *repoBundle) UpdateNodeCapacityTotals(ctx context.Context, scope domain.AuthScope, id string, cpuCores int, memTotal, diskTotal int64, updatedAt time.Time) error {
 	scope, err := requireScope(scope)
 	if err != nil {

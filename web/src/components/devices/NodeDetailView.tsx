@@ -1,13 +1,17 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   ChevronLeft,
   ChevronRight,
   Copy,
+  Minus,
+  Plus,
   RefreshCw,
+  RotateCcw,
   Server,
   Shield,
   ShieldOff,
+  SlidersHorizontal,
   Terminal,
   Trash2,
 } from "lucide-react";
@@ -41,9 +45,11 @@ interface NodeDetailViewProps {
   initialTab?: NodeDetailTab;
   refreshing: boolean;
   revoking: boolean;
+  updatingSlots: boolean;
   onBack: () => void;
   onRefresh: () => Promise<void>;
   onRevoke: (node: NodeDTO) => Promise<void>;
+  onUpdateSlots: (node: NodeDTO, capacitySlots: number) => Promise<void>;
   onOpenRemove: (node: NodeDTO) => void;
   onNotify: (tone: "success" | "error" | "info", message: string) => void;
 }
@@ -54,13 +60,37 @@ export function NodeDetailView({
   initialTab = "overview",
   refreshing,
   revoking,
+  updatingSlots,
   onBack,
   onRefresh,
   onRevoke,
+  onUpdateSlots,
   onOpenRemove,
   onNotify,
 }: NodeDetailViewProps) {
   const [tab, setTab] = useState<NodeDetailTab>(initialTab);
+  const [editingSlots, setEditingSlots] = useState(false);
+  const [slotDraft, setSlotDraft] = useState<string>(String(node.capacity_slots));
+
+  useEffect(() => {
+    setSlotDraft(String(node.capacity_slots));
+  }, [node.id, node.capacity_slots]);
+
+  const recommendedSlots = node.recommended_capacity_slots ?? node.capacity_slots;
+  const parsedDraft = Number.parseInt(slotDraft, 10);
+  const draftValid = Number.isInteger(parsedDraft) && parsedDraft >= 1 && parsedDraft <= 64;
+  const draftChanged = draftValid && parsedDraft !== node.capacity_slots;
+
+  const stepDraft = (delta: number) => {
+    const base = draftValid ? parsedDraft : node.capacity_slots;
+    const next = Math.min(64, Math.max(1, base + delta));
+    setSlotDraft(String(next));
+  };
+
+  const commitSlots = async (target: number) => {
+    await onUpdateSlots(node, target);
+    setEditingSlots(false);
+  };
 
   const st = foldNodeStatus(node);
   const local = isLocalNode(node, systemInfo);
@@ -304,10 +334,25 @@ export function NodeDetailView({
             </div>
           )}
 
-          <section className="ade-lift">
+          <section className="ade-lift overflow-hidden">
             <div className="grid grid-cols-2 gap-x-6 gap-y-4 px-5 py-4 md:grid-cols-4">
               <div className="flex min-w-0 flex-col gap-1">
-                <span className="text-[12px] text-ink-2">运行槽位</span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[12px] text-ink-2">运行槽位</span>
+                  {!revoked && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSlotDraft(String(node.capacity_slots));
+                        setEditingSlots((v) => !v);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-[5px] px-1.5 py-0.5 text-[11px] font-medium text-accent hover:bg-accent-tint"
+                    >
+                      <SlidersHorizontal className="size-3" />
+                      {editingSlots ? "收起" : "调整"}
+                    </button>
+                  )}
+                </div>
                 <div className="text-[21px] leading-tight font-semibold text-ink tabular-nums">
                   {online ? node.active_slots : "—"}
                   <span className="ml-1 text-[12.5px] font-normal text-ink-3">/ {node.capacity_slots}</span>
@@ -315,8 +360,11 @@ export function NodeDetailView({
                 <div className="mt-0.5 h-1 overflow-hidden rounded-full bg-inset">
                   <div className="h-full rounded-full bg-accent" style={{ width: `${Math.round(slotRatio * 100)}%` }} />
                 </div>
-                <span className="text-[12px] text-ink-3">
+                <span className="text-[12px] text-ink-3 tabular-nums">
                   {!online ? "已断开" : node.active_slots > 0 ? "任务执行中" : "当前空闲"}
+                  {recommendedSlots > 0 && recommendedSlots !== node.capacity_slots
+                    ? ` · 推荐 ${recommendedSlots}`
+                    : ""}
                 </span>
               </div>
 
@@ -365,6 +413,74 @@ export function NodeDetailView({
                 </span>
               </div>
             </div>
+            {editingSlots && !revoked && (
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line bg-inset/45 px-5 py-3.5">
+                <div className="min-w-0 flex-1">
+                  <div className="text-[13px] font-medium text-ink">调整并发槽位上限</div>
+                  <div className="mt-0.5 text-[12px] text-ink-3">
+                    默认按每 2 核 CPU / 4 GiB 内存分配 1 槽位（硬件推荐{" "}
+                    <span className="font-medium text-ink-2 tabular-nums">{recommendedSlots}</span>，范围 1–64），保存后实时同步到在线节点。
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="inline-flex items-center rounded-[8px] bg-card ring-1 ring-line">
+                    <button
+                      type="button"
+                      aria-label="减少槽位"
+                      disabled={updatingSlots || (draftValid && parsedDraft <= 1)}
+                      onClick={() => stepDraft(-1)}
+                      className="inline-flex size-7 items-center justify-center rounded-l-[8px] text-ink-2 hover:bg-hover hover:text-ink disabled:opacity-40"
+                    >
+                      <Minus className="size-3.5" />
+                    </button>
+                    <input
+                      type="number"
+                      min={1}
+                      max={64}
+                      aria-label="并发槽位上限"
+                      value={slotDraft}
+                      onChange={(e) => setSlotDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && draftChanged && !updatingSlots) {
+                          void commitSlots(parsedDraft);
+                        }
+                      }}
+                      className="w-12 bg-transparent text-center text-[13px] font-medium text-ink tabular-nums outline-none"
+                    />
+                    <button
+                      type="button"
+                      aria-label="增加槽位"
+                      disabled={updatingSlots || (draftValid && parsedDraft >= 64)}
+                      onClick={() => stepDraft(1)}
+                      className="inline-flex size-7 items-center justify-center rounded-r-[8px] text-ink-2 hover:bg-hover hover:text-ink disabled:opacity-40"
+                    >
+                      <Plus className="size-3.5" />
+                    </button>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="xs"
+                    disabled={!draftChanged || updatingSlots}
+                    onClick={() => void commitSlots(parsedDraft)}
+                  >
+                    {updatingSlots ? "保存中…" : "保存"}
+                  </Button>
+                  {recommendedSlots > 0 && recommendedSlots !== node.capacity_slots && (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="xs"
+                      disabled={updatingSlots}
+                      onClick={() => void commitSlots(0)}
+                    >
+                      <RotateCcw className="size-3" />
+                      恢复推荐（{recommendedSlots}）
+                    </Button>
+                  )}
+                </div>
+              </div>
+            )}
           </section>
 
           <section className="ade-lift overflow-hidden">
@@ -499,7 +615,85 @@ export function NodeDetailView({
       )}
 
       {tab === "work" && (
-        <section className="ade-lift overflow-hidden">
+        <div className="flex flex-col gap-4">
+          <section className="ade-lift overflow-hidden">
+            <header className="px-5 pt-4 pb-3">
+              <h2 className="text-[15px] font-semibold tracking-tight text-ink">并发槽位容量</h2>
+              <p className="mt-0.5 text-[12px] text-ink-2">
+                控制该节点同时可运行的任务数；新节点按每 2 核 CPU / 4 GiB 内存自动初始化（上限 16），也可在此手动微调（1–64）。
+              </p>
+            </header>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-3.5">
+              <div className="min-w-0 flex-1 text-[12.5px] text-ink-2 tabular-nums">
+                当前配置 <strong className="font-semibold text-ink">{node.capacity_slots}</strong> 槽位
+                <span className="mx-1.5 text-ink-3">·</span>
+                硬件推荐 <strong className="font-semibold text-ink">{recommendedSlots}</strong> 槽位
+                <span className="mx-1.5 text-ink-3">·</span>
+                正在运行 <strong className="font-semibold text-ink">{online ? node.active_slots : 0}</strong>
+              </div>
+              {!revoked && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="inline-flex items-center rounded-[8px] bg-card ring-1 ring-line">
+                    <button
+                      type="button"
+                      aria-label="减少槽位"
+                      disabled={updatingSlots || (draftValid && parsedDraft <= 1)}
+                      onClick={() => stepDraft(-1)}
+                      className="inline-flex size-7 items-center justify-center rounded-l-[8px] text-ink-2 hover:bg-hover hover:text-ink disabled:opacity-40"
+                    >
+                      <Minus className="size-3.5" />
+                    </button>
+                    <input
+                      type="number"
+                      min={1}
+                      max={64}
+                      aria-label="并发槽位上限"
+                      value={slotDraft}
+                      onChange={(e) => setSlotDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && draftChanged && !updatingSlots) {
+                          void commitSlots(parsedDraft);
+                        }
+                      }}
+                      className="w-12 bg-transparent text-center text-[13px] font-medium text-ink tabular-nums outline-none"
+                    />
+                    <button
+                      type="button"
+                      aria-label="增加槽位"
+                      disabled={updatingSlots || (draftValid && parsedDraft >= 64)}
+                      onClick={() => stepDraft(1)}
+                      className="inline-flex size-7 items-center justify-center rounded-r-[8px] text-ink-2 hover:bg-hover hover:text-ink disabled:opacity-40"
+                    >
+                      <Plus className="size-3.5" />
+                    </button>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="xs"
+                    disabled={!draftChanged || updatingSlots}
+                    onClick={() => void commitSlots(parsedDraft)}
+                  >
+                    {updatingSlots ? "保存中…" : "保存"}
+                  </Button>
+                  {recommendedSlots > 0 && recommendedSlots !== node.capacity_slots && (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="xs"
+                      disabled={updatingSlots}
+                      onClick={() => void commitSlots(0)}
+                    >
+                      <RotateCcw className="size-3" />
+                      按硬件推荐（{recommendedSlots}）
+                    </Button>
+                  )}
+                </div>
+              )}
+            </div>
+          </section>
+
+          <section className="ade-lift overflow-hidden">
           <header className="px-5 pt-4 pb-3">
             <h2 className="text-[15px] font-semibold tracking-tight text-ink">
               已缓存 Git 裸镜像（{cachedKeys.length}）
@@ -525,7 +719,8 @@ export function NodeDetailView({
               </div>
             ))
           )}
-        </section>
+          </section>
+        </div>
       )}
 
       {tab === "access" && (

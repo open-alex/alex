@@ -537,7 +537,7 @@ func newNodeCmd(homeOverride *string) *cobra.Command {
 	cmd.Flags().StringVar(&nodeToken, "token", "", "Existing per-node credential token")
 	cmd.Flags().StringVar(&pairToken, "pair-token", "", "Single-use pairing token from 'alex pair'")
 	cmd.Flags().StringSliceVar(&labelsRaw, "label", nil, "Capability label key=value (repeatable)")
-	cmd.Flags().IntVar(&slots, "slots", 4, "Concurrent execution slot capacity")
+	cmd.Flags().IntVar(&slots, "slots", 0, "Concurrent execution slot capacity (0 = auto-compute from host CPU and RAM)")
 	cmd.Flags().IntVar(&mockSteps, "mock-steps", 4, "Simulated steps for the M0 mock driver")
 	cmd.Flags().DurationVar(&mockInterval, "mock-interval", 500*time.Millisecond, "Interval per simulated mock step")
 	cmd.Flags().DurationVar(&heartbeatFreq, "heartbeat", 3*time.Second, "Node vitals heartbeat interval")
@@ -606,7 +606,7 @@ func newNodeInitCmd(homeOverride *string) *cobra.Command {
 	cmd.Flags().StringVar(&hubRef, "hub-ref", fsroot.DefaultHubID, "Hub isolation namespace")
 	cmd.Flags().StringVar(&hubURL, "hub-url", defaultHubURL, "Hub base URL")
 	cmd.Flags().StringSliceVar(&labelsRaw, "label", nil, "Capability label key=value")
-	cmd.Flags().IntVar(&slots, "slots", 4, "Concurrent execution slot capacity")
+	cmd.Flags().IntVar(&slots, "slots", 0, "Concurrent execution slot capacity (0 = auto-compute from host CPU and RAM)")
 	return cmd
 }
 

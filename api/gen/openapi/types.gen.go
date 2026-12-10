@@ -2068,31 +2068,32 @@ type MoveMatterRequestState string
 
 // NodeDTO defines model for NodeDTO.
 type NodeDTO struct {
-	ActiveSlots        int                     `json:"active_slots"`
-	Arch               *string                 `json:"arch,omitempty"`
-	CachedRepoKeys     *[]string               `json:"cached_repo_keys,omitempty"`
-	Capabilities       *[]string               `json:"capabilities,omitempty"`
-	CapacitySlots      int                     `json:"capacity_slots"`
-	CpuCores           *int                    `json:"cpu_cores,omitempty"`
-	CpuUsage           *float32                `json:"cpu_usage,omitempty"`
-	DiskFreeBytes      *int64                  `json:"disk_free_bytes,omitempty"`
-	DiskTotalBytes     *int64                  `json:"disk_total_bytes,omitempty"`
-	HarnessDescriptors *[]HarnessDescriptorDTO `json:"harness_descriptors,omitempty"`
-	HarnessHealth      *[]HarnessHealthDTO     `json:"harness_health,omitempty"`
-	HarnessInstances   *[]string               `json:"harness_instances,omitempty"`
-	Hostname           *string                 `json:"hostname,omitempty"`
-	Id                 string                  `json:"id"`
-	Labels             *map[string]string      `json:"labels,omitempty"`
-	LastHeartbeatAt    *time.Time              `json:"last_heartbeat_at"`
-	MemFreeBytes       *int64                  `json:"mem_free_bytes,omitempty"`
-	MemTotalBytes      *int64                  `json:"mem_total_bytes,omitempty"`
-	Name               string                  `json:"name"`
-	NodeCommit         *string                 `json:"node_commit,omitempty"`
-	NodeVersion        *string                 `json:"node_version,omitempty"`
-	OsVersion          *string                 `json:"os_version,omitempty"`
-	Revoked            *bool                   `json:"revoked,omitempty"`
-	State              string                  `json:"state"`
-	VitalsSeries       *[]NodeVitalPointDTO    `json:"vitals_series,omitempty"`
+	ActiveSlots              int                     `json:"active_slots"`
+	Arch                     *string                 `json:"arch,omitempty"`
+	CachedRepoKeys           *[]string               `json:"cached_repo_keys,omitempty"`
+	Capabilities             *[]string               `json:"capabilities,omitempty"`
+	CapacitySlots            int                     `json:"capacity_slots"`
+	CpuCores                 *int                    `json:"cpu_cores,omitempty"`
+	CpuUsage                 *float32                `json:"cpu_usage,omitempty"`
+	DiskFreeBytes            *int64                  `json:"disk_free_bytes,omitempty"`
+	DiskTotalBytes           *int64                  `json:"disk_total_bytes,omitempty"`
+	HarnessDescriptors       *[]HarnessDescriptorDTO `json:"harness_descriptors,omitempty"`
+	HarnessHealth            *[]HarnessHealthDTO     `json:"harness_health,omitempty"`
+	HarnessInstances         *[]string               `json:"harness_instances,omitempty"`
+	Hostname                 *string                 `json:"hostname,omitempty"`
+	Id                       string                  `json:"id"`
+	Labels                   *map[string]string      `json:"labels,omitempty"`
+	LastHeartbeatAt          *time.Time              `json:"last_heartbeat_at"`
+	MemFreeBytes             *int64                  `json:"mem_free_bytes,omitempty"`
+	MemTotalBytes            *int64                  `json:"mem_total_bytes,omitempty"`
+	Name                     string                  `json:"name"`
+	NodeCommit               *string                 `json:"node_commit,omitempty"`
+	NodeVersion              *string                 `json:"node_version,omitempty"`
+	OsVersion                *string                 `json:"os_version,omitempty"`
+	RecommendedCapacitySlots *int                    `json:"recommended_capacity_slots,omitempty"`
+	Revoked                  *bool                   `json:"revoked,omitempty"`
+	State                    string                  `json:"state"`
+	VitalsSeries             *[]NodeVitalPointDTO    `json:"vitals_series,omitempty"`
 }
 
 // NodeVitalPointDTO defines model for NodeVitalPointDTO.
@@ -2987,6 +2988,12 @@ type UpdateHubSettingsRequest struct {
 	PublicWebUrl     *string  `json:"public_web_url,omitempty"`
 }
 
+// UpdateNodeRequest defines model for UpdateNodeRequest.
+type UpdateNodeRequest struct {
+	// CapacitySlots Concurrent slot limit (1..64), or 0 to reset to hardware-recommended value.
+	CapacitySlots *int `json:"capacity_slots,omitempty"`
+}
+
 // UpdateOwnerSettingsRequest defines model for UpdateOwnerSettingsRequest.
 type UpdateOwnerSettingsRequest struct {
 	ActiveProjects *string `json:"active_projects,omitempty"`
@@ -3362,6 +3369,9 @@ type ExchangePairingTokenJSONRequestBody = ExchangePairingTokenRequest
 // CreatePairingTokenJSONRequestBody defines body for CreatePairingToken for application/json ContentType.
 type CreatePairingTokenJSONRequestBody = CreatePairingTokenRequest
 
+// UpdateNodeJSONRequestBody defines body for UpdateNode for application/json ContentType.
+type UpdateNodeJSONRequestBody = UpdateNodeRequest
+
 // InspectNodePathJSONRequestBody defines body for InspectNodePath for application/json ContentType.
 type InspectNodePathJSONRequestBody InspectNodePathJSONBody
 
@@ -3667,6 +3677,9 @@ type ServerInterface interface {
 
 	// (DELETE /api/v1/nodes/{id})
 	DeleteNode(w http.ResponseWriter, r *http.Request, id string)
+
+	// (PATCH /api/v1/nodes/{id})
+	UpdateNode(w http.ResponseWriter, r *http.Request, id string)
 
 	// (GET /api/v1/nodes/{id}/fs)
 	ListNodeDir(w http.ResponseWriter, r *http.Request, id string, params ListNodeDirParams)
@@ -5696,6 +5709,32 @@ func (siw *ServerInterfaceWrapper) DeleteNode(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// UpdateNode operation middleware
+func (siw *ServerInterfaceWrapper) UpdateNode(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateNode(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListNodeDir operation middleware
 func (siw *ServerInterfaceWrapper) ListNodeDir(w http.ResponseWriter, r *http.Request) {
 
@@ -7304,6 +7343,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/nodes/{id}/fs/inspect", wrapper.InspectNodePath)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/nodes/{id}/revoke", wrapper.RevokeNodeCredential)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/nodes/{id}", wrapper.DeleteNode)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/nodes/{id}", wrapper.UpdateNode)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/nodes/pair/tokens", wrapper.CreatePairingToken)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/nodes/pair/exchange", wrapper.ExchangePairingToken)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/matters", wrapper.ListMatters)

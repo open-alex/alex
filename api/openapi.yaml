@@ -238,6 +238,26 @@ paths:
               schema:
                 $ref: "#/components/schemas/StatusResponse"
   /api/v1/nodes/{id}:
+    patch:
+      operationId: updateNode
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateNodeRequest"
+      responses:
+        "200":
+          description: Node configuration updated and pushed to online node if connected
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NodeDTO"
     delete:
       operationId: deleteNode
       parameters:
@@ -2615,6 +2635,7 @@ components:
           items:
             $ref: "#/components/schemas/HarnessHealthDTO"
         capacity_slots: { type: integer }
+        recommended_capacity_slots: { type: integer }
         active_slots: { type: integer }
         cpu_usage: { type: number }
         cpu_cores: { type: integer }
@@ -2641,6 +2662,14 @@ components:
           type: string
           format: date-time
           nullable: true
+    UpdateNodeRequest:
+      type: object
+      properties:
+        capacity_slots:
+          type: integer
+          minimum: 0
+          maximum: 64
+          description: Concurrent slot limit (1..64), or 0 to reset to hardware-recommended value.
     CreatePairingTokenRequest:
       type: object
       required: [node_name]

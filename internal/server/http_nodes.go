@@ -51,6 +51,88 @@ func (s *Server) handleDeleteNode(w http.ResponseWriter, r *http.Request, scope 
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func (s *Server) handleUpdateNode(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	nodeID := strings.TrimSpace(r.PathValue("id"))
+	var req openapi.UpdateNodeRequest
+	if err := readJSON(w, r, &req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if req.CapacitySlots == nil {
+		writeJSONError(w, http.StatusBadRequest, "capacity_slots is required")
+		return
+	}
+	node, err := s.store.Nodes().GetNode(r.Context(), scope, nodeID)
+	if err != nil {
+		code := http.StatusInternalServerError
+		if errors.Is(err, domain.ErrNotFound) {
+			code = http.StatusNotFound
+		}
+		writeJSONError(w, code, err.Error())
+		return
+	}
+	targetSlots := *req.CapacitySlots
+	if targetSlots == 0 {
+		targetSlots = domain.RecommendCapacitySlots(node.CPUCores, node.MemTotalBytes)
+	}
+	if targetSlots < domain.DefaultMinCapacitySlots || targetSlots > domain.MaxAllowedCapacitySlots {
+		writeJSONError(w, http.StatusBadRequest, "capacity_slots must be between 1 and 64 (or 0 for auto)")
+		return
+	}
+	now := time.Now().UTC()
+	if err := s.store.Nodes().UpdateNodeCapacitySlots(r.Context(), scope, nodeID, targetSlots, now); err != nil {
+		code := http.StatusInternalServerError
+		if errors.Is(err, domain.ErrNotFound) {
+			code = http.StatusNotFound
+		} else if errors.Is(err, domain.ErrInvalidInput) {
+			code = http.StatusBadRequest
+		}
+		writeJSONError(w, code, err.Error())
+		return
+	}
+	s.metrics.NodeSlotsCapacity.WithLabelValues(nodeID).Set(float64(targetSlots))
+	s.nodeHub.PushNodeConfig(scope.TenantID, nodeID, targetSlots)
+	if s.broker != nil {
+		s.broker.Publish(scope.TenantID, "node.updated", map[string]any{
+			"node_id":        nodeID,
+			"capacity_slots": targetSlots,
+		})
+	}
+	updated, err := s.store.Nodes().GetNode(r.Context(), scope, nodeID)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	healthAll, err := s.store.Nodes().ListHarnessHealth(r.Context(), scope)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	revokedIDs, err := s.store.Auth().ListRevokedNodeIDs(r.Context(), scope)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	hh := make([]openapi.HarnessHealthDTO, 0)
+	for _, h := range healthAll {
+		if h.NodeID != nodeID {
+			continue
+		}
+		qp := h.QuotaPool
+		lr := h.LastReason
+		ua := h.UpdatedAt
+		hh = append(hh, openapi.HarnessHealthDTO{
+			HarnessInstanceId: h.HarnessInstanceID,
+			QuotaPool:         &qp,
+			State:             string(h.State),
+			CooldownUntil:     h.CooldownUntil,
+			LastReason:        &lr,
+			UpdatedAt:         &ua,
+		})
+	}
+	writeJSON(w, http.StatusOK, s.buildNodeDTO(updated, hh, revokedIDs[nodeID]))
+}
+
 func (s *Server) handleListNodes(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
 	nodes, err := s.store.Nodes().ListNodes(r.Context(), scope)
 	if err != nil {
@@ -83,102 +165,106 @@ func (s *Server) handleListNodes(w http.ResponseWriter, r *http.Request, scope d
 	}
 	out := make([]openapi.NodeDTO, 0, len(nodes))
 	for _, n := range nodes {
-		lbls := n.Labels
-		harnesses := n.HarnessInstances
-		descs := make([]openapi.HarnessDescriptorDTO, 0, len(n.HarnessDescriptors))
-		for _, hd := range n.HarnessDescriptors {
-			dm := hd.DefaultModel
-			de := hd.DefaultEffort
-			am := hd.AvailableModels
-			se := hd.SupportedEfforts
-			descs = append(descs, openapi.HarnessDescriptorDTO{
-				Id:               hd.ID,
-				Kind:             hd.Kind,
-				DefaultModel:     &dm,
-				AvailableModels:  &am,
-				SupportedEfforts: &se,
-				DefaultEffort:    &de,
-			})
-		}
-		hh := healthByNode[n.ID]
-		if hh == nil {
-			hh = make([]openapi.HarnessHealthDTO, 0)
-		}
-		cpu := float32(n.CPUUsage)
-		mem := n.MemFreeBytes
-		memTotal := n.MemTotalBytes
-		disk := n.DiskFreeBytes
-		diskTotal := n.DiskTotalBytes
-		hostname := n.Hostname
-		osVer := n.OSVersion
-		arch := n.Arch
-		cores := n.CPUCores
-		nodeVer := n.NodeVersion
-		nodeCommit := n.NodeCommit
-		caps := n.Capabilities
-		if caps == nil {
-			caps = []string{}
-		}
-		cached := n.CachedRepoKeys
-		if cached == nil {
-			cached = []string{}
-		}
-		isRevoked := revokedIDs[n.ID]
-		seriesRaw := s.nodeHub.NodeVitalsSeries(n.ID)
-		seriesDTO := make([]openapi.NodeVitalPointDTO, 0, len(seriesRaw))
-		for _, pt := range seriesRaw {
-			seriesDTO = append(seriesDTO, openapi.NodeVitalPointDTO{
-				At:       pt.At,
-				CpuUsage: float32(pt.CPUUsage),
-				MemRatio: float32(pt.MemRatio),
-			})
-		}
-		dto := openapi.NodeDTO{
-			Id:                 n.ID,
-			Name:               n.Name,
-			State:              string(n.State),
-			Revoked:            &isRevoked,
-			Labels:             &lbls,
-			HarnessInstances:   &harnesses,
-			HarnessDescriptors: &descs,
-			HarnessHealth:      &hh,
-			CachedRepoKeys:     &cached,
-			Capabilities:       &caps,
-			VitalsSeries:       &seriesDTO,
-			CapacitySlots:      n.CapacitySlots,
-			ActiveSlots:        n.ActiveSlots,
-			CpuUsage:           &cpu,
-			MemFreeBytes:       &mem,
-			DiskFreeBytes:      &disk,
-			LastHeartbeatAt:    n.LastHeartbeatAt,
-		}
-		if memTotal > 0 {
-			dto.MemTotalBytes = &memTotal
-		}
-		if diskTotal > 0 {
-			dto.DiskTotalBytes = &diskTotal
-		}
-		if cores > 0 {
-			dto.CpuCores = &cores
-		}
-		if hostname != "" {
-			dto.Hostname = &hostname
-		}
-		if osVer != "" {
-			dto.OsVersion = &osVer
-		}
-		if arch != "" {
-			dto.Arch = &arch
-		}
-		if nodeVer != "" {
-			dto.NodeVersion = &nodeVer
-		}
-		if nodeCommit != "" {
-			dto.NodeCommit = &nodeCommit
-		}
-		out = append(out, dto)
+		out = append(out, s.buildNodeDTO(n, healthByNode[n.ID], revokedIDs[n.ID]))
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) buildNodeDTO(n domain.Node, hh []openapi.HarnessHealthDTO, isRevoked bool) openapi.NodeDTO {
+	lbls := n.Labels
+	harnesses := n.HarnessInstances
+	descs := make([]openapi.HarnessDescriptorDTO, 0, len(n.HarnessDescriptors))
+	for _, hd := range n.HarnessDescriptors {
+		dm := hd.DefaultModel
+		de := hd.DefaultEffort
+		am := hd.AvailableModels
+		se := hd.SupportedEfforts
+		descs = append(descs, openapi.HarnessDescriptorDTO{
+			Id:               hd.ID,
+			Kind:             hd.Kind,
+			DefaultModel:     &dm,
+			AvailableModels:  &am,
+			SupportedEfforts: &se,
+			DefaultEffort:    &de,
+		})
+	}
+	if hh == nil {
+		hh = make([]openapi.HarnessHealthDTO, 0)
+	}
+	cpu := float32(n.CPUUsage)
+	mem := n.MemFreeBytes
+	memTotal := n.MemTotalBytes
+	disk := n.DiskFreeBytes
+	diskTotal := n.DiskTotalBytes
+	hostname := n.Hostname
+	osVer := n.OSVersion
+	arch := n.Arch
+	cores := n.CPUCores
+	nodeVer := n.NodeVersion
+	nodeCommit := n.NodeCommit
+	recommended := domain.RecommendCapacitySlots(n.CPUCores, n.MemTotalBytes)
+	caps := n.Capabilities
+	if caps == nil {
+		caps = []string{}
+	}
+	cached := n.CachedRepoKeys
+	if cached == nil {
+		cached = []string{}
+	}
+	seriesRaw := s.nodeHub.NodeVitalsSeries(n.ID)
+	seriesDTO := make([]openapi.NodeVitalPointDTO, 0, len(seriesRaw))
+	for _, pt := range seriesRaw {
+		seriesDTO = append(seriesDTO, openapi.NodeVitalPointDTO{
+			At:       pt.At,
+			CpuUsage: float32(pt.CPUUsage),
+			MemRatio: float32(pt.MemRatio),
+		})
+	}
+	dto := openapi.NodeDTO{
+		Id:                       n.ID,
+		Name:                     n.Name,
+		State:                    string(n.State),
+		Revoked:                  &isRevoked,
+		Labels:                   &lbls,
+		HarnessInstances:         &harnesses,
+		HarnessDescriptors:       &descs,
+		HarnessHealth:            &hh,
+		CachedRepoKeys:           &cached,
+		Capabilities:             &caps,
+		VitalsSeries:             &seriesDTO,
+		CapacitySlots:            n.CapacitySlots,
+		RecommendedCapacitySlots: &recommended,
+		ActiveSlots:              n.ActiveSlots,
+		CpuUsage:                 &cpu,
+		MemFreeBytes:             &mem,
+		DiskFreeBytes:            &disk,
+		LastHeartbeatAt:          n.LastHeartbeatAt,
+	}
+	if memTotal > 0 {
+		dto.MemTotalBytes = &memTotal
+	}
+	if diskTotal > 0 {
+		dto.DiskTotalBytes = &diskTotal
+	}
+	if cores > 0 {
+		dto.CpuCores = &cores
+	}
+	if hostname != "" {
+		dto.Hostname = &hostname
+	}
+	if osVer != "" {
+		dto.OsVersion = &osVer
+	}
+	if arch != "" {
+		dto.Arch = &arch
+	}
+	if nodeVer != "" {
+		dto.NodeVersion = &nodeVer
+	}
+	if nodeCommit != "" {
+		dto.NodeCommit = &nodeCommit
+	}
+	return dto
 }
 
 func (s *Server) handleGetSystemInfo(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {

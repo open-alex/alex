@@ -25,6 +25,7 @@ export type StatusResponse = components["schemas"]["StatusResponse"];
 export type HarnessDescriptorDTO = components["schemas"]["HarnessDescriptorDTO"];
 export type HarnessHealthDTO = components["schemas"]["HarnessHealthDTO"];
 export type NodeDTO = components["schemas"]["NodeDTO"];
+export type UpdateNodeRequest = components["schemas"]["UpdateNodeRequest"];
 export type CreatePairingTokenResponse = components["schemas"]["CreatePairingTokenResponse"];
 export type MatterDTO = components["schemas"]["MatterDTO"];
 export type ThreadDTO = components["schemas"]["ThreadDTO"];
@@ -284,6 +285,11 @@ export const api = {
     ),
   revokeNode: (nodeId: string) =>
     request<StatusResponse>(`/api/v1/nodes/${encodeURIComponent(nodeId)}/revoke`, { method: "POST" }),
+  updateNode: (nodeId: string, body: UpdateNodeRequest) =>
+    request<NodeDTO>(`/api/v1/nodes/${encodeURIComponent(nodeId)}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
   deleteNode: (nodeId: string) =>
     request<void>(`/api/v1/nodes/${encodeURIComponent(nodeId)}`, { method: "DELETE" }),
   createPairingToken: (nodeName: string, ttlSeconds = 600) =>

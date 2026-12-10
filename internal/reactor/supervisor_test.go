@@ -137,6 +137,9 @@ func (f *fakeSupervisorStore) DeleteNode(context.Context, domain.AuthScope, stri
 func (f *fakeSupervisorStore) TransitionNodeState(context.Context, domain.AuthScope, string, domain.NodeState, domain.NodeState, time.Time) error {
 	return nil
 }
+func (f *fakeSupervisorStore) UpdateNodeCapacitySlots(context.Context, domain.AuthScope, string, int, time.Time) error {
+	return nil
+}
 func (f *fakeSupervisorStore) UpdateNodeVitals(context.Context, domain.AuthScope, string, int, float64, int64, int64, time.Time) error {
 	return nil
 }

@@ -432,6 +432,15 @@ func RunStoreContractSuite(t *testing.T, newStore Factory) {
 		if err != nil || !revokedIDs[n.ID] {
 			t.Fatalf("expected ListRevokedNodeIDs to include %s, got %v err=%v", n.ID, revokedIDs, err)
 		}
+		if err := st.Nodes().UpdateNodeCapacitySlots(ctx, scope, n.ID, 12, now); err != nil {
+			t.Fatalf("UpdateNodeCapacitySlots: %v", err)
+		}
+		if got, err := st.Nodes().GetNode(ctx, scope, n.ID); err != nil || got.CapacitySlots != 12 {
+			t.Fatalf("expected updated capacity_slots=12, got %d err=%v", got.CapacitySlots, err)
+		}
+		if err := st.Nodes().UpdateNodeCapacitySlots(ctx, scope, n.ID, 0, now); !errors.Is(err, domain.ErrInvalidInput) {
+			t.Fatalf("expected ErrInvalidInput for capacity_slots=0, got %v", err)
+		}
 		// Online node cannot be deleted; once offline, DeleteNode removes it and its credentials.
 		if err := st.Nodes().DeleteNode(ctx, scope, n.ID); !errors.Is(err, domain.ErrConflict) {
 			t.Fatalf("expected ErrConflict deleting online node, got %v", err)

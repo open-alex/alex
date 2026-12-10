@@ -183,6 +183,7 @@ type NodeRepo interface {
 	DeleteNode(ctx context.Context, scope AuthScope, id string) error
 	TransitionNodeState(ctx context.Context, scope AuthScope, id string, from, to NodeState, updatedAt time.Time) error
 	UpdateNodeVitals(ctx context.Context, scope AuthScope, id string, activeSlots int, cpu float64, memFree, diskFree int64, hb time.Time) error
+	UpdateNodeCapacitySlots(ctx context.Context, scope AuthScope, id string, capacitySlots int, updatedAt time.Time) error
 	UpdateNodeCapacityTotals(ctx context.Context, scope AuthScope, id string, cpuCores int, memTotal, diskTotal int64, updatedAt time.Time) error
 	UpdateNodeCachedRepos(ctx context.Context, scope AuthScope, id string, cachedRepoKeys []string, updatedAt time.Time) error
 	UpsertHarnessHealth(ctx context.Context, scope AuthScope, h HarnessHealth) error

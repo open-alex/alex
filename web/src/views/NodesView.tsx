@@ -71,6 +71,7 @@ export default function NodesView({
   const [creating, setCreating] = useState(false);
 
   const [revokingId, setRevokingId] = useState<string | null>(null);
+  const [updatingSlotsId, setUpdatingSlotsId] = useState<string | null>(null);
   const [removeTarget, setRemoveTarget] = useState<NodeDTO | null>(null);
   const [removing, setRemoving] = useState(false);
 
@@ -154,6 +155,27 @@ export default function NodesView({
         onNotify("error", err instanceof Error ? err.message : "吊销节点失败");
       } finally {
         setRevokingId(null);
+      }
+    },
+    [handleRefreshAll, onNotify],
+  );
+
+  const handleUpdateSlots = useCallback(
+    async (node: NodeDTO, capacitySlots: number) => {
+      setUpdatingSlotsId(node.id);
+      try {
+        const updated = await api.updateNode(node.id, { capacity_slots: capacitySlots });
+        onNotify(
+          "success",
+          `已将「${node.name || node.id}」并发槽位调整为 ${updated.capacity_slots}${
+            node.state === "online" ? "（已实时同步到节点）" : "（节点重连后自动生效）"
+          }`,
+        );
+        await handleRefreshAll();
+      } catch (err) {
+        onNotify("error", err instanceof Error ? err.message : "修改节点槽位失败");
+      } finally {
+        setUpdatingSlotsId(null);
       }
     },
     [handleRefreshAll, onNotify],
@@ -374,11 +396,17 @@ export default function NodesView({
   };
 
   const uninstallLines = removeTarget
-    ? [
-        `systemctl --user disable --now alex-node-${removeTarget.id}.service`,
-        `rm -f ~/.config/systemd/user/alex-node-${removeTarget.id}.service`,
-        `rm -rf ~/.alex/nodes/${removeTarget.id}`,
-      ]
+    ? (removeTarget.labels?.os || "").toLowerCase() === "macos"
+      ? [
+          `launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/io.github.open-alex.node.${removeTarget.id}.plist`,
+          `rm -f ~/Library/LaunchAgents/io.github.open-alex.node.${removeTarget.id}.plist`,
+          `rm -rf ~/.alex/nodes/${removeTarget.id}`,
+        ]
+      : [
+          `systemctl --user disable --now alex-node-${removeTarget.id}.service`,
+          `rm -f ~/.config/systemd/user/alex-node-${removeTarget.id}.service`,
+          `rm -rf ~/.alex/nodes/${removeTarget.id}`,
+        ]
     : [];
 
   return (
@@ -418,9 +446,11 @@ export default function NodesView({
               initialTab={detailInitialTab}
               refreshing={refreshing}
               revoking={revokingId === detailNode.id}
+              updatingSlots={updatingSlotsId === detailNode.id}
               onBack={() => setDetailNodeId(null)}
               onRefresh={handleRefreshAll}
               onRevoke={handleRevoke}
+              onUpdateSlots={handleUpdateSlots}
               onOpenRemove={setRemoveTarget}
               onNotify={onNotify}
             />

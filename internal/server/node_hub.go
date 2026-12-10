@@ -200,6 +200,38 @@ func (h *NodeHub) DisconnectNode(tenantID, nodeID string) {
 	}
 }
 
+// PushNodeConfig pushes updated runtime configuration (such as capacity_slots) to a connected Node.
+// Returns true if the message was enqueued on an active session.
+func (h *NodeHub) PushNodeConfig(tenantID, nodeID string, capacitySlots int) bool {
+	if capacitySlots < domain.DefaultMinCapacitySlots {
+		return false
+	}
+	h.mu.RLock()
+	sess, ok := h.sessions[nodeID]
+	h.mu.RUnlock()
+	if !ok || (tenantID != "" && sess.tenantID != tenantID) {
+		return false
+	}
+	env := &nodepb.Envelope{
+		ProtocolVersion: protocolVersion,
+		SentAtUnixNs:    time.Now().UTC().UnixNano(),
+		Payload: &nodepb.Envelope_UpdateNodeConfig{
+			UpdateNodeConfig: &nodepb.UpdateNodeConfigCommand{
+				CapacitySlots: int32(capacitySlots),
+			},
+		},
+	}
+	select {
+	case sess.sendCh <- env:
+		return true
+	case <-sess.done:
+		return false
+	default:
+		obs.Logger(context.Background()).Warn("node send buffer full; skipping live config push", "node_id", nodeID)
+		return false
+	}
+}
+
 // ResetStaleOnlineState sweeps any nodes left non-offline after an ungraceful Hub crash
 // (e.g. SIGKILL), marking them offline and moving in-flight runs to outcome_unknown so
 // the scheduler cannot dispatch to disconnected nodes before journal reconciliation.
@@ -355,7 +387,8 @@ func (h *NodeHub) serveNodeSession(ctx context.Context, scope domain.AuthScope, 
 	}
 
 	// Ensure Node record exists and transition offline -> handshaking -> reconciling.
-	if err := h.ensureAndEnterReconciling(ctx, scope, authNodeID, hello, now); err != nil {
+	effectiveSlots, err := h.ensureAndEnterReconciling(ctx, scope, authNodeID, hello, now)
+	if err != nil {
 		return fmt.Errorf("node_hub.enter_reconciling: %w", err)
 	}
 	h.metrics.WSReconnects.WithLabelValues(authNodeID).Inc()
@@ -371,15 +404,16 @@ func (h *NodeHub) serveNodeSession(ctx context.Context, scope domain.AuthScope, 
 		return fmt.Errorf("node_hub.reconcile_cursors: %w", err)
 	}
 
-	// Send HubWelcome with reconcile_cursors.
+	// Send HubWelcome with reconcile_cursors and authoritative slot capacity.
 	welcome := &nodepb.Envelope{
 		ProtocolVersion: protocolVersion,
 		SentAtUnixNs:    time.Now().UTC().UnixNano(),
 		Payload: &nodepb.Envelope_HubWelcome{
 			HubWelcome: &nodepb.HubWelcome{
-				HubId:            h.hubID,
-				Accepted:         true,
-				ReconcileCursors: cursors,
+				HubId:                  h.hubID,
+				Accepted:               true,
+				ReconcileCursors:       cursors,
+				EffectiveCapacitySlots: int32(effectiveSlots),
 			},
 		},
 	}
@@ -457,7 +491,7 @@ ONLINE:
 	return firstErr
 }
 
-func (h *NodeHub) ensureAndEnterReconciling(ctx context.Context, scope domain.AuthScope, nodeID string, hello *nodepb.NodeHello, now time.Time) error {
+func (h *NodeHub) ensureAndEnterReconciling(ctx context.Context, scope domain.AuthScope, nodeID string, hello *nodepb.NodeHello, now time.Time) (int, error) {
 	name := hello.NodeName
 	if name == "" {
 		name = nodeID
@@ -473,6 +507,18 @@ func (h *NodeHub) ensureAndEnterReconciling(ctx context.Context, scope domain.Au
 			DefaultEffort:    hd.GetDefaultEffort(),
 		})
 	}
+	// Hub DB is authoritative for capacity_slots once a node exists so user overrides survive reconnects.
+	// New nodes initialize from NodeHello.CapacitySlots (if positive) or hardware recommendation.
+	effectiveSlots := 0
+	if existing, getErr := h.store.Nodes().GetNode(ctx, scope, nodeID); getErr == nil && existing.CapacitySlots > 0 {
+		effectiveSlots = existing.CapacitySlots
+	} else if hello.CapacitySlots > 0 {
+		effectiveSlots = int(hello.CapacitySlots)
+	} else {
+		effectiveSlots = domain.RecommendCapacitySlots(int(hello.CpuCores), hello.MemTotalBytes)
+	}
+	effectiveSlots = min(max(effectiveSlots, domain.DefaultMinCapacitySlots), domain.MaxAllowedCapacitySlots)
+
 	n := domain.Node{
 		ID:                 nodeID,
 		TenantID:           scope.TenantID,
@@ -484,7 +530,7 @@ func (h *NodeHub) ensureAndEnterReconciling(ctx context.Context, scope domain.Au
 		HarnessInstances:   hello.HarnessInstances,
 		HarnessDescriptors: descs,
 		CachedRepoKeys:     hello.CachedRepoKeys,
-		CapacitySlots:      int(hello.CapacitySlots),
+		CapacitySlots:      effectiveSlots,
 		ActiveSlots:        int(hello.ActiveSlots),
 		CPUUsage:           hello.CpuUsage,
 		MemFreeBytes:       hello.MemFreeBytes,
@@ -504,7 +550,7 @@ func (h *NodeHub) ensureAndEnterReconciling(ctx context.Context, scope domain.Au
 		UpdatedAt:          now,
 	}
 	if err := h.store.Nodes().UpsertNode(ctx, scope, n); err != nil {
-		return err
+		return 0, err
 	}
 	if len(hello.HarnessQuotaPools) > 0 {
 		existing, listErr := h.store.Nodes().ListHarnessHealth(ctx, scope)
@@ -537,17 +583,20 @@ func (h *NodeHub) ensureAndEnterReconciling(ctx context.Context, scope domain.Au
 
 	cur, err := h.store.Nodes().GetNode(ctx, scope, nodeID)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if cur.State != domain.NodeStateOffline {
 		if err := h.store.Nodes().TransitionNodeState(ctx, scope, nodeID, cur.State, domain.NodeStateOffline, now); err != nil {
-			return err
+			return 0, err
 		}
 	}
 	if err := h.store.Nodes().TransitionNodeState(ctx, scope, nodeID, domain.NodeStateOffline, domain.NodeStateHandshaking, now); err != nil {
-		return err
+		return 0, err
 	}
-	return h.store.Nodes().TransitionNodeState(ctx, scope, nodeID, domain.NodeStateHandshaking, domain.NodeStateReconciling, now)
+	if err := h.store.Nodes().TransitionNodeState(ctx, scope, nodeID, domain.NodeStateHandshaking, domain.NodeStateReconciling, now); err != nil {
+		return 0, err
+	}
+	return effectiveSlots, nil
 }
 
 func (h *NodeHub) buildReconcileCursors(ctx context.Context, scope domain.AuthScope, nodeID string, snaps []*nodepb.RunSnapshot) (map[string]int64, error) {

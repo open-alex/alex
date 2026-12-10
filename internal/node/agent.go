@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -69,6 +70,8 @@ type Agent struct {
 
 	sendCh chan *nodepb.Envelope
 
+	capacitySlots atomic.Int32
+
 	mu         sync.Mutex // guards activeRuns and connAlive
 	activeRuns map[string]struct{}
 	connAlive  bool
@@ -78,8 +81,10 @@ type Agent struct {
 // NewAgent builds a Node Agent bound to a Local Execution Journal and Harness drivers.
 func NewAgent(cfg Config, journal *Journal, drivers map[string]driver.HarnessDriver) *Agent {
 	if cfg.CapacitySlots <= 0 {
-		cfg.CapacitySlots = 4
+		spec := ReadHostSpec()
+		cfg.CapacitySlots = domain.RecommendCapacitySlots(spec.CPUCores, spec.MemTotalBytes)
 	}
+	cfg.CapacitySlots = min(max(cfg.CapacitySlots, domain.DefaultMinCapacitySlots), domain.MaxAllowedCapacitySlots)
 	if cfg.HubRef == "" {
 		cfg.HubRef = "default"
 	}
@@ -122,7 +127,7 @@ func NewAgent(cfg Config, journal *Journal, drivers map[string]driver.HarnessDri
 		rm = NewRepoManager(cfg.AlexHome, reposDir, cfg.WorkspacesDir, cfg.MinDiskFreeBytes)
 	}
 
-	return &Agent{
+	ag := &Agent{
 		cfg:        cfg,
 		journal:    journal,
 		drivers:    drivers,
@@ -131,6 +136,27 @@ func NewAgent(cfg Config, journal *Journal, drivers map[string]driver.HarnessDri
 		sendCh:     make(chan *nodepb.Envelope, 256),
 		activeRuns: make(map[string]struct{}),
 	}
+	ag.capacitySlots.Store(int32(cfg.CapacitySlots))
+	return ag
+}
+
+// CapacitySlots returns the current effective concurrent slot limit enforced by this Node.
+func (a *Agent) CapacitySlots() int {
+	n := int(a.capacitySlots.Load())
+	if n < domain.DefaultMinCapacitySlots {
+		return domain.DefaultMinCapacitySlots
+	}
+	return n
+}
+
+func (a *Agent) setCapacitySlots(n int) {
+	if n < domain.DefaultMinCapacitySlots {
+		return
+	}
+	if n > domain.MaxAllowedCapacitySlots {
+		n = domain.MaxAllowedCapacitySlots
+	}
+	a.capacitySlots.Store(int32(n))
 }
 
 const revokedReconnectDelay = 60 * time.Second
@@ -227,7 +253,7 @@ func (a *Agent) connectAndServe(ctx context.Context) (bool, error) {
 				Labels:             a.cfg.Labels,
 				HarnessInstances:   a.cfg.HarnessInstances,
 				HarnessDescriptors: pbDescs,
-				CapacitySlots:      int32(a.cfg.CapacitySlots),
+				CapacitySlots:      int32(a.CapacitySlots()),
 				ActiveSlots:        int32(a.activeSlotCount()),
 				ActiveRuns:         snaps,
 				CpuUsage:           vitals.CPUUsage,
@@ -263,6 +289,9 @@ func (a *Agent) connectAndServe(ctx context.Context) (bool, error) {
 			reason = welcome.RejectReason
 		}
 		return false, fmt.Errorf("node.welcome rejected: %s", reason)
+	}
+	if welcome.EffectiveCapacitySlots > 0 {
+		a.setCapacitySlots(int(welcome.EffectiveCapacitySlots))
 	}
 
 	// 3. Replay all journal events strictly after Hub's last_acked_seq for every tracked run.
@@ -425,6 +454,11 @@ func (a *Agent) readLoop(sessCtx, nodeCtx context.Context, conn *websocket.Conn)
 			}
 		case *nodepb.Envelope_Drain:
 			obs.Logger(frameCtx).Info("node received drain command", "reason", p.Drain.Reason)
+		case *nodepb.Envelope_UpdateNodeConfig:
+			if p.UpdateNodeConfig != nil && p.UpdateNodeConfig.CapacitySlots > 0 {
+				a.setCapacitySlots(int(p.UpdateNodeConfig.CapacitySlots))
+				obs.Logger(frameCtx).Info("node capacity slots updated by hub", "node_id", a.cfg.NodeID, "capacity_slots", a.CapacitySlots())
+			}
 		}
 	}
 }
@@ -488,7 +522,7 @@ func (a *Agent) handleStartRun(ctx, nodeCtx context.Context, traceparent string,
 
 	// Atomic global slot admission check (prevents oversubscription).
 	a.mu.Lock()
-	if len(a.activeRuns) >= a.cfg.CapacitySlots {
+	if len(a.activeRuns) >= a.CapacitySlots() {
 		a.mu.Unlock()
 		if delErr := a.journal.DeleteRun(ctx, cmd.RunId); delErr != nil {
 			obs.Logger(ctx).Warn("cleanup rejected journal run failed", "run_id", cmd.RunId, "err", delErr)
