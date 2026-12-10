@@ -79,6 +79,23 @@ func TestNormalizeGitRemoteAndSanitize(t *testing.T) {
 	}
 }
 
+func TestApplyGitURLRewrites(t *testing.T) {
+	t.Parallel()
+	cfg := strings.Join([]string{
+		"url.git@github.com:.insteadof https://github.com/",
+		"url.ssh://git@github.com/org/.pushinsteadof https://github.com/org/",
+	}, "\n")
+	if got := applyGitURLRewrites("https://github.com/acme/repo.git", cfg); got != "git@github.com:acme/repo.git" {
+		t.Fatalf("insteadOf rewrite = %q, want git@github.com:acme/repo.git", got)
+	}
+	if got := applyGitURLRewrites("https://github.com/org/repo.git", cfg); got != "ssh://git@github.com/org/repo.git" {
+		t.Fatalf("pushInsteadOf precedence = %q, want ssh://git@github.com/org/repo.git", got)
+	}
+	if got := applyGitURLRewrites("https://gitlab.example.com/a/b.git", cfg); got != "https://gitlab.example.com/a/b.git" {
+		t.Fatalf("unmatched URL changed to %q", got)
+	}
+}
+
 func TestRepoManagerVerifyMirrorWorkspaceAndCleanup(t *testing.T) {
 	ctx := context.Background()
 	bare1, clone1 := initTestBareAndClone(t)

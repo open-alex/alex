@@ -522,9 +522,106 @@ func (m *RepoManager) verifyManaged(ctx context.Context, remoteURL string, acces
 	}
 }
 
+// resolveGitPushURL applies Git's url.<base>.pushInsteadOf and url.<base>.insteadOf
+// rewrites (longest matching prefix, pushInsteadOf taking precedence) so write-access
+// probing follows the exact same transport that `git push` will use.
+func resolveGitPushURL(ctx context.Context, rawURL string) string {
+	stdout, _, err := runGitNonInteractive(ctx, "", "config", "--get-regexp", `^url\..*\.(pushinsteadof|insteadof)$`)
+	if err != nil || strings.TrimSpace(stdout) == "" {
+		return rawURL
+	}
+	return applyGitURLRewrites(rawURL, stdout)
+}
+
+func applyGitURLRewrites(rawURL, configOut string) string {
+	bestPushLen, bestPushBase, bestPushFrom := 0, "", ""
+	bestAnyLen, bestAnyBase, bestAnyFrom := 0, "", ""
+	for line := range strings.SplitSeq(configOut, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		key, val, ok := strings.Cut(line, " ")
+		if !ok || val == "" || !strings.HasPrefix(rawURL, val) {
+			continue
+		}
+		lowerKey := strings.ToLower(key)
+		if strings.HasSuffix(lowerKey, ".pushinsteadof") && strings.HasPrefix(lowerKey, "url.") {
+			base := key[len("url.") : len(key)-len(".pushinsteadof")]
+			if len(val) > bestPushLen {
+				bestPushLen, bestPushBase, bestPushFrom = len(val), base, val
+			}
+		} else if strings.HasSuffix(lowerKey, ".insteadof") && strings.HasPrefix(lowerKey, "url.") {
+			base := key[len("url.") : len(key)-len(".insteadof")]
+			if len(val) > bestAnyLen {
+				bestAnyLen, bestAnyBase, bestAnyFrom = len(val), base, val
+			}
+		}
+	}
+	if bestPushLen > 0 {
+		return bestPushBase + strings.TrimPrefix(rawURL, bestPushFrom)
+	}
+	if bestAnyLen > 0 {
+		return bestAnyBase + strings.TrimPrefix(rawURL, bestAnyFrom)
+	}
+	return rawURL
+}
+
+// fillGitHTTPCredentials asks Git's configured non-interactive credential helpers
+// (e.g. gh auth git-credential) for HTTP Basic credentials for u.
+func fillGitHTTPCredentials(ctx context.Context, u *url.URL) (username, password string) {
+	if u == nil || u.Host == "" {
+		return "", ""
+	}
+	var in bytes.Buffer
+	fmt.Fprintf(&in, "protocol=%s\nhost=%s\n", strings.ToLower(u.Scheme), u.Host)
+	if p := strings.TrimPrefix(u.Path, "/"); p != "" {
+		fmt.Fprintf(&in, "path=%s\n", p)
+	}
+	in.WriteByte('\n')
+
+	cmd := exec.CommandContext(ctx, "git", "credential", "fill")
+	cmd.Stdin = &in
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never")
+	var stdout bytes.Buffer
+	cmd.Stdout = &stdout
+	if err := cmd.Run(); err != nil {
+		return "", ""
+	}
+	for line := range strings.SplitSeq(stdout.String(), "\n") {
+		line = strings.TrimRight(line, "\r")
+		if k, v, ok := strings.Cut(line, "="); ok {
+			switch k {
+			case "username":
+				username = v
+			case "password":
+				password = v
+			}
+		}
+	}
+	return username, password
+}
+
+func resolveGitHTTPProxy(ctx context.Context, remoteURL string) *url.URL {
+	stdout, _, err := runGitNonInteractive(ctx, "", "config", "--get-urlmatch", "http.proxy", remoteURL)
+	if err != nil {
+		return nil
+	}
+	raw := strings.TrimSpace(stdout)
+	if raw == "" {
+		return nil
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+		return nil
+	}
+	return parsed
+}
+
 func probeRemoteWriteAccess(ctx context.Context, remoteURL string) error {
-	if strings.Contains(remoteURL, "://") {
-		u, err := url.Parse(remoteURL)
+	effectiveURL := resolveGitPushURL(ctx, remoteURL)
+	if strings.Contains(effectiveURL, "://") {
+		u, err := url.Parse(effectiveURL)
 		if err != nil {
 			return err
 		}
@@ -544,13 +641,27 @@ func probeRemoteWriteAccess(ctx context.Context, remoteURL string) error {
 			}
 			return nil
 		case "http", "https":
-			probeURL := strings.TrimRight(remoteURL, "/") + "/info/refs?service=git-receive-pack"
+			probeURL := strings.TrimRight(effectiveURL, "/") + "/info/refs?service=git-receive-pack"
 			req, reqErr := http.NewRequestWithContext(ctx, http.MethodGet, probeURL, nil)
 			if reqErr != nil {
 				return reqErr
 			}
 			req.Header.Set("User-Agent", "git/alex-probe")
-			resp, doErr := http.DefaultClient.Do(req)
+			if user, pass := fillGitHTTPCredentials(ctx, u); user != "" || pass != "" {
+				req.SetBasicAuth(user, pass)
+			}
+			client := http.DefaultClient
+			if proxyURL := resolveGitHTTPProxy(ctx, effectiveURL); proxyURL != nil {
+				var tr *http.Transport
+				if base, ok := http.DefaultTransport.(*http.Transport); ok {
+					tr = base.Clone()
+				} else {
+					tr = &http.Transport{}
+				}
+				tr.Proxy = http.ProxyURL(proxyURL)
+				client = &http.Client{Transport: tr}
+			}
+			resp, doErr := client.Do(req)
 			if doErr != nil {
 				return doErr
 			}
@@ -578,12 +689,12 @@ func probeRemoteWriteAccess(ctx context.Context, remoteURL string) error {
 		}
 	}
 	// SCP-style [user@]host:path
-	colonIdx := strings.IndexByte(remoteURL, ':')
+	colonIdx := strings.IndexByte(effectiveURL, ':')
 	if colonIdx <= 0 {
 		return errors.New("invalid ssh remote URL")
 	}
-	hostPart := remoteURL[:colonIdx]
-	repoPath := remoteURL[colonIdx+1:]
+	hostPart := effectiveURL[:colonIdx]
+	repoPath := effectiveURL[colonIdx+1:]
 	user := ""
 	host := hostPart
 	if atIdx := strings.LastIndexByte(hostPart, '@'); atIdx >= 0 {
