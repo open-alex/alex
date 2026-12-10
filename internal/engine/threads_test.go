@@ -989,4 +989,41 @@ func TestSendThreadTurnInheritsRepoDirAndWritableDefaultWorkdir(t *testing.T) {
 		t.Fatalf("expected writable DefaultWorkdir routed to RepoDir, got repo_dir=%q workdir=%q",
 			r3.Run.RepoDir, r3.Run.Workdir)
 	}
+
+	// 3. Updating AgentProfile AllowedTools must skip stale parked native sessions so the next
+	// turn cold-starts with the refreshed MCP tool allowlist.
+	staleAt := time.Now().UTC().Add(-2 * time.Minute)
+	if err := st.Threads().UpsertThreadSession(ctx, scope, domain.ThreadSession{
+		TenantID:          scope.TenantID,
+		ThreadID:          th2.ID,
+		AgentID:           "worker-default-dir",
+		NodeID:            r3.Run.NodeID,
+		HarnessInstanceID: "codex",
+		WorkdirKey:        domain.WorkspaceKey(r3.Run.Workdir, r3.Run.RepoDir),
+		NativeSessionID:   "sess-old-before-tools",
+		UpdatedAt:         staleAt,
+	}); err != nil {
+		t.Fatalf("UpsertThreadSession: %v", err)
+	}
+	doneAt := time.Now().UTC()
+	_ = st.Threads().CompleteTurn(ctx, scope, r3.Turn.ID, domain.TurnStatusSucceeded, "done", doneAt)
+	_ = st.Runs().TransitionRunState(ctx, scope, r3.Run.ID, domain.RunStateQueued, domain.RunStateDispatching, domain.RunPatch{UpdatedAt: doneAt})
+	_ = st.Runs().TransitionRunState(ctx, scope, r3.Run.ID, domain.RunStateDispatching, domain.RunStateRunning, domain.RunPatch{UpdatedAt: doneAt})
+	_ = st.Runs().TransitionRunState(ctx, scope, r3.Run.ID, domain.RunStateRunning, domain.RunStateSucceeded, domain.RunPatch{UpdatedAt: doneAt})
+
+	newTools := []string{"alex_context_search", "alex_schedule_wakeup", "alex_cancel_timer"}
+	if _, err := eng.UpdateAgentProfile(ctx, scope, "worker-default-dir", engine.UpdateAgentProfileInput{
+		AllowedTools: &newTools,
+	}); err != nil {
+		t.Fatalf("UpdateAgentProfile: %v", err)
+	}
+	r4, err := eng.SendThreadTurn(ctx, scope, th2.ID, engine.SendThreadTurnInput{
+		Prompt: "verify fresh session after tool update",
+	})
+	if err != nil || r4.Run == nil {
+		t.Fatalf("fourth turn failed: %v", err)
+	}
+	if r4.Run.ParkedSessionID != "" {
+		t.Fatalf("expected stale parked session skipped after AgentProfile update, got %q", r4.Run.ParkedSessionID)
+	}
 }

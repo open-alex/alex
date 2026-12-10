@@ -5,6 +5,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Clock,
   Folder,
   Lock,
   Menu,
@@ -649,33 +650,102 @@ export default function FrontDeskWorkspace({
     }
   };
 
+  const stripInlineMarkdown = (raw: string): string =>
+    raw
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+      .replace(/[`*_~#>]+/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+
+  const resolveStreamBadge = (
+    st: FrontDeskStreamItemDTO,
+  ): { label: string; dotCls: string; pillCls: string; hasClock?: boolean } => {
+    if (st.group === "needs_you" || (st.open_gate_count ?? 0) > 0 || st.matter_state === "waiting_human") {
+      return {
+        label: (st.open_gate_count ?? 0) > 0 ? "待拍板" : "需关注",
+        dotCls: "bg-orange",
+        pillCls: "bg-orange-tint text-orange",
+      };
+    }
+    if (st.group === "working" || Boolean(st.active_run_state)) {
+      return {
+        label: "进行中",
+        dotCls: "ade-live-dot bg-accent text-accent",
+        pillCls: "bg-accent-tint text-accent",
+      };
+    }
+    if ((st.timer_count ?? 0) > 0 || st.matter_state === "waiting_external") {
+      return {
+        label: "定时唤醒中",
+        dotCls: "bg-orange",
+        pillCls: "bg-orange-tint text-orange",
+        hasClock: true,
+      };
+    }
+    if (st.matter_state === "verifying") {
+      return {
+        label: "待验收",
+        dotCls: "bg-accent",
+        pillCls: "bg-accent-tint text-accent",
+      };
+    }
+    if (st.matter_state === "done" || st.group === "archived") {
+      return {
+        label: "已完成",
+        dotCls: "bg-green",
+        pillCls: "bg-green-tint text-green",
+      };
+    }
+    if (st.matter_state === "canceled") {
+      return {
+        label: "已取消",
+        dotCls: "bg-ink-3",
+        pillCls: "bg-inset text-ink-3",
+      };
+    }
+    return {
+      label: "已有进展",
+      dotCls: "bg-green",
+      pillCls: "bg-green-tint text-green",
+    };
+  };
+
   const renderInlineRows = (ids: string[]) => {
     const items = ids
       .map((id) => streamMap.get(id))
       .filter((x): x is FrontDeskStreamItemDTO => Boolean(x));
     if (items.length === 0) return null;
     return (
-      <div className="overflow-hidden rounded-[10px] border border-line bg-surface">
+      <div className="overflow-hidden rounded-[11px] border border-line bg-surface shadow-hairline">
         {items.map((st) => {
-          const dotCls =
-            st.group === "needs_you"
-              ? "bg-orange"
-              : st.group === "working"
-                ? "ade-live-dot bg-accent text-accent"
-                : "border-[1.5px] border-line-strong bg-transparent";
+          const badge = resolveStreamBadge(st);
+          const summary = stripInlineMarkdown(st.status_line || "");
           return (
             <button
               key={st.id}
               type="button"
               onClick={() => onSelectStream(st.id)}
-              className="flex w-full items-center justify-between gap-3 border-b border-line px-3.5 py-2.5 text-left text-[13px] transition-colors last:border-b-0 hover:bg-hover"
+              className="flex w-full items-start justify-between gap-3 border-b border-line px-3.5 py-2.5 text-left transition-colors last:border-b-0 hover:bg-hover"
             >
-              <span className="flex min-w-0 items-center gap-2.5">
-                <span className={`size-1.5 shrink-0 rounded-full ${dotCls}`} />
-                <span className="truncate font-medium text-ink">{st.title}</span>
-                <span className="truncate text-[12px] text-ink-3">{st.status_line}</span>
+              <span className="min-w-0 flex-1 space-y-1">
+                <span className="flex min-w-0 items-center gap-2">
+                  <span
+                    className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${badge.pillCls}`}
+                  >
+                    {badge.hasClock ? (
+                      <Clock className="size-2.5" />
+                    ) : (
+                      <span className={`size-1.5 rounded-full ${badge.dotCls}`} />
+                    )}
+                    <span>{badge.label}</span>
+                  </span>
+                  <span className="truncate text-[13px] font-medium text-ink">{st.title}</span>
+                </span>
+                {summary && (
+                  <span className="block truncate pl-0.5 text-[12px] text-ink-3">{summary}</span>
+                )}
               </span>
-              <span className="shrink-0 text-[12px] text-ink-3">进入 →</span>
+              <span className="mt-0.5 shrink-0 text-[12px] text-ink-3">进入 →</span>
             </button>
           );
         })}

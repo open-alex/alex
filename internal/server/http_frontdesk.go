@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -186,8 +187,13 @@ func (s *Server) handleListFrontDeskStreams(w http.ResponseWriter, r *http.Reque
 		if rErr != nil {
 			runs = nil
 		}
+		var latestRun *domain.Run
 		for i := len(runs) - 1; i >= 0; i-- {
 			rObj := runs[i]
+			if latestRun == nil {
+				cp := rObj
+				latestRun = &cp
+			}
 			if item.ActiveHarness == "" {
 				item.ActiveHarness = rObj.HarnessInstanceID
 				item.ActiveNodeID = rObj.NodeID
@@ -203,6 +209,11 @@ func (s *Server) handleListFrontDeskStreams(w http.ResponseWriter, r *http.Reque
 		if queued, qErr := s.store.Threads().ListQueuedThreadInbox(r.Context(), scope, th.ID, 32); qErr == nil {
 			item.QueuedCount = len(queued)
 		}
+
+		latestRunFailed := latestRun != nil && (latestRun.State == domain.RunStateFailedFatal ||
+			latestRun.State == domain.RunStateFailedTransient ||
+			latestRun.State == domain.RunStateFailedQuota ||
+			latestRun.State == domain.RunStateOutcomeUnknown)
 
 		// Determine attention group deterministically.
 		switch {
@@ -225,16 +236,26 @@ func (s *Server) handleListFrontDeskStreams(w http.ResponseWriter, r *http.Reque
 			if item.StatusLine == "" {
 				item.StatusLine = fmt.Sprintf("%s @%s 执行中…", item.ActiveHarness, item.ActiveNodeID)
 			}
+		case latestRunFailed:
+			item.Group = "needs_you"
+			if item.StatusLine == "" {
+				errMsg := strings.TrimSpace(latestRun.ErrorMessage)
+				if errMsg != "" {
+					item.StatusLine = "执行异常：" + truncateText(stripInlineMarkdown(errMsg), 72)
+				} else {
+					item.StatusLine = "最近一轮执行失败，点击查看"
+				}
+			}
 		default:
 			item.Group = "active"
 			if item.StatusLine == "" {
-				if turns, tErr := s.store.Threads().ListTurnsByThread(r.Context(), scope, th.ID, 3); tErr == nil && len(turns) > 0 {
+				if turns, tErr := s.store.Threads().ListTurnsByThread(r.Context(), scope, th.ID, 200); tErr == nil && len(turns) > 0 {
 					last := turns[len(turns)-1]
 					preview := strings.TrimSpace(last.AssistantText)
 					if preview == "" {
 						preview = strings.TrimSpace(last.UserText)
 					}
-					item.StatusLine = truncateText(strings.ReplaceAll(preview, "\n", " "), 54)
+					item.StatusLine = truncateText(stripInlineMarkdown(preview), 84)
 				}
 			}
 			if item.StatusLine == "" {
@@ -543,6 +564,17 @@ func validateHTTPURL(raw string) error {
 		return fmt.Errorf("must be a valid http:// or https:// URL")
 	}
 	return nil
+}
+
+var (
+	mdLinkPattern  = regexp.MustCompile(`\[([^\]]+)\]\([^)]+\)`)
+	mdNoisePattern = regexp.MustCompile("[`*_~#>]+")
+)
+
+func stripInlineMarkdown(raw string) string {
+	s := mdLinkPattern.ReplaceAllString(raw, "$1")
+	s = mdNoisePattern.ReplaceAllString(s, "")
+	return strings.Join(strings.Fields(s), " ")
 }
 
 func truncateText(s string, maxRunes int) string {

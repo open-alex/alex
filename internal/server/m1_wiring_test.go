@@ -192,7 +192,10 @@ func TestM1WorktreeCheckpointRollbackAndMergeFlow(t *testing.T) {
 	var detail openapi.MatterDetailResponse
 	waitUntil(t, 5*time.Second, func() bool {
 		detail = doJSON[openapi.MatterDetailResponse](t, http.MethodGet, "http://"+hub.addr+"/api/v1/matters/"+matter.Id, ownerTok, nil, http.StatusOK)
-		return len(detail.Runs) == 1 && detail.Runs[0].State == string(domain.RunStateSucceeded)
+		return len(detail.Runs) == 1 &&
+			detail.Runs[0].State == string(domain.RunStateSucceeded) &&
+			detail.Matter.SpentUsd != nil &&
+			*detail.Matter.SpentUsd >= 0.02
 	})
 
 	gotRun := detail.Runs[0]

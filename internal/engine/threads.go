@@ -541,9 +541,15 @@ func (s *Service) dispatchThreadTurnNow(
 	nativeSessionID := strings.TrimSpace(in.ParkedSessionID)
 	// ReadOnly OS sandboxes block writes to CLI state dirs (~/.gemini, ~/.claude, ~/.codex),
 	// so ReadOnly turns always run via deterministic cold-start history instead of native --resume.
+	// Also skip resuming a parked session created before the AgentProfile was updated (e.g. new
+	// AllowedTools such as alex_schedule_wakeup or updated Soul/Policy) so the harness picks up
+	// fresh MCP tool schemas and L0 instructions cleanly.
 	if nativeSessionID == "" && !in.ReadOnly {
 		if sess, ok, sErr := s.store.Threads().GetThreadSession(ctx, scope, thread.ID, thread.AgentID, schedRes.Chosen.ID, in.HarnessInstanceID, workdirKey); sErr == nil && ok {
-			nativeSessionID = sess.NativeSessionID
+			staleForAgent := agentCtx != nil && !agentCtx.Profile.UpdatedAt.IsZero() && sess.UpdatedAt.Before(agentCtx.Profile.UpdatedAt)
+			if !staleForAgent {
+				nativeSessionID = sess.NativeSessionID
+			}
 		}
 	}
 
