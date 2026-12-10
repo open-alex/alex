@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from "react";
-import { KeyRound, Terminal } from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
+import { KeyRound, LogIn, Terminal } from "lucide-react";
 import { api } from "../api/client";
 import { Button } from "../components/beautifui/Button";
 
@@ -13,6 +13,29 @@ export default function LoginView({ hubId, onAuthenticated }: LoginViewProps) {
   const [remember, setRemember] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [feishuSSOEnabled, setFeishuSSOEnabled] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/v1/auth/feishu/status", { credentials: "same-origin" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { enabled?: boolean } | null) => {
+        if (active && data?.enabled) {
+          setFeishuSSOEnabled(true);
+        }
+      })
+      .catch(() => {
+        // Ignore SSO probe errors; Access Token login remains available.
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleFeishuSSO = () => {
+    const next = `${window.location.pathname}${window.location.search}` || "/";
+    window.location.href = `/api/v1/auth/feishu/start?next=${encodeURIComponent(next)}`;
+  };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -47,6 +70,26 @@ export default function LoginView({ hubId, onAuthenticated }: LoginViewProps) {
         </div>
 
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4 p-6">
+          {feishuSSOEnabled && (
+            <div className="space-y-2.5">
+              <Button
+                type="button"
+                variant="secondary"
+                size="md"
+                className="w-full"
+                onClick={handleFeishuSSO}
+              >
+                <LogIn className="size-4" />
+                使用飞书账号一键登录
+              </Button>
+              <div className="flex items-center gap-2 text-[11px] text-ink-3">
+                <span className="h-px flex-1 bg-line" />
+                <span>或使用 Access Token</span>
+                <span className="h-px flex-1 bg-line" />
+              </div>
+            </div>
+          )}
+
           <div className="space-y-1.5">
             <label htmlFor="alex-token-input" className="block text-[12.5px] font-medium text-ink-2">
               Owner Access Token

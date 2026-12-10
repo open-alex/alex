@@ -44,6 +44,7 @@ type Config struct {
 	HubURL              string `toml:"hub_url"`
 	HubToken            string `toml:"hub_token,omitempty"`
 	WebURL              string `toml:"web_url,omitempty"`
+	LinkOpenMode        string `toml:"link_open_mode,omitempty"` // "sidebar-semi" | "window" | "external"
 	DefaultSpaceID      string `toml:"default_space_id,omitempty"`
 	DefaultHarness      string `toml:"default_harness,omitempty"`
 	DefaultModel        string `toml:"default_model,omitempty"`
@@ -53,10 +54,10 @@ type Config struct {
 	RequireGroupMention bool   `toml:"require_group_mention"`
 }
 
-// ShowProcessEnabled returns whether thinking/tool trace cards are enabled by default (defaults to true).
+// ShowProcessEnabled returns whether thinking/tool trace cards are enabled by default (defaults to false for natural borderless replies).
 func (c Config) ShowProcessEnabled() bool {
 	if c.ShowProcess == nil {
-		return true
+		return false
 	}
 	return *c.ShowProcess
 }

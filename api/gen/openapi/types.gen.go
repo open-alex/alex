@@ -3124,6 +3124,17 @@ type GetArtifactParams struct {
 	Meta    *bool   `form:"meta,omitempty" json:"meta,omitempty"`
 }
 
+// CallbackFeishuSSOParams defines parameters for CallbackFeishuSSO.
+type CallbackFeishuSSOParams struct {
+	Code  *string `form:"code,omitempty" json:"code,omitempty"`
+	State *string `form:"state,omitempty" json:"state,omitempty"`
+}
+
+// StartFeishuSSOParams defines parameters for StartFeishuSSO.
+type StartFeishuSSOParams struct {
+	Next *string `form:"next,omitempty" json:"next,omitempty"`
+}
+
 // ListAuthSessionsParams defines parameters for ListAuthSessions.
 type ListAuthSessionsParams struct {
 	IncludeInactive *bool `form:"include_inactive,omitempty" json:"include_inactive,omitempty"`
@@ -3475,6 +3486,15 @@ type ServerInterface interface {
 
 	// (GET /api/v1/artifacts/{id})
 	GetArtifact(w http.ResponseWriter, r *http.Request, id string, params GetArtifactParams)
+
+	// (GET /api/v1/auth/feishu/callback)
+	CallbackFeishuSSO(w http.ResponseWriter, r *http.Request, params CallbackFeishuSSOParams)
+
+	// (GET /api/v1/auth/feishu/start)
+	StartFeishuSSO(w http.ResponseWriter, r *http.Request, params StartFeishuSSOParams)
+
+	// (GET /api/v1/auth/feishu/status)
+	GetFeishuSSOStatus(w http.ResponseWriter, r *http.Request)
 
 	// (POST /api/v1/auth/login)
 	LoginWithToken(w http.ResponseWriter, r *http.Request)
@@ -4052,6 +4072,99 @@ func (siw *ServerInterfaceWrapper) GetArtifact(w http.ResponseWriter, r *http.Re
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetArtifact(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CallbackFeishuSSO operation middleware
+func (siw *ServerInterfaceWrapper) CallbackFeishuSSO(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CallbackFeishuSSOParams
+
+	// ------------- Optional query parameter "code" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "code", r.URL.Query(), &params.Code, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "code"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "code", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "state" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "state", r.URL.Query(), &params.State, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "state"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "state", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CallbackFeishuSSO(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// StartFeishuSSO operation middleware
+func (siw *ServerInterfaceWrapper) StartFeishuSSO(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params StartFeishuSSOParams
+
+	// ------------- Optional query parameter "next" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "next", r.URL.Query(), &params.Next, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "next"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "next", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.StartFeishuSSO(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetFeishuSSOStatus operation middleware
+func (siw *ServerInterfaceWrapper) GetFeishuSSOStatus(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetFeishuSSOStatus(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -7339,6 +7452,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/auth/login", wrapper.LoginWithToken)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/auth/logout", wrapper.LogoutSession)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/auth/session", wrapper.GetCurrentSession)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/auth/feishu/status", wrapper.GetFeishuSSOStatus)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/auth/feishu/start", wrapper.StartFeishuSSO)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/auth/feishu/callback", wrapper.CallbackFeishuSSO)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/auth/tokens", wrapper.ListAccessTokens)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/auth/tokens", wrapper.CreateAccessToken)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/auth/tokens/{id}/revoke", wrapper.RevokeAccessToken)

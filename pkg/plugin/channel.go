@@ -291,6 +291,26 @@ type ReactionPlugin interface {
 	RemoveReaction(ctx context.Context, messageID, reactionID string) error
 }
 
+// MessageLink is a clickable inline action link attached at the bottom of a RichMessage.
+type MessageLink struct {
+	Label string `json:"label"`
+	URL   string `json:"url"`
+}
+
+// RichMessage describes a borderless native rich-text message (e.g., Feishu "post" with tag:"md"),
+// separating natural human-like narrative updates from interactive action cards.
+type RichMessage struct {
+	Title       string        `json:"title,omitempty"`
+	Markdown    string        `json:"markdown"`
+	FooterLinks []MessageLink `json:"footer_links,omitempty"`
+}
+
+// RichMessagePlugin is an optional capability implemented by channels that support native
+// borderless rich-text messages returning a channel message ID (for quote-reply binding).
+type RichMessagePlugin interface {
+	SendRichMessage(ctx context.Context, target ReplyTarget, msg RichMessage) (messageID string, err error)
+}
+
 // Factory constructs a ChannelPlugin from plugin-specific configuration fields.
 type Factory func(cfg map[string]any) (ChannelPlugin, error)
 

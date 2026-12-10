@@ -140,6 +140,18 @@ func feishuPluginDescriptor() domain.ChannelPluginDescriptor {
 			{Key: "default_workdir", Label: "默认工作目录", Kind: "text", Placeholder: "可选，派单默认目录"},
 			{Key: "web_url", Label: "卡片详情链接前缀", Kind: "text", Placeholder: "留空沿用 Hub 对外 Web 地址"},
 			{
+				Key:      "link_open_mode",
+				Label:    "内置链接打开方式",
+				Kind:     "select",
+				Required: false,
+				Default:  "sidebar-semi",
+				Options: []domain.ChannelFieldOption{
+					{Value: "sidebar-semi", Label: "飞书侧边栏半屏打开（推荐，不中断对话）"},
+					{Value: "window", Label: "飞书独立窗口打开"},
+					{Value: "external", Label: "系统默认浏览器打开"},
+				},
+			},
+			{
 				Key:      "p2p_mode",
 				Label:    "私聊对话路由",
 				Kind:     "select",
@@ -151,7 +163,7 @@ func feishuPluginDescriptor() domain.ChannelPluginDescriptor {
 				},
 			},
 			{Key: "mirror_web_turns", Label: "同步回显在 Web 端向该会话发出的回复到此 Bot", Kind: "bool", Default: "false"},
-			{Key: "show_process", Label: "默认展示思考与工具过程", Kind: "bool", Default: "true"},
+			{Key: "show_process", Label: "默认展示思考与工具过程", Kind: "bool", Default: "false"},
 			{Key: "require_group_mention", Label: "群聊必须 @Bot 才响应", Kind: "bool", Default: "true"},
 			{Key: "receive_unbound_gates", Label: "接收 Web/告警等未绑定审批推送", Kind: "bool", Default: "false"},
 		},
@@ -339,7 +351,7 @@ func (h *builtInChannelHost) SyncInstance(ctx context.Context, inst domain.Chann
 	if webURL == "" {
 		webURL = h.internalHubURL
 	}
-	showProc := cfgBoolDefault(rawCfg, "show_process", true)
+	showProc := cfgBoolDefault(rawCfg, "show_process", false)
 	mirrorWeb := cfgBoolDefault(rawCfg, "mirror_web_turns", false)
 	recvUnbound := cfgBoolDefault(rawCfg, "receive_unbound_gates", false)
 	instLogger := h.logger.With("plugin", inst.PluginID, "instance", inst.InstanceKey, "instance_id", inst.ID)
@@ -478,6 +490,16 @@ func (h *builtInChannelHost) buildFactoryConfig(ctx context.Context, scope domai
 			}
 		}
 	}
+	if cfgString(raw, "web_url") == "" {
+		if pub := h.getDefaultWebURL(); pub != "" {
+			raw["web_url"] = pub
+		} else if h.internalHubURL != "" {
+			raw["web_url"] = h.internalHubURL
+		}
+	}
+	if cfgString(raw, "link_open_mode") == "" {
+		raw["link_open_mode"] = feishu.LinkOpenSidebarSemi
+	}
 	return raw, nil
 }
 
@@ -522,6 +544,8 @@ func (h *builtInChannelHost) TestInstance(ctx context.Context, inst domain.Chann
 			OwnerOpenID:         cfgString(rawCfg, "owner_open_id"),
 			OwnerChatID:         cfgString(rawCfg, "owner_chat_id"),
 			HubURL:              h.getDefaultWebURL(),
+			WebURL:              cfgString(rawCfg, "web_url"),
+			LinkOpenMode:        cfgString(rawCfg, "link_open_mode"),
 			RequireGroupMention: cfgBoolDefault(rawCfg, "require_group_mention", true),
 		}, h.logger)
 		if err != nil {

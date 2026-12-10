@@ -294,6 +294,16 @@ func (a *AuthService) LoginWithToken(ctx context.Context, rawAccessToken string,
 	if !HasScope(rec.Scopes, ScopeAPIFull) {
 		return SessionIssued{}, fmt.Errorf("token lacks interactive login scope: %w", domain.ErrForbidden)
 	}
+	scope := domain.AuthScope{TenantID: rec.TenantID, UserID: rec.UserID}
+	return a.IssueSessionForScope(ctx, scope, rec.ID, opts)
+}
+
+// IssueSessionForScope mints a browser session cookie and CSRF token for an already-verified owner AuthScope
+// (used by LoginWithToken and verified owner SSO callbacks such as Feishu WebView OAuth).
+func (a *AuthService) IssueSessionForScope(ctx context.Context, scope domain.AuthScope, accessTokenID string, opts LoginOptions) (SessionIssued, error) {
+	if strings.TrimSpace(scope.TenantID) == "" || strings.TrimSpace(scope.UserID) == "" {
+		return SessionIssued{}, domain.ErrUnauthorized
+	}
 	sessionTok, err := randomSecret(sessionCookiePrefix)
 	if err != nil {
 		return SessionIssued{}, err
@@ -309,12 +319,11 @@ func (a *AuthService) LoginWithToken(ctx context.Context, rawAccessToken string,
 	}
 	exp := now.Add(ttl)
 	sessionID := domain.NewID()
-	scope := domain.AuthScope{TenantID: rec.TenantID, UserID: rec.UserID}
 	if err := a.repo.CreateSession(ctx, domain.SessionRecord{
 		ID:            sessionID,
-		TenantID:      rec.TenantID,
-		UserID:        rec.UserID,
-		AccessTokenID: rec.ID,
+		TenantID:      scope.TenantID,
+		UserID:        scope.UserID,
+		AccessTokenID: strings.TrimSpace(accessTokenID),
 		SessionHash:   HashSecret(sessionTok),
 		CSRFToken:     csrfTok,
 		UserAgent:     truncateASCII(strings.TrimSpace(opts.UserAgent), maxUserAgentLen),
@@ -322,11 +331,11 @@ func (a *AuthService) LoginWithToken(ctx context.Context, rawAccessToken string,
 		ExpiresAt:     exp,
 		CreatedAt:     now,
 	}); err != nil {
-		return SessionIssued{}, fmt.Errorf("vault.login_with_token: %w", err)
+		return SessionIssued{}, fmt.Errorf("vault.issue_session: %w", err)
 	}
 	return SessionIssued{
 		SessionID:     sessionID,
-		AccessTokenID: rec.ID,
+		AccessTokenID: strings.TrimSpace(accessTokenID),
 		SessionToken:  sessionTok,
 		CSRFToken:     csrfTok,
 		ExpiresAt:     exp,

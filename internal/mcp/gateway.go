@@ -161,6 +161,31 @@ type TimerScheduler interface {
 	ListTimers(ctx context.Context, scope domain.AuthScope, threadID string) ([]ScheduledTimerSummary, error)
 }
 
+// ThreadUpdateInput describes one channel-agnostic progress/narrative message segment emitted by an Agent.
+type ThreadUpdateInput struct {
+	ThreadID  string
+	TurnID    string
+	RunID     string
+	SpaceID   string
+	MatterID  string
+	Title     string
+	Markdown  string
+	LinkURL   string
+	LinkLabel string
+}
+
+// ThreadUpdateResult summarizes a delivered thread update segment.
+type ThreadUpdateResult struct {
+	EventID  string `json:"event_id"`
+	ThreadID string `json:"thread_id"`
+	Seq      int    `json:"seq"`
+}
+
+// ThreadUpdatePoster is the narrow Hub port backing alex_post_update for multi-segment delivery.
+type ThreadUpdatePoster interface {
+	PostThreadUpdate(ctx context.Context, scope domain.AuthScope, in ThreadUpdateInput) (ThreadUpdateResult, error)
+}
+
 // KnowledgeSearcher is the narrow SAG2 multi-hop search port used by alex_context_search.
 type KnowledgeSearcher interface {
 	SearchSAG2(ctx context.Context, scope domain.AuthScope, spaceID, query string, vis domain.Visibility, limit int) (domain.SAG2SearchResult, error)
@@ -177,6 +202,7 @@ type Deps struct {
 	Planner        StepPlanner
 	MatterOpener   MatterOpener
 	TimerScheduler TimerScheduler
+	Updates        ThreadUpdatePoster
 	SecretGrants   SecretGrantOpener
 	Artifacts      ArtifactPort
 	Metrics        *obs.Metrics
@@ -483,6 +509,13 @@ func (g *Gateway) buildServerLocked(externalOnly, restricted bool, allowedTools 
 				Name:        "alex_open_matter",
 				Description: "Explicitly create or fork a tracked Matter (entering Focus and Kanban board) for multi-step, async, or long-running work; inherits a snapshot of recent turns when invoked inside a conversation Thread. Never call for simple single-turn Q&A.",
 			}, g.toolOpenMatter)
+		}
+
+		if isAllowed("alex_post_update") {
+			sdkmcp.AddTool(srv, &sdkmcp.Tool{
+				Name:        "alex_post_update",
+				Description: "Send a standalone natural message segment to the current conversation channel immediately (e.g., report background/conclusions before opening an approval Gate or sending a multi-part update). Channel-agnostic; avoid repeating the exact same text in your final response.",
+			}, g.toolPostUpdate)
 		}
 
 		if isAllowed("alex_schedule_wakeup") {
@@ -1389,6 +1422,54 @@ func (g *Gateway) toolArtifactGet(ctx context.Context, _ *sdkmcp.CallToolRequest
 		Encoding:   enc,
 		Content:    content,
 	}, nil
+}
+
+type postUpdateToolInput struct {
+	ThreadID  string `json:"thread_id,omitempty"`
+	Title     string `json:"title,omitempty"`
+	Markdown  string `json:"markdown"`
+	LinkURL   string `json:"link_url,omitempty"`
+	LinkLabel string `json:"link_label,omitempty"`
+}
+
+func (g *Gateway) toolPostUpdate(ctx context.Context, _ *sdkmcp.CallToolRequest, in postUpdateToolInput) (*sdkmcp.CallToolResult, ThreadUpdateResult, error) {
+	auth := authFromContext(ctx)
+	rc := runContextFromContext(ctx)
+	start := time.Now()
+	if g.deps.Updates == nil {
+		g.recordToolMetric("alex_post_update", auth.vis, "error", start)
+		return nil, ThreadUpdateResult{}, errors.New("thread update poster unavailable")
+	}
+	threadID := strings.TrimSpace(in.ThreadID)
+	if threadID == "" {
+		threadID = rc.ThreadID
+	}
+	if threadID == "" {
+		g.recordToolMetric("alex_post_update", auth.vis, "error", start)
+		return nil, ThreadUpdateResult{}, errors.New("thread_id is required when not running inside a thread")
+	}
+	markdown := strings.TrimSpace(in.Markdown)
+	if markdown == "" {
+		g.recordToolMetric("alex_post_update", auth.vis, "error", start)
+		return nil, ThreadUpdateResult{}, errors.New("markdown content is required")
+	}
+	res, err := g.deps.Updates.PostThreadUpdate(ctx, auth.scope, ThreadUpdateInput{
+		ThreadID:  threadID,
+		TurnID:    rc.TurnID,
+		RunID:     rc.RunID,
+		SpaceID:   rc.SpaceID,
+		MatterID:  rc.MatterID,
+		Title:     strings.TrimSpace(in.Title),
+		Markdown:  markdown,
+		LinkURL:   strings.TrimSpace(in.LinkURL),
+		LinkLabel: strings.TrimSpace(in.LinkLabel),
+	})
+	if err != nil {
+		g.recordToolMetric("alex_post_update", auth.vis, "error", start)
+		return nil, ThreadUpdateResult{}, err
+	}
+	g.recordToolMetric("alex_post_update", auth.vis, "ok", start)
+	return nil, res, nil
 }
 
 type scheduleWakeupToolInput struct {

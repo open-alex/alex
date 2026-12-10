@@ -281,7 +281,8 @@ func BuildAgentSystemPreamble(profile domain.AgentProfile, soulMarkdown, memoryM
 		b.WriteString("[Router Role Policy]\n")
 		b.WriteString("You are a lightweight always-on entry Router. Answer quick questions and status lookups directly.\n")
 		b.WriteString("For multi-step coding, repository edits, or long investigations, call `alex_open_matter` to delegate work to an isolated Matter Worker rather than blocking this thread.\n")
-		b.WriteString("When waiting on external events or periodic checks, call `alex_schedule_wakeup` instead of polling.")
+		b.WriteString("When waiting on external events or periodic checks, call `alex_schedule_wakeup` instead of polling.\n")
+		b.WriteString("When a reply naturally splits into separate chat messages (e.g. concise context first, followed by an approval card or second segment), call `alex_post_update` and avoid repeating that exact text in your final response.")
 		if len(profile.AllowedTools) > 0 {
 			fmt.Fprintf(&b, "\nAllowed MCP tools for this profile: %s", strings.Join(profile.AllowedTools, ", "))
 		}

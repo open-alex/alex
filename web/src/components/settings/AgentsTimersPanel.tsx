@@ -132,6 +132,13 @@ const CAPABILITY_GROUPS: CapabilityGroup[] = [
         tone: "accent",
         desc: "把报告、原型或仪表盘发布成独立的 /p/{id} 可分享网页链接。",
       },
+      {
+        id: "alex_post_update",
+        name: "分段发送自然消息",
+        risk: "交互",
+        tone: "accent",
+        desc: "在当前会话即时发出一条无外框的自然进展/结论消息，与后续审批卡片或收尾回复天然分段（自动去重）。",
+      },
     ],
   },
   {
@@ -160,6 +167,7 @@ const ROUTER_DEFAULT_TOOLS = [
   "alex_context_search",
   "alex_brain_read",
   "alex_open_matter",
+  "alex_post_update",
   "alex_schedule_wakeup",
   "alex_cancel_timer",
   "alex_list_timers",
@@ -173,6 +181,10 @@ const WORKER_DEFAULT_TOOLS = [
   "alex_context_pin",
   "alex_context_pitfall",
   "alex_publish_html",
+  "alex_post_update",
+  "alex_schedule_wakeup",
+  "alex_cancel_timer",
+  "alex_list_timers",
 ];
 
 const MINIMAL_READONLY_TOOLS = ["alex_context_search", "alex_brain_read"];

@@ -957,7 +957,7 @@ export default function SettingsView({
                     const spaceObj = findSpaceById(spaces, space);
                     const spaceTone = getSpaceToneStyle(spaceObj?.tone);
                     const harness = cfgStr(cfg, "default_harness") || "default";
-                    const showProc = cfgBool(cfg, "show_process", true);
+                    const showProc = cfgBool(cfg, "show_process", false);
                     const recvUnbound = cfgBool(cfg, "receive_unbound_gates", false);
                     const busy = busyInstanceId === inst.id;
 

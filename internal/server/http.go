@@ -77,6 +77,10 @@ type Server struct {
 
 	loginMu       sync.Mutex // guards loginLimiters
 	loginLimiters map[string]*ipLimiter
+
+	feishuSSOMu       sync.Mutex // guards feishuSSOStates
+	feishuSSOStates   map[string]feishuSSOPending
+	feishuSSOExchange func(ctx context.Context, prov *feishuSSOProvider, code string) (string, error)
 }
 
 type ipLimiter struct {
@@ -178,6 +182,106 @@ func (a mcpMatterOpenerAdapter) OpenAgentMatter(ctx context.Context, scope domai
 	return matter, thread, nil
 }
 
+const maxThreadUpdatesPerRun = 8
+
+type mcpThreadUpdateAdapter struct {
+	store  domain.Store
+	broker *sseBroker
+
+	mu     sync.Mutex // guards counts
+	counts map[string]int
+}
+
+func newMCPThreadUpdateAdapter(store domain.Store, broker *sseBroker) *mcpThreadUpdateAdapter {
+	return &mcpThreadUpdateAdapter{
+		store:  store,
+		broker: broker,
+		counts: make(map[string]int),
+	}
+}
+
+func (a *mcpThreadUpdateAdapter) PostThreadUpdate(ctx context.Context, scope domain.AuthScope, in mcp.ThreadUpdateInput) (mcp.ThreadUpdateResult, error) {
+	if a.store == nil {
+		return mcp.ThreadUpdateResult{}, errors.New("store unavailable")
+	}
+	thread, err := a.store.Threads().GetThread(ctx, scope, in.ThreadID)
+	if err != nil {
+		return mcp.ThreadUpdateResult{}, fmt.Errorf("thread_update.get_thread(%s): %w", in.ThreadID, err)
+	}
+	key := strings.TrimSpace(in.RunID)
+	if key == "" {
+		key = in.ThreadID
+	}
+	a.mu.Lock()
+	if len(a.counts) > 2048 {
+		clear(a.counts)
+	}
+	seq := a.counts[key] + 1
+	if in.RunID != "" && seq > maxThreadUpdatesPerRun {
+		a.mu.Unlock()
+		return mcp.ThreadUpdateResult{}, fmt.Errorf("alex_post_update limit reached (%d per run)", maxThreadUpdatesPerRun)
+	}
+	a.counts[key] = seq
+	a.mu.Unlock()
+
+	now := time.Now().UTC()
+	eventID := domain.NewID()
+	spaceID := in.SpaceID
+	if spaceID == "" {
+		spaceID = thread.SpaceID
+	}
+	matterID := in.MatterID
+	payloadMap := map[string]any{
+		"event_id":       eventID,
+		"thread_id":      thread.ID,
+		"turn_id":        in.TurnID,
+		"run_id":         in.RunID,
+		"matter_id":      matterID,
+		"space_id":       spaceID,
+		"source_channel": thread.SourceChannel,
+		"title":          in.Title,
+		"markdown":       in.Markdown,
+		"link_url":       in.LinkURL,
+		"link_label":     in.LinkLabel,
+		"seq":            seq,
+		"occurred_at":    now,
+	}
+	payloadJSON, mErr := json.Marshal(payloadMap)
+	if mErr != nil {
+		payloadJSON = []byte("{}")
+	}
+	summary := in.Title
+	if summary == "" {
+		summary = in.Markdown
+	}
+	if rs := []rune(summary); len(rs) > 120 {
+		summary = string(rs[:120]) + "…"
+	}
+	if err := a.store.Events().AppendEvent(ctx, scope, domain.Event{
+		ID:          eventID,
+		SpaceID:     spaceID,
+		Visibility:  domain.VisibilityPrivate,
+		Source:      "mcp",
+		Identity:    domain.IdentityBot,
+		Kind:        "thread.update",
+		MatterID:    matterID,
+		RunID:       in.RunID,
+		Summary:     summary,
+		PayloadJSON: payloadJSON,
+		OccurredAt:  now,
+	}); err != nil {
+		return mcp.ThreadUpdateResult{}, fmt.Errorf("thread_update.append_event: %w", err)
+	}
+	if a.broker != nil {
+		a.broker.Publish(scope.TenantID, "thread.update", payloadMap)
+	}
+	return mcp.ThreadUpdateResult{
+		EventID:  eventID,
+		ThreadID: thread.ID,
+		Seq:      seq,
+	}, nil
+}
+
 type mcpArtifactAdapter struct {
 	eng *engine.Service
 }
@@ -261,6 +365,7 @@ func New(
 		Planner:        mcpStepPlannerAdapter{eng: eng},
 		MatterOpener:   mcpMatterOpenerAdapter{eng: eng, store: store, broker: broker},
 		TimerScheduler: mcpTimerSchedulerAdapter{eng: eng},
+		Updates:        newMCPThreadUpdateAdapter(store, broker),
 		SecretGrants:   eng,
 		Artifacts:      mcpArtifactAdapter{eng: eng},
 		Metrics:        metrics,
@@ -476,6 +581,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/auth/login", s.handleLogin)
 	mux.HandleFunc("POST /api/v1/auth/logout", s.handleLogout)
 	mux.HandleFunc("GET /api/v1/auth/session", s.handleGetSession)
+	mux.HandleFunc("GET /api/v1/auth/feishu/status", s.handleFeishuSSOStatus)
+	mux.HandleFunc("GET /api/v1/auth/feishu/start", s.handleFeishuSSOStart)
+	mux.HandleFunc("GET /api/v1/auth/feishu/callback", s.handleFeishuSSOCallback)
 	mux.HandleFunc("GET /api/v1/auth/tokens", s.withAuth(s.handleListAccessTokens, false))
 	mux.HandleFunc("POST /api/v1/auth/tokens", s.withAuth(s.handleCreateAccessToken, true))
 	mux.HandleFunc("POST /api/v1/auth/tokens/{id}/revoke", s.withAuth(s.handleRevokeAccessToken, true))

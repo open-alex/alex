@@ -160,16 +160,28 @@ func TestBuildGateCardAndResolution(t *testing.T) {
 		t.Fatalf("expected gate_resolve callback in card JSON: %s", string(raw))
 	}
 
-	resolved := BuildResolvedGateCard(plugin.GateCardResolution{
+	resolved := BuildResolvedGateCardWithOptions(plugin.GateCardResolution{
 		GateID:     "gate-12345678",
 		Title:      "合并 PR #42",
+		Summary:    "确认合并到 main 分支",
 		Option:     "approve",
 		Note:       "LGTM",
+		WebURL:     "https://alex.example.com/?m=m-1",
 		ResolvedAt: time.Now().UTC(),
+	}, CardLinkOptions{
+		WebBaseURL:   "https://alex.example.com",
+		Brand:        "feishu",
+		LinkOpenMode: LinkOpenSidebarSemi,
 	})
-	header := resolved["header"].(map[string]any)
-	if header["template"] != "green" {
-		t.Fatalf("expected green header on approved gate, got %v", header["template"])
+	resolvedRaw, err := json.Marshal(resolved)
+	if err != nil {
+		t.Fatalf("marshal resolved gate card: %v", err)
+	}
+	if !strings.Contains(string(resolvedRaw), "已确认") || !strings.Contains(string(resolvedRaw), `"background_style":"grey"`) {
+		t.Fatalf("expected quiet resolved gate card with inset grey preview box, got: %s", string(resolvedRaw))
+	}
+	if !strings.Contains(string(resolvedRaw), "applink.feishu.cn/client/web_url/open?mode=sidebar-semi") {
+		t.Fatalf("expected resolved gate card detail link wrapped in AppLink, got: %s", string(resolvedRaw))
 	}
 }
 

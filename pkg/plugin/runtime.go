@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -61,6 +62,7 @@ type activeTurn struct {
 	snap              TurnCardSnapshot
 	lastFlush         time.Time
 	dirty             bool
+	postedSegments    []string
 }
 
 type trackedGate struct {
@@ -563,6 +565,8 @@ func (r *Runtime) handleSSEEvent(ctx context.Context, ev SSEEvent) {
 		r.handleGateOpenedSSE(ctx, ev)
 	case ev.Event == "matter.milestone":
 		r.handleMatterMilestoneSSE(ctx, ev)
+	case ev.Event == "thread.update":
+		r.handleThreadUpdateSSE(ctx, ev)
 	}
 }
 
@@ -723,6 +727,7 @@ func (r *Runtime) handleRunSSE(ctx context.Context, ev SSEEvent) {
 	var showProcess bool
 	var target ReplyTarget
 	var reactionMsgID, reactionID string
+	var postedSegments []string
 
 	if terminal {
 		termState := strVal(ev.Data, "terminal_state")
@@ -767,6 +772,7 @@ func (r *Runtime) handleRunSSE(ctx context.Context, ev SSEEvent) {
 		target = turn.target
 		reactionMsgID = turn.reactionMessageID
 		reactionID = turn.reactionID
+		postedSegments = slices.Clone(turn.postedSegments)
 		snapCopy = cloneSnapshot(turn.snap)
 		flushNow = true
 	} else if turn.showProcess && turn.dirty && now.Sub(turn.lastFlush) >= r.cfg.CardFlushInterval {
@@ -797,11 +803,16 @@ func (r *Runtime) handleRunSSE(ctx context.Context, ev SSEEvent) {
 		}
 	}
 	if !showProcess {
-		// Direct-result mode: no process/thinking card, reply straight with the final answer.
+		// Direct-result mode: no process/thinking card, reply straight with a borderless native message.
 		if !terminal {
 			return
 		}
 		reply := strings.TrimSpace(snapCopy.Markdown)
+		if len(postedSegments) > 0 && snapCopy.State == TurnStateCompleted {
+			if reply == "" || isDuplicateOfPosted(reply, postedSegments) {
+				return
+			}
+		}
 		if reply == "" {
 			switch snapCopy.State {
 			case TurnStateFailed:
@@ -811,6 +822,12 @@ func (r *Runtime) handleRunSSE(ctx context.Context, ev SSEEvent) {
 			case TurnStateRunning, TurnStateCompleted:
 				reply = "已完成。"
 			}
+		}
+		if rmp, ok := r.plugin.(RichMessagePlugin); ok {
+			if _, err := rmp.SendRichMessage(ctx, target, RichMessage{Markdown: reply}); err != nil {
+				r.logger.Warn("send direct rich final reply failed", "run_id", runID, "err", err)
+			}
+			return
 		}
 		if err := r.plugin.SendText(ctx, target, reply); err != nil {
 			r.logger.Warn("send direct final reply failed", "run_id", runID, "err", err)
@@ -907,17 +924,47 @@ func (r *Runtime) handleMatterMilestoneSSE(ctx context.Context, ev SSEEvent) {
 		phase = "已取消"
 	}
 	targetThread := fallbackStr(matterThreadID, originThreadID)
+	detailURL := r.threadWebURL(targetThread)
+	if rmp, ok := r.plugin.(RichMessagePlugin); ok {
+		cleanTitle := fallbackStr(title, "事项进展")
+		if stateLabel := milestoneTitleSuffix(toState); stateLabel != "" {
+			cleanTitle = cleanTitle + " · " + stateLabel
+		}
+		msg := RichMessage{
+			Title:    cleanTitle,
+			Markdown: cleanMilestoneNarrative(text),
+		}
+		if detailURL != "" {
+			msg.FooterLinks = []MessageLink{{Label: "查看详情", URL: detailURL}}
+		}
+		msgID, err := rmp.SendRichMessage(ctx, target, msg)
+		if err != nil {
+			r.logger.Warn("send matter milestone rich message failed", "matter_id", matterID, "err", err)
+			return
+		}
+		if msgID = strings.TrimSpace(msgID); msgID != "" && matterThreadID != "" {
+			if refErr := r.hub.RecordChannelMessageRef(ctx, RecordChannelMessageRefRequest{
+				Channel:           r.sourceChannelTag(),
+				ExternalMessageID: msgID,
+				ThreadID:          matterThreadID,
+			}); refErr != nil {
+				r.logger.Debug("record milestone rich message ref failed", "message_id", msgID, "err", refErr)
+			}
+		}
+		return
+	}
+
 	snap := TurnCardSnapshot{
 		State:    cardState,
 		MatterID: matterID,
 		Title:    fallbackStr(title, "派生事项进展"),
 		Phase:    phase,
 		Markdown: text,
-		WebURL:   r.threadWebURL(targetThread),
+		WebURL:   detailURL,
 	}
 	cardSess, err := r.plugin.OpenTurnCard(ctx, TurnCardOpenRequest{Target: target, Snapshot: snap})
 	if err != nil {
-		if sErr := r.plugin.SendText(ctx, target, text+"\n"+r.threadWebURL(targetThread)); sErr != nil {
+		if sErr := r.plugin.SendText(ctx, target, text+"\n"+detailURL); sErr != nil {
 			r.logger.Warn("send matter milestone fallback text failed", "matter_id", matterID, "err", sErr)
 		}
 		return
@@ -932,6 +979,139 @@ func (r *Runtime) handleMatterMilestoneSSE(ctx context.Context, ev SSEEvent) {
 			r.logger.Debug("record milestone card message ref failed", "message_id", msgID, "err", refErr)
 		}
 	}
+}
+
+func (r *Runtime) handleThreadUpdateSSE(ctx context.Context, ev SSEEvent) {
+	threadID := strVal(ev.Data, "thread_id")
+	runID := strVal(ev.Data, "run_id")
+	markdown := strings.TrimSpace(strVal(ev.Data, "markdown"))
+	if threadID == "" || markdown == "" {
+		return
+	}
+	eventSource := strings.ToLower(strings.TrimSpace(strVal(ev.Data, "source_channel")))
+	ownTag := r.sourceChannelTag()
+	if strings.Contains(eventSource, ":") && eventSource != ownTag {
+		return
+	}
+
+	var target ReplyTarget
+	r.mu.Lock()
+	if runID != "" {
+		if turn := r.turns[runID]; turn != nil {
+			target = turn.target
+			turn.postedSegments = append(turn.postedSegments, markdown)
+		}
+	}
+	if target.ChatID == "" {
+		if key, ok := r.threadToKey[threadID]; ok {
+			if b := r.bindings[key]; b != nil && b.Target.ChatID != "" {
+				target = b.Target
+				target.ReplyToMessageID = ""
+			}
+		}
+	}
+	r.mu.Unlock()
+
+	if target.ChatID == "" && eventSource == ownTag {
+		r.syncBindingsFromHub(ctx)
+		r.mu.Lock()
+		if key, ok := r.threadToKey[threadID]; ok {
+			if b := r.bindings[key]; b != nil && b.Target.ChatID != "" {
+				target = b.Target
+				target.ReplyToMessageID = ""
+			}
+		}
+		r.mu.Unlock()
+		if target.ChatID == "" {
+			target = r.plugin.DefaultOwnerTarget()
+			target.ReplyToMessageID = ""
+		}
+	}
+	if target.ChatID == "" {
+		return
+	}
+
+	msg := RichMessage{
+		Title:    strings.TrimSpace(strVal(ev.Data, "title")),
+		Markdown: markdown,
+	}
+	if linkURL := strings.TrimSpace(strVal(ev.Data, "link_url")); linkURL != "" {
+		msg.FooterLinks = []MessageLink{{
+			Label: fallbackStr(strings.TrimSpace(strVal(ev.Data, "link_label")), "查看详情"),
+			URL:   linkURL,
+		}}
+	}
+	if rmp, ok := r.plugin.(RichMessagePlugin); ok {
+		if _, err := rmp.SendRichMessage(ctx, target, msg); err != nil {
+			r.logger.Warn("send thread update rich message failed", "thread_id", threadID, "run_id", runID, "err", err)
+		}
+		return
+	}
+	fallbackText := markdown
+	if msg.Title != "" {
+		fallbackText = "**" + msg.Title + "**\n\n" + fallbackText
+	}
+	if len(msg.FooterLinks) > 0 {
+		fallbackText += "\n" + msg.FooterLinks[0].URL
+	}
+	if err := r.plugin.SendText(ctx, target, fallbackText); err != nil {
+		r.logger.Warn("send thread update text fallback failed", "thread_id", threadID, "run_id", runID, "err", err)
+	}
+}
+
+func milestoneTitleSuffix(toState string) string {
+	switch toState {
+	case "waiting_human":
+		return "待决策"
+	case "verifying":
+		return "待确认"
+	case "done":
+		return "已完成"
+	case "canceled":
+		return "已取消"
+	default:
+		return ""
+	}
+}
+
+func cleanMilestoneNarrative(raw string) string {
+	s := strings.TrimSpace(raw)
+	if strings.HasPrefix(s, "派生事项 ") {
+		if idx := strings.Index(s, "」："); idx >= 0 {
+			rest := strings.TrimSpace(s[idx+len("」："):])
+			if rest != "" {
+				return rest
+			}
+		}
+		if idx := strings.Index(s, "」:"); idx >= 0 {
+			rest := strings.TrimSpace(s[idx+len("」:"):])
+			if rest != "" {
+				return rest
+			}
+		}
+	}
+	return s
+}
+
+func isDuplicateOfPosted(finalReply string, posted []string) bool {
+	normFinal := normalizeCompactSegment(finalReply)
+	if normFinal == "" {
+		return true
+	}
+	for _, seg := range posted {
+		normSeg := normalizeCompactSegment(seg)
+		if normSeg == "" {
+			continue
+		}
+		if normFinal == normSeg {
+			return true
+		}
+	}
+	return false
+}
+
+func normalizeCompactSegment(s string) string {
+	return strings.Join(strings.Fields(strings.TrimSpace(s)), " ")
 }
 
 func (r *Runtime) handleGateOpenedSSE(ctx context.Context, ev SSEEvent) {

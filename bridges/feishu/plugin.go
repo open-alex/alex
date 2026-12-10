@@ -122,11 +122,13 @@ func StaticManifest() plugin.Manifest {
 func RegisterFactory(reg *plugin.Registry) error {
 	return reg.Register(StaticManifest(), func(raw map[string]any) (plugin.ChannelPlugin, error) {
 		cfg := Config{
-			AppID:       mapStr(raw, "app_id"),
-			AppSecret:   mapStr(raw, "app_secret"),
-			Brand:       mapStr(raw, "brand"),
-			OwnerOpenID: mapStr(raw, "owner_open_id"),
-			OwnerChatID: mapStr(raw, "owner_chat_id"),
+			AppID:        mapStr(raw, "app_id"),
+			AppSecret:    mapStr(raw, "app_secret"),
+			Brand:        mapStr(raw, "brand"),
+			OwnerOpenID:  mapStr(raw, "owner_open_id"),
+			OwnerChatID:  mapStr(raw, "owner_chat_id"),
+			WebURL:       mapStr(raw, "web_url"),
+			LinkOpenMode: NormalizeLinkOpenMode(mapStr(raw, "link_open_mode")),
 		}
 		if reqMention, ok := raw["require_group_mention"].(bool); ok {
 			cfg.RequireGroupMention = reqMention
@@ -278,7 +280,7 @@ func (p *Plugin) OpenTurnCard(ctx context.Context, req plugin.TurnCardOpenReques
 
 // SendGateCard sends an interactive Gate approval card to req.Target.
 func (p *Plugin) SendGateCard(ctx context.Context, req plugin.GateCardRequest) (plugin.GateCardReceipt, error) {
-	cardJSON, err := marshalCard(BuildGateCard(req))
+	cardJSON, err := marshalCard(BuildGateCardWithOptions(req, p.cardLinkOptions()))
 	if err != nil {
 		return plugin.GateCardReceipt{}, err
 	}
@@ -294,35 +296,27 @@ func (p *Plugin) SendGateCard(ctx context.Context, req plugin.GateCardRequest) (
 
 // UpdateGateCard locks an existing Gate card into its resolved read-only state via im/v1/messages/:id PATCH.
 func (p *Plugin) UpdateGateCard(ctx context.Context, receipt plugin.GateCardReceipt, state plugin.GateCardResolution) error {
-	cardJSON, err := marshalCard(BuildResolvedGateCard(state))
+	cardJSON, err := marshalCard(BuildResolvedGateCardWithOptions(state, p.cardLinkOptions()))
 	if err != nil {
 		return err
 	}
 	return p.patchCard(ctx, receipt.MessageID, cardJSON)
 }
 
-// SendText sends a clean, process-free Schema 2.0 markdown reply (used for direct-result mode & slash commands).
-func (p *Plugin) SendText(ctx context.Context, target plugin.ReplyTarget, text string) error {
-	card := map[string]any{
-		"schema": "2.0",
-		"config": map[string]any{"update_multi": true, "width_mode": "default"},
-		"body": map[string]any{
-			"direction": "vertical",
-			"padding":   traceBodyPadding,
-			"elements": []map[string]any{{
-				"tag":        "markdown",
-				"content":    sanitizeCardMarkdown(text, maxCardMarkdownRunes),
-				"text_align": "left",
-				"text_size":  "normal_v2",
-				"margin":     "0px",
-			}},
-		},
-	}
-	cardJSON, err := marshalCard(card)
+// SendRichMessage implements plugin.RichMessagePlugin: sends a borderless native Feishu "post"
+// (rich text with official `tag: "md"` + inline AppLink footer links) and returns its message ID.
+func (p *Plugin) SendRichMessage(ctx context.Context, target plugin.ReplyTarget, msg plugin.RichMessage) (string, error) {
+	opts := p.cardLinkOptions()
+	postJSON, err := BuildPostContent(msg, opts.WebBaseURL, opts.Brand, opts.LinkOpenMode)
 	if err != nil {
-		return err
+		return "", err
 	}
-	_, err = p.sendInteractiveCard(ctx, target, cardJSON)
+	return p.sendMessage(ctx, target, larkim.MsgTypePost, postJSON)
+}
+
+// SendText sends a borderless native Feishu "post" markdown reply (used for direct-result mode & slash commands).
+func (p *Plugin) SendText(ctx context.Context, target plugin.ReplyTarget, text string) error {
+	_, err := p.SendRichMessage(ctx, target, plugin.RichMessage{Markdown: text})
 	return err
 }
 
@@ -772,13 +766,29 @@ func (s *cardKitTurnSession) Update(ctx context.Context, snap plugin.TurnCardSna
 	return s.plugin.updateCardKitEntity(ctx, s.cardID, cardJSON, seq)
 }
 
+func (p *Plugin) cardLinkOptions() CardLinkOptions {
+	base := strings.TrimSpace(p.cfg.WebURL)
+	if base == "" {
+		base = strings.TrimSpace(p.cfg.HubURL)
+	}
+	return CardLinkOptions{
+		WebBaseURL:   strings.TrimRight(base, "/"),
+		Brand:        p.cfg.Brand,
+		LinkOpenMode: NormalizeLinkOpenMode(p.cfg.LinkOpenMode),
+	}
+}
+
 func (p *Plugin) turnCardOptions(ctx context.Context, snap plugin.TurnCardSnapshot) TurnCardOptions {
-	if snap.State != plugin.TurnStateRunning {
-		return TurnCardOptions{}
+	link := p.cardLinkOptions()
+	opts := TurnCardOptions{
+		WebBaseURL:   link.WebBaseURL,
+		Brand:        link.Brand,
+		LinkOpenMode: link.LinkOpenMode,
 	}
-	return TurnCardOptions{
-		LoadingImageKey: p.ensureLoadingImageKey(ctx),
+	if snap.State == plugin.TurnStateRunning {
+		opts.LoadingImageKey = p.ensureLoadingImageKey(ctx)
 	}
+	return opts
 }
 
 func (p *Plugin) ensureLoadingImageKey(ctx context.Context) string {
@@ -1148,22 +1158,26 @@ func (p *Plugin) onCardAction(ctx context.Context, event *callback.CardActionTri
 }
 
 func (p *Plugin) sendInteractiveCard(ctx context.Context, target plugin.ReplyTarget, cardJSON string) (string, error) {
+	return p.sendMessage(ctx, target, larkim.MsgTypeInteractive, cardJSON)
+}
+
+func (p *Plugin) sendMessage(ctx context.Context, target plugin.ReplyTarget, msgType, contentJSON string) (string, error) {
 	// Reply in thread/to message when replying in a group/topic chat.
 	if target.ReplyToMessageID != "" && (target.ChatType == "group" || target.ThreadID != "") {
 		req := larkim.NewReplyMessageReqBuilder().
 			MessageId(target.ReplyToMessageID).
 			Body(larkim.NewReplyMessageReqBodyBuilder().
-				MsgType(larkim.MsgTypeInteractive).
-				Content(cardJSON).
+				MsgType(msgType).
+				Content(contentJSON).
 				ReplyInThread(target.ThreadID != "").
 				Build()).
 			Build()
 		resp, err := p.client.Im.Message.Reply(ctx, req)
 		if err != nil {
-			return "", fmt.Errorf("feishu.reply_card: %w", err)
+			return "", fmt.Errorf("feishu.reply_%s: %w", msgType, err)
 		}
 		if !resp.Success() {
-			return "", fmt.Errorf("feishu.reply_card: code %d: %s", resp.Code, resp.Msg)
+			return "", fmt.Errorf("feishu.reply_%s: code %d: %s", msgType, resp.Code, resp.Msg)
 		}
 		if resp.Data != nil && resp.Data.MessageId != nil {
 			return *resp.Data.MessageId, nil
@@ -1178,22 +1192,22 @@ func (p *Plugin) sendInteractiveCard(ctx context.Context, target plugin.ReplyTar
 		receiveID = strings.TrimPrefix(receiveID, "open_id:")
 	}
 	if receiveID == "" {
-		return "", errors.New("feishu.send_card: empty target chat_id/open_id")
+		return "", fmt.Errorf("feishu.send_%s: empty target chat_id/open_id", msgType)
 	}
 	req := larkim.NewCreateMessageReqBuilder().
 		ReceiveIdType(receiveIDType).
 		Body(larkim.NewCreateMessageReqBodyBuilder().
 			ReceiveId(receiveID).
-			MsgType(larkim.MsgTypeInteractive).
-			Content(cardJSON).
+			MsgType(msgType).
+			Content(contentJSON).
 			Build()).
 		Build()
 	resp, err := p.client.Im.Message.Create(ctx, req)
 	if err != nil {
-		return "", fmt.Errorf("feishu.create_card: %w", err)
+		return "", fmt.Errorf("feishu.create_%s: %w", msgType, err)
 	}
 	if !resp.Success() {
-		return "", fmt.Errorf("feishu.create_card: code %d: %s", resp.Code, resp.Msg)
+		return "", fmt.Errorf("feishu.create_%s: code %d: %s", msgType, resp.Code, resp.Msg)
 	}
 	if resp.Data != nil && resp.Data.MessageId != nil {
 		return *resp.Data.MessageId, nil

@@ -22,9 +22,19 @@ const (
 	safeCardMaxComps     = 180
 )
 
-// TurnCardOptions carries optional Feishu-specific rendering assets (such as an uploaded animated spinner img_key).
+// TurnCardOptions carries optional Feishu-specific rendering assets and AppLink rewriting config.
 type TurnCardOptions struct {
 	LoadingImageKey string
+	WebBaseURL      string
+	Brand           string
+	LinkOpenMode    string
+}
+
+// CardLinkOptions controls AppLink wrapping for links rendered inside Feishu cards.
+type CardLinkOptions struct {
+	WebBaseURL   string
+	Brand        string
+	LinkOpenMode string
 }
 
 // BuildTurnCard constructs a Feishu Card Schema 2.0 borderless conversation/trace card with
@@ -137,7 +147,7 @@ func assembleTurnCard(snap plugin.TurnCardSnapshot, omittedGroups, omittedTools 
 	}
 
 	// 3. Main human-readable Markdown output (clean separation from trace block).
-	bodyMD := buildTurnBodyMarkdown(snap)
+	bodyMD := RewriteMarkdownAppLinks(buildTurnBodyMarkdown(snap), opts.WebBaseURL, opts.Brand, opts.LinkOpenMode)
 	topMargin := "8px 0px 0px 0px"
 	if hasTrace {
 		topMargin = "10px 0px 0px 0px"
@@ -162,7 +172,11 @@ func assembleTurnCard(snap plugin.TurnCardSnapshot, omittedGroups, omittedTools 
 	}
 
 	// 5. Ultra-lightweight x-small two-column footer (no <hr> line clutter).
-	bodyElements = append(bodyElements, buildTraceFooter(snap))
+	bodyElements = append(bodyElements, buildTraceFooter(snap, CardLinkOptions{
+		WebBaseURL:   opts.WebBaseURL,
+		Brand:        opts.Brand,
+		LinkOpenMode: opts.LinkOpenMode,
+	}))
 
 	summaryText := buildCardSummaryPreview(snap, compactTitle, liveTitle)
 
@@ -210,160 +224,238 @@ func assembleTurnCard(snap plugin.TurnCardSnapshot, omittedGroups, omittedTools 
 	}
 }
 
-// BuildGateCard constructs an interactive Feishu Schema 2.0 approval card using compact
-// header/body/footer spacing and full-width action buttons.
+// BuildGateCard constructs a lightweight interactive Feishu Schema 2.0 action card
+// (white card surface + soft grey inset preview block + compact horizontal action row).
 func BuildGateCard(req plugin.GateCardRequest) map[string]any {
-	template := "blue"
-	riskLabel := "需要确认"
-	riskColor := "blue"
-	if strings.EqualFold(req.Priority, "urgent") {
-		template = "orange"
-		riskLabel = "高风险 · 紧急审批"
-		riskColor = "red"
-	}
+	return BuildGateCardWithOptions(req, CardLinkOptions{})
+}
 
-	tags := make([]map[string]any, 0, 2)
-	if req.Kind != "" {
-		tags = append(tags, textTag(truncatePlain(req.Kind, 20), "neutral"))
-	}
-	header := map[string]any{
-		"template": template,
-		"padding":  compactHeaderPadding,
-		"title": map[string]any{
-			"tag":     "plain_text",
-			"content": truncatePlain(fallbackTitle(req.Title, "操作确认"), 48),
-		},
-	}
-	if len(tags) > 0 {
-		header["text_tag_list"] = tags
+// BuildGateCardWithOptions constructs a lightweight interactive Gate card with AppLink wrapping.
+func BuildGateCardWithOptions(req plugin.GateCardRequest, linkOpts CardLinkOptions) map[string]any {
+	titleText := escapeInlineMD(truncatePlain(fallbackTitle(req.Title, "操作确认"), 64))
+	headerLine := fmt.Sprintf("**%s**", titleText)
+	if strings.EqualFold(req.Priority, "urgent") {
+		headerLine = "<text_tag color='red'>紧急</text_tag>  " + headerLine
+	} else if kindLabel := gateKindLabel(req.Kind); kindLabel != "" {
+		headerLine += fmt.Sprintf("  <text_tag color='neutral'>%s</text_tag>", escapeInlineMD(kindLabel))
 	}
 
 	elements := make([]map[string]any, 0, 8)
-	summaryLine := fmt.Sprintf("<text_tag color='%s'>%s</text_tag>", riskColor, riskLabel)
-	if strings.TrimSpace(req.Summary) != "" {
-		summaryLine += "  " + sanitizeCardMarkdown(req.Summary, 4000)
-	}
 	elements = append(elements, map[string]any{
 		"tag":       "markdown",
-		"content":   summaryLine,
+		"content":   headerLine,
 		"text_size": "normal_v2",
-		"margin":    "2px 0px 4px 0px",
+		"margin":    "0px",
 	})
 
-	for idx, opt := range req.Options {
-		btnType := "default"
-		switch opt.Style {
-		case "primary":
-			btnType = "primary"
-		case "danger":
-			btnType = "danger"
-		}
-		margin := "2px 0px 0px 0px"
-		if idx == 0 {
-			margin = "4px 0px 0px 0px"
-		}
-		elements = append(elements, map[string]any{
-			"tag":        "button",
-			"element_id": fmt.Sprintf("gate_opt_%d", idx),
-			"text": map[string]any{
-				"tag":     "plain_text",
-				"content": truncatePlain(opt.Label, 38),
-			},
-			"type":   btnType,
-			"size":   "small",
-			"width":  "fill",
-			"margin": margin,
-			"behaviors": []map[string]any{{
-				"type": "callback",
-				"value": map[string]any{
-					"action":    "gate_resolve",
-					"gate_id":   req.GateID,
-					"matter_id": req.MatterID,
-					"option":    opt.ID,
-				},
-			}},
-		})
+	if summary := strings.TrimSpace(req.Summary); summary != "" {
+		rendered := RewriteMarkdownAppLinks(
+			sanitizeCardMarkdown(summary, 4000),
+			linkOpts.WebBaseURL,
+			linkOpts.Brand,
+			linkOpts.LinkOpenMode,
+		)
+		elements = append(elements, buildInsetPreviewBox(rendered))
 	}
 
-	elements = append(elements, buildCompactFooter(fmt.Sprintf("Gate #%s", shortID(req.GateID)), req.WebURL))
+	if len(req.Options) > 0 && len(req.Options) <= 3 {
+		cols := make([]map[string]any, 0, len(req.Options))
+		for idx, opt := range req.Options {
+			cols = append(cols, map[string]any{
+				"tag":            "column",
+				"width":          "auto",
+				"vertical_align": "center",
+				"elements": []map[string]any{
+					buildGateOptionButton(req, opt, idx, "default"),
+				},
+			})
+		}
+		elements = append(elements, map[string]any{
+			"tag":                "column_set",
+			"flex_mode":          "none",
+			"horizontal_spacing": "8px",
+			"vertical_align":     "center",
+			"margin":             "8px 0px 0px 0px",
+			"columns":            cols,
+		})
+	} else {
+		for idx, opt := range req.Options {
+			elements = append(elements, buildGateOptionButton(req, opt, idx, "fill"))
+		}
+	}
+
+	wrappedURL := WrapAppLink(req.WebURL, linkOpts.WebBaseURL, linkOpts.Brand, linkOpts.LinkOpenMode)
+	elements = append(elements, buildCompactFooter(fmt.Sprintf("待确认 · #%s", shortID(req.GateID)), wrappedURL))
 
 	return map[string]any{
 		"schema": "2.0",
 		"config": map[string]any{
 			"update_multi": true,
 			"width_mode":   "default",
+			"summary": map[string]any{
+				"content": "待确认：" + truncatePlain(fallbackTitle(req.Title, "操作确认"), 64),
+			},
 		},
-		"header": header,
 		"body": map[string]any{
 			"direction":        "vertical",
 			"vertical_spacing": compactBodySpacing,
-			"padding":          compactBodyPadding,
+			"padding":          traceBodyPadding,
 			"elements":         elements,
 		},
 	}
 }
 
-// BuildResolvedGateCard locks an interactive Gate card into a green (approved) or grey (rejected) read-only card.
+// BuildResolvedGateCard locks an interactive Gate card into a quiet, readable completed state
+// keeping the grey preview box intact and replacing buttons with a compact status + detail link line.
 func BuildResolvedGateCard(res plugin.GateCardResolution) map[string]any {
+	return BuildResolvedGateCardWithOptions(res, CardLinkOptions{})
+}
+
+// BuildResolvedGateCardWithOptions constructs a resolved Gate card with AppLink wrapping.
+func BuildResolvedGateCardWithOptions(res plugin.GateCardResolution, linkOpts CardLinkOptions) map[string]any {
 	lower := strings.ToLower(res.Option)
 	approved := strings.Contains(lower, "approve") || strings.Contains(lower, "allow") || strings.Contains(lower, "confirm") || strings.Contains(lower, "merge")
-	template := "grey"
-	badge := "已处理"
-	badgeColor := "neutral"
+	statusLabel := "已处理"
 	if approved {
-		template = "green"
-		badge = "已确认"
-		badgeColor = "green"
+		statusLabel = "已确认"
 	} else if strings.Contains(lower, "reject") || strings.Contains(lower, "deny") || strings.Contains(lower, "cancel") {
-		badge = "已拒绝"
-		badgeColor = "red"
+		statusLabel = "已拒绝"
 	}
 
 	elements := make([]map[string]any, 0, 4)
-	if strings.TrimSpace(res.Summary) != "" {
-		elements = append(elements, map[string]any{
-			"tag":       "markdown",
-			"content":   sanitizeCardMarkdown(res.Summary, 2000),
-			"text_size": "notation",
-			"margin":    "0px 0px 4px 0px",
-		})
+	elements = append(elements, map[string]any{
+		"tag":       "markdown",
+		"content":   fmt.Sprintf("**%s**", escapeInlineMD(truncatePlain(fallbackTitle(res.Title, "操作确认"), 64))),
+		"text_size": "normal_v2",
+		"margin":    "0px",
+	})
+	if summary := strings.TrimSpace(res.Summary); summary != "" {
+		rendered := RewriteMarkdownAppLinks(
+			sanitizeCardMarkdown(summary, 2000),
+			linkOpts.WebBaseURL,
+			linkOpts.Brand,
+			linkOpts.LinkOpenMode,
+		)
+		elements = append(elements, buildInsetPreviewBox(rendered))
 	}
-	decisionLine := fmt.Sprintf("<text_tag color='%s'>%s</text_tag>　`%s`", badgeColor, badge, escapeInlineMD(res.Option))
-	if strings.TrimSpace(res.Note) != "" {
-		decisionLine += "\n" + formatFontLines("备注："+res.Note, "grey")
+
+	statusParts := []string{statusLabel}
+	if opt := strings.TrimSpace(res.Option); opt != "" {
+		statusParts = append(statusParts, opt)
+	}
+	if note := strings.TrimSpace(res.Note); note != "" {
+		statusParts = append(statusParts, truncatePlain(note, 60))
+	}
+	if !res.ResolvedAt.IsZero() {
+		statusParts = append(statusParts, res.ResolvedAt.Local().Format("15:04"))
+	}
+	wrappedURL := WrapAppLink(res.WebURL, linkOpts.WebBaseURL, linkOpts.Brand, linkOpts.LinkOpenMode)
+	footerMD := fmt.Sprintf("<font color='grey'>%s</font>", escapeInlineMD(strings.Join(statusParts, " · ")))
+	if wrappedURL != "" {
+		footerMD += fmt.Sprintf("  <font color='grey'>·</font>  [查看详情](%s)", wrappedURL)
 	}
 	elements = append(elements, map[string]any{
 		"tag":       "markdown",
-		"content":   decisionLine,
-		"text_size": "normal_v2",
-		"margin":    "2px 0px 0px 0px",
+		"content":   footerMD,
+		"text_size": "x-small",
+		"margin":    "6px 0px 0px 0px",
 	})
-	elements = append(elements, buildCompactFooter(
-		fmt.Sprintf("Gate #%s · %s", shortID(res.GateID), res.ResolvedAt.Local().Format("15:04:05")),
-		res.WebURL,
-	))
 
 	return map[string]any{
 		"schema": "2.0",
 		"config": map[string]any{
 			"update_multi": true,
 			"width_mode":   "default",
-		},
-		"header": map[string]any{
-			"template": template,
-			"padding":  compactHeaderPadding,
-			"title": map[string]any{
-				"tag":     "plain_text",
-				"content": truncatePlain(fallbackTitle(res.Title, "操作确认"), 48),
+			"summary": map[string]any{
+				"content": fmt.Sprintf("%s：%s", statusLabel, truncatePlain(fallbackTitle(res.Title, "操作确认"), 64)),
 			},
-			"text_tag_list": []map[string]any{textTag(badge, badgeColor)},
 		},
 		"body": map[string]any{
 			"direction":        "vertical",
 			"vertical_spacing": compactBodySpacing,
-			"padding":          compactBodyPadding,
+			"padding":          traceBodyPadding,
 			"elements":         elements,
 		},
+	}
+}
+
+func buildInsetPreviewBox(markdownContent string) map[string]any {
+	return map[string]any{
+		"tag":              "column_set",
+		"flex_mode":        "none",
+		"background_style": "grey",
+		"margin":           "6px 0px 0px 0px",
+		"columns": []map[string]any{{
+			"tag":            "column",
+			"width":          "weighted",
+			"weight":         1,
+			"vertical_align": "top",
+			"padding":        "10px 12px 10px 12px",
+			"elements": []map[string]any{{
+				"tag":        "markdown",
+				"content":    markdownContent,
+				"text_align": "left",
+				"text_size":  "normal_v2",
+				"margin":     "0px",
+			}},
+		}},
+	}
+}
+
+func buildGateOptionButton(req plugin.GateCardRequest, opt plugin.GateOption, idx int, width string) map[string]any {
+	btnType := "default"
+	switch opt.Style {
+	case "primary":
+		btnType = "primary"
+	case "danger":
+		btnType = "danger"
+	}
+	btn := map[string]any{
+		"tag":        "button",
+		"element_id": fmt.Sprintf("gate_opt_%d", idx),
+		"text": map[string]any{
+			"tag":     "plain_text",
+			"content": truncatePlain(opt.Label, 24),
+		},
+		"type":  btnType,
+		"size":  "small",
+		"width": width,
+		"behaviors": []map[string]any{{
+			"type": "callback",
+			"value": map[string]any{
+				"action":    "gate_resolve",
+				"gate_id":   req.GateID,
+				"matter_id": req.MatterID,
+				"option":    opt.ID,
+			},
+		}},
+	}
+	if width == "fill" {
+		margin := "4px 0px 0px 0px"
+		if idx > 0 {
+			margin = "2px 0px 0px 0px"
+		}
+		btn["margin"] = margin
+	}
+	return btn
+}
+
+func gateKindLabel(kind string) string {
+	switch strings.ToLower(strings.TrimSpace(kind)) {
+	case "code_merge":
+		return "代码合并"
+	case "design_confirm":
+		return "方案确认"
+	case "secret_grant":
+		return "密钥授权"
+	case "reply_draft", "external_send":
+		return "待发送回复"
+	case "approval", "human_decision":
+		return "待决策"
+	case "":
+		return ""
+	default:
+		return truncatePlain(kind, 18)
 	}
 }
 
@@ -741,7 +833,7 @@ func buildTurnBodyMarkdown(snap plugin.TurnCardSnapshot) string {
 	return sanitizeCardMarkdown(md, maxCardMarkdownRunes)
 }
 
-func buildTraceFooter(snap plugin.TurnCardSnapshot) map[string]any {
+func buildTraceFooter(snap plugin.TurnCardSnapshot, linkOpts CardLinkOptions) map[string]any {
 	parts := make([]string, 0, 5)
 	if snap.RunID != "" {
 		parts = append(parts, "任务 #"+shortID(snap.RunID))
@@ -756,7 +848,8 @@ func buildTraceFooter(snap plugin.TurnCardSnapshot) map[string]any {
 	if snap.CostUSD > 0 {
 		parts = append(parts, fmt.Sprintf("$%.4f", snap.CostUSD))
 	}
-	return buildCompactFooter(strings.Join(parts, " · "), snap.WebURL)
+	wrappedURL := WrapAppLink(snap.WebURL, linkOpts.WebBaseURL, linkOpts.Brand, linkOpts.LinkOpenMode)
+	return buildCompactFooter(strings.Join(parts, " · "), wrappedURL)
 }
 
 func buildCompactFooter(statusText, webURL string) map[string]any {
@@ -979,14 +1072,6 @@ func normalizeTagColor(color string) string {
 		return "neutral"
 	}
 	return color
-}
-
-func textTag(content, color string) map[string]any {
-	return map[string]any{
-		"tag":   "text_tag",
-		"text":  map[string]any{"tag": "plain_text", "content": content},
-		"color": normalizeTagColor(color),
-	}
 }
 
 // formatFontLines wraps each non-empty line independently in <font color='...'> so Feishu's
