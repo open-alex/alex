@@ -16,7 +16,7 @@ import (
 	"github.com/open-alex/alex/internal/domain"
 )
 
-var validBrainCategories = []string{"knowledge", "adrs", "postmortems", "projects", "skills", "agents", "me", "archive", "synced"}
+var validBrainCategories = []string{"knowledge", "adrs", "postmortems", "projects", "skills", "agents", "masks", "me", "archive", "synced"}
 
 // BrainStore implements domain.BrainStore on top of $ALEX_HOME/hubs/<hub_id>/brain/
 // using os.Root containment, per-tenant physical partitioning, atomic writes, YAML frontmatter,
@@ -107,6 +107,14 @@ func (b *BrainStore) WriteDoc(ctx context.Context, scope domain.AuthScope, doc d
 		}
 		relInTenant = filepath.FromSlash(cleanPath)
 		slug = strings.TrimSuffix(filepath.Base(cleanPath), filepath.Ext(cleanPath))
+	case doc.Category == "masks" && doc.Path != "":
+		cleanPath := filepath.ToSlash(filepath.Clean(strings.TrimPrefix(strings.TrimSpace(doc.Path), "/")))
+		parts := strings.Split(cleanPath, "/")
+		if len(parts) != 3 || parts[0] != "masks" || ValidateSegment(parts[1]) != nil || (parts[2] != "soul.md" && parts[2] != "agents.md") {
+			return domain.BrainDoc{}, fmt.Errorf("invalid mask brain path %q: %w", doc.Path, domain.ErrInvalidInput)
+		}
+		relInTenant = filepath.Join("masks", parts[1], parts[2])
+		slug = strings.TrimSuffix(parts[2], ".md")
 	case doc.Category == "agents" && doc.Path != "":
 		cleanPath := filepath.ToSlash(filepath.Clean(strings.TrimPrefix(strings.TrimSpace(doc.Path), "/")))
 		parts := strings.Split(cleanPath, "/")

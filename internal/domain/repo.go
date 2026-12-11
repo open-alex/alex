@@ -21,7 +21,7 @@ type Repos interface {
 	Repositories() RepositoryRepo
 	Artifacts() ArtifactRepo
 	Routing() ChannelRoutingRepo
-	Agents() AgentProfileRepo
+	Masks() ChannelMaskRepo
 	Capabilities() CapabilityProfileRepo
 	Matters() MatterRepo
 	Runs() StepRunRepo

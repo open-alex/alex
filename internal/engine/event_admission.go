@@ -167,28 +167,16 @@ func (s *Service) routeActionableEventToThread(
 		}
 		targetThreadID = mainThread.ID
 	}
-	var harnessID, preferredNodeID, workdir string
+	var capabilityID string
 	if rule != nil && strings.TrimSpace(rule.AgentID) != "" {
-		if ap, aErr := s.store.Agents().GetAgentProfile(ctx, scope, strings.TrimSpace(rule.AgentID)); aErr == nil && ap.Enabled {
-			harnessID = ap.DefaultHarness
-			preferredNodeID = ap.DefaultNodeID
-			workdir = ap.DefaultWorkdir
+		if m, mErr := s.store.Masks().GetChannelMask(ctx, scope, strings.TrimSpace(rule.AgentID)); mErr == nil && m.Enabled {
+			capabilityID = m.DefaultCapabilityID
 		}
 	}
-	if harnessID == "" {
-		if th, tErr := s.store.Threads().GetThread(ctx, scope, targetThreadID); tErr == nil && th.AgentID != "" {
-			if ap, aErr := s.store.Agents().GetAgentProfile(ctx, scope, th.AgentID); aErr == nil && ap.Enabled {
-				harnessID = ap.DefaultHarness
-			}
-		}
-	}
-	if harnessID == "" {
-		if nodes, nErr := s.store.Nodes().ListNodes(ctx, scope); nErr == nil {
-			for _, n := range nodes {
-				if n.State == domain.NodeStateOnline && len(n.HarnessInstances) > 0 {
-					harnessID = n.HarnessInstances[0]
-					break
-				}
+	if capabilityID == "" {
+		if th, tErr := s.store.Threads().GetThread(ctx, scope, targetThreadID); tErr == nil && th.OriginMaskID != "" {
+			if m, mErr := s.store.Masks().GetChannelMask(ctx, scope, th.OriginMaskID); mErr == nil && m.Enabled {
+				capabilityID = m.DefaultCapabilityID
 			}
 		}
 	}
@@ -199,15 +187,13 @@ func (s *Service) routeActionableEventToThread(
 		strings.TrimSpace(ev.Summary),
 	)
 	if _, err := s.SendThreadTurn(ctx, scope, targetThreadID, SendThreadTurnInput{
-		Prompt:            prompt,
-		HarnessInstanceID: harnessID,
-		PreferredNodeID:   preferredNodeID,
-		Workdir:           workdir,
-		ReadOnly:          true,
-		SourceChannel:     ev.Source,
-		SourceActor:       extractEventSender(ev),
-		SourceMessageID:   "event:" + ev.ID,
-		Origin:            "event_rule",
+		Prompt:          prompt,
+		CapabilityID:    capabilityID,
+		ReadOnly:        true,
+		SourceChannel:   ev.Source,
+		SourceActor:     extractEventSender(ev),
+		SourceMessageID: "event:" + ev.ID,
+		Origin:          "event_rule",
 	}); err != nil {
 		return targetThreadID, err
 	}

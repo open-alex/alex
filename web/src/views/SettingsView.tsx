@@ -17,9 +17,10 @@ import {
 import {
   api,
   type AccessTokenDTO,
-  type AgentProfileDTO,
+  type CapabilityProfileDTO,
   type ChannelFieldSpecDTO,
   type ChannelInstanceDTO,
+  type ChannelMaskDTO,
   type ChannelPluginDTO,
   type ChannelWizardSessionDTO,
   type HubSettingsDTO,
@@ -29,7 +30,9 @@ import {
   type ThreadDTO,
 } from "../api/client";
 import { findSpaceById, getSpaceToneStyle, resolveDefaultSpaceId } from "../lib/spaces";
-import { AgentsPanel, TimersPanel } from "../components/settings/AgentsTimersPanel";
+import { TimersPanel } from "../components/settings/AgentsTimersPanel";
+import { ChannelMasksPanel } from "../components/settings/ChannelMasksPanel";
+import { CapabilitiesPanel } from "../components/settings/CapabilitiesPanel";
 import { OwnerProfilePanel } from "../components/settings/OwnerProfilePanel";
 import { MediaSettingsPanel } from "../components/settings/MediaSettingsPanel";
 import {
@@ -50,10 +53,20 @@ interface SettingsViewProps {
   threads: ThreadDTO[];
   onNotify: (tone: "success" | "error" | "info", message: string) => void;
   onChannelsChanged: (instances: ChannelInstanceDTO[], plugins: ChannelPluginDTO[]) => void;
+  onSpaceUpdated?: (updated: SpaceDTO) => void;
   onSessionInvalidated: () => void;
 }
 
-type SettingsTab = "owner" | "triage" | "media" | "channels" | "agents" | "timers" | "tokens" | "general";
+type SettingsTab =
+  | "owner"
+  | "triage"
+  | "media"
+  | "channels"
+  | "masks"
+  | "capabilities"
+  | "timers"
+  | "tokens"
+  | "general";
 type AddMode = "wizard" | "manual" | "external";
 
 function readInitialTab(): SettingsTab {
@@ -64,7 +77,8 @@ function readInitialTab(): SettingsTab {
       t === "triage" ||
       t === "media" ||
       t === "channels" ||
-      t === "agents" ||
+      t === "masks" ||
+      t === "capabilities" ||
       t === "timers" ||
       t === "tokens" ||
       t === "general"
@@ -130,6 +144,7 @@ export default function SettingsView({
   threads,
   onNotify,
   onChannelsChanged,
+  onSpaceUpdated,
   onSessionInvalidated,
 }: SettingsViewProps) {
   const fallbackSpace = defaultSpaceId || resolveDefaultSpaceId(spaces);
@@ -184,26 +199,41 @@ export default function SettingsView({
   const [selectedPluginId, setSelectedPluginId] = useState("feishu");
   const [addMode, setAddMode] = useState<AddMode>("wizard");
   const [displayName, setDisplayName] = useState("");
-  const [channelAgentId, setChannelAgentId] = useState("");
+  const [channelMaskId, setChannelMaskId] = useState("");
   const [autoEnable, setAutoEnable] = useState(true);
-  const [agents, setAgents] = useState<AgentProfileDTO[]>([]);
-  const [loadingAgents, setLoadingAgents] = useState(false);
+  const [masks, setMasks] = useState<ChannelMaskDTO[]>([]);
+  const [loadingMasks, setLoadingMasks] = useState(false);
+  const [capabilities, setCapabilities] = useState<CapabilityProfileDTO[]>([]);
+  const [loadingCapabilities, setLoadingCapabilities] = useState(false);
 
-  const loadAgents = useCallback(async () => {
-    setLoadingAgents(true);
+  const loadMasks = useCallback(async () => {
+    setLoadingMasks(true);
     try {
-      const list = await api.listAgentProfiles();
-      setAgents(list);
+      const list = await api.listChannelMasks();
+      setMasks(list);
     } catch {
       // keep existing state on transient error
     } finally {
-      setLoadingAgents(false);
+      setLoadingMasks(false);
+    }
+  }, []);
+
+  const loadCapabilities = useCallback(async () => {
+    setLoadingCapabilities(true);
+    try {
+      const list = await api.listCapabilities();
+      setCapabilities(list);
+    } catch {
+      // keep existing state on transient error
+    } finally {
+      setLoadingCapabilities(false);
     }
   }, []);
 
   useEffect(() => {
-    void loadAgents();
-  }, [loadAgents]);
+    void loadMasks();
+    void loadCapabilities();
+  }, [loadMasks, loadCapabilities]);
   const [formConfig, setFormConfig] = useState<Record<string, unknown>>({});
   const [formSecrets, setFormSecrets] = useState<Record<string, string>>({});
   const [savingChannel, setSavingChannel] = useState(false);
@@ -386,7 +416,7 @@ export default function SettingsView({
     setAddMode(plug?.supports_wizard ? "wizard" : "manual");
     const suggestedIndex = instances.filter((i) => i.plugin_id === (plug?.id ?? pluginId)).length + 1;
     setDisplayName("");
-    setChannelAgentId("");
+    setChannelMaskId("");
     setWizardBotName(suggestedIndex === 1 ? "Alex" : `Alex ${suggestedIndex}`);
     setAutoEnable(true);
     setFormConfig(buildDefaults(plug));
@@ -402,7 +432,7 @@ export default function SettingsView({
     setSelectedPluginId(inst.plugin_id);
     setAddMode(inst.mode === "external" ? "external" : "manual");
     setDisplayName(inst.display_name);
-    setChannelAgentId(inst.agent_id ?? "");
+    setChannelMaskId(inst.mask_id ?? "");
     setAutoEnable(inst.enabled);
     setFormConfig({ ...buildDefaults(plug), ...(inst.config ?? {}) });
     setFormSecrets({});
@@ -440,7 +470,7 @@ export default function SettingsView({
       if (editing) {
         const updated = await api.updateChannelInstance(editing.id, {
           display_name: displayName.trim(),
-          agent_id: channelAgentId,
+          mask_id: channelMaskId,
           mode: addMode === "external" ? "external" : "managed",
           enabled: autoEnable,
           config: formConfig,
@@ -451,7 +481,7 @@ export default function SettingsView({
         const res = await api.createChannelInstance({
           plugin_id: selectedPluginId,
           display_name: displayName.trim() || undefined,
-          agent_id: channelAgentId || undefined,
+          mask_id: channelMaskId || undefined,
           mode: addMode === "external" ? "external" : "managed",
           enabled: autoEnable,
           config: formConfig,
@@ -720,21 +750,13 @@ export default function SettingsView({
     () => instances.filter((i) => i.status === "connected").length,
     [instances],
   );
-  const routerAgentCount = useMemo(
-    () => agents.filter((a) => a.role === "router").length,
-    [agents],
-  );
-  const workerAgentCount = useMemo(
-    () => agents.filter((a) => a.role === "worker").length,
-    [agents],
-  );
-  const agentById = useMemo(() => {
-    const map = new Map<string, AgentProfileDTO>();
-    for (const a of agents) {
-      map.set(a.id, a);
+  const maskById = useMemo(() => {
+    const map = new Map<string, ChannelMaskDTO>();
+    for (const m of masks) {
+      map.set(m.id, m);
     }
     return map;
-  }, [agents]);
+  }, [masks]);
 
   const navGroups: Array<{
     title: string;
@@ -767,10 +789,16 @@ export default function SettingsView({
           meta: "STT",
         },
         {
-          id: "agents",
-          label: "Agent 分工体系",
-          dot: agents.length > 0 ? "green" : "muted",
-          meta: `${routerAgentCount}+${workerAgentCount}`,
+          id: "masks",
+          label: "渠道面具",
+          dot: masks.length > 0 ? "green" : "muted",
+          meta: masks.length > 0 ? `${masks.length} 个` : "本体",
+        },
+        {
+          id: "capabilities",
+          label: "能力画像与调度",
+          dot: capabilities.some((c) => c.online_nodes.length > 0) ? "green" : "muted",
+          meta: `${capabilities.filter((c) => c.enabled).length} 项`,
         },
         {
           id: "timers",
@@ -876,7 +904,7 @@ export default function SettingsView({
             <TriageSettingsPanel
               spaces={spaces}
               defaultSpaceId={fallbackSpace}
-              agents={agents}
+              capabilities={capabilities}
               channels={instances}
               threads={threads}
               onNotify={onNotify}
@@ -966,12 +994,11 @@ export default function SettingsView({
                     const space = cfgStr(cfg, "default_space_id") || fallbackSpace;
                     const spaceObj = findSpaceById(spaces, space);
                     const spaceTone = getSpaceToneStyle(spaceObj?.tone);
-                    const harness = cfgStr(cfg, "default_harness") || "default";
                     const showProc = cfgBool(cfg, "show_process", false);
                     const recvUnbound = cfgBool(cfg, "receive_unbound_gates", false);
                     const busy = busyInstanceId === inst.id;
 
-                    const boundAgent = inst.agent_id ? agentById.get(inst.agent_id) : undefined;
+                    const boundMask = inst.mask_id ? maskById.get(inst.mask_id) : undefined;
                     const channelShort = inst.display_name.includes("·")
                       ? inst.display_name.split("·")[0].trim()
                       : inst.display_name;
@@ -1078,11 +1105,10 @@ export default function SettingsView({
                           </span>
                           <span className="text-ink-3">→</span>
                           <span>
-                            由{" "}
+                            佩戴面具{" "}
                             <strong className="font-semibold text-ink">
-                              {boundAgent?.name || inst.agent_id || `默认路由 (${harness})`}
-                            </strong>{" "}
-                            接待
+                              {boundMask?.display_name || inst.mask_id || "Alex 本体（不戴面具）"}
+                            </strong>
                           </span>
                           <span className="text-ink-3">→</span>
                           <span>
@@ -1136,15 +1162,32 @@ export default function SettingsView({
             </div>
           )}
 
-          {tab === "agents" && (
-            <AgentsPanel
+          {tab === "masks" && (
+            <ChannelMasksPanel
+              spaces={spaces}
+              masks={masks}
+              capabilities={capabilities}
+              channels={instances}
+              loading={loadingMasks}
+              onRefresh={loadMasks}
+              onChannelUpdated={(updated) => {
+                const next = instances.map((it) => (it.id === updated.id ? updated : it));
+                setInstances(next);
+                onChannelsChanged(next, plugins);
+              }}
+              onNotify={onNotify}
+            />
+          )}
+
+          {tab === "capabilities" && (
+            <CapabilitiesPanel
               spaces={spaces}
               defaultSpaceId={fallbackSpace}
-              agents={agents}
-              loading={loadingAgents}
+              capabilities={capabilities}
               nodes={nodes}
-              channels={instances}
-              onRefresh={loadAgents}
+              loading={loadingCapabilities}
+              onRefresh={loadCapabilities}
+              onSpaceUpdated={onSpaceUpdated}
               onNotify={onNotify}
             />
           )}
@@ -1568,16 +1611,16 @@ export default function SettingsView({
               </label>
 
               <label className="flex flex-col gap-1 text-[11.5px] text-ink-3">
-                <span>绑定 Agent 档案（可选，提供 soul.md / 节点与目录亲和性）</span>
+                <span>佩戴渠道面具（可选，留空即直接使用 Alex 本体）</span>
                 <select
-                  value={channelAgentId}
-                  onChange={(e) => setChannelAgentId(e.target.value)}
+                  value={channelMaskId}
+                  onChange={(e) => setChannelMaskId(e.target.value)}
                   className="ade-input text-[12.5px]"
                 >
-                  <option value="">不绑定特定档案（使用渠道默认配置）</option>
-                  {agents.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.name} ({a.id} · {a.role})
+                  <option value="">不戴面具（Alex 本体）</option>
+                  {masks.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.display_name} ({m.id} · {m.visibility})
                     </option>
                   ))}
                 </select>

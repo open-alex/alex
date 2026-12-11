@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -65,7 +66,7 @@ func (b *repoBundle) CreateThread(ctx context.Context, scope domain.AuthScope, t
 		Title:         t.Title,
 		TitleLocked:   boolToInt(t.TitleLocked),
 		StatusLine:    t.StatusLine,
-		AgentID:       t.AgentID,
+		OriginMaskID:  t.OriginMaskID,
 		SourceChannel: t.SourceChannel,
 		SourceActor:   t.SourceActor,
 		LastTurnAt:    int64PtrFromTime(t.LastTurnAt),
@@ -143,14 +144,14 @@ func (b *repoBundle) UpdateThread(ctx context.Context, scope domain.AuthScope, t
 	res := b.w.WithContext(ctx).Model(&threadRow{}).
 		Where("tenant_id = ? AND id = ?", scope.TenantID, t.ID).
 		Updates(map[string]any{
-			"kind":         string(t.Kind),
-			"state":        string(t.State),
-			"title":        t.Title,
-			"title_locked": boolToInt(t.TitleLocked),
-			"status_line":  t.StatusLine,
-			"agent_id":     t.AgentID,
-			"last_turn_at": int64PtrFromTime(t.LastTurnAt),
-			"updated_at":   updatedAt.UTC().UnixNano(),
+			"kind":           string(t.Kind),
+			"state":          string(t.State),
+			"title":          t.Title,
+			"title_locked":   boolToInt(t.TitleLocked),
+			"status_line":    t.StatusLine,
+			"origin_mask_id": t.OriginMaskID,
+			"last_turn_at":   int64PtrFromTime(t.LastTurnAt),
+			"updated_at":     updatedAt.UTC().UnixNano(),
 		})
 	if res.Error != nil {
 		return b.store.classifyErr(res.Error)
@@ -361,7 +362,7 @@ func (b *repoBundle) UpsertThreadSession(ctx context.Context, scope domain.AuthS
 	row := threadSessionRow{
 		TenantID:          scope.TenantID,
 		ThreadID:          sess.ThreadID,
-		AgentID:           sess.AgentID,
+		MaskID:            sess.MaskID,
 		NodeID:            sess.NodeID,
 		HarnessInstanceID: sess.HarnessInstanceID,
 		WorkdirKey:        sess.WorkdirKey,
@@ -372,7 +373,7 @@ func (b *repoBundle) UpsertThreadSession(ctx context.Context, scope domain.AuthS
 		Columns: []clause.Column{
 			{Name: "tenant_id"},
 			{Name: "thread_id"},
-			{Name: "agent_id"},
+			{Name: "mask_id"},
 			{Name: "node_id"},
 			{Name: "harness_instance_id"},
 			{Name: "workdir_key"},
@@ -381,15 +382,15 @@ func (b *repoBundle) UpsertThreadSession(ctx context.Context, scope domain.AuthS
 	}).Create(&row).Error)
 }
 
-func (b *repoBundle) GetThreadSession(ctx context.Context, scope domain.AuthScope, threadID, agentID, nodeID, harnessID, workdirKey string) (domain.ThreadSession, bool, error) {
+func (b *repoBundle) GetThreadSession(ctx context.Context, scope domain.AuthScope, threadID, maskID, nodeID, harnessID, workdirKey string) (domain.ThreadSession, bool, error) {
 	scope, err := requireScope(scope)
 	if err != nil {
 		return domain.ThreadSession{}, false, err
 	}
 	var row threadSessionRow
 	err = b.r.WithContext(ctx).Where(
-		"tenant_id = ? AND thread_id = ? AND agent_id = ? AND node_id = ? AND harness_instance_id = ? AND workdir_key = ?",
-		scope.TenantID, threadID, agentID, nodeID, harnessID, workdirKey,
+		"tenant_id = ? AND thread_id = ? AND mask_id = ? AND node_id = ? AND harness_instance_id = ? AND workdir_key = ?",
+		scope.TenantID, threadID, maskID, nodeID, harnessID, workdirKey,
 	).First(&row).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -400,7 +401,7 @@ func (b *repoBundle) GetThreadSession(ctx context.Context, scope domain.AuthScop
 	return domain.ThreadSession{
 		TenantID:          row.TenantID,
 		ThreadID:          row.ThreadID,
-		AgentID:           row.AgentID,
+		MaskID:            row.MaskID,
 		NodeID:            row.NodeID,
 		HarnessInstanceID: row.HarnessInstanceID,
 		WorkdirKey:        row.WorkdirKey,
@@ -409,14 +410,14 @@ func (b *repoBundle) GetThreadSession(ctx context.Context, scope domain.AuthScop
 	}, true, nil
 }
 
-func (b *repoBundle) DeleteThreadSession(ctx context.Context, scope domain.AuthScope, threadID, agentID, nodeID, harnessID, workdirKey string) error {
+func (b *repoBundle) DeleteThreadSession(ctx context.Context, scope domain.AuthScope, threadID, maskID, nodeID, harnessID, workdirKey string) error {
 	scope, err := requireScope(scope)
 	if err != nil {
 		return err
 	}
 	return b.store.classifyErr(b.w.WithContext(ctx).Where(
-		"tenant_id = ? AND thread_id = ? AND agent_id = ? AND node_id = ? AND harness_instance_id = ? AND workdir_key = ?",
-		scope.TenantID, threadID, agentID, nodeID, harnessID, workdirKey,
+		"tenant_id = ? AND thread_id = ? AND mask_id = ? AND node_id = ? AND harness_instance_id = ? AND workdir_key = ?",
+		scope.TenantID, threadID, maskID, nodeID, harnessID, workdirKey,
 	).Delete(&threadSessionRow{}).Error)
 }
 
@@ -769,12 +770,13 @@ func (b *repoBundle) UpsertChannelBinding(ctx context.Context, scope domain.Auth
 		ThreadKey:      binding.ThreadKey,
 		ChatType:       binding.ChatType,
 		ActiveThreadID: binding.ActiveThreadID,
+		MaskIDOverride: strings.TrimSpace(binding.MaskIDOverride),
 		PrefsJSON:      prefsJSON,
 		UpdatedAt:      updatedAt.UTC().UnixNano(),
 	}
 	return b.store.classifyErr(b.w.WithContext(ctx).Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "tenant_id"}, {Name: "channel"}, {Name: "session_key"}},
-		DoUpdates: clause.AssignmentColumns([]string{"chat_id", "thread_key", "chat_type", "active_thread_id", "prefs_json", "updated_at"}),
+		DoUpdates: clause.AssignmentColumns([]string{"chat_id", "thread_key", "chat_type", "active_thread_id", "mask_id_override", "prefs_json", "updated_at"}),
 	}).Create(&row).Error)
 }
 
@@ -934,7 +936,7 @@ func mapThread(row threadRow) domain.Thread {
 		Title:         row.Title,
 		TitleLocked:   row.TitleLocked != 0,
 		StatusLine:    row.StatusLine,
-		AgentID:       row.AgentID,
+		OriginMaskID:  row.OriginMaskID,
 		SourceChannel: row.SourceChannel,
 		SourceActor:   row.SourceActor,
 		LastTurnAt:    timePtrFromInt64Ptr(row.LastTurnAt),
@@ -978,6 +980,7 @@ func mapChannelBinding(row channelBindingRow) (domain.ChannelBinding, error) {
 		ThreadKey:      row.ThreadKey,
 		ChatType:       row.ChatType,
 		ActiveThreadID: row.ActiveThreadID,
+		MaskIDOverride: row.MaskIDOverride,
 		Prefs:          prefs,
 		UpdatedAt:      time.Unix(0, row.UpdatedAt).UTC(),
 	}, nil

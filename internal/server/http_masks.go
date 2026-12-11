@@ -59,105 +59,98 @@ func (a mcpTimerSchedulerAdapter) ListTimers(ctx context.Context, scope domain.A
 	return out, nil
 }
 
-func (s *Server) handleListAgentProfiles(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
-	spaceID := strings.TrimSpace(r.URL.Query().Get("space_id"))
-	items, err := s.engine.ListAgentProfilesWithDocs(r.Context(), scope, spaceID)
+func (s *Server) handleListChannelMasks(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	items, err := s.engine.ListChannelMasksWithDocs(r.Context(), scope)
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	out := make([]openapi.AgentProfileDTO, 0, len(items))
+	out := make([]openapi.ChannelMaskDTO, 0, len(items))
 	for _, it := range items {
-		out = append(out, toAgentProfileDTO(it))
+		out = append(out, toChannelMaskDTO(it))
 	}
 	writeJSON(w, http.StatusOK, out)
 }
 
-func (s *Server) handleCreateAgentProfile(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
-	var req openapi.CreateAgentProfileRequest
+func (s *Server) handleCreateChannelMask(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	var req openapi.CreateChannelMaskRequest
 	if err := readJSON(w, r, &req); err != nil {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	var role domain.AgentRole
-	if req.Role != nil {
-		role = domain.AgentRole(*req.Role)
+	var vis domain.Visibility
+	if req.Visibility != nil {
+		vis = domain.Visibility(*req.Visibility)
 	}
 	var tools []string
 	if req.AllowedTools != nil {
 		tools = *req.AllowedTools
 	}
-	created, err := s.engine.CreateAgentProfile(r.Context(), scope, engine.CreateAgentProfileInput{
-		ID:               req.Id,
-		SpaceID:          optStr(req.SpaceId),
-		Name:             req.Name,
-		Role:             role,
-		Description:      optStr(req.Description),
-		DefaultHarness:   optStr(req.DefaultHarness),
-		DefaultModel:     optStr(req.DefaultModel),
-		DefaultEffort:    optStr(req.DefaultEffort),
-		DefaultNodeID:    optStr(req.DefaultNodeId),
-		DefaultWorkdir:   optStr(req.DefaultWorkdir),
-		DelegateWorkerID: optStr(req.DelegateWorkerId),
-		AllowedTools:     tools,
-		ReadOnlyDefault:  req.ReadonlyDefault != nil && *req.ReadonlyDefault,
-		Enabled:          req.Enabled,
-		SoulMarkdown:     optStr(req.SoulMarkdown),
-		MemoryMarkdown:   optStr(req.MemoryMarkdown),
+	created, err := s.engine.CreateChannelMask(r.Context(), scope, engine.CreateChannelMaskInput{
+		ID:                     req.Id,
+		DisplayName:            req.DisplayName,
+		Description:            optStr(req.Description),
+		Visibility:             vis,
+		ReadOnlyDefault:        req.ReadonlyDefault != nil && *req.ReadonlyDefault,
+		AllowedToolsRestricted: req.AllowedToolsRestricted,
+		AllowedTools:           tools,
+		DefaultSpaceID:         optStr(req.DefaultSpaceId),
+		DefaultCapabilityID:    optStr(req.DefaultCapabilityId),
+		PassRulesToSteps:       req.PassRulesToSteps,
+		Enabled:                req.Enabled,
+		SoulMarkdown:           optStr(req.SoulMarkdown),
+		AgentsMarkdown:         optStr(req.AgentsMarkdown),
 	})
 	if err != nil {
 		writeJSONError(w, statusForDomainErr(err), err.Error())
 		return
 	}
-	writeJSON(w, http.StatusCreated, toAgentProfileDTO(created))
+	writeJSON(w, http.StatusCreated, toChannelMaskDTO(created))
 }
 
-func (s *Server) handleGetAgentProfile(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
-	item, err := s.engine.GetAgentProfileWithDocs(r.Context(), scope, r.PathValue("id"))
+func (s *Server) handleGetChannelMask(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	item, err := s.engine.GetChannelMaskWithDocs(r.Context(), scope, r.PathValue("id"))
 	if err != nil {
 		writeJSONError(w, statusForDomainErr(err), err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, toAgentProfileDTO(item))
+	writeJSON(w, http.StatusOK, toChannelMaskDTO(item))
 }
 
-func (s *Server) handleUpdateAgentProfile(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
-	var req openapi.UpdateAgentProfileRequest
+func (s *Server) handleUpdateChannelMask(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	var req openapi.UpdateChannelMaskRequest
 	if err := readJSON(w, r, &req); err != nil {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	var role *domain.AgentRole
-	if req.Role != nil {
-		v := domain.AgentRole(*req.Role)
-		role = &v
+	var vis *domain.Visibility
+	if req.Visibility != nil {
+		v := domain.Visibility(*req.Visibility)
+		vis = &v
 	}
-	updated, err := s.engine.UpdateAgentProfile(r.Context(), scope, r.PathValue("id"), engine.UpdateAgentProfileInput{
-		SpaceID:          req.SpaceId,
-		Name:             req.Name,
-		Role:             role,
-		Description:      req.Description,
-		DefaultHarness:   req.DefaultHarness,
-		DefaultModel:     req.DefaultModel,
-		DefaultEffort:    req.DefaultEffort,
-		DefaultNodeID:    req.DefaultNodeId,
-		DefaultWorkdir:   req.DefaultWorkdir,
-		DelegateWorkerID: req.DelegateWorkerId,
-		AllowedTools:     req.AllowedTools,
-		ReadOnlyDefault:  req.ReadonlyDefault,
-		Enabled:          req.Enabled,
-		SoulMarkdown:     req.SoulMarkdown,
-		MemoryMarkdown:   req.MemoryMarkdown,
+	updated, err := s.engine.UpdateChannelMask(r.Context(), scope, r.PathValue("id"), engine.UpdateChannelMaskInput{
+		DisplayName:            req.DisplayName,
+		Description:            req.Description,
+		Visibility:             vis,
+		ReadOnlyDefault:        req.ReadonlyDefault,
+		AllowedToolsRestricted: req.AllowedToolsRestricted,
+		AllowedTools:           req.AllowedTools,
+		DefaultSpaceID:         req.DefaultSpaceId,
+		DefaultCapabilityID:    req.DefaultCapabilityId,
+		PassRulesToSteps:       req.PassRulesToSteps,
+		Enabled:                req.Enabled,
+		SoulMarkdown:           req.SoulMarkdown,
+		AgentsMarkdown:         req.AgentsMarkdown,
 	})
 	if err != nil {
 		writeJSONError(w, statusForDomainErr(err), err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, toAgentProfileDTO(updated))
+	writeJSON(w, http.StatusOK, toChannelMaskDTO(updated))
 }
 
-func (s *Server) handleDeleteAgentProfile(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
-	if err := s.engine.DeleteAgentProfile(r.Context(), scope, r.PathValue("id")); err != nil {
+func (s *Server) handleDeleteChannelMask(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	if err := s.engine.DeleteChannelMask(r.Context(), scope, r.PathValue("id")); err != nil {
 		writeJSONError(w, statusForDomainErr(err), err.Error())
 		return
 	}
@@ -230,62 +223,30 @@ func (s *Server) handleCancelScheduledTimer(w http.ResponseWriter, r *http.Reque
 	writeJSON(w, http.StatusOK, map[string]any{"canceled": n})
 }
 
-func toAgentProfileDTO(item engine.AgentProfileWithDocs) openapi.AgentProfileDTO {
-	p := item.Profile
-	soulPath := domain.AgentSoulBrainPath(p.ID)
-	memPath := domain.AgentMemoryBrainPath(p.ID)
-	dto := openapi.AgentProfileDTO{
-		Id:              p.ID,
-		SpaceId:         p.SpaceID,
-		Name:            p.Name,
-		Role:            openapi.AgentProfileDTORole(p.Role),
-		ReadonlyDefault: p.ReadOnlyDefault,
-		Enabled:         p.Enabled,
-		SoulPath:        &soulPath,
-		MemoryPath:      &memPath,
-		CreatedAt:       p.CreatedAt,
-		UpdatedAt:       p.UpdatedAt,
+func toChannelMaskDTO(item engine.ChannelMaskWithDocs) openapi.ChannelMaskDTO {
+	m := item.Mask
+	soulPath := domain.MaskSoulBrainPath(m.ID)
+	agentsPath := domain.MaskAgentsBrainPath(m.ID)
+	tools := domain.NormalizeMaskTools(m.AllowedTools)
+	dto := openapi.ChannelMaskDTO{
+		Id:                     m.ID,
+		DisplayName:            m.DisplayName,
+		Visibility:             openapi.ChannelMaskDTOVisibility(m.Visibility),
+		ReadonlyDefault:        m.ReadOnlyDefault,
+		AllowedToolsRestricted: m.AllowedToolsRestricted,
+		AllowedTools:           tools,
+		PassRulesToSteps:       m.PassRulesToSteps,
+		Enabled:                m.Enabled,
+		SoulPath:               &soulPath,
+		AgentsPath:             &agentsPath,
+		CreatedAt:              m.CreatedAt,
+		UpdatedAt:              m.UpdatedAt,
 	}
-	if p.Description != "" {
-		v := p.Description
-		dto.Description = &v
-	}
-	if p.DefaultHarness != "" {
-		v := p.DefaultHarness
-		dto.DefaultHarness = &v
-	}
-	if p.DefaultModel != "" {
-		v := p.DefaultModel
-		dto.DefaultModel = &v
-	}
-	if p.DefaultEffort != "" {
-		v := p.DefaultEffort
-		dto.DefaultEffort = &v
-	}
-	if p.DefaultNodeID != "" {
-		v := p.DefaultNodeID
-		dto.DefaultNodeId = &v
-	}
-	if p.DefaultWorkdir != "" {
-		v := p.DefaultWorkdir
-		dto.DefaultWorkdir = &v
-	}
-	if p.DelegateWorkerID != "" {
-		v := p.DelegateWorkerID
-		dto.DelegateWorkerId = &v
-	}
-	if len(p.AllowedTools) > 0 {
-		tools := append([]string(nil), p.AllowedTools...)
-		dto.AllowedTools = &tools
-	}
-	if item.SoulMarkdown != "" {
-		v := item.SoulMarkdown
-		dto.SoulMarkdown = &v
-	}
-	if item.MemoryMarkdown != "" {
-		v := item.MemoryMarkdown
-		dto.MemoryMarkdown = &v
-	}
+	dto.Description = strPtrNonEmpty(m.Description)
+	dto.DefaultSpaceId = strPtrNonEmpty(m.DefaultSpaceID)
+	dto.DefaultCapabilityId = strPtrNonEmpty(m.DefaultCapabilityID)
+	dto.SoulMarkdown = strPtrNonEmpty(item.SoulMarkdown)
+	dto.AgentsMarkdown = strPtrNonEmpty(item.AgentsMarkdown)
 	return dto
 }
 
@@ -300,32 +261,32 @@ func toScheduledTimerDTO(v engine.ThreadTimerView) openapi.ScheduledTimerDTO {
 		CreatedAt: v.Timer.CreatedAt,
 	}
 	if v.Payload.MatterID != "" {
-		val := v.Payload.MatterID
-		dto.MatterId = &val
-	}
-	if v.Timer.CancelOnKey != "" {
-		val := v.Timer.CancelOnKey
-		dto.CancelOnKey = &val
+		s := v.Payload.MatterID
+		dto.MatterId = &s
 	}
 	if v.Payload.Reason != "" {
-		val := v.Payload.Reason
-		dto.Reason = &val
+		s := v.Payload.Reason
+		dto.Reason = &s
 	}
 	if v.Payload.CronExpr != "" {
-		val := v.Payload.CronExpr
-		dto.CronExpr = &val
+		s := v.Payload.CronExpr
+		dto.CronExpr = &s
 	}
 	if v.Payload.Timezone != "" {
-		val := v.Payload.Timezone
-		dto.Timezone = &val
+		s := v.Payload.Timezone
+		dto.Timezone = &s
 	}
 	if v.Payload.MaxRuns > 0 {
-		val := v.Payload.MaxRuns
-		dto.MaxRuns = &val
+		n := v.Payload.MaxRuns
+		dto.MaxRuns = &n
 	}
 	if v.Payload.RunCount > 0 {
-		val := v.Payload.RunCount
-		dto.RunCount = &val
+		n := v.Payload.RunCount
+		dto.RunCount = &n
+	}
+	if v.Timer.CancelOnKey != "" {
+		s := v.Timer.CancelOnKey
+		dto.CancelOnKey = &s
 	}
 	return dto
 }

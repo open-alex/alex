@@ -1263,7 +1263,7 @@ export default function ThreadView({
                 steps={detail.steps ?? []}
                 runs={runs}
                 timers={timers}
-                agentLabel={thread.agent_id || undefined}
+                agentLabel={thread.origin_mask_id || undefined}
                 onCancelTimer={handleCancelTimer}
               />
 

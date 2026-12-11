@@ -55,25 +55,23 @@ func TestSendThreadTurnNodeMentionFastPathAndNoCrossHostWorkdir(t *testing.T) {
 		t.Fatalf("UpdateSpace default_node_id: %v", err)
 	}
 
-	if err := st.Agents().CreateAgentProfile(ctx, scope, domain.AgentProfile{
+	if err := st.Masks().CreateChannelMask(ctx, scope, domain.ChannelMask{
 		ID:             "entry-mask",
 		TenantID:       scope.TenantID,
-		SpaceID:        defaultSpace,
-		Name:           "Entry",
-		Role:           domain.AgentRoleRouter,
-		DefaultNodeID:  "alpha-host",
-		DefaultWorkdir: "/opt/alpha-only",
+		DefaultSpaceID: defaultSpace,
+		DisplayName:    "Entry",
+		Visibility:     domain.VisibilityPrivate,
 		Enabled:        true,
 		CreatedAt:      now,
 		UpdatedAt:      now,
 	}); err != nil {
-		t.Fatalf("CreateAgentProfile: %v", err)
+		t.Fatalf("CreateChannelMask: %v", err)
 	}
 
 	th, err := eng.CreateThread(ctx, scope, engine.CreateThreadInput{
-		SpaceID: defaultSpace,
-		Title:   "Cross-host check",
-		AgentID: "entry-mask",
+		SpaceID:      defaultSpace,
+		Title:        "Cross-host check",
+		OriginMaskID: "entry-mask",
 	})
 	if err != nil {
 		t.Fatalf("CreateThread: %v", err)

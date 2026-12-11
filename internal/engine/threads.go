@@ -30,16 +30,16 @@ type CreateThreadInput struct {
 	Title         string
 	TitleLocked   bool
 	TitleUnlocked bool
-	AgentID       string
+	OriginMaskID  string
 	SourceChannel string
 	SourceActor   string
 }
 
-// UpdateThreadInput modifies mutable Thread metadata (rename, agent binding, and archive/unarchive).
+// UpdateThreadInput modifies mutable Thread metadata (rename, origin mask binding, and archive/unarchive).
 type UpdateThreadInput struct {
-	Title   *string
-	AgentID *string
-	State   *domain.ThreadState
+	Title        *string
+	OriginMaskID *string
+	State        *domain.ThreadState
 }
 
 // SendThreadTurnInput executes one user -> assistant dialogue turn inside a Thread.
@@ -102,7 +102,6 @@ type PromoteThreadInput struct {
 	CallerAllowedTools    []string
 	MaxBudgetUSD          float64
 	Fork                  bool
-	WorkerAgentID         string
 	AutoDispatch          bool
 }
 
@@ -119,7 +118,7 @@ type RouteInboundChannelInput struct {
 	RootMessageID   string
 	SpaceID         string
 	P2PMode         string // "dedicated" (default, one persistent thread per bot) | "main"
-	AgentID         string // optional AgentProfile ID bound to this channel instance
+	MaskID          string // optional ChannelMask ID worn by this channel instance (empty = unmasked Alex)
 	DefaultTitle    string
 	SourceActor     string
 }
@@ -187,7 +186,7 @@ func (s *Service) CreateThread(ctx context.Context, scope domain.AuthScope, in C
 		State:         domain.ThreadStateOpen,
 		Title:         title,
 		TitleLocked:   !in.TitleUnlocked && (in.TitleLocked || title != ""),
-		AgentID:       strings.TrimSpace(in.AgentID),
+		OriginMaskID:  strings.TrimSpace(in.OriginMaskID),
 		SourceChannel: strings.TrimSpace(in.SourceChannel),
 		SourceActor:   strings.TrimSpace(in.SourceActor),
 		CreatedAt:     now,
@@ -209,14 +208,14 @@ func (s *Service) UpdateThread(ctx context.Context, scope domain.AuthScope, thre
 		t.Title = strings.TrimSpace(*in.Title)
 		t.TitleLocked = true
 	}
-	if in.AgentID != nil {
-		clean := strings.TrimSpace(*in.AgentID)
+	if in.OriginMaskID != nil {
+		clean := strings.TrimSpace(*in.OriginMaskID)
 		if clean != "" {
-			if _, aErr := s.store.Agents().GetAgentProfile(ctx, scope, clean); aErr != nil {
-				return domain.Thread{}, fmt.Errorf("agent profile %q not found: %w", clean, aErr)
+			if _, mErr := s.store.Masks().GetChannelMask(ctx, scope, clean); mErr != nil {
+				return domain.Thread{}, fmt.Errorf("channel mask %q not found: %w", clean, mErr)
 			}
 		}
-		t.AgentID = clean
+		t.OriginMaskID = clean
 	}
 	if in.State != nil {
 		switch *in.State {
@@ -341,11 +340,9 @@ func (s *Service) SendThreadTurn(ctx context.Context, scope domain.AuthScope, th
 		}
 		in.Attachments = resolvedAtts
 	}
-	if in.HarnessInstanceID == "" {
-		if agentCtx, aErr := s.resolveThreadAgent(ctx, scope, thread.AgentID); aErr == nil && agentCtx != nil && agentCtx.Profile.DefaultHarness != "" {
-			in.HarnessInstanceID = agentCtx.Profile.DefaultHarness
-		} else {
-			in.HarnessInstanceID = "mock"
+	if in.HarnessInstanceID == "" && strings.TrimSpace(in.CapabilityID) == "" && len(in.PreferTags) == 0 {
+		if maskCtx, mErr := s.resolveThreadMask(ctx, scope, thread.OriginMaskID); mErr == nil && maskCtx != nil && maskCtx.Mask.DefaultCapabilityID != "" {
+			in.CapabilityID = maskCtx.Mask.DefaultCapabilityID
 		}
 	}
 	var linkedMatter *domain.Matter
@@ -545,7 +542,7 @@ func (s *Service) dispatchThreadTurnNow(
 	consumedInboxIDs []string,
 	now time.Time,
 ) (domain.Turn, domain.Run, error) {
-	agentCtx, err := s.resolveThreadAgent(ctx, scope, thread.AgentID)
+	maskCtx, err := s.resolveThreadMask(ctx, scope, thread.OriginMaskID)
 	if err != nil {
 		return domain.Turn{}, domain.Run{}, fmt.Errorf("engine.send_turn.resolve_agent: %w", err)
 	}
@@ -572,35 +569,16 @@ func (s *Service) dispatchThreadTurnNow(
 	manualHarnessOverride := in.HarnessInstanceID != "" && in.HarnessInstanceID != "mock"
 	manualModelOverride := strings.TrimSpace(in.Model)
 	manualEffortOverride := strings.TrimSpace(in.ReasoningEffort)
-	candidateDefaultWorkdir := ""
-	candidateDefaultNodeID := ""
-	if agentCtx != nil {
-		p := agentCtx.Profile
-		if !manualHarnessOverride && strings.TrimSpace(in.CapabilityID) == "" && len(in.PreferTags) == 0 && p.DefaultHarness != "" {
-			in.HarnessInstanceID = p.DefaultHarness
+	if maskCtx != nil {
+		m := maskCtx.Mask
+		if !manualHarnessOverride && strings.TrimSpace(in.CapabilityID) == "" && len(in.PreferTags) == 0 && m.DefaultCapabilityID != "" {
+			in.CapabilityID = m.DefaultCapabilityID
 		}
-		if in.Model == "" && p.DefaultModel != "" {
-			in.Model = p.DefaultModel
-		}
-		if in.ReasoningEffort == "" && p.DefaultEffort != "" && !domain.ModelHasEffortSuffix(in.Model) {
-			in.ReasoningEffort = p.DefaultEffort
-		}
-		if len(in.Selector.Requires) == 0 && len(in.Selector.Prefers) == 0 && (len(p.Selector.Requires) > 0 || len(p.Selector.Prefers) > 0) {
-			in.Selector = p.Selector
-		}
-		if !in.ReadOnly && (p.ReadOnlyDefault || (p.Role == domain.AgentRoleRouter && linkedMatter == nil && thread.Kind != domain.ThreadKindMatter)) {
+		if !in.ReadOnly && m.ReadOnlyDefault {
 			in.ReadOnly = true
-		}
-		if in.Workdir == "" && in.RepoDir == "" && len(in.RepoIDs) == 0 && len(thread.RepoIDs) == 0 && p.DefaultWorkdir != "" {
-			candidateDefaultWorkdir = p.DefaultWorkdir
-			candidateDefaultNodeID = strings.TrimSpace(p.DefaultNodeID)
 		}
 	}
 
-	agentDefaultNodeID := ""
-	if agentCtx != nil {
-		agentDefaultNodeID = strings.TrimSpace(agentCtx.Profile.DefaultNodeID)
-	}
 	effectiveProjectID := strings.TrimSpace(in.ProjectID)
 	if effectiveProjectID == "" && linkedMatter != nil {
 		effectiveProjectID = strings.TrimSpace(linkedMatter.ProjectID)
@@ -617,18 +595,17 @@ func (s *Service) dispatchThreadTurnNow(
 		schedHarness = ""
 	}
 	schedRes, topoPlan, jointRes, err := s.scheduleForThread(ctx, scope, thread, linkedMatter, prompt, in.Attachments, topologyScheduleInput{
-		SpaceID:            thread.SpaceID,
-		ProjectID:          effectiveProjectID,
-		RepoIDs:            effectiveRepoIDs,
-		RepoAccessMode:     in.RepoAccessMode,
-		ReadOnly:           in.ReadOnly,
-		HasLegacyRepoDir:   in.RepoDir != "",
-		HarnessInstanceID:  schedHarness,
-		Selector:           in.Selector,
-		ExplicitNodeID:     in.ExplicitNodeID,
-		PreferredNodeID:    in.PreferredNodeID,
-		AgentDefaultNodeID: agentDefaultNodeID,
-		Now:                now,
+		SpaceID:           thread.SpaceID,
+		ProjectID:         effectiveProjectID,
+		RepoIDs:           effectiveRepoIDs,
+		RepoAccessMode:    in.RepoAccessMode,
+		ReadOnly:          in.ReadOnly,
+		HasLegacyRepoDir:  in.RepoDir != "",
+		HarnessInstanceID: schedHarness,
+		Selector:          in.Selector,
+		ExplicitNodeID:    in.ExplicitNodeID,
+		PreferredNodeID:   in.PreferredNodeID,
+		Now:               now,
 	}, JointScheduleIntent{
 		CapabilityID:     strings.TrimSpace(in.CapabilityID),
 		PreferTags:       domain.NormalizeCapabilityTags(in.PreferTags),
@@ -674,14 +651,6 @@ func (s *Service) dispatchThreadTurnNow(
 	} else if in.HarnessInstanceID == "" {
 		in.HarnessInstanceID = "mock"
 	}
-	// Never drag a profile's host-local DefaultWorkdir across a different scheduled Node.
-	if candidateDefaultWorkdir != "" && schedRes.Chosen != nil && (candidateDefaultNodeID == "" || strings.EqualFold(schedRes.Chosen.ID, candidateDefaultNodeID)) {
-		if in.ReadOnly {
-			in.Workdir = candidateDefaultWorkdir
-		} else {
-			in.RepoDir = candidateDefaultWorkdir
-		}
-	}
 	if len(in.Attachments) > 0 && schedRes.Chosen != nil && !nodeSupportsInputAttachments(*schedRes.Chosen) {
 		ver := strings.TrimSpace(schedRes.Chosen.NodeCommit)
 		if len(ver) > 7 {
@@ -702,9 +671,9 @@ func (s *Service) dispatchThreadTurnNow(
 	// AllowedTools such as alex_schedule_wakeup or updated Soul/Policy) so the harness picks up
 	// fresh MCP tool schemas and L0 instructions cleanly.
 	if nativeSessionID == "" && !in.ReadOnly {
-		if sess, ok, sErr := s.store.Threads().GetThreadSession(ctx, scope, thread.ID, thread.AgentID, schedRes.Chosen.ID, in.HarnessInstanceID, workdirKey); sErr == nil && ok {
-			staleForAgent := agentCtx != nil && !agentCtx.Profile.UpdatedAt.IsZero() && sess.UpdatedAt.Before(agentCtx.Profile.UpdatedAt)
-			if !staleForAgent {
+		if sess, ok, sErr := s.store.Threads().GetThreadSession(ctx, scope, thread.ID, thread.OriginMaskID, schedRes.Chosen.ID, in.HarnessInstanceID, workdirKey); sErr == nil && ok {
+			staleForMask := maskCtx != nil && !maskCtx.Mask.UpdatedAt.IsZero() && sess.UpdatedAt.Before(maskCtx.Mask.UpdatedAt)
+			if !staleForMask {
 				nativeSessionID = sess.NativeSessionID
 			}
 		}
@@ -724,13 +693,13 @@ func (s *Service) dispatchThreadTurnNow(
 	}
 
 	var staticL0 string
-	var inlineAgentCtx *AgentProfileWithDocs
+	var inlineMaskCtx *ChannelMaskWithDocs
 	if in.HarnessInstanceID != "mock" {
-		// Real harnesses (claude-code, agy, codex) receive byte-stable L0 context natively via
-		// Harness instruction channels so Prefix Prompt Cache stays warm across turns.
-		staticL0 = s.buildL0StaticContext(ctx, scope, agentCtx)
+		// Real harnesses receive the strictly ordered 3-block L0 context natively (Blocks 1 -> 2 -> 3)
+		// so Prefix Prompt Cache stays warm across turns and shared with spawned child Step runs.
+		staticL0 = s.buildL0StaticContext(ctx, scope, maskCtx, true)
 	} else {
-		inlineAgentCtx = agentCtx
+		inlineMaskCtx = maskCtx
 	}
 
 	var effectivePrompt string
@@ -749,7 +718,7 @@ func (s *Service) dispatchThreadTurnNow(
 		// Native CLI session resumes on the exact (thread, agent, node, harness, workdir) tuple, keeping Prompt Cache warm.
 		effectivePrompt = prompt
 	} else {
-		effectivePrompt, err = s.buildColdStartTurnPrompt(ctx, scope, thread, inlineAgentCtx, linkedPack, prompt)
+		effectivePrompt, err = s.buildColdStartTurnPrompt(ctx, scope, thread, inlineMaskCtx, linkedPack, prompt)
 		if err != nil {
 			return domain.Turn{}, domain.Run{}, fmt.Errorf("engine.send_turn.history: %w", err)
 		}
@@ -1275,7 +1244,7 @@ func (s *Service) buildColdStartTurnPrompt(
 	ctx context.Context,
 	scope domain.AuthScope,
 	thread domain.Thread,
-	inlineAgentCtx *AgentProfileWithDocs,
+	inlineMaskCtx *ChannelMaskWithDocs,
 	linkedPack *domain.ContextPack,
 	prompt string,
 ) (string, error) {
@@ -1284,8 +1253,8 @@ func (s *Service) buildColdStartTurnPrompt(
 		return "", err
 	}
 	effectivePrompt := BuildTurnColdStartPrompt(linkedPack, recent, prompt, defaultTurnHistoryMaxChars)
-	if inlineAgentCtx != nil {
-		if preamble := BuildAgentSystemPreamble(inlineAgentCtx.Profile, inlineAgentCtx.SoulMarkdown, inlineAgentCtx.MemoryMarkdown); preamble != "" {
+	if inlineMaskCtx != nil {
+		if preamble := BuildL0StaticContext(domain.OwnerProfile{}, inlineMaskCtx, true); preamble != "" {
 			effectivePrompt = preamble + "\n\n" + effectivePrompt
 		}
 	}
@@ -1383,13 +1352,13 @@ func (s *Service) handleTurnRunTerminal(ctx context.Context, scope domain.AuthSc
 			}
 		}
 		if !run.ReadOnly && run.ParkedSessionID != "" && run.ThreadID != "" {
-			agentID := ""
+			maskID := ""
 			if th, tErr := s.store.Threads().GetThread(ctx, scope, run.ThreadID); tErr == nil {
-				agentID = th.AgentID
+				maskID = th.OriginMaskID
 			}
 			if err := s.store.Threads().UpsertThreadSession(ctx, scope, domain.ThreadSession{
 				ThreadID:          run.ThreadID,
-				AgentID:           agentID,
+				MaskID:            maskID,
 				NodeID:            run.NodeID,
 				HarnessInstanceID: run.HarnessInstanceID,
 				WorkdirKey:        domain.WorkspaceKey(run.Workdir, run.RepoDir),
@@ -1426,13 +1395,13 @@ func (s *Service) handleTurnRunTerminal(ctx context.Context, scope domain.AuthSc
 		obs.Logger(ctx).Warn("trip harness circuit for turn run failed", "run_id", run.ID, "err", err)
 	}
 	if !run.ReadOnly && run.ParkedSessionID != "" && run.ThreadID != "" {
-		agentID := ""
+		maskID := ""
 		if th, tErr := s.store.Threads().GetThread(ctx, scope, run.ThreadID); tErr == nil {
-			agentID = th.AgentID
+			maskID = th.OriginMaskID
 		}
 		if err := s.store.Threads().UpsertThreadSession(ctx, scope, domain.ThreadSession{
 			ThreadID:          run.ThreadID,
-			AgentID:           agentID,
+			MaskID:            maskID,
 			NodeID:            run.NodeID,
 			HarnessInstanceID: run.HarnessInstanceID,
 			WorkdirKey:        domain.WorkspaceKey(run.Workdir, run.RepoDir),
@@ -1460,10 +1429,10 @@ func (s *Service) evictStaleSessionAndRetryTurn(ctx context.Context, scope domai
 		return false
 	}
 	workdirKey := domain.WorkspaceKey(failedRun.Workdir, failedRun.RepoDir)
-	if dErr := s.store.Threads().DeleteThreadSession(ctx, scope, failedRun.ThreadID, thread.AgentID, failedRun.NodeID, failedRun.HarnessInstanceID, workdirKey); dErr != nil {
+	if dErr := s.store.Threads().DeleteThreadSession(ctx, scope, failedRun.ThreadID, thread.OriginMaskID, failedRun.NodeID, failedRun.HarnessInstanceID, workdirKey); dErr != nil {
 		obs.Logger(ctx).Warn("evict stale thread session failed", "thread_id", failedRun.ThreadID, "session_id", failedRun.ParkedSessionID, "err", dErr)
 	}
-	if thread.AgentID != "" {
+	if thread.OriginMaskID != "" {
 		if dErr := s.store.Threads().DeleteThreadSession(ctx, scope, failedRun.ThreadID, "", failedRun.NodeID, failedRun.HarnessInstanceID, workdirKey); dErr != nil {
 			obs.Logger(ctx).Debug("evict legacy unscoped thread session failed", "thread_id", failedRun.ThreadID, "err", dErr)
 		}
@@ -1477,15 +1446,15 @@ func (s *Service) evictStaleSessionAndRetryTurn(ctx context.Context, scope domai
 			packJSON, _ = json.Marshal(m.ContextPack) //nolint:errcheck // best-effort context attachment during cold-start retry
 		}
 	}
-	agentCtx, _ := s.resolveThreadAgent(ctx, scope, thread.AgentID) //nolint:errcheck // best-effort agent context on cold-start retry
+	maskCtx, _ := s.resolveThreadMask(ctx, scope, thread.OriginMaskID) //nolint:errcheck // best-effort mask context on cold-start retry
 	var staticL0 string
-	var inlineAgentCtx *AgentProfileWithDocs
+	var inlineMaskCtx *ChannelMaskWithDocs
 	if failedRun.HarnessInstanceID != "mock" {
-		staticL0 = s.buildL0StaticContext(ctx, scope, agentCtx)
+		staticL0 = s.buildL0StaticContext(ctx, scope, maskCtx, true)
 	} else {
-		inlineAgentCtx = agentCtx
+		inlineMaskCtx = maskCtx
 	}
-	effectivePrompt, pErr := s.buildColdStartTurnPrompt(ctx, scope, thread, inlineAgentCtx, linkedPack, failedRun.Prompt)
+	effectivePrompt, pErr := s.buildColdStartTurnPrompt(ctx, scope, thread, inlineMaskCtx, linkedPack, failedRun.Prompt)
 	if pErr != nil {
 		effectivePrompt = failedRun.Prompt
 	}
@@ -1605,28 +1574,20 @@ func (s *Service) retryTurnOnFallback(ctx context.Context, scope domain.AuthScop
 	if err != nil {
 		return false
 	}
-	agentCtx, _ := s.resolveThreadAgent(ctx, scope, thread.AgentID) //nolint:errcheck // best-effort agent context on fallback retry
-	var fallbackSelector domain.NodeSelector
-	agentDefaultNode := ""
-	if agentCtx != nil {
-		fallbackSelector = agentCtx.Profile.Selector
-		agentDefaultNode = strings.TrimSpace(agentCtx.Profile.DefaultNodeID)
-	}
+	maskCtx, _ := s.resolveThreadMask(ctx, scope, thread.OriginMaskID) //nolint:errcheck // best-effort mask context on fallback retry
 	var chosenHarness string
 	var chosenNode *domain.Node
 	var chosenPlan topologySchedulePlan
 	for _, candidate := range fallbacks {
 		topoPlan, tErr := s.prepareTopologySchedule(ctx, scope, nodes, topologyScheduleInput{
-			SpaceID:            thread.SpaceID,
-			ProjectID:          thread.ProjectID,
-			RepoIDs:            thread.RepoIDs,
-			ReadOnly:           failedRun.ReadOnly,
-			HasLegacyRepoDir:   failedRun.RepoDir != "",
-			HarnessInstanceID:  candidate,
-			Selector:           fallbackSelector,
-			PreferredNodeID:    failedRun.NodeID,
-			AgentDefaultNodeID: agentDefaultNode,
-			Now:                now,
+			SpaceID:           thread.SpaceID,
+			ProjectID:         thread.ProjectID,
+			RepoIDs:           thread.RepoIDs,
+			ReadOnly:          failedRun.ReadOnly,
+			HasLegacyRepoDir:  failedRun.RepoDir != "",
+			HarnessInstanceID: candidate,
+			PreferredNodeID:   failedRun.NodeID,
+			Now:               now,
 		})
 		if tErr != nil {
 			continue
@@ -1643,13 +1604,13 @@ func (s *Service) retryTurnOnFallback(ctx context.Context, scope domain.AuthScop
 		return false
 	}
 	var staticL0 string
-	var inlineAgentCtx *AgentProfileWithDocs
+	var inlineMaskCtx *ChannelMaskWithDocs
 	if chosenHarness != "mock" {
-		staticL0 = s.buildL0StaticContext(ctx, scope, agentCtx)
+		staticL0 = s.buildL0StaticContext(ctx, scope, maskCtx, true)
 	} else {
-		inlineAgentCtx = agentCtx
+		inlineMaskCtx = maskCtx
 	}
-	effectivePrompt, pErr := s.buildColdStartTurnPrompt(ctx, scope, thread, inlineAgentCtx, linkedPack, failedRun.Prompt)
+	effectivePrompt, pErr := s.buildColdStartTurnPrompt(ctx, scope, thread, inlineMaskCtx, linkedPack, failedRun.Prompt)
 	if pErr != nil {
 		effectivePrompt = failedRun.Prompt
 	}
@@ -1763,18 +1724,11 @@ func (s *Service) PromoteThreadToMatter(ctx context.Context, scope domain.AuthSc
 	if intent == "" {
 		intent = title
 	}
-	// Preserve origin context identity by default instead of hopping onto a fixed static worker.
-	// Explicit WorkerAgentID remains only until C3 removes AgentProfile completely.
-	targetAgentID := src.AgentID
-	if explicit := strings.TrimSpace(in.WorkerAgentID); explicit != "" {
-		if workerCtx, wErr := s.resolveThreadAgent(ctx, scope, explicit); wErr == nil && workerCtx != nil {
-			targetAgentID = workerCtx.Profile.ID
-		}
-	}
-	var srcAgentCtx *AgentProfileWithDocs
-	if src.AgentID != "" {
-		if aCtx, aErr := s.resolveThreadAgent(ctx, scope, src.AgentID); aErr == nil && aCtx != nil {
-			srcAgentCtx = aCtx
+	targetMaskID := src.OriginMaskID
+	var srcMaskCtx *ChannelMaskWithDocs
+	if src.OriginMaskID != "" {
+		if mCtx, mErr := s.resolveThreadMask(ctx, scope, src.OriginMaskID); mErr == nil && mCtx != nil {
+			srcMaskCtx = mCtx
 		}
 	}
 
@@ -1807,7 +1761,7 @@ func (s *Service) PromoteThreadToMatter(ctx context.Context, scope domain.AuthSc
 			Title:         title,
 			TitleLocked:   true,
 			StatusLine:    statusLine,
-			AgentID:       targetAgentID,
+			OriginMaskID:  targetMaskID,
 			SourceChannel: originSourceChannel,
 			SourceActor:   originSourceActor,
 			CreatedAt:     now,
@@ -1818,8 +1772,8 @@ func (s *Service) PromoteThreadToMatter(ctx context.Context, scope domain.AuthSc
 		targetThread.State = domain.ThreadStateOpen
 		targetThread.Title = title
 		targetThread.TitleLocked = true
-		if targetAgentID != "" && targetThread.AgentID == "" {
-			targetThread.AgentID = targetAgentID
+		if targetMaskID != "" && targetThread.OriginMaskID == "" {
+			targetThread.OriginMaskID = targetMaskID
 		}
 		targetThread.UpdatedAt = now
 	}
@@ -1839,10 +1793,11 @@ func (s *Service) PromoteThreadToMatter(ctx context.Context, scope domain.AuthSc
 		CallerRestricted: in.CallerToolsRestricted,
 		CallerTools:      in.CallerAllowedTools,
 	}
-	if srcAgentCtx != nil {
-		attenIn.OriginReadOnly = srcAgentCtx.Profile.ReadOnlyDefault
-		attenIn.OriginRestricted = srcAgentCtx.Profile.AllowedToolsRestricted || len(srcAgentCtx.Profile.AllowedTools) > 0
-		attenIn.OriginTools = srcAgentCtx.Profile.AllowedTools
+	if srcMaskCtx != nil {
+		attenIn.OriginVisibility = srcMaskCtx.Mask.Visibility
+		attenIn.OriginReadOnly = srcMaskCtx.Mask.ReadOnlyDefault
+		attenIn.OriginRestricted = srcMaskCtx.Mask.AllowedToolsRestricted
+		attenIn.OriginTools = srcMaskCtx.Mask.AllowedTools
 	}
 	atten := s.resolveMatterAttenuation(ctx, scope, attenIn)
 	projectID := strings.TrimSpace(in.ProjectID)
@@ -2010,17 +1965,22 @@ func (s *Service) ResolveInboundRoute(ctx context.Context, scope domain.AuthScop
 		}
 	}
 
+	effectiveMaskID := strings.TrimSpace(in.MaskID)
+	if hasBinding && strings.TrimSpace(binding.MaskIDOverride) != "" {
+		effectiveMaskID = strings.TrimSpace(binding.MaskIDOverride)
+	}
 	// 2. Existing active binding (native topic thread, P2P, or group) if still open and non-terminal.
 	if hasBinding {
 		if t, tErr := s.store.Threads().GetThread(ctx, scope, binding.ActiveThreadID); tErr == nil && s.isThreadAcceptingInbound(ctx, scope, t) {
 			allowBackfillMain := t.Kind == domain.ThreadKindMain &&
 				strings.EqualFold(strings.TrimSpace(in.ChatType), "p2p") &&
 				strings.EqualFold(strings.TrimSpace(in.P2PMode), "main")
-			if cleanAgent := strings.TrimSpace(in.AgentID); cleanAgent != "" && t.AgentID == "" && (t.Kind != domain.ThreadKindMain || allowBackfillMain) {
-				t.AgentID = cleanAgent
+			hasOverride := strings.TrimSpace(binding.MaskIDOverride) != ""
+			if effectiveMaskID != "" && (hasOverride && t.OriginMaskID != effectiveMaskID || t.OriginMaskID == "" && (t.Kind != domain.ThreadKindMain || allowBackfillMain)) {
+				t.OriginMaskID = effectiveMaskID
 				t.UpdatedAt = s.now()
 				if uErr := s.store.Threads().UpdateThread(ctx, scope, t); uErr != nil {
-					obs.Logger(ctx).Debug("backfill agent_id on bound thread failed", "thread_id", t.ID, "err", uErr)
+					obs.Logger(ctx).Debug("sync origin_mask_id on bound thread failed", "thread_id", t.ID, "err", uErr)
 				}
 			}
 			matched := "channel_binding"
@@ -2040,7 +2000,7 @@ func (s *Service) ResolveInboundRoute(ctx context.Context, scope domain.AuthScop
 			SpaceID:       spaceID,
 			Title:         "",
 			TitleLocked:   false,
-			AgentID:       strings.TrimSpace(in.AgentID),
+			OriginMaskID:  effectiveMaskID,
 			SourceChannel: channel,
 			SourceActor:   in.SourceActor,
 		})
@@ -2048,11 +2008,11 @@ func (s *Service) ResolveInboundRoute(ctx context.Context, scope domain.AuthScop
 	case in.ChatType == "p2p" && strings.EqualFold(strings.TrimSpace(in.P2PMode), "main"):
 		target, err = s.EnsureMainThread(ctx, scope, spaceID)
 		if err == nil {
-			if cleanAgent := strings.TrimSpace(in.AgentID); cleanAgent != "" && target.AgentID == "" {
-				target.AgentID = cleanAgent
+			if effectiveMaskID != "" && target.OriginMaskID == "" {
+				target.OriginMaskID = effectiveMaskID
 				target.UpdatedAt = s.now()
 				if uErr := s.store.Threads().UpdateThread(ctx, scope, target); uErr != nil {
-					obs.Logger(ctx).Warn("backfill agent_id on space main thread failed", "thread_id", target.ID, "agent_id", cleanAgent, "err", uErr)
+					obs.Logger(ctx).Warn("backfill origin_mask_id on space main thread failed", "thread_id", target.ID, "mask_id", effectiveMaskID, "err", uErr)
 				}
 			}
 		}
@@ -2063,7 +2023,7 @@ func (s *Service) ResolveInboundRoute(ctx context.Context, scope domain.AuthScop
 			SpaceID:       spaceID,
 			Title:         defaultTitle,
 			TitleLocked:   defaultTitle != "",
-			AgentID:       strings.TrimSpace(in.AgentID),
+			OriginMaskID:  effectiveMaskID,
 			SourceChannel: channel,
 			SourceActor:   in.SourceActor,
 		})

@@ -89,7 +89,7 @@ type Thread struct {
 	Title         string
 	TitleLocked   bool
 	StatusLine    string
-	AgentID       string
+	OriginMaskID  string
 	SourceChannel string
 	SourceActor   string
 	LastTurnAt    *time.Time
@@ -121,12 +121,12 @@ type Turn struct {
 }
 
 // ThreadSession stores the parked native CLI/SDK session handle scoped strictly to
-// (tenant, thread, agent, node, harness_instance, workdir_key) so Prompt Cache and multi-turn
-// continuity persist even when switching across multiple Agents or Harnesses on the same Thread.
+// (tenant, thread, mask_id, node, harness_instance, workdir_key) so Prompt Cache and multi-turn
+// continuity persist without ever flipping an outward ChannelMask persona mid-session.
 type ThreadSession struct {
 	TenantID          string
 	ThreadID          string
-	AgentID           string
+	MaskID            string
 	NodeID            string
 	HarnessInstanceID string
 	WorkdirKey        string
@@ -162,6 +162,7 @@ type ChannelBinding struct {
 	ThreadKey      string
 	ChatType       string
 	ActiveThreadID string
+	MaskIDOverride string
 	Prefs          ChannelBindingPrefs
 	UpdatedAt      time.Time
 }

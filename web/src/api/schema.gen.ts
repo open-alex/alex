@@ -1028,36 +1028,36 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/agents": {
+    "/api/v1/masks": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get: operations["listAgentProfiles"];
+        get: operations["listChannelMasks"];
         put?: never;
-        post: operations["createAgentProfile"];
+        post: operations["createChannelMask"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/agents/{id}": {
+    "/api/v1/masks/{id}": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get: operations["getAgentProfile"];
+        get: operations["getChannelMask"];
         put?: never;
         post?: never;
-        delete: operations["deleteAgentProfile"];
+        delete: operations["deleteChannelMask"];
         options?: never;
         head?: never;
-        patch: operations["updateAgentProfile"];
+        patch: operations["updateChannelMask"];
         trace?: never;
     };
     "/api/v1/capabilities": {
@@ -2041,7 +2041,7 @@ export interface components {
             plugin_id: string;
             instance_key: string;
             display_name: string;
-            agent_id?: string;
+            mask_id?: string;
             source_channel: string;
             /** @description Same-origin authenticated URL for the instance's plugin-registered icon asset, if provided. */
             icon_url?: string;
@@ -2070,8 +2070,8 @@ export interface components {
             instance_key?: string;
             /** @description Optional display label; when omitted or blank on managed instances, Hub resolves the bot's own name from the plugin and falls back to plugin_id:instance_key. */
             display_name?: string;
-            /** @description Optional AgentProfile ID bound to this channel instance (persona, role, default node/workdir). */
-            agent_id?: string;
+            /** @description Optional reusable ChannelMask ID worn by this channel instance (empty = unmasked Alex). */
+            mask_id?: string;
             /** @enum {string} */
             mode?: "managed" | "external";
             enabled?: boolean;
@@ -2090,7 +2090,7 @@ export interface components {
         };
         UpdateChannelInstanceRequest: {
             display_name?: string;
-            agent_id?: string;
+            mask_id?: string;
             /** @enum {string} */
             mode?: "managed" | "external";
             enabled?: boolean;
@@ -2613,7 +2613,7 @@ export interface components {
             title: string;
             title_locked: boolean;
             status_line?: string;
-            agent_id?: string;
+            origin_mask_id?: string;
             source_channel: string;
             source_actor?: string;
             matter_id?: string;
@@ -2738,13 +2738,13 @@ export interface components {
             project_id?: string;
             repo_ids?: string[];
             title?: string;
-            agent_id?: string;
+            origin_mask_id?: string;
             source_channel?: string;
             source_actor?: string;
         };
         UpdateThreadRequest: {
             title?: string;
-            agent_id?: string;
+            origin_mask_id?: string;
             /** @enum {string} */
             state?: "open" | "archived";
         };
@@ -2811,7 +2811,7 @@ export interface components {
             space_id?: string;
             /** @enum {string} */
             p2p_mode?: "main" | "dedicated";
-            agent_id?: string;
+            mask_id?: string;
             default_title?: string;
             source_actor?: string;
         };
@@ -2830,7 +2830,7 @@ export interface components {
             space_id?: string;
             /** @enum {string} */
             p2p_mode?: "main" | "dedicated";
-            agent_id?: string;
+            mask_id?: string;
             default_title?: string;
             harness?: string;
             model?: string;
@@ -2854,67 +2854,58 @@ export interface components {
             thread_id: string;
             turn_id?: string;
         };
-        AgentProfileDTO: {
+        ChannelMaskDTO: {
             id: string;
-            space_id: string;
-            name: string;
-            /** @enum {string} */
-            role: "router" | "worker";
+            display_name: string;
             description?: string;
-            default_harness?: string;
-            default_model?: string;
-            default_effort?: string;
-            default_node_id?: string;
-            default_workdir?: string;
-            delegate_worker_id?: string;
-            allowed_tools?: string[];
+            /** @enum {string} */
+            visibility: "private" | "space" | "external_safe";
             readonly_default: boolean;
+            allowed_tools_restricted: boolean;
+            allowed_tools: string[];
+            default_space_id?: string;
+            default_capability_id?: string;
+            pass_rules_to_steps: boolean;
             enabled: boolean;
             soul_path?: string;
-            memory_path?: string;
+            agents_path?: string;
             soul_markdown?: string;
-            memory_markdown?: string;
+            agents_markdown?: string;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
             updated_at: string;
         };
-        CreateAgentProfileRequest: {
+        CreateChannelMaskRequest: {
             id: string;
-            space_id?: string;
-            name: string;
-            /** @enum {string} */
-            role?: "router" | "worker";
+            display_name: string;
             description?: string;
-            default_harness?: string;
-            default_model?: string;
-            default_effort?: string;
-            default_node_id?: string;
-            default_workdir?: string;
-            delegate_worker_id?: string;
-            allowed_tools?: string[];
+            /** @enum {string} */
+            visibility?: "private" | "space" | "external_safe";
             readonly_default?: boolean;
+            allowed_tools_restricted?: boolean;
+            allowed_tools?: string[];
+            default_space_id?: string;
+            default_capability_id?: string;
+            pass_rules_to_steps?: boolean;
             enabled?: boolean;
             soul_markdown?: string;
-            memory_markdown?: string;
+            agents_markdown?: string;
         };
-        UpdateAgentProfileRequest: {
-            space_id?: string;
-            name?: string;
-            /** @enum {string} */
-            role?: "router" | "worker";
+        UpdateChannelMaskRequest: {
+            display_name?: string;
             description?: string;
-            default_harness?: string;
-            default_model?: string;
-            default_effort?: string;
-            default_node_id?: string;
-            default_workdir?: string;
-            delegate_worker_id?: string;
-            allowed_tools?: string[];
+            /** @enum {string} */
+            visibility?: "private" | "space" | "external_safe";
             readonly_default?: boolean;
+            allowed_tools_restricted?: boolean;
+            allowed_tools?: string[];
+            default_space_id?: string;
+            default_capability_id?: string;
+            pass_rules_to_steps?: boolean;
             enabled?: boolean;
             soul_markdown?: string;
-            memory_markdown?: string;
+            agents_markdown?: string;
         };
         ScheduledTimerDTO: {
             id: string;
@@ -3090,7 +3081,7 @@ export interface components {
             action: string;
             target_thread?: string;
             target_space?: string;
-            target_agent_id?: string;
+            target_capability_id?: string;
         };
         TriageSettingsDTO: {
             mode: string;
@@ -5418,29 +5409,27 @@ export interface operations {
             };
         };
     };
-    listAgentProfiles: {
+    listChannelMasks: {
         parameters: {
-            query?: {
-                space_id?: string;
-            };
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Configured AgentProfiles with their Brain-backed soul.md and MEMORY.md */
+            /** @description Reusable ChannelMasks paired with their Brain-backed soul.md and agents.md */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AgentProfileDTO"][];
+                    "application/json": components["schemas"]["ChannelMaskDTO"][];
                 };
             };
         };
     };
-    createAgentProfile: {
+    createChannelMask: {
         parameters: {
             query?: never;
             header?: never;
@@ -5449,22 +5438,22 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CreateAgentProfileRequest"];
+                "application/json": components["schemas"]["CreateChannelMaskRequest"];
             };
         };
         responses: {
-            /** @description Created AgentProfile */
+            /** @description Created ChannelMask */
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AgentProfileDTO"];
+                    "application/json": components["schemas"]["ChannelMaskDTO"];
                 };
             };
         };
     };
-    getAgentProfile: {
+    getChannelMask: {
         parameters: {
             query?: never;
             header?: never;
@@ -5475,18 +5464,18 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description AgentProfile detail */
+            /** @description ChannelMask detail */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AgentProfileDTO"];
+                    "application/json": components["schemas"]["ChannelMaskDTO"];
                 };
             };
         };
     };
-    deleteAgentProfile: {
+    deleteChannelMask: {
         parameters: {
             query?: never;
             header?: never;
@@ -5497,7 +5486,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Deleted AgentProfile */
+            /** @description Deleted ChannelMask */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -5506,7 +5495,7 @@ export interface operations {
             };
         };
     };
-    updateAgentProfile: {
+    updateChannelMask: {
         parameters: {
             query?: never;
             header?: never;
@@ -5517,17 +5506,17 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["UpdateAgentProfileRequest"];
+                "application/json": components["schemas"]["UpdateChannelMaskRequest"];
             };
         };
         responses: {
-            /** @description Updated AgentProfile */
+            /** @description Updated ChannelMask */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AgentProfileDTO"];
+                    "application/json": components["schemas"]["ChannelMaskDTO"];
                 };
             };
         };

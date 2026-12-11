@@ -199,11 +199,11 @@ func (s *Server) handleCreateChannelInstance(w http.ResponseWriter, r *http.Requ
 	if req.DisplayName != nil {
 		rawDisplayName = *req.DisplayName
 	}
-	var rawAgentID string
-	if req.AgentId != nil {
-		rawAgentID = strings.TrimSpace(*req.AgentId)
+	var rawMaskID string
+	if req.MaskId != nil {
+		rawMaskID = strings.TrimSpace(*req.MaskId)
 	}
-	inst, extTok, extCmd, code, err := s.createChannelInstanceCore(r.Context(), scope, req.PluginId, rawKey, rawDisplayName, rawAgentID, mode, enabled, cfgMap, secretMap)
+	inst, extTok, extCmd, code, err := s.createChannelInstanceCore(r.Context(), scope, req.PluginId, rawKey, rawDisplayName, rawMaskID, mode, enabled, cfgMap, secretMap)
 	if err != nil {
 		writeJSONError(w, code, err.Error())
 		return
@@ -223,7 +223,7 @@ func (s *Server) handleCreateChannelInstance(w http.ResponseWriter, r *http.Requ
 func (s *Server) createChannelInstanceCore(
 	ctx context.Context,
 	scope domain.AuthScope,
-	rawPluginID, rawKey, rawDisplayName, rawAgentID string,
+	rawPluginID, rawKey, rawDisplayName, rawMaskID string,
 	mode domain.ChannelMode,
 	enabled bool,
 	cfgMap map[string]any,
@@ -295,7 +295,7 @@ func (s *Server) createChannelInstanceCore(
 		PluginID:    pluginID,
 		InstanceKey: instanceKey,
 		DisplayName: displayName,
-		AgentID:     strings.TrimSpace(rawAgentID),
+		MaskID:      strings.TrimSpace(rawMaskID),
 		Mode:        mode,
 		Enabled:     enabled,
 		ConfigJSON:  cfgBytes,
@@ -355,7 +355,7 @@ func (s *Server) handleUpdateChannelInstance(w http.ResponseWriter, r *http.Requ
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	prevAgentID := strings.TrimSpace(existing.AgentID)
+	prevMaskID := strings.TrimSpace(existing.MaskID)
 	clearDisplayName := false
 	if req.DisplayName != nil {
 		dn := strings.TrimSpace(*req.DisplayName)
@@ -365,8 +365,15 @@ func (s *Server) handleUpdateChannelInstance(w http.ResponseWriter, r *http.Requ
 			existing.DisplayName = dn
 		}
 	}
-	if req.AgentId != nil {
-		existing.AgentID = strings.TrimSpace(*req.AgentId)
+	if req.MaskId != nil {
+		cleanMask := strings.TrimSpace(*req.MaskId)
+		if cleanMask != "" {
+			if _, mErr := s.store.Masks().GetChannelMask(r.Context(), scope, cleanMask); mErr != nil {
+				writeJSONError(w, statusForDomainErr(mErr), "channel mask not found: "+cleanMask)
+				return
+			}
+		}
+		existing.MaskID = cleanMask
 	}
 	if req.Mode != nil {
 		switch *req.Mode {
@@ -430,7 +437,7 @@ func (s *Server) handleUpdateChannelInstance(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	nextP2PMode := normalizedChannelP2PMode(mergedCfg)
-	s.reconcileChannelP2PRoutingOnUpdate(r.Context(), scope, existing, prevAgentID, prevP2PMode, nextP2PMode)
+	s.reconcileChannelP2PRoutingOnUpdate(r.Context(), scope, existing, prevMaskID, prevP2PMode, nextP2PMode)
 	if s.channels != nil {
 		if existing.Mode == domain.ChannelModeManaged && existing.Enabled {
 			if syncErr := s.channels.SyncInstance(r.Context(), existing); syncErr != nil {
@@ -468,11 +475,11 @@ func channelInstanceSourceTag(pluginID, instanceKey string) string {
 	return p + ":" + k
 }
 
-func (s *Server) resolveChannelAgentSpace(ctx context.Context, scope domain.AuthScope, agentID string) string {
-	cleanID := strings.TrimSpace(agentID)
+func (s *Server) resolveChannelMaskSpace(ctx context.Context, scope domain.AuthScope, maskID string) string {
+	cleanID := strings.TrimSpace(maskID)
 	if cleanID != "" {
-		if ag, err := s.store.Agents().GetAgentProfile(ctx, scope, cleanID); err == nil && strings.TrimSpace(ag.SpaceID) != "" {
-			return strings.TrimSpace(ag.SpaceID)
+		if m, err := s.store.Masks().GetChannelMask(ctx, scope, cleanID); err == nil && strings.TrimSpace(m.DefaultSpaceID) != "" {
+			return strings.TrimSpace(m.DefaultSpaceID)
 		}
 	}
 	if s.engine != nil {
@@ -482,20 +489,20 @@ func (s *Server) resolveChannelAgentSpace(ctx context.Context, scope domain.Auth
 }
 
 // reconcileChannelP2PRoutingOnUpdate resets non-threaded P2P channel bindings when an instance's
-// p2p_mode or bound agent space changes so updates take effect on the very next DM without
-// disrupting group chats, topic sub-threads, or historical quote-reply refs. When targeting "main",
-// it also backfills an empty Space main thread agent_id without overwriting an existing assignment.
+// p2p_mode or bound mask default space changes, and syncs dedicated thread origin_mask_id when
+// mask_id switches (thread_sessions stays keyed by mask_id so native CLI sessions never flip
+// persona mid-session).
 func (s *Server) reconcileChannelP2PRoutingOnUpdate(
 	ctx context.Context,
 	scope domain.AuthScope,
 	inst domain.ChannelInstance,
-	prevAgentID, prevP2PMode, nextP2PMode string,
+	prevMaskID, prevP2PMode, nextP2PMode string,
 ) {
-	nextAgentID := strings.TrimSpace(inst.AgentID)
-	prevSpace := s.resolveChannelAgentSpace(ctx, scope, prevAgentID)
-	nextSpace := s.resolveChannelAgentSpace(ctx, scope, nextAgentID)
+	nextMaskID := strings.TrimSpace(inst.MaskID)
+	prevSpace := s.resolveChannelMaskSpace(ctx, scope, prevMaskID)
+	nextSpace := s.resolveChannelMaskSpace(ctx, scope, nextMaskID)
+	tag := channelInstanceSourceTag(inst.PluginID, inst.InstanceKey)
 	if prevP2PMode != nextP2PMode || (prevSpace != nextSpace && nextSpace != "") {
-		tag := channelInstanceSourceTag(inst.PluginID, inst.InstanceKey)
 		bindings, err := s.store.Routing().ListChannelBindingsByChannel(ctx, scope, tag)
 		if err != nil {
 			obs.Logger(ctx).Warn("list channel bindings during p2p_mode update failed", "channel", tag, "err", err)
@@ -509,18 +516,35 @@ func (s *Server) reconcileChannelP2PRoutingOnUpdate(
 				}
 			}
 		}
+	} else if prevMaskID != nextMaskID {
+		if bindings, err := s.store.Routing().ListChannelBindingsByChannel(ctx, scope, tag); err == nil {
+			for _, b := range bindings {
+				if strings.TrimSpace(b.MaskIDOverride) != "" {
+					continue
+				}
+				th, tErr := s.store.Threads().GetThread(ctx, scope, b.ActiveThreadID)
+				if tErr != nil || th.Kind == domain.ThreadKindMain || th.OriginMaskID == nextMaskID {
+					continue
+				}
+				th.OriginMaskID = nextMaskID
+				th.UpdatedAt = time.Now().UTC()
+				if uErr := s.store.Threads().UpdateThread(ctx, scope, th); uErr != nil {
+					obs.Logger(ctx).Warn("sync thread origin_mask_id on mask update failed", "thread_id", th.ID, "mask_id", nextMaskID, "err", uErr)
+				}
+			}
+		}
 	}
-	if nextP2PMode == "main" && nextAgentID != "" && s.engine != nil && nextSpace != "" {
+	if nextP2PMode == "main" && nextMaskID != "" && s.engine != nil && nextSpace != "" {
 		mainTh, err := s.engine.EnsureMainThread(ctx, scope, nextSpace)
 		if err != nil {
 			obs.Logger(ctx).Warn("ensure main thread on p2p_mode update failed", "space_id", nextSpace, "err", err)
 			return
 		}
-		if strings.TrimSpace(mainTh.AgentID) == "" {
-			mainTh.AgentID = nextAgentID
+		if strings.TrimSpace(mainTh.OriginMaskID) == "" {
+			mainTh.OriginMaskID = nextMaskID
 			mainTh.UpdatedAt = time.Now().UTC()
 			if uErr := s.store.Threads().UpdateThread(ctx, scope, mainTh); uErr != nil {
-				obs.Logger(ctx).Warn("backfill main thread agent_id on p2p_mode update failed", "thread_id", mainTh.ID, "agent_id", nextAgentID, "err", uErr)
+				obs.Logger(ctx).Warn("backfill main thread origin_mask_id on p2p_mode update failed", "thread_id", mainTh.ID, "mask_id", nextMaskID, "err", uErr)
 			}
 		}
 	}
@@ -1055,9 +1079,9 @@ func (s *Server) channelInstanceToDTO(inst domain.ChannelInstance, secretIndex m
 		CreatedAt:         inst.CreatedAt,
 		UpdatedAt:         inst.UpdatedAt,
 	}
-	if inst.AgentID != "" {
-		v := inst.AgentID
-		dto.AgentId = &v
+	if inst.MaskID != "" {
+		v := inst.MaskID
+		dto.MaskId = &v
 	}
 	if s.channels != nil {
 		variant := s.channels.InstanceIconVariant(inst.PluginID, cfg)

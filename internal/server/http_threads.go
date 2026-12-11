@@ -58,7 +58,7 @@ func (s *Server) handleCreateThread(w http.ResponseWriter, r *http.Request, scop
 		ProjectID:     optStr(req.ProjectId),
 		RepoIDs:       createRepoIDs,
 		Title:         optStr(req.Title),
-		AgentID:       optStr(req.AgentId),
+		OriginMaskID:  optStr(req.OriginMaskId),
 		SourceChannel: optStr(req.SourceChannel),
 		SourceActor:   optStr(req.SourceActor),
 	})
@@ -193,9 +193,9 @@ func (s *Server) handleUpdateThread(w http.ResponseWriter, r *http.Request, scop
 		st = &v
 	}
 	updated, err := s.engine.UpdateThread(r.Context(), scope, r.PathValue("id"), engine.UpdateThreadInput{
-		Title:   req.Title,
-		AgentID: req.AgentId,
-		State:   st,
+		Title:        req.Title,
+		OriginMaskID: req.OriginMaskId,
+		State:        st,
 	})
 	if err != nil {
 		writeJSONError(w, statusForDomainErr(err), err.Error())
@@ -378,7 +378,7 @@ func (s *Server) handleRouteInboundChannel(w http.ResponseWriter, r *http.Reques
 		RootMessageID:   optStr(req.RootMessageId),
 		SpaceID:         optStr(req.SpaceId),
 		P2PMode:         p2pMode,
-		AgentID:         optStr(req.AgentId),
+		MaskID:          optStr(req.MaskId),
 		DefaultTitle:    optStr(req.DefaultTitle),
 		SourceActor:     optStr(req.SourceActor),
 	})
@@ -550,9 +550,9 @@ func toThreadDTO(t domain.Thread) openapi.ThreadDTO {
 		v := t.SourceActor
 		dto.SourceActor = &v
 	}
-	if t.AgentID != "" {
-		v := t.AgentID
-		dto.AgentId = &v
+	if t.OriginMaskID != "" {
+		v := t.OriginMaskID
+		dto.OriginMaskId = &v
 	}
 	if t.StatusLine != "" {
 		v := t.StatusLine

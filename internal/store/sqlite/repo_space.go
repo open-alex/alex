@@ -404,30 +404,30 @@ func (b *repoBundle) GetSpaceUsageCounts(ctx context.Context, scope domain.AuthS
 		Count(&counts.OpenThreads).Error; err != nil {
 		return counts, b.store.classifyErr(err)
 	}
-	var agentIDs []string
-	if err := b.r.WithContext(ctx).Table("agent_profiles").
-		Where("tenant_id = ? AND space_id = ?", scope.TenantID, cleanID).
-		Pluck("id", &agentIDs).Error; err != nil {
+	var maskIDs []string
+	if err := b.r.WithContext(ctx).Table("channel_masks").
+		Where("tenant_id = ? AND default_space_id = ?", scope.TenantID, cleanID).
+		Pluck("id", &maskIDs).Error; err != nil {
 		return counts, b.store.classifyErr(err)
 	}
-	counts.Agents = int64(len(agentIDs))
-	agentSet := make(map[string]struct{}, len(agentIDs))
-	for _, aid := range agentIDs {
-		agentSet[aid] = struct{}{}
+	counts.Agents = int64(len(maskIDs))
+	maskSet := make(map[string]struct{}, len(maskIDs))
+	for _, mid := range maskIDs {
+		maskSet[mid] = struct{}{}
 	}
 	var channels []struct {
-		AgentID    string `gorm:"column:agent_id"`
+		MaskID     string `gorm:"column:mask_id"`
 		ConfigJSON string `gorm:"column:config_json"`
 	}
 	if err := b.r.WithContext(ctx).Table("channel_instances").
-		Select("agent_id, config_json").
+		Select("mask_id, config_json").
 		Where("tenant_id = ?", scope.TenantID).
 		Find(&channels).Error; err != nil {
 		return counts, b.store.classifyErr(err)
 	}
 	for _, ch := range channels {
-		if ch.AgentID != "" {
-			if _, ok := agentSet[strings.TrimSpace(ch.AgentID)]; ok {
+		if ch.MaskID != "" {
+			if _, ok := maskSet[strings.TrimSpace(ch.MaskID)]; ok {
 				counts.ChannelInstances++
 				continue
 			}
@@ -444,14 +444,8 @@ func (b *repoBundle) GetSpaceUsageCounts(ctx context.Context, scope domain.AuthS
 			counts.ChannelInstances++
 			continue
 		}
-		if aid, ok := cfg["agent_id"].(string); ok && aid != "" {
-			if _, matched := agentSet[strings.TrimSpace(aid)]; matched {
-				counts.ChannelInstances++
-				continue
-			}
-		}
-		if aid, ok := cfg["default_agent_id"].(string); ok && aid != "" {
-			if _, matched := agentSet[strings.TrimSpace(aid)]; matched {
+		if mid, ok := cfg["mask_id"].(string); ok && mid != "" {
+			if _, matched := maskSet[strings.TrimSpace(mid)]; matched {
 				counts.ChannelInstances++
 			}
 		}

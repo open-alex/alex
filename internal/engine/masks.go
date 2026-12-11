@@ -1,0 +1,331 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/obs"
+)
+
+const (
+	maxMaskSoulRunes   = 6000
+	maxMaskAgentsRunes = 6000
+)
+
+// ChannelMaskWithDocs bundles persisted ChannelMask metadata with its Brain-backed
+// soul.md (outward voice/persona) and agents.md (channel operating rules, separate from repo AGENTS.md).
+type ChannelMaskWithDocs struct {
+	Mask           domain.ChannelMask
+	SoulMarkdown   string
+	AgentsMarkdown string
+}
+
+// CreateChannelMaskInput configures creating a reusable ChannelMask and its Brain docs.
+type CreateChannelMaskInput struct {
+	ID                     string
+	DisplayName            string
+	Description            string
+	Visibility             domain.Visibility
+	ReadOnlyDefault        bool
+	AllowedToolsRestricted *bool
+	AllowedTools           []string
+	DefaultSpaceID         string
+	DefaultCapabilityID    string
+	PassRulesToSteps       *bool
+	Enabled                *bool
+	SoulMarkdown           string
+	AgentsMarkdown         string
+}
+
+// UpdateChannelMaskInput applies mutable updates to a ChannelMask and its optional Brain docs.
+type UpdateChannelMaskInput struct {
+	DisplayName            *string
+	Description            *string
+	Visibility             *domain.Visibility
+	ReadOnlyDefault        *bool
+	AllowedToolsRestricted *bool
+	AllowedTools           *[]string
+	DefaultSpaceID         *string
+	DefaultCapabilityID    *string
+	PassRulesToSteps       *bool
+	Enabled                *bool
+	SoulMarkdown           *string
+	AgentsMarkdown         *string
+}
+
+// CreateChannelMask validates and persists a reusable ChannelMask plus optional soul.md and agents.md.
+func (s *Service) CreateChannelMask(ctx context.Context, scope domain.AuthScope, in CreateChannelMaskInput) (ChannelMaskWithDocs, error) {
+	if err := domain.ValidateMaskID(in.ID); err != nil {
+		return ChannelMaskWithDocs{}, err
+	}
+	vis := in.Visibility
+	if vis == "" {
+		vis = domain.VisibilityPrivate
+	}
+	if err := domain.ValidateMaskVisibility(vis); err != nil {
+		return ChannelMaskWithDocs{}, err
+	}
+	tools := domain.NormalizeMaskTools(in.AllowedTools)
+	restricted := len(tools) > 0
+	if in.AllowedToolsRestricted != nil {
+		restricted = *in.AllowedToolsRestricted
+	}
+	passRules := true
+	if in.PassRulesToSteps != nil {
+		passRules = *in.PassRulesToSteps
+	}
+	enabled := true
+	if in.Enabled != nil {
+		enabled = *in.Enabled
+	}
+	now := s.now()
+	mask := domain.ChannelMask{
+		ID:                     strings.TrimSpace(in.ID),
+		TenantID:               scope.TenantID,
+		OwnerUserID:            scope.UserID,
+		DisplayName:            strings.TrimSpace(in.DisplayName),
+		Description:            strings.TrimSpace(in.Description),
+		Visibility:             vis,
+		ReadOnlyDefault:        in.ReadOnlyDefault,
+		AllowedToolsRestricted: restricted,
+		AllowedTools:           tools,
+		DefaultSpaceID:         strings.TrimSpace(in.DefaultSpaceID),
+		DefaultCapabilityID:    strings.TrimSpace(in.DefaultCapabilityID),
+		PassRulesToSteps:       passRules,
+		Enabled:                enabled,
+		CreatedAt:              now,
+		UpdatedAt:              now,
+	}
+	if err := s.store.Masks().CreateChannelMask(ctx, scope, mask); err != nil {
+		return ChannelMaskWithDocs{}, fmt.Errorf("engine.create_mask(%s): %w", mask.ID, err)
+	}
+	docSpace := mask.DefaultSpaceID
+	if docSpace == "" {
+		docSpace = s.ResolveDefaultSpaceID(ctx, scope)
+	}
+	if err := s.writeMaskBrainDoc(ctx, scope, docSpace, domain.MaskSoulBrainPath(mask.ID), mask.DisplayName+" Soul", in.SoulMarkdown); err != nil {
+		return ChannelMaskWithDocs{}, err
+	}
+	if err := s.writeMaskBrainDoc(ctx, scope, docSpace, domain.MaskAgentsBrainPath(mask.ID), mask.DisplayName+" Channel Rules", in.AgentsMarkdown); err != nil {
+		return ChannelMaskWithDocs{}, err
+	}
+	return s.GetChannelMaskWithDocs(ctx, scope, mask.ID)
+}
+
+// GetChannelMaskWithDocs loads one ChannelMask paired with its soul.md and agents.md contents.
+func (s *Service) GetChannelMaskWithDocs(ctx context.Context, scope domain.AuthScope, id string) (ChannelMaskWithDocs, error) {
+	mask, err := s.store.Masks().GetChannelMask(ctx, scope, id)
+	if err != nil {
+		return ChannelMaskWithDocs{}, err
+	}
+	return ChannelMaskWithDocs{
+		Mask:           mask,
+		SoulMarkdown:   s.readMaskBrainDoc(ctx, scope, domain.MaskSoulBrainPath(mask.ID)),
+		AgentsMarkdown: s.readMaskBrainDoc(ctx, scope, domain.MaskAgentsBrainPath(mask.ID)),
+	}, nil
+}
+
+// ListChannelMasksWithDocs returns all ChannelMasks paired with their Brain-backed soul.md and agents.md.
+func (s *Service) ListChannelMasksWithDocs(ctx context.Context, scope domain.AuthScope) ([]ChannelMaskWithDocs, error) {
+	masks, err := s.store.Masks().ListChannelMasks(ctx, scope)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ChannelMaskWithDocs, 0, len(masks))
+	for _, m := range masks {
+		out = append(out, ChannelMaskWithDocs{
+			Mask:           m,
+			SoulMarkdown:   s.readMaskBrainDoc(ctx, scope, domain.MaskSoulBrainPath(m.ID)),
+			AgentsMarkdown: s.readMaskBrainDoc(ctx, scope, domain.MaskAgentsBrainPath(m.ID)),
+		})
+	}
+	return out, nil
+}
+
+// UpdateChannelMask patches mutable ChannelMask metadata and optional soul.md / agents.md docs.
+func (s *Service) UpdateChannelMask(ctx context.Context, scope domain.AuthScope, id string, in UpdateChannelMaskInput) (ChannelMaskWithDocs, error) {
+	cur, err := s.store.Masks().GetChannelMask(ctx, scope, id)
+	if err != nil {
+		return ChannelMaskWithDocs{}, err
+	}
+	if in.DisplayName != nil {
+		cur.DisplayName = strings.TrimSpace(*in.DisplayName)
+	}
+	if in.Description != nil {
+		cur.Description = strings.TrimSpace(*in.Description)
+	}
+	if in.Visibility != nil {
+		if err := domain.ValidateMaskVisibility(*in.Visibility); err != nil {
+			return ChannelMaskWithDocs{}, err
+		}
+		cur.Visibility = *in.Visibility
+	}
+	if in.ReadOnlyDefault != nil {
+		cur.ReadOnlyDefault = *in.ReadOnlyDefault
+	}
+	if in.AllowedTools != nil {
+		cur.AllowedTools = domain.NormalizeMaskTools(*in.AllowedTools)
+		if in.AllowedToolsRestricted == nil {
+			cur.AllowedToolsRestricted = len(cur.AllowedTools) > 0
+		}
+	}
+	if in.AllowedToolsRestricted != nil {
+		cur.AllowedToolsRestricted = *in.AllowedToolsRestricted
+	}
+	if in.DefaultSpaceID != nil {
+		cur.DefaultSpaceID = strings.TrimSpace(*in.DefaultSpaceID)
+	}
+	if in.DefaultCapabilityID != nil {
+		cur.DefaultCapabilityID = strings.TrimSpace(*in.DefaultCapabilityID)
+	}
+	if in.PassRulesToSteps != nil {
+		cur.PassRulesToSteps = *in.PassRulesToSteps
+	}
+	if in.Enabled != nil {
+		cur.Enabled = *in.Enabled
+	}
+	cur.UpdatedAt = s.now()
+	if err := s.store.Masks().UpdateChannelMask(ctx, scope, cur); err != nil {
+		return ChannelMaskWithDocs{}, fmt.Errorf("engine.update_mask(%s): %w", id, err)
+	}
+	docSpace := cur.DefaultSpaceID
+	if docSpace == "" {
+		docSpace = s.ResolveDefaultSpaceID(ctx, scope)
+	}
+	if in.SoulMarkdown != nil {
+		if err := s.writeMaskBrainDoc(ctx, scope, docSpace, domain.MaskSoulBrainPath(cur.ID), cur.DisplayName+" Soul", *in.SoulMarkdown); err != nil {
+			return ChannelMaskWithDocs{}, err
+		}
+	}
+	if in.AgentsMarkdown != nil {
+		if err := s.writeMaskBrainDoc(ctx, scope, docSpace, domain.MaskAgentsBrainPath(cur.ID), cur.DisplayName+" Channel Rules", *in.AgentsMarkdown); err != nil {
+			return ChannelMaskWithDocs{}, err
+		}
+	}
+	return s.GetChannelMaskWithDocs(ctx, scope, cur.ID)
+}
+
+// DeleteChannelMask removes a ChannelMask definition (detaching channel instances back to unmasked Alex).
+func (s *Service) DeleteChannelMask(ctx context.Context, scope domain.AuthScope, id string) error {
+	return s.store.Masks().DeleteChannelMask(ctx, scope, id)
+}
+
+func (s *Service) resolveThreadMask(ctx context.Context, scope domain.AuthScope, maskID string) (*ChannelMaskWithDocs, error) {
+	clean := strings.TrimSpace(maskID)
+	if clean == "" {
+		return nil, nil
+	}
+	withDocs, err := s.GetChannelMaskWithDocs(ctx, scope, clean)
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	if !withDocs.Mask.Enabled {
+		return nil, nil
+	}
+	return &withDocs, nil
+}
+
+func (s *Service) writeMaskBrainDoc(ctx context.Context, scope domain.AuthScope, spaceID, relPath, title, body string) error {
+	if s.brain == nil || strings.TrimSpace(body) == "" {
+		return nil
+	}
+	_, err := s.brain.WriteDoc(ctx, scope, domain.BrainDoc{
+		Path:       relPath,
+		SpaceID:    spaceID,
+		Category:   "masks",
+		Visibility: domain.VisibilityPrivate,
+		Title:      title,
+		Body:       body,
+	})
+	if err != nil {
+		return fmt.Errorf("engine.write_mask_brain(%s): %w", relPath, err)
+	}
+	return nil
+}
+
+func (s *Service) readMaskBrainDoc(ctx context.Context, scope domain.AuthScope, relPath string) string {
+	if s.brain == nil {
+		return ""
+	}
+	doc, err := s.brain.ReadDoc(ctx, scope, relPath, domain.VisibilityPrivate)
+	if err != nil {
+		if !errors.Is(err, domain.ErrNotFound) {
+			obs.Logger(ctx).Debug("read mask brain doc failed", "path", relPath, "err", err)
+		}
+		return ""
+	}
+	return strings.TrimSpace(doc.Body)
+}
+
+// BuildAlexCorePolicyMarkdown returns the strictly static, byte-identical core runtime policy for Alex
+// (Block 1). Never embeds live node counts, slot utilization, circuit state, or timestamps.
+func BuildAlexCorePolicyMarkdown() string {
+	return strings.Join([]string{
+		"## Alex Core Operating Policy",
+		"You are Alex, the single unified intelligent assistant. Channel masks only govern outward voice and hard boundary rules for the active channel — your underlying subject and reasoning remain unified.",
+		"- Answer concise questions and status lookups directly without creating unnecessary background work.",
+		"- To inspect enabled Harness+Model capability profiles (tags, when_to_use, live online/cooling nodes) and workspace default_node_id on demand, call `alex_list_capabilities` (or `alex_list_nodes` for raw slot/version health) instead of shelling out.",
+		"- To decompose cross-node, multi-stage, heterogeneous, or long-running tasks, call `alex_open_matter` and `alex_plan_steps` using `capability_id` or `prefer_tags` (plus optional `preferred_node_id`, `node_requires`, `node_prefers`, `repo_ids`, and `readonly`). Keep small intra-node subtasks inside your harness's native subagents.",
+		"- When waiting on async external events or periodic checks, call `alex_schedule_wakeup` instead of polling or leaving the owner to poll.",
+		"- When applying a verified code fix inside an isolated repository worktree, commit your changes on the worktree branch (and open a PR when appropriate) unless a draft or dry-run was requested.",
+		"- When a reply naturally splits into separate chat messages (e.g. concise context before an approval card), call `alex_post_update` and avoid repeating that exact text in your final reply.",
+		"- To inspect or manage Space projects, directories/repositories, node path probes, or redacted DM channel routing (when permitted by the active boundary), use the `alex_*` Space admin MCP tools directly.",
+	}, "\n")
+}
+
+// BuildMaskRulesBlock renders Block 2 (channel operating rules + deterministically sorted tool scope)
+// shared byte-identically between a conversation Turn Run and its spawned background Step Runs.
+func BuildMaskRulesBlock(maskCtx *ChannelMaskWithDocs) string {
+	if maskCtx == nil {
+		return ""
+	}
+	var parts []string
+	if clean := strings.TrimSpace(maskCtx.AgentsMarkdown); clean != "" {
+		parts = append(parts, truncateRunes(clean, maxMaskAgentsRunes))
+	}
+	if maskCtx.Mask.AllowedToolsRestricted {
+		tools := domain.NormalizeMaskTools(maskCtx.Mask.AllowedTools)
+		if len(tools) == 0 {
+			parts = append(parts, "Allowed MCP tools for this channel boundary: none (restricted).")
+		} else {
+			parts = append(parts, "Allowed MCP tools for this channel boundary: "+strings.Join(tools, ", "))
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return strings.Join(parts, "\n\n")
+}
+
+// BuildStaticL0Markdown assembles the strictly ordered 3-block Prefix-Cache-aligned L0 context:
+//  1. Block 1: Alex Base L0 (owner kernel + core operating policy) — identical across all masks and steps.
+//  2. Block 2: Channel operating rules (mask/<id>/agents.md) — shared prefix between Turn and child Step runs.
+//  3. Block 3: Channel outward persona/voice (mask/<id>/soul.md) — appended strictly LAST and omitted on child Step runs.
+func BuildStaticL0Markdown(baseL0, maskRulesMD, maskSoulMD, maskDisplayName string, includeSoul bool) string {
+	sections := make([]string, 0, 3)
+	if cleanBase := strings.TrimSpace(baseL0); cleanBase != "" {
+		sections = append(sections, cleanBase)
+	}
+	if cleanRules := strings.TrimSpace(maskRulesMD); cleanRules != "" {
+		sections = append(sections, "## Channel Operating Rules\n"+cleanRules)
+	}
+	if includeSoul {
+		if cleanSoul := strings.TrimSpace(maskSoulMD); cleanSoul != "" {
+			label := strings.TrimSpace(maskDisplayName)
+			if label == "" {
+				label = "Channel Mask"
+			}
+			sections = append(sections, "## Channel Persona Mask: "+label+"\n"+truncateRunes(cleanSoul, maxMaskSoulRunes))
+		}
+	}
+	if len(sections) == 0 {
+		return ""
+	}
+	return "# Alex Runtime Static Context (L0)\n\n" + strings.Join(sections, "\n\n")
+}

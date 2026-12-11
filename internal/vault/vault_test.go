@@ -236,7 +236,7 @@ func TestRunAccessTokenPersistsCapabilityAcrossRestartAndRevokesByRunID(t *testi
 		TurnID:                 "turn-1",
 		MatterID:               "m-1",
 		SpaceID:                "work",
-		AgentID:                "work-coder",
+		MaskID:                 "work-mask",
 		Visibility:             domain.VisibilitySpace,
 		AllowedToolsRestricted: true,
 		AllowedTools:           []string{"alex_context_search"},

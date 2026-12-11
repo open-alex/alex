@@ -89,7 +89,7 @@ func (s *Server) handleMCPAuthed(w http.ResponseWriter, r *http.Request) {
 				MatterID:               rec.RunCapability.MatterID,
 				RunID:                  rec.RunCapability.RunID,
 				SpaceID:                rec.RunCapability.SpaceID,
-				AgentID:                rec.RunCapability.AgentID,
+				MaskID:                 rec.RunCapability.MaskID,
 				ReadOnly:               runReadOnly,
 				AllowedToolsRestricted: rec.RunCapability.AllowedToolsRestricted,
 				AllowedTools:           rec.RunCapability.AllowedTools,

@@ -359,7 +359,7 @@ func (h *builtInChannelHost) SyncInstance(ctx context.Context, inst domain.Chann
 	rt, err := plugin.NewRuntime(hubClient, chPlugin, plugin.RuntimeConfig{
 		InstanceKey:         inst.InstanceKey,
 		DisplayName:         inst.DisplayName,
-		AgentID:             inst.AgentID,
+		MaskID:              inst.MaskID,
 		DefaultSpaceID:      cfgString(rawCfg, "default_space_id"),
 		DefaultHarness:      cfgString(rawCfg, "default_harness"),
 		DefaultModel:        cfgString(rawCfg, "default_model"),

@@ -30,7 +30,7 @@ func (f *fakeSupervisorStore) Projects() domain.ProjectRepo               { retu
 func (f *fakeSupervisorStore) Repositories() domain.RepositoryRepo        { return nil }
 func (f *fakeSupervisorStore) Artifacts() domain.ArtifactRepo             { return nil }
 func (f *fakeSupervisorStore) Routing() domain.ChannelRoutingRepo         { return nil }
-func (f *fakeSupervisorStore) Agents() domain.AgentProfileRepo            { return nil }
+func (f *fakeSupervisorStore) Masks() domain.ChannelMaskRepo              { return nil }
 func (f *fakeSupervisorStore) Capabilities() domain.CapabilityProfileRepo { return nil }
 func (f *fakeSupervisorStore) Matters() domain.MatterRepo                 { return nil }
 func (f *fakeSupervisorStore) Runs() domain.StepRunRepo                   { return f }

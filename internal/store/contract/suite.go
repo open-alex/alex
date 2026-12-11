@@ -696,7 +696,7 @@ func RunStoreContractSuite(t *testing.T, newStore Factory) {
 		// Upsert, fetch, and delete thread native session.
 		if err := st.Threads().UpsertThreadSession(ctx, scope, domain.ThreadSession{
 			ThreadID:          th.ID,
-			AgentID:           "agent-a",
+			MaskID:            "mask-a",
 			NodeID:            "node-1",
 			HarnessInstanceID: "agy",
 			WorkdirKey:        "dir:/tmp/work",
@@ -705,13 +705,13 @@ func RunStoreContractSuite(t *testing.T, newStore Factory) {
 		}); err != nil {
 			t.Fatalf("UpsertThreadSession: %v", err)
 		}
-		if sess, ok, err := st.Threads().GetThreadSession(ctx, scope, th.ID, "agent-a", "node-1", "agy", "dir:/tmp/work"); err != nil || !ok || sess.NativeSessionID != "sess-contract-1" {
+		if sess, ok, err := st.Threads().GetThreadSession(ctx, scope, th.ID, "mask-a", "node-1", "agy", "dir:/tmp/work"); err != nil || !ok || sess.NativeSessionID != "sess-contract-1" {
 			t.Fatalf("GetThreadSession expected sess-contract-1, got ok=%v sess=%+v err=%v", ok, sess, err)
 		}
-		if err := st.Threads().DeleteThreadSession(ctx, scope, th.ID, "agent-a", "node-1", "agy", "dir:/tmp/work"); err != nil {
+		if err := st.Threads().DeleteThreadSession(ctx, scope, th.ID, "mask-a", "node-1", "agy", "dir:/tmp/work"); err != nil {
 			t.Fatalf("DeleteThreadSession: %v", err)
 		}
-		if _, ok, err := st.Threads().GetThreadSession(ctx, scope, th.ID, "agent-a", "node-1", "agy", "dir:/tmp/work"); err != nil || ok {
+		if _, ok, err := st.Threads().GetThreadSession(ctx, scope, th.ID, "mask-a", "node-1", "agy", "dir:/tmp/work"); err != nil || ok {
 			t.Fatalf("expected session deleted, got ok=%v err=%v", ok, err)
 		}
 
@@ -756,41 +756,41 @@ func RunStoreContractSuite(t *testing.T, newStore Factory) {
 		}
 	})
 
-	t.Run("agent_profiles_and_timer_listing", func(t *testing.T) {
+	t.Run("channel_masks_and_timer_listing", func(t *testing.T) {
 		ctx := context.Background()
 		st := newStore(t)
 		scope := domain.DefaultAuthScope()
 		now := time.Now().UTC()
 
-		ap := domain.AgentProfile{
-			ID:              "personal-router",
-			SpaceID:         "personal",
-			Name:            "Alex 主助理",
-			Role:            domain.AgentRoleRouter,
-			Description:     "轻路由入口",
-			DefaultHarness:  "agy",
-			DefaultNodeID:   "local-workstation",
-			DefaultWorkdir:  "/tmp/workspace",
-			AllowedTools:    []string{"alex_open_matter", "alex_schedule_wakeup"},
-			ReadOnlyDefault: true,
-			Enabled:         true,
-			CreatedAt:       now,
-			UpdatedAt:       now,
+		mask := domain.ChannelMask{
+			ID:                     "oncall-duty",
+			DisplayName:            "Oncall Assistant",
+			Description:            "External group triage mask",
+			Visibility:             domain.VisibilitySpace,
+			ReadOnlyDefault:        true,
+			AllowedToolsRestricted: true,
+			AllowedTools:           []string{"alex_schedule_wakeup", "alex_open_matter"},
+			DefaultSpaceID:         "default",
+			DefaultCapabilityID:    "general-multimodal",
+			PassRulesToSteps:       true,
+			Enabled:                true,
+			CreatedAt:              now,
+			UpdatedAt:              now,
 		}
-		if err := st.Agents().CreateAgentProfile(ctx, scope, ap); err != nil {
-			t.Fatalf("CreateAgentProfile: %v", err)
+		if err := st.Masks().CreateChannelMask(ctx, scope, mask); err != nil {
+			t.Fatalf("CreateChannelMask: %v", err)
 		}
-		got, err := st.Agents().GetAgentProfile(ctx, scope, "personal-router")
-		if err != nil || got.Role != domain.AgentRoleRouter || got.DefaultNodeID != "local-workstation" || len(got.AllowedTools) != 2 {
-			t.Fatalf("GetAgentProfile got %+v err=%v", got, err)
+		got, err := st.Masks().GetChannelMask(ctx, scope, "oncall-duty")
+		if err != nil || got.Visibility != domain.VisibilitySpace || !got.PassRulesToSteps || len(got.AllowedTools) != 2 || got.AllowedTools[0] != "alex_open_matter" {
+			t.Fatalf("GetChannelMask got %+v err=%v", got, err)
 		}
-		got.Name = "Alex Router Updated"
-		if err := st.Agents().UpdateAgentProfile(ctx, scope, got); err != nil {
-			t.Fatalf("UpdateAgentProfile: %v", err)
+		got.DisplayName = "Oncall Updated"
+		if err := st.Masks().UpdateChannelMask(ctx, scope, got); err != nil {
+			t.Fatalf("UpdateChannelMask: %v", err)
 		}
-		list, err := st.Agents().ListAgentProfiles(ctx, scope, "personal")
-		if err != nil || len(list) != 1 || list[0].Name != "Alex Router Updated" {
-			t.Fatalf("ListAgentProfiles got %+v err=%v", list, err)
+		list, err := st.Masks().ListChannelMasks(ctx, scope)
+		if err != nil || len(list) != 1 || list[0].DisplayName != "Oncall Updated" {
+			t.Fatalf("ListChannelMasks got %+v err=%v", list, err)
 		}
 
 		tmID := domain.NewID()
@@ -815,8 +815,8 @@ func RunStoreContractSuite(t *testing.T, newStore Factory) {
 		if err != nil || len(scheduled) != 0 {
 			t.Fatalf("expected 0 scheduled timers after cancel, got %+v err=%v", scheduled, err)
 		}
-		if err := st.Agents().DeleteAgentProfile(ctx, scope, "personal-router"); err != nil {
-			t.Fatalf("DeleteAgentProfile: %v", err)
+		if err := st.Masks().DeleteChannelMask(ctx, scope, "oncall-duty"); err != nil {
+			t.Fatalf("DeleteChannelMask: %v", err)
 		}
 	})
 }

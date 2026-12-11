@@ -316,7 +316,7 @@ type CreateMatterInput struct {
 	ProjectID             string
 	ParentMatterID        string
 	OriginThreadID        string
-	AgentID               string
+	OriginMaskID          string
 	RepoIDs               []string
 	Title                 string
 	TitleUnlocked         bool
@@ -361,11 +361,12 @@ func (s *Service) CreateMatter(ctx context.Context, scope domain.AuthScope, in C
 		CallerRestricted: in.CallerToolsRestricted,
 		CallerTools:      in.CallerAllowedTools,
 	}
-	if strings.TrimSpace(in.AgentID) != "" {
-		if aCtx, aErr := s.resolveThreadAgent(ctx, scope, in.AgentID); aErr == nil && aCtx != nil {
-			attenIn.OriginReadOnly = aCtx.Profile.ReadOnlyDefault
-			attenIn.OriginRestricted = aCtx.Profile.AllowedToolsRestricted || len(aCtx.Profile.AllowedTools) > 0
-			attenIn.OriginTools = aCtx.Profile.AllowedTools
+	if strings.TrimSpace(in.OriginMaskID) != "" {
+		if mCtx, mErr := s.resolveThreadMask(ctx, scope, in.OriginMaskID); mErr == nil && mCtx != nil {
+			attenIn.OriginVisibility = mCtx.Mask.Visibility
+			attenIn.OriginReadOnly = mCtx.Mask.ReadOnlyDefault
+			attenIn.OriginRestricted = mCtx.Mask.AllowedToolsRestricted
+			attenIn.OriginTools = mCtx.Mask.AllowedTools
 		}
 	}
 	atten := s.resolveMatterAttenuation(ctx, scope, attenIn)
@@ -376,7 +377,7 @@ func (s *Service) CreateMatter(ctx context.Context, scope domain.AuthScope, in C
 		SpaceID:       in.SpaceID,
 		ProjectID:     strings.TrimSpace(in.ProjectID),
 		RepoIDs:       dedupNonEmpty(in.RepoIDs),
-		AgentID:       strings.TrimSpace(in.AgentID),
+		OriginMaskID:  strings.TrimSpace(in.OriginMaskID),
 		OwnerUserID:   scope.UserID,
 		Kind:          domain.ThreadKindMatter,
 		State:         domain.ThreadStateOpen,

@@ -121,7 +121,7 @@ func IsReservedSpaceID(id string) bool {
 		return true
 	}
 	switch trimmed {
-	case SharedSpaceID, SeedDefaultSpaceID, "me", "agents", "system":
+	case SharedSpaceID, SeedDefaultSpaceID, "me", "agents", "masks", "system":
 		return true
 	default:
 		return false

@@ -114,7 +114,7 @@ type RouteInboundChannelRequest struct {
 	RootMessageID   string `json:"root_message_id,omitempty"`
 	SpaceID         string `json:"space_id,omitempty"`
 	P2PMode         string `json:"p2p_mode,omitempty"`
-	AgentID         string `json:"agent_id,omitempty"`
+	MaskID          string `json:"mask_id,omitempty"`
 	DefaultTitle    string `json:"default_title,omitempty"`
 	SourceActor     string `json:"source_actor,omitempty"`
 }

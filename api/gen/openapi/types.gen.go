@@ -15,24 +15,6 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
-// Defines values for AgentProfileDTORole.
-const (
-	AgentProfileDTORoleRouter AgentProfileDTORole = "router"
-	AgentProfileDTORoleWorker AgentProfileDTORole = "worker"
-)
-
-// Valid indicates whether the value is a known member of the AgentProfileDTORole enum.
-func (e AgentProfileDTORole) Valid() bool {
-	switch e {
-	case AgentProfileDTORoleRouter:
-		return true
-	case AgentProfileDTORoleWorker:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for ArtifactDTOVisibility.
 const (
 	ArtifactDTOVisibilityExternalSafe ArtifactDTOVisibility = "external_safe"
@@ -144,6 +126,27 @@ func (e ChannelInstanceDTOStatus) Valid() bool {
 	}
 }
 
+// Defines values for ChannelMaskDTOVisibility.
+const (
+	ChannelMaskDTOVisibilityExternalSafe ChannelMaskDTOVisibility = "external_safe"
+	ChannelMaskDTOVisibilityPrivate      ChannelMaskDTOVisibility = "private"
+	ChannelMaskDTOVisibilitySpace        ChannelMaskDTOVisibility = "space"
+)
+
+// Valid indicates whether the value is a known member of the ChannelMaskDTOVisibility enum.
+func (e ChannelMaskDTOVisibility) Valid() bool {
+	switch e {
+	case ChannelMaskDTOVisibilityExternalSafe:
+		return true
+	case ChannelMaskDTOVisibilityPrivate:
+		return true
+	case ChannelMaskDTOVisibilitySpace:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ChannelWizardPollResponseStatus.
 const (
 	ChannelWizardPollResponseStatusCompleted ChannelWizardPollResponseStatus = "completed"
@@ -162,24 +165,6 @@ func (e ChannelWizardPollResponseStatus) Valid() bool {
 	case ChannelWizardPollResponseStatusExpired:
 		return true
 	case ChannelWizardPollResponseStatusPending:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for CreateAgentProfileRequestRole.
-const (
-	CreateAgentProfileRequestRoleRouter CreateAgentProfileRequestRole = "router"
-	CreateAgentProfileRequestRoleWorker CreateAgentProfileRequestRole = "worker"
-)
-
-// Valid indicates whether the value is a known member of the CreateAgentProfileRequestRole enum.
-func (e CreateAgentProfileRequestRole) Valid() bool {
-	switch e {
-	case CreateAgentProfileRequestRoleRouter:
-		return true
-	case CreateAgentProfileRequestRoleWorker:
 		return true
 	default:
 		return false
@@ -237,6 +222,27 @@ func (e CreateChannelInstanceRequestMode) Valid() bool {
 	case CreateChannelInstanceRequestModeExternal:
 		return true
 	case CreateChannelInstanceRequestModeManaged:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CreateChannelMaskRequestVisibility.
+const (
+	CreateChannelMaskRequestVisibilityExternalSafe CreateChannelMaskRequestVisibility = "external_safe"
+	CreateChannelMaskRequestVisibilityPrivate      CreateChannelMaskRequestVisibility = "private"
+	CreateChannelMaskRequestVisibilitySpace        CreateChannelMaskRequestVisibility = "space"
+)
+
+// Valid indicates whether the value is a known member of the CreateChannelMaskRequestVisibility enum.
+func (e CreateChannelMaskRequestVisibility) Valid() bool {
+	switch e {
+	case CreateChannelMaskRequestVisibilityExternalSafe:
+		return true
+	case CreateChannelMaskRequestVisibilityPrivate:
+		return true
+	case CreateChannelMaskRequestVisibilitySpace:
 		return true
 	default:
 		return false
@@ -1038,24 +1044,6 @@ func (e TurnDTOStatus) Valid() bool {
 	}
 }
 
-// Defines values for UpdateAgentProfileRequestRole.
-const (
-	UpdateAgentProfileRequestRoleRouter UpdateAgentProfileRequestRole = "router"
-	UpdateAgentProfileRequestRoleWorker UpdateAgentProfileRequestRole = "worker"
-)
-
-// Valid indicates whether the value is a known member of the UpdateAgentProfileRequestRole enum.
-func (e UpdateAgentProfileRequestRole) Valid() bool {
-	switch e {
-	case UpdateAgentProfileRequestRoleRouter:
-		return true
-	case UpdateAgentProfileRequestRoleWorker:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for UpdateChannelBindingPrefsRequestP2pMode.
 const (
 	UpdateChannelBindingPrefsRequestP2pModeDedicated UpdateChannelBindingPrefsRequestP2pMode = "dedicated"
@@ -1086,6 +1074,27 @@ func (e UpdateChannelInstanceRequestMode) Valid() bool {
 	case UpdateChannelInstanceRequestModeExternal:
 		return true
 	case UpdateChannelInstanceRequestModeManaged:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UpdateChannelMaskRequestVisibility.
+const (
+	UpdateChannelMaskRequestVisibilityExternalSafe UpdateChannelMaskRequestVisibility = "external_safe"
+	UpdateChannelMaskRequestVisibilityPrivate      UpdateChannelMaskRequestVisibility = "private"
+	UpdateChannelMaskRequestVisibilitySpace        UpdateChannelMaskRequestVisibility = "space"
+)
+
+// Valid indicates whether the value is a known member of the UpdateChannelMaskRequestVisibility enum.
+func (e UpdateChannelMaskRequestVisibility) Valid() bool {
+	switch e {
+	case UpdateChannelMaskRequestVisibilityExternalSafe:
+		return true
+	case UpdateChannelMaskRequestVisibilityPrivate:
+		return true
+	case UpdateChannelMaskRequestVisibilitySpace:
 		return true
 	default:
 		return false
@@ -1309,33 +1318,6 @@ type AccessTokenDTO struct {
 	Scopes         []string   `json:"scopes"`
 }
 
-// AgentProfileDTO defines model for AgentProfileDTO.
-type AgentProfileDTO struct {
-	AllowedTools     *[]string           `json:"allowed_tools,omitempty"`
-	CreatedAt        time.Time           `json:"created_at"`
-	DefaultEffort    *string             `json:"default_effort,omitempty"`
-	DefaultHarness   *string             `json:"default_harness,omitempty"`
-	DefaultModel     *string             `json:"default_model,omitempty"`
-	DefaultNodeId    *string             `json:"default_node_id,omitempty"`
-	DefaultWorkdir   *string             `json:"default_workdir,omitempty"`
-	DelegateWorkerId *string             `json:"delegate_worker_id,omitempty"`
-	Description      *string             `json:"description,omitempty"`
-	Enabled          bool                `json:"enabled"`
-	Id               string              `json:"id"`
-	MemoryMarkdown   *string             `json:"memory_markdown,omitempty"`
-	MemoryPath       *string             `json:"memory_path,omitempty"`
-	Name             string              `json:"name"`
-	ReadonlyDefault  bool                `json:"readonly_default"`
-	Role             AgentProfileDTORole `json:"role"`
-	SoulMarkdown     *string             `json:"soul_markdown,omitempty"`
-	SoulPath         *string             `json:"soul_path,omitempty"`
-	SpaceId          string              `json:"space_id"`
-	UpdatedAt        time.Time           `json:"updated_at"`
-}
-
-// AgentProfileDTORole defines model for AgentProfileDTO.Role.
-type AgentProfileDTORole string
-
 // ArtifactDTO defines model for ArtifactDTO.
 type ArtifactDTO struct {
 	CreatedAt  time.Time             `json:"created_at"`
@@ -1446,7 +1428,6 @@ type ChannelHeartbeatRequestStatus string
 
 // ChannelInstanceDTO defines model for ChannelInstanceDTO.
 type ChannelInstanceDTO struct {
-	AgentId           *string        `json:"agent_id,omitempty"`
 	BindingCount      int            `json:"binding_count"`
 	Config            map[string]any `json:"config"`
 	ConfiguredSecrets []string       `json:"configured_secrets"`
@@ -1461,6 +1442,7 @@ type ChannelInstanceDTO struct {
 	InstanceKey     string                   `json:"instance_key"`
 	LastError       *string                  `json:"last_error,omitempty"`
 	LastHeartbeatAt *time.Time               `json:"last_heartbeat_at"`
+	MaskId          *string                  `json:"mask_id,omitempty"`
 	Mode            ChannelInstanceDTOMode   `json:"mode"`
 	PluginId        string                   `json:"plugin_id"`
 	SourceChannel   string                   `json:"source_channel"`
@@ -1473,6 +1455,30 @@ type ChannelInstanceDTOMode string
 
 // ChannelInstanceDTOStatus defines model for ChannelInstanceDTO.Status.
 type ChannelInstanceDTOStatus string
+
+// ChannelMaskDTO defines model for ChannelMaskDTO.
+type ChannelMaskDTO struct {
+	AgentsMarkdown         *string                  `json:"agents_markdown,omitempty"`
+	AgentsPath             *string                  `json:"agents_path,omitempty"`
+	AllowedTools           []string                 `json:"allowed_tools"`
+	AllowedToolsRestricted bool                     `json:"allowed_tools_restricted"`
+	CreatedAt              time.Time                `json:"created_at"`
+	DefaultCapabilityId    *string                  `json:"default_capability_id,omitempty"`
+	DefaultSpaceId         *string                  `json:"default_space_id,omitempty"`
+	Description            *string                  `json:"description,omitempty"`
+	DisplayName            string                   `json:"display_name"`
+	Enabled                bool                     `json:"enabled"`
+	Id                     string                   `json:"id"`
+	PassRulesToSteps       bool                     `json:"pass_rules_to_steps"`
+	ReadonlyDefault        bool                     `json:"readonly_default"`
+	SoulMarkdown           *string                  `json:"soul_markdown,omitempty"`
+	SoulPath               *string                  `json:"soul_path,omitempty"`
+	UpdatedAt              time.Time                `json:"updated_at"`
+	Visibility             ChannelMaskDTOVisibility `json:"visibility"`
+}
+
+// ChannelMaskDTOVisibility defines model for ChannelMaskDTO.Visibility.
+type ChannelMaskDTOVisibility string
 
 // ChannelPluginDTO defines model for ChannelPluginDTO.
 type ChannelPluginDTO struct {
@@ -1555,29 +1561,6 @@ type CreateAccessTokenResponse struct {
 	Token    string         `json:"token"`
 }
 
-// CreateAgentProfileRequest defines model for CreateAgentProfileRequest.
-type CreateAgentProfileRequest struct {
-	AllowedTools     *[]string                      `json:"allowed_tools,omitempty"`
-	DefaultEffort    *string                        `json:"default_effort,omitempty"`
-	DefaultHarness   *string                        `json:"default_harness,omitempty"`
-	DefaultModel     *string                        `json:"default_model,omitempty"`
-	DefaultNodeId    *string                        `json:"default_node_id,omitempty"`
-	DefaultWorkdir   *string                        `json:"default_workdir,omitempty"`
-	DelegateWorkerId *string                        `json:"delegate_worker_id,omitempty"`
-	Description      *string                        `json:"description,omitempty"`
-	Enabled          *bool                          `json:"enabled,omitempty"`
-	Id               string                         `json:"id"`
-	MemoryMarkdown   *string                        `json:"memory_markdown,omitempty"`
-	Name             string                         `json:"name"`
-	ReadonlyDefault  *bool                          `json:"readonly_default,omitempty"`
-	Role             *CreateAgentProfileRequestRole `json:"role,omitempty"`
-	SoulMarkdown     *string                        `json:"soul_markdown,omitempty"`
-	SpaceId          *string                        `json:"space_id,omitempty"`
-}
-
-// CreateAgentProfileRequestRole defines model for CreateAgentProfileRequest.Role.
-type CreateAgentProfileRequestRole string
-
 // CreateArtifactRequest defines model for CreateArtifactRequest.
 type CreateArtifactRequest struct {
 	Content    string                           `json:"content"`
@@ -1617,19 +1600,20 @@ type CreateCapabilityProfileRequest struct {
 
 // CreateChannelInstanceRequest defines model for CreateChannelInstanceRequest.
 type CreateChannelInstanceRequest struct {
-	// AgentId Optional AgentProfile ID bound to this channel instance (persona, role, default node/workdir).
-	AgentId *string         `json:"agent_id,omitempty"`
-	Config  *map[string]any `json:"config,omitempty"`
+	Config *map[string]any `json:"config,omitempty"`
 
 	// DisplayName Optional display label; when omitted or blank on managed instances, Hub resolves the bot's own name from the plugin and falls back to plugin_id:instance_key.
 	DisplayName *string `json:"display_name,omitempty"`
 	Enabled     *bool   `json:"enabled,omitempty"`
 
 	// InstanceKey Optional unique instance slug; automatically generated by Hub when omitted.
-	InstanceKey *string                           `json:"instance_key,omitempty"`
-	Mode        *CreateChannelInstanceRequestMode `json:"mode,omitempty"`
-	PluginId    string                            `json:"plugin_id"`
-	Secrets     *map[string]string                `json:"secrets,omitempty"`
+	InstanceKey *string `json:"instance_key,omitempty"`
+
+	// MaskId Optional reusable ChannelMask ID worn by this channel instance (empty = unmasked Alex).
+	MaskId   *string                           `json:"mask_id,omitempty"`
+	Mode     *CreateChannelInstanceRequestMode `json:"mode,omitempty"`
+	PluginId string                            `json:"plugin_id"`
+	Secrets  *map[string]string                `json:"secrets,omitempty"`
 }
 
 // CreateChannelInstanceRequestMode defines model for CreateChannelInstanceRequest.Mode.
@@ -1643,6 +1627,26 @@ type CreateChannelInstanceResponse struct {
 	ExternalHubToken *string            `json:"external_hub_token,omitempty"`
 	Instance         ChannelInstanceDTO `json:"instance"`
 }
+
+// CreateChannelMaskRequest defines model for CreateChannelMaskRequest.
+type CreateChannelMaskRequest struct {
+	AgentsMarkdown         *string                             `json:"agents_markdown,omitempty"`
+	AllowedTools           *[]string                           `json:"allowed_tools,omitempty"`
+	AllowedToolsRestricted *bool                               `json:"allowed_tools_restricted,omitempty"`
+	DefaultCapabilityId    *string                             `json:"default_capability_id,omitempty"`
+	DefaultSpaceId         *string                             `json:"default_space_id,omitempty"`
+	Description            *string                             `json:"description,omitempty"`
+	DisplayName            string                              `json:"display_name"`
+	Enabled                *bool                               `json:"enabled,omitempty"`
+	Id                     string                              `json:"id"`
+	PassRulesToSteps       *bool                               `json:"pass_rules_to_steps,omitempty"`
+	ReadonlyDefault        *bool                               `json:"readonly_default,omitempty"`
+	SoulMarkdown           *string                             `json:"soul_markdown,omitempty"`
+	Visibility             *CreateChannelMaskRequestVisibility `json:"visibility,omitempty"`
+}
+
+// CreateChannelMaskRequestVisibility defines model for CreateChannelMaskRequest.Visibility.
+type CreateChannelMaskRequestVisibility string
 
 // CreateEventAdmissionRuleRequest defines model for CreateEventAdmissionRuleRequest.
 type CreateEventAdmissionRuleRequest struct {
@@ -1755,7 +1759,7 @@ type CreateSpaceRequestTone string
 
 // CreateThreadRequest defines model for CreateThreadRequest.
 type CreateThreadRequest struct {
-	AgentId       *string   `json:"agent_id,omitempty"`
+	OriginMaskId  *string   `json:"origin_mask_id,omitempty"`
 	ProjectId     *string   `json:"project_id,omitempty"`
 	RepoIds       *[]string `json:"repo_ids,omitempty"`
 	SourceActor   *string   `json:"source_actor,omitempty"`
@@ -2619,11 +2623,11 @@ type RollbackRunResponse struct {
 
 // RouteInboundChannelRequest defines model for RouteInboundChannelRequest.
 type RouteInboundChannelRequest struct {
-	AgentId         *string                            `json:"agent_id,omitempty"`
 	Channel         string                             `json:"channel"`
 	ChatId          *string                            `json:"chat_id,omitempty"`
 	ChatType        *string                            `json:"chat_type,omitempty"`
 	DefaultTitle    *string                            `json:"default_title,omitempty"`
+	MaskId          *string                            `json:"mask_id,omitempty"`
 	P2pMode         *RouteInboundChannelRequestP2pMode `json:"p2p_mode,omitempty"`
 	ParentMessageId *string                            `json:"parent_message_id,omitempty"`
 	RootMessageId   *string                            `json:"root_message_id,omitempty"`
@@ -2950,7 +2954,6 @@ type TestChannelInstanceRequest struct {
 
 // ThreadDTO defines model for ThreadDTO.
 type ThreadDTO struct {
-	AgentId          *string        `json:"agent_id,omitempty"`
 	CreatedAt        time.Time      `json:"created_at"`
 	HasActiveRun     *bool          `json:"has_active_run,omitempty"`
 	Id               string         `json:"id"`
@@ -2959,6 +2962,7 @@ type ThreadDTO struct {
 	LastTurnPreview  *string        `json:"last_turn_preview,omitempty"`
 	MatterId         *string        `json:"matter_id,omitempty"`
 	MatterState      *string        `json:"matter_state,omitempty"`
+	OriginMaskId     *string        `json:"origin_mask_id,omitempty"`
 	QueuedInboxCount *int           `json:"queued_inbox_count,omitempty"`
 	SourceActor      *string        `json:"source_actor,omitempty"`
 	SourceChannel    string         `json:"source_channel"`
@@ -3062,15 +3066,15 @@ type TriageBackendTestResultDTO struct {
 
 // TriageRuleDTO defines model for TriageRuleDTO.
 type TriageRuleDTO struct {
-	Action        string  `json:"action"`
-	Enabled       bool    `json:"enabled"`
-	Id            string  `json:"id"`
-	MatchKind     string  `json:"match_kind"`
-	MatchValue    string  `json:"match_value"`
-	Name          *string `json:"name,omitempty"`
-	TargetAgentId *string `json:"target_agent_id,omitempty"`
-	TargetSpace   *string `json:"target_space,omitempty"`
-	TargetThread  *string `json:"target_thread,omitempty"`
+	Action             string  `json:"action"`
+	Enabled            bool    `json:"enabled"`
+	Id                 string  `json:"id"`
+	MatchKind          string  `json:"match_kind"`
+	MatchValue         string  `json:"match_value"`
+	Name               *string `json:"name,omitempty"`
+	TargetCapabilityId *string `json:"target_capability_id,omitempty"`
+	TargetSpace        *string `json:"target_space,omitempty"`
+	TargetThread       *string `json:"target_thread,omitempty"`
 }
 
 // TriageSettingsDTO defines model for TriageSettingsDTO.
@@ -3128,28 +3132,6 @@ type UnbindRepositoryNodeResponse struct {
 	Repository     RepositoryDTO `json:"repository"`
 }
 
-// UpdateAgentProfileRequest defines model for UpdateAgentProfileRequest.
-type UpdateAgentProfileRequest struct {
-	AllowedTools     *[]string                      `json:"allowed_tools,omitempty"`
-	DefaultEffort    *string                        `json:"default_effort,omitempty"`
-	DefaultHarness   *string                        `json:"default_harness,omitempty"`
-	DefaultModel     *string                        `json:"default_model,omitempty"`
-	DefaultNodeId    *string                        `json:"default_node_id,omitempty"`
-	DefaultWorkdir   *string                        `json:"default_workdir,omitempty"`
-	DelegateWorkerId *string                        `json:"delegate_worker_id,omitempty"`
-	Description      *string                        `json:"description,omitempty"`
-	Enabled          *bool                          `json:"enabled,omitempty"`
-	MemoryMarkdown   *string                        `json:"memory_markdown,omitempty"`
-	Name             *string                        `json:"name,omitempty"`
-	ReadonlyDefault  *bool                          `json:"readonly_default,omitempty"`
-	Role             *UpdateAgentProfileRequestRole `json:"role,omitempty"`
-	SoulMarkdown     *string                        `json:"soul_markdown,omitempty"`
-	SpaceId          *string                        `json:"space_id,omitempty"`
-}
-
-// UpdateAgentProfileRequestRole defines model for UpdateAgentProfileRequest.Role.
-type UpdateAgentProfileRequestRole string
-
 // UpdateCapabilityProfileRequest defines model for UpdateCapabilityProfileRequest.
 type UpdateCapabilityProfileRequest struct {
 	CostTier          *string   `json:"cost_tier,omitempty"`
@@ -3169,12 +3151,12 @@ type UpdateCapabilityProfileRequest struct {
 
 // UpdateChannelBindingPrefsRequest defines model for UpdateChannelBindingPrefsRequest.
 type UpdateChannelBindingPrefsRequest struct {
-	AgentId      *string                                  `json:"agent_id,omitempty"`
 	Channel      string                                   `json:"channel"`
 	ChatId       *string                                  `json:"chat_id,omitempty"`
 	ChatType     *string                                  `json:"chat_type,omitempty"`
 	DefaultTitle *string                                  `json:"default_title,omitempty"`
 	Harness      *string                                  `json:"harness,omitempty"`
+	MaskId       *string                                  `json:"mask_id,omitempty"`
 	Model        *string                                  `json:"model,omitempty"`
 	P2pMode      *UpdateChannelBindingPrefsRequestP2pMode `json:"p2p_mode,omitempty"`
 	SessionKey   string                                   `json:"session_key"`
@@ -3188,10 +3170,10 @@ type UpdateChannelBindingPrefsRequestP2pMode string
 
 // UpdateChannelInstanceRequest defines model for UpdateChannelInstanceRequest.
 type UpdateChannelInstanceRequest struct {
-	AgentId     *string                           `json:"agent_id,omitempty"`
 	Config      *map[string]any                   `json:"config,omitempty"`
 	DisplayName *string                           `json:"display_name,omitempty"`
 	Enabled     *bool                             `json:"enabled,omitempty"`
+	MaskId      *string                           `json:"mask_id,omitempty"`
 	Mode        *UpdateChannelInstanceRequestMode `json:"mode,omitempty"`
 
 	// Secrets Optional write-only secret updates; omitted or empty values keep the existing Vault secret unchanged.
@@ -3200,6 +3182,25 @@ type UpdateChannelInstanceRequest struct {
 
 // UpdateChannelInstanceRequestMode defines model for UpdateChannelInstanceRequest.Mode.
 type UpdateChannelInstanceRequestMode string
+
+// UpdateChannelMaskRequest defines model for UpdateChannelMaskRequest.
+type UpdateChannelMaskRequest struct {
+	AgentsMarkdown         *string                             `json:"agents_markdown,omitempty"`
+	AllowedTools           *[]string                           `json:"allowed_tools,omitempty"`
+	AllowedToolsRestricted *bool                               `json:"allowed_tools_restricted,omitempty"`
+	DefaultCapabilityId    *string                             `json:"default_capability_id,omitempty"`
+	DefaultSpaceId         *string                             `json:"default_space_id,omitempty"`
+	Description            *string                             `json:"description,omitempty"`
+	DisplayName            *string                             `json:"display_name,omitempty"`
+	Enabled                *bool                               `json:"enabled,omitempty"`
+	PassRulesToSteps       *bool                               `json:"pass_rules_to_steps,omitempty"`
+	ReadonlyDefault        *bool                               `json:"readonly_default,omitempty"`
+	SoulMarkdown           *string                             `json:"soul_markdown,omitempty"`
+	Visibility             *UpdateChannelMaskRequestVisibility `json:"visibility,omitempty"`
+}
+
+// UpdateChannelMaskRequestVisibility defines model for UpdateChannelMaskRequest.Visibility.
+type UpdateChannelMaskRequestVisibility string
 
 // UpdateContextPackRequest defines model for UpdateContextPackRequest.
 type UpdateContextPackRequest struct {
@@ -3298,9 +3299,9 @@ type UpdateSpaceSubscriptionRequestState string
 
 // UpdateThreadRequest defines model for UpdateThreadRequest.
 type UpdateThreadRequest struct {
-	AgentId *string                   `json:"agent_id,omitempty"`
-	State   *UpdateThreadRequestState `json:"state,omitempty"`
-	Title   *string                   `json:"title,omitempty"`
+	OriginMaskId *string                   `json:"origin_mask_id,omitempty"`
+	State        *UpdateThreadRequestState `json:"state,omitempty"`
+	Title        *string                   `json:"title,omitempty"`
 }
 
 // UpdateThreadRequestState defines model for UpdateThreadRequest.State.
@@ -3332,11 +3333,6 @@ type WriteBrainDocRequest struct {
 	SpaceId    *string `json:"space_id,omitempty"`
 	Title      string  `json:"title"`
 	Visibility *string `json:"visibility,omitempty"`
-}
-
-// ListAgentProfilesParams defines parameters for ListAgentProfiles.
-type ListAgentProfilesParams struct {
-	SpaceId *string `form:"space_id,omitempty" json:"space_id,omitempty"`
 }
 
 // GetArtifactParams defines parameters for GetArtifact.
@@ -3519,12 +3515,6 @@ type ListScheduledTimersParams struct {
 	ThreadId *string `form:"thread_id,omitempty" json:"thread_id,omitempty"`
 }
 
-// CreateAgentProfileJSONRequestBody defines body for CreateAgentProfile for application/json ContentType.
-type CreateAgentProfileJSONRequestBody = CreateAgentProfileRequest
-
-// UpdateAgentProfileJSONRequestBody defines body for UpdateAgentProfile for application/json ContentType.
-type UpdateAgentProfileJSONRequestBody = UpdateAgentProfileRequest
-
 // CreateArtifactJSONRequestBody defines body for CreateArtifact for application/json ContentType.
 type CreateArtifactJSONRequestBody = CreateArtifactRequest
 
@@ -3605,6 +3595,12 @@ type CreateFeishuSelfAuthURLJSONRequestBody = FeishuSelfAuthURLRequest
 
 // SyncFeishuSelfJSONRequestBody defines body for SyncFeishuSelf for application/json ContentType.
 type SyncFeishuSelfJSONRequestBody = FeishuSelfSyncRequest
+
+// CreateChannelMaskJSONRequestBody defines body for CreateChannelMask for application/json ContentType.
+type CreateChannelMaskJSONRequestBody = CreateChannelMaskRequest
+
+// UpdateChannelMaskJSONRequestBody defines body for UpdateChannelMask for application/json ContentType.
+type UpdateChannelMaskJSONRequestBody = UpdateChannelMaskRequest
 
 // CreateMatterJSONRequestBody defines body for CreateMatter for application/json ContentType.
 type CreateMatterJSONRequestBody = CreateMatterRequest
@@ -3725,21 +3721,6 @@ type PutVaultSecretJSONRequestBody = PutSecretRequest
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
-
-	// (GET /api/v1/agents)
-	ListAgentProfiles(w http.ResponseWriter, r *http.Request, params ListAgentProfilesParams)
-
-	// (POST /api/v1/agents)
-	CreateAgentProfile(w http.ResponseWriter, r *http.Request)
-
-	// (DELETE /api/v1/agents/{id})
-	DeleteAgentProfile(w http.ResponseWriter, r *http.Request, id string)
-
-	// (GET /api/v1/agents/{id})
-	GetAgentProfile(w http.ResponseWriter, r *http.Request, id string)
-
-	// (PATCH /api/v1/agents/{id})
-	UpdateAgentProfile(w http.ResponseWriter, r *http.Request, id string)
 
 	// (POST /api/v1/artifacts)
 	CreateArtifact(w http.ResponseWriter, r *http.Request)
@@ -3926,6 +3907,21 @@ type ServerInterface interface {
 
 	// (POST /api/v1/integrations/feishu-self/sync)
 	SyncFeishuSelf(w http.ResponseWriter, r *http.Request)
+
+	// (GET /api/v1/masks)
+	ListChannelMasks(w http.ResponseWriter, r *http.Request)
+
+	// (POST /api/v1/masks)
+	CreateChannelMask(w http.ResponseWriter, r *http.Request)
+
+	// (DELETE /api/v1/masks/{id})
+	DeleteChannelMask(w http.ResponseWriter, r *http.Request, id string)
+
+	// (GET /api/v1/masks/{id})
+	GetChannelMask(w http.ResponseWriter, r *http.Request, id string)
+
+	// (PATCH /api/v1/masks/{id})
+	UpdateChannelMask(w http.ResponseWriter, r *http.Request, id string)
 
 	// (GET /api/v1/matters)
 	ListMatters(w http.ResponseWriter, r *http.Request)
@@ -4185,131 +4181,6 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
-
-// ListAgentProfiles operation middleware
-func (siw *ServerInterfaceWrapper) ListAgentProfiles(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params ListAgentProfilesParams
-
-	// ------------- Optional query parameter "space_id" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "space_id", r.URL.Query(), &params.SpaceId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "space_id"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "space_id", Err: err})
-		}
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListAgentProfiles(w, r, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// CreateAgentProfile operation middleware
-func (siw *ServerInterfaceWrapper) CreateAgentProfile(w http.ResponseWriter, r *http.Request) {
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.CreateAgentProfile(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// DeleteAgentProfile operation middleware
-func (siw *ServerInterfaceWrapper) DeleteAgentProfile(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "id" -------------
-	var id string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.DeleteAgentProfile(w, r, id)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// GetAgentProfile operation middleware
-func (siw *ServerInterfaceWrapper) GetAgentProfile(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "id" -------------
-	var id string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetAgentProfile(w, r, id)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// UpdateAgentProfile operation middleware
-func (siw *ServerInterfaceWrapper) UpdateAgentProfile(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "id" -------------
-	var id string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.UpdateAgentProfile(w, r, id)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
 
 // CreateArtifact operation middleware
 func (siw *ServerInterfaceWrapper) CreateArtifact(w http.ResponseWriter, r *http.Request) {
@@ -5928,6 +5799,112 @@ func (siw *ServerInterfaceWrapper) SyncFeishuSelf(w http.ResponseWriter, r *http
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.SyncFeishuSelf(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListChannelMasks operation middleware
+func (siw *ServerInterfaceWrapper) ListChannelMasks(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListChannelMasks(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateChannelMask operation middleware
+func (siw *ServerInterfaceWrapper) CreateChannelMask(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateChannelMask(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteChannelMask operation middleware
+func (siw *ServerInterfaceWrapper) DeleteChannelMask(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteChannelMask(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetChannelMask operation middleware
+func (siw *ServerInterfaceWrapper) GetChannelMask(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetChannelMask(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateChannelMask operation middleware
+func (siw *ServerInterfaceWrapper) UpdateChannelMask(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateChannelMask(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -8219,11 +8196,11 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/threads/{id}/inbox", wrapper.CancelThreadInbox)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/threads/{id}/promote", wrapper.PromoteThreadToMatter)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/matters/{id}/move", wrapper.MoveMatter)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/agents", wrapper.ListAgentProfiles)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/agents", wrapper.CreateAgentProfile)
-	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/agents/{id}", wrapper.DeleteAgentProfile)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/agents/{id}", wrapper.GetAgentProfile)
-	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/agents/{id}", wrapper.UpdateAgentProfile)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/masks", wrapper.ListChannelMasks)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/masks", wrapper.CreateChannelMask)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/masks/{id}", wrapper.DeleteChannelMask)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/masks/{id}", wrapper.GetChannelMask)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/masks/{id}", wrapper.UpdateChannelMask)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/capabilities", wrapper.ListCapabilities)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/capabilities", wrapper.CreateCapability)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/capabilities/simulate", wrapper.SimulateSchedule)

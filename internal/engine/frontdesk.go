@@ -382,7 +382,7 @@ func (s *Service) ResolveFrontDeskDisambiguation(ctx context.Context, scope doma
 			Title:         deriveConciseTitle(disambig.OriginalPrompt),
 			TitleLocked:   false,
 			TitleUnlocked: true,
-			AgentID:       mainThread.AgentID,
+			OriginMaskID:  mainThread.OriginMaskID,
 			SourceChannel: "frontdesk",
 		})
 		if cErr != nil {
@@ -470,7 +470,7 @@ func (s *Service) ReassignFrontDeskTurn(ctx context.Context, scope domain.AuthSc
 			Title:         deriveConciseTitle(turn.UserText),
 			TitleLocked:   false,
 			TitleUnlocked: true,
-			AgentID:       mainThread.AgentID,
+			OriginMaskID:  mainThread.OriginMaskID,
 			SourceChannel: "frontdesk",
 		})
 		if cErr != nil {
@@ -534,13 +534,13 @@ func (s *Service) PromoteOneShotTurnToStream(ctx context.Context, scope domain.A
 		return domain.Thread{}, err
 	}
 	now := s.now()
-	targetAgentID := mainThread.AgentID
+	targetMaskID := mainThread.OriginMaskID
 	created, err := s.CreateThread(ctx, scope, CreateThreadInput{
 		SpaceID:       mainThread.SpaceID,
 		Title:         deriveConciseTitle(turn.UserText),
 		TitleLocked:   false,
 		TitleUnlocked: true,
-		AgentID:       targetAgentID,
+		OriginMaskID:  targetMaskID,
 		SourceChannel: "frontdesk",
 	})
 	if err != nil {
@@ -871,7 +871,7 @@ func (s *Service) spawnMultiIntentStreams(
 	}
 
 	now := s.now()
-	targetAgentID := mainThread.AgentID
+	targetMaskID := mainThread.OriginMaskID
 	refs := make([]FrontDeskStreamRef, 0, len(subtasks))
 	spawnedIDs := make([]string, 0, len(subtasks))
 	for _, st := range subtasks {
@@ -880,7 +880,7 @@ func (s *Service) spawnMultiIntentStreams(
 		if !byLLM {
 			title = deriveConciseTitle(st.Prompt)
 		}
-		createdID, createdTitle, cErr := s.createSpawnedStreamTarget(ctx, scope, mainThread, in, title, byLLM, st.Prompt, targetAgentID)
+		createdID, createdTitle, cErr := s.createSpawnedStreamTarget(ctx, scope, mainThread, in, title, byLLM, st.Prompt, targetMaskID)
 		if cErr != nil {
 			return FrontDeskResult{}, cErr
 		}
@@ -930,8 +930,8 @@ func (s *Service) spawnSingleStream(
 ) (FrontDeskResult, error) {
 	_ = gen
 	now := s.now()
-	targetAgentID := mainThread.AgentID
-	createdID, createdTitle, err := s.createSpawnedStreamTarget(ctx, scope, mainThread, in, deriveConciseTitle(prompt), false, prompt, targetAgentID)
+	targetMaskID := mainThread.OriginMaskID
+	createdID, createdTitle, err := s.createSpawnedStreamTarget(ctx, scope, mainThread, in, deriveConciseTitle(prompt), false, prompt, targetMaskID)
 	if err != nil {
 		return FrontDeskResult{}, err
 	}
@@ -987,7 +987,7 @@ func (s *Service) createSpawnedStreamTarget(
 	in SendFrontDeskInput,
 	title string,
 	titleLocked bool,
-	prompt, targetAgentID string,
+	prompt, originMaskID string,
 ) (threadID, resolvedTitle string, err error) {
 	if shouldSpawnAsMatter(in) {
 		kind := domain.MatterKindGeneral
@@ -999,7 +999,7 @@ func (s *Service) createSpawnedStreamTarget(
 			ProjectID:      strings.TrimSpace(in.ProjectID),
 			RepoIDs:        dedupNonEmpty(in.RepoIDs),
 			OriginThreadID: mainThread.ID,
-			AgentID:        targetAgentID,
+			OriginMaskID:   originMaskID,
 			Title:          title,
 			TitleUnlocked:  !titleLocked,
 			Kind:           kind,
@@ -1016,7 +1016,7 @@ func (s *Service) createSpawnedStreamTarget(
 		Title:         title,
 		TitleLocked:   titleLocked,
 		TitleUnlocked: !titleLocked,
-		AgentID:       targetAgentID,
+		OriginMaskID:  originMaskID,
 		SourceChannel: "frontdesk",
 	})
 	if cErr != nil {
@@ -1103,13 +1103,13 @@ func (s *Service) crystallizeFrontDeskTurns(
 ) (FrontDeskResult, error) {
 	_ = gen
 	now := s.now()
-	targetAgentID := mainThread.AgentID
+	targetMaskID := mainThread.OriginMaskID
 	created, err := s.CreateThread(ctx, scope, CreateThreadInput{
 		SpaceID:       mainThread.SpaceID,
 		Title:         deriveConciseTitle(prompt),
 		TitleLocked:   false,
 		TitleUnlocked: true,
-		AgentID:       targetAgentID,
+		OriginMaskID:  targetMaskID,
 		SourceChannel: "frontdesk",
 	})
 	if err != nil {
@@ -1896,22 +1896,6 @@ func buildTriageTrace(layer string, out ClassifierOutput, latencyMS int64, decis
 	}
 }
 
-func (s *Service) resolveDelegatedWorkerID(ctx context.Context, scope domain.AuthScope, sourceAgentID, explicitWorkerID string) string {
-	candidate := strings.TrimSpace(explicitWorkerID)
-	if candidate == "" && strings.TrimSpace(sourceAgentID) != "" {
-		if srcAgent, err := s.resolveThreadAgent(ctx, scope, sourceAgentID); err == nil && srcAgent != nil {
-			candidate = strings.TrimSpace(srcAgent.Profile.DelegateWorkerID)
-		}
-	}
-	if candidate == "" {
-		return ""
-	}
-	if workerCtx, err := s.resolveThreadAgent(ctx, scope, candidate); err == nil && workerCtx != nil {
-		return workerCtx.Profile.ID
-	}
-	return ""
-}
-
 func matchTriageRule(rule domain.TriageRule, prompt, sourceChannel string) bool {
 	if !rule.Enabled {
 		return false
@@ -1975,7 +1959,7 @@ func (s *Service) applyCustomTriageRules(
 		}
 		switch rule.Action {
 		case domain.TriageRuleActionRouteThread:
-			targetID, err := s.resolveOrCreateRuleTargetThread(ctx, scope, mainThread.SpaceID, mainThread.ID, mainThread.AgentID, rule.TargetThread)
+			targetID, err := s.resolveOrCreateRuleTargetThread(ctx, scope, mainThread.SpaceID, mainThread.ID, mainThread.OriginMaskID, rule.TargetThread)
 			if err != nil {
 				return true, FrontDeskResult{}, err
 			}
@@ -2005,9 +1989,9 @@ func (s *Service) applyCustomTriageRules(
 			}
 			continue
 
-		case domain.TriageRuleActionSpawnWithWorker:
+		case domain.TriageRuleActionSpawnWithCapability:
 			gen := s.resolveTextGenerator(ctx, scope, cfg)
-			res, err := s.spawnStreamWithWorker(ctx, scope, *mainThread, *in, prompt, rule.TargetAgentID, gen, trace)
+			res, err := s.spawnStreamWithCapability(ctx, scope, *mainThread, *in, prompt, rule.TargetCapabilityID, gen, trace)
 			return true, res, err
 		}
 	}
@@ -2017,7 +2001,7 @@ func (s *Service) applyCustomTriageRules(
 func (s *Service) resolveOrCreateRuleTargetThread(
 	ctx context.Context,
 	scope domain.AuthScope,
-	spaceID, mainThreadID, defaultAgentID, targetSpec string,
+	spaceID, mainThreadID, originMaskID, targetSpec string,
 ) (string, error) {
 	spec := strings.TrimSpace(targetSpec)
 	if th, err := s.store.Threads().GetThread(ctx, scope, spec); err == nil && th.ID != mainThreadID {
@@ -2043,7 +2027,7 @@ func (s *Service) resolveOrCreateRuleTargetThread(
 		SpaceID:       spaceID,
 		Title:         spec,
 		TitleLocked:   true,
-		AgentID:       defaultAgentID,
+		OriginMaskID:  originMaskID,
 		SourceChannel: "frontdesk",
 	})
 	if err != nil {
@@ -2052,25 +2036,22 @@ func (s *Service) resolveOrCreateRuleTargetThread(
 	return created.ID, nil
 }
 
-func (s *Service) spawnStreamWithWorker(
+func (s *Service) spawnStreamWithCapability(
 	ctx context.Context,
 	scope domain.AuthScope,
 	mainThread domain.Thread,
 	in SendFrontDeskInput,
 	prompt string,
-	explicitWorkerID string,
+	capabilityID string,
 	gen TriageTextGenerator,
 	trace *domain.TriageTrace,
 ) (FrontDeskResult, error) {
 	_ = gen
-	workerID := s.resolveDelegatedWorkerID(ctx, scope, mainThread.AgentID, explicitWorkerID)
-	if workerID == "" {
-		workerID = strings.TrimSpace(explicitWorkerID)
-	}
-	statusLine := "已按规则派工后台执行…"
-	if workerID != "" {
-		if wCtx, err := s.resolveThreadAgent(ctx, scope, workerID); err == nil && wCtx != nil && wCtx.Profile.Name != "" {
-			statusLine = "已派工给 " + wCtx.Profile.Name
+	capID := strings.TrimSpace(capabilityID)
+	statusLine := "已按规则调度后台执行…"
+	if capID != "" {
+		if cp, err := s.store.Capabilities().GetCapabilityProfile(ctx, scope, capID); err == nil && cp.Name != "" {
+			statusLine = "已按能力「" + cp.Name + "」后台执行…"
 		}
 	}
 	now := s.now()
@@ -2079,7 +2060,7 @@ func (s *Service) spawnStreamWithWorker(
 		Title:         deriveConciseTitle(prompt),
 		TitleLocked:   false,
 		TitleUnlocked: true,
-		AgentID:       workerID,
+		OriginMaskID:  mainThread.OriginMaskID,
 		SourceChannel: "frontdesk",
 	})
 	if err != nil {
@@ -2087,7 +2068,12 @@ func (s *Service) spawnStreamWithWorker(
 	}
 	s.scheduleAsyncTitleSummary(scope, created.ID, prompt)
 	s.setThreadStatusLineBestEffort(ctx, scope, created.ID, statusLine, now)
-	sendRes, err := s.SendThreadTurn(ctx, scope, created.ID, s.toThreadTurnInput(in, prompt))
+	turnIn := s.toThreadTurnInput(in, prompt)
+	if capID != "" {
+		turnIn.CapabilityID = capID
+		turnIn.HarnessInstanceID = ""
+	}
+	sendRes, err := s.SendThreadTurn(ctx, scope, created.ID, turnIn)
 	if err != nil {
 		return FrontDeskResult{}, err
 	}

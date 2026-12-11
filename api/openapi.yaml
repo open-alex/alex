@@ -1263,41 +1263,36 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/MatterDTO"
-  /api/v1/agents:
+  /api/v1/masks:
     get:
-      operationId: listAgentProfiles
-      parameters:
-        - name: space_id
-          in: query
-          required: false
-          schema: { type: string }
+      operationId: listChannelMasks
       responses:
         "200":
-          description: Configured AgentProfiles with their Brain-backed soul.md and MEMORY.md
+          description: Reusable ChannelMasks paired with their Brain-backed soul.md and agents.md
           content:
             application/json:
               schema:
                 type: array
                 items:
-                  $ref: "#/components/schemas/AgentProfileDTO"
+                  $ref: "#/components/schemas/ChannelMaskDTO"
     post:
-      operationId: createAgentProfile
+      operationId: createChannelMask
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/CreateAgentProfileRequest"
+              $ref: "#/components/schemas/CreateChannelMaskRequest"
       responses:
         "201":
-          description: Created AgentProfile
+          description: Created ChannelMask
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AgentProfileDTO"
-  /api/v1/agents/{id}:
+                $ref: "#/components/schemas/ChannelMaskDTO"
+  /api/v1/masks/{id}:
     get:
-      operationId: getAgentProfile
+      operationId: getChannelMask
       parameters:
         - name: id
           in: path
@@ -1305,13 +1300,13 @@ paths:
           schema: { type: string }
       responses:
         "200":
-          description: AgentProfile detail
+          description: ChannelMask detail
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AgentProfileDTO"
+                $ref: "#/components/schemas/ChannelMaskDTO"
     patch:
-      operationId: updateAgentProfile
+      operationId: updateChannelMask
       parameters:
         - name: id
           in: path
@@ -1322,16 +1317,16 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/UpdateAgentProfileRequest"
+              $ref: "#/components/schemas/UpdateChannelMaskRequest"
       responses:
         "200":
-          description: Updated AgentProfile
+          description: Updated ChannelMask
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AgentProfileDTO"
+                $ref: "#/components/schemas/ChannelMaskDTO"
     delete:
-      operationId: deleteAgentProfile
+      operationId: deleteChannelMask
       parameters:
         - name: id
           in: path
@@ -1339,7 +1334,7 @@ paths:
           schema: { type: string }
       responses:
         "204":
-          description: Deleted AgentProfile
+          description: Deleted ChannelMask
   /api/v1/capabilities:
     get:
       operationId: listCapabilities
@@ -2709,7 +2704,7 @@ components:
         plugin_id: { type: string }
         instance_key: { type: string }
         display_name: { type: string }
-        agent_id: { type: string }
+        mask_id: { type: string }
         source_channel: { type: string }
         icon_url:
           type: string
@@ -2740,9 +2735,9 @@ components:
         display_name:
           type: string
           description: Optional display label; when omitted or blank on managed instances, Hub resolves the bot's own name from the plugin and falls back to plugin_id:instance_key.
-        agent_id:
+        mask_id:
           type: string
-          description: Optional AgentProfile ID bound to this channel instance (persona, role, default node/workdir).
+          description: Optional reusable ChannelMask ID worn by this channel instance (empty = unmasked Alex).
         mode: { type: string, enum: [managed, external] }
         enabled: { type: boolean }
         config:
@@ -2766,7 +2761,7 @@ components:
       type: object
       properties:
         display_name: { type: string }
-        agent_id: { type: string }
+        mask_id: { type: string }
         mode: { type: string, enum: [managed, external] }
         enabled: { type: boolean }
         config:
@@ -3465,7 +3460,7 @@ components:
         title: { type: string }
         title_locked: { type: boolean }
         status_line: { type: string }
-        agent_id: { type: string }
+        origin_mask_id: { type: string }
         source_channel: { type: string }
         source_actor: { type: string }
         matter_id: { type: string }
@@ -3627,14 +3622,14 @@ components:
           type: array
           items: { type: string }
         title: { type: string }
-        agent_id: { type: string }
+        origin_mask_id: { type: string }
         source_channel: { type: string }
         source_actor: { type: string }
     UpdateThreadRequest:
       type: object
       properties:
         title: { type: string }
-        agent_id: { type: string }
+        origin_mask_id: { type: string }
         state: { type: string, enum: [open, archived] }
     SendThreadTurnRequest:
       type: object
@@ -3720,7 +3715,7 @@ components:
         root_message_id: { type: string }
         space_id: { type: string }
         p2p_mode: { type: string, enum: [main, dedicated] }
-        agent_id: { type: string }
+        mask_id: { type: string }
         default_title: { type: string }
         source_actor: { type: string }
     RouteInboundChannelResponse:
@@ -3745,7 +3740,7 @@ components:
         chat_type: { type: string }
         space_id: { type: string }
         p2p_mode: { type: string, enum: [main, dedicated] }
-        agent_id: { type: string }
+        mask_id: { type: string }
         default_title: { type: string }
         harness: { type: string }
         model: { type: string }
@@ -3771,74 +3766,65 @@ components:
         external_message_id: { type: string }
         thread_id: { type: string }
         turn_id: { type: string }
-    AgentProfileDTO:
+    ChannelMaskDTO:
       type: object
-      required: [id, space_id, name, role, readonly_default, enabled, created_at, updated_at]
+      required: [id, display_name, visibility, readonly_default, allowed_tools_restricted, allowed_tools, pass_rules_to_steps, enabled, created_at, updated_at]
       properties:
         id: { type: string }
-        space_id: { type: string }
-        name: { type: string }
-        role: { type: string, enum: [router, worker] }
+        display_name: { type: string }
         description: { type: string }
-        default_harness: { type: string }
-        default_model: { type: string }
-        default_effort: { type: string }
-        default_node_id: { type: string }
-        default_workdir: { type: string }
-        delegate_worker_id: { type: string }
+        visibility: { type: string, enum: [private, space, external_safe] }
+        readonly_default: { type: boolean }
+        allowed_tools_restricted: { type: boolean }
         allowed_tools:
           type: array
           items: { type: string }
-        readonly_default: { type: boolean }
+        default_space_id: { type: string }
+        default_capability_id: { type: string }
+        pass_rules_to_steps: { type: boolean }
         enabled: { type: boolean }
         soul_path: { type: string }
-        memory_path: { type: string }
+        agents_path: { type: string }
         soul_markdown: { type: string }
-        memory_markdown: { type: string }
+        agents_markdown: { type: string }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
-    CreateAgentProfileRequest:
+    CreateChannelMaskRequest:
       type: object
-      required: [id, name]
+      required: [id, display_name]
       properties:
         id: { type: string }
-        space_id: { type: string }
-        name: { type: string }
-        role: { type: string, enum: [router, worker] }
+        display_name: { type: string }
         description: { type: string }
-        default_harness: { type: string }
-        default_model: { type: string }
-        default_effort: { type: string }
-        default_node_id: { type: string }
-        default_workdir: { type: string }
-        delegate_worker_id: { type: string }
+        visibility: { type: string, enum: [private, space, external_safe] }
+        readonly_default: { type: boolean }
+        allowed_tools_restricted: { type: boolean }
         allowed_tools:
           type: array
           items: { type: string }
-        readonly_default: { type: boolean }
+        default_space_id: { type: string }
+        default_capability_id: { type: string }
+        pass_rules_to_steps: { type: boolean }
         enabled: { type: boolean }
         soul_markdown: { type: string }
-        memory_markdown: { type: string }
-    UpdateAgentProfileRequest:
+        agents_markdown: { type: string }
+    UpdateChannelMaskRequest:
       type: object
       properties:
-        space_id: { type: string }
-        name: { type: string }
-        role: { type: string, enum: [router, worker] }
+        display_name: { type: string }
         description: { type: string }
-        default_harness: { type: string }
-        default_model: { type: string }
-        default_effort: { type: string }
-        default_node_id: { type: string }
-        default_workdir: { type: string }
-        delegate_worker_id: { type: string }
+        visibility: { type: string, enum: [private, space, external_safe] }
+        readonly_default: { type: boolean }
+        allowed_tools_restricted: { type: boolean }
         allowed_tools:
           type: array
           items: { type: string }
-        readonly_default: { type: boolean }
+        default_space_id: { type: string }
+        default_capability_id: { type: string }
+        pass_rules_to_steps: { type: boolean }
         enabled: { type: boolean }
         soul_markdown: { type: string }
-        memory_markdown: { type: string }
+        agents_markdown: { type: string }
     ScheduledTimerDTO:
       type: object
       required: [id, kind, state, thread_id, prompt, fire_at, created_at]
@@ -4047,7 +4033,7 @@ components:
         action: { type: string }
         target_thread: { type: string }
         target_space: { type: string }
-        target_agent_id: { type: string }
+        target_capability_id: { type: string }
     TriageSettingsDTO:
       type: object
       required: [mode, jev_url, jev_model, local_url, local_model, timeout_ms, disambiguate_threshold, auto_crystallize_turns, rules, jev_key_configured, local_key_configured]

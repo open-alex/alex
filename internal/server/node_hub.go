@@ -991,13 +991,13 @@ func (h *NodeHub) ingestRunJournalEvent(ctx context.Context, scope domain.AuthSc
 		// (ReadOnly OS sandboxes deny writes to CLI state directories, so their session IDs are ephemeral;
 		// never re-upsert a stale ParkedSessionID on terminal failure).
 		if cur.ThreadID != "" && !cur.ReadOnly && ev.SessionId != "" && (!ev.Terminal || domain.RunState(ev.TerminalState) == domain.RunStateSucceeded || ev.TerminalState == "") {
-			agentID := ""
+			maskID := ""
 			if th, tErr := tx.Threads().GetThread(ctx, scope, cur.ThreadID); tErr == nil {
-				agentID = th.AgentID
+				maskID = th.OriginMaskID
 			}
 			if err := tx.Threads().UpsertThreadSession(ctx, scope, domain.ThreadSession{
 				ThreadID:          cur.ThreadID,
-				AgentID:           agentID,
+				MaskID:            maskID,
 				NodeID:            nodeID,
 				HarnessInstanceID: cur.HarnessInstanceID,
 				WorkdirKey:        domain.WorkspaceKey(cur.Workdir, cur.RepoDir),
@@ -1283,14 +1283,14 @@ func (h *NodeHub) HandleStartRunOutbox(ctx context.Context, task domain.OutboxTa
 	var mcpTok string
 	if h.auth != nil {
 		spaceID := ""
-		agentID := ""
+		maskID := ""
 		if payload.ThreadID != "" {
 			th, tErr := h.store.Threads().GetThread(ctx, scope, payload.ThreadID)
 			if tErr != nil {
 				return fmt.Errorf("node_hub.start_run.get_thread(%s): %w", payload.ThreadID, tErr)
 			}
 			spaceID = th.SpaceID
-			agentID = th.AgentID
+			maskID = th.OriginMaskID
 		} else if payload.MatterID != "" {
 			m, mErr := h.store.Matters().GetMatter(ctx, scope, payload.MatterID)
 			if mErr != nil {
@@ -1302,21 +1302,22 @@ func (h *NodeHub) HandleStartRunOutbox(ctx context.Context, task domain.OutboxTa
 				if tErr != nil {
 					return fmt.Errorf("node_hub.start_run.get_matter_thread(%s): %w", m.ThreadID, tErr)
 				}
-				agentID = th.AgentID
+				maskID = th.OriginMaskID
 			}
 		}
 		var (
 			allowedToolsRestricted bool
 			allowedTools           []string
 		)
-		if agentID != "" {
-			profile, pErr := h.store.Agents().GetAgentProfile(ctx, scope, agentID)
-			if pErr != nil {
-				return fmt.Errorf("node_hub.start_run.get_agent(%s): %w", agentID, pErr)
+		if maskID != "" {
+			mask, mErr := h.store.Masks().GetChannelMask(ctx, scope, maskID)
+			if mErr != nil {
+				return fmt.Errorf("node_hub.start_run.get_mask(%s): %w", maskID, mErr)
 			}
-			if profile.AllowedToolsRestricted || len(profile.AllowedTools) > 0 {
+			vis = domain.StricterVisibility(vis, mask.Visibility)
+			if mask.AllowedToolsRestricted {
 				allowedToolsRestricted = true
-				allowedTools = append([]string(nil), profile.AllowedTools...)
+				allowedTools = append([]string(nil), mask.AllowedTools...)
 			}
 		}
 		if payload.MatterID != "" {
@@ -1336,7 +1337,7 @@ func (h *NodeHub) HandleStartRunOutbox(ctx context.Context, task domain.OutboxTa
 			TurnID:                 payload.TurnID,
 			MatterID:               payload.MatterID,
 			SpaceID:                spaceID,
-			AgentID:                agentID,
+			MaskID:                 maskID,
 			Visibility:             vis,
 			AllowedToolsRestricted: allowedToolsRestricted,
 			AllowedTools:           allowedTools,

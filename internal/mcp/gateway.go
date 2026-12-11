@@ -79,7 +79,7 @@ type RunContext struct {
 	MatterID               string
 	RunID                  string
 	SpaceID                string
-	AgentID                string
+	MaskID                 string
 	ReadOnly               bool
 	AllowedToolsRestricted bool
 	AllowedTools           []string
@@ -1995,10 +1995,10 @@ func enforceBrainReadPath(rc RunContext, vis domain.Visibility, rawPath, docSpac
 			return fmt.Errorf("owner profile read denied at external_safe visibility: %w", domain.ErrForbidden)
 		}
 		return nil
-	case strings.HasPrefix(clean, "agents/"):
+	case strings.HasPrefix(clean, "masks/"):
 		slug := brainPathSegment(clean, 1)
-		if rc.AgentID != "" && slug != "" && slug != rc.AgentID {
-			return fmt.Errorf("cross-agent brain read %q denied for agent %q: %w", clean, rc.AgentID, domain.ErrForbidden)
+		if rc.MaskID != "" && slug != "" && slug != rc.MaskID {
+			return fmt.Errorf("cross-mask brain read %q denied for mask %q: %w", clean, rc.MaskID, domain.ErrForbidden)
 		}
 		return nil
 	case strings.HasPrefix(clean, "spaces/"):
@@ -2025,12 +2025,8 @@ func enforceBrainWriteBoundary(rc RunContext, rawPath, requestedSpace string) (s
 		switch {
 		case strings.HasPrefix(clean, "me/"):
 			return "", fmt.Errorf("direct write to owner L0 profile %q is forbidden; use sedimentation suggestions: %w", clean, domain.ErrForbidden)
-		case strings.HasPrefix(clean, "agents/"):
-			slug := brainPathSegment(clean, 1)
-			if rc.AgentID == "" || slug != rc.AgentID {
-				return "", fmt.Errorf("cross-agent brain write %q denied for agent %q: %w", clean, rc.AgentID, domain.ErrForbidden)
-			}
-			return bound, nil
+		case strings.HasPrefix(clean, "masks/"):
+			return "", fmt.Errorf("direct runtime write to channel mask document %q is forbidden; update masks via Hub settings/API: %w", clean, domain.ErrForbidden)
 		case strings.HasPrefix(clean, "spaces/"):
 			seg := brainPathSegment(clean, 1)
 			if seg != "" && seg != bound {

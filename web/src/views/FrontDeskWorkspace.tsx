@@ -1424,7 +1424,7 @@ export default function FrontDeskWorkspace({
                   steps={detail.steps ?? []}
                   runs={detail.runs ?? []}
                   timers={timers}
-                  agentLabel={detail.thread?.agent_id || undefined}
+                  agentLabel={detail.thread?.origin_mask_id || undefined}
                   onCancelTimer={handleCancelTimer}
                 />
               )}

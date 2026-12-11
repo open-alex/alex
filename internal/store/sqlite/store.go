@@ -207,8 +207,8 @@ func (s *Store) Threads() domain.ThreadRepo { return s.rootBundle() }
 // Routing returns the ChannelRoutingRepo handle.
 func (s *Store) Routing() domain.ChannelRoutingRepo { return s.rootBundle() }
 
-// Agents returns the AgentProfileRepo handle.
-func (s *Store) Agents() domain.AgentProfileRepo { return s.rootBundle() }
+// Masks returns the ChannelMaskRepo handle.
+func (s *Store) Masks() domain.ChannelMaskRepo { return s.rootBundle() }
 
 // Capabilities returns the CapabilityProfileRepo handle.
 func (s *Store) Capabilities() domain.CapabilityProfileRepo { return s.rootBundle() }
@@ -291,7 +291,7 @@ func (b *repoBundle) Projects() domain.ProjectRepo               { return b }
 func (b *repoBundle) Repositories() domain.RepositoryRepo        { return b }
 func (b *repoBundle) Artifacts() domain.ArtifactRepo             { return b }
 func (b *repoBundle) Routing() domain.ChannelRoutingRepo         { return b }
-func (b *repoBundle) Agents() domain.AgentProfileRepo            { return b }
+func (b *repoBundle) Masks() domain.ChannelMaskRepo              { return b }
 func (b *repoBundle) Capabilities() domain.CapabilityProfileRepo { return b }
 func (b *repoBundle) Matters() domain.MatterRepo                 { return b }
 func (b *repoBundle) Runs() domain.StepRunRepo                   { return b }

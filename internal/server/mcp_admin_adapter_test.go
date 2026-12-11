@@ -90,17 +90,17 @@ func TestMCPAdminAdapterEndToEndAndIsolation(t *testing.T) {
 	}
 
 	// Channel listing is space-scoped and redacted; group chats cannot mutate channel routing.
-	if err := st.Agents().CreateAgentProfile(ctx, scope, domain.AgentProfile{
-		ID:        "agent-a",
-		TenantID:  scope.TenantID,
-		SpaceID:   "space-a",
-		Name:      "Agent A",
-		Role:      domain.AgentRoleRouter,
-		Enabled:   true,
-		CreatedAt: now,
-		UpdatedAt: now,
+	if err := st.Masks().CreateChannelMask(ctx, scope, domain.ChannelMask{
+		ID:             "mask-a",
+		TenantID:       scope.TenantID,
+		DefaultSpaceID: "space-a",
+		DisplayName:    "Mask A",
+		Visibility:     domain.VisibilityPrivate,
+		Enabled:        true,
+		CreatedAt:      now,
+		UpdatedAt:      now,
 	}); err != nil {
-		t.Fatalf("CreateAgentProfile: %v", err)
+		t.Fatalf("CreateChannelMask: %v", err)
 	}
 	if err := st.Channels().CreateChannelInstance(ctx, domain.ChannelInstance{
 		ID:          "ch-a",
@@ -111,7 +111,7 @@ func TestMCPAdminAdapterEndToEndAndIsolation(t *testing.T) {
 		DisplayName: "Bot A",
 		Mode:        domain.ChannelModeManaged,
 		Enabled:     true,
-		AgentID:     "agent-a",
+		MaskID:      "mask-a",
 		ConfigJSON:  []byte(`{"p2p_mode":"dedicated","app_id":"cli_test"}`),
 		Status:      domain.ChannelStatusConnected,
 		CreatedAt:   now,

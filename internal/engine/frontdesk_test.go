@@ -45,33 +45,32 @@ func TestFrontDeskFiveLanesAndLayer0DirectRoute(t *testing.T) {
 	scope := domain.DefaultAuthScope()
 	st, eng := openThreadTestEngine(t)
 
-	// Seed an AgentProfile with default harness "agy" on the main thread (mirrors real personal-alex setup).
+	// Seed a ChannelMask with default capability on the main thread.
 	enabledTrue := true
-	if _, err := eng.CreateAgentProfile(ctx, scope, engine.CreateAgentProfileInput{
-		ID:              "personal-alex",
-		SpaceID:         domain.DefaultSpaceID,
-		Name:            "Alex",
-		Role:            domain.AgentRoleRouter,
-		DefaultHarness:  "agy",
-		ReadOnlyDefault: true,
-		Enabled:         &enabledTrue,
+	if _, err := eng.CreateChannelMask(ctx, scope, engine.CreateChannelMaskInput{
+		ID:                  "entry-mask",
+		DisplayName:         "Alex",
+		DefaultSpaceID:      domain.DefaultSpaceID,
+		DefaultCapabilityID: "general-multimodal",
+		ReadOnlyDefault:     true,
+		Enabled:             &enabledTrue,
 	}); err != nil {
-		t.Fatalf("CreateAgentProfile: %v", err)
+		t.Fatalf("CreateChannelMask: %v", err)
 	}
 	mainTh, err := eng.EnsureMainThread(ctx, scope, domain.DefaultSpaceID)
 	if err != nil {
 		t.Fatalf("EnsureMainThread: %v", err)
 	}
-	agentID := "personal-alex"
-	if _, err := eng.UpdateThread(ctx, scope, mainTh.ID, engine.UpdateThreadInput{AgentID: &agentID}); err != nil {
-		t.Fatalf("UpdateThread bind agent: %v", err)
+	maskID := "entry-mask"
+	if _, err := eng.UpdateThread(ctx, scope, mainTh.ID, engine.UpdateThreadInput{OriginMaskID: &maskID}); err != nil {
+		t.Fatalf("UpdateThread bind mask: %v", err)
 	}
 
 	// Seed two active streams: feishu-timeout (working) and redis-sre.
 	feishu, err := eng.CreateThread(ctx, scope, engine.CreateThreadInput{
-		SpaceID: domain.DefaultSpaceID,
-		Title:   "修复飞书卡片回调超时",
-		AgentID: agentID,
+		SpaceID:      domain.DefaultSpaceID,
+		Title:        "修复飞书卡片回调超时",
+		OriginMaskID: maskID,
 	})
 	if err != nil {
 		t.Fatalf("CreateThread feishu: %v", err)
@@ -81,9 +80,9 @@ func TestFrontDeskFiveLanesAndLayer0DirectRoute(t *testing.T) {
 		t.Fatalf("UpdateThreadStatusLine: %v", err)
 	}
 	redis, err := eng.CreateThread(ctx, scope, engine.CreateThreadInput{
-		SpaceID: domain.DefaultSpaceID,
-		Title:   "Redis 内存飙升止损",
-		AgentID: agentID,
+		SpaceID:      domain.DefaultSpaceID,
+		Title:        "Redis 内存飙升止损",
+		OriginMaskID: maskID,
 	})
 	if err != nil {
 		t.Fatalf("CreateThread redis: %v", err)
@@ -267,39 +266,27 @@ func TestFrontDesk_CustomRulesAndWorkerDelegation(t *testing.T) {
 	scope := domain.DefaultAuthScope()
 	st, eng := openThreadTestEngine(t)
 
-	// Create a Worker profile and a Router profile delegating to that Worker.
-	if _, err := eng.CreateAgentProfile(ctx, scope, engine.CreateAgentProfileInput{
-		ID:              "code-worker",
-		SpaceID:         domain.DefaultSpaceID,
-		Name:            "研发执行 Worker",
-		Role:            domain.AgentRoleWorker,
-		DefaultHarness:  "agy",
-		ReadOnlyDefault: false,
+	// Create an entry ChannelMask (persona/boundary only; zero fixed delegate worker).
+	if _, err := eng.CreateChannelMask(ctx, scope, engine.CreateChannelMaskInput{
+		ID:                  "entry-mask",
+		DisplayName:         "Alex",
+		DefaultSpaceID:      domain.DefaultSpaceID,
+		DefaultCapabilityID: "general-multimodal",
+		ReadOnlyDefault:     true,
 	}); err != nil {
-		t.Fatalf("create worker profile: %v", err)
-	}
-	if _, err := eng.CreateAgentProfile(ctx, scope, engine.CreateAgentProfileInput{
-		ID:               "personal-alex",
-		SpaceID:          domain.DefaultSpaceID,
-		Name:             "Alex",
-		Role:             domain.AgentRoleRouter,
-		DefaultHarness:   "agy",
-		DelegateWorkerID: "code-worker",
-		ReadOnlyDefault:  true,
-	}); err != nil {
-		t.Fatalf("create router profile: %v", err)
+		t.Fatalf("create mask: %v", err)
 	}
 
-	// Verify PromoteThreadToMatter binds and auto-dispatches the delegated worker.
-	routerTh, err := eng.CreateThread(ctx, scope, engine.CreateThreadInput{
-		SpaceID: domain.DefaultSpaceID,
-		Title:   "Router Entry",
-		AgentID: "personal-alex",
+	// Verify PromoteThreadToMatter preserves origin mask identity and auto-dispatches cleanly.
+	entryTh, err := eng.CreateThread(ctx, scope, engine.CreateThreadInput{
+		SpaceID:      domain.DefaultSpaceID,
+		Title:        "Entry Thread",
+		OriginMaskID: "entry-mask",
 	})
 	if err != nil {
-		t.Fatalf("create router thread: %v", err)
+		t.Fatalf("create entry thread: %v", err)
 	}
-	_, forkedTh, err := eng.PromoteThreadToMatter(ctx, scope, routerTh.ID, engine.PromoteThreadInput{
+	_, forkedTh, err := eng.PromoteThreadToMatter(ctx, scope, entryTh.ID, engine.PromoteThreadInput{
 		Title:        "重构设置页",
 		Intent:       "重构设置页并跑测试",
 		Fork:         true,
@@ -308,15 +295,15 @@ func TestFrontDesk_CustomRulesAndWorkerDelegation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("promote thread: %v", err)
 	}
-	if forkedTh.AgentID != "personal-alex" {
-		t.Fatalf("expected forked matter thread to preserve origin agent_id=personal-alex, got %q", forkedTh.AgentID)
+	if forkedTh.OriginMaskID != "entry-mask" {
+		t.Fatalf("expected forked matter thread to preserve origin_mask_id=entry-mask, got %q", forkedTh.OriginMaskID)
 	}
 	forkedTurns, err := st.Threads().ListTurnsByThread(ctx, scope, forkedTh.ID, 10)
 	if err != nil || len(forkedTurns) == 0 {
-		t.Fatalf("expected auto-dispatched initial turn on delegated worker thread, got %d err=%v", len(forkedTurns), err)
+		t.Fatalf("expected auto-dispatched initial turn on promoted matter thread, got %d err=%v", len(forkedTurns), err)
 	}
 
-	// Verify 0ms custom rules (direct_answer prefix + spawn_with_worker keyword).
+	// Verify 0ms custom rules (direct_answer prefix + spawn_with_capability keyword).
 	zero := 0
 	eng.SetTriageConfig(domain.TriageConfig{
 		Mode:                  domain.TriageModeAuto,
@@ -332,13 +319,13 @@ func TestFrontDesk_CustomRulesAndWorkerDelegation(t *testing.T) {
 				Action:     domain.TriageRuleActionDirectAnswer,
 			},
 			{
-				ID:            "r-worker",
-				Name:          "代码任务派工",
-				Enabled:       true,
-				MatchKind:     domain.TriageRuleMatchKeywordAny,
-				MatchValue:    "重构,修Bug",
-				Action:        domain.TriageRuleActionSpawnWithWorker,
-				TargetAgentID: "code-worker",
+				ID:                 "r-cap",
+				Name:               "通用能力路由",
+				Enabled:            true,
+				MatchKind:          domain.TriageRuleMatchKeywordAny,
+				MatchValue:         "重构,修Bug",
+				Action:             domain.TriageRuleActionSpawnWithCapability,
+				TargetCapabilityID: "general-multimodal",
 			},
 		},
 	})
@@ -353,21 +340,17 @@ func TestFrontDesk_CustomRulesAndWorkerDelegation(t *testing.T) {
 		t.Fatalf("expected 0ms direct_answer rule hit, got lane=%s trace=%+v", directRes.Lane, directRes.Trace)
 	}
 
-	workerRes, err := eng.SendFrontDeskMessage(ctx, scope, engine.SendFrontDeskInput{
-		Prompt:            "帮我把 Alex 菜单重构一下",
-		HarnessInstanceID: "agy",
+	capRes, err := eng.SendFrontDeskMessage(ctx, scope, engine.SendFrontDeskInput{
+		Prompt: "帮我把 Alex 菜单重构一下",
 	})
 	if err != nil {
-		t.Fatalf("custom spawn_with_worker rule: %v", err)
+		t.Fatalf("custom spawn_with_capability rule: %v", err)
 	}
-	if workerRes.Lane != domain.TriageLaneSpawnStreams || len(workerRes.SpawnedStreams) != 1 {
-		t.Fatalf("expected spawn_streams with 1 stream, got %+v", workerRes)
+	if capRes.Lane != domain.TriageLaneSpawnStreams || len(capRes.SpawnedStreams) != 1 {
+		t.Fatalf("expected spawn_streams with 1 stream, got %+v", capRes)
 	}
-	spawnedTh, err := st.Threads().GetThread(ctx, scope, workerRes.SpawnedStreams[0].ThreadID)
-	if err != nil {
-		t.Fatalf("get spawned thread: %v", err)
-	}
-	if spawnedTh.AgentID != "code-worker" {
-		t.Fatalf("expected spawned stream agent_id=code-worker, got %q", spawnedTh.AgentID)
+	spawnedRuns, err := st.Runs().ListRunsByThread(ctx, scope, capRes.SpawnedStreams[0].ThreadID)
+	if err != nil || len(spawnedRuns) == 0 || spawnedRuns[0].HarnessInstanceID != "agy" {
+		t.Fatalf("expected spawned stream dispatched via general-multimodal (agy), got %+v err=%v", spawnedRuns, err)
 	}
 }

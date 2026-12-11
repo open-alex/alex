@@ -33,9 +33,15 @@ export type TurnDTO = components["schemas"]["TurnDTO"];
 export type ThreadInboxItemDTO = components["schemas"]["ThreadInboxItemDTO"];
 export type InputAttachmentDTO = components["schemas"]["InputAttachmentDTO"];
 export type TranscriptMetaDTO = components["schemas"]["TranscriptMetaDTO"];
-export type AgentProfileDTO = components["schemas"]["AgentProfileDTO"];
-export type CreateAgentProfileRequest = components["schemas"]["CreateAgentProfileRequest"];
-export type UpdateAgentProfileRequest = components["schemas"]["UpdateAgentProfileRequest"];
+export type ChannelMaskDTO = components["schemas"]["ChannelMaskDTO"];
+export type CreateChannelMaskRequest = components["schemas"]["CreateChannelMaskRequest"];
+export type UpdateChannelMaskRequest = components["schemas"]["UpdateChannelMaskRequest"];
+export type CapabilityProfileDTO = components["schemas"]["CapabilityProfileDTO"];
+export type CreateCapabilityProfileRequest = components["schemas"]["CreateCapabilityProfileRequest"];
+export type UpdateCapabilityProfileRequest = components["schemas"]["UpdateCapabilityProfileRequest"];
+export type SimulateScheduleRequest = components["schemas"]["SimulateScheduleRequest"];
+export type SimulateScheduleResponse = components["schemas"]["SimulateScheduleResponse"];
+export type JointCandidateDecisionDTO = components["schemas"]["JointCandidateDecisionDTO"];
 export type ScheduledTimerDTO = components["schemas"]["ScheduledTimerDTO"];
 export type ScheduleWakeupRequest = components["schemas"]["ScheduleWakeupRequest"];
 export type ChannelBindingPrefsDTO = components["schemas"]["ChannelBindingPrefsDTO"];
@@ -365,22 +371,38 @@ export const api = {
       body: JSON.stringify(body),
     }),
 
-  listAgentProfiles: (spaceId = "") => {
-    const qs = spaceId ? `?space_id=${encodeURIComponent(spaceId)}` : "";
-    return request<AgentProfileDTO[]>(`/api/v1/agents${qs}`);
-  },
-  createAgentProfile: (body: CreateAgentProfileRequest) =>
-    request<AgentProfileDTO>("/api/v1/agents", {
+  listChannelMasks: () => request<ChannelMaskDTO[]>("/api/v1/masks"),
+  createChannelMask: (body: CreateChannelMaskRequest) =>
+    request<ChannelMaskDTO>("/api/v1/masks", {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  updateAgentProfile: (id: string, body: UpdateAgentProfileRequest) =>
-    request<AgentProfileDTO>(`/api/v1/agents/${encodeURIComponent(id)}`, {
+  updateChannelMask: (id: string, body: UpdateChannelMaskRequest) =>
+    request<ChannelMaskDTO>(`/api/v1/masks/${encodeURIComponent(id)}`, {
       method: "PATCH",
       body: JSON.stringify(body),
     }),
-  deleteAgentProfile: (id: string) =>
-    request<void>(`/api/v1/agents/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  deleteChannelMask: (id: string) =>
+    request<void>(`/api/v1/masks/${encodeURIComponent(id)}`, { method: "DELETE" }),
+
+  listCapabilities: () => request<CapabilityProfileDTO[]>("/api/v1/capabilities"),
+  createCapability: (body: CreateCapabilityProfileRequest) =>
+    request<CapabilityProfileDTO>("/api/v1/capabilities", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  updateCapability: (id: string, body: UpdateCapabilityProfileRequest) =>
+    request<CapabilityProfileDTO>(`/api/v1/capabilities/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  deleteCapability: (id: string) =>
+    request<void>(`/api/v1/capabilities/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  simulateSchedule: (body: SimulateScheduleRequest) =>
+    request<SimulateScheduleResponse>("/api/v1/capabilities/simulate", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
 
   listScheduledTimers: (threadId = "") => {
     const qs = threadId ? `?thread_id=${encodeURIComponent(threadId)}` : "";
@@ -957,7 +979,7 @@ export type TriageRuleAction =
   | "route_thread"
   | "direct_answer"
   | "force_space_readonly"
-  | "spawn_with_worker";
+  | "spawn_with_capability";
 
 export interface TriageRuleDTO {
   id: string;
@@ -968,7 +990,7 @@ export interface TriageRuleDTO {
   action: TriageRuleAction;
   target_thread?: string;
   target_space?: string;
-  target_agent_id?: string;
+  target_capability_id?: string;
 }
 
 export interface TriageSettingsDTO {
@@ -1171,6 +1193,7 @@ export interface SpaceDTO {
   is_default: boolean;
   node_policy_mode: SpaceNodePolicyMode;
   lock_node_boundary: boolean;
+  default_node_id?: string;
   default_requires: Record<string, string>;
   subscription: SpaceSubscriptionDTO;
   node_binding: ResolvedNodeBindingDTO;
@@ -1184,6 +1207,7 @@ export interface CreateSpaceRequest {
   name: string;
   description?: string;
   tone?: SpaceTone;
+  default_node_id?: string;
   default_requires?: Record<string, string>;
   node_policy_mode?: SpaceNodePolicyMode;
   lock_node_boundary?: boolean;
@@ -1198,6 +1222,7 @@ export interface UpdateSpaceRequest {
   name?: string;
   description?: string;
   tone?: SpaceTone;
+  default_node_id?: string;
   default_requires?: Record<string, string>;
   is_default?: boolean;
 }

@@ -376,7 +376,7 @@ func TestMCPOfficialSDKVisibilityBrainAndExternalProxy(t *testing.T) {
 		r = r.WithContext(mcp.WithRunContext(r.Context(), mcp.RunContext{
 			ThreadID:     "th-router-1",
 			SpaceID:      "personal",
-			AgentID:      "personal-alex",
+			MaskID:       "personal-mask",
 			AllowedTools: []string{"alex_context_search", "alex_open_matter", "alex_list_timers"},
 		}))
 		gw.ServeMCP(w, r, scope, vis)
@@ -516,7 +516,7 @@ func TestMCPRunSpaceVisibilityAndEmptyAllowlistDenyAll(t *testing.T) {
 	}
 
 	// 2. VisibilitySpace must NOT leak private events, and personal run cannot cross into work space.
-	spaceSess := connect(mcp.RunContext{RunID: "r-space", SpaceID: "personal", AgentID: "personal-alex"}, domain.VisibilitySpace)
+	spaceSess := connect(mcp.RunContext{RunID: "r-space", SpaceID: "personal", MaskID: "personal-mask"}, domain.VisibilitySpace)
 	searchRes, err := spaceSess.CallTool(ctx, &sdkmcp.CallToolParams{
 		Name:      "alex_context_search",
 		Arguments: map[string]any{"query": "MARKER"},
@@ -552,11 +552,11 @@ func TestMCPRunSpaceVisibilityAndEmptyAllowlistDenyAll(t *testing.T) {
 	}); err == nil && !meWrite.IsError {
 		t.Fatalf("expected direct me/profile.md write denial, got %s", extractFirstText(meWrite))
 	}
-	if otherAgentWrite, err := spaceSess.CallTool(ctx, &sdkmcp.CallToolParams{
+	if otherMaskWrite, err := spaceSess.CallTool(ctx, &sdkmcp.CallToolParams{
 		Name:      "alex_brain_write",
-		Arguments: map[string]any{"path": "agents/work-coder/MEMORY.md", "title": "Mem", "body": "tamper"},
-	}); err == nil && !otherAgentWrite.IsError {
-		t.Fatalf("expected cross-agent MEMORY.md write denial, got %s", extractFirstText(otherAgentWrite))
+		Arguments: map[string]any{"path": "masks/oncall/soul.md", "title": "Soul", "body": "tamper"},
+	}); err == nil && !otherMaskWrite.IsError {
+		t.Fatalf("expected runtime channel mask write denial, got %s", extractFirstText(otherMaskWrite))
 	}
 	if visEscWrite, err := spaceSess.CallTool(ctx, &sdkmcp.CallToolParams{
 		Name:      "alex_brain_write",

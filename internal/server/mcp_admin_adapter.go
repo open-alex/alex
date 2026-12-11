@@ -104,7 +104,7 @@ func (a *mcpAdminAdapter) ListChannels(ctx context.Context, scope domain.AuthSco
 	}
 	out := make([]mcp.AdminChannelSummary, 0, len(items))
 	for _, inst := range items {
-		sp := s.resolveChannelAgentSpace(ctx, scope, inst.AgentID)
+		sp := s.resolveChannelMaskSpace(ctx, scope, inst.MaskID)
 		if callerSpaceID != "" && sp != callerSpaceID {
 			continue
 		}
@@ -263,7 +263,7 @@ func (a *mcpAdminAdapter) UpdateChannelRouting(ctx context.Context, scope domain
 	if err != nil {
 		return mcp.AdminChannelSummary{}, err
 	}
-	instSpace := s.resolveChannelAgentSpace(ctx, scope, inst.AgentID)
+	instSpace := s.resolveChannelMaskSpace(ctx, scope, inst.MaskID)
 	if callerSpaceID != "" && instSpace != callerSpaceID {
 		return mcp.AdminChannelSummary{}, fmt.Errorf("%w: cross-space channel modification denied", domain.ErrForbidden)
 	}
@@ -299,7 +299,7 @@ func (a *mcpAdminAdapter) UpdateChannelRouting(ctx context.Context, scope domain
 	if in.ResetP2PBindings && prevP2PMode == nextP2PMode {
 		effectivePrev = ""
 	}
-	s.reconcileChannelP2PRoutingOnUpdate(ctx, scope, inst, inst.AgentID, effectivePrev, nextP2PMode)
+	s.reconcileChannelP2PRoutingOnUpdate(ctx, scope, inst, inst.MaskID, effectivePrev, nextP2PMode)
 	if s.channels != nil {
 		if inst.Mode == domain.ChannelModeManaged && inst.Enabled {
 			if syncErr := s.channels.SyncInstance(ctx, inst); syncErr != nil {
@@ -330,7 +330,7 @@ func (s *Server) toMCPChannelSummary(inst domain.ChannelInstance, spaceID string
 		PluginID:    inst.PluginID,
 		InstanceKey: inst.InstanceKey,
 		DisplayName: inst.DisplayName,
-		AgentID:     inst.AgentID,
+		MaskID:      inst.MaskID,
 		SpaceID:     spaceID,
 		P2PMode:     normalizedChannelP2PMode(cfg),
 		Mode:        inst.Mode,

@@ -41,7 +41,7 @@ func (s *Server) buildOwnerSettingsResponse(r *http.Request, scope domain.AuthSc
 	if suggestions == nil {
 		suggestions = []domain.OwnerProfileSuggestion{}
 	}
-	l0 := engine.BuildL0StaticContext(profile, nil)
+	l0 := engine.BuildL0StaticContext(profile, nil, true)
 	actor := profile.Name
 	if actor == "" {
 		actor = "Owner"

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ArrowDown, ArrowUp, Check, Play, Plus, RefreshCw, Trash2 } from "lucide-react";
 import {
   api,
-  type AgentProfileDTO,
+  type CapabilityProfileDTO,
   type ChannelInstanceDTO,
   type SpaceDTO,
   type ThreadDTO,
@@ -25,7 +25,7 @@ export interface TriageStatusSummary {
 interface TriageSettingsPanelProps {
   spaces?: SpaceDTO[];
   defaultSpaceId?: string;
-  agents?: AgentProfileDTO[];
+  capabilities?: CapabilityProfileDTO[];
   channels?: ChannelInstanceDTO[];
   threads?: ThreadDTO[];
   onNotify: (tone: "success" | "error" | "info", message: string) => void;
@@ -54,7 +54,7 @@ export function computeTriageSummary(cfg: TriageSettingsDTO | null): TriageStatu
 export function TriageSettingsPanel({
   spaces = [],
   defaultSpaceId = "",
-  agents = [],
+  capabilities = [],
   channels = [],
   threads = [],
   onNotify,
@@ -88,9 +88,9 @@ export function TriageSettingsPanel({
   const [newAction, setNewAction] = useState<TriageRuleAction>("route_thread");
   const [newTargetThread, setNewTargetThread] = useState("");
   const [newTargetSpace, setNewTargetSpace] = useState(fallbackSpace);
-  const [newTargetAgent, setNewTargetAgent] = useState("");
+  const [newTargetCapability, setNewTargetCapability] = useState("");
 
-  const workerAgents = agents.filter((a) => a.role === "worker" && a.enabled);
+  const enabledCapabilities = capabilities.filter((c) => c.enabled);
   const topicThreads = threads.filter((t) => t.kind !== "main");
 
   const load = useCallback(async () => {
@@ -219,8 +219,8 @@ export function TriageSettingsPanel({
       onNotify("error", "请选择或填写要归入的目标话题名称");
       return;
     }
-    if (newAction === "spawn_with_worker" && !newTargetAgent.trim()) {
-      onNotify("error", "请选择要自动派工的后台执行器");
+    if (newAction === "spawn_with_capability" && !newTargetCapability.trim()) {
+      onNotify("error", "请选择要自动调度的能力画像");
       return;
     }
     const created: TriageRuleDTO = {
@@ -234,7 +234,9 @@ export function TriageSettingsPanel({
       ...(newAction === "force_space_readonly"
         ? { target_space: newTargetSpace.trim() || fallbackSpace }
         : {}),
-      ...(newAction === "spawn_with_worker" ? { target_agent_id: newTargetAgent.trim() } : {}),
+      ...(newAction === "spawn_with_capability"
+        ? { target_capability_id: newTargetCapability.trim() }
+        : {}),
     };
     setRules((prev) => [...prev, created]);
     setNewRuleName("");
@@ -262,7 +264,8 @@ export function TriageSettingsPanel({
         : r.match_kind === "prefix"
           ? `消息以前缀「${r.match_value}」开头`
           : `消息来自渠道「${r.match_value}」`;
-    const workerName = agents.find((a) => a.id === r.target_agent_id)?.name || r.target_agent_id;
+    const capName =
+      capabilities.find((c) => c.id === r.target_capability_id)?.name || r.target_capability_id;
     const act =
       r.action === "route_thread"
         ? `直接归入话题「${r.target_thread}」（0ms 跳过模型）`
@@ -270,7 +273,7 @@ export function TriageSettingsPanel({
           ? "总台 1 秒轻答，不创建侧栏新话题"
           : r.action === "force_space_readonly"
             ? `锁定空间「${r.target_space}」并保持只读分诊`
-            : `自动新建话题并派工给「${workerName}」`;
+            : `自动新建话题并按能力「${capName}」调度执行`;
     return { cond, act };
   };
 
@@ -386,8 +389,8 @@ export function TriageSettingsPanel({
             size="xs"
             onClick={() => {
               setAddingRule((v) => !v);
-              if (!newTargetAgent && workerAgents[0]) {
-                setNewTargetAgent(workerAgents[0].id);
+              if (!newTargetCapability && enabledCapabilities[0]) {
+                setNewTargetCapability(enabledCapabilities[0].id);
               }
             }}
           >
@@ -461,7 +464,7 @@ export function TriageSettingsPanel({
                 >
                   <option value="route_thread">直接归入指定话题（不存在则自动创建）</option>
                   <option value="direct_answer">总台 1 秒轻答（不新建侧栏话题）</option>
-                  <option value="spawn_with_worker">自动新建话题并派工给指定 Worker</option>
+                  <option value="spawn_with_capability">自动新建话题并按能力画像调度</option>
                   <option value="force_space_readonly">锁定目标空间与只读分诊</option>
                 </select>
               </label>
@@ -485,18 +488,18 @@ export function TriageSettingsPanel({
                 </label>
               )}
 
-              {newAction === "spawn_with_worker" && (
+              {newAction === "spawn_with_capability" && (
                 <label className="flex flex-col gap-1 text-[11.5px] text-ink-2">
-                  <span>派工目标 Worker</span>
+                  <span>目标能力画像</span>
                   <select
-                    value={newTargetAgent}
-                    onChange={(e) => setNewTargetAgent(e.target.value)}
+                    value={newTargetCapability}
+                    onChange={(e) => setNewTargetCapability(e.target.value)}
                     className="ade-input text-[12px]"
                   >
-                    <option value="">选择后台执行器…</option>
-                    {workerAgents.map((w) => (
-                      <option key={w.id} value={w.id}>
-                        {w.name} ({w.id})
+                    <option value="">选择能力画像…</option>
+                    {enabledCapabilities.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} ({c.harness_instance_id})
                       </option>
                     ))}
                   </select>

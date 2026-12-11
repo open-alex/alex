@@ -60,18 +60,12 @@ func (s *Service) PlanSteps(ctx context.Context, scope domain.AuthScope, matterI
 		return PlanStepsResult{}, fmt.Errorf("engine.plan_steps.list_existing: %w", err)
 	}
 
-	// Inherit Matter's companion Thread repositories and assigned Agent default harness so
-	// agent-proposed Step plans never silently lose repo mounts or fall back to "mock".
+	// Inherit Matter's companion Thread repositories so agent-proposed Step plans never lose repo mounts.
 	var matterRepoIDs []string
 	defaultStepHarness := ""
 	if matter.ThreadID != "" {
 		if mThread, tErr := s.store.Threads().GetThread(ctx, scope, matter.ThreadID); tErr == nil {
 			matterRepoIDs = dedupNonEmpty(mThread.RepoIDs)
-			if mThread.AgentID != "" {
-				if ag, aErr := s.resolveThreadAgent(ctx, scope, mThread.AgentID); aErr == nil && ag != nil && ag.Profile.DefaultHarness != "" {
-					defaultStepHarness = ag.Profile.DefaultHarness
-				}
-			}
 		}
 	}
 	if defaultStepHarness == "" {

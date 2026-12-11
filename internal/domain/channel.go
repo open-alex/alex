@@ -55,7 +55,7 @@ type ChannelInstance struct {
 	PluginID        string
 	InstanceKey     string
 	DisplayName     string
-	AgentID         string
+	MaskID          string
 	Mode            ChannelMode
 	Enabled         bool
 	ConfigJSON      []byte

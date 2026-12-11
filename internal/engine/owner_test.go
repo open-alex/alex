@@ -51,7 +51,7 @@ func TestOwnerProfileRoundTripAndL0L3Separation(t *testing.T) {
 		t.Fatalf("roundtrip mismatch: %+v", got)
 	}
 
-	l0 := engine.BuildL0StaticContext(got, nil)
+	l0 := engine.BuildL0StaticContext(got, nil, true)
 	if !strings.Contains(l0, "Owner Name: Alice") || !strings.Contains(l0, "Base Location: Hangzhou") {
 		t.Fatalf("expected owner details in L0: %s", l0)
 	}

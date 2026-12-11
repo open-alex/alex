@@ -64,92 +64,92 @@ func TestAgentProfileAffinitySoulInjectionAndSessionIsolation(t *testing.T) {
 	eng := engine.NewService(st, obs.NewMetrics())
 	eng.SetBrainStore(brain)
 
-	routerProfile, err := eng.CreateAgentProfile(ctx, scope, engine.CreateAgentProfileInput{
-		ID:             "personal-alex",
-		SpaceID:        "personal",
-		Name:           "Alex 主助理",
-		Role:           domain.AgentRoleRouter,
-		DefaultHarness: "agy",
-		DefaultNodeID:  "local-workstation",
-		DefaultWorkdir: "/work/Alex",
-		AllowedTools:   []string{"alex_open_matter", "alex_schedule_wakeup"},
-		SoulMarkdown:   "你是理性、直接的个人中枢助理，禁止废话。",
-		MemoryMarkdown: "- 主源码位于 local-workstation:/work/Alex",
+	mask, err := eng.CreateChannelMask(ctx, scope, engine.CreateChannelMaskInput{
+		ID:                  "work-helper",
+		DisplayName:         "工作助手",
+		Visibility:          domain.VisibilityPrivate,
+		ReadOnlyDefault:     true,
+		DefaultSpaceID:      "default",
+		DefaultCapabilityID: "general-multimodal",
+		AllowedTools:        []string{"alex_open_matter", "alex_schedule_wakeup"},
+		SoulMarkdown:        "你是理性、直接的助理，禁止废话。",
+		AgentsMarkdown:      "- 回复前先确认边界与风险。",
 	})
 	if err != nil {
-		t.Fatalf("CreateAgentProfile: %v", err)
+		t.Fatalf("CreateChannelMask: %v", err)
 	}
-	if routerProfile.SoulMarkdown == "" || routerProfile.MemoryMarkdown == "" {
-		t.Fatalf("expected Brain docs persisted and loaded, got %+v", routerProfile)
+	if mask.SoulMarkdown == "" || mask.AgentsMarkdown == "" {
+		t.Fatalf("expected Brain docs persisted and loaded, got %+v", mask)
 	}
 
-	// Route inbound P2P chat bound to personal-alex AgentProfile -> auto-binds AgentID onto Thread.
+	defNode := "local-workstation"
+	if _, err := eng.UpdateSpace(ctx, scope, "default", engine.UpdateSpaceInput{DefaultNodeID: &defNode}); err != nil {
+		t.Fatalf("UpdateSpace: %v", err)
+	}
+
+	// Route inbound P2P chat bound to work-helper ChannelMask -> binds OriginMaskID onto Thread.
 	route, err := eng.ResolveInboundRoute(ctx, scope, engine.RouteInboundChannelInput{
-		Channel:      "feishu:personal",
+		Channel:      "feishu:work",
 		SessionKey:   "p2p:oc_1",
 		ChatID:       "oc_1",
 		ChatType:     "p2p",
-		SpaceID:      "personal",
+		SpaceID:      "default",
 		P2PMode:      "dedicated",
-		AgentID:      "personal-alex",
-		DefaultTitle: "个人飞书 · Alex",
+		MaskID:       "work-helper",
+		DefaultTitle: "飞书工作通道",
 	})
-	if err != nil || route.Thread.AgentID != "personal-alex" {
-		t.Fatalf("expected routed thread bound to personal-alex, got %+v err=%v", route, err)
+	if err != nil || route.Thread.OriginMaskID != "work-helper" {
+		t.Fatalf("expected routed thread bound to work-helper, got %+v err=%v", route, err)
 	}
 
-	// Sending a turn without specifying harness/node/workdir inherits profile defaults + router readonly + soul/memory preamble.
+	// Sending a turn without specifying harness/node inherits mask readonly + default capability + space default node + 3-block L0.
 	res, err := eng.SendThreadTurn(ctx, scope, route.Thread.ID, engine.SendThreadTurnInput{
 		Prompt: "检查下现状",
 	})
 	if err != nil || res.Queued || res.Run == nil {
 		t.Fatalf("SendThreadTurn: %+v err=%v", res, err)
 	}
-	if res.Run.NodeID != "local-workstation" || res.Run.HarnessInstanceID != "agy" || res.Run.Workdir != "/work/Alex" || !res.Run.ReadOnly {
-		t.Fatalf("expected agent affinity/defaults applied (local-workstation/agy//work/Alex/readonly), got %+v", res.Run)
+	if res.Run.NodeID != "local-workstation" || res.Run.HarnessInstanceID != "agy" || !res.Run.ReadOnly {
+		t.Fatalf("expected mask defaults + space default node (local-workstation/agy/readonly), got %+v", res.Run)
 	}
 	tasks, err := st.Outbox().LeaseDueOutbox(ctx, now.Add(time.Second), time.Minute, 10)
 	if err != nil || len(tasks) == 0 {
 		t.Fatalf("LeaseDueOutbox: %v", err)
 	}
 	payload := string(tasks[0].PayloadJSON)
-	if !strings.Contains(payload, "[Agent Soul: Alex 主助理]") ||
-		!strings.Contains(payload, "[Agent Memory Index]") ||
-		!strings.Contains(payload, "[Router Role Policy]") {
-		t.Fatalf("expected soul, memory, and router policy injected on cold start, got: %s", payload)
+	if !strings.Contains(payload, "## Channel Persona Mask: 工作助手") ||
+		!strings.Contains(payload, "## Channel Operating Rules") ||
+		!strings.Contains(payload, "## Alex Core Operating Policy") {
+		t.Fatalf("expected 3-block L0 injected on cold start, got: %s", payload)
 	}
 
-	// Park native session under personal-alex, then verify switching Thread.AgentID isolates ThreadSession.
+	// Park native session under work-helper, then verify switching Thread.OriginMaskID isolates ThreadSession.
 	_ = st.Threads().CompleteTurn(ctx, scope, res.Turn.ID, domain.TurnStatusSucceeded, "ok", now)
 	_ = st.Runs().TransitionRunState(ctx, scope, res.Run.ID, domain.RunStateQueued, domain.RunStateDispatching, domain.RunPatch{UpdatedAt: now})
 	_ = st.Runs().TransitionRunState(ctx, scope, res.Run.ID, domain.RunStateDispatching, domain.RunStateRunning, domain.RunPatch{UpdatedAt: now})
-	_ = st.Runs().TransitionRunState(ctx, scope, res.Run.ID, domain.RunStateRunning, domain.RunStateSucceeded, domain.RunPatch{ParkedSessionID: "sess-personal-1", UpdatedAt: now})
+	_ = st.Runs().TransitionRunState(ctx, scope, res.Run.ID, domain.RunStateRunning, domain.RunStateSucceeded, domain.RunPatch{ParkedSessionID: "sess-mask-1", UpdatedAt: now})
 	finRun, _ := st.Runs().GetRun(ctx, scope, res.Run.ID)
 	eng.OnRunTerminal(ctx, scope, finRun, nil)
 
-	if _, err := eng.CreateAgentProfile(ctx, scope, engine.CreateAgentProfileInput{
-		ID:             "work-coder",
-		SpaceID:        "personal",
-		Name:           "研发助手",
-		Role:           domain.AgentRoleWorker,
-		DefaultHarness: "agy",
-		DefaultNodeID:  "local-workstation",
-		DefaultWorkdir: "/work/Alex",
+	if _, err := eng.CreateChannelMask(ctx, scope, engine.CreateChannelMaskInput{
+		ID:          "oncall-mask",
+		DisplayName: "值班助手",
+		Visibility:  domain.VisibilitySpace,
 	}); err != nil {
-		t.Fatalf("CreateAgentProfile work-coder: %v", err)
+		t.Fatalf("CreateChannelMask oncall-mask: %v", err)
 	}
-	nextAgent := "work-coder"
-	if _, err := eng.UpdateThread(ctx, scope, route.Thread.ID, engine.UpdateThreadInput{AgentID: &nextAgent}); err != nil {
-		t.Fatalf("UpdateThread agent_id: %v", err)
+	nextMask := "oncall-mask"
+	if _, err := eng.UpdateThread(ctx, scope, route.Thread.ID, engine.UpdateThreadInput{OriginMaskID: &nextMask}); err != nil {
+		t.Fatalf("UpdateThread origin_mask_id: %v", err)
 	}
 	res2, err := eng.SendThreadTurn(ctx, scope, route.Thread.ID, engine.SendThreadTurnInput{
-		Prompt: "换人格继续",
+		Prompt: "换面具继续",
 	})
 	if err != nil || res2.Run == nil {
 		t.Fatalf("SendThreadTurn 2: %+v err=%v", res2, err)
 	}
 	if res2.Run.ParkedSessionID != "" {
-		t.Fatalf("expected isolated fresh session after switching agent_id, got %q", res2.Run.ParkedSessionID)
+		t.Fatalf("expected isolated fresh session after switching origin_mask_id, got %q", res2.Run.ParkedSessionID)
 	}
 }
 

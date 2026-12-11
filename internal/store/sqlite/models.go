@@ -404,7 +404,7 @@ type accessTokenRow struct {
 	TurnID                 string `gorm:"column:turn_id"`
 	MatterID               string `gorm:"column:matter_id"`
 	SpaceID                string `gorm:"column:space_id"`
-	AgentID                string `gorm:"column:agent_id"`
+	MaskID                 string `gorm:"column:agent_id"`
 	Visibility             string `gorm:"column:visibility"`
 	AllowedToolsRestricted int    `gorm:"column:allowed_tools_restricted"`
 	AllowedToolsJSON       string `gorm:"column:allowed_tools_json"`
@@ -463,7 +463,7 @@ type channelInstanceRow struct {
 	PluginID        string `gorm:"column:plugin_id"`
 	InstanceKey     string `gorm:"column:instance_key"`
 	DisplayName     string `gorm:"column:display_name"`
-	AgentID         string `gorm:"column:agent_id"`
+	MaskID          string `gorm:"column:mask_id"`
 	Mode            string `gorm:"column:mode"`
 	Enabled         int    `gorm:"column:enabled"`
 	ConfigJSON      string `gorm:"column:config_json"`
@@ -506,7 +506,7 @@ type threadRow struct {
 	Title         string `gorm:"column:title"`
 	TitleLocked   int    `gorm:"column:title_locked"`
 	StatusLine    string `gorm:"column:status_line"`
-	AgentID       string `gorm:"column:agent_id"`
+	OriginMaskID  string `gorm:"column:origin_mask_id"`
 	SourceChannel string `gorm:"column:source_channel"`
 	SourceActor   string `gorm:"column:source_actor"`
 	LastTurnAt    *int64 `gorm:"column:last_turn_at"`
@@ -558,7 +558,7 @@ func (frontDeskDisambiguationRow) TableName() string { return "frontdesk_disambi
 type threadSessionRow struct {
 	TenantID          string `gorm:"column:tenant_id;primaryKey"`
 	ThreadID          string `gorm:"column:thread_id;primaryKey"`
-	AgentID           string `gorm:"column:agent_id;primaryKey"`
+	MaskID            string `gorm:"column:mask_id;primaryKey"`
 	NodeID            string `gorm:"column:node_id;primaryKey"`
 	HarnessInstanceID string `gorm:"column:harness_instance_id;primaryKey"`
 	WorkdirKey        string `gorm:"column:workdir_key;primaryKey"`
@@ -576,6 +576,7 @@ type channelBindingRow struct {
 	ThreadKey      string `gorm:"column:thread_key"`
 	ChatType       string `gorm:"column:chat_type"`
 	ActiveThreadID string `gorm:"column:active_thread_id"`
+	MaskIDOverride string `gorm:"column:mask_id_override"`
 	PrefsJSON      string `gorm:"column:prefs_json"`
 	UpdatedAt      int64  `gorm:"column:updated_at"`
 }
@@ -621,30 +622,25 @@ type threadInboxRow struct {
 
 func (threadInboxRow) TableName() string { return "thread_inbox" }
 
-type agentProfileRow struct {
+type channelMaskRow struct {
 	ID                     string `gorm:"column:id;primaryKey"`
-	TenantID               string `gorm:"column:tenant_id"`
-	SpaceID                string `gorm:"column:space_id"`
+	TenantID               string `gorm:"column:tenant_id;primaryKey"`
 	OwnerUserID            string `gorm:"column:owner_user_id"`
-	Name                   string `gorm:"column:name"`
-	Role                   string `gorm:"column:role"`
+	DisplayName            string `gorm:"column:display_name"`
 	Description            string `gorm:"column:description"`
-	DefaultHarness         string `gorm:"column:default_harness"`
-	DefaultModel           string `gorm:"column:default_model"`
-	DefaultEffort          string `gorm:"column:default_effort"`
-	DefaultNodeID          string `gorm:"column:default_node_id"`
-	DefaultWorkdir         string `gorm:"column:default_workdir"`
-	DelegateWorkerID       string `gorm:"column:delegate_worker_id"`
-	SelectorJSON           string `gorm:"column:selector_json"`
+	Visibility             string `gorm:"column:visibility"`
+	ReadOnlyDefault        int    `gorm:"column:readonly_default"`
 	AllowedToolsRestricted int    `gorm:"column:allowed_tools_restricted"`
 	AllowedToolsJSON       string `gorm:"column:allowed_tools_json"`
-	ReadOnlyDefault        int    `gorm:"column:readonly_default"`
+	DefaultSpaceID         string `gorm:"column:default_space_id"`
+	DefaultCapabilityID    string `gorm:"column:default_capability_id"`
+	PassRulesToSteps       int    `gorm:"column:pass_rules_to_steps"`
 	Enabled                int    `gorm:"column:enabled"`
 	CreatedAt              int64  `gorm:"column:created_at"`
 	UpdatedAt              int64  `gorm:"column:updated_at"`
 }
 
-func (agentProfileRow) TableName() string { return "agent_profiles" }
+func (channelMaskRow) TableName() string { return "channel_masks" }
 
 type eventAdmissionRuleRow struct {
 	ID                  string `gorm:"column:id;primaryKey"`

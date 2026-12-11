@@ -48,7 +48,7 @@ func (b *repoBundle) CreateAccessToken(ctx context.Context, rec domain.AccessTok
 		row.TurnID = strings.TrimSpace(rec.RunCapability.TurnID)
 		row.MatterID = strings.TrimSpace(rec.RunCapability.MatterID)
 		row.SpaceID = strings.TrimSpace(rec.RunCapability.SpaceID)
-		row.AgentID = strings.TrimSpace(rec.RunCapability.AgentID)
+		row.MaskID = strings.TrimSpace(rec.RunCapability.MaskID)
 		row.Visibility = string(rec.RunCapability.Visibility)
 		row.AllowedToolsRestricted = boolToInt(rec.RunCapability.AllowedToolsRestricted)
 		row.AllowedToolsJSON = toolsJSON
@@ -192,7 +192,7 @@ func accessTokenFromRow(row accessTokenRow) (domain.AccessTokenRecord, error) {
 			TurnID:                 row.TurnID,
 			MatterID:               row.MatterID,
 			SpaceID:                row.SpaceID,
-			AgentID:                row.AgentID,
+			MaskID:                 row.MaskID,
 			Visibility:             domain.Visibility(row.Visibility),
 			AllowedToolsRestricted: row.AllowedToolsRestricted != 0,
 			AllowedTools:           allowedTools,

@@ -33,35 +33,35 @@ func TestReconcileChannelP2PRoutingOnUpdate(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("CreateSpace: %v", err)
 	}
-	if err := st.Agents().CreateAgentProfile(ctx, scope, domain.AgentProfile{
-		ID:        "work-router",
-		TenantID:  scope.TenantID,
-		SpaceID:   "work",
-		Name:      "Work Router",
-		Role:      domain.AgentRoleRouter,
-		Enabled:   true,
-		CreatedAt: now,
-		UpdatedAt: now,
+	if err := st.Masks().CreateChannelMask(ctx, scope, domain.ChannelMask{
+		ID:             "work-mask",
+		TenantID:       scope.TenantID,
+		DefaultSpaceID: "work",
+		DisplayName:    "Work Mask",
+		Visibility:     domain.VisibilityPrivate,
+		Enabled:        true,
+		CreatedAt:      now,
+		UpdatedAt:      now,
 	}); err != nil {
-		t.Fatalf("CreateAgentProfile: %v", err)
+		t.Fatalf("CreateChannelMask: %v", err)
 	}
-	if err := st.Agents().CreateAgentProfile(ctx, scope, domain.AgentProfile{
-		ID:        "second-router",
-		TenantID:  scope.TenantID,
-		SpaceID:   "work",
-		Name:      "Second Router",
-		Role:      domain.AgentRoleRouter,
-		Enabled:   true,
-		CreatedAt: now,
-		UpdatedAt: now,
+	if err := st.Masks().CreateChannelMask(ctx, scope, domain.ChannelMask{
+		ID:             "second-mask",
+		TenantID:       scope.TenantID,
+		DefaultSpaceID: "work",
+		DisplayName:    "Second Mask",
+		Visibility:     domain.VisibilityPrivate,
+		Enabled:        true,
+		CreatedAt:      now,
+		UpdatedAt:      now,
 	}); err != nil {
-		t.Fatalf("CreateAgentProfile(second): %v", err)
+		t.Fatalf("CreateChannelMask(second): %v", err)
 	}
 
 	dedicatedTh, err := eng.CreateThread(ctx, scope, engine.CreateThreadInput{
-		SpaceID: "work",
-		Title:   "Dedicated Bot",
-		AgentID: "work-router",
+		SpaceID:      "work",
+		Title:        "Dedicated Bot",
+		OriginMaskID: "work-mask",
 	})
 	if err != nil {
 		t.Fatalf("CreateThread: %v", err)
@@ -81,9 +81,9 @@ func TestReconcileChannelP2PRoutingOnUpdate(t *testing.T) {
 	inst := domain.ChannelInstance{
 		PluginID:    "feishu",
 		InstanceKey: "bot1",
-		AgentID:     "work-router",
+		MaskID:      "work-mask",
 	}
-	srv.reconcileChannelP2PRoutingOnUpdate(ctx, scope, inst, "work-router", "dedicated", "main")
+	srv.reconcileChannelP2PRoutingOnUpdate(ctx, scope, inst, "work-mask", "dedicated", "main")
 
 	if _, found, err := st.Routing().GetChannelBinding(ctx, scope, channelTag, "oc_p2p"); err != nil || found {
 		t.Fatalf("expected root p2p binding cleared, found=%v err=%v", found, err)
@@ -99,23 +99,23 @@ func TestReconcileChannelP2PRoutingOnUpdate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("EnsureMainThread: %v", err)
 	}
-	if mainTh.AgentID != "work-router" {
-		t.Fatalf("main thread agent_id = %q, want %q", mainTh.AgentID, "work-router")
+	if mainTh.OriginMaskID != "work-mask" {
+		t.Fatalf("main thread origin_mask_id = %q, want %q", mainTh.OriginMaskID, "work-mask")
 	}
 
-	// Subsequent second bot switching to main must not hijack an existing main agent_id.
+	// Subsequent second bot switching to main must not hijack an existing main origin_mask_id.
 	inst2 := domain.ChannelInstance{
 		PluginID:    "feishu",
 		InstanceKey: "bot2",
-		AgentID:     "second-router",
+		MaskID:      "second-mask",
 	}
-	srv.reconcileChannelP2PRoutingOnUpdate(ctx, scope, inst2, "second-router", "dedicated", "main")
+	srv.reconcileChannelP2PRoutingOnUpdate(ctx, scope, inst2, "second-mask", "dedicated", "main")
 	mainThAfter, err := eng.EnsureMainThread(ctx, scope, "work")
 	if err != nil {
 		t.Fatalf("EnsureMainThread after bot2: %v", err)
 	}
-	if mainThAfter.AgentID != "work-router" {
-		t.Fatalf("main thread agent_id overwritten to %q, want %q", mainThAfter.AgentID, "work-router")
+	if mainThAfter.OriginMaskID != "work-mask" {
+		t.Fatalf("main thread origin_mask_id overwritten to %q, want %q", mainThAfter.OriginMaskID, "work-mask")
 	}
 
 	// Next inbound P2P message with p2p_mode=main routes directly into work main thread.
@@ -124,7 +124,7 @@ func TestReconcileChannelP2PRoutingOnUpdate(t *testing.T) {
 		ChatID:     "oc_p2p",
 		ChatType:   "p2p",
 		SpaceID:    "work",
-		AgentID:    "work-router",
+		MaskID:     "work-mask",
 		P2PMode:    "main",
 		SessionKey: "oc_p2p",
 	})
@@ -143,31 +143,31 @@ func TestReconcileChannelP2PRoutingOnUpdate(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("CreateSpace(ops): %v", err)
 	}
-	if err := st.Agents().CreateAgentProfile(ctx, scope, domain.AgentProfile{
-		ID:        "ops-router",
-		TenantID:  scope.TenantID,
-		SpaceID:   "ops",
-		Name:      "Ops Router",
-		Role:      domain.AgentRoleRouter,
-		Enabled:   true,
-		CreatedAt: now,
-		UpdatedAt: now,
+	if err := st.Masks().CreateChannelMask(ctx, scope, domain.ChannelMask{
+		ID:             "ops-mask",
+		TenantID:       scope.TenantID,
+		DefaultSpaceID: "ops",
+		DisplayName:    "Ops Mask",
+		Visibility:     domain.VisibilityPrivate,
+		Enabled:        true,
+		CreatedAt:      now,
+		UpdatedAt:      now,
 	}); err != nil {
-		t.Fatalf("CreateAgentProfile(ops): %v", err)
+		t.Fatalf("CreateChannelMask(ops): %v", err)
 	}
 	opsRouted, err := eng.ResolveInboundRoute(ctx, scope, engine.RouteInboundChannelInput{
 		Channel:    "feishu:ops",
 		ChatID:     "oc_ops",
 		ChatType:   "p2p",
 		SpaceID:    "ops",
-		AgentID:    "ops-router",
+		MaskID:     "ops-mask",
 		P2PMode:    "main",
 		SessionKey: "oc_ops",
 	})
 	if err != nil {
 		t.Fatalf("ResolveInboundRoute(ops): %v", err)
 	}
-	if opsRouted.Thread.AgentID != "ops-router" {
-		t.Fatalf("ops main thread agent_id = %q, want ops-router", opsRouted.Thread.AgentID)
+	if opsRouted.Thread.OriginMaskID != "ops-mask" {
+		t.Fatalf("ops main thread origin_mask_id = %q, want ops-mask", opsRouted.Thread.OriginMaskID)
 	}
 }

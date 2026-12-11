@@ -57,23 +57,23 @@ type TriageRuleAction string
 
 // TriageRuleAction values govern Layer-0 custom routing outcomes.
 const (
-	TriageRuleActionRouteThread        TriageRuleAction = "route_thread"
-	TriageRuleActionDirectAnswer       TriageRuleAction = "direct_answer"
-	TriageRuleActionForceSpaceReadOnly TriageRuleAction = "force_space_readonly"
-	TriageRuleActionSpawnWithWorker    TriageRuleAction = "spawn_with_worker"
+	TriageRuleActionRouteThread         TriageRuleAction = "route_thread"
+	TriageRuleActionDirectAnswer        TriageRuleAction = "direct_answer"
+	TriageRuleActionForceSpaceReadOnly  TriageRuleAction = "force_space_readonly"
+	TriageRuleActionSpawnWithCapability TriageRuleAction = "spawn_with_capability"
 )
 
 // TriageRule is a user-editable 0ms Layer-0 rule evaluated in order before System-1 models.
 type TriageRule struct {
-	ID            string              `json:"id" toml:"id"`
-	Name          string              `json:"name,omitempty" toml:"name,omitempty"`
-	Enabled       bool                `json:"enabled" toml:"enabled"`
-	MatchKind     TriageRuleMatchKind `json:"match_kind" toml:"match_kind"`
-	MatchValue    string              `json:"match_value" toml:"match_value"`
-	Action        TriageRuleAction    `json:"action" toml:"action"`
-	TargetThread  string              `json:"target_thread,omitempty" toml:"target_thread,omitempty"`
-	TargetSpace   string              `json:"target_space,omitempty" toml:"target_space,omitempty"`
-	TargetAgentID string              `json:"target_agent_id,omitempty" toml:"target_agent_id,omitempty"`
+	ID                 string              `json:"id" toml:"id"`
+	Name               string              `json:"name,omitempty" toml:"name,omitempty"`
+	Enabled            bool                `json:"enabled" toml:"enabled"`
+	MatchKind          TriageRuleMatchKind `json:"match_kind" toml:"match_kind"`
+	MatchValue         string              `json:"match_value" toml:"match_value"`
+	Action             TriageRuleAction    `json:"action" toml:"action"`
+	TargetThread       string              `json:"target_thread,omitempty" toml:"target_thread,omitempty"`
+	TargetSpace        string              `json:"target_space,omitempty" toml:"target_space,omitempty"`
+	TargetCapabilityID string              `json:"target_capability_id,omitempty" toml:"target_capability_id,omitempty"`
 }
 
 // ValidateTriageRule ensures a custom Layer-0 rule has valid match/action semantics.
@@ -96,9 +96,9 @@ func ValidateTriageRule(r TriageRule) error {
 		if strings.TrimSpace(r.TargetSpace) == "" {
 			return fmt.Errorf("force_space_readonly rule requires target_space: %w", ErrInvalidInput)
 		}
-	case TriageRuleActionSpawnWithWorker:
-		if strings.TrimSpace(r.TargetAgentID) == "" {
-			return fmt.Errorf("spawn_with_worker rule requires target_agent_id: %w", ErrInvalidInput)
+	case TriageRuleActionSpawnWithCapability:
+		if strings.TrimSpace(r.TargetCapabilityID) == "" {
+			return fmt.Errorf("spawn_with_capability rule requires target_capability_id: %w", ErrInvalidInput)
 		}
 	default:
 		return fmt.Errorf("invalid triage rule action %q: %w", r.Action, ErrInvalidInput)

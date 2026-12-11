@@ -1414,6 +1414,9 @@ function stripTooltipMarkdown(text?: string): string {
               threads={threads}
               onNotify={notify}
               onChannelsChanged={syncChannelMeta}
+              onSpaceUpdated={(updated) =>
+                setSpaces((prev) => prev.map((sp) => (sp.id === updated.id ? updated : sp)))
+              }
               onSessionInvalidated={() => {
                 clearCsrfToken();
                 setAuthState("unauthenticated");

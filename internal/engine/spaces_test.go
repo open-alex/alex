@@ -269,18 +269,17 @@ func TestPromoteThreadWorkerFallbackDoesNotCrossToDefaultSpace(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("UpsertNode: %v", err)
 	}
-	if err := st.Agents().CreateAgentProfile(ctx, scope, domain.AgentProfile{
-		ID:             "personal-worker",
+	if err := st.Masks().CreateChannelMask(ctx, scope, domain.ChannelMask{
+		ID:             "personal-mask",
 		TenantID:       scope.TenantID,
-		SpaceID:        domain.DefaultSpaceID,
-		Name:           "Personal Worker",
-		Role:           domain.AgentRoleWorker,
-		DefaultHarness: "mock",
+		DefaultSpaceID: domain.DefaultSpaceID,
+		DisplayName:    "Personal Mask",
+		Visibility:     domain.VisibilityPrivate,
 		Enabled:        true,
 		CreatedAt:      now,
 		UpdatedAt:      now,
 	}); err != nil {
-		t.Fatalf("CreateAgentProfile personal-worker: %v", err)
+		t.Fatalf("CreateChannelMask personal-mask: %v", err)
 	}
 	th, err := eng.CreateThread(ctx, scope, engine.CreateThreadInput{
 		SpaceID: "homelab",
@@ -295,41 +294,9 @@ func TestPromoteThreadWorkerFallbackDoesNotCrossToDefaultSpace(t *testing.T) {
 		AutoDispatch: true,
 	})
 	if err != nil {
-		t.Fatalf("PromoteThreadToMatter without shared worker: %v", err)
+		t.Fatalf("PromoteThreadToMatter: %v", err)
 	}
-	if promotedThread.AgentID == "personal-worker" {
-		t.Fatalf("homelab thread must not inherit worker from legacy default space %q", domain.DefaultSpaceID)
-	}
-
-	if err := st.Agents().CreateAgentProfile(ctx, scope, domain.AgentProfile{
-		ID:             "shared-worker",
-		TenantID:       scope.TenantID,
-		SpaceID:        domain.SharedSpaceID,
-		Name:           "Shared Worker",
-		Role:           domain.AgentRoleWorker,
-		DefaultHarness: "mock",
-		Enabled:        true,
-		CreatedAt:      now,
-		UpdatedAt:      now,
-	}); err != nil {
-		t.Fatalf("CreateAgentProfile shared-worker: %v", err)
-	}
-	th2, err := eng.CreateThread(ctx, scope, engine.CreateThreadInput{
-		SpaceID: "homelab",
-		Title:   "Homelab DNS check",
-	})
-	if err != nil {
-		t.Fatalf("CreateThread 2: %v", err)
-	}
-	_, promotedThread2, err := eng.PromoteThreadToMatter(ctx, scope, th2.ID, engine.PromoteThreadInput{
-		Title:        "Audit DNS records",
-		Fork:         true,
-		AutoDispatch: true,
-	})
-	if err != nil {
-		t.Fatalf("PromoteThreadToMatter with shared worker: %v", err)
-	}
-	if promotedThread2.AgentID != "" {
-		t.Fatalf("expected promoted thread to preserve origin identity without blind worker fallback, got %q", promotedThread2.AgentID)
+	if promotedThread.OriginMaskID != "" {
+		t.Fatalf("homelab unmasked thread must stay unmasked after promotion, got %q", promotedThread.OriginMaskID)
 	}
 }

@@ -21,7 +21,7 @@ type frontDeskStreamItemDTO struct {
 	Title          string     `json:"title"`
 	StatusLine     string     `json:"status_line"`
 	Group          string     `json:"group"` // "needs_you" | "working" | "active" | "archived"
-	AgentID        string     `json:"agent_id,omitempty"`
+	OriginMaskID   string     `json:"origin_mask_id,omitempty"`
 	MatterID       string     `json:"matter_id,omitempty"`
 	MatterState    string     `json:"matter_state,omitempty"`
 	OriginThreadID string     `json:"origin_thread_id,omitempty"`
@@ -180,19 +180,19 @@ func (s *Server) handleListFrontDeskStreams(w http.ResponseWriter, r *http.Reque
 			continue
 		}
 		item := frontDeskStreamItemDTO{
-			ID:         th.ID,
-			SpaceID:    th.SpaceID,
-			Kind:       string(th.Kind),
-			State:      string(th.State),
-			Title:      th.Title,
-			StatusLine: strings.TrimSpace(th.StatusLine),
-			Group:      "active",
-			AgentID:    th.AgentID,
-			ProjectID:  strings.TrimSpace(th.ProjectID),
-			RepoIDs:    append([]string(nil), th.RepoIDs...),
-			TimerCount: timersByThread[th.ID],
-			LastTurnAt: th.LastTurnAt,
-			UpdatedAt:  th.UpdatedAt,
+			ID:           th.ID,
+			SpaceID:      th.SpaceID,
+			Kind:         string(th.Kind),
+			State:        string(th.State),
+			Title:        th.Title,
+			StatusLine:   strings.TrimSpace(th.StatusLine),
+			Group:        "active",
+			OriginMaskID: th.OriginMaskID,
+			ProjectID:    strings.TrimSpace(th.ProjectID),
+			RepoIDs:      append([]string(nil), th.RepoIDs...),
+			TimerCount:   timersByThread[th.ID],
+			LastTurnAt:   th.LastTurnAt,
+			UpdatedAt:    th.UpdatedAt,
 		}
 		if item.Title == "" {
 			item.Title = "未命名话题"
@@ -499,7 +499,7 @@ func (s *Server) handleUpdateTriageSettings(w http.ResponseWriter, r *http.Reque
 			rule.MatchValue = strings.TrimSpace(rule.MatchValue)
 			rule.TargetThread = strings.TrimSpace(rule.TargetThread)
 			rule.TargetSpace = strings.TrimSpace(rule.TargetSpace)
-			rule.TargetAgentID = strings.TrimSpace(rule.TargetAgentID)
+			rule.TargetCapabilityID = strings.TrimSpace(rule.TargetCapabilityID)
 			if err := domain.ValidateTriageRule(rule); err != nil {
 				writeJSONError(w, http.StatusBadRequest, err.Error())
 				return

@@ -47,7 +47,7 @@ func (b *repoBundle) CreateChannelInstance(ctx context.Context, inst domain.Chan
 		PluginID:        strings.TrimSpace(inst.PluginID),
 		InstanceKey:     strings.TrimSpace(inst.InstanceKey),
 		DisplayName:     strings.TrimSpace(inst.DisplayName),
-		AgentID:         strings.TrimSpace(inst.AgentID),
+		MaskID:          strings.TrimSpace(inst.MaskID),
 		Mode:            mode,
 		Enabled:         enabled,
 		ConfigJSON:      cfgJSON,
@@ -128,7 +128,7 @@ func (b *repoBundle) UpdateChannelInstance(ctx context.Context, scope domain.Aut
 		Where("tenant_id = ? AND id = ?", scope.TenantID, inst.ID).
 		Updates(map[string]any{
 			"display_name": strings.TrimSpace(inst.DisplayName),
-			"agent_id":     strings.TrimSpace(inst.AgentID),
+			"mask_id":      strings.TrimSpace(inst.MaskID),
 			"mode":         string(inst.Mode),
 			"enabled":      enabled,
 			"config_json":  cfgJSON,
@@ -194,7 +194,7 @@ func channelInstanceFromRow(row channelInstanceRow) domain.ChannelInstance {
 		PluginID:        row.PluginID,
 		InstanceKey:     row.InstanceKey,
 		DisplayName:     row.DisplayName,
-		AgentID:         row.AgentID,
+		MaskID:          row.MaskID,
 		Mode:            domain.ChannelMode(row.Mode),
 		Enabled:         row.Enabled != 0,
 		ConfigJSON:      []byte(row.ConfigJSON),

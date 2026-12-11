@@ -541,7 +541,7 @@ type RunMCPCapability struct {
 	TurnID                 string
 	MatterID               string
 	SpaceID                string
-	AgentID                string
+	MaskID                 string
 	Visibility             Visibility
 	AllowedToolsRestricted bool
 	AllowedTools           []string

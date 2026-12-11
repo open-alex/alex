@@ -18,7 +18,7 @@ const defaultCardFlushInterval = 300 * time.Millisecond
 type RuntimeConfig struct {
 	InstanceKey         string // optional instance identifier (e.g. "personal", "work") for multi-bot isolation
 	DisplayName         string // human-readable instance label used as title only when p2p_mode == "dedicated"
-	AgentID             string // optional AgentProfile ID bound to this channel instance (soul.md, role, node affinity)
+	MaskID              string // optional ChannelMask ID worn by this channel instance (empty = unmasked Alex)
 	DefaultSpaceID      string
 	DefaultHarness      string
 	DefaultModel        string
@@ -1361,7 +1361,7 @@ func (r *Runtime) buildRouteRequest(target ReplyTarget, actor string) RouteInbou
 		RootMessageID:   target.RootMessageID,
 		SpaceID:         r.cfg.DefaultSpaceID,
 		P2PMode:         r.cfg.P2PMode,
-		AgentID:         r.cfg.AgentID,
+		MaskID:          r.cfg.MaskID,
 		DefaultTitle:    r.cfg.DisplayName,
 		SourceActor:     actor,
 	}

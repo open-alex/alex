@@ -91,7 +91,7 @@ type AdminChannelSummary struct {
 	PluginID    string               `json:"plugin_id"`
 	InstanceKey string               `json:"instance_key"`
 	DisplayName string               `json:"display_name"`
-	AgentID     string               `json:"agent_id,omitempty"`
+	MaskID      string               `json:"mask_id,omitempty"`
 	SpaceID     string               `json:"space_id"`
 	P2PMode     string               `json:"p2p_mode"`
 	Mode        domain.ChannelMode   `json:"mode"`
@@ -196,7 +196,7 @@ func (g *Gateway) registerAdminTools(srv *sdkmcp.Server, isAllowed func(string) 
 	if isAllowed("alex_list_channels") {
 		sdkmcp.AddTool(srv, &sdkmcp.Tool{
 			Name:        "alex_list_channels",
-			Description: "List redacted IM channel instances visible to the current Space (including p2p_mode, bound agent_id, enabled flag, and status; secrets are never returned).",
+			Description: "List redacted IM channel instances visible to the current Space (including p2p_mode, bound mask_id, enabled flag, and status; secrets are never returned).",
 		}, g.toolListChannels)
 	}
 	if isAllowed("alex_create_project") {

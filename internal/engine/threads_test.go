@@ -961,44 +961,43 @@ func TestSendThreadTurnInheritsRepoDirAndWritableDefaultWorkdir(t *testing.T) {
 			r2.Run.RepoDir, r2.Run.BaseRef, r2.Run.Workdir)
 	}
 
-	// 2. Writable AgentProfile with DefaultWorkdir must route through RepoDir (isolated worktree), not bare Workdir.
-	if _, err := eng.CreateAgentProfile(ctx, scope, engine.CreateAgentProfileInput{
-		ID:             "worker-default-dir",
-		Name:           "Worker",
-		Role:           domain.AgentRoleWorker,
-		DefaultHarness: "codex",
-		DefaultWorkdir: "/tmp/agent-default-repo",
+	// 2. Updating ChannelMask AllowedTools must skip stale parked native sessions so the next
+	// turn cold-starts with the refreshed MCP tool allowlist.
+	if _, err := eng.CreateChannelMask(ctx, scope, engine.CreateChannelMaskInput{
+		ID:                  "mask-session-check",
+		DisplayName:         "Session Check Mask",
+		Visibility:          domain.VisibilityPrivate,
+		DefaultCapabilityID: "strict-review",
 	}); err != nil {
-		t.Fatalf("CreateAgentProfile: %v", err)
+		t.Fatalf("CreateChannelMask: %v", err)
 	}
 	th2, err := eng.CreateThread(ctx, scope, engine.CreateThreadInput{
-		SpaceID: domain.DefaultSpaceID,
-		Title:   "agent default dir thread",
-		AgentID: "worker-default-dir",
+		SpaceID:      domain.DefaultSpaceID,
+		Title:        "mask session thread",
+		OriginMaskID: "mask-session-check",
 	})
 	if err != nil {
 		t.Fatalf("CreateThread th2: %v", err)
 	}
 	r3, err := eng.SendThreadTurn(ctx, scope, th2.ID, engine.SendThreadTurnInput{
-		Prompt: "run writable turn with agent default dir",
+		Prompt:  "run writable turn with explicit repo dir",
+		RepoDir: "/tmp/example-repo",
 	})
 	if err != nil || r3.Run == nil {
 		t.Fatalf("third turn failed: %v", err)
 	}
-	if r3.Run.RepoDir != "/tmp/agent-default-repo" || r3.Run.Workdir != "" {
-		t.Fatalf("expected writable DefaultWorkdir routed to RepoDir, got repo_dir=%q workdir=%q",
+	if r3.Run.RepoDir != "/tmp/example-repo" || r3.Run.Workdir != "" {
+		t.Fatalf("expected explicit RepoDir preserved, got repo_dir=%q workdir=%q",
 			r3.Run.RepoDir, r3.Run.Workdir)
 	}
 
-	// 3. Updating AgentProfile AllowedTools must skip stale parked native sessions so the next
-	// turn cold-starts with the refreshed MCP tool allowlist.
 	staleAt := time.Now().UTC().Add(-2 * time.Minute)
 	if err := st.Threads().UpsertThreadSession(ctx, scope, domain.ThreadSession{
 		TenantID:          scope.TenantID,
 		ThreadID:          th2.ID,
-		AgentID:           "worker-default-dir",
+		MaskID:            "mask-session-check",
 		NodeID:            r3.Run.NodeID,
-		HarnessInstanceID: "codex",
+		HarnessInstanceID: r3.Run.HarnessInstanceID,
 		WorkdirKey:        domain.WorkspaceKey(r3.Run.Workdir, r3.Run.RepoDir),
 		NativeSessionID:   "sess-old-before-tools",
 		UpdatedAt:         staleAt,
@@ -1012,10 +1011,10 @@ func TestSendThreadTurnInheritsRepoDirAndWritableDefaultWorkdir(t *testing.T) {
 	_ = st.Runs().TransitionRunState(ctx, scope, r3.Run.ID, domain.RunStateRunning, domain.RunStateSucceeded, domain.RunPatch{UpdatedAt: doneAt})
 
 	newTools := []string{"alex_context_search", "alex_schedule_wakeup", "alex_cancel_timer"}
-	if _, err := eng.UpdateAgentProfile(ctx, scope, "worker-default-dir", engine.UpdateAgentProfileInput{
+	if _, err := eng.UpdateChannelMask(ctx, scope, "mask-session-check", engine.UpdateChannelMaskInput{
 		AllowedTools: &newTools,
 	}); err != nil {
-		t.Fatalf("UpdateAgentProfile: %v", err)
+		t.Fatalf("UpdateChannelMask: %v", err)
 	}
 	r4, err := eng.SendThreadTurn(ctx, scope, th2.ID, engine.SendThreadTurnInput{
 		Prompt: "verify fresh session after tool update",
@@ -1024,6 +1023,6 @@ func TestSendThreadTurnInheritsRepoDirAndWritableDefaultWorkdir(t *testing.T) {
 		t.Fatalf("fourth turn failed: %v", err)
 	}
 	if r4.Run.ParkedSessionID != "" {
-		t.Fatalf("expected stale parked session skipped after AgentProfile update, got %q", r4.Run.ParkedSessionID)
+		t.Fatalf("expected stale parked session skipped after ChannelMask update, got %q", r4.Run.ParkedSessionID)
 	}
 }

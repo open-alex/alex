@@ -75,11 +75,12 @@ func (s *Service) SaveOwnerProfile(ctx context.Context, scope domain.AuthScope, 
 	return clean, nil
 }
 
-// BuildL0StaticContext assembles the strictly static, byte-stable L0 context kernel projected
+// BuildL0StaticContext assembles the strictly ordered, byte-stable 3-block L0 context kernel projected
 // via Harness native instruction channels (claude --append-system-prompt-file, agy .agents/rules/,
-// codex developer_instructions). Never contains timestamps or per-turn metadata so Prefix Cache stays warm.
-func BuildL0StaticContext(owner domain.OwnerProfile, agentCtx *AgentProfileWithDocs) string {
-	var sections []string
+// codex developer_instructions). Pass includeSoul=true for user-facing Turn Runs and includeSoul=false
+// for background child Step Runs so Blocks 1+2 remain a byte-identical Prefix Prompt Cache hit.
+func BuildL0StaticContext(owner domain.OwnerProfile, maskCtx *ChannelMaskWithDocs, includeSoul bool) string {
+	var baseSections []string
 
 	var ownerLines []string
 	if owner.Name != "" {
@@ -98,19 +99,20 @@ func BuildL0StaticContext(owner domain.OwnerProfile, agentCtx *AgentProfileWithD
 		ownerLines = append(ownerLines, "\n### Active Projects Index\n"+owner.ActiveProjects)
 	}
 	if len(ownerLines) > 0 {
-		sections = append(sections, "## Owner Kernel (L0 Static)\n"+strings.Join(ownerLines, "\n"))
+		baseSections = append(baseSections, "## Owner Kernel (L0 Static)\n"+strings.Join(ownerLines, "\n"))
 	}
+	baseSections = append(baseSections, BuildAlexCorePolicyMarkdown())
+	baseL0 := strings.Join(baseSections, "\n\n")
 
-	if agentCtx != nil {
-		if preamble := BuildAgentSystemPreamble(agentCtx.Profile, agentCtx.SoulMarkdown, agentCtx.MemoryMarkdown); preamble != "" {
-			sections = append(sections, preamble)
+	var rulesMD, soulMD, displayName string
+	if maskCtx != nil {
+		if includeSoul || maskCtx.Mask.PassRulesToSteps {
+			rulesMD = BuildMaskRulesBlock(maskCtx)
 		}
+		soulMD = maskCtx.SoulMarkdown
+		displayName = maskCtx.Mask.DisplayName
 	}
-
-	if len(sections) == 0 {
-		return ""
-	}
-	return "# Alex Runtime Static Context (L0)\n\n" + strings.Join(sections, "\n\n")
+	return BuildStaticL0Markdown(baseL0, rulesMD, soulMD, displayName, includeSoul)
 }
 
 // BuildL3TurnMetaTail formats the ephemeral per-turn runtime header appended strictly to the
@@ -147,12 +149,12 @@ func BuildL3TurnMetaTail(now time.Time, timezone, sourceChannel, sourceActor, sp
 	return "[Turn Context: " + strings.Join(parts, " · ") + "]"
 }
 
-func (s *Service) buildL0StaticContext(ctx context.Context, scope domain.AuthScope, agentCtx *AgentProfileWithDocs) string {
+func (s *Service) buildL0StaticContext(ctx context.Context, scope domain.AuthScope, maskCtx *ChannelMaskWithDocs, includeSoul bool) string {
 	owner, err := s.GetOwnerProfile(ctx, scope)
 	if err != nil {
 		owner = domain.OwnerProfile{}
 	}
-	return BuildL0StaticContext(owner, agentCtx)
+	return BuildL0StaticContext(owner, maskCtx, includeSoul)
 }
 
 func (s *Service) buildL3TurnMetaTail(ctx context.Context, scope domain.AuthScope, now time.Time, sourceChannel, sourceActor, spaceID, nodeID string) string {
@@ -177,15 +179,16 @@ func (s *Service) prepareMatterL0L3(
 	if harnessID == "" || harnessID == "mock" {
 		return "", effectivePrompt
 	}
-	var agentCtx *AgentProfileWithDocs
+	var maskCtx *ChannelMaskWithDocs
 	if matter.ThreadID != "" {
-		if th, err := s.store.Threads().GetThread(ctx, scope, matter.ThreadID); err == nil && th.AgentID != "" {
-			if resolved, aErr := s.resolveThreadAgent(ctx, scope, th.AgentID); aErr == nil {
-				agentCtx = resolved
+		if th, err := s.store.Threads().GetThread(ctx, scope, matter.ThreadID); err == nil && th.OriginMaskID != "" {
+			if resolved, aErr := s.resolveThreadMask(ctx, scope, th.OriginMaskID); aErr == nil {
+				maskCtx = resolved
 			}
 		}
 	}
-	staticL0 = s.buildL0StaticContext(ctx, scope, agentCtx)
+	// Child Step/DAG/Handoff runs omit Block 3 (soul.md) so Blocks 1+2 match the parent Turn prefix byte-for-byte.
+	staticL0 = s.buildL0StaticContext(ctx, scope, maskCtx, false)
 	sourceChannel := strings.TrimSpace(matter.SourceChannel)
 	if sourceChannel == "" {
 		sourceChannel = "engine"
