@@ -545,6 +545,9 @@ func (b *repoBundle) UpdateRunProgress(ctx context.Context, scope domain.AuthSco
 	if prog.LastCheckpointRef != "" {
 		updates["last_checkpoint_ref"] = prog.LastCheckpointRef
 	}
+	if prog.Model != "" {
+		updates["model"] = gorm.Expr("CASE WHEN model = '' THEN ? ELSE model END", prog.Model)
+	}
 	if prog.TokensIn != 0 {
 		updates["tokens_in"] = gorm.Expr("tokens_in + ?", prog.TokensIn)
 	}

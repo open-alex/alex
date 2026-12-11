@@ -1125,6 +1125,7 @@ export default function FrontDeskWorkspace({
                 <AgentTurnCard
                   run={latestRun}
                   events={eventsByRun.get(latestRun.id) ?? []}
+                  nodes={nodes}
                   isLatest={isLatest}
                   fallbackText={turn.assistant_text}
                   onCopyResume={(cmd) => {
@@ -1169,6 +1170,7 @@ export default function FrontDeskWorkspace({
           <AgentTurnCard
             run={latestRun}
             events={eventsByRun.get(latestRun.id) ?? []}
+            nodes={nodes}
             isLatest={isLatest}
             fallbackText={turn.assistant_text}
             resumed={Boolean(latestRun.parked_session_id)}
@@ -1552,6 +1554,7 @@ export default function FrontDeskWorkspace({
                             <AgentTurnCard
                               run={run}
                               events={eventsByRun.get(run.id) ?? []}
+                              nodes={nodes}
                               isLatest={idx === stepRuns.length - 1}
                               fallbackText={run.summary}
                               resumed={Boolean(run.parked_session_id)}

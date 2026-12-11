@@ -988,6 +988,11 @@ func (h *NodeHub) ingestRunJournalEvent(ctx context.Context, scope domain.AuthSc
 			LastCheckpointRef: ev.CheckpointRef,
 			UpdatedAt:         now,
 		}
+		if cur.Model == "" {
+			if observed := extractObservedRunModel(ev.Summary, ev.PayloadJson); observed != "" {
+				prog.Model = observed
+			}
+		}
 		if !ev.Terminal {
 			prog.TokensIn = ev.TokensIn
 			prog.TokensOut = ev.TokensOut
@@ -1839,6 +1844,61 @@ func (h *NodeHub) ProfileRepository(ctx context.Context, nodeID string, req engi
 		OK:      ack.Accepted,
 		Message: ack.RejectReason,
 	}, nil
+}
+
+// extractObservedRunModel parses a runtime model identifier reported by a Harness init/message
+// event (e.g. Claude/AGY `initialized (model=...)` or JSON `model` / `init.model` / `message.model`)
+// so Runs dispatched with default model still record the actual model executed.
+func extractObservedRunModel(summary string, payload []byte) string {
+	if _, after, ok := strings.Cut(summary, "(model="); ok {
+		val := after
+		if before, _, cut := strings.Cut(val, ")"); cut {
+			val = before
+		}
+		if before, _, cut := strings.Cut(val, ","); cut {
+			val = before
+		}
+		val = strings.TrimSpace(val)
+		if val != "" && len(val) <= 128 && !strings.ContainsAny(val, " \t\r\n") {
+			return val
+		}
+	}
+	if len(payload) == 0 {
+		return ""
+	}
+	var env struct {
+		Model string `json:"model"`
+		Init  *struct {
+			Model string `json:"model"`
+		} `json:"init"`
+		Message *struct {
+			Model string `json:"model"`
+		} `json:"message"`
+	}
+	if err := json.Unmarshal(payload, &env); err != nil {
+		return ""
+	}
+	for _, cand := range []string{
+		env.Model,
+		func() string {
+			if env.Init != nil {
+				return env.Init.Model
+			}
+			return ""
+		}(),
+		func() string {
+			if env.Message != nil {
+				return env.Message.Model
+			}
+			return ""
+		}(),
+	} {
+		cand = strings.TrimSpace(cand)
+		if cand != "" && len(cand) <= 128 && !strings.ContainsAny(cand, " \t\r\n") {
+			return cand
+		}
+	}
+	return ""
 }
 
 // HasCapability reports whether nodeID is currently connected and advertised capName in NodeHello.

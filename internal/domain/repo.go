@@ -153,6 +153,7 @@ type RunProgress struct {
 	ParkedSessionID   string
 	WorktreePath      string
 	LastCheckpointRef string
+	Model             string
 	TokensIn          int64
 	TokensOut         int64
 	CostUSD           float64

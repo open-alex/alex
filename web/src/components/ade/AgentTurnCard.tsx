@@ -13,7 +13,7 @@ import {
   Terminal,
   Wrench,
 } from "lucide-react";
-import type { EventDTO, RunDTO } from "../../api/client";
+import type { EventDTO, NodeDTO, RunDTO } from "../../api/client";
 import { formatDuration, formatTokens, formatUSD } from "../../lib/format";
 import { EFFORT_LABELS, HarnessIcon, harnessDisplayName } from "./HarnessIcons";
 import { MarkdownText } from "./MarkdownText";
@@ -33,6 +33,8 @@ export interface ParsedRunSummary {
   messages: string[];
   publishedLinks: string[];
   handoffReason?: string;
+  observedModel?: string;
+  observedEffort?: string;
 }
 
 function classifyToolKind(summary: string): CollapsedToolItem["kind"] {
@@ -62,6 +64,24 @@ export function summarizeRunEvents(run: RunDTO, events: EventDTO[]): ParsedRunSu
   const messages: string[] = [];
   const published = new Set<string>();
   let handoffReason: string | undefined;
+  let observedModel: string | undefined;
+  let observedEffort: string | undefined;
+
+  const extractModelFromSummary = (text?: string) => {
+    if (!text) return;
+    if (!observedModel) {
+      const m = text.match(/\(model=([^,)\s]+)/i);
+      if (m && m[1] && m[1].trim()) {
+        observedModel = m[1].trim();
+      }
+    }
+    if (!observedEffort) {
+      const e = text.match(/effort=([^,)\s]+)/i);
+      if (e && e[1] && e[1].trim()) {
+        observedEffort = e[1].trim();
+      }
+    }
+  };
 
   const extractPublished = (text?: string) => {
     if (!text) return;
@@ -73,6 +93,7 @@ export function summarizeRunEvents(run: RunDTO, events: EventDTO[]): ParsedRunSu
 
   for (const ev of events) {
     extractPublished(ev.summary);
+    extractModelFromSummary(ev.summary);
     if (ev.kind === "decision.handoff.dispatched") {
       handoffReason = ev.summary;
       continue;
@@ -178,6 +199,8 @@ export function summarizeRunEvents(run: RunDTO, events: EventDTO[]): ParsedRunSu
     messages,
     publishedLinks: Array.from(published),
     handoffReason,
+    observedModel,
+    observedEffort,
   };
 }
 
@@ -256,6 +279,7 @@ export function HandoffDivider({
 interface AgentTurnCardProps {
   run: RunDTO;
   events: EventDTO[];
+  nodes?: NodeDTO[];
   isLatest: boolean;
   changedFiles?: string[];
   fallbackText?: string;
@@ -268,6 +292,7 @@ interface AgentTurnCardProps {
 export function AgentTurnCard({
   run,
   events,
+  nodes = [],
   isLatest,
   changedFiles = [],
   fallbackText,
@@ -280,12 +305,23 @@ export function AgentTurnCard({
   const isLive = isActiveRunState(run.state);
   const parsed = useMemo(() => summarizeRunEvents(run, events), [run, events]);
   const duration = formatDuration(run.started_at || run.created_at, run.finished_at || run.updated_at, isLive);
-  const modelLabel = [
-    run.model || "",
-    run.reasoning_effort ? EFFORT_LABELS[run.reasoning_effort] ?? run.reasoning_effort : "",
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  const harnessDesc = useMemo(() => {
+    const node = nodes.find((n) => n.id === run.node_id);
+    return node?.harness_descriptors?.find((d) => d.id === run.harness_instance_id);
+  }, [nodes, run.node_id, run.harness_instance_id]);
+  const resolvedModel =
+    (run.model || "").trim() ||
+    parsed.observedModel ||
+    (harnessDesc?.default_model || "").trim() ||
+    "默认模型";
+  const resolvedEffort =
+    (run.reasoning_effort || "").trim() ||
+    parsed.observedEffort ||
+    (harnessDesc?.default_effort || "").trim();
+  const effortLabel = resolvedEffort
+    ? `思考:${EFFORT_LABELS[resolvedEffort] ?? resolvedEffort}`
+    : "";
+  const modelLabel = [resolvedModel, effortLabel].filter(Boolean).join(" · ");
 
   const modeLabel = run.readonly
     ? "Read-only"

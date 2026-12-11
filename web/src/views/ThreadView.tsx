@@ -1296,6 +1296,7 @@ export default function ThreadView({
                           key={item.key}
                           run={item.run}
                           events={item.events}
+                          nodes={nodes}
                           isLatest={isLatest}
                           changedFiles={isLatest ? changedFiles : []}
                           onCopyResume={handleCopyResume}
@@ -1374,6 +1375,7 @@ export default function ThreadView({
                           <AgentTurnCard
                             run={item.primaryRun}
                             events={item.events}
+                            nodes={nodes}
                             isLatest={isLatest}
                             changedFiles={isLatest ? changedFiles : []}
                             fallbackText={item.turn.assistant_text}

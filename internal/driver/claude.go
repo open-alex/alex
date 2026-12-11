@@ -106,6 +106,12 @@ func (d *ClaudeDriver) Start(ctx context.Context, spec RunSpec) (Handle, error) 
 		mcpCfgFile = cfgPath
 		mcpOwnedByDriver = owned
 		args = append(args, "--mcp-config", mcpCfgFile)
+		if mode != PermissionAsk {
+			// Alex's /mcp gateway already enforces physical Space, Visibility, ReadOnly, and AllowedTools
+			// isolation on the Hub side; pre-allow mcp__alex__* so headless `claude -p` does not reject
+			// Hub-governed MCP tools with interactive permission prompts.
+			args = append(args, "--allowedTools", "mcp__alex__*")
+		}
 	}
 	var l0File string
 	var l0OwnedByDriver bool
