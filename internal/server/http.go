@@ -355,9 +355,11 @@ func New(
 	}
 	presence := reactor.NewPresenceTracker(2 * time.Minute)
 	notifier := reactor.NewNotificationPolicy(presence, reactor.NotificationPolicyConfig{})
+	adminAdapter := &mcpAdminAdapter{}
 	mcpGW := mcp.NewGateway(mcp.Deps{
 		Events:         store.Events(),
 		Nodes:          store.Nodes(),
+		Admin:          adminAdapter,
 		Brain:          brainStore,
 		Knowledge:      eng,
 		Secrets:        secretStore,
@@ -526,7 +528,7 @@ func New(
 		}
 	}
 
-	return &Server{
+	srv := &Server{
 		cfg:               cfg,
 		hubRoot:           hubRoot,
 		brain:             brainStore,
@@ -547,6 +549,8 @@ func New(
 		publicWebURL:      strings.TrimRight(strings.TrimSpace(cfg.PublicWebURL), "/"),
 		loginLimiters:     make(map[string]*ipLimiter),
 	}
+	adminAdapter.srv = srv
+	return srv
 }
 
 // Close shuts down active SSE streams, the NodeHub, Engine background tasks, and external MCP sessions.

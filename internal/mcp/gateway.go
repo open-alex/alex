@@ -208,6 +208,7 @@ type NodeInspector interface {
 type Deps struct {
 	Events         domain.EventRepo
 	Nodes          NodeInspector
+	Admin          HubAdminPort
 	Brain          domain.BrainStore
 	Knowledge      KnowledgeSearcher
 	Secrets        domain.SecretStore
@@ -601,6 +602,8 @@ func (g *Gateway) buildServerLocked(externalOnly, restricted bool, allowedTools 
 				Description: "Fetch a Space-scoped Hub transfer artifact by artifact_id with SHA-256 integrity verification (strictly confined to the caller's Space and visibility ceiling).",
 			}, g.toolArtifactGet)
 		}
+
+		g.registerAdminTools(srv, isAllowed)
 	}
 
 	// 3. External proxied MCP servers (sorted deterministically by server name then tool name
