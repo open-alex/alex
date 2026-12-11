@@ -88,3 +88,60 @@ func TestParseFeishuInboundAudio(t *testing.T) {
 		t.Fatalf("unexpected audio parse result: %+v", got)
 	}
 }
+
+func TestParseFeishuInboundVideoAndMergeForward(t *testing.T) {
+	fetch := func(_ context.Context, _, key, resType string, _ int64) ([]byte, string, error) {
+		if key == "file_vid" && resType == "file" {
+			return []byte{0, 0, 0, 20, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm', 0, 0, 0, 0}, "demo.mp4", nil
+		}
+		if key == "img_cover" && resType == "image" {
+			return []byte{0xff, 0xd8, 0xff, 0xd9}, "cover.jpg", nil
+		}
+		t.Fatalf("unexpected fetch: %s (%s)", key, resType)
+		return nil, "", nil
+	}
+	vid := parseFeishuInbound(context.Background(), "om_vid", "media", `{"file_key":"file_vid","image_key":"img_cover","duration":6500}`, nil, fetch)
+	if len(vid.Attachments) != 1 || vid.Attachments[0].Kind != "video" || vid.Attachments[0].DurationMS != 6500 || len(vid.Attachments[0].PosterData) == 0 {
+		t.Fatalf("unexpected video parse result: %+v", vid)
+	}
+
+	strPtr := func(s string) *string { return &s }
+	fetchTree := func(_ context.Context, msgID string) ([]*larkim.Message, error) {
+		if msgID != "om_fwd" {
+			return nil, nil
+		}
+		return []*larkim.Message{
+			{MessageId: strPtr("om_fwd"), MsgType: strPtr("merge_forward")},
+			{
+				MessageId:      strPtr("om_c1"),
+				UpperMessageId: strPtr("om_fwd"),
+				MsgType:        strPtr("text"),
+				CreateTime:     strPtr("1735689600000"),
+				Sender:         &larkim.Sender{SenderName: strPtr("Alice")},
+				Body:           &larkim.MessageBody{Content: strPtr(`{"text":"接口延迟升高了"}`)},
+			},
+			{
+				MessageId:      strPtr("om_c2"),
+				UpperMessageId: strPtr("om_fwd"),
+				MsgType:        strPtr("image"),
+				CreateTime:     strPtr("1735689660000"),
+				Sender:         &larkim.Sender{SenderName: strPtr("Bob")},
+				Body:           &larkim.MessageBody{Content: strPtr(`{"image_key":"img_1"}`)},
+			},
+		}, nil
+	}
+	fwd := parseFeishuInboundWithTree(context.Background(), "om_fwd", "merge_forward", `{}`, nil, fetch, fetchTree)
+	if len(fwd.Attachments) != 1 {
+		t.Fatalf("expected 1 forward attachment, got %+v", fwd)
+	}
+	att := fwd.Attachments[0]
+	if att.Kind != "forward" || att.ForwardCount != 2 || len(att.ForwardPreview) != 2 {
+		t.Fatalf("unexpected forward metadata: %+v", att)
+	}
+	md := string(att.Data)
+	for _, want := range []string{"Alice", "接口延迟升高了", "Bob", "[图片]"} {
+		if !strings.Contains(md, want) {
+			t.Errorf("forward markdown missing %q:\n%s", want, md)
+		}
+	}
+}

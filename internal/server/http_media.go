@@ -92,6 +92,9 @@ func (s *Server) handleUploadAttachment(w http.ResponseWriter, r *http.Request, 
 			}
 		}
 	}
+	if isTruthyParam(r.URL.Query().Get("process")) && att.Kind == domain.AttachmentKindVideo {
+		att = s.engine.EnrichVideoAttachment(r.Context(), scope, spaceID, att)
+	}
 	writeJSON(w, http.StatusCreated, att)
 }
 

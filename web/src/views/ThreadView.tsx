@@ -49,6 +49,14 @@ import {
   VoiceRecorderTrigger,
 } from "../components/ade/VoiceRecorderBar";
 import {
+  applyMarkdownFormat,
+  ExpandedMarkdownModal,
+  MarkdownComposerBar,
+  MarkdownToolbarToggle,
+  RichPasteBanner,
+} from "../components/ade/MarkdownComposerBar";
+import { convertRichHTMLToMarkdown } from "../lib/htmlToMarkdown";
+import {
   summarizeAttachmentBadge,
   type DraftAttachmentItem,
   useComposerAttachments,
@@ -270,9 +278,14 @@ export default function ThreadView({
   const targetKey = mode === "main" ? `main:${spaceId}` : `thread:${threadId ?? ""}`;
   const effectiveSpaceId = detail?.thread?.space_id || spaceId || "";
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const promptInputRef = useRef<HTMLTextAreaElement | null>(null);
   const dragDepthRef = useRef(0);
   const [dragActive, setDragActive] = useState(false);
   const [recording, setRecording] = useState(false);
+  const [mdBarOpen, setMdBarOpen] = useState(false);
+  const [mdMode, setMdMode] = useState<"edit" | "preview">("edit");
+  const [mdExpanded, setMdExpanded] = useState(false);
+  const [richPasteUndo, setRichPasteUndo] = useState<{ previous: string; plain: string; start: number; end: number } | null>(null);
   const [retryingArtKey, setRetryingArtKey] = useState<string | null>(null);
   const composerAttachments = useComposerAttachments(targetKey, effectiveSpaceId, onNotify);
 
@@ -634,6 +647,9 @@ export default function ThreadView({
       });
       setPrompt("");
       composerAttachments.clearDraft(targetKey, true);
+      setRichPasteUndo(null);
+      setMdExpanded(false);
+      setMdMode("edit");
       if (res.queued) {
         onNotify(
           "info",
@@ -907,7 +923,25 @@ export default function ThreadView({
       if (!e.clipboardData.getData("text/plain")) {
         e.preventDefault();
       }
+      return;
     }
+    const html = e.clipboardData?.getData("text/html") ?? "";
+    const plain = e.clipboardData?.getData("text/plain") ?? "";
+    const md = convertRichHTMLToMarkdown(html, plain);
+    if (md) {
+      e.preventDefault();
+      const el = e.currentTarget;
+      const start = el.selectionStart ?? prompt.length;
+      const end = el.selectionEnd ?? prompt.length;
+      setRichPasteUndo({ previous: prompt, plain, start, end });
+      setPrompt(prompt.slice(0, start) + md + prompt.slice(end));
+    }
+  };
+  const handleToggleMdBar = () => {
+    setMdBarOpen((open) => {
+      if (open) setMdMode("edit");
+      return !open;
+    });
   };
   const canSendTurn =
     !busyAction &&
@@ -1515,6 +1549,26 @@ export default function ThreadView({
                   )}
 
                   <div className="px-3.5 pt-2.5 pb-1.5">
+                    {richPasteUndo && (
+                      <RichPasteBanner
+                        onUndo={() => {
+                          const u = richPasteUndo;
+                          setPrompt(u.previous.slice(0, u.start) + u.plain + u.previous.slice(u.end));
+                          setRichPasteUndo(null);
+                        }}
+                        onDismiss={() => setRichPasteUndo(null)}
+                      />
+                    )}
+                    {mdBarOpen && !recording && (
+                      <MarkdownComposerBar
+                        mode={mdMode}
+                        onModeChange={setMdMode}
+                        onFormat={(action) =>
+                          applyMarkdownFormat(promptInputRef.current, prompt, action, setPrompt)
+                        }
+                        onExpand={() => setMdExpanded(true)}
+                      />
+                    )}
                     <AttachmentTray
                       items={composerAttachments.items}
                       onRemove={composerAttachments.removeItem}
@@ -1539,12 +1593,24 @@ export default function ThreadView({
                         onComplete={handleVoiceRecorded}
                         onError={(msg) => onNotify("error", msg)}
                       />
+                    ) : mdBarOpen && mdMode === "preview" ? (
+                      <div className="max-h-40 min-h-[48px] overflow-y-auto px-0.5 py-0.5 text-[13px]">
+                        {prompt.trim() ? (
+                          <MarkdownText text={prompt} />
+                        ) : (
+                          <span className="text-[12.5px] text-ink-3">暂无可预览内容</span>
+                        )}
+                      </div>
                     ) : (
                       <textarea
+                        ref={promptInputRef}
                         rows={2}
                         value={prompt}
                         disabled={busyAction}
-                        onChange={(e) => setPrompt(e.target.value)}
+                        onChange={(e) => {
+                          setPrompt(e.target.value);
+                          if (richPasteUndo) setRichPasteUndo(null);
+                        }}
                         onPaste={handleComposerPaste}
                         onKeyDown={(e) => {
                           if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !isImeComposing(e)) {
@@ -1574,6 +1640,12 @@ export default function ThreadView({
                         size="sm"
                         disabled={busyAction || recording}
                         onStart={() => setRecording(true)}
+                      />
+                      <MarkdownToolbarToggle
+                        size="sm"
+                        open={mdBarOpen}
+                        disabled={busyAction || recording}
+                        onToggle={handleToggleMdBar}
                       />
                       <AgentControlBar
                         nodes={nodes}
@@ -1735,6 +1807,19 @@ export default function ThreadView({
           </div>
         </div>
       )}
+
+      <ExpandedMarkdownModal
+        open={mdExpanded}
+        value={prompt}
+        mode={mdMode}
+        placeholder="支持 Markdown、代码块与表格…"
+        attachmentCount={composerAttachments.items.length}
+        canSend={canSendTurn}
+        onModeChange={setMdMode}
+        onChange={setPrompt}
+        onClose={() => setMdExpanded(false)}
+        onSend={() => void handleSendTurn(false)}
+      />
     </div>
   );
 }

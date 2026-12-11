@@ -966,7 +966,7 @@ func (p *Plugin) onMessageReceive(ctx context.Context, event *larkim.P2MessageRe
 	// Process parsing and message-resource downloads asynchronously so Feishu's 3-second WS event
 	// ack never times out while downloading large attachments or dispatching to Hub.
 	go func() {
-		handleCtx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		handleCtx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 		defer cancel()
 		parsed := p.extractInboundMessage(handleCtx, msgID, msgType, rawContent, mentions)
 		if parsed.Text == "" && len(parsed.Attachments) == 0 && parsed.UnsupportedNotice == "" {

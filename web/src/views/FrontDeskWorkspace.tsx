@@ -44,6 +44,14 @@ import {
   VoiceRecorderTrigger,
 } from "../components/ade/VoiceRecorderBar";
 import {
+  applyMarkdownFormat,
+  ExpandedMarkdownModal,
+  MarkdownComposerBar,
+  MarkdownToolbarToggle,
+  RichPasteBanner,
+} from "../components/ade/MarkdownComposerBar";
+import { convertRichHTMLToMarkdown } from "../lib/htmlToMarkdown";
+import {
   formatByteSize,
   summarizeAttachmentBadge,
   type DraftAttachmentItem,
@@ -183,6 +191,10 @@ export default function FrontDeskWorkspace({
   } | null>(null);
   const [dragActive, setDragActive] = useState(false);
   const [recording, setRecording] = useState(false);
+  const [mdBarOpen, setMdBarOpen] = useState(false);
+  const [mdMode, setMdMode] = useState<"edit" | "preview">("edit");
+  const [mdExpanded, setMdExpanded] = useState(false);
+  const [richPasteUndo, setRichPasteUndo] = useState<{ previous: string; plain: string; start: number; end: number } | null>(null);
   const [retryingArtKey, setRetryingArtKey] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const dragDepthRef = useRef(0);
@@ -419,6 +431,9 @@ export default function FrontDeskWorkspace({
     setRepoAccessMode("read_write");
     setAnchorOpen(false);
     setDisjointState(null);
+    setRichPasteUndo(null);
+    setMdExpanded(false);
+    setMdMode("edit");
   }, [spaceId]);
 
   useEffect(() => {
@@ -586,6 +601,9 @@ export default function FrontDeskWorkspace({
     setMentionOpen(false);
     setAnchorOpen(false);
     setDisjointState(null);
+    setRichPasteUndo(null);
+    setMdExpanded(false);
+    setMdMode("edit");
     // Immediately mount user's message onto the chat wall at 0ms before triage/dispatch runs.
     setPendingSend({
       text,
@@ -1213,7 +1231,25 @@ export default function FrontDeskWorkspace({
       if (!e.clipboardData.getData("text/plain")) {
         e.preventDefault();
       }
+      return;
     }
+    const html = e.clipboardData?.getData("text/html") ?? "";
+    const plain = e.clipboardData?.getData("text/plain") ?? "";
+    const md = convertRichHTMLToMarkdown(html, plain);
+    if (md) {
+      e.preventDefault();
+      const el = e.currentTarget;
+      const start = el.selectionStart ?? draft.length;
+      const end = el.selectionEnd ?? draft.length;
+      setRichPasteUndo({ previous: draft, plain, start, end });
+      onDraftChange(draftKey, draft.slice(0, start) + md + draft.slice(end));
+    }
+  };
+  const handleToggleMdBar = () => {
+    setMdBarOpen((open) => {
+      if (open) setMdMode("edit");
+      return !open;
+    });
   };
   const canSend =
     !sending &&
@@ -1957,6 +1993,31 @@ export default function FrontDeskWorkspace({
                   </div>
                 )}
 
+                {richPasteUndo && (
+                  <RichPasteBanner
+                    onUndo={() => {
+                      const u = richPasteUndo;
+                      onDraftChange(
+                        draftKey,
+                        u.previous.slice(0, u.start) + u.plain + u.previous.slice(u.end),
+                      );
+                      setRichPasteUndo(null);
+                    }}
+                    onDismiss={() => setRichPasteUndo(null)}
+                  />
+                )}
+                {mdBarOpen && !recording && (
+                  <MarkdownComposerBar
+                    mode={mdMode}
+                    onModeChange={setMdMode}
+                    onFormat={(action) =>
+                      applyMarkdownFormat(inputRef.current, draft, action, (next) =>
+                        onDraftChange(draftKey, next),
+                      )
+                    }
+                    onExpand={() => setMdExpanded(true)}
+                  />
+                )}
                 <AttachmentTray
                   items={composerAttachments.items}
                   onRemove={composerAttachments.removeItem}
@@ -1993,35 +2054,51 @@ export default function FrontDeskWorkspace({
                   >
                     <Plus className="size-4" />
                   </button>
-                  <textarea
-                    ref={inputRef}
-                    rows={1}
-                    value={draft}
-                    onPaste={handleComposerPaste}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      onDraftChange(draftKey, val);
-                      if (isFrontDesk) {
-                        setMentionOpen(val.endsWith("@"));
+                  {mdBarOpen && mdMode === "preview" ? (
+                    <div className="max-h-40 min-h-[32px] flex-1 overflow-y-auto px-1 py-0.5 text-[14px]">
+                      {draft.trim() ? (
+                        <MarkdownText text={draft} />
+                      ) : (
+                        <span className="text-[13px] text-ink-3">暂无可预览内容</span>
+                      )}
+                    </div>
+                  ) : (
+                    <textarea
+                      ref={inputRef}
+                      rows={1}
+                      value={draft}
+                      onPaste={handleComposerPaste}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        onDraftChange(draftKey, val);
+                        if (richPasteUndo) setRichPasteUndo(null);
+                        if (isFrontDesk) {
+                          setMentionOpen(val.endsWith("@"));
+                        }
+                      }}
+                      onKeyDown={(e) => {
+                        if (isImeComposing(e)) return;
+                        if (e.key === "Enter" && !e.shiftKey) {
+                          e.preventDefault();
+                          void handleSend(false);
+                        } else if (e.key === "Escape" && mentionOpen) {
+                          setMentionOpen(false);
+                        }
+                      }}
+                      placeholder={
+                        isFrontDesk
+                          ? "说任何事，支持粘贴/拖拽图片与文件，或 @ 话题…"
+                          : activeRun
+                            ? "补充指令或附件（仅排本话题队列）…"
+                            : "继续这个话题，支持粘贴/拖拽图片与文件…"
                       }
-                    }}
-                    onKeyDown={(e) => {
-                      if (isImeComposing(e)) return;
-                      if (e.key === "Enter" && !e.shiftKey) {
-                        e.preventDefault();
-                        void handleSend(false);
-                      } else if (e.key === "Escape" && mentionOpen) {
-                        setMentionOpen(false);
-                      }
-                    }}
-                    placeholder={
-                      isFrontDesk
-                        ? "说任何事，支持粘贴/拖拽图片与文件，或 @ 话题…"
-                        : activeRun
-                          ? "补充指令或附件（仅排本话题队列）…"
-                          : "继续这个话题，支持粘贴/拖拽图片与文件…"
-                    }
-                    className="max-h-32 min-h-[24px] flex-1 resize-none border-none bg-transparent text-[14px] leading-relaxed text-ink outline-none placeholder:text-ink-3"
+                      className="max-h-32 min-h-[24px] flex-1 resize-none border-none bg-transparent text-[14px] leading-relaxed text-ink outline-none placeholder:text-ink-3"
+                    />
+                  )}
+                  <MarkdownToolbarToggle
+                    open={mdBarOpen}
+                    disabled={sending}
+                    onToggle={handleToggleMdBar}
                   />
                   <VoiceRecorderTrigger disabled={sending} onStart={() => setRecording(true)} />
                   <button
@@ -2227,6 +2304,18 @@ export default function FrontDeskWorkspace({
           </aside>
         )}
       </div>
+      <ExpandedMarkdownModal
+        open={mdExpanded}
+        value={draft}
+        mode={mdMode}
+        placeholder="支持 Markdown、代码块与表格…"
+        attachmentCount={composerAttachments.items.length}
+        canSend={canSend}
+        onModeChange={setMdMode}
+        onChange={(next) => onDraftChange(draftKey, next)}
+        onClose={() => setMdExpanded(false)}
+        onSend={() => void handleSend(false)}
+      />
     </div>
   );
 }

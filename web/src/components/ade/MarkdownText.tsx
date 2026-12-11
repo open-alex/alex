@@ -125,6 +125,31 @@ const MARKDOWN_COMPONENTS: Components = {
       </code>
     );
   },
+  img: ({ src, alt }) => {
+    const clean = (src ?? "").trim();
+    if (clean.startsWith("attachment:")) {
+      return (
+        <span className="inline-flex items-center rounded-[5px] border border-line bg-surface px-1.5 py-0.5 text-[11px] text-ink-3">
+          [图片{alt ? `：${alt}` : ""}]
+        </span>
+      );
+    }
+    if (
+      clean.startsWith("http://") ||
+      clean.startsWith("https://") ||
+      clean.startsWith("/api/v1/artifacts/")
+    ) {
+      return (
+        <img
+          src={clean}
+          alt={alt ?? ""}
+          loading="lazy"
+          className="my-1.5 max-h-72 max-w-full rounded-[8px] border border-line object-contain"
+        />
+      );
+    }
+    return alt ? <span className="text-[12px] text-ink-3">[{alt}]</span> : null;
+  },
   // Handle fenced code blocks at the <pre> boundary so single-line fences without a language stay boxed.
   pre: ({ children }) => {
     const child = Array.isArray(children) ? children[0] : children;
