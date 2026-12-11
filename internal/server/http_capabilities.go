@@ -45,6 +45,7 @@ func (s *Server) handleCreateCapability(w http.ResponseWriter, r *http.Request, 
 	in := engine.CreateCapabilityInput{
 		ID:                req.Id,
 		Name:              optStr(req.Name),
+		NodeID:            optStr(req.NodeId),
 		HarnessInstanceID: req.HarnessInstanceId,
 		Model:             optStr(req.Model),
 		ReasoningEffort:   optStr(req.ReasoningEffort),
@@ -80,6 +81,7 @@ func (s *Server) handleUpdateCapability(w http.ResponseWriter, r *http.Request, 
 	}
 	updated, err := s.engine.UpdateCapabilityProfile(r.Context(), scope, r.PathValue("id"), engine.UpdateCapabilityInput{
 		Name:              req.Name,
+		NodeID:            req.NodeId,
 		HarnessInstanceID: req.HarnessInstanceId,
 		Model:             req.Model,
 		ReasoningEffort:   req.ReasoningEffort,
@@ -106,6 +108,119 @@ func (s *Server) handleDeleteCapability(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleGetModelCatalog(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	q := r.URL.Query()
+	refresh := q.Get("refresh") == "true" || q.Get("refresh") == "1"
+	var extra []string
+	if m := strings.TrimSpace(q.Get("model")); m != "" {
+		extra = append(extra, m)
+	}
+	snap, err := s.engine.GetModelCatalogSnapshot(r.Context(), scope, extra, refresh)
+	if err != nil {
+		writeJSONError(w, statusForDomainErr(err), err.Error())
+		return
+	}
+	models := make(map[string]openapi.ModelIntelDTO, len(snap.Models))
+	for k, v := range snap.Models {
+		dto := openapi.ModelIntelDTO{
+			Model:                v.Model,
+			FoundInCatalog:       v.FoundInCatalog,
+			MatchedId:            strPtrNonEmpty(v.MatchedID),
+			Source:               v.Source,
+			DisplayName:          strPtrNonEmpty(v.DisplayName),
+			Description:          strPtrNonEmpty(v.Description),
+			Family:               strPtrNonEmpty(v.Family),
+			SupportsVision:       v.SupportsVision,
+			SupportsReasoning:    v.SupportsReasoning,
+			RecommendedRoles:     v.RecommendedRoles,
+			RecommendedTags:      v.RecommendedTags,
+			RecommendedCostTier:  v.RecommendedCostTier,
+			RecommendedSpeedTier: v.RecommendedSpeedTier,
+			RecommendedEffort:    strPtrNonEmpty(v.RecommendedEffort),
+			RecommendedWhenToUse: v.RecommendedWhenToUse,
+		}
+		if v.ContextLimit > 0 {
+			cl := v.ContextLimit
+			dto.ContextLimit = &cl
+		}
+		if v.OutputLimit > 0 {
+			ol := v.OutputLimit
+			dto.OutputLimit = &ol
+		}
+		if v.CostInputPerM > 0 {
+			ci := float32(v.CostInputPerM)
+			dto.CostInputPerM = &ci
+		}
+		if v.CostOutputPerM > 0 {
+			co := float32(v.CostOutputPerM)
+			dto.CostOutputPerM = &co
+		}
+		if len(v.SupportedEfforts) > 0 {
+			se := slices.Clone(v.SupportedEfforts)
+			dto.SupportedEfforts = &se
+		}
+		models[k] = dto
+	}
+	localStats := make(map[string]openapi.LocalModelStatsDTO, len(snap.LocalStats))
+	for k, v := range snap.LocalStats {
+		localStats[k] = openapi.LocalModelStatsDTO{
+			Key:               v.Key,
+			NodeId:            v.NodeID,
+			HarnessInstanceId: v.HarnessID,
+			Model:             v.Model,
+			Runs30d:           v.Runs30d,
+			Succeeded30d:      v.Succeeded30d,
+			SuccessRate:       float32(v.SuccessRate),
+			AvgDurationSec:    float32(v.AvgDurationSec),
+			AvgCostUsd:        float32(v.AvgCostUSD),
+		}
+	}
+	writeJSON(w, http.StatusOK, openapi.ModelCatalogResponse{
+		SyncedAt:         snap.SyncedAt,
+		CatalogAvailable: snap.CatalogAvailable,
+		CatalogSource:    snap.CatalogSource,
+		Models:           models,
+		LocalStats:       localStats,
+	})
+}
+
+func (s *Server) handleListCapabilityRecommendations(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	recs, err := s.engine.SuggestStarterCapabilities(r.Context(), scope)
+	if err != nil {
+		writeJSONError(w, statusForDomainErr(err), err.Error())
+		return
+	}
+	out := make([]openapi.StarterCapabilityRecommendationDTO, 0, len(recs))
+	for _, rec := range recs {
+		tags := slices.Clone(rec.Tags)
+		if tags == nil {
+			tags = []string{}
+		}
+		fbs := slices.Clone(rec.FallbackIDs)
+		if fbs == nil {
+			fbs = []string{}
+		}
+		out = append(out, openapi.StarterCapabilityRecommendationDTO{
+			Id:                rec.ID,
+			Name:              rec.Name,
+			NodeId:            strPtrNonEmpty(rec.NodeID),
+			HarnessInstanceId: rec.HarnessInstanceID,
+			Model:             strPtrNonEmpty(rec.Model),
+			ReasoningEffort:   strPtrNonEmpty(rec.ReasoningEffort),
+			Tags:              tags,
+			WhenToUse:         rec.WhenToUse,
+			CostTier:          rec.CostTier,
+			SpeedTier:         rec.SpeedTier,
+			SupportsVision:    rec.SupportsVision,
+			FallbackIds:       fbs,
+			Priority:          rec.Priority,
+			IsDefault:         rec.IsDefault,
+			Reason:            rec.Reason,
+		})
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) handleSimulateSchedule(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
@@ -213,6 +328,7 @@ func toCapabilityProfileDTO(v engine.CapabilityProfileView) openapi.CapabilityPr
 	return openapi.CapabilityProfileDTO{
 		Id:                v.ID,
 		Name:              v.Name,
+		NodeId:            strPtrNonEmpty(v.NodeID),
 		HarnessInstanceId: v.HarnessInstanceID,
 		Model:             strPtrNonEmpty(v.Model),
 		ReasoningEffort:   strPtrNonEmpty(v.ReasoningEffort),

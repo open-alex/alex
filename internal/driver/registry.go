@@ -35,6 +35,7 @@ func BuildDriver(profile InstanceProfile, wrap ExecWrapper) (HarnessDriver, erro
 }
 
 // DefaultProfiles returns the built-in multi-instance profile set (claude-code, codex, agy, mock).
+// AvailableModels are intentionally omitted for real CLIs so each Node probes its own local configuration.
 func DefaultProfiles() []InstanceProfile {
 	return []InstanceProfile{
 		{
@@ -42,7 +43,6 @@ func DefaultProfiles() []InstanceProfile {
 			Kind:             "claude-code",
 			Binary:           "claude",
 			PermissionMode:   PermissionAuto,
-			AvailableModels:  []string{"sonnet", "opus", "haiku", "claude-opus-4-6", "claude-sonnet-4-6", "claude-haiku-4-5"},
 			SupportedEfforts: []string{"low", "medium", "high", "xhigh", "max"},
 			DefaultEffort:    "medium",
 		},
@@ -51,7 +51,6 @@ func DefaultProfiles() []InstanceProfile {
 			Kind:             "codex",
 			Binary:           "codex",
 			PermissionMode:   PermissionAuto,
-			AvailableModels:  []string{"gpt-5.4", "gpt-5.3-codex", "gpt-5.2-codex", "o3"},
 			SupportedEfforts: []string{"low", "medium", "high", "xhigh"},
 			DefaultEffort:    "medium",
 		},
@@ -74,18 +73,32 @@ func DefaultProfiles() []InstanceProfile {
 	}
 }
 
-// DefaultDescriptorForProfile builds a domain.HarnessDescriptor, filling sensible vendor defaults
-// when the user's node.toml omitted model/effort lists.
+// DefaultDescriptorForProfile builds a domain.HarnessDescriptor using explicit node.toml models
+// when configured, or probing the node's real local CLI configuration/binary otherwise.
+// Never fabricates static cross-node model lists for real CLIs when probing finds none.
 func DefaultDescriptorForProfile(ctx context.Context, p InstanceProfile) domain.HarnessDescriptor {
 	models := slices.Clone(p.AvailableModels)
 	efforts := slices.Clone(p.SupportedEfforts)
-	defaultModel := p.DefaultModel
-	defaultEffort := p.DefaultEffort
+	defaultModel := strings.TrimSpace(p.DefaultModel)
+	defaultEffort := strings.TrimSpace(p.DefaultEffort)
+	modelsProbed := len(models) > 0
+	probeSource := ""
+	if modelsProbed {
+		probeSource = "node.toml"
+	}
 
 	switch p.Kind {
 	case "claude-code":
-		if len(models) == 0 {
-			models = []string{"sonnet", "opus", "haiku", "claude-opus-4-6", "claude-sonnet-4-6", "claude-haiku-4-5"}
+		if !modelsProbed || defaultModel == "" {
+			probed := probeClaudeModels(p.Env)
+			if !modelsProbed && probed.Probed {
+				models = probed.Models
+				modelsProbed = true
+				probeSource = probed.Source
+			}
+			if defaultModel == "" && probed.DefaultModel != "" {
+				defaultModel = probed.DefaultModel
+			}
 		}
 		if len(efforts) == 0 {
 			efforts = []string{"low", "medium", "high", "xhigh", "max"}
@@ -94,8 +107,19 @@ func DefaultDescriptorForProfile(ctx context.Context, p InstanceProfile) domain.
 			defaultEffort = "medium"
 		}
 	case "codex":
-		if len(models) == 0 {
-			models = []string{"gpt-5.4", "gpt-5.3-codex", "gpt-5.2-codex", "o3"}
+		if !modelsProbed || defaultModel == "" {
+			probed := probeCodexModels(p.Env)
+			if !modelsProbed && probed.Probed {
+				models = probed.Models
+				modelsProbed = true
+				probeSource = probed.Source
+			}
+			if defaultModel == "" && probed.DefaultModel != "" {
+				defaultModel = probed.DefaultModel
+			}
+			if defaultEffort == "" && probed.DefaultEffort != "" {
+				defaultEffort = probed.DefaultEffort
+			}
 		}
 		if len(efforts) == 0 {
 			efforts = []string{"low", "medium", "high", "xhigh"}
@@ -104,11 +128,12 @@ func DefaultDescriptorForProfile(ctx context.Context, p InstanceProfile) domain.
 			defaultEffort = "medium"
 		}
 	case "agy":
-		if len(models) == 0 && p.Binary != "" {
-			models = probeAGYModels(ctx, p.Binary, p.Env)
-		}
-		if len(models) == 0 {
-			models = []string{"gemini-2.5-pro", "gemini-2.5-flash"}
+		if !modelsProbed && p.Binary != "" {
+			if probed := probeAGYModels(ctx, p.Binary, p.Env); len(probed) > 0 {
+				models = probed
+				modelsProbed = true
+				probeSource = "agy models"
+			}
 		}
 		if len(efforts) == 0 {
 			efforts = []string{"low", "medium", "high", "xhigh", "max"}
@@ -119,6 +144,10 @@ func DefaultDescriptorForProfile(ctx context.Context, p InstanceProfile) domain.
 	case "mock":
 		if len(models) == 0 {
 			models = []string{"mock-sim", "mock-fast"}
+		}
+		modelsProbed = true
+		if probeSource == "" {
+			probeSource = "mock"
 		}
 		if len(efforts) == 0 {
 			efforts = []string{"low", "medium", "high"}
@@ -138,6 +167,8 @@ func DefaultDescriptorForProfile(ctx context.Context, p InstanceProfile) domain.
 		AvailableModels:  models,
 		SupportedEfforts: efforts,
 		DefaultEffort:    defaultEffort,
+		ModelsProbed:     modelsProbed,
+		ProbeSource:      probeSource,
 	}
 }
 

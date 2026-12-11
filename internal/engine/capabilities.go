@@ -21,6 +21,7 @@ type CapabilityProfileView struct {
 type CreateCapabilityInput struct {
 	ID                string
 	Name              string
+	NodeID            string
 	HarnessInstanceID string
 	Model             string
 	ReasoningEffort   string
@@ -38,6 +39,7 @@ type CreateCapabilityInput struct {
 // UpdateCapabilityInput mutates fields of an existing CapabilityProfile when pointers are non-nil.
 type UpdateCapabilityInput struct {
 	Name              *string
+	NodeID            *string
 	HarnessInstanceID *string
 	Model             *string
 	ReasoningEffort   *string
@@ -91,7 +93,11 @@ func (s *Service) ListCapabilityViews(ctx context.Context, scope domain.AuthScop
 	for _, p := range profiles {
 		online := make([]string, 0)
 		cooling := make([]string, 0)
+		pinnedNode := strings.TrimSpace(p.NodeID)
 		for _, n := range nodes {
+			if pinnedNode != "" && n.ID != pinnedNode {
+				continue
+			}
 			if !domain.CanScheduleOnNode(n.State) {
 				continue
 			}
@@ -161,6 +167,7 @@ func (s *Service) CreateCapabilityProfile(ctx context.Context, scope domain.Auth
 		ID:                id,
 		TenantID:          scope.TenantID,
 		Name:              name,
+		NodeID:            strings.TrimSpace(in.NodeID),
 		HarnessInstanceID: harness,
 		Model:             model,
 		ReasoningEffort:   effort,
@@ -192,6 +199,9 @@ func (s *Service) UpdateCapabilityProfile(ctx context.Context, scope domain.Auth
 		if n := strings.TrimSpace(*in.Name); n != "" {
 			cur.Name = n
 		}
+	}
+	if in.NodeID != nil {
+		cur.NodeID = strings.TrimSpace(*in.NodeID)
 	}
 	if in.HarnessInstanceID != nil {
 		h := strings.TrimSpace(*in.HarnessInstanceID)

@@ -1124,6 +1124,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/capabilities/recommendations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listCapabilityRecommendations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalog/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getModelCatalog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/capabilities/simulate": {
         parameters: {
             query?: never;
@@ -2245,6 +2277,8 @@ export interface components {
             available_models?: string[];
             supported_efforts?: string[];
             default_effort?: string;
+            models_probed?: boolean;
+            probe_source?: string;
         };
         NodeVitalPointDTO: {
             /** Format: date-time */
@@ -3746,6 +3780,7 @@ export interface components {
         CapabilityProfileDTO: {
             id: string;
             name: string;
+            node_id?: string;
             harness_instance_id: string;
             model?: string;
             reasoning_effort?: string;
@@ -3768,6 +3803,7 @@ export interface components {
         CreateCapabilityProfileRequest: {
             id: string;
             name?: string;
+            node_id?: string;
             harness_instance_id: string;
             model?: string;
             reasoning_effort?: string;
@@ -3783,6 +3819,7 @@ export interface components {
         };
         UpdateCapabilityProfileRequest: {
             name?: string;
+            node_id?: string;
             harness_instance_id?: string;
             model?: string;
             reasoning_effort?: string;
@@ -3795,6 +3832,68 @@ export interface components {
             priority?: number;
             is_default?: boolean;
             enabled?: boolean;
+        };
+        ModelIntelDTO: {
+            model: string;
+            found_in_catalog: boolean;
+            matched_id?: string;
+            source: string;
+            display_name?: string;
+            description?: string;
+            family?: string;
+            context_limit?: number;
+            output_limit?: number;
+            cost_input_per_m?: number;
+            cost_output_per_m?: number;
+            supports_vision: boolean;
+            supports_reasoning: boolean;
+            supported_efforts?: string[];
+            recommended_roles: string[];
+            recommended_tags: string[];
+            recommended_cost_tier: string;
+            recommended_speed_tier: string;
+            recommended_effort?: string;
+            recommended_when_to_use: string;
+        };
+        LocalModelStatsDTO: {
+            key: string;
+            node_id: string;
+            harness_instance_id: string;
+            model: string;
+            runs_30d: number;
+            succeeded_30d: number;
+            success_rate: number;
+            avg_duration_sec: number;
+            avg_cost_usd: number;
+        };
+        ModelCatalogResponse: {
+            /** Format: date-time */
+            synced_at?: string;
+            catalog_available: boolean;
+            catalog_source: string;
+            models: {
+                [key: string]: components["schemas"]["ModelIntelDTO"];
+            };
+            local_stats: {
+                [key: string]: components["schemas"]["LocalModelStatsDTO"];
+            };
+        };
+        StarterCapabilityRecommendationDTO: {
+            id: string;
+            name: string;
+            node_id?: string;
+            harness_instance_id: string;
+            model?: string;
+            reasoning_effort?: string;
+            tags: string[];
+            when_to_use: string;
+            cost_tier: string;
+            speed_tier: string;
+            supports_vision: boolean;
+            fallback_ids: string[];
+            priority: number;
+            is_default: boolean;
+            reason: string;
         };
         SimulateScheduleRequest: {
             space_id?: string;
@@ -5819,6 +5918,49 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CapabilityProfileDTO"];
+                };
+            };
+        };
+    };
+    listCapabilityRecommendations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Suggested starter dispatch rules inferred from online nodes and models.dev */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StarterCapabilityRecommendationDTO"][];
+                };
+            };
+        };
+    };
+    getModelCatalog: {
+        parameters: {
+            query?: {
+                refresh?: boolean;
+                model?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description models.dev spec metadata and 30-day local run telemetry for node models */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelCatalogResponse"];
                 };
             };
         };

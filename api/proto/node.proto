@@ -55,6 +55,8 @@ message HarnessDescriptor {
   repeated string available_models = 4;
   repeated string supported_efforts = 5; // e.g. low | medium | high | xhigh | max
   string default_effort = 6;
+  bool models_probed = 7;
+  string probe_source = 8;
 }
 
 message NodeHello {

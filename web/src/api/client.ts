@@ -39,6 +39,11 @@ export type UpdateChannelMaskRequest = components["schemas"]["UpdateChannelMaskR
 export type CapabilityProfileDTO = components["schemas"]["CapabilityProfileDTO"];
 export type CreateCapabilityProfileRequest = components["schemas"]["CreateCapabilityProfileRequest"];
 export type UpdateCapabilityProfileRequest = components["schemas"]["UpdateCapabilityProfileRequest"];
+export type ModelIntelDTO = components["schemas"]["ModelIntelDTO"];
+export type LocalModelStatsDTO = components["schemas"]["LocalModelStatsDTO"];
+export type ModelCatalogResponse = components["schemas"]["ModelCatalogResponse"];
+export type StarterCapabilityRecommendationDTO =
+  components["schemas"]["StarterCapabilityRecommendationDTO"];
 export type SimulateScheduleRequest = components["schemas"]["SimulateScheduleRequest"];
 export type SimulateScheduleResponse = components["schemas"]["SimulateScheduleResponse"];
 export type JointCandidateDecisionDTO = components["schemas"]["JointCandidateDecisionDTO"];
@@ -405,6 +410,15 @@ export const api = {
     }),
   deleteCapability: (id: string) =>
     request<void>(`/api/v1/capabilities/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  listCapabilityRecommendations: () =>
+    request<StarterCapabilityRecommendationDTO[]>("/api/v1/capabilities/recommendations"),
+  getModelCatalog: (opts?: { refresh?: boolean; model?: string }) => {
+    const qs = new URLSearchParams();
+    if (opts?.refresh) qs.set("refresh", "true");
+    if (opts?.model?.trim()) qs.set("model", opts.model.trim());
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return request<ModelCatalogResponse>(`/api/v1/catalog/models${suffix}`);
+  },
   simulateSchedule: (body: SimulateScheduleRequest) =>
     request<SimulateScheduleResponse>("/api/v1/capabilities/simulate", {
       method: "POST",

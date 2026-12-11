@@ -527,6 +527,8 @@ type HarnessDescriptor struct {
 	AvailableModels  []string               `protobuf:"bytes,4,rep,name=available_models,json=availableModels,proto3" json:"available_models,omitempty"`
 	SupportedEfforts []string               `protobuf:"bytes,5,rep,name=supported_efforts,json=supportedEfforts,proto3" json:"supported_efforts,omitempty"` // e.g. low | medium | high | xhigh | max
 	DefaultEffort    string                 `protobuf:"bytes,6,opt,name=default_effort,json=defaultEffort,proto3" json:"default_effort,omitempty"`
+	ModelsProbed     bool                   `protobuf:"varint,7,opt,name=models_probed,json=modelsProbed,proto3" json:"models_probed,omitempty"`
+	ProbeSource      string                 `protobuf:"bytes,8,opt,name=probe_source,json=probeSource,proto3" json:"probe_source,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -599,6 +601,20 @@ func (x *HarnessDescriptor) GetSupportedEfforts() []string {
 func (x *HarnessDescriptor) GetDefaultEffort() string {
 	if x != nil {
 		return x.DefaultEffort
+	}
+	return ""
+}
+
+func (x *HarnessDescriptor) GetModelsProbed() bool {
+	if x != nil {
+		return x.ModelsProbed
+	}
+	return false
+}
+
+func (x *HarnessDescriptor) GetProbeSource() string {
+	if x != nil {
+		return x.ProbeSource
 	}
 	return ""
 }
@@ -3279,14 +3295,16 @@ const file_node_proto_rawDesc = "" +
 	"\astep_id\x18\x03 \x01(\tR\x06stepId\x12\x14\n" +
 	"\x05state\x18\x04 \x01(\tR\x05state\x12\x1d\n" +
 	"\n" +
-	"latest_seq\x18\x05 \x01(\x03R\tlatestSeq\"\xdb\x01\n" +
+	"latest_seq\x18\x05 \x01(\x03R\tlatestSeq\"\xa3\x02\n" +
 	"\x11HarnessDescriptor\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12#\n" +
 	"\rdefault_model\x18\x03 \x01(\tR\fdefaultModel\x12)\n" +
 	"\x10available_models\x18\x04 \x03(\tR\x0favailableModels\x12+\n" +
 	"\x11supported_efforts\x18\x05 \x03(\tR\x10supportedEfforts\x12%\n" +
-	"\x0edefault_effort\x18\x06 \x01(\tR\rdefaultEffort\"\xea\b\n" +
+	"\x0edefault_effort\x18\x06 \x01(\tR\rdefaultEffort\x12#\n" +
+	"\rmodels_probed\x18\a \x01(\bR\fmodelsProbed\x12!\n" +
+	"\fprobe_source\x18\b \x01(\tR\vprobeSource\"\xea\b\n" +
 	"\tNodeHello\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x1b\n" +
 	"\tnode_name\x18\x02 \x01(\tR\bnodeName\x12;\n" +

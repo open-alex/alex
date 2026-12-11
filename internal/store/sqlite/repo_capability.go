@@ -80,6 +80,7 @@ func (b *repoBundle) CreateCapabilityProfile(ctx context.Context, scope domain.A
 		ID:                strings.TrimSpace(p.ID),
 		TenantID:          scope.TenantID,
 		Name:              strings.TrimSpace(p.Name),
+		NodeID:            strings.TrimSpace(p.NodeID),
 		HarnessInstanceID: strings.TrimSpace(p.HarnessInstanceID),
 		Model:             strings.TrimSpace(p.Model),
 		ReasoningEffort:   strings.TrimSpace(p.ReasoningEffort),
@@ -131,6 +132,7 @@ func (b *repoBundle) UpdateCapabilityProfile(ctx context.Context, scope domain.A
 		Where("tenant_id = ? AND id = ?", scope.TenantID, cleanID).
 		Updates(map[string]any{
 			"name":                strings.TrimSpace(p.Name),
+			"node_id":             strings.TrimSpace(p.NodeID),
 			"harness_instance_id": strings.TrimSpace(p.HarnessInstanceID),
 			"model":               strings.TrimSpace(p.Model),
 			"reasoning_effort":    strings.TrimSpace(p.ReasoningEffort),
@@ -190,6 +192,7 @@ func capabilityFromRow(r capabilityProfileRow) domain.CapabilityProfile {
 		ID:                r.ID,
 		TenantID:          r.TenantID,
 		Name:              r.Name,
+		NodeID:            r.NodeID,
 		HarnessInstanceID: r.HarnessInstanceID,
 		Model:             r.Model,
 		ReasoningEffort:   r.ReasoningEffort,

@@ -805,9 +805,9 @@ export default function SettingsView({
         },
         {
           id: "capabilities",
-          label: "能力画像与调度",
+          label: "模型与派工规则",
           dot: capabilities.some((c) => c.online_nodes.length > 0) ? "green" : "muted",
-          meta: `${capabilities.filter((c) => c.enabled).length} 项`,
+          meta: `${capabilities.filter((c) => c.enabled).length} 条`,
         },
         {
           id: "timers",

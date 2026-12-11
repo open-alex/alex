@@ -109,9 +109,16 @@ func ScheduleJoint(
 		req := baseReq
 		req.HarnessInstanceID = cand.profile.HarnessInstanceID
 		req.Model = cand.profile.Model
+		req.AllowUnprobedModel = strings.HasPrefix(cand.profile.ID, "_override:")
+		pinnedNode := strings.TrimSpace(cand.profile.NodeID)
 		for ni := range nodes {
 			n := nodes[ni]
-			reason := filterNode(n, req, sortedReqKeys, healthMap, poolCooling, baseReq.Now)
+			var reason string
+			if pinnedNode != "" && n.ID != pinnedNode {
+				reason = "pinned_to_node:" + pinnedNode
+			} else {
+				reason = filterNode(n, req, sortedReqKeys, healthMap, poolCooling, baseReq.Now)
+			}
 			if reason != "" {
 				if wantCapID != "" && !cand.isFallback && len(primaryFailed) < 4 {
 					primaryFailed = append(primaryFailed, n.ID+":"+reason)
@@ -335,20 +342,27 @@ func priorityTieBonus(index, total int) float64 {
 }
 
 func nodeSupportsProfileModel(n domain.Node, harnessID, model string) bool {
+	return nodeSupportsProfileModelWithPolicy(n, harnessID, model, false)
+}
+
+func nodeSupportsProfileModelWithPolicy(n domain.Node, harnessID, model string, allowUnprobed bool) bool {
 	cleanModel := strings.TrimSpace(model)
 	if cleanModel == "" || strings.TrimSpace(harnessID) == "" {
 		return true
 	}
+	// Fail-closed for CapabilityProfiles: a concrete model requires the target Node's harness
+	// descriptor to explicitly advertise that model. Explicit caller/sticky overrides may proceed
+	// only when the target Node has no probed model list at all.
 	for _, desc := range n.HarnessDescriptors {
 		if desc.ID != harnessID {
 			continue
 		}
 		if len(desc.AvailableModels) == 0 {
-			return true
+			return allowUnprobed
 		}
 		return slices.Contains(desc.AvailableModels, cleanModel)
 	}
-	return true
+	return allowUnprobed
 }
 
 // MatchUniqueOnlineNodeMention returns the matching online Node ID when prompt unambiguously

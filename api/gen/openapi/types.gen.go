@@ -1430,6 +1430,7 @@ type CapabilityProfileDTO struct {
 	IsDefault         bool      `json:"is_default"`
 	Model             *string   `json:"model,omitempty"`
 	Name              string    `json:"name"`
+	NodeId            *string   `json:"node_id,omitempty"`
 	OnlineNodes       []string  `json:"online_nodes"`
 	Priority          int       `json:"priority"`
 	ReasoningEffort   *string   `json:"reasoning_effort,omitempty"`
@@ -1653,6 +1654,7 @@ type CreateCapabilityProfileRequest struct {
 	IsDefault         *bool     `json:"is_default,omitempty"`
 	Model             *string   `json:"model,omitempty"`
 	Name              *string   `json:"name,omitempty"`
+	NodeId            *string   `json:"node_id,omitempty"`
 	Priority          *int      `json:"priority,omitempty"`
 	ReasoningEffort   *string   `json:"reasoning_effort,omitempty"`
 	SpeedTier         *string   `json:"speed_tier,omitempty"`
@@ -2095,6 +2097,8 @@ type HarnessDescriptorDTO struct {
 	DefaultModel     *string   `json:"default_model,omitempty"`
 	Id               string    `json:"id"`
 	Kind             string    `json:"kind"`
+	ModelsProbed     *bool     `json:"models_probed,omitempty"`
+	ProbeSource      *string   `json:"probe_source,omitempty"`
 	SupportedEfforts *[]string `json:"supported_efforts,omitempty"`
 }
 
@@ -2202,6 +2206,19 @@ type LinkedProjectSummaryDTO struct {
 	Title     string `json:"title"`
 }
 
+// LocalModelStatsDTO defines model for LocalModelStatsDTO.
+type LocalModelStatsDTO struct {
+	AvgCostUsd        float32 `json:"avg_cost_usd"`
+	AvgDurationSec    float32 `json:"avg_duration_sec"`
+	HarnessInstanceId string  `json:"harness_instance_id"`
+	Key               string  `json:"key"`
+	Model             string  `json:"model"`
+	NodeId            string  `json:"node_id"`
+	Runs30d           int     `json:"runs_30d"`
+	Succeeded30d      int     `json:"succeeded_30d"`
+	SuccessRate       float32 `json:"success_rate"`
+}
+
 // LoginRequest defines model for LoginRequest.
 type LoginRequest struct {
 	AccessToken string `json:"access_token"`
@@ -2275,6 +2292,39 @@ type MergeMatterResponse struct {
 	QueuePosition *int      `json:"queue_position,omitempty"`
 	ResolveRun    *RunDTO   `json:"resolve_run,omitempty"`
 	Status        string    `json:"status"`
+}
+
+// ModelCatalogResponse defines model for ModelCatalogResponse.
+type ModelCatalogResponse struct {
+	CatalogAvailable bool                          `json:"catalog_available"`
+	CatalogSource    string                        `json:"catalog_source"`
+	LocalStats       map[string]LocalModelStatsDTO `json:"local_stats"`
+	Models           map[string]ModelIntelDTO      `json:"models"`
+	SyncedAt         *time.Time                    `json:"synced_at,omitempty"`
+}
+
+// ModelIntelDTO defines model for ModelIntelDTO.
+type ModelIntelDTO struct {
+	ContextLimit         *int      `json:"context_limit,omitempty"`
+	CostInputPerM        *float32  `json:"cost_input_per_m,omitempty"`
+	CostOutputPerM       *float32  `json:"cost_output_per_m,omitempty"`
+	Description          *string   `json:"description,omitempty"`
+	DisplayName          *string   `json:"display_name,omitempty"`
+	Family               *string   `json:"family,omitempty"`
+	FoundInCatalog       bool      `json:"found_in_catalog"`
+	MatchedId            *string   `json:"matched_id,omitempty"`
+	Model                string    `json:"model"`
+	OutputLimit          *int      `json:"output_limit,omitempty"`
+	RecommendedCostTier  string    `json:"recommended_cost_tier"`
+	RecommendedEffort    *string   `json:"recommended_effort,omitempty"`
+	RecommendedRoles     []string  `json:"recommended_roles"`
+	RecommendedSpeedTier string    `json:"recommended_speed_tier"`
+	RecommendedTags      []string  `json:"recommended_tags"`
+	RecommendedWhenToUse string    `json:"recommended_when_to_use"`
+	Source               string    `json:"source"`
+	SupportedEfforts     *[]string `json:"supported_efforts,omitempty"`
+	SupportsReasoning    bool      `json:"supports_reasoning"`
+	SupportsVision       bool      `json:"supports_vision"`
 }
 
 // MoveMatterRequest defines model for MoveMatterRequest.
@@ -3079,6 +3129,25 @@ type StartChannelWizardRequest struct {
 	BotName *string `json:"bot_name,omitempty"`
 }
 
+// StarterCapabilityRecommendationDTO defines model for StarterCapabilityRecommendationDTO.
+type StarterCapabilityRecommendationDTO struct {
+	CostTier          string   `json:"cost_tier"`
+	FallbackIds       []string `json:"fallback_ids"`
+	HarnessInstanceId string   `json:"harness_instance_id"`
+	Id                string   `json:"id"`
+	IsDefault         bool     `json:"is_default"`
+	Model             *string  `json:"model,omitempty"`
+	Name              string   `json:"name"`
+	NodeId            *string  `json:"node_id,omitempty"`
+	Priority          int      `json:"priority"`
+	Reason            string   `json:"reason"`
+	ReasoningEffort   *string  `json:"reasoning_effort,omitempty"`
+	SpeedTier         string   `json:"speed_tier"`
+	SupportsVision    bool     `json:"supports_vision"`
+	Tags              []string `json:"tags"`
+	WhenToUse         string   `json:"when_to_use"`
+}
+
 // StatusResponse defines model for StatusResponse.
 type StatusResponse struct {
 	Status string `json:"status"`
@@ -3296,6 +3365,7 @@ type UpdateCapabilityProfileRequest struct {
 	IsDefault         *bool     `json:"is_default,omitempty"`
 	Model             *string   `json:"model,omitempty"`
 	Name              *string   `json:"name,omitempty"`
+	NodeId            *string   `json:"node_id,omitempty"`
 	Priority          *int      `json:"priority,omitempty"`
 	ReasoningEffort   *string   `json:"reasoning_effort,omitempty"`
 	SpeedTier         *string   `json:"speed_tier,omitempty"`
@@ -3607,6 +3677,12 @@ type SearchBrainSAG2Params struct {
 	Q       string  `form:"q" json:"q"`
 	SpaceId *string `form:"space_id,omitempty" json:"space_id,omitempty"`
 	Limit   *int    `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// GetModelCatalogParams defines parameters for GetModelCatalog.
+type GetModelCatalogParams struct {
+	Refresh *bool   `form:"refresh,omitempty" json:"refresh,omitempty"`
+	Model   *string `form:"model,omitempty" json:"model,omitempty"`
 }
 
 // ListChannelBindingsParams defines parameters for ListChannelBindings.
@@ -4015,6 +4091,9 @@ type ServerInterface interface {
 	// (POST /api/v1/capabilities)
 	CreateCapability(w http.ResponseWriter, r *http.Request)
 
+	// (GET /api/v1/capabilities/recommendations)
+	ListCapabilityRecommendations(w http.ResponseWriter, r *http.Request)
+
 	// (POST /api/v1/capabilities/simulate)
 	SimulateSchedule(w http.ResponseWriter, r *http.Request)
 
@@ -4023,6 +4102,9 @@ type ServerInterface interface {
 
 	// (PATCH /api/v1/capabilities/{id})
 	UpdateCapability(w http.ResponseWriter, r *http.Request, id string)
+
+	// (GET /api/v1/catalog/models)
+	GetModelCatalog(w http.ResponseWriter, r *http.Request, params GetModelCatalogParams)
 
 	// (GET /api/v1/channels/bindings)
 	ListChannelBindings(w http.ResponseWriter, r *http.Request, params ListChannelBindingsParams)
@@ -5139,6 +5221,20 @@ func (siw *ServerInterfaceWrapper) CreateCapability(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
+// ListCapabilityRecommendations operation middleware
+func (siw *ServerInterfaceWrapper) ListCapabilityRecommendations(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListCapabilityRecommendations(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // SimulateSchedule operation middleware
 func (siw *ServerInterfaceWrapper) SimulateSchedule(w http.ResponseWriter, r *http.Request) {
 
@@ -5196,6 +5292,52 @@ func (siw *ServerInterfaceWrapper) UpdateCapability(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateCapability(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetModelCatalog operation middleware
+func (siw *ServerInterfaceWrapper) GetModelCatalog(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetModelCatalogParams
+
+	// ------------- Optional query parameter "refresh" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "refresh", r.URL.Query(), &params.Refresh, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "refresh"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "refresh", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "model" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "model", r.URL.Query(), &params.Model, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "model"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "model", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetModelCatalog(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -8557,6 +8699,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/masks/{id}", wrapper.UpdateChannelMask)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/capabilities", wrapper.ListCapabilities)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/capabilities", wrapper.CreateCapability)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/capabilities/recommendations", wrapper.ListCapabilityRecommendations)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/catalog/models", wrapper.GetModelCatalog)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/capabilities/simulate", wrapper.SimulateSchedule)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/capabilities/{id}", wrapper.DeleteCapability)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/capabilities/{id}", wrapper.UpdateCapability)

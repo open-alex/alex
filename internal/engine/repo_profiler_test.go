@@ -52,11 +52,21 @@ func TestRepoProfilerDeterministicSyncTwoLayerLayoutAndQuotaFallbackChain(t *tes
 			ID: "node-attached", TenantID: scope.TenantID, Name: "Mac", State: domain.NodeStateOnline,
 			CapacitySlots: 4, Capabilities: []string{domain.NodeCapRepoProfile},
 			HarnessInstances: []string{"agy", "codex", "claude-code"},
+			HarnessDescriptors: []domain.HarnessDescriptor{
+				{ID: "agy", Kind: "agy", AvailableModels: []string{"gemini-4-carbon-low"}, ModelsProbed: true},
+				{ID: "codex", Kind: "codex", AvailableModels: []string{"gpt-5.2-codex"}, ModelsProbed: true},
+				{ID: "claude-code", Kind: "claude-code", AvailableModels: []string{"haiku"}, ModelsProbed: true},
+			},
 		},
 		{
 			ID: "node-managed", TenantID: scope.TenantID, Name: "Devbox", State: domain.NodeStateOnline,
 			CapacitySlots: 4, Capabilities: []string{domain.NodeCapRepoProfile},
 			HarnessInstances: []string{"agy", "codex", "claude-code"},
+			HarnessDescriptors: []domain.HarnessDescriptor{
+				{ID: "agy", Kind: "agy", AvailableModels: []string{"gemini-4-carbon-low"}, ModelsProbed: true},
+				{ID: "codex", Kind: "codex", AvailableModels: []string{"gpt-5.2-codex"}, ModelsProbed: true},
+				{ID: "claude-code", Kind: "claude-code", AvailableModels: []string{"haiku"}, ModelsProbed: true},
+			},
 		},
 	} {
 		if err := st.Nodes().UpsertNode(ctx, scope, n); err != nil {

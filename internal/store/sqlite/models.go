@@ -680,6 +680,7 @@ type capabilityProfileRow struct {
 	ID                string `gorm:"column:id;primaryKey"`
 	TenantID          string `gorm:"column:tenant_id;primaryKey"`
 	Name              string `gorm:"column:name"`
+	NodeID            string `gorm:"column:node_id"`
 	HarnessInstanceID string `gorm:"column:harness_instance_id"`
 	Model             string `gorm:"column:model"`
 	ReasoningEffort   string `gorm:"column:reasoning_effort"`

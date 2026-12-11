@@ -368,6 +368,8 @@ type HarnessDescriptor struct {
 	AvailableModels  []string `json:"available_models,omitempty"`
 	SupportedEfforts []string `json:"supported_efforts,omitempty"`
 	DefaultEffort    string   `json:"default_effort,omitempty"`
+	ModelsProbed     bool     `json:"models_probed,omitempty"`
+	ProbeSource      string   `json:"probe_source,omitempty"`
 }
 
 // ValidateModelName rejects empty-unsafe or CLI-flag-like model identifiers.

@@ -517,6 +517,8 @@ func (h *NodeHub) ensureAndEnterReconciling(ctx context.Context, scope domain.Au
 			AvailableModels:  hd.GetAvailableModels(),
 			SupportedEfforts: hd.GetSupportedEfforts(),
 			DefaultEffort:    hd.GetDefaultEffort(),
+			ModelsProbed:     hd.GetModelsProbed(),
+			ProbeSource:      hd.GetProbeSource(),
 		})
 	}
 	// Hub DB is authoritative for capacity_slots once a node exists so user overrides survive reconnects.

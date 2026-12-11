@@ -8,12 +8,13 @@ import (
 	"time"
 )
 
-// CapabilityProfile describes a persona-free Harness + Model + Effort execution profile stored once
-// on Hub and intersected dynamically with live online Node HarnessDescriptors during scheduling.
+// CapabilityProfile describes a persona-free execution rule (optional Node scope + Harness + Model + Effort)
+// stored on Hub and matched fail-closed against live online Node HarnessDescriptors during scheduling.
 type CapabilityProfile struct {
 	ID                string    `json:"id"`
 	TenantID          string    `json:"tenant_id"`
 	Name              string    `json:"name"`
+	NodeID            string    `json:"node_id,omitempty"`
 	HarnessInstanceID string    `json:"harness_instance_id"`
 	Model             string    `json:"model,omitempty"`
 	ReasoningEffort   string    `json:"reasoning_effort,omitempty"`

@@ -17,7 +17,12 @@ func TestScheduleJointTagRankingAndPreferences(t *testing.T) {
 			State:            domain.NodeStateOnline,
 			CapacitySlots:    4,
 			HarnessInstances: []string{"agy", "claude-code", "codex"},
-			Capabilities:     []string{"input_attachments"},
+			HarnessDescriptors: []domain.HarnessDescriptor{
+				{ID: "agy", Kind: "agy", AvailableModels: []string{"gemini-test"}, ModelsProbed: true},
+				{ID: "claude-code", Kind: "claude-code", AvailableModels: []string{"claude-sonnet-4"}, ModelsProbed: true},
+				{ID: "codex", Kind: "codex", AvailableModels: []string{"gpt-5-codex"}, ModelsProbed: true},
+			},
+			Capabilities: []string{"input_attachments"},
 		},
 		{
 			ID:               "buildbox-b",
@@ -25,7 +30,11 @@ func TestScheduleJointTagRankingAndPreferences(t *testing.T) {
 			State:            domain.NodeStateOnline,
 			CapacitySlots:    4,
 			HarnessInstances: []string{"claude-code", "codex"},
-			Capabilities:     []string{"input_attachments"},
+			HarnessDescriptors: []domain.HarnessDescriptor{
+				{ID: "claude-code", Kind: "claude-code", AvailableModels: []string{"claude-sonnet-4"}, ModelsProbed: true},
+				{ID: "codex", Kind: "codex", AvailableModels: []string{"gpt-5-codex"}, ModelsProbed: true},
+			},
+			Capabilities: []string{"input_attachments"},
 		},
 	}
 	profiles := []domain.CapabilityProfile{
@@ -232,5 +241,110 @@ func TestVisibilityAndAllowedToolsAttenuation(t *testing.T) {
 	restricted, tools = domain.AttenuateAllowedTools(true, nil, false, []string{"x"})
 	if !restricted || len(tools) != 0 {
 		t.Fatalf("expected deny-all attenuation, got restricted=%v tools=%v", restricted, tools)
+	}
+}
+
+func TestScheduleJointNodeScopeAndFailClosedModelProbing(t *testing.T) {
+	now := time.Date(2026, 12, 12, 6, 0, 0, 0, time.UTC)
+	nodes := []domain.Node{
+		{
+			ID:               "node-intranet",
+			Name:             "Intranet Box",
+			State:            domain.NodeStateOnline,
+			CapacitySlots:    4,
+			HarnessInstances: []string{"claude-code"},
+			HarnessDescriptors: []domain.HarnessDescriptor{
+				{ID: "claude-code", Kind: "claude-code", DefaultModel: "vendor/custom-coder", AvailableModels: []string{"vendor/custom-coder"}, ModelsProbed: true},
+			},
+		},
+		{
+			ID:               "node-unprobed",
+			Name:             "Unprobed Box",
+			State:            domain.NodeStateOnline,
+			CapacitySlots:    4,
+			HarnessInstances: []string{"claude-code"},
+			HarnessDescriptors: []domain.HarnessDescriptor{
+				{ID: "claude-code", Kind: "claude-code", ModelsProbed: false},
+			},
+		},
+		{
+			ID:               "node-local",
+			Name:             "Local Box",
+			State:            domain.NodeStateOnline,
+			CapacitySlots:    4,
+			HarnessInstances: []string{"claude-code"},
+			HarnessDescriptors: []domain.HarnessDescriptor{
+				{ID: "claude-code", Kind: "claude-code", DefaultModel: "claude-opus-x", AvailableModels: []string{"claude-opus-x"}, ModelsProbed: true},
+			},
+		},
+	}
+	profiles := []domain.CapabilityProfile{
+		{
+			ID:                "intranet-coding",
+			Name:              "Intranet Coding",
+			NodeID:            "node-intranet",
+			HarnessInstanceID: "claude-code",
+			Model:             "vendor/custom-coder",
+			Tags:              []string{"coding"},
+			Priority:          10,
+			Enabled:           true,
+		},
+		{
+			ID:                "local-coding",
+			Name:              "Local Coding",
+			NodeID:            "node-local",
+			HarnessInstanceID: "claude-code",
+			Model:             "claude-opus-x",
+			Tags:              []string{"coding"},
+			Priority:          20,
+			Enabled:           true,
+		},
+		{
+			ID:                "portable-opus",
+			Name:              "Portable Opus",
+			NodeID:            "",
+			HarnessInstanceID: "claude-code",
+			Model:             "claude-opus-x",
+			Tags:              []string{"refactor"},
+			Priority:          10,
+			Enabled:           true,
+		},
+	}
+
+	// 1. Pinned profile strictly rejects other nodes and resolves to its bound node.
+	res, err := ScheduleJoint(nodes, nil, profiles, ScheduleRequest{
+		PreferredNodeID: "node-local",
+		Now:             now,
+	}, JointScheduleIntent{
+		CapabilityID: "intranet-coding",
+	})
+	if err != nil {
+		t.Fatalf("ScheduleJoint pinned failed: %v", err)
+	}
+	if res.ChosenNodeID != "node-intranet" || res.ResolvedModel != "vendor/custom-coder" {
+		t.Fatalf("expected node-intranet/vendor/custom-coder, got %s/%s", res.ChosenNodeID, res.ResolvedModel)
+	}
+	var sawPinnedReject bool
+	for _, d := range res.Decisions {
+		if d.NodeID == "node-local" && d.Reason == "pinned_to_node:node-intranet" {
+			sawPinnedReject = true
+		}
+	}
+	if !sawPinnedReject {
+		t.Fatalf("expected pinned_to_node rejection for node-local, got %+v", res.Decisions)
+	}
+
+	// 2. Fail-closed: portable-opus MUST NOT schedule onto node-unprobed or node-intranet even if preferred.
+	resFailClosed, err := ScheduleJoint(nodes, nil, profiles, ScheduleRequest{
+		PreferredNodeID: "node-unprobed",
+		Now:             now,
+	}, JointScheduleIntent{
+		CapabilityID: "portable-opus",
+	})
+	if err != nil {
+		t.Fatalf("ScheduleJoint portable-opus failed: %v", err)
+	}
+	if resFailClosed.ChosenNodeID != "node-local" {
+		t.Fatalf("expected fail-closed match on node-local, got %s (decisions=%+v)", resFailClosed.ChosenNodeID, resFailClosed.Decisions)
 	}
 }

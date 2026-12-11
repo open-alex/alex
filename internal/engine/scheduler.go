@@ -55,6 +55,7 @@ type ScheduleRequest struct {
 	ProjectMinNodeIDs     []string
 	RequiredRepos         []RepoScheduleRequirement
 	RequiresRepoDisk      bool
+	AllowUnprobedModel    bool
 	Now                   time.Time
 }
 
@@ -269,7 +270,7 @@ func filterNode(
 	if req.NeedsAttachments && !slices.Contains(n.Capabilities, domain.NodeCapInputAttachments) {
 		return "missing_capability:" + domain.NodeCapInputAttachments
 	}
-	if !nodeSupportsProfileModel(n, req.HarnessInstanceID, req.Model) {
+	if !nodeSupportsProfileModelWithPolicy(n, req.HarnessInstanceID, req.Model, req.AllowUnprobedModel) {
 		return "missing_model:" + strings.TrimSpace(req.Model)
 	}
 	if req.HarnessInstanceID != "" {

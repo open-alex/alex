@@ -709,6 +709,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/v1/masks/{id}", s.withAuth(s.handleDeleteChannelMask, true))
 	mux.HandleFunc("GET /api/v1/capabilities", s.withAuth(s.handleListCapabilities, false))
 	mux.HandleFunc("POST /api/v1/capabilities", s.withAuth(s.handleCreateCapability, true))
+	mux.HandleFunc("GET /api/v1/capabilities/recommendations", s.withAuth(s.handleListCapabilityRecommendations, false))
+	mux.HandleFunc("GET /api/v1/catalog/models", s.withAuth(s.handleGetModelCatalog, false))
 	mux.HandleFunc("PATCH /api/v1/capabilities/{id}", s.withAuth(s.handleUpdateCapability, true))
 	mux.HandleFunc("DELETE /api/v1/capabilities/{id}", s.withAuth(s.handleDeleteCapability, true))
 	mux.HandleFunc("POST /api/v1/capabilities/simulate", s.withAuth(s.handleSimulateSchedule, true))

@@ -1410,6 +1410,37 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CapabilityProfileDTO"
+  /api/v1/capabilities/recommendations:
+    get:
+      operationId: listCapabilityRecommendations
+      responses:
+        "200":
+          description: Suggested starter dispatch rules inferred from online nodes and models.dev
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/StarterCapabilityRecommendationDTO"
+  /api/v1/catalog/models:
+    get:
+      operationId: getModelCatalog
+      parameters:
+        - name: refresh
+          in: query
+          required: false
+          schema: { type: boolean }
+        - name: model
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        "200":
+          description: models.dev spec metadata and 30-day local run telemetry for node models
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelCatalogResponse"
   /api/v1/capabilities/simulate:
     post:
       operationId: simulateSchedule
@@ -2938,6 +2969,8 @@ components:
           type: array
           items: { type: string }
         default_effort: { type: string }
+        models_probed: { type: boolean }
+        probe_source: { type: string }
     NodeVitalPointDTO:
       type: object
       required: [at, cpu_usage, mem_ratio]
@@ -4885,6 +4918,7 @@ components:
       properties:
         id: { type: string }
         name: { type: string }
+        node_id: { type: string }
         harness_instance_id: { type: string }
         model: { type: string }
         reasoning_effort: { type: string }
@@ -4915,6 +4949,7 @@ components:
       properties:
         id: { type: string }
         name: { type: string }
+        node_id: { type: string }
         harness_instance_id: { type: string }
         model: { type: string }
         reasoning_effort: { type: string }
@@ -4935,6 +4970,7 @@ components:
       type: object
       properties:
         name: { type: string }
+        node_id: { type: string }
         harness_instance_id: { type: string }
         model: { type: string }
         reasoning_effort: { type: string }
@@ -4951,6 +4987,87 @@ components:
         priority: { type: integer }
         is_default: { type: boolean }
         enabled: { type: boolean }
+    ModelIntelDTO:
+      type: object
+      required: [model, found_in_catalog, source, supports_vision, supports_reasoning, recommended_roles, recommended_tags, recommended_cost_tier, recommended_speed_tier, recommended_when_to_use]
+      properties:
+        model: { type: string }
+        found_in_catalog: { type: boolean }
+        matched_id: { type: string }
+        source: { type: string }
+        display_name: { type: string }
+        description: { type: string }
+        family: { type: string }
+        context_limit: { type: integer }
+        output_limit: { type: integer }
+        cost_input_per_m: { type: number }
+        cost_output_per_m: { type: number }
+        supports_vision: { type: boolean }
+        supports_reasoning: { type: boolean }
+        supported_efforts:
+          type: array
+          items: { type: string }
+        recommended_roles:
+          type: array
+          items: { type: string }
+        recommended_tags:
+          type: array
+          items: { type: string }
+        recommended_cost_tier: { type: string }
+        recommended_speed_tier: { type: string }
+        recommended_effort: { type: string }
+        recommended_when_to_use: { type: string }
+    LocalModelStatsDTO:
+      type: object
+      required: [key, node_id, harness_instance_id, model, runs_30d, succeeded_30d, success_rate, avg_duration_sec, avg_cost_usd]
+      properties:
+        key: { type: string }
+        node_id: { type: string }
+        harness_instance_id: { type: string }
+        model: { type: string }
+        runs_30d: { type: integer }
+        succeeded_30d: { type: integer }
+        success_rate: { type: number }
+        avg_duration_sec: { type: number }
+        avg_cost_usd: { type: number }
+    ModelCatalogResponse:
+      type: object
+      required: [catalog_available, catalog_source, models, local_stats]
+      properties:
+        synced_at: { type: string, format: date-time }
+        catalog_available: { type: boolean }
+        catalog_source: { type: string }
+        models:
+          type: object
+          additionalProperties:
+            $ref: "#/components/schemas/ModelIntelDTO"
+        local_stats:
+          type: object
+          additionalProperties:
+            $ref: "#/components/schemas/LocalModelStatsDTO"
+    StarterCapabilityRecommendationDTO:
+      type: object
+      required: [id, name, harness_instance_id, tags, when_to_use, cost_tier, speed_tier, supports_vision, fallback_ids, priority, is_default, reason]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        node_id: { type: string }
+        harness_instance_id: { type: string }
+        model: { type: string }
+        reasoning_effort: { type: string }
+        tags:
+          type: array
+          items: { type: string }
+        when_to_use: { type: string }
+        cost_tier: { type: string }
+        speed_tier: { type: string }
+        supports_vision: { type: boolean }
+        fallback_ids:
+          type: array
+          items: { type: string }
+        priority: { type: integer }
+        is_default: { type: boolean }
+        reason: { type: string }
     SimulateScheduleRequest:
       type: object
       properties:

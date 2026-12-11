@@ -260,6 +260,8 @@ func (a *Agent) connectAndServe(ctx context.Context) (bool, error) {
 			AvailableModels:  hd.AvailableModels,
 			SupportedEfforts: hd.SupportedEfforts,
 			DefaultEffort:    hd.DefaultEffort,
+			ModelsProbed:     hd.ModelsProbed,
+			ProbeSource:      hd.ProbeSource,
 		})
 	}
 	spec := ReadHostSpec()

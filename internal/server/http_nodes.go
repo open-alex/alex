@@ -182,6 +182,8 @@ func (s *Server) buildNodeDTO(n domain.Node, hh []openapi.HarnessHealthDTO, isRe
 		de := hd.DefaultEffort
 		am := hd.AvailableModels
 		se := hd.SupportedEfforts
+		mp := hd.ModelsProbed
+		ps := hd.ProbeSource
 		descs = append(descs, openapi.HarnessDescriptorDTO{
 			Id:               hd.ID,
 			Kind:             hd.Kind,
@@ -189,6 +191,8 @@ func (s *Server) buildNodeDTO(n domain.Node, hh []openapi.HarnessHealthDTO, isRe
 			AvailableModels:  &am,
 			SupportedEfforts: &se,
 			DefaultEffort:    &de,
+			ModelsProbed:     &mp,
+			ProbeSource:      strPtrNonEmpty(ps),
 		})
 	}
 	if hh == nil {

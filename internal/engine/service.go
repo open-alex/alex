@@ -196,6 +196,8 @@ type Service struct {
 	repoProfileMu       sync.Mutex // guards repoProfileInFlight, repoProfileFailures
 	repoProfileInFlight map[string]struct{}
 	repoProfileFailures map[string]repoProfileBackoffState
+
+	modelCatalog *ModelCatalog
 }
 
 type repoProfileBackoffState struct {
@@ -218,6 +220,7 @@ func NewService(store domain.Store, metrics *obs.Metrics) *Service {
 		approvedSecrets:     make(map[string][]SecretRef),
 		repoProfileInFlight: make(map[string]struct{}),
 		repoProfileFailures: make(map[string]repoProfileBackoffState),
+		modelCatalog:        NewModelCatalog(),
 		budgetLimits: BudgetLimits{
 			MaxRunCostUSD:    defaultMaxRunCostUSD,
 			MaxMatterCostUSD: defaultMaxMatterCostUSD,
