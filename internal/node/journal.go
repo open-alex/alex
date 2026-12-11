@@ -166,6 +166,42 @@ func (j *Journal) DeleteRun(ctx context.Context, runID string) error {
 	return j.db.WithContext(ctx).Where("run_id = ? AND latest_seq = 0", runID).Delete(&journalRunRow{}).Error
 }
 
+// FinalizeOrphanRuns marks persisted non-terminal runs that have no live process in activeRunIDs
+// as failed_transient by appending a durable synthetic terminal event (with acked_seq left behind
+// latest_seq so the next Hub reconnect replays it cleanly through standard journal reconciliation).
+func (j *Journal) FinalizeOrphanRuns(ctx context.Context, activeRunIDs map[string]struct{}, reason string) (int, error) {
+	var rows []journalRunRow
+	if err := j.db.WithContext(ctx).
+		Where("state IN ?", []string{string(domain.RunStateRunning), string(domain.RunStateAwaitingApproval)}).
+		Order("created_at ASC").
+		Find(&rows).Error; err != nil {
+		return 0, fmt.Errorf("node.journal.list_orphans: %w", err)
+	}
+	finalized := 0
+	for _, r := range rows {
+		if _, alive := activeRunIDs[r.RunID]; alive {
+			continue
+		}
+		ev := &nodepb.RunJournalEvent{
+			RunId:            r.RunID,
+			MatterId:         r.MatterID,
+			StepId:           r.StepID,
+			Kind:             "terminal",
+			Summary:          reason,
+			Terminal:         true,
+			TerminalState:    string(domain.RunStateFailedTransient),
+			ErrorCode:        "node_restarted",
+			ErrorMessage:     reason,
+			OccurredAtUnixNs: time.Now().UTC().UnixNano(),
+		}
+		if _, err := j.AppendEvent(ctx, ev); err != nil {
+			return finalized, fmt.Errorf("node.journal.finalize_orphan(%s): %w", r.RunID, err)
+		}
+		finalized++
+	}
+	return finalized, nil
+}
+
 // AppendEvent durably writes the next monotonically sequenced event for a Run.
 func (j *Journal) AppendEvent(ctx context.Context, ev *nodepb.RunJournalEvent) (int64, error) {
 	var assignedSeq int64

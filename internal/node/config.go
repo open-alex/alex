@@ -21,15 +21,16 @@ type HubTargetConfig struct {
 
 // FileConfig is the static node configuration persisted at $ALEX_HOME/nodes/<node_id>/node.toml.
 type FileConfig struct {
-	NodeID        string                   `toml:"node_id,omitempty"`
-	Name          string                   `toml:"name,omitempty"`
-	CapacitySlots int                      `toml:"capacity_slots,omitempty"`
-	MinDiskFreeGB int64                    `toml:"min_disk_free_gb,omitempty"`
-	NoSandbox     bool                     `toml:"no_sandbox,omitempty"`
-	ExtraPath     []string                 `toml:"extra_path,omitempty"`
-	Labels        map[string]string        `toml:"labels,omitempty"`
-	Hubs          []HubTargetConfig        `toml:"hubs,omitempty"`
-	Harnesses     []driver.InstanceProfile `toml:"harnesses,omitempty"`
+	NodeID               string                   `toml:"node_id,omitempty"`
+	Name                 string                   `toml:"name,omitempty"`
+	CapacitySlots        int                      `toml:"capacity_slots,omitempty"`
+	MinDiskFreeGB        int64                    `toml:"min_disk_free_gb,omitempty"`
+	NoSandbox            bool                     `toml:"no_sandbox,omitempty"`
+	ExtraPath            []string                 `toml:"extra_path,omitempty"`
+	SandboxWritablePaths []string                 `toml:"sandbox_writable_paths,omitempty"`
+	Labels               map[string]string        `toml:"labels,omitempty"`
+	Hubs                 []HubTargetConfig        `toml:"hubs,omitempty"`
+	Harnesses            []driver.InstanceProfile `toml:"harnesses,omitempty"`
 }
 
 // LoadFileConfig reads node.toml inside the Node's os.Root boundary.

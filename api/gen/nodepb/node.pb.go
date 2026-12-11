@@ -1452,6 +1452,7 @@ type StartRunCommand struct {
 	RepoMounts            []*RepoMountSpec  `protobuf:"bytes,23,rep,name=repo_mounts,json=repoMounts,proto3" json:"repo_mounts,omitempty"`
 	RemoteRepos           []*RemoteRepoHint `protobuf:"bytes,24,rep,name=remote_repos,json=remoteRepos,proto3" json:"remote_repos,omitempty"`
 	RepoAccessMode        string            `protobuf:"bytes,25,opt,name=repo_access_mode,json=repoAccessMode,proto3" json:"repo_access_mode,omitempty"` // read_only | read_write
+	ThreadId              string            `protobuf:"bytes,26,opt,name=thread_id,json=threadId,proto3" json:"thread_id,omitempty"`                     // conversational Thread ID for reusing isolated worktrees across topic turns
 	unknownFields         protoimpl.UnknownFields
 	sizeCache             protoimpl.SizeCache
 }
@@ -1657,6 +1658,13 @@ func (x *StartRunCommand) GetRemoteRepos() []*RemoteRepoHint {
 func (x *StartRunCommand) GetRepoAccessMode() string {
 	if x != nil {
 		return x.RepoAccessMode
+	}
+	return ""
+}
+
+func (x *StartRunCommand) GetThreadId() string {
+	if x != nil {
+		return x.ThreadId
 	}
 	return ""
 }
@@ -2759,7 +2767,7 @@ const file_node_proto_rawDesc = "" +
 	"\x18effective_capacity_slots\x18\x05 \x01(\x05R\x16effectiveCapacitySlots\x1aC\n" +
 	"\x15ReconcileCursorsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\x03R\x05value:\x028\x01\"\xeb\a\n" +
+	"\x05value\x18\x02 \x01(\x03R\x05value:\x028\x01\"\x88\b\n" +
 	"\x0fStartRunCommand\x12\x1d\n" +
 	"\n" +
 	"command_id\x18\x01 \x01(\tR\tcommandId\x12\x15\n" +
@@ -2792,7 +2800,8 @@ const file_node_proto_rawDesc = "" +
 	"\vrepo_mounts\x18\x17 \x03(\v2\x1b.alex.node.v1.RepoMountSpecR\n" +
 	"repoMounts\x12?\n" +
 	"\fremote_repos\x18\x18 \x03(\v2\x1c.alex.node.v1.RemoteRepoHintR\vremoteRepos\x12(\n" +
-	"\x10repo_access_mode\x18\x19 \x01(\tR\x0erepoAccessMode\x1a<\n" +
+	"\x10repo_access_mode\x18\x19 \x01(\tR\x0erepoAccessMode\x12\x1b\n" +
+	"\tthread_id\x18\x1a \x01(\tR\bthreadId\x1a<\n" +
 	"\x0eSecretEnvEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x98\x02\n" +

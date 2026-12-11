@@ -259,6 +259,10 @@ func (s *Server) handleSendThreadTurn(w http.ResponseWriter, r *http.Request, sc
 			Queued:      &queued,
 			QueuedCount: &cnt,
 		}
+		if res.ActiveRunState != "" {
+			st := string(res.ActiveRunState)
+			resp.ActiveRunState = &st
+		}
 		if res.InboxItem != nil {
 			itemDTO := toThreadInboxItemDTO(*res.InboxItem)
 			resp.InboxItem = &itemDTO

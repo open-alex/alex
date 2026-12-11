@@ -223,6 +223,12 @@ func (p *Plugin) Start(ctx context.Context, sink plugin.InboundSink) error {
 		}).
 		OnP2CardActionTrigger(func(evCtx context.Context, event *callback.CardActionTriggerEvent) (*callback.CardActionTriggerResponse, error) {
 			return p.onCardAction(evCtx, event, sink)
+		}).
+		OnP2MessageReactionCreatedV1(func(context.Context, *larkim.P2MessageReactionCreatedV1) error {
+			return nil
+		}).
+		OnP2MessageReactionDeletedV1(func(context.Context, *larkim.P2MessageReactionDeletedV1) error {
+			return nil
 		})
 
 	wsClient := ws.NewClient(

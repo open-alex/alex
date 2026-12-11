@@ -303,7 +303,7 @@ func ParseClaudeStream(r io.Reader, emit func(Event)) {
 					}
 					emit(Event{
 						Kind:        "tool_call",
-						Summary:     "tool_use: " + block.Name,
+						Summary:     formatClaudeToolSummary(block.Name, block.Input),
 						SessionID:   sessionID,
 						SubtaskID:   subtaskID,
 						PayloadJSON: []byte(line),
@@ -382,6 +382,34 @@ func mergeEnv(base []string, extra map[string]string) []string {
 		out = append(out, k+"="+v)
 	}
 	return out
+}
+
+func formatClaudeToolSummary(name string, input map[string]any) string {
+	base := "tool_use: " + name
+	if len(input) == 0 {
+		return base
+	}
+	for _, key := range []string{"command", "file_path", "path", "pattern", "query", "url", "skill", "description", "prompt"} {
+		raw, ok := input[key]
+		if !ok {
+			continue
+		}
+		s, ok := raw.(string)
+		if !ok {
+			continue
+		}
+		compact := strings.Join(strings.Fields(strings.TrimSpace(s)), " ")
+		if compact == "" {
+			continue
+		}
+		runes := []rune(compact)
+		const maxHintRunes = 96
+		if len(runes) > maxHintRunes {
+			compact = string(runes[:maxHintRunes]) + "…"
+		}
+		return base + " — " + compact
+	}
+	return base
 }
 
 func terminalFromWait(ctx context.Context, waitErr error, stderr string) Event {

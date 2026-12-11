@@ -1,7 +1,10 @@
 package reactor
 
 import (
+	"bytes"
 	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"strings"
@@ -229,21 +232,21 @@ func (s *Supervisor) checkZeroTokenProgressRules(ctx context.Context, scope doma
 }
 
 func detectToolLoopOrFailure(events []domain.Event, maxConsecutiveFail, maxRepeatedSig int) (string, string) {
-	toolSummaries := make([]string, 0, len(events))
+	toolEvents := make([]domain.Event, 0, len(events))
 	for _, ev := range events {
 		if ev.Kind == "run.tool_call" || ev.Kind == "run.tool_error" {
-			toolSummaries = append(toolSummaries, strings.TrimSpace(ev.Summary))
+			toolEvents = append(toolEvents, ev)
 		}
 	}
-	if len(toolSummaries) == 0 {
+	if len(toolEvents) == 0 {
 		return "", ""
 	}
 
 	// Rule 1: Consecutive tool failures at the tail of the run's tool stream.
-	if maxConsecutiveFail > 0 && len(toolSummaries) >= maxConsecutiveFail {
+	if maxConsecutiveFail > 0 && len(toolEvents) >= maxConsecutiveFail {
 		failStreak := 0
-		for i := len(toolSummaries) - 1; i >= 0; i-- {
-			if looksLikeToolFailure(toolSummaries[i]) {
+		for i := len(toolEvents) - 1; i >= 0; i-- {
+			if looksLikeToolFailure(strings.TrimSpace(toolEvents[i].Summary)) {
 				failStreak++
 			} else {
 				break
@@ -252,32 +255,102 @@ func detectToolLoopOrFailure(events []domain.Event, maxConsecutiveFail, maxRepea
 		if failStreak >= maxConsecutiveFail {
 			return "consecutive_tool_failures", fmt.Sprintf(
 				"Run hit %d consecutive tool failures (latest: %s); paused for human review",
-				failStreak, toolSummaries[len(toolSummaries)-1],
+				failStreak, strings.TrimSpace(toolEvents[len(toolEvents)-1].Summary),
 			)
 		}
 	}
 
 	// Rule 2: Repeated identical tool call fingerprint at the tail (spin-loop detection).
-	if maxRepeatedSig > 0 && len(toolSummaries) >= maxRepeatedSig {
-		lastSig := normalizeToolFingerprint(toolSummaries[len(toolSummaries)-1])
-		if lastSig != "" {
-			repStreak := 1
-			for i := len(toolSummaries) - 2; i >= 0; i-- {
-				if normalizeToolFingerprint(toolSummaries[i]) == lastSig {
-					repStreak++
-				} else {
-					break
-				}
+	if maxRepeatedSig > 0 && len(toolEvents) >= maxRepeatedSig {
+		sigs := make([]string, 0, len(toolEvents))
+		for _, ev := range toolEvents {
+			if isToolStartMarker(ev.Summary) {
+				continue
 			}
-			if repStreak >= maxRepeatedSig {
-				return "repeated_tool_loop", fmt.Sprintf(
-					"Run repeated identical tool signature %d times in a row (%s); escalated to prevent token burn",
-					repStreak, lastSig,
-				)
+			sigs = append(sigs, toolEventFingerprint(ev))
+		}
+		if len(sigs) >= maxRepeatedSig {
+			lastSig := sigs[len(sigs)-1]
+			if lastSig != "" {
+				repStreak := 1
+				for i := len(sigs) - 2; i >= 0; i-- {
+					if sigs[i] == lastSig {
+						repStreak++
+					} else {
+						break
+					}
+				}
+				if repStreak >= maxRepeatedSig {
+					return "repeated_tool_loop", fmt.Sprintf(
+						"Run repeated identical tool signature %d times in a row (%s); escalated to prevent token burn",
+						repStreak, lastSig,
+					)
+				}
 			}
 		}
 	}
 	return "", ""
+}
+
+func isToolStartMarker(summary string) bool {
+	lower := strings.TrimSpace(strings.ToLower(summary))
+	return strings.HasSuffix(lower, "[start]") || strings.HasSuffix(lower, "[active]")
+}
+
+func toolEventFingerprint(ev domain.Event) string {
+	norm := normalizeToolFingerprint(ev.Summary)
+	if norm == "" {
+		return ""
+	}
+	// Bare legacy "tool_use: <name>" summaries omit arguments; inspect PayloadJSON so
+	// unrelated sequential commands (e.g. distinct Bash calls) do not trip repeated_tool_loop.
+	if strings.HasPrefix(norm, "tool_use:") && !strings.Contains(norm, " — ") {
+		return claudeBareToolPayloadFingerprint(ev.PayloadJSON)
+	}
+	return norm
+}
+
+func claudeBareToolPayloadFingerprint(payload []byte) string {
+	if len(bytes.TrimSpace(payload)) == 0 {
+		return ""
+	}
+	var env struct {
+		Message struct {
+			Content []struct {
+				Type  string         `json:"type"`
+				Name  string         `json:"name"`
+				Input jsontext.Value `json:"input"`
+			} `json:"content"`
+		} `json:"message"`
+	}
+	if err := json.Unmarshal(payload, &env); err != nil {
+		return ""
+	}
+	var matchedName string
+	var matchedInput jsontext.Value
+	toolCount := 0
+	for _, b := range env.Message.Content {
+		if b.Type != "tool_use" {
+			continue
+		}
+		toolCount++
+		matchedName = strings.TrimSpace(strings.ToLower(b.Name))
+		matchedInput = b.Input
+	}
+	// When an assistant line carries multiple parallel tool_use blocks, all emitted rows share
+	// the raw JSON line and cannot be uniquely mapped here; skip rather than false-positive.
+	if toolCount != 1 || matchedName == "" {
+		return ""
+	}
+	val := bytes.TrimSpace([]byte(matchedInput))
+	if len(val) == 0 || bytes.Equal(val, []byte("{}")) || bytes.Equal(val, []byte("null")) {
+		return ""
+	}
+	canon := jsontext.Value(append([]byte(nil), val...))
+	if err := canon.Canonicalize(); err != nil {
+		return ""
+	}
+	return "tool_use: " + matchedName + " " + string(canon)
 }
 
 func looksLikeToolFailure(summary string) bool {

@@ -149,3 +149,81 @@ func TestSupervisorZeroTokenProgressWatchdog(t *testing.T) {
 		t.Fatalf("expected repeated_tool_loop trip, got %v", spyLoop.trips)
 	}
 }
+
+func TestWatchdogToolLoopDistinguishesArguments(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	scope := domain.DefaultAuthScope()
+	now := time.Now().UTC()
+
+	parallelLine := []byte(`{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"ls"}},{"type":"tool_use","name":"Bash","input":{"command":"pwd"}}]}}`)
+	cases := []struct {
+		name     string
+		events   []domain.Event
+		wantTrip bool
+	}{
+		{
+			name: "legacy bare bash with distinct payload commands does not trip",
+			events: []domain.Event{
+				{RunID: "r1", Kind: "run.tool_call", Summary: "tool_use: Bash", PayloadJSON: []byte(`{"message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"ls"}}]}}`)},
+				{RunID: "r1", Kind: "run.tool_call", Summary: "tool_use: Bash", PayloadJSON: []byte(`{"message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"pwd"}}]}}`)},
+				{RunID: "r1", Kind: "run.tool_call", Summary: "tool_use: Bash", PayloadJSON: []byte(`{"message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"git status"}}]}}`)},
+				{RunID: "r1", Kind: "run.tool_call", Summary: "tool_use: Bash", PayloadJSON: []byte(`{"message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"go version"}}]}}`)},
+			},
+			wantTrip: false,
+		},
+		{
+			name: "legacy bare bash sharing parallel tool_use payload line does not trip",
+			events: []domain.Event{
+				{RunID: "r1", Kind: "run.tool_call", Summary: "tool_use: Bash", PayloadJSON: parallelLine},
+				{RunID: "r1", Kind: "run.tool_call", Summary: "tool_use: Bash", PayloadJSON: parallelLine},
+				{RunID: "r1", Kind: "run.tool_call", Summary: "tool_use: Bash", PayloadJSON: parallelLine},
+				{RunID: "r1", Kind: "run.tool_call", Summary: "tool_use: Bash", PayloadJSON: parallelLine},
+			},
+			wantTrip: false,
+		},
+		{
+			name: "enriched distinct bash summaries do not trip",
+			events: []domain.Event{
+				{RunID: "r1", Kind: "run.tool_call", Summary: "tool_use: Bash — ls"},
+				{RunID: "r1", Kind: "run.tool_call", Summary: "tool_use: Bash — pwd"},
+				{RunID: "r1", Kind: "run.tool_call", Summary: "tool_use: Bash — git status"},
+				{RunID: "r1", Kind: "run.tool_call", Summary: "tool_use: Bash — go test ./..."},
+			},
+			wantTrip: false,
+		},
+		{
+			name: "enriched identical bash summary repeated 4 times trips",
+			events: []domain.Event{
+				{RunID: "r1", Kind: "run.tool_call", Summary: "tool_use: Bash — git status"},
+				{RunID: "r1", Kind: "run.tool_call", Summary: "tool_use: Bash — git status"},
+				{RunID: "r1", Kind: "run.tool_call", Summary: "tool_use: Bash — git status"},
+				{RunID: "r1", Kind: "run.tool_call", Summary: "tool_use: Bash — git status"},
+			},
+			wantTrip: true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			st := &fakeSupervisorStore{
+				activeRuns: []domain.Run{{ID: "r1", MatterID: "m1", State: domain.RunStateRunning, UpdatedAt: now.Add(-time.Minute)}},
+				events:     tc.events,
+			}
+			spy := &richWatchdogSpy{}
+			sup := reactor.NewSupervisor(st, spy, nil, reactor.SupervisorConfig{
+				StallTimeout:               15 * time.Minute,
+				MaxConsecutiveToolFailures: 5,
+				MaxRepeatedToolSignatures:  4,
+			})
+			if err := sup.CheckOnce(ctx, scope); err != nil {
+				t.Fatalf("CheckOnce: %v", err)
+			}
+			gotTrip := len(spy.trips) > 0
+			if gotTrip != tc.wantTrip {
+				t.Fatalf("gotTrip=%v (trips=%v), want %v", gotTrip, spy.trips, tc.wantTrip)
+			}
+		})
+	}
+}

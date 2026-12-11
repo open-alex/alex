@@ -138,8 +138,8 @@ func TestAGYDriverSandboxedReadOnlyUsesSettingsNotPlan(t *testing.T) {
 	if !strings.Contains(text, "--add-dir\n") {
 		t.Fatalf("expected sandboxed agy run with MCPURL/MCPToken to pass --add-dir plugin dir, got:\n%s", text)
 	}
-	if !strings.Contains(text, "--settings\n{\"permissions\":{\"allow\":[\"command(*)\",\"mcp(alex_hub/*)\"]}}") {
-		t.Fatalf("expected sandboxed ReadOnly agy run to pass command+alex_hub mcp allow settings, got:\n%s", text)
+	if !strings.Contains(text, "--settings\n{\"agentMode\":\"\",\"enableTerminalSandbox\":false,\"permissions\":{\"allow\":[\"command(*)\",\"mcp(alex_hub/*)\"]}}") {
+		t.Fatalf("expected sandboxed ReadOnly agy run to disable nested sandbox and allow command+alex_hub mcp, got:\n%s", text)
 	}
 	if strings.Contains(text, "--dangerously-skip-permissions") {
 		t.Fatalf("sandboxed ReadOnly agy run must NEVER pass --dangerously-skip-permissions:\n%s", text)

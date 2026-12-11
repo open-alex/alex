@@ -168,6 +168,11 @@ var errNodeCredentialRevoked = errors.New("node credential rejected by hub")
 func (a *Agent) Run(ctx context.Context) error {
 	defer a.runWG.Wait()
 	a.sweepStaleRunDirs(ctx)
+	if finalized, err := a.journal.FinalizeOrphanRuns(ctx, a.snapshotActiveRuns(), "Node restarted before run completed"); err != nil {
+		obs.Logger(ctx).Warn("finalize orphan journal runs failed", "node_id", a.cfg.NodeID, "err", err)
+	} else if finalized > 0 {
+		obs.Logger(ctx).Info("finalized orphan journal runs on startup", "node_id", a.cfg.NodeID, "count", finalized)
+	}
 
 	backoff := a.cfg.ReconnectDelay
 	for {
@@ -555,10 +560,7 @@ func (a *Agent) handleStartRun(ctx, nodeCtx context.Context, traceparent string,
 		if userID == "" {
 			userID = domain.DefaultOwnerUserID
 		}
-		worktreeScope := cmd.MatterId
-		if worktreeScope == "" {
-			worktreeScope = cmd.RunId
-		}
+		worktreeScope := resolveWorktreeScope(cmd)
 		mounts := make([]domain.MountedRepoSpec, 0, len(cmd.RepoMounts))
 		for _, pm := range cmd.RepoMounts {
 			mounts = append(mounts, domain.MountedRepoSpec{
@@ -622,10 +624,7 @@ func (a *Agent) handleStartRun(ctx, nodeCtx context.Context, traceparent string,
 		if userID == "" {
 			userID = domain.DefaultOwnerUserID
 		}
-		worktreeScope := cmd.MatterId
-		if worktreeScope == "" {
-			worktreeScope = cmd.RunId
-		}
+		worktreeScope := resolveWorktreeScope(cmd)
 		lease, wtErr := a.worktrees.Create(nodeCtx, cmd.RepoDir, tenantID, userID, worktreeScope, cmd.BaseRef)
 		if wtErr != nil {
 			a.releaseActiveSlot(cmd.RunId)
@@ -759,9 +758,12 @@ func (a *Agent) handleStartRun(ctx, nodeCtx context.Context, traceparent string,
 				ChangedFiles:     changedFiles,
 				OccurredAtUnixNs: ev.OccurredAt.UTC().UnixNano(),
 			}
-			// Always persist to Local Execution Journal FIRST (survives Hub downtime).
-			if _, err := a.journal.AppendEvent(nodeCtx, pbEv); err != nil {
-				obs.Logger(nodeCtx).Error("append local journal event failed", "run_id", cmd.RunId, "err", err)
+			// Always persist to Local Execution Journal FIRST (survives Hub downtime and graceful Node cancellation).
+			jCtx, jCancel := context.WithTimeout(context.WithoutCancel(nodeCtx), 5*time.Second)
+			_, jErr := a.journal.AppendEvent(jCtx, pbEv)
+			jCancel()
+			if jErr != nil {
+				obs.Logger(nodeCtx).Error("append local journal event failed", "run_id", cmd.RunId, "err", jErr)
 				continue
 			}
 			if a.isConnAlive() {
@@ -774,6 +776,26 @@ func (a *Agent) handleStartRun(ctx, nodeCtx context.Context, traceparent string,
 			}
 		}
 	})
+}
+
+func resolveWorktreeScope(cmd *nodepb.StartRunCommand) string {
+	if cmd.MatterId != "" {
+		return cmd.MatterId
+	}
+	if cmd.ThreadId != "" {
+		return cmd.ThreadId
+	}
+	return cmd.RunId
+}
+
+func (a *Agent) snapshotActiveRuns() map[string]struct{} {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	out := make(map[string]struct{}, len(a.activeRuns))
+	for id := range a.activeRuns {
+		out[id] = struct{}{}
+	}
+	return out
 }
 
 func (a *Agent) releaseActiveSlot(runID string) {

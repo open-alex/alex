@@ -491,6 +491,12 @@ export default function FrontDeskWorkspace({
           readonly: readonlyPayload,
         });
         if (res.trace) setLastTrace(res.trace);
+        if (res.queued) {
+          onNotify(
+            "info",
+            `当前主线仍有未完成任务，消息已排队（共 ${res.queued_count ?? 1} 条）`,
+          );
+        }
       } else if (effectiveThreadId) {
         const res = await api.sendThreadTurn(effectiveThreadId, {
           prompt: text,
@@ -670,6 +676,17 @@ export default function FrontDeskWorkspace({
       onNotify("info", "已打断当前运行，排队消息即将切入");
     } catch (err) {
       onNotify("error", err instanceof Error ? err.message : "打断失败");
+    }
+  };
+
+  const handleClearQueuedInbox = async (itemId?: string) => {
+    if (!effectiveThreadId) return;
+    try {
+      const res = await api.cancelThreadInbox(effectiveThreadId, itemId);
+      await Promise.all([loadDetail(), onRefreshStreams()]);
+      onNotify("info", `已取消 ${res.canceled} 条排队消息`);
+    } catch (err) {
+      onNotify("error", err instanceof Error ? err.message : "取消排队失败");
     }
   };
 
@@ -1479,19 +1496,60 @@ export default function FrontDeskWorkspace({
                 );
               })()}
 
-              {/* Local Queue Strip inside Working Stream */}
-              {!isFrontDesk && queuedInbox.length > 0 && (
-                <div className="mb-2 flex items-center justify-between gap-2 rounded-[9px] bg-inset px-3 py-1.5 text-[12px] text-ink-2">
-                  <span>已排队 {queuedInbox.length} 条补充（本轮结束后自动合并）</span>
-                  {activeRun && (
-                    <button
-                      type="button"
-                      onClick={() => void handleInterruptQueued()}
-                      className="font-medium text-accent hover:underline"
-                    >
-                      立刻打断切入
-                    </button>
-                  )}
+              {/* Serial Queue Strip (shown for both Front-Desk main thread and working streams) */}
+              {queuedInbox.length > 0 && (
+                <div className="mb-2 space-y-1.5 rounded-[10px] border border-line bg-inset px-3 py-2 text-[12px] text-ink-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span>
+                      {activeRun?.state === "outcome_unknown"
+                        ? `上一轮等待节点对账，已排队 ${queuedInbox.length} 条消息`
+                        : `已排队 ${queuedInbox.length} 条补充（本轮结束后自动合并）`}
+                    </span>
+                    <div className="flex items-center gap-2.5 shrink-0">
+                      {activeRun && activeRun.state !== "outcome_unknown" && (
+                        <button
+                          type="button"
+                          onClick={() => void handleInterruptQueued()}
+                          className="font-medium text-accent hover:underline"
+                        >
+                          立刻打断切入
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void handleClearQueuedInbox()}
+                        className="text-[11.5px] text-ink-3 hover:text-ink hover:underline"
+                      >
+                        清空
+                      </button>
+                    </div>
+                  </div>
+                  <div className="max-h-24 space-y-1 overflow-y-auto">
+                    {queuedInbox.map((it, idx) => (
+                      <div
+                        key={it.id}
+                        className="flex items-center justify-between gap-2 rounded-[6px] bg-surface/80 px-2 py-1 text-[11.5px] text-ink-2"
+                      >
+                        <span className="min-w-0 truncate">
+                          <span className="mr-1.5 font-mono text-ink-3">{idx + 1}.</span>
+                          {it.source_channel && it.source_channel !== "web" && (
+                            <span className="mr-1.5 rounded bg-inset px-1 py-0.5 font-mono text-[10px] text-ink-3">
+                              {it.source_channel}
+                            </span>
+                          )}
+                          {it.prompt}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void handleClearQueuedInbox(it.id)}
+                          className="shrink-0 text-[11px] text-ink-3 hover:text-ink"
+                          aria-label="取消该条排队消息"
+                        >
+                          移除
+                        </button>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
 

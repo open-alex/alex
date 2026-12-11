@@ -687,6 +687,9 @@ func (s *Service) CancelRun(ctx context.Context, scope domain.AuthScope, runID s
 	if !domain.IsActiveRunState(run.State) {
 		return run, fmt.Errorf("run %s is not active (state=%s): %w", runID, run.State, domain.ErrConflict)
 	}
+	if run.State == domain.RunStateOutcomeUnknown {
+		return run, fmt.Errorf("run %s is awaiting node journal reconciliation (state=%s) and cannot be canceled directly: %w", runID, run.State, domain.ErrConflict)
+	}
 	now := s.now()
 	if run.State == domain.RunStateQueued {
 		if err := s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {

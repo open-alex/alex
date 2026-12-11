@@ -70,12 +70,13 @@ type SendThreadTurnInput struct {
 // SendThreadTurnResult indicates whether the prompt started a Turn/Run immediately or was
 // persisted into the Thread's serial inbox queue while an active Run is still executing.
 type SendThreadTurnResult struct {
-	Turn         *domain.Turn
-	Run          *domain.Run
-	LinkedMatter *domain.Matter
-	Queued       bool
-	InboxItem    *domain.ThreadInboxItem
-	QueuedCount  int
+	Turn           *domain.Turn
+	Run            *domain.Run
+	LinkedMatter   *domain.Matter
+	Queued         bool
+	InboxItem      *domain.ThreadInboxItem
+	QueuedCount    int
+	ActiveRunState domain.RunState
 }
 
 // PromoteThreadInput escalates a conversational Thread into a tracked Matter.
@@ -505,10 +506,11 @@ func (s *Service) enqueueThreadInboxAndMaybeInterrupt(
 		s.onThreadInboxUpdated(scope.TenantID, thread.ID, queuedCount)
 	}
 	return SendThreadTurnResult{
-		LinkedMatter: linkedMatter,
-		Queued:       true,
-		InboxItem:    &item,
-		QueuedCount:  queuedCount,
+		LinkedMatter:   linkedMatter,
+		Queued:         true,
+		InboxItem:      &item,
+		QueuedCount:    queuedCount,
+		ActiveRunState: activeRun.State,
 	}, nil
 }
 

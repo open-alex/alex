@@ -2654,11 +2654,12 @@ type SendThreadTurnRequestRepoAccessMode string
 
 // SendThreadTurnResponse defines model for SendThreadTurnResponse.
 type SendThreadTurnResponse struct {
-	InboxItem   *ThreadInboxItemDTO `json:"inbox_item,omitempty"`
-	Queued      *bool               `json:"queued,omitempty"`
-	QueuedCount *int                `json:"queued_count,omitempty"`
-	Run         *RunDTO             `json:"run,omitempty"`
-	Turn        *TurnDTO            `json:"turn,omitempty"`
+	ActiveRunState *string             `json:"active_run_state,omitempty"`
+	InboxItem      *ThreadInboxItemDTO `json:"inbox_item,omitempty"`
+	Queued         *bool               `json:"queued,omitempty"`
+	QueuedCount    *int                `json:"queued_count,omitempty"`
+	Run            *RunDTO             `json:"run,omitempty"`
+	Turn           *TurnDTO            `json:"turn,omitempty"`
 }
 
 // SessionDTO defines model for SessionDTO.

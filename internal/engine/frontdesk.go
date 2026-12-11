@@ -61,6 +61,7 @@ type FrontDeskResult struct {
 	Turn           *domain.Turn                    `json:"turn,omitempty"`
 	Run            *domain.Run                     `json:"run,omitempty"`
 	Queued         bool                            `json:"queued,omitempty"`
+	QueuedCount    int                             `json:"queued_count,omitempty"`
 	ReplyText      string                          `json:"reply_text,omitempty"`
 	RoutedStream   *FrontDeskStreamRef             `json:"routed_stream,omitempty"`
 	SpawnedStreams []FrontDeskStreamRef            `json:"spawned_streams,omitempty"`
@@ -194,6 +195,7 @@ func (s *Service) SendFrontDeskMessage(ctx context.Context, scope domain.AuthSco
 			Turn:         res.Turn,
 			Run:          res.Run,
 			Queued:       res.Queued,
+			QueuedCount:  res.QueuedCount,
 		}, nil
 	}
 
@@ -256,6 +258,12 @@ func (s *Service) SendFrontDeskMessage(ctx context.Context, scope domain.AuthSco
 	if clsOut.IsOneShotLookup >= triageOneShotThreshold {
 		trace := buildTriageTrace("Layer 1 · 一次性查证", clsOut, latencyMS, "ONE_SHOT_LOOKUP", candidates, fallbackReason)
 		return s.dispatchOneShotLookup(ctx, scope, mainThread, in, prompt, trace)
+	}
+
+	// Guard against stray single-keyword IME fragments opening empty background streams.
+	if isAmbiguousShortFragment(prompt) && clsOut.NeedsHeavyTools < 0.75 {
+		trace := buildTriageTrace("Layer 1 · 总台直答（短词澄清）", clsOut, latencyMS, "DIRECT_ANSWER", candidates, fallbackReason)
+		return s.answerFrontDeskDirectly(ctx, scope, mainThread, allActive, prompt, gen, trace)
 	}
 
 	// Lane 5 (Single Heavy Task): spawn a dedicated concurrent Living Stream immediately.
@@ -950,6 +958,7 @@ func (s *Service) answerFrontDeskDirectly(
 			working = append(working, st.Title)
 		}
 	}
+	s.appendFrontDeskInventorySnapshot(ctx, scope, mainThread.SpaceID, &hubSnap)
 	var brainCtx strings.Builder
 	if s.brain != nil {
 		if docs, bErr := s.brain.SearchDocs(ctx, scope, mainThread.SpaceID, prompt, domain.VisibilityPrivate, 3); bErr == nil {
@@ -1100,6 +1109,7 @@ func (s *Service) dispatchOneShotLookup(
 		Turn:         sendRes.Turn,
 		Run:          sendRes.Run,
 		Queued:       sendRes.Queued,
+		QueuedCount:  sendRes.QueuedCount,
 		Trace:        trace,
 	}, nil
 }
@@ -1115,7 +1125,7 @@ func (s *Service) createFrontDeskReceiptTurn(
 	if err != nil {
 		return domain.Turn{}, err
 	}
-	return s.store.Threads().CreateTurn(ctx, scope, domain.Turn{
+	turn, err := s.store.Threads().CreateTurn(ctx, scope, domain.Turn{
 		ID:             domain.NewID(),
 		ThreadID:       mainThreadID,
 		SourceChannel:  "web",
@@ -1127,6 +1137,13 @@ func (s *Service) createFrontDeskReceiptTurn(
 		CreatedAt:      now,
 		CompletedAt:    &now,
 	})
+	if err != nil {
+		return domain.Turn{}, err
+	}
+	if summary := strings.TrimSpace(strings.ReplaceAll(assistantText, "\n", " ")); summary != "" {
+		s.setThreadStatusLineBestEffort(ctx, scope, mainThreadID, truncateRunes(summary, 64), now)
+	}
+	return turn, nil
 }
 
 func (s *Service) loadActiveStreamCandidates(ctx context.Context, scope domain.AuthScope, spaceID, mainThreadID string) ([]TriageCandidate, []FrontDeskStreamRef, error) {
@@ -1474,6 +1491,9 @@ func repoMentionedInPrompt(lowerPrompt string, r domain.Repository) bool {
 				return true
 			}
 		}
+		if hasDevRepoCue(lowerPrompt) && containsIdentifierToken(lowerPrompt, slug) {
+			return true
+		}
 	}
 	return false
 }
@@ -1514,13 +1534,128 @@ func projectMentionedInPrompt(lowerPrompt string, p domain.Project) bool {
 				return true
 			}
 		}
+		if len([]rune(title)) >= 3 && hasDevRepoCue(lowerPrompt) && containsIdentifierToken(lowerPrompt, title) {
+			return true
+		}
 	}
-	if slug := strings.ToLower(strings.TrimSpace(p.Slug)); len(slug) >= 4 && strings.Contains(slug, "-") {
-		if strings.Contains(lowerPrompt, slug) {
+	if slug := strings.ToLower(strings.TrimSpace(p.Slug)); len([]rune(slug)) >= 3 {
+		if len(slug) >= 4 && strings.Contains(slug, "-") && strings.Contains(lowerPrompt, slug) {
+			return true
+		}
+		if hasDevRepoCue(lowerPrompt) && containsIdentifierToken(lowerPrompt, slug) {
 			return true
 		}
 	}
 	return false
+}
+
+func (s *Service) appendFrontDeskInventorySnapshot(ctx context.Context, scope domain.AuthScope, spaceID string, b *strings.Builder) {
+	if nodes, err := s.store.Nodes().ListNodes(ctx, scope); err == nil && len(nodes) > 0 {
+		b.WriteString("\nRegistered Compute Nodes:\n")
+		for _, n := range nodes {
+			fmt.Fprintf(b, "- %s (%s): state=%s slots=%d/%d harnesses=[%s]",
+				n.ID, n.Name, n.State, n.ActiveSlots, n.CapacitySlots, strings.Join(n.HarnessInstances, ","))
+			if n.NodeCommit != "" {
+				fmt.Fprintf(b, " commit=%s", n.NodeCommit)
+			}
+			b.WriteByte('\n')
+		}
+	}
+	if health, err := s.store.Nodes().ListHarnessHealth(ctx, scope); err == nil {
+		var abnormal []domain.HarnessHealth
+		for _, h := range health {
+			if h.State != domain.CircuitStateHealthy {
+				abnormal = append(abnormal, h)
+			}
+		}
+		if len(abnormal) > 0 {
+			b.WriteString("Non-healthy Harnesses:\n")
+			for _, h := range abnormal {
+				fmt.Fprintf(b, "- %s@%s: state=%s (%s)\n", h.HarnessInstanceID, h.NodeID, h.State, h.LastReason)
+			}
+		}
+	}
+	if projects, err := s.store.Projects().ListProjectsBySpace(ctx, scope, spaceID, false); err == nil && len(projects) > 0 {
+		b.WriteString("\nRegistered Projects:\n")
+		for _, p := range projects {
+			fmt.Fprintf(b, "- %s (slug=%s)\n", p.Title, p.Slug)
+		}
+	}
+	if repos, err := s.store.Repositories().ListRepositoriesBySpace(ctx, scope, spaceID); err == nil && len(repos) > 0 {
+		b.WriteString("Registered Repositories:\n")
+		for _, r := range repos {
+			remote := r.NormalizedRemote
+			if remote == "" {
+				remote = r.Slug
+			}
+			fmt.Fprintf(b, "- %s (%s)\n", r.Name, remote)
+		}
+	}
+}
+
+// isAmbiguousShortFragment detects stray single ASCII keyword fragments (e.g. "github" submitted
+// accidentally during IME composition) so they get a brief Front-Desk clarification instead of
+// spawning an empty background stream.
+func isAmbiguousShortFragment(prompt string) bool {
+	trimmed := strings.TrimSpace(prompt)
+	if len(trimmed) == 0 || len(trimmed) > 20 {
+		return false
+	}
+	for i := range len(trimmed) {
+		c := trimmed[i]
+		isAlpha := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+		isDigit := c >= '0' && c <= '9'
+		if !isAlpha && !isDigit && c != '-' && c != '_' {
+			return false
+		}
+	}
+	return true
+}
+
+func hasDevRepoCue(lowerPrompt string) bool {
+	for _, tok := range []string{
+		"pr", "issue", "commit", "branch", "merge", "rebase", "diff",
+		"ci", "actions", "github", "gitlab", "git", "repo", "bug",
+		"fix", "build", "upgrade", "deploy", "test", "lint",
+	} {
+		if containsIdentifierToken(lowerPrompt, tok) {
+			return true
+		}
+	}
+	for _, phrase := range []string{
+		"pull request", "代码", "仓库", "分支", "合并", "合一下",
+		"提交", "构建", "编译", "升级", "部署", "修复", "报错", "测试", "前端", "后端",
+	} {
+		if strings.Contains(lowerPrompt, phrase) {
+			return true
+		}
+	}
+	return false
+}
+
+func containsIdentifierToken(lowerText, lowerToken string) bool {
+	if lowerText == "" || lowerToken == "" {
+		return false
+	}
+	offset := 0
+	for {
+		idx := strings.Index(lowerText[offset:], lowerToken)
+		if idx < 0 {
+			return false
+		}
+		start := offset + idx
+		end := start + len(lowerToken)
+		leftOK := start == 0 || !isASCIIIdentByte(lowerText[start-1])
+		rightOK := end == len(lowerText) || !isASCIIIdentByte(lowerText[end])
+		if leftOK && rightOK {
+			return true
+		}
+		offset = start + 1
+	}
+}
+
+func isASCIIIdentByte(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
 }
 
 func (s *Service) generateTitleWithFallback(ctx context.Context, gen TriageTextGenerator, prompt string) (title string, generatedByLLM bool) {

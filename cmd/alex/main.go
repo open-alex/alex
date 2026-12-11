@@ -467,7 +467,7 @@ func newNodeCmd(homeOverride *string) *cobra.Command {
 					WorkspacesRoot:    scope.WorkspacesPath,
 					ManagedReposRoot:  scope.ReposPath,
 					DenyPaths:         denyPaths,
-					HarnessStatePaths: driver.DefaultHarnessStatePaths(),
+					HarnessStatePaths: append(driver.DefaultHarnessStatePaths(), driver.FilterExtraStatePaths(fileCfg.SandboxWritablePaths, home.Path)...),
 					ToolchainCacheDir: scope.ToolchainCache,
 				})
 			}

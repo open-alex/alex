@@ -2597,6 +2597,7 @@ export interface components {
         SendThreadTurnResponse: {
             queued?: boolean;
             queued_count?: number;
+            active_run_state?: string;
             turn?: components["schemas"]["TurnDTO"];
             run?: components["schemas"]["RunDTO"];
             inbox_item?: components["schemas"]["ThreadInboxItemDTO"];

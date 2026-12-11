@@ -475,7 +475,12 @@ func (r *Runtime) dispatchPromptTurn(ctx context.Context, target ReplyTarget, pr
 		if route.MatchedBy != "message_ref" {
 			r.cacheRouteBinding(key, target, route, "", prompt)
 		}
-		notice := fmt.Sprintf("当前对话仍在执行中，消息已入队（共 %d 条），本轮完成后会自动合并处理；发送 `/stop` 可立即中断当前轮。", max(1, sent.QueuedCount))
+		var notice string
+		if sent.ActiveRunState == "outcome_unknown" {
+			notice = fmt.Sprintf("当前对话上一轮正在等待节点断线重连对账，消息已入队（共 %d 条），对账完成后会自动合并处理。", max(1, sent.QueuedCount))
+		} else {
+			notice = fmt.Sprintf("当前对话仍在执行中，消息已入队（共 %d 条），本轮完成后会自动合并处理；发送 `/stop` 可立即中断当前轮。", max(1, sent.QueuedCount))
+		}
 		if sendErr := r.plugin.SendText(ctx, target, notice); sendErr != nil {
 			r.logger.Warn("send queued inbox notice failed", "err", sendErr)
 		}

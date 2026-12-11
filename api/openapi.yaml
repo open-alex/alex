@@ -3411,6 +3411,7 @@ components:
       properties:
         queued: { type: boolean }
         queued_count: { type: integer }
+        active_run_state: { type: string }
         turn:
           $ref: "#/components/schemas/TurnDTO"
         run:

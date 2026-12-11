@@ -771,6 +771,7 @@ export interface FrontDeskResultDTO {
   turn?: TurnDTO;
   run?: RunDTO;
   queued?: boolean;
+  queued_count?: number;
   reply_text?: string;
   routed_stream?: FrontDeskStreamRefDTO;
   spawned_streams?: FrontDeskStreamRefDTO[];

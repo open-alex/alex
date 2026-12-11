@@ -181,6 +181,7 @@ message StartRunCommand {
   repeated RepoMountSpec repo_mounts = 23;
   repeated RemoteRepoHint remote_repos = 24;
   string repo_access_mode = 25; // read_only | read_write
+  string thread_id = 26;        // conversational Thread ID for reusing isolated worktrees across topic turns
 }
 
 message RepoMountSpec {

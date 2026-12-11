@@ -47,6 +47,68 @@ func DefaultHarnessStatePaths() []string {
 	}
 }
 
+// FilterExtraStatePaths expands leading "~/" and canonicalizes optional operator-configured
+// writable CLI state directories from node.toml (applied strictly in writable runs).
+// It drops empty paths, filesystem roots, the home directory itself, anything overlapping
+// alexHome, and any default sensitive host credential directory.
+func FilterExtraStatePaths(paths []string, alexHome string) []string {
+	if len(paths) == 0 {
+		return nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		home = ""
+	}
+	realHome := ""
+	if home != "" {
+		realHome = resolveRealPath(home)
+	}
+	realAlex := ""
+	if strings.TrimSpace(alexHome) != "" {
+		realAlex = resolveRealPath(strings.TrimSpace(alexHome))
+	}
+	sensitive := defaultSensitiveHostPaths()
+	realSensitive := make([]string, 0, len(sensitive))
+	for _, sp := range sensitive {
+		realSensitive = append(realSensitive, resolveRealPath(sp))
+	}
+	out := make([]string, 0, len(paths))
+	for _, raw := range paths {
+		p := strings.TrimSpace(raw)
+		if p == "" {
+			continue
+		}
+		if p == "~" || strings.HasPrefix(p, "~/") {
+			if home == "" {
+				continue
+			}
+			p = filepath.Join(home, strings.TrimPrefix(p, "~"))
+		}
+		if !filepath.IsAbs(p) {
+			continue
+		}
+		realP := resolveRealPath(filepath.Clean(p))
+		if realP == filepath.Dir(realP) || (realHome != "" && realP == realHome) {
+			continue
+		}
+		if realAlex != "" && (isPathWithinRoot(realP, realAlex) || isPathWithinRoot(realAlex, realP)) {
+			continue
+		}
+		blocked := false
+		for _, rs := range realSensitive {
+			if isPathWithinRoot(realP, rs) || isPathWithinRoot(rs, realP) {
+				blocked = true
+				break
+			}
+		}
+		if blocked || slices.Contains(out, realP) {
+			continue
+		}
+		out = append(out, realP)
+	}
+	return out
+}
+
 // defaultSensitiveHostPaths lists host credential & secret paths physically denied on BOTH
 // macOS Seatbelt and Linux Bubblewrap.
 func defaultSensitiveHostPaths() []string {

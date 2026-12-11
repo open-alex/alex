@@ -198,9 +198,16 @@ type KnowledgeSearcher interface {
 	SearchSAG2(ctx context.Context, scope domain.AuthScope, spaceID, query string, vis domain.Visibility, limit int) (domain.SAG2SearchResult, error)
 }
 
+// NodeInspector is the narrow read-only Hub port backing alex_list_nodes.
+type NodeInspector interface {
+	ListNodes(ctx context.Context, scope domain.AuthScope) ([]domain.Node, error)
+	ListHarnessHealth(ctx context.Context, scope domain.AuthScope) ([]domain.HarnessHealth, error)
+}
+
 // Deps supplies narrow domain ports to the unified MCP Gateway.
 type Deps struct {
 	Events         domain.EventRepo
+	Nodes          NodeInspector
 	Brain          domain.BrainStore
 	Knowledge      KnowledgeSearcher
 	Secrets        domain.SecretStore
@@ -544,6 +551,13 @@ func (g *Gateway) buildServerLocked(externalOnly, restricted bool, allowedTools 
 				Name:        "alex_list_timers",
 				Description: "List active scheduled wakeup timers for the current Thread (or across the workspace when all_threads=true).",
 			}, g.toolListTimers)
+		}
+
+		if g.deps.Nodes != nil && isAllowed("alex_list_nodes") {
+			sdkmcp.AddTool(srv, &sdkmcp.Tool{
+				Name:        "alex_list_nodes",
+				Description: "List registered compute nodes (online/offline state, slot usage, versions, labels, available harnesses) and harness circuit-breaker/quota health.",
+			}, g.toolListNodes)
 		}
 
 		if isAllowed("alex_plan_steps") {
@@ -1607,6 +1621,95 @@ func (g *Gateway) toolListTimers(ctx context.Context, _ *sdkmcp.CallToolRequest,
 	}
 	g.recordToolMetric("alex_list_timers", auth.vis, "ok", start)
 	return nil, listTimersToolOutput{Timers: items}, nil
+}
+
+type listNodesToolInput struct {
+	NodeID string `json:"node_id,omitempty" jsonschema:"Optional node ID to filter results to a single node"`
+}
+
+type nodeSummaryDTO struct {
+	ID               string            `json:"id"`
+	Name             string            `json:"name"`
+	State            domain.NodeState  `json:"state"`
+	ActiveSlots      int               `json:"active_slots"`
+	CapacitySlots    int               `json:"capacity_slots"`
+	HarnessInstances []string          `json:"harness_instances"`
+	Labels           map[string]string `json:"labels,omitempty"`
+	NodeVersion      string            `json:"node_version,omitempty"`
+	NodeCommit       string            `json:"node_commit,omitempty"`
+	LastHeartbeatAt  *time.Time        `json:"last_heartbeat_at,omitempty"`
+}
+
+type harnessHealthDTO struct {
+	NodeID            string              `json:"node_id"`
+	HarnessInstanceID string              `json:"harness_instance_id"`
+	QuotaPool         string              `json:"quota_pool,omitempty"`
+	State             domain.CircuitState `json:"state"`
+	CooldownUntil     *time.Time          `json:"cooldown_until,omitempty"`
+	LastReason        string              `json:"last_reason,omitempty"`
+	UpdatedAt         time.Time           `json:"updated_at"`
+}
+
+type listNodesToolOutput struct {
+	Nodes         []nodeSummaryDTO   `json:"nodes"`
+	HarnessHealth []harnessHealthDTO `json:"harness_health"`
+}
+
+func (g *Gateway) toolListNodes(ctx context.Context, _ *sdkmcp.CallToolRequest, in listNodesToolInput) (*sdkmcp.CallToolResult, listNodesToolOutput, error) {
+	auth := authFromContext(ctx)
+	start := time.Now()
+	if g.deps.Nodes == nil {
+		g.recordToolMetric("alex_list_nodes", auth.vis, "error", start)
+		return nil, listNodesToolOutput{}, errors.New("node inspector unavailable")
+	}
+	nodes, err := g.deps.Nodes.ListNodes(ctx, auth.scope)
+	if err != nil {
+		g.recordToolMetric("alex_list_nodes", auth.vis, "error", start)
+		return nil, listNodesToolOutput{}, err
+	}
+	health, err := g.deps.Nodes.ListHarnessHealth(ctx, auth.scope)
+	if err != nil {
+		g.recordToolMetric("alex_list_nodes", auth.vis, "error", start)
+		return nil, listNodesToolOutput{}, err
+	}
+	filterID := strings.TrimSpace(in.NodeID)
+	out := listNodesToolOutput{
+		Nodes:         make([]nodeSummaryDTO, 0, len(nodes)),
+		HarnessHealth: make([]harnessHealthDTO, 0, len(health)),
+	}
+	for _, n := range nodes {
+		if filterID != "" && n.ID != filterID {
+			continue
+		}
+		out.Nodes = append(out.Nodes, nodeSummaryDTO{
+			ID:               n.ID,
+			Name:             n.Name,
+			State:            n.State,
+			ActiveSlots:      n.ActiveSlots,
+			CapacitySlots:    n.CapacitySlots,
+			HarnessInstances: slices.Clone(n.HarnessInstances),
+			Labels:           maps.Clone(n.Labels),
+			NodeVersion:      n.NodeVersion,
+			NodeCommit:       n.NodeCommit,
+			LastHeartbeatAt:  n.LastHeartbeatAt,
+		})
+	}
+	for _, h := range health {
+		if filterID != "" && h.NodeID != filterID {
+			continue
+		}
+		out.HarnessHealth = append(out.HarnessHealth, harnessHealthDTO{
+			NodeID:            h.NodeID,
+			HarnessInstanceID: h.HarnessInstanceID,
+			QuotaPool:         h.QuotaPool,
+			State:             h.State,
+			CooldownUntil:     h.CooldownUntil,
+			LastReason:        h.LastReason,
+			UpdatedAt:         h.UpdatedAt,
+		})
+	}
+	g.recordToolMetric("alex_list_nodes", auth.vis, "ok", start)
+	return nil, out, nil
 }
 
 type secretUseInput struct {

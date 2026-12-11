@@ -177,10 +177,11 @@ type SendThreadTurnRequest struct {
 
 // SendThreadTurnResponse captures the created Turn/Run or queued per-thread inbox status.
 type SendThreadTurnResponse struct {
-	Queued      bool     `json:"queued,omitempty"`
-	QueuedCount int      `json:"queued_count,omitempty"`
-	Turn        TurnInfo `json:"turn"`
-	Run         RunInfo  `json:"run"`
+	Queued         bool     `json:"queued,omitempty"`
+	QueuedCount    int      `json:"queued_count,omitempty"`
+	ActiveRunState string   `json:"active_run_state,omitempty"`
+	Turn           TurnInfo `json:"turn"`
+	Run            RunInfo  `json:"run"`
 }
 
 // PromoteThreadRequest mirrors POST /api/v1/threads/{id}/promote.

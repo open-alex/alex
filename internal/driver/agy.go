@@ -100,10 +100,14 @@ func (d *AGYDriver) Start(ctx context.Context, spec RunSpec) (Handle, error) {
 			// When Alex's outer OS sandbox (Seatbelt/bwrap) enforces kernel-level read-only
 			// filesystem confinement, allow shell commands (and Alex's own Hub-guarded MCP gateway)
 			// via session-scoped settings so headless `agy -p` never stalls on interactive prompts.
+			// Disable agy's redundant nested terminal sandbox when Alex's outer OS sandbox
+			// (Seatbelt/bwrap) already enforces kernel-level read-only filesystem confinement;
+			// otherwise agy >=1.5.7 defaults to agentMode="auto" and attempts to chmod
+			// ~/.gemini/sandbox/profiles inside the read-only outer sandbox.
 			if mcpPluginDir != "" {
-				args = append(args, "--settings", `{"permissions":{"allow":["command(*)","mcp(alex_hub/*)"]}}`)
+				args = append(args, "--settings", `{"agentMode":"","enableTerminalSandbox":false,"permissions":{"allow":["command(*)","mcp(alex_hub/*)"]}}`)
 			} else {
-				args = append(args, "--settings", `{"permissions":{"allow":["command(*)"]}}`)
+				args = append(args, "--settings", `{"agentMode":"","enableTerminalSandbox":false,"permissions":{"allow":["command(*)"]}}`)
 			}
 		} else {
 			args = append(args, "--mode", "plan")

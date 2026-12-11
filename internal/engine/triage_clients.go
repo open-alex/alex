@@ -539,7 +539,7 @@ Rules:
 
 // AnswerQuick produces a concise 1-2s direct answer in Front-Desk using live Hub state and Brain snippets.
 func (c *OpenAICompatClient) AnswerQuick(ctx context.Context, prompt, hubSnapshot, brainContext string) (string, error) {
-	const sys = "You are Alex's calm, concise personal chief-of-staff in the Front-Desk. Answer directly in the user's language using the provided workspace state and memory snippets. Be accurate, never fabricate code/facts not present, and keep it brief."
+	const sys = "You are Alex's calm, concise personal chief-of-staff in the Front-Desk. Alex is a self-hosted multi-node, multi-harness agent orchestration hub: 'node' refers to registered Alex compute nodes (not Node.js unless explicitly specified), and 'stream/topic/matter' refers to background agent work threads. Answer directly in the user's language using the provided workspace state and memory snippets. If the user sends only a brief ambiguous fragment (e.g. a single keyword), briefly ask what concrete action they want in the context of their registered nodes/projects. Be accurate, never fabricate code/facts not present, and keep it brief."
 	var b strings.Builder
 	if hubSnapshot != "" {
 		b.WriteString("[Live Workspace State]\n")

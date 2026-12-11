@@ -436,6 +436,9 @@ func (h *NodeHub) serveNodeSession(ctx context.Context, scope domain.AuthScope, 
 				return fmt.Errorf("node_hub.reconcile_event: %w", err)
 			}
 		case *nodepb.Envelope_ReconcileComplete:
+			if err := h.reconcileStaleOutcomeUnknownRuns(ctx, scope, authNodeID, hello.ActiveRuns); err != nil {
+				return fmt.Errorf("node_hub.reconcile_outcome_unknown: %w", err)
+			}
 			if err := h.store.Nodes().TransitionNodeState(ctx, scope, authNodeID, domain.NodeStateReconciling, domain.NodeStateOnline, time.Now().UTC()); err != nil {
 				return fmt.Errorf("node_hub.reconciling_to_online: %w", err)
 			}
@@ -622,6 +625,135 @@ func (h *NodeHub) buildReconcileCursors(ctx context.Context, scope domain.AuthSc
 		}
 	}
 	return cursors, nil
+}
+
+// reconcileStaleOutcomeUnknownRuns settles any Run still left in outcome_unknown on nodeID after
+// journal replay completes: runs explicitly reported active by NodeHello resume their live state,
+// while runs absent from the Node's active snapshots are finalized as failed_transient so threads
+// and inbox queues cannot deadlock indefinitely across restarts or wiped journals.
+func (h *NodeHub) reconcileStaleOutcomeUnknownRuns(ctx context.Context, scope domain.AuthScope, nodeID string, snaps []*nodepb.RunSnapshot) error {
+	unknownRuns, err := h.store.Runs().ListRunsByNodeAndStates(ctx, scope, nodeID, []domain.RunState{
+		domain.RunStateOutcomeUnknown,
+	})
+	if err != nil || len(unknownRuns) == 0 {
+		return err
+	}
+	liveStates := make(map[string]domain.RunState, len(snaps))
+	for _, snap := range snaps {
+		switch domain.RunState(snap.State) {
+		case domain.RunStateRunning:
+			liveStates[snap.RunId] = domain.RunStateRunning
+		case domain.RunStateAwaitingApproval:
+			liveStates[snap.RunId] = domain.RunStateAwaitingApproval
+		case domain.RunStateQueued, domain.RunStateDispatching, domain.RunStateCancelling,
+			domain.RunStateSucceeded, domain.RunStateFailedQuota, domain.RunStateFailedTransient,
+			domain.RunStateFailedFatal, domain.RunStateCanceled, domain.RunStateOutcomeUnknown:
+		}
+	}
+	const missingReason = "Node reconnected without active journal record for this run"
+	now := time.Now().UTC()
+	for _, r := range unknownRuns {
+		if liveState, alive := liveStates[r.ID]; alive {
+			if tErr := h.store.Runs().TransitionRunState(ctx, scope, r.ID, domain.RunStateOutcomeUnknown, liveState, domain.RunPatch{
+				Summary:   "Node reconnected; run still active",
+				UpdatedAt: now,
+			}); tErr != nil && !errors.Is(tErr, domain.ErrConflict) {
+				obs.Logger(ctx).Warn("resume outcome_unknown run failed", "run_id", r.ID, "node_id", nodeID, "err", tErr)
+			}
+			continue
+		}
+		var finalized bool
+		var turnOrigin string
+		var finalReply string
+		if txErr := h.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
+			cur, gErr := tx.Runs().GetRun(ctx, scope, r.ID)
+			if gErr != nil || cur.State != domain.RunStateOutcomeUnknown {
+				return nil
+			}
+			if tErr := tx.Runs().TransitionRunState(ctx, scope, cur.ID, domain.RunStateOutcomeUnknown, domain.RunStateFailedTransient, domain.RunPatch{
+				Summary:      missingReason,
+				ErrorCode:    "reconcile_missing_on_node",
+				ErrorMessage: missingReason,
+				FinishedAt:   &now,
+				UpdatedAt:    now,
+			}); tErr != nil {
+				return tErr
+			}
+			if _, revErr := tx.Auth().RevokeAccessTokenByRunID(ctx, scope, cur.ID, now); revErr != nil {
+				return revErr
+			}
+			if cur.StepID != "" {
+				if sErr := transitionStepOnRunTerminal(ctx, tx, scope, cur.StepID, domain.RunStateFailedTransient, "reconcile_missing_on_node", now); sErr != nil {
+					return sErr
+				}
+			} else if cur.TurnID != "" {
+				var existingText string
+				if existingTurn, tErr := tx.Threads().GetTurn(ctx, scope, cur.TurnID); tErr == nil {
+					turnOrigin = existingTurn.Origin
+					existingText = existingTurn.AssistantText
+				}
+				finalReply = chooseTerminalTurnReply("", existingText, "", missingReason)
+				if cErr := tx.Threads().CompleteTurn(ctx, scope, cur.TurnID, domain.TurnStatusFailed, finalReply, now); cErr != nil {
+					return cErr
+				}
+			}
+			eventSpaceID := domain.DefaultSpaceID
+			if cur.ThreadID != "" {
+				if th, thErr := tx.Threads().GetThread(ctx, scope, cur.ThreadID); thErr == nil && th.SpaceID != "" {
+					eventSpaceID = th.SpaceID
+				}
+			} else if cur.MatterID != "" {
+				if m, mErr := tx.Matters().GetMatter(ctx, scope, cur.MatterID); mErr == nil && m.SpaceID != "" {
+					eventSpaceID = m.SpaceID
+				}
+			}
+			if eErr := tx.Events().AppendEvent(ctx, scope, domain.Event{
+				SpaceID:    eventSpaceID,
+				Visibility: domain.VisibilityPrivate,
+				Source:     "node_hub",
+				Identity:   domain.IdentitySystem,
+				Kind:       "run.terminal",
+				ThreadID:   cur.ThreadID,
+				MatterID:   cur.MatterID,
+				StepID:     cur.StepID,
+				RunID:      cur.ID,
+				NodeID:     nodeID,
+				TraceID:    cur.TraceID,
+				Summary:    missingReason,
+				OccurredAt: now,
+			}); eErr != nil {
+				return eErr
+			}
+			if oErr := engine.EnqueueRunTerminalTx(ctx, tx, scope, cur.ID, nil, cur.TraceID, now); oErr != nil {
+				return oErr
+			}
+			finalized = true
+			return nil
+		}); txErr != nil {
+			return fmt.Errorf("finalize missing outcome_unknown run %s: %w", r.ID, txErr)
+		}
+		if finalized {
+			obs.Logger(ctx).Warn("finalized orphaned outcome_unknown run absent from node snapshots", "run_id", r.ID, "node_id", nodeID)
+			if h.broad != nil {
+				h.broad.Publish(scope.TenantID, "run.terminal", map[string]any{
+					"run_id":         r.ID,
+					"thread_id":      r.ThreadID,
+					"turn_id":        r.TurnID,
+					"turn_origin":    turnOrigin,
+					"matter_id":      r.MatterID,
+					"step_id":        r.StepID,
+					"node_id":        nodeID,
+					"kind":           "terminal",
+					"summary":        missingReason,
+					"terminal":       true,
+					"terminal_state": string(domain.RunStateFailedTransient),
+					"error_message":  missingReason,
+					"text":           finalReply,
+				})
+			}
+		}
+	}
+	return nil
 }
 
 func (h *NodeHub) detachAndMarkOffline(ctx context.Context, scope domain.AuthScope, nodeID string, gen uint64) {
@@ -1273,6 +1405,7 @@ func (h *NodeHub) HandleStartRunOutbox(ctx context.Context, task domain.OutboxTa
 				RepoMounts:            pbMounts,
 				RemoteRepos:           pbRemotes,
 				RepoAccessMode:        string(payload.RepoAccessMode),
+				ThreadId:              payload.ThreadID,
 			},
 		},
 	}

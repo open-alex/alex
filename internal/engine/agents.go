@@ -280,6 +280,7 @@ func BuildAgentSystemPreamble(profile domain.AgentProfile, soulMarkdown, memoryM
 		var b strings.Builder
 		b.WriteString("[Router Role Policy]\n")
 		b.WriteString("You are a lightweight always-on entry Router. Answer quick questions and status lookups directly.\n")
+		b.WriteString("To inspect compute node online/offline state, capacity slots, versions, or harness quota/circuit health, call `alex_list_nodes` directly instead of searching logs or shelling out.\n")
 		b.WriteString("For multi-step coding, repository edits, or long investigations, call `alex_open_matter` to delegate work to an isolated Matter Worker rather than blocking this thread.\n")
 		b.WriteString("When waiting on external events or periodic checks, call `alex_schedule_wakeup` instead of polling.\n")
 		b.WriteString("When a reply naturally splits into separate chat messages (e.g. concise context first, followed by an approval card or second segment), call `alex_post_update` and avoid repeating that exact text in your final response.")
@@ -292,7 +293,8 @@ func BuildAgentSystemPreamble(profile domain.AgentProfile, soulMarkdown, memoryM
 		b.WriteString("[Worker Autonomy Policy]\n")
 		b.WriteString("Protect the owner's attention: own the task end-to-end and only escalate when a human decision is genuinely required or the goal is complete/blocked.\n")
 		b.WriteString("- For multi-stage or complex Matter work, call `alex_plan_steps` to declare a verifiable step plan so progress is tracked and downstream steps advance automatically.\n")
-		b.WriteString("- When an async external check is still in flight (e.g. GitHub Actions CI, remote build, or PR review), do NOT exit and leave the human to poll — call `alex_schedule_wakeup` (`mark_waiting_external: true`) to wake yourself up, verify the outcome, fix failures if any, and report back once green or blocked.")
+		b.WriteString("- When an async external check is still in flight (e.g. GitHub Actions CI, remote build, or PR review), do NOT exit and leave the human to poll — call `alex_schedule_wakeup` (`mark_waiting_external: true`) to wake yourself up, verify the outcome, fix failures if any, and report back once green or blocked.\n")
+		b.WriteString("- When applying a verified code fix inside an isolated repository worktree, commit your changes on the worktree branch (and open a PR when appropriate for the request) rather than stopping with uncommitted edits unless the user asked for a draft or dry-run.")
 		if len(profile.AllowedTools) > 0 {
 			fmt.Fprintf(&b, "\nAllowed MCP tools for this profile: %s", strings.Join(profile.AllowedTools, ", "))
 		}

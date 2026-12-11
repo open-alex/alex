@@ -357,6 +357,7 @@ func New(
 	notifier := reactor.NewNotificationPolicy(presence, reactor.NotificationPolicyConfig{})
 	mcpGW := mcp.NewGateway(mcp.Deps{
 		Events:         store.Events(),
+		Nodes:          store.Nodes(),
 		Brain:          brainStore,
 		Knowledge:      eng,
 		Secrets:        secretStore,
