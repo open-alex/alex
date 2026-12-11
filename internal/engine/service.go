@@ -148,10 +148,15 @@ type Service struct {
 	onTurnCreated        func(tenantID string, turn domain.Turn, run domain.Run, linkedMatter *domain.Matter, mergedCount int)
 	onThreadInboxUpdated func(tenantID, threadID string, queuedCount int)
 	onMatterMilestone    func(payload MatterMilestonePayload, turn domain.Turn)
+	onThreadUpdated      func(tenantID string, thread domain.Thread)
 	publishHTML          HTMLPublishFunc
-	brain                domain.BrainStore
-	secretStore          domain.SecretStore
-	artifactStore        ArtifactBlobStore
+
+	bgCtx         context.Context
+	bgCancel      context.CancelFunc
+	bgWG          sync.WaitGroup
+	brain         domain.BrainStore
+	secretStore   domain.SecretStore
+	artifactStore ArtifactBlobStore
 
 	triageMu         sync.RWMutex // guards triageCfg, triageClassifier, triageGenerator
 	triageCfg        domain.TriageConfig
@@ -175,10 +180,13 @@ func NewService(store domain.Store, metrics *obs.Metrics) *Service {
 	if metrics == nil {
 		metrics = obs.NewMetrics()
 	}
+	bgCtx, bgCancel := context.WithCancel(context.Background())
 	return &Service{
 		store:           store,
 		metrics:         metrics,
 		now:             func() time.Time { return time.Now().UTC() },
+		bgCtx:           bgCtx,
+		bgCancel:        bgCancel,
 		approvedSecrets: make(map[string][]SecretRef),
 		budgetLimits: BudgetLimits{
 			MaxRunCostUSD:    defaultMaxRunCostUSD,
@@ -261,6 +269,26 @@ func (s *Service) SetThreadInboxHook(fn func(tenantID, threadID string, queuedCo
 // receipt Turn is appended to its origin Thread.
 func (s *Service) SetMatterMilestoneHook(fn func(payload MatterMilestonePayload, turn domain.Turn)) {
 	s.onMatterMilestone = fn
+}
+
+// SetThreadUpdatedHook registers a best-effort observer invoked when a Thread's metadata
+// (such as an asynchronously summarized title) changes.
+func (s *Service) SetThreadUpdatedHook(fn func(tenantID string, thread domain.Thread)) {
+	s.onThreadUpdated = fn
+}
+
+func (s *Service) notifyThreadUpdated(tenantID string, th domain.Thread) {
+	if s.onThreadUpdated != nil {
+		s.onThreadUpdated(tenantID, th)
+	}
+}
+
+// Close cancels and waits for any Service-owned background tasks (such as async title summarization).
+func (s *Service) Close() {
+	if s.bgCancel != nil {
+		s.bgCancel()
+	}
+	s.bgWG.Wait()
 }
 
 // SetHTMLPublisher binds the built-in HTML renderer used when Design Mode gates select publish_html.

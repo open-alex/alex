@@ -469,6 +469,13 @@ func New(
 				"queued_count": queuedCount,
 			})
 		})
+		eng.SetThreadUpdatedHook(func(tenantID string, th domain.Thread) {
+			broker.Publish(tenantID, "thread.updated", map[string]any{
+				"thread_id": th.ID,
+				"space_id":  th.SpaceID,
+				"title":     th.Title,
+			})
+		})
 		eng.SetMatterMilestoneHook(func(payload engine.MatterMilestonePayload, turn domain.Turn) {
 			prio := domain.GatePriorityNormal
 			if payload.ToState == domain.MatterStateWaitingHuman {
@@ -541,8 +548,11 @@ func New(
 	}
 }
 
-// Close shuts down active SSE streams, the NodeHub, and any external MCP proxy sessions.
+// Close shuts down active SSE streams, the NodeHub, Engine background tasks, and external MCP sessions.
 func (s *Server) Close() {
+	if s.engine != nil {
+		s.engine.Close()
+	}
 	if s.broker != nil {
 		s.broker.CloseAll()
 	}

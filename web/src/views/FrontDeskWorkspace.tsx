@@ -159,6 +159,12 @@ export default function FrontDeskWorkspace({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [mentionOpen, setMentionOpen] = useState(false);
   const [summarizingTitle, setSummarizingTitle] = useState(false);
+  const [pendingSend, setPendingSend] = useState<{
+    text: string;
+    targetKey: string;
+    isFrontDesk: boolean;
+    createdAt: string;
+  } | null>(null);
   const [routeTargetId, setRouteTargetId] = useState<string | null>(null);
   const [reassignOpenTurnId, setReassignOpenTurnId] = useState<string | null>(null);
   const [lastTrace, setLastTrace] = useState<TriageTrace | null>(null);
@@ -459,6 +465,18 @@ export default function FrontDeskWorkspace({
     setMentionOpen(false);
     setAnchorOpen(false);
     setDisjointState(null);
+    // Immediately mount user's message onto the chat wall at 0ms before triage/dispatch runs.
+    setPendingSend({
+      text,
+      targetKey: draftKey,
+      isFrontDesk,
+      createdAt: new Date().toISOString(),
+    });
+    window.setTimeout(() => {
+      if (scrollRef.current) {
+        scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+      }
+    }, 10);
     try {
       if (isFrontDesk) {
         const res = await api.sendFrontDesk({
@@ -487,12 +505,14 @@ export default function FrontDeskWorkspace({
         }
       }
       await Promise.all([loadDetail(), onRefreshStreams()]);
+      setPendingSend(null);
       window.setTimeout(() => {
         if (scrollRef.current) {
           scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
         }
       }, 30);
     } catch (err) {
+      setPendingSend(null);
       onDraftChange(draftKey, text);
       const disjoint = extractDisjointRepoNodes(err);
       if (disjoint) {
@@ -1154,7 +1174,7 @@ export default function FrontDeskWorkspace({
 
               {loading && !detail ? (
                 <div className="py-12 text-center text-[13px] text-ink-3">加载中…</div>
-              ) : (detail?.turns?.length ?? 0) === 0 ? (
+              ) : (detail?.turns?.length ?? 0) === 0 && !(pendingSend && pendingSend.targetKey === draftKey) ? (
                 !isFrontDesk && detail?.matter?.context_pack?.intent ? (
                   <div className="ade-card mx-auto my-6 w-full max-w-[600px] space-y-3.5 p-5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1258,6 +1278,31 @@ export default function FrontDeskWorkspace({
                 )
               ) : (
                 (detail?.turns ?? []).map((t, i, arr) => renderTurn(t, i, arr.length))
+              )}
+
+              {/* Optimistic 0ms User Bubble + Live Triage/Dispatch Status */}
+              {pendingSend && pendingSend.targetKey === draftKey && (
+                <div className="ade-view-enter space-y-3">
+                  <div className="flex flex-col items-end gap-1">
+                    <div className="flex items-center gap-1.5 text-[11px] text-ink-3">
+                      <span className="inline-flex items-center rounded-full border border-line bg-surface px-2 py-0.5 text-[10.5px] text-ink-3">
+                        Web · 我
+                      </span>
+                      <span className="tabular-nums">{formatTurnClock(pendingSend.createdAt)}</span>
+                    </div>
+                    <div className="max-w-[84%] rounded-[18px] bg-inset px-4 py-2.5 text-[14.5px] leading-[1.6] text-ink whitespace-pre-wrap break-words">
+                      {pendingSend.text}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 pl-1 text-[12.5px] text-ink-3">
+                    <span className="ade-live-dot size-1.5 rounded-full bg-accent text-accent" />
+                    <span>
+                      {pendingSend.isFrontDesk
+                        ? "已收到，正在分析意图与关联项目…"
+                        : "已收到，正在派发执行…"}
+                    </span>
+                  </div>
+                </div>
               )}
 
               {/* Refined affectUI Pro ApprovalCard for open Gates */}

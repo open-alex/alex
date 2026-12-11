@@ -163,6 +163,11 @@ func (s *Service) SendFrontDeskMessage(ctx context.Context, scope domain.AuthSco
 		return FrontDeskResult{}, err
 	}
 
+	// Deterministic (<1ms) topology auto-anchoring: when the user explicitly names a registered
+	// repository slug or project title in the prompt without clicking the UI dropdown, bind it
+	// automatically so the work groups under the project tree and spawns as a tracked Matter.
+	s.autoAnchorPromptTopology(ctx, scope, spaceID, prompt, &in)
+
 	// Layer 0 (0ms): Explicit @topic routing bypasses all classifiers deterministically.
 	if targetID := strings.TrimSpace(in.TargetThreadID); targetID != "" && targetID != mainThread.ID {
 		return s.routeExplicitTarget(ctx, scope, mainThread, targetID, in, prompt)
@@ -276,19 +281,18 @@ func (s *Service) ResolveFrontDeskDisambiguation(ctx context.Context, scope doma
 	var targetThread domain.Thread
 	var lane domain.TriageLane
 	if chosenThreadID == "__new__" {
-		gen := s.resolveTextGenerator(ctx, scope, s.TriageConfig())
-		title, byLLM := s.generateTitleWithFallback(ctx, gen, disambig.OriginalPrompt)
 		created, cErr := s.CreateThread(ctx, scope, CreateThreadInput{
 			SpaceID:       mainThread.SpaceID,
-			Title:         title,
-			TitleLocked:   byLLM,
-			TitleUnlocked: !byLLM,
+			Title:         deriveConciseTitle(disambig.OriginalPrompt),
+			TitleLocked:   false,
+			TitleUnlocked: true,
 			AgentID:       mainThread.AgentID,
 			SourceChannel: "frontdesk",
 		})
 		if cErr != nil {
 			return FrontDeskResult{}, cErr
 		}
+		s.scheduleAsyncTitleSummary(scope, created.ID, disambig.OriginalPrompt)
 		targetThread = created
 		lane = domain.TriageLaneSpawnStreams
 	} else {
@@ -358,19 +362,18 @@ func (s *Service) ReassignFrontDeskTurn(ctx context.Context, scope domain.AuthSc
 	now := s.now()
 	var target domain.Thread
 	if targetThreadID == "__new__" {
-		gen := s.resolveTextGenerator(ctx, scope, s.TriageConfig())
-		title, byLLM := s.generateTitleWithFallback(ctx, gen, turn.UserText)
 		created, cErr := s.CreateThread(ctx, scope, CreateThreadInput{
 			SpaceID:       mainThread.SpaceID,
-			Title:         title,
-			TitleLocked:   byLLM,
-			TitleUnlocked: !byLLM,
+			Title:         deriveConciseTitle(turn.UserText),
+			TitleLocked:   false,
+			TitleUnlocked: true,
 			AgentID:       mainThread.AgentID,
 			SourceChannel: "frontdesk",
 		})
 		if cErr != nil {
 			return FrontDeskResult{}, cErr
 		}
+		s.scheduleAsyncTitleSummary(scope, created.ID, turn.UserText)
 		target = created
 	} else {
 		got, gErr := s.store.Threads().GetThread(ctx, scope, targetThreadID)
@@ -426,8 +429,6 @@ func (s *Service) PromoteOneShotTurnToStream(ctx context.Context, scope domain.A
 	if err != nil {
 		return domain.Thread{}, err
 	}
-	gen := s.resolveTextGenerator(ctx, scope, s.TriageConfig())
-	title, byLLM := s.generateTitleWithFallback(ctx, gen, turn.UserText)
 	now := s.now()
 	targetAgentID := s.resolveDelegatedWorkerID(ctx, scope, mainThread.AgentID, "")
 	if targetAgentID == "" {
@@ -435,15 +436,16 @@ func (s *Service) PromoteOneShotTurnToStream(ctx context.Context, scope domain.A
 	}
 	created, err := s.CreateThread(ctx, scope, CreateThreadInput{
 		SpaceID:       mainThread.SpaceID,
-		Title:         title,
-		TitleLocked:   byLLM,
-		TitleUnlocked: !byLLM,
+		Title:         deriveConciseTitle(turn.UserText),
+		TitleLocked:   false,
+		TitleUnlocked: true,
 		AgentID:       targetAgentID,
 		SourceChannel: "frontdesk",
 	})
 	if err != nil {
 		return domain.Thread{}, err
 	}
+	s.scheduleAsyncTitleSummary(scope, created.ID, turn.UserText)
 	if _, err := s.store.Threads().CreateTurn(ctx, scope, domain.Turn{
 		ID:            domain.NewID(),
 		ThreadID:      created.ID,
@@ -778,11 +780,14 @@ func (s *Service) spawnMultiIntentStreams(
 		title := strings.TrimSpace(st.Title)
 		byLLM := title != ""
 		if !byLLM {
-			title, byLLM = s.generateTitleWithFallback(ctx, gen, st.Prompt)
+			title = deriveConciseTitle(st.Prompt)
 		}
 		createdID, createdTitle, cErr := s.createSpawnedStreamTarget(ctx, scope, mainThread, in, title, byLLM, st.Prompt, targetAgentID)
 		if cErr != nil {
 			return FrontDeskResult{}, cErr
+		}
+		if !byLLM {
+			s.scheduleAsyncTitleSummary(scope, createdID, st.Prompt)
 		}
 		s.setThreadStatusLineBestEffort(ctx, scope, createdID, "正在后台执行…", now)
 		if _, dErr := s.SendThreadTurn(ctx, scope, createdID, s.toThreadTurnInput(in, st.Prompt)); dErr != nil {
@@ -825,16 +830,17 @@ func (s *Service) spawnSingleStream(
 	gen TriageTextGenerator,
 	trace *domain.TriageTrace,
 ) (FrontDeskResult, error) {
-	title, byLLM := s.generateTitleWithFallback(ctx, gen, prompt)
+	_ = gen
 	now := s.now()
 	targetAgentID := s.resolveDelegatedWorkerID(ctx, scope, mainThread.AgentID, "")
 	if targetAgentID == "" {
 		targetAgentID = mainThread.AgentID
 	}
-	createdID, createdTitle, err := s.createSpawnedStreamTarget(ctx, scope, mainThread, in, title, byLLM, prompt, targetAgentID)
+	createdID, createdTitle, err := s.createSpawnedStreamTarget(ctx, scope, mainThread, in, deriveConciseTitle(prompt), false, prompt, targetAgentID)
 	if err != nil {
 		return FrontDeskResult{}, err
 	}
+	s.scheduleAsyncTitleSummary(scope, createdID, prompt)
 	s.setThreadStatusLineBestEffort(ctx, scope, createdID, "正在后台执行…", now)
 	sendRes, err := s.SendThreadTurn(ctx, scope, createdID, s.toThreadTurnInput(in, prompt))
 	if err != nil {
@@ -999,7 +1005,7 @@ func (s *Service) crystallizeFrontDeskTurns(
 	gen TriageTextGenerator,
 	trace *domain.TriageTrace,
 ) (FrontDeskResult, error) {
-	title, byLLM := s.generateTitleWithFallback(ctx, gen, prompt)
+	_ = gen
 	now := s.now()
 	targetAgentID := s.resolveDelegatedWorkerID(ctx, scope, mainThread.AgentID, "")
 	if targetAgentID == "" {
@@ -1007,15 +1013,16 @@ func (s *Service) crystallizeFrontDeskTurns(
 	}
 	created, err := s.CreateThread(ctx, scope, CreateThreadInput{
 		SpaceID:       mainThread.SpaceID,
-		Title:         title,
-		TitleLocked:   byLLM,
-		TitleUnlocked: !byLLM,
+		Title:         deriveConciseTitle(prompt),
+		TitleLocked:   false,
+		TitleUnlocked: true,
 		AgentID:       targetAgentID,
 		SourceChannel: "frontdesk",
 	})
 	if err != nil {
 		return FrontDeskResult{}, err
 	}
+	s.scheduleAsyncTitleSummary(scope, created.ID, prompt)
 	for _, pt := range priorTurns {
 		if _, ctErr := s.store.Threads().CreateTurn(ctx, scope, domain.Turn{
 			ID:            domain.NewID(),
@@ -1315,9 +1322,210 @@ func (s *Service) setTurnTriageMetaBestEffort(ctx context.Context, scope domain.
 	}
 }
 
+const asyncTitleSummaryTimeout = 15 * time.Second
+
+// scheduleAsyncTitleSummary launches a Service-owned background goroutine to summarize an
+// unlocked Thread's title via the configured small LLM without blocking Front-Desk Send latency.
+func (s *Service) scheduleAsyncTitleSummary(scope domain.AuthScope, threadID, prompt string) {
+	if strings.TrimSpace(threadID) == "" || strings.TrimSpace(prompt) == "" {
+		return
+	}
+	bgCtx := s.bgCtx
+	if bgCtx == nil || bgCtx.Err() != nil {
+		return
+	}
+	gen := s.resolveTextGenerator(bgCtx, scope, s.TriageConfig())
+	if gen == nil {
+		return
+	}
+	s.bgWG.Add(1)
+	go func() {
+		defer s.bgWG.Done()
+		tCtx, cancel := context.WithTimeout(bgCtx, asyncTitleSummaryTimeout)
+		defer cancel()
+		title, byLLM := s.generateTitleWithFallback(tCtx, gen, prompt)
+		if !byLLM || strings.TrimSpace(title) == "" {
+			return
+		}
+		th, err := s.store.Threads().GetThread(tCtx, scope, threadID)
+		if err != nil || th.TitleLocked || th.Kind == domain.ThreadKindMain {
+			return
+		}
+		now := s.now()
+		th.Title = strings.TrimSpace(title)
+		th.TitleLocked = true
+		th.UpdatedAt = now
+		if err := s.store.Threads().UpdateThread(tCtx, scope, th); err != nil {
+			obs.Logger(tCtx).Debug("async thread title update failed", "thread_id", threadID, "err", err)
+			return
+		}
+		if m, ok, mErr := s.store.Matters().GetMatterByThread(tCtx, scope, th.ID); mErr == nil && ok {
+			if uErr := s.store.Matters().UpdateMatterTitle(tCtx, scope, m.ID, th.Title, now); uErr != nil {
+				obs.Logger(tCtx).Debug("async linked matter title update failed", "matter_id", m.ID, "err", uErr)
+			}
+		}
+		s.notifyThreadUpdated(scope.TenantID, th)
+	}()
+}
+
+// autoAnchorPromptTopology deterministically matches registered Projects and Repositories in spaceID
+// mentioned in prompt when the caller did not manually choose anchors in the UI.
+func (s *Service) autoAnchorPromptTopology(ctx context.Context, scope domain.AuthScope, spaceID, prompt string, in *SendFrontDeskInput) {
+	if in == nil || strings.TrimSpace(prompt) == "" {
+		return
+	}
+	needProject := strings.TrimSpace(in.ProjectID) == ""
+	needRepos := len(dedupNonEmpty(in.RepoIDs)) == 0
+	if !needProject && !needRepos {
+		return
+	}
+	lowerPrompt := strings.ToLower(prompt)
+
+	repos, rErr := s.store.Repositories().ListRepositoriesBySpace(ctx, scope, spaceID)
+	if rErr != nil {
+		repos = nil
+	}
+	projects, pErr := s.store.Projects().ListProjectsBySpace(ctx, scope, spaceID, false)
+	if pErr != nil {
+		projects = nil
+	}
+
+	// Build project <-> repo link map so matching a repo can infer its parent project (and vice versa).
+	projToRepos := make(map[string][]string, len(projects))
+	repoToProjs := make(map[string][]string, len(repos))
+	for _, p := range projects {
+		links, lErr := s.store.Projects().ListProjectRepositories(ctx, scope, p.ID)
+		if lErr != nil {
+			continue
+		}
+		for _, lk := range links {
+			projToRepos[p.ID] = append(projToRepos[p.ID], lk.RepositoryID)
+			repoToProjs[lk.RepositoryID] = append(repoToProjs[lk.RepositoryID], p.ID)
+		}
+	}
+
+	matchedRepoIDs := make([]string, 0, 2)
+	if needRepos {
+		for _, r := range repos {
+			if repoMentionedInPrompt(lowerPrompt, r) {
+				matchedRepoIDs = append(matchedRepoIDs, r.ID)
+			}
+		}
+		if len(matchedRepoIDs) > 0 {
+			in.RepoIDs = dedupNonEmpty(matchedRepoIDs)
+			needRepos = false
+		}
+	}
+
+	if needProject {
+		// 1. Direct project title/slug mention in prompt.
+		for _, p := range projects {
+			if projectMentionedInPrompt(lowerPrompt, p) {
+				in.ProjectID = p.ID
+				needProject = false
+				break
+			}
+		}
+		// 2. Infer unique parent project from matched repositories.
+		if needProject && len(in.RepoIDs) > 0 {
+			candProjs := make([]string, 0, 2)
+			for _, rid := range in.RepoIDs {
+				candProjs = append(candProjs, repoToProjs[rid]...)
+			}
+			candProjs = dedupNonEmpty(candProjs)
+			if len(candProjs) == 1 {
+				in.ProjectID = candProjs[0]
+				needProject = false
+			}
+		}
+	}
+
+	// 3. If a project matched and has a single linked repository, attach that repository automatically.
+	if !needProject && needRepos {
+		if linked := dedupNonEmpty(projToRepos[in.ProjectID]); len(linked) == 1 {
+			in.RepoIDs = linked
+		}
+	}
+}
+
+func repoMentionedInPrompt(lowerPrompt string, r domain.Repository) bool {
+	for _, rawRemote := range []string{r.NormalizedRemote, r.RemoteURL} {
+		norm := strings.ToLower(strings.TrimSpace(rawRemote))
+		norm = strings.TrimSuffix(norm, ".git")
+		if len(norm) >= 6 && strings.Contains(lowerPrompt, norm) {
+			return true
+		}
+		// Extract "owner/repo" suffix from e.g. "github.com/open-alex/alex" or "https://github.com/open-alex/alex".
+		if ownerRepo := extractOwnerRepoSlug(norm); len(ownerRepo) >= 3 && strings.Contains(lowerPrompt, ownerRepo) {
+			return true
+		}
+	}
+	if name := strings.ToLower(strings.TrimSpace(r.Name)); len(name) >= 3 {
+		if strings.Contains(name, "/") && strings.Contains(lowerPrompt, name) {
+			return true
+		}
+	}
+	if slug := strings.ToLower(strings.TrimSpace(r.Slug)); len(slug) >= 3 {
+		if strings.Contains(slug, "/") && strings.Contains(lowerPrompt, slug) {
+			return true
+		}
+		for _, cue := range []string{slug + "仓库", slug + " 仓库", "仓库 " + slug, "仓库" + slug, "repo " + slug} {
+			if strings.Contains(lowerPrompt, cue) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func extractOwnerRepoSlug(remote string) string {
+	s := strings.TrimSpace(remote)
+	s = strings.TrimPrefix(s, "https://")
+	s = strings.TrimPrefix(s, "http://")
+	s = strings.TrimPrefix(s, "ssh://")
+	if idx := strings.IndexByte(s, ':'); idx > 0 && strings.Contains(s[:idx], "@") {
+		s = s[idx+1:]
+	} else if slash := strings.IndexByte(s, '/'); slash > 0 && strings.Contains(s[:slash], ".") {
+		s = s[slash+1:]
+	}
+	s = strings.Trim(strings.TrimSuffix(s, ".git"), "/")
+	if strings.Count(s, "/") >= 1 {
+		return s
+	}
+	return ""
+}
+
+func projectMentionedInPrompt(lowerPrompt string, p domain.Project) bool {
+	title := strings.ToLower(strings.TrimSpace(p.Title))
+	if len([]rune(title)) >= 2 {
+		cues := []string{
+			title + "项目",
+			title + " 项目",
+			"项目 " + title,
+			"项目" + title,
+			"project " + title,
+			title + " project",
+			"在 " + title + " ",
+			"在" + title + "里",
+			"在" + title + "中",
+		}
+		for _, cue := range cues {
+			if strings.Contains(lowerPrompt, cue) {
+				return true
+			}
+		}
+	}
+	if slug := strings.ToLower(strings.TrimSpace(p.Slug)); len(slug) >= 4 && strings.Contains(slug, "-") {
+		if strings.Contains(lowerPrompt, slug) {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Service) generateTitleWithFallback(ctx context.Context, gen TriageTextGenerator, prompt string) (title string, generatedByLLM bool) {
 	if gen != nil {
-		tCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
+		tCtx, cancel := context.WithTimeout(ctx, asyncTitleSummaryTimeout)
 		t, err := gen.GenerateTitle(tCtx, prompt)
 		cancel()
 		if err == nil && strings.TrimSpace(t) != "" {
@@ -1634,7 +1842,7 @@ func (s *Service) spawnStreamWithWorker(
 	gen TriageTextGenerator,
 	trace *domain.TriageTrace,
 ) (FrontDeskResult, error) {
-	title, byLLM := s.generateTitleWithFallback(ctx, gen, prompt)
+	_ = gen
 	workerID := s.resolveDelegatedWorkerID(ctx, scope, mainThread.AgentID, explicitWorkerID)
 	if workerID == "" {
 		workerID = strings.TrimSpace(explicitWorkerID)
@@ -1648,15 +1856,16 @@ func (s *Service) spawnStreamWithWorker(
 	now := s.now()
 	created, err := s.CreateThread(ctx, scope, CreateThreadInput{
 		SpaceID:       mainThread.SpaceID,
-		Title:         title,
-		TitleLocked:   byLLM,
-		TitleUnlocked: !byLLM,
+		Title:         deriveConciseTitle(prompt),
+		TitleLocked:   false,
+		TitleUnlocked: true,
 		AgentID:       workerID,
 		SourceChannel: "frontdesk",
 	})
 	if err != nil {
 		return FrontDeskResult{}, err
 	}
+	s.scheduleAsyncTitleSummary(scope, created.ID, prompt)
 	s.setThreadStatusLineBestEffort(ctx, scope, created.ID, statusLine, now)
 	sendRes, err := s.SendThreadTurn(ctx, scope, created.ID, s.toThreadTurnInput(in, prompt))
 	if err != nil {

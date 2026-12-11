@@ -295,6 +295,7 @@ func (s *Service) SummarizeThreadTitle(ctx context.Context, scope domain.AuthSco
 			obs.Logger(ctx).Warn("sync summarized matter title failed", "thread_id", t.ID, "matter_id", m.ID, "err", uErr)
 		}
 	}
+	s.notifyThreadUpdated(scope.TenantID, t)
 	return t, nil
 }
 
@@ -1125,6 +1126,7 @@ func (s *Service) refineUnlockedThreadTitle(ctx context.Context, scope domain.Au
 			obs.Logger(ctx).Debug("auto-refine linked matter title failed", "matter_id", m.ID, "err", uErr)
 		}
 	}
+	s.notifyThreadUpdated(scope.TenantID, th)
 }
 
 func stripMarkdownSyntax(s string) string {
