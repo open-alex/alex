@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ArrowUpRight, Check, GitMerge, ShieldAlert, Sparkles, Wallet } from "lucide-react";
 import type { GateDTO, GateOptionDTO } from "../../api/client";
 import { formatRelativeTime } from "../../lib/format";
+import { isImeComposing } from "../../lib/keyboard";
 import { ApprovalCard, type ApprovalDetail, type ApprovalRisk } from "../affect/ApprovalCard";
 import { Button } from "../beautifui/Button";
 import GlideMenu from "../beautifui/GlideMenu";
@@ -258,6 +259,7 @@ export function GateCard({ gate, matterTitle, onOpenMatter, onResolve }: GateCar
           disabled={submitting}
           onChange={(e) => setNote(e.target.value)}
           onKeyDown={(e) => {
+            if (isImeComposing(e)) return;
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
               void handleSubmit();

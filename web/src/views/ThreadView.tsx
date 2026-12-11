@@ -58,6 +58,7 @@ import {
   isActiveRunState,
 } from "../components/ade/StatusPills";
 import { Button } from "../components/beautifui/Button";
+import { isImeComposing } from "../lib/keyboard";
 import LoadingState from "../components/beautifui/LoadingState";
 
 export interface ThreadViewProps {
@@ -1329,7 +1330,7 @@ export default function ThreadView({
                       disabled={busyAction}
                       onChange={(e) => setPrompt(e.target.value)}
                       onKeyDown={(e) => {
-                        if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !e.nativeEvent.isComposing) {
+                        if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !isImeComposing(e)) {
                           e.preventDefault();
                           void handleSendTurn();
                         }
@@ -1463,7 +1464,7 @@ export default function ThreadView({
               value={promoteTitle}
               onChange={(e) => setPromoteTitle(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && promoteTitle.trim() && !e.nativeEvent.isComposing) {
+                if (e.key === "Enter" && promoteTitle.trim() && !isImeComposing(e)) {
                   e.preventDefault();
                   void handleConfirmPromote();
                 }

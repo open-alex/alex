@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Check, Pencil, Plus, X } from "lucide-react";
 import type { ContextPackDTO, UpdateContextPackRequest } from "../../api/client";
+import { isImeComposing } from "../../lib/keyboard";
 import { mapContextPackToChunks } from "../../lib/ui-mappers";
 import { Button } from "../beautifui/Button";
 import ContextCards from "../beautifui/ContextCards";
@@ -112,6 +113,7 @@ export function ContextPackPanel({ pack, onUpdatePack }: ContextPackPanelProps) 
                 value={newAc}
                 onChange={(e) => setNewAc(e.target.value)}
                 onKeyDown={(e) => {
+                  if (isImeComposing(e)) return;
                   if (e.key === "Enter" && newAc.trim()) {
                     e.preventDefault();
                     setAcList((cur) => [...cur, newAc.trim()]);
@@ -157,6 +159,7 @@ export function ContextPackPanel({ pack, onUpdatePack }: ContextPackPanelProps) 
                 value={newNg}
                 onChange={(e) => setNewNg(e.target.value)}
                 onKeyDown={(e) => {
+                  if (isImeComposing(e)) return;
                   if (e.key === "Enter" && newNg.trim()) {
                     e.preventDefault();
                     setNgList((cur) => [...cur, newNg.trim()]);

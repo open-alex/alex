@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FrontDeskStreamItemDTO } from "../../api/client";
+import { isImeComposing } from "../../lib/keyboard";
 
 interface CmdKSwitcherProps {
   open: boolean;
@@ -84,6 +85,7 @@ export function CmdKSwitcher({
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
+            if (isImeComposing(e)) return;
             if (e.key === "Escape") {
               e.preventDefault();
               onClose();

@@ -9,6 +9,7 @@ import {
   X,
 } from "lucide-react";
 import { api, type MatterDTO, type NodeDTO } from "../../api/client";
+import { isImeComposing } from "../../lib/keyboard";
 import { Button } from "../beautifui/Button";
 import { ValuePill } from "../beautifui/ValuePill";
 import { AgentControlBar, type AgentSelection } from "./AgentControlBar";
@@ -162,6 +163,7 @@ export function NewTaskCanvas({
                 disabled={submitting}
                 onChange={(e) => setPrompt(e.target.value)}
                 onKeyDown={(e) => {
+                  if (isImeComposing(e)) return;
                   if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
                     e.preventDefault();
                     void handleLaunch();

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, Cpu } from "lucide-react";
 import type { NodeDTO } from "../../api/client";
+import { isImeComposing } from "../../lib/keyboard";
 import GlideMenu from "../beautifui/GlideMenu";
 import {
   EFFORT_LABELS,
@@ -240,6 +241,7 @@ export function AgentControlBar({
                 value={customModel}
                 onChange={(e) => setCustomModel(e.target.value)}
                 onKeyDown={(e) => {
+                  if (isImeComposing(e)) return;
                   if (e.key === "Enter" && customModel.trim()) {
                     e.preventDefault();
                     handleSelectModel(customModel);

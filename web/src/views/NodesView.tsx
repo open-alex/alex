@@ -24,6 +24,7 @@ import { DeviceMap } from "../components/devices/DeviceMap";
 import { HubTabView } from "../components/devices/HubTabView";
 import { NodeCard } from "../components/devices/NodeCard";
 import { NodeDetailView, type NodeDetailTab } from "../components/devices/NodeDetailView";
+import { isImeComposing } from "../lib/keyboard";
 import {
   foldNodeStatus,
   formatVersionTag,
@@ -748,6 +749,7 @@ export default function NodesView({
                   value={nodeName}
                   onChange={(ev) => setNodeName(ev.target.value)}
                   onKeyDown={(ev) => {
+                    if (isImeComposing(ev)) return;
                     if (ev.key === "Enter") {
                       ev.preventDefault();
                       void handleCreatePair();

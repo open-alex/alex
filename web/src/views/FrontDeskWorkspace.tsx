@@ -40,6 +40,7 @@ import { RepoKindIcon } from "../components/ade/RepoKindIcon";
 import { SpaceSwitcher } from "../components/ade/SpaceSwitcher";
 import { isActiveRunState } from "../components/ade/StatusPills";
 import { ThreadProgressTrail } from "../components/ade/ThreadProgressTrail";
+import { isImeComposing } from "../lib/keyboard";
 import { formatSpaceNodeSummary, getSpaceToneStyle } from "../lib/spaces";
 import {
   extractDisjointRepoNodes,
@@ -1697,6 +1698,7 @@ export default function FrontDeskWorkspace({
                       }
                     }}
                     onKeyDown={(e) => {
+                      if (isImeComposing(e)) return;
                       if (e.key === "Enter" && !e.shiftKey) {
                         e.preventDefault();
                         void handleSend(false);
