@@ -1071,8 +1071,10 @@ func (s *Service) scheduleForThread(
 	if err != nil {
 		return ScheduleResult{}, topologySchedulePlan{}, nil, fmt.Errorf("engine.send_turn.list_health: %w", err)
 	}
+	mentionedNode := ""
 	if strings.TrimSpace(topoIn.PreferredNodeID) == "" && strings.TrimSpace(topoIn.ExplicitNodeID) == "" && len(topoIn.RepoIDs) == 0 && strings.TrimSpace(prompt) != "" {
 		if mentioned := MatchUniqueOnlineNodeMention(prompt, nodes); mentioned != "" {
+			mentionedNode = mentioned
 			topoIn.PreferredNodeID = mentioned
 		}
 	}
@@ -1084,6 +1086,32 @@ func (s *Service) scheduleForThread(
 		topoPlan.req.NeedsAttachments = true
 	}
 	explicitJoint := intent.CapabilityID != "" || len(intent.PreferTags) > 0
+
+	// Preserve (node, harness) session continuity on follow-up turns within the same topic/matter
+	// thread (e.g. replying "批准" / "继续" after a quota handoff onto Claude Code @devbox) unless the
+	// caller explicitly switched node/harness/capability or mentioned a different node in the prompt.
+	if thread.Kind != domain.ThreadKindMain &&
+		!manualHarnessOverride &&
+		!explicitJoint &&
+		strings.TrimSpace(topoIn.HarnessInstanceID) == "" &&
+		strings.TrimSpace(topoIn.ExplicitNodeID) == "" &&
+		strings.TrimSpace(topoIn.PreferredNodeID) == "" &&
+		mentionedNode == "" {
+		if stickyNode, stickyHarness, stickyModel, stickyEffort := s.resolveStickyThreadTarget(ctx, scope, thread.ID, nodes, health, topoPlan.req, topoIn.Now); stickyNode != "" {
+			topoPlan.req.PreferredNodeID = stickyNode
+			if stickyHarness != "" {
+				topoPlan.req.ExplicitNodeID = stickyNode
+				intent.HarnessOverride = stickyHarness
+				if strings.TrimSpace(intent.ModelOverride) == "" && stickyModel != "" {
+					intent.ModelOverride = stickyModel
+				}
+				if strings.TrimSpace(intent.EffortOverride) == "" && stickyEffort != "" {
+					intent.EffortOverride = stickyEffort
+				}
+			}
+		}
+	}
+
 	tryJoint := explicitJoint || (!manualHarnessOverride && topoIn.HarnessInstanceID == "")
 	if tryJoint {
 		profiles, pErr := s.store.Capabilities().ListCapabilityProfiles(ctx, scope)
@@ -1159,6 +1187,77 @@ func (s *Service) scheduleForThread(
 	}
 	s.markCircuitHalfOpenIfExpired(ctx, scope, health, schedRes.Chosen.ID, topoPlan.req.HarnessInstanceID, topoIn.Now)
 	return schedRes, topoPlan, nil, nil
+}
+
+// resolveStickyThreadTarget inspects the thread's most recent succeeded non-mock Run to preserve
+// (node, harness, session) continuity across follow-up turns. Returns (nodeID, harnessID, model, effort)
+// when both node and harness are currently online, allowed, and healthy; returns (nodeID, "", "", "")
+// if the node is still eligible while the previous harness entered cooldown (preferring same-node fallback).
+func (s *Service) resolveStickyThreadTarget(
+	ctx context.Context,
+	scope domain.AuthScope,
+	threadID string,
+	nodes []domain.Node,
+	health []domain.HarnessHealth,
+	req ScheduleRequest,
+	now time.Time,
+) (nodeID, harnessID, model, effort string) {
+	runs, err := s.store.Runs().ListRunsByThread(ctx, scope, threadID)
+	if err != nil || len(runs) == 0 {
+		return "", "", "", ""
+	}
+	var prev *domain.Run
+	for i := len(runs) - 1; i >= 0; i-- {
+		r := runs[i]
+		if r.State != domain.RunStateSucceeded {
+			continue
+		}
+		if strings.TrimSpace(r.NodeID) == "" || strings.TrimSpace(r.HarnessInstanceID) == "" || r.HarnessInstanceID == "mock" {
+			continue
+		}
+		cp := r
+		prev = &cp
+		break
+	}
+	if prev == nil {
+		return "", "", "", ""
+	}
+	if req.EnforceSpaceNodes && !slices.Contains(req.SpaceEffectiveNodes, prev.NodeID) {
+		return "", "", "", ""
+	}
+	if req.EnforceProjectNodes && !slices.Contains(req.ProjectEffectiveNodes, prev.NodeID) {
+		return "", "", "", ""
+	}
+	for _, rr := range req.RequiredRepos {
+		if _, ok := rr.Bindings[prev.NodeID]; !ok {
+			return "", "", "", ""
+		}
+	}
+	var targetNode *domain.Node
+	for i := range nodes {
+		if nodes[i].ID == prev.NodeID {
+			targetNode = &nodes[i]
+			break
+		}
+	}
+	if targetNode == nil || targetNode.State != domain.NodeStateOnline {
+		return "", "", "", ""
+	}
+	if req.NeedsAttachments && !nodeSupportsInputAttachments(*targetNode) {
+		return "", "", "", ""
+	}
+	if !slices.Contains(targetNode.HarnessInstances, prev.HarnessInstanceID) {
+		return prev.NodeID, "", "", ""
+	}
+	poolCooling := coolingPools(health, now)
+	for _, h := range health {
+		if h.NodeID == prev.NodeID && h.HarnessInstanceID == prev.HarnessInstanceID {
+			if isCooling(h, now) || (h.QuotaPool != "" && poolCooling[h.QuotaPool]) {
+				return prev.NodeID, "", "", ""
+			}
+		}
+	}
+	return prev.NodeID, prev.HarnessInstanceID, strings.TrimSpace(prev.Model), strings.TrimSpace(prev.ReasoningEffort)
 }
 
 func hasAttachmentCapRejectionJoint(decisions []JointCandidateDecision) bool {

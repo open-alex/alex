@@ -965,6 +965,26 @@ export default function FrontDeskWorkspace({
     );
   };
 
+  const isSessionResumedRun = useCallback(
+    (run: RunDTO): boolean => {
+      const sid = (run.parked_session_id || "").trim();
+      if (!sid) return false;
+      const allRuns = detail?.runs ?? [];
+      for (const other of allRuns) {
+        if (other.id === run.id) break;
+        if (
+          (other.parked_session_id || "").trim() === sid &&
+          other.node_id === run.node_id &&
+          other.harness_instance_id === run.harness_instance_id
+        ) {
+          return true;
+        }
+      }
+      return false;
+    },
+    [detail?.runs],
+  );
+
   const renderTurn = (turn: TurnDTO, idx: number, total: number) => {
     const meta = parseTriageMeta(turn.triage_meta);
     const turnRuns = runsByTurn.get(turn.id) ?? [];
@@ -1173,7 +1193,7 @@ export default function FrontDeskWorkspace({
             nodes={nodes}
             isLatest={isLatest}
             fallbackText={turn.assistant_text}
-            resumed={Boolean(latestRun.parked_session_id)}
+            resumed={isSessionResumedRun(latestRun)}
             onCopyResume={(cmd) => {
               void navigator.clipboard?.writeText(cmd);
               onNotify("info", "已复制恢复命令");
@@ -1557,7 +1577,7 @@ export default function FrontDeskWorkspace({
                               nodes={nodes}
                               isLatest={idx === stepRuns.length - 1}
                               fallbackText={run.summary}
-                              resumed={Boolean(run.parked_session_id)}
+                              resumed={isSessionResumedRun(run)}
                               onCopyResume={(cmd) => {
                                 void navigator.clipboard?.writeText(cmd);
                                 onNotify("info", "已复制恢复命令");
