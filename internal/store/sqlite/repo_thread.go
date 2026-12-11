@@ -212,6 +212,7 @@ func (b *repoBundle) CreateTurn(ctx context.Context, scope domain.AuthScope, tur
 		SourceMessageID: turn.SourceMessageID,
 		Origin:          turn.Origin,
 		UserText:        turn.UserText,
+		AttachmentsJSON: domain.MarshalAttachmentsJSON(turn.Attachments),
 		AssistantText:   turn.AssistantText,
 		ActiveRunID:     turn.ActiveRunID,
 		Status:          string(turn.Status),
@@ -476,6 +477,7 @@ func (b *repoBundle) EnqueueThreadInbox(ctx context.Context, scope domain.AuthSc
 		SourceMessageID:       item.SourceMessageID,
 		Origin:                item.Origin,
 		Prompt:                item.Prompt,
+		AttachmentsJSON:       domain.MarshalAttachmentsJSON(item.Attachments),
 		HarnessInstanceID:     item.HarnessInstanceID,
 		Model:                 item.Model,
 		ReasoningEffort:       item.ReasoningEffort,
@@ -610,6 +612,29 @@ func (b *repoBundle) UpdateTurnTriageMeta(ctx context.Context, scope domain.Auth
 	return nil
 }
 
+func (b *repoBundle) UpdateTurnAttachments(ctx context.Context, scope domain.AuthScope, turnID string, attachments []domain.InputAttachment, updatedAt time.Time) error {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return err
+	}
+	if updatedAt.IsZero() {
+		updatedAt = time.Now().UTC()
+	}
+	res := b.w.WithContext(ctx).Model(&turnRow{}).
+		Where("tenant_id = ? AND id = ?", scope.TenantID, turnID).
+		Updates(map[string]any{
+			"attachments_json": domain.MarshalAttachmentsJSON(attachments),
+			"updated_at":       updatedAt.UTC().UnixNano(),
+		})
+	if res.Error != nil {
+		return b.store.classifyErr(res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
 func (b *repoBundle) CreateDisambiguation(ctx context.Context, scope domain.AuthScope, d domain.FrontDeskDisambiguation) error {
 	scope, err := requireScope(scope)
 	if err != nil {
@@ -652,6 +677,7 @@ func (b *repoBundle) CreateDisambiguation(ctx context.Context, scope domain.Auth
 		MainThreadID:     d.MainThreadID,
 		TurnID:           d.TurnID,
 		OriginalPrompt:   d.OriginalPrompt,
+		AttachmentsJSON:  domain.MarshalAttachmentsJSON(d.Attachments),
 		OptionsJSON:      optsJSON,
 		TraceJSON:        traceJSON,
 		Status:           string(d.Status),
@@ -928,6 +954,7 @@ func mapTurn(row turnRow) domain.Turn {
 		SourceMessageID: row.SourceMessageID,
 		Origin:          row.Origin,
 		UserText:        row.UserText,
+		Attachments:     domain.UnmarshalAttachmentsJSON(row.AttachmentsJSON),
 		AssistantText:   row.AssistantText,
 		ActiveRunID:     row.ActiveRunID,
 		Status:          domain.TurnStatus(row.Status),
@@ -974,6 +1001,7 @@ func mapThreadInbox(row threadInboxRow) (domain.ThreadInboxItem, error) {
 		SourceMessageID:   row.SourceMessageID,
 		Origin:            row.Origin,
 		Prompt:            row.Prompt,
+		Attachments:       domain.UnmarshalAttachmentsJSON(row.AttachmentsJSON),
 		HarnessInstanceID: row.HarnessInstanceID,
 		Model:             row.Model,
 		ReasoningEffort:   row.ReasoningEffort,
@@ -1009,6 +1037,7 @@ func mapDisambiguation(row frontDeskDisambiguationRow) (domain.FrontDeskDisambig
 		MainThreadID:     row.MainThreadID,
 		TurnID:           row.TurnID,
 		OriginalPrompt:   row.OriginalPrompt,
+		Attachments:      domain.UnmarshalAttachmentsJSON(row.AttachmentsJSON),
 		Options:          opts,
 		Trace:            trace,
 		Status:           domain.DisambiguationStatus(row.Status),

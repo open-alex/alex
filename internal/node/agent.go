@@ -272,7 +272,7 @@ func (a *Agent) connectAndServe(ctx context.Context) (bool, error) {
 				CpuCores:           int32(spec.CPUCores),
 				NodeVersion:        spec.Version,
 				NodeCommit:         spec.Commit,
-				Capabilities:       []string{domain.NodeCapFSBrowse, domain.NodeCapRepoVerify, domain.NodeCapDirMount},
+				Capabilities:       []string{domain.NodeCapFSBrowse, domain.NodeCapRepoVerify, domain.NodeCapDirMount, domain.NodeCapInputAttachments},
 				HarnessQuotaPools:  a.cfg.HarnessQuotaPools,
 				CachedRepoKeys:     a.cachedRepoKeys(),
 			},
@@ -639,6 +639,22 @@ func (a *Agent) handleStartRun(ctx, nodeCtx context.Context, traceparent string,
 	}
 
 	runDir := a.prepareRunDir(cmd.RunId)
+	stagedAtts, attDir, attErr := stageRunAttachments(nodeCtx, a.cfg.HubWSURL, cmd.RunId, cmd.McpToken, runDir, cmd.InputAttachments)
+	if attErr != nil {
+		if a.repoMgr != nil && len(ephemeralWorktrees) > 0 {
+			a.repoMgr.CleanupEphemeral(context.Background(), ephemeralWorktrees)
+		}
+		if releaseWorkspace != nil {
+			releaseWorkspace()
+		}
+		cleanupRunDirBestEffort(runDir)
+		a.releaseActiveSlot(cmd.RunId)
+		if delErr := a.journal.DeleteRun(ctx, cmd.RunId); delErr != nil {
+			obs.Logger(ctx).Warn("cleanup rejected journal run failed", "run_id", cmd.RunId, "err", delErr)
+		}
+		a.sendCommandAck(traceparent, cmd.CommandId, cmd.RunId, false, "attachment_stage_failed:"+attErr.Error(), nil)
+		return
+	}
 	handle, err := drv.Start(nodeCtx, driver.RunSpec{
 		RunID:                 cmd.RunId,
 		MatterID:              cmd.MatterId,
@@ -655,6 +671,8 @@ func (a *Agent) handleStartRun(ctx, nodeCtx context.Context, traceparent string,
 		MCPURL:                deriveHubMCPURL(a.cfg.HubWSURL),
 		MCPToken:              cmd.McpToken,
 		RunDir:                runDir,
+		AttachmentsDir:        attDir,
+		Attachments:           stagedAtts,
 		StaticContextMarkdown: cmd.StaticContextMarkdown,
 		SecretEnv:             cmd.SecretEnv,
 	})

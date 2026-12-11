@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/oapi-codegen/runtime"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
 // Defines values for AgentProfileDTORole.
@@ -506,6 +507,33 @@ func (e IngestEventRequestAdmission) Valid() bool {
 	}
 }
 
+// Defines values for InputAttachmentDTOKind.
+const (
+	Audio   InputAttachmentDTOKind = "audio"
+	File    InputAttachmentDTOKind = "file"
+	Forward InputAttachmentDTOKind = "forward"
+	Image   InputAttachmentDTOKind = "image"
+	Video   InputAttachmentDTOKind = "video"
+)
+
+// Valid indicates whether the value is a known member of the InputAttachmentDTOKind enum.
+func (e InputAttachmentDTOKind) Valid() bool {
+	switch e {
+	case Audio:
+		return true
+	case File:
+		return true
+	case Forward:
+		return true
+	case Image:
+		return true
+	case Video:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MoveMatterRequestState.
 const (
 	MoveMatterRequestStateActive          MoveMatterRequestState = "active"
@@ -953,6 +981,33 @@ func (e ThreadInboxItemDTOStatus) Valid() bool {
 	case ThreadInboxItemDTOStatusConsumed:
 		return true
 	case ThreadInboxItemDTOStatusQueued:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TranscriptMetaDTOStatus.
+const (
+	TranscriptMetaDTOStatusFailed      TranscriptMetaDTOStatus = "failed"
+	TranscriptMetaDTOStatusNone        TranscriptMetaDTOStatus = "none"
+	TranscriptMetaDTOStatusPending     TranscriptMetaDTOStatus = "pending"
+	TranscriptMetaDTOStatusReady       TranscriptMetaDTOStatus = "ready"
+	TranscriptMetaDTOStatusUnavailable TranscriptMetaDTOStatus = "unavailable"
+)
+
+// Valid indicates whether the value is a known member of the TranscriptMetaDTOStatus enum.
+func (e TranscriptMetaDTOStatus) Valid() bool {
+	switch e {
+	case TranscriptMetaDTOStatusFailed:
+		return true
+	case TranscriptMetaDTOStatusNone:
+		return true
+	case TranscriptMetaDTOStatusPending:
+		return true
+	case TranscriptMetaDTOStatusReady:
+		return true
+	case TranscriptMetaDTOStatusUnavailable:
 		return true
 	default:
 		return false
@@ -1982,6 +2037,29 @@ type IngestEventRequest struct {
 // IngestEventRequestAdmission defines model for IngestEventRequest.Admission.
 type IngestEventRequestAdmission string
 
+// InputAttachmentDTO defines model for InputAttachmentDTO.
+type InputAttachmentDTO struct {
+	ArtifactId       string                 `json:"artifact_id"`
+	DurationMs       *int64                 `json:"duration_ms,omitempty"`
+	ForwardCount     *int                   `json:"forward_count,omitempty"`
+	ForwardPreview   *[]string              `json:"forward_preview,omitempty"`
+	FrameArtifactIds *[]string              `json:"frame_artifact_ids,omitempty"`
+	Height           *int                   `json:"height,omitempty"`
+	Kind             InputAttachmentDTOKind `json:"kind"`
+	MediaType        string                 `json:"media_type"`
+	Name             string                 `json:"name"`
+	Origin           *string                `json:"origin,omitempty"`
+	PosterArtifactId *string                `json:"poster_artifact_id,omitempty"`
+	Sha256           string                 `json:"sha256"`
+	SizeBytes        int64                  `json:"size_bytes"`
+	SourceKey        *string                `json:"source_key,omitempty"`
+	Transcript       *TranscriptMetaDTO     `json:"transcript,omitempty"`
+	Width            *int                   `json:"width,omitempty"`
+}
+
+// InputAttachmentDTOKind defines model for InputAttachmentDTO.Kind.
+type InputAttachmentDTOKind string
+
 // InspectRunResponse defines model for InspectRunResponse.
 type InspectRunResponse struct {
 	Events []EventDTO `json:"events"`
@@ -2642,9 +2720,10 @@ type SedimentThreadResultDTO struct {
 
 // SendThreadTurnRequest defines model for SendThreadTurnRequest.
 type SendThreadTurnRequest struct {
-	BaseRef           *string `json:"base_ref,omitempty"`
-	ExplicitNodeId    *string `json:"explicit_node_id,omitempty"`
-	HarnessInstanceId *string `json:"harness_instance_id,omitempty"`
+	Attachments       *[]InputAttachmentDTO `json:"attachments,omitempty"`
+	BaseRef           *string               `json:"base_ref,omitempty"`
+	ExplicitNodeId    *string               `json:"explicit_node_id,omitempty"`
+	HarnessInstanceId *string               `json:"harness_instance_id,omitempty"`
 
 	// Interrupt When true and the Thread has an active Turn Run, enqueue this prompt and cancel the active Run so it runs next
 	Interrupt       *bool                                `json:"interrupt,omitempty"`
@@ -2653,7 +2732,7 @@ type SendThreadTurnRequest struct {
 	ParkedSessionId *string                              `json:"parked_session_id,omitempty"`
 	PreferredNodeId *string                              `json:"preferred_node_id,omitempty"`
 	ProjectId       *string                              `json:"project_id,omitempty"`
-	Prompt          string                               `json:"prompt"`
+	Prompt          *string                              `json:"prompt,omitempty"`
 	Readonly        *bool                                `json:"readonly,omitempty"`
 	ReasoningEffort *string                              `json:"reasoning_effort,omitempty"`
 	RepoAccessMode  *SendThreadTurnRequestRepoAccessMode `json:"repo_access_mode,omitempty"`
@@ -2833,6 +2912,7 @@ type ThreadDetailResponse struct {
 
 // ThreadInboxItemDTO defines model for ThreadInboxItemDTO.
 type ThreadInboxItemDTO struct {
+	Attachments       *[]InputAttachmentDTO    `json:"attachments,omitempty"`
 	ConsumedTurnId    *string                  `json:"consumed_turn_id,omitempty"`
 	CreatedAt         time.Time                `json:"created_at"`
 	HarnessInstanceId *string                  `json:"harness_instance_id,omitempty"`
@@ -2869,6 +2949,19 @@ type TopologyDerivedReasonDTO struct {
 	SourceLabel *string `json:"source_label,omitempty"`
 	SourceType  string  `json:"source_type"`
 }
+
+// TranscriptMetaDTO defines model for TranscriptMetaDTO.
+type TranscriptMetaDTO struct {
+	DurationMs *int64                  `json:"duration_ms,omitempty"`
+	Error      *string                 `json:"error,omitempty"`
+	Language   *string                 `json:"language,omitempty"`
+	Model      *string                 `json:"model,omitempty"`
+	Status     TranscriptMetaDTOStatus `json:"status"`
+	Text       *string                 `json:"text,omitempty"`
+}
+
+// TranscriptMetaDTOStatus defines model for TranscriptMetaDTO.Status.
+type TranscriptMetaDTOStatus string
 
 // TriageBackendTestResultDTO defines model for TriageBackendTestResultDTO.
 type TriageBackendTestResultDTO struct {
@@ -2923,21 +3016,22 @@ type TriageTraceDTO struct {
 
 // TurnDTO defines model for TurnDTO.
 type TurnDTO struct {
-	ActiveRunId     *string       `json:"active_run_id,omitempty"`
-	AssistantText   string        `json:"assistant_text"`
-	CompletedAt     *time.Time    `json:"completed_at"`
-	CreatedAt       time.Time     `json:"created_at"`
-	Id              string        `json:"id"`
-	Origin          string        `json:"origin"`
-	Seq             int64         `json:"seq"`
-	SourceActor     *string       `json:"source_actor,omitempty"`
-	SourceChannel   string        `json:"source_channel"`
-	SourceMessageId *string       `json:"source_message_id,omitempty"`
-	Status          TurnDTOStatus `json:"status"`
-	ThreadId        string        `json:"thread_id"`
-	TriageMeta      *string       `json:"triage_meta,omitempty"`
-	UpdatedAt       time.Time     `json:"updated_at"`
-	UserText        string        `json:"user_text"`
+	ActiveRunId     *string               `json:"active_run_id,omitempty"`
+	AssistantText   string                `json:"assistant_text"`
+	Attachments     *[]InputAttachmentDTO `json:"attachments,omitempty"`
+	CompletedAt     *time.Time            `json:"completed_at"`
+	CreatedAt       time.Time             `json:"created_at"`
+	Id              string                `json:"id"`
+	Origin          string                `json:"origin"`
+	Seq             int64                 `json:"seq"`
+	SourceActor     *string               `json:"source_actor,omitempty"`
+	SourceChannel   string                `json:"source_channel"`
+	SourceMessageId *string               `json:"source_message_id,omitempty"`
+	Status          TurnDTOStatus         `json:"status"`
+	ThreadId        string                `json:"thread_id"`
+	TriageMeta      *string               `json:"triage_meta,omitempty"`
+	UpdatedAt       time.Time             `json:"updated_at"`
+	UserText        string                `json:"user_text"`
 }
 
 // TurnDTOStatus defines model for TurnDTO.Status.
@@ -3146,6 +3240,28 @@ type ListAgentProfilesParams struct {
 type GetArtifactParams struct {
 	SpaceId *string `form:"space_id,omitempty" json:"space_id,omitempty"`
 	Meta    *bool   `form:"meta,omitempty" json:"meta,omitempty"`
+	Inline  *bool   `form:"inline,omitempty" json:"inline,omitempty"`
+}
+
+// UploadAttachmentMultipartBody defines body for UploadAttachment for multipart/form-data ContentType.
+type UploadAttachmentMultipartBody struct {
+	File      *openapi_types.File `json:"file,omitempty"`
+	MediaType *string             `json:"media_type,omitempty"`
+	Name      *string             `json:"name,omitempty"`
+	Origin    *string             `json:"origin,omitempty"`
+	SourceKey *string             `json:"source_key,omitempty"`
+	SpaceId   *string             `json:"space_id,omitempty"`
+}
+
+// UploadAttachmentParams defines parameters for UploadAttachment.
+type UploadAttachmentParams struct {
+	SpaceId    *string `form:"space_id,omitempty" json:"space_id,omitempty"`
+	Name       *string `form:"name,omitempty" json:"name,omitempty"`
+	Origin     *string `form:"origin,omitempty" json:"origin,omitempty"`
+	SourceKey  *string `form:"source_key,omitempty" json:"source_key,omitempty"`
+	DurationMs *int64  `form:"duration_ms,omitempty" json:"duration_ms,omitempty"`
+	Transcribe *bool   `form:"transcribe,omitempty" json:"transcribe,omitempty"`
+	Process    *bool   `form:"process,omitempty" json:"process,omitempty"`
 }
 
 // CallbackFeishuSSOParams defines parameters for CallbackFeishuSSO.
@@ -3303,6 +3419,9 @@ type UpdateAgentProfileJSONRequestBody = UpdateAgentProfileRequest
 
 // CreateArtifactJSONRequestBody defines body for CreateArtifact for application/json ContentType.
 type CreateArtifactJSONRequestBody = CreateArtifactRequest
+
+// UploadAttachmentMultipartRequestBody defines body for UploadAttachment for multipart/form-data ContentType.
+type UploadAttachmentMultipartRequestBody UploadAttachmentMultipartBody
 
 // LoginWithTokenJSONRequestBody defines body for LoginWithToken for application/json ContentType.
 type LoginWithTokenJSONRequestBody = LoginRequest
@@ -3510,6 +3629,9 @@ type ServerInterface interface {
 
 	// (GET /api/v1/artifacts/{id})
 	GetArtifact(w http.ResponseWriter, r *http.Request, id string, params GetArtifactParams)
+
+	// (POST /api/v1/attachments)
+	UploadAttachment(w http.ResponseWriter, r *http.Request, params UploadAttachmentParams)
 
 	// (GET /api/v1/auth/feishu/callback)
 	CallbackFeishuSSO(w http.ResponseWriter, r *http.Request, params CallbackFeishuSSOParams)
@@ -3789,6 +3911,9 @@ type ServerInterface interface {
 
 	// (GET /api/v1/runs/{id}/transcript)
 	GetRunTranscript(w http.ResponseWriter, r *http.Request, id string)
+
+	// (GET /api/v1/runs/{run_id}/artifacts/{id})
+	GetRunArtifact(w http.ResponseWriter, r *http.Request, runId string, id string)
 
 	// (GET /api/v1/settings)
 	GetHubSettings(w http.ResponseWriter, r *http.Request)
@@ -4097,8 +4222,132 @@ func (siw *ServerInterfaceWrapper) GetArtifact(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	// ------------- Optional query parameter "inline" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "inline", r.URL.Query(), &params.Inline, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "inline"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "inline", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetArtifact(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UploadAttachment operation middleware
+func (siw *ServerInterfaceWrapper) UploadAttachment(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UploadAttachmentParams
+
+	// ------------- Optional query parameter "space_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "space_id", r.URL.Query(), &params.SpaceId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "space_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "space_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "name" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "name", r.URL.Query(), &params.Name, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "name"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "origin" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "origin", r.URL.Query(), &params.Origin, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "origin"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "origin", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "source_key" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "source_key", r.URL.Query(), &params.SourceKey, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "source_key"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "source_key", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "duration_ms" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "duration_ms", r.URL.Query(), &params.DurationMs, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "duration_ms"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "duration_ms", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "transcribe" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "transcribe", r.URL.Query(), &params.Transcribe, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "transcribe"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "transcribe", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "process" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "process", r.URL.Query(), &params.Process, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "process"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "process", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UploadAttachment(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -6466,6 +6715,41 @@ func (siw *ServerInterfaceWrapper) GetRunTranscript(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
+// GetRunArtifact operation middleware
+func (siw *ServerInterfaceWrapper) GetRunArtifact(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "run_id" -------------
+	var runId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "run_id", r.PathValue("run_id"), &runId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "run_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetRunArtifact(w, r, runId, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetHubSettings operation middleware
 func (siw *ServerInterfaceWrapper) GetHubSettings(w http.ResponseWriter, r *http.Request) {
 
@@ -7639,6 +7923,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/matters/{id}/artifacts", wrapper.ListMatterArtifacts)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/artifacts", wrapper.CreateArtifact)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/artifacts/{id}", wrapper.GetArtifact)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/attachments", wrapper.UploadAttachment)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/runs/{run_id}/artifacts/{id}", wrapper.GetRunArtifact)
 
 	return m
 }

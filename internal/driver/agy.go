@@ -61,8 +61,12 @@ func (d *AGYDriver) Start(ctx context.Context, spec RunSpec) (Handle, error) {
 		return nil, fmt.Errorf("agy.start: %w", err)
 	}
 
+	promptText := AppendAttachmentManifest(spec.Prompt, spec.Attachments, len(spec.Attachments) > 0)
 	args := append([]string(nil), d.profile.Args...)
-	args = append(args, "-p", spec.Prompt, "--output-format", "stream-json")
+	args = append(args, "-p", promptText, "--output-format", "stream-json")
+	if strings.TrimSpace(spec.AttachmentsDir) != "" {
+		args = append(args, "--add-dir", spec.AttachmentsDir)
+	}
 
 	var mcpPluginDir string
 	var mcpOwnedByDriver bool

@@ -2,6 +2,7 @@ package driver
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -64,8 +65,17 @@ func (d *ClaudeDriver) Start(ctx context.Context, spec RunSpec) (Handle, error) 
 		return nil, fmt.Errorf("claude.invalid_effort: %w", err)
 	}
 
-	args := make([]string, 0, 16+len(d.profile.Args))
-	args = append(args, "-p", spec.Prompt, "--output-format", "stream-json", "--verbose")
+	promptText := AppendAttachmentManifest(spec.Prompt, spec.Attachments, len(spec.Attachments) > 0)
+	stdinPayload, useStreamInput := buildClaudeStreamJSONUserLine(promptText, spec.Attachments)
+	args := make([]string, 0, 20+len(d.profile.Args))
+	if useStreamInput {
+		args = append(args, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose")
+	} else {
+		args = append(args, "-p", promptText, "--output-format", "stream-json", "--verbose")
+	}
+	if strings.TrimSpace(spec.AttachmentsDir) != "" {
+		args = append(args, "--add-dir", spec.AttachmentsDir)
+	}
 	if model != "" {
 		args = append(args, "--model", model)
 	}
@@ -126,6 +136,9 @@ func (d *ClaudeDriver) Start(ctx context.Context, spec RunSpec) (Handle, error) 
 
 	runCtx, cancel := context.WithCancel(ctx)
 	cmd := exec.CommandContext(runCtx, d.profile.Binary, args...)
+	if useStreamInput {
+		cmd.Stdin = bytes.NewReader(stdinPayload)
+	}
 	if spec.Workdir != "" {
 		cmd.Dir = spec.Workdir
 	}

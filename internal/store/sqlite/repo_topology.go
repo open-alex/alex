@@ -649,6 +649,109 @@ func (b *repoBundle) ListArtifactsByMatter(ctx context.Context, scope domain.Aut
 	return out, nil
 }
 
+func (b *repoBundle) AddArtifactRefs(ctx context.Context, scope domain.AuthScope, ownerKind, ownerID string, artifactIDs []string, createdAt time.Time) error {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return err
+	}
+	kind := strings.TrimSpace(ownerKind)
+	oid := strings.TrimSpace(ownerID)
+	if kind == "" || oid == "" || len(artifactIDs) == 0 {
+		return nil
+	}
+	ts := createdAt.UTC().UnixNano()
+	if createdAt.IsZero() {
+		ts = time.Now().UTC().UnixNano()
+	}
+	seen := make(map[string]struct{}, len(artifactIDs))
+	for _, raw := range artifactIDs {
+		aid := strings.TrimSpace(raw)
+		if aid == "" {
+			continue
+		}
+		if _, dup := seen[aid]; dup {
+			continue
+		}
+		seen[aid] = struct{}{}
+		if err := b.w.WithContext(ctx).Exec(
+			`INSERT OR IGNORE INTO artifact_refs (artifact_id, tenant_id, owner_kind, owner_id, created_at) VALUES (?, ?, ?, ?, ?)`,
+			aid, scope.TenantID, kind, oid, ts,
+		).Error; err != nil {
+			return b.store.classifyErr(err)
+		}
+	}
+	return nil
+}
+
+func (b *repoBundle) HasArtifactRef(ctx context.Context, scope domain.AuthScope, ownerKind, ownerID, artifactID string) (bool, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return false, err
+	}
+	var cnt int64
+	if err := b.r.WithContext(ctx).Raw(
+		`SELECT count(1) FROM artifact_refs WHERE tenant_id = ? AND owner_kind = ? AND owner_id = ? AND artifact_id = ?`,
+		scope.TenantID, strings.TrimSpace(ownerKind), strings.TrimSpace(ownerID), strings.TrimSpace(artifactID),
+	).Scan(&cnt).Error; err != nil {
+		return false, b.store.classifyErr(err)
+	}
+	return cnt > 0, nil
+}
+
+func (b *repoBundle) ClearArtifactExpiry(ctx context.Context, scope domain.AuthScope, artifactIDs []string) error {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return err
+	}
+	clean := make([]string, 0, len(artifactIDs))
+	for _, raw := range artifactIDs {
+		if id := strings.TrimSpace(raw); id != "" {
+			clean = append(clean, id)
+		}
+	}
+	if len(clean) == 0 {
+		return nil
+	}
+	return b.store.classifyErr(b.w.WithContext(ctx).
+		Model(&artifactRow{}).
+		Where("tenant_id = ? AND id IN ?", scope.TenantID, clean).
+		Update("expires_at", nil).Error)
+}
+
+func (b *repoBundle) ListExpiredUnreferencedArtifacts(ctx context.Context, now time.Time, limit int) ([]domain.Artifact, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	var rows []artifactRow
+	if err := b.r.WithContext(ctx).Raw(
+		`SELECT a.* FROM artifacts a
+		 WHERE a.matter_id = ''
+		   AND a.expires_at IS NOT NULL
+		   AND a.expires_at <= ?
+		   AND NOT EXISTS (SELECT 1 FROM artifact_refs r WHERE r.artifact_id = a.id)
+		 ORDER BY a.expires_at ASC
+		 LIMIT ?`,
+		now.UTC().UnixNano(), limit,
+	).Scan(&rows).Error; err != nil {
+		return nil, b.store.classifyErr(err)
+	}
+	out := make([]domain.Artifact, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, mapArtifact(r))
+	}
+	return out, nil
+}
+
+func (b *repoBundle) DeleteArtifact(ctx context.Context, scope domain.AuthScope, id string) error {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return err
+	}
+	return b.store.classifyErr(b.w.WithContext(ctx).
+		Where("tenant_id = ? AND id = ?", scope.TenantID, strings.TrimSpace(id)).
+		Delete(&artifactRow{}).Error)
+}
+
 func mapProject(r projectRow) (domain.Project, error) {
 	req := make(map[string]string)
 	raw := strings.TrimSpace(r.DefaultRequiresJSON)

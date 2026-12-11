@@ -264,6 +264,7 @@ type Run struct {
 	LastAckedSeq      int64
 	TraceID           string
 	Prompt            string
+	Attachments       []InputAttachment
 	Summary           string
 	ErrorCode         string
 	ErrorMessage      string

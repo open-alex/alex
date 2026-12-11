@@ -271,6 +271,22 @@ func newHubCmd(homeOverride *string) *cobra.Command {
 					obs.Logger(ctx).Error("active supervisor stopped with error", "err", runErr)
 				}
 			}()
+			gcDone := make(chan struct{})
+			go func() {
+				defer close(gcDone)
+				gcTicker := time.NewTicker(time.Hour)
+				defer gcTicker.Stop()
+				for {
+					select {
+					case <-workCtx.Done():
+						return
+					case <-gcTicker.C:
+						if removed := eng.PruneExpiredDraftArtifacts(workCtx, 100); removed > 0 {
+							obs.Logger(ctx).Info("pruned expired draft attachments", "count", removed)
+						}
+					}
+				}
+			}()
 
 			httpSrv := &http.Server{
 				Addr:              listenAddr,
@@ -285,6 +301,7 @@ func newHubCmd(homeOverride *string) *cobra.Command {
 				cancelWork()
 				<-workDone
 				<-supDone
+				<-gcDone
 				srv.Close()
 				return fmt.Errorf("listen %s: %w", listenAddr, err)
 			}
@@ -309,6 +326,7 @@ func newHubCmd(homeOverride *string) *cobra.Command {
 				cancelWork()
 				<-workDone
 				<-supDone
+				<-gcDone
 				srv.Close()
 				shutCtx, cancelShut := context.WithTimeout(context.Background(), 5*time.Second)
 				defer cancelShut()

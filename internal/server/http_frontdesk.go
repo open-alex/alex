@@ -46,20 +46,21 @@ type frontDeskStreamsResponseDTO struct {
 }
 
 type frontDeskSendRequestDTO struct {
-	SpaceID           string   `json:"space_id,omitempty"`
-	Prompt            string   `json:"prompt"`
-	TargetThreadID    string   `json:"target_thread_id,omitempty"`
-	HarnessInstanceID string   `json:"harness_instance_id,omitempty"`
-	Model             string   `json:"model,omitempty"`
-	ReasoningEffort   string   `json:"reasoning_effort,omitempty"`
-	Workdir           string   `json:"workdir,omitempty"`
-	RepoDir           string   `json:"repo_dir,omitempty"`
-	ProjectID         string   `json:"project_id,omitempty"`
-	RepoIDs           []string `json:"repo_ids,omitempty"`
-	RepoAccessMode    string   `json:"repo_access_mode,omitempty"`
-	ReadOnly          bool     `json:"readonly,omitempty"`
-	ExplicitNodeID    string   `json:"explicit_node_id,omitempty"`
-	PreferredNodeID   string   `json:"preferred_node_id,omitempty"`
+	SpaceID           string                   `json:"space_id,omitempty"`
+	Prompt            string                   `json:"prompt"`
+	Attachments       []domain.InputAttachment `json:"attachments,omitempty"`
+	TargetThreadID    string                   `json:"target_thread_id,omitempty"`
+	HarnessInstanceID string                   `json:"harness_instance_id,omitempty"`
+	Model             string                   `json:"model,omitempty"`
+	ReasoningEffort   string                   `json:"reasoning_effort,omitempty"`
+	Workdir           string                   `json:"workdir,omitempty"`
+	RepoDir           string                   `json:"repo_dir,omitempty"`
+	ProjectID         string                   `json:"project_id,omitempty"`
+	RepoIDs           []string                 `json:"repo_ids,omitempty"`
+	RepoAccessMode    string                   `json:"repo_access_mode,omitempty"`
+	ReadOnly          bool                     `json:"readonly,omitempty"`
+	ExplicitNodeID    string                   `json:"explicit_node_id,omitempty"`
+	PreferredNodeID   string                   `json:"preferred_node_id,omitempty"`
 }
 
 type resolveDisambiguationRequestDTO struct {
@@ -326,6 +327,7 @@ func (s *Server) handleFrontDeskSend(w http.ResponseWriter, r *http.Request, sco
 	res, err := s.engine.SendFrontDeskMessage(r.Context(), scope, engine.SendFrontDeskInput{
 		SpaceID:           req.SpaceID,
 		Prompt:            req.Prompt,
+		Attachments:       req.Attachments,
 		TargetThreadID:    req.TargetThreadID,
 		HarnessInstanceID: req.HarnessInstanceID,
 		Model:             req.Model,

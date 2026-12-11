@@ -11,6 +11,7 @@ type fakeHub struct {
 	mu           sync.Mutex
 	events       []IngestEventRequest
 	bindings     map[string]ChannelBindingInfo
+	uploads      []UploadAttachmentRequest
 	turnReqs     []SendThreadTurnRequest
 	messageRefs  []RecordChannelMessageRefRequest
 	runs         int
@@ -21,6 +22,31 @@ type fakeHub struct {
 }
 
 func (f *fakeHub) BaseURL() string { return "http://127.0.0.1:9740" }
+func (f *fakeHub) UploadAttachment(_ context.Context, req UploadAttachmentRequest) (AttachmentRef, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.uploads = append(f.uploads, req)
+	kind := "file"
+	switch {
+	case len(req.MediaType) >= 6 && req.MediaType[:6] == "image/":
+		kind = "image"
+	case len(req.MediaType) >= 6 && req.MediaType[:6] == "audio/":
+		kind = "audio"
+	case len(req.MediaType) >= 6 && req.MediaType[:6] == "video/":
+		kind = "video"
+	}
+	return AttachmentRef{
+		ArtifactID: "art-fake",
+		Kind:       kind,
+		Name:       req.Name,
+		MediaType:  req.MediaType,
+		SizeBytes:  int64(len(req.Data)),
+		SHA256:     "deadbeef",
+		DurationMS: req.DurationMS,
+		SourceKey:  req.SourceKey,
+		Origin:     req.Origin,
+	}, nil
+}
 func (f *fakeHub) IngestEvent(_ context.Context, req IngestEventRequest) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()

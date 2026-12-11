@@ -14,6 +14,7 @@ import {
   Minimize2,
   MoreHorizontal,
   PanelRight,
+  Paperclip,
   Pencil,
   RefreshCw,
   RotateCcw,
@@ -24,6 +25,7 @@ import {
 import {
   api,
   type EventDTO,
+  type InputAttachmentDTO,
   type MatterDTO,
   type MoveMatterRequest,
   type NodeDTO,
@@ -40,6 +42,12 @@ import { GateCard } from "../components/ade/GateCard";
 import { ThreadProgressTrail } from "../components/ade/ThreadProgressTrail";
 import { resolveHarnessCatalog } from "../components/ade/HarnessIcons";
 import { MarkdownText } from "../components/ade/MarkdownText";
+import { AttachmentTray } from "../components/ade/AttachmentTray";
+import { TurnAttachments } from "../components/ade/TurnAttachments";
+import {
+  summarizeAttachmentBadge,
+  useComposerAttachments,
+} from "../components/ade/useComposerAttachments";
 import {
   SessionInspectorDrawer,
   type InspectorTab,
@@ -116,12 +124,16 @@ function CollapsibleUserBubble({
   actor,
   seq,
   text,
+  attachments,
+  spaceId,
   align = "right",
 }: {
   channel: string;
   actor?: string;
   seq?: number;
   text: string;
+  attachments?: InputAttachmentDTO[];
+  spaceId?: string;
   align?: "right" | "full";
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -174,9 +186,14 @@ function CollapsibleUserBubble({
             </button>
           )}
         </div>
-        <div className={`text-[13px] leading-relaxed text-ink ${!expanded && isLong ? "line-clamp-5" : ""}`}>
-          <MarkdownText text={text} />
-        </div>
+        {attachments && attachments.length > 0 && (
+          <TurnAttachments attachments={attachments} spaceId={spaceId} />
+        )}
+        {text.trim() && (
+          <div className={`text-[13px] leading-relaxed text-ink ${!expanded && isLong ? "line-clamp-5" : ""}`}>
+            <MarkdownText text={text} />
+          </div>
+        )}
       </div>
     </div>
   );
@@ -237,6 +254,11 @@ export default function ThreadView({
   );
 
   const targetKey = mode === "main" ? `main:${spaceId}` : `thread:${threadId ?? ""}`;
+  const effectiveSpaceId = detail?.thread?.space_id || spaceId || "";
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const dragDepthRef = useRef(0);
+  const [dragActive, setDragActive] = useState(false);
+  const composerAttachments = useComposerAttachments(targetKey, effectiveSpaceId, onNotify);
 
   useEffect(() => {
     setShowRepoEditor(false);
@@ -491,11 +513,17 @@ export default function ThreadView({
 
   const handleSendTurn = async (interrupt = false) => {
     const text = prompt.trim();
-    if (!thread || busyAction || !text || readOnlyBanner) return;
+    const readyAtts = composerAttachments.readyAttachments;
+    if (composerAttachments.hasPending) {
+      onNotify("info", "附件仍在上传中，请稍候…");
+      return;
+    }
+    if (!thread || busyAction || (!text && readyAtts.length === 0) || readOnlyBanner) return;
     setBusyAction(true);
     try {
       const res = await api.sendThreadTurn(thread.id, {
-        prompt: text,
+        prompt: text || undefined,
+        attachments: readyAtts.length > 0 ? readyAtts : undefined,
         harness_instance_id: effectiveAgent.harnessId,
         model: effectiveAgent.model || undefined,
         reasoning_effort: effectiveAgent.effort || undefined,
@@ -507,6 +535,7 @@ export default function ThreadView({
         interrupt: interrupt || undefined,
       });
       setPrompt("");
+      composerAttachments.clearDraft(targetKey, true);
       if (res.queued) {
         onNotify(
           "info",
@@ -749,8 +778,57 @@ export default function ThreadView({
     });
   };
 
+  const handleDragEnter = (e: React.DragEvent) => {
+    if (!e.dataTransfer?.types.includes("Files") || readOnlyBanner) return;
+    e.preventDefault();
+    dragDepthRef.current += 1;
+    setDragActive(true);
+  };
+  const handleDragOver = (e: React.DragEvent) => {
+    if (!e.dataTransfer?.types.includes("Files") || readOnlyBanner) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+  };
+  const handleDragLeave = (e: React.DragEvent) => {
+    if (!e.dataTransfer?.types.includes("Files")) return;
+    e.preventDefault();
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) setDragActive(false);
+  };
+  const handleDrop = (e: React.DragEvent) => {
+    if (!e.dataTransfer?.files?.length || readOnlyBanner) return;
+    e.preventDefault();
+    dragDepthRef.current = 0;
+    setDragActive(false);
+    composerAttachments.addFiles(e.dataTransfer.files);
+  };
+  const handleComposerPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const files = e.clipboardData?.files;
+    if (files && files.length > 0) {
+      composerAttachments.addFiles(files);
+      if (!e.clipboardData.getData("text/plain")) {
+        e.preventDefault();
+      }
+    }
+  };
+  const canSendTurn =
+    !busyAction &&
+    !composerAttachments.hasPending &&
+    (Boolean(prompt.trim()) || composerAttachments.readyAttachments.length > 0);
+
   return (
-    <div className="@container relative flex h-full flex-col bg-surface dark:bg-canvas">
+    <div
+      className="@container relative flex h-full flex-col bg-surface dark:bg-canvas"
+      onDragEnter={handleDragEnter}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+    >
+      {dragActive && (
+        <div className="pointer-events-none absolute inset-3 z-40 flex items-center justify-center rounded-[14px] border-2 border-dashed border-accent bg-surface/85 text-[14px] font-medium text-accent backdrop-blur-[2px]">
+          松开即可添加到当前消息
+        </div>
+      )}
       {/* 52px Two-Tier Header Rail */}
       <header className="flex h-[52px] shrink-0 items-center justify-between gap-3 border-b border-line px-4 sm:px-5">
         <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -1142,6 +1220,8 @@ export default function ThreadView({
                           actor={item.turn.source_actor}
                           seq={item.turn.seq}
                           text={item.turn.user_text}
+                          attachments={item.turn.attachments}
+                          spaceId={effectiveSpaceId}
                         />
                         {item.failedRuns.length > 0 && (
                           <HandoffDivider
@@ -1281,7 +1361,12 @@ export default function ThreadView({
                           >
                             <span className="min-w-0 truncate">
                               <span className="mr-1.5 font-mono text-ink-3">{idx + 1}.</span>
-                              {it.prompt}
+                              {it.prompt || "（仅附件）"}
+                              {it.attachments && it.attachments.length > 0 && (
+                                <span className="ml-1.5 text-ink-3">
+                                  · {summarizeAttachmentBadge(it.attachments)}
+                                </span>
+                              )}
                             </span>
                             <button
                               type="button"
@@ -1324,24 +1409,52 @@ export default function ThreadView({
                   )}
 
                   <div className="px-3.5 pt-2.5 pb-1.5">
+                    <AttachmentTray
+                      items={composerAttachments.items}
+                      onRemove={composerAttachments.removeItem}
+                      onRetry={(id) => composerAttachments.retryItem(id)}
+                    />
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      multiple
+                      className="hidden"
+                      onChange={(e) => {
+                        if (e.target.files?.length) {
+                          composerAttachments.addFiles(e.target.files);
+                        }
+                        e.target.value = "";
+                      }}
+                    />
                     <textarea
                       rows={2}
                       value={prompt}
                       disabled={busyAction}
                       onChange={(e) => setPrompt(e.target.value)}
+                      onPaste={handleComposerPaste}
                       onKeyDown={(e) => {
                         if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !isImeComposing(e)) {
                           e.preventDefault();
                           void handleSendTurn();
                         }
                       }}
-                      placeholder="输入消息，自动按节点 + Harness + 目录续接原生会话… (⌘↵)"
+                      placeholder="输入消息，支持粘贴或拖拽图片与文件… (⌘↵)"
                       className="w-full resize-none bg-transparent text-[13px] leading-relaxed text-ink placeholder:text-ink-3 focus:outline-none"
                     />
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line/70 px-2.5 py-1.5">
                     <div className="flex flex-wrap items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={busyAction}
+                        onClick={() => fileInputRef.current?.click()}
+                        title="添加图片或文件"
+                        aria-label="添加图片或文件"
+                        className="ade-press inline-flex size-7 items-center justify-center rounded-full text-ink-3 hover:bg-hover hover:text-ink disabled:opacity-40"
+                      >
+                        <Paperclip className="size-3.5" />
+                      </button>
                       <AgentControlBar
                         nodes={nodes}
                         value={effectiveAgent}
@@ -1383,7 +1496,7 @@ export default function ThreadView({
                         <Button
                           variant="secondary"
                           size="xs"
-                          disabled={busyAction || !prompt.trim()}
+                          disabled={!canSendTurn}
                           onClick={() => void handleSendTurn(true)}
                           title="取消当前正在执行的轮次，并立即执行这条新消息"
                         >
@@ -1394,7 +1507,7 @@ export default function ThreadView({
                         variant="primary"
                         size="xs"
                         className="group"
-                        disabled={busyAction || !prompt.trim()}
+                        disabled={!canSendTurn}
                         onClick={() => void handleSendTurn(false)}
                       >
                         <ArrowUp className="size-3.5 transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] group-hover:-translate-y-0.5" />

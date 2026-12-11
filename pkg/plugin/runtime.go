@@ -153,33 +153,44 @@ func (r *Runtime) Run(ctx context.Context) error {
 // HandleMessage implements InboundSink: processes slash commands or dispatches an Agent turn.
 func (r *Runtime) HandleMessage(ctx context.Context, msg InboundMessage) error {
 	text := strings.TrimSpace(msg.Text)
-	if text == "" {
+	if text == "" && len(msg.Attachments) == 0 {
+		if notice := strings.TrimSpace(msg.UnsupportedNotice); notice != "" {
+			r.logger.Info("replying with unsupported inbound message notice", "channel", msg.Channel, "message_id", msg.MessageID, "notice", notice)
+			if err := r.plugin.SendText(ctx, msg.Target, notice); err != nil {
+				r.logger.Warn("send unsupported inbound notice failed", "err", err)
+			}
+		}
 		return nil
 	}
 
+	summary := text
+	if summary == "" {
+		summary = fmt.Sprintf("[%d 个附件]", len(msg.Attachments))
+	}
 	// Best-effort ingest into Hub Event Bus for unified audit and Reactor rules.
 	if err := r.hub.IngestEvent(ctx, IngestEventRequest{
 		Source:  "bridge." + r.plugin.Manifest().ID,
 		Kind:    "im.message.received",
-		Summary: truncateRunes(text, 240),
+		Summary: truncateRunes(summary, 240),
 		Payload: map[string]any{
-			"channel":     msg.Channel,
-			"chat_id":     msg.Target.ChatID,
-			"thread_id":   msg.Target.ThreadID,
-			"chat_type":   msg.Target.ChatType,
-			"message_id":  msg.MessageID,
-			"sender_id":   msg.SenderID,
-			"sender_name": msg.SenderName,
-			"mentioned":   msg.Mentioned,
+			"channel":          msg.Channel,
+			"chat_id":          msg.Target.ChatID,
+			"thread_id":        msg.Target.ThreadID,
+			"chat_type":        msg.Target.ChatType,
+			"message_id":       msg.MessageID,
+			"sender_id":        msg.SenderID,
+			"sender_name":      msg.SenderName,
+			"mentioned":        msg.Mentioned,
+			"attachment_count": len(msg.Attachments),
 		},
 	}); err != nil {
 		r.logger.Warn("ingest inbound message event failed", "err", err)
 	}
 
-	if strings.HasPrefix(text, "/") {
+	if len(msg.Attachments) == 0 && strings.HasPrefix(text, "/") {
 		return r.handleSlashCommand(ctx, msg, text)
 	}
-	return r.dispatchPromptTurn(ctx, msg.Target, text, strings.TrimSpace(msg.SenderName))
+	return r.dispatchPromptTurn(ctx, msg.Target, text, msg.Attachments, msg.Warnings, strings.TrimSpace(msg.SenderName))
 }
 
 // HandleAction implements InboundSink: routes interactive card button/form callbacks to Hub.
@@ -202,7 +213,7 @@ func (r *Runtime) HandleAction(ctx context.Context, cb ActionCallback) (ActionRe
 		go func() {
 			bgCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
-			if err := r.dispatchPromptTurn(bgCtx, target, prompt, cb.OperatorID); err != nil {
+			if err := r.dispatchPromptTurn(bgCtx, target, prompt, nil, nil, cb.OperatorID); err != nil {
 				r.logger.Warn("retry dispatch failed", "matter_id", cb.MatterID, "err", err)
 			}
 		}()
@@ -435,11 +446,64 @@ func (r *Runtime) handleSlashCommand(ctx context.Context, msg InboundMessage, te
 		return r.plugin.SendText(ctx, msg.Target, sb.String())
 
 	default:
-		return r.dispatchPromptTurn(ctx, msg.Target, text, strings.TrimSpace(msg.SenderName))
+		return r.dispatchPromptTurn(ctx, msg.Target, text, nil, nil, strings.TrimSpace(msg.SenderName))
 	}
 }
 
-func (r *Runtime) dispatchPromptTurn(ctx context.Context, target ReplyTarget, prompt, actor string) error {
+func (r *Runtime) uploadInboundAttachments(ctx context.Context, spaceID string, raw []RawInboundAttachment) ([]AttachmentRef, []string) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	uploaded := make([]AttachmentRef, 0, len(raw))
+	var warnings []string
+	for _, item := range raw {
+		if len(item.Data) == 0 {
+			continue
+		}
+		ref, err := r.hub.UploadAttachment(ctx, UploadAttachmentRequest{
+			SpaceID:      spaceID,
+			Name:         item.Name,
+			MediaType:    item.MediaType,
+			Origin:       "channel",
+			SourceKey:    item.SourceKey,
+			Data:         item.Data,
+			DurationMS:   item.DurationMS,
+			Transcribe:   item.Kind == "audio",
+			ProcessVideo: item.Kind == "video",
+		})
+		if err != nil {
+			r.logger.Warn("upload inbound attachment failed", "name", item.Name, "kind", item.Kind, "err", err)
+			warnings = append(warnings, fmt.Sprintf("%s 上传失败（%s）", fallbackStr(item.Name, "附件"), err.Error()))
+			continue
+		}
+		if item.Kind == "forward" {
+			ref.Kind = "forward"
+			ref.ForwardCount = item.ForwardCount
+			ref.ForwardPreview = slices.Clone(item.ForwardPreview)
+		}
+		if item.DurationMS > 0 && ref.DurationMS == 0 {
+			ref.DurationMS = item.DurationMS
+		}
+		if len(item.PosterData) > 0 && ref.PosterArtifactID == "" {
+			if posterRef, pErr := r.hub.UploadAttachment(ctx, UploadAttachmentRequest{
+				SpaceID:   spaceID,
+				Name:      fallbackStr(item.PosterName, "poster.jpg"),
+				MediaType: "image/jpeg",
+				Origin:    "channel",
+				SourceKey: item.SourceKey + ":poster",
+				Data:      item.PosterData,
+			}); pErr == nil {
+				ref.PosterArtifactID = posterRef.ArtifactID
+			} else {
+				r.logger.Warn("upload inbound poster failed", "name", item.Name, "err", pErr)
+			}
+		}
+		uploaded = append(uploaded, ref)
+	}
+	return uploaded, warnings
+}
+
+func (r *Runtime) dispatchPromptTurn(ctx context.Context, target ReplyTarget, prompt string, rawAttachments []RawInboundAttachment, warnings []string, actor string) error {
 	key := target.SessionKey()
 	route, err := r.hub.RouteInboundChannel(ctx, r.buildRouteRequest(target, actor))
 	if err != nil {
@@ -448,6 +512,24 @@ func (r *Runtime) dispatchPromptTurn(ctx context.Context, target ReplyTarget, pr
 		}
 		return fmt.Errorf("runtime.route_inbound: %w", err)
 	}
+
+	spaceID := fallbackStr(route.Thread.SpaceID, r.cfg.DefaultSpaceID)
+	uploaded, uploadWarnings := r.uploadInboundAttachments(ctx, spaceID, rawAttachments)
+	allWarnings := append(slices.Clone(warnings), uploadWarnings...)
+	if len(rawAttachments) > 0 && len(uploaded) == 0 && strings.TrimSpace(prompt) == "" {
+		msg := "附件上传失败：" + strings.Join(allWarnings, "；")
+		if sendErr := r.plugin.SendText(ctx, target, msg); sendErr != nil {
+			r.logger.Warn("send upload failure notice failed", "err", sendErr)
+		}
+		return fmt.Errorf("runtime.upload_attachments: all %d attachment(s) failed", len(rawAttachments))
+	}
+	if len(allWarnings) > 0 {
+		notice := "部分附件处理提示：" + strings.Join(allWarnings, "；")
+		if sendErr := r.plugin.SendText(ctx, target, notice); sendErr != nil {
+			r.logger.Warn("send attachment warning notice failed", "err", sendErr)
+		}
+	}
+
 	harness := fallbackStr(route.Binding.Prefs.Harness, r.cfg.DefaultHarness)
 	model := fallbackStr(route.Binding.Prefs.Model, r.cfg.DefaultModel)
 	showProcess := !r.cfg.HideProcess
@@ -457,6 +539,7 @@ func (r *Runtime) dispatchPromptTurn(ctx context.Context, target ReplyTarget, pr
 
 	sent, err := r.hub.SendThreadTurn(ctx, route.Thread.ID, SendThreadTurnRequest{
 		Prompt:            prompt,
+		Attachments:       uploaded,
 		HarnessInstanceID: harness,
 		Model:             model,
 		Workdir:           r.cfg.DefaultWorkdir,

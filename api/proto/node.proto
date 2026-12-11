@@ -182,6 +182,22 @@ message StartRunCommand {
   repeated RemoteRepoHint remote_repos = 24;
   string repo_access_mode = 25; // read_only | read_write
   string thread_id = 26;        // conversational Thread ID for reusing isolated worktrees across topic turns
+  repeated RunAttachmentSpec input_attachments = 27; // Space-scoped artifact references staged read-only under RunDir/attachments/
+}
+
+message RunAttachmentSpec {
+  string artifact_id = 1;
+  string kind = 2; // image | audio | video | file | forward
+  string name = 3;
+  string media_type = 4;
+  int64 size_bytes = 5;
+  string sha256 = 6;
+  string rel_name = 7;           // sanitized filename relative to RunDir/attachments/ (or frames/<name>)
+  int64 duration_ms = 8;
+  string transcript_status = 9;  // none | pending | ready | failed | unavailable
+  string transcript_text = 10;
+  bool is_derived_frame = 11;
+  string parent_artifact_id = 12;
 }
 
 message RepoMountSpec {

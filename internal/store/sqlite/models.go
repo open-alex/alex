@@ -233,6 +233,7 @@ type runRow struct {
 	LastAckedSeq          int64   `gorm:"column:last_acked_seq"`
 	TraceID               string  `gorm:"column:trace_id"`
 	Prompt                string  `gorm:"column:prompt"`
+	AttachmentsJSON       string  `gorm:"column:attachments_json"`
 	Summary               string  `gorm:"column:summary"`
 	ErrorCode             string  `gorm:"column:error_code"`
 	ErrorMessage          string  `gorm:"column:error_message"`
@@ -516,6 +517,7 @@ type turnRow struct {
 	SourceMessageID string `gorm:"column:source_message_id"`
 	Origin          string `gorm:"column:origin"`
 	UserText        string `gorm:"column:user_text"`
+	AttachmentsJSON string `gorm:"column:attachments_json"`
 	AssistantText   string `gorm:"column:assistant_text"`
 	ActiveRunID     string `gorm:"column:active_run_id"`
 	Status          string `gorm:"column:status"`
@@ -533,6 +535,7 @@ type frontDeskDisambiguationRow struct {
 	MainThreadID     string `gorm:"column:main_thread_id"`
 	TurnID           string `gorm:"column:turn_id"`
 	OriginalPrompt   string `gorm:"column:original_prompt"`
+	AttachmentsJSON  string `gorm:"column:attachments_json"`
 	OptionsJSON      string `gorm:"column:options_json"`
 	TraceJSON        string `gorm:"column:trace_json"`
 	Status           string `gorm:"column:status"`
@@ -590,6 +593,7 @@ type threadInboxRow struct {
 	SourceMessageID       string `gorm:"column:source_message_id"`
 	Origin                string `gorm:"column:origin"`
 	Prompt                string `gorm:"column:prompt"`
+	AttachmentsJSON       string `gorm:"column:attachments_json"`
 	HarnessInstanceID     string `gorm:"column:harness_instance_id"`
 	Model                 string `gorm:"column:model"`
 	ReasoningEffort       string `gorm:"column:reasoning_effort"`

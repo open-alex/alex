@@ -8,7 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
+	"net/textproto"
 	"net/url"
 	"strings"
 	"time"
@@ -32,6 +34,7 @@ type HubAPI interface {
 	UpdateChannelBindingPrefs(ctx context.Context, req UpdateChannelBindingPrefsRequest) (ChannelBindingInfo, error)
 	ListChannelBindings(ctx context.Context, channel string) ([]ChannelBindingInfo, error)
 	RecordChannelMessageRef(ctx context.Context, req RecordChannelMessageRefRequest) error
+	UploadAttachment(ctx context.Context, req UploadAttachmentRequest) (AttachmentRef, error)
 	SendThreadTurn(ctx context.Context, threadID string, req SendThreadTurnRequest) (SendThreadTurnResponse, error)
 	PromoteThreadToMatter(ctx context.Context, threadID string, req PromoteThreadRequest) (PromoteThreadResponse, error)
 	CancelRun(ctx context.Context, runID string) error
@@ -160,19 +163,64 @@ type RecordChannelMessageRefRequest struct {
 	TurnID            string `json:"turn_id,omitempty"`
 }
 
+// TranscriptMetaRef mirrors TranscriptMeta on InputAttachmentDTO.
+type TranscriptMetaRef struct {
+	Status     string `json:"status"`
+	Text       string `json:"text,omitempty"`
+	Language   string `json:"language,omitempty"`
+	DurationMS int64  `json:"duration_ms,omitempty"`
+	Model      string `json:"model,omitempty"`
+	Error      string `json:"error,omitempty"`
+}
+
+// AttachmentRef mirrors InputAttachmentDTO returned by POST /api/v1/attachments and passed into
+// SendThreadTurnRequest without importing internal packages from pkg/plugin.
+type AttachmentRef struct {
+	ArtifactID       string             `json:"artifact_id"`
+	Kind             string             `json:"kind"`
+	Name             string             `json:"name"`
+	MediaType        string             `json:"media_type"`
+	SizeBytes        int64              `json:"size_bytes"`
+	SHA256           string             `json:"sha256"`
+	Width            int                `json:"width,omitempty"`
+	Height           int                `json:"height,omitempty"`
+	DurationMS       int64              `json:"duration_ms,omitempty"`
+	PosterArtifactID string             `json:"poster_artifact_id,omitempty"`
+	FrameArtifactIDs []string           `json:"frame_artifact_ids,omitempty"`
+	Transcript       *TranscriptMetaRef `json:"transcript,omitempty"`
+	SourceKey        string             `json:"source_key,omitempty"`
+	Origin           string             `json:"origin,omitempty"`
+	ForwardCount     int                `json:"forward_count,omitempty"`
+	ForwardPreview   []string           `json:"forward_preview,omitempty"`
+}
+
+// UploadAttachmentRequest streams raw inbound attachment bytes to POST /api/v1/attachments.
+type UploadAttachmentRequest struct {
+	SpaceID      string
+	Name         string
+	MediaType    string
+	Origin       string
+	SourceKey    string
+	Data         []byte
+	DurationMS   int64
+	Transcribe   bool
+	ProcessVideo bool
+}
+
 // SendThreadTurnRequest mirrors POST /api/v1/threads/{id}/turns.
 type SendThreadTurnRequest struct {
-	Prompt            string `json:"prompt"`
-	HarnessInstanceID string `json:"harness_instance_id,omitempty"`
-	Model             string `json:"model,omitempty"`
-	ReasoningEffort   string `json:"reasoning_effort,omitempty"`
-	Workdir           string `json:"workdir,omitempty"`
-	ReadOnly          bool   `json:"readonly,omitempty"`
-	SourceChannel     string `json:"source_channel,omitempty"`
-	SourceActor       string `json:"source_actor,omitempty"`
-	SourceMessageID   string `json:"source_message_id,omitempty"`
-	Origin            string `json:"origin,omitempty"`
-	Interrupt         bool   `json:"interrupt,omitempty"`
+	Prompt            string          `json:"prompt"`
+	Attachments       []AttachmentRef `json:"attachments,omitempty"`
+	HarnessInstanceID string          `json:"harness_instance_id,omitempty"`
+	Model             string          `json:"model,omitempty"`
+	ReasoningEffort   string          `json:"reasoning_effort,omitempty"`
+	Workdir           string          `json:"workdir,omitempty"`
+	ReadOnly          bool            `json:"readonly,omitempty"`
+	SourceChannel     string          `json:"source_channel,omitempty"`
+	SourceActor       string          `json:"source_actor,omitempty"`
+	SourceMessageID   string          `json:"source_message_id,omitempty"`
+	Origin            string          `json:"origin,omitempty"`
+	Interrupt         bool            `json:"interrupt,omitempty"`
 }
 
 // SendThreadTurnResponse captures the created Turn/Run or queued per-thread inbox status.
@@ -488,6 +536,98 @@ func (c *HubClient) applyAuth(req *http.Request) {
 	if c.token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.token)
 	}
+}
+
+// UploadAttachment uploads one inbound media payload via multipart POST /api/v1/attachments.
+func (c *HubClient) UploadAttachment(ctx context.Context, in UploadAttachmentRequest) (out AttachmentRef, retErr error) {
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	writeField := func(k, v string) error {
+		if strings.TrimSpace(v) == "" {
+			return nil
+		}
+		return mw.WriteField(k, v)
+	}
+	if err := writeField("space_id", in.SpaceID); err != nil {
+		return out, fmt.Errorf("hub.upload_attachment.field(space_id): %w", err)
+	}
+	name := strings.TrimSpace(in.Name)
+	if name == "" {
+		name = "attachment.bin"
+	}
+	if err := writeField("name", name); err != nil {
+		return out, fmt.Errorf("hub.upload_attachment.field(name): %w", err)
+	}
+	if err := writeField("media_type", in.MediaType); err != nil {
+		return out, fmt.Errorf("hub.upload_attachment.field(media_type): %w", err)
+	}
+	if err := writeField("origin", in.Origin); err != nil {
+		return out, fmt.Errorf("hub.upload_attachment.field(origin): %w", err)
+	}
+	if err := writeField("source_key", in.SourceKey); err != nil {
+		return out, fmt.Errorf("hub.upload_attachment.field(source_key): %w", err)
+	}
+	if in.DurationMS > 0 {
+		if err := writeField("duration_ms", fmt.Sprintf("%d", in.DurationMS)); err != nil {
+			return out, fmt.Errorf("hub.upload_attachment.field(duration_ms): %w", err)
+		}
+	}
+	partHeader := make(textproto.MIMEHeader)
+	safeName := strings.NewReplacer(`"`, "", "\r", "", "\n", "").Replace(name)
+	partHeader.Set("Content-Disposition", fmt.Sprintf(`form-data; name="file"; filename="%s"`, safeName))
+	ct := strings.TrimSpace(in.MediaType)
+	if ct == "" {
+		ct = "application/octet-stream"
+	}
+	partHeader.Set("Content-Type", ct)
+	part, err := mw.CreatePart(partHeader)
+	if err != nil {
+		return out, fmt.Errorf("hub.upload_attachment.part: %w", err)
+	}
+	if _, err := part.Write(in.Data); err != nil {
+		return out, fmt.Errorf("hub.upload_attachment.write: %w", err)
+	}
+	if err := mw.Close(); err != nil {
+		return out, fmt.Errorf("hub.upload_attachment.close_writer: %w", err)
+	}
+
+	endpoint := c.baseURL + "/api/v1/attachments"
+	q := url.Values{}
+	if in.Transcribe {
+		q.Set("transcribe", "1")
+	}
+	if in.ProcessVideo {
+		q.Set("process", "1")
+	}
+	if encoded := q.Encode(); encoded != "" {
+		endpoint += "?" + encoded
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, &body)
+	if err != nil {
+		return out, err
+	}
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	c.applyAuth(req)
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return out, fmt.Errorf("hub.upload_attachment.request: %w", err)
+	}
+	defer func() {
+		if closeErr := resp.Body.Close(); closeErr != nil && retErr == nil {
+			retErr = fmt.Errorf("hub.upload_attachment.close: %w", closeErr)
+		}
+	}()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxHubResponseBytes))
+	if err != nil {
+		return out, fmt.Errorf("hub.upload_attachment.read: %w", err)
+	}
+	if resp.StatusCode >= 300 {
+		return out, fmt.Errorf("hub.upload_attachment failed (%d): %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return out, fmt.Errorf("hub.upload_attachment.unmarshal: %w", err)
+	}
+	return out, nil
 }
 
 func extractLastAssistantTextFromTranscript(raw string) string {

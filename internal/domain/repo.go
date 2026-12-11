@@ -84,11 +84,16 @@ type RepositoryRepo interface {
 	MarkRepoBindingsFailedForNode(ctx context.Context, scope AuthScope, nodeID, reason string, updatedAt time.Time) (int64, error)
 }
 
-// ArtifactRepo persists metadata records for Hub-mediated cross-node artifact transfers.
+// ArtifactRepo persists metadata records and ownership links for Hub-mediated artifact blobs.
 type ArtifactRepo interface {
 	CreateArtifact(ctx context.Context, scope AuthScope, a Artifact) error
 	GetArtifact(ctx context.Context, scope AuthScope, id string) (Artifact, error)
 	ListArtifactsByMatter(ctx context.Context, scope AuthScope, matterID string, limit int) ([]Artifact, error)
+	AddArtifactRefs(ctx context.Context, scope AuthScope, ownerKind, ownerID string, artifactIDs []string, createdAt time.Time) error
+	HasArtifactRef(ctx context.Context, scope AuthScope, ownerKind, ownerID, artifactID string) (bool, error)
+	ClearArtifactExpiry(ctx context.Context, scope AuthScope, artifactIDs []string) error
+	ListExpiredUnreferencedArtifacts(ctx context.Context, now time.Time, limit int) ([]Artifact, error)
+	DeleteArtifact(ctx context.Context, scope AuthScope, id string) error
 }
 
 // MatterFilter restricts Matter listings.

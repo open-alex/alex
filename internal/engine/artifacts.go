@@ -44,6 +44,13 @@ type PutArtifactInput struct {
 // and persists its Space-scoped metadata row. Per M2.9 decision #5, same-space cross-node artifact transfer
 // stays direct pass-through with audit logging even when space.lock_node_boundary = true.
 func (s *Service) PutArtifact(ctx context.Context, scope domain.AuthScope, in PutArtifactInput) (domain.Artifact, error) {
+	return s.putArtifactBounded(ctx, scope, in, domain.MaxArtifactBytes)
+}
+
+func (s *Service) putArtifactBounded(ctx context.Context, scope domain.AuthScope, in PutArtifactInput, maxBytes int64) (domain.Artifact, error) {
+	if maxBytes <= 0 {
+		maxBytes = domain.MaxArtifactBytes
+	}
 	if s.artifactStore == nil {
 		return domain.Artifact{}, fmt.Errorf("artifact store is not configured")
 	}
@@ -96,10 +103,10 @@ func (s *Service) PutArtifact(ctx context.Context, scope domain.AuthScope, in Pu
 
 	now := s.now()
 	id := domain.NewID()
-	relPath, shaHex, size, err := s.artifactStore.WriteArtifact(id, now, in.Body, domain.MaxArtifactBytes)
+	relPath, shaHex, size, err := s.artifactStore.WriteArtifact(id, now, in.Body, maxBytes)
 	if err != nil {
 		if errors.Is(err, fsroot.ErrPayloadTooLarge) {
-			return domain.Artifact{}, fmt.Errorf("%w: artifact exceeds maximum size of %d bytes", domain.ErrInvalidInput, domain.MaxArtifactBytes)
+			return domain.Artifact{}, fmt.Errorf("%w: artifact exceeds maximum size of %d bytes", domain.ErrInvalidInput, maxBytes)
 		}
 		return domain.Artifact{}, fmt.Errorf("artifact.write: %w", err)
 	}

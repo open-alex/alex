@@ -30,32 +30,33 @@ const (
 
 // DispatchStartRunPayload is the JSON body stored in OutboxTopicNodeStartRun.
 type DispatchStartRunPayload struct {
-	TenantID              string                   `json:"tenant_id"`
-	UserID                string                   `json:"user_id"`
-	MatterID              string                   `json:"matter_id,omitempty"`
-	StepID                string                   `json:"step_id,omitempty"`
-	ThreadID              string                   `json:"thread_id,omitempty"`
-	TurnID                string                   `json:"turn_id,omitempty"`
-	RunID                 string                   `json:"run_id"`
-	NodeID                string                   `json:"node_id"`
-	HarnessInstanceID     string                   `json:"harness_instance_id"`
-	Model                 string                   `json:"model,omitempty"`
-	ReasoningEffort       string                   `json:"reasoning_effort,omitempty"`
-	Prompt                string                   `json:"prompt"`
-	ContextPackJSON       []byte                   `json:"context_pack_json,omitempty"`
-	Workdir               string                   `json:"workdir,omitempty"`
-	RepoDir               string                   `json:"repo_dir,omitempty"`
-	SpaceSlug             string                   `json:"space_slug,omitempty"`
-	ProjectSlug           string                   `json:"project_slug,omitempty"`
-	RepoMounts            []domain.MountedRepoSpec `json:"repo_mounts,omitempty"`
-	RemoteRepos           []domain.RemoteRepoHint  `json:"remote_repos,omitempty"`
-	RepoAccessMode        domain.RepoAccessMode    `json:"repo_access_mode,omitempty"`
-	BaseRef               string                   `json:"base_ref,omitempty"`
-	ParkedSessionID       string                   `json:"parked_session_id,omitempty"`
-	ReadOnly              bool                     `json:"readonly,omitempty"`
-	Visibility            domain.Visibility        `json:"visibility,omitempty"`
-	StaticContextMarkdown string                   `json:"static_context_markdown,omitempty"`
-	Traceparent           string                   `json:"traceparent,omitempty"`
+	TenantID              string                     `json:"tenant_id"`
+	UserID                string                     `json:"user_id"`
+	MatterID              string                     `json:"matter_id,omitempty"`
+	StepID                string                     `json:"step_id,omitempty"`
+	ThreadID              string                     `json:"thread_id,omitempty"`
+	TurnID                string                     `json:"turn_id,omitempty"`
+	RunID                 string                     `json:"run_id"`
+	NodeID                string                     `json:"node_id"`
+	HarnessInstanceID     string                     `json:"harness_instance_id"`
+	Model                 string                     `json:"model,omitempty"`
+	ReasoningEffort       string                     `json:"reasoning_effort,omitempty"`
+	Prompt                string                     `json:"prompt"`
+	ContextPackJSON       []byte                     `json:"context_pack_json,omitempty"`
+	Workdir               string                     `json:"workdir,omitempty"`
+	RepoDir               string                     `json:"repo_dir,omitempty"`
+	SpaceSlug             string                     `json:"space_slug,omitempty"`
+	ProjectSlug           string                     `json:"project_slug,omitempty"`
+	RepoMounts            []domain.MountedRepoSpec   `json:"repo_mounts,omitempty"`
+	RemoteRepos           []domain.RemoteRepoHint    `json:"remote_repos,omitempty"`
+	RepoAccessMode        domain.RepoAccessMode      `json:"repo_access_mode,omitempty"`
+	BaseRef               string                     `json:"base_ref,omitempty"`
+	ParkedSessionID       string                     `json:"parked_session_id,omitempty"`
+	ReadOnly              bool                       `json:"readonly,omitempty"`
+	Visibility            domain.Visibility          `json:"visibility,omitempty"`
+	StaticContextMarkdown string                     `json:"static_context_markdown,omitempty"`
+	InputAttachments      []domain.RunAttachmentSpec `json:"input_attachments,omitempty"`
+	Traceparent           string                     `json:"traceparent,omitempty"`
 }
 
 // RebaseOutcome carries the result of a Node-side deterministic AutoRebase.
@@ -158,8 +159,9 @@ type Service struct {
 	secretStore   domain.SecretStore
 	artifactStore ArtifactBlobStore
 
-	triageMu         sync.RWMutex // guards triageCfg, triageClassifier, triageGenerator
+	triageMu         sync.RWMutex // guards triageCfg, mediaCfg, triageClassifier, triageGenerator
 	triageCfg        domain.TriageConfig
+	mediaCfg         domain.MediaConfig
 	triageClassifier TopicClassifier
 	triageGenerator  TriageTextGenerator
 
@@ -294,6 +296,13 @@ func (s *Service) Close() {
 // SetHTMLPublisher binds the built-in HTML renderer used when Design Mode gates select publish_html.
 func (s *Service) SetHTMLPublisher(fn HTMLPublishFunc) {
 	s.publishHTML = fn
+}
+
+// SetClock overrides the service clock (primarily for deterministic TTL tests).
+func (s *Service) SetClock(fn func() time.Time) {
+	if fn != nil {
+		s.now = fn
+	}
 }
 
 // SetBrainStore attaches the Brain Markdown store so AgentProfiles can load/save soul.md and MEMORY.md.

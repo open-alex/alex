@@ -230,6 +230,47 @@ func (r *HubRoot) ReadArtifact(relPath string, maxBytes int64) ([]byte, error) {
 	return data, nil
 }
 
+// OpenArtifact opens a stored artifact blob read-only inside the Hub os.Root boundary for streaming
+// delivery (supporting HTTP Range requests without buffering large media payloads into RAM).
+func (r *HubRoot) OpenArtifact(relPath string) (*os.File, os.FileInfo, error) {
+	cleanSlash, err := validateArtifactRelPath(relPath)
+	if err != nil {
+		return nil, nil, err
+	}
+	f, err := r.Root.Open(filepath.FromSlash(cleanSlash))
+	if err != nil {
+		return nil, nil, fmt.Errorf("fsroot.open_artifact: %w", err)
+	}
+	info, err := f.Stat()
+	if err != nil {
+		return nil, nil, fmt.Errorf("fsroot.open_artifact.stat: %w", errors.Join(err, f.Close()))
+	}
+	return f, info, nil
+}
+
+// RemoveArtifact removes a stored artifact blob under blobs/artifacts/ (ignoring os.ErrNotExist).
+func (r *HubRoot) RemoveArtifact(relPath string) error {
+	cleanSlash, err := validateArtifactRelPath(relPath)
+	if err != nil {
+		return err
+	}
+	if rmErr := r.Root.Remove(filepath.FromSlash(cleanSlash)); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+		return fmt.Errorf("fsroot.remove_artifact: %w", rmErr)
+	}
+	return nil
+}
+
+func validateArtifactRelPath(relPath string) (string, error) {
+	if relPath == "" || strings.HasPrefix(relPath, "/") || strings.Contains(relPath, `\`) {
+		return "", fmt.Errorf("fsroot.artifact_path: invalid relative path %q", relPath)
+	}
+	cleanSlash := path.Clean(relPath)
+	if !strings.HasPrefix(cleanSlash, "blobs/artifacts/") || cleanSlash == "blobs/artifacts" {
+		return "", fmt.Errorf("fsroot.artifact_path: path outside blobs/artifacts: %q", relPath)
+	}
+	return cleanSlash, nil
+}
+
 // Close releases the os.Root handle and any acquired instance lock.
 func (r *HubRoot) Close() error {
 	var errs []error

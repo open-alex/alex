@@ -106,11 +106,20 @@ func (d *CodexDriver) Start(ctx context.Context, spec RunSpec) (Handle, error) {
 		args = append(args, "-c", "developer_instructions="+encodeTOMLBasicString(l0))
 	}
 afterCodexL0:
+	promptText := AppendAttachmentManifest(spec.Prompt, spec.Attachments, len(spec.Attachments) > 0)
+	imgPaths := stagedImagePaths(spec.Attachments)
 	args = append(args, d.profile.Args...)
 	if spec.ParkedSessionID != "" {
-		args = append(args, "resume", spec.ParkedSessionID, spec.Prompt)
+		args = append(args, "resume")
+		for _, img := range imgPaths {
+			args = append(args, "-i", img)
+		}
+		args = append(args, spec.ParkedSessionID, promptText)
 	} else {
-		args = append(args, spec.Prompt)
+		for _, img := range imgPaths {
+			args = append(args, "-i", img)
+		}
+		args = append(args, promptText)
 	}
 
 	runCtx, cancel := context.WithCancel(ctx)

@@ -1780,6 +1780,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/attachments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["uploadAttachment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/runs/{run_id}/artifacts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getRunArtifact"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2485,6 +2517,37 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
         };
+        TranscriptMetaDTO: {
+            /** @enum {string} */
+            status: "none" | "pending" | "ready" | "failed" | "unavailable";
+            text?: string;
+            language?: string;
+            /** Format: int64 */
+            duration_ms?: number;
+            model?: string;
+            error?: string;
+        };
+        InputAttachmentDTO: {
+            artifact_id: string;
+            /** @enum {string} */
+            kind: "image" | "audio" | "video" | "file" | "forward";
+            name: string;
+            media_type: string;
+            /** Format: int64 */
+            size_bytes: number;
+            sha256: string;
+            width?: number;
+            height?: number;
+            /** Format: int64 */
+            duration_ms?: number;
+            poster_artifact_id?: string;
+            frame_artifact_ids?: string[];
+            transcript?: components["schemas"]["TranscriptMetaDTO"];
+            source_key?: string;
+            origin?: string;
+            forward_count?: number;
+            forward_preview?: string[];
+        };
         TurnDTO: {
             id: string;
             thread_id: string;
@@ -2495,6 +2558,7 @@ export interface components {
             source_message_id?: string;
             origin: string;
             user_text: string;
+            attachments?: components["schemas"]["InputAttachmentDTO"][];
             assistant_text: string;
             active_run_id?: string;
             /** @enum {string} */
@@ -2515,6 +2579,7 @@ export interface components {
             source_message_id?: string;
             origin: string;
             prompt: string;
+            attachments?: components["schemas"]["InputAttachmentDTO"][];
             harness_instance_id?: string;
             model?: string;
             reasoning_effort?: string;
@@ -2572,7 +2637,8 @@ export interface components {
             state?: "open" | "archived";
         };
         SendThreadTurnRequest: {
-            prompt: string;
+            prompt?: string;
+            attachments?: components["schemas"]["InputAttachmentDTO"][];
             harness_instance_id?: string;
             model?: string;
             reasoning_effort?: string;
@@ -6628,6 +6694,7 @@ export interface operations {
             query?: {
                 space_id?: string;
                 meta?: boolean;
+                inline?: boolean;
             };
             header?: never;
             path: {
@@ -6644,6 +6711,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ArtifactDTO"];
+                    "application/octet-stream": string;
+                };
+            };
+        };
+    };
+    uploadAttachment: {
+        parameters: {
+            query?: {
+                space_id?: string;
+                name?: string;
+                origin?: string;
+                source_key?: string;
+                duration_ms?: number;
+                transcribe?: boolean;
+                process?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file?: string;
+                    space_id?: string;
+                    name?: string;
+                    media_type?: string;
+                    origin?: string;
+                    source_key?: string;
+                };
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Uploaded draft inbound attachment metadata */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InputAttachmentDTO"];
+                };
+            };
+        };
+    };
+    getRunArtifact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Raw artifact blob strictly scoped to the requesting run token */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
                     "application/octet-stream": string;
                 };
             };

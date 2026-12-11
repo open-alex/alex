@@ -228,7 +228,8 @@ func (s *Server) handleSendThreadTurn(w http.ResponseWriter, r *http.Request, sc
 		turnRepoAccess = domain.RepoAccessMode(*req.RepoAccessMode)
 	}
 	res, err := s.engine.SendThreadTurn(r.Context(), scope, r.PathValue("id"), engine.SendThreadTurnInput{
-		Prompt:            req.Prompt,
+		Prompt:            optStr(req.Prompt),
+		Attachments:       fromOpenAPIAttachments(req.Attachments),
 		HarnessInstanceID: optStr(req.HarnessInstanceId),
 		Model:             optStr(req.Model),
 		ReasoningEffort:   optStr(req.ReasoningEffort),
@@ -590,6 +591,9 @@ func toTurnDTO(t domain.Turn) openapi.TurnDTO {
 		v := t.TriageMetaJSON
 		dto.TriageMeta = &v
 	}
+	if atts := toOpenAPIAttachments(t.Attachments); len(atts) > 0 {
+		dto.Attachments = &atts
+	}
 	return dto
 }
 
@@ -628,7 +632,144 @@ func toThreadInboxItemDTO(it domain.ThreadInboxItem) openapi.ThreadInboxItemDTO 
 		v := it.ConsumedTurnID
 		dto.ConsumedTurnId = &v
 	}
+	if atts := toOpenAPIAttachments(it.Attachments); len(atts) > 0 {
+		dto.Attachments = &atts
+	}
 	return dto
+}
+
+func fromOpenAPIAttachments(in *[]openapi.InputAttachmentDTO) []domain.InputAttachment {
+	if in == nil || len(*in) == 0 {
+		return nil
+	}
+	out := make([]domain.InputAttachment, 0, len(*in))
+	for _, item := range *in {
+		att := domain.InputAttachment{
+			ArtifactID:       strings.TrimSpace(item.ArtifactId),
+			Kind:             domain.AttachmentKind(strings.TrimSpace(string(item.Kind))),
+			Name:             item.Name,
+			MediaType:        item.MediaType,
+			SizeBytes:        item.SizeBytes,
+			SHA256:           item.Sha256,
+			PosterArtifactID: optStr(item.PosterArtifactId),
+			SourceKey:        optStr(item.SourceKey),
+			Origin:           optStr(item.Origin),
+		}
+		if item.Width != nil {
+			att.Width = *item.Width
+		}
+		if item.Height != nil {
+			att.Height = *item.Height
+		}
+		if item.DurationMs != nil {
+			att.DurationMS = *item.DurationMs
+		}
+		if item.ForwardCount != nil {
+			att.ForwardCount = *item.ForwardCount
+		}
+		if item.ForwardPreview != nil && len(*item.ForwardPreview) > 0 {
+			att.ForwardPreview = append([]string(nil), (*item.ForwardPreview)...)
+		}
+		if item.FrameArtifactIds != nil && len(*item.FrameArtifactIds) > 0 {
+			att.FrameArtifactIDs = append([]string(nil), (*item.FrameArtifactIds)...)
+		}
+		if item.Transcript != nil {
+			tr := &domain.TranscriptMeta{
+				Status:   string(item.Transcript.Status),
+				Text:     optStr(item.Transcript.Text),
+				Language: optStr(item.Transcript.Language),
+				Model:    optStr(item.Transcript.Model),
+				Error:    optStr(item.Transcript.Error),
+			}
+			if item.Transcript.DurationMs != nil {
+				tr.DurationMS = *item.Transcript.DurationMs
+			}
+			att.Transcript = tr
+		}
+		out = append(out, att)
+	}
+	return out
+}
+
+func toOpenAPIAttachments(in []domain.InputAttachment) []openapi.InputAttachmentDTO {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]openapi.InputAttachmentDTO, 0, len(in))
+	for _, item := range in {
+		dto := openapi.InputAttachmentDTO{
+			ArtifactId: item.ArtifactID,
+			Kind:       openapi.InputAttachmentDTOKind(item.Kind),
+			Name:       item.Name,
+			MediaType:  item.MediaType,
+			SizeBytes:  item.SizeBytes,
+			Sha256:     item.SHA256,
+		}
+		if item.Width > 0 {
+			v := item.Width
+			dto.Width = &v
+		}
+		if item.Height > 0 {
+			v := item.Height
+			dto.Height = &v
+		}
+		if item.DurationMS > 0 {
+			v := item.DurationMS
+			dto.DurationMs = &v
+		}
+		if item.PosterArtifactID != "" {
+			v := item.PosterArtifactID
+			dto.PosterArtifactId = &v
+		}
+		if len(item.FrameArtifactIDs) > 0 {
+			cp := append([]string(nil), item.FrameArtifactIDs...)
+			dto.FrameArtifactIds = &cp
+		}
+		if item.SourceKey != "" {
+			v := item.SourceKey
+			dto.SourceKey = &v
+		}
+		if item.Origin != "" {
+			v := item.Origin
+			dto.Origin = &v
+		}
+		if item.ForwardCount > 0 {
+			v := item.ForwardCount
+			dto.ForwardCount = &v
+		}
+		if len(item.ForwardPreview) > 0 {
+			cp := append([]string(nil), item.ForwardPreview...)
+			dto.ForwardPreview = &cp
+		}
+		if item.Transcript != nil {
+			tr := &openapi.TranscriptMetaDTO{
+				Status: openapi.TranscriptMetaDTOStatus(item.Transcript.Status),
+			}
+			if item.Transcript.Text != "" {
+				v := item.Transcript.Text
+				tr.Text = &v
+			}
+			if item.Transcript.Language != "" {
+				v := item.Transcript.Language
+				tr.Language = &v
+			}
+			if item.Transcript.DurationMS > 0 {
+				v := item.Transcript.DurationMS
+				tr.DurationMs = &v
+			}
+			if item.Transcript.Model != "" {
+				v := item.Transcript.Model
+				tr.Model = &v
+			}
+			if item.Transcript.Error != "" {
+				v := item.Transcript.Error
+				tr.Error = &v
+			}
+			dto.Transcript = tr
+		}
+		out = append(out, dto)
+	}
+	return out
 }
 
 func toChannelBindingDTO(b domain.ChannelBinding) openapi.ChannelBindingDTO {

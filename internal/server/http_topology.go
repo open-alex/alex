@@ -567,20 +567,50 @@ func (s *Server) handleCreateArtifact(w http.ResponseWriter, r *http.Request, sc
 
 func (s *Server) handleGetArtifact(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
 	callerSpace := strings.TrimSpace(r.URL.Query().Get("space_id"))
-	art, data, err := s.engine.GetArtifact(r.Context(), scope, r.PathValue("id"), callerSpace, "")
+	id := r.PathValue("id")
+	if r.URL.Query().Get("meta") == "true" || r.URL.Query().Get("meta") == "1" {
+		art, _, err := s.engine.GetArtifact(r.Context(), scope, id, callerSpace, "")
+		if err != nil {
+			writeTopologyErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, toArtifactDTO(art))
+		return
+	}
+	wantInline := r.URL.Query().Get("inline") == "1" || strings.EqualFold(r.URL.Query().Get("inline"), "true")
+	if art, f, info, err := s.engine.OpenArtifactStream(r.Context(), scope, id, callerSpace); err == nil {
+		defer func() { _ = f.Close() }() //nolint:errcheck // close streamed artifact file
+		safeName := strings.NewReplacer(`"`, "", "\r", "", "\n", "").Replace(art.Name)
+		disposition := `attachment; filename="` + safeName + `"`
+		if wantInline && domain.IsSafeInlineMediaType(art.MediaType) {
+			disposition = `inline; filename="` + safeName + `"`
+		}
+		w.Header().Set("Content-Type", art.MediaType)
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Security-Policy", inlineMediaCSP)
+		w.Header().Set("Cache-Control", "private, max-age=3600")
+		w.Header().Set("X-Artifact-SHA256", art.SHA256)
+		w.Header().Set("Content-Disposition", disposition)
+		w.Header().Set("Content-Length", strconv.FormatInt(info.Size(), 10))
+		http.ServeContent(w, r, safeName, art.CreatedAt, f)
+		return
+	}
+	art, data, err := s.engine.GetArtifact(r.Context(), scope, id, callerSpace, "")
 	if err != nil {
 		writeTopologyErr(w, err)
 		return
 	}
-	if r.URL.Query().Get("meta") == "true" || r.URL.Query().Get("meta") == "1" {
-		writeJSON(w, http.StatusOK, toArtifactDTO(art))
-		return
-	}
 	safeName := strings.NewReplacer(`"`, "", "\r", "", "\n", "").Replace(art.Name)
+	disposition := `attachment; filename="` + safeName + `"`
+	if wantInline && domain.IsSafeInlineMediaType(art.MediaType) {
+		disposition = `inline; filename="` + safeName + `"`
+	}
 	w.Header().Set("Content-Type", art.MediaType)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", inlineMediaCSP)
+	w.Header().Set("Cache-Control", "private, max-age=3600")
 	w.Header().Set("X-Artifact-SHA256", art.SHA256)
-	w.Header().Set("Content-Disposition", `attachment; filename="`+safeName+`"`)
+	w.Header().Set("Content-Disposition", disposition)
 	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
 	w.WriteHeader(http.StatusOK)
 	if _, wErr := w.Write(data); wErr != nil {

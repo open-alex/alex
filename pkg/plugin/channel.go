@@ -113,17 +113,35 @@ func (t ReplyTarget) SessionKey() string {
 	return t.ChatID
 }
 
+// RawInboundAttachment holds downloaded media bytes produced by a ChannelPlugin before the
+// Bridge Runtime streams them into Hub Artifact storage for the routed Thread's Space.
+type RawInboundAttachment struct {
+	Kind           string   `json:"kind,omitempty"` // optional hint: image | audio | video | file | forward
+	Name           string   `json:"name"`
+	MediaType      string   `json:"media_type,omitempty"`
+	Data           []byte   `json:"-"`
+	DurationMS     int64    `json:"duration_ms,omitempty"`
+	SourceKey      string   `json:"source_key,omitempty"`
+	PosterName     string   `json:"poster_name,omitempty"`
+	PosterData     []byte   `json:"-"`
+	ForwardCount   int      `json:"forward_count,omitempty"`
+	ForwardPreview []string `json:"forward_preview,omitempty"`
+}
+
 // InboundMessage is a normalized human message received from any channel plugin.
 type InboundMessage struct {
-	Channel    string         `json:"channel"`
-	MessageID  string         `json:"message_id"`
-	Target     ReplyTarget    `json:"target"`
-	SenderID   string         `json:"sender_id"`
-	SenderName string         `json:"sender_name,omitempty"`
-	Text       string         `json:"text"`
-	Mentioned  bool           `json:"mentioned"`
-	OccurredAt time.Time      `json:"occurred_at"`
-	Metadata   map[string]any `json:"metadata,omitempty"`
+	Channel           string                 `json:"channel"`
+	MessageID         string                 `json:"message_id"`
+	Target            ReplyTarget            `json:"target"`
+	SenderID          string                 `json:"sender_id"`
+	SenderName        string                 `json:"sender_name,omitempty"`
+	Text              string                 `json:"text"`
+	Attachments       []RawInboundAttachment `json:"attachments,omitempty"`
+	UnsupportedNotice string                 `json:"unsupported_notice,omitempty"`
+	Warnings          []string               `json:"warnings,omitempty"`
+	Mentioned         bool                   `json:"mentioned"`
+	OccurredAt        time.Time              `json:"occurred_at"`
+	Metadata          map[string]any         `json:"metadata,omitempty"`
 }
 
 // ActionCallback is a normalized interactive button/form callback from a channel card.

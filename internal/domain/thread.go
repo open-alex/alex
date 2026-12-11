@@ -59,6 +59,7 @@ type ThreadInboxItem struct {
 	SourceMessageID   string
 	Origin            string
 	Prompt            string
+	Attachments       []InputAttachment
 	HarnessInstanceID string
 	Model             string
 	ReasoningEffort   string
@@ -109,6 +110,7 @@ type Turn struct {
 	SourceMessageID string
 	Origin          string // "web" | "channel" | "api" | "system"
 	UserText        string
+	Attachments     []InputAttachment
 	AssistantText   string
 	ActiveRunID     string
 	Status          TurnStatus
@@ -205,6 +207,7 @@ type ThreadRepo interface {
 	CancelThreadInboxItems(ctx context.Context, scope AuthScope, threadID string, ids []string, updatedAt time.Time) (int64, error)
 	UpdateThreadStatusLine(ctx context.Context, scope AuthScope, threadID, statusLine string, updatedAt time.Time) error
 	UpdateTurnTriageMeta(ctx context.Context, scope AuthScope, turnID, triageMetaJSON string, updatedAt time.Time) error
+	UpdateTurnAttachments(ctx context.Context, scope AuthScope, turnID string, attachments []InputAttachment, updatedAt time.Time) error
 	CreateDisambiguation(ctx context.Context, scope AuthScope, d FrontDeskDisambiguation) error
 	GetDisambiguation(ctx context.Context, scope AuthScope, id string) (FrontDeskDisambiguation, error)
 	ListOpenDisambiguations(ctx context.Context, scope AuthScope, mainThreadID string) ([]FrontDeskDisambiguation, error)

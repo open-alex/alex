@@ -16,10 +16,12 @@ import {
 } from "lucide-react";
 import {
   api,
+  artifactDownloadUrl,
   type ChannelInstanceDTO,
   type EventDTO,
   type FrontDeskStreamItemDTO,
   type GateDTO,
+  type InputAttachmentDTO,
   type NodeDTO,
   type ProjectDTO,
   type RepoAccessMode,
@@ -35,6 +37,13 @@ import {
 import { AgentTurnCard } from "../components/ade/AgentTurnCard";
 import { GateCard } from "../components/ade/GateCard";
 import { MarkdownText } from "../components/ade/MarkdownText";
+import { AttachmentTray } from "../components/ade/AttachmentTray";
+import { TurnAttachments } from "../components/ade/TurnAttachments";
+import {
+  formatByteSize,
+  summarizeAttachmentBadge,
+  useComposerAttachments,
+} from "../components/ade/useComposerAttachments";
 import { NodeIcon } from "../components/ade/NodeIcon";
 import { RepoKindIcon } from "../components/ade/RepoKindIcon";
 import { SpaceSwitcher } from "../components/ade/SpaceSwitcher";
@@ -162,10 +171,16 @@ export default function FrontDeskWorkspace({
   const [summarizingTitle, setSummarizingTitle] = useState(false);
   const [pendingSend, setPendingSend] = useState<{
     text: string;
+    attachments?: InputAttachmentDTO[];
     targetKey: string;
     isFrontDesk: boolean;
     createdAt: string;
   } | null>(null);
+  const [dragActive, setDragActive] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const dragDepthRef = useRef(0);
+  const attachmentSpaceId = detail?.thread?.space_id || activeSpace?.id || spaceId || "";
+  const composerAttachments = useComposerAttachments(draftKey, attachmentSpaceId, onNotify);
   const [routeTargetId, setRouteTargetId] = useState<string | null>(null);
   const [reassignOpenTurnId, setReassignOpenTurnId] = useState<string | null>(null);
   const [lastTrace, setLastTrace] = useState<TriageTrace | null>(null);
@@ -453,15 +468,23 @@ export default function FrontDeskWorkspace({
 
   const handleSend = async (interrupt = false) => {
     const text = draft.trim();
-    if (!text || sending) return;
+    const readyAtts = composerAttachments.readyAttachments;
+    if (composerAttachments.hasPending) {
+      onNotify("info", "附件仍在上传中，请稍候…");
+      return;
+    }
+    if ((!text && readyAtts.length === 0) || sending) return;
     setSending(true);
+    const sentKey = draftKey;
+    const prevDraftItems = composerAttachments.items.filter((it) => it.status === "ready");
     const chosenTarget = isFrontDesk ? routeTargetId : null;
     const projectPayload = selectedProjectId ?? undefined;
     const repoIdsPayload = selectedRepoIds.length > 0 ? selectedRepoIds : undefined;
     const accessPayload = selectedRepoIds.length > 0 ? repoAccessMode : undefined;
     const readonlyPayload =
       selectedRepoIds.length > 0 && repoAccessMode === "read_only" ? true : undefined;
-    onDraftChange(draftKey, "");
+    onDraftChange(sentKey, "");
+    composerAttachments.clearDraft(sentKey, false);
     setRouteTargetId(null);
     setMentionOpen(false);
     setAnchorOpen(false);
@@ -469,7 +492,8 @@ export default function FrontDeskWorkspace({
     // Immediately mount user's message onto the chat wall at 0ms before triage/dispatch runs.
     setPendingSend({
       text,
-      targetKey: draftKey,
+      attachments: readyAtts.length > 0 ? readyAtts : undefined,
+      targetKey: sentKey,
       isFrontDesk,
       createdAt: new Date().toISOString(),
     });
@@ -482,7 +506,8 @@ export default function FrontDeskWorkspace({
       if (isFrontDesk) {
         const res = await api.sendFrontDesk({
           space_id: spaceId || undefined,
-          prompt: text,
+          prompt: text || undefined,
+          attachments: readyAtts.length > 0 ? readyAtts : undefined,
           target_thread_id: chosenTarget ?? undefined,
           harness_instance_id: defaultHarness || undefined,
           project_id: projectPayload,
@@ -499,7 +524,8 @@ export default function FrontDeskWorkspace({
         }
       } else if (effectiveThreadId) {
         const res = await api.sendThreadTurn(effectiveThreadId, {
-          prompt: text,
+          prompt: text || undefined,
+          attachments: readyAtts.length > 0 ? readyAtts : undefined,
           harness_instance_id: defaultHarness || undefined,
           project_id: projectPayload,
           repo_ids: repoIdsPayload,
@@ -511,6 +537,9 @@ export default function FrontDeskWorkspace({
           onNotify("info", `已加入本话题排队（共 ${res.queued_count ?? 1} 条）`);
         }
       }
+      for (const it of prevDraftItems) {
+        if (it.previewUrl) URL.revokeObjectURL(it.previewUrl);
+      }
       await Promise.all([loadDetail(), onRefreshStreams()]);
       setPendingSend(null);
       window.setTimeout(() => {
@@ -520,7 +549,8 @@ export default function FrontDeskWorkspace({
       }, 30);
     } catch (err) {
       setPendingSend(null);
-      onDraftChange(draftKey, text);
+      onDraftChange(sentKey, text);
+      composerAttachments.restoreItems(sentKey, prevDraftItems);
       const disjoint = extractDisjointRepoNodes(err);
       if (disjoint) {
         setDisjointState({ prompt: text, repoNodes: disjoint, showRaw: false });
@@ -812,23 +842,34 @@ export default function FrontDeskWorkspace({
     const clock = formatTurnClock(turn.created_at);
     const senderPillCls = sender.pillClass;
 
+    const hasUserContent = Boolean(turn.user_text?.trim()) || Boolean(turn.attachments?.length);
     return (
       <div key={turn.id} className="flex flex-col gap-3.5">
-        {turn.user_text?.trim() && (
-          <div className="flex max-w-[78%] flex-col items-end gap-1 self-end">
+        {hasUserContent && (
+          <div className="flex max-w-[82%] flex-col items-end gap-1 self-end">
             <div className="flex items-center gap-1.5 text-[11px] text-ink-3">
               <span className={`inline-flex items-center rounded-full px-2 py-0.5 font-medium whitespace-nowrap ${senderPillCls}`}>
                 {sender.label}
               </span>
               {clock && <span className="tabular-nums">{clock}</span>}
             </div>
-            <div className="w-full rounded-[16px] rounded-br-[4px] bg-inset px-3.5 py-2.5 text-[14px] leading-relaxed text-ink whitespace-pre-wrap break-words">
-              {meta?.explicit_target_title && (
-                <span className="mr-1.5 inline-block rounded-[5px] bg-accent-tint px-1.5 py-0.5 text-[11.5px] font-medium text-accent">
-                  @{meta.explicit_target_title}
-                </span>
+            <div className="w-full space-y-2 overflow-hidden rounded-[16px] rounded-br-[4px] bg-inset px-3.5 py-2.5 text-[14px] leading-relaxed text-ink break-words">
+              {turn.attachments && turn.attachments.length > 0 && (
+                <TurnAttachments
+                  attachments={turn.attachments}
+                  spaceId={attachmentSpaceId}
+                />
               )}
-              {turn.user_text}
+              {(meta?.explicit_target_title || turn.user_text?.trim()) && (
+                <div className="min-w-0">
+                  {meta?.explicit_target_title && (
+                    <span className="mr-1.5 inline-block rounded-[5px] bg-accent-tint px-1.5 py-0.5 text-[11.5px] font-medium text-accent">
+                      @{meta.explicit_target_title}
+                    </span>
+                  )}
+                  {turn.user_text?.trim() && <MarkdownText text={turn.user_text} />}
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -1038,8 +1079,67 @@ export default function FrontDeskWorkspace({
           .filter(Boolean)
     : [];
 
+  const handleDragEnter = (e: React.DragEvent) => {
+    if (!e.dataTransfer?.types.includes("Files")) return;
+    e.preventDefault();
+    dragDepthRef.current += 1;
+    setDragActive(true);
+  };
+  const handleDragOver = (e: React.DragEvent) => {
+    if (!e.dataTransfer?.types.includes("Files")) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+  };
+  const handleDragLeave = (e: React.DragEvent) => {
+    if (!e.dataTransfer?.types.includes("Files")) return;
+    e.preventDefault();
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) setDragActive(false);
+  };
+  const handleDrop = (e: React.DragEvent) => {
+    if (!e.dataTransfer?.files?.length) return;
+    e.preventDefault();
+    dragDepthRef.current = 0;
+    setDragActive(false);
+    composerAttachments.addFiles(e.dataTransfer.files);
+  };
+  const handleComposerPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const files = e.clipboardData?.files;
+    if (files && files.length > 0) {
+      composerAttachments.addFiles(files);
+      if (!e.clipboardData.getData("text/plain")) {
+        e.preventDefault();
+      }
+    }
+  };
+  const canSend =
+    !sending &&
+    !composerAttachments.hasPending &&
+    (Boolean(draft.trim()) || composerAttachments.readyAttachments.length > 0);
+
+  const threadAttachments = useMemo(() => {
+    const out: Array<{ turnSeq: number; att: InputAttachmentDTO }> = [];
+    for (const t of detail?.turns ?? []) {
+      for (const att of t.attachments ?? []) {
+        out.push({ turnSeq: t.seq, att });
+      }
+    }
+    return out;
+  }, [detail?.turns]);
+
   return (
-    <div className="flex h-full min-h-0 flex-col bg-page">
+    <div
+      className="relative flex h-full min-h-0 flex-col bg-page"
+      onDragEnter={handleDragEnter}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+    >
+      {dragActive && (
+        <div className="pointer-events-none absolute inset-3 z-40 flex items-center justify-center rounded-[16px] border-2 border-dashed border-accent bg-surface/85 text-[14px] font-medium text-accent backdrop-blur-[2px]">
+          松开即可添加到当前消息
+        </div>
+      )}
       {/* Calm Single-Line Header (52px) */}
       <header className="flex h-[52px] shrink-0 items-center justify-between gap-2 border-b border-line px-3.5 sm:px-5">
         <div className="flex min-w-0 items-center gap-2">
@@ -1308,8 +1408,14 @@ export default function FrontDeskWorkspace({
                       </span>
                       <span className="tabular-nums">{formatTurnClock(pendingSend.createdAt)}</span>
                     </div>
-                    <div className="max-w-[84%] rounded-[18px] bg-inset px-4 py-2.5 text-[14.5px] leading-[1.6] text-ink whitespace-pre-wrap break-words">
-                      {pendingSend.text}
+                    <div className="max-w-[84%] space-y-2 rounded-[18px] bg-inset px-4 py-2.5 text-[14.5px] leading-[1.6] text-ink break-words">
+                      {pendingSend.attachments && pendingSend.attachments.length > 0 && (
+                        <TurnAttachments
+                          attachments={pendingSend.attachments}
+                          spaceId={attachmentSpaceId}
+                        />
+                      )}
+                      {pendingSend.text && <MarkdownText text={pendingSend.text} />}
                     </div>
                   </div>
                   <div className="flex items-center gap-2 pl-1 text-[12.5px] text-ink-3">
@@ -1537,7 +1643,12 @@ export default function FrontDeskWorkspace({
                               {it.source_channel}
                             </span>
                           )}
-                          {it.prompt}
+                          {it.prompt || "（仅附件）"}
+                          {it.attachments && it.attachments.length > 0 && (
+                            <span className="ml-1.5 text-ink-3">
+                              · {summarizeAttachmentBadge(it.attachments)}
+                            </span>
+                          )}
                         </span>
                         <button
                           type="button"
@@ -1743,11 +1854,39 @@ export default function FrontDeskWorkspace({
                   </div>
                 )}
 
-                <div className="flex items-end gap-2.5">
+                <AttachmentTray
+                  items={composerAttachments.items}
+                  onRemove={composerAttachments.removeItem}
+                  onRetry={(id) => composerAttachments.retryItem(id)}
+                />
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  className="hidden"
+                  onChange={(e) => {
+                    if (e.target.files?.length) {
+                      composerAttachments.addFiles(e.target.files);
+                    }
+                    e.target.value = "";
+                  }}
+                />
+                <div className="flex items-end gap-2">
+                  <button
+                    type="button"
+                    disabled={sending}
+                    onClick={() => fileInputRef.current?.click()}
+                    title="添加图片或文件"
+                    aria-label="添加图片或文件"
+                    className="inline-flex size-8 shrink-0 items-center justify-center rounded-full text-ink-3 transition-colors hover:bg-hover hover:text-ink disabled:opacity-35"
+                  >
+                    <Plus className="size-4" />
+                  </button>
                   <textarea
                     ref={inputRef}
                     rows={1}
                     value={draft}
+                    onPaste={handleComposerPaste}
                     onChange={(e) => {
                       const val = e.target.value;
                       onDraftChange(draftKey, val);
@@ -1766,16 +1905,16 @@ export default function FrontDeskWorkspace({
                     }}
                     placeholder={
                       isFrontDesk
-                        ? "说任何事，或输入 @ 定向发给某个话题…"
+                        ? "说任何事，支持粘贴/拖拽图片与文件，或 @ 话题…"
                         : activeRun
-                          ? "补充指令（仅排本话题队列）…"
-                          : "继续这个话题…"
+                          ? "补充指令或附件（仅排本话题队列）…"
+                          : "继续这个话题，支持粘贴/拖拽图片与文件…"
                     }
                     className="max-h-32 min-h-[24px] flex-1 resize-none border-none bg-transparent text-[14px] leading-relaxed text-ink outline-none placeholder:text-ink-3"
                   />
                   <button
                     type="button"
-                    disabled={sending || !draft.trim()}
+                    disabled={!canSend}
                     onClick={() => void handleSend(false)}
                     aria-label="发送"
                     className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-ink text-canvas transition-opacity hover:opacity-88 disabled:opacity-35"
@@ -1865,7 +2004,7 @@ export default function FrontDeskWorkspace({
                     ? "支持 @ 话题直达 · ⌘K 秒切"
                     : "当前锁定在本话题 · 切换自动保留草稿"}
                 </span>
-                {!isFrontDesk && activeRun && draft.trim() && (
+                {!isFrontDesk && activeRun && canSend && (
                   <button
                     type="button"
                     onClick={() => void handleSend(true)}
@@ -1949,6 +2088,28 @@ export default function FrontDeskWorkspace({
                   </button>
                 </div>
               </>
+            )}
+            {threadAttachments.length > 0 && (
+              <details className="space-y-1.5 border-t border-line pt-3">
+                <summary className="cursor-pointer select-none text-[11px] font-semibold text-ink-3 hover:text-ink">
+                  本会话附件（{threadAttachments.length}）
+                </summary>
+                <div className="space-y-1.5 pt-1">
+                  {threadAttachments.map(({ turnSeq, att }, idx) => (
+                    <a
+                      key={`${att.artifact_id}-${idx}`}
+                      href={artifactDownloadUrl(att.artifact_id, attachmentSpaceId)}
+                      download={att.name}
+                      className="block rounded-[8px] border border-line bg-surface px-2.5 py-1.5 transition-colors hover:bg-hover"
+                    >
+                      <div className="truncate text-[11.5px] font-medium text-ink">{att.name}</div>
+                      <div className="mt-0.5 truncate font-mono text-[10px] text-ink-3">
+                        #{turnSeq} · {att.kind} · {formatByteSize(att.size_bytes)} · {att.artifact_id.slice(0, 8)}
+                      </div>
+                    </a>
+                  ))}
+                </div>
+              </details>
             )}
           </aside>
         )}

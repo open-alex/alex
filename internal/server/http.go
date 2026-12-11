@@ -643,6 +643,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/matters/{id}/artifacts", s.withAuth(s.handleListMatterArtifacts, false))
 	mux.HandleFunc("POST /api/v1/artifacts", s.withAuth(s.handleCreateArtifact, true))
 	mux.HandleFunc("GET /api/v1/artifacts/{id}", s.withAuth(s.handleGetArtifact, false))
+	mux.HandleFunc("POST /api/v1/attachments", s.withAuth(s.handleUploadAttachment, true))
+	mux.HandleFunc("GET /api/v1/runs/{run_id}/artifacts/{id}", s.handleGetRunArtifact)
 	mux.HandleFunc("GET /api/v1/threads", s.withAuth(s.handleListThreads, false))
 	mux.HandleFunc("POST /api/v1/threads", s.withAuth(s.handleCreateThread, true))
 	mux.HandleFunc("GET /api/v1/threads/main", s.withAuth(s.handleGetMainThread, false))

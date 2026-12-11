@@ -959,33 +959,42 @@ func (p *Plugin) onMessageReceive(ctx context.Context, event *larkim.P2MessageRe
 		p.mu.Unlock()
 	}
 
-	text := extractFeishuMessageText(derefStr(msg.MessageType), derefStr(msg.Content), msg.Mentions)
-	if text == "" {
-		return nil
-	}
+	msgType := derefStr(msg.MessageType)
+	rawContent := derefStr(msg.Content)
+	mentions := msg.Mentions
 
-	inbound := plugin.InboundMessage{
-		Channel:   pluginID,
-		MessageID: msgID,
-		Target: plugin.ReplyTarget{
-			ChatID:           chatID,
-			ThreadID:         threadID,
-			ReplyToMessageID: msgID,
-			ParentMessageID:  parentID,
-			RootMessageID:    rootID,
-			ChatType:         chatType,
-		},
-		SenderID:   senderOpenID,
-		Text:       text,
-		Mentioned:  mentioned,
-		OccurredAt: time.Now().UTC(),
-	}
-
-	// Process asynchronously so Feishu's 3-second WS event ack never times out while Hub dispatches.
+	// Process parsing and message-resource downloads asynchronously so Feishu's 3-second WS event
+	// ack never times out while downloading large attachments or dispatching to Hub.
 	go func() {
-		handleCtx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		handleCtx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
-		inbound.SenderName = p.resolveInboundActorDisplay(handleCtx, msgID, senderOpenID, chatID, chatType)
+		parsed := p.extractInboundMessage(handleCtx, msgID, msgType, rawContent, mentions)
+		if parsed.Text == "" && len(parsed.Attachments) == 0 && parsed.UnsupportedNotice == "" {
+			return
+		}
+		if parsed.UnsupportedNotice != "" && parsed.Text == "" && len(parsed.Attachments) == 0 {
+			p.logger.Info("feishu inbound message not dispatched", "message_id", msgID, "msg_type", msgType, "notice", parsed.UnsupportedNotice)
+		}
+		inbound := plugin.InboundMessage{
+			Channel:   pluginID,
+			MessageID: msgID,
+			Target: plugin.ReplyTarget{
+				ChatID:           chatID,
+				ThreadID:         threadID,
+				ReplyToMessageID: msgID,
+				ParentMessageID:  parentID,
+				RootMessageID:    rootID,
+				ChatType:         chatType,
+			},
+			SenderID:          senderOpenID,
+			SenderName:        p.resolveInboundActorDisplay(handleCtx, msgID, senderOpenID, chatID, chatType),
+			Text:              parsed.Text,
+			Attachments:       parsed.Attachments,
+			UnsupportedNotice: parsed.UnsupportedNotice,
+			Warnings:          parsed.Warnings,
+			Mentioned:         mentioned,
+			OccurredAt:        time.Now().UTC(),
+		}
 		if err := sink.HandleMessage(handleCtx, inbound); err != nil {
 			p.logger.Warn("handle inbound feishu message failed", "message_id", msgID, "err", err)
 		}

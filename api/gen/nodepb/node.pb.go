@@ -1446,13 +1446,14 @@ type StartRunCommand struct {
 	SecretEnv map[string]string `protobuf:"bytes,19,rep,name=secret_env,json=secretEnv,proto3" json:"secret_env,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// Byte-stable L0 static context (Owner Kernel + Agent Soul/Memory) projected natively
 	// by the Node's HarnessDriver inside runtime/runs/<run_id>/ for maximum Prefix Prompt Cache hit rate.
-	StaticContextMarkdown string            `protobuf:"bytes,20,opt,name=static_context_markdown,json=staticContextMarkdown,proto3" json:"static_context_markdown,omitempty"`
-	SpaceSlug             string            `protobuf:"bytes,21,opt,name=space_slug,json=spaceSlug,proto3" json:"space_slug,omitempty"`
-	ProjectSlug           string            `protobuf:"bytes,22,opt,name=project_slug,json=projectSlug,proto3" json:"project_slug,omitempty"`
-	RepoMounts            []*RepoMountSpec  `protobuf:"bytes,23,rep,name=repo_mounts,json=repoMounts,proto3" json:"repo_mounts,omitempty"`
-	RemoteRepos           []*RemoteRepoHint `protobuf:"bytes,24,rep,name=remote_repos,json=remoteRepos,proto3" json:"remote_repos,omitempty"`
-	RepoAccessMode        string            `protobuf:"bytes,25,opt,name=repo_access_mode,json=repoAccessMode,proto3" json:"repo_access_mode,omitempty"` // read_only | read_write
-	ThreadId              string            `protobuf:"bytes,26,opt,name=thread_id,json=threadId,proto3" json:"thread_id,omitempty"`                     // conversational Thread ID for reusing isolated worktrees across topic turns
+	StaticContextMarkdown string               `protobuf:"bytes,20,opt,name=static_context_markdown,json=staticContextMarkdown,proto3" json:"static_context_markdown,omitempty"`
+	SpaceSlug             string               `protobuf:"bytes,21,opt,name=space_slug,json=spaceSlug,proto3" json:"space_slug,omitempty"`
+	ProjectSlug           string               `protobuf:"bytes,22,opt,name=project_slug,json=projectSlug,proto3" json:"project_slug,omitempty"`
+	RepoMounts            []*RepoMountSpec     `protobuf:"bytes,23,rep,name=repo_mounts,json=repoMounts,proto3" json:"repo_mounts,omitempty"`
+	RemoteRepos           []*RemoteRepoHint    `protobuf:"bytes,24,rep,name=remote_repos,json=remoteRepos,proto3" json:"remote_repos,omitempty"`
+	RepoAccessMode        string               `protobuf:"bytes,25,opt,name=repo_access_mode,json=repoAccessMode,proto3" json:"repo_access_mode,omitempty"`     // read_only | read_write
+	ThreadId              string               `protobuf:"bytes,26,opt,name=thread_id,json=threadId,proto3" json:"thread_id,omitempty"`                         // conversational Thread ID for reusing isolated worktrees across topic turns
+	InputAttachments      []*RunAttachmentSpec `protobuf:"bytes,27,rep,name=input_attachments,json=inputAttachments,proto3" json:"input_attachments,omitempty"` // Space-scoped artifact references staged read-only under RunDir/attachments/
 	unknownFields         protoimpl.UnknownFields
 	sizeCache             protoimpl.SizeCache
 }
@@ -1669,6 +1670,145 @@ func (x *StartRunCommand) GetThreadId() string {
 	return ""
 }
 
+func (x *StartRunCommand) GetInputAttachments() []*RunAttachmentSpec {
+	if x != nil {
+		return x.InputAttachments
+	}
+	return nil
+}
+
+type RunAttachmentSpec struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	ArtifactId       string                 `protobuf:"bytes,1,opt,name=artifact_id,json=artifactId,proto3" json:"artifact_id,omitempty"`
+	Kind             string                 `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"` // image | audio | video | file | forward
+	Name             string                 `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	MediaType        string                 `protobuf:"bytes,4,opt,name=media_type,json=mediaType,proto3" json:"media_type,omitempty"`
+	SizeBytes        int64                  `protobuf:"varint,5,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
+	Sha256           string                 `protobuf:"bytes,6,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	RelName          string                 `protobuf:"bytes,7,opt,name=rel_name,json=relName,proto3" json:"rel_name,omitempty"` // sanitized filename relative to RunDir/attachments/ (or frames/<name>)
+	DurationMs       int64                  `protobuf:"varint,8,opt,name=duration_ms,json=durationMs,proto3" json:"duration_ms,omitempty"`
+	TranscriptStatus string                 `protobuf:"bytes,9,opt,name=transcript_status,json=transcriptStatus,proto3" json:"transcript_status,omitempty"` // none | pending | ready | failed | unavailable
+	TranscriptText   string                 `protobuf:"bytes,10,opt,name=transcript_text,json=transcriptText,proto3" json:"transcript_text,omitempty"`
+	IsDerivedFrame   bool                   `protobuf:"varint,11,opt,name=is_derived_frame,json=isDerivedFrame,proto3" json:"is_derived_frame,omitempty"`
+	ParentArtifactId string                 `protobuf:"bytes,12,opt,name=parent_artifact_id,json=parentArtifactId,proto3" json:"parent_artifact_id,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *RunAttachmentSpec) Reset() {
+	*x = RunAttachmentSpec{}
+	mi := &file_node_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunAttachmentSpec) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunAttachmentSpec) ProtoMessage() {}
+
+func (x *RunAttachmentSpec) ProtoReflect() protoreflect.Message {
+	mi := &file_node_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunAttachmentSpec.ProtoReflect.Descriptor instead.
+func (*RunAttachmentSpec) Descriptor() ([]byte, []int) {
+	return file_node_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *RunAttachmentSpec) GetArtifactId() string {
+	if x != nil {
+		return x.ArtifactId
+	}
+	return ""
+}
+
+func (x *RunAttachmentSpec) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *RunAttachmentSpec) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *RunAttachmentSpec) GetMediaType() string {
+	if x != nil {
+		return x.MediaType
+	}
+	return ""
+}
+
+func (x *RunAttachmentSpec) GetSizeBytes() int64 {
+	if x != nil {
+		return x.SizeBytes
+	}
+	return 0
+}
+
+func (x *RunAttachmentSpec) GetSha256() string {
+	if x != nil {
+		return x.Sha256
+	}
+	return ""
+}
+
+func (x *RunAttachmentSpec) GetRelName() string {
+	if x != nil {
+		return x.RelName
+	}
+	return ""
+}
+
+func (x *RunAttachmentSpec) GetDurationMs() int64 {
+	if x != nil {
+		return x.DurationMs
+	}
+	return 0
+}
+
+func (x *RunAttachmentSpec) GetTranscriptStatus() string {
+	if x != nil {
+		return x.TranscriptStatus
+	}
+	return ""
+}
+
+func (x *RunAttachmentSpec) GetTranscriptText() string {
+	if x != nil {
+		return x.TranscriptText
+	}
+	return ""
+}
+
+func (x *RunAttachmentSpec) GetIsDerivedFrame() bool {
+	if x != nil {
+		return x.IsDerivedFrame
+	}
+	return false
+}
+
+func (x *RunAttachmentSpec) GetParentArtifactId() string {
+	if x != nil {
+		return x.ParentArtifactId
+	}
+	return ""
+}
+
 type RepoMountSpec struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	RepositoryId  string                 `protobuf:"bytes,1,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
@@ -1686,7 +1826,7 @@ type RepoMountSpec struct {
 
 func (x *RepoMountSpec) Reset() {
 	*x = RepoMountSpec{}
-	mi := &file_node_proto_msgTypes[12]
+	mi := &file_node_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1698,7 +1838,7 @@ func (x *RepoMountSpec) String() string {
 func (*RepoMountSpec) ProtoMessage() {}
 
 func (x *RepoMountSpec) ProtoReflect() protoreflect.Message {
-	mi := &file_node_proto_msgTypes[12]
+	mi := &file_node_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1711,7 +1851,7 @@ func (x *RepoMountSpec) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RepoMountSpec.ProtoReflect.Descriptor instead.
 func (*RepoMountSpec) Descriptor() ([]byte, []int) {
-	return file_node_proto_rawDescGZIP(), []int{12}
+	return file_node_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *RepoMountSpec) GetRepositoryId() string {
@@ -1788,7 +1928,7 @@ type RemoteRepoHint struct {
 
 func (x *RemoteRepoHint) Reset() {
 	*x = RemoteRepoHint{}
-	mi := &file_node_proto_msgTypes[13]
+	mi := &file_node_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1800,7 +1940,7 @@ func (x *RemoteRepoHint) String() string {
 func (*RemoteRepoHint) ProtoMessage() {}
 
 func (x *RemoteRepoHint) ProtoReflect() protoreflect.Message {
-	mi := &file_node_proto_msgTypes[13]
+	mi := &file_node_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1813,7 +1953,7 @@ func (x *RemoteRepoHint) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoteRepoHint.ProtoReflect.Descriptor instead.
 func (*RemoteRepoHint) Descriptor() ([]byte, []int) {
-	return file_node_proto_rawDescGZIP(), []int{13}
+	return file_node_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *RemoteRepoHint) GetRepositoryId() string {
@@ -1856,7 +1996,7 @@ type VerifyRepoAccessCommand struct {
 
 func (x *VerifyRepoAccessCommand) Reset() {
 	*x = VerifyRepoAccessCommand{}
-	mi := &file_node_proto_msgTypes[14]
+	mi := &file_node_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1868,7 +2008,7 @@ func (x *VerifyRepoAccessCommand) String() string {
 func (*VerifyRepoAccessCommand) ProtoMessage() {}
 
 func (x *VerifyRepoAccessCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_node_proto_msgTypes[14]
+	mi := &file_node_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1881,7 +2021,7 @@ func (x *VerifyRepoAccessCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VerifyRepoAccessCommand.ProtoReflect.Descriptor instead.
 func (*VerifyRepoAccessCommand) Descriptor() ([]byte, []int) {
-	return file_node_proto_rawDescGZIP(), []int{14}
+	return file_node_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *VerifyRepoAccessCommand) GetCommandId() string {
@@ -1973,7 +2113,7 @@ type ListNodeDirCommand struct {
 
 func (x *ListNodeDirCommand) Reset() {
 	*x = ListNodeDirCommand{}
-	mi := &file_node_proto_msgTypes[15]
+	mi := &file_node_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1985,7 +2125,7 @@ func (x *ListNodeDirCommand) String() string {
 func (*ListNodeDirCommand) ProtoMessage() {}
 
 func (x *ListNodeDirCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_node_proto_msgTypes[15]
+	mi := &file_node_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1998,7 +2138,7 @@ func (x *ListNodeDirCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListNodeDirCommand.ProtoReflect.Descriptor instead.
 func (*ListNodeDirCommand) Descriptor() ([]byte, []int) {
-	return file_node_proto_rawDescGZIP(), []int{15}
+	return file_node_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ListNodeDirCommand) GetCommandId() string {
@@ -2041,7 +2181,7 @@ type CleanupWorkspaceCommand struct {
 
 func (x *CleanupWorkspaceCommand) Reset() {
 	*x = CleanupWorkspaceCommand{}
-	mi := &file_node_proto_msgTypes[16]
+	mi := &file_node_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2053,7 +2193,7 @@ func (x *CleanupWorkspaceCommand) String() string {
 func (*CleanupWorkspaceCommand) ProtoMessage() {}
 
 func (x *CleanupWorkspaceCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_node_proto_msgTypes[16]
+	mi := &file_node_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2066,7 +2206,7 @@ func (x *CleanupWorkspaceCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CleanupWorkspaceCommand.ProtoReflect.Descriptor instead.
 func (*CleanupWorkspaceCommand) Descriptor() ([]byte, []int) {
-	return file_node_proto_rawDescGZIP(), []int{16}
+	return file_node_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *CleanupWorkspaceCommand) GetCommandId() string {
@@ -2108,7 +2248,7 @@ type CancelRunCommand struct {
 
 func (x *CancelRunCommand) Reset() {
 	*x = CancelRunCommand{}
-	mi := &file_node_proto_msgTypes[17]
+	mi := &file_node_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2120,7 +2260,7 @@ func (x *CancelRunCommand) String() string {
 func (*CancelRunCommand) ProtoMessage() {}
 
 func (x *CancelRunCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_node_proto_msgTypes[17]
+	mi := &file_node_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2133,7 +2273,7 @@ func (x *CancelRunCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelRunCommand.ProtoReflect.Descriptor instead.
 func (*CancelRunCommand) Descriptor() ([]byte, []int) {
-	return file_node_proto_rawDescGZIP(), []int{17}
+	return file_node_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *CancelRunCommand) GetCommandId() string {
@@ -2170,7 +2310,7 @@ type ResolvePermissionCommand struct {
 
 func (x *ResolvePermissionCommand) Reset() {
 	*x = ResolvePermissionCommand{}
-	mi := &file_node_proto_msgTypes[18]
+	mi := &file_node_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2182,7 +2322,7 @@ func (x *ResolvePermissionCommand) String() string {
 func (*ResolvePermissionCommand) ProtoMessage() {}
 
 func (x *ResolvePermissionCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_node_proto_msgTypes[18]
+	mi := &file_node_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2195,7 +2335,7 @@ func (x *ResolvePermissionCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolvePermissionCommand.ProtoReflect.Descriptor instead.
 func (*ResolvePermissionCommand) Descriptor() ([]byte, []int) {
-	return file_node_proto_rawDescGZIP(), []int{18}
+	return file_node_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *ResolvePermissionCommand) GetCommandId() string {
@@ -2243,7 +2383,7 @@ type EventAck struct {
 
 func (x *EventAck) Reset() {
 	*x = EventAck{}
-	mi := &file_node_proto_msgTypes[19]
+	mi := &file_node_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2255,7 +2395,7 @@ func (x *EventAck) String() string {
 func (*EventAck) ProtoMessage() {}
 
 func (x *EventAck) ProtoReflect() protoreflect.Message {
-	mi := &file_node_proto_msgTypes[19]
+	mi := &file_node_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2268,7 +2408,7 @@ func (x *EventAck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EventAck.ProtoReflect.Descriptor instead.
 func (*EventAck) Descriptor() ([]byte, []int) {
-	return file_node_proto_rawDescGZIP(), []int{19}
+	return file_node_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *EventAck) GetRunId() string {
@@ -2294,7 +2434,7 @@ type DrainCommand struct {
 
 func (x *DrainCommand) Reset() {
 	*x = DrainCommand{}
-	mi := &file_node_proto_msgTypes[20]
+	mi := &file_node_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2306,7 +2446,7 @@ func (x *DrainCommand) String() string {
 func (*DrainCommand) ProtoMessage() {}
 
 func (x *DrainCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_node_proto_msgTypes[20]
+	mi := &file_node_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2319,7 +2459,7 @@ func (x *DrainCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DrainCommand.ProtoReflect.Descriptor instead.
 func (*DrainCommand) Descriptor() ([]byte, []int) {
-	return file_node_proto_rawDescGZIP(), []int{20}
+	return file_node_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *DrainCommand) GetReason() string {
@@ -2342,7 +2482,7 @@ type RollbackCheckpointCommand struct {
 
 func (x *RollbackCheckpointCommand) Reset() {
 	*x = RollbackCheckpointCommand{}
-	mi := &file_node_proto_msgTypes[21]
+	mi := &file_node_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2354,7 +2494,7 @@ func (x *RollbackCheckpointCommand) String() string {
 func (*RollbackCheckpointCommand) ProtoMessage() {}
 
 func (x *RollbackCheckpointCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_node_proto_msgTypes[21]
+	mi := &file_node_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2367,7 +2507,7 @@ func (x *RollbackCheckpointCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RollbackCheckpointCommand.ProtoReflect.Descriptor instead.
 func (*RollbackCheckpointCommand) Descriptor() ([]byte, []int) {
-	return file_node_proto_rawDescGZIP(), []int{21}
+	return file_node_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *RollbackCheckpointCommand) GetCommandId() string {
@@ -2418,7 +2558,7 @@ type RebaseWorktreeCommand struct {
 
 func (x *RebaseWorktreeCommand) Reset() {
 	*x = RebaseWorktreeCommand{}
-	mi := &file_node_proto_msgTypes[22]
+	mi := &file_node_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2430,7 +2570,7 @@ func (x *RebaseWorktreeCommand) String() string {
 func (*RebaseWorktreeCommand) ProtoMessage() {}
 
 func (x *RebaseWorktreeCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_node_proto_msgTypes[22]
+	mi := &file_node_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2443,7 +2583,7 @@ func (x *RebaseWorktreeCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RebaseWorktreeCommand.ProtoReflect.Descriptor instead.
 func (*RebaseWorktreeCommand) Descriptor() ([]byte, []int) {
-	return file_node_proto_rawDescGZIP(), []int{22}
+	return file_node_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *RebaseWorktreeCommand) GetCommandId() string {
@@ -2496,7 +2636,7 @@ type MergeWorktreeCommand struct {
 
 func (x *MergeWorktreeCommand) Reset() {
 	*x = MergeWorktreeCommand{}
-	mi := &file_node_proto_msgTypes[23]
+	mi := &file_node_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2508,7 +2648,7 @@ func (x *MergeWorktreeCommand) String() string {
 func (*MergeWorktreeCommand) ProtoMessage() {}
 
 func (x *MergeWorktreeCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_node_proto_msgTypes[23]
+	mi := &file_node_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2521,7 +2661,7 @@ func (x *MergeWorktreeCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MergeWorktreeCommand.ProtoReflect.Descriptor instead.
 func (*MergeWorktreeCommand) Descriptor() ([]byte, []int) {
-	return file_node_proto_rawDescGZIP(), []int{23}
+	return file_node_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *MergeWorktreeCommand) GetCommandId() string {
@@ -2582,7 +2722,7 @@ type UpdateNodeConfigCommand struct {
 
 func (x *UpdateNodeConfigCommand) Reset() {
 	*x = UpdateNodeConfigCommand{}
-	mi := &file_node_proto_msgTypes[24]
+	mi := &file_node_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2594,7 +2734,7 @@ func (x *UpdateNodeConfigCommand) String() string {
 func (*UpdateNodeConfigCommand) ProtoMessage() {}
 
 func (x *UpdateNodeConfigCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_node_proto_msgTypes[24]
+	mi := &file_node_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2607,7 +2747,7 @@ func (x *UpdateNodeConfigCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateNodeConfigCommand.ProtoReflect.Descriptor instead.
 func (*UpdateNodeConfigCommand) Descriptor() ([]byte, []int) {
-	return file_node_proto_rawDescGZIP(), []int{24}
+	return file_node_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *UpdateNodeConfigCommand) GetCapacitySlots() int32 {
@@ -2767,7 +2907,7 @@ const file_node_proto_rawDesc = "" +
 	"\x18effective_capacity_slots\x18\x05 \x01(\x05R\x16effectiveCapacitySlots\x1aC\n" +
 	"\x15ReconcileCursorsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\x03R\x05value:\x028\x01\"\x88\b\n" +
+	"\x05value\x18\x02 \x01(\x03R\x05value:\x028\x01\"\xd6\b\n" +
 	"\x0fStartRunCommand\x12\x1d\n" +
 	"\n" +
 	"command_id\x18\x01 \x01(\tR\tcommandId\x12\x15\n" +
@@ -2801,10 +2941,29 @@ const file_node_proto_rawDesc = "" +
 	"repoMounts\x12?\n" +
 	"\fremote_repos\x18\x18 \x03(\v2\x1c.alex.node.v1.RemoteRepoHintR\vremoteRepos\x12(\n" +
 	"\x10repo_access_mode\x18\x19 \x01(\tR\x0erepoAccessMode\x12\x1b\n" +
-	"\tthread_id\x18\x1a \x01(\tR\bthreadId\x1a<\n" +
+	"\tthread_id\x18\x1a \x01(\tR\bthreadId\x12L\n" +
+	"\x11input_attachments\x18\x1b \x03(\v2\x1f.alex.node.v1.RunAttachmentSpecR\x10inputAttachments\x1a<\n" +
 	"\x0eSecretEnvEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x98\x02\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x9c\x03\n" +
+	"\x11RunAttachmentSpec\x12\x1f\n" +
+	"\vartifact_id\x18\x01 \x01(\tR\n" +
+	"artifactId\x12\x12\n" +
+	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x12\n" +
+	"\x04name\x18\x03 \x01(\tR\x04name\x12\x1d\n" +
+	"\n" +
+	"media_type\x18\x04 \x01(\tR\tmediaType\x12\x1d\n" +
+	"\n" +
+	"size_bytes\x18\x05 \x01(\x03R\tsizeBytes\x12\x16\n" +
+	"\x06sha256\x18\x06 \x01(\tR\x06sha256\x12\x19\n" +
+	"\brel_name\x18\a \x01(\tR\arelName\x12\x1f\n" +
+	"\vduration_ms\x18\b \x01(\x03R\n" +
+	"durationMs\x12+\n" +
+	"\x11transcript_status\x18\t \x01(\tR\x10transcriptStatus\x12'\n" +
+	"\x0ftranscript_text\x18\n" +
+	" \x01(\tR\x0etranscriptText\x12(\n" +
+	"\x10is_derived_frame\x18\v \x01(\bR\x0eisDerivedFrame\x12,\n" +
+	"\x12parent_artifact_id\x18\f \x01(\tR\x10parentArtifactId\"\x98\x02\n" +
 	"\rRepoMountSpec\x12#\n" +
 	"\rrepository_id\x18\x01 \x01(\tR\frepositoryId\x12\x12\n" +
 	"\x04slug\x18\x02 \x01(\tR\x04slug\x12\x14\n" +
@@ -2912,7 +3071,7 @@ func file_node_proto_rawDescGZIP() []byte {
 	return file_node_proto_rawDescData
 }
 
-var file_node_proto_msgTypes = make([]protoimpl.MessageInfo, 29)
+var file_node_proto_msgTypes = make([]protoimpl.MessageInfo, 30)
 var file_node_proto_goTypes = []any{
 	(*Envelope)(nil),                  // 0: alex.node.v1.Envelope
 	(*RunSnapshot)(nil),               // 1: alex.node.v1.RunSnapshot
@@ -2926,23 +3085,24 @@ var file_node_proto_goTypes = []any{
 	(*PermissionRequest)(nil),         // 9: alex.node.v1.PermissionRequest
 	(*HubWelcome)(nil),                // 10: alex.node.v1.HubWelcome
 	(*StartRunCommand)(nil),           // 11: alex.node.v1.StartRunCommand
-	(*RepoMountSpec)(nil),             // 12: alex.node.v1.RepoMountSpec
-	(*RemoteRepoHint)(nil),            // 13: alex.node.v1.RemoteRepoHint
-	(*VerifyRepoAccessCommand)(nil),   // 14: alex.node.v1.VerifyRepoAccessCommand
-	(*ListNodeDirCommand)(nil),        // 15: alex.node.v1.ListNodeDirCommand
-	(*CleanupWorkspaceCommand)(nil),   // 16: alex.node.v1.CleanupWorkspaceCommand
-	(*CancelRunCommand)(nil),          // 17: alex.node.v1.CancelRunCommand
-	(*ResolvePermissionCommand)(nil),  // 18: alex.node.v1.ResolvePermissionCommand
-	(*EventAck)(nil),                  // 19: alex.node.v1.EventAck
-	(*DrainCommand)(nil),              // 20: alex.node.v1.DrainCommand
-	(*RollbackCheckpointCommand)(nil), // 21: alex.node.v1.RollbackCheckpointCommand
-	(*RebaseWorktreeCommand)(nil),     // 22: alex.node.v1.RebaseWorktreeCommand
-	(*MergeWorktreeCommand)(nil),      // 23: alex.node.v1.MergeWorktreeCommand
-	(*UpdateNodeConfigCommand)(nil),   // 24: alex.node.v1.UpdateNodeConfigCommand
-	nil,                               // 25: alex.node.v1.NodeHello.LabelsEntry
-	nil,                               // 26: alex.node.v1.NodeHello.HarnessQuotaPoolsEntry
-	nil,                               // 27: alex.node.v1.HubWelcome.ReconcileCursorsEntry
-	nil,                               // 28: alex.node.v1.StartRunCommand.SecretEnvEntry
+	(*RunAttachmentSpec)(nil),         // 12: alex.node.v1.RunAttachmentSpec
+	(*RepoMountSpec)(nil),             // 13: alex.node.v1.RepoMountSpec
+	(*RemoteRepoHint)(nil),            // 14: alex.node.v1.RemoteRepoHint
+	(*VerifyRepoAccessCommand)(nil),   // 15: alex.node.v1.VerifyRepoAccessCommand
+	(*ListNodeDirCommand)(nil),        // 16: alex.node.v1.ListNodeDirCommand
+	(*CleanupWorkspaceCommand)(nil),   // 17: alex.node.v1.CleanupWorkspaceCommand
+	(*CancelRunCommand)(nil),          // 18: alex.node.v1.CancelRunCommand
+	(*ResolvePermissionCommand)(nil),  // 19: alex.node.v1.ResolvePermissionCommand
+	(*EventAck)(nil),                  // 20: alex.node.v1.EventAck
+	(*DrainCommand)(nil),              // 21: alex.node.v1.DrainCommand
+	(*RollbackCheckpointCommand)(nil), // 22: alex.node.v1.RollbackCheckpointCommand
+	(*RebaseWorktreeCommand)(nil),     // 23: alex.node.v1.RebaseWorktreeCommand
+	(*MergeWorktreeCommand)(nil),      // 24: alex.node.v1.MergeWorktreeCommand
+	(*UpdateNodeConfigCommand)(nil),   // 25: alex.node.v1.UpdateNodeConfigCommand
+	nil,                               // 26: alex.node.v1.NodeHello.LabelsEntry
+	nil,                               // 27: alex.node.v1.NodeHello.HarnessQuotaPoolsEntry
+	nil,                               // 28: alex.node.v1.HubWelcome.ReconcileCursorsEntry
+	nil,                               // 29: alex.node.v1.StartRunCommand.SecretEnvEntry
 }
 var file_node_proto_depIdxs = []int32{
 	3,  // 0: alex.node.v1.Envelope.node_hello:type_name -> alex.node.v1.NodeHello
@@ -2953,31 +3113,32 @@ var file_node_proto_depIdxs = []int32{
 	9,  // 5: alex.node.v1.Envelope.permission_request:type_name -> alex.node.v1.PermissionRequest
 	10, // 6: alex.node.v1.Envelope.hub_welcome:type_name -> alex.node.v1.HubWelcome
 	11, // 7: alex.node.v1.Envelope.start_run:type_name -> alex.node.v1.StartRunCommand
-	17, // 8: alex.node.v1.Envelope.cancel_run:type_name -> alex.node.v1.CancelRunCommand
-	18, // 9: alex.node.v1.Envelope.resolve_permission:type_name -> alex.node.v1.ResolvePermissionCommand
-	19, // 10: alex.node.v1.Envelope.event_ack:type_name -> alex.node.v1.EventAck
-	20, // 11: alex.node.v1.Envelope.drain:type_name -> alex.node.v1.DrainCommand
-	21, // 12: alex.node.v1.Envelope.rollback_checkpoint:type_name -> alex.node.v1.RollbackCheckpointCommand
-	22, // 13: alex.node.v1.Envelope.rebase_worktree:type_name -> alex.node.v1.RebaseWorktreeCommand
-	23, // 14: alex.node.v1.Envelope.merge_worktree:type_name -> alex.node.v1.MergeWorktreeCommand
-	14, // 15: alex.node.v1.Envelope.verify_repo_access:type_name -> alex.node.v1.VerifyRepoAccessCommand
-	16, // 16: alex.node.v1.Envelope.cleanup_workspace:type_name -> alex.node.v1.CleanupWorkspaceCommand
-	15, // 17: alex.node.v1.Envelope.list_node_dir:type_name -> alex.node.v1.ListNodeDirCommand
-	24, // 18: alex.node.v1.Envelope.update_node_config:type_name -> alex.node.v1.UpdateNodeConfigCommand
-	25, // 19: alex.node.v1.NodeHello.labels:type_name -> alex.node.v1.NodeHello.LabelsEntry
+	18, // 8: alex.node.v1.Envelope.cancel_run:type_name -> alex.node.v1.CancelRunCommand
+	19, // 9: alex.node.v1.Envelope.resolve_permission:type_name -> alex.node.v1.ResolvePermissionCommand
+	20, // 10: alex.node.v1.Envelope.event_ack:type_name -> alex.node.v1.EventAck
+	21, // 11: alex.node.v1.Envelope.drain:type_name -> alex.node.v1.DrainCommand
+	22, // 12: alex.node.v1.Envelope.rollback_checkpoint:type_name -> alex.node.v1.RollbackCheckpointCommand
+	23, // 13: alex.node.v1.Envelope.rebase_worktree:type_name -> alex.node.v1.RebaseWorktreeCommand
+	24, // 14: alex.node.v1.Envelope.merge_worktree:type_name -> alex.node.v1.MergeWorktreeCommand
+	15, // 15: alex.node.v1.Envelope.verify_repo_access:type_name -> alex.node.v1.VerifyRepoAccessCommand
+	17, // 16: alex.node.v1.Envelope.cleanup_workspace:type_name -> alex.node.v1.CleanupWorkspaceCommand
+	16, // 17: alex.node.v1.Envelope.list_node_dir:type_name -> alex.node.v1.ListNodeDirCommand
+	25, // 18: alex.node.v1.Envelope.update_node_config:type_name -> alex.node.v1.UpdateNodeConfigCommand
+	26, // 19: alex.node.v1.NodeHello.labels:type_name -> alex.node.v1.NodeHello.LabelsEntry
 	1,  // 20: alex.node.v1.NodeHello.active_runs:type_name -> alex.node.v1.RunSnapshot
-	26, // 21: alex.node.v1.NodeHello.harness_quota_pools:type_name -> alex.node.v1.NodeHello.HarnessQuotaPoolsEntry
+	27, // 21: alex.node.v1.NodeHello.harness_quota_pools:type_name -> alex.node.v1.NodeHello.HarnessQuotaPoolsEntry
 	2,  // 22: alex.node.v1.NodeHello.harness_descriptors:type_name -> alex.node.v1.HarnessDescriptor
 	8,  // 23: alex.node.v1.PermissionRequest.options:type_name -> alex.node.v1.PermissionOption
-	27, // 24: alex.node.v1.HubWelcome.reconcile_cursors:type_name -> alex.node.v1.HubWelcome.ReconcileCursorsEntry
-	28, // 25: alex.node.v1.StartRunCommand.secret_env:type_name -> alex.node.v1.StartRunCommand.SecretEnvEntry
-	12, // 26: alex.node.v1.StartRunCommand.repo_mounts:type_name -> alex.node.v1.RepoMountSpec
-	13, // 27: alex.node.v1.StartRunCommand.remote_repos:type_name -> alex.node.v1.RemoteRepoHint
-	28, // [28:28] is the sub-list for method output_type
-	28, // [28:28] is the sub-list for method input_type
-	28, // [28:28] is the sub-list for extension type_name
-	28, // [28:28] is the sub-list for extension extendee
-	0,  // [0:28] is the sub-list for field type_name
+	28, // 24: alex.node.v1.HubWelcome.reconcile_cursors:type_name -> alex.node.v1.HubWelcome.ReconcileCursorsEntry
+	29, // 25: alex.node.v1.StartRunCommand.secret_env:type_name -> alex.node.v1.StartRunCommand.SecretEnvEntry
+	13, // 26: alex.node.v1.StartRunCommand.repo_mounts:type_name -> alex.node.v1.RepoMountSpec
+	14, // 27: alex.node.v1.StartRunCommand.remote_repos:type_name -> alex.node.v1.RemoteRepoHint
+	12, // 28: alex.node.v1.StartRunCommand.input_attachments:type_name -> alex.node.v1.RunAttachmentSpec
+	29, // [29:29] is the sub-list for method output_type
+	29, // [29:29] is the sub-list for method input_type
+	29, // [29:29] is the sub-list for extension type_name
+	29, // [29:29] is the sub-list for extension extendee
+	0,  // [0:29] is the sub-list for field type_name
 }
 
 func init() { file_node_proto_init() }
@@ -3012,7 +3173,7 @@ func file_node_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_node_proto_rawDesc), len(file_node_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   29,
+			NumMessages:   30,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

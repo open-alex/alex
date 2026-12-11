@@ -28,6 +28,7 @@ const (
 type SendFrontDeskInput struct {
 	SpaceID           string
 	Prompt            string
+	Attachments       []domain.InputAttachment
 	TargetThreadID    string // Layer 0: explicit @topic target (0ms, bypasses System-1 classifier)
 	HarnessInstanceID string
 	Model             string
@@ -152,8 +153,8 @@ func (s *Service) TriageSecretStatus(ctx context.Context, scope domain.AuthScope
 // single-chat soup and "everything becomes a ticket".
 func (s *Service) SendFrontDeskMessage(ctx context.Context, scope domain.AuthScope, in SendFrontDeskInput) (FrontDeskResult, error) {
 	prompt := strings.TrimSpace(in.Prompt)
-	if prompt == "" {
-		return FrontDeskResult{}, fmt.Errorf("prompt required: %w", domain.ErrInvalidInput)
+	if prompt == "" && len(in.Attachments) == 0 {
+		return FrontDeskResult{}, fmt.Errorf("prompt or attachments required: %w", domain.ErrInvalidInput)
 	}
 	spaceID := strings.TrimSpace(in.SpaceID)
 	if spaceID == "" {
@@ -163,15 +164,46 @@ func (s *Service) SendFrontDeskMessage(ctx context.Context, scope domain.AuthSco
 	if err != nil {
 		return FrontDeskResult{}, err
 	}
+	if len(in.Attachments) > 0 {
+		resolvedAtts, aErr := s.resolveInputAttachments(ctx, s.store, scope, spaceID, in.Attachments)
+		if aErr != nil {
+			return FrontDeskResult{}, aErr
+		}
+		in.Attachments = resolvedAtts
+		if prompt == "" && allAttachmentsUntranscribedAudio(in.Attachments) {
+			now := s.now()
+			msg := "已收到语音，但尚未完成转写。请点击语音消息上的「重试转写」，或补充文字后继续。"
+			meta := domain.TurnTriageMeta{Lane: domain.TriageLaneDirectAnswer}
+			turn, tErr := s.createFrontDeskReceiptTurn(ctx, scope, mainThread.ID, prompt, msg, meta, now)
+			if tErr != nil {
+				return FrontDeskResult{}, tErr
+			}
+			s.attachReceiptTurnAttachments(ctx, scope, &turn, in.Attachments, now)
+			return FrontDeskResult{
+				Lane:         domain.TriageLaneDirectAnswer,
+				MainThreadID: mainThread.ID,
+				Turn:         &turn,
+				ReplyText:    msg,
+			}, nil
+		}
+	}
+	triagePrompt := s.buildFrontDeskTriagePrompt(ctx, scope, prompt, in.Attachments)
+	if triagePrompt == "" {
+		triagePrompt = domain.DefaultPromptForAttachments(in.Attachments)
+	}
 
 	// Deterministic (<1ms) topology auto-anchoring: when the user explicitly names a registered
 	// repository slug or project title in the prompt without clicking the UI dropdown, bind it
 	// automatically so the work groups under the project tree and spawns as a tracked Matter.
-	s.autoAnchorPromptTopology(ctx, scope, spaceID, prompt, &in)
+	s.autoAnchorPromptTopology(ctx, scope, spaceID, triagePrompt, &in)
 
 	// Layer 0 (0ms): Explicit @topic routing bypasses all classifiers deterministically.
 	if targetID := strings.TrimSpace(in.TargetThreadID); targetID != "" && targetID != mainThread.ID {
-		return s.routeExplicitTarget(ctx, scope, mainThread, targetID, in, prompt)
+		res, rErr := s.routeExplicitTarget(ctx, scope, mainThread, targetID, in, prompt)
+		if rErr == nil {
+			s.attachReceiptTurnAttachments(ctx, scope, res.Turn, in.Attachments, s.now())
+		}
+		return res, rErr
 	}
 
 	cfg := s.TriageConfig()
@@ -206,7 +238,7 @@ func (s *Service) SendFrontDeskMessage(ctx context.Context, scope domain.AuthSco
 	recentEphemeral := s.recentConsecutiveDirectTurns(ctx, scope, mainThread.ID)
 
 	start := time.Now()
-	clsOut, fallbackReason := s.runClassifier(ctx, scope, mode, cfg, prompt, candidates, len(recentEphemeral))
+	clsOut, fallbackReason := s.runClassifier(ctx, scope, mode, cfg, triagePrompt, candidates, len(recentEphemeral))
 	latencyMS := time.Since(start).Milliseconds()
 
 	gen := s.resolveTextGenerator(ctx, scope, cfg)
@@ -222,7 +254,20 @@ func (s *Service) SendFrontDeskMessage(ctx context.Context, scope domain.AuthSco
 		top1Prob >= triageAmbiguousFloor && top2Prob >= triageAmbiguousFloor &&
 		((top1Prob-top2Prob) < triageConfidenceMargin || top1Prob < highConfFloor) {
 		trace := buildTriageTrace("Layer 1 · 高熵拦截", clsOut, latencyMS, "AMBIGUOUS_ASK_USER", candidates, fallbackReason)
-		return s.openFrontDeskDisambiguation(ctx, scope, mainThread, prompt, top1ID, top1Prob, top2ID, top2Prob, candidates, trace)
+		res, rErr := s.openFrontDeskDisambiguation(ctx, scope, mainThread, prompt, top1ID, top1Prob, top2ID, top2Prob, candidates, trace)
+		if rErr == nil && len(in.Attachments) > 0 {
+			now := s.now()
+			s.attachReceiptTurnAttachments(ctx, scope, res.Turn, in.Attachments, now)
+			if res.Disambiguation != nil {
+				res.Disambiguation.Attachments = in.Attachments
+				if bErr := s.store.WithTx(ctx, func(txCtx context.Context, tx domain.Repos) error {
+					return bindAttachmentsTx(txCtx, tx, scope, "disambiguation", res.Disambiguation.ID, in.Attachments, now)
+				}); bErr != nil {
+					obs.Logger(ctx).Warn("bind disambiguation attachments failed", "id", res.Disambiguation.ID, "err", bErr)
+				}
+			}
+		}
+		return res, rErr
 	}
 
 	// High-confidence hit on an existing active stream.
@@ -234,24 +279,63 @@ func (s *Service) SendFrontDeskMessage(ctx context.Context, scope domain.AuthSco
 		}
 		// Lane 4a (Route Stream): deliver to matched stream and record 1-line receipt in Front-Desk.
 		trace := buildTriageTrace("Layer 1 · 自动归并", clsOut, latencyMS, "ROUTE_EXISTING_STREAM", candidates, fallbackReason)
-		return s.routeMatchedStream(ctx, scope, mainThread, top1ID, in, prompt, trace)
+		res, rErr := s.routeMatchedStream(ctx, scope, mainThread, top1ID, in, prompt, trace)
+		if rErr == nil {
+			s.attachReceiptTurnAttachments(ctx, scope, res.Turn, in.Attachments, s.now())
+		}
+		return res, rErr
 	}
 
 	// Lane 5 (Multi-Intent Concurrent Split): split composite request into 2-3 concurrent streams.
 	if clsOut.IsMultiIntent >= triageMultiIntentThreshold && clsOut.NeedsHeavyTools >= triageHeavyToolsThreshold {
 		trace := buildTriageTrace("Layer 1 · 并发拆流", clsOut, latencyMS, "SPLIT_CONCURRENT_STREAMS", candidates, fallbackReason)
-		return s.spawnMultiIntentStreams(ctx, scope, mainThread, in, prompt, gen, trace)
+		res, rErr := s.spawnMultiIntentStreams(ctx, scope, mainThread, in, prompt, gen, trace)
+		if rErr == nil {
+			s.attachReceiptTurnAttachments(ctx, scope, res.Turn, in.Attachments, s.now())
+		}
+		return res, rErr
 	}
 
 	// Lane 1 (Lightweight Direct Answer) or Auto-Crystallize after configured focused turns.
+	// Guard against blind answers: when unseen non-transcribed attachments are present, try multimodal
+	// vision on 1..4 bounded raster images; otherwise escalate cleanly to an execution node.
 	if clsOut.NeedsHeavyTools < triageHeavyToolsThreshold {
+		if len(in.Attachments) > 0 && !allAttachmentsTranscribedAudio(in.Attachments) {
+			if reply, ok := s.tryAnswerQuickWithVision(ctx, scope, spaceID, cfg, prompt, in.Attachments); ok {
+				now := s.now()
+				trace := buildTriageTrace("Layer 1 · 总台看图直答", clsOut, latencyMS, "DIRECT_ANSWER_VISION", candidates, fallbackReason)
+				meta := domain.TurnTriageMeta{Lane: domain.TriageLaneDirectAnswer, Trace: trace}
+				turn, tErr := s.createFrontDeskReceiptTurn(ctx, scope, mainThread.ID, prompt, reply, meta, now)
+				if tErr != nil {
+					return FrontDeskResult{}, tErr
+				}
+				s.attachReceiptTurnAttachments(ctx, scope, &turn, in.Attachments, now)
+				return FrontDeskResult{
+					Lane:         domain.TriageLaneDirectAnswer,
+					MainThreadID: mainThread.ID,
+					Turn:         &turn,
+					ReplyText:    reply,
+					Trace:        trace,
+				}, nil
+			}
+			trace := buildTriageTrace("Layer 1 · 附件转交执行节点", clsOut, latencyMS, "ONE_SHOT_LOOKUP_MEDIA", candidates, fallbackReason)
+			return s.dispatchOneShotLookup(ctx, scope, mainThread, in, prompt, trace)
+		}
 		crystallizeTurns := cfg.EffectiveAutoCrystallizeTurns()
 		if crystallizeTurns > 0 && len(recentEphemeral) >= crystallizeTurns-1 && clsOut.ShouldCrystallize >= triageCrystallizeThreshold {
 			trace := buildTriageTrace("Layer 1 · 自然结晶", clsOut, latencyMS, "CRYSTALLIZE_TO_STREAM", candidates, fallbackReason)
-			return s.crystallizeFrontDeskTurns(ctx, scope, mainThread, recentEphemeral, in, prompt, gen, trace)
+			res, rErr := s.crystallizeFrontDeskTurns(ctx, scope, mainThread, recentEphemeral, in, prompt, gen, trace)
+			if rErr == nil {
+				s.attachReceiptTurnAttachments(ctx, scope, res.Turn, in.Attachments, s.now())
+			}
+			return res, rErr
 		}
 		trace := buildTriageTrace("Layer 1 · 总台直答", clsOut, latencyMS, "DIRECT_ANSWER", candidates, fallbackReason)
-		return s.answerFrontDeskDirectly(ctx, scope, mainThread, allActive, prompt, gen, trace)
+		res, rErr := s.answerFrontDeskDirectly(ctx, scope, mainThread, allActive, triagePrompt, gen, trace)
+		if rErr == nil {
+			s.attachReceiptTurnAttachments(ctx, scope, res.Turn, in.Attachments, s.now())
+		}
+		return res, rErr
 	}
 
 	// Lane 3 (One-Shot Read-Only Lookup): runs inline on Front-Desk without cluttering sidebar.
@@ -261,14 +345,18 @@ func (s *Service) SendFrontDeskMessage(ctx context.Context, scope domain.AuthSco
 	}
 
 	// Guard against stray single-keyword IME fragments opening empty background streams.
-	if isAmbiguousShortFragment(prompt) && clsOut.NeedsHeavyTools < 0.75 {
+	if len(in.Attachments) == 0 && isAmbiguousShortFragment(prompt) && clsOut.NeedsHeavyTools < 0.75 {
 		trace := buildTriageTrace("Layer 1 · 总台直答（短词澄清）", clsOut, latencyMS, "DIRECT_ANSWER", candidates, fallbackReason)
 		return s.answerFrontDeskDirectly(ctx, scope, mainThread, allActive, prompt, gen, trace)
 	}
 
 	// Lane 5 (Single Heavy Task): spawn a dedicated concurrent Living Stream immediately.
 	trace := buildTriageTrace("Layer 1 · 新开并发泳道", clsOut, latencyMS, "SPAWN_STREAM", candidates, fallbackReason)
-	return s.spawnSingleStream(ctx, scope, mainThread, in, prompt, gen, trace)
+	res, rErr := s.spawnSingleStream(ctx, scope, mainThread, in, prompt, gen, trace)
+	if rErr == nil {
+		s.attachReceiptTurnAttachments(ctx, scope, res.Turn, in.Attachments, s.now())
+	}
+	return res, rErr
 }
 
 // ResolveFrontDeskDisambiguation resolves a pending high-entropy disambiguation prompt idempotently.
@@ -315,8 +403,15 @@ func (s *Service) ResolveFrontDeskDisambiguation(ctx context.Context, scope doma
 	if err := s.store.Threads().ResolveDisambiguation(ctx, scope, disambig.ID, domain.DisambiguationStatusResolved, targetThread.ID, now); err != nil {
 		return FrontDeskResult{}, err
 	}
+	disambigAtts := disambig.Attachments
+	if len(disambigAtts) == 0 && disambig.TurnID != "" {
+		if dt, dErr := s.store.Threads().GetTurn(ctx, scope, disambig.TurnID); dErr == nil {
+			disambigAtts = dt.Attachments
+		}
+	}
 	sendRes, sendErr := s.SendThreadTurn(ctx, scope, targetThread.ID, SendThreadTurnInput{
 		Prompt:        disambig.OriginalPrompt,
+		Attachments:   disambigAtts,
 		SourceChannel: "frontdesk",
 		Origin:        "web",
 	})
@@ -393,6 +488,7 @@ func (s *Service) ReassignFrontDeskTurn(ctx context.Context, scope domain.AuthSc
 
 	sendRes, err := s.SendThreadTurn(ctx, scope, target.ID, SendThreadTurnInput{
 		Prompt:        turn.UserText,
+		Attachments:   turn.Attachments,
 		SourceChannel: "frontdesk",
 		Origin:        "web",
 	})
@@ -1711,6 +1807,7 @@ func (s *Service) resolveSecretString(ctx context.Context, scope domain.AuthScop
 func (s *Service) toThreadTurnInput(in SendFrontDeskInput, prompt string) SendThreadTurnInput {
 	return SendThreadTurnInput{
 		Prompt:            prompt,
+		Attachments:       in.Attachments,
 		HarnessInstanceID: in.HarnessInstanceID,
 		Model:             in.Model,
 		ReasoningEffort:   in.ReasoningEffort,

@@ -45,6 +45,7 @@ type UpdateThreadInput struct {
 // SendThreadTurnInput executes one user -> assistant dialogue turn inside a Thread.
 type SendThreadTurnInput struct {
 	Prompt            string
+	Attachments       []domain.InputAttachment
 	HarnessInstanceID string
 	Model             string
 	ReasoningEffort   string
@@ -308,8 +309,8 @@ func (s *Service) SummarizeThreadTitle(ctx context.Context, scope domain.AuthSco
 // concurrent --resume races; setting Interrupt cancels the active Run so this message runs next.
 func (s *Service) SendThreadTurn(ctx context.Context, scope domain.AuthScope, threadID string, in SendThreadTurnInput) (SendThreadTurnResult, error) {
 	prompt := strings.TrimSpace(in.Prompt)
-	if prompt == "" {
-		return SendThreadTurnResult{}, fmt.Errorf("prompt required: %w", domain.ErrInvalidInput)
+	if prompt == "" && len(in.Attachments) == 0 {
+		return SendThreadTurnResult{}, fmt.Errorf("prompt or attachments required: %w", domain.ErrInvalidInput)
 	}
 	if err := domain.ValidateModelName(in.Model); err != nil {
 		return SendThreadTurnResult{}, fmt.Errorf("invalid model: %w", err)
@@ -323,6 +324,13 @@ func (s *Service) SendThreadTurn(ctx context.Context, scope domain.AuthScope, th
 	}
 	if thread.State != domain.ThreadStateOpen {
 		return SendThreadTurnResult{}, fmt.Errorf("thread %s is %s: %w", thread.ID, thread.State, domain.ErrConflict)
+	}
+	if len(in.Attachments) > 0 {
+		resolvedAtts, aErr := s.resolveInputAttachments(ctx, s.store, scope, thread.SpaceID, in.Attachments)
+		if aErr != nil {
+			return SendThreadTurnResult{}, aErr
+		}
+		in.Attachments = resolvedAtts
 	}
 	if in.HarnessInstanceID == "" {
 		if agentCtx, aErr := s.resolveThreadAgent(ctx, scope, thread.AgentID); aErr == nil && agentCtx != nil && agentCtx.Profile.DefaultHarness != "" {
@@ -446,6 +454,7 @@ func (s *Service) enqueueThreadInboxAndMaybeInterrupt(
 			SourceMessageID:   strings.TrimSpace(in.SourceMessageID),
 			Origin:            origin,
 			Prompt:            prompt,
+			Attachments:       in.Attachments,
 			HarnessInstanceID: in.HarnessInstanceID,
 			Model:             in.Model,
 			ReasoningEffort:   in.ReasoningEffort,
@@ -462,6 +471,9 @@ func (s *Service) enqueueThreadInboxAndMaybeInterrupt(
 		})
 		if eErr != nil {
 			return eErr
+		}
+		if bErr := bindAttachmentsTx(ctx, tx, scope, "inbox", item.ID, in.Attachments, now); bErr != nil {
+			return bErr
 		}
 		if in.SourceMessageID != "" && sourceChannel != "web" {
 			if err := tx.Routing().RecordChannelMessageRef(ctx, scope, domain.ChannelMessageRef{
@@ -612,6 +624,18 @@ func (s *Service) dispatchThreadTurnNow(
 	if err != nil {
 		return domain.Turn{}, domain.Run{}, err
 	}
+	if len(in.Attachments) > 0 && schedRes.Chosen != nil && !nodeSupportsInputAttachments(*schedRes.Chosen) {
+		ver := strings.TrimSpace(schedRes.Chosen.NodeCommit)
+		if len(ver) > 7 {
+			ver = ver[:7]
+		}
+		if ver == "" {
+			ver = "legacy"
+		}
+		return domain.Turn{}, domain.Run{}, fmt.Errorf("目标节点 %s (%s) 暂不支持附件能力（缺少 %s），请先升级该节点后重试: %w",
+			schedRes.Chosen.ID, ver, domain.NodeCapInputAttachments, domain.ErrNodeCapabilityUnsupported)
+	}
+	runAttachments := buildRunAttachmentSpecs(ctx, s.store, scope, in.Attachments)
 	workdirKey := domain.WorkspaceKey(in.Workdir, in.RepoDir)
 	nativeSessionID := strings.TrimSpace(in.ParkedSessionID)
 	// ReadOnly OS sandboxes block writes to CLI state dirs (~/.gemini, ~/.claude, ~/.codex),
@@ -722,6 +746,7 @@ func (s *Service) dispatchThreadTurnNow(
 		FallbackHarnesses: fallbacks,
 		TraceID:           corr.TraceID,
 		Prompt:            prompt,
+		Attachments:       in.Attachments,
 		CreatedAt:         now,
 		UpdatedAt:         now,
 	}
@@ -749,6 +774,7 @@ func (s *Service) dispatchThreadTurnNow(
 		ParkedSessionID:       run.ParkedSessionID,
 		ReadOnly:              run.ReadOnly,
 		StaticContextMarkdown: staticL0,
+		InputAttachments:      runAttachments,
 		Traceparent:           obs.InjectTraceparent(ctx),
 	})
 	if err != nil {
@@ -771,6 +797,7 @@ func (s *Service) dispatchThreadTurnNow(
 			SourceMessageID: strings.TrimSpace(in.SourceMessageID),
 			Origin:          origin,
 			UserText:        prompt,
+			Attachments:     in.Attachments,
 			ActiveRunID:     run.ID,
 			Status:          domain.TurnStatusRunning,
 			CreatedAt:       now,
@@ -780,6 +807,12 @@ func (s *Service) dispatchThreadTurnNow(
 		}
 		if err := tx.Runs().CreateRun(ctx, scope, run); err != nil {
 			return err
+		}
+		if bErr := bindAttachmentsTx(ctx, tx, scope, "turn", createdTurn.ID, in.Attachments, now); bErr != nil {
+			return bErr
+		}
+		if bErr := bindAttachmentsTx(ctx, tx, scope, "run", run.ID, in.Attachments, now); bErr != nil {
+			return bErr
 		}
 		if linkedMatter != nil && (linkedMatter.State == domain.MatterStateIntake || linkedMatter.State == domain.MatterStateVerifying) {
 			if err := tx.Matters().TransitionMatterState(ctx, scope, linkedMatter.ID, linkedMatter.State, domain.MatterStateActive, now); err != nil {
@@ -957,6 +990,9 @@ func mergeInboxItems(items []domain.ThreadInboxItem) (SendThreadTurnInput, strin
 		if it.Origin != "" {
 			in.Origin = it.Origin
 		}
+		if len(it.Attachments) > 0 {
+			in.Attachments = append(in.Attachments, it.Attachments...)
+		}
 	}
 	if in.HarnessInstanceID == "" {
 		in.HarnessInstanceID = "mock"
@@ -968,7 +1004,16 @@ func mergeInboxItems(items []domain.ThreadInboxItem) (SendThreadTurnInput, strin
 	var b strings.Builder
 	fmt.Fprintf(&b, "[合并了排队期间收到的 %d 条消息，请一并理解并统一回应]\n", len(items))
 	for i, it := range items {
-		fmt.Fprintf(&b, "\n%d. (%s) %s\n", i+1, it.CreatedAt.UTC().Format("15:04:05"), strings.TrimSpace(it.Prompt))
+		line := strings.TrimSpace(it.Prompt)
+		if len(it.Attachments) > 0 {
+			tag := domain.DefaultPromptForAttachments(it.Attachments)
+			if line == "" {
+				line = tag
+			} else {
+				line = line + " " + tag
+			}
+		}
+		fmt.Fprintf(&b, "\n%d. (%s) %s\n", i+1, it.CreatedAt.UTC().Format("15:04:05"), line)
 	}
 	merged := strings.TrimSpace(b.String())
 	in.Prompt = merged
@@ -1318,9 +1363,11 @@ func (s *Service) evictStaleSessionAndRetryTurn(ctx context.Context, scope domai
 		TraceID:           failedRun.TraceID,
 		Prompt:            failedRun.Prompt,
 		State:             domain.RunStateQueued,
+		Attachments:       failedRun.Attachments,
 		CreatedAt:         now,
 		UpdatedAt:         now,
 	}
+	runAttachments := buildRunAttachmentSpecs(ctx, s.store, scope, nextRun.Attachments)
 	outboxPayload, err := json.Marshal(DispatchStartRunPayload{
 		TenantID:              scope.TenantID,
 		UserID:                scope.UserID,
@@ -1339,6 +1386,7 @@ func (s *Service) evictStaleSessionAndRetryTurn(ctx context.Context, scope domai
 		BaseRef:               nextRun.BaseRef,
 		ReadOnly:              nextRun.ReadOnly,
 		StaticContextMarkdown: staticL0,
+		InputAttachments:      runAttachments,
 		Traceparent:           obs.InjectTraceparent(ctx),
 	})
 	if err != nil {
@@ -1347,6 +1395,9 @@ func (s *Service) evictStaleSessionAndRetryTurn(ctx context.Context, scope domai
 	if err := s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
 		if err := tx.Runs().CreateRun(ctx, scope, nextRun); err != nil {
 			return err
+		}
+		if bErr := bindAttachmentsTx(ctx, tx, scope, "run", nextRun.ID, nextRun.Attachments, now); bErr != nil {
+			return bErr
 		}
 		if err := tx.Threads().UpdateTurnRun(ctx, scope, nextRun.TurnID, nextRun.ID, domain.TurnStatusRunning, now); err != nil {
 			return err
@@ -1477,6 +1528,8 @@ func (s *Service) retryTurnOnFallback(ctx context.Context, scope domain.AuthScop
 		UpdatedAt:         now,
 	}
 	retryMounts, retryRemotes := chosenPlan.resolveRunMounts(nextRun.NodeID, nextRun.BaseRef)
+	nextRun.Attachments = failedRun.Attachments
+	runAttachments := buildRunAttachmentSpecs(ctx, s.store, scope, nextRun.Attachments)
 	outboxPayload, err := json.Marshal(DispatchStartRunPayload{
 		TenantID:              scope.TenantID,
 		UserID:                scope.UserID,
@@ -1498,6 +1551,7 @@ func (s *Service) retryTurnOnFallback(ctx context.Context, scope domain.AuthScop
 		BaseRef:               nextRun.BaseRef,
 		ReadOnly:              nextRun.ReadOnly,
 		StaticContextMarkdown: staticL0,
+		InputAttachments:      runAttachments,
 		Traceparent:           obs.InjectTraceparent(ctx),
 	})
 	if err != nil {
@@ -1506,6 +1560,9 @@ func (s *Service) retryTurnOnFallback(ctx context.Context, scope domain.AuthScop
 	if err := s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
 		if err := tx.Runs().CreateRun(ctx, scope, nextRun); err != nil {
 			return err
+		}
+		if bErr := bindAttachmentsTx(ctx, tx, scope, "run", nextRun.ID, nextRun.Attachments, now); bErr != nil {
+			return bErr
 		}
 		if err := tx.Threads().UpdateTurnRun(ctx, scope, nextRun.TurnID, nextRun.ID, domain.TurnStatusRunning, now); err != nil {
 			return err

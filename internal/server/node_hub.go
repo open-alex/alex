@@ -1373,6 +1373,23 @@ func (h *NodeHub) HandleStartRunOutbox(ctx context.Context, task domain.OutboxTa
 			HostNodeIds:  rr.HostNodeIDs,
 		})
 	}
+	pbAttachments := make([]*nodepb.RunAttachmentSpec, 0, len(payload.InputAttachments))
+	for _, a := range payload.InputAttachments {
+		pbAttachments = append(pbAttachments, &nodepb.RunAttachmentSpec{
+			ArtifactId:       a.ArtifactID,
+			Kind:             a.Kind,
+			Name:             a.Name,
+			MediaType:        a.MediaType,
+			SizeBytes:        a.SizeBytes,
+			Sha256:           a.SHA256,
+			RelName:          a.RelName,
+			DurationMs:       a.DurationMS,
+			TranscriptStatus: a.TranscriptStatus,
+			TranscriptText:   a.TranscriptText,
+			IsDerivedFrame:   a.IsDerivedFrame,
+			ParentArtifactId: a.ParentArtifactID,
+		})
+	}
 	env := &nodepb.Envelope{
 		ProtocolVersion: protocolVersion,
 		RequestId:       cmdID,
@@ -1406,6 +1423,7 @@ func (h *NodeHub) HandleStartRunOutbox(ctx context.Context, task domain.OutboxTa
 				RemoteRepos:           pbRemotes,
 				RepoAccessMode:        string(payload.RepoAccessMode),
 				ThreadId:              payload.ThreadID,
+				InputAttachments:      pbAttachments,
 			},
 		},
 	}

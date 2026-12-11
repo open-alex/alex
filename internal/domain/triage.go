@@ -194,6 +194,7 @@ type FrontDeskDisambiguation struct {
 	MainThreadID     string
 	TurnID           string
 	OriginalPrompt   string
+	Attachments      []InputAttachment
 	Options          []TriageDisambiguationOption
 	Trace            *TriageTrace
 	Status           DisambiguationStatus

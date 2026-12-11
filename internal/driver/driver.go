@@ -48,6 +48,10 @@ type RunSpec struct {
 	// RunDir is an ephemeral per-run staging directory under $ALEX_HOME/nodes/<id>/runtime/runs/<run_id>/
 	// managed and cleaned by the Node Agent (preventing pollution of OS /tmp or user workspaces).
 	RunDir string
+	// AttachmentsDir points to the read-only per-run subdirectory holding staged inbound attachments.
+	AttachmentsDir string
+	// Attachments lists verified inbound files (and derived video keyframes) staged under AttachmentsDir.
+	Attachments []StagedAttachment
 	// StaticContextMarkdown carries byte-stable L0 owner/agent static instructions projected via
 	// each Harness's native instruction channel to maximize Prefix Prompt Cache hit rates.
 	StaticContextMarkdown string

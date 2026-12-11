@@ -2327,6 +2327,10 @@ paths:
           in: query
           required: false
           schema: { type: boolean }
+        - name: inline
+          in: query
+          required: false
+          schema: { type: boolean }
       responses:
         "200":
           description: Raw artifact blob (or JSON metadata when meta=true)
@@ -2334,6 +2338,89 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ArtifactDTO"
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+  /api/v1/attachments:
+    post:
+      operationId: uploadAttachment
+      parameters:
+        - name: space_id
+          in: query
+          required: false
+          schema: { type: string }
+        - name: name
+          in: query
+          required: false
+          schema: { type: string }
+        - name: origin
+          in: query
+          required: false
+          schema: { type: string }
+        - name: source_key
+          in: query
+          required: false
+          schema: { type: string }
+        - name: duration_ms
+          in: query
+          required: false
+          schema: { type: integer, format: int64 }
+        - name: transcribe
+          in: query
+          required: false
+          schema: { type: boolean }
+        - name: process
+          in: query
+          required: false
+          schema: { type: boolean }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+                space_id:
+                  type: string
+                name:
+                  type: string
+                media_type:
+                  type: string
+                origin:
+                  type: string
+                source_key:
+                  type: string
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "201":
+          description: Uploaded draft inbound attachment metadata
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InputAttachmentDTO"
+  /api/v1/runs/{run_id}/artifacts/{id}:
+    get:
+      operationId: getRunArtifact
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Raw artifact blob strictly scoped to the requesting run token
+          content:
             application/octet-stream:
               schema:
                 type: string
@@ -3261,6 +3348,41 @@ components:
         last_turn_at: { type: string, format: date-time, nullable: true }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+    TranscriptMetaDTO:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [none, pending, ready, failed, unavailable] }
+        text: { type: string }
+        language: { type: string }
+        duration_ms: { type: integer, format: int64 }
+        model: { type: string }
+        error: { type: string }
+    InputAttachmentDTO:
+      type: object
+      required: [artifact_id, kind, name, media_type, size_bytes, sha256]
+      properties:
+        artifact_id: { type: string }
+        kind: { type: string, enum: [image, audio, video, file, forward] }
+        name: { type: string }
+        media_type: { type: string }
+        size_bytes: { type: integer, format: int64 }
+        sha256: { type: string }
+        width: { type: integer }
+        height: { type: integer }
+        duration_ms: { type: integer, format: int64 }
+        poster_artifact_id: { type: string }
+        frame_artifact_ids:
+          type: array
+          items: { type: string }
+        transcript:
+          $ref: "#/components/schemas/TranscriptMetaDTO"
+        source_key: { type: string }
+        origin: { type: string }
+        forward_count: { type: integer }
+        forward_preview:
+          type: array
+          items: { type: string }
     TurnDTO:
       type: object
       required: [id, thread_id, seq, source_channel, origin, user_text, assistant_text, status, created_at, updated_at]
@@ -3273,6 +3395,10 @@ components:
         source_message_id: { type: string }
         origin: { type: string }
         user_text: { type: string }
+        attachments:
+          type: array
+          items:
+            $ref: "#/components/schemas/InputAttachmentDTO"
         assistant_text: { type: string }
         active_run_id: { type: string }
         status: { type: string, enum: [running, succeeded, failed, canceled] }
@@ -3291,6 +3417,10 @@ components:
         source_message_id: { type: string }
         origin: { type: string }
         prompt: { type: string }
+        attachments:
+          type: array
+          items:
+            $ref: "#/components/schemas/InputAttachmentDTO"
         harness_instance_id: { type: string }
         model: { type: string }
         reasoning_effort: { type: string }
@@ -3379,9 +3509,12 @@ components:
         state: { type: string, enum: [open, archived] }
     SendThreadTurnRequest:
       type: object
-      required: [prompt]
       properties:
         prompt: { type: string }
+        attachments:
+          type: array
+          items:
+            $ref: "#/components/schemas/InputAttachmentDTO"
         harness_instance_id: { type: string }
         model: { type: string }
         reasoning_effort: { type: string }

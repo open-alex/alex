@@ -31,6 +31,8 @@ export type MatterDTO = components["schemas"]["MatterDTO"];
 export type ThreadDTO = components["schemas"]["ThreadDTO"];
 export type TurnDTO = components["schemas"]["TurnDTO"];
 export type ThreadInboxItemDTO = components["schemas"]["ThreadInboxItemDTO"];
+export type InputAttachmentDTO = components["schemas"]["InputAttachmentDTO"];
+export type TranscriptMetaDTO = components["schemas"]["TranscriptMetaDTO"];
 export type AgentProfileDTO = components["schemas"]["AgentProfileDTO"];
 export type CreateAgentProfileRequest = components["schemas"]["CreateAgentProfileRequest"];
 export type UpdateAgentProfileRequest = components["schemas"]["UpdateAgentProfileRequest"];
@@ -688,7 +690,111 @@ export const api = {
       `/api/v1/artifacts/${encodeURIComponent(artifactId)}?${qs.toString()}`,
     );
   },
+
+  uploadAttachment: (
+    spaceId: string,
+    file: File | Blob,
+    opts?: {
+      filename?: string;
+      origin?: "web" | "web_mic";
+      durationMs?: number;
+      transcribe?: boolean;
+      processVideo?: boolean;
+      signal?: AbortSignal;
+      onProgress?: (pct: number) => void;
+    },
+  ): Promise<InputAttachmentDTO> =>
+    new Promise((resolve, reject) => {
+      const form = new FormData();
+      if (spaceId) form.set("space_id", spaceId);
+      const fname =
+        opts?.filename || (file instanceof File && file.name ? file.name : "attachment.bin");
+      form.set("name", fname);
+      if (file.type) form.set("media_type", file.type);
+      form.set("origin", opts?.origin ?? "web");
+      if (opts?.durationMs && opts.durationMs > 0) {
+        form.set("duration_ms", String(Math.round(opts.durationMs)));
+      }
+      form.set("file", file, fname);
+
+      const qs = new URLSearchParams();
+      if (opts?.transcribe) qs.set("transcribe", "1");
+      if (opts?.processVideo) qs.set("process", "1");
+      const url = `/api/v1/attachments${qs.toString() ? `?${qs.toString()}` : ""}`;
+
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", url, true);
+      xhr.withCredentials = true;
+      const csrf = getCsrfToken();
+      if (csrf) xhr.setRequestHeader("X-Alex-CSRF", csrf);
+      xhr.upload.onprogress = (ev) => {
+        if (ev.lengthComputable && ev.total > 0) {
+          opts?.onProgress?.(Math.min(99, Math.round((ev.loaded / ev.total) * 100)));
+        }
+      };
+      const onAbort = () => xhr.abort();
+      if (opts?.signal) {
+        if (opts.signal.aborted) {
+          reject(new DOMException("Aborted", "AbortError"));
+          return;
+        }
+        opts.signal.addEventListener("abort", onAbort, { once: true });
+      }
+      const cleanup = () => {
+        opts?.signal?.removeEventListener("abort", onAbort);
+      };
+      xhr.onerror = () => {
+        cleanup();
+        reject(new Error("网络错误，上传失败"));
+      };
+      xhr.onabort = () => {
+        cleanup();
+        reject(new DOMException("Aborted", "AbortError"));
+      };
+      xhr.onload = () => {
+        cleanup();
+        const text = xhr.responseText ?? "";
+        if (xhr.status >= 200 && xhr.status < 300) {
+          try {
+            opts?.onProgress?.(100);
+            resolve(JSON.parse(text) as InputAttachmentDTO);
+          } catch {
+            reject(new Error("解析上传响应失败"));
+          }
+          return;
+        }
+        let msg = `${xhr.status} ${xhr.statusText}`;
+        try {
+          const parsed = JSON.parse(text) as Record<string, unknown>;
+          if (typeof parsed.error === "string" && parsed.error) msg = parsed.error;
+        } catch {
+          if (text) msg = text;
+        }
+        reject(new ApiError(xhr.status, msg));
+      };
+      xhr.send(form);
+    }),
+
+  getArtifactText: (artifactId: string, spaceId?: string) => {
+    const qs = new URLSearchParams();
+    if (spaceId) qs.set("space_id", spaceId);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return request<string>(`/api/v1/artifacts/${encodeURIComponent(artifactId)}${suffix}`);
+  },
 };
+
+export function artifactInlineUrl(artifactId: string, spaceId?: string): string {
+  const qs = new URLSearchParams({ inline: "1" });
+  if (spaceId) qs.set("space_id", spaceId);
+  return `/api/v1/artifacts/${encodeURIComponent(artifactId)}?${qs.toString()}`;
+}
+
+export function artifactDownloadUrl(artifactId: string, spaceId?: string): string {
+  const qs = new URLSearchParams();
+  if (spaceId) qs.set("space_id", spaceId);
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return `/api/v1/artifacts/${encodeURIComponent(artifactId)}${suffix}`;
+}
 
 export type TriageMode = "auto" | "jev_and_local" | "local_only" | "off";
 export type TriageLane =
@@ -743,7 +849,8 @@ export interface FrontDeskStreamsResponse {
 
 export interface FrontDeskSendRequest {
   space_id?: string;
-  prompt: string;
+  prompt?: string;
+  attachments?: InputAttachmentDTO[];
   target_thread_id?: string;
   harness_instance_id?: string;
   model?: string;
