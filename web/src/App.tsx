@@ -110,6 +110,14 @@ export function App() {
   const [boardMatterId, setBoardMatterId] = useState<string | null>(initialRoute.matterId);
   const [archivedOpen, setArchivedOpen] = useState(false);
   const [collapsedProjects, setCollapsedProjects] = useState<Record<string, boolean>>({});
+  const [collapsedStreamTrees, setCollapsedStreamTrees] = useState<Record<string, boolean>>(() => {
+    try {
+      const raw = window.localStorage.getItem("alex_collapsed_stream_trees");
+      return raw ? (JSON.parse(raw) as Record<string, boolean>) : {};
+    } catch {
+      return {};
+    }
+  });
   const [mobileRailOpen, setMobileRailOpen] = useState(false);
   const [railCollapsed, setRailCollapsed] = useState<boolean>(() => {
     try {
@@ -527,6 +535,17 @@ export function App() {
       // ignore
     }
   }, [moreNavOpen]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        "alex_collapsed_stream_trees",
+        JSON.stringify(collapsedStreamTrees),
+      );
+    } catch {
+      // ignore
+    }
+  }, [collapsedStreamTrees]);
   const nodeAttentionCount = useMemo(
     () =>
       nodes.filter(
@@ -795,7 +814,14 @@ function stripTooltipMarkdown(text?: string): string {
   const renderStreamRow = (
     s: FrontDeskStreamItemDTO,
     dotClass: string,
-    opts?: { showRepo?: boolean; nested?: boolean; childCount?: number; detachedParentTitle?: string },
+    opts?: {
+      showRepo?: boolean;
+      nested?: boolean;
+      childCount?: number;
+      treeCollapsed?: boolean;
+      onToggleTree?: () => void;
+      detachedParentTitle?: string;
+    },
   ) => {
     const isSelected = section === "workspace" && selectedStreamId === s.id;
     const hasDraft = Boolean(drafts[s.id]?.trim());
@@ -803,22 +829,11 @@ function stripTooltipMarkdown(text?: string): string {
     const primaryRepo = opts?.showRepo && s.repo_names && s.repo_names.length > 0 ? s.repo_names[0] : "";
     const cleanStatus = stripTooltipMarkdown(s.status_line);
     const hasSubLabel = Boolean(opts?.detachedParentTitle);
+    const hasChildren = Boolean(opts?.childCount && opts.childCount > 0 && opts?.onToggleTree);
     return (
-      <button
+      <div
         key={s.id}
-        type="button"
-        onClick={() => selectStream(s.id)}
-        title={[
-          s.title,
-          opts?.detachedParentTitle ? `源自父会话: ${opts.detachedParentTitle}` : "",
-          s.repo_names?.length ? `仓库: ${s.repo_names.join(", ")}` : "",
-          cleanStatus,
-        ]
-          .filter(Boolean)
-          .join("\n")}
-        className={`mb-0.5 flex w-full items-center justify-between gap-2 rounded-[7px] px-2 text-left transition-colors ${
-          hasSubLabel ? "py-1.5" : "h-[32px]"
-        } ${
+        className={`mb-0.5 flex w-full items-center gap-0.5 rounded-[7px] transition-colors ${
           isSelected
             ? "bg-hover font-medium text-ink"
             : s.group === "archived" && opts?.nested
@@ -826,44 +841,77 @@ function stripTooltipMarkdown(text?: string): string {
               : "text-ink-2 hover:bg-hover/65 hover:text-ink"
         }`}
       >
-        <span className="flex min-w-0 flex-1 items-center gap-1.5">
-          {opts?.nested && (
-            <span className="shrink-0 font-mono text-[10px] text-ink-3/80">└</span>
-          )}
-          <span className={`size-1.5 shrink-0 rounded-full ${dotClass}`} />
-          <span className="min-w-0 flex-1">
-            <span className={`block truncate ${opts?.nested ? "text-[12px]" : "text-[12.5px]"}`}>
-              {s.title}
+        {hasChildren && (
+          <button
+            type="button"
+            aria-label={opts?.treeCollapsed ? "展开子会话" : "收起子会话"}
+            title={opts?.treeCollapsed ? `展开 ${opts?.childCount} 个子会话` : "收起子会话"}
+            onClick={opts?.onToggleTree}
+            className="ml-1 inline-flex size-5 shrink-0 items-center justify-center rounded-[5px] text-ink-3 transition-colors hover:bg-inset hover:text-ink"
+          >
+            {opts?.treeCollapsed ? (
+              <ChevronRight className="size-3" />
+            ) : (
+              <ChevronDown className="size-3" />
+            )}
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => selectStream(s.id)}
+          title={[
+            s.title,
+            opts?.detachedParentTitle ? `源自父会话: ${opts.detachedParentTitle}` : "",
+            s.repo_names?.length ? `仓库: ${s.repo_names.join(", ")}` : "",
+            cleanStatus,
+          ]
+            .filter(Boolean)
+            .join("\n")}
+          className={`flex min-w-0 flex-1 items-center justify-between gap-2 text-left ${
+            hasChildren ? "pr-2 pl-0.5" : "px-2"
+          } ${hasSubLabel ? "py-1.5" : "h-[32px]"}`}
+        >
+          <span className="flex min-w-0 flex-1 items-center gap-1.5">
+            {opts?.nested && (
+              <span className="shrink-0 font-mono text-[10px] text-ink-3/80">└</span>
+            )}
+            <span className={`size-1.5 shrink-0 rounded-full ${dotClass}`} />
+            <span className="min-w-0 flex-1">
+              <span className={`block truncate ${opts?.nested ? "text-[12px]" : "text-[12.5px]"}`}>
+                {s.title}
+              </span>
+              {opts?.detachedParentTitle && (
+                <span className="block truncate text-[10.5px] text-ink-3">
+                  ↳ 源自 {opts.detachedParentTitle}
+                </span>
+              )}
             </span>
-            {opts?.detachedParentTitle && (
-              <span className="block truncate text-[10.5px] text-ink-3">
-                ↳ 源自 {opts.detachedParentTitle}
+          </span>
+          <span className="flex shrink-0 items-center gap-1.5">
+            {primaryRepo && (
+              <span className="max-w-[62px] truncate rounded-[4px] bg-inset px-1.5 py-0.5 font-mono text-[10px] text-ink-3">
+                {primaryRepo}
               </span>
             )}
+            {hasTimers && (
+              <span title={`已设 ${s.timer_count} 个定时唤醒`} className="text-orange">
+                <Clock className="size-3" />
+              </span>
+            )}
+            {hasDraft && <span className="size-1.5 rounded-full bg-accent" title="有未发草稿" />}
           </span>
-        </span>
-        <span className="flex shrink-0 items-center gap-1.5">
-          {opts?.childCount && opts.childCount > 0 ? (
-            <span
-              title={`包含 ${opts.childCount} 个派生子会话`}
-              className="rounded-full bg-inset px-1.5 py-0.5 font-mono text-[10px] text-ink-3 tabular-nums"
-            >
-              +{opts.childCount}
-            </span>
-          ) : null}
-          {primaryRepo && (
-            <span className="max-w-[62px] truncate rounded-[4px] bg-inset px-1.5 py-0.5 font-mono text-[10px] text-ink-3">
-              {primaryRepo}
-            </span>
-          )}
-          {hasTimers && (
-            <span title={`已设 ${s.timer_count} 个定时唤醒`} className="text-orange">
-              <Clock className="size-3" />
-            </span>
-          )}
-          {hasDraft && <span className="size-1.5 rounded-full bg-accent" title="有未发草稿" />}
-        </span>
-      </button>
+        </button>
+        {hasChildren && (
+          <button
+            type="button"
+            onClick={opts?.onToggleTree}
+            title={opts?.treeCollapsed ? `展开 ${opts?.childCount} 个子会话` : `收起 ${opts?.childCount} 个子会话`}
+            className="mr-1.5 shrink-0 rounded-full bg-inset px-1.5 py-0.5 font-mono text-[10px] text-ink-3 tabular-nums transition-colors hover:text-ink"
+          >
+            +{opts?.childCount}
+          </button>
+        )}
+      </div>
     );
   };
 
@@ -884,15 +932,25 @@ function stripTooltipMarkdown(text?: string): string {
           threads.find((t) => t.id === pid)?.title ||
           ""
         : "";
+    const hasChildren = node.children.length > 0;
+    const treeCollapsed = hasChildren && Boolean(collapsedStreamTrees[node.stream.id]);
     return (
       <div key={node.stream.id}>
         {renderStreamRow(node.stream, dotClassForStream(node.stream), {
           showRepo: opts?.showRepo,
           nested: depth > 0,
           childCount: node.children.length,
+          treeCollapsed,
+          onToggleTree: hasChildren
+            ? () =>
+                setCollapsedStreamTrees((cur) => ({
+                  ...cur,
+                  [node.stream.id]: !cur[node.stream.id],
+                }))
+            : undefined,
           detachedParentTitle: detachedParent || undefined,
         })}
-        {node.children.length > 0 && (
+        {hasChildren && !treeCollapsed && (
           <div className="ml-2.5 border-l border-line pl-1.5">
             {node.children.map((ch) =>
               renderStreamTree(ch, {

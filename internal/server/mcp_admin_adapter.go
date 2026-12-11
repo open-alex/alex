@@ -93,6 +93,29 @@ func (a *mcpAdminAdapter) InspectNodePath(ctx context.Context, scope domain.Auth
 	}, nil
 }
 
+func (a *mcpAdminAdapter) ProbeRepoRemote(ctx context.Context, scope domain.AuthScope, nodeID, remoteURL string, accessMode domain.RepoAccessMode) (mcp.AdminProbeRepoRemoteResult, error) {
+	s, err := a.ready()
+	if err != nil {
+		return mcp.AdminProbeRepoRemoteResult{}, err
+	}
+	mode := accessMode
+	if mode == "" {
+		mode = domain.RepoAccessReadOnly
+	}
+	res, err := s.engine.ProbeRepoRemote(ctx, scope, nodeID, remoteURL, mode)
+	if err != nil {
+		return mcp.AdminProbeRepoRemoteResult{}, err
+	}
+	return mcp.AdminProbeRepoRemoteResult{
+		OK:                    res.OK,
+		VerifyStatus:          res.VerifyStatus,
+		NormalizedOrigin:      res.NormalizedOrigin,
+		ResolvedDefaultBranch: res.ResolvedDefaultBranch,
+		ErrorCode:             res.ErrorCode,
+		Message:               res.Message,
+	}, nil
+}
+
 func (a *mcpAdminAdapter) ListChannels(ctx context.Context, scope domain.AuthScope, callerSpaceID string) ([]mcp.AdminChannelSummary, error) {
 	s, err := a.ready()
 	if err != nil {

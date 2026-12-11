@@ -162,6 +162,7 @@ type HubAdminPort interface {
 	ListProjects(ctx context.Context, scope domain.AuthScope, spaceID string, includeArchived bool) ([]AdminProjectSummary, error)
 	ListRepositories(ctx context.Context, scope domain.AuthScope, spaceID string) ([]AdminRepositorySummary, error)
 	InspectNodePath(ctx context.Context, scope domain.AuthScope, nodeID, localPath string, accessMode domain.RepoAccessMode) (AdminInspectPathResult, error)
+	ProbeRepoRemote(ctx context.Context, scope domain.AuthScope, nodeID, remoteURL string, accessMode domain.RepoAccessMode) (AdminProbeRepoRemoteResult, error)
 	ListChannels(ctx context.Context, scope domain.AuthScope, callerSpaceID string) ([]AdminChannelSummary, error)
 	CreateProject(ctx context.Context, scope domain.AuthScope, in AdminCreateProjectRequest) (AdminProjectSummary, error)
 	RegisterRepository(ctx context.Context, scope domain.AuthScope, in AdminRegisterRepoRequest) (AdminRegisterRepoResult, error)
@@ -193,6 +194,12 @@ func (g *Gateway) registerAdminTools(srv *sdkmcp.Server, isAllowed func(string) 
 			Description: "Non-mutating probe of an absolute host path on a compute node to detect whether it is a Git repo (with optional remote/branch) or a plain directory.",
 		}, g.toolInspectNodePath)
 	}
+	if isAllowed("alex_probe_repo_remote") {
+		sdkmcp.AddTool(srv, &sdkmcp.Tool{
+			Name:        "alex_probe_repo_remote",
+			Description: "Non-mutating host-side Git remote reachability probe (git ls-remote) executed outside the agent OS sandbox on an online compute node. ALWAYS use this (or alex_verify_repo_binding) instead of shell git ls-remote when verifying SSH/HTTPS repository access, because agent sandboxes physically mask ~/.ssh and Git credentials.",
+		}, g.toolProbeRepoRemote)
+	}
 	if isAllowed("alex_list_channels") {
 		sdkmcp.AddTool(srv, &sdkmcp.Tool{
 			Name:        "alex_list_channels",
@@ -208,7 +215,7 @@ func (g *Gateway) registerAdminTools(srv *sdkmcp.Server, isAllowed func(string) 
 	if isAllowed("alex_register_repository") {
 		sdkmcp.AddTool(srv, &sdkmcp.Tool{
 			Name:        "alex_register_repository",
-			Description: "Register a directory or Git repository in the current Space with one or more node bindings (attached local path or managed bare mirror), optionally linking it to a same-space Project.",
+			Description: "Register a directory or Git repository in the current Space with one or more node bindings (attached local path or managed bare mirror), optionally linking it to a same-space Project. Verification runs on the target Node host outside the agent sandbox (with real host SSH keys); do not rely on in-sandbox shell git ls-remote.",
 		}, g.toolRegisterRepository)
 	}
 	if isAllowed("alex_link_project_repository") {
@@ -226,7 +233,7 @@ func (g *Gateway) registerAdminTools(srv *sdkmcp.Server, isAllowed func(string) 
 	if isAllowed("alex_verify_repo_binding") {
 		sdkmcp.AddTool(srv, &sdkmcp.Tool{
 			Name:        "alex_verify_repo_binding",
-			Description: "Re-verify access, default branch, and remote origin for one repository binding on a target compute node in the current Space.",
+			Description: "Re-verify access, default branch, and remote origin for one repository binding on a target compute node in the current Space (runs on the Node host outside the agent sandbox with host SSH keys).",
 		}, g.toolVerifyRepoBinding)
 	}
 	if isAllowed("alex_update_channel_routing") {
@@ -324,6 +331,38 @@ func (g *Gateway) toolInspectNodePath(ctx context.Context, _ *sdkmcp.CallToolReq
 	if err != nil {
 		g.recordToolMetric(name, auth.vis, "error", start)
 		return nil, AdminInspectPathResult{}, err
+	}
+	g.recordToolMetric(name, auth.vis, "ok", start)
+	return nil, res, nil
+}
+
+// AdminProbeRepoRemoteResult summarizes a host-side non-mutating Git remote probe on a compute node.
+type AdminProbeRepoRemoteResult struct {
+	OK                    bool                    `json:"ok"`
+	VerifyStatus          domain.RepoVerifyStatus `json:"verify_status"`
+	NormalizedOrigin      string                  `json:"normalized_origin,omitempty"`
+	ResolvedDefaultBranch string                  `json:"resolved_default_branch,omitempty"`
+	ErrorCode             string                  `json:"error_code,omitempty"`
+	Message               string                  `json:"message,omitempty"`
+}
+
+type probeRepoRemoteToolInput struct {
+	NodeID     string                `json:"node_id"`
+	RemoteURL  string                `json:"remote_url"`
+	AccessMode domain.RepoAccessMode `json:"access_mode,omitempty"`
+}
+
+func (g *Gateway) toolProbeRepoRemote(ctx context.Context, _ *sdkmcp.CallToolRequest, in probeRepoRemoteToolInput) (*sdkmcp.CallToolResult, AdminProbeRepoRemoteResult, error) {
+	const name = "alex_probe_repo_remote"
+	auth, start := authFromContext(ctx), time.Now()
+	if g.deps.Admin == nil {
+		g.recordToolMetric(name, auth.vis, "error", start)
+		return nil, AdminProbeRepoRemoteResult{}, errors.New("hub admin port unavailable")
+	}
+	res, err := g.deps.Admin.ProbeRepoRemote(ctx, auth.scope, in.NodeID, in.RemoteURL, in.AccessMode)
+	if err != nil {
+		g.recordToolMetric(name, auth.vis, "error", start)
+		return nil, AdminProbeRepoRemoteResult{}, err
 	}
 	g.recordToolMetric(name, auth.vis, "ok", start)
 	return nil, res, nil

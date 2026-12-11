@@ -478,3 +478,37 @@ func TestCreateProjectInitialRepositoriesAndLinkedProjects(t *testing.T) {
 		t.Fatalf("attached hint = %q, want /srv/ops-docs", got)
 	}
 }
+
+func TestProbeRepoRemote(t *testing.T) {
+	t.Parallel()
+	_, eng, cmd, scope := openTopologyTestEnv(t)
+	ctx := context.Background()
+
+	var seenReq engine.VerifyRepoAccessInput
+	var seenNode string
+	cmd.verifyFn = func(nodeID string, req engine.VerifyRepoAccessInput) (engine.VerifyRepoAccessOutcome, error) {
+		seenNode = nodeID
+		seenReq = req
+		return engine.VerifyRepoAccessOutcome{
+			OK:                    true,
+			VerifyStatus:          domain.RepoVerifyOKRO,
+			NormalizedOrigin:      "git.example.com/acme/service",
+			ResolvedDefaultBranch: "master",
+		}, nil
+	}
+
+	out, err := eng.ProbeRepoRemote(ctx, scope, "node-a", "git@git.example.com:acme/service.git", "")
+	if err != nil {
+		t.Fatalf("ProbeRepoRemote: %v", err)
+	}
+	if !out.OK || out.ResolvedDefaultBranch != "master" {
+		t.Fatalf("unexpected outcome: %+v", out)
+	}
+	if seenNode != "node-a" || seenReq.MountMode != domain.RepoMountManaged || seenReq.VCSType != string(domain.RepoVCSGit) || seenReq.AccessMode != domain.RepoAccessReadOnly {
+		t.Fatalf("unexpected verify request: node=%s req=%+v", seenNode, seenReq)
+	}
+
+	if _, err := eng.ProbeRepoRemote(ctx, scope, "node-a", "not-a-valid-url", domain.RepoAccessReadOnly); !errors.Is(err, domain.ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput for bad remote, got %v", err)
+	}
+}

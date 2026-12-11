@@ -919,6 +919,40 @@ func (s *Service) InspectNodePath(ctx context.Context, scope domain.AuthScope, n
 	})
 }
 
+// ProbeRepoRemote runs a non-mutating host-side Git reachability probe (git ls-remote) on an online Node
+// outside the agent OS sandbox so agents can verify SSH/HTTPS remotes without exposing host ~/.ssh keys.
+func (s *Service) ProbeRepoRemote(ctx context.Context, scope domain.AuthScope, nodeID, remoteURL string, accessMode domain.RepoAccessMode) (VerifyRepoAccessOutcome, error) {
+	cleanNode := strings.TrimSpace(nodeID)
+	cleanRemote := strings.TrimSpace(remoteURL)
+	if cleanNode == "" || cleanRemote == "" {
+		return VerifyRepoAccessOutcome{}, fmt.Errorf("%w: node_id and remote_url are required", domain.ErrInvalidInput)
+	}
+	if _, err := domain.NormalizeGitRemote(cleanRemote); err != nil {
+		return VerifyRepoAccessOutcome{}, fmt.Errorf("%w: %w", domain.ErrInvalidInput, err)
+	}
+	if accessMode == "" {
+		accessMode = domain.RepoAccessReadOnly
+	}
+	if err := domain.ValidateRepoAccessMode(accessMode); err != nil {
+		return VerifyRepoAccessOutcome{}, err
+	}
+	node, err := s.store.Nodes().GetNode(ctx, scope, cleanNode)
+	if err != nil {
+		return VerifyRepoAccessOutcome{}, err
+	}
+	if node.State != domain.NodeStateOnline || s.commander == nil {
+		return VerifyRepoAccessOutcome{}, fmt.Errorf("%w: node %q is %s", domain.ErrNodeNotOnline, cleanNode, node.State)
+	}
+	return s.commander.VerifyRepoAccess(ctx, cleanNode, VerifyRepoAccessInput{
+		MountMode:      domain.RepoMountManaged,
+		VCSType:        string(domain.RepoVCSGit),
+		RemoteURL:      cleanRemote,
+		AccessMode:     accessMode,
+		TimeoutSeconds: 15,
+		TenantID:       scope.TenantID,
+	})
+}
+
 func (s *Service) probeBindingOutsideTx(
 	ctx context.Context,
 	scope domain.AuthScope,

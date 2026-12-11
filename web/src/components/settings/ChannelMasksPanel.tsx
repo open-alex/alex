@@ -78,6 +78,7 @@ const TOOL_GROUPS: ToolGroup[] = [
       { id: "alex_list_projects", name: "查看空间项目", risk: "只读", tone: "green", desc: "列出项目及关联仓库。" },
       { id: "alex_list_repositories", name: "查看目录与仓库", risk: "只读", tone: "green", desc: "列出空间池仓库、绑定路径与反查项目。" },
       { id: "alex_inspect_node_path", name: "探测节点路径", risk: "只读", tone: "green", desc: "探测指定节点绝对路径是否为 Git 仓库或目录。" },
+      { id: "alex_probe_repo_remote", name: "宿主侧探测远端仓库", risk: "只读", tone: "green", desc: "在目标节点宿主侧（沙箱外）非交互探测 Git 远端可达性与默认分支，不暴露私钥。" },
       { id: "alex_list_channels", name: "查看渠道实例", risk: "只读", tone: "green", desc: "查看脱敏后的渠道绑定与状态（不返回密钥）。" },
       { id: "alex_create_project", name: "新建空间项目", risk: "写入", tone: "orange", desc: "新建项目并可关联已有仓库。" },
       { id: "alex_register_repository", name: "注册目录或仓库", risk: "写入", tone: "orange", desc: "登记本地目录或 Git 仓库并绑定主机。" },
