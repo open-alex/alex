@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
-import { Plus, RefreshCw, Save, Shield, Trash2, UserRound, X } from "lucide-react";
+import { ArrowUpRight, Plus, RefreshCw, Save, Shield, Trash2, X } from "lucide-react";
 import {
   api,
   type CapabilityProfileDTO,
@@ -7,17 +7,20 @@ import {
   type ChannelMaskDTO,
   type SpaceDTO,
 } from "../../api/client";
+import { resolveDefaultSpaceId } from "../../lib/spaces";
 import { Button } from "../beautifui/Button";
 import { ValuePill } from "../beautifui/ValuePill";
 
 interface ChannelMasksPanelProps {
   spaces?: SpaceDTO[];
+  defaultSpaceId?: string;
   masks: ChannelMaskDTO[];
   capabilities: CapabilityProfileDTO[];
   channels: ChannelInstanceDTO[];
   loading: boolean;
   onRefresh: () => Promise<void>;
   onChannelUpdated: (updated: ChannelInstanceDTO) => void;
+  onOpenOwnerProfile?: () => void;
   onNotify: (tone: "success" | "error" | "info", message: string) => void;
 }
 
@@ -38,7 +41,7 @@ interface ToolGroup {
 const TOOL_GROUPS: ToolGroup[] = [
   {
     title: "记忆与知识库",
-    desc: "统一共享 Alex 的长期记忆与空间知识（面具不再维护独立 MEMORY.md）",
+    desc: "统一共享 Alex 的长期档案与空间知识（对外角色不再单独维护 MEMORY.md）",
     items: [
       { id: "alex_context_search", name: "检索历史与知识库", risk: "只读", tone: "green", desc: "按可见性边界检索过往对话、事项与 brain/ 知识。" },
       { id: "alex_brain_read", name: "读取知识库文档", risk: "只读", tone: "green", desc: "读取允许范围内的方案、ADR 与运行手册。" },
@@ -86,7 +89,7 @@ const TOOL_GROUPS: ToolGroup[] = [
   },
   {
     title: "Vault 密钥（敏感）",
-    desc: "对外或群聊面具请保持关闭",
+    desc: "对外或群聊角色请保持关闭",
     items: [
       { id: "alex_secret_list", name: "查看密钥名列表", risk: "只读", tone: "neutral", desc: "仅返回 Vault 密钥名称，绝不返回明文。" },
       { id: "alex_secret_use", name: "申请注入密钥", risk: "高危", tone: "red", desc: "经审批后向目标 Node 一次性注入环境变量密钥。" },
@@ -98,8 +101,8 @@ const VISIBILITY_META: Record<
   ChannelMaskDTO["visibility"],
   { label: string; tone: "green" | "accent" | "orange"; hint: string }
 > = {
-  private: { label: "private · 私有全量", tone: "accent", hint: "可访问个人 L0 档案与当前空间上下文，适合 owner 本人通道。" },
-  space: { label: "space · 空间隔离", tone: "green", hint: "屏蔽私有事件，仅可见当前空间内资料，适合团队协作/答疑通道。" },
+  private: { label: "private · 私有全量", tone: "accent", hint: "可访问个人 L0 档案与当前空间上下文，适合本人通道。" },
+  space: { label: "space · 空间隔离", tone: "green", hint: "屏蔽私有事件，仅可见当前空间内资料，适合团队协作或答疑通道。" },
   external_safe: { label: "external_safe · 对外安全", tone: "orange", hint: "最高隔离，禁止读取 me/profile.md 与私有工具，适合外部访客或高风险群。" },
 };
 
@@ -111,16 +114,27 @@ const DEFAULT_READONLY_TOOLS = [
   "alex_post_update",
 ];
 
+function channelSpaceId(ch: ChannelInstanceDTO, fallbackSpace: string): string {
+  const raw = ch.config?.default_space_id;
+  if (typeof raw === "string" && raw.trim()) {
+    return raw.trim();
+  }
+  return fallbackSpace;
+}
+
 export function ChannelMasksPanel({
   spaces = [],
+  defaultSpaceId = "",
   masks,
   capabilities,
   channels,
   loading,
   onRefresh,
   onChannelUpdated,
+  onOpenOwnerProfile,
   onNotify,
 }: ChannelMasksPanelProps) {
+  const fallbackSpace = defaultSpaceId || resolveDefaultSpaceId(spaces);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [editingId, setEditingId] = useState("");
@@ -130,7 +144,6 @@ export function ChannelMasksPanel({
   const [readonlyDefault, setReadonlyDefault] = useState(false);
   const [passRulesToSteps, setPassRulesToSteps] = useState(true);
   const [enabled, setEnabled] = useState(true);
-  const [defaultSpaceId, setDefaultSpaceId] = useState("");
   const [defaultCapabilityId, setDefaultCapabilityId] = useState("");
   const [toolsRestricted, setToolsRestricted] = useState(false);
   const [allowedTools, setAllowedTools] = useState<string[]>([]);
@@ -140,11 +153,10 @@ export function ChannelMasksPanel({
   const [deleting, setDeleting] = useState(false);
   const [bindingBusyId, setBindingBusyId] = useState<string | null>(null);
 
-  const channelsByMask = useMemo(() => {
+  const channelsByRole = useMemo(() => {
     const map = new Map<string, ChannelInstanceDTO[]>();
     for (const ch of channels) {
       const key = ch.mask_id?.trim() || "";
-      if (!key) continue;
       const list = map.get(key) ?? [];
       list.push(ch);
       map.set(key, list);
@@ -161,7 +173,6 @@ export function ChannelMasksPanel({
     setReadonlyDefault(true);
     setPassRulesToSteps(true);
     setEnabled(true);
-    setDefaultSpaceId("");
     setDefaultCapabilityId("");
     setToolsRestricted(true);
     setAllowedTools([...DEFAULT_READONLY_TOOLS]);
@@ -179,7 +190,6 @@ export function ChannelMasksPanel({
     setReadonlyDefault(m.readonly_default);
     setPassRulesToSteps(m.pass_rules_to_steps);
     setEnabled(m.enabled);
-    setDefaultSpaceId(m.default_space_id ?? "");
     setDefaultCapabilityId(m.default_capability_id ?? "");
     setToolsRestricted(m.allowed_tools_restricted);
     setAllowedTools([...(m.allowed_tools ?? [])]);
@@ -198,7 +208,11 @@ export function ChannelMasksPanel({
     if (saving) return;
     const cleanId = editingId.trim().toLowerCase();
     if (!cleanId || !displayName.trim()) {
-      onNotify("error", "请填写面具 ID 与对外显示名");
+      onNotify("error", "请填写角色 ID 与对外显示名");
+      return;
+    }
+    if (creating && cleanId === "default") {
+      onNotify("error", "default 为内置默认角色保留 ID，请使用其他标识");
       return;
     }
     setSaving(true);
@@ -212,14 +226,13 @@ export function ChannelMasksPanel({
           readonly_default: readonlyDefault,
           allowed_tools_restricted: toolsRestricted,
           allowed_tools: toolsRestricted ? allowedTools : [],
-          default_space_id: defaultSpaceId.trim() || undefined,
           default_capability_id: defaultCapabilityId.trim() || undefined,
           pass_rules_to_steps: passRulesToSteps,
           enabled,
           soul_markdown: soulMarkdown,
           agents_markdown: agentsMarkdown,
         });
-        onNotify("success", `已创建渠道面具「${displayName.trim()}」`);
+        onNotify("success", `已创建对外角色「${displayName.trim()}」`);
       } else {
         await api.updateChannelMask(cleanId, {
           display_name: displayName.trim(),
@@ -228,19 +241,18 @@ export function ChannelMasksPanel({
           readonly_default: readonlyDefault,
           allowed_tools_restricted: toolsRestricted,
           allowed_tools: toolsRestricted ? allowedTools : [],
-          default_space_id: defaultSpaceId.trim(),
           default_capability_id: defaultCapabilityId.trim(),
           pass_rules_to_steps: passRulesToSteps,
           enabled,
           soul_markdown: soulMarkdown,
           agents_markdown: agentsMarkdown,
         });
-        onNotify("success", `已更新渠道面具「${displayName.trim()}」（新回合自动生效且保持缓存前缀隔离）`);
+        onNotify("success", `已更新对外角色「${displayName.trim()}」（新回合自动生效且保持缓存前缀隔离）`);
       }
       await onRefresh();
       setDrawerOpen(false);
     } catch (err) {
-      onNotify("error", err instanceof Error ? err.message : "保存渠道面具失败");
+      onNotify("error", err instanceof Error ? err.message : "保存对外角色失败");
     } finally {
       setSaving(false);
     }
@@ -248,13 +260,13 @@ export function ChannelMasksPanel({
 
   const handleDelete = async () => {
     if (creating || !editingId || deleting) return;
-    if (!window.confirm(`确认删除面具「${displayName || editingId}」？已佩戴该面具的渠道将自动恢复为「Alex 本体（不戴面具）」。`)) {
+    if (!window.confirm(`确认删除对外角色「${displayName || editingId}」？已绑定该角色的渠道将自动切回 default。`)) {
       return;
     }
     setDeleting(true);
     try {
       await api.deleteChannelMask(editingId);
-      onNotify("success", `已删除渠道面具 ${editingId}`);
+      onNotify("success", `已删除对外角色 ${editingId}`);
       await onRefresh();
       setDrawerOpen(false);
     } catch (err) {
@@ -264,30 +276,48 @@ export function ChannelMasksPanel({
     }
   };
 
-  const handleChannelMaskBind = async (ch: ChannelInstanceDTO, nextMaskId: string) => {
+  const handleChannelSpaceBind = async (ch: ChannelInstanceDTO, nextSpaceId: string) => {
     if (bindingBusyId === ch.id) return;
     setBindingBusyId(ch.id);
     try {
-      const updated = await api.updateChannelInstance(ch.id, { mask_id: nextMaskId });
+      const nextCfg = { ...(ch.config ?? {}), default_space_id: nextSpaceId };
+      const updated = await api.updateChannelInstance(ch.id, { config: nextCfg });
       onChannelUpdated(updated);
-      const label = nextMaskId
-        ? masks.find((m) => m.id === nextMaskId)?.display_name || nextMaskId
-        : "Alex 本体（不戴面具）";
-      onNotify("success", `已将「${ch.display_name}」切换为：${label}`);
+      const label = spaces.find((s) => s.id === nextSpaceId)?.name || nextSpaceId;
+      onNotify("success", `已将「${ch.display_name}」归属空间切换为 ${label} (${nextSpaceId})`);
     } catch (err) {
-      onNotify("error", err instanceof Error ? err.message : "切换渠道面具失败");
+      onNotify("error", err instanceof Error ? err.message : "切换归属空间失败");
     } finally {
       setBindingBusyId(null);
     }
   };
 
+  const handleChannelRoleBind = async (ch: ChannelInstanceDTO, nextRoleId: string) => {
+    if (bindingBusyId === ch.id) return;
+    setBindingBusyId(ch.id);
+    try {
+      const updated = await api.updateChannelInstance(ch.id, { mask_id: nextRoleId });
+      onChannelUpdated(updated);
+      const label = nextRoleId
+        ? masks.find((m) => m.id === nextRoleId)?.display_name || nextRoleId
+        : "default";
+      onNotify("success", `已将「${ch.display_name}」对外角色切换为：${label}`);
+    } catch (err) {
+      onNotify("error", err instanceof Error ? err.message : "切换对外角色失败");
+    } finally {
+      setBindingBusyId(null);
+    }
+  };
+
+  const defaultBoundChannels = channelsByRole.get("") ?? [];
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1 space-y-1">
-          <h2 className="text-[16px] font-semibold tracking-tight text-ink">渠道面具</h2>
+          <h2 className="text-[16px] font-semibold tracking-tight text-ink">对外角色</h2>
           <p className="text-[12.5px] leading-relaxed text-ink-3">
-            系统始终只有一个主体助理 <span className="font-medium text-ink">Alex</span>。不同机器人渠道可按需佩戴可复用面具（对外名称、<code className="font-mono text-[11.5px]">soul.md</code> 语气、<code className="font-mono text-[11.5px]">agents.md</code> 渠道规则及硬安全边界）；留空即直接使用 Alex 本体。执行节点与模型统一由「能力画像」联合调度，不绑死在面具上。
+            仅定义该渠道对外的称呼、<code className="font-mono text-[11.5px]">agents.md</code> 渠道规则、<code className="font-mono text-[11.5px]">soul.md</code> 语气及硬权限边界，底层仍由统一的 <span className="font-medium text-ink">Alex</span> 执行与调度。角色全局可复用；空间归属在渠道侧先绑定，执行节点与模型由「能力画像与调度」决定。
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
@@ -297,7 +327,7 @@ export function ChannelMasksPanel({
           </Button>
           <Button variant="primary" size="sm" onClick={openCreate}>
             <Plus className="size-3.5" />
-            新建面具
+            新建角色
           </Button>
         </div>
       </div>
@@ -308,110 +338,169 @@ export function ChannelMasksPanel({
         <span className="font-medium text-ink">L0 缓存前缀顺序：</span>
         <span className="rounded bg-surface px-1.5 py-0.5 font-mono text-[11px] shadow-hairline">1. Alex Base</span>
         <span className="text-ink-3">→</span>
-        <span className="rounded bg-surface px-1.5 py-0.5 font-mono text-[11px] shadow-hairline">2. mask/agents.md</span>
+        <span className="rounded bg-surface px-1.5 py-0.5 font-mono text-[11px] shadow-hairline">2. 角色 agents.md</span>
         <span className="text-ink-3">→</span>
-        <span className="rounded bg-surface px-1.5 py-0.5 font-mono text-[11px] shadow-hairline">3. mask/soul.md（仅对话层）</span>
+        <span className="rounded bg-surface px-1.5 py-0.5 font-mono text-[11px] shadow-hairline">3. 角色 soul.md（仅对话层）</span>
       </div>
 
-      {/* Channel -> Mask quick binding table/cards */}
+      {/* Channel -> 1. Space -> 2. External Role binding table */}
       {channels.length > 0 && (
         <section className="space-y-2 rounded-card border border-line bg-surface p-4">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="text-[13px] font-semibold text-ink">渠道佩戴关系</h3>
-            <span className="text-[11px] text-ink-3">切换面具会自动隔离原生续跑会话，不中途串语气</span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-[13px] font-semibold text-ink">渠道绑定（先归属空间，再选对外角色）</h3>
+            <span className="text-[11px] text-ink-3">切换角色会自动隔离原生续跑会话，不中途串语气</span>
           </div>
           <div className="divide-y divide-line">
-            {channels.map((ch) => (
-              <div
-                key={ch.id}
-                className="flex flex-col gap-2 py-2.5 sm:flex-row sm:items-center sm:justify-between"
-              >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="truncate text-[13px] font-medium text-ink">{ch.display_name}</span>
-                    <span className="font-mono text-[11px] text-ink-3">
-                      {ch.plugin_id}:{ch.instance_key}
-                    </span>
+            {channels.map((ch) => {
+              const curSpace = channelSpaceId(ch, fallbackSpace);
+              const busy = bindingBusyId === ch.id;
+              return (
+                <div
+                  key={ch.id}
+                  className="flex flex-col gap-2.5 py-3 lg:flex-row lg:items-center lg:justify-between"
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="truncate text-[13px] font-medium text-ink">{ch.display_name}</span>
+                      <span className="font-mono text-[11px] text-ink-3">
+                        {ch.plugin_id}:{ch.instance_key}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:w-[420px] lg:shrink-0">
+                    <label className="flex flex-col gap-0.5 text-[10.5px] text-ink-3">
+                      <span>1. 归属空间</span>
+                      <select
+                        aria-label={`为 ${ch.display_name} 选择归属空间`}
+                        value={curSpace}
+                        disabled={busy || spaces.length === 0}
+                        onChange={(e) => void handleChannelSpaceBind(ch, e.target.value)}
+                        className="ade-input text-[12px]"
+                      >
+                        {curSpace && !spaces.some((s) => s.id === curSpace) && (
+                          <option value={curSpace}>{curSpace}</option>
+                        )}
+                        {spaces.map((sp) => (
+                          <option key={sp.id} value={sp.id}>
+                            {sp.name} ({sp.id})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="flex flex-col gap-0.5 text-[10.5px] text-ink-3">
+                      <span>2. 对外角色</span>
+                      <select
+                        aria-label={`为 ${ch.display_name} 选择对外角色`}
+                        value={ch.mask_id ?? ""}
+                        disabled={busy}
+                        onChange={(e) => void handleChannelRoleBind(ch, e.target.value)}
+                        className="ade-input text-[12px]"
+                      >
+                        <option value="">default</option>
+                        {masks.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.display_name} ({m.id} · {m.visibility})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
                   </div>
                 </div>
-                <select
-                  aria-label={`为 ${ch.display_name} 选择面具`}
-                  value={ch.mask_id ?? ""}
-                  disabled={bindingBusyId === ch.id}
-                  onChange={(e) => void handleChannelMaskBind(ch, e.target.value)}
-                  className="ade-input w-full text-[12px] sm:w-64"
-                >
-                  <option value="">不戴面具（Alex 本体）</option>
-                  {masks.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.display_name} ({m.id} · {m.visibility})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </section>
       )}
 
-      {/* Mask card grid */}
-      {masks.length === 0 ? (
-        <div className="rounded-card border border-dashed border-line bg-surface/50 px-5 py-10 text-center">
-          <UserRound className="mx-auto mb-2 size-5 text-ink-3" />
-          <p className="text-[13px] font-medium text-ink">当前全部渠道均直接使用 Alex 本体</p>
-          <p className="mt-1 text-[12px] text-ink-3">
-            如需给某个机器人或值班群配置专属名称、语气规则与只读/工具白名单，点击右上角「新建面具」。
-          </p>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          {masks.map((m) => {
-            const vis = VISIBILITY_META[m.visibility] ?? VISIBILITY_META.private;
-            const bound = channelsByMask.get(m.id) ?? [];
-            return (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => openEdit(m)}
-                className="flex flex-col gap-2.5 rounded-card border border-line bg-surface p-4 text-left transition-colors hover:border-line-strong hover:bg-hover/40"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="truncate text-[14px] font-semibold text-ink">{m.display_name}</span>
-                      <span className="font-mono text-[11px] text-ink-3">{m.id}</span>
-                    </div>
-                    {m.description && (
-                      <p className="mt-0.5 line-clamp-2 text-[12px] text-ink-3">{m.description}</p>
-                    )}
-                  </div>
-                  {!m.enabled && <ValuePill tone="neutral">已停用</ValuePill>}
-                </div>
+      {/* Role card grid (built-in default always first) */}
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <button
+          type="button"
+          onClick={() => onOpenOwnerProfile?.()}
+          className="flex flex-col gap-2.5 rounded-card border border-line bg-surface p-4 text-left transition-colors hover:border-line-strong hover:bg-hover/40"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="truncate font-mono text-[14px] font-semibold text-ink">default</span>
+                <ValuePill tone="neutral">内置默认</ValuePill>
+              </div>
+              <p className="mt-0.5 text-[12px] text-ink-3">
+                直接使用 Alex 的 L0 档案与内置策略，不叠加额外渠道规则；运行态默认可写，空间知识库正常更新。
+              </p>
+            </div>
+            {onOpenOwnerProfile && (
+              <span className="inline-flex shrink-0 items-center gap-0.5 text-[11px] text-accent">
+                编辑档案
+                <ArrowUpRight className="size-3" />
+              </span>
+            )}
+          </div>
 
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <ValuePill tone={vis.tone}>{m.visibility}</ValuePill>
-                  {m.readonly_default && <ValuePill tone="green">默认只读</ValuePill>}
-                  <ValuePill tone="neutral">
-                    {m.allowed_tools_restricted ? `限 ${m.allowed_tools.length} 工具` : "全量可见工具"}
-                  </ValuePill>
-                  {m.default_capability_id && (
-                    <ValuePill tone="accent">偏好: {m.default_capability_id}</ValuePill>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <ValuePill tone="accent">private</ValuePill>
+            <ValuePill tone="neutral">默认可写</ValuePill>
+            <ValuePill tone="neutral">全量可见工具</ValuePill>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2 text-[11px] text-ink-3">
+            <span>
+              {defaultBoundChannels.length > 0
+                ? `已绑定：${defaultBoundChannels.map((b) => b.display_name).join("、")}`
+                : "Web 主会话及未指定角色的渠道默认使用"}
+            </span>
+            <span>不可删除</span>
+          </div>
+        </button>
+
+        {masks.map((m) => {
+          const vis = VISIBILITY_META[m.visibility] ?? VISIBILITY_META.private;
+          const bound = channelsByRole.get(m.id) ?? [];
+          return (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => openEdit(m)}
+              className="flex flex-col gap-2.5 rounded-card border border-line bg-surface p-4 text-left transition-colors hover:border-line-strong hover:bg-hover/40"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="truncate text-[14px] font-semibold text-ink">{m.display_name}</span>
+                    <span className="font-mono text-[11px] text-ink-3">{m.id}</span>
+                  </div>
+                  {m.description && (
+                    <p className="mt-0.5 line-clamp-2 text-[12px] text-ink-3">{m.description}</p>
                   )}
                 </div>
+                {!m.enabled && <ValuePill tone="neutral">已停用</ValuePill>}
+              </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2 text-[11px] text-ink-3">
-                  <span>
-                    {bound.length > 0
-                      ? `已绑定：${bound.map((b) => b.display_name).join("、")}`
-                      : "未绑定渠道（可随时复用）"}
-                  </span>
-                  <span>{m.pass_rules_to_steps ? "子步共享 rules" : "子步仅 Base"}</span>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      )}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <ValuePill tone={vis.tone}>{m.visibility}</ValuePill>
+                <ValuePill tone={m.readonly_default ? "green" : "neutral"}>
+                  {m.readonly_default ? "只读沙箱" : "默认可写"}
+                </ValuePill>
+                <ValuePill tone="neutral">
+                  {m.allowed_tools_restricted ? `限 ${m.allowed_tools.length} 工具` : "全量可见工具"}
+                </ValuePill>
+                {m.default_capability_id && (
+                  <ValuePill tone="accent">偏好: {m.default_capability_id}</ValuePill>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2 text-[11px] text-ink-3">
+                <span>
+                  {bound.length > 0
+                    ? `已绑定：${bound.map((b) => b.display_name).join("、")}`
+                    : "未绑定渠道（全局可复用）"}
+                </span>
+                <span>{m.pass_rules_to_steps ? "子步共享 rules" : "子步仅 Base"}</span>
+              </div>
+            </button>
+          );
+        })}
+      </div>
 
       {/* Slide-over modal editor */}
       {drawerOpen && (
@@ -426,10 +515,10 @@ export function ChannelMasksPanel({
             <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3.5">
               <div className="min-w-0">
                 <h3 className="truncate text-[15px] font-semibold text-ink">
-                  {creating ? "新建渠道面具" : `编辑面具 · ${displayName || editingId}`}
+                  {creating ? "新建对外角色" : `编辑对外角色 · ${displayName || editingId}`}
                 </h3>
                 <p className="text-[11.5px] text-ink-3">
-                  仅定义对外身份、渠道规则与硬安全边界；不绑定节点、目录或固定 Worker
+                  全局可复用，仅定义对外身份、渠道规则与硬安全边界；空间与执行节点均不在此绑定
                 </p>
               </div>
               <button
@@ -445,13 +534,13 @@ export function ChannelMasksPanel({
             <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <label className="flex flex-col gap-1 text-[11.5px] text-ink-2">
-                  <span>面具 ID（对应 brain/masks/&lt;id&gt;/）</span>
+                  <span>角色 ID（对应 brain/masks/&lt;id&gt;/）</span>
                   <input
                     type="text"
                     value={editingId}
                     disabled={!creating}
                     onChange={(e) => setEditingId(e.target.value)}
-                    placeholder="如：oncall-duty"
+                    placeholder="如：oncall-duty（不可用 default）"
                     className="ade-input font-mono text-[12px]"
                   />
                 </label>
@@ -473,7 +562,7 @@ export function ChannelMasksPanel({
                   type="text"
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  placeholder="一句话说明该面具用于哪类渠道或群聊场景"
+                  placeholder="一句话说明该对外角色用于哪类渠道或群聊场景"
                   className="ade-input text-[12.5px]"
                 />
               </label>
@@ -481,34 +570,17 @@ export function ChannelMasksPanel({
               {/* Hard boundaries */}
               <div className="space-y-3 rounded-card border border-line bg-page/60 p-3.5">
                 <div className="text-[12px] font-semibold text-ink">硬安全边界（由 Hub 代码强制执行，子任务单调收敛）</div>
-                <label className="flex flex-col gap-1 text-[11.5px] text-ink-2">
-                  <span>可见性上限（Visibility）</span>
-                  <select
-                    value={visibility}
-                    onChange={(e) => setVisibility(e.target.value as ChannelMaskDTO["visibility"])}
-                    className="ade-input text-[12px]"
-                  >
-                    <option value="private">{VISIBILITY_META.private.label}</option>
-                    <option value="space">{VISIBILITY_META.space.label}</option>
-                    <option value="external_safe">{VISIBILITY_META.external_safe.label}</option>
-                  </select>
-                  <span className="text-[11px] text-ink-3">{VISIBILITY_META[visibility].hint}</span>
-                </label>
-
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <label className="flex flex-col gap-1 text-[11.5px] text-ink-2">
-                    <span>默认归属空间（可选）</span>
+                    <span>可见性上限（Visibility）</span>
                     <select
-                      value={defaultSpaceId}
-                      onChange={(e) => setDefaultSpaceId(e.target.value)}
+                      value={visibility}
+                      onChange={(e) => setVisibility(e.target.value as ChannelMaskDTO["visibility"])}
                       className="ade-input text-[12px]"
                     >
-                      <option value="">跟随系统默认空间</option>
-                      {spaces.map((sp) => (
-                        <option key={sp.id} value={sp.id}>
-                          {sp.name} ({sp.id})
-                        </option>
-                      ))}
+                      <option value="private">{VISIBILITY_META.private.label}</option>
+                      <option value="space">{VISIBILITY_META.space.label}</option>
+                      <option value="external_safe">{VISIBILITY_META.external_safe.label}</option>
                     </select>
                   </label>
                   <label className="flex flex-col gap-1 text-[11.5px] text-ink-2">
@@ -527,6 +599,7 @@ export function ChannelMasksPanel({
                     </select>
                   </label>
                 </div>
+                <p className="text-[11px] text-ink-3">{VISIBILITY_META[visibility].hint}</p>
 
                 <div className="flex flex-col gap-2 pt-1 text-[12px] text-ink-2">
                   <label className="inline-flex items-center gap-2">
@@ -551,7 +624,7 @@ export function ChannelMasksPanel({
                       checked={enabled}
                       onChange={(e) => setEnabled(e.target.checked)}
                     />
-                    <span>启用该面具</span>
+                    <span>启用该对外角色</span>
                   </label>
                 </div>
               </div>
@@ -656,7 +729,7 @@ export function ChannelMasksPanel({
                 </Button>
                 <Button variant="primary" size="sm" onClick={() => void handleSave()} disabled={saving}>
                   <Save className="size-3.5" />
-                  {saving ? "保存中…" : "保存面具"}
+                  {saving ? "保存中…" : "保存角色"}
                 </Button>
               </div>
             </div>

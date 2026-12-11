@@ -82,8 +82,9 @@ func TestReconcileChannelP2PRoutingOnUpdate(t *testing.T) {
 		PluginID:    "feishu",
 		InstanceKey: "bot1",
 		MaskID:      "work-mask",
+		ConfigJSON:  []byte(`{"default_space_id":"work"}`),
 	}
-	srv.reconcileChannelP2PRoutingOnUpdate(ctx, scope, inst, "work-mask", "dedicated", "main")
+	srv.reconcileChannelP2PRoutingOnUpdate(ctx, scope, inst, "work", "work-mask", "dedicated", "main")
 
 	if _, found, err := st.Routing().GetChannelBinding(ctx, scope, channelTag, "oc_p2p"); err != nil || found {
 		t.Fatalf("expected root p2p binding cleared, found=%v err=%v", found, err)
@@ -108,8 +109,9 @@ func TestReconcileChannelP2PRoutingOnUpdate(t *testing.T) {
 		PluginID:    "feishu",
 		InstanceKey: "bot2",
 		MaskID:      "second-mask",
+		ConfigJSON:  []byte(`{"default_space_id":"work"}`),
 	}
-	srv.reconcileChannelP2PRoutingOnUpdate(ctx, scope, inst2, "second-mask", "dedicated", "main")
+	srv.reconcileChannelP2PRoutingOnUpdate(ctx, scope, inst2, "work", "second-mask", "dedicated", "main")
 	mainThAfter, err := eng.EnsureMainThread(ctx, scope, "work")
 	if err != nil {
 		t.Fatalf("EnsureMainThread after bot2: %v", err)

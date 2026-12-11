@@ -67,4 +67,7 @@ func TestBuildL0StaticContextStrictThreeBlockPrefixCache(t *testing.T) {
 	if stepNoPass != baseOnly {
 		t.Fatalf("expected stepL0 == baseOnly when PassRulesToSteps=false")
 	}
+	if err := domain.ValidateMaskID("default"); err == nil {
+		t.Fatalf("expected reserved mask id 'default' to be rejected")
+	}
 }

@@ -397,6 +397,7 @@ func (s *Server) handleUpdateChannelInstance(w http.ResponseWriter, r *http.Requ
 		}
 	}
 	prevP2PMode := normalizedChannelP2PMode(mergedCfg)
+	prevSpace := s.resolveChannelSpaceFromMap(r.Context(), scope, mergedCfg)
 	var incomingCfg map[string]any
 	if req.Config != nil {
 		incomingCfg = *req.Config
@@ -407,6 +408,16 @@ func (s *Server) handleUpdateChannelInstance(w http.ResponseWriter, r *http.Requ
 	}
 	cleanIncoming, extractedSecrets := s.splitConfigAndSecrets(existing.PluginID, incomingCfg, incomingSecrets)
 	maps.Copy(mergedCfg, cleanIncoming)
+	if rawSp, ok := mergedCfg["default_space_id"].(string); ok {
+		cleanSp := strings.TrimSpace(rawSp)
+		mergedCfg["default_space_id"] = cleanSp
+		if cleanSp != "" {
+			if _, spErr := s.store.Spaces().GetSpace(r.Context(), scope, cleanSp); spErr != nil {
+				writeJSONError(w, statusForDomainErr(spErr), "space not found: "+cleanSp)
+				return
+			}
+		}
+	}
 
 	cfgBytes, err := json.Marshal(mergedCfg)
 	if err != nil {
@@ -437,7 +448,7 @@ func (s *Server) handleUpdateChannelInstance(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	nextP2PMode := normalizedChannelP2PMode(mergedCfg)
-	s.reconcileChannelP2PRoutingOnUpdate(r.Context(), scope, existing, prevMaskID, prevP2PMode, nextP2PMode)
+	s.reconcileChannelP2PRoutingOnUpdate(r.Context(), scope, existing, prevSpace, prevMaskID, prevP2PMode, nextP2PMode)
 	if s.channels != nil {
 		if existing.Mode == domain.ChannelModeManaged && existing.Enabled {
 			if syncErr := s.channels.SyncInstance(r.Context(), existing); syncErr != nil {
@@ -475,11 +486,10 @@ func channelInstanceSourceTag(pluginID, instanceKey string) string {
 	return p + ":" + k
 }
 
-func (s *Server) resolveChannelMaskSpace(ctx context.Context, scope domain.AuthScope, maskID string) string {
-	cleanID := strings.TrimSpace(maskID)
-	if cleanID != "" {
-		if m, err := s.store.Masks().GetChannelMask(ctx, scope, cleanID); err == nil && strings.TrimSpace(m.DefaultSpaceID) != "" {
-			return strings.TrimSpace(m.DefaultSpaceID)
+func (s *Server) resolveChannelSpaceFromMap(ctx context.Context, scope domain.AuthScope, cfg map[string]any) string {
+	if cfg != nil {
+		if raw, ok := cfg["default_space_id"].(string); ok && strings.TrimSpace(raw) != "" {
+			return strings.TrimSpace(raw)
 		}
 	}
 	if s.engine != nil {
@@ -488,19 +498,29 @@ func (s *Server) resolveChannelMaskSpace(ctx context.Context, scope domain.AuthS
 	return ""
 }
 
+// resolveChannelInstanceSpace returns the single source of truth for a channel instance's owning
+// Space: the channel's own config.default_space_id, falling back strictly to the active default Space.
+func (s *Server) resolveChannelInstanceSpace(ctx context.Context, scope domain.AuthScope, inst domain.ChannelInstance) string {
+	var cfg map[string]any
+	if len(inst.ConfigJSON) > 0 {
+		if err := json.Unmarshal(inst.ConfigJSON, &cfg); err != nil {
+			cfg = nil
+		}
+	}
+	return s.resolveChannelSpaceFromMap(ctx, scope, cfg)
+}
+
 // reconcileChannelP2PRoutingOnUpdate resets non-threaded P2P channel bindings when an instance's
-// p2p_mode or bound mask default space changes, and syncs dedicated thread origin_mask_id when
-// mask_id switches (thread_sessions stays keyed by mask_id so native CLI sessions never flip
-// persona mid-session).
+// p2p_mode or bound space changes, and syncs dedicated thread origin_mask_id when mask_id switches
+// (thread_sessions stays keyed by mask_id so native CLI sessions never flip persona mid-session).
 func (s *Server) reconcileChannelP2PRoutingOnUpdate(
 	ctx context.Context,
 	scope domain.AuthScope,
 	inst domain.ChannelInstance,
-	prevMaskID, prevP2PMode, nextP2PMode string,
+	prevSpace, prevMaskID, prevP2PMode, nextP2PMode string,
 ) {
 	nextMaskID := strings.TrimSpace(inst.MaskID)
-	prevSpace := s.resolveChannelMaskSpace(ctx, scope, prevMaskID)
-	nextSpace := s.resolveChannelMaskSpace(ctx, scope, nextMaskID)
+	nextSpace := s.resolveChannelInstanceSpace(ctx, scope, inst)
 	tag := channelInstanceSourceTag(inst.PluginID, inst.InstanceKey)
 	if prevP2PMode != nextP2PMode || (prevSpace != nextSpace && nextSpace != "") {
 		bindings, err := s.store.Routing().ListChannelBindingsByChannel(ctx, scope, tag)

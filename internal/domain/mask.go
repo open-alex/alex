@@ -14,6 +14,9 @@ func ValidateMaskID(id string) error {
 	if clean == "" {
 		return fmt.Errorf("mask id is required: %w", ErrInvalidInput)
 	}
+	if clean == "default" {
+		return fmt.Errorf("mask id %q is reserved for the built-in default role: %w", clean, ErrInvalidInput)
+	}
 	if len(clean) > 64 {
 		return fmt.Errorf("mask id too long (max 64): %w", ErrInvalidInput)
 	}

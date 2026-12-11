@@ -112,7 +112,7 @@ func TestMCPAdminAdapterEndToEndAndIsolation(t *testing.T) {
 		Mode:        domain.ChannelModeManaged,
 		Enabled:     true,
 		MaskID:      "mask-a",
-		ConfigJSON:  []byte(`{"p2p_mode":"dedicated","app_id":"cli_test"}`),
+		ConfigJSON:  []byte(`{"default_space_id":"space-a","p2p_mode":"dedicated","app_id":"cli_test"}`),
 		Status:      domain.ChannelStatusConnected,
 		CreatedAt:   now,
 		UpdatedAt:   now,

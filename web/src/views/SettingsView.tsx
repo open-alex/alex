@@ -419,7 +419,7 @@ export default function SettingsView({
     setChannelMaskId("");
     setWizardBotName(suggestedIndex === 1 ? "Alex" : `Alex ${suggestedIndex}`);
     setAutoEnable(true);
-    setFormConfig(buildDefaults(plug));
+    setFormConfig({ ...buildDefaults(plug), default_space_id: fallbackSpace });
     setFormSecrets({});
     setWizardSession(null);
     setWizardStatusText("");
@@ -434,7 +434,11 @@ export default function SettingsView({
     setDisplayName(inst.display_name);
     setChannelMaskId(inst.mask_id ?? "");
     setAutoEnable(inst.enabled);
-    setFormConfig({ ...buildDefaults(plug), ...(inst.config ?? {}) });
+    const merged = { ...buildDefaults(plug), ...(inst.config ?? {}) };
+    if (typeof merged.default_space_id !== "string" || !merged.default_space_id.trim()) {
+      merged.default_space_id = fallbackSpace;
+    }
+    setFormConfig(merged);
     setFormSecrets({});
     setWizardSession(null);
     setWizardStatusText("");
@@ -790,9 +794,9 @@ export default function SettingsView({
         },
         {
           id: "masks",
-          label: "渠道面具",
-          dot: masks.length > 0 ? "green" : "muted",
-          meta: masks.length > 0 ? `${masks.length} 个` : "本体",
+          label: "对外角色",
+          dot: "green",
+          meta: masks.length > 0 ? `default + ${masks.length}` : "仅 default",
         },
         {
           id: "capabilities",
@@ -1105,14 +1109,14 @@ export default function SettingsView({
                           </span>
                           <span className="text-ink-3">→</span>
                           <span>
-                            佩戴面具{" "}
-                            <strong className="font-semibold text-ink">
-                              {boundMask?.display_name || inst.mask_id || "Alex 本体（不戴面具）"}
-                            </strong>
+                            空间 <code className="font-mono text-ink">{space}</code>
                           </span>
                           <span className="text-ink-3">→</span>
                           <span>
-                            空间 <code className="font-mono text-ink">{space}</code>
+                            角色{" "}
+                            <strong className="font-semibold text-ink">
+                              {boundMask?.display_name || inst.mask_id || "default"}
+                            </strong>
                           </span>
                         </div>
 
@@ -1165,6 +1169,7 @@ export default function SettingsView({
           {tab === "masks" && (
             <ChannelMasksPanel
               spaces={spaces}
+              defaultSpaceId={fallbackSpace}
               masks={masks}
               capabilities={capabilities}
               channels={instances}
@@ -1175,6 +1180,7 @@ export default function SettingsView({
                 setInstances(next);
                 onChannelsChanged(next, plugins);
               }}
+              onOpenOwnerProfile={() => setTab("owner")}
               onNotify={onNotify}
             />
           )}
@@ -1610,21 +1616,46 @@ export default function SettingsView({
                 />
               </label>
 
-              <label className="flex flex-col gap-1 text-[11.5px] text-ink-3">
-                <span>佩戴渠道面具（可选，留空即直接使用 Alex 本体）</span>
-                <select
-                  value={channelMaskId}
-                  onChange={(e) => setChannelMaskId(e.target.value)}
-                  className="ade-input text-[12.5px]"
-                >
-                  <option value="">不戴面具（Alex 本体）</option>
-                  {masks.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.display_name} ({m.id} · {m.visibility})
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label className="flex flex-col gap-1 text-[11.5px] text-ink-3">
+                  <span>1. 归属空间</span>
+                  <select
+                    value={cfgStr(formConfig, "default_space_id") || fallbackSpace}
+                    onChange={(e) =>
+                      setFormConfig((prev) => ({ ...prev, default_space_id: e.target.value }))
+                    }
+                    className="ade-input text-[12.5px]"
+                  >
+                    {cfgStr(formConfig, "default_space_id") &&
+                      !spaces.some((s) => s.id === cfgStr(formConfig, "default_space_id")) && (
+                        <option value={cfgStr(formConfig, "default_space_id")}>
+                          {cfgStr(formConfig, "default_space_id")}
+                        </option>
+                      )}
+                    {spaces.map((sp) => (
+                      <option key={sp.id} value={sp.id}>
+                        {sp.name} ({sp.id})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="flex flex-col gap-1 text-[11.5px] text-ink-3">
+                  <span>2. 对外角色（全局可复用）</span>
+                  <select
+                    value={channelMaskId}
+                    onChange={(e) => setChannelMaskId(e.target.value)}
+                    className="ade-input text-[12.5px]"
+                  >
+                    <option value="">default</option>
+                    {masks.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.display_name} ({m.id} · {m.visibility})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
 
               {addMode === "wizard" && !editing && (
                 <div className="space-y-3 rounded-card border border-dashed border-line-strong bg-inset p-4">
@@ -1711,7 +1742,9 @@ export default function SettingsView({
                 </summary>
                 <div className="mt-2.5 space-y-3">
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    {routingFields.filter((f) => f.kind !== "bool").map((f) => renderField(f))}
+                    {routingFields
+                      .filter((f) => f.kind !== "bool" && f.key !== "default_space_id")
+                      .map((f) => renderField(f))}
                   </div>
                   <div className="space-y-2 pt-0.5">
                     {routingFields.filter((f) => f.kind === "bool").map((f) => renderField(f))}

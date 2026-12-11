@@ -404,36 +404,18 @@ func (b *repoBundle) GetSpaceUsageCounts(ctx context.Context, scope domain.AuthS
 		Count(&counts.OpenThreads).Error; err != nil {
 		return counts, b.store.classifyErr(err)
 	}
-	var maskIDs []string
-	if err := b.r.WithContext(ctx).Table("channel_masks").
-		Where("tenant_id = ? AND default_space_id = ?", scope.TenantID, cleanID).
-		Pluck("id", &maskIDs).Error; err != nil {
-		return counts, b.store.classifyErr(err)
-	}
-	counts.Agents = int64(len(maskIDs))
-	maskSet := make(map[string]struct{}, len(maskIDs))
-	for _, mid := range maskIDs {
-		maskSet[mid] = struct{}{}
-	}
 	var channels []struct {
-		MaskID     string `gorm:"column:mask_id"`
 		ConfigJSON string `gorm:"column:config_json"`
 	}
 	if err := b.r.WithContext(ctx).Table("channel_instances").
-		Select("mask_id, config_json").
+		Select("config_json").
 		Where("tenant_id = ?", scope.TenantID).
 		Find(&channels).Error; err != nil {
 		return counts, b.store.classifyErr(err)
 	}
 	for _, ch := range channels {
-		if ch.MaskID != "" {
-			if _, ok := maskSet[strings.TrimSpace(ch.MaskID)]; ok {
-				counts.ChannelInstances++
-				continue
-			}
-		}
-		raw := ch.ConfigJSON
-		if strings.TrimSpace(raw) == "" {
+		raw := strings.TrimSpace(ch.ConfigJSON)
+		if raw == "" {
 			continue
 		}
 		var cfg map[string]any
@@ -442,12 +424,6 @@ func (b *repoBundle) GetSpaceUsageCounts(ctx context.Context, scope domain.AuthS
 		}
 		if ds, ok := cfg["default_space_id"].(string); ok && strings.TrimSpace(ds) == cleanID {
 			counts.ChannelInstances++
-			continue
-		}
-		if mid, ok := cfg["mask_id"].(string); ok && mid != "" {
-			if _, matched := maskSet[strings.TrimSpace(mid)]; matched {
-				counts.ChannelInstances++
-			}
 		}
 	}
 	return counts, nil

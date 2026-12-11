@@ -7,6 +7,7 @@ import {
   type SimulateScheduleResponse,
   type SpaceDTO,
 } from "../../api/client";
+import { resolveHarnessCatalog } from "../ade/HarnessIcons";
 import { resolveDefaultSpaceId } from "../../lib/spaces";
 import { Button } from "../beautifui/Button";
 import { ValuePill } from "../beautifui/ValuePill";
@@ -20,6 +21,45 @@ interface CapabilitiesPanelProps {
   onRefresh: () => Promise<void>;
   onSpaceUpdated?: (updated: SpaceDTO) => void;
   onNotify: (tone: "success" | "error" | "info", message: string) => void;
+}
+
+const CUSTOM_SENTINEL = "__custom__";
+const EFFORT_SUFFIX_RE = /-(low|medium|high|xhigh|max)$/i;
+
+interface NodeCompatibility {
+  nodeId: string;
+  label: string;
+  online: boolean;
+  supported: boolean;
+  reason: string;
+}
+
+/** Mirrors backend nodeSupportsProfileModel so the modal shows exact scheduling coverage before save. */
+function evaluateNodeSupport(node: NodeDTO, harnessId: string, model: string): NodeCompatibility {
+  const cleanHarness = harnessId.trim();
+  const cleanModel = model.trim();
+  const label = node.name?.trim() || node.id;
+  const online = node.state === "online";
+  if (!cleanHarness) {
+    return { nodeId: node.id, label, online, supported: false, reason: "未选 Harness" };
+  }
+  const instances = node.harness_instances ?? [];
+  const descs = node.harness_descriptors ?? [];
+  const desc = descs.find((d) => d.id === cleanHarness);
+  const hasHarness =
+    desc !== undefined || instances.includes(cleanHarness) || (instances.length === 0 && descs.length === 0);
+  if (!hasHarness) {
+    return { nodeId: node.id, label, online, supported: false, reason: `未安装 ${cleanHarness}` };
+  }
+  if (cleanModel && desc?.available_models && desc.available_models.length > 0) {
+    if (!desc.available_models.includes(cleanModel)) {
+      return { nodeId: node.id, label, online, supported: false, reason: "未上报该模型" };
+    }
+  }
+  if (!online) {
+    return { nodeId: node.id, label, online: false, supported: false, reason: node.state || "离线" };
+  }
+  return { nodeId: node.id, label, online: true, supported: true, reason: "" };
 }
 
 function splitCommaList(raw: string): string[] {
@@ -53,7 +93,9 @@ export function CapabilitiesPanel({
   const [capId, setCapId] = useState("");
   const [name, setName] = useState("");
   const [harnessId, setHarnessId] = useState("agy");
+  const [customHarnessMode, setCustomHarnessMode] = useState(false);
   const [model, setModel] = useState("");
+  const [customModelMode, setCustomModelMode] = useState(false);
   const [effort, setEffort] = useState("");
   const [tagsText, setTagsText] = useState("");
   const [whenToUse, setWhenToUse] = useState("");
@@ -78,22 +120,65 @@ export function CapabilitiesPanel({
   const [simRunning, setSimRunning] = useState(false);
   const [simResult, setSimResult] = useState<SimulateScheduleResponse | null>(null);
 
-  const knownHarnesses = useMemo(() => {
-    const set = new Set<string>(["agy", "claude-code", "codex"]);
-    for (const n of nodes) {
-      for (const h of n.harness_instances ?? []) {
-        if (h.trim()) set.add(h.trim());
+  const harnessCatalog = useMemo(() => resolveHarnessCatalog(nodes), [nodes]);
+  const onlineNodeCount = useMemo(
+    () => nodes.filter((n) => n.state === "online").length,
+    [nodes],
+  );
+  const sortedNodes = useMemo(
+    () => [...nodes].sort((a, b) => a.id.localeCompare(b.id)),
+    [nodes],
+  );
+  const selectedHarnessEntry = useMemo(
+    () => harnessCatalog.find((entry) => entry.id === harnessId.trim()) ?? null,
+    [harnessCatalog, harnessId],
+  );
+  const availableModels = useMemo(
+    () => selectedHarnessEntry?.availableModels ?? [],
+    [selectedHarnessEntry],
+  );
+  const availableEfforts = useMemo(
+    () =>
+      selectedHarnessEntry && selectedHarnessEntry.supportedEfforts.length > 0
+        ? selectedHarnessEntry.supportedEfforts
+        : ["low", "medium", "high", "xhigh", "max"],
+    [selectedHarnessEntry],
+  );
+  const modelOnlineCount = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const m of availableModels) {
+      let count = 0;
+      for (const n of sortedNodes) {
+        if (evaluateNodeSupport(n, harnessId, m).supported) {
+          count += 1;
+        }
       }
+      map.set(m, count);
     }
-    return Array.from(set).sort();
-  }, [nodes]);
+    return map;
+  }, [availableModels, sortedNodes, harnessId]);
+  const modalNodeMatches = useMemo(
+    () => sortedNodes.map((n) => evaluateNodeSupport(n, harnessId, model)),
+    [sortedNodes, harnessId, model],
+  );
+  const modalEligibleCount = useMemo(
+    () => modalNodeMatches.filter((m) => m.supported).length,
+    [modalNodeMatches],
+  );
+  const modelIncludesEffort = useMemo(
+    () => EFFORT_SUFFIX_RE.test(model.trim()),
+    [model],
+  );
 
   const openCreate = useCallback(() => {
+    const initialHarness = harnessCatalog[0]?.id || "claude-code";
     setCreating(true);
     setCapId("");
     setName("");
-    setHarnessId("claude-code");
+    setHarnessId(initialHarness);
+    setCustomHarnessMode(false);
     setModel("");
+    setCustomModelMode(false);
     setEffort("");
     setTagsText("coding");
     setWhenToUse("");
@@ -105,26 +190,64 @@ export function CapabilitiesPanel({
     setIsDefault(false);
     setEnabled(true);
     setModalOpen(true);
-  }, []);
+  }, [harnessCatalog]);
 
-  const openEdit = useCallback((cp: CapabilityProfileDTO) => {
-    setCreating(false);
-    setCapId(cp.id);
-    setName(cp.name);
-    setHarnessId(cp.harness_instance_id);
-    setModel(cp.model ?? "");
-    setEffort(cp.reasoning_effort ?? "");
-    setTagsText((cp.tags ?? []).join(", "));
-    setWhenToUse(cp.when_to_use ?? "");
-    setCostTier(cp.cost_tier || "medium");
-    setSpeedTier(cp.speed_tier || "medium");
-    setSupportsVision(cp.supports_vision);
-    setFallbacksText((cp.fallback_ids ?? []).join(", "));
-    setPriority(String(cp.priority || 100));
-    setIsDefault(cp.is_default);
-    setEnabled(cp.enabled);
-    setModalOpen(true);
-  }, []);
+  const openEdit = useCallback(
+    (cp: CapabilityProfileDTO) => {
+      const entry = harnessCatalog.find((e) => e.id === cp.harness_instance_id);
+      const curModel = cp.model ?? "";
+      setCreating(false);
+      setCapId(cp.id);
+      setName(cp.name);
+      setHarnessId(cp.harness_instance_id);
+      setCustomHarnessMode(Boolean(cp.harness_instance_id) && !entry);
+      setModel(curModel);
+      setCustomModelMode(
+        Boolean(curModel) && !(entry?.availableModels.includes(curModel) ?? false),
+      );
+      setEffort(cp.reasoning_effort ?? "");
+      setTagsText((cp.tags ?? []).join(", "));
+      setWhenToUse(cp.when_to_use ?? "");
+      setCostTier(cp.cost_tier || "medium");
+      setSpeedTier(cp.speed_tier || "medium");
+      setSupportsVision(cp.supports_vision);
+      setFallbacksText((cp.fallback_ids ?? []).join(", "));
+      setPriority(String(cp.priority || 100));
+      setIsDefault(cp.is_default);
+      setEnabled(cp.enabled);
+      setModalOpen(true);
+    },
+    [harnessCatalog],
+  );
+
+  const handleHarnessSelect = (nextValue: string) => {
+    if (nextValue === CUSTOM_SENTINEL) {
+      setCustomHarnessMode(true);
+      setHarnessId("");
+      setModel("");
+      setCustomModelMode(true);
+      return;
+    }
+    setCustomHarnessMode(false);
+    setHarnessId(nextValue);
+    const nextEntry = harnessCatalog.find((e) => e.id === nextValue);
+    if (model && !(nextEntry?.availableModels.includes(model) ?? false)) {
+      setModel("");
+      setCustomModelMode(false);
+    }
+  };
+
+  const handleModelSelect = (nextValue: string) => {
+    if (nextValue === CUSTOM_SENTINEL) {
+      setCustomModelMode(true);
+      if (availableModels.includes(model)) {
+        setModel("");
+      }
+      return;
+    }
+    setCustomModelMode(false);
+    setModel(nextValue);
+  };
 
   const handleDefaultNodeChange = async (nextNodeId: string) => {
     if (!activeSpace || savingDefaultNode) return;
@@ -245,7 +368,7 @@ export function CapabilitiesPanel({
         <div className="min-w-0 flex-1 space-y-1">
           <h2 className="text-[16px] font-semibold tracking-tight text-ink">能力画像与调度</h2>
           <p className="text-[12.5px] leading-relaxed text-ink-3">
-            无独立人格的 <span className="font-mono text-[11.5px] text-ink">Harness × Model</span> 执行能力目录。运行时自动与在线节点的实时 Harness 与熔断状态求交集，不再把某个渠道死锁到固定主机或目录。
+            无独立人格的 <span className="font-mono text-[11.5px] text-ink">Harness × Model</span> 执行能力目录。可选模型直接从在线节点上报的 <code className="font-mono text-[11px]">harness_descriptors</code> 动态加载，并实时计算可运行节点交集。
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
@@ -293,7 +416,7 @@ export function CapabilitiesPanel({
                 className="ade-input w-full text-[12px] sm:w-56"
               >
                 <option value="">不固定（按负载自动选择）</option>
-                {nodes.map((n) => (
+                {sortedNodes.map((n) => (
                   <option key={n.id} value={n.id}>
                     {n.name || n.id} ({n.state})
                   </option>
@@ -327,7 +450,7 @@ export function CapabilitiesPanel({
                   </div>
                   <div className="mt-0.5 font-mono text-[11.5px] text-ink-2">
                     {cp.harness_instance_id}
-                    {cp.model ? ` / ${cp.model}` : ""}
+                    {cp.model ? ` / ${cp.model}` : " / 节点默认模型"}
                     {cp.reasoning_effort ? ` · ${cp.reasoning_effort}` : ""}
                   </div>
                 </div>
@@ -357,6 +480,9 @@ export function CapabilitiesPanel({
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5 border-t border-line pt-2 text-[11px]">
+                <span className="font-mono text-[10.5px] text-ink-3">
+                  可运行 {cp.online_nodes.length}/{onlineNodeCount}
+                </span>
                 {cp.online_nodes.length > 0 ? (
                   cp.online_nodes.map((nid) => (
                     <span
@@ -444,7 +570,7 @@ export function CapabilitiesPanel({
                   className="ade-input text-[12px]"
                 >
                   <option value="">未指定</option>
-                  {nodes.map((n) => (
+                  {sortedNodes.map((n) => (
                     <option key={n.id} value={n.id}>
                       {n.name || n.id}
                     </option>
@@ -570,48 +696,130 @@ export function CapabilitiesPanel({
                   />
                 </label>
               </div>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <label className="flex flex-col gap-1 text-[11.5px] text-ink-2">
                   <span>Harness</span>
-                  <input
-                    type="text"
-                    list="known-harness-list"
-                    value={harnessId}
-                    onChange={(e) => setHarnessId(e.target.value)}
+                  <select
+                    aria-label="选择 Harness"
+                    value={customHarnessMode ? CUSTOM_SENTINEL : harnessId}
+                    onChange={(e) => handleHarnessSelect(e.target.value)}
                     className="ade-input font-mono text-[12px]"
-                  />
-                  <datalist id="known-harness-list">
-                    {knownHarnesses.map((h) => (
-                      <option key={h} value={h} />
+                  >
+                    {harnessCatalog.map((entry) => (
+                      <option key={entry.id} value={entry.id}>
+                        {entry.id} ({entry.onlineCount}/{onlineNodeCount} 在线)
+                      </option>
                     ))}
-                  </datalist>
+                    <option value={CUSTOM_SENTINEL}>手动输入其他 Harness…</option>
+                  </select>
+                  {customHarnessMode && (
+                    <input
+                      type="text"
+                      value={harnessId}
+                      onChange={(e) => setHarnessId(e.target.value)}
+                      placeholder="输入自定义 Harness ID"
+                      className="ade-input mt-1 font-mono text-[12px]"
+                    />
+                  )}
                 </label>
-                <label className="flex flex-col gap-1 text-[11.5px] text-ink-2">
-                  <span>模型（可选）</span>
-                  <input
-                    type="text"
-                    value={model}
-                    onChange={(e) => setModel(e.target.value)}
-                    placeholder="留空用节点默认"
-                    className="ade-input font-mono text-[12px]"
-                  />
-                </label>
+
                 <label className="flex flex-col gap-1 text-[11.5px] text-ink-2">
                   <span>推理强度</span>
                   <select
+                    aria-label="选择推理强度"
                     value={effort}
                     onChange={(e) => setEffort(e.target.value)}
                     className="ade-input text-[12px]"
                   >
                     <option value="">默认</option>
-                    <option value="low">low</option>
-                    <option value="medium">medium</option>
-                    <option value="high">high</option>
-                    <option value="xhigh">xhigh</option>
-                    <option value="max">max</option>
+                    {availableEfforts.map((lv) => (
+                      <option key={lv} value={lv}>
+                        {lv}
+                      </option>
+                    ))}
                   </select>
+                  {modelIncludesEffort && (
+                    <span className="text-[10.5px] text-ink-3">所选模型名已包含推理档位</span>
+                  )}
                 </label>
               </div>
+
+              <label className="flex flex-col gap-1 text-[11.5px] text-ink-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span>模型（从在线节点实时发现）</span>
+                  <span className="font-mono text-[10.5px] text-ink-3">
+                    {availableModels.length} 个候选
+                  </span>
+                </div>
+                <select
+                  aria-label="选择模型"
+                  value={customModelMode ? CUSTOM_SENTINEL : model}
+                  onChange={(e) => handleModelSelect(e.target.value)}
+                  className="ade-input font-mono text-[12px]"
+                >
+                  <option value="">
+                    跟随节点默认{selectedHarnessEntry?.defaultModel ? ` (${selectedHarnessEntry.defaultModel})` : ""}
+                  </option>
+                  {availableModels.map((m) => (
+                    <option key={m} value={m}>
+                      {m} ({modelOnlineCount.get(m) ?? 0}/{onlineNodeCount} 在线)
+                    </option>
+                  ))}
+                  <option value={CUSTOM_SENTINEL}>手动输入其他模型…</option>
+                </select>
+                {customModelMode && (
+                  <input
+                    type="text"
+                    value={model}
+                    onChange={(e) => setModel(e.target.value)}
+                    placeholder="输入模型名称（留空则跟随节点默认）"
+                    className="ade-input mt-1 font-mono text-[12px]"
+                  />
+                )}
+              </label>
+
+              {/* Live node compatibility preview */}
+              <div className="space-y-1.5 rounded-lg border border-line bg-page/70 px-3 py-2.5">
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="font-medium text-ink">当前可运行节点感知</span>
+                  <span
+                    className={`font-mono ${
+                      modalEligibleCount > 0
+                        ? "text-emerald-600 dark:text-emerald-400"
+                        : "text-amber-600 dark:text-amber-400"
+                    }`}
+                  >
+                    {modalEligibleCount}/{onlineNodeCount} 在线支持
+                  </span>
+                </div>
+                {modalNodeMatches.length === 0 ? (
+                  <p className="text-[11px] text-ink-3">暂无已注册节点。</p>
+                ) : (
+                  <div className="flex flex-wrap gap-1.5">
+                    {modalNodeMatches.map((item) =>
+                      item.supported ? (
+                        <span
+                          key={item.nodeId}
+                          className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 font-mono text-[10.5px] text-emerald-600 dark:text-emerald-400"
+                        >
+                          <span className="size-1.5 rounded-full bg-emerald-500" />
+                          {item.nodeId}
+                        </span>
+                      ) : (
+                        <span
+                          key={item.nodeId}
+                          title={item.reason}
+                          className="inline-flex items-center gap-1 rounded-full bg-inset px-2 py-0.5 font-mono text-[10.5px] text-ink-3"
+                        >
+                          {item.nodeId} · {item.reason}
+                        </span>
+                      ),
+                    )}
+                  </div>
+                )}
+              </div>
+
               <label className="flex flex-col gap-1 text-[11.5px] text-ink-2">
                 <span>能力标签（逗号分隔）</span>
                 <input
