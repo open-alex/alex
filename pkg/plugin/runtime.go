@@ -23,7 +23,7 @@ type RuntimeConfig struct {
 	DefaultHarness      string
 	DefaultModel        string
 	DefaultWorkdir      string
-	P2PMode             string // "main" (default, merges into the Space main Thread) | "dedicated"
+	P2PMode             string // "dedicated" (default, one persistent thread per bot) | "main" (merges into the Space main Thread)
 	MirrorWebTurns      bool   // when true, mirror Web-originated turns on threads bound to this instance
 	HideProcess         bool   // when true, default to direct final-result replies without thinking/tool trace cards
 	ReceiveUnboundGates *bool  // when true, escalate unbound Gates (e.g. Web/alert) to DefaultOwnerTarget

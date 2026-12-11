@@ -355,6 +355,7 @@ func (s *Server) handleUpdateChannelInstance(w http.ResponseWriter, r *http.Requ
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	prevAgentID := strings.TrimSpace(existing.AgentID)
 	clearDisplayName := false
 	if req.DisplayName != nil {
 		dn := strings.TrimSpace(*req.DisplayName)
@@ -388,6 +389,7 @@ func (s *Server) handleUpdateChannelInstance(w http.ResponseWriter, r *http.Requ
 			mergedCfg = make(map[string]any)
 		}
 	}
+	prevP2PMode := normalizedChannelP2PMode(mergedCfg)
 	var incomingCfg map[string]any
 	if req.Config != nil {
 		incomingCfg = *req.Config
@@ -427,6 +429,8 @@ func (s *Server) handleUpdateChannelInstance(w http.ResponseWriter, r *http.Requ
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	nextP2PMode := normalizedChannelP2PMode(mergedCfg)
+	s.reconcileChannelP2PRoutingOnUpdate(r.Context(), scope, existing, prevAgentID, prevP2PMode, nextP2PMode)
 	if s.channels != nil {
 		if existing.Mode == domain.ChannelModeManaged && existing.Enabled {
 			if syncErr := s.channels.SyncInstance(r.Context(), existing); syncErr != nil {
@@ -446,6 +450,80 @@ func (s *Server) handleUpdateChannelInstance(w http.ResponseWriter, r *http.Requ
 	secretIndex := s.configuredChannelSecretsIndex(r.Context(), scope)
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, s.channelInstanceToDTO(existing, secretIndex))
+}
+
+func normalizedChannelP2PMode(cfg map[string]any) string {
+	if raw, ok := cfg["p2p_mode"].(string); ok && strings.EqualFold(strings.TrimSpace(raw), "main") {
+		return "main"
+	}
+	return "dedicated"
+}
+
+func channelInstanceSourceTag(pluginID, instanceKey string) string {
+	p := strings.ToLower(strings.TrimSpace(pluginID))
+	k := strings.ToLower(strings.TrimSpace(instanceKey))
+	if k == "" {
+		return p
+	}
+	return p + ":" + k
+}
+
+func (s *Server) resolveChannelAgentSpace(ctx context.Context, scope domain.AuthScope, agentID string) string {
+	cleanID := strings.TrimSpace(agentID)
+	if cleanID != "" {
+		if ag, err := s.store.Agents().GetAgentProfile(ctx, scope, cleanID); err == nil && strings.TrimSpace(ag.SpaceID) != "" {
+			return strings.TrimSpace(ag.SpaceID)
+		}
+	}
+	if s.engine != nil {
+		return s.engine.ResolveDefaultSpaceID(ctx, scope)
+	}
+	return ""
+}
+
+// reconcileChannelP2PRoutingOnUpdate resets non-threaded P2P channel bindings when an instance's
+// p2p_mode or bound agent space changes so updates take effect on the very next DM without
+// disrupting group chats, topic sub-threads, or historical quote-reply refs. When targeting "main",
+// it also backfills an empty Space main thread agent_id without overwriting an existing assignment.
+func (s *Server) reconcileChannelP2PRoutingOnUpdate(
+	ctx context.Context,
+	scope domain.AuthScope,
+	inst domain.ChannelInstance,
+	prevAgentID, prevP2PMode, nextP2PMode string,
+) {
+	nextAgentID := strings.TrimSpace(inst.AgentID)
+	prevSpace := s.resolveChannelAgentSpace(ctx, scope, prevAgentID)
+	nextSpace := s.resolveChannelAgentSpace(ctx, scope, nextAgentID)
+	if prevP2PMode != nextP2PMode || (prevSpace != nextSpace && nextSpace != "") {
+		tag := channelInstanceSourceTag(inst.PluginID, inst.InstanceKey)
+		bindings, err := s.store.Routing().ListChannelBindingsByChannel(ctx, scope, tag)
+		if err != nil {
+			obs.Logger(ctx).Warn("list channel bindings during p2p_mode update failed", "channel", tag, "err", err)
+		} else {
+			for _, b := range bindings {
+				if !strings.EqualFold(strings.TrimSpace(b.ChatType), "p2p") || strings.TrimSpace(b.ThreadKey) != "" {
+					continue
+				}
+				if dErr := s.store.Routing().DeleteChannelBinding(ctx, scope, b.Channel, b.SessionKey); dErr != nil {
+					obs.Logger(ctx).Warn("reset p2p channel binding on mode update failed", "channel", b.Channel, "session_key", b.SessionKey, "err", dErr)
+				}
+			}
+		}
+	}
+	if nextP2PMode == "main" && nextAgentID != "" && s.engine != nil && nextSpace != "" {
+		mainTh, err := s.engine.EnsureMainThread(ctx, scope, nextSpace)
+		if err != nil {
+			obs.Logger(ctx).Warn("ensure main thread on p2p_mode update failed", "space_id", nextSpace, "err", err)
+			return
+		}
+		if strings.TrimSpace(mainTh.AgentID) == "" {
+			mainTh.AgentID = nextAgentID
+			mainTh.UpdatedAt = time.Now().UTC()
+			if uErr := s.store.Threads().UpdateThread(ctx, scope, mainTh); uErr != nil {
+				obs.Logger(ctx).Warn("backfill main thread agent_id on p2p_mode update failed", "thread_id", mainTh.ID, "agent_id", nextAgentID, "err", uErr)
+			}
+		}
+	}
 }
 
 func (s *Server) handleDeleteChannelInstance(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {

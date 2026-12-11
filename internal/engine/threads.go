@@ -1803,7 +1803,10 @@ func (s *Service) ResolveInboundRoute(ctx context.Context, scope domain.AuthScop
 	// 2. Existing active binding (native topic thread, P2P, or group) if still open and non-terminal.
 	if hasBinding {
 		if t, tErr := s.store.Threads().GetThread(ctx, scope, binding.ActiveThreadID); tErr == nil && s.isThreadAcceptingInbound(ctx, scope, t) {
-			if cleanAgent := strings.TrimSpace(in.AgentID); cleanAgent != "" && t.AgentID == "" && t.Kind != domain.ThreadKindMain {
+			allowBackfillMain := t.Kind == domain.ThreadKindMain &&
+				strings.EqualFold(strings.TrimSpace(in.ChatType), "p2p") &&
+				strings.EqualFold(strings.TrimSpace(in.P2PMode), "main")
+			if cleanAgent := strings.TrimSpace(in.AgentID); cleanAgent != "" && t.AgentID == "" && (t.Kind != domain.ThreadKindMain || allowBackfillMain) {
 				t.AgentID = cleanAgent
 				t.UpdatedAt = s.now()
 				if uErr := s.store.Threads().UpdateThread(ctx, scope, t); uErr != nil {
@@ -1834,6 +1837,15 @@ func (s *Service) ResolveInboundRoute(ctx context.Context, scope domain.AuthScop
 		matchedBy = "thread_binding"
 	case in.ChatType == "p2p" && strings.EqualFold(strings.TrimSpace(in.P2PMode), "main"):
 		target, err = s.EnsureMainThread(ctx, scope, spaceID)
+		if err == nil {
+			if cleanAgent := strings.TrimSpace(in.AgentID); cleanAgent != "" && target.AgentID == "" {
+				target.AgentID = cleanAgent
+				target.UpdatedAt = s.now()
+				if uErr := s.store.Threads().UpdateThread(ctx, scope, target); uErr != nil {
+					obs.Logger(ctx).Warn("backfill agent_id on space main thread failed", "thread_id", target.ID, "agent_id", cleanAgent, "err", uErr)
+				}
+			}
+		}
 		matchedBy = "main_thread"
 	default:
 		defaultTitle := strings.TrimSpace(in.DefaultTitle)

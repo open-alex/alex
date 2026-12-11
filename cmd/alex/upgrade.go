@@ -36,6 +36,7 @@ const (
 	defaultNodeOnlinePoll     = 1 * time.Second
 	defaultUpgradeHTTPTimeout = 5 * time.Second
 	envCodesignIdentity       = "ALEX_CODESIGN_IDENTITY"
+	darwinCodesignIdentifier  = "io.github.open-alex.alex"
 	envHubToken               = "ALEX_HUB_TOKEN"
 	execFileMode              = 0o755
 	dirFileMode               = 0o755
@@ -664,7 +665,7 @@ func buildSignAndInstallLocal(ctx context.Context, opts upgradeOptions, meta bui
 		}
 		if _, err := deps.runner.Run(ctx, cmdRequest{
 			Name: "codesign",
-			Args: []string{"--force", "--sign", opts.codesignIdentity, tmpPath},
+			Args: []string{"--force", "--sign", opts.codesignIdentity, "--identifier", darwinCodesignIdentifier, tmpPath},
 		}); err != nil {
 			return fmt.Errorf("upgrade.codesign_local: %w", err)
 		}
@@ -893,7 +894,7 @@ func runRemoteRollingUpgrade(ctx context.Context, opts upgradeOptions, meta buil
 			if goos == "darwin" && rn.CodesignIdentity != "" && deps.goos == "darwin" {
 				if _, err := deps.runner.Run(ctx, cmdRequest{
 					Name: "codesign",
-					Args: []string{"--force", "--sign", rn.CodesignIdentity, artPath},
+					Args: []string{"--force", "--sign", rn.CodesignIdentity, "--identifier", darwinCodesignIdentifier, artPath},
 				}); err != nil {
 					return fmt.Errorf("upgrade.codesign_remote(%s): %w", rn.Name, err)
 				}

@@ -356,7 +356,7 @@ func TestRunUpgradeLocalAtomicBuildSignRestartAndHealthz(t *testing.T) {
 			}
 		case "codesign":
 			seenCodesign = true
-			if !slices.Equal(c.Args[:3], []string{"--force", "--sign", "Alex Local Codesign"}) {
+			if !slices.Equal(c.Args[:5], []string{"--force", "--sign", "Alex Local Codesign", "--identifier", darwinCodesignIdentifier}) {
 				t.Fatalf("codesign args = %v", c.Args)
 			}
 		case "launchctl":
