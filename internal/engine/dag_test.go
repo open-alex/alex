@@ -393,3 +393,143 @@ func TestIngestEventDedupFoldingAndDesignConfirmPublishHTML(t *testing.T) {
 		t.Fatalf("expected /p/design-doc-1 in ContextPack.Progress.Artifacts, got %+v", dmAfter.ContextPack.Progress.Artifacts)
 	}
 }
+
+func TestResumeMatterPlanRecoversCanceledAndFailedSteps(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "alex.db"), obs.NewMetrics())
+	if err != nil {
+		t.Fatalf("sqlite.Open: %v", err)
+	}
+	defer func() {
+		if cErr := st.Close(); cErr != nil {
+			t.Errorf("close store: %v", cErr)
+		}
+	}()
+
+	scope := domain.DefaultAuthScope()
+	now := time.Now().UTC()
+	seedOnlineNode(t, st, scope, "node-resume", []string{"mock"})
+
+	svc := engine.NewService(st, obs.NewMetrics())
+	matter, err := svc.CreateMatter(ctx, scope, engine.CreateMatterInput{Title: "Resume Interrupted Plan"})
+	if err != nil {
+		t.Fatalf("CreateMatter: %v", err)
+	}
+
+	planRes, err := svc.PlanSteps(ctx, scope, matter.ID, []engine.PlannedStepSpec{
+		{Name: "scan", HarnessInstanceID: "mock", Prompt: "step 1"},
+		{Name: "probe", HarnessInstanceID: "mock", Prompt: "step 2", DependsOn: []string{"scan"}},
+		{Name: "verify", HarnessInstanceID: "mock", Prompt: "step 3", DependsOn: []string{"probe"}},
+	})
+	if err != nil {
+		t.Fatalf("PlanSteps: %v", err)
+	}
+	if len(planRes.DispatchedRuns) != 1 {
+		t.Fatalf("expected 1 dispatched run, got %d", len(planRes.DispatchedRuns))
+	}
+
+	// Complete step 1 cleanly -> auto-dispatches step 2.
+	run1 := planRes.DispatchedRuns[0]
+	for _, tr := range [][2]domain.RunState{
+		{domain.RunStateQueued, domain.RunStateDispatching},
+		{domain.RunStateDispatching, domain.RunStateRunning},
+		{domain.RunStateRunning, domain.RunStateSucceeded},
+	} {
+		if err := st.Runs().TransitionRunState(ctx, scope, run1.ID, tr[0], tr[1], domain.RunPatch{
+			Summary:   "scan done",
+			UpdatedAt: now,
+		}); err != nil {
+			t.Fatalf("transition run1: %v", err)
+		}
+	}
+	if err := st.Runs().TransitionStepState(ctx, scope, run1.StepID, domain.StepStateRunning, domain.StepStateSucceeded, now); err != nil {
+		t.Fatalf("transition step1 succeeded: %v", err)
+	}
+	run1, err = st.Runs().GetRun(ctx, scope, run1.ID)
+	if err != nil {
+		t.Fatalf("GetRun run1: %v", err)
+	}
+	svc.OnRunTerminal(ctx, scope, run1, nil)
+
+	runsAfter1, err := st.Runs().ListRunsByMatter(ctx, scope, matter.ID)
+	if err != nil || len(runsAfter1) != 2 {
+		t.Fatalf("expected 2 runs after step1 succeeded, got %d err=%v", len(runsAfter1), err)
+	}
+	run2 := runsAfter1[1]
+
+	// Cancel step 2 (simulating node restart) -> cascades cancel to step 3 and updates thread status_line.
+	for _, tr := range [][2]domain.RunState{
+		{domain.RunStateQueued, domain.RunStateDispatching},
+		{domain.RunStateDispatching, domain.RunStateRunning},
+		{domain.RunStateRunning, domain.RunStateCancelling},
+		{domain.RunStateCancelling, domain.RunStateCanceled},
+	} {
+		if err := st.Runs().TransitionRunState(ctx, scope, run2.ID, tr[0], tr[1], domain.RunPatch{
+			Summary:   "harness canceled",
+			UpdatedAt: now,
+		}); err != nil {
+			t.Fatalf("transition run2 canceled: %v", err)
+		}
+	}
+	if err := st.Runs().TransitionStepState(ctx, scope, run2.StepID, domain.StepStateRunning, domain.StepStateCanceled, now); err != nil {
+		t.Fatalf("transition step2 canceled: %v", err)
+	}
+	run2, err = st.Runs().GetRun(ctx, scope, run2.ID)
+	if err != nil {
+		t.Fatalf("GetRun run2: %v", err)
+	}
+	svc.OnRunTerminal(ctx, scope, run2, nil)
+
+	stepsAfterCancel, err := st.Runs().ListStepsByMatter(ctx, scope, matter.ID)
+	if err != nil {
+		t.Fatalf("ListStepsByMatter: %v", err)
+	}
+	stateByName := make(map[string]domain.StepState, len(stepsAfterCancel))
+	for _, s := range stepsAfterCancel {
+		stateByName[s.Name] = s.State
+	}
+	if stateByName["scan"] != domain.StepStateSucceeded || stateByName["probe"] != domain.StepStateCanceled || stateByName["verify"] != domain.StepStateCanceled {
+		t.Fatalf("unexpected step states after cancel: %+v", stateByName)
+	}
+	if matter.ThreadID != "" {
+		th, tErr := st.Threads().GetThread(ctx, scope, matter.ThreadID)
+		if tErr != nil {
+			t.Fatalf("GetThread after cancel: %v", tErr)
+		}
+		if !strings.Contains(th.StatusLine, "已中断") {
+			t.Fatalf("expected thread status_line to reflect halted plan, got %q", th.StatusLine)
+		}
+	}
+
+	// ResumeMatterPlan must preserve scan=succeeded, reset probe+verify, and immediately dispatch probe.
+	resumed, err := svc.ResumeMatterPlan(ctx, scope, matter.ID)
+	if err != nil {
+		t.Fatalf("ResumeMatterPlan: %v", err)
+	}
+	if len(resumed.DispatchedRuns) != 1 {
+		t.Fatalf("expected 1 dispatched run on resume (probe), got %d", len(resumed.DispatchedRuns))
+	}
+	resumedByName := make(map[string]domain.StepState, len(resumed.Steps))
+	for _, s := range resumed.Steps {
+		resumedByName[s.Name] = s.State
+	}
+	if resumedByName["scan"] != domain.StepStateSucceeded || resumedByName["probe"] != domain.StepStateRunning || resumedByName["verify"] != domain.StepStatePending {
+		t.Fatalf("unexpected step states after resume: %+v", resumedByName)
+	}
+
+	// Hard invariant: outcome_unknown run blocks ResumeMatterPlan with ErrConflict.
+	run3 := resumed.DispatchedRuns[0]
+	for _, tr := range [][2]domain.RunState{
+		{domain.RunStateQueued, domain.RunStateDispatching},
+		{domain.RunStateDispatching, domain.RunStateRunning},
+		{domain.RunStateRunning, domain.RunStateOutcomeUnknown},
+	} {
+		if err := st.Runs().TransitionRunState(ctx, scope, run3.ID, tr[0], tr[1], domain.RunPatch{UpdatedAt: now}); err != nil {
+			t.Fatalf("transition run3 outcome_unknown: %v", err)
+		}
+	}
+	if _, err := svc.ResumeMatterPlan(ctx, scope, matter.ID); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("expected ErrConflict when matter has outcome_unknown run, got %v", err)
+	}
+}

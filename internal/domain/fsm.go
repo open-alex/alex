@@ -77,9 +77,9 @@ var stepTransitions = map[StepState][]StepState{
 	StepStateRunning:   {StepStateBlocked, StepStateSucceeded, StepStateFailed, StepStateCanceled},
 	StepStateBlocked:   {StepStateRunning, StepStateFailed, StepStateCanceled},
 	StepStateSucceeded: {},
-	StepStateFailed:    {StepStateReady, StepStateCanceled},
+	StepStateFailed:    {StepStatePending, StepStateReady, StepStateCanceled},
 	StepStateSkipped:   {},
-	StepStateCanceled:  {},
+	StepStateCanceled:  {StepStatePending, StepStateReady},
 }
 
 // TransitionStep validates a Step state transition.

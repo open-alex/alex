@@ -514,6 +514,23 @@ export default function ThreadView({
     [onGlobalRefresh, onNotify],
   );
 
+  const handleResumePlan = useCallback(async () => {
+    if (!matter?.id) return;
+    try {
+      const res = await api.resumeMatterPlan(matter.id);
+      await Promise.all([loadDetail(), onGlobalRefresh()]);
+      const dispatched = res.dispatched_runs?.length ?? 0;
+      onNotify(
+        "success",
+        dispatched > 0
+          ? `已恢复推进计划，重新派发 ${dispatched} 个步骤`
+          : "已重置中断步骤并等待依赖满足后调度",
+      );
+    } catch (err) {
+      onNotify("error", err instanceof Error ? err.message : "恢复推进计划失败");
+    }
+  }, [loadDetail, matter?.id, onGlobalRefresh, onNotify]);
+
   const loadTranscript = useCallback(async (runId: string) => {
     if (!runId) {
       setTranscript("");
@@ -1265,6 +1282,11 @@ export default function ThreadView({
                 timers={timers}
                 agentLabel={thread.origin_mask_id || undefined}
                 onCancelTimer={handleCancelTimer}
+                onResumePlan={
+                  matter && matter.state !== "done" && matter.state !== "canceled"
+                    ? handleResumePlan
+                    : undefined
+                }
               />
 
               {timeline.length === 0 ? (

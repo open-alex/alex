@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -239,6 +240,27 @@ func (s *Server) handleListFrontDeskStreams(w http.ResponseWriter, r *http.Reque
 		if rErr != nil {
 			runs = nil
 		}
+		if item.MatterID != "" {
+			if mRuns, mrErr := s.store.Runs().ListRunsByMatter(r.Context(), scope, item.MatterID); mrErr == nil && len(mRuns) > 0 {
+				seenRun := make(map[string]struct{}, len(runs)+len(mRuns))
+				for _, rObj := range runs {
+					seenRun[rObj.ID] = struct{}{}
+				}
+				for _, rObj := range mRuns {
+					if _, dup := seenRun[rObj.ID]; dup {
+						continue
+					}
+					seenRun[rObj.ID] = struct{}{}
+					runs = append(runs, rObj)
+				}
+				slices.SortFunc(runs, func(a, b domain.Run) int {
+					if c := a.CreatedAt.Compare(b.CreatedAt); c != 0 {
+						return c
+					}
+					return strings.Compare(a.ID, b.ID)
+				})
+			}
+		}
 		var latestRun *domain.Run
 		for i := len(runs) - 1; i >= 0; i-- {
 			rObj := runs[i]
@@ -262,10 +284,36 @@ func (s *Server) handleListFrontDeskStreams(w http.ResponseWriter, r *http.Reque
 			item.QueuedCount = len(queued)
 		}
 
+		// Clear stale transient dispatch status lines once no run is actually active.
+		if item.ActiveRunState == "" && isTransientDispatchStatusLine(item.StatusLine) {
+			item.StatusLine = ""
+		}
+
+		var planHaltedSummary string
+		if item.MatterID != "" && item.ActiveRunState == "" && item.Group != "archived" {
+			if steps, stErr := s.store.Runs().ListStepsByMatter(r.Context(), scope, item.MatterID); stErr == nil && len(steps) > 0 {
+				var doneCount, activeCount, haltedCount int
+				for _, st := range steps {
+					switch st.State {
+					case domain.StepStateSucceeded, domain.StepStateSkipped:
+						doneCount++
+					case domain.StepStatePending, domain.StepStateReady, domain.StepStateRunning, domain.StepStateBlocked:
+						activeCount++
+					case domain.StepStateFailed, domain.StepStateCanceled:
+						haltedCount++
+					}
+				}
+				if activeCount == 0 && haltedCount > 0 {
+					planHaltedSummary = fmt.Sprintf("推进计划已中断（%d/%d 已完成，可点击恢复）", doneCount, len(steps))
+				}
+			}
+		}
+
 		latestRunFailed := latestRun != nil && (latestRun.State == domain.RunStateFailedFatal ||
 			latestRun.State == domain.RunStateFailedTransient ||
 			latestRun.State == domain.RunStateFailedQuota ||
 			latestRun.State == domain.RunStateOutcomeUnknown)
+		latestRunCanceled := latestRun != nil && latestRun.State == domain.RunStateCanceled
 
 		// Determine attention group deterministically.
 		switch {
@@ -298,8 +346,16 @@ func (s *Server) handleListFrontDeskStreams(w http.ResponseWriter, r *http.Reque
 					item.StatusLine = "最近一轮执行失败，点击查看"
 				}
 			}
+		case planHaltedSummary != "":
+			item.Group = "needs_you"
+			if item.StatusLine == "" {
+				item.StatusLine = planHaltedSummary
+			}
 		default:
 			item.Group = "active"
+			if item.StatusLine == "" && latestRunCanceled {
+				item.StatusLine = "本轮执行已取消（可补充指令继续）"
+			}
 			if item.StatusLine == "" {
 				if turns, tErr := s.store.Threads().ListTurnsByThread(r.Context(), scope, th.ID, 200); tErr == nil && len(turns) > 0 {
 					last := turns[len(turns)-1]
@@ -636,4 +692,15 @@ func truncateText(s string, maxRunes int) string {
 		return s
 	}
 	return string(runes[:maxRunes]) + "…"
+}
+
+func isTransientDispatchStatusLine(raw string) bool {
+	s := strings.TrimSpace(raw)
+	switch s {
+	case "正在后台调度执行…", "正在后台执行…", "已收到你的指令，正在推进…",
+		"已收到补充指令，推进中…", "已按你的确认收到新指令，推进中…",
+		"已恢复推进计划，正在重新调度…":
+		return true
+	}
+	return strings.HasPrefix(s, "推进计划：正在执行「")
 }

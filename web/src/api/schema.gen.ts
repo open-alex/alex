@@ -468,6 +468,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/matters/{id}/resume-plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["resumeMatterPlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/steps/{id}/skip": {
         parameters: {
             query?: never;
@@ -4573,6 +4589,28 @@ export interface operations {
         responses: {
             /** @description Step DAG validated, persisted, and root steps dispatched */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanStepsResponse"];
+                };
+            };
+        };
+    };
+    resumeMatterPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Failed or canceled DAG steps reset to pending and ready steps dispatched */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };

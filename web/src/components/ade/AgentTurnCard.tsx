@@ -329,6 +329,13 @@ export function AgentTurnCard({
       ? "Worktree"
       : "";
 
+  const isCanceled = run.state === "canceled";
+  const isFailed =
+    run.state === "failed_fatal" ||
+    run.state === "failed_transient" ||
+    run.state === "failed_quota";
+  const isOutcomeUnknown = run.state === "outcome_unknown";
+
   return (
     <article className="space-y-2.5">
       {/* 1. High-signal 1-line Agent Key Info Header */}
@@ -355,6 +362,21 @@ export function AgentTurnCard({
               title="复用了该节点 + Harness + 工作目录对应的原生会话"
             >
               已续接
+            </span>
+          )}
+          {isCanceled && (
+            <span className="rounded-[6px] bg-orange-tint px-1.5 py-0.5 text-[10.5px] font-medium text-orange">
+              已取消
+            </span>
+          )}
+          {isFailed && (
+            <span className="rounded-[6px] bg-red-tint px-1.5 py-0.5 text-[10.5px] font-medium text-red">
+              {run.state === "failed_quota" ? "额度受限" : "执行失败"}
+            </span>
+          )}
+          {isOutcomeUnknown && (
+            <span className="rounded-[6px] bg-orange-tint px-1.5 py-0.5 text-[10.5px] font-medium text-orange">
+              待节点对账
             </span>
           )}
         </div>
@@ -404,6 +426,16 @@ export function AgentTurnCard({
                   <>
                     <span className="ade-live-dot size-2 shrink-0 rounded-full bg-accent text-accent" />
                     <span className="truncate font-medium text-ink">{parsed.liveToolLabel}</span>
+                  </>
+                ) : isCanceled || isFailed || isOutcomeUnknown ? (
+                  <>
+                    <AlertTriangle
+                      className={`size-3.5 shrink-0 ${isFailed ? "text-red" : "text-orange"}`}
+                    />
+                    <span className="truncate text-ink-2">
+                      {isCanceled ? "已中断 · " : isOutcomeUnknown ? "待对账 · " : "异常中断 · "}
+                      {parsed.toolSummary || `${parsed.tools.length} steps`}
+                    </span>
                   </>
                 ) : (
                   <>

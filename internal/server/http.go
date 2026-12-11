@@ -727,6 +727,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/matters/{id}/design-confirm", s.withAuth(s.handleDesignConfirm, true))
 	mux.HandleFunc("POST /api/v1/matters/{id}/dispatch", s.withAuth(s.handleDispatchRun, true))
 	mux.HandleFunc("POST /api/v1/matters/{id}/plan", s.withAuth(s.handlePlanSteps, true))
+	mux.HandleFunc("POST /api/v1/matters/{id}/resume-plan", s.withAuth(s.handleResumeMatterPlan, true))
 	mux.HandleFunc("POST /api/v1/matters/{id}/merge", s.withAuth(s.handleMergeMatter, true))
 	mux.HandleFunc("POST /api/v1/steps/{id}/skip", s.withAuth(s.handleSkipStep, true))
 	mux.HandleFunc("GET /api/v1/runs/{id}/inspect", s.withAuth(s.handleInspectRun, false))

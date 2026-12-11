@@ -279,6 +279,99 @@ func (s *Service) PlanSteps(ctx context.Context, scope domain.AuthScope, matterI
 	return PlanStepsResult{Steps: latestSteps, DispatchedRuns: dispatched}, nil
 }
 
+// ResumeMatterPlan resets all interrupted (failed or canceled) Steps on matterID back to pending
+// in a single atomic transaction while preserving already succeeded/skipped Steps, then invokes
+// AdvanceMatterDAG so root or unblocked Steps dispatch immediately.
+func (s *Service) ResumeMatterPlan(ctx context.Context, scope domain.AuthScope, matterID string) (PlanStepsResult, error) {
+	matter, err := s.store.Matters().GetMatter(ctx, scope, matterID)
+	if err != nil {
+		return PlanStepsResult{}, fmt.Errorf("engine.resume_plan.get_matter: %w", err)
+	}
+	if matter.State == domain.MatterStateDone || matter.State == domain.MatterStateCanceled {
+		return PlanStepsResult{}, fmt.Errorf("matter %s is %s; reopen before resuming plan: %w", matter.ID, matter.State, domain.ErrInvalidTransition)
+	}
+	steps, err := s.store.Runs().ListStepsByMatter(ctx, scope, matterID)
+	if err != nil {
+		return PlanStepsResult{}, fmt.Errorf("engine.resume_plan.list_steps: %w", err)
+	}
+	if len(steps) == 0 {
+		return PlanStepsResult{}, fmt.Errorf("matter %s has no planned steps to resume: %w", matter.ID, domain.ErrInvalidInput)
+	}
+	runs, err := s.store.Runs().ListRunsByMatter(ctx, scope, matterID)
+	if err != nil {
+		return PlanStepsResult{}, fmt.Errorf("engine.resume_plan.list_runs: %w", err)
+	}
+	activeStepIDs := make(map[string]bool)
+	for _, r := range runs {
+		if r.State == domain.RunStateOutcomeUnknown {
+			return PlanStepsResult{}, fmt.Errorf("matter %s has run %s in outcome_unknown pending node journal reconciliation: %w", matter.ID, r.ID, domain.ErrConflict)
+		}
+		if r.StepID != "" && domain.IsActiveRunState(r.State) {
+			activeStepIDs[r.StepID] = true
+		}
+	}
+
+	toReset := make([]domain.Step, 0, len(steps))
+	for _, st := range steps {
+		if st.State != domain.StepStateFailed && st.State != domain.StepStateCanceled {
+			continue
+		}
+		if activeStepIDs[st.ID] {
+			return PlanStepsResult{}, fmt.Errorf("step %s (%s) still has an active run: %w", st.ID, st.Name, domain.ErrConflict)
+		}
+		toReset = append(toReset, st)
+	}
+	if len(toReset) == 0 {
+		return PlanStepsResult{}, fmt.Errorf("matter %s has no failed or canceled steps to resume: %w", matter.ID, domain.ErrInvalidInput)
+	}
+
+	now := s.now()
+	err = s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
+		switch matter.State {
+		case domain.MatterStateIntake, domain.MatterStateWaitingHuman, domain.MatterStateWaitingExternal, domain.MatterStateVerifying:
+			if tErr := tx.Matters().TransitionMatterState(ctx, scope, matter.ID, matter.State, domain.MatterStateActive, now); tErr != nil {
+				return tErr
+			}
+		case domain.MatterStateActive, domain.MatterStateDone, domain.MatterStateCanceled:
+		}
+		for _, st := range toReset {
+			if tErr := tx.Runs().TransitionStepState(ctx, scope, st.ID, st.State, domain.StepStatePending, now); tErr != nil {
+				return tErr
+			}
+		}
+		if matter.ThreadID != "" {
+			if uErr := tx.Threads().UpdateThreadStatusLine(ctx, scope, matter.ThreadID, "已恢复推进计划，正在重新调度…", now); uErr != nil {
+				return uErr
+			}
+		}
+		return tx.Events().AppendEvent(ctx, scope, domain.Event{
+			SpaceID:    matter.SpaceID,
+			Visibility: domain.VisibilitySpace,
+			Source:     "dag",
+			Identity:   domain.IdentityOwner,
+			Kind:       "matter.plan_resumed",
+			ThreadID:   matter.ThreadID,
+			MatterID:   matter.ID,
+			TraceID:    obs.GetCorrelation(ctx).TraceID,
+			Summary:    fmt.Sprintf("Resumed %d interrupted DAG step(s) for matter %q", len(toReset), matter.Title),
+			OccurredAt: now,
+		})
+	})
+	if err != nil {
+		return PlanStepsResult{}, fmt.Errorf("engine.resume_plan.tx: %w", err)
+	}
+
+	dispatched, advErr := s.AdvanceMatterDAG(ctx, scope, matterID)
+	if advErr != nil {
+		obs.Logger(ctx).Warn("resume DAG advance partial or deferred", "matter_id", matterID, "err", advErr)
+	}
+	latestSteps, listErr := s.store.Runs().ListStepsByMatter(ctx, scope, matterID)
+	if listErr != nil {
+		return PlanStepsResult{Steps: steps, DispatchedRuns: dispatched}, nil
+	}
+	return PlanStepsResult{Steps: latestSteps, DispatchedRuns: dispatched}, nil
+}
+
 // SkipStep transitions a non-terminal Step to skipped and immediately advances any unblocked downstream Steps.
 func (s *Service) SkipStep(ctx context.Context, scope domain.AuthScope, stepID string) (domain.Step, error) {
 	st, err := s.store.Runs().GetStep(ctx, scope, stepID)
@@ -353,8 +446,9 @@ func (s *Service) AdvanceMatterDAG(ctx context.Context, scope domain.AuthScope, 
 
 	now := s.now()
 	var (
-		dispatched []domain.Run
-		firstErr   error
+		dispatched      []domain.Run
+		dispatchedNames []string
+		firstErr        error
 	)
 	for _, id := range order {
 		st := byID[id]
@@ -399,16 +493,26 @@ func (s *Service) AdvanceMatterDAG(ctx context.Context, scope domain.AuthScope, 
 		st.State = domain.StepStateRunning
 		byID[id] = st
 		dispatched = append(dispatched, run)
+		dispatchedNames = append(dispatchedNames, st.Name)
 	}
 
-	// If every Step on the Matter has succeeded/skipped, advance Matter active -> verifying.
-	allComplete := true
+	// Tally step outcomes so thread status_line and Matter completion stay accurate.
+	var (
+		doneCount             int
+		activeOrPendingCount  int
+		failedOrCanceledCount int
+	)
 	for _, st := range byID {
-		if st.State != domain.StepStateSucceeded && st.State != domain.StepStateSkipped {
-			allComplete = false
-			break
+		switch st.State {
+		case domain.StepStateSucceeded, domain.StepStateSkipped:
+			doneCount++
+		case domain.StepStatePending, domain.StepStateReady, domain.StepStateRunning, domain.StepStateBlocked:
+			activeOrPendingCount++
+		case domain.StepStateFailed, domain.StepStateCanceled:
+			failedOrCanceledCount++
 		}
 	}
+	allComplete := len(byID) > 0 && doneCount == len(byID)
 	if allComplete && matter.State == domain.MatterStateActive {
 		summary := fmt.Sprintf("All %d DAG step(s) completed; matter moved to verifying", len(byID))
 		if tErr := s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
@@ -433,6 +537,20 @@ func (s *Service) AdvanceMatterDAG(ctx context.Context, scope domain.AuthScope, 
 			obs.Logger(ctx).Warn("transition matter to verifying failed", "matter_id", matter.ID, "err", tErr)
 		} else if tErr == nil && matter.SourceChannel == domain.RepoProfilerSourceChannel {
 			s.finalizeDeepRepoProfileSuccess(ctx, scope, matter)
+		}
+	}
+	if matter.ThreadID != "" {
+		var statusLine string
+		switch {
+		case len(dispatchedNames) > 0:
+			statusLine = truncateRunes("推进计划：正在执行「"+strings.Join(dispatchedNames, "、")+"」…", 64)
+		case allComplete:
+			statusLine = "推进计划已完成，待验收"
+		case activeOrPendingCount == 0 && failedOrCanceledCount > 0:
+			statusLine = fmt.Sprintf("推进计划已中断（%d/%d 已完成，可点击恢复）", doneCount, len(byID))
+		}
+		if statusLine != "" {
+			s.setThreadStatusLineBestEffort(ctx, scope, matter.ThreadID, statusLine, now)
 		}
 	}
 	return dispatched, firstErr

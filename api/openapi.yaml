@@ -529,6 +529,22 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PlanStepsResponse"
+  /api/v1/matters/{id}/resume-plan:
+    post:
+      operationId: resumeMatterPlan
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Failed or canceled DAG steps reset to pending and ready steps dispatched
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanStepsResponse"
   /api/v1/steps/{id}/skip:
     post:
       operationId: skipStep

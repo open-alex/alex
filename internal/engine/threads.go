@@ -1485,6 +1485,7 @@ func (s *Service) handleTurnRunTerminal(ctx context.Context, scope domain.AuthSc
 	}
 	isRateLimit := run.State == domain.RunStateFailedTransient && run.ErrorCode == "rate_limited"
 	if run.State != domain.RunStateFailedQuota && !isRateLimit {
+		s.updateThreadStatusLineOnNonSuccess(ctx, scope, run, now)
 		s.drainThreadInbox(ctx, scope, run.ThreadID)
 		return
 	}
@@ -1517,11 +1518,74 @@ func (s *Service) handleTurnRunTerminal(ctx context.Context, scope domain.AuthSc
 	}
 	fallbacks := filterFallbacks(run.FallbackHarnesses, run.HarnessInstanceID)
 	if len(fallbacks) == 0 {
+		s.updateThreadStatusLineOnNonSuccess(ctx, scope, run, now)
 		s.drainThreadInbox(ctx, scope, run.ThreadID)
 		return
 	}
 	if !s.retryTurnOnFallback(ctx, scope, run, fallbacks, now) {
+		s.updateThreadStatusLineOnNonSuccess(ctx, scope, run, now)
 		s.drainThreadInbox(ctx, scope, run.ThreadID)
+	}
+}
+
+func (s *Service) updateThreadStatusLineOnNonSuccess(ctx context.Context, scope domain.AuthScope, run domain.Run, now time.Time) {
+	if run.ThreadID == "" {
+		return
+	}
+	// Do not overwrite status_line if another run on this thread or matter is still active.
+	if runs, err := s.store.Runs().ListRunsByThread(ctx, scope, run.ThreadID); err == nil {
+		for _, r := range runs {
+			if r.ID != run.ID && domain.IsActiveRunState(r.State) {
+				return
+			}
+		}
+	}
+	if run.MatterID != "" {
+		if runs, err := s.store.Runs().ListRunsByMatter(ctx, scope, run.MatterID); err == nil {
+			for _, r := range runs {
+				if r.ID != run.ID && domain.IsActiveRunState(r.State) {
+					return
+				}
+			}
+		}
+		if steps, err := s.store.Runs().ListStepsByMatter(ctx, scope, run.MatterID); err == nil && len(steps) > 0 {
+			var done, active, halted int
+			for _, st := range steps {
+				switch st.State {
+				case domain.StepStateSucceeded, domain.StepStateSkipped:
+					done++
+				case domain.StepStatePending, domain.StepStateReady, domain.StepStateRunning, domain.StepStateBlocked:
+					active++
+				case domain.StepStateFailed, domain.StepStateCanceled:
+					halted++
+				}
+			}
+			if active > 0 {
+				return
+			}
+			if halted > 0 {
+				s.setThreadStatusLineBestEffort(ctx, scope, run.ThreadID, fmt.Sprintf("推进计划已中断（%d/%d 已完成，可点击恢复）", done, len(steps)), now)
+				return
+			}
+		}
+	}
+	var statusLine string
+	switch run.State {
+	case domain.RunStateCanceled:
+		statusLine = "本轮执行已取消（可补充指令继续）"
+	case domain.RunStateFailedQuota:
+		statusLine = "额度受限，等待处理"
+	case domain.RunStateFailedTransient, domain.RunStateFailedFatal:
+		if msg := strings.TrimSpace(stripMarkdownSyntax(run.ErrorMessage)); msg != "" {
+			statusLine = truncateRunes("执行失败："+strings.ReplaceAll(msg, "\n", " "), 64)
+		} else {
+			statusLine = "最近一轮执行失败，可重试或补充指令"
+		}
+	case domain.RunStateQueued, domain.RunStateDispatching, domain.RunStateRunning, domain.RunStateAwaitingApproval, domain.RunStateCancelling, domain.RunStateSucceeded, domain.RunStateOutcomeUnknown:
+		return
+	}
+	if statusLine != "" {
+		s.setThreadStatusLineBestEffort(ctx, scope, run.ThreadID, statusLine, now)
 	}
 }
 

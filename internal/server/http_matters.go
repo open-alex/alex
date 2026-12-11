@@ -442,6 +442,36 @@ func (s *Server) handlePlanSteps(w http.ResponseWriter, r *http.Request, scope d
 	})
 }
 
+func (s *Server) handleResumeMatterPlan(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	matterID := r.PathValue("id")
+	res, err := s.engine.ResumeMatterPlan(r.Context(), scope, matterID)
+	if err != nil {
+		code := http.StatusInternalServerError
+		switch {
+		case errors.Is(err, domain.ErrNotFound):
+			code = http.StatusNotFound
+		case errors.Is(err, domain.ErrInvalidInput):
+			code = http.StatusBadRequest
+		case errors.Is(err, domain.ErrInvalidTransition), errors.Is(err, domain.ErrConflict):
+			code = http.StatusConflict
+		}
+		writeJSONError(w, code, err.Error())
+		return
+	}
+	stepDTOs := make([]openapi.StepDTO, 0, len(res.Steps))
+	for _, st := range res.Steps {
+		stepDTOs = append(stepDTOs, toStepDTO(st))
+	}
+	runDTOs := make([]openapi.RunDTO, 0, len(res.DispatchedRuns))
+	for _, run := range res.DispatchedRuns {
+		runDTOs = append(runDTOs, toRunDTO(run))
+	}
+	writeJSON(w, http.StatusOK, openapi.PlanStepsResponse{
+		Steps:          stepDTOs,
+		DispatchedRuns: runDTOs,
+	})
+}
+
 func (s *Server) handleSkipStep(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
 	st, err := s.engine.SkipStep(r.Context(), scope, r.PathValue("id"))
 	if err != nil {

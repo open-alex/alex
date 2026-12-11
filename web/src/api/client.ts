@@ -480,6 +480,11 @@ export const api = {
       body: JSON.stringify(body),
     }),
 
+  resumeMatterPlan: (matterId: string) =>
+    request<PlanStepsResponse>(`/api/v1/matters/${encodeURIComponent(matterId)}/resume-plan`, {
+      method: "POST",
+    }),
+
   skipStep: (stepId: string) =>
     request<StepDTO>(`/api/v1/steps/${encodeURIComponent(stepId)}/skip`, { method: "POST" }),
 

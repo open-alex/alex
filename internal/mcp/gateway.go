@@ -1340,6 +1340,7 @@ type planStepsOutput struct {
 	MatterID       string `json:"matter_id"`
 	StepsCreated   int    `json:"steps_created"`
 	RunsDispatched int    `json:"runs_dispatched"`
+	Note           string `json:"note,omitempty"`
 }
 
 func (g *Gateway) toolPlanSteps(ctx context.Context, _ *sdkmcp.CallToolRequest, in planStepsInput) (*sdkmcp.CallToolResult, planStepsOutput, error) {
@@ -1372,10 +1373,15 @@ func (g *Gateway) toolPlanSteps(ctx context.Context, _ *sdkmcp.CallToolRequest, 
 		return nil, planStepsOutput{}, err
 	}
 	g.recordToolMetric("alex_plan_steps", auth.vis, "ok", start)
+	note := ""
+	if dispatched > 0 {
+		note = "Root step(s) have already been dispatched asynchronously by the Hub scheduler. Do not duplicate step execution in this turn; briefly confirm the plan and end this turn."
+	}
 	return nil, planStepsOutput{
 		MatterID:       matterID,
 		StepsCreated:   created,
 		RunsDispatched: dispatched,
+		Note:           note,
 	}, nil
 }
 

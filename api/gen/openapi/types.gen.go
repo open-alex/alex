@@ -4186,6 +4186,9 @@ type ServerInterface interface {
 	// (POST /api/v1/matters/{id}/plan)
 	PlanMatterSteps(w http.ResponseWriter, r *http.Request, id string)
 
+	// (POST /api/v1/matters/{id}/resume-plan)
+	ResumeMatterPlan(w http.ResponseWriter, r *http.Request, id string)
+
 	// (GET /api/v1/mcp/servers)
 	ListExternalMCPServers(w http.ResponseWriter, r *http.Request)
 
@@ -6500,6 +6503,32 @@ func (siw *ServerInterfaceWrapper) PlanMatterSteps(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// ResumeMatterPlan operation middleware
+func (siw *ServerInterfaceWrapper) ResumeMatterPlan(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ResumeMatterPlan(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListExternalMCPServers operation middleware
 func (siw *ServerInterfaceWrapper) ListExternalMCPServers(w http.ResponseWriter, r *http.Request) {
 
@@ -8476,6 +8505,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/matters/{id}/pitfalls", wrapper.RecordMatterPitfall)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/matters/{id}/design-confirm", wrapper.RequestDesignConfirm)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/matters/{id}/plan", wrapper.PlanMatterSteps)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/matters/{id}/resume-plan", wrapper.ResumeMatterPlan)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/steps/{id}/skip", wrapper.SkipStep)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/matters/{id}/dispatch", wrapper.DispatchMatterRun)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/matters/{id}/merge", wrapper.MergeMatter)

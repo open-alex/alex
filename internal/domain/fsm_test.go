@@ -79,9 +79,9 @@ func TestStepFSM(t *testing.T) {
 		domain.StepStateRunning:   {domain.StepStateBlocked, domain.StepStateSucceeded, domain.StepStateFailed, domain.StepStateCanceled},
 		domain.StepStateBlocked:   {domain.StepStateRunning, domain.StepStateFailed, domain.StepStateCanceled},
 		domain.StepStateSucceeded: {},
-		domain.StepStateFailed:    {domain.StepStateReady, domain.StepStateCanceled},
+		domain.StepStateFailed:    {domain.StepStatePending, domain.StepStateReady, domain.StepStateCanceled},
 		domain.StepStateSkipped:   {},
-		domain.StepStateCanceled:  {},
+		domain.StepStateCanceled:  {domain.StepStatePending, domain.StepStateReady},
 	}
 	verifyMatrix(t, all, allowed, domain.TransitionStep)
 }

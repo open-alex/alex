@@ -824,6 +824,24 @@ export default function FrontDeskWorkspace({
     }
   };
 
+  const handleResumePlan = async () => {
+    const matterId = detail?.matter?.id;
+    if (!matterId) return;
+    try {
+      const res = await api.resumeMatterPlan(matterId);
+      await Promise.all([loadDetail(), onRefreshStreams()]);
+      const dispatched = res.dispatched_runs?.length ?? 0;
+      onNotify(
+        "success",
+        dispatched > 0
+          ? `已恢复推进计划，重新派发 ${dispatched} 个步骤`
+          : "已重置中断步骤并等待依赖满足后调度",
+      );
+    } catch (err) {
+      onNotify("error", err instanceof Error ? err.message : "恢复推进计划失败");
+    }
+  };
+
   const handleArchiveCurrent = async () => {
     if (!effectiveThreadId || isFrontDesk) return;
     try {
@@ -1464,7 +1482,7 @@ export default function FrontDeskWorkspace({
               className="inline-flex max-w-[260px] items-center gap-1 rounded-full border border-line bg-surface px-2.5 py-0.5 text-ink-2 transition-colors hover:border-line-strong hover:text-ink"
               title={`返回父会话：${parentStreamInfo.title}`}
             >
-              <span className="text-ink-3">↑ 源自</span>
+              <span className="shrink-0 whitespace-nowrap text-ink-3">↑ 源自</span>
               <span className="truncate font-medium">{parentStreamInfo.title}</span>
             </button>
           )}
@@ -1534,6 +1552,13 @@ export default function FrontDeskWorkspace({
                   timers={timers}
                   agentLabel={detail.thread?.origin_mask_id || undefined}
                   onCancelTimer={handleCancelTimer}
+                  onResumePlan={
+                    detail.matter &&
+                    detail.matter.state !== "done" &&
+                    detail.matter.state !== "canceled"
+                      ? handleResumePlan
+                      : undefined
+                  }
                 />
               )}
 
@@ -1695,7 +1720,56 @@ export default function FrontDeskWorkspace({
                 );
                 })()
               ) : (
-                (detail?.turns ?? []).map((t, i, arr) => renderTurn(t, i, arr.length))
+                <>
+                  {(detail?.turns ?? []).map((t, i, arr) => renderTurn(t, i, arr.length))}
+                  {(() => {
+                    const stepRuns = (detail?.runs ?? []).filter(
+                      (r) => Boolean(r.step_id) && !r.turn_id,
+                    );
+                    if (stepRuns.length === 0) return null;
+                    const stepNameById = new Map<string, string>();
+                    for (const st of detail?.steps ?? []) {
+                      stepNameById.set(st.id, st.name || st.id);
+                    }
+                    return (
+                      <div className="space-y-4 border-t border-line/70 pt-4">
+                        <div className="flex items-center justify-between px-1 text-[11.5px] font-medium text-ink-3">
+                          <span>推进计划执行记录</span>
+                          <span className="font-mono">{stepRuns.length} 次</span>
+                        </div>
+                        {stepRuns.map((run, idx) => (
+                          <div key={run.id} className="space-y-1.5">
+                            <div className="flex items-center gap-2 px-1 text-[11.5px] text-ink-3">
+                              <span className="inline-flex size-4 items-center justify-center rounded-full bg-inset font-mono text-[10px] font-semibold text-ink-2">
+                                {idx + 1}
+                              </span>
+                              <span className="font-mono font-medium text-ink-2">
+                                {stepNameById.get(run.step_id ?? "") ?? "step"}
+                              </span>
+                              {run.node_id && <span className="font-mono">@{run.node_id}</span>}
+                            </div>
+                            <AgentTurnCard
+                              run={run}
+                              events={eventsByRun.get(run.id) ?? []}
+                              nodes={nodes}
+                              isLatest={idx === stepRuns.length - 1}
+                              fallbackText={run.summary}
+                              resumed={isSessionResumedRun(run)}
+                              onCopyResume={(cmd) => {
+                                void navigator.clipboard?.writeText(cmd);
+                                onNotify("info", "已复制恢复命令");
+                              }}
+                              onStopRun={(rid) => {
+                                void api.cancelRun(rid).then(() => loadDetail());
+                              }}
+                              onOpenInspector={() => setDrawerOpen(true)}
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })()}
+                </>
               )}
 
               {/* Optimistic 0ms User Bubble + Live Triage/Dispatch Status */}

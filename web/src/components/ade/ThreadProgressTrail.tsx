@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
-import { ChevronDown, ChevronRight, Clock, ListChecks, X } from "lucide-react";
+import { AlertTriangle, ChevronDown, ChevronRight, Clock, ListChecks, RotateCcw, X } from "lucide-react";
 import type { RunDTO, ScheduledTimerDTO, StepDTO } from "../../api/client";
 import {
   AgentTrail,
@@ -14,6 +14,7 @@ export interface ThreadProgressTrailProps {
   timers: ScheduledTimerDTO[];
   agentLabel?: string;
   onCancelTimer?: (timerId: string) => Promise<void>;
+  onResumePlan?: () => Promise<void>;
 }
 
 function mapStepState(state: string): TrailStepState {
@@ -63,6 +64,7 @@ export function ThreadProgressTrail({
   timers,
   agentLabel,
   onCancelTimer,
+  onResumePlan,
 }: ThreadProgressTrailProps) {
   const activeTimers = useMemo(
     () =>
@@ -76,6 +78,7 @@ export function ThreadProgressTrail({
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [expandedTimerId, setExpandedTimerId] = useState<string | null>(null);
   const [cancelingId, setCancelingId] = useState<string | null>(null);
+  const [resumingPlan, setResumingPlan] = useState(false);
 
   useEffect(() => {
     if (activeTimers.length === 0) return;
@@ -128,6 +131,37 @@ export function ThreadProgressTrail({
     return out;
   }, [steps, latestRunByStep]);
 
+  const planInterrupt = useMemo(() => {
+    if (steps.length === 0) return null;
+    let done = 0;
+    let active = 0;
+    let failed = 0;
+    let canceled = 0;
+    for (const st of steps) {
+      switch (st.state) {
+        case "succeeded":
+        case "skipped":
+          done++;
+          break;
+        case "pending":
+        case "ready":
+        case "running":
+        case "blocked":
+          active++;
+          break;
+        case "failed":
+          failed++;
+          break;
+        case "canceled":
+          canceled++;
+          break;
+      }
+    }
+    if (active > 0 || failed + canceled === 0) return null;
+    const hasOutcomeUnknown = runs.some((r) => r.state === "outcome_unknown");
+    return { done, total: steps.length, failed, canceled, hasOutcomeUnknown };
+  }, [steps, runs]);
+
   if (trailSteps.length === 0 && activeTimers.length === 0) return null;
 
   const fullWidthStyle = { "--ui-atrc-w": "100%" } as CSSProperties;
@@ -136,7 +170,7 @@ export function ThreadProgressTrail({
     <div className="ade-view-enter w-full space-y-2.5">
       {/* Multi-step DAG plan via affectUI Pro AgentTrail (full-width flush with reading column) */}
       {trailSteps.length > 0 && (
-        <div style={fullWidthStyle}>
+        <div style={fullWidthStyle} className="space-y-2">
           <AgentTrail
             steps={trailSteps}
             title="推进计划"
@@ -164,6 +198,36 @@ export function ThreadProgressTrail({
             }}
             className="w-full"
           />
+
+          {planInterrupt && onResumePlan && (
+            <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-[10px] border border-orange/30 bg-orange-tint/45 px-3.5 py-2.5 text-[12px]">
+              <div className="flex min-w-0 items-center gap-2 text-ink-2">
+                <AlertTriangle className="size-3.5 shrink-0 text-orange" />
+                <span className="min-w-0">
+                  <strong className="font-medium text-ink">推进计划已中断</strong>
+                  {" · "}
+                  已完成 {planInterrupt.done}/{planInterrupt.total}
+                  {planInterrupt.failed > 0 ? ` · ${planInterrupt.failed} 步失败` : ""}
+                  {planInterrupt.canceled > 0 ? ` · ${planInterrupt.canceled} 步已取消` : ""}
+                  {planInterrupt.hasOutcomeUnknown
+                    ? "（存在待节点对账记录，请稍候）"
+                    : "（将保留已完成步骤，从中断处继续）"}
+                </span>
+              </div>
+              <button
+                type="button"
+                disabled={resumingPlan || planInterrupt.hasOutcomeUnknown}
+                onClick={() => {
+                  setResumingPlan(true);
+                  void onResumePlan().finally(() => setResumingPlan(false));
+                }}
+                className="ade-press inline-flex h-7 shrink-0 items-center gap-1.5 rounded-[7px] bg-ink px-3 text-[12px] font-medium text-canvas transition-opacity hover:opacity-90 disabled:opacity-45"
+              >
+                <RotateCcw className={`size-3 ${resumingPlan ? "animate-spin" : ""}`} />
+                <span>{resumingPlan ? "正在恢复调度…" : "恢复并继续执行"}</span>
+              </button>
+            </div>
+          )}
         </div>
       )}
 
