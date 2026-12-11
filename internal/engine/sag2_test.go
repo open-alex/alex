@@ -339,3 +339,72 @@ func TestJevScoreEvidenceUsesNoulInstructionsAndCriteria(t *testing.T) {
 		t.Fatalf("expected criteria with true/false strings, got %+v", q)
 	}
 }
+
+func TestSAG2ExcludesAgentsMasksAndOwnerSuggestions(t *testing.T) {
+	t.Parallel()
+	eng, brain, scope, cleanup := setupSAG2Fixture(t)
+	defer cleanup()
+	ctx := context.Background()
+
+	// Write excluded internal persona/role/queue documents.
+	excluded := []domain.BrainDoc{
+		{
+			Path:       "agents/legacy-bot/MEMORY.md",
+			SpaceID:    "personal",
+			Category:   "agents",
+			Title:      "Legacy Persona Memory",
+			Visibility: domain.VisibilityPrivate,
+			Body:       "UNIQUE_NOISE_AGENT_TOKEN_7788",
+		},
+		{
+			Path:       "masks/oncall/soul.md",
+			SpaceID:    "personal",
+			Category:   "masks",
+			Title:      "Oncall Role Soul",
+			Visibility: domain.VisibilityPrivate,
+			Body:       "UNIQUE_NOISE_MASK_TOKEN_7788",
+		},
+		{
+			Path:       domain.OwnerSuggestionsBrainPath,
+			SpaceID:    "personal",
+			Category:   "me",
+			Title:      "Owner Suggestions",
+			Visibility: domain.VisibilityPrivate,
+			Body:       "UNIQUE_NOISE_SUGGESTION_TOKEN_7788",
+		},
+	}
+	for _, doc := range excluded {
+		if _, err := brain.WriteDoc(ctx, scope, doc); err != nil {
+			t.Fatalf("write excluded doc %s: %v", doc.Path, err)
+		}
+	}
+
+	// Verify incremental indexing skipped them.
+	for _, tok := range []string{"UNIQUE_NOISE_AGENT_TOKEN_7788", "UNIQUE_NOISE_MASK_TOKEN_7788", "UNIQUE_NOISE_SUGGESTION_TOKEN_7788"} {
+		res, err := eng.SearchSAG2(ctx, scope, "personal", tok, domain.VisibilityPrivate, 5)
+		if err != nil {
+			t.Fatalf("search %s: %v", tok, err)
+		}
+		if len(res.Hits) != 0 {
+			t.Fatalf("expected incremental SAG2 to exclude %s, got %+v", tok, res.Hits)
+		}
+	}
+
+	// Verify full rebuild also excludes them while retaining genuine knowledge docs.
+	st, err := eng.RebuildSAG2Index(ctx, scope)
+	if err != nil {
+		t.Fatalf("rebuild sag2: %v", err)
+	}
+	if st.IndexedDocs != 3 || st.IndexedChunks == 0 {
+		t.Fatalf("expected rebuild to index exactly 3 genuine knowledge docs, got docs=%d chunks=%d", st.IndexedDocs, st.IndexedChunks)
+	}
+	for _, tok := range []string{"UNIQUE_NOISE_AGENT_TOKEN_7788", "UNIQUE_NOISE_MASK_TOKEN_7788", "UNIQUE_NOISE_SUGGESTION_TOKEN_7788"} {
+		res, err := eng.SearchSAG2(ctx, scope, "personal", tok, domain.VisibilityPrivate, 5)
+		if err != nil {
+			t.Fatalf("search after rebuild %s: %v", tok, err)
+		}
+		if len(res.Hits) != 0 {
+			t.Fatalf("expected rebuilt SAG2 to exclude %s, got %+v", tok, res.Hits)
+		}
+	}
+}

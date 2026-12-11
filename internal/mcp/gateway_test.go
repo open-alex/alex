@@ -558,6 +558,24 @@ func TestMCPRunSpaceVisibilityAndEmptyAllowlistDenyAll(t *testing.T) {
 	}); err == nil && !otherMaskWrite.IsError {
 		t.Fatalf("expected runtime channel mask write denial, got %s", extractFirstText(otherMaskWrite))
 	}
+	if meCatWrite, err := spaceSess.CallTool(ctx, &sdkmcp.CallToolParams{
+		Name:      "alex_brain_write",
+		Arguments: map[string]any{"category": "me", "slug": "profile", "title": "Owner", "body": "tamper"},
+	}); err == nil && !meCatWrite.IsError {
+		t.Fatalf("expected runtime category=me write denial, got %s", extractFirstText(meCatWrite))
+	}
+	if maskCatWrite, err := spaceSess.CallTool(ctx, &sdkmcp.CallToolParams{
+		Name:      "alex_brain_write",
+		Arguments: map[string]any{"category": "masks", "slug": "oncall", "title": "Mask", "body": "tamper"},
+	}); err == nil && !maskCatWrite.IsError {
+		t.Fatalf("expected runtime category=masks write denial, got %s", extractFirstText(maskCatWrite))
+	}
+	if agentCatWrite, err := spaceSess.CallTool(ctx, &sdkmcp.CallToolParams{
+		Name:      "alex_brain_write",
+		Arguments: map[string]any{"category": "agents", "slug": "legacy", "title": "Agent", "body": "tamper"},
+	}); err == nil && !agentCatWrite.IsError {
+		t.Fatalf("expected runtime category=agents write denial, got %s", extractFirstText(agentCatWrite))
+	}
 	if visEscWrite, err := spaceSess.CallTool(ctx, &sdkmcp.CallToolParams{
 		Name:      "alex_brain_write",
 		Arguments: map[string]any{"space_id": "personal", "category": "knowledge", "slug": "p", "title": "P", "visibility": "private", "body": "escalate"},

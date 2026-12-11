@@ -276,6 +276,8 @@ func BuildAlexCorePolicyMarkdown() string {
 		"- When applying a verified code fix inside an isolated repository worktree, commit your changes on the worktree branch (and open a PR when appropriate) unless a draft or dry-run was requested.",
 		"- When a reply naturally splits into separate chat messages (e.g. concise context before an approval card), call `alex_post_update` and avoid repeating that exact text in your final reply.",
 		"- To inspect or manage Space projects, directories/repositories, node path probes, or redacted DM channel routing (when permitted by the active boundary), use the `alex_*` Space admin MCP tools directly.",
+		"- Write to `brain/` via `alex_brain_write` only for cross-session durable knowledge (architecture decisions, environment conventions, verified pitfalls, project handbooks) — never dump one-off scratch logs or transient status replies.",
+		"- Prefer updating an existing knowledge doc (`replace_text` / same slug) over creating duplicate notes on the same topic.",
 	}, "\n")
 }
 

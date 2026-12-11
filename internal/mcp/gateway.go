@@ -899,9 +899,9 @@ func (g *Gateway) toolBrainRead(ctx context.Context, _ *sdkmcp.CallToolRequest, 
 }
 
 type brainWriteInput struct {
-	Path       string `json:"path,omitempty" jsonschema:"Optional explicit relative path (required for agents/<id>/MEMORY.md or replace_text/delete_text modes)"`
-	SpaceID    string `json:"space_id,omitempty" jsonschema:"Target space (default personal; use shared for shared skills)"`
-	Category   string `json:"category,omitempty" jsonschema:"One of: knowledge, adrs, postmortems, projects, skills, archive, agents"`
+	Path       string `json:"path,omitempty" jsonschema:"Optional explicit relative path (required for replace_text/delete_text modes; me/ and masks/ are forbidden at runtime)"`
+	SpaceID    string `json:"space_id,omitempty" jsonschema:"Target space (defaults to the active Space; use shared for shared skills)"`
+	Category   string `json:"category,omitempty" jsonschema:"One of: knowledge, adrs, postmortems, projects, skills, archive"`
 	Slug       string `json:"slug,omitempty" jsonschema:"Filename slug without .md"`
 	Title      string `json:"title" jsonschema:"Document title"`
 	Visibility string `json:"visibility,omitempty" jsonschema:"private, space, or external_safe"`
@@ -984,7 +984,7 @@ func (g *Gateway) toolBrainWrite(ctx context.Context, _ *sdkmcp.CallToolRequest,
 		g.recordToolMetric("alex_brain_write", auth.vis, "denied", start)
 		return nil, brainWriteOutput{}, fmt.Errorf("visibility %q exceeds caller ceiling %q: %w", finalVis, auth.vis, domain.ErrForbidden)
 	}
-	scopedSpace, sErr := enforceBrainWriteBoundary(rc, finalPath, finalSpace)
+	scopedSpace, sErr := enforceBrainWriteBoundary(rc, finalPath, finalSpace, finalCat)
 	if sErr != nil {
 		g.deps.Metrics.SecurityDenials.WithLabelValues("mcp_space_boundary").Inc()
 		g.recordToolMetric("alex_brain_write", auth.vis, "denied", start)
@@ -2015,18 +2015,29 @@ func enforceBrainReadPath(rc RunContext, vis domain.Visibility, rawPath, docSpac
 	return nil
 }
 
-func enforceBrainWriteBoundary(rc RunContext, rawPath, requestedSpace string) (string, error) {
-	bound := strings.TrimSpace(rc.SpaceID)
-	if bound == "" {
-		return strings.TrimSpace(requestedSpace), nil
+func enforceBrainWriteBoundary(rc RunContext, rawPath, requestedSpace, category string) (string, error) {
+	cleanCat := strings.ToLower(strings.TrimSpace(category))
+	switch cleanCat {
+	case "me":
+		return "", fmt.Errorf("direct write to owner L0 category %q is forbidden; use sedimentation suggestions: %w", cleanCat, domain.ErrForbidden)
+	case "masks", "agents":
+		return "", fmt.Errorf("direct runtime write to category %q is forbidden; update roles via Hub settings/API: %w", cleanCat, domain.ErrForbidden)
 	}
 	clean := normalizeRelBrainPath(rawPath)
 	if clean != "" {
 		switch {
 		case strings.HasPrefix(clean, "me/"):
 			return "", fmt.Errorf("direct write to owner L0 profile %q is forbidden; use sedimentation suggestions: %w", clean, domain.ErrForbidden)
-		case strings.HasPrefix(clean, "masks/"):
-			return "", fmt.Errorf("direct runtime write to channel mask document %q is forbidden; update masks via Hub settings/API: %w", clean, domain.ErrForbidden)
+		case strings.HasPrefix(clean, "masks/"), strings.HasPrefix(clean, "agents/"):
+			return "", fmt.Errorf("direct runtime write to role document %q is forbidden; update roles via Hub settings/API: %w", clean, domain.ErrForbidden)
+		}
+	}
+	bound := strings.TrimSpace(rc.SpaceID)
+	if bound == "" {
+		return strings.TrimSpace(requestedSpace), nil
+	}
+	if clean != "" {
+		switch {
 		case strings.HasPrefix(clean, "spaces/"):
 			seg := brainPathSegment(clean, 1)
 			if seg != "" && seg != bound {

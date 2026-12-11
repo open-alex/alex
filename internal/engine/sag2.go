@@ -139,6 +139,18 @@ func (s *Service) resolveSAG2Providers(ctx context.Context, scope domain.AuthSco
 	return scorer, helper, scorer != nil, helper != nil
 }
 
+// isSAG2ExcludedPath keeps internal persona files, channel operating masks, and structured JSON
+// queues out of knowledge retrieval so search candidates contain genuine knowledge documents only.
+func isSAG2ExcludedPath(rawPath string) bool {
+	clean := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(rawPath), "/"))
+	if clean == "" || strings.HasSuffix(clean, ".json") {
+		return true
+	}
+	return strings.HasPrefix(clean, "agents/") ||
+		strings.HasPrefix(clean, "masks/") ||
+		clean == strings.ToLower(domain.OwnerSuggestionsBrainPath)
+}
+
 // IndexBrainDoc incrementally chunks and upserts one Brain Markdown document into sag2.db.
 func (s *Service) IndexBrainDoc(ctx context.Context, scope domain.AuthScope, doc domain.BrainDoc) error {
 	s.sag2WriteMu.Lock()
@@ -150,7 +162,7 @@ func (s *Service) IndexBrainDoc(ctx context.Context, scope domain.AuthScope, doc
 	if idx == nil {
 		return nil
 	}
-	if strings.HasSuffix(strings.ToLower(doc.Path), ".json") {
+	if isSAG2ExcludedPath(doc.Path) {
 		return nil
 	}
 	chunks := ChunkBrainMarkdown(scope.TenantID, doc)
@@ -175,7 +187,7 @@ func (s *Service) RebuildSAG2Index(ctx context.Context, scope domain.AuthScope) 
 	}
 	allChunks := make([]domain.SAG2Chunk, 0, len(docs)*2)
 	for _, doc := range docs {
-		if strings.HasSuffix(strings.ToLower(doc.Path), ".json") {
+		if isSAG2ExcludedPath(doc.Path) {
 			continue
 		}
 		allChunks = append(allChunks, ChunkBrainMarkdown(scope.TenantID, doc)...)

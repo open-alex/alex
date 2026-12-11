@@ -117,6 +117,7 @@ type TriageConfig struct {
 	TimeoutMS             int                   `json:"timeout_ms,omitempty" toml:"timeout_ms,omitempty"`
 	DisambiguateThreshold float64               `json:"disambiguate_threshold,omitempty" toml:"disambiguate_threshold,omitempty"`
 	AutoCrystallizeTurns  *int                  `json:"auto_crystallize_turns,omitempty" toml:"auto_crystallize_turns,omitempty"`
+	AutoSedimentDisabled  bool                  `json:"auto_sediment_disabled,omitempty" toml:"auto_sediment_disabled,omitempty"`
 	Rules                 []TriageRule          `json:"rules,omitempty" toml:"rules,omitempty"`
 	SpaceModes            map[string]TriageMode `json:"space_modes,omitempty" toml:"space_modes,omitempty"`
 }

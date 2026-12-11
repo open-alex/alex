@@ -37,9 +37,10 @@ type CreateThreadInput struct {
 
 // UpdateThreadInput modifies mutable Thread metadata (rename, origin mask binding, and archive/unarchive).
 type UpdateThreadInput struct {
-	Title        *string
-	OriginMaskID *string
-	State        *domain.ThreadState
+	Title            *string
+	OriginMaskID     *string
+	State            *domain.ThreadState
+	SkipAutoSediment bool
 }
 
 // SendThreadTurnInput executes one user -> assistant dialogue turn inside a Thread.
@@ -217,6 +218,7 @@ func (s *Service) UpdateThread(ctx context.Context, scope domain.AuthScope, thre
 		}
 		t.OriginMaskID = clean
 	}
+	prevState := t.State
 	if in.State != nil {
 		switch *in.State {
 		case domain.ThreadStateOpen:
@@ -240,6 +242,9 @@ func (s *Service) UpdateThread(ctx context.Context, scope domain.AuthScope, thre
 				obs.Logger(ctx).Warn("sync linked matter title failed", "thread_id", t.ID, "matter_id", m.ID, "err", uErr)
 			}
 		}
+	}
+	if prevState != domain.ThreadStateArchived && t.State == domain.ThreadStateArchived && !in.SkipAutoSediment {
+		s.scheduleAutoSediment(scope, t.ID, false)
 	}
 	return t, nil
 }
@@ -2272,6 +2277,9 @@ func (s *Service) MoveMatter(ctx context.Context, scope domain.AuthScope, matter
 			}
 			s.releaseMergeLeaseAndPromoteNext(ctx, scope, entry.RepoDir, entry.TargetBranch, matterID, mqFinal)
 		}
+	}
+	if to == domain.MatterStateDone && matter.ThreadID != "" {
+		s.scheduleAutoSediment(scope, matter.ThreadID, true)
 	}
 	return s.store.Matters().GetMatter(ctx, scope, matterID)
 }

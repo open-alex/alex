@@ -711,6 +711,8 @@ func (s *Service) executeCodeMergeGateResolution(ctx context.Context, scope doma
 			})
 		}); tErr != nil {
 			obs.Logger(ctx).Warn("finalize matter after git merge failed", "matter_id", m.ID, "err", tErr)
+		} else if m.State != domain.MatterStateDone && m.ThreadID != "" {
+			s.scheduleAutoSediment(scope, m.ThreadID, true)
 		}
 	}
 

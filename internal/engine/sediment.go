@@ -10,6 +10,95 @@ import (
 	"github.com/open-alex/alex/internal/obs"
 )
 
+const (
+	autoSedimentTimeout           = 20 * time.Second
+	autoSedimentMinCompletedTurns = 2
+)
+
+// SedimentThreadSlug returns the deterministic, idempotent archive slug for a Thread so repeated
+// sedimentations across different days update a single knowledge card instead of creating copies.
+func SedimentThreadSlug(threadID string) string {
+	compact := strings.ReplaceAll(strings.TrimSpace(threadID), "-", "")
+	if len(compact) > 12 {
+		compact = compact[:12]
+	}
+	if compact == "" {
+		compact = "unknown"
+	}
+	return "thread-" + strings.ToLower(compact)
+}
+
+// scheduleAutoSediment triggers idempotent background sedimentation when a non-main Thread is
+// archived or a tracked Matter transitions to done. No-ops cleanly when Brain is unset or when
+// TriageConfig.AutoSedimentDisabled is true.
+func (s *Service) scheduleAutoSediment(scope domain.AuthScope, threadID string, fromDoneMatter bool) {
+	cleanID := strings.TrimSpace(threadID)
+	if cleanID == "" || s.brain == nil {
+		return
+	}
+	if s.TriageConfig().AutoSedimentDisabled {
+		return
+	}
+	bgCtx := s.bgCtx
+	if bgCtx == nil || bgCtx.Err() != nil {
+		return
+	}
+	s.bgWG.Add(1)
+	go func() {
+		defer s.bgWG.Done()
+		tCtx, cancel := context.WithTimeout(bgCtx, autoSedimentTimeout)
+		defer cancel()
+		if _, skipped, err := s.AutoSedimentThread(tCtx, scope, cleanID, fromDoneMatter); err != nil {
+			obs.Logger(tCtx).Warn("auto sediment thread failed", "thread_id", cleanID, "err", err)
+		} else if !skipped {
+			obs.Logger(tCtx).Info("auto sedimented thread to brain archive", "thread_id", cleanID, "from_done_matter", fromDoneMatter)
+		}
+	}()
+}
+
+// AutoSedimentThread runs SedimentThread only when the thread carries enough substantive context
+// (>= 2 completed turns for plain topics, or >= 1 completed turn / Matter facts when closing a Matter).
+func (s *Service) AutoSedimentThread(ctx context.Context, scope domain.AuthScope, threadID string, fromDoneMatter bool) (SedimentThreadResult, bool, error) {
+	if s.brain == nil {
+		return SedimentThreadResult{}, true, nil
+	}
+	th, err := s.store.Threads().GetThread(ctx, scope, threadID)
+	if err != nil {
+		return SedimentThreadResult{}, true, err
+	}
+	if th.Kind == domain.ThreadKindMain {
+		return SedimentThreadResult{}, true, nil
+	}
+	turns, err := s.store.Threads().ListTurnsByThread(ctx, scope, th.ID, 60)
+	if err != nil {
+		return SedimentThreadResult{}, true, err
+	}
+	substantive := 0
+	for _, t := range turns {
+		if t.Origin == "system" {
+			continue
+		}
+		if strings.TrimSpace(t.UserText) != "" && strings.TrimSpace(t.AssistantText) != "" {
+			substantive++
+		}
+	}
+	minTurns := autoSedimentMinCompletedTurns
+	if fromDoneMatter {
+		minTurns = 1
+	}
+	hasMatterFacts := false
+	if fromDoneMatter {
+		if m, found, mErr := s.store.Matters().GetMatterByThread(ctx, scope, th.ID); mErr == nil && found {
+			hasMatterFacts = len(m.ContextPack.Directives) > 0 || len(m.ContextPack.Pitfalls) > 0 || strings.TrimSpace(m.ContextPack.Intent) != ""
+		}
+	}
+	if substantive < minTurns && !hasMatterFacts {
+		return SedimentThreadResult{}, true, nil
+	}
+	res, err := s.SedimentThread(ctx, scope, th.ID, false)
+	return res, false, err
+}
+
 // SedimentThreadResult summarizes the L1 archive card and candidate L0 suggestions produced
 // when a completed conversation stream is sedimented into Brain.
 type SedimentThreadResult struct {
@@ -78,7 +167,7 @@ func (s *Service) SedimentThread(ctx context.Context, scope domain.AuthScope, th
 	}
 
 	now := s.now()
-	slug := fmt.Sprintf("%s-%s", now.UTC().Format("20060102"), thread.ID[:min(len(thread.ID), 8)])
+	slug := SedimentThreadSlug(thread.ID)
 	body := formatSedimentArchiveMarkdown(distilled, thread, linkedMatter, now)
 
 	doc, err := s.brain.WriteDoc(ctx, scope, domain.BrainDoc{
@@ -112,7 +201,7 @@ func (s *Service) SedimentThread(ctx context.Context, scope domain.AuthScope, th
 	archived := false
 	if archiveAfter && thread.Kind != domain.ThreadKindMain && thread.State != domain.ThreadStateArchived {
 		st := domain.ThreadStateArchived
-		if _, uErr := s.UpdateThread(ctx, scope, thread.ID, UpdateThreadInput{State: &st}); uErr == nil {
+		if _, uErr := s.UpdateThread(ctx, scope, thread.ID, UpdateThreadInput{State: &st, SkipAutoSediment: true}); uErr == nil {
 			archived = true
 		}
 	}

@@ -233,6 +233,15 @@ func (s *Service) AddOwnerSuggestion(ctx context.Context, scope domain.AuthScope
 	if sug.Field == "" {
 		sug.Field = "preferences"
 	}
+	cleanText := strings.TrimSpace(sug.ProposedText)
+	for _, existing := range list {
+		if existing.SourceThreadID == sug.SourceThreadID &&
+			existing.Field == sug.Field &&
+			strings.EqualFold(strings.TrimSpace(existing.ProposedText), cleanText) {
+			return existing, nil
+		}
+	}
+	sug.ProposedText = cleanText
 	sug.Status = domain.OwnerSuggestionPending
 	if sug.CreatedAt.IsZero() {
 		sug.CreatedAt = s.now()

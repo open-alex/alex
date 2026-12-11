@@ -293,6 +293,11 @@ func (s *Service) Close() {
 	s.bgWG.Wait()
 }
 
+// WaitBackground blocks until all currently scheduled Service-owned background tasks finish without canceling them.
+func (s *Service) WaitBackground() {
+	s.bgWG.Wait()
+}
+
 // SetHTMLPublisher binds the built-in HTML renderer used when Design Mode gates select publish_html.
 func (s *Service) SetHTMLPublisher(fn HTMLPublishFunc) {
 	s.publishHTML = fn
@@ -1422,6 +1427,9 @@ func (s *Service) CompleteMatter(ctx context.Context, scope domain.AuthScope, ma
 	})
 	if err != nil {
 		return domain.Matter{}, fmt.Errorf("engine.complete_matter(%s): %w", matterID, err)
+	}
+	if matter.ThreadID != "" {
+		s.scheduleAutoSediment(scope, matter.ThreadID, true)
 	}
 	return s.store.Matters().GetMatter(ctx, scope, matterID)
 }
