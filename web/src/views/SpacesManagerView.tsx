@@ -17,11 +17,13 @@ import {
 } from "../api/client";
 import { NodeIcon } from "../components/ade/NodeIcon";
 import {
-  LinkRepoModal,
   ProjectEditorModal,
   ProjectNodePolicyModal,
 } from "../components/ade/ProjectModals";
-import { RegisterRepoModal } from "../components/ade/RegisterRepoModal";
+import {
+  RegisterRepoModal,
+  type RegisterRepoPickerMode,
+} from "../components/ade/RegisterRepoModal";
 import {
   BindRepoNodeModal,
   ConfirmManagedCleanupModal,
@@ -100,16 +102,17 @@ export default function SpacesManagerView({
   const [repositories, setRepositories] = useState<RepositoryDTO[]>([]);
   const [loadingRepos, setLoadingRepos] = useState(false);
   const [highlightedRepoId, setHighlightedRepoId] = useState<string | null>(null);
+  const [highlightedProjectId, setHighlightedProjectId] = useState<string | null>(null);
   const [verifyingKey, setVerifyingKey] = useState<string | null>(null);
 
   // Modals & inspector drawer
   const [registerRepoOpen, setRegisterRepoOpen] = useState(false);
   const [registerInitialProjectId, setRegisterInitialProjectId] = useState("");
+  const [registerInitialMode, setRegisterInitialMode] = useState<RegisterRepoPickerMode>("browse");
   const [projectEditorTarget, setProjectEditorTarget] = useState<ProjectDTO | null | undefined>(
     undefined,
   );
   const [policyProject, setPolicyProject] = useState<ProjectDTO | null>(null);
-  const [linkRepoProject, setLinkRepoProject] = useState<ProjectDTO | null>(null);
   const [bindNodeRepo, setBindNodeRepo] = useState<RepositoryDTO | null>(null);
   const [detailRepoId, setDetailRepoId] = useState<string | null>(null);
   const [cleanupPrompt, setCleanupPrompt] = useState<CleanupPromptState | null>(null);
@@ -243,6 +246,12 @@ export default function SpacesManagerView({
     return () => window.clearTimeout(timer);
   }, [highlightedRepoId]);
 
+  useEffect(() => {
+    if (!highlightedProjectId) return;
+    const timer = window.setTimeout(() => setHighlightedProjectId(null), 2600);
+    return () => window.clearTimeout(timer);
+  }, [highlightedProjectId]);
+
   const counts = useMemo(
     () => ({
       all: spaces.length,
@@ -357,6 +366,28 @@ export default function SpacesManagerView({
       });
     });
   }, []);
+
+  const jumpToProject = useCallback(
+    (projectId: string) => {
+      setDetailRepoId(null);
+      const visible = projects.some((p) => p.id === projectId);
+      if (!visible && !includeArchived) {
+        setIncludeArchived(true);
+      }
+      setActiveTab("projects");
+      setHighlightedProjectId(projectId);
+      window.setTimeout(
+        () => {
+          document.getElementById(`project-entry-${projectId}`)?.scrollIntoView({
+            behavior: "smooth",
+            block: "center",
+          });
+        },
+        visible ? 30 : 220,
+      );
+    },
+    [projects, includeArchived],
+  );
 
   const handleSaveMeta = async () => {
     if (!current || savingMeta) return;
@@ -534,7 +565,12 @@ export default function SpacesManagerView({
     if (!current) return;
     await reloadAllForSpace(current.id);
     const expMsg = formatAutoExpansionToast(res.auto_expanded, nodeMap);
-    const base = isEdit ? `已更新项目「${res.project.title}」` : `已创建项目「${res.project.title}」`;
+    const linkedCount = res.project.repositories.length;
+    const base = isEdit
+      ? `已更新项目「${res.project.title}」`
+      : linkedCount > 0
+        ? `已创建项目「${res.project.title}」并关联 ${linkedCount} 项目录/仓库`
+        : `已创建项目「${res.project.title}」`;
     onNotify(expMsg ? "info" : "success", expMsg ? `${base}；${expMsg}` : base);
   };
 
@@ -552,15 +588,24 @@ export default function SpacesManagerView({
     onNotify(expMsg ? "info" : "success", expMsg ? `仓库已关联；${expMsg}` : "仓库已关联到项目");
   };
 
-  const handleUnlinkProjectRepo = async (project: ProjectDTO, repoId: string, alias: string) => {
+  const handleUnlinkProjectRepoById = async (
+    projectId: string,
+    projectTitle: string,
+    repoId: string,
+    alias: string,
+  ) => {
     if (!current) return;
     try {
-      await api.unlinkProjectRepository(project.id, repoId);
+      await api.unlinkProjectRepository(projectId, repoId);
       await reloadAllForSpace(current.id);
-      onNotify("info", `已从「${project.title}」解除关联 ${alias}`);
+      onNotify("info", `已从「${projectTitle}」解除关联 ${alias}`);
     } catch (err) {
       onNotify("error", err instanceof Error ? err.message : "解除关联失败");
     }
+  };
+
+  const handleUnlinkProjectRepo = async (project: ProjectDTO, repoId: string, alias: string) => {
+    await handleUnlinkProjectRepoById(project.id, project.title, repoId, alias);
   };
 
   const handleToggleProjectArchive = async (project: ProjectDTO) => {
@@ -630,8 +675,9 @@ export default function SpacesManagerView({
         editTone !== current.tone),
   );
 
-  const openRegisterModal = (initialPid = "") => {
+  const openRegisterModal = (initialPid = "", initialMode: RegisterRepoPickerMode = "browse") => {
     setRegisterInitialProjectId(initialPid);
+    setRegisterInitialMode(initialMode);
     setRegisterRepoOpen(true);
   };
 
@@ -864,15 +910,17 @@ export default function SpacesManagerView({
               {activeTab === "projects" && (
                 <SpaceProjectsTab
                   projects={projects}
+                  repositories={repositories}
                   nodes={nodes}
                   loading={loadingProjects}
+                  highlightedProjectId={highlightedProjectId}
                   includeArchived={includeArchived}
                   onToggleArchived={setIncludeArchived}
                   onCreateProject={() => setProjectEditorTarget(null)}
                   onEditProject={(p) => setProjectEditorTarget(p)}
                   onEditPolicy={(p) => setPolicyProject(p)}
-                  onLinkRepo={(p) => setLinkRepoProject(p)}
-                  onRegisterAndLinkRepo={(p) => openRegisterModal(p.id)}
+                  onLinkRepo={(p) => openRegisterModal(p.id, "existing")}
+                  onRegisterAndLinkRepo={(p) => openRegisterModal(p.id, "browse")}
                   onUnlinkRepo={(p, repoId, alias) => void handleUnlinkProjectRepo(p, repoId, alias)}
                   onToggleProjectArchive={(p) => void handleToggleProjectArchive(p)}
                   onDeleteProject={(p) => setCleanupPrompt({ kind: "delete-project", project: p })}
@@ -893,6 +941,7 @@ export default function SpacesManagerView({
                   onOpenDetail={(repo) => setDetailRepoId(repo.id)}
                   onVerify={(repo, b) => void handleVerifyBinding(repo, b)}
                   onRequestDelete={(repo) => setCleanupPrompt({ kind: "delete-repo", repo })}
+                  onJumpToProject={jumpToProject}
                 />
               )}
 
@@ -1340,6 +1389,7 @@ export default function SpacesManagerView({
             projects={projects}
             repositories={repositories}
             initialProjectId={registerInitialProjectId}
+            initialMode={registerInitialMode}
             onClose={() => setRegisterRepoOpen(false)}
             onCreated={handleRepoCreated}
             onLinkedExisting={handleProjectRepoLinked}
@@ -1348,6 +1398,7 @@ export default function SpacesManagerView({
             open={projectEditorTarget !== undefined}
             space={current}
             nodes={nodes}
+            repositories={repositories}
             project={projectEditorTarget ?? null}
             onClose={() => setProjectEditorTarget(undefined)}
             onSaved={handleProjectSaved}
@@ -1360,14 +1411,6 @@ export default function SpacesManagerView({
             onClose={() => setPolicyProject(null)}
             onSaved={handleProjectPolicySaved}
           />
-          <LinkRepoModal
-            open={linkRepoProject !== null}
-            project={linkRepoProject}
-            repositories={repositories}
-            onClose={() => setLinkRepoProject(null)}
-            onLinked={handleProjectRepoLinked}
-            onCreateNewRepo={(pid) => openRegisterModal(pid)}
-          />
           <BindRepoNodeModal
             open={bindNodeRepo !== null}
             space={current}
@@ -1378,6 +1421,7 @@ export default function SpacesManagerView({
           />
           <RepositoryDetailDrawer
             repository={detailRepo}
+            projects={projects}
             nodes={nodes}
             verifyingKey={verifyingKey}
             onClose={() => setDetailRepoId(null)}
@@ -1385,6 +1429,9 @@ export default function SpacesManagerView({
             onOpenBind={(repo) => setBindNodeRepo(repo)}
             onRequestUnbind={(repo, b) => setCleanupPrompt({ kind: "unbind", repo, binding: b })}
             onRequestDelete={(repo) => setCleanupPrompt({ kind: "delete-repo", repo })}
+            onJumpToProject={jumpToProject}
+            onLinkedProject={handleProjectRepoLinked}
+            onUnlinkProject={handleUnlinkProjectRepoById}
           />
           <ConfirmManagedCleanupModal
             open={cleanupPrompt !== null}

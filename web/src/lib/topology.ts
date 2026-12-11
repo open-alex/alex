@@ -4,12 +4,14 @@ import {
   type ProjectNodePolicyMode,
   type RepoAccessMode,
   type RepoMountMode,
+  type RepoNodeBindingDTO,
   type RepoVerifyStatus,
   type SpaceDTO,
   type SpaceUsageCountsDTO,
   type TopologyAutoExpansionDTO,
   type TopologyDerivedReasonDTO,
 } from "../api/client";
+import { homeTilde } from "./dirBrowse";
 
 export type RepoKindCategory = "git" | "git_local" | "directory";
 
@@ -153,6 +155,123 @@ export function repoMountLabel(mode: RepoMountMode): string {
   return mode === "managed" ? "托管镜像" : "本地目录";
 }
 
+export function compactManagedPathHint(effectivePathHint?: string | null): string {
+  const clean = (effectivePathHint || "").trim();
+  if (!clean) return "";
+  const marker = "/repos/";
+  const idx = clean.indexOf(marker);
+  if (idx >= 0) return clean.slice(idx + 1);
+  return clean;
+}
+
+export interface BindingPathDisplay {
+  short: string;
+  full: string;
+  copyValue: string;
+}
+
+export function formatBindingEffectivePath(
+  binding: Pick<RepoNodeBindingDTO, "mount_mode" | "local_path" | "effective_path_hint">,
+): BindingPathDisplay {
+  const hint = (binding.effective_path_hint || binding.local_path || "").trim();
+  if (!hint) return { short: "", full: "", copyValue: "" };
+  if (binding.mount_mode === "attached") {
+    return {
+      short: homeTilde(hint),
+      full: hint,
+      copyValue: hint,
+    };
+  }
+  const full = hint.startsWith("$ALEX_HOME/") || hint.startsWith("/") ? hint : `$ALEX_HOME/${hint}`;
+  return {
+    short: compactManagedPathHint(hint),
+    full,
+    copyValue: full,
+  };
+}
+
+export interface RepoLocationSummary {
+  primary: string;
+  secondary?: string;
+  extraLocalCount: number;
+  fullTitle: string;
+}
+
+export function summarizeRepoLocation(
+  repo: {
+    slug: string;
+    vcs_type?: string | null;
+    remote_url?: string | null;
+    normalized_remote?: string | null;
+  },
+  bindings: ReadonlyArray<Pick<RepoNodeBindingDTO, "mount_mode" | "local_path" | "effective_path_hint">>,
+): RepoLocationSummary {
+  const cat = repoKindCategory(repo);
+  const rawAttached: string[] = [];
+  const shortAttached: string[] = [];
+  const fullManaged: string[] = [];
+  let compactManaged = "";
+
+  for (const b of bindings) {
+    if (b.mount_mode === "attached") {
+      const raw = (b.effective_path_hint || b.local_path || "").trim();
+      if (raw && !rawAttached.includes(raw)) {
+        rawAttached.push(raw);
+        shortAttached.push(homeTilde(raw));
+      }
+    } else if (b.mount_mode === "managed") {
+      const disp = formatBindingEffectivePath(b);
+      if (disp.full && !fullManaged.includes(disp.full)) {
+        fullManaged.push(disp.full);
+      }
+      if (!compactManaged && disp.short) {
+        compactManaged = disp.short;
+      }
+    }
+  }
+
+  const hasRemote = Boolean((repo.normalized_remote || repo.remote_url || "").trim());
+  const shortRemote = hasRemote
+    ? formatShortRemote(repo.remote_url ?? undefined, repo.normalized_remote ?? undefined)
+    : "";
+  const extraLocalCount = Math.max(0, shortAttached.length - 1);
+
+  if (cat === "directory") {
+    const primary = shortAttached[0] || repo.slug;
+    return {
+      primary,
+      extraLocalCount,
+      fullTitle: rawAttached.join("\n") || primary,
+    };
+  }
+
+  if (shortAttached.length > 0) {
+    const primary = shortAttached[0];
+    const secondary = shortRemote && shortRemote !== primary ? shortRemote : undefined;
+    return {
+      primary,
+      secondary,
+      extraLocalCount,
+      fullTitle: [...rawAttached, repo.remote_url?.trim() || shortRemote, ...fullManaged]
+        .filter(Boolean)
+        .join("\n"),
+    };
+  }
+
+  const primary = shortRemote || (compactManaged ? `托管镜像 · ${compactManaged}` : repo.slug);
+  const secondary = shortRemote
+    ? compactManaged
+      ? `托管镜像 · ${compactManaged}`
+      : "托管镜像"
+    : undefined;
+  return {
+    primary,
+    secondary,
+    extraLocalCount: 0,
+    fullTitle: [repo.remote_url?.trim() || shortRemote, ...fullManaged].filter(Boolean).join("\n") || primary,
+  };
+}
+
 export function repoAccessLabel(mode: RepoAccessMode): string {
   return mode === "read_only" ? "仅只读" : "可读写";
 }
@@ -233,7 +352,7 @@ export function formatUsageSummaryLine(usage?: SpaceUsageCountsDTO): string {
   const repos = usage.repositories ?? 0;
   const items = [
     `${usage.projects} 个项目`,
-    `${repos} 个代码仓库`,
+    `${repos} 个目录与仓库`,
     `${usage.active_matters} 个活跃事项`,
     `${usage.open_threads} 个话题`,
   ];

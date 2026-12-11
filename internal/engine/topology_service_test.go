@@ -315,3 +315,148 @@ func TestArtifactsIsolationLockedPassthroughAndDelegationDepth(t *testing.T) {
 		t.Fatalf("expected ErrForbidden at delegation depth 3, got %v", err)
 	}
 }
+
+func TestCreateProjectInitialRepositoriesAndLinkedProjects(t *testing.T) {
+	ctx := context.Background()
+	_, eng, _, scope := openTopologyTestEnv(t)
+
+	for _, sp := range []string{"space-a", "space-b"} {
+		if _, err := eng.CreateSpace(ctx, scope, engine.CreateSpaceInput{
+			ID:             sp,
+			Name:           sp,
+			NodePolicyMode: domain.NodePolicyAll,
+		}); err != nil {
+			t.Fatalf("CreateSpace(%s): %v", sp, err)
+		}
+	}
+
+	repoA1, err := eng.CreateRepository(ctx, scope, engine.CreateRepositoryInput{
+		SpaceID:   "space-a",
+		Slug:      "service-api",
+		Name:      "Service API",
+		RemoteURL: "https://example.com/org/service-api.git",
+		InitialBindings: []engine.RepoBindingSpec{
+			{NodeID: "node-a", MountMode: domain.RepoMountManaged},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreateRepository(service-api): %v", err)
+	}
+	repoA2, err := eng.CreateRepository(ctx, scope, engine.CreateRepositoryInput{
+		SpaceID:   "space-a",
+		Slug:      "ops-docs",
+		Name:      "Ops Docs",
+		RemoteURL: "https://example.com/org/ops-docs.git",
+		InitialBindings: []engine.RepoBindingSpec{
+			{NodeID: "node-b", MountMode: domain.RepoMountAttached, LocalPath: "/srv/ops-docs"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreateRepository(ops-docs): %v", err)
+	}
+	repoB, err := eng.CreateRepository(ctx, scope, engine.CreateRepositoryInput{
+		SpaceID:   "space-b",
+		Slug:      "other-space-repo",
+		RemoteURL: "https://example.com/org/other.git",
+		InitialBindings: []engine.RepoBindingSpec{
+			{NodeID: "node-a", MountMode: domain.RepoMountManaged},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreateRepository(other-space-repo): %v", err)
+	}
+
+	// Cross-space initial repository must fail and roll back project creation atomically.
+	if _, err := eng.CreateProject(ctx, scope, engine.CreateProjectInput{
+		SpaceID: "space-a",
+		Slug:    "cross-space",
+		Title:   "Cross Space",
+		InitialRepositories: []engine.LinkProjectRepositoryInput{
+			{RepositoryID: repoA1.Repository.Repository.ID},
+			{RepositoryID: repoB.Repository.Repository.ID},
+		},
+	}); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("expected ErrForbidden for cross-space initial repository, got %v", err)
+	}
+
+	// Duplicate alias must also fail and roll back project creation.
+	if _, err := eng.CreateProject(ctx, scope, engine.CreateProjectInput{
+		SpaceID: "space-a",
+		Slug:    "dup-alias",
+		Title:   "Dup Alias",
+		InitialRepositories: []engine.LinkProjectRepositoryInput{
+			{RepositoryID: repoA1.Repository.Repository.ID, Alias: "main"},
+			{RepositoryID: repoA2.Repository.Repository.ID, Alias: "main"},
+		},
+	}); !errors.Is(err, domain.ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput for duplicate alias, got %v", err)
+	}
+
+	projectsAfterRollback, err := eng.ListProjects(ctx, scope, "space-a", true)
+	if err != nil {
+		t.Fatalf("ListProjects after rollback: %v", err)
+	}
+	if len(projectsAfterRollback) != 0 {
+		t.Fatalf("expected 0 projects after failed transactional creates, got %d", len(projectsAfterRollback))
+	}
+
+	// Happy path: create project with two initial repositories in one transaction.
+	created, err := eng.CreateProject(ctx, scope, engine.CreateProjectInput{
+		SpaceID: "space-a",
+		Slug:    "platform",
+		Title:   "Platform",
+		InitialRepositories: []engine.LinkProjectRepositoryInput{
+			{RepositoryID: repoA1.Repository.Repository.ID, Alias: "api", IsPrimary: true},
+			{RepositoryID: repoA2.Repository.Repository.ID},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreateProject with initial repos: %v", err)
+	}
+	if len(created.Project.Repositories) != 2 {
+		t.Fatalf("expected 2 linked repositories, got %d", len(created.Project.Repositories))
+	}
+
+	listed, err := eng.ListRepositories(ctx, scope, "space-a")
+	if err != nil {
+		t.Fatalf("ListRepositories: %v", err)
+	}
+	if len(listed) != 2 {
+		t.Fatalf("expected 2 repos in space-a, got %d", len(listed))
+	}
+	for _, rv := range listed {
+		if rv.LinkedProjectCount != 1 || len(rv.LinkedProjects) != 1 {
+			t.Fatalf("repo %s expected 1 linked project, got count=%d items=%+v", rv.Repository.Slug, rv.LinkedProjectCount, rv.LinkedProjects)
+		}
+		if rv.LinkedProjects[0].ProjectID != created.Project.Project.ID || rv.LinkedProjects[0].Title != "Platform" {
+			t.Fatalf("unexpected linked project summary on %s: %+v", rv.Repository.Slug, rv.LinkedProjects[0])
+		}
+	}
+
+	single, err := eng.GetRepository(ctx, scope, repoA1.Repository.Repository.ID)
+	if err != nil {
+		t.Fatalf("GetRepository: %v", err)
+	}
+	if len(single.LinkedProjects) != 1 || single.LinkedProjects[0].Alias != "api" || !single.LinkedProjects[0].IsPrimary {
+		t.Fatalf("unexpected single repo linked_projects: %+v", single.LinkedProjects)
+	}
+
+	// Verify canonical EffectiveRepoBindingPathHint formatting for managed vs attached bindings.
+	managedHint := domain.EffectiveRepoBindingPathHint("hub-1", single.Repository, single.Bindings[0])
+	wantManaged := "nodes/node-a/hubs/hub-1/repos/" + scope.TenantID + "/space-a/service-api.git"
+	if managedHint != wantManaged {
+		t.Fatalf("managed hint = %q, want %q", managedHint, wantManaged)
+	}
+	defaultHubHint := domain.EffectiveRepoBindingPathHint("", single.Repository, single.Bindings[0])
+	wantDefault := "nodes/node-a/hubs/default/repos/" + scope.TenantID + "/space-a/service-api.git"
+	if defaultHubHint != wantDefault {
+		t.Fatalf("default hub managed hint = %q, want %q", defaultHubHint, wantDefault)
+	}
+	attachedSingle, err := eng.GetRepository(ctx, scope, repoA2.Repository.Repository.ID)
+	if err != nil {
+		t.Fatalf("GetRepository(ops-docs): %v", err)
+	}
+	if got := domain.EffectiveRepoBindingPathHint("hub-1", attachedSingle.Repository, attachedSingle.Bindings[0]); got != "/srv/ops-docs" {
+		t.Fatalf("attached hint = %q, want /srv/ops-docs", got)
+	}
+}

@@ -354,3 +354,28 @@ type RemoteRepoHint struct {
 	Alias        string   `json:"alias"`
 	HostNodeIDs  []string `json:"host_node_ids"`
 }
+
+// EffectiveRepoBindingPathHint returns the canonical display path for a Repository Node binding.
+// Attached bindings return their verified host local_path verbatim; managed bindings return the
+// Hub-scoped bare mirror path relative to $ALEX_HOME matching RepoManager's layout.
+func EffectiveRepoBindingPathHint(hubID string, repo Repository, b RepoNodeBinding) string {
+	switch b.MountMode {
+	case RepoMountAttached:
+		return strings.TrimSpace(b.LocalPath)
+	case RepoMountManaged:
+		h := strings.TrimSpace(hubID)
+		if h == "" {
+			h = "default"
+		}
+		nodeID := strings.TrimSpace(b.NodeID)
+		tenantID := strings.TrimSpace(repo.TenantID)
+		spaceID := strings.TrimSpace(repo.SpaceID)
+		slug := strings.TrimSpace(repo.Slug)
+		if nodeID == "" || tenantID == "" || spaceID == "" || slug == "" {
+			return ""
+		}
+		return path.Join("nodes", nodeID, "hubs", h, "repos", tenantID, spaceID, slug+".git")
+	default:
+		return strings.TrimSpace(b.LocalPath)
+	}
+}

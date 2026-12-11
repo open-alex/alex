@@ -3205,6 +3205,7 @@ export interface components {
             /** @enum {string} */
             mount_mode: "managed" | "attached";
             local_path: string;
+            effective_path_hint?: string;
             /** @enum {string} */
             access_mode: "read_only" | "read_write";
             /** @enum {string} */
@@ -3232,10 +3233,18 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
         };
+        LinkedProjectSummaryDTO: {
+            project_id: string;
+            title: string;
+            slug: string;
+            alias: string;
+            is_primary: boolean;
+        };
         RepositoryDTO: components["schemas"]["RepositoryCoreDTO"] & {
             bindings: components["schemas"]["RepoNodeBindingDTO"][];
             /** Format: int64 */
             linked_project_count: number;
+            linked_projects: components["schemas"]["LinkedProjectSummaryDTO"][];
         };
         ProjectRepoSummaryDTO: {
             project_id: string;
@@ -3279,6 +3288,11 @@ export interface components {
             default_requires?: {
                 [key: string]: string;
             };
+            initial_repositories?: {
+                repository_id: string;
+                alias?: string;
+                is_primary?: boolean;
+            }[];
         };
         UpdateProjectRequest: {
             title?: string;

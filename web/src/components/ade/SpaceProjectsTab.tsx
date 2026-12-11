@@ -12,9 +12,15 @@ import {
   Trash2,
   Unlink,
 } from "lucide-react";
-import type { NodeDTO, ProjectDTO, RepoVerifyStatus } from "../../api/client";
-import { projectPolicyLabel, repoKindCategory, resolveNodeDisplayName } from "../../lib/topology";
-import { homeTilde } from "../../lib/dirBrowse";
+import type { NodeDTO, ProjectDTO, RepositoryDTO, RepoVerifyStatus } from "../../api/client";
+import {
+  formatBindingEffectivePath,
+  projectPolicyLabel,
+  repoKindCategory,
+  repoMountLabel,
+  resolveNodeDisplayName,
+  summarizeRepoLocation,
+} from "../../lib/topology";
 import { Button } from "../beautifui/Button";
 import GlideMenu from "../beautifui/GlideMenu";
 import { NodeIcon, type NodeIconStatus } from "./NodeIcon";
@@ -22,8 +28,10 @@ import { RepoKindIcon } from "./RepoKindIcon";
 
 interface SpaceProjectsTabProps {
   projects: ProjectDTO[];
+  repositories: RepositoryDTO[];
   nodes: NodeDTO[];
   loading: boolean;
+  highlightedProjectId: string | null;
   includeArchived: boolean;
   onToggleArchived: (next: boolean) => void;
   onCreateProject: () => void;
@@ -52,8 +60,10 @@ function bindingIconStatus(verifyStatus: RepoVerifyStatus): NodeIconStatus {
 
 export function SpaceProjectsTab({
   projects,
+  repositories,
   nodes,
   loading,
+  highlightedProjectId,
   includeArchived,
   onToggleArchived,
   onCreateProject,
@@ -93,7 +103,7 @@ export function SpaceProjectsTab({
     <div className="flex flex-col gap-3.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-[12.5px] text-ink-3">
-          同一空间内的仓库可按不同目录别名复用到多个项目。
+          同一空间内的目录与仓库可按不同目录别名复用到多个项目。
         </span>
         <label className="inline-flex cursor-pointer items-center gap-1.5 text-[12px] text-ink-3 hover:text-ink-2">
           <input
@@ -124,6 +134,12 @@ export function SpaceProjectsTab({
         <div className="flex flex-col gap-3.5">
           {projects.map((p) => {
             const archived = p.status === "archived";
+            const highlighted = highlightedProjectId === p.id;
+            const linkedIds = new Set(p.repositories.map((r) => r.repository_id));
+            const availableCount = repositories.reduce(
+              (acc, r) => (linkedIds.has(r.id) ? acc : acc + 1),
+              0,
+            );
             const derivedNames = p.node_binding.derived_node_ids.map((id) =>
               resolveNodeDisplayName(id, nodeMap),
             );
@@ -131,7 +147,10 @@ export function SpaceProjectsTab({
             return (
               <div
                 key={p.id}
-                className={`ade-lift flex flex-col gap-2.5 px-4 pt-4 pb-3 sm:px-5 ${archived ? "opacity-60" : ""}`}
+                id={`project-entry-${p.id}`}
+                className={`ade-lift flex flex-col gap-2.5 px-4 pt-4 pb-3 transition-colors sm:px-5 ${archived ? "opacity-60" : ""} ${
+                  highlighted ? "ring-2 ring-[var(--accent)] bg-[var(--accent-tint)]/35" : ""
+                }`}
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
@@ -274,10 +293,7 @@ export function SpaceProjectsTab({
                   <div className="-mx-2.5 flex flex-col divide-y divide-line-soft">
                     {p.repositories.map((item) => {
                       const cat = repoKindCategory(item.repository);
-                      const firstLocal = item.bindings.find((b) => b.local_path)?.local_path;
-                      const loc = firstLocal
-                        ? homeTilde(firstLocal)
-                        : item.repository.normalized_remote || item.repository.slug;
+                      const loc = summarizeRepoLocation(item.repository, item.bindings);
                       const kindDesc =
                         cat === "directory"
                           ? "普通目录 · 原目录写互斥"
@@ -312,10 +328,25 @@ export function SpaceProjectsTab({
                                 )}
                               </div>
                               <div
-                                title={loc}
-                                className="mt-0.5 flex min-w-0 flex-col gap-0.5 text-[11.8px] text-ink-3 sm:flex-row sm:items-center sm:gap-1.5"
+                                title={loc.fullTitle}
+                                className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.8px] text-ink-3"
                               >
-                                <span className="min-w-0 truncate font-mono">{loc}</span>
+                                <span className="min-w-0 truncate font-mono">{loc.primary}</span>
+                                {loc.extraLocalCount > 0 && (
+                                  <span className="shrink-0 rounded-[4px] bg-inset px-1 py-px font-mono text-[10.5px] text-ink-2">
+                                    +{loc.extraLocalCount}
+                                  </span>
+                                )}
+                                {loc.secondary && (
+                                  <>
+                                    <span aria-hidden="true" className="hidden shrink-0 sm:inline">
+                                      ·
+                                    </span>
+                                    <span className="hidden min-w-0 truncate font-mono sm:inline">
+                                      {loc.secondary}
+                                    </span>
+                                  </>
+                                )}
                                 <span aria-hidden="true" className="hidden shrink-0 sm:inline">
                                   ·
                                 </span>
@@ -329,9 +360,15 @@ export function SpaceProjectsTab({
                               const node = nodeMap.get(b.node_id);
                               const ok = b.verify_status === "ok_rw" || b.verify_status === "ok_ro";
                               const st = ok ? "none" : bindingIconStatus(b.verify_status);
+                              const pathDisp = formatBindingEffectivePath(b);
+                              const nodeName = resolveNodeDisplayName(b.node_id, nodeMap);
+                              const tip = [nodeName, repoMountLabel(b.mount_mode), pathDisp.full]
+                                .filter(Boolean)
+                                .join(" · ");
                               return (
                                 <span
                                   key={b.id}
+                                  title={tip}
                                   className={`inline-flex h-6 items-center gap-1.5 rounded-[6px] bg-inset px-2 text-[11.5px] ${
                                     ok ? "text-ink-2" : "text-ink-3"
                                   }`}
@@ -368,15 +405,36 @@ export function SpaceProjectsTab({
                 )}
 
                 {!archived && (
-                  <div className="-ml-1.5">
-                    <button
-                      type="button"
-                      onClick={() => onRegisterAndLinkRepo(p)}
-                      className="inline-flex h-7 items-center gap-1.5 rounded-[7px] px-2 text-[12px] font-medium text-ink-3 transition-colors hover:bg-hover hover:text-ink"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                      添加目录或仓库
-                    </button>
+                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                    {availableCount > 0 ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => onLinkRepo(p)}
+                          className="inline-flex h-7 items-center gap-1.5 rounded-[7px] bg-inset px-2.5 text-[12px] font-medium text-ink shadow-[inset_0_0_0_1px_var(--line)] transition-colors hover:bg-hover-2"
+                        >
+                          <Link2 className="h-3.5 w-3.5 text-ink-2" />
+                          <span>关联空间已有 ({availableCount})</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onRegisterAndLinkRepo(p)}
+                          className="inline-flex h-7 items-center gap-1.5 rounded-[7px] px-2 text-[12px] font-medium text-ink-3 transition-colors hover:bg-hover hover:text-ink"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          <span>新建目录或仓库</span>
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => onRegisterAndLinkRepo(p)}
+                        className="-ml-1.5 inline-flex h-7 items-center gap-1.5 rounded-[7px] px-2 text-[12px] font-medium text-ink-3 transition-colors hover:bg-hover hover:text-ink"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>添加目录或仓库</span>
+                      </button>
+                    )}
                   </div>
                 )}
               </div>

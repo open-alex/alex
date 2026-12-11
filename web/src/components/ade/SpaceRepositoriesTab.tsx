@@ -15,9 +15,8 @@ import type {
   RepoVerifyStatus,
   SpaceDTO,
 } from "../../api/client";
-import { homeTilde } from "../../lib/dirBrowse";
 import {
-  formatShortRemote,
+  formatBindingEffectivePath,
   humanizeGitError,
   repoAllowsMultiNode,
   repoKindCategory,
@@ -25,6 +24,7 @@ import {
   repoVerifyMeta,
   resolveNodeDisplayName,
   singleNodeLockHint,
+  summarizeRepoLocation,
 } from "../../lib/topology";
 import { Button } from "../beautifui/Button";
 import GlideMenu from "../beautifui/GlideMenu";
@@ -43,6 +43,7 @@ interface SpaceRepositoriesTabProps {
   onOpenDetail: (repo: RepositoryDTO) => void;
   onVerify: (repo: RepositoryDTO, binding: RepoNodeBindingDTO) => void;
   onRequestDelete: (repo: RepositoryDTO) => void;
+  onJumpToProject: (projectId: string) => void;
 }
 
 function bindingIconStatus(verifyStatus: RepoVerifyStatus, nodeOnline: boolean): NodeIconStatus {
@@ -71,6 +72,7 @@ export function SpaceRepositoriesTab({
   onOpenDetail,
   onVerify,
   onRequestDelete,
+  onJumpToProject,
 }: SpaceRepositoriesTabProps) {
   const [openMenuKey, setOpenMenuKey] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -138,25 +140,17 @@ export function SpaceRepositoriesTab({
               const cat = repoKindCategory(repo);
               const lockHint = singleNodeLockHint(repo);
               const firstBinding = repo.bindings[0];
-              const firstLocal = repo.bindings.find((b) => b.local_path)?.local_path;
-              const shortRemote = formatShortRemote(repo.remote_url, repo.normalized_remote);
-              const loc =
-                cat === "git" && shortRemote
-                  ? shortRemote
-                  : firstLocal
-                    ? homeTilde(firstLocal)
-                    : shortRemote || repo.slug;
-              const projText =
-                repo.linked_project_count > 0
-                  ? `${repo.linked_project_count} 个项目`
-                  : "未关联项目";
+              const loc = summarizeRepoLocation(repo, repo.bindings);
+              const linkedProjects = repo.linked_projects ?? [];
+              const visibleProjects = linkedProjects.slice(0, 2);
+              const overflowProjectCount = Math.max(0, linkedProjects.length - visibleProjects.length);
               const branchPart = repo.default_branch ? ` · ${repo.default_branch}` : "";
               const kindDesc =
                 cat === "directory"
-                  ? `普通目录 · ${projText} · 原目录写互斥`
+                  ? "普通目录 · 原目录写互斥"
                   : cat === "git_local"
-                    ? `git（无远端）${branchPart} · ${projText}`
-                    : `git${branchPart} · ${projText} · worktree`;
+                    ? `git（无远端）${branchPart}`
+                    : `git${branchPart} · worktree`;
               const derived = derivedNodesByRepo.get(repo.id) ?? [];
               const abnormalBindings = repo.bindings.filter(
                 (b) => b.verify_status !== "ok_rw" && b.verify_status !== "ok_ro",
@@ -177,37 +171,89 @@ export function SpaceRepositoriesTab({
                 >
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
                     <div className="flex min-w-0 flex-1 items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => onOpenDetail(repo)}
-                        className="flex min-w-0 flex-1 items-center gap-3 text-left"
-                      >
-                        <RepoKindIcon vcsType={repo.vcs_type} tile="md" />
+                      <div className="flex min-w-0 flex-1 items-start gap-3">
+                        <button
+                          type="button"
+                          onClick={() => onOpenDetail(repo)}
+                          aria-label={`查看 ${repo.name} 详情`}
+                          className="mt-0.5 shrink-0"
+                        >
+                          <RepoKindIcon vcsType={repo.vcs_type} tile="md" />
+                        </button>
                         <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="truncate text-[13.5px] font-medium text-ink">
-                              {repo.name}
-                            </span>
-                            {cat === "git_local" && (
-                              <span
-                                title={lockHint || undefined}
-                                className="rounded-[5px] bg-inset px-1.5 py-0.5 text-[10.5px] font-medium text-ink-2"
-                              >
-                                仅本机
-                              </span>
-                            )}
-                          </div>
-                          <div
-                            title={[repo.remote_url || firstLocal, lockHint].filter(Boolean).join(" · ") || undefined}
-                            className="mt-0.5 flex min-w-0 flex-col gap-0.5 text-[11.8px] text-ink-3 sm:flex-row sm:items-center sm:gap-1.5"
+                          <button
+                            type="button"
+                            onClick={() => onOpenDetail(repo)}
+                            className="block w-full min-w-0 text-left"
                           >
-                            <span className="min-w-0 truncate font-mono">{loc}</span>
-                            <span aria-hidden="true" className="hidden shrink-0 sm:inline">
-                              ·
-                            </span>
-                            <span className="shrink-0 whitespace-nowrap tabular-nums">
-                              {kindDesc}
-                            </span>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="truncate text-[13.5px] font-medium text-ink">
+                                {repo.name}
+                              </span>
+                              {cat === "git_local" && (
+                                <span
+                                  title={lockHint || undefined}
+                                  className="rounded-[5px] bg-inset px-1.5 py-0.5 text-[10.5px] font-medium text-ink-2"
+                                >
+                                  仅本机
+                                </span>
+                              )}
+                            </div>
+                            <div
+                              title={[loc.fullTitle, lockHint].filter(Boolean).join("\n") || undefined}
+                              className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.8px] text-ink-2"
+                            >
+                              <span className="min-w-0 truncate font-mono">{loc.primary}</span>
+                              {loc.extraLocalCount > 0 && (
+                                <span className="shrink-0 rounded-[4px] bg-inset px-1 py-px font-mono text-[10.5px] text-ink-2">
+                                  +{loc.extraLocalCount} 路径
+                                </span>
+                              )}
+                              {loc.secondary && (
+                                <>
+                                  <span aria-hidden="true" className="hidden shrink-0 text-ink-3 sm:inline">
+                                    ·
+                                  </span>
+                                  <span className="min-w-0 truncate font-mono text-[11.5px] text-ink-3">
+                                    {loc.secondary}
+                                  </span>
+                                </>
+                              )}
+                            </div>
+                          </button>
+                          <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11.3px] text-ink-3">
+                            <span className="shrink-0 whitespace-nowrap">{kindDesc}</span>
+                            <span aria-hidden="true">·</span>
+                            {linkedProjects.length > 0 ? (
+                              <span className="inline-flex flex-wrap items-center gap-1">
+                                {visibleProjects.map((lp) => (
+                                  <button
+                                    key={lp.project_id}
+                                    type="button"
+                                    title={`跳转到项目「${lp.title}」（别名 ${lp.alias}）`}
+                                    onClick={() => onJumpToProject(lp.project_id)}
+                                    className="inline-flex max-w-[140px] items-center rounded-[5px] bg-inset px-1.5 py-px text-[11px] font-medium text-ink-2 transition-colors hover:bg-hover-2 hover:text-ink"
+                                  >
+                                    <span className="truncate">{lp.title}</span>
+                                  </button>
+                                ))}
+                                {overflowProjectCount > 0 && (
+                                  <button
+                                    type="button"
+                                    title={linkedProjects
+                                      .slice(2)
+                                      .map((lp) => lp.title)
+                                      .join("、")}
+                                    onClick={() => onOpenDetail(repo)}
+                                    className="rounded-[5px] bg-inset px-1.5 py-px text-[10.5px] font-medium text-ink-3 hover:bg-hover-2 hover:text-ink"
+                                  >
+                                    +{overflowProjectCount}
+                                  </button>
+                                )}
+                              </span>
+                            ) : (
+                              <span className="whitespace-nowrap text-ink-3">未关联项目</span>
+                            )}
                             {derived.length > 0 && (
                               <span className="hidden shrink-0 items-center gap-1.5 whitespace-nowrap text-amber-700 dark:text-amber-300 lg:inline-flex">
                                 <span aria-hidden="true">·</span>
@@ -219,7 +265,7 @@ export function SpaceRepositoriesTab({
                             )}
                           </div>
                         </div>
-                      </button>
+                      </div>
 
                       {/* Keep overflow menu aligned to title row on narrow mobile screens */}
                       <div className="relative shrink-0 sm:hidden">
@@ -248,11 +294,12 @@ export function SpaceRepositoriesTab({
                             b.mount_mode === "managed" &&
                             Array.isArray(node?.cached_repo_keys) &&
                             node.cached_repo_keys.includes(cacheKey);
+                          const pathDisp = formatBindingEffectivePath(b);
                           const tip = [
                             nodeName,
-                            `${repoMountLabel(b.mount_mode)}${isCached ? "（已缓存）" : ""}`,
+                            `${repoMountLabel(b.mount_mode)}${isCached ? "（已缓存）" : b.mount_mode === "managed" ? "（首次调度时按需克隆）" : ""}`,
                             meta.label,
-                            b.mount_mode === "attached" && b.local_path ? homeTilde(b.local_path) : "",
+                            pathDisp.full,
                             "点击查看详情与管理",
                           ]
                             .filter(Boolean)

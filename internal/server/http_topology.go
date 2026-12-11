@@ -14,6 +14,7 @@ import (
 	"github.com/open-alex/alex/api/gen/openapi"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/engine"
+	"github.com/open-alex/alex/internal/store/fsroot"
 )
 
 type projectRepoSummaryDTO struct {
@@ -66,6 +67,7 @@ type repoNodeBindingDTO struct {
 	NodeID                string     `json:"node_id"`
 	MountMode             string     `json:"mount_mode"`
 	LocalPath             string     `json:"local_path"`
+	EffectivePathHint     string     `json:"effective_path_hint"`
 	AccessMode            string     `json:"access_mode"`
 	VerifyStatus          string     `json:"verify_status"`
 	ResolvedDefaultBranch string     `json:"resolved_default_branch"`
@@ -75,10 +77,19 @@ type repoNodeBindingDTO struct {
 	UpdatedAt             time.Time  `json:"updated_at"`
 }
 
+type linkedProjectSummaryDTO struct {
+	ProjectID string `json:"project_id"`
+	Title     string `json:"title"`
+	Slug      string `json:"slug"`
+	Alias     string `json:"alias"`
+	IsPrimary bool   `json:"is_primary"`
+}
+
 type repositoryDTO struct {
 	repositoryCoreDTO
-	Bindings           []repoNodeBindingDTO `json:"bindings"`
-	LinkedProjectCount int64                `json:"linked_project_count"`
+	Bindings           []repoNodeBindingDTO      `json:"bindings"`
+	LinkedProjectCount int64                     `json:"linked_project_count"`
+	LinkedProjects     []linkedProjectSummaryDTO `json:"linked_projects"`
 }
 
 type repositoryMutationResponseDTO struct {
@@ -116,42 +127,57 @@ func (s *Server) handleListProjects(w http.ResponseWriter, r *http.Request, scop
 		return
 	}
 	out := make([]projectDTO, 0, len(items))
+	hubID := s.effectiveHubID()
 	for _, it := range items {
-		out = append(out, toProjectDTO(it))
+		out = append(out, toProjectDTO(hubID, it))
 	}
 	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
 	var req struct {
-		Slug            string            `json:"slug"`
-		Title           string            `json:"title"`
-		Description     string            `json:"description"`
-		BrainPath       string            `json:"brain_path"`
-		NodePolicyMode  string            `json:"node_policy_mode"`
-		ExplicitNodeIDs []string          `json:"explicit_node_ids"`
-		DefaultRequires map[string]string `json:"default_requires"`
+		Slug                string            `json:"slug"`
+		Title               string            `json:"title"`
+		Description         string            `json:"description"`
+		BrainPath           string            `json:"brain_path"`
+		NodePolicyMode      string            `json:"node_policy_mode"`
+		ExplicitNodeIDs     []string          `json:"explicit_node_ids"`
+		DefaultRequires     map[string]string `json:"default_requires"`
+		InitialRepositories []struct {
+			RepositoryID string `json:"repository_id"`
+			Alias        string `json:"alias"`
+			IsPrimary    bool   `json:"is_primary"`
+		} `json:"initial_repositories"`
 	}
 	if err := readJSON(w, r, &req); err != nil {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	initRepos := make([]engine.LinkProjectRepositoryInput, 0, len(req.InitialRepositories))
+	for _, ir := range req.InitialRepositories {
+		initRepos = append(initRepos, engine.LinkProjectRepositoryInput{
+			RepositoryID: ir.RepositoryID,
+			Alias:        ir.Alias,
+			IsPrimary:    ir.IsPrimary,
+		})
+	}
 	res, err := s.engine.CreateProject(r.Context(), scope, engine.CreateProjectInput{
-		SpaceID:         r.PathValue("id"),
-		Slug:            req.Slug,
-		Title:           req.Title,
-		Description:     req.Description,
-		BrainPath:       req.BrainPath,
-		NodePolicyMode:  domain.NodePolicyMode(req.NodePolicyMode),
-		ExplicitNodeIDs: req.ExplicitNodeIDs,
-		DefaultRequires: req.DefaultRequires,
+		SpaceID:             r.PathValue("id"),
+		Slug:                req.Slug,
+		Title:               req.Title,
+		Description:         req.Description,
+		BrainPath:           req.BrainPath,
+		NodePolicyMode:      domain.NodePolicyMode(req.NodePolicyMode),
+		ExplicitNodeIDs:     req.ExplicitNodeIDs,
+		DefaultRequires:     req.DefaultRequires,
+		InitialRepositories: initRepos,
 	})
 	if err != nil {
 		writeTopologyErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, projectMutationResponseDTO{
-		Project:      toProjectDTO(res.Project),
+		Project:      toProjectDTO(s.effectiveHubID(), res.Project),
 		AutoExpanded: toAutoExpansionDTOs(res.AutoExpanded),
 	})
 }
@@ -162,7 +188,7 @@ func (s *Server) handleGetProject(w http.ResponseWriter, r *http.Request, scope 
 		writeTopologyErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, toProjectDTO(view))
+	writeJSON(w, http.StatusOK, toProjectDTO(s.effectiveHubID(), view))
 }
 
 func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
@@ -193,7 +219,7 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request, sco
 		return
 	}
 	writeJSON(w, http.StatusOK, projectMutationResponseDTO{
-		Project:      toProjectDTO(res.Project),
+		Project:      toProjectDTO(s.effectiveHubID(), res.Project),
 		AutoExpanded: toAutoExpansionDTOs(res.AutoExpanded),
 	})
 }
@@ -228,7 +254,7 @@ func (s *Server) handleUpdateProjectNodePolicy(w http.ResponseWriter, r *http.Re
 		return
 	}
 	writeJSON(w, http.StatusOK, projectMutationResponseDTO{
-		Project:      toProjectDTO(res.Project),
+		Project:      toProjectDTO(s.effectiveHubID(), res.Project),
 		AutoExpanded: toAutoExpansionDTOs(res.AutoExpanded),
 	})
 }
@@ -253,7 +279,7 @@ func (s *Server) handleLinkProjectRepository(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	writeJSON(w, http.StatusCreated, projectMutationResponseDTO{
-		Project:      toProjectDTO(res.Project),
+		Project:      toProjectDTO(s.effectiveHubID(), res.Project),
 		AutoExpanded: toAutoExpansionDTOs(res.AutoExpanded),
 	})
 }
@@ -264,7 +290,7 @@ func (s *Server) handleUnlinkProjectRepository(w http.ResponseWriter, r *http.Re
 		writeTopologyErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, toProjectDTO(view))
+	writeJSON(w, http.StatusOK, toProjectDTO(s.effectiveHubID(), view))
 }
 
 func (s *Server) handleListRepositories(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
@@ -274,8 +300,9 @@ func (s *Server) handleListRepositories(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	out := make([]repositoryDTO, 0, len(items))
+	hubID := s.effectiveHubID()
 	for _, it := range items {
-		out = append(out, toRepositoryDTO(it))
+		out = append(out, toRepositoryDTO(hubID, it))
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -337,7 +364,7 @@ func (s *Server) handleCreateRepository(w http.ResponseWriter, r *http.Request, 
 		status = http.StatusOK
 	}
 	writeJSON(w, status, repositoryMutationResponseDTO{
-		Repository:   toRepositoryDTO(res.Repository),
+		Repository:   toRepositoryDTO(s.effectiveHubID(), res.Repository),
 		Reused:       res.Reused,
 		AutoExpanded: toAutoExpansionDTOs(res.AutoExpanded),
 	})
@@ -349,7 +376,7 @@ func (s *Server) handleGetRepository(w http.ResponseWriter, r *http.Request, sco
 		writeTopologyErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, toRepositoryDTO(view))
+	writeJSON(w, http.StatusOK, toRepositoryDTO(s.effectiveHubID(), view))
 }
 
 func (s *Server) handleDeleteRepository(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
@@ -379,18 +406,24 @@ func (s *Server) handleBindRepositoryNode(w http.ResponseWriter, r *http.Request
 		return
 	}
 	writeJSON(w, http.StatusOK, repositoryMutationResponseDTO{
-		Repository:   toRepositoryDTO(res.Repository),
+		Repository:   toRepositoryDTO(s.effectiveHubID(), res.Repository),
 		AutoExpanded: toAutoExpansionDTOs(res.AutoExpanded),
 	})
 }
 
 func (s *Server) handleVerifyRepositoryNodeBinding(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
-	binding, err := s.engine.VerifyRepositoryNodeBinding(r.Context(), scope, r.PathValue("id"), r.PathValue("node_id"))
+	repoID := r.PathValue("id")
+	binding, err := s.engine.VerifyRepositoryNodeBinding(r.Context(), scope, repoID, r.PathValue("node_id"))
 	if err != nil {
 		writeTopologyErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, toRepoNodeBindingDTO(binding))
+	repo, err := s.store.Repositories().GetRepository(r.Context(), scope, repoID)
+	if err != nil {
+		writeTopologyErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toRepoNodeBindingDTO(s.effectiveHubID(), repo, binding))
 }
 
 func (s *Server) handleUnbindRepositoryNode(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
@@ -401,7 +434,7 @@ func (s *Server) handleUnbindRepositoryNode(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	writeJSON(w, http.StatusOK, unbindRepositoryNodeResponseDTO{
-		Repository:     toRepositoryDTO(res.Repository),
+		Repository:     toRepositoryDTO(s.effectiveHubID(), res.Repository),
 		CleanupOutcome: res.CleanupOutcome,
 		CleanupWarning: res.CleanupWarning,
 	})
@@ -605,7 +638,17 @@ func writeTopologyErr(w http.ResponseWriter, err error) {
 	writeJSONError(w, statusForDomainErr(err), err.Error())
 }
 
-func toProjectDTO(v engine.ProjectView) projectDTO {
+func (s *Server) effectiveHubID() string {
+	if s.nodeHub != nil && strings.TrimSpace(s.nodeHub.hubID) != "" {
+		return strings.TrimSpace(s.nodeHub.hubID)
+	}
+	if s.hubRoot != nil && strings.TrimSpace(s.hubRoot.HubID) != "" {
+		return strings.TrimSpace(s.hubRoot.HubID)
+	}
+	return fsroot.DefaultHubID
+}
+
+func toProjectDTO(hubID string, v engine.ProjectView) projectDTO {
 	reqLabels := v.Project.DefaultRequires
 	if reqLabels == nil {
 		reqLabels = map[string]string{}
@@ -619,7 +662,7 @@ func toProjectDTO(v engine.ProjectView) projectDTO {
 			IsPrimary:    r.Link.IsPrimary,
 			CreatedAt:    r.Link.CreatedAt,
 			Repository:   toRepositoryCoreDTO(r.Repository),
-			Bindings:     toRepoNodeBindingDTOs(r.Bindings),
+			Bindings:     toRepoNodeBindingDTOs(hubID, r.Repository, r.Bindings),
 		})
 	}
 	return projectDTO{
@@ -661,21 +704,33 @@ func toRepositoryCoreDTO(r domain.Repository) repositoryCoreDTO {
 	}
 }
 
-func toRepositoryDTO(v engine.RepositoryView) repositoryDTO {
+func toRepositoryDTO(hubID string, v engine.RepositoryView) repositoryDTO {
+	linked := make([]linkedProjectSummaryDTO, 0, len(v.LinkedProjects))
+	for _, lp := range v.LinkedProjects {
+		linked = append(linked, linkedProjectSummaryDTO{
+			ProjectID: lp.ProjectID,
+			Title:     lp.Title,
+			Slug:      lp.Slug,
+			Alias:     lp.Alias,
+			IsPrimary: lp.IsPrimary,
+		})
+	}
 	return repositoryDTO{
 		repositoryCoreDTO:  toRepositoryCoreDTO(v.Repository),
-		Bindings:           toRepoNodeBindingDTOs(v.Bindings),
+		Bindings:           toRepoNodeBindingDTOs(hubID, v.Repository, v.Bindings),
 		LinkedProjectCount: v.LinkedProjectCount,
+		LinkedProjects:     linked,
 	}
 }
 
-func toRepoNodeBindingDTO(b domain.RepoNodeBinding) repoNodeBindingDTO {
+func toRepoNodeBindingDTO(hubID string, repo domain.Repository, b domain.RepoNodeBinding) repoNodeBindingDTO {
 	return repoNodeBindingDTO{
 		ID:                    b.ID,
 		RepositoryID:          b.RepositoryID,
 		NodeID:                b.NodeID,
 		MountMode:             string(b.MountMode),
 		LocalPath:             b.LocalPath,
+		EffectivePathHint:     domain.EffectiveRepoBindingPathHint(hubID, repo, b),
 		AccessMode:            string(b.AccessMode),
 		VerifyStatus:          string(b.VerifyStatus),
 		ResolvedDefaultBranch: b.ResolvedDefaultBranch,
@@ -686,10 +741,10 @@ func toRepoNodeBindingDTO(b domain.RepoNodeBinding) repoNodeBindingDTO {
 	}
 }
 
-func toRepoNodeBindingDTOs(list []domain.RepoNodeBinding) []repoNodeBindingDTO {
+func toRepoNodeBindingDTOs(hubID string, repo domain.Repository, list []domain.RepoNodeBinding) []repoNodeBindingDTO {
 	out := make([]repoNodeBindingDTO, 0, len(list))
 	for _, b := range list {
-		out = append(out, toRepoNodeBindingDTO(b))
+		out = append(out, toRepoNodeBindingDTO(hubID, repo, b))
 	}
 	return out
 }

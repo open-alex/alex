@@ -1059,6 +1059,7 @@ export interface RepoNodeBindingDTO {
   node_id: string;
   mount_mode: RepoMountMode;
   local_path: string;
+  effective_path_hint: string;
   access_mode: RepoAccessMode;
   verify_status: RepoVerifyStatus;
   resolved_default_branch: string;
@@ -1081,9 +1082,18 @@ export interface RepositoryCoreDTO {
   updated_at: string;
 }
 
+export interface LinkedProjectSummaryDTO {
+  project_id: string;
+  title: string;
+  slug: string;
+  alias: string;
+  is_primary: boolean;
+}
+
 export interface RepositoryDTO extends RepositoryCoreDTO {
   bindings: RepoNodeBindingDTO[];
   linked_project_count: number;
+  linked_projects: LinkedProjectSummaryDTO[];
 }
 
 export interface ProjectRepoSummaryDTO {
@@ -1120,6 +1130,7 @@ export interface CreateProjectRequest {
   node_policy_mode?: ProjectNodePolicyMode;
   explicit_node_ids?: string[];
   default_requires?: Record<string, string>;
+  initial_repositories?: LinkProjectRepositoryRequest[];
 }
 
 export interface UpdateProjectRequest {

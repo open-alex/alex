@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { ChevronRight, Loader2, RefreshCw, Trash2, Unlink, X } from "lucide-react";
+import { ArrowUpRight, Check, ChevronRight, Copy, Loader2, RefreshCw, Trash2, Unlink, X } from "lucide-react";
 import {
   api,
   type NodeDTO,
+  type ProjectDTO,
+  type ProjectMutationResponse,
   type RepoAccessMode,
   type RepoMountMode,
   type RepoNodeBindingDTO,
@@ -12,21 +14,20 @@ import {
 } from "../../api/client";
 import {
   computePreviewDerivedNodes,
+  formatBindingEffectivePath,
   formatRelativeTime,
   repoAccessLabel,
+  repoAllowsMultiNode,
+  repoKindCategory,
   repoMountLabel,
   repoVerifyMeta,
   resolveNodeDisplayName,
+  singleNodeLockHint,
+  validateEntitySlug,
 } from "../../lib/topology";
 import { Button } from "../beautifui/Button";
 import { NodeIcon } from "./NodeIcon";
 import { RepoKindIcon } from "./RepoKindIcon";
-import {
-  repoAllowsMultiNode,
-  repoKindCategory,
-  singleNodeLockHint,
-} from "../../lib/topology";
-import { homeTilde } from "../../lib/dirBrowse";
 import { SlidingTabs, type SlidingTabItem } from "./SlidingTabs";
 
 const MOUNT_ITEMS: readonly SlidingTabItem<RepoMountMode>[] = [
@@ -265,6 +266,7 @@ export function BindRepoNodeModal({
 
 interface RepositoryDetailDrawerProps {
   repository: RepositoryDTO | null;
+  projects: ProjectDTO[];
   nodes: NodeDTO[];
   verifyingKey: string | null;
   onClose: () => void;
@@ -272,10 +274,19 @@ interface RepositoryDetailDrawerProps {
   onOpenBind: (repo: RepositoryDTO) => void;
   onRequestUnbind: (repo: RepositoryDTO, binding: RepoNodeBindingDTO) => void;
   onRequestDelete: (repo: RepositoryDTO) => void;
+  onJumpToProject: (projectId: string) => void;
+  onLinkedProject: (res: ProjectMutationResponse) => Promise<void> | void;
+  onUnlinkProject: (
+    projectId: string,
+    projectTitle: string,
+    repoId: string,
+    alias: string,
+  ) => Promise<void> | void;
 }
 
 export function RepositoryDetailDrawer({
   repository,
+  projects,
   nodes,
   verifyingKey,
   onClose,
@@ -283,8 +294,37 @@ export function RepositoryDetailDrawer({
   onOpenBind,
   onRequestUnbind,
   onRequestDelete,
+  onJumpToProject,
+  onLinkedProject,
+  onUnlinkProject,
 }: RepositoryDetailDrawerProps) {
   const nodeMap = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
+  const linkedProjects = useMemo(() => repository?.linked_projects ?? [], [repository]);
+  const availableProjects = useMemo(() => {
+    if (!repository) return [];
+    const linkedSet = new Set(linkedProjects.map((lp) => lp.project_id));
+    return projects.filter((p) => p.status !== "archived" && !linkedSet.has(p.id));
+  }, [repository, projects, linkedProjects]);
+
+  const [targetProjectId, setTargetProjectId] = useState("");
+  const [linkAlias, setLinkAlias] = useState("");
+  const [linking, setLinking] = useState(false);
+  const [unlinkingProjId, setUnlinkingProjId] = useState<string | null>(null);
+  const [linkError, setLinkError] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!repository) return;
+    setTargetProjectId(availableProjects[0]?.id ?? "");
+    setLinkAlias(repository.slug);
+    setLinkError(null);
+  }, [repository?.id, repository?.slug, availableProjects]);
+
+  useEffect(() => {
+    if (!copiedKey) return;
+    const t = window.setTimeout(() => setCopiedKey(null), 1500);
+    return () => window.clearTimeout(t);
+  }, [copiedKey]);
 
   useEffect(() => {
     if (!repository) return;
@@ -302,6 +342,55 @@ export function RepositoryDetailDrawer({
   const canAddHost = repoAllowsMultiNode(repository);
   const kindCat = repoKindCategory(repository);
   const lockHint = singleNodeLockHint(repository);
+
+  const handleCopyPath = async (key: string, value: string) => {
+    if (!value) return;
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedKey(key);
+    } catch {
+      setLinkError("复制失败，请手动选中路径复制。");
+    }
+  };
+
+  const handleQuickLink = async (ev: FormEvent) => {
+    ev.preventDefault();
+    if (!targetProjectId || linking) return;
+    setLinkError(null);
+    const cleanAlias = linkAlias.trim();
+    if (cleanAlias) {
+      const vErr = validateEntitySlug(cleanAlias, "目录别名");
+      if (vErr) {
+        setLinkError(vErr);
+        return;
+      }
+    }
+    setLinking(true);
+    try {
+      const targetProj = availableProjects.find((p) => p.id === targetProjectId);
+      const res = await api.linkProjectRepository(targetProjectId, {
+        repository_id: repository.id,
+        alias: cleanAlias || undefined,
+        is_primary: (targetProj?.repositories.length ?? 0) === 0,
+      });
+      await onLinkedProject(res);
+    } catch (err) {
+      setLinkError(err instanceof Error ? err.message : "关联项目失败");
+    } finally {
+      setLinking(false);
+    }
+  };
+
+  const handleQuickUnlink = async (projectId: string, projectTitle: string, alias: string) => {
+    if (unlinkingProjId) return;
+    setLinkError(null);
+    setUnlinkingProjId(projectId);
+    try {
+      await onUnlinkProject(projectId, projectTitle, repository.id, alias);
+    } finally {
+      setUnlinkingProjId(null);
+    }
+  };
 
   return (
     <div
@@ -360,14 +449,105 @@ export function RepositoryDetailDrawer({
                 </span>
               </div>
             )}
-            <div className="flex items-baseline justify-between gap-3">
-              <span className="shrink-0 text-ink-3">关联项目</span>
-              <span className="tabular-nums text-ink-2">
-                {repository.linked_project_count > 0
-                  ? `${repository.linked_project_count} 个项目`
-                  : "未关联项目"}
+          </div>
+
+          <div className="flex flex-col gap-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-[12.5px] font-medium text-ink">
+                关联项目（{linkedProjects.length}）
               </span>
             </div>
+            {linkedProjects.length === 0 ? (
+              <div className="rounded-xl bg-inset px-3.5 py-2.5 text-[12px] text-ink-3">
+                暂未关联到任何项目。
+              </div>
+            ) : (
+              <div className="divide-y divide-line-soft overflow-hidden rounded-xl bg-inset shadow-[inset_0_0_0_1px_var(--line-soft)]">
+                {linkedProjects.map((lp) => {
+                  const busy = unlinkingProjId === lp.project_id;
+                  return (
+                    <div
+                      key={lp.project_id}
+                      className="flex items-center justify-between gap-2 px-3 py-2"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onJumpToProject(lp.project_id);
+                        }}
+                        className="group flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                      >
+                        <span className="truncate text-[12.5px] font-medium text-ink group-hover:underline">
+                          {lp.title}
+                        </span>
+                        <span className="shrink-0 rounded-[4px] bg-surface px-1.5 py-px font-mono text-[10.5px] text-ink-3">
+                          {lp.alias}
+                        </span>
+                        {lp.is_primary && (
+                          <span className="shrink-0 rounded-[4px] bg-[var(--accent-tint)] px-1.5 py-px text-[10px] font-medium text-[var(--accent-ink)]">
+                            主仓
+                          </span>
+                        )}
+                        <ArrowUpRight className="h-3 w-3 shrink-0 text-ink-3 opacity-0 transition-opacity group-hover:opacity-100" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy || Boolean(unlinkingProjId)}
+                        title={`从「${lp.title}」解除关联`}
+                        aria-label={`从 ${lp.title} 解除关联`}
+                        onClick={() => void handleQuickUnlink(lp.project_id, lp.title, lp.alias)}
+                        className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-ink-3 transition-colors hover:bg-surface hover:text-ink disabled:opacity-45"
+                      >
+                        {busy ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <Unlink className="h-3 w-3" />
+                        )}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            {availableProjects.length > 0 && (
+              <form onSubmit={handleQuickLink} className="flex flex-wrap items-center gap-1.5 sm:flex-nowrap">
+                <select
+                  aria-label="选择要关联的项目"
+                  value={targetProjectId}
+                  onChange={(ev) => setTargetProjectId(ev.target.value)}
+                  className="ade-select-chevron h-8 min-w-0 flex-1 rounded-[8px] border border-line-strong bg-inset pr-7 pl-2.5 text-[12px] text-ink outline-none focus:border-ink-2 focus:bg-surface"
+                >
+                  {availableProjects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.title}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  aria-label="项目内目录别名"
+                  value={linkAlias}
+                  onChange={(ev) => setLinkAlias(ev.target.value.toLowerCase())}
+                  placeholder={repository.slug}
+                  className="h-8 w-28 shrink-0 rounded-[8px] border border-line-strong bg-inset px-2.5 font-mono text-[11.5px] text-ink outline-none placeholder:font-sans placeholder:text-ink-3 focus:border-ink-2 focus:bg-surface"
+                />
+                <Button
+                  type="submit"
+                  variant="secondary"
+                  size="xs"
+                  disabled={linking || !targetProjectId}
+                  className="h-8 shrink-0 px-3"
+                >
+                  {linking ? <Loader2 className="h-3 w-3 animate-spin" /> : "关联"}
+                </Button>
+              </form>
+            )}
+            {linkError && (
+              <div className="rounded-lg bg-[var(--red-tint)] px-2.5 py-1.5 text-[11.5px] text-red-700 dark:text-red-300">
+                {linkError}
+              </div>
+            )}
           </div>
 
           <div className="flex flex-col gap-2.5">
@@ -411,11 +591,48 @@ export function RepositoryDetailDrawer({
                       {repoMountLabel(b.mount_mode)} · {repoAccessLabel(b.access_mode)}
                       {b.verified_at ? ` · 校验于 ${formatRelativeTime(b.verified_at)}` : ""}
                     </div>
-                    {b.local_path && (
-                      <div title={b.local_path} className="break-all font-mono text-[11.5px] text-ink-3">
-                        {homeTilde(b.local_path)}（解绑永不删宿主目录）
-                      </div>
-                    )}
+                    {(() => {
+                      const pathDisp = formatBindingEffectivePath(b);
+                      if (!pathDisp.full) return null;
+                      const cacheKey = `${repository.space_id}/${repository.slug}`;
+                      const isCached =
+                        b.mount_mode === "managed" &&
+                        Array.isArray(node?.cached_repo_keys) &&
+                        node.cached_repo_keys.includes(cacheKey);
+                      const copied = copiedKey === b.id;
+                      const note =
+                        b.mount_mode === "attached"
+                          ? "解绑永不删宿主目录"
+                          : isCached
+                            ? "已缓存裸仓"
+                            : "首次调度时按需克隆";
+                      return (
+                        <div className="flex flex-col gap-1">
+                          <div className="flex items-start justify-between gap-2 rounded-lg bg-surface px-2.5 py-1.5 shadow-[inset_0_0_0_1px_var(--line-soft)]">
+                            <span
+                              title={pathDisp.full}
+                              className="min-w-0 break-all font-mono text-[11px] leading-relaxed text-ink-2"
+                            >
+                              {b.mount_mode === "attached" ? pathDisp.short : pathDisp.full}
+                            </span>
+                            <button
+                              type="button"
+                              title={copied ? "已复制" : "复制路径"}
+                              aria-label="复制路径"
+                              onClick={() => void handleCopyPath(b.id, pathDisp.copyValue)}
+                              className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-ink-3 transition-colors hover:bg-hover hover:text-ink"
+                            >
+                              {copied ? (
+                                <Check className="h-3 w-3 text-[var(--green)]" />
+                              ) : (
+                                <Copy className="h-3 w-3" />
+                              )}
+                            </button>
+                          </div>
+                          <span className="text-[11px] text-ink-3">{note}</span>
+                        </div>
+                      );
+                    })()}
                     {b.last_error && (
                       <div className="break-all rounded-lg bg-[var(--red-tint)] px-2.5 py-1.5 font-mono text-[11px] text-red-700 dark:text-red-300">
                         {b.last_error}

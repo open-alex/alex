@@ -4170,6 +4170,7 @@ components:
           type: string
           enum: [managed, attached]
         local_path: { type: string }
+        effective_path_hint: { type: string }
         access_mode:
           type: string
           enum: [read_only, read_write]
@@ -4195,17 +4196,30 @@ components:
         default_branch: { type: string }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+    LinkedProjectSummaryDTO:
+      type: object
+      required: [project_id, title, slug, alias, is_primary]
+      properties:
+        project_id: { type: string }
+        title: { type: string }
+        slug: { type: string }
+        alias: { type: string }
+        is_primary: { type: boolean }
     RepositoryDTO:
       allOf:
         - $ref: "#/components/schemas/RepositoryCoreDTO"
         - type: object
-          required: [bindings, linked_project_count]
+          required: [bindings, linked_project_count, linked_projects]
           properties:
             bindings:
               type: array
               items:
                 $ref: "#/components/schemas/RepoNodeBindingDTO"
             linked_project_count: { type: integer, format: int64 }
+            linked_projects:
+              type: array
+              items:
+                $ref: "#/components/schemas/LinkedProjectSummaryDTO"
     ProjectRepoSummaryDTO:
       type: object
       required: [project_id, repository_id, alias, is_primary, created_at, repository, bindings]
@@ -4265,6 +4279,15 @@ components:
         default_requires:
           type: object
           additionalProperties: { type: string }
+        initial_repositories:
+          type: array
+          items:
+            type: object
+            required: [repository_id]
+            properties:
+              repository_id: { type: string }
+              alias: { type: string }
+              is_primary: { type: boolean }
     UpdateProjectRequest:
       type: object
       properties:

@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -37,14 +38,15 @@ type ProjectMutationResult struct {
 
 // CreateProjectInput defines parameters for creating a Space-scoped Project.
 type CreateProjectInput struct {
-	SpaceID         string
-	Slug            string
-	Title           string
-	Description     string
-	BrainPath       string
-	NodePolicyMode  domain.NodePolicyMode
-	ExplicitNodeIDs []string
-	DefaultRequires map[string]string
+	SpaceID             string
+	Slug                string
+	Title               string
+	Description         string
+	BrainPath           string
+	NodePolicyMode      domain.NodePolicyMode
+	ExplicitNodeIDs     []string
+	DefaultRequires     map[string]string
+	InitialRepositories []LinkProjectRepositoryInput
 }
 
 // UpdateProjectInput carries partial updates to mutable Project metadata and status.
@@ -70,11 +72,21 @@ type LinkProjectRepositoryInput struct {
 	IsPrimary    bool
 }
 
-// RepositoryView combines a logical Repository with its per-Node bindings and linked Project count.
+// LinkedProjectSummary describes one Project referencing a Space-scoped Repository.
+type LinkedProjectSummary struct {
+	ProjectID string
+	Title     string
+	Slug      string
+	Alias     string
+	IsPrimary bool
+}
+
+// RepositoryView combines a logical Repository with its per-Node bindings and linked Projects.
 type RepositoryView struct {
 	Repository         domain.Repository
 	Bindings           []domain.RepoNodeBinding
 	LinkedProjectCount int64
+	LinkedProjects     []LinkedProjectSummary
 }
 
 // RepositoryMutationResult returns a RepositoryView with any Space/Project upward expansion diffs.
@@ -376,6 +388,58 @@ func (s *Service) CreateProject(ctx context.Context, scope domain.AuthScope, in 
 		if len(explicit) > 0 {
 			if rErr := tx.Projects().ReplaceProjectNodeBindings(txCtx, scope, projID, explicit, now); rErr != nil {
 				return rErr
+			}
+		}
+		if len(in.InitialRepositories) > 0 {
+			seenRepos := make(map[string]struct{}, len(in.InitialRepositories))
+			seenAliases := make(map[string]struct{}, len(in.InitialRepositories))
+			primaryAssigned := false
+			for _, initRepo := range in.InitialRepositories {
+				repoID := strings.TrimSpace(initRepo.RepositoryID)
+				if repoID == "" {
+					return fmt.Errorf("%w: initial_repositories.repository_id is required", domain.ErrInvalidInput)
+				}
+				if _, dup := seenRepos[repoID]; dup {
+					return fmt.Errorf("%w: duplicate repository_id %q in initial_repositories", domain.ErrInvalidInput, repoID)
+				}
+				seenRepos[repoID] = struct{}{}
+				repo, rErr := tx.Repositories().GetRepository(txCtx, scope, repoID)
+				if rErr != nil {
+					return rErr
+				}
+				if repo.SpaceID != spaceID {
+					return fmt.Errorf("%w: cannot link repository from space %q into project in space %q", domain.ErrForbidden, repo.SpaceID, spaceID)
+				}
+				alias := strings.TrimSpace(initRepo.Alias)
+				if alias == "" {
+					alias = repo.Slug
+				}
+				if vErr := domain.ValidateEntitySlug(alias, "alias"); vErr != nil {
+					return vErr
+				}
+				if _, dup := seenAliases[alias]; dup {
+					return fmt.Errorf("%w: duplicate alias %q in initial_repositories", domain.ErrInvalidInput, alias)
+				}
+				seenAliases[alias] = struct{}{}
+				isPrimary := initRepo.IsPrimary && !primaryAssigned
+				if isPrimary {
+					primaryAssigned = true
+				}
+				if lErr := tx.Projects().LinkProjectRepository(txCtx, scope, domain.ProjectRepositoryLink{
+					TenantID:     scope.TenantID,
+					ProjectID:    projID,
+					RepositoryID: repo.ID,
+					Alias:        alias,
+					IsPrimary:    isPrimary,
+					CreatedAt:    now,
+				}); lErr != nil {
+					return lErr
+				}
+				if evErr := appendSpaceAuditEvent(txCtx, tx, scope, spaceID, "decision.project.repo_linked",
+					fmt.Sprintf("repository %q linked to project %q as %q", repo.Slug, slug, alias),
+					map[string]any{"project_id": projID, "repository_id": repo.ID, "alias": alias}, now); evErr != nil {
+					return evErr
+				}
 			}
 		}
 		after, aErr := s.loadSpaceTopology(txCtx, tx, scope, sp, before.allNodeIDs, before.spaceExplicit, true)
@@ -687,15 +751,9 @@ func (s *Service) ListRepositories(ctx context.Context, scope domain.AuthScope, 
 	if err != nil {
 		return nil, err
 	}
-	linksByProj, err := s.store.Projects().ListSpaceProjectRepositories(ctx, scope, cleanSpace)
+	linkedByRepo, err := buildLinkedProjectsByRepo(ctx, s.store, scope, cleanSpace)
 	if err != nil {
 		return nil, err
-	}
-	linkCounts := make(map[string]int64, len(repos))
-	for _, links := range linksByProj {
-		for _, l := range links {
-			linkCounts[l.RepositoryID]++
-		}
 	}
 	out := make([]RepositoryView, 0, len(repos))
 	for _, r := range repos {
@@ -703,16 +761,21 @@ func (s *Service) ListRepositories(ctx context.Context, scope domain.AuthScope, 
 		if bs == nil {
 			bs = []domain.RepoNodeBinding{}
 		}
+		linked := linkedByRepo[r.ID]
+		if linked == nil {
+			linked = []LinkedProjectSummary{}
+		}
 		out = append(out, RepositoryView{
 			Repository:         r,
 			Bindings:           bs,
-			LinkedProjectCount: linkCounts[r.ID],
+			LinkedProjectCount: int64(len(linked)),
+			LinkedProjects:     linked,
 		})
 	}
 	return out, nil
 }
 
-// GetRepository returns one Repository with its per-Node bindings and project link count.
+// GetRepository returns one Repository with its per-Node bindings and linked Projects.
 func (s *Service) GetRepository(ctx context.Context, scope domain.AuthScope, id string) (RepositoryView, error) {
 	r, err := s.store.Repositories().GetRepository(ctx, scope, strings.TrimSpace(id))
 	if err != nil {
@@ -725,11 +788,60 @@ func (s *Service) GetRepository(ctx context.Context, scope domain.AuthScope, id 
 	if bs == nil {
 		bs = []domain.RepoNodeBinding{}
 	}
-	cnt, err := s.store.Projects().CountProjectsForRepository(ctx, scope, r.ID)
+	linkedByRepo, err := buildLinkedProjectsByRepo(ctx, s.store, scope, r.SpaceID)
 	if err != nil {
 		return RepositoryView{}, err
 	}
-	return RepositoryView{Repository: r, Bindings: bs, LinkedProjectCount: cnt}, nil
+	linked := linkedByRepo[r.ID]
+	if linked == nil {
+		linked = []LinkedProjectSummary{}
+	}
+	return RepositoryView{
+		Repository:         r,
+		Bindings:           bs,
+		LinkedProjectCount: int64(len(linked)),
+		LinkedProjects:     linked,
+	}, nil
+}
+
+func buildLinkedProjectsByRepo(ctx context.Context, store domain.Store, scope domain.AuthScope, spaceID string) (map[string][]LinkedProjectSummary, error) {
+	projects, err := store.Projects().ListProjectsBySpace(ctx, scope, spaceID, true)
+	if err != nil {
+		return nil, err
+	}
+	projByID := make(map[string]domain.Project, len(projects))
+	for _, p := range projects {
+		projByID[p.ID] = p
+	}
+	linksByProj, err := store.Projects().ListSpaceProjectRepositories(ctx, scope, spaceID)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string][]LinkedProjectSummary)
+	for projID, links := range linksByProj {
+		p, ok := projByID[projID]
+		if !ok {
+			continue
+		}
+		for _, l := range links {
+			out[l.RepositoryID] = append(out[l.RepositoryID], LinkedProjectSummary{
+				ProjectID: p.ID,
+				Title:     p.Title,
+				Slug:      p.Slug,
+				Alias:     l.Alias,
+				IsPrimary: l.IsPrimary,
+			})
+		}
+	}
+	for repoID := range out {
+		slices.SortFunc(out[repoID], func(a, b LinkedProjectSummary) int {
+			if c := cmp.Compare(strings.ToLower(a.Title), strings.ToLower(b.Title)); c != 0 {
+				return c
+			}
+			return cmp.Compare(a.ProjectID, b.ProjectID)
+		})
+	}
+	return out, nil
 }
 
 func singleNodeOnlyErr(vcsType, remoteURL string) error {

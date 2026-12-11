@@ -14,7 +14,7 @@ import {
   type SpaceDTO,
 } from "../../api/client";
 import { nodeHasCapability } from "../../lib/devices";
-import { homeTilde, nameFromPath } from "../../lib/dirBrowse";
+import { nameFromPath } from "../../lib/dirBrowse";
 import {
   computePreviewDerivedNodes,
   deriveSlugFromRemoteOrPath,
@@ -23,7 +23,9 @@ import {
   hasEmbeddedRemoteCredentials,
   isShareableGitRemote,
   repoAccessLabel,
+  repoKindCategory,
   resolveNodeDisplayName,
+  summarizeRepoLocation,
   validateEntitySlug,
 } from "../../lib/topology";
 import { Button } from "../beautifui/Button";
@@ -32,7 +34,8 @@ import { NodeIcon } from "./NodeIcon";
 import { RepoKindIcon } from "./RepoKindIcon";
 import { SlidingTabs, type SlidingTabItem } from "./SlidingTabs";
 
-type PickerMode = "browse" | "remote" | "existing";
+export type RegisterRepoPickerMode = "browse" | "remote" | "existing";
+type PickerMode = RegisterRepoPickerMode;
 
 interface RemoteNodeDraft {
   selected: boolean;
@@ -47,6 +50,7 @@ interface RegisterRepoModalProps {
   projects: ProjectDTO[];
   repositories?: RepositoryDTO[];
   initialProjectId?: string;
+  initialMode?: RegisterRepoPickerMode;
   onClose: () => void;
   onCreated: (res: RepositoryMutationResponse) => Promise<void> | void;
   onLinkedExisting?: (res: ProjectMutationResponse) => Promise<void> | void;
@@ -74,6 +78,7 @@ export function RegisterRepoModal({
   projects,
   repositories = [],
   initialProjectId = "",
+  initialMode,
   onClose,
   onCreated,
   onLinkedExisting,
@@ -140,18 +145,30 @@ export function RegisterRepoModal({
     () => new Set((targetProject?.repositories ?? []).map((r) => r.repository_id)),
     [targetProject],
   );
+  const unlinkedCountInProject = useMemo(
+    () => repositories.reduce((acc, r) => (linkedRepoIdsInProject.has(r.id) ? acc : acc + 1), 0),
+    [repositories, linkedRepoIdsInProject],
+  );
   const canShowExistingTab = Boolean(onLinkedExisting && repositories.length > 0 && activeProjects.length > 0);
 
   const modeItems = useMemo<readonly SlidingTabItem<PickerMode>[]>(() => {
-    const items: SlidingTabItem<PickerMode>[] = [
+    const base: SlidingTabItem<PickerMode>[] = [
       { id: "browse", label: "从主机目录选择" },
       { id: "remote", label: "Git 远端克隆" },
     ];
-    if (canShowExistingTab) {
-      items.push({ id: "existing", label: "复用空间已有" });
+    if (!canShowExistingTab) return base;
+    const existingTab: SlidingTabItem<PickerMode> = {
+      id: "existing",
+      label:
+        targetProject && unlinkedCountInProject > 0
+          ? `复用空间已有 (${unlinkedCountInProject})`
+          : "复用空间已有",
+    };
+    if (targetProject && unlinkedCountInProject > 0) {
+      return [existingTab, ...base];
     }
-    return items;
-  }, [canShowExistingTab]);
+    return [...base, existingTab];
+  }, [canShowExistingTab, targetProject, unlinkedCountInProject]);
 
   useEffect(() => {
     if (!open) return;
@@ -175,14 +192,37 @@ export function RegisterRepoModal({
         allowPending: outdated,
       };
     }
-    setMode("browse");
-    setProjectId(initialProjectId || "");
+    const initProj = projects.find((p) => p.id === initialProjectId && p.status !== "archived") ?? null;
+    const initLinkedSet = new Set((initProj?.repositories ?? []).map((r) => r.repository_id));
+    const firstUnlinked = repositories.find((r) => !initLinkedSet.has(r.id)) ?? null;
+    const allowExisting = Boolean(onLinkedExisting && repositories.length > 0 && activeProjects.length > 0);
+    const resolvedMode: PickerMode =
+      initialMode === "existing"
+        ? allowExisting
+          ? "existing"
+          : "browse"
+        : initialMode === "remote"
+          ? "remote"
+          : initialMode === "browse"
+            ? "browse"
+            : initProj && firstUnlinked && allowExisting
+              ? "existing"
+              : "browse";
+    const effectiveInitProjId =
+      resolvedMode === "existing" && !initialProjectId ? activeProjects[0]?.id ?? "" : initialProjectId || "";
+    const resolvedProj = projects.find((p) => p.id === effectiveInitProjId) ?? null;
+    const resolvedLinkedSet = new Set((resolvedProj?.repositories ?? []).map((r) => r.repository_id));
+    const preselectRepo =
+      resolvedMode === "existing" ? repositories.find((r) => !resolvedLinkedSet.has(r.id)) ?? null : null;
+
+    setMode(resolvedMode);
+    setProjectId(effectiveInitProjId);
     setSlug("");
     setSlugTouched(false);
     setName("");
     setNameTouched(false);
-    setAlias("");
-    setIsPrimary(false);
+    setAlias(preselectRepo?.slug ?? "");
+    setIsPrimary(Boolean(preselectRepo && (resolvedProj?.repositories.length ?? 0) === 0));
     setReuseRemote(true);
     setPrimaryNodeId(preferredNode);
     setLocalPath("");
@@ -197,10 +237,10 @@ export function RegisterRepoModal({
     setExtraNodes(initExtra);
     setRemoteUrl("");
     setRemoteDrafts(initRemote);
-    setExistingRepoId("");
+    setExistingRepoId(preselectRepo?.id ?? "");
     setErrorText(null);
     setSubmitting(false);
-  }, [open, initialProjectId, selectableNodes]);
+  }, [open, initialProjectId, initialMode, selectableNodes, projects, activeProjects, repositories, onLinkedExisting]);
 
   useEffect(() => {
     if (!open) return;
@@ -527,10 +567,14 @@ export function RegisterRepoModal({
             <h2 id="add-resource-title" className="text-[16px] font-semibold tracking-tight text-ink">
               添加目录或仓库
             </h2>
-            <p className="mt-0.5 truncate text-[12.5px] text-ink-2">
-              {targetProject
-                ? `添加到「${targetProject.title}」，自动识别 Git 与主机范围。`
-                : `登记至「${space.name}」，自动识别 Git 与主机范围。`}
+            <p className="mt-0.5 text-[12.5px] leading-snug text-ink-2">
+              {mode === "existing"
+                ? targetProject
+                  ? `从「${space.name} · 目录与仓库」选择已有条目关联到「${targetProject.title}」。`
+                  : `从「${space.name} · 目录与仓库」复用已有条目并关联到项目。`
+                : targetProject
+                  ? `将同步保存至「${space.name} · 目录与仓库」并关联到「${targetProject.title}」。`
+                  : `登记至「${space.name} · 目录与仓库」，后续可复用到任意项目。`}
             </p>
           </div>
           <button
@@ -551,6 +595,18 @@ export function RegisterRepoModal({
             onChange={(next) => {
               setMode(next);
               setErrorText(null);
+              if (next === "existing") {
+                const nextPid = projectId || activeProjects[0]?.id || "";
+                if (nextPid !== projectId) setProjectId(nextPid);
+                const nextProj = projects.find((p) => p.id === nextPid) ?? null;
+                const linkedSet = new Set((nextProj?.repositories ?? []).map((r) => r.repository_id));
+                if (!existingRepoId || linkedSet.has(existingRepoId)) {
+                  const first = repositories.find((r) => !linkedSet.has(r.id)) ?? null;
+                  setExistingRepoId(first?.id ?? "");
+                  setAlias(first?.slug ?? "");
+                  setIsPrimary(Boolean(first && (nextProj?.repositories.length ?? 0) === 0));
+                }
+              }
             }}
             variant="segmented"
             className="w-full"
@@ -1030,12 +1086,15 @@ export function RegisterRepoModal({
           )}
 
           {mode === "existing" && (
-            <div className="flex flex-col gap-2">
+            <div className="flex flex-col gap-1.5">
               <div className="max-h-60 space-y-1 overflow-y-auto rounded-[12px] bg-inset p-1">
                 {repositories.map((repo) => {
                   const alreadyLinked = linkedRepoIdsInProject.has(repo.id);
                   const selected = existingRepoId === repo.id;
-                  const firstPath = repo.bindings.find((b) => b.local_path)?.local_path;
+                  const cat = repoKindCategory(repo);
+                  const kindBadge =
+                    cat === "directory" ? "普通目录" : cat === "git_local" ? "本机 Git" : "Git";
+                  const loc = summarizeRepoLocation(repo, repo.bindings);
                   return (
                     <button
                       key={repo.id}
@@ -1055,9 +1114,12 @@ export function RegisterRepoModal({
                     >
                       <RepoKindIcon vcsType={repo.vcs_type} tile="sm" />
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <span className="truncate text-[13px] font-medium text-ink">
                             {repo.name || repo.slug}
+                          </span>
+                          <span className="rounded-[4px] bg-surface px-1.5 py-px text-[10px] font-medium text-ink-3 shadow-[inset_0_0_0_1px_var(--line-soft)]">
+                            {kindBadge}
                           </span>
                           {alreadyLinked && (
                             <span className="rounded-[5px] bg-surface px-1.5 py-0.5 text-[10.5px] text-ink-3">
@@ -1065,15 +1127,25 @@ export function RegisterRepoModal({
                             </span>
                           )}
                         </div>
-                        <div className="truncate font-mono text-[11px] text-ink-3">
-                          {repo.vcs_type === "directory"
-                            ? `${homeTilde(firstPath)} · 普通目录`
-                            : formatShortRemote(repo.remote_url, repo.normalized_remote) ||
-                              homeTilde(firstPath)}
+                        <div
+                          title={loc.fullTitle}
+                          className="mt-0.5 flex min-w-0 items-center gap-1 font-mono text-[11px] text-ink-3"
+                        >
+                          <span className="min-w-0 truncate">{loc.primary}</span>
+                          {loc.extraLocalCount > 0 && (
+                            <span className="shrink-0 rounded-[4px] bg-surface px-1 text-[10px] text-ink-2">
+                              +{loc.extraLocalCount}
+                            </span>
+                          )}
+                          {loc.secondary && (
+                            <span className="hidden min-w-0 truncate sm:inline">
+                              · {loc.secondary}
+                            </span>
+                          )}
                         </div>
                       </div>
                       <div className="flex shrink-0 items-center gap-1">
-                        {repo.bindings.slice(0, 2).map((b) => (
+                        {repo.bindings.slice(0, 3).map((b) => (
                           <NodeIcon
                             key={b.id}
                             node={nodeMap.get(b.node_id)}
@@ -1087,6 +1159,9 @@ export function RegisterRepoModal({
                   );
                 })}
               </div>
+              <p className="px-0.5 text-[11px] text-ink-3">
+                仅列出当前空间「{space.name}」的条目。
+              </p>
             </div>
           )}
 
@@ -1099,7 +1174,19 @@ export function RegisterRepoModal({
                 <select
                   id="repo-link-project"
                   value={projectId}
-                  onChange={(ev) => setProjectId(ev.target.value)}
+                  onChange={(ev) => {
+                    const nextPid = ev.target.value;
+                    setProjectId(nextPid);
+                    if (mode === "existing") {
+                      const nextProj = projects.find((p) => p.id === nextPid) ?? null;
+                      const linkedSet = new Set((nextProj?.repositories ?? []).map((r) => r.repository_id));
+                      if (!existingRepoId || linkedSet.has(existingRepoId)) {
+                        const first = repositories.find((r) => !linkedSet.has(r.id)) ?? null;
+                        setExistingRepoId(first?.id ?? "");
+                        setAlias(first?.slug ?? "");
+                      }
+                    }
+                  }}
                   className="ade-select-chevron h-9 w-full rounded-[8px] border border-line-strong bg-inset pr-8 pl-3 text-[12.5px] text-ink outline-none focus:border-ink-2 focus:bg-surface"
                 >
                   {mode !== "existing" && <option value="">暂不关联，仅登记到空间</option>}

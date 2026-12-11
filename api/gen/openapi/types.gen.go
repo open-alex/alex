@@ -1599,13 +1599,18 @@ type CreatePairingTokenResponse struct {
 
 // CreateProjectRequest defines model for CreateProjectRequest.
 type CreateProjectRequest struct {
-	BrainPath       *string                             `json:"brain_path,omitempty"`
-	DefaultRequires *map[string]string                  `json:"default_requires,omitempty"`
-	Description     *string                             `json:"description,omitempty"`
-	ExplicitNodeIds *[]string                           `json:"explicit_node_ids,omitempty"`
-	NodePolicyMode  *CreateProjectRequestNodePolicyMode `json:"node_policy_mode,omitempty"`
-	Slug            string                              `json:"slug"`
-	Title           string                              `json:"title"`
+	BrainPath           *string            `json:"brain_path,omitempty"`
+	DefaultRequires     *map[string]string `json:"default_requires,omitempty"`
+	Description         *string            `json:"description,omitempty"`
+	ExplicitNodeIds     *[]string          `json:"explicit_node_ids,omitempty"`
+	InitialRepositories *[]struct {
+		Alias        *string `json:"alias,omitempty"`
+		IsPrimary    *bool   `json:"is_primary,omitempty"`
+		RepositoryId string  `json:"repository_id"`
+	} `json:"initial_repositories,omitempty"`
+	NodePolicyMode *CreateProjectRequestNodePolicyMode `json:"node_policy_mode,omitempty"`
+	Slug           string                              `json:"slug"`
+	Title          string                              `json:"title"`
 }
 
 // CreateProjectRequestNodePolicyMode defines model for CreateProjectRequest.NodePolicyMode.
@@ -1990,6 +1995,15 @@ type LinkProjectRepositoryRequest struct {
 	RepositoryId string  `json:"repository_id"`
 }
 
+// LinkedProjectSummaryDTO defines model for LinkedProjectSummaryDTO.
+type LinkedProjectSummaryDTO struct {
+	Alias     string `json:"alias"`
+	IsPrimary bool   `json:"is_primary"`
+	ProjectId string `json:"project_id"`
+	Slug      string `json:"slug"`
+	Title     string `json:"title"`
+}
+
 // LoginRequest defines model for LoginRequest.
 type LoginRequest struct {
 	AccessToken string `json:"access_token"`
@@ -2330,6 +2344,7 @@ type RepoBindingRequestMountMode string
 type RepoNodeBindingDTO struct {
 	AccessMode            RepoNodeBindingDTOAccessMode   `json:"access_mode"`
 	CreatedAt             time.Time                      `json:"created_at"`
+	EffectivePathHint     *string                        `json:"effective_path_hint,omitempty"`
 	Id                    string                         `json:"id"`
 	LastError             string                         `json:"last_error"`
 	LocalPath             string                         `json:"local_path"`
@@ -2367,18 +2382,19 @@ type RepositoryCoreDTO struct {
 
 // RepositoryDTO defines model for RepositoryDTO.
 type RepositoryDTO struct {
-	Bindings           []RepoNodeBindingDTO `json:"bindings"`
-	CreatedAt          time.Time            `json:"created_at"`
-	DefaultBranch      string               `json:"default_branch"`
-	Id                 string               `json:"id"`
-	LinkedProjectCount int64                `json:"linked_project_count"`
-	Name               string               `json:"name"`
-	NormalizedRemote   string               `json:"normalized_remote"`
-	RemoteUrl          string               `json:"remote_url"`
-	Slug               string               `json:"slug"`
-	SpaceId            string               `json:"space_id"`
-	UpdatedAt          time.Time            `json:"updated_at"`
-	VcsType            string               `json:"vcs_type"`
+	Bindings           []RepoNodeBindingDTO      `json:"bindings"`
+	CreatedAt          time.Time                 `json:"created_at"`
+	DefaultBranch      string                    `json:"default_branch"`
+	Id                 string                    `json:"id"`
+	LinkedProjectCount int64                     `json:"linked_project_count"`
+	LinkedProjects     []LinkedProjectSummaryDTO `json:"linked_projects"`
+	Name               string                    `json:"name"`
+	NormalizedRemote   string                    `json:"normalized_remote"`
+	RemoteUrl          string                    `json:"remote_url"`
+	Slug               string                    `json:"slug"`
+	SpaceId            string                    `json:"space_id"`
+	UpdatedAt          time.Time                 `json:"updated_at"`
+	VcsType            string                    `json:"vcs_type"`
 }
 
 // RepositoryMutationResponse defines model for RepositoryMutationResponse.
