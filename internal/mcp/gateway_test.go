@@ -800,3 +800,67 @@ func TestGatewayBrainWritePrefixJailProtectsNotesAndOtherRepos(t *testing.T) {
 		}
 	}
 }
+
+func TestOpenMatterBlocksSameNodeSelfDelegation(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "alex.db"), obs.NewMetrics())
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	stubs := &stubMCPServices{}
+	gw := mcp.NewGateway(mcp.Deps{
+		Events:       st.Events(),
+		Metrics:      obs.NewMetrics(),
+		MatterOpener: stubs,
+	})
+	scope := domain.AuthScope{TenantID: domain.DefaultTenantID, UserID: domain.DefaultOwnerUserID}
+	rc := mcp.RunContext{
+		RunID:    "run-1",
+		MatterID: "matter-1",
+		ThreadID: "thread-1",
+		NodeID:   "node-a",
+		SpaceID:  "default",
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gw.ServeMCP(w, r.WithContext(mcp.WithRunContext(r.Context(), rc)), scope, domain.VisibilityPrivate)
+	}))
+	defer srv.Close()
+
+	client := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "test", Version: "0.1.0"}, nil)
+	sess, err := client.Connect(ctx, &sdkmcp.StreamableClientTransport{Endpoint: srv.URL, DisableStandaloneSSE: true}, nil)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer func() { _ = sess.Close() }()
+
+	// Redundant same-node self-delegation inside an active Matter must be denied deterministically.
+	if res, err := sess.CallTool(ctx, &sdkmcp.CallToolParams{
+		Name: "alex_open_matter",
+		Arguments: map[string]any{
+			"title":             "Duplicate same-node fork",
+			"preferred_node_id": "node-a",
+		},
+	}); err == nil && !res.IsError {
+		t.Fatalf("expected same-node self-delegation to be denied, got %s", extractFirstText(res))
+	}
+	if stubs.openCalls != 0 {
+		t.Fatalf("expected 0 openCalls on denied same-node fork, got %d", stubs.openCalls)
+	}
+
+	// Cross-node delegation (node-a -> node-b) must still succeed.
+	if res, err := sess.CallTool(ctx, &sdkmcp.CallToolParams{
+		Name: "alex_open_matter",
+		Arguments: map[string]any{
+			"title":             "Cross-node handoff",
+			"preferred_node_id": "node-b",
+		},
+	}); err != nil || res.IsError {
+		t.Fatalf("expected cross-node delegation to succeed, err=%v res=%+v", err, res)
+	}
+	if stubs.openCalls != 1 {
+		t.Fatalf("expected 1 openCall on cross-node delegation, got %d", stubs.openCalls)
+	}
+}

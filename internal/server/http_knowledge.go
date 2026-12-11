@@ -78,9 +78,11 @@ func (s *Server) handleMCPAuthed(w http.ResponseWriter, r *http.Request) {
 		if rec.RunCapability != nil {
 			maxVis = clampVisibility(maxVis, rec.RunCapability.Visibility)
 			runReadOnly := false
+			runNodeID := ""
 			if rec.RunCapability.RunID != "" && s.store != nil {
 				if runRec, rErr := s.store.Runs().GetRun(r.Context(), scope, rec.RunCapability.RunID); rErr == nil {
 					runReadOnly = runRec.ReadOnly
+					runNodeID = strings.TrimSpace(runRec.NodeID)
 				}
 			}
 			var brainWritePrefix string
@@ -100,6 +102,7 @@ func (s *Server) handleMCPAuthed(w http.ResponseWriter, r *http.Request) {
 				TurnID:                 rec.RunCapability.TurnID,
 				MatterID:               rec.RunCapability.MatterID,
 				RunID:                  rec.RunCapability.RunID,
+				NodeID:                 runNodeID,
 				SpaceID:                rec.RunCapability.SpaceID,
 				MaskID:                 rec.RunCapability.MaskID,
 				ReadOnly:               runReadOnly,

@@ -337,25 +337,101 @@ export function App() {
     void boot();
   }, [boot]);
 
-  const refreshTimerRef = useRef<number | null>(null);
+  const coreTimerRef = useRef<number | null>(null);
+  const coreTimerUrgentRef = useRef<boolean>(false);
+  const tokenTimerRef = useRef<number | null>(null);
+  const lastCoreAtRef = useRef<number>(0);
   useEffect(() => {
     if (authState !== "authenticated") return;
+    // Non-starving throttled refresh:
+    // - Structural events (matter/thread/run lifecycle, gates, nodes) refresh the sidebar within <=250ms
+    //   and can NEVER be starved by high-frequency streaming frames.
+    // - High-frequency streaming events (run.message / run.tool_call / run.progress) bump refreshToken
+    //   on a 450ms throttle and trigger a background sidebar sync at most once per 3s.
+    const scheduleCoreRefresh = (immediate: boolean) => {
+      const now = Date.now();
+      const elapsed = now - lastCoreAtRef.current;
+      if (immediate && elapsed >= 250) {
+        if (coreTimerRef.current) {
+          window.clearTimeout(coreTimerRef.current);
+          coreTimerRef.current = null;
+          coreTimerUrgentRef.current = false;
+        }
+        lastCoreAtRef.current = now;
+        void refreshCore();
+        setRefreshToken((x) => x + 1);
+        return;
+      }
+      if (coreTimerRef.current) {
+        if (!immediate || coreTimerUrgentRef.current) return; // keep existing deadline; never starve!
+        window.clearTimeout(coreTimerRef.current);
+        coreTimerRef.current = null;
+      }
+      const delay = immediate ? Math.max(80, 250 - elapsed) : Math.max(800, 3000 - elapsed);
+      coreTimerUrgentRef.current = immediate;
+      coreTimerRef.current = window.setTimeout(() => {
+        coreTimerRef.current = null;
+        coreTimerUrgentRef.current = false;
+        lastCoreAtRef.current = Date.now();
+        void refreshCore();
+        setRefreshToken((x) => x + 1);
+      }, delay);
+    };
+
+    const scheduleTokenBump = () => {
+      if (tokenTimerRef.current) return; // non-starving throttle for active transcript pane
+      tokenTimerRef.current = window.setTimeout(() => {
+        tokenTimerRef.current = null;
+        setRefreshToken((x) => x + 1);
+      }, 450);
+    };
+
+    let everConnected = false;
     const unsub = subscribeSSE(
       (env) => {
-        if (env.event === "gate.opened") {
+        const ev = env.event;
+        if (ev === "gate.opened") {
           notify("info", "有新的决策项等待你拍板");
         }
-        if (refreshTimerRef.current) window.clearTimeout(refreshTimerRef.current);
-        refreshTimerRef.current = window.setTimeout(() => {
-          void refreshCore();
-          setRefreshToken((x) => x + 1);
-        }, 200);
+        const isStreamingOnly =
+          ev === "run.message" || ev === "run.tool_call" || ev === "run.progress" || ev === "run.artifact";
+        if (isStreamingOnly) {
+          scheduleTokenBump();
+          scheduleCoreRefresh(false);
+        } else {
+          scheduleCoreRefresh(true);
+        }
       },
-      (connected) => setSseOnline(connected),
+      (connected) => {
+        setSseOnline(connected);
+        if (connected && everConnected) {
+          // Catch up any structural updates emitted while Hub restarted or network dropped.
+          scheduleCoreRefresh(true);
+        }
+        if (connected) everConnected = true;
+      },
     );
+
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === "visible") {
+        scheduleCoreRefresh(true);
+      }
+    };
+    window.addEventListener("focus", onFocusOrVisible);
+    document.addEventListener("visibilitychange", onFocusOrVisible);
+
     return () => {
       unsub();
-      if (refreshTimerRef.current) window.clearTimeout(refreshTimerRef.current);
+      window.removeEventListener("focus", onFocusOrVisible);
+      document.removeEventListener("visibilitychange", onFocusOrVisible);
+      if (coreTimerRef.current) {
+        window.clearTimeout(coreTimerRef.current);
+        coreTimerRef.current = null;
+      }
+      if (tokenTimerRef.current) {
+        window.clearTimeout(tokenTimerRef.current);
+        tokenTimerRef.current = null;
+      }
     };
   }, [authState, refreshCore, notify]);
 

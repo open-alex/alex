@@ -78,6 +78,7 @@ type RunContext struct {
 	TurnID                 string
 	MatterID               string
 	RunID                  string
+	NodeID                 string
 	SpaceID                string
 	MaskID                 string
 	ReadOnly               bool
@@ -645,7 +646,7 @@ func (g *Gateway) buildServerLocked(externalOnly, restricted bool, allowedTools 
 		if isAllowed("alex_open_matter") {
 			sdkmcp.AddTool(srv, &sdkmcp.Tool{
 				Name:        "alex_open_matter",
-				Description: "Explicitly create or fork a tracked Matter (entering Focus and Kanban board) for multi-step, async, or long-running work; inherits a snapshot of recent turns when invoked inside a conversation Thread. Never call for simple single-turn Q&A.",
+				Description: "Explicitly create or fork a tracked Matter (entering Focus and Kanban board) for cross-node handoffs, heterogeneous capability delegation, or genuinely parallel workstreams; inherits a snapshot of recent turns when invoked inside a conversation Thread. NEVER call this to re-delegate the same task onto the SAME node when you are already running inside a tracked Matter — execute the work directly in the current Matter (or use alex_plan_steps for staged steps).",
 			}, g.toolOpenMatter)
 		}
 
@@ -1435,6 +1436,21 @@ func (g *Gateway) toolOpenMatter(ctx context.Context, _ *sdkmcp.CallToolRequest,
 	if spaceID == "" {
 		spaceID = rc.SpaceID
 	}
+	prefNode := strings.TrimSpace(in.PreferredNodeID)
+	capID := strings.TrimSpace(in.CapabilityID)
+	// Prevent matryoshka self-delegation loops: when an agent is already executing inside a tracked
+	// Matter on Node X, refuse redundant same-node forks that neither cross nodes nor switch capability/selectors.
+	if strings.TrimSpace(rc.MatterID) != "" && strings.TrimSpace(rc.NodeID) != "" {
+		sameNode := prefNode == "" || prefNode == rc.NodeID
+		noNewRouting := capID == "" && len(in.PreferTags) == 0 && len(in.NodeRequires) == 0 && len(in.NodePrefers) == 0 && (!in.ReadOnly || rc.ReadOnly)
+		if sameNode && noNewRouting {
+			g.recordToolMetric("alex_open_matter", auth.vis, "denied", start)
+			return nil, openMatterOutput{}, fmt.Errorf(
+				"%w: redundant same-node delegation denied — you are already running inside tracked Matter %s on node %q; execute the task directly in this Matter (or use alex_plan_steps for staged steps) instead of forking a child Matter on the same node",
+				domain.ErrForbidden, rc.MatterID, rc.NodeID,
+			)
+		}
+	}
 	matter, thread, err := g.deps.MatterOpener.OpenAgentMatter(ctx, auth.scope, OpenMatterInput{
 		ThreadID:              threadID,
 		OriginTurnID:          originTurnID,
@@ -1442,9 +1458,9 @@ func (g *Gateway) toolOpenMatter(ctx context.Context, _ *sdkmcp.CallToolRequest,
 		SpaceID:               spaceID,
 		ProjectID:             strings.TrimSpace(in.ProjectID),
 		RepoIDs:               in.RepoIDs,
-		CapabilityID:          strings.TrimSpace(in.CapabilityID),
+		CapabilityID:          capID,
 		PreferTags:            in.PreferTags,
-		PreferredNodeID:       strings.TrimSpace(in.PreferredNodeID),
+		PreferredNodeID:       prefNode,
 		NodeRequires:          maps.Clone(in.NodeRequires),
 		NodePrefers:           maps.Clone(in.NodePrefers),
 		ReadOnly:              in.ReadOnly || rc.ReadOnly,

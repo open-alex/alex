@@ -290,7 +290,7 @@ func (b *sseBroker) Subscribe(tenantID, sessionID, accessTokenID string) (<-chan
 		tenantID:      tenantID,
 		sessionID:     sessionID,
 		accessTokenID: accessTokenID,
-		ch:            make(chan string, 32),
+		ch:            make(chan string, 256),
 		done:          make(chan struct{}),
 	}
 	b.mu.Lock()
