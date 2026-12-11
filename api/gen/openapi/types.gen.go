@@ -3243,6 +3243,11 @@ type GetArtifactParams struct {
 	Inline  *bool   `form:"inline,omitempty" json:"inline,omitempty"`
 }
 
+// TranscribeArtifactParams defines parameters for TranscribeArtifact.
+type TranscribeArtifactParams struct {
+	SpaceId *string `form:"space_id,omitempty" json:"space_id,omitempty"`
+}
+
 // UploadAttachmentMultipartBody defines body for UploadAttachment for multipart/form-data ContentType.
 type UploadAttachmentMultipartBody struct {
 	File      *openapi_types.File `json:"file,omitempty"`
@@ -3630,6 +3635,9 @@ type ServerInterface interface {
 	// (GET /api/v1/artifacts/{id})
 	GetArtifact(w http.ResponseWriter, r *http.Request, id string, params GetArtifactParams)
 
+	// (POST /api/v1/artifacts/{id}/transcribe)
+	TranscribeArtifact(w http.ResponseWriter, r *http.Request, id string, params TranscribeArtifactParams)
+
 	// (POST /api/v1/attachments)
 	UploadAttachment(w http.ResponseWriter, r *http.Request, params UploadAttachmentParams)
 
@@ -3921,6 +3929,15 @@ type ServerInterface interface {
 	// (PATCH /api/v1/settings)
 	UpdateHubSettings(w http.ResponseWriter, r *http.Request)
 
+	// (GET /api/v1/settings/media)
+	GetMediaSettings(w http.ResponseWriter, r *http.Request)
+
+	// (PUT /api/v1/settings/media)
+	UpdateMediaSettings(w http.ResponseWriter, r *http.Request)
+
+	// (POST /api/v1/settings/media/test)
+	TestMediaSettings(w http.ResponseWriter, r *http.Request)
+
 	// (GET /api/v1/settings/owner)
 	GetOwnerSettings(w http.ResponseWriter, r *http.Request)
 
@@ -4016,6 +4033,9 @@ type ServerInterface interface {
 
 	// (DELETE /api/v1/timers/{id})
 	CancelScheduledTimer(w http.ResponseWriter, r *http.Request, id string)
+
+	// (POST /api/v1/turns/{id}/attachments/{artifact_id}/retry-transcribe)
+	RetryTurnAttachmentTranscribe(w http.ResponseWriter, r *http.Request, id string, artifactId string)
 
 	// (GET /api/v1/vault/secrets)
 	ListVaultSecrets(w http.ResponseWriter, r *http.Request)
@@ -4237,6 +4257,48 @@ func (siw *ServerInterfaceWrapper) GetArtifact(w http.ResponseWriter, r *http.Re
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetArtifact(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// TranscribeArtifact operation middleware
+func (siw *ServerInterfaceWrapper) TranscribeArtifact(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params TranscribeArtifactParams
+
+	// ------------- Optional query parameter "space_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "space_id", r.URL.Query(), &params.SpaceId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "space_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "space_id", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.TranscribeArtifact(w, r, id, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -6778,6 +6840,48 @@ func (siw *ServerInterfaceWrapper) UpdateHubSettings(w http.ResponseWriter, r *h
 	handler.ServeHTTP(w, r)
 }
 
+// GetMediaSettings operation middleware
+func (siw *ServerInterfaceWrapper) GetMediaSettings(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetMediaSettings(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateMediaSettings operation middleware
+func (siw *ServerInterfaceWrapper) UpdateMediaSettings(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateMediaSettings(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// TestMediaSettings operation middleware
+func (siw *ServerInterfaceWrapper) TestMediaSettings(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.TestMediaSettings(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetOwnerSettings operation middleware
 func (siw *ServerInterfaceWrapper) GetOwnerSettings(w http.ResponseWriter, r *http.Request) {
 
@@ -7588,6 +7692,41 @@ func (siw *ServerInterfaceWrapper) CancelScheduledTimer(w http.ResponseWriter, r
 	handler.ServeHTTP(w, r)
 }
 
+// RetryTurnAttachmentTranscribe operation middleware
+func (siw *ServerInterfaceWrapper) RetryTurnAttachmentTranscribe(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "artifact_id" -------------
+	var artifactId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "artifact_id", r.PathValue("artifact_id"), &artifactId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "artifact_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RetryTurnAttachmentTranscribe(w, r, id, artifactId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListVaultSecrets operation middleware
 func (siw *ServerInterfaceWrapper) ListVaultSecrets(w http.ResponseWriter, r *http.Request) {
 
@@ -7925,6 +8064,11 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/artifacts/{id}", wrapper.GetArtifact)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/attachments", wrapper.UploadAttachment)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/runs/{run_id}/artifacts/{id}", wrapper.GetRunArtifact)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/artifacts/{id}/transcribe", wrapper.TranscribeArtifact)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/turns/{id}/attachments/{artifact_id}/retry-transcribe", wrapper.RetryTurnAttachmentTranscribe)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/settings/media", wrapper.GetMediaSettings)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/settings/media", wrapper.UpdateMediaSettings)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/settings/media/test", wrapper.TestMediaSettings)
 
 	return m
 }

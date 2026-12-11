@@ -113,7 +113,29 @@ func parseFeishuInbound(
 		}
 
 	case "audio":
-		return parsedInbound{UnsupportedNotice: "暂未启用飞书语音消息接入，请稍后重试或改发文字。"}
+		var body struct {
+			FileKey  string `json:"file_key"`
+			Duration int64  `json:"duration"`
+		}
+		if err := json.Unmarshal([]byte(rawContent), &body); err != nil || strings.TrimSpace(body.FileKey) == "" {
+			return parsedInbound{UnsupportedNotice: "无法解析该飞书语音消息（缺少 file_key）。"}
+		}
+		key := strings.TrimSpace(body.FileKey)
+		data, fname, err := fetch(ctx, msgID, key, "file", maxFeishuFileDownloadBytes)
+		if err != nil {
+			return parsedInbound{UnsupportedNotice: "下载飞书语音失败：" + formatFeishuResourceError(err)}
+		}
+		name := ensureAttachmentName(fname, key, "audio/opus", ".opus")
+		return parsedInbound{
+			Attachments: []plugin.RawInboundAttachment{{
+				Kind:       "audio",
+				Name:       name,
+				MediaType:  "audio/opus",
+				Data:       data,
+				DurationMS: body.Duration,
+				SourceKey:  key,
+			}},
+		}
 	case "media":
 		return parsedInbound{UnsupportedNotice: "暂未启用飞书视频消息接入，请稍后重试或改发文字/截图。"}
 	case "merge_forward":

@@ -40,8 +40,13 @@ import { MarkdownText } from "../components/ade/MarkdownText";
 import { AttachmentTray } from "../components/ade/AttachmentTray";
 import { TurnAttachments } from "../components/ade/TurnAttachments";
 import {
+  VoiceRecorderBar,
+  VoiceRecorderTrigger,
+} from "../components/ade/VoiceRecorderBar";
+import {
   formatByteSize,
   summarizeAttachmentBadge,
+  type DraftAttachmentItem,
   useComposerAttachments,
 } from "../components/ade/useComposerAttachments";
 import { NodeIcon } from "../components/ade/NodeIcon";
@@ -177,8 +182,11 @@ export default function FrontDeskWorkspace({
     createdAt: string;
   } | null>(null);
   const [dragActive, setDragActive] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [retryingArtKey, setRetryingArtKey] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const dragDepthRef = useRef(0);
+  const draftRef = useRef("");
   const attachmentSpaceId = detail?.thread?.space_id || activeSpace?.id || spaceId || "";
   const composerAttachments = useComposerAttachments(draftKey, attachmentSpaceId, onNotify);
   const [routeTargetId, setRouteTargetId] = useState<string | null>(null);
@@ -274,6 +282,95 @@ export default function FrontDeskWorkspace({
 
   const currentStream = !isFrontDesk ? streamMap.get(targetId) ?? null : null;
   const draft = drafts[draftKey] ?? "";
+  draftRef.current = draft;
+
+  const appendTranscriptToDraft = useCallback(
+    (targetDraftKey: string, text: string) => {
+      const clean = text.trim();
+      if (!clean) return;
+      const cur = draftRef.current;
+      onDraftChange(targetDraftKey, cur.trim() ? `${cur.trimEnd()}\n${clean}` : clean);
+      inputRef.current?.focus();
+    },
+    [onDraftChange],
+  );
+
+  const handleVoiceRecorded = useCallback(
+    (file: File, durationMs: number) => {
+      setRecording(false);
+      const targetDraftKey = draftKey;
+      composerAttachments.addFiles([file], {
+        origin: "web_mic",
+        durationMs,
+        transcribe: true,
+        onUploaded: (att) => {
+          const tr = att.transcript;
+          if (tr?.status === "ready" && tr.text) {
+            appendTranscriptToDraft(targetDraftKey, tr.text);
+          } else if (tr?.status === "unavailable") {
+            onNotify("info", "未配置语音识别服务，已保留原音频附件，可在「设置 → 语音与多媒体」开启");
+          } else if (tr?.status === "failed") {
+            onNotify("error", tr.error || "语音转写失败，已保留原音频并支持重试");
+          }
+        },
+      });
+    },
+    [appendTranscriptToDraft, composerAttachments, draftKey, onNotify],
+  );
+
+  const handleRetryDraftTranscribe = useCallback(
+    async (item: DraftAttachmentItem) => {
+      if (!item.attachment) return;
+      composerAttachments.replaceAttachmentMeta(item.localId, { status: "transcribing" });
+      try {
+        const meta = await api.transcribeArtifact(
+          item.attachment.artifact_id,
+          attachmentSpaceId,
+          item.durationMs,
+        );
+        composerAttachments.replaceAttachmentMeta(item.localId, {
+          status: "ready",
+          attachment: { ...item.attachment, transcript: meta },
+        });
+        if (meta.status === "ready" && meta.text) {
+          appendTranscriptToDraft(draftKey, meta.text);
+          onNotify("success", "语音转写完成，已填入输入框");
+        } else {
+          onNotify("error", meta.error || "语音转写未成功");
+        }
+      } catch (err) {
+        composerAttachments.replaceAttachmentMeta(item.localId, { status: "ready" });
+        onNotify("error", err instanceof Error ? err.message : "重试转写失败");
+      }
+    },
+    [appendTranscriptToDraft, attachmentSpaceId, composerAttachments, draftKey, onNotify],
+  );
+
+  const handleRetryTurnTranscribe = useCallback(
+    async (turnId: string, artifactId: string) => {
+      const key = `${turnId}:${artifactId}`;
+      setRetryingArtKey(key);
+      try {
+        const updated = await api.retryTurnAttachmentTranscribe(turnId, artifactId);
+        setDetail((prev) =>
+          prev
+            ? { ...prev, turns: prev.turns.map((t) => (t.id === updated.id ? updated : t)) }
+            : prev,
+        );
+        const att = updated.attachments?.find((a) => a.artifact_id === artifactId);
+        if (att?.transcript?.status === "ready") {
+          onNotify("success", "语音转写已更新");
+        } else {
+          onNotify("error", att?.transcript?.error || "语音转写仍未成功");
+        }
+      } catch (err) {
+        onNotify("error", err instanceof Error ? err.message : "重试转写失败");
+      } finally {
+        setRetryingArtKey(null);
+      }
+    },
+    [onNotify],
+  );
 
   const loadDetail = useCallback(async () => {
     if (!effectiveThreadId && !isFrontDesk) return;
@@ -858,6 +955,12 @@ export default function FrontDeskWorkspace({
                 <TurnAttachments
                   attachments={turn.attachments}
                   spaceId={attachmentSpaceId}
+                  retryingArtifactId={
+                    retryingArtKey?.startsWith(`${turn.id}:`)
+                      ? retryingArtKey.slice(turn.id.length + 1)
+                      : null
+                  }
+                  onRetryTranscribe={(artifactId) => void handleRetryTurnTranscribe(turn.id, artifactId)}
                 />
               )}
               {(meta?.explicit_target_title || turn.user_text?.trim()) && (
@@ -1858,6 +1961,7 @@ export default function FrontDeskWorkspace({
                   items={composerAttachments.items}
                   onRemove={composerAttachments.removeItem}
                   onRetry={(id) => composerAttachments.retryItem(id)}
+                  onRetryTranscribe={(item) => void handleRetryDraftTranscribe(item)}
                 />
                 <input
                   ref={fileInputRef}
@@ -1871,7 +1975,14 @@ export default function FrontDeskWorkspace({
                     e.target.value = "";
                   }}
                 />
-                <div className="flex items-end gap-2">
+                {recording ? (
+                  <VoiceRecorderBar
+                    onCancel={() => setRecording(false)}
+                    onComplete={handleVoiceRecorded}
+                    onError={(msg) => onNotify("error", msg)}
+                  />
+                ) : (
+                <div className="flex items-end gap-1.5">
                   <button
                     type="button"
                     disabled={sending}
@@ -1912,6 +2023,7 @@ export default function FrontDeskWorkspace({
                     }
                     className="max-h-32 min-h-[24px] flex-1 resize-none border-none bg-transparent text-[14px] leading-relaxed text-ink outline-none placeholder:text-ink-3"
                   />
+                  <VoiceRecorderTrigger disabled={sending} onStart={() => setRecording(true)} />
                   <button
                     type="button"
                     disabled={!canSend}
@@ -1922,6 +2034,7 @@ export default function FrontDeskWorkspace({
                     <ArrowUp className="size-4" />
                   </button>
                 </div>
+                )}
 
                 {hasTopologyAnchors && (
                   <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-line-soft pt-2">

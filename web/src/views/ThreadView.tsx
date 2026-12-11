@@ -45,7 +45,12 @@ import { MarkdownText } from "../components/ade/MarkdownText";
 import { AttachmentTray } from "../components/ade/AttachmentTray";
 import { TurnAttachments } from "../components/ade/TurnAttachments";
 import {
+  VoiceRecorderBar,
+  VoiceRecorderTrigger,
+} from "../components/ade/VoiceRecorderBar";
+import {
   summarizeAttachmentBadge,
+  type DraftAttachmentItem,
   useComposerAttachments,
 } from "../components/ade/useComposerAttachments";
 import {
@@ -126,6 +131,8 @@ function CollapsibleUserBubble({
   text,
   attachments,
   spaceId,
+  retryingArtifactId,
+  onRetryTranscribe,
   align = "right",
 }: {
   channel: string;
@@ -134,6 +141,8 @@ function CollapsibleUserBubble({
   text: string;
   attachments?: InputAttachmentDTO[];
   spaceId?: string;
+  retryingArtifactId?: string | null;
+  onRetryTranscribe?: (artifactId: string) => void;
   align?: "right" | "full";
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -187,7 +196,12 @@ function CollapsibleUserBubble({
           )}
         </div>
         {attachments && attachments.length > 0 && (
-          <TurnAttachments attachments={attachments} spaceId={spaceId} />
+          <TurnAttachments
+            attachments={attachments}
+            spaceId={spaceId}
+            retryingArtifactId={retryingArtifactId}
+            onRetryTranscribe={onRetryTranscribe}
+          />
         )}
         {text.trim() && (
           <div className={`text-[13px] leading-relaxed text-ink ${!expanded && isLong ? "line-clamp-5" : ""}`}>
@@ -258,7 +272,91 @@ export default function ThreadView({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const dragDepthRef = useRef(0);
   const [dragActive, setDragActive] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [retryingArtKey, setRetryingArtKey] = useState<string | null>(null);
   const composerAttachments = useComposerAttachments(targetKey, effectiveSpaceId, onNotify);
+
+  const appendTranscriptToPrompt = useCallback((text: string) => {
+    const clean = text.trim();
+    if (!clean) return;
+    setPrompt((prev) => (prev.trim() ? `${prev.trimEnd()}\n${clean}` : clean));
+  }, []);
+
+  const handleVoiceRecorded = useCallback(
+    (file: File, durationMs: number) => {
+      setRecording(false);
+      composerAttachments.addFiles([file], {
+        origin: "web_mic",
+        durationMs,
+        transcribe: true,
+        onUploaded: (att) => {
+          const tr = att.transcript;
+          if (tr?.status === "ready" && tr.text) {
+            appendTranscriptToPrompt(tr.text);
+          } else if (tr?.status === "unavailable") {
+            onNotify("info", "未配置语音识别服务，已保留原音频附件，可在「设置 → 语音与多媒体」开启");
+          } else if (tr?.status === "failed") {
+            onNotify("error", tr.error || "语音转写失败，已保留原音频并支持重试");
+          }
+        },
+      });
+    },
+    [appendTranscriptToPrompt, composerAttachments, onNotify],
+  );
+
+  const handleRetryDraftTranscribe = useCallback(
+    async (item: DraftAttachmentItem) => {
+      if (!item.attachment) return;
+      composerAttachments.replaceAttachmentMeta(item.localId, { status: "transcribing" });
+      try {
+        const meta = await api.transcribeArtifact(
+          item.attachment.artifact_id,
+          effectiveSpaceId,
+          item.durationMs,
+        );
+        composerAttachments.replaceAttachmentMeta(item.localId, {
+          status: "ready",
+          attachment: { ...item.attachment, transcript: meta },
+        });
+        if (meta.status === "ready" && meta.text) {
+          appendTranscriptToPrompt(meta.text);
+          onNotify("success", "语音转写完成，已填入输入框");
+        } else {
+          onNotify("error", meta.error || "语音转写未成功");
+        }
+      } catch (err) {
+        composerAttachments.replaceAttachmentMeta(item.localId, { status: "ready" });
+        onNotify("error", err instanceof Error ? err.message : "重试转写失败");
+      }
+    },
+    [appendTranscriptToPrompt, composerAttachments, effectiveSpaceId, onNotify],
+  );
+
+  const handleRetryTurnTranscribe = useCallback(
+    async (turnId: string, artifactId: string) => {
+      const key = `${turnId}:${artifactId}`;
+      setRetryingArtKey(key);
+      try {
+        const updated = await api.retryTurnAttachmentTranscribe(turnId, artifactId);
+        setDetail((prev) =>
+          prev
+            ? { ...prev, turns: prev.turns.map((t) => (t.id === updated.id ? updated : t)) }
+            : prev,
+        );
+        const att = updated.attachments?.find((a) => a.artifact_id === artifactId);
+        if (att?.transcript?.status === "ready") {
+          onNotify("success", "语音转写已更新");
+        } else {
+          onNotify("error", att?.transcript?.error || "语音转写仍未成功");
+        }
+      } catch (err) {
+        onNotify("error", err instanceof Error ? err.message : "重试转写失败");
+      } finally {
+        setRetryingArtKey(null);
+      }
+    },
+    [onNotify],
+  );
 
   useEffect(() => {
     setShowRepoEditor(false);
@@ -1222,6 +1320,14 @@ export default function ThreadView({
                           text={item.turn.user_text}
                           attachments={item.turn.attachments}
                           spaceId={effectiveSpaceId}
+                          retryingArtifactId={
+                            retryingArtKey?.startsWith(`${item.turn.id}:`)
+                              ? retryingArtKey.slice(item.turn.id.length + 1)
+                              : null
+                          }
+                          onRetryTranscribe={(artifactId) =>
+                            void handleRetryTurnTranscribe(item.turn.id, artifactId)
+                          }
                         />
                         {item.failedRuns.length > 0 && (
                           <HandoffDivider
@@ -1413,6 +1519,7 @@ export default function ThreadView({
                       items={composerAttachments.items}
                       onRemove={composerAttachments.removeItem}
                       onRetry={(id) => composerAttachments.retryItem(id)}
+                      onRetryTranscribe={(item) => void handleRetryDraftTranscribe(item)}
                     />
                     <input
                       ref={fileInputRef}
@@ -1426,28 +1533,36 @@ export default function ThreadView({
                         e.target.value = "";
                       }}
                     />
-                    <textarea
-                      rows={2}
-                      value={prompt}
-                      disabled={busyAction}
-                      onChange={(e) => setPrompt(e.target.value)}
-                      onPaste={handleComposerPaste}
-                      onKeyDown={(e) => {
-                        if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !isImeComposing(e)) {
-                          e.preventDefault();
-                          void handleSendTurn();
-                        }
-                      }}
-                      placeholder="输入消息，支持粘贴或拖拽图片与文件… (⌘↵)"
-                      className="w-full resize-none bg-transparent text-[13px] leading-relaxed text-ink placeholder:text-ink-3 focus:outline-none"
-                    />
+                    {recording ? (
+                      <VoiceRecorderBar
+                        onCancel={() => setRecording(false)}
+                        onComplete={handleVoiceRecorded}
+                        onError={(msg) => onNotify("error", msg)}
+                      />
+                    ) : (
+                      <textarea
+                        rows={2}
+                        value={prompt}
+                        disabled={busyAction}
+                        onChange={(e) => setPrompt(e.target.value)}
+                        onPaste={handleComposerPaste}
+                        onKeyDown={(e) => {
+                          if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !isImeComposing(e)) {
+                            e.preventDefault();
+                            void handleSendTurn();
+                          }
+                        }}
+                        placeholder="输入消息，支持粘贴或拖拽图片与文件… (⌘↵)"
+                        className="w-full resize-none bg-transparent text-[13px] leading-relaxed text-ink placeholder:text-ink-3 focus:outline-none"
+                      />
+                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line/70 px-2.5 py-1.5">
                     <div className="flex flex-wrap items-center gap-1">
                       <button
                         type="button"
-                        disabled={busyAction}
+                        disabled={busyAction || recording}
                         onClick={() => fileInputRef.current?.click()}
                         title="添加图片或文件"
                         aria-label="添加图片或文件"
@@ -1455,6 +1570,11 @@ export default function ThreadView({
                       >
                         <Paperclip className="size-3.5" />
                       </button>
+                      <VoiceRecorderTrigger
+                        size="sm"
+                        disabled={busyAction || recording}
+                        onStart={() => setRecording(true)}
+                      />
                       <AgentControlBar
                         nodes={nodes}
                         value={effectiveAgent}

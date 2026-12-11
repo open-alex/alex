@@ -165,4 +165,5 @@ type ChannelController interface {
 type HubSettingsPersister interface {
 	SaveRuntimeSettings(publicWebURL string, maxRun, maxMatter, maxDaily float64) error
 	SaveTriageConfig(cfg TriageConfig) error
+	SaveMediaConfig(cfg MediaConfig) error
 }

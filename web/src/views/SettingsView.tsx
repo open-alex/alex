@@ -31,6 +31,7 @@ import {
 import { findSpaceById, getSpaceToneStyle, resolveDefaultSpaceId } from "../lib/spaces";
 import { AgentsPanel, TimersPanel } from "../components/settings/AgentsTimersPanel";
 import { OwnerProfilePanel } from "../components/settings/OwnerProfilePanel";
+import { MediaSettingsPanel } from "../components/settings/MediaSettingsPanel";
 import {
   TriageSettingsPanel,
   computeTriageSummary,
@@ -52,7 +53,7 @@ interface SettingsViewProps {
   onSessionInvalidated: () => void;
 }
 
-type SettingsTab = "owner" | "triage" | "channels" | "agents" | "timers" | "tokens" | "general";
+type SettingsTab = "owner" | "triage" | "media" | "channels" | "agents" | "timers" | "tokens" | "general";
 type AddMode = "wizard" | "manual" | "external";
 
 function readInitialTab(): SettingsTab {
@@ -61,6 +62,7 @@ function readInitialTab(): SettingsTab {
     if (
       t === "owner" ||
       t === "triage" ||
+      t === "media" ||
       t === "channels" ||
       t === "agents" ||
       t === "timers" ||
@@ -759,6 +761,12 @@ export default function SettingsView({
           meta: triageSummary.label,
         },
         {
+          id: "media",
+          label: "语音与多媒体",
+          dot: "muted",
+          meta: "STT",
+        },
+        {
           id: "agents",
           label: "Agent 分工体系",
           dot: agents.length > 0 ? "green" : "muted",
@@ -875,6 +883,8 @@ export default function SettingsView({
               onSummaryChange={setTriageSummary}
             />
           )}
+
+          {tab === "media" && <MediaSettingsPanel onNotify={onNotify} />}
 
           {/* SECTION: BOT CHANNELS (CLEAN BOT LIST WITHOUT PROTOCOL PLUGIN CLUTTER) */}
           {tab === "channels" && (

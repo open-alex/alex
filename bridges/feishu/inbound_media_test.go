@@ -75,3 +75,16 @@ func TestParseFeishuInboundImageAndUnsupported(t *testing.T) {
 		t.Fatalf("expected explicit unsupported notice for sticker, got %+v", sticker)
 	}
 }
+
+func TestParseFeishuInboundAudio(t *testing.T) {
+	okFetch := func(_ context.Context, _, fileKey, resType string, _ int64) ([]byte, string, error) {
+		if fileKey != "file_audio_1" || resType != "file" {
+			t.Fatalf("unexpected fetch args: %s %s", fileKey, resType)
+		}
+		return []byte("OggS\x00\x02fakeopus"), "", nil
+	}
+	got := parseFeishuInbound(context.Background(), "om_aud", "audio", `{"file_key":"file_audio_1","duration":4200}`, nil, okFetch)
+	if len(got.Attachments) != 1 || got.Attachments[0].Kind != "audio" || got.Attachments[0].DurationMS != 4200 || !strings.HasSuffix(got.Attachments[0].Name, ".opus") {
+		t.Fatalf("unexpected audio parse result: %+v", got)
+	}
+}

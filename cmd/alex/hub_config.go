@@ -33,6 +33,7 @@ type HubFileConfig struct {
 	MaxMatterCostUSD *float64             `toml:"max_matter_cost_usd"`
 	MaxDailyCostUSD  *float64             `toml:"max_daily_cost_usd"`
 	Triage           *domain.TriageConfig `toml:"triage,omitempty"`
+	Media            *domain.MediaConfig  `toml:"media,omitempty"`
 }
 
 type hubSettingsPersister struct {
@@ -68,6 +69,23 @@ func (p hubSettingsPersister) SaveTriageConfig(triageCfg domain.TriageConfig) er
 	}
 	cp := triageCfg
 	cfg.Triage = &cp
+	raw, err := toml.Marshal(cfg)
+	if err != nil {
+		return fmt.Errorf("hub.marshal_config.toml: %w", err)
+	}
+	return p.hubRoot.WriteAtomic("config.toml", raw, 0o600)
+}
+
+func (p hubSettingsPersister) SaveMediaConfig(mediaCfg domain.MediaConfig) error {
+	if p.hubRoot == nil || p.hubRoot.Root == nil {
+		return nil
+	}
+	cfg, _, err := loadHubFileConfig(p.hubRoot)
+	if err != nil {
+		return err
+	}
+	cp := mediaCfg
+	cfg.Media = &cp
 	raw, err := toml.Marshal(cfg)
 	if err != nil {
 		return fmt.Errorf("hub.marshal_config.toml: %w", err)

@@ -484,6 +484,17 @@ func (r *Runtime) uploadInboundAttachments(ctx context.Context, spaceID string, 
 		if item.DurationMS > 0 && ref.DurationMS == 0 {
 			ref.DurationMS = item.DurationMS
 		}
+		if item.Kind == "audio" && ref.Transcript != nil && (ref.Transcript.Status == "failed" || ref.Transcript.Status == "unavailable") {
+			reason := strings.TrimSpace(ref.Transcript.Error)
+			if reason == "" {
+				if ref.Transcript.Status == "unavailable" {
+					reason = "未配置语音识别服务"
+				} else {
+					reason = "语音转写失败"
+				}
+			}
+			warnings = append(warnings, fmt.Sprintf("语音已保留在 Web 对话中并支持重试转写（%s）", reason))
+		}
 		if len(item.PosterData) > 0 && ref.PosterArtifactID == "" {
 			if posterRef, pErr := r.hub.UploadAttachment(ctx, UploadAttachmentRequest{
 				SpaceID:   spaceID,

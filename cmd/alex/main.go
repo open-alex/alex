@@ -106,12 +106,17 @@ func newHubCmd(homeOverride *string) *cobra.Command {
 			}()
 
 			var loadedTriageCfg *domain.TriageConfig
+			var loadedMediaCfg *domain.MediaConfig
 			if fileCfg, loaded, cfgErr := loadHubFileConfig(hubRoot); cfgErr != nil {
 				return cfgErr
 			} else if loaded {
 				if fileCfg.Triage != nil {
 					cp := *fileCfg.Triage
 					loadedTriageCfg = &cp
+				}
+				if fileCfg.Media != nil {
+					cp := *fileCfg.Media
+					loadedMediaCfg = &cp
 				}
 				if !cmd.Flags().Changed("listen") && fileCfg.Listen != "" {
 					listenAddr = fileCfg.Listen
@@ -202,6 +207,9 @@ func newHubCmd(homeOverride *string) *cobra.Command {
 			}
 			if loadedTriageCfg != nil {
 				eng.SetTriageConfig(*loadedTriageCfg)
+			}
+			if loadedMediaCfg != nil {
+				eng.SetMediaConfig(*loadedMediaCfg)
 			}
 			chHost, err := newBuiltInChannelHost(home.Path, listenAddr, publicWebURL, st, auth, chSecretPort, obs.Logger(ctx))
 			if err != nil {

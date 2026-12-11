@@ -781,7 +781,74 @@ export const api = {
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
     return request<string>(`/api/v1/artifacts/${encodeURIComponent(artifactId)}${suffix}`);
   },
+
+  transcribeArtifact: (artifactId: string, spaceId?: string, durationMs?: number) =>
+    request<TranscriptMetaDTO>(
+      `/api/v1/artifacts/${encodeURIComponent(artifactId)}/transcribe`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          space_id: spaceId || undefined,
+          duration_ms: durationMs && durationMs > 0 ? Math.round(durationMs) : undefined,
+        }),
+      },
+    ),
+
+  retryTurnAttachmentTranscribe: (turnId: string, artifactId: string) =>
+    request<TurnDTO>(
+      `/api/v1/turns/${encodeURIComponent(turnId)}/attachments/${encodeURIComponent(artifactId)}/retry-transcribe`,
+      { method: "POST" },
+    ),
+
+  getMediaSettings: () => request<MediaSettingsDTO>("/api/v1/settings/media"),
+  updateMediaSettings: (body: UpdateMediaSettingsRequest) =>
+    request<MediaSettingsDTO>("/api/v1/settings/media", {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  testMediaSettings: () =>
+    request<STTTestResultDTO>("/api/v1/settings/media/test", {
+      method: "POST",
+    }),
 };
+
+export interface MediaSettingsDTO {
+  max_file_bytes: number;
+  max_video_bytes: number;
+  max_attachments: number;
+  max_video_keyframes: number;
+  stt_enabled: boolean;
+  stt_base_url: string;
+  stt_model: string;
+  stt_language: string;
+  stt_timeout_ms: number;
+  stt_max_duration_sec: number;
+  stt_key_configured: boolean;
+  ffmpeg_available: boolean;
+  ffprobe_available: boolean;
+}
+
+export interface UpdateMediaSettingsRequest {
+  max_file_bytes?: number;
+  max_video_bytes?: number;
+  max_attachments?: number;
+  max_video_keyframes?: number;
+  stt_enabled?: boolean;
+  stt_base_url?: string;
+  stt_model?: string;
+  stt_language?: string;
+  stt_timeout_ms?: number;
+  stt_max_duration_sec?: number;
+  stt_api_key?: string;
+  clear_stt_api_key?: boolean;
+}
+
+export interface STTTestResultDTO {
+  configured: boolean;
+  ok: boolean;
+  detail: string;
+  latency_ms: number;
+}
 
 export function artifactInlineUrl(artifactId: string, spaceId?: string): string {
   const qs = new URLSearchParams({ inline: "1" });

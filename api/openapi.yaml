@@ -2425,6 +2425,61 @@ paths:
               schema:
                 type: string
                 format: binary
+  /api/v1/artifacts/{id}/transcribe:
+    post:
+      operationId: transcribeArtifact
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: space_id
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        "200":
+          description: Transcription metadata outcome (raw audio retained on failure)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TranscriptMetaDTO"
+  /api/v1/turns/{id}/attachments/{artifact_id}/retry-transcribe:
+    post:
+      operationId: retryTurnAttachmentTranscribe
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: artifact_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Updated turn with refreshed attachment transcript metadata
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TurnDTO"
+  /api/v1/settings/media:
+    get:
+      operationId: getMediaSettings
+      responses:
+        "200":
+          description: Non-secret inbound multimedia limits, STT configuration flags, and host tool availability
+    put:
+      operationId: updateMediaSettings
+      responses:
+        "200":
+          description: Updated media and speech-to-text settings
+  /api/v1/settings/media/test:
+    post:
+      operationId: testMediaSettings
+      responses:
+        "200":
+          description: Connectivity test result against configured /audio/transcriptions endpoint
 
 components:
   schemas:
