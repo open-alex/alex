@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowUpRight, ChevronRight, Lock, Menu, Plus, Trash2 } from "lucide-react";
+import { ArrowUpRight, ChevronRight, Lock, Menu, PanelLeft, Plus, Trash2 } from "lucide-react";
 import {
   ApiError,
   api,
@@ -59,6 +59,8 @@ interface SpacesManagerViewProps {
   onEnterSpace: (spaceId: string) => void;
   onOpenCreate: () => void;
   onOpenMobileRail: () => void;
+  showSidebarToggle?: boolean;
+  onExpandSidebar?: () => void;
   onRefreshSpaces: () => Promise<void>;
   onNotify: (tone: "success" | "error" | "info", message: string) => void;
 }
@@ -86,6 +88,8 @@ export default function SpacesManagerView({
   onEnterSpace,
   onOpenCreate,
   onOpenMobileRail,
+  showSidebarToggle = false,
+  onExpandSidebar,
   onRefreshSpaces,
   onNotify,
 }: SpacesManagerViewProps) {
@@ -693,6 +697,17 @@ export default function SpacesManagerView({
           >
             <Menu className="size-4" />
           </button>
+          {showSidebarToggle && onExpandSidebar && (
+            <button
+              type="button"
+              title="展开侧栏 (⌘B)"
+              aria-label="展开侧栏"
+              onClick={onExpandSidebar}
+              className="hidden size-7 shrink-0 items-center justify-center rounded-lg text-ink-3 transition-colors hover:bg-hover hover:text-ink md:inline-flex"
+            >
+              <PanelLeft className="size-4" />
+            </button>
+          )}
           <h1 className="hidden truncate text-[14px] font-semibold tracking-tight text-ink sm:block">
             空间管理与关注
           </h1>

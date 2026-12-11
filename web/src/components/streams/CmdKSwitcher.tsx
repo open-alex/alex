@@ -8,7 +8,7 @@ interface CmdKSwitcherProps {
   onClose: () => void;
   onSelectFrontDesk: () => void;
   onSelectStream: (streamId: string) => void;
-  onSelectSection: (section: "spaces" | "board" | "nodes" | "brain" | "settings") => void;
+  onSelectSection: (section: "spaces" | "board" | "nodes" | "brain" | "usage" | "settings") => void;
 }
 
 interface CmdKEntry {
@@ -56,7 +56,8 @@ export function CmdKSwitcher({
       { key: "nav-spaces", title: "Spaces · 空间管理", subtitle: "切换、关注/静音/隐藏空间与配置节点绑定策略", onPick: () => onSelectSection("spaces") },
       { key: "nav-board", title: "全局总览（看板）", subtitle: "按状态俯瞰全部话题与事项", onPick: () => onSelectSection("board") },
       { key: "nav-nodes", title: "Hub 与节点", subtitle: "查看 Hub 基础信息、执行主机与 Harness 运行态", onPick: () => onSelectSection("nodes") },
-      { key: "nav-brain", title: "Brain & Vault", subtitle: "知识库、记忆与加密密钥", onPick: () => onSelectSection("brain") },
+      { key: "nav-brain", title: "知识库与密钥", subtitle: "Brain Markdown 知识库、图谱与加密密钥", onPick: () => onSelectSection("brain") },
+      { key: "nav-usage", title: "用量与订阅额度", subtitle: "订阅配额窗口、Harness 熔断冷却与 Token 费用趋势", onPick: () => onSelectSection("usage") },
       { key: "nav-settings", title: "Settings · 设置", subtitle: "总台分诊 (Jev/本地模型)、Agents、渠道与 Token", onPick: () => onSelectSection("settings") },
     ];
     if (!q) return list;

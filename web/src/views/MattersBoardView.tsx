@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type DragEvent } from "react";
-import { CircleAlert, Columns3, List, Plus, Search, X } from "lucide-react";
+import { CircleAlert, Columns3, List, PanelLeft, Plus, Search, X } from "lucide-react";
 import {
   api,
   type GateDTO,
@@ -32,8 +32,11 @@ interface MattersBoardViewProps {
   matters: MatterDTO[];
   gates: GateDTO[];
   nodes: NodeDTO[];
+  activeSpaceId?: string;
   refreshToken: number;
   activeMatterId: string | null;
+  showSidebarToggle?: boolean;
+  onExpandSidebar?: () => void;
   onSelectMatter: (matterId: string | null) => void;
   onOpenThread: (threadId: string) => void;
   onStartNewTask: () => void;
@@ -67,8 +70,11 @@ export default function MattersBoardView({
   matters,
   gates,
   nodes,
+  activeSpaceId = "",
   refreshToken,
   activeMatterId,
+  showSidebarToggle = false,
+  onExpandSidebar,
   onSelectMatter,
   onOpenThread,
   onStartNewTask,
@@ -80,6 +86,8 @@ export default function MattersBoardView({
   const [mode, setMode] = useState<BoardMode>(readInitialMode);
   const [query, setQuery] = useState("");
   const [sourceFilter, setSourceFilter] = useState("all");
+  const [showSystemJobs, setShowSystemJobs] = useState(false);
+  const [spaceScope, setSpaceScope] = useState<"current" | "all">("current");
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [overLane, setOverLane] = useState<MatterStateValue | null>(null);
   const [optimisticStates, setOptimisticStates] = useState<Record<string, MatterStateValue>>({});
@@ -110,18 +118,36 @@ export default function MattersBoardView({
     return map;
   }, [gates]);
 
+  const isSystemMatter = (m: MatterDTO): boolean =>
+    (m.source_channel ?? "").trim().toLowerCase().startsWith("system:");
+
+  const spaceScopedMatters = useMemo(() => {
+    if (spaceScope === "all" || !activeSpaceId) return effectiveMatters;
+    return effectiveMatters.filter((m) => !m.space_id || m.space_id === activeSpaceId);
+  }, [effectiveMatters, spaceScope, activeSpaceId]);
+
+  const hiddenSystemCount = useMemo(
+    () => spaceScopedMatters.filter((m) => isSystemMatter(m)).length,
+    [spaceScopedMatters],
+  );
+
+  const visibleScopeMatters = useMemo(
+    () => (showSystemJobs ? spaceScopedMatters : spaceScopedMatters.filter((m) => !isSystemMatter(m))),
+    [spaceScopedMatters, showSystemJobs],
+  );
+
   const sourceCounts = useMemo(() => {
     const map = new Map<string, number>();
-    for (const m of effectiveMatters) {
+    for (const m of visibleScopeMatters) {
       const ch = normalizeSourceChannel(m.source_channel);
       map.set(ch, (map.get(ch) ?? 0) + 1);
     }
     return Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0]));
-  }, [effectiveMatters]);
+  }, [visibleScopeMatters]);
 
   const filteredMatters = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return effectiveMatters.filter((m) => {
+    return visibleScopeMatters.filter((m) => {
       if (sourceFilter !== "all" && normalizeSourceChannel(m.source_channel) !== sourceFilter) {
         return false;
       }
@@ -129,7 +155,7 @@ export default function MattersBoardView({
       const hay = `${m.title} ${m.source_channel ?? ""} ${m.latest_summary ?? ""} ${m.context_pack?.intent ?? ""}`.toLowerCase();
       return hay.includes(q);
     });
-  }, [effectiveMatters, query, sourceFilter]);
+  }, [visibleScopeMatters, query, sourceFilter]);
 
   const activeMatter = useMemo(
     () => (activeMatterId ? effectiveMatters.find((m) => m.id === activeMatterId) ?? null : null),
@@ -191,13 +217,50 @@ export default function MattersBoardView({
       {/* Aligned 52px Top Bar */}
       <header className="flex h-[52px] shrink-0 items-center justify-between gap-3 border-b border-line px-4 sm:px-5">
         <div className="flex min-w-0 items-center gap-2.5">
+          {showSidebarToggle && onExpandSidebar && (
+            <button
+              type="button"
+              title="展开侧栏 (⌘B)"
+              aria-label="展开侧栏"
+              onClick={onExpandSidebar}
+              className="inline-flex size-8 shrink-0 items-center justify-center rounded-[8px] text-ink-3 transition-colors hover:bg-hover hover:text-ink"
+            >
+              <PanelLeft className="size-4" />
+            </button>
+          )}
           <h1 className="shrink-0 text-[14px] font-semibold text-ink">事项看板</h1>
-          <span className="hidden truncate text-[12px] text-ink-3 md:inline">
-            支持跨全部 7 个状态拖拽流转与重开（仅展示显式事项）
+          <span className="hidden truncate text-[12px] text-ink-3 lg:inline">
+            支持跨全部 7 个状态拖拽流转与重开
           </span>
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
+          {hiddenSystemCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowSystemJobs((v) => !v)}
+              className={`inline-flex h-7 items-center gap-1.5 rounded-[7px] border px-2.5 text-[11.5px] font-medium transition-colors ${
+                showSystemJobs
+                  ? "border-accent/50 bg-accent-tint text-accent"
+                  : "border-line bg-surface text-ink-3 hover:border-line-strong hover:text-ink"
+              }`}
+              title="切换是否显示周期仓库画像等系统后台事项"
+            >
+              <span>含系统作业 ({hiddenSystemCount})</span>
+            </button>
+          )}
+          {activeSpaceId && (
+            <SlidingTabs
+              ariaLabel="空间范围"
+              variant="segmented"
+              value={spaceScope}
+              onChange={(v) => setSpaceScope(v as "current" | "all")}
+              items={[
+                { id: "current", label: "当前空间" },
+                { id: "all", label: "全部" },
+              ]}
+            />
+          )}
           <div className="relative hidden sm:block">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-ink-3" />
             <input

@@ -9,6 +9,7 @@ import {
   Folder,
   Lock,
   Menu,
+  PanelLeft,
   Pencil,
   Plus,
   Sparkles,
@@ -93,6 +94,8 @@ interface FrontDeskWorkspaceProps {
   onOpenManageSpace: (spaceId?: string, tab?: SpaceDetailTab) => void;
   onOpenSettingsTriage: () => void;
   onOpenMobileRail: () => void;
+  showSidebarToggle?: boolean;
+  onExpandSidebar?: () => void;
   onRefreshStreams: () => Promise<void>;
   onNotify: (tone: "success" | "error" | "info", message: string) => void;
 }
@@ -168,6 +171,8 @@ export default function FrontDeskWorkspace({
   onOpenManageSpace,
   onOpenSettingsTriage,
   onOpenMobileRail,
+  showSidebarToggle = false,
+  onExpandSidebar,
   onRefreshStreams,
   onNotify,
 }: FrontDeskWorkspaceProps) {
@@ -1290,6 +1295,17 @@ export default function FrontDeskWorkspace({
           >
             <Menu className="size-4" />
           </button>
+          {showSidebarToggle && onExpandSidebar && (
+            <button
+              type="button"
+              title="展开侧栏 (⌘B)"
+              aria-label="展开侧栏"
+              onClick={onExpandSidebar}
+              className="hidden size-7 shrink-0 items-center justify-center rounded-[7px] text-ink-3 transition-colors hover:bg-hover hover:text-ink md:inline-flex"
+            >
+              <PanelLeft className="size-4" />
+            </button>
+          )}
           <div className="md:hidden">
             <SpaceSwitcher
               spaces={spaces}
@@ -1432,7 +1448,58 @@ export default function FrontDeskWorkspace({
               {loading && !detail ? (
                 <div className="py-12 text-center text-[13px] text-ink-3">加载中…</div>
               ) : (detail?.turns?.length ?? 0) === 0 && !(pendingSend && pendingSend.targetKey === draftKey) ? (
-                !isFrontDesk && detail?.matter?.context_pack?.intent ? (
+                (() => {
+                  const stepRuns = (detail?.runs ?? []).filter((r) => Boolean(r.step_id) && !r.turn_id);
+                  if (stepRuns.length > 0) {
+                    const stepNameById = new Map<string, string>();
+                    for (const st of detail?.steps ?? []) {
+                      stepNameById.set(st.id, st.name || st.id);
+                    }
+                    return (
+                      <div className="space-y-4">
+                        {detail?.matter?.context_pack?.intent && (
+                          <div className="ade-card space-y-1.5 p-4 text-[13px] text-ink-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11.5px] font-medium text-ink-3">事项目标</span>
+                              <span className="rounded-full bg-inset px-2 py-0.5 font-mono text-[11px] text-ink-3">
+                                {detail.matter.state}
+                              </span>
+                            </div>
+                            <MarkdownText text={detail.matter.context_pack.intent} />
+                          </div>
+                        )}
+                        {stepRuns.map((run, idx) => (
+                          <div key={run.id} className="space-y-1.5">
+                            <div className="flex items-center gap-2 px-1 text-[11.5px] text-ink-3">
+                              <span className="inline-flex size-4 items-center justify-center rounded-full bg-inset font-mono text-[10px] font-semibold text-ink-2">
+                                {idx + 1}
+                              </span>
+                              <span className="font-mono font-medium text-ink-2">
+                                {stepNameById.get(run.step_id ?? "") ?? "step"}
+                              </span>
+                              {run.node_id && <span className="font-mono">@{run.node_id}</span>}
+                            </div>
+                            <AgentTurnCard
+                              run={run}
+                              events={eventsByRun.get(run.id) ?? []}
+                              isLatest={idx === stepRuns.length - 1}
+                              fallbackText={run.summary}
+                              resumed={Boolean(run.parked_session_id)}
+                              onCopyResume={(cmd) => {
+                                void navigator.clipboard?.writeText(cmd);
+                                onNotify("info", "已复制恢复命令");
+                              }}
+                              onStopRun={(rid) => {
+                                void api.cancelRun(rid).then(() => loadDetail());
+                              }}
+                              onOpenInspector={() => setDrawerOpen(true)}
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  }
+                  return !isFrontDesk && detail?.matter?.context_pack?.intent ? (
                   <div className="ade-card mx-auto my-6 w-full max-w-[600px] space-y-3.5 p-5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-[14.5px] font-semibold text-ink">{headerTitle}</span>
@@ -1532,7 +1599,8 @@ export default function FrontDeskWorkspace({
                       </div>
                     )}
                   </div>
-                )
+                );
+                })()
               ) : (
                 (detail?.turns ?? []).map((t, i, arr) => renderTurn(t, i, arr.length))
               )}

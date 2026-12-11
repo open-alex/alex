@@ -4,6 +4,7 @@ import {
   ChevronRight,
   Menu,
   Network,
+  PanelLeft,
   Plus,
   RefreshCw,
   Server,
@@ -39,6 +40,8 @@ type DevicesTab = "overview" | "hub" | "nodes";
 interface NodesViewProps {
   nodes: NodeDTO[];
   onOpenMobileRail?: () => void;
+  showSidebarToggle?: boolean;
+  onExpandSidebar?: () => void;
   onRefresh: () => Promise<void>;
   onNotify: (tone: "success" | "error" | "info", message: string) => void;
 }
@@ -54,6 +57,8 @@ interface AttentionItem {
 export default function NodesView({
   nodes,
   onOpenMobileRail,
+  showSidebarToggle = false,
+  onExpandSidebar,
   onRefresh,
   onNotify,
 }: NodesViewProps) {
@@ -413,17 +418,32 @@ export default function NodesView({
 
   return (
     <div className="flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-page">
-      {/* Mobile Header */}
-      <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-line bg-page px-3.5 md:hidden">
+      {/* Top Bar (Mobile always, Desktop when sidebar collapsed) */}
+      <header
+        className={`flex h-[52px] shrink-0 items-center justify-between gap-2 border-b border-line bg-page px-3.5 sm:px-5 ${
+          showSidebarToggle ? "" : "md:hidden"
+        }`}
+      >
         <div className="flex min-w-0 items-center gap-2">
           {onOpenMobileRail && (
             <button
               type="button"
               aria-label="打开导航"
               onClick={onOpenMobileRail}
-              className="inline-flex size-7 items-center justify-center rounded-lg text-ink-2 hover:bg-hover hover:text-ink"
+              className="inline-flex size-7 items-center justify-center rounded-lg text-ink-2 hover:bg-hover hover:text-ink md:hidden"
             >
               <Menu className="size-4" />
+            </button>
+          )}
+          {showSidebarToggle && onExpandSidebar && (
+            <button
+              type="button"
+              title="展开侧栏 (⌘B)"
+              aria-label="展开侧栏"
+              onClick={onExpandSidebar}
+              className="hidden size-7 items-center justify-center rounded-lg text-ink-3 transition-colors hover:bg-hover hover:text-ink md:inline-flex"
+            >
+              <PanelLeft className="size-4" />
             </button>
           )}
           <span className="truncate text-[14px] font-semibold text-ink">

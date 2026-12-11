@@ -76,6 +76,13 @@ export type RollbackRunResponse = components["schemas"]["RollbackRunResponse"];
 export type IngestEventRequest = components["schemas"]["IngestEventRequest"];
 export type BrainDocDTO = components["schemas"]["BrainDocDTO"];
 export type WriteBrainDocRequest = components["schemas"]["WriteBrainDocRequest"];
+export type QuotaBucketDTO = components["schemas"]["QuotaBucketDTO"];
+export type QuotaGroupDTO = components["schemas"]["QuotaGroupDTO"];
+export type NodeSubscriptionQuotaDTO = components["schemas"]["NodeSubscriptionQuotaDTO"];
+export type UsageTotalsDTO = components["schemas"]["UsageTotalsDTO"];
+export type UsageDailyPointDTO = components["schemas"]["UsageDailyPointDTO"];
+export type UsageBreakdownItemDTO = components["schemas"]["UsageBreakdownItemDTO"];
+export type UsageSummaryResponse = components["schemas"]["UsageSummaryResponse"];
 export type ExternalMCPServerDTO = components["schemas"]["ExternalMCPServerDTO"];
 export type RegisterExternalMCPRequest = components["schemas"]["RegisterExternalMCPRequest"];
 export type SecretMetadataDTO = components["schemas"]["SecretMetadataDTO"];
@@ -594,6 +601,13 @@ export const api = {
   },
   getSAG2Status: () => request<SAG2StatusDTO>("/api/v1/brain/sag2/status"),
   rebuildSAG2: () => request<SAG2StatusDTO>("/api/v1/brain/sag2/rebuild", { method: "POST" }),
+
+  getUsageSummary: (range: "24h" | "7d" | "30d" = "7d") =>
+    request<UsageSummaryResponse>(`/api/v1/usage/summary?range=${encodeURIComponent(range)}`),
+  refreshUsageSummary: (range: "24h" | "7d" | "30d" = "7d") =>
+    request<UsageSummaryResponse>(`/api/v1/usage/refresh?range=${encodeURIComponent(range)}`, {
+      method: "POST",
+    }),
 
   getFeishuSelfStatus: (spaceId?: string) => {
     const tail = spaceId ? `?space_id=${encodeURIComponent(spaceId)}` : "";

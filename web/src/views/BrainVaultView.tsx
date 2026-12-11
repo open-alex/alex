@@ -1,7 +1,14 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   BookOpen,
+  ChevronDown,
+  ChevronRight,
+  Code2,
+  Eye,
+  Folder,
   KeyRound,
+  Link2,
+  PanelLeft,
   Pencil,
   Plug,
   Plus,
@@ -21,26 +28,167 @@ import {
 } from "../api/client";
 import { formatRelativeTime } from "../lib/format";
 import { resolveDefaultSpaceId } from "../lib/spaces";
+import { MarkdownText } from "../components/ade/MarkdownText";
 import { SlidingTabs } from "../components/ade/SlidingTabs";
 import { Button } from "../components/beautifui/Button";
-import GlideMenu from "../components/beautifui/GlideMenu";
 import { ValuePill } from "../components/beautifui/ValuePill";
 
 interface BrainVaultViewProps {
   spaces?: SpaceDTO[];
   defaultSpaceId?: string;
+  initialDocPath?: string | null;
+  showSidebarToggle?: boolean;
+  onExpandSidebar?: () => void;
   onNotify: (tone: "success" | "error" | "info", message: string) => void;
 }
 
 type SectionTab = "brain" | "vault" | "mcp";
+type ReaderMode = "preview" | "source";
+
+interface ParsedRelation {
+  type: string;
+  target: string;
+  evidence?: string;
+}
+
+function docFolderGroup(doc: BrainDocDTO): string {
+  const parts = doc.path.split("/").filter(Boolean);
+  // spaces/<space>/repos/<slug>/<file>.md -> repos/<slug>
+  if (parts.length >= 5 && parts[0] === "spaces" && parts[2] === "repos") {
+    return `repos/${parts[3]}`;
+  }
+  if (parts.length >= 4 && parts[0] === "spaces") {
+    return parts[2];
+  }
+  return doc.category || "knowledge";
+}
+
+function docLeafName(doc: BrainDocDTO): string {
+  const leaf = doc.path.split("/").pop() || doc.slug || doc.title;
+  return leaf;
+}
+
+function parseDocMetadata(body: string): {
+  markdown: string;
+  entityId: string;
+  relations: ParsedRelation[];
+  wikilinks: string[];
+} {
+  const raw = body || "";
+  let markdown = raw;
+  let entityId = "";
+  const relations: ParsedRelation[] = [];
+
+  if (raw.startsWith("---\n") || raw.startsWith("---\r\n")) {
+    const endIdx = raw.indexOf("\n---", 3);
+    if (endIdx > 0) {
+      const fm = raw.slice(4, endIdx);
+      const after = raw.slice(endIdx + 4).replace(/^\r?\n+/, "");
+      markdown = after;
+      const lines = fm.split(/\r?\n/);
+      let inRelations = false;
+      let curRel: ParsedRelation | null = null;
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        if (!line.startsWith(" ") && !line.startsWith("\t")) {
+          if (curRel && curRel.target) {
+            relations.push(curRel);
+            curRel = null;
+          }
+          inRelations = false;
+          if (trimmed.startsWith("entity_id:")) {
+            entityId = trimmed.slice("entity_id:".length).trim().replace(/^["']|["']$/g, "");
+          } else if (trimmed === "relations:") {
+            inRelations = true;
+          }
+          continue;
+        }
+        if (inRelations) {
+          if (trimmed.startsWith("- ")) {
+            if (curRel && curRel.target) relations.push(curRel);
+            curRel = { type: "references", target: "" };
+            const rest = trimmed.slice(2).trim();
+            if (rest.startsWith("type:")) {
+              curRel.type = rest.slice("type:".length).trim().replace(/^["']|["']$/g, "");
+            } else if (rest.startsWith("target:")) {
+              curRel.target = rest.slice("target:".length).trim().replace(/^["']|["']$/g, "");
+            }
+          } else if (curRel) {
+            if (trimmed.startsWith("type:")) {
+              curRel.type = trimmed.slice("type:".length).trim().replace(/^["']|["']$/g, "");
+            } else if (trimmed.startsWith("target:")) {
+              curRel.target = trimmed.slice("target:".length).trim().replace(/^["']|["']$/g, "");
+            } else if (trimmed.startsWith("evidence:")) {
+              curRel.evidence = trimmed.slice("evidence:".length).trim().replace(/^["']|["']$/g, "");
+            }
+          }
+        }
+      }
+      if (curRel && curRel.target) {
+        relations.push(curRel);
+      }
+    }
+  }
+
+  const wikiSet = new Set<string>();
+  const re = /\[\[([^\[\]\n]+)\]\]/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(markdown)) !== null) {
+    const val = m[1].trim();
+    if (val) wikiSet.add(val);
+  }
+  return {
+    markdown,
+    entityId,
+    relations,
+    wikilinks: Array.from(wikiSet),
+  };
+}
+
+function resolveTargetDocPath(
+  target: string,
+  evidence: string | undefined,
+  docs: BrainDocDTO[],
+  currentSpace: string,
+): string | null {
+  if (evidence && docs.some((d) => d.path === evidence)) return evidence;
+  const clean = target.trim();
+  if (!clean) return null;
+  if (docs.some((d) => d.path === clean)) return clean;
+
+  // Match repo:<slug>/<doc> or repo:<slug>
+  if (clean.startsWith("repo:")) {
+    const rest = clean.slice("repo:".length);
+    const [slug, sub] = rest.split("/");
+    const wanted = sub
+      ? `spaces/${currentSpace}/repos/${slug}/${sub}.md`
+      : `spaces/${currentSpace}/repos/${slug}/index.md`;
+    const exact = docs.find((d) => d.path === wanted) ?? docs.find((d) => d.path.endsWith(`/repos/${slug}/${sub || "index"}.md`));
+    if (exact) return exact.path;
+  }
+  // Match project:<slug>
+  if (clean.startsWith("project:")) {
+    const slug = clean.slice("project:".length);
+    const exact = docs.find((d) => d.path.endsWith(`/projects/${slug}.md`));
+    if (exact) return exact.path;
+  }
+  const bySlug = docs.find((d) => d.slug === clean || d.title === clean);
+  return bySlug ? bySlug.path : null;
+}
 
 export default function BrainVaultView({
   spaces = [],
   defaultSpaceId = "",
+  initialDocPath = null,
+  showSidebarToggle = false,
+  onExpandSidebar,
   onNotify,
 }: BrainVaultViewProps) {
   const fallbackSpace = defaultSpaceId || resolveDefaultSpaceId(spaces);
   const [tab, setTab] = useState<SectionTab>("brain");
+  const [readerMode, setReaderMode] = useState<ReaderMode>("preview");
+  const [collapsedFolders, setCollapsedFolders] = useState<Record<string, boolean>>({});
 
   // Brain & SAG2 state
   const [docs, setDocs] = useState<BrainDocDTO[]>([]);
@@ -51,6 +199,7 @@ export default function BrainVaultView({
   const [rebuildingSAG2, setRebuildingSAG2] = useState(false);
   const [selectedDoc, setSelectedDoc] = useState<BrainDocDTO | null>(null);
   const [docEditorOpen, setDocEditorOpen] = useState(false);
+  const [docEditPath, setDocEditPath] = useState<string>("");
   const [docTitle, setDocTitle] = useState("");
   const [docSpace, setDocSpace] = useState(fallbackSpace);
   const [docCategory, setDocCategory] = useState("knowledge");
@@ -161,18 +310,52 @@ export default function BrainVaultView({
     if (tab === "mcp") void loadMCP();
   }, [tab, loadSecrets, loadMCP]);
 
-  const openDoc = async (path: string) => {
-    try {
-      const full = await api.readBrainDoc(path);
-      setSelectedDoc(full);
-      setDocEditorOpen(false);
-    } catch (err) {
-      onNotify("error", err instanceof Error ? err.message : "Failed to read document");
+  const openDoc = useCallback(
+    async (path: string) => {
+      try {
+        const full = await api.readBrainDoc(path);
+        setSelectedDoc(full);
+        setDocEditorOpen(false);
+      } catch (err) {
+        onNotify("error", err instanceof Error ? err.message : "Failed to read document");
+      }
+    },
+    [onNotify],
+  );
+
+  useEffect(() => {
+    if (initialDocPath) {
+      setTab("brain");
+      void openDoc(initialDocPath);
     }
-  };
+  }, [initialDocPath, openDoc]);
+
+  const groupedDocs = useMemo(() => {
+    const groups = new Map<string, BrainDocDTO[]>();
+    for (const d of docs) {
+      const key = docFolderGroup(d);
+      const arr = groups.get(key) ?? [];
+      arr.push(d);
+      groups.set(key, arr);
+    }
+    return Array.from(groups.entries()).sort((a, b) => {
+      const rank = (k: string) =>
+        k.startsWith("repos/") ? 0 : k === "projects" ? 1 : k === "knowledge" ? 2 : k === "archive" ? 9 : 4;
+      const ra = rank(a[0]);
+      const rb = rank(b[0]);
+      if (ra !== rb) return ra - rb;
+      return a[0].localeCompare(b[0]);
+    });
+  }, [docs]);
+
+  const parsedSelected = useMemo(
+    () => (selectedDoc ? parseDocMetadata(selectedDoc.body || "") : null),
+    [selectedDoc],
+  );
 
   const startNewDoc = () => {
     setSelectedDoc(null);
+    setDocEditPath("");
     setDocTitle("");
     setDocSpace(fallbackSpace);
     setDocCategory("knowledge");
@@ -183,6 +366,7 @@ export default function BrainVaultView({
   };
 
   const startEditDoc = (doc: BrainDocDTO) => {
+    setDocEditPath(doc.path || "");
     setDocTitle(doc.title);
     setDocSpace(doc.space_id || fallbackSpace);
     setDocCategory(doc.category || "knowledge");
@@ -197,6 +381,7 @@ export default function BrainVaultView({
     setSavingDoc(true);
     try {
       const saved = await api.writeBrainDoc({
+        path: docEditPath.trim() || undefined,
         title: docTitle.trim(),
         space_id: docSpace.trim() || fallbackSpace || undefined,
         category: docCategory,
@@ -206,7 +391,7 @@ export default function BrainVaultView({
       });
       setSelectedDoc(saved);
       setDocEditorOpen(false);
-      onNotify("success", `Saved & committed ${saved.path}`);
+      onNotify("success", `已保存并提交至 Git：${saved.path}`);
       await loadBrain();
     } catch (err) {
       onNotify("error", err instanceof Error ? err.message : "Failed to write Brain doc");
@@ -282,8 +467,21 @@ export default function BrainVaultView({
 
   return (
     <div className="flex h-full flex-col bg-surface dark:bg-canvas">
-      <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-line px-6">
-        <h1 className="text-[13.5px] font-semibold text-ink">Brain & Vault</h1>
+      <header className="flex h-[52px] shrink-0 items-center justify-between gap-3 border-b border-line px-4 sm:px-5">
+        <div className="flex min-w-0 items-center gap-2.5">
+          {showSidebarToggle && onExpandSidebar && (
+            <button
+              type="button"
+              title="展开侧栏 (⌘B)"
+              aria-label="展开侧栏"
+              onClick={onExpandSidebar}
+              className="inline-flex size-8 shrink-0 items-center justify-center rounded-[8px] text-ink-3 transition-colors hover:bg-hover hover:text-ink"
+            >
+              <PanelLeft className="size-4" />
+            </button>
+          )}
+          <h1 className="truncate text-[14px] font-semibold text-ink">知识库与密钥</h1>
+        </div>
 
         <SlidingTabs
           ariaLabel="Brain and Vault sections"
@@ -291,9 +489,9 @@ export default function BrainVaultView({
           value={tab}
           onChange={setTab}
           items={[
-            { id: "brain", label: "Brain", icon: <BookOpen className="size-3.5" /> },
-            { id: "vault", label: "Vault", icon: <KeyRound className="size-3.5" /> },
-            { id: "mcp", label: "MCP Tools", icon: <Plug className="size-3.5" /> },
+            { id: "brain", label: "知识库", icon: <BookOpen className="size-3.5" /> },
+            { id: "vault", label: "加密密钥", icon: <KeyRound className="size-3.5" /> },
+            { id: "mcp", label: "MCP 工具", icon: <Plug className="size-3.5" /> },
           ]}
         />
       </header>
@@ -358,41 +556,68 @@ export default function BrainVaultView({
                 New
               </Button>
             </div>
-            <div className="max-h-[520px] flex-1 overflow-y-auto p-1.5">
+            <div className="max-h-[600px] flex-1 overflow-y-auto p-2 space-y-2">
               {docs.length === 0 ? (
                 <p className="px-3 py-8 text-center text-[12.5px] text-ink-3">
-                  No Brain documents found.
+                  暂无知识库文档。
                 </p>
               ) : (
-                <GlideMenu
-                  className="flex flex-col gap-0.5"
-                  highlightClassName="inset-x-0 rounded-[8px] bg-hover"
-                >
-                  {docs.map((d) => {
-                    const active = selectedDoc?.path === d.path && !docEditorOpen;
-                    return (
+                groupedDocs.map(([folder, items]) => {
+                  const collapsed = Boolean(collapsedFolders[folder]);
+                  return (
+                    <div key={folder} className="space-y-0.5">
                       <button
-                        key={d.path}
                         type="button"
-                        data-menu-row
-                        onClick={() => void openDoc(d.path)}
-                        className={`relative z-10 flex w-full flex-col gap-0.5 rounded-[8px] px-2.5 py-2 text-left transition-colors ${
-                          active ? "bg-inset shadow-hairline" : ""
-                        }`}
+                        onClick={() =>
+                          setCollapsedFolders((cur) => ({ ...cur, [folder]: !cur[folder] }))
+                        }
+                        className="flex w-full items-center justify-between gap-1.5 rounded-[7px] px-2 py-1 text-left text-[11.5px] font-medium text-ink-3 transition-colors hover:bg-hover/65 hover:text-ink"
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="truncate text-[13px] font-medium text-ink">{d.title}</span>
-                          <ValuePill tone={d.visibility === "external_safe" ? "green" : "neutral"}>
-                            {d.visibility === "external_safe" ? "public" : d.visibility}
-                          </ValuePill>
-                        </div>
-                        <span className="truncate font-mono text-[11px] text-ink-3">
-                          {d.space_id} / {d.category}
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          {collapsed ? (
+                            <ChevronRight className="size-3 shrink-0" />
+                          ) : (
+                            <ChevronDown className="size-3 shrink-0" />
+                          )}
+                          <Folder className="size-3.5 shrink-0 opacity-75" />
+                          <span className="truncate font-mono">{folder}/</span>
                         </span>
+                        <span className="font-mono text-[10.5px]">{items.length}</span>
                       </button>
-                    );
-                  })}
-                </GlideMenu>
+                      {!collapsed && (
+                        <div className="ml-2.5 space-y-0.5 border-l border-line pl-1.5">
+                          {items.map((d) => {
+                            const active = selectedDoc?.path === d.path && !docEditorOpen;
+                            return (
+                              <button
+                                key={d.path}
+                                type="button"
+                                onClick={() => void openDoc(d.path)}
+                                className={`flex w-full flex-col gap-0.5 rounded-[7px] px-2.5 py-1.5 text-left transition-colors ${
+                                  active
+                                    ? "bg-hover font-medium text-ink shadow-hairline"
+                                    : "text-ink-2 hover:bg-hover/65 hover:text-ink"
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="truncate text-[12.5px] font-medium text-ink">
+                                    {d.title}
+                                  </span>
+                                  {d.visibility === "external_safe" && (
+                                    <ValuePill tone="green">public</ValuePill>
+                                  )}
+                                </div>
+                                <span className="truncate font-mono text-[10.5px] text-ink-3">
+                                  {docLeafName(d)}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
               )}
             </div>
           </div>
@@ -491,25 +716,108 @@ export default function BrainVaultView({
                 />
               </div>
             ) : selectedDoc ? (
-              <div key={selectedDoc.path} className="ade-tab-enter flex flex-1 flex-col">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-3.5">
-                  <div className="min-w-0">
-                    <h2 className="truncate text-[15px] font-semibold text-ink">
-                      {selectedDoc.title}
-                    </h2>
-                    <p className="mt-0.5 font-mono text-[11.5px] text-ink-3">
-                      {selectedDoc.path} · {selectedDoc.visibility} · updated{" "}
-                      {formatRelativeTime(selectedDoc.updated_at)}
-                    </p>
+              <div key={selectedDoc.path} className="ade-tab-enter flex flex-1 flex-col min-h-0">
+                <div className="space-y-2.5 border-b border-line px-5 py-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <h2 className="truncate text-[15px] font-semibold text-ink">
+                        {selectedDoc.title}
+                      </h2>
+                      <p className="mt-0.5 font-mono text-[11.5px] text-ink-3">
+                        {selectedDoc.path} · {selectedDoc.visibility} · 更新于{" "}
+                        {formatRelativeTime(selectedDoc.updated_at)}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <SlidingTabs
+                        ariaLabel="文档阅读模式"
+                        variant="segmented"
+                        value={readerMode}
+                        onChange={(v) => setReaderMode(v as ReaderMode)}
+                        items={[
+                          { id: "preview", label: "预览", icon: <Eye className="size-3" /> },
+                          { id: "source", label: "源码", icon: <Code2 className="size-3" /> },
+                        ]}
+                      />
+                      <Button variant="secondary" size="xs" onClick={() => startEditDoc(selectedDoc)}>
+                        <Pencil className="size-3" />
+                        编辑
+                      </Button>
+                    </div>
                   </div>
-                  <Button variant="secondary" size="xs" onClick={() => startEditDoc(selectedDoc)}>
-                    <Pencil className="size-3" />
-                    Edit
-                  </Button>
+
+                  {parsedSelected &&
+                    (parsedSelected.relations.length > 0 || parsedSelected.wikilinks.length > 0) && (
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11.5px]">
+                        <span className="inline-flex items-center gap-1 text-ink-3">
+                          <Link2 className="size-3" />
+                          <span>图谱关联：</span>
+                        </span>
+                        {parsedSelected.relations.map((rel, idx) => {
+                          const targetPath = resolveTargetDocPath(
+                            rel.target,
+                            rel.evidence,
+                            docs,
+                            selectedDoc.space_id || fallbackSpace,
+                          );
+                          return targetPath ? (
+                            <button
+                              key={`${rel.type}:${rel.target}:${idx}`}
+                              type="button"
+                              onClick={() => void openDoc(targetPath)}
+                              className="inline-flex items-center gap-1 rounded-full border border-line bg-inset px-2 py-0.5 font-mono text-[11px] text-accent transition-colors hover:border-accent"
+                            >
+                              <span className="text-ink-3">{rel.type}</span>
+                              <span>{rel.target}</span>
+                            </button>
+                          ) : (
+                            <span
+                              key={`${rel.type}:${rel.target}:${idx}`}
+                              className="inline-flex items-center gap-1 rounded-full border border-line bg-inset px-2 py-0.5 font-mono text-[11px] text-ink-3"
+                            >
+                              <span>{rel.type}</span>
+                              <span>{rel.target}</span>
+                            </span>
+                          );
+                        })}
+                        {parsedSelected.wikilinks
+                          .filter((w) => !parsedSelected.relations.some((r) => r.target === w))
+                          .map((w) => {
+                            const targetPath = resolveTargetDocPath(
+                              w,
+                              undefined,
+                              docs,
+                              selectedDoc.space_id || fallbackSpace,
+                            );
+                            return targetPath ? (
+                              <button
+                                key={`wiki:${w}`}
+                                type="button"
+                                onClick={() => void openDoc(targetPath)}
+                                className="inline-flex items-center gap-1 rounded-full border border-line bg-inset px-2 py-0.5 font-mono text-[11px] text-accent transition-colors hover:border-accent"
+                              >
+                                [[{w}]]
+                              </button>
+                            ) : null;
+                          })}
+                      </div>
+                    )}
                 </div>
-                <pre className="flex-1 overflow-auto whitespace-pre-wrap p-5 font-mono text-[12.5px] leading-relaxed text-ink">
-                  {selectedDoc.body}
-                </pre>
+
+                {readerMode === "preview" ? (
+                  <div className="flex-1 overflow-y-auto px-6 py-5">
+                    <div className="mx-auto max-w-3xl">
+                      <MarkdownText
+                        text={parsedSelected?.markdown || selectedDoc.body || ""}
+                        className="text-[13.5px] leading-relaxed"
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <pre className="flex-1 overflow-auto whitespace-pre-wrap p-5 font-mono text-[12px] leading-relaxed text-ink">
+                    {selectedDoc.body}
+                  </pre>
+                )}
               </div>
             ) : (
               <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center">

@@ -4,6 +4,7 @@ import {
   Copy,
   ExternalLink,
   MessageSquare,
+  PanelLeft,
   Pencil,
   Play,
   Plus,
@@ -51,6 +52,8 @@ interface SettingsViewProps {
   defaultSpaceId?: string;
   nodes: NodeDTO[];
   threads: ThreadDTO[];
+  showSidebarToggle?: boolean;
+  onExpandSidebar?: () => void;
   onNotify: (tone: "success" | "error" | "info", message: string) => void;
   onChannelsChanged: (instances: ChannelInstanceDTO[], plugins: ChannelPluginDTO[]) => void;
   onSpaceUpdated?: (updated: SpaceDTO) => void;
@@ -142,6 +145,8 @@ export default function SettingsView({
   defaultSpaceId = "",
   nodes,
   threads,
+  showSidebarToggle = false,
+  onExpandSidebar,
   onNotify,
   onChannelsChanged,
   onSpaceUpdated,
@@ -846,8 +851,21 @@ export default function SettingsView({
     <div className="flex h-full flex-col bg-surface md:flex-row dark:bg-canvas">
       {/* Left 3-Domain Settings Sidebar */}
       <aside className="shrink-0 border-b border-line bg-inset/45 px-3 py-3 md:w-[236px] md:overflow-y-auto md:border-r md:border-b-0 md:px-3 md:py-5">
-        <div className="mb-3 hidden items-center justify-between border-b border-line px-2 pb-2.5 md:flex">
-          <h1 className="text-[14px] font-semibold text-ink">系统设置</h1>
+        <div className="mb-3 flex items-center justify-between border-b border-line px-2 pb-2.5">
+          <div className="flex items-center gap-2">
+            {showSidebarToggle && onExpandSidebar && (
+              <button
+                type="button"
+                title="展开侧栏 (⌘B)"
+                aria-label="展开侧栏"
+                onClick={onExpandSidebar}
+                className="inline-flex size-7 items-center justify-center rounded-[7px] text-ink-3 transition-colors hover:bg-hover hover:text-ink"
+              >
+                <PanelLeft className="size-4" />
+              </button>
+            )}
+            <h1 className="text-[14px] font-semibold text-ink">系统设置</h1>
+          </div>
           <span className="text-[11px] text-ink-3">3 域 · 7 项</span>
         </div>
 
