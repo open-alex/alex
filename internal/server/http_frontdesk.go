@@ -203,6 +203,11 @@ func (s *Server) handleListFrontDeskStreams(w http.ResponseWriter, r *http.Reque
 			item.MatterID = m.ID
 			item.MatterState = string(m.State)
 			item.OriginThreadID = strings.TrimSpace(m.OriginThreadID)
+			if item.OriginThreadID == "" && strings.TrimSpace(m.ParentMatterID) != "" {
+				if pm, pErr := s.store.Matters().GetMatter(r.Context(), scope, strings.TrimSpace(m.ParentMatterID)); pErr == nil {
+					item.OriginThreadID = strings.TrimSpace(pm.ThreadID)
+				}
+			}
 			if item.ProjectID == "" {
 				item.ProjectID = strings.TrimSpace(m.ProjectID)
 			}

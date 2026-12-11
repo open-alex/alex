@@ -594,53 +594,112 @@ export function App() {
     return out;
   }, [streams]);
 
-  const activeStreamTree = useMemo(() => {
-    // Group active streams into a clean collapsible tree:
-    // 1) Project folders (with associated repo names), preserving parent -> child origin_thread_id nesting;
-    // 2) Ungrouped independent topics.
-    const byId = new Map<string, FrontDeskStreamItemDTO>();
-    for (const s of activeStreams) byId.set(s.id, s);
+  const streamForest = useMemo(() => {
+    // Build parent -> child trees BEFORE splitting by attention group so a running/needs_you/archived
+    // child stays visibly nested under its open parent instead of getting ripped into a flat list.
+    type StreamTreeNode = {
+      stream: FrontDeskStreamItemDTO;
+      children: StreamTreeNode[];
+      effectiveGroup: "needs_you" | "working" | "active" | "archived";
+    };
 
-    type TreeNode = { stream: FrontDeskStreamItemDTO; children: FrontDeskStreamItemDTO[] };
-    const buildNodes = (list: FrontDeskStreamItemDTO[]): TreeNode[] => {
-      const localIds = new Set(list.map((s) => s.id));
-      const childrenByParent = new Map<string, FrontDeskStreamItemDTO[]>();
-      const roots: FrontDeskStreamItemDTO[] = [];
-      for (const s of list) {
-        const pid = s.origin_thread_id;
-        if (pid && pid !== s.id && localIds.has(pid)) {
-          const arr = childrenByParent.get(pid) ?? [];
-          arr.push(s);
-          childrenByParent.set(pid, arr);
-        } else {
-          roots.push(s);
+    const byId = new Map<string, FrontDeskStreamItemDTO>();
+    for (const s of streams) byId.set(s.id, s);
+
+    const openIds = new Set<string>();
+    for (const s of streams) {
+      if (s.group !== "archived") openIds.add(s.id);
+    }
+
+    // Attach children to parent if:
+    // - both are open, OR
+    // - child is archived while its parent is still open (keep recent derived sub-matters visible under parent), OR
+    // - both are archived (preserve hierarchy inside 已沉降归档).
+    const childrenByParent = new Map<string, FrontDeskStreamItemDTO[]>();
+    const openRoots: FrontDeskStreamItemDTO[] = [];
+    const archivedRoots: FrontDeskStreamItemDTO[] = [];
+
+    for (const s of streams) {
+      const pid = (s.origin_thread_id || "").trim();
+      const parent = pid && pid !== s.id ? byId.get(pid) : undefined;
+      const canAttach =
+        Boolean(parent) &&
+        (openIds.has(pid) || (s.group === "archived" && parent?.group === "archived"));
+      if (canAttach) {
+        const arr = childrenByParent.get(pid) ?? [];
+        arr.push(s);
+        childrenByParent.set(pid, arr);
+      } else if (s.group === "archived") {
+        archivedRoots.push(s);
+      } else {
+        openRoots.push(s);
+      }
+    }
+
+    const rankGroup = (g: string): number =>
+      g === "needs_you" ? 3 : g === "working" ? 2 : g === "active" ? 1 : 0;
+
+    const buildTree = (
+      s: FrontDeskStreamItemDTO,
+      visiting: Set<string>,
+    ): StreamTreeNode => {
+      visiting.add(s.id);
+      const rawChildren = childrenByParent.get(s.id) ?? [];
+      const kids: StreamTreeNode[] = [];
+      let bestGroup: StreamTreeNode["effectiveGroup"] =
+        s.group === "needs_you" || s.group === "working" || s.group === "archived"
+          ? s.group
+          : "active";
+      for (const ch of rawChildren) {
+        if (visiting.has(ch.id)) continue;
+        const childNode = buildTree(ch, visiting);
+        kids.push(childNode);
+        if (rankGroup(childNode.effectiveGroup) > rankGroup(bestGroup)) {
+          bestGroup = childNode.effectiveGroup;
         }
       }
-      return roots.map((r) => ({ stream: r, children: childrenByParent.get(r.id) ?? [] }));
+      visiting.delete(s.id);
+      return { stream: s, children: kids, effectiveGroup: bestGroup };
     };
+
+    const needsTrees: StreamTreeNode[] = [];
+    const workingTrees: StreamTreeNode[] = [];
+    const activeTrees: StreamTreeNode[] = [];
+
+    for (const r of openRoots) {
+      const tree = buildTree(r, new Set<string>());
+      if (tree.effectiveGroup === "needs_you") {
+        needsTrees.push(tree);
+      } else if (tree.effectiveGroup === "working") {
+        workingTrees.push(tree);
+      } else {
+        activeTrees.push(tree);
+      }
+    }
 
     const projectBuckets = new Map<
       string,
-      { id: string; title: string; repoNames: Set<string>; items: FrontDeskStreamItemDTO[] }
+      { id: string; title: string; repoNames: Set<string>; nodes: StreamTreeNode[] }
     >();
-    const standalone: FrontDeskStreamItemDTO[] = [];
+    const standaloneActive: StreamTreeNode[] = [];
 
-    for (const s of activeStreams) {
+    for (const node of activeTrees) {
+      const s = node.stream;
       if (s.project_id || s.project_title) {
         const key = s.project_id || `title:${s.project_title}`;
         const bucket = projectBuckets.get(key) ?? {
           id: key,
           title: s.project_title || "未命名项目",
           repoNames: new Set<string>(),
-          items: [],
+          nodes: [],
         };
         for (const rn of s.repo_names ?? []) {
           if (rn) bucket.repoNames.add(rn);
         }
-        bucket.items.push(s);
+        bucket.nodes.push(node);
         projectBuckets.set(key, bucket);
       } else {
-        standalone.push(s);
+        standaloneActive.push(node);
       }
     }
 
@@ -648,12 +707,21 @@ export function App() {
       id: b.id,
       title: b.title,
       repoNames: Array.from(b.repoNames),
-      nodes: buildNodes(b.items),
-      count: b.items.length,
+      nodes: b.nodes,
+      count: b.nodes.length,
     }));
 
-    return { projects, standalone: buildNodes(standalone) };
-  }, [activeStreams]);
+    const archivedTrees = archivedRoots.map((r) => buildTree(r, new Set<string>()));
+
+    return {
+      byId,
+      needsTrees,
+      workingTrees,
+      projects,
+      standaloneActive,
+      archivedTrees,
+    };
+  }, [streams]);
 
   if (authState === "checking") {
     return (
@@ -716,39 +784,73 @@ function stripTooltipMarkdown(text?: string): string {
     .trim();
 }
 
+  const dotClassForStream = (s: FrontDeskStreamItemDTO): string => {
+    if (s.group === "needs_you") return "bg-orange";
+    if (s.group === "working" || Boolean(s.active_run_state)) return "ade-live-dot bg-accent text-accent";
+    if (s.group === "archived") return "border-[1.5px] border-line-strong/60 bg-transparent";
+    if (s.matter_state === "verifying") return "bg-accent";
+    return "border-[1.5px] border-line-strong bg-transparent";
+  };
+
   const renderStreamRow = (
     s: FrontDeskStreamItemDTO,
     dotClass: string,
-    opts?: { showRepo?: boolean; nested?: boolean },
+    opts?: { showRepo?: boolean; nested?: boolean; childCount?: number; detachedParentTitle?: string },
   ) => {
     const isSelected = section === "workspace" && selectedStreamId === s.id;
     const hasDraft = Boolean(drafts[s.id]?.trim());
     const hasTimers = (s.timer_count ?? 0) > 0;
     const primaryRepo = opts?.showRepo && s.repo_names && s.repo_names.length > 0 ? s.repo_names[0] : "";
     const cleanStatus = stripTooltipMarkdown(s.status_line);
+    const hasSubLabel = Boolean(opts?.detachedParentTitle);
     return (
       <button
         key={s.id}
         type="button"
         onClick={() => selectStream(s.id)}
-        title={[s.title, s.repo_names?.length ? `仓库: ${s.repo_names.join(", ")}` : "", cleanStatus]
+        title={[
+          s.title,
+          opts?.detachedParentTitle ? `源自父会话: ${opts.detachedParentTitle}` : "",
+          s.repo_names?.length ? `仓库: ${s.repo_names.join(", ")}` : "",
+          cleanStatus,
+        ]
           .filter(Boolean)
           .join("\n")}
-        className={`mb-0.5 flex h-[32px] w-full items-center justify-between gap-2 rounded-[7px] px-2 text-left text-[12.5px] transition-colors ${
+        className={`mb-0.5 flex w-full items-center justify-between gap-2 rounded-[7px] px-2 text-left transition-colors ${
+          hasSubLabel ? "py-1.5" : "h-[32px]"
+        } ${
           isSelected
             ? "bg-hover font-medium text-ink"
-            : "text-ink-2 hover:bg-hover/65 hover:text-ink"
+            : s.group === "archived" && opts?.nested
+              ? "text-ink-3 hover:bg-hover/65 hover:text-ink-2"
+              : "text-ink-2 hover:bg-hover/65 hover:text-ink"
         }`}
       >
-        <span className="flex min-w-0 items-center gap-2">
-          {opts?.nested ? (
-            <span className="shrink-0 font-mono text-[10px] text-ink-3">└</span>
-          ) : (
-            <span className={`size-1.5 shrink-0 rounded-full ${dotClass}`} />
+        <span className="flex min-w-0 flex-1 items-center gap-1.5">
+          {opts?.nested && (
+            <span className="shrink-0 font-mono text-[10px] text-ink-3/80">└</span>
           )}
-          <span className="truncate">{s.title}</span>
+          <span className={`size-1.5 shrink-0 rounded-full ${dotClass}`} />
+          <span className="min-w-0 flex-1">
+            <span className={`block truncate ${opts?.nested ? "text-[12px]" : "text-[12.5px]"}`}>
+              {s.title}
+            </span>
+            {opts?.detachedParentTitle && (
+              <span className="block truncate text-[10.5px] text-ink-3">
+                ↳ 源自 {opts.detachedParentTitle}
+              </span>
+            )}
+          </span>
         </span>
         <span className="flex shrink-0 items-center gap-1.5">
+          {opts?.childCount && opts.childCount > 0 ? (
+            <span
+              title={`包含 ${opts.childCount} 个派生子会话`}
+              className="rounded-full bg-inset px-1.5 py-0.5 font-mono text-[10px] text-ink-3 tabular-nums"
+            >
+              +{opts.childCount}
+            </span>
+          ) : null}
           {primaryRepo && (
             <span className="max-w-[62px] truncate rounded-[4px] bg-inset px-1.5 py-0.5 font-mono text-[10px] text-ink-3">
               {primaryRepo}
@@ -762,6 +864,45 @@ function stripTooltipMarkdown(text?: string): string {
           {hasDraft && <span className="size-1.5 rounded-full bg-accent" title="有未发草稿" />}
         </span>
       </button>
+    );
+  };
+
+  type RenderableTree = {
+    stream: FrontDeskStreamItemDTO;
+    children: RenderableTree[];
+  };
+
+  const renderStreamTree = (
+    node: RenderableTree,
+    opts?: { showRepo?: boolean; depth?: number },
+  ) => {
+    const depth = opts?.depth ?? 0;
+    const pid = (node.stream.origin_thread_id || "").trim();
+    const detachedParent =
+      depth === 0 && pid && pid !== node.stream.id && pid !== mainThreadId
+        ? streamForest.byId.get(pid)?.title ||
+          threads.find((t) => t.id === pid)?.title ||
+          ""
+        : "";
+    return (
+      <div key={node.stream.id}>
+        {renderStreamRow(node.stream, dotClassForStream(node.stream), {
+          showRepo: opts?.showRepo,
+          nested: depth > 0,
+          childCount: node.children.length,
+          detachedParentTitle: detachedParent || undefined,
+        })}
+        {node.children.length > 0 && (
+          <div className="ml-2.5 border-l border-line pl-1.5">
+            {node.children.map((ch) =>
+              renderStreamTree(ch, {
+                showRepo: opts?.showRepo,
+                depth: depth + 1,
+              }),
+            )}
+          </div>
+        )}
+      </div>
     );
   };
 
@@ -1029,35 +1170,33 @@ function stripTooltipMarkdown(text?: string): string {
 
       {/* Scrollable Unified Conversation & Matter Tree */}
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pt-2 pb-3">
-        {needsStreams.length > 0 && (
+        {streamForest.needsTrees.length > 0 && (
           <div className="mb-2">
             <div className="flex items-center justify-between px-2 pt-1 pb-1 text-[11px] font-medium text-ink-3">
               <span>待拍板</span>
               <span className="font-mono">{needsStreams.length}</span>
             </div>
-            {needsStreams.map((s) => renderStreamRow(s, "bg-orange", { showRepo: true }))}
+            {streamForest.needsTrees.map((node) => renderStreamTree(node, { showRepo: true }))}
           </div>
         )}
 
-        {workingStreams.length > 0 && (
+        {streamForest.workingTrees.length > 0 && (
           <div className="mb-2">
             <div className="flex items-center justify-between px-2 pt-1 pb-1 text-[11px] font-medium text-ink-3">
               <span>进行中</span>
               <span className="font-mono">{workingStreams.length}</span>
             </div>
-            {workingStreams.map((s) =>
-              renderStreamRow(s, "ade-live-dot bg-accent text-accent", { showRepo: true }),
-            )}
+            {streamForest.workingTrees.map((node) => renderStreamTree(node, { showRepo: true }))}
           </div>
         )}
 
-        {activeStreamTree.projects.length > 0 && (
+        {streamForest.projects.length > 0 && (
           <div className="mb-2 space-y-1">
             <div className="flex items-center justify-between px-2 pt-1 pb-0.5 text-[11px] font-medium text-ink-3">
               <span>项目与仓库</span>
-              <span className="font-mono">{activeStreamTree.projects.length}</span>
+              <span className="font-mono">{streamForest.projects.length}</span>
             </div>
-            {activeStreamTree.projects.map((proj) => {
+            {streamForest.projects.map((proj) => {
               const collapsed = Boolean(collapsedProjects[proj.id]);
               return (
                 <div key={proj.id}>
@@ -1089,28 +1228,9 @@ function stripTooltipMarkdown(text?: string): string {
                   </button>
                   {!collapsed && (
                     <div className="mt-0.5 ml-3 border-l border-line pl-2">
-                      {proj.nodes.map((node) => (
-                        <div key={node.stream.id}>
-                          {renderStreamRow(
-                            node.stream,
-                            node.stream.matter_state === "verifying"
-                              ? "bg-accent"
-                              : "border-[1.5px] border-line-strong bg-transparent",
-                            { showRepo: proj.repoNames.length > 1 },
-                          )}
-                          {node.children.length > 0 && (
-                            <div className="ml-2 border-l border-line/70 pl-1.5">
-                              {node.children.map((ch) =>
-                                renderStreamRow(
-                                  ch,
-                                  "border-[1.5px] border-line-strong bg-transparent",
-                                  { nested: true },
-                                ),
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      ))}
+                      {proj.nodes.map((node) =>
+                        renderStreamTree(node, { showRepo: proj.repoNames.length > 1 }),
+                      )}
                     </div>
                   )}
                 </div>
@@ -1119,36 +1239,17 @@ function stripTooltipMarkdown(text?: string): string {
           </div>
         )}
 
-        {activeStreamTree.standalone.length > 0 && (
+        {streamForest.standaloneActive.length > 0 && (
           <div className="mb-2">
             <div className="flex items-center justify-between px-2 pt-1 pb-1 text-[11px] font-medium text-ink-3">
-              <span>{activeStreamTree.projects.length > 0 ? "独立话题" : "话题与会话"}</span>
-              <span className="font-mono">{activeStreamTree.standalone.length}</span>
+              <span>{streamForest.projects.length > 0 ? "独立话题" : "话题与会话"}</span>
+              <span className="font-mono">{streamForest.standaloneActive.length}</span>
             </div>
-            {activeStreamTree.standalone.map((node) => (
-              <div key={node.stream.id}>
-                {renderStreamRow(
-                  node.stream,
-                  "border-[1.5px] border-line-strong bg-transparent",
-                  { showRepo: true },
-                )}
-                {node.children.length > 0 && (
-                  <div className="ml-3 border-l border-line pl-2">
-                    {node.children.map((ch) =>
-                      renderStreamRow(
-                        ch,
-                        "border-[1.5px] border-line-strong bg-transparent",
-                        { nested: true, showRepo: true },
-                      ),
-                    )}
-                  </div>
-                )}
-              </div>
-            ))}
+            {streamForest.standaloneActive.map((node) => renderStreamTree(node, { showRepo: true }))}
           </div>
         )}
 
-        {archivedStreams.length > 0 && (
+        {streamForest.archivedTrees.length > 0 && (
           <div className="mt-2">
             <button
               type="button"
@@ -1159,9 +1260,7 @@ function stripTooltipMarkdown(text?: string): string {
               <span>{archivedOpen ? "▾" : "▸"}</span>
             </button>
             {archivedOpen &&
-              archivedStreams.map((s) =>
-                renderStreamRow(s, "border-[1.5px] border-line-strong/60 bg-transparent"),
-              )}
+              streamForest.archivedTrees.map((node) => renderStreamTree(node, { showRepo: false }))}
           </div>
         )}
       </div>

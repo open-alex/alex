@@ -232,6 +232,28 @@ export default function FrontDeskWorkspace({
     return m;
   }, [streams]);
 
+  const parentThreadId = useMemo(() => {
+    if (isFrontDesk) return "";
+    const fromMatter = (detail?.matter?.origin_thread_id || "").trim();
+    const fromStream = (effectiveThreadId ? streamMap.get(effectiveThreadId)?.origin_thread_id || "" : "").trim();
+    const pid = fromMatter || fromStream;
+    return pid && pid !== effectiveThreadId ? pid : "";
+  }, [isFrontDesk, detail?.matter?.origin_thread_id, streamMap, effectiveThreadId]);
+
+  const parentStreamInfo = useMemo(() => {
+    if (!parentThreadId) return null;
+    if (parentThreadId === mainThreadId) {
+      return { id: "frontdesk", title: activeSpace ? `${activeSpace.name} · 主对话` : "Alex 总台" };
+    }
+    const found = streamMap.get(parentThreadId);
+    return { id: parentThreadId, title: found?.title || "父会话" };
+  }, [parentThreadId, mainThreadId, activeSpace, streamMap]);
+
+  const childStreams = useMemo(() => {
+    if (!effectiveThreadId || isFrontDesk) return [];
+    return streams.filter((s) => (s.origin_thread_id || "").trim() === effectiveThreadId);
+  }, [streams, effectiveThreadId, isFrontDesk]);
+
   const channelBySource = useMemo(() => {
     const m = new Map<string, ChannelInstanceDTO>();
     for (const c of channels) {
@@ -1405,6 +1427,54 @@ export default function FrontDeskWorkspace({
           </button>
         </div>
       </header>
+
+      {/* Parent / Child Conversation Lineage Strip */}
+      {!isFrontDesk && (parentStreamInfo || childStreams.length > 0) && (
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-line bg-inset/45 px-3.5 py-1.5 text-[11.5px] sm:px-5">
+          {parentStreamInfo && (
+            <button
+              type="button"
+              onClick={() =>
+                parentStreamInfo.id === "frontdesk"
+                  ? onSelectFrontDesk()
+                  : onSelectStream(parentStreamInfo.id)
+              }
+              className="inline-flex max-w-[260px] items-center gap-1 rounded-full border border-line bg-surface px-2.5 py-0.5 text-ink-2 transition-colors hover:border-line-strong hover:text-ink"
+              title={`返回父会话：${parentStreamInfo.title}`}
+            >
+              <span className="text-ink-3">↑ 源自</span>
+              <span className="truncate font-medium">{parentStreamInfo.title}</span>
+            </button>
+          )}
+          {childStreams.length > 0 && (
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              <span className="text-ink-3">派生子会话 ({childStreams.length})：</span>
+              {childStreams.map((ch) => {
+                const dot =
+                  ch.group === "needs_you"
+                    ? "bg-orange"
+                    : ch.group === "working" || Boolean(ch.active_run_state)
+                      ? "ade-live-dot bg-accent text-accent"
+                      : ch.group === "archived"
+                        ? "border border-line-strong/60 bg-transparent"
+                        : "bg-green";
+                return (
+                  <button
+                    key={ch.id}
+                    type="button"
+                    onClick={() => onSelectStream(ch.id)}
+                    className="inline-flex max-w-[240px] items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-0.5 text-ink-2 transition-colors hover:border-accent/50 hover:text-ink"
+                    title={ch.status_line ? `${ch.title}\n${ch.status_line}` : ch.title}
+                  >
+                    <span className={`size-1.5 shrink-0 rounded-full ${dot}`} />
+                    <span className="truncate font-medium">{ch.title}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
         {/* Reading-First Center Column */}
