@@ -83,6 +83,70 @@ func (b *repoBundle) EnsureDefaultTenantAndOwner(ctx context.Context) error {
 	if err := b.w.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&sub).Error; err != nil {
 		return fmt.Errorf("sqlite.ensure_default_space_sub: %w", b.store.classifyErr(err))
 	}
+	var capCount int64
+	if err := b.w.WithContext(ctx).Model(&capabilityProfileRow{}).
+		Where("tenant_id = ?", domain.DefaultTenantID).
+		Count(&capCount).Error; err != nil {
+		return fmt.Errorf("sqlite.ensure_default_capabilities.count: %w", b.store.classifyErr(err))
+	}
+	if capCount == 0 {
+		defaults := []capabilityProfileRow{
+			{
+				ID:                "general-multimodal",
+				TenantID:          domain.DefaultTenantID,
+				Name:              "通用与多模态",
+				HarnessInstanceID: "agy",
+				TagsJSON:          `["general","docs","design","multimodal","ops"]`,
+				WhenToUse:         "日常问答、文档撰写、方案设计、跨节点协调以及包含图片/视频的输入。",
+				CostTier:          "medium",
+				SpeedTier:         "fast",
+				SupportsVision:    true,
+				FallbackIDsJSON:   `["deep-coding","strict-review"]`,
+				Priority:          100,
+				IsDefault:         true,
+				Enabled:           true,
+				CreatedAt:         now,
+				UpdatedAt:         now,
+			},
+			{
+				ID:                "deep-coding",
+				TenantID:          domain.DefaultTenantID,
+				Name:              "深度研发与重构",
+				HarnessInstanceID: "claude-code",
+				TagsJSON:          `["coding","refactor","debug","backend","frontend"]`,
+				WhenToUse:         "多文件功能实现、复杂 Bug 排查与代码重构。",
+				CostTier:          "high",
+				SpeedTier:         "medium",
+				SupportsVision:    true,
+				FallbackIDsJSON:   `["strict-review","general-multimodal"]`,
+				Priority:          110,
+				IsDefault:         false,
+				Enabled:           true,
+				CreatedAt:         now,
+				UpdatedAt:         now,
+			},
+			{
+				ID:                "strict-review",
+				TenantID:          domain.DefaultTenantID,
+				Name:              "严谨审查与测试",
+				HarnessInstanceID: "codex",
+				TagsJSON:          `["review","security","test","audit"]`,
+				WhenToUse:         "代码审查、边界用例补齐、安全与回归核查。",
+				CostTier:          "medium",
+				SpeedTier:         "medium",
+				SupportsVision:    false,
+				FallbackIDsJSON:   `["deep-coding","general-multimodal"]`,
+				Priority:          120,
+				IsDefault:         false,
+				Enabled:           true,
+				CreatedAt:         now,
+				UpdatedAt:         now,
+			},
+		}
+		if err := b.w.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&defaults).Error; err != nil {
+			return fmt.Errorf("sqlite.ensure_default_capabilities: %w", b.store.classifyErr(err))
+		}
+	}
 	return nil
 }
 
@@ -216,6 +280,14 @@ func (b *repoBundle) CreateMatter(ctx context.Context, scope domain.AuthScope, m
 	if err != nil {
 		return fmt.Errorf("sqlite.create_matter.marshal_pack: %w", err)
 	}
+	tools := m.AllowedTools
+	if tools == nil {
+		tools = []string{}
+	}
+	toolsJSON, err := marshalJSONString(tools)
+	if err != nil {
+		return fmt.Errorf("sqlite.create_matter.marshal_tools: %w", err)
+	}
 	now := time.Now().UTC().UnixNano()
 	created, updated := now, now
 	if !m.CreatedAt.IsZero() {
@@ -225,28 +297,33 @@ func (b *repoBundle) CreateMatter(ctx context.Context, scope domain.AuthScope, m
 		updated = m.UpdatedAt.UTC().UnixNano()
 	}
 	return b.store.classifyErr(b.w.WithContext(ctx).Create(&matterRow{
-		ID:              m.ID,
-		TenantID:        scope.TenantID,
-		SpaceID:         m.SpaceID,
-		ProjectID:       m.ProjectID,
-		ParentMatterID:  m.ParentMatterID,
-		ThreadID:        m.ThreadID,
-		OriginThreadID:  m.OriginThreadID,
-		OriginTurnID:    m.OriginTurnID,
-		OwnerUserID:     scope.UserID,
-		Kind:            string(m.Kind),
-		Mode:            string(m.Mode),
-		State:           string(m.State),
-		Title:           m.Title,
-		SourceChannel:   m.SourceChannel,
-		SourceActor:     m.SourceActor,
-		SourceRef:       m.SourceRef,
-		DedupKey:        m.DedupKey,
-		ContextPackJSON: packJSON,
-		MaxBudgetUSD:    m.MaxBudgetUSD,
-		SpentUSD:        m.SpentUSD,
-		CreatedAt:       created,
-		UpdatedAt:       updated,
+		ID:                     m.ID,
+		TenantID:               scope.TenantID,
+		SpaceID:                m.SpaceID,
+		ProjectID:              m.ProjectID,
+		ParentMatterID:         m.ParentMatterID,
+		RootMatterID:           m.RootMatterID,
+		ThreadID:               m.ThreadID,
+		OriginThreadID:         m.OriginThreadID,
+		OriginTurnID:           m.OriginTurnID,
+		OwnerUserID:            scope.UserID,
+		Kind:                   string(m.Kind),
+		Mode:                   string(m.Mode),
+		State:                  string(m.State),
+		Title:                  m.Title,
+		SourceChannel:          m.SourceChannel,
+		SourceActor:            m.SourceActor,
+		SourceRef:              m.SourceRef,
+		DedupKey:               m.DedupKey,
+		ContextPackJSON:        packJSON,
+		VisibilityCeiling:      string(m.VisibilityCeiling),
+		ReadOnlyLocked:         m.ReadOnlyLocked,
+		AllowedToolsRestricted: m.AllowedToolsRestricted,
+		AllowedToolsJSON:       toolsJSON,
+		MaxBudgetUSD:           m.MaxBudgetUSD,
+		SpentUSD:               m.SpentUSD,
+		CreatedAt:              created,
+		UpdatedAt:              updated,
 	}).Error)
 }
 
@@ -499,28 +576,39 @@ func mapMatter(row matterRow) (domain.Matter, error) {
 	if err := unmarshalJSONString(row.ContextPackJSON, &pack); err != nil {
 		return domain.Matter{}, fmt.Errorf("sqlite.map_matter(%s).unmarshal_pack: %w", row.ID, err)
 	}
+	var allowedTools []string
+	if strings.TrimSpace(row.AllowedToolsJSON) != "" {
+		if err := unmarshalJSONString(row.AllowedToolsJSON, &allowedTools); err != nil {
+			return domain.Matter{}, fmt.Errorf("sqlite.map_matter(%s).unmarshal_tools: %w", row.ID, err)
+		}
+	}
 	return domain.Matter{
-		ID:             row.ID,
-		TenantID:       row.TenantID,
-		SpaceID:        row.SpaceID,
-		ProjectID:      row.ProjectID,
-		ParentMatterID: row.ParentMatterID,
-		ThreadID:       row.ThreadID,
-		OriginThreadID: row.OriginThreadID,
-		OriginTurnID:   row.OriginTurnID,
-		OwnerUserID:    row.OwnerUserID,
-		Kind:           domain.MatterKind(row.Kind),
-		Mode:           domain.MatterMode(row.Mode),
-		State:          domain.MatterState(row.State),
-		Title:          row.Title,
-		SourceChannel:  row.SourceChannel,
-		SourceActor:    row.SourceActor,
-		SourceRef:      row.SourceRef,
-		DedupKey:       row.DedupKey,
-		ContextPack:    pack,
-		MaxBudgetUSD:   row.MaxBudgetUSD,
-		SpentUSD:       row.SpentUSD,
-		CreatedAt:      time.Unix(0, row.CreatedAt).UTC(),
-		UpdatedAt:      time.Unix(0, row.UpdatedAt).UTC(),
+		ID:                     row.ID,
+		TenantID:               row.TenantID,
+		SpaceID:                row.SpaceID,
+		ProjectID:              row.ProjectID,
+		ParentMatterID:         row.ParentMatterID,
+		RootMatterID:           row.RootMatterID,
+		ThreadID:               row.ThreadID,
+		OriginThreadID:         row.OriginThreadID,
+		OriginTurnID:           row.OriginTurnID,
+		OwnerUserID:            row.OwnerUserID,
+		Kind:                   domain.MatterKind(row.Kind),
+		Mode:                   domain.MatterMode(row.Mode),
+		State:                  domain.MatterState(row.State),
+		Title:                  row.Title,
+		SourceChannel:          row.SourceChannel,
+		SourceActor:            row.SourceActor,
+		SourceRef:              row.SourceRef,
+		DedupKey:               row.DedupKey,
+		ContextPack:            pack,
+		VisibilityCeiling:      domain.Visibility(row.VisibilityCeiling),
+		ReadOnlyLocked:         row.ReadOnlyLocked,
+		AllowedToolsRestricted: row.AllowedToolsRestricted,
+		AllowedTools:           allowedTools,
+		MaxBudgetUSD:           row.MaxBudgetUSD,
+		SpentUSD:               row.SpentUSD,
+		CreatedAt:              time.Unix(0, row.CreatedAt).UTC(),
+		UpdatedAt:              time.Unix(0, row.UpdatedAt).UTC(),
 	}, nil
 }

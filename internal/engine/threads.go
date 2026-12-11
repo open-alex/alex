@@ -84,23 +84,26 @@ type SendThreadTurnResult struct {
 
 // PromoteThreadInput escalates a conversational Thread into a tracked Matter.
 type PromoteThreadInput struct {
-	Title           string
-	Kind            domain.MatterKind
-	Mode            domain.MatterMode
-	Intent          string
-	OriginTurnID    string
-	ParentMatterID  string
-	ProjectID       string
-	RepoIDs         []string
-	CapabilityID    string
-	PreferTags      []string
-	PreferredNodeID string
-	Selector        domain.NodeSelector
-	ReadOnly        bool
-	MaxBudgetUSD    float64
-	Fork            bool
-	WorkerAgentID   string
-	AutoDispatch    bool
+	Title                 string
+	Kind                  domain.MatterKind
+	Mode                  domain.MatterMode
+	Intent                string
+	OriginTurnID          string
+	ParentMatterID        string
+	ProjectID             string
+	RepoIDs               []string
+	CapabilityID          string
+	PreferTags            []string
+	PreferredNodeID       string
+	Selector              domain.NodeSelector
+	ReadOnly              bool
+	CallerVisibility      domain.Visibility
+	CallerToolsRestricted bool
+	CallerAllowedTools    []string
+	MaxBudgetUSD          float64
+	Fork                  bool
+	WorkerAgentID         string
+	AutoDispatch          bool
 }
 
 // RouteInboundChannelInput supplies vendor-agnostic IM metadata for Hub-side thread routing.
@@ -563,12 +566,18 @@ func (s *Service) dispatchThreadTurnNow(
 		}
 	}
 
+	if linkedMatter != nil && linkedMatter.ReadOnlyLocked {
+		in.ReadOnly = true
+	}
+	manualHarnessOverride := in.HarnessInstanceID != "" && in.HarnessInstanceID != "mock"
+	manualModelOverride := strings.TrimSpace(in.Model)
+	manualEffortOverride := strings.TrimSpace(in.ReasoningEffort)
+	candidateDefaultWorkdir := ""
+	candidateDefaultNodeID := ""
 	if agentCtx != nil {
 		p := agentCtx.Profile
-		if in.HarnessInstanceID == "" || in.HarnessInstanceID == "mock" {
-			if p.DefaultHarness != "" {
-				in.HarnessInstanceID = p.DefaultHarness
-			}
+		if !manualHarnessOverride && strings.TrimSpace(in.CapabilityID) == "" && len(in.PreferTags) == 0 && p.DefaultHarness != "" {
+			in.HarnessInstanceID = p.DefaultHarness
 		}
 		if in.Model == "" && p.DefaultModel != "" {
 			in.Model = p.DefaultModel
@@ -576,26 +585,16 @@ func (s *Service) dispatchThreadTurnNow(
 		if in.ReasoningEffort == "" && p.DefaultEffort != "" && !domain.ModelHasEffortSuffix(in.Model) {
 			in.ReasoningEffort = p.DefaultEffort
 		}
-		if in.PreferredNodeID == "" && p.DefaultNodeID != "" {
-			in.PreferredNodeID = p.DefaultNodeID
-		}
 		if len(in.Selector.Requires) == 0 && len(in.Selector.Prefers) == 0 && (len(p.Selector.Requires) > 0 || len(p.Selector.Prefers) > 0) {
 			in.Selector = p.Selector
 		}
-		if !in.ReadOnly && (p.ReadOnlyDefault || p.Role == domain.AgentRoleRouter) {
+		if !in.ReadOnly && (p.ReadOnlyDefault || (p.Role == domain.AgentRoleRouter && linkedMatter == nil && thread.Kind != domain.ThreadKindMatter)) {
 			in.ReadOnly = true
 		}
 		if in.Workdir == "" && in.RepoDir == "" && len(in.RepoIDs) == 0 && len(thread.RepoIDs) == 0 && p.DefaultWorkdir != "" {
-			if in.ReadOnly {
-				in.Workdir = p.DefaultWorkdir
-			} else {
-				// Writable turns must execute inside an isolated worktree under the node's workspaces root.
-				in.RepoDir = p.DefaultWorkdir
-			}
+			candidateDefaultWorkdir = p.DefaultWorkdir
+			candidateDefaultNodeID = strings.TrimSpace(p.DefaultNodeID)
 		}
-	}
-	if in.HarnessInstanceID == "" {
-		in.HarnessInstanceID = "mock"
 	}
 
 	agentDefaultNodeID := ""
@@ -613,22 +612,75 @@ func (s *Service) dispatchThreadTurnNow(
 	if len(effectiveRepoIDs) == 0 {
 		effectiveRepoIDs = dedupNonEmpty(thread.RepoIDs)
 	}
-	schedRes, topoPlan, err := s.scheduleForThread(ctx, scope, thread, linkedMatter, topologyScheduleInput{
+	schedHarness := in.HarnessInstanceID
+	if !manualHarnessOverride && schedHarness == "mock" {
+		schedHarness = ""
+	}
+	schedRes, topoPlan, jointRes, err := s.scheduleForThread(ctx, scope, thread, linkedMatter, prompt, in.Attachments, topologyScheduleInput{
 		SpaceID:            thread.SpaceID,
 		ProjectID:          effectiveProjectID,
 		RepoIDs:            effectiveRepoIDs,
 		RepoAccessMode:     in.RepoAccessMode,
 		ReadOnly:           in.ReadOnly,
 		HasLegacyRepoDir:   in.RepoDir != "",
-		HarnessInstanceID:  in.HarnessInstanceID,
+		HarnessInstanceID:  schedHarness,
 		Selector:           in.Selector,
 		ExplicitNodeID:     in.ExplicitNodeID,
 		PreferredNodeID:    in.PreferredNodeID,
 		AgentDefaultNodeID: agentDefaultNodeID,
 		Now:                now,
-	})
+	}, JointScheduleIntent{
+		CapabilityID:     strings.TrimSpace(in.CapabilityID),
+		PreferTags:       domain.NormalizeCapabilityTags(in.PreferTags),
+		HarnessOverride:  strings.TrimSpace(schedHarness),
+		ModelOverride:    manualModelOverride,
+		EffortOverride:   manualEffortOverride,
+		NeedsAttachments: len(in.Attachments) > 0,
+		NeedsVision:      hasVisualAttachment(in.Attachments),
+	}, manualHarnessOverride)
 	if err != nil {
 		return domain.Turn{}, domain.Run{}, err
+	}
+	if jointRes != nil {
+		in.HarnessInstanceID = jointRes.ResolvedHarness
+		if manualModelOverride == "" && jointRes.ResolvedModel != "" {
+			in.Model = jointRes.ResolvedModel
+		}
+		if manualEffortOverride == "" && jointRes.ResolvedEffort != "" && !domain.ModelHasEffortSuffix(in.Model) {
+			in.ReasoningEffort = jointRes.ResolvedEffort
+		}
+		if payload, mErr := json.Marshal(jointRes); mErr == nil {
+			matterID := ""
+			if linkedMatter != nil {
+				matterID = linkedMatter.ID
+			}
+			if aErr := s.store.Events().AppendEvent(ctx, scope, domain.Event{
+				SpaceID:     thread.SpaceID,
+				Visibility:  domain.VisibilityPrivate,
+				Source:      "scheduler",
+				Identity:    domain.IdentitySystem,
+				Kind:        "decision.schedule.resolved",
+				ThreadID:    thread.ID,
+				MatterID:    matterID,
+				NodeID:      jointRes.ChosenNodeID,
+				TraceID:     obs.GetCorrelation(ctx).TraceID,
+				Summary:     fmt.Sprintf("Joint schedule selected %s (%s) on %s", jointRes.CapabilityID, jointRes.ResolvedHarness, jointRes.ChosenNodeID),
+				PayloadJSON: payload,
+				OccurredAt:  now,
+			}); aErr != nil {
+				obs.Logger(ctx).Warn("append turn joint schedule audit failed", "thread_id", thread.ID, "err", aErr)
+			}
+		}
+	} else if in.HarnessInstanceID == "" {
+		in.HarnessInstanceID = "mock"
+	}
+	// Never drag a profile's host-local DefaultWorkdir across a different scheduled Node.
+	if candidateDefaultWorkdir != "" && schedRes.Chosen != nil && (candidateDefaultNodeID == "" || strings.EqualFold(schedRes.Chosen.ID, candidateDefaultNodeID)) {
+		if in.ReadOnly {
+			in.Workdir = candidateDefaultWorkdir
+		} else {
+			in.RepoDir = candidateDefaultWorkdir
+		}
 	}
 	if len(in.Attachments) > 0 && schedRes.Chosen != nil && !nodeSupportsInputAttachments(*schedRes.Chosen) {
 		ver := strings.TrimSpace(schedRes.Chosen.NodeCommit)
@@ -1031,19 +1083,75 @@ func (s *Service) scheduleForThread(
 	scope domain.AuthScope,
 	thread domain.Thread,
 	linkedMatter *domain.Matter,
+	prompt string,
+	attachments []domain.InputAttachment,
 	topoIn topologyScheduleInput,
-) (ScheduleResult, topologySchedulePlan, error) {
+	intent JointScheduleIntent,
+	manualHarnessOverride bool,
+) (ScheduleResult, topologySchedulePlan, *JointScheduleResult, error) {
 	nodes, err := s.store.Nodes().ListNodes(ctx, scope)
 	if err != nil {
-		return ScheduleResult{}, topologySchedulePlan{}, fmt.Errorf("engine.send_turn.list_nodes: %w", err)
+		return ScheduleResult{}, topologySchedulePlan{}, nil, fmt.Errorf("engine.send_turn.list_nodes: %w", err)
 	}
 	health, err := s.store.Nodes().ListHarnessHealth(ctx, scope)
 	if err != nil {
-		return ScheduleResult{}, topologySchedulePlan{}, fmt.Errorf("engine.send_turn.list_health: %w", err)
+		return ScheduleResult{}, topologySchedulePlan{}, nil, fmt.Errorf("engine.send_turn.list_health: %w", err)
+	}
+	if strings.TrimSpace(topoIn.PreferredNodeID) == "" && strings.TrimSpace(topoIn.ExplicitNodeID) == "" && len(topoIn.RepoIDs) == 0 && strings.TrimSpace(prompt) != "" {
+		if mentioned := MatchUniqueOnlineNodeMention(prompt, nodes); mentioned != "" {
+			topoIn.PreferredNodeID = mentioned
+		}
 	}
 	topoPlan, topoErr := s.prepareTopologySchedule(ctx, scope, nodes, topoIn)
 	if topoErr != nil {
-		return ScheduleResult{}, topologySchedulePlan{}, topoErr
+		return ScheduleResult{}, topologySchedulePlan{}, nil, topoErr
+	}
+	if len(attachments) > 0 {
+		topoPlan.req.NeedsAttachments = true
+	}
+	explicitJoint := intent.CapabilityID != "" || len(intent.PreferTags) > 0
+	tryJoint := explicitJoint || (!manualHarnessOverride && topoIn.HarnessInstanceID == "")
+	if tryJoint {
+		profiles, pErr := s.store.Capabilities().ListCapabilityProfiles(ctx, scope)
+		if pErr != nil {
+			return ScheduleResult{}, topologySchedulePlan{}, nil, fmt.Errorf("engine.send_turn.list_capabilities: %w", pErr)
+		}
+		jRes, jErr := ScheduleJoint(nodes, health, profiles, topoPlan.req, intent)
+		if jErr == nil && jRes.ChosenNode != nil {
+			s.markCircuitHalfOpenIfExpired(ctx, scope, health, jRes.ChosenNode.ID, jRes.ResolvedHarness, topoIn.Now)
+			return ScheduleResult{Chosen: jRes.ChosenNode, ChosenID: jRes.ChosenNode.ID}, topoPlan, &jRes, nil
+		}
+		if explicitJoint || !hasOnlineMockNode(nodes) {
+			if auditPayload, mErr := json.Marshal(jRes); mErr == nil {
+				matterID := ""
+				if linkedMatter != nil {
+					matterID = linkedMatter.ID
+				}
+				if aErr := s.store.Events().AppendEvent(ctx, scope, domain.Event{
+					SpaceID:     thread.SpaceID,
+					Visibility:  domain.VisibilityPrivate,
+					Source:      "scheduler",
+					Identity:    domain.IdentitySystem,
+					Kind:        "decision.scheduler.rejected",
+					ThreadID:    thread.ID,
+					MatterID:    matterID,
+					TraceID:     obs.GetCorrelation(ctx).TraceID,
+					Summary:     "Joint scheduler found no eligible (node, capability): " + jErr.Error(),
+					PayloadJSON: auditPayload,
+					OccurredAt:  topoIn.Now,
+				}); aErr != nil {
+					obs.Logger(ctx).Warn("append turn joint scheduler rejection audit failed", "thread_id", thread.ID, "err", aErr)
+				}
+			}
+			if len(attachments) > 0 && hasAttachmentCapRejectionJoint(jRes.Decisions) {
+				return ScheduleResult{}, topoPlan, &jRes, fmt.Errorf("当前在线节点暂不支持附件能力（缺少 %s），请升级节点后重试: %w",
+					domain.NodeCapInputAttachments, domain.ErrNodeCapabilityUnsupported)
+			}
+			return ScheduleResult{}, topoPlan, &jRes, fmt.Errorf("engine.send_turn.schedule_joint: %w", jErr)
+		}
+	}
+	if topoPlan.req.HarnessInstanceID == "" {
+		topoPlan.req.HarnessInstanceID = "mock"
 	}
 	schedRes, schedErr := PickNode(nodes, health, topoPlan.req)
 	if schedErr != nil {
@@ -1069,10 +1177,46 @@ func (s *Service) scheduleForThread(
 				obs.Logger(ctx).Warn("failed to append turn scheduler rejection audit", "err", aErr)
 			}
 		}
-		return schedRes, topoPlan, fmt.Errorf("engine.send_turn.pick_node: %w", schedErr)
+		if len(attachments) > 0 && hasAttachmentCapRejectionNode(schedRes.Decisions) {
+			return schedRes, topoPlan, nil, fmt.Errorf("当前在线节点暂不支持附件能力（缺少 %s），请升级节点后重试: %w",
+				domain.NodeCapInputAttachments, domain.ErrNodeCapabilityUnsupported)
+		}
+		return schedRes, topoPlan, nil, fmt.Errorf("engine.send_turn.pick_node: %w", schedErr)
 	}
-	s.markCircuitHalfOpenIfExpired(ctx, scope, health, schedRes.Chosen.ID, topoIn.HarnessInstanceID, topoIn.Now)
-	return schedRes, topoPlan, nil
+	s.markCircuitHalfOpenIfExpired(ctx, scope, health, schedRes.Chosen.ID, topoPlan.req.HarnessInstanceID, topoIn.Now)
+	return schedRes, topoPlan, nil, nil
+}
+
+func hasAttachmentCapRejectionJoint(decisions []JointCandidateDecision) bool {
+	want := "missing_capability:" + domain.NodeCapInputAttachments
+	for _, d := range decisions {
+		if !d.Eligible && d.Reason == want {
+			return true
+		}
+	}
+	return false
+}
+
+func hasAttachmentCapRejectionNode(decisions []CandidateDecision) bool {
+	want := "missing_capability:" + domain.NodeCapInputAttachments
+	for _, d := range decisions {
+		if !d.Eligible && d.Reason == want {
+			return true
+		}
+	}
+	return false
+}
+
+func hasOnlineMockNode(nodes []domain.Node) bool {
+	for _, n := range nodes {
+		if !domain.CanScheduleOnNode(n.State) {
+			continue
+		}
+		if len(n.HarnessInstances) == 0 || slices.Contains(n.HarnessInstances, "mock") {
+			return true
+		}
+	}
+	return false
 }
 
 // BuildTurnColdStartPrompt deterministically injects an optional linked Matter ContextPack plus
@@ -1619,36 +1763,18 @@ func (s *Service) PromoteThreadToMatter(ctx context.Context, scope domain.AuthSc
 	if intent == "" {
 		intent = title
 	}
-	delegateWorkerID := strings.TrimSpace(in.WorkerAgentID)
-	delegateWorkerName := ""
-	explicitNoDelegate := false
-	if delegateWorkerID == "" && src.AgentID != "" {
-		if srcAgent, aErr := s.resolveThreadAgent(ctx, scope, src.AgentID); aErr == nil && srcAgent != nil {
-			if srcAgent.Profile.DelegateWorkerID != "" {
-				delegateWorkerID = strings.TrimSpace(srcAgent.Profile.DelegateWorkerID)
-			} else if srcAgent.Profile.Role == domain.AgentRoleRouter {
-				// Respect explicit "no auto-delegate" on a configured router profile unless overridden.
-				explicitNoDelegate = true
-			}
+	// Preserve origin context identity by default instead of hopping onto a fixed static worker.
+	// Explicit WorkerAgentID remains only until C3 removes AgentProfile completely.
+	targetAgentID := src.AgentID
+	if explicit := strings.TrimSpace(in.WorkerAgentID); explicit != "" {
+		if workerCtx, wErr := s.resolveThreadAgent(ctx, scope, explicit); wErr == nil && workerCtx != nil {
+			targetAgentID = workerCtx.Profile.ID
 		}
 	}
-	if delegateWorkerID == "" && in.AutoDispatch && !explicitNoDelegate {
-		// Fallback for legacy threads without an AgentProfile: pick the first enabled worker in scope.
-		if profiles, pErr := s.store.Agents().ListAgentProfiles(ctx, scope, ""); pErr == nil {
-			for _, p := range profiles {
-				if p.Enabled && p.Role == domain.AgentRoleWorker && (p.SpaceID == src.SpaceID || p.SpaceID == domain.SharedSpaceID) {
-					delegateWorkerID = p.ID
-					break
-				}
-			}
-		}
-	}
-	if delegateWorkerID != "" {
-		if workerCtx, wErr := s.resolveThreadAgent(ctx, scope, delegateWorkerID); wErr == nil && workerCtx != nil {
-			delegateWorkerID = workerCtx.Profile.ID
-			delegateWorkerName = workerCtx.Profile.Name
-		} else {
-			delegateWorkerID = ""
+	var srcAgentCtx *AgentProfileWithDocs
+	if src.AgentID != "" {
+		if aCtx, aErr := s.resolveThreadAgent(ctx, scope, src.AgentID); aErr == nil && aCtx != nil {
+			srcAgentCtx = aCtx
 		}
 	}
 
@@ -1668,8 +1794,8 @@ func (s *Service) PromoteThreadToMatter(ctx context.Context, scope domain.AuthSc
 			obs.Logger(ctx).Warn("promote thread: failed to snapshot origin turns", "thread_id", src.ID, "err", lErr)
 		}
 		statusLine := ""
-		if delegateWorkerName != "" {
-			statusLine = "已派工给 " + delegateWorkerName
+		if in.AutoDispatch {
+			statusLine = "正在后台调度执行…"
 		}
 		targetThread = domain.Thread{
 			ID:            domain.NewID(),
@@ -1681,7 +1807,7 @@ func (s *Service) PromoteThreadToMatter(ctx context.Context, scope domain.AuthSc
 			Title:         title,
 			TitleLocked:   true,
 			StatusLine:    statusLine,
-			AgentID:       delegateWorkerID,
+			AgentID:       targetAgentID,
 			SourceChannel: originSourceChannel,
 			SourceActor:   originSourceActor,
 			CreatedAt:     now,
@@ -1692,8 +1818,8 @@ func (s *Service) PromoteThreadToMatter(ctx context.Context, scope domain.AuthSc
 		targetThread.State = domain.ThreadStateOpen
 		targetThread.Title = title
 		targetThread.TitleLocked = true
-		if delegateWorkerID != "" && targetThread.AgentID == "" {
-			targetThread.AgentID = delegateWorkerID
+		if targetAgentID != "" && targetThread.AgentID == "" {
+			targetThread.AgentID = targetAgentID
 		}
 		targetThread.UpdatedAt = now
 	}
@@ -1706,6 +1832,19 @@ func (s *Service) PromoteThreadToMatter(ctx context.Context, scope domain.AuthSc
 	if err := s.checkDelegationDepth(ctx, scope, src.SpaceID, parentMatterID); err != nil {
 		return domain.Matter{}, domain.Thread{}, err
 	}
+	attenIn := attenuationInput{
+		ParentMatterID:   parentMatterID,
+		CallerVisibility: in.CallerVisibility,
+		CallerReadOnly:   in.ReadOnly,
+		CallerRestricted: in.CallerToolsRestricted,
+		CallerTools:      in.CallerAllowedTools,
+	}
+	if srcAgentCtx != nil {
+		attenIn.OriginReadOnly = srcAgentCtx.Profile.ReadOnlyDefault
+		attenIn.OriginRestricted = srcAgentCtx.Profile.AllowedToolsRestricted || len(srcAgentCtx.Profile.AllowedTools) > 0
+		attenIn.OriginTools = srcAgentCtx.Profile.AllowedTools
+	}
+	atten := s.resolveMatterAttenuation(ctx, scope, attenIn)
 	projectID := strings.TrimSpace(in.ProjectID)
 	if projectID == "" {
 		projectID = src.ProjectID
@@ -1722,6 +1861,7 @@ func (s *Service) PromoteThreadToMatter(ctx context.Context, scope domain.AuthSc
 		SpaceID:        src.SpaceID,
 		ProjectID:      projectID,
 		ParentMatterID: parentMatterID,
+		RootMatterID:   atten.RootMatterID,
 		ThreadID:       targetThread.ID,
 		OriginThreadID: originThreadID,
 		OriginTurnID:   originTurnID,
@@ -1737,9 +1877,13 @@ func (s *Service) PromoteThreadToMatter(ctx context.Context, scope domain.AuthSc
 			Intent:     intent,
 			Background: background,
 		},
-		MaxBudgetUSD: in.MaxBudgetUSD,
-		CreatedAt:    now,
-		UpdatedAt:    now,
+		VisibilityCeiling:      atten.VisibilityCeiling,
+		ReadOnlyLocked:         atten.ReadOnlyLocked,
+		AllowedToolsRestricted: atten.AllowedToolsRestricted,
+		AllowedTools:           atten.AllowedTools,
+		MaxBudgetUSD:           in.MaxBudgetUSD,
+		CreatedAt:              now,
+		UpdatedAt:              now,
 	}
 	corr := obs.GetCorrelation(ctx)
 	err = s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
@@ -1771,7 +1915,7 @@ func (s *Service) PromoteThreadToMatter(ctx context.Context, scope domain.AuthSc
 	if err != nil {
 		return domain.Matter{}, domain.Thread{}, fmt.Errorf("engine.promote_thread(%s): %w", threadID, err)
 	}
-	if in.AutoDispatch && delegateWorkerID != "" {
+	if in.AutoDispatch {
 		if _, dErr := s.SendThreadTurn(ctx, scope, targetThread.ID, SendThreadTurnInput{
 			Prompt:          intent,
 			CapabilityID:    strings.TrimSpace(in.CapabilityID),
@@ -1780,15 +1924,14 @@ func (s *Service) PromoteThreadToMatter(ctx context.Context, scope domain.AuthSc
 			RepoIDs:         repoIDs,
 			PreferredNodeID: strings.TrimSpace(in.PreferredNodeID),
 			Selector:        in.Selector,
-			ReadOnly:        in.ReadOnly,
+			ReadOnly:        in.ReadOnly || atten.ReadOnlyLocked,
 			SourceChannel:   originSourceChannel,
 			SourceActor:     originSourceActor,
 			Origin:          "delegation",
 		}); dErr != nil {
-			obs.Logger(ctx).Warn("promote thread: auto-dispatch to delegated worker failed",
+			obs.Logger(ctx).Warn("promote thread: auto-dispatch failed",
 				"matter_id", m.ID,
 				"thread_id", targetThread.ID,
-				"worker_agent_id", delegateWorkerID,
 				"err", dErr,
 			)
 		} else if refreshed, gErr := s.store.Matters().GetMatter(ctx, scope, m.ID); gErr == nil {

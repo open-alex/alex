@@ -312,21 +312,25 @@ func (s *Service) SetBrainStore(brain domain.BrainStore) {
 
 // CreateMatterInput holds user parameters to open a Matter.
 type CreateMatterInput struct {
-	SpaceID        string
-	ProjectID      string
-	ParentMatterID string
-	OriginThreadID string
-	AgentID        string
-	RepoIDs        []string
-	Title          string
-	TitleUnlocked  bool
-	Kind           domain.MatterKind
-	Mode           domain.MatterMode
-	Intent         string
-	SourceChannel  string
-	SourceActor    string
-	SourceRef      string
-	MaxBudgetUSD   float64
+	SpaceID               string
+	ProjectID             string
+	ParentMatterID        string
+	OriginThreadID        string
+	AgentID               string
+	RepoIDs               []string
+	Title                 string
+	TitleUnlocked         bool
+	Kind                  domain.MatterKind
+	Mode                  domain.MatterMode
+	Intent                string
+	SourceChannel         string
+	SourceActor           string
+	SourceRef             string
+	ReadOnly              bool
+	CallerVisibility      domain.Visibility
+	CallerToolsRestricted bool
+	CallerAllowedTools    []string
+	MaxBudgetUSD          float64
 }
 
 // CreateMatter persists a new Matter and appends its intake Event in one transaction.
@@ -350,6 +354,21 @@ func (s *Service) CreateMatter(ctx context.Context, scope domain.AuthScope, in C
 	if err := s.checkDelegationDepth(ctx, scope, in.SpaceID, parentMatterID); err != nil {
 		return domain.Matter{}, err
 	}
+	attenIn := attenuationInput{
+		ParentMatterID:   parentMatterID,
+		CallerVisibility: in.CallerVisibility,
+		CallerReadOnly:   in.ReadOnly,
+		CallerRestricted: in.CallerToolsRestricted,
+		CallerTools:      in.CallerAllowedTools,
+	}
+	if strings.TrimSpace(in.AgentID) != "" {
+		if aCtx, aErr := s.resolveThreadAgent(ctx, scope, in.AgentID); aErr == nil && aCtx != nil {
+			attenIn.OriginReadOnly = aCtx.Profile.ReadOnlyDefault
+			attenIn.OriginRestricted = aCtx.Profile.AllowedToolsRestricted || len(aCtx.Profile.AllowedTools) > 0
+			attenIn.OriginTools = aCtx.Profile.AllowedTools
+		}
+	}
+	atten := s.resolveMatterAttenuation(ctx, scope, attenIn)
 	now := s.now()
 	thread := domain.Thread{
 		ID:            domain.NewID(),
@@ -374,6 +393,7 @@ func (s *Service) CreateMatter(ctx context.Context, scope domain.AuthScope, in C
 		SpaceID:        in.SpaceID,
 		ProjectID:      strings.TrimSpace(in.ProjectID),
 		ParentMatterID: parentMatterID,
+		RootMatterID:   atten.RootMatterID,
 		ThreadID:       thread.ID,
 		OriginThreadID: strings.TrimSpace(in.OriginThreadID),
 		OwnerUserID:    scope.UserID,
@@ -388,9 +408,13 @@ func (s *Service) CreateMatter(ctx context.Context, scope domain.AuthScope, in C
 			Version: 1,
 			Intent:  in.Intent,
 		},
-		MaxBudgetUSD: in.MaxBudgetUSD,
-		CreatedAt:    now,
-		UpdatedAt:    now,
+		VisibilityCeiling:      atten.VisibilityCeiling,
+		ReadOnlyLocked:         atten.ReadOnlyLocked,
+		AllowedToolsRestricted: atten.AllowedToolsRestricted,
+		AllowedTools:           atten.AllowedTools,
+		MaxBudgetUSD:           in.MaxBudgetUSD,
+		CreatedAt:              now,
+		UpdatedAt:              now,
 	}
 	corr := obs.GetCorrelation(ctx)
 	err := s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {

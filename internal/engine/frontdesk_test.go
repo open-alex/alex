@@ -308,8 +308,8 @@ func TestFrontDesk_CustomRulesAndWorkerDelegation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("promote thread: %v", err)
 	}
-	if forkedTh.AgentID != "code-worker" {
-		t.Fatalf("expected forked matter thread agent_id=code-worker, got %q", forkedTh.AgentID)
+	if forkedTh.AgentID != "personal-alex" {
+		t.Fatalf("expected forked matter thread to preserve origin agent_id=personal-alex, got %q", forkedTh.AgentID)
 	}
 	forkedTurns, err := st.Threads().ListTurnsByThread(ctx, scope, forkedTh.ID, 10)
 	if err != nil || len(forkedTurns) == 0 {

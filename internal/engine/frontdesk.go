@@ -534,10 +534,7 @@ func (s *Service) PromoteOneShotTurnToStream(ctx context.Context, scope domain.A
 		return domain.Thread{}, err
 	}
 	now := s.now()
-	targetAgentID := s.resolveDelegatedWorkerID(ctx, scope, mainThread.AgentID, "")
-	if targetAgentID == "" {
-		targetAgentID = mainThread.AgentID
-	}
+	targetAgentID := mainThread.AgentID
 	created, err := s.CreateThread(ctx, scope, CreateThreadInput{
 		SpaceID:       mainThread.SpaceID,
 		Title:         deriveConciseTitle(turn.UserText),
@@ -874,10 +871,7 @@ func (s *Service) spawnMultiIntentStreams(
 	}
 
 	now := s.now()
-	targetAgentID := s.resolveDelegatedWorkerID(ctx, scope, mainThread.AgentID, "")
-	if targetAgentID == "" {
-		targetAgentID = mainThread.AgentID
-	}
+	targetAgentID := mainThread.AgentID
 	refs := make([]FrontDeskStreamRef, 0, len(subtasks))
 	spawnedIDs := make([]string, 0, len(subtasks))
 	for _, st := range subtasks {
@@ -936,10 +930,7 @@ func (s *Service) spawnSingleStream(
 ) (FrontDeskResult, error) {
 	_ = gen
 	now := s.now()
-	targetAgentID := s.resolveDelegatedWorkerID(ctx, scope, mainThread.AgentID, "")
-	if targetAgentID == "" {
-		targetAgentID = mainThread.AgentID
-	}
+	targetAgentID := mainThread.AgentID
 	createdID, createdTitle, err := s.createSpawnedStreamTarget(ctx, scope, mainThread, in, deriveConciseTitle(prompt), false, prompt, targetAgentID)
 	if err != nil {
 		return FrontDeskResult{}, err
@@ -1112,10 +1103,7 @@ func (s *Service) crystallizeFrontDeskTurns(
 ) (FrontDeskResult, error) {
 	_ = gen
 	now := s.now()
-	targetAgentID := s.resolveDelegatedWorkerID(ctx, scope, mainThread.AgentID, "")
-	if targetAgentID == "" {
-		targetAgentID = mainThread.AgentID
-	}
+	targetAgentID := mainThread.AgentID
 	created, err := s.CreateThread(ctx, scope, CreateThreadInput{
 		SpaceID:       mainThread.SpaceID,
 		Title:         deriveConciseTitle(prompt),

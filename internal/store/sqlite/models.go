@@ -156,28 +156,33 @@ type artifactRow struct {
 func (artifactRow) TableName() string { return "artifacts" }
 
 type matterRow struct {
-	ID              string  `gorm:"column:id;primaryKey"`
-	TenantID        string  `gorm:"column:tenant_id"`
-	SpaceID         string  `gorm:"column:space_id"`
-	ProjectID       string  `gorm:"column:project_id"`
-	ParentMatterID  string  `gorm:"column:parent_matter_id"`
-	ThreadID        string  `gorm:"column:thread_id"`
-	OriginThreadID  string  `gorm:"column:origin_thread_id"`
-	OriginTurnID    string  `gorm:"column:origin_turn_id"`
-	OwnerUserID     string  `gorm:"column:owner_user_id"`
-	Kind            string  `gorm:"column:kind"`
-	Mode            string  `gorm:"column:mode"`
-	State           string  `gorm:"column:state"`
-	Title           string  `gorm:"column:title"`
-	SourceChannel   string  `gorm:"column:source_channel"`
-	SourceActor     string  `gorm:"column:source_actor"`
-	SourceRef       string  `gorm:"column:source_ref"`
-	DedupKey        string  `gorm:"column:dedup_key"`
-	ContextPackJSON string  `gorm:"column:context_pack_json"`
-	MaxBudgetUSD    float64 `gorm:"column:max_budget_usd"`
-	SpentUSD        float64 `gorm:"column:spent_usd"`
-	CreatedAt       int64   `gorm:"column:created_at"`
-	UpdatedAt       int64   `gorm:"column:updated_at"`
+	ID                     string  `gorm:"column:id;primaryKey"`
+	TenantID               string  `gorm:"column:tenant_id"`
+	SpaceID                string  `gorm:"column:space_id"`
+	ProjectID              string  `gorm:"column:project_id"`
+	ParentMatterID         string  `gorm:"column:parent_matter_id"`
+	RootMatterID           string  `gorm:"column:root_matter_id"`
+	ThreadID               string  `gorm:"column:thread_id"`
+	OriginThreadID         string  `gorm:"column:origin_thread_id"`
+	OriginTurnID           string  `gorm:"column:origin_turn_id"`
+	OwnerUserID            string  `gorm:"column:owner_user_id"`
+	Kind                   string  `gorm:"column:kind"`
+	Mode                   string  `gorm:"column:mode"`
+	State                  string  `gorm:"column:state"`
+	Title                  string  `gorm:"column:title"`
+	SourceChannel          string  `gorm:"column:source_channel"`
+	SourceActor            string  `gorm:"column:source_actor"`
+	SourceRef              string  `gorm:"column:source_ref"`
+	DedupKey               string  `gorm:"column:dedup_key"`
+	ContextPackJSON        string  `gorm:"column:context_pack_json"`
+	VisibilityCeiling      string  `gorm:"column:visibility_ceiling"`
+	ReadOnlyLocked         bool    `gorm:"column:readonly_locked"`
+	AllowedToolsRestricted bool    `gorm:"column:allowed_tools_restricted"`
+	AllowedToolsJSON       string  `gorm:"column:allowed_tools_json"`
+	MaxBudgetUSD           float64 `gorm:"column:max_budget_usd"`
+	SpentUSD               float64 `gorm:"column:spent_usd"`
+	CreatedAt              int64   `gorm:"column:created_at"`
+	UpdatedAt              int64   `gorm:"column:updated_at"`
 }
 
 func (matterRow) TableName() string { return "matters" }

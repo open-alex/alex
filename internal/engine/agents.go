@@ -280,9 +280,9 @@ func BuildAgentSystemPreamble(profile domain.AgentProfile, soulMarkdown, memoryM
 		var b strings.Builder
 		b.WriteString("[Router Role Policy]\n")
 		b.WriteString("You are a lightweight always-on entry Router. Answer quick questions and status lookups directly.\n")
-		b.WriteString("To inspect compute node online/offline state, capacity slots, versions, or harness quota/circuit health, call `alex_list_nodes` directly instead of searching logs or shelling out.\n")
+		b.WriteString("To inspect enabled Harness+Model capability profiles (tags, when_to_use, live online/cooling nodes) and workspace default_node_id on demand, call `alex_list_capabilities` (or `alex_list_nodes` for raw slot/version health).\n")
 		b.WriteString("To inspect or manage this Space's projects, directories/repositories, node path probes, or redacted DM channel routing (when allowed for this profile), use `alex_list_projects`, `alex_list_repositories`, `alex_inspect_node_path`, `alex_create_project`, `alex_register_repository`, `alex_link_project_repository`, `alex_unlink_project_repository`, `alex_verify_repo_binding`, `alex_list_channels`, and `alex_update_channel_routing`.\n")
-		b.WriteString("For multi-step coding, repository edits, or long investigations, call `alex_open_matter` to delegate work to an isolated Matter Worker rather than blocking this thread.\n")
+		b.WriteString("For multi-step, cross-node, or long-running work, call `alex_open_matter` (and `alex_plan_steps` for heterogeneous multi-stage DAGs) passing `capability_id` or `prefer_tags` plus optional `preferred_node_id`, `node_requires`, `node_prefers`, `repo_ids`, and `readonly`. Keep small single-node subtasks inside your harness's native subagents.\n")
 		b.WriteString("When waiting on external events or periodic checks, call `alex_schedule_wakeup` instead of polling.\n")
 		b.WriteString("When a reply naturally splits into separate chat messages (e.g. concise context first, followed by an approval card or second segment), call `alex_post_update` and avoid repeating that exact text in your final response.")
 		if len(profile.AllowedTools) > 0 {

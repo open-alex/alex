@@ -101,23 +101,26 @@ func runContextFromContext(ctx context.Context) RunContext {
 
 // OpenMatterInput describes a deterministic Matter created or forked by an Agent via alex_open_matter.
 type OpenMatterInput struct {
-	ThreadID        string
-	OriginTurnID    string
-	ParentMatterID  string
-	SpaceID         string
-	ProjectID       string
-	RepoIDs         []string
-	CapabilityID    string
-	PreferTags      []string
-	PreferredNodeID string
-	NodeRequires    map[string]string
-	NodePrefers     map[string]string
-	ReadOnly        bool
-	Title           string
-	Intent          string
-	Kind            domain.MatterKind
-	Mode            domain.MatterMode
-	MaxBudgetUSD    float64
+	ThreadID              string
+	OriginTurnID          string
+	ParentMatterID        string
+	SpaceID               string
+	ProjectID             string
+	RepoIDs               []string
+	CapabilityID          string
+	PreferTags            []string
+	PreferredNodeID       string
+	NodeRequires          map[string]string
+	NodePrefers           map[string]string
+	ReadOnly              bool
+	CallerVisibility      domain.Visibility
+	CallerToolsRestricted bool
+	CallerAllowedTools    []string
+	Title                 string
+	Intent                string
+	Kind                  domain.MatterKind
+	Mode                  domain.MatterMode
+	MaxBudgetUSD          float64
 }
 
 // ArtifactPutRequest describes a Hub-mediated cross-node transfer artifact stored via MCP.
@@ -1346,23 +1349,26 @@ func (g *Gateway) toolOpenMatter(ctx context.Context, _ *sdkmcp.CallToolRequest,
 		spaceID = rc.SpaceID
 	}
 	matter, thread, err := g.deps.MatterOpener.OpenAgentMatter(ctx, auth.scope, OpenMatterInput{
-		ThreadID:        threadID,
-		OriginTurnID:    originTurnID,
-		ParentMatterID:  rc.MatterID,
-		SpaceID:         spaceID,
-		ProjectID:       strings.TrimSpace(in.ProjectID),
-		RepoIDs:         in.RepoIDs,
-		CapabilityID:    strings.TrimSpace(in.CapabilityID),
-		PreferTags:      in.PreferTags,
-		PreferredNodeID: strings.TrimSpace(in.PreferredNodeID),
-		NodeRequires:    maps.Clone(in.NodeRequires),
-		NodePrefers:     maps.Clone(in.NodePrefers),
-		ReadOnly:        in.ReadOnly || rc.ReadOnly,
-		Title:           title,
-		Intent:          strings.TrimSpace(in.Intent),
-		Kind:            domain.MatterKind(strings.TrimSpace(in.Kind)),
-		Mode:            domain.MatterMode(strings.TrimSpace(in.Mode)),
-		MaxBudgetUSD:    in.MaxBudgetUSD,
+		ThreadID:              threadID,
+		OriginTurnID:          originTurnID,
+		ParentMatterID:        rc.MatterID,
+		SpaceID:               spaceID,
+		ProjectID:             strings.TrimSpace(in.ProjectID),
+		RepoIDs:               in.RepoIDs,
+		CapabilityID:          strings.TrimSpace(in.CapabilityID),
+		PreferTags:            in.PreferTags,
+		PreferredNodeID:       strings.TrimSpace(in.PreferredNodeID),
+		NodeRequires:          maps.Clone(in.NodeRequires),
+		NodePrefers:           maps.Clone(in.NodePrefers),
+		ReadOnly:              in.ReadOnly || rc.ReadOnly,
+		CallerVisibility:      auth.vis,
+		CallerToolsRestricted: rc.AllowedToolsRestricted,
+		CallerAllowedTools:    slices.Clone(rc.AllowedTools),
+		Title:                 title,
+		Intent:                strings.TrimSpace(in.Intent),
+		Kind:                  domain.MatterKind(strings.TrimSpace(in.Kind)),
+		Mode:                  domain.MatterMode(strings.TrimSpace(in.Mode)),
+		MaxBudgetUSD:          in.MaxBudgetUSD,
 	})
 	if err != nil {
 		g.recordToolMetric("alex_open_matter", auth.vis, "error", start)

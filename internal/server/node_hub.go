@@ -1319,6 +1319,17 @@ func (h *NodeHub) HandleStartRunOutbox(ctx context.Context, task domain.OutboxTa
 				allowedTools = append([]string(nil), profile.AllowedTools...)
 			}
 		}
+		if payload.MatterID != "" {
+			m, mErr := h.store.Matters().GetMatter(ctx, scope, payload.MatterID)
+			if mErr != nil {
+				return fmt.Errorf("node_hub.start_run.get_matter_ceiling(%s): %w", payload.MatterID, mErr)
+			}
+			vis = domain.StricterVisibility(vis, m.VisibilityCeiling)
+			allowedToolsRestricted, allowedTools = domain.AttenuateAllowedTools(
+				allowedToolsRestricted, allowedTools,
+				m.AllowedToolsRestricted, m.AllowedTools,
+			)
+		}
 		issued, tokErr := h.auth.CreateRunAccessToken(ctx, scope, domain.RunMCPCapability{
 			RunID:                  payload.RunID,
 			ThreadID:               payload.ThreadID,

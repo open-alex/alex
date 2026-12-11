@@ -284,6 +284,9 @@ func expandCapabilityCandidates(profiles []domain.CapabilityProfile, baseHarness
 	wantTags := domain.NormalizeCapabilityTags(intent.PreferTags)
 	if len(enabled) == 0 {
 		h := strings.TrimSpace(baseHarness)
+		if h == "" {
+			return nil
+		}
 		return []rankedCandidateProfile{{
 			profile: domain.CapabilityProfile{
 				ID:                "_override:" + h,

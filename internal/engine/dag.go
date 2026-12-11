@@ -472,6 +472,8 @@ func (s *Service) dispatchExistingStep(ctx context.Context, scope domain.AuthSco
 	if preferredNodeID == "" && upstream.CheckpointNodeID != "" {
 		preferredNodeID = upstream.CheckpointNodeID
 	}
+	effectiveReadOnly := step.ReadOnly || matter.ReadOnlyLocked
+	step.ReadOnly = effectiveReadOnly
 	topoPlan, topoErr := s.prepareTopologySchedule(ctx, scope, nodes, topologyScheduleInput{
 		SpaceID:           matter.SpaceID,
 		ProjectID:         matter.ProjectID,
@@ -518,6 +520,23 @@ func (s *Service) dispatchExistingStep(ctx context.Context, scope domain.AuthSco
 			}
 			if jRes.ResolvedEffort != "" {
 				resolvedEffort = jRes.ResolvedEffort
+			}
+			if aErr := s.store.Events().AppendEvent(ctx, scope, domain.Event{
+				SpaceID:     matter.SpaceID,
+				Visibility:  domain.VisibilityPrivate,
+				Source:      "scheduler",
+				Identity:    domain.IdentitySystem,
+				Kind:        "decision.schedule.resolved",
+				ThreadID:    matter.ThreadID,
+				MatterID:    matter.ID,
+				StepID:      step.ID,
+				NodeID:      jRes.ChosenNodeID,
+				TraceID:     obs.GetCorrelation(ctx).TraceID,
+				Summary:     fmt.Sprintf("DAG step %s scheduled on %s with %s (%s)", step.Name, jRes.ChosenNodeID, jRes.CapabilityID, jRes.ResolvedHarness),
+				PayloadJSON: auditPayload,
+				OccurredAt:  now,
+			}); aErr != nil {
+				obs.Logger(ctx).Warn("append DAG joint schedule audit failed", "step_id", step.ID, "err", aErr)
 			}
 		}
 	} else {

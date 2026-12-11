@@ -329,7 +329,7 @@ func TestPromoteThreadWorkerFallbackDoesNotCrossToDefaultSpace(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PromoteThreadToMatter with shared worker: %v", err)
 	}
-	if promotedThread2.AgentID != "shared-worker" {
-		t.Fatalf("expected homelab fallback to pick shared-worker, got %q", promotedThread2.AgentID)
+	if promotedThread2.AgentID != "" {
+		t.Fatalf("expected promoted thread to preserve origin identity without blind worker fallback, got %q", promotedThread2.AgentID)
 	}
 }

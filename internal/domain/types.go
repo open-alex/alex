@@ -183,28 +183,33 @@ type ContextPack struct {
 
 // Matter is the unified human-facing work unit (from a lightweight todo to multi-stage delivery).
 type Matter struct {
-	ID             string
-	TenantID       string
-	SpaceID        string
-	ProjectID      string
-	ParentMatterID string
-	ThreadID       string
-	OriginThreadID string
-	OriginTurnID   string
-	OwnerUserID    string
-	Kind           MatterKind
-	Mode           MatterMode
-	State          MatterState
-	Title          string
-	SourceChannel  string
-	SourceActor    string
-	SourceRef      string
-	DedupKey       string
-	ContextPack    ContextPack
-	MaxBudgetUSD   float64
-	SpentUSD       float64
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
+	ID                     string
+	TenantID               string
+	SpaceID                string
+	ProjectID              string
+	ParentMatterID         string
+	RootMatterID           string
+	ThreadID               string
+	OriginThreadID         string
+	OriginTurnID           string
+	OwnerUserID            string
+	Kind                   MatterKind
+	Mode                   MatterMode
+	State                  MatterState
+	Title                  string
+	SourceChannel          string
+	SourceActor            string
+	SourceRef              string
+	DedupKey               string
+	ContextPack            ContextPack
+	VisibilityCeiling      Visibility
+	ReadOnlyLocked         bool
+	AllowedToolsRestricted bool
+	AllowedTools           []string
+	MaxBudgetUSD           float64
+	SpentUSD               float64
+	CreatedAt              time.Time
+	UpdatedAt              time.Time
 }
 
 // NodeSelector expresses K8s-lite hard label requirements and soft scheduling preferences.
