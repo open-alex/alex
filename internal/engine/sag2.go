@@ -166,7 +166,11 @@ func (s *Service) IndexBrainDoc(ctx context.Context, scope domain.AuthScope, doc
 		return nil
 	}
 	chunks := ChunkBrainMarkdown(scope.TenantID, doc)
-	return idx.UpsertDocChunks(ctx, scope, doc.Path, chunks)
+	if err := idx.UpsertDocChunks(ctx, scope, doc.Path, chunks); err != nil {
+		return err
+	}
+	node, edges := ExtractBrainDocGraph(scope.TenantID, doc)
+	return idx.UpsertDocGraph(ctx, scope, doc.Path, node, edges)
 }
 
 // RebuildSAG2Index atomically snapshots brain/ Markdown files and replaces the tenant's derived
@@ -186,15 +190,25 @@ func (s *Service) RebuildSAG2Index(ctx context.Context, scope domain.AuthScope) 
 		return domain.SAG2Status{}, fmt.Errorf("sag2.rebuild.list_docs: %w", err)
 	}
 	allChunks := make([]domain.SAG2Chunk, 0, len(docs)*2)
+	allNodes := make([]domain.SAG2GraphNode, 0, len(docs))
+	allEdges := make([]domain.SAG2GraphEdge, 0, len(docs)*2)
 	for _, doc := range docs {
 		if isSAG2ExcludedPath(doc.Path) {
 			continue
 		}
 		allChunks = append(allChunks, ChunkBrainMarkdown(scope.TenantID, doc)...)
+		if node, edges := ExtractBrainDocGraph(scope.TenantID, doc); node != nil {
+			allNodes = append(allNodes, *node)
+			allEdges = append(allEdges, edges...)
+		}
 	}
 	if err := idx.ReplaceTenantChunks(ctx, scope, allChunks); err != nil {
 		s.sag2WriteMu.Unlock()
 		return domain.SAG2Status{}, fmt.Errorf("sag2.rebuild.replace: %w", err)
+	}
+	if err := idx.ReplaceTenantGraph(ctx, scope, allNodes, allEdges); err != nil {
+		s.sag2WriteMu.Unlock()
+		return domain.SAG2Status{}, fmt.Errorf("sag2.rebuild.replace_graph: %w", err)
 	}
 	s.sag2WriteMu.Unlock()
 	return s.GetSAG2Status(ctx, scope)
@@ -368,33 +382,44 @@ func (s *Service) SearchSAG2(ctx context.Context, scope domain.AuthScope, spaceI
 
 	sortSAG2Hits(candidates)
 
-	// --- Hop 2 (hard cap <= 2 hops): extract salient unvisited terms from top Hop-1 evidence ---
+	// --- Hop 2 (hard cap <= 2 hops): prefer true graph neighbor expansion, supplemented by salient term expansion ---
 	if len(candidates) > 0 {
-		hop2Terms := extractHop2QueryTerms(cleanQuery, candidates[:min(len(candidates), 3)])
-		if hop2Terms != "" {
-			if hop2Raw, hErr := idx.SearchBM25(ctx, scope, spaceID, hop2Terms, vis, sag2Hop2TopK); hErr == nil {
-				var hop2Hits []domain.SAG2Hit
-				for _, c := range hop2Raw {
-					if _, exists := seenIDs[c.ChunkID]; exists {
-						continue
-					}
-					seenIDs[c.ChunkID] = struct{}{}
-					hop2Hits = append(hop2Hits, chunkToHit(c, 2))
-				}
-				if len(hop2Hits) > 0 {
-					res.Hops = 2
-					if jevAllowed && scorer != nil {
-						if scored2, ok := s.scoreWithJev(ctx, scorer, cleanQuery, hop2Hits, hop2Raw); ok {
-							usedJev = true
-							hop2Hits = scored2
-						} else {
-							degradedNotes = append(degradedNotes, "jev hop2 failed")
+		seedHits := candidates[:min(len(candidates), 3)]
+		var (
+			hop2Hits []domain.SAG2Hit
+			hop2Raw  []domain.SAG2Chunk
+		)
+		graphHits, graphRaw := s.expandSAG2GraphHop2(ctx, idx, scope, spaceID, vis, seedHits, seenIDs, sag2Hop2TopK)
+		hop2Hits = append(hop2Hits, graphHits...)
+		hop2Raw = append(hop2Raw, graphRaw...)
+
+		if rem := sag2Hop2TopK - len(hop2Hits); rem > 0 {
+			hop2Terms := extractHop2QueryTerms(cleanQuery, seedHits)
+			if hop2Terms != "" {
+				if termRaw, hErr := idx.SearchBM25(ctx, scope, spaceID, hop2Terms, vis, rem); hErr == nil {
+					for _, c := range termRaw {
+						if _, exists := seenIDs[c.ChunkID]; exists {
+							continue
 						}
+						seenIDs[c.ChunkID] = struct{}{}
+						hop2Hits = append(hop2Hits, chunkToHit(c, 2))
+						hop2Raw = append(hop2Raw, c)
 					}
-					candidates = append(candidates, hop2Hits...)
-					sortSAG2Hits(candidates)
 				}
 			}
+		}
+		if len(hop2Hits) > 0 {
+			res.Hops = 2
+			if jevAllowed && scorer != nil {
+				if scored2, ok := s.scoreWithJev(ctx, scorer, cleanQuery, hop2Hits, hop2Raw); ok {
+					usedJev = true
+					hop2Hits = scored2
+				} else {
+					degradedNotes = append(degradedNotes, "jev hop2 failed")
+				}
+			}
+			candidates = append(candidates, hop2Hits...)
+			sortSAG2Hits(candidates)
 		}
 	}
 
@@ -569,7 +594,13 @@ func extractHop2QueryTerms(origQuery string, topHits []domain.SAG2Hit) string {
 // and extracts optional `aliases:` lines for higher synonym/entity recall.
 func ChunkBrainMarkdown(tenantID string, doc domain.BrainDoc) []domain.SAG2Chunk {
 	body := strings.ReplaceAll(doc.Body, "\r\n", "\n")
-	aliases := extractMarkdownAliases(body)
+	aliasParts := make([]string, 0, 1+len(doc.Aliases)+len(doc.Tags))
+	if bodyAliases := extractMarkdownAliases(body); bodyAliases != "" {
+		aliasParts = append(aliasParts, bodyAliases)
+	}
+	aliasParts = append(aliasParts, doc.Aliases...)
+	aliasParts = append(aliasParts, doc.Tags...)
+	aliases := strings.TrimSpace(strings.Join(aliasParts, " "))
 
 	type rawSection struct {
 		heading string

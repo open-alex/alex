@@ -386,6 +386,7 @@ func New(
 		Admin:          adminAdapter,
 		Brain:          brainStore,
 		Knowledge:      eng,
+		Graph:          eng,
 		Secrets:        secretStore,
 		Pinner:         eng,
 		Pitfalls:       eng,

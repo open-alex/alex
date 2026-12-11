@@ -610,3 +610,117 @@ func (h headerRT) RoundTrip(r *http.Request) (*http.Response, error) {
 	req.Header.Set(h.key, h.val)
 	return h.base.RoundTrip(req)
 }
+
+type stubProjectMetaProvider struct{}
+
+func (stubProjectMetaProvider) GetProjectMeta(_ context.Context, _ domain.AuthScope, spaceID, projectID, _ string, _ domain.Visibility) (mcp.ProjectMetaCatalog, error) {
+	return mcp.ProjectMetaCatalog{
+		SpaceID: spaceID,
+		Projects: []mcp.ProjectMetaProjectDTO{
+			{ProjectID: "p1", Slug: "alex", Name: "Alex", Status: "active"},
+		},
+	}, nil
+}
+
+type stubGraphQuerier struct{}
+
+func (stubGraphQuerier) QueryGraphNeighbors(_ context.Context, _ domain.AuthScope, q domain.SAG2GraphQuery) (domain.SAG2GraphSubgraph, error) {
+	return domain.SAG2GraphSubgraph{
+		RootID:  q.EntityID,
+		SpaceID: q.SpaceID,
+		Depth:   max(1, q.Depth),
+		Nodes: []domain.SAG2GraphNode{
+			{SpaceID: q.SpaceID, EntityID: q.EntityID, EntityType: "repository", Title: "Alex", Visibility: q.Visibility},
+		},
+		Edges: []domain.SAG2GraphEdge{
+			{SpaceID: q.SpaceID, SrcID: q.EntityID, RelType: "belongs_to", DstID: "project:alex", Source: "deterministic", Evidence: "project_repositories", Visibility: q.Visibility},
+		},
+	}, nil
+}
+
+func TestGatewayProjectMetaAndGraphNeighborsIsolation(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	gw := mcp.NewGateway(mcp.Deps{
+		ProjectMeta: stubProjectMetaProvider{},
+		Graph:       stubGraphQuerier{},
+		Metrics:     obs.NewMetrics(),
+	})
+	defer func() { _ = gw.Close() }()
+
+	scope := domain.DefaultAuthScope()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		vis := domain.Visibility(r.Header.Get("X-Vis"))
+		rc := mcp.RunContext{
+			SpaceID: r.Header.Get("X-Space"),
+		}
+		gw.ServeMCP(w, r.WithContext(mcp.WithRunContext(r.Context(), rc)), scope, vis)
+	}))
+	defer srv.Close()
+
+	// 1. Space-bound private caller succeeds within its bound space and is denied cross-space.
+	client := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "test-client", Version: "0.1.0"}, nil)
+	spaceTransport := &sdkmcp.StreamableClientTransport{
+		Endpoint: srv.URL,
+		HTTPClient: &http.Client{
+			Transport: headerRT{
+				base: headerRT{base: http.DefaultTransport, key: "X-Vis", val: string(domain.VisibilitySpace)},
+				key:  "X-Space",
+				val:  "default",
+			},
+		},
+	}
+	sess, err := client.Connect(ctx, spaceTransport, nil)
+	if err != nil {
+		t.Fatalf("connect space mcp: %v", err)
+	}
+	defer func() { _ = sess.Close() }()
+
+	metaRes, err := sess.CallTool(ctx, &sdkmcp.CallToolParams{
+		Name:      "alex_get_project_meta",
+		Arguments: map[string]any{},
+	})
+	if err != nil || metaRes.IsError || !strings.Contains(extractFirstText(metaRes), `"alex"`) {
+		t.Fatalf("expected alex_get_project_meta to succeed, err=%v res=%+v", err, metaRes)
+	}
+	if crossMeta, err := sess.CallTool(ctx, &sdkmcp.CallToolParams{
+		Name:      "alex_get_project_meta",
+		Arguments: map[string]any{"space_id": "work"},
+	}); err == nil && !crossMeta.IsError {
+		t.Fatalf("expected cross-space alex_get_project_meta denial, got %s", extractFirstText(crossMeta))
+	}
+
+	graphRes, err := sess.CallTool(ctx, &sdkmcp.CallToolParams{
+		Name:      "alex_graph_neighbors",
+		Arguments: map[string]any{"entity_id": "repo:alex", "depth": 2},
+	})
+	if err != nil || graphRes.IsError || !strings.Contains(extractFirstText(graphRes), `"project:alex"`) {
+		t.Fatalf("expected alex_graph_neighbors to succeed, err=%v res=%+v", err, graphRes)
+	}
+	if crossGraph, err := sess.CallTool(ctx, &sdkmcp.CallToolParams{
+		Name:      "alex_graph_neighbors",
+		Arguments: map[string]any{"space_id": "work", "entity_id": "repo:alex"},
+	}); err == nil && !crossGraph.IsError {
+		t.Fatalf("expected cross-space alex_graph_neighbors denial, got %s", extractFirstText(crossGraph))
+	}
+
+	// 2. external_safe caller MUST NOT see alex_get_project_meta at all.
+	extTransport := &sdkmcp.StreamableClientTransport{
+		Endpoint:   srv.URL,
+		HTTPClient: &http.Client{Transport: headerRT{base: http.DefaultTransport, key: "X-Vis", val: string(domain.VisibilityExternalSafe)}},
+	}
+	extSess, err := client.Connect(ctx, extTransport, nil)
+	if err != nil {
+		t.Fatalf("connect external mcp: %v", err)
+	}
+	defer func() { _ = extSess.Close() }()
+	listRes, err := extSess.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatalf("list external tools: %v", err)
+	}
+	for _, tl := range listRes.Tools {
+		if tl.Name == "alex_get_project_meta" {
+			t.Fatalf("alex_get_project_meta must be physically absent from external_safe MCP server")
+		}
+	}
+}

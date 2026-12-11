@@ -213,6 +213,11 @@ type KnowledgeSearcher interface {
 	SearchSAG2(ctx context.Context, scope domain.AuthScope, spaceID, query string, vis domain.Visibility, limit int) (domain.SAG2SearchResult, error)
 }
 
+// GraphQuerier is the narrow derived knowledge-graph port backing alex_graph_neighbors.
+type GraphQuerier interface {
+	QueryGraphNeighbors(ctx context.Context, scope domain.AuthScope, q domain.SAG2GraphQuery) (domain.SAG2GraphSubgraph, error)
+}
+
 // NodeInspector is the narrow read-only Hub port backing alex_list_nodes.
 type NodeInspector interface {
 	ListNodes(ctx context.Context, scope domain.AuthScope) ([]domain.Node, error)
@@ -314,6 +319,7 @@ type Deps struct {
 	Admin          HubAdminPort
 	Brain          domain.BrainStore
 	Knowledge      KnowledgeSearcher
+	Graph          GraphQuerier
 	Secrets        domain.SecretStore
 	Pinner         DirectivePinner
 	Pitfalls       PitfallRecorder
@@ -599,6 +605,13 @@ func (g *Gateway) buildServerLocked(externalOnly, restricted bool, allowedTools 
 		}, g.toolBrainRead)
 	}
 
+	if g.deps.Graph != nil && isAllowed("alex_graph_neighbors") {
+		sdkmcp.AddTool(srv, &sdkmcp.Tool{
+			Name:        "alex_graph_neighbors",
+			Description: "Query 1-2 hop typed neighbors (depends_on, calls, belongs_to, contains, documents, references) and provenance evidence in the Space knowledge graph.",
+		}, g.toolGraphNeighbors)
+	}
+
 	// 2. Private-only built-in tools (physically absent from external_safe server and disallowed profiles).
 	if !externalOnly {
 		if isAllowed("alex_brain_write") {
@@ -664,7 +677,7 @@ func (g *Gateway) buildServerLocked(externalOnly, restricted bool, allowedTools 
 			}, g.toolListCapabilities)
 		}
 
-		if g.deps.ProjectMeta != nil && (isAllowed("alex_get_project_meta") || isAllowed("alex_context_search")) {
+		if g.deps.ProjectMeta != nil && isAllowed("alex_get_project_meta") {
 			sdkmcp.AddTool(srv, &sdkmcp.Tool{
 				Name:        "alex_get_project_meta",
 				Description: "Fast read-only lookup of Space projects and profiled repositories (summary, tags, revision, last_fetched_at, direct relations) without shelling out to remote nodes.",
@@ -1851,6 +1864,48 @@ func (g *Gateway) toolGetProjectMeta(ctx context.Context, _ *sdkmcp.CallToolRequ
 	}
 	g.recordToolMetric("alex_get_project_meta", auth.vis, "ok", start)
 	return nil, catalog, nil
+}
+
+type graphNeighborsInput struct {
+	SpaceID   string   `json:"space_id,omitempty" jsonschema:"Optional target space (defaults to active Space)"`
+	EntityID  string   `json:"entity_id" jsonschema:"Canonical entity ID (e.g. repo:alex, project:platform, adr:adr-001, doc:slug)"`
+	RelTypes  []string `json:"rel_types,omitempty" jsonschema:"Optional relation type filter (e.g. depends_on, calls, belongs_to, references)"`
+	Direction string   `json:"direction,omitempty" jsonschema:"Traversal direction: in, out, or both (default both)"`
+	Depth     int      `json:"depth,omitempty" jsonschema:"Traversal hop depth: 1 (default) or 2"`
+}
+
+func (g *Gateway) toolGraphNeighbors(ctx context.Context, _ *sdkmcp.CallToolRequest, in graphNeighborsInput) (*sdkmcp.CallToolResult, domain.SAG2GraphSubgraph, error) {
+	auth := authFromContext(ctx)
+	rc := runContextFromContext(ctx)
+	start := time.Now()
+	if g.deps.Graph == nil {
+		g.recordToolMetric("alex_graph_neighbors", auth.vis, "error", start)
+		return nil, domain.SAG2GraphSubgraph{}, errors.New("knowledge graph unavailable")
+	}
+	if strings.TrimSpace(in.EntityID) == "" {
+		g.recordToolMetric("alex_graph_neighbors", auth.vis, "error", start)
+		return nil, domain.SAG2GraphSubgraph{}, fmt.Errorf("entity_id is required: %w", domain.ErrInvalidInput)
+	}
+	spaceID, err := enforceStrictSpace(rc, in.SpaceID)
+	if err != nil {
+		g.deps.Metrics.SecurityDenials.WithLabelValues("mcp_space_boundary").Inc()
+		g.recordToolMetric("alex_graph_neighbors", auth.vis, "denied", start)
+		return nil, domain.SAG2GraphSubgraph{}, err
+	}
+	sub, err := g.deps.Graph.QueryGraphNeighbors(ctx, auth.scope, domain.SAG2GraphQuery{
+		SpaceID:    spaceID,
+		EntityID:   in.EntityID,
+		RelTypes:   in.RelTypes,
+		Direction:  in.Direction,
+		Depth:      in.Depth,
+		Visibility: auth.vis,
+	})
+	if err != nil {
+		g.recordToolMetric("alex_graph_neighbors", auth.vis, "error", start)
+		return nil, domain.SAG2GraphSubgraph{}, err
+	}
+	g.recordToolMetric("alex_graph_neighbors", auth.vis, "ok", start)
+	return nil, sub, nil
 }
 
 func (g *Gateway) toolListNodes(ctx context.Context, _ *sdkmcp.CallToolRequest, in listNodesToolInput) (*sdkmcp.CallToolResult, listNodesToolOutput, error) {

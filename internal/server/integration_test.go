@@ -99,8 +99,8 @@ func startTestHub(t *testing.T, home fsroot.Home, addr string) *runningHub {
 func (h *runningHub) stop() {
 	h.cancelWork()
 	<-h.workDone
-	h.srv.NodeHub().Close()
 	_ = h.httpSrv.Close()
+	h.srv.Close()
 	_ = h.store.Close()
 	_ = h.hubRoot.Close()
 }

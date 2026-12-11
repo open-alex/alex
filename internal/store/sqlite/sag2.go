@@ -39,6 +39,36 @@ CREATE VIRTUAL TABLE IF NOT EXISTS sag2_chunks_fts USING fts5(
 	tokens,
 	tokenize='unicode61'
 );
+CREATE TABLE IF NOT EXISTS sag2_nodes (
+	tenant_id   TEXT NOT NULL,
+	space_id    TEXT NOT NULL,
+	path        TEXT NOT NULL,
+	entity_id   TEXT NOT NULL,
+	entity_type TEXT NOT NULL,
+	title       TEXT NOT NULL,
+	tags_json   TEXT NOT NULL DEFAULT '[]',
+	revision    TEXT NOT NULL DEFAULT '',
+	visibility  TEXT NOT NULL,
+	updated_at  TEXT NOT NULL,
+	PRIMARY KEY (tenant_id, path)
+);
+CREATE INDEX IF NOT EXISTS idx_sag2_nodes_entity ON sag2_nodes(tenant_id, space_id, entity_id);
+CREATE TABLE IF NOT EXISTS sag2_edges (
+	tenant_id  TEXT NOT NULL,
+	space_id   TEXT NOT NULL,
+	doc_path   TEXT NOT NULL,
+	src_id     TEXT NOT NULL,
+	rel_type   TEXT NOT NULL,
+	dst_id     TEXT NOT NULL,
+	source     TEXT NOT NULL,
+	confidence REAL NOT NULL DEFAULT 1.0,
+	evidence   TEXT NOT NULL DEFAULT '',
+	visibility TEXT NOT NULL,
+	updated_at TEXT NOT NULL,
+	PRIMARY KEY (tenant_id, doc_path, src_id, rel_type, dst_id)
+);
+CREATE INDEX IF NOT EXISTS idx_sag2_edges_src ON sag2_edges(tenant_id, space_id, src_id);
+CREATE INDEX IF NOT EXISTS idx_sag2_edges_dst ON sag2_edges(tenant_id, space_id, dst_id);
 `
 
 // SAG2Store implements domain.SAG2Index on top of a dedicated derived SQLite WAL + FTS5
@@ -251,6 +281,12 @@ func (s *SAG2Store) ResetTenant(ctx context.Context, scope domain.AuthScope) err
 	if _, err := tx.ExecContext(ctx, `DELETE FROM sag2_chunks WHERE tenant_id = ?`, scope.TenantID); err != nil {
 		return fmt.Errorf("sag2.reset.chunks: %w", err)
 	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM sag2_edges WHERE tenant_id = ?`, scope.TenantID); err != nil {
+		return fmt.Errorf("sag2.reset.edges: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM sag2_nodes WHERE tenant_id = ?`, scope.TenantID); err != nil {
+		return fmt.Errorf("sag2.reset.nodes: %w", err)
+	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("sag2.reset.commit: %w", err)
 	}
@@ -264,6 +300,12 @@ func deleteDocTx(ctx context.Context, tx *sql.Tx, tenantID, docPath string) erro
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM sag2_chunks WHERE tenant_id = ? AND path = ?`, tenantID, docPath); err != nil {
 		return fmt.Errorf("sag2.delete.chunks: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM sag2_edges WHERE tenant_id = ? AND doc_path = ?`, tenantID, docPath); err != nil {
+		return fmt.Errorf("sag2.delete.edges: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM sag2_nodes WHERE tenant_id = ? AND path = ?`, tenantID, docPath); err != nil {
+		return fmt.Errorf("sag2.delete.nodes: %w", err)
 	}
 	return nil
 }
