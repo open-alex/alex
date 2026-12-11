@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -43,6 +44,7 @@ type Config struct {
 	Labels             map[string]string
 	HarnessInstances   []string
 	HarnessDescriptors []domain.HarnessDescriptor
+	HarnessProfiles    []driver.InstanceProfile
 	HarnessQuotaPools  map[string]string
 	CapacitySlots      int
 	// AlexHome roots the local Node installation and is passed to sensitive-path guards.
@@ -76,6 +78,9 @@ type Agent struct {
 	activeRuns map[string]struct{}
 	connAlive  bool
 	runWG      sync.WaitGroup
+
+	quotaMu    sync.RWMutex // guards quotaSnaps
+	quotaSnaps []domain.HarnessQuotaSnapshot
 }
 
 // NewAgent builds a Node Agent bound to a Local Execution Journal and Harness drivers.
@@ -173,6 +178,16 @@ func (a *Agent) Run(ctx context.Context) error {
 	} else if finalized > 0 {
 		obs.Logger(ctx).Info("finalized orphan journal runs on startup", "node_id", a.cfg.NodeID, "count", finalized)
 	}
+
+	var quotaWG sync.WaitGroup
+	if len(a.cfg.HarnessProfiles) > 0 {
+		quotaWG.Add(1)
+		go func() {
+			defer quotaWG.Done()
+			a.runQuotaRefreshLoop(ctx)
+		}()
+	}
+	defer quotaWG.Wait()
 
 	backoff := a.cfg.ReconnectDelay
 	for {
@@ -272,9 +287,10 @@ func (a *Agent) connectAndServe(ctx context.Context) (bool, error) {
 				CpuCores:           int32(spec.CPUCores),
 				NodeVersion:        spec.Version,
 				NodeCommit:         spec.Commit,
-				Capabilities:       []string{domain.NodeCapFSBrowse, domain.NodeCapRepoVerify, domain.NodeCapDirMount, domain.NodeCapInputAttachments, domain.NodeCapRepoProfile},
+				Capabilities:       []string{domain.NodeCapFSBrowse, domain.NodeCapRepoVerify, domain.NodeCapDirMount, domain.NodeCapInputAttachments, domain.NodeCapRepoProfile, domain.NodeCapUsageProbe},
 				HarnessQuotaPools:  a.cfg.HarnessQuotaPools,
 				CachedRepoKeys:     a.cachedRepoKeys(),
+				HarnessQuotas:      a.protoQuotaSnapshots(),
 			},
 		},
 	}
@@ -394,6 +410,7 @@ func (a *Agent) writeLoop(ctx context.Context, conn *websocket.Conn) error {
 						DiskFreeBytes:  vitals.DiskFreeBytes,
 						DiskTotalBytes: vitals.DiskTotalBytes,
 						CachedRepoKeys: a.cachedRepoKeys(),
+						HarnessQuotas:  a.protoQuotaSnapshots(),
 					},
 				},
 			}
@@ -449,6 +466,10 @@ func (a *Agent) readLoop(sessCtx, nodeCtx context.Context, conn *websocket.Conn)
 			cmd := p.ProfileRepository
 			tp := env.Traceparent
 			go a.handleProfileRepository(frameCtx, tp, cmd)
+		case *nodepb.Envelope_ProbeUsage:
+			cmd := p.ProbeUsage
+			tp := env.Traceparent
+			go a.handleProbeUsage(frameCtx, tp, cmd)
 		case *nodepb.Envelope_CleanupWorkspace:
 			cmd := p.CleanupWorkspace
 			tp := env.Traceparent
@@ -953,6 +974,88 @@ func (a *Agent) handleProfileRepository(ctx context.Context, traceparent string,
 		return
 	}
 	a.sendCommandAck(traceparent, cmd.CommandId, "", res.OK, res.Message, raw)
+}
+
+func (a *Agent) runQuotaRefreshLoop(ctx context.Context) {
+	a.refreshQuotas(ctx)
+	ticker := time.NewTicker(15 * time.Minute)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			a.refreshQuotas(ctx)
+		}
+	}
+}
+
+func (a *Agent) refreshQuotas(ctx context.Context) []domain.HarnessQuotaSnapshot {
+	if len(a.cfg.HarnessProfiles) == 0 {
+		return nil
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	snaps := driver.ProbeHarnessQuotas(probeCtx, a.cfg.HarnessProfiles)
+	a.quotaMu.Lock()
+	a.quotaSnaps = snaps
+	a.quotaMu.Unlock()
+	return snaps
+}
+
+func (a *Agent) protoQuotaSnapshots() []*nodepb.HarnessQuotaSnapshot {
+	a.quotaMu.RLock()
+	snaps := slices.Clone(a.quotaSnaps)
+	a.quotaMu.RUnlock()
+	if len(snaps) == 0 {
+		return nil
+	}
+	out := make([]*nodepb.HarnessQuotaSnapshot, 0, len(snaps))
+	for _, s := range snaps {
+		pbGroups := make([]*nodepb.QuotaGroupSnapshot, 0, len(s.Groups))
+		for _, g := range s.Groups {
+			pbBuckets := make([]*nodepb.QuotaBucketSnapshot, 0, len(g.Buckets))
+			for _, b := range g.Buckets {
+				pbBuckets = append(pbBuckets, &nodepb.QuotaBucketSnapshot{
+					Id:                b.ID,
+					Name:              b.Name,
+					Window:            b.Window,
+					RemainingFraction: b.RemainingFraction,
+					UsedPercent:       b.UsedPercent,
+					ResetTime:         b.ResetTime,
+					Description:       b.Description,
+				})
+			}
+			pbGroups = append(pbGroups, &nodepb.QuotaGroupSnapshot{
+				Name:        g.Name,
+				Description: g.Description,
+				Buckets:     pbBuckets,
+			})
+		}
+		out = append(out, &nodepb.HarnessQuotaSnapshot{
+			HarnessInstanceId: s.HarnessInstanceID,
+			Kind:              s.Kind,
+			Status:            s.Status,
+			PlanType:          s.PlanType,
+			ErrorMessage:      s.ErrorMessage,
+			FetchedAtUnixNs:   s.FetchedAt.UTC().UnixNano(),
+			Groups:            pbGroups,
+		})
+	}
+	return out
+}
+
+func (a *Agent) handleProbeUsage(ctx context.Context, traceparent string, cmd *nodepb.ProbeUsageCommand) {
+	if cmd == nil {
+		return
+	}
+	snaps := a.refreshQuotas(ctx)
+	raw, err := json.Marshal(snaps)
+	if err != nil {
+		a.sendCommandAck(traceparent, cmd.CommandId, "", false, "marshal_error:"+err.Error(), nil)
+		return
+	}
+	a.sendCommandAck(traceparent, cmd.CommandId, "", true, "ok", raw)
 }
 
 func (a *Agent) handleListNodeDir(traceparent string, cmd *nodepb.ListNodeDirCommand) {

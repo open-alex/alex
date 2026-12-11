@@ -51,6 +51,7 @@ type Envelope struct {
 	//	*Envelope_ListNodeDir
 	//	*Envelope_UpdateNodeConfig
 	//	*Envelope_ProfileRepository
+	//	*Envelope_ProbeUsage
 	Payload       isEnvelope_Payload `protobuf_oneof:"payload"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -301,6 +302,15 @@ func (x *Envelope) GetProfileRepository() *ProfileRepositoryCommand {
 	return nil
 }
 
+func (x *Envelope) GetProbeUsage() *ProbeUsageCommand {
+	if x != nil {
+		if x, ok := x.Payload.(*Envelope_ProbeUsage); ok {
+			return x.ProbeUsage
+		}
+	}
+	return nil
+}
+
 type isEnvelope_Payload interface {
 	isEnvelope_Payload()
 }
@@ -387,6 +397,10 @@ type Envelope_ProfileRepository struct {
 	ProfileRepository *ProfileRepositoryCommand `protobuf:"bytes,33,opt,name=profile_repository,json=profileRepository,proto3,oneof"`
 }
 
+type Envelope_ProbeUsage struct {
+	ProbeUsage *ProbeUsageCommand `protobuf:"bytes,34,opt,name=probe_usage,json=probeUsage,proto3,oneof"`
+}
+
 func (*Envelope_NodeHello) isEnvelope_Payload() {}
 
 func (*Envelope_Heartbeat) isEnvelope_Payload() {}
@@ -426,6 +440,8 @@ func (*Envelope_ListNodeDir) isEnvelope_Payload() {}
 func (*Envelope_UpdateNodeConfig) isEnvelope_Payload() {}
 
 func (*Envelope_ProfileRepository) isEnvelope_Payload() {}
+
+func (*Envelope_ProbeUsage) isEnvelope_Payload() {}
 
 type RunSnapshot struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -588,29 +604,30 @@ func (x *HarnessDescriptor) GetDefaultEffort() string {
 }
 
 type NodeHello struct {
-	state              protoimpl.MessageState `protogen:"open.v1"`
-	NodeId             string                 `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
-	NodeName           string                 `protobuf:"bytes,2,opt,name=node_name,json=nodeName,proto3" json:"node_name,omitempty"`
-	Labels             map[string]string      `protobuf:"bytes,3,rep,name=labels,proto3" json:"labels,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	HarnessInstances   []string               `protobuf:"bytes,4,rep,name=harness_instances,json=harnessInstances,proto3" json:"harness_instances,omitempty"`
-	CapacitySlots      int32                  `protobuf:"varint,5,opt,name=capacity_slots,json=capacitySlots,proto3" json:"capacity_slots,omitempty"`
-	ActiveSlots        int32                  `protobuf:"varint,6,opt,name=active_slots,json=activeSlots,proto3" json:"active_slots,omitempty"`
-	ActiveRuns         []*RunSnapshot         `protobuf:"bytes,7,rep,name=active_runs,json=activeRuns,proto3" json:"active_runs,omitempty"`
-	CpuUsage           float64                `protobuf:"fixed64,8,opt,name=cpu_usage,json=cpuUsage,proto3" json:"cpu_usage,omitempty"`
-	MemFreeBytes       int64                  `protobuf:"varint,9,opt,name=mem_free_bytes,json=memFreeBytes,proto3" json:"mem_free_bytes,omitempty"`
-	DiskFreeBytes      int64                  `protobuf:"varint,10,opt,name=disk_free_bytes,json=diskFreeBytes,proto3" json:"disk_free_bytes,omitempty"`
-	HarnessQuotaPools  map[string]string      `protobuf:"bytes,11,rep,name=harness_quota_pools,json=harnessQuotaPools,proto3" json:"harness_quota_pools,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	HarnessDescriptors []*HarnessDescriptor   `protobuf:"bytes,12,rep,name=harness_descriptors,json=harnessDescriptors,proto3" json:"harness_descriptors,omitempty"`
-	CachedRepoKeys     []string               `protobuf:"bytes,13,rep,name=cached_repo_keys,json=cachedRepoKeys,proto3" json:"cached_repo_keys,omitempty"` // e.g. "<space_slug>/<repo_slug>"
-	Hostname           string                 `protobuf:"bytes,14,opt,name=hostname,proto3" json:"hostname,omitempty"`
-	OsVersion          string                 `protobuf:"bytes,15,opt,name=os_version,json=osVersion,proto3" json:"os_version,omitempty"`
-	Arch               string                 `protobuf:"bytes,16,opt,name=arch,proto3" json:"arch,omitempty"`
-	CpuCores           int32                  `protobuf:"varint,17,opt,name=cpu_cores,json=cpuCores,proto3" json:"cpu_cores,omitempty"`
-	MemTotalBytes      int64                  `protobuf:"varint,18,opt,name=mem_total_bytes,json=memTotalBytes,proto3" json:"mem_total_bytes,omitempty"`
-	DiskTotalBytes     int64                  `protobuf:"varint,19,opt,name=disk_total_bytes,json=diskTotalBytes,proto3" json:"disk_total_bytes,omitempty"`
-	NodeVersion        string                 `protobuf:"bytes,20,opt,name=node_version,json=nodeVersion,proto3" json:"node_version,omitempty"`
-	NodeCommit         string                 `protobuf:"bytes,21,opt,name=node_commit,json=nodeCommit,proto3" json:"node_commit,omitempty"`
-	Capabilities       []string               `protobuf:"bytes,22,rep,name=capabilities,proto3" json:"capabilities,omitempty"`
+	state              protoimpl.MessageState  `protogen:"open.v1"`
+	NodeId             string                  `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	NodeName           string                  `protobuf:"bytes,2,opt,name=node_name,json=nodeName,proto3" json:"node_name,omitempty"`
+	Labels             map[string]string       `protobuf:"bytes,3,rep,name=labels,proto3" json:"labels,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	HarnessInstances   []string                `protobuf:"bytes,4,rep,name=harness_instances,json=harnessInstances,proto3" json:"harness_instances,omitempty"`
+	CapacitySlots      int32                   `protobuf:"varint,5,opt,name=capacity_slots,json=capacitySlots,proto3" json:"capacity_slots,omitempty"`
+	ActiveSlots        int32                   `protobuf:"varint,6,opt,name=active_slots,json=activeSlots,proto3" json:"active_slots,omitempty"`
+	ActiveRuns         []*RunSnapshot          `protobuf:"bytes,7,rep,name=active_runs,json=activeRuns,proto3" json:"active_runs,omitempty"`
+	CpuUsage           float64                 `protobuf:"fixed64,8,opt,name=cpu_usage,json=cpuUsage,proto3" json:"cpu_usage,omitempty"`
+	MemFreeBytes       int64                   `protobuf:"varint,9,opt,name=mem_free_bytes,json=memFreeBytes,proto3" json:"mem_free_bytes,omitempty"`
+	DiskFreeBytes      int64                   `protobuf:"varint,10,opt,name=disk_free_bytes,json=diskFreeBytes,proto3" json:"disk_free_bytes,omitempty"`
+	HarnessQuotaPools  map[string]string       `protobuf:"bytes,11,rep,name=harness_quota_pools,json=harnessQuotaPools,proto3" json:"harness_quota_pools,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	HarnessDescriptors []*HarnessDescriptor    `protobuf:"bytes,12,rep,name=harness_descriptors,json=harnessDescriptors,proto3" json:"harness_descriptors,omitempty"`
+	CachedRepoKeys     []string                `protobuf:"bytes,13,rep,name=cached_repo_keys,json=cachedRepoKeys,proto3" json:"cached_repo_keys,omitempty"` // e.g. "<space_slug>/<repo_slug>"
+	Hostname           string                  `protobuf:"bytes,14,opt,name=hostname,proto3" json:"hostname,omitempty"`
+	OsVersion          string                  `protobuf:"bytes,15,opt,name=os_version,json=osVersion,proto3" json:"os_version,omitempty"`
+	Arch               string                  `protobuf:"bytes,16,opt,name=arch,proto3" json:"arch,omitempty"`
+	CpuCores           int32                   `protobuf:"varint,17,opt,name=cpu_cores,json=cpuCores,proto3" json:"cpu_cores,omitempty"`
+	MemTotalBytes      int64                   `protobuf:"varint,18,opt,name=mem_total_bytes,json=memTotalBytes,proto3" json:"mem_total_bytes,omitempty"`
+	DiskTotalBytes     int64                   `protobuf:"varint,19,opt,name=disk_total_bytes,json=diskTotalBytes,proto3" json:"disk_total_bytes,omitempty"`
+	NodeVersion        string                  `protobuf:"bytes,20,opt,name=node_version,json=nodeVersion,proto3" json:"node_version,omitempty"`
+	NodeCommit         string                  `protobuf:"bytes,21,opt,name=node_commit,json=nodeCommit,proto3" json:"node_commit,omitempty"`
+	Capabilities       []string                `protobuf:"bytes,22,rep,name=capabilities,proto3" json:"capabilities,omitempty"`
+	HarnessQuotas      []*HarnessQuotaSnapshot `protobuf:"bytes,23,rep,name=harness_quotas,json=harnessQuotas,proto3" json:"harness_quotas,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -799,16 +816,24 @@ func (x *NodeHello) GetCapabilities() []string {
 	return nil
 }
 
+func (x *NodeHello) GetHarnessQuotas() []*HarnessQuotaSnapshot {
+	if x != nil {
+		return x.HarnessQuotas
+	}
+	return nil
+}
+
 type Heartbeat struct {
-	state          protoimpl.MessageState `protogen:"open.v1"`
-	ActiveSlots    int32                  `protobuf:"varint,1,opt,name=active_slots,json=activeSlots,proto3" json:"active_slots,omitempty"`
-	CpuUsage       float64                `protobuf:"fixed64,2,opt,name=cpu_usage,json=cpuUsage,proto3" json:"cpu_usage,omitempty"`
-	MemFreeBytes   int64                  `protobuf:"varint,3,opt,name=mem_free_bytes,json=memFreeBytes,proto3" json:"mem_free_bytes,omitempty"`
-	DiskFreeBytes  int64                  `protobuf:"varint,4,opt,name=disk_free_bytes,json=diskFreeBytes,proto3" json:"disk_free_bytes,omitempty"`
-	CachedRepoKeys []string               `protobuf:"bytes,5,rep,name=cached_repo_keys,json=cachedRepoKeys,proto3" json:"cached_repo_keys,omitempty"`
-	MemTotalBytes  int64                  `protobuf:"varint,6,opt,name=mem_total_bytes,json=memTotalBytes,proto3" json:"mem_total_bytes,omitempty"`
-	DiskTotalBytes int64                  `protobuf:"varint,7,opt,name=disk_total_bytes,json=diskTotalBytes,proto3" json:"disk_total_bytes,omitempty"`
-	CpuCores       int32                  `protobuf:"varint,8,opt,name=cpu_cores,json=cpuCores,proto3" json:"cpu_cores,omitempty"`
+	state          protoimpl.MessageState  `protogen:"open.v1"`
+	ActiveSlots    int32                   `protobuf:"varint,1,opt,name=active_slots,json=activeSlots,proto3" json:"active_slots,omitempty"`
+	CpuUsage       float64                 `protobuf:"fixed64,2,opt,name=cpu_usage,json=cpuUsage,proto3" json:"cpu_usage,omitempty"`
+	MemFreeBytes   int64                   `protobuf:"varint,3,opt,name=mem_free_bytes,json=memFreeBytes,proto3" json:"mem_free_bytes,omitempty"`
+	DiskFreeBytes  int64                   `protobuf:"varint,4,opt,name=disk_free_bytes,json=diskFreeBytes,proto3" json:"disk_free_bytes,omitempty"`
+	CachedRepoKeys []string                `protobuf:"bytes,5,rep,name=cached_repo_keys,json=cachedRepoKeys,proto3" json:"cached_repo_keys,omitempty"`
+	MemTotalBytes  int64                   `protobuf:"varint,6,opt,name=mem_total_bytes,json=memTotalBytes,proto3" json:"mem_total_bytes,omitempty"`
+	DiskTotalBytes int64                   `protobuf:"varint,7,opt,name=disk_total_bytes,json=diskTotalBytes,proto3" json:"disk_total_bytes,omitempty"`
+	CpuCores       int32                   `protobuf:"varint,8,opt,name=cpu_cores,json=cpuCores,proto3" json:"cpu_cores,omitempty"`
+	HarnessQuotas  []*HarnessQuotaSnapshot `protobuf:"bytes,9,rep,name=harness_quotas,json=harnessQuotas,proto3" json:"harness_quotas,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -897,6 +922,13 @@ func (x *Heartbeat) GetCpuCores() int32 {
 		return x.CpuCores
 	}
 	return 0
+}
+
+func (x *Heartbeat) GetHarnessQuotas() []*HarnessQuotaSnapshot {
+	if x != nil {
+		return x.HarnessQuotas
+	}
+	return nil
 }
 
 type RunJournalEvent struct {
@@ -2913,12 +2945,300 @@ func (x *ProfileRepositoryCommand) GetDeepBaseRevision() string {
 	return ""
 }
 
+type QuotaBucketSnapshot struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	Id                string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Name              string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Window            string                 `protobuf:"bytes,3,opt,name=window,proto3" json:"window,omitempty"`                                                  // 5h | weekly | primary | secondary
+	RemainingFraction float64                `protobuf:"fixed64,4,opt,name=remaining_fraction,json=remainingFraction,proto3" json:"remaining_fraction,omitempty"` // 0..1
+	UsedPercent       float64                `protobuf:"fixed64,5,opt,name=used_percent,json=usedPercent,proto3" json:"used_percent,omitempty"`                   // 0..100
+	ResetTime         string                 `protobuf:"bytes,6,opt,name=reset_time,json=resetTime,proto3" json:"reset_time,omitempty"`                           // RFC3339
+	Description       string                 `protobuf:"bytes,7,opt,name=description,proto3" json:"description,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *QuotaBucketSnapshot) Reset() {
+	*x = QuotaBucketSnapshot{}
+	mi := &file_node_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *QuotaBucketSnapshot) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*QuotaBucketSnapshot) ProtoMessage() {}
+
+func (x *QuotaBucketSnapshot) ProtoReflect() protoreflect.Message {
+	mi := &file_node_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use QuotaBucketSnapshot.ProtoReflect.Descriptor instead.
+func (*QuotaBucketSnapshot) Descriptor() ([]byte, []int) {
+	return file_node_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *QuotaBucketSnapshot) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *QuotaBucketSnapshot) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *QuotaBucketSnapshot) GetWindow() string {
+	if x != nil {
+		return x.Window
+	}
+	return ""
+}
+
+func (x *QuotaBucketSnapshot) GetRemainingFraction() float64 {
+	if x != nil {
+		return x.RemainingFraction
+	}
+	return 0
+}
+
+func (x *QuotaBucketSnapshot) GetUsedPercent() float64 {
+	if x != nil {
+		return x.UsedPercent
+	}
+	return 0
+}
+
+func (x *QuotaBucketSnapshot) GetResetTime() string {
+	if x != nil {
+		return x.ResetTime
+	}
+	return ""
+}
+
+func (x *QuotaBucketSnapshot) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+type QuotaGroupSnapshot struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Description   string                 `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
+	Buckets       []*QuotaBucketSnapshot `protobuf:"bytes,3,rep,name=buckets,proto3" json:"buckets,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *QuotaGroupSnapshot) Reset() {
+	*x = QuotaGroupSnapshot{}
+	mi := &file_node_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *QuotaGroupSnapshot) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*QuotaGroupSnapshot) ProtoMessage() {}
+
+func (x *QuotaGroupSnapshot) ProtoReflect() protoreflect.Message {
+	mi := &file_node_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use QuotaGroupSnapshot.ProtoReflect.Descriptor instead.
+func (*QuotaGroupSnapshot) Descriptor() ([]byte, []int) {
+	return file_node_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *QuotaGroupSnapshot) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *QuotaGroupSnapshot) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+func (x *QuotaGroupSnapshot) GetBuckets() []*QuotaBucketSnapshot {
+	if x != nil {
+		return x.Buckets
+	}
+	return nil
+}
+
+type HarnessQuotaSnapshot struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	HarnessInstanceId string                 `protobuf:"bytes,1,opt,name=harness_instance_id,json=harnessInstanceId,proto3" json:"harness_instance_id,omitempty"`
+	Kind              string                 `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"`     // agy | codex | claude-code | ...
+	Status            string                 `protobuf:"bytes,3,opt,name=status,proto3" json:"status,omitempty"` // ok | unavailable | error
+	PlanType          string                 `protobuf:"bytes,4,opt,name=plan_type,json=planType,proto3" json:"plan_type,omitempty"`
+	ErrorMessage      string                 `protobuf:"bytes,5,opt,name=error_message,json=errorMessage,proto3" json:"error_message,omitempty"`
+	FetchedAtUnixNs   int64                  `protobuf:"varint,6,opt,name=fetched_at_unix_ns,json=fetchedAtUnixNs,proto3" json:"fetched_at_unix_ns,omitempty"`
+	Groups            []*QuotaGroupSnapshot  `protobuf:"bytes,7,rep,name=groups,proto3" json:"groups,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *HarnessQuotaSnapshot) Reset() {
+	*x = HarnessQuotaSnapshot{}
+	mi := &file_node_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *HarnessQuotaSnapshot) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*HarnessQuotaSnapshot) ProtoMessage() {}
+
+func (x *HarnessQuotaSnapshot) ProtoReflect() protoreflect.Message {
+	mi := &file_node_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use HarnessQuotaSnapshot.ProtoReflect.Descriptor instead.
+func (*HarnessQuotaSnapshot) Descriptor() ([]byte, []int) {
+	return file_node_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *HarnessQuotaSnapshot) GetHarnessInstanceId() string {
+	if x != nil {
+		return x.HarnessInstanceId
+	}
+	return ""
+}
+
+func (x *HarnessQuotaSnapshot) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *HarnessQuotaSnapshot) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *HarnessQuotaSnapshot) GetPlanType() string {
+	if x != nil {
+		return x.PlanType
+	}
+	return ""
+}
+
+func (x *HarnessQuotaSnapshot) GetErrorMessage() string {
+	if x != nil {
+		return x.ErrorMessage
+	}
+	return ""
+}
+
+func (x *HarnessQuotaSnapshot) GetFetchedAtUnixNs() int64 {
+	if x != nil {
+		return x.FetchedAtUnixNs
+	}
+	return 0
+}
+
+func (x *HarnessQuotaSnapshot) GetGroups() []*QuotaGroupSnapshot {
+	if x != nil {
+		return x.Groups
+	}
+	return nil
+}
+
+type ProbeUsageCommand struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	CommandId     string                 `protobuf:"bytes,1,opt,name=command_id,json=commandId,proto3" json:"command_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProbeUsageCommand) Reset() {
+	*x = ProbeUsageCommand{}
+	mi := &file_node_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProbeUsageCommand) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProbeUsageCommand) ProtoMessage() {}
+
+func (x *ProbeUsageCommand) ProtoReflect() protoreflect.Message {
+	mi := &file_node_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProbeUsageCommand.ProtoReflect.Descriptor instead.
+func (*ProbeUsageCommand) Descriptor() ([]byte, []int) {
+	return file_node_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *ProbeUsageCommand) GetCommandId() string {
+	if x != nil {
+		return x.CommandId
+	}
+	return ""
+}
+
 var File_node_proto protoreflect.FileDescriptor
 
 const file_node_proto_rawDesc = "" +
 	"\n" +
 	"\n" +
-	"node.proto\x12\falex.node.v1\"\xe7\f\n" +
+	"node.proto\x12\falex.node.v1\"\xab\r\n" +
 	"\bEnvelope\x12)\n" +
 	"\x10protocol_version\x18\x01 \x01(\rR\x0fprotocolVersion\x12\x1d\n" +
 	"\n" +
@@ -2949,7 +3269,9 @@ const file_node_proto_rawDesc = "" +
 	"\x11cleanup_workspace\x18\x1e \x01(\v2%.alex.node.v1.CleanupWorkspaceCommandH\x00R\x10cleanupWorkspace\x12F\n" +
 	"\rlist_node_dir\x18\x1f \x01(\v2 .alex.node.v1.ListNodeDirCommandH\x00R\vlistNodeDir\x12U\n" +
 	"\x12update_node_config\x18  \x01(\v2%.alex.node.v1.UpdateNodeConfigCommandH\x00R\x10updateNodeConfig\x12W\n" +
-	"\x12profile_repository\x18! \x01(\v2&.alex.node.v1.ProfileRepositoryCommandH\x00R\x11profileRepositoryB\t\n" +
+	"\x12profile_repository\x18! \x01(\v2&.alex.node.v1.ProfileRepositoryCommandH\x00R\x11profileRepository\x12B\n" +
+	"\vprobe_usage\x18\" \x01(\v2\x1f.alex.node.v1.ProbeUsageCommandH\x00R\n" +
+	"probeUsageB\t\n" +
 	"\apayload\"\x8f\x01\n" +
 	"\vRunSnapshot\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x1b\n" +
@@ -2964,7 +3286,7 @@ const file_node_proto_rawDesc = "" +
 	"\rdefault_model\x18\x03 \x01(\tR\fdefaultModel\x12)\n" +
 	"\x10available_models\x18\x04 \x03(\tR\x0favailableModels\x12+\n" +
 	"\x11supported_efforts\x18\x05 \x03(\tR\x10supportedEfforts\x12%\n" +
-	"\x0edefault_effort\x18\x06 \x01(\tR\rdefaultEffort\"\x9f\b\n" +
+	"\x0edefault_effort\x18\x06 \x01(\tR\rdefaultEffort\"\xea\b\n" +
 	"\tNodeHello\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x1b\n" +
 	"\tnode_name\x18\x02 \x01(\tR\bnodeName\x12;\n" +
@@ -2991,13 +3313,14 @@ const file_node_proto_rawDesc = "" +
 	"\fnode_version\x18\x14 \x01(\tR\vnodeVersion\x12\x1f\n" +
 	"\vnode_commit\x18\x15 \x01(\tR\n" +
 	"nodeCommit\x12\"\n" +
-	"\fcapabilities\x18\x16 \x03(\tR\fcapabilities\x1a9\n" +
+	"\fcapabilities\x18\x16 \x03(\tR\fcapabilities\x12I\n" +
+	"\x0eharness_quotas\x18\x17 \x03(\v2\".alex.node.v1.HarnessQuotaSnapshotR\rharnessQuotas\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1aD\n" +
 	"\x16HarnessQuotaPoolsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xb2\x02\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xfd\x02\n" +
 	"\tHeartbeat\x12!\n" +
 	"\factive_slots\x18\x01 \x01(\x05R\vactiveSlots\x12\x1b\n" +
 	"\tcpu_usage\x18\x02 \x01(\x01R\bcpuUsage\x12$\n" +
@@ -3006,7 +3329,8 @@ const file_node_proto_rawDesc = "" +
 	"\x10cached_repo_keys\x18\x05 \x03(\tR\x0ecachedRepoKeys\x12&\n" +
 	"\x0fmem_total_bytes\x18\x06 \x01(\x03R\rmemTotalBytes\x12(\n" +
 	"\x10disk_total_bytes\x18\a \x01(\x03R\x0ediskTotalBytes\x12\x1b\n" +
-	"\tcpu_cores\x18\b \x01(\x05R\bcpuCores\"\xde\x04\n" +
+	"\tcpu_cores\x18\b \x01(\x05R\bcpuCores\x12I\n" +
+	"\x0eharness_quotas\x18\t \x03(\v2\".alex.node.v1.HarnessQuotaSnapshotR\rharnessQuotas\"\xde\x04\n" +
 	"\x0fRunJournalEvent\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x1b\n" +
 	"\tmatter_id\x18\x02 \x01(\tR\bmatterId\x12\x17\n" +
@@ -3234,7 +3558,31 @@ const file_node_proto_rawDesc = "" +
 	" \x01(\bR\vfetchRemote\x12%\n" +
 	"\x0eknown_revision\x18\v \x01(\tR\rknownRevision\x12'\n" +
 	"\x0ftimeout_seconds\x18\f \x01(\x05R\x0etimeoutSeconds\x12,\n" +
-	"\x12deep_base_revision\x18\r \x01(\tR\x10deepBaseRevisionB1Z/github.com/open-alex/alex/api/gen/nodepb;nodepbb\x06proto3"
+	"\x12deep_base_revision\x18\r \x01(\tR\x10deepBaseRevision\"\xe4\x01\n" +
+	"\x13QuotaBucketSnapshot\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x16\n" +
+	"\x06window\x18\x03 \x01(\tR\x06window\x12-\n" +
+	"\x12remaining_fraction\x18\x04 \x01(\x01R\x11remainingFraction\x12!\n" +
+	"\fused_percent\x18\x05 \x01(\x01R\vusedPercent\x12\x1d\n" +
+	"\n" +
+	"reset_time\x18\x06 \x01(\tR\tresetTime\x12 \n" +
+	"\vdescription\x18\a \x01(\tR\vdescription\"\x87\x01\n" +
+	"\x12QuotaGroupSnapshot\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
+	"\vdescription\x18\x02 \x01(\tR\vdescription\x12;\n" +
+	"\abuckets\x18\x03 \x03(\v2!.alex.node.v1.QuotaBucketSnapshotR\abuckets\"\x9b\x02\n" +
+	"\x14HarnessQuotaSnapshot\x12.\n" +
+	"\x13harness_instance_id\x18\x01 \x01(\tR\x11harnessInstanceId\x12\x12\n" +
+	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x16\n" +
+	"\x06status\x18\x03 \x01(\tR\x06status\x12\x1b\n" +
+	"\tplan_type\x18\x04 \x01(\tR\bplanType\x12#\n" +
+	"\rerror_message\x18\x05 \x01(\tR\ferrorMessage\x12+\n" +
+	"\x12fetched_at_unix_ns\x18\x06 \x01(\x03R\x0ffetchedAtUnixNs\x128\n" +
+	"\x06groups\x18\a \x03(\v2 .alex.node.v1.QuotaGroupSnapshotR\x06groups\"2\n" +
+	"\x11ProbeUsageCommand\x12\x1d\n" +
+	"\n" +
+	"command_id\x18\x01 \x01(\tR\tcommandIdB1Z/github.com/open-alex/alex/api/gen/nodepb;nodepbb\x06proto3"
 
 var (
 	file_node_proto_rawDescOnce sync.Once
@@ -3248,7 +3596,7 @@ func file_node_proto_rawDescGZIP() []byte {
 	return file_node_proto_rawDescData
 }
 
-var file_node_proto_msgTypes = make([]protoimpl.MessageInfo, 31)
+var file_node_proto_msgTypes = make([]protoimpl.MessageInfo, 35)
 var file_node_proto_goTypes = []any{
 	(*Envelope)(nil),                  // 0: alex.node.v1.Envelope
 	(*RunSnapshot)(nil),               // 1: alex.node.v1.RunSnapshot
@@ -3277,10 +3625,14 @@ var file_node_proto_goTypes = []any{
 	(*MergeWorktreeCommand)(nil),      // 24: alex.node.v1.MergeWorktreeCommand
 	(*UpdateNodeConfigCommand)(nil),   // 25: alex.node.v1.UpdateNodeConfigCommand
 	(*ProfileRepositoryCommand)(nil),  // 26: alex.node.v1.ProfileRepositoryCommand
-	nil,                               // 27: alex.node.v1.NodeHello.LabelsEntry
-	nil,                               // 28: alex.node.v1.NodeHello.HarnessQuotaPoolsEntry
-	nil,                               // 29: alex.node.v1.HubWelcome.ReconcileCursorsEntry
-	nil,                               // 30: alex.node.v1.StartRunCommand.SecretEnvEntry
+	(*QuotaBucketSnapshot)(nil),       // 27: alex.node.v1.QuotaBucketSnapshot
+	(*QuotaGroupSnapshot)(nil),        // 28: alex.node.v1.QuotaGroupSnapshot
+	(*HarnessQuotaSnapshot)(nil),      // 29: alex.node.v1.HarnessQuotaSnapshot
+	(*ProbeUsageCommand)(nil),         // 30: alex.node.v1.ProbeUsageCommand
+	nil,                               // 31: alex.node.v1.NodeHello.LabelsEntry
+	nil,                               // 32: alex.node.v1.NodeHello.HarnessQuotaPoolsEntry
+	nil,                               // 33: alex.node.v1.HubWelcome.ReconcileCursorsEntry
+	nil,                               // 34: alex.node.v1.StartRunCommand.SecretEnvEntry
 }
 var file_node_proto_depIdxs = []int32{
 	3,  // 0: alex.node.v1.Envelope.node_hello:type_name -> alex.node.v1.NodeHello
@@ -3303,21 +3655,26 @@ var file_node_proto_depIdxs = []int32{
 	16, // 17: alex.node.v1.Envelope.list_node_dir:type_name -> alex.node.v1.ListNodeDirCommand
 	25, // 18: alex.node.v1.Envelope.update_node_config:type_name -> alex.node.v1.UpdateNodeConfigCommand
 	26, // 19: alex.node.v1.Envelope.profile_repository:type_name -> alex.node.v1.ProfileRepositoryCommand
-	27, // 20: alex.node.v1.NodeHello.labels:type_name -> alex.node.v1.NodeHello.LabelsEntry
-	1,  // 21: alex.node.v1.NodeHello.active_runs:type_name -> alex.node.v1.RunSnapshot
-	28, // 22: alex.node.v1.NodeHello.harness_quota_pools:type_name -> alex.node.v1.NodeHello.HarnessQuotaPoolsEntry
-	2,  // 23: alex.node.v1.NodeHello.harness_descriptors:type_name -> alex.node.v1.HarnessDescriptor
-	8,  // 24: alex.node.v1.PermissionRequest.options:type_name -> alex.node.v1.PermissionOption
-	29, // 25: alex.node.v1.HubWelcome.reconcile_cursors:type_name -> alex.node.v1.HubWelcome.ReconcileCursorsEntry
-	30, // 26: alex.node.v1.StartRunCommand.secret_env:type_name -> alex.node.v1.StartRunCommand.SecretEnvEntry
-	13, // 27: alex.node.v1.StartRunCommand.repo_mounts:type_name -> alex.node.v1.RepoMountSpec
-	14, // 28: alex.node.v1.StartRunCommand.remote_repos:type_name -> alex.node.v1.RemoteRepoHint
-	12, // 29: alex.node.v1.StartRunCommand.input_attachments:type_name -> alex.node.v1.RunAttachmentSpec
-	30, // [30:30] is the sub-list for method output_type
-	30, // [30:30] is the sub-list for method input_type
-	30, // [30:30] is the sub-list for extension type_name
-	30, // [30:30] is the sub-list for extension extendee
-	0,  // [0:30] is the sub-list for field type_name
+	30, // 20: alex.node.v1.Envelope.probe_usage:type_name -> alex.node.v1.ProbeUsageCommand
+	31, // 21: alex.node.v1.NodeHello.labels:type_name -> alex.node.v1.NodeHello.LabelsEntry
+	1,  // 22: alex.node.v1.NodeHello.active_runs:type_name -> alex.node.v1.RunSnapshot
+	32, // 23: alex.node.v1.NodeHello.harness_quota_pools:type_name -> alex.node.v1.NodeHello.HarnessQuotaPoolsEntry
+	2,  // 24: alex.node.v1.NodeHello.harness_descriptors:type_name -> alex.node.v1.HarnessDescriptor
+	29, // 25: alex.node.v1.NodeHello.harness_quotas:type_name -> alex.node.v1.HarnessQuotaSnapshot
+	29, // 26: alex.node.v1.Heartbeat.harness_quotas:type_name -> alex.node.v1.HarnessQuotaSnapshot
+	8,  // 27: alex.node.v1.PermissionRequest.options:type_name -> alex.node.v1.PermissionOption
+	33, // 28: alex.node.v1.HubWelcome.reconcile_cursors:type_name -> alex.node.v1.HubWelcome.ReconcileCursorsEntry
+	34, // 29: alex.node.v1.StartRunCommand.secret_env:type_name -> alex.node.v1.StartRunCommand.SecretEnvEntry
+	13, // 30: alex.node.v1.StartRunCommand.repo_mounts:type_name -> alex.node.v1.RepoMountSpec
+	14, // 31: alex.node.v1.StartRunCommand.remote_repos:type_name -> alex.node.v1.RemoteRepoHint
+	12, // 32: alex.node.v1.StartRunCommand.input_attachments:type_name -> alex.node.v1.RunAttachmentSpec
+	27, // 33: alex.node.v1.QuotaGroupSnapshot.buckets:type_name -> alex.node.v1.QuotaBucketSnapshot
+	28, // 34: alex.node.v1.HarnessQuotaSnapshot.groups:type_name -> alex.node.v1.QuotaGroupSnapshot
+	35, // [35:35] is the sub-list for method output_type
+	35, // [35:35] is the sub-list for method input_type
+	35, // [35:35] is the sub-list for extension type_name
+	35, // [35:35] is the sub-list for extension extendee
+	0,  // [0:35] is the sub-list for field type_name
 }
 
 func init() { file_node_proto_init() }
@@ -3346,6 +3703,7 @@ func file_node_proto_init() {
 		(*Envelope_ListNodeDir)(nil),
 		(*Envelope_UpdateNodeConfig)(nil),
 		(*Envelope_ProfileRepository)(nil),
+		(*Envelope_ProbeUsage)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -3353,7 +3711,7 @@ func file_node_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_node_proto_rawDesc), len(file_node_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   31,
+			NumMessages:   35,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

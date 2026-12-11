@@ -429,6 +429,29 @@ func (b *repoBundle) ListRunsByStates(ctx context.Context, scope domain.AuthScop
 	return out, nil
 }
 
+func (b *repoBundle) ListRunsSince(ctx context.Context, scope domain.AuthScope, since time.Time, limit int) ([]domain.Run, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return nil, err
+	}
+	if limit <= 0 || limit > 10000 {
+		limit = 5000
+	}
+	var rows []runRow
+	if err := b.r.WithContext(ctx).Model(&runRow{}).
+		Where("tenant_id = ? AND created_at >= ?", scope.TenantID, since.UTC().UnixNano()).
+		Order("created_at DESC, id DESC").
+		Limit(limit).
+		Find(&rows).Error; err != nil {
+		return nil, b.store.classifyErr(err)
+	}
+	out := make([]domain.Run, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, mapRun(row))
+	}
+	return out, nil
+}
+
 func (b *repoBundle) TransitionRunState(ctx context.Context, scope domain.AuthScope, id string, from, to domain.RunState, patch domain.RunPatch) error {
 	scope, err := requireScope(scope)
 	if err != nil {

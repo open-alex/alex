@@ -708,6 +708,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/usage/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getUsageSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/usage/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["refreshUsageSummary"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mcp/servers": {
         parameters: {
             query?: never;
@@ -2584,12 +2616,97 @@ export interface components {
             updated_at?: string;
         };
         WriteBrainDocRequest: {
+            path?: string;
             space_id?: string;
             category?: string;
             slug?: string;
             title: string;
             visibility?: string;
             body: string;
+        };
+        QuotaBucketDTO: {
+            id: string;
+            name: string;
+            window: string;
+            /** Format: double */
+            remaining_fraction: number;
+            /** Format: double */
+            used_percent: number;
+            reset_time?: string;
+            description?: string;
+        };
+        QuotaGroupDTO: {
+            name: string;
+            description?: string;
+            buckets: components["schemas"]["QuotaBucketDTO"][];
+        };
+        NodeSubscriptionQuotaDTO: {
+            node_id: string;
+            node_name: string;
+            node_state: string;
+            harness_instance_id: string;
+            kind: string;
+            status: string;
+            plan_type?: string;
+            error_message?: string;
+            /** Format: date-time */
+            fetched_at?: string;
+            health_state: string;
+            /** Format: date-time */
+            cooldown_until?: string;
+            groups?: components["schemas"]["QuotaGroupDTO"][];
+        };
+        UsageTotalsDTO: {
+            total_runs: number;
+            succeeded_runs: number;
+            failed_runs: number;
+            quota_failed_runs: number;
+            /** Format: double */
+            total_cost_usd: number;
+            /** Format: double */
+            avg_cost_usd: number;
+            /** Format: int64 */
+            tokens_in: number;
+            /** Format: int64 */
+            tokens_out: number;
+            /** Format: int64 */
+            total_tokens: number;
+        };
+        UsageDailyPointDTO: {
+            date: string;
+            runs: number;
+            /** Format: int64 */
+            tokens_in: number;
+            /** Format: int64 */
+            tokens_out: number;
+            /** Format: int64 */
+            total_tokens: number;
+            /** Format: double */
+            cost_usd: number;
+        };
+        UsageBreakdownItemDTO: {
+            key: string;
+            label: string;
+            runs: number;
+            /** Format: int64 */
+            tokens_in: number;
+            /** Format: int64 */
+            tokens_out: number;
+            /** Format: int64 */
+            total_tokens: number;
+            /** Format: double */
+            cost_usd: number;
+        };
+        UsageSummaryResponse: {
+            range: string;
+            /** Format: date-time */
+            generated_at: string;
+            subscriptions: components["schemas"]["NodeSubscriptionQuotaDTO"][];
+            totals: components["schemas"]["UsageTotalsDTO"];
+            daily: components["schemas"]["UsageDailyPointDTO"][];
+            by_harness: components["schemas"]["UsageBreakdownItemDTO"][];
+            by_model: components["schemas"]["UsageBreakdownItemDTO"][];
+            by_node: components["schemas"]["UsageBreakdownItemDTO"][];
         };
         ExternalMCPServerDTO: {
             name: string;
@@ -4833,6 +4950,50 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BrainDocDTO"];
+                };
+            };
+        };
+    };
+    getUsageSummary: {
+        parameters: {
+            query?: {
+                range?: "24h" | "7d" | "30d";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Subscription quota snapshots, HarnessHealth states, and Run token/cost analytics */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsageSummaryResponse"];
+                };
+            };
+        };
+    };
+    refreshUsageSummary: {
+        parameters: {
+            query?: {
+                range?: "24h" | "7d" | "30d";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Live-probed subscription quota snapshots and Run analytics */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsageSummaryResponse"];
                 };
             };
         };

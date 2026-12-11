@@ -747,6 +747,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/brain/search", s.withAuth(s.handleSearchBrainSAG2, false))
 	mux.HandleFunc("GET /api/v1/brain/sag2/status", s.withAuth(s.handleGetSAG2Status, false))
 	mux.HandleFunc("POST /api/v1/brain/sag2/rebuild", s.withAuth(s.handleRebuildSAG2, true))
+	mux.HandleFunc("GET /api/v1/usage/summary", s.withAuth(s.handleGetUsageSummary, false))
+	mux.HandleFunc("POST /api/v1/usage/refresh", s.withAuth(s.handleRefreshUsageSummary, true))
 	mux.HandleFunc("GET /api/v1/mcp/servers", s.withAuth(s.handleListExternalMCP, false))
 	mux.HandleFunc("POST /api/v1/mcp/servers", s.withAuth(s.handleRegisterExternalMCP, true))
 	mux.HandleFunc("GET /api/v1/vault/secrets", s.withAuth(s.handleListVaultSecrets, false))

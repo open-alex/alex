@@ -802,6 +802,38 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/BrainDocDTO"
+  /api/v1/usage/summary:
+    get:
+      operationId: getUsageSummary
+      parameters:
+        - name: range
+          in: query
+          schema:
+            type: string
+            enum: [24h, 7d, 30d]
+      responses:
+        "200":
+          description: Subscription quota snapshots, HarnessHealth states, and Run token/cost analytics
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UsageSummaryResponse"
+  /api/v1/usage/refresh:
+    post:
+      operationId: refreshUsageSummary
+      parameters:
+        - name: range
+          in: query
+          schema:
+            type: string
+            enum: [24h, 7d, 30d]
+      responses:
+        "200":
+          description: Live-probed subscription quota snapshots and Run analytics
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UsageSummaryResponse"
   /api/v1/mcp/servers:
     get:
       operationId: listExternalMCPServers
@@ -3425,12 +3457,115 @@ components:
       type: object
       required: [title, body]
       properties:
+        path: { type: string }
         space_id: { type: string }
         category: { type: string }
         slug: { type: string }
         title: { type: string }
         visibility: { type: string }
         body: { type: string }
+    QuotaBucketDTO:
+      type: object
+      required: [id, name, window, remaining_fraction, used_percent]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        window: { type: string }
+        remaining_fraction: { type: number, format: double }
+        used_percent: { type: number, format: double }
+        reset_time: { type: string }
+        description: { type: string }
+    QuotaGroupDTO:
+      type: object
+      required: [name, buckets]
+      properties:
+        name: { type: string }
+        description: { type: string }
+        buckets:
+          type: array
+          items:
+            $ref: "#/components/schemas/QuotaBucketDTO"
+    NodeSubscriptionQuotaDTO:
+      type: object
+      required: [node_id, node_name, node_state, harness_instance_id, kind, status, health_state]
+      properties:
+        node_id: { type: string }
+        node_name: { type: string }
+        node_state: { type: string }
+        harness_instance_id: { type: string }
+        kind: { type: string }
+        status: { type: string }
+        plan_type: { type: string }
+        error_message: { type: string }
+        fetched_at: { type: string, format: date-time }
+        health_state: { type: string }
+        cooldown_until: { type: string, format: date-time }
+        groups:
+          type: array
+          items:
+            $ref: "#/components/schemas/QuotaGroupDTO"
+    UsageTotalsDTO:
+      type: object
+      required: [total_runs, succeeded_runs, failed_runs, quota_failed_runs, total_cost_usd, avg_cost_usd, tokens_in, tokens_out, total_tokens]
+      properties:
+        total_runs: { type: integer }
+        succeeded_runs: { type: integer }
+        failed_runs: { type: integer }
+        quota_failed_runs: { type: integer }
+        total_cost_usd: { type: number, format: double }
+        avg_cost_usd: { type: number, format: double }
+        tokens_in: { type: integer, format: int64 }
+        tokens_out: { type: integer, format: int64 }
+        total_tokens: { type: integer, format: int64 }
+    UsageDailyPointDTO:
+      type: object
+      required: [date, runs, tokens_in, tokens_out, total_tokens, cost_usd]
+      properties:
+        date: { type: string }
+        runs: { type: integer }
+        tokens_in: { type: integer, format: int64 }
+        tokens_out: { type: integer, format: int64 }
+        total_tokens: { type: integer, format: int64 }
+        cost_usd: { type: number, format: double }
+    UsageBreakdownItemDTO:
+      type: object
+      required: [key, label, runs, tokens_in, tokens_out, total_tokens, cost_usd]
+      properties:
+        key: { type: string }
+        label: { type: string }
+        runs: { type: integer }
+        tokens_in: { type: integer, format: int64 }
+        tokens_out: { type: integer, format: int64 }
+        total_tokens: { type: integer, format: int64 }
+        cost_usd: { type: number, format: double }
+    UsageSummaryResponse:
+      type: object
+      required: [range, generated_at, subscriptions, totals, daily, by_harness, by_model, by_node]
+      properties:
+        range: { type: string }
+        generated_at: { type: string, format: date-time }
+        subscriptions:
+          type: array
+          items:
+            $ref: "#/components/schemas/NodeSubscriptionQuotaDTO"
+        totals:
+          $ref: "#/components/schemas/UsageTotalsDTO"
+        daily:
+          type: array
+          items:
+            $ref: "#/components/schemas/UsageDailyPointDTO"
+        by_harness:
+          type: array
+          items:
+            $ref: "#/components/schemas/UsageBreakdownItemDTO"
+        by_model:
+          type: array
+          items:
+            $ref: "#/components/schemas/UsageBreakdownItemDTO"
+        by_node:
+          type: array
+          items:
+            $ref: "#/components/schemas/UsageBreakdownItemDTO"
     ExternalMCPServerDTO:
       type: object
       required: [name, external_safe, tools]

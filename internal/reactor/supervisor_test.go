@@ -95,6 +95,9 @@ func (f *fakeSupervisorStore) TransitionRunState(context.Context, domain.AuthSco
 func (f *fakeSupervisorStore) UpdateRunProgress(context.Context, domain.AuthScope, string, domain.RunProgress) error {
 	return nil
 }
+func (f *fakeSupervisorStore) ListRunsSince(context.Context, domain.AuthScope, time.Time, int) ([]domain.Run, error) {
+	return nil, nil
+}
 func (f *fakeSupervisorStore) SumSpentSince(context.Context, domain.AuthScope, time.Time) (float64, error) {
 	return 0, nil
 }

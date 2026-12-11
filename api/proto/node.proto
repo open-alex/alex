@@ -36,6 +36,7 @@ message Envelope {
     ListNodeDirCommand list_node_dir = 31;
     UpdateNodeConfigCommand update_node_config = 32;
     ProfileRepositoryCommand profile_repository = 33;
+    ProbeUsageCommand probe_usage = 34;
   }
 }
 
@@ -79,6 +80,7 @@ message NodeHello {
   string node_version = 20;
   string node_commit = 21;
   repeated string capabilities = 22;
+  repeated HarnessQuotaSnapshot harness_quotas = 23;
 }
 
 message Heartbeat {
@@ -90,6 +92,7 @@ message Heartbeat {
   int64 mem_total_bytes = 6;
   int64 disk_total_bytes = 7;
   int32 cpu_cores = 8;
+  repeated HarnessQuotaSnapshot harness_quotas = 9;
 }
 
 message RunJournalEvent {
@@ -314,4 +317,34 @@ message ProfileRepositoryCommand {
   string known_revision = 11;  // optional last seen SHA/hash to skip heavy scanning when unchanged
   int32 timeout_seconds = 12;
   string deep_base_revision = 13; // optional last deep-profiled SHA for git diff --stat drift detection
+}
+
+message QuotaBucketSnapshot {
+  string id = 1;
+  string name = 2;
+  string window = 3;             // 5h | weekly | primary | secondary
+  double remaining_fraction = 4; // 0..1
+  double used_percent = 5;       // 0..100
+  string reset_time = 6;         // RFC3339
+  string description = 7;
+}
+
+message QuotaGroupSnapshot {
+  string name = 1;
+  string description = 2;
+  repeated QuotaBucketSnapshot buckets = 3;
+}
+
+message HarnessQuotaSnapshot {
+  string harness_instance_id = 1;
+  string kind = 2;   // agy | codex | claude-code | ...
+  string status = 3; // ok | unavailable | error
+  string plan_type = 4;
+  string error_message = 5;
+  int64 fetched_at_unix_ns = 6;
+  repeated QuotaGroupSnapshot groups = 7;
+}
+
+message ProbeUsageCommand {
+  string command_id = 1;
 }

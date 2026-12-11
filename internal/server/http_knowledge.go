@@ -210,6 +210,9 @@ func (s *Server) handleWriteBrainDoc(w http.ResponseWriter, r *http.Request, sco
 		Title: req.Title,
 		Body:  req.Body,
 	}
+	if req.Path != nil {
+		doc.Path = strings.TrimSpace(*req.Path)
+	}
 	if req.SpaceId != nil {
 		doc.SpaceID = *req.SpaceId
 	}

@@ -1326,6 +1326,48 @@ func (e ListThreadsParamsState) Valid() bool {
 	}
 }
 
+// Defines values for RefreshUsageSummaryParamsRange.
+const (
+	RefreshUsageSummaryParamsRangeN24h RefreshUsageSummaryParamsRange = "24h"
+	RefreshUsageSummaryParamsRangeN30d RefreshUsageSummaryParamsRange = "30d"
+	RefreshUsageSummaryParamsRangeN7d  RefreshUsageSummaryParamsRange = "7d"
+)
+
+// Valid indicates whether the value is a known member of the RefreshUsageSummaryParamsRange enum.
+func (e RefreshUsageSummaryParamsRange) Valid() bool {
+	switch e {
+	case RefreshUsageSummaryParamsRangeN24h:
+		return true
+	case RefreshUsageSummaryParamsRangeN30d:
+		return true
+	case RefreshUsageSummaryParamsRangeN7d:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetUsageSummaryParamsRange.
+const (
+	GetUsageSummaryParamsRangeN24h GetUsageSummaryParamsRange = "24h"
+	GetUsageSummaryParamsRangeN30d GetUsageSummaryParamsRange = "30d"
+	GetUsageSummaryParamsRangeN7d  GetUsageSummaryParamsRange = "7d"
+)
+
+// Valid indicates whether the value is a known member of the GetUsageSummaryParamsRange enum.
+func (e GetUsageSummaryParamsRange) Valid() bool {
+	switch e {
+	case GetUsageSummaryParamsRangeN24h:
+		return true
+	case GetUsageSummaryParamsRangeN30d:
+		return true
+	case GetUsageSummaryParamsRangeN7d:
+		return true
+	default:
+		return false
+	}
+}
+
 // AccessTokenDTO defines model for AccessTokenDTO.
 type AccessTokenDTO struct {
 	ActiveSessions int        `json:"active_sessions"`
@@ -2274,6 +2316,22 @@ type NodeDTO struct {
 	VitalsSeries             *[]NodeVitalPointDTO    `json:"vitals_series,omitempty"`
 }
 
+// NodeSubscriptionQuotaDTO defines model for NodeSubscriptionQuotaDTO.
+type NodeSubscriptionQuotaDTO struct {
+	CooldownUntil     *time.Time       `json:"cooldown_until,omitempty"`
+	ErrorMessage      *string          `json:"error_message,omitempty"`
+	FetchedAt         *time.Time       `json:"fetched_at,omitempty"`
+	Groups            *[]QuotaGroupDTO `json:"groups,omitempty"`
+	HarnessInstanceId string           `json:"harness_instance_id"`
+	HealthState       string           `json:"health_state"`
+	Kind              string           `json:"kind"`
+	NodeId            string           `json:"node_id"`
+	NodeName          string           `json:"node_name"`
+	NodeState         string           `json:"node_state"`
+	PlanType          *string          `json:"plan_type,omitempty"`
+	Status            string           `json:"status"`
+}
+
 // NodeVitalPointDTO defines model for NodeVitalPointDTO.
 type NodeVitalPointDTO struct {
 	At       time.Time `json:"at"`
@@ -2449,6 +2507,24 @@ type PutSecretRequest struct {
 	Name        string  `json:"name"`
 	SpaceId     string  `json:"space_id"`
 	Value       string  `json:"value"`
+}
+
+// QuotaBucketDTO defines model for QuotaBucketDTO.
+type QuotaBucketDTO struct {
+	Description       *string `json:"description,omitempty"`
+	Id                string  `json:"id"`
+	Name              string  `json:"name"`
+	RemainingFraction float64 `json:"remaining_fraction"`
+	ResetTime         *string `json:"reset_time,omitempty"`
+	UsedPercent       float64 `json:"used_percent"`
+	Window            string  `json:"window"`
+}
+
+// QuotaGroupDTO defines model for QuotaGroupDTO.
+type QuotaGroupDTO struct {
+	Buckets     []QuotaBucketDTO `json:"buckets"`
+	Description *string          `json:"description,omitempty"`
+	Name        string           `json:"name"`
 }
 
 // ReassignFrontDeskTurnRequest defines model for ReassignFrontDeskTurnRequest.
@@ -3404,10 +3480,57 @@ type UpdateTriageSettingsRequest struct {
 	TimeoutMs             *int               `json:"timeout_ms,omitempty"`
 }
 
+// UsageBreakdownItemDTO defines model for UsageBreakdownItemDTO.
+type UsageBreakdownItemDTO struct {
+	CostUsd     float64 `json:"cost_usd"`
+	Key         string  `json:"key"`
+	Label       string  `json:"label"`
+	Runs        int     `json:"runs"`
+	TokensIn    int64   `json:"tokens_in"`
+	TokensOut   int64   `json:"tokens_out"`
+	TotalTokens int64   `json:"total_tokens"`
+}
+
+// UsageDailyPointDTO defines model for UsageDailyPointDTO.
+type UsageDailyPointDTO struct {
+	CostUsd     float64 `json:"cost_usd"`
+	Date        string  `json:"date"`
+	Runs        int     `json:"runs"`
+	TokensIn    int64   `json:"tokens_in"`
+	TokensOut   int64   `json:"tokens_out"`
+	TotalTokens int64   `json:"total_tokens"`
+}
+
+// UsageSummaryResponse defines model for UsageSummaryResponse.
+type UsageSummaryResponse struct {
+	ByHarness     []UsageBreakdownItemDTO    `json:"by_harness"`
+	ByModel       []UsageBreakdownItemDTO    `json:"by_model"`
+	ByNode        []UsageBreakdownItemDTO    `json:"by_node"`
+	Daily         []UsageDailyPointDTO       `json:"daily"`
+	GeneratedAt   time.Time                  `json:"generated_at"`
+	Range         string                     `json:"range"`
+	Subscriptions []NodeSubscriptionQuotaDTO `json:"subscriptions"`
+	Totals        UsageTotalsDTO             `json:"totals"`
+}
+
+// UsageTotalsDTO defines model for UsageTotalsDTO.
+type UsageTotalsDTO struct {
+	AvgCostUsd      float64 `json:"avg_cost_usd"`
+	FailedRuns      int     `json:"failed_runs"`
+	QuotaFailedRuns int     `json:"quota_failed_runs"`
+	SucceededRuns   int     `json:"succeeded_runs"`
+	TokensIn        int64   `json:"tokens_in"`
+	TokensOut       int64   `json:"tokens_out"`
+	TotalCostUsd    float64 `json:"total_cost_usd"`
+	TotalRuns       int     `json:"total_runs"`
+	TotalTokens     int64   `json:"total_tokens"`
+}
+
 // WriteBrainDocRequest defines model for WriteBrainDocRequest.
 type WriteBrainDocRequest struct {
 	Body       string  `json:"body"`
 	Category   *string `json:"category,omitempty"`
+	Path       *string `json:"path,omitempty"`
 	Slug       *string `json:"slug,omitempty"`
 	SpaceId    *string `json:"space_id,omitempty"`
 	Title      string  `json:"title"`
@@ -3593,6 +3716,22 @@ type CancelThreadInboxParams struct {
 type ListScheduledTimersParams struct {
 	ThreadId *string `form:"thread_id,omitempty" json:"thread_id,omitempty"`
 }
+
+// RefreshUsageSummaryParams defines parameters for RefreshUsageSummary.
+type RefreshUsageSummaryParams struct {
+	Range *RefreshUsageSummaryParamsRange `form:"range,omitempty" json:"range,omitempty"`
+}
+
+// RefreshUsageSummaryParamsRange defines parameters for RefreshUsageSummary.
+type RefreshUsageSummaryParamsRange string
+
+// GetUsageSummaryParams defines parameters for GetUsageSummary.
+type GetUsageSummaryParams struct {
+	Range *GetUsageSummaryParamsRange `form:"range,omitempty" json:"range,omitempty"`
+}
+
+// GetUsageSummaryParamsRange defines parameters for GetUsageSummary.
+type GetUsageSummaryParamsRange string
 
 // CreateArtifactJSONRequestBody defines body for CreateArtifact for application/json ContentType.
 type CreateArtifactJSONRequestBody = CreateArtifactRequest
@@ -4244,6 +4383,12 @@ type ServerInterface interface {
 
 	// (POST /api/v1/turns/{id}/attachments/{artifact_id}/retry-transcribe)
 	RetryTurnAttachmentTranscribe(w http.ResponseWriter, r *http.Request, id string, artifactId string)
+
+	// (POST /api/v1/usage/refresh)
+	RefreshUsageSummary(w http.ResponseWriter, r *http.Request, params RefreshUsageSummaryParams)
+
+	// (GET /api/v1/usage/summary)
+	GetUsageSummary(w http.ResponseWriter, r *http.Request, params GetUsageSummaryParams)
 
 	// (GET /api/v1/vault/secrets)
 	ListVaultSecrets(w http.ResponseWriter, r *http.Request)
@@ -8036,6 +8181,72 @@ func (siw *ServerInterfaceWrapper) RetryTurnAttachmentTranscribe(w http.Response
 	handler.ServeHTTP(w, r)
 }
 
+// RefreshUsageSummary operation middleware
+func (siw *ServerInterfaceWrapper) RefreshUsageSummary(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params RefreshUsageSummaryParams
+
+	// ------------- Optional query parameter "range" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "range", r.URL.Query(), &params.Range, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "range"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "range", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RefreshUsageSummary(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetUsageSummary operation middleware
+func (siw *ServerInterfaceWrapper) GetUsageSummary(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetUsageSummaryParams
+
+	// ------------- Optional query parameter "range" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "range", r.URL.Query(), &params.Range, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "range"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "range", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetUsageSummary(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListVaultSecrets operation middleware
 func (siw *ServerInterfaceWrapper) ListVaultSecrets(w http.ResponseWriter, r *http.Request) {
 
@@ -8281,6 +8492,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/brain/doc", wrapper.ReadBrainDoc)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/brain/docs", wrapper.ListBrainDocs)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/brain/docs", wrapper.WriteBrainDoc)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/usage/summary", wrapper.GetUsageSummary)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/usage/refresh", wrapper.RefreshUsageSummary)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/mcp/servers", wrapper.ListExternalMCPServers)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/mcp/servers", wrapper.RegisterExternalMCPServer)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/vault/secrets", wrapper.ListVaultSecrets)

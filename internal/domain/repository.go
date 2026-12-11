@@ -56,6 +56,7 @@ const (
 	NodeCapDirMount         = "dir_mount"
 	NodeCapInputAttachments = "input_attachments"
 	NodeCapRepoProfile      = "repo_profile"
+	NodeCapUsageProbe       = "usage_probe"
 )
 
 // ValidateRepoVCSType checks that raw is empty (auto-detect), "git", or "directory".

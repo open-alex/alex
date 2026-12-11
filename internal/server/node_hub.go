@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -108,6 +109,9 @@ type NodeHub struct {
 
 	vitalsMu sync.RWMutex // guards vitals
 	vitals   map[string][]NodeVitalSample
+
+	quotasMu sync.RWMutex // guards quotas
+	quotas   map[string][]domain.HarnessQuotaSnapshot
 }
 
 // SetSecretStore attaches the Vault SecretStore used for ephemeral one-time secret_env injection.
@@ -129,6 +133,7 @@ func NewNodeHub(hubID string, store domain.Store, auth *vault.AuthService, eng *
 		connGen:          make(map[string]uint64),
 		conns:            make(map[*websocket.Conn]context.CancelFunc),
 		vitals:           make(map[string][]NodeVitalSample),
+		quotas:           make(map[string][]domain.HarnessQuotaSnapshot),
 	}
 }
 
@@ -394,6 +399,7 @@ func (h *NodeHub) serveNodeSession(ctx context.Context, scope domain.AuthScope, 
 	if err != nil {
 		return fmt.Errorf("node_hub.enter_reconciling: %w", err)
 	}
+	h.recordProtoQuotas(authNodeID, hello.HarnessQuotas)
 	h.metrics.WSReconnects.WithLabelValues(authNodeID).Inc()
 
 	defer func() {
@@ -848,6 +854,9 @@ func (h *NodeHub) readLoop(ctx context.Context, scope domain.AuthScope, nodeID s
 			}
 			if err := h.store.Nodes().UpdateNodeCachedRepos(frameCtx, scope, nodeID, hb.CachedRepoKeys, now); err != nil {
 				obs.Logger(frameCtx).Warn("update node cached repos failed", "err", err)
+			}
+			if len(hb.HarnessQuotas) > 0 {
+				h.recordProtoQuotas(nodeID, hb.HarnessQuotas)
 			}
 		case *nodepb.Envelope_RunJournalEvent:
 			if err := h.ingestRunJournalEvent(frameCtx, scope, nodeID, p.RunJournalEvent, func(c context.Context, e *nodepb.Envelope) error {
@@ -1841,6 +1850,121 @@ func (h *NodeHub) HasCapability(nodeID, capName string) (connected, supported bo
 		return false, false
 	}
 	return true, sess.hasCapability(capName)
+}
+
+func (h *NodeHub) recordProtoQuotas(nodeID string, pbQuotas []*nodepb.HarnessQuotaSnapshot) {
+	if nodeID == "" || len(pbQuotas) == 0 {
+		return
+	}
+	snaps := make([]domain.HarnessQuotaSnapshot, 0, len(pbQuotas))
+	for _, pq := range pbQuotas {
+		if pq == nil {
+			continue
+		}
+		groups := make([]domain.QuotaGroup, 0, len(pq.Groups))
+		for _, pg := range pq.Groups {
+			if pg == nil {
+				continue
+			}
+			buckets := make([]domain.QuotaBucket, 0, len(pg.Buckets))
+			for _, pb := range pg.Buckets {
+				if pb == nil {
+					continue
+				}
+				buckets = append(buckets, domain.QuotaBucket{
+					ID:                pb.Id,
+					Name:              pb.Name,
+					Window:            pb.Window,
+					RemainingFraction: pb.RemainingFraction,
+					UsedPercent:       pb.UsedPercent,
+					ResetTime:         pb.ResetTime,
+					Description:       pb.Description,
+				})
+			}
+			groups = append(groups, domain.QuotaGroup{
+				Name:        pg.Name,
+				Description: pg.Description,
+				Buckets:     buckets,
+			})
+		}
+		var fetched time.Time
+		if pq.FetchedAtUnixNs > 0 {
+			fetched = time.Unix(0, pq.FetchedAtUnixNs).UTC()
+		}
+		snaps = append(snaps, domain.HarnessQuotaSnapshot{
+			HarnessInstanceID: pq.HarnessInstanceId,
+			Kind:              pq.Kind,
+			Status:            pq.Status,
+			PlanType:          pq.PlanType,
+			ErrorMessage:      pq.ErrorMessage,
+			FetchedAt:         fetched,
+			Groups:            groups,
+		})
+	}
+	h.setNodeQuotas(nodeID, snaps)
+}
+
+func (h *NodeHub) setNodeQuotas(nodeID string, snaps []domain.HarnessQuotaSnapshot) {
+	if nodeID == "" {
+		return
+	}
+	h.quotasMu.Lock()
+	h.quotas[nodeID] = slices.Clone(snaps)
+	h.quotasMu.Unlock()
+}
+
+// QuotaSnapshots returns a shallow copy of the latest cached subscription quota snapshots per node.
+func (h *NodeHub) QuotaSnapshots() map[string][]domain.HarnessQuotaSnapshot {
+	h.quotasMu.RLock()
+	defer h.quotasMu.RUnlock()
+	out := make(map[string][]domain.HarnessQuotaSnapshot, len(h.quotas))
+	for k, v := range h.quotas {
+		out[k] = slices.Clone(v)
+	}
+	return out
+}
+
+// ProbeAllNodesUsage fans out ProbeUsageCommand concurrently to all connected Nodes that support it.
+func (h *NodeHub) ProbeAllNodesUsage(ctx context.Context) {
+	h.mu.RLock()
+	targets := make([]string, 0, len(h.sessions))
+	for id, sess := range h.sessions {
+		if sess.hasCapability(domain.NodeCapUsageProbe) {
+			targets = append(targets, id)
+		}
+	}
+	h.mu.RUnlock()
+	if len(targets) == 0 {
+		return
+	}
+	var wg sync.WaitGroup
+	for _, nodeID := range targets {
+		wg.Add(1)
+		go func(nid string) {
+			defer wg.Done()
+			probeCtx, cancel := context.WithTimeout(ctx, 18*time.Second)
+			defer cancel()
+			cmdID := domain.NewID()
+			env := &nodepb.Envelope{
+				ProtocolVersion: protocolVersion,
+				RequestId:       cmdID,
+				Traceparent:     obs.InjectTraceparent(probeCtx),
+				SentAtUnixNs:    time.Now().UTC().UnixNano(),
+				Payload: &nodepb.Envelope_ProbeUsage{
+					ProbeUsage: &nodepb.ProbeUsageCommand{CommandId: cmdID},
+				},
+			}
+			ack, err := h.sendCommandAndWaitRawAck(probeCtx, nid, cmdID, env, 16*time.Second)
+			if err != nil || ack == nil || len(ack.ResultJson) == 0 {
+				return
+			}
+			var snaps []domain.HarnessQuotaSnapshot
+			if uErr := json.Unmarshal(ack.ResultJson, &snaps); uErr == nil && len(snaps) > 0 {
+				h.setNodeQuotas(nid, snaps)
+			}
+		}(nodeID)
+	}
+	wg.Wait()
 }
 
 // ListNodeDirResult mirrors node.ListNodeDirResult without pulling node process internals into RPC callers.

@@ -525,11 +525,19 @@ func newNodeCmd(homeOverride *string) *cobra.Command {
 				harnessNames = append(harnessNames, name)
 			}
 			quotaPools := make(map[string]string)
+			resolvedProfiles := make([]driver.InstanceProfile, 0, len(profiles))
 			for _, p := range profiles {
+				if _, ok := drivers[p.ID]; !ok {
+					continue
+				}
 				if p.QuotaPool != "" {
-					if _, ok := drivers[p.ID]; ok {
-						quotaPools[p.ID] = p.QuotaPool
+					quotaPools[p.ID] = p.QuotaPool
+				}
+				if p.Kind != "mock" {
+					if bin, err := driver.ResolveBinary(p.Binary, extraPaths); err == nil {
+						p.Binary = bin
 					}
+					resolvedProfiles = append(resolvedProfiles, p)
 				}
 			}
 			var minDisk int64
@@ -545,6 +553,7 @@ func newNodeCmd(homeOverride *string) *cobra.Command {
 				Labels:             labels,
 				HarnessInstances:   harnessNames,
 				HarnessDescriptors: descriptors,
+				HarnessProfiles:    resolvedProfiles,
 				HarnessQuotaPools:  quotaPools,
 				CapacitySlots:      slots,
 				AlexHome:           home.Path,
