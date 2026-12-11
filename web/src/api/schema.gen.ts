@@ -3426,12 +3426,19 @@ export interface components {
             /** Format: date-time */
             last_profiled_at?: string;
             last_profile_error?: string;
+            deep_profile_revision?: string;
+            deep_profile_status?: string;
+            deep_profile_matter_id?: string;
+            /** Format: date-time */
+            deep_profiled_at?: string;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
             updated_at: string;
         };
         RefreshRepositoryProfileRequest: {
+            /** @enum {string} */
+            mode?: "sync" | "auto" | "deep";
             force?: boolean;
             fetch_remote?: boolean;
         };
@@ -3447,7 +3454,10 @@ export interface components {
             skip_reason?: string;
             unchanged?: boolean;
             fetched?: boolean;
-            used_llm?: boolean;
+            structural_drift?: boolean;
+            deep_profile_status?: string;
+            deep_profile_matter_id?: string;
+            deep_capability_id?: string;
             relations: number;
             error?: string;
             /** Format: date-time */

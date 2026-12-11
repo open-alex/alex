@@ -2774,21 +2774,22 @@ func (x *UpdateNodeConfigCommand) GetCapacitySlots() int32 {
 }
 
 type ProfileRepositoryCommand struct {
-	state          protoimpl.MessageState `protogen:"open.v1"`
-	CommandId      string                 `protobuf:"bytes,1,opt,name=command_id,json=commandId,proto3" json:"command_id,omitempty"`
-	MountMode      string                 `protobuf:"bytes,2,opt,name=mount_mode,json=mountMode,proto3" json:"mount_mode,omitempty"` // managed | attached
-	VcsType        string                 `protobuf:"bytes,3,opt,name=vcs_type,json=vcsType,proto3" json:"vcs_type,omitempty"`       // git | directory
-	RemoteUrl      string                 `protobuf:"bytes,4,opt,name=remote_url,json=remoteUrl,proto3" json:"remote_url,omitempty"`
-	LocalPath      string                 `protobuf:"bytes,5,opt,name=local_path,json=localPath,proto3" json:"local_path,omitempty"`
-	DefaultBranch  string                 `protobuf:"bytes,6,opt,name=default_branch,json=defaultBranch,proto3" json:"default_branch,omitempty"`
-	TenantId       string                 `protobuf:"bytes,7,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
-	SpaceSlug      string                 `protobuf:"bytes,8,opt,name=space_slug,json=spaceSlug,proto3" json:"space_slug,omitempty"`
-	RepoSlug       string                 `protobuf:"bytes,9,opt,name=repo_slug,json=repoSlug,proto3" json:"repo_slug,omitempty"`
-	FetchRemote    bool                   `protobuf:"varint,10,opt,name=fetch_remote,json=fetchRemote,proto3" json:"fetch_remote,omitempty"`      // run non-interactive git fetch --prune before profiling
-	KnownRevision  string                 `protobuf:"bytes,11,opt,name=known_revision,json=knownRevision,proto3" json:"known_revision,omitempty"` // optional last seen SHA/hash to skip heavy scanning when unchanged
-	TimeoutSeconds int32                  `protobuf:"varint,12,opt,name=timeout_seconds,json=timeoutSeconds,proto3" json:"timeout_seconds,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	CommandId        string                 `protobuf:"bytes,1,opt,name=command_id,json=commandId,proto3" json:"command_id,omitempty"`
+	MountMode        string                 `protobuf:"bytes,2,opt,name=mount_mode,json=mountMode,proto3" json:"mount_mode,omitempty"` // managed | attached
+	VcsType          string                 `protobuf:"bytes,3,opt,name=vcs_type,json=vcsType,proto3" json:"vcs_type,omitempty"`       // git | directory
+	RemoteUrl        string                 `protobuf:"bytes,4,opt,name=remote_url,json=remoteUrl,proto3" json:"remote_url,omitempty"`
+	LocalPath        string                 `protobuf:"bytes,5,opt,name=local_path,json=localPath,proto3" json:"local_path,omitempty"`
+	DefaultBranch    string                 `protobuf:"bytes,6,opt,name=default_branch,json=defaultBranch,proto3" json:"default_branch,omitempty"`
+	TenantId         string                 `protobuf:"bytes,7,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	SpaceSlug        string                 `protobuf:"bytes,8,opt,name=space_slug,json=spaceSlug,proto3" json:"space_slug,omitempty"`
+	RepoSlug         string                 `protobuf:"bytes,9,opt,name=repo_slug,json=repoSlug,proto3" json:"repo_slug,omitempty"`
+	FetchRemote      bool                   `protobuf:"varint,10,opt,name=fetch_remote,json=fetchRemote,proto3" json:"fetch_remote,omitempty"`      // run non-interactive git fetch --prune before profiling
+	KnownRevision    string                 `protobuf:"bytes,11,opt,name=known_revision,json=knownRevision,proto3" json:"known_revision,omitempty"` // optional last seen SHA/hash to skip heavy scanning when unchanged
+	TimeoutSeconds   int32                  `protobuf:"varint,12,opt,name=timeout_seconds,json=timeoutSeconds,proto3" json:"timeout_seconds,omitempty"`
+	DeepBaseRevision string                 `protobuf:"bytes,13,opt,name=deep_base_revision,json=deepBaseRevision,proto3" json:"deep_base_revision,omitempty"` // optional last deep-profiled SHA for git diff --stat drift detection
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *ProfileRepositoryCommand) Reset() {
@@ -2903,6 +2904,13 @@ func (x *ProfileRepositoryCommand) GetTimeoutSeconds() int32 {
 		return x.TimeoutSeconds
 	}
 	return 0
+}
+
+func (x *ProfileRepositoryCommand) GetDeepBaseRevision() string {
+	if x != nil {
+		return x.DeepBaseRevision
+	}
+	return ""
 }
 
 var File_node_proto protoreflect.FileDescriptor
@@ -3206,7 +3214,7 @@ const file_node_proto_rawDesc = "" +
 	"\x11expected_head_sha\x18\x06 \x01(\tR\x0fexpectedHeadSha\x12\x12\n" +
 	"\x04push\x18\a \x01(\bR\x04push\"@\n" +
 	"\x17UpdateNodeConfigCommand\x12%\n" +
-	"\x0ecapacity_slots\x18\x01 \x01(\x05R\rcapacitySlots\"\xa4\x03\n" +
+	"\x0ecapacity_slots\x18\x01 \x01(\x05R\rcapacitySlots\"\xd2\x03\n" +
 	"\x18ProfileRepositoryCommand\x12\x1d\n" +
 	"\n" +
 	"command_id\x18\x01 \x01(\tR\tcommandId\x12\x1d\n" +
@@ -3225,7 +3233,8 @@ const file_node_proto_rawDesc = "" +
 	"\ffetch_remote\x18\n" +
 	" \x01(\bR\vfetchRemote\x12%\n" +
 	"\x0eknown_revision\x18\v \x01(\tR\rknownRevision\x12'\n" +
-	"\x0ftimeout_seconds\x18\f \x01(\x05R\x0etimeoutSecondsB1Z/github.com/open-alex/alex/api/gen/nodepb;nodepbb\x06proto3"
+	"\x0ftimeout_seconds\x18\f \x01(\x05R\x0etimeoutSeconds\x12,\n" +
+	"\x12deep_base_revision\x18\r \x01(\tR\x10deepBaseRevisionB1Z/github.com/open-alex/alex/api/gen/nodepb;nodepbb\x06proto3"
 
 var (
 	file_node_proto_rawDescOnce sync.Once

@@ -310,7 +310,8 @@ message ProfileRepositoryCommand {
   string tenant_id = 7;
   string space_slug = 8;
   string repo_slug = 9;
-  bool fetch_remote = 10;     // run non-interactive git fetch --prune before profiling
-  string known_revision = 11; // optional last seen SHA/hash to skip heavy scanning when unchanged
+  bool fetch_remote = 10;      // run non-interactive git fetch --prune before profiling
+  string known_revision = 11;  // optional last seen SHA/hash to skip heavy scanning when unchanged
   int32 timeout_seconds = 12;
+  string deep_base_revision = 13; // optional last deep-profiled SHA for git diff --stat drift detection
 }

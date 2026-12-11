@@ -4476,11 +4476,18 @@ components:
         last_fetched_at: { type: string, format: date-time }
         last_profiled_at: { type: string, format: date-time }
         last_profile_error: { type: string }
+        deep_profile_revision: { type: string }
+        deep_profile_status: { type: string }
+        deep_profile_matter_id: { type: string }
+        deep_profiled_at: { type: string, format: date-time }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
     RefreshRepositoryProfileRequest:
       type: object
       properties:
+        mode:
+          type: string
+          enum: [sync, auto, deep]
         force: { type: boolean }
         fetch_remote: { type: boolean }
     RefreshRepositoryProfileResponse:
@@ -4500,7 +4507,10 @@ components:
         skip_reason: { type: string }
         unchanged: { type: boolean }
         fetched: { type: boolean }
-        used_llm: { type: boolean }
+        structural_drift: { type: boolean }
+        deep_profile_status: { type: string }
+        deep_profile_matter_id: { type: string }
+        deep_capability_id: { type: string }
         relations: { type: integer }
         error: { type: string }
         updated_at: { type: string, format: date-time }

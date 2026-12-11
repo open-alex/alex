@@ -934,17 +934,18 @@ func (a *Agent) handleProfileRepository(ctx context.Context, traceparent string,
 		return
 	}
 	res := a.repoMgr.ProfileRepository(ctx, ProfileRepositoryRequest{
-		MountMode:     domain.RepoMountMode(cmd.MountMode),
-		VCSType:       cmd.VcsType,
-		RemoteURL:     cmd.RemoteUrl,
-		LocalPath:     cmd.LocalPath,
-		DefaultBranch: cmd.DefaultBranch,
-		TenantID:      cmd.TenantId,
-		SpaceSlug:     cmd.SpaceSlug,
-		RepoSlug:      cmd.RepoSlug,
-		FetchRemote:   cmd.FetchRemote,
-		KnownRevision: cmd.KnownRevision,
-		Timeout:       time.Duration(cmd.TimeoutSeconds) * time.Second,
+		MountMode:        domain.RepoMountMode(cmd.MountMode),
+		VCSType:          cmd.VcsType,
+		RemoteURL:        cmd.RemoteUrl,
+		LocalPath:        cmd.LocalPath,
+		DefaultBranch:    cmd.DefaultBranch,
+		TenantID:         cmd.TenantId,
+		SpaceSlug:        cmd.SpaceSlug,
+		RepoSlug:         cmd.RepoSlug,
+		FetchRemote:      cmd.FetchRemote,
+		KnownRevision:    cmd.KnownRevision,
+		DeepBaseRevision: cmd.DeepBaseRevision,
+		Timeout:          time.Duration(cmd.TimeoutSeconds) * time.Second,
 	})
 	raw, err := json.Marshal(res)
 	if err != nil {

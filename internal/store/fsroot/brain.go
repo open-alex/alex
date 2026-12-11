@@ -17,7 +17,7 @@ import (
 	"github.com/open-alex/alex/internal/domain"
 )
 
-var validBrainCategories = []string{"knowledge", "adrs", "postmortems", "projects", "skills", "agents", "masks", "me", "archive", "synced"}
+var validBrainCategories = []string{"knowledge", "adrs", "postmortems", "projects", "repos", "skills", "agents", "masks", "me", "archive", "synced"}
 
 // BrainStore implements domain.BrainStore on top of $ALEX_HOME/hubs/<hub_id>/brain/
 // using os.Root containment, per-tenant physical partitioning, atomic writes, YAML frontmatter,
@@ -124,6 +124,21 @@ func (b *BrainStore) WriteDoc(ctx context.Context, scope domain.AuthScope, doc d
 		}
 		relInTenant = filepath.Join("agents", parts[1], parts[2])
 		slug = strings.TrimSuffix(parts[2], ".md")
+	case doc.Category == "repos" && doc.Path != "":
+		cleanPath := filepath.ToSlash(filepath.Clean(strings.TrimPrefix(strings.TrimSpace(doc.Path), "/")))
+		parts := strings.Split(cleanPath, "/")
+		if len(parts) != 5 || parts[0] != "spaces" || parts[1] != doc.SpaceID || parts[2] != "repos" || !strings.HasSuffix(parts[4], ".md") {
+			return domain.BrainDoc{}, fmt.Errorf("invalid repos brain path %q (expected spaces/<space>/repos/<repo_slug>/<doc>.md): %w", doc.Path, domain.ErrInvalidInput)
+		}
+		if err := domain.ValidateEntitySlug(parts[3], "repo_slug"); err != nil {
+			return domain.BrainDoc{}, fmt.Errorf("invalid repos brain repo_slug %q: %w", parts[3], domain.ErrInvalidInput)
+		}
+		fileStem := strings.TrimSuffix(parts[4], ".md")
+		if ValidateSegment(fileStem) != nil {
+			return domain.BrainDoc{}, fmt.Errorf("invalid repos brain filename %q: %w", parts[4], domain.ErrInvalidInput)
+		}
+		relInTenant = filepath.FromSlash(cleanPath)
+		slug = parts[3] + "/" + fileStem
 	case doc.Category == "synced" && doc.Path != "":
 		cleanPath := filepath.ToSlash(filepath.Clean(strings.TrimPrefix(strings.TrimSpace(doc.Path), "/")))
 		parts := strings.Split(cleanPath, "/")
@@ -450,13 +465,19 @@ func parseBrainMarkdown(relPath, content string) domain.BrainDoc {
 		Visibility: domain.VisibilitySpace,
 		Body:       content,
 	}
-	// Derive defaults from canonical path layout: spaces/<space>/<category>/<slug>.md or shared/skills/<slug>.md.
+	// Derive defaults from canonical path layout: spaces/<space>/<category>/<slug>.md,
+	// spaces/<space>/repos/<repo_slug>/<doc>.md, or shared/skills/<slug>.md.
 	parts := strings.Split(filepath.ToSlash(relPath), "/")
-	if len(parts) >= 4 && parts[0] == "spaces" {
+	switch {
+	case len(parts) == 5 && parts[0] == "spaces" && parts[2] == "repos":
+		doc.SpaceID = parts[1]
+		doc.Category = "repos"
+		doc.Slug = parts[3] + "/" + strings.TrimSuffix(parts[4], ".md")
+	case len(parts) >= 4 && parts[0] == "spaces":
 		doc.SpaceID = parts[1]
 		doc.Category = parts[2]
 		doc.Slug = strings.TrimSuffix(parts[3], ".md")
-	} else if len(parts) >= 3 && parts[0] == "shared" {
+	case len(parts) >= 3 && parts[0] == "shared":
 		doc.SpaceID = "shared"
 		doc.Category = parts[1]
 		doc.Slug = strings.TrimSuffix(parts[2], ".md")

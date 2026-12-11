@@ -387,27 +387,31 @@ func (b *repoBundle) CreateRepository(ctx context.Context, scope domain.AuthScop
 		}
 	}
 	row := repositoryRow{
-		ID:               r.ID,
-		TenantID:         scope.TenantID,
-		SpaceID:          strings.TrimSpace(r.SpaceID),
-		OwnerUserID:      owner,
-		Slug:             strings.TrimSpace(r.Slug),
-		Name:             strings.TrimSpace(r.Name),
-		VCSType:          vcs,
-		RemoteURL:        strings.TrimSpace(r.RemoteURL),
-		NormalizedRemote: strings.TrimSpace(r.NormalizedRemote),
-		DefaultBranch:    strings.TrimSpace(r.DefaultBranch),
-		ProfilePath:      strings.TrimSpace(r.ProfilePath),
-		ProfileTagsJSON:  tagsJSON,
-		ProfileSummary:   strings.TrimSpace(r.ProfileSummary),
-		ProfileRevision:  strings.TrimSpace(r.ProfileRevision),
-		ProfileNodeID:    strings.TrimSpace(r.ProfileNodeID),
-		AutoFetchEnabled: 1,
-		LastFetchedAt:    int64PtrFromTime(r.LastFetchedAt),
-		LastProfiledAt:   int64PtrFromTime(r.LastProfiledAt),
-		LastProfileError: strings.TrimSpace(r.LastProfileError),
-		CreatedAt:        created,
-		UpdatedAt:        updated,
+		ID:                  r.ID,
+		TenantID:            scope.TenantID,
+		SpaceID:             strings.TrimSpace(r.SpaceID),
+		OwnerUserID:         owner,
+		Slug:                strings.TrimSpace(r.Slug),
+		Name:                strings.TrimSpace(r.Name),
+		VCSType:             vcs,
+		RemoteURL:           strings.TrimSpace(r.RemoteURL),
+		NormalizedRemote:    strings.TrimSpace(r.NormalizedRemote),
+		DefaultBranch:       strings.TrimSpace(r.DefaultBranch),
+		ProfilePath:         strings.TrimSpace(r.ProfilePath),
+		ProfileTagsJSON:     tagsJSON,
+		ProfileSummary:      strings.TrimSpace(r.ProfileSummary),
+		ProfileRevision:     strings.TrimSpace(r.ProfileRevision),
+		ProfileNodeID:       strings.TrimSpace(r.ProfileNodeID),
+		AutoFetchEnabled:    1,
+		LastFetchedAt:       int64PtrFromTime(r.LastFetchedAt),
+		LastProfiledAt:      int64PtrFromTime(r.LastProfiledAt),
+		LastProfileError:    strings.TrimSpace(r.LastProfileError),
+		DeepProfileRevision: strings.TrimSpace(r.DeepProfileRevision),
+		DeepProfileStatus:   strings.TrimSpace(r.DeepProfileStatus),
+		DeepProfileMatterID: strings.TrimSpace(r.DeepProfileMatterID),
+		DeepProfiledAt:      int64PtrFromTime(r.DeepProfiledAt),
+		CreatedAt:           created,
+		UpdatedAt:           updated,
 	}
 	return b.store.classifyErr(b.w.WithContext(ctx).Create(&row).Error)
 }
@@ -489,6 +493,19 @@ func (b *repoBundle) UpdateRepositoryProfile(ctx context.Context, scope domain.A
 	}
 	if upd.LastProfileError != nil {
 		cols["last_profile_error"] = strings.TrimSpace(*upd.LastProfileError)
+	}
+	if upd.DeepProfileRevision != nil {
+		cols["deep_profile_revision"] = strings.TrimSpace(*upd.DeepProfileRevision)
+	}
+	if upd.DeepProfileStatus != nil {
+		cols["deep_profile_status"] = strings.TrimSpace(*upd.DeepProfileStatus)
+	}
+	if upd.DeepProfileMatterID != nil {
+		cols["deep_profile_matter_id"] = strings.TrimSpace(*upd.DeepProfileMatterID)
+	}
+	if upd.DeepProfiledAt != nil {
+		ts := upd.DeepProfiledAt.UTC().UnixNano()
+		cols["deep_profiled_at"] = ts
 	}
 	res := b.w.WithContext(ctx).Model(&repositoryRow{}).
 		Where("tenant_id = ? AND id = ?", scope.TenantID, strings.TrimSpace(id)).
@@ -896,27 +913,31 @@ func mapRepository(r repositoryRow) domain.Repository {
 		}
 	}
 	return domain.Repository{
-		ID:               r.ID,
-		TenantID:         r.TenantID,
-		SpaceID:          r.SpaceID,
-		OwnerUserID:      r.OwnerUserID,
-		Slug:             r.Slug,
-		Name:             r.Name,
-		VCSType:          r.VCSType,
-		RemoteURL:        r.RemoteURL,
-		NormalizedRemote: r.NormalizedRemote,
-		DefaultBranch:    r.DefaultBranch,
-		ProfilePath:      r.ProfilePath,
-		ProfileTags:      tags,
-		ProfileSummary:   r.ProfileSummary,
-		ProfileRevision:  r.ProfileRevision,
-		ProfileNodeID:    r.ProfileNodeID,
-		AutoFetchEnabled: r.AutoFetchEnabled != 0,
-		LastFetchedAt:    timePtrFromInt64Ptr(r.LastFetchedAt),
-		LastProfiledAt:   timePtrFromInt64Ptr(r.LastProfiledAt),
-		LastProfileError: r.LastProfileError,
-		CreatedAt:        time.Unix(0, r.CreatedAt).UTC(),
-		UpdatedAt:        time.Unix(0, r.UpdatedAt).UTC(),
+		ID:                  r.ID,
+		TenantID:            r.TenantID,
+		SpaceID:             r.SpaceID,
+		OwnerUserID:         r.OwnerUserID,
+		Slug:                r.Slug,
+		Name:                r.Name,
+		VCSType:             r.VCSType,
+		RemoteURL:           r.RemoteURL,
+		NormalizedRemote:    r.NormalizedRemote,
+		DefaultBranch:       r.DefaultBranch,
+		ProfilePath:         r.ProfilePath,
+		ProfileTags:         tags,
+		ProfileSummary:      r.ProfileSummary,
+		ProfileRevision:     r.ProfileRevision,
+		ProfileNodeID:       r.ProfileNodeID,
+		AutoFetchEnabled:    r.AutoFetchEnabled != 0,
+		LastFetchedAt:       timePtrFromInt64Ptr(r.LastFetchedAt),
+		LastProfiledAt:      timePtrFromInt64Ptr(r.LastProfiledAt),
+		LastProfileError:    r.LastProfileError,
+		DeepProfileRevision: r.DeepProfileRevision,
+		DeepProfileStatus:   r.DeepProfileStatus,
+		DeepProfileMatterID: r.DeepProfileMatterID,
+		DeepProfiledAt:      timePtrFromInt64Ptr(r.DeepProfiledAt),
+		CreatedAt:           time.Unix(0, r.CreatedAt).UTC(),
+		UpdatedAt:           time.Unix(0, r.UpdatedAt).UTC(),
 	}
 }
 

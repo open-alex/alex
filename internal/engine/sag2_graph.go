@@ -121,6 +121,15 @@ func canonicalBrainEntityID(doc domain.BrainDoc) string {
 	}
 	cat := strings.ToLower(strings.TrimSpace(doc.Category))
 	switch {
+	case cat == "repos":
+		repoSlug, docName, hasSlash := strings.Cut(slug, "/")
+		if hasSlash && repoSlug != "" {
+			if docName == "" || docName == "index" {
+				return "repo:" + repoSlug
+			}
+			return "repo:" + repoSlug + "/" + docName
+		}
+		return "repo:" + slug
 	case strings.HasPrefix(slug, "repo-") && cat == "knowledge":
 		return "repo:" + strings.TrimPrefix(slug, "repo-")
 	case cat == "projects":

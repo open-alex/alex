@@ -42,28 +42,31 @@ const (
 )
 
 var (
-	reProtoImport  = regexp.MustCompile(`^\s*import\s+(?:public\s+)?["']([^"']+)["']\s*;`)
-	reProtoPackage = regexp.MustCompile(`^\s*package\s+([a-zA-Z0-9_.]+)\s*;`)
-	reDockerFrom   = regexp.MustCompile(`(?i)^\s*FROM\s+(?:--platform=\S+\s+)?([^\s]+)`)
-	reComposeImage = regexp.MustCompile(`^\s*image\s*:\s*["']?([^"'\s#]+)["']?`)
-	rePyDepName    = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9._-]*)`)
-	rePomArtifact  = regexp.MustCompile(`<artifactId>\s*([^<\s]+)\s*</artifactId>`)
-	rePomGroup     = regexp.MustCompile(`<groupId>\s*([^<\s]+)\s*</groupId>`)
+	reProtoImport   = regexp.MustCompile(`^\s*import\s+(?:public\s+)?["']([^"']+)["']\s*;`)
+	reProtoPackage  = regexp.MustCompile(`^\s*package\s+([a-zA-Z0-9_.]+)\s*;`)
+	reThriftInclude = regexp.MustCompile(`^\s*include\s+["']([^"']+)["']`)
+	reMakeTarget    = regexp.MustCompile(`^([a-zA-Z0-9][a-zA-Z0-9_.-]*)\s*:(?:[^=]|$)`)
+	reDockerFrom    = regexp.MustCompile(`(?i)^\s*FROM\s+(?:--platform=\S+\s+)?([^\s]+)`)
+	reComposeImage  = regexp.MustCompile(`^\s*image\s*:\s*["']?([^"'\s#]+)["']?`)
+	rePyDepName     = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9._-]*)`)
+	rePomArtifact   = regexp.MustCompile(`<artifactId>\s*([^<\s]+)\s*</artifactId>`)
+	rePomGroup      = regexp.MustCompile(`<groupId>\s*([^<\s]+)\s*</groupId>`)
 )
 
 // ProfileRepositoryRequest mirrors nodepb.ProfileRepositoryCommand.
 type ProfileRepositoryRequest struct {
-	MountMode     domain.RepoMountMode
-	VCSType       string
-	RemoteURL     string
-	LocalPath     string
-	DefaultBranch string
-	TenantID      string
-	SpaceSlug     string
-	RepoSlug      string
-	FetchRemote   bool
-	KnownRevision string
-	Timeout       time.Duration
+	MountMode        domain.RepoMountMode
+	VCSType          string
+	RemoteURL        string
+	LocalPath        string
+	DefaultBranch    string
+	TenantID         string
+	SpaceSlug        string
+	RepoSlug         string
+	FetchRemote      bool
+	KnownRevision    string
+	DeepBaseRevision string
+	Timeout          time.Duration
 }
 
 // ProfileRepository runs a strictly read-only, non-interactive source snapshot (optional git fetch --prune
@@ -189,7 +192,7 @@ func (m *RepoManager) profileManagedGitRepo(ctx context.Context, req ProfileRepo
 	}
 	defer func() { _ = fsroot.ReleaseFlock(lockFile) }() //nolint:errcheck // best-effort flock release on return
 
-	snap := sampleGitBareOrDir(ctx, mirrorPath, true, req.DefaultBranch, req.KnownRevision)
+	snap := sampleGitBareOrDir(ctx, mirrorPath, true, req.DefaultBranch, req.KnownRevision, req.DeepBaseRevision)
 	snap.Fetched = fetched
 	snap.FetchError = fetchErrMsg
 	return snap
@@ -220,13 +223,13 @@ func (m *RepoManager) profileAttachedGitRepo(ctx context.Context, req ProfileRep
 		}
 	}
 
-	snap := sampleGitBareOrDir(ctx, resolvedPath, false, req.DefaultBranch, req.KnownRevision)
+	snap := sampleGitBareOrDir(ctx, resolvedPath, false, req.DefaultBranch, req.KnownRevision, req.DeepBaseRevision)
 	snap.Fetched = fetched
 	snap.FetchError = fetchErrMsg
 	return snap
 }
 
-func sampleGitBareOrDir(ctx context.Context, target string, isBare bool, defaultBranch, knownRevision string) domain.SourceProfileSnapshot {
+func sampleGitBareOrDir(ctx context.Context, target string, isBare bool, defaultBranch, knownRevision, deepBaseRevision string) domain.SourceProfileSnapshot {
 	gitArgsPrefix := []string{"-C", target}
 	if isBare {
 		gitArgsPrefix = []string{"--git-dir=" + target}
@@ -249,13 +252,15 @@ func sampleGitBareOrDir(ctx context.Context, target string, isBare bool, default
 	}
 	headSHA := strings.TrimSpace(shaOut)
 	if knownRevision != "" && strings.EqualFold(knownRevision, headSHA) {
-		return domain.SourceProfileSnapshot{
+		snap := domain.SourceProfileSnapshot{
 			OK:            true,
 			VCSType:       string(domain.RepoVCSGit),
 			RevisionKey:   headSHA,
 			DefaultBranch: resolvedBranch,
 			Unchanged:     true,
 		}
+		populateGitDrift(runGit, deepBaseRevision, headSHA, &snap)
+		return snap
 	}
 
 	treeOut, stderr, err := runGit("ls-tree", "-r", "--name-only", ref)
@@ -277,7 +282,44 @@ func sampleGitBareOrDir(ctx context.Context, target string, isBare bool, default
 
 	snap := buildProfileSnapshotFromFiles(string(domain.RepoVCSGit), headSHA, resolvedBranch, allFiles, readFile)
 	snap.RecentCommits = readGitRecentCommits(runGit, ref)
+	populateGitDrift(runGit, deepBaseRevision, headSHA, &snap)
 	return snap
+}
+
+const structuralDriftFileThreshold = 30
+
+func populateGitDrift(runGit func(args ...string) (string, string, error), deepBase, headSHA string, snap *domain.SourceProfileSnapshot) {
+	base := strings.TrimSpace(deepBase)
+	if base == "" || strings.EqualFold(base, headSHA) {
+		return
+	}
+	if _, _, err := runGit("cat-file", "-e", base+"^{commit}"); err != nil {
+		snap.StructuralDrift = true
+		return
+	}
+	if cntOut, _, err := runGit("rev-list", "--count", base+".."+headSHA); err == nil {
+		var n int
+		if _, sErr := fmt.Sscanf(strings.TrimSpace(cntOut), "%d", &n); sErr == nil {
+			snap.DiffCommitsCount = n
+		}
+	}
+	if namesOut, _, err := runGit("diff", "--name-only", base+".."+headSHA); err == nil {
+		changed := parseLineList(namesOut, 2000)
+		snap.DiffFilesChanged = len(changed)
+		if len(changed) >= structuralDriftFileThreshold {
+			snap.StructuralDrift = true
+		}
+		for _, f := range changed {
+			low := strings.ToLower(f)
+			if isManifestFile(f) || strings.HasSuffix(low, ".proto") || strings.HasSuffix(low, ".thrift") || strings.HasPrefix(low, ".github/workflows/") || strings.EqualFold(path.Base(f), "makefile") {
+				snap.StructuralDrift = true
+				break
+			}
+		}
+	}
+	if statOut, _, err := runGit("diff", "--stat=100", base+".."+headSHA); err == nil {
+		snap.DiffStatSummary = truncateProfileRunes(strings.TrimSpace(statOut), 2400)
+	}
 }
 
 func resolveProfileGitRef(runGit func(args ...string) (string, string, error), defaultBranch string, isBare bool) (string, string) {
@@ -456,17 +498,35 @@ func buildProfileSnapshotFromFiles(
 	readFile func(relPath string, maxBytes int) ([]byte, error),
 ) domain.SourceProfileSnapshot {
 	topSet := make(map[string]struct{})
+	dir2Counts := make(map[string]int)
 	languages := make(map[string]int)
 	manifests := make([]string, 0, 8)
 	docCandidates := make([]string, 0, 8)
 	protoFiles := make([]string, 0, maxProfileProtoFiles)
+	thriftFiles := make([]string, 0, maxProfileProtoFiles)
+	hasMakefile := false
+	hasUnittestSh := false
+	hasManagePy := false
 
 	for _, rel := range allFiles {
 		first, rest, hasSlash := strings.Cut(rel, "/")
 		if hasSlash {
 			topSet[first+"/"] = struct{}{}
+			if second, _, hasSecond := strings.Cut(rest, "/"); hasSecond {
+				dir2Counts[first+"/"+second+"/"]++
+			} else {
+				dir2Counts[first+"/"]++
+			}
 		} else {
 			topSet[first] = struct{}{}
+			switch strings.ToLower(first) {
+			case "makefile":
+				hasMakefile = true
+			case "unittest.sh":
+				hasUnittestSh = true
+			case "manage.py":
+				hasManagePy = true
+			}
 		}
 		if lang := detectFileLanguage(rel); lang != "" {
 			languages[lang]++
@@ -477,8 +537,12 @@ func buildProfileSnapshotFromFiles(
 		if isKeyDocFile(rel, rest) {
 			docCandidates = append(docCandidates, rel)
 		}
-		if strings.HasSuffix(strings.ToLower(rel), ".proto") && len(protoFiles) < maxProfileProtoFiles {
+		low := strings.ToLower(rel)
+		if strings.HasSuffix(low, ".proto") && len(protoFiles) < maxProfileProtoFiles {
 			protoFiles = append(protoFiles, rel)
+		}
+		if strings.HasSuffix(low, ".thrift") && len(thriftFiles) < maxProfileProtoFiles {
+			thriftFiles = append(thriftFiles, rel)
 		}
 	}
 
@@ -490,6 +554,9 @@ func buildProfileSnapshotFromFiles(
 	if len(topEntries) > maxProfileTopEntries {
 		topEntries = topEntries[:maxProfileTopEntries]
 	}
+
+	dirTreeSummary := buildDirTreeSummary(dir2Counts, 45)
+	buildCommands := collectBuildCommands(hasMakefile, hasUnittestSh, hasManagePy, manifests, readFile)
 
 	slices.Sort(manifests)
 	sortKeyDocs(docCandidates)
@@ -560,6 +627,16 @@ func buildProfileSnapshotFromFiles(
 		}
 	}
 
+	for _, tf := range thriftFiles {
+		data, err := readFile(tf, maxProfileManifestBytes)
+		if err != nil || len(data) == 0 {
+			continue
+		}
+		for _, dep := range parseThriftFile(tf, data) {
+			addDep(dep)
+		}
+	}
+
 	moduleNames := make([]string, 0, len(moduleSet))
 	for m := range moduleSet {
 		moduleNames = append(moduleNames, m)
@@ -567,18 +644,110 @@ func buildProfileSnapshotFromFiles(
 	slices.Sort(moduleNames)
 
 	return domain.SourceProfileSnapshot{
-		OK:            true,
-		VCSType:       vcsType,
-		RevisionKey:   revisionKey,
-		DefaultBranch: defaultBranch,
-		TotalFiles:    len(allFiles),
-		TopEntries:    topEntries,
-		Languages:     languages,
-		Manifests:     manifests,
-		ModuleNames:   moduleNames,
-		RawDeps:       deps,
-		DocExcerpts:   excerpts,
+		OK:             true,
+		VCSType:        vcsType,
+		RevisionKey:    revisionKey,
+		DefaultBranch:  defaultBranch,
+		TotalFiles:     len(allFiles),
+		TopEntries:     topEntries,
+		DirTreeSummary: dirTreeSummary,
+		BuildCommands:  buildCommands,
+		Languages:      languages,
+		Manifests:      manifests,
+		ModuleNames:    moduleNames,
+		RawDeps:        deps,
+		DocExcerpts:    excerpts,
 	}
+}
+
+func buildDirTreeSummary(counts map[string]int, limit int) []string {
+	type item struct {
+		dir   string
+		count int
+	}
+	list := make([]item, 0, len(counts))
+	for k, v := range counts {
+		list = append(list, item{dir: k, count: v})
+	}
+	sort.Slice(list, func(i, j int) bool {
+		if list[i].count != list[j].count {
+			return list[i].count > list[j].count
+		}
+		return list[i].dir < list[j].dir
+	})
+	if len(list) > limit {
+		list = list[:limit]
+	}
+	out := make([]string, 0, len(list))
+	for _, it := range list {
+		out = append(out, fmt.Sprintf("%s (%d)", it.dir, it.count))
+	}
+	return out
+}
+
+func collectBuildCommands(hasMakefile, hasUnittestSh, hasManagePy bool, manifests []string, readFile func(string, int) ([]byte, error)) []string {
+	var cmds []string
+	add := func(c string) {
+		if len(cmds) < 16 && !slices.Contains(cmds, c) {
+			cmds = append(cmds, c)
+		}
+	}
+	if hasMakefile {
+		if data, err := readFile("Makefile", 16*1024); err == nil {
+			scanner := bufio.NewScanner(strings.NewReader(string(data)))
+			for scanner.Scan() {
+				line := scanner.Text()
+				if strings.HasPrefix(line, "\t") || strings.HasPrefix(line, " ") || strings.HasPrefix(line, ".") || strings.HasPrefix(line, "#") {
+					continue
+				}
+				if m := reMakeTarget.FindStringSubmatch(line); len(m) == 2 {
+					add("make " + m[1])
+				}
+			}
+		}
+	}
+	for _, mf := range manifests {
+		if strings.EqualFold(path.Base(mf), "package.json") {
+			if data, err := readFile(mf, 32*1024); err == nil {
+				var pkg struct {
+					Scripts map[string]string `json:"scripts"`
+				}
+				if json.Unmarshal(data, &pkg) == nil {
+					dirPrefix := path.Dir(mf)
+					keys := make([]string, 0, len(pkg.Scripts))
+					for k := range pkg.Scripts {
+						keys = append(keys, k)
+					}
+					slices.Sort(keys)
+					for _, k := range keys {
+						if dirPrefix == "." {
+							add("npm run " + k)
+						} else {
+							add(fmt.Sprintf("pnpm --dir %s run %s", dirPrefix, k))
+						}
+					}
+				}
+			}
+		}
+	}
+	if hasUnittestSh {
+		add("./unittest.sh")
+	}
+	if hasManagePy {
+		add("python manage.py test")
+	}
+	return cmds
+}
+
+func parseThriftFile(relPath string, data []byte) []domain.ProfileManifestDep {
+	var deps []domain.ProfileManifestDep
+	scanner := bufio.NewScanner(strings.NewReader(string(data)))
+	for scanner.Scan() {
+		if m := reThriftInclude.FindStringSubmatch(scanner.Text()); len(m) == 2 {
+			deps = append(deps, domain.ProfileManifestDep{Kind: "thrift", Target: m[1], Evidence: relPath})
+		}
+	}
+	return deps
 }
 
 func detectFileLanguage(relPath string) string {
@@ -607,6 +776,8 @@ func detectFileLanguage(relPath string) string {
 		return "c_cpp"
 	case ".proto":
 		return "protobuf"
+	case ".thrift":
+		return "thrift"
 	case ".sql":
 		return "sql"
 	case ".sh", ".bash", ".zsh":

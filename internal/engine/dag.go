@@ -431,6 +431,8 @@ func (s *Service) AdvanceMatterDAG(ctx context.Context, scope domain.AuthScope, 
 			})
 		}); tErr != nil && !errors.Is(tErr, domain.ErrConflict) {
 			obs.Logger(ctx).Warn("transition matter to verifying failed", "matter_id", matter.ID, "err", tErr)
+		} else if tErr == nil && matter.SourceChannel == domain.RepoProfilerSourceChannel {
+			s.finalizeDeepRepoProfileSuccess(ctx, scope, matter)
 		}
 	}
 	return dispatched, firstErr

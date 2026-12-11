@@ -124,17 +124,18 @@ type CleanupWorkspaceOutcome struct {
 
 // ProfileRepositoryInput instructs an execution Node to run read-only profiling and optional git fetch.
 type ProfileRepositoryInput struct {
-	MountMode      domain.RepoMountMode
-	VCSType        string
-	RemoteURL      string
-	LocalPath      string
-	DefaultBranch  string
-	TenantID       string
-	SpaceSlug      string
-	RepoSlug       string
-	FetchRemote    bool
-	KnownRevision  string
-	TimeoutSeconds int
+	MountMode        domain.RepoMountMode
+	VCSType          string
+	RemoteURL        string
+	LocalPath        string
+	DefaultBranch    string
+	TenantID         string
+	SpaceSlug        string
+	RepoSlug         string
+	FetchRemote      bool
+	KnownRevision    string
+	DeepBaseRevision string
+	TimeoutSeconds   int
 }
 
 // NodeCommander is the narrow transport port Engine uses to send synchronous control commands to a Node.
@@ -952,6 +953,9 @@ func (s *Service) OnRunTerminal(ctx context.Context, scope domain.AuthScope, run
 		if _, err := s.AdvanceMatterDAG(ctx, scope, run.MatterID); err != nil {
 			obs.Logger(ctx).Warn("advance DAG after run failure failed", "matter_id", run.MatterID, "run_id", run.ID, "err", err)
 		}
+		if m, mErr := s.store.Matters().GetMatter(ctx, scope, run.MatterID); mErr == nil && m.SourceChannel == domain.RepoProfilerSourceChannel {
+			s.finalizeDeepRepoProfileFailure(ctx, scope, m, false, run.ErrorMessage)
+		}
 		return
 	}
 	fallbacks := filterFallbacks(run.FallbackHarnesses, run.HarnessInstanceID)
@@ -975,6 +979,10 @@ func (s *Service) OnRunTerminal(ctx context.Context, scope domain.AuthScope, run
 				obs.Logger(ctx).Warn("transition step failed after no-fallback quota error", "step_id", st.ID, "err", tErr)
 			}
 		}
+		if m, mErr := s.store.Matters().GetMatter(ctx, scope, run.MatterID); mErr == nil && m.SourceChannel == domain.RepoProfilerSourceChannel {
+			s.finalizeDeepRepoProfileFailure(ctx, scope, m, true, run.ErrorMessage)
+			return
+		}
 		if _, err := s.AdvanceMatterDAG(ctx, scope, run.MatterID); err != nil {
 			obs.Logger(ctx).Warn("advance DAG after no-fallback failure", "matter_id", run.MatterID, "err", err)
 		}
@@ -985,8 +993,14 @@ func (s *Service) OnRunTerminal(ctx context.Context, scope domain.AuthScope, run
 		obs.Logger(ctx).Warn("automatic quota handoff escalated or failed",
 			"run_id", run.ID, "harness", run.HarnessInstanceID, "err", err)
 	}
-	if res.EscalatedGate != nil && s.onGateOpened != nil {
-		s.onGateOpened(*res.EscalatedGate)
+	if res.EscalatedGate != nil {
+		if m, mErr := s.store.Matters().GetMatter(ctx, scope, run.MatterID); mErr == nil && m.SourceChannel == domain.RepoProfilerSourceChannel {
+			s.finalizeDeepRepoProfileFailure(ctx, scope, m, true, run.ErrorMessage)
+			return
+		}
+		if s.onGateOpened != nil {
+			s.onGateOpened(*res.EscalatedGate)
+		}
 	}
 }
 

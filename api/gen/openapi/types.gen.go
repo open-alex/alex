@@ -653,16 +653,37 @@ func (e ProjectDTOStatus) Valid() bool {
 
 // Defines values for PromoteThreadRequestMode.
 const (
-	Auto   PromoteThreadRequestMode = "auto"
-	Design PromoteThreadRequestMode = "design"
+	PromoteThreadRequestModeAuto   PromoteThreadRequestMode = "auto"
+	PromoteThreadRequestModeDesign PromoteThreadRequestMode = "design"
 )
 
 // Valid indicates whether the value is a known member of the PromoteThreadRequestMode enum.
 func (e PromoteThreadRequestMode) Valid() bool {
 	switch e {
-	case Auto:
+	case PromoteThreadRequestModeAuto:
 		return true
-	case Design:
+	case PromoteThreadRequestModeDesign:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RefreshRepositoryProfileRequestMode.
+const (
+	RefreshRepositoryProfileRequestModeAuto RefreshRepositoryProfileRequestMode = "auto"
+	RefreshRepositoryProfileRequestModeDeep RefreshRepositoryProfileRequestMode = "deep"
+	RefreshRepositoryProfileRequestModeSync RefreshRepositoryProfileRequestMode = "sync"
+)
+
+// Valid indicates whether the value is a known member of the RefreshRepositoryProfileRequestMode enum.
+func (e RefreshRepositoryProfileRequestMode) Valid() bool {
+	switch e {
+	case RefreshRepositoryProfileRequestModeAuto:
+		return true
+	case RefreshRepositoryProfileRequestModeDeep:
+		return true
+	case RefreshRepositoryProfileRequestModeSync:
 		return true
 	default:
 		return false
@@ -2452,27 +2473,34 @@ type RecordPitfallRequest struct {
 
 // RefreshRepositoryProfileRequest defines model for RefreshRepositoryProfileRequest.
 type RefreshRepositoryProfileRequest struct {
-	FetchRemote *bool `json:"fetch_remote,omitempty"`
-	Force       *bool `json:"force,omitempty"`
+	FetchRemote *bool                                `json:"fetch_remote,omitempty"`
+	Force       *bool                                `json:"force,omitempty"`
+	Mode        *RefreshRepositoryProfileRequestMode `json:"mode,omitempty"`
 }
+
+// RefreshRepositoryProfileRequestMode defines model for RefreshRepositoryProfileRequest.Mode.
+type RefreshRepositoryProfileRequestMode string
 
 // RefreshRepositoryProfileResponse defines model for RefreshRepositoryProfileResponse.
 type RefreshRepositoryProfileResponse struct {
-	Error        *string   `json:"error,omitempty"`
-	Fetched      *bool     `json:"fetched,omitempty"`
-	NodeId       *string   `json:"node_id,omitempty"`
-	ProfilePath  *string   `json:"profile_path,omitempty"`
-	Relations    int       `json:"relations"`
-	RepositoryId string    `json:"repository_id"`
-	Revision     *string   `json:"revision,omitempty"`
-	SkipReason   *string   `json:"skip_reason,omitempty"`
-	Skipped      *bool     `json:"skipped,omitempty"`
-	Slug         string    `json:"slug"`
-	Summary      *string   `json:"summary,omitempty"`
-	Tags         *[]string `json:"tags,omitempty"`
-	Unchanged    *bool     `json:"unchanged,omitempty"`
-	UpdatedAt    time.Time `json:"updated_at"`
-	UsedLlm      *bool     `json:"used_llm,omitempty"`
+	DeepCapabilityId    *string   `json:"deep_capability_id,omitempty"`
+	DeepProfileMatterId *string   `json:"deep_profile_matter_id,omitempty"`
+	DeepProfileStatus   *string   `json:"deep_profile_status,omitempty"`
+	Error               *string   `json:"error,omitempty"`
+	Fetched             *bool     `json:"fetched,omitempty"`
+	NodeId              *string   `json:"node_id,omitempty"`
+	ProfilePath         *string   `json:"profile_path,omitempty"`
+	Relations           int       `json:"relations"`
+	RepositoryId        string    `json:"repository_id"`
+	Revision            *string   `json:"revision,omitempty"`
+	SkipReason          *string   `json:"skip_reason,omitempty"`
+	Skipped             *bool     `json:"skipped,omitempty"`
+	Slug                string    `json:"slug"`
+	StructuralDrift     *bool     `json:"structural_drift,omitempty"`
+	Summary             *string   `json:"summary,omitempty"`
+	Tags                *[]string `json:"tags,omitempty"`
+	Unchanged           *bool     `json:"unchanged,omitempty"`
+	UpdatedAt           time.Time `json:"updated_at"`
 }
 
 // RegisterExternalMCPRequest defines model for RegisterExternalMCPRequest.
@@ -2528,51 +2556,59 @@ type RepoNodeBindingDTOVerifyStatus string
 
 // RepositoryCoreDTO defines model for RepositoryCoreDTO.
 type RepositoryCoreDTO struct {
-	AutoFetchEnabled *bool      `json:"auto_fetch_enabled,omitempty"`
-	CreatedAt        time.Time  `json:"created_at"`
-	DefaultBranch    string     `json:"default_branch"`
-	Id               string     `json:"id"`
-	LastFetchedAt    *time.Time `json:"last_fetched_at,omitempty"`
-	LastProfileError *string    `json:"last_profile_error,omitempty"`
-	LastProfiledAt   *time.Time `json:"last_profiled_at,omitempty"`
-	Name             string     `json:"name"`
-	NormalizedRemote string     `json:"normalized_remote"`
-	ProfileNodeId    *string    `json:"profile_node_id,omitempty"`
-	ProfilePath      *string    `json:"profile_path,omitempty"`
-	ProfileRevision  *string    `json:"profile_revision,omitempty"`
-	ProfileSummary   *string    `json:"profile_summary,omitempty"`
-	ProfileTags      *[]string  `json:"profile_tags,omitempty"`
-	RemoteUrl        string     `json:"remote_url"`
-	Slug             string     `json:"slug"`
-	SpaceId          string     `json:"space_id"`
-	UpdatedAt        time.Time  `json:"updated_at"`
-	VcsType          string     `json:"vcs_type"`
+	AutoFetchEnabled    *bool      `json:"auto_fetch_enabled,omitempty"`
+	CreatedAt           time.Time  `json:"created_at"`
+	DeepProfileMatterId *string    `json:"deep_profile_matter_id,omitempty"`
+	DeepProfileRevision *string    `json:"deep_profile_revision,omitempty"`
+	DeepProfileStatus   *string    `json:"deep_profile_status,omitempty"`
+	DeepProfiledAt      *time.Time `json:"deep_profiled_at,omitempty"`
+	DefaultBranch       string     `json:"default_branch"`
+	Id                  string     `json:"id"`
+	LastFetchedAt       *time.Time `json:"last_fetched_at,omitempty"`
+	LastProfileError    *string    `json:"last_profile_error,omitempty"`
+	LastProfiledAt      *time.Time `json:"last_profiled_at,omitempty"`
+	Name                string     `json:"name"`
+	NormalizedRemote    string     `json:"normalized_remote"`
+	ProfileNodeId       *string    `json:"profile_node_id,omitempty"`
+	ProfilePath         *string    `json:"profile_path,omitempty"`
+	ProfileRevision     *string    `json:"profile_revision,omitempty"`
+	ProfileSummary      *string    `json:"profile_summary,omitempty"`
+	ProfileTags         *[]string  `json:"profile_tags,omitempty"`
+	RemoteUrl           string     `json:"remote_url"`
+	Slug                string     `json:"slug"`
+	SpaceId             string     `json:"space_id"`
+	UpdatedAt           time.Time  `json:"updated_at"`
+	VcsType             string     `json:"vcs_type"`
 }
 
 // RepositoryDTO defines model for RepositoryDTO.
 type RepositoryDTO struct {
-	AutoFetchEnabled   *bool                     `json:"auto_fetch_enabled,omitempty"`
-	Bindings           []RepoNodeBindingDTO      `json:"bindings"`
-	CreatedAt          time.Time                 `json:"created_at"`
-	DefaultBranch      string                    `json:"default_branch"`
-	Id                 string                    `json:"id"`
-	LastFetchedAt      *time.Time                `json:"last_fetched_at,omitempty"`
-	LastProfileError   *string                   `json:"last_profile_error,omitempty"`
-	LastProfiledAt     *time.Time                `json:"last_profiled_at,omitempty"`
-	LinkedProjectCount int64                     `json:"linked_project_count"`
-	LinkedProjects     []LinkedProjectSummaryDTO `json:"linked_projects"`
-	Name               string                    `json:"name"`
-	NormalizedRemote   string                    `json:"normalized_remote"`
-	ProfileNodeId      *string                   `json:"profile_node_id,omitempty"`
-	ProfilePath        *string                   `json:"profile_path,omitempty"`
-	ProfileRevision    *string                   `json:"profile_revision,omitempty"`
-	ProfileSummary     *string                   `json:"profile_summary,omitempty"`
-	ProfileTags        *[]string                 `json:"profile_tags,omitempty"`
-	RemoteUrl          string                    `json:"remote_url"`
-	Slug               string                    `json:"slug"`
-	SpaceId            string                    `json:"space_id"`
-	UpdatedAt          time.Time                 `json:"updated_at"`
-	VcsType            string                    `json:"vcs_type"`
+	AutoFetchEnabled    *bool                     `json:"auto_fetch_enabled,omitempty"`
+	Bindings            []RepoNodeBindingDTO      `json:"bindings"`
+	CreatedAt           time.Time                 `json:"created_at"`
+	DeepProfileMatterId *string                   `json:"deep_profile_matter_id,omitempty"`
+	DeepProfileRevision *string                   `json:"deep_profile_revision,omitempty"`
+	DeepProfileStatus   *string                   `json:"deep_profile_status,omitempty"`
+	DeepProfiledAt      *time.Time                `json:"deep_profiled_at,omitempty"`
+	DefaultBranch       string                    `json:"default_branch"`
+	Id                  string                    `json:"id"`
+	LastFetchedAt       *time.Time                `json:"last_fetched_at,omitempty"`
+	LastProfileError    *string                   `json:"last_profile_error,omitempty"`
+	LastProfiledAt      *time.Time                `json:"last_profiled_at,omitempty"`
+	LinkedProjectCount  int64                     `json:"linked_project_count"`
+	LinkedProjects      []LinkedProjectSummaryDTO `json:"linked_projects"`
+	Name                string                    `json:"name"`
+	NormalizedRemote    string                    `json:"normalized_remote"`
+	ProfileNodeId       *string                   `json:"profile_node_id,omitempty"`
+	ProfilePath         *string                   `json:"profile_path,omitempty"`
+	ProfileRevision     *string                   `json:"profile_revision,omitempty"`
+	ProfileSummary      *string                   `json:"profile_summary,omitempty"`
+	ProfileTags         *[]string                 `json:"profile_tags,omitempty"`
+	RemoteUrl           string                    `json:"remote_url"`
+	Slug                string                    `json:"slug"`
+	SpaceId             string                    `json:"space_id"`
+	UpdatedAt           time.Time                 `json:"updated_at"`
+	VcsType             string                    `json:"vcs_type"`
 }
 
 // RepositoryMutationResponse defines model for RepositoryMutationResponse.

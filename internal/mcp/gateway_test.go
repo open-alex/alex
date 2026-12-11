@@ -724,3 +724,79 @@ func TestGatewayProjectMetaAndGraphNeighborsIsolation(t *testing.T) {
 		}
 	}
 }
+
+func TestGatewayBrainWritePrefixJailProtectsNotesAndOtherRepos(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	dir := t.TempDir()
+	home, err := fsroot.ResolveHome(dir)
+	if err != nil {
+		t.Fatalf("resolve home: %v", err)
+	}
+	hubRoot, err := home.OpenHub("default", false)
+	if err != nil {
+		t.Fatalf("open hub: %v", err)
+	}
+	defer func() { _ = hubRoot.Close() }()
+	brain := fsroot.NewBrainStore(hubRoot)
+
+	gw := mcp.NewGateway(mcp.Deps{
+		Brain:   brain,
+		Metrics: obs.NewMetrics(),
+	})
+	defer func() { _ = gw.Close() }()
+
+	scope := domain.DefaultAuthScope()
+	rc := mcp.RunContext{
+		RunID:                  "r-prof",
+		SpaceID:                "default",
+		ReadOnly:               true,
+		AllowedToolsRestricted: true,
+		AllowedTools:           []string{"alex_brain_read", "alex_brain_write"},
+		BrainWritePrefix:       "spaces/default/repos/cap_v2/",
+		BrainWriteDenyFiles:    []string{"notes.md"},
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gw.ServeMCP(w, r.WithContext(mcp.WithRunContext(r.Context(), rc)), scope, domain.VisibilitySpace)
+	}))
+	defer srv.Close()
+
+	client := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "prof-test", Version: "0.1.0"}, nil)
+	sess, err := client.Connect(ctx, &sdkmcp.StreamableClientTransport{Endpoint: srv.URL, DisableStandaloneSSE: true}, nil)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer func() { _ = sess.Close() }()
+
+	// Allowed: index.md and architecture.md inside jailed prefix.
+	for _, p := range []string{"spaces/default/repos/cap_v2/index.md", "spaces/default/repos/cap_v2/architecture.md"} {
+		res, err := sess.CallTool(ctx, &sdkmcp.CallToolParams{
+			Name: "alex_brain_write",
+			Arguments: map[string]any{
+				"path":      p,
+				"title":     "Cap V2 Doc",
+				"entity_id": "repo:cap_v2",
+				"tags":      []string{"python", "django"},
+				"body":      "# Cap V2\nVerified architecture.\n",
+			},
+		})
+		if err != nil || res.IsError {
+			t.Fatalf("expected jailed write to %s to succeed, err=%v res=%+v", p, err, res)
+		}
+	}
+
+	// Denied: human-owned notes.md inside prefix, other repo, or ADR outside prefix.
+	for _, bad := range []map[string]any{
+		{"path": "spaces/default/repos/cap_v2/notes.md", "title": "Notes", "body": "overwrite human notes"},
+		{"path": "spaces/default/repos/alex/index.md", "title": "Alex", "body": "cross-repo tamper"},
+		{"path": "spaces/default/adrs/adr-001.md", "title": "ADR", "body": "escape prefix"},
+		{"category": "knowledge", "slug": "escape", "title": "Escape", "body": "no explicit path"},
+	} {
+		if res, err := sess.CallTool(ctx, &sdkmcp.CallToolParams{
+			Name:      "alex_brain_write",
+			Arguments: bad,
+		}); err == nil && !res.IsError {
+			t.Fatalf("expected jailed write %+v to be denied, got %s", bad, extractFirstText(res))
+		}
+	}
+}

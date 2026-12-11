@@ -15,46 +15,53 @@ import (
 )
 
 const (
-	// DefaultRepoProfileInterval is the periodic background git-fetch & profiling cadence (6 hours).
+	// DefaultRepoProfileInterval is the periodic background git-fetch & drift-check cadence (6 hours).
 	DefaultRepoProfileInterval = 6 * time.Hour
 
 	repoProfileCooldown       = 10 * time.Minute
 	repoProfileAsyncTimeout   = 45 * time.Second
 	repoProfileNodeTimeoutSec = 30
-	repoProfileLLMTimeout     = 12 * time.Second
 	repoProfileBaseBackoff    = 15 * time.Minute
 	repoProfileMaxBackoff     = 6 * time.Hour
 
-	autoFactsStartFence   = "<!-- alex:auto-facts:start -->"
-	autoFactsEndFence     = "<!-- alex:auto-facts:end -->"
-	autoSummaryStartFence = "<!-- alex:auto-summary:start -->"
-	autoSummaryEndFence   = "<!-- alex:auto-summary:end -->"
-	defaultManualSection  = "## 人工备注与隐性约定\n\n_在此补充模块职责、发布约束或隐性依赖；自动刷新不会覆盖本节内容。_"
+	autoFactsStartFence = "<!-- alex:auto-facts:start -->"
+	autoFactsEndFence   = "<!-- alex:auto-facts:end -->"
+)
+
+// RepoProfileMode selects how RefreshRepositoryProfile executes.
+const (
+	RepoProfileModeSync = "sync" // 0-token deterministic fetch + facts + drift check only
+	RepoProfileModeAuto = "auto" // deterministic sync; auto-launch 2-step Agent deep profile if absent or structural drift
+	RepoProfileModeDeep = "deep" // deterministic sync + unconditionally launch 2-step Agent deep profile
 )
 
 // RefreshRepositoryProfileOptions controls a single repository/directory profile refresh.
 type RefreshRepositoryProfileOptions struct {
-	Force       bool // bypass 10m cooldown and revision-unchanged short-circuit
-	FetchRemote bool // run non-interactive git fetch --prune before profiling
+	Mode        string // sync | auto | deep (default sync)
+	Force       bool   // bypass 10m cooldown and revision-unchanged short-circuit
+	FetchRemote bool   // run non-interactive git fetch --prune before profiling
 }
 
-// RefreshRepositoryProfileResult summarizes the outcome of profiling one repository/directory.
+// RefreshRepositoryProfileResult summarizes the outcome of syncing/profiling one repository/directory.
 type RefreshRepositoryProfileResult struct {
-	RepositoryID string    `json:"repository_id"`
-	Slug         string    `json:"slug"`
-	NodeID       string    `json:"node_id,omitempty"`
-	ProfilePath  string    `json:"profile_path,omitempty"`
-	Revision     string    `json:"revision,omitempty"`
-	Tags         []string  `json:"tags,omitempty"`
-	Summary      string    `json:"summary,omitempty"`
-	Skipped      bool      `json:"skipped,omitempty"`
-	SkipReason   string    `json:"skip_reason,omitempty"`
-	Unchanged    bool      `json:"unchanged,omitempty"`
-	Fetched      bool      `json:"fetched,omitempty"`
-	UsedLLM      bool      `json:"used_llm,omitempty"`
-	Relations    int       `json:"relations"`
-	Error        string    `json:"error,omitempty"`
-	UpdatedAt    time.Time `json:"updated_at"`
+	RepositoryID        string    `json:"repository_id"`
+	Slug                string    `json:"slug"`
+	NodeID              string    `json:"node_id,omitempty"`
+	ProfilePath         string    `json:"profile_path,omitempty"`
+	Revision            string    `json:"revision,omitempty"`
+	Tags                []string  `json:"tags,omitempty"`
+	Summary             string    `json:"summary,omitempty"`
+	Skipped             bool      `json:"skipped,omitempty"`
+	SkipReason          string    `json:"skip_reason,omitempty"`
+	Unchanged           bool      `json:"unchanged,omitempty"`
+	Fetched             bool      `json:"fetched,omitempty"`
+	StructuralDrift     bool      `json:"structural_drift,omitempty"`
+	DeepProfileStatus   string    `json:"deep_profile_status,omitempty"`
+	DeepProfileMatterID string    `json:"deep_profile_matter_id,omitempty"`
+	DeepCapabilityID    string    `json:"deep_capability_id,omitempty"`
+	Relations           int       `json:"relations"`
+	Error               string    `json:"error,omitempty"`
+	UpdatedAt           time.Time `json:"updated_at"`
 }
 
 // ProjectMetaQuery filters the fast read-only project/repository metadata lookup.
@@ -64,24 +71,29 @@ type ProjectMetaQuery struct {
 	RepoID    string
 }
 
-// ProjectMetaRepoItem summarizes one profiled repository for zero-shell Agent consumption.
+// ProjectMetaRepoItem summarizes one profiled repository and its 2-layer Brain docs for zero-shell Agent orientation.
 type ProjectMetaRepoItem struct {
-	RepositoryID     string                 `json:"repository_id"`
-	Slug             string                 `json:"slug"`
-	Name             string                 `json:"name"`
-	Alias            string                 `json:"alias,omitempty"`
-	VCSType          string                 `json:"vcs_type"`
-	DefaultBranch    string                 `json:"default_branch,omitempty"`
-	RemoteURL        string                 `json:"remote_url,omitempty"`
-	ProfilePath      string                 `json:"profile_path,omitempty"`
-	ProfileRevision  string                 `json:"profile_revision,omitempty"`
-	ProfileNodeID    string                 `json:"profile_node_id,omitempty"`
-	ProfileSummary   string                 `json:"profile_summary,omitempty"`
-	Tags             []string               `json:"tags,omitempty"`
-	LastFetchedAt    *time.Time             `json:"last_fetched_at,omitempty"`
-	LastProfiledAt   *time.Time             `json:"last_profiled_at,omitempty"`
-	LastProfileError string                 `json:"last_profile_error,omitempty"`
-	DirectRelations  []domain.BrainRelation `json:"direct_relations,omitempty"`
+	RepositoryID        string                 `json:"repository_id"`
+	Slug                string                 `json:"slug"`
+	Name                string                 `json:"name"`
+	Alias               string                 `json:"alias,omitempty"`
+	VCSType             string                 `json:"vcs_type"`
+	DefaultBranch       string                 `json:"default_branch,omitempty"`
+	RemoteURL           string                 `json:"remote_url,omitempty"`
+	ProfilePath         string                 `json:"profile_path,omitempty"`
+	ProfileDocs         []string               `json:"profile_docs,omitempty"`
+	ProfileRevision     string                 `json:"profile_revision,omitempty"`
+	ProfileNodeID       string                 `json:"profile_node_id,omitempty"`
+	ProfileSummary      string                 `json:"profile_summary,omitempty"`
+	Tags                []string               `json:"tags,omitempty"`
+	DeepProfileRevision string                 `json:"deep_profile_revision,omitempty"`
+	DeepProfileStatus   string                 `json:"deep_profile_status,omitempty"`
+	DeepProfileMatterID string                 `json:"deep_profile_matter_id,omitempty"`
+	DeepProfiledAt      *time.Time             `json:"deep_profiled_at,omitempty"`
+	LastFetchedAt       *time.Time             `json:"last_fetched_at,omitempty"`
+	LastProfiledAt      *time.Time             `json:"last_profiled_at,omitempty"`
+	LastProfileError    string                 `json:"last_profile_error,omitempty"`
+	DirectRelations     []domain.BrainRelation `json:"direct_relations,omitempty"`
 }
 
 // ProjectMetaProjectItem summarizes one Project and its linked repositories.
@@ -102,7 +114,12 @@ type ProjectMetaResult struct {
 	UnlinkedRepo []ProjectMetaRepoItem    `json:"unlinked_repos,omitempty"`
 }
 
-// ScheduleRepositoryProfile asynchronously triggers a single-repo profile build (deduplicated per repo ID).
+// RepoProfileIndexPath returns the canonical Layer-1 Brain path for a repository (`spaces/<space>/repos/<slug>/index.md`).
+func RepoProfileIndexPath(spaceID, repoSlug string) string {
+	return fmt.Sprintf("spaces/%s/repos/%s/index.md", strings.TrimSpace(spaceID), strings.TrimSpace(repoSlug))
+}
+
+// ScheduleRepositoryProfile asynchronously triggers a single-repo auto sync (+ initial deep profile if absent).
 func (s *Service) ScheduleRepositoryProfile(scope domain.AuthScope, repositoryID string) {
 	cleanID := strings.TrimSpace(repositoryID)
 	if cleanID == "" || s.brain == nil || s.commander == nil {
@@ -122,6 +139,7 @@ func (s *Service) ScheduleRepositoryProfile(scope domain.AuthScope, repositoryID
 		pCtx, cancel := context.WithTimeout(bgCtx, repoProfileAsyncTimeout)
 		defer cancel()
 		if _, err := s.refreshRepositoryProfileUnlocked(pCtx, scope, cleanID, RefreshRepositoryProfileOptions{
+			Mode:        RepoProfileModeAuto,
 			Force:       false,
 			FetchRemote: true,
 		}); err != nil {
@@ -130,7 +148,8 @@ func (s *Service) ScheduleRepositoryProfile(scope domain.AuthScope, repositoryID
 	}()
 }
 
-// RefreshRepositoryProfile runs source profiling for one repository (single-node dedup, cooldown, SHA gating).
+// RefreshRepositoryProfile runs 0-token deterministic source sync and (in auto/deep mode) triggers
+// the authorized-Harness 2-step read-only Agent deep profiler without ever making direct LLM API calls.
 func (s *Service) RefreshRepositoryProfile(ctx context.Context, scope domain.AuthScope, repositoryID string, opts RefreshRepositoryProfileOptions) (RefreshRepositoryProfileResult, error) {
 	cleanID := strings.TrimSpace(repositoryID)
 	if cleanID == "" {
@@ -148,7 +167,8 @@ func (s *Service) RefreshRepositoryProfile(ctx context.Context, scope domain.Aut
 	return s.refreshRepositoryProfileUnlocked(ctx, scope, cleanID, opts)
 }
 
-// SweepRepositoryProfiles iterates over all auto-fetch-enabled repositories and refreshes stale profiles.
+// SweepRepositoryProfiles iterates over all auto-fetch-enabled repositories every 6h:
+// runs 0-token deterministic fetch + drift detection, and triggers incremental deep profiling only on structural drift.
 func (s *Service) SweepRepositoryProfiles(ctx context.Context, scope domain.AuthScope) (refreshed, skipped, failed int) {
 	if s.store == nil || s.brain == nil || s.commander == nil {
 		return 0, 0, 0
@@ -172,6 +192,7 @@ func (s *Service) SweepRepositoryProfiles(ctx context.Context, scope domain.Auth
 			continue
 		}
 		res, rErr := s.RefreshRepositoryProfile(ctx, scope, repo.ID, RefreshRepositoryProfileOptions{
+			Mode:        RepoProfileModeAuto,
 			Force:       false,
 			FetchRemote: true,
 		})
@@ -189,6 +210,17 @@ func (s *Service) SweepRepositoryProfiles(ctx context.Context, scope domain.Auth
 	return refreshed, skipped, failed
 }
 
+func normalizeRepoProfileMode(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case RepoProfileModeDeep:
+		return RepoProfileModeDeep
+	case RepoProfileModeAuto:
+		return RepoProfileModeAuto
+	default:
+		return RepoProfileModeSync
+	}
+}
+
 func (s *Service) refreshRepositoryProfileUnlocked(
 	ctx context.Context,
 	scope domain.AuthScope,
@@ -196,6 +228,7 @@ func (s *Service) refreshRepositoryProfileUnlocked(
 	opts RefreshRepositoryProfileOptions,
 ) (RefreshRepositoryProfileResult, error) {
 	now := s.now()
+	mode := normalizeRepoProfileMode(opts.Mode)
 	if s.store == nil || s.brain == nil {
 		return RefreshRepositoryProfileResult{}, errors.New("repository profiler requires store and brain")
 	}
@@ -206,18 +239,20 @@ func (s *Service) refreshRepositoryProfileUnlocked(
 	if err != nil {
 		return RefreshRepositoryProfileResult{}, err
 	}
-	if !opts.Force && repo.LastProfiledAt != nil && now.Sub(*repo.LastProfiledAt) < repoProfileCooldown && repo.LastProfileError == "" {
+	if !opts.Force && mode != RepoProfileModeDeep && repo.LastProfiledAt != nil && now.Sub(*repo.LastProfiledAt) < repoProfileCooldown && repo.LastProfileError == "" {
 		return RefreshRepositoryProfileResult{
-			RepositoryID: repo.ID,
-			Slug:         repo.Slug,
-			NodeID:       repo.ProfileNodeID,
-			ProfilePath:  repo.ProfilePath,
-			Revision:     repo.ProfileRevision,
-			Tags:         repo.ProfileTags,
-			Summary:      repo.ProfileSummary,
-			Skipped:      true,
-			SkipReason:   "cooldown",
-			UpdatedAt:    now,
+			RepositoryID:        repo.ID,
+			Slug:                repo.Slug,
+			NodeID:              repo.ProfileNodeID,
+			ProfilePath:         repo.ProfilePath,
+			Revision:            repo.ProfileRevision,
+			Tags:                repo.ProfileTags,
+			Summary:             repo.ProfileSummary,
+			DeepProfileStatus:   repo.DeepProfileStatus,
+			DeepProfileMatterID: repo.DeepProfileMatterID,
+			Skipped:             true,
+			SkipReason:          "cooldown",
+			UpdatedAt:           now,
 		}, nil
 	}
 
@@ -232,8 +267,9 @@ func (s *Service) refreshRepositoryProfileUnlocked(
 		}, pickErr
 	}
 
+	canonicalIndexPath := RepoProfileIndexPath(repo.SpaceID, repo.Slug)
 	knownRev := repo.ProfileRevision
-	if opts.Force || repo.ProfilePath == "" {
+	if opts.Force || repo.ProfilePath != canonicalIndexPath {
 		knownRev = ""
 	}
 	defaultBranch := repo.DefaultBranch
@@ -243,17 +279,18 @@ func (s *Service) refreshRepositoryProfileUnlocked(
 	fetchRemote := opts.FetchRemote && repo.VCSType != string(domain.RepoVCSDirectory)
 
 	snap, callErr := s.commander.ProfileRepository(ctx, binding.NodeID, ProfileRepositoryInput{
-		MountMode:      binding.MountMode,
-		VCSType:        repo.VCSType,
-		RemoteURL:      repo.RemoteURL,
-		LocalPath:      binding.LocalPath,
-		DefaultBranch:  defaultBranch,
-		TenantID:       scope.TenantID,
-		SpaceSlug:      repo.SpaceID,
-		RepoSlug:       repo.Slug,
-		FetchRemote:    fetchRemote,
-		KnownRevision:  knownRev,
-		TimeoutSeconds: repoProfileNodeTimeoutSec,
+		MountMode:        binding.MountMode,
+		VCSType:          repo.VCSType,
+		RemoteURL:        repo.RemoteURL,
+		LocalPath:        binding.LocalPath,
+		DefaultBranch:    defaultBranch,
+		TenantID:         scope.TenantID,
+		SpaceSlug:        repo.SpaceID,
+		RepoSlug:         repo.Slug,
+		FetchRemote:      fetchRemote,
+		KnownRevision:    knownRev,
+		DeepBaseRevision: repo.DeepProfileRevision,
+		TimeoutSeconds:   repoProfileNodeTimeoutSec,
 	})
 	if callErr != nil {
 		s.recordRepoProfileFailure(ctx, scope, repo.ID, callErr.Error(), now)
@@ -283,8 +320,8 @@ func (s *Service) refreshRepositoryProfileUnlocked(
 		}, errors.New(msg)
 	}
 
-	// SHA / hash unchanged -> update fetch/profile timestamps and skip Brain rewrite + LLM call!
-	if snap.Unchanged && repo.ProfilePath != "" {
+	var res RefreshRepositoryProfileResult
+	if snap.Unchanged && repo.ProfilePath == canonicalIndexPath {
 		s.clearRepoProfileFailure(repo.ID)
 		errText := strings.TrimSpace(snap.FetchError)
 		upd := domain.RepoProfileUpdate{
@@ -299,29 +336,73 @@ func (s *Service) refreshRepositoryProfileUnlocked(
 		if uErr := s.store.Repositories().UpdateRepositoryProfile(ctx, scope, repo.ID, upd); uErr != nil {
 			obs.Logger(ctx).Warn("update unchanged repo profile metadata failed", "repo_id", repo.ID, "err", uErr)
 		}
-		return RefreshRepositoryProfileResult{
-			RepositoryID: repo.ID,
-			Slug:         repo.Slug,
-			NodeID:       binding.NodeID,
-			ProfilePath:  repo.ProfilePath,
-			Revision:     snap.RevisionKey,
-			Tags:         repo.ProfileTags,
-			Summary:      repo.ProfileSummary,
-			Unchanged:    true,
-			Fetched:      snap.Fetched,
-			Error:        errText,
-			UpdatedAt:    now,
-		}, nil
+		res = RefreshRepositoryProfileResult{
+			RepositoryID:        repo.ID,
+			Slug:                repo.Slug,
+			NodeID:              binding.NodeID,
+			ProfilePath:         repo.ProfilePath,
+			Revision:            snap.RevisionKey,
+			Tags:                repo.ProfileTags,
+			Summary:             repo.ProfileSummary,
+			Unchanged:           true,
+			Fetched:             snap.Fetched,
+			StructuralDrift:     snap.StructuralDrift,
+			DeepProfileStatus:   repo.DeepProfileStatus,
+			DeepProfileMatterID: repo.DeepProfileMatterID,
+			Error:               errText,
+			UpdatedAt:           now,
+		}
+	} else {
+		writtenRes, wErr := s.writeDeterministicRepoIndex(ctx, scope, repo, binding, snap, now)
+		if wErr != nil {
+			return RefreshRepositoryProfileResult{
+				RepositoryID: repo.ID,
+				Slug:         repo.Slug,
+				NodeID:       binding.NodeID,
+				Error:        wErr.Error(),
+				UpdatedAt:    now,
+			}, wErr
+		}
+		res = writtenRes
+		// Refresh repo snapshot after deterministic write so deep profiler sees updated ProfileRevision/ProfilePath.
+		if refreshedRepo, gErr := s.store.Repositories().GetRepository(ctx, scope, repo.ID); gErr == nil {
+			repo = refreshedRepo
+		}
 	}
 
-	// Build relations, deterministic facts, and optional fast-LLM semantic summary/tags/soft deps.
-	profileSlug := "repo-" + repo.Slug
-	readPath := strings.TrimSpace(repo.ProfilePath)
-	if readPath == "" {
-		readPath = fmt.Sprintf("spaces/%s/knowledge/%s.md", repo.SpaceID, profileSlug)
+	// Trigger 2-step authorized-Harness Agentic Deep Profile when requested or on structural drift.
+	shouldDeep := mode == RepoProfileModeDeep
+	if mode == RepoProfileModeAuto {
+		neverDeep := strings.TrimSpace(repo.DeepProfileRevision) == ""
+		deferredRetry := repo.DeepProfileStatus == "deferred_quota"
+		if neverDeep || snap.StructuralDrift || deferredRetry {
+			shouldDeep = true
+		}
 	}
+	if shouldDeep {
+		deepRes, dErr := s.TriggerDeepRepoProfile(ctx, scope, repo, snap, mode == RepoProfileModeDeep)
+		if dErr != nil {
+			obs.Logger(ctx).Warn("trigger deep repo profile failed", "repo_id", repo.ID, "err", dErr)
+		} else {
+			res.DeepProfileStatus = deepRes.Status
+			res.DeepProfileMatterID = deepRes.MatterID
+			res.DeepCapabilityID = deepRes.CapabilityID
+		}
+	}
+	return res, nil
+}
+
+func (s *Service) writeDeterministicRepoIndex(
+	ctx context.Context,
+	scope domain.AuthScope,
+	repo domain.Repository,
+	binding domain.RepoNodeBinding,
+	snap domain.SourceProfileSnapshot,
+	now time.Time,
+) (RefreshRepositoryProfileResult, error) {
+	indexPath := RepoProfileIndexPath(repo.SpaceID, repo.Slug)
 	var existingDoc domain.BrainDoc
-	if readDoc, rErr := s.brain.ReadDoc(ctx, scope, readPath, domain.VisibilityPrivate); rErr == nil {
+	if readDoc, rErr := s.brain.ReadDoc(ctx, scope, indexPath, domain.VisibilityPrivate); rErr == nil {
 		existingDoc = readDoc
 	}
 
@@ -330,49 +411,25 @@ func (s *Service) refreshRepositoryProfileUnlocked(
 	detTags := buildDeterministicRepoTags(repo, snap)
 	detSummary := buildDeterministicRepoSummary(repo, snap, detTags)
 
-	finalTags := detTags
-	finalSummary := detSummary
-	var inferredRelations []domain.BrainRelation
-	usedLLM := false
-
-	if enricher, allowed := s.resolveProfileEnricher(ctx, scope); allowed && enricher != nil {
-		brainCtx := s.collectRelatedBrainContextForRepo(ctx, scope, repo)
-		enrichIn := buildRepoEnrichInput(repo, snap, siblingRepos, brainCtx)
-		llmCtx, cancel := context.WithTimeout(ctx, repoProfileLLMTimeout)
-		enriched, eErr := enricher.EnrichRepoProfile(llmCtx, enrichIn)
-		cancel()
-		if eErr == nil {
-			s.sag2Mu.Lock()
-			s.sag2LLMCB.recordSuccess()
-			s.sag2Mu.Unlock()
-			usedLLM = true
-			if enriched.Summary != "" {
-				finalSummary = enriched.Summary
-			}
-			if len(enriched.Tags) > 0 {
-				finalTags = mergeNormalizedTags(detTags, enriched.Tags, 12)
-			}
-			inferredRelations = filterInferredRelations(repo.Slug, siblingRepos, enriched.InferredRelations)
-		} else {
-			s.sag2Mu.Lock()
-			s.sag2LLMCB.recordFailure(now)
-			s.sag2Mu.Unlock()
-			obs.Logger(ctx).Warn("repo profile llm enrichment failed; using deterministic profile", "repo_id", repo.ID, "err", eErr)
-		}
+	// Preserve existing deep-profiled tags, summary, and non-deterministic relations if already present.
+	finalTags := mergeNormalizedTags(existingDoc.Tags, detTags, 12)
+	finalSummary := repo.ProfileSummary
+	if strings.TrimSpace(finalSummary) == "" || repo.DeepProfileStatus != "ready" {
+		finalSummary = detSummary
 	}
 
 	manualRelations := extractManualRelations(existingDoc.Relations)
+	inferredRelations := extractInferredRelations(existingDoc.Relations)
 	mergedRelations := mergeBrainRelations(detRelations, manualRelations, inferredRelations)
-
 	aliases := buildRepoAliases(repo, snap)
-	factsBlock := renderRepoFactsSection(repo, binding, snap, mergedRelations, now)
-	summaryBlock := renderRepoSummarySection(finalSummary, finalTags, usedLLM)
-	body := mergeFencedProfileBody(existingDoc.Body, repo.Name, factsBlock, summaryBlock)
+
+	factsContent := renderRepoFactsSection(repo, binding, snap, mergedRelations, now)
+	body := mergeAutoFactsBlock(existingDoc.Body, repo.Name, detSummary, factsContent)
 
 	written, wErr := s.brain.WriteDoc(ctx, scope, domain.BrainDoc{
+		Path:       indexPath,
 		SpaceID:    repo.SpaceID,
-		Category:   "knowledge",
-		Slug:       profileSlug,
+		Category:   "repos",
 		Title:      fmt.Sprintf("%s 仓库画像", repo.Name),
 		Visibility: domain.VisibilitySpace,
 		EntityID:   "repo:" + repo.Slug,
@@ -385,13 +442,7 @@ func (s *Service) refreshRepositoryProfileUnlocked(
 	})
 	if wErr != nil {
 		s.recordRepoProfileFailure(ctx, scope, repo.ID, wErr.Error(), now)
-		return RefreshRepositoryProfileResult{
-			RepositoryID: repo.ID,
-			Slug:         repo.Slug,
-			NodeID:       binding.NodeID,
-			Error:        wErr.Error(),
-			UpdatedAt:    now,
-		}, wErr
+		return RefreshRepositoryProfileResult{}, wErr
 	}
 
 	s.clearRepoProfileFailure(repo.ID)
@@ -414,7 +465,6 @@ func (s *Service) refreshRepositoryProfileUnlocked(
 		return RefreshRepositoryProfileResult{}, fmt.Errorf("engine.repo_profile.persist: %w", uErr)
 	}
 
-	// Best-effort refresh of linked Project overview cards in spaces/<space>/projects/<slug>.md.
 	for _, proj := range linkedProjects {
 		if pErr := s.refreshProjectOverviewDoc(ctx, scope, proj, now); pErr != nil {
 			obs.Logger(ctx).Warn("refresh project overview doc failed", "project_id", proj.ID, "err", pErr)
@@ -422,22 +472,25 @@ func (s *Service) refreshRepositoryProfileUnlocked(
 	}
 
 	return RefreshRepositoryProfileResult{
-		RepositoryID: repo.ID,
-		Slug:         repo.Slug,
-		NodeID:       binding.NodeID,
-		ProfilePath:  written.Path,
-		Revision:     snap.RevisionKey,
-		Tags:         finalTags,
-		Summary:      finalSummary,
-		Fetched:      snap.Fetched,
-		UsedLLM:      usedLLM,
-		Relations:    len(mergedRelations),
-		Error:        errText,
-		UpdatedAt:    now,
+		RepositoryID:        repo.ID,
+		Slug:                repo.Slug,
+		NodeID:              binding.NodeID,
+		ProfilePath:         written.Path,
+		Revision:            snap.RevisionKey,
+		Tags:                finalTags,
+		Summary:             finalSummary,
+		Fetched:             snap.Fetched,
+		StructuralDrift:     snap.StructuralDrift,
+		DeepProfileStatus:   repo.DeepProfileStatus,
+		DeepProfileMatterID: repo.DeepProfileMatterID,
+		Relations:           len(mergedRelations),
+		Error:               errText,
+		UpdatedAt:           now,
 	}, nil
 }
 
-// GetProjectMeta returns fast read-only project and repository metadata (zero remote shell calls).
+// GetProjectMeta returns fast read-only project and repository metadata (zero remote shell calls),
+// including each repository's 2-layer Brain doc paths (index.md, architecture.md, modules.md, contracts.md, notes.md).
 func (s *Service) GetProjectMeta(ctx context.Context, scope domain.AuthScope, q ProjectMetaQuery, callerVis domain.Visibility) (ProjectMetaResult, error) {
 	spaceID := strings.TrimSpace(q.SpaceID)
 	if spaceID == "" {
@@ -461,26 +514,50 @@ func (s *Service) GetProjectMeta(ctx context.Context, scope domain.AuthScope, q 
 		repoByID[r.ID] = r
 	}
 
+	// Pre-index visible Brain docs under spaces/<space>/repos/<slug>/ for zero extra FS walks.
+	repoDocsBySlug := make(map[string][]string)
+	if s.brain != nil {
+		if docs, lErr := s.brain.ListDocs(ctx, scope, spaceID, callerVis); lErr == nil {
+			prefix := "spaces/" + spaceID + "/repos/"
+			for _, d := range docs {
+				if strings.HasPrefix(d.Path, prefix) {
+					rest := strings.TrimPrefix(d.Path, prefix)
+					if slug, _, ok := strings.Cut(rest, "/"); ok && slug != "" {
+						repoDocsBySlug[slug] = append(repoDocsBySlug[slug], d.Path)
+					}
+				}
+			}
+			for slug := range repoDocsBySlug {
+				slices.Sort(repoDocsBySlug[slug])
+			}
+		}
+	}
+
 	wantProj := strings.TrimSpace(q.ProjectID)
 	wantRepo := strings.TrimSpace(q.RepoID)
 
 	toRepoItem := func(r domain.Repository, alias string) ProjectMetaRepoItem {
 		item := ProjectMetaRepoItem{
-			RepositoryID:     r.ID,
-			Slug:             r.Slug,
-			Name:             r.Name,
-			Alias:            alias,
-			VCSType:          r.VCSType,
-			DefaultBranch:    r.DefaultBranch,
-			RemoteURL:        r.RemoteURL,
-			ProfilePath:      r.ProfilePath,
-			ProfileRevision:  r.ProfileRevision,
-			ProfileNodeID:    r.ProfileNodeID,
-			ProfileSummary:   r.ProfileSummary,
-			Tags:             r.ProfileTags,
-			LastFetchedAt:    r.LastFetchedAt,
-			LastProfiledAt:   r.LastProfiledAt,
-			LastProfileError: r.LastProfileError,
+			RepositoryID:        r.ID,
+			Slug:                r.Slug,
+			Name:                r.Name,
+			Alias:               alias,
+			VCSType:             r.VCSType,
+			DefaultBranch:       r.DefaultBranch,
+			RemoteURL:           r.RemoteURL,
+			ProfilePath:         r.ProfilePath,
+			ProfileDocs:         repoDocsBySlug[r.Slug],
+			ProfileRevision:     r.ProfileRevision,
+			ProfileNodeID:       r.ProfileNodeID,
+			ProfileSummary:      r.ProfileSummary,
+			Tags:                r.ProfileTags,
+			DeepProfileRevision: r.DeepProfileRevision,
+			DeepProfileStatus:   r.DeepProfileStatus,
+			DeepProfileMatterID: r.DeepProfileMatterID,
+			DeepProfiledAt:      r.DeepProfiledAt,
+			LastFetchedAt:       r.LastFetchedAt,
+			LastProfiledAt:      r.LastProfiledAt,
+			LastProfileError:    r.LastProfileError,
 		}
 		if s.brain != nil && r.ProfilePath != "" {
 			if doc, dErr := s.brain.ReadDoc(ctx, scope, r.ProfilePath, callerVis); dErr == nil {
@@ -657,7 +734,6 @@ func buildDeterministicRepoRelations(
 			Evidence: "project_repositories",
 		})
 	}
-	// Match raw manifest dependencies against sibling repositories in the same Space.
 	for _, dep := range snap.RawDeps {
 		depTarget := strings.ToLower(strings.TrimSpace(dep.Target))
 		if depTarget == "" {
@@ -700,6 +776,7 @@ func siblingMatchesDep(sib domain.Repository, aliases []string, depTargetLower s
 	if len(slug) >= 4 {
 		base := path.Base(depTargetLower)
 		base = strings.TrimSuffix(base, ".proto")
+		base = strings.TrimSuffix(base, ".thrift")
 		if depTargetLower == slug || base == slug || strings.HasSuffix(depTargetLower, "/"+slug) {
 			return true
 		}
@@ -712,7 +789,6 @@ func buildDeterministicRepoTags(repo domain.Repository, snap domain.SourceProfil
 	if repo.VCSType == string(domain.RepoVCSDirectory) {
 		tags = append(tags, "directory")
 	}
-	// Sort languages by file count descending.
 	type langCount struct {
 		name  string
 		count int
@@ -736,7 +812,6 @@ func buildDeterministicRepoTags(repo domain.Repository, snap domain.SourceProfil
 		}
 		tags = append(tags, lc.name)
 	}
-	// Infer common framework tags from manifests/deps.
 	for _, dep := range snap.RawDeps {
 		low := strings.ToLower(dep.Target)
 		switch {
@@ -744,6 +819,8 @@ func buildDeterministicRepoTags(repo domain.Repository, snap domain.SourceProfil
 			tags = append(tags, "react")
 		case low == "vite":
 			tags = append(tags, "vite")
+		case low == "django" || strings.HasPrefix(low, "django"):
+			tags = append(tags, "django")
 		case strings.Contains(low, "sqlite"):
 			tags = append(tags, "sqlite")
 		case strings.Contains(low, "postgres") || strings.Contains(low, "pgx"):
@@ -752,6 +829,8 @@ func buildDeterministicRepoTags(repo domain.Repository, snap domain.SourceProfil
 			tags = append(tags, "mcp")
 		case strings.Contains(low, "protobuf") || dep.Kind == "proto":
 			tags = append(tags, "protobuf")
+		case dep.Kind == "thrift":
+			tags = append(tags, "thrift")
 		case dep.Kind == "docker":
 			tags = append(tags, "docker")
 		}
@@ -793,23 +872,16 @@ func buildDeterministicRepoSummary(repo domain.Repository, snap domain.SourcePro
 		kind = "本地目录"
 	}
 	if len(tags) > 0 {
-		parts = append(parts, fmt.Sprintf("%s（%s），技术栈/标签：%s，共采样 %d 个文件。", repo.Name, kind, strings.Join(tags, ", "), snap.TotalFiles))
+		parts = append(parts, fmt.Sprintf("%s（%s），标签：%s，共 %d 文件。", repo.Name, kind, strings.Join(tags, ", "), snap.TotalFiles))
 	} else {
-		parts = append(parts, fmt.Sprintf("%s（%s），共采样 %d 个文件。", repo.Name, kind, snap.TotalFiles))
+		parts = append(parts, fmt.Sprintf("%s（%s），共 %d 文件。", repo.Name, kind, snap.TotalFiles))
 	}
-	if len(snap.TopEntries) > 0 {
-		show := snap.TopEntries
-		if len(show) > 8 {
-			show = show[:8]
+	if len(snap.BuildCommands) > 0 {
+		show := snap.BuildCommands
+		if len(show) > 5 {
+			show = show[:5]
 		}
-		parts = append(parts, "顶层结构："+strings.Join(show, ", ")+"。")
-	}
-	if len(snap.DocExcerpts) > 0 && len(snap.DocExcerpts[0].Headings) > 0 {
-		h := snap.DocExcerpts[0].Headings
-		if len(h) > 4 {
-			h = h[:4]
-		}
-		parts = append(parts, fmt.Sprintf("核心文档（%s）章节：%s。", snap.DocExcerpts[0].Path, strings.Join(h, " / ")))
+		parts = append(parts, "常用命令："+strings.Join(show, " / ")+"。")
 	}
 	return strings.Join(parts, " ")
 }
@@ -841,100 +913,6 @@ func buildRepoAliases(repo domain.Repository, snap domain.SourceProfileSnapshot)
 	return out
 }
 
-func (s *Service) resolveProfileEnricher(ctx context.Context, scope domain.AuthScope) (RepoProfileEnricher, bool) {
-	_, helper, _, _ := s.resolveSAG2Providers(ctx, scope)
-	if helper == nil {
-		return nil, false
-	}
-	enricher, ok := helper.(RepoProfileEnricher)
-	if !ok {
-		return nil, false
-	}
-	s.sag2Mu.Lock()
-	allowed := s.sag2LLMCB.allow(s.now())
-	s.sag2Mu.Unlock()
-	return enricher, allowed
-}
-
-func (s *Service) collectRelatedBrainContextForRepo(ctx context.Context, scope domain.AuthScope, repo domain.Repository) string {
-	res, err := s.SearchSAG2(ctx, scope, repo.SpaceID, repo.Slug+" "+repo.Name, domain.VisibilitySpace, 4)
-	if err != nil || len(res.Hits) == 0 {
-		return ""
-	}
-	var b strings.Builder
-	for _, h := range res.Hits {
-		if strings.HasSuffix(h.Path, "/repo-"+repo.Slug+".md") {
-			continue
-		}
-		fmt.Fprintf(&b, "- [%s] %s: %s\n", h.Path, h.Title, truncateRunes(h.Snippet, 280))
-	}
-	return b.String()
-}
-
-func buildRepoEnrichInput(repo domain.Repository, snap domain.SourceProfileSnapshot, siblings []domain.Repository, brainCtx string) RepoProfileEnrichInput {
-	sibs := make([]string, 0, len(siblings))
-	for _, sib := range siblings {
-		if sib.ID == repo.ID {
-			continue
-		}
-		sibs = append(sibs, sib.Slug)
-	}
-	commits := make([]string, 0, len(snap.RecentCommits))
-	for _, c := range snap.RecentCommits {
-		commits = append(commits, fmt.Sprintf("%s %s %s", c.ShortSHA, c.Date, c.Subject))
-	}
-	var docBuf strings.Builder
-	for _, d := range snap.DocExcerpts {
-		fmt.Fprintf(&docBuf, "### %s\n%s\n\n", d.Path, d.Excerpt)
-	}
-	return RepoProfileEnrichInput{
-		RepoSlug:      repo.Slug,
-		RepoName:      repo.Name,
-		VCSType:       repo.VCSType,
-		TopEntries:    snap.TopEntries,
-		Languages:     snap.Languages,
-		Manifests:     snap.Manifests,
-		DocSummary:    docBuf.String(),
-		RecentCommits: commits,
-		SiblingRepos:  sibs,
-		BrainContext:  brainCtx,
-	}
-}
-
-func filterInferredRelations(selfSlug string, siblings []domain.Repository, raw []domain.BrainRelation) []domain.BrainRelation {
-	validTargets := make(map[string]struct{}, len(siblings))
-	for _, sib := range siblings {
-		if sib.Slug == selfSlug {
-			continue
-		}
-		validTargets["repo:"+strings.ToLower(sib.Slug)] = struct{}{}
-	}
-	out := make([]domain.BrainRelation, 0, len(raw))
-	for _, rel := range raw {
-		rt := strings.ToLower(strings.TrimSpace(rel.Type))
-		tg := strings.ToLower(strings.TrimSpace(rel.Target))
-		ev := strings.TrimSpace(rel.Evidence)
-		if rt == "" || tg == "" || ev == "" {
-			continue
-		}
-		if _, ok := validTargets[tg]; !ok {
-			continue
-		}
-		conf := rel.Confidence
-		if conf <= 0 || conf > 1 {
-			conf = 0.65
-		}
-		out = append(out, domain.BrainRelation{
-			Type:       rt,
-			Target:     tg,
-			Source:     "inferred",
-			Confidence: conf,
-			Evidence:   ev,
-		})
-	}
-	return out
-}
-
 func extractManualRelations(existing []domain.BrainRelation) []domain.BrainRelation {
 	out := make([]domain.BrainRelation, 0)
 	for _, rel := range existing {
@@ -945,8 +923,17 @@ func extractManualRelations(existing []domain.BrainRelation) []domain.BrainRelat
 	return out
 }
 
+func extractInferredRelations(existing []domain.BrainRelation) []domain.BrainRelation {
+	out := make([]domain.BrainRelation, 0)
+	for _, rel := range existing {
+		if strings.EqualFold(strings.TrimSpace(rel.Source), "inferred") {
+			out = append(out, rel)
+		}
+	}
+	return out
+}
+
 // mergeBrainRelations enforces strict precedence: deterministic > manual > inferred.
-// Inferred edges NEVER overwrite deterministic or manual edges on the same (type, target).
 func mergeBrainRelations(det, manual, inferred []domain.BrainRelation) []domain.BrainRelation {
 	out := make([]domain.BrainRelation, 0, len(det)+len(manual)+len(inferred))
 	seen := make(map[string]struct{})
@@ -981,7 +968,7 @@ func renderRepoFactsSection(
 	now time.Time,
 ) string {
 	var sb strings.Builder
-	sb.WriteString("## 自动采集事实\n\n")
+	sb.WriteString("## 自动同步事实（0-token 确定性采集）\n\n")
 	fmt.Fprintf(&sb, "- **VCS 类型**: `%s` | **挂载模式**: `%s` | **采样节点**: `%s`\n", repo.VCSType, binding.MountMode, binding.NodeID)
 	if snap.DefaultBranch != "" {
 		fmt.Fprintf(&sb, "- **默认分支**: `%s`", snap.DefaultBranch)
@@ -999,7 +986,7 @@ func renderRepoFactsSection(
 	if repo.RemoteURL != "" {
 		fmt.Fprintf(&sb, "- **远端地址**: `%s`\n", repo.RemoteURL)
 	}
-	fmt.Fprintf(&sb, "- **文件数**: %d | **更新时间**: %s\n", snap.TotalFiles, now.UTC().Format(time.RFC3339))
+	fmt.Fprintf(&sb, "- **文件数**: %d | **同步时间**: %s\n", snap.TotalFiles, now.UTC().Format(time.RFC3339))
 
 	if len(snap.Languages) > 0 {
 		keys := make([]string, 0, len(snap.Languages))
@@ -1016,10 +1003,17 @@ func renderRepoFactsSection(
 		for _, k := range keys {
 			parts = append(parts, fmt.Sprintf("%s (%d)", k, snap.Languages[k]))
 		}
-		fmt.Fprintf(&sb, "- **语言/文件分布**: %s\n", strings.Join(parts, ", "))
+		fmt.Fprintf(&sb, "- **语言分布**: %s\n", strings.Join(parts, ", "))
 	}
-	if len(snap.TopEntries) > 0 {
-		fmt.Fprintf(&sb, "- **顶层目录与文件**: `%s`\n", strings.Join(snap.TopEntries, "`, `"))
+	if len(snap.BuildCommands) > 0 {
+		fmt.Fprintf(&sb, "- **检测到的构建/测试命令**: `%s`\n", strings.Join(snap.BuildCommands, "`, `"))
+	}
+	if len(snap.DirTreeSummary) > 0 {
+		show := snap.DirTreeSummary
+		if len(show) > 20 {
+			show = show[:20]
+		}
+		fmt.Fprintf(&sb, "- **二级目录热点**: `%s`\n", strings.Join(show, "`, `"))
 	}
 	if len(snap.Manifests) > 0 {
 		fmt.Fprintf(&sb, "- **清单文件**: `%s`\n", strings.Join(snap.Manifests, "`, `"))
@@ -1042,53 +1036,17 @@ func renderRepoFactsSection(
 	return strings.TrimSpace(sb.String())
 }
 
-func renderRepoSummarySection(summary string, tags []string, usedLLM bool) string {
-	var sb strings.Builder
-	sb.WriteString("## 自动摘要\n\n")
-	sb.WriteString(strings.TrimSpace(summary) + "\n")
-	if len(tags) > 0 {
-		fmt.Fprintf(&sb, "\n- **标签**: `%s`\n", strings.Join(tags, "`, `"))
-	}
-	mode := "deterministic"
-	if usedLLM {
-		mode = "llm+deterministic"
-	}
-	fmt.Fprintf(&sb, "- **生成模式**: `%s`\n", mode)
-	return strings.TrimSpace(sb.String())
-}
-
-// mergeFencedProfileBody updates only the fenced auto-generated blocks while preserving any manual
-// user notes (e.g. "## 人工备注与隐性约定") outside the fences.
-func mergeFencedProfileBody(existingBody, title, factsContent, summaryContent string) string {
+// mergeAutoFactsBlock refreshes only the deterministic facts fence inside index.md while leaving
+// deep-profiled narrative/architecture sections completely untouched.
+func mergeAutoFactsBlock(existingBody, title, fallbackSummary, factsContent string) string {
 	factsBlock := autoFactsStartFence + "\n" + factsContent + "\n" + autoFactsEndFence
-	summaryBlock := autoSummaryStartFence + "\n" + summaryContent + "\n" + autoSummaryEndFence
-
 	if strings.TrimSpace(existingBody) == "" {
-		return fmt.Sprintf("# %s\n\n%s\n\n%s\n\n%s\n", title, summaryBlock, factsBlock, defaultManualSection)
+		return fmt.Sprintf("# %s\n\n%s\n\n> 人工补充备注请写入同目录 `notes.md`（画像 Agent 物理禁写 `notes.md`）。\n\n%s\n", title, fallbackSummary, factsBlock)
 	}
-
-	updated := existingBody
-	replacedSummary := false
-	if next, ok := replaceFenceRange(updated, autoSummaryStartFence, autoSummaryEndFence, summaryBlock); ok {
-		updated = next
-		replacedSummary = true
+	if next, ok := replaceFenceRange(existingBody, autoFactsStartFence, autoFactsEndFence, factsBlock); ok {
+		return strings.TrimSpace(next) + "\n"
 	}
-	replacedFacts := false
-	if next, ok := replaceFenceRange(updated, autoFactsStartFence, autoFactsEndFence, factsBlock); ok {
-		updated = next
-		replacedFacts = true
-	}
-	if !replacedSummary && !replacedFacts {
-		// Preserve existing manual body completely by prepending the fenced auto blocks.
-		return fmt.Sprintf("# %s\n\n%s\n\n%s\n\n%s\n", title, summaryBlock, factsBlock, strings.TrimSpace(existingBody))
-	}
-	if !replacedSummary {
-		updated = summaryBlock + "\n\n" + updated
-	}
-	if !replacedFacts {
-		updated = updated + "\n\n" + factsBlock
-	}
-	return strings.TrimSpace(updated) + "\n"
+	return strings.TrimSpace(existingBody) + "\n\n" + factsBlock + "\n"
 }
 
 func replaceFenceRange(body, startFence, endFence, replacement string) (string, bool) {
@@ -1152,7 +1110,12 @@ func (s *Service) refreshProjectOverviewDoc(ctx context.Context, scope domain.Au
 		if len(r.ProfileTags) > 0 {
 			tagStr = " [" + strings.Join(r.ProfileTags, ", ") + "]"
 		}
-		fmt.Fprintf(&facts, "- **`%s`** (`[[repo:%s]]`, rev `%s`)%s: %s\n", r.Slug, r.Slug, rev, tagStr, truncateRunes(r.ProfileSummary, 160))
+		deepBadge := r.DeepProfileStatus
+		if deepBadge == "" {
+			deepBadge = "sync_only"
+		}
+		fmt.Fprintf(&facts, "- **`%s`** (`[[repo:%s]]`, rev `%s`, deep `%s`)%s: %s\n",
+			r.Slug, r.Slug, rev, deepBadge, tagStr, truncateRunes(r.ProfileSummary, 200))
 	}
 	fmt.Fprintf(&facts, "\n- **刷新时间**: %s\n", now.UTC().Format(time.RFC3339))
 
@@ -1161,7 +1124,7 @@ func (s *Service) refreshProjectOverviewDoc(ctx context.Context, scope domain.Au
 		summaryText = strings.TrimSpace(proj.Description) + " " + summaryText
 	}
 	normTags := mergeNormalizedTags(allTags, nil, 10)
-	body := mergeFencedProfileBody(existing.Body, proj.Title, strings.TrimSpace(facts.String()), renderRepoSummarySection(summaryText, normTags, false))
+	body := mergeAutoFactsBlock(existing.Body, proj.Title, summaryText, strings.TrimSpace(facts.String()))
 	mergedRels := mergeBrainRelations(rels, extractManualRelations(existing.Relations), nil)
 
 	_, err = s.brain.WriteDoc(ctx, scope, domain.BrainDoc{

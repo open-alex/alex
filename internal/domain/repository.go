@@ -13,7 +13,23 @@ const (
 	MaxArtifactBytes int64 = 16 * 1024 * 1024
 	// MaxDelegationDepth caps async child Matter nesting to prevent cross-node spawn loops.
 	MaxDelegationDepth = 3
+	// RepoProfilerSourceChannel identifies system-managed read-only repository deep-profiling Matters.
+	RepoProfilerSourceChannel = "system:repo_profiler"
 )
+
+// FormatRepoProfilerSourceRef encodes (repositoryID, repoSlug) into Matter.SourceRef.
+func FormatRepoProfilerSourceRef(repoID, repoSlug string) string {
+	return strings.TrimSpace(repoID) + ":" + strings.TrimSpace(repoSlug)
+}
+
+// ParseRepoProfilerSourceRef decodes Matter.SourceRef for a system:repo_profiler Matter.
+func ParseRepoProfilerSourceRef(ref string) (repoID, repoSlug string, ok bool) {
+	id, slug, found := strings.Cut(strings.TrimSpace(ref), ":")
+	if !found || strings.TrimSpace(id) == "" || strings.TrimSpace(slug) == "" {
+		return "", "", false
+	}
+	return strings.TrimSpace(id), strings.TrimSpace(slug), true
+}
 
 // ProjectStatus tracks whether a Project actively participates in Space Node upward expansion.
 type ProjectStatus string
@@ -278,42 +294,50 @@ func cleanRemotePath(raw string) string {
 // Repository is a logical VCS repository strictly owned by a single Space.
 // Cross-Space sharing is forbidden so bare mirrors and Git hooks never cross isolation boundaries.
 type Repository struct {
-	ID               string
-	TenantID         string
-	SpaceID          string
-	OwnerUserID      string
-	Slug             string
-	Name             string
-	VCSType          string
-	RemoteURL        string
-	NormalizedRemote string
-	DefaultBranch    string
-	ProfilePath      string
-	ProfileTags      []string
-	ProfileSummary   string
-	ProfileRevision  string
-	ProfileNodeID    string
-	AutoFetchEnabled bool
-	LastFetchedAt    *time.Time
-	LastProfiledAt   *time.Time
-	LastProfileError string
-	CreatedAt        time.Time
-	UpdatedAt        time.Time
+	ID                  string
+	TenantID            string
+	SpaceID             string
+	OwnerUserID         string
+	Slug                string
+	Name                string
+	VCSType             string
+	RemoteURL           string
+	NormalizedRemote    string
+	DefaultBranch       string
+	ProfilePath         string
+	ProfileTags         []string
+	ProfileSummary      string
+	ProfileRevision     string
+	ProfileNodeID       string
+	AutoFetchEnabled    bool
+	LastFetchedAt       *time.Time
+	LastProfiledAt      *time.Time
+	LastProfileError    string
+	DeepProfileRevision string
+	DeepProfileStatus   string // "" | pending | running | ready | deferred_quota | failed
+	DeepProfileMatterID string
+	DeepProfiledAt      *time.Time
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
 }
 
 // RepoProfileUpdate captures a partial update to Repository profile metadata persisted after profiling.
 type RepoProfileUpdate struct {
-	ProfilePath      *string
-	ProfileTags      []string
-	HasProfileTags   bool
-	ProfileSummary   *string
-	ProfileRevision  *string
-	ProfileNodeID    *string
-	AutoFetchEnabled *bool
-	LastFetchedAt    *time.Time
-	LastProfiledAt   *time.Time
-	LastProfileError *string
-	UpdatedAt        time.Time
+	ProfilePath         *string
+	ProfileTags         []string
+	HasProfileTags      bool
+	ProfileSummary      *string
+	ProfileRevision     *string
+	ProfileNodeID       *string
+	AutoFetchEnabled    *bool
+	LastFetchedAt       *time.Time
+	LastProfiledAt      *time.Time
+	LastProfileError    *string
+	DeepProfileRevision *string
+	DeepProfileStatus   *string
+	DeepProfileMatterID *string
+	DeepProfiledAt      *time.Time
+	UpdatedAt           time.Time
 }
 
 // ProfileManifestDep records one deterministic dependency parsed from a repository manifest or config file.
@@ -340,23 +364,29 @@ type ProfileCommitSummary struct {
 // SourceProfileSnapshot is the unified read-only snapshot produced by Node-side SourceProfiler
 // for both Git repositories (managed bare mirror or attached checkout) and plain directories.
 type SourceProfileSnapshot struct {
-	OK            bool                   `json:"ok"`
-	VCSType       string                 `json:"vcs_type"` // git | directory
-	RevisionKey   string                 `json:"revision_key,omitempty"`
-	DefaultBranch string                 `json:"default_branch,omitempty"`
-	Unchanged     bool                   `json:"unchanged,omitempty"`
-	Fetched       bool                   `json:"fetched,omitempty"`
-	FetchError    string                 `json:"fetch_error,omitempty"`
-	TotalFiles    int                    `json:"total_files,omitempty"`
-	TopEntries    []string               `json:"top_entries,omitempty"`
-	Languages     map[string]int         `json:"languages,omitempty"`
-	Manifests     []string               `json:"manifests,omitempty"`
-	ModuleNames   []string               `json:"module_names,omitempty"`
-	RawDeps       []ProfileManifestDep   `json:"raw_deps,omitempty"`
-	DocExcerpts   []ProfileDocExcerpt    `json:"doc_excerpts,omitempty"`
-	RecentCommits []ProfileCommitSummary `json:"recent_commits,omitempty"`
-	ErrorCode     string                 `json:"error_code,omitempty"`
-	Message       string                 `json:"message,omitempty"`
+	OK               bool                   `json:"ok"`
+	VCSType          string                 `json:"vcs_type"` // git | directory
+	RevisionKey      string                 `json:"revision_key,omitempty"`
+	DefaultBranch    string                 `json:"default_branch,omitempty"`
+	Unchanged        bool                   `json:"unchanged,omitempty"`
+	Fetched          bool                   `json:"fetched,omitempty"`
+	FetchError       string                 `json:"fetch_error,omitempty"`
+	TotalFiles       int                    `json:"total_files,omitempty"`
+	TopEntries       []string               `json:"top_entries,omitempty"`
+	DirTreeSummary   []string               `json:"dir_tree_summary,omitempty"`
+	BuildCommands    []string               `json:"build_commands,omitempty"`
+	Languages        map[string]int         `json:"languages,omitempty"`
+	Manifests        []string               `json:"manifests,omitempty"`
+	ModuleNames      []string               `json:"module_names,omitempty"`
+	RawDeps          []ProfileManifestDep   `json:"raw_deps,omitempty"`
+	DocExcerpts      []ProfileDocExcerpt    `json:"doc_excerpts,omitempty"`
+	RecentCommits    []ProfileCommitSummary `json:"recent_commits,omitempty"`
+	DiffFilesChanged int                    `json:"diff_files_changed,omitempty"`
+	DiffCommitsCount int                    `json:"diff_commits_count,omitempty"`
+	StructuralDrift  bool                   `json:"structural_drift,omitempty"`
+	DiffStatSummary  string                 `json:"diff_stat_summary,omitempty"`
+	ErrorCode        string                 `json:"error_code,omitempty"`
+	Message          string                 `json:"message,omitempty"`
 }
 
 // ProjectRepositoryLink associates a Space-scoped Repository with a Project under a project-unique alias.

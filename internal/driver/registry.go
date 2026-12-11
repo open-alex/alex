@@ -142,7 +142,7 @@ func DefaultDescriptorForProfile(ctx context.Context, p InstanceProfile) domain.
 }
 
 func probeAGYModels(ctx context.Context, binary string, env map[string]string) []string {
-	probeCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	probeCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(probeCtx, binary, "models")
 	cmd.Env = mergeEnv(os.Environ(), env)

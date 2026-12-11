@@ -83,6 +83,8 @@ type RunContext struct {
 	ReadOnly               bool
 	AllowedToolsRestricted bool
 	AllowedTools           []string
+	BrainWritePrefix       string   // optional hard path prefix jail (e.g. "spaces/default/repos/alex/")
+	BrainWriteDenyFiles    []string // optional forbidden basenames inside BrainWritePrefix (e.g. "notes.md")
 }
 
 type runContextKey struct{}
@@ -269,22 +271,27 @@ type CapabilityLister interface {
 
 // ProjectMetaRepoDTO exposes one profiled repository's cached summary, tags, revision, and relations.
 type ProjectMetaRepoDTO struct {
-	RepositoryID     string                 `json:"repository_id"`
-	Slug             string                 `json:"slug"`
-	Name             string                 `json:"name"`
-	Alias            string                 `json:"alias,omitempty"`
-	VCSType          string                 `json:"vcs_type"`
-	DefaultBranch    string                 `json:"default_branch,omitempty"`
-	RemoteURL        string                 `json:"remote_url,omitempty"`
-	ProfilePath      string                 `json:"profile_path,omitempty"`
-	ProfileRevision  string                 `json:"profile_revision,omitempty"`
-	ProfileNodeID    string                 `json:"profile_node_id,omitempty"`
-	ProfileSummary   string                 `json:"profile_summary,omitempty"`
-	Tags             []string               `json:"tags,omitempty"`
-	LastFetchedAt    string                 `json:"last_fetched_at,omitempty"`
-	LastProfiledAt   string                 `json:"last_profiled_at,omitempty"`
-	LastProfileError string                 `json:"last_profile_error,omitempty"`
-	DirectRelations  []domain.BrainRelation `json:"direct_relations,omitempty"`
+	RepositoryID        string                 `json:"repository_id"`
+	Slug                string                 `json:"slug"`
+	Name                string                 `json:"name"`
+	Alias               string                 `json:"alias,omitempty"`
+	VCSType             string                 `json:"vcs_type"`
+	DefaultBranch       string                 `json:"default_branch,omitempty"`
+	RemoteURL           string                 `json:"remote_url,omitempty"`
+	ProfilePath         string                 `json:"profile_path,omitempty"`
+	ProfileDocs         []string               `json:"profile_docs,omitempty"`
+	ProfileRevision     string                 `json:"profile_revision,omitempty"`
+	ProfileNodeID       string                 `json:"profile_node_id,omitempty"`
+	ProfileSummary      string                 `json:"profile_summary,omitempty"`
+	Tags                []string               `json:"tags,omitempty"`
+	DeepProfileRevision string                 `json:"deep_profile_revision,omitempty"`
+	DeepProfileStatus   string                 `json:"deep_profile_status,omitempty"`
+	DeepProfileMatterID string                 `json:"deep_profile_matter_id,omitempty"`
+	DeepProfiledAt      string                 `json:"deep_profiled_at,omitempty"`
+	LastFetchedAt       string                 `json:"last_fetched_at,omitempty"`
+	LastProfiledAt      string                 `json:"last_profiled_at,omitempty"`
+	LastProfileError    string                 `json:"last_profile_error,omitempty"`
+	DirectRelations     []domain.BrainRelation `json:"direct_relations,omitempty"`
 }
 
 // ProjectMetaProjectDTO exposes one Project and its linked repositories.
@@ -963,15 +970,20 @@ func (g *Gateway) toolBrainRead(ctx context.Context, _ *sdkmcp.CallToolRequest, 
 }
 
 type brainWriteInput struct {
-	Path       string `json:"path,omitempty" jsonschema:"Optional explicit relative path (required for replace_text/delete_text modes; me/ and masks/ are forbidden at runtime)"`
-	SpaceID    string `json:"space_id,omitempty" jsonschema:"Target space (defaults to the active Space; use shared for shared skills)"`
-	Category   string `json:"category,omitempty" jsonschema:"One of: knowledge, adrs, postmortems, projects, skills, archive"`
-	Slug       string `json:"slug,omitempty" jsonschema:"Filename slug without .md"`
-	Title      string `json:"title" jsonschema:"Document title"`
-	Visibility string `json:"visibility,omitempty" jsonschema:"private, space, or external_safe"`
-	Mode       string `json:"mode,omitempty" jsonschema:"Write mode: overwrite (default), replace_text (replace old_text with body), or delete_text (remove old_text)"`
-	OldText    string `json:"old_text,omitempty" jsonschema:"Exact substring to replace or delete when mode is replace_text or delete_text"`
-	Body       string `json:"body" jsonschema:"Markdown body content (or replacement text for replace_text)"`
+	Path       string                 `json:"path,omitempty" jsonschema:"Optional explicit relative path (required for repos/<repo_slug>/<doc>.md or replace_text/delete_text modes; me/ and masks/ are forbidden at runtime)"`
+	SpaceID    string                 `json:"space_id,omitempty" jsonschema:"Target space (defaults to the active Space; use shared for shared skills)"`
+	Category   string                 `json:"category,omitempty" jsonschema:"One of: knowledge, repos, adrs, postmortems, projects, skills, archive"`
+	Slug       string                 `json:"slug,omitempty" jsonschema:"Filename slug without .md"`
+	Title      string                 `json:"title" jsonschema:"Document title"`
+	Visibility string                 `json:"visibility,omitempty" jsonschema:"private, space, or external_safe"`
+	EntityID   string                 `json:"entity_id,omitempty" jsonschema:"Optional canonical graph entity ID (e.g. repo:alex, repo:alex/architecture)"`
+	EntityType string                 `json:"entity_type,omitempty" jsonschema:"Optional entity type (e.g. repository, architecture, modules, contracts)"`
+	Tags       []string               `json:"tags,omitempty" jsonschema:"Optional lowercase search/domain tags"`
+	Aliases    []string               `json:"aliases,omitempty" jsonschema:"Optional search aliases"`
+	Relations  []domain.BrainRelation `json:"relations,omitempty" jsonschema:"Optional typed graph relations with provenance evidence"`
+	Mode       string                 `json:"mode,omitempty" jsonschema:"Write mode: overwrite (default), replace_text (replace old_text with body), or delete_text (remove old_text)"`
+	OldText    string                 `json:"old_text,omitempty" jsonschema:"Exact substring to replace or delete when mode is replace_text or delete_text"`
+	Body       string                 `json:"body" jsonschema:"Markdown body content (or replacement text for replace_text)"`
 }
 
 type brainWriteOutput struct {
@@ -999,6 +1011,12 @@ func (g *Gateway) toolBrainWrite(ctx context.Context, _ *sdkmcp.CallToolRequest,
 	finalSlug := in.Slug
 	finalVis := domain.Visibility(in.Visibility)
 	finalPath := strings.TrimSpace(in.Path)
+	if finalCat == "" && finalPath != "" {
+		cleanP := normalizeRelBrainPath(finalPath)
+		if strings.HasPrefix(cleanP, "spaces/") && brainPathSegment(cleanP, 2) == "repos" {
+			finalCat = "repos"
+		}
+	}
 
 	if mode == "replace_text" || mode == "delete_text" {
 		if finalPath == "" || strings.TrimSpace(in.OldText) == "" {
@@ -1063,6 +1081,11 @@ func (g *Gateway) toolBrainWrite(ctx context.Context, _ *sdkmcp.CallToolRequest,
 		Slug:       finalSlug,
 		Title:      finalTitle,
 		Visibility: finalVis,
+		EntityID:   strings.TrimSpace(in.EntityID),
+		EntityType: strings.TrimSpace(in.EntityType),
+		Tags:       in.Tags,
+		Aliases:    in.Aliases,
+		Relations:  in.Relations,
 		Body:       finalBody,
 	})
 	if err != nil {
@@ -2165,6 +2188,20 @@ func enforceBrainWriteBoundary(rc RunContext, rawPath, requestedSpace, category 
 			return "", fmt.Errorf("direct write to owner L0 profile %q is forbidden; use sedimentation suggestions: %w", clean, domain.ErrForbidden)
 		case strings.HasPrefix(clean, "masks/"), strings.HasPrefix(clean, "agents/"):
 			return "", fmt.Errorf("direct runtime write to role document %q is forbidden; update roles via Hub settings/API: %w", clean, domain.ErrForbidden)
+		}
+	}
+	if prefix := normalizeRelBrainPath(rc.BrainWritePrefix); prefix != "" {
+		if !strings.HasSuffix(prefix, "/") {
+			prefix += "/"
+		}
+		if clean == "" || !strings.HasPrefix(clean, prefix) {
+			return "", fmt.Errorf("brain write restricted to prefix %q (got path=%q): %w", prefix, rawPath, domain.ErrForbidden)
+		}
+		base := strings.ToLower(filepath.Base(clean))
+		for _, denied := range rc.BrainWriteDenyFiles {
+			if base == strings.ToLower(strings.TrimSpace(denied)) {
+				return "", fmt.Errorf("brain write to protected file %q is forbidden: %w", base, domain.ErrForbidden)
+			}
 		}
 	}
 	bound := strings.TrimSpace(rc.SpaceID)

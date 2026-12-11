@@ -11,8 +11,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-
-	"github.com/open-alex/alex/internal/domain"
 )
 
 const (
@@ -105,34 +103,6 @@ type DistilledTopic struct {
 type KnowledgeLLMHelper interface {
 	ExpandSearchQueries(ctx context.Context, query string) ([]string, error)
 	DistillTopic(ctx context.Context, title, transcript string) (DistilledTopic, error)
-}
-
-// RepoProfileEnrichInput supplies bounded repository facts, sibling repositories, and related
-// Brain knowledge snippets to an optional fast LLM for semantic profiling and soft-dependency inference.
-type RepoProfileEnrichInput struct {
-	RepoSlug      string
-	RepoName      string
-	VCSType       string
-	TopEntries    []string
-	Languages     map[string]int
-	Manifests     []string
-	DocSummary    string
-	RecentCommits []string
-	SiblingRepos  []string
-	BrainContext  string
-}
-
-// RepoProfileEnrichOutput captures optional fast-LLM semantic summary, normalized tags, and
-// soft cross-repository relations (each carrying provenance evidence).
-type RepoProfileEnrichOutput struct {
-	Summary           string                 `json:"summary"`
-	Tags              []string               `json:"tags"`
-	InferredRelations []domain.BrainRelation `json:"inferred_relations"`
-}
-
-// RepoProfileEnricher is an optional narrow interface implemented by OpenAICompatClient.
-type RepoProfileEnricher interface {
-	EnrichRepoProfile(ctx context.Context, in RepoProfileEnrichInput) (RepoProfileEnrichOutput, error)
 }
 
 // TriageTextGenerator provides lightweight, low-latency text helpers complementing System-1:
@@ -710,56 +680,6 @@ Only include owner_suggestions if the user explicitly stated a durable personal 
 	if strings.TrimSpace(out.Title) == "" {
 		out.Title = strings.TrimSpace(title)
 	}
-	return out, nil
-}
-
-// EnrichRepoProfile uses the configured small LLM to synthesize a crisp repository summary,
-// normalized tech-stack/domain tags, and evidence-backed soft cross-repository relations.
-func (c *OpenAICompatClient) EnrichRepoProfile(ctx context.Context, in RepoProfileEnrichInput) (RepoProfileEnrichOutput, error) {
-	const sys = `You profile a software repository or project directory for a personal engineering knowledge base.
-Return ONLY valid JSON:
-{
-  "summary": "2-3 concise sentences explaining purpose, architecture, and key entrypoints",
-  "tags": ["lowercase-tag-1", "tag-2"],
-  "inferred_relations": [
-    {"type": "calls|depends_on|documents|references", "target": "repo:<sibling-slug>", "confidence": 0.75, "evidence": "relative/doc/or/file/path"}
-  ]
-}
-Rules:
-- Keep tags concise (3-8 lowercase tags: languages, frameworks, domain).
-- Only emit inferred_relations targeting listed sibling repos when supported by concrete evidence from docs/Brain context; otherwise return [].`
-
-	var b strings.Builder
-	fmt.Fprintf(&b, "Repository: %s (slug=%s, vcs=%s)\n", strings.TrimSpace(in.RepoName), strings.TrimSpace(in.RepoSlug), strings.TrimSpace(in.VCSType))
-	if len(in.TopEntries) > 0 {
-		fmt.Fprintf(&b, "Top entries: %s\n", strings.Join(in.TopEntries, ", "))
-	}
-	if len(in.Manifests) > 0 {
-		fmt.Fprintf(&b, "Manifests: %s\n", strings.Join(in.Manifests, ", "))
-	}
-	if len(in.SiblingRepos) > 0 {
-		fmt.Fprintf(&b, "Sibling repositories in same Space: %s\n", strings.Join(in.SiblingRepos, ", "))
-	}
-	if len(in.RecentCommits) > 0 {
-		fmt.Fprintf(&b, "Recent commits:\n- %s\n", strings.Join(in.RecentCommits, "\n- "))
-	}
-	if strings.TrimSpace(in.DocSummary) != "" {
-		fmt.Fprintf(&b, "\nRepository docs excerpt:\n%s\n", truncateRunes(in.DocSummary, 3000))
-	}
-	if strings.TrimSpace(in.BrainContext) != "" {
-		fmt.Fprintf(&b, "\nRelated Brain docs:\n%s\n", truncateRunes(in.BrainContext, 2000))
-	}
-
-	text, err := c.complete(ctx, sys, b.String(), 600, true)
-	if err != nil {
-		return RepoProfileEnrichOutput{}, err
-	}
-	text = stripJSONFence(text)
-	var out RepoProfileEnrichOutput
-	if err := json.Unmarshal([]byte(text), &out); err != nil {
-		return RepoProfileEnrichOutput{}, fmt.Errorf("profile_llm.parse: %w", err)
-	}
-	out.Summary = strings.TrimSpace(out.Summary)
 	return out, nil
 }
 

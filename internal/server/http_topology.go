@@ -51,25 +51,29 @@ type projectMutationResponseDTO struct {
 }
 
 type repositoryCoreDTO struct {
-	ID               string     `json:"id"`
-	SpaceID          string     `json:"space_id"`
-	Slug             string     `json:"slug"`
-	Name             string     `json:"name"`
-	VCSType          string     `json:"vcs_type"`
-	RemoteURL        string     `json:"remote_url"`
-	NormalizedRemote string     `json:"normalized_remote"`
-	DefaultBranch    string     `json:"default_branch"`
-	ProfilePath      string     `json:"profile_path,omitempty"`
-	ProfileTags      []string   `json:"profile_tags,omitempty"`
-	ProfileSummary   string     `json:"profile_summary,omitempty"`
-	ProfileRevision  string     `json:"profile_revision,omitempty"`
-	ProfileNodeID    string     `json:"profile_node_id,omitempty"`
-	AutoFetchEnabled bool       `json:"auto_fetch_enabled"`
-	LastFetchedAt    *time.Time `json:"last_fetched_at,omitempty"`
-	LastProfiledAt   *time.Time `json:"last_profiled_at,omitempty"`
-	LastProfileError string     `json:"last_profile_error,omitempty"`
-	CreatedAt        time.Time  `json:"created_at"`
-	UpdatedAt        time.Time  `json:"updated_at"`
+	ID                  string     `json:"id"`
+	SpaceID             string     `json:"space_id"`
+	Slug                string     `json:"slug"`
+	Name                string     `json:"name"`
+	VCSType             string     `json:"vcs_type"`
+	RemoteURL           string     `json:"remote_url"`
+	NormalizedRemote    string     `json:"normalized_remote"`
+	DefaultBranch       string     `json:"default_branch"`
+	ProfilePath         string     `json:"profile_path,omitempty"`
+	ProfileTags         []string   `json:"profile_tags,omitempty"`
+	ProfileSummary      string     `json:"profile_summary,omitempty"`
+	ProfileRevision     string     `json:"profile_revision,omitempty"`
+	ProfileNodeID       string     `json:"profile_node_id,omitempty"`
+	AutoFetchEnabled    bool       `json:"auto_fetch_enabled"`
+	LastFetchedAt       *time.Time `json:"last_fetched_at,omitempty"`
+	LastProfiledAt      *time.Time `json:"last_profiled_at,omitempty"`
+	LastProfileError    string     `json:"last_profile_error,omitempty"`
+	DeepProfileRevision string     `json:"deep_profile_revision,omitempty"`
+	DeepProfileStatus   string     `json:"deep_profile_status,omitempty"`
+	DeepProfileMatterID string     `json:"deep_profile_matter_id,omitempty"`
+	DeepProfiledAt      *time.Time `json:"deep_profiled_at,omitempty"`
+	CreatedAt           time.Time  `json:"created_at"`
+	UpdatedAt           time.Time  `json:"updated_at"`
 }
 
 type repoNodeBindingDTO struct {
@@ -439,8 +443,9 @@ func (s *Server) handleVerifyRepositoryNodeBinding(w http.ResponseWriter, r *htt
 
 func (s *Server) handleRefreshRepositoryProfile(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
 	var body struct {
-		Force       *bool `json:"force"`
-		FetchRemote *bool `json:"fetch_remote"`
+		Mode        string `json:"mode"`
+		Force       *bool  `json:"force"`
+		FetchRemote *bool  `json:"fetch_remote"`
 	}
 	if r.Body != nil {
 		if raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 8*1024)); err == nil && len(bytes.TrimSpace(raw)) > 0 {
@@ -450,7 +455,12 @@ func (s *Server) handleRefreshRepositoryProfile(w http.ResponseWriter, r *http.R
 			}
 		}
 	}
+	mode := strings.TrimSpace(body.Mode)
+	if mode == "" {
+		mode = engine.RepoProfileModeAuto
+	}
 	opts := engine.RefreshRepositoryProfileOptions{
+		Mode:        mode,
 		Force:       true,
 		FetchRemote: true,
 	}
@@ -763,25 +773,29 @@ func toProjectDTO(hubID string, v engine.ProjectView) projectDTO {
 
 func toRepositoryCoreDTO(r domain.Repository) repositoryCoreDTO {
 	return repositoryCoreDTO{
-		ID:               r.ID,
-		SpaceID:          r.SpaceID,
-		Slug:             r.Slug,
-		Name:             r.Name,
-		VCSType:          r.VCSType,
-		RemoteURL:        r.RemoteURL,
-		NormalizedRemote: r.NormalizedRemote,
-		DefaultBranch:    r.DefaultBranch,
-		ProfilePath:      r.ProfilePath,
-		ProfileTags:      r.ProfileTags,
-		ProfileSummary:   r.ProfileSummary,
-		ProfileRevision:  r.ProfileRevision,
-		ProfileNodeID:    r.ProfileNodeID,
-		AutoFetchEnabled: r.AutoFetchEnabled,
-		LastFetchedAt:    r.LastFetchedAt,
-		LastProfiledAt:   r.LastProfiledAt,
-		LastProfileError: r.LastProfileError,
-		CreatedAt:        r.CreatedAt,
-		UpdatedAt:        r.UpdatedAt,
+		ID:                  r.ID,
+		SpaceID:             r.SpaceID,
+		Slug:                r.Slug,
+		Name:                r.Name,
+		VCSType:             r.VCSType,
+		RemoteURL:           r.RemoteURL,
+		NormalizedRemote:    r.NormalizedRemote,
+		DefaultBranch:       r.DefaultBranch,
+		ProfilePath:         r.ProfilePath,
+		ProfileTags:         r.ProfileTags,
+		ProfileSummary:      r.ProfileSummary,
+		ProfileRevision:     r.ProfileRevision,
+		ProfileNodeID:       r.ProfileNodeID,
+		AutoFetchEnabled:    r.AutoFetchEnabled,
+		LastFetchedAt:       r.LastFetchedAt,
+		LastProfiledAt:      r.LastProfiledAt,
+		LastProfileError:    r.LastProfileError,
+		DeepProfileRevision: r.DeepProfileRevision,
+		DeepProfileStatus:   r.DeepProfileStatus,
+		DeepProfileMatterID: r.DeepProfileMatterID,
+		DeepProfiledAt:      r.DeepProfiledAt,
+		CreatedAt:           r.CreatedAt,
+		UpdatedAt:           r.UpdatedAt,
 	}
 }
 
@@ -890,20 +904,27 @@ func (a mcpProjectMetaAdapter) GetProjectMeta(ctx context.Context, scope domain.
 	}
 	mapRepo := func(r engine.ProjectMetaRepoItem) mcp.ProjectMetaRepoDTO {
 		dto := mcp.ProjectMetaRepoDTO{
-			RepositoryID:     r.RepositoryID,
-			Slug:             r.Slug,
-			Name:             r.Name,
-			Alias:            r.Alias,
-			VCSType:          r.VCSType,
-			DefaultBranch:    r.DefaultBranch,
-			RemoteURL:        r.RemoteURL,
-			ProfilePath:      r.ProfilePath,
-			ProfileRevision:  r.ProfileRevision,
-			ProfileNodeID:    r.ProfileNodeID,
-			ProfileSummary:   r.ProfileSummary,
-			Tags:             r.Tags,
-			LastProfileError: r.LastProfileError,
-			DirectRelations:  r.DirectRelations,
+			RepositoryID:        r.RepositoryID,
+			Slug:                r.Slug,
+			Name:                r.Name,
+			Alias:               r.Alias,
+			VCSType:             r.VCSType,
+			DefaultBranch:       r.DefaultBranch,
+			RemoteURL:           r.RemoteURL,
+			ProfilePath:         r.ProfilePath,
+			ProfileDocs:         r.ProfileDocs,
+			ProfileRevision:     r.ProfileRevision,
+			ProfileNodeID:       r.ProfileNodeID,
+			ProfileSummary:      r.ProfileSummary,
+			Tags:                r.Tags,
+			DeepProfileRevision: r.DeepProfileRevision,
+			DeepProfileStatus:   r.DeepProfileStatus,
+			DeepProfileMatterID: r.DeepProfileMatterID,
+			LastProfileError:    r.LastProfileError,
+			DirectRelations:     r.DirectRelations,
+		}
+		if r.DeepProfiledAt != nil {
+			dto.DeepProfiledAt = r.DeepProfiledAt.UTC().Format(time.RFC3339)
 		}
 		if r.LastFetchedAt != nil {
 			dto.LastFetchedAt = r.LastFetchedAt.UTC().Format(time.RFC3339)

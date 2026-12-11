@@ -83,6 +83,18 @@ func (s *Server) handleMCPAuthed(w http.ResponseWriter, r *http.Request) {
 					runReadOnly = runRec.ReadOnly
 				}
 			}
+			var brainWritePrefix string
+			var brainWriteDenyFiles []string
+			if rec.RunCapability.MatterID != "" && s.store != nil {
+				if mRec, mErr := s.store.Matters().GetMatter(r.Context(), scope, rec.RunCapability.MatterID); mErr == nil {
+					if mRec.SourceChannel == domain.RepoProfilerSourceChannel {
+						if _, repoSlug, ok := domain.ParseRepoProfilerSourceRef(mRec.SourceRef); ok {
+							brainWritePrefix = "spaces/" + mRec.SpaceID + "/repos/" + repoSlug + "/"
+							brainWriteDenyFiles = []string{"notes.md"}
+						}
+					}
+				}
+			}
 			req = r.WithContext(mcp.WithRunContext(r.Context(), mcp.RunContext{
 				ThreadID:               rec.RunCapability.ThreadID,
 				TurnID:                 rec.RunCapability.TurnID,
@@ -93,6 +105,8 @@ func (s *Server) handleMCPAuthed(w http.ResponseWriter, r *http.Request) {
 				ReadOnly:               runReadOnly,
 				AllowedToolsRestricted: rec.RunCapability.AllowedToolsRestricted,
 				AllowedTools:           rec.RunCapability.AllowedTools,
+				BrainWritePrefix:       brainWritePrefix,
+				BrainWriteDenyFiles:    brainWriteDenyFiles,
 			}))
 		} else if vault.IsEphemeralRunToken(rec.Name) {
 			// Fail closed on legacy ephemeral run tokens missing persisted capability metadata.
