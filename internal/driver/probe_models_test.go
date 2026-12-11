@@ -107,3 +107,23 @@ func TestProbeCodexModelsFromConfigAndCatalog(t *testing.T) {
 		t.Fatalf("hidden model should be excluded from %v", desc.AvailableModels)
 	}
 }
+
+func TestLegacyStubModelsInNodeTomlFallThroughToRealProbe(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"model":"vendor/live-model"}`), 0o600); err != nil {
+		t.Fatalf("write settings.json: %v", err)
+	}
+	desc := DefaultDescriptorForProfile(context.Background(), InstanceProfile{
+		ID:              "claude-code",
+		Kind:            "claude-code",
+		AvailableModels: []string{"sonnet", "opus", "haiku", "claude-opus-4-6", "claude-sonnet-4-6", "claude-haiku-4-5"},
+		Env:             map[string]string{"CLAUDE_CONFIG_DIR": dir},
+	})
+	if !desc.ModelsProbed || desc.ProbeSource != "settings.json" {
+		t.Fatalf("expected legacy stub to fall through to settings.json probe, got probed=%v source=%q", desc.ModelsProbed, desc.ProbeSource)
+	}
+	if !slices.Equal(desc.AvailableModels, []string{"vendor/live-model"}) {
+		t.Fatalf("expected [vendor/live-model], got %v", desc.AvailableModels)
+	}
+}

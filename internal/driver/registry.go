@@ -73,11 +73,29 @@ func DefaultProfiles() []InstanceProfile {
 	}
 }
 
+// isLegacyStubModels reports whether a node.toml available_models slice is merely the legacy
+// auto-generated DefaultProfiles stub written by older `alex node init` versions.
+// Treating that exact stub as unset lets existing nodes seamlessly switch to real local probing on upgrade
+// while preserving any genuinely customized available_models list.
+func isLegacyStubModels(kind string, models []string) bool {
+	switch kind {
+	case "claude-code":
+		return slices.Equal(models, []string{"sonnet", "opus", "haiku", "claude-opus-4-6", "claude-sonnet-4-6", "claude-haiku-4-5"})
+	case "codex":
+		return slices.Equal(models, []string{"gpt-5.4", "gpt-5.3-codex", "gpt-5.2-codex", "o3"})
+	default:
+		return false
+	}
+}
+
 // DefaultDescriptorForProfile builds a domain.HarnessDescriptor using explicit node.toml models
 // when configured, or probing the node's real local CLI configuration/binary otherwise.
 // Never fabricates static cross-node model lists for real CLIs when probing finds none.
 func DefaultDescriptorForProfile(ctx context.Context, p InstanceProfile) domain.HarnessDescriptor {
 	models := slices.Clone(p.AvailableModels)
+	if isLegacyStubModels(p.Kind, models) {
+		models = nil
+	}
 	efforts := slices.Clone(p.SupportedEfforts)
 	defaultModel := strings.TrimSpace(p.DefaultModel)
 	defaultEffort := strings.TrimSpace(p.DefaultEffort)
