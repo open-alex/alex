@@ -860,26 +860,40 @@ func deriveConciseTitle(prompt string) string {
 			clean = strings.TrimSpace(strings.TrimPrefix(clean, prefix))
 		}
 		// Strip leading project/repo framing like "在 Alex 项目（open-alex/alex）中..." or "在 xxx 仓库里..."
+		// without matching sentences where "项目/仓库" appears later as an object clause (e.g. "在 host 上查看有哪些仓库的权限").
 		if strings.HasPrefix(clean, "在") {
+			afterZai := clean[len("在"):]
 			for _, marker := range []string{"项目中", "项目里", "项目", "仓库中", "仓库里", "仓库"} {
-				if idx := strings.Index(clean, marker); idx > 0 && idx < 48 {
-					rest := strings.TrimSpace(clean[idx+len(marker):])
-					// Also skip an immediately following parenthetical repo slug like "（open-alex/alex）"
-					if strings.HasPrefix(rest, "（") {
-						if end := strings.Index(rest, "）"); end > 0 && end < 48 {
-							rest = strings.TrimSpace(rest[end+len("）"):])
-						}
-					} else if strings.HasPrefix(rest, "(") {
-						if end := strings.Index(rest, ")"); end > 0 && end < 48 {
-							rest = strings.TrimSpace(rest[end+1:])
-						}
-					}
-					rest = strings.TrimLeft(rest, "中里，,:： ")
-					if rest != "" {
-						clean = rest
-					}
-					break
+				idx := strings.Index(afterZai, marker)
+				if idx <= 0 || idx > 36 {
+					continue
 				}
+				inner := strings.TrimSpace(afterZai[:idx])
+				if inner == "" || strings.ContainsAny(inner, "上用看查有帮把给让到对里中的？?，,。;；\t") {
+					continue
+				}
+				rest := strings.TrimSpace(afterZai[idx+len(marker):])
+				// Also skip an immediately following parenthetical repo slug like "（org/repo）".
+				if strings.HasPrefix(rest, "（") {
+					if end := strings.Index(rest, "）"); end > 0 && end < 48 {
+						rest = strings.TrimSpace(rest[end+len("）"):])
+					}
+				} else if strings.HasPrefix(rest, "(") {
+					if end := strings.Index(rest, ")"); end > 0 && end < 48 {
+						rest = strings.TrimSpace(rest[end+1:])
+					}
+				}
+				hasExplicitLocative := strings.HasSuffix(marker, "中") || strings.HasSuffix(marker, "里")
+				if !hasExplicitLocative && !strings.HasPrefix(rest, "中") && !strings.HasPrefix(rest, "里") &&
+					!strings.HasPrefix(rest, "，") && !strings.HasPrefix(rest, ",") &&
+					!strings.HasPrefix(rest, ":") && !strings.HasPrefix(rest, "：") {
+					continue
+				}
+				rest = strings.TrimLeft(rest, "中里，,:： ")
+				if rest != "" {
+					clean = rest
+				}
+				break
 			}
 		}
 		if clean == before {

@@ -282,6 +282,9 @@ func resolveRunSpaceIDTx(ctx context.Context, tx domain.Repos, scope domain.Auth
 			return m.SpaceID
 		}
 	}
+	if sp, ok, err := tx.Spaces().GetDefaultSpace(ctx, scope); err == nil && ok && strings.TrimSpace(sp.ID) != "" {
+		return sp.ID
+	}
 	return domain.DefaultSpaceID
 }
 

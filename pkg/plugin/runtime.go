@@ -169,6 +169,7 @@ func (r *Runtime) HandleMessage(ctx context.Context, msg InboundMessage) error {
 	}
 	// Best-effort ingest into Hub Event Bus for unified audit and Reactor rules.
 	if err := r.hub.IngestEvent(ctx, IngestEventRequest{
+		SpaceID: r.cfg.DefaultSpaceID,
 		Source:  "bridge." + r.plugin.Manifest().ID,
 		Kind:    "im.message.received",
 		Summary: truncateRunes(summary, 240),

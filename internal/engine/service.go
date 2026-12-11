@@ -335,7 +335,7 @@ func (s *Service) CreateMatter(ctx context.Context, scope domain.AuthScope, in C
 		return domain.Matter{}, fmt.Errorf("title required: %w", domain.ErrInvalidInput)
 	}
 	if in.SpaceID == "" {
-		in.SpaceID = domain.DefaultSpaceID
+		in.SpaceID = s.ResolveDefaultSpaceID(ctx, scope)
 	}
 	if in.Kind == "" {
 		in.Kind = domain.MatterKindGeneral
@@ -986,7 +986,7 @@ func (s *Service) IngestEvent(ctx context.Context, scope domain.AuthScope, ev do
 		ev.ID = domain.NewID()
 	}
 	if ev.SpaceID == "" {
-		ev.SpaceID = domain.DefaultSpaceID
+		ev.SpaceID = s.ResolveDefaultSpaceID(ctx, scope)
 	}
 	if ev.OccurredAt.IsZero() {
 		ev.OccurredAt = now
