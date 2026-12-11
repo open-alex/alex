@@ -2,7 +2,7 @@ SHELL := /bin/sh
 PATH := $(shell go env GOPATH)/bin:$(PATH)
 export PATH
 
-.PHONY: all gen gen-proto gen-openapi gen-ts build-web fmt vet lint test build check-drift ci
+.PHONY: all gen gen-proto gen-openapi gen-ts build-web fmt vet lint test build upgrade check-drift ci
 
 all: build
 
@@ -39,6 +39,9 @@ test:
 build: build-web
 	@mkdir -p bin
 	go build -o bin/alex ./cmd/alex
+
+upgrade:
+	go run ./cmd/alex upgrade $(UPGRADE_ARGS)
 
 check-drift: gen
 	git diff --exit-code -- api/gen web/src/api/schema.gen.ts

@@ -1,4 +1,4 @@
-// Command alex is the single-binary entry point running hub, node, pair, doctor, inspect, backup, and version.
+// Command alex is the single-binary entry point running hub, node, pair, doctor, inspect, backup, upgrade, and version.
 package main
 
 import (
@@ -63,6 +63,7 @@ func newRootCmd() *cobra.Command {
 		newDoctorCmd(&homeOverride),
 		newInspectCmd(&homeOverride),
 		newBackupCmd(&homeOverride),
+		newUpgradeCmd(&homeOverride),
 		newVersionCmd(),
 	)
 	return root
