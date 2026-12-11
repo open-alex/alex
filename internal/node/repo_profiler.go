@@ -626,7 +626,7 @@ func isManifestFile(relPath string) bool {
 	}
 	base := strings.ToLower(path.Base(relPath))
 	switch base {
-	case "go.mod", "package.json", "cargo.toml", "pyproject.toml", "pom.xml",
+	case "go.mod", "package.json", "cargo.toml", "pyproject.toml", "requirements.txt", "pom.xml",
 		"dockerfile", "docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml":
 		return true
 	default:
@@ -705,6 +705,8 @@ func parseManifestFile(relPath string, data []byte) ([]string, []domain.ProfileM
 		return parseCargoToml(relPath, data)
 	case base == "pyproject.toml":
 		return parsePyprojectToml(relPath, data)
+	case base == "requirements.txt":
+		return nil, parseRequirementsTxt(relPath, data)
 	case base == "pom.xml":
 		return parsePomXML(relPath, data)
 	case base == "dockerfile" || strings.HasPrefix(base, "dockerfile."):
@@ -869,6 +871,24 @@ func parsePyprojectToml(relPath string, data []byte) ([]string, []domain.Profile
 		}
 	}
 	return mods, deps
+}
+
+func parseRequirementsTxt(relPath string, data []byte) []domain.ProfileManifestDep {
+	var deps []domain.ProfileManifestDep
+	scanner := bufio.NewScanner(strings.NewReader(string(data)))
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if idx := strings.Index(line, "#"); idx >= 0 {
+			line = strings.TrimSpace(line[:idx])
+		}
+		if line == "" || strings.HasPrefix(line, "-") {
+			continue
+		}
+		if m := rePyDepName.FindStringSubmatch(line); len(m) == 2 {
+			deps = append(deps, domain.ProfileManifestDep{Kind: "python", Target: m[1], Evidence: relPath})
+		}
+	}
+	return deps
 }
 
 func parsePomXML(relPath string, data []byte) ([]string, []domain.ProfileManifestDep) {

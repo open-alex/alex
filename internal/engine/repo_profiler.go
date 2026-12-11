@@ -316,9 +316,12 @@ func (s *Service) refreshRepositoryProfileUnlocked(
 
 	// Build relations, deterministic facts, and optional fast-LLM semantic summary/tags/soft deps.
 	profileSlug := "repo-" + repo.Slug
-	profilePath := fmt.Sprintf("spaces/%s/knowledge/%s.md", repo.SpaceID, profileSlug)
+	readPath := strings.TrimSpace(repo.ProfilePath)
+	if readPath == "" {
+		readPath = fmt.Sprintf("spaces/%s/knowledge/%s.md", repo.SpaceID, profileSlug)
+	}
 	var existingDoc domain.BrainDoc
-	if readDoc, rErr := s.brain.ReadDoc(ctx, scope, profilePath, domain.VisibilityPrivate); rErr == nil {
+	if readDoc, rErr := s.brain.ReadDoc(ctx, scope, readPath, domain.VisibilityPrivate); rErr == nil {
 		existingDoc = readDoc
 	}
 
@@ -1149,7 +1152,7 @@ func (s *Service) refreshProjectOverviewDoc(ctx context.Context, scope domain.Au
 		if len(r.ProfileTags) > 0 {
 			tagStr = " [" + strings.Join(r.ProfileTags, ", ") + "]"
 		}
-		fmt.Fprintf(&facts, "- **`%s`** (`[[repo-%s]]`, rev `%s`)%s: %s\n", r.Slug, r.Slug, rev, tagStr, truncateRunes(r.ProfileSummary, 160))
+		fmt.Fprintf(&facts, "- **`%s`** (`[[repo:%s]]`, rev `%s`)%s: %s\n", r.Slug, r.Slug, rev, tagStr, truncateRunes(r.ProfileSummary, 160))
 	}
 	fmt.Fprintf(&facts, "\n- **刷新时间**: %s\n", now.UTC().Format(time.RFC3339))
 
