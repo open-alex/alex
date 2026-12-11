@@ -128,6 +128,11 @@ afterCodexL0:
 		cmd.Dir = spec.Workdir
 	}
 	cmd.Env = mergeEnv(os.Environ(), d.profile.Env)
+	if mode == PermissionReadOnly && strings.TrimSpace(spec.RunDir) != "" {
+		if ephemeralHome, hErr := stageReadOnlyCodexHome(filepath.Join(spec.RunDir, "tmp"), cmd.Env); hErr == nil && ephemeralHome != "" {
+			cmd.Env = mergeEnv(cmd.Env, map[string]string{"CODEX_HOME": ephemeralHome})
+		}
+	}
 	if len(spec.SecretEnv) > 0 {
 		cmd.Env = mergeEnv(cmd.Env, spec.SecretEnv)
 	}
@@ -398,4 +403,37 @@ func encodeTOMLBasicString(s string) string {
 	}
 	b.WriteByte('"')
 	return b.String()
+}
+
+// stageReadOnlyCodexHome creates an ephemeral writable CODEX_HOME inside RunTmpDir while
+// symlinking read-only auth/config files from the host ~/.codex so Linux bwrap ReadOnly runs
+// never fail on ~/.codex app-server state writes and never loosen host read-only confinement.
+func stageReadOnlyCodexHome(runTmpDir string, env []string) (string, error) {
+	dst := filepath.Join(runTmpDir, "codex_home")
+	if err := os.MkdirAll(dst, 0o700); err != nil {
+		return "", err
+	}
+	src := ""
+	for _, kv := range env {
+		if k, v, ok := strings.Cut(kv, "="); ok && k == "CODEX_HOME" && strings.TrimSpace(v) != "" {
+			src = strings.TrimSpace(v)
+			break
+		}
+	}
+	if src == "" {
+		if home, err := os.UserHomeDir(); err == nil && home != "" {
+			src = filepath.Join(home, ".codex")
+		}
+	}
+	if src != "" {
+		for _, name := range []string{"auth.json", "config.toml", "credentials.json", "models_cache.json"} {
+			srcFile := filepath.Join(src, name)
+			if _, err := os.Stat(srcFile); err == nil {
+				dstFile := filepath.Join(dst, name)
+				_ = os.Remove(dstFile)           //nolint:errcheck // replace stale symlink if present
+				_ = os.Symlink(srcFile, dstFile) //nolint:errcheck // best-effort read-only config link
+			}
+		}
+	}
+	return dst, nil
 }

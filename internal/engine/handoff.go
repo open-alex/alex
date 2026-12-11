@@ -364,6 +364,10 @@ func (s *Service) HandleQuotaHandoff(
 		obs.Logger(ctx).Warn("handoff prior events query failed", "run_id", failedRun.ID, "err", queryErr)
 	}
 	handoffPrompt := AssembleHandoffPrompt(matter.ContextPack, priorEvents, defaultHandoffMaxChars)
+	if strings.TrimSpace(step.Prompt) != "" {
+		handoffPrompt = strings.TrimSpace(step.Prompt) + "\n\n---\n\n" + handoffPrompt
+	}
+	resolvedModel, resolvedEffort := s.resolveHandoffModelEffort(ctx, scope, step, chosenHarness)
 	packJSON, err := json.Marshal(matter.ContextPack)
 	if err != nil {
 		return HandoffResult{}, err
@@ -381,6 +385,8 @@ func (s *Service) HandleQuotaHandoff(
 		StepID:            step.ID,
 		NodeID:            chosenRes.Chosen.ID,
 		HarnessInstanceID: chosenHarness,
+		Model:             resolvedModel,
+		ReasoningEffort:   resolvedEffort,
 		State:             domain.RunStateQueued,
 		Workdir:           effectiveWorkdir,
 		RepoDir:           failedRun.RepoDir,
@@ -404,6 +410,8 @@ func (s *Service) HandleQuotaHandoff(
 		RunID:                 nextRun.ID,
 		NodeID:                nextRun.NodeID,
 		HarnessInstanceID:     nextRun.HarnessInstanceID,
+		Model:                 nextRun.Model,
+		ReasoningEffort:       nextRun.ReasoningEffort,
 		Prompt:                dispatchPrompt,
 		ContextPackJSON:       packJSON,
 		Workdir:               nextRun.Workdir,
@@ -526,4 +534,46 @@ func (s *Service) escalateGate(
 		})
 	})
 	return g, err
+}
+
+// resolveHandoffModelEffort looks up the matching fallback CapabilityProfile in step.CapabilityID's
+// FallbackIDs chain for chosenHarness so quota handoff carries the intended small/fallback model.
+func (s *Service) resolveHandoffModelEffort(ctx context.Context, scope domain.AuthScope, step domain.Step, chosenHarness string) (string, string) {
+	capID := strings.TrimSpace(step.CapabilityID)
+	if capID == "" || s.store == nil {
+		return "", ""
+	}
+	profiles, err := s.store.Capabilities().ListCapabilityProfiles(ctx, scope)
+	if err != nil {
+		return "", ""
+	}
+	byID := make(map[string]domain.CapabilityProfile, len(profiles))
+	for _, p := range profiles {
+		if p.Enabled {
+			byID[p.ID] = p
+		}
+	}
+	primary, ok := byID[capID]
+	if !ok {
+		return "", ""
+	}
+	queue := append([]string(nil), primary.FallbackIDs...)
+	seen := map[string]bool{primary.ID: true}
+	for len(queue) > 0 {
+		fid := strings.TrimSpace(queue[0])
+		queue = queue[1:]
+		if fid == "" || seen[fid] {
+			continue
+		}
+		seen[fid] = true
+		fb, exists := byID[fid]
+		if !exists {
+			continue
+		}
+		if fb.HarnessInstanceID == chosenHarness {
+			return strings.TrimSpace(fb.Model), strings.TrimSpace(fb.ReasoningEffort)
+		}
+		queue = append(queue, fb.FallbackIDs...)
+	}
+	return "", ""
 }
