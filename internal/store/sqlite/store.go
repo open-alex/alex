@@ -210,6 +210,9 @@ func (s *Store) Routing() domain.ChannelRoutingRepo { return s.rootBundle() }
 // Agents returns the AgentProfileRepo handle.
 func (s *Store) Agents() domain.AgentProfileRepo { return s.rootBundle() }
 
+// Capabilities returns the CapabilityProfileRepo handle.
+func (s *Store) Capabilities() domain.CapabilityProfileRepo { return s.rootBundle() }
+
 // Matters returns the MatterRepo handle.
 func (s *Store) Matters() domain.MatterRepo { return s.rootBundle() }
 
@@ -282,23 +285,24 @@ type repoBundle struct {
 	store   *Store
 }
 
-func (b *repoBundle) Threads() domain.ThreadRepo          { return b }
-func (b *repoBundle) Spaces() domain.SpaceRepo            { return b }
-func (b *repoBundle) Projects() domain.ProjectRepo        { return b }
-func (b *repoBundle) Repositories() domain.RepositoryRepo { return b }
-func (b *repoBundle) Artifacts() domain.ArtifactRepo      { return b }
-func (b *repoBundle) Routing() domain.ChannelRoutingRepo  { return b }
-func (b *repoBundle) Agents() domain.AgentProfileRepo     { return b }
-func (b *repoBundle) Matters() domain.MatterRepo          { return b }
-func (b *repoBundle) Runs() domain.StepRunRepo            { return b }
-func (b *repoBundle) Gates() domain.GateRepo              { return b }
-func (b *repoBundle) Nodes() domain.NodeRepo              { return b }
-func (b *repoBundle) Events() domain.EventRepo            { return b }
-func (b *repoBundle) EventRules() domain.EventRuleRepo    { return b }
-func (b *repoBundle) Outbox() domain.OutboxTimerRepo      { return b }
-func (b *repoBundle) Auth() domain.AuthRepo               { return b }
-func (b *repoBundle) MergeQueue() domain.MergeQueueRepo   { return b }
-func (b *repoBundle) Channels() domain.ChannelRepo        { return b }
+func (b *repoBundle) Threads() domain.ThreadRepo                 { return b }
+func (b *repoBundle) Spaces() domain.SpaceRepo                   { return b }
+func (b *repoBundle) Projects() domain.ProjectRepo               { return b }
+func (b *repoBundle) Repositories() domain.RepositoryRepo        { return b }
+func (b *repoBundle) Artifacts() domain.ArtifactRepo             { return b }
+func (b *repoBundle) Routing() domain.ChannelRoutingRepo         { return b }
+func (b *repoBundle) Agents() domain.AgentProfileRepo            { return b }
+func (b *repoBundle) Capabilities() domain.CapabilityProfileRepo { return b }
+func (b *repoBundle) Matters() domain.MatterRepo                 { return b }
+func (b *repoBundle) Runs() domain.StepRunRepo                   { return b }
+func (b *repoBundle) Gates() domain.GateRepo                     { return b }
+func (b *repoBundle) Nodes() domain.NodeRepo                     { return b }
+func (b *repoBundle) Events() domain.EventRepo                   { return b }
+func (b *repoBundle) EventRules() domain.EventRuleRepo           { return b }
+func (b *repoBundle) Outbox() domain.OutboxTimerRepo             { return b }
+func (b *repoBundle) Auth() domain.AuthRepo                      { return b }
+func (b *repoBundle) MergeQueue() domain.MergeQueueRepo          { return b }
+func (b *repoBundle) Channels() domain.ChannelRepo               { return b }
 
 func marshalJSONString(v any) (string, error) {
 	raw, err := json.Marshal(v)

@@ -1,0 +1,397 @@
+package engine
+
+import (
+	"cmp"
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/open-alex/alex/internal/domain"
+)
+
+const (
+	scoreWeightCapabilityPrimary  = 30.0
+	scoreWeightCapabilityFallback = 18.0
+	scoreWeightCapabilityDefault  = 10.0
+	scoreWeightVisionMatch        = 15.0
+	scoreWeightPriorityTieMax     = 5.0
+	maxJointAuditDecisions        = 32
+)
+
+// JointScheduleIntent declares execution requirements without forcing callers to pick a single
+// concrete (node, harness, model) tuple ahead of time.
+type JointScheduleIntent struct {
+	CapabilityID     string
+	PreferTags       []string
+	HarnessOverride  string
+	ModelOverride    string
+	EffortOverride   string
+	NeedsAttachments bool
+	NeedsVision      bool
+}
+
+// JointCandidateDecision captures the Filter outcome or combined Score for one (node, profile) pair.
+type JointCandidateDecision struct {
+	NodeID       string  `json:"node_id"`
+	NodeName     string  `json:"node_name"`
+	CapabilityID string  `json:"capability_id"`
+	HarnessID    string  `json:"harness_instance_id"`
+	Model        string  `json:"model,omitempty"`
+	IsFallback   bool    `json:"is_fallback,omitempty"`
+	Eligible     bool    `json:"eligible"`
+	Reason       string  `json:"reason,omitempty"`
+	Score        float64 `json:"score,omitempty"`
+}
+
+// JointScheduleResult reports the winning (node, profile) tuple and bounded audit decisions.
+type JointScheduleResult struct {
+	ChosenNode      *domain.Node              `json:"-"`
+	ChosenProfile   *domain.CapabilityProfile `json:"-"`
+	ChosenNodeID    string                    `json:"chosen_node_id,omitempty"`
+	CapabilityID    string                    `json:"capability_id,omitempty"`
+	ResolvedHarness string                    `json:"harness_instance_id,omitempty"`
+	ResolvedModel   string                    `json:"model,omitempty"`
+	ResolvedEffort  string                    `json:"reasoning_effort,omitempty"`
+	UsedFallback    bool                      `json:"used_fallback,omitempty"`
+	FallbackReason  string                    `json:"fallback_reason,omitempty"`
+	Decisions       []JointCandidateDecision  `json:"decisions"`
+}
+
+type rankedCandidateProfile struct {
+	profile    domain.CapabilityProfile
+	capScore   float64
+	isFallback bool
+	order      int
+}
+
+// ScheduleJoint performs deterministic two-phase Filter + Score joint scheduling across the
+// Cartesian product of candidate Nodes and Hub-managed CapabilityProfiles.
+func ScheduleJoint(
+	nodes []domain.Node,
+	health []domain.HarnessHealth,
+	profiles []domain.CapabilityProfile,
+	baseReq ScheduleRequest,
+	intent JointScheduleIntent,
+) (JointScheduleResult, error) {
+	candidates := expandCapabilityCandidates(profiles, baseReq.HarnessInstanceID, intent)
+	if len(candidates) == 0 {
+		return JointScheduleResult{}, domain.ErrNodeNotOnline
+	}
+
+	healthMap := indexHealth(health)
+	poolCooling := coolingPools(health, baseReq.Now)
+
+	sortedRepos := slices.Clone(baseReq.RequiredRepos)
+	slices.SortFunc(sortedRepos, func(a, b RepoScheduleRequirement) int {
+		if c := cmp.Compare(a.Slug, b.Slug); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.RepositoryID, b.RepositoryID)
+	})
+	baseReq.RequiredRepos = sortedRepos
+	if intent.NeedsAttachments {
+		baseReq.NeedsAttachments = true
+	}
+	sortedReqKeys := slices.Sorted(maps.Keys(baseReq.Selector.Requires))
+
+	var (
+		res           JointScheduleResult
+		bestNode      *domain.Node
+		bestCand      *rankedCandidateProfile
+		bestScore     = -1.0
+		primaryFailed []string
+		wantCapID     = strings.TrimSpace(intent.CapabilityID)
+	)
+	res.Decisions = make([]JointCandidateDecision, 0, min(maxJointAuditDecisions, len(nodes)*len(candidates)))
+
+	for ci := range candidates {
+		cand := candidates[ci]
+		req := baseReq
+		req.HarnessInstanceID = cand.profile.HarnessInstanceID
+		req.Model = cand.profile.Model
+		for ni := range nodes {
+			n := nodes[ni]
+			reason := filterNode(n, req, sortedReqKeys, healthMap, poolCooling, baseReq.Now)
+			if reason != "" {
+				if wantCapID != "" && !cand.isFallback && len(primaryFailed) < 4 {
+					primaryFailed = append(primaryFailed, n.ID+":"+reason)
+				}
+				if len(res.Decisions) < maxJointAuditDecisions {
+					res.Decisions = append(res.Decisions, JointCandidateDecision{
+						NodeID:       n.ID,
+						NodeName:     n.Name,
+						CapabilityID: cand.profile.ID,
+						HarnessID:    cand.profile.HarnessInstanceID,
+						Model:        cand.profile.Model,
+						IsFallback:   cand.isFallback,
+						Eligible:     false,
+						Reason:       reason,
+					})
+				}
+				continue
+			}
+			total := scoreNode(n, req) + cand.capScore
+			if len(res.Decisions) < maxJointAuditDecisions {
+				res.Decisions = append(res.Decisions, JointCandidateDecision{
+					NodeID:       n.ID,
+					NodeName:     n.Name,
+					CapabilityID: cand.profile.ID,
+					HarnessID:    cand.profile.HarnessInstanceID,
+					Model:        cand.profile.Model,
+					IsFallback:   cand.isFallback,
+					Eligible:     true,
+					Score:        total,
+				})
+			}
+			better := total > bestScore
+			if total == bestScore && bestNode != nil && bestCand != nil {
+				if cand.order != bestCand.order {
+					better = cand.order < bestCand.order
+				} else {
+					better = n.ID < bestNode.ID
+				}
+			}
+			if better || bestNode == nil {
+				bestScore = total
+				nCopy := n
+				cCopy := cand
+				bestNode = &nCopy
+				bestCand = &cCopy
+			}
+		}
+	}
+
+	slices.SortStableFunc(res.Decisions, func(a, b JointCandidateDecision) int {
+		if a.Eligible != b.Eligible {
+			if a.Eligible {
+				return -1
+			}
+			return 1
+		}
+		if a.Eligible {
+			return cmp.Compare(b.Score, a.Score)
+		}
+		if c := cmp.Compare(a.NodeID, b.NodeID); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.CapabilityID, b.CapabilityID)
+	})
+
+	if bestNode == nil || bestCand == nil {
+		return res, domain.ErrNodeNotOnline
+	}
+	res.ChosenNode = bestNode
+	pCopy := bestCand.profile
+	res.ChosenProfile = &pCopy
+	res.ChosenNodeID = bestNode.ID
+	if !strings.HasPrefix(pCopy.ID, "_override:") {
+		res.CapabilityID = pCopy.ID
+	}
+	res.ResolvedHarness = pCopy.HarnessInstanceID
+	res.ResolvedModel = strings.TrimSpace(intent.ModelOverride)
+	if res.ResolvedModel == "" {
+		res.ResolvedModel = pCopy.Model
+	}
+	res.ResolvedEffort = strings.TrimSpace(intent.EffortOverride)
+	if res.ResolvedEffort == "" {
+		res.ResolvedEffort = pCopy.ReasoningEffort
+	}
+	if bestCand.isFallback {
+		res.UsedFallback = true
+		if len(primaryFailed) > 0 {
+			res.FallbackReason = wantCapID + " unavailable (" + strings.Join(primaryFailed, ", ") + ")"
+		} else {
+			res.FallbackReason = wantCapID + " unavailable"
+		}
+	}
+	return res, nil
+}
+
+func expandCapabilityCandidates(profiles []domain.CapabilityProfile, baseHarness string, intent JointScheduleIntent) []rankedCandidateProfile {
+	overrideHarness := strings.TrimSpace(intent.HarnessOverride)
+	if overrideHarness != "" {
+		return []rankedCandidateProfile{{
+			profile: domain.CapabilityProfile{
+				ID:                "_override:" + overrideHarness,
+				HarnessInstanceID: overrideHarness,
+				Model:             strings.TrimSpace(intent.ModelOverride),
+				ReasoningEffort:   strings.TrimSpace(intent.EffortOverride),
+			},
+			capScore: scoreWeightCapabilityPrimary,
+		}}
+	}
+
+	byID := make(map[string]domain.CapabilityProfile, len(profiles))
+	enabled := make([]domain.CapabilityProfile, 0, len(profiles))
+	for _, p := range profiles {
+		if !p.Enabled || strings.TrimSpace(p.HarnessInstanceID) == "" {
+			continue
+		}
+		byID[p.ID] = p
+		enabled = append(enabled, p)
+	}
+	slices.SortFunc(enabled, func(a, b domain.CapabilityProfile) int {
+		if c := cmp.Compare(a.Priority, b.Priority); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.ID, b.ID)
+	})
+
+	wantID := strings.TrimSpace(intent.CapabilityID)
+	if wantID != "" {
+		var out []rankedCandidateProfile
+		seen := make(map[string]bool)
+		if primary, ok := byID[wantID]; ok {
+			seen[primary.ID] = true
+			bonus := scoreWeightCapabilityPrimary
+			if intent.NeedsVision && primary.SupportsVision {
+				bonus += scoreWeightVisionMatch
+			}
+			out = append(out, rankedCandidateProfile{profile: primary, capScore: bonus, order: 0})
+			queue := slices.Clone(primary.FallbackIDs)
+			for len(queue) > 0 {
+				fid := strings.TrimSpace(queue[0])
+				queue = queue[1:]
+				if fid == "" || seen[fid] {
+					continue
+				}
+				fb, exists := byID[fid]
+				if !exists {
+					continue
+				}
+				seen[fb.ID] = true
+				fbBonus := scoreWeightCapabilityFallback - float64(min(len(out), 4))
+				if intent.NeedsVision && fb.SupportsVision {
+					fbBonus += scoreWeightVisionMatch
+				}
+				out = append(out, rankedCandidateProfile{profile: fb, capScore: fbBonus, isFallback: true, order: len(out)})
+				queue = append(queue, fb.FallbackIDs...)
+			}
+			return out
+		}
+		// Graceful compatibility if caller placed a raw harness instance ID into capability_id.
+		return []rankedCandidateProfile{{
+			profile: domain.CapabilityProfile{
+				ID:                "_override:" + wantID,
+				HarnessInstanceID: wantID,
+				Model:             strings.TrimSpace(intent.ModelOverride),
+				ReasoningEffort:   strings.TrimSpace(intent.EffortOverride),
+			},
+			capScore: scoreWeightCapabilityPrimary,
+		}}
+	}
+
+	wantTags := domain.NormalizeCapabilityTags(intent.PreferTags)
+	if len(enabled) == 0 {
+		h := strings.TrimSpace(baseHarness)
+		return []rankedCandidateProfile{{
+			profile: domain.CapabilityProfile{
+				ID:                "_override:" + h,
+				HarnessInstanceID: h,
+				Model:             strings.TrimSpace(intent.ModelOverride),
+				ReasoningEffort:   strings.TrimSpace(intent.EffortOverride),
+			},
+			capScore: scoreWeightCapabilityDefault,
+		}}
+	}
+
+	out := make([]rankedCandidateProfile, 0, len(enabled))
+	for i, p := range enabled {
+		bonus := priorityTieBonus(i, len(enabled))
+		if len(wantTags) > 0 {
+			hits := 0
+			pTags := domain.NormalizeCapabilityTags(p.Tags)
+			for _, wt := range wantTags {
+				if slices.Contains(pTags, wt) {
+					hits++
+				}
+			}
+			bonus += scoreWeightCapabilityPrimary * (float64(hits) / float64(len(wantTags)))
+		} else {
+			if p.IsDefault {
+				bonus += scoreWeightCapabilityDefault
+			}
+			if baseHarness != "" && p.HarnessInstanceID == baseHarness {
+				bonus += scoreWeightCapabilityDefault * 0.6
+			}
+		}
+		if intent.NeedsVision && p.SupportsVision {
+			bonus += scoreWeightVisionMatch
+		}
+		out = append(out, rankedCandidateProfile{profile: p, capScore: bonus, order: i})
+	}
+	return out
+}
+
+func priorityTieBonus(index, total int) float64 {
+	if total <= 1 {
+		return scoreWeightPriorityTieMax
+	}
+	ratio := float64(total-1-index) / float64(total-1)
+	return scoreWeightPriorityTieMax * ratio
+}
+
+func nodeSupportsProfileModel(n domain.Node, harnessID, model string) bool {
+	cleanModel := strings.TrimSpace(model)
+	if cleanModel == "" || strings.TrimSpace(harnessID) == "" {
+		return true
+	}
+	for _, desc := range n.HarnessDescriptors {
+		if desc.ID != harnessID {
+			continue
+		}
+		if len(desc.AvailableModels) == 0 {
+			return true
+		}
+		return slices.Contains(desc.AvailableModels, cleanModel)
+	}
+	return true
+}
+
+// MatchUniqueOnlineNodeMention returns the matching online Node ID when prompt unambiguously
+// references exactly one online node by ID using ASCII word boundaries (e.g. "在 devbox 上…").
+func MatchUniqueOnlineNodeMention(prompt string, nodes []domain.Node) string {
+	lowerPrompt := strings.ToLower(strings.TrimSpace(prompt))
+	if lowerPrompt == "" || len(nodes) == 0 {
+		return ""
+	}
+	var matched string
+	for _, n := range nodes {
+		if !domain.CanScheduleOnNode(n.State) {
+			continue
+		}
+		id := strings.TrimSpace(n.ID)
+		if len(id) < 3 {
+			continue
+		}
+		if containsNodeToken(lowerPrompt, strings.ToLower(id)) {
+			if matched != "" && matched != id {
+				return ""
+			}
+			matched = id
+		}
+	}
+	return matched
+}
+
+func containsNodeToken(lowerText, lowerToken string) bool {
+	offset := 0
+	for {
+		idx := strings.Index(lowerText[offset:], lowerToken)
+		if idx < 0 {
+			return false
+		}
+		start := offset + idx
+		end := start + len(lowerToken)
+		leftOK := start == 0 || !isNodeIdentByte(lowerText[start-1])
+		rightOK := end == len(lowerText) || !isNodeIdentByte(lowerText[end])
+		if leftOK && rightOK {
+			return true
+		}
+		offset = start + 1
+	}
+}
+
+func isNodeIdentByte(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '_' || b == '-' || b == '/' || b == '.'
+}

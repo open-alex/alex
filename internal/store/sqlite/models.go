@@ -31,6 +31,7 @@ type spaceRow struct {
 	IsDefault           bool   `gorm:"column:is_default"`
 	NodePolicyMode      string `gorm:"column:node_policy_mode"`
 	LockNodeBoundary    bool   `gorm:"column:lock_node_boundary"`
+	DefaultNodeID       string `gorm:"column:default_node_id"`
 	DefaultRequiresJSON string `gorm:"column:default_requires_json"`
 	CreatedAt           int64  `gorm:"column:created_at"`
 	UpdatedAt           int64  `gorm:"column:updated_at"`
@@ -188,6 +189,9 @@ type stepRow struct {
 	Name                  string `gorm:"column:name"`
 	State                 string `gorm:"column:state"`
 	CapabilityProfile     string `gorm:"column:capability_profile"`
+	CapabilityID          string `gorm:"column:capability_id"`
+	PreferTagsJSON        string `gorm:"column:prefer_tags_json"`
+	PreferredNodeID       string `gorm:"column:preferred_node_id"`
 	Model                 string `gorm:"column:model"`
 	ReasoningEffort       string `gorm:"column:reasoning_effort"`
 	Prompt                string `gorm:"column:prompt"`
@@ -657,3 +661,25 @@ type eventAdmissionRuleRow struct {
 }
 
 func (eventAdmissionRuleRow) TableName() string { return "event_admission_rules" }
+
+type capabilityProfileRow struct {
+	ID                string `gorm:"column:id;primaryKey"`
+	TenantID          string `gorm:"column:tenant_id;primaryKey"`
+	Name              string `gorm:"column:name"`
+	HarnessInstanceID string `gorm:"column:harness_instance_id"`
+	Model             string `gorm:"column:model"`
+	ReasoningEffort   string `gorm:"column:reasoning_effort"`
+	TagsJSON          string `gorm:"column:tags_json"`
+	WhenToUse         string `gorm:"column:when_to_use"`
+	CostTier          string `gorm:"column:cost_tier"`
+	SpeedTier         string `gorm:"column:speed_tier"`
+	SupportsVision    bool   `gorm:"column:supports_vision"`
+	FallbackIDsJSON   string `gorm:"column:fallback_ids_json"`
+	Priority          int    `gorm:"column:priority"`
+	IsDefault         bool   `gorm:"column:is_default"`
+	Enabled           bool   `gorm:"column:enabled"`
+	CreatedAt         int64  `gorm:"column:created_at"`
+	UpdatedAt         int64  `gorm:"column:updated_at"`
+}
+
+func (capabilityProfileRow) TableName() string { return "capability_profiles" }

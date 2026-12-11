@@ -99,6 +99,7 @@ type Space struct {
 	IsDefault        bool
 	NodePolicyMode   NodePolicyMode
 	LockNodeBoundary bool
+	DefaultNodeID    string
 	DefaultRequires  map[string]string
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
@@ -220,6 +221,9 @@ type Step struct {
 	Name              string
 	State             StepState
 	CapabilityProfile string
+	CapabilityID      string
+	PreferTags        []string
+	PreferredNodeID   string
 	Model             string
 	ReasoningEffort   string
 	Prompt            string

@@ -12,7 +12,7 @@ const (
 	// MaxArtifactBytes bounds a single Hub-mediated cross-node transfer artifact (16 MiB).
 	MaxArtifactBytes int64 = 16 * 1024 * 1024
 	// MaxDelegationDepth caps async child Matter nesting to prevent cross-node spawn loops.
-	MaxDelegationDepth = 2
+	MaxDelegationDepth = 3
 )
 
 // ProjectStatus tracks whether a Project actively participates in Space Node upward expansion.

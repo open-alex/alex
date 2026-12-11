@@ -44,6 +44,7 @@ type UpdateSpaceInput struct {
 	Name            *string
 	Description     *string
 	Tone            *string
+	DefaultNodeID   *string
 	DefaultRequires map[string]string // non-nil replaces the map
 	IsDefault       *bool
 }
@@ -285,6 +286,15 @@ func (s *Service) UpdateSpace(ctx context.Context, scope domain.AuthScope, id st
 				return vErr
 			}
 			cur.Tone = tone
+		}
+		if in.DefaultNodeID != nil {
+			cleanNode := strings.TrimSpace(*in.DefaultNodeID)
+			if cleanNode != "" {
+				if _, nErr := tx.Nodes().GetNode(txCtx, scope, cleanNode); nErr != nil {
+					return fmt.Errorf("default_node_id %q: %w", cleanNode, nErr)
+				}
+			}
+			cur.DefaultNodeID = cleanNode
 		}
 		if in.DefaultRequires != nil {
 			labels, vErr := sanitizeLabelMap(in.DefaultRequires)

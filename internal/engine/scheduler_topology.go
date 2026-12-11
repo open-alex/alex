@@ -95,6 +95,7 @@ func (s *Service) prepareTopologySchedule(ctx context.Context, scope domain.Auth
 		return topologySchedulePlan{}, err
 	}
 	plan.snap = &snap
+	plan.req.SpaceDefaultNodeID = strings.TrimSpace(sp.DefaultNodeID)
 	plan.req.EnforceSpaceNodes = true
 	plan.req.SpaceEffectiveNodes = snap.resolution.Space.EffectiveNodeIDs
 

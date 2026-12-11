@@ -46,6 +46,8 @@ type UpdateThreadInput struct {
 type SendThreadTurnInput struct {
 	Prompt            string
 	Attachments       []domain.InputAttachment
+	CapabilityID      string
+	PreferTags        []string
 	HarnessInstanceID string
 	Model             string
 	ReasoningEffort   string
@@ -90,7 +92,11 @@ type PromoteThreadInput struct {
 	ParentMatterID  string
 	ProjectID       string
 	RepoIDs         []string
+	CapabilityID    string
+	PreferTags      []string
 	PreferredNodeID string
+	Selector        domain.NodeSelector
+	ReadOnly        bool
 	MaxBudgetUSD    float64
 	Fork            bool
 	WorkerAgentID   string
@@ -1768,9 +1774,13 @@ func (s *Service) PromoteThreadToMatter(ctx context.Context, scope domain.AuthSc
 	if in.AutoDispatch && delegateWorkerID != "" {
 		if _, dErr := s.SendThreadTurn(ctx, scope, targetThread.ID, SendThreadTurnInput{
 			Prompt:          intent,
+			CapabilityID:    strings.TrimSpace(in.CapabilityID),
+			PreferTags:      domain.NormalizeCapabilityTags(in.PreferTags),
 			ProjectID:       projectID,
 			RepoIDs:         repoIDs,
 			PreferredNodeID: strings.TrimSpace(in.PreferredNodeID),
+			Selector:        in.Selector,
+			ReadOnly:        in.ReadOnly,
 			SourceChannel:   originSourceChannel,
 			SourceActor:     originSourceActor,
 			Origin:          "delegation",

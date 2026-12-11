@@ -298,7 +298,7 @@ func TestArtifactsIsolationLockedPassthroughAndDelegationDepth(t *testing.T) {
 		t.Fatalf("expected ErrInvalidInput for oversized artifact, got %v", err)
 	}
 
-	// Async delegation depth: root (0) -> child (1) -> grandchild (2) allowed; great-grandchild (3) denied.
+	// Async delegation depth: root (0) -> child (1) -> grandchild (2) -> great-grandchild (3) allowed; depth 4 denied.
 	m0, err := eng.CreateMatter(ctx, scope, engine.CreateMatterInput{SpaceID: "space-a", Title: "root"})
 	if err != nil {
 		t.Fatal(err)
@@ -311,8 +311,12 @@ func TestArtifactsIsolationLockedPassthroughAndDelegationDepth(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := eng.CreateMatter(ctx, scope, engine.CreateMatterInput{SpaceID: "space-a", ParentMatterID: m2.ID, Title: "d3"}); !errors.Is(err, domain.ErrForbidden) {
-		t.Fatalf("expected ErrForbidden at delegation depth 3, got %v", err)
+	m3, err := eng.CreateMatter(ctx, scope, engine.CreateMatterInput{SpaceID: "space-a", ParentMatterID: m2.ID, Title: "d3"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := eng.CreateMatter(ctx, scope, engine.CreateMatterInput{SpaceID: "space-a", ParentMatterID: m3.ID, Title: "d4"}); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("expected ErrForbidden at delegation depth 4, got %v", err)
 	}
 }
 

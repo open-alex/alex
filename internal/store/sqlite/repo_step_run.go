@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -51,6 +52,14 @@ func (b *repoBundle) CreateStep(ctx context.Context, scope domain.AuthScope, ste
 	if err != nil {
 		return err
 	}
+	preferTags := step.PreferTags
+	if preferTags == nil {
+		preferTags = []string{}
+	}
+	preferTagsJSON, err := marshalJSONString(preferTags)
+	if err != nil {
+		return err
+	}
 	now := time.Now().UTC().UnixNano()
 	return b.store.classifyErr(b.w.WithContext(ctx).Create(&stepRow{
 		ID:                    step.ID,
@@ -59,6 +68,9 @@ func (b *repoBundle) CreateStep(ctx context.Context, scope domain.AuthScope, ste
 		Name:                  step.Name,
 		State:                 string(step.State),
 		CapabilityProfile:     step.CapabilityProfile,
+		CapabilityID:          strings.TrimSpace(step.CapabilityID),
+		PreferTagsJSON:        preferTagsJSON,
+		PreferredNodeID:       strings.TrimSpace(step.PreferredNodeID),
 		Model:                 step.Model,
 		ReasoningEffort:       step.ReasoningEffort,
 		Prompt:                step.Prompt,
@@ -177,6 +189,10 @@ func mapStep(row stepRow) (domain.Step, error) {
 	if err := unmarshalJSONString(row.RepoIDsJSON, &repoIDs); err != nil {
 		return domain.Step{}, err
 	}
+	var preferTags []string
+	if err := unmarshalJSONString(row.PreferTagsJSON, &preferTags); err != nil {
+		return domain.Step{}, err
+	}
 	return domain.Step{
 		ID:                row.ID,
 		TenantID:          row.TenantID,
@@ -184,6 +200,9 @@ func mapStep(row stepRow) (domain.Step, error) {
 		Name:              row.Name,
 		State:             domain.StepState(row.State),
 		CapabilityProfile: row.CapabilityProfile,
+		CapabilityID:      row.CapabilityID,
+		PreferTags:        preferTags,
+		PreferredNodeID:   row.PreferredNodeID,
 		Model:             row.Model,
 		ReasoningEffort:   row.ReasoningEffort,
 		Prompt:            row.Prompt,

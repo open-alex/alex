@@ -24,25 +24,26 @@ type fakeSupervisorStore struct {
 func (f *fakeSupervisorStore) WithTx(ctx context.Context, fn func(context.Context, domain.Repos) error) error {
 	return fn(ctx, f)
 }
-func (f *fakeSupervisorStore) Threads() domain.ThreadRepo          { return nil }
-func (f *fakeSupervisorStore) Spaces() domain.SpaceRepo            { return nil }
-func (f *fakeSupervisorStore) Projects() domain.ProjectRepo        { return nil }
-func (f *fakeSupervisorStore) Repositories() domain.RepositoryRepo { return nil }
-func (f *fakeSupervisorStore) Artifacts() domain.ArtifactRepo      { return nil }
-func (f *fakeSupervisorStore) Routing() domain.ChannelRoutingRepo  { return nil }
-func (f *fakeSupervisorStore) Agents() domain.AgentProfileRepo     { return nil }
-func (f *fakeSupervisorStore) Matters() domain.MatterRepo          { return nil }
-func (f *fakeSupervisorStore) Runs() domain.StepRunRepo            { return f }
-func (f *fakeSupervisorStore) Gates() domain.GateRepo              { return nil }
-func (f *fakeSupervisorStore) Events() domain.EventRepo            { return f }
-func (f *fakeSupervisorStore) EventRules() domain.EventRuleRepo    { return nil }
-func (f *fakeSupervisorStore) Nodes() domain.NodeRepo              { return f }
-func (f *fakeSupervisorStore) Outbox() domain.OutboxTimerRepo      { return f }
-func (f *fakeSupervisorStore) Auth() domain.AuthRepo               { return nil }
-func (f *fakeSupervisorStore) MergeQueue() domain.MergeQueueRepo   { return nil }
-func (f *fakeSupervisorStore) Channels() domain.ChannelRepo        { return nil }
-func (f *fakeSupervisorStore) Close() error                        { return nil }
-func (f *fakeSupervisorStore) QuickCheck(context.Context) error    { return nil }
+func (f *fakeSupervisorStore) Threads() domain.ThreadRepo                 { return nil }
+func (f *fakeSupervisorStore) Spaces() domain.SpaceRepo                   { return nil }
+func (f *fakeSupervisorStore) Projects() domain.ProjectRepo               { return nil }
+func (f *fakeSupervisorStore) Repositories() domain.RepositoryRepo        { return nil }
+func (f *fakeSupervisorStore) Artifacts() domain.ArtifactRepo             { return nil }
+func (f *fakeSupervisorStore) Routing() domain.ChannelRoutingRepo         { return nil }
+func (f *fakeSupervisorStore) Agents() domain.AgentProfileRepo            { return nil }
+func (f *fakeSupervisorStore) Capabilities() domain.CapabilityProfileRepo { return nil }
+func (f *fakeSupervisorStore) Matters() domain.MatterRepo                 { return nil }
+func (f *fakeSupervisorStore) Runs() domain.StepRunRepo                   { return f }
+func (f *fakeSupervisorStore) Gates() domain.GateRepo                     { return nil }
+func (f *fakeSupervisorStore) Events() domain.EventRepo                   { return f }
+func (f *fakeSupervisorStore) EventRules() domain.EventRuleRepo           { return nil }
+func (f *fakeSupervisorStore) Nodes() domain.NodeRepo                     { return f }
+func (f *fakeSupervisorStore) Outbox() domain.OutboxTimerRepo             { return f }
+func (f *fakeSupervisorStore) Auth() domain.AuthRepo                      { return nil }
+func (f *fakeSupervisorStore) MergeQueue() domain.MergeQueueRepo          { return nil }
+func (f *fakeSupervisorStore) Channels() domain.ChannelRepo               { return nil }
+func (f *fakeSupervisorStore) Close() error                               { return nil }
+func (f *fakeSupervisorStore) QuickCheck(context.Context) error           { return nil }
 func (f *fakeSupervisorStore) BackupTo(context.Context, string) error {
 	return nil
 }

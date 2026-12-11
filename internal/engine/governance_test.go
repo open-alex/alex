@@ -17,7 +17,8 @@ func TestEventAdmissionAmbientVsActionableAndAllowlist(t *testing.T) {
 	scope := domain.DefaultAuthScope()
 	st, eng := openThreadTestEngine(t)
 
-	mainThread, err := eng.EnsureMainThread(ctx, scope, domain.DefaultSpaceID)
+	defaultSpaceID := eng.ResolveDefaultSpaceID(ctx, scope)
+	mainThread, err := eng.EnsureMainThread(ctx, scope, defaultSpaceID)
 	if err != nil {
 		t.Fatalf("EnsureMainThread: %v", err)
 	}
@@ -42,7 +43,7 @@ func TestEventAdmissionAmbientVsActionableAndAllowlist(t *testing.T) {
 	// 2. Add allowlisted actionable rule for github.pr.* -> route_thread (read-only).
 	_, err = eng.CreateEventRule(ctx, scope, domain.EventAdmissionRule{
 		Name:            "Trusted CI PR review",
-		SpaceID:         domain.DefaultSpaceID,
+		SpaceID:         defaultSpaceID,
 		SourcePattern:   "github",
 		KindPattern:     "github.pr.*",
 		SenderAllowlist: []string{"trusted-ci"},

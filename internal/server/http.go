@@ -100,6 +100,10 @@ func (a mcpStepPlannerAdapter) PlanAgentSteps(ctx context.Context, scope domain.
 	for _, s := range specs {
 		engSpecs = append(engSpecs, engine.PlannedStepSpec{
 			Name:              s.Name,
+			CapabilityID:      s.CapabilityID,
+			PreferTags:        s.PreferTags,
+			PreferredNodeID:   s.PreferredNodeID,
+			RepoIDs:           s.RepoIDs,
 			HarnessInstanceID: s.HarnessInstanceID,
 			Model:             s.Model,
 			ReasoningEffort:   s.ReasoningEffort,
@@ -108,6 +112,10 @@ func (a mcpStepPlannerAdapter) PlanAgentSteps(ctx context.Context, scope domain.
 			BaseRef:           s.BaseRef,
 			ReadOnly:          s.ReadOnly,
 			DependsOn:         s.DependsOn,
+			Selector: domain.NodeSelector{
+				Requires: s.NodeRequires,
+				Prefers:  s.NodePrefers,
+			},
 		})
 	}
 	res, err := a.eng.PlanSteps(ctx, scope, matterID, engSpecs)
@@ -143,10 +151,17 @@ func (a mcpMatterOpenerAdapter) OpenAgentMatter(ctx context.Context, scope domai
 			ParentMatterID:  in.ParentMatterID,
 			ProjectID:       in.ProjectID,
 			RepoIDs:         in.RepoIDs,
+			CapabilityID:    in.CapabilityID,
+			PreferTags:      in.PreferTags,
 			PreferredNodeID: in.PreferredNodeID,
-			MaxBudgetUSD:    in.MaxBudgetUSD,
-			Fork:            true,
-			AutoDispatch:    true,
+			Selector: domain.NodeSelector{
+				Requires: in.NodeRequires,
+				Prefers:  in.NodePrefers,
+			},
+			ReadOnly:     in.ReadOnly,
+			MaxBudgetUSD: in.MaxBudgetUSD,
+			Fork:         true,
+			AutoDispatch: true,
 		})
 	} else {
 		matter, err = a.eng.CreateMatter(ctx, scope, engine.CreateMatterInput{
@@ -359,6 +374,7 @@ func New(
 	mcpGW := mcp.NewGateway(mcp.Deps{
 		Events:         store.Events(),
 		Nodes:          store.Nodes(),
+		Capabilities:   mcpCapabilityListerAdapter{eng: eng, store: store},
 		Admin:          adminAdapter,
 		Brain:          brainStore,
 		Knowledge:      eng,
@@ -681,6 +697,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/agents/{id}", s.withAuth(s.handleGetAgentProfile, false))
 	mux.HandleFunc("PATCH /api/v1/agents/{id}", s.withAuth(s.handleUpdateAgentProfile, true))
 	mux.HandleFunc("DELETE /api/v1/agents/{id}", s.withAuth(s.handleDeleteAgentProfile, true))
+	mux.HandleFunc("GET /api/v1/capabilities", s.withAuth(s.handleListCapabilities, false))
+	mux.HandleFunc("POST /api/v1/capabilities", s.withAuth(s.handleCreateCapability, true))
+	mux.HandleFunc("PATCH /api/v1/capabilities/{id}", s.withAuth(s.handleUpdateCapability, true))
+	mux.HandleFunc("DELETE /api/v1/capabilities/{id}", s.withAuth(s.handleDeleteCapability, true))
+	mux.HandleFunc("POST /api/v1/capabilities/simulate", s.withAuth(s.handleSimulateSchedule, true))
 	mux.HandleFunc("GET /api/v1/timers", s.withAuth(s.handleListScheduledTimers, false))
 	mux.HandleFunc("POST /api/v1/timers", s.withAuth(s.handleScheduleWakeupTimer, true))
 	mux.HandleFunc("DELETE /api/v1/timers/{id}", s.withAuth(s.handleCancelScheduledTimer, true))

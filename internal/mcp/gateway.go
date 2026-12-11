@@ -46,6 +46,12 @@ type PitfallRecorder interface {
 // StepPlanInput describes one step proposed by an Agent via alex_plan_steps.
 type StepPlanInput struct {
 	Name              string
+	CapabilityID      string
+	PreferTags        []string
+	PreferredNodeID   string
+	NodeRequires      map[string]string
+	NodePrefers       map[string]string
+	RepoIDs           []string
 	HarnessInstanceID string
 	Model             string
 	ReasoningEffort   string
@@ -74,6 +80,7 @@ type RunContext struct {
 	RunID                  string
 	SpaceID                string
 	AgentID                string
+	ReadOnly               bool
 	AllowedToolsRestricted bool
 	AllowedTools           []string
 }
@@ -100,7 +107,12 @@ type OpenMatterInput struct {
 	SpaceID         string
 	ProjectID       string
 	RepoIDs         []string
+	CapabilityID    string
+	PreferTags      []string
 	PreferredNodeID string
+	NodeRequires    map[string]string
+	NodePrefers     map[string]string
+	ReadOnly        bool
 	Title           string
 	Intent          string
 	Kind            domain.MatterKind
@@ -204,10 +216,54 @@ type NodeInspector interface {
 	ListHarnessHealth(ctx context.Context, scope domain.AuthScope) ([]domain.HarnessHealth, error)
 }
 
+// CapabilitySummary is the prompt-friendly projection of a Hub-managed CapabilityProfile.
+type CapabilitySummary struct {
+	ID                string   `json:"id"`
+	Name              string   `json:"name"`
+	HarnessInstanceID string   `json:"harness_instance_id"`
+	Model             string   `json:"model,omitempty"`
+	ReasoningEffort   string   `json:"reasoning_effort,omitempty"`
+	Tags              []string `json:"tags"`
+	WhenToUse         string   `json:"when_to_use,omitempty"`
+	CostTier          string   `json:"cost_tier"`
+	SpeedTier         string   `json:"speed_tier"`
+	SupportsVision    bool     `json:"supports_vision"`
+	FallbackIDs       []string `json:"fallback_ids,omitempty"`
+	IsDefault         bool     `json:"is_default,omitempty"`
+	OnlineNodes       []string `json:"online_nodes"`
+	CoolingNodes      []string `json:"cooling_nodes,omitempty"`
+}
+
+// OnlineNodeBrief is a compact summary of one currently online compute node.
+type OnlineNodeBrief struct {
+	ID               string            `json:"id"`
+	Name             string            `json:"name"`
+	State            domain.NodeState  `json:"state"`
+	ActiveSlots      int               `json:"active_slots"`
+	CapacitySlots    int               `json:"capacity_slots"`
+	HarnessInstances []string          `json:"harness_instances"`
+	Capabilities     []string          `json:"capabilities,omitempty"`
+	Labels           map[string]string `json:"labels,omitempty"`
+}
+
+// CapabilityCatalog is returned by alex_list_capabilities for on-demand dynamic routing.
+type CapabilityCatalog struct {
+	SpaceID       string              `json:"space_id,omitempty"`
+	DefaultNodeID string              `json:"default_node_id,omitempty"`
+	Capabilities  []CapabilitySummary `json:"capabilities"`
+	OnlineNodes   []OnlineNodeBrief   `json:"online_nodes"`
+}
+
+// CapabilityLister is the narrow read-only Hub port backing alex_list_capabilities.
+type CapabilityLister interface {
+	ListCapabilityCatalog(ctx context.Context, scope domain.AuthScope, spaceID string) (CapabilityCatalog, error)
+}
+
 // Deps supplies narrow domain ports to the unified MCP Gateway.
 type Deps struct {
 	Events         domain.EventRepo
 	Nodes          NodeInspector
+	Capabilities   CapabilityLister
 	Admin          HubAdminPort
 	Brain          domain.BrainStore
 	Knowledge      KnowledgeSearcher
@@ -552,6 +608,13 @@ func (g *Gateway) buildServerLocked(externalOnly, restricted bool, allowedTools 
 				Name:        "alex_list_timers",
 				Description: "List active scheduled wakeup timers for the current Thread (or across the workspace when all_threads=true).",
 			}, g.toolListTimers)
+		}
+
+		if g.deps.Capabilities != nil && (isAllowed("alex_list_capabilities") || isAllowed("alex_list_nodes")) {
+			sdkmcp.AddTool(srv, &sdkmcp.Tool{
+				Name:        "alex_list_capabilities",
+				Description: "List enabled Harness+Model capability profiles (tags, when_to_use, cost/speed tiers, vision support, live online/cooling nodes) together with online nodes and the workspace default_node_id for dynamic routing.",
+			}, g.toolListCapabilities)
 		}
 
 		if g.deps.Nodes != nil && isAllowed("alex_list_nodes") {
@@ -1160,15 +1223,21 @@ func (g *Gateway) toolContextPitfall(ctx context.Context, _ *sdkmcp.CallToolRequ
 }
 
 type planStepDTO struct {
-	Name              string   `json:"name" jsonschema:"Unique step name within the plan"`
-	HarnessInstanceID string   `json:"harness_instance_id,omitempty" jsonschema:"Optional target harness instance ID (e.g. claude-code, codex, agy; defaults to Matter's assigned harness)"`
-	Model             string   `json:"model,omitempty" jsonschema:"Optional model override"`
-	ReasoningEffort   string   `json:"reasoning_effort,omitempty" jsonschema:"Optional reasoning effort (low|medium|high|xhigh|max)"`
-	Prompt            string   `json:"prompt" jsonschema:"Concrete task instruction for this step"`
-	RepoDir           string   `json:"repo_dir,omitempty" jsonschema:"Optional repository directory for worktree isolation"`
-	BaseRef           string   `json:"base_ref,omitempty" jsonschema:"Optional base git ref (default main)"`
-	ReadOnly          bool     `json:"readonly,omitempty" jsonschema:"Run step in strict read-only sandbox"`
-	DependsOn         []string `json:"depends_on,omitempty" jsonschema:"Names or IDs of prerequisite steps"`
+	Name              string            `json:"name" jsonschema:"Unique step name within the plan"`
+	CapabilityID      string            `json:"capability_id,omitempty" jsonschema:"Optional CapabilityProfile ID selected from alex_list_capabilities (recommended over hardcoding harness)"`
+	PreferTags        []string          `json:"prefer_tags,omitempty" jsonschema:"Optional capability tags used to jointly rank matching harness+model profiles (e.g. coding, review, docs)"`
+	PreferredNodeID   string            `json:"preferred_node_id,omitempty" jsonschema:"Optional soft-preferred Node ID (hard-checked against topology/repos)"`
+	NodeRequires      map[string]string `json:"node_requires,omitempty" jsonschema:"Optional hard node label requirements"`
+	NodePrefers       map[string]string `json:"node_prefers,omitempty" jsonschema:"Optional soft node label preferences"`
+	RepoIDs           []string          `json:"repo_ids,omitempty" jsonschema:"Optional Repository IDs required by this step"`
+	HarnessInstanceID string            `json:"harness_instance_id,omitempty" jsonschema:"Optional target harness instance ID (e.g. claude-code, codex, agy; used only when overriding capability routing)"`
+	Model             string            `json:"model,omitempty" jsonschema:"Optional model override"`
+	ReasoningEffort   string            `json:"reasoning_effort,omitempty" jsonschema:"Optional reasoning effort (low|medium|high|xhigh|max)"`
+	Prompt            string            `json:"prompt" jsonschema:"Concrete task instruction for this step"`
+	RepoDir           string            `json:"repo_dir,omitempty" jsonschema:"Optional repository directory for worktree isolation"`
+	BaseRef           string            `json:"base_ref,omitempty" jsonschema:"Optional base git ref (default main)"`
+	ReadOnly          bool              `json:"readonly,omitempty" jsonschema:"Run step in strict read-only sandbox (always forced true if parent run is readonly)"`
+	DependsOn         []string          `json:"depends_on,omitempty" jsonschema:"Names or IDs of prerequisite steps"`
 }
 
 type planStepsInput struct {
@@ -1200,7 +1269,11 @@ func (g *Gateway) toolPlanSteps(ctx context.Context, _ *sdkmcp.CallToolRequest, 
 	}
 	specs := make([]StepPlanInput, 0, len(in.Steps))
 	for _, s := range in.Steps {
-		specs = append(specs, StepPlanInput(s))
+		spec := StepPlanInput(s)
+		if rc.ReadOnly {
+			spec.ReadOnly = true
+		}
+		specs = append(specs, spec)
 	}
 	created, dispatched, err := g.deps.Planner.PlanAgentSteps(ctx, auth.scope, matterID, specs)
 	if err != nil {
@@ -1216,16 +1289,21 @@ func (g *Gateway) toolPlanSteps(ctx context.Context, _ *sdkmcp.CallToolRequest, 
 }
 
 type openMatterInput struct {
-	Title           string   `json:"title" jsonschema:"Concise human-readable title for the Matter"`
-	Intent          string   `json:"intent,omitempty" jsonschema:"Clear outcome or goal statement (defaults to title)"`
-	Kind            string   `json:"kind,omitempty" jsonschema:"Optional work kind: general|todo|coding|design|incident"`
-	Mode            string   `json:"mode,omitempty" jsonschema:"Optional execution mode: auto|design"`
-	MaxBudgetUSD    float64  `json:"max_budget_usd,omitempty" jsonschema:"Optional USD budget cap for this Matter"`
-	ThreadID        string   `json:"thread_id,omitempty" jsonschema:"Optional origin Thread ID to fork from (defaults to the active run Thread automatically)"`
-	SpaceID         string   `json:"space_id,omitempty" jsonschema:"Optional Space ID (must match caller run Space when bound)"`
-	ProjectID       string   `json:"project_id,omitempty" jsonschema:"Optional Project ID inside the same Space"`
-	RepoIDs         []string `json:"repo_ids,omitempty" jsonschema:"Optional Repository IDs inside the same Space for the delegated child Matter"`
-	PreferredNodeID string   `json:"preferred_node_id,omitempty" jsonschema:"Optional preferred execution Node ID inside the resolved topology scope"`
+	Title           string            `json:"title" jsonschema:"Concise human-readable title for the Matter"`
+	Intent          string            `json:"intent,omitempty" jsonschema:"Clear outcome or goal statement (defaults to title)"`
+	Kind            string            `json:"kind,omitempty" jsonschema:"Optional work kind: general|todo|coding|design|incident"`
+	Mode            string            `json:"mode,omitempty" jsonschema:"Optional execution mode: auto|design"`
+	MaxBudgetUSD    float64           `json:"max_budget_usd,omitempty" jsonschema:"Optional USD budget cap for this Matter"`
+	ThreadID        string            `json:"thread_id,omitempty" jsonschema:"Optional origin Thread ID to fork from (defaults to the active run Thread automatically)"`
+	SpaceID         string            `json:"space_id,omitempty" jsonschema:"Optional Space ID (must match caller run Space when bound)"`
+	ProjectID       string            `json:"project_id,omitempty" jsonschema:"Optional Project ID inside the same Space"`
+	RepoIDs         []string          `json:"repo_ids,omitempty" jsonschema:"Optional Repository IDs inside the same Space for the delegated child Matter"`
+	CapabilityID    string            `json:"capability_id,omitempty" jsonschema:"Optional CapabilityProfile ID for the child Matter initial run"`
+	PreferTags      []string          `json:"prefer_tags,omitempty" jsonschema:"Optional capability tags for the child Matter initial run"`
+	PreferredNodeID string            `json:"preferred_node_id,omitempty" jsonschema:"Optional preferred execution Node ID inside the resolved topology scope"`
+	NodeRequires    map[string]string `json:"node_requires,omitempty" jsonschema:"Optional hard node label requirements for the child Matter initial run"`
+	NodePrefers     map[string]string `json:"node_prefers,omitempty" jsonschema:"Optional soft node label preferences for the child Matter initial run"`
+	ReadOnly        bool              `json:"readonly,omitempty" jsonschema:"Lock child Matter initial execution to read-only sandbox (always forced true if parent run is readonly)"`
 }
 
 type openMatterOutput struct {
@@ -1274,7 +1352,12 @@ func (g *Gateway) toolOpenMatter(ctx context.Context, _ *sdkmcp.CallToolRequest,
 		SpaceID:         spaceID,
 		ProjectID:       strings.TrimSpace(in.ProjectID),
 		RepoIDs:         in.RepoIDs,
+		CapabilityID:    strings.TrimSpace(in.CapabilityID),
+		PreferTags:      in.PreferTags,
 		PreferredNodeID: strings.TrimSpace(in.PreferredNodeID),
+		NodeRequires:    maps.Clone(in.NodeRequires),
+		NodePrefers:     maps.Clone(in.NodePrefers),
+		ReadOnly:        in.ReadOnly || rc.ReadOnly,
 		Title:           title,
 		Intent:          strings.TrimSpace(in.Intent),
 		Kind:            domain.MatterKind(strings.TrimSpace(in.Kind)),
@@ -1656,6 +1739,32 @@ type harnessHealthDTO struct {
 type listNodesToolOutput struct {
 	Nodes         []nodeSummaryDTO   `json:"nodes"`
 	HarnessHealth []harnessHealthDTO `json:"harness_health"`
+}
+
+type listCapabilitiesToolInput struct {
+	SpaceID string `json:"space_id,omitempty" jsonschema:"Optional Space ID (defaults to active run Space)"`
+}
+
+func (g *Gateway) toolListCapabilities(ctx context.Context, _ *sdkmcp.CallToolRequest, in listCapabilitiesToolInput) (*sdkmcp.CallToolResult, CapabilityCatalog, error) {
+	auth := authFromContext(ctx)
+	rc := runContextFromContext(ctx)
+	start := time.Now()
+	if g.deps.Capabilities == nil {
+		g.recordToolMetric("alex_list_capabilities", auth.vis, "error", start)
+		return nil, CapabilityCatalog{}, errors.New("capability catalog unavailable")
+	}
+	spaceID, err := enforceReadableSpace(rc, in.SpaceID)
+	if err != nil {
+		g.recordToolMetric("alex_list_capabilities", auth.vis, "error", start)
+		return nil, CapabilityCatalog{}, err
+	}
+	catalog, err := g.deps.Capabilities.ListCapabilityCatalog(ctx, auth.scope, spaceID)
+	if err != nil {
+		g.recordToolMetric("alex_list_capabilities", auth.vis, "error", start)
+		return nil, CapabilityCatalog{}, err
+	}
+	g.recordToolMetric("alex_list_capabilities", auth.vis, "ok", start)
+	return nil, catalog, nil
 }
 
 func (g *Gateway) toolListNodes(ctx context.Context, _ *sdkmcp.CallToolRequest, in listNodesToolInput) (*sdkmcp.CallToolResult, listNodesToolOutput, error) {

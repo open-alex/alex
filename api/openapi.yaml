@@ -1340,6 +1340,80 @@ paths:
       responses:
         "204":
           description: Deleted AgentProfile
+  /api/v1/capabilities:
+    get:
+      operationId: listCapabilities
+      responses:
+        "200":
+          description: Persona-free Harness+Model capability profiles enriched with live node intersection
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CapabilityProfileDTO"
+    post:
+      operationId: createCapability
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCapabilityProfileRequest"
+      responses:
+        "201":
+          description: Created CapabilityProfile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CapabilityProfileDTO"
+  /api/v1/capabilities/simulate:
+    post:
+      operationId: simulateSchedule
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SimulateScheduleRequest"
+      responses:
+        "200":
+          description: Dry-run joint scheduling decision trace
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SimulateScheduleResponse"
+  /api/v1/capabilities/{id}:
+    patch:
+      operationId: updateCapability
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateCapabilityProfileRequest"
+      responses:
+        "200":
+          description: Updated CapabilityProfile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CapabilityProfileDTO"
+    delete:
+      operationId: deleteCapability
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204":
+          description: Deleted CapabilityProfile
   /api/v1/timers:
     get:
       operationId: listScheduledTimers
@@ -4265,6 +4339,7 @@ components:
           type: string
           enum: [all, explicit]
         lock_node_boundary: { type: boolean }
+        default_node_id: { type: string }
         default_requires:
           type: object
           additionalProperties: { type: string }
@@ -4310,6 +4385,7 @@ components:
         tone:
           type: string
           enum: [accent, emerald, amber, violet, rose, slate]
+        default_node_id: { type: string }
         default_requires:
           type: object
           additionalProperties: { type: string }
@@ -4598,3 +4674,129 @@ components:
         encoding:
           type: string
           enum: [utf8, base64]
+    CapabilityProfileDTO:
+      type: object
+      required: [id, name, harness_instance_id, tags, when_to_use, cost_tier, speed_tier, supports_vision, fallback_ids, priority, is_default, enabled, online_nodes, cooling_nodes, created_at, updated_at]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        harness_instance_id: { type: string }
+        model: { type: string }
+        reasoning_effort: { type: string }
+        tags:
+          type: array
+          items: { type: string }
+        when_to_use: { type: string }
+        cost_tier: { type: string }
+        speed_tier: { type: string }
+        supports_vision: { type: boolean }
+        fallback_ids:
+          type: array
+          items: { type: string }
+        priority: { type: integer }
+        is_default: { type: boolean }
+        enabled: { type: boolean }
+        online_nodes:
+          type: array
+          items: { type: string }
+        cooling_nodes:
+          type: array
+          items: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    CreateCapabilityProfileRequest:
+      type: object
+      required: [id, harness_instance_id]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        harness_instance_id: { type: string }
+        model: { type: string }
+        reasoning_effort: { type: string }
+        tags:
+          type: array
+          items: { type: string }
+        when_to_use: { type: string }
+        cost_tier: { type: string }
+        speed_tier: { type: string }
+        supports_vision: { type: boolean }
+        fallback_ids:
+          type: array
+          items: { type: string }
+        priority: { type: integer }
+        is_default: { type: boolean }
+        enabled: { type: boolean }
+    UpdateCapabilityProfileRequest:
+      type: object
+      properties:
+        name: { type: string }
+        harness_instance_id: { type: string }
+        model: { type: string }
+        reasoning_effort: { type: string }
+        tags:
+          type: array
+          items: { type: string }
+        when_to_use: { type: string }
+        cost_tier: { type: string }
+        speed_tier: { type: string }
+        supports_vision: { type: boolean }
+        fallback_ids:
+          type: array
+          items: { type: string }
+        priority: { type: integer }
+        is_default: { type: boolean }
+        enabled: { type: boolean }
+    SimulateScheduleRequest:
+      type: object
+      properties:
+        space_id: { type: string }
+        project_id: { type: string }
+        repo_ids:
+          type: array
+          items: { type: string }
+        prompt: { type: string }
+        capability_id: { type: string }
+        prefer_tags:
+          type: array
+          items: { type: string }
+        harness_instance_id: { type: string }
+        model: { type: string }
+        explicit_node_id: { type: string }
+        preferred_node_id: { type: string }
+        node_requires:
+          type: object
+          additionalProperties: { type: string }
+        node_prefers:
+          type: object
+          additionalProperties: { type: string }
+        needs_attachments: { type: boolean }
+        needs_vision: { type: boolean }
+        readonly: { type: boolean }
+    JointCandidateDecisionDTO:
+      type: object
+      required: [node_id, node_name, capability_id, harness_instance_id, eligible]
+      properties:
+        node_id: { type: string }
+        node_name: { type: string }
+        capability_id: { type: string }
+        harness_instance_id: { type: string }
+        model: { type: string }
+        is_fallback: { type: boolean }
+        eligible: { type: boolean }
+        reason: { type: string }
+        score: { type: number, format: double }
+    SimulateScheduleResponse:
+      type: object
+      required: [used_fallback, decisions]
+      properties:
+        chosen_node_id: { type: string }
+        capability_id: { type: string }
+        harness_instance_id: { type: string }
+        model: { type: string }
+        reasoning_effort: { type: string }
+        used_fallback: { type: boolean }
+        fallback_reason: { type: string }
+        decisions:
+          type: array
+          items:
+            $ref: "#/components/schemas/JointCandidateDecisionDTO"

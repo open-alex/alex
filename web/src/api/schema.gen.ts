@@ -1060,6 +1060,54 @@ export interface paths {
         patch: operations["updateAgentProfile"];
         trace?: never;
     };
+    "/api/v1/capabilities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listCapabilities"];
+        put?: never;
+        post: operations["createCapability"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/capabilities/simulate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["simulateSchedule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/capabilities/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["deleteCapability"];
+        options?: never;
+        head?: never;
+        patch: operations["updateCapability"];
+        trace?: never;
+    };
     "/api/v1/timers": {
         parameters: {
             query?: never;
@@ -3269,6 +3317,7 @@ export interface components {
             /** @enum {string} */
             node_policy_mode: "all" | "explicit";
             lock_node_boundary: boolean;
+            default_node_id?: string;
             default_requires: {
                 [key: string]: string;
             };
@@ -3304,6 +3353,7 @@ export interface components {
             description?: string;
             /** @enum {string} */
             tone?: "accent" | "emerald" | "amber" | "violet" | "rose" | "slate";
+            default_node_id?: string;
             default_requires?: {
                 [key: string]: string;
             };
@@ -3509,6 +3559,102 @@ export interface components {
             content: string;
             /** @enum {string} */
             encoding?: "utf8" | "base64";
+        };
+        CapabilityProfileDTO: {
+            id: string;
+            name: string;
+            harness_instance_id: string;
+            model?: string;
+            reasoning_effort?: string;
+            tags: string[];
+            when_to_use: string;
+            cost_tier: string;
+            speed_tier: string;
+            supports_vision: boolean;
+            fallback_ids: string[];
+            priority: number;
+            is_default: boolean;
+            enabled: boolean;
+            online_nodes: string[];
+            cooling_nodes: string[];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        CreateCapabilityProfileRequest: {
+            id: string;
+            name?: string;
+            harness_instance_id: string;
+            model?: string;
+            reasoning_effort?: string;
+            tags?: string[];
+            when_to_use?: string;
+            cost_tier?: string;
+            speed_tier?: string;
+            supports_vision?: boolean;
+            fallback_ids?: string[];
+            priority?: number;
+            is_default?: boolean;
+            enabled?: boolean;
+        };
+        UpdateCapabilityProfileRequest: {
+            name?: string;
+            harness_instance_id?: string;
+            model?: string;
+            reasoning_effort?: string;
+            tags?: string[];
+            when_to_use?: string;
+            cost_tier?: string;
+            speed_tier?: string;
+            supports_vision?: boolean;
+            fallback_ids?: string[];
+            priority?: number;
+            is_default?: boolean;
+            enabled?: boolean;
+        };
+        SimulateScheduleRequest: {
+            space_id?: string;
+            project_id?: string;
+            repo_ids?: string[];
+            prompt?: string;
+            capability_id?: string;
+            prefer_tags?: string[];
+            harness_instance_id?: string;
+            model?: string;
+            explicit_node_id?: string;
+            preferred_node_id?: string;
+            node_requires?: {
+                [key: string]: string;
+            };
+            node_prefers?: {
+                [key: string]: string;
+            };
+            needs_attachments?: boolean;
+            needs_vision?: boolean;
+            readonly?: boolean;
+        };
+        JointCandidateDecisionDTO: {
+            node_id: string;
+            node_name: string;
+            capability_id: string;
+            harness_instance_id: string;
+            model?: string;
+            is_fallback?: boolean;
+            eligible: boolean;
+            reason?: string;
+            /** Format: double */
+            score?: number;
+        };
+        SimulateScheduleResponse: {
+            chosen_node_id?: string;
+            capability_id?: string;
+            harness_instance_id?: string;
+            model?: string;
+            reasoning_effort?: string;
+            used_fallback: boolean;
+            fallback_reason?: string;
+            decisions: components["schemas"]["JointCandidateDecisionDTO"][];
         };
     };
     responses: never;
@@ -5382,6 +5528,120 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentProfileDTO"];
+                };
+            };
+        };
+    };
+    listCapabilities: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Persona-free Harness+Model capability profiles enriched with live node intersection */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CapabilityProfileDTO"][];
+                };
+            };
+        };
+    };
+    createCapability: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateCapabilityProfileRequest"];
+            };
+        };
+        responses: {
+            /** @description Created CapabilityProfile */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CapabilityProfileDTO"];
+                };
+            };
+        };
+    };
+    simulateSchedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SimulateScheduleRequest"];
+            };
+        };
+        responses: {
+            /** @description Dry-run joint scheduling decision trace */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SimulateScheduleResponse"];
+                };
+            };
+        };
+    };
+    deleteCapability: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted CapabilityProfile */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updateCapability: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateCapabilityProfileRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated CapabilityProfile */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CapabilityProfileDTO"];
                 };
             };
         };

@@ -77,6 +77,12 @@ func (s *Server) handleMCPAuthed(w http.ResponseWriter, r *http.Request) {
 		req := r
 		if rec.RunCapability != nil {
 			maxVis = clampVisibility(maxVis, rec.RunCapability.Visibility)
+			runReadOnly := false
+			if rec.RunCapability.RunID != "" && s.store != nil {
+				if runRec, rErr := s.store.Runs().GetRun(r.Context(), scope, rec.RunCapability.RunID); rErr == nil {
+					runReadOnly = runRec.ReadOnly
+				}
+			}
 			req = r.WithContext(mcp.WithRunContext(r.Context(), mcp.RunContext{
 				ThreadID:               rec.RunCapability.ThreadID,
 				TurnID:                 rec.RunCapability.TurnID,
@@ -84,6 +90,7 @@ func (s *Server) handleMCPAuthed(w http.ResponseWriter, r *http.Request) {
 				RunID:                  rec.RunCapability.RunID,
 				SpaceID:                rec.RunCapability.SpaceID,
 				AgentID:                rec.RunCapability.AgentID,
+				ReadOnly:               runReadOnly,
 				AllowedToolsRestricted: rec.RunCapability.AllowedToolsRestricted,
 				AllowedTools:           rec.RunCapability.AllowedTools,
 			}))

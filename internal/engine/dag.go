@@ -19,6 +19,9 @@ import (
 type PlannedStepSpec struct {
 	Name              string
 	HarnessInstanceID string
+	CapabilityID      string
+	PreferTags        []string
+	PreferredNodeID   string
 	Model             string
 	ReasoningEffort   string
 	Prompt            string
@@ -118,7 +121,7 @@ func (s *Service) PlanSteps(ctx context.Context, scope domain.AuthScope, matterI
 		id := domain.NewID()
 		newIDByName[name] = id
 		sp.Name = name
-		if sp.HarnessInstanceID == "" {
+		if sp.HarnessInstanceID == "" && strings.TrimSpace(sp.CapabilityID) == "" && len(sp.PreferTags) == 0 {
 			sp.HarnessInstanceID = defaultStepHarness
 		}
 		if len(sp.RepoIDs) == 0 && len(matterRepoIDs) > 0 {
@@ -204,6 +207,9 @@ func (s *Service) PlanSteps(ctx context.Context, scope domain.AuthScope, matterI
 			Name:              sp.Name,
 			State:             domain.StepStatePending,
 			CapabilityProfile: sp.HarnessInstanceID,
+			CapabilityID:      strings.TrimSpace(sp.CapabilityID),
+			PreferTags:        domain.NormalizeCapabilityTags(sp.PreferTags),
+			PreferredNodeID:   strings.TrimSpace(sp.PreferredNodeID),
 			Model:             sp.Model,
 			ReasoningEffort:   sp.ReasoningEffort,
 			Prompt:            sp.Prompt,
@@ -458,13 +464,12 @@ func (s *Service) dispatchExistingStep(ctx context.Context, scope domain.AuthSco
 	if err != nil {
 		return domain.Run{}, err
 	}
-	harness := step.CapabilityProfile
-	if harness == "" {
-		harness = "mock"
-	}
+	harness := strings.TrimSpace(step.CapabilityProfile)
+	resolvedModel := strings.TrimSpace(step.Model)
+	resolvedEffort := strings.TrimSpace(step.ReasoningEffort)
 	upstream := s.resolveUpstreamDAGHandoff(ctx, scope, matter.ID, step)
-	preferredNodeID := ""
-	if upstream.CheckpointNodeID != "" {
+	preferredNodeID := strings.TrimSpace(step.PreferredNodeID)
+	if preferredNodeID == "" && upstream.CheckpointNodeID != "" {
 		preferredNodeID = upstream.CheckpointNodeID
 	}
 	topoPlan, topoErr := s.prepareTopologySchedule(ctx, scope, nodes, topologyScheduleInput{
@@ -482,9 +487,54 @@ func (s *Service) dispatchExistingStep(ctx context.Context, scope domain.AuthSco
 	if topoErr != nil {
 		return domain.Run{}, topoErr
 	}
-	schedRes, schedErr := PickNode(nodes, health, topoPlan.req)
-	if schedErr != nil {
-		if rejPayload, mErr := json.Marshal(schedRes); mErr == nil {
+	var (
+		chosenNode   *domain.Node
+		auditPayload []byte
+		schedErr     error
+	)
+	useJoint := strings.TrimSpace(step.CapabilityID) != "" || len(step.PreferTags) > 0
+	if useJoint {
+		profiles, pErr := s.store.Capabilities().ListCapabilityProfiles(ctx, scope)
+		if pErr != nil {
+			return domain.Run{}, pErr
+		}
+		jRes, jErr := ScheduleJoint(nodes, health, profiles, topoPlan.req, JointScheduleIntent{
+			CapabilityID:    step.CapabilityID,
+			PreferTags:      step.PreferTags,
+			HarnessOverride: harness,
+			ModelOverride:   resolvedModel,
+			EffortOverride:  resolvedEffort,
+		})
+		auditPayload, err = json.Marshal(jRes)
+		if err != nil {
+			return domain.Run{}, err
+		}
+		chosenNode = jRes.ChosenNode
+		schedErr = jErr
+		if jErr == nil {
+			harness = jRes.ResolvedHarness
+			if jRes.ResolvedModel != "" {
+				resolvedModel = jRes.ResolvedModel
+			}
+			if jRes.ResolvedEffort != "" {
+				resolvedEffort = jRes.ResolvedEffort
+			}
+		}
+	} else {
+		if harness == "" {
+			harness = "mock"
+			topoPlan.req.HarnessInstanceID = harness
+		}
+		schedRes, pErr := PickNode(nodes, health, topoPlan.req)
+		auditPayload, err = json.Marshal(schedRes)
+		if err != nil {
+			return domain.Run{}, err
+		}
+		chosenNode = schedRes.Chosen
+		schedErr = pErr
+	}
+	if schedErr != nil || chosenNode == nil {
+		if len(auditPayload) > 0 {
 			if aErr := s.store.Events().AppendEvent(ctx, scope, domain.Event{
 				SpaceID:     matter.SpaceID,
 				Visibility:  domain.VisibilityPrivate,
@@ -496,7 +546,7 @@ func (s *Service) dispatchExistingStep(ctx context.Context, scope domain.AuthSco
 				StepID:      step.ID,
 				TraceID:     obs.GetCorrelation(ctx).TraceID,
 				Summary:     "DAG scheduler found no eligible node: " + schedErr.Error(),
-				PayloadJSON: rejPayload,
+				PayloadJSON: auditPayload,
 				OccurredAt:  now,
 			}); aErr != nil {
 				obs.Logger(ctx).Warn("append DAG scheduler rejected audit failed", "step_id", step.ID, "err", aErr)
@@ -504,11 +554,8 @@ func (s *Service) dispatchExistingStep(ctx context.Context, scope domain.AuthSco
 		}
 		return domain.Run{}, schedErr
 	}
+	schedRes := ScheduleResult{Chosen: chosenNode, ChosenID: chosenNode.ID}
 	s.markCircuitHalfOpenIfExpired(ctx, scope, health, schedRes.Chosen.ID, harness, now)
-	auditPayload, err := json.Marshal(schedRes)
-	if err != nil {
-		return domain.Run{}, err
-	}
 	packJSON, err := json.Marshal(matter.ContextPack)
 	if err != nil {
 		return domain.Run{}, err
@@ -539,8 +586,8 @@ func (s *Service) dispatchExistingStep(ctx context.Context, scope domain.AuthSco
 		StepID:            step.ID,
 		NodeID:            schedRes.Chosen.ID,
 		HarnessInstanceID: harness,
-		Model:             step.Model,
-		ReasoningEffort:   step.ReasoningEffort,
+		Model:             resolvedModel,
+		ReasoningEffort:   resolvedEffort,
 		State:             domain.RunStateQueued,
 		Workdir:           step.Workdir,
 		RepoDir:           step.RepoDir,

@@ -82,9 +82,10 @@ func (s *Server) handleUpdateSpace(w http.ResponseWriter, r *http.Request, scope
 		return
 	}
 	in := engine.UpdateSpaceInput{
-		Name:        req.Name,
-		Description: req.Description,
-		IsDefault:   req.IsDefault,
+		Name:          req.Name,
+		Description:   req.Description,
+		DefaultNodeID: req.DefaultNodeId,
+		IsDefault:     req.IsDefault,
 	}
 	if req.Tone != nil {
 		t := string(*req.Tone)
@@ -184,6 +185,7 @@ func toSpaceDTO(v engine.SpaceView) openapi.SpaceDTO {
 		IsDefault:        v.Space.IsDefault,
 		NodePolicyMode:   openapi.SpaceDTONodePolicyMode(v.Space.NodePolicyMode),
 		LockNodeBoundary: v.Space.LockNodeBoundary,
+		DefaultNodeId:    strPtrNonEmpty(v.Space.DefaultNodeID),
 		DefaultRequires:  reqLabels,
 		Subscription: openapi.SpaceSubscriptionDTO{
 			SpaceId:      v.Subscription.SpaceID,

@@ -113,6 +113,7 @@ func (b *repoBundle) CreateSpace(ctx context.Context, scope domain.AuthScope, s 
 		IsDefault:           s.IsDefault,
 		NodePolicyMode:      string(mode),
 		LockNodeBoundary:    s.LockNodeBoundary,
+		DefaultNodeID:       strings.TrimSpace(s.DefaultNodeID),
 		DefaultRequiresJSON: reqJSON,
 		CreatedAt:           created,
 		UpdatedAt:           updated,
@@ -149,6 +150,7 @@ func (b *repoBundle) UpdateSpace(ctx context.Context, scope domain.AuthScope, s 
 			"tone":                  tone,
 			"node_policy_mode":      string(mode),
 			"lock_node_boundary":    s.LockNodeBoundary,
+			"default_node_id":       strings.TrimSpace(s.DefaultNodeID),
 			"default_requires_json": reqJSON,
 			"updated_at":            updated,
 		})
@@ -482,6 +484,7 @@ func spaceFromRow(r spaceRow) (domain.Space, error) {
 		IsDefault:        r.IsDefault,
 		NodePolicyMode:   mode,
 		LockNodeBoundary: r.LockNodeBoundary,
+		DefaultNodeID:    r.DefaultNodeID,
 		DefaultRequires:  req,
 		CreatedAt:        time.Unix(0, r.CreatedAt).UTC(),
 		UpdatedAt:        time.Unix(0, r.UpdatedAt).UTC(),

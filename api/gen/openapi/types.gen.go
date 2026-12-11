@@ -1373,6 +1373,28 @@ type CancelMatterRequest struct {
 	Reason *string `json:"reason,omitempty"`
 }
 
+// CapabilityProfileDTO defines model for CapabilityProfileDTO.
+type CapabilityProfileDTO struct {
+	CoolingNodes      []string  `json:"cooling_nodes"`
+	CostTier          string    `json:"cost_tier"`
+	CreatedAt         time.Time `json:"created_at"`
+	Enabled           bool      `json:"enabled"`
+	FallbackIds       []string  `json:"fallback_ids"`
+	HarnessInstanceId string    `json:"harness_instance_id"`
+	Id                string    `json:"id"`
+	IsDefault         bool      `json:"is_default"`
+	Model             *string   `json:"model,omitempty"`
+	Name              string    `json:"name"`
+	OnlineNodes       []string  `json:"online_nodes"`
+	Priority          int       `json:"priority"`
+	ReasoningEffort   *string   `json:"reasoning_effort,omitempty"`
+	SpeedTier         string    `json:"speed_tier"`
+	SupportsVision    bool      `json:"supports_vision"`
+	Tags              []string  `json:"tags"`
+	UpdatedAt         time.Time `json:"updated_at"`
+	WhenToUse         string    `json:"when_to_use"`
+}
+
 // ChannelBindingDTO defines model for ChannelBindingDTO.
 type ChannelBindingDTO struct {
 	ActiveThreadId string                 `json:"active_thread_id"`
@@ -1574,6 +1596,24 @@ type CreateArtifactRequestEncoding string
 
 // CreateArtifactRequestVisibility defines model for CreateArtifactRequest.Visibility.
 type CreateArtifactRequestVisibility string
+
+// CreateCapabilityProfileRequest defines model for CreateCapabilityProfileRequest.
+type CreateCapabilityProfileRequest struct {
+	CostTier          *string   `json:"cost_tier,omitempty"`
+	Enabled           *bool     `json:"enabled,omitempty"`
+	FallbackIds       *[]string `json:"fallback_ids,omitempty"`
+	HarnessInstanceId string    `json:"harness_instance_id"`
+	Id                string    `json:"id"`
+	IsDefault         *bool     `json:"is_default,omitempty"`
+	Model             *string   `json:"model,omitempty"`
+	Name              *string   `json:"name,omitempty"`
+	Priority          *int      `json:"priority,omitempty"`
+	ReasoningEffort   *string   `json:"reasoning_effort,omitempty"`
+	SpeedTier         *string   `json:"speed_tier,omitempty"`
+	SupportsVision    *bool     `json:"supports_vision,omitempty"`
+	Tags              *[]string `json:"tags,omitempty"`
+	WhenToUse         *string   `json:"when_to_use,omitempty"`
+}
 
 // CreateChannelInstanceRequest defines model for CreateChannelInstanceRequest.
 type CreateChannelInstanceRequest struct {
@@ -2064,6 +2104,19 @@ type InputAttachmentDTOKind string
 type InspectRunResponse struct {
 	Events []EventDTO `json:"events"`
 	Run    RunDTO     `json:"run"`
+}
+
+// JointCandidateDecisionDTO defines model for JointCandidateDecisionDTO.
+type JointCandidateDecisionDTO struct {
+	CapabilityId      string   `json:"capability_id"`
+	Eligible          bool     `json:"eligible"`
+	HarnessInstanceId string   `json:"harness_instance_id"`
+	IsFallback        *bool    `json:"is_fallback,omitempty"`
+	Model             *string  `json:"model,omitempty"`
+	NodeId            string   `json:"node_id"`
+	NodeName          string   `json:"node_name"`
+	Reason            *string  `json:"reason,omitempty"`
+	Score             *float64 `json:"score,omitempty"`
 }
 
 // LinkProjectRepositoryRequest defines model for LinkProjectRepositoryRequest.
@@ -2780,9 +2833,41 @@ type SessionInfoResponse struct {
 	SessionId     string    `json:"session_id"`
 }
 
+// SimulateScheduleRequest defines model for SimulateScheduleRequest.
+type SimulateScheduleRequest struct {
+	CapabilityId      *string            `json:"capability_id,omitempty"`
+	ExplicitNodeId    *string            `json:"explicit_node_id,omitempty"`
+	HarnessInstanceId *string            `json:"harness_instance_id,omitempty"`
+	Model             *string            `json:"model,omitempty"`
+	NeedsAttachments  *bool              `json:"needs_attachments,omitempty"`
+	NeedsVision       *bool              `json:"needs_vision,omitempty"`
+	NodePrefers       *map[string]string `json:"node_prefers,omitempty"`
+	NodeRequires      *map[string]string `json:"node_requires,omitempty"`
+	PreferTags        *[]string          `json:"prefer_tags,omitempty"`
+	PreferredNodeId   *string            `json:"preferred_node_id,omitempty"`
+	ProjectId         *string            `json:"project_id,omitempty"`
+	Prompt            *string            `json:"prompt,omitempty"`
+	Readonly          *bool              `json:"readonly,omitempty"`
+	RepoIds           *[]string          `json:"repo_ids,omitempty"`
+	SpaceId           *string            `json:"space_id,omitempty"`
+}
+
+// SimulateScheduleResponse defines model for SimulateScheduleResponse.
+type SimulateScheduleResponse struct {
+	CapabilityId      *string                     `json:"capability_id,omitempty"`
+	ChosenNodeId      *string                     `json:"chosen_node_id,omitempty"`
+	Decisions         []JointCandidateDecisionDTO `json:"decisions"`
+	FallbackReason    *string                     `json:"fallback_reason,omitempty"`
+	HarnessInstanceId *string                     `json:"harness_instance_id,omitempty"`
+	Model             *string                     `json:"model,omitempty"`
+	ReasoningEffort   *string                     `json:"reasoning_effort,omitempty"`
+	UsedFallback      bool                        `json:"used_fallback"`
+}
+
 // SpaceDTO defines model for SpaceDTO.
 type SpaceDTO struct {
 	CreatedAt        time.Time              `json:"created_at"`
+	DefaultNodeId    *string                `json:"default_node_id,omitempty"`
 	DefaultRequires  map[string]string      `json:"default_requires"`
 	Description      string                 `json:"description"`
 	Id               string                 `json:"id"`
@@ -3065,6 +3150,23 @@ type UpdateAgentProfileRequest struct {
 // UpdateAgentProfileRequestRole defines model for UpdateAgentProfileRequest.Role.
 type UpdateAgentProfileRequestRole string
 
+// UpdateCapabilityProfileRequest defines model for UpdateCapabilityProfileRequest.
+type UpdateCapabilityProfileRequest struct {
+	CostTier          *string   `json:"cost_tier,omitempty"`
+	Enabled           *bool     `json:"enabled,omitempty"`
+	FallbackIds       *[]string `json:"fallback_ids,omitempty"`
+	HarnessInstanceId *string   `json:"harness_instance_id,omitempty"`
+	IsDefault         *bool     `json:"is_default,omitempty"`
+	Model             *string   `json:"model,omitempty"`
+	Name              *string   `json:"name,omitempty"`
+	Priority          *int      `json:"priority,omitempty"`
+	ReasoningEffort   *string   `json:"reasoning_effort,omitempty"`
+	SpeedTier         *string   `json:"speed_tier,omitempty"`
+	SupportsVision    *bool     `json:"supports_vision,omitempty"`
+	Tags              *[]string `json:"tags,omitempty"`
+	WhenToUse         *string   `json:"when_to_use,omitempty"`
+}
+
 // UpdateChannelBindingPrefsRequest defines model for UpdateChannelBindingPrefsRequest.
 type UpdateChannelBindingPrefsRequest struct {
 	AgentId      *string                                  `json:"agent_id,omitempty"`
@@ -3168,6 +3270,7 @@ type UpdateSpaceNodePolicyResponse struct {
 
 // UpdateSpaceRequest defines model for UpdateSpaceRequest.
 type UpdateSpaceRequest struct {
+	DefaultNodeId   *string                 `json:"default_node_id,omitempty"`
 	DefaultRequires *map[string]string      `json:"default_requires,omitempty"`
 	Description     *string                 `json:"description,omitempty"`
 	IsDefault       *bool                   `json:"is_default,omitempty"`
@@ -3440,6 +3543,15 @@ type CreateAccessTokenJSONRequestBody = CreateAccessTokenRequest
 // WriteBrainDocJSONRequestBody defines body for WriteBrainDoc for application/json ContentType.
 type WriteBrainDocJSONRequestBody = WriteBrainDocRequest
 
+// CreateCapabilityJSONRequestBody defines body for CreateCapability for application/json ContentType.
+type CreateCapabilityJSONRequestBody = CreateCapabilityProfileRequest
+
+// SimulateScheduleJSONRequestBody defines body for SimulateSchedule for application/json ContentType.
+type SimulateScheduleJSONRequestBody = SimulateScheduleRequest
+
+// UpdateCapabilityJSONRequestBody defines body for UpdateCapability for application/json ContentType.
+type UpdateCapabilityJSONRequestBody = UpdateCapabilityProfileRequest
+
 // UpdateChannelBindingPrefsJSONRequestBody defines body for UpdateChannelBindingPrefs for application/json ContentType.
 type UpdateChannelBindingPrefsJSONRequestBody = UpdateChannelBindingPrefsRequest
 
@@ -3694,6 +3806,21 @@ type ServerInterface interface {
 
 	// (GET /api/v1/brain/search)
 	SearchBrainSAG2(w http.ResponseWriter, r *http.Request, params SearchBrainSAG2Params)
+
+	// (GET /api/v1/capabilities)
+	ListCapabilities(w http.ResponseWriter, r *http.Request)
+
+	// (POST /api/v1/capabilities)
+	CreateCapability(w http.ResponseWriter, r *http.Request)
+
+	// (POST /api/v1/capabilities/simulate)
+	SimulateSchedule(w http.ResponseWriter, r *http.Request)
+
+	// (DELETE /api/v1/capabilities/{id})
+	DeleteCapability(w http.ResponseWriter, r *http.Request, id string)
+
+	// (PATCH /api/v1/capabilities/{id})
+	UpdateCapability(w http.ResponseWriter, r *http.Request, id string)
 
 	// (GET /api/v1/channels/bindings)
 	ListChannelBindings(w http.ResponseWriter, r *http.Request, params ListChannelBindingsParams)
@@ -4871,6 +4998,100 @@ func (siw *ServerInterfaceWrapper) SearchBrainSAG2(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.SearchBrainSAG2(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListCapabilities operation middleware
+func (siw *ServerInterfaceWrapper) ListCapabilities(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListCapabilities(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateCapability operation middleware
+func (siw *ServerInterfaceWrapper) CreateCapability(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateCapability(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SimulateSchedule operation middleware
+func (siw *ServerInterfaceWrapper) SimulateSchedule(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SimulateSchedule(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteCapability operation middleware
+func (siw *ServerInterfaceWrapper) DeleteCapability(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteCapability(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateCapability operation middleware
+func (siw *ServerInterfaceWrapper) UpdateCapability(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateCapability(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -8003,6 +8224,11 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/agents/{id}", wrapper.DeleteAgentProfile)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/agents/{id}", wrapper.GetAgentProfile)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/agents/{id}", wrapper.UpdateAgentProfile)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/capabilities", wrapper.ListCapabilities)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/capabilities", wrapper.CreateCapability)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/capabilities/simulate", wrapper.SimulateSchedule)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/capabilities/{id}", wrapper.DeleteCapability)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/capabilities/{id}", wrapper.UpdateCapability)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/timers", wrapper.ListScheduledTimers)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/timers", wrapper.ScheduleWakeupTimer)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/timers/{id}", wrapper.CancelScheduledTimer)

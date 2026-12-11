@@ -17,8 +17,9 @@ const (
 	scoreWeightDataLocality    = 20.0
 	scoreWeightUncachedFloor   = 5.0
 	scoreWeightProjectLocality = 15.0
-	scoreWeightPreferredNode   = 15.0
+	scoreWeightPreferredNode   = 40.0
 	scoreWeightAgentDefault    = 10.0
+	scoreWeightSpaceDefault    = 10.0
 	scoreWeightPrefers         = 15.0
 	scoreWeightFreeSlots       = 15.0
 	scoreWeightLowCPU          = 10.0
@@ -39,10 +40,13 @@ type RepoScheduleRequirement struct {
 // ScheduleRequest describes constraints and locality hints for selecting an execution Node.
 type ScheduleRequest struct {
 	HarnessInstanceID     string
+	Model                 string
+	NeedsAttachments      bool
 	Selector              domain.NodeSelector
 	ExplicitNodeID        string
 	PreferredNodeID       string
 	AgentDefaultNodeID    string
+	SpaceDefaultNodeID    string
 	WarmSessionNodeID     string
 	EnforceSpaceNodes     bool
 	SpaceEffectiveNodes   []string
@@ -262,6 +266,12 @@ func filterNode(
 			return "missing_harness:" + req.HarnessInstanceID
 		}
 	}
+	if req.NeedsAttachments && !slices.Contains(n.Capabilities, domain.NodeCapInputAttachments) {
+		return "missing_capability:" + domain.NodeCapInputAttachments
+	}
+	if !nodeSupportsProfileModel(n, req.HarnessInstanceID, req.Model) {
+		return "missing_model:" + strings.TrimSpace(req.Model)
+	}
 	if req.HarnessInstanceID != "" {
 		if hh, ok := healthMap[n.ID+"|"+req.HarnessInstanceID]; ok {
 			if isCooling(hh, now) {
@@ -299,10 +309,13 @@ func scoreNode(n domain.Node, req ScheduleRequest) float64 {
 	} else if len(req.ProjectMinNodeIDs) > 0 && slices.Contains(req.ProjectMinNodeIDs, n.ID) {
 		score += scoreWeightProjectLocality
 	}
-	// 3. Explicit soft affinity / agent default node (15 pts preferred, else 10 pts agent default).
-	if req.PreferredNodeID != "" && strings.EqualFold(n.ID, req.PreferredNodeID) {
+	// 3. Explicit soft affinity / default node (40 pts preferred so explicit node mentions beat warm session + space default, else 10 pts space/agent default).
+	switch {
+	case req.PreferredNodeID != "" && strings.EqualFold(n.ID, req.PreferredNodeID):
 		score += scoreWeightPreferredNode
-	} else if req.AgentDefaultNodeID != "" && strings.EqualFold(n.ID, req.AgentDefaultNodeID) {
+	case req.SpaceDefaultNodeID != "" && strings.EqualFold(n.ID, req.SpaceDefaultNodeID):
+		score += scoreWeightSpaceDefault
+	case req.AgentDefaultNodeID != "" && strings.EqualFold(n.ID, req.AgentDefaultNodeID):
 		score += scoreWeightAgentDefault
 	}
 	// 4. Preferred labels (15 pts).
