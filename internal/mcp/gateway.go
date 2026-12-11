@@ -262,11 +262,55 @@ type CapabilityLister interface {
 	ListCapabilityCatalog(ctx context.Context, scope domain.AuthScope, spaceID string) (CapabilityCatalog, error)
 }
 
+// ProjectMetaRepoDTO exposes one profiled repository's cached summary, tags, revision, and relations.
+type ProjectMetaRepoDTO struct {
+	RepositoryID     string                 `json:"repository_id"`
+	Slug             string                 `json:"slug"`
+	Name             string                 `json:"name"`
+	Alias            string                 `json:"alias,omitempty"`
+	VCSType          string                 `json:"vcs_type"`
+	DefaultBranch    string                 `json:"default_branch,omitempty"`
+	RemoteURL        string                 `json:"remote_url,omitempty"`
+	ProfilePath      string                 `json:"profile_path,omitempty"`
+	ProfileRevision  string                 `json:"profile_revision,omitempty"`
+	ProfileNodeID    string                 `json:"profile_node_id,omitempty"`
+	ProfileSummary   string                 `json:"profile_summary,omitempty"`
+	Tags             []string               `json:"tags,omitempty"`
+	LastFetchedAt    string                 `json:"last_fetched_at,omitempty"`
+	LastProfiledAt   string                 `json:"last_profiled_at,omitempty"`
+	LastProfileError string                 `json:"last_profile_error,omitempty"`
+	DirectRelations  []domain.BrainRelation `json:"direct_relations,omitempty"`
+}
+
+// ProjectMetaProjectDTO exposes one Project and its linked repositories.
+type ProjectMetaProjectDTO struct {
+	ProjectID   string               `json:"project_id"`
+	Slug        string               `json:"slug"`
+	Name        string               `json:"name"`
+	Description string               `json:"description,omitempty"`
+	Status      string               `json:"status"`
+	ProfilePath string               `json:"profile_path,omitempty"`
+	Repos       []ProjectMetaRepoDTO `json:"repos,omitempty"`
+}
+
+// ProjectMetaCatalog is returned by alex_get_project_meta for zero-shell project/repo orientation.
+type ProjectMetaCatalog struct {
+	SpaceID       string                  `json:"space_id"`
+	Projects      []ProjectMetaProjectDTO `json:"projects"`
+	UnlinkedRepos []ProjectMetaRepoDTO    `json:"unlinked_repos,omitempty"`
+}
+
+// ProjectMetaProvider is the narrow read-only Hub port backing alex_get_project_meta.
+type ProjectMetaProvider interface {
+	GetProjectMeta(ctx context.Context, scope domain.AuthScope, spaceID, projectID, repoID string, vis domain.Visibility) (ProjectMetaCatalog, error)
+}
+
 // Deps supplies narrow domain ports to the unified MCP Gateway.
 type Deps struct {
 	Events         domain.EventRepo
 	Nodes          NodeInspector
 	Capabilities   CapabilityLister
+	ProjectMeta    ProjectMetaProvider
 	Admin          HubAdminPort
 	Brain          domain.BrainStore
 	Knowledge      KnowledgeSearcher
@@ -618,6 +662,13 @@ func (g *Gateway) buildServerLocked(externalOnly, restricted bool, allowedTools 
 				Name:        "alex_list_capabilities",
 				Description: "List enabled Harness+Model capability profiles (tags, when_to_use, cost/speed tiers, vision support, live online/cooling nodes) together with online nodes and the workspace default_node_id for dynamic routing.",
 			}, g.toolListCapabilities)
+		}
+
+		if g.deps.ProjectMeta != nil && (isAllowed("alex_get_project_meta") || isAllowed("alex_context_search")) {
+			sdkmcp.AddTool(srv, &sdkmcp.Tool{
+				Name:        "alex_get_project_meta",
+				Description: "Fast read-only lookup of Space projects and profiled repositories (summary, tags, revision, last_fetched_at, direct relations) without shelling out to remote nodes.",
+			}, g.toolGetProjectMeta)
 		}
 
 		if g.deps.Nodes != nil && isAllowed("alex_list_nodes") {
@@ -1770,6 +1821,35 @@ func (g *Gateway) toolListCapabilities(ctx context.Context, _ *sdkmcp.CallToolRe
 		return nil, CapabilityCatalog{}, err
 	}
 	g.recordToolMetric("alex_list_capabilities", auth.vis, "ok", start)
+	return nil, catalog, nil
+}
+
+type projectMetaInput struct {
+	SpaceID   string `json:"space_id,omitempty" jsonschema:"Optional target space (defaults to active Space)"`
+	ProjectID string `json:"project_id,omitempty" jsonschema:"Optional project ID or slug filter; leave empty to list all Space projects"`
+	RepoID    string `json:"repo_id,omitempty" jsonschema:"Optional repository ID, slug, or alias filter"`
+}
+
+func (g *Gateway) toolGetProjectMeta(ctx context.Context, _ *sdkmcp.CallToolRequest, in projectMetaInput) (*sdkmcp.CallToolResult, ProjectMetaCatalog, error) {
+	auth := authFromContext(ctx)
+	rc := runContextFromContext(ctx)
+	start := time.Now()
+	if g.deps.ProjectMeta == nil {
+		g.recordToolMetric("alex_get_project_meta", auth.vis, "error", start)
+		return nil, ProjectMetaCatalog{}, errors.New("project meta provider unavailable")
+	}
+	spaceID, err := enforceStrictSpace(rc, in.SpaceID)
+	if err != nil {
+		g.deps.Metrics.SecurityDenials.WithLabelValues("mcp_space_boundary").Inc()
+		g.recordToolMetric("alex_get_project_meta", auth.vis, "denied", start)
+		return nil, ProjectMetaCatalog{}, err
+	}
+	catalog, err := g.deps.ProjectMeta.GetProjectMeta(ctx, auth.scope, spaceID, in.ProjectID, in.RepoID, auth.vis)
+	if err != nil {
+		g.recordToolMetric("alex_get_project_meta", auth.vis, "error", start)
+		return nil, ProjectMetaCatalog{}, err
+	}
+	g.recordToolMetric("alex_get_project_meta", auth.vis, "ok", start)
 	return nil, catalog, nil
 }
 

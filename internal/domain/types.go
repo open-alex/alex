@@ -600,6 +600,15 @@ type PairingToken struct {
 	CreatedAt  time.Time
 }
 
+// BrainRelation records one typed directed edge declared in a Brain document's YAML frontmatter.
+type BrainRelation struct {
+	Type       string  `json:"type"`                 // belongs_to | depends_on | calls | documents | references
+	Target     string  `json:"target"`               // canonical entity_id (e.g. project:alex, repo:shared-proto)
+	Source     string  `json:"source,omitempty"`     // deterministic | inferred | manual
+	Confidence float64 `json:"confidence,omitempty"` // 0..1 (primarily for inferred edges)
+	Evidence   string  `json:"evidence,omitempty"`   // manifest path, ADR path, or table provenance
+}
+
 // BrainDoc is a transparent Markdown knowledge, ADR, postmortem, project note, or Skill stored under brain/.
 type BrainDoc struct {
 	Path       string
@@ -608,6 +617,12 @@ type BrainDoc struct {
 	Slug       string
 	Title      string
 	Visibility Visibility
+	EntityID   string
+	EntityType string
+	Revision   string
+	Tags       []string
+	Aliases    []string
+	Relations  []BrainRelation
 	Body       string
 	UpdatedAt  time.Time
 }

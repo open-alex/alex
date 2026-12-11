@@ -50,6 +50,7 @@ type Envelope struct {
 	//	*Envelope_CleanupWorkspace
 	//	*Envelope_ListNodeDir
 	//	*Envelope_UpdateNodeConfig
+	//	*Envelope_ProfileRepository
 	Payload       isEnvelope_Payload `protobuf_oneof:"payload"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -291,6 +292,15 @@ func (x *Envelope) GetUpdateNodeConfig() *UpdateNodeConfigCommand {
 	return nil
 }
 
+func (x *Envelope) GetProfileRepository() *ProfileRepositoryCommand {
+	if x != nil {
+		if x, ok := x.Payload.(*Envelope_ProfileRepository); ok {
+			return x.ProfileRepository
+		}
+	}
+	return nil
+}
+
 type isEnvelope_Payload interface {
 	isEnvelope_Payload()
 }
@@ -373,6 +383,10 @@ type Envelope_UpdateNodeConfig struct {
 	UpdateNodeConfig *UpdateNodeConfigCommand `protobuf:"bytes,32,opt,name=update_node_config,json=updateNodeConfig,proto3,oneof"`
 }
 
+type Envelope_ProfileRepository struct {
+	ProfileRepository *ProfileRepositoryCommand `protobuf:"bytes,33,opt,name=profile_repository,json=profileRepository,proto3,oneof"`
+}
+
 func (*Envelope_NodeHello) isEnvelope_Payload() {}
 
 func (*Envelope_Heartbeat) isEnvelope_Payload() {}
@@ -410,6 +424,8 @@ func (*Envelope_CleanupWorkspace) isEnvelope_Payload() {}
 func (*Envelope_ListNodeDir) isEnvelope_Payload() {}
 
 func (*Envelope_UpdateNodeConfig) isEnvelope_Payload() {}
+
+func (*Envelope_ProfileRepository) isEnvelope_Payload() {}
 
 type RunSnapshot struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -2757,12 +2773,144 @@ func (x *UpdateNodeConfigCommand) GetCapacitySlots() int32 {
 	return 0
 }
 
+type ProfileRepositoryCommand struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	CommandId      string                 `protobuf:"bytes,1,opt,name=command_id,json=commandId,proto3" json:"command_id,omitempty"`
+	MountMode      string                 `protobuf:"bytes,2,opt,name=mount_mode,json=mountMode,proto3" json:"mount_mode,omitempty"` // managed | attached
+	VcsType        string                 `protobuf:"bytes,3,opt,name=vcs_type,json=vcsType,proto3" json:"vcs_type,omitempty"`       // git | directory
+	RemoteUrl      string                 `protobuf:"bytes,4,opt,name=remote_url,json=remoteUrl,proto3" json:"remote_url,omitempty"`
+	LocalPath      string                 `protobuf:"bytes,5,opt,name=local_path,json=localPath,proto3" json:"local_path,omitempty"`
+	DefaultBranch  string                 `protobuf:"bytes,6,opt,name=default_branch,json=defaultBranch,proto3" json:"default_branch,omitempty"`
+	TenantId       string                 `protobuf:"bytes,7,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	SpaceSlug      string                 `protobuf:"bytes,8,opt,name=space_slug,json=spaceSlug,proto3" json:"space_slug,omitempty"`
+	RepoSlug       string                 `protobuf:"bytes,9,opt,name=repo_slug,json=repoSlug,proto3" json:"repo_slug,omitempty"`
+	FetchRemote    bool                   `protobuf:"varint,10,opt,name=fetch_remote,json=fetchRemote,proto3" json:"fetch_remote,omitempty"`      // run non-interactive git fetch --prune before profiling
+	KnownRevision  string                 `protobuf:"bytes,11,opt,name=known_revision,json=knownRevision,proto3" json:"known_revision,omitempty"` // optional last seen SHA/hash to skip heavy scanning when unchanged
+	TimeoutSeconds int32                  `protobuf:"varint,12,opt,name=timeout_seconds,json=timeoutSeconds,proto3" json:"timeout_seconds,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *ProfileRepositoryCommand) Reset() {
+	*x = ProfileRepositoryCommand{}
+	mi := &file_node_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProfileRepositoryCommand) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProfileRepositoryCommand) ProtoMessage() {}
+
+func (x *ProfileRepositoryCommand) ProtoReflect() protoreflect.Message {
+	mi := &file_node_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProfileRepositoryCommand.ProtoReflect.Descriptor instead.
+func (*ProfileRepositoryCommand) Descriptor() ([]byte, []int) {
+	return file_node_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *ProfileRepositoryCommand) GetCommandId() string {
+	if x != nil {
+		return x.CommandId
+	}
+	return ""
+}
+
+func (x *ProfileRepositoryCommand) GetMountMode() string {
+	if x != nil {
+		return x.MountMode
+	}
+	return ""
+}
+
+func (x *ProfileRepositoryCommand) GetVcsType() string {
+	if x != nil {
+		return x.VcsType
+	}
+	return ""
+}
+
+func (x *ProfileRepositoryCommand) GetRemoteUrl() string {
+	if x != nil {
+		return x.RemoteUrl
+	}
+	return ""
+}
+
+func (x *ProfileRepositoryCommand) GetLocalPath() string {
+	if x != nil {
+		return x.LocalPath
+	}
+	return ""
+}
+
+func (x *ProfileRepositoryCommand) GetDefaultBranch() string {
+	if x != nil {
+		return x.DefaultBranch
+	}
+	return ""
+}
+
+func (x *ProfileRepositoryCommand) GetTenantId() string {
+	if x != nil {
+		return x.TenantId
+	}
+	return ""
+}
+
+func (x *ProfileRepositoryCommand) GetSpaceSlug() string {
+	if x != nil {
+		return x.SpaceSlug
+	}
+	return ""
+}
+
+func (x *ProfileRepositoryCommand) GetRepoSlug() string {
+	if x != nil {
+		return x.RepoSlug
+	}
+	return ""
+}
+
+func (x *ProfileRepositoryCommand) GetFetchRemote() bool {
+	if x != nil {
+		return x.FetchRemote
+	}
+	return false
+}
+
+func (x *ProfileRepositoryCommand) GetKnownRevision() string {
+	if x != nil {
+		return x.KnownRevision
+	}
+	return ""
+}
+
+func (x *ProfileRepositoryCommand) GetTimeoutSeconds() int32 {
+	if x != nil {
+		return x.TimeoutSeconds
+	}
+	return 0
+}
+
 var File_node_proto protoreflect.FileDescriptor
 
 const file_node_proto_rawDesc = "" +
 	"\n" +
 	"\n" +
-	"node.proto\x12\falex.node.v1\"\x8e\f\n" +
+	"node.proto\x12\falex.node.v1\"\xe7\f\n" +
 	"\bEnvelope\x12)\n" +
 	"\x10protocol_version\x18\x01 \x01(\rR\x0fprotocolVersion\x12\x1d\n" +
 	"\n" +
@@ -2792,7 +2940,8 @@ const file_node_proto_rawDesc = "" +
 	"\x12verify_repo_access\x18\x1d \x01(\v2%.alex.node.v1.VerifyRepoAccessCommandH\x00R\x10verifyRepoAccess\x12T\n" +
 	"\x11cleanup_workspace\x18\x1e \x01(\v2%.alex.node.v1.CleanupWorkspaceCommandH\x00R\x10cleanupWorkspace\x12F\n" +
 	"\rlist_node_dir\x18\x1f \x01(\v2 .alex.node.v1.ListNodeDirCommandH\x00R\vlistNodeDir\x12U\n" +
-	"\x12update_node_config\x18  \x01(\v2%.alex.node.v1.UpdateNodeConfigCommandH\x00R\x10updateNodeConfigB\t\n" +
+	"\x12update_node_config\x18  \x01(\v2%.alex.node.v1.UpdateNodeConfigCommandH\x00R\x10updateNodeConfig\x12W\n" +
+	"\x12profile_repository\x18! \x01(\v2&.alex.node.v1.ProfileRepositoryCommandH\x00R\x11profileRepositoryB\t\n" +
 	"\apayload\"\x8f\x01\n" +
 	"\vRunSnapshot\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x1b\n" +
@@ -3057,7 +3206,26 @@ const file_node_proto_rawDesc = "" +
 	"\x11expected_head_sha\x18\x06 \x01(\tR\x0fexpectedHeadSha\x12\x12\n" +
 	"\x04push\x18\a \x01(\bR\x04push\"@\n" +
 	"\x17UpdateNodeConfigCommand\x12%\n" +
-	"\x0ecapacity_slots\x18\x01 \x01(\x05R\rcapacitySlotsB1Z/github.com/open-alex/alex/api/gen/nodepb;nodepbb\x06proto3"
+	"\x0ecapacity_slots\x18\x01 \x01(\x05R\rcapacitySlots\"\xa4\x03\n" +
+	"\x18ProfileRepositoryCommand\x12\x1d\n" +
+	"\n" +
+	"command_id\x18\x01 \x01(\tR\tcommandId\x12\x1d\n" +
+	"\n" +
+	"mount_mode\x18\x02 \x01(\tR\tmountMode\x12\x19\n" +
+	"\bvcs_type\x18\x03 \x01(\tR\avcsType\x12\x1d\n" +
+	"\n" +
+	"remote_url\x18\x04 \x01(\tR\tremoteUrl\x12\x1d\n" +
+	"\n" +
+	"local_path\x18\x05 \x01(\tR\tlocalPath\x12%\n" +
+	"\x0edefault_branch\x18\x06 \x01(\tR\rdefaultBranch\x12\x1b\n" +
+	"\ttenant_id\x18\a \x01(\tR\btenantId\x12\x1d\n" +
+	"\n" +
+	"space_slug\x18\b \x01(\tR\tspaceSlug\x12\x1b\n" +
+	"\trepo_slug\x18\t \x01(\tR\brepoSlug\x12!\n" +
+	"\ffetch_remote\x18\n" +
+	" \x01(\bR\vfetchRemote\x12%\n" +
+	"\x0eknown_revision\x18\v \x01(\tR\rknownRevision\x12'\n" +
+	"\x0ftimeout_seconds\x18\f \x01(\x05R\x0etimeoutSecondsB1Z/github.com/open-alex/alex/api/gen/nodepb;nodepbb\x06proto3"
 
 var (
 	file_node_proto_rawDescOnce sync.Once
@@ -3071,7 +3239,7 @@ func file_node_proto_rawDescGZIP() []byte {
 	return file_node_proto_rawDescData
 }
 
-var file_node_proto_msgTypes = make([]protoimpl.MessageInfo, 30)
+var file_node_proto_msgTypes = make([]protoimpl.MessageInfo, 31)
 var file_node_proto_goTypes = []any{
 	(*Envelope)(nil),                  // 0: alex.node.v1.Envelope
 	(*RunSnapshot)(nil),               // 1: alex.node.v1.RunSnapshot
@@ -3099,10 +3267,11 @@ var file_node_proto_goTypes = []any{
 	(*RebaseWorktreeCommand)(nil),     // 23: alex.node.v1.RebaseWorktreeCommand
 	(*MergeWorktreeCommand)(nil),      // 24: alex.node.v1.MergeWorktreeCommand
 	(*UpdateNodeConfigCommand)(nil),   // 25: alex.node.v1.UpdateNodeConfigCommand
-	nil,                               // 26: alex.node.v1.NodeHello.LabelsEntry
-	nil,                               // 27: alex.node.v1.NodeHello.HarnessQuotaPoolsEntry
-	nil,                               // 28: alex.node.v1.HubWelcome.ReconcileCursorsEntry
-	nil,                               // 29: alex.node.v1.StartRunCommand.SecretEnvEntry
+	(*ProfileRepositoryCommand)(nil),  // 26: alex.node.v1.ProfileRepositoryCommand
+	nil,                               // 27: alex.node.v1.NodeHello.LabelsEntry
+	nil,                               // 28: alex.node.v1.NodeHello.HarnessQuotaPoolsEntry
+	nil,                               // 29: alex.node.v1.HubWelcome.ReconcileCursorsEntry
+	nil,                               // 30: alex.node.v1.StartRunCommand.SecretEnvEntry
 }
 var file_node_proto_depIdxs = []int32{
 	3,  // 0: alex.node.v1.Envelope.node_hello:type_name -> alex.node.v1.NodeHello
@@ -3124,21 +3293,22 @@ var file_node_proto_depIdxs = []int32{
 	17, // 16: alex.node.v1.Envelope.cleanup_workspace:type_name -> alex.node.v1.CleanupWorkspaceCommand
 	16, // 17: alex.node.v1.Envelope.list_node_dir:type_name -> alex.node.v1.ListNodeDirCommand
 	25, // 18: alex.node.v1.Envelope.update_node_config:type_name -> alex.node.v1.UpdateNodeConfigCommand
-	26, // 19: alex.node.v1.NodeHello.labels:type_name -> alex.node.v1.NodeHello.LabelsEntry
-	1,  // 20: alex.node.v1.NodeHello.active_runs:type_name -> alex.node.v1.RunSnapshot
-	27, // 21: alex.node.v1.NodeHello.harness_quota_pools:type_name -> alex.node.v1.NodeHello.HarnessQuotaPoolsEntry
-	2,  // 22: alex.node.v1.NodeHello.harness_descriptors:type_name -> alex.node.v1.HarnessDescriptor
-	8,  // 23: alex.node.v1.PermissionRequest.options:type_name -> alex.node.v1.PermissionOption
-	28, // 24: alex.node.v1.HubWelcome.reconcile_cursors:type_name -> alex.node.v1.HubWelcome.ReconcileCursorsEntry
-	29, // 25: alex.node.v1.StartRunCommand.secret_env:type_name -> alex.node.v1.StartRunCommand.SecretEnvEntry
-	13, // 26: alex.node.v1.StartRunCommand.repo_mounts:type_name -> alex.node.v1.RepoMountSpec
-	14, // 27: alex.node.v1.StartRunCommand.remote_repos:type_name -> alex.node.v1.RemoteRepoHint
-	12, // 28: alex.node.v1.StartRunCommand.input_attachments:type_name -> alex.node.v1.RunAttachmentSpec
-	29, // [29:29] is the sub-list for method output_type
-	29, // [29:29] is the sub-list for method input_type
-	29, // [29:29] is the sub-list for extension type_name
-	29, // [29:29] is the sub-list for extension extendee
-	0,  // [0:29] is the sub-list for field type_name
+	26, // 19: alex.node.v1.Envelope.profile_repository:type_name -> alex.node.v1.ProfileRepositoryCommand
+	27, // 20: alex.node.v1.NodeHello.labels:type_name -> alex.node.v1.NodeHello.LabelsEntry
+	1,  // 21: alex.node.v1.NodeHello.active_runs:type_name -> alex.node.v1.RunSnapshot
+	28, // 22: alex.node.v1.NodeHello.harness_quota_pools:type_name -> alex.node.v1.NodeHello.HarnessQuotaPoolsEntry
+	2,  // 23: alex.node.v1.NodeHello.harness_descriptors:type_name -> alex.node.v1.HarnessDescriptor
+	8,  // 24: alex.node.v1.PermissionRequest.options:type_name -> alex.node.v1.PermissionOption
+	29, // 25: alex.node.v1.HubWelcome.reconcile_cursors:type_name -> alex.node.v1.HubWelcome.ReconcileCursorsEntry
+	30, // 26: alex.node.v1.StartRunCommand.secret_env:type_name -> alex.node.v1.StartRunCommand.SecretEnvEntry
+	13, // 27: alex.node.v1.StartRunCommand.repo_mounts:type_name -> alex.node.v1.RepoMountSpec
+	14, // 28: alex.node.v1.StartRunCommand.remote_repos:type_name -> alex.node.v1.RemoteRepoHint
+	12, // 29: alex.node.v1.StartRunCommand.input_attachments:type_name -> alex.node.v1.RunAttachmentSpec
+	30, // [30:30] is the sub-list for method output_type
+	30, // [30:30] is the sub-list for method input_type
+	30, // [30:30] is the sub-list for extension type_name
+	30, // [30:30] is the sub-list for extension extendee
+	0,  // [0:30] is the sub-list for field type_name
 }
 
 func init() { file_node_proto_init() }
@@ -3166,6 +3336,7 @@ func file_node_proto_init() {
 		(*Envelope_CleanupWorkspace)(nil),
 		(*Envelope_ListNodeDir)(nil),
 		(*Envelope_UpdateNodeConfig)(nil),
+		(*Envelope_ProfileRepository)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -3173,7 +3344,7 @@ func file_node_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_node_proto_rawDesc), len(file_node_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   30,
+			NumMessages:   31,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

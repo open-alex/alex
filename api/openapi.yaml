@@ -2320,6 +2320,27 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/RepoNodeBindingDTO"
+  /api/v1/repositories/{id}/refresh-profile:
+    post:
+      operationId: refreshRepositoryProfile
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RefreshRepositoryProfileRequest"
+      responses:
+        "200":
+          description: Refreshed repository or directory Brain profile metadata
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RefreshRepositoryProfileResponse"
   /api/v1/repositories/{id}/bindings/{node_id}:
     delete:
       operationId: unbindRepositoryNode
@@ -4444,7 +4465,44 @@ components:
         remote_url: { type: string }
         normalized_remote: { type: string }
         default_branch: { type: string }
+        profile_path: { type: string }
+        profile_tags:
+          type: array
+          items: { type: string }
+        profile_summary: { type: string }
+        profile_revision: { type: string }
+        profile_node_id: { type: string }
+        auto_fetch_enabled: { type: boolean }
+        last_fetched_at: { type: string, format: date-time }
+        last_profiled_at: { type: string, format: date-time }
+        last_profile_error: { type: string }
         created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    RefreshRepositoryProfileRequest:
+      type: object
+      properties:
+        force: { type: boolean }
+        fetch_remote: { type: boolean }
+    RefreshRepositoryProfileResponse:
+      type: object
+      required: [repository_id, slug, relations, updated_at]
+      properties:
+        repository_id: { type: string }
+        slug: { type: string }
+        node_id: { type: string }
+        profile_path: { type: string }
+        revision: { type: string }
+        tags:
+          type: array
+          items: { type: string }
+        summary: { type: string }
+        skipped: { type: boolean }
+        skip_reason: { type: string }
+        unchanged: { type: boolean }
+        fetched: { type: boolean }
+        used_llm: { type: boolean }
+        relations: { type: integer }
+        error: { type: string }
         updated_at: { type: string, format: date-time }
     LinkedProjectSummaryDTO:
       type: object

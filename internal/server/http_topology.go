@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json/v2"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"github.com/open-alex/alex/api/gen/openapi"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/engine"
+	"github.com/open-alex/alex/internal/mcp"
 	"github.com/open-alex/alex/internal/store/fsroot"
 )
 
@@ -49,16 +51,25 @@ type projectMutationResponseDTO struct {
 }
 
 type repositoryCoreDTO struct {
-	ID               string    `json:"id"`
-	SpaceID          string    `json:"space_id"`
-	Slug             string    `json:"slug"`
-	Name             string    `json:"name"`
-	VCSType          string    `json:"vcs_type"`
-	RemoteURL        string    `json:"remote_url"`
-	NormalizedRemote string    `json:"normalized_remote"`
-	DefaultBranch    string    `json:"default_branch"`
-	CreatedAt        time.Time `json:"created_at"`
-	UpdatedAt        time.Time `json:"updated_at"`
+	ID               string     `json:"id"`
+	SpaceID          string     `json:"space_id"`
+	Slug             string     `json:"slug"`
+	Name             string     `json:"name"`
+	VCSType          string     `json:"vcs_type"`
+	RemoteURL        string     `json:"remote_url"`
+	NormalizedRemote string     `json:"normalized_remote"`
+	DefaultBranch    string     `json:"default_branch"`
+	ProfilePath      string     `json:"profile_path,omitempty"`
+	ProfileTags      []string   `json:"profile_tags,omitempty"`
+	ProfileSummary   string     `json:"profile_summary,omitempty"`
+	ProfileRevision  string     `json:"profile_revision,omitempty"`
+	ProfileNodeID    string     `json:"profile_node_id,omitempty"`
+	AutoFetchEnabled bool       `json:"auto_fetch_enabled"`
+	LastFetchedAt    *time.Time `json:"last_fetched_at,omitempty"`
+	LastProfiledAt   *time.Time `json:"last_profiled_at,omitempty"`
+	LastProfileError string     `json:"last_profile_error,omitempty"`
+	CreatedAt        time.Time  `json:"created_at"`
+	UpdatedAt        time.Time  `json:"updated_at"`
 }
 
 type repoNodeBindingDTO struct {
@@ -426,6 +437,37 @@ func (s *Server) handleVerifyRepositoryNodeBinding(w http.ResponseWriter, r *htt
 	writeJSON(w, http.StatusOK, toRepoNodeBindingDTO(s.effectiveHubID(), repo, binding))
 }
 
+func (s *Server) handleRefreshRepositoryProfile(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	var body struct {
+		Force       *bool `json:"force"`
+		FetchRemote *bool `json:"fetch_remote"`
+	}
+	if r.Body != nil {
+		if raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 8*1024)); err == nil && len(bytes.TrimSpace(raw)) > 0 {
+			if uErr := json.Unmarshal(raw, &body); uErr != nil {
+				writeJSONError(w, http.StatusBadRequest, "invalid request body")
+				return
+			}
+		}
+	}
+	opts := engine.RefreshRepositoryProfileOptions{
+		Force:       true,
+		FetchRemote: true,
+	}
+	if body.Force != nil {
+		opts.Force = *body.Force
+	}
+	if body.FetchRemote != nil {
+		opts.FetchRemote = *body.FetchRemote
+	}
+	res, err := s.engine.RefreshRepositoryProfile(r.Context(), scope, r.PathValue("id"), opts)
+	if err != nil {
+		writeTopologyErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
 func (s *Server) handleUnbindRepositoryNode(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
 	cleanupManaged := r.URL.Query().Get("cleanup_managed") == "true" || r.URL.Query().Get("cleanup_managed") == "1"
 	res, err := s.engine.UnbindRepositoryNode(r.Context(), scope, r.PathValue("id"), r.PathValue("node_id"), cleanupManaged)
@@ -729,6 +771,15 @@ func toRepositoryCoreDTO(r domain.Repository) repositoryCoreDTO {
 		RemoteURL:        r.RemoteURL,
 		NormalizedRemote: r.NormalizedRemote,
 		DefaultBranch:    r.DefaultBranch,
+		ProfilePath:      r.ProfilePath,
+		ProfileTags:      r.ProfileTags,
+		ProfileSummary:   r.ProfileSummary,
+		ProfileRevision:  r.ProfileRevision,
+		ProfileNodeID:    r.ProfileNodeID,
+		AutoFetchEnabled: r.AutoFetchEnabled,
+		LastFetchedAt:    r.LastFetchedAt,
+		LastProfiledAt:   r.LastProfiledAt,
+		LastProfileError: r.LastProfileError,
 		CreatedAt:        r.CreatedAt,
 		UpdatedAt:        r.UpdatedAt,
 	}
@@ -815,4 +866,76 @@ func nonNilStrSlice(s []string) []string {
 		return []string{}
 	}
 	return s
+}
+
+type mcpProjectMetaAdapter struct {
+	eng *engine.Service
+}
+
+func (a mcpProjectMetaAdapter) GetProjectMeta(ctx context.Context, scope domain.AuthScope, spaceID, projectID, repoID string, vis domain.Visibility) (mcp.ProjectMetaCatalog, error) {
+	if a.eng == nil {
+		return mcp.ProjectMetaCatalog{}, errors.New("engine unavailable")
+	}
+	resolvedSpace := strings.TrimSpace(spaceID)
+	if resolvedSpace == "" {
+		resolvedSpace = a.eng.ResolveDefaultSpaceID(ctx, scope)
+	}
+	res, err := a.eng.GetProjectMeta(ctx, scope, engine.ProjectMetaQuery{
+		SpaceID:   resolvedSpace,
+		ProjectID: projectID,
+		RepoID:    repoID,
+	}, vis)
+	if err != nil {
+		return mcp.ProjectMetaCatalog{}, err
+	}
+	mapRepo := func(r engine.ProjectMetaRepoItem) mcp.ProjectMetaRepoDTO {
+		dto := mcp.ProjectMetaRepoDTO{
+			RepositoryID:     r.RepositoryID,
+			Slug:             r.Slug,
+			Name:             r.Name,
+			Alias:            r.Alias,
+			VCSType:          r.VCSType,
+			DefaultBranch:    r.DefaultBranch,
+			RemoteURL:        r.RemoteURL,
+			ProfilePath:      r.ProfilePath,
+			ProfileRevision:  r.ProfileRevision,
+			ProfileNodeID:    r.ProfileNodeID,
+			ProfileSummary:   r.ProfileSummary,
+			Tags:             r.Tags,
+			LastProfileError: r.LastProfileError,
+			DirectRelations:  r.DirectRelations,
+		}
+		if r.LastFetchedAt != nil {
+			dto.LastFetchedAt = r.LastFetchedAt.UTC().Format(time.RFC3339)
+		}
+		if r.LastProfiledAt != nil {
+			dto.LastProfiledAt = r.LastProfiledAt.UTC().Format(time.RFC3339)
+		}
+		return dto
+	}
+	projects := make([]mcp.ProjectMetaProjectDTO, 0, len(res.Projects))
+	for _, p := range res.Projects {
+		repos := make([]mcp.ProjectMetaRepoDTO, 0, len(p.Repos))
+		for _, r := range p.Repos {
+			repos = append(repos, mapRepo(r))
+		}
+		projects = append(projects, mcp.ProjectMetaProjectDTO{
+			ProjectID:   p.ProjectID,
+			Slug:        p.Slug,
+			Name:        p.Name,
+			Description: p.Description,
+			Status:      string(p.Status),
+			ProfilePath: p.ProfilePath,
+			Repos:       repos,
+		})
+	}
+	unlinked := make([]mcp.ProjectMetaRepoDTO, 0, len(res.UnlinkedRepo))
+	for _, r := range res.UnlinkedRepo {
+		unlinked = append(unlinked, mapRepo(r))
+	}
+	return mcp.ProjectMetaCatalog{
+		SpaceID:       res.SpaceID,
+		Projects:      projects,
+		UnlinkedRepos: unlinked,
+	}, nil
 }

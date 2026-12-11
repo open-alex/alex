@@ -300,6 +300,25 @@ func (b *repoBundle) ListRepositoriesBySpace(ctx context.Context, scope domain.A
 	return out, nil
 }
 
+func (b *repoBundle) ListAllRepositories(ctx context.Context, scope domain.AuthScope) ([]domain.Repository, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return nil, err
+	}
+	var rows []repositoryRow
+	if err := b.r.WithContext(ctx).
+		Where("tenant_id = ?", scope.TenantID).
+		Order("space_id ASC, slug ASC, id ASC").
+		Find(&rows).Error; err != nil {
+		return nil, b.store.classifyErr(err)
+	}
+	out := make([]domain.Repository, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, mapRepository(r))
+	}
+	return out, nil
+}
+
 func (b *repoBundle) GetRepository(ctx context.Context, scope domain.AuthScope, id string) (domain.Repository, error) {
 	scope, err := requireScope(scope)
 	if err != nil {
@@ -361,6 +380,12 @@ func (b *repoBundle) CreateRepository(ctx context.Context, scope domain.AuthScop
 	if !r.UpdatedAt.IsZero() {
 		updated = r.UpdatedAt.UTC().UnixNano()
 	}
+	tagsJSON := "[]"
+	if len(r.ProfileTags) > 0 {
+		if raw, mErr := json.Marshal(dedupSortedStrings(r.ProfileTags)); mErr == nil {
+			tagsJSON = string(raw)
+		}
+	}
 	row := repositoryRow{
 		ID:               r.ID,
 		TenantID:         scope.TenantID,
@@ -372,6 +397,15 @@ func (b *repoBundle) CreateRepository(ctx context.Context, scope domain.AuthScop
 		RemoteURL:        strings.TrimSpace(r.RemoteURL),
 		NormalizedRemote: strings.TrimSpace(r.NormalizedRemote),
 		DefaultBranch:    strings.TrimSpace(r.DefaultBranch),
+		ProfilePath:      strings.TrimSpace(r.ProfilePath),
+		ProfileTagsJSON:  tagsJSON,
+		ProfileSummary:   strings.TrimSpace(r.ProfileSummary),
+		ProfileRevision:  strings.TrimSpace(r.ProfileRevision),
+		ProfileNodeID:    strings.TrimSpace(r.ProfileNodeID),
+		AutoFetchEnabled: 1,
+		LastFetchedAt:    int64PtrFromTime(r.LastFetchedAt),
+		LastProfiledAt:   int64PtrFromTime(r.LastProfiledAt),
+		LastProfileError: strings.TrimSpace(r.LastProfileError),
 		CreatedAt:        created,
 		UpdatedAt:        updated,
 	}
@@ -401,6 +435,64 @@ func (b *repoBundle) UpdateRepository(ctx context.Context, scope domain.AuthScop
 			"default_branch":    strings.TrimSpace(r.DefaultBranch),
 			"updated_at":        updated,
 		})
+	if res.Error != nil {
+		return b.store.classifyErr(res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
+func (b *repoBundle) UpdateRepositoryProfile(ctx context.Context, scope domain.AuthScope, id string, upd domain.RepoProfileUpdate) error {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return err
+	}
+	updated := upd.UpdatedAt.UTC().UnixNano()
+	if upd.UpdatedAt.IsZero() {
+		updated = time.Now().UTC().UnixNano()
+	}
+	cols := map[string]any{
+		"updated_at": updated,
+	}
+	if upd.ProfilePath != nil {
+		cols["profile_path"] = strings.TrimSpace(*upd.ProfilePath)
+	}
+	if upd.HasProfileTags {
+		tags := dedupSortedStrings(upd.ProfileTags)
+		raw, mErr := json.Marshal(tags)
+		if mErr != nil {
+			return fmt.Errorf("sqlite.update_repo_profile.marshal_tags: %w", mErr)
+		}
+		cols["profile_tags_json"] = string(raw)
+	}
+	if upd.ProfileSummary != nil {
+		cols["profile_summary"] = strings.TrimSpace(*upd.ProfileSummary)
+	}
+	if upd.ProfileRevision != nil {
+		cols["profile_revision"] = strings.TrimSpace(*upd.ProfileRevision)
+	}
+	if upd.ProfileNodeID != nil {
+		cols["profile_node_id"] = strings.TrimSpace(*upd.ProfileNodeID)
+	}
+	if upd.AutoFetchEnabled != nil {
+		cols["auto_fetch_enabled"] = boolToInt(*upd.AutoFetchEnabled)
+	}
+	if upd.LastFetchedAt != nil {
+		ts := upd.LastFetchedAt.UTC().UnixNano()
+		cols["last_fetched_at"] = ts
+	}
+	if upd.LastProfiledAt != nil {
+		ts := upd.LastProfiledAt.UTC().UnixNano()
+		cols["last_profiled_at"] = ts
+	}
+	if upd.LastProfileError != nil {
+		cols["last_profile_error"] = strings.TrimSpace(*upd.LastProfileError)
+	}
+	res := b.w.WithContext(ctx).Model(&repositoryRow{}).
+		Where("tenant_id = ? AND id = ?", scope.TenantID, strings.TrimSpace(id)).
+		Updates(cols)
 	if res.Error != nil {
 		return b.store.classifyErr(res.Error)
 	}
@@ -797,6 +889,12 @@ func mapProjectRepositoryLink(r projectRepositoryRow) domain.ProjectRepositoryLi
 }
 
 func mapRepository(r repositoryRow) domain.Repository {
+	var tags []string
+	if strings.TrimSpace(r.ProfileTagsJSON) != "" {
+		if uErr := json.Unmarshal([]byte(r.ProfileTagsJSON), &tags); uErr != nil {
+			tags = nil
+		}
+	}
 	return domain.Repository{
 		ID:               r.ID,
 		TenantID:         r.TenantID,
@@ -808,6 +906,15 @@ func mapRepository(r repositoryRow) domain.Repository {
 		RemoteURL:        r.RemoteURL,
 		NormalizedRemote: r.NormalizedRemote,
 		DefaultBranch:    r.DefaultBranch,
+		ProfilePath:      r.ProfilePath,
+		ProfileTags:      tags,
+		ProfileSummary:   r.ProfileSummary,
+		ProfileRevision:  r.ProfileRevision,
+		ProfileNodeID:    r.ProfileNodeID,
+		AutoFetchEnabled: r.AutoFetchEnabled != 0,
+		LastFetchedAt:    timePtrFromInt64Ptr(r.LastFetchedAt),
+		LastProfiledAt:   timePtrFromInt64Ptr(r.LastProfiledAt),
+		LastProfileError: r.LastProfileError,
 		CreatedAt:        time.Unix(0, r.CreatedAt).UTC(),
 		UpdatedAt:        time.Unix(0, r.UpdatedAt).UTC(),
 	}

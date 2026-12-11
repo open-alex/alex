@@ -284,6 +284,8 @@ func newHubCmd(homeOverride *string) *cobra.Command {
 				defer close(gcDone)
 				gcTicker := time.NewTicker(time.Hour)
 				defer gcTicker.Stop()
+				profileTicker := time.NewTicker(engine.DefaultRepoProfileInterval)
+				defer profileTicker.Stop()
 				for {
 					select {
 					case <-workCtx.Done():
@@ -292,6 +294,10 @@ func newHubCmd(homeOverride *string) *cobra.Command {
 						if removed := eng.PruneExpiredDraftArtifacts(workCtx, 100); removed > 0 {
 							obs.Logger(ctx).Info("pruned expired draft attachments", "count", removed)
 						}
+					case <-profileTicker.C:
+						refreshed, skipped, failed := eng.SweepRepositoryProfiles(workCtx, domain.DefaultAuthScope())
+						obs.Logger(ctx).Info("periodic repository profile sweep finished",
+							"refreshed", refreshed, "skipped", skipped, "failed", failed)
 					}
 				}
 			}()

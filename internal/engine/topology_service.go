@@ -1285,6 +1285,7 @@ func (s *Service) CreateRepository(ctx context.Context, scope domain.AuthScope, 
 	if err != nil {
 		return RepositoryMutationResult{}, err
 	}
+	s.ScheduleRepositoryProfile(scope, repoID)
 	return RepositoryMutationResult{Repository: view, AutoExpanded: nonNilAutoExpansions(autoExpanded)}, nil
 }
 
@@ -1381,6 +1382,7 @@ func (s *Service) BindRepositoryNode(ctx context.Context, scope domain.AuthScope
 	if err != nil {
 		return RepositoryMutationResult{}, err
 	}
+	s.ScheduleRepositoryProfile(scope, repo.ID)
 	return RepositoryMutationResult{Repository: view, AutoExpanded: nonNilAutoExpansions(autoExpanded)}, nil
 }
 
@@ -1477,6 +1479,9 @@ func (s *Service) VerifyRepositoryNodeBinding(ctx context.Context, scope domain.
 		if uErr := s.store.Repositories().UpdateRepository(ctx, scope, repo); uErr != nil {
 			obs.Logger(ctx).Warn("update repository metadata after verify failed", "repo_id", repo.ID, "err", uErr)
 		}
+	}
+	if pErr == nil && outcome.OK {
+		s.ScheduleRepositoryProfile(scope, repo.ID)
 	}
 	return cur, nil
 }

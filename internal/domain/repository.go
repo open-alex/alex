@@ -39,6 +39,7 @@ const (
 	NodeCapRepoVerify       = "repo_verify"
 	NodeCapDirMount         = "dir_mount"
 	NodeCapInputAttachments = "input_attachments"
+	NodeCapRepoProfile      = "repo_profile"
 )
 
 // ValidateRepoVCSType checks that raw is empty (auto-detect), "git", or "directory".
@@ -287,8 +288,75 @@ type Repository struct {
 	RemoteURL        string
 	NormalizedRemote string
 	DefaultBranch    string
+	ProfilePath      string
+	ProfileTags      []string
+	ProfileSummary   string
+	ProfileRevision  string
+	ProfileNodeID    string
+	AutoFetchEnabled bool
+	LastFetchedAt    *time.Time
+	LastProfiledAt   *time.Time
+	LastProfileError string
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
+}
+
+// RepoProfileUpdate captures a partial update to Repository profile metadata persisted after profiling.
+type RepoProfileUpdate struct {
+	ProfilePath      *string
+	ProfileTags      []string
+	HasProfileTags   bool
+	ProfileSummary   *string
+	ProfileRevision  *string
+	ProfileNodeID    *string
+	AutoFetchEnabled *bool
+	LastFetchedAt    *time.Time
+	LastProfiledAt   *time.Time
+	LastProfileError *string
+	UpdatedAt        time.Time
+}
+
+// ProfileManifestDep records one deterministic dependency parsed from a repository manifest or config file.
+type ProfileManifestDep struct {
+	Kind     string `json:"kind"`     // go_mod | npm | cargo | python | maven | proto | docker
+	Target   string `json:"target"`   // module path, package name, proto import, or base image
+	Evidence string `json:"evidence"` // relative file path where this dependency was declared
+}
+
+// ProfileDocExcerpt holds a bounded excerpt of a key repository Markdown document.
+type ProfileDocExcerpt struct {
+	Path     string   `json:"path"`
+	Headings []string `json:"headings,omitempty"`
+	Excerpt  string   `json:"excerpt"`
+}
+
+// ProfileCommitSummary records one recent Git commit line for repository context.
+type ProfileCommitSummary struct {
+	ShortSHA string `json:"short_sha"`
+	Date     string `json:"date"`
+	Subject  string `json:"subject"`
+}
+
+// SourceProfileSnapshot is the unified read-only snapshot produced by Node-side SourceProfiler
+// for both Git repositories (managed bare mirror or attached checkout) and plain directories.
+type SourceProfileSnapshot struct {
+	OK            bool                   `json:"ok"`
+	VCSType       string                 `json:"vcs_type"` // git | directory
+	RevisionKey   string                 `json:"revision_key,omitempty"`
+	DefaultBranch string                 `json:"default_branch,omitempty"`
+	Unchanged     bool                   `json:"unchanged,omitempty"`
+	Fetched       bool                   `json:"fetched,omitempty"`
+	FetchError    string                 `json:"fetch_error,omitempty"`
+	TotalFiles    int                    `json:"total_files,omitempty"`
+	TopEntries    []string               `json:"top_entries,omitempty"`
+	Languages     map[string]int         `json:"languages,omitempty"`
+	Manifests     []string               `json:"manifests,omitempty"`
+	ModuleNames   []string               `json:"module_names,omitempty"`
+	RawDeps       []ProfileManifestDep   `json:"raw_deps,omitempty"`
+	DocExcerpts   []ProfileDocExcerpt    `json:"doc_excerpts,omitempty"`
+	RecentCommits []ProfileCommitSummary `json:"recent_commits,omitempty"`
+	ErrorCode     string                 `json:"error_code,omitempty"`
+	Message       string                 `json:"message,omitempty"`
 }
 
 // ProjectRepositoryLink associates a Space-scoped Repository with a Project under a project-unique alias.

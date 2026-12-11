@@ -382,6 +382,7 @@ func New(
 		Events:         store.Events(),
 		Nodes:          store.Nodes(),
 		Capabilities:   mcpCapabilityListerAdapter{eng: eng, store: store},
+		ProjectMeta:    mcpProjectMetaAdapter{eng: eng},
 		Admin:          adminAdapter,
 		Brain:          brainStore,
 		Knowledge:      eng,
@@ -662,6 +663,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/v1/repositories/{id}", s.withAuth(s.handleDeleteRepository, true))
 	mux.HandleFunc("POST /api/v1/repositories/{id}/bindings", s.withAuth(s.handleBindRepositoryNode, true))
 	mux.HandleFunc("POST /api/v1/repositories/{id}/bindings/{node_id}/verify", s.withAuth(s.handleVerifyRepositoryNodeBinding, true))
+	mux.HandleFunc("POST /api/v1/repositories/{id}/refresh-profile", s.withAuth(s.handleRefreshRepositoryProfile, true))
 	mux.HandleFunc("DELETE /api/v1/repositories/{id}/bindings/{node_id}", s.withAuth(s.handleUnbindRepositoryNode, true))
 	mux.HandleFunc("GET /api/v1/matters/{id}/artifacts", s.withAuth(s.handleListMatterArtifacts, false))
 	mux.HandleFunc("POST /api/v1/artifacts", s.withAuth(s.handleCreateArtifact, true))

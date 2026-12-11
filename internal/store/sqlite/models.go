@@ -101,6 +101,15 @@ type repositoryRow struct {
 	RemoteURL        string `gorm:"column:remote_url"`
 	NormalizedRemote string `gorm:"column:normalized_remote"`
 	DefaultBranch    string `gorm:"column:default_branch"`
+	ProfilePath      string `gorm:"column:profile_path"`
+	ProfileTagsJSON  string `gorm:"column:profile_tags_json"`
+	ProfileSummary   string `gorm:"column:profile_summary"`
+	ProfileRevision  string `gorm:"column:profile_revision"`
+	ProfileNodeID    string `gorm:"column:profile_node_id"`
+	AutoFetchEnabled int    `gorm:"column:auto_fetch_enabled"`
+	LastFetchedAt    *int64 `gorm:"column:last_fetched_at"`
+	LastProfiledAt   *int64 `gorm:"column:last_profiled_at"`
+	LastProfileError string `gorm:"column:last_profile_error"`
 	CreatedAt        int64  `gorm:"column:created_at"`
 	UpdatedAt        int64  `gorm:"column:updated_at"`
 }

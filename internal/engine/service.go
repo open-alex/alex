@@ -122,6 +122,21 @@ type CleanupWorkspaceOutcome struct {
 	Message string `json:"message,omitempty"`
 }
 
+// ProfileRepositoryInput instructs an execution Node to run read-only profiling and optional git fetch.
+type ProfileRepositoryInput struct {
+	MountMode      domain.RepoMountMode
+	VCSType        string
+	RemoteURL      string
+	LocalPath      string
+	DefaultBranch  string
+	TenantID       string
+	SpaceSlug      string
+	RepoSlug       string
+	FetchRemote    bool
+	KnownRevision  string
+	TimeoutSeconds int
+}
+
 // NodeCommander is the narrow transport port Engine uses to send synchronous control commands to a Node.
 type NodeCommander interface {
 	CancelRun(ctx context.Context, nodeID, runID, subtaskID string) error
@@ -130,6 +145,7 @@ type NodeCommander interface {
 	RebaseWorktree(ctx context.Context, nodeID, matterID, worktreeDir, targetRef string, abortOnConflict bool) (RebaseOutcome, error)
 	MergeWorktree(ctx context.Context, nodeID, matterID, repoDir, worktreeDir, targetRef, expectedHeadSHA string, push bool) (MergeBranchOutcome, error)
 	VerifyRepoAccess(ctx context.Context, nodeID string, req VerifyRepoAccessInput) (VerifyRepoAccessOutcome, error)
+	ProfileRepository(ctx context.Context, nodeID string, req ProfileRepositoryInput) (domain.SourceProfileSnapshot, error)
 	CleanupWorkspace(ctx context.Context, nodeID string, req CleanupWorkspaceInput) (CleanupWorkspaceOutcome, error)
 }
 
@@ -175,6 +191,15 @@ type Service struct {
 
 	secretMu        sync.Mutex // guards approvedSecrets
 	approvedSecrets map[string][]SecretRef
+
+	repoProfileMu       sync.Mutex // guards repoProfileInFlight, repoProfileFailures
+	repoProfileInFlight map[string]struct{}
+	repoProfileFailures map[string]repoProfileBackoffState
+}
+
+type repoProfileBackoffState struct {
+	consecutiveFailures int
+	nextRetryAt         time.Time
 }
 
 // NewService constructs a core Engine service.
@@ -184,12 +209,14 @@ func NewService(store domain.Store, metrics *obs.Metrics) *Service {
 	}
 	bgCtx, bgCancel := context.WithCancel(context.Background())
 	return &Service{
-		store:           store,
-		metrics:         metrics,
-		now:             func() time.Time { return time.Now().UTC() },
-		bgCtx:           bgCtx,
-		bgCancel:        bgCancel,
-		approvedSecrets: make(map[string][]SecretRef),
+		store:               store,
+		metrics:             metrics,
+		now:                 func() time.Time { return time.Now().UTC() },
+		bgCtx:               bgCtx,
+		bgCancel:            bgCancel,
+		approvedSecrets:     make(map[string][]SecretRef),
+		repoProfileInFlight: make(map[string]struct{}),
+		repoProfileFailures: make(map[string]repoProfileBackoffState),
 		budgetLimits: BudgetLimits{
 			MaxRunCostUSD:    defaultMaxRunCostUSD,
 			MaxMatterCostUSD: defaultMaxMatterCostUSD,

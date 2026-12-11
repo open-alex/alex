@@ -272,7 +272,7 @@ func (a *Agent) connectAndServe(ctx context.Context) (bool, error) {
 				CpuCores:           int32(spec.CPUCores),
 				NodeVersion:        spec.Version,
 				NodeCommit:         spec.Commit,
-				Capabilities:       []string{domain.NodeCapFSBrowse, domain.NodeCapRepoVerify, domain.NodeCapDirMount, domain.NodeCapInputAttachments},
+				Capabilities:       []string{domain.NodeCapFSBrowse, domain.NodeCapRepoVerify, domain.NodeCapDirMount, domain.NodeCapInputAttachments, domain.NodeCapRepoProfile},
 				HarnessQuotaPools:  a.cfg.HarnessQuotaPools,
 				CachedRepoKeys:     a.cachedRepoKeys(),
 			},
@@ -445,6 +445,10 @@ func (a *Agent) readLoop(sessCtx, nodeCtx context.Context, conn *websocket.Conn)
 			cmd := p.VerifyRepoAccess
 			tp := env.Traceparent
 			go a.handleVerifyRepoAccess(frameCtx, tp, cmd)
+		case *nodepb.Envelope_ProfileRepository:
+			cmd := p.ProfileRepository
+			tp := env.Traceparent
+			go a.handleProfileRepository(frameCtx, tp, cmd)
 		case *nodepb.Envelope_CleanupWorkspace:
 			cmd := p.CleanupWorkspace
 			tp := env.Traceparent
@@ -912,6 +916,35 @@ func (a *Agent) handleVerifyRepoAccess(ctx context.Context, traceparent string, 
 		LocalPath:        cmd.LocalPath,
 		AccessMode:       domain.RepoAccessMode(cmd.AccessMode),
 		Timeout:          time.Duration(cmd.TimeoutSeconds) * time.Second,
+	})
+	raw, err := json.Marshal(res)
+	if err != nil {
+		a.sendCommandAck(traceparent, cmd.CommandId, "", false, "marshal_error:"+err.Error(), nil)
+		return
+	}
+	a.sendCommandAck(traceparent, cmd.CommandId, "", res.OK, res.Message, raw)
+}
+
+func (a *Agent) handleProfileRepository(ctx context.Context, traceparent string, cmd *nodepb.ProfileRepositoryCommand) {
+	if cmd == nil {
+		return
+	}
+	if a.repoMgr == nil {
+		a.sendCommandAck(traceparent, cmd.CommandId, "", false, "repo_manager_unavailable", nil)
+		return
+	}
+	res := a.repoMgr.ProfileRepository(ctx, ProfileRepositoryRequest{
+		MountMode:     domain.RepoMountMode(cmd.MountMode),
+		VCSType:       cmd.VcsType,
+		RemoteURL:     cmd.RemoteUrl,
+		LocalPath:     cmd.LocalPath,
+		DefaultBranch: cmd.DefaultBranch,
+		TenantID:      cmd.TenantId,
+		SpaceSlug:     cmd.SpaceSlug,
+		RepoSlug:      cmd.RepoSlug,
+		FetchRemote:   cmd.FetchRemote,
+		KnownRevision: cmd.KnownRevision,
+		Timeout:       time.Duration(cmd.TimeoutSeconds) * time.Second,
 	})
 	raw, err := json.Marshal(res)
 	if err != nil {

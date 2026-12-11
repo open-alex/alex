@@ -1778,6 +1778,59 @@ func (h *NodeHub) VerifyRepoAccess(ctx context.Context, nodeID string, req engin
 	}, nil
 }
 
+// ProfileRepository dispatches a read-only source profiling (and optional non-interactive git fetch) command to nodeID.
+func (h *NodeHub) ProfileRepository(ctx context.Context, nodeID string, req engine.ProfileRepositoryInput) (domain.SourceProfileSnapshot, error) {
+	cmdID := domain.NewID()
+	timeoutSec := req.TimeoutSeconds
+	if timeoutSec <= 0 {
+		timeoutSec = 30
+	}
+	if timeoutSec > 90 {
+		timeoutSec = 90
+	}
+	env := &nodepb.Envelope{
+		ProtocolVersion: protocolVersion,
+		RequestId:       cmdID,
+		Traceparent:     obs.InjectTraceparent(ctx),
+		SentAtUnixNs:    time.Now().UTC().UnixNano(),
+		Payload: &nodepb.Envelope_ProfileRepository{
+			ProfileRepository: &nodepb.ProfileRepositoryCommand{
+				CommandId:      cmdID,
+				MountMode:      string(req.MountMode),
+				VcsType:        req.VCSType,
+				RemoteUrl:      req.RemoteURL,
+				LocalPath:      req.LocalPath,
+				DefaultBranch:  req.DefaultBranch,
+				TenantId:       req.TenantID,
+				SpaceSlug:      req.SpaceSlug,
+				RepoSlug:       req.RepoSlug,
+				FetchRemote:    req.FetchRemote,
+				KnownRevision:  req.KnownRevision,
+				TimeoutSeconds: int32(timeoutSec),
+			},
+		},
+	}
+	wait := time.Duration(timeoutSec+5) * time.Second
+	ack, err := h.sendCommandAndWaitRawAck(ctx, nodeID, cmdID, env, wait)
+	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return domain.SourceProfileSnapshot{}, fmt.Errorf("node %s timed out responding to profile_repository (network slow or node binary lacks repo_profile capability)", nodeID)
+		}
+		return domain.SourceProfileSnapshot{}, err
+	}
+	if len(ack.ResultJson) > 0 {
+		var out domain.SourceProfileSnapshot
+		if uErr := json.Unmarshal(ack.ResultJson, &out); uErr != nil {
+			return domain.SourceProfileSnapshot{}, fmt.Errorf("node_hub.profile_repository.unmarshal: %w", uErr)
+		}
+		return out, nil
+	}
+	return domain.SourceProfileSnapshot{
+		OK:      ack.Accepted,
+		Message: ack.RejectReason,
+	}, nil
+}
+
 // HasCapability reports whether nodeID is currently connected and advertised capName in NodeHello.
 func (h *NodeHub) HasCapability(nodeID, capName string) (connected, supported bool) {
 	h.mu.RLock()

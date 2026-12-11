@@ -1764,6 +1764,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/repositories/{id}/refresh-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["refreshRepositoryProfile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/repositories/{id}/bindings/{node_id}": {
         parameters: {
             query?: never;
@@ -3399,8 +3415,41 @@ export interface components {
             remote_url: string;
             normalized_remote: string;
             default_branch: string;
+            profile_path?: string;
+            profile_tags?: string[];
+            profile_summary?: string;
+            profile_revision?: string;
+            profile_node_id?: string;
+            auto_fetch_enabled?: boolean;
+            /** Format: date-time */
+            last_fetched_at?: string;
+            /** Format: date-time */
+            last_profiled_at?: string;
+            last_profile_error?: string;
             /** Format: date-time */
             created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        RefreshRepositoryProfileRequest: {
+            force?: boolean;
+            fetch_remote?: boolean;
+        };
+        RefreshRepositoryProfileResponse: {
+            repository_id: string;
+            slug: string;
+            node_id?: string;
+            profile_path?: string;
+            revision?: string;
+            tags?: string[];
+            summary?: string;
+            skipped?: boolean;
+            skip_reason?: string;
+            unchanged?: boolean;
+            fetched?: boolean;
+            used_llm?: boolean;
+            relations: number;
+            error?: string;
             /** Format: date-time */
             updated_at: string;
         };
@@ -6925,6 +6974,32 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RepoNodeBindingDTO"];
+                };
+            };
+        };
+    };
+    refreshRepositoryProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RefreshRepositoryProfileRequest"];
+            };
+        };
+        responses: {
+            /** @description Refreshed repository or directory Brain profile metadata */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefreshRepositoryProfileResponse"];
                 };
             };
         };

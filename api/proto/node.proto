@@ -35,6 +35,7 @@ message Envelope {
     CleanupWorkspaceCommand cleanup_workspace = 30;
     ListNodeDirCommand list_node_dir = 31;
     UpdateNodeConfigCommand update_node_config = 32;
+    ProfileRepositoryCommand profile_repository = 33;
   }
 }
 
@@ -297,4 +298,19 @@ message MergeWorktreeCommand {
 
 message UpdateNodeConfigCommand {
   int32 capacity_slots = 1;
+}
+
+message ProfileRepositoryCommand {
+  string command_id = 1;
+  string mount_mode = 2;      // managed | attached
+  string vcs_type = 3;        // git | directory
+  string remote_url = 4;
+  string local_path = 5;
+  string default_branch = 6;
+  string tenant_id = 7;
+  string space_slug = 8;
+  string repo_slug = 9;
+  bool fetch_remote = 10;     // run non-interactive git fetch --prune before profiling
+  string known_revision = 11; // optional last seen SHA/hash to skip heavy scanning when unchanged
+  int32 timeout_seconds = 12;
 }

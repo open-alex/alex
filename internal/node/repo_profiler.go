@@ -1,0 +1,951 @@
+package node
+
+import (
+	"bufio"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/driver"
+	"github.com/open-alex/alex/internal/store/fsroot"
+)
+
+const (
+	defaultProfileTimeout    = 30 * time.Second
+	minProfileTimeout        = 5 * time.Second
+	maxProfileTimeout        = 90 * time.Second
+	maxProfileTreeFiles      = 4000
+	maxProfileTopEntries     = 40
+	maxProfileDocFiles       = 4
+	maxProfileDocBytes       = 16 * 1024
+	maxProfileDocRunes       = 1800
+	maxProfileManifestBytes  = 64 * 1024
+	maxProfileProtoFiles     = 12
+	maxProfileDeps           = 120
+	maxProfileRecentCommits  = 8
+	maxProfileDirWalkDepth   = 4
+	maxProfileHeadingsPerDoc = 12
+)
+
+var (
+	reProtoImport  = regexp.MustCompile(`^\s*import\s+(?:public\s+)?["']([^"']+)["']\s*;`)
+	reProtoPackage = regexp.MustCompile(`^\s*package\s+([a-zA-Z0-9_.]+)\s*;`)
+	reDockerFrom   = regexp.MustCompile(`(?i)^\s*FROM\s+(?:--platform=\S+\s+)?([^\s]+)`)
+	reComposeImage = regexp.MustCompile(`^\s*image\s*:\s*["']?([^"'\s#]+)["']?`)
+	rePyDepName    = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9._-]*)`)
+	rePomArtifact  = regexp.MustCompile(`<artifactId>\s*([^<\s]+)\s*</artifactId>`)
+	rePomGroup     = regexp.MustCompile(`<groupId>\s*([^<\s]+)\s*</groupId>`)
+)
+
+// ProfileRepositoryRequest mirrors nodepb.ProfileRepositoryCommand.
+type ProfileRepositoryRequest struct {
+	MountMode     domain.RepoMountMode
+	VCSType       string
+	RemoteURL     string
+	LocalPath     string
+	DefaultBranch string
+	TenantID      string
+	SpaceSlug     string
+	RepoSlug      string
+	FetchRemote   bool
+	KnownRevision string
+	Timeout       time.Duration
+}
+
+// ProfileRepository runs a strictly read-only, non-interactive source snapshot (optional git fetch --prune
+// plus zero-checkout Git tree/manifest/doc sampling, or bounded directory walk for plain directories).
+func (m *RepoManager) ProfileRepository(ctx context.Context, req ProfileRepositoryRequest) domain.SourceProfileSnapshot {
+	timeout := clampProfileTimeout(req.Timeout)
+	pctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	if err := domain.ValidateRepoMountMode(req.MountMode); err != nil {
+		return profileErrSnapshot(req.VCSType, "invalid_mount_mode", err.Error())
+	}
+	vcsType := strings.TrimSpace(req.VCSType)
+	if vcsType == "" {
+		vcsType = string(domain.RepoVCSGit)
+	}
+	if err := domain.ValidateRepoVCSType(vcsType); err != nil {
+		return profileErrSnapshot(vcsType, "invalid_vcs_type", err.Error())
+	}
+	if vcsType == string(domain.RepoVCSDirectory) {
+		return m.profilePlainDirectory(pctx, req)
+	}
+	if req.MountMode == domain.RepoMountManaged {
+		return m.profileManagedGitRepo(pctx, req)
+	}
+	return m.profileAttachedGitRepo(pctx, req)
+}
+
+func clampProfileTimeout(d time.Duration) time.Duration {
+	if d <= 0 {
+		return defaultProfileTimeout
+	}
+	if d < minProfileTimeout {
+		return minProfileTimeout
+	}
+	if d > maxProfileTimeout {
+		return maxProfileTimeout
+	}
+	return d
+}
+
+func profileErrSnapshot(vcsType, code, msg string) domain.SourceProfileSnapshot {
+	return domain.SourceProfileSnapshot{
+		OK:        false,
+		VCSType:   vcsType,
+		ErrorCode: code,
+		Message:   strings.TrimSpace(msg),
+	}
+}
+
+func (m *RepoManager) resolveSafeAttachedPath(rawPath string) (string, string, string) {
+	cleanPath := strings.TrimSpace(rawPath)
+	if cleanPath == "" {
+		return "", "missing_local_path", "local_path is required"
+	}
+	if cleanPath == "~" || strings.HasPrefix(cleanPath, "~/") {
+		if home, hErr := os.UserHomeDir(); hErr == nil && home != "" {
+			cleanPath = filepath.Join(home, strings.TrimPrefix(cleanPath, "~"))
+		}
+	}
+	cleanPath = filepath.Clean(cleanPath)
+	if driver.IsSensitiveHostPath(cleanPath, m.alexHome) {
+		return "", "sensitive_path_denied", "attached local_path references a protected host or Alex directory"
+	}
+	resolvedPath, rErr := filepath.EvalSymlinks(cleanPath)
+	if rErr != nil {
+		if errors.Is(rErr, os.ErrPermission) {
+			return "", "permission_denied", "permission denied accessing local_path"
+		}
+		return "", "path_not_found", "local_path does not exist or is not accessible"
+	}
+	resolvedPath = filepath.Clean(resolvedPath)
+	if driver.IsSensitiveHostPath(resolvedPath, m.alexHome) {
+		return "", "sensitive_path_denied", "attached local_path resolves inside a protected host or Alex directory"
+	}
+	info, err := os.Stat(resolvedPath)
+	if err != nil || !info.IsDir() {
+		return "", "path_not_found", "local_path does not exist or is not a directory"
+	}
+	return resolvedPath, "", ""
+}
+
+func (m *RepoManager) profileManagedGitRepo(ctx context.Context, req ProfileRepositoryRequest) domain.SourceProfileSnapshot {
+	tenantID := strings.TrimSpace(req.TenantID)
+	if tenantID == "" {
+		tenantID = domain.DefaultTenantID
+	}
+	if err := fsroot.ValidateSegment(tenantID); err != nil {
+		return profileErrSnapshot(string(domain.RepoVCSGit), "invalid_tenant", err.Error())
+	}
+	if err := domain.ValidateSpaceSlug(req.SpaceSlug); err != nil {
+		return profileErrSnapshot(string(domain.RepoVCSGit), "invalid_space", err.Error())
+	}
+	if err := domain.ValidateEntitySlug(req.RepoSlug, "repo_slug"); err != nil {
+		return profileErrSnapshot(string(domain.RepoVCSGit), "invalid_repo_slug", err.Error())
+	}
+
+	mirrorPath := filepath.Join(m.reposDir, tenantID, req.SpaceSlug, req.RepoSlug+".git")
+	fetched := false
+	fetchErrMsg := ""
+
+	_, statErr := os.Stat(filepath.Join(mirrorPath, "HEAD"))
+	mirrorExists := statErr == nil
+	if req.FetchRemote || !mirrorExists {
+		if strings.TrimSpace(req.RemoteURL) == "" {
+			return profileErrSnapshot(string(domain.RepoVCSGit), "missing_remote_url", "managed repository requires remote_url")
+		}
+		ensured, err := m.EnsureBareMirror(ctx, tenantID, req.SpaceSlug, req.RepoSlug, req.RemoteURL)
+		if err != nil {
+			if !mirrorExists {
+				return profileErrSnapshot(string(domain.RepoVCSGit), "mirror_fetch_failed", err.Error())
+			}
+			fetchErrMsg = SanitizeGitStderr(err.Error())
+		} else {
+			mirrorPath = ensured
+			fetched = true
+		}
+	}
+
+	lockFile, err := fsroot.AcquireBlockingFlock(mirrorPath + ".lock")
+	if err != nil {
+		return profileErrSnapshot(string(domain.RepoVCSGit), "mirror_lock_failed", err.Error())
+	}
+	defer func() { _ = fsroot.ReleaseFlock(lockFile) }() //nolint:errcheck // best-effort flock release on return
+
+	snap := sampleGitBareOrDir(ctx, mirrorPath, true, req.DefaultBranch, req.KnownRevision)
+	snap.Fetched = fetched
+	snap.FetchError = fetchErrMsg
+	return snap
+}
+
+func (m *RepoManager) profileAttachedGitRepo(ctx context.Context, req ProfileRepositoryRequest) domain.SourceProfileSnapshot {
+	resolvedPath, errCode, errMsg := m.resolveSafeAttachedPath(req.LocalPath)
+	if errCode != "" {
+		return profileErrSnapshot(string(domain.RepoVCSGit), errCode, errMsg)
+	}
+	if _, stderr, err := runGitNonInteractive(ctx, "", "-C", resolvedPath, "rev-parse", "--git-dir"); err != nil {
+		return profileErrSnapshot(string(domain.RepoVCSGit), "not_a_git_repo", SanitizeGitStderr(stderr))
+	}
+
+	fetched := false
+	fetchErrMsg := ""
+	if req.FetchRemote {
+		if originOut, _, oErr := runGitNonInteractive(ctx, "", "-C", resolvedPath, "remote", "get-url", "origin"); oErr == nil && strings.TrimSpace(originOut) != "" {
+			// Strictly read-only refs update; NEVER pull, checkout, merge, or touch the user's working tree.
+			if _, stderr, fErr := runGitNonInteractive(ctx, "", "-C", resolvedPath, "fetch", "--prune", "origin"); fErr != nil {
+				fetchErrMsg = SanitizeGitStderr(stderr)
+				if fetchErrMsg == "" {
+					fetchErrMsg = SanitizeGitStderr(fErr.Error())
+				}
+			} else {
+				fetched = true
+			}
+		}
+	}
+
+	snap := sampleGitBareOrDir(ctx, resolvedPath, false, req.DefaultBranch, req.KnownRevision)
+	snap.Fetched = fetched
+	snap.FetchError = fetchErrMsg
+	return snap
+}
+
+func sampleGitBareOrDir(ctx context.Context, target string, isBare bool, defaultBranch, knownRevision string) domain.SourceProfileSnapshot {
+	gitArgsPrefix := []string{"-C", target}
+	if isBare {
+		gitArgsPrefix = []string{"--git-dir=" + target}
+	}
+	runGit := func(args ...string) (string, string, error) {
+		full := make([]string, 0, len(gitArgsPrefix)+len(args))
+		full = append(full, gitArgsPrefix...)
+		full = append(full, args...)
+		return runGitNonInteractive(ctx, "", full...)
+	}
+
+	ref, resolvedBranch := resolveProfileGitRef(runGit, defaultBranch, isBare)
+	if ref == "" {
+		return profileErrSnapshot(string(domain.RepoVCSGit), "empty_repo", "repository has no readable commits or refs")
+	}
+
+	shaOut, stderr, err := runGit("rev-parse", ref)
+	if err != nil {
+		return profileErrSnapshot(string(domain.RepoVCSGit), "rev_parse_failed", SanitizeGitStderr(stderr))
+	}
+	headSHA := strings.TrimSpace(shaOut)
+	if knownRevision != "" && strings.EqualFold(knownRevision, headSHA) {
+		return domain.SourceProfileSnapshot{
+			OK:            true,
+			VCSType:       string(domain.RepoVCSGit),
+			RevisionKey:   headSHA,
+			DefaultBranch: resolvedBranch,
+			Unchanged:     true,
+		}
+	}
+
+	treeOut, stderr, err := runGit("ls-tree", "-r", "--name-only", ref)
+	if err != nil {
+		return profileErrSnapshot(string(domain.RepoVCSGit), "ls_tree_failed", SanitizeGitStderr(stderr))
+	}
+
+	allFiles := parseLineList(treeOut, maxProfileTreeFiles)
+	readFile := func(relPath string, maxBytes int) ([]byte, error) {
+		out, _, sErr := runGit("show", ref+":"+relPath)
+		if sErr != nil {
+			return nil, sErr
+		}
+		if len(out) > maxBytes {
+			out = out[:maxBytes]
+		}
+		return []byte(out), nil
+	}
+
+	snap := buildProfileSnapshotFromFiles(string(domain.RepoVCSGit), headSHA, resolvedBranch, allFiles, readFile)
+	snap.RecentCommits = readGitRecentCommits(runGit, ref)
+	return snap
+}
+
+func resolveProfileGitRef(runGit func(args ...string) (string, string, error), defaultBranch string, isBare bool) (string, string) {
+	branch := strings.TrimSpace(defaultBranch)
+	if branch == "" {
+		if sym, _, err := runGit("symbolic-ref", "--short", "refs/remotes/origin/HEAD"); err == nil {
+			branch = strings.TrimPrefix(strings.TrimSpace(sym), "origin/")
+		}
+	}
+	if branch == "" {
+		if sym, _, err := runGit("symbolic-ref", "--short", "HEAD"); err == nil {
+			branch = strings.TrimSpace(sym)
+		}
+	}
+
+	candidates := make([]struct{ ref, br string }, 0, 6)
+	if branch != "" {
+		candidates = append(candidates,
+			struct{ ref, br string }{"refs/remotes/origin/" + branch, branch},
+			struct{ ref, br string }{"refs/heads/" + branch, branch},
+		)
+	}
+	if !isBare {
+		candidates = append(candidates, struct{ ref, br string }{"HEAD", branch})
+	}
+	candidates = append(candidates,
+		struct{ ref, br string }{"refs/remotes/origin/main", "main"},
+		struct{ ref, br string }{"refs/remotes/origin/master", "master"},
+		struct{ ref, br string }{"HEAD", branch},
+	)
+
+	for _, c := range candidates {
+		if _, _, err := runGit("rev-parse", "--verify", "--quiet", c.ref+"^{commit}"); err == nil {
+			resolved := c.br
+			if resolved == "" {
+				resolved = "main"
+			}
+			return c.ref, resolved
+		}
+	}
+	return "", ""
+}
+
+func readGitRecentCommits(runGit func(args ...string) (string, string, error), ref string) []domain.ProfileCommitSummary {
+	out, _, err := runGit("log", fmt.Sprintf("-n%d", maxProfileRecentCommits), "--format=%h\x1f%as\x1f%s", ref)
+	if err != nil {
+		return nil
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	commits := make([]domain.ProfileCommitSummary, 0, len(lines))
+	for _, line := range lines {
+		parts := strings.SplitN(line, "\x1f", 3)
+		if len(parts) < 3 {
+			continue
+		}
+		commits = append(commits, domain.ProfileCommitSummary{
+			ShortSHA: strings.TrimSpace(parts[0]),
+			Date:     strings.TrimSpace(parts[1]),
+			Subject:  truncateProfileRunes(strings.TrimSpace(parts[2]), 140),
+		})
+	}
+	return commits
+}
+
+func (m *RepoManager) profilePlainDirectory(ctx context.Context, req ProfileRepositoryRequest) domain.SourceProfileSnapshot {
+	resolvedPath, errCode, errMsg := m.resolveSafeAttachedPath(req.LocalPath)
+	if errCode != "" {
+		return profileErrSnapshot(string(domain.RepoVCSDirectory), errCode, errMsg)
+	}
+
+	root, err := os.OpenRoot(resolvedPath)
+	if err != nil {
+		return profileErrSnapshot(string(domain.RepoVCSDirectory), "open_root_failed", err.Error())
+	}
+	defer func() { _ = root.Close() }() //nolint:errcheck // best-effort read-only root close
+
+	type fileSig struct {
+		rel   string
+		size  int64
+		mtime int64
+	}
+	sigs := make([]fileSig, 0, 128)
+	allFiles := make([]string, 0, 128)
+
+	err = fs.WalkDir(root.FS(), ".", func(rel string, d fs.DirEntry, walkErr error) error {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if walkErr != nil {
+			return nil
+		}
+		if rel == "." {
+			return nil
+		}
+		cleanRel := filepath.ToSlash(rel)
+		depth := strings.Count(cleanRel, "/") + 1
+		if d.IsDir() {
+			if shouldSkipProfileDir(d.Name()) || depth > maxProfileDirWalkDepth {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if len(allFiles) >= maxProfileTreeFiles {
+			return nil
+		}
+		if d.Type()&os.ModeSymlink != 0 {
+			return nil
+		}
+		allFiles = append(allFiles, cleanRel)
+		if info, iErr := d.Info(); iErr == nil {
+			sigs = append(sigs, fileSig{rel: cleanRel, size: info.Size(), mtime: info.ModTime().Unix()})
+		}
+		return nil
+	})
+	if err != nil && !errors.Is(err, context.Canceled) {
+		return profileErrSnapshot(string(domain.RepoVCSDirectory), "dir_walk_failed", err.Error())
+	}
+
+	sort.Slice(sigs, func(i, j int) bool { return sigs[i].rel < sigs[j].rel })
+	hasher := sha256.New()
+	for _, s := range sigs {
+		if _, wErr := fmt.Fprintf(hasher, "%s|%d|%d\n", s.rel, s.size, s.mtime); wErr != nil {
+			return profileErrSnapshot(string(domain.RepoVCSDirectory), "hash_failed", wErr.Error())
+		}
+	}
+	revKey := "dir-" + hex.EncodeToString(hasher.Sum(nil))[:16]
+	if req.KnownRevision != "" && strings.EqualFold(req.KnownRevision, revKey) {
+		return domain.SourceProfileSnapshot{
+			OK:          true,
+			VCSType:     string(domain.RepoVCSDirectory),
+			RevisionKey: revKey,
+			Unchanged:   true,
+		}
+	}
+
+	readFile := func(relPath string, maxBytes int) ([]byte, error) {
+		f, oErr := root.Open(filepath.FromSlash(relPath))
+		if oErr != nil {
+			return nil, oErr
+		}
+		defer func() { _ = f.Close() }() //nolint:errcheck // best-effort read-only close
+		return io.ReadAll(io.LimitReader(f, int64(maxBytes)))
+	}
+
+	return buildProfileSnapshotFromFiles(string(domain.RepoVCSDirectory), revKey, "", allFiles, readFile)
+}
+
+func shouldSkipProfileDir(name string) bool {
+	switch strings.ToLower(name) {
+	case ".git", "node_modules", "vendor", ".venv", "venv", "dist", "build", "target", "__pycache__", ".next", ".turbo", ".cache", ".idea":
+		return true
+	default:
+		return strings.HasPrefix(name, ".") && name != ".github"
+	}
+}
+
+func parseLineList(raw string, limit int) []string {
+	lines := strings.Split(raw, "\n")
+	out := make([]string, 0, min(len(lines), limit))
+	for _, line := range lines {
+		clean := strings.TrimSpace(line)
+		if clean == "" {
+			continue
+		}
+		out = append(out, filepath.ToSlash(clean))
+		if len(out) >= limit {
+			break
+		}
+	}
+	return out
+}
+
+func buildProfileSnapshotFromFiles(
+	vcsType, revisionKey, defaultBranch string,
+	allFiles []string,
+	readFile func(relPath string, maxBytes int) ([]byte, error),
+) domain.SourceProfileSnapshot {
+	topSet := make(map[string]struct{})
+	languages := make(map[string]int)
+	manifests := make([]string, 0, 8)
+	docCandidates := make([]string, 0, 8)
+	protoFiles := make([]string, 0, maxProfileProtoFiles)
+
+	for _, rel := range allFiles {
+		first, rest, hasSlash := strings.Cut(rel, "/")
+		if hasSlash {
+			topSet[first+"/"] = struct{}{}
+		} else {
+			topSet[first] = struct{}{}
+		}
+		if lang := detectFileLanguage(rel); lang != "" {
+			languages[lang]++
+		}
+		if isManifestFile(rel) {
+			manifests = append(manifests, rel)
+		}
+		if isKeyDocFile(rel, rest) {
+			docCandidates = append(docCandidates, rel)
+		}
+		if strings.HasSuffix(strings.ToLower(rel), ".proto") && len(protoFiles) < maxProfileProtoFiles {
+			protoFiles = append(protoFiles, rel)
+		}
+	}
+
+	topEntries := make([]string, 0, len(topSet))
+	for k := range topSet {
+		topEntries = append(topEntries, k)
+	}
+	slices.Sort(topEntries)
+	if len(topEntries) > maxProfileTopEntries {
+		topEntries = topEntries[:maxProfileTopEntries]
+	}
+
+	slices.Sort(manifests)
+	sortKeyDocs(docCandidates)
+	if len(docCandidates) > maxProfileDocFiles {
+		docCandidates = docCandidates[:maxProfileDocFiles]
+	}
+
+	excerpts := make([]domain.ProfileDocExcerpt, 0, len(docCandidates))
+	for _, docPath := range docCandidates {
+		data, err := readFile(docPath, maxProfileDocBytes)
+		if err != nil || len(data) == 0 {
+			continue
+		}
+		text := strings.TrimSpace(string(data))
+		if text == "" {
+			continue
+		}
+		excerpts = append(excerpts, domain.ProfileDocExcerpt{
+			Path:     docPath,
+			Headings: extractMarkdownHeadings(text, maxProfileHeadingsPerDoc),
+			Excerpt:  truncateProfileRunes(text, maxProfileDocRunes),
+		})
+	}
+
+	moduleSet := make(map[string]struct{})
+	deps := make([]domain.ProfileManifestDep, 0, 32)
+	depSeen := make(map[string]struct{})
+	addDep := func(d domain.ProfileManifestDep) {
+		if len(deps) >= maxProfileDeps || strings.TrimSpace(d.Target) == "" {
+			return
+		}
+		key := d.Kind + "|" + strings.ToLower(strings.TrimSpace(d.Target))
+		if _, dup := depSeen[key]; dup {
+			return
+		}
+		depSeen[key] = struct{}{}
+		deps = append(deps, d)
+	}
+
+	for _, mf := range manifests {
+		data, err := readFile(mf, maxProfileManifestBytes)
+		if err != nil || len(data) == 0 {
+			continue
+		}
+		mods, parsed := parseManifestFile(mf, data)
+		for _, mod := range mods {
+			if clean := strings.TrimSpace(mod); clean != "" {
+				moduleSet[clean] = struct{}{}
+			}
+		}
+		for _, dep := range parsed {
+			addDep(dep)
+		}
+	}
+	for _, pf := range protoFiles {
+		data, err := readFile(pf, maxProfileManifestBytes)
+		if err != nil || len(data) == 0 {
+			continue
+		}
+		mods, parsed := parseProtoFile(pf, data)
+		for _, mod := range mods {
+			if clean := strings.TrimSpace(mod); clean != "" {
+				moduleSet[clean] = struct{}{}
+			}
+		}
+		for _, dep := range parsed {
+			addDep(dep)
+		}
+	}
+
+	moduleNames := make([]string, 0, len(moduleSet))
+	for m := range moduleSet {
+		moduleNames = append(moduleNames, m)
+	}
+	slices.Sort(moduleNames)
+
+	return domain.SourceProfileSnapshot{
+		OK:            true,
+		VCSType:       vcsType,
+		RevisionKey:   revisionKey,
+		DefaultBranch: defaultBranch,
+		TotalFiles:    len(allFiles),
+		TopEntries:    topEntries,
+		Languages:     languages,
+		Manifests:     manifests,
+		ModuleNames:   moduleNames,
+		RawDeps:       deps,
+		DocExcerpts:   excerpts,
+	}
+}
+
+func detectFileLanguage(relPath string) string {
+	base := strings.ToLower(path.Base(relPath))
+	if base == "dockerfile" || strings.HasPrefix(base, "dockerfile.") {
+		return "docker"
+	}
+	switch strings.ToLower(path.Ext(base)) {
+	case ".go":
+		return "go"
+	case ".ts", ".tsx":
+		return "typescript"
+	case ".js", ".jsx", ".mjs", ".cjs":
+		return "javascript"
+	case ".py":
+		return "python"
+	case ".rs":
+		return "rust"
+	case ".java":
+		return "java"
+	case ".kt", ".kts":
+		return "kotlin"
+	case ".swift":
+		return "swift"
+	case ".c", ".cc", ".cpp", ".h", ".hpp":
+		return "c_cpp"
+	case ".proto":
+		return "protobuf"
+	case ".sql":
+		return "sql"
+	case ".sh", ".bash", ".zsh":
+		return "shell"
+	case ".yaml", ".yml":
+		return "yaml"
+	case ".md", ".mdx":
+		return "markdown"
+	default:
+		return ""
+	}
+}
+
+func isManifestFile(relPath string) bool {
+	if strings.Count(relPath, "/") > 2 {
+		return false
+	}
+	base := strings.ToLower(path.Base(relPath))
+	switch base {
+	case "go.mod", "package.json", "cargo.toml", "pyproject.toml", "pom.xml",
+		"dockerfile", "docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml":
+		return true
+	default:
+		return strings.HasPrefix(base, "dockerfile.")
+	}
+}
+
+func isKeyDocFile(relPath, _ string) bool {
+	if strings.Count(relPath, "/") > 1 {
+		return false
+	}
+	base := strings.ToLower(path.Base(relPath))
+	switch base {
+	case "readme.md", "agents.md", "claude.md", "architecture.md", "design.md":
+		return true
+	default:
+		return strings.Count(relPath, "/") == 0 && strings.HasSuffix(base, ".md")
+	}
+}
+
+func sortKeyDocs(docs []string) {
+	priority := func(p string) int {
+		lower := strings.ToLower(p)
+		switch lower {
+		case "readme.md":
+			return 0
+		case "agents.md":
+			return 1
+		case "architecture.md":
+			return 2
+		case "claude.md":
+			return 3
+		default:
+			if !strings.Contains(lower, "/") {
+				return 4
+			}
+			return 5
+		}
+	}
+	sort.Slice(docs, func(i, j int) bool {
+		pi, pj := priority(docs[i]), priority(docs[j])
+		if pi != pj {
+			return pi < pj
+		}
+		return docs[i] < docs[j]
+	})
+}
+
+func extractMarkdownHeadings(text string, limit int) []string {
+	out := make([]string, 0, min(8, limit))
+	scanner := bufio.NewScanner(strings.NewReader(text))
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if !strings.HasPrefix(line, "#") {
+			continue
+		}
+		heading := strings.TrimSpace(strings.TrimLeft(line, "#"))
+		if heading != "" {
+			out = append(out, truncateProfileRunes(heading, 100))
+			if len(out) >= limit {
+				break
+			}
+		}
+	}
+	return out
+}
+
+func parseManifestFile(relPath string, data []byte) ([]string, []domain.ProfileManifestDep) {
+	base := strings.ToLower(path.Base(relPath))
+	switch {
+	case base == "go.mod":
+		return parseGoMod(relPath, data)
+	case base == "package.json":
+		return parsePackageJSON(relPath, data)
+	case base == "cargo.toml":
+		return parseCargoToml(relPath, data)
+	case base == "pyproject.toml":
+		return parsePyprojectToml(relPath, data)
+	case base == "pom.xml":
+		return parsePomXML(relPath, data)
+	case base == "dockerfile" || strings.HasPrefix(base, "dockerfile."):
+		return nil, parseDockerfile(relPath, data)
+	case strings.Contains(base, "compose") && (strings.HasSuffix(base, ".yml") || strings.HasSuffix(base, ".yaml")):
+		return nil, parseComposeYAML(relPath, data)
+	default:
+		return nil, nil
+	}
+}
+
+func parseGoMod(relPath string, data []byte) ([]string, []domain.ProfileManifestDep) {
+	var mods []string
+	var deps []domain.ProfileManifestDep
+	inRequire := false
+	scanner := bufio.NewScanner(strings.NewReader(string(data)))
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if idx := strings.Index(line, "//"); idx >= 0 {
+			line = strings.TrimSpace(line[:idx])
+		}
+		if line == "" {
+			continue
+		}
+		if strings.HasPrefix(line, "module ") {
+			mod := strings.Trim(strings.TrimSpace(strings.TrimPrefix(line, "module ")), `"`)
+			if mod != "" {
+				mods = append(mods, mod)
+			}
+			continue
+		}
+		if strings.HasPrefix(line, "require (") || line == "require(" {
+			inRequire = true
+			continue
+		}
+		if inRequire {
+			if line == ")" {
+				inRequire = false
+				continue
+			}
+			fields := strings.Fields(line)
+			if len(fields) >= 1 {
+				deps = append(deps, domain.ProfileManifestDep{Kind: "go_mod", Target: fields[0], Evidence: relPath})
+			}
+			continue
+		}
+		if strings.HasPrefix(line, "require ") {
+			fields := strings.Fields(strings.TrimPrefix(line, "require "))
+			if len(fields) >= 1 {
+				deps = append(deps, domain.ProfileManifestDep{Kind: "go_mod", Target: fields[0], Evidence: relPath})
+			}
+		}
+	}
+	return mods, deps
+}
+
+func parsePackageJSON(relPath string, data []byte) ([]string, []domain.ProfileManifestDep) {
+	var pkg struct {
+		Name             string            `json:"name"`
+		Dependencies     map[string]string `json:"dependencies"`
+		DevDependencies  map[string]string `json:"devDependencies"`
+		PeerDependencies map[string]string `json:"peerDependencies"`
+	}
+	if err := json.Unmarshal(data, &pkg); err != nil {
+		return nil, nil
+	}
+	var mods []string
+	if strings.TrimSpace(pkg.Name) != "" {
+		mods = append(mods, strings.TrimSpace(pkg.Name))
+	}
+	deps := make([]domain.ProfileManifestDep, 0, len(pkg.Dependencies)+len(pkg.DevDependencies))
+	for _, m := range []map[string]string{pkg.Dependencies, pkg.PeerDependencies, pkg.DevDependencies} {
+		keys := make([]string, 0, len(m))
+		for k := range m {
+			keys = append(keys, k)
+		}
+		slices.Sort(keys)
+		for _, k := range keys {
+			deps = append(deps, domain.ProfileManifestDep{Kind: "npm", Target: k, Evidence: relPath})
+		}
+	}
+	return mods, deps
+}
+
+func parseCargoToml(relPath string, data []byte) ([]string, []domain.ProfileManifestDep) {
+	var mods []string
+	var deps []domain.ProfileManifestDep
+	section := ""
+	scanner := bufio.NewScanner(strings.NewReader(string(data)))
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if idx := strings.Index(line, "#"); idx >= 0 {
+			line = strings.TrimSpace(line[:idx])
+		}
+		if line == "" {
+			continue
+		}
+		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
+			section = strings.ToLower(strings.TrimSpace(line[1 : len(line)-1]))
+			continue
+		}
+		k, v, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		key := strings.TrimSpace(k)
+		val := strings.Trim(strings.TrimSpace(v), `"'`)
+		if section == "package" && key == "name" && val != "" {
+			mods = append(mods, val)
+		} else if section == "dependencies" || section == "dev-dependencies" || section == "workspace.dependencies" {
+			if key != "" {
+				deps = append(deps, domain.ProfileManifestDep{Kind: "cargo", Target: key, Evidence: relPath})
+			}
+		}
+	}
+	return mods, deps
+}
+
+func parsePyprojectToml(relPath string, data []byte) ([]string, []domain.ProfileManifestDep) {
+	var mods []string
+	var deps []domain.ProfileManifestDep
+	section := ""
+	inDepsArray := false
+	scanner := bufio.NewScanner(strings.NewReader(string(data)))
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if idx := strings.Index(line, "#"); idx >= 0 {
+			line = strings.TrimSpace(line[:idx])
+		}
+		if line == "" {
+			continue
+		}
+		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
+			section = strings.ToLower(strings.TrimSpace(line[1 : len(line)-1]))
+			inDepsArray = false
+			continue
+		}
+		if section == "project" {
+			if strings.HasPrefix(line, "name") {
+				if _, v, ok := strings.Cut(line, "="); ok {
+					val := strings.Trim(strings.TrimSpace(v), `"'`)
+					if val != "" {
+						mods = append(mods, val)
+					}
+				}
+				continue
+			}
+			if strings.HasPrefix(line, "dependencies") && strings.Contains(line, "[") {
+				inDepsArray = true
+			}
+			if inDepsArray {
+				for _, part := range strings.Split(line, ",") {
+					clean := strings.Trim(strings.TrimSpace(part), `[]"' `)
+					if m := rePyDepName.FindStringSubmatch(clean); len(m) == 2 && m[1] != "dependencies" {
+						deps = append(deps, domain.ProfileManifestDep{Kind: "python", Target: m[1], Evidence: relPath})
+					}
+				}
+				if strings.Contains(line, "]") {
+					inDepsArray = false
+				}
+			}
+		}
+	}
+	return mods, deps
+}
+
+func parsePomXML(relPath string, data []byte) ([]string, []domain.ProfileManifestDep) {
+	text := string(data)
+	var mods []string
+	var deps []domain.ProfileManifestDep
+	if m := rePomArtifact.FindStringSubmatch(text); len(m) == 2 {
+		mods = append(mods, m[1])
+	}
+	chunks := strings.Split(text, "<dependency>")
+	for _, ch := range chunks[1:] {
+		endIdx := strings.Index(ch, "</dependency>")
+		if endIdx < 0 {
+			continue
+		}
+		block := ch[:endIdx]
+		g := rePomGroup.FindStringSubmatch(block)
+		a := rePomArtifact.FindStringSubmatch(block)
+		if len(g) == 2 && len(a) == 2 {
+			deps = append(deps, domain.ProfileManifestDep{Kind: "maven", Target: g[1] + ":" + a[1], Evidence: relPath})
+		} else if len(a) == 2 {
+			deps = append(deps, domain.ProfileManifestDep{Kind: "maven", Target: a[1], Evidence: relPath})
+		}
+	}
+	return mods, deps
+}
+
+func parseProtoFile(relPath string, data []byte) ([]string, []domain.ProfileManifestDep) {
+	var mods []string
+	var deps []domain.ProfileManifestDep
+	scanner := bufio.NewScanner(strings.NewReader(string(data)))
+	for scanner.Scan() {
+		line := scanner.Text()
+		if m := reProtoPackage.FindStringSubmatch(line); len(m) == 2 {
+			mods = append(mods, m[1])
+		}
+		if m := reProtoImport.FindStringSubmatch(line); len(m) == 2 {
+			if !strings.HasPrefix(m[1], "google/protobuf/") {
+				deps = append(deps, domain.ProfileManifestDep{Kind: "proto", Target: m[1], Evidence: relPath})
+			}
+		}
+	}
+	return mods, deps
+}
+
+func parseDockerfile(relPath string, data []byte) []domain.ProfileManifestDep {
+	var deps []domain.ProfileManifestDep
+	scanner := bufio.NewScanner(strings.NewReader(string(data)))
+	for scanner.Scan() {
+		if m := reDockerFrom.FindStringSubmatch(scanner.Text()); len(m) == 2 {
+			img := strings.TrimSpace(m[1])
+			if img != "" && !strings.EqualFold(img, "scratch") {
+				deps = append(deps, domain.ProfileManifestDep{Kind: "docker", Target: img, Evidence: relPath})
+			}
+		}
+	}
+	return deps
+}
+
+func parseComposeYAML(relPath string, data []byte) []domain.ProfileManifestDep {
+	var deps []domain.ProfileManifestDep
+	scanner := bufio.NewScanner(strings.NewReader(string(data)))
+	for scanner.Scan() {
+		if m := reComposeImage.FindStringSubmatch(scanner.Text()); len(m) == 2 {
+			deps = append(deps, domain.ProfileManifestDep{Kind: "docker", Target: strings.TrimSpace(m[1]), Evidence: relPath})
+		}
+	}
+	return deps
+}
+
+func truncateProfileRunes(s string, maxRunes int) string {
+	r := []rune(s)
+	if len(r) <= maxRunes {
+		return s
+	}
+	if maxRunes <= 3 {
+		return string(r[:maxRunes])
+	}
+	return string(r[:maxRunes-3]) + "..."
+}

@@ -2450,6 +2450,31 @@ type RecordPitfallRequest struct {
 	Tried         string  `json:"tried"`
 }
 
+// RefreshRepositoryProfileRequest defines model for RefreshRepositoryProfileRequest.
+type RefreshRepositoryProfileRequest struct {
+	FetchRemote *bool `json:"fetch_remote,omitempty"`
+	Force       *bool `json:"force,omitempty"`
+}
+
+// RefreshRepositoryProfileResponse defines model for RefreshRepositoryProfileResponse.
+type RefreshRepositoryProfileResponse struct {
+	Error        *string   `json:"error,omitempty"`
+	Fetched      *bool     `json:"fetched,omitempty"`
+	NodeId       *string   `json:"node_id,omitempty"`
+	ProfilePath  *string   `json:"profile_path,omitempty"`
+	Relations    int       `json:"relations"`
+	RepositoryId string    `json:"repository_id"`
+	Revision     *string   `json:"revision,omitempty"`
+	SkipReason   *string   `json:"skip_reason,omitempty"`
+	Skipped      *bool     `json:"skipped,omitempty"`
+	Slug         string    `json:"slug"`
+	Summary      *string   `json:"summary,omitempty"`
+	Tags         *[]string `json:"tags,omitempty"`
+	Unchanged    *bool     `json:"unchanged,omitempty"`
+	UpdatedAt    time.Time `json:"updated_at"`
+	UsedLlm      *bool     `json:"used_llm,omitempty"`
+}
+
 // RegisterExternalMCPRequest defines model for RegisterExternalMCPRequest.
 type RegisterExternalMCPRequest struct {
 	Args         *[]string `json:"args,omitempty"`
@@ -2503,28 +2528,46 @@ type RepoNodeBindingDTOVerifyStatus string
 
 // RepositoryCoreDTO defines model for RepositoryCoreDTO.
 type RepositoryCoreDTO struct {
-	CreatedAt        time.Time `json:"created_at"`
-	DefaultBranch    string    `json:"default_branch"`
-	Id               string    `json:"id"`
-	Name             string    `json:"name"`
-	NormalizedRemote string    `json:"normalized_remote"`
-	RemoteUrl        string    `json:"remote_url"`
-	Slug             string    `json:"slug"`
-	SpaceId          string    `json:"space_id"`
-	UpdatedAt        time.Time `json:"updated_at"`
-	VcsType          string    `json:"vcs_type"`
+	AutoFetchEnabled *bool      `json:"auto_fetch_enabled,omitempty"`
+	CreatedAt        time.Time  `json:"created_at"`
+	DefaultBranch    string     `json:"default_branch"`
+	Id               string     `json:"id"`
+	LastFetchedAt    *time.Time `json:"last_fetched_at,omitempty"`
+	LastProfileError *string    `json:"last_profile_error,omitempty"`
+	LastProfiledAt   *time.Time `json:"last_profiled_at,omitempty"`
+	Name             string     `json:"name"`
+	NormalizedRemote string     `json:"normalized_remote"`
+	ProfileNodeId    *string    `json:"profile_node_id,omitempty"`
+	ProfilePath      *string    `json:"profile_path,omitempty"`
+	ProfileRevision  *string    `json:"profile_revision,omitempty"`
+	ProfileSummary   *string    `json:"profile_summary,omitempty"`
+	ProfileTags      *[]string  `json:"profile_tags,omitempty"`
+	RemoteUrl        string     `json:"remote_url"`
+	Slug             string     `json:"slug"`
+	SpaceId          string     `json:"space_id"`
+	UpdatedAt        time.Time  `json:"updated_at"`
+	VcsType          string     `json:"vcs_type"`
 }
 
 // RepositoryDTO defines model for RepositoryDTO.
 type RepositoryDTO struct {
+	AutoFetchEnabled   *bool                     `json:"auto_fetch_enabled,omitempty"`
 	Bindings           []RepoNodeBindingDTO      `json:"bindings"`
 	CreatedAt          time.Time                 `json:"created_at"`
 	DefaultBranch      string                    `json:"default_branch"`
 	Id                 string                    `json:"id"`
+	LastFetchedAt      *time.Time                `json:"last_fetched_at,omitempty"`
+	LastProfileError   *string                   `json:"last_profile_error,omitempty"`
+	LastProfiledAt     *time.Time                `json:"last_profiled_at,omitempty"`
 	LinkedProjectCount int64                     `json:"linked_project_count"`
 	LinkedProjects     []LinkedProjectSummaryDTO `json:"linked_projects"`
 	Name               string                    `json:"name"`
 	NormalizedRemote   string                    `json:"normalized_remote"`
+	ProfileNodeId      *string                   `json:"profile_node_id,omitempty"`
+	ProfilePath        *string                   `json:"profile_path,omitempty"`
+	ProfileRevision    *string                   `json:"profile_revision,omitempty"`
+	ProfileSummary     *string                   `json:"profile_summary,omitempty"`
+	ProfileTags        *[]string                 `json:"profile_tags,omitempty"`
 	RemoteUrl          string                    `json:"remote_url"`
 	Slug               string                    `json:"slug"`
 	SpaceId            string                    `json:"space_id"`
@@ -3665,6 +3708,9 @@ type LinkProjectRepositoryJSONRequestBody = LinkProjectRepositoryRequest
 // BindRepositoryNodeJSONRequestBody defines body for BindRepositoryNode for application/json ContentType.
 type BindRepositoryNodeJSONRequestBody = RepoBindingRequest
 
+// RefreshRepositoryProfileJSONRequestBody defines body for RefreshRepositoryProfile for application/json ContentType.
+type RefreshRepositoryProfileJSONRequestBody = RefreshRepositoryProfileRequest
+
 // RollbackRunCheckpointJSONRequestBody defines body for RollbackRunCheckpoint for application/json ContentType.
 type RollbackRunCheckpointJSONRequestBody = RollbackRunRequest
 
@@ -4030,6 +4076,9 @@ type ServerInterface interface {
 
 	// (POST /api/v1/repositories/{id}/bindings/{node_id}/verify)
 	VerifyRepositoryNodeBinding(w http.ResponseWriter, r *http.Request, id string, nodeId string)
+
+	// (POST /api/v1/repositories/{id}/refresh-profile)
+	RefreshRepositoryProfile(w http.ResponseWriter, r *http.Request, id string)
 
 	// (POST /api/v1/runs/{id}/cancel)
 	CancelRun(w http.ResponseWriter, r *http.Request, id string)
@@ -6871,6 +6920,32 @@ func (siw *ServerInterfaceWrapper) VerifyRepositoryNodeBinding(w http.ResponseWr
 	handler.ServeHTTP(w, r)
 }
 
+// RefreshRepositoryProfile operation middleware
+func (siw *ServerInterfaceWrapper) RefreshRepositoryProfile(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RefreshRepositoryProfile(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // CancelRun operation middleware
 func (siw *ServerInterfaceWrapper) CancelRun(w http.ResponseWriter, r *http.Request) {
 
@@ -8261,6 +8336,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/repositories/{id}", wrapper.GetRepository)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/repositories/{id}/bindings", wrapper.BindRepositoryNode)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/repositories/{id}/bindings/{node_id}/verify", wrapper.VerifyRepositoryNodeBinding)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/repositories/{id}/refresh-profile", wrapper.RefreshRepositoryProfile)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/repositories/{id}/bindings/{node_id}", wrapper.UnbindRepositoryNode)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/matters/{id}/artifacts", wrapper.ListMatterArtifacts)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/artifacts", wrapper.CreateArtifact)

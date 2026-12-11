@@ -72,10 +72,12 @@ type ProjectRepo interface {
 // RepositoryRepo persists Space-scoped Repositories and their per-Node bindings / Git probe snapshots.
 type RepositoryRepo interface {
 	ListRepositoriesBySpace(ctx context.Context, scope AuthScope, spaceID string) ([]Repository, error)
+	ListAllRepositories(ctx context.Context, scope AuthScope) ([]Repository, error)
 	GetRepository(ctx context.Context, scope AuthScope, id string) (Repository, error)
 	FindRepositoryByNormalizedRemote(ctx context.Context, scope AuthScope, spaceID, normalizedRemote string) (Repository, bool, error)
 	CreateRepository(ctx context.Context, scope AuthScope, r Repository) error
 	UpdateRepository(ctx context.Context, scope AuthScope, r Repository) error
+	UpdateRepositoryProfile(ctx context.Context, scope AuthScope, id string, upd RepoProfileUpdate) error
 	DeleteRepository(ctx context.Context, scope AuthScope, id string) error
 	ListRepoNodeBindings(ctx context.Context, scope AuthScope, repositoryID string) ([]RepoNodeBinding, error)
 	ListSpaceRepoNodeBindings(ctx context.Context, scope AuthScope, spaceID string) (map[string][]RepoNodeBinding, error)

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -361,6 +362,42 @@ func renderBrainMarkdown(doc domain.BrainDoc) string {
 	sb.WriteString("space_id: " + sanitizeHeaderValue(doc.SpaceID) + "\n")
 	sb.WriteString("category: " + sanitizeHeaderValue(doc.Category) + "\n")
 	sb.WriteString("visibility: " + sanitizeHeaderValue(string(doc.Visibility)) + "\n")
+	if v := sanitizeHeaderValue(doc.EntityID); v != "" {
+		sb.WriteString("entity_id: " + v + "\n")
+	}
+	if v := sanitizeHeaderValue(doc.EntityType); v != "" {
+		sb.WriteString("entity_type: " + v + "\n")
+	}
+	if v := sanitizeHeaderValue(doc.Revision); v != "" {
+		sb.WriteString("revision: " + v + "\n")
+	}
+	if len(doc.Tags) > 0 {
+		sb.WriteString("tags: [" + strings.Join(sanitizeHeaderList(doc.Tags), ", ") + "]\n")
+	}
+	if len(doc.Aliases) > 0 {
+		sb.WriteString("aliases: [" + strings.Join(sanitizeHeaderList(doc.Aliases), ", ") + "]\n")
+	}
+	if len(doc.Relations) > 0 {
+		sb.WriteString("relations:\n")
+		for _, rel := range doc.Relations {
+			rt := sanitizeHeaderValue(rel.Type)
+			tg := sanitizeHeaderValue(rel.Target)
+			if rt == "" || tg == "" {
+				continue
+			}
+			sb.WriteString("  - type: " + rt + "\n")
+			sb.WriteString("    target: " + tg + "\n")
+			if src := sanitizeHeaderValue(rel.Source); src != "" {
+				sb.WriteString("    source: " + src + "\n")
+			}
+			if rel.Confidence > 0 {
+				sb.WriteString("    confidence: " + strconv.FormatFloat(rel.Confidence, 'f', 2, 64) + "\n")
+			}
+			if ev := sanitizeHeaderValue(rel.Evidence); ev != "" {
+				sb.WriteString("    evidence: " + ev + "\n")
+			}
+		}
+	}
 	sb.WriteString("updated_at: " + doc.UpdatedAt.UTC().Format(time.RFC3339) + "\n")
 	sb.WriteString("---\n\n")
 	sb.WriteString(strings.TrimLeft(doc.Body, "\n"))
@@ -368,6 +405,43 @@ func renderBrainMarkdown(doc domain.BrainDoc) string {
 		sb.WriteString("\n")
 	}
 	return sb.String()
+}
+
+func sanitizeHeaderList(items []string) []string {
+	out := make([]string, 0, len(items))
+	seen := make(map[string]struct{}, len(items))
+	for _, raw := range items {
+		v := strings.ReplaceAll(sanitizeHeaderValue(raw), ",", " ")
+		v = strings.Trim(v, "[]\"'")
+		if v == "" {
+			continue
+		}
+		key := strings.ToLower(v)
+		if _, dup := seen[key]; dup {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, v)
+	}
+	return out
+}
+
+func parseInlineYAMLList(raw string) []string {
+	trimmed := strings.TrimSpace(raw)
+	trimmed = strings.TrimPrefix(trimmed, "[")
+	trimmed = strings.TrimSuffix(trimmed, "]")
+	if strings.TrimSpace(trimmed) == "" {
+		return nil
+	}
+	parts := strings.Split(trimmed, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		v := strings.Trim(strings.TrimSpace(p), `"'`)
+		if v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 func parseBrainMarkdown(relPath, content string) domain.BrainDoc {
@@ -399,7 +473,34 @@ func parseBrainMarkdown(relPath, content string) domain.BrainDoc {
 	}
 	header := rest[:endIdx]
 	doc.Body = strings.TrimLeft(rest[endIdx+5:], "\n")
+	inRelations := false
+	var currentRel *domain.BrainRelation
+	flushRel := func() {
+		if currentRel != nil && currentRel.Type != "" && currentRel.Target != "" {
+			doc.Relations = append(doc.Relations, *currentRel)
+		}
+		currentRel = nil
+	}
 	for line := range strings.SplitSeq(header, "\n") {
+		if inRelations {
+			if strings.HasPrefix(line, "  -") || strings.HasPrefix(line, "- ") {
+				flushRel()
+				currentRel = &domain.BrainRelation{}
+				item := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "-"))
+				if k, v, ok := strings.Cut(item, ":"); ok {
+					applyBrainRelationField(currentRel, strings.TrimSpace(k), strings.TrimSpace(v))
+				}
+				continue
+			}
+			if (strings.HasPrefix(line, "    ") || strings.HasPrefix(line, "\t")) && currentRel != nil {
+				if k, v, ok := strings.Cut(strings.TrimSpace(line), ":"); ok {
+					applyBrainRelationField(currentRel, strings.TrimSpace(k), strings.TrimSpace(v))
+				}
+				continue
+			}
+			flushRel()
+			inRelations = false
+		}
 		k, v, ok := strings.Cut(line, ":")
 		if !ok {
 			continue
@@ -423,13 +524,44 @@ func parseBrainMarkdown(relPath, content string) domain.BrainDoc {
 			if val != "" {
 				doc.Visibility = domain.Visibility(val)
 			}
+		case "entity_id":
+			doc.EntityID = val
+		case "entity_type":
+			doc.EntityType = val
+		case "revision":
+			doc.Revision = val
+		case "tags":
+			doc.Tags = parseInlineYAMLList(val)
+		case "aliases":
+			doc.Aliases = parseInlineYAMLList(val)
+		case "relations":
+			inRelations = true
 		case "updated_at":
 			if parsed, err := time.Parse(time.RFC3339, val); err == nil {
 				doc.UpdatedAt = parsed
 			}
 		}
 	}
+	flushRel()
 	return doc
+}
+
+func applyBrainRelationField(rel *domain.BrainRelation, key, val string) {
+	val = strings.Trim(val, `"'`)
+	switch key {
+	case "type":
+		rel.Type = val
+	case "target":
+		rel.Target = val
+	case "source":
+		rel.Source = val
+	case "confidence":
+		if f, err := strconv.ParseFloat(val, 64); err == nil {
+			rel.Confidence = f
+		}
+	case "evidence":
+		rel.Evidence = val
+	}
 }
 
 func sanitizeSlug(s string) string {

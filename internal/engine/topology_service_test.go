@@ -20,6 +20,7 @@ import (
 
 type fakeRepoCommander struct {
 	verifyFn  func(nodeID string, req engine.VerifyRepoAccessInput) (engine.VerifyRepoAccessOutcome, error)
+	profileFn func(nodeID string, req engine.ProfileRepositoryInput) (domain.SourceProfileSnapshot, error)
 	cleanedUp []string
 }
 
@@ -49,6 +50,19 @@ func (f *fakeRepoCommander) VerifyRepoAccess(_ context.Context, nodeID string, r
 func (f *fakeRepoCommander) CleanupWorkspace(_ context.Context, nodeID string, req engine.CleanupWorkspaceInput) (engine.CleanupWorkspaceOutcome, error) {
 	f.cleanedUp = append(f.cleanedUp, nodeID+":"+req.TargetRelPath)
 	return engine.CleanupWorkspaceOutcome{OK: true, Removed: true}, nil
+}
+
+func (f *fakeRepoCommander) ProfileRepository(_ context.Context, nodeID string, req engine.ProfileRepositoryInput) (domain.SourceProfileSnapshot, error) {
+	if f.profileFn != nil {
+		return f.profileFn(nodeID, req)
+	}
+	return domain.SourceProfileSnapshot{
+		OK:          true,
+		VCSType:     req.VCSType,
+		RevisionKey: "abc1234567890",
+		TotalFiles:  1,
+		TopEntries:  []string{"README.md"},
+	}, nil
 }
 
 func openTopologyTestEnv(t *testing.T) (*sqlite.Store, *engine.Service, *fakeRepoCommander, domain.AuthScope) {
