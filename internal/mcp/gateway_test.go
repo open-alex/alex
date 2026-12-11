@@ -753,7 +753,7 @@ func TestGatewayBrainWritePrefixJailProtectsNotesAndOtherRepos(t *testing.T) {
 		ReadOnly:               true,
 		AllowedToolsRestricted: true,
 		AllowedTools:           []string{"alex_brain_read", "alex_brain_write"},
-		BrainWritePrefix:       "spaces/default/repos/cap_v2/",
+		BrainWritePrefix:       "spaces/default/repos/acme_api/",
 		BrainWriteDenyFiles:    []string{"notes.md"},
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -769,15 +769,15 @@ func TestGatewayBrainWritePrefixJailProtectsNotesAndOtherRepos(t *testing.T) {
 	defer func() { _ = sess.Close() }()
 
 	// Allowed: index.md and architecture.md inside jailed prefix.
-	for _, p := range []string{"spaces/default/repos/cap_v2/index.md", "spaces/default/repos/cap_v2/architecture.md"} {
+	for _, p := range []string{"spaces/default/repos/acme_api/index.md", "spaces/default/repos/acme_api/architecture.md"} {
 		res, err := sess.CallTool(ctx, &sdkmcp.CallToolParams{
 			Name: "alex_brain_write",
 			Arguments: map[string]any{
 				"path":      p,
-				"title":     "Cap V2 Doc",
-				"entity_id": "repo:cap_v2",
+				"title":     "Acme API Doc",
+				"entity_id": "repo:acme_api",
 				"tags":      []string{"python", "django"},
-				"body":      "# Cap V2\nVerified architecture.\n",
+				"body":      "# Acme API\nVerified architecture.\n",
 			},
 		})
 		if err != nil || res.IsError {
@@ -787,7 +787,7 @@ func TestGatewayBrainWritePrefixJailProtectsNotesAndOtherRepos(t *testing.T) {
 
 	// Denied: human-owned notes.md inside prefix, other repo, or ADR outside prefix.
 	for _, bad := range []map[string]any{
-		{"path": "spaces/default/repos/cap_v2/notes.md", "title": "Notes", "body": "overwrite human notes"},
+		{"path": "spaces/default/repos/acme_api/notes.md", "title": "Notes", "body": "overwrite human notes"},
 		{"path": "spaces/default/repos/alex/index.md", "title": "Alex", "body": "cross-repo tamper"},
 		{"path": "spaces/default/adrs/adr-001.md", "title": "ADR", "body": "escape prefix"},
 		{"category": "knowledge", "slug": "escape", "title": "Escape", "body": "no explicit path"},
