@@ -3588,6 +3588,10 @@ components:
         cancel_on_key: { type: string }
         reason: { type: string }
         prompt: { type: string }
+        cron_expr: { type: string }
+        timezone: { type: string }
+        max_runs: { type: integer }
+        run_count: { type: integer }
         fire_at: { type: string, format: date-time }
         created_at: { type: string, format: date-time }
     ScheduleWakeupRequest:
@@ -3599,6 +3603,9 @@ components:
         reason: { type: string }
         delay_seconds: { type: integer, format: int64 }
         fire_at: { type: string, format: date-time }
+        cron_expr: { type: string }
+        timezone: { type: string }
+        max_runs: { type: integer }
         cancel_on_key: { type: string }
         mark_waiting_external: { type: boolean }
     EventAdmissionRuleDTO:

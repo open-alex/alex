@@ -131,13 +131,16 @@ type MatterOpener interface {
 	OpenAgentMatter(ctx context.Context, scope domain.AuthScope, in OpenMatterInput) (domain.Matter, domain.Thread, error)
 }
 
-// ScheduleWakeupInput describes a persistent cancelable wakeup timer requested by an Agent.
+// ScheduleWakeupInput describes a persistent cancelable wakeup timer (one-shot or recurring Cron) requested by an Agent.
 type ScheduleWakeupInput struct {
 	ThreadID            string
 	Prompt              string
 	Reason              string
 	DelaySeconds        int64
 	FireAt              *time.Time
+	CronExpr            string
+	Timezone            string
+	MaxRuns             int
 	CancelOnKey         string
 	MarkWaitingExternal bool
 	CreatedByRunID      string
@@ -149,6 +152,10 @@ type ScheduledTimerSummary struct {
 	ThreadID    string    `json:"thread_id"`
 	MatterID    string    `json:"matter_id,omitempty"`
 	FireAt      time.Time `json:"fire_at"`
+	CronExpr    string    `json:"cron_expr,omitempty"`
+	Timezone    string    `json:"timezone,omitempty"`
+	MaxRuns     int       `json:"max_runs,omitempty"`
+	RunCount    int       `json:"run_count,omitempty"`
 	CancelOnKey string    `json:"cancel_on_key,omitempty"`
 	Reason      string    `json:"reason,omitempty"`
 	Prompt      string    `json:"prompt"`
@@ -521,7 +528,7 @@ func (g *Gateway) buildServerLocked(externalOnly, restricted bool, allowedTools 
 		if isAllowed("alex_schedule_wakeup") {
 			sdkmcp.AddTool(srv, &sdkmcp.Tool{
 				Name:        "alex_schedule_wakeup",
-				Description: "Schedule a persistent cancelable wakeup timer on a Thread (e.g. re-check CI in 15m or follow up tomorrow morning) with a per-thread hard cap. Optionally moves the backing Matter into waiting_external until the timer fires.",
+				Description: "Schedule a persistent cancelable wakeup timer on a Thread — either one-shot (delay_seconds or fire_at, e.g. re-check CI in 15m) or recurring Cron (cron_expr like '0 9 * * *' with optional timezone and max_runs for daily briefings/patrols). Optionally moves the backing Matter into waiting_external until the timer fires.",
 			}, g.toolScheduleWakeup)
 		}
 
@@ -1478,6 +1485,9 @@ type scheduleWakeupToolInput struct {
 	Reason              string `json:"reason,omitempty"`
 	DelaySeconds        int64  `json:"delay_seconds,omitempty"`
 	FireAt              string `json:"fire_at,omitempty"`
+	CronExpr            string `json:"cron_expr,omitempty"`
+	Timezone            string `json:"timezone,omitempty"`
+	MaxRuns             int    `json:"max_runs,omitempty"`
 	CancelOnKey         string `json:"cancel_on_key,omitempty"`
 	MarkWaitingExternal bool   `json:"mark_waiting_external,omitempty"`
 }
@@ -1486,6 +1496,8 @@ type scheduleWakeupToolOutput struct {
 	TimerID     string `json:"timer_id"`
 	ThreadID    string `json:"thread_id"`
 	FireAt      string `json:"fire_at"`
+	CronExpr    string `json:"cron_expr,omitempty"`
+	Timezone    string `json:"timezone,omitempty"`
 	CancelOnKey string `json:"cancel_on_key"`
 }
 
@@ -1520,6 +1532,9 @@ func (g *Gateway) toolScheduleWakeup(ctx context.Context, _ *sdkmcp.CallToolRequ
 		Reason:              in.Reason,
 		DelaySeconds:        in.DelaySeconds,
 		FireAt:              fireAtPtr,
+		CronExpr:            strings.TrimSpace(in.CronExpr),
+		Timezone:            strings.TrimSpace(in.Timezone),
+		MaxRuns:             in.MaxRuns,
 		CancelOnKey:         in.CancelOnKey,
 		MarkWaitingExternal: in.MarkWaitingExternal,
 		CreatedByRunID:      rc.RunID,
@@ -1533,6 +1548,8 @@ func (g *Gateway) toolScheduleWakeup(ctx context.Context, _ *sdkmcp.CallToolRequ
 		TimerID:     tm.ID,
 		ThreadID:    threadID,
 		FireAt:      tm.FireAt.UTC().Format(time.RFC3339),
+		CronExpr:    strings.TrimSpace(in.CronExpr),
+		Timezone:    strings.TrimSpace(in.Timezone),
 		CancelOnKey: tm.CancelOnKey,
 	}, nil
 }

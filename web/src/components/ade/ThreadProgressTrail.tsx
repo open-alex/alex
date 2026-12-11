@@ -192,6 +192,11 @@ export function ThreadProgressTrail({
                       <Clock className="size-3" />
                     </span>
                     <span className="truncate text-[12.5px] font-medium text-ink">{reason}</span>
+                    {tm.cron_expr && (
+                      <span className="hidden shrink-0 items-center rounded-[5px] border border-line bg-inset px-1.5 py-0.5 font-mono text-[10.5px] text-ink-2 sm:inline-flex">
+                        ↻ {tm.cron_expr}
+                      </span>
+                    )}
                     {tm.prompt && (
                       <span className="shrink-0 text-ink-3">
                         {expanded ? (

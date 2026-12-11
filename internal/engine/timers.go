@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/robfig/cron/v3"
+
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/obs"
 )
@@ -19,7 +21,10 @@ const (
 	maxScheduledTimersPerThread = 8
 	minWakeupDelay              = 10 * time.Second
 	maxWakeupDelay              = 30 * 24 * time.Hour
+	minCronInterval             = 1 * time.Minute
 )
+
+var standardCronParser = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow | cron.Descriptor)
 
 // ThreadWakeupPayload is the persisted JSON payload stored on TimerKindThreadWakeup timers.
 type ThreadWakeupPayload struct {
@@ -29,19 +34,27 @@ type ThreadWakeupPayload struct {
 	MatterID          string `json:"matter_id,omitempty"`
 	Prompt            string `json:"prompt"`
 	Reason            string `json:"reason,omitempty"`
+	CronExpr          string `json:"cron_expr,omitempty"`
+	Timezone          string `json:"timezone,omitempty"`
+	MaxRuns           int    `json:"max_runs,omitempty"`
+	RunCount          int    `json:"run_count,omitempty"`
+	SeriesID          string `json:"series_id,omitempty"`
 	HarnessInstanceID string `json:"harness_instance_id,omitempty"`
 	Model             string `json:"model,omitempty"`
 	Workdir           string `json:"workdir,omitempty"`
 	CreatedByRunID    string `json:"created_by_run_id,omitempty"`
 }
 
-// ScheduleWakeupInput configures a persistent cancelable wakeup timer for a Thread.
+// ScheduleWakeupInput configures a persistent cancelable wakeup timer (one-shot or recurring Cron) for a Thread.
 type ScheduleWakeupInput struct {
 	ThreadID            string
 	Prompt              string
 	Reason              string
 	DelaySeconds        int64
 	FireAt              *time.Time
+	CronExpr            string
+	Timezone            string
+	MaxRuns             int
 	CancelOnKey         string
 	MarkWaitingExternal bool
 	HarnessInstanceID   string
@@ -82,21 +95,35 @@ func (s *Service) ScheduleThreadWakeup(ctx context.Context, scope domain.AuthSco
 	}
 
 	now := s.now()
+	cronExpr := strings.TrimSpace(in.CronExpr)
+	tzName := strings.TrimSpace(in.Timezone)
+	if in.MaxRuns < 0 {
+		return domain.Timer{}, fmt.Errorf("max_runs cannot be negative: %w", domain.ErrInvalidInput)
+	}
 	var fireAt time.Time
 	switch {
+	case cronExpr != "":
+		nextAt, normTZ, cErr := nextCronFireAt(cronExpr, tzName, now)
+		if cErr != nil {
+			return domain.Timer{}, cErr
+		}
+		fireAt = nextAt
+		tzName = normTZ
 	case in.FireAt != nil && !in.FireAt.IsZero():
 		fireAt = in.FireAt.UTC()
 	case in.DelaySeconds > 0:
 		fireAt = now.Add(time.Duration(in.DelaySeconds) * time.Second)
 	default:
-		return domain.Timer{}, fmt.Errorf("delay_seconds or fire_at is required: %w", domain.ErrInvalidInput)
+		return domain.Timer{}, fmt.Errorf("delay_seconds, fire_at, or cron_expr is required: %w", domain.ErrInvalidInput)
 	}
-	delay := fireAt.Sub(now)
-	if delay < minWakeupDelay {
-		return domain.Timer{}, fmt.Errorf("wakeup delay must be at least %s: %w", minWakeupDelay, domain.ErrInvalidInput)
-	}
-	if delay > maxWakeupDelay {
-		return domain.Timer{}, fmt.Errorf("wakeup delay cannot exceed %s: %w", maxWakeupDelay, domain.ErrInvalidInput)
+	if cronExpr == "" {
+		delay := fireAt.Sub(now)
+		if delay < minWakeupDelay {
+			return domain.Timer{}, fmt.Errorf("wakeup delay must be at least %s: %w", minWakeupDelay, domain.ErrInvalidInput)
+		}
+		if delay > maxWakeupDelay {
+			return domain.Timer{}, fmt.Errorf("wakeup delay cannot exceed %s: %w", maxWakeupDelay, domain.ErrInvalidInput)
+		}
 	}
 
 	// Enforce per-thread scheduled timer cap to avoid runaway self-scheduling storms.
@@ -121,9 +148,17 @@ func (s *Service) ScheduleThreadWakeup(ctx context.Context, scope domain.AuthSco
 		matterID = linkedMatter.ID
 	}
 	timerID := domain.NewID()
+	seriesID := ""
+	if cronExpr != "" {
+		seriesID = timerID
+	}
 	cancelKey := strings.TrimSpace(in.CancelOnKey)
 	if cancelKey == "" {
-		cancelKey = "thread:" + thread.ID
+		if seriesID != "" {
+			cancelKey = "cron:" + seriesID
+		} else {
+			cancelKey = "thread:" + thread.ID
+		}
 	}
 	payload := ThreadWakeupPayload{
 		TenantID:          scope.TenantID,
@@ -132,6 +167,11 @@ func (s *Service) ScheduleThreadWakeup(ctx context.Context, scope domain.AuthSco
 		MatterID:          matterID,
 		Prompt:            prompt,
 		Reason:            strings.TrimSpace(in.Reason),
+		CronExpr:          cronExpr,
+		Timezone:          tzName,
+		MaxRuns:           in.MaxRuns,
+		RunCount:          0,
+		SeriesID:          seriesID,
 		HarnessInstanceID: strings.TrimSpace(in.HarnessInstanceID),
 		Model:             strings.TrimSpace(in.Model),
 		Workdir:           strings.TrimSpace(in.Workdir),
@@ -305,5 +345,78 @@ func (s *Service) HandleThreadWakeupTimer(ctx context.Context, tm domain.Timer) 
 	}); aErr != nil {
 		obs.Logger(ctx).Warn("append timer.wakeup.fired event failed", "timer_id", tm.ID, "err", aErr)
 	}
+	if strings.TrimSpace(payload.CronExpr) != "" {
+		s.rescheduleNextCronWakeup(ctx, scope, tm, payload, now)
+	}
 	return nil
+}
+
+func (s *Service) rescheduleNextCronWakeup(ctx context.Context, scope domain.AuthScope, fired domain.Timer, payload ThreadWakeupPayload, now time.Time) {
+	nextCount := payload.RunCount + 1
+	if payload.MaxRuns > 0 && nextCount >= payload.MaxRuns {
+		return
+	}
+	nextFireAt, normTZ, err := nextCronFireAt(payload.CronExpr, payload.Timezone, now)
+	if err != nil {
+		obs.Logger(ctx).Warn("reschedule recurring cron wakeup failed", "timer_id", fired.ID, "cron_expr", payload.CronExpr, "err", err)
+		return
+	}
+	seriesID := strings.TrimSpace(payload.SeriesID)
+	if seriesID == "" {
+		seriesID = fired.ID
+	}
+	nextPayload := payload
+	nextPayload.SeriesID = seriesID
+	nextPayload.Timezone = normTZ
+	nextPayload.RunCount = nextCount
+	raw, err := json.Marshal(nextPayload)
+	if err != nil {
+		obs.Logger(ctx).Warn("marshal next cron wakeup payload failed", "timer_id", fired.ID, "err", err)
+		return
+	}
+	nextTimer := domain.Timer{
+		ID:          domain.NewID(),
+		TenantID:    scope.TenantID,
+		Kind:        TimerKindThreadWakeup,
+		State:       domain.TimerStateScheduled,
+		Key:         fmt.Sprintf("cron:%s:%d", seriesID, nextFireAt.Unix()),
+		CancelOnKey: fired.CancelOnKey,
+		PayloadJSON: raw,
+		TraceID:     fired.TraceID,
+		FireAt:      nextFireAt,
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}
+	if err := s.store.Outbox().ScheduleTimer(ctx, scope, nextTimer); err != nil && !errors.Is(err, domain.ErrConflict) {
+		obs.Logger(ctx).Warn("persist next recurring cron wakeup failed", "series_id", seriesID, "err", err)
+	}
+}
+
+func nextCronFireAt(cronExpr, tzName string, after time.Time) (time.Time, string, error) {
+	expr := strings.TrimSpace(cronExpr)
+	sched, err := standardCronParser.Parse(expr)
+	if err != nil {
+		return time.Time{}, "", fmt.Errorf("invalid 5-field cron_expr %q: %w", expr, domain.ErrInvalidInput)
+	}
+	loc := time.Local
+	normTZ := strings.TrimSpace(tzName)
+	if normTZ != "" {
+		loaded, lErr := time.LoadLocation(normTZ)
+		if lErr != nil {
+			return time.Time{}, "", fmt.Errorf("invalid timezone %q: %w", normTZ, domain.ErrInvalidInput)
+		}
+		loc = loaded
+	} else {
+		normTZ = loc.String()
+	}
+	base := after.In(loc)
+	next1 := sched.Next(base)
+	if next1.IsZero() {
+		return time.Time{}, "", fmt.Errorf("cron_expr %q has no upcoming fire time: %w", expr, domain.ErrInvalidInput)
+	}
+	next2 := sched.Next(next1)
+	if !next2.IsZero() && next2.Sub(next1) < minCronInterval {
+		return time.Time{}, "", fmt.Errorf("cron_expr %q interval must be at least %s: %w", expr, minCronInterval, domain.ErrInvalidInput)
+	}
+	return next1.UTC(), normTZ, nil
 }

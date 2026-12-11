@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/dominikbraun/graph"
 
@@ -461,6 +462,11 @@ func (s *Service) dispatchExistingStep(ctx context.Context, scope domain.AuthSco
 	if harness == "" {
 		harness = "mock"
 	}
+	upstream := s.resolveUpstreamDAGHandoff(ctx, scope, matter.ID, step)
+	preferredNodeID := ""
+	if upstream.CheckpointNodeID != "" {
+		preferredNodeID = upstream.CheckpointNodeID
+	}
 	topoPlan, topoErr := s.prepareTopologySchedule(ctx, scope, nodes, topologyScheduleInput{
 		SpaceID:           matter.SpaceID,
 		ProjectID:         matter.ProjectID,
@@ -470,6 +476,7 @@ func (s *Service) dispatchExistingStep(ctx context.Context, scope domain.AuthSco
 		HasLegacyRepoDir:  step.RepoDir != "",
 		HarnessInstanceID: harness,
 		Selector:          step.NodeSelector,
+		PreferredNodeID:   preferredNodeID,
 		Now:               now,
 	})
 	if topoErr != nil {
@@ -506,7 +513,23 @@ func (s *Service) dispatchExistingStep(ctx context.Context, scope domain.AuthSco
 	if err != nil {
 		return domain.Run{}, err
 	}
-	effectivePrompt := BuildRunPrompt(matter.ContextPack, step.Prompt)
+
+	effectiveBaseRef := strings.TrimSpace(step.BaseRef)
+	chainedCheckpoint := false
+	crossNodeCheckpointMismatch := false
+	if effectiveBaseRef == "" && upstream.CheckpointRef != "" {
+		if schedRes.Chosen.ID == upstream.CheckpointNodeID {
+			effectiveBaseRef = upstream.CheckpointRef
+			chainedCheckpoint = true
+		} else {
+			crossNodeCheckpointMismatch = true
+		}
+	}
+	stepPrompt := step.Prompt
+	if handoffBlock := upstream.formatPromptBlock(chainedCheckpoint, crossNodeCheckpointMismatch); handoffBlock != "" {
+		stepPrompt = handoffBlock + "\n\n" + stepPrompt
+	}
+	effectivePrompt := BuildRunPrompt(matter.ContextPack, stepPrompt)
 	corr := obs.GetCorrelation(ctx)
 
 	run := domain.Run{
@@ -521,16 +544,26 @@ func (s *Service) dispatchExistingStep(ctx context.Context, scope domain.AuthSco
 		State:             domain.RunStateQueued,
 		Workdir:           step.Workdir,
 		RepoDir:           step.RepoDir,
-		BaseRef:           step.BaseRef,
+		BaseRef:           effectiveBaseRef,
 		ReadOnly:          step.ReadOnly,
 		FallbackHarnesses: step.FallbackHarnesses,
 		TraceID:           corr.TraceID,
-		Prompt:            step.Prompt,
+		Prompt:            stepPrompt,
 		CreatedAt:         now,
 		UpdatedAt:         now,
 	}
 	staticL0, dispatchPrompt := s.prepareMatterL0L3(ctx, scope, matter, run.HarnessInstanceID, run.NodeID, effectivePrompt, now)
 	repoMounts, remoteRepos := topoPlan.resolveRunMounts(run.NodeID, run.BaseRef)
+	if chainedCheckpoint {
+		obs.Logger(ctx).Info(
+			"DAG step inherited upstream checkpoint ref",
+			"matter_id", matter.ID,
+			"step_id", step.ID,
+			"upstream_step_id", upstream.CheckpointStepID,
+			"node_id", run.NodeID,
+			"base_ref", effectiveBaseRef,
+		)
+	}
 	outboxPayload, err := json.Marshal(DispatchStartRunPayload{
 		TenantID:              scope.TenantID,
 		UserID:                scope.UserID,
@@ -603,4 +636,118 @@ func (s *Service) dispatchExistingStep(ctx context.Context, scope domain.AuthSco
 		return domain.Run{}, err
 	}
 	return run, nil
+}
+
+type upstreamStepOutcome struct {
+	StepID        string
+	StepName      string
+	NodeID        string
+	Harness       string
+	ReadOnly      bool
+	CheckpointRef string
+	Summary       string
+	CompletedAt   time.Time
+}
+
+type upstreamDAGHandoff struct {
+	Outcomes         []upstreamStepOutcome
+	CheckpointStepID string
+	CheckpointNodeID string
+	CheckpointRef    string
+}
+
+func (u upstreamDAGHandoff) formatPromptBlock(chainedCheckpoint, crossNodeMismatch bool) string {
+	if len(u.Outcomes) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("[Upstream Completed Steps]\n")
+	for _, out := range u.Outcomes {
+		fmt.Fprintf(&b, "- Step %q (node=%s, harness=%s", out.StepName, out.NodeID, out.Harness)
+		if out.CheckpointRef != "" {
+			fmt.Fprintf(&b, ", checkpoint=%s", out.CheckpointRef)
+		}
+		b.WriteString(")")
+		if s := strings.TrimSpace(out.Summary); s != "" {
+			fmt.Fprintf(&b, ": %s", truncateRunes(s, 400))
+		}
+		b.WriteByte('\n')
+	}
+	if chainedCheckpoint && u.CheckpointRef != "" {
+		fmt.Fprintf(&b, "Workspace base_ref has been automatically chained to upstream checkpoint `%s` on node `%s`.\n", u.CheckpointRef, u.CheckpointNodeID)
+	} else if crossNodeMismatch && u.CheckpointRef != "" {
+		fmt.Fprintf(&b, "Note: upstream git checkpoint `%s` was recorded locally on node `%s`; if you need uncommitted files across nodes, pull the pushed branch or fetch shared artifacts via `alex_artifact_get`.\n", u.CheckpointRef, u.CheckpointNodeID)
+	}
+	return strings.TrimSpace(b.String())
+}
+
+// resolveUpstreamDAGHandoff gathers outcomes and latest writable git checkpoint ref/node from
+// direct upstream Dependencies so downstream Steps inherit both code state and concise context.
+func (s *Service) resolveUpstreamDAGHandoff(ctx context.Context, scope domain.AuthScope, matterID string, step domain.Step) upstreamDAGHandoff {
+	if len(step.DependsOn) == 0 {
+		return upstreamDAGHandoff{}
+	}
+	steps, err := s.store.Runs().ListStepsByMatter(ctx, scope, matterID)
+	if err != nil {
+		return upstreamDAGHandoff{}
+	}
+	runs, err := s.store.Runs().ListRunsByMatter(ctx, scope, matterID)
+	if err != nil {
+		return upstreamDAGHandoff{}
+	}
+	stepByID := make(map[string]domain.Step, len(steps))
+	for _, st := range steps {
+		stepByID[st.ID] = st
+	}
+	latestByStep := make(map[string]domain.Run, len(step.DependsOn))
+	for _, r := range runs {
+		if r.StepID == "" || r.State != domain.RunStateSucceeded {
+			continue
+		}
+		prev, ok := latestByStep[r.StepID]
+		if !ok || r.UpdatedAt.After(prev.UpdatedAt) {
+			latestByStep[r.StepID] = r
+		}
+	}
+
+	var handoff upstreamDAGHandoff
+	var chosenCPTime time.Time
+	var chosenCPWritable bool
+	for _, depID := range step.DependsOn {
+		r, ok := latestByStep[depID]
+		if !ok {
+			continue
+		}
+		name := depID
+		if st, exists := stepByID[depID]; exists && strings.TrimSpace(st.Name) != "" {
+			name = st.Name
+		}
+		cp := strings.TrimSpace(r.LastCheckpointRef)
+		out := upstreamStepOutcome{
+			StepID:        depID,
+			StepName:      name,
+			NodeID:        r.NodeID,
+			Harness:       r.HarnessInstanceID,
+			ReadOnly:      r.ReadOnly,
+			CheckpointRef: cp,
+			Summary:       strings.TrimSpace(r.Summary),
+			CompletedAt:   r.UpdatedAt,
+		}
+		handoff.Outcomes = append(handoff.Outcomes, out)
+		if cp == "" || r.NodeID == "" {
+			continue
+		}
+		isWritable := !r.ReadOnly
+		prefer := handoff.CheckpointRef == "" ||
+			(isWritable && !chosenCPWritable) ||
+			(isWritable == chosenCPWritable && r.UpdatedAt.After(chosenCPTime))
+		if prefer {
+			handoff.CheckpointStepID = depID
+			handoff.CheckpointNodeID = r.NodeID
+			handoff.CheckpointRef = cp
+			chosenCPTime = r.UpdatedAt
+			chosenCPWritable = isWritable
+		}
+	}
+	return handoff
 }

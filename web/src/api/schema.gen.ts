@@ -2746,6 +2746,10 @@ export interface components {
             cancel_on_key?: string;
             reason?: string;
             prompt: string;
+            cron_expr?: string;
+            timezone?: string;
+            max_runs?: number;
+            run_count?: number;
             /** Format: date-time */
             fire_at: string;
             /** Format: date-time */
@@ -2759,6 +2763,9 @@ export interface components {
             delay_seconds?: number;
             /** Format: date-time */
             fire_at?: string;
+            cron_expr?: string;
+            timezone?: string;
+            max_runs?: number;
             cancel_on_key?: string;
             mark_waiting_external?: boolean;
         };

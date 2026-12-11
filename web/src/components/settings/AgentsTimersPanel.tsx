@@ -1055,6 +1055,7 @@ export function TimersPanel({ threads, onNotify, onTimersCountChange }: TimersPa
   const [showCreate, setShowCreate] = useState(false);
   const [targetThreadId, setTargetThreadId] = useState("");
   const [delayMinutes, setDelayMinutes] = useState("30");
+  const [cronExpr, setCronExpr] = useState("");
   const [reason, setReason] = useState("");
   const [prompt, setPrompt] = useState("");
   const [markWaiting, setMarkWaiting] = useState(false);
@@ -1101,9 +1102,10 @@ export function TimersPanel({ threads, onNotify, onTimersCountChange }: TimersPa
   }, [timers]);
 
   const handleSchedule = async () => {
+    const trimmedCron = cronExpr.trim();
     const mins = Number.parseFloat(delayMinutes);
-    if (!targetThreadId || !prompt.trim() || Number.isNaN(mins) || mins <= 0) {
-      onNotify("error", "请选择目标话题、填写唤醒指令并设置大于 0 的延迟分钟数");
+    if (!targetThreadId || !prompt.trim() || (!trimmedCron && (Number.isNaN(mins) || mins <= 0))) {
+      onNotify("error", "请选择目标话题、填写唤醒指令，并设置延迟分钟数或 5 段 Cron 表达式");
       return;
     }
     setSubmitting(true);
@@ -1112,13 +1114,19 @@ export function TimersPanel({ threads, onNotify, onTimersCountChange }: TimersPa
         thread_id: targetThreadId,
         prompt: prompt.trim(),
         reason: reason.trim() || undefined,
-        delay_seconds: Math.max(10, Math.round(mins * 60)),
+        ...(trimmedCron
+          ? {
+              cron_expr: trimmedCron,
+              timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || undefined,
+            }
+          : { delay_seconds: Math.max(10, Math.round(mins * 60)) }),
         mark_waiting_external: markWaiting || undefined,
       });
       setPrompt("");
       setReason("");
+      setCronExpr("");
       setShowCreate(false);
-      onNotify("success", "已预约持久化唤醒任务");
+      onNotify("success", trimmedCron ? `已创建周期定时计划（${trimmedCron}）` : "已预约持久化唤醒任务");
       await loadTimers();
     } catch (err) {
       onNotify("error", err instanceof Error ? err.message : "预约失败");
@@ -1160,7 +1168,7 @@ export function TimersPanel({ threads, onNotify, onTimersCountChange }: TimersPa
 
       {showCreate && (
         <div className="ade-card space-y-3 p-4">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <label className="flex flex-col gap-1 text-[12px] text-ink-2">
               <span>所属话题流</span>
               <select
@@ -1176,13 +1184,24 @@ export function TimersPanel({ threads, onNotify, onTimersCountChange }: TimersPa
               </select>
             </label>
             <label className="flex flex-col gap-1 text-[12px] text-ink-2">
-              <span>多少分钟后唤醒</span>
+              <span>周期 Cron（可选，5 段）</span>
+              <input
+                type="text"
+                value={cronExpr}
+                onChange={(e) => setCronExpr(e.target.value)}
+                placeholder="如：0 9 * * *（留空走单次延迟）"
+                className="ade-input font-mono text-[12.5px]"
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-[12px] text-ink-2">
+              <span>单次延迟（分钟）</span>
               <input
                 type="number"
                 min={1}
+                disabled={Boolean(cronExpr.trim())}
                 value={delayMinutes}
                 onChange={(e) => setDelayMinutes(e.target.value)}
-                className="ade-input font-mono text-[12.5px]"
+                className="ade-input font-mono text-[12.5px] disabled:opacity-50"
               />
             </label>
             <label className="flex flex-col gap-1 text-[12px] text-ink-2">
@@ -1191,7 +1210,7 @@ export function TimersPanel({ threads, onNotify, onTimersCountChange }: TimersPa
                 type="text"
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
-                placeholder="如：复查 CI 流水线"
+                placeholder="如：每日早报巡检"
                 className="ade-input text-[12.5px]"
               />
             </label>
@@ -1258,6 +1277,12 @@ export function TimersPanel({ threads, onNotify, onTimersCountChange }: TimersPa
                       minute: "2-digit",
                     })}
                   </ValuePill>
+                  {tm.cron_expr && (
+                    <ValuePill tone="neutral">
+                      ↻ {tm.cron_expr}
+                      {tm.run_count ? ` · 已执行 ${tm.run_count} 次` : ""}
+                    </ValuePill>
+                  )}
                 </div>
                 <p className="text-[12.5px] text-ink-2">{tm.prompt}</p>
                 <div className="flex flex-wrap gap-x-2 text-[11.5px] text-ink-3">

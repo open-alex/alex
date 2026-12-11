@@ -2572,26 +2572,33 @@ type SAG2StatusDTO struct {
 // ScheduleWakeupRequest defines model for ScheduleWakeupRequest.
 type ScheduleWakeupRequest struct {
 	CancelOnKey         *string    `json:"cancel_on_key,omitempty"`
+	CronExpr            *string    `json:"cron_expr,omitempty"`
 	DelaySeconds        *int64     `json:"delay_seconds,omitempty"`
 	FireAt              *time.Time `json:"fire_at,omitempty"`
 	MarkWaitingExternal *bool      `json:"mark_waiting_external,omitempty"`
+	MaxRuns             *int       `json:"max_runs,omitempty"`
 	Prompt              string     `json:"prompt"`
 	Reason              *string    `json:"reason,omitempty"`
 	ThreadId            string     `json:"thread_id"`
+	Timezone            *string    `json:"timezone,omitempty"`
 }
 
 // ScheduledTimerDTO defines model for ScheduledTimerDTO.
 type ScheduledTimerDTO struct {
 	CancelOnKey *string   `json:"cancel_on_key,omitempty"`
 	CreatedAt   time.Time `json:"created_at"`
+	CronExpr    *string   `json:"cron_expr,omitempty"`
 	FireAt      time.Time `json:"fire_at"`
 	Id          string    `json:"id"`
 	Kind        string    `json:"kind"`
 	MatterId    *string   `json:"matter_id,omitempty"`
+	MaxRuns     *int      `json:"max_runs,omitempty"`
 	Prompt      string    `json:"prompt"`
 	Reason      *string   `json:"reason,omitempty"`
+	RunCount    *int      `json:"run_count,omitempty"`
 	State       string    `json:"state"`
 	ThreadId    string    `json:"thread_id"`
+	Timezone    *string   `json:"timezone,omitempty"`
 }
 
 // SecretMetadataDTO defines model for SecretMetadataDTO.

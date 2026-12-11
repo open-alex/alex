@@ -22,6 +22,9 @@ func (a mcpTimerSchedulerAdapter) ScheduleWakeup(ctx context.Context, scope doma
 		Reason:              in.Reason,
 		DelaySeconds:        in.DelaySeconds,
 		FireAt:              in.FireAt,
+		CronExpr:            in.CronExpr,
+		Timezone:            in.Timezone,
+		MaxRuns:             in.MaxRuns,
 		CancelOnKey:         in.CancelOnKey,
 		MarkWaitingExternal: in.MarkWaitingExternal,
 		CreatedByRunID:      in.CreatedByRunID,
@@ -44,6 +47,10 @@ func (a mcpTimerSchedulerAdapter) ListTimers(ctx context.Context, scope domain.A
 			ThreadID:    v.Payload.ThreadID,
 			MatterID:    v.Payload.MatterID,
 			FireAt:      v.Timer.FireAt,
+			CronExpr:    v.Payload.CronExpr,
+			Timezone:    v.Payload.Timezone,
+			MaxRuns:     v.Payload.MaxRuns,
+			RunCount:    v.Payload.RunCount,
 			CancelOnKey: v.Timer.CancelOnKey,
 			Reason:      v.Payload.Reason,
 			Prompt:      v.Payload.Prompt,
@@ -181,12 +188,19 @@ func (s *Server) handleScheduleWakeupTimer(w http.ResponseWriter, r *http.Reques
 	if req.DelaySeconds != nil {
 		delaySec = *req.DelaySeconds
 	}
+	var maxRuns int
+	if req.MaxRuns != nil {
+		maxRuns = *req.MaxRuns
+	}
 	tm, err := s.engine.ScheduleThreadWakeup(r.Context(), scope, engine.ScheduleWakeupInput{
 		ThreadID:            req.ThreadId,
 		Prompt:              req.Prompt,
 		Reason:              optStr(req.Reason),
 		DelaySeconds:        delaySec,
 		FireAt:              req.FireAt,
+		CronExpr:            optStr(req.CronExpr),
+		Timezone:            optStr(req.Timezone),
+		MaxRuns:             maxRuns,
 		CancelOnKey:         optStr(req.CancelOnKey),
 		MarkWaitingExternal: req.MarkWaitingExternal != nil && *req.MarkWaitingExternal,
 	})
@@ -200,6 +214,9 @@ func (s *Server) handleScheduleWakeupTimer(w http.ResponseWriter, r *http.Reques
 			ThreadID: req.ThreadId,
 			Prompt:   req.Prompt,
 			Reason:   optStr(req.Reason),
+			CronExpr: optStr(req.CronExpr),
+			Timezone: optStr(req.Timezone),
+			MaxRuns:  maxRuns,
 		},
 	}))
 }
@@ -293,6 +310,22 @@ func toScheduledTimerDTO(v engine.ThreadTimerView) openapi.ScheduledTimerDTO {
 	if v.Payload.Reason != "" {
 		val := v.Payload.Reason
 		dto.Reason = &val
+	}
+	if v.Payload.CronExpr != "" {
+		val := v.Payload.CronExpr
+		dto.CronExpr = &val
+	}
+	if v.Payload.Timezone != "" {
+		val := v.Payload.Timezone
+		dto.Timezone = &val
+	}
+	if v.Payload.MaxRuns > 0 {
+		val := v.Payload.MaxRuns
+		dto.MaxRuns = &val
+	}
+	if v.Payload.RunCount > 0 {
+		val := v.Payload.RunCount
+		dto.RunCount = &val
 	}
 	return dto
 }
