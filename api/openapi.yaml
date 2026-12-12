@@ -4250,6 +4250,7 @@ components:
           type: array
           items: { type: string }
         open_gate_count: { type: integer }
+        dispatch_missing: { type: boolean, description: "Front desk created this destination without a run or queued input." }
         active_run_state: { type: string }
         active_node_id: { type: string }
         active_harness: { type: string }

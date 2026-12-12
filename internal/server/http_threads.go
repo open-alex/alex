@@ -557,6 +557,9 @@ func toThreadDTO(t domain.Thread) openapi.ThreadDTO {
 		v := t.OriginMaskID
 		dto.OriginMaskId = &v
 	}
+	if t.EmptyFrontDeskTarget() && isTransientDispatchStatusLine(t.StatusLine) {
+		t.StatusLine = "没有执行记录"
+	}
 	if t.StatusLine != "" {
 		v := t.StatusLine
 		dto.StatusLine = &v

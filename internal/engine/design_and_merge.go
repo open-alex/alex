@@ -251,17 +251,17 @@ type BudgetLimits struct {
 // CheckBudget verifies whether an incremental run cost breaches any hard budget guardrail.
 func CheckBudget(matter domain.Matter, runCostUSD, dailySpentUSD float64, limits BudgetLimits) error {
 	if limits.MaxRunCostUSD > 0 && runCostUSD > limits.MaxRunCostUSD {
-		return fmt.Errorf("run cost %.4f > limit %.4f: %w", runCostUSD, limits.MaxRunCostUSD, domain.ErrBudgetExceeded)
+		return &domain.BudgetExceededError{Tier: "run", CostUSD: runCostUSD, LimitUSD: limits.MaxRunCostUSD}
 	}
 	matterLimit := matter.MaxBudgetUSD
 	if matterLimit <= 0 {
 		matterLimit = limits.MaxMatterCostUSD
 	}
 	if matterLimit > 0 && matter.SpentUSD+runCostUSD > matterLimit {
-		return fmt.Errorf("matter cost %.4f > limit %.4f: %w", matter.SpentUSD+runCostUSD, matterLimit, domain.ErrBudgetExceeded)
+		return &domain.BudgetExceededError{Tier: "matter", CostUSD: matter.SpentUSD + runCostUSD, LimitUSD: matterLimit}
 	}
 	if limits.MaxDailyCostUSD > 0 && dailySpentUSD+runCostUSD > limits.MaxDailyCostUSD {
-		return fmt.Errorf("daily cost %.4f > limit %.4f: %w", dailySpentUSD+runCostUSD, limits.MaxDailyCostUSD, domain.ErrBudgetExceeded)
+		return &domain.BudgetExceededError{Tier: "daily", CostUSD: dailySpentUSD + runCostUSD, LimitUSD: limits.MaxDailyCostUSD}
 	}
 	return nil
 }

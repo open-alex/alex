@@ -15,30 +15,31 @@ import (
 )
 
 type frontDeskStreamItemDTO struct {
-	ID             string     `json:"id"`
-	SpaceID        string     `json:"space_id"`
-	Kind           string     `json:"kind"`
-	State          string     `json:"state"`
-	Title          string     `json:"title"`
-	StatusLine     string     `json:"status_line"`
-	Group          string     `json:"group"` // "needs_you" | "working" | "active" | "archived"
-	OriginMaskID   string     `json:"origin_mask_id,omitempty"`
-	MatterID       string     `json:"matter_id,omitempty"`
-	MatterState    string     `json:"matter_state,omitempty"`
-	OriginThreadID string     `json:"origin_thread_id,omitempty"`
-	ProjectID      string     `json:"project_id,omitempty"`
-	ProjectTitle   string     `json:"project_title,omitempty"`
-	RepoIDs        []string   `json:"repo_ids,omitempty"`
-	RepoNames      []string   `json:"repo_names,omitempty"`
-	OpenGateCount  int        `json:"open_gate_count"`
-	ActiveRunState string     `json:"active_run_state,omitempty"`
-	ActiveNodeID   string     `json:"active_node_id,omitempty"`
-	ActiveHarness  string     `json:"active_harness,omitempty"`
-	WorktreePath   string     `json:"worktree_path,omitempty"`
-	QueuedCount    int        `json:"queued_count"`
-	TimerCount     int        `json:"timer_count"`
-	LastTurnAt     *time.Time `json:"last_turn_at,omitempty"`
-	UpdatedAt      time.Time  `json:"updated_at"`
+	ID              string     `json:"id"`
+	SpaceID         string     `json:"space_id"`
+	Kind            string     `json:"kind"`
+	State           string     `json:"state"`
+	Title           string     `json:"title"`
+	StatusLine      string     `json:"status_line"`
+	Group           string     `json:"group"` // "needs_you" | "working" | "active" | "archived"
+	OriginMaskID    string     `json:"origin_mask_id,omitempty"`
+	MatterID        string     `json:"matter_id,omitempty"`
+	MatterState     string     `json:"matter_state,omitempty"`
+	OriginThreadID  string     `json:"origin_thread_id,omitempty"`
+	ProjectID       string     `json:"project_id,omitempty"`
+	ProjectTitle    string     `json:"project_title,omitempty"`
+	RepoIDs         []string   `json:"repo_ids,omitempty"`
+	RepoNames       []string   `json:"repo_names,omitempty"`
+	DispatchMissing bool       `json:"dispatch_missing,omitempty"`
+	OpenGateCount   int        `json:"open_gate_count"`
+	ActiveRunState  string     `json:"active_run_state,omitempty"`
+	ActiveNodeID    string     `json:"active_node_id,omitempty"`
+	ActiveHarness   string     `json:"active_harness,omitempty"`
+	WorktreePath    string     `json:"worktree_path,omitempty"`
+	QueuedCount     int        `json:"queued_count"`
+	TimerCount      int        `json:"timer_count"`
+	LastTurnAt      *time.Time `json:"last_turn_at,omitempty"`
+	UpdatedAt       time.Time  `json:"updated_at"`
 }
 
 type frontDeskStreamsResponseDTO struct {
@@ -280,7 +281,8 @@ func (s *Server) handleListFrontDeskStreams(w http.ResponseWriter, r *http.Reque
 				break
 			}
 		}
-		if queued, qErr := s.store.Threads().ListQueuedThreadInbox(r.Context(), scope, th.ID, 32); qErr == nil {
+		queued, qErr := s.store.Threads().ListQueuedThreadInbox(r.Context(), scope, th.ID, 32)
+		if qErr == nil {
 			item.QueuedCount = len(queued)
 		}
 
@@ -335,6 +337,12 @@ func (s *Server) handleListFrontDeskStreams(w http.ResponseWriter, r *http.Reque
 			item.Group = "working"
 			if item.StatusLine == "" {
 				item.StatusLine = fmt.Sprintf("%s @%s 执行中…", item.ActiveHarness, item.ActiveNodeID)
+			}
+		case rErr == nil && qErr == nil && latestRun == nil && item.QueuedCount == 0 && item.TimerCount == 0 && item.MatterID == "" && th.EmptyFrontDeskTarget():
+			item.Group = "active"
+			item.DispatchMissing = true
+			if item.StatusLine == "" {
+				item.StatusLine = "未启动 · 没有执行或排队记录"
 			}
 		case latestRunFailed:
 			item.Group = "needs_you"

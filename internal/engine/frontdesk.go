@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -374,6 +375,9 @@ func (s *Service) ResolveFrontDeskDisambiguation(ctx context.Context, scope doma
 	}
 
 	now := s.now()
+	if err := s.checkTurnBudget(ctx, scope, nil, s.now()); err != nil {
+		return FrontDeskResult{}, err
+	}
 	var targetThread domain.Thread
 	var lane domain.TriageLane
 	if chosenThreadID == "__new__" {
@@ -463,6 +467,9 @@ func (s *Service) ReassignFrontDeskTurn(ctx context.Context, scope domain.AuthSc
 		return FrontDeskResult{}, err
 	}
 	now := s.now()
+	if err := s.checkTurnBudget(ctx, scope, nil, s.now()); err != nil {
+		return FrontDeskResult{}, err
+	}
 	var target domain.Thread
 	if targetThreadID == "__new__" {
 		created, cErr := s.CreateThread(ctx, scope, CreateThreadInput{
@@ -857,6 +864,9 @@ func (s *Service) spawnMultiIntentStreams(
 	gen TriageTextGenerator,
 	trace *domain.TriageTrace,
 ) (FrontDeskResult, error) {
+	if err := s.checkTurnBudget(ctx, scope, nil, s.now()); err != nil {
+		return FrontDeskResult{}, err
+	}
 	var subtasks []SplitSubtask
 	if gen != nil {
 		if split, sErr := gen.SplitAndTitle(ctx, prompt); sErr == nil && len(split) >= 2 {
@@ -866,40 +876,51 @@ func (s *Service) spawnMultiIntentStreams(
 	if len(subtasks) < 2 {
 		subtasks = splitPromptHeuristically(prompt)
 	}
+	subtasks = slices.DeleteFunc(subtasks, func(st SplitSubtask) bool { return strings.TrimSpace(st.Prompt) == "" })
+	if len(subtasks) < 2 {
+		trace.Decision = "SPAWN_STREAM"
+		trace.Layer = "Layer 1 · 单会话派发"
+		return s.spawnSingleStream(ctx, scope, mainThread, in, prompt, gen, trace)
+	}
 	if len(subtasks) > 3 {
 		subtasks = subtasks[:3]
 	}
 
 	now := s.now()
-	targetMaskID := mainThread.OriginMaskID
 	refs := make([]FrontDeskStreamRef, 0, len(subtasks))
 	spawnedIDs := make([]string, 0, len(subtasks))
-	for _, st := range subtasks {
-		title := strings.TrimSpace(st.Title)
-		byLLM := title != ""
-		if !byLLM {
-			title = deriveConciseTitle(st.Prompt)
+	var failures []string
+	var firstErr error
+	for i, st := range subtasks {
+		var ref FrontDeskStreamRef
+		var err error
+		if i > 0 {
+			// A prior subtask can exhaust the shared cap while the batch is being dispatched.
+			err = s.checkTurnBudget(ctx, scope, nil, s.now())
 		}
-		createdID, createdTitle, cErr := s.createSpawnedStreamTarget(ctx, scope, mainThread, in, title, byLLM, st.Prompt, targetMaskID)
-		if cErr != nil {
-			return FrontDeskResult{}, cErr
+		if err == nil {
+			ref, err = s.dispatchSubtask(ctx, scope, mainThread, in, st)
 		}
-		if !byLLM {
-			s.scheduleAsyncTitleSummary(scope, createdID, st.Prompt)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			failures = append(failures, fmt.Sprintf("第 %d 项未派发（%s）", i+1, dispatchReason(err)))
+			continue
 		}
-		s.setThreadStatusLineBestEffort(ctx, scope, createdID, "正在后台执行…", now)
-		if _, dErr := s.SendThreadTurn(ctx, scope, createdID, s.toThreadTurnInput(in, st.Prompt)); dErr != nil {
-			obs.Logger(ctx).Warn("spawned stream dispatch failed", "thread_id", createdID, "err", dErr)
-		}
-		spawnedIDs = append(spawnedIDs, createdID)
-		refs = append(refs, FrontDeskStreamRef{
-			ThreadID:   createdID,
-			Title:      createdTitle,
-			StatusLine: "正在后台执行…",
-			Group:      "working",
-		})
+		spawnedIDs = append(spawnedIDs, ref.ThreadID)
+		refs = append(refs, ref)
 	}
-	reply := fmt.Sprintf("已拆成 %d 个并行话题交由后台推进，总台保持空闲：", len(refs))
+	// Fail closed when none were accepted. A partial success must never invite
+	// retrying the entire batch, since an accepted run can have side effects.
+	if len(refs) == 0 {
+		return FrontDeskResult{}, firstErr
+	}
+	reply := fmt.Sprintf("已派发 %d 项任务。", len(refs))
+	if len(failures) > 0 {
+		obs.Logger(ctx).Warn("frontdesk partial dispatch", "thread_id", mainThread.ID, "accepted", len(refs), "rejected", len(failures), "reason", dispatchReason(firstErr))
+		reply += strings.Join(failures, "，") + "。请只补发未启动的部分。"
+	}
 	meta := domain.TurnTriageMeta{
 		Lane:             domain.TriageLaneSpawnStreams,
 		SpawnedThreadIDs: spawnedIDs,
@@ -919,6 +940,57 @@ func (s *Service) spawnMultiIntentStreams(
 	}, nil
 }
 
+func dispatchReason(err error) string {
+	switch {
+	case errors.Is(err, domain.ErrBudgetExceeded):
+		return "预算已超限"
+	case errors.Is(err, domain.ErrCapacityFull):
+		return "节点容量已满"
+	case errors.Is(err, domain.ErrNodeNotOnline):
+		return "节点离线"
+	case errors.Is(err, domain.ErrAwaitingApproval):
+		return "正在等待审批"
+	default:
+		return "派发失败"
+	}
+}
+
+func (s *Service) dispatchSubtask(ctx context.Context, scope domain.AuthScope, main domain.Thread, in SendFrontDeskInput, st SplitSubtask) (FrontDeskStreamRef, error) {
+	title := strings.TrimSpace(st.Title)
+	generated := title != ""
+	if !generated {
+		title = deriveConciseTitle(st.Prompt)
+	}
+	id, title, err := s.createSpawnedStreamTarget(ctx, scope, main, in, title, generated, st.Prompt, main.OriginMaskID)
+	if err != nil {
+		return FrontDeskStreamRef{}, err
+	}
+	result, err := s.dispatchNewStream(ctx, scope, id, s.toThreadTurnInput(in, st.Prompt))
+	if err != nil {
+		return FrontDeskStreamRef{}, err
+	}
+	if !generated {
+		s.scheduleAsyncTitleSummary(scope, id, st.Prompt)
+	}
+	status := "已派发"
+	if result.Queued {
+		status = "已排队"
+	}
+	return FrontDeskStreamRef{ThreadID: id, Title: title, StatusLine: status, Group: "working"}, nil
+}
+
+// A thread is a destination, not evidence that an execution was accepted.
+func (s *Service) dispatchNewStream(ctx context.Context, scope domain.AuthScope, id string, in SendThreadTurnInput) (SendThreadTurnResult, error) {
+	result, err := s.SendThreadTurn(ctx, scope, id, in)
+	if err == nil && result.Run == nil && !result.Queued {
+		err = fmt.Errorf("missing dispatch acknowledgement: %w", domain.ErrConflict)
+	}
+	if err != nil {
+		s.setThreadStatusLineBestEffort(ctx, scope, id, "未启动 · "+dispatchReason(err), s.now())
+	}
+	return result, err
+}
+
 func (s *Service) spawnSingleStream(
 	ctx context.Context,
 	scope domain.AuthScope,
@@ -930,20 +1002,22 @@ func (s *Service) spawnSingleStream(
 ) (FrontDeskResult, error) {
 	_ = gen
 	now := s.now()
+	if err := s.checkTurnBudget(ctx, scope, nil, s.now()); err != nil {
+		return FrontDeskResult{}, err
+	}
 	targetMaskID := mainThread.OriginMaskID
 	createdID, createdTitle, err := s.createSpawnedStreamTarget(ctx, scope, mainThread, in, deriveConciseTitle(prompt), false, prompt, targetMaskID)
 	if err != nil {
 		return FrontDeskResult{}, err
 	}
-	s.scheduleAsyncTitleSummary(scope, createdID, prompt)
-	s.setThreadStatusLineBestEffort(ctx, scope, createdID, "正在后台执行…", now)
-	sendRes, err := s.SendThreadTurn(ctx, scope, createdID, s.toThreadTurnInput(in, prompt))
+	sendRes, err := s.dispatchNewStream(ctx, scope, createdID, s.toThreadTurnInput(in, prompt))
 	if err != nil {
 		return FrontDeskResult{}, err
 	}
-	reply := "已新开事项泳道交由后台推进，里程碑会自动回流总台："
+	s.scheduleAsyncTitleSummary(scope, createdID, prompt)
+	reply := "已创建事项并派发，进展会同步到总台。"
 	if !shouldSpawnAsMatter(in) {
-		reply = "已新开话题泳道交由后台处理，你可以继续在总台安排其他事："
+		reply = "已在独立会话中派发。"
 	}
 	meta := domain.TurnTriageMeta{
 		Lane:             domain.TriageLaneSpawnStreams,
@@ -957,7 +1031,7 @@ func (s *Service) spawnSingleStream(
 	ref := FrontDeskStreamRef{
 		ThreadID:   createdID,
 		Title:      createdTitle,
-		StatusLine: "正在后台执行…",
+		StatusLine: "已派发",
 		Group:      "working",
 	}
 	return FrontDeskResult{
@@ -1103,6 +1177,9 @@ func (s *Service) crystallizeFrontDeskTurns(
 ) (FrontDeskResult, error) {
 	_ = gen
 	now := s.now()
+	if err := s.checkTurnBudget(ctx, scope, nil, s.now()); err != nil {
+		return FrontDeskResult{}, err
+	}
 	targetMaskID := mainThread.OriginMaskID
 	created, err := s.CreateThread(ctx, scope, CreateThreadInput{
 		SpaceID:       mainThread.SpaceID,
@@ -1131,8 +1208,7 @@ func (s *Service) crystallizeFrontDeskTurns(
 			obs.Logger(ctx).Warn("copy crystallized turn failed", "thread_id", created.ID, "err", ctErr)
 		}
 	}
-	s.setThreadStatusLineBestEffort(ctx, scope, created.ID, "已从总台连续 3 轮对话结晶迁出，推进中…", now)
-	sendRes, err := s.SendThreadTurn(ctx, scope, created.ID, s.toThreadTurnInput(in, prompt))
+	sendRes, err := s.dispatchNewStream(ctx, scope, created.ID, s.toThreadTurnInput(in, prompt))
 	if err != nil {
 		return FrontDeskResult{}, err
 	}
@@ -1242,7 +1318,8 @@ func (s *Service) loadActiveStreamCandidates(ctx context.Context, scope domain.A
 	cands := make([]TriageCandidate, 0, min(len(threads), maxTriageCandidates))
 	refs := make([]FrontDeskStreamRef, 0, len(threads))
 	for _, th := range threads {
-		if th.ID == mainThreadID || th.Kind == domain.ThreadKindMain {
+		// Do not route follow-ups to an empty target from an unsuccessful dispatch.
+		if th.ID == mainThreadID || th.Kind == domain.ThreadKindMain || th.EmptyFrontDeskTarget() {
 			continue
 		}
 		runs, rErr := s.store.Runs().ListRunsByThread(ctx, scope, th.ID)
@@ -1309,6 +1386,9 @@ func (s *Service) computeStreamGroupAndStatus(
 			}
 			return "working", statusLine
 		}
+	}
+	if th.EmptyFrontDeskTarget() && len(turns) == 0 && len(runs) == 0 {
+		return "active", "没有执行记录"
 	}
 	if statusLine == "" && len(turns) > 0 {
 		last := turns[len(turns)-1]
@@ -1959,6 +2039,9 @@ func (s *Service) applyCustomTriageRules(
 		}
 		switch rule.Action {
 		case domain.TriageRuleActionRouteThread:
+			if err := s.checkTurnBudget(ctx, scope, nil, s.now()); err != nil {
+				return true, FrontDeskResult{}, err
+			}
 			targetID, err := s.resolveOrCreateRuleTargetThread(ctx, scope, mainThread.SpaceID, mainThread.ID, mainThread.OriginMaskID, rule.TargetThread)
 			if err != nil {
 				return true, FrontDeskResult{}, err
@@ -2047,6 +2130,9 @@ func (s *Service) spawnStreamWithCapability(
 	trace *domain.TriageTrace,
 ) (FrontDeskResult, error) {
 	_ = gen
+	if err := s.checkTurnBudget(ctx, scope, nil, s.now()); err != nil {
+		return FrontDeskResult{}, err
+	}
 	capID := strings.TrimSpace(capabilityID)
 	statusLine := "已按规则调度后台执行…"
 	if capID != "" {
@@ -2066,18 +2152,17 @@ func (s *Service) spawnStreamWithCapability(
 	if err != nil {
 		return FrontDeskResult{}, err
 	}
-	s.scheduleAsyncTitleSummary(scope, created.ID, prompt)
-	s.setThreadStatusLineBestEffort(ctx, scope, created.ID, statusLine, now)
 	turnIn := s.toThreadTurnInput(in, prompt)
 	if capID != "" {
 		turnIn.CapabilityID = capID
 		turnIn.HarnessInstanceID = ""
 	}
-	sendRes, err := s.SendThreadTurn(ctx, scope, created.ID, turnIn)
+	sendRes, err := s.dispatchNewStream(ctx, scope, created.ID, turnIn)
 	if err != nil {
 		return FrontDeskResult{}, err
 	}
-	reply := "命中自定义规则，已自动派工并开启独立话题："
+	s.scheduleAsyncTitleSummary(scope, created.ID, prompt)
+	reply := "命中自定义规则，已在独立会话中派发。"
 	meta := domain.TurnTriageMeta{
 		Lane:             domain.TriageLaneSpawnStreams,
 		SpawnedThreadIDs: []string{created.ID},

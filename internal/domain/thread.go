@@ -98,6 +98,12 @@ type Thread struct {
 	UpdatedAt     time.Time
 }
 
+// EmptyFrontDeskTarget identifies a destination with no recorded first turn.
+// Callers must also check for pending inputs before inferring dispatch failure.
+func (t Thread) EmptyFrontDeskTarget() bool {
+	return t.Kind == ThreadKindTopic && t.SourceChannel == "frontdesk" && t.LastTurnAt == nil
+}
+
 // Turn captures a single user prompt and Agent reply pair inside a Thread.
 // Unlike Step (a planned DAG stage inside a Matter), a Turn never advances Matter FSM state
 // and never writes casual dialogue text into Matter.ContextPack.Progress.

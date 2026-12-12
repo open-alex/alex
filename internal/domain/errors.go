@@ -91,3 +91,15 @@ func (e *SingleNodeOnlyError) Error() string {
 func (e *SingleNodeOnlyError) Unwrap() error {
 	return ErrSingleNodeOnly
 }
+
+// BudgetExceededError identifies the cap that rejected admission without parsing log text.
+type BudgetExceededError struct {
+	Tier              string
+	CostUSD, LimitUSD float64
+}
+
+func (e *BudgetExceededError) Error() string {
+	return fmt.Sprintf("%s cost %.4f > limit %.4f: %v", e.Tier, e.CostUSD, e.LimitUSD, ErrBudgetExceeded)
+}
+
+func (e *BudgetExceededError) Unwrap() error { return ErrBudgetExceeded }

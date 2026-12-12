@@ -893,6 +893,7 @@ function stripTooltipMarkdown(text?: string): string {
 
   const statusLabelForStream = (s: FrontDeskStreamItemDTO): string => {
     if (s.group === "needs_you") return "待你处理";
+    if (s.dispatch_missing) return "未启动";
     if (s.group === "working" || Boolean(s.active_run_state)) return "运行中";
     if (s.group === "archived") {
       if (s.matter_state === "canceled") return "已取消";

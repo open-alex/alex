@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import {
   api,
+  ApiError,
   artifactDownloadUrl,
   type ChannelInstanceDTO,
   type EventDTO,
@@ -95,7 +96,7 @@ interface FrontDeskWorkspaceProps {
   channels?: ChannelInstanceDTO[];
   refreshToken: number;
   drafts: Record<string, string>;
-  onDraftChange: (key: string, value: string) => void;
+  onDraftChange: (key: string, value: React.SetStateAction<string>) => void;
   onSelectFrontDesk: () => void;
   onSelectStream: (streamId: string) => void;
   onSelectSpace: (spaceId: string) => void;
@@ -204,6 +205,7 @@ export default function FrontDeskWorkspace({
   const [info, setInfo] = useState("会话");
   const [timers, setTimers] = useState<ScheduledTimerDTO[]>([]);
   const [loading, setLoading] = useState(false);
+  const [blockedDispatch, setBlockedDispatch] = useState<{ key: string; message: string } | null>(null);
   const [sending, setSending] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [mentionOpen, setMentionOpen] = useState(false);
@@ -693,6 +695,7 @@ export default function FrontDeskWorkspace({
       return;
     }
     if ((!text && readyAtts.length === 0) || sending) return;
+    setBlockedDispatch(null);
     setSending(true);
     const sentKey = draftKey;
     const prevDraftItems = composerAttachments.items.filter((it) => it.status === "ready");
@@ -724,6 +727,7 @@ export default function FrontDeskWorkspace({
         scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
       }
     }, 10);
+    let accepted = false;
     try {
       if (isFrontDesk) {
         const res = await api.sendFrontDesk({
@@ -757,6 +761,7 @@ export default function FrontDeskWorkspace({
           onNotify("info", `已加入本会话排队（共 ${res.queued_count ?? 1} 条）`);
         }
       }
+      accepted = true;
       for (const it of prevDraftItems) {
         if (it.previewUrl) URL.revokeObjectURL(it.previewUrl);
       }
@@ -769,8 +774,17 @@ export default function FrontDeskWorkspace({
       }, 30);
     } catch (err) {
       setPendingSend(null);
-      onDraftChange(sentKey, text);
+      if (accepted) {
+        onNotify("info", "消息已接收，但刷新失败。请刷新会话核对进度，无需重复发送。");
+        return;
+      }
+      onDraftChange(sentKey, (current) => [text, current].filter(Boolean).join("\n\n"));
       composerAttachments.restoreItems(sentKey, prevDraftItems);
+      if (activeTarget.current === sentKey) setRouteTargetId(chosenTarget);
+      if (err instanceof ApiError && err.code === "budget_exceeded") {
+        setBlockedDispatch({ key: sentKey, message: err.message });
+        return;
+      }
       const disjoint = extractDisjointRepoNodes(err);
       if (disjoint) {
         setDisjointState({ prompt: text, repoNodes: disjoint, showRaw: false });
@@ -996,6 +1010,9 @@ export default function FrontDeskWorkspace({
   const resolveStreamBadge = (
     st: FrontDeskStreamItemDTO,
   ): { label: string; dotCls: string; pillCls: string; hasClock?: boolean } => {
+    if (st.dispatch_missing) {
+      return { label: "未启动", dotCls: "bg-orange", pillCls: "bg-orange-tint text-orange" };
+    }
     if (st.group === "needs_you" || (st.open_gate_count ?? 0) > 0 || st.matter_state === "waiting_human") {
       return {
         label: (st.open_gate_count ?? 0) > 0 ? "待拍板" : "需关注",
@@ -1114,6 +1131,10 @@ export default function FrontDeskWorkspace({
     const turnRuns = runsByTurn.get(turn.id) ?? [];
     const latestRun = turnRuns[turnRuns.length - 1];
     const isLatest = idx === total - 1;
+    const missing = meta?.lane === "spawn_streams"
+      ? meta.spawned_thread_ids?.filter((id) => streamMap.get(id)?.dispatch_missing) ?? []
+      : [];
+    const allMissing = missing.length > 0 && missing.length === meta?.spawned_thread_ids?.length;
 
     // System milestone receipt (origin === "system" with empty UserText)
     if (turn.origin === "system" && !turn.user_text?.trim()) {
@@ -1323,7 +1344,19 @@ export default function FrontDeskWorkspace({
               </div>
             ) : (
               <>
-                {turn.assistant_text?.trim() && <MarkdownText text={turn.assistant_text} />}
+                {missing.length > 0 ? (
+                  <div className="rounded-[10px] border border-orange/30 bg-orange-tint px-3.5 py-3 text-[13px] text-ink">
+                    {allMissing ? "这条消息没有启动执行，也没有排队。" : "部分会话没有执行或排队记录，请逐项核对。"}
+                    {allMissing && turn.user_text?.trim() && !turn.attachments?.length && (
+                      <button type="button" disabled={!!draft.trim() || sending} className="ws-link"
+                        onClick={() => {
+                          setRouteTargetId(null);
+                          onDraftChange(draftKey, turn.user_text);
+                          inputRef.current?.focus();
+                        }}>将原文放回草稿</button>
+                    )}
+                  </div>
+                ) : turn.assistant_text?.trim() && <MarkdownText text={turn.assistant_text} />}
                 {meta.spawned_thread_ids && meta.spawned_thread_ids.length > 0 && renderInlineRows(meta.spawned_thread_ids)}
               </>
             )}
@@ -2124,6 +2157,13 @@ export default function FrontDeskWorkspace({
                 </div>
               )}
 
+              {blockedDispatch?.key === draftKey && (
+                <div role="alert" className="mb-2 flex items-start gap-2 rounded-[10px] border border-orange/30 bg-orange-tint p-3 text-[13px] text-ink">
+                  <AlertTriangle className="size-4 shrink-0 text-orange" />
+                  <span className="flex-1">{blockedDispatch.message} 草稿已保留，不会自动重试。</span>
+                  <button aria-label="关闭预算提示" onClick={() => setBlockedDispatch(null)}><X size={15}/></button>
+                </div>
+              )}
               {/* Quiet Inline 409 disjoint_repo_nodes Split Sheet */}
               {disjointState && (() => {
                 const entries = Object.entries(disjointState.repoNodes);

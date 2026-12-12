@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strconv"
@@ -671,6 +672,16 @@ func (s *Server) handleGetArtifact(w http.ResponseWriter, r *http.Request, scope
 }
 
 func writeTopologyErr(w http.ResponseWriter, err error) {
+	var limit *domain.BudgetExceededError
+	if errors.As(err, &limit) {
+		label := map[string]string{"daily": "当日", "run": "单次运行", "matter": "事项"}[limit.Tier]
+		msg := fmt.Sprintf("未派发。%s预算已超限，已用 $%.4f，上限 $%.4f。", label, limit.CostUSD, limit.LimitUSD)
+		if limit.Tier == "daily" {
+			msg += "每日 00:00 UTC 重置。"
+		}
+		writeJSON(w, http.StatusConflict, map[string]any{"code": "budget_exceeded", "error": msg})
+		return
+	}
 	var disjoint *domain.DisjointRepoNodesError
 	if errors.As(err, &disjoint) {
 		writeJSON(w, http.StatusConflict, map[string]any{

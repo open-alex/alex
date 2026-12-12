@@ -18,7 +18,6 @@ const (
 	defaultTurnHistoryMaxChars  = 16000
 	defaultForkSnapshotTurns    = 6
 	defaultForkSnapshotMaxChars = 6000
-	defaultMatterBudgetZero     = 0
 	defaultInboxDrainBatchLimit = 64
 )
 
@@ -374,17 +373,8 @@ func (s *Service) SendThreadTurn(ctx context.Context, scope domain.AuthScope, th
 	}
 
 	now := s.now()
-	dailySpent, err := s.store.Runs().SumSpentSince(ctx, scope, utcDayStart(now))
-	if err != nil {
-		return SendThreadTurnResult{}, fmt.Errorf("engine.send_turn.daily_spent: %w", err)
-	}
-	budgetTarget := domain.Matter{MaxBudgetUSD: defaultMatterBudgetZero}
-	if linkedMatter != nil {
-		budgetTarget = *linkedMatter
-	}
-	if budgetErr := CheckBudget(budgetTarget, 0, dailySpent, s.BudgetLimits()); budgetErr != nil {
-		s.metrics.LoopCapHits.WithLabelValues("budget_precheck").Inc()
-		return SendThreadTurnResult{}, fmt.Errorf("engine.send_turn.budget: %w", budgetErr)
+	if err := s.checkTurnBudget(ctx, scope, linkedMatter, now); err != nil {
+		return SendThreadTurnResult{}, err
 	}
 
 	activeRun, err := s.findActiveThreadTurnRun(ctx, scope, thread.ID)
@@ -956,18 +946,8 @@ func (s *Service) drainThreadInbox(ctx context.Context, scope domain.AuthScope, 
 	}
 
 	now := s.now()
-	dailySpent, err := s.store.Runs().SumSpentSince(ctx, scope, utcDayStart(now))
-	if err != nil {
-		obs.Logger(ctx).Warn("drain inbox: sum daily spent failed", "thread_id", threadID, "err", err)
-		return false
-	}
-	budgetTarget := domain.Matter{MaxBudgetUSD: defaultMatterBudgetZero}
-	if linkedMatter != nil {
-		budgetTarget = *linkedMatter
-	}
-	if budgetErr := CheckBudget(budgetTarget, 0, dailySpent, s.BudgetLimits()); budgetErr != nil {
-		s.metrics.LoopCapHits.WithLabelValues("budget_precheck").Inc()
-		obs.Logger(ctx).Warn("drain inbox blocked by budget cap", "thread_id", threadID, "err", budgetErr)
+	if err := s.checkTurnBudget(ctx, scope, linkedMatter, now); err != nil {
+		obs.Logger(ctx).Warn("drain inbox: budget precheck failed", "thread_id", threadID, "err", err)
 		return false
 	}
 
@@ -2637,4 +2617,22 @@ func fallbackTitleStr(v, fallback string) string {
 		return s
 	}
 	return fallback
+}
+
+// Check before materializing front-desk targets and again on actual admission,
+// since concurrent runs can consume budget between those two steps.
+func (s *Service) checkTurnBudget(ctx context.Context, scope domain.AuthScope, matter *domain.Matter, now time.Time) error {
+	spent, err := s.store.Runs().SumSpentSince(ctx, scope, utcDayStart(now))
+	if err != nil {
+		return fmt.Errorf("engine.send_turn.daily_spent: %w", err)
+	}
+	var target domain.Matter
+	if matter != nil {
+		target = *matter
+	}
+	if err := CheckBudget(target, 0, spent, s.BudgetLimits()); err != nil {
+		s.metrics.LoopCapHits.WithLabelValues("budget_precheck").Inc()
+		return fmt.Errorf("engine.send_turn.budget: %w", err)
+	}
+	return nil
 }

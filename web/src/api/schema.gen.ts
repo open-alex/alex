@@ -3268,6 +3268,8 @@ export interface components {
             repo_ids?: string[];
             repo_names?: string[];
             open_gate_count: number;
+            /** @description Front desk created this destination without a run or queued input. */
+            dispatch_missing?: boolean;
             active_run_state?: string;
             active_node_id?: string;
             active_harness?: string;
