@@ -312,3 +312,80 @@ func TestSedimentThreadIdempotentAcrossDaysAndAutoTriggers(t *testing.T) {
 		t.Fatalf("expected AutoSedimentDisabled to skip archiving %q", disabledPath)
 	}
 }
+
+func TestSedimentThreadCascadeArchivesDescendantMattersAndThreads(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	dir := t.TempDir()
+	st, err := sqlite.Open(ctx, filepath.Join(dir, "alex.db"), obs.NewMetrics())
+	if err != nil {
+		t.Fatalf("sqlite.Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+	home, err := fsroot.ResolveHome(dir)
+	if err != nil {
+		t.Fatalf("ResolveHome: %v", err)
+	}
+	hubRoot, err := home.OpenHub("default", false)
+	if err != nil {
+		t.Fatalf("OpenHub: %v", err)
+	}
+	defer func() { _ = hubRoot.Close() }()
+
+	brain := fsroot.NewBrainStore(hubRoot)
+	eng := engine.NewService(st, obs.NewMetrics())
+	defer eng.Close()
+	eng.SetBrainStore(brain)
+	scope := domain.DefaultAuthScope()
+
+	parent, err := eng.CreateThread(ctx, scope, engine.CreateThreadInput{
+		SpaceID: "default",
+		Title:   "Parent Topic",
+	})
+	if err != nil {
+		t.Fatalf("CreateThread parent: %v", err)
+	}
+	m1, err := eng.CreateMatter(ctx, scope, engine.CreateMatterInput{
+		SpaceID:        "default",
+		Title:          "Child Matter 1",
+		Intent:         "child 1",
+		OriginThreadID: parent.ID,
+	})
+	if err != nil {
+		t.Fatalf("CreateMatter child1: %v", err)
+	}
+	m2, err := eng.CreateMatter(ctx, scope, engine.CreateMatterInput{
+		SpaceID:        "default",
+		Title:          "Grandchild Matter 2",
+		Intent:         "child 2",
+		OriginThreadID: m1.ThreadID,
+		ParentMatterID: m1.ID,
+	})
+	if err != nil {
+		t.Fatalf("CreateMatter child2: %v", err)
+	}
+
+	res, err := eng.SedimentThreadWithOptions(ctx, scope, parent.ID, true, true)
+	if err != nil {
+		t.Fatalf("SedimentThreadWithOptions: %v", err)
+	}
+	if !res.ThreadArchived || res.CascadedArchivedCount != 2 {
+		t.Fatalf("expected ThreadArchived=true and CascadedArchivedCount=2, got %+v", res)
+	}
+	for _, mid := range []string{m1.ID, m2.ID} {
+		gotM, err := st.Matters().GetMatter(ctx, scope, mid)
+		if err != nil {
+			t.Fatalf("GetMatter(%s): %v", mid, err)
+		}
+		if gotM.State != domain.MatterStateDone {
+			t.Fatalf("expected descendant matter %s closed to done, got %s", mid, gotM.State)
+		}
+		gotT, err := st.Threads().GetThread(ctx, scope, gotM.ThreadID)
+		if err != nil {
+			t.Fatalf("GetThread(%s): %v", gotM.ThreadID, err)
+		}
+		if gotT.State != domain.ThreadStateArchived {
+			t.Fatalf("expected descendant thread %s archived, got %s", gotM.ThreadID, gotT.State)
+		}
+	}
+}

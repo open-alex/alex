@@ -2399,6 +2399,13 @@ func (s *Service) MoveMatter(ctx context.Context, scope domain.AuthScope, matter
 				if _, iErr := tx.Threads().CancelThreadInboxItems(ctx, scope, matter.ThreadID, nil, now); iErr != nil {
 					obs.Logger(ctx).Warn("cancel inbox during move_matter failed", "thread_id", matter.ThreadID, "err", iErr)
 				}
+				if th, tErr := tx.Threads().GetThread(ctx, scope, matter.ThreadID); tErr == nil && th.Kind != domain.ThreadKindMain && th.State != domain.ThreadStateArchived {
+					th.State = domain.ThreadStateArchived
+					th.UpdatedAt = now
+					if uErr := tx.Threads().UpdateThread(ctx, scope, th); uErr != nil {
+						obs.Logger(ctx).Warn("archive thread during move_matter failed", "thread_id", matter.ThreadID, "err", uErr)
+					}
+				}
 			}
 			for _, r := range runs {
 				if domain.IsActiveRunState(r.State) {

@@ -23,7 +23,8 @@ type feishuSelfSyncRequest struct {
 }
 
 type sedimentThreadRequest struct {
-	Archive bool `json:"archive"`
+	Archive         bool `json:"archive"`
+	CascadeChildren bool `json:"cascade_children"`
 }
 
 func (s *Server) feishuSelfCallbackURL(r *http.Request) string {
@@ -136,7 +137,7 @@ func (s *Server) handleSedimentThread(w http.ResponseWriter, r *http.Request, sc
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	res, err := s.engine.SedimentThread(r.Context(), scope, threadID, req.Archive)
+	res, err := s.engine.SedimentThreadWithOptions(r.Context(), scope, threadID, req.Archive, req.CascadeChildren)
 	if err != nil {
 		writeFrontDeskErr(w, err)
 		return

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
+  Archive,
   ArrowUp,
   Check,
   ChevronDown,
@@ -187,6 +188,7 @@ export default function FrontDeskWorkspace({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [mentionOpen, setMentionOpen] = useState(false);
   const [summarizingTitle, setSummarizingTitle] = useState(false);
+  const [archiving, setArchiving] = useState(false);
   const [pendingSend, setPendingSend] = useState<{
     text: string;
     attachments?: InputAttachmentDTO[];
@@ -252,6 +254,31 @@ export default function FrontDeskWorkspace({
   const childStreams = useMemo(() => {
     if (!effectiveThreadId || isFrontDesk) return [];
     return streams.filter((s) => (s.origin_thread_id || "").trim() === effectiveThreadId);
+  }, [streams, effectiveThreadId, isFrontDesk]);
+
+  const activeDescendantCount = useMemo(() => {
+    if (!effectiveThreadId || isFrontDesk) return 0;
+    const byParent = new Map<string, FrontDeskStreamItemDTO[]>();
+    for (const s of streams) {
+      const pid = (s.origin_thread_id || "").trim();
+      if (!pid) continue;
+      const list = byParent.get(pid);
+      if (list) list.push(s);
+      else byParent.set(pid, [s]);
+    }
+    const seen = new Set<string>([effectiveThreadId]);
+    const queue = [effectiveThreadId];
+    let count = 0;
+    while (queue.length > 0) {
+      const cur = queue.shift()!;
+      for (const ch of byParent.get(cur) || []) {
+        if (seen.has(ch.id)) continue;
+        seen.add(ch.id);
+        queue.push(ch.id);
+        if (ch.group !== "archived") count++;
+      }
+    }
+    return count;
   }, [streams, effectiveThreadId, isFrontDesk]);
 
   const channelBySource = useMemo(() => {
@@ -842,19 +869,26 @@ export default function FrontDeskWorkspace({
     }
   };
 
-  const handleArchiveCurrent = async () => {
-    if (!effectiveThreadId || isFrontDesk) return;
+  const handleArchiveCurrent = async (cascadeChildren = activeDescendantCount > 0) => {
+    if (!effectiveThreadId || isFrontDesk || archiving) return;
+    setArchiving(true);
     try {
-      const res = await api.sedimentThread(effectiveThreadId, true);
+      const res = await api.sedimentThread(effectiveThreadId, true, cascadeChildren);
       await onRefreshStreams();
       onSelectFrontDesk();
+      const cascadeHint =
+        (res.cascaded_archived_count ?? 0) > 0
+          ? `，并同步归档 ${res.cascaded_archived_count} 个子会话`
+          : "";
       const sugHint =
         res.suggestions_created.length > 0
-          ? `，并提取 ${res.suggestions_created.length} 条 L0 画像建议待你在设置页确认`
+          ? `，提取 ${res.suggestions_created.length} 条 L0 建议`
           : "";
-      onNotify("success", `已沉降至 ${res.archive_path}${sugHint}`);
+      onNotify("success", `已沉降归档至 ${res.archive_path}${cascadeHint}${sugHint}`);
     } catch (err) {
       onNotify("error", err instanceof Error ? err.message : "沉降归档失败");
+    } finally {
+      setArchiving(false);
     }
   };
 
@@ -1423,6 +1457,28 @@ export default function FrontDeskWorkspace({
           )}
         </div>
         <div className="flex shrink-0 items-center gap-1">
+          {!isFrontDesk && effectiveThreadId && currentStream?.group !== "archived" && (
+            <button
+              type="button"
+              disabled={archiving}
+              onClick={() => void handleArchiveCurrent(activeDescendantCount > 0)}
+              title={
+                activeDescendantCount > 0
+                  ? `沉降归档当前会话并同步关闭归档其下 ${activeDescendantCount} 个未归档子会话`
+                  : "沉降归档当前会话并移出侧边栏活跃列表"
+              }
+              className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-[7px] px-2 text-[12px] text-ink-3 transition-colors hover:bg-hover hover:text-ink disabled:opacity-50"
+            >
+              <Archive className="size-3.5" />
+              <span className="hidden sm:inline">
+                {archiving
+                  ? "归档中…"
+                  : activeDescendantCount > 0
+                    ? `归档整串 (${activeDescendantCount + 1})`
+                    : "归档"}
+              </span>
+            </button>
+          )}
           {!isFrontDesk && effectiveThreadId && (
             <button
               type="button"
@@ -2506,10 +2562,15 @@ export default function FrontDeskWorkspace({
                   <div className="text-[11px] font-semibold text-ink-3">话题操作</div>
                   <button
                     type="button"
-                    onClick={() => void handleArchiveCurrent()}
-                    className="h-8 w-full rounded-[8px] border border-line-strong bg-surface text-[12px] font-medium text-ink hover:bg-hover"
+                    disabled={archiving}
+                    onClick={() => void handleArchiveCurrent(activeDescendantCount > 0)}
+                    className="h-8 w-full rounded-[8px] border border-line-strong bg-surface text-[12px] font-medium text-ink hover:bg-hover disabled:opacity-50"
                   >
-                    沉降归档 → Brain
+                    {archiving
+                      ? "归档中…"
+                      : activeDescendantCount > 0
+                        ? `沉降归档整串 (${activeDescendantCount + 1}) → Brain`
+                        : "沉降归档 → Brain"}
                   </button>
                 </div>
               </>

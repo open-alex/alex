@@ -659,10 +659,10 @@ export const api = {
     );
   },
 
-  sedimentThread: (threadId: string, archive = true) =>
+  sedimentThread: (threadId: string, archive = true, cascadeChildren = false) =>
     request<SedimentThreadResultDTO>(
       `/api/v1/threads/${encodeURIComponent(threadId)}/sediment`,
-      { method: "POST", body: JSON.stringify({ archive }) },
+      { method: "POST", body: JSON.stringify({ archive, cascade_children: cascadeChildren }) },
     ),
 
   listProjects: (spaceId: string, includeArchived = false) => {
@@ -1171,6 +1171,7 @@ export interface SedimentThreadResultDTO {
   summary: string;
   used_llm: boolean;
   thread_archived: boolean;
+  cascaded_archived_count?: number;
   suggestions_created: OwnerProfileSuggestionDTO[];
 }
 
