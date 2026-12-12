@@ -39,6 +39,16 @@ func TestFormatClaudeToolSummary(t *testing.T) {
 			input: map[string]any{"command": strings.Repeat("a", 120)},
 			want:  "tool_use: Bash — " + strings.Repeat("a", 96) + "…",
 		},
+		{
+			name: "long read path preserves trailing filename and line range",
+			tool: "Read",
+			input: map[string]any{
+				"file_path": "/" + strings.Repeat("workspace/", 12) + "repos/app/internal/server.go",
+				"offset":    401,
+				"limit":     200,
+			},
+			want: "tool_use: Read — …" + ("/" + strings.Repeat("workspace/", 12) + "repos/app/internal/server.go:L401+200")[len("/"+strings.Repeat("workspace/", 12)+"repos/app/internal/server.go:L401+200")-96:],
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

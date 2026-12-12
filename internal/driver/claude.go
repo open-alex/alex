@@ -437,6 +437,7 @@ func formatClaudeToolSummary(name string, input map[string]any) string {
 	if len(input) == 0 {
 		return base
 	}
+	const maxHintRunes = 96
 	for _, key := range []string{"command", "file_path", "path", "pattern", "query", "url", "skill", "description", "prompt"} {
 		raw, ok := input[key]
 		if !ok {
@@ -450,14 +451,53 @@ func formatClaudeToolSummary(name string, input map[string]any) string {
 		if compact == "" {
 			continue
 		}
+		isPath := key == "file_path" || key == "path"
+		if isPath && strings.EqualFold(name, "Read") {
+			if lineRange := formatReadLineRange(input); lineRange != "" {
+				compact += lineRange
+			}
+		}
 		runes := []rune(compact)
-		const maxHintRunes = 96
 		if len(runes) > maxHintRunes {
-			compact = string(runes[:maxHintRunes]) + "…"
+			if isPath {
+				// Keep the trailing repo/file path (and line range) rather than the long workspace root prefix.
+				compact = "…" + string(runes[len(runes)-maxHintRunes:])
+			} else {
+				compact = string(runes[:maxHintRunes]) + "…"
+			}
 		}
 		return base + " — " + compact
 	}
 	return base
+}
+
+func formatReadLineRange(input map[string]any) string {
+	offset, hasOffset := asPositiveInt(input["offset"])
+	limit, hasLimit := asPositiveInt(input["limit"])
+	switch {
+	case hasOffset && hasLimit:
+		return fmt.Sprintf(":L%d+%d", offset, limit)
+	case hasOffset:
+		return fmt.Sprintf(":L%d", offset)
+	case hasLimit:
+		return fmt.Sprintf(":+%d", limit)
+	default:
+		return ""
+	}
+}
+
+func asPositiveInt(v any) (int, bool) {
+	switch n := v.(type) {
+	case int:
+		return n, n > 0
+	case int64:
+		return int(n), n > 0
+	case float64:
+		iv := int(n)
+		return iv, iv > 0
+	default:
+		return 0, false
+	}
 }
 
 func terminalFromWait(ctx context.Context, waitErr error, stderr string) Event {

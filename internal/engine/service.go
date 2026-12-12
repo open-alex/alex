@@ -930,6 +930,7 @@ func (s *Service) CheckActiveRunBudget(ctx context.Context, scope domain.AuthSco
 // circuit recovery (half_open -> healthy), deterministic ContextPack.Progress extraction,
 // merge_resolve continuation/cleanup, Step DAG auto-advancement, and quota handoff.
 func (s *Service) OnRunTerminal(ctx context.Context, scope domain.AuthScope, run domain.Run, changedFiles []string) {
+	s.dismissStaleWatchdogGatesForRun(ctx, scope, run, s.now())
 	if run.IsTurnRun() {
 		s.handleTurnRunTerminal(ctx, scope, run)
 		return
@@ -1276,6 +1277,83 @@ func (s *Service) OpenWatchdogGate(ctx context.Context, scope domain.AuthScope, 
 		s.onGateOpened(g)
 	}
 	return g, err
+}
+
+// dismissStaleWatchdogGatesForRun auto-cancels any open Watchdog ("Keep Waiting / Cancel Matter")
+// gates tied to a Run that has already reached a terminal state, and resumes the Matter from
+// waiting_human back to active when no other open gates remain so DAG/profile finalization proceeds.
+func (s *Service) dismissStaleWatchdogGatesForRun(ctx context.Context, scope domain.AuthScope, run domain.Run, now time.Time) {
+	if s.store == nil || run.ID == "" {
+		return
+	}
+	var (
+		gates []domain.Gate
+		err   error
+	)
+	switch {
+	case run.MatterID != "":
+		gates, err = s.store.Gates().ListGatesByMatter(ctx, scope, run.MatterID)
+	case run.ThreadID != "":
+		gates, err = s.store.Gates().ListGatesByThread(ctx, scope, run.ThreadID)
+	default:
+		return
+	}
+	if err != nil || len(gates) == 0 {
+		return
+	}
+	var stale []domain.Gate
+	otherOpen := 0
+	for _, g := range gates {
+		if g.State != domain.GateStateOpen {
+			continue
+		}
+		if g.RunID == run.ID && strings.HasPrefix(g.IdempotencyKey, "watchdog:") {
+			stale = append(stale, g)
+		} else {
+			otherOpen++
+		}
+	}
+	if len(stale) == 0 {
+		return
+	}
+	note := fmt.Sprintf("Run %s reached terminal state (%s); watchdog alert auto-dismissed", run.ID, run.State)
+	if txErr := s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
+		for _, g := range stale {
+			if err := tx.Gates().TransitionGateState(ctx, scope, g.ID, domain.GateStateOpen, domain.GateStateCanceled, "", note, &now, now); err != nil {
+				if errors.Is(err, domain.ErrConflict) || errors.Is(err, domain.ErrInvalidTransition) {
+					continue
+				}
+				return err
+			}
+			if err := tx.Events().AppendEvent(ctx, scope, domain.Event{
+				SpaceID:    g.SpaceID,
+				Visibility: domain.VisibilityPrivate,
+				Source:     "engine",
+				Identity:   domain.IdentitySystem,
+				Kind:       "gate.canceled",
+				ThreadID:   g.ThreadID,
+				MatterID:   g.MatterID,
+				StepID:     g.StepID,
+				RunID:      run.ID,
+				GateID:     g.ID,
+				TraceID:    run.TraceID,
+				Summary:    note,
+				OccurredAt: now,
+			}); err != nil {
+				return err
+			}
+		}
+		if run.MatterID != "" && otherOpen == 0 {
+			if m, mErr := tx.Matters().GetMatter(ctx, scope, run.MatterID); mErr == nil && m.State == domain.MatterStateWaitingHuman {
+				if tErr := tx.Matters().TransitionMatterState(ctx, scope, m.ID, domain.MatterStateWaitingHuman, domain.MatterStateActive, now); tErr != nil && !errors.Is(tErr, domain.ErrConflict) && !errors.Is(tErr, domain.ErrInvalidTransition) {
+					return tErr
+				}
+			}
+		}
+		return nil
+	}); txErr != nil {
+		obs.Logger(ctx).Warn("auto-dismiss stale watchdog gates failed", "run_id", run.ID, "err", txErr)
+	}
 }
 
 func (s *Service) defaultFallbacksExcluding(current string) []string {

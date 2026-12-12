@@ -503,3 +503,75 @@ func TestStepQuotaHandoffUsesScheduleJointAndPropagatesModel(t *testing.T) {
 			res.ReplacementRun.HarnessInstanceID, res.ReplacementRun.Model, res.ReplacementRun.ReasoningEffort)
 	}
 }
+
+func TestOnRunTerminalAutoDismissesStaleWatchdogGateAndResumesMatter(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "alex.db"), obs.NewMetrics())
+	if err != nil {
+		t.Fatalf("sqlite.Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	scope := domain.DefaultAuthScope()
+	now := time.Now().UTC()
+	if err := st.Nodes().UpsertNode(ctx, scope, domain.Node{
+		ID:               "worker-1",
+		Name:             "Worker 1",
+		State:            domain.NodeStateOnline,
+		CapacitySlots:    4,
+		HarnessInstances: []string{"mock"},
+		UpdatedAt:        now,
+	}); err != nil {
+		t.Fatalf("UpsertNode: %v", err)
+	}
+
+	svc := engine.NewService(st, obs.NewMetrics())
+	defer svc.Close()
+
+	matter, err := svc.CreateMatter(ctx, scope, engine.CreateMatterInput{
+		Title:  "Deep profile",
+		Kind:   domain.MatterKindCoding,
+		Intent: "Profile repository",
+	})
+	if err != nil {
+		t.Fatalf("CreateMatter: %v", err)
+	}
+	planRes, err := svc.PlanSteps(ctx, scope, matter.ID, []engine.PlannedStepSpec{{
+		Name:              "profile",
+		HarnessInstanceID: "mock",
+		Prompt:            "inspect repo",
+	}})
+	if err != nil || len(planRes.DispatchedRuns) != 1 {
+		t.Fatalf("PlanSteps: res=%+v err=%v", planRes, err)
+	}
+	run := planRes.DispatchedRuns[0]
+	_ = st.Runs().TransitionRunState(ctx, scope, run.ID, domain.RunStateQueued, domain.RunStateDispatching, domain.RunPatch{UpdatedAt: now})
+	_ = st.Runs().TransitionRunState(ctx, scope, run.ID, domain.RunStateDispatching, domain.RunStateRunning, domain.RunPatch{UpdatedAt: now})
+	run, _ = st.Runs().GetRun(ctx, scope, run.ID)
+
+	// Open a Watchdog gate while the run is active; Matter moves to waiting_human.
+	gate, err := svc.OpenWatchdogGate(ctx, scope, run, "repeated_tool_loop", "repeated signature")
+	if err != nil {
+		t.Fatalf("OpenWatchdogGate: %v", err)
+	}
+	mMid, _ := st.Matters().GetMatter(ctx, scope, matter.ID)
+	if mMid.State != domain.MatterStateWaitingHuman {
+		t.Fatalf("expected waiting_human after watchdog gate, got %s", mMid.State)
+	}
+
+	// Run succeeds and OnRunTerminal fires: stale Watchdog gate must auto-cancel and Matter advance out of waiting_human.
+	_ = st.Runs().TransitionRunState(ctx, scope, run.ID, domain.RunStateRunning, domain.RunStateSucceeded, domain.RunPatch{UpdatedAt: now.Add(time.Second)})
+	_ = st.Runs().TransitionStepState(ctx, scope, run.StepID, domain.StepStateRunning, domain.StepStateSucceeded, now.Add(time.Second))
+	run, _ = st.Runs().GetRun(ctx, scope, run.ID)
+	svc.OnRunTerminal(ctx, scope, run, nil)
+
+	gotGate, err := st.Gates().GetGate(ctx, scope, gate.ID)
+	if err != nil || gotGate.State != domain.GateStateCanceled {
+		t.Fatalf("expected watchdog gate auto-canceled on terminal run, got %+v err=%v", gotGate, err)
+	}
+	mAfter, _ := st.Matters().GetMatter(ctx, scope, matter.ID)
+	if mAfter.State == domain.MatterStateWaitingHuman {
+		t.Fatalf("expected Matter to advance out of waiting_human once watchdog gate dismissed, still waiting_human")
+	}
+}

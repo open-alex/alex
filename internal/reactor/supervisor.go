@@ -21,7 +21,7 @@ const (
 	defaultWatchdogMinDisk        = 5 * 1024 * 1024 * 1024 // 5 GiB
 	defaultAlertCooldown          = 10 * time.Minute
 	defaultMaxConsecutiveToolFail = 5
-	defaultMaxRepeatedToolSig     = 4
+	defaultMaxRepeatedToolSig     = 8
 	defaultWatchdogEventWindow    = 40
 )
 
@@ -302,9 +302,20 @@ func toolEventFingerprint(ev domain.Event) string {
 	if norm == "" {
 		return ""
 	}
+	// Prefix-truncated display summaries (ending with "…" or "...") lose their distinguishing tail
+	// (such as filename, line range, or command flags) and must never be treated as identical tool
+	// signatures unless the raw PayloadJSON carries a single exact canonical tool_use block.
+	if strings.HasSuffix(norm, "…") || strings.HasSuffix(norm, "...") {
+		return claudeBareToolPayloadFingerprint(ev.PayloadJSON)
+	}
 	// Bare legacy "tool_use: <name>" summaries omit arguments; inspect PayloadJSON so
 	// unrelated sequential commands (e.g. distinct Bash calls) do not trip repeated_tool_loop.
 	if strings.HasPrefix(norm, "tool_use:") && !strings.Contains(norm, " — ") {
+		return claudeBareToolPayloadFingerprint(ev.PayloadJSON)
+	}
+	// Bare argumentless summaries from agy/codex (e.g. "run_command", "file_change",
+	// "mcp_tool_call", "subagent: completed") omit arguments and must not trip loop detection.
+	if !strings.ContainsAny(norm, " \t") || strings.HasPrefix(norm, "subagent:") {
 		return claudeBareToolPayloadFingerprint(ev.PayloadJSON)
 	}
 	return norm
@@ -366,6 +377,7 @@ func normalizeToolFingerprint(summary string) string {
 	s := strings.TrimSpace(strings.ToLower(summary))
 	s = strings.TrimSuffix(s, "[start]")
 	s = strings.TrimSuffix(s, "[done]")
+	s = strings.TrimSuffix(s, "[completed]")
 	s = strings.TrimSuffix(s, "[failed]")
 	s = strings.TrimSuffix(s, "[error]")
 	return strings.TrimSpace(s)

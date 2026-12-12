@@ -202,6 +202,46 @@ func TestWatchdogToolLoopDistinguishesArguments(t *testing.T) {
 			},
 			wantTrip: true,
 		},
+		{
+			name: "right-truncated long path summaries with transcript_ref payload do not false-positive",
+			events: []domain.Event{
+				{RunID: "r1", Kind: "run.tool_call", Summary: "tool_use: Read — /var/workspaces/tenant/owner/default/_spaces/default/repos/app/…", PayloadJSON: []byte(`{"seq":1,"transcript_ref":"blobs/transcripts/2026/12/r1.ndjson"}`)},
+				{RunID: "r1", Kind: "run.tool_call", Summary: "tool_use: Read — /var/workspaces/tenant/owner/default/_spaces/default/repos/app/…", PayloadJSON: []byte(`{"seq":2,"transcript_ref":"blobs/transcripts/2026/12/r1.ndjson"}`)},
+				{RunID: "r1", Kind: "run.tool_call", Summary: "tool_use: Read — /var/workspaces/tenant/owner/default/_spaces/default/repos/app/…", PayloadJSON: []byte(`{"seq":3,"transcript_ref":"blobs/transcripts/2026/12/r1.ndjson"}`)},
+				{RunID: "r1", Kind: "run.tool_call", Summary: "tool_use: Read — /var/workspaces/tenant/owner/default/_spaces/default/repos/app/…", PayloadJSON: []byte(`{"seq":4,"transcript_ref":"blobs/transcripts/2026/12/r1.ndjson"}`)},
+			},
+			wantTrip: false,
+		},
+		{
+			name: "bare argumentless agy/codex tool summaries do not false-positive",
+			events: []domain.Event{
+				{RunID: "r1", Kind: "run.tool_call", Summary: "run_command [done]"},
+				{RunID: "r1", Kind: "run.tool_call", Summary: "run_command [done]"},
+				{RunID: "r1", Kind: "run.tool_call", Summary: "run_command [done]"},
+				{RunID: "r1", Kind: "run.tool_call", Summary: "run_command [done]"},
+			},
+			wantTrip: false,
+		},
+		{
+			name: "left-truncated distinct read paths do not trip",
+			events: []domain.Event{
+				{RunID: "r1", Kind: "run.tool_call", Summary: "tool_use: Read — …/repos/app/internal/a.go"},
+				{RunID: "r1", Kind: "run.tool_call", Summary: "tool_use: Read — …/repos/app/internal/b.go"},
+				{RunID: "r1", Kind: "run.tool_call", Summary: "tool_use: Read — …/repos/app/internal/c.go"},
+				{RunID: "r1", Kind: "run.tool_call", Summary: "tool_use: Read — …/repos/app/internal/d.go"},
+			},
+			wantTrip: false,
+		},
+		{
+			name: "left-truncated identical read path and line range repeated 4 times trips",
+			events: []domain.Event{
+				{RunID: "r1", Kind: "run.tool_call", Summary: "tool_use: Read — …/repos/app/internal/a.go:L1+200"},
+				{RunID: "r1", Kind: "run.tool_call", Summary: "tool_use: Read — …/repos/app/internal/a.go:L1+200"},
+				{RunID: "r1", Kind: "run.tool_call", Summary: "tool_use: Read — …/repos/app/internal/a.go:L1+200"},
+				{RunID: "r1", Kind: "run.tool_call", Summary: "tool_use: Read — …/repos/app/internal/a.go:L1+200"},
+			},
+			wantTrip: true,
+		},
 	}
 
 	for _, tc := range cases {
