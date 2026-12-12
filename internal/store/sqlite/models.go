@@ -508,6 +508,7 @@ type mergeQueueRow struct {
 func (mergeQueueRow) TableName() string { return "merge_queue" }
 
 type threadRow struct {
+	Topic         string `gorm:"column:topic"`
 	ID            string `gorm:"column:id;primaryKey"`
 	TenantID      string `gorm:"column:tenant_id"`
 	SpaceID       string `gorm:"column:space_id"`

@@ -78,6 +78,7 @@ type ThreadInboxItem struct {
 
 // Thread is a linear human-Agent dialogue context independent of Matter deliverable lifecycles.
 type Thread struct {
+	Topic         string
 	ID            string
 	TenantID      string
 	SpaceID       string
@@ -178,8 +179,18 @@ type ChannelMessageRef struct {
 	CreatedAt         time.Time
 }
 
+// TopicEntry records only material the owner explicitly shared from a thread.
+type TopicEntry struct {
+	ID, SpaceID, Topic, ThreadID, Kind, Body, MatterID string
+	CreatedAt                                          time.Time
+}
+
 // ThreadFilter constrains Thread list queries.
 type ThreadFilter struct {
+	Catalog bool
+	Cursor  string
+	Topic   string
+	Search  string
 	SpaceID string
 	Kind    ThreadKind
 	State   ThreadState
@@ -188,6 +199,8 @@ type ThreadFilter struct {
 
 // ThreadRepo persists Threads, Turns, and per-harness native ThreadSessions.
 type ThreadRepo interface {
+	AddTopicEntry(ctx context.Context, scope AuthScope, entry TopicEntry) (bool, error)
+	ListTopicEntries(ctx context.Context, scope AuthScope, spaceID, topic, cursor string) ([]TopicEntry, error)
 	CreateThread(ctx context.Context, scope AuthScope, t Thread) error
 	GetThread(ctx context.Context, scope AuthScope, id string) (Thread, error)
 	GetMainThread(ctx context.Context, scope AuthScope, spaceID string) (Thread, error)

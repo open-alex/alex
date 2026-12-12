@@ -1,14 +1,28 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { FrontDeskStreamItemDTO } from "../../api/client";
+import { api, type FrontDeskStreamItemDTO } from "../../api/client";
 import { isImeComposing } from "../../lib/keyboard";
 
 interface CmdKSwitcherProps {
+  onDoc: (path: string) => void;
+  space: string;
   open: boolean;
   streams: FrontDeskStreamItemDTO[];
   onClose: () => void;
   onSelectFrontDesk: () => void;
   onSelectStream: (streamId: string) => void;
-  onSelectSection: (section: "spaces" | "board" | "nodes" | "brain" | "usage" | "settings") => void;
+  onSelectSection: (
+    section:
+      | "topics"
+      | "events"
+      | "timers"
+      | "activity"
+      | "spaces"
+      | "board"
+      | "nodes"
+      | "brain"
+      | "usage"
+      | "settings",
+  ) => void;
 }
 
 interface CmdKEntry {
@@ -19,6 +33,8 @@ interface CmdKEntry {
 }
 
 export function CmdKSwitcher({
+  onDoc,
+  space,
   open,
   streams,
   onClose,
@@ -38,6 +54,65 @@ export function CmdKSwitcher({
     }
   }, [open]);
 
+  const [matches, setMatches] = useState<{ key: string; rows: CmdKEntry[] }>();
+  useEffect(() => {
+    if (!open || !query.trim() || !space) return;
+    const controller = new AbortController();
+    const signal = controller.signal;
+    const timer = setTimeout(async () => {
+      const q = query.trim();
+      const [threads, events, docs, timers] = await Promise.allSettled([
+        api.threadCatalog(space, q, "", "", signal),
+        api.searchEvents(q, space),
+        api.listBrainDocs(q, space),
+        api.listScheduledTimers(),
+      ]);
+      if (signal.aborted) return;
+      const rows: CmdKEntry[] = [];
+      if (threads.status === "fulfilled")
+        for (const t of threads.value.slice(0, 10))
+          rows.push({
+            key: "t-" + t.id,
+            title: t.title || "总台",
+            subtitle: (t.topic || "会话") + " · 标题或正文",
+            onPick: () => onSelectStream(t.id),
+          });
+      if (events.status === "fulfilled")
+        for (const e of events.value.filter((e) => e.space_id === space).slice(0, 4))
+          rows.push({
+            key: "e-" + e.id,
+            title: e.summary || e.kind,
+            subtitle: "事件 · " + e.kind,
+            onPick: () => (e.thread_id ? onSelectStream(e.thread_id) : onSelectSection("events")),
+          });
+      if (docs.status === "fulfilled")
+        for (const d of docs.value.filter((d) => d.space_id === space).slice(0, 5))
+          rows.push({
+            key: "d-" + d.path,
+            title: d.title,
+            subtitle: "知识 · " + d.path,
+            onPick: () => onDoc(d.path),
+          });
+      if (timers.status === "fulfilled")
+        for (const t of timers.value
+          .filter(
+            (t) =>
+              streams.some((s) => s.id === t.thread_id) && t.prompt.toLowerCase().includes(q.toLowerCase()),
+          )
+          .slice(0, 4))
+          rows.push({
+            key: "r-" + t.id,
+            title: t.prompt,
+            subtitle: "定时任务 · " + new Date(t.fire_at).toLocaleString(),
+            onPick: () => onSelectStream(t.thread_id),
+          });
+      setMatches({ key: space + "|" + query, rows });
+    }, 300);
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [open, query, space]);
   const entries = useMemo<CmdKEntry[]>(() => {
     const q = query.trim().toLowerCase();
     const list: CmdKEntry[] = [
@@ -50,21 +125,78 @@ export function CmdKSwitcher({
       ...streams.map((s) => ({
         key: s.id,
         title: s.title,
-        subtitle: s.status_line || (s.group === "working" ? "进行中" : s.group === "needs_you" ? "待拍板" : "活跃"),
+        subtitle:
+          s.status_line || (s.group === "working" ? "进行中" : s.group === "needs_you" ? "待拍板" : "活跃"),
         onPick: () => onSelectStream(s.id),
       })),
-      { key: "nav-spaces", title: "Spaces · 空间管理", subtitle: "切换、关注/静音/隐藏空间与配置节点绑定策略", onPick: () => onSelectSection("spaces") },
-      { key: "nav-board", title: "全局总览（看板）", subtitle: "按状态俯瞰全部话题与事项", onPick: () => onSelectSection("board") },
-      { key: "nav-nodes", title: "Hub 与节点", subtitle: "查看 Hub 基础信息、执行主机与 Harness 运行态", onPick: () => onSelectSection("nodes") },
-      { key: "nav-brain", title: "知识库与密钥", subtitle: "Brain Markdown 知识库、图谱与加密密钥", onPick: () => onSelectSection("brain") },
-      { key: "nav-usage", title: "用量与订阅额度", subtitle: "订阅配额窗口、Harness 熔断冷却与 Token 费用趋势", onPick: () => onSelectSection("usage") },
-      { key: "nav-settings", title: "Settings · 设置", subtitle: "总台分诊 (Jev/本地模型)、Agents、渠道与 Token", onPick: () => onSelectSection("settings") },
+      {
+        key: "nav-topics",
+        title: "话题",
+        subtitle: "浏览多段会话与共享结论",
+        onPick: () => onSelectSection("topics"),
+      },
+      {
+        key: "nav-events",
+        title: "事件流",
+        subtitle: "搜索来源、类型和事件",
+        onPick: () => onSelectSection("events"),
+      },
+      {
+        key: "nav-timers",
+        title: "定时任务",
+        subtitle: "安排单次或周期唤醒",
+        onPick: () => onSelectSection("timers"),
+      },
+      {
+        key: "nav-activity",
+        title: "运行与诊断",
+        subtitle: "执行详情与因果时间线",
+        onPick: () => onSelectSection("activity"),
+      },
+      {
+        key: "nav-spaces",
+        title: "Spaces · 空间管理",
+        subtitle: "切换、关注/静音/隐藏空间与配置节点绑定策略",
+        onPick: () => onSelectSection("spaces"),
+      },
+      {
+        key: "nav-board",
+        title: "全局总览（看板）",
+        subtitle: "按状态俯瞰全部话题与事项",
+        onPick: () => onSelectSection("board"),
+      },
+      {
+        key: "nav-nodes",
+        title: "Hub 与节点",
+        subtitle: "查看 Hub 基础信息、执行主机与 Harness 运行态",
+        onPick: () => onSelectSection("nodes"),
+      },
+      {
+        key: "nav-brain",
+        title: "知识库与密钥",
+        subtitle: "Brain Markdown 知识库、图谱与加密密钥",
+        onPick: () => onSelectSection("brain"),
+      },
+      {
+        key: "nav-usage",
+        title: "用量与订阅额度",
+        subtitle: "订阅配额窗口、Harness 熔断冷却与 Token 费用趋势",
+        onPick: () => onSelectSection("usage"),
+      },
+      {
+        key: "nav-settings",
+        title: "Settings · 设置",
+        subtitle: "总台分诊 (Jev/本地模型)、Agents、渠道与 Token",
+        onPick: () => onSelectSection("settings"),
+      },
     ];
     if (!q) return list;
-    return list.filter(
+    const local = list.filter(
       (it) => it.title.toLowerCase().includes(q) || it.subtitle.toLowerCase().includes(q),
     );
-  }, [query, streams, onSelectFrontDesk, onSelectStream, onSelectSection]);
+    const remote = matches?.key === space + "|" + query ? matches.rows : [];
+    return [...local, ...remote.filter((m) => !local.some((l) => "t-" + l.key === m.key))];
+  }, [matches, space, query, streams, onSelectFrontDesk, onSelectStream, onSelectSection]);
 
   useEffect(() => {
     setActiveIdx(0);
@@ -102,7 +234,7 @@ export function CmdKSwitcher({
               onClose();
             }
           }}
-          placeholder="切到总台、任意话题或页面…"
+          placeholder="搜索会话、正文、知识、任务或事件…"
           className="w-full border-b border-line bg-transparent px-4 py-3 text-[14px] text-ink outline-none placeholder:text-ink-3"
         />
         <div className="max-h-[320px] overflow-y-auto p-1.5">

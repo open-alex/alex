@@ -1,3 +1,7 @@
+import { useWorkspace, runSource } from "../components/workspace/session";
+import { RunFiles } from "../components/workspace/Review";
+import Dock from "../components/workspace/Dock";
+import { Files } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Archive,
@@ -83,6 +87,8 @@ import { isImeComposing } from "../lib/keyboard";
 import LoadingState from "../components/beautifui/LoadingState";
 
 export interface ThreadViewProps {
+  prompt: string;
+  onDraftChange: (key: string, value: React.SetStateAction<string>) => void;
   mode: "main" | "thread";
   threadId?: string | null;
   spaceId?: string;
@@ -139,6 +145,7 @@ function CollapsibleUserBubble({
   text,
   attachments,
   spaceId,
+  onPreview,
   retryingArtifactId,
   onRetryTranscribe,
   align = "right",
@@ -149,6 +156,7 @@ function CollapsibleUserBubble({
   text: string;
   attachments?: InputAttachmentDTO[];
   spaceId?: string;
+  onPreview?: (att: InputAttachmentDTO) => void;
   retryingArtifactId?: string | null;
   onRetryTranscribe?: (artifactId: string) => void;
   align?: "right" | "full";
@@ -205,6 +213,7 @@ function CollapsibleUserBubble({
         </div>
         {attachments && attachments.length > 0 && (
           <TurnAttachments
+            onPreview={onPreview}
             attachments={attachments}
             spaceId={spaceId}
             retryingArtifactId={retryingArtifactId}
@@ -222,6 +231,8 @@ function CollapsibleUserBubble({
 }
 
 export default function ThreadView({
+  prompt,
+  onDraftChange,
   mode,
   threadId,
   spaceId = "",
@@ -250,7 +261,10 @@ export default function ThreadView({
   const [transcript, setTranscript] = useState("");
   const [refreshing, setRefreshing] = useState(false);
 
-  const [prompt, setPrompt] = useState("");
+  const setPrompt = useCallback(
+    (value: React.SetStateAction<string>) => onDraftChange(threadId || "main:" + spaceId, value),
+    [threadId, spaceId, onDraftChange],
+  );
   const [agent, setAgent] = useState<AgentSelection>({ harnessId: "", model: "", effort: "" });
   const [showRepoEditor, setShowRepoEditor] = useState(false);
   const [repoDir, setRepoDir] = useState("");
@@ -285,15 +299,23 @@ export default function ThreadView({
   const [mdBarOpen, setMdBarOpen] = useState(false);
   const [mdMode, setMdMode] = useState<"edit" | "preview">("edit");
   const [mdExpanded, setMdExpanded] = useState(false);
-  const [richPasteUndo, setRichPasteUndo] = useState<{ previous: string; plain: string; start: number; end: number } | null>(null);
+  const [richPasteUndo, setRichPasteUndo] = useState<{
+    previous: string;
+    plain: string;
+    start: number;
+    end: number;
+  } | null>(null);
   const [retryingArtKey, setRetryingArtKey] = useState<string | null>(null);
   const composerAttachments = useComposerAttachments(targetKey, effectiveSpaceId, onNotify);
 
-  const appendTranscriptToPrompt = useCallback((text: string) => {
-    const clean = text.trim();
-    if (!clean) return;
-    setPrompt((prev) => (prev.trim() ? `${prev.trimEnd()}\n${clean}` : clean));
-  }, []);
+  const appendTranscriptToPrompt = useCallback(
+    (text: string) => {
+      const clean = text.trim();
+      if (!clean) return;
+      setPrompt((prev) => (prev.trim() ? `${prev.trimEnd()}\n${clean}` : clean));
+    },
+    [setPrompt],
+  );
 
   const handleVoiceRecorded = useCallback(
     (file: File, durationMs: number) => {
@@ -621,11 +643,20 @@ export default function ThreadView({
   const readOnlyBanner = isMatterClosed
     ? `该事项已${matter?.state === "canceled" ? "取消" : "完成"}，点击右上角「重新打开」或在看板拖拽回「进行中」后再继续对话。`
     : isThreadArchived
-      ? "该话题已归档，在右上角菜单取消归档后可继续对话。"
+      ? "该会话已归档，在右上角菜单取消归档后可继续对话。"
       : null;
 
-  const changedFiles = matter?.context_pack?.progress?.changed_files ?? [];
-
+  const waiting = runs.some((r) => r.state === "awaiting_approval");
+  const desk = useWorkspace(
+    detail,
+    () => setInspectorOpen(false),
+    (text) => {
+      setPrompt((old) => [old, text].filter(Boolean).join("\n\n"));
+      requestAnimationFrame(() => promptInputRef.current?.focus());
+    },
+    waiting || !!readOnlyBanner || thread?.state === "archived",
+  );
+  const showDock = !!detail && !inspectorOpen && desk.state.open;
   const handleCopyResume = useCallback(
     (cmd: string) => {
       void navigator.clipboard?.writeText(cmd).catch(() => {});
@@ -646,7 +677,7 @@ export default function ThreadView({
       onNotify("info", "附件仍在上传中，请稍候…");
       return;
     }
-    if (!thread || busyAction || (!text && readyAtts.length === 0) || readOnlyBanner) return;
+    if (waiting || !thread || busyAction || (!text && readyAtts.length === 0) || readOnlyBanner) return;
     setBusyAction(true);
     try {
       const res = await api.sendThreadTurn(thread.id, {
@@ -892,13 +923,13 @@ export default function ThreadView({
       ? "主对话"
       : matter
         ? matter.title
-        : thread.title.trim() || (normalizeSourceChannel(thread.source_channel) !== "web" ? sourceVis.label : "未命名话题");
+        : thread.title.trim() ||
+          (normalizeSourceChannel(thread.source_channel) !== "web" ? sourceVis.label : "未命名会话");
 
   const goalText = (matter?.context_pack?.intent ?? "").trim();
   const backgroundSnapshot = (matter?.context_pack?.background ?? "").trim();
   const showGoalCard =
-    Boolean(matter && goalText) &&
-    (turns.length === 0 || turns[0].user_text.trim() !== goalText);
+    Boolean(matter && goalText) && (turns.length === 0 || turns[0].user_text.trim() !== goalText);
   const canComplete = Boolean(matter && !isMatterClosed && matter.state !== "waiting_human");
   const uniqueBoundChannels = Array.from(new Set(bindings.map((b) => b.channel)));
 
@@ -961,6 +992,7 @@ export default function ThreadView({
     });
   };
   const canSendTurn =
+    !waiting &&
     !busyAction &&
     !composerAttachments.hasPending &&
     (Boolean(prompt.trim()) || composerAttachments.readyAttachments.length > 0);
@@ -1223,14 +1255,21 @@ export default function ThreadView({
 
           <button
             type="button"
+            title="本会话文件"
+            aria-label="本会话文件"
+            className="ws-icon"
+            onClick={() => (showDock ? desk.hide() : desk.reveal())}
+          >
+            <Files size={16} />
+          </button>
+          <button
+            type="button"
             aria-label="切换详情抽屉"
             aria-pressed={inspectorOpen}
             title="详情与运行态 (⌘I)"
             onClick={() => setInspectorOpen((v) => !v)}
             className={`ade-press inline-flex h-7 items-center justify-center gap-1.5 rounded-[7px] px-2 text-[12px] font-medium transition-colors ${
-              inspectorOpen
-                ? "bg-hover text-ink shadow-hairline"
-                : "text-ink-3 hover:bg-hover hover:text-ink"
+              inspectorOpen ? "bg-hover text-ink shadow-hairline" : "text-ink-3 hover:bg-hover hover:text-ink"
             }`}
           >
             <PanelRight className="size-3.5" />
@@ -1252,8 +1291,11 @@ export default function ThreadView({
       </header>
 
       {/* Main Split: Reading Flow + Collapsible Inspector Drawer (Default CLOSED) */}
-      <div className="flex min-h-0 flex-1 overflow-hidden">
-        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+      <div className="relative flex min-h-0 flex-1 overflow-hidden">
+        <div
+          inert={showDock && (desk.narrow || desk.state.wide)}
+          className="ws-chat flex min-w-0 flex-1 flex-col overflow-hidden"
+        >
           <div className="min-h-0 flex-1 overflow-y-auto px-5 py-6 sm:px-8">
             <div key={thread.id} className="ade-view-enter mx-auto w-full max-w-[780px] space-y-6">
               {showGoalCard && (
@@ -1265,6 +1307,7 @@ export default function ThreadView({
                 />
               )}
 
+              {desk.runs[0] && <RunFiles desk={desk} run={desk.runs[0]} />}
               {backgroundSnapshot && (
                 <details className="rounded-[10px] border border-line bg-inset/45 px-3.5 py-2 text-[12px] text-ink-2">
                   <summary className="cursor-pointer select-none font-medium text-ink-3 transition-colors hover:text-ink">
@@ -1320,19 +1363,21 @@ export default function ThreadView({
                           events={item.events}
                           nodes={nodes}
                           isLatest={isLatest}
-                          changedFiles={isLatest ? changedFiles : []}
+
                           onCopyResume={handleCopyResume}
                           onStopRun={(id) => void handleCancelRun(id)}
-                          onOpenInspector={openInspectorAt}
+                          onOpenInspector={(tab) =>
+                            tab === "files"
+                              ? desk.open({ kind: "changes", source: runSource(item.run) })
+                              : openInspectorAt(tab)
+                          }
                         />
                       );
                     }
                     if (item.turn.origin === "system" && !item.turn.user_text.trim()) {
                       const parts = (item.turn.source_message_id ?? "").split(":");
-                      const milestoneThreadId =
-                        parts[0] === "milestone" && parts.length >= 4 ? parts[2] : "";
-                      const milestoneState =
-                        parts[0] === "milestone" && parts.length >= 4 ? parts[3] : "";
+                      const milestoneThreadId = parts[0] === "milestone" && parts.length >= 4 ? parts[2] : "";
+                      const milestoneState = parts[0] === "milestone" && parts.length >= 4 ? parts[3] : "";
                       return (
                         <div
                           key={item.key}
@@ -1376,6 +1421,12 @@ export default function ThreadView({
                           seq={item.turn.seq}
                           text={item.turn.user_text}
                           attachments={item.turn.attachments}
+                          onPreview={(a) =>
+                            desk.open({
+                              kind: "attachment",
+                              doc: { name: a.name, id: a.artifact_id, size: a.size_bytes },
+                            })
+                          }
                           spaceId={effectiveSpaceId}
                           retryingArtifactId={
                             retryingArtKey?.startsWith(`${item.turn.id}:`)
@@ -1399,12 +1450,16 @@ export default function ThreadView({
                             events={item.events}
                             nodes={nodes}
                             isLatest={isLatest}
-                            changedFiles={isLatest ? changedFiles : []}
+
                             fallbackText={item.turn.assistant_text}
                             resumed={item.resumed}
                             onCopyResume={handleCopyResume}
                             onStopRun={(id) => void handleCancelRun(id)}
-                            onOpenInspector={openInspectorAt}
+                            onOpenInspector={(tab) =>
+                              tab === "files" && item.primaryRun
+                                ? desk.open({ kind: "changes", source: runSource(item.primaryRun) })
+                                : openInspectorAt(tab)
+                            }
                           />
                         ) : item.turn.assistant_text ? (
                           <MarkdownText text={item.turn.assistant_text} />
@@ -1545,199 +1600,200 @@ export default function ThreadView({
                       </div>
                     </div>
                   )}
-                <div className="ade-composer">
-                  {showRepoEditor && (
-                    <div className="ade-drawer-in grid grid-cols-1 gap-2 border-b border-line bg-inset/40 px-3 py-2 sm:grid-cols-[1fr_120px_auto]">
-                      <input
-                        type="text"
-                        value={repoDir}
-                        onChange={(e) => setRepoDir(e.target.value)}
-                        placeholder="仓库 / 工作目录路径（可选）"
-                        className="ade-input h-7 py-1 font-mono text-[11.5px]"
-                      />
-                      <input
-                        type="text"
-                        value={baseRef}
-                        onChange={(e) => setBaseRef(e.target.value)}
-                        placeholder="main"
-                        className="ade-input h-7 py-1 font-mono text-[11.5px]"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowRepoEditor(false)}
-                        className="inline-flex size-7 items-center justify-center rounded-control text-ink-3 hover:bg-hover hover:text-ink"
-                      >
-                        <X className="size-3.5" />
-                      </button>
-                    </div>
-                  )}
-
-                  <div className="px-3.5 pt-2.5 pb-1.5">
-                    {richPasteUndo && (
-                      <RichPasteBanner
-                        onUndo={() => {
-                          const u = richPasteUndo;
-                          setPrompt(u.previous.slice(0, u.start) + u.plain + u.previous.slice(u.end));
-                          setRichPasteUndo(null);
-                        }}
-                        onDismiss={() => setRichPasteUndo(null)}
-                      />
-                    )}
-                    {mdBarOpen && !recording && (
-                      <MarkdownComposerBar
-                        mode={mdMode}
-                        onModeChange={setMdMode}
-                        onFormat={(action) =>
-                          applyMarkdownFormat(promptInputRef.current, prompt, action, setPrompt)
-                        }
-                        onExpand={() => setMdExpanded(true)}
-                      />
-                    )}
-                    <AttachmentTray
-                      items={composerAttachments.items}
-                      onRemove={composerAttachments.removeItem}
-                      onRetry={(id) => composerAttachments.retryItem(id)}
-                      onRetryTranscribe={(item) => void handleRetryDraftTranscribe(item)}
-                    />
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      multiple
-                      className="hidden"
-                      onChange={(e) => {
-                        if (e.target.files?.length) {
-                          composerAttachments.addFiles(e.target.files);
-                        }
-                        e.target.value = "";
-                      }}
-                    />
-                    {recording ? (
-                      <VoiceRecorderBar
-                        onCancel={() => setRecording(false)}
-                        onComplete={handleVoiceRecorded}
-                        onError={(msg) => onNotify("error", msg)}
-                      />
-                    ) : mdBarOpen && mdMode === "preview" ? (
-                      <div className="max-h-40 min-h-[48px] overflow-y-auto px-0.5 py-0.5 text-[13px]">
-                        {prompt.trim() ? (
-                          <MarkdownText text={prompt} />
-                        ) : (
-                          <span className="text-[12.5px] text-ink-3">暂无可预览内容</span>
-                        )}
-                      </div>
-                    ) : (
-                      <textarea
-                        ref={promptInputRef}
-                        rows={2}
-                        value={prompt}
-                        disabled={busyAction}
-                        onChange={(e) => {
-                          setPrompt(e.target.value);
-                          if (richPasteUndo) setRichPasteUndo(null);
-                        }}
-                        onPaste={handleComposerPaste}
-                        onKeyDown={(e) => {
-                          if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !isImeComposing(e)) {
-                            e.preventDefault();
-                            void handleSendTurn();
-                          }
-                        }}
-                        placeholder="输入消息，支持粘贴或拖拽图片与文件… (⌘↵)"
-                        className="w-full resize-none bg-transparent text-[13px] leading-relaxed text-ink placeholder:text-ink-3 focus:outline-none"
-                      />
-                    )}
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line/70 px-2.5 py-1.5">
-                    <div className="flex flex-wrap items-center gap-1">
-                      <button
-                        type="button"
-                        disabled={busyAction || recording}
-                        onClick={() => fileInputRef.current?.click()}
-                        title="添加图片或文件"
-                        aria-label="添加图片或文件"
-                        className="ade-press inline-flex size-7 items-center justify-center rounded-full text-ink-3 hover:bg-hover hover:text-ink disabled:opacity-40"
-                      >
-                        <Paperclip className="size-3.5" />
-                      </button>
-                      <VoiceRecorderTrigger
-                        size="sm"
-                        disabled={busyAction || recording}
-                        onStart={() => setRecording(true)}
-                      />
-                      <MarkdownToolbarToggle
-                        size="sm"
-                        open={mdBarOpen}
-                        disabled={busyAction || recording}
-                        onToggle={handleToggleMdBar}
-                      />
-                      <AgentControlBar
-                        nodes={nodes}
-                        value={effectiveAgent}
-                        onChange={setAgent}
-                        menuDirection="up"
-                        disabled={busyAction}
-                      />
-                      <span className="mx-0.5 hidden h-4 w-px bg-line sm:inline-block" />
-                      <button
-                        type="button"
-                        onClick={() => setShowRepoEditor((v) => !v)}
-                        className={`ade-press inline-flex h-7 items-center gap-1 rounded-full px-2 text-[11.5px] font-medium ${
-                          repoDir.trim() || showRepoEditor
-                            ? "bg-accent-tint text-accent"
-                            : "text-ink-3 hover:bg-hover hover:text-ink"
-                        }`}
-                      >
-                        <FolderGit2 className="size-3.5" />
-                        <span className="max-w-24 truncate">
-                          {repoDir.trim() ? repoDir.trim().split("/").pop() || "Repo" : "Repo"}
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setReadOnly((v) => !v)}
-                        className={`ade-press inline-flex h-7 items-center gap-1 rounded-full px-2 text-[11.5px] font-medium ${
-                          readOnly
-                            ? "bg-orange-tint text-orange"
-                            : "text-ink-3 hover:bg-hover hover:text-ink"
-                        }`}
-                      >
-                        <Lock className="size-3" />
-                        <span>只读</span>
-                      </button>
-                    </div>
-
-                    <div className="ml-auto flex items-center gap-1.5">
-                      {hasActiveRun && (
-                        <Button
-                          variant="secondary"
-                          size="xs"
-                          disabled={!canSendTurn}
-                          onClick={() => void handleSendTurn(true)}
-                          title="取消当前正在执行的轮次，并立即执行这条新消息"
+                  <div className="ade-composer">
+                    {showRepoEditor && (
+                      <div className="ade-drawer-in grid grid-cols-1 gap-2 border-b border-line bg-inset/40 px-3 py-2 sm:grid-cols-[1fr_120px_auto]">
+                        <input
+                          type="text"
+                          value={repoDir}
+                          onChange={(e) => setRepoDir(e.target.value)}
+                          placeholder="仓库 / 工作目录路径（可选）"
+                          className="ade-input h-7 py-1 font-mono text-[11.5px]"
+                        />
+                        <input
+                          type="text"
+                          value={baseRef}
+                          onChange={(e) => setBaseRef(e.target.value)}
+                          placeholder="main"
+                          className="ade-input h-7 py-1 font-mono text-[11.5px]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowRepoEditor(false)}
+                          className="inline-flex size-7 items-center justify-center rounded-control text-ink-3 hover:bg-hover hover:text-ink"
                         >
-                          打断执行
-                        </Button>
+                          <X className="size-3.5" />
+                        </button>
+                      </div>
+                    )}
+
+                    <div className="px-3.5 pt-2.5 pb-1.5">
+                      {richPasteUndo && (
+                        <RichPasteBanner
+                          onUndo={() => {
+                            const u = richPasteUndo;
+                            setPrompt(u.previous.slice(0, u.start) + u.plain + u.previous.slice(u.end));
+                            setRichPasteUndo(null);
+                          }}
+                          onDismiss={() => setRichPasteUndo(null)}
+                        />
                       )}
-                      <Button
-                        variant="primary"
-                        size="xs"
-                        className="group"
-                        disabled={!canSendTurn}
-                        onClick={() => void handleSendTurn(false)}
-                      >
-                        <ArrowUp className="size-3.5 transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] group-hover:-translate-y-0.5" />
-                        {hasActiveRun ? "加入队列" : "发送"}
-                      </Button>
+                      {mdBarOpen && !recording && (
+                        <MarkdownComposerBar
+                          mode={mdMode}
+                          onModeChange={setMdMode}
+                          onFormat={(action) =>
+                            applyMarkdownFormat(promptInputRef.current, prompt, action, setPrompt)
+                          }
+                          onExpand={() => setMdExpanded(true)}
+                        />
+                      )}
+                      <AttachmentTray
+                        items={composerAttachments.items}
+                        onRemove={composerAttachments.removeItem}
+                        onRetry={(id) => composerAttachments.retryItem(id)}
+                        onRetryTranscribe={(item) => void handleRetryDraftTranscribe(item)}
+                      />
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        multiple
+                        className="hidden"
+                        onChange={(e) => {
+                          if (e.target.files?.length) {
+                            composerAttachments.addFiles(e.target.files);
+                          }
+                          e.target.value = "";
+                        }}
+                      />
+                      {recording ? (
+                        <VoiceRecorderBar
+                          onCancel={() => setRecording(false)}
+                          onComplete={handleVoiceRecorded}
+                          onError={(msg) => onNotify("error", msg)}
+                        />
+                      ) : mdBarOpen && mdMode === "preview" ? (
+                        <div className="max-h-40 min-h-[48px] overflow-y-auto px-0.5 py-0.5 text-[13px]">
+                          {prompt.trim() ? (
+                            <MarkdownText text={prompt} />
+                          ) : (
+                            <span className="text-[12.5px] text-ink-3">暂无可预览内容</span>
+                          )}
+                        </div>
+                      ) : (
+                        <textarea
+                          ref={promptInputRef}
+                          rows={2}
+                          value={prompt}
+                          disabled={busyAction}
+                          onChange={(e) => {
+                            setPrompt(e.target.value);
+                            if (richPasteUndo) setRichPasteUndo(null);
+                          }}
+                          onPaste={handleComposerPaste}
+                          onKeyDown={(e) => {
+                            if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !isImeComposing(e)) {
+                              e.preventDefault();
+                              void handleSendTurn();
+                            }
+                          }}
+                          placeholder="输入消息，支持粘贴或拖拽图片与文件… (⌘↵)"
+                          className="w-full resize-none bg-transparent text-[13px] leading-relaxed text-ink placeholder:text-ink-3 focus:outline-none"
+                        />
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line/70 px-2.5 py-1.5">
+                      <div className="flex flex-wrap items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={busyAction || recording}
+                          onClick={() => fileInputRef.current?.click()}
+                          title="添加图片或文件"
+                          aria-label="添加图片或文件"
+                          className="ade-press inline-flex size-7 items-center justify-center rounded-full text-ink-3 hover:bg-hover hover:text-ink disabled:opacity-40"
+                        >
+                          <Paperclip className="size-3.5" />
+                        </button>
+                        <VoiceRecorderTrigger
+                          size="sm"
+                          disabled={busyAction || recording}
+                          onStart={() => setRecording(true)}
+                        />
+                        <MarkdownToolbarToggle
+                          size="sm"
+                          open={mdBarOpen}
+                          disabled={busyAction || recording}
+                          onToggle={handleToggleMdBar}
+                        />
+                        <AgentControlBar
+                          nodes={nodes}
+                          value={effectiveAgent}
+                          onChange={setAgent}
+                          menuDirection="up"
+                          disabled={busyAction}
+                        />
+                        <span className="mx-0.5 hidden h-4 w-px bg-line sm:inline-block" />
+                        <button
+                          type="button"
+                          onClick={() => setShowRepoEditor((v) => !v)}
+                          className={`ade-press inline-flex h-7 items-center gap-1 rounded-full px-2 text-[11.5px] font-medium ${
+                            repoDir.trim() || showRepoEditor
+                              ? "bg-accent-tint text-accent"
+                              : "text-ink-3 hover:bg-hover hover:text-ink"
+                          }`}
+                        >
+                          <FolderGit2 className="size-3.5" />
+                          <span className="max-w-24 truncate">
+                            {repoDir.trim() ? repoDir.trim().split("/").pop() || "Repo" : "Repo"}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setReadOnly((v) => !v)}
+                          className={`ade-press inline-flex h-7 items-center gap-1 rounded-full px-2 text-[11.5px] font-medium ${
+                            readOnly
+                              ? "bg-orange-tint text-orange"
+                              : "text-ink-3 hover:bg-hover hover:text-ink"
+                          }`}
+                        >
+                          <Lock className="size-3" />
+                          <span>只读</span>
+                        </button>
+                      </div>
+
+                      <div className="ml-auto flex items-center gap-1.5">
+                        {hasActiveRun && (
+                          <Button
+                            variant="secondary"
+                            size="xs"
+                            disabled={!canSendTurn}
+                            onClick={() => void handleSendTurn(true)}
+                            title="取消当前正在执行的轮次，并立即执行这条新消息"
+                          >
+                            打断执行
+                          </Button>
+                        )}
+                        <Button
+                          variant="primary"
+                          size="xs"
+                          className="group"
+                          disabled={!canSendTurn}
+                          onClick={() => void handleSendTurn(false)}
+                        >
+                          <ArrowUp className="size-3.5 transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] group-hover:-translate-y-0.5" />
+                          {hasActiveRun ? "加入队列" : "发送"}
+                        </Button>
+                      </div>
                     </div>
                   </div>
-                </div>
                 </div>
               )}
             </div>
           </div>
         </div>
 
+        {showDock && <Dock desk={desk} key={desk.id} />}
         <SessionInspectorDrawer
           open={inspectorOpen}
           tab={inspectorTab}

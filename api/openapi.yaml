@@ -605,6 +605,25 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/MergeMatterResponse"
+  /api/v1/runs/{id}/workspace:
+    get:
+      operationId: reviewWorkspace
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: thread_id, in: query, required: true, schema: { type: string } }
+        - { name: space_id, in: query, required: true, schema: { type: string } }
+        - { name: view, in: query, required: true, schema: { type: string, enum: [changes, branches, tree, file, history] } }
+        - { name: path, in: query, schema: { type: string } }
+        - { name: branch, in: query, schema: { type: string } }
+        - { name: base, in: query, schema: { type: string } }
+        - { name: revision, in: query, schema: { type: string } }
+        - { name: before, in: query, schema: { type: boolean } }
+      responses:
+        "200":
+          description: Read-only snapshot scoped to this run and its owning conversation
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkspaceReview" }
   /api/v1/runs/{id}/inspect:
     get:
       operationId: inspectRun
@@ -1129,6 +1148,48 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/StatusResponse"
+  /api/v1/threads/{id}/topic-entries:
+    get:
+      operationId: listTopicEntries
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: cursor, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Explicitly shared entries for the owning topic
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/TopicEntryDTO" }
+    post:
+      operationId: addTopicEntry
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TopicEntryInput" }
+      responses:
+        "204":
+          description: Recorded in this topic
+  /api/v1/threads/catalog:
+    get:
+      operationId: searchThreadCatalog
+      parameters:
+        - { name: space_id, in: query, required: true, schema: { type: string } }
+        - { name: q, in: query, schema: { type: string } }
+        - { name: cursor, in: query, schema: { type: string } }
+        - { name: topic, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Conversations matching titles, topics or turn text in one space
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ThreadDTO" }
   /api/v1/threads:
     get:
       operationId: listThreads
@@ -3340,6 +3401,28 @@ components:
       type: object
       properties:
         active_matter_id: { type: string }
+    WorkspaceReview:
+      type: object
+      required: [head, base, branch, entries, content, more, missing]
+      properties:
+        missing: { type: boolean }
+        head: { type: string }
+        base: { type: string }
+        branch: { type: string }
+        content: { type: string }
+        more: { type: boolean }
+        entries:
+          type: array
+          items: { $ref: "#/components/schemas/WorkspaceEntry" }
+    WorkspaceEntry:
+      type: object
+      required: [name, revision, added, removed, binary]
+      properties:
+        name: { type: string }
+        revision: { type: string }
+        added: { type: integer }
+        removed: { type: integer }
+        binary: { type: boolean }
     RunDTO:
       type: object
       required: [id, matter_id, step_id, node_id, harness_instance_id, state, last_acked_seq]
@@ -3661,12 +3744,30 @@ components:
         name: { type: string }
         description: { type: string }
         value: { type: string }
+    TopicEntryInput:
+      type: object
+      required: [topic, kind, body]
+      properties:
+        topic: { type: string }
+        kind: { type: string, enum: [conclusion, question, matter] }
+        body: { type: string, maxLength: 2000 }
+    TopicEntryDTO:
+      type: object
+      required: [id, thread_id, kind, body, matter_id, created_at]
+      properties:
+        id: { type: string }
+        thread_id: { type: string }
+        kind: { type: string }
+        body: { type: string }
+        matter_id: { type: string }
+        created_at: { type: string, format: date-time }
     ThreadDTO:
       type: object
       required: [id, space_id, kind, state, title, title_locked, source_channel, created_at, updated_at]
       properties:
         id: { type: string }
         space_id: { type: string }
+        topic: { type: string }
         kind: { type: string, enum: [main, topic, matter] }
         state: { type: string, enum: [open, archived] }
         title: { type: string }
@@ -3828,6 +3929,7 @@ components:
     CreateThreadRequest:
       type: object
       properties:
+        topic: { type: string, maxLength: 100 }
         space_id: { type: string }
         project_id: { type: string }
         repo_ids:
@@ -3840,6 +3942,7 @@ components:
     UpdateThreadRequest:
       type: object
       properties:
+        topic: { type: string, maxLength: 100 }
         title: { type: string }
         origin_mask_id: { type: string }
         state: { type: string, enum: [open, archived] }

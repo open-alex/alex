@@ -1,3 +1,5 @@
+import { type ExplorePage } from "./components/workspace/Explore";
+import { SessionProvider } from "./components/workspace/session";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
@@ -12,7 +14,10 @@ import {
   Layers,
   LogOut,
   Moon,
-  MoreHorizontal,
+  Orbit,
+  Radio,
+  Activity,
+  Home,
   Network,
   PanelLeft,
   RefreshCw,
@@ -48,6 +53,7 @@ import { foldNodeStatus, isNodeRevoked } from "./lib/devices";
 import { formatRelativeTime } from "./lib/format";
 import type { SpaceDetailTab } from "./views/SpacesManagerView";
 
+const Explore = lazy(() => import("./components/workspace/Explore"));
 const LoginView = lazy(() => import("./views/LoginView"));
 const FrontDeskWorkspace = lazy(() => import("./views/FrontDeskWorkspace"));
 const SpacesManagerView = lazy(() => import("./views/SpacesManagerView"));
@@ -57,7 +63,8 @@ const BrainVaultView = lazy(() => import("./views/BrainVaultView"));
 const UsageView = lazy(() => import("./views/UsageView"));
 const SettingsView = lazy(() => import("./views/SettingsView"));
 
-type SecondarySection = "workspace" | "spaces" | "board" | "nodes" | "brain" | "usage" | "settings";
+type SecondarySection =
+  ExplorePage | "workspace" | "spaces" | "board" | "nodes" | "brain" | "usage" | "settings";
 type AuthState = "checking" | "unauthenticated" | "authenticated" | "boot_error";
 
 function readInitialRoute(): {
@@ -78,7 +85,17 @@ function readInitialRoute(): {
     const t = params.get("t");
     const m = params.get("m");
     const spaceId = (params.get("space") || savedSpace).trim();
-    if (s === "spaces" || s === "nodes" || s === "brain" || s === "usage" || s === "settings") {
+    if (
+      s === "topics" ||
+      s === "timers" ||
+      s === "activity" ||
+      s === "events" ||
+      s === "spaces" ||
+      s === "nodes" ||
+      s === "brain" ||
+      s === "usage" ||
+      s === "settings"
+    ) {
       return { section: s, streamTarget: "frontdesk", matterId: null, spaceId };
     }
     if (s === "matters" || s === "board") {
@@ -126,14 +143,6 @@ export function App() {
       return false;
     }
   });
-  const [moreNavOpen, setMoreNavOpen] = useState<boolean>(() => {
-    try {
-      const saved = window.localStorage.getItem("alex_sidebar_more_open");
-      return saved === null ? true : saved === "1";
-    } catch {
-      return true;
-    }
-  });
   const [brainInitialPath, setBrainInitialPath] = useState<string | null>(null);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [cmdKOpen, setCmdKOpen] = useState(false);
@@ -147,6 +156,8 @@ export function App() {
   const [createSpaceOpen, setCreateSpaceOpen] = useState(false);
 
   const [streams, setStreams] = useState<FrontDeskStreamItemDTO[]>([]);
+  const [focusTopic, setFocusTopic] = useState("");
+  const [pinnedTopics, setPinnedTopics] = useState<Record<string, string[]>>({});
   const [threads, setThreads] = useState<ThreadDTO[]>([]);
   const [matters, setMatters] = useState<MatterDTO[]>([]);
   const [gates, setGates] = useState<GateDTO[]>([]);
@@ -273,6 +284,7 @@ export function App() {
           api.listChannelInstances().catch(() => [] as ChannelInstanceDTO[]),
           api.listChannelPlugins().catch(() => [] as ChannelPluginDTO[]),
         ]);
+        if (nextSpaceId !== activeSpaceIdRef.current) return;
         syncChannelMeta(ch, plugs);
         setChannelInstances(ch);
         setMainThreadId(fd.main_thread_id);
@@ -297,6 +309,8 @@ export function App() {
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) {
           clearCsrfToken();
+          setPinnedTopics({});
+          setDrafts({});
           setAuthState("unauthenticated");
           return;
         }
@@ -487,8 +501,9 @@ export function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [authState, orderedQuickIds, section, selectedStreamId]);
 
-  const handleDraftChange = useCallback((key: string, value: string) => {
+  const handleDraftChange = useCallback((key: string, update: string | ((previous: string) => string)) => {
     setDrafts((prev) => {
+      const value = typeof update === "function" ? update(prev[key] || "") : update;
       if (!value) {
         if (!(key in prev)) return prev;
         const next = { ...prev };
@@ -509,6 +524,9 @@ export function App() {
     (spaceId: string) => {
       activeSpaceIdRef.current = spaceId;
       setActiveSpaceId(spaceId);
+      setFocusTopic("");
+      setMainThreadId(null);
+      setStreams([]);
       try {
         window.localStorage.setItem("alex_active_space", spaceId);
       } catch {
@@ -558,6 +576,8 @@ export function App() {
 
   const handleSignOut = async () => {
     await api.logout().catch(() => clearCsrfToken());
+    setPinnedTopics({});
+    setFocusTopic("");
     setSpaces([]);
     setStreams([]);
     setThreads([]);
@@ -603,14 +623,6 @@ export function App() {
       // ignore
     }
   }, [railCollapsed]);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem("alex_sidebar_more_open", moreNavOpen ? "1" : "0");
-    } catch {
-      // ignore
-    }
-  }, [moreNavOpen]);
 
   useEffect(() => {
     try {
@@ -1062,7 +1074,6 @@ function stripTooltipMarkdown(text?: string): string {
     );
   };
 
-  const firstTimerStream = streams.find((s) => (s.timer_count ?? 0) > 0);
   const totalScheduledTimers = streams.reduce((acc, s) => acc + (s.timer_count ?? 0), 0);
 
   const navItemClass = (active: boolean) =>
@@ -1072,8 +1083,50 @@ function stripTooltipMarkdown(text?: string): string {
         : "text-ink-2 hover:bg-hover/65 hover:text-ink"
     }`;
 
+  const pins = pinnedTopics[activeSpaceId] ?? [];
+  const togglePin = (name: string) => {
+    const next = pins.filter((p) => p !== name);
+    if (next.length === pins.length) {
+      if (next.length === 3) {
+        notify("info", "最多置顶三个话题，请先取消一个置顶");
+        return;
+      }
+      next.unshift(name);
+    }
+    setPinnedTopics({ ...pinnedTopics, [activeSpaceId]: next });
+  };
+  const destination = (s: SecondarySection) => {
+    if (s === "topics") setFocusTopic("");
+    if (s === "workspace") return selectFrontDesk();
+    if (s === "spaces") return handleOpenManageSpace();
+    setSection(s);
+    setMobileRailOpen(false);
+  };
+  const destinations = [
+    ["workspace", "总台", Home],
+    ["topics", "话题", Orbit],
+    ["board", "事项看板", Kanban],
+    ["timers", "定时任务", Clock],
+    ["events", "事件流", Radio],
+    ["brain", "知识库与密钥", BookOpen],
+    ["spaces", "空间与仓库", Layers],
+    ["nodes", "Hub 与节点", Network],
+    ["activity", "运行与诊断", Activity],
+    ["usage", "用量与额度", BarChart3],
+    ["settings", "设置", Settings],
+  ] as const;
+  const mark = (
+    <svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true">
+      <rect width="32" height="32" rx="10" fill="#006f5e" />
+      <path d="M6 24 15 6h2l9 18h-5l-5-10-5 10z" fill="white" />
+      <path d="m14 22 2-4 2 4-2 2z" fill="#80ecd3" />
+    </svg>
+  );
   const unifiedSidebarContent = (
-    <div className="flex h-full flex-col select-none">
+    <div className="ws-rail flex h-full flex-col select-none">
+      <button className="ws-brand" onClick={selectFrontDesk}>
+        {mark}Alex
+      </button>
       {/* Unified Sidebar Top Bar (52px): Space Switcher + Search + Explicit Collapse */}
       <div className="flex h-[52px] shrink-0 items-center justify-between gap-1.5 border-b border-line px-2.5">
         <div className="min-w-0 flex-1">
@@ -1113,7 +1166,7 @@ function stripTooltipMarkdown(text?: string): string {
             type="button"
             aria-label="关闭侧栏"
             onClick={() => setMobileRailOpen(false)}
-            className="inline-flex size-7 items-center justify-center rounded-[7px] text-ink-3 hover:bg-hover hover:text-ink md:hidden"
+            className="size-7 items-center justify-center rounded-[7px] text-ink-3 hover:bg-hover hover:text-ink md:hidden"
           >
             <X className="size-4" />
           </button>
@@ -1131,12 +1184,10 @@ function stripTooltipMarkdown(text?: string): string {
               : "border-line bg-surface/75 hover:border-line-strong hover:bg-surface"
           }`}
         >
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-ink text-[12.5px] font-semibold text-canvas">
-            ✦
-          </span>
+          <Home size={17} />
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5">
-              <span className="truncate text-[12.5px] font-semibold text-ink">Alex 总台</span>
+              <span className="truncate text-[12.5px] font-semibold text-ink">总台</span>
               <span
                 className={`text-[11px] ${
                   needsStreams.length > 0
@@ -1166,6 +1217,17 @@ function stripTooltipMarkdown(text?: string): string {
 
       {/* Primary Labeled Navigation + Collapsible "更多" Group */}
       <nav aria-label="主导航" className="shrink-0 space-y-0.5 px-2 pt-1 pb-1.5">
+        {destinations.map(([s, name, Icon]) =>
+          s === "topics" || s === "activity" || s === "timers" || s === "events" ? (
+            <button key={s} onClick={() => destination(s)} className={navItemClass(section === s)}>
+              <span className="flex items-center gap-2">
+                <Icon size={16} />
+                {name}
+              </span>
+              {s === "timers" && totalScheduledTimers > 0 && <small>{totalScheduledTimers}</small>}
+            </button>
+          ) : null,
+        )}
         <button
           type="button"
           onClick={() => {
@@ -1204,24 +1266,6 @@ function stripTooltipMarkdown(text?: string): string {
           </span>
         </button>
 
-        <button
-          type="button"
-          onClick={() => setMoreNavOpen((v) => !v)}
-          className="flex h-[30px] w-full items-center justify-between gap-2 rounded-[8px] px-2.5 text-left text-[12px] text-ink-3 transition-colors hover:bg-hover/65 hover:text-ink"
-        >
-          <span className="flex items-center gap-2">
-            <MoreHorizontal className="size-3.5 shrink-0" />
-            <span>更多</span>
-          </span>
-          {moreNavOpen ? (
-            <ChevronDown className="size-3.5 shrink-0" />
-          ) : (
-            <ChevronRight className="size-3.5 shrink-0" />
-          )}
-        </button>
-
-        {moreNavOpen && (
-          <div className="space-y-0.5 pl-2">
             <button
               type="button"
               onClick={() => handleOpenManageSpace()}
@@ -1273,23 +1317,6 @@ function stripTooltipMarkdown(text?: string): string {
               </span>
             </button>
 
-            {totalScheduledTimers > 0 && firstTimerStream && (
-              <button
-                type="button"
-                onClick={() => selectStream(firstTimerStream.id)}
-                className={navItemClass(false)}
-              >
-                <span className="flex min-w-0 items-center gap-2">
-                  <Clock className="size-3.5 shrink-0 text-orange" />
-                  <span className="truncate">定时唤醒</span>
-                </span>
-                <span className="font-mono text-[11px] text-orange tabular-nums">
-                  {totalScheduledTimers}
-                </span>
-              </button>
-            )}
-          </div>
-        )}
       </nav>
 
       {runningNowTasks.length > 0 && (
@@ -1326,6 +1353,25 @@ function stripTooltipMarkdown(text?: string): string {
 
       {/* Scrollable Unified Conversation & Matter Tree */}
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pt-2 pb-3">
+        {pins.length > 0 && (
+          <div className="mb-2">
+            <span className="px-2 text-xs text-ink-3">置顶话题</span>
+            {pins.map((p) => (
+              <button
+                key={p}
+                className={navItemClass(false)}
+                onClick={() => {
+                  setFocusTopic(p);
+                  setSection("topics");
+                  setMobileRailOpen(false);
+                }}
+              >
+                <span className="truncate">{p}</span>
+                <ChevronRight size={14} />
+              </button>
+            ))}
+          </div>
+        )}
         {streamForest.needsTrees.length > 0 && (
           <div className="mb-2">
             <div className="flex items-center justify-between px-2 pt-1 pb-1 text-[11px] font-medium text-ink-3">
@@ -1398,10 +1444,14 @@ function stripTooltipMarkdown(text?: string): string {
         {streamForest.standaloneActive.length > 0 && (
           <div className="mb-2">
             <div className="flex items-center justify-between px-2 pt-1 pb-1 text-[11px] font-medium text-ink-3">
-              <span>{streamForest.projects.length > 0 ? "独立话题" : "话题与会话"}</span>
-              <span className="font-mono">{streamForest.standaloneActive.length}</span>
+              <span>最近会话</span>
+              <button onClick={() => destination("topics")}>
+                全部 {streamForest.standaloneActive.length}
+              </button>
             </div>
-            {streamForest.standaloneActive.map((node) => renderStreamTree(node, { showRepo: true }))}
+            {streamForest.standaloneActive
+              .slice(0, 4)
+              .map((node) => renderStreamTree(node, { showRepo: true }))}
           </div>
         )}
 
@@ -1539,11 +1589,31 @@ function stripTooltipMarkdown(text?: string): string {
 
   return (
     <div className="flex h-dvh w-full overflow-hidden bg-page text-ink">
-      {/* Unified Collapsible Desktop Sidebar (260px expanded <-> 0px collapsed) */}
+      {railCollapsed && (
+        <nav className="ws-mini hidden md:flex" aria-label="折叠导航">
+          <button title="展开侧栏" onClick={() => setRailCollapsed(false)}>
+            {mark}
+          </button>
+          <button title="搜索" onClick={() => setCmdKOpen(true)}>
+            <Search />
+          </button>
+          {destinations.map(([s, name, Icon]) => (
+            <button
+              key={s}
+              aria-label={name}
+              title={name}
+              aria-pressed={section === s}
+              onClick={() => destination(s)}
+            >
+              <Icon />
+            </button>
+          ))}
+        </nav>
+      )}
       {!railCollapsed && (
         <aside
           aria-label="主导航与会话栏"
-          className="hidden w-[260px] shrink-0 border-r border-line bg-inset/40 md:block"
+          className="hidden w-[240px] shrink-0 border-r border-line bg-inset/40 md:block"
         >
           {unifiedSidebarContent}
         </aside>
@@ -1564,133 +1634,164 @@ function stripTooltipMarkdown(text?: string): string {
 
       {/* Main Single-Focus Stage */}
       <main className="min-w-0 flex-1 overflow-hidden">
-        <Suspense
-          fallback={
-            <div className="flex h-48 items-center justify-center">
-              <LoadingState variant="Dots" label="Loading…" />
-            </div>
-          }
-        >
-          {section === "workspace" && (
-            <FrontDeskWorkspace
-              spaceId={activeSpaceId}
-              spaces={spaces}
-              activeSpace={activeSpace}
-              targetId={selectedStreamId}
-              mainThreadId={mainThreadId}
-              streams={streams}
-              nodes={nodes}
-              gates={gates}
-              channels={channelInstances}
-              refreshToken={refreshToken}
-              drafts={drafts}
-              onDraftChange={handleDraftChange}
-              onSelectFrontDesk={selectFrontDesk}
-              onSelectStream={selectStream}
-              onSelectSpace={handleSelectSpace}
-              onOpenCreateSpace={() => setCreateSpaceOpen(true)}
-              onOpenManageSpace={handleOpenManageSpace}
-              onOpenSettingsTriage={() => openSettingsTab("triage")}
-              onOpenMobileRail={() => setMobileRailOpen(true)}
-              showSidebarToggle={railCollapsed}
-              onExpandSidebar={() => setRailCollapsed(false)}
-              onRefreshStreams={() => refreshCore()}
-              onNotify={notify}
-            />
-          )}
-          {section === "spaces" && (
-            <SpacesManagerView
-              spaces={spaces}
-              nodes={nodes}
-              initialSelectedId={manageSpaceId}
-              initialTab={manageSpaceTab}
-              refreshToken={refreshToken}
-              onEnterSpace={handleSelectSpace}
-              onOpenCreate={() => setCreateSpaceOpen(true)}
-              onOpenMobileRail={() => setMobileRailOpen(true)}
-              showSidebarToggle={railCollapsed}
-              onExpandSidebar={() => setRailCollapsed(false)}
-              onRefreshSpaces={() => refreshCore()}
-              onNotify={notify}
-            />
-          )}
-          {section === "board" && (
-            <MattersBoardView
-              matters={matters}
-              gates={gates}
-              nodes={nodes}
-              activeSpaceId={activeSpaceId || defaultSpaceId}
-              refreshToken={refreshToken}
-              activeMatterId={boardMatterId}
-              showSidebarToggle={railCollapsed}
-              onExpandSidebar={() => setRailCollapsed(false)}
-              onSelectMatter={setBoardMatterId}
-              onOpenThread={(tid) => selectStream(tid)}
-              onStartNewTask={selectFrontDesk}
-              onRefresh={() => refreshCore()}
-              onNotify={notify}
-            />
-          )}
-          {section === "nodes" && (
-            <NodesView
-              nodes={nodes}
-              onOpenMobileRail={() => setMobileRailOpen(true)}
-              showSidebarToggle={railCollapsed}
-              onExpandSidebar={() => setRailCollapsed(false)}
-              onRefresh={() => refreshCore()}
-              onNotify={notify}
-            />
-          )}
-          {section === "brain" && (
-            <BrainVaultView
-              spaces={spaces}
-              defaultSpaceId={activeSpaceId || defaultSpaceId}
-              initialDocPath={brainInitialPath}
-              showSidebarToggle={railCollapsed}
-              onExpandSidebar={() => setRailCollapsed(false)}
-              onNotify={notify}
-            />
-          )}
-          {section === "usage" && (
-            <UsageView
-              refreshToken={refreshToken}
-              showSidebarToggle={railCollapsed}
-              onExpandSidebar={() => setRailCollapsed(false)}
-              onNotify={notify}
-            />
-          )}
-          {section === "settings" && (
-            <SettingsView
-              spaces={spaces}
-              defaultSpaceId={activeSpaceId || defaultSpaceId}
-              nodes={nodes}
-              threads={threads}
-              showSidebarToggle={railCollapsed}
-              onExpandSidebar={() => setRailCollapsed(false)}
-              onNotify={notify}
-              onChannelsChanged={syncChannelMeta}
-              onSpaceUpdated={(updated) =>
-                setSpaces((prev) => prev.map((sp) => (sp.id === updated.id ? updated : sp)))
-              }
-              onSessionInvalidated={() => {
-                clearCsrfToken();
-                setAuthState("unauthenticated");
-              }}
-            />
-          )}
-        </Suspense>
+        <SessionProvider key={activeSpaceId}>
+          <Suspense
+            fallback={
+              <div className="flex h-48 items-center justify-center">
+                <LoadingState variant="Dots" label="Loading…" />
+              </div>
+            }
+          >
+            {(section === "topics" ||
+              section === "events" ||
+              section === "timers" ||
+              section === "activity") && (
+              <Explore
+                focus={focusTopic}
+                matters={matters}
+                pins={pins}
+                togglePin={togglePin}
+                key={section + activeSpaceId + focusTopic}
+                page={section}
+                space={activeSpaceId}
+                threads={threads}
+                streams={streams}
+                nodes={nodes}
+                select={selectStream}
+                menu={() => setMobileRailOpen(true)}
+                refresh={() => refreshCore()}
+                revision={refreshToken}
+                main={mainThreadId || ""}
+              />
+            )}
+            {section === "workspace" && (
+              <FrontDeskWorkspace
+                matters={matters}
+                spaceId={activeSpaceId}
+                spaces={spaces}
+                activeSpace={activeSpace}
+                targetId={selectedStreamId}
+                mainThreadId={mainThreadId}
+                streams={streams}
+                nodes={nodes}
+                gates={gates}
+                channels={channelInstances}
+                refreshToken={refreshToken}
+                drafts={drafts}
+                onDraftChange={handleDraftChange}
+                onSelectFrontDesk={selectFrontDesk}
+                onSelectStream={selectStream}
+                onSelectSpace={handleSelectSpace}
+                onOpenCreateSpace={() => setCreateSpaceOpen(true)}
+                onOpenManageSpace={handleOpenManageSpace}
+                onOpenSettingsTriage={() => openSettingsTab("triage")}
+                onOpenMobileRail={() => setMobileRailOpen(true)}
+                showSidebarToggle={railCollapsed}
+                onExpandSidebar={() => setRailCollapsed(false)}
+                onRefreshStreams={() => refreshCore()}
+                onNotify={notify}
+              />
+            )}
+            {section === "spaces" && (
+              <SpacesManagerView
+                spaces={spaces}
+                nodes={nodes}
+                initialSelectedId={manageSpaceId}
+                initialTab={manageSpaceTab}
+                refreshToken={refreshToken}
+                onEnterSpace={handleSelectSpace}
+                onOpenCreate={() => setCreateSpaceOpen(true)}
+                onOpenMobileRail={() => setMobileRailOpen(true)}
+                showSidebarToggle={railCollapsed}
+                onExpandSidebar={() => setRailCollapsed(false)}
+                onRefreshSpaces={() => refreshCore()}
+                onNotify={notify}
+              />
+            )}
+            {section === "board" && (
+              <MattersBoardView
+                drafts={drafts}
+                onDraftChange={handleDraftChange}
+                matters={matters}
+                gates={gates}
+                nodes={nodes}
+                activeSpaceId={activeSpaceId || defaultSpaceId}
+                refreshToken={refreshToken}
+                activeMatterId={boardMatterId}
+                showSidebarToggle={railCollapsed}
+                onExpandSidebar={() => setRailCollapsed(false)}
+                onSelectMatter={setBoardMatterId}
+                onOpenThread={(tid) => selectStream(tid)}
+                onStartNewTask={selectFrontDesk}
+                onRefresh={() => refreshCore()}
+                onNotify={notify}
+              />
+            )}
+            {section === "nodes" && (
+              <NodesView
+                nodes={nodes}
+                onOpenMobileRail={() => setMobileRailOpen(true)}
+                showSidebarToggle={railCollapsed}
+                onExpandSidebar={() => setRailCollapsed(false)}
+                onRefresh={() => refreshCore()}
+                onNotify={notify}
+              />
+            )}
+            {section === "brain" && (
+              <BrainVaultView
+                spaces={spaces}
+                defaultSpaceId={activeSpaceId || defaultSpaceId}
+                initialDocPath={brainInitialPath}
+                showSidebarToggle={railCollapsed}
+                onExpandSidebar={() => setRailCollapsed(false)}
+                onNotify={notify}
+              />
+            )}
+            {section === "usage" && (
+              <UsageView
+                refreshToken={refreshToken}
+                showSidebarToggle={railCollapsed}
+                onExpandSidebar={() => setRailCollapsed(false)}
+                onNotify={notify}
+              />
+            )}
+            {section === "settings" && (
+              <SettingsView
+                spaces={spaces}
+                defaultSpaceId={activeSpaceId || defaultSpaceId}
+                nodes={nodes}
+                threads={threads}
+                showSidebarToggle={railCollapsed}
+                onExpandSidebar={() => setRailCollapsed(false)}
+                onNotify={notify}
+                onChannelsChanged={syncChannelMeta}
+                onSpaceUpdated={(updated) =>
+                  setSpaces((prev) => prev.map((sp) => (sp.id === updated.id ? updated : sp)))
+                }
+                onSessionInvalidated={() => {
+                  clearCsrfToken();
+                  setAuthState("unauthenticated");
+                }}
+              />
+            )}
+          </Suspense>
+        </SessionProvider>
       </main>
 
       <CmdKSwitcher
+        key={activeSpaceId}
+        space={activeSpaceId}
+        onDoc={(path) => {
+          setBrainInitialPath(path);
+          setSection("brain");
+          setMobileRailOpen(false);
+        }}
         open={cmdKOpen}
         streams={streams}
         onClose={() => setCmdKOpen(false)}
         onSelectFrontDesk={selectFrontDesk}
         onSelectStream={selectStream}
-        onSelectSection={(sec) => {
-          setSection(sec);
-          setMobileRailOpen(false);
-        }}
+        onSelectSection={destination}
       />
 
       <CreateSpaceModal

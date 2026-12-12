@@ -515,25 +515,25 @@ func (e IngestEventRequestAdmission) Valid() bool {
 
 // Defines values for InputAttachmentDTOKind.
 const (
-	Audio   InputAttachmentDTOKind = "audio"
-	File    InputAttachmentDTOKind = "file"
-	Forward InputAttachmentDTOKind = "forward"
-	Image   InputAttachmentDTOKind = "image"
-	Video   InputAttachmentDTOKind = "video"
+	InputAttachmentDTOKindAudio   InputAttachmentDTOKind = "audio"
+	InputAttachmentDTOKindFile    InputAttachmentDTOKind = "file"
+	InputAttachmentDTOKindForward InputAttachmentDTOKind = "forward"
+	InputAttachmentDTOKindImage   InputAttachmentDTOKind = "image"
+	InputAttachmentDTOKindVideo   InputAttachmentDTOKind = "video"
 )
 
 // Valid indicates whether the value is a known member of the InputAttachmentDTOKind enum.
 func (e InputAttachmentDTOKind) Valid() bool {
 	switch e {
-	case Audio:
+	case InputAttachmentDTOKindAudio:
 		return true
-	case File:
+	case InputAttachmentDTOKindFile:
 		return true
-	case Forward:
+	case InputAttachmentDTOKindForward:
 		return true
-	case Image:
+	case InputAttachmentDTOKindImage:
 		return true
-	case Video:
+	case InputAttachmentDTOKindVideo:
 		return true
 	default:
 		return false
@@ -1014,6 +1014,27 @@ func (e ThreadInboxItemDTOStatus) Valid() bool {
 	}
 }
 
+// Defines values for TopicEntryInputKind.
+const (
+	TopicEntryInputKindConclusion TopicEntryInputKind = "conclusion"
+	TopicEntryInputKindMatter     TopicEntryInputKind = "matter"
+	TopicEntryInputKindQuestion   TopicEntryInputKind = "question"
+)
+
+// Valid indicates whether the value is a known member of the TopicEntryInputKind enum.
+func (e TopicEntryInputKind) Valid() bool {
+	switch e {
+	case TopicEntryInputKindConclusion:
+		return true
+	case TopicEntryInputKindMatter:
+		return true
+	case TopicEntryInputKindQuestion:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for TranscriptMetaDTOStatus.
 const (
 	TranscriptMetaDTOStatusFailed      TranscriptMetaDTOStatus = "failed"
@@ -1305,6 +1326,33 @@ func (e InspectNodePathJSONBodyAccessMode) Valid() bool {
 	case InspectNodePathJSONBodyAccessModeReadOnly:
 		return true
 	case InspectNodePathJSONBodyAccessModeReadWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReviewWorkspaceParamsView.
+const (
+	ReviewWorkspaceParamsViewBranches ReviewWorkspaceParamsView = "branches"
+	ReviewWorkspaceParamsViewChanges  ReviewWorkspaceParamsView = "changes"
+	ReviewWorkspaceParamsViewFile     ReviewWorkspaceParamsView = "file"
+	ReviewWorkspaceParamsViewHistory  ReviewWorkspaceParamsView = "history"
+	ReviewWorkspaceParamsViewTree     ReviewWorkspaceParamsView = "tree"
+)
+
+// Valid indicates whether the value is a known member of the ReviewWorkspaceParamsView enum.
+func (e ReviewWorkspaceParamsView) Valid() bool {
+	switch e {
+	case ReviewWorkspaceParamsViewBranches:
+		return true
+	case ReviewWorkspaceParamsViewChanges:
+		return true
+	case ReviewWorkspaceParamsViewFile:
+		return true
+	case ReviewWorkspaceParamsViewHistory:
+		return true
+	case ReviewWorkspaceParamsViewTree:
 		return true
 	default:
 		return false
@@ -1869,6 +1917,7 @@ type CreateThreadRequest struct {
 	SourceChannel *string   `json:"source_channel,omitempty"`
 	SpaceId       *string   `json:"space_id,omitempty"`
 	Title         *string   `json:"title,omitempty"`
+	Topic         *string   `json:"topic,omitempty"`
 }
 
 // DesignConfirmRequest defines model for DesignConfirmRequest.
@@ -3237,6 +3286,7 @@ type ThreadDTO struct {
 	StatusLine       *string        `json:"status_line,omitempty"`
 	Title            string         `json:"title"`
 	TitleLocked      bool           `json:"title_locked"`
+	Topic            *string        `json:"topic,omitempty"`
 	TurnCount        *int           `json:"turn_count,omitempty"`
 	UpdatedAt        time.Time      `json:"updated_at"`
 }
@@ -3286,6 +3336,26 @@ type ThreadInboxItemDTO struct {
 
 // ThreadInboxItemDTOStatus defines model for ThreadInboxItemDTO.Status.
 type ThreadInboxItemDTOStatus string
+
+// TopicEntryDTO defines model for TopicEntryDTO.
+type TopicEntryDTO struct {
+	Body      string    `json:"body"`
+	CreatedAt time.Time `json:"created_at"`
+	Id        string    `json:"id"`
+	Kind      string    `json:"kind"`
+	MatterId  string    `json:"matter_id"`
+	ThreadId  string    `json:"thread_id"`
+}
+
+// TopicEntryInput defines model for TopicEntryInput.
+type TopicEntryInput struct {
+	Body  string              `json:"body"`
+	Kind  TopicEntryInputKind `json:"kind"`
+	Topic string              `json:"topic"`
+}
+
+// TopicEntryInputKind defines model for TopicEntryInput.Kind.
+type TopicEntryInputKind string
 
 // TopologyAutoExpansionDTO defines model for TopologyAutoExpansionDTO.
 type TopologyAutoExpansionDTO struct {
@@ -3572,6 +3642,7 @@ type UpdateThreadRequest struct {
 	OriginMaskId *string                   `json:"origin_mask_id,omitempty"`
 	State        *UpdateThreadRequestState `json:"state,omitempty"`
 	Title        *string                   `json:"title,omitempty"`
+	Topic        *string                   `json:"topic,omitempty"`
 }
 
 // UpdateThreadRequestState defines model for UpdateThreadRequest.State.
@@ -3639,6 +3710,26 @@ type UsageTotalsDTO struct {
 	TotalCostUsd    float64 `json:"total_cost_usd"`
 	TotalRuns       int     `json:"total_runs"`
 	TotalTokens     int64   `json:"total_tokens"`
+}
+
+// WorkspaceEntry defines model for WorkspaceEntry.
+type WorkspaceEntry struct {
+	Added    int    `json:"added"`
+	Binary   bool   `json:"binary"`
+	Name     string `json:"name"`
+	Removed  int    `json:"removed"`
+	Revision string `json:"revision"`
+}
+
+// WorkspaceReview defines model for WorkspaceReview.
+type WorkspaceReview struct {
+	Base    string           `json:"base"`
+	Branch  string           `json:"branch"`
+	Content string           `json:"content"`
+	Entries []WorkspaceEntry `json:"entries"`
+	Head    string           `json:"head"`
+	Missing bool             `json:"missing"`
+	More    bool             `json:"more"`
 }
 
 // WriteBrainDocRequest defines model for WriteBrainDocRequest.
@@ -3807,6 +3898,21 @@ type UnbindRepositoryNodeParams struct {
 	CleanupManaged *bool `form:"cleanup_managed,omitempty" json:"cleanup_managed,omitempty"`
 }
 
+// ReviewWorkspaceParams defines parameters for ReviewWorkspace.
+type ReviewWorkspaceParams struct {
+	ThreadId string                    `form:"thread_id" json:"thread_id"`
+	SpaceId  string                    `form:"space_id" json:"space_id"`
+	View     ReviewWorkspaceParamsView `form:"view" json:"view"`
+	Path     *string                   `form:"path,omitempty" json:"path,omitempty"`
+	Branch   *string                   `form:"branch,omitempty" json:"branch,omitempty"`
+	Base     *string                   `form:"base,omitempty" json:"base,omitempty"`
+	Revision *string                   `form:"revision,omitempty" json:"revision,omitempty"`
+	Before   *bool                     `form:"before,omitempty" json:"before,omitempty"`
+}
+
+// ReviewWorkspaceParamsView defines parameters for ReviewWorkspace.
+type ReviewWorkspaceParamsView string
+
 // ListSpacesParams defines parameters for ListSpaces.
 type ListSpacesParams struct {
 	IncludeHidden *bool `form:"include_hidden,omitempty" json:"include_hidden,omitempty"`
@@ -3830,6 +3936,14 @@ type ListThreadsParamsKind string
 // ListThreadsParamsState defines parameters for ListThreads.
 type ListThreadsParamsState string
 
+// SearchThreadCatalogParams defines parameters for SearchThreadCatalog.
+type SearchThreadCatalogParams struct {
+	SpaceId string  `form:"space_id" json:"space_id"`
+	Q       *string `form:"q,omitempty" json:"q,omitempty"`
+	Cursor  *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Topic   *string `form:"topic,omitempty" json:"topic,omitempty"`
+}
+
 // GetMainThreadParams defines parameters for GetMainThread.
 type GetMainThreadParams struct {
 	SpaceId *string `form:"space_id,omitempty" json:"space_id,omitempty"`
@@ -3839,6 +3953,11 @@ type GetMainThreadParams struct {
 type CancelThreadInboxParams struct {
 	// ItemId Optional single inbox item ID to cancel; omit to cancel all queued inbox items on the thread
 	ItemId *string `form:"item_id,omitempty" json:"item_id,omitempty"`
+}
+
+// ListTopicEntriesParams defines parameters for ListTopicEntries.
+type ListTopicEntriesParams struct {
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
 // ListScheduledTimersParams defines parameters for ListScheduledTimers.
@@ -4059,6 +4178,9 @@ type PromoteThreadToMatterJSONRequestBody = PromoteThreadRequest
 
 // SedimentThreadJSONRequestBody defines body for SedimentThread for application/json ContentType.
 type SedimentThreadJSONRequestBody = SedimentThreadRequest
+
+// AddTopicEntryJSONRequestBody defines body for AddTopicEntry for application/json ContentType.
+type AddTopicEntryJSONRequestBody = TopicEntryInput
 
 // SendThreadTurnJSONRequestBody defines body for SendThreadTurn for application/json ContentType.
 type SendThreadTurnJSONRequestBody = SendThreadTurnRequest
@@ -4405,6 +4527,9 @@ type ServerInterface interface {
 	// (GET /api/v1/runs/{id}/transcript)
 	GetRunTranscript(w http.ResponseWriter, r *http.Request, id string)
 
+	// (GET /api/v1/runs/{id}/workspace)
+	ReviewWorkspace(w http.ResponseWriter, r *http.Request, id string, params ReviewWorkspaceParams)
+
 	// (GET /api/v1/runs/{run_id}/artifacts/{id})
 	GetRunArtifact(w http.ResponseWriter, r *http.Request, runId string, id string)
 
@@ -4486,6 +4611,9 @@ type ServerInterface interface {
 	// (POST /api/v1/threads)
 	CreateThread(w http.ResponseWriter, r *http.Request)
 
+	// (GET /api/v1/threads/catalog)
+	SearchThreadCatalog(w http.ResponseWriter, r *http.Request, params SearchThreadCatalogParams)
+
 	// (GET /api/v1/threads/main)
 	GetMainThread(w http.ResponseWriter, r *http.Request, params GetMainThreadParams)
 
@@ -4506,6 +4634,12 @@ type ServerInterface interface {
 
 	// (POST /api/v1/threads/{id}/summarize-title)
 	SummarizeThreadTitle(w http.ResponseWriter, r *http.Request, id string)
+
+	// (GET /api/v1/threads/{id}/topic-entries)
+	ListTopicEntries(w http.ResponseWriter, r *http.Request, id string, params ListTopicEntriesParams)
+
+	// (POST /api/v1/threads/{id}/topic-entries)
+	AddTopicEntry(w http.ResponseWriter, r *http.Request, id string)
 
 	// (POST /api/v1/threads/{id}/turns)
 	SendThreadTurn(w http.ResponseWriter, r *http.Request, id string)
@@ -7474,6 +7608,139 @@ func (siw *ServerInterfaceWrapper) GetRunTranscript(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
+// ReviewWorkspace operation middleware
+func (siw *ServerInterfaceWrapper) ReviewWorkspace(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ReviewWorkspaceParams
+
+	// ------------- Required query parameter "thread_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "thread_id", r.URL.Query(), &params.ThreadId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "thread_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "thread_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "space_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "space_id", r.URL.Query(), &params.SpaceId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "space_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "space_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "view" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "view", r.URL.Query(), &params.View, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "view"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "view", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "path" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "path", r.URL.Query(), &params.Path, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "path"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "path", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "branch" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "branch", r.URL.Query(), &params.Branch, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "branch"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "branch", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "base" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "base", r.URL.Query(), &params.Base, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "base"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "base", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "revision" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "revision", r.URL.Query(), &params.Revision, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "revision"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "revision", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "before" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "before", r.URL.Query(), &params.Before, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "before"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "before", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReviewWorkspace(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetRunArtifact operation middleware
 func (siw *ServerInterfaceWrapper) GetRunArtifact(w http.ResponseWriter, r *http.Request) {
 
@@ -8085,6 +8352,78 @@ func (siw *ServerInterfaceWrapper) CreateThread(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// SearchThreadCatalog operation middleware
+func (siw *ServerInterfaceWrapper) SearchThreadCatalog(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params SearchThreadCatalogParams
+
+	// ------------- Required query parameter "space_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "space_id", r.URL.Query(), &params.SpaceId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "space_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "space_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "topic" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "topic", r.URL.Query(), &params.Topic, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "topic"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "topic", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SearchThreadCatalog(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetMainThread operation middleware
 func (siw *ServerInterfaceWrapper) GetMainThread(w http.ResponseWriter, r *http.Request) {
 
@@ -8281,6 +8620,74 @@ func (siw *ServerInterfaceWrapper) SummarizeThreadTitle(w http.ResponseWriter, r
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.SummarizeThreadTitle(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListTopicEntries operation middleware
+func (siw *ServerInterfaceWrapper) ListTopicEntries(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListTopicEntriesParams
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListTopicEntries(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AddTopicEntry operation middleware
+func (siw *ServerInterfaceWrapper) AddTopicEntry(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AddTopicEntry(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -8723,6 +9130,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/steps/{id}/skip", wrapper.SkipStep)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/matters/{id}/dispatch", wrapper.DispatchMatterRun)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/matters/{id}/merge", wrapper.MergeMatter)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/runs/{id}/workspace", wrapper.ReviewWorkspace)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/runs/{id}/inspect", wrapper.InspectRun)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/runs/{id}/transcript", wrapper.GetRunTranscript)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/runs/{id}/cancel", wrapper.CancelRun)
@@ -8755,6 +9163,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/channels/instances/{id}/stop", wrapper.StopChannelInstance)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/channels/instances/{id}/test", wrapper.TestChannelInstance)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/channels/instances/{id}/heartbeat", wrapper.HeartbeatChannelInstance)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/threads/{id}/topic-entries", wrapper.ListTopicEntries)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/threads/{id}/topic-entries", wrapper.AddTopicEntry)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/threads/catalog", wrapper.SearchThreadCatalog)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/threads", wrapper.ListThreads)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/threads", wrapper.CreateThread)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/threads/main", wrapper.GetMainThread)

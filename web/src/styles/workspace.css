@@ -1,0 +1,908 @@
+/* Shared workbench chrome. All panels use the existing app's semantic tokens. */
+:root {
+  --accent: #006e5e;
+  --accent-ink: #005e50;
+  --accent-tint: #e5f3ef;
+  --ws-rail: #f4f7f6;
+  --ws-green: #00735c;
+  --ws-red: #b83232;
+  --ws-add: #e6f7ef;
+  --ws-del: #ffefec;
+}
+.dark {
+  --accent: #70d6bf;
+  --accent-ink: #93e7d5;
+  --accent-tint: #183c34;
+  --ws-rail: #161e1c;
+  --ws-green: #8be4c4;
+  --ws-red: #ffaaa2;
+  --ws-add: #15372e;
+  --ws-del: #442522;
+}
+.ws-brand,
+.ws-rail nav button,
+.ws-mini button,
+.ws-strap,
+.ws-strap button,
+.ws-bar,
+.ws-bar button,
+.ws-tab,
+.ws-tabs,
+.ws-flow,
+.ws-tabs button,
+.ws-link,
+.ws-icon,
+.ws-assets button,
+.ws-heading,
+.ws-search,
+.ws-item,
+.ws-explore button,
+.ws-form button,
+.ws-stats {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.ws-rail,
+.ws-mini {
+  background: var(--ws-rail);
+  overflow: auto;
+}
+.ws-brand {
+  padding: 16px 18px 6px;
+  font-size: 23px;
+  letter-spacing: -1px;
+  font-weight: 680;
+  gap: 11px;
+}
+.ws-rail nav button {
+  font-size: 14px;
+  height: 36px;
+  padding-inline: 12px;
+}
+.ws-rail nav button.bg-hover,
+.ws-mini button[aria-pressed="true"],
+.ws-rail button.border-accent\/45 {
+  color: var(--accent-ink);
+  background: var(--accent-tint);
+  border-color: transparent;
+}
+.ws-rail nav svg {
+  width: 16px;
+  height: 16px;
+  color: inherit;
+}
+.ws-rail > div.overflow-y-auto {
+  min-height: 150px;
+}
+.ws-rail nav {
+  display: flex;
+  flex-direction: column;
+}
+.ws-rail nav button:nth-child(5) {
+  order: -1;
+}
+.ws-rail nav button:first-child {
+  order: -2;
+}
+.ws-rail nav button:nth-child(4) {
+  order: 2;
+}
+.ws-rail nav button:last-child {
+  order: 3;
+}
+.ws-mini {
+  width: 60px;
+  flex-direction: column;
+  border-right: 1px solid var(--line);
+  padding: 12px 8px;
+  gap: 5px;
+  flex: none;
+}
+.ws-mini button {
+  border-radius: 10px;
+  min-height: 40px;
+  justify-content: center;
+  color: var(--ink-2);
+}
+.ws-mini button:nth-child(n + 2) svg {
+  width: 18px;
+  height: 18px;
+}
+.ws-mini button:hover,
+.ws-icon:hover,
+.ws-dock button:hover,
+.ws-link:hover,
+.ws-explore button:hover,
+.ws-strap button:hover,
+.ws-assets button:hover {
+  background: var(--hover);
+  color: var(--accent-ink);
+}
+.ws-icon,
+.ws-link,
+.ws-form button,
+.ws-notes button {
+  border-radius: 7px;
+  min-height: 32px;
+  padding: 5px 8px;
+  color: var(--accent-ink);
+  font-size: 13px;
+}
+.ws-strap {
+  margin: 0 auto;
+  padding: 14px 16px 6px;
+  gap: 4px;
+  width: min(720px, 100%);
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+.ws-strap button {
+  font-size: 12px;
+  background: var(--inset);
+  border-radius: 7px;
+  color: var(--ink-2);
+  padding: 6px 8px;
+  max-width: 44%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ws-details {
+  width: 310px;
+  overflow-wrap: anywhere;
+  background: var(--page);
+  line-height: 1.65;
+}
+.ws-details .ws-strap {
+  padding: 0;
+  gap: 4px;
+}
+.ws-details .ws-strap button {
+  padding: 6px 9px;
+}
+.ws-chat {
+  container: conversation/inline-size;
+}
+.ws-chat > div:last-child {
+  min-width: 0;
+}
+.ws-assets {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 4px 13px;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.ws-assets button {
+  width: 100%;
+  text-align: left;
+  min-height: 39px;
+  overflow-wrap: anywhere;
+}
+.ws-assets button + button {
+  border-top: 1px solid var(--line);
+}
+.ws-assets button:first-child {
+  font-weight: 550;
+  color: var(--accent-ink);
+}
+.ws-assets button:not(:first-child) .ws-delta {
+  margin-left: auto;
+}
+.ws-delta {
+  display: inline-flex;
+  gap: 6px;
+  font:
+    12px ui-monospace,
+    monospace;
+  white-space: nowrap;
+}
+.ws-delta span:first-child {
+  color: var(--ws-green);
+}
+.ws-delta span:last-child {
+  color: var(--ws-red);
+}
+.ws-strap svg,
+.ws-link svg,
+.ws-assets svg,
+.ws-explore svg,
+.ws-dock svg,
+.ws-form svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.ws-dock {
+  position: relative;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  min-width: 340px;
+  max-width: calc(100% - 345px);
+  background: var(--page);
+  border-left: 1px solid var(--line-strong);
+  font-size: 13px;
+  color: var(--ink);
+  container: reader/inline-size;
+}
+.ws-resize {
+  position: absolute;
+  inset: 0 auto 0 -4px;
+  width: 7px;
+  touch-action: none;
+  cursor: col-resize;
+  z-index: 1;
+}
+.ws-resize:after {
+  content: "";
+  position: absolute;
+  top: 48%;
+  left: 2px;
+  width: 3px;
+  height: 40px;
+  border-radius: 4px;
+  background: var(--line-strong);
+}
+.ws-resize:is(:hover, :active, :focus-visible):after {
+  background: var(--accent);
+  height: 100%;
+  top: 0;
+}
+.ws-dock.ws-wide {
+  position: absolute;
+  inset: 0;
+  max-width: none;
+  min-width: 0;
+  border: 0;
+}
+.ws-wide .ws-resize {
+  display: none;
+}
+.ws-tabs {
+  background: var(--ws-rail);
+  height: 49px;
+  gap: 2px;
+  flex: none;
+  padding: 0 7px;
+  border-bottom: 1px solid var(--line);
+}
+.ws-flow {
+  overflow: auto;
+  scrollbar-width: thin;
+  flex: 1;
+  gap: 3px;
+  height: 100%;
+}
+.ws-tab {
+  gap: 0;
+  flex: none;
+  max-width: 202px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+}
+.ws-tab[aria-current="page"] {
+  background: var(--surface);
+  box-shadow: var(--lift);
+  border-color: var(--line);
+  font-weight: 570;
+}
+.ws-tabs button,
+.ws-bar button,
+.ws-bar a,
+.ws-list > button {
+  padding: 6px 8px;
+  min-height: 32px;
+  gap: 6px;
+  border-radius: 7px;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.ws-tab[aria-current="page"] button:first-child,
+.ws-link,
+.ws-bar button[aria-pressed="true"],
+.ws-strap button[aria-pressed="true"] {
+  color: var(--accent-ink);
+}
+.ws-tab button:last-child {
+  padding: 4px;
+  flex: none;
+  margin-right: 3px;
+  min-height: 24px;
+}
+.ws-tab button:last-child svg {
+  width: 13px;
+  height: 13px;
+}
+.ws-bar {
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--line);
+  padding: 6px 12px;
+  gap: 6px;
+  flex: none;
+  min-height: 43px;
+  font-size: 12.5px;
+}
+.ws-bar > .truncate {
+  flex: 1;
+}
+.ws-bar button[aria-pressed="true"],
+.ws-strap button[aria-pressed="true"] {
+  background: var(--accent-tint);
+}
+.ws-dock small,
+.ws-details small,
+.ws-explore small {
+  font-size: 12px;
+  color: var(--ink-3);
+  font-weight: 400;
+}
+.ws-dock > small {
+  padding: 8px 14px;
+  background: var(--inset);
+}
+.ws-dock :is(input:not([hidden]), select, textarea),
+.ws-explore :is(input, select),
+.ws-form :is(select, input, textarea) {
+  padding: 6px 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  color: var(--ink);
+  min-width: 0;
+  flex: 1;
+  background: var(--field);
+  max-width: 100%;
+  font-size: 13px;
+}
+.ws-dock input.ws-jump {
+  flex: 0 0 66px;
+}
+.ws-scroll {
+  overflow: auto;
+  flex: 1;
+  min-height: 0;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.ws-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  justify-content: center;
+  gap: 14px;
+  color: var(--ink-3);
+  padding: 48px 20px;
+  line-height: 1.7;
+}
+.ws-empty button {
+  color: var(--accent-ink);
+  padding: 7px;
+}
+.ws-list {
+  padding: 15px;
+}
+.ws-list h3 {
+  font-weight: 610;
+  padding: 8px 4px;
+  font-size: 16px;
+}
+.ws-list > button {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  gap: 9px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  width: 100%;
+  padding-block: 11px;
+}
+.ws-run,
+.ws-notes,
+.ws-form {
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  padding: 12px 14px;
+  margin: 10px 0;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.ws-run .ws-bar {
+  padding: 5px 0 0;
+  border: 0;
+}
+.ws-notes {
+  max-height: 38%;
+  overflow: auto;
+  flex: none;
+  margin: 0;
+  border-radius: 0;
+  background: var(--inset);
+}
+.ws-notes textarea,
+.ws-form textarea {
+  display: block;
+  width: 100%;
+  min-height: 80px;
+}
+.ws-prose {
+  padding: 22px 24px 36px;
+  font-size: 15px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+pre.ws-prose {
+  white-space: pre-wrap;
+}
+.ws-prose h1,
+.ws-prose h2,
+.ws-prose h3 {
+  font-weight: 620;
+  line-height: 1.45;
+  margin: 1em 0 0.5em;
+}
+.ws-prose h1 {
+  font-size: 23px;
+}
+.ws-prose h2 {
+  font-size: 18px;
+}
+.ws-prose h3 {
+  font-size: 16px;
+}
+.ws-prose > :first-child {
+  margin-top: 0;
+}
+.ws-prose p {
+  margin: 12px 0;
+}
+.ws-prose blockquote {
+  padding: 10px 16px;
+  border-left: 3px solid var(--accent);
+  background: var(--accent-tint);
+}
+.ws-prose :is(ul, ol) {
+  padding-left: 22px;
+  list-style: revert;
+}
+.ws-prose pre {
+  background: var(--inset);
+  padding: 12px;
+  overflow: auto;
+}
+.ws-dock table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 13px;
+  text-align: left;
+}
+.ws-dock :is(td, th) {
+  padding: 10px 9px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.ws-dock th {
+  background: var(--ws-rail);
+  position: sticky;
+  top: 0;
+}
+.ws-dock tbody tr:hover {
+  background: var(--accent-tint);
+}
+.ws-source,
+.ws-lines {
+  font:
+    12.5px/1.8 ui-monospace,
+    SFMono-Regular,
+    monospace;
+}
+.ws-source > div,
+.ws-cell,
+.ws-row {
+  display: flex;
+  align-items: flex-start;
+}
+.ws-source > div.marked {
+  background: var(--accent-tint);
+}
+.ws-source button,
+.ws-cell span:first-child {
+  color: var(--ink-3);
+  width: 45px;
+  flex: none;
+  text-align: right;
+  padding-right: 12px;
+  user-select: none;
+}
+.ws-source code,
+.ws-cell code {
+  white-space: pre;
+  tab-size: 4;
+}
+.ws-source.wrap code,
+.ws-cell code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ws-source .hljs-string,
+.ws-source .hljs-number {
+  color: var(--ws-green);
+}
+.ws-source .hljs-keyword {
+  color: var(--ws-red);
+}
+.ws-source .hljs-comment {
+  color: var(--ink-3);
+}
+.ws-cell {
+  gap: 4px;
+  padding: 2px 5px;
+  text-align: left;
+  min-width: 0;
+  min-height: 26px;
+}
+.ws-cell.old {
+  background: var(--ws-del);
+  color: var(--ws-red);
+}
+.ws-cell.new {
+  background: var(--ws-add);
+  color: var(--ws-green);
+}
+.ws-lines.split .ws-row > *,
+.ws-pair section {
+  width: 50%;
+  min-width: 0;
+}
+.ws-lines.split .ws-row > :last-child,
+.ws-pair section + section {
+  border-left: 1px solid var(--line);
+}
+.ws-pair {
+  display: flex;
+}
+.ws-pair section {
+  overflow: auto;
+  padding: 10px;
+}
+.ws-pair .ws-prose {
+  padding: 14px 5px;
+}
+.ws-lines.single .ws-row {
+  display: block;
+}
+.ws-lines.single .ws-cell {
+  width: 100%;
+}
+.ws-lines.single .unchanged > :first-child {
+  display: none;
+}
+.ws-explore {
+  height: 100%;
+  overflow: auto;
+}
+.ws-explore header {
+  padding: 14px 22px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-weight: 560;
+  border-bottom: 1px solid var(--line);
+}
+.ws-explore > div {
+  width: min(880px, calc(100% - 40px));
+  margin: 28px auto 72px;
+}
+.ws-heading,
+.ws-stats,
+.ws-search {
+  gap: 12px;
+  margin: 14px 0;
+  flex-wrap: wrap;
+}
+.ws-heading h2 {
+  font-weight: 625;
+  font-size: 24px;
+  margin-right: auto;
+  overflow-wrap: anywhere;
+}
+.ws-search {
+  border: 1px solid var(--line-strong);
+  padding: 6px 12px;
+  border-radius: 12px;
+  background: var(--surface);
+}
+.ws-search input[type="search"] {
+  background: transparent;
+  border: none;
+  flex: 1;
+}
+.ws-search select {
+  max-width: 40%;
+}
+.ws-explore button,
+.ws-form button {
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 13px;
+  color: var(--accent-ink);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.ws-explore button.ws-primary {
+  background: var(--accent-ink);
+  color: var(--surface);
+  padding: 9px 14px;
+}
+.ws-explore .ws-item {
+  width: 100%;
+  padding: 13px 12px;
+  gap: 14px;
+  color: var(--ink-2);
+  font-size: 14px;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+}
+.ws-item > span {
+  flex: 1;
+  min-width: 0;
+}
+.ws-item small {
+  display: block;
+}
+.ws-group,
+.ws-event {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.ws-group > button:first-child {
+  font-weight: 580;
+  font-size: 15px;
+}
+.ws-event p,
+.ws-timeline p {
+  margin: 6px 0;
+}
+.ws-event button {
+  display: inline-flex;
+}
+.ws-event details,
+.ws-timeline details {
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.ws-event pre {
+  overflow: auto;
+}
+.ws-timeline > div {
+  border-left: 2px solid var(--accent-tint);
+  padding: 7px 14px;
+}
+.ws-form {
+  display: grid;
+  gap: 10px;
+}
+.ws-form label {
+  display: grid;
+  gap: 5px;
+  font-size: 13px;
+}
+.ws-form [role="alert"] {
+  color: var(--ws-red);
+}
+.ws-form button {
+  width: fit-content;
+}
+@container reader (max-width:560px) {
+  .ws-pair,
+  .ws-lines.split .ws-row {
+    display: block;
+  }
+  .ws-pair section,
+  .ws-lines.split .ws-row > * {
+    width: 100%;
+    border: none;
+  }
+  .ws-lines.split .unchanged > :first-child {
+    display: none;
+  }
+  .ws-bar {
+    padding: 4px 8px;
+    gap: 4px;
+  }
+  .ws-prose {
+    padding: 16px;
+  }
+}
+@container conversation (max-width:560px) {
+  .ws-chat .ws-strap button {
+    padding: 6px;
+    font-size: 12px;
+  }
+  .ws-chat .ws-strap button svg {
+    display: none;
+  }
+  .ws-chat .ws-strap {
+    padding: 10px 12px 2px;
+  }
+  .ws-chat .px-5 {
+    padding-inline: 14px;
+  }
+  .ws-chat .sm\:inline {
+    display: none;
+  }
+}
+@media (max-width: 940px) {
+  .ws-dock,
+  .ws-details {
+    position: absolute;
+    inset: 0;
+    max-width: none;
+    width: auto;
+    min-width: 0;
+    border: 0;
+    z-index: 6;
+  }
+  .ws-dock .ws-expand,
+  .ws-resize {
+    display: none;
+  }
+  .ws-dock button {
+    min-height: 37px;
+  }
+  .ws-explore > div {
+    width: calc(100% - 28px);
+  }
+  .ws-heading h2 {
+    font-size: 21px;
+  }
+  .ws-search {
+    gap: 4px;
+  }
+  .ws-dock input,
+  .ws-dock textarea {
+    font-size: 16px;
+  }
+}
+
+.ws-topic {
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--ink-2);
+  white-space: nowrap;
+  max-width: 180px;
+  overflow: hidden;
+}
+.ws-shortcuts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ws-shortcuts .ws-form {
+  width: 100%;
+  margin: 0;
+}
+.ws-context {
+  margin-top: 4px;
+  border-radius: 10px;
+  background: var(--accent-tint);
+  color: var(--accent-ink);
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  text-align: left;
+  gap: 8px;
+  padding: 9px 14px;
+  font-size: 13px;
+}
+.ws-context svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.ws-context svg:last-child {
+  margin-left: auto;
+}
+.ws-chat .ws-link {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.ws-graph {
+  position: relative;
+  height: 380px;
+  margin: 12px 0;
+}
+.ws-graph b,
+.ws-graph button {
+  display: grid;
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 31%;
+  padding: 9px;
+  border-radius: 12px;
+  text-align: center;
+  overflow-wrap: anywhere;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  line-height: 1.5;
+  font-size: 13px;
+}
+.ws-graph b {
+  top: 50%;
+  left: 50%;
+  background: var(--accent-tint);
+  color: var(--accent-ink);
+  max-height: 110px;
+  overflow: auto;
+}
+.ws-graph small {
+  color: var(--ink-3);
+}
+.ws-graph button:hover {
+  border-color: var(--accent);
+}
+@media (min-width: 768px) {
+  .ws-rail [aria-label="关闭侧栏"],
+  .ws-explore header > button {
+    display: none;
+  }
+}
+@media (max-width: 767px) {
+  .ws-top {
+    padding: 0 9px;
+  }
+  .ws-top button {
+    padding-inline: 6px;
+  }
+  .ws-top h1 {
+    font-size: 13px;
+  }
+  .ws-top [title="使用模型重新总结当前会话标题"] {
+    display: none;
+  }
+  .ws-top > div:last-child {
+    gap: 0;
+  }
+  .ws-top > div:last-child button {
+    font-size: 12px;
+  }
+  .ws-context {
+    font-size: 12px;
+  }
+  .ws-explore .ws-search select {
+    max-width: 34%;
+  }
+}
+
+.ws-share {
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.ws-share article {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  margin-top: 6px;
+}
+.ws-share .ws-link {
+  display: inline-flex;
+  font-size: 12px;
+  padding: 4px 6px;
+}
+.ws-share article p {
+  white-space: pre-wrap;
+}
+.ws-share strong {
+  font-weight: 600;
+}
+.ws-list > button {
+  min-width: 0;
+}

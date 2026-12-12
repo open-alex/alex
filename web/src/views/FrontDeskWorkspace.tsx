@@ -1,4 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useWorkspace, runSource } from "../components/workspace/session";
+import { SessionInfo, Schedule } from "../components/workspace/SessionInfo";
+import { RunFiles } from "../components/workspace/Review";
+import { Files, PanelRight, Activity, Layers, MessagesSquare, GitFork } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Archive,
@@ -24,6 +28,7 @@ import {
   type FrontDeskStreamItemDTO,
   type GateDTO,
   type InputAttachmentDTO,
+  type MatterDTO,
   type MoveMatterRequest,
   type NodeDTO,
   type ProjectDTO,
@@ -75,7 +80,9 @@ import {
 } from "../lib/topology";
 import type { SpaceDetailTab } from "./SpacesManagerView";
 
+const Dock = lazy(() => import("../components/workspace/Dock"));
 interface FrontDeskWorkspaceProps {
+  matters: MatterDTO[];
   spaceId: string;
   spaces: SpaceDTO[];
   activeSpace?: SpaceDTO;
@@ -154,6 +161,7 @@ function formatTurnClock(iso?: string): string {
 }
 
 export default function FrontDeskWorkspace({
+  matters,
   spaceId,
   spaces,
   activeSpace,
@@ -182,7 +190,18 @@ export default function FrontDeskWorkspace({
   const effectiveThreadId = isFrontDesk ? mainThreadId : targetId;
   const draftKey = isFrontDesk ? `frontdesk:${spaceId || "default"}` : targetId;
 
-  const [detail, setDetail] = useState<ThreadDetailResponse | null>(null);
+  const [loaded, setDetail] = useState<ThreadDetailResponse | null>(null);
+  const detail =
+    loaded?.thread.space_id === spaceId &&
+    (isFrontDesk ? loaded.thread.kind === "main" : loaded.thread.id === targetId)
+      ? loaded
+      : null;
+  const requestId = useRef(0);
+  const activeTarget = useRef(draftKey);
+  useEffect(() => {
+    activeTarget.current = draftKey;
+  }, [draftKey]);
+  const [info, setInfo] = useState("会话");
   const [timers, setTimers] = useState<ScheduledTimerDTO[]>([]);
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
@@ -441,17 +460,25 @@ export default function FrontDeskWorkspace({
   );
 
   const loadDetail = useCallback(async () => {
-    if (!effectiveThreadId && !isFrontDesk) return;
-    setLoading((prev) => prev && !detail);
+    if (activeTarget.current !== draftKey || (!effectiveThreadId && !isFrontDesk)) return;
+    const seq = ++requestId.current;
+    setLoading(true);
     try {
       const next = isFrontDesk
         ? await api.getMainThread(spaceId || undefined)
         : await api.getThreadDetail(effectiveThreadId!);
+      if (seq !== requestId.current) return;
+      if (next.thread.space_id !== spaceId) {
+        onNotify("error", "此会话属于其他空间，请切换空间后打开");
+        return;
+      }
       setDetail(next);
       if (next.thread?.id) {
         api
           .listScheduledTimers(next.thread.id)
-          .then((list) => setTimers(Array.isArray(list) ? list : []))
+          .then((list) => {
+            if (seq === requestId.current) setTimers(Array.isArray(list) ? list : []);
+          })
           .catch(() => {});
       } else {
         setTimers([]);
@@ -469,17 +496,25 @@ export default function FrontDeskWorkspace({
     } catch (err) {
       onNotify("error", err instanceof Error ? err.message : "加载对话失败");
     } finally {
-      setLoading(false);
+      if (seq === requestId.current) setLoading(false);
     }
   }, [effectiveThreadId, isFrontDesk, spaceId, onNotify]);
 
   useEffect(() => {
+    setDrawerOpen(false);
+    setInfo("会话");
+    setTimers([]);
     setRouteTargetId(null);
     setMentionOpen(false);
     setReassignOpenTurnId(null);
     setLastTrace(null);
+  }, [targetId, spaceId]);
+  useEffect(() => {
     void loadDetail();
-  }, [targetId, spaceId, refreshToken, loadDetail]);
+    return () => {
+      requestId.current++;
+    };
+  }, [refreshToken, loadDetail]);
 
   useEffect(() => {
     setSelectedProjectId(null);
@@ -594,6 +629,28 @@ export default function FrontDeskWorkspace({
     return null;
   }, [detail?.runs]);
 
+  const waiting =
+    !detail ||
+    activeRun?.state === "awaiting_approval" ||
+    !!detail?.runs?.some((r) => r.state === "awaiting_approval");
+  const desk = useWorkspace(
+    detail,
+    () => setDrawerOpen(false),
+    (text) => {
+      setRouteTargetId(null);
+      onDraftChange(draftKey, [draft, text].filter(Boolean).join("\n\n"));
+      requestAnimationFrame(() => inputRef.current?.focus());
+    },
+    waiting ||
+      detail?.thread.state === "archived" ||
+      ["done", "canceled"].includes(detail?.matter?.state || ""),
+  );
+  const showDock = !!detail && desk.state.open && !drawerOpen;
+  const latest = desk.runs[0];
+  const openInfo = (label: string) => {
+    setInfo(label);
+    setDrawerOpen(true);
+  };
   const resolveRepoLabel = useCallback(
     (repoId: string) => {
       const alias = aliasByRepoId.get(repoId);
@@ -625,6 +682,10 @@ export default function FrontDeskWorkspace({
   };
 
   const handleSend = async (interrupt = false) => {
+    if (waiting) {
+      onNotify("info", "请先处理当前审批");
+      return;
+    }
     const text = draft.trim();
     const readyAtts = composerAttachments.readyAttachments;
     if (composerAttachments.hasPending) {
@@ -693,7 +754,7 @@ export default function FrontDeskWorkspace({
           interrupt,
         });
         if (res.queued) {
-          onNotify("info", `已加入本话题排队（共 ${res.queued_count ?? 1} 条）`);
+          onNotify("info", `已加入本会话排队（共 ${res.queued_count ?? 1} 条）`);
         }
       }
       for (const it of prevDraftItems) {
@@ -812,9 +873,9 @@ export default function FrontDeskWorkspace({
     try {
       const created = await api.promoteOneShotTurn(turnId);
       await Promise.all([loadDetail(), onRefreshStreams()]);
-      onNotify("success", `已转为独立话题「${created.title}」`);
+      onNotify("success", `已转为独立会话「${created.title}」`);
     } catch (err) {
-      onNotify("error", err instanceof Error ? err.message : "升级话题失败");
+      onNotify("error", err instanceof Error ? err.message : "升级会话失败");
     }
   };
 
@@ -1073,7 +1134,9 @@ export default function FrontDeskWorkspace({
         {hasUserContent && (
           <div className="flex max-w-[82%] flex-col items-end gap-1 self-end">
             <div className="flex items-center gap-1.5 text-[11px] text-ink-3">
-              <span className={`inline-flex items-center rounded-full px-2 py-0.5 font-medium whitespace-nowrap ${senderPillCls}`}>
+              <span
+                className={`inline-flex items-center rounded-full px-2 py-0.5 font-medium whitespace-nowrap ${senderPillCls}`}
+              >
                 {sender.label}
               </span>
               {clock && <span className="tabular-nums">{clock}</span>}
@@ -1082,6 +1145,12 @@ export default function FrontDeskWorkspace({
               {turn.attachments && turn.attachments.length > 0 && (
                 <TurnAttachments
                   attachments={turn.attachments}
+                  onPreview={(a) =>
+                    desk.open({
+                      kind: "attachment",
+                      doc: { name: a.name, id: a.artifact_id, size: a.size_bytes },
+                    })
+                  }
                   spaceId={attachmentSpaceId}
                   retryingArtifactId={
                     retryingArtKey?.startsWith(`${turn.id}:`)
@@ -1120,15 +1189,15 @@ export default function FrontDeskWorkspace({
                         onClick={() => onSelectStream(meta.routed_thread_id!)}
                         className="truncate font-medium text-ink hover:underline"
                       >
-                        {streamMap.get(meta.routed_thread_id)?.title ?? meta.explicit_target_title ?? "目标话题"}
+                        {streamMap.get(meta.routed_thread_id)?.title ??
+                          meta.explicit_target_title ??
+                          "目标会话"}
                       </button>
                     </span>
                     <span className="flex items-center gap-3 text-[12px] text-ink-3">
                       <button
                         type="button"
-                        onClick={() =>
-                          setReassignOpenTurnId((cur) => (cur === turn.id ? null : turn.id))
-                        }
+                        onClick={() => setReassignOpenTurnId((cur) => (cur === turn.id ? null : turn.id))}
                         className="underline decoration-line-strong underline-offset-4 hover:text-ink"
                       >
                         改归属
@@ -1163,7 +1232,7 @@ export default function FrontDeskWorkspace({
                       onClick={() => void handleReassign(turn.id, "__new__")}
                       className="h-8 rounded-[8px] border border-line-strong bg-surface px-3 text-[12px] font-medium text-ink hover:bg-hover"
                     >
-                      + 新开话题
+                      + 新开会话
                     </button>
                   </div>
                 )}
@@ -1173,7 +1242,13 @@ export default function FrontDeskWorkspace({
                 <div className="text-[14px] text-ink">{turn.assistant_text}</div>
                 {meta.resolved_thread_id ? (
                   <div className="flex items-center gap-3 text-[12px] text-ink-3">
-                    <span>已发给「{meta.resolved_thread_title || streamMap.get(meta.resolved_thread_id)?.title || "目标话题"}」</span>
+                    <span>
+                      已发给「
+                      {meta.resolved_thread_title ||
+                        streamMap.get(meta.resolved_thread_id)?.title ||
+                        "目标会话"}
+                      」
+                    </span>
                     <button
                       type="button"
                       onClick={() => onSelectStream(meta.resolved_thread_id!)}
@@ -1218,7 +1293,11 @@ export default function FrontDeskWorkspace({
                   onStopRun={(rid) => {
                     void api.cancelRun(rid).then(() => loadDetail());
                   }}
-                  onOpenInspector={() => setDrawerOpen(true)}
+                  onOpenInspector={(tab) =>
+                    tab === "files"
+                      ? desk.open({ kind: "changes", source: runSource(latestRun) })
+                      : openInfo("执行")
+                  }
                 />
                 {!isActiveRunState(latestRun.state) && (
                   <div className="pl-8 text-[12px] text-ink-3">
@@ -1228,7 +1307,7 @@ export default function FrontDeskWorkspace({
                         onClick={() => onSelectStream(meta.one_shot_promoted_thread_id!)}
                         className="underline decoration-line-strong underline-offset-4 hover:text-ink"
                       >
-                        已转为独立话题 →
+                        已转为独立会话 →
                       </button>
                     ) : (
                       <button
@@ -1236,7 +1315,7 @@ export default function FrontDeskWorkspace({
                         onClick={() => void handlePromoteOneShot(turn.id)}
                         className="underline decoration-line-strong underline-offset-4 hover:text-ink"
                       >
-                        想深挖？转为独立话题
+                        想深挖？转为独立会话
                       </button>
                     )}
                   </div>
@@ -1264,16 +1343,32 @@ export default function FrontDeskWorkspace({
             onStopRun={(rid) => {
               void api.cancelRun(rid).then(() => loadDetail());
             }}
-            onOpenInspector={() => setDrawerOpen(true)}
+            onOpenInspector={(tab) =>
+              tab === "files"
+                ? desk.open({ kind: "changes", source: runSource(latestRun) })
+                : openInfo("执行")
+            }
           />
         ) : turn.assistant_text?.trim() ? (
           <MarkdownText text={turn.assistant_text} />
         ) : null}
+        {latestRun?.last_checkpoint_ref &&
+          latestRun.worktree_path &&
+          (latestRun.id === latest?.id ? (
+            <RunFiles desk={desk} run={latestRun} />
+          ) : (
+            <button
+              className="ws-link"
+              onClick={() => desk.open({ kind: "changes", source: runSource(latestRun) })}
+            >
+              查看本轮变更
+            </button>
+          ))}
       </div>
     );
   };
 
-  const routeTarget = isFrontDesk && routeTargetId ? streamMap.get(routeTargetId) ?? null : null;
+  const routeTarget = isFrontDesk && routeTargetId ? (streamMap.get(routeTargetId) ?? null) : null;
   const queuedInbox = detail?.inbox ?? [];
   const activeSpaceTone = getSpaceToneStyle(activeSpace?.tone);
   const handleSummarizeTitle = useCallback(async () => {
@@ -1295,7 +1390,7 @@ export default function FrontDeskWorkspace({
     ? activeSpace
       ? `${activeSpace.name} · 主对话`
       : "总台"
-    : currentStream?.title || detail?.thread.title || "话题";
+    : currentStream?.title || detail?.thread.title || "会话";
   const headerStatus = isFrontDesk
     ? ""
     : stripInlineMarkdown(currentStream?.status_line || detail?.thread.status_line || "");
@@ -1364,6 +1459,7 @@ export default function FrontDeskWorkspace({
     });
   };
   const canSend =
+    !waiting &&
     !sending &&
     !composerAttachments.hasPending &&
     (Boolean(draft.trim()) || composerAttachments.readyAttachments.length > 0);
@@ -1392,11 +1488,11 @@ export default function FrontDeskWorkspace({
         </div>
       )}
       {/* Calm Single-Line Header (52px) */}
-      <header className="flex h-[52px] shrink-0 items-center justify-between gap-2 border-b border-line px-3.5 sm:px-5">
+      <header className="ws-top flex h-[52px] shrink-0 items-center justify-between gap-2 border-b border-line px-3.5 sm:px-5">
         <div className="flex min-w-0 items-center gap-2">
           <button
             type="button"
-            aria-label="打开话题栏"
+            aria-label="打开会话栏"
             onClick={onOpenMobileRail}
             className="inline-flex size-7 shrink-0 items-center justify-center rounded-[7px] text-ink-3 hover:bg-hover hover:text-ink md:hidden"
           >
@@ -1413,7 +1509,7 @@ export default function FrontDeskWorkspace({
               <PanelLeft className="size-4" />
             </button>
           )}
-          <div className="md:hidden">
+          <div className={isFrontDesk ? "md:hidden" : "hidden"}>
             <SpaceSwitcher
               spaces={spaces}
               activeSpace={activeSpace}
@@ -1424,6 +1520,12 @@ export default function FrontDeskWorkspace({
               onOpenManage={() => onOpenManageSpace(activeSpace?.id)}
             />
           </div>
+          {detail?.thread.topic && (
+            <button className="ws-topic hidden md:inline-flex" onClick={() => openInfo("关联")}>
+              {detail.thread.topic}
+              <ChevronRight size={14} />
+            </button>
+          )}
           <h1
             className={`truncate whitespace-nowrap text-[14px] font-semibold text-ink ${
               isFrontDesk ? "hidden md:block" : ""
@@ -1520,7 +1622,7 @@ export default function FrontDeskWorkspace({
               type="button"
               disabled={summarizingTitle}
               onClick={() => void handleSummarizeTitle()}
-              title="使用模型重新总结当前话题标题"
+              title="使用模型重新总结当前会话标题"
               className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-[7px] px-2 text-[12px] text-ink-3 transition-colors hover:bg-hover hover:text-ink disabled:opacity-50"
             >
               <Sparkles className={`size-3.5 ${summarizingTitle ? "animate-pulse text-accent" : ""}`} />
@@ -1548,6 +1650,18 @@ export default function FrontDeskWorkspace({
           )}
           <button
             type="button"
+            aria-label="本会话文件"
+            title="本会话文件"
+            className="ws-icon"
+            disabled={!detail}
+            aria-pressed={showDock}
+            onClick={() => (showDock ? desk.hide() : desk.reveal())}
+          >
+            <Files size={17} />
+          </button>
+          <button
+            type="button"
+            aria-label="会话详情"
             onClick={() => setDrawerOpen((v) => !v)}
             className={`h-7 whitespace-nowrap rounded-[7px] px-2 text-[12px] transition-colors sm:px-2.5 ${
               drawerOpen
@@ -1555,7 +1669,7 @@ export default function FrontDeskWorkspace({
                 : "text-ink-3 hover:bg-hover hover:text-ink"
             }`}
           >
-            细节
+            <PanelRight size={17} />
           </button>
         </div>
       </header>
@@ -1608,11 +1722,72 @@ export default function FrontDeskWorkspace({
         </div>
       )}
 
-      <div className="flex min-h-0 flex-1 overflow-hidden">
-        {/* Reading-First Center Column */}
-        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+      <div className="ws-stage relative flex min-h-0 flex-1 overflow-hidden">
+        <div
+          inert={(showDock && (desk.state.wide || desk.narrow)) || (drawerOpen && desk.narrow)}
+          className="ws-chat flex min-w-0 flex-1 flex-col overflow-hidden"
+        >
+          {detail && (
+            <div className="ws-strap">
+              <button onClick={() => openInfo("会话")}>
+                <MessagesSquare />
+                {isFrontDesk
+                  ? "总台"
+                  : detail.matter
+                    ? "事项会话"
+                    : detail.thread.topic
+                      ? "话题会话"
+                      : "独立会话"}
+              </button>
+              <button onClick={() => openInfo("执行")}>
+                <Activity />
+                {(activeRun ?? detail.runs?.at(-1))?.model ||
+                  (activeRun ?? detail.runs?.at(-1))?.harness_instance_id ||
+                  "执行"}
+              </button>
+              <button onClick={() => openInfo("上下文")}>
+                <Layers />
+                上下文
+              </button>
+              <button onClick={() => openInfo("关联")}>
+                <GitFork />
+                关联
+              </button>
+            </div>
+          )}
           <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-5 py-7">
             <div className="mx-auto flex w-full max-w-[680px] flex-col gap-6">
+              {detail && !isFrontDesk && (
+                <div className="ws-shortcuts">
+                  <div className="flex items-center justify-between gap-2">
+                    <button className="ws-link" onClick={() => openInfo("关联")}>
+                      <GitFork />
+                      {detail.thread.topic || "归入话题"}
+                    </button>
+                    <button className="ws-link" onClick={() => openInfo("关联")}>
+                      <MessagesSquare />
+                      切换会话
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {detail.thread.state === "open" && (
+                      <Schedule threadId={detail.thread.id} refresh={loadDetail} />
+                    )}
+                    {detail.runs.length > 0 && (
+                      <button className="ws-link" onClick={() => openInfo("执行")}>
+                        <Activity />
+                        查看执行过程
+                      </button>
+                    )}
+                  </div>
+                  <button className="ws-context" onClick={() => openInfo("上下文")}>
+                    <Layers />
+                    本会话 · {detail.turns.length} 轮对话 · {desk.docs.length} 份附件
+                    {detail.matter?.context_pack ? " · 已关联事项上下文" : ""}
+                    <ChevronRight />
+                  </button>
+                </div>
+              )}
               {isFrontDesk && activeSpace?.subscription.state === "muted" && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-line bg-surface px-3.5 py-2 text-[12.5px] text-ink-2">
                   <span>
@@ -1702,7 +1877,11 @@ export default function FrontDeskWorkspace({
                               onStopRun={(rid) => {
                                 void api.cancelRun(rid).then(() => loadDetail());
                               }}
-                              onOpenInspector={() => setDrawerOpen(true)}
+                              onOpenInspector={(tab) =>
+                                tab === "files"
+                                  ? desk.open({ kind: "changes", source: runSource(run) })
+                                  : openInfo("执行")
+                              }
                             />
                           </div>
                         ))}
@@ -1710,113 +1889,108 @@ export default function FrontDeskWorkspace({
                     );
                   }
                   return !isFrontDesk && detail?.matter?.context_pack?.intent ? (
-                  <div className="ade-card mx-auto my-6 w-full max-w-[600px] space-y-3.5 p-5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[14.5px] font-semibold text-ink">{headerTitle}</span>
-                      <span className="rounded-full bg-inset px-2.5 py-0.5 font-mono text-[11px] text-ink-3">
-                        {detail.matter.state}
-                      </span>
-                    </div>
-                    <div className="space-y-1 text-[13px] leading-relaxed text-ink-2">
-                      <div className="text-[11.5px] font-medium text-ink-3">事项任务目标</div>
-                      <MarkdownText text={detail.matter.context_pack.intent} />
-                    </div>
-                    {detail.matter.context_pack.background && (
-                      <details className="rounded-[8px] border border-line bg-inset/60 px-3 py-2 text-[12px] text-ink-3">
-                        <summary className="cursor-pointer select-none font-medium text-ink-2">
-                          查看来源对话上下文快照
-                        </summary>
-                        <pre className="mt-2 max-h-48 overflow-y-auto whitespace-pre-wrap font-mono text-[11.5px] text-ink-2">
-                          {detail.matter.context_pack.background}
-                        </pre>
-                      </details>
-                    )}
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                      <span className="text-[12px] text-ink-3">
-                        该事项尚未开始首轮执行，点击立即派工或在下方补充指令。
-                      </span>
-                      <button
-                        type="button"
-                        disabled={sending}
-                        onClick={() => {
-                          const intentPrompt = detail.matter?.context_pack?.intent?.trim();
-                          if (!intentPrompt || !effectiveThreadId) return;
-                          setSending(true);
-                          void api
-                            .sendThreadTurn(effectiveThreadId, {
-                              prompt: intentPrompt,
-                            })
-                            .then(async () => {
-                              await Promise.all([loadDetail(), onRefreshStreams()]);
-                            })
-                            .catch((err) => {
-                              onNotify(
-                                "error",
-                                err instanceof Error ? err.message : "派工启动失败",
-                              );
-                            })
-                            .finally(() => setSending(false));
-                        }}
-                        className="h-8 rounded-[8px] bg-ink px-3.5 text-[12.5px] font-medium text-canvas hover:opacity-90 disabled:opacity-50"
-                      >
-                        {sending ? "启动中…" : "立即开始执行"}
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="mx-auto my-8 max-w-[460px] space-y-3 rounded-[14px] border border-dashed border-line-strong bg-surface/60 px-6 py-10 text-center">
-                    {isFrontDesk && activeSpace && (
-                      <div className="flex justify-center">
-                        <span className={`size-2.5 rounded-full ${activeSpaceTone.dotClass}`} />
+                    <div className="ade-card mx-auto my-6 w-full max-w-[600px] space-y-3.5 p-5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[14.5px] font-semibold text-ink">{headerTitle}</span>
+                        <span className="rounded-full bg-inset px-2.5 py-0.5 font-mono text-[11px] text-ink-3">
+                          {detail.matter.state}
+                        </span>
                       </div>
-                    )}
-                    <div className="text-[15px] font-semibold text-ink">
-                      {isFrontDesk
-                        ? activeSpace
-                          ? `${activeSpace.name} · 主对话`
-                          : "随时在总台说任何事"
-                        : headerTitle}
-                    </div>
-                    <p className="text-[13px] leading-relaxed text-ink-3">
-                      {isFrontDesk
-                        ? `独立隔离上下文（${activeSpace ? formatSpaceNodeSummary(activeSpace, nodes.length) : "默认节点策略"}）· 轻问答原地直答 · 重活自动拆并发泳道 · 输入 @ 可直达话题`
-                        : "当前锁定在这个话题里，所有补充都在独立上下文中连续推进。"}
-                    </p>
-                    {isFrontDesk && activeSpace && (
-                      <div className="flex flex-wrap justify-center gap-2 pt-1">
+                      <div className="space-y-1 text-[13px] leading-relaxed text-ink-2">
+                        <div className="text-[11.5px] font-medium text-ink-3">事项任务目标</div>
+                        <MarkdownText text={detail.matter.context_pack.intent} />
+                      </div>
+                      {detail.matter.context_pack.background && (
+                        <details className="rounded-[8px] border border-line bg-inset/60 px-3 py-2 text-[12px] text-ink-3">
+                          <summary className="cursor-pointer select-none font-medium text-ink-2">
+                            查看来源对话上下文快照
+                          </summary>
+                          <pre className="mt-2 max-h-48 overflow-y-auto whitespace-pre-wrap font-mono text-[11.5px] text-ink-2">
+                            {detail.matter.context_pack.background}
+                          </pre>
+                        </details>
+                      )}
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <span className="text-[12px] text-ink-3">
+                          该事项尚未开始首轮执行，点击立即派工或在下方补充指令。
+                        </span>
                         <button
                           type="button"
-                          onClick={() => onOpenManageSpace(activeSpace.id, "repos")}
-                          className="h-8 rounded-full border border-line bg-surface px-3.5 text-[12px] font-medium text-ink-2 transition-colors hover:border-line-strong hover:text-ink"
+                          disabled={sending}
+                          onClick={() => {
+                            const intentPrompt = detail.matter?.context_pack?.intent?.trim();
+                            if (!intentPrompt || !effectiveThreadId) return;
+                            setSending(true);
+                            void api
+                              .sendThreadTurn(effectiveThreadId, {
+                                prompt: intentPrompt,
+                              })
+                              .then(async () => {
+                                await Promise.all([loadDetail(), onRefreshStreams()]);
+                              })
+                              .catch((err) => {
+                                onNotify("error", err instanceof Error ? err.message : "派工启动失败");
+                              })
+                              .finally(() => setSending(false));
+                          }}
+                          className="h-8 rounded-[8px] bg-ink px-3.5 text-[12.5px] font-medium text-canvas hover:opacity-90 disabled:opacity-50"
                         >
-                          项目与仓库
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onOpenManageSpace(activeSpace.id, "overview")}
-                          className="h-8 rounded-full border border-line bg-surface px-3.5 text-[12px] font-medium text-ink-2 transition-colors hover:border-line-strong hover:text-ink"
-                        >
-                          配置节点策略
-                        </button>
-                        <button
-                          type="button"
-                          onClick={onOpenCreateSpace}
-                          className="h-8 rounded-full border border-line bg-surface px-3.5 text-[12px] font-medium text-ink-2 transition-colors hover:border-line-strong hover:text-ink"
-                        >
-                          新建隔离空间
+                          {sending ? "启动中…" : "立即开始执行"}
                         </button>
                       </div>
-                    )}
-                  </div>
-                );
+                    </div>
+                  ) : (
+                    <div className="mx-auto my-8 max-w-[460px] space-y-3 rounded-[14px] border border-dashed border-line-strong bg-surface/60 px-6 py-10 text-center">
+                      {isFrontDesk && activeSpace && (
+                        <div className="flex justify-center">
+                          <span className={`size-2.5 rounded-full ${activeSpaceTone.dotClass}`} />
+                        </div>
+                      )}
+                      <div className="text-[15px] font-semibold text-ink">
+                        {isFrontDesk
+                          ? activeSpace
+                            ? `${activeSpace.name} · 主对话`
+                            : "随时在总台说任何事"
+                          : headerTitle}
+                      </div>
+                      <p className="text-[13px] leading-relaxed text-ink-3">
+                        {isFrontDesk
+                          ? `独立隔离上下文（${activeSpace ? formatSpaceNodeSummary(activeSpace, nodes.length) : "默认节点策略"}）· 轻问答原地直答 · 重活自动拆并发泳道 · 输入 @ 可直达会话`
+                          : "当前锁定在这个会话里，所有补充都在独立上下文中连续推进。"}
+                      </p>
+                      {isFrontDesk && activeSpace && (
+                        <div className="flex flex-wrap justify-center gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => onOpenManageSpace(activeSpace.id, "repos")}
+                            className="h-8 rounded-full border border-line bg-surface px-3.5 text-[12px] font-medium text-ink-2 transition-colors hover:border-line-strong hover:text-ink"
+                          >
+                            项目与仓库
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onOpenManageSpace(activeSpace.id, "overview")}
+                            className="h-8 rounded-full border border-line bg-surface px-3.5 text-[12px] font-medium text-ink-2 transition-colors hover:border-line-strong hover:text-ink"
+                          >
+                            配置节点策略
+                          </button>
+                          <button
+                            type="button"
+                            onClick={onOpenCreateSpace}
+                            className="h-8 rounded-full border border-line bg-surface px-3.5 text-[12px] font-medium text-ink-2 transition-colors hover:border-line-strong hover:text-ink"
+                          >
+                            新建隔离空间
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
                 })()
               ) : (
                 <>
                   {(detail?.turns ?? []).map((t, i, arr) => renderTurn(t, i, arr.length))}
                   {(() => {
-                    const stepRuns = (detail?.runs ?? []).filter(
-                      (r) => Boolean(r.step_id) && !r.turn_id,
-                    );
+                    const stepRuns = (detail?.runs ?? []).filter((r) => Boolean(r.step_id) && !r.turn_id);
                     if (stepRuns.length === 0) return null;
                     const stepNameById = new Map<string, string>();
                     for (const st of detail?.steps ?? []) {
@@ -1853,7 +2027,11 @@ export default function FrontDeskWorkspace({
                               onStopRun={(rid) => {
                                 void api.cancelRun(rid).then(() => loadDetail());
                               }}
-                              onOpenInspector={() => setDrawerOpen(true)}
+                              onOpenInspector={(tab) =>
+                                tab === "files"
+                                  ? desk.open({ kind: "changes", source: runSource(run) })
+                                  : openInfo("执行")
+                              }
                             />
                           </div>
                         ))}
@@ -1863,6 +2041,17 @@ export default function FrontDeskWorkspace({
                 </>
               )}
 
+              {latest && !latest.turn_id && <RunFiles desk={desk} run={latest} />}
+              {desk.docs.length > 0 && (
+                <div className="ws-assets">
+                  {desk.docs.map((doc) => (
+                    <button key={doc.id} onClick={() => desk.open({ kind: "attachment", doc })}>
+                      <Files />
+                      {doc.name}
+                    </button>
+                  ))}
+                </div>
+              )}
               {/* Optimistic 0ms User Bubble + Live Triage/Dispatch Status */}
               {pendingSend && pendingSend.targetKey === draftKey && (
                 <div className="ade-view-enter space-y-3">
@@ -1911,9 +2100,7 @@ export default function FrontDeskWorkspace({
               {/* @ Topic Direct Route Popover (Layer 0, 0ms) */}
               {isFrontDesk && mentionOpen && activeStreams.length > 0 && (
                 <div className="absolute bottom-[calc(100%+8px)] left-0 z-30 flex w-full max-w-[340px] flex-col gap-0.5 rounded-[11px] border border-line-strong bg-surface p-1.5 shadow-overlay">
-                  <div className="px-2.5 py-1 text-[11px] text-ink-3">
-                    定向发给某个话题（0ms 绕过分类器）
-                  </div>
+                  <div className="px-2.5 py-1 text-[11px] text-ink-3">定向发给某个会话（0ms 绕过分类器）</div>
                   {activeStreams.slice(0, 8).map((st) => (
                     <button
                       key={st.id}
@@ -2405,74 +2592,70 @@ export default function FrontDeskWorkspace({
                     onError={(msg) => onNotify("error", msg)}
                   />
                 ) : (
-                <div className="flex items-end gap-1.5">
-                  <button
-                    type="button"
-                    disabled={sending}
-                    onClick={() => fileInputRef.current?.click()}
-                    title="添加图片或文件"
-                    aria-label="添加图片或文件"
-                    className="inline-flex size-8 shrink-0 items-center justify-center rounded-full text-ink-3 transition-colors hover:bg-hover hover:text-ink disabled:opacity-35"
-                  >
-                    <Plus className="size-4" />
-                  </button>
-                  {mdBarOpen && mdMode === "preview" ? (
-                    <div className="max-h-40 min-h-[32px] flex-1 overflow-y-auto px-1 py-0.5 text-[14px]">
-                      {draft.trim() ? (
-                        <MarkdownText text={draft} />
-                      ) : (
-                        <span className="text-[13px] text-ink-3">暂无可预览内容</span>
-                      )}
-                    </div>
-                  ) : (
-                    <textarea
-                      ref={inputRef}
-                      rows={1}
-                      value={draft}
-                      onPaste={handleComposerPaste}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        onDraftChange(draftKey, val);
-                        if (richPasteUndo) setRichPasteUndo(null);
-                        if (isFrontDesk) {
-                          setMentionOpen(val.endsWith("@"));
+                  <div className="flex items-end gap-1.5">
+                    <button
+                      type="button"
+                      disabled={sending}
+                      onClick={() => fileInputRef.current?.click()}
+                      title="添加图片或文件"
+                      aria-label="添加图片或文件"
+                      className="inline-flex size-8 shrink-0 items-center justify-center rounded-full text-ink-3 transition-colors hover:bg-hover hover:text-ink disabled:opacity-35"
+                    >
+                      <Plus className="size-4" />
+                    </button>
+                    {mdBarOpen && mdMode === "preview" ? (
+                      <div className="max-h-40 min-h-[32px] flex-1 overflow-y-auto px-1 py-0.5 text-[14px]">
+                        {draft.trim() ? (
+                          <MarkdownText text={draft} />
+                        ) : (
+                          <span className="text-[13px] text-ink-3">暂无可预览内容</span>
+                        )}
+                      </div>
+                    ) : (
+                      <textarea
+                        ref={inputRef}
+                        rows={1}
+                        value={draft}
+                        onPaste={handleComposerPaste}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          onDraftChange(draftKey, val);
+                          if (richPasteUndo) setRichPasteUndo(null);
+                          if (isFrontDesk) {
+                            setMentionOpen(val.endsWith("@"));
+                          }
+                        }}
+                        onKeyDown={(e) => {
+                          if (isImeComposing(e)) return;
+                          if (e.key === "Enter" && !e.shiftKey) {
+                            e.preventDefault();
+                            void handleSend(false);
+                          } else if (e.key === "Escape" && mentionOpen) {
+                            setMentionOpen(false);
+                          }
+                        }}
+                        placeholder={
+                          isFrontDesk
+                            ? "说任何事，支持粘贴/拖拽图片与文件，或 @ 会话…"
+                            : activeRun
+                              ? "补充指令或附件（仅排本会话队列）…"
+                              : "继续这个会话，支持粘贴/拖拽图片与文件…"
                         }
-                      }}
-                      onKeyDown={(e) => {
-                        if (isImeComposing(e)) return;
-                        if (e.key === "Enter" && !e.shiftKey) {
-                          e.preventDefault();
-                          void handleSend(false);
-                        } else if (e.key === "Escape" && mentionOpen) {
-                          setMentionOpen(false);
-                        }
-                      }}
-                      placeholder={
-                        isFrontDesk
-                          ? "说任何事，支持粘贴/拖拽图片与文件，或 @ 话题…"
-                          : activeRun
-                            ? "补充指令或附件（仅排本话题队列）…"
-                            : "继续这个话题，支持粘贴/拖拽图片与文件…"
-                      }
-                      className="max-h-32 min-h-[24px] flex-1 resize-none border-none bg-transparent text-[14px] leading-relaxed text-ink outline-none placeholder:text-ink-3"
-                    />
-                  )}
-                  <MarkdownToolbarToggle
-                    open={mdBarOpen}
-                    disabled={sending}
-                    onToggle={handleToggleMdBar}
-                  />
-                  <VoiceRecorderTrigger disabled={sending} onStart={() => setRecording(true)} />
-                  <button
-                    type="button"
-                    disabled={!canSend}
-                    onClick={() => void handleSend(false)}
-                    aria-label="发送"
-                    className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-ink text-canvas transition-opacity hover:opacity-88 disabled:opacity-35"
-                  >
-                    <ArrowUp className="size-4" />
-                  </button>
-                </div>
+                        className="max-h-32 min-h-[24px] flex-1 resize-none border-none bg-transparent text-[14px] leading-relaxed text-ink outline-none placeholder:text-ink-3"
+                      />
+                    )}
+                    <MarkdownToolbarToggle open={mdBarOpen} disabled={sending} onToggle={handleToggleMdBar} />
+                    <VoiceRecorderTrigger disabled={sending} onStart={() => setRecording(true)} />
+                    <button
+                      type="button"
+                      disabled={!canSend}
+                      onClick={() => void handleSend(false)}
+                      aria-label="发送"
+                      className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-ink text-canvas transition-opacity hover:opacity-88 disabled:opacity-35"
+                    >
+                      <ArrowUp className="size-4" />
+                    </button>
+                  </div>
                 )}
 
                 {hasTopologyAnchors && (
@@ -2552,9 +2735,7 @@ export default function FrontDeskWorkspace({
 
               <div className="mt-1.5 flex items-center justify-between px-1 text-[11.5px] text-ink-3">
                 <span>
-                  {isFrontDesk
-                    ? "支持 @ 话题直达 · ⌘K 秒切"
-                    : "当前锁定在本话题 · 切换自动保留草稿"}
+                  {isFrontDesk ? "支持 @ 会话直达 · ⌘K 秒切" : "当前锁定在本会话 · 切换自动保留草稿"}
                 </span>
                 {!isFrontDesk && activeRun && canSend && (
                   <button
@@ -2570,103 +2751,148 @@ export default function FrontDeskWorkspace({
           </div>
         </div>
 
-        {/* Collapsed-by-Default Details / Telemetry Drawer */}
+        {showDock && (
+          <Suspense fallback={<span>打开文件…</span>}>
+            <Dock key={desk.id} desk={desk} />
+          </Suspense>
+        )}
         {drawerOpen && (
-          <aside className="w-[280px] shrink-0 space-y-4 overflow-y-auto border-l border-line bg-page p-4 text-[12px] text-ink-2">
-            {isFrontDesk ? (
+          <aside className="ws-details shrink-0 space-y-4 overflow-y-auto border-l border-line bg-page p-4 text-[13px] text-ink-2">
+            <div className="flex justify-between gap-2">
+              <strong className="truncate">{headerTitle}</strong>
+              <button aria-label="关闭详情" onClick={() => setDrawerOpen(false)}>
+                <X size={16} />
+              </button>
+            </div>
+            <div className="ws-strap">
+              {["会话", "执行", "上下文", "关联"].map((s) => (
+                <button key={s} aria-pressed={info === s} onClick={() => setInfo(s)}>
+                  {s}
+                </button>
+              ))}
+            </div>
+            {detail && (
+              <SessionInfo
+                matters={matters}
+                cite={
+                  desk.locked
+                    ? undefined
+                    : (text) => {
+                        setDrawerOpen(false);
+                        desk.cite(text, false);
+                      }
+                }
+                info={info}
+                detail={detail}
+                nodes={nodes}
+                timers={timers}
+                onSelect={onSelectStream}
+                onFiles={desk.reveal}
+                onRefresh={async () => {
+                  await loadDetail();
+                  await onRefreshStreams();
+                }}
+              />
+            )}
+            {info === "会话" && (
               <>
-                <div className="space-y-1.5">
-                  <div className="text-[11px] font-semibold text-ink-3">最近一次分诊</div>
-                  {lastTrace ? (
-                    <div className="space-y-1.5 rounded-[9px] border border-line bg-surface p-3">
-                      <div className="font-mono text-[11.5px] font-medium text-ink">
-                        {lastTrace.decision}
-                      </div>
-                      <div className="text-[11px] text-ink-3">
-                        {lastTrace.layer} · {lastTrace.backend} · {lastTrace.latency_ms}ms
-                      </div>
-                      {(lastTrace.probs ?? []).map((p) => (
-                        <div key={p.label} className="flex items-center gap-2 font-mono text-[11px]">
-                          <span className="w-28 truncate">{p.label}</span>
-                          <div className="h-1 flex-1 overflow-hidden rounded-full bg-line-strong">
-                            <div
-                              className="h-full bg-accent"
-                              style={{ width: `${Math.round(p.prob * 100)}%` }}
-                            />
+                {isFrontDesk ? (
+                  <>
+                    <div className="space-y-1.5">
+                      <div className="text-[11px] font-semibold text-ink-3">最近一次分诊</div>
+                      {lastTrace ? (
+                        <div className="space-y-1.5 rounded-[9px] border border-line bg-surface p-3">
+                          <div className="font-mono text-[11.5px] font-medium text-ink">
+                            {lastTrace.decision}
                           </div>
-                          <span>{Math.round(p.prob * 100)}%</span>
+                          <div className="text-[11px] text-ink-3">
+                            {lastTrace.layer} · {lastTrace.backend} · {lastTrace.latency_ms}ms
+                          </div>
+                          {(lastTrace.probs ?? []).map((p) => (
+                            <div key={p.label} className="flex items-center gap-2 font-mono text-[11px]">
+                              <span className="w-28 truncate">{p.label}</span>
+                              <div className="h-1 flex-1 overflow-hidden rounded-full bg-line-strong">
+                                <div
+                                  className="h-full bg-accent"
+                                  style={{ width: `${Math.round(p.prob * 100)}%` }}
+                                />
+                              </div>
+                              <span>{Math.round(p.prob * 100)}%</span>
+                            </div>
+                          ))}
+                          {lastTrace.fallback_reason && (
+                            <div className="pt-1 text-[11px] text-orange">
+                              降级原因：{lastTrace.fallback_reason}
+                            </div>
+                          )}
                         </div>
-                      ))}
-                      {lastTrace.fallback_reason && (
-                        <div className="pt-1 text-[11px] text-orange">
-                          降级原因：{lastTrace.fallback_reason}
-                        </div>
+                      ) : (
+                        <div className="text-[12px] text-ink-3">发出第一条消息后可在此查看分诊概率。</div>
                       )}
                     </div>
-                  ) : (
-                    <div className="text-[12px] text-ink-3">发出第一条消息后可在此查看分诊概率。</div>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  onClick={onOpenSettingsTriage}
-                  className="h-8 w-full rounded-[8px] border border-line-strong bg-surface text-[12px] font-medium text-ink hover:bg-hover"
-                >
-                  配置 Jev / 本地小模型
-                </button>
-              </>
-            ) : (
-              <>
-                <div className="space-y-1.5">
-                  <div className="text-[11px] font-semibold text-ink-3">话题运行态</div>
-                  <div className="space-y-1 rounded-[9px] border border-line bg-surface p-3 font-mono text-[11px]">
-                    <div>id: {detail?.thread.id.slice(0, 12)}…</div>
-                    <div>
-                      harness: {currentStream?.active_harness || "auto"} @{" "}
-                      {currentStream?.active_node_id || "auto"}
-                    </div>
-                    <div>worktree: {currentStream?.worktree_path || "无（纯对话/只读）"}</div>
-                    <div>timers: {currentStream?.timer_count ?? 0}</div>
-                  </div>
-                </div>
-                <div className="space-y-2">
-                  <div className="text-[11px] font-semibold text-ink-3">话题操作</div>
-                  <button
-                    type="button"
-                    disabled={archiving}
-                    onClick={() => void handleArchiveCurrent(activeDescendantCount > 0)}
-                    className="h-8 w-full rounded-[8px] border border-line-strong bg-surface text-[12px] font-medium text-ink hover:bg-hover disabled:opacity-50"
-                  >
-                    {archiving
-                      ? "归档中…"
-                      : activeDescendantCount > 0
-                        ? `沉降归档整串 (${activeDescendantCount + 1}) → Brain`
-                        : "沉降归档 → Brain"}
-                  </button>
-                </div>
-              </>
-            )}
-            {threadAttachments.length > 0 && (
-              <details className="space-y-1.5 border-t border-line pt-3">
-                <summary className="cursor-pointer select-none text-[11px] font-semibold text-ink-3 hover:text-ink">
-                  本会话附件（{threadAttachments.length}）
-                </summary>
-                <div className="space-y-1.5 pt-1">
-                  {threadAttachments.map(({ turnSeq, att }, idx) => (
-                    <a
-                      key={`${att.artifact_id}-${idx}`}
-                      href={artifactDownloadUrl(att.artifact_id, attachmentSpaceId)}
-                      download={att.name}
-                      className="block rounded-[8px] border border-line bg-surface px-2.5 py-1.5 transition-colors hover:bg-hover"
+                    <button
+                      type="button"
+                      onClick={onOpenSettingsTriage}
+                      className="h-8 w-full rounded-[8px] border border-line-strong bg-surface text-[12px] font-medium text-ink hover:bg-hover"
                     >
-                      <div className="truncate text-[11.5px] font-medium text-ink">{att.name}</div>
-                      <div className="mt-0.5 truncate font-mono text-[10px] text-ink-3">
-                        #{turnSeq} · {att.kind} · {formatByteSize(att.size_bytes)} · {att.artifact_id.slice(0, 8)}
+                      配置 Jev / 本地小模型
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <div className="space-y-1.5">
+                      <div className="text-[11px] font-semibold text-ink-3">会话运行态</div>
+                      <div className="space-y-1 rounded-[9px] border border-line bg-surface p-3 font-mono text-[11px]">
+                        <div>id: {detail?.thread.id.slice(0, 12)}…</div>
+                        <div>
+                          harness: {currentStream?.active_harness || "auto"} @{" "}
+                          {currentStream?.active_node_id || "auto"}
+                        </div>
+                        <div>worktree: {currentStream?.worktree_path || "无（纯对话/只读）"}</div>
+                        <div>timers: {currentStream?.timer_count ?? 0}</div>
                       </div>
-                    </a>
-                  ))}
-                </div>
-              </details>
+                    </div>
+                    <div className="space-y-2">
+                      <div className="text-[11px] font-semibold text-ink-3">会话操作</div>
+                      <button
+                        type="button"
+                        disabled={archiving}
+                        onClick={() => void handleArchiveCurrent(activeDescendantCount > 0)}
+                        className="h-8 w-full rounded-[8px] border border-line-strong bg-surface text-[12px] font-medium text-ink hover:bg-hover disabled:opacity-50"
+                      >
+                        {archiving
+                          ? "归档中…"
+                          : activeDescendantCount > 0
+                            ? `沉降归档整串 (${activeDescendantCount + 1}) → Brain`
+                            : "沉降归档 → Brain"}
+                      </button>
+                    </div>
+                  </>
+                )}
+                {threadAttachments.length > 0 && (
+                  <details className="space-y-1.5 border-t border-line pt-3">
+                    <summary className="cursor-pointer select-none text-[11px] font-semibold text-ink-3 hover:text-ink">
+                      本会话附件（{threadAttachments.length}）
+                    </summary>
+                    <div className="space-y-1.5 pt-1">
+                      {threadAttachments.map(({ turnSeq, att }, idx) => (
+                        <a
+                          key={`${att.artifact_id}-${idx}`}
+                          href={artifactDownloadUrl(att.artifact_id, attachmentSpaceId)}
+                          download={att.name}
+                          className="block rounded-[8px] border border-line bg-surface px-2.5 py-1.5 transition-colors hover:bg-hover"
+                        >
+                          <div className="truncate text-[11.5px] font-medium text-ink">{att.name}</div>
+                          <div className="mt-0.5 truncate font-mono text-[10px] text-ink-3">
+                            #{turnSeq} · {att.kind} · {formatByteSize(att.size_bytes)} ·{" "}
+                            {att.artifact_id.slice(0, 8)}
+                          </div>
+                        </a>
+                      ))}
+                    </div>
+                  </details>
+                )}
+              </>
             )}
           </aside>
         )}

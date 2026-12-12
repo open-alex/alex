@@ -29,6 +29,8 @@ import ThreadView from "./ThreadView";
 type BoardMode = "board" | "list";
 
 interface MattersBoardViewProps {
+  drafts: Record<string, string>;
+  onDraftChange: (key: string, value: React.SetStateAction<string>) => void;
   matters: MatterDTO[];
   gates: GateDTO[];
   nodes: NodeDTO[];
@@ -67,6 +69,8 @@ function readInitialMode(): BoardMode {
 }
 
 export default function MattersBoardView({
+  drafts,
+  onDraftChange,
   matters,
   gates,
   nodes,
@@ -199,6 +203,9 @@ export default function MattersBoardView({
   if (activeMatter?.thread_id) {
     return (
       <ThreadView
+        key={activeMatter.thread_id}
+        prompt={drafts[activeMatter.thread_id] || ""}
+        onDraftChange={onDraftChange}
         mode="thread"
         threadId={activeMatter.thread_id}
         nodes={nodes}

@@ -289,7 +289,7 @@ func (a *Agent) connectAndServe(ctx context.Context) (bool, error) {
 				CpuCores:           int32(spec.CPUCores),
 				NodeVersion:        spec.Version,
 				NodeCommit:         spec.Commit,
-				Capabilities:       []string{domain.NodeCapFSBrowse, domain.NodeCapRepoVerify, domain.NodeCapDirMount, domain.NodeCapInputAttachments, domain.NodeCapRepoProfile, domain.NodeCapUsageProbe},
+				Capabilities:       []string{domain.NodeCapWorkspaceReview, domain.NodeCapFSBrowse, domain.NodeCapRepoVerify, domain.NodeCapDirMount, domain.NodeCapInputAttachments, domain.NodeCapRepoProfile, domain.NodeCapUsageProbe},
 				HarnessQuotaPools:  a.cfg.HarnessQuotaPools,
 				CachedRepoKeys:     a.cachedRepoKeys(),
 				HarnessQuotas:      a.protoQuotaSnapshots(),
@@ -428,6 +428,7 @@ func (a *Agent) writeLoop(ctx context.Context, conn *websocket.Conn) error {
 }
 
 func (a *Agent) readLoop(sessCtx, nodeCtx context.Context, conn *websocket.Conn) error {
+	reviews := make(chan struct{}, 4)
 	for {
 		env, err := readProtoFrame(sessCtx, conn)
 		if err != nil {
@@ -476,6 +477,20 @@ func (a *Agent) readLoop(sessCtx, nodeCtx context.Context, conn *websocket.Conn)
 			cmd := p.CleanupWorkspace
 			tp := env.Traceparent
 			go a.handleCleanupWorkspace(frameCtx, tp, cmd)
+		case *nodepb.Envelope_ReviewWorkspace:
+			cmd := p.ReviewWorkspace
+			if cmd != nil {
+				select {
+				case reviews <- struct{}{}:
+					tp := env.Traceparent
+					a.runWG.Go(func() {
+						defer func() { <-reviews }()
+						a.handleWorkspaceReview(frameCtx, tp, cmd)
+					})
+				default:
+					a.sendCommandAck(env.Traceparent, cmd.CommandId, "", false, "节点正在读取其他快照，请稍后重试", nil)
+				}
+			}
 		case *nodepb.Envelope_ListNodeDir:
 			cmd := p.ListNodeDir
 			tp := env.Traceparent
@@ -681,6 +696,16 @@ func (a *Agent) handleStartRun(ctx, nodeCtx context.Context, traceparent string,
 		}
 		a.sendCommandAck(traceparent, cmd.CommandId, cmd.RunId, false, "attachment_stage_failed:"+attErr.Error(), nil)
 		return
+	}
+	// A reused worktree can contain changes from earlier runs. Only a pre-launch
+	// checkpoint provides a trustworthy baseline for this run.
+	if worktreePath != "" && a.worktrees != nil && !cmd.Readonly {
+		baselineCtx, cancelBaseline := context.WithTimeout(nodeCtx, 30*time.Second)
+		_, cpErr := a.worktrees.CreateCheckpoint(baselineCtx, worktreePath, cmd.RunId, 0)
+		cancelBaseline()
+		if cpErr != nil {
+			obs.Logger(nodeCtx).Warn("run baseline unavailable", "run_id", cmd.RunId, "err", cpErr)
+		}
 	}
 	handle, err := drv.Start(nodeCtx, driver.RunSpec{
 		RunID:                 cmd.RunId,

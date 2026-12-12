@@ -54,6 +54,7 @@ func (s *Server) handleCreateThread(w http.ResponseWriter, r *http.Request, scop
 		createRepoIDs = *req.RepoIds
 	}
 	t, err := s.engine.CreateThread(r.Context(), scope, engine.CreateThreadInput{
+		Topic:         optStr(req.Topic),
 		SpaceID:       optStr(req.SpaceId),
 		ProjectID:     optStr(req.ProjectId),
 		RepoIDs:       createRepoIDs,
@@ -193,6 +194,7 @@ func (s *Server) handleUpdateThread(w http.ResponseWriter, r *http.Request, scop
 		st = &v
 	}
 	updated, err := s.engine.UpdateThread(r.Context(), scope, r.PathValue("id"), engine.UpdateThreadInput{
+		Topic:        req.Topic,
 		Title:        req.Title,
 		OriginMaskID: req.OriginMaskId,
 		State:        st,
@@ -535,6 +537,7 @@ func (s *Server) enrichThreadDTO(ctx context.Context, scope domain.AuthScope, t 
 
 func toThreadDTO(t domain.Thread) openapi.ThreadDTO {
 	dto := openapi.ThreadDTO{
+		Topic:         &t.Topic,
 		Id:            t.ID,
 		SpaceId:       t.SpaceID,
 		Kind:          openapi.ThreadDTOKind(t.Kind),

@@ -51,6 +51,7 @@ const (
 
 // NodeCapability names optional WebSocket RPC capabilities advertised in NodeHello.
 const (
+	NodeCapWorkspaceReview  = "workspace_review"
 	NodeCapFSBrowse         = "fs_browse"
 	NodeCapRepoVerify       = "repo_verify"
 	NodeCapDirMount         = "dir_mount"

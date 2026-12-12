@@ -43,7 +43,7 @@ interface BrainVaultViewProps {
 }
 
 type SectionTab = "brain" | "vault" | "mcp";
-type ReaderMode = "preview" | "source";
+type ReaderMode = "preview" | "source" | "graph";
 
 interface ParsedRelation {
   type: string;
@@ -499,7 +499,7 @@ export default function BrainVaultView({
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
         <div className="ade-view-enter mx-auto w-full max-w-5xl space-y-5">
           <p className="text-[12.5px] text-ink-3">
-            Git-backed Markdown memory, encrypted Space secrets, and upstream MCP integrations shared with your agents.
+            浏览知识文档、双链图谱和历史资料，管理空间密钥与 MCP 服务。
           </p>
 
       {/* TAB 1: BRAIN */}
@@ -547,13 +547,13 @@ export default function BrainVaultView({
                   type="text"
                   value={searchInput}
                   onChange={(e) => setSearchInput(e.target.value)}
-                  placeholder="Search docs…"
+                  placeholder="搜索知识文档…"
                   className="ade-input pl-8 text-[12.5px]"
                 />
               </div>
               <Button variant="primary" size="xs" onClick={startNewDoc}>
                 <Plus className="size-3.5" />
-                New
+                新建
               </Button>
             </div>
             <div className="max-h-[600px] flex-1 overflow-y-auto p-2 space-y-2">
@@ -736,6 +736,7 @@ export default function BrainVaultView({
                         onChange={(v) => setReaderMode(v as ReaderMode)}
                         items={[
                           { id: "preview", label: "预览", icon: <Eye className="size-3" /> },
+                          { id:"graph", label:"图谱",icon:<Link2 className="size-3"/>},
                           { id: "source", label: "源码", icon: <Code2 className="size-3" /> },
                         ]}
                       />
@@ -804,7 +805,7 @@ export default function BrainVaultView({
                     )}
                 </div>
 
-                {readerMode === "preview" ? (
+                {readerMode==="graph"? <DocumentGraph key={selectedDoc.path} document={selectedDoc} open={openDoc}/>:readerMode === "preview" ? (
                   <div className="flex-1 overflow-y-auto px-6 py-5">
                     <div className="mx-auto max-w-3xl">
                       <MarkdownText
@@ -822,9 +823,9 @@ export default function BrainVaultView({
             ) : (
               <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
                 <BookOpen className="size-7 text-ink-3" />
-                <p className="text-[13.5px] font-medium text-ink">Select a document or create one</p>
+                <p className="text-[13.5px] font-medium text-ink">打开或新建一份文档</p>
                 <p className="max-w-sm text-[12.5px] text-ink-3">
-                  Every document is stored as transparent Markdown with Git history and exposed over /mcp with visibility isolation.
+                  文档以 Markdown 保存，保留 Git 历史，并按可见范围向工具开放。
                 </p>
               </div>
             )}
@@ -1066,6 +1067,94 @@ export default function BrainVaultView({
       )}
         </div>
       </div>
+    </div>
+  );
+}
+
+function DocumentGraph({ document, open }: { document: BrainDocDTO; open: (path: string) => void }) {
+  const [all, setAll] = useState<BrainDocDTO[]>([]);
+  const [error, setError] = useState("");
+  const [page, setPage] = useState(0);
+  useEffect(() => {
+    let live = true;
+    api
+      .listBrainDocs("", document.space_id)
+      .then((docs) => {
+        if (live) setAll(docs.filter((d) => d.space_id === document.space_id));
+      })
+      .catch(() => {
+        if (live) setError("读取关联文档失败");
+      });
+    return () => {
+      live = false;
+    };
+  }, [document.space_id]);
+  const edges = useMemo(() => {
+    const parsed = parseDocMetadata(document.body || "");
+    const links = [
+      ...parsed.relations,
+      ...parsed.wikilinks.map((target) => ({ target, type: "引用", evidence: "" })),
+    ];
+    return links.map((link) => {
+      const path = resolveTargetDocPath(link.target, link.evidence, all, document.space_id);
+      const target = all.find((d) => d.path === path);
+      return { label: target?.title || link.target, relation: link.type, path };
+    });
+  }, [all, document]);
+  const visible = edges.slice(page * 6, page * 6 + 6);
+  const dots = visible.map((edge, i) => {
+    const angle = (i * 2 * Math.PI) / visible.length - Math.PI / 2;
+    return { ...edge, x: 50 + 32 * Math.cos(angle), y: 50 + 35 * Math.sin(angle) };
+  });
+  return (
+    <div className="p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <strong>知识图谱 · {edges.length} 条直接关联</strong>
+        {edges.length > 6 && (
+          <div className="flex gap-3">
+            <button disabled={!page} onClick={() => setPage(page - 1)}>
+              上一页
+            </button>
+            <button disabled={(page + 1) * 6 >= edges.length} onClick={() => setPage(page + 1)}>
+              下一页
+            </button>
+          </div>
+        )}
+      </div>
+      {error && <p role="alert">{error}</p>}
+      {visible.length ? (
+        <div className="ws-graph">
+          <svg width="100%" height="100%" aria-hidden="true">
+            {dots.map((d, i) => (
+              <line
+                key={i}
+                x1="50%"
+                y1="50%"
+                x2={d.x + "%"}
+                y2={d.y + "%"}
+                stroke="var(--line-strong)"
+                strokeWidth="2"
+              />
+            ))}
+          </svg>
+          <b>{document.title}</b>
+          {dots.map((d, i) => (
+            <button
+              key={i}
+              disabled={!d.path}
+              title={d.label}
+              style={{ left: d.x + "%", top: d.y + "%" }}
+              onClick={() => d.path && open(d.path)}
+            >
+              <small>{d.relation}</small>
+              <span className="line-clamp-2">{d.label}</span>
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div className="ws-empty">此文档尚未声明关联或引用其他文档。</div>
+      )}
+      <p className="text-xs text-ink-3">连线来自文档关系和双链。仅可打开同一空间中可访问的文档。</p>
     </div>
   );
 }

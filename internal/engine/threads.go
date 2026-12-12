@@ -24,6 +24,7 @@ const (
 
 // CreateThreadInput configures creating a standalone conversational topic Thread.
 type CreateThreadInput struct {
+	Topic         string
 	SpaceID       string
 	ProjectID     string
 	RepoIDs       []string
@@ -37,6 +38,7 @@ type CreateThreadInput struct {
 
 // UpdateThreadInput modifies mutable Thread metadata (rename, origin mask binding, and archive/unarchive).
 type UpdateThreadInput struct {
+	Topic            *string
 	Title            *string
 	OriginMaskID     *string
 	State            *domain.ThreadState
@@ -174,6 +176,10 @@ func (s *Service) CreateThread(ctx context.Context, scope domain.AuthScope, in C
 	if strings.TrimSpace(in.SourceChannel) == "" {
 		in.SourceChannel = "web"
 	}
+	topic := strings.TrimSpace(in.Topic)
+	if len([]rune(topic)) > 100 || strings.ContainsAny(topic, "\x00\r\n") {
+		return domain.Thread{}, domain.ErrInvalidInput
+	}
 	title := strings.TrimSpace(in.Title)
 	now := s.now()
 	t := domain.Thread{
@@ -186,6 +192,7 @@ func (s *Service) CreateThread(ctx context.Context, scope domain.AuthScope, in C
 		Kind:          domain.ThreadKindTopic,
 		State:         domain.ThreadStateOpen,
 		Title:         title,
+		Topic:         topic,
 		TitleLocked:   !in.TitleUnlocked && (in.TitleLocked || title != ""),
 		OriginMaskID:  strings.TrimSpace(in.OriginMaskID),
 		SourceChannel: strings.TrimSpace(in.SourceChannel),
@@ -204,6 +211,12 @@ func (s *Service) UpdateThread(ctx context.Context, scope domain.AuthScope, thre
 	t, err := s.store.Threads().GetThread(ctx, scope, threadID)
 	if err != nil {
 		return domain.Thread{}, err
+	}
+	if in.Topic != nil {
+		t.Topic = strings.TrimSpace(*in.Topic)
+		if t.Kind == domain.ThreadKindMain || t.OwnerUserID != scope.UserID || len([]rune(t.Topic)) > 100 || strings.ContainsAny(t.Topic, "\x00\r\n") {
+			return domain.Thread{}, domain.ErrInvalidInput
+		}
 	}
 	if in.Title != nil {
 		t.Title = strings.TrimSpace(*in.Title)

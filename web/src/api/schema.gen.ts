@@ -532,6 +532,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/runs/{id}/workspace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["reviewWorkspace"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runs/{id}/inspect": {
         parameters: {
             query?: never;
@@ -958,6 +974,38 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["heartbeatChannelInstance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/threads/{id}/topic-entries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listTopicEntries"];
+        put?: never;
+        post: operations["addTopicEntry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/threads/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["searchThreadCatalog"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2522,6 +2570,22 @@ export interface components {
         PresenceHeartbeatRequest: {
             active_matter_id?: string;
         };
+        WorkspaceReview: {
+            missing: boolean;
+            head: string;
+            base: string;
+            branch: string;
+            content: string;
+            more: boolean;
+            entries: components["schemas"]["WorkspaceEntry"][];
+        };
+        WorkspaceEntry: {
+            name: string;
+            revision: string;
+            added: number;
+            removed: number;
+            binary: boolean;
+        };
         RunDTO: {
             id: string;
             matter_id: string;
@@ -2786,9 +2850,25 @@ export interface components {
             description?: string;
             value: string;
         };
+        TopicEntryInput: {
+            topic: string;
+            /** @enum {string} */
+            kind: "conclusion" | "question" | "matter";
+            body: string;
+        };
+        TopicEntryDTO: {
+            id: string;
+            thread_id: string;
+            kind: string;
+            body: string;
+            matter_id: string;
+            /** Format: date-time */
+            created_at: string;
+        };
         ThreadDTO: {
             id: string;
             space_id: string;
+            topic?: string;
             /** @enum {string} */
             kind: "main" | "topic" | "matter";
             /** @enum {string} */
@@ -2917,6 +2997,7 @@ export interface components {
             events?: components["schemas"]["EventDTO"][];
         };
         CreateThreadRequest: {
+            topic?: string;
             space_id?: string;
             project_id?: string;
             repo_ids?: string[];
@@ -2926,6 +3007,7 @@ export interface components {
             source_actor?: string;
         };
         UpdateThreadRequest: {
+            topic?: string;
             title?: string;
             origin_mask_id?: string;
             /** @enum {string} */
@@ -4812,6 +4894,37 @@ export interface operations {
             };
         };
     };
+    reviewWorkspace: {
+        parameters: {
+            query: {
+                thread_id: string;
+                space_id: string;
+                view: "changes" | "branches" | "tree" | "file" | "history";
+                path?: string;
+                branch?: string;
+                base?: string;
+                revision?: string;
+                before?: boolean;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Read-only snapshot scoped to this run and its owning conversation */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceReview"];
+                };
+            };
+        };
+    };
     inspectRun: {
         parameters: {
             query?: never;
@@ -5549,6 +5662,79 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StatusResponse"];
+                };
+            };
+        };
+    };
+    listTopicEntries: {
+        parameters: {
+            query?: {
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Explicitly shared entries for the owning topic */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TopicEntryDTO"][];
+                };
+            };
+        };
+    };
+    addTopicEntry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TopicEntryInput"];
+            };
+        };
+        responses: {
+            /** @description Recorded in this topic */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    searchThreadCatalog: {
+        parameters: {
+            query: {
+                space_id: string;
+                q?: string;
+                cursor?: string;
+                topic?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Conversations matching titles, topics or turn text in one space */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThreadDTO"][];
                 };
             };
         };

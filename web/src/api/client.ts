@@ -1,4 +1,4 @@
-import type { components } from "./schema.gen";
+import type { components, operations } from "./schema.gen";
 
 export type HealthResponse = components["schemas"]["HealthResponse"];
 export type LoginResponse = components["schemas"]["LoginResponse"];
@@ -178,7 +178,32 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return text as T;
 }
 
+export type TopicEntryInput = components["schemas"]["TopicEntryInput"];
+export type TopicEntry = components["schemas"]["TopicEntryDTO"];
+export type WorkspaceReview = components["schemas"]["WorkspaceReview"];
+export type ReviewQuery = operations["reviewWorkspace"]["parameters"]["query"];
 export const api = {
+  topicEntries: (id: string, cursor = "", signal?: AbortSignal) =>
+    request<TopicEntry[]>(
+      `/api/v1/threads/${encodeURIComponent(id)}/topic-entries?cursor=${encodeURIComponent(cursor)}`,
+      { signal },
+    ),
+  addTopicEntry: (id: string, body: TopicEntryInput) =>
+    request<void>(`/api/v1/threads/${encodeURIComponent(id)}/topic-entries`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  threadCatalog: (space_id: string, q = "", cursor = "", topic = "", signal?: AbortSignal) =>
+    request<ThreadDTO[]>(`/api/v1/threads/catalog?${new URLSearchParams({ space_id, q, cursor, topic })}`, {
+      signal,
+    }),
+  reviewWorkspace: (runId: string, query: ReviewQuery, signal?: AbortSignal) => {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query)) if (value !== undefined) params.set(key, String(value));
+    return request<WorkspaceReview>(`/api/v1/runs/${encodeURIComponent(runId)}/workspace?${params}`, {
+      signal,
+    });
+  },
   healthz: () => request<HealthResponse>("/healthz"),
 
   login: async (accessToken: string, remember = true): Promise<LoginResponse> => {

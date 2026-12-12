@@ -37,6 +37,7 @@ message Envelope {
     UpdateNodeConfigCommand update_node_config = 32;
     ProfileRepositoryCommand profile_repository = 33;
     ProbeUsageCommand probe_usage = 34;
+    ReviewWorkspaceCommand review_workspace = 35;
   }
 }
 
@@ -349,4 +350,21 @@ message HarnessQuotaSnapshot {
 
 message ProbeUsageCommand {
   string command_id = 1;
+}
+
+// Scope and checkpoint are taken from the authenticated run, never from browser input.
+message ReviewWorkspaceCommand {
+  string command_id = 1;
+  string tenant_id = 2;
+  string user_id = 3;
+  string scope_id = 4;
+  string run_id = 5;
+  string worktree_path = 6;
+  string checkpoint = 7;
+  string view = 8;
+  string path = 9;
+  string branch = 10;
+  string base = 11;
+  string revision = 12;
+  bool before = 13;
 }

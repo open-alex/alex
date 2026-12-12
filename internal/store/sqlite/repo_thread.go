@@ -55,6 +55,7 @@ func (b *repoBundle) CreateThread(ctx context.Context, scope domain.AuthScope, t
 		return err
 	}
 	return b.store.classifyErr(b.w.WithContext(ctx).Create(&threadRow{
+		Topic:         t.Topic,
 		ID:            t.ID,
 		TenantID:      scope.TenantID,
 		SpaceID:       t.SpaceID,
@@ -110,6 +111,31 @@ func (b *repoBundle) ListThreads(ctx context.Context, scope domain.AuthScope, fi
 		return nil, err
 	}
 	q := b.r.WithContext(ctx).Model(&threadRow{}).Where("tenant_id = ?", scope.TenantID)
+	if filter.Cursor != "" || filter.Search != "" || filter.Topic != "" || filter.Catalog {
+		q = q.Where("owner_user_id = ?", scope.UserID)
+		if filter.Cursor != "" {
+			var mark threadRow
+			if err := b.r.WithContext(ctx).Select("id", "created_at", "last_turn_at").Where("tenant_id = ? AND owner_user_id = ? AND space_id = ? AND id = ?", scope.TenantID, scope.UserID, filter.SpaceID, filter.Cursor).First(&mark).Error; err != nil {
+				return nil, b.store.classifyErr(err)
+			}
+			at := mark.CreatedAt
+			if mark.LastTurnAt != nil {
+				at = *mark.LastTurnAt
+			}
+			q = q.Where("(COALESCE(last_turn_at, created_at), id) < (?, ?)", at, mark.ID)
+		}
+		if filter.Topic != "" {
+			q = q.Where("topic = ?", filter.Topic)
+		}
+		if filter.Search != "" {
+			const match = `instr(lower(title),lower(?))>0 OR instr(lower(topic),lower(?))>0 OR EXISTS (
+ SELECT 1 FROM turns WHERE turns.thread_id=threads.id AND turns.tenant_id=threads.tenant_id
+ AND (instr(lower(user_text),lower(?))>0 OR instr(lower(assistant_text),lower(?))>0))
+ OR EXISTS (SELECT 1 FROM topic_entries e WHERE e.tenant_id=threads.tenant_id AND e.owner_user_id=threads.owner_user_id
+ AND e.space_id=threads.space_id AND e.topic=threads.topic AND e.thread_id=threads.id AND instr(lower(e.body),lower(?))>0)`
+			q = q.Where("("+match+")", filter.Search, filter.Search, filter.Search, filter.Search, filter.Search)
+		}
+	}
 	if filter.SpaceID != "" {
 		q = q.Where("space_id = ?", filter.SpaceID)
 	}
@@ -147,6 +173,7 @@ func (b *repoBundle) UpdateThread(ctx context.Context, scope domain.AuthScope, t
 			"kind":           string(t.Kind),
 			"state":          string(t.State),
 			"title":          t.Title,
+			"topic":          t.Topic,
 			"title_locked":   boolToInt(t.TitleLocked),
 			"status_line":    t.StatusLine,
 			"origin_mask_id": t.OriginMaskID,
@@ -925,6 +952,7 @@ func mapThread(row threadRow) domain.Thread {
 		repoIDs = nil
 	}
 	return domain.Thread{
+		Topic:         row.Topic,
 		ID:            row.ID,
 		TenantID:      row.TenantID,
 		SpaceID:       row.SpaceID,

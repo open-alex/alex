@@ -42,11 +42,13 @@ function extLabel(name: string): string {
 export function TurnAttachments({
   attachments,
   spaceId,
+  onPreview,
   retryingArtifactId,
   onRetryTranscribe,
 }: {
   attachments?: InputAttachmentDTO[];
   spaceId?: string;
+  onPreview?: (file: InputAttachmentDTO) => void;
   retryingArtifactId?: string | null;
   onRetryTranscribe?: (artifactId: string) => void;
 }) {
@@ -131,7 +133,7 @@ export function TurnAttachments({
               <button
                 key={`${img.artifact_id}-${idx}`}
                 type="button"
-                onClick={() => setLightboxIdx(idx)}
+                onClick={() => (onPreview ? onPreview(img) : setLightboxIdx(idx))}
                 className={`group relative overflow-hidden rounded-[10px] border border-line bg-surface text-left ${
                   visibleImages.length === 1 ? "max-h-[260px]" : "aspect-square"
                 }`}
@@ -284,6 +286,14 @@ export function TurnAttachments({
               key={`${file.artifact_id}-${idx}`}
               href={artifactDownloadUrl(file.artifact_id, spaceId)}
               download={file.name}
+              onClick={
+                onPreview
+                  ? (e) => {
+                      e.preventDefault();
+                      onPreview(file);
+                    }
+                  : undefined
+              }
               className="inline-flex max-w-[260px] items-center gap-2 rounded-[9px] border border-line bg-surface px-2.5 py-1.5 text-[12px] text-ink transition-colors hover:bg-hover"
             >
               <span className="inline-flex h-6 min-w-[34px] shrink-0 items-center justify-center rounded-[5px] bg-inset px-1 font-mono text-[9px] font-semibold text-ink-2">
@@ -295,7 +305,11 @@ export function TurnAttachments({
                   {formatByteSize(file.size_bytes)}
                 </span>
               </span>
-              <Download className="size-3.5 shrink-0 text-ink-3" />
+              {onPreview ? (
+                <FileText className="size-3.5 shrink-0 text-ink-3" />
+              ) : (
+                <Download className="size-3.5 shrink-0 text-ink-3" />
+              )}
             </a>
           ))}
         </div>

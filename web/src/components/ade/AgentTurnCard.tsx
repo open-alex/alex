@@ -6,7 +6,6 @@ import {
   ChevronDown,
   FileCode2,
   FileText,
-  GitBranch,
   History,
   RefreshCw,
   Square,
@@ -281,7 +280,6 @@ interface AgentTurnCardProps {
   events: EventDTO[];
   nodes?: NodeDTO[];
   isLatest: boolean;
-  changedFiles?: string[];
   fallbackText?: string;
   resumed?: boolean;
   onCopyResume: (cmd: string) => void;
@@ -294,7 +292,6 @@ export function AgentTurnCard({
   events,
   nodes = [],
   isLatest,
-  changedFiles = [],
   fallbackText,
   resumed = false,
   onStopRun,
@@ -326,7 +323,7 @@ export function AgentTurnCard({
   const modeLabel = run.readonly
     ? "Read-only"
     : run.worktree_path || run.repo_dir
-      ? "Worktree"
+      ? "工作树"
       : "";
 
   const isCanceled = run.state === "canceled";
@@ -541,43 +538,15 @@ export function AgentTurnCard({
           </div>
         )}
 
-        {/* Inline Changed Files & Checkpoint Shortcuts on the Latest Turn */}
-        {isLatest && (changedFiles.length > 0 || run.last_checkpoint_ref) && (
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {changedFiles.slice(0, 6).map((f) => (
-                <button
-                  key={f}
-                  type="button"
-                  onClick={() => onOpenInspector("files")}
-                  className="inline-flex items-center gap-1 rounded-[7px] bg-inset px-2 py-0.5 font-mono text-[11px] text-ink-2 shadow-hairline transition-colors hover:bg-hover hover:text-ink"
-                >
-                  <GitBranch className="size-3 text-accent" />
-                  <span>{f}</span>
-                </button>
-              ))}
-              {changedFiles.length > 6 && (
-                <button
-                  type="button"
-                  onClick={() => onOpenInspector("files")}
-                  className="text-[11px] text-ink-3 hover:text-ink"
-                >
-                  +{changedFiles.length - 6} more
-                </button>
-              )}
-            </div>
-
-            {run.last_checkpoint_ref && (
-              <button
-                type="button"
-                onClick={() => onOpenInspector("session")}
-                className="inline-flex items-center gap-1 text-[11.5px] text-ink-3 transition-colors hover:text-ink"
-              >
-                <History className="size-3" />
-                Checkpoints &amp; Rollback
-              </button>
-            )}
-          </div>
+        {isLatest && run.last_checkpoint_ref && (
+          <button
+            type="button"
+            onClick={() => onOpenInspector("files")}
+            className="inline-flex items-center gap-1 text-[11.5px] text-ink-3 transition-colors hover:text-ink"
+          >
+            <History className="size-3" />
+            查看检查点
+          </button>
         )}
       </div>
     </article>
