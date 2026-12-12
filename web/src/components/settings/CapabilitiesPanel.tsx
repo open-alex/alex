@@ -51,32 +51,39 @@ interface RoleDef {
 
 const ROLE_DEFS: RoleDef[] = [
   {
-    id: "general",
-    label: "日常问答与方案",
-    short: "方案·问答",
-    desc: "沟通需求、查资料、写方案与看图",
-    tags: ["general", "architecture", "docs", "multimodal"],
+    id: "architect",
+    label: "架构规划（SOTA）",
+    short: "架构规划",
+    desc: "顶级前沿模型：出全局架构规划、关键拍板与顶层拆解",
+    tags: ["architect", "sota", "planning"],
   },
   {
     id: "coding",
-    label: "写代码与重构",
-    short: "写代码",
-    desc: "功能开发、跨文件改动与排错",
-    tags: ["coding", "refactor", "debug"],
+    label: "日常编码与细化设计",
+    short: "编码·细化",
+    desc: "主力模型：按架构框架填充细节设计、主力开发与复杂排错",
+    tags: ["coding", "design", "refactor", "debug"],
+  },
+  {
+    id: "docs",
+    label: "世界知识与文档",
+    short: "知识·文档",
+    desc: "资料调研、方案撰写、文档润色、多模态读图与日常问答",
+    tags: ["docs", "general", "knowledge", "multimodal"],
   },
   {
     id: "review",
-    label: "评审与测试",
-    short: "评审·测试",
-    desc: "代码把关、补单测与命令行校验",
+    label: "评审与验收",
+    short: "评审·验收",
+    desc: "独立 Code Review、边界测试补齐与命令行质量把关",
     tags: ["review", "testing", "verification", "cli"],
   },
   {
-    id: "profiling",
-    label: "轻量扫描与总结",
-    short: "轻量扫描",
-    desc: "后台读仓库建画像、省额度批量任务",
-    tags: ["profiling", "research", "fast"],
+    id: "worker",
+    label: "低成本实现 Worker",
+    short: "低成本实现",
+    desc: "按已定细化设计专注写代码、批量实现与后台代码画像（省主力额度）",
+    tags: ["worker", "implement", "profiling", "fast"],
   },
 ];
 
@@ -137,7 +144,7 @@ function inferRolesFromTags(tags: string[]): string[] {
       matched.push(role.id);
     }
   }
-  return matched.length > 0 ? matched : ["general"];
+  return matched.length > 0 ? matched : ["docs"];
 }
 
 function tagsFromRoles(roles: string[], extraTags: string[] = []): string[] {
@@ -589,8 +596,8 @@ export function CapabilitiesPanel({
     const roles =
       intel.recommended_roles && intel.recommended_roles.length > 0
         ? intel.recommended_roles.filter((r) => ROLE_DEFS.some((d) => d.id === r))
-        : ["general"];
-    setSelectedRoles(roles.length > 0 ? roles : ["general"]);
+        : ["docs"];
+    setSelectedRoles(roles.length > 0 ? roles : ["docs"]);
     setCostTier(intel.recommended_cost_tier || "medium");
     setSpeedTier(intel.recommended_speed_tier || "medium");
     setSupportsVision(Boolean(intel.supports_vision));
@@ -1579,6 +1586,7 @@ export function CapabilitiesPanel({
                           ["low", "轻"],
                           ["medium", "中"],
                           ["high", "深"],
+                          ["xhigh", "极深"],
                         ] as const
                       ).map(([val, lbl]) => (
                         <button
@@ -1988,9 +1996,9 @@ export function CapabilitiesPanel({
 
             <div className="space-y-3 overflow-y-auto px-5 py-4">
               <p className="text-[12px] leading-relaxed text-ink-3">
-                已根据你当前在线机器实测探测到的工具与模型，结合{" "}
+                已按「SOTA 架构规划 → 主力编码/文档 → 独立评审 → 低成本实现 Worker」四层混合架构，结合在线机器实测模型与{" "}
                 <span className="font-mono">models.dev</span>{" "}
-                公开规格生成一套分工方案。勾选需要的规则即可一键导入或更新：
+                最新版本/成本数据生成推荐分工：
               </p>
 
               {starterLoading ? (
@@ -2041,6 +2049,11 @@ export function CapabilitiesPanel({
                           <div className="text-[11.5px] text-ink-2">
                             {loc} · {harnessLabel(rec.harness_instance_id)} ·{" "}
                             <span className="font-mono">{rec.model || "跟随默认"}</span>
+                            {rec.reasoning_effort ? (
+                              <span className="ml-1 font-mono text-ink-3">
+                                · {rec.reasoning_effort}
+                              </span>
+                            ) : null}
                           </div>
                           <div className="text-[11.5px] text-ink-3">{rec.reason}</div>
                         </div>
