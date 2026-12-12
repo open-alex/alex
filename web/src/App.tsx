@@ -879,11 +879,26 @@ function stripTooltipMarkdown(text?: string): string {
     .trim();
 }
 
+  const statusLabelForStream = (s: FrontDeskStreamItemDTO): string => {
+    if (s.group === "needs_you") return "待你处理";
+    if (s.group === "working" || Boolean(s.active_run_state)) return "运行中";
+    if (s.group === "archived") {
+      if (s.matter_state === "canceled") return "已取消";
+      if (s.matter_state === "done") return "已完成";
+      return "已归档";
+    }
+    if (s.matter_state === "verifying") return "待验收";
+    if (s.matter_state === "done") return "已完成";
+    if (s.matter_state === "canceled") return "已取消";
+    return "空闲";
+  };
+
   const dotClassForStream = (s: FrontDeskStreamItemDTO): string => {
     if (s.group === "needs_you") return "bg-orange";
     if (s.group === "working" || Boolean(s.active_run_state)) return "ade-live-dot bg-accent text-accent";
     if (s.group === "archived") return "border-[1.5px] border-line-strong/60 bg-transparent";
-    if (s.matter_state === "verifying") return "bg-accent";
+    if (s.matter_state === "verifying") return "bg-green";
+    if (s.matter_state === "done") return "border-[1.5px] border-green/70 bg-transparent";
     return "border-[1.5px] border-line-strong bg-transparent";
   };
 
@@ -903,6 +918,8 @@ function stripTooltipMarkdown(text?: string): string {
     const hasDraft = Boolean(drafts[s.id]?.trim());
     const hasTimers = (s.timer_count ?? 0) > 0;
     const primaryRepo = opts?.showRepo && s.repo_names && s.repo_names.length > 0 ? s.repo_names[0] : "";
+    const statusLabel = statusLabelForStream(s);
+    const isVerifying = s.group !== "working" && !s.active_run_state && s.group !== "needs_you" && s.group !== "archived" && s.matter_state === "verifying";
     const cleanStatus = stripTooltipMarkdown(s.status_line);
     const hasSubLabel = Boolean(opts?.detachedParentTitle);
     const hasChildren = Boolean(opts?.childCount && opts.childCount > 0 && opts?.onToggleTree);
@@ -936,7 +953,7 @@ function stripTooltipMarkdown(text?: string): string {
           type="button"
           onClick={() => selectStream(s.id)}
           title={[
-            s.title,
+            `[${statusLabel}] ${s.title}`,
             opts?.detachedParentTitle ? `源自父会话: ${opts.detachedParentTitle}` : "",
             s.repo_names?.length ? `仓库: ${s.repo_names.join(", ")}` : "",
             cleanStatus,
@@ -951,7 +968,7 @@ function stripTooltipMarkdown(text?: string): string {
             {opts?.nested && (
               <span className="shrink-0 font-mono text-[10px] text-ink-3/80">└</span>
             )}
-            <span className={`size-1.5 shrink-0 rounded-full ${dotClass}`} />
+            <span className={`size-1.5 shrink-0 rounded-full ${dotClass}`} title={statusLabel} />
             <span className="min-w-0 flex-1">
               <span className={`block truncate ${opts?.nested ? "text-[12px]" : "text-[12.5px]"}`}>
                 {s.title}
@@ -964,6 +981,11 @@ function stripTooltipMarkdown(text?: string): string {
             </span>
           </span>
           <span className="flex shrink-0 items-center gap-1.5">
+            {isVerifying && !primaryRepo && (
+              <span className="shrink-0 text-[10px] font-medium text-green/90">
+                待验收
+              </span>
+            )}
             {primaryRepo && (
               <span className="max-w-[62px] truncate rounded-[4px] bg-inset px-1.5 py-0.5 font-mono text-[10px] text-ink-3">
                 {primaryRepo}
