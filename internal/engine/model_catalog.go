@@ -411,6 +411,21 @@ func normalizeUnderscoreSlug(s string) string {
 	return b.String()
 }
 
+func swapDigitSeparator(s string, from, to byte) string {
+	b := []byte(s)
+	changed := false
+	for i := 1; i+1 < len(b); i++ {
+		if b[i] == from && b[i-1] >= '0' && b[i-1] <= '9' && b[i+1] >= '0' && b[i+1] <= '9' {
+			b[i] = to
+			changed = true
+		}
+	}
+	if !changed {
+		return s
+	}
+	return string(b)
+}
+
 func (c *ModelCatalog) lookup(rawModel string) (catalogModelSpec, string, bool) {
 	clean := strings.ToLower(strings.TrimSpace(rawModel))
 	if clean == "" {
@@ -419,7 +434,7 @@ func (c *ModelCatalog) lookup(rawModel string) (catalogModelSpec, string, bool) 
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 
-	candidates := make([]string, 0, 8)
+	candidates := make([]string, 0, 12)
 	addCand := func(v string) {
 		if v != "" && !slices.Contains(candidates, v) {
 			candidates = append(candidates, v)
@@ -432,6 +447,10 @@ func (c *ModelCatalog) lookup(rawModel string) (catalogModelSpec, string, bool) 
 		addCand(normalizeUnderscoreSlug(base))
 	}
 	addCand(normalizeUnderscoreSlug(clean))
+	for _, existing := range slices.Clone(candidates) {
+		addCand(swapDigitSeparator(existing, '-', '.'))
+		addCand(swapDigitSeparator(existing, '.', '-'))
+	}
 	for _, existing := range slices.Clone(candidates) {
 		if stripped := stripTrailingEffortSuffix(existing); stripped != existing {
 			addCand(stripped)
@@ -941,7 +960,7 @@ func (s *Service) SuggestStarterCapabilities(ctx context.Context, scope domain.A
 		workhorseChain = appendUniqueCand(workhorseChain, best.harnessID, best.model, "xhigh")
 	}
 	if best, ok := pickBest(func(c discoveredModelCandidate) bool {
-		return c.harnessID == "claude-code" && isAnthropicModel(c) && !c.isLightVariant() && !c.hasEffortSuffix() && c.base != chosenClaudeSOTA
+		return c.harnessID == "claude-code" && isAnthropicModel(c) && !c.isLightVariant() && !c.hasEffortSuffix() && c.base != chosenClaudeSOTA && !isSOTAPriceBand(c)
 	}); ok {
 		workhorseChain = appendUniqueCand(workhorseChain, best.harnessID, best.model, "xhigh")
 	} else if best, ok := pickBest(func(c discoveredModelCandidate) bool {
