@@ -1866,7 +1866,7 @@ func (s *Service) ResolveGate(ctx context.Context, scope domain.AuthScope, gateI
 			return resolved, mergeErr
 		}
 	}
-	if (chosenOption == "raise_budget" || chosenOption == "retry") && resolved.MatterID != "" {
+	if (chosenOption == "raise_budget" || chosenOption == "retry" || chosenOption == "continue") && resolved.MatterID != "" {
 		if _, dErr := s.AdvanceMatterDAG(ctx, scope, resolved.MatterID); dErr != nil {
 			obs.Logger(ctx).Warn("advance DAG after gate resolution failed", "matter_id", resolved.MatterID, "option", chosenOption, "err", dErr)
 		}
