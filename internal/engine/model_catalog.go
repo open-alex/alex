@@ -799,13 +799,19 @@ func compareCandidatesNewestFirst(a, b discoveredModelCandidate) int {
 		}
 		return 1
 	}
-	// Prefer newer release_date from models.dev when both exist.
-	if a.spec.ReleaseDate != "" && b.spec.ReleaseDate != "" && a.spec.ReleaseDate != b.spec.ReleaseDate {
-		return cmp.Compare(b.spec.ReleaseDate, a.spec.ReleaseDate)
-	}
-	// Compare parsed numeric version tuple (e.g. 6.3 > 6.2 > 6.1, 5.4 > 5.3, 3.1 > 3.0).
+	// Compare parsed numeric version tuple FIRST (e.g. 6.3 > 6.2 > 6.1, 5.5 > 5.4, 3.1 > 3.0)
+	// so a minor mid-tier release a few days later cannot outrank the flagship tier of the same version.
 	if c := compareVersionTuples(b.version, a.version); c != 0 {
 		return c
+	}
+	// Within the same version tuple, prefer higher cost/capability tier (e.g. opus-5-5 > sonnet-5-5)
+	// before comparing release dates.
+	if a.spec.CostOutput != b.spec.CostOutput {
+		return cmp.Compare(b.spec.CostOutput, a.spec.CostOutput)
+	}
+	// Prefer newer release_date from models.dev when version and tier tie.
+	if a.spec.ReleaseDate != "" && b.spec.ReleaseDate != "" && a.spec.ReleaseDate != b.spec.ReleaseDate {
+		return cmp.Compare(b.spec.ReleaseDate, a.spec.ReleaseDate)
 	}
 	// Prefer canonical un-suffixed model ID (so explicit reasoning_effort applies cleanly), except AGY -xhigh.
 	if a.hasEffortSuffix() != b.hasEffortSuffix() {
@@ -813,10 +819,6 @@ func compareCandidatesNewestFirst(a, b discoveredModelCandidate) int {
 			return -1
 		}
 		return 1
-	}
-	// Prefer higher cost/capability tier and broader node coverage on tie.
-	if a.spec.CostOutput != b.spec.CostOutput {
-		return cmp.Compare(b.spec.CostOutput, a.spec.CostOutput)
 	}
 	if len(a.nodes) != len(b.nodes) {
 		return cmp.Compare(len(b.nodes), len(a.nodes))

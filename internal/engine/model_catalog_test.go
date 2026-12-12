@@ -253,3 +253,95 @@ func TestModelCatalogSyncTelemetryAndScenarioTemplateSuggestions(t *testing.T) {
 		t.Fatalf("expected 1 minimal default role, got %+v err=%v", minRecs, err)
 	}
 }
+
+func TestModelCatalogSameVersionPrefersHigherTierOverLaterReleaseDate(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "alex.db"), obs.NewMetrics())
+	if err != nil {
+		t.Fatalf("sqlite.Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	// Mirrors real models.dev ordering where opus-4-7 ($20/M) is released a few days earlier than sonnet-4-7 ($10/M).
+	fakeCatalog := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"anthropic": {
+				"id": "anthropic",
+				"models": {
+					"claude-opus-4-7": {
+						"id": "claude-opus-4-7",
+						"name": "Claude Opus 4.7",
+						"release_date": "2026-09-22",
+						"reasoning": true,
+						"limit": {"context": 1000000},
+						"cost": {"input": 4, "output": 20}
+					},
+					"claude-sonnet-4-7": {
+						"id": "claude-sonnet-4-7",
+						"name": "Claude Sonnet 4.7",
+						"release_date": "2026-09-28",
+						"reasoning": true,
+						"limit": {"context": 1000000},
+						"cost": {"input": 2, "output": 10}
+					}
+				}
+			},
+			"google": {
+				"id": "google",
+				"models": {
+					"gemini-2.5-pro": {
+						"id": "gemini-2.5-pro",
+						"name": "Gemini 2.5 Pro",
+						"release_date": "2026-09-20",
+						"reasoning": true,
+						"limit": {"context": 1000000},
+						"cost": {"input": 2, "output": 12}
+					}
+				}
+			}
+		}`))
+	}))
+	defer fakeCatalog.Close()
+
+	scope := domain.DefaultAuthScope()
+	now := time.Now().UTC()
+	if err := st.Nodes().UpsertNode(ctx, scope, domain.Node{
+		ID:               "worker-1",
+		TenantID:         scope.TenantID,
+		Name:             "Worker 1",
+		State:            domain.NodeStateOnline,
+		CapacitySlots:    4,
+		HarnessInstances: []string{"claude-code", "agy"},
+		HarnessDescriptors: []domain.HarnessDescriptor{
+			{ID: "claude-code", Kind: "claude-code", AvailableModels: []string{"claude-opus-4-7", "claude-sonnet-4-7"}, ModelsProbed: true},
+			{ID: "agy", Kind: "agy", AvailableModels: []string{"gemini-2.5-pro-xhigh"}, ModelsProbed: true},
+		},
+		UpdatedAt: now,
+	}); err != nil {
+		t.Fatalf("UpsertNode: %v", err)
+	}
+
+	svc := engine.NewService(st, obs.NewMetrics())
+	defer svc.Close()
+	svc.SetModelCatalogEndpoint(fakeCatalog.URL)
+
+	recs, err := svc.SuggestStarterCapabilities(ctx, scope, "engineering")
+	if err != nil {
+		t.Fatalf("SuggestStarterCapabilities: %v", err)
+	}
+	var coding *engine.StarterCapabilityRecommendation
+	for i := range recs {
+		if recs[i].ID == "role-coding" {
+			coding = &recs[i]
+			break
+		}
+	}
+	if coding == nil || len(coding.Candidates) < 2 {
+		t.Fatalf("expected role-coding with >= 2 candidates, got %+v", coding)
+	}
+	if coding.Candidates[1].Model != "claude-opus-4-7" {
+		t.Fatalf("expected claude-opus-4-7 to outrank later-dated claude-sonnet-4-7, got %+v", coding.Candidates)
+	}
+}

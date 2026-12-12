@@ -476,3 +476,144 @@ func containsNodeToken(lowerText, lowerToken string) bool {
 func isNodeIdentByte(b byte) bool {
 	return (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '_' || b == '-' || b == '/' || b == '.'
 }
+
+// hasEnabledCapabilityProfiles reports whether at least one enabled CapabilityProfile has
+// concrete candidates (direct or via FollowCapabilityID).
+func hasEnabledCapabilityProfiles(profiles []domain.CapabilityProfile) bool {
+	byID := enabledProfilesByID(profiles)
+	for _, p := range byID {
+		if len(resolveRoleCandidates(p, byID)) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// hasConfiguredRoleModels reports whether at least one enabled CapabilityProfile declares an
+// explicit non-empty model. Used to distinguish user-configured Dispatch Roles from bare
+// legacy/test profiles whose model is empty.
+func hasConfiguredRoleModels(profiles []domain.CapabilityProfile) bool {
+	byID := enabledProfilesByID(profiles)
+	for _, p := range byID {
+		for _, c := range resolveRoleCandidates(p, byID) {
+			if strings.TrimSpace(c.Model) != "" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// profileListAllowsTarget reports whether (node, harnessID, model) matches an active candidate
+// in at least one enabled CapabilityProfile, honoring AllowedNodeIDs and node model descriptors.
+func profileListAllowsTarget(profiles []domain.CapabilityProfile, node domain.Node, harnessID, model string) bool {
+	byID := enabledProfilesByID(profiles)
+	cleanHarness := strings.TrimSpace(harnessID)
+	cleanModel := strings.TrimSpace(model)
+	for _, p := range byID {
+		for _, c := range resolveRoleCandidates(p, byID) {
+			if c.HarnessInstanceID != cleanHarness {
+				continue
+			}
+			candModel := strings.TrimSpace(c.Model)
+			if candModel != "" && candModel != cleanModel {
+				continue
+			}
+			if allowed := domain.NormalizeAllowedNodeIDs(c.AllowedNodeIDs); len(allowed) > 0 && !slices.Contains(allowed, node.ID) {
+				continue
+			}
+			if !nodeSupportsProfileModel(node, cleanHarness, candModel) {
+				continue
+			}
+			return true
+		}
+	}
+	return false
+}
+
+// matchProfileIDForFailedRun resolves the enabled CapabilityProfile ID that best matches a
+// failed Run so quota handoff stays strictly inside that role's candidate/fallback chain.
+func matchProfileIDForFailedRun(profiles []domain.CapabilityProfile, failedRun domain.Run, preferredCapID string) string {
+	byID := enabledProfilesByID(profiles)
+	if len(byID) == 0 {
+		return ""
+	}
+	cleanHarness := strings.TrimSpace(failedRun.HarnessInstanceID)
+	cleanModel := strings.TrimSpace(failedRun.Model)
+	matchesCandidate := func(p domain.CapabilityProfile, exactModel bool) bool {
+		for _, c := range resolveRoleCandidates(p, byID) {
+			if c.HarnessInstanceID != cleanHarness {
+				continue
+			}
+			if exactModel {
+				if cleanModel != "" && strings.TrimSpace(c.Model) == cleanModel {
+					return true
+				}
+			} else {
+				return true
+			}
+		}
+		return false
+	}
+
+	if pref := strings.TrimSpace(preferredCapID); pref != "" {
+		if p, ok := byID[pref]; ok && matchesCandidate(p, true) {
+			return p.ID
+		}
+	}
+	enabled := make([]domain.CapabilityProfile, 0, len(byID))
+	var defaultID string
+	for _, p := range byID {
+		enabled = append(enabled, p)
+		if p.IsDefault && defaultID == "" {
+			defaultID = p.ID
+		}
+	}
+	slices.SortFunc(enabled, func(a, b domain.CapabilityProfile) int {
+		if a.IsDefault != b.IsDefault {
+			if a.IsDefault {
+				return -1
+			}
+			return 1
+		}
+		if c := cmp.Compare(a.Priority, b.Priority); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.ID, b.ID)
+	})
+	if cleanModel != "" {
+		for _, p := range enabled {
+			if matchesCandidate(p, true) {
+				return p.ID
+			}
+		}
+	}
+	if pref := strings.TrimSpace(preferredCapID); pref != "" {
+		if _, ok := byID[pref]; ok {
+			return pref
+		}
+	}
+	if defaultID != "" {
+		return defaultID
+	}
+	for _, p := range enabled {
+		if matchesCandidate(p, false) {
+			return p.ID
+		}
+	}
+	return ""
+}
+
+func enabledProfilesByID(profiles []domain.CapabilityProfile) map[string]domain.CapabilityProfile {
+	byID := make(map[string]domain.CapabilityProfile, len(profiles))
+	for _, p := range profiles {
+		if !p.Enabled {
+			continue
+		}
+		if len(p.EffectiveCandidates()) == 0 && strings.TrimSpace(p.FollowCapabilityID) == "" {
+			continue
+		}
+		byID[p.ID] = p
+	}
+	return byID
+}

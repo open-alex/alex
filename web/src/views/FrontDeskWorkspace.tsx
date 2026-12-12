@@ -594,16 +594,6 @@ export default function FrontDeskWorkspace({
     return null;
   }, [detail?.runs]);
 
-  const defaultHarness = useMemo(() => {
-    for (const n of nodes) {
-      if (n.state === "online" && n.harness_instances?.length) {
-        if (n.harness_instances.includes("agy")) return "agy";
-        return n.harness_instances[0];
-      }
-    }
-    return "";
-  }, [nodes]);
-
   const resolveRepoLabel = useCallback(
     (repoId: string) => {
       const alias = aliasByRepoId.get(repoId);
@@ -680,7 +670,6 @@ export default function FrontDeskWorkspace({
           prompt: text || undefined,
           attachments: readyAtts.length > 0 ? readyAtts : undefined,
           target_thread_id: chosenTarget ?? undefined,
-          harness_instance_id: defaultHarness || undefined,
           project_id: projectPayload,
           repo_ids: repoIdsPayload,
           repo_access_mode: accessPayload,
@@ -697,7 +686,6 @@ export default function FrontDeskWorkspace({
         const res = await api.sendThreadTurn(effectiveThreadId, {
           prompt: text || undefined,
           attachments: readyAtts.length > 0 ? readyAtts : undefined,
-          harness_instance_id: defaultHarness || undefined,
           project_id: projectPayload,
           repo_ids: repoIdsPayload,
           repo_access_mode: accessPayload,
@@ -772,7 +760,6 @@ export default function FrontDeskWorkspace({
         }
         return {
           name: stepName,
-          harness_instance_id: defaultHarness || undefined,
           repo_ids: [repoId],
           repo_access_mode: repoAccessMode,
           readonly: repoAccessMode === "read_only" ? true : undefined,
@@ -1758,7 +1745,6 @@ export default function FrontDeskWorkspace({
                           void api
                             .sendThreadTurn(effectiveThreadId, {
                               prompt: intentPrompt,
-                              harness_instance_id: defaultHarness || undefined,
                             })
                             .then(async () => {
                               await Promise.all([loadDetail(), onRefreshStreams()]);

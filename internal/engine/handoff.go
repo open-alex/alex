@@ -307,7 +307,7 @@ func (s *Service) HandleQuotaHandoff(
 		return HandoffResult{EscalatedGate: &g}, domain.ErrLoopCapReached
 	}
 
-	// 2. Find first fallback harness with an eligible online Node.
+	// 2. Find next eligible fallback via ScheduleJoint (when Dispatch Roles are configured) or legacy fallback list.
 	nodes, err := s.store.Nodes().ListNodes(ctx, scope)
 	if err != nil {
 		return HandoffResult{}, err
@@ -316,42 +316,85 @@ func (s *Service) HandleQuotaHandoff(
 	if err != nil {
 		return HandoffResult{}, err
 	}
+	profiles, _ := s.store.Capabilities().ListCapabilityProfiles(ctx, scope) //nolint:errcheck // falls back to legacy fallback list when unavailable
+	useJointHandoff := failedRun.HarnessInstanceID != "mock" &&
+		hasEnabledCapabilityProfiles(profiles) &&
+		(strings.TrimSpace(step.CapabilityID) != "" || len(step.PreferTags) > 0 || strings.TrimSpace(failedRun.Model) != "" || hasConfiguredRoleModels(profiles))
+
 	var (
-		chosenHarness string
-		chosenRes     ScheduleResult
-		chosenPlan    topologySchedulePlan
+		chosenHarness  string
+		resolvedModel  string
+		resolvedEffort string
+		chosenRes      ScheduleResult
+		chosenPlan     topologySchedulePlan
 	)
-	for _, candidate := range fallbackHarnesses {
-		if candidate == "" {
-			continue
-		}
+	if useJointHandoff {
 		topoPlan, tErr := s.prepareTopologySchedule(ctx, scope, nodes, topologyScheduleInput{
-			SpaceID:           matter.SpaceID,
-			ProjectID:         matter.ProjectID,
-			RepoIDs:           step.RepoIDs,
-			RepoAccessMode:    step.RepoAccessMode,
-			ReadOnly:          step.ReadOnly || failedRun.ReadOnly,
-			HasLegacyRepoDir:  failedRun.RepoDir != "",
-			HarnessInstanceID: candidate,
-			Selector:          step.NodeSelector,
-			PreferredNodeID:   failedRun.NodeID,
-			Now:               now,
+			SpaceID:          matter.SpaceID,
+			ProjectID:        matter.ProjectID,
+			RepoIDs:          step.RepoIDs,
+			RepoAccessMode:   step.RepoAccessMode,
+			ReadOnly:         step.ReadOnly || failedRun.ReadOnly,
+			HasLegacyRepoDir: failedRun.RepoDir != "",
+			Selector:         step.NodeSelector,
+			PreferredNodeID:  failedRun.NodeID,
+			Now:              now,
 		})
-		if tErr != nil {
-			continue
+		if tErr == nil {
+			capID := strings.TrimSpace(step.CapabilityID)
+			if capID == "" && len(step.PreferTags) == 0 {
+				capID = matchProfileIDForFailedRun(profiles, failedRun, "")
+			}
+			jRes, jErr := ScheduleJoint(nodes, health, profiles, topoPlan.req, JointScheduleIntent{
+				CapabilityID: capID,
+				PreferTags:   step.PreferTags,
+			})
+			if jErr == nil && jRes.ChosenNode != nil {
+				chosenHarness = jRes.ResolvedHarness
+				resolvedModel = strings.TrimSpace(jRes.ResolvedModel)
+				resolvedEffort = strings.TrimSpace(jRes.ResolvedEffort)
+				if domain.ModelHasEffortSuffix(resolvedModel) {
+					resolvedEffort = ""
+				}
+				chosenRes = ScheduleResult{Chosen: jRes.ChosenNode, ChosenID: jRes.ChosenNode.ID}
+				chosenPlan = topoPlan
+				s.markCircuitHalfOpenIfExpired(ctx, scope, health, jRes.ChosenNode.ID, chosenHarness, now)
+			}
 		}
-		res, pickErr := PickNode(nodes, health, topoPlan.req)
-		if pickErr == nil && res.Chosen != nil {
-			chosenHarness = candidate
-			chosenRes = res
-			chosenPlan = topoPlan
-			break
+	} else {
+		for _, candidate := range fallbackHarnesses {
+			if candidate == "" {
+				continue
+			}
+			topoPlan, tErr := s.prepareTopologySchedule(ctx, scope, nodes, topologyScheduleInput{
+				SpaceID:           matter.SpaceID,
+				ProjectID:         matter.ProjectID,
+				RepoIDs:           step.RepoIDs,
+				RepoAccessMode:    step.RepoAccessMode,
+				ReadOnly:          step.ReadOnly || failedRun.ReadOnly,
+				HasLegacyRepoDir:  failedRun.RepoDir != "",
+				HarnessInstanceID: candidate,
+				Selector:          step.NodeSelector,
+				PreferredNodeID:   failedRun.NodeID,
+				Now:               now,
+			})
+			if tErr != nil {
+				continue
+			}
+			res, pickErr := PickNode(nodes, health, topoPlan.req)
+			if pickErr == nil && res.Chosen != nil {
+				chosenHarness = candidate
+				chosenRes = res
+				chosenPlan = topoPlan
+				resolvedModel, resolvedEffort = s.resolveHandoffModelEffort(ctx, scope, step, chosenHarness)
+				break
+			}
 		}
 	}
-	if chosenHarness == "" {
+	if chosenHarness == "" || chosenRes.Chosen == nil {
 		g, gateErr := s.escalateGate(ctx, scope, matter, step, failedRun, domain.GateKindBudgetCap,
 			"No fallback harness available",
-			fmt.Sprintf("Harness %q hit quota limit and no fallback harness in %v has an online healthy node.", failedRun.HarnessInstanceID, fallbackHarnesses))
+			fmt.Sprintf("Harness %q hit quota limit and no configured fallback candidate has an online healthy node.", failedRun.HarnessInstanceID))
 		if gateErr != nil {
 			return HandoffResult{}, gateErr
 		}
@@ -367,7 +410,6 @@ func (s *Service) HandleQuotaHandoff(
 	if strings.TrimSpace(step.Prompt) != "" {
 		handoffPrompt = strings.TrimSpace(step.Prompt) + "\n\n---\n\n" + handoffPrompt
 	}
-	resolvedModel, resolvedEffort := s.resolveHandoffModelEffort(ctx, scope, step, chosenHarness)
 	packJSON, err := json.Marshal(matter.ContextPack)
 	if err != nil {
 		return HandoffResult{}, err

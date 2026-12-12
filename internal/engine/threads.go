@@ -335,6 +335,15 @@ func (s *Service) SendThreadTurn(ctx context.Context, scope domain.AuthScope, th
 	if err != nil {
 		return SendThreadTurnResult{}, fmt.Errorf("engine.send_turn.get_thread: %w", err)
 	}
+	var linkedMatter *domain.Matter
+	if m, found, mErr := s.store.Matters().GetMatterByThread(ctx, scope, thread.ID); mErr != nil {
+		return SendThreadTurnResult{}, fmt.Errorf("engine.send_turn.get_matter: %w", mErr)
+	} else if found {
+		if m.State == domain.MatterStateDone || m.State == domain.MatterStateCanceled {
+			return SendThreadTurnResult{}, fmt.Errorf("matter %s is %s; reopen before sending follow-up: %w", m.ID, m.State, domain.ErrInvalidTransition)
+		}
+		linkedMatter = &m
+	}
 	if thread.State != domain.ThreadStateOpen {
 		return SendThreadTurnResult{}, fmt.Errorf("thread %s is %s: %w", thread.ID, thread.State, domain.ErrConflict)
 	}
@@ -349,15 +358,6 @@ func (s *Service) SendThreadTurn(ctx context.Context, scope domain.AuthScope, th
 		if maskCtx, mErr := s.resolveThreadMask(ctx, scope, thread.OriginMaskID); mErr == nil && maskCtx != nil && maskCtx.Mask.DefaultCapabilityID != "" {
 			in.CapabilityID = maskCtx.Mask.DefaultCapabilityID
 		}
-	}
-	var linkedMatter *domain.Matter
-	if m, found, mErr := s.store.Matters().GetMatterByThread(ctx, scope, thread.ID); mErr != nil {
-		return SendThreadTurnResult{}, fmt.Errorf("engine.send_turn.get_matter: %w", mErr)
-	} else if found {
-		if m.State == domain.MatterStateDone || m.State == domain.MatterStateCanceled {
-			return SendThreadTurnResult{}, fmt.Errorf("matter %s is %s; reopen before sending follow-up: %w", m.ID, m.State, domain.ErrInvalidTransition)
-		}
-		linkedMatter = &m
 	}
 
 	now := s.now()
@@ -1086,10 +1086,20 @@ func (s *Service) scheduleForThread(
 		topoPlan.req.NeedsAttachments = true
 	}
 	explicitJoint := intent.CapabilityID != "" || len(intent.PreferTags) > 0
+	tryJoint := explicitJoint || (!manualHarnessOverride && topoIn.HarnessInstanceID == "")
+	var profiles []domain.CapabilityProfile
+	if tryJoint {
+		var pErr error
+		profiles, pErr = s.store.Capabilities().ListCapabilityProfiles(ctx, scope)
+		if pErr != nil {
+			return ScheduleResult{}, topologySchedulePlan{}, nil, fmt.Errorf("engine.send_turn.list_capabilities: %w", pErr)
+		}
+	}
 
 	// Preserve (node, harness) session continuity on follow-up turns within the same topic/matter
-	// thread (e.g. replying "批准" / "继续" after a quota handoff onto Claude Code @linux-worker) unless the
-	// caller explicitly switched node/harness/capability or mentioned a different node in the prompt.
+	// thread (e.g. replying "批准" / "继续" after a quota handoff onto another harness) unless the
+	// caller explicitly switched node/harness/capability, mentioned a different node in the prompt,
+	// or the previous model is no longer allowed by the user's configured Dispatch Roles.
 	if thread.Kind != domain.ThreadKindMain &&
 		!manualHarnessOverride &&
 		!explicitJoint &&
@@ -1097,7 +1107,7 @@ func (s *Service) scheduleForThread(
 		strings.TrimSpace(topoIn.ExplicitNodeID) == "" &&
 		strings.TrimSpace(topoIn.PreferredNodeID) == "" &&
 		mentionedNode == "" {
-		if stickyNode, stickyHarness, stickyModel, stickyEffort := s.resolveStickyThreadTarget(ctx, scope, thread.ID, nodes, health, topoPlan.req, topoIn.Now); stickyNode != "" {
+		if stickyNode, stickyHarness, stickyModel, stickyEffort := s.resolveStickyThreadTarget(ctx, scope, thread.ID, nodes, health, profiles, topoPlan.req, topoIn.Now); stickyNode != "" {
 			topoPlan.req.PreferredNodeID = stickyNode
 			if stickyHarness != "" {
 				topoPlan.req.ExplicitNodeID = stickyNode
@@ -1112,12 +1122,7 @@ func (s *Service) scheduleForThread(
 		}
 	}
 
-	tryJoint := explicitJoint || (!manualHarnessOverride && topoIn.HarnessInstanceID == "")
 	if tryJoint {
-		profiles, pErr := s.store.Capabilities().ListCapabilityProfiles(ctx, scope)
-		if pErr != nil {
-			return ScheduleResult{}, topologySchedulePlan{}, nil, fmt.Errorf("engine.send_turn.list_capabilities: %w", pErr)
-		}
 		jRes, jErr := ScheduleJoint(nodes, health, profiles, topoPlan.req, intent)
 		if jErr == nil && jRes.ChosenNode != nil {
 			s.markCircuitHalfOpenIfExpired(ctx, scope, health, jRes.ChosenNode.ID, jRes.ResolvedHarness, topoIn.Now)
@@ -1199,6 +1204,7 @@ func (s *Service) resolveStickyThreadTarget(
 	threadID string,
 	nodes []domain.Node,
 	health []domain.HarnessHealth,
+	profiles []domain.CapabilityProfile,
 	req ScheduleRequest,
 	now time.Time,
 ) (nodeID, harnessID, model, effort string) {
@@ -1256,6 +1262,11 @@ func (s *Service) resolveStickyThreadTarget(
 				return prev.NodeID, "", "", ""
 			}
 		}
+	}
+	// If the user configured Dispatch Roles with concrete models, never stay stuck on a removed
+	// or unconfigured (e.g. empty/node-default) model from an older turn.
+	if hasConfiguredRoleModels(profiles) && !profileListAllowsTarget(profiles, *targetNode, prev.HarnessInstanceID, prev.Model) {
+		return prev.NodeID, "", "", ""
 	}
 	return prev.NodeID, prev.HarnessInstanceID, strings.TrimSpace(prev.Model), strings.TrimSpace(prev.ReasoningEffort)
 }
@@ -1516,13 +1527,15 @@ func (s *Service) handleTurnRunTerminal(ctx context.Context, scope domain.AuthSc
 			obs.Logger(ctx).Warn("park interrupted turn session failed", "thread_id", run.ThreadID, "run_id", run.ID, "err", err)
 		}
 	}
+	profiles, _ := s.store.Capabilities().ListCapabilityProfiles(ctx, scope) //nolint:errcheck // best-effort load; falls back to legacy fallback list when empty
+	useJointFallback := run.HarnessInstanceID != "mock" && (hasConfiguredRoleModels(profiles) || (strings.TrimSpace(run.Model) != "" && hasEnabledCapabilityProfiles(profiles)))
 	fallbacks := filterFallbacks(run.FallbackHarnesses, run.HarnessInstanceID)
-	if len(fallbacks) == 0 {
+	if !useJointFallback && len(fallbacks) == 0 {
 		s.updateThreadStatusLineOnNonSuccess(ctx, scope, run, now)
 		s.drainThreadInbox(ctx, scope, run.ThreadID)
 		return
 	}
-	if !s.retryTurnOnFallback(ctx, scope, run, fallbacks, now) {
+	if !s.retryTurnOnFallback(ctx, scope, run, fallbacks, profiles, useJointFallback, now) {
 		s.updateThreadStatusLineOnNonSuccess(ctx, scope, run, now)
 		s.drainThreadInbox(ctx, scope, run.ThreadID)
 	}
@@ -1721,7 +1734,21 @@ func (s *Service) evictStaleSessionAndRetryTurn(ctx context.Context, scope domai
 	return true
 }
 
-func (s *Service) retryTurnOnFallback(ctx context.Context, scope domain.AuthScope, failedRun domain.Run, fallbacks []string, now time.Time) bool {
+func (s *Service) retryTurnOnFallback(ctx context.Context, scope domain.AuthScope, failedRun domain.Run, fallbacks []string, profiles []domain.CapabilityProfile, useJoint bool, now time.Time) bool {
+	// Enforce bounded automatic quota retries per Turn (max 2 retries = 3 total attempts).
+	const maxTurnQuotaRetries = 2
+	if turnRuns, listErr := s.store.Runs().ListRunsByThread(ctx, scope, failedRun.ThreadID); listErr == nil {
+		attempts := 0
+		for _, r := range turnRuns {
+			if r.TurnID == failedRun.TurnID {
+				attempts++
+			}
+		}
+		if attempts > maxTurnQuotaRetries {
+			obs.Logger(ctx).Warn("turn quota handoff cap reached", "turn_id", failedRun.TurnID, "attempts", attempts)
+			return false
+		}
+	}
 	thread, err := s.store.Threads().GetThread(ctx, scope, failedRun.ThreadID)
 	if err != nil {
 		return false
@@ -1743,32 +1770,80 @@ func (s *Service) retryTurnOnFallback(ctx context.Context, scope domain.AuthScop
 		return false
 	}
 	maskCtx, _ := s.resolveThreadMask(ctx, scope, thread.OriginMaskID) //nolint:errcheck // best-effort mask context on fallback retry
-	var chosenHarness string
-	var chosenNode *domain.Node
-	var chosenPlan topologySchedulePlan
-	for _, candidate := range fallbacks {
+	var (
+		chosenHarness string
+		chosenModel   string
+		chosenEffort  string
+		chosenNode    *domain.Node
+		chosenPlan    topologySchedulePlan
+		jointAudit    *JointScheduleResult
+	)
+	if useJoint {
+		maskDefaultCapID := ""
+		if maskCtx != nil {
+			maskDefaultCapID = strings.TrimSpace(maskCtx.Mask.DefaultCapabilityID)
+		}
+		capID := matchProfileIDForFailedRun(profiles, failedRun, maskDefaultCapID)
 		topoPlan, tErr := s.prepareTopologySchedule(ctx, scope, nodes, topologyScheduleInput{
-			SpaceID:           thread.SpaceID,
-			ProjectID:         thread.ProjectID,
-			RepoIDs:           thread.RepoIDs,
-			ReadOnly:          failedRun.ReadOnly,
-			HasLegacyRepoDir:  failedRun.RepoDir != "",
-			HarnessInstanceID: candidate,
-			PreferredNodeID:   failedRun.NodeID,
-			Now:               now,
+			SpaceID:          thread.SpaceID,
+			ProjectID:        thread.ProjectID,
+			RepoIDs:          thread.RepoIDs,
+			ReadOnly:         failedRun.ReadOnly,
+			HasLegacyRepoDir: failedRun.RepoDir != "",
+			PreferredNodeID:  failedRun.NodeID,
+			Now:              now,
 		})
 		if tErr != nil {
-			continue
+			return false
 		}
-		res, pErr := PickNode(nodes, health, topoPlan.req)
-		if pErr == nil {
-			chosenHarness = candidate
-			chosenNode = res.Chosen
-			chosenPlan = topoPlan
-			break
+		if len(failedRun.Attachments) > 0 {
+			topoPlan.req.NeedsAttachments = true
+		}
+		jRes, jErr := ScheduleJoint(nodes, health, profiles, topoPlan.req, JointScheduleIntent{
+			CapabilityID:     capID,
+			NeedsAttachments: len(failedRun.Attachments) > 0,
+			NeedsVision:      hasVisualAttachment(failedRun.Attachments),
+		})
+		if jErr != nil || jRes.ChosenNode == nil {
+			obs.Logger(ctx).Warn("turn quota handoff found no eligible configured candidate",
+				"turn_id", failedRun.TurnID, "capability_id", capID, "err", jErr)
+			return false
+		}
+		chosenHarness = jRes.ResolvedHarness
+		chosenModel = strings.TrimSpace(jRes.ResolvedModel)
+		chosenEffort = strings.TrimSpace(jRes.ResolvedEffort)
+		if domain.ModelHasEffortSuffix(chosenModel) {
+			chosenEffort = ""
+		}
+		chosenNode = jRes.ChosenNode
+		chosenPlan = topoPlan
+		jointAudit = &jRes
+		s.markCircuitHalfOpenIfExpired(ctx, scope, health, chosenNode.ID, chosenHarness, now)
+	} else {
+		for _, candidate := range fallbacks {
+			topoPlan, tErr := s.prepareTopologySchedule(ctx, scope, nodes, topologyScheduleInput{
+				SpaceID:           thread.SpaceID,
+				ProjectID:         thread.ProjectID,
+				RepoIDs:           thread.RepoIDs,
+				ReadOnly:          failedRun.ReadOnly,
+				HasLegacyRepoDir:  failedRun.RepoDir != "",
+				HarnessInstanceID: candidate,
+				PreferredNodeID:   failedRun.NodeID,
+				Now:               now,
+			})
+			if tErr != nil {
+				continue
+			}
+			res, pErr := PickNode(nodes, health, topoPlan.req)
+			if pErr == nil {
+				chosenHarness = candidate
+				chosenNode = res.Chosen
+				chosenPlan = topoPlan
+				break
+			}
 		}
 	}
-	if chosenHarness == "" {
+	if chosenHarness == "" || chosenNode == nil {
 		return false
 	}
 	var staticL0 string
@@ -1795,6 +1870,8 @@ func (s *Service) retryTurnOnFallback(ctx context.Context, scope domain.AuthScop
 		TurnID:            failedRun.TurnID,
 		NodeID:            chosenNode.ID,
 		HarnessInstanceID: chosenHarness,
+		Model:             chosenModel,
+		ReasoningEffort:   chosenEffort,
 		Workdir:           failedRun.Workdir,
 		RepoDir:           failedRun.RepoDir,
 		BaseRef:           failedRun.BaseRef,
@@ -1818,6 +1895,8 @@ func (s *Service) retryTurnOnFallback(ctx context.Context, scope domain.AuthScop
 		RunID:                 nextRun.ID,
 		NodeID:                nextRun.NodeID,
 		HarnessInstanceID:     nextRun.HarnessInstanceID,
+		Model:                 nextRun.Model,
+		ReasoningEffort:       nextRun.ReasoningEffort,
 		Prompt:                effectivePrompt,
 		ContextPackJSON:       packJSON,
 		Workdir:               nextRun.Workdir,
@@ -1845,6 +1924,27 @@ func (s *Service) retryTurnOnFallback(ctx context.Context, scope domain.AuthScop
 		}
 		if err := tx.Threads().UpdateTurnRun(ctx, scope, nextRun.TurnID, nextRun.ID, domain.TurnStatusRunning, now); err != nil {
 			return err
+		}
+		if jointAudit != nil {
+			if auditPayload, mErr := json.Marshal(jointAudit); mErr == nil {
+				if aErr := tx.Events().AppendEvent(ctx, scope, domain.Event{
+					SpaceID:     thread.SpaceID,
+					Visibility:  domain.VisibilityPrivate,
+					Source:      "scheduler",
+					Identity:    domain.IdentitySystem,
+					Kind:        "decision.schedule.resolved",
+					ThreadID:    nextRun.ThreadID,
+					MatterID:    nextRun.MatterID,
+					RunID:       nextRun.ID,
+					NodeID:      nextRun.NodeID,
+					TraceID:     nextRun.TraceID,
+					Summary:     fmt.Sprintf("Quota handoff selected %s (%s/%s) on %s", jointAudit.CapabilityID, nextRun.HarnessInstanceID, nextRun.Model, nextRun.NodeID),
+					PayloadJSON: auditPayload,
+					OccurredAt:  now,
+				}); aErr != nil {
+					return aErr
+				}
+			}
 		}
 		return tx.Outbox().EnqueueOutbox(ctx, scope, domain.OutboxTask{
 			ID:             domain.NewID(),

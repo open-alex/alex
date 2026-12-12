@@ -2,6 +2,7 @@ package engine_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"strings"
@@ -173,5 +174,332 @@ func TestMergeQueueFIFOAndBudgets(t *testing.T) {
 		UpdatedAt:         now.Add(3 * time.Minute),
 	}); err != nil {
 		t.Fatalf("healthy recovery transition: %v", err)
+	}
+}
+
+func TestTurnQuotaHandoffUsesConfiguredRoleCandidatesAndFailsClosed(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "alex.db"), obs.NewMetrics())
+	if err != nil {
+		t.Fatalf("sqlite.Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	scope := domain.DefaultAuthScope()
+	now := time.Now().UTC()
+
+	// Seed an online worker hosting agy, claude-code (with an unconfigured local default model), and codex.
+	if err := st.Nodes().UpsertNode(ctx, scope, domain.Node{
+		ID:               "worker-1",
+		Name:             "Worker 1",
+		State:            domain.NodeStateOnline,
+		CapacitySlots:    4,
+		HarnessInstances: []string{"agy", "claude-code", "codex"},
+		HarnessDescriptors: []domain.HarnessDescriptor{
+			{ID: "agy", Kind: "agy", AvailableModels: []string{"gemini-2.5-pro-xhigh"}, ModelsProbed: true},
+			{ID: "claude-code", Kind: "claude-code", DefaultModel: "local/unconfigured-default", AvailableModels: []string{"local/unconfigured-default", "claude-opus-4-6"}, ModelsProbed: true},
+			{ID: "codex", Kind: "codex", DefaultModel: "gpt-5.4", AvailableModels: []string{"gpt-5.4"}, ModelsProbed: true},
+		},
+		UpdatedAt: now,
+	}); err != nil {
+		t.Fatalf("UpsertNode: %v", err)
+	}
+	// Replace migration stubs with one concrete Dispatch Role (agy -> claude-opus-4-6, excluding codex).
+	for _, oldID := range []string{"general-multimodal", "deep-coding", "strict-review"} {
+		_ = st.Capabilities().DeleteCapabilityProfile(ctx, scope, oldID)
+	}
+	if err := st.Capabilities().CreateCapabilityProfile(ctx, scope, domain.CapabilityProfile{
+		ID:                "role-coding",
+		Name:              "Daily Coding",
+		HarnessInstanceID: "agy",
+		Model:             "gemini-2.5-pro-xhigh",
+		Tier:              "workhorse",
+		CostTier:          "medium",
+		SpeedTier:         "medium",
+		IsDefault:         true,
+		Enabled:           true,
+		Priority:          10,
+		Candidates: []domain.CapabilityCandidate{
+			{HarnessInstanceID: "agy", Model: "gemini-2.5-pro-xhigh"},
+			{HarnessInstanceID: "claude-code", Model: "claude-opus-4-6", ReasoningEffort: "xhigh"},
+		},
+		CreatedAt: now,
+		UpdatedAt: now,
+	}); err != nil {
+		t.Fatalf("CreateCapabilityProfile: %v", err)
+	}
+
+	svc := engine.NewService(st, obs.NewMetrics())
+	defer svc.Close()
+
+	th, err := svc.CreateThread(ctx, scope, engine.CreateThreadInput{
+		SpaceID: domain.DefaultSpaceID,
+		Title:   "Test quota handoff",
+	})
+	if err != nil {
+		t.Fatalf("CreateThread: %v", err)
+	}
+	sendRes, err := svc.SendThreadTurn(ctx, scope, th.ID, engine.SendThreadTurnInput{
+		Prompt: "Implement feature",
+	})
+	if err != nil || sendRes.Run == nil {
+		t.Fatalf("SendThreadTurn: res=%+v err=%v", sendRes, err)
+	}
+	run1 := *sendRes.Run
+	if run1.HarnessInstanceID != "agy" || run1.Model != "gemini-2.5-pro-xhigh" {
+		t.Fatalf("expected Run #1 on agy/gemini-2.5-pro-xhigh, got %s/%s", run1.HarnessInstanceID, run1.Model)
+	}
+
+	// Simulate Run #1 failing with quota exhaustion.
+	_ = st.Runs().TransitionRunState(ctx, scope, run1.ID, domain.RunStateQueued, domain.RunStateDispatching, domain.RunPatch{UpdatedAt: now})
+	_ = st.Runs().TransitionRunState(ctx, scope, run1.ID, domain.RunStateDispatching, domain.RunStateRunning, domain.RunPatch{UpdatedAt: now})
+	if err := st.Runs().TransitionRunState(ctx, scope, run1.ID, domain.RunStateRunning, domain.RunStateFailedQuota, domain.RunPatch{
+		ErrorCode:    "quota_exhausted",
+		ErrorMessage: "agy quota exhausted",
+		UpdatedAt:    now.Add(time.Second),
+	}); err != nil {
+		t.Fatalf("TransitionRunState(run1): %v", err)
+	}
+	run1, _ = st.Runs().GetRun(ctx, scope, run1.ID)
+	svc.OnRunTerminal(ctx, scope, run1, nil)
+
+	runs, err := st.Runs().ListRunsByThread(ctx, scope, th.ID)
+	if err != nil || len(runs) != 2 {
+		t.Fatalf("expected 2 runs after quota handoff, got %d (err=%v)", len(runs), err)
+	}
+	run2 := runs[1]
+	if run2.HarnessInstanceID != "claude-code" || run2.Model != "claude-opus-4-6" || run2.ReasoningEffort != "xhigh" {
+		t.Fatalf("expected Run #2 to hand off to claude-code/claude-opus-4-6 (xhigh), got %s/%s (%s)",
+			run2.HarnessInstanceID, run2.Model, run2.ReasoningEffort)
+	}
+	// Verify Outbox DispatchStartRunPayload also carries Model + ReasoningEffort (never empty/node default).
+	tasks, err := st.Outbox().LeaseDueOutbox(ctx, now.Add(time.Minute), time.Minute, 10)
+	if err != nil {
+		t.Fatalf("LeaseDueOutbox: %v", err)
+	}
+	foundRun2Payload := false
+	for _, tk := range tasks {
+		if tk.IdempotencyKey != "start_run:"+run2.ID {
+			continue
+		}
+		var p engine.DispatchStartRunPayload
+		if uErr := json.Unmarshal(tk.PayloadJSON, &p); uErr != nil {
+			t.Fatalf("unmarshal payload: %v", uErr)
+		}
+		if p.Model != "claude-opus-4-6" || p.ReasoningEffort != "xhigh" {
+			t.Fatalf("expected outbox payload model=claude-opus-4-6 effort=xhigh, got model=%q effort=%q", p.Model, p.ReasoningEffort)
+		}
+		foundRun2Payload = true
+	}
+	if !foundRun2Payload {
+		t.Fatalf("did not find outbox task for run2 %s", run2.ID)
+	}
+
+	// Simulate Run #2 also failing with quota exhaustion: MUST fail closed (no Run #3 on unconfigured codex).
+	_ = st.Runs().TransitionRunState(ctx, scope, run2.ID, domain.RunStateQueued, domain.RunStateDispatching, domain.RunPatch{UpdatedAt: now})
+	_ = st.Runs().TransitionRunState(ctx, scope, run2.ID, domain.RunStateDispatching, domain.RunStateRunning, domain.RunPatch{UpdatedAt: now})
+	if err := st.Runs().TransitionRunState(ctx, scope, run2.ID, domain.RunStateRunning, domain.RunStateFailedQuota, domain.RunPatch{
+		ErrorCode:    "quota_exhausted",
+		ErrorMessage: "claude quota exhausted",
+		UpdatedAt:    now.Add(2 * time.Second),
+	}); err != nil {
+		t.Fatalf("TransitionRunState(run2): %v", err)
+	}
+	run2, _ = st.Runs().GetRun(ctx, scope, run2.ID)
+	svc.OnRunTerminal(ctx, scope, run2, nil)
+	runsAfter, err := st.Runs().ListRunsByThread(ctx, scope, th.ID)
+	if err != nil || len(runsAfter) != 2 {
+		t.Fatalf("expected fail-closed (still 2 runs, never unconfigured codex), got %d runs: %+v", len(runsAfter), runsAfter)
+	}
+}
+
+func TestStickyThreadBreaksWhenPreviousModelRemovedFromRoles(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "alex.db"), obs.NewMetrics())
+	if err != nil {
+		t.Fatalf("sqlite.Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	scope := domain.DefaultAuthScope()
+	now := time.Now().UTC()
+	if err := st.Nodes().UpsertNode(ctx, scope, domain.Node{
+		ID:               "worker-1",
+		Name:             "Worker 1",
+		State:            domain.NodeStateOnline,
+		CapacitySlots:    4,
+		HarnessInstances: []string{"claude-code"},
+		HarnessDescriptors: []domain.HarnessDescriptor{
+			{ID: "claude-code", Kind: "claude-code", DefaultModel: "local/unconfigured-default", AvailableModels: []string{"local/unconfigured-default", "claude-opus-4-6"}, ModelsProbed: true},
+		},
+		UpdatedAt: now,
+	}); err != nil {
+		t.Fatalf("UpsertNode: %v", err)
+	}
+	for _, oldID := range []string{"general-multimodal", "deep-coding", "strict-review"} {
+		_ = st.Capabilities().DeleteCapabilityProfile(ctx, scope, oldID)
+	}
+	if err := st.Capabilities().CreateCapabilityProfile(ctx, scope, domain.CapabilityProfile{
+		ID:                "role-coding",
+		Name:              "Daily Coding",
+		HarnessInstanceID: "claude-code",
+		Model:             "claude-opus-4-6",
+		ReasoningEffort:   "xhigh",
+		Tier:              "workhorse",
+		CostTier:          "medium",
+		SpeedTier:         "medium",
+		IsDefault:         true,
+		Enabled:           true,
+		Priority:          10,
+		Candidates: []domain.CapabilityCandidate{
+			{HarnessInstanceID: "claude-code", Model: "claude-opus-4-6", ReasoningEffort: "xhigh"},
+		},
+		CreatedAt: now,
+		UpdatedAt: now,
+	}); err != nil {
+		t.Fatalf("CreateCapabilityProfile: %v", err)
+	}
+
+	svc := engine.NewService(st, obs.NewMetrics())
+	defer svc.Close()
+
+	th, err := svc.CreateThread(ctx, scope, engine.CreateThreadInput{
+		SpaceID: domain.DefaultSpaceID,
+		Title:   "Sticky break test",
+	})
+	if err != nil {
+		t.Fatalf("CreateThread: %v", err)
+	}
+	// Seed an older succeeded turn that ran an unconfigured/legacy model on this thread.
+	oldTurnID := domain.NewID()
+	oldRunID := domain.NewID()
+	if _, err := st.Threads().CreateTurn(ctx, scope, domain.Turn{
+		ID:          oldTurnID,
+		TenantID:    scope.TenantID,
+		ThreadID:    th.ID,
+		UserText:    "old prompt",
+		ActiveRunID: oldRunID,
+		Status:      domain.TurnStatusSucceeded,
+		CreatedAt:   now.Add(-time.Minute),
+		UpdatedAt:   now.Add(-time.Minute),
+	}); err != nil {
+		t.Fatalf("CreateTurn: %v", err)
+	}
+	if err := st.Runs().CreateRun(ctx, scope, domain.Run{
+		ID:                oldRunID,
+		TenantID:          scope.TenantID,
+		ThreadID:          th.ID,
+		TurnID:            oldTurnID,
+		NodeID:            "worker-1",
+		HarnessInstanceID: "claude-code",
+		Model:             "local/unconfigured-default",
+		State:             domain.RunStateSucceeded,
+		Prompt:            "old prompt",
+		CreatedAt:         now.Add(-time.Minute),
+		UpdatedAt:         now.Add(-time.Minute),
+	}); err != nil {
+		t.Fatalf("CreateRun: %v", err)
+	}
+
+	// Follow-up turn without override must drop the removed model and pick claude-opus-4-6 from role-coding.
+	res, err := svc.SendThreadTurn(ctx, scope, th.ID, engine.SendThreadTurnInput{Prompt: "follow-up"})
+	if err != nil || res.Run == nil {
+		t.Fatalf("SendThreadTurn: res=%+v err=%v", res, err)
+	}
+	if res.Run.Model != "claude-opus-4-6" || res.Run.ReasoningEffort != "xhigh" {
+		t.Fatalf("expected sticky override to break and pick claude-opus-4-6 (xhigh), got %q (%q)", res.Run.Model, res.Run.ReasoningEffort)
+	}
+}
+
+func TestStepQuotaHandoffUsesScheduleJointAndPropagatesModel(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "alex.db"), obs.NewMetrics())
+	if err != nil {
+		t.Fatalf("sqlite.Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	scope := domain.DefaultAuthScope()
+	now := time.Now().UTC()
+	if err := st.Nodes().UpsertNode(ctx, scope, domain.Node{
+		ID:               "worker-1",
+		Name:             "Worker 1",
+		State:            domain.NodeStateOnline,
+		CapacitySlots:    4,
+		HarnessInstances: []string{"agy", "claude-code"},
+		HarnessDescriptors: []domain.HarnessDescriptor{
+			{ID: "agy", Kind: "agy", AvailableModels: []string{"gemini-2.5-pro-xhigh"}, ModelsProbed: true},
+			{ID: "claude-code", Kind: "claude-code", DefaultModel: "local/unconfigured-default", AvailableModels: []string{"local/unconfigured-default", "claude-opus-4-6"}, ModelsProbed: true},
+		},
+		UpdatedAt: now,
+	}); err != nil {
+		t.Fatalf("UpsertNode: %v", err)
+	}
+	for _, oldID := range []string{"general-multimodal", "deep-coding", "strict-review"} {
+		_ = st.Capabilities().DeleteCapabilityProfile(ctx, scope, oldID)
+	}
+	if err := st.Capabilities().CreateCapabilityProfile(ctx, scope, domain.CapabilityProfile{
+		ID:                "role-coding",
+		Name:              "Daily Coding",
+		HarnessInstanceID: "agy",
+		Model:             "gemini-2.5-pro-xhigh",
+		Tier:              "workhorse",
+		CostTier:          "medium",
+		SpeedTier:         "medium",
+		IsDefault:         true,
+		Enabled:           true,
+		Priority:          10,
+		Candidates: []domain.CapabilityCandidate{
+			{HarnessInstanceID: "agy", Model: "gemini-2.5-pro-xhigh"},
+			{HarnessInstanceID: "claude-code", Model: "claude-opus-4-6", ReasoningEffort: "xhigh"},
+		},
+		CreatedAt: now,
+		UpdatedAt: now,
+	}); err != nil {
+		t.Fatalf("CreateCapabilityProfile: %v", err)
+	}
+
+	svc := engine.NewService(st, obs.NewMetrics())
+	defer svc.Close()
+
+	matter, err := svc.CreateMatter(ctx, scope, engine.CreateMatterInput{
+		Title:  "DAG quota handoff",
+		Kind:   domain.MatterKindCoding,
+		Intent: "Ship fix safely",
+	})
+	if err != nil {
+		t.Fatalf("CreateMatter: %v", err)
+	}
+	planRes, err := svc.PlanSteps(ctx, scope, matter.ID, []engine.PlannedStepSpec{{
+		Name:         "implement",
+		CapabilityID: "role-coding",
+		Prompt:       "implement patch",
+	}})
+	if err != nil || len(planRes.DispatchedRuns) != 1 {
+		t.Fatalf("PlanSteps: res=%+v err=%v", planRes, err)
+	}
+	run1 := planRes.DispatchedRuns[0]
+	if run1.HarnessInstanceID != "agy" || run1.Model != "gemini-2.5-pro-xhigh" {
+		t.Fatalf("expected step run1 on agy/gemini-2.5-pro-xhigh, got %s/%s", run1.HarnessInstanceID, run1.Model)
+	}
+	_ = st.Runs().TransitionRunState(ctx, scope, run1.ID, domain.RunStateQueued, domain.RunStateDispatching, domain.RunPatch{UpdatedAt: now})
+	_ = st.Runs().TransitionRunState(ctx, scope, run1.ID, domain.RunStateDispatching, domain.RunStateRunning, domain.RunPatch{UpdatedAt: now})
+	_ = st.Runs().TransitionRunState(ctx, scope, run1.ID, domain.RunStateRunning, domain.RunStateFailedQuota, domain.RunPatch{
+		ErrorCode:    "quota_exhausted",
+		ErrorMessage: "agy quota exhausted",
+		UpdatedAt:    now,
+	})
+	run1, _ = st.Runs().GetRun(ctx, scope, run1.ID)
+
+	res, err := svc.HandleQuotaHandoff(ctx, scope, run1, []string{"claude-code"}, 10*time.Minute)
+	if err != nil || res.ReplacementRun == nil {
+		t.Fatalf("HandleQuotaHandoff: res=%+v err=%v", res, err)
+	}
+	if res.ReplacementRun.HarnessInstanceID != "claude-code" || res.ReplacementRun.Model != "claude-opus-4-6" || res.ReplacementRun.ReasoningEffort != "xhigh" {
+		t.Fatalf("expected step handoff to claude-code/claude-opus-4-6 (xhigh), got %s/%s (%s)",
+			res.ReplacementRun.HarnessInstanceID, res.ReplacementRun.Model, res.ReplacementRun.ReasoningEffort)
 	}
 }

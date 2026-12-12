@@ -652,9 +652,9 @@ export default function ThreadView({
       const res = await api.sendThreadTurn(thread.id, {
         prompt: text || undefined,
         attachments: readyAtts.length > 0 ? readyAtts : undefined,
-        harness_instance_id: effectiveAgent.harnessId,
-        model: effectiveAgent.model || undefined,
-        reasoning_effort: effectiveAgent.effort || undefined,
+        harness_instance_id: agent.harnessId || undefined,
+        model: agent.model || undefined,
+        reasoning_effort: agent.effort || undefined,
         repo_dir: repoDir.trim() || undefined,
         base_ref: repoDir.trim() ? baseRef.trim() || "main" : undefined,
         readonly: readOnly,
