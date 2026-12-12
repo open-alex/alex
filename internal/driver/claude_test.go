@@ -1,0 +1,90 @@
+package driver
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestClaudeDriverSandboxedPermissionModes(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	argsLog := filepath.Join(dir, "args.txt")
+	fakeClaude := filepath.Join(dir, "fake-claude")
+	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > " + argsLog + "\nprintf '{\"type\":\"result\",\"subtype\":\"success\",\"result\":\"ok\"}\\n'\n"
+	if err := os.WriteFile(fakeClaude, []byte(script), 0o700); err != nil {
+		t.Fatalf("write fake claude: %v", err)
+	}
+
+	noopWrap := func(_ context.Context, cmd *exec.Cmd, _ RunSpec, _ bool) (*exec.Cmd, error) {
+		return cmd, nil
+	}
+
+	runAndReadArgs := func(t *testing.T, wrap ExecWrapper, spec RunSpec) string {
+		t.Helper()
+		_ = os.Remove(argsLog)
+		drv := NewClaudeDriver(InstanceProfile{ID: "claude-code", Kind: "claude-code", Binary: fakeClaude}, wrap)
+		h, err := drv.Start(context.Background(), spec)
+		if err != nil {
+			t.Fatalf("Start: %v", err)
+		}
+		for range h.Events() {
+		}
+		raw, err := os.ReadFile(argsLog)
+		if err != nil {
+			t.Fatalf("read args log: %v", err)
+		}
+		return string(raw)
+	}
+
+	t.Run("sandboxed_auto_skips_inner_approval_prompt", func(t *testing.T) {
+		runDir := t.TempDir()
+		got := runAndReadArgs(t, noopWrap, RunSpec{
+			RunID:    "run-auto",
+			Prompt:   "hello",
+			RunDir:   runDir,
+			MCPURL:   "http://127.0.0.1:9740/mcp",
+			MCPToken: "tok",
+		})
+		if !strings.Contains(got, "--dangerously-skip-permissions") {
+			t.Fatalf("expected --dangerously-skip-permissions under outer OS sandbox, got:\n%s", got)
+		}
+		if strings.Contains(got, "acceptEdits") {
+			t.Fatalf("unexpected acceptEdits under outer OS sandbox:\n%s", got)
+		}
+	})
+
+	t.Run("sandboxed_readonly_uses_dontAsk_and_disallows_edits", func(t *testing.T) {
+		runDir := t.TempDir()
+		got := runAndReadArgs(t, noopWrap, RunSpec{
+			RunID:    "run-ro",
+			Prompt:   "inspect",
+			RunDir:   runDir,
+			ReadOnly: true,
+			MCPURL:   "http://127.0.0.1:9740/mcp",
+			MCPToken: "tok",
+		})
+		if strings.Contains(got, "--dangerously-skip-permissions") {
+			t.Fatalf("ReadOnly claude run must NEVER pass --dangerously-skip-permissions:\n%s", got)
+		}
+		for _, want := range []string{"--permission-mode\ndontAsk", "Read,Grep,Glob,Bash,WebFetch,WebSearch,mcp__alex__*", "--disallowedTools\nEdit,Write,NotebookEdit"} {
+			if !strings.Contains(got, want) {
+				t.Fatalf("expected %q in sandboxed ReadOnly args, got:\n%s", want, got)
+			}
+		}
+	})
+
+	t.Run("unsandboxed_keeps_conservative_modes", func(t *testing.T) {
+		roArgs := runAndReadArgs(t, nil, RunSpec{RunID: "run-no-wrap-ro", Prompt: "inspect", ReadOnly: true})
+		if !strings.Contains(roArgs, "--permission-mode\nplan") {
+			t.Fatalf("expected plan mode when unsandboxed ReadOnly, got:\n%s", roArgs)
+		}
+		autoArgs := runAndReadArgs(t, nil, RunSpec{RunID: "run-no-wrap-auto", Prompt: "edit"})
+		if !strings.Contains(autoArgs, "--permission-mode\nacceptEdits") {
+			t.Fatalf("expected acceptEdits when unsandboxed Auto, got:\n%s", autoArgs)
+		}
+	})
+}

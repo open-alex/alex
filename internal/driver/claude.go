@@ -86,19 +86,48 @@ func (d *ClaudeDriver) Start(ctx context.Context, spec RunSpec) (Handle, error) 
 		args = append(args, "--resume", spec.ParkedSessionID)
 	}
 	mode := effectivePermissionMode(d.profile.PermissionMode, spec)
+	hasMCP := spec.MCPURL != "" && spec.MCPToken != ""
+	mcpAlreadyAllowed := false
 	switch mode {
 	case PermissionReadOnly:
-		args = append(args, "--permission-mode", "plan")
+		if d.wrap != nil {
+			// When Alex's outer OS sandbox (Seatbelt/bwrap) enforces kernel-level read-only
+			// confinement, use non-interactive dontAsk with read-only tools + Bash + Hub-guarded
+			// MCP tools while explicitly disallowing file-mutating tools. Never pass
+			// --dangerously-skip-permissions in ReadOnly mode.
+			allowed := "Read,Grep,Glob,Bash,WebFetch,WebSearch"
+			if hasMCP {
+				allowed += ",mcp__alex__*"
+				mcpAlreadyAllowed = true
+			}
+			args = append(args,
+				"--permission-mode", "dontAsk",
+				"--allowedTools", allowed,
+				"--disallowedTools", "Edit,Write,NotebookEdit",
+			)
+		} else {
+			args = append(args, "--permission-mode", "plan")
+		}
 	case PermissionAuto:
-		args = append(args, "--permission-mode", "acceptEdits")
+		if d.wrap != nil {
+			// Alex's outer OS sandbox (Seatbelt/bwrap) already confines writes to the Run's
+			// worktree, isolated TMPDIR, and toolchain cache while denying Alex/host secrets.
+			// Bypass Claude CLI's inner headless approval prompt so Bash & cross-dir Read
+			// work consistently with Codex and AGY drivers.
+			args = append(args, "--dangerously-skip-permissions")
+			mcpAlreadyAllowed = true
+		} else {
+			args = append(args, "--permission-mode", "acceptEdits")
+		}
 	case PermissionFullAccess:
 		args = append(args, "--dangerously-skip-permissions")
+		mcpAlreadyAllowed = true
 	case PermissionAsk:
 		// Default interactive/plan-safe mode.
 	}
 	var mcpCfgFile string
 	var mcpOwnedByDriver bool
-	if spec.MCPURL != "" && spec.MCPToken != "" {
+	if hasMCP {
 		cfgPath, owned, cfgErr := stageClaudeMCPConfig(spec.RunDir, spec.MCPURL, spec.MCPToken)
 		if cfgErr != nil {
 			return nil, fmt.Errorf("claude.stage_mcp_config: %w", cfgErr)
@@ -106,7 +135,7 @@ func (d *ClaudeDriver) Start(ctx context.Context, spec RunSpec) (Handle, error) 
 		mcpCfgFile = cfgPath
 		mcpOwnedByDriver = owned
 		args = append(args, "--mcp-config", mcpCfgFile)
-		if mode != PermissionAsk {
+		if mode != PermissionAsk && !mcpAlreadyAllowed {
 			// Alex's /mcp gateway already enforces physical Space, Visibility, ReadOnly, and AllowedTools
 			// isolation on the Hub side; pre-allow mcp__alex__* so headless `claude -p` does not reject
 			// Hub-governed MCP tools with interactive permission prompts.
