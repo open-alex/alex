@@ -557,6 +557,12 @@ func (s *Service) resolveHandoffModelEffort(ctx context.Context, scope domain.Au
 	if !ok {
 		return "", ""
 	}
+	// First check ordered Candidates inside the role (including FollowCapabilityID resolution).
+	for _, cand := range resolveRoleCandidates(primary, byID) {
+		if cand.HarnessInstanceID == chosenHarness {
+			return strings.TrimSpace(cand.Model), strings.TrimSpace(cand.ReasoningEffort)
+		}
+	}
 	queue := append([]string(nil), primary.FallbackIDs...)
 	seen := map[string]bool{primary.ID: true}
 	for len(queue) > 0 {
@@ -570,8 +576,10 @@ func (s *Service) resolveHandoffModelEffort(ctx context.Context, scope domain.Au
 		if !exists {
 			continue
 		}
-		if fb.HarnessInstanceID == chosenHarness {
-			return strings.TrimSpace(fb.Model), strings.TrimSpace(fb.ReasoningEffort)
+		for _, cand := range resolveRoleCandidates(fb, byID) {
+			if cand.HarnessInstanceID == chosenHarness {
+				return strings.TrimSpace(cand.Model), strings.TrimSpace(cand.ReasoningEffort)
+			}
 		}
 		queue = append(queue, fb.FallbackIDs...)
 	}

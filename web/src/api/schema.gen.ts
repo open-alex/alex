@@ -3777,13 +3777,22 @@ export interface components {
             /** @enum {string} */
             encoding?: "utf8" | "base64";
         };
-        CapabilityProfileDTO: {
-            id: string;
-            name: string;
-            node_id?: string;
+        CapabilityCandidateDTO: {
             harness_instance_id: string;
             model?: string;
             reasoning_effort?: string;
+            allowed_node_ids: string[];
+        };
+        CapabilityProfileDTO: {
+            id: string;
+            name: string;
+            allowed_node_ids: string[];
+            harness_instance_id: string;
+            model?: string;
+            reasoning_effort?: string;
+            candidates: components["schemas"]["CapabilityCandidateDTO"][];
+            follow_capability_id?: string;
+            tier?: string;
             tags: string[];
             when_to_use: string;
             cost_tier: string;
@@ -3803,10 +3812,13 @@ export interface components {
         CreateCapabilityProfileRequest: {
             id: string;
             name?: string;
-            node_id?: string;
-            harness_instance_id: string;
+            allowed_node_ids?: string[];
+            harness_instance_id?: string;
             model?: string;
             reasoning_effort?: string;
+            candidates?: components["schemas"]["CapabilityCandidateDTO"][];
+            follow_capability_id?: string;
+            tier?: string;
             tags?: string[];
             when_to_use?: string;
             cost_tier?: string;
@@ -3819,10 +3831,13 @@ export interface components {
         };
         UpdateCapabilityProfileRequest: {
             name?: string;
-            node_id?: string;
+            allowed_node_ids?: string[];
             harness_instance_id?: string;
             model?: string;
             reasoning_effort?: string;
+            candidates?: components["schemas"]["CapabilityCandidateDTO"][];
+            follow_capability_id?: string;
+            tier?: string;
             tags?: string[];
             when_to_use?: string;
             cost_tier?: string;
@@ -3881,10 +3896,13 @@ export interface components {
         StarterCapabilityRecommendationDTO: {
             id: string;
             name: string;
-            node_id?: string;
+            allowed_node_ids: string[];
             harness_instance_id: string;
             model?: string;
             reasoning_effort?: string;
+            candidates: components["schemas"]["CapabilityCandidateDTO"][];
+            follow_capability_id?: string;
+            tier?: string;
             tags: string[];
             when_to_use: string;
             cost_tier: string;
@@ -3894,6 +3912,7 @@ export interface components {
             priority: number;
             is_default: boolean;
             reason: string;
+            playbook?: string;
         };
         SimulateScheduleRequest: {
             space_id?: string;
@@ -5924,14 +5943,16 @@ export interface operations {
     };
     listCapabilityRecommendations: {
         parameters: {
-            query?: never;
+            query?: {
+                template?: "general" | "engineering" | "research" | "minimal";
+            };
             header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Suggested starter dispatch rules inferred from online nodes and models.dev */
+            /** @description Suggested Dispatch Roles inferred from online nodes and models.dev for a scenario template */
             200: {
                 headers: {
                     [name: string]: unknown;

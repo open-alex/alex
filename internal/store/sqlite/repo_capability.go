@@ -53,6 +53,19 @@ func (b *repoBundle) CreateCapabilityProfile(ctx context.Context, scope domain.A
 	if err != nil {
 		return fmt.Errorf("sqlite.create_capability.tags: %w", err)
 	}
+	cands := p.EffectiveCandidates()
+	candsJSON, err := marshalJSONString(cands)
+	if err != nil {
+		return fmt.Errorf("sqlite.create_capability.candidates: %w", err)
+	}
+	allowedNodes := domain.NormalizeAllowedNodeIDs(p.AllowedNodeIDs)
+	if len(cands) > 0 {
+		allowedNodes = cands[0].AllowedNodeIDs
+	}
+	allowedNodesJSON, err := marshalJSONString(allowedNodes)
+	if err != nil {
+		return fmt.Errorf("sqlite.create_capability.allowed_nodes: %w", err)
+	}
 	fbs := p.FallbackIDs
 	if fbs == nil {
 		fbs = []string{}
@@ -76,25 +89,36 @@ func (b *repoBundle) CreateCapabilityProfile(ctx context.Context, scope domain.A
 			return b.store.classifyErr(err)
 		}
 	}
+	primaryHarness := strings.TrimSpace(p.HarnessInstanceID)
+	primaryModel := strings.TrimSpace(p.Model)
+	primaryEffort := strings.TrimSpace(p.ReasoningEffort)
+	if len(cands) > 0 {
+		primaryHarness = cands[0].HarnessInstanceID
+		primaryModel = cands[0].Model
+		primaryEffort = cands[0].ReasoningEffort
+	}
 	row := capabilityProfileRow{
-		ID:                strings.TrimSpace(p.ID),
-		TenantID:          scope.TenantID,
-		Name:              strings.TrimSpace(p.Name),
-		NodeID:            strings.TrimSpace(p.NodeID),
-		HarnessInstanceID: strings.TrimSpace(p.HarnessInstanceID),
-		Model:             strings.TrimSpace(p.Model),
-		ReasoningEffort:   strings.TrimSpace(p.ReasoningEffort),
-		TagsJSON:          tagsJSON,
-		WhenToUse:         strings.TrimSpace(p.WhenToUse),
-		CostTier:          p.CostTier,
-		SpeedTier:         p.SpeedTier,
-		SupportsVision:    p.SupportsVision,
-		FallbackIDsJSON:   fbJSON,
-		Priority:          p.Priority,
-		IsDefault:         p.IsDefault,
-		Enabled:           p.Enabled,
-		CreatedAt:         created,
-		UpdatedAt:         updated,
+		ID:                 strings.TrimSpace(p.ID),
+		TenantID:           scope.TenantID,
+		Name:               strings.TrimSpace(p.Name),
+		AllowedNodeIDsJSON: allowedNodesJSON,
+		HarnessInstanceID:  primaryHarness,
+		Model:              primaryModel,
+		ReasoningEffort:    primaryEffort,
+		CandidatesJSON:     candsJSON,
+		FollowCapabilityID: strings.TrimSpace(p.FollowCapabilityID),
+		Tier:               strings.TrimSpace(p.Tier),
+		TagsJSON:           tagsJSON,
+		WhenToUse:          strings.TrimSpace(p.WhenToUse),
+		CostTier:           p.CostTier,
+		SpeedTier:          p.SpeedTier,
+		SupportsVision:     p.SupportsVision,
+		FallbackIDsJSON:    fbJSON,
+		Priority:           p.Priority,
+		IsDefault:          p.IsDefault,
+		Enabled:            p.Enabled,
+		CreatedAt:          created,
+		UpdatedAt:          updated,
 	}
 	return b.store.classifyErr(b.w.WithContext(ctx).Create(&row).Error)
 }
@@ -108,6 +132,19 @@ func (b *repoBundle) UpdateCapabilityProfile(ctx context.Context, scope domain.A
 	tagsJSON, err := marshalJSONString(domain.NormalizeCapabilityTags(p.Tags))
 	if err != nil {
 		return fmt.Errorf("sqlite.update_capability.tags: %w", err)
+	}
+	cands := p.EffectiveCandidates()
+	candsJSON, err := marshalJSONString(cands)
+	if err != nil {
+		return fmt.Errorf("sqlite.update_capability.candidates: %w", err)
+	}
+	allowedNodes := domain.NormalizeAllowedNodeIDs(p.AllowedNodeIDs)
+	if len(cands) > 0 {
+		allowedNodes = cands[0].AllowedNodeIDs
+	}
+	allowedNodesJSON, err := marshalJSONString(allowedNodes)
+	if err != nil {
+		return fmt.Errorf("sqlite.update_capability.allowed_nodes: %w", err)
 	}
 	fbs := p.FallbackIDs
 	if fbs == nil {
@@ -128,24 +165,35 @@ func (b *repoBundle) UpdateCapabilityProfile(ctx context.Context, scope domain.A
 			return b.store.classifyErr(err)
 		}
 	}
+	primaryHarness := strings.TrimSpace(p.HarnessInstanceID)
+	primaryModel := strings.TrimSpace(p.Model)
+	primaryEffort := strings.TrimSpace(p.ReasoningEffort)
+	if len(cands) > 0 {
+		primaryHarness = cands[0].HarnessInstanceID
+		primaryModel = cands[0].Model
+		primaryEffort = cands[0].ReasoningEffort
+	}
 	res := b.w.WithContext(ctx).Model(&capabilityProfileRow{}).
 		Where("tenant_id = ? AND id = ?", scope.TenantID, cleanID).
 		Updates(map[string]any{
-			"name":                strings.TrimSpace(p.Name),
-			"node_id":             strings.TrimSpace(p.NodeID),
-			"harness_instance_id": strings.TrimSpace(p.HarnessInstanceID),
-			"model":               strings.TrimSpace(p.Model),
-			"reasoning_effort":    strings.TrimSpace(p.ReasoningEffort),
-			"tags_json":           tagsJSON,
-			"when_to_use":         strings.TrimSpace(p.WhenToUse),
-			"cost_tier":           p.CostTier,
-			"speed_tier":          p.SpeedTier,
-			"supports_vision":     p.SupportsVision,
-			"fallback_ids_json":   fbJSON,
-			"priority":            p.Priority,
-			"is_default":          p.IsDefault,
-			"enabled":             p.Enabled,
-			"updated_at":          updated,
+			"name":                  strings.TrimSpace(p.Name),
+			"allowed_node_ids_json": allowedNodesJSON,
+			"harness_instance_id":   primaryHarness,
+			"model":                 primaryModel,
+			"reasoning_effort":      primaryEffort,
+			"candidates_json":       candsJSON,
+			"follow_capability_id":  strings.TrimSpace(p.FollowCapabilityID),
+			"tier":                  strings.TrimSpace(p.Tier),
+			"tags_json":             tagsJSON,
+			"when_to_use":           strings.TrimSpace(p.WhenToUse),
+			"cost_tier":             p.CostTier,
+			"speed_tier":            p.SpeedTier,
+			"supports_vision":       p.SupportsVision,
+			"fallback_ids_json":     fbJSON,
+			"priority":              p.Priority,
+			"is_default":            p.IsDefault,
+			"enabled":               p.Enabled,
+			"updated_at":            updated,
 		})
 	if res.Error != nil {
 		return b.store.classifyErr(res.Error)
@@ -182,30 +230,44 @@ func capabilityFromRow(r capabilityProfileRow) domain.CapabilityProfile {
 	if err := json.Unmarshal([]byte(r.FallbackIDsJSON), &fbs); err != nil {
 		fbs = nil
 	}
+	var allowedNodes []string
+	if err := json.Unmarshal([]byte(r.AllowedNodeIDsJSON), &allowedNodes); err != nil {
+		allowedNodes = nil
+	}
+	var cands []domain.CapabilityCandidate
+	if err := json.Unmarshal([]byte(r.CandidatesJSON), &cands); err != nil {
+		cands = nil
+	}
 	if tags == nil {
 		tags = []string{}
 	}
 	if fbs == nil {
 		fbs = []string{}
 	}
-	return domain.CapabilityProfile{
-		ID:                r.ID,
-		TenantID:          r.TenantID,
-		Name:              r.Name,
-		NodeID:            r.NodeID,
-		HarnessInstanceID: r.HarnessInstanceID,
-		Model:             r.Model,
-		ReasoningEffort:   r.ReasoningEffort,
-		Tags:              tags,
-		WhenToUse:         r.WhenToUse,
-		CostTier:          r.CostTier,
-		SpeedTier:         r.SpeedTier,
-		SupportsVision:    r.SupportsVision,
-		FallbackIDs:       fbs,
-		Priority:          r.Priority,
-		IsDefault:         r.IsDefault,
-		Enabled:           r.Enabled,
-		CreatedAt:         time.Unix(0, r.CreatedAt).UTC(),
-		UpdatedAt:         time.Unix(0, r.UpdatedAt).UTC(),
+	allowedNodes = domain.NormalizeAllowedNodeIDs(allowedNodes)
+	out := domain.CapabilityProfile{
+		ID:                 r.ID,
+		TenantID:           r.TenantID,
+		Name:               r.Name,
+		AllowedNodeIDs:     allowedNodes,
+		HarnessInstanceID:  r.HarnessInstanceID,
+		Model:              r.Model,
+		ReasoningEffort:    r.ReasoningEffort,
+		Candidates:         cands,
+		FollowCapabilityID: r.FollowCapabilityID,
+		Tier:               r.Tier,
+		Tags:               tags,
+		WhenToUse:          r.WhenToUse,
+		CostTier:           r.CostTier,
+		SpeedTier:          r.SpeedTier,
+		SupportsVision:     r.SupportsVision,
+		FallbackIDs:        fbs,
+		Priority:           r.Priority,
+		IsDefault:          r.IsDefault,
+		Enabled:            r.Enabled,
+		CreatedAt:          time.Unix(0, r.CreatedAt).UTC(),
+		UpdatedAt:          time.Unix(0, r.UpdatedAt).UTC(),
 	}
+	out.Candidates = out.EffectiveCandidates()
+	return out
 }

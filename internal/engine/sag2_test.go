@@ -88,26 +88,26 @@ func setupSAG2Fixture(t *testing.T) (*engine.Service, *fsroot.BrainStore, domain
 		{
 			SpaceID:    "personal",
 			Category:   "knowledge",
-			Slug:       "hangzhou-lab",
-			Title:      "杭州实验室网络拓扑",
+			Slug:       "homelab-network",
+			Title:      "家庭实验室网络拓扑",
 			Visibility: domain.VisibilityPrivate,
-			Body:       "aliases: [实验室, 网关, 代理]\n\n## 网络架构\n杭州市西湖区家庭实验室通过 `NetMgr` 网关提供透明代理与内网服务发现。\n\n## 下游依赖\n相关推理节点详见 `devbox-gpu` 显存规划。",
+			Body:       "aliases: [实验室, 网关, 代理]\n\n## 网络架构\n家庭实验室通过 `edge-gw` 网关提供透明代理与局域网服务发现。\n\n## 下游依赖\n相关推理节点详见 `gpu-worker-1` 显存规划。",
 		},
 		{
 			SpaceID:    "personal",
 			Category:   "knowledge",
 			Slug:       "gpu-node",
-			Title:      "devbox-gpu 推理节点配置",
+			Title:      "gpu-worker-1 推理节点配置",
 			Visibility: domain.VisibilitySpace,
-			Body:       "## 硬件资源\n`devbox-gpu` 配备 16GB 显存显卡，适合运行小参数路由与检索辅助模型。",
+			Body:       "## 硬件资源\n`gpu-worker-1` 配备 16GB 显存显卡，适合运行小参数路由与检索辅助模型。",
 		},
 		{
 			SpaceID:    "work",
 			Category:   "adrs",
 			Slug:       "work-secret-adr",
-			Title:      "公司内部网关机密方案",
+			Title:      "工作空间私有架构方案",
 			Visibility: domain.VisibilityPrivate,
-			Body:       "## 保密\n这是公司 work 空间专用文档，严禁在 personal 或 external_safe 检索中泄露。",
+			Body:       "## 隔离\n这是 work 空间专用文档，严禁在 personal 或 external_safe 检索中泄露。",
 		},
 	}
 	for _, d := range docs {
@@ -128,23 +128,23 @@ func TestSAG2FourLevelDegradationAndIsolation(t *testing.T) {
 	defer cleanup()
 	ctx := context.Background()
 
-	// Level 0: Full (Jev + LLM + CJK BM25 + 2-hop into devbox-gpu).
-	jev := &stubEvidenceScorer{scores: map[string]float64{"杭州实验室网络拓扑": 0.95, "devbox-gpu 推理节点配置": 0.88}}
-	llm := &stubKnowledgeLLM{queries: []string{"实验室", "NetMgr"}}
+	// Level 0: Full (Jev + LLM + CJK BM25 + 2-hop into gpu-worker-1).
+	jev := &stubEvidenceScorer{scores: map[string]float64{"家庭实验室网络拓扑": 0.95, "gpu-worker-1 推理节点配置": 0.88}}
+	llm := &stubKnowledgeLLM{queries: []string{"实验室", "edge-gw"}}
 	eng.SetSAG2Providers(jev, llm)
 
-	res0, err := eng.SearchSAG2(ctx, scope, "personal", "杭州市西湖区透明代理", domain.VisibilityPrivate, 5)
+	res0, err := eng.SearchSAG2(ctx, scope, "personal", "家庭实验室透明代理", domain.VisibilityPrivate, 5)
 	if err != nil {
 		t.Fatalf("level 0 search: %v", err)
 	}
 	if res0.Level != 0 {
 		t.Fatalf("expected level 0, got %d (%s)", res0.Level, res0.Backend)
 	}
-	if len(res0.Hits) == 0 || !strings.Contains(res0.Hits[0].Title, "杭州实验室") {
-		t.Fatalf("expected hangzhou doc ranked #1, got %+v", res0.Hits)
+	if len(res0.Hits) == 0 || !strings.Contains(res0.Hits[0].Title, "家庭实验室") {
+		t.Fatalf("expected homelab doc ranked #1, got %+v", res0.Hits)
 	}
 	if res0.Hops != 2 {
-		t.Fatalf("expected 2-hop expansion into devbox-gpu, got hops=%d hits=%+v", res0.Hops, res0.Hits)
+		t.Fatalf("expected 2-hop expansion into gpu-worker-1, got hops=%d hits=%+v", res0.Hops, res0.Hits)
 	}
 	// Space isolation check: work space doc MUST NOT leak into personal query.
 	for _, h := range res0.Hits {
@@ -154,7 +154,7 @@ func TestSAG2FourLevelDegradationAndIsolation(t *testing.T) {
 	}
 
 	// Visibility isolation check: external_safe must not see private/space docs.
-	resExt, err := eng.SearchSAG2(ctx, scope, "personal", "杭州实验室", domain.VisibilityExternalSafe, 5)
+	resExt, err := eng.SearchSAG2(ctx, scope, "personal", "家庭实验室", domain.VisibilityExternalSafe, 5)
 	if err != nil {
 		t.Fatalf("external_safe search: %v", err)
 	}
@@ -174,7 +174,7 @@ func TestSAG2FourLevelDegradationAndIsolation(t *testing.T) {
 
 	// Level 3: Both Jev and LLM offline -> 0ms pure-local CJK BM25 + Agentic related_paths.
 	eng.SetSAG2Providers(&stubEvidenceScorer{err: errors.New("jev down")}, &stubKnowledgeLLM{err: errors.New("llm down")})
-	res3, err := eng.SearchSAG2(ctx, scope, "personal", "西湖区网关", domain.VisibilityPrivate, 5)
+	res3, err := eng.SearchSAG2(ctx, scope, "personal", "实验室网关", domain.VisibilityPrivate, 5)
 	if err != nil {
 		t.Fatalf("level 3 search: %v", err)
 	}
@@ -194,7 +194,7 @@ func TestSAG2CircuitBreakerTripsAfterThreeFailures(t *testing.T) {
 
 	// Trigger 3 consecutive failures -> breaker opens.
 	for range 3 {
-		if _, err := eng.SearchSAG2(ctx, scope, "personal", "杭州实验室", domain.VisibilityPrivate, 3); err != nil {
+		if _, err := eng.SearchSAG2(ctx, scope, "personal", "家庭实验室", domain.VisibilityPrivate, 3); err != nil {
 			t.Fatalf("search failed unexpectedly: %v", err)
 		}
 	}
@@ -204,7 +204,7 @@ func TestSAG2CircuitBreakerTripsAfterThreeFailures(t *testing.T) {
 	}
 
 	// 4th call must short-circuit immediately without touching Jev!
-	res, err := eng.SearchSAG2(ctx, scope, "personal", "杭州实验室", domain.VisibilityPrivate, 3)
+	res, err := eng.SearchSAG2(ctx, scope, "personal", "家庭实验室", domain.VisibilityPrivate, 3)
 	if err != nil {
 		t.Fatalf("4th search: %v", err)
 	}

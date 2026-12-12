@@ -189,13 +189,20 @@ func (s *Service) resolveDeepProfileCapability(ctx context.Context, scope domain
 	if p, ok := byID[defaultProfilerCapabilityID]; ok {
 		chosen = p
 	} else {
-		tagged := make([]domain.CapabilityProfile, 0)
+		var fastTier, tagged []domain.CapabilityProfile
 		for _, p := range enabled {
-			if slices.Contains(domain.NormalizeCapabilityTags(p.Tags), "profiling") {
+			if strings.EqualFold(strings.TrimSpace(p.Tier), "fast_worker") {
+				fastTier = append(fastTier, p)
+			}
+			pTags := domain.NormalizeCapabilityTags(p.Tags)
+			if slices.Contains(pTags, "profiling") || slices.Contains(pTags, "worker") {
 				tagged = append(tagged, p)
 			}
 		}
-		pool := tagged
+		pool := fastTier
+		if len(pool) == 0 {
+			pool = tagged
+		}
 		if len(pool) == 0 {
 			pool = enabled
 		}
@@ -221,7 +228,8 @@ func (s *Service) resolveDeepProfileCapability(ctx context.Context, scope domain
 		chosen = pool[0]
 	}
 
-	// Flatten ordered fallback harnesses from FallbackIDs so mid-run quota handoff traverses the same chain.
+	// Flatten ordered fallback harnesses from role Candidates[] and legacy FallbackIDs so mid-run
+	// quota handoff traverses the exact same chain.
 	fallbacks := make([]string, 0, 4)
 	seenH := map[string]bool{}
 	addH := func(h string) {
@@ -232,7 +240,9 @@ func (s *Service) resolveDeepProfileCapability(ctx context.Context, scope domain
 		seenH[clean] = true
 		fallbacks = append(fallbacks, clean)
 	}
-	addH(chosen.HarnessInstanceID)
+	for _, cand := range resolveRoleCandidates(chosen, byID) {
+		addH(cand.HarnessInstanceID)
+	}
 	queue := slices.Clone(chosen.FallbackIDs)
 	seenID := map[string]bool{chosen.ID: true}
 	for len(queue) > 0 {
@@ -243,7 +253,9 @@ func (s *Service) resolveDeepProfileCapability(ctx context.Context, scope domain
 		}
 		seenID[fid] = true
 		if fb, ok := byID[fid]; ok {
-			addH(fb.HarnessInstanceID)
+			for _, cand := range resolveRoleCandidates(fb, byID) {
+				addH(cand.HarnessInstanceID)
+			}
 			queue = append(queue, fb.FallbackIDs...)
 		}
 	}

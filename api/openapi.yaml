@@ -1413,9 +1413,16 @@ paths:
   /api/v1/capabilities/recommendations:
     get:
       operationId: listCapabilityRecommendations
+      parameters:
+        - name: template
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [general, engineering, research, minimal]
       responses:
         "200":
-          description: Suggested starter dispatch rules inferred from online nodes and models.dev
+          description: Suggested Dispatch Roles inferred from online nodes and models.dev for a scenario template
           content:
             application/json:
               schema:
@@ -4912,16 +4919,34 @@ components:
         encoding:
           type: string
           enum: [utf8, base64]
-    CapabilityProfileDTO:
+    CapabilityCandidateDTO:
       type: object
-      required: [id, name, harness_instance_id, tags, when_to_use, cost_tier, speed_tier, supports_vision, fallback_ids, priority, is_default, enabled, online_nodes, cooling_nodes, created_at, updated_at]
+      required: [harness_instance_id, allowed_node_ids]
       properties:
-        id: { type: string }
-        name: { type: string }
-        node_id: { type: string }
         harness_instance_id: { type: string }
         model: { type: string }
         reasoning_effort: { type: string }
+        allowed_node_ids:
+          type: array
+          items: { type: string }
+    CapabilityProfileDTO:
+      type: object
+      required: [id, name, allowed_node_ids, harness_instance_id, candidates, tags, when_to_use, cost_tier, speed_tier, supports_vision, fallback_ids, priority, is_default, enabled, online_nodes, cooling_nodes, created_at, updated_at]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        allowed_node_ids:
+          type: array
+          items: { type: string }
+        harness_instance_id: { type: string }
+        model: { type: string }
+        reasoning_effort: { type: string }
+        candidates:
+          type: array
+          items:
+            $ref: "#/components/schemas/CapabilityCandidateDTO"
+        follow_capability_id: { type: string }
+        tier: { type: string }
         tags:
           type: array
           items: { type: string }
@@ -4945,14 +4970,22 @@ components:
         updated_at: { type: string, format: date-time }
     CreateCapabilityProfileRequest:
       type: object
-      required: [id, harness_instance_id]
+      required: [id]
       properties:
         id: { type: string }
         name: { type: string }
-        node_id: { type: string }
+        allowed_node_ids:
+          type: array
+          items: { type: string }
         harness_instance_id: { type: string }
         model: { type: string }
         reasoning_effort: { type: string }
+        candidates:
+          type: array
+          items:
+            $ref: "#/components/schemas/CapabilityCandidateDTO"
+        follow_capability_id: { type: string }
+        tier: { type: string }
         tags:
           type: array
           items: { type: string }
@@ -4970,10 +5003,18 @@ components:
       type: object
       properties:
         name: { type: string }
-        node_id: { type: string }
+        allowed_node_ids:
+          type: array
+          items: { type: string }
         harness_instance_id: { type: string }
         model: { type: string }
         reasoning_effort: { type: string }
+        candidates:
+          type: array
+          items:
+            $ref: "#/components/schemas/CapabilityCandidateDTO"
+        follow_capability_id: { type: string }
+        tier: { type: string }
         tags:
           type: array
           items: { type: string }
@@ -5047,14 +5088,22 @@ components:
             $ref: "#/components/schemas/LocalModelStatsDTO"
     StarterCapabilityRecommendationDTO:
       type: object
-      required: [id, name, harness_instance_id, tags, when_to_use, cost_tier, speed_tier, supports_vision, fallback_ids, priority, is_default, reason]
+      required: [id, name, allowed_node_ids, harness_instance_id, candidates, tags, when_to_use, cost_tier, speed_tier, supports_vision, fallback_ids, priority, is_default, reason]
       properties:
         id: { type: string }
         name: { type: string }
-        node_id: { type: string }
+        allowed_node_ids:
+          type: array
+          items: { type: string }
         harness_instance_id: { type: string }
         model: { type: string }
         reasoning_effort: { type: string }
+        candidates:
+          type: array
+          items:
+            $ref: "#/components/schemas/CapabilityCandidateDTO"
+        follow_capability_id: { type: string }
+        tier: { type: string }
         tags:
           type: array
           items: { type: string }
@@ -5068,6 +5117,7 @@ components:
         priority: { type: integer }
         is_default: { type: boolean }
         reason: { type: string }
+        playbook: { type: string }
     SimulateScheduleRequest:
       type: object
       properties:

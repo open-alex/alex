@@ -700,7 +700,7 @@ export function DeviceMap({
                     <span>配对远端节点</span>
                   </span>
                   <span className="text-[12px] leading-relaxed text-ink-2">
-                    将 Linux devbox 或其他 Mac 接入到当前 Hub，通过出站 WSS 协同执行任务。
+                    将远程 Linux 主机或其他 Mac 接入到当前 Hub，通过出站 WSS 协同执行任务。
                   </span>
                 </button>
               )}

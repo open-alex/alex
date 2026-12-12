@@ -277,7 +277,7 @@ export function OwnerProfilePanel({
               type="text"
               value={location}
               onChange={(e) => setLocation(e.target.value)}
-              placeholder="例如：中国 · 杭州"
+              placeholder="例如：上海 / Tokyo / San Francisco"
               className="w-full rounded-[8px] border border-line bg-inset/60 px-3 py-1.5 text-[13px] text-ink outline-none focus:border-accent"
             />
           </label>

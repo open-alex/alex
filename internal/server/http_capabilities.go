@@ -36,6 +36,39 @@ func (s *Server) handleListCapabilities(w http.ResponseWriter, r *http.Request, 
 	writeJSON(w, http.StatusOK, out)
 }
 
+func toDomainCandidates(raw *[]openapi.CapabilityCandidateDTO) []domain.CapabilityCandidate {
+	if raw == nil {
+		return nil
+	}
+	out := make([]domain.CapabilityCandidate, 0, len(*raw))
+	for _, c := range *raw {
+		out = append(out, domain.CapabilityCandidate{
+			HarnessInstanceID: c.HarnessInstanceId,
+			Model:             optStr(c.Model),
+			ReasoningEffort:   optStr(c.ReasoningEffort),
+			AllowedNodeIDs:    slices.Clone(c.AllowedNodeIds),
+		})
+	}
+	return out
+}
+
+func toCandidateDTOs(raw []domain.CapabilityCandidate) []openapi.CapabilityCandidateDTO {
+	out := make([]openapi.CapabilityCandidateDTO, 0, len(raw))
+	for _, c := range raw {
+		nodes := slices.Clone(c.AllowedNodeIDs)
+		if nodes == nil {
+			nodes = []string{}
+		}
+		out = append(out, openapi.CapabilityCandidateDTO{
+			HarnessInstanceId: c.HarnessInstanceID,
+			Model:             strPtrNonEmpty(c.Model),
+			ReasoningEffort:   strPtrNonEmpty(c.ReasoningEffort),
+			AllowedNodeIds:    nodes,
+		})
+	}
+	return out
+}
+
 func (s *Server) handleCreateCapability(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
 	var req openapi.CreateCapabilityProfileRequest
 	if err := readJSON(w, r, &req); err != nil {
@@ -43,18 +76,23 @@ func (s *Server) handleCreateCapability(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	in := engine.CreateCapabilityInput{
-		ID:                req.Id,
-		Name:              optStr(req.Name),
-		NodeID:            optStr(req.NodeId),
-		HarnessInstanceID: req.HarnessInstanceId,
-		Model:             optStr(req.Model),
-		ReasoningEffort:   optStr(req.ReasoningEffort),
-		WhenToUse:         optStr(req.WhenToUse),
-		CostTier:          optStr(req.CostTier),
-		SpeedTier:         optStr(req.SpeedTier),
-		SupportsVision:    req.SupportsVision != nil && *req.SupportsVision,
-		IsDefault:         req.IsDefault != nil && *req.IsDefault,
-		Enabled:           req.Enabled,
+		ID:                 req.Id,
+		Name:               optStr(req.Name),
+		HarnessInstanceID:  optStr(req.HarnessInstanceId),
+		Model:              optStr(req.Model),
+		ReasoningEffort:    optStr(req.ReasoningEffort),
+		Candidates:         toDomainCandidates(req.Candidates),
+		FollowCapabilityID: optStr(req.FollowCapabilityId),
+		Tier:               optStr(req.Tier),
+		WhenToUse:          optStr(req.WhenToUse),
+		CostTier:           optStr(req.CostTier),
+		SpeedTier:          optStr(req.SpeedTier),
+		SupportsVision:     req.SupportsVision != nil && *req.SupportsVision,
+		IsDefault:          req.IsDefault != nil && *req.IsDefault,
+		Enabled:            req.Enabled,
+	}
+	if req.AllowedNodeIds != nil {
+		in.AllowedNodeIDs = *req.AllowedNodeIds
 	}
 	if req.Tags != nil {
 		in.Tags = *req.Tags
@@ -79,21 +117,29 @@ func (s *Server) handleUpdateCapability(w http.ResponseWriter, r *http.Request, 
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	var candsPtr *[]domain.CapabilityCandidate
+	if req.Candidates != nil {
+		c := toDomainCandidates(req.Candidates)
+		candsPtr = &c
+	}
 	updated, err := s.engine.UpdateCapabilityProfile(r.Context(), scope, r.PathValue("id"), engine.UpdateCapabilityInput{
-		Name:              req.Name,
-		NodeID:            req.NodeId,
-		HarnessInstanceID: req.HarnessInstanceId,
-		Model:             req.Model,
-		ReasoningEffort:   req.ReasoningEffort,
-		Tags:              req.Tags,
-		WhenToUse:         req.WhenToUse,
-		CostTier:          req.CostTier,
-		SpeedTier:         req.SpeedTier,
-		SupportsVision:    req.SupportsVision,
-		FallbackIDs:       req.FallbackIds,
-		Priority:          req.Priority,
-		IsDefault:         req.IsDefault,
-		Enabled:           req.Enabled,
+		Name:               req.Name,
+		AllowedNodeIDs:     req.AllowedNodeIds,
+		HarnessInstanceID:  req.HarnessInstanceId,
+		Model:              req.Model,
+		ReasoningEffort:    req.ReasoningEffort,
+		Candidates:         candsPtr,
+		FollowCapabilityID: req.FollowCapabilityId,
+		Tier:               req.Tier,
+		Tags:               req.Tags,
+		WhenToUse:          req.WhenToUse,
+		CostTier:           req.CostTier,
+		SpeedTier:          req.SpeedTier,
+		SupportsVision:     req.SupportsVision,
+		FallbackIDs:        req.FallbackIds,
+		Priority:           req.Priority,
+		IsDefault:          req.IsDefault,
+		Enabled:            req.Enabled,
 	})
 	if err != nil {
 		writeJSONError(w, statusForDomainErr(err), err.Error())
@@ -187,7 +233,8 @@ func (s *Server) handleGetModelCatalog(w http.ResponseWriter, r *http.Request, s
 }
 
 func (s *Server) handleListCapabilityRecommendations(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
-	recs, err := s.engine.SuggestStarterCapabilities(r.Context(), scope)
+	templateID := strings.TrimSpace(r.URL.Query().Get("template"))
+	recs, err := s.engine.SuggestStarterCapabilities(r.Context(), scope, templateID)
 	if err != nil {
 		writeJSONError(w, statusForDomainErr(err), err.Error())
 		return
@@ -202,22 +249,30 @@ func (s *Server) handleListCapabilityRecommendations(w http.ResponseWriter, r *h
 		if fbs == nil {
 			fbs = []string{}
 		}
+		allowedNodes := slices.Clone(rec.AllowedNodeIDs)
+		if allowedNodes == nil {
+			allowedNodes = []string{}
+		}
 		out = append(out, openapi.StarterCapabilityRecommendationDTO{
-			Id:                rec.ID,
-			Name:              rec.Name,
-			NodeId:            strPtrNonEmpty(rec.NodeID),
-			HarnessInstanceId: rec.HarnessInstanceID,
-			Model:             strPtrNonEmpty(rec.Model),
-			ReasoningEffort:   strPtrNonEmpty(rec.ReasoningEffort),
-			Tags:              tags,
-			WhenToUse:         rec.WhenToUse,
-			CostTier:          rec.CostTier,
-			SpeedTier:         rec.SpeedTier,
-			SupportsVision:    rec.SupportsVision,
-			FallbackIds:       fbs,
-			Priority:          rec.Priority,
-			IsDefault:         rec.IsDefault,
-			Reason:            rec.Reason,
+			Id:                 rec.ID,
+			Name:               rec.Name,
+			AllowedNodeIds:     allowedNodes,
+			HarnessInstanceId:  rec.HarnessInstanceID,
+			Model:              strPtrNonEmpty(rec.Model),
+			ReasoningEffort:    strPtrNonEmpty(rec.ReasoningEffort),
+			Candidates:         toCandidateDTOs(rec.Candidates),
+			FollowCapabilityId: strPtrNonEmpty(rec.FollowCapabilityID),
+			Tier:               strPtrNonEmpty(rec.Tier),
+			Tags:               tags,
+			WhenToUse:          rec.WhenToUse,
+			CostTier:           rec.CostTier,
+			SpeedTier:          rec.SpeedTier,
+			SupportsVision:     rec.SupportsVision,
+			FallbackIds:        fbs,
+			Priority:           rec.Priority,
+			IsDefault:          rec.IsDefault,
+			Reason:             rec.Reason,
+			Playbook:           strPtrNonEmpty(rec.Playbook),
 		})
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -325,26 +380,33 @@ func toCapabilityProfileDTO(v engine.CapabilityProfileView) openapi.CapabilityPr
 	if cooling == nil {
 		cooling = []string{}
 	}
+	allowedNodes := slices.Clone(v.AllowedNodeIDs)
+	if allowedNodes == nil {
+		allowedNodes = []string{}
+	}
 	return openapi.CapabilityProfileDTO{
-		Id:                v.ID,
-		Name:              v.Name,
-		NodeId:            strPtrNonEmpty(v.NodeID),
-		HarnessInstanceId: v.HarnessInstanceID,
-		Model:             strPtrNonEmpty(v.Model),
-		ReasoningEffort:   strPtrNonEmpty(v.ReasoningEffort),
-		Tags:              tags,
-		WhenToUse:         v.WhenToUse,
-		CostTier:          v.CostTier,
-		SpeedTier:         v.SpeedTier,
-		SupportsVision:    v.SupportsVision,
-		FallbackIds:       fallbacks,
-		Priority:          v.Priority,
-		IsDefault:         v.IsDefault,
-		Enabled:           v.Enabled,
-		OnlineNodes:       online,
-		CoolingNodes:      cooling,
-		CreatedAt:         v.CreatedAt,
-		UpdatedAt:         v.UpdatedAt,
+		Id:                 v.ID,
+		Name:               v.Name,
+		AllowedNodeIds:     allowedNodes,
+		HarnessInstanceId:  v.HarnessInstanceID,
+		Model:              strPtrNonEmpty(v.Model),
+		ReasoningEffort:    strPtrNonEmpty(v.ReasoningEffort),
+		Candidates:         toCandidateDTOs(v.EffectiveCandidates()),
+		FollowCapabilityId: strPtrNonEmpty(v.FollowCapabilityID),
+		Tier:               strPtrNonEmpty(v.Tier),
+		Tags:               tags,
+		WhenToUse:          v.WhenToUse,
+		CostTier:           v.CostTier,
+		SpeedTier:          v.SpeedTier,
+		SupportsVision:     v.SupportsVision,
+		FallbackIds:        fallbacks,
+		Priority:           v.Priority,
+		IsDefault:          v.IsDefault,
+		Enabled:            v.Enabled,
+		OnlineNodes:        online,
+		CoolingNodes:       cooling,
+		CreatedAt:          v.CreatedAt,
+		UpdatedAt:          v.UpdatedAt,
 	}
 }
 

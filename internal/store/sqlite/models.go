@@ -677,24 +677,27 @@ type eventAdmissionRuleRow struct {
 func (eventAdmissionRuleRow) TableName() string { return "event_admission_rules" }
 
 type capabilityProfileRow struct {
-	ID                string `gorm:"column:id;primaryKey"`
-	TenantID          string `gorm:"column:tenant_id;primaryKey"`
-	Name              string `gorm:"column:name"`
-	NodeID            string `gorm:"column:node_id"`
-	HarnessInstanceID string `gorm:"column:harness_instance_id"`
-	Model             string `gorm:"column:model"`
-	ReasoningEffort   string `gorm:"column:reasoning_effort"`
-	TagsJSON          string `gorm:"column:tags_json"`
-	WhenToUse         string `gorm:"column:when_to_use"`
-	CostTier          string `gorm:"column:cost_tier"`
-	SpeedTier         string `gorm:"column:speed_tier"`
-	SupportsVision    bool   `gorm:"column:supports_vision"`
-	FallbackIDsJSON   string `gorm:"column:fallback_ids_json"`
-	Priority          int    `gorm:"column:priority"`
-	IsDefault         bool   `gorm:"column:is_default"`
-	Enabled           bool   `gorm:"column:enabled"`
-	CreatedAt         int64  `gorm:"column:created_at"`
-	UpdatedAt         int64  `gorm:"column:updated_at"`
+	ID                 string `gorm:"column:id;primaryKey"`
+	TenantID           string `gorm:"column:tenant_id;primaryKey"`
+	Name               string `gorm:"column:name"`
+	AllowedNodeIDsJSON string `gorm:"column:allowed_node_ids_json"`
+	HarnessInstanceID  string `gorm:"column:harness_instance_id"`
+	Model              string `gorm:"column:model"`
+	ReasoningEffort    string `gorm:"column:reasoning_effort"`
+	CandidatesJSON     string `gorm:"column:candidates_json"`
+	FollowCapabilityID string `gorm:"column:follow_capability_id"`
+	Tier               string `gorm:"column:tier"`
+	TagsJSON           string `gorm:"column:tags_json"`
+	WhenToUse          string `gorm:"column:when_to_use"`
+	CostTier           string `gorm:"column:cost_tier"`
+	SpeedTier          string `gorm:"column:speed_tier"`
+	SupportsVision     bool   `gorm:"column:supports_vision"`
+	FallbackIDsJSON    string `gorm:"column:fallback_ids_json"`
+	Priority           int    `gorm:"column:priority"`
+	IsDefault          bool   `gorm:"column:is_default"`
+	Enabled            bool   `gorm:"column:enabled"`
+	CreatedAt          int64  `gorm:"column:created_at"`
+	UpdatedAt          int64  `gorm:"column:updated_at"`
 }
 
 func (capabilityProfileRow) TableName() string { return "capability_profiles" }

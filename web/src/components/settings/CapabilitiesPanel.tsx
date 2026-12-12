@@ -1,23 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  Check,
   ChevronDown,
   ChevronRight,
   Play,
   Plus,
   RefreshCw,
-  Save,
   Sparkles,
-  Trash2,
   X,
 } from "lucide-react";
 import {
   api,
+  type CapabilityCandidateDTO,
   type CapabilityProfileDTO,
-  type HarnessDescriptorDTO,
-  type LocalModelStatsDTO,
   type ModelCatalogResponse,
-  type ModelIntelDTO,
   type NodeDTO,
   type SimulateScheduleResponse,
   type SpaceDTO,
@@ -27,6 +22,20 @@ import { resolveDefaultSpaceId } from "../../lib/spaces";
 import { Button } from "../beautifui/Button";
 import { SelectPopover, type SelectOption } from "../beautifui/SelectPopover";
 import { ToggleSwitch } from "../beautifui/ToggleSwitch";
+import {
+  computeRoleCoverage,
+  discoverHarnesses,
+  discoverHarnessModels,
+  effortLabel,
+  effectiveCandidatesOfRole,
+  harnessLabel,
+  isOnlineNode,
+  slugifyRoleId,
+  TEMPLATE_OPTIONS,
+  type CapabilityTierId,
+  type DispatchTemplateId,
+} from "./capabilityModelUtils";
+import { RoleEditorSheet, type RoleDraft } from "./RoleEditorSheet";
 
 interface CapabilitiesPanelProps {
   spaces?: SpaceDTO[];
@@ -39,218 +48,6 @@ interface CapabilitiesPanelProps {
   onNotify: (tone: "success" | "error" | "info", message: string) => void;
 }
 
-const CUSTOM_SENTINEL = "__custom__";
-
-interface RoleDef {
-  id: string;
-  label: string;
-  short: string;
-  desc: string;
-  tags: string[];
-}
-
-const ROLE_DEFS: RoleDef[] = [
-  {
-    id: "architect",
-    label: "架构规划（SOTA）",
-    short: "架构规划",
-    desc: "顶级前沿模型：出全局架构规划、关键拍板与顶层拆解",
-    tags: ["architect", "sota", "planning"],
-  },
-  {
-    id: "coding",
-    label: "日常编码与细化设计",
-    short: "编码·细化",
-    desc: "主力模型：按架构框架填充细节设计、主力开发与复杂排错",
-    tags: ["coding", "design", "refactor", "debug"],
-  },
-  {
-    id: "docs",
-    label: "世界知识与文档",
-    short: "知识·文档",
-    desc: "资料调研、方案撰写、文档润色、多模态读图与日常问答",
-    tags: ["docs", "general", "knowledge", "multimodal"],
-  },
-  {
-    id: "review",
-    label: "评审与验收",
-    short: "评审·验收",
-    desc: "独立 Code Review、边界测试补齐与命令行质量把关",
-    tags: ["review", "testing", "verification", "cli"],
-  },
-  {
-    id: "worker",
-    label: "低成本实现 Worker",
-    short: "低成本实现",
-    desc: "按已定细化设计专注写代码、批量实现与后台代码画像（省主力额度）",
-    tags: ["worker", "implement", "profiling", "fast"],
-  },
-];
-
-const HARNESS_LABELS: Record<string, string> = {
-  "claude-code": "Claude Code",
-  codex: "Codex",
-  agy: "Antigravity (AGY)",
-  acp: "ACP",
-  mock: "Mock",
-};
-
-function harnessLabel(id: string): string {
-  return HARNESS_LABELS[id] || id;
-}
-
-function effortLabel(effort: string): string {
-  switch (effort) {
-    case "low":
-      return "轻思考";
-    case "medium":
-      return "中思考";
-    case "high":
-      return "深思考";
-    case "xhigh":
-      return "极深思考";
-    case "max":
-      return "极限思考";
-    default:
-      return "";
-  }
-}
-
-function formatContextLimit(limit?: number): string {
-  if (!limit || limit <= 0) return "";
-  if (limit >= 1_000_000) return `${Math.round(limit / 100_000) / 10}M`;
-  if (limit >= 1_000) return `${Math.round(limit / 1_000)}K`;
-  return String(limit);
-}
-
-function formatPricePerM(input?: number, output?: number): string {
-  if (!input && !output) return "";
-  const fmt = (n: number) => (n >= 10 ? n.toFixed(0) : n >= 1 ? n.toFixed(1) : n.toFixed(2));
-  return `$${fmt(input ?? 0)}/$${fmt(output ?? 0)}`;
-}
-
-function formatLocalStatLine(stat?: LocalModelStatsDTO): string {
-  if (!stat || stat.runs_30d <= 0) return "";
-  const pct = Math.round(stat.success_rate * 100);
-  const dur = stat.avg_duration_sec > 0 ? ` · 均耗时 ${Math.round(stat.avg_duration_sec)}s` : "";
-  return `本机近 30 天 ${stat.runs_30d} 次${dur} · 成功率 ${pct}%`;
-}
-
-function inferRolesFromTags(tags: string[]): string[] {
-  const lower = new Set(tags.map((t) => t.toLowerCase()));
-  const matched: string[] = [];
-  for (const role of ROLE_DEFS) {
-    if (role.tags.some((t) => lower.has(t))) {
-      matched.push(role.id);
-    }
-  }
-  return matched.length > 0 ? matched : ["docs"];
-}
-
-function tagsFromRoles(roles: string[], extraTags: string[] = []): string[] {
-  const out: string[] = [];
-  const seen = new Set<string>();
-  const add = (t: string) => {
-    const clean = t.trim().toLowerCase();
-    if (!clean || seen.has(clean)) return;
-    seen.add(clean);
-    out.push(clean);
-  };
-  for (const rid of roles) {
-    const def = ROLE_DEFS.find((r) => r.id === rid);
-    if (def) {
-      for (const t of def.tags) add(t);
-    }
-  }
-  for (const t of extraTags) add(t);
-  return out;
-}
-
-function generateSlug(name: string, harness: string, nodeId: string): string {
-  const raw = `${nodeId || "pool"}-${harness}-${name}`
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 44);
-  if (raw && /^[a-z0-9]/.test(raw)) {
-    return `${raw}-${Date.now().toString(36).slice(-4)}`;
-  }
-  return `rule-${Date.now().toString(36)}`;
-}
-
-interface NodeCheckResult {
-  node: NodeDTO;
-  ok: boolean;
-  tone: "ok" | "warn" | "off" | "bad";
-  reason: string;
-}
-
-/** Mirrors backend fail-closed ScheduleJoint compatibility check for a rule against one Node. */
-function checkNodeSupport(
-  node: NodeDTO,
-  nodeScopeId: string,
-  harnessId: string,
-  model: string,
-): NodeCheckResult {
-  const pinned = nodeScopeId.trim();
-  const cleanHarness = harnessId.trim();
-  const cleanModel = model.trim();
-  if (pinned && node.id !== pinned) {
-    return { node, ok: false, tone: "off", reason: "非指定机器" };
-  }
-  if (!cleanHarness) {
-    return { node, ok: false, tone: "bad", reason: "未选工具" };
-  }
-  const descs = node.harness_descriptors ?? [];
-  const desc = descs.find((d) => d.id === cleanHarness);
-  const instances = node.harness_instances ?? [];
-  const hasHarness =
-    desc !== undefined ||
-    instances.includes(cleanHarness) ||
-    (instances.length === 0 && descs.length === 0);
-  if (!hasHarness) {
-    return { node, ok: false, tone: "bad", reason: `未安装 ${harnessLabel(cleanHarness)}` };
-  }
-  if (cleanModel) {
-    const models = desc?.available_models ?? [];
-    if (models.length === 0) {
-      return { node, ok: false, tone: "warn", reason: "未探测到模型列表" };
-    }
-    if (!models.includes(cleanModel)) {
-      return { node, ok: false, tone: "bad", reason: `该机器不含 ${cleanModel}` };
-    }
-  }
-  if (node.state !== "online") {
-    return { node, ok: false, tone: "off", reason: "机器离线" };
-  }
-  const hh = (node.harness_health ?? []).find((h) => h.harness_instance_id === cleanHarness);
-  if (hh && (hh.state === "rate_limited" || hh.state === "quota_exhausted")) {
-    return {
-      node,
-      ok: false,
-      tone: "warn",
-      reason: hh.state === "quota_exhausted" ? "额度冷却中" : "限流冷却中",
-    };
-  }
-  return { node, ok: true, tone: "ok", reason: "就绪" };
-}
-
-function getNodeDescriptor(node: NodeDTO, harnessId: string): HarnessDescriptorDTO | undefined {
-  return (node.harness_descriptors ?? []).find((d) => d.id === harnessId);
-}
-
-function lookupCatalogIntel(
-  catalog: ModelCatalogResponse | null,
-  model: string,
-): ModelIntelDTO | null {
-  const clean = model.trim();
-  if (!clean || !catalog?.models) return null;
-  if (catalog.models[clean]) return catalog.models[clean];
-  const base = clean.replace(/-(low|medium|high|xhigh|max)$/i, "");
-  if (catalog.models[base]) return catalog.models[base];
-  return null;
-}
-
 export function CapabilitiesPanel({
   spaces = [],
   defaultSpaceId = "",
@@ -261,1121 +58,915 @@ export function CapabilitiesPanel({
   onSpaceUpdated,
   onNotify,
 }: CapabilitiesPanelProps) {
-  const initialSpaceId = defaultSpaceId || resolveDefaultSpaceId(spaces);
-  const [selectedSpaceId, setSelectedSpaceId] = useState(initialSpaceId);
-  const activeSpace = useMemo(
-    () => spaces.find((s) => s.id === (selectedSpaceId || initialSpaceId)) ?? spaces[0] ?? null,
-    [spaces, selectedSpaceId, initialSpaceId],
-  );
+  const [catalog, setCatalog] = useState<ModelCatalogResponse | null>(null);
+  const [catalogBusy, setCatalogBusy] = useState(false);
+
+  // Active workspace default node
+  const activeSpace = useMemo(() => {
+    const id = resolveDefaultSpaceId(spaces, defaultSpaceId);
+    return spaces.find((s) => s.id === id) || spaces[0] || null;
+  }, [spaces, defaultSpaceId]);
   const [savingDefaultNode, setSavingDefaultNode] = useState(false);
 
-  // Page view & machine strip state
-  const [viewMode, setViewMode] = useState<"role" | "machine">("role");
-  const [machinesExpanded, setMachinesExpanded] = useState(false);
-  const [catalog, setCatalog] = useState<ModelCatalogResponse | null>(null);
-  const [refreshingAll, setRefreshingAll] = useState(false);
+  // User-defined multi-step collaboration playbook (stored in brain/me/profile.md)
+  const [playbook, setPlaybook] = useState("");
+  const [editingPlaybook, setEditingPlaybook] = useState(false);
+  const [playbookDraft, setPlaybookDraft] = useState("");
+  const [savingPlaybook, setSavingPlaybook] = useState(false);
 
-  // 3-step modal state
-  const [modalOpen, setModalOpen] = useState(false);
-  const [creating, setCreating] = useState(false);
-  const [capId, setCapId] = useState("");
-  const [name, setName] = useState("");
-  const [scopeMode, setScopeMode] = useState<"pinned" | "portable">("pinned");
-  const [nodeId, setNodeId] = useState("");
-  const [harnessId, setHarnessId] = useState("claude-code");
-  const [model, setModel] = useState("");
-  const [customModelMode, setCustomModelMode] = useState(false);
-  const [effort, setEffort] = useState("");
-  const [selectedRoles, setSelectedRoles] = useState<string[]>(["coding"]);
-  const [extraTags, setExtraTags] = useState<string[]>([]);
-  const [whenToUse, setWhenToUse] = useState("");
-  const [fallbacks, setFallbacks] = useState<string[]>([]);
-  const [costTier, setCostTier] = useState("medium");
-  const [speedTier, setSpeedTier] = useState("medium");
-  const [supportsVision, setSupportsVision] = useState(false);
-  const [priority, setPriority] = useState("100");
-  const [isDefault, setIsDefault] = useState(false);
-  const [enabled, setEnabled] = useState(true);
-  const [autoFillToast, setAutoFillToast] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [deleting, setDeleting] = useState(false);
+  // Side Sheet state (Create or Edit ANY role)
+  const [sheetState, setSheetState] = useState<{ isNew: boolean; draft: RoleDraft } | null>(null);
+  const [savingRole, setSavingRole] = useState(false);
 
-  // 1-click starter recommendations modal
-  const [starterOpen, setStarterOpen] = useState(false);
-  const [starterLoading, setStarterLoading] = useState(false);
-  const [starterRecs, setStarterRecs] = useState<StarterCapabilityRecommendationDTO[]>([]);
-  const [starterPicked, setStarterPicked] = useState<Set<string>>(new Set());
-  const [starterApplying, setStarterApplying] = useState(false);
+  // Scenario template preview modal
+  const [templatePreview, setTemplatePreview] = useState<{
+    templateId: DispatchTemplateId;
+    label: string;
+    roles: StarterCapabilityRecommendationDTO[];
+    playbook: string;
+    applyPlaybook: boolean;
+  } | null>(null);
+  const [templateLoading, setTemplateLoading] = useState(false);
+  const [applyingTemplate, setApplyingTemplate] = useState(false);
 
-  // Collapsible dry-run simulator
-  const [simOpen, setSimOpen] = useState(false);
+  // Collapsed secondary drawers
+  const [inventoryOpen, setInventoryOpen] = useState(false);
+  const [dryRunOpen, setDryRunOpen] = useState(false);
+  const [simRoleId, setSimRoleId] = useState("");
+  const [simNodeId, setSimNodeId] = useState("");
   const [simPrompt, setSimPrompt] = useState("");
-  const [simRole, setSimRole] = useState("coding");
-  const [simPreferredNode, setSimPreferredNode] = useState("");
-  const [simVision, setSimVision] = useState(false);
-  const [simRunning, setSimRunning] = useState(false);
+  const [simBusy, setSimBusy] = useState(false);
   const [simResult, setSimResult] = useState<SimulateScheduleResponse | null>(null);
 
-  const loadCatalog = useCallback(async (force = false) => {
+  const onlineNodes = useMemo(() => nodes.filter(isOnlineNode), [nodes]);
+
+  const sortedRoles = useMemo(() => {
+    return [...capabilities].sort((a, b) => {
+      if (a.enabled !== b.enabled) return a.enabled ? -1 : 1;
+      if (a.priority !== b.priority) return a.priority - b.priority;
+      if (a.is_default !== b.is_default) return a.is_default ? -1 : 1;
+      return a.name.localeCompare(b.name);
+    });
+  }, [capabilities]);
+
+  const loadCatalog = useCallback(async (refresh = false) => {
+    setCatalogBusy(true);
     try {
-      const snap = await api.getModelCatalog({ refresh: force });
+      const snap = await api.getModelCatalog({ refresh });
       setCatalog(snap);
     } catch {
-      // Graceful offline fallback: UI works seamlessly without external catalog.
+      // Non-fatal: models.dev catalog degrades gracefully offline
+    } finally {
+      setCatalogBusy(false);
+    }
+  }, []);
+
+  const loadPlaybook = useCallback(async () => {
+    try {
+      const res = await api.getOwnerSettings();
+      setPlaybook(res.profile.dispatch_playbook || "");
+    } catch {
+      // Ignore if owner profile not initialized yet
     }
   }, []);
 
   useEffect(() => {
     void loadCatalog(false);
-  }, [loadCatalog]);
+    void loadPlaybook();
+  }, [loadCatalog, loadPlaybook]);
 
-  const sortedNodes = useMemo(
-    () =>
-      [...nodes].sort((a, b) => {
-        const ao = a.state === "online" ? 0 : 1;
-        const bo = b.state === "online" ? 0 : 1;
-        if (ao !== bo) return ao - bo;
-        return a.id.localeCompare(b.id);
-      }),
-    [nodes],
-  );
+  useEffect(() => {
+    if (!simRoleId && sortedRoles[0]) setSimRoleId(sortedRoles[0].id);
+    if (!simNodeId && onlineNodes[0]) setSimNodeId(onlineNodes[0].id);
+  }, [sortedRoles, onlineNodes, simRoleId, simNodeId]);
 
-  const nodeNameMap = useMemo(() => {
-    const m = new Map<string, string>();
-    for (const n of nodes) m.set(n.id, n.name?.trim() || n.id);
-    return m;
-  }, [nodes]);
+  // Gap detection across enabled roles
+  const gapRoles = useMemo(() => {
+    if (onlineNodes.length === 0) return [];
+    return sortedRoles
+      .filter((r) => r.enabled)
+      .map((r) => ({
+        role: r,
+        coverage: computeRoleCoverage(effectiveCandidatesOfRole(r, sortedRoles), nodes),
+      }))
+      .filter((item) => item.coverage.missing.length > 0);
+  }, [sortedRoles, nodes, onlineNodes.length]);
 
-  const capNameMap = useMemo(() => {
-    const m = new Map<string, string>();
-    for (const c of capabilities) m.set(c.id, c.name || c.id);
-    return m;
-  }, [capabilities]);
-
-  const onlineNodes = useMemo(
-    () => sortedNodes.filter((n) => n.state === "online"),
-    [sortedNodes],
-  );
-
-  const degradedClaudeOrCodex = useMemo(() => {
-    let count = 0;
-    for (const n of onlineNodes) {
-      for (const d of n.harness_descriptors ?? []) {
-        if (d.kind !== "mock" && d.models_probed === false && (d.available_models?.length ?? 0) === 0) {
-          count++;
-        }
-      }
-    }
-    return count;
-  }, [onlineNodes]);
-
-  // Scoped nodes inside the 3-step modal
-  const modalScopedNodes = useMemo(() => {
-    if (scopeMode === "pinned") {
-      const found = sortedNodes.find((n) => n.id === nodeId) ?? sortedNodes[0];
-      return found ? [found] : [];
-    }
-    return sortedNodes;
-  }, [scopeMode, nodeId, sortedNodes]);
-
-  // Harnesses strictly installed on modalScopedNodes
-  const modalHarnesses = useMemo(() => {
-    const map = new Map<
-      string,
-      {
-        id: string;
-        onlineCount: number;
-        totalCount: number;
-        sampleDesc?: HarnessDescriptorDTO;
-        healthWarn?: string;
-      }
-    >();
-    for (const n of modalScopedNodes) {
-      const descs = n.harness_descriptors ?? [];
-      const ids =
-        descs.length > 0
-          ? descs.map((d) => d.id)
-          : (n.harness_instances ?? []);
-      for (const hid of ids) {
-        if (hid === "mock") continue;
-        const cur = map.get(hid) ?? {
-          id: hid,
-          onlineCount: 0,
-          totalCount: 0,
-          sampleDesc: descs.find((d) => d.id === hid),
-        };
-        cur.totalCount += 1;
-        if (n.state === "online") cur.onlineCount += 1;
-        if (!cur.sampleDesc) cur.sampleDesc = descs.find((d) => d.id === hid);
-        const hh = (n.harness_health ?? []).find((h) => h.harness_instance_id === hid);
-        if (hh && (hh.state === "rate_limited" || hh.state === "quota_exhausted")) {
-          cur.healthWarn = hh.state === "quota_exhausted" ? "额度冷却中" : "限流中";
-        }
-        map.set(hid, cur);
-      }
-    }
-    return Array.from(map.values()).sort((a, b) => a.id.localeCompare(b.id));
-  }, [modalScopedNodes]);
-
-  // Real probed models strictly for modalScopedNodes x harnessId
-  const modalModelInventory = useMemo(() => {
-    const byModel = new Map<string, NodeDTO[]>();
-    let defaultModel = "";
-    const sources = new Set<string>();
-    const effortsSet = new Set<string>();
-    let anyProbed = false;
-
-    for (const n of modalScopedNodes) {
-      const desc = getNodeDescriptor(n, harnessId);
-      if (!desc) continue;
-      if (desc.default_model && !defaultModel) defaultModel = desc.default_model;
-      if (desc.probe_source) sources.add(desc.probe_source);
-      for (const ef of desc.supported_efforts ?? []) {
-        if (ef) effortsSet.add(ef);
-      }
-      const models = desc.available_models ?? [];
-      if (models.length > 0) {
-        anyProbed = true;
-        for (const m of models) {
-          const clean = m.trim();
-          if (!clean) continue;
-          const list = byModel.get(clean) ?? [];
-          if (!list.some((x) => x.id === n.id)) list.push(n);
-          byModel.set(clean, list);
-        }
-      }
-    }
-
-    return {
-      byModel,
-      defaultModel,
-      sources: Array.from(sources),
-      efforts: Array.from(effortsSet),
-      anyProbed,
-    };
-  }, [modalScopedNodes, harnessId]);
-
-  const effectiveModalModel = useMemo(
-    () => model.trim() || (scopeMode === "pinned" ? modalModelInventory.defaultModel : ""),
-    [model, scopeMode, modalModelInventory.defaultModel],
-  );
-
-  const modalIntel = useMemo(
-    () => lookupCatalogIntel(catalog, effectiveModalModel),
-    [catalog, effectiveModalModel],
-  );
-
-  const modalLocalStat = useMemo(() => {
-    if (!catalog?.local_stats || !effectiveModalModel) return undefined;
-    if (scopeMode === "pinned" && nodeId) {
-      return catalog.local_stats[`${nodeId}|${harnessId}|${effectiveModalModel}`];
-    }
-    for (const n of modalScopedNodes) {
-      const hit = catalog.local_stats[`${n.id}|${harnessId}|${effectiveModalModel}`];
-      if (hit) return hit;
-    }
-    return undefined;
-  }, [catalog, effectiveModalModel, scopeMode, nodeId, harnessId, modalScopedNodes]);
-
-  const modalChecks = useMemo(() => {
-    const scoped = scopeMode === "pinned" ? modalScopedNodes : sortedNodes;
-    return scoped.map((n) =>
-      checkNodeSupport(n, scopeMode === "pinned" ? nodeId : "", harnessId, model),
-    );
-  }, [scopeMode, modalScopedNodes, sortedNodes, nodeId, harnessId, model]);
-
-  const modalEligibleCount = useMemo(
-    () => modalChecks.filter((c) => c.ok).length,
-    [modalChecks],
-  );
-
-  // Handlers
-  const handleRefreshAll = async () => {
-    setRefreshingAll(true);
-    try {
-      await Promise.all([onRefresh(), loadCatalog(true)]);
-      onNotify("info", "已刷新节点实测状态与模型目录");
-    } finally {
-      setRefreshingAll(false);
-    }
-  };
-
-  const openCreate = useCallback(
-    (preselectNodeId?: string) => {
-      const initialNode =
-        preselectNodeId ||
-        onlineNodes[0]?.id ||
-        sortedNodes[0]?.id ||
-        "";
-      const nodeObj = sortedNodes.find((n) => n.id === initialNode);
-      const firstHarness =
-        (nodeObj?.harness_descriptors ?? []).find((d) => d.id !== "mock")?.id ||
-        (nodeObj?.harness_instances ?? []).find((id) => id !== "mock") ||
-        "claude-code";
-      setCreating(true);
-      setCapId("");
-      setName("");
-      setScopeMode(initialNode ? "pinned" : "portable");
-      setNodeId(initialNode);
-      setHarnessId(firstHarness);
-      setModel("");
-      setCustomModelMode(false);
-      setEffort("");
-      setSelectedRoles(["coding"]);
-      setExtraTags([]);
-      setWhenToUse("");
-      setFallbacks([]);
-      setCostTier("medium");
-      setSpeedTier("medium");
-      setSupportsVision(false);
-      setPriority("100");
-      setIsDefault(false);
-      setEnabled(true);
-      setAutoFillToast("");
-      setModalOpen(true);
-    },
-    [onlineNodes, sortedNodes],
-  );
-
-  const openEdit = useCallback(
-    (cap: CapabilityProfileDTO) => {
-      const pinnedId = (cap.node_id || "").trim();
-      const roles = inferRolesFromTags(cap.tags ?? []);
-      const roleTagSet = new Set(tagsFromRoles(roles));
-      const extras = (cap.tags ?? []).filter((t) => !roleTagSet.has(t.toLowerCase()));
-      setCreating(false);
-      setCapId(cap.id);
-      setName(cap.name);
-      setScopeMode(pinnedId ? "pinned" : "portable");
-      setNodeId(pinnedId || onlineNodes[0]?.id || sortedNodes[0]?.id || "");
-      setHarnessId(cap.harness_instance_id);
-      setModel(cap.model || "");
-      setCustomModelMode(false);
-      setEffort(cap.reasoning_effort || "");
-      setSelectedRoles(roles);
-      setExtraTags(extras);
-      setWhenToUse(cap.when_to_use || "");
-      setFallbacks(cap.fallback_ids ?? []);
-      setCostTier(cap.cost_tier || "medium");
-      setSpeedTier(cap.speed_tier || "medium");
-      setSupportsVision(cap.supports_vision);
-      setPriority(String(cap.priority || 100));
-      setIsDefault(cap.is_default);
-      setEnabled(cap.enabled);
-      setAutoFillToast("");
-      setModalOpen(true);
-    },
-    [onlineNodes, sortedNodes],
-  );
-
-  const handleAutoFillRecommendation = async () => {
-    const targetModel = effectiveModalModel;
-    if (!targetModel) {
-      onNotify("info", "请先选择一个具体模型，再使用自动推荐");
-      return;
-    }
-    let intel = modalIntel;
-    if (!intel) {
-      try {
-        const snap = await api.getModelCatalog({ model: targetModel });
-        setCatalog((prev) => ({
-          ...(prev ?? snap),
-          ...snap,
-          models: { ...(prev?.models ?? {}), ...snap.models },
-          local_stats: { ...(prev?.local_stats ?? {}), ...snap.local_stats },
-        }));
-        intel = lookupCatalogIntel(snap, targetModel);
-      } catch {
-        // ignore
-      }
-    }
-    if (!intel) {
-      onNotify("info", "未获取到该模型的目录信息，请手动填写适用场景");
-      return;
-    }
-    const roles =
-      intel.recommended_roles && intel.recommended_roles.length > 0
-        ? intel.recommended_roles.filter((r) => ROLE_DEFS.some((d) => d.id === r))
-        : ["docs"];
-    setSelectedRoles(roles.length > 0 ? roles : ["docs"]);
-    setCostTier(intel.recommended_cost_tier || "medium");
-    setSpeedTier(intel.recommended_speed_tier || "medium");
-    setSupportsVision(Boolean(intel.supports_vision));
-    if (intel.recommended_effort) setEffort(intel.recommended_effort);
-    setWhenToUse(intel.recommended_when_to_use || intel.description || "");
-    if (!name.trim()) {
-      const roleShort = ROLE_DEFS.find((r) => r.id === (roles[0] || "general"))?.short || "执行";
-      const shortModel = targetModel.includes("/")
-        ? targetModel.slice(targetModel.lastIndexOf("/") + 1)
-        : targetModel;
-      const prefix =
-        scopeMode === "pinned" && nodeId ? `${nodeNameMap.get(nodeId) || nodeId} ` : "";
-      setName(`${prefix}${roleShort} · ${shortModel}`);
-    }
-    setAutoFillToast(
-      intel.found_in_catalog ? "已按 models.dev 规格自动填充" : "未收录于公开目录，已按本地特征给出保守建议",
-    );
-  };
-
-  const handleSave = async () => {
-    const cleanHarness = harnessId.trim();
-    if (!cleanHarness) {
-      onNotify("error", "请选择命令行工具");
-      return;
-    }
-    const cleanName = name.trim() || `${harnessLabel(cleanHarness)} 规则`;
-    const resolvedNodeId = scopeMode === "pinned" ? nodeId.trim() : "";
-    const cleanId = creating
-      ? capId.trim().toLowerCase() || generateSlug(cleanName, cleanHarness, resolvedNodeId)
-      : capId.trim();
-    const tags = tagsFromRoles(selectedRoles, extraTags);
-    const parsedPriority = Number.parseInt(priority, 10) || 100;
-
-    setSaving(true);
-    try {
-      if (creating) {
-        await api.createCapability({
-          id: cleanId,
-          name: cleanName,
-          node_id: resolvedNodeId || undefined,
-          harness_instance_id: cleanHarness,
-          model: model.trim() || undefined,
-          reasoning_effort: effort.trim() || undefined,
-          tags,
-          when_to_use: whenToUse.trim(),
-          cost_tier: costTier,
-          speed_tier: speedTier,
-          supports_vision: supportsVision,
-          fallback_ids: fallbacks,
-          priority: parsedPriority,
-          is_default: isDefault,
-          enabled,
-        });
-        onNotify("success", `已保存规则「${cleanName}」`);
-      } else {
-        await api.updateCapability(cleanId, {
-          name: cleanName,
-          node_id: resolvedNodeId,
-          harness_instance_id: cleanHarness,
-          model: model.trim(),
-          reasoning_effort: effort.trim(),
-          tags,
-          when_to_use: whenToUse.trim(),
-          cost_tier: costTier,
-          speed_tier: speedTier,
-          supports_vision: supportsVision,
-          fallback_ids: fallbacks,
-          priority: parsedPriority,
-          is_default: isDefault,
-          enabled,
-        });
-        onNotify("success", `已更新规则「${cleanName}」`);
-      }
-      setModalOpen(false);
-      await onRefresh();
-    } catch (err) {
-      onNotify("error", err instanceof Error ? err.message : "保存派工规则失败");
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleDelete = async () => {
-    if (creating || !capId) return;
-    setDeleting(true);
-    try {
-      await api.deleteCapability(capId);
-      setModalOpen(false);
-      await onRefresh();
-      onNotify("info", `已删除规则「${name || capId}」`);
-    } catch (err) {
-      onNotify("error", err instanceof Error ? err.message : "删除规则失败");
-    } finally {
-      setDeleting(false);
-    }
-  };
-
-  // 1-click starter recommendations
-  const handleOpenStarter = async () => {
-    setStarterOpen(true);
-    setStarterLoading(true);
-    try {
-      const list = await api.listCapabilityRecommendations();
-      setStarterRecs(list);
-      setStarterPicked(new Set(list.map((r) => r.id)));
-    } catch (err) {
-      onNotify("error", err instanceof Error ? err.message : "生成推荐分工失败");
-      setStarterOpen(false);
-    } finally {
-      setStarterLoading(false);
-    }
-  };
-
-  const handleApplyStarter = async () => {
-    const chosen = starterRecs.filter((r) => starterPicked.has(r.id));
-    if (chosen.length === 0) return;
-    setStarterApplying(true);
-    try {
-      const existingIds = new Set(capabilities.map((c) => c.id));
-      for (const rec of chosen) {
-        if (existingIds.has(rec.id)) {
-          await api.updateCapability(rec.id, {
-            name: rec.name,
-            node_id: rec.node_id ?? "",
-            harness_instance_id: rec.harness_instance_id,
-            model: rec.model ?? "",
-            reasoning_effort: rec.reasoning_effort ?? "",
-            tags: rec.tags,
-            when_to_use: rec.when_to_use,
-            cost_tier: rec.cost_tier,
-            speed_tier: rec.speed_tier,
-            supports_vision: rec.supports_vision,
-            fallback_ids: rec.fallback_ids,
-            priority: rec.priority,
-            is_default: rec.is_default,
-            enabled: true,
-          });
-        } else {
-          await api.createCapability({
-            id: rec.id,
-            name: rec.name,
-            node_id: rec.node_id || undefined,
-            harness_instance_id: rec.harness_instance_id,
-            model: rec.model || undefined,
-            reasoning_effort: rec.reasoning_effort || undefined,
-            tags: rec.tags,
-            when_to_use: rec.when_to_use,
-            cost_tier: rec.cost_tier,
-            speed_tier: rec.speed_tier,
-            supports_vision: rec.supports_vision,
-            fallback_ids: rec.fallback_ids,
-            priority: rec.priority,
-            is_default: rec.is_default,
-            enabled: true,
-          });
-        }
-      }
-      setStarterOpen(false);
-      await onRefresh();
-      onNotify("success", `已导入 ${chosen.length} 条推荐派工规则`);
-    } catch (err) {
-      onNotify("error", err instanceof Error ? err.message : "应用推荐分工失败");
-    } finally {
-      setStarterApplying(false);
-    }
-  };
-
-  const handleUpdateDefaultNode = async (nextNodeId: string) => {
+  const handleDefaultNodeChange = async (nextNodeId: string) => {
     if (!activeSpace) return;
     setSavingDefaultNode(true);
     try {
-      const updated = await api.updateSpace(activeSpace.id, { default_node_id: nextNodeId });
+      const updated = await api.updateSpace(activeSpace.id, {
+        default_node_id: nextNodeId === "__none__" ? "" : nextNodeId,
+      });
       onSpaceUpdated?.(updated);
       onNotify(
         "success",
-        nextNodeId
-          ? `已设置优先机器：${nodeNameMap.get(nextNodeId) || nextNodeId}`
-          : "已改为自动综合评分选择机器",
+        nextNodeId === "__none__" ? "已清除默认首选机器" : `默认首选机器已设为 ${nextNodeId}`,
       );
     } catch (err) {
-      onNotify("error", err instanceof Error ? err.message : "更新默认机器失败");
+      onNotify("error", err instanceof Error ? err.message : "保存默认机器失败");
     } finally {
       setSavingDefaultNode(false);
     }
   };
 
-  const handleRunSimulate = async () => {
-    setSimRunning(true);
+  const handleSavePlaybook = async () => {
+    setSavingPlaybook(true);
     try {
-      const roleDef = ROLE_DEFS.find((r) => r.id === simRole);
+      const trimmed = playbookDraft.trim();
+      await api.updateOwnerSettings({ dispatch_playbook: trimmed });
+      setPlaybook(trimmed);
+      setEditingPlaybook(false);
+      onNotify("success", "已保存多步骤协作约定");
+    } catch (err) {
+      onNotify("error", err instanceof Error ? err.message : "保存协作约定失败");
+    } finally {
+      setSavingPlaybook(false);
+    }
+  };
+
+  const openEditSheet = (role: CapabilityProfileDTO) => {
+    const cands =
+      role.candidates && role.candidates.length > 0
+        ? role.candidates.map((c) => ({
+            harness_instance_id: c.harness_instance_id,
+            model: c.model || "",
+            reasoning_effort: c.reasoning_effort || "",
+            allowed_node_ids: [...(c.allowed_node_ids || [])],
+          }))
+        : role.harness_instance_id
+          ? [
+              {
+                harness_instance_id: role.harness_instance_id,
+                model: role.model || "",
+                reasoning_effort: role.reasoning_effort || "",
+                allowed_node_ids: [...(role.allowed_node_ids || [])],
+              },
+            ]
+          : [];
+    setSheetState({
+      isNew: false,
+      draft: {
+        id: role.id,
+        name: role.name,
+        when_to_use: role.when_to_use || "",
+        tier: role.tier || "workhorse",
+        is_default: role.is_default,
+        enabled: role.enabled,
+        follow_capability_id: role.follow_capability_id || "",
+        candidates: cands,
+        supports_vision: role.supports_vision,
+        cost_tier: role.cost_tier || "medium",
+        speed_tier: role.speed_tier || "medium",
+        tags: [...(role.tags || [])],
+        priority: role.priority || 100,
+      },
+    });
+  };
+
+  const openNewRoleSheet = () => {
+    const harnesses = discoverHarnesses(nodes);
+    const defaultH = harnesses[0]?.id || "claude-code";
+    const models = discoverHarnessModels(nodes, defaultH, catalog);
+    const nextPriority =
+      sortedRoles.reduce((mx, r) => Math.max(mx, r.priority || 0), 0) + 10;
+    setSheetState({
+      isNew: true,
+      draft: {
+        id: "",
+        name: "",
+        when_to_use: "",
+        tier: "workhorse",
+        is_default: sortedRoles.length === 0,
+        enabled: true,
+        follow_capability_id: "",
+        candidates: [
+          {
+            harness_instance_id: defaultH,
+            model: models[0]?.model || "",
+            reasoning_effort: "high",
+            allowed_node_ids: [],
+          },
+        ],
+        supports_vision: true,
+        cost_tier: "medium",
+        speed_tier: "fast",
+        tags: [],
+        priority: nextPriority,
+      },
+    });
+  };
+
+  const handlePrefillByTier = async (tier: CapabilityTierId): Promise<CapabilityCandidateDTO[]> => {
+    try {
+      const recs = await api.listCapabilityRecommendations("engineering");
+      const hit = recs.find((r) => r.tier === tier && r.candidates && r.candidates.length > 0);
+      if (hit && hit.candidates.length > 0) {
+        return hit.candidates.map((c) => ({
+          harness_instance_id: c.harness_instance_id,
+          model: c.model || "",
+          reasoning_effort: c.reasoning_effort || "",
+          allowed_node_ids: [...(c.allowed_node_ids || [])],
+        }));
+      }
+      onNotify("info", "当前在线机器未探测到该档位的可用模型，可手动选择");
+      return [];
+    } catch (err) {
+      onNotify("error", err instanceof Error ? err.message : "获取模型推荐失败");
+      return [];
+    }
+  };
+
+  const handleSaveRole = async (draft: RoleDraft) => {
+    setSavingRole(true);
+    try {
+      const cleanCands = draft.follow_capability_id
+        ? []
+        : draft.candidates.map((c) => ({
+            harness_instance_id: c.harness_instance_id,
+            model: c.model?.trim() || undefined,
+            reasoning_effort: c.reasoning_effort?.trim() || undefined,
+            allowed_node_ids: c.allowed_node_ids || [],
+          }));
+      const primary = cleanCands[0];
+      if (sheetState?.isNew) {
+        const existingIds = new Set(capabilities.map((c) => c.id));
+        const newId = slugifyRoleId(draft.name, existingIds);
+        await api.createCapability({
+          id: newId,
+          name: draft.name.trim(),
+          harness_instance_id: primary?.harness_instance_id,
+          model: primary?.model,
+          reasoning_effort: primary?.reasoning_effort,
+          allowed_node_ids: primary?.allowed_node_ids || [],
+          candidates: cleanCands,
+          follow_capability_id: draft.follow_capability_id || undefined,
+          tier: draft.tier || undefined,
+          when_to_use: draft.when_to_use.trim(),
+          cost_tier: draft.cost_tier || "medium",
+          speed_tier: draft.speed_tier || "medium",
+          supports_vision: draft.supports_vision,
+          tags: draft.tags,
+          priority: draft.priority,
+          is_default: draft.is_default,
+          enabled: draft.enabled,
+        });
+        onNotify("success", `已新建分工「${draft.name.trim()}」`);
+      } else {
+        await api.updateCapability(draft.id, {
+          name: draft.name.trim(),
+          harness_instance_id: primary?.harness_instance_id ?? "",
+          model: primary?.model ?? "",
+          reasoning_effort: primary?.reasoning_effort ?? "",
+          allowed_node_ids: primary?.allowed_node_ids || [],
+          candidates: cleanCands,
+          follow_capability_id: draft.follow_capability_id || "",
+          tier: draft.tier || "",
+          when_to_use: draft.when_to_use.trim(),
+          cost_tier: draft.cost_tier || "medium",
+          speed_tier: draft.speed_tier || "medium",
+          supports_vision: draft.supports_vision,
+          tags: draft.tags,
+          priority: draft.priority,
+          is_default: draft.is_default,
+          enabled: draft.enabled,
+        });
+        onNotify("success", `已保存分工「${draft.name.trim()}」`);
+      }
+      setSheetState(null);
+      await onRefresh();
+    } catch (err) {
+      onNotify("error", err instanceof Error ? err.message : "保存分工失败");
+    } finally {
+      setSavingRole(false);
+    }
+  };
+
+  const handleDeleteRole = async (id: string, name: string) => {
+    setSavingRole(true);
+    try {
+      await api.deleteCapability(id);
+      setSheetState(null);
+      onNotify("success", `已删除分工「${name}」`);
+      await onRefresh();
+    } catch (err) {
+      onNotify("error", err instanceof Error ? err.message : "删除分工失败");
+    } finally {
+      setSavingRole(false);
+    }
+  };
+
+  const handleSelectTemplate = async (templateId: DispatchTemplateId) => {
+    const meta = TEMPLATE_OPTIONS.find((t) => t.id === templateId);
+    setTemplateLoading(true);
+    try {
+      const roles = await api.listCapabilityRecommendations(templateId);
+      const pb = roles.find((r) => r.playbook)?.playbook || "";
+      setTemplatePreview({
+        templateId,
+        label: meta?.label || templateId,
+        roles,
+        playbook: pb,
+        applyPlaybook: Boolean(pb),
+      });
+    } catch (err) {
+      onNotify("error", err instanceof Error ? err.message : "加载模板失败");
+    } finally {
+      setTemplateLoading(false);
+    }
+  };
+
+  const handleApplyTemplate = async (mode: "replace" | "merge") => {
+    if (!templatePreview) return;
+    setApplyingTemplate(true);
+    try {
+      const targetRoles = templatePreview.roles;
+      const existingById = new Map(capabilities.map((c) => [c.id, c]));
+
+      if (mode === "replace") {
+        // Delete existing roles not in template first (non-defaults first so default swap stays smooth)
+        const targetIds = new Set(targetRoles.map((r) => r.id));
+        const toDelete = capabilities
+          .filter((c) => !targetIds.has(c.id))
+          .sort((a, b) => Number(a.is_default) - Number(b.is_default));
+        for (const old of toDelete) {
+          await api.deleteCapability(old.id);
+        }
+      }
+
+      // Create/update independent roles first, then roles that follow another role
+      const ordered = [
+        ...targetRoles.filter((r) => !r.follow_capability_id),
+        ...targetRoles.filter((r) => Boolean(r.follow_capability_id)),
+      ];
+      for (const r of ordered) {
+        const body = {
+          name: r.name,
+          harness_instance_id: r.harness_instance_id,
+          model: r.model || "",
+          reasoning_effort: r.reasoning_effort || "",
+          allowed_node_ids: r.allowed_node_ids || [],
+          candidates: r.candidates || [],
+          follow_capability_id: r.follow_capability_id || "",
+          tier: r.tier || "",
+          tags: r.tags || [],
+          when_to_use: r.when_to_use || "",
+          cost_tier: r.cost_tier || "medium",
+          speed_tier: r.speed_tier || "medium",
+          supports_vision: r.supports_vision,
+          fallback_ids: r.fallback_ids || [],
+          priority: r.priority,
+          is_default: r.is_default,
+          enabled: true,
+        };
+        if (existingById.has(r.id)) {
+          await api.updateCapability(r.id, body);
+        } else {
+          await api.createCapability({ id: r.id, ...body });
+        }
+      }
+
+      if (templatePreview.applyPlaybook) {
+        await api.updateOwnerSettings({ dispatch_playbook: templatePreview.playbook });
+        setPlaybook(templatePreview.playbook);
+      }
+
+      setTemplatePreview(null);
+      await onRefresh();
+      onNotify("success", `已套用「${templatePreview.label}」，你可继续自由增删改`);
+    } catch (err) {
+      onNotify("error", err instanceof Error ? err.message : "套用模板失败");
+    } finally {
+      setApplyingTemplate(false);
+    }
+  };
+
+  const handleRunDryRun = async () => {
+    if (!simRoleId) return;
+    setSimBusy(true);
+    try {
       const res = await api.simulateSchedule({
-        space_id: activeSpace?.id || undefined,
+        space_id: activeSpace?.id,
+        capability_id: simRoleId,
+        explicit_node_id: simNodeId && simNodeId !== "__auto__" ? simNodeId : undefined,
         prompt: simPrompt.trim() || undefined,
-        prefer_tags: roleDef ? roleDef.tags.slice(0, 2) : undefined,
-        preferred_node_id: simPreferredNode || undefined,
-        needs_vision: simVision,
       });
       setSimResult(res);
     } catch (err) {
-      onNotify("error", err instanceof Error ? err.message : "派工测试失败");
+      onNotify("error", err instanceof Error ? err.message : "派工模拟失败");
     } finally {
-      setSimRunning(false);
+      setSimBusy(false);
     }
   };
 
-  // Custom SelectPopover option builders
-  const machineOptions = useMemo<SelectOption[]>(
-    () =>
-      sortedNodes.map((n) => {
-        const harnesses = (n.harness_descriptors ?? [])
-          .filter((d) => d.id !== "mock")
-          .map((d) => harnessLabel(d.id));
-        return {
-          value: n.id,
-          dot: n.state === "online" ? "ok" : "off",
-          label: n.name?.trim() || n.id,
-          subtitle:
-            harnesses.length > 0
-              ? `${n.state === "online" ? "在线" : "离线"} · 已装 ${harnesses.join("、")}`
-              : n.state === "online"
-                ? "在线"
-                : "离线",
-        };
-      }),
-    [sortedNodes],
-  );
-
-  const harnessOptions = useMemo<SelectOption[]>(
-    () =>
-      modalHarnesses.map((entry) => ({
-        value: entry.id,
-        dot: entry.healthWarn ? "warn" : entry.onlineCount > 0 ? "ok" : "off",
-        label: harnessLabel(entry.id),
-        right: entry.healthWarn ? (
-          <span className="rounded-full bg-orange-tint px-2 py-0.5 text-[10.5px] font-medium text-orange">
-            {entry.healthWarn}
-          </span>
-        ) : scopeMode === "portable" ? (
-          <span className="rounded-full bg-inset px-2 py-0.5 font-mono text-[10.5px] text-ink-3">
-            {entry.onlineCount}/{entry.totalCount} 在线
-          </span>
-        ) : undefined,
-        subtitle:
-          scopeMode === "pinned"
-            ? entry.sampleDesc?.default_model
-              ? `默认 ${entry.sampleDesc.default_model}${entry.sampleDesc.probe_source ? ` · ${entry.sampleDesc.probe_source}` : ""}`
-              : entry.sampleDesc?.probe_source || "已安装"
-            : `在 ${entry.onlineCount} 台在线机器上可用`,
-      })),
-    [modalHarnesses, scopeMode],
-  );
-
-  const modelOptions = useMemo<SelectOption[]>(() => {
-    const def = modalModelInventory.defaultModel;
-    const opts: SelectOption[] = [
-      {
-        value: "",
-        label:
-          scopeMode === "pinned" && def ? `跟随机器默认（${def}）` : "跟随机器默认",
-        subtitle: def ? `当前机器默认运行 ${def}` : "交由目标机器上的工具自行决定",
-      },
-    ];
-    for (const [m, nlist] of modalModelInventory.byModel.entries()) {
-      const intel = lookupCatalogIntel(catalog, m);
-      const stat =
-        scopeMode === "pinned" && nodeId
-          ? catalog?.local_stats?.[`${nodeId}|${harnessId}|${m}`]
-          : nlist
-              .map((n) => catalog?.local_stats?.[`${n.id}|${harnessId}|${m}`])
-              .find(Boolean);
-      const ctxBadge = formatContextLimit(intel?.context_limit);
-      const onlineMatches = nlist.filter((n) => n.state === "online").length;
-      const subParts = [
-        intel?.found_in_catalog ? intel.description || intel.recommended_when_to_use : "节点自有/内部模型",
-        formatLocalStatLine(stat),
-        scopeMode === "portable" ? `支持机器：${nlist.map((n) => n.name || n.id).join("、")}` : "",
-      ].filter(Boolean);
-
-      opts.push({
-        value: m,
-        mono: true,
-        label: m,
-        keywords: `${intel?.display_name ?? ""} ${(intel?.recommended_tags ?? []).join(" ")}`,
-        right: (
-          <span className="flex items-center gap-1">
-            {ctxBadge && (
-              <span className="rounded-full bg-inset px-1.5 py-0.5 font-mono text-[10px] text-ink-2">
-                {ctxBadge}
-              </span>
-            )}
-            {intel?.supports_vision && (
-              <span className="rounded-full bg-green-tint px-1.5 py-0.5 text-[10px] font-medium text-green">
-                读图
-              </span>
-            )}
-            {scopeMode === "portable" && (
-              <span className="rounded-full bg-accent-tint px-1.5 py-0.5 font-mono text-[10px] text-accent">
-                {onlineMatches} 台在线
-              </span>
-            )}
-          </span>
-        ),
-        subtitle: subParts.join(" · "),
-      });
-    }
-    opts.push({
-      value: CUSTOM_SENTINEL,
-      label: "手动填写其他模型名…",
-      subtitle: "用于节点未自动列出的自定义网关模型",
-    });
-    return opts;
-  }, [modalModelInventory, scopeMode, catalog, nodeId, harnessId]);
-
-  const fallbackOptions = useMemo<SelectOption[]>(
-    () =>
-      capabilities
-        .filter((c) => c.id !== capId && !fallbacks.includes(c.id))
-        .map((c) => ({
-          value: c.id,
-          label: c.name || c.id,
-          subtitle: `${
-            c.node_id ? `仅 ${nodeNameMap.get(c.node_id) || c.node_id}` : "任意支持该模型的机器"
-          } · ${harnessLabel(c.harness_instance_id)} · ${c.model || "跟随默认"}`,
-        })),
-    [capabilities, capId, fallbacks, nodeNameMap],
-  );
-
-  const defaultNodeOptions = useMemo<SelectOption[]>(
+  const defaultNodeOptions: SelectOption[] = useMemo(
     () => [
-      { value: "", label: "自动综合评分（不偏向单机）", subtitle: "按仓库绑定、负载与规则优先级决定" },
-      ...sortedNodes.map((n) => ({
+      {
+        value: "__none__",
+        label: "不指定（按调度器自动择优）",
+        subtitle: "依据仓库绑定与实时负载自动选择机器",
+      },
+      ...nodes.map((n) => ({
         value: n.id,
+        label: `${n.name || n.id} (${n.id})`,
+        subtitle: `${n.state === "online" ? "在线" : n.state} · ${(n.harness_descriptors || []).length || (n.harness_instances || []).length} 个 Harness`,
         dot: (n.state === "online" ? "ok" : "off") as "ok" | "off",
-        label: n.name?.trim() || n.id,
-        triggerLabel: `${n.name?.trim() || n.id} (${n.state === "online" ? "在线" : "离线"})`,
       })),
     ],
-    [sortedNodes],
+    [nodes],
   );
 
-  const renderRuleCard = (cap: CapabilityProfileDTO) => {
-    const pinnedNodeId = (cap.node_id || "").trim();
-    const scopedNodes = pinnedNodeId
-      ? sortedNodes.filter((n) => n.id === pinnedNodeId)
-      : sortedNodes;
-    const checks = scopedNodes.map((n) =>
-      checkNodeSupport(n, pinnedNodeId, cap.harness_instance_id, cap.model || ""),
-    );
-    const okCount = checks.filter((c) => c.ok).length;
-    const warnCount = checks.filter((c) => c.tone === "warn").length;
-    const pinnedLabel = pinnedNodeId ? nodeNameMap.get(pinnedNodeId) || pinnedNodeId : "";
+  const templateSelectOptions: SelectOption[] = TEMPLATE_OPTIONS.map((t) => ({
+    value: t.id,
+    label: t.label,
+    subtitle: t.desc,
+  }));
 
-    let statusBadge = (
-      <span className="shrink-0 rounded-full bg-green-tint px-2 py-0.5 text-[11px] font-medium text-green">
-        就绪
-      </span>
-    );
-    if (!cap.enabled) {
-      statusBadge = (
-        <span className="shrink-0 rounded-full bg-inset px-2 py-0.5 text-[11px] text-ink-3">
-          已停用
-        </span>
-      );
-    } else if (okCount === 0) {
-      statusBadge = (
-        <span className="shrink-0 rounded-full bg-red-tint px-2 py-0.5 text-[11px] font-medium text-red">
-          {(cap.fallback_ids?.length ?? 0) > 0 ? "暂不可用 · 自动接替" : "暂不可用"}
-        </span>
-      );
-    } else if (cap.is_default) {
-      statusBadge = (
-        <span className="shrink-0 rounded-full bg-accent-tint px-2 py-0.5 text-[11px] font-medium text-accent">
-          默认
-        </span>
-      );
-    } else if (warnCount > 0) {
-      statusBadge = (
-        <span className="shrink-0 rounded-full bg-orange-tint px-2 py-0.5 text-[11px] font-medium text-orange">
-          部分机器受限
-        </span>
-      );
-    }
+  const simRoleOptions: SelectOption[] = sortedRoles.map((r) => ({
+    value: r.id,
+    label: r.name,
+    subtitle: r.when_to_use || r.id,
+  }));
 
-    const efLabel = effortLabel(cap.reasoning_effort || "");
-    const fbNames = (cap.fallback_ids ?? []).map((fid) => capNameMap.get(fid) || fid);
-
-    return (
-      <button
-        key={cap.id}
-        type="button"
-        onClick={() => openEdit(cap)}
-        className={`flex w-full flex-col gap-2.5 rounded-[12px] border border-line bg-surface p-4 text-left shadow-hairline transition-colors hover:border-line-strong hover:bg-hover/35 ${
-          !cap.enabled || okCount === 0 ? "opacity-75" : ""
-        }`}
-      >
-        {/* Line 1: Human title + single status badge */}
-        <div className="flex items-center justify-between gap-2">
-          <span className="truncate text-[14px] font-semibold text-ink">{cap.name}</span>
-          {statusBadge}
-        </div>
-
-        {/* Line 2: Where + Which tool & model */}
-        <div className="flex flex-wrap items-center gap-1.5 text-[12px] text-ink-2">
-          {pinnedNodeId ? (
-            <span className="inline-flex items-center rounded-[6px] bg-accent-tint px-2 py-0.5 text-[11.5px] font-medium text-accent">
-              仅 {pinnedLabel}
-            </span>
-          ) : (
-            <span className="inline-flex items-center rounded-[6px] bg-inset px-2 py-0.5 text-[11.5px] text-ink-2">
-              {okCount}/{scopedNodes.length} 台可用
-            </span>
-          )}
-          <span>{harnessLabel(cap.harness_instance_id)}</span>
-          <span className="opacity-40">·</span>
-          <span className="font-mono text-[11.5px] text-ink">
-            {cap.model || "跟随机器默认"}
-          </span>
-          {efLabel && <span className="text-[11.5px] text-ink-3">· {efLabel}</span>}
-        </div>
-
-        {/* Line 3: Concise plain description + Chinese fallback names */}
-        <div className="space-y-1.5">
-          {cap.when_to_use && (
-            <p className="line-clamp-2 text-[12px] leading-relaxed text-ink-3">
-              {cap.when_to_use}
-            </p>
-          )}
-          <div className="flex items-center justify-between gap-2 border-t border-line pt-2 text-[11.5px] text-ink-3">
-            <span className="truncate">
-              {fbNames.length > 0 ? `不可用时接替：${fbNames.join(" → ")}` : "未设置接替规则"}
-            </span>
-            {cap.supports_vision && <span className="shrink-0">支持看图</span>}
-          </div>
-        </div>
-      </button>
-    );
-  };
+  const simNodeOptions: SelectOption[] = [
+    { value: "__auto__", label: "自动选择最佳机器", subtitle: "由调度器按默认机器与负载决定" },
+    ...onlineNodes.map((n) => ({
+      value: n.id,
+      label: `${n.name || n.id} (${n.id})`,
+      dot: "ok" as const,
+    })),
+  ];
 
   return (
-    <div className="space-y-5">
-      {/* Header */}
+    <div className="mx-auto max-w-[860px] space-y-6 pb-8">
+      {/* Page Header */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="text-[17px] font-semibold tracking-tight text-ink">模型与派工规则</h2>
-          <p className="mt-1 max-w-[600px] text-[12.5px] leading-relaxed text-ink-3">
-            告诉 Alex 不同任务优先派哪台机器、用什么模型，以及额度用完或离线时由谁接替。每台机器的模型按实测独立发现，互不假设相同。
+          <h2 className="text-[18px] font-semibold tracking-[-0.015em] text-ink">模型与派工规则</h2>
+          <p className="mt-1 text-[12.5px] text-ink-3">
+            自由定义任务分工与模型接替顺位；选完模型自动识别兼容机器，无论研发、研究、写作或日常事务均可按需规划。
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <div className="w-[184px]">
+            <SelectPopover
+              value=""
+              placeholder={templateLoading ? "分析实测模型…" : "✦ 套用场景模板…"}
+              options={templateSelectOptions}
+              disabled={templateLoading}
+              align="right"
+              menuClassName="min-w-[310px]"
+              onChange={(v) => void handleSelectTemplate(v as DispatchTemplateId)}
+              ariaLabel="套用场景模板"
+            />
+          </div>
+          <Button variant="primary" size="sm" onClick={openNewRoleSheet}>
+            <Plus className="mr-1 size-3.5" />
+            新建分工
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={loading || catalogBusy}
+            onClick={() => {
+              void onRefresh();
+              void loadCatalog(true);
+            }}
+            title="刷新节点实测模型与 models.dev 目录"
+          >
+            <RefreshCw className={`size-3.5 ${loading || catalogBusy ? "animate-spin" : ""}`} />
+          </Button>
+        </div>
+      </div>
+
+      {/* Coverage Gap Banner */}
+      {gapRoles.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[11px] border border-orange/35 bg-orange/10 px-4 py-3">
+          <div className="min-w-0 flex-1 text-[12.5px] text-ink">
+            <div className="font-medium">
+              {gapRoles.length} 个分工在部分在线机器上无可用模型
+            </div>
+            <div className="mt-0.5 text-[11.5px] text-ink-2">
+              「{gapRoles[0].role.name}」未覆盖{" "}
+              {gapRoles[0].coverage.missing.map((n) => n.id).join("、")}
+              ；点开该分工补充一个接替模型即可覆盖全部机器。
+            </div>
+          </div>
           <Button
             variant="secondary"
             size="sm"
-            onClick={() => void handleOpenStarter()}
-            disabled={onlineNodes.length === 0}
+            onClick={() => openEditSheet(gapRoles[0].role)}
           >
-            <Sparkles className="size-3.5 text-accent" />
-            <span>自动推荐分工</span>
+            去补齐
           </Button>
-          <Button variant="primary" size="sm" onClick={() => openCreate()}>
-            <Plus className="size-3.5" />
-            <span>新增派工规则</span>
-          </Button>
-        </div>
-      </div>
-
-      {/* Honest degraded probing banner (only shown when real online nodes lack probed models) */}
-      {degradedClaudeOrCodex > 0 && (
-        <div className="rounded-[10px] border border-orange/30 bg-orange-tint/45 px-3.5 py-2.5 text-[12px] leading-relaxed text-ink">
-          <strong className="font-semibold text-orange">提示：</strong>
-          有 {degradedClaudeOrCodex} 个在线工具尚未探测到本地模型列表。为防止派错模型，指定了具体模型的规则不会盲目派发给未探测到的机器，可检查该机器 CLI 配置或改为「跟随机器默认」。
         </div>
       )}
 
-      {/* Quiet collapsible online machines inventory + optional space default node */}
-      <div className="overflow-hidden rounded-[11px] border border-line bg-surface shadow-hairline">
-        <button
-          type="button"
-          onClick={() => setMachinesExpanded((v) => !v)}
-          className="flex w-full flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-left transition-colors hover:bg-hover/40"
-        >
-          <span className="flex items-center gap-2 text-[12.5px] text-ink">
-            <span
-              className={`size-2 shrink-0 rounded-full ${
-                onlineNodes.length > 0 ? "bg-green" : "bg-ink-3"
-              }`}
-            />
-            <span className="font-medium">
-              已连接 {onlineNodes.length}/{sortedNodes.length} 台机器
+      {/* Section 1: Default Preferred Node */}
+      {activeSpace && (
+        <section className="space-y-2">
+          <div className="flex items-baseline justify-between px-0.5">
+            <span className="text-[12px] font-semibold text-ink-2">默认首选机器</span>
+            <span className="text-[11.5px] text-ink-3">
+              {onlineNodes.length}/{nodes.length} 台机器在线
             </span>
-            <span className="text-ink-3">· 各机器模型已独立实测</span>
-          </span>
-          <span className="inline-flex items-center gap-1 text-[11.5px] text-ink-3">
-            <span>{machinesExpanded ? "收起各机器模型清单" : "查看每台机器有什么模型"}</span>
-            {machinesExpanded ? (
-              <ChevronDown className="size-3.5" />
-            ) : (
-              <ChevronRight className="size-3.5" />
-            )}
-          </span>
-        </button>
+          </div>
+          <div className="rounded-[13px] border border-line bg-surface px-4 py-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="text-[13.5px] font-medium text-ink">
+                  未指定目录或节点时优先执行
+                </div>
+                <div className="mt-0.5 text-[11.5px] text-ink-3">
+                  若任务已绑定特定仓库或机器，会优先满足目标机器与该机器实测支持的模型。
+                </div>
+              </div>
+              <div className="w-[240px] max-w-full">
+                <SelectPopover
+                  value={activeSpace.default_node_id || "__none__"}
+                  options={defaultNodeOptions}
+                  disabled={savingDefaultNode}
+                  align="right"
+                  onChange={(v) => void handleDefaultNodeChange(v)}
+                  ariaLabel="选择默认首选机器"
+                />
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
 
-        {machinesExpanded && (
-          <div className="space-y-3 border-t border-line bg-page p-3.5">
-            <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
-              {sortedNodes.map((n) => {
-                const descs = (n.harness_descriptors ?? []).filter((d) => d.id !== "mock");
+      {/* Section 2: User-Defined Dispatch Roles (Calm single list — ZERO duplicates!) */}
+      <section className="space-y-2">
+        <div className="flex items-baseline justify-between gap-2 px-0.5">
+          <span className="text-[12px] font-semibold text-ink-2">
+            我的派工分工（{sortedRoles.length} 个 · 建议 3–6 个职责正交）
+          </span>
+          <span className="text-[11.5px] text-ink-3">
+            点击任意行编辑名称、适用场景、模型顺位与机器范围
+          </span>
+        </div>
+
+        <div className="overflow-hidden rounded-[13px] border border-line bg-surface">
+          {sortedRoles.length === 0 ? (
+            <div className="px-5 py-8 text-center">
+              <div className="text-[13.5px] font-medium text-ink">还没有自定义派工分工</div>
+              <p className="mt-1 text-[12px] text-ink-3">
+                可点击右上角「✦ 套用场景模板」按当前机器一键生成，或直接新建你的第一个分工。
+              </p>
+              <div className="mt-4 flex items-center justify-center gap-2">
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => void handleSelectTemplate("general")}
+                >
+                  <Sparkles className="mr-1 size-3.5" />
+                  生成通用助理分工
+                </Button>
+                <Button variant="secondary" size="sm" onClick={openNewRoleSheet}>
+                  + 手动新建分工
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="divide-y divide-line">
+              {sortedRoles.map((role) => {
+                const eff = effectiveCandidatesOfRole(role, sortedRoles);
+                const cov = computeRoleCoverage(eff, nodes);
+                const primary = eff[0];
+                const backups = eff.slice(1);
+                const followTarget = role.follow_capability_id
+                  ? sortedRoles.find((r) => r.id === role.follow_capability_id)
+                  : null;
+
+                let covNode = (
+                  <span className="rounded-full border border-line bg-inset px-2 py-0.5 text-[11px] text-ink-3">
+                    未配模型
+                  </span>
+                );
+                if (eff.length > 0 && cov.total > 0) {
+                  if (cov.missing.length === 0) {
+                    covNode = (
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-green/30 bg-green/10 px-2 py-0.5 text-[11px] font-medium text-green">
+                        <span className="size-1.5 rounded-full bg-green" />
+                        {cov.covered.length}/{cov.total} 台机器
+                      </span>
+                    );
+                  } else if (cov.covered.length > 0) {
+                    covNode = (
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-orange/35 bg-orange/10 px-2 py-0.5 text-[11px] font-medium text-orange">
+                        <span className="size-1.5 rounded-full bg-orange" />
+                        仅覆盖 {cov.covered.length}/{cov.total} 台
+                      </span>
+                    );
+                  } else {
+                    covNode = (
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-red/35 bg-red/10 px-2 py-0.5 text-[11px] font-medium text-red">
+                        <span className="size-1.5 rounded-full bg-red" />
+                        0/{cov.total} 台可用
+                      </span>
+                    );
+                  }
+                }
+
                 return (
-                  <div
-                    key={n.id}
-                    className="space-y-1.5 rounded-[9px] border border-line bg-surface p-3"
+                  <button
+                    key={role.id}
+                    type="button"
+                    onClick={() => openEditSheet(role)}
+                    className={`flex w-full flex-col gap-2 px-4 py-3.5 text-left transition-colors hover:bg-hover sm:flex-row sm:items-center sm:justify-between sm:gap-4 ${
+                      !role.enabled ? "opacity-55" : ""
+                    }`}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="flex items-center gap-2 text-[12.5px] font-semibold text-ink">
-                        <span
-                          className={`size-2 rounded-full ${
-                            n.state === "online" ? "bg-green" : "bg-ink-3/60"
-                          }`}
-                        />
-                        <span>{n.name || n.id}</span>
-                        <span className="font-mono text-[11px] font-normal text-ink-3">
-                          {n.id}
-                        </span>
-                      </span>
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[10.5px] font-medium ${
-                          n.state === "online"
-                            ? "bg-green-tint text-green"
-                            : "bg-inset text-ink-3"
-                        }`}
-                      >
-                        {n.state === "online" ? "在线" : "离线"}
-                      </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[13.5px] font-medium text-ink">{role.name}</span>
+                        {role.is_default && (
+                          <span className="rounded-full border border-accent/35 bg-accent/12 px-2 py-0 text-[10.5px] font-medium text-accent">
+                            默认兜底
+                          </span>
+                        )}
+                        {!role.enabled && (
+                          <span className="rounded-full border border-line bg-inset px-2 py-0 text-[10.5px] text-ink-3">
+                            已停用
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-0.5 truncate text-[12px] text-ink-3">
+                        {role.when_to_use || "未填写适用场景（点击补充）"}
+                      </div>
                     </div>
-                    {descs.length === 0 ? (
-                      <div className="text-[11.5px] text-ink-3">暂无工具上报</div>
-                    ) : (
-                      <div className="space-y-1 text-[11.5px] text-ink-2">
-                        {descs.map((d) => {
-                          const models = d.available_models ?? [];
-                          const preview = models.slice(0, 4).join("、");
-                          return (
-                            <div key={d.id} className="leading-snug">
-                              <span className="font-medium text-ink">{harnessLabel(d.id)}：</span>
-                              {models.length > 0 ? (
-                                <span className="font-mono text-[11px]">
-                                  {preview}
-                                  {models.length > 4 ? ` 等 ${models.length} 个` : ""}
+
+                    <div className="flex shrink-0 items-center justify-between gap-3 sm:max-w-[58%] sm:justify-end">
+                      <div className="min-w-0 sm:text-right">
+                        {followTarget ? (
+                          <>
+                            <div className="flex flex-wrap items-center gap-1.5 sm:justify-end">
+                              <span className="rounded-full border border-accent/30 bg-accent/10 px-2 py-0 text-[10.5px] font-medium text-accent">
+                                跟随「{followTarget.name}」
+                              </span>
+                              {primary && (
+                                <span className="truncate font-mono text-[12px] text-ink-2">
+                                  {primary.model || "节点默认"}
                                 </span>
-                              ) : d.default_model ? (
-                                <span className="font-mono text-[11px]">
-                                  默认 {d.default_model}
-                                </span>
-                              ) : (
-                                <span className="text-orange">未探测到模型列表</span>
                               )}
                             </div>
-                          );
-                        })}
+                            <div className="mt-0.5 text-[11px] text-ink-3">
+                              {primary
+                                ? `${harnessLabel(primary.harness_instance_id)} · ${effortLabel(primary.reasoning_effort)}${backups.length > 0 ? ` · +${backups.length} 接替` : ""}`
+                                : "目标分工暂未配置模型"}
+                            </div>
+                          </>
+                        ) : primary ? (
+                          <>
+                            <div className="flex flex-wrap items-center gap-1.5 text-[12.5px] sm:justify-end">
+                              <span className="text-ink-2">
+                                {harnessLabel(primary.harness_instance_id)}
+                              </span>
+                              <span className="text-ink-3">·</span>
+                              <span className="truncate font-mono text-ink">
+                                {primary.model || "节点默认"}
+                              </span>
+                              {primary.reasoning_effort && (
+                                <span className="rounded-full border border-line bg-inset px-1.5 py-0 text-[10.5px] text-ink-2">
+                                  {effortLabel(primary.reasoning_effort)}
+                                </span>
+                              )}
+                            </div>
+                            <div className="mt-0.5 truncate text-[11px] text-ink-3">
+                              {backups.length > 0
+                                ? `接替：${backups.map((b) => b.model || harnessLabel(b.harness_instance_id)).join(" → ")}`
+                                : "无接替模型"}
+                              {(primary.allowed_node_ids || []).length > 0
+                                ? ` · 主选限定 ${(primary.allowed_node_ids || []).length} 台`
+                                : ""}
+                            </div>
+                          </>
+                        ) : (
+                          <div className="text-[12px] text-ink-3">点击选择模型</div>
+                        )}
                       </div>
-                    )}
-                  </div>
+
+                      <div className="flex shrink-0 items-center gap-2">
+                        {covNode}
+                        <ChevronRight className="size-4 text-ink-3" />
+                      </div>
+                    </div>
+                  </button>
                 );
               })}
             </div>
+          )}
 
-            {activeSpace && (
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
-                <div>
-                  <div className="text-[12px] font-medium text-ink">
-                    空间优先机器（{activeSpace.name}）
-                  </div>
-                  <div className="text-[11px] text-ink-3">
-                    当多台机器同时满足规则且未绑定特定仓库时，优先落在所选机器
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  {spaces.length > 1 && (
-                    <div className="w-[140px]">
-                      <SelectPopover
-                        value={activeSpace.id}
-                        options={spaces.map((sp) => ({ value: sp.id, label: sp.name }))}
-                        onChange={setSelectedSpaceId}
-                        ariaLabel="选择空间"
-                      />
-                    </div>
-                  )}
-                  <div className="w-[230px]">
-                    <SelectPopover
-                      value={activeSpace.default_node_id || ""}
-                      options={defaultNodeOptions}
-                      disabled={savingDefaultNode}
-                      align="right"
-                      onChange={(v) => void handleUpdateDefaultNode(v)}
-                      ariaLabel="选择优先机器"
-                    />
-                  </div>
-                </div>
+          <button
+            type="button"
+            onClick={openNewRoleSheet}
+            className="flex w-full items-center justify-center gap-1.5 border-t border-dashed border-line-strong px-4 py-2.5 text-[12.5px] text-ink-2 transition-colors hover:bg-hover hover:text-accent"
+          >
+            <Plus className="size-3.5" />
+            <span>新建自定义分工</span>
+            <span className="hidden text-[11.5px] text-ink-3 sm:inline">
+              （如：数据分析、内容写作、运维只读巡检…）
+            </span>
+          </button>
+        </div>
+      </section>
+
+      {/* Section 3: Multi-Step Collaboration Playbook */}
+      <section className="space-y-2">
+        <div className="flex items-baseline justify-between px-0.5">
+          <span className="text-[12px] font-semibold text-ink-2">多步骤协作约定（可选）</span>
+          <span className="text-[11.5px] text-ink-3">
+            写入 brain/me/profile.md · 供 Alex 拆解复杂任务时参考分工交接顺序
+          </span>
+        </div>
+        <div className="rounded-[13px] border border-line bg-surface px-4 py-3.5">
+          {editingPlaybook ? (
+            <div className="space-y-2.5">
+              <textarea
+                rows={3}
+                value={playbookDraft}
+                onChange={(e) => setPlaybookDraft(e.target.value)}
+                placeholder="用 1–3 句话描述复杂任务如何在上述分工间交接。留空则由 Alex 仅按各分工的「何时选用」独立派工。"
+                className="w-full resize-y rounded-[8px] border border-line-strong bg-inset px-3 py-2 text-[12.5px] text-ink outline-none focus:border-accent focus:bg-surface"
+              />
+              <div className="flex justify-end gap-2">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={savingPlaybook}
+                  onClick={() => setEditingPlaybook(false)}
+                >
+                  取消
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={savingPlaybook}
+                  onClick={() => void handleSavePlaybook()}
+                >
+                  {savingPlaybook ? "保存中…" : "保存约定"}
+                </Button>
               </div>
+            </div>
+          ) : (
+            <div className="flex items-start justify-between gap-3">
+              <p className="min-w-0 flex-1 whitespace-pre-wrap text-[12.5px] leading-relaxed text-ink-2">
+                {playbook || (
+                  <span className="text-ink-3">
+                    未填写协作约定——Alex 将仅根据上方每个分工的「何时选用」独立派工。
+                  </span>
+                )}
+              </p>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setPlaybookDraft(playbook);
+                  setEditingPlaybook(true);
+                }}
+              >
+                编辑
+              </Button>
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* Section 4 (Collapsed): Connected Nodes Real Probed Model Inventory */}
+      <section className="space-y-2">
+        <button
+          type="button"
+          onClick={() => setInventoryOpen((v) => !v)}
+          className="flex w-full items-center justify-between gap-3 rounded-[11px] border border-line bg-surface px-4 py-3 text-left transition-colors hover:bg-hover"
+        >
+          <span className="flex items-center gap-2 text-[13px] font-medium text-ink">
+            {inventoryOpen ? (
+              <ChevronDown className="size-4 text-ink-3" />
+            ) : (
+              <ChevronRight className="size-4 text-ink-3" />
             )}
+            已连接机器与实测模型清单
+            <span className="rounded-full border border-green/30 bg-green/10 px-2 py-0 text-[11px] text-green">
+              {onlineNodes.length} 台在线
+            </span>
+          </span>
+          <span className="hidden text-[11.5px] text-ink-3 sm:inline">
+            只读 · 各机器真实探测到的 CLI 与模型数量
+          </span>
+        </button>
+
+        {inventoryOpen && (
+          <div className="space-y-3 rounded-[11px] border border-line bg-surface p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-ink-3">
+              <span>
+                公开模型目录：{catalog?.catalog_available ? "models.dev 已同步" : "离线模式（仅按本机实测清单）"}
+              </span>
+              <button
+                type="button"
+                disabled={catalogBusy}
+                onClick={() => void loadCatalog(true)}
+                className="text-accent hover:underline disabled:opacity-50"
+              >
+                {catalogBusy ? "刷新中…" : "重新拉取目录"}
+              </button>
+            </div>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              {nodes.map((n) => (
+                <div
+                  key={n.id}
+                  className="space-y-2 rounded-[10px] border border-line bg-inset/50 p-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="truncate text-[13px] font-medium text-ink">
+                        {n.name || n.id}
+                      </div>
+                      <div className="truncate font-mono text-[11px] text-ink-3">{n.id}</div>
+                    </div>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10.5px] font-medium ${
+                        n.state === "online"
+                          ? "bg-green/12 text-green"
+                          : "bg-inset text-ink-3"
+                      }`}
+                    >
+                      {n.state === "online" ? "在线" : n.state}
+                    </span>
+                  </div>
+                  <div className="divide-y divide-line">
+                    {(n.harness_descriptors || []).length === 0 ? (
+                      <div className="pt-1.5 text-[11.5px] text-ink-3">尚未上报模型目录</div>
+                    ) : (
+                      (n.harness_descriptors || [])
+                        .filter((d) => d.id !== "mock")
+                        .map((d) => (
+                          <div
+                            key={d.id}
+                            className="flex items-baseline justify-between gap-2 py-1.5 text-[11.5px]"
+                          >
+                            <span className="text-ink-2">{harnessLabel(d.id)}</span>
+                            <span className="truncate font-mono text-ink-3">
+                              {d.default_model ? `默认 ${d.default_model} · ` : ""}
+                              {(d.available_models || []).length} 个
+                            </span>
+                          </div>
+                        ))
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         )}
-      </div>
+      </section>
 
-      {/* Simple 2-way view switcher + reprobe */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="inline-flex rounded-[8px] border border-line bg-inset p-0.5 text-[12px]">
-          {(
-            [
-              ["role", "按任务分工看"],
-              ["machine", "按机器看"],
-            ] as const
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setViewMode(key)}
-              className={`rounded-[6px] px-3 py-1 transition-colors ${
-                viewMode === key
-                  ? "bg-surface font-medium text-ink shadow-hairline"
-                  : "text-ink-3 hover:text-ink"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
+      {/* Section 5 (Collapsed): Dry-Run Simulator */}
+      <section className="space-y-2">
         <button
           type="button"
-          disabled={refreshingAll || loading}
-          onClick={() => void handleRefreshAll()}
-          className="inline-flex h-7 items-center gap-1.5 rounded-[7px] px-2.5 text-[12px] text-ink-3 transition-colors hover:bg-hover hover:text-ink disabled:opacity-50"
+          onClick={() => setDryRunOpen((v) => !v)}
+          className="flex w-full items-center justify-between gap-3 rounded-[11px] border border-line bg-surface px-4 py-3 text-left transition-colors hover:bg-hover"
         >
-          <RefreshCw className={`size-3.5 ${refreshingAll ? "animate-spin" : ""}`} />
-          <span>{refreshingAll ? "刷新中…" : "重新探测在线机器"}</span>
-        </button>
-      </div>
-
-      {/* Rules List */}
-      {capabilities.length === 0 ? (
-        <div className="rounded-[14px] border border-dashed border-line-strong bg-surface px-6 py-11 text-center">
-          <div className="text-[15px] font-semibold text-ink">还没设置派工规则</div>
-          <p className="mx-auto mt-1.5 max-w-[440px] text-[12.5px] leading-relaxed text-ink-3">
-            不用从零研究每个模型参数。Alex 已自动探测了你在线机器上的工具与模型，点下方按钮即可一键生成一套推荐分工，之后随时微调。
-          </p>
-          <div className="mt-4 flex flex-wrap justify-center gap-2">
-            <Button
-              variant="primary"
-              size="sm"
-              disabled={onlineNodes.length === 0}
-              onClick={() => void handleOpenStarter()}
-            >
-              <Sparkles className="size-3.5" />
-              <span>按当前机器一键生成推荐分工</span>
-            </Button>
-            <Button variant="secondary" size="sm" onClick={() => openCreate()}>
-              手动新增一条
-            </Button>
-          </div>
-        </div>
-      ) : viewMode === "role" ? (
-        <div className="space-y-6">
-          {ROLE_DEFS.map((role) => {
-            const matched = capabilities.filter((c) =>
-              inferRolesFromTags(c.tags ?? []).includes(role.id),
-            );
-            if (matched.length === 0) return null;
-            return (
-              <section key={role.id} className="space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="text-[13px] font-semibold text-ink-2">{role.label}</span>
-                    <span className="rounded-full bg-inset px-2 py-0.5 font-mono text-[10.5px] text-ink-3">
-                      {matched.length}
-                    </span>
-                  </div>
-                  <span className="text-[11.5px] text-ink-3">{role.desc}</span>
-                </div>
-                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                  {matched.map(renderRuleCard)}
-                </div>
-              </section>
-            );
-          })}
-        </div>
-      ) : (
-        <div className="space-y-6">
-          {sortedNodes.map((n) => {
-            const matched = capabilities.filter((c) => {
-              const pinned = (c.node_id || "").trim();
-              if (pinned) return pinned === n.id;
-              return checkNodeSupport(n, "", c.harness_instance_id, c.model || "").tone !== "bad";
-            });
-            return (
-              <section key={n.id} className="space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span
-                      className={`size-2 rounded-full ${
-                        n.state === "online" ? "bg-green" : "bg-ink-3/60"
-                      }`}
-                    />
-                    <span className="text-[13.5px] font-semibold text-ink">
-                      {n.name || n.id}
-                    </span>
-                    <span className="font-mono text-[11px] text-ink-3">
-                      {n.id} · {n.state === "online" ? "在线" : "离线"}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => openCreate(n.id)}
-                    className="inline-flex h-7 items-center gap-1 rounded-[7px] px-2 text-[12px] text-ink-3 transition-colors hover:bg-hover hover:text-ink"
-                  >
-                    <Plus className="size-3.5" />
-                    <span>为这台机器加规则</span>
-                  </button>
-                </div>
-                {matched.length > 0 ? (
-                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                    {matched.map(renderRuleCard)}
-                  </div>
-                ) : (
-                  <div className="rounded-[10px] border border-dashed border-line px-4 py-3 text-[12px] text-ink-3">
-                    这台机器当前没有匹配的可运行规则。
-                  </div>
-                )}
-              </section>
-            );
-          })}
-        </div>
-      )}
-
-      {/* Collapsed-by-default Dry-Run Simulator (Zero native <select>) */}
-      <div className="overflow-hidden rounded-[12px] border border-line bg-surface shadow-hairline">
-        <button
-          type="button"
-          onClick={() => setSimOpen((v) => !v)}
-          className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left transition-colors hover:bg-hover/40"
-        >
-          <span className="flex items-center gap-2 text-[12.5px] font-medium text-ink-2">
-            {simOpen ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
-            <span>派工测试：模拟一句话会派给哪台机器和模型</span>
+          <span className="flex items-center gap-2 text-[13px] font-medium text-ink">
+            {dryRunOpen ? (
+              <ChevronDown className="size-4 text-ink-3" />
+            ) : (
+              <ChevronRight className="size-4 text-ink-3" />
+            )}
+            派工模拟测试（Dry-Run）
           </span>
-          <span className="text-[11.5px] text-ink-3">仅预览，不消耗额度</span>
+          <span className="hidden text-[11.5px] text-ink-3 sm:inline">
+            不创建真实任务，验证任一分工落到指定机器的确定性选模路径
+          </span>
         </button>
 
-        {simOpen && (
-          <div className="space-y-3 border-t border-line p-4">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        {dryRunOpen && (
+          <div className="space-y-3 rounded-[11px] border border-line bg-surface p-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1">
-                <label className="text-[11.5px] font-medium text-ink-2">任务类型</label>
+                <span className="block text-[11.5px] font-semibold text-ink-2">测试分工</span>
                 <SelectPopover
-                  value={simRole}
-                  options={ROLE_DEFS.map((r) => ({
-                    value: r.id,
-                    label: r.label,
-                    subtitle: r.desc,
-                  }))}
-                  onChange={setSimRole}
+                  value={simRoleId}
+                  options={simRoleOptions}
+                  onChange={(v) => {
+                    setSimRoleId(v);
+                    setSimResult(null);
+                  }}
+                  ariaLabel="选择测试分工"
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-[11.5px] font-medium text-ink-2">偏好机器（可选）</label>
+                <span className="block text-[11.5px] font-semibold text-ink-2">目标机器</span>
                 <SelectPopover
-                  value={simPreferredNode}
-                  options={[
-                    { value: "", label: "不指定（自动选优）" },
-                    ...machineOptions,
-                  ]}
-                  onChange={setSimPreferredNode}
-                />
-              </div>
-              <div className="flex items-end">
-                <ToggleSwitch
-                  checked={simVision}
-                  onChange={setSimVision}
-                  label="包含截图/图片"
+                  value={simNodeId || "__auto__"}
+                  options={simNodeOptions}
+                  onChange={(v) => {
+                    setSimNodeId(v);
+                    setSimResult(null);
+                  }}
+                  ariaLabel="选择目标机器"
                 />
               </div>
             </div>
@@ -1385,698 +976,172 @@ export function CapabilitiesPanel({
                 type="text"
                 value={simPrompt}
                 onChange={(e) => setSimPrompt(e.target.value)}
-                placeholder="可选：输入一句真实指令（如「帮我在 devbox 上重构接口」）…"
-                className="ade-input flex-1 text-[12.5px]"
+                placeholder="可选：输入一句测试指令验证节点直达或调度轨迹…"
+                className="min-w-[200px] flex-1 rounded-[8px] border border-line-strong bg-inset px-3 py-1.5 text-[12.5px] text-ink outline-none focus:border-accent"
               />
               <Button
                 variant="primary"
                 size="sm"
-                disabled={simRunning}
-                onClick={() => void handleRunSimulate()}
+                disabled={simBusy || !simRoleId}
+                onClick={() => void handleRunDryRun()}
               >
-                <Play className="size-3.5" />
-                <span>{simRunning ? "测试中…" : "运行测试"}</span>
+                <Play className="mr-1 size-3.5" />
+                {simBusy ? "模拟中…" : "模拟派工"}
               </Button>
             </div>
 
             {simResult && (
-              <div className="space-y-2.5 rounded-[10px] border border-line bg-inset/50 p-3 text-[12px]">
-                {simResult.chosen_node_id ? (
-                  <div className="text-ink">
-                    <span className="font-semibold text-green">✓ 预计派发：</span>
-                    <strong>
-                      {capNameMap.get(simResult.capability_id || "") ||
-                        simResult.capability_id ||
-                        "默认"}
-                    </strong>{" "}
-                    →{" "}
-                    <span className="font-mono">
-                      {nodeNameMap.get(simResult.chosen_node_id) || simResult.chosen_node_id} ·{" "}
-                      {harnessLabel(simResult.harness_instance_id || "")} ·{" "}
-                      {simResult.model || "默认模型"}
-                    </span>
-                    {simResult.used_fallback && (
-                      <span className="ml-2 rounded-full bg-orange-tint px-2 py-0.5 text-[11px] text-orange">
-                        已自动切入接替规则
-                      </span>
-                    )}
-                  </div>
-                ) : (
-                  <div className="font-medium text-red">当前没有立即可用的候选规则</div>
-                )}
-
+              <div
+                className={`space-y-2 rounded-[10px] border p-3 text-[12px] ${
+                  simResult.chosen_node_id
+                    ? "border-green/30 bg-green/10"
+                    : "border-orange/35 bg-orange/10"
+                }`}
+              >
+                <div className="font-medium text-ink">
+                  {simResult.chosen_node_id
+                    ? `最终派工：${harnessLabel(simResult.harness_instance_id || "")} · ${simResult.model || "节点默认"} @ ${simResult.chosen_node_id}${simResult.used_fallback ? "（命中顺位接替）" : ""}`
+                    : `Fail-Closed 拦截：${simResult.fallback_reason || "无满足条件的在线节点"}`}
+                </div>
                 {simResult.decisions.length > 0 && (
-                  <div className="max-h-48 overflow-y-auto border-t border-line pt-2">
-                    <table className="w-full text-left text-[11.5px]">
-                      <thead>
-                        <tr className="text-ink-3">
-                          <th className="py-1 pr-2 font-medium">规则</th>
-                          <th className="py-1 pr-2 font-medium">机器</th>
-                          <th className="py-1 pr-2 font-medium">模型</th>
-                          <th className="py-1 font-medium">判定</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-line/60">
-                        {simResult.decisions.slice(0, 12).map((d, idx) => (
-                          <tr key={`${d.node_id}-${d.capability_id}-${idx}`}>
-                            <td className="py-1.5 pr-2 text-ink">
-                              {capNameMap.get(d.capability_id) || d.capability_id}
-                            </td>
-                            <td className="py-1.5 pr-2 text-ink-2">
-                              {d.node_name || d.node_id}
-                            </td>
-                            <td className="py-1.5 pr-2 font-mono text-ink-2">
-                              {d.model || "默认"}
-                            </td>
-                            <td className="py-1.5">
-                              {d.eligible ? (
-                                <span className="text-green">
-                                  候选（{Math.round(d.score ?? 0)} 分）
-                                </span>
-                              ) : (
-                                <span className="text-ink-3">未选中：{d.reason}</span>
-                              )}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                  <div className="max-h-[180px] space-y-1 overflow-y-auto pt-1 font-mono text-[11px] text-ink-2">
+                    {simResult.decisions.slice(0, 12).map((d, i) => (
+                      <div key={`${d.node_id}-${d.capability_id}-${d.model || ""}-${i}`}>
+                        {d.eligible ? "✓" : "✕"} {d.node_id} · {harnessLabel(d.harness_instance_id)}
+                        {d.model ? `/${d.model}` : ""}{" "}
+                        {d.eligible ? `(score=${d.score?.toFixed(1)})` : `— ${d.reason}`}
+                      </div>
+                    ))}
                   </div>
                 )}
               </div>
             )}
           </div>
         )}
-      </div>
+      </section>
 
-      {/* 3-Step Create / Edit Modal (100% custom controls) */}
-      {modalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-[2px]"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setModalOpen(false);
-          }}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            className="flex max-h-[90vh] w-full max-w-[590px] flex-col overflow-hidden rounded-[14px] border border-line-strong bg-surface shadow-overlay"
-          >
-            <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
-              <div className="text-[15px] font-semibold text-ink">
-                {creating ? "新增派工规则" : `编辑规则 · ${name || capId}`}
-              </div>
-              <button
-                type="button"
-                aria-label="关闭"
-                onClick={() => setModalOpen(false)}
-                className="inline-flex size-7 items-center justify-center rounded-[7px] text-ink-3 hover:bg-hover hover:text-ink"
-              >
-                <X className="size-4" />
-              </button>
-            </div>
-
-            <div className="space-y-5 overflow-y-auto px-5 py-4">
-              {/* Step 1: Where + Which Model */}
-              <section className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-[13px] font-semibold text-ink">
-                    <span className="inline-flex size-5 items-center justify-center rounded-full bg-inset font-mono text-[11px] text-ink-2">
-                      1
-                    </span>
-                    <span>在哪台机器跑、用什么模型</span>
-                  </div>
-                  <div className="inline-flex rounded-[8px] border border-line bg-inset p-0.5 text-[11.5px]">
-                    {(
-                      [
-                        ["pinned", "固定某台机器"],
-                        ["portable", "任意支持该模型的机器"],
-                      ] as const
-                    ).map(([mode, label]) => (
-                      <button
-                        key={mode}
-                        type="button"
-                        onClick={() => {
-                          setScopeMode(mode);
-                          if (mode === "pinned" && !nodeId && sortedNodes[0]) {
-                            setNodeId(sortedNodes[0].id);
-                          }
-                        }}
-                        className={`rounded-[6px] px-2.5 py-1 transition-colors ${
-                          scopeMode === mode
-                            ? "bg-surface font-medium text-ink shadow-hairline"
-                            : "text-ink-3 hover:text-ink"
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {scopeMode === "pinned" && (
-                  <div className="space-y-1">
-                    <label className="text-[11.5px] font-medium text-ink-2">选择机器</label>
-                    <SelectPopover
-                      value={nodeId}
-                      options={machineOptions}
-                      onChange={(nextNode) => {
-                        setNodeId(nextNode);
-                        setModel("");
-                        setCustomModelMode(false);
-                        const nodeObj = sortedNodes.find((n) => n.id === nextNode);
-                        const descs = (nodeObj?.harness_descriptors ?? []).filter(
-                          (d) => d.id !== "mock",
-                        );
-                        if (descs.length > 0 && !descs.some((d) => d.id === harnessId)) {
-                          setHarnessId(descs[0].id);
-                        }
-                      }}
-                    />
-                  </div>
-                )}
-
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div className="space-y-1">
-                    <label className="text-[11.5px] font-medium text-ink-2">命令行工具</label>
-                    <SelectPopover
-                      value={harnessId}
-                      options={
-                        harnessOptions.length > 0
-                          ? harnessOptions
-                          : [
-                              { value: "claude-code", label: "Claude Code" },
-                              { value: "codex", label: "Codex" },
-                              { value: "agy", label: "Antigravity (AGY)" },
-                            ]
-                      }
-                      onChange={(nextHarness) => {
-                        setHarnessId(nextHarness);
-                        setModel("");
-                        setCustomModelMode(false);
-                      }}
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-[11.5px] font-medium text-ink-2">思考深度</label>
-                    <div className="inline-flex h-[36px] w-full rounded-[9px] border border-line-strong bg-inset p-0.5 text-[12px]">
-                      {(
-                        [
-                          ["", "自动"],
-                          ["low", "轻"],
-                          ["medium", "中"],
-                          ["high", "深"],
-                          ["xhigh", "极深"],
-                        ] as const
-                      ).map(([val, lbl]) => (
-                        <button
-                          key={val || "auto"}
-                          type="button"
-                          onClick={() => setEffort(val)}
-                          className={`flex-1 rounded-[7px] transition-colors ${
-                            effort === val
-                              ? "bg-surface font-medium text-ink shadow-hairline"
-                              : "text-ink-3 hover:text-ink"
-                          }`}
-                        >
-                          {lbl}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <label className="text-[11.5px] font-medium text-ink-2">选择模型</label>
-                    <span className="text-[11px] text-ink-3">
-                      {modalModelInventory.sources.length > 0
-                        ? `来自 ${modalModelInventory.sources[0]}`
-                        : "未探测到模型列表"}
-                    </span>
-                  </div>
-                  <SelectPopover
-                    value={customModelMode ? CUSTOM_SENTINEL : model}
-                    options={modelOptions}
-                    searchable
-                    searchPlaceholder="搜索模型名或适用场景…"
-                    footer={
-                      <span>
-                        仅显示所选范围实测模型 · 规格简介来自{" "}
-                        <span className="font-mono">models.dev</span>
-                      </span>
-                    }
-                    onChange={(v) => {
-                      if (v === CUSTOM_SENTINEL) {
-                        setCustomModelMode(true);
-                        setModel("");
-                      } else {
-                        setCustomModelMode(false);
-                        setModel(v);
-                      }
-                    }}
-                  />
-                  {customModelMode && (
-                    <input
-                      type="text"
-                      value={model}
-                      onChange={(e) => setModel(e.target.value)}
-                      placeholder="输入模型名称（如自定义网关模型）"
-                      className="ade-input font-mono text-[12px]"
-                    />
-                  )}
-                </div>
-
-                {/* Quiet 1-box Compatibility + Model Intel summary */}
-                <div className="rounded-[9px] border border-line bg-page px-3 py-2.5 text-[12px]">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span
-                      className={`size-2 shrink-0 rounded-full ${
-                        modalEligibleCount > 0 ? "bg-green" : "bg-orange"
-                      }`}
-                    />
-                    <span className="font-medium text-ink">
-                      {modalEligibleCount > 0
-                        ? `${modalEligibleCount}/${modalChecks.length} 台在线机器可立即运行`
-                        : "当前暂无在线兼容机器（将自动走接替规则）"}
-                    </span>
-                    {modalIntel?.found_in_catalog ? (
-                      <span className="rounded-full bg-inset px-2 py-0.5 font-mono text-[10.5px] text-ink-2">
-                        {[
-                          formatContextLimit(modalIntel.context_limit),
-                          formatPricePerM(
-                            modalIntel.cost_input_per_m,
-                            modalIntel.cost_output_per_m,
-                          ),
-                        ]
-                          .filter(Boolean)
-                          .join(" · ") || "models.dev"}
-                      </span>
-                    ) : effectiveModalModel ? (
-                      <span className="rounded-full bg-orange-tint px-2 py-0.5 text-[10.5px] text-orange">
-                        内部/未收录模型
-                      </span>
-                    ) : null}
-                  </div>
-                  <div className="mt-1 text-[11.5px] text-ink-3">
-                    {modalIntel
-                      ? [
-                          modalIntel.description || modalIntel.recommended_when_to_use,
-                          formatLocalStatLine(modalLocalStat),
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")
-                      : "选好模型后可点击下方「按模型自动推荐」省去手动填写。"}
-                  </div>
-                </div>
-              </section>
-
-              {/* Step 2: What task roles */}
-              <section className="space-y-3 border-t border-line pt-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-[13px] font-semibold text-ink">
-                    <span className="inline-flex size-5 items-center justify-center rounded-full bg-inset font-mono text-[11px] text-ink-2">
-                      2
-                    </span>
-                    <span>它主要负责哪类任务</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => void handleAutoFillRecommendation()}
-                    className="inline-flex h-7 items-center gap-1 rounded-[7px] border border-accent/30 bg-accent-tint px-2.5 text-[11.5px] font-medium text-accent transition-opacity hover:opacity-85"
-                  >
-                    <Sparkles className="size-3" />
-                    <span>按模型自动推荐</span>
-                  </button>
-                </div>
-
-                <div className="flex flex-wrap gap-2">
-                  {ROLE_DEFS.map((r) => {
-                    const active = selectedRoles.includes(r.id);
-                    return (
-                      <button
-                        key={r.id}
-                        type="button"
-                        onClick={() => {
-                          setSelectedRoles((cur) => {
-                            const next = cur.includes(r.id)
-                              ? cur.filter((x) => x !== r.id)
-                              : [...cur, r.id];
-                            return next.length > 0 ? next : [r.id];
-                          });
-                        }}
-                        className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[12px] transition-colors ${
-                          active
-                            ? "border-ink bg-ink font-medium text-canvas"
-                            : "border-line-strong bg-inset text-ink-2 hover:bg-hover hover:text-ink"
-                        }`}
-                      >
-                        {active && <Check className="size-3" />}
-                        <span>{r.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div className="space-y-1">
-                    <label className="text-[11.5px] font-medium text-ink-2">规则名称</label>
-                    <input
-                      type="text"
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                      placeholder="如：Devbox 内网编码"
-                      className="ade-input text-[12.5px]"
-                    />
-                  </div>
-                  <div className="flex items-end">
-                    <ToggleSwitch
-                      checked={isDefault}
-                      onChange={setIsDefault}
-                      label="设为日常默认规则"
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <label className="text-[11.5px] font-medium text-ink-2">
-                      一句话说明（Alex 拆解任务时会参考）
-                    </label>
-                    {autoFillToast && (
-                      <span className="text-[11px] text-green">{autoFillToast}</span>
-                    )}
-                  </div>
-                  <textarea
-                    rows={2}
-                    value={whenToUse}
-                    onChange={(e) => setWhenToUse(e.target.value)}
-                    placeholder="例如：适合内网代码仓库开发与联调，不消耗外部订阅额度。"
-                    className="ade-input resize-none text-[12.5px]"
-                  />
-                </div>
-              </section>
-
-              {/* Step 3: Visual Chinese-name Fallback Picker */}
-              <section className="space-y-2.5 border-t border-line pt-4">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-[13px] font-semibold text-ink">
-                    <span className="inline-flex size-5 items-center justify-center rounded-full bg-inset font-mono text-[11px] text-ink-2">
-                      3
-                    </span>
-                    <span>额度用完或机器离线时，谁来接替</span>
-                  </div>
-                  <span className="text-[11px] text-ink-3">按顺序自动切换</span>
-                </div>
-
-                {fallbacks.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {fallbacks.map((fid, idx) => (
-                      <span
-                        key={fid}
-                        className="inline-flex items-center gap-1.5 rounded-[8px] border border-line bg-inset px-2.5 py-1 text-[12px] text-ink"
-                      >
-                        <span className="font-mono text-[11px] text-ink-3">{idx + 1}.</span>
-                        <span>{capNameMap.get(fid) || fid}</span>
-                        <button
-                          type="button"
-                          aria-label="移除接替规则"
-                          onClick={() =>
-                            setFallbacks((cur) => cur.filter((item) => item !== fid))
-                          }
-                          className="text-ink-3 hover:text-ink"
-                        >
-                          <X className="size-3" />
-                        </button>
-                      </span>
-                    ))}
-                  </div>
-                )}
-
-                <SelectPopover
-                  value=""
-                  options={fallbackOptions}
-                  disabled={fallbackOptions.length === 0}
-                  placeholder={
-                    fallbackOptions.length > 0
-                      ? "+ 添加一条接替规则…"
-                      : "没有更多可选的接替规则"
-                  }
-                  onChange={(fid) => {
-                    if (fid && !fallbacks.includes(fid)) {
-                      setFallbacks((cur) => [...cur, fid]);
-                    }
-                  }}
-                />
-              </section>
-
-              {/* Collapsed Advanced Options */}
-              <details className="border-t border-line pt-3">
-                <summary className="cursor-pointer select-none text-[12px] text-ink-3 hover:text-ink">
-                  更多调度选项（费用/速度偏好、看图支持、优先级、内部标识）
-                </summary>
-                <div className="mt-3 space-y-3">
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div className="space-y-1">
-                      <label className="text-[11.5px] text-ink-2">费用档</label>
-                      <div className="inline-flex h-[34px] w-full rounded-[8px] border border-line-strong bg-inset p-0.5 text-[12px]">
-                        {(
-                          [
-                            ["low", "省钱"],
-                            ["medium", "均衡"],
-                            ["high", "旗舰"],
-                          ] as const
-                        ).map(([v, l]) => (
-                          <button
-                            key={v}
-                            type="button"
-                            onClick={() => setCostTier(v)}
-                            className={`flex-1 rounded-[6px] transition-colors ${
-                              costTier === v
-                                ? "bg-surface font-medium text-ink shadow-hairline"
-                                : "text-ink-3 hover:text-ink"
-                            }`}
-                          >
-                            {l}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-[11.5px] text-ink-2">速度档</label>
-                      <div className="inline-flex h-[34px] w-full rounded-[8px] border border-line-strong bg-inset p-0.5 text-[12px]">
-                        {(
-                          [
-                            ["fast", "极速"],
-                            ["medium", "标准"],
-                            ["slow", "深度"],
-                          ] as const
-                        ).map(([v, l]) => (
-                          <button
-                            key={v}
-                            type="button"
-                            onClick={() => setSpeedTier(v)}
-                            className={`flex-1 rounded-[6px] transition-colors ${
-                              speedTier === v
-                                ? "bg-surface font-medium text-ink shadow-hairline"
-                                : "text-ink-3 hover:text-ink"
-                            }`}
-                          >
-                            {l}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <ToggleSwitch
-                      checked={supportsVision}
-                      onChange={setSupportsVision}
-                      label="支持看截图/图片"
-                    />
-                    <ToggleSwitch
-                      checked={enabled}
-                      onChange={setEnabled}
-                      label="启用此规则"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div className="space-y-1">
-                      <label className="text-[11.5px] text-ink-2">
-                        同场景优先顺序（越小越优先）
-                      </label>
-                      <input
-                        type="number"
-                        value={priority}
-                        onChange={(e) => setPriority(e.target.value)}
-                        className="ade-input font-mono text-[12px]"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-[11.5px] text-ink-2">
-                        内部标识（留空自动生成）
-                      </label>
-                      <input
-                        type="text"
-                        value={capId}
-                        disabled={!creating}
-                        onChange={(e) => setCapId(e.target.value)}
-                        placeholder="自动生成"
-                        className="ade-input font-mono text-[12px] disabled:opacity-60"
-                      />
-                    </div>
-                  </div>
-                </div>
-              </details>
-            </div>
-
-            <div className="flex items-center justify-between gap-2 border-t border-line px-5 py-3">
-              <div>
-                {!creating && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={deleting || saving}
-                    onClick={() => void handleDelete()}
-                    className="text-red hover:bg-red-tint"
-                  >
-                    <Trash2 className="size-3.5" />
-                    <span>{deleting ? "删除中…" : "删除规则"}</span>
-                  </Button>
-                )}
-              </div>
-              <div className="flex items-center gap-2">
-                <Button variant="secondary" size="sm" onClick={() => setModalOpen(false)}>
-                  取消
-                </Button>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  disabled={saving}
-                  onClick={() => void handleSave()}
-                >
-                  <Save className="size-3.5" />
-                  <span>{saving ? "保存中…" : "保存规则"}</span>
-                </Button>
-              </div>
-            </div>
-          </div>
-        </div>
+      {/* Role Editor Side Sheet */}
+      {sheetState && (
+        <RoleEditorSheet
+          isNew={sheetState.isNew}
+          initialDraft={sheetState.draft}
+          allRoles={sortedRoles}
+          nodes={nodes}
+          catalog={catalog}
+          saving={savingRole}
+          onPrefillByTier={handlePrefillByTier}
+          onSave={handleSaveRole}
+          onDelete={handleDeleteRole}
+          onClose={() => setSheetState(null)}
+        />
       )}
 
-      {/* 1-Click Starter Recommendations Modal */}
-      {starterOpen && (
+      {/* Scenario Template Preview Modal */}
+      {templatePreview && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-[2px]"
           onClick={(e) => {
-            if (e.target === e.currentTarget) setStarterOpen(false);
+            if (e.target === e.currentTarget && !applyingTemplate) setTemplatePreview(null);
           }}
         >
-          <div
-            role="dialog"
-            aria-modal="true"
-            className="flex max-h-[85vh] w-full max-w-[560px] flex-col overflow-hidden rounded-[14px] border border-line-strong bg-surface shadow-overlay"
-          >
-            <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
-              <div className="flex items-center gap-2 text-[15px] font-semibold text-ink">
-                <Sparkles className="size-4 text-accent" />
-                <span>按当前在线机器自动推荐分工</span>
+          <div className="flex max-h-[85vh] w-full max-w-[540px] flex-col rounded-[14px] border border-line-strong bg-surface shadow-2xl">
+            <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-4">
+              <div>
+                <h3 className="text-[15px] font-semibold text-ink">
+                  套用模板 · {templatePreview.label}
+                </h3>
+                <p className="mt-0.5 text-[12px] text-ink-3">
+                  已按当前 {onlineNodes.length} 台在线机器实测模型生成候选顺位链，套用后仍可自由增删改。
+                </p>
               </div>
               <button
                 type="button"
-                aria-label="关闭"
-                onClick={() => setStarterOpen(false)}
-                className="inline-flex size-7 items-center justify-center rounded-[7px] text-ink-3 hover:bg-hover hover:text-ink"
+                disabled={applyingTemplate}
+                onClick={() => setTemplatePreview(null)}
+                className="flex size-7 items-center justify-center rounded-[7px] text-ink-3 hover:bg-hover hover:text-ink"
               >
                 <X className="size-4" />
               </button>
             </div>
 
-            <div className="space-y-3 overflow-y-auto px-5 py-4">
-              <p className="text-[12px] leading-relaxed text-ink-3">
-                已按「SOTA 架构规划 → 主力编码/文档 → 独立评审 → 低成本实现 Worker」四层混合架构，结合在线机器实测模型与{" "}
-                <span className="font-mono">models.dev</span>{" "}
-                最新版本/成本数据生成推荐分工：
-              </p>
+            <div className="flex-1 space-y-3 overflow-y-auto px-5 py-4">
+              <div className="divide-y divide-line rounded-[11px] border border-line bg-inset/40">
+                {templatePreview.roles.map((r) => (
+                  <div key={r.id} className="px-3.5 py-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[13px] font-medium text-ink">
+                        {r.name}
+                        {r.is_default && (
+                          <span className="ml-1.5 rounded-full bg-accent/15 px-1.5 py-0 text-[10px] text-accent">
+                            默认兜底
+                          </span>
+                        )}
+                      </span>
+                      <span className="text-[11px] text-ink-3">
+                        {r.follow_capability_id
+                          ? "跟随主力"
+                          : `${(r.candidates || []).length} 个顺位`}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 text-[11.5px] text-ink-3">{r.when_to_use}</div>
+                    {!r.follow_capability_id && (r.candidates || []).length > 0 && (
+                      <div className="mt-1.5 flex flex-wrap gap-1">
+                        {(r.candidates || []).map((c, idx) => (
+                          <span
+                            key={`${c.harness_instance_id}-${c.model || idx}`}
+                            className="rounded-full border border-line bg-surface px-2 py-0.5 font-mono text-[10.5px] text-ink-2"
+                          >
+                            {idx === 0 ? "主" : `备${idx}`} · {harnessLabel(c.harness_instance_id)}/
+                            {c.model || "默认"}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
 
-              {starterLoading ? (
-                <div className="py-8 text-center text-[12.5px] text-ink-3">正在分析在线机器…</div>
-              ) : starterRecs.length === 0 ? (
-                <div className="py-8 text-center text-[12.5px] text-ink-3">
-                  当前在线机器暂无可推荐的实测模型，请先检查节点状态。
-                </div>
-              ) : (
+              {templatePreview.playbook && (
                 <div className="space-y-2">
-                  {starterRecs.map((rec) => {
-                    const checked = starterPicked.has(rec.id);
-                    const loc = rec.node_id
-                      ? `仅 ${nodeNameMap.get(rec.node_id) || rec.node_id}`
-                      : "任意支持该模型的机器";
-                    return (
-                      <button
-                        key={rec.id}
-                        type="button"
-                        onClick={() => {
-                          setStarterPicked((cur) => {
-                            const next = new Set(cur);
-                            if (next.has(rec.id)) next.delete(rec.id);
-                            else next.add(rec.id);
-                            return next;
-                          });
-                        }}
-                        className="flex w-full items-start gap-3 rounded-[10px] border border-line-strong bg-page p-3 text-left transition-colors hover:bg-hover/40"
-                      >
-                        <span
-                          className={`mt-0.5 inline-flex size-[18px] shrink-0 items-center justify-center rounded-[5px] border transition-colors ${
-                            checked
-                              ? "border-accent bg-accent text-white"
-                              : "border-line-strong bg-surface"
-                          }`}
-                        >
-                          {checked && <Check className="size-3 stroke-[2.5]" />}
-                        </span>
-                        <div className="min-w-0 flex-1 space-y-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-[13px] font-semibold text-ink">{rec.name}</span>
-                            {rec.is_default && (
-                              <span className="rounded-full bg-accent-tint px-2 py-0.5 text-[10.5px] text-accent">
-                                默认
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-[11.5px] text-ink-2">
-                            {loc} · {harnessLabel(rec.harness_instance_id)} ·{" "}
-                            <span className="font-mono">{rec.model || "跟随默认"}</span>
-                            {rec.reasoning_effort ? (
-                              <span className="ml-1 font-mono text-ink-3">
-                                · {rec.reasoning_effort}
-                              </span>
-                            ) : null}
-                          </div>
-                          <div className="text-[11.5px] text-ink-3">{rec.reason}</div>
-                        </div>
-                      </button>
-                    );
-                  })}
+                  <ToggleSwitch
+                    checked={templatePreview.applyPlaybook}
+                    label="同时写入模板推荐的「多步骤协作约定」"
+                    description={templatePreview.playbook}
+                    onChange={(next) =>
+                      setTemplatePreview((p) => (p ? { ...p, applyPlaybook: next } : null))
+                    }
+                  />
                 </div>
               )}
             </div>
 
-            <div className="flex items-center justify-between gap-2 border-t border-line px-5 py-3">
-              <span className="text-[12px] text-ink-3">已选 {starterPicked.size} 条推荐规则</span>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-5 py-3">
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={applyingTemplate}
+                onClick={() => setTemplatePreview(null)}
+              >
+                取消
+              </Button>
               <div className="flex items-center gap-2">
-                <Button variant="secondary" size="sm" onClick={() => setStarterOpen(false)}>
-                  取消
-                </Button>
+                {sortedRoles.length > 0 && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={applyingTemplate}
+                    onClick={() => void handleApplyTemplate("merge")}
+                  >
+                    追加合并
+                  </Button>
+                )}
                 <Button
                   variant="primary"
                   size="sm"
-                  disabled={starterApplying || starterPicked.size === 0}
-                  onClick={() => void handleApplyStarter()}
+                  disabled={applyingTemplate}
+                  onClick={() => void handleApplyTemplate("replace")}
                 >
-                  {starterApplying ? "应用中…" : "应用所选规则"}
+                  {applyingTemplate ? "应用中…" : sortedRoles.length > 0 ? "替换当前分工" : "确认套用"}
                 </Button>
               </div>
             </div>

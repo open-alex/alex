@@ -12,12 +12,13 @@ const (
 // brain/me/profile.md. Strictly omits low-value job titles and ephemeral timestamps so
 // Harness native static projections stay byte-stable for maximum Prefix Prompt Cache hit rate.
 type OwnerProfile struct {
-	Name           string    `json:"name"`
-	Location       string    `json:"location"`
-	Timezone       string    `json:"timezone"`
-	Preferences    string    `json:"preferences"`
-	ActiveProjects string    `json:"active_projects"`
-	UpdatedAt      time.Time `json:"updated_at"`
+	Name             string    `json:"name"`
+	Location         string    `json:"location"`
+	Timezone         string    `json:"timezone"`
+	Preferences      string    `json:"preferences"`
+	ActiveProjects   string    `json:"active_projects"`
+	DispatchPlaybook string    `json:"dispatch_playbook"`
+	UpdatedAt        time.Time `json:"updated_at"`
 }
 
 // OwnerSuggestionStatus tracks explicit owner review of candidate L0 profile updates.

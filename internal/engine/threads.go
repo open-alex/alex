@@ -1088,7 +1088,7 @@ func (s *Service) scheduleForThread(
 	explicitJoint := intent.CapabilityID != "" || len(intent.PreferTags) > 0
 
 	// Preserve (node, harness) session continuity on follow-up turns within the same topic/matter
-	// thread (e.g. replying "批准" / "继续" after a quota handoff onto Claude Code @devbox) unless the
+	// thread (e.g. replying "批准" / "继续" after a quota handoff onto Claude Code @linux-worker) unless the
 	// caller explicitly switched node/harness/capability or mentioned a different node in the prompt.
 	if thread.Kind != domain.ThreadKindMain &&
 		!manualHarnessOverride &&

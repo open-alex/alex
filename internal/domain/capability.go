@@ -8,27 +8,105 @@ import (
 	"time"
 )
 
-// CapabilityProfile describes a persona-free execution rule (optional Node scope + Harness + Model + Effort)
-// stored on Hub and matched fail-closed against live online Node HarnessDescriptors during scheduling.
+// CapabilityCandidate defines one ordered (Harness, Model, ReasoningEffort, AllowedNodeIDs)
+// execution entry inside a user-defined Dispatch Role (CapabilityProfile).
+type CapabilityCandidate struct {
+	HarnessInstanceID string   `json:"harness_instance_id"`
+	Model             string   `json:"model,omitempty"`
+	ReasoningEffort   string   `json:"reasoning_effort,omitempty"`
+	AllowedNodeIDs    []string `json:"allowed_node_ids,omitempty"`
+}
+
+// CapabilityProfile describes a user-defined Dispatch Role stored on Hub.
+// It holds an ordered candidate chain (each with Harness + Model + Effort + optional multi-node allowlist),
+// optional inheritance via FollowCapabilityID, and a natural-language WhenToUse guide for L0 routing.
 type CapabilityProfile struct {
-	ID                string    `json:"id"`
-	TenantID          string    `json:"tenant_id"`
-	Name              string    `json:"name"`
-	NodeID            string    `json:"node_id,omitempty"`
-	HarnessInstanceID string    `json:"harness_instance_id"`
-	Model             string    `json:"model,omitempty"`
-	ReasoningEffort   string    `json:"reasoning_effort,omitempty"`
-	Tags              []string  `json:"tags"`
-	WhenToUse         string    `json:"when_to_use,omitempty"`
-	CostTier          string    `json:"cost_tier"`
-	SpeedTier         string    `json:"speed_tier"`
-	SupportsVision    bool      `json:"supports_vision"`
-	FallbackIDs       []string  `json:"fallback_ids"`
-	Priority          int       `json:"priority"`
-	IsDefault         bool      `json:"is_default"`
-	Enabled           bool      `json:"enabled"`
-	CreatedAt         time.Time `json:"created_at"`
-	UpdatedAt         time.Time `json:"updated_at"`
+	ID                 string                `json:"id"`
+	TenantID           string                `json:"tenant_id"`
+	Name               string                `json:"name"`
+	AllowedNodeIDs     []string              `json:"allowed_node_ids"`
+	HarnessInstanceID  string                `json:"harness_instance_id"`
+	Model              string                `json:"model,omitempty"`
+	ReasoningEffort    string                `json:"reasoning_effort,omitempty"`
+	Candidates         []CapabilityCandidate `json:"candidates"`
+	FollowCapabilityID string                `json:"follow_capability_id,omitempty"`
+	Tier               string                `json:"tier,omitempty"`
+	Tags               []string              `json:"tags"`
+	WhenToUse          string                `json:"when_to_use,omitempty"`
+	CostTier           string                `json:"cost_tier"`
+	SpeedTier          string                `json:"speed_tier"`
+	SupportsVision     bool                  `json:"supports_vision"`
+	FallbackIDs        []string              `json:"fallback_ids"`
+	Priority           int                   `json:"priority"`
+	IsDefault          bool                  `json:"is_default"`
+	Enabled            bool                  `json:"enabled"`
+	CreatedAt          time.Time             `json:"created_at"`
+	UpdatedAt          time.Time             `json:"updated_at"`
+}
+
+// NormalizeAllowedNodeIDs trims, deduplicates, and preserves user-defined priority order for node bindings.
+func NormalizeAllowedNodeIDs(raw []string) []string {
+	if len(raw) == 0 {
+		return []string{}
+	}
+	out := make([]string, 0, len(raw))
+	seen := make(map[string]struct{}, len(raw))
+	for _, item := range raw {
+		id := strings.TrimSpace(item)
+		if id == "" || len(id) > 128 {
+			continue
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
+	}
+	return out
+}
+
+// ValidateCapabilityTier verifies tier is one of "" | frontier | workhorse | review | fast_worker.
+func ValidateCapabilityTier(v string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "":
+		return "", nil
+	case "frontier", "workhorse", "review", "fast_worker":
+		return strings.ToLower(strings.TrimSpace(v)), nil
+	default:
+		return "", fmt.Errorf("invalid tier %q (want frontier|workhorse|review|fast_worker): %w", v, ErrInvalidInput)
+	}
+}
+
+// EffectiveCandidates returns the normalized candidate list of a profile, synthesizing a single-entry
+// slice from top-level fields when Candidates is empty and HarnessInstanceID is set.
+func (p CapabilityProfile) EffectiveCandidates() []CapabilityCandidate {
+	if len(p.Candidates) > 0 {
+		out := make([]CapabilityCandidate, 0, len(p.Candidates))
+		for _, c := range p.Candidates {
+			h := strings.TrimSpace(c.HarnessInstanceID)
+			if h == "" {
+				continue
+			}
+			out = append(out, CapabilityCandidate{
+				HarnessInstanceID: h,
+				Model:             strings.TrimSpace(c.Model),
+				ReasoningEffort:   strings.TrimSpace(c.ReasoningEffort),
+				AllowedNodeIDs:    NormalizeAllowedNodeIDs(c.AllowedNodeIDs),
+			})
+		}
+		if len(out) > 0 {
+			return out
+		}
+	}
+	if h := strings.TrimSpace(p.HarnessInstanceID); h != "" {
+		return []CapabilityCandidate{{
+			HarnessInstanceID: h,
+			Model:             strings.TrimSpace(p.Model),
+			ReasoningEffort:   strings.TrimSpace(p.ReasoningEffort),
+			AllowedNodeIDs:    NormalizeAllowedNodeIDs(p.AllowedNodeIDs),
+		}}
+	}
+	return []CapabilityCandidate{}
 }
 
 // CapabilityProfileRepo persists tenant-scoped CapabilityProfile catalog entries.

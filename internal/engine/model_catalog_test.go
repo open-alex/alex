@@ -15,7 +15,7 @@ import (
 	"github.com/open-alex/alex/internal/store/sqlite"
 )
 
-func TestModelCatalogSyncTelemetryAndTieredHybridStarterSuggestions(t *testing.T) {
+func TestModelCatalogSyncTelemetryAndScenarioTemplateSuggestions(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "alex.db"), obs.NewMetrics())
@@ -26,31 +26,31 @@ func TestModelCatalogSyncTelemetryAndTieredHybridStarterSuggestions(t *testing.T
 
 	fakeCatalog := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("ETag", `"v2"`)
+		w.Header().Set("ETag", `"v3"`)
 		_, _ = w.Write([]byte(`{
 			"openai": {
 				"id": "openai",
 				"models": {
-					"gpt-6.3-astra": {
-						"id": "gpt-6.3-astra",
-						"name": "GPT-6.3 Astra",
-						"description": "Flagship reasoning model for complex architecture and coding",
-						"release_date": "2026-12-11",
+					"gpt-5.4-pro": {
+						"id": "gpt-5.4-pro",
+						"name": "GPT-5.4 Pro",
+						"description": "Flagship reasoning model for complex architecture and research",
+						"release_date": "2026-06-11",
 						"attachment": true,
 						"reasoning": true,
 						"modalities": {"input": ["text", "image"]},
-						"limit": {"context": 1050000, "output": 65536},
-						"cost": {"input": 8, "output": 40}
+						"limit": {"context": 1000000, "output": 65536},
+						"cost": {"input": 10, "output": 40}
 					},
-					"gpt-6.2-sol": {
-						"id": "gpt-6.2-sol",
-						"name": "GPT-6.2 Sol",
-						"description": "Efficient reasoning model for everyday coding and strict review",
-						"release_date": "2026-11-17",
+					"gpt-5.4": {
+						"id": "gpt-5.4",
+						"name": "GPT-5.4",
+						"description": "Efficient reasoning model for review and verification",
+						"release_date": "2026-05-17",
 						"attachment": true,
 						"reasoning": true,
 						"modalities": {"input": ["text", "image"]},
-						"limit": {"context": 1050000, "output": 65536},
+						"limit": {"context": 1000000, "output": 65536},
 						"cost": {"input": 2, "output": 10}
 					}
 				}
@@ -58,63 +58,63 @@ func TestModelCatalogSyncTelemetryAndTieredHybridStarterSuggestions(t *testing.T
 			"anthropic": {
 				"id": "anthropic",
 				"models": {
-					"claude-fable-5-2": {
-						"id": "claude-fable-5-2",
-						"name": "Claude Fable 5.2",
-						"description": "Claude model for demanding reasoning and long-horizon agentic work",
-						"release_date": "2026-11-09",
+					"claude-opus-4-6": {
+						"id": "claude-opus-4-6",
+						"name": "Claude Opus 4.6",
+						"description": "Flagship Claude model for demanding reasoning and long-horizon work",
+						"release_date": "2026-05-09",
 						"attachment": true,
 						"reasoning": true,
 						"modalities": {"input": ["text", "image"]},
 						"limit": {"context": 1000000, "output": 65536},
 						"cost": {"input": 8, "output": 40}
 					},
-					"claude-opus-5-5": {
-						"id": "claude-opus-5-5",
-						"name": "Claude Opus 5.5",
-						"description": "Claude model for long-running agentic coding and knowledge work",
-						"release_date": "2026-09-22",
+					"claude-sonnet-4-6": {
+						"id": "claude-sonnet-4-6",
+						"name": "Claude Sonnet 4.6",
+						"description": "Workhorse Claude model for daily coding and writing",
+						"release_date": "2026-04-22",
 						"attachment": true,
 						"reasoning": true,
 						"modalities": {"input": ["text", "image"]},
 						"limit": {"context": 1000000, "output": 32768},
-						"cost": {"input": 4, "output": 20}
+						"cost": {"input": 3, "output": 15}
 					}
 				}
 			},
 			"google": {
 				"id": "google",
 				"models": {
-					"gemini-4-neon": {
-						"id": "gemini-4-neon",
-						"name": "Gemini 4 Neon",
-						"description": "Fast frontier multimodal coding and knowledge model",
-						"release_date": "2026-11-18",
+					"gemini-2.5-pro": {
+						"id": "gemini-2.5-pro",
+						"name": "Gemini 2.5 Pro",
+						"description": "Fast frontier multimodal workhorse model",
+						"release_date": "2026-05-18",
 						"attachment": true,
 						"reasoning": true,
 						"modalities": {"input": ["text", "image"]},
 						"limit": {"context": 1048576, "output": 65536},
-						"cost": {"input": 3, "output": 15}
+						"cost": {"input": 2.5, "output": 12}
 					}
 				}
 			},
 			"zhipuai": {
 				"id": "zhipuai",
 				"models": {
-					"glm-5.3": {
-						"id": "glm-5.3",
-						"name": "GLM-5.3",
-						"release_date": "2026-08-14",
+					"glm-4.5": {
+						"id": "glm-4.5",
+						"name": "GLM-4.5",
+						"release_date": "2026-03-14",
 						"open_weights": true,
 						"reasoning": true,
 						"limit": {"context": 1000000},
-						"cost": {"input": 1.2, "output": 4.2}
+						"cost": {"input": 1.0, "output": 4.0}
 					},
-					"glm-5.4": {
-						"id": "glm-5.4",
-						"name": "GLM-5.4",
-						"release_date": "2026-11-23",
-						"open_weights": false,
+					"glm-4.6": {
+						"id": "glm-4.6",
+						"name": "GLM-4.6",
+						"release_date": "2026-05-23",
+						"open_weights": true,
 						"reasoning": true,
 						"limit": {"context": 1000000},
 						"cost": {"input": 1.2, "output": 4.2}
@@ -124,37 +124,28 @@ func TestModelCatalogSyncTelemetryAndTieredHybridStarterSuggestions(t *testing.T
 			"moonshotai": {
 				"id": "moonshotai",
 				"models": {
-					"kimi-k3": {
-						"id": "kimi-k3",
-						"name": "Kimi K3",
-						"release_date": "2026-07-16",
+					"kimi-k2": {
+						"id": "kimi-k2",
+						"name": "Kimi K2",
+						"release_date": "2026-04-23",
 						"open_weights": true,
 						"reasoning": true,
 						"limit": {"context": 1048576},
-						"cost": {"input": 2, "output": 10}
-					},
-					"kimi-k3.1-pro": {
-						"id": "kimi-k3.1-pro",
-						"name": "Kimi K3.1 Pro",
-						"release_date": "2026-10-23",
-						"open_weights": true,
-						"reasoning": true,
-						"limit": {"context": 1048576},
-						"cost": {"input": 2, "output": 10}
+						"cost": {"input": 1.5, "output": 6.0}
 					}
 				}
 			},
 			"deepseek": {
 				"id": "deepseek",
 				"models": {
-					"deepseek-v4-pro": {
-						"id": "deepseek-v4-pro",
-						"name": "DeepSeek V4 Pro",
-						"release_date": "2026-08-13",
+					"deepseek-v3.2": {
+						"id": "deepseek-v3.2",
+						"name": "DeepSeek V3.2",
+						"release_date": "2026-04-13",
 						"open_weights": true,
 						"reasoning": true,
 						"limit": {"context": 1048576},
-						"cost": {"input": 0.66, "output": 1.98}
+						"cost": {"input": 0.6, "output": 1.8}
 					}
 				}
 			}
@@ -166,22 +157,22 @@ func TestModelCatalogSyncTelemetryAndTieredHybridStarterSuggestions(t *testing.T
 	now := time.Now().UTC()
 	for _, n := range []domain.Node{
 		{
-			ID: "node-mac", TenantID: scope.TenantID, Name: "Mac", State: domain.NodeStateOnline,
+			ID: "mac-studio", TenantID: scope.TenantID, Name: "Mac Studio", State: domain.NodeStateOnline,
 			CapacitySlots: 4, HarnessInstances: []string{"claude-code", "codex", "agy"},
 			HarnessDescriptors: []domain.HarnessDescriptor{
-				{ID: "claude-code", Kind: "claude-code", DefaultModel: "claude-opus-5-5", AvailableModels: []string{"claude-fable-5-2", "claude-opus-5-5", "passthrough/glm-5.4", "kimi-k3", "kimi-k3.1-pro"}, ModelsProbed: true, ProbeSource: "settings.json"},
-				{ID: "codex", Kind: "codex", DefaultModel: "gpt-6.2-sol", AvailableModels: []string{"gpt-6.3-astra", "gpt-6.2-sol", "auto-mode-classifier"}, ModelsProbed: true, ProbeSource: "config.toml"},
-				{ID: "agy", Kind: "agy", AvailableModels: []string{"gemini-4-neon-xhigh", "gemini-4-neon-medium", "gemini-pro-orchestrator-neon"}, ModelsProbed: true, ProbeSource: "agy models"},
+				{ID: "claude-code", Kind: "claude-code", DefaultModel: "claude-sonnet-4-6", AvailableModels: []string{"claude-opus-4-6", "claude-sonnet-4-6", "glm-4.6", "kimi-k2"}, ModelsProbed: true, ProbeSource: "settings.json"},
+				{ID: "codex", Kind: "codex", DefaultModel: "gpt-5.4", AvailableModels: []string{"gpt-5.4-pro", "gpt-5.4", "auto-mode-classifier"}, ModelsProbed: true, ProbeSource: "config.toml"},
+				{ID: "agy", Kind: "agy", AvailableModels: []string{"gemini-2.5-pro-xhigh", "gemini-2.5-pro-medium"}, ModelsProbed: true, ProbeSource: "agy models"},
 			},
 			UpdatedAt: now,
 		},
 		{
-			ID: "node-linux", TenantID: scope.TenantID, Name: "Linux Box", State: domain.NodeStateOnline,
+			ID: "linux-worker-1", TenantID: scope.TenantID, Name: "Linux Worker 1", State: domain.NodeStateOnline,
 			CapacitySlots: 4, HarnessInstances: []string{"claude-code", "codex", "agy"},
 			HarnessDescriptors: []domain.HarnessDescriptor{
-				{ID: "claude-code", Kind: "claude-code", DefaultModel: "gateway/coder-v1", AvailableModels: []string{"gateway/coder-v1", "claude-fable-5-2", "claude-opus-5-5", "glm-5.3", "kimi-k3.1-pro", "deepseek-v4-pro"}, ModelsProbed: true, ProbeSource: "settings.json"},
-				{ID: "codex", Kind: "codex", DefaultModel: "gpt-6.2-sol", AvailableModels: []string{"gpt-6.2-sol"}, ModelsProbed: true, ProbeSource: "config.toml"},
-				{ID: "agy", Kind: "agy", AvailableModels: []string{"gemini-4-neon-xhigh"}, ModelsProbed: true, ProbeSource: "agy models"},
+				{ID: "claude-code", Kind: "claude-code", DefaultModel: "vllm/qwen3-coder", AvailableModels: []string{"vllm/qwen3-coder", "claude-opus-4-6", "claude-sonnet-4-6", "glm-4.5", "kimi-k2", "deepseek-v3.2"}, ModelsProbed: true, ProbeSource: "settings.json"},
+				{ID: "codex", Kind: "codex", DefaultModel: "gpt-5.4", AvailableModels: []string{"gpt-5.4"}, ModelsProbed: true, ProbeSource: "config.toml"},
+				{ID: "agy", Kind: "agy", AvailableModels: []string{"gemini-2.5-pro-xhigh"}, ModelsProbed: true, ProbeSource: "agy models"},
 			},
 			UpdatedAt: now,
 		},
@@ -202,54 +193,63 @@ func TestModelCatalogSyncTelemetryAndTieredHybridStarterSuggestions(t *testing.T
 	if !snap.CatalogAvailable {
 		t.Fatalf("expected CatalogAvailable=true")
 	}
-	if f := snap.Models["claude-fable-5-2"]; !f.FoundInCatalog || !slices.Contains(f.RecommendedRoles, "architect") || f.RecommendedEffort != "high" {
-		t.Fatalf("unexpected SOTA intel for claude-fable-5-2: %+v", f)
+	if f := snap.Models["claude-opus-4-6"]; !f.FoundInCatalog || !slices.Contains(f.RecommendedRoles, "frontier") || f.RecommendedEffort != "high" {
+		t.Fatalf("unexpected frontier intel for claude-opus-4-6: %+v", f)
 	}
-	if neon := snap.Models["gemini-4-neon-xhigh"]; !neon.FoundInCatalog || neon.MatchedID != "gemini-4-neon" || !slices.Contains(neon.RecommendedRoles, "coding") {
-		t.Fatalf("unexpected coding/docs intel for gemini-4-neon-xhigh: %+v", neon)
+	if g := snap.Models["gemini-2.5-pro-xhigh"]; !g.FoundInCatalog || g.MatchedID != "gemini-2.5-pro" || !slices.Contains(g.RecommendedRoles, "workhorse") {
+		t.Fatalf("unexpected workhorse intel for gemini-2.5-pro-xhigh: %+v", g)
 	}
-	if priv := snap.Models["gateway/coder-v1"]; priv.FoundInCatalog || !slices.Contains(priv.RecommendedTags, "intranet") {
-		t.Fatalf("unexpected unlisted gateway intel: %+v", priv)
+	if custom := snap.Models["vllm/qwen3-coder"]; custom.FoundInCatalog || !slices.Contains(custom.RecommendedTags, "custom") {
+		t.Fatalf("unexpected unlisted custom model intel: %+v", custom)
 	}
 
-	recs, err := svc.SuggestStarterCapabilities(ctx, scope)
+	// 1. General template (domain-agnostic, 3 concise roles)
+	genRecs, err := svc.SuggestStarterCapabilities(ctx, scope, "general")
 	if err != nil {
-		t.Fatalf("SuggestStarterCapabilities: %v", err)
+		t.Fatalf("SuggestStarterCapabilities(general): %v", err)
+	}
+	if len(genRecs) != 3 || !genRecs[0].IsDefault || genRecs[0].Playbook == "" {
+		t.Fatalf("expected 3 general roles with default + playbook, got %+v", genRecs)
 	}
 
-	check := func(harness, model, effort, wantTag string) bool {
-		for _, r := range recs {
-			if r.HarnessInstanceID == harness && r.Model == model && r.ReasoningEffort == effort && slices.Contains(r.Tags, wantTag) {
-				return true
-			}
+	// 2. Engineering template (5 roles with ordered candidate chains + follow_capability_id)
+	engRecs, err := svc.SuggestStarterCapabilities(ctx, scope, "engineering")
+	if err != nil {
+		t.Fatalf("SuggestStarterCapabilities(engineering): %v", err)
+	}
+	if len(engRecs) != 5 {
+		t.Fatalf("expected 5 engineering roles, got %d", len(engRecs))
+	}
+	byID := make(map[string]engine.StarterCapabilityRecommendation, len(engRecs))
+	for _, r := range engRecs {
+		byID[r.ID] = r
+	}
+	arch := byID["role-architect"]
+	if len(arch.Candidates) < 2 || arch.Candidates[0].Model != "gpt-5.4-pro" || arch.Candidates[1].Model != "claude-opus-4-6" {
+		t.Fatalf("expected frontier chain [gpt-5.4-pro, claude-opus-4-6], got %+v", arch.Candidates)
+	}
+	docs := byID["role-docs"]
+	if docs.FollowCapabilityID != "role-coding" {
+		t.Fatalf("expected role-docs to follow role-coding, got %+v", docs)
+	}
+	worker := byID["role-worker"]
+	var workerModels []string
+	for _, c := range worker.Candidates {
+		workerModels = append(workerModels, c.Model)
+	}
+	for _, want := range []string{"kimi-k2", "glm-4.6", "glm-4.5", "deepseek-v3.2"} {
+		if !slices.Contains(workerModels, want) {
+			t.Fatalf("expected heterogeneous worker chain to include %s, got %+v", want, workerModels)
 		}
-		return false
 	}
-	if !check("codex", "gpt-6.3-astra", "high", "architect") {
-		t.Fatalf("missing SOTA codex gpt-6.3-astra high in %+v", recs)
+
+	// 3. Research & Minimal templates
+	resRecs, err := svc.SuggestStarterCapabilities(ctx, scope, "research")
+	if err != nil || len(resRecs) != 4 {
+		t.Fatalf("expected 4 research roles, got %d err=%v", len(resRecs), err)
 	}
-	if !check("claude-code", "claude-fable-5-2", "high", "architect") {
-		t.Fatalf("missing SOTA claude-fable-5-2 high in %+v", recs)
-	}
-	if !check("agy", "gemini-4-neon-xhigh", "xhigh", "coding") {
-		t.Fatalf("missing AGY gemini-4-neon-xhigh in %+v", recs)
-	}
-	if !check("claude-code", "claude-opus-5-5", "xhigh", "coding") {
-		t.Fatalf("missing Claude opus-5-5 xhigh in %+v", recs)
-	}
-	if !check("codex", "gpt-6.2-sol", "xhigh", "review") {
-		t.Fatalf("missing Review codex gpt-6.2-sol xhigh in %+v", recs)
-	}
-	if !check("claude-code", "passthrough/glm-5.4", "xhigh", "worker") {
-		t.Fatalf("missing latest GLM worker passthrough/glm-5.4 in %+v", recs)
-	}
-	if !check("claude-code", "glm-5.3", "xhigh", "worker") {
-		t.Fatalf("missing heterogeneous Linux companion GLM worker glm-5.3 in %+v", recs)
-	}
-	if !check("claude-code", "kimi-k3.1-pro", "xhigh", "worker") {
-		t.Fatalf("missing latest Kimi worker kimi-k3.1-pro in %+v", recs)
-	}
-	if !check("claude-code", "deepseek-v4-pro", "xhigh", "worker") {
-		t.Fatalf("missing latest DeepSeek worker deepseek-v4-pro in %+v", recs)
+	minRecs, err := svc.SuggestStarterCapabilities(ctx, scope, "minimal")
+	if err != nil || len(minRecs) != 1 || !minRecs[0].IsDefault {
+		t.Fatalf("expected 1 minimal default role, got %+v err=%v", minRecs, err)
 	}
 }

@@ -74,24 +74,28 @@ type ModelCatalogSnapshot struct {
 	LocalStats       map[string]LocalModelStats `json:"local_stats"`
 }
 
-// StarterCapabilityRecommendation proposes a ready-to-apply dispatch rule built from
-// live online nodes' real probed descriptors and models.dev metadata.
+// StarterCapabilityRecommendation proposes a ready-to-apply Dispatch Role (with its ordered
+// candidate chain) built from live online nodes' real probed descriptors and models.dev metadata.
 type StarterCapabilityRecommendation struct {
-	ID                string   `json:"id"`
-	Name              string   `json:"name"`
-	NodeID            string   `json:"node_id,omitempty"`
-	HarnessInstanceID string   `json:"harness_instance_id"`
-	Model             string   `json:"model,omitempty"`
-	ReasoningEffort   string   `json:"reasoning_effort,omitempty"`
-	Tags              []string `json:"tags"`
-	WhenToUse         string   `json:"when_to_use"`
-	CostTier          string   `json:"cost_tier"`
-	SpeedTier         string   `json:"speed_tier"`
-	SupportsVision    bool     `json:"supports_vision"`
-	FallbackIDs       []string `json:"fallback_ids"`
-	Priority          int      `json:"priority"`
-	IsDefault         bool     `json:"is_default"`
-	Reason            string   `json:"reason"`
+	ID                 string                       `json:"id"`
+	Name               string                       `json:"name"`
+	AllowedNodeIDs     []string                     `json:"allowed_node_ids"`
+	HarnessInstanceID  string                       `json:"harness_instance_id"`
+	Model              string                       `json:"model,omitempty"`
+	ReasoningEffort    string                       `json:"reasoning_effort,omitempty"`
+	Candidates         []domain.CapabilityCandidate `json:"candidates"`
+	FollowCapabilityID string                       `json:"follow_capability_id,omitempty"`
+	Tier               string                       `json:"tier,omitempty"`
+	Tags               []string                     `json:"tags"`
+	WhenToUse          string                       `json:"when_to_use"`
+	CostTier           string                       `json:"cost_tier"`
+	SpeedTier          string                       `json:"speed_tier"`
+	SupportsVision     bool                         `json:"supports_vision"`
+	FallbackIDs        []string                     `json:"fallback_ids"`
+	Priority           int                          `json:"priority"`
+	IsDefault          bool                         `json:"is_default"`
+	Reason             string                       `json:"reason"`
+	Playbook           string                       `json:"playbook,omitempty"`
 }
 
 type catalogModelSpec struct {
@@ -504,8 +508,8 @@ func isUtilityOrNonAgentModel(raw string, spec catalogModelSpec) bool {
 	return false
 }
 
-// extractVersionTuple extracts up to 3 numeric version segments (e.g. "gpt-6.3-astra" -> [6,3],
-// "claude-fable-5-2" -> [5,2], "kimi-k3.1-pro" -> [3,1]) for deterministic newest-version sorting.
+// extractVersionTuple extracts up to 3 numeric version segments (e.g. "gpt-5.4-pro" -> [5,4],
+// "claude-opus-4-6" -> [4,6], "kimi-k2.5" -> [2,5]) for deterministic newest-version sorting.
 func extractVersionTuple(raw string) []int {
 	base := stripTrailingEffortSuffix(modelBaseSlug(raw))
 	// Strip known token-count markers like 256k, 60b so they don't confuse version numbers.
@@ -580,7 +584,7 @@ func buildModelIntel(rawModel string, spec catalogModelSpec, matchedID string, f
 
 	_, isValueWorker := isOpenValueWorkerFamily(base, spec)
 	isSOTAFlagship := (found && !spec.OpenWeights && (spec.CostInput >= 6.0 || spec.CostOutput >= 30.0)) ||
-		strings.Contains(base, "fable") || strings.Contains(base, "astra") || base == "o3"
+		base == "o3" || strings.HasSuffix(base, "-pro") && strings.HasPrefix(base, "gpt-")
 	isLightweight := strings.Contains(base, "carbon") || strings.Contains(base, "haiku") ||
 		strings.Contains(base, "-mini") || strings.Contains(base, "-nano") ||
 		strings.Contains(base, "-flash") || strings.Contains(base, "-lite") || strings.HasSuffix(base, "-low")
@@ -590,50 +594,50 @@ func buildModelIntel(rawModel string, spec catalogModelSpec, matchedID string, f
 		intel.RecommendedCostTier = "high"
 		intel.RecommendedSpeedTier = "medium"
 		intel.RecommendedEffort = "high"
-		intel.RecommendedRoles = []string{"architect"}
-		intel.RecommendedTags = []string{"architect", "sota", "planning"}
-		intel.RecommendedWhenToUse = "顶级前沿 SOTA 模型，负责全局架构规划、复杂方案权衡与顶层任务拆解。"
+		intel.RecommendedRoles = []string{"frontier"}
+		intel.RecommendedTags = []string{"frontier", "planning"}
+		intel.RecommendedWhenToUse = "顶级前沿旗舰模型，适合复杂架构规划、深度分析与顶层任务拆解。"
 	case isValueWorker:
 		intel.RecommendedCostTier = "low"
 		intel.RecommendedSpeedTier = "fast"
 		intel.RecommendedEffort = "xhigh"
-		intel.RecommendedRoles = []string{"worker"}
-		intel.RecommendedTags = []string{"worker", "implement", "profiling", "fast"}
-		intel.RecommendedWhenToUse = "高性价比实现 Worker：不负责高层架构拍板，专注按已细化设计高质量落地代码与批量任务。"
+		intel.RecommendedRoles = []string{"fast_worker"}
+		intel.RecommendedTags = []string{"worker", "fast"}
+		intel.RecommendedWhenToUse = "高性价比批量执行模型：按明确方案高效落地实现、整理与后台扫描。"
 	case isLightweight:
 		intel.RecommendedCostTier = "low"
 		intel.RecommendedSpeedTier = "fast"
 		intel.RecommendedEffort = "low"
-		intel.RecommendedRoles = []string{"worker"}
-		intel.RecommendedTags = []string{"worker", "profiling", "research", "fast"}
-		intel.RecommendedWhenToUse = "低成本高速模型，适合只读仓库扫描、代码画像与高频轻量任务。"
+		intel.RecommendedRoles = []string{"fast_worker"}
+		intel.RecommendedTags = []string{"worker", "profiling", "fast"}
+		intel.RecommendedWhenToUse = "低成本高速模型，适合只读检索、知识画像与高频轻量任务。"
 	case strings.HasPrefix(base, "gpt-") || strings.Contains(base, "codex"):
 		intel.RecommendedCostTier = "medium"
 		intel.RecommendedSpeedTier = "fast"
 		intel.RecommendedEffort = "xhigh"
-		intel.RecommendedRoles = []string{"review", "coding"}
-		intel.RecommendedTags = []string{"review", "testing", "verification", "cli", "coding"}
-		intel.RecommendedWhenToUse = "适合严格 Code Review、边界测试补齐、质量验收与精准终端验证。"
-	case strings.HasPrefix(base, "gemini-") || strings.Contains(base, "opus"):
+		intel.RecommendedRoles = []string{"review", "workhorse"}
+		intel.RecommendedTags = []string{"review", "verification"}
+		intel.RecommendedWhenToUse = "适合严谨评审、事实与边界核查、自动化验证及命令行执行。"
+	case strings.HasPrefix(base, "gemini-") || strings.Contains(base, "opus") || strings.Contains(base, "sonnet"):
 		intel.RecommendedCostTier = "medium"
 		intel.RecommendedSpeedTier = "fast"
 		intel.RecommendedEffort = "xhigh"
-		intel.RecommendedRoles = []string{"coding", "docs"}
-		intel.RecommendedTags = []string{"coding", "design", "docs", "general", "knowledge", "multimodal"}
-		intel.RecommendedWhenToUse = "主力编码与世界知识模型：负责根据架构框架填充细节设计、主力开发、文档编写与润色。"
+		intel.RecommendedRoles = []string{"workhorse"}
+		intel.RecommendedTags = []string{"workhorse", "general", "multimodal"}
+		intel.RecommendedWhenToUse = "综合主力模型：适合日常开发、方案细化、资料调研、长文写作与多模态理解。"
 	case strings.Contains(clean, "/"):
 		intel.RecommendedCostTier = "low"
 		intel.RecommendedSpeedTier = "fast"
 		intel.RecommendedEffort = "medium"
-		intel.RecommendedRoles = []string{"worker", "coding"}
-		intel.RecommendedTags = []string{"worker", "coding", "intranet"}
-		intel.RecommendedWhenToUse = fmt.Sprintf("节点私有/内部网关模型（%s），适合对应机器上的内网开发与代码实现。", clean)
+		intel.RecommendedRoles = []string{"fast_worker", "workhorse"}
+		intel.RecommendedTags = []string{"worker", "custom"}
+		intel.RecommendedWhenToUse = fmt.Sprintf("节点自定义通道模型（%s），适合对应机器上的专项任务与批量执行。", clean)
 	default:
 		intel.RecommendedCostTier = "medium"
 		intel.RecommendedSpeedTier = "medium"
 		intel.RecommendedEffort = "medium"
-		intel.RecommendedRoles = []string{"coding", "docs"}
-		intel.RecommendedTags = []string{"coding", "general"}
+		intel.RecommendedRoles = []string{"workhorse"}
+		intel.RecommendedTags = []string{"general"}
 		if spec.Description != "" {
 			intel.RecommendedWhenToUse = spec.Description
 		} else {
@@ -802,13 +806,9 @@ func compareCandidatesNewestFirst(a, b discoveredModelCandidate) int {
 }
 
 // SuggestStarterCapabilities inspects online nodes' real probed descriptors and models.dev metadata
-// to propose a 4-tier hybrid architecture:
-//
-//	Tier 1 (architect): SOTA flagship reasoning for top-level architecture & planning (high)
-//	Tier 2 (coding + docs): Workhorse frontier coding/detail-design & world knowledge/docs (xhigh)
-//	Tier 3 (review): Independent strict code review & verification (xhigh)
-//	Tier 4 (worker): Latest low-cost high-efficiency execution workers (GLM / Kimi / DeepSeek, xhigh)
-func (s *Service) SuggestStarterCapabilities(ctx context.Context, scope domain.AuthScope) ([]StarterCapabilityRecommendation, error) {
+// to synthesize ready-to-apply Dispatch Roles (each carrying its full ordered candidate chain) for the
+// selected scenario template: "general" (default) | "engineering" | "research" | "minimal".
+func (s *Service) SuggestStarterCapabilities(ctx context.Context, scope domain.AuthScope, templateID string) ([]StarterCapabilityRecommendation, error) {
 	now := s.now()
 	s.modelCatalog.ensureFresh(ctx, false, now)
 
@@ -829,7 +829,6 @@ func (s *Service) SuggestStarterCapabilities(ctx context.Context, scope domain.A
 		return []StarterCapabilityRecommendation{}, nil
 	}
 
-	// Build candidate inventory keyed by (harness_id, exact_model_id) across online nodes.
 	candByKey := make(map[string]*discoveredModelCandidate)
 	for _, n := range onlineNodes {
 		for _, d := range n.HarnessDescriptors {
@@ -887,34 +886,6 @@ func (s *Service) SuggestStarterCapabilities(ctx context.Context, scope domain.A
 		return filtered[0], true
 	}
 
-	var recs []StarterCapabilityRecommendation
-	usedIDs := make(map[string]bool)
-	uniqueID := func(base string) string {
-		clean := sanitizeCapabilitySlug(base)
-		if !usedIDs[clean] {
-			usedIDs[clean] = true
-			return clean
-		}
-		for i := 2; i <= 20; i++ {
-			cand := fmt.Sprintf("%s-%d", clean, i)
-			if !usedIDs[cand] {
-				usedIDs[cand] = true
-				return cand
-			}
-		}
-		return clean
-	}
-	scopeFor := func(c discoveredModelCandidate) (string, string) {
-		if len(c.nodes) == 1 {
-			return c.nodes[0].ID, fmt.Sprintf("仅 %s 实测支持 %s", c.nodes[0].Name, c.model)
-		}
-		names := make([]string, 0, len(c.nodes))
-		for _, n := range c.nodes {
-			names = append(names, n.Name)
-		}
-		return "", fmt.Sprintf("%d/%d 台在线机器实测支持（%s）", len(c.nodes), len(onlineNodes), strings.Join(names, "、"))
-	}
-
 	isOpenAIModel := func(c discoveredModelCandidate) bool {
 		return c.spec.ProviderID == "openai" || strings.HasPrefix(c.base, "gpt-") || c.base == "o3"
 	}
@@ -926,236 +897,111 @@ func (s *Service) SuggestStarterCapabilities(ctx context.Context, scope domain.A
 	}
 	isSOTAPriceBand := func(c discoveredModelCandidate) bool {
 		return (c.found && !c.spec.OpenWeights && (c.spec.CostInput >= 6.0 || c.spec.CostOutput >= 30.0)) ||
-			strings.Contains(c.base, "fable") || strings.Contains(c.base, "astra")
+			c.base == "o3" || (strings.HasSuffix(c.base, "-pro") && strings.HasPrefix(c.base, "gpt-"))
 	}
 
-	// ---------------- TIER 1: SOTA Architecture Planning (high) ----------------
-	var sotaIDs []string
+	appendUniqueCand := func(list []domain.CapabilityCandidate, h, m, effort string) []domain.CapabilityCandidate {
+		for _, existing := range list {
+			if existing.HarnessInstanceID == h && existing.Model == m {
+				return list
+			}
+		}
+		return append(list, domain.CapabilityCandidate{
+			HarnessInstanceID: h,
+			Model:             m,
+			ReasoningEffort:   effort,
+			AllowedNodeIDs:    []string{},
+		})
+	}
+
+	// Build reusable tier candidate chains from the cluster's real probed models.
+	var frontierChain, workhorseChain, reviewChain, workerChain []domain.CapabilityCandidate
 	var chosenCodexSOTA, chosenClaudeSOTA string
 
 	if best, ok := pickBest(func(c discoveredModelCandidate) bool {
 		return c.harnessID == "codex" && isOpenAIModel(c) && isSOTAPriceBand(c) && !c.hasEffortSuffix()
 	}); ok {
 		chosenCodexSOTA = best.base
-		nodeID, covTxt := scopeFor(best)
-		id := uniqueID("sota-architect-codex")
-		sotaIDs = append(sotaIDs, id)
-		recs = append(recs, StarterCapabilityRecommendation{
-			ID:                id,
-			Name:              "SOTA 架构规划 · " + shortModelLabel(best.model),
-			NodeID:            nodeID,
-			HarnessInstanceID: best.harnessID,
-			Model:             best.model,
-			ReasoningEffort:   "high",
-			Tags:              []string{"architect", "sota", "planning"},
-			WhenToUse:         "顶级前沿 SOTA 模型，负责全局架构规划、关键技术选型与顶层任务拆解。",
-			CostTier:          "high",
-			SpeedTier:         "medium",
-			SupportsVision:    best.spec.SupportsVision,
-			Priority:          10,
-			Reason:            "架构规划首选（Codex 旗舰）：" + covTxt,
-		})
+		frontierChain = appendUniqueCand(frontierChain, best.harnessID, best.model, "high")
 	}
-
 	if best, ok := pickBest(func(c discoveredModelCandidate) bool {
 		return c.harnessID == "claude-code" && isAnthropicModel(c) && isSOTAPriceBand(c) && !c.hasEffortSuffix()
 	}); ok {
 		chosenClaudeSOTA = best.base
-		nodeID, covTxt := scopeFor(best)
-		id := uniqueID("sota-architect-claude")
-		sotaIDs = append(sotaIDs, id)
-		recs = append(recs, StarterCapabilityRecommendation{
-			ID:                id,
-			Name:              "SOTA 架构规划 · " + shortModelLabel(best.model),
-			NodeID:            nodeID,
-			HarnessInstanceID: best.harnessID,
-			Model:             best.model,
-			ReasoningEffort:   "high",
-			Tags:              []string{"architect", "sota", "planning"},
-			WhenToUse:         "顶级前沿 SOTA 模型，负责长程架构规划与深度技术拆解，与 Codex 旗舰互为备援。",
-			CostTier:          "high",
-			SpeedTier:         "medium",
-			SupportsVision:    best.spec.SupportsVision,
-			Priority:          15,
-			Reason:            "架构规划备援（Claude Code 旗舰）：" + covTxt,
-		})
+		frontierChain = appendUniqueCand(frontierChain, best.harnessID, best.model, "high")
 	}
 
-	// ---------------- TIER 2: Everyday Coding / Detail Design & World Knowledge / Docs (xhigh) ----------------
-	var codingIDs []string
-
-	// Prefer AGY frontier -xhigh variant (e.g. gemini-4-neon-xhigh) for Coding + Knowledge/Docs.
 	if best, ok := pickBest(func(c discoveredModelCandidate) bool {
 		return c.harnessID == "agy" && isGoogleModel(c) && !c.isLightVariant() && strings.HasSuffix(c.base, "-xhigh")
 	}); ok {
-		nodeID, covTxt := scopeFor(best)
-		id := uniqueID("coding-docs-agy")
-		codingIDs = append(codingIDs, id)
-		recs = append(recs, StarterCapabilityRecommendation{
-			ID:                id,
-			Name:              "主力编码与文档 · " + shortModelLabel(best.model),
-			NodeID:            nodeID,
-			HarnessInstanceID: best.harnessID,
-			Model:             best.model,
-			ReasoningEffort:   "xhigh",
-			Tags:              []string{"coding", "design", "docs", "general", "knowledge", "multimodal"},
-			WhenToUse:         "主力编码与世界知识模型：根据 SOTA 架构填充细节设计、日常编码、文档编写与润色、多模态读图。",
-			CostTier:          "medium",
-			SpeedTier:         "fast",
-			SupportsVision:    true,
-			Priority:          20,
-			IsDefault:         true,
-			Reason:            "日常编码 + 知识文档主力（AGY xhigh）：" + covTxt,
-		})
+		workhorseChain = appendUniqueCand(workhorseChain, best.harnessID, best.model, "xhigh")
 	} else if best, ok := pickBest(func(c discoveredModelCandidate) bool {
 		return c.harnessID == "agy" && isGoogleModel(c) && !c.isLightVariant()
 	}); ok {
-		nodeID, covTxt := scopeFor(best)
-		id := uniqueID("coding-docs-agy")
-		codingIDs = append(codingIDs, id)
-		recs = append(recs, StarterCapabilityRecommendation{
-			ID:                id,
-			Name:              "主力编码与文档 · " + shortModelLabel(best.model),
-			NodeID:            nodeID,
-			HarnessInstanceID: best.harnessID,
-			Model:             best.model,
-			ReasoningEffort:   "xhigh",
-			Tags:              []string{"coding", "design", "docs", "general", "knowledge", "multimodal"},
-			WhenToUse:         "主力编码与世界知识模型：根据 SOTA 架构填充细节设计、日常编码、文档编写与润色。",
-			CostTier:          "medium",
-			SpeedTier:         "fast",
-			SupportsVision:    true,
-			Priority:          20,
-			IsDefault:         true,
-			Reason:            "日常编码 + 知识文档主力（AGY）：" + covTxt,
-		})
+		workhorseChain = appendUniqueCand(workhorseChain, best.harnessID, best.model, "xhigh")
 	}
-
-	// Anthropic workhorse coding + docs model on claude-code (distinct from SOTA flagship, e.g. claude-opus-5-5).
 	if best, ok := pickBest(func(c discoveredModelCandidate) bool {
 		return c.harnessID == "claude-code" && isAnthropicModel(c) && !c.isLightVariant() && !c.hasEffortSuffix() && c.base != chosenClaudeSOTA
 	}); ok {
-		nodeID, covTxt := scopeFor(best)
-		id := uniqueID("coding-docs-claude")
-		codingIDs = append(codingIDs, id)
-		recs = append(recs, StarterCapabilityRecommendation{
-			ID:                id,
-			Name:              "主力编码与文档 · " + shortModelLabel(best.model),
-			NodeID:            nodeID,
-			HarnessInstanceID: best.harnessID,
-			Model:             best.model,
-			ReasoningEffort:   "xhigh",
-			Tags:              []string{"coding", "design", "docs", "refactor", "knowledge"},
-			WhenToUse:         "主力编码与细化设计模型：填充架构细节、跨文件开发与文档润色，与 AGY 主力互为备援。",
-			CostTier:          "medium",
-			SpeedTier:         "medium",
-			SupportsVision:    best.spec.SupportsVision,
-			Priority:          25,
-			IsDefault:         len(codingIDs) == 1,
-			Reason:            "日常编码 + 知识文档主力（Claude Code xhigh）：" + covTxt,
-		})
+		workhorseChain = appendUniqueCand(workhorseChain, best.harnessID, best.model, "xhigh")
+	} else if best, ok := pickBest(func(c discoveredModelCandidate) bool {
+		return c.harnessID == "claude-code" && isAnthropicModel(c) && !c.isLightVariant() && !c.hasEffortSuffix()
+	}); ok {
+		workhorseChain = appendUniqueCand(workhorseChain, best.harnessID, best.model, "xhigh")
 	}
 
-	// ---------------- TIER 3: Independent Code Review & Verification (xhigh) ----------------
-	var reviewID string
 	if best, ok := pickBest(func(c discoveredModelCandidate) bool {
 		return c.harnessID == "codex" && isOpenAIModel(c) && !c.isLightVariant() && !c.hasEffortSuffix() && c.base != chosenCodexSOTA && !isSOTAPriceBand(c)
 	}); ok {
-		nodeID, covTxt := scopeFor(best)
-		reviewID = uniqueID("review-codex")
-		recs = append(recs, StarterCapabilityRecommendation{
-			ID:                reviewID,
-			Name:              "严格评审与验收 · " + shortModelLabel(best.model),
-			NodeID:            nodeID,
-			HarnessInstanceID: best.harnessID,
-			Model:             best.model,
-			ReasoningEffort:   "xhigh",
-			Tags:              []string{"review", "testing", "verification", "cli"},
-			WhenToUse:         "独立评审与质量把关：严格 Code Review、边界测试补齐与终端回归验收。",
-			CostTier:          "medium",
-			SpeedTier:         "fast",
-			SupportsVision:    best.spec.SupportsVision,
-			Priority:          30,
-			Reason:            "独立评审首选（Codex xhigh）：" + covTxt,
-		})
+		reviewChain = appendUniqueCand(reviewChain, best.harnessID, best.model, "xhigh")
+	} else if best, ok := pickBest(func(c discoveredModelCandidate) bool {
+		return c.harnessID == "codex" && isOpenAIModel(c) && !c.isLightVariant() && !c.hasEffortSuffix()
+	}); ok {
+		reviewChain = appendUniqueCand(reviewChain, best.harnessID, best.model, "xhigh")
+	}
+	for _, wc := range workhorseChain {
+		reviewChain = appendUniqueCand(reviewChain, wc.HarnessInstanceID, wc.Model, wc.ReasoningEffort)
 	}
 
-	// ---------------- TIER 4: Low-Cost Execution Workers (GLM / Kimi / DeepSeek latest, xhigh) ----------------
-	var workerIDs []string
-	workerFamilies := []struct {
-		key   string
-		label string
-	}{
-		{"glm", "GLM"},
-		{"kimi", "Kimi"},
-		{"deepseek", "DeepSeek"},
-	}
-	for idx, wf := range workerFamilies {
+	// Low-cost execution workers: latest GLM / Kimi / DeepSeek (+ companion versions when heterogeneous nodes differ).
+	for _, famKey := range []string{"kimi", "glm", "deepseek"} {
 		matchFamily := func(c discoveredModelCandidate) bool {
 			if c.harnessID != "claude-code" && c.harnessID != "codex" {
 				return false
 			}
 			fam, ok := isOpenValueWorkerFamily(c.base, c.spec)
-			return ok && fam == wf.key && !c.hasEffortSuffix()
+			return ok && fam == famKey && !c.hasEffortSuffix()
 		}
-		// Prefer claude-code if available, else codex.
 		pickForNodes := func(subset []domain.Node) (discoveredModelCandidate, bool) {
 			allowed := make(map[string]bool, len(subset))
 			for _, n := range subset {
 				allowed[n.ID] = true
 			}
-			best, ok := pickBest(func(c discoveredModelCandidate) bool {
-				if c.harnessID != "claude-code" || !matchFamily(c) {
-					return false
-				}
-				for _, n := range c.nodes {
-					if allowed[n.ID] {
-						return true
+			for _, wantH := range []string{"claude-code", ""} {
+				if best, ok := pickBest(func(c discoveredModelCandidate) bool {
+					if wantH != "" && c.harnessID != wantH {
+						return false
 					}
+					if !matchFamily(c) {
+						return false
+					}
+					for _, n := range c.nodes {
+						if allowed[n.ID] {
+							return true
+						}
+					}
+					return false
+				}); ok {
+					return best, true
 				}
-				return false
-			})
-			if ok {
-				return best, true
 			}
-			return pickBest(func(c discoveredModelCandidate) bool {
-				if !matchFamily(c) {
-					return false
-				}
-				for _, n := range c.nodes {
-					if allowed[n.ID] {
-						return true
-					}
-				}
-				return false
-			})
+			return discoveredModelCandidate{}, false
 		}
-
 		best, ok := pickForNodes(onlineNodes)
 		if !ok {
 			continue
 		}
-		nodeID, covTxt := scopeFor(best)
-		id := uniqueID("worker-" + wf.key)
-		workerIDs = append(workerIDs, id)
-		recs = append(recs, StarterCapabilityRecommendation{
-			ID:                id,
-			Name:              fmt.Sprintf("低成本实现 · %s (%s)", wf.label, shortModelLabel(best.model)),
-			NodeID:            nodeID,
-			HarnessInstanceID: best.harnessID,
-			Model:             best.model,
-			ReasoningEffort:   "xhigh",
-			Tags:              []string{"worker", "implement", "profiling", "fast"},
-			WhenToUse:         fmt.Sprintf("低成本代码实现 Worker（%s 最新款）：不负责高层架构拍板，专注按细化设计快速写代码、补单测与批量扫描。", wf.label),
-			CostTier:          "low",
-			SpeedTier:         "fast",
-			SupportsVision:    best.spec.SupportsVision,
-			Priority:          40 + idx*5,
-			Reason:            fmt.Sprintf("低成本实现 Worker（%s 最新）：%s", wf.label, covTxt),
-		})
-
-		// If the newest model of this family only exists on a subset of online nodes (e.g. passthrough/glm-5.4
-		// on Mac vs glm-5.3 on Linux), also add a companion worker for the remaining nodes when they have an older version.
+		workerChain = appendUniqueCand(workerChain, best.harnessID, best.model, "xhigh")
 		if len(best.nodes) < len(onlineNodes) {
 			covered := make(map[string]bool, len(best.nodes))
 			for _, n := range best.nodes {
@@ -1168,101 +1014,141 @@ func (s *Service) SuggestStarterCapabilities(ctx context.Context, scope domain.A
 				}
 			}
 			if alt, altOK := pickForNodes(uncovered); altOK && alt.model != best.model {
-				altNodeID, altCovTxt := scopeFor(alt)
-				altID := uniqueID("worker-" + wf.key + "-alt")
-				workerIDs = append(workerIDs, altID)
-				recs = append(recs, StarterCapabilityRecommendation{
-					ID:                altID,
-					Name:              fmt.Sprintf("低成本实现 · %s (%s)", wf.label, shortModelLabel(alt.model)),
-					NodeID:            altNodeID,
-					HarnessInstanceID: alt.harnessID,
-					Model:             alt.model,
-					ReasoningEffort:   "xhigh",
-					Tags:              []string{"worker", "implement", "profiling", "fast"},
-					WhenToUse:         fmt.Sprintf("低成本代码实现 Worker（%s 跨节点备援）：承接未部署 %s 节点上的代码实现与批量扫描。", wf.label, shortModelLabel(best.model)),
-					CostTier:          "low",
-					SpeedTier:         "fast",
-					SupportsVision:    alt.spec.SupportsVision,
-					Priority:          42 + idx*5,
-					Reason:            fmt.Sprintf("异构节点覆盖补充（%s）：%s", wf.label, altCovTxt),
-				})
+				workerChain = appendUniqueCand(workerChain, alt.harnessID, alt.model, "xhigh")
 			}
+		}
+	}
+	if len(workerChain) == 0 {
+		if best, ok := pickBest(func(c discoveredModelCandidate) bool {
+			return c.isLightVariant()
+		}); ok {
+			workerChain = appendUniqueCand(workerChain, best.harnessID, best.model, "low")
 		}
 	}
 
-	// Wire clean tier-aware fallback chains:
-	// - SOTA falls back to peer SOTA -> coding workhorse
-	// - Coding falls back to peer coding -> review
-	// - Review falls back to coding workhorses (AGY neon4 -> Claude opus55)
-	// - Low-cost workers fall back across peer low-cost workers -> coding workhorse
-	for i := range recs {
-		cur := recs[i]
-		var fbs []string
-		addFB := func(id string) {
-			if id != "" && id != cur.ID && !slices.Contains(fbs, id) && len(fbs) < 3 {
-				fbs = append(fbs, id)
-			}
+	// Ensure every tier falls back gracefully if the cluster only has a subset of providers.
+	if len(workhorseChain) == 0 {
+		if best, ok := pickBest(func(c discoveredModelCandidate) bool { return !c.isLightVariant() }); ok {
+			workhorseChain = appendUniqueCand(workhorseChain, best.harnessID, best.model, "high")
+		} else if len(allCands) > 0 {
+			workhorseChain = appendUniqueCand(workhorseChain, allCands[0].harnessID, allCands[0].model, "medium")
 		}
-		switch {
-		case slices.Contains(cur.Tags, "architect"):
-			for _, id := range sotaIDs {
-				addFB(id)
-			}
-			for _, id := range codingIDs {
-				addFB(id)
-			}
-		case cur.ID == reviewID:
-			for _, id := range codingIDs {
-				addFB(id)
-			}
-		case slices.Contains(cur.Tags, "worker"):
-			for _, id := range workerIDs {
-				addFB(id)
-			}
-			for _, id := range codingIDs {
-				addFB(id)
-			}
-		default:
-			for _, id := range codingIDs {
-				addFB(id)
-			}
-			addFB(reviewID)
-		}
-		recs[i].FallbackIDs = fbs
 	}
-	return recs, nil
-}
+	if len(frontierChain) == 0 {
+		frontierChain = slices.Clone(workhorseChain)
+	}
+	if len(reviewChain) == 0 {
+		reviewChain = slices.Clone(workhorseChain)
+	}
+	if len(workerChain) == 0 {
+		workerChain = slices.Clone(workhorseChain)
+	}
 
-func shortModelLabel(model string) string {
-	m := strings.TrimSpace(model)
-	if m == "" {
-		return "default"
+	makeRole := func(
+		id, name, tier, whenToUse, cost, speed, followID, playbook string,
+		tags []string,
+		cands []domain.CapabilityCandidate,
+		priority int,
+		isDefault, vision bool,
+	) StarterCapabilityRecommendation {
+		var pH, pM, pE string
+		var pNodes []string
+		if len(cands) > 0 {
+			pH = cands[0].HarnessInstanceID
+			pM = cands[0].Model
+			pE = cands[0].ReasoningEffort
+			pNodes = cands[0].AllowedNodeIDs
+		}
+		if pNodes == nil {
+			pNodes = []string{}
+		}
+		if cands == nil {
+			cands = []domain.CapabilityCandidate{}
+		}
+		reason := fmt.Sprintf("已按当前 %d 台在线机器实测目录生成 %d 个顺位候选", len(onlineNodes), len(cands))
+		if followID != "" {
+			reason = "默认复用主力分工的模型链，可随时切换为独立配置"
+		}
+		return StarterCapabilityRecommendation{
+			ID:                 id,
+			Name:               name,
+			AllowedNodeIDs:     pNodes,
+			HarnessInstanceID:  pH,
+			Model:              pM,
+			ReasoningEffort:    pE,
+			Candidates:         cands,
+			FollowCapabilityID: followID,
+			Tier:               tier,
+			Tags:               tags,
+			WhenToUse:          whenToUse,
+			CostTier:           cost,
+			SpeedTier:          speed,
+			SupportsVision:     vision,
+			FallbackIDs:        []string{},
+			Priority:           priority,
+			IsDefault:          isDefault,
+			Reason:             reason,
+			Playbook:           playbook,
+		}
 	}
-	if idx := strings.LastIndexByte(m, '/'); idx >= 0 && idx+1 < len(m) {
-		m = m[idx+1:]
-	}
-	return m
-}
 
-func sanitizeCapabilitySlug(raw string) string {
-	var b strings.Builder
-	prevDash := false
-	for _, r := range strings.ToLower(strings.TrimSpace(raw)) {
-		isOK := (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9')
-		if isOK {
-			b.WriteRune(r)
-			prevDash = false
-		} else if b.Len() > 0 && !prevDash {
-			b.WriteByte('-')
-			prevDash = true
-		}
-		if b.Len() >= 48 {
-			break
-		}
+	switch strings.ToLower(strings.TrimSpace(templateID)) {
+	case "engineering":
+		playbook := "复杂需求先由「架构规划」输出顶层方案与模块边界；由「日常编码与细化设计」按框架补齐细节接口；边界明确的子任务拆给「低成本实现 Worker」批量落地；交付前交「评审与验收」做跨模型把关。"
+		return []StarterCapabilityRecommendation{
+			makeRole("role-architect", "架构规划（SOTA）", "frontier",
+				"全局架构设计、关键技术选型、疑难根因定位与顶层步骤拆解。",
+				"high", "medium", "", playbook, []string{"architect", "planning"}, frontierChain, 10, false, true),
+			makeRole("role-coding", "日常编码与细化设计", "workhorse",
+				"按架构框架细化模块设计、主力功能开发与复杂排错。",
+				"medium", "fast", "", "", []string{"coding", "design", "general"}, workhorseChain, 20, true, true),
+			makeRole("role-docs", "世界知识与文档润色", "workhorse",
+				"资料调研、技术方案撰写、文字润色与多模态读图。",
+				"medium", "fast", "role-coding", "", []string{"docs", "knowledge", "multimodal"}, nil, 30, false, true),
+			makeRole("role-review", "评审与验收", "review",
+				"独立 Code Review、边界测试补齐与命令行质量验收。",
+				"medium", "fast", "", "", []string{"review", "testing", "verification"}, reviewChain, 40, false, false),
+			makeRole("role-worker", "低成本实现 Worker", "fast_worker",
+				"按已定细化设计批量写代码、补单测与后台知识/代码库画像（节省主力额度）。",
+				"low", "fast", "", "", []string{"worker", "implement", "profiling"}, workerChain, 50, false, false),
+		}, nil
+
+	case "research":
+		playbook := "新主题先由「深度调研与立项」确定研究框架与核心问题；「资料抓取与摘要」并行整理一手材料；「长文写作与润色」完成成稿；输出前交「事实核查与审校」独立校验逻辑与引用。"
+		return []StarterCapabilityRecommendation{
+			makeRole("role-research-lead", "深度调研与立项", "frontier",
+				"确定研究框架、交叉对比复杂论据、提炼核心结论与报告结构。",
+				"high", "medium", "", playbook, []string{"research", "planning"}, frontierChain, 10, false, true),
+			makeRole("role-writer", "长文写作与润色", "workhorse",
+				"撰写报告、文章与方案，优化表达结构，以及多模态图表解读。",
+				"medium", "fast", "", "", []string{"writing", "docs", "general"}, workhorseChain, 20, true, true),
+			makeRole("role-factcheck", "事实核查与审校", "review",
+				"跨模型核验数据引用、逻辑漏洞、结构偏差与表达质量。",
+				"medium", "fast", "", "", []string{"review", "verification"}, reviewChain, 30, false, false),
+			makeRole("role-digest", "资料抓取与摘要", "fast_worker",
+				"批量网页/文档摘录、会议纪要清洗与定时信息流汇总。",
+				"low", "fast", "", "", []string{"worker", "fast", "profiling"}, workerChain, 40, false, false),
+		}, nil
+
+	case "minimal":
+		return []StarterCapabilityRecommendation{
+			makeRole("role-default", "默认主力", "workhorse",
+				"所有任务的默认执行入口；需要拆分特定场景时再新建自定义分工。",
+				"medium", "fast", "", "", []string{"general"}, workhorseChain, 10, true, true),
+		}, nil
+
+	default: // "general"
+		playbook := "日常对话、信息整理与文档直接交「日常主力」；复杂研究、重大决策或需要多步拆解的任务先交「深度思考与规划」定方案；批量摘要、资料初筛与后台画像交给「轻量快速处理」节省主力额度。"
+		return []StarterCapabilityRecommendation{
+			makeRole("role-main", "日常主力", "workhorse",
+				"绝大多数日常对话、资料整理、文档起草、多模态理解与常规任务。",
+				"medium", "fast", "", playbook, []string{"general", "workhorse"}, workhorseChain, 10, true, true),
+			makeRole("role-deep", "深度思考与规划", "frontier",
+				"复杂问题拆解、跨主题深度分析、长周期方案设计与关键拍板。",
+				"high", "medium", "", "", []string{"frontier", "planning"}, frontierChain, 20, false, true),
+			makeRole("role-fast", "轻量快速处理", "fast_worker",
+				"批量摘要、格式转换、后台知识画像与低成本重复执行任务。",
+				"low", "fast", "", "", []string{"worker", "fast", "profiling"}, workerChain, 30, false, false),
+		}, nil
 	}
-	out := strings.Trim(b.String(), "-")
-	if out == "" {
-		return "rule"
-	}
-	return out
 }

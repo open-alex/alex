@@ -1269,6 +1269,30 @@ func (e UpdateThreadRequestState) Valid() bool {
 	}
 }
 
+// Defines values for ListCapabilityRecommendationsParamsTemplate.
+const (
+	Engineering ListCapabilityRecommendationsParamsTemplate = "engineering"
+	General     ListCapabilityRecommendationsParamsTemplate = "general"
+	Minimal     ListCapabilityRecommendationsParamsTemplate = "minimal"
+	Research    ListCapabilityRecommendationsParamsTemplate = "research"
+)
+
+// Valid indicates whether the value is a known member of the ListCapabilityRecommendationsParamsTemplate enum.
+func (e ListCapabilityRecommendationsParamsTemplate) Valid() bool {
+	switch e {
+	case Engineering:
+		return true
+	case General:
+		return true
+	case Minimal:
+		return true
+	case Research:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for InspectNodePathJSONBodyAccessMode.
 const (
 	InspectNodePathJSONBodyAccessModeReadOnly  InspectNodePathJSONBodyAccessMode = "read_only"
@@ -1418,27 +1442,38 @@ type CancelMatterRequest struct {
 	Reason *string `json:"reason,omitempty"`
 }
 
+// CapabilityCandidateDTO defines model for CapabilityCandidateDTO.
+type CapabilityCandidateDTO struct {
+	AllowedNodeIds    []string `json:"allowed_node_ids"`
+	HarnessInstanceId string   `json:"harness_instance_id"`
+	Model             *string  `json:"model,omitempty"`
+	ReasoningEffort   *string  `json:"reasoning_effort,omitempty"`
+}
+
 // CapabilityProfileDTO defines model for CapabilityProfileDTO.
 type CapabilityProfileDTO struct {
-	CoolingNodes      []string  `json:"cooling_nodes"`
-	CostTier          string    `json:"cost_tier"`
-	CreatedAt         time.Time `json:"created_at"`
-	Enabled           bool      `json:"enabled"`
-	FallbackIds       []string  `json:"fallback_ids"`
-	HarnessInstanceId string    `json:"harness_instance_id"`
-	Id                string    `json:"id"`
-	IsDefault         bool      `json:"is_default"`
-	Model             *string   `json:"model,omitempty"`
-	Name              string    `json:"name"`
-	NodeId            *string   `json:"node_id,omitempty"`
-	OnlineNodes       []string  `json:"online_nodes"`
-	Priority          int       `json:"priority"`
-	ReasoningEffort   *string   `json:"reasoning_effort,omitempty"`
-	SpeedTier         string    `json:"speed_tier"`
-	SupportsVision    bool      `json:"supports_vision"`
-	Tags              []string  `json:"tags"`
-	UpdatedAt         time.Time `json:"updated_at"`
-	WhenToUse         string    `json:"when_to_use"`
+	AllowedNodeIds     []string                 `json:"allowed_node_ids"`
+	Candidates         []CapabilityCandidateDTO `json:"candidates"`
+	CoolingNodes       []string                 `json:"cooling_nodes"`
+	CostTier           string                   `json:"cost_tier"`
+	CreatedAt          time.Time                `json:"created_at"`
+	Enabled            bool                     `json:"enabled"`
+	FallbackIds        []string                 `json:"fallback_ids"`
+	FollowCapabilityId *string                  `json:"follow_capability_id,omitempty"`
+	HarnessInstanceId  string                   `json:"harness_instance_id"`
+	Id                 string                   `json:"id"`
+	IsDefault          bool                     `json:"is_default"`
+	Model              *string                  `json:"model,omitempty"`
+	Name               string                   `json:"name"`
+	OnlineNodes        []string                 `json:"online_nodes"`
+	Priority           int                      `json:"priority"`
+	ReasoningEffort    *string                  `json:"reasoning_effort,omitempty"`
+	SpeedTier          string                   `json:"speed_tier"`
+	SupportsVision     bool                     `json:"supports_vision"`
+	Tags               []string                 `json:"tags"`
+	Tier               *string                  `json:"tier,omitempty"`
+	UpdatedAt          time.Time                `json:"updated_at"`
+	WhenToUse          string                   `json:"when_to_use"`
 }
 
 // ChannelBindingDTO defines model for ChannelBindingDTO.
@@ -1646,21 +1681,24 @@ type CreateArtifactRequestVisibility string
 
 // CreateCapabilityProfileRequest defines model for CreateCapabilityProfileRequest.
 type CreateCapabilityProfileRequest struct {
-	CostTier          *string   `json:"cost_tier,omitempty"`
-	Enabled           *bool     `json:"enabled,omitempty"`
-	FallbackIds       *[]string `json:"fallback_ids,omitempty"`
-	HarnessInstanceId string    `json:"harness_instance_id"`
-	Id                string    `json:"id"`
-	IsDefault         *bool     `json:"is_default,omitempty"`
-	Model             *string   `json:"model,omitempty"`
-	Name              *string   `json:"name,omitempty"`
-	NodeId            *string   `json:"node_id,omitempty"`
-	Priority          *int      `json:"priority,omitempty"`
-	ReasoningEffort   *string   `json:"reasoning_effort,omitempty"`
-	SpeedTier         *string   `json:"speed_tier,omitempty"`
-	SupportsVision    *bool     `json:"supports_vision,omitempty"`
-	Tags              *[]string `json:"tags,omitempty"`
-	WhenToUse         *string   `json:"when_to_use,omitempty"`
+	AllowedNodeIds     *[]string                 `json:"allowed_node_ids,omitempty"`
+	Candidates         *[]CapabilityCandidateDTO `json:"candidates,omitempty"`
+	CostTier           *string                   `json:"cost_tier,omitempty"`
+	Enabled            *bool                     `json:"enabled,omitempty"`
+	FallbackIds        *[]string                 `json:"fallback_ids,omitempty"`
+	FollowCapabilityId *string                   `json:"follow_capability_id,omitempty"`
+	HarnessInstanceId  *string                   `json:"harness_instance_id,omitempty"`
+	Id                 string                    `json:"id"`
+	IsDefault          *bool                     `json:"is_default,omitempty"`
+	Model              *string                   `json:"model,omitempty"`
+	Name               *string                   `json:"name,omitempty"`
+	Priority           *int                      `json:"priority,omitempty"`
+	ReasoningEffort    *string                   `json:"reasoning_effort,omitempty"`
+	SpeedTier          *string                   `json:"speed_tier,omitempty"`
+	SupportsVision     *bool                     `json:"supports_vision,omitempty"`
+	Tags               *[]string                 `json:"tags,omitempty"`
+	Tier               *string                   `json:"tier,omitempty"`
+	WhenToUse          *string                   `json:"when_to_use,omitempty"`
 }
 
 // CreateChannelInstanceRequest defines model for CreateChannelInstanceRequest.
@@ -3131,21 +3169,25 @@ type StartChannelWizardRequest struct {
 
 // StarterCapabilityRecommendationDTO defines model for StarterCapabilityRecommendationDTO.
 type StarterCapabilityRecommendationDTO struct {
-	CostTier          string   `json:"cost_tier"`
-	FallbackIds       []string `json:"fallback_ids"`
-	HarnessInstanceId string   `json:"harness_instance_id"`
-	Id                string   `json:"id"`
-	IsDefault         bool     `json:"is_default"`
-	Model             *string  `json:"model,omitempty"`
-	Name              string   `json:"name"`
-	NodeId            *string  `json:"node_id,omitempty"`
-	Priority          int      `json:"priority"`
-	Reason            string   `json:"reason"`
-	ReasoningEffort   *string  `json:"reasoning_effort,omitempty"`
-	SpeedTier         string   `json:"speed_tier"`
-	SupportsVision    bool     `json:"supports_vision"`
-	Tags              []string `json:"tags"`
-	WhenToUse         string   `json:"when_to_use"`
+	AllowedNodeIds     []string                 `json:"allowed_node_ids"`
+	Candidates         []CapabilityCandidateDTO `json:"candidates"`
+	CostTier           string                   `json:"cost_tier"`
+	FallbackIds        []string                 `json:"fallback_ids"`
+	FollowCapabilityId *string                  `json:"follow_capability_id,omitempty"`
+	HarnessInstanceId  string                   `json:"harness_instance_id"`
+	Id                 string                   `json:"id"`
+	IsDefault          bool                     `json:"is_default"`
+	Model              *string                  `json:"model,omitempty"`
+	Name               string                   `json:"name"`
+	Playbook           *string                  `json:"playbook,omitempty"`
+	Priority           int                      `json:"priority"`
+	Reason             string                   `json:"reason"`
+	ReasoningEffort    *string                  `json:"reasoning_effort,omitempty"`
+	SpeedTier          string                   `json:"speed_tier"`
+	SupportsVision     bool                     `json:"supports_vision"`
+	Tags               []string                 `json:"tags"`
+	Tier               *string                  `json:"tier,omitempty"`
+	WhenToUse          string                   `json:"when_to_use"`
 }
 
 // StatusResponse defines model for StatusResponse.
@@ -3358,20 +3400,23 @@ type UnbindRepositoryNodeResponse struct {
 
 // UpdateCapabilityProfileRequest defines model for UpdateCapabilityProfileRequest.
 type UpdateCapabilityProfileRequest struct {
-	CostTier          *string   `json:"cost_tier,omitempty"`
-	Enabled           *bool     `json:"enabled,omitempty"`
-	FallbackIds       *[]string `json:"fallback_ids,omitempty"`
-	HarnessInstanceId *string   `json:"harness_instance_id,omitempty"`
-	IsDefault         *bool     `json:"is_default,omitempty"`
-	Model             *string   `json:"model,omitempty"`
-	Name              *string   `json:"name,omitempty"`
-	NodeId            *string   `json:"node_id,omitempty"`
-	Priority          *int      `json:"priority,omitempty"`
-	ReasoningEffort   *string   `json:"reasoning_effort,omitempty"`
-	SpeedTier         *string   `json:"speed_tier,omitempty"`
-	SupportsVision    *bool     `json:"supports_vision,omitempty"`
-	Tags              *[]string `json:"tags,omitempty"`
-	WhenToUse         *string   `json:"when_to_use,omitempty"`
+	AllowedNodeIds     *[]string                 `json:"allowed_node_ids,omitempty"`
+	Candidates         *[]CapabilityCandidateDTO `json:"candidates,omitempty"`
+	CostTier           *string                   `json:"cost_tier,omitempty"`
+	Enabled            *bool                     `json:"enabled,omitempty"`
+	FallbackIds        *[]string                 `json:"fallback_ids,omitempty"`
+	FollowCapabilityId *string                   `json:"follow_capability_id,omitempty"`
+	HarnessInstanceId  *string                   `json:"harness_instance_id,omitempty"`
+	IsDefault          *bool                     `json:"is_default,omitempty"`
+	Model              *string                   `json:"model,omitempty"`
+	Name               *string                   `json:"name,omitempty"`
+	Priority           *int                      `json:"priority,omitempty"`
+	ReasoningEffort    *string                   `json:"reasoning_effort,omitempty"`
+	SpeedTier          *string                   `json:"speed_tier,omitempty"`
+	SupportsVision     *bool                     `json:"supports_vision,omitempty"`
+	Tags               *[]string                 `json:"tags,omitempty"`
+	Tier               *string                   `json:"tier,omitempty"`
+	WhenToUse          *string                   `json:"when_to_use,omitempty"`
 }
 
 // UpdateChannelBindingPrefsRequest defines model for UpdateChannelBindingPrefsRequest.
@@ -3678,6 +3723,14 @@ type SearchBrainSAG2Params struct {
 	SpaceId *string `form:"space_id,omitempty" json:"space_id,omitempty"`
 	Limit   *int    `form:"limit,omitempty" json:"limit,omitempty"`
 }
+
+// ListCapabilityRecommendationsParams defines parameters for ListCapabilityRecommendations.
+type ListCapabilityRecommendationsParams struct {
+	Template *ListCapabilityRecommendationsParamsTemplate `form:"template,omitempty" json:"template,omitempty"`
+}
+
+// ListCapabilityRecommendationsParamsTemplate defines parameters for ListCapabilityRecommendations.
+type ListCapabilityRecommendationsParamsTemplate string
 
 // GetModelCatalogParams defines parameters for GetModelCatalog.
 type GetModelCatalogParams struct {
@@ -4092,7 +4145,7 @@ type ServerInterface interface {
 	CreateCapability(w http.ResponseWriter, r *http.Request)
 
 	// (GET /api/v1/capabilities/recommendations)
-	ListCapabilityRecommendations(w http.ResponseWriter, r *http.Request)
+	ListCapabilityRecommendations(w http.ResponseWriter, r *http.Request, params ListCapabilityRecommendationsParams)
 
 	// (POST /api/v1/capabilities/simulate)
 	SimulateSchedule(w http.ResponseWriter, r *http.Request)
@@ -5224,8 +5277,27 @@ func (siw *ServerInterfaceWrapper) CreateCapability(w http.ResponseWriter, r *ht
 // ListCapabilityRecommendations operation middleware
 func (siw *ServerInterfaceWrapper) ListCapabilityRecommendations(w http.ResponseWriter, r *http.Request) {
 
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListCapabilityRecommendationsParams
+
+	// ------------- Optional query parameter "template" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "template", r.URL.Query(), &params.Template, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "template"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "template", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListCapabilityRecommendations(w, r)
+		siw.Handler.ListCapabilityRecommendations(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {

@@ -15,6 +15,7 @@ const (
 	scoreWeightCapabilityDefault  = 10.0
 	scoreWeightVisionMatch        = 15.0
 	scoreWeightPriorityTieMax     = 5.0
+	scoreWeightAllowedNodeOrder   = 6.0
 	maxJointAuditDecisions        = 32
 )
 
@@ -110,13 +111,18 @@ func ScheduleJoint(
 		req.HarnessInstanceID = cand.profile.HarnessInstanceID
 		req.Model = cand.profile.Model
 		req.AllowUnprobedModel = strings.HasPrefix(cand.profile.ID, "_override:")
-		pinnedNode := strings.TrimSpace(cand.profile.NodeID)
+		allowedNodes := domain.NormalizeAllowedNodeIDs(cand.profile.AllowedNodeIDs)
 		for ni := range nodes {
 			n := nodes[ni]
 			var reason string
-			if pinnedNode != "" && n.ID != pinnedNode {
-				reason = "pinned_to_node:" + pinnedNode
-			} else {
+			allowedIdx := -1
+			if len(allowedNodes) > 0 {
+				allowedIdx = slices.Index(allowedNodes, n.ID)
+				if allowedIdx < 0 {
+					reason = "not_in_allowed_nodes:" + strings.Join(allowedNodes, ",")
+				}
+			}
+			if reason == "" {
 				reason = filterNode(n, req, sortedReqKeys, healthMap, poolCooling, baseReq.Now)
 			}
 			if reason != "" {
@@ -137,7 +143,7 @@ func ScheduleJoint(
 				}
 				continue
 			}
-			total := scoreNode(n, req) + cand.capScore
+			total := scoreNode(n, req) + cand.capScore + allowedNodeOrderBonus(allowedIdx, len(allowedNodes))
 			if len(res.Decisions) < maxJointAuditDecisions {
 				res.Decisions = append(res.Decisions, JointCandidateDecision{
 					NodeID:       n.ID,
@@ -231,7 +237,10 @@ func expandCapabilityCandidates(profiles []domain.CapabilityProfile, baseHarness
 	byID := make(map[string]domain.CapabilityProfile, len(profiles))
 	enabled := make([]domain.CapabilityProfile, 0, len(profiles))
 	for _, p := range profiles {
-		if !p.Enabled || strings.TrimSpace(p.HarnessInstanceID) == "" {
+		if !p.Enabled {
+			continue
+		}
+		if len(p.EffectiveCandidates()) == 0 && strings.TrimSpace(p.FollowCapabilityID) == "" {
 			continue
 		}
 		byID[p.ID] = p
@@ -244,6 +253,36 @@ func expandCapabilityCandidates(profiles []domain.CapabilityProfile, baseHarness
 		return cmp.Compare(a.ID, b.ID)
 	})
 
+	materializeRole := func(p domain.CapabilityProfile, primaryBonus float64, startOrder int, forceFallback bool) []rankedCandidateProfile {
+		cands := resolveRoleCandidates(p, byID)
+		if len(cands) == 0 {
+			return nil
+		}
+		list := make([]rankedCandidateProfile, 0, len(cands))
+		for idx, c := range cands {
+			cp := p
+			cp.HarnessInstanceID = c.HarnessInstanceID
+			cp.Model = c.Model
+			cp.ReasoningEffort = c.ReasoningEffort
+			cp.AllowedNodeIDs = c.AllowedNodeIDs
+			isFB := forceFallback || idx > 0
+			bonus := primaryBonus
+			if idx > 0 {
+				bonus = max(scoreWeightCapabilityFallback-float64(min(idx-1, 4)), 4.0)
+				if intent.NeedsVision && p.SupportsVision {
+					bonus += scoreWeightVisionMatch
+				}
+			}
+			list = append(list, rankedCandidateProfile{
+				profile:    cp,
+				capScore:   bonus,
+				isFallback: isFB,
+				order:      startOrder + idx,
+			})
+		}
+		return list
+	}
+
 	wantID := strings.TrimSpace(intent.CapabilityID)
 	if wantID != "" {
 		var out []rankedCandidateProfile
@@ -254,7 +293,7 @@ func expandCapabilityCandidates(profiles []domain.CapabilityProfile, baseHarness
 			if intent.NeedsVision && primary.SupportsVision {
 				bonus += scoreWeightVisionMatch
 			}
-			out = append(out, rankedCandidateProfile{profile: primary, capScore: bonus, order: 0})
+			out = append(out, materializeRole(primary, bonus, 0, false)...)
 			queue := slices.Clone(primary.FallbackIDs)
 			for len(queue) > 0 {
 				fid := strings.TrimSpace(queue[0])
@@ -271,7 +310,7 @@ func expandCapabilityCandidates(profiles []domain.CapabilityProfile, baseHarness
 				if intent.NeedsVision && fb.SupportsVision {
 					fbBonus += scoreWeightVisionMatch
 				}
-				out = append(out, rankedCandidateProfile{profile: fb, capScore: fbBonus, isFallback: true, order: len(out)})
+				out = append(out, materializeRole(fb, fbBonus, len(out), true)...)
 				queue = append(queue, fb.FallbackIDs...)
 			}
 			return out
@@ -305,8 +344,12 @@ func expandCapabilityCandidates(profiles []domain.CapabilityProfile, baseHarness
 		}}
 	}
 
-	out := make([]rankedCandidateProfile, 0, len(enabled))
+	out := make([]rankedCandidateProfile, 0, len(enabled)*2)
 	for i, p := range enabled {
+		cands := resolveRoleCandidates(p, byID)
+		if len(cands) == 0 {
+			continue
+		}
 		bonus := priorityTieBonus(i, len(enabled))
 		if len(wantTags) > 0 {
 			hits := 0
@@ -321,16 +364,37 @@ func expandCapabilityCandidates(profiles []domain.CapabilityProfile, baseHarness
 			if p.IsDefault {
 				bonus += scoreWeightCapabilityDefault
 			}
-			if baseHarness != "" && p.HarnessInstanceID == baseHarness {
+			if baseHarness != "" && cands[0].HarnessInstanceID == baseHarness {
 				bonus += scoreWeightCapabilityDefault * 0.6
 			}
 		}
 		if intent.NeedsVision && p.SupportsVision {
 			bonus += scoreWeightVisionMatch
 		}
-		out = append(out, rankedCandidateProfile{profile: p, capScore: bonus, order: i})
+		for ci, c := range cands {
+			cp := p
+			cp.HarnessInstanceID = c.HarnessInstanceID
+			cp.Model = c.Model
+			cp.ReasoningEffort = c.ReasoningEffort
+			cp.AllowedNodeIDs = c.AllowedNodeIDs
+			candBonus := bonus - float64(ci)*4.0
+			out = append(out, rankedCandidateProfile{
+				profile:    cp,
+				capScore:   candBonus,
+				isFallback: ci > 0,
+				order:      i*16 + ci,
+			})
+		}
 	}
 	return out
+}
+
+func allowedNodeOrderBonus(idx, total int) float64 {
+	if idx < 0 || total <= 1 {
+		return 0
+	}
+	ratio := float64(total-1-idx) / float64(total-1)
+	return scoreWeightAllowedNodeOrder * ratio
 }
 
 func priorityTieBonus(index, total int) float64 {
@@ -366,7 +430,7 @@ func nodeSupportsProfileModelWithPolicy(n domain.Node, harnessID, model string, 
 }
 
 // MatchUniqueOnlineNodeMention returns the matching online Node ID when prompt unambiguously
-// references exactly one online node by ID using ASCII word boundaries (e.g. "在 devbox 上…").
+// references exactly one online node by ID using ASCII word boundaries (e.g. "on worker-1 ...").
 func MatchUniqueOnlineNodeMention(prompt string, nodes []domain.Node) string {
 	lowerPrompt := strings.ToLower(strings.TrimSpace(prompt))
 	if lowerPrompt == "" || len(nodes) == 0 {

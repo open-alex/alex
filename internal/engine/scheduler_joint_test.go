@@ -248,13 +248,23 @@ func TestScheduleJointNodeScopeAndFailClosedModelProbing(t *testing.T) {
 	now := time.Date(2026, 12, 12, 6, 0, 0, 0, time.UTC)
 	nodes := []domain.Node{
 		{
-			ID:               "node-intranet",
-			Name:             "Intranet Box",
+			ID:               "node-worker-a",
+			Name:             "Linux Worker A",
 			State:            domain.NodeStateOnline,
 			CapacitySlots:    4,
 			HarnessInstances: []string{"claude-code"},
 			HarnessDescriptors: []domain.HarnessDescriptor{
-				{ID: "claude-code", Kind: "claude-code", DefaultModel: "vendor/custom-coder", AvailableModels: []string{"vendor/custom-coder"}, ModelsProbed: true},
+				{ID: "claude-code", Kind: "claude-code", DefaultModel: "vllm/qwen3-coder", AvailableModels: []string{"vllm/qwen3-coder", "claude-sonnet-4-6"}, ModelsProbed: true},
+			},
+		},
+		{
+			ID:               "node-worker-b",
+			Name:             "Linux Worker B",
+			State:            domain.NodeStateOnline,
+			CapacitySlots:    4,
+			HarnessInstances: []string{"claude-code"},
+			HarnessDescriptors: []domain.HarnessDescriptor{
+				{ID: "claude-code", Kind: "claude-code", DefaultModel: "vllm/qwen3-coder", AvailableModels: []string{"vllm/qwen3-coder", "claude-sonnet-4-6"}, ModelsProbed: true},
 			},
 		},
 		{
@@ -280,29 +290,45 @@ func TestScheduleJointNodeScopeAndFailClosedModelProbing(t *testing.T) {
 	}
 	profiles := []domain.CapabilityProfile{
 		{
-			ID:                "intranet-coding",
-			Name:              "Intranet Coding",
-			NodeID:            "node-intranet",
+			ID:             "custom-subset-role",
+			Name:           "Custom Subset Role",
+			AllowedNodeIDs: []string{"node-worker-b", "node-worker-a"},
+			Candidates: []domain.CapabilityCandidate{
+				{
+					HarnessInstanceID: "claude-code",
+					Model:             "vllm/qwen3-coder",
+					AllowedNodeIDs:    []string{"node-worker-b", "node-worker-a"},
+				},
+			},
 			HarnessInstanceID: "claude-code",
-			Model:             "vendor/custom-coder",
-			Tags:              []string{"coding"},
+			Model:             "vllm/qwen3-coder",
+			Tags:              []string{"worker"},
 			Priority:          10,
 			Enabled:           true,
 		},
 		{
-			ID:                "local-coding",
-			Name:              "Local Coding",
-			NodeID:            "node-local",
+			ID:   "role-chain",
+			Name: "Heterogeneous Chain Role",
+			Candidates: []domain.CapabilityCandidate{
+				{HarnessInstanceID: "claude-code", Model: "claude-opus-x", ReasoningEffort: "high"},
+				{HarnessInstanceID: "claude-code", Model: "claude-sonnet-4-6", ReasoningEffort: "medium"},
+			},
 			HarnessInstanceID: "claude-code",
 			Model:             "claude-opus-x",
-			Tags:              []string{"coding"},
-			Priority:          20,
+			Tags:              []string{"planning"},
+			Priority:          10,
 			Enabled:           true,
+		},
+		{
+			ID:                 "role-follow",
+			Name:               "Follow Chain Role",
+			FollowCapabilityID: "role-chain",
+			Priority:           20,
+			Enabled:            true,
 		},
 		{
 			ID:                "portable-opus",
 			Name:              "Portable Opus",
-			NodeID:            "",
 			HarnessInstanceID: "claude-code",
 			Model:             "claude-opus-x",
 			Tags:              []string{"refactor"},
@@ -311,30 +337,45 @@ func TestScheduleJointNodeScopeAndFailClosedModelProbing(t *testing.T) {
 		},
 	}
 
-	// 1. Pinned profile strictly rejects other nodes and resolves to its bound node.
+	// 1. Multi-node allowlist strictly rejects node-local and honors priority order (node-worker-b > node-worker-a).
 	res, err := ScheduleJoint(nodes, nil, profiles, ScheduleRequest{
 		PreferredNodeID: "node-local",
 		Now:             now,
 	}, JointScheduleIntent{
-		CapabilityID: "intranet-coding",
+		CapabilityID: "custom-subset-role",
 	})
 	if err != nil {
-		t.Fatalf("ScheduleJoint pinned failed: %v", err)
+		t.Fatalf("ScheduleJoint allowlist failed: %v", err)
 	}
-	if res.ChosenNodeID != "node-intranet" || res.ResolvedModel != "vendor/custom-coder" {
-		t.Fatalf("expected node-intranet/vendor/custom-coder, got %s/%s", res.ChosenNodeID, res.ResolvedModel)
+	if res.ChosenNodeID != "node-worker-b" || res.ResolvedModel != "vllm/qwen3-coder" {
+		t.Fatalf("expected node-worker-b/vllm/qwen3-coder by allowlist order, got %s/%s", res.ChosenNodeID, res.ResolvedModel)
 	}
-	var sawPinnedReject bool
+	var sawAllowlistReject bool
 	for _, d := range res.Decisions {
-		if d.NodeID == "node-local" && d.Reason == "pinned_to_node:node-intranet" {
-			sawPinnedReject = true
+		if d.NodeID == "node-local" && d.Reason == "not_in_allowed_nodes:node-worker-b,node-worker-a" {
+			sawAllowlistReject = true
 		}
 	}
-	if !sawPinnedReject {
-		t.Fatalf("expected pinned_to_node rejection for node-local, got %+v", res.Decisions)
+	if !sawAllowlistReject {
+		t.Fatalf("expected not_in_allowed_nodes rejection for node-local, got %+v", res.Decisions)
 	}
 
-	// 2. Fail-closed: portable-opus MUST NOT schedule onto node-unprobed or node-intranet even if preferred.
+	// 2. Role candidate chain + FollowCapabilityID: targeting node-worker-a (which lacks claude-opus-x)
+	// deterministically falls through to candidate #2 (claude-sonnet-4-6).
+	resFollow, err := ScheduleJoint(nodes, nil, profiles, ScheduleRequest{
+		ExplicitNodeID: "node-worker-a",
+		Now:            now,
+	}, JointScheduleIntent{
+		CapabilityID: "role-follow",
+	})
+	if err != nil {
+		t.Fatalf("ScheduleJoint role-follow failed: %v", err)
+	}
+	if resFollow.ChosenNodeID != "node-worker-a" || resFollow.ResolvedModel != "claude-sonnet-4-6" || !resFollow.UsedFallback {
+		t.Fatalf("expected role-follow fallback to claude-sonnet-4-6 on node-worker-a, got %+v", resFollow)
+	}
+
+	// 3. Fail-closed: portable-opus MUST NOT schedule onto node-unprobed or node-worker-a even if preferred.
 	resFailClosed, err := ScheduleJoint(nodes, nil, profiles, ScheduleRequest{
 		PreferredNodeID: "node-unprobed",
 		Now:             now,

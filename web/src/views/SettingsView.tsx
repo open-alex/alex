@@ -1749,7 +1749,7 @@ export default function SettingsView({
                 <div className="space-y-1.5 rounded-card border border-dashed border-line-strong bg-inset p-3.5 text-[12px] text-ink-2">
                   <p className="font-medium text-ink">远端外置自托管模式</p>
                   <p className="text-[11.5px] text-ink-3">
-                    适合在公司内网或独立主机运行 Bridge 并出站连回当前 Hub。点击保存后将一次性签发该实例专属的 Hub Token 与启动命令。
+                    适合在受限网络或独立主机运行 Bridge 并出站连回当前 Hub。点击保存后将一次性签发该实例专属的 Hub Token 与启动命令。
                   </p>
                 </div>
               )}

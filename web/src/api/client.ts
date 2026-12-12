@@ -36,6 +36,7 @@ export type TranscriptMetaDTO = components["schemas"]["TranscriptMetaDTO"];
 export type ChannelMaskDTO = components["schemas"]["ChannelMaskDTO"];
 export type CreateChannelMaskRequest = components["schemas"]["CreateChannelMaskRequest"];
 export type UpdateChannelMaskRequest = components["schemas"]["UpdateChannelMaskRequest"];
+export type CapabilityCandidateDTO = components["schemas"]["CapabilityCandidateDTO"];
 export type CapabilityProfileDTO = components["schemas"]["CapabilityProfileDTO"];
 export type CreateCapabilityProfileRequest = components["schemas"]["CreateCapabilityProfileRequest"];
 export type UpdateCapabilityProfileRequest = components["schemas"]["UpdateCapabilityProfileRequest"];
@@ -410,8 +411,10 @@ export const api = {
     }),
   deleteCapability: (id: string) =>
     request<void>(`/api/v1/capabilities/${encodeURIComponent(id)}`, { method: "DELETE" }),
-  listCapabilityRecommendations: () =>
-    request<StarterCapabilityRecommendationDTO[]>("/api/v1/capabilities/recommendations"),
+  listCapabilityRecommendations: (template?: "general" | "engineering" | "research" | "minimal") => {
+    const qs = template ? `?template=${encodeURIComponent(template)}` : "";
+    return request<StarterCapabilityRecommendationDTO[]>(`/api/v1/capabilities/recommendations${qs}`);
+  },
   getModelCatalog: (opts?: { refresh?: boolean; model?: string }) => {
     const qs = new URLSearchParams();
     if (opts?.refresh) qs.set("refresh", "true");
@@ -1075,6 +1078,7 @@ export interface OwnerProfileDTO {
   timezone: string;
   preferences: string;
   active_projects: string;
+  dispatch_playbook?: string;
   updated_at?: string;
 }
 
@@ -1098,11 +1102,12 @@ export interface OwnerSettingsResponseDTO {
 }
 
 export interface UpdateOwnerProfileRequest {
-  name: string;
-  location: string;
-  timezone: string;
-  preferences: string;
-  active_projects: string;
+  name?: string;
+  location?: string;
+  timezone?: string;
+  preferences?: string;
+  active_projects?: string;
+  dispatch_playbook?: string;
 }
 
 export interface SAG2HitDTO {

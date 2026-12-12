@@ -18,11 +18,12 @@ type ownerSettingsResponse struct {
 }
 
 type updateOwnerSettingsRequest struct {
-	Name           string `json:"name"`
-	Location       string `json:"location"`
-	Timezone       string `json:"timezone"`
-	Preferences    string `json:"preferences"`
-	ActiveProjects string `json:"active_projects"`
+	Name             *string `json:"name,omitempty"`
+	Location         *string `json:"location,omitempty"`
+	Timezone         *string `json:"timezone,omitempty"`
+	Preferences      *string `json:"preferences,omitempty"`
+	ActiveProjects   *string `json:"active_projects,omitempty"`
+	DispatchPlaybook *string `json:"dispatch_playbook,omitempty"`
 }
 
 type resolveOwnerSuggestionRequest struct {
@@ -71,13 +72,30 @@ func (s *Server) handleUpdateOwnerSettings(w http.ResponseWriter, r *http.Reques
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if _, err := s.engine.SaveOwnerProfile(r.Context(), scope, domain.OwnerProfile{
-		Name:           req.Name,
-		Location:       req.Location,
-		Timezone:       req.Timezone,
-		Preferences:    req.Preferences,
-		ActiveProjects: req.ActiveProjects,
-	}); err != nil {
+	cur, err := s.engine.GetOwnerProfile(r.Context(), scope)
+	if err != nil {
+		writeFrontDeskErr(w, err)
+		return
+	}
+	if req.Name != nil {
+		cur.Name = *req.Name
+	}
+	if req.Location != nil {
+		cur.Location = *req.Location
+	}
+	if req.Timezone != nil {
+		cur.Timezone = *req.Timezone
+	}
+	if req.Preferences != nil {
+		cur.Preferences = *req.Preferences
+	}
+	if req.ActiveProjects != nil {
+		cur.ActiveProjects = *req.ActiveProjects
+	}
+	if req.DispatchPlaybook != nil {
+		cur.DispatchPlaybook = *req.DispatchPlaybook
+	}
+	if _, err := s.engine.SaveOwnerProfile(r.Context(), scope, cur); err != nil {
 		writeFrontDeskErr(w, err)
 		return
 	}

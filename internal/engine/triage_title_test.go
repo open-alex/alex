@@ -12,8 +12,8 @@ import (
 )
 
 func TestDeriveConciseTitlePreservesObjectClause(t *testing.T) {
-	got := deriveConciseTitle("在 devbox 上用 cli 看看我有哪些仓库的权限，分分类帮我注册一下")
-	if !strings.HasPrefix(got, "在 devbox 上用 cli") {
+	got := deriveConciseTitle("在 build-node 上用 cli 列出已授权仓库并按项目分类注册")
+	if !strings.HasPrefix(got, "在 build-node 上用 cli") {
 		t.Fatalf("expected object-clause prompt to keep leading context, got %q", got)
 	}
 	framed := deriveConciseTitle("帮我在 Alex 项目（org/app）中修复登录页样式")

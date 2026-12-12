@@ -14,6 +14,7 @@ import (
 const (
 	maxOwnerPreferencesRunes = 2400
 	maxOwnerProjectsRunes    = 1600
+	maxDispatchPlaybookRunes = 1600
 )
 
 // GetOwnerProfile loads the compact L0 OwnerProfile from brain/me/profile.md.
@@ -43,12 +44,13 @@ func (s *Service) GetOwnerProfile(ctx context.Context, scope domain.AuthScope) (
 // SaveOwnerProfile persists OwnerProfile as clean, Git-tracked Markdown in brain/me/profile.md.
 func (s *Service) SaveOwnerProfile(ctx context.Context, scope domain.AuthScope, in domain.OwnerProfile) (domain.OwnerProfile, error) {
 	clean := domain.OwnerProfile{
-		Name:           strings.TrimSpace(in.Name),
-		Location:       strings.TrimSpace(in.Location),
-		Timezone:       strings.TrimSpace(in.Timezone),
-		Preferences:    truncateRunes(strings.TrimSpace(in.Preferences), maxOwnerPreferencesRunes),
-		ActiveProjects: truncateRunes(strings.TrimSpace(in.ActiveProjects), maxOwnerProjectsRunes),
-		UpdatedAt:      s.now(),
+		Name:             strings.TrimSpace(in.Name),
+		Location:         strings.TrimSpace(in.Location),
+		Timezone:         strings.TrimSpace(in.Timezone),
+		Preferences:      truncateRunes(strings.TrimSpace(in.Preferences), maxOwnerPreferencesRunes),
+		ActiveProjects:   truncateRunes(strings.TrimSpace(in.ActiveProjects), maxOwnerProjectsRunes),
+		DispatchPlaybook: truncateRunes(strings.TrimSpace(in.DispatchPlaybook), maxDispatchPlaybookRunes),
+		UpdatedAt:        s.now(),
 	}
 	if clean.Timezone == "" {
 		clean.Timezone = defaultLocalTimezone()
@@ -97,6 +99,9 @@ func BuildL0StaticContext(owner domain.OwnerProfile, maskCtx *ChannelMaskWithDoc
 	}
 	if owner.ActiveProjects != "" {
 		ownerLines = append(ownerLines, "\n### Active Projects Index\n"+owner.ActiveProjects)
+	}
+	if owner.DispatchPlaybook != "" {
+		ownerLines = append(ownerLines, "\n### Multi-Step Dispatch Playbook\n"+owner.DispatchPlaybook)
 	}
 	if len(ownerLines) > 0 {
 		baseSections = append(baseSections, "## Owner Kernel (L0 Static)\n"+strings.Join(ownerLines, "\n"))
@@ -362,6 +367,11 @@ func formatOwnerProfileMarkdown(p domain.OwnerProfile) string {
 		b.WriteString(p.ActiveProjects)
 		b.WriteString("\n")
 	}
+	if p.DispatchPlaybook != "" {
+		b.WriteString("\n## 多步骤协作约定\n")
+		b.WriteString(p.DispatchPlaybook)
+		b.WriteString("\n")
+	}
 	return b.String()
 }
 
@@ -391,13 +401,16 @@ func parseOwnerProfileMarkdown(raw string) domain.OwnerProfile {
 		}
 	}
 	var curSection string
-	var prefLines, projLines []string
+	var prefLines, projLines, playbookLines []string
 	for _, line := range strings.Split(body, "\n") {
 		trim := strings.TrimSpace(line)
 		if strings.HasPrefix(trim, "## ") {
 			h := strings.TrimSpace(strings.TrimPrefix(trim, "## "))
+			hl := strings.ToLower(h)
 			switch {
-			case strings.Contains(h, "项目") || strings.Contains(strings.ToLower(h), "project"):
+			case strings.Contains(h, "协作约定") || strings.Contains(hl, "playbook") || strings.Contains(hl, "dispatch"):
+				curSection = "playbook"
+			case strings.Contains(h, "项目") || strings.Contains(hl, "project"):
 				curSection = "projects"
 			default:
 				curSection = "preferences"
@@ -405,6 +418,8 @@ func parseOwnerProfileMarkdown(raw string) domain.OwnerProfile {
 			continue
 		}
 		switch curSection {
+		case "playbook":
+			playbookLines = append(playbookLines, line)
 		case "projects":
 			projLines = append(projLines, line)
 		default:
@@ -413,5 +428,6 @@ func parseOwnerProfileMarkdown(raw string) domain.OwnerProfile {
 	}
 	out.Preferences = strings.TrimSpace(strings.Join(prefLines, "\n"))
 	out.ActiveProjects = strings.TrimSpace(strings.Join(projLines, "\n"))
+	out.DispatchPlaybook = strings.TrimSpace(strings.Join(playbookLines, "\n"))
 	return out
 }
