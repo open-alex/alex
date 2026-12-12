@@ -2419,6 +2419,14 @@ func (s *Service) MoveMatter(ctx context.Context, scope domain.AuthScope, matter
 					}
 				}
 			}
+		} else if (matter.State == domain.MatterStateDone || matter.State == domain.MatterStateCanceled) && matter.ThreadID != "" {
+			if th, tErr := tx.Threads().GetThread(ctx, scope, matter.ThreadID); tErr == nil && th.Kind != domain.ThreadKindMain && th.State == domain.ThreadStateArchived {
+				th.State = domain.ThreadStateOpen
+				th.UpdatedAt = now
+				if uErr := tx.Threads().UpdateThread(ctx, scope, th); uErr != nil {
+					obs.Logger(ctx).Warn("reopen thread during move_matter failed", "thread_id", matter.ThreadID, "err", uErr)
+				}
+			}
 		}
 		if err := enqueueMatterMilestoneTx(ctx, tx, scope, matter, matter.State, to, note, now); err != nil {
 			return err

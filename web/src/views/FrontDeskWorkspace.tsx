@@ -24,6 +24,7 @@ import {
   type FrontDeskStreamItemDTO,
   type GateDTO,
   type InputAttachmentDTO,
+  type MoveMatterRequest,
   type NodeDTO,
   type ProjectDTO,
   type RepoAccessMode,
@@ -189,6 +190,7 @@ export default function FrontDeskWorkspace({
   const [mentionOpen, setMentionOpen] = useState(false);
   const [summarizingTitle, setSummarizingTitle] = useState(false);
   const [archiving, setArchiving] = useState(false);
+  const [movingMatter, setMovingMatter] = useState(false);
   const [pendingSend, setPendingSend] = useState<{
     text: string;
     attachments?: InputAttachmentDTO[];
@@ -869,6 +871,28 @@ export default function FrontDeskWorkspace({
     }
   };
 
+  const handleMoveMatter = async (nextState: MoveMatterRequest["state"], reason: string) => {
+    const matterId = detail?.matter?.id;
+    if (!matterId || movingMatter) return;
+    setMovingMatter(true);
+    try {
+      await api.moveMatter(matterId, nextState, reason);
+      await Promise.all([loadDetail(), onRefreshStreams()]);
+      if (nextState === "done") {
+        onNotify("success", "已验收通过，事项已完成并自动沉降归档");
+      } else if (nextState === "canceled") {
+        onNotify("info", "已取消该事项并归档");
+      } else if (nextState === "active") {
+        onNotify("info", "已打回为进行中，可直接输入补充指令");
+        inputRef.current?.focus();
+      }
+    } catch (err) {
+      onNotify("error", err instanceof Error ? err.message : "更新事项状态失败");
+    } finally {
+      setMovingMatter(false);
+    }
+  };
+
   const handleArchiveCurrent = async (cascadeChildren = activeDescendantCount > 0) => {
     if (!effectiveThreadId || isFrontDesk || archiving) return;
     setArchiving(true);
@@ -1457,6 +1481,31 @@ export default function FrontDeskWorkspace({
           )}
         </div>
         <div className="flex shrink-0 items-center gap-1">
+          {!isFrontDesk && detail?.matter?.state === "verifying" && !activeRun && (
+            <button
+              type="button"
+              disabled={movingMatter}
+              onClick={() => void handleMoveMatter("done", "Owner accepted delivery")}
+              title="确认结果符合预期，标记事项已完成并归档"
+              className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-[7px] border border-green/35 bg-green/12 px-2.5 text-[12px] font-medium text-green transition-colors hover:bg-green/20 disabled:opacity-50"
+            >
+              <Check className="size-3.5" />
+              <span>{movingMatter ? "处理中…" : "验收通过"}</span>
+            </button>
+          )}
+          {!isFrontDesk &&
+            detail?.matter &&
+            (detail.matter.state === "done" || detail.matter.state === "canceled") && (
+              <button
+                type="button"
+                disabled={movingMatter}
+                onClick={() => void handleMoveMatter("active", "Reopened from workspace")}
+                title="重新打开此事项并移回活跃列表"
+                className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-[7px] border border-line-strong bg-surface px-2.5 text-[12px] font-medium text-ink transition-colors hover:bg-hover disabled:opacity-50"
+              >
+                <span>{movingMatter ? "处理中…" : "重新打开"}</span>
+              </button>
+            )}
           {!isFrontDesk && effectiveThreadId && currentStream?.group !== "archived" && (
             <button
               type="button"
@@ -2090,6 +2139,42 @@ export default function FrontDeskWorkspace({
                         </button>
                       </div>
                     ))}
+                  </div>
+                </div>
+              )}
+
+              {!isFrontDesk && detail?.matter?.state === "verifying" && !activeRun && (
+                <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-[11px] border border-green/30 bg-green/8 px-3.5 py-2 text-[12px]">
+                  <div className="flex min-w-0 items-center gap-2 text-ink">
+                    <span className="size-2 shrink-0 rounded-full bg-green" />
+                    <span className="font-medium">当前事项已执行完毕，等待你的验收</span>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={movingMatter}
+                      onClick={() => void handleMoveMatter("done", "Owner accepted delivery")}
+                      className="inline-flex h-7 items-center gap-1 rounded-[7px] bg-green px-2.5 text-[12px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+                    >
+                      <Check className="size-3.5" />
+                      <span>{movingMatter ? "处理中…" : "验收通过"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={movingMatter}
+                      onClick={() => void handleMoveMatter("active", "Reopened for further work")}
+                      className="h-7 rounded-[7px] border border-line-strong bg-surface px-2.5 text-[12px] font-medium text-ink transition-colors hover:bg-hover disabled:opacity-50"
+                    >
+                      打回继续
+                    </button>
+                    <button
+                      type="button"
+                      disabled={movingMatter}
+                      onClick={() => void handleMoveMatter("canceled", "Canceled by owner")}
+                      className="h-7 rounded-[7px] px-2 text-[12px] text-ink-3 transition-colors hover:bg-hover hover:text-ink disabled:opacity-50"
+                    >
+                      取消事项
+                    </button>
                   </div>
                 </div>
               )}
