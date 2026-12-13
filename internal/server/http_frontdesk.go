@@ -712,6 +712,14 @@ func (s *Server) handleTestTriageSettings(w http.ResponseWriter, r *http.Request
 }
 
 func writeFrontDeskErr(w http.ResponseWriter, err error) {
+	if errors.Is(err, domain.ErrNodeNotOnline) {
+		writeJSONError(w, http.StatusServiceUnavailable, "没有符合要求的在线设备，请在「能力 → Hub 与节点」检查连接和可用执行器。")
+		return
+	}
+	if errors.Is(err, domain.ErrCapacityFull) {
+		writeJSONError(w, http.StatusConflict, "设备都在忙，请在「统计 → 运行与诊断」查看当前工作。")
+		return
+	}
 	writeTopologyErr(w, err)
 }
 

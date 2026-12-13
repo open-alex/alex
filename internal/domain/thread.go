@@ -211,6 +211,7 @@ type ThreadFilter struct {
 
 // ThreadRepo persists Threads, Turns, and per-harness native ThreadSessions.
 type ThreadRepo interface {
+	WorkspaceActivity(context.Context, AuthScope, string, time.Time) ([]WorkspaceActivity, error)
 	// RoutedReplies resolves only owner-visible receipts in the same space.
 	RoutedReplies(context.Context, AuthScope, string, string, []string) (map[string]RoutedReply, error)
 	// ActiveThreadRuns returns only activity metadata for a visible conversation.
@@ -316,4 +317,11 @@ type InboxPage struct {
 type InboxLink struct {
 	Matter, Channel string
 	Count           int
+}
+
+// WorkspaceActivity describes execution in one visible conversation without reading message bodies.
+type WorkspaceActivity struct {
+	ID, Kind, Title, State, Phases, Latest string
+	Background, Approval, Queued           bool
+	LastUpdate                             int64
 }

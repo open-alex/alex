@@ -264,6 +264,9 @@ func (s *Service) SendFrontDeskMessage(ctx context.Context, scope domain.AuthSco
 		if res, handled, err := s.viewedProgress(ctx, scope, mainThread, in, prompt); handled || err != nil {
 			return res, err
 		}
+		if in.TargetThreadID == "" && in.ProjectID == "" && len(in.RepoIDs) == 0 && in.Workdir == "" && in.RepoDir == "" && in.ExplicitNodeID == "" && in.PreferredNodeID == "" && in.HarnessInstanceID == "" && in.Model == "" && queueQuestion(prompt) {
+			return s.answerWorkload(ctx, scope, mainThread, prompt)
+		}
 		if answer, refs, lookupErr := s.goalAnswer(ctx, scope, mainThread, prompt); lookupErr != nil {
 			return FrontDeskResult{}, lookupErr
 		} else if answer != "" {
