@@ -305,6 +305,18 @@ func (b *repoBundle) CreateRun(ctx context.Context, scope domain.AuthScope, run 
 		Summary:               run.Summary,
 		ErrorCode:             run.ErrorCode,
 		ErrorMessage:          run.ErrorMessage,
+		CacheReadTokens:       run.CacheReadTokens,
+		CacheWriteTokens:      run.CacheWriteTokens,
+		ResumeRequested:       run.ResumeRequested,
+		UsageBasis:            run.UsageBasis,
+		UsageBaseID:           run.UsageBaseID,
+		ColdRetry:             run.ColdRetry,
+		ReportedInput:         run.ReportedInput,
+		ReportedOutput:        run.ReportedOutput,
+		ReportedRead:          run.ReportedRead,
+		ReportedWrite:         run.ReportedWrite,
+		ReportedCost:          run.ReportedCost,
+		SessionWorkspace:      run.SessionWorkspace,
 		TokensIn:              run.TokensIn,
 		TokensOut:             run.TokensOut,
 		CostUSD:               run.CostUSD,
@@ -488,6 +500,20 @@ func (b *repoBundle) TransitionRunState(ctx context.Context, scope domain.AuthSc
 	if patch.ErrorMessage != "" {
 		updates["error_message"] = patch.ErrorMessage
 	}
+	if patch.UsageBasis != "" {
+		updates["usage_basis"] = patch.UsageBasis
+		updates["reported_input"] = patch.ReportedInput
+		updates["reported_output"] = patch.ReportedOutput
+		updates["reported_read"] = patch.ReportedRead
+		updates["reported_write"] = patch.ReportedWrite
+		updates["reported_cost"] = patch.ReportedCost
+	}
+	if patch.CacheReadTokens != nil {
+		updates["cache_read_tokens"] = *patch.CacheReadTokens
+	}
+	if patch.CacheWriteTokens != nil {
+		updates["cache_write_tokens"] = *patch.CacheWriteTokens
+	}
 	if patch.TokensIn != 0 {
 		updates["tokens_in"] = gorm.Expr("tokens_in + ?", patch.TokensIn)
 	}
@@ -617,6 +643,18 @@ func mapRun(row runRow) domain.Run {
 		Summary:           row.Summary,
 		ErrorCode:         row.ErrorCode,
 		ErrorMessage:      row.ErrorMessage,
+		CacheReadTokens:   row.CacheReadTokens,
+		CacheWriteTokens:  row.CacheWriteTokens,
+		ResumeRequested:   row.ResumeRequested,
+		UsageBasis:        row.UsageBasis,
+		UsageBaseID:       row.UsageBaseID,
+		ColdRetry:         row.ColdRetry,
+		ReportedInput:     row.ReportedInput,
+		ReportedOutput:    row.ReportedOutput,
+		ReportedRead:      row.ReportedRead,
+		ReportedWrite:     row.ReportedWrite,
+		ReportedCost:      row.ReportedCost,
+		SessionWorkspace:  row.SessionWorkspace,
 		TokensIn:          row.TokensIn,
 		TokensOut:         row.TokensOut,
 		CostUSD:           row.CostUSD,

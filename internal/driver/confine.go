@@ -557,6 +557,10 @@ func NewOSExecWrapper(baseCfg SandboxConfig) ExecWrapper {
 			}
 		}
 		env := mergeEnv(cmd.Env, ToolchainEnv(cfg.ToolchainCacheDir))
+		// A refusal hint only. Absence never authorizes a controlled handoff.
+		if spec.RunID != "" {
+			env = mergeEnv(env, map[string]string{"ALEX_MANAGED_RUN": "1"})
+		}
 		if cfg.RunTmpDir != "" {
 			env = mergeEnv(env, map[string]string{
 				"TMPDIR": cfg.RunTmpDir,

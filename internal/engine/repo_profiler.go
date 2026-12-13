@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"path"
@@ -21,8 +22,11 @@ const (
 	repoProfileCooldown       = 10 * time.Minute
 	repoProfileAsyncTimeout   = 45 * time.Second
 	repoProfileNodeTimeoutSec = 30
-	repoProfileBaseBackoff    = 15 * time.Minute
-	repoProfileMaxBackoff     = 6 * time.Hour
+	// A failed initial clone can need more than a periodic fetch. Limit only
+	// explicit index retries to the node protocol's existing 90-second ceiling.
+	repoIndexRetryTimeoutSec = 90
+	repoProfileBaseBackoff   = 15 * time.Minute
+	repoProfileMaxBackoff    = 6 * time.Hour
 
 	autoFactsStartFence = "<!-- alex:auto-facts:start -->"
 	autoFactsEndFence   = "<!-- alex:auto-facts:end -->"
@@ -32,7 +36,7 @@ const (
 const (
 	RepoProfileModeSync = "sync" // 0-token deterministic fetch + facts + drift check only
 	RepoProfileModeAuto = "auto" // deterministic sync; auto-launch 2-step Agent deep profile if absent or structural drift
-	RepoProfileModeDeep = "deep" // deterministic sync + unconditionally launch 2-step Agent deep profile
+	RepoProfileModeDeep = "deep" // explicit analysis; still requires a distinct revision and usable baseline
 )
 
 // RefreshRepositoryProfileOptions controls a single repository/directory profile refresh.
@@ -132,9 +136,7 @@ func (s *Service) ScheduleRepositoryProfile(scope domain.AuthScope, repositoryID
 	if !s.tryAcquireProfileInFlight(cleanID) {
 		return
 	}
-	s.bgWG.Add(1)
-	go func() {
-		defer s.bgWG.Done()
+	s.bgWG.Go(func() {
 		defer s.releaseProfileInFlight(cleanID)
 		pCtx, cancel := context.WithTimeout(bgCtx, repoProfileAsyncTimeout)
 		defer cancel()
@@ -145,7 +147,7 @@ func (s *Service) ScheduleRepositoryProfile(scope domain.AuthScope, repositoryID
 		}); err != nil {
 			obs.Logger(pCtx).Warn("async repository profile failed", "repository_id", cleanID, "err", err)
 		}
-	}()
+	})
 }
 
 // RefreshRepositoryProfile runs 0-token deterministic source sync and (in auto/deep mode) triggers
@@ -183,7 +185,7 @@ func (s *Service) SweepRepositoryProfiles(ctx context.Context, scope domain.Auth
 		if ctx.Err() != nil {
 			break
 		}
-		if !repo.AutoFetchEnabled {
+		if !repo.AutoFetchEnabled || repo.OwnerUserID != scope.UserID {
 			skipped++
 			continue
 		}
@@ -196,7 +198,7 @@ func (s *Service) SweepRepositoryProfiles(ctx context.Context, scope domain.Auth
 			Force:       false,
 			FetchRemote: true,
 		})
-		if rErr != nil {
+		if rErr != nil || res.Error != "" {
 			failed++
 			obs.Logger(ctx).Warn("periodic repository profile failed", "repository_id", repo.ID, "slug", repo.Slug, "err", rErr)
 			continue
@@ -239,6 +241,27 @@ func (s *Service) refreshRepositoryProfileUnlocked(
 	if err != nil {
 		return RefreshRepositoryProfileResult{}, err
 	}
+	if repo.OwnerUserID != scope.UserID {
+		return RefreshRepositoryProfileResult{}, domain.ErrForbidden
+	}
+	if mode == RepoProfileModeAuto && !repo.AutoFetchEnabled {
+		return RefreshRepositoryProfileResult{RepositoryID: repo.ID, Skipped: true, SkipReason: "disabled"}, nil
+	}
+	if repo.DeepProfileStatus == "rebuilding" && mode != RepoProfileModeSync {
+		return RefreshRepositoryProfileResult{RepositoryID: repo.ID, Skipped: true, SkipReason: "rebuilding"}, nil
+	}
+	if repo.DeepProfileMatterID != "" {
+		m, err := s.store.Matters().GetMatter(ctx, scope, repo.DeepProfileMatterID)
+		if err != nil {
+			return RefreshRepositoryProfileResult{}, err
+		}
+		if m.State != domain.MatterStateCanceled && m.State != domain.MatterStateDone {
+			return RefreshRepositoryProfileResult{RepositoryID: repo.ID, Revision: repo.ProfileRevision, Skipped: true, SkipReason: "already_pending", DeepProfileMatterID: m.ID, DeepProfileStatus: repo.DeepProfileStatus}, nil
+		}
+		if repo.DeepProfileStatus == "running" || repo.DeepProfileStatus == "awaiting_approval" {
+			repo.DeepProfileStatus = profilePartial
+		}
+	}
 	if !opts.Force && mode != RepoProfileModeDeep && repo.LastProfiledAt != nil && now.Sub(*repo.LastProfiledAt) < repoProfileCooldown && repo.LastProfileError == "" {
 		return RefreshRepositoryProfileResult{
 			RepositoryID:        repo.ID,
@@ -268,7 +291,14 @@ func (s *Service) refreshRepositoryProfileUnlocked(
 	}
 
 	canonicalIndexPath := RepoProfileIndexPath(repo.SpaceID, repo.Slug)
-	knownRev := repo.ProfileRevision
+	previous := repo.ProfileRevision
+	knownRev := previous
+	deepBase := repo.DeepProfileRevision
+	if deepBase == "" && repo.DeepProfileMatterID != "" {
+		// Interrupted legacy analyses have drafts, not an attested deep revision.
+		// Never repeat a whole scan just because verification was interrupted.
+		deepBase = previous
+	}
 	if opts.Force || repo.ProfilePath != canonicalIndexPath {
 		knownRev = ""
 	}
@@ -278,6 +308,10 @@ func (s *Service) refreshRepositoryProfileUnlocked(
 	}
 	fetchRemote := opts.FetchRemote && repo.VCSType != string(domain.RepoVCSDirectory)
 
+	timeoutSec := repoProfileNodeTimeoutSec
+	if mode == RepoProfileModeSync && opts.Force && fetchRemote && repo.LastProfileError != "" {
+		timeoutSec = repoIndexRetryTimeoutSec
+	}
 	snap, callErr := s.commander.ProfileRepository(ctx, binding.NodeID, ProfileRepositoryInput{
 		MountMode:        binding.MountMode,
 		VCSType:          repo.VCSType,
@@ -289,8 +323,8 @@ func (s *Service) refreshRepositoryProfileUnlocked(
 		RepoSlug:         repo.Slug,
 		FetchRemote:      fetchRemote,
 		KnownRevision:    knownRev,
-		DeepBaseRevision: repo.DeepProfileRevision,
-		TimeoutSeconds:   repoProfileNodeTimeoutSec,
+		DeepBaseRevision: deepBase,
+		TimeoutSeconds:   timeoutSec,
 	})
 	if callErr != nil {
 		s.recordRepoProfileFailure(ctx, scope, repo.ID, callErr.Error(), now)
@@ -320,6 +354,15 @@ func (s *Service) refreshRepositoryProfileUnlocked(
 		}, errors.New(msg)
 	}
 
+	if fetchRemote && (snap.FetchError != "" || !snap.Fetched || !profileCommit(snap.RevisionKey) || (defaultBranch != "" && snap.DefaultBranch != defaultBranch && !snap.Unchanged)) {
+		// Stale local refs must not advance the comparison point.
+		reason := strings.TrimSpace(snap.FetchError)
+		if reason == "" {
+			reason = "remote revision unavailable"
+		}
+		s.recordRepoProfileFailure(ctx, scope, repo.ID, reason, now)
+		return RefreshRepositoryProfileResult{RepositoryID: repo.ID, Revision: previous, Skipped: true, SkipReason: "remote_unverified", Error: reason}, nil
+	}
 	var res RefreshRepositoryProfileResult
 	if snap.Unchanged && repo.ProfilePath == canonicalIndexPath {
 		s.clearRepoProfileFailure(repo.ID)
@@ -365,31 +408,69 @@ func (s *Service) refreshRepositoryProfileUnlocked(
 		}
 		res = writtenRes
 		// Refresh repo snapshot after deterministic write so deep profiler sees updated ProfileRevision/ProfilePath.
-		if refreshedRepo, gErr := s.store.Repositories().GetRepository(ctx, scope, repo.ID); gErr == nil {
-			repo = refreshedRepo
+		refreshedRepo, gErr := s.store.Repositories().GetRepository(ctx, scope, repo.ID)
+		if gErr != nil {
+			return res, gErr
 		}
+		repo = refreshedRepo
 	}
 
-	// Trigger 2-step authorized-Harness Agentic Deep Profile when requested or on structural drift.
-	shouldDeep := mode == RepoProfileModeDeep
-	if mode == RepoProfileModeAuto {
-		neverDeep := strings.TrimSpace(repo.DeepProfileRevision) == ""
-		deferredRetry := repo.DeepProfileStatus == "deferred_quota"
-		if neverDeep || snap.StructuralDrift || deferredRetry {
-			shouldDeep = true
+	if mode != RepoProfileModeSync {
+		decision := profileAnalysis(repo, previous, deepBase, snap, mode)
+		if decision != "" {
+			res.SkipReason = decision
+			return res, nil
 		}
-	}
-	if shouldDeep {
-		deepRes, dErr := s.TriggerDeepRepoProfile(ctx, scope, repo, snap, mode == RepoProfileModeDeep)
-		if dErr != nil {
-			obs.Logger(ctx).Warn("trigger deep repo profile failed", "repo_id", repo.ID, "err", dErr)
-		} else {
-			res.DeepProfileStatus = deepRes.Status
-			res.DeepProfileMatterID = deepRes.MatterID
-			res.DeepCapabilityID = deepRes.CapabilityID
+		// Only pass the baseline for this attempt. A partial draft does not
+		// become an approved revision until both steps finish.
+		repo.DeepProfileRevision = deepBase
+		deepRes, err := s.triggerDeepRepoProfile(ctx, scope, repo, snap)
+		if err != nil {
+			return res, fmt.Errorf("profile.launch(%s): %w", repo.ID, err)
 		}
+		res.DeepProfileStatus, res.DeepProfileMatterID, res.DeepCapabilityID = deepRes.Status, deepRes.MatterID, deepRes.CapabilityID
 	}
 	return res, nil
+}
+
+const profilePartial = "partial"
+
+func profileCommit(s string) bool {
+	if len(s) != 40 && len(s) != 64 {
+		return false
+	}
+	_, err := hex.DecodeString(s)
+	return err == nil && strings.Trim(s, "0") != ""
+}
+
+// profileAnalysis decides whether a remote snapshot warrants model work.
+// A forced sync may refresh local facts, never duplicate work for the same SHA.
+func profileAnalysis(repo domain.Repository, previous, base string, snap domain.SourceProfileSnapshot, mode string) string {
+	if repo.VCSType != string(domain.RepoVCSGit) || !snap.Fetched || snap.FetchError != "" || !profileCommit(snap.RevisionKey) {
+		return "remote_unverified"
+	}
+	if repo.DefaultBranch != "" && repo.DefaultBranch != snap.DefaultBranch {
+		return "branch_mismatch"
+	}
+	if repo.DeepProfileStatus == "rebuilding" || repo.DeepProfileStatus == "running" || repo.DeepProfileStatus == "awaiting_approval" {
+		return "already_running"
+	}
+	if strings.EqualFold(base, snap.RevisionKey) {
+		return "already_analyzed"
+	}
+	if base == "" && repo.DeepProfileMatterID == "" && !snap.Unchanged && (previous == "" || !strings.EqualFold(previous, snap.RevisionKey) || mode == RepoProfileModeDeep && repo.DeepProfileStatus == "") {
+		return ""
+	}
+	if snap.Unchanged || strings.EqualFold(previous, snap.RevisionKey) {
+		return "no_new_push"
+	}
+	if !profileCommit(base) || snap.DiffCommitsCount <= 0 || snap.DiffFilesChanged <= 0 || strings.TrimSpace(snap.DiffStatSummary) == "" {
+		return "missing_delta"
+	}
+	if !snap.StructuralDrift && mode != RepoProfileModeDeep {
+		return "facts_only"
+	}
+	return ""
 }
 
 func (s *Service) writeDeterministicRepoIndex(
@@ -404,6 +485,8 @@ func (s *Service) writeDeterministicRepoIndex(
 	var existingDoc domain.BrainDoc
 	if readDoc, rErr := s.brain.ReadDoc(ctx, scope, indexPath, domain.VisibilityPrivate); rErr == nil {
 		existingDoc = readDoc
+	} else if !errors.Is(rErr, domain.ErrNotFound) {
+		return RefreshRepositoryProfileResult{}, fmt.Errorf("profile.read_existing(%s): %w", repo.ID, rErr)
 	}
 
 	linkedProjects, siblingRepos, siblingAliases := s.loadSpaceProfileContext(ctx, scope, repo)
@@ -460,6 +543,11 @@ func (s *Service) writeDeterministicRepoIndex(
 	}
 	if snap.Fetched {
 		upd.LastFetchedAt = &now
+	}
+	if repo.DeepProfileStatus == "rebuilding" || repo.DeepProfileStatus == "refresh_failed" {
+		// Publish the final badge with the facts so project overviews never retain an interim state.
+		repo.DeepProfileStatus = profilePartial
+		upd.DeepProfileStatus = &repo.DeepProfileStatus
 	}
 	if uErr := s.store.Repositories().UpdateRepositoryProfile(ctx, scope, repo.ID, upd); uErr != nil {
 		return RefreshRepositoryProfileResult{}, fmt.Errorf("engine.repo_profile.persist: %w", uErr)
@@ -520,8 +608,8 @@ func (s *Service) GetProjectMeta(ctx context.Context, scope domain.AuthScope, q 
 		if docs, lErr := s.brain.ListDocs(ctx, scope, spaceID, callerVis); lErr == nil {
 			prefix := "spaces/" + spaceID + "/repos/"
 			for _, d := range docs {
-				if strings.HasPrefix(d.Path, prefix) {
-					rest := strings.TrimPrefix(d.Path, prefix)
+				if after, ok := strings.CutPrefix(d.Path, prefix); ok {
+					rest := after
 					if slug, _, ok := strings.Cut(rest, "/"); ok && slug != "" {
 						repoDocsBySlug[slug] = append(repoDocsBySlug[slug], d.Path)
 					}

@@ -650,7 +650,7 @@ func buildMergeForwardMarkdown(ctx context.Context, rootID string, fetchTree mes
 			summary := summarizeForwardBody(mType, bodyRaw, m.Deleted != nil && *m.Deleted)
 			count++
 			if len(preview) < 2 && summary != "" {
-				firstLine := strings.SplitN(summary, "\n", 2)[0]
+				firstLine, _, _ := strings.Cut(summary, "\n")
 				preview = append(preview, fmt.Sprintf("%s：%s", sender, truncateForwardRunes(firstLine, 80)))
 			}
 			header := fmt.Sprintf("%s**%s**", indent, sender)

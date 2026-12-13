@@ -133,6 +133,8 @@ func (execCmdRunner) Run(ctx context.Context, req cmdRequest) ([]byte, error) {
 }
 
 type upgradeDeps struct {
+	// Supplied only by a trusted independent Alex executor, never flags, environment or repository files.
+	delivery       *localDelivery
 	runner         cmdRunner
 	httpClient     *http.Client
 	goos           string
@@ -211,6 +213,8 @@ Or pass inline --remote flags:
 
 func newUpgradeCmd(homeOverride *string) *cobra.Command {
 	var (
+		observeNode string
+		handoff     bool
 		opts        upgradeOptions
 		remoteSpecs []string
 	)
@@ -220,6 +224,26 @@ func newUpgradeCmd(homeOverride *string) *cobra.Command {
 		Long:  upgradeLongHelp,
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if handoff || cmd.Flags().Changed("observe-node") {
+				if handoff && cmd.Flags().Changed("observe-node") {
+					return errDeliveryBlocked
+				}
+				allowed := 2
+				if cmd.Flags().Changed("repo") {
+					allowed++
+				}
+				if !opts.localOnly || cmd.Flags().NFlag() != allowed || cmd.Flags().Changed("home") {
+					return fmt.Errorf("local inspection requires --local-only and accepts only an optional --repo")
+				}
+				deps := defaultUpgradeDeps(cmd.OutOrStdout())
+				if !handoff {
+					return observeLocalDelivery(cmd.Context(), opts.repoDir, observeNode, deps, localObserver(os.Getenv(envHubToken)))
+				}
+				return requestLocalDelivery(cmd.Context(), opts.repoDir, deps)
+			}
+			if os.Getenv("ALEX_MANAGED_RUN") != "" {
+				return fmt.Errorf("managed runs cannot install or restart Alex; use upgrade --local-only --handoff: %w", errDeliveryBlocked)
+			}
 			opts.homeOverride = *homeOverride
 			resolved, err := resolveUpgradeOptions(cmd, opts, remoteSpecs, os.Getenv, os.UserHomeDir)
 			if err != nil {
@@ -230,6 +254,8 @@ func newUpgradeCmd(homeOverride *string) *cobra.Command {
 		},
 	}
 
+	cmd.Flags().StringVar(&observeNode, "observe-node", "", "Read-only local Hub and Node comparison against bin/alex (requires --local-only and existing Hub identity)")
+	cmd.Flags().BoolVar(&handoff, "handoff", false, "Check controlled local delivery readiness and emit a JSON receipt (requires --local-only)")
 	cmd.Flags().StringVar(&opts.configPath, "config", "", "Path to local TOML deploy config (default $ALEX_HOME/deploy.toml if present)")
 	cmd.Flags().StringVar(&opts.repoDir, "repo", ".", "Path to Alex source repository")
 	cmd.Flags().StringVar(&opts.binPath, "bin", "", "Local target binary path (default ~/.local/bin/alex)")
@@ -619,10 +645,8 @@ func runLocalUpgrade(ctx context.Context, opts upgradeOptions, meta buildMetadat
 		return nil
 	}
 
-	for _, svc := range services {
-		if err := restartLocalService(ctx, svc, opts.dryRun, deps); err != nil {
-			return err
-		}
+	if err := restartLocalServices(ctx, services, opts.dryRun, deps); err != nil {
+		return err
 	}
 
 	if opts.dryRun {
@@ -682,12 +706,25 @@ func buildSignAndInstallLocal(ctx context.Context, opts upgradeOptions, meta bui
 	if err := syncFile(tmpPath); err != nil {
 		return fmt.Errorf("upgrade.fsync_local: %w", err)
 	}
-	if err := os.Rename(tmpPath, opts.binPath); err != nil {
+	if err := replaceLocalBinary(tmpPath, opts.binPath); err != nil {
 		return fmt.Errorf("upgrade.atomic_replace(%s): %w", opts.binPath, err)
 	}
 	committed = true
 	_, err = fmt.Fprintf(deps.out, "[local] Atomically installed %s\n", opts.binPath)
 	return err
+}
+
+// Both manual builds and verified artifacts switch by a single sibling rename.
+func replaceLocalBinary(staged, target string) (retErr error) {
+	if filepath.Dir(staged) != filepath.Dir(target) {
+		return domain.ErrInvalidInput
+	}
+	root, err := os.OpenRoot(filepath.Dir(target))
+	if err != nil {
+		return err
+	}
+	defer func() { retErr = errors.Join(retErr, root.Close()) }()
+	return root.Rename(filepath.Base(staged), filepath.Base(target))
 }
 
 func syncFile(filePath string) (retErr error) {
@@ -774,6 +811,15 @@ func sortServicesHubFirst(services []string) {
 		}
 		return strings.Compare(a, b)
 	})
+}
+
+func restartLocalServices(ctx context.Context, services []string, dryRun bool, deps upgradeDeps) error {
+	for _, svc := range services {
+		if err := restartLocalService(ctx, svc, dryRun, deps); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func restartLocalService(ctx context.Context, service string, dryRun bool, deps upgradeDeps) error {

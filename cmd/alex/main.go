@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -258,6 +259,9 @@ func newHubCmd(homeOverride *string) *cobra.Command {
 			worker.RegisterOutboxHandler(engine.OutboxTopicNodeStartRun, srv.NodeHub().HandleStartRunOutbox)
 			worker.RegisterOutboxHandler(engine.OutboxTopicNodeCancelRun, srv.NodeHub().HandleCancelRunOutbox)
 			worker.RegisterOutboxHandler(engine.OutboxTopicNodeResolvePermission, srv.NodeHub().HandleResolvePermissionOutbox)
+			worker.RegisterOutboxHandler(engine.OutboxGoalResume, eng.HandleGoalResume)
+			worker.RegisterOutboxHandler(engine.OutboxGoalChanged, srv.HandleGoalChanged)
+			worker.RegisterOutboxHandler(engine.OutboxProfileRefresh, eng.HandleProfileRefresh)
 			worker.RegisterOutboxHandler(engine.OutboxTopicRunTerminal, eng.HandleRunTerminalOutbox)
 			worker.RegisterOutboxHandler(engine.OutboxTopicMatterMilestone, eng.HandleMatterMilestoneOutbox)
 			worker.RegisterTimerHandler(engine.TimerKindThreadWakeup, eng.HandleThreadWakeupTimer)
@@ -468,12 +472,8 @@ func newNodeCmd(homeOverride *string) *cobra.Command {
 			}()
 
 			labels := make(map[string]string)
-			for k, v := range fileCfg.Labels {
-				labels[k] = v
-			}
-			for k, v := range parseLabels(labelsRaw) {
-				labels[k] = v
-			}
+			maps.Copy(labels, fileCfg.Labels)
+			maps.Copy(labels, parseLabels(labelsRaw))
 			if nodeName == "" {
 				if hn, hErr := os.Hostname(); hErr == nil && hn != "" {
 					nodeName = hn

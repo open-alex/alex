@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -304,13 +305,13 @@ func runACPSession(
 	}
 
 	var (
-		newSessID     int64
-		setModelID    int64
-		promptID      int64
-		sessionID     string
-		fullOutput    strings.Builder
-		emittedInTok  int64
-		emittedOutTok int64
+		newSessID  int64
+		setModelID int64
+		promptID   int64
+		sessionID  string
+		fullOutput strings.Builder
+		lastInTok  int64
+		lastOutTok int64
 	)
 	scanner := bufio.NewScanner(stdout)
 	scanner.Buffer(make([]byte, 0, 64*1024), maxStreamLineBytes)
@@ -337,11 +338,9 @@ func runACPSession(
 						fullOutput.WriteString(ev.Summary)
 					}
 					if ev.TokensIn > 0 || ev.TokensOut > 0 {
-						emittedInTok += ev.TokensIn
-						emittedOutTok += ev.TokensOut
-						if ev.CostUSD == 0 {
-							ev.CostUSD = EstimateTokenCostUSD("acp", spec.Model, ev.TokensIn, ev.TokensOut)
-						}
+						// usage_update can repeat a snapshot. Only the prompt result settles usage.
+						lastInTok, lastOutTok = ev.TokensIn, ev.TokensOut
+						ev.TokensIn, ev.TokensOut, ev.CostUSD = 0, 0, 0
 					}
 					emit(ev)
 				}
@@ -499,9 +498,9 @@ func runACPSession(
 				summary = "acp prompt completed"
 			}
 			inTok, outTok := ParseACPPromptUsage(msg.Result)
-			// Avoid double-counting tokens already emitted via incremental usage_update notifications.
-			deltaIn := max(int64(0), inTok-emittedInTok)
-			deltaOut := max(int64(0), outTok-emittedOutTok)
+			if usage, ok := msg.Result["usage"].(map[string]any); !ok || usage["inputTokens"] == nil && usage["outputTokens"] == nil {
+				inTok, outTok = lastInTok, lastOutTok
+			}
 			emit(Event{
 				Kind:          "terminal",
 				Summary:       truncateSummary(summary),
@@ -509,9 +508,10 @@ func runACPSession(
 				PayloadJSON:   []byte(line),
 				Terminal:      true,
 				TerminalState: domain.RunStateSucceeded,
-				TokensIn:      deltaIn,
-				TokensOut:     deltaOut,
-				CostUSD:       EstimateTokenCostUSD("acp", spec.Model, deltaIn, deltaOut),
+				UsageProtocol: "prompt",
+				TokensIn:      inTok,
+				TokensOut:     outTok,
+				CostUSD:       EstimateTokenCostUSD("acp", spec.Model, inTok, outTok),
 				OccurredAt:    time.Now().UTC(),
 			})
 			return nil
@@ -547,10 +547,8 @@ func SelectACPPermissionOption(params map[string]any, allow bool) string {
 		if optID == "" {
 			continue
 		}
-		for _, wk := range wantKinds {
-			if kind == wk {
-				return optID
-			}
+		if slices.Contains(wantKinds, kind) {
+			return optID
 		}
 	}
 	for _, item := range rawOpts {

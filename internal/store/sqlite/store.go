@@ -222,6 +222,10 @@ func (s *Store) rootBundle() *repoBundle {
 	}
 }
 
+// Goals returns the scoped goal history repository.
+func (s *Store) Goals() domain.GoalRepo      { return s.rootBundle() }
+func (b *repoBundle) Goals() domain.GoalRepo { return b }
+
 // Threads returns the ThreadRepo handle.
 func (s *Store) Threads() domain.ThreadRepo { return s.rootBundle() }
 

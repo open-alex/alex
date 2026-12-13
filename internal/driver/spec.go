@@ -2,6 +2,7 @@ package driver
 
 import (
 	"context"
+	"github.com/open-alex/alex/internal/domain"
 	"os/exec"
 	"strings"
 )
@@ -98,28 +99,20 @@ func EstimateTokenCostUSD(kind, model string, tokensIn, tokensOut int64) float64
 // EstimateTokenCostUSDWithCache estimates USD cost accounting for prompt cache discounts
 // (cached input reads priced at 10% of uncached input; cache creation at 125% of uncached input).
 func EstimateTokenCostUSDWithCache(kind, model string, uncachedIn, cachedIn, cacheWriteIn, tokensOut int64) float64 {
-	if uncachedIn <= 0 && cachedIn <= 0 && cacheWriteIn <= 0 && tokensOut <= 0 {
+	return domain.EstimateTokenCostUSDWithCache(kind, model, uncachedIn, cachedIn, cacheWriteIn, tokensOut)
+}
+
+// Keep absent readings distinct from an explicit zero, including across journal replay.
+func validCacheParts(total int64, read, write *int64) (*int64, *int64) {
+	if total < 0 || read != nil && *read < 0 || write != nil && *write < 0 || cacheCount(read) > total-cacheCount(write) {
+		return nil, nil
+	}
+	return read, write
+}
+
+func cacheCount(v *int64) int64 {
+	if v == nil {
 		return 0
 	}
-	inPerM, outPerM := 2.0, 8.0
-	lower := strings.ToLower(model)
-	switch {
-	case strings.Contains(lower, "opus"):
-		inPerM, outPerM = 15.0, 75.0
-	case strings.Contains(lower, "haiku") || strings.Contains(lower, "mini") || strings.Contains(lower, "flash"):
-		inPerM, outPerM = 0.5, 2.0
-	case strings.Contains(lower, "sonnet") || kind == "claude-code":
-		inPerM, outPerM = 3.0, 15.0
-	case kind == "codex":
-		inPerM, outPerM = 2.5, 10.0
-	case kind == "agy" || kind == "acp":
-		inPerM, outPerM = 2.0, 8.0
-	}
-	cachedPerM := inPerM * 0.10
-	cacheWritePerM := inPerM * 1.25
-	total := float64(max(0, uncachedIn))*inPerM +
-		float64(max(0, cachedIn))*cachedPerM +
-		float64(max(0, cacheWriteIn))*cacheWritePerM +
-		float64(max(0, tokensOut))*outPerM
-	return total / 1_000_000.0
+	return max(0, *v)
 }

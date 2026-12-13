@@ -488,12 +488,12 @@ func parseBrainMarkdown(relPath, content string) domain.BrainDoc {
 		return doc
 	}
 	rest := content[4:]
-	endIdx := strings.Index(rest, "\n---\n")
-	if endIdx < 0 {
+	before, after, ok := strings.Cut(rest, "\n---\n")
+	if !ok {
 		return doc
 	}
-	header := rest[:endIdx]
-	doc.Body = strings.TrimLeft(rest[endIdx+5:], "\n")
+	header := before
+	doc.Body = strings.TrimLeft(after, "\n")
 	inRelations := false
 	var currentRel *domain.BrainRelation
 	flushRel := func() {

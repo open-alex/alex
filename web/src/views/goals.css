@@ -1,0 +1,241 @@
+.gw {
+  height: 100%;
+  overflow: auto;
+  background: var(--page);
+  color: var(--ink);
+  font-size: 14px;
+}
+.gw,
+.gw-import {
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+.gw header {
+  padding: 12px 24px;
+  border-bottom: 1px solid var(--line);
+}
+.gw-body {
+  padding: 18px 24px 56px;
+  max-width: 1500px;
+  margin: auto;
+}
+.gw-detail {
+  max-width: 940px;
+}
+.gw-bar {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+:is(.gw, .gw-import) :is(input, select, button, textarea) {
+  font: inherit;
+  border-radius: 7px;
+  padding: 7px 11px;
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: inherit;
+}
+:is(.gw, .gw-import) button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+:is(.gw, .gw-import) button:hover,
+.gw button.selected {
+  background: var(--accent-tint);
+  color: var(--accent);
+}
+:is(.gw, .gw-import) button.main {
+  background: var(--accent);
+  color: white;
+}
+:is(.gw, .gw-import) button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+:is(.gw, .gw-import) h2 {
+  font-size: 19px;
+  font-weight: 600;
+}
+:is(.gw, .gw-import) p {
+  margin: 9px 0;
+  white-space: pre-wrap;
+}
+:is(.gw, .gw-import) small,
+.gw-label {
+  display: block;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.gw-grid {
+  display: grid;
+  grid-template-columns: 1.35fr minmax(100px, .85fr) 1.6fr 100px 1fr 78px;
+  gap: 12px;
+  padding: 10px;
+  align-items: center;
+}
+.gw button.gw-row {
+  display: grid;
+  border: none;
+  border-radius: 0;
+  border-bottom: 1px solid var(--line-soft);
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  padding: 12px 10px;
+  font-size: 13px;
+}
+.gw-row span,
+.gw-row small {
+  min-width: 0;
+}
+.gw-row span:nth-child(5),
+.gw-row span:nth-child(3) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.gw .label {
+  color: var(--accent);
+}
+.gw-group,
+.gw-note {
+  background: var(--line-soft);
+  border-radius: 7px;
+  margin: 9px 0;
+}
+.gw-group button,
+.gw .gw-bar button:not(.main, .selected) {
+  background: transparent;
+  border-color: transparent;
+}
+.gw-note {
+  padding: 12px;
+}
+.gw .warn,
+[role="alert"].gw-error,
+.gw [role="alert"] {
+  color: var(--orange, #b76921);
+  display: block;
+}
+:is(.gw, .gw-import) article {
+  border-bottom: 1px solid var(--line);
+  padding: 14px 0;
+}
+.gw dialog,
+dialog.gw-import {
+  margin: auto;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  width: min(94vw, 560px);
+  max-height: 90dvh;
+  padding: 20px;
+  overflow: auto;
+  font-size: 14px;
+}
+.gw dialog::backdrop,
+dialog.gw-import::backdrop {
+  background: #15243355;
+}
+:is(.gw, .gw-import) label {
+  display: block;
+  margin: 10px 0;
+}
+:is(.gw, .gw-import) label :is(input, select, textarea) {
+  width: 100%;
+  display: block;
+}
+:is(.gw, .gw-import) footer {
+  margin-top: 15px;
+  justify-content: end;
+}
+@media (max-width: 1000px) {
+  .gw-body,
+  .gw header {
+    padding: 12px;
+  }
+  .gw-grid {
+    grid-template-columns: 1fr 75px 1fr 92px 1fr 58px;
+    gap: 7px;
+  }
+}
+@media (max-width: 760px) {
+  .gw .gw-label {
+    display: none;
+  }
+  .gw button.gw-row {
+    grid-template-columns: minmax(0, 1fr) minmax(78px, 34%);
+  }
+  .gw-row span:nth-child(3),
+  .gw-row span:nth-child(5) {
+    grid-column: 1/-1;
+  }
+  .gw-row > small {
+    grid-column: 2;
+    grid-row: 3;
+  }
+  .gw .gw-bar {
+    gap: 3px;
+  }
+  .gw .gw-bar button {
+    padding: 7px;
+  }
+  .gw .gw-bar input {
+    flex: 1;
+    min-width: 105px;
+  }
+  .gw label input,
+  .gw textarea,
+  .gw-import textarea {
+    font-size: 16px;
+  }
+}
+
+.gw-fields {
+  display: flex;
+  gap: 8px;
+}
+.gw-fields label {
+  flex: 1;
+  min-width: 0;
+}
+
+.gw .gw-plan {
+  min-width: 0;
+  margin: 10px 0;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.gw .gw-plan label input[type="checkbox"] {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+.gw .gw-plan summary { cursor: pointer; }
+
+.gw .gw-group button:first-child {
+  min-width: 0;
+  max-width: 100%;
+  text-align: left;
+  white-space: normal;
+}
+.gw .gw-group small, .gw .gw-note, .gw .gw-row, .gw-detail article {
+  overflow-wrap: anywhere;
+}
+.gw .gw-row .gw-standard {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}

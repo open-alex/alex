@@ -1,3 +1,4 @@
+import { runUsage, sessionUsage } from "../../lib/cacheUsage";
 import { useEffect, useState } from "react";
 import { Check, Copy, History, RotateCcw, Terminal, X } from "lucide-react";
 import type {
@@ -8,7 +9,7 @@ import type {
   ThreadDTO,
   UpdateContextPackRequest,
 } from "../../api/client";
-import { formatClock, formatTokens, formatUSD } from "../../lib/format";
+import { formatClock, formatUSD } from "../../lib/format";
 import { Button } from "../beautifui/Button";
 import { ValuePill } from "../beautifui/ValuePill";
 import { ContextPackPanel } from "./ContextPackPanel";
@@ -217,11 +218,12 @@ export function SessionInspectorDrawer({
                     </span>
                   </div>
                 )}
+                <p>会话合计 · {sessionUsage(runs)}</p>
                 {selectedRun && ((selectedRun.tokens_in ?? 0) > 0 || (selectedRun.tokens_out ?? 0) > 0) && (
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-ink-3">Latest Tokens</span>
+                    <span className="text-ink-3">最近运行</span>
                     <span className="font-mono tabular-nums text-ink-2">
-                      {formatTokens(selectedRun.tokens_in)} in / {formatTokens(selectedRun.tokens_out)} out
+                      {runUsage(selectedRun)}
                     </span>
                   </div>
                 )}

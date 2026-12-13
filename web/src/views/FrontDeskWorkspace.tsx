@@ -1,3 +1,7 @@
+import { followUpTurn, recordView, type ViewedTurn } from "../lib/viewedTurn";
+import { ExecutionLine, deskState, executionLabel } from "../components/ade/ExecutionLine";
+import { sessionUsage } from "../lib/cacheUsage";
+import GoalImport from "./GoalImport";
 import { useWorkspace, runSource } from "../components/workspace/session";
 import { SessionInfo, Schedule } from "../components/workspace/SessionInfo";
 import { RunFiles } from "../components/workspace/Review";
@@ -48,7 +52,6 @@ import { Decisions, Acceptance } from "../components/ade/GateCard";
 import { DispatchControl } from "../components/workspace/DispatchControl";
 import { useMatterPresence } from "../lib/decisionNotices";
 import { Attention, historicalMilestones, Milestone } from "../components/workspace/Attention";
-import { formatClock } from "../lib/format";
 import { matterStatus, streamStatus, nextWakeupText } from "../lib/decisions";
 import { MarkdownText } from "../components/ade/MarkdownText";
 import { AttachmentTray } from "../components/ade/AttachmentTray";
@@ -99,6 +102,7 @@ interface FrontDeskWorkspaceProps {
   refreshToken: number;
   drafts: Record<string, string>;
   onDraftChange: (key: string, value: React.SetStateAction<string>) => void;
+  onGoals: () => void;
   onSelectFrontDesk: () => void;
   onSelectStream: (streamId: string) => void;
   onSelectSpace: (spaceId: string) => void;
@@ -177,6 +181,7 @@ export default function FrontDeskWorkspace({
   refreshToken,
   drafts,
   onDraftChange,
+  onGoals,
   onSelectFrontDesk,
   onSelectStream,
   onSelectSpace,
@@ -189,6 +194,7 @@ export default function FrontDeskWorkspace({
   onRefreshStreams,
   onNotify,
 }: FrontDeskWorkspaceProps) {
+  const [importSpace, setImportSpace] = useState("");
   const isFrontDesk = targetId === "frontdesk";
   const effectiveThreadId = isFrontDesk ? mainThreadId : targetId;
   const draftKey = isFrontDesk ? `frontdesk:${spaceId || "default"}` : targetId;
@@ -199,6 +205,10 @@ export default function FrontDeskWorkspace({
     (isFrontDesk ? loaded.thread.kind === "main" : loaded.thread.id === targetId)
       ? loaded
       : null;
+  const viewed = useRef<ViewedTurn | null>(null);
+  useEffect(() => {
+    viewed.current = recordView(viewed.current, spaceId, targetId, detail, Date.now());
+  }, [detail, spaceId, targetId]);
   const requestId = useRef(0);
   const activeTarget = useRef(draftKey);
   useEffect(() => {
@@ -534,7 +544,7 @@ export default function FrontDeskWorkspace({
     setRichPasteUndo(null);
     setMdExpanded(false);
     setMdMode("edit");
-  }, [spaceId]);
+  }, [spaceId, effectiveThreadId, isFrontDesk]);
 
   useEffect(() => {
     if (!spaceId) {
@@ -729,6 +739,10 @@ export default function FrontDeskWorkspace({
       return;
     }
     if ((!text && readyAtts.length === 0) || sending) return;
+    if (isFrontDesk && !routeTargetId && /(?:目标|OKR|KPI)/i.test(text) && /导入|录进来|录入|录到|录进去/.test(text)) {
+      setImportSpace(spaceId);
+      return;
+    }
     setBlockedDispatch(null);
     setSending(true);
     const sentKey = draftKey;
@@ -764,17 +778,20 @@ export default function FrontDeskWorkspace({
     let accepted = false;
     try {
       if (isFrontDesk) {
+        const context = viewed.current;
         const res = await api.sendFrontDesk({
           ...preference,
           space_id: spaceId || undefined,
           prompt: text || undefined,
           attachments: readyAtts.length > 0 ? readyAtts : undefined,
           target_thread_id: chosenTarget ?? undefined,
+          viewed_turn_id: chosenTarget || readyAtts.length ? undefined : followUpTurn(context, spaceId, Date.now()),
           project_id: projectPayload,
           repo_ids: repoIdsPayload,
           repo_access_mode: accessPayload,
           readonly: readonlyPayload,
         });
+        if (viewed.current === context) viewed.current = null;
         if (res.trace) setLastTrace(res.trace);
         if (res.queued) {
           onNotify("info", `目标会话仍有运行中的任务，消息已排队（共 ${res.queued_count ?? 1} 条）`);
@@ -1032,14 +1049,14 @@ export default function FrontDeskWorkspace({
   const resolveStreamBadge = (
     st: FrontDeskStreamItemDTO,
   ): { label: string; dotCls: string; pillCls: string; hasClock?: boolean } => {
-    if (st.dispatch_missing) {
+    if (st.dispatch_missing && !st.active_run_state) {
       return { label: "未启动", dotCls: "bg-orange", pillCls: "bg-orange-tint text-orange" };
     }
     const status = streamStatus(st);
     if (status === "无新进展" || status === "待核对" || status === "待决定" || status === "未派发") {
       return { label: status, dotCls: "bg-orange", pillCls: "bg-orange-tint text-orange" };
     }
-    if (st.group === "needs_you" || (st.open_gate_count ?? 0) > 0 || st.matter_state === "waiting_human") {
+    if (!st.active_run_state && (st.group === "needs_you" || (st.open_gate_count ?? 0) > 0 || st.matter_state === "waiting_human")) {
       return {
         label: (st.open_gate_count ?? 0) > 0 ? "待拍板" : "需关注",
         dotCls: "bg-orange",
@@ -1082,8 +1099,8 @@ export default function FrontDeskWorkspace({
         {items.map((st) => {
           const badge = resolveStreamBadge(st);
           const summary = [
-            st.active_run_updated_at && `最近更新 ${formatClock(st.active_run_updated_at)}`,
-            nextWakeupText(st) || stripInlineMarkdown(st.status_line || ""),
+            st.active_run_state && executionLabel(st.active_run_state),
+            nextWakeupText(st) || (!st.active_run_state && stripInlineMarkdown(st.status_line || "")),
           ].filter(Boolean).join(" · ");
           return (
             <button
@@ -1120,22 +1137,10 @@ export default function FrontDeskWorkspace({
 
   const isSessionResumedRun = useCallback(
     (run: RunDTO): boolean => {
-      const sid = (run.parked_session_id || "").trim();
-      if (!sid) return false;
-      const allRuns = detail?.runs ?? [];
-      for (const other of allRuns) {
-        if (other.id === run.id) break;
-        if (
-          (other.parked_session_id || "").trim() === sid &&
-          other.node_id === run.node_id &&
-          other.harness_instance_id === run.harness_instance_id
-        ) {
-          return true;
-        }
-      }
+      if (run.resume_requested != null) return run.resume_requested;
       return false;
     },
-    [detail?.runs],
+    [],
   );
 
   const renderTurn = (turn: TurnDTO, idx: number, total: number) => {
@@ -1214,6 +1219,12 @@ export default function FrontDeskWorkspace({
           </div>
         )}
 
+        {isFrontDesk && turn.execution && (
+          <ExecutionLine hint={turn.execution}
+            title={streamMap.get(turn.execution.thread_id)?.title}
+            body={!turn.execution.step_id && Boolean(turn.assistant_text?.trim())}
+            open={() => onSelectStream(turn.execution!.thread_id)} />
+        )}
         {/* Front-Desk Triaged Turn Rendering */}
         {isFrontDesk && meta ? (
           <div className="flex flex-col gap-2.5">
@@ -1223,7 +1234,7 @@ export default function FrontDeskWorkspace({
                   <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-[13px]">
                     <span className="flex min-w-0 items-center gap-2">
                       <span className="size-1.5 shrink-0 rounded-full bg-accent" />
-                      <span className="text-[12.5px] text-ink-3">已归入</span>
+                      <span className="text-[12.5px] text-ink-3">{turn.execution ? "关联会话" : "已归入"}</span>
                       <button
                         type="button"
                         onClick={() => onSelectStream(meta.routed_thread_id!)}
@@ -1235,13 +1246,15 @@ export default function FrontDeskWorkspace({
                       </button>
                     </span>
                     <span className="flex items-center gap-3 text-[12px] text-ink-3">
-                      <button
-                        type="button"
-                        onClick={() => setReassignOpenTurnId((cur) => (cur === turn.id ? null : turn.id))}
-                        className="underline decoration-line-strong underline-offset-4 hover:text-ink"
-                      >
-                        改归属
-                      </button>
+                      {!meta.goal_refs?.length && (
+                        <button
+                          type="button"
+                          onClick={() => setReassignOpenTurnId((cur) => (cur === turn.id ? null : turn.id))}
+                          className="underline decoration-line-strong underline-offset-4 hover:text-ink"
+                        >
+                          改归属
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => onSelectStream(meta.routed_thread_id!)}
@@ -1252,6 +1265,9 @@ export default function FrontDeskWorkspace({
                     </span>
                   </div>
                 </div>
+                {(meta.routed_turn_id || meta.routed_inbox_id) && turn.assistant_text && (
+                  <MarkdownText text={turn.assistant_text} />
+                )}
                 {reassignOpenTurnId === turn.id && (
                   <div className="flex flex-wrap gap-2">
                     {activeStreams
@@ -1404,6 +1420,7 @@ export default function FrontDeskWorkspace({
         ) : turn.assistant_text?.trim() ? (
           <MarkdownText text={turn.assistant_text} />
         ) : null}
+        {turnRuns.length > 1 && <small className="text-ink-3">本轮合计（含 {turnRuns.length} 次尝试） · {sessionUsage(turnRuns)}</small>}
         {latestRun?.last_checkpoint_ref &&
           latestRun.worktree_path &&
           (latestRun.id === latest?.id ? (
@@ -1443,7 +1460,9 @@ export default function FrontDeskWorkspace({
       ? `${activeSpace.name} · 主对话`
       : "总台"
     : currentStream?.title || detail?.thread.title || "会话";
-  const headerStatus = currentStream ? streamStatus(currentStream) : "";
+  const headerStatus = isFrontDesk && detail
+    ? deskState(activeRun?.state,activeStreams.filter(st => st.id !== effectiveThreadId && st.active_run_state === "running").length)
+    : activeRun ? executionLabel(activeRun.state) : currentStream ? streamStatus(currentStream) : "";
   const headerProjectTitle = !isFrontDesk
     ? currentStream?.project_title ||
       (currentStream?.project_id ? projectMap.get(currentStream.project_id)?.title : undefined) ||
@@ -1532,6 +1551,11 @@ export default function FrontDeskWorkspace({
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
+      {importSpace && importSpace === spaceId && isFrontDesk && (
+        <GoalImport key={spaceId} space={spaceId} initial={draft} attachments={composerAttachments.readyAttachments}
+          dispatch={preference} close={()=>setImportSpace("")}
+          saved={()=>{setImportSpace("");onDraftChange(draftKey,"");composerAttachments.clearDraft(draftKey,false);onGoals()}}/>
+      )}
       {dragActive && (
         <div className="pointer-events-none absolute inset-3 z-40 flex items-center justify-center rounded-[16px] border-2 border-dashed border-accent bg-surface/85 text-[14px] font-medium text-accent backdrop-blur-[2px]">
           松开即可添加到当前消息
@@ -1614,7 +1638,7 @@ export default function FrontDeskWorkspace({
             </span>
           )}
           {headerStatus && (
-            <span className="hidden truncate text-[12px] text-ink-3 md:inline">
+            <span className="min-w-0 truncate text-[12px] font-medium text-ink-2" title={headerStatus}>
               {headerStatus === "空闲" ? "" : headerStatus}
             </span>
           )}
@@ -1931,7 +1955,6 @@ export default function FrontDeskWorkspace({
                               events={eventsByRun.get(run.id) ?? []}
                               nodes={nodes}
                               isLatest={idx === stepRuns.length - 1}
-                              fallbackText={run.summary}
                               resumed={isSessionResumedRun(run)}
                               onCopyResume={(cmd) => {
                                 void navigator.clipboard?.writeText(cmd);
@@ -2082,7 +2105,6 @@ export default function FrontDeskWorkspace({
                               events={eventsByRun.get(run.id) ?? []}
                               nodes={nodes}
                               isLatest={idx === stepRuns.length - 1}
-                              fallbackText={run.summary}
                               resumed={isSessionResumedRun(run)}
                               onCopyResume={(cmd) => {
                                 void navigator.clipboard?.writeText(cmd);

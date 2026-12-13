@@ -52,6 +52,9 @@ func (s *Service) PlanSteps(ctx context.Context, scope domain.AuthScope, matterI
 	if err != nil {
 		return PlanStepsResult{}, fmt.Errorf("engine.plan_steps.get_matter: %w", err)
 	}
+	if isTopicPlan(matter) {
+		return PlanStepsResult{}, domain.ErrAwaitingApproval
+	}
 	if matter.State == domain.MatterStateDone || matter.State == domain.MatterStateCanceled {
 		return PlanStepsResult{}, fmt.Errorf("matter %s is %s; reopen before planning steps: %w", matter.ID, matter.State, domain.ErrInvalidTransition)
 	}
@@ -290,6 +293,9 @@ func (s *Service) ResumeMatterPlan(ctx context.Context, scope domain.AuthScope, 
 	if matter.State == domain.MatterStateDone || matter.State == domain.MatterStateCanceled {
 		return PlanStepsResult{}, fmt.Errorf("matter %s is %s; reopen before resuming plan: %w", matter.ID, matter.State, domain.ErrInvalidTransition)
 	}
+	if isTopicPlan(matter) {
+		return PlanStepsResult{}, domain.ErrAwaitingApproval
+	}
 	steps, err := s.store.Runs().ListStepsByMatter(ctx, scope, matterID)
 	if err != nil {
 		return PlanStepsResult{}, fmt.Errorf("engine.resume_plan.list_steps: %w", err)
@@ -412,6 +418,9 @@ func (s *Service) AdvanceMatterDAG(ctx context.Context, scope domain.AuthScope, 
 	if err != nil {
 		return nil, err
 	}
+	if isTopicPlan(matter) {
+		return nil, domain.ErrAwaitingApproval
+	}
 	steps, err := s.store.Runs().ListStepsByMatter(ctx, scope, matterID)
 	if err != nil || len(steps) == 0 {
 		return nil, err
@@ -482,7 +491,7 @@ func (s *Service) AdvanceMatterDAG(ctx context.Context, scope domain.AuthScope, 
 				continue
 			}
 		}
-		run, dispErr := s.dispatchExistingStep(ctx, scope, matter, st)
+		run, dispErr := s.dispatchExistingStep(ctx, scope, matter, st, nil)
 		if dispErr != nil {
 			if firstErr == nil {
 				firstErr = dispErr
@@ -496,6 +505,12 @@ func (s *Service) AdvanceMatterDAG(ctx context.Context, scope domain.AuthScope, 
 		dispatchedNames = append(dispatchedNames, st.Name)
 	}
 
+	// A profile scheduler rejection must not strand an active card forever.
+	if firstErr != nil && len(dispatched) == 0 && matter.SourceChannel == domain.RepoProfilerSourceChannel {
+		if err := s.holdUndispatchedProfile(ctx, scope, matter.ID); err != nil {
+			return dispatched, errors.Join(firstErr, err)
+		}
+	}
 	// Tally step outcomes so thread status_line and Matter completion stay accurate.
 	var (
 		doneCount             int
@@ -556,7 +571,7 @@ func (s *Service) AdvanceMatterDAG(ctx context.Context, scope domain.AuthScope, 
 	return dispatched, firstErr
 }
 
-func (s *Service) dispatchExistingStep(ctx context.Context, scope domain.AuthScope, matter domain.Matter, step domain.Step) (domain.Run, error) {
+func (s *Service) dispatchExistingStep(ctx context.Context, scope domain.AuthScope, matter domain.Matter, step domain.Step, goal *goalDispatch) (domain.Run, error) {
 	now := s.now()
 	limits, dailySpent, err := s.budgetSnapshot(ctx, scope, now)
 	if err != nil {
@@ -608,7 +623,7 @@ func (s *Service) dispatchExistingStep(ctx context.Context, scope domain.AuthSco
 		auditPayload []byte
 		schedErr     error
 	)
-	useJoint := strings.TrimSpace(step.CapabilityID) != "" || len(step.PreferTags) > 0
+	useJoint := isTopicPlan(matter) || strings.TrimSpace(step.CapabilityID) != "" || len(step.PreferTags) > 0
 	if useJoint {
 		profiles, pErr := s.store.Capabilities().ListCapabilityProfiles(ctx, scope)
 		if pErr != nil {
@@ -665,6 +680,9 @@ func (s *Service) dispatchExistingStep(ctx context.Context, scope domain.AuthSco
 		}
 		chosenNode = schedRes.Chosen
 		schedErr = pErr
+	}
+	if isTopicPlan(matter) && schedErr == nil && (harness == "" || harness == "mock") {
+		return domain.Run{}, domain.ErrNodeCapabilityUnsupported
 	}
 	if schedErr != nil || chosenNode == nil {
 		if len(auditPayload) > 0 {
@@ -744,7 +762,12 @@ func (s *Service) dispatchExistingStep(ctx context.Context, scope domain.AuthSco
 			"base_ref", effectiveBaseRef,
 		)
 	}
+	var goalGateID string
+	if goal != nil && goal.automatic {
+		goalGateID = goal.grant.ID
+	}
 	outboxPayload, err := json.Marshal(DispatchStartRunPayload{
+		GoalGateID:            goalGateID,
 		TenantID:              scope.TenantID,
 		UserID:                scope.UserID,
 		MatterID:              matter.ID,
@@ -774,6 +797,28 @@ func (s *Service) dispatchExistingStep(ctx context.Context, scope domain.AuthSco
 	}
 
 	err = s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
+		if goal != nil {
+			node, err := tx.Nodes().GetNode(ctx, scope, run.NodeID)
+			if err != nil {
+				return err
+			}
+			if node.State != domain.NodeStateOnline {
+				return domain.ErrNodeNotOnline
+			}
+			if err := goal.admit(ctx, tx, scope, run, s.now()); err != nil {
+				return err
+			}
+		} else {
+			gates, err := tx.Gates().ListGatesByMatter(ctx, scope, matter.ID)
+			if err != nil {
+				return err
+			}
+			for _, g := range gates {
+				if strings.HasPrefix(g.IdempotencyKey, goalGatePrefix) && (g.StepID == step.ID || slices.Contains(step.DependsOn, g.StepID)) {
+					return domain.ErrAwaitingApproval
+				}
+			}
+		}
 		if step.State == domain.StepStatePending {
 			if err := tx.Runs().TransitionStepState(ctx, scope, step.ID, domain.StepStatePending, domain.StepStateReady, now); err != nil {
 				return err

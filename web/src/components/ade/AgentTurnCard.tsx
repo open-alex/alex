@@ -1,3 +1,5 @@
+import { ExecutionLine } from "./ExecutionLine";
+import { knownUsage, runUsage } from "../../lib/cacheUsage";
 import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
@@ -13,7 +15,7 @@ import {
   Wrench,
 } from "lucide-react";
 import type { EventDTO, NodeDTO, RunDTO } from "../../api/client";
-import { formatClock, formatDuration, formatTokens, formatUSD } from "../../lib/format";
+import { formatDuration, formatUSD } from "../../lib/format";
 import { EFFORT_LABELS, HarnessIcon, harnessDisplayName } from "./HarnessIcons";
 import { MarkdownText } from "./MarkdownText";
 import { isActiveRunState } from "./StatusPills";
@@ -49,14 +51,6 @@ function classifyToolKind(summary: string): CollapsedToolItem["kind"] {
   return "other";
 }
 
-function cleanToolLabel(summary: string): string {
-  return summary
-    .replace(/\s*\[(active|in_progress|done|completed|failed)\]\s*/gi, "")
-    .replace(/^command_execution:\s*/i, "")
-    .replace(/^\/bin\/(?:z|ba)?sh\s+-lc\s+/, "")
-    .trim();
-}
-
 export function summarizeRunEvents(run: RunDTO, events: EventDTO[]): ParsedRunSummary {
   const tools: CollapsedToolItem[] = [];
   const messages: string[] = [];
@@ -90,8 +84,8 @@ export function summarizeRunEvents(run: RunDTO, events: EventDTO[]): ParsedRunSu
   };
 
   for (const ev of events) {
-    extractPublished(ev.summary);
-    extractModelFromSummary(ev.summary);
+    if (ev.kind === "run.message") extractPublished(ev.summary);
+    if (ev.kind === "run.started") extractModelFromSummary(ev.summary);
     if (ev.kind === "decision.handoff.dispatched") {
       handoffReason = ev.summary;
       continue;
@@ -101,8 +95,8 @@ export function summarizeRunEvents(run: RunDTO, events: EventDTO[]): ParsedRunSu
       const isStart = /\[(active|in_progress)\]/i.test(raw);
       const isFailed = /\[failed\]/i.test(raw);
       const isDone = /\[(done|completed)\]/i.test(raw);
-      const label = cleanToolLabel(raw) || raw;
       const kind = classifyToolKind(raw);
+      const label = {read:"读取文件", edit:"编辑文件", cmd:"命令活动", other:"工具调用"}[kind];
 
       // Pair active/in_progress + done/completed/failed into a single clean row
       if (isDone || isFailed) {
@@ -143,16 +137,7 @@ export function summarizeRunEvents(run: RunDTO, events: EventDTO[]): ParsedRunSu
     }
   }
 
-  extractPublished(run.summary);
 
-  // If no explicit run.message was captured, fall back to run.summary (ignoring raw tool_call noise)
-  if (messages.length === 0 && run.summary?.trim()) {
-    const s = run.summary.trim();
-    const looksLikeRawTool = /^(read_file|write_file|edit_file|run_command|update_steps|command_execution)\s*\[/i.test(s);
-    if (!looksLikeRawTool && !run.error_message) {
-      messages.push(s);
-    }
-  }
 
   const isRunLive = isActiveRunState(run.state);
   if (!isRunLive) {
@@ -254,7 +239,7 @@ export function HandoffDivider({
               </div>
               {(fr.error_message || fr.summary) && (
                 <p className="whitespace-pre-wrap break-words font-mono text-[11.5px] leading-relaxed text-ink-3">
-                  {fr.error_message || fr.summary}
+                  前次尝试已停止，详见执行记录。
                 </p>
               )}
             </div>
@@ -300,7 +285,7 @@ export function AgentTurnCard({
   const silent = Boolean(run.stall_at && Date.parse(run.stall_at) <= Date.now()
     && (run.state === "running" || run.state === "dispatching"));
   const parsed = useMemo(() => summarizeRunEvents(run, events), [run, events]);
-  const duration = formatDuration(run.started_at || run.created_at, run.finished_at || run.updated_at, isLive);
+  const duration = run.state === "running" || run.finished_at ? formatDuration(run.started_at || run.created_at, run.finished_at, run.state === "running") : "";
   const harnessDesc = useMemo(() => {
     const node = nodes.find((n) => n.id === run.node_id);
     return node?.harness_descriptors?.find((d) => d.id === run.harness_instance_id);
@@ -336,6 +321,10 @@ export function AgentTurnCard({
 
   return (
     <article className="space-y-2.5">
+      {(isLive || isFailed || isCanceled || run.step_id) && (
+        <ExecutionLine hint={run.execution ?? {thread_id:run.thread_id ?? "",run_id:run.id,state:run.state,step_id:run.step_id ?? "",matter_state:"",activity:"",successor:false,finished_at:run.finished_at}}
+          body={Boolean(fallbackText?.trim() || parsed.messages.length)} open={() => onOpenInspector("logs")} />
+      )}
       {/* 1. High-signal 1-line Agent Key Info Header */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2 text-[12px]">
@@ -355,9 +344,9 @@ export function AgentTurnCard({
           {resumed && (
             <span
               className="rounded-[6px] bg-green-tint px-1.5 py-0.5 text-[10.5px] font-medium text-green"
-              title="复用了该节点 + Harness + 工作目录对应的原生会话"
+              title="已向执行工具请求恢复原生会话，不能据此判断运行状态或缓存命中"
             >
-              已续接
+              已请求续接
             </span>
           )}
           {isCanceled && (
@@ -386,9 +375,9 @@ export function AgentTurnCard({
               <span className="opacity-40">·</span>
               <span
                 className="font-mono tabular-nums"
-                title={`${formatTokens(run.tokens_in)} in / ${formatTokens(run.tokens_out)} out`}
+                title={runUsage(run)}
               >
-                {formatUSD(run.cost_usd)}
+                {formatUSD(run.cost_usd)} · {knownUsage(run) ? "缓存读 " + (run.cache_read_tokens?.toLocaleString() ?? "未知") : "用量口径未明"}
               </span>
             </>
           )}
@@ -408,7 +397,7 @@ export function AgentTurnCard({
       {silent && (
         <div role="status" className="approval-hold">
           <AlertTriangle size={16} className="shrink-0" />
-          <span>已 {formatDuration(run.updated_at,undefined,true)} 无新进展 · 上次更新 {formatClock(run.updated_at)}。尚未收到结束回执。</span>
+          <span>已到进展检查时间，尚未收到结束回执。</span>
         </div>
       )}
       {/* 2. Turn Body indented cleanly under Agent avatar */}
@@ -422,14 +411,14 @@ export function AgentTurnCard({
               className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-[12px] transition-colors hover:bg-hover/40"
             >
               <span className="flex min-w-0 items-center gap-2">
-                {isLive && !silent ? (
+                {run.state === "running" && !silent ? (
                   <>
                     <span className="ade-live-dot size-2 shrink-0 rounded-full bg-accent text-accent" />
                     <span className="truncate font-medium text-ink">
-                      {run.state === "running" ? parsed.toolSummary : liveLabel}
+                      {parsed.toolSummary}
                     </span>
                   </>
-                ) : silent ? (<span className="text-orange">最近记录 · {parsed.toolSummary}</span>) : isCanceled || isFailed || isOutcomeUnknown ? (
+                ) : silent || isLive ? (<span className="text-orange">最近记录 · {parsed.toolSummary}</span>) : isCanceled || isFailed || isOutcomeUnknown ? (
                   <>
                     <AlertTriangle className={`size-3.5 shrink-0 ${isFailed ? "text-red" : "text-orange"}`} />
                     <span className="truncate text-ink-2">
@@ -497,7 +486,9 @@ export function AgentTurnCard({
         )}
 
         {/* Rendered Human-Readable Markdown Response */}
-        {parsed.messages.length > 0 ? (
+        {!isLive && fallbackText !== undefined ? (
+          <MarkdownText text={fallbackText.trim() || "未收到可核对的答复正文。"} />
+        ) : parsed.messages.length > 0 ? (
           <div className="space-y-2.5">
             {parsed.messages.map((msg, idx) => (
               <MarkdownText key={idx} text={msg} />
@@ -540,7 +531,7 @@ export function AgentTurnCard({
             <div className="min-w-0 flex-1">
               <span className="font-mono font-semibold">{run.error_code || run.state}</span>
               {": "}
-              <span className="break-words">{run.error_message}</span>
+              <span className="break-words">{"请在执行详情核对失败原因。待确认结果后再决定是否重试。"}</span>
             </div>
           </div>
         )}

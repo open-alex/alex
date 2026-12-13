@@ -273,3 +273,35 @@ func TestWorktreeManagedBareMirrorRebaseAndMergePush(t *testing.T) {
 		t.Fatalf("expected origin main=%s after push, got %s", reb.HeadSHA, originMain)
 	}
 }
+
+func TestGoalThreadReopensDirtyWorkspace(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	repo, root := initTestGitRepo(t), t.TempDir()
+	open := func() domain.WorktreeLease {
+		t.Helper()
+		lease, err := node.NewWorktreeManager(root, "default").WithMinDiskBytes(0).Create(ctx, repo, "default", "owner", "thread-check", "main")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return lease
+	}
+	first := open()
+	for _, file := range []string{"app.txt", "untracked.md"} {
+		if err := os.WriteFile(filepath.Join(first.Path, file), []byte("preserved"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		resumed := open()
+		if resumed.Path != first.Path || resumed.HeadRef != first.HeadRef {
+			t.Fatal("workspace changed")
+		}
+		for _, file := range []string{"app.txt", "untracked.md"} {
+			data, err := os.ReadFile(filepath.Join(resumed.Path, file))
+			if err != nil || string(data) != "preserved" {
+				t.Fatal(file, err)
+			}
+		}
+	}
+}

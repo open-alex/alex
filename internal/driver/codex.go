@@ -21,8 +21,9 @@ type CodexDriver struct {
 	profile InstanceProfile
 	wrap    ExecWrapper
 
-	mu      sync.Mutex // guards cancels
-	cancels map[string]context.CancelFunc
+	mu       sync.Mutex // guards cancels and verified executable identity
+	verified os.FileInfo
+	cancels  map[string]context.CancelFunc
 }
 
 // NewCodexDriver creates a HarnessDriver for a Codex CLI instance profile.
@@ -161,7 +162,14 @@ afterCodexL0:
 
 	d.mu.Lock()
 	d.cancels[spec.RunID] = cancel
+	verified := d.verified
 	d.mu.Unlock()
+	protocol := "codex-unknown"
+	if verified != nil {
+		if info, err := os.Stat(d.profile.Binary); err == nil && os.SameFile(verified, info) && verified.ModTime().Equal(info.ModTime()) && verified.Size() == info.Size() {
+			protocol = domain.CodexCumulativeProtocol
+		}
+	}
 
 	ch := make(chan Event, 64)
 	go func() {
@@ -182,6 +190,9 @@ afterCodexL0:
 		parseCodexStreamWithModel(stdout, spec.Model, func(ev Event) {
 			if ev.Terminal {
 				sawTerminal = true
+				if ev.Kind == "terminal" && ev.TerminalState == domain.RunStateSucceeded {
+					ev.UsageProtocol = protocol
+				}
 			}
 			ch <- ev
 		})
@@ -216,7 +227,18 @@ func (d *CodexDriver) ResolvePermission(_ context.Context, _, _, _, _ string) er
 
 // Probe verifies Codex CLI availability.
 func (d *CodexDriver) Probe(ctx context.Context) (ProbeResult, error) {
-	return probeBinaryVersion(ctx, d.profile.ID, d.profile.Binary, d.profile.Env, "--version")
+	res, err := probeBinaryVersion(ctx, d.profile.ID, d.profile.Binary, d.profile.Env, "--version")
+	var verified os.FileInfo
+	if err == nil && res.Version == "codex-cli 0.174.0" {
+		info, statErr := os.Stat(d.profile.Binary)
+		if statErr == nil {
+			verified = info
+		}
+	}
+	d.mu.Lock()
+	d.verified = verified
+	d.mu.Unlock()
+	return res, err
 }
 
 type codexWireLine struct {
@@ -227,10 +249,10 @@ type codexWireLine struct {
 		Message string `json:"message"`
 	} `json:"error"`
 	Usage struct {
-		InputTokens           int64 `json:"input_tokens"`
-		CachedInputTokens     int64 `json:"cached_input_tokens"`
-		CacheWriteInputTokens int64 `json:"cache_write_input_tokens"`
-		OutputTokens          int64 `json:"output_tokens"`
+		InputTokens           int64  `json:"input_tokens"`
+		CachedInputTokens     *int64 `json:"cached_input_tokens"`
+		CacheWriteInputTokens *int64 `json:"cache_write_input_tokens"`
+		OutputTokens          int64  `json:"output_tokens"`
 	} `json:"usage"`
 	Item struct {
 		ID      string `json:"id"`
@@ -317,19 +339,21 @@ func parseCodexStreamWithModel(r io.Reader, model string, emit func(Event)) {
 			if summary == "" {
 				summary = "codex turn completed"
 			}
-			uncachedIn := max(0, msg.Usage.InputTokens-msg.Usage.CachedInputTokens-msg.Usage.CacheWriteInputTokens)
+			read, write := validCacheParts(msg.Usage.InputTokens, msg.Usage.CachedInputTokens, msg.Usage.CacheWriteInputTokens)
+			uncachedIn := msg.Usage.InputTokens - cacheCount(read) - cacheCount(write)
 			emit(Event{
-				Kind:          "terminal",
-				Summary:       truncateSummary(summary),
-				SessionID:     threadID,
-				PayloadJSON:   []byte(line),
-				Terminal:      true,
-				TerminalState: domain.RunStateSucceeded,
-				TokensIn:      msg.Usage.InputTokens,
-				TokensOut:     msg.Usage.OutputTokens,
+				Kind:            "terminal",
+				Summary:         truncateSummary(summary),
+				SessionID:       threadID,
+				PayloadJSON:     []byte(line),
+				Terminal:        true,
+				TerminalState:   domain.RunStateSucceeded,
+				CacheReadTokens: read, CacheWriteTokens: write,
+				TokensIn:  msg.Usage.InputTokens,
+				TokensOut: msg.Usage.OutputTokens,
 				CostUSD: EstimateTokenCostUSDWithCache(
 					"codex", model,
-					uncachedIn, msg.Usage.CachedInputTokens, msg.Usage.CacheWriteInputTokens,
+					uncachedIn, cacheCount(read), cacheCount(write),
 					msg.Usage.OutputTokens,
 				),
 				OccurredAt: now,

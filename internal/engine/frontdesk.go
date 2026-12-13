@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -31,6 +32,7 @@ type SendFrontDeskInput struct {
 	SpaceID           string
 	Prompt            string
 	Attachments       []domain.InputAttachment
+	ViewedTurnID      string // Read-only reference, not a dispatch destination.
 	TargetThreadID    string // Layer 0: explicit @topic target (0ms, bypasses System-1 classifier)
 	HarnessInstanceID string
 	Model             string
@@ -105,9 +107,7 @@ func (s *Service) TriageConfig() domain.TriageConfig {
 	cp := s.triageCfg
 	if len(s.triageCfg.SpaceModes) > 0 {
 		cp.SpaceModes = make(map[string]domain.TriageMode, len(s.triageCfg.SpaceModes))
-		for k, v := range s.triageCfg.SpaceModes {
-			cp.SpaceModes[k] = v
-		}
+		maps.Copy(cp.SpaceModes, s.triageCfg.SpaceModes)
 	}
 	if len(s.triageCfg.Rules) > 0 {
 		cp.Rules = append([]domain.TriageRule(nil), s.triageCfg.Rules...)
@@ -194,11 +194,6 @@ func (s *Service) SendFrontDeskMessage(ctx context.Context, scope domain.AuthSco
 		triagePrompt = domain.DefaultPromptForAttachments(in.Attachments)
 	}
 
-	// Deterministic (<1ms) topology auto-anchoring: when the user explicitly names a registered
-	// repository slug or project title in the prompt without clicking the UI dropdown, bind it
-	// automatically so the work groups under the project tree and spawns as a tracked Matter.
-	s.autoAnchorPromptTopology(ctx, scope, spaceID, triagePrompt, &in)
-
 	// Layer 0 (0ms): Explicit @topic routing bypasses all classifiers deterministically.
 	if targetID := strings.TrimSpace(in.TargetThreadID); targetID != "" && targetID != mainThread.ID {
 		res, rErr := s.routeExplicitTarget(ctx, scope, mainThread, targetID, in, prompt)
@@ -253,14 +248,41 @@ func (s *Service) SendFrontDeskMessage(ctx context.Context, scope domain.AuthSco
 		}
 	}
 
+	goalAllowed := goalWebTurn(scope, mainThread, domain.Turn{ThreadID: mainThread.ID, SourceChannel: in.SourceChannel, Origin: in.Origin, SourceActor: in.SourceActor, Attachments: in.Attachments})
+	if goalAllowed {
+		if res, handled, err := s.viewedProgress(ctx, scope, mainThread, in, prompt); handled || err != nil {
+			return res, err
+		}
+		if answer, refs, lookupErr := s.goalAnswer(ctx, scope, mainThread, prompt); lookupErr != nil {
+			return FrontDeskResult{}, lookupErr
+		} else if answer != "" {
+			meta := domain.TurnTriageMeta{GoalRefs: refs, Lane: domain.TriageLaneDirectAnswer}
+			turn, saveErr := s.createFrontDeskReceiptTurn(ctx, scope, mainThread.ID, prompt, answer, meta, s.now())
+			return FrontDeskResult{MainThreadID: mainThread.ID, Lane: meta.Lane, Turn: &turn, ReplyText: answer}, saveErr
+		}
+	}
 	candidates, allActive, err := s.loadActiveStreamCandidates(ctx, scope, spaceID, mainThread.ID)
 	if err != nil {
 		return FrontDeskResult{}, err
 	}
 	recentEphemeral := s.recentConsecutiveDirectTurns(ctx, scope, mainThread.ID)
 
+	var anchor *goalAnchor
+	if goalAllowed && in.RepoDir == "" && in.Workdir == "" && in.ProjectID == "" && len(in.RepoIDs) == 0 {
+		anchor, err = s.recentGoal(ctx, scope, mainThread)
+		if err != nil {
+			return FrontDeskResult{}, err
+		}
+	}
+	choices := candidates
+	if anchor != nil {
+		choices = append(slices.Clone(candidates), TriageCandidate{ThreadID: goalChoice, Title: "Resume only the previously discussed goal’s existing next step, without changing scope. Exclude new tasks, questions and modifications.", Group: "continuation"})
+	}
 	start := time.Now()
-	clsOut, fallbackReason := s.runClassifier(ctx, scope, mode, cfg, triagePrompt, candidates, len(recentEphemeral))
+	clsOut, fallbackReason := s.runClassifier(ctx, scope, mode, cfg, triagePrompt, choices, len(recentEphemeral))
+	if anchor != nil && (clsOut.TargetChoice == goalChoice || clsOut.CandidateProbs[goalChoice] >= triageAmbiguousFloor || (strings.HasPrefix(clsOut.Backend, "heuristic") && clsOut.TargetChoice == choiceEphemeral && len(clsOut.CandidateProbs) == 0 && clsOut.IsStatusInquiry == 0 && clsOut.IsOneShotLookup == 0 && clsOut.NeedsHeavyTools > 0)) {
+		return s.continueGoal(ctx, scope, mainThread, in, prompt, *anchor, clsOut)
+	}
 	latencyMS := time.Since(start).Milliseconds()
 
 	gen := s.resolveTextGenerator(ctx, scope, cfg)
@@ -353,7 +375,7 @@ func (s *Service) SendFrontDeskMessage(ctx context.Context, scope domain.AuthSco
 			return res, rErr
 		}
 		trace := buildTriageTrace("Layer 1 · 总台直答", clsOut, latencyMS, "DIRECT_ANSWER", candidates, fallbackReason)
-		res, rErr := s.answerFrontDeskDirectly(ctx, scope, mainThread, allActive, triagePrompt, gen, trace)
+		res, rErr := s.answerFrontDeskDirectly(ctx, scope, mainThread, in, allActive, triagePrompt, gen, trace)
 		if rErr == nil {
 			s.attachReceiptTurnAttachments(ctx, scope, res.Turn, in.Attachments, s.now())
 		}
@@ -369,7 +391,7 @@ func (s *Service) SendFrontDeskMessage(ctx context.Context, scope domain.AuthSco
 	// Guard against stray single-keyword IME fragments opening empty background streams.
 	if len(in.Attachments) == 0 && isAmbiguousShortFragment(prompt) && clsOut.NeedsHeavyTools < 0.75 {
 		trace := buildTriageTrace("Layer 1 · 总台直答（短词澄清）", clsOut, latencyMS, "DIRECT_ANSWER", candidates, fallbackReason)
-		return s.answerFrontDeskDirectly(ctx, scope, mainThread, allActive, prompt, gen, trace)
+		return s.answerFrontDeskDirectly(ctx, scope, mainThread, in, allActive, prompt, gen, trace)
 	}
 
 	// Lane 5 (Single Heavy Task): spawn a dedicated concurrent Living Stream immediately.
@@ -450,10 +472,12 @@ func (s *Service) ResolveFrontDeskDisambiguation(ctx context.Context, scope doma
 			Lane:                  domain.TriageLaneDisambiguate,
 			DisambiguationID:      disambig.ID,
 			DisambiguationOptions: disambig.Options,
+			RoutedThreadID:        targetThread.ID,
 			ResolvedThreadID:      targetThread.ID,
 			ResolvedThreadTitle:   targetThread.Title,
 			Trace:                 disambig.Trace,
 		}
+		bindRoute(&meta, sendRes)
 		if raw, mErr := json.Marshal(meta); mErr == nil {
 			s.setTurnTriageMetaBestEffort(ctx, scope, disambig.TurnID, string(raw), now)
 		}
@@ -487,6 +511,15 @@ func (s *Service) ReassignFrontDeskTurn(ctx context.Context, scope domain.AuthSc
 	mainThread, err := s.store.Threads().GetThread(ctx, scope, turn.ThreadID)
 	if err != nil {
 		return FrontDeskResult{}, err
+	}
+	var meta domain.TurnTriageMeta
+	if turn.TriageMetaJSON != "" {
+		if err := json.Unmarshal([]byte(turn.TriageMetaJSON), &meta); err != nil {
+			return FrontDeskResult{}, err
+		}
+	}
+	if mainThread.OwnerUserID != scope.UserID || mainThread.Kind != domain.ThreadKindMain || len(meta.GoalRefs) > 0 {
+		return FrontDeskResult{}, domain.ErrForbidden
 	}
 	now := s.now()
 	if err := s.checkTurnBudget(ctx, scope, nil, s.now()); err != nil {
@@ -524,14 +557,9 @@ func (s *Service) ReassignFrontDeskTurn(ctx context.Context, scope domain.AuthSc
 	if err != nil {
 		return FrontDeskResult{}, err
 	}
-	var meta domain.TurnTriageMeta
-	if turn.TriageMetaJSON != "" {
-		if uErr := json.Unmarshal([]byte(turn.TriageMetaJSON), &meta); uErr != nil {
-			obs.Logger(ctx).Debug("unmarshal turn triage meta failed", "turn_id", turn.ID, "err", uErr)
-		}
-	}
 	meta.Lane = domain.TriageLaneRouteStream
 	meta.RoutedThreadID = target.ID
+	bindRoute(&meta, sendRes)
 	if raw, mErr := json.Marshal(meta); mErr == nil {
 		s.setTurnTriageMetaBestEffort(ctx, scope, turn.ID, string(raw), now)
 	}
@@ -695,6 +723,7 @@ func (s *Service) routeExplicitTarget(
 		RoutedThreadID:      target.ID,
 		Trace:               trace,
 	}
+	bindRoute(&meta, sendRes)
 	receiptTurn, err := s.createFrontDeskReceiptTurn(ctx, scope, mainThread.ID, prompt, fmt.Sprintf("已定向发送至《%s》。", fallbackTitleStr(target.Title, target.ID)), meta, now)
 	if err != nil {
 		return FrontDeskResult{}, err
@@ -741,8 +770,8 @@ func (s *Service) answerStreamStatusReadOnly(
 	group, derivedStatus := s.computeStreamGroupAndStatus(ctx, scope, target, runs, turns)
 
 	var lastReply string
-	for i := len(turns) - 1; i >= 0; i-- {
-		if txt := strings.TrimSpace(turns[i].AssistantText); txt != "" {
+	for _, turn := range slices.Backward(turns) {
+		if txt := strings.TrimSpace(turn.AssistantText); txt != "" {
 			lastReply = truncateRunes(txt, 500)
 			break
 		}
@@ -809,6 +838,7 @@ func (s *Service) routeMatchedStream(
 		RoutedThreadID: target.ID,
 		Trace:          trace,
 	}
+	bindRoute(&meta, sendRes)
 	turn, err := s.createFrontDeskReceiptTurn(ctx, scope, mainThread.ID, prompt, fmt.Sprintf("已归入《%s》继续处理。", fallbackTitleStr(target.Title, target.ID)), meta, now)
 	if err != nil {
 		return FrontDeskResult{}, err
@@ -901,6 +931,11 @@ func (s *Service) spawnMultiIntentStreams(
 	gen TriageTextGenerator,
 	trace *domain.TriageTrace,
 ) (FrontDeskResult, error) {
+	// A mention can anchor a new stream, never rebind an existing conversation.
+	if in.RepoDir == "" && in.Workdir == "" && in.ProjectID == "" && len(in.RepoIDs) == 0 {
+		s.autoAnchorPromptTopology(ctx, scope, mainThread.SpaceID, prompt, &in)
+	}
+
 	if err := s.checkTurnBudget(ctx, scope, nil, s.now()); err != nil {
 		return FrontDeskResult{}, err
 	}
@@ -1036,6 +1071,11 @@ func (s *Service) spawnSingleStream(
 	prompt string,
 	trace *domain.TriageTrace,
 ) (FrontDeskResult, error) {
+	// A mention can anchor a new stream, never rebind an existing conversation.
+	if in.RepoDir == "" && in.Workdir == "" && in.ProjectID == "" && len(in.RepoIDs) == 0 {
+		s.autoAnchorPromptTopology(ctx, scope, mainThread.SpaceID, prompt, &in)
+	}
+
 	now := s.now()
 	if err := s.checkTurnBudget(ctx, scope, nil, s.now()); err != nil {
 		return FrontDeskResult{}, err
@@ -1167,6 +1207,7 @@ func (s *Service) answerFrontDeskDirectly(
 	ctx context.Context,
 	scope domain.AuthScope,
 	mainThread domain.Thread,
+	in SendFrontDeskInput,
 	activeStreams []FrontDeskStreamRef,
 	prompt string,
 	gen TriageTextGenerator,
@@ -1207,7 +1248,7 @@ func (s *Service) answerFrontDeskDirectly(
 				len(working), fallbackTitleStr(strings.Join(working, "、"), "无"))
 		} else {
 			// If nothing to summarize and no fast model configured, fall back cleanly to one-shot lookup on the harness.
-			return s.dispatchOneShotLookup(ctx, scope, mainThread, SendFrontDeskInput{SpaceID: mainThread.SpaceID, Prompt: prompt, ReadOnly: true}, prompt, trace)
+			return s.dispatchOneShotLookup(ctx, scope, mainThread, in, prompt, trace)
 		}
 	}
 
@@ -1443,10 +1484,10 @@ func (s *Service) computeStreamGroupAndStatus(
 			return "needs_you", statusLine
 		}
 	}
-	for i := len(runs) - 1; i >= 0; i-- {
-		if domain.IsActiveRunState(runs[i].State) {
+	for _, run := range slices.Backward(runs) {
+		if domain.IsActiveRunState(run.State) {
 			if statusLine == "" {
-				statusLine = fmt.Sprintf("%s @%s 执行中…", runs[i].HarnessInstanceID, runs[i].NodeID)
+				statusLine = fmt.Sprintf("%s @%s 执行中…", run.HarnessInstanceID, run.NodeID)
 			}
 			return "working", statusLine
 		}
@@ -1472,17 +1513,17 @@ func (s *Service) recentConsecutiveDirectTurns(ctx context.Context, scope domain
 		return nil
 	}
 	var streak []domain.Turn
-	for i := len(turns) - 1; i >= 0; i-- {
+	for _, turn := range slices.Backward(turns) {
 		var meta domain.TurnTriageMeta
-		if turns[i].TriageMetaJSON != "" {
-			if uErr := json.Unmarshal([]byte(turns[i].TriageMetaJSON), &meta); uErr != nil {
-				obs.Logger(ctx).Debug("unmarshal recent turn triage meta failed", "turn_id", turns[i].ID, "err", uErr)
+		if turn.TriageMetaJSON != "" {
+			if uErr := json.Unmarshal([]byte(turn.TriageMetaJSON), &meta); uErr != nil {
+				obs.Logger(ctx).Debug("unmarshal recent turn triage meta failed", "turn_id", turn.ID, "err", uErr)
 			}
 		}
-		if meta.Lane != domain.TriageLaneDirectAnswer {
+		if meta.Lane != domain.TriageLaneDirectAnswer || len(meta.GoalRefs) > 0 {
 			break
 		}
-		streak = append(streak, turns[i])
+		streak = append(streak, turn)
 	}
 	slices.Reverse(streak)
 	return streak
@@ -1583,9 +1624,7 @@ func (s *Service) scheduleAsyncTitleSummary(scope domain.AuthScope, threadID, pr
 	if gen == nil {
 		return
 	}
-	s.bgWG.Add(1)
-	go func() {
-		defer s.bgWG.Done()
+	s.bgWG.Go(func() {
 		tCtx, cancel := context.WithTimeout(bgCtx, asyncTitleSummaryTimeout)
 		defer cancel()
 		title, byLLM := s.generateTitleWithFallback(tCtx, gen, prompt)
@@ -1610,7 +1649,7 @@ func (s *Service) scheduleAsyncTitleSummary(scope domain.AuthScope, threadID, pr
 			}
 		}
 		s.notifyThreadUpdated(scope.TenantID, th)
-	}()
+	})
 }
 
 // autoAnchorPromptTopology deterministically matches registered Projects and Repositories in spaceID
@@ -2119,7 +2158,7 @@ func (s *Service) applyCustomTriageRules(
 				return true, FrontDeskResult{}, err
 			}
 			gen := s.resolveTextGenerator(ctx, scope, cfg)
-			res, err := s.answerFrontDeskDirectly(ctx, scope, *mainThread, allActive, prompt, gen, trace)
+			res, err := s.answerFrontDeskDirectly(ctx, scope, *mainThread, *in, allActive, prompt, gen, trace)
 			return true, res, err
 
 		case domain.TriageRuleActionForceSpaceReadOnly:
@@ -2251,4 +2290,13 @@ func (s *Service) spawnStreamWithCapability(
 		}},
 		Trace: trace,
 	}, nil
+}
+
+func bindRoute(meta *domain.TurnTriageMeta, res SendThreadTurnResult) {
+	meta.RoutedTurnID, meta.RoutedInboxID = "", ""
+	if res.Turn != nil {
+		meta.RoutedTurnID = res.Turn.ID
+	} else if res.InboxItem != nil {
+		meta.RoutedInboxID = res.InboxItem.ID
+	}
 }

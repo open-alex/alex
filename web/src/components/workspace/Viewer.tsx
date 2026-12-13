@@ -11,6 +11,7 @@ import { Download, History, Quote, Search, WrapText } from "lucide-react";
 import { artifactDownloadUrl } from "../../api/client";
 import { type Desk, type Page, tabKey, Pending, useRead } from "./session";
 import { attachment, preview, type Preview } from "./documents";
+import { HtmlDocument } from "./HtmlDocument";
 for (const [name, lang] of Object.entries({
   ts: typescript,
   js: typescript,
@@ -66,11 +67,13 @@ export function Readable({
   name,
   text,
   rows,
+  local,
   select,
 }: {
   name: string;
   text: string;
   rows?: string[][];
+  local?: boolean;
   select?: (n: number) => void;
 }) {
   const csv = useMemo(
@@ -82,6 +85,7 @@ export function Readable({
     [name, text, rows],
   );
   if (csv) return <Grid rows={csv} select={select} />;
+  if (/\.html?$/i.test(name)) return <HtmlDocument text={text} local={local} />;
   if (/\.md(x|own)?$|\.markdown$/i.test(name))
     return (
       <article className="ws-prose">
@@ -130,8 +134,9 @@ export function Viewer({ tab, desk }: { tab: FilePage; desk: Desk }) {
   const text = result.data?.text ?? "";
   const lines = useMemo(() => text.split("\n"), [text]);
   const lang = name.split(".").at(-1)?.toLowerCase() || "";
+  const html = /\.html?$/i.test(name);
   const raw =
-    !result.data?.rows && (desk.state.raw[key] ?? !["md", "markdown", "csv", "docx", "xlsx"].includes(lang));
+    !result.data?.rows && (desk.state.raw[key] ?? (!html && !["md", "markdown", "csv", "docx", "xlsx"].includes(lang)));
   const hits = useMemo(
     () =>
       query ? lines.flatMap((t, i) => (t.toLowerCase().includes(query.toLowerCase()) ? [i + 1] : [])) : [],
@@ -183,7 +188,7 @@ export function Viewer({ tab, desk }: { tab: FilePage; desk: Desk }) {
         )}
         {href ? (
           <a href={href} download={name} title="下载">
-            <Download />
+            <Download />{html && "下载原文件"}
           </a>
         ) : (
           tab.kind === "file" && (
@@ -197,7 +202,7 @@ export function Viewer({ tab, desk }: { tab: FilePage; desk: Desk }) {
                 setTimeout(() => URL.revokeObjectURL(a.href), 1500);
               }}
             >
-              <Download />
+              <Download />{html && "下载原文件"}
             </button>
           )
         )}
@@ -276,7 +281,7 @@ export function Viewer({ tab, desk }: { tab: FilePage; desk: Desk }) {
             {lines.length > 5000 && <p>仅展示前 5000 行</p>}
           </div>
         ) : (
-          <Readable name={name} rows={rows} text={text} select={select} />
+          <Readable name={name} local={tab.kind === "local"} rows={rows} text={text} select={select} />
         )}
       </div>
       <div className="ws-bar">

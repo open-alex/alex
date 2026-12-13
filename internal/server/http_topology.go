@@ -443,22 +443,27 @@ func (s *Server) handleVerifyRepositoryNodeBinding(w http.ResponseWriter, r *htt
 }
 
 func (s *Server) handleRefreshRepositoryProfile(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
-	var body struct {
-		Mode        string `json:"mode"`
-		Force       *bool  `json:"force"`
-		FetchRemote *bool  `json:"fetch_remote"`
-	}
+	var body openapi.RefreshRepositoryProfileRequest
 	if r.Body != nil {
-		if raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 8*1024)); err == nil && len(bytes.TrimSpace(raw)) > 0 {
+		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 8*1024))
+		if err != nil {
+			writeJSONError(w, http.StatusBadRequest, "invalid profile request")
+			return
+		}
+		if len(bytes.TrimSpace(raw)) > 0 {
 			if uErr := json.Unmarshal(raw, &body); uErr != nil {
 				writeJSONError(w, http.StatusBadRequest, "invalid request body")
 				return
 			}
 		}
 	}
-	mode := strings.TrimSpace(body.Mode)
-	if mode == "" {
-		mode = engine.RepoProfileModeAuto
+	mode := engine.RepoProfileModeAuto
+	if body.Mode != nil {
+		mode = strings.TrimSpace(string(*body.Mode))
+		if mode != engine.RepoProfileModeAuto && mode != engine.RepoProfileModeSync && mode != engine.RepoProfileModeDeep {
+			writeJSONError(w, http.StatusBadRequest, "invalid profile mode")
+			return
+		}
 	}
 	opts := engine.RefreshRepositoryProfileOptions{
 		Mode:        mode,
@@ -672,8 +677,7 @@ func (s *Server) handleGetArtifact(w http.ResponseWriter, r *http.Request, scope
 }
 
 func writeTopologyErr(w http.ResponseWriter, err error) {
-	var limit *domain.BudgetExceededError
-	if errors.As(err, &limit) {
+	if limit, ok := errors.AsType[*domain.BudgetExceededError](err); ok {
 		label := map[string]string{"daily": "当日", "run": "单次运行", "matter": "事项"}[limit.Tier]
 		msg := fmt.Sprintf("未派发。%s预算已超限，已用 $%.4f，上限 $%.4f。", label, limit.CostUSD, limit.LimitUSD)
 		if limit.Tier == "daily" {
@@ -682,8 +686,7 @@ func writeTopologyErr(w http.ResponseWriter, err error) {
 		writeJSON(w, http.StatusConflict, map[string]any{"code": "budget_exceeded", "error": msg})
 		return
 	}
-	var disjoint *domain.DisjointRepoNodesError
-	if errors.As(err, &disjoint) {
+	if disjoint, ok := errors.AsType[*domain.DisjointRepoNodesError](err); ok {
 		writeJSON(w, http.StatusConflict, map[string]any{
 			"error":      err.Error(),
 			"code":       "disjoint_repo_nodes",
@@ -691,8 +694,7 @@ func writeTopologyErr(w http.ResponseWriter, err error) {
 		})
 		return
 	}
-	var lblConflict *domain.LabelConflictError
-	if errors.As(err, &lblConflict) {
+	if lblConflict, ok := errors.AsType[*domain.LabelConflictError](err); ok {
 		writeJSON(w, http.StatusBadRequest, map[string]any{
 			"error": err.Error(),
 			"code":  "label_conflict",
@@ -702,8 +704,7 @@ func writeTopologyErr(w http.ResponseWriter, err error) {
 		})
 		return
 	}
-	var locked *domain.NodeBoundaryLockedError
-	if errors.As(err, &locked) {
+	if locked, ok := errors.AsType[*domain.NodeBoundaryLockedError](err); ok {
 		writeJSON(w, http.StatusConflict, map[string]any{
 			"error":   err.Error(),
 			"code":    "node_boundary_locked",
@@ -711,8 +712,7 @@ func writeTopologyErr(w http.ResponseWriter, err error) {
 		})
 		return
 	}
-	var singleOnly *domain.SingleNodeOnlyError
-	if errors.As(err, &singleOnly) {
+	if singleOnly, ok := errors.AsType[*domain.SingleNodeOnlyError](err); ok {
 		writeJSON(w, http.StatusConflict, map[string]any{
 			"error":    err.Error(),
 			"code":     "single_node_only",

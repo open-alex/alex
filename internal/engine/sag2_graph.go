@@ -152,11 +152,11 @@ func resolveWikiLinkEntityID(raw string) string {
 	if strings.Contains(clean, ":") {
 		return clean
 	}
-	if strings.HasPrefix(clean, "repo-") {
-		return "repo:" + strings.TrimPrefix(clean, "repo-")
+	if after, ok := strings.CutPrefix(clean, "repo-"); ok {
+		return "repo:" + after
 	}
-	if strings.HasPrefix(clean, "project-") {
-		return "project:" + strings.TrimPrefix(clean, "project-")
+	if after, ok := strings.CutPrefix(clean, "project-"); ok {
+		return "project:" + after
 	}
 	if strings.HasPrefix(clean, "adr-") {
 		return "adr:" + clean

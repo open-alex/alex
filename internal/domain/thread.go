@@ -2,6 +2,8 @@ package domain
 
 import (
 	"context"
+	"crypto/sha256"
+	"fmt"
 	"strings"
 	"time"
 )
@@ -193,19 +195,26 @@ type TopicEntry struct {
 
 // ThreadFilter constrains Thread list queries.
 type ThreadFilter struct {
-	Catalog bool
-	Cursor  string
-	Topic   string
-	Search  string
-	SpaceID string
-	Kind    ThreadKind
-	State   ThreadState
-	Limit   int
+	IDs             []string
+	Catalog         bool
+	IncludeSystem   bool
+	ExcludeArchived bool
+	Cursor          string
+	Topic           string
+	Search          string
+	SpaceID         string
+	Kind            ThreadKind
+	State           ThreadState
+	Limit           int
 }
 
 // ThreadRepo persists Threads, Turns, and per-harness native ThreadSessions.
 type ThreadRepo interface {
+	// RoutedReplies resolves only owner-visible receipts in the same space.
+	RoutedReplies(context.Context, AuthScope, string, string, []string) (map[string]RoutedReply, error)
+	ExecutionHints(context.Context, AuthScope, string, []string) (map[string]ExecutionHint, error)
 	AddTopicEntry(ctx context.Context, scope AuthScope, entry TopicEntry) (bool, error)
+	TopicQuestions(context.Context, AuthScope, string, string, []string) ([]TopicEntry, error)
 	ListTopicEntries(ctx context.Context, scope AuthScope, spaceID, topic, cursor string) ([]TopicEntry, error)
 	CreateThread(ctx context.Context, scope AuthScope, t Thread) error
 	GetThread(ctx context.Context, scope AuthScope, id string) (Thread, error)
@@ -216,6 +225,7 @@ type ThreadRepo interface {
 	GetTurn(ctx context.Context, scope AuthScope, id string) (Turn, error)
 	// ListTurnsByThread returns the latest limit turns in chronological order.
 	ListTurnsByThread(ctx context.Context, scope AuthScope, threadID string, limit int) ([]Turn, error)
+	LatestCompletedRunID(ctx context.Context, scope AuthScope, threadID string) (string, error)
 	ListRecentCompletedTurns(ctx context.Context, scope AuthScope, threadID string, limit int) ([]Turn, error)
 	UpdateTurnRun(ctx context.Context, scope AuthScope, turnID, runID string, status TurnStatus, updatedAt time.Time) error
 	CompleteTurn(ctx context.Context, scope AuthScope, turnID string, status TurnStatus, assistantText string, completedAt time.Time) error
@@ -245,4 +255,32 @@ type ChannelRoutingRepo interface {
 	RecordChannelMessageRef(ctx context.Context, scope AuthScope, ref ChannelMessageRef) error
 	LookupChannelMessageRef(ctx context.Context, scope AuthScope, channel, externalMessageID string) (ChannelMessageRef, bool, error)
 	PruneChannelMessageRefs(ctx context.Context, olderThan time.Time) (int64, error)
+}
+
+// NativeWorkspaceKey is frozen at scheduling so parking and eviction use the same mount identity.
+func (r Run) NativeWorkspaceKey() string {
+	if r.SessionWorkspace != "" {
+		return r.SessionWorkspace
+	}
+	return WorkspaceKey(r.Workdir, r.RepoDir)
+}
+
+// ActorWorkspaceKey partitions channel participants without persisting raw actor identifiers in keys.
+func ActorWorkspaceKey(key, channel, actor string) string {
+	if strings.TrimSpace(actor) == "" {
+		return key
+	}
+	return fmt.Sprintf("%s:actor:%x", key, sha256.Sum256([]byte(strings.TrimSpace(channel)+"\x00"+strings.TrimSpace(actor))))
+}
+
+// RoutedReply binds a receipt to its exact run, including consumed inbox items.
+type RoutedReply struct {
+	Text, RunID, ThreadID, State string
+}
+
+// ExecutionHint contains only allowlisted event metadata, never event summaries.
+type ExecutionHint struct {
+	ThreadID, RunID, State, StepID, MatterState, Activity string
+	Successor                                             bool
+	ActivityAt, FinishedAt                                *time.Time
 }

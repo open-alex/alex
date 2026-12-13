@@ -1,3 +1,4 @@
+import { runUsage, sessionUsage } from "../../lib/cacheUsage";
 import {matterStatus} from "../../lib/decisions";
 import { TopicNotes } from "./TopicNotes";
 import { useState } from "react";
@@ -139,7 +140,7 @@ export function Timeline({ id }: { id: string }) {
       </b>
       <p>{run.error_message || run.summary}</p>
       <small>
-        输入 {run.tokens_in ?? "—"} · 输出 {run.tokens_out ?? "—"} ·{" "}
+        {runUsage(run)} ·{" "}
         {run.cost_usd == null ? "未计费" : "$" + run.cost_usd.toFixed(4)}
       </small>
       {events.map((e) => (
@@ -263,6 +264,7 @@ export function SessionInfo({
     return (
       <>
         <b>执行记录 · {detail.runs.length}</b>
+        <p>会话合计 · {sessionUsage(detail.runs)}</p>
         {detail.steps?.map((s) => (
           <div key={s.id}>
             {s.name} · {s.state}
@@ -312,7 +314,7 @@ export function SessionInfo({
         </p>
         {latest && (
           <p>
-            最近用量 · 输入 {latest.tokens_in ?? "—"}，输出 {latest.tokens_out ?? "—"}
+            最近运行 · {runUsage(latest)}
           </p>
         )}
         <button className="ws-link" onClick={onFiles}>

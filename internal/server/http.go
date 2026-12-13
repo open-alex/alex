@@ -23,6 +23,7 @@ import (
 	"github.com/open-alex/alex/api/gen/openapi"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/engine"
+	"github.com/open-alex/alex/internal/hostinfo"
 	"github.com/open-alex/alex/internal/mcp"
 	"github.com/open-alex/alex/internal/obs"
 	"github.com/open-alex/alex/internal/reactor"
@@ -67,6 +68,7 @@ type Server struct {
 	broker            *sseBroker
 	nodeHub           *NodeHub
 	presence          *reactor.PresenceTracker
+	goalPolicy        *reactor.NotificationPolicy
 	feishuSelf        *engine.FeishuSelfSyncManager
 	channels          domain.ChannelController
 	settingsPersister domain.HubSettingsPersister
@@ -341,6 +343,7 @@ func New(
 	metrics *obs.Metrics,
 	tracer *obs.TracerBundle,
 ) *Server {
+	hostinfo.Process()
 	if cfg.HubID == "" {
 		cfg.HubID = fsroot.DefaultHubID
 	}
@@ -567,6 +570,7 @@ func New(
 		broker:            broker,
 		nodeHub:           nodeHub,
 		presence:          presence,
+		goalPolicy:        notifier,
 		feishuSelf:        engine.NewFeishuSelfSyncManager(nil),
 		channels:          cfg.Channels,
 		settingsPersister: cfg.SettingsPersister,
@@ -671,6 +675,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/artifacts/{id}", s.withAuth(s.handleGetArtifact, false))
 	mux.HandleFunc("POST /api/v1/attachments", s.withAuth(s.handleUploadAttachment, true))
 	mux.HandleFunc("GET /api/v1/runs/{run_id}/artifacts/{id}", s.handleGetRunArtifact)
+	mux.HandleFunc("GET /api/v1/spaces/{space}/goals", s.withAuth(s.handleGoals, false))
+	mux.HandleFunc("POST /api/v1/spaces/{space}/goals", s.withAuth(s.handleGoals, true))
 	mux.HandleFunc("GET /api/v1/threads/{id}/topic-entries", s.withAuth(s.handleTopicEntries, false))
 	mux.HandleFunc("POST /api/v1/threads/{id}/topic-entries", s.withAuth(s.handleAddTopicEntry, true))
 	mux.HandleFunc("GET /api/v1/threads/catalog", s.withAuth(s.handleThreadCatalog, false))

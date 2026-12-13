@@ -280,6 +280,18 @@ type Run struct {
 	Summary           string
 	ErrorCode         string
 	ErrorMessage      string
+	CacheReadTokens   *int64
+	CacheWriteTokens  *int64
+	ResumeRequested   *bool
+	UsageBasis        string
+	UsageBaseID       string
+	ColdRetry         bool
+	ReportedInput     *int64
+	ReportedOutput    *int64
+	ReportedRead      *int64
+	ReportedWrite     *int64
+	ReportedCost      *float64
+	SessionWorkspace  string
 	TokensIn          int64
 	TokensOut         int64
 	CostUSD           float64

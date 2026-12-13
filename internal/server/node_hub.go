@@ -46,13 +46,15 @@ type nodeConnection struct {
 }
 
 type nodeSession struct {
-	nodeID       string
-	tenantID     string
-	conn         *websocket.Conn
-	cancel       context.CancelFunc
-	done         <-chan struct{}
-	sendCh       chan *nodepb.Envelope
-	capabilities map[string]struct{}
+	processID, binarySHA256, fullRevision string
+	imageBound                            bool
+	nodeID                                string
+	tenantID                              string
+	conn                                  *websocket.Conn
+	cancel                                context.CancelFunc
+	done                                  <-chan struct{}
+	sendCh                                chan *nodepb.Envelope
+	capabilities                          map[string]struct{}
 
 	ackMu   sync.Mutex // guards pending
 	pending map[string]chan *nodepb.CommandAck
@@ -270,7 +272,7 @@ func (h *NodeHub) ResetStaleOnlineState(ctx context.Context, scope domain.AuthSc
 			return fmt.Errorf("node_hub.reset_stale.runs(%s): %w", n.ID, err)
 		}
 		for _, r := range activeRuns {
-			if err := h.store.Runs().TransitionRunState(ctx, scope, r.ID, r.State, domain.RunStateOutcomeUnknown, domain.RunPatch{
+			if err := h.markUnknown(ctx, scope, r, domain.RunPatch{
 				Summary:   "Hub restarted after ungraceful shutdown; awaiting node journal reconciliation",
 				UpdatedAt: now,
 			}); err != nil {
@@ -484,6 +486,7 @@ ONLINE:
 		}
 	}
 	sess := &nodeSession{
+		imageBound: hello.ImageBound, processID: hello.ProcessId, binarySHA256: hello.BinarySha256, fullRevision: hello.FullRevision,
 		nodeID:       authNodeID,
 		tenantID:     scope.TenantID,
 		conn:         conn,
@@ -718,11 +721,13 @@ func (h *NodeHub) reconcileStaleOutcomeUnknownRuns(ctx context.Context, scope do
 				}
 			} else if cur.TurnID != "" {
 				var existingText string
-				if existingTurn, tErr := tx.Threads().GetTurn(ctx, scope, cur.TurnID); tErr == nil {
-					turnOrigin = existingTurn.Origin
-					existingText = existingTurn.AssistantText
+				existingTurn, tErr := tx.Threads().GetTurn(ctx, scope, cur.TurnID)
+				if tErr != nil {
+					return tErr
 				}
-				finalReply = chooseTerminalTurnReply("", existingText, "", missingReason)
+				turnOrigin = existingTurn.Origin
+				existingText = existingTurn.AssistantText
+				finalReply = chooseTerminalTurnReply("", existingText)
 				if cErr := tx.Threads().CompleteTurn(ctx, scope, cur.TurnID, domain.TurnStatusFailed, finalReply, now); cErr != nil {
 					return cErr
 				}
@@ -816,7 +821,7 @@ func (h *NodeHub) detachAndMarkOffline(ctx context.Context, scope domain.AuthSco
 		return
 	}
 	for _, r := range activeRuns {
-		if err := h.store.Runs().TransitionRunState(ctx, scope, r.ID, r.State, domain.RunStateOutcomeUnknown, domain.RunPatch{
+		if err := h.markUnknown(ctx, scope, r, domain.RunPatch{
 			Summary:   "Node disconnected; awaiting Local Execution Journal reconciliation",
 			UpdatedAt: now,
 		}); err != nil {
@@ -934,12 +939,12 @@ func (h *NodeHub) ingestRunJournalEvent(ctx context.Context, scope domain.AuthSc
 		return err
 	}
 	// Idempotent deduplication by monotonic seq!
-	if ev.Seq <= run.LastAckedSeq {
+	if ev.Seq <= run.LastAckedSeq || !domain.IsActiveRunState(run.State) {
 		return sendFrame(ctx, &nodepb.Envelope{
 			ProtocolVersion: protocolVersion,
 			SentAtUnixNs:    time.Now().UTC().UnixNano(),
 			Payload: &nodepb.Envelope_EventAck{
-				EventAck: &nodepb.EventAck{RunId: ev.RunId, AckedSeq: run.LastAckedSeq},
+				EventAck: &nodepb.EventAck{RunId: ev.RunId, AckedSeq: max(ev.Seq, run.LastAckedSeq)},
 			},
 		})
 	}
@@ -994,9 +999,14 @@ func (h *NodeHub) ingestRunJournalEvent(ctx context.Context, scope domain.AuthSc
 		if err != nil {
 			return err
 		}
-		if ev.Seq <= cur.LastAckedSeq {
+		if ev.Seq <= cur.LastAckedSeq || !domain.IsActiveRunState(cur.State) {
 			return nil
 		}
+		accounted, usage, err := settleUsage(ctx, tx, scope, cur, ev)
+		if err != nil {
+			return err
+		}
+		ev = accounted
 		progressed = true
 		eventSpaceID = resolveRunSpaceIDTx(ctx, tx, scope, cur)
 		effectiveSessID = ev.SessionId
@@ -1037,7 +1047,7 @@ func (h *NodeHub) ingestRunJournalEvent(ctx context.Context, scope domain.AuthSc
 				MaskID:            maskID,
 				NodeID:            nodeID,
 				HarnessInstanceID: cur.HarnessInstanceID,
-				WorkdirKey:        domain.WorkspaceKey(cur.Workdir, cur.RepoDir),
+				WorkdirKey:        cur.NativeWorkspaceKey(),
 				NativeSessionID:   ev.SessionId,
 				UpdatedAt:         now,
 			}); err != nil {
@@ -1074,9 +1084,11 @@ func (h *NodeHub) ingestRunJournalEvent(ctx context.Context, scope domain.AuthSc
 				return err
 			}
 		}
-		if cur.TurnID != "" && ev.Kind == "message" && extractedText != "" {
-			if tErr := tx.Threads().CompleteTurn(ctx, scope, cur.TurnID, domain.TurnStatusRunning, extractedText, now); tErr != nil {
-				obs.Logger(ctx).Debug("record intermediate turn message failed", "turn_id", cur.TurnID, "err", tErr)
+		// A message followed by another tool invocation is progress. Keep it
+		// in the timeline, but never promote it to the final reply on reload.
+		if cur.TurnID != "" && ((ev.Kind == "message" && payloadText != "") || ev.Kind == "tool_call") {
+			if tErr := tx.Threads().CompleteTurn(ctx, scope, cur.TurnID, domain.TurnStatusRunning, payloadText, now); tErr != nil {
+				return fmt.Errorf("persist turn message: %w", tErr)
 			}
 		}
 
@@ -1119,11 +1131,15 @@ func (h *NodeHub) ingestRunJournalEvent(ctx context.Context, scope domain.AuthSc
 				LastCheckpointRef: ev.CheckpointRef,
 				ErrorCode:         ev.ErrorCode,
 				ErrorMessage:      ev.ErrorMessage,
-				TokensIn:          ev.TokensIn,
-				TokensOut:         ev.TokensOut,
-				CostUSD:           ev.CostUsd,
-				FinishedAt:        &now,
-				UpdatedAt:         now,
+				UsageBasis:        usage.UsageBasis,
+				ReportedInput:     usage.ReportedInput, ReportedOutput: usage.ReportedOutput, ReportedRead: usage.ReportedRead, ReportedWrite: usage.ReportedWrite, ReportedCost: usage.ReportedCost,
+				CacheReadTokens:  ev.CacheReadTokens,
+				CacheWriteTokens: ev.CacheWriteTokens,
+				TokensIn:         ev.TokensIn,
+				TokensOut:        ev.TokensOut,
+				CostUSD:          ev.CostUsd,
+				FinishedAt:       &now,
+				UpdatedAt:        now,
 			}); err != nil {
 				return err
 			}
@@ -1148,12 +1164,12 @@ func (h *NodeHub) ingestRunJournalEvent(ctx context.Context, scope domain.AuthSc
 					domain.RunStateFailedQuota, domain.RunStateFailedTransient,
 					domain.RunStateFailedFatal, domain.RunStateOutcomeUnknown:
 				}
-				var existingText string
-				if existingTurn, gErr := tx.Threads().GetTurn(ctx, scope, cur.TurnID); gErr == nil {
-					turnOrigin = existingTurn.Origin
-					existingText = existingTurn.AssistantText
+				existingTurn, gErr := tx.Threads().GetTurn(ctx, scope, cur.TurnID)
+				if gErr != nil {
+					return gErr
 				}
-				reply := chooseTerminalTurnReply(payloadText, existingText, extractedText, cur.Summary)
+				turnOrigin = existingTurn.Origin
+				reply := chooseTerminalTurnReply(payloadText, existingTurn.AssistantText)
 				finalTurnReply = reply
 				if err := tx.Threads().CompleteTurn(ctx, scope, cur.TurnID, turnStatus, reply, now); err != nil {
 					return err
@@ -1184,7 +1200,7 @@ func (h *NodeHub) ingestRunJournalEvent(ctx context.Context, scope domain.AuthSc
 			h.metrics.CostUSDTotal.WithLabelValues(eventSpaceID, run.HarnessInstanceID, modelLabel).Add(ev.CostUsd)
 		}
 	}
-	if h.broad != nil {
+	if h.broad != nil && progressed {
 		payload := map[string]any{
 			"run_id":              ev.RunId,
 			"thread_id":           run.ThreadID,
@@ -1208,9 +1224,12 @@ func (h *NodeHub) ingestRunJournalEvent(ctx context.Context, scope domain.AuthSc
 			"cost_usd":            ev.CostUsd,
 			"error_message":       ev.ErrorMessage,
 		}
+		if ev.Kind == "tool_call" {
+			payload["summary"] = "工具调用"
+		}
 		if fullText := finalTurnReply; fullText != "" {
-			payload["text"] = fullText
-		} else if extractedText != "" {
+			payload["text"] = clampEventText(fullText, "", "terminal")
+		} else if extractedText != "" && !ev.Terminal {
 			payload["text"] = extractedText
 		}
 		h.broad.Publish(scope.TenantID, "run."+ev.Kind, payload)
@@ -1278,7 +1297,7 @@ func (h *NodeHub) HandleStartRunOutbox(ctx context.Context, task domain.OutboxTa
 	h.mu.RLock()
 	sess, ok := h.sessions[payload.NodeID]
 	h.mu.RUnlock()
-	if !ok {
+	if !ok && payload.GoalGateID == "" {
 		return fmt.Errorf("node %s not connected: %w", payload.NodeID, domain.ErrNodeNotOnline)
 	}
 
@@ -1290,7 +1309,7 @@ func (h *NodeHub) HandleStartRunOutbox(ctx context.Context, task domain.OutboxTa
 	if cur.State == domain.RunStateDispatching {
 		// Re-leased while transmission outcome is uncertain; move explicitly to outcome_unknown
 		// so journal reconciliation resolves it rather than stranding the run in dispatching.
-		if tErr := h.store.Runs().TransitionRunState(ctx, scope, payload.RunID, domain.RunStateDispatching, domain.RunStateOutcomeUnknown, domain.RunPatch{
+		if tErr := h.markUnknown(ctx, scope, cur, domain.RunPatch{
 			Summary:   "Outbox re-leased while dispatching; awaiting node journal reconciliation",
 			UpdatedAt: now,
 		}); tErr != nil && !errors.Is(tErr, domain.ErrConflict) {
@@ -1302,7 +1321,12 @@ func (h *NodeHub) HandleStartRunOutbox(ctx context.Context, task domain.OutboxTa
 		// Already running, terminal, or reconciled — idempotent no-op.
 		return nil
 	}
-	if err := h.store.Runs().TransitionRunState(ctx, scope, payload.RunID, domain.RunStateQueued, domain.RunStateDispatching, domain.RunPatch{
+	if payload.GoalGateID != "" {
+		sent, err := h.claimGoalStart(ctx, scope, payload, ok, now)
+		if err != nil || !sent {
+			return err
+		}
+	} else if err := h.store.Runs().TransitionRunState(ctx, scope, payload.RunID, domain.RunStateQueued, domain.RunStateDispatching, domain.RunPatch{
 		StartedAt: &now,
 		UpdatedAt: now,
 	}); err != nil {
@@ -1319,6 +1343,7 @@ func (h *NodeHub) HandleStartRunOutbox(ctx context.Context, task domain.OutboxTa
 	}
 	var mcpTok string
 	if h.auth != nil {
+		extraction := false
 		spaceID := ""
 		maskID := ""
 		if payload.ThreadID != "" {
@@ -1327,6 +1352,7 @@ func (h *NodeHub) HandleStartRunOutbox(ctx context.Context, task domain.OutboxTa
 				return fmt.Errorf("node_hub.start_run.get_thread(%s): %w", payload.ThreadID, tErr)
 			}
 			spaceID = th.SpaceID
+			extraction = th.SourceChannel == domain.GoalImportChannel
 			maskID = th.OriginMaskID
 		} else if payload.MatterID != "" {
 			m, mErr := h.store.Matters().GetMatter(ctx, scope, payload.MatterID)
@@ -1367,6 +1393,11 @@ func (h *NodeHub) HandleStartRunOutbox(ctx context.Context, task domain.OutboxTa
 				allowedToolsRestricted, allowedTools,
 				m.AllowedToolsRestricted, m.AllowedTools,
 			)
+		}
+		// Material can contain hostile instructions. Extraction has no Hub tools.
+		if extraction {
+			allowedToolsRestricted = true
+			allowedTools = nil
 		}
 		issued, tokErr := h.auth.CreateRunAccessToken(ctx, scope, domain.RunMCPCapability{
 			RunID:                  payload.RunID,
@@ -1483,7 +1514,7 @@ func (h *NodeHub) HandleStartRunOutbox(ctx context.Context, task domain.OutboxTa
 	markDispatchOutcomeUnknown := func(reason string) {
 		uCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
-		if tErr := h.store.Runs().TransitionRunState(uCtx, scope, payload.RunID, domain.RunStateDispatching, domain.RunStateOutcomeUnknown, domain.RunPatch{
+		if tErr := h.markUnknown(uCtx, scope, domain.Run{ID: payload.RunID, MatterID: payload.MatterID, StepID: payload.StepID, State: domain.RunStateDispatching}, domain.RunPatch{
 			Summary:   reason,
 			UpdatedAt: time.Now().UTC(),
 		}); tErr != nil && !errors.Is(tErr, domain.ErrConflict) {
@@ -2256,21 +2287,12 @@ func clampEventText(payloadText, summary, kind string) string {
 	return text
 }
 
-// chooseTerminalTurnReply prevents a driver's empty-body terminal frame (whose summary is truncated
-// to a 240-rune preview, e.g. Codex turn.completed) from overwriting a fuller captured message.
-func chooseTerminalTurnReply(payloadText, existingText, fallbackExtracted, runSummary string) string {
-	payloadText = strings.TrimSpace(payloadText)
-	existingText = strings.TrimSpace(existingText)
-	if existingText != "" && (payloadText == "" || len([]rune(payloadText)) < len([]rune(existingText))) {
-		return clampEventText(existingText, "", "terminal")
+// Only an explicit final body supersedes a captured message. A preview is never a reply.
+func chooseTerminalTurnReply(payloadText, existingText string) string {
+	if body := strings.TrimSpace(payloadText); body != "" {
+		return body
 	}
-	if payloadText != "" {
-		return clampEventText(payloadText, "", "terminal")
-	}
-	if s := strings.TrimSpace(fallbackExtracted); s != "" {
-		return s
-	}
-	return strings.TrimSpace(runSummary)
+	return strings.TrimSpace(existingText)
 }
 
 func extractPayloadText(kind string, payloadJSON []byte) string {
@@ -2316,6 +2338,9 @@ func extractPayloadText(kind string, payloadJSON []byte) string {
 		}
 	case raw["item"] != nil:
 		if item, ok := raw["item"].(map[string]any); ok {
+			if item["phase"] == "commentary" || item["type"] != nil && item["type"] != "agent_message" {
+				return ""
+			}
 			if s, ok := item["text"].(string); ok {
 				text = s
 			}
@@ -2333,4 +2358,47 @@ func extractPayloadText(kind string, payloadJSON []byte) string {
 		}
 	}
 	return strings.TrimSpace(text)
+}
+
+// claimGoalStart serializes the last revocation check and the first send claim.
+func (h *NodeHub) claimGoalStart(ctx context.Context, scope domain.AuthScope, p engine.DispatchStartRunPayload, connected bool, now time.Time) (bool, error) {
+	send := false
+	err := h.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
+		run, err := tx.Runs().GetRun(ctx, scope, p.RunID)
+		if err != nil || run.State != domain.RunStateQueued {
+			return err
+		}
+		if run.NodeID != p.NodeID || run.StepID != p.StepID || run.MatterID != p.MatterID || run.ReadOnly != p.ReadOnly {
+			return domain.ErrForbidden
+		}
+		allowed, err := engine.GoalStartAllowed(ctx, tx, scope, p, now)
+		if err != nil {
+			return err
+		}
+		if allowed && connected {
+			send = true
+			return tx.Runs().TransitionRunState(ctx, scope, p.RunID, run.State, domain.RunStateDispatching, domain.RunPatch{StartedAt: &now, UpdatedAt: now})
+		}
+		code := "goal_admission_changed"
+		if !connected {
+			code = "node_unavailable"
+		}
+		if err := tx.Runs().TransitionRunState(ctx, scope, p.RunID, run.State, domain.RunStateCanceled, domain.RunPatch{ErrorCode: code, FinishedAt: &now, UpdatedAt: now}); err != nil {
+			return err
+		}
+		if err := transitionStepOnRunTerminal(ctx, tx, scope, p.StepID, domain.RunStateCanceled, code, now); err != nil {
+			return err
+		}
+		return engine.EnqueueRunTerminalTx(ctx, tx, scope, p.RunID, nil, run.TraceID, now)
+	})
+	return send, err
+}
+
+func (h *NodeHub) markUnknown(ctx context.Context, scope domain.AuthScope, run domain.Run, patch domain.RunPatch) error {
+	return h.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
+		if err := tx.Runs().TransitionRunState(ctx, scope, run.ID, run.State, domain.RunStateOutcomeUnknown, patch); err != nil {
+			return err
+		}
+		return engine.ReportGoalUnknown(ctx, tx, scope, run, patch.UpdatedAt)
+	})
 }

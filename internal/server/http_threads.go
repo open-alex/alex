@@ -120,13 +120,62 @@ func (s *Server) writeThreadDetail(ctx context.Context, w http.ResponseWriter, s
 			gates = mergeGatesByID(gates, mGates)
 		}
 	}
+	var ids []string
+	if t.Kind == domain.ThreadKindMain && t.OriginMaskID == "" && t.SourceChannel == "web" {
+		for _, turn := range turns {
+			if turn.TriageMetaJSON != "" && turn.SourceChannel == "web" && turn.Origin == "web" && turn.SourceActor == "" {
+				ids = append(ids, turn.ID)
+			}
+		}
+	}
+	replies, err := s.store.Threads().RoutedReplies(ctx, scope, t.SpaceID, t.ID, ids)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	runIDs := make([]string, 0, len(runs)+len(replies))
+	for _, run := range runs {
+		runIDs = append(runIDs, run.ID)
+	}
+	for _, reply := range replies {
+		if reply.RunID != "" {
+			runIDs = append(runIDs, reply.RunID)
+		}
+	}
+	hints, err := s.store.Threads().ExecutionHints(ctx, scope, t.SpaceID, runIDs)
+	if err != nil {
+		writeJSONError(w, 500, "无法读取运行状态")
+		return
+	}
 	turnDTOs := make([]openapi.TurnDTO, 0, len(turns))
 	for _, item := range turns {
-		turnDTOs = append(turnDTOs, toTurnDTO(item))
+		td := toTurnDTO(item)
+		if reply, ok := replies[item.ID]; ok {
+			if reply.Text != "" || reply.State != "" && reply.RunID != "" {
+				td.AssistantText = reply.Text
+			}
+			if reply.RunID == "" && reply.State != "" {
+				td.Execution = executionDTO(domain.ExecutionHint{ThreadID: reply.ThreadID, State: reply.State})
+			}
+			if h, ok := hints[reply.RunID]; ok && h.ThreadID == reply.ThreadID {
+				td.Execution = executionDTO(h)
+			}
+		}
+		turnDTOs = append(turnDTOs, td)
 	}
 	runDTOs := make([]openapi.RunDTO, 0, len(runs))
 	for _, item := range runs {
-		runDTOs = append(runDTOs, toRunDTO(item))
+		rd := toRunDTO(item)
+		// Driver stderr and summaries can contain commands. The transcript and
+		// dedicated inspection endpoint remain the diagnostic source.
+		rd.ErrorMessage = nil
+		if domain.IsActiveRunState(item.State) || item.ErrorCode != "" {
+			rd.Summary = nil
+		}
+		if h, ok := hints[item.ID]; ok && h.ThreadID == t.ID && h.State == rd.State {
+			rd.Execution = executionDTO(h)
+		}
+		runDTOs = append(runDTOs, rd)
 	}
 	gateDTOs := make([]openapi.GateDTO, 0, len(gates))
 	for _, item := range gates {
@@ -140,6 +189,14 @@ func (s *Server) writeThreadDetail(ctx context.Context, w http.ResponseWriter, s
 	if events, evErr := s.store.Events().QueryEvents(ctx, scope, domain.EventQuery{ThreadID: t.ID, Limit: 500}); evErr == nil {
 		eventDTOs = make([]openapi.EventDTO, 0, len(events))
 		for _, ev := range events {
+			if ev.Kind == "run.progress" || ev.Kind == "run.terminal" {
+				ev.PayloadJSON = nil
+				ev.Summary = ""
+			}
+			if ev.Kind == "run.tool_call" || ev.Kind == "run.tool_result" {
+				ev.Summary = "工具调用"
+				ev.PayloadJSON = nil
+			}
 			eventDTOs = append(eventDTOs, toEventDTO(ev))
 		}
 	}
@@ -911,4 +968,8 @@ func (s *Server) spawnedMatterSummaries(ctx context.Context, scope domain.AuthSc
 		out = append(out, dto)
 	}
 	return out, nil
+}
+
+func executionDTO(h domain.ExecutionHint) *openapi.ExecutionHint {
+	return &openapi.ExecutionHint{ThreadId: h.ThreadID, RunId: h.RunID, State: h.State, StepId: h.StepID, MatterState: h.MatterState, Successor: h.Successor, Activity: h.Activity, ActivityAt: h.ActivityAt, FinishedAt: h.FinishedAt}
 }

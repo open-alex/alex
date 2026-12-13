@@ -207,6 +207,11 @@ type FrontDeskDisambiguation struct {
 // TurnTriageMeta stores compact Front-Desk routing metadata on a Turn for inline anchor rows,
 // 1-click reassignment, one-shot promotion, and collapsed System-1 trace inspection.
 type TurnTriageMeta struct {
+	GoalPendingGate         string                       `json:"goal_pending_gate,omitempty"`
+	GoalResultRunID         string                       `json:"goal_result_run_id,omitempty"`
+	RoutedTurnID            string                       `json:"routed_turn_id,omitempty"`
+	RoutedInboxID           string                       `json:"routed_inbox_id,omitempty"`
+	GoalRefs                []string                     `json:"goal_refs,omitempty"`
 	Lane                    TriageLane                   `json:"lane,omitempty"`
 	ExplicitTargetTitle     string                       `json:"explicit_target_title,omitempty"`
 	RoutedThreadID          string                       `json:"routed_thread_id,omitempty"`

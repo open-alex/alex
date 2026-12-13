@@ -2,7 +2,20 @@ import { useState } from "react";
 import { api, type ThreadDTO, type MatterDTO, type TopicEntryInput, type TopicEntry } from "../../api/client";
 import { Pending, useRead } from "./session";
 
-export function TopicNotes({
+const noteTime = new Intl.DateTimeFormat("zh-CN", {
+  year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+});
+
+export function TopicNoteTime({ date }: { date: string }) {
+  const time = Date.parse(date);
+  return Number.isFinite(time) ? <time dateTime={date}>{noteTime.format(time)}</time> : <span>时间未知</span>;
+}
+
+export function TopicNotes(props: Parameters<typeof TopicPage>[0]) {
+  return <TopicPage key={JSON.stringify([props.thread.space_id,props.thread.id,props.thread.topic])} {...props} />;
+}
+
+function TopicPage({
   thread,
   matters,
   select,
@@ -21,23 +34,29 @@ export function TopicNotes({
   const [end, markEnd] = useState(false);
   const [older, setOlder] = useState<TopicEntry[]>([]);
   const result = useRead(thread.id + ":" + thread.topic, (signal) => api.topicEntries(thread.id, "", signal));
-  const rows = [...(result.data || []), ...older];
+  const rows = [...new Map([...(result.data || []), ...older].map(row => [row.id,row])).values()];
   const targets = matters.filter((m) => m.space_id === thread.space_id);
   if (!result.data) return <Pending {...result} />;
   return (
     <section className="ws-share">
-      <strong>话题共享 · {rows.length}</strong>
+      <strong>话题记录</strong>
+      <small className="ws-share-order">最近的在前 · 已显示 {rows.length} 条</small>
       {rows.map((entry) => {
         const linked = targets.find((m) => m.id === entry.matter_id);
         return (
           <article key={entry.id}>
             <small>
-              {entry.kind === "matter" ? "关联事项" : entry.kind === "question" ? "待讨论" : "已确认结论"} ·{" "}
-              {new Date(entry.created_at).toLocaleDateString()}
+              {entry.kind === "matter" ? "关联事项" : entry.kind === "question" ? "问题" : "记录"} ·{" "}
+              <TopicNoteTime date={entry.created_at} />
             </small>
-            <p>{entry.body}</p>
+            {Array.from(entry.body).length > 120 ? (
+              <details>
+                <summary><span>{Array.from(entry.body).slice(0, 120).join("")}… 展开全文</span><span>收起全文</span></summary>
+                <p>{entry.body}</p>
+              </details>
+            ) : <p>{entry.body}</p>}
             <button className="ws-link" onClick={() => select(entry.thread_id)}>
-              来源会话
+              查看原对话
             </button>
             {linked?.thread_id && (
               <button className="ws-link" onClick={() => select(linked.thread_id!)}>
@@ -49,17 +68,17 @@ export function TopicNotes({
                 className="ws-link"
                 onClick={() =>
                   cite(
-                    `[${thread.topic} · ${entry.kind === "question" ? "待讨论" : "共享结论"} · ${entry.thread_id.slice(-8)}]\n${entry.body}`,
+                    `[${thread.topic} · ${entry.kind === "question" ? "问题" : "记录"} · ${entry.created_at}]\n${entry.body}`,
                   )
                 }
               >
-                引用到草稿
+                引用到输入框
               </button>
             )}
           </article>
         );
       })}
-      {!end && rows.length > 0 && rows.length % 50 === 0 && (
+      {!end && rows.length >= 50 && (
         <button
           className="ws-link"
           disabled={busy}
@@ -68,7 +87,7 @@ export function TopicNotes({
               setBusy(true);
               const page = await api.topicEntries(thread.id, rows.at(-1)?.id);
               setOlder([...older, ...page]);
-              if (!page.length) markEnd(true);
+              markEnd(page.length < 50);
             } catch (e) {
               fail(e instanceof Error ? e.message : "加载失败");
             } finally {
@@ -81,7 +100,7 @@ export function TopicNotes({
       )}
       {thread.state === "open" && cite && !expanded && (
         <button className="ws-link" onClick={() => expand(true)}>
-          添加结论、问题或关联事项
+          添加话题记录
         </button>
       )}
       {expanded && (
@@ -107,7 +126,7 @@ export function TopicNotes({
           }}
         >
           <label>
-            共享到「{thread.topic}」
+            添加到「{thread.topic}」
             <select
               value={kind}
               onChange={(e) => {
@@ -115,7 +134,7 @@ export function TopicNotes({
                 edit("");
               }}
             >
-              <option value="conclusion">确认结论</option>
+              <option value="conclusion">记录</option>
               <option value="question">待讨论问题</option>
               <option value="matter">关联已有事项</option>
             </select>
@@ -139,9 +158,9 @@ export function TopicNotes({
               onChange={(e) => edit(e.target.value)}
             />
           )}
-          <small>保留来源。其他会话可手动引用，不会自动发送或执行。</small>
+          <small>同一话题里的对话都可以查看。保存后不会自动执行。</small>
           <div>
-            <button disabled={busy || !body.trim()}>确认共享</button>
+            <button disabled={busy || !body.trim()}>保存记录</button>
             <button type="button" onClick={() => expand(false)}>
               取消
             </button>

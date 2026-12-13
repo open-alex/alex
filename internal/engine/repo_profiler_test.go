@@ -160,7 +160,7 @@ func TestRepoProfilerDeterministicSyncTwoLayerLayoutAndQuotaFallbackChain(t *tes
 	}
 
 	var calledNodes []string
-	currentRev := "11111111111111111111"
+	currentRev := strings.Repeat("1", 40)
 	cmd.profileFn = func(nodeID string, req engine.ProfileRepositoryInput) (domain.SourceProfileSnapshot, error) {
 		calledNodes = append(calledNodes, nodeID)
 		if req.KnownRevision == currentRev {
@@ -191,6 +191,26 @@ func TestRepoProfilerDeterministicSyncTwoLayerLayoutAndQuotaFallbackChain(t *tes
 		}, nil
 	}
 
+	// A failed initial fetch must not publish fallback facts or call an Agent.
+	sample := cmd.profileFn
+	cmd.profileFn = func(_ string, req engine.ProfileRepositoryInput) (domain.SourceProfileSnapshot, error) {
+		return domain.SourceProfileSnapshot{OK: true, RevisionKey: currentRev, DefaultBranch: "main", FetchError: "unavailable"}, nil
+	}
+	syncOpts := engine.RefreshRepositoryProfileOptions{Mode: engine.RepoProfileModeSync, Force: true, FetchRemote: true}
+	failed, syncErr := eng.RefreshRepositoryProfile(ctx, scope, apiRepo.ID, syncOpts)
+	if syncErr != nil || !failed.Skipped || failed.SkipReason != "remote_unverified" || failed.DeepProfileMatterID != "" {
+		t.Fatalf("unexpected fallback: %+v %v", failed, syncErr)
+	}
+	unchanged, readErr := st.Repositories().GetRepository(ctx, scope, apiRepo.ID)
+	if readErr != nil || unchanged.ProfileRevision != "" || unchanged.LastProfileError == "" {
+		t.Fatalf("invalid state after fetch failure: %v", readErr)
+	}
+	cmd.profileFn = func(nodeID string, req engine.ProfileRepositoryInput) (domain.SourceProfileSnapshot, error) {
+		if !req.FetchRemote || req.TimeoutSeconds != 90 {
+			t.Fatal("expected a bounded remote retry")
+		}
+		return sample(nodeID, req)
+	}
 	// 1. Sync mode: pure 0-token deterministic sync writes 2-layer repos/<slug>/index.md, preferring managed node.
 	res, err := eng.RefreshRepositoryProfile(ctx, scope, apiRepo.ID, engine.RefreshRepositoryProfileOptions{
 		Mode:        engine.RepoProfileModeSync,
@@ -202,6 +222,10 @@ func TestRepoProfilerDeterministicSyncTwoLayerLayoutAndQuotaFallbackChain(t *tes
 	}
 	if res.NodeID != "node-managed" || len(calledNodes) != 1 || res.ProfilePath != "spaces/default/repos/core_api/index.md" {
 		t.Fatalf("unexpected sync result: %+v called=%v", res, calledNodes)
+	}
+	cmd.profileFn = sample
+	if res.DeepProfileMatterID != "" || !res.Fetched || res.Revision != currentRev {
+		t.Fatalf("bad retry: %+v", res)
 	}
 	doc, err := brain.ReadDoc(ctx, scope, res.ProfilePath, domain.VisibilityPrivate)
 	if err != nil {
@@ -261,6 +285,17 @@ func TestRepoProfilerDeterministicSyncTwoLayerLayoutAndQuotaFallbackChain(t *tes
 	th, err := st.Threads().GetThread(ctx, scope, m.ThreadID)
 	if err != nil || th.State != domain.ThreadStateArchived {
 		t.Fatalf("expected backing thread archived, err=%v th=%+v", err, th)
+	}
+
+	for _, step := range steps {
+		if step.BaseRef != currentRev {
+			t.Fatal("unbound profile revision", step.BaseRef)
+		}
+	}
+	before := len(calledNodes)
+	again, err := eng.RefreshRepositoryProfile(ctx, scope, apiRepo.ID, engine.RefreshRepositoryProfileOptions{Mode: engine.RepoProfileModeDeep, Force: true, FetchRemote: true})
+	if err != nil || !again.Skipped || len(calledNodes) != before || again.DeepProfileMatterID != m.ID {
+		t.Fatal("duplicate profile", again, err)
 	}
 
 	// 3. Trip codex AND claude-code too -> all 3 harnesses cooling -> new repo defers cleanly as deferred_quota!

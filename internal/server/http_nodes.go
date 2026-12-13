@@ -271,6 +271,14 @@ func (s *Server) buildNodeDTO(n domain.Node, hh []openapi.HarnessHealthDTO, isRe
 	if nodeCommit != "" {
 		dto.NodeCommit = &nodeCommit
 	}
+	s.nodeHub.mu.RLock()
+	if sess := s.nodeHub.sessions[n.ID]; sess != nil && sess.tenantID == n.TenantID && !isRevoked && n.State == domain.NodeStateOnline {
+		dto.ProcessId = &sess.processID
+		dto.BinarySha256 = &sess.binarySHA256
+		dto.ImageBound = &sess.imageBound
+		dto.FullRevision = &sess.fullRevision
+	}
+	s.nodeHub.mu.RUnlock()
 	return dto
 }
 
@@ -337,6 +345,10 @@ func (s *Server) handleGetSystemInfo(w http.ResponseWriter, r *http.Request, sco
 	}
 	payload := map[string]any{
 		"hub_id":               s.cfg.HubID,
+		"process_id":           hostinfo.Process().ID,
+		"image_bound":          hostinfo.Process().Digest != "",
+		"binary_sha256":        hostinfo.Process().Digest,
+		"full_revision":        hostinfo.Process().Revision,
 		"version":              spec.Version,
 		"commit":               spec.Commit,
 		"listen_addr":          s.cfg.ListenAddr,

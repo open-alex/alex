@@ -383,7 +383,7 @@ func parseOwnerProfileMarkdown(raw string) domain.OwnerProfile {
 		if end := strings.Index(text[4:], "\n---"); end >= 0 {
 			fm := text[4 : 4+end]
 			body = strings.TrimSpace(text[4+end+4:])
-			for _, line := range strings.Split(fm, "\n") {
+			for line := range strings.SplitSeq(fm, "\n") {
 				k, v, ok := strings.Cut(line, ":")
 				if !ok {
 					continue
@@ -402,10 +402,10 @@ func parseOwnerProfileMarkdown(raw string) domain.OwnerProfile {
 	}
 	var curSection string
 	var prefLines, projLines, playbookLines []string
-	for _, line := range strings.Split(body, "\n") {
+	for line := range strings.SplitSeq(body, "\n") {
 		trim := strings.TrimSpace(line)
-		if strings.HasPrefix(trim, "## ") {
-			h := strings.TrimSpace(strings.TrimPrefix(trim, "## "))
+		if after, ok := strings.CutPrefix(trim, "## "); ok {
+			h := strings.TrimSpace(after)
 			hl := strings.ToLower(h)
 			switch {
 			case strings.Contains(h, "协作约定") || strings.Contains(hl, "playbook") || strings.Contains(hl, "dispatch"):

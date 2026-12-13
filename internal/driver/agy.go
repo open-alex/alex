@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -138,12 +139,8 @@ func (d *AGYDriver) Start(ctx context.Context, spec RunSpec) (Handle, error) {
 		cmd.Dir = spec.Workdir
 	}
 	envExtra := make(map[string]string, len(d.profile.Env)+len(spec.SecretEnv)+2)
-	for k, v := range d.profile.Env {
-		envExtra[k] = v
-	}
-	for k, v := range spec.SecretEnv {
-		envExtra[k] = v
-	}
+	maps.Copy(envExtra, d.profile.Env)
+	maps.Copy(envExtra, spec.SecretEnv)
 	if spec.MCPURL != "" {
 		envExtra["ALEX_MCP_URL"] = spec.MCPURL
 	}
@@ -350,10 +347,10 @@ func removeAllBestEffort(dir string) {
 }
 
 type agyUsage struct {
-	InputTokens     int64 `json:"input_tokens"`
-	OutputTokens    int64 `json:"output_tokens"`
-	ThinkingTokens  int64 `json:"thinking_tokens"`
-	CacheReadTokens int64 `json:"cache_read_tokens"`
+	InputTokens     int64  `json:"input_tokens"`
+	OutputTokens    int64  `json:"output_tokens"`
+	ThinkingTokens  int64  `json:"thinking_tokens"`
+	CacheReadTokens *int64 `json:"cache_read_tokens"`
 }
 
 type agyWireLine struct {
@@ -523,20 +520,24 @@ func parseAGYStreamWithModel(r io.Reader, modelHint string, emit func(Event)) {
 				sessionID = res.ConversationID
 			}
 			var tokensIn, tokensOut int64
+			var read, write *int64
 			var costUSD float64
 			if res.Usage != nil {
 				tokensIn = res.Usage.InputTokens
 				tokensOut = res.Usage.OutputTokens + res.Usage.ThinkingTokens
-				uncachedIn := max(0, res.Usage.InputTokens-res.Usage.CacheReadTokens)
-				costUSD = EstimateTokenCostUSDWithCache("agy", model, uncachedIn, res.Usage.CacheReadTokens, 0, tokensOut)
+				read, write = validCacheParts(tokensIn, res.Usage.CacheReadTokens, nil)
+				uncachedIn := tokensIn - cacheCount(read)
+				costUSD = EstimateTokenCostUSDWithCache("agy", model, uncachedIn, cacheCount(read), 0, tokensOut)
 			}
 			ev := Event{
-				Kind:          "terminal",
-				Summary:       truncateSummary(res.Response),
-				SessionID:     sessionID,
-				PayloadJSON:   []byte(line),
-				Terminal:      true,
-				TerminalState: domain.RunStateSucceeded,
+				Kind:            "terminal",
+				Summary:         truncateSummary(res.Response),
+				SessionID:       sessionID,
+				PayloadJSON:     []byte(line),
+				Terminal:        true,
+				TerminalState:   domain.RunStateSucceeded,
+				CacheReadTokens: read, CacheWriteTokens: write,
+				UsageProtocol: "prompt",
 				TokensIn:      tokensIn,
 				TokensOut:     tokensOut,
 				CostUSD:       costUSD,

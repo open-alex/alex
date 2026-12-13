@@ -224,6 +224,15 @@ func (m *RepoManager) profileAttachedGitRepo(ctx context.Context, req ProfileRep
 	}
 
 	snap := sampleGitBareOrDir(ctx, resolvedPath, false, req.DefaultBranch, req.KnownRevision, req.DeepBaseRevision)
+	if fetched && snap.OK {
+		// A successful fetch can still lack the configured remote branch.
+		// A local-only commit must never masquerade as a new push.
+		remote, _, err := runGitNonInteractive(ctx, "", "-C", resolvedPath, "rev-parse", "--verify", "refs/remotes/origin/"+snap.DefaultBranch+"^{commit}")
+		if err != nil || !strings.EqualFold(strings.TrimSpace(remote), snap.RevisionKey) {
+			fetched = false
+			fetchErrMsg = "remote branch not verified"
+		}
+	}
 	snap.Fetched = fetched
 	snap.FetchError = fetchErrMsg
 	return snap
@@ -263,14 +272,14 @@ func sampleGitBareOrDir(ctx context.Context, target string, isBare bool, default
 		return snap
 	}
 
-	treeOut, stderr, err := runGit("ls-tree", "-r", "--name-only", ref)
+	treeOut, stderr, err := runGit("ls-tree", "-r", "--name-only", headSHA)
 	if err != nil {
 		return profileErrSnapshot(string(domain.RepoVCSGit), "ls_tree_failed", SanitizeGitStderr(stderr))
 	}
 
 	allFiles := parseLineList(treeOut, maxProfileTreeFiles)
 	readFile := func(relPath string, maxBytes int) ([]byte, error) {
-		out, _, sErr := runGit("show", ref+":"+relPath)
+		out, _, sErr := runGit("show", headSHA+":"+relPath)
 		if sErr != nil {
 			return nil, sErr
 		}
@@ -281,7 +290,7 @@ func sampleGitBareOrDir(ctx context.Context, target string, isBare bool, default
 	}
 
 	snap := buildProfileSnapshotFromFiles(string(domain.RepoVCSGit), headSHA, resolvedBranch, allFiles, readFile)
-	snap.RecentCommits = readGitRecentCommits(runGit, ref)
+	snap.RecentCommits = readGitRecentCommits(runGit, headSHA)
 	populateGitDrift(runGit, deepBaseRevision, headSHA, &snap)
 	return snap
 }
@@ -295,6 +304,9 @@ func populateGitDrift(runGit func(args ...string) (string, string, error), deepB
 	}
 	if _, _, err := runGit("cat-file", "-e", base+"^{commit}"); err != nil {
 		snap.StructuralDrift = true
+		return
+	}
+	if _, _, err := runGit("merge-base", "--is-ancestor", base, headSHA); err != nil {
 		return
 	}
 	if cntOut, _, err := runGit("rev-list", "--count", base+".."+headSHA); err == nil {
@@ -902,8 +914,8 @@ func parseGoMod(relPath string, data []byte) ([]string, []domain.ProfileManifest
 		if line == "" {
 			continue
 		}
-		if strings.HasPrefix(line, "module ") {
-			mod := strings.Trim(strings.TrimSpace(strings.TrimPrefix(line, "module ")), `"`)
+		if after, ok := strings.CutPrefix(line, "module "); ok {
+			mod := strings.Trim(strings.TrimSpace(after), `"`)
 			if mod != "" {
 				mods = append(mods, mod)
 			}
@@ -924,8 +936,8 @@ func parseGoMod(relPath string, data []byte) ([]string, []domain.ProfileManifest
 			}
 			continue
 		}
-		if strings.HasPrefix(line, "require ") {
-			fields := strings.Fields(strings.TrimPrefix(line, "require "))
+		if after, ok := strings.CutPrefix(line, "require "); ok {
+			fields := strings.Fields(after)
 			if len(fields) >= 1 {
 				deps = append(deps, domain.ProfileManifestDep{Kind: "go_mod", Target: fields[0], Evidence: relPath})
 			}
@@ -1029,7 +1041,7 @@ func parsePyprojectToml(relPath string, data []byte) ([]string, []domain.Profile
 				inDepsArray = true
 			}
 			if inDepsArray {
-				for _, part := range strings.Split(line, ",") {
+				for part := range strings.SplitSeq(line, ",") {
 					clean := strings.Trim(strings.TrimSpace(part), `[]"' `)
 					if m := rePyDepName.FindStringSubmatch(clean); len(m) == 2 && m[1] != "dependencies" {
 						deps = append(deps, domain.ProfileManifestDep{Kind: "python", Target: m[1], Evidence: relPath})
@@ -1071,11 +1083,11 @@ func parsePomXML(relPath string, data []byte) ([]string, []domain.ProfileManifes
 	}
 	chunks := strings.Split(text, "<dependency>")
 	for _, ch := range chunks[1:] {
-		endIdx := strings.Index(ch, "</dependency>")
-		if endIdx < 0 {
+		before, _, ok := strings.Cut(ch, "</dependency>")
+		if !ok {
 			continue
 		}
-		block := ch[:endIdx]
+		block := before
 		g := rePomGroup.FindStringSubmatch(block)
 		a := rePomArtifact.FindStringSubmatch(block)
 		if len(g) == 2 && len(a) == 2 {

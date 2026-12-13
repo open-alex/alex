@@ -46,3 +46,28 @@ func (b *repoBundle) ListTopicEntries(ctx context.Context, scope domain.AuthScop
 	}
 	return out, nil
 }
+
+// TopicQuestions projects only questions potentially referring to this page's sources.
+// The engine checks the exact thread links before attaching dependencies.
+func (b *repoBundle) TopicQuestions(ctx context.Context, scope domain.AuthScope, space, topic string, ids []string) ([]domain.TopicEntry, error) {
+	if _, err := requireScope(scope); err != nil {
+		return nil, err
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	q := b.r.WithContext(ctx).Model(&topicEntryRow{}).Where("tenant_id=? AND owner_user_id=? AND space_id=? AND topic=? AND kind='question'", scope.TenantID, scope.UserID, space, topic)
+	matches := b.r.WithContext(ctx).Where("thread_id IN ?", ids)
+	for _, id := range ids {
+		matches = matches.Or("instr(body,?)>0 OR instr(body,?)>0", "?t="+id, "&t="+id)
+	}
+	var rows []topicEntryRow
+	if err := q.Where(matches).Select("id", "thread_id", "body").Order("created_at ASC,id ASC").Find(&rows).Error; err != nil {
+		return nil, b.store.classifyErr(err)
+	}
+	result := make([]domain.TopicEntry, 0, len(rows))
+	for _, row := range rows {
+		result = append(result, domain.TopicEntry{ID: row.ID, ThreadID: row.ThreadID, Body: row.Body, Kind: "question"})
+	}
+	return result, nil
+}

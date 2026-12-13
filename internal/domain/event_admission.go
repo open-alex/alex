@@ -76,8 +76,8 @@ func MatchesPattern(pattern, value string) bool {
 	if p == "" || p == "*" {
 		return true
 	}
-	if strings.HasSuffix(p, "*") {
-		return strings.HasPrefix(v, strings.TrimSuffix(p, "*"))
+	if before, ok := strings.CutSuffix(p, "*"); ok {
+		return strings.HasPrefix(v, before)
 	}
 	return p == v
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"os"
 	"strings"
@@ -30,9 +31,7 @@ type spyCloseoutDriver struct {
 
 func (d *spyCloseoutDriver) Start(ctx context.Context, spec driver.RunSpec) (driver.Handle, error) {
 	copied := make(map[string]string, len(spec.SecretEnv))
-	for k, v := range spec.SecretEnv {
-		copied[k] = v
-	}
+	maps.Copy(copied, spec.SecretEnv)
 	d.mu.Lock()
 	d.seenSecretEnvs = append(d.seenSecretEnvs, copied)
 	ask := d.askPermission

@@ -15,6 +15,7 @@ import {
   LogOut,
   Moon,
   Orbit,
+  Target,
   Radio,
   Activity,
   Home,
@@ -54,6 +55,7 @@ import { foldNodeStatus, isNodeRevoked } from "./lib/devices";
 import { formatRelativeTime } from "./lib/format";
 import type { SpaceDetailTab } from "./views/SpacesManagerView";
 
+const GoalsView = lazy(() => import("./views/GoalsView"));
 const Explore = lazy(() => import("./components/workspace/Explore"));
 const LoginView = lazy(() => import("./views/LoginView"));
 const FrontDeskWorkspace = lazy(() => import("./views/FrontDeskWorkspace"));
@@ -65,7 +67,7 @@ const UsageView = lazy(() => import("./views/UsageView"));
 const SettingsView = lazy(() => import("./views/SettingsView"));
 
 type SecondarySection =
-  ExplorePage | "workspace" | "spaces" | "board" | "nodes" | "brain" | "usage" | "settings";
+  ExplorePage | "goals" | "workspace" | "spaces" | "board" | "nodes" | "brain" | "usage" | "settings";
 type AuthState = "checking" | "unauthenticated" | "authenticated" | "boot_error";
 
 function readInitialRoute(): {
@@ -87,7 +89,7 @@ function readInitialRoute(): {
     const m = params.get("m");
     const spaceId = (params.get("space") || savedSpace).trim();
     if (
-      s === "topics" ||
+      s === "goals" || s === "topics" ||
       s === "timers" ||
       s === "activity" ||
       s === "events" ||
@@ -403,6 +405,9 @@ export function App() {
     const unsub = subscribeSSE(
       (env) => {
         const ev = env.event;
+        if (ev === "goal.changed" && env.data?.notice === true) {
+          notify("info", "目标步骤有新结果或阻塞，请查看总台回执");
+        }
         const isStreamingOnly =
           ev === "run.message" || ev === "run.tool_call" || ev === "run.progress" || ev === "run.artifact";
         if (isStreamingOnly) {
@@ -1012,6 +1017,7 @@ function stripTooltipMarkdown(text?: string): string {
   const destinations = [
     ["workspace", "总台", Home],
     ["topics", "话题", Orbit],
+    ["goals", "目标", Target],
     ["board", "事项看板", Kanban],
     ["timers", "定时任务", Clock],
     ["events", "事件流", Radio],
@@ -1125,7 +1131,7 @@ function stripTooltipMarkdown(text?: string): string {
       {/* Primary Labeled Navigation + Collapsible "更多" Group */}
       <nav aria-label="主导航" className="shrink-0 space-y-0.5 px-2 pt-1 pb-1.5">
         {destinations.map(([s, name, Icon]) =>
-          s === "topics" || s === "activity" || s === "timers" || s === "events" ? (
+          s === "goals" || s === "topics" || s === "activity" || s === "timers" || s === "events" ? (
             <button key={s} onClick={() => destination(s)} className={navItemClass(section === s)}>
               <span className="flex items-center gap-2">
                 <Icon size={16} />
@@ -1541,6 +1547,11 @@ function stripTooltipMarkdown(text?: string): string {
                 main={mainThreadId || ""}
               />
             )}
+            {section === "goals" && activeSpaceId && (
+              <GoalsView key={activeSpaceId} space={activeSpaceId} threads={threads} matters={matters}
+                menu={()=>{setMobileRailOpen(true);setRailCollapsed(false)}} select={selectStream}
+                resume={(name)=>{handleDraftChange("frontdesk:"+activeSpaceId,(old)=>[old,name+" 上次为什么改、现在卡哪、下一步呢？"].filter(Boolean).join("\n"));selectFrontDesk()}}/>
+            )}
             {section === "workspace" && (
               <FrontDeskWorkspace
                 matters={matters}
@@ -1556,6 +1567,7 @@ function stripTooltipMarkdown(text?: string): string {
                 refreshToken={refreshToken}
                 drafts={drafts}
                 onDraftChange={handleDraftChange}
+                onGoals={() => destination("goals")}
                 onSelectFrontDesk={selectFrontDesk}
                 onSelectStream={selectStream}
                 onSelectSpace={handleSelectSpace}

@@ -296,6 +296,28 @@ func TestFrontDeskExplicitMatterSkipsInlineLookup(t *testing.T) {
 			if err != nil || m.Title != "升级核验" || m.OriginThreadID != res.MainThreadID || !m.ReadOnlyLocked {
 				t.Fatalf("missing read-only named matter %v: %v", m, err)
 			}
+			tasks, err := st.Outbox().LeaseDueOutbox(ctx, time.Now().Add(time.Minute), time.Minute, 50)
+			if err != nil {
+				t.Fatal(err)
+			}
+			found := false
+			for _, task := range tasks {
+				if task.Topic != engine.OutboxTopicNodeStartRun {
+					continue
+				}
+				var payload engine.DispatchStartRunPayload
+				if err := json.Unmarshal(task.PayloadJSON, &payload); err != nil {
+					t.Fatal(err)
+				}
+				intent := m.ContextPack.Intent
+				if intent == "" || strings.Count(payload.Prompt, intent) != 1 || !payload.ReadOnly {
+					t.Fatal("missing or duplicate intent", len(intent), len(payload.Prompt))
+				}
+				found = true
+			}
+			if !found {
+				t.Fatal("missing start payload")
+			}
 			runs, err := st.Runs().ListRunsByThread(ctx, scope, res.MainThreadID)
 			if err != nil || len(runs) > 0 {
 				t.Fatalf("main occupied: %d %v", len(runs), err)

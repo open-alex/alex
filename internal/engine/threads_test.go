@@ -638,7 +638,7 @@ func TestStaleParkedSessionEvictsAndRetriesColdStartOnce(t *testing.T) {
 		t.Fatalf("expected 2 runs (failed resumed + cold-start retry), got %d err=%v", len(runs), err)
 	}
 	retryRun := runs[1]
-	if retryRun.TurnID != res2.Turn.ID || retryRun.ParkedSessionID != "" || retryRun.State != domain.RunStateQueued {
+	if !retryRun.ColdRetry || retryRun.ResumeRequested == nil || *retryRun.ResumeRequested || retryRun.UsageBaseID != "" || retryRun.TurnID != res2.Turn.ID || retryRun.ParkedSessionID != "" || retryRun.State != domain.RunStateQueued {
 		t.Fatalf("unexpected cold-start retry run: %+v", retryRun)
 	}
 	turnAfter, err := st.Threads().GetTurn(ctx, scope, res2.Turn.ID)

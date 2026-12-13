@@ -11,12 +11,13 @@ import (
 	"github.com/open-alex/alex/api/gen/nodepb"
 	"github.com/open-alex/alex/api/gen/openapi"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/engine"
 	"github.com/open-alex/alex/internal/obs"
 )
 
 func (s *Server) handleThreadCatalog(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
 	q := r.URL.Query()
-	filter := domain.ThreadFilter{Catalog: true, SpaceID: q.Get("space_id"), Topic: strings.TrimSpace(q.Get("topic")), Search: strings.TrimSpace(q.Get("q")), Cursor: q.Get("cursor"), Limit: 60}
+	filter := domain.ThreadFilter{Catalog: true, IncludeSystem: q.Get("include_system") == "true", ExcludeArchived: q.Get("exclude_archived") == "true", SpaceID: q.Get("space_id"), Topic: strings.TrimSpace(q.Get("topic")), Search: strings.TrimSpace(q.Get("q")), Cursor: q.Get("cursor"), Limit: 60}
 	if filter.SpaceID == "" || len(filter.Search) > 512 {
 		writeJSONError(w, 400, "请选择空间，并缩短搜索内容")
 		return
@@ -132,9 +133,21 @@ func (s *Server) handleTopicEntries(w http.ResponseWriter, r *http.Request, scop
 		writeJSONError(w, statusForDomainErr(err), "读取话题资料失败")
 		return
 	}
+	var plans map[string][]domain.TopicPlan
+	if r.URL.Query().Get("plans") == "true" {
+		plans, err = engine.TopicPlans(r.Context(), s.store, scope, t, entries)
+		if err != nil {
+			writeJSONError(w, statusForDomainErr(err), "无法核对计划来源")
+			return
+		}
+	}
 	result := make([]openapi.TopicEntryDTO, 0, len(entries))
 	for _, e := range entries {
-		result = append(result, openapi.TopicEntryDTO{Id: e.ID, ThreadId: e.ThreadID, Kind: e.Kind, Body: e.Body, MatterId: e.MatterID, CreatedAt: e.CreatedAt})
+		dto := openapi.TopicEntryDTO{Id: e.ID, ThreadId: e.ThreadID, Kind: e.Kind, Body: e.Body, MatterId: e.MatterID, CreatedAt: e.CreatedAt}
+		for _, p := range plans[e.ID] {
+			dto.Plans = append(dto.Plans, openapi.TopicPlan{Thread: p.Thread, Title: p.Title, Next: p.Next, Standard: p.Standard, Matter: p.Matter, Questions: p.Questions, QuestionBodies: p.QuestionBodies})
+		}
+		result = append(result, dto)
 	}
 	writeJSON(w, 200, result)
 }

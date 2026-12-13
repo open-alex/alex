@@ -67,3 +67,57 @@ func TestAggregateRunUsageAndSubscriptions(t *testing.T) {
 		t.Fatalf("unexpected breakdowns: h=%+v m=%+v n=%+v", byHarness, byModel, byNode)
 	}
 }
+
+func TestCacheWeightedCoverage(t *testing.T) {
+	t.Parallel()
+	now := time.Now().UTC()
+	rows := []domain.Run{
+		{UsageBasis: "prompt", TokensIn: 100, CacheReadTokens: new(int64(90)), CacheWriteTokens: new(int64(5)), CreatedAt: now},
+		{UsageBasis: "prompt", TokensIn: 900, CacheReadTokens: new(int64(0)), CreatedAt: now},
+		{TokensIn: 4000, CreatedAt: now},
+	}
+	totals, daily, h, m, n := aggregateRunUsage(rows, nil, now, 1)
+	if totals.TokensIn != 5000 || totals.CacheSampleInput != 1000 || totals.CacheReadTokens != 90 || totals.CacheReadSamples != 2 || totals.CacheWriteTokens != 5 || totals.CacheWriteSamples != 1 || daily[0].CacheReadTokens != 90 || h[0].CacheSampleInput != 1000 || m[0].CacheReadSamples != 2 || n[0].CacheWriteTokens != 5 {
+		t.Fatal(totals, daily, h, m, n)
+	}
+}
+
+func TestUsageAuditIgnoresMissingOwnerAndUnknownUsage(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	end := now.Add(2 * time.Second)
+	runs := []domain.Run{
+		{ID: "one", TokensIn: 100, TokensOut: 20, CacheReadTokens: new(int64(30)), UsageBasis: "prompt", State: domain.RunStateSucceeded, StartedAt: &now, FinishedAt: &end, CostUSD: 0.5, ResumeRequested: new(true)},
+		{ID: "two", TokensIn: 400, CostUSD: 2, State: domain.RunStateFailedQuota, ColdRetry: true},
+		{ID: "other", TokensIn: 10000, CostUSD: 10, State: domain.RunStateRunning},
+	}
+	var a []domain.RunAudit
+	for _, id := range []string{"one", "two"} {
+		a = append(a, domain.RunAudit{RunID: id, Project: "demo", ProjectID: "p", Subject: "test", SubjectID: "m", SubjectKind: "matter", Source: "web", Tools: 2})
+	}
+	visible, rows := usageAudit(runs, a)
+	if len(visible) != 2 {
+		t.Fatal(len(visible))
+	}
+	found := false
+	for _, r := range rows {
+		if r.Dimension == "total" {
+			found = true
+			if r.TokensIn != 500 || r.Tools != 4 || r.CacheSampleInput != 100 || r.EstimatedUsd != 0.5 || r.CostUsd != 2.5 || r.P85Ms != 2000 || r.QuotaFailures != 1 || r.UncertainRuns != 1 || r.ResumeRequests != 1 || r.ColdRetries != 1 {
+				t.Fatal(r)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("missing totals")
+	}
+}
+
+func TestRollingWindowDoesNotLoseYesterday(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 13, 2, 0, 0, 0, time.UTC)
+	totals, daily, _, _, _ := aggregateRunUsage([]domain.Run{{CreatedAt: now.Add(-4 * time.Hour), TokensIn: 27}, {CreatedAt: now, TokensIn: 3}}, nil, now, 1)
+	if len(daily) != 2 || daily[0].TokensIn != 27 || daily[1].TokensIn != 3 || totals.TokensIn != 30 {
+		t.Fatal(daily)
+	}
+}

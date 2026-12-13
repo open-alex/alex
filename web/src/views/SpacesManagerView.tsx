@@ -107,6 +107,7 @@ export default function SpacesManagerView({
   const [loadingRepos, setLoadingRepos] = useState(false);
   const [highlightedRepoId, setHighlightedRepoId] = useState<string | null>(null);
   const [highlightedProjectId, setHighlightedProjectId] = useState<string | null>(null);
+  const [indexingId, setIndexingId] = useState<string | null>(null);
   const [verifyingKey, setVerifyingKey] = useState<string | null>(null);
 
   // Modals & inspector drawer
@@ -545,6 +546,31 @@ export default function SpacesManagerView({
     onNotify(expMsg ? "info" : "success", expMsg ? `绑定成功；${expMsg}` : "主机绑定已校验并保存");
   };
 
+  const handleRetryIndex = async (repo: RepositoryDTO) => {
+    if (!current || indexingId || current.id !== repo.space_id) return;
+    setIndexingId(repo.id);
+    try {
+      const result = await api.retryRepositoryIndex(repo.id);
+      if (result.error || result.skipped || !result.fetched || !result.revision || !result.profile_path) {
+        onNotify("error", result.skipped && !result.error
+          ? "已有作业或等待确认，本次未重复执行"
+          : "未能核实远端版本，请检查仓库连接");
+        return;
+      }
+      const updated = await api.getRepository(repo.id);
+      setRepositories(list => list.map(r => r.id === repo.id ? updated : r));
+      if (updated.profile_revision !== result.revision || updated.last_profile_error) {
+        onNotify("error", "写入后的仓库版本仍需核对");
+        return;
+      }
+      onNotify("success", `${repo.name} 基础索引已更新 · ${result.revision.slice(0, 10)}`);
+    } catch {
+      onNotify("error", "基础索引未确认，请检查节点在线状态和远端连接");
+    } finally {
+      setIndexingId(null);
+    }
+  };
+
   const handleVerifyBinding = async (repo: RepositoryDTO, binding: RepoNodeBindingDTO) => {
     if (!current) return;
     const key = `${repo.id}:${binding.node_id}`;
@@ -951,6 +977,8 @@ export default function SpacesManagerView({
                   loading={loadingRepos}
                   highlightedRepoId={highlightedRepoId}
                   verifyingKey={verifyingKey}
+                  indexingId={indexingId}
+                  onRetryIndex={(repo) => void handleRetryIndex(repo)}
                   onRegisterRepo={() => openRegisterModal("")}
                   onOpenBind={(repo) => setBindNodeRepo(repo)}
                   onOpenDetail={(repo) => setDetailRepoId(repo.id)}

@@ -84,6 +84,7 @@ type frontDeskSendRequestDTO struct {
 	SpaceID           string                   `json:"space_id,omitempty"`
 	Prompt            string                   `json:"prompt"`
 	Attachments       []domain.InputAttachment `json:"attachments,omitempty"`
+	ViewedTurnID      string                   `json:"viewed_turn_id,omitempty"`
 	TargetThreadID    string                   `json:"target_thread_id,omitempty"`
 	HarnessInstanceID string                   `json:"harness_instance_id,omitempty"`
 	Model             string                   `json:"model,omitempty"`
@@ -309,8 +310,8 @@ func (s *Server) handleListFrontDeskStreams(w http.ResponseWriter, r *http.Reque
 			}
 		}
 		var latestRun *domain.Run
-		for i := len(runs) - 1; i >= 0; i-- {
-			rObj := runs[i]
+		for _, rObj := range slices.Backward(runs) {
+
 			if latestRun == nil {
 				cp := rObj
 				latestRun = &cp
@@ -448,6 +449,7 @@ func (s *Server) handleFrontDeskSend(w http.ResponseWriter, r *http.Request, sco
 		SpaceID:           req.SpaceID,
 		Prompt:            req.Prompt,
 		Attachments:       req.Attachments,
+		ViewedTurnID:      req.ViewedTurnID,
 		TargetThreadID:    req.TargetThreadID,
 		HarnessInstanceID: req.HarnessInstanceID,
 		Model:             req.Model,

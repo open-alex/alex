@@ -26,6 +26,7 @@ const (
 
 // DispatchStartRunPayload is the JSON body stored in OutboxTopicNodeStartRun.
 type DispatchStartRunPayload struct {
+	GoalGateID            string                     `json:"goal_gate_id,omitempty"`
 	TenantID              string                     `json:"tenant_id"`
 	UserID                string                     `json:"user_id"`
 	MatterID              string                     `json:"matter_id,omitempty"`
@@ -398,6 +399,15 @@ func (s *Service) CreateMatter(ctx context.Context, scope domain.AuthScope, in C
 	}
 	atten := s.resolveMatterAttenuation(ctx, scope, attenIn)
 	now := s.now()
+	thread, m := newMatterRecords(scope, in, atten, now)
+	err := s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error { return insertMatter(ctx, tx, scope, thread, m) })
+	if err != nil {
+		return domain.Matter{}, fmt.Errorf("engine.create_matter: %w", err)
+	}
+	return m, nil
+}
+
+func newMatterRecords(scope domain.AuthScope, in CreateMatterInput, atten matterAttenuation, now time.Time) (domain.Thread, domain.Matter) {
 	thread := domain.Thread{
 		ID:            domain.NewID(),
 		TenantID:      scope.TenantID,
@@ -420,7 +430,7 @@ func (s *Service) CreateMatter(ctx context.Context, scope domain.AuthScope, in C
 		TenantID:       scope.TenantID,
 		SpaceID:        in.SpaceID,
 		ProjectID:      strings.TrimSpace(in.ProjectID),
-		ParentMatterID: parentMatterID,
+		ParentMatterID: strings.TrimSpace(in.ParentMatterID),
 		RootMatterID:   atten.RootMatterID,
 		ThreadID:       thread.ID,
 		OriginThreadID: strings.TrimSpace(in.OriginThreadID),
@@ -444,31 +454,29 @@ func (s *Service) CreateMatter(ctx context.Context, scope domain.AuthScope, in C
 		CreatedAt:              now,
 		UpdatedAt:              now,
 	}
+	return thread, m
+}
+func insertMatter(ctx context.Context, tx domain.Repos, scope domain.AuthScope, thread domain.Thread, m domain.Matter) error {
 	corr := obs.GetCorrelation(ctx)
-	err := s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
-		if err := tx.Threads().CreateThread(ctx, scope, thread); err != nil {
-			return err
-		}
-		if err := tx.Matters().CreateMatter(ctx, scope, m); err != nil {
-			return err
-		}
-		return tx.Events().AppendEvent(ctx, scope, domain.Event{
-			SpaceID:    m.SpaceID,
-			Visibility: domain.VisibilitySpace,
-			Source:     "engine",
-			Identity:   domain.IdentityOwner,
-			Kind:       "matter.created",
-			ThreadID:   thread.ID,
-			MatterID:   m.ID,
-			TraceID:    corr.TraceID,
-			Summary:    "Created matter: " + m.Title,
-			OccurredAt: now,
-		})
-	})
-	if err != nil {
-		return domain.Matter{}, fmt.Errorf("engine.create_matter: %w", err)
+	now := m.CreatedAt
+	if err := tx.Threads().CreateThread(ctx, scope, thread); err != nil {
+		return err
 	}
-	return m, nil
+	if err := tx.Matters().CreateMatter(ctx, scope, m); err != nil {
+		return err
+	}
+	return tx.Events().AppendEvent(ctx, scope, domain.Event{
+		SpaceID:    m.SpaceID,
+		Visibility: domain.VisibilitySpace,
+		Source:     "engine",
+		Identity:   domain.IdentityOwner,
+		Kind:       "matter.created",
+		ThreadID:   thread.ID,
+		MatterID:   m.ID,
+		TraceID:    corr.TraceID,
+		Summary:    "Created matter: " + m.Title,
+		OccurredAt: now,
+	})
 }
 
 // DispatchRunInput describes a Step + Run to schedule and dispatch to a Node.
@@ -509,6 +517,9 @@ func (s *Service) DispatchRun(ctx context.Context, scope domain.AuthScope, matte
 	matter, err := s.store.Matters().GetMatter(ctx, scope, matterID)
 	if err != nil {
 		return domain.Run{}, ScheduleResult{}, fmt.Errorf("engine.dispatch_run.get_matter: %w", err)
+	}
+	if isTopicPlan(matter) {
+		return domain.Run{}, ScheduleResult{}, domain.ErrAwaitingApproval
 	}
 	if matter.State == domain.MatterStateDone || matter.State == domain.MatterStateCanceled {
 		return domain.Run{}, ScheduleResult{}, fmt.Errorf("matter %s is %s; reopen before dispatching a step: %w", matter.ID, matter.State, domain.ErrInvalidTransition)
@@ -1835,7 +1846,11 @@ func (s *Service) ResolveGate(ctx context.Context, scope domain.AuthScope, gateI
 			return err
 		}
 		resolved = g
-		if g.MatterID != "" {
+		if isGoalExecutionGate(g) {
+			if err := queueGoalResume(ctx, tx, scope, g, now, "decision"); err != nil {
+				return err
+			}
+		} else if g.MatterID != "" {
 			if m, mErr := tx.Matters().GetMatter(ctx, scope, g.MatterID); mErr == nil {
 				switch {
 				case chosenOption == "abort" && (m.State == domain.MatterStateWaitingHuman || m.State == domain.MatterStateActive || m.State == domain.MatterStateVerifying):

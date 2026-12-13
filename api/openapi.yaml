@@ -4,6 +4,29 @@ info:
   version: 0.1.0
   description: Single contract source for Alex Hub REST, Event Ingress, Node Pairing, and Diagnostics APIs.
 paths:
+  /api/v1/spaces/{space}/goals:
+    parameters:
+      - { name: space, in: path, required: true, schema: { type: string } }
+    get:
+      operationId: listGoals
+      parameters:
+        - { name: goal, in: query, schema: { type: string } }
+        - { name: before, in: query, schema: { type: integer } }
+      responses:
+        "200":
+          description: Current goals or a page of immutable goal history
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/GoalRevision" } }
+    post:
+      operationId: changeGoals
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GoalBatch" }
+      responses:
+        "204": { description: Applied atomically or already processed }
   /healthz:
     get:
       operationId: getHealthz
@@ -194,8 +217,7 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                additionalProperties: true
+                $ref: "#/components/schemas/HubRuntimeDTO"
   /api/v1/nodes:
     get:
       operationId: listNodes
@@ -1156,6 +1178,7 @@ paths:
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
         - { name: cursor, in: query, schema: { type: string } }
+        - { name: plans, in: query, schema: { type: boolean } }
       responses:
         "200":
           description: Explicitly shared entries for the owning topic
@@ -1180,6 +1203,8 @@ paths:
     get:
       operationId: searchThreadCatalog
       parameters:
+        - { name: include_system, in: query, schema: { type: boolean, default: false } }
+        - { name: exclude_archived, in: query, schema: { type: boolean, default: false } }
         - { name: space_id, in: query, required: true, schema: { type: string } }
         - { name: q, in: query, schema: { type: string } }
         - { name: cursor, in: query, schema: { type: string } }
@@ -2722,6 +2747,133 @@ paths:
 
 components:
   schemas:
+    GoalBatch:
+      type: object
+      required: [key, changes]
+      properties:
+        key: { type: string }
+        changes: { type: array, minItems: 1, maxItems: 100, items: { $ref: "#/components/schemas/GoalChange" } }
+    GoalMetric:
+      type: object
+      required: [name, unit, direction, baseline, current, target]
+      properties:
+        name: { type: string }
+        unit: { type: string }
+        direction: { type: string }
+        baseline: { type: number, format: double }
+        current: { type: number, format: double }
+        target: { type: number, format: double }
+    TopicPlan:
+      type: object
+      required: [thread, title, next, standard, matter, questions]
+      properties:
+        question_bodies: { type: object, additionalProperties: { type: string }, x-go-type-skip-optional-pointer: true }
+        thread: { type: string }
+        title: { type: string }
+        next: { type: string }
+        standard: { type: string }
+        matter: { type: string }
+        questions: { type: array, items: { type: string } }
+    GoalEntryReview:
+      type: object
+      required: [entry, role, reason]
+      properties:
+        plans: { type: array, items: { $ref: "#/components/schemas/TopicPlan" }, x-go-type-skip-optional-pointer: true }
+        entry: { type: string }
+        role: { type: string }
+        reason: { type: string }
+    GoalChange:
+      type: object
+      required: [action]
+      properties:
+        cursor: { type: string, x-go-type-skip-optional-pointer: true }
+        reviews: { type: array, items: { $ref: "#/components/schemas/GoalEntryReview" }, x-go-type-skip-optional-pointer: true }
+        action: { type: string, x-go-type-skip-optional-pointer: true }
+        id: { type: string, x-go-type-skip-optional-pointer: true }
+        version: { type: integer, x-go-type-skip-optional-pointer: true }
+        name: { type: string, x-go-type-skip-optional-pointer: true }
+        vision: { type: string, x-go-type-skip-optional-pointer: true }
+        parent: { type: string, x-go-type-skip-optional-pointer: true }
+        cycle: { type: string, x-go-type-skip-optional-pointer: true }
+        due: { type: string, x-go-type-skip-optional-pointer: true }
+        standard: { type: string, x-go-type-skip-optional-pointer: true }
+        next: { type: string, x-go-type-skip-optional-pointer: true }
+        blocker: { type: string, x-go-type-skip-optional-pointer: true }
+        note: { type: string, x-go-type-skip-optional-pointer: true }
+        reason: { type: string, x-go-type-skip-optional-pointer: true }
+        evidence: { type: string, x-go-type-skip-optional-pointer: true }
+        expires: { type: string, x-go-type-skip-optional-pointer: true }
+        thread: { type: string, x-go-type-skip-optional-pointer: true }
+        matter: { type: string, x-go-type-skip-optional-pointer: true }
+        turn: { type: string, x-go-type-skip-optional-pointer: true }
+        entry: { type: string, x-go-type-skip-optional-pointer: true }
+        owner: { type: string, x-go-type-skip-optional-pointer: true }
+        kind: { type: string, x-go-type-skip-optional-pointer: true }
+        metrics: { type: array, items: { $ref: "#/components/schemas/GoalMetric" }, x-go-type-skip-optional-pointer: true }
+    GoalWork:
+      type: object
+      description: Read-only current links. No prompts, log payloads, approval content or cost totals.
+      required: [origin_thread, origin_entry, matter_thread, matter_state, gate_state, pending_gates]
+      properties:
+        origin_thread: { type: string }
+        origin_entry: { type: string }
+        matter_thread: { type: string }
+        matter_state: { type: string }
+        gate_state: { type: string }
+        pending_gates: { type: integer }
+        gate_at: { type: string, format: date-time }
+        run_created_at: { type: string, format: date-time }
+        execution: { $ref: "#/components/schemas/ExecutionHint" }
+    GoalRevision:
+      type: object
+      required: [id, version, name, vision, parent, cycle, due, standard, next, blocker, note, reason, evidence, expires, thread, matter, turn, entry, owner, kind, metrics, phase, status, decision, previous, rationale, action, recorded, source, pending, decisionSource, proofSource]
+      properties:
+        work: { $ref: "#/components/schemas/GoalWork" }
+        share_role: { type: string, x-go-type-skip-optional-pointer: true }
+        follow_step: { type: string, x-go-type-skip-optional-pointer: true }
+        id: { type: string }
+        version: { type: integer }
+        name: { type: string }
+        vision: { type: string }
+        parent: { type: string }
+        cycle: { type: string }
+        due: { type: string }
+        standard: { type: string }
+        next: { type: string }
+        blocker: { type: string }
+        note: { type: string }
+        reason: { type: string }
+        evidence: { type: string }
+        expires: { type: string }
+        thread: { type: string }
+        matter: { type: string }
+        turn: { type: string }
+        entry: { type: string }
+        owner: { type: string }
+        kind: { type: string }
+        metrics: { type: array, items: { $ref: "#/components/schemas/GoalMetric" } }
+        phase: { type: integer }
+        status: { type: string }
+        decision: { type: string }
+        previous: { type: string }
+        rationale: { type: string }
+        action: { type: string }
+        recorded: { type: string }
+        source: { type: string }
+        pending: { type: string }
+        decisionSource: { type: string }
+        proofSource: { type: string }
+    HubRuntimeDTO:
+      type: object
+      additionalProperties: true
+      required: [hub_id, version, full_revision, process_id, binary_sha256]
+      properties:
+        hub_id: { type: string }
+        version: { type: string }
+        full_revision: { type: string }
+        process_id: { type: string }
+        binary_sha256: { type: string }
+        image_bound: { type: boolean }
     HealthResponse:
       type: object
       required: [status, hub_id]
@@ -3086,6 +3238,10 @@ components:
         arch: { type: string }
         node_version: { type: string }
         node_commit: { type: string }
+        process_id: { type: string }
+        binary_sha256: { type: string }
+        image_bound: { type: boolean }
+        full_revision: { type: string }
         capabilities:
           type: array
           items: { type: string }
@@ -3429,10 +3585,25 @@ components:
         added: { type: integer }
         removed: { type: integer }
         binary: { type: boolean }
+    ExecutionHint:
+      type: object
+      description: Scoped execution state and event category. No event body, command or prompt.
+      required: [thread_id, run_id, state, step_id, matter_state, successor, activity]
+      properties:
+        thread_id: { type: string }
+        run_id: { type: string }
+        state: { type: string }
+        step_id: { type: string }
+        matter_state: { type: string }
+        successor: { type: boolean }
+        activity: { type: string }
+        activity_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time }
     RunDTO:
       type: object
       required: [id, matter_id, step_id, node_id, harness_instance_id, state, last_acked_seq]
       properties:
+        execution: { $ref: "#/components/schemas/ExecutionHint" }
         id: { type: string }
         matter_id: { type: string }
         step_id: { type: string }
@@ -3458,6 +3629,16 @@ components:
         summary: { type: string }
         error_code: { type: string }
         error_message: { type: string }
+        cache_read_tokens: { type: integer, format: int64, description: "Included in tokens_in. Missing when unknown." }
+        cache_write_tokens: { type: integer, format: int64, description: "Included in tokens_in. Missing when unknown." }
+        usage_basis: { type: string }
+        cold_retry: { type: boolean }
+        reported_input: { type: integer, format: int64 }
+        reported_output: { type: integer, format: int64 }
+        reported_read: { type: integer, format: int64 }
+        reported_write: { type: integer, format: int64 }
+        reported_cost: { type: number, format: double }
+        resume_requested: { type: boolean, description: "Requested native session resume, not proof of a cache hit." }
         tokens_in: { type: integer, format: int64 }
         tokens_out: { type: integer, format: int64 }
         cost_usd: { type: number, format: double }
@@ -3653,7 +3834,7 @@ components:
             $ref: "#/components/schemas/QuotaGroupDTO"
     UsageTotalsDTO:
       type: object
-      required: [total_runs, succeeded_runs, failed_runs, quota_failed_runs, total_cost_usd, avg_cost_usd, tokens_in, tokens_out, total_tokens]
+      required: [uncertain_runs, cache_read_tokens, cache_write_tokens, cache_sample_input, cache_read_samples, cache_write_samples, total_runs, succeeded_runs, failed_runs, quota_failed_runs, total_cost_usd, avg_cost_usd, tokens_in, tokens_out, total_tokens]
       properties:
         total_runs: { type: integer }
         succeeded_runs: { type: integer }
@@ -3661,34 +3842,88 @@ components:
         quota_failed_runs: { type: integer }
         total_cost_usd: { type: number, format: double }
         avg_cost_usd: { type: number, format: double }
+        cache_read_tokens: { type: integer, format: int64 }
+        cache_write_tokens: { type: integer, format: int64 }
+        cache_sample_input: { type: integer, format: int64, description: "Sum of inputs with reported valid cache reads." }
+        uncertain_runs: { type: integer }
+        cache_read_samples: { type: integer }
+        cache_write_samples: { type: integer }
         tokens_in: { type: integer, format: int64 }
         tokens_out: { type: integer, format: int64 }
         total_tokens: { type: integer, format: int64 }
     UsageDailyPointDTO:
       type: object
-      required: [date, runs, tokens_in, tokens_out, total_tokens, cost_usd]
+      required: [uncertain_runs, cache_read_tokens, cache_write_tokens, cache_sample_input, cache_read_samples, cache_write_samples, date, runs, tokens_in, tokens_out, total_tokens, cost_usd]
       properties:
         date: { type: string }
         runs: { type: integer }
+        cache_read_tokens: { type: integer, format: int64 }
+        cache_write_tokens: { type: integer, format: int64 }
+        cache_sample_input: { type: integer, format: int64, description: "Sum of inputs with reported valid cache reads." }
+        uncertain_runs: { type: integer }
+        cache_read_samples: { type: integer }
+        cache_write_samples: { type: integer }
         tokens_in: { type: integer, format: int64 }
         tokens_out: { type: integer, format: int64 }
         total_tokens: { type: integer, format: int64 }
         cost_usd: { type: number, format: double }
     UsageBreakdownItemDTO:
       type: object
-      required: [key, label, runs, tokens_in, tokens_out, total_tokens, cost_usd]
+      required: [uncertain_runs, cache_read_tokens, cache_write_tokens, cache_sample_input, cache_read_samples, cache_write_samples, key, label, runs, tokens_in, tokens_out, total_tokens, cost_usd]
       properties:
         key: { type: string }
         label: { type: string }
         runs: { type: integer }
+        cache_read_tokens: { type: integer, format: int64 }
+        cache_write_tokens: { type: integer, format: int64 }
+        cache_sample_input: { type: integer, format: int64, description: "Sum of inputs with reported valid cache reads." }
+        uncertain_runs: { type: integer }
+        cache_read_samples: { type: integer }
+        cache_write_samples: { type: integer }
         tokens_in: { type: integer, format: int64 }
         tokens_out: { type: integer, format: int64 }
         total_tokens: { type: integer, format: int64 }
         cost_usd: { type: number, format: double }
+    UsageAuditRow:
+      type: object
+      required: [id, label, dimension, runs, succeeded, failed, canceled, pending, unknown, tokens_in, tokens_out, cache_read_tokens, cache_write_tokens, cache_sample_input, cache_read_samples, cache_write_samples, uncertain_runs, tools, cost_usd, estimated_usd, run_ms, measured_runs, p50_ms, p85_ms, cold, resume_requests, cold_retries, quota_failures]
+      properties:
+        id: { type: string }
+        label: { type: string }
+        dimension: { type: string }
+        runs: { type: integer }
+        succeeded: { type: integer }
+        failed: { type: integer }
+        canceled: { type: integer }
+        pending: { type: integer }
+        unknown: { type: integer }
+        tokens_in: { type: integer, format: int64 }
+        tokens_out: { type: integer, format: int64 }
+        cache_read_tokens: { type: integer, format: int64 }
+        cache_write_tokens: { type: integer, format: int64 }
+        cache_sample_input: { type: integer, format: int64 }
+        cache_read_samples: { type: integer }
+        cache_write_samples: { type: integer }
+        uncertain_runs: { type: integer }
+        tools: { type: integer }
+        cost_usd: { type: number, format: double }
+        estimated_usd: { type: number, format: double }
+        run_ms: { type: integer, format: int64 }
+        measured_runs: { type: integer }
+        p50_ms: { type: integer, format: int64 }
+        p85_ms: { type: integer, format: int64 }
+        cold: { type: integer }
+        resume_requests: { type: integer }
+        cold_retries: { type: integer }
+        quota_failures: { type: integer }
     UsageSummaryResponse:
       type: object
-      required: [range, generated_at, subscriptions, totals, daily, by_harness, by_model, by_node]
+      required: [range, generated_at, subscriptions, totals, daily, by_harness, by_model, by_node, audit]
       properties:
+        audit:
+          type: array
+          items:
+            $ref: "#/components/schemas/UsageAuditRow"
         range: { type: string }
         generated_at: { type: string, format: date-time }
         subscriptions:
@@ -3763,6 +3998,7 @@ components:
       type: object
       required: [id, thread_id, kind, body, matter_id, created_at]
       properties:
+        plans: { type: array, items: { $ref: "#/components/schemas/TopicPlan" }, x-go-type-skip-optional-pointer: true }
         id: { type: string }
         thread_id: { type: string }
         kind: { type: string }
@@ -3832,6 +4068,7 @@ components:
       type: object
       required: [id, thread_id, seq, source_channel, origin, user_text, assistant_text, status, created_at, updated_at]
       properties:
+        execution: { $ref: "#/components/schemas/ExecutionHint" }
         id: { type: string }
         thread_id: { type: string }
         seq: { type: integer, format: int64 }
@@ -4286,6 +4523,9 @@ components:
       properties:
         space_id: { type: string }
         prompt: { type: string }
+        viewed_turn_id:
+          type: string
+          description: Last turn viewed in this browser tab. Read-only context for a progress question, never a routing or authorization instruction.
         target_thread_id: { type: string }
         harness_instance_id: { type: string }
         model: { type: string }

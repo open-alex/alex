@@ -22,6 +22,7 @@ import (
 	"github.com/open-alex/alex/api/gen/nodepb"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/driver"
+	"github.com/open-alex/alex/internal/hostinfo"
 	"github.com/open-alex/alex/internal/obs"
 )
 
@@ -171,6 +172,7 @@ var errNodeCredentialRevoked = errors.New("node credential rejected by hub")
 // Run maintains a persistent outbound WebSocket connection to the Hub until ctx is canceled.
 // Active harness executions survive Hub disconnects and reconcile automatically on reconnect.
 func (a *Agent) Run(ctx context.Context) error {
+	hostinfo.Process()
 	defer a.runWG.Wait()
 	a.sweepStaleRunDirs(ctx)
 	if finalized, err := a.journal.FinalizeOrphanRuns(ctx, a.snapshotActiveRuns(), "Node restarted before run completed"); err != nil {
@@ -181,11 +183,9 @@ func (a *Agent) Run(ctx context.Context) error {
 
 	var quotaWG sync.WaitGroup
 	if len(a.cfg.HarnessProfiles) > 0 {
-		quotaWG.Add(1)
-		go func() {
-			defer quotaWG.Done()
+		quotaWG.Go(func() {
 			a.runQuotaRefreshLoop(ctx)
-		}()
+		})
 	}
 	defer quotaWG.Wait()
 
@@ -289,10 +289,12 @@ func (a *Agent) connectAndServe(ctx context.Context) (bool, error) {
 				CpuCores:           int32(spec.CPUCores),
 				NodeVersion:        spec.Version,
 				NodeCommit:         spec.Commit,
-				Capabilities:       []string{domain.NodeCapWorkspaceReview, domain.NodeCapFSBrowse, domain.NodeCapRepoVerify, domain.NodeCapDirMount, domain.NodeCapInputAttachments, domain.NodeCapRepoProfile, domain.NodeCapUsageProbe},
-				HarnessQuotaPools:  a.cfg.HarnessQuotaPools,
-				CachedRepoKeys:     a.cachedRepoKeys(),
-				HarnessQuotas:      a.protoQuotaSnapshots(),
+				ImageBound:         hostinfo.Process().Digest != "",
+				ProcessId:          hostinfo.Process().ID, BinarySha256: hostinfo.Process().Digest, FullRevision: hostinfo.Process().Revision,
+				Capabilities:      []string{domain.NodeCapWorkspaceReview, domain.NodeCapFSBrowse, domain.NodeCapRepoVerify, domain.NodeCapDirMount, domain.NodeCapInputAttachments, domain.NodeCapRepoProfile, domain.NodeCapUsageProbe},
+				HarnessQuotaPools: a.cfg.HarnessQuotaPools,
+				CachedRepoKeys:    a.cachedRepoKeys(),
+				HarnessQuotas:     a.protoQuotaSnapshots(),
 			},
 		},
 	}
@@ -819,6 +821,9 @@ func (a *Agent) handleStartRun(ctx, nodeCtx context.Context, traceparent string,
 				TerminalState:    string(ev.TerminalState),
 				ErrorCode:        ev.ErrorCode,
 				ErrorMessage:     ev.ErrorMessage,
+				UsageProtocol:    ev.UsageProtocol,
+				CacheReadTokens:  ev.CacheReadTokens,
+				CacheWriteTokens: ev.CacheWriteTokens,
 				TokensIn:         ev.TokensIn,
 				TokensOut:        ev.TokensOut,
 				CostUsd:          ev.CostUSD,

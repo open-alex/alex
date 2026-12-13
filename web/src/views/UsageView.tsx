@@ -1,3 +1,5 @@
+import { UsageAudit } from "./UsageAudit";
+import { cacheSummary } from "../lib/cacheUsage";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Activity,
@@ -230,7 +232,7 @@ function BreakdownList({
         const pct = maxVal > 0 ? Math.max(4, Math.round((val / maxVal) * 100)) : 0;
         return (
           <div key={it.key} className="grid grid-cols-[minmax(0,150px)_minmax(0,1fr)_auto] items-center gap-3 text-[12px]">
-            <span className="truncate font-mono text-ink-2" title={it.label}>
+            <span className="truncate font-mono text-ink-2" title={it.label+" · "+cacheSummary(it,it.runs)}>
               {it.label}
             </span>
             <div className="h-1.5 w-full overflow-hidden rounded-full bg-inset">
@@ -306,8 +308,8 @@ export default function UsageView({
 
   const successRate = useMemo(() => {
     const t = data?.totals;
-    if (!t || t.total_runs === 0) return "—";
-    return `${((t.succeeded_runs / t.total_runs) * 100).toFixed(1)}%`;
+    if (!t || t.succeeded_runs + t.failed_runs === 0) return "—";
+    return `${((t.succeeded_runs / (t.succeeded_runs+t.failed_runs)) * 100).toFixed(1)}%`;
   }, [data]);
 
   return (
@@ -361,6 +363,7 @@ export default function UsageView({
           <div className="py-12 text-center text-[13px] text-ink-3">暂无用量数据</div>
         ) : (
           <div className="ade-view-enter mx-auto w-full max-w-6xl space-y-5">
+            <UsageAudit rows={data.audit ?? []} />
             {/* Section 1: Subscription Quota & HarnessHealth */}
             <section className="space-y-2.5">
               <div className="flex items-center justify-between gap-2">
@@ -386,9 +389,10 @@ export default function UsageView({
             </section>
 
             {/* Section 2: 4 KPI Cards */}
+            <p className="text-[12px] text-ink-3">每次运行按驱动上报统计，含工具交互。命中率按有读取数据的输入加权，未命中含写入，写入不重复相加。原生续接不代表命中。{data.totals.total_runs >= 5000 && "仅展示最近 5,000 次运行。"}</p>
             <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
               <div className="ade-card p-4">
-                <div className="text-[12px] text-ink-3">总费用</div>
+                <div className="text-[12px] text-ink-3">上报费用（非账单）</div>
                 <div className="mt-1.5 font-mono text-[22px] font-bold text-ink tabular-nums">
                   {formatUSD(data.totals.total_cost_usd)}
                 </div>
@@ -401,7 +405,7 @@ export default function UsageView({
                 <div className="mt-1.5 font-mono text-[22px] font-bold text-ink tabular-nums">
                   {formatCompactTokens(data.totals.tokens_in)}
                 </div>
-                <div className="mt-1 text-[11.5px] text-ink-3">含上下文包与工具结果</div>
+                <div className="mt-1 text-[11.5px] text-ink-3">{cacheSummary(data.totals, data.totals.total_runs)}</div>
               </div>
               <div className="ade-card p-4">
                 <div className="text-[12px] text-ink-3">输出 Token</div>
@@ -411,12 +415,12 @@ export default function UsageView({
                 <div className="mt-1 text-[11.5px] text-ink-3">生成回复、代码与知识卡片</div>
               </div>
               <div className="ade-card p-4">
-                <div className="text-[12px] text-ink-3">执行成功率</div>
+                <div className="text-[12px] text-ink-3">已判定运行成功率</div>
                 <div className="mt-1.5 flex items-baseline gap-2 font-mono text-[22px] font-bold text-ink tabular-nums">
                   <span>{successRate}</span>
                   {data.totals.quota_failed_runs > 0 && (
                     <span className="text-[12px] font-medium text-orange">
-                      {data.totals.quota_failed_runs} 次额度降级
+                      {data.totals.quota_failed_runs} 次额度不足
                     </span>
                   )}
                 </div>

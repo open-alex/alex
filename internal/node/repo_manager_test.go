@@ -146,12 +146,10 @@ func TestRepoManagerVerifyMirrorWorkspaceAndCleanup(t *testing.T) {
 	var wg sync.WaitGroup
 	errs := make(chan error, 4)
 	for range 4 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			_, err := rm.EnsureBareMirror(ctx, "default", "core", "api", "file://"+bare2)
 			errs <- err
-		}()
+		})
 	}
 	wg.Wait()
 	close(errs)

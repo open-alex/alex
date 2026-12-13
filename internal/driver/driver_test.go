@@ -3,6 +3,7 @@ package driver_test
 import (
 	"bufio"
 	"encoding/json/v2"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -174,5 +175,34 @@ func TestCodexCachedInputTokenDiscount(t *testing.T) {
 	// Uncached: 54,941 * $2.50/M = $0.137; Cached: 1,106,688 * $0.25/M = $0.277; Output: 7,249 * $10/M = $0.072 -> ~$0.486 (NOT $2.98!).
 	if got[0].CostUSD < 0.40 || got[0].CostUSD > 0.60 {
 		t.Fatalf("expected cache-discounted codex cost around $0.49, got $%.4f", got[0].CostUSD)
+	}
+}
+
+func TestCacheWirePresenceAndScope(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, wire         string
+		parse              func(io.Reader, func(driver.Event))
+		input, read, write int64
+	}{
+		{"codex", `{"type":"turn.completed","usage":{"input_tokens":100,"cached_input_tokens":60,"cache_write_input_tokens":5}}`, driver.ParseCodexStream, 100, 60, 5},
+		{"explicit zero", `{"type":"turn.completed","usage":{"input_tokens":50,"cached_input_tokens":0}}`, driver.ParseCodexStream, 50, 0, -1},
+		{"missing", `{"type":"turn.completed","usage":{"input_tokens":60}}`, driver.ParseCodexStream, 60, -1, -1},
+		{"invalid", `{"type":"turn.completed","usage":{"input_tokens":11,"cached_input_tokens":12}}`, driver.ParseCodexStream, 11, -1, -1},
+		{"claude", `{"type":"result","usage":{"input_tokens":35,"cache_read_input_tokens":60,"cache_creation_input_tokens":5}}`, driver.ParseClaudeStream, 100, 60, 5},
+		{"agy", `{"event":"result","result":{"status":"SUCCESS","usage":{"input_tokens":100,"cache_read_tokens":60}}}`, driver.ParseAGYStream, 100, 60, -1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var got []driver.Event
+			tc.parse(strings.NewReader(tc.wire+"\n"), func(ev driver.Event) {
+				if ev.Terminal {
+					got = append(got, ev)
+				}
+			})
+			check := func(v *int64, want int64) bool { return v == nil && want < 0 || v != nil && *v == want }
+			if len(got) != 1 || got[0].TokensIn != tc.input || !check(got[0].CacheReadTokens, tc.read) || !check(got[0].CacheWriteTokens, tc.write) {
+				t.Fatalf("unexpected usage %+v", got)
+			}
+		})
 	}
 }

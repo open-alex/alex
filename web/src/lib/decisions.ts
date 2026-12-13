@@ -62,6 +62,10 @@ export function decisionSummary(gate: GateDTO) {
   return gate.summary;
 }
 export function consequence(gate: GateDTO, opt: GateOptionDTO) {
+  if (gate.kind === "human_question" && opt.id === "execute_after_success_once")
+    return "前序运行及步骤成功后，仅执行这一步一次。若已成功则立即复核派发。目标变更、暂停或授权过期时停止。";
+  if (gate.kind === "human_question" && opt.id === "execute_now_once")
+    return "批准后立即执行这一步，仅执行一次。计划或权限变化时停止，结果回到总台，不自动进入下一阶段。";
   if (opt.id === "abort" && opt.label === "Cancel Matter")
     return gate.matter_id ? "将取消整个事项，并请求停止关联运行。" : "将请求停止本次运行。";
   if (opt.id === "continue" && opt.label === "Keep Waiting") return "保留本次运行。若接下来仍无新进展，系统会在下一个检测周期再次提醒。";
@@ -80,10 +84,11 @@ export function consequence(gate: GateDTO, opt: GateOptionDTO) {
 export function streamStatus(s: FrontDeskStreamItemDTO) {
   if (s.group === "archived" || s.state === "archived")
     return s.matter_state === "done" ? "已完成" : s.matter_state === "canceled" ? "已取消" : "已归档";
+  if (s.active_run_state === "outcome_unknown") return "待核对";
+  if (s.active_run_state === "running" && s.open_gate_count) return "运行中 · 另有待决定";
   if (s.open_gate_count || s.active_run_state === "awaiting_approval" || s.matter_state === "waiting_human")
     return "待决定";
   if (s.dispatch_missing) return "未启动";
-  if (s.active_run_state === "outcome_unknown") return "待核对";
   if (s.active_run_state === "queued") return "排队中";
   if (s.active_run_state === "cancelling") return "停止中";
   if (s.active_run_stall_at && Date.parse(s.active_run_stall_at) <= Date.now()) return "无新进展";

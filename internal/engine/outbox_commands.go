@@ -171,6 +171,11 @@ func (s *Service) HandleRunTerminalOutbox(ctx context.Context, task domain.Outbo
 	if domain.IsActiveRunState(run.State) {
 		return nil
 	}
+	if run.StepID != "" && run.MatterID != "" {
+		if handled, err := s.finishGoalStep(ctx, scope, run); err != nil || handled {
+			return err
+		}
+	}
 	s.OnRunTerminal(ctx, scope, run, payload.ChangedFiles)
 	return nil
 }

@@ -98,8 +98,8 @@ func (l *pathRWLock) AcquireMany(ctx context.Context, rawPaths []string, write b
 	slices.Sort(uniq)
 	releases := make([]func(), 0, len(uniq))
 	releaseAll := func() {
-		for i := len(releases) - 1; i >= 0; i-- {
-			releases[i]()
+		for _, release := range slices.Backward(releases) {
+			release()
 		}
 	}
 	for _, p := range uniq {

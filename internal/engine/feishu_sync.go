@@ -33,11 +33,11 @@ type FeishuSelfCredentials struct {
 	RedirectURI  string    `json:"redirect_uri"`
 	AccessToken  string    `json:"access_token,omitempty"`
 	RefreshToken string    `json:"refresh_token,omitempty"`
-	ExpiresAt    time.Time `json:"expires_at,omitempty"`
+	ExpiresAt    time.Time `json:"expires_at"`
 	UserName     string    `json:"user_name,omitempty"`
 	UserEmail    string    `json:"user_email,omitempty"`
 	UserOpenID   string    `json:"user_open_id,omitempty"`
-	LastSyncAt   time.Time `json:"last_sync_at,omitempty"`
+	LastSyncAt   time.Time `json:"last_sync_at"`
 	SyncedFiles  []string  `json:"synced_files,omitempty"`
 	LastSyncNote string    `json:"last_sync_note,omitempty"`
 }

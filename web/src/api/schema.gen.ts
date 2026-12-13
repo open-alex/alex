@@ -4,6 +4,24 @@
  */
 
 export interface paths {
+    "/api/v1/spaces/{space}/goals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                space: string;
+            };
+            cookie?: never;
+        };
+        get: operations["listGoals"];
+        put?: never;
+        post: operations["changeGoals"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/healthz": {
         parameters: {
             query?: never;
@@ -2072,6 +2090,125 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        GoalBatch: {
+            key: string;
+            changes: components["schemas"]["GoalChange"][];
+        };
+        GoalMetric: {
+            name: string;
+            unit: string;
+            direction: string;
+            /** Format: double */
+            baseline: number;
+            /** Format: double */
+            current: number;
+            /** Format: double */
+            target: number;
+        };
+        TopicPlan: {
+            question_bodies?: {
+                [key: string]: string;
+            };
+            thread: string;
+            title: string;
+            next: string;
+            standard: string;
+            matter: string;
+            questions: string[];
+        };
+        GoalEntryReview: {
+            plans?: components["schemas"]["TopicPlan"][];
+            entry: string;
+            role: string;
+            reason: string;
+        };
+        GoalChange: {
+            cursor?: string;
+            reviews?: components["schemas"]["GoalEntryReview"][];
+            action: string;
+            id?: string;
+            version?: number;
+            name?: string;
+            vision?: string;
+            parent?: string;
+            cycle?: string;
+            due?: string;
+            standard?: string;
+            next?: string;
+            blocker?: string;
+            note?: string;
+            reason?: string;
+            evidence?: string;
+            expires?: string;
+            thread?: string;
+            matter?: string;
+            turn?: string;
+            entry?: string;
+            owner?: string;
+            kind?: string;
+            metrics?: components["schemas"]["GoalMetric"][];
+        };
+        /** @description Read-only current links. No prompts, log payloads, approval content or cost totals. */
+        GoalWork: {
+            origin_thread: string;
+            origin_entry: string;
+            matter_thread: string;
+            matter_state: string;
+            gate_state: string;
+            pending_gates: number;
+            /** Format: date-time */
+            gate_at?: string;
+            /** Format: date-time */
+            run_created_at?: string;
+            execution?: components["schemas"]["ExecutionHint"];
+        };
+        GoalRevision: {
+            work?: components["schemas"]["GoalWork"];
+            share_role?: string;
+            follow_step?: string;
+            id: string;
+            version: number;
+            name: string;
+            vision: string;
+            parent: string;
+            cycle: string;
+            due: string;
+            standard: string;
+            next: string;
+            blocker: string;
+            note: string;
+            reason: string;
+            evidence: string;
+            expires: string;
+            thread: string;
+            matter: string;
+            turn: string;
+            entry: string;
+            owner: string;
+            kind: string;
+            metrics: components["schemas"]["GoalMetric"][];
+            phase: number;
+            status: string;
+            decision: string;
+            previous: string;
+            rationale: string;
+            action: string;
+            recorded: string;
+            source: string;
+            pending: string;
+            decisionSource: string;
+            proofSource: string;
+        };
+        HubRuntimeDTO: {
+            hub_id: string;
+            version: string;
+            full_revision: string;
+            process_id: string;
+            binary_sha256: string;
+            image_bound?: boolean;
+        } & {
+            [key: string]: unknown;
+        };
         HealthResponse: {
             status: string;
             hub_id: string;
@@ -2363,6 +2500,10 @@ export interface components {
             arch?: string;
             node_version?: string;
             node_commit?: string;
+            process_id?: string;
+            binary_sha256?: string;
+            image_bound?: boolean;
+            full_revision?: string;
             capabilities?: string[];
             cached_repo_keys?: string[];
             vitals_series?: components["schemas"]["NodeVitalPointDTO"][];
@@ -2590,7 +2731,22 @@ export interface components {
             removed: number;
             binary: boolean;
         };
+        /** @description Scoped execution state and event category. No event body, command or prompt. */
+        ExecutionHint: {
+            thread_id: string;
+            run_id: string;
+            state: string;
+            step_id: string;
+            matter_state: string;
+            successor: boolean;
+            activity: string;
+            /** Format: date-time */
+            activity_at?: string;
+            /** Format: date-time */
+            finished_at?: string;
+        };
         RunDTO: {
+            execution?: components["schemas"]["ExecutionHint"];
             id: string;
             matter_id: string;
             step_id: string;
@@ -2621,6 +2777,30 @@ export interface components {
             summary?: string;
             error_code?: string;
             error_message?: string;
+            /**
+             * Format: int64
+             * @description Included in tokens_in. Missing when unknown.
+             */
+            cache_read_tokens?: number;
+            /**
+             * Format: int64
+             * @description Included in tokens_in. Missing when unknown.
+             */
+            cache_write_tokens?: number;
+            usage_basis?: string;
+            cold_retry?: boolean;
+            /** Format: int64 */
+            reported_input?: number;
+            /** Format: int64 */
+            reported_output?: number;
+            /** Format: int64 */
+            reported_read?: number;
+            /** Format: int64 */
+            reported_write?: number;
+            /** Format: double */
+            reported_cost?: number;
+            /** @description Requested native session resume, not proof of a cache hit. */
+            resume_requested?: boolean;
             /** Format: int64 */
             tokens_in?: number;
             /** Format: int64 */
@@ -2791,6 +2971,18 @@ export interface components {
             /** Format: double */
             avg_cost_usd: number;
             /** Format: int64 */
+            cache_read_tokens: number;
+            /** Format: int64 */
+            cache_write_tokens: number;
+            /**
+             * Format: int64
+             * @description Sum of inputs with reported valid cache reads.
+             */
+            cache_sample_input: number;
+            uncertain_runs: number;
+            cache_read_samples: number;
+            cache_write_samples: number;
+            /** Format: int64 */
             tokens_in: number;
             /** Format: int64 */
             tokens_out: number;
@@ -2800,6 +2992,18 @@ export interface components {
         UsageDailyPointDTO: {
             date: string;
             runs: number;
+            /** Format: int64 */
+            cache_read_tokens: number;
+            /** Format: int64 */
+            cache_write_tokens: number;
+            /**
+             * Format: int64
+             * @description Sum of inputs with reported valid cache reads.
+             */
+            cache_sample_input: number;
+            uncertain_runs: number;
+            cache_read_samples: number;
+            cache_write_samples: number;
             /** Format: int64 */
             tokens_in: number;
             /** Format: int64 */
@@ -2814,6 +3018,18 @@ export interface components {
             label: string;
             runs: number;
             /** Format: int64 */
+            cache_read_tokens: number;
+            /** Format: int64 */
+            cache_write_tokens: number;
+            /**
+             * Format: int64
+             * @description Sum of inputs with reported valid cache reads.
+             */
+            cache_sample_input: number;
+            uncertain_runs: number;
+            cache_read_samples: number;
+            cache_write_samples: number;
+            /** Format: int64 */
             tokens_in: number;
             /** Format: int64 */
             tokens_out: number;
@@ -2822,7 +3038,48 @@ export interface components {
             /** Format: double */
             cost_usd: number;
         };
+        UsageAuditRow: {
+            id: string;
+            label: string;
+            dimension: string;
+            runs: number;
+            succeeded: number;
+            failed: number;
+            canceled: number;
+            pending: number;
+            unknown: number;
+            /** Format: int64 */
+            tokens_in: number;
+            /** Format: int64 */
+            tokens_out: number;
+            /** Format: int64 */
+            cache_read_tokens: number;
+            /** Format: int64 */
+            cache_write_tokens: number;
+            /** Format: int64 */
+            cache_sample_input: number;
+            cache_read_samples: number;
+            cache_write_samples: number;
+            uncertain_runs: number;
+            tools: number;
+            /** Format: double */
+            cost_usd: number;
+            /** Format: double */
+            estimated_usd: number;
+            /** Format: int64 */
+            run_ms: number;
+            measured_runs: number;
+            /** Format: int64 */
+            p50_ms: number;
+            /** Format: int64 */
+            p85_ms: number;
+            cold: number;
+            resume_requests: number;
+            cold_retries: number;
+            quota_failures: number;
+        };
         UsageSummaryResponse: {
+            audit: components["schemas"]["UsageAuditRow"][];
             range: string;
             /** Format: date-time */
             generated_at: string;
@@ -2868,6 +3125,7 @@ export interface components {
             body: string;
         };
         TopicEntryDTO: {
+            plans?: components["schemas"]["TopicPlan"][];
             id: string;
             thread_id: string;
             kind: string;
@@ -2935,6 +3193,7 @@ export interface components {
             forward_preview?: string[];
         };
         TurnDTO: {
+            execution?: components["schemas"]["ExecutionHint"];
             id: string;
             thread_id: string;
             /** Format: int64 */
@@ -3306,6 +3565,8 @@ export interface components {
         FrontDeskSendRequest: {
             space_id?: string;
             prompt: string;
+            /** @description Last turn viewed in this browser tab. Read-only context for a progress question, never a routing or authorization instruction. */
+            viewed_turn_id?: string;
             target_thread_id?: string;
             harness_instance_id?: string;
             model?: string;
@@ -4068,6 +4329,55 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    listGoals: {
+        parameters: {
+            query?: {
+                goal?: string;
+                before?: number;
+            };
+            header?: never;
+            path: {
+                space: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current goals or a page of immutable goal history */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoalRevision"][];
+                };
+            };
+        };
+    };
+    changeGoals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                space: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GoalBatch"];
+            };
+        };
+        responses: {
+            /** @description Applied atomically or already processed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     getHealthz: {
         parameters: {
             query?: never;
@@ -4367,9 +4677,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["HubRuntimeDTO"];
                 };
             };
         };
@@ -5692,6 +6000,7 @@ export interface operations {
         parameters: {
             query?: {
                 cursor?: string;
+                plans?: boolean;
             };
             header?: never;
             path: {
@@ -5739,6 +6048,8 @@ export interface operations {
     searchThreadCatalog: {
         parameters: {
             query: {
+                include_system?: boolean;
+                exclude_archived?: boolean;
                 space_id: string;
                 q?: string;
                 cursor?: string;

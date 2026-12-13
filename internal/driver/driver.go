@@ -71,6 +71,9 @@ type Event struct {
 	TerminalState     domain.RunState
 	ErrorCode         string
 	ErrorMessage      string
+	UsageProtocol     string
+	CacheReadTokens   *int64
+	CacheWriteTokens  *int64
 	TokensIn          int64
 	TokensOut         int64
 	CostUSD           float64

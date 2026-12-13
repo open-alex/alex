@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strings"
 	"time"
 
@@ -75,8 +76,8 @@ func (s *Server) resolveClientIP(r *http.Request) string {
 	}
 	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
 		parts := strings.Split(xff, ",")
-		for i := len(parts) - 1; i >= 0; i-- {
-			cand := strings.TrimSpace(parts[i])
+		for _, part := range slices.Backward(parts) {
+			cand := strings.TrimSpace(part)
 			if addr, err := netip.ParseAddr(cand); err == nil {
 				unmapped := addr.Unmap()
 				if !s.isTrustedProxyAddr(unmapped) {

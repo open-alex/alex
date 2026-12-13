@@ -660,6 +660,10 @@ type NodeHello struct {
 	NodeCommit         string                  `protobuf:"bytes,21,opt,name=node_commit,json=nodeCommit,proto3" json:"node_commit,omitempty"`
 	Capabilities       []string                `protobuf:"bytes,22,rep,name=capabilities,proto3" json:"capabilities,omitempty"`
 	HarnessQuotas      []*HarnessQuotaSnapshot `protobuf:"bytes,23,rep,name=harness_quotas,json=harnessQuotas,proto3" json:"harness_quotas,omitempty"`
+	ProcessId          string                  `protobuf:"bytes,24,opt,name=process_id,json=processId,proto3" json:"process_id,omitempty"`
+	BinarySha256       string                  `protobuf:"bytes,25,opt,name=binary_sha256,json=binarySha256,proto3" json:"binary_sha256,omitempty"`
+	FullRevision       string                  `protobuf:"bytes,26,opt,name=full_revision,json=fullRevision,proto3" json:"full_revision,omitempty"`
+	ImageBound         bool                    `protobuf:"varint,27,opt,name=image_bound,json=imageBound,proto3" json:"image_bound,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -855,6 +859,34 @@ func (x *NodeHello) GetHarnessQuotas() []*HarnessQuotaSnapshot {
 	return nil
 }
 
+func (x *NodeHello) GetProcessId() string {
+	if x != nil {
+		return x.ProcessId
+	}
+	return ""
+}
+
+func (x *NodeHello) GetBinarySha256() string {
+	if x != nil {
+		return x.BinarySha256
+	}
+	return ""
+}
+
+func (x *NodeHello) GetFullRevision() string {
+	if x != nil {
+		return x.FullRevision
+	}
+	return ""
+}
+
+func (x *NodeHello) GetImageBound() bool {
+	if x != nil {
+		return x.ImageBound
+	}
+	return false
+}
+
 type Heartbeat struct {
 	state          protoimpl.MessageState  `protogen:"open.v1"`
 	ActiveSlots    int32                   `protobuf:"varint,1,opt,name=active_slots,json=activeSlots,proto3" json:"active_slots,omitempty"`
@@ -984,6 +1016,9 @@ type RunJournalEvent struct {
 	CheckpointRef    string                 `protobuf:"bytes,17,opt,name=checkpoint_ref,json=checkpointRef,proto3" json:"checkpoint_ref,omitempty"`
 	WorktreePath     string                 `protobuf:"bytes,18,opt,name=worktree_path,json=worktreePath,proto3" json:"worktree_path,omitempty"`
 	ChangedFiles     []string               `protobuf:"bytes,19,rep,name=changed_files,json=changedFiles,proto3" json:"changed_files,omitempty"`
+	CacheReadTokens  *int64                 `protobuf:"varint,20,opt,name=cache_read_tokens,json=cacheReadTokens,proto3,oneof" json:"cache_read_tokens,omitempty"`
+	CacheWriteTokens *int64                 `protobuf:"varint,21,opt,name=cache_write_tokens,json=cacheWriteTokens,proto3,oneof" json:"cache_write_tokens,omitempty"`
+	UsageProtocol    string                 `protobuf:"bytes,22,opt,name=usage_protocol,json=usageProtocol,proto3" json:"usage_protocol,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -1149,6 +1184,27 @@ func (x *RunJournalEvent) GetChangedFiles() []string {
 		return x.ChangedFiles
 	}
 	return nil
+}
+
+func (x *RunJournalEvent) GetCacheReadTokens() int64 {
+	if x != nil && x.CacheReadTokens != nil {
+		return *x.CacheReadTokens
+	}
+	return 0
+}
+
+func (x *RunJournalEvent) GetCacheWriteTokens() int64 {
+	if x != nil && x.CacheWriteTokens != nil {
+		return *x.CacheWriteTokens
+	}
+	return 0
+}
+
+func (x *RunJournalEvent) GetUsageProtocol() string {
+	if x != nil {
+		return x.UsageProtocol
+	}
+	return ""
 }
 
 type ReconcileComplete struct {
@@ -3462,7 +3518,7 @@ const file_node_proto_rawDesc = "" +
 	"\x11supported_efforts\x18\x05 \x03(\tR\x10supportedEfforts\x12%\n" +
 	"\x0edefault_effort\x18\x06 \x01(\tR\rdefaultEffort\x12#\n" +
 	"\rmodels_probed\x18\a \x01(\bR\fmodelsProbed\x12!\n" +
-	"\fprobe_source\x18\b \x01(\tR\vprobeSource\"\xea\b\n" +
+	"\fprobe_source\x18\b \x01(\tR\vprobeSource\"\xf4\t\n" +
 	"\tNodeHello\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x1b\n" +
 	"\tnode_name\x18\x02 \x01(\tR\bnodeName\x12;\n" +
@@ -3490,7 +3546,13 @@ const file_node_proto_rawDesc = "" +
 	"\vnode_commit\x18\x15 \x01(\tR\n" +
 	"nodeCommit\x12\"\n" +
 	"\fcapabilities\x18\x16 \x03(\tR\fcapabilities\x12I\n" +
-	"\x0eharness_quotas\x18\x17 \x03(\v2\".alex.node.v1.HarnessQuotaSnapshotR\rharnessQuotas\x1a9\n" +
+	"\x0eharness_quotas\x18\x17 \x03(\v2\".alex.node.v1.HarnessQuotaSnapshotR\rharnessQuotas\x12\x1d\n" +
+	"\n" +
+	"process_id\x18\x18 \x01(\tR\tprocessId\x12#\n" +
+	"\rbinary_sha256\x18\x19 \x01(\tR\fbinarySha256\x12#\n" +
+	"\rfull_revision\x18\x1a \x01(\tR\ffullRevision\x12\x1f\n" +
+	"\vimage_bound\x18\x1b \x01(\bR\n" +
+	"imageBound\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1aD\n" +
@@ -3506,7 +3568,7 @@ const file_node_proto_rawDesc = "" +
 	"\x0fmem_total_bytes\x18\x06 \x01(\x03R\rmemTotalBytes\x12(\n" +
 	"\x10disk_total_bytes\x18\a \x01(\x03R\x0ediskTotalBytes\x12\x1b\n" +
 	"\tcpu_cores\x18\b \x01(\x05R\bcpuCores\x12I\n" +
-	"\x0eharness_quotas\x18\t \x03(\v2\".alex.node.v1.HarnessQuotaSnapshotR\rharnessQuotas\"\xde\x04\n" +
+	"\x0eharness_quotas\x18\t \x03(\v2\".alex.node.v1.HarnessQuotaSnapshotR\rharnessQuotas\"\x96\x06\n" +
 	"\x0fRunJournalEvent\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x1b\n" +
 	"\tmatter_id\x18\x02 \x01(\tR\bmatterId\x12\x17\n" +
@@ -3530,7 +3592,12 @@ const file_node_proto_rawDesc = "" +
 	"session_id\x18\x10 \x01(\tR\tsessionId\x12%\n" +
 	"\x0echeckpoint_ref\x18\x11 \x01(\tR\rcheckpointRef\x12#\n" +
 	"\rworktree_path\x18\x12 \x01(\tR\fworktreePath\x12#\n" +
-	"\rchanged_files\x18\x13 \x03(\tR\fchangedFiles\"<\n" +
+	"\rchanged_files\x18\x13 \x03(\tR\fchangedFiles\x12/\n" +
+	"\x11cache_read_tokens\x18\x14 \x01(\x03H\x00R\x0fcacheReadTokens\x88\x01\x01\x121\n" +
+	"\x12cache_write_tokens\x18\x15 \x01(\x03H\x01R\x10cacheWriteTokens\x88\x01\x01\x12%\n" +
+	"\x0eusage_protocol\x18\x16 \x01(\tR\rusageProtocolB\x14\n" +
+	"\x12_cache_read_tokensB\x15\n" +
+	"\x13_cache_write_tokens\"<\n" +
 	"\x11ReconcileComplete\x12'\n" +
 	"\x0freplayed_events\x18\x01 \x01(\x03R\x0ereplayedEvents\"\xa4\x01\n" +
 	"\n" +
@@ -3902,6 +3969,7 @@ func file_node_proto_init() {
 		(*Envelope_ProbeUsage)(nil),
 		(*Envelope_ReviewWorkspace)(nil),
 	}
+	file_node_proto_msgTypes[5].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

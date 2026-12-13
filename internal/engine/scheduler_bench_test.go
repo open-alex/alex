@@ -38,7 +38,7 @@ func BenchmarkSchedulerPickNode(b *testing.B) {
 			NodeID:            "node-01",
 			HarnessInstanceID: "claude-code",
 			State:             domain.CircuitStateRateLimited,
-			CooldownUntil:     ptrTime(now.Add(5 * time.Minute)),
+			CooldownUntil:     new(now.Add(5 * time.Minute)),
 		},
 	}
 	req := ScheduleRequest{
@@ -60,5 +60,3 @@ func BenchmarkSchedulerPickNode(b *testing.B) {
 		}
 	}
 }
-
-func ptrTime(t time.Time) *time.Time { return &t }

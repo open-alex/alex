@@ -568,12 +568,12 @@ func extractHop2QueryTerms(origQuery string, topHits []domain.SAG2Hit) string {
 				break
 			}
 			rest := snippet[start+1:]
-			end := strings.IndexByte(rest, '`')
-			if end < 0 {
+			before, after, ok := strings.Cut(rest, "`")
+			if !ok {
 				break
 			}
-			addIfNew(rest[:end])
-			snippet = rest[end+1:]
+			addIfNew(before)
+			snippet = after
 		}
 	}
 	if len(terms) < 4 && len(topHits) > 0 {

@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -137,15 +138,19 @@ type RouteInboundChannelResult struct {
 // EnsureMainThread returns the canonical persistent main conversation Thread for spaceID,
 // creating it lazily and idempotently on first access.
 func (s *Service) EnsureMainThread(ctx context.Context, scope domain.AuthScope, spaceID string) (domain.Thread, error) {
+	return ensureMain(ctx, s.store, scope, spaceID, s.now())
+}
+
+func ensureMain(ctx context.Context, repos domain.Repos, scope domain.AuthScope, spaceID string, now time.Time) (domain.Thread, error) {
 	if strings.TrimSpace(spaceID) == "" {
 		spaceID = domain.DefaultSpaceID
 	}
-	if t, err := s.store.Threads().GetMainThread(ctx, scope, spaceID); err == nil {
+	if t, err := repos.Threads().GetMainThread(ctx, scope, spaceID); err == nil {
 		return t, nil
 	} else if !errors.Is(err, domain.ErrNotFound) {
 		return domain.Thread{}, fmt.Errorf("engine.ensure_main_thread.get(%s): %w", spaceID, err)
 	}
-	now := s.now()
+
 	created := domain.Thread{
 		ID:            domain.NewID(),
 		TenantID:      scope.TenantID,
@@ -159,9 +164,9 @@ func (s *Service) EnsureMainThread(ctx context.Context, scope domain.AuthScope, 
 		CreatedAt:     now,
 		UpdatedAt:     now,
 	}
-	if err := s.store.Threads().CreateThread(ctx, scope, created); err != nil {
+	if err := repos.Threads().CreateThread(ctx, scope, created); err != nil {
 		if errors.Is(err, domain.ErrConflict) {
-			return s.store.Threads().GetMainThread(ctx, scope, spaceID)
+			return repos.Threads().GetMainThread(ctx, scope, spaceID)
 		}
 		return domain.Thread{}, fmt.Errorf("engine.ensure_main_thread.create(%s): %w", spaceID, err)
 	}
@@ -348,10 +353,22 @@ func (s *Service) SendThreadTurn(ctx context.Context, scope domain.AuthScope, th
 	if err != nil {
 		return SendThreadTurnResult{}, fmt.Errorf("engine.send_turn.get_thread: %w", err)
 	}
+	if thread.OwnerUserID != scope.UserID || thread.TenantID != scope.TenantID {
+		return SendThreadTurnResult{}, domain.ErrForbidden
+	}
+	if thread.SourceChannel == domain.GoalImportChannel {
+		if len(in.RepoIDs) > 0 || len(thread.RepoIDs) > 0 || in.RepoDir != "" || in.Workdir != "" || in.ParkedSessionID != "" || in.ProjectID != "" || thread.ProjectID != "" {
+			return SendThreadTurnResult{}, domain.ErrForbidden
+		}
+		in.ReadOnly = true
+	}
 	var linkedMatter *domain.Matter
 	if m, found, mErr := s.store.Matters().GetMatterByThread(ctx, scope, thread.ID); mErr != nil {
 		return SendThreadTurnResult{}, fmt.Errorf("engine.send_turn.get_matter: %w", mErr)
 	} else if found {
+		if isTopicPlan(m) {
+			return SendThreadTurnResult{}, fmt.Errorf("请从目标接续并单独审批本步: %w", domain.ErrAwaitingApproval)
+		}
 		if m.State == domain.MatterStateDone || m.State == domain.MatterStateCanceled {
 			return SendThreadTurnResult{}, fmt.Errorf("matter %s is %s; reopen before sending follow-up: %w", m.ID, m.State, domain.ErrInvalidTransition)
 		}
@@ -564,16 +581,23 @@ func (s *Service) dispatchThreadTurnNow(
 	// override is supplied, so follow-up turns and wakeup timers continue inside an isolated worktree
 	// instead of falling back to a bare host workdir rejected by the writable OS sandbox.
 	if in.RepoDir == "" && in.Workdir == "" && len(in.RepoIDs) == 0 && len(thread.RepoIDs) == 0 {
-		if prevRuns, rErr := s.store.Runs().ListRunsByThread(ctx, scope, thread.ID); rErr == nil {
-			for i := len(prevRuns) - 1; i >= 0; i-- {
-				if prevDir := strings.TrimSpace(prevRuns[i].RepoDir); prevDir != "" {
-					in.RepoDir = prevDir
-					if in.BaseRef == "" {
-						in.BaseRef = strings.TrimSpace(prevRuns[i].BaseRef)
-					}
-					break
-				}
+		prevRuns, rErr := s.store.Runs().ListRunsByThread(ctx, scope, thread.ID)
+		if rErr != nil {
+			return domain.Turn{}, domain.Run{}, fmt.Errorf("读取原工作区失败: %w", rErr)
+		}
+		for _, prev := range slices.Backward(prevRuns) {
+			if prev.RepoDir == "" {
+				continue
 			}
+			if strings.HasPrefix(prev.RepoDir, "managed:") || strings.HasPrefix(prev.RepoDir, "worktree:") || in.ExplicitNodeID != "" && in.ExplicitNodeID != prev.NodeID {
+				return domain.Turn{}, domain.Run{}, fmt.Errorf("原工作区无法在当前绑定上恢复，请明确选择仓库: %w", domain.ErrConflict)
+			}
+			in.ExplicitNodeID = prev.NodeID
+			in.RepoDir = prev.RepoDir
+			if in.BaseRef == "" {
+				in.BaseRef = prev.BaseRef
+			}
+			break
 		}
 	}
 
@@ -665,6 +689,9 @@ func (s *Service) dispatchThreadTurnNow(
 	} else if in.HarnessInstanceID == "" {
 		in.HarnessInstanceID = "mock"
 	}
+	if thread.SourceChannel == domain.GoalImportChannel && in.HarnessInstanceID == "mock" {
+		return domain.Turn{}, domain.Run{}, fmt.Errorf("目标导入需要已授权的真实 Agent: %w", domain.ErrNodeCapabilityUnsupported)
+	}
 	if len(in.Attachments) > 0 && schedRes.Chosen != nil && !nodeSupportsInputAttachments(*schedRes.Chosen) {
 		ver := strings.TrimSpace(schedRes.Chosen.NodeCommit)
 		if len(ver) > 7 {
@@ -677,20 +704,54 @@ func (s *Service) dispatchThreadTurnNow(
 			schedRes.Chosen.ID, ver, domain.NodeCapInputAttachments, domain.ErrNodeCapabilityUnsupported)
 	}
 	runAttachments := buildRunAttachmentSpecs(ctx, s.store, scope, in.Attachments)
-	workdirKey := domain.WorkspaceKey(in.Workdir, in.RepoDir)
-	nativeSessionID := strings.TrimSpace(in.ParkedSessionID)
-	// ReadOnly OS sandboxes block writes to CLI state dirs (~/.gemini, ~/.claude, ~/.codex),
-	// so ReadOnly turns always run via deterministic cold-start history instead of native --resume.
-	// Also skip resuming a parked session created before the AgentProfile was updated (e.g. new
-	// AllowedTools such as alex_schedule_wakeup or updated Soul/Policy) so the harness picks up
-	// fresh MCP tool schemas and L0 instructions cleanly.
-	if nativeSessionID == "" && !in.ReadOnly {
-		if sess, ok, sErr := s.store.Threads().GetThreadSession(ctx, scope, thread.ID, thread.OriginMaskID, schedRes.Chosen.ID, in.HarnessInstanceID, workdirKey); sErr == nil && ok {
-			staleForMask := maskCtx != nil && !maskCtx.Mask.UpdatedAt.IsZero() && sess.UpdatedAt.Before(maskCtx.Mask.UpdatedAt)
-			if !staleForMask {
-				nativeSessionID = sess.NativeSessionID
+	runMounts, runRemotes := topoPlan.resolveRunMounts(schedRes.Chosen.ID, in.BaseRef)
+	effectiveRepoDir := in.RepoDir
+	effectiveBaseRef := in.BaseRef
+	if effectiveRepoDir == "" {
+		if key, defBase := primaryMountRepoKey(topoPlan.spaceSlug, runMounts); key != "" {
+			effectiveRepoDir = key
+			if effectiveBaseRef == "" {
+				effectiveBaseRef = defBase
 			}
 		}
+	}
+	workdirKey, err := nativeWorkspace(topoPlan, runMounts, in.Workdir, effectiveRepoDir, effectiveBaseRef)
+	if err != nil {
+		return domain.Turn{}, domain.Run{}, err
+	}
+	workdirKey = domain.ActorWorkspaceKey(workdirKey, in.SourceChannel, in.SourceActor)
+	var nativeSessionID, usageBaseID string
+	// A caller-provided ID cannot bypass ownership, mask freshness or workspace checks.
+	// This ACP driver currently creates a fresh session for every prompt.
+	freshOnly := in.HarnessInstanceID == "acp" || slices.ContainsFunc(schedRes.Chosen.HarnessDescriptors, func(h domain.HarnessDescriptor) bool { return h.ID == in.HarnessInstanceID && h.Kind == "acp" })
+	if !in.ReadOnly && !freshOnly {
+		sess, ok, lookupErr := s.store.Threads().GetThreadSession(ctx, scope, thread.ID, thread.OriginMaskID, schedRes.Chosen.ID, in.HarnessInstanceID, workdirKey)
+		if lookupErr != nil {
+			return domain.Turn{}, domain.Run{}, lookupErr
+		}
+		if ok && (maskCtx == nil || !sess.UpdatedAt.Before(maskCtx.Mask.UpdatedAt)) {
+			// Returning to a previously parked tuple after a switch must include
+			// intervening work. An old native session has never seen those turns.
+			latest, err := s.store.Threads().LatestCompletedRunID(ctx, scope, thread.ID)
+			if err != nil {
+				return domain.Turn{}, domain.Run{}, err
+			}
+			if latest == "" {
+				nativeSessionID = sess.NativeSessionID
+			} else {
+				prev, err := s.store.Runs().GetRun(ctx, scope, latest)
+				if err != nil {
+					return domain.Turn{}, domain.Run{}, err
+				}
+				if prev.ThreadID == thread.ID && prev.NodeID == sess.NodeID && prev.HarnessInstanceID == sess.HarnessInstanceID && prev.NativeWorkspaceKey() == workdirKey && !prev.ReadOnly && prev.ParkedSessionID == sess.NativeSessionID {
+					nativeSessionID = sess.NativeSessionID
+					usageBaseID = prev.ID
+				}
+			}
+		}
+	}
+	if requested := strings.TrimSpace(in.ParkedSessionID); requested != "" && requested != nativeSessionID {
+		return domain.Turn{}, domain.Run{}, domain.ErrForbidden
 	}
 
 	sourceChannel := strings.TrimSpace(in.SourceChannel)
@@ -737,6 +798,11 @@ func (s *Service) dispatchThreadTurnNow(
 			return domain.Turn{}, domain.Run{}, fmt.Errorf("engine.send_turn.history: %w", err)
 		}
 	}
+	goals, goalErr := s.goalContext(ctx, scope, thread, domain.Turn{ThreadID: thread.ID, SourceChannel: sourceChannel, Origin: origin, SourceActor: in.SourceActor, UserText: prompt, Attachments: in.Attachments})
+	if goalErr != nil {
+		return domain.Turn{}, domain.Run{}, fmt.Errorf("load active goals: %w", goalErr)
+	}
+	effectivePrompt += goals
 	if in.HarnessInstanceID != "mock" {
 		// Append L3 ephemeral per-turn metadata strictly to the TAIL of the user prompt (both cold-start and --resume)
 		// so the static L0 prefix and conversation history prefix remain 100% cache-hit stable.
@@ -754,17 +820,6 @@ func (s *Service) dispatchThreadTurnNow(
 		fallbacks = s.defaultFallbacksExcluding(in.HarnessInstanceID)
 	}
 
-	runMounts, runRemotes := topoPlan.resolveRunMounts(schedRes.Chosen.ID, in.BaseRef)
-	effectiveRepoDir := in.RepoDir
-	effectiveBaseRef := in.BaseRef
-	if effectiveRepoDir == "" {
-		if key, defBase := primaryMountRepoKey(topoPlan.spaceSlug, runMounts); key != "" {
-			effectiveRepoDir = key
-			if effectiveBaseRef == "" {
-				effectiveBaseRef = defBase
-			}
-		}
-	}
 	corr := obs.GetCorrelation(ctx)
 	turnID := domain.NewID()
 	runID := domain.NewID()
@@ -780,6 +835,8 @@ func (s *Service) dispatchThreadTurnNow(
 		ReasoningEffort:   in.ReasoningEffort,
 		State:             domain.RunStateQueued,
 		ParkedSessionID:   nativeSessionID,
+		UsageBaseID:       usageBaseID,
+		SessionWorkspace:  workdirKey, ResumeRequested: new(nativeSessionID != ""),
 		Workdir:           in.Workdir,
 		RepoDir:           effectiveRepoDir,
 		BaseRef:           effectiveBaseRef,
@@ -1218,8 +1275,8 @@ func (s *Service) resolveStickyThreadTarget(
 		return "", "", "", ""
 	}
 	var prev *domain.Run
-	for i := len(runs) - 1; i >= 0; i-- {
-		r := runs[i]
+	for _, r := range slices.Backward(runs) {
+
 		if r.State != domain.RunStateSucceeded {
 			continue
 		}
@@ -1314,7 +1371,13 @@ func hasOnlineMockNode(nodes []domain.Node) bool {
 func BuildTurnColdStartPrompt(pack *domain.ContextPack, recentTurns []domain.Turn, prompt string, maxChars int) string {
 	var sections []string
 	if pack != nil {
-		prefix := BuildRunPrompt(*pack, "")
+		// Front-desk matter creation copies the first request verbatim into Intent.
+		// Keep the user block and every other contract field.
+		snapshot := *pack
+		if len(recentTurns) == 0 && snapshot.Intent == prompt {
+			snapshot.Intent = ""
+		}
+		prefix := BuildRunPrompt(snapshot, "")
 		prefix = strings.TrimSuffix(prefix, "\n[Task]\n")
 		if trimmed := strings.TrimSpace(prefix); trimmed != "" {
 			sections = append(sections, trimmed)
@@ -1323,8 +1386,15 @@ func BuildTurnColdStartPrompt(pack *domain.ContextPack, recentTurns []domain.Tur
 	if len(recentTurns) > 0 && maxChars > 0 {
 		remaining := maxChars
 		var selected []string
-		for i := len(recentTurns) - 1; i >= 0; i-- {
-			t := recentTurns[i]
+		for _, t := range slices.Backward(recentTurns) {
+
+			// Goal receipts are rendered from the current revision when relevant, never replayed as generic history.
+			if t.TriageMetaJSON != "" {
+				var meta domain.TurnTriageMeta
+				if err := json.Unmarshal([]byte(t.TriageMetaJSON), &meta); err == nil && len(meta.GoalRefs) > 0 {
+					continue
+				}
+			}
 			var block strings.Builder
 			userTxt := strings.TrimSpace(t.UserText)
 			reply := strings.TrimSpace(t.AssistantText)
@@ -1481,7 +1551,7 @@ func (s *Service) handleTurnRunTerminal(ctx context.Context, scope domain.AuthSc
 				MaskID:            maskID,
 				NodeID:            run.NodeID,
 				HarnessInstanceID: run.HarnessInstanceID,
-				WorkdirKey:        domain.WorkspaceKey(run.Workdir, run.RepoDir),
+				WorkdirKey:        run.NativeWorkspaceKey(),
 				NativeSessionID:   run.ParkedSessionID,
 				UpdatedAt:         now,
 			}); err != nil {
@@ -1494,7 +1564,7 @@ func (s *Service) handleTurnRunTerminal(ctx context.Context, scope domain.AuthSc
 		return
 	}
 	if (run.State == domain.RunStateFailedFatal || run.State == domain.RunStateFailedTransient) &&
-		run.ParkedSessionID != "" && run.ThreadID != "" && isStaleSessionError(run.ErrorMessage) {
+		(run.ResumeRequested == nil || *run.ResumeRequested) && run.ParkedSessionID != "" && run.ThreadID != "" && isStaleSessionError(run.ErrorMessage) {
 		if s.evictStaleSessionAndRetryTurn(ctx, scope, run, now) {
 			return
 		}
@@ -1525,7 +1595,7 @@ func (s *Service) handleTurnRunTerminal(ctx context.Context, scope domain.AuthSc
 			MaskID:            maskID,
 			NodeID:            run.NodeID,
 			HarnessInstanceID: run.HarnessInstanceID,
-			WorkdirKey:        domain.WorkspaceKey(run.Workdir, run.RepoDir),
+			WorkdirKey:        run.NativeWorkspaceKey(),
 			NativeSessionID:   run.ParkedSessionID,
 			UpdatedAt:         now,
 		}); err != nil {
@@ -1614,7 +1684,7 @@ func (s *Service) evictStaleSessionAndRetryTurn(ctx context.Context, scope domai
 	if err != nil {
 		return false
 	}
-	workdirKey := domain.WorkspaceKey(failedRun.Workdir, failedRun.RepoDir)
+	workdirKey := failedRun.NativeWorkspaceKey()
 	if dErr := s.store.Threads().DeleteThreadSession(ctx, scope, failedRun.ThreadID, thread.OriginMaskID, failedRun.NodeID, failedRun.HarnessInstanceID, workdirKey); dErr != nil {
 		obs.Logger(ctx).Warn("evict stale thread session failed", "thread_id", failedRun.ThreadID, "session_id", failedRun.ParkedSessionID, "err", dErr)
 	}
@@ -1644,6 +1714,11 @@ func (s *Service) evictStaleSessionAndRetryTurn(ctx context.Context, scope domai
 	if pErr != nil {
 		effectivePrompt = failedRun.Prompt
 	}
+	if goals, goalErr := s.retryGoalContext(ctx, scope, thread, failedRun); goalErr == nil {
+		effectivePrompt += goals
+	} else {
+		return false
+	}
 	if failedRun.HarnessInstanceID != "mock" {
 		if l3Tail := s.buildL3TurnMetaTail(ctx, scope, now, thread.SourceChannel, thread.SourceActor, thread.SpaceID, failedRun.NodeID); l3Tail != "" {
 			effectivePrompt = strings.TrimRight(effectivePrompt, "\n") + "\n\n" + l3Tail
@@ -1651,6 +1726,8 @@ func (s *Service) evictStaleSessionAndRetryTurn(ctx context.Context, scope domai
 	}
 
 	nextRun := domain.Run{
+		ColdRetry:       true,
+		ResumeRequested: new(false), SessionWorkspace: failedRun.SessionWorkspace,
 		ID:                domain.NewID(),
 		TenantID:          scope.TenantID,
 		MatterID:          failedRun.MatterID,
@@ -1672,6 +1749,25 @@ func (s *Service) evictStaleSessionAndRetryTurn(ctx context.Context, scope domai
 		CreatedAt:         now,
 		UpdatedAt:         now,
 	}
+	var retryPlan topologySchedulePlan
+	var retryMounts []domain.MountedRepoSpec
+	var retryRemotes []domain.RemoteRepoHint
+	if strings.HasPrefix(workdirKey, "mounts:") {
+		nodes, nErr := s.store.Nodes().ListNodes(ctx, scope)
+		if nErr != nil {
+			return false
+		}
+		retryPlan, err = s.prepareTopologySchedule(ctx, scope, nodes, topologyScheduleInput{SpaceID: thread.SpaceID, ProjectID: thread.ProjectID, RepoIDs: thread.RepoIDs, ExplicitNodeID: failedRun.NodeID, HarnessInstanceID: failedRun.HarnessInstanceID, ReadOnly: failedRun.ReadOnly, Now: now})
+		if err != nil {
+			return false
+		}
+		retryMounts, retryRemotes = retryPlan.resolveRunMounts(nextRun.NodeID, nextRun.BaseRef)
+		key, kErr := nativeWorkspace(retryPlan, retryMounts, nextRun.Workdir, nextRun.RepoDir, nextRun.BaseRef)
+		source, sourceErr := s.store.Threads().GetTurn(ctx, scope, failedRun.TurnID)
+		if kErr != nil || sourceErr != nil || domain.ActorWorkspaceKey(key, source.SourceChannel, source.SourceActor) != workdirKey {
+			return false
+		}
+	}
 	runAttachments := buildRunAttachmentSpecs(ctx, s.store, scope, nextRun.Attachments)
 	outboxPayload, err := json.Marshal(DispatchStartRunPayload{
 		TenantID:              scope.TenantID,
@@ -1691,8 +1787,9 @@ func (s *Service) evictStaleSessionAndRetryTurn(ctx context.Context, scope domai
 		BaseRef:               nextRun.BaseRef,
 		ReadOnly:              nextRun.ReadOnly,
 		StaticContextMarkdown: staticL0,
-		InputAttachments:      runAttachments,
-		Traceparent:           obs.InjectTraceparent(ctx),
+		SpaceSlug:             retryPlan.spaceSlug, ProjectSlug: retryPlan.projectSlug, RepoAccessMode: retryPlan.repoAccessMode, RepoMounts: retryMounts, RemoteRepos: retryRemotes,
+		InputAttachments: runAttachments,
+		Traceparent:      obs.InjectTraceparent(ctx),
 	})
 	if err != nil {
 		return false
@@ -1862,12 +1959,18 @@ func (s *Service) retryTurnOnFallback(ctx context.Context, scope domain.AuthScop
 	if pErr != nil {
 		effectivePrompt = failedRun.Prompt
 	}
+	if goals, goalErr := s.retryGoalContext(ctx, scope, thread, failedRun); goalErr == nil {
+		effectivePrompt += goals
+	} else {
+		return false
+	}
 	if chosenHarness != "mock" {
 		if l3Tail := s.buildL3TurnMetaTail(ctx, scope, now, thread.SourceChannel, thread.SourceActor, thread.SpaceID, chosenNode.ID); l3Tail != "" {
 			effectivePrompt = strings.TrimRight(effectivePrompt, "\n") + "\n\n" + l3Tail
 		}
 	}
 	nextRun := domain.Run{
+		ResumeRequested: new(false), SessionWorkspace: failedRun.SessionWorkspace,
 		ID:                domain.NewID(),
 		TenantID:          scope.TenantID,
 		MatterID:          failedRun.MatterID,
@@ -1889,6 +1992,15 @@ func (s *Service) retryTurnOnFallback(ctx context.Context, scope domain.AuthScop
 		UpdatedAt:         now,
 	}
 	retryMounts, retryRemotes := chosenPlan.resolveRunMounts(nextRun.NodeID, nextRun.BaseRef)
+	nextRun.SessionWorkspace, err = nativeWorkspace(chosenPlan, retryMounts, nextRun.Workdir, nextRun.RepoDir, nextRun.BaseRef)
+	if err != nil {
+		return false
+	}
+	source, sourceErr := s.store.Threads().GetTurn(ctx, scope, failedRun.TurnID)
+	if sourceErr != nil {
+		return false
+	}
+	nextRun.SessionWorkspace = domain.ActorWorkspaceKey(nextRun.SessionWorkspace, source.SourceChannel, source.SourceActor)
 	nextRun.Attachments = failedRun.Attachments
 	runAttachments := buildRunAttachmentSpecs(ctx, s.store, scope, nextRun.Attachments)
 	outboxPayload, err := json.Marshal(DispatchStartRunPayload{
@@ -2647,4 +2759,23 @@ func (s *Service) checkTurnBudget(ctx context.Context, scope domain.AuthScope, m
 		return fmt.Errorf("engine.send_turn.budget: %w", err)
 	}
 	return nil
+}
+
+// Hash all resolved mounts, including directories. A project can reuse the same
+// primary checkout while changing secondary repositories or read permissions.
+func nativeWorkspace(plan topologySchedulePlan, mounts []domain.MountedRepoSpec, workdir, repo, base string) (string, error) {
+	if len(mounts) == 0 && len(plan.repoIDs) == 0 && plan.projectID == "" && (repo == "" || base == "" && workdir == "") {
+		return domain.WorkspaceKey(workdir, repo), nil
+	}
+	stable := slices.Clone(mounts)
+	for i := range stable {
+		if stable[i].BaseRef == "" {
+			stable[i].BaseRef = base
+		}
+	}
+	raw, err := json.Marshal([]any{plan.projectID, plan.repoIDs, plan.repoAccessMode, workdir, repo, base, stable})
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("mounts:%x", sha256.Sum256(raw)), nil
 }

@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -244,8 +245,8 @@ func detectToolLoopOrFailure(events []domain.Event, maxConsecutiveFail, maxRepea
 	// Rule 1: Consecutive tool failures at the tail of the run's tool stream.
 	if maxConsecutiveFail > 0 && len(toolEvents) >= maxConsecutiveFail {
 		failStreak := 0
-		for i := len(toolEvents) - 1; i >= 0; i-- {
-			if looksLikeToolFailure(strings.TrimSpace(toolEvents[i].Summary)) {
+		for _, toolEvent := range slices.Backward(toolEvents) {
+			if looksLikeToolFailure(strings.TrimSpace(toolEvent.Summary)) {
 				failStreak++
 			} else {
 				break

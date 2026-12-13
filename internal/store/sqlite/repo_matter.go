@@ -392,6 +392,9 @@ func (b *repoBundle) ListMatters(ctx context.Context, scope domain.AuthScope, fi
 		return nil, err
 	}
 	q := b.r.WithContext(ctx).Model(&matterRow{}).Where("tenant_id = ?", scope.TenantID)
+	if len(filter.SourceThreads) > 0 {
+		q = q.Where("owner_user_id = ? AND (thread_id IN ? OR origin_thread_id IN ?)", scope.UserID, filter.SourceThreads, filter.SourceThreads)
+	}
 	if filter.SpaceID != "" {
 		q = q.Where("space_id = ?", filter.SpaceID)
 	}

@@ -387,9 +387,9 @@ func (s *Service) findLatestWorktreeRun(ctx context.Context, scope domain.AuthSc
 	if err != nil {
 		return domain.Run{}, fmt.Errorf("engine.merge.list_runs: %w", err)
 	}
-	for i := len(runs) - 1; i >= 0; i-- {
-		if runs[i].WorktreePath != "" {
-			return runs[i], nil
+	for _, run := range slices.Backward(runs) {
+		if run.WorktreePath != "" {
+			return run, nil
 		}
 	}
 	return domain.Run{}, fmt.Errorf("matter %s has no worktree run to merge: %w", matterID, domain.ErrInvalidInput)

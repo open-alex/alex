@@ -72,11 +72,21 @@ func (s *Server) buildUsageSummary(ctx context.Context, scope domain.AuthScope, 
 		liveQuotas = s.nodeHub.QuotaSnapshots()
 	}
 
+	ids := make([]string, 0, len(runs))
+	for _, run := range runs {
+		ids = append(ids, run.ID)
+	}
+	audit, err := s.store.Runs().RunAudits(ctx, scope, ids)
+	if err != nil {
+		return openapi.UsageSummaryResponse{}, err
+	}
+	runs, rows := usageAudit(runs, audit)
 	subscriptions := buildNodeSubscriptionQuotas(nodes, revokedIDs, healthList, liveQuotas)
 	totals, daily, byHarness, byModel, byNode := aggregateRunUsage(runs, nodes, now, days)
 
 	return openapi.UsageSummaryResponse{
 		Range:         rangeKey,
+		Audit:         rows,
 		GeneratedAt:   now,
 		Subscriptions: subscriptions,
 		Totals:        totals,
@@ -281,6 +291,10 @@ func aggregateRunUsage(
 	var totals openapi.UsageTotalsDTO
 	dailyMap := make(map[string]*openapi.UsageDailyPointDTO, days+1)
 	dayOrder := make([]string, 0, days)
+	// A rolling 24-hour window usually spans two UTC calendar dates.
+	if days == 1 && slices.ContainsFunc(runs, func(r domain.Run) bool { return r.CreatedAt.UTC().Before(now.UTC().Truncate(24 * time.Hour)) }) {
+		days = 2
+	}
 	for i := days - 1; i >= 0; i-- {
 		d := now.AddDate(0, 0, -i).Format("2006-01-02")
 		dayOrder = append(dayOrder, d)
@@ -298,6 +312,11 @@ func aggregateRunUsage(
 			m[key] = item
 		}
 		item.Runs++
+		if uncertainUsage(r.UsageBasis) {
+			item.UncertainRuns++
+		} else {
+			addCacheSample(r, &item.CacheReadTokens, &item.CacheWriteTokens, &item.CacheSampleInput, &item.CacheReadSamples, &item.CacheWriteSamples)
+		}
 		item.TokensIn += r.TokensIn
 		item.TokensOut += r.TokensOut
 		item.TotalTokens += r.TokensIn + r.TokensOut
@@ -312,11 +331,16 @@ func aggregateRunUsage(
 		case domain.RunStateFailedQuota:
 			totals.FailedRuns++
 			totals.QuotaFailedRuns++
-		case domain.RunStateFailedFatal, domain.RunStateFailedTransient, domain.RunStateOutcomeUnknown:
+		case domain.RunStateFailedFatal, domain.RunStateFailedTransient:
 			totals.FailedRuns++
-		case domain.RunStateQueued, domain.RunStateDispatching, domain.RunStateRunning,
+		case domain.RunStateOutcomeUnknown, domain.RunStateQueued, domain.RunStateDispatching, domain.RunStateRunning,
 			domain.RunStateAwaitingApproval, domain.RunStateCancelling, domain.RunStateCanceled:
 			// Non-terminal or explicitly canceled runs do not increment succeeded/failed counters.
+		}
+		if uncertainUsage(r.UsageBasis) {
+			totals.UncertainRuns++
+		} else {
+			addCacheSample(r, &totals.CacheReadTokens, &totals.CacheWriteTokens, &totals.CacheSampleInput, &totals.CacheReadSamples, &totals.CacheWriteSamples)
 		}
 		totals.TokensIn += r.TokensIn
 		totals.TokensOut += r.TokensOut
@@ -326,6 +350,11 @@ func aggregateRunUsage(
 		dayKey := r.CreatedAt.UTC().Format("2006-01-02")
 		if pt, ok := dailyMap[dayKey]; ok {
 			pt.Runs++
+			if uncertainUsage(r.UsageBasis) {
+				pt.UncertainRuns++
+			} else {
+				addCacheSample(r, &pt.CacheReadTokens, &pt.CacheWriteTokens, &pt.CacheSampleInput, &pt.CacheReadSamples, &pt.CacheWriteSamples)
+			}
 			pt.TokensIn += r.TokensIn
 			pt.TokensOut += r.TokensOut
 			pt.TotalTokens += r.TokensIn + r.TokensOut
@@ -383,4 +412,24 @@ func sortedBreakdown(m map[string]*openapi.UsageBreakdownItemDTO) []openapi.Usag
 		return cmp.Compare(a.Key, b.Key)
 	})
 	return out
+}
+
+// Cache rates are ratios of sums over measured inputs, never averages of per-run percentages.
+func addCacheSample(r domain.Run, read, write, input *int64, reads, writes *int) {
+	if r.TokensIn <= 0 {
+		return
+	}
+	if r.CacheReadTokens != nil && *r.CacheReadTokens >= 0 && *r.CacheReadTokens <= r.TokensIn {
+		*read += *r.CacheReadTokens
+		*input += r.TokensIn
+		*reads++
+	}
+	if r.CacheWriteTokens != nil && *r.CacheWriteTokens >= 0 && *r.CacheWriteTokens <= r.TokensIn {
+		*write += *r.CacheWriteTokens
+		*writes++
+	}
+}
+
+func uncertainUsage(basis string) bool {
+	return basis != "prompt" && basis != "codex-0.174.0-delta" && basis != "codex-0.174.0-initial"
 }

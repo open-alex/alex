@@ -68,17 +68,20 @@ type journalRunRow struct {
 func (journalRunRow) TableName() string { return "journal_runs" }
 
 type journalEventRow struct {
-	RunID            string  `gorm:"column:run_id;primaryKey"`
-	Seq              int64   `gorm:"column:seq;primaryKey"`
-	MatterID         string  `gorm:"column:matter_id"`
-	StepID           string  `gorm:"column:step_id"`
-	Kind             string  `gorm:"column:kind"`
-	Summary          string  `gorm:"column:summary"`
-	PayloadJSON      []byte  `gorm:"column:payload_json"`
-	Terminal         bool    `gorm:"column:terminal"`
-	TerminalState    string  `gorm:"column:terminal_state"`
-	ErrorCode        string  `gorm:"column:error_code"`
-	ErrorMessage     string  `gorm:"column:error_message"`
+	RunID            string `gorm:"column:run_id;primaryKey"`
+	Seq              int64  `gorm:"column:seq;primaryKey"`
+	MatterID         string `gorm:"column:matter_id"`
+	StepID           string `gorm:"column:step_id"`
+	Kind             string `gorm:"column:kind"`
+	Summary          string `gorm:"column:summary"`
+	PayloadJSON      []byte `gorm:"column:payload_json"`
+	Terminal         bool   `gorm:"column:terminal"`
+	TerminalState    string `gorm:"column:terminal_state"`
+	ErrorCode        string `gorm:"column:error_code"`
+	ErrorMessage     string `gorm:"column:error_message"`
+	UsageProtocol    string
+	CacheReadTokens  *int64
+	CacheWriteTokens *int64
 	TokensIn         int64   `gorm:"column:tokens_in"`
 	TokensOut        int64   `gorm:"column:tokens_out"`
 	CostUSD          float64 `gorm:"column:cost_usd"`
@@ -109,6 +112,9 @@ func OpenJournal(ctx context.Context, dbPath string) (*Journal, error) {
 		return nil, fmt.Errorf("node.open_journal.schema: %w", errors.Join(err, sqlDB.Close()))
 	}
 	for _, alter := range []string{
+		`ALTER TABLE journal_events ADD COLUMN usage_protocol TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE journal_events ADD COLUMN cache_read_tokens INTEGER`,
+		`ALTER TABLE journal_events ADD COLUMN cache_write_tokens INTEGER`,
 		`ALTER TABLE journal_events ADD COLUMN session_id TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE journal_events ADD COLUMN checkpoint_ref TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE journal_events ADD COLUMN worktree_path TEXT NOT NULL DEFAULT ''`,
@@ -233,6 +239,9 @@ func (j *Journal) AppendEvent(ctx context.Context, ev *nodepb.RunJournalEvent) (
 			TerminalState:    ev.TerminalState,
 			ErrorCode:        ev.ErrorCode,
 			ErrorMessage:     ev.ErrorMessage,
+			UsageProtocol:    ev.UsageProtocol,
+			CacheReadTokens:  ev.CacheReadTokens,
+			CacheWriteTokens: ev.CacheWriteTokens,
 			TokensIn:         ev.TokensIn,
 			TokensOut:        ev.TokensOut,
 			CostUSD:          ev.CostUsd,
@@ -320,6 +329,9 @@ func (j *Journal) ReplayAfter(ctx context.Context, runID string, afterSeq int64)
 			TerminalState:    r.TerminalState,
 			ErrorCode:        r.ErrorCode,
 			ErrorMessage:     r.ErrorMessage,
+			UsageProtocol:    r.UsageProtocol,
+			CacheReadTokens:  r.CacheReadTokens,
+			CacheWriteTokens: r.CacheWriteTokens,
 			TokensIn:         r.TokensIn,
 			TokensOut:        r.TokensOut,
 			CostUsd:          r.CostUSD,

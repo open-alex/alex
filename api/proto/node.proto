@@ -84,6 +84,10 @@ message NodeHello {
   string node_commit = 21;
   repeated string capabilities = 22;
   repeated HarnessQuotaSnapshot harness_quotas = 23;
+  string process_id = 24;
+  string binary_sha256 = 25;
+  string full_revision = 26;
+  bool image_bound = 27;
 }
 
 message Heartbeat {
@@ -118,6 +122,9 @@ message RunJournalEvent {
   string checkpoint_ref = 17;
   string worktree_path = 18;
   repeated string changed_files = 19;
+  optional int64 cache_read_tokens = 20;
+  optional int64 cache_write_tokens = 21;
+  string usage_protocol = 22;
 }
 
 message ReconcileComplete {

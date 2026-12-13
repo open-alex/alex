@@ -182,10 +182,17 @@ export type TopicEntryInput = components["schemas"]["TopicEntryInput"];
 export type TopicEntry = components["schemas"]["TopicEntryDTO"];
 export type WorkspaceReview = components["schemas"]["WorkspaceReview"];
 export type ReviewQuery = operations["reviewWorkspace"]["parameters"]["query"];
+export type Goal = components["schemas"]["GoalRevision"];
+export type GoalChange = components["schemas"]["GoalChange"];
+export type GoalBatch = components["schemas"]["GoalBatch"];
 export const api = {
-  topicEntries: (id: string, cursor = "", signal?: AbortSignal) =>
+  goals: (space: string, goal = "", before?: number) =>
+    request<Goal[]>(`/api/v1/spaces/${encodeURIComponent(space)}/goals?${new URLSearchParams({goal,...(before ? {before:String(before)}:{})})}`),
+  changeGoals: (space:string, batch: GoalBatch) =>
+    request<void>(`/api/v1/spaces/${encodeURIComponent(space)}/goals`, {method:"POST",body: JSON.stringify(batch)}),
+  topicEntries: (id: string, cursor = "", signal?: AbortSignal, plans = false) =>
     request<TopicEntry[]>(
-      `/api/v1/threads/${encodeURIComponent(id)}/topic-entries?cursor=${encodeURIComponent(cursor)}`,
+      `/api/v1/threads/${encodeURIComponent(id)}/topic-entries?cursor=${encodeURIComponent(cursor)}&plans=${plans}`,
       { signal },
     ),
   addTopicEntry: (id: string, body: TopicEntryInput) =>
@@ -193,8 +200,8 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  threadCatalog: (space_id: string, q = "", cursor = "", topic = "", signal?: AbortSignal) =>
-    request<ThreadDTO[]>(`/api/v1/threads/catalog?${new URLSearchParams({ space_id, q, cursor, topic })}`, {
+  threadCatalog: (space_id: string, q = "", cursor = "", topic = "", signal?: AbortSignal, includeSystem = false, excludeArchived = false) =>
+    request<ThreadDTO[]>(`/api/v1/threads/catalog?${new URLSearchParams({ space_id, q, cursor, topic, include_system: String(includeSystem), exclude_archived: String(excludeArchived) })}`, {
       signal,
     }),
   reviewWorkspace: (runId: string, query: ReviewQuery, signal?: AbortSignal) => {
@@ -734,6 +741,15 @@ export const api = {
       `/api/v1/spaces/${encodeURIComponent(spaceId)}/repositories`,
       { method: "POST", body: JSON.stringify(body) },
     ),
+  retryRepositoryIndex: (repoId: string) => {
+    const body: components["schemas"]["RefreshRepositoryProfileRequest"] = {
+      mode: "sync", force: true, fetch_remote: true,
+    };
+    return request<components["schemas"]["RefreshRepositoryProfileResponse"]>(
+      `/api/v1/repositories/${encodeURIComponent(repoId)}/refresh-profile`,
+      { method: "POST", body: JSON.stringify(body) },
+    );
+  },
   getRepository: (repoId: string) =>
     request<RepositoryDTO>(`/api/v1/repositories/${encodeURIComponent(repoId)}`),
   deleteRepository: (repoId: string, cleanupManaged = false) => {
@@ -981,9 +997,12 @@ export interface TriageDisambiguationOption {
 }
 
 export interface TurnTriageMeta {
+  goal_refs?: string[];
   lane?: TriageLane;
   explicit_target_title?: string;
   routed_thread_id?: string;
+  routed_turn_id?: string;
+  routed_inbox_id?: string;
   spawned_thread_ids?: string[];
   disambiguation_id?: string;
   disambiguation_options?: TriageDisambiguationOption[];
@@ -1004,6 +1023,7 @@ export interface FrontDeskSendRequest {
   space_id?: string;
   prompt?: string;
   attachments?: InputAttachmentDTO[];
+  viewed_turn_id?: string;
   target_thread_id?: string;
   harness_instance_id?: string;
   model?: string;
@@ -1335,18 +1355,7 @@ export interface RepoNodeBindingDTO {
   updated_at: string;
 }
 
-export interface RepositoryCoreDTO {
-  id: string;
-  space_id: string;
-  slug: string;
-  name: string;
-  vcs_type: string;
-  remote_url: string;
-  normalized_remote: string;
-  default_branch: string;
-  created_at: string;
-  updated_at: string;
-}
+export type RepositoryCoreDTO = components["schemas"]["RepositoryCoreDTO"];
 
 export interface LinkedProjectSummaryDTO {
   project_id: string;

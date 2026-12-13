@@ -77,6 +77,13 @@ export function SpaceProjectsTab({
   onJumpToRepo,
 }: SpaceProjectsTabProps) {
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [repositorySearch, setRepositorySearch] = useState("");
+  const [unfolded, toggle] = useState<Record<string,boolean>>({});
+  const term = repositorySearch.trim().toLowerCase();
+  const matches = (p:ProjectDTO) => p.repositories.filter(item =>
+    [item.alias, item.repository.slug, item.repository.name, item.repository.default_branch, item.repository.normalized_remote].some(v=>v?.toLowerCase().includes(term))
+  );
+  const shown = term ? projects.filter(p=>[p.title,p.slug].some(x=>x.toLowerCase().includes(term)) || matches(p).length) : projects;
   const menuRef = useRef<HTMLDivElement>(null);
   const nodeMap = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
 
@@ -116,6 +123,12 @@ export function SpaceProjectsTab({
         </label>
       </div>
 
+      {projects.length>0 && <div className="flex flex-wrap items-center gap-2">
+        <input type="search" aria-label="搜索项目和仓库" className="min-w-0 flex-1 rounded-lg border border-line bg-surface px-3 py-2 text-sm" placeholder="搜索项目、仓库、别名或分支" value={repositorySearch} onChange={e=>setRepositorySearch(e.target.value)} />
+        <button className="text-sm text-ink-2" disabled={!!term} onClick={()=>toggle(Object.fromEntries(shown.map(p=>[p.id,false])))}>全部收起</button>
+        {term && <button onClick={()=>setRepositorySearch("")}>清除搜索</button>}
+      </div>}
+      {!shown.length && term && <p role="status">没有匹配的项目或仓库</p>}
       {projects.length === 0 ? (
         <div className="flex flex-col items-center gap-3 rounded-2xl bg-surface px-6 py-12 text-center shadow-card">
           <FolderGit2 className="h-6 w-6 text-ink-3" strokeWidth={1.5} />
@@ -132,7 +145,10 @@ export function SpaceProjectsTab({
         </div>
       ) : (
         <div className="flex flex-col gap-3.5">
-          {projects.map((p) => {
+          {shown.map((p) => {
+            const matching = term ? matches(p) : p.repositories;
+            const items = matching.length ? matching : p.repositories;
+            const isOpen = !!term || (unfolded[p.id] ?? (p.repositories.length<=3 || highlightedProjectId===p.id));
             const archived = p.status === "archived";
             const highlighted = highlightedProjectId === p.id;
             const linkedIds = new Set(p.repositories.map((r) => r.repository_id));
@@ -290,8 +306,12 @@ export function SpaceProjectsTab({
                 )}
 
                 {p.repositories.length > 0 && (
-                  <div className="-mx-2.5 flex flex-col divide-y divide-line-soft">
-                    {p.repositories.map((item) => {
+                  <div>
+                    <button type="button" className="text-[13px] font-medium text-ink-2" disabled={!!term} aria-expanded={isOpen} onClick={()=>toggle(v=>({...v,[p.id]:!isOpen}))}>
+                      {isOpen?"▾":"▸"} 关联仓库与目录 · {term && items.length!==p.repositories.length ? items.length+" / " : ""}{p.repositories.length}
+                    </button>
+                    {isOpen && <div className="-mx-2.5 flex flex-col divide-y divide-line-soft">
+                    {items.map((item) => {
                       const cat = repoKindCategory(item.repository);
                       const loc = summarizeRepoLocation(item.repository, item.bindings);
                       const kindDesc =
@@ -401,6 +421,7 @@ export function SpaceProjectsTab({
                         </div>
                       );
                     })}
+                    </div>}
                   </div>
                 )}
 

@@ -38,6 +38,8 @@ interface SpaceRepositoriesTabProps {
   loading: boolean;
   highlightedRepoId: string | null;
   verifyingKey: string | null;
+  indexingId: string | null;
+  onRetryIndex: (repo: RepositoryDTO) => void;
   onRegisterRepo: () => void;
   onOpenBind: (repo: RepositoryDTO) => void;
   onOpenDetail: (repo: RepositoryDTO) => void;
@@ -67,6 +69,8 @@ export function SpaceRepositoriesTab({
   loading,
   highlightedRepoId,
   verifyingKey,
+  indexingId,
+  onRetryIndex,
   onRegisterRepo,
   onOpenBind,
   onOpenDetail,
@@ -190,6 +194,14 @@ export function SpaceRepositoriesTab({
                               <span className="truncate text-[13.5px] font-medium text-ink">
                                 {repo.name}
                               </span>
+                              {!repo.last_profile_error && !repo.deep_profile_status && repo.profile_revision && (
+                                <small className="text-xs text-ink-2">基础索引已更新 · {repo.profile_revision.slice(0, 10)}</small>
+                              )}
+                              {repo.deep_profile_status && (
+                                <small className="text-xs text-ink-2" title={repo.last_profile_error || undefined}>
+                                  {({"partial":"基础索引已更新 · 草稿待核验","rebuilding":"正在重建基础索引","refresh_failed":"索引更新失败","running":"正在分析","ready":"画像已核验","deferred":"分析已暂停","deferred_quota":"等待可用额度","failed":"分析失败","awaiting_approval":"等待确认"} as Record<string,string>)[repo.deep_profile_status] ?? "画像待核对"}
+                                </small>
+                              )}
                               {cat === "git_local" && (
                                 <span
                                   title={lockHint || undefined}
@@ -222,6 +234,21 @@ export function SpaceRepositoriesTab({
                             </div>
                           </button>
                           <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11.3px] text-ink-3">
+                            {repo.last_profile_error && repo.vcs_type === "git" && repo.deep_profile_status !== "rebuilding" && (
+                              <div className="flex w-full flex-wrap items-center gap-2">
+                                <span className="text-orange">{repo.profile_revision ? "索引更新失败，已保留旧版" : "尚未建好索引"}</span>
+                                <button
+                                  type="button"
+                                  aria-label={`仅重试 ${repo.name} 的基础索引`}
+                                  className="rounded border border-line px-2 py-1 text-ink hover:bg-inset disabled:opacity-50"
+                                  disabled={indexingId !== null}
+                                  onClick={() => onRetryIndex(repo)}
+                                >
+                                  {indexingId === repo.id ? "正在读取远端版本…" : "重试基础索引"}
+                                </button>
+                                <span>只读，不调用模型</span>
+                              </div>
+                            )}
                             <span className="shrink-0 whitespace-nowrap">{kindDesc}</span>
                             <span aria-hidden="true">·</span>
                             {linkedProjects.length > 0 ? (

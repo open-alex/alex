@@ -313,6 +313,12 @@ func (s *Service) HandleThreadWakeupTimer(ctx context.Context, tm domain.Timer) 
 	if found && (matter.State == domain.MatterStateDone || matter.State == domain.MatterStateCanceled) {
 		return nil
 	}
+	if found {
+		owned, err := goalOwnsWakeup(ctx, s.store, scope, matter, tm.CreatedAt)
+		if err != nil || owned {
+			return err
+		}
+	}
 	delivery := wakeupDelivery{timer: tm, payload: payload}
 	wakeupPrompt := "[Scheduled Wakeup]\n" + payload.Prompt
 	if reason := strings.TrimSpace(payload.Reason); reason != "" {
@@ -377,6 +383,13 @@ func (d wakeupDelivery) admit(ctx context.Context, tx domain.Repos, scope domain
 		return err
 	}
 	if found {
+		owned, err := goalOwnsWakeup(ctx, tx, scope, m, d.timer.CreatedAt)
+		if err != nil {
+			return err
+		}
+		if owned {
+			return errWakeupInactive
+		}
 		switch m.State {
 		case domain.MatterStateDone, domain.MatterStateCanceled:
 			return errWakeupInactive

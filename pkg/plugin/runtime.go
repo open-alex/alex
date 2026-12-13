@@ -1177,14 +1177,14 @@ func milestoneTitleSuffix(toState string) string {
 func cleanMilestoneNarrative(raw string) string {
 	s := strings.TrimSpace(raw)
 	if strings.HasPrefix(s, "派生事项 ") {
-		if idx := strings.Index(s, "」："); idx >= 0 {
-			rest := strings.TrimSpace(s[idx+len("」："):])
+		if _, after, ok := strings.Cut(s, "」："); ok {
+			rest := strings.TrimSpace(after)
 			if rest != "" {
 				return rest
 			}
 		}
-		if idx := strings.Index(s, "」:"); idx >= 0 {
-			rest := strings.TrimSpace(s[idx+len("」:"):])
+		if _, after, ok := strings.Cut(s, "」:"); ok {
+			rest := strings.TrimSpace(after)
 			if rest != "" {
 				return rest
 			}

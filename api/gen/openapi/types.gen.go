@@ -6,6 +6,7 @@
 package openapi
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -2018,6 +2019,19 @@ type ExchangePairingTokenResponse struct {
 	NodeToken string `json:"node_token"`
 }
 
+// ExecutionHint Scoped execution state and event category. No event body, command or prompt.
+type ExecutionHint struct {
+	Activity    string     `json:"activity"`
+	ActivityAt  *time.Time `json:"activity_at,omitempty"`
+	FinishedAt  *time.Time `json:"finished_at,omitempty"`
+	MatterState string     `json:"matter_state"`
+	RunId       string     `json:"run_id"`
+	State       string     `json:"state"`
+	StepId      string     `json:"step_id"`
+	Successor   bool       `json:"successor"`
+	ThreadId    string     `json:"thread_id"`
+}
+
 // ExternalMCPServerDTO defines model for ExternalMCPServerDTO.
 type ExternalMCPServerDTO struct {
 	Command      *string  `json:"command,omitempty"`
@@ -2102,7 +2116,10 @@ type FrontDeskSendRequest struct {
 	RepoDir           *string `json:"repo_dir,omitempty"`
 	SpaceId           *string `json:"space_id,omitempty"`
 	TargetThreadId    *string `json:"target_thread_id,omitempty"`
-	Workdir           *string `json:"workdir,omitempty"`
+
+	// ViewedTurnId Last turn viewed in this browser tab. Read-only context for a progress question, never a routing or authorization instruction.
+	ViewedTurnId *string `json:"viewed_turn_id,omitempty"`
+	Workdir      *string `json:"workdir,omitempty"`
 }
 
 // FrontDeskStreamItemDTO defines model for FrontDeskStreamItemDTO.
@@ -2185,6 +2202,113 @@ type GateOptionDTO struct {
 	Style *string `json:"style,omitempty"`
 }
 
+// GoalBatch defines model for GoalBatch.
+type GoalBatch struct {
+	Changes []GoalChange `json:"changes"`
+	Key     string       `json:"key"`
+}
+
+// GoalChange defines model for GoalChange.
+type GoalChange struct {
+	Action   string            `json:"action"`
+	Blocker  string            `json:"blocker,omitempty"`
+	Cursor   string            `json:"cursor,omitempty"`
+	Cycle    string            `json:"cycle,omitempty"`
+	Due      string            `json:"due,omitempty"`
+	Entry    string            `json:"entry,omitempty"`
+	Evidence string            `json:"evidence,omitempty"`
+	Expires  string            `json:"expires,omitempty"`
+	Id       string            `json:"id,omitempty"`
+	Kind     string            `json:"kind,omitempty"`
+	Matter   string            `json:"matter,omitempty"`
+	Metrics  []GoalMetric      `json:"metrics,omitempty"`
+	Name     string            `json:"name,omitempty"`
+	Next     string            `json:"next,omitempty"`
+	Note     string            `json:"note,omitempty"`
+	Owner    string            `json:"owner,omitempty"`
+	Parent   string            `json:"parent,omitempty"`
+	Reason   string            `json:"reason,omitempty"`
+	Reviews  []GoalEntryReview `json:"reviews,omitempty"`
+	Standard string            `json:"standard,omitempty"`
+	Thread   string            `json:"thread,omitempty"`
+	Turn     string            `json:"turn,omitempty"`
+	Version  int               `json:"version,omitempty"`
+	Vision   string            `json:"vision,omitempty"`
+}
+
+// GoalEntryReview defines model for GoalEntryReview.
+type GoalEntryReview struct {
+	Entry  string      `json:"entry"`
+	Plans  []TopicPlan `json:"plans,omitempty"`
+	Reason string      `json:"reason"`
+	Role   string      `json:"role"`
+}
+
+// GoalMetric defines model for GoalMetric.
+type GoalMetric struct {
+	Baseline  float64 `json:"baseline"`
+	Current   float64 `json:"current"`
+	Direction string  `json:"direction"`
+	Name      string  `json:"name"`
+	Target    float64 `json:"target"`
+	Unit      string  `json:"unit"`
+}
+
+// GoalRevision defines model for GoalRevision.
+type GoalRevision struct {
+	Action         string       `json:"action"`
+	Blocker        string       `json:"blocker"`
+	Cycle          string       `json:"cycle"`
+	Decision       string       `json:"decision"`
+	DecisionSource string       `json:"decisionSource"`
+	Due            string       `json:"due"`
+	Entry          string       `json:"entry"`
+	Evidence       string       `json:"evidence"`
+	Expires        string       `json:"expires"`
+	FollowStep     string       `json:"follow_step,omitempty"`
+	Id             string       `json:"id"`
+	Kind           string       `json:"kind"`
+	Matter         string       `json:"matter"`
+	Metrics        []GoalMetric `json:"metrics"`
+	Name           string       `json:"name"`
+	Next           string       `json:"next"`
+	Note           string       `json:"note"`
+	Owner          string       `json:"owner"`
+	Parent         string       `json:"parent"`
+	Pending        string       `json:"pending"`
+	Phase          int          `json:"phase"`
+	Previous       string       `json:"previous"`
+	ProofSource    string       `json:"proofSource"`
+	Rationale      string       `json:"rationale"`
+	Reason         string       `json:"reason"`
+	Recorded       string       `json:"recorded"`
+	ShareRole      string       `json:"share_role,omitempty"`
+	Source         string       `json:"source"`
+	Standard       string       `json:"standard"`
+	Status         string       `json:"status"`
+	Thread         string       `json:"thread"`
+	Turn           string       `json:"turn"`
+	Version        int          `json:"version"`
+	Vision         string       `json:"vision"`
+
+	// Work Read-only current links. No prompts, log payloads, approval content or cost totals.
+	Work *GoalWork `json:"work,omitempty"`
+}
+
+// GoalWork Read-only current links. No prompts, log payloads, approval content or cost totals.
+type GoalWork struct {
+	// Execution Scoped execution state and event category. No event body, command or prompt.
+	Execution    *ExecutionHint `json:"execution,omitempty"`
+	GateAt       *time.Time     `json:"gate_at,omitempty"`
+	GateState    string         `json:"gate_state"`
+	MatterState  string         `json:"matter_state"`
+	MatterThread string         `json:"matter_thread"`
+	OriginEntry  string         `json:"origin_entry"`
+	OriginThread string         `json:"origin_thread"`
+	PendingGates int            `json:"pending_gates"`
+	RunCreatedAt *time.Time     `json:"run_created_at,omitempty"`
+}
+
 // HarnessDescriptorDTO defines model for HarnessDescriptorDTO.
 type HarnessDescriptorDTO struct {
 	AvailableModels  *[]string `json:"available_models,omitempty"`
@@ -2211,6 +2335,17 @@ type HarnessHealthDTO struct {
 type HealthResponse struct {
 	HubId  string `json:"hub_id"`
 	Status string `json:"status"`
+}
+
+// HubRuntimeDTO defines model for HubRuntimeDTO.
+type HubRuntimeDTO struct {
+	BinarySha256         string         `json:"binary_sha256"`
+	FullRevision         string         `json:"full_revision"`
+	HubId                string         `json:"hub_id"`
+	ImageBound           *bool          `json:"image_bound,omitempty"`
+	ProcessId            string         `json:"process_id"`
+	Version              string         `json:"version"`
+	AdditionalProperties map[string]any `json:"-"`
 }
 
 // HubSettingsDTO defines model for HubSettingsDTO.
@@ -2437,6 +2572,7 @@ type MoveMatterRequestState string
 type NodeDTO struct {
 	ActiveSlots              int                     `json:"active_slots"`
 	Arch                     *string                 `json:"arch,omitempty"`
+	BinarySha256             *string                 `json:"binary_sha256,omitempty"`
 	CachedRepoKeys           *[]string               `json:"cached_repo_keys,omitempty"`
 	Capabilities             *[]string               `json:"capabilities,omitempty"`
 	CapacitySlots            int                     `json:"capacity_slots"`
@@ -2444,11 +2580,13 @@ type NodeDTO struct {
 	CpuUsage                 *float32                `json:"cpu_usage,omitempty"`
 	DiskFreeBytes            *int64                  `json:"disk_free_bytes,omitempty"`
 	DiskTotalBytes           *int64                  `json:"disk_total_bytes,omitempty"`
+	FullRevision             *string                 `json:"full_revision,omitempty"`
 	HarnessDescriptors       *[]HarnessDescriptorDTO `json:"harness_descriptors,omitempty"`
 	HarnessHealth            *[]HarnessHealthDTO     `json:"harness_health,omitempty"`
 	HarnessInstances         *[]string               `json:"harness_instances,omitempty"`
 	Hostname                 *string                 `json:"hostname,omitempty"`
 	Id                       string                  `json:"id"`
+	ImageBound               *bool                   `json:"image_bound,omitempty"`
 	Labels                   *map[string]string      `json:"labels,omitempty"`
 	LastHeartbeatAt          *time.Time              `json:"last_heartbeat_at"`
 	MemFreeBytes             *int64                  `json:"mem_free_bytes,omitempty"`
@@ -2457,6 +2595,7 @@ type NodeDTO struct {
 	NodeCommit               *string                 `json:"node_commit,omitempty"`
 	NodeVersion              *string                 `json:"node_version,omitempty"`
 	OsVersion                *string                 `json:"os_version,omitempty"`
+	ProcessId                *string                 `json:"process_id,omitempty"`
 	RecommendedCapacitySlots *int                    `json:"recommended_capacity_slots,omitempty"`
 	Revoked                  *bool                   `json:"revoked,omitempty"`
 	State                    string                  `json:"state"`
@@ -2952,25 +3091,43 @@ type RouteInboundChannelResponse struct {
 
 // RunDTO defines model for RunDTO.
 type RunDTO struct {
-	BaseRef           *string    `json:"base_ref,omitempty"`
-	CostUsd           *float64   `json:"cost_usd,omitempty"`
-	CreatedAt         *time.Time `json:"created_at,omitempty"`
-	ErrorCode         *string    `json:"error_code,omitempty"`
-	ErrorMessage      *string    `json:"error_message,omitempty"`
-	FinishedAt        *time.Time `json:"finished_at,omitempty"`
-	HarnessInstanceId string     `json:"harness_instance_id"`
-	Id                string     `json:"id"`
-	LastAckedSeq      int64      `json:"last_acked_seq"`
-	LastCheckpointRef *string    `json:"last_checkpoint_ref,omitempty"`
-	MatterId          string     `json:"matter_id"`
-	Model             *string    `json:"model,omitempty"`
-	NodeId            string     `json:"node_id"`
-	ParkedSessionId   *string    `json:"parked_session_id,omitempty"`
-	Prompt            *string    `json:"prompt,omitempty"`
-	Readonly          *bool      `json:"readonly,omitempty"`
-	ReasoningEffort   *string    `json:"reasoning_effort,omitempty"`
-	RepoDir           *string    `json:"repo_dir,omitempty"`
-	ResumeCommand     *string    `json:"resume_command,omitempty"`
+	BaseRef *string `json:"base_ref,omitempty"`
+
+	// CacheReadTokens Included in tokens_in. Missing when unknown.
+	CacheReadTokens *int64 `json:"cache_read_tokens,omitempty"`
+
+	// CacheWriteTokens Included in tokens_in. Missing when unknown.
+	CacheWriteTokens *int64     `json:"cache_write_tokens,omitempty"`
+	ColdRetry        *bool      `json:"cold_retry,omitempty"`
+	CostUsd          *float64   `json:"cost_usd,omitempty"`
+	CreatedAt        *time.Time `json:"created_at,omitempty"`
+	ErrorCode        *string    `json:"error_code,omitempty"`
+	ErrorMessage     *string    `json:"error_message,omitempty"`
+
+	// Execution Scoped execution state and event category. No event body, command or prompt.
+	Execution         *ExecutionHint `json:"execution,omitempty"`
+	FinishedAt        *time.Time     `json:"finished_at,omitempty"`
+	HarnessInstanceId string         `json:"harness_instance_id"`
+	Id                string         `json:"id"`
+	LastAckedSeq      int64          `json:"last_acked_seq"`
+	LastCheckpointRef *string        `json:"last_checkpoint_ref,omitempty"`
+	MatterId          string         `json:"matter_id"`
+	Model             *string        `json:"model,omitempty"`
+	NodeId            string         `json:"node_id"`
+	ParkedSessionId   *string        `json:"parked_session_id,omitempty"`
+	Prompt            *string        `json:"prompt,omitempty"`
+	Readonly          *bool          `json:"readonly,omitempty"`
+	ReasoningEffort   *string        `json:"reasoning_effort,omitempty"`
+	RepoDir           *string        `json:"repo_dir,omitempty"`
+	ReportedCost      *float64       `json:"reported_cost,omitempty"`
+	ReportedInput     *int64         `json:"reported_input,omitempty"`
+	ReportedOutput    *int64         `json:"reported_output,omitempty"`
+	ReportedRead      *int64         `json:"reported_read,omitempty"`
+	ReportedWrite     *int64         `json:"reported_write,omitempty"`
+	ResumeCommand     *string        `json:"resume_command,omitempty"`
+
+	// ResumeRequested Requested native session resume, not proof of a cache hit.
+	ResumeRequested *bool `json:"resume_requested,omitempty"`
 
 	// StallAt Time at which an executing run becomes quiet enough for a progress check.
 	StallAt      *time.Time `json:"stall_at,omitempty"`
@@ -2984,6 +3141,7 @@ type RunDTO struct {
 	TraceId      *string    `json:"trace_id,omitempty"`
 	TurnId       *string    `json:"turn_id,omitempty"`
 	UpdatedAt    *time.Time `json:"updated_at,omitempty"`
+	UsageBasis   *string    `json:"usage_basis,omitempty"`
 	Workdir      *string    `json:"workdir,omitempty"`
 	WorktreePath *string    `json:"worktree_path,omitempty"`
 }
@@ -3352,12 +3510,13 @@ type ThreadInboxItemDTOStatus string
 
 // TopicEntryDTO defines model for TopicEntryDTO.
 type TopicEntryDTO struct {
-	Body      string    `json:"body"`
-	CreatedAt time.Time `json:"created_at"`
-	Id        string    `json:"id"`
-	Kind      string    `json:"kind"`
-	MatterId  string    `json:"matter_id"`
-	ThreadId  string    `json:"thread_id"`
+	Body      string      `json:"body"`
+	CreatedAt time.Time   `json:"created_at"`
+	Id        string      `json:"id"`
+	Kind      string      `json:"kind"`
+	MatterId  string      `json:"matter_id"`
+	Plans     []TopicPlan `json:"plans,omitempty"`
+	ThreadId  string      `json:"thread_id"`
 }
 
 // TopicEntryInput defines model for TopicEntryInput.
@@ -3369,6 +3528,17 @@ type TopicEntryInput struct {
 
 // TopicEntryInputKind defines model for TopicEntryInput.Kind.
 type TopicEntryInputKind string
+
+// TopicPlan defines model for TopicPlan.
+type TopicPlan struct {
+	Matter         string            `json:"matter"`
+	Next           string            `json:"next"`
+	QuestionBodies map[string]string `json:"question_bodies,omitempty"`
+	Questions      []string          `json:"questions"`
+	Standard       string            `json:"standard"`
+	Thread         string            `json:"thread"`
+	Title          string            `json:"title"`
+}
 
 // TopologyAutoExpansionDTO defines model for TopologyAutoExpansionDTO.
 type TopologyAutoExpansionDTO struct {
@@ -3454,22 +3624,25 @@ type TriageTraceDTO struct {
 
 // TurnDTO defines model for TurnDTO.
 type TurnDTO struct {
-	ActiveRunId     *string               `json:"active_run_id,omitempty"`
-	AssistantText   string                `json:"assistant_text"`
-	Attachments     *[]InputAttachmentDTO `json:"attachments,omitempty"`
-	CompletedAt     *time.Time            `json:"completed_at"`
-	CreatedAt       time.Time             `json:"created_at"`
-	Id              string                `json:"id"`
-	Origin          string                `json:"origin"`
-	Seq             int64                 `json:"seq"`
-	SourceActor     *string               `json:"source_actor,omitempty"`
-	SourceChannel   string                `json:"source_channel"`
-	SourceMessageId *string               `json:"source_message_id,omitempty"`
-	Status          TurnDTOStatus         `json:"status"`
-	ThreadId        string                `json:"thread_id"`
-	TriageMeta      *string               `json:"triage_meta,omitempty"`
-	UpdatedAt       time.Time             `json:"updated_at"`
-	UserText        string                `json:"user_text"`
+	ActiveRunId   *string               `json:"active_run_id,omitempty"`
+	AssistantText string                `json:"assistant_text"`
+	Attachments   *[]InputAttachmentDTO `json:"attachments,omitempty"`
+	CompletedAt   *time.Time            `json:"completed_at"`
+	CreatedAt     time.Time             `json:"created_at"`
+
+	// Execution Scoped execution state and event category. No event body, command or prompt.
+	Execution       *ExecutionHint `json:"execution,omitempty"`
+	Id              string         `json:"id"`
+	Origin          string         `json:"origin"`
+	Seq             int64          `json:"seq"`
+	SourceActor     *string        `json:"source_actor,omitempty"`
+	SourceChannel   string         `json:"source_channel"`
+	SourceMessageId *string        `json:"source_message_id,omitempty"`
+	Status          TurnDTOStatus  `json:"status"`
+	ThreadId        string         `json:"thread_id"`
+	TriageMeta      *string        `json:"triage_meta,omitempty"`
+	UpdatedAt       time.Time      `json:"updated_at"`
+	UserText        string         `json:"user_text"`
 }
 
 // TurnDTOStatus defines model for TurnDTO.Status.
@@ -3679,29 +3852,78 @@ type UpdateTriageSettingsRequest struct {
 	TimeoutMs             *int               `json:"timeout_ms,omitempty"`
 }
 
+// UsageAuditRow defines model for UsageAuditRow.
+type UsageAuditRow struct {
+	CacheReadSamples  int     `json:"cache_read_samples"`
+	CacheReadTokens   int64   `json:"cache_read_tokens"`
+	CacheSampleInput  int64   `json:"cache_sample_input"`
+	CacheWriteSamples int     `json:"cache_write_samples"`
+	CacheWriteTokens  int64   `json:"cache_write_tokens"`
+	Canceled          int     `json:"canceled"`
+	Cold              int     `json:"cold"`
+	ColdRetries       int     `json:"cold_retries"`
+	CostUsd           float64 `json:"cost_usd"`
+	Dimension         string  `json:"dimension"`
+	EstimatedUsd      float64 `json:"estimated_usd"`
+	Failed            int     `json:"failed"`
+	Id                string  `json:"id"`
+	Label             string  `json:"label"`
+	MeasuredRuns      int     `json:"measured_runs"`
+	P50Ms             int64   `json:"p50_ms"`
+	P85Ms             int64   `json:"p85_ms"`
+	Pending           int     `json:"pending"`
+	QuotaFailures     int     `json:"quota_failures"`
+	ResumeRequests    int     `json:"resume_requests"`
+	RunMs             int64   `json:"run_ms"`
+	Runs              int     `json:"runs"`
+	Succeeded         int     `json:"succeeded"`
+	TokensIn          int64   `json:"tokens_in"`
+	TokensOut         int64   `json:"tokens_out"`
+	Tools             int     `json:"tools"`
+	UncertainRuns     int     `json:"uncertain_runs"`
+	Unknown           int     `json:"unknown"`
+}
+
 // UsageBreakdownItemDTO defines model for UsageBreakdownItemDTO.
 type UsageBreakdownItemDTO struct {
-	CostUsd     float64 `json:"cost_usd"`
-	Key         string  `json:"key"`
-	Label       string  `json:"label"`
-	Runs        int     `json:"runs"`
-	TokensIn    int64   `json:"tokens_in"`
-	TokensOut   int64   `json:"tokens_out"`
-	TotalTokens int64   `json:"total_tokens"`
+	CacheReadSamples int   `json:"cache_read_samples"`
+	CacheReadTokens  int64 `json:"cache_read_tokens"`
+
+	// CacheSampleInput Sum of inputs with reported valid cache reads.
+	CacheSampleInput  int64   `json:"cache_sample_input"`
+	CacheWriteSamples int     `json:"cache_write_samples"`
+	CacheWriteTokens  int64   `json:"cache_write_tokens"`
+	CostUsd           float64 `json:"cost_usd"`
+	Key               string  `json:"key"`
+	Label             string  `json:"label"`
+	Runs              int     `json:"runs"`
+	TokensIn          int64   `json:"tokens_in"`
+	TokensOut         int64   `json:"tokens_out"`
+	TotalTokens       int64   `json:"total_tokens"`
+	UncertainRuns     int     `json:"uncertain_runs"`
 }
 
 // UsageDailyPointDTO defines model for UsageDailyPointDTO.
 type UsageDailyPointDTO struct {
-	CostUsd     float64 `json:"cost_usd"`
-	Date        string  `json:"date"`
-	Runs        int     `json:"runs"`
-	TokensIn    int64   `json:"tokens_in"`
-	TokensOut   int64   `json:"tokens_out"`
-	TotalTokens int64   `json:"total_tokens"`
+	CacheReadSamples int   `json:"cache_read_samples"`
+	CacheReadTokens  int64 `json:"cache_read_tokens"`
+
+	// CacheSampleInput Sum of inputs with reported valid cache reads.
+	CacheSampleInput  int64   `json:"cache_sample_input"`
+	CacheWriteSamples int     `json:"cache_write_samples"`
+	CacheWriteTokens  int64   `json:"cache_write_tokens"`
+	CostUsd           float64 `json:"cost_usd"`
+	Date              string  `json:"date"`
+	Runs              int     `json:"runs"`
+	TokensIn          int64   `json:"tokens_in"`
+	TokensOut         int64   `json:"tokens_out"`
+	TotalTokens       int64   `json:"total_tokens"`
+	UncertainRuns     int     `json:"uncertain_runs"`
 }
 
 // UsageSummaryResponse defines model for UsageSummaryResponse.
 type UsageSummaryResponse struct {
+	Audit         []UsageAuditRow            `json:"audit"`
 	ByHarness     []UsageBreakdownItemDTO    `json:"by_harness"`
 	ByModel       []UsageBreakdownItemDTO    `json:"by_model"`
 	ByNode        []UsageBreakdownItemDTO    `json:"by_node"`
@@ -3714,15 +3936,23 @@ type UsageSummaryResponse struct {
 
 // UsageTotalsDTO defines model for UsageTotalsDTO.
 type UsageTotalsDTO struct {
-	AvgCostUsd      float64 `json:"avg_cost_usd"`
-	FailedRuns      int     `json:"failed_runs"`
-	QuotaFailedRuns int     `json:"quota_failed_runs"`
-	SucceededRuns   int     `json:"succeeded_runs"`
-	TokensIn        int64   `json:"tokens_in"`
-	TokensOut       int64   `json:"tokens_out"`
-	TotalCostUsd    float64 `json:"total_cost_usd"`
-	TotalRuns       int     `json:"total_runs"`
-	TotalTokens     int64   `json:"total_tokens"`
+	AvgCostUsd       float64 `json:"avg_cost_usd"`
+	CacheReadSamples int     `json:"cache_read_samples"`
+	CacheReadTokens  int64   `json:"cache_read_tokens"`
+
+	// CacheSampleInput Sum of inputs with reported valid cache reads.
+	CacheSampleInput  int64   `json:"cache_sample_input"`
+	CacheWriteSamples int     `json:"cache_write_samples"`
+	CacheWriteTokens  int64   `json:"cache_write_tokens"`
+	FailedRuns        int     `json:"failed_runs"`
+	QuotaFailedRuns   int     `json:"quota_failed_runs"`
+	SucceededRuns     int     `json:"succeeded_runs"`
+	TokensIn          int64   `json:"tokens_in"`
+	TokensOut         int64   `json:"tokens_out"`
+	TotalCostUsd      float64 `json:"total_cost_usd"`
+	TotalRuns         int     `json:"total_runs"`
+	TotalTokens       int64   `json:"total_tokens"`
+	UncertainRuns     int     `json:"uncertain_runs"`
 }
 
 // WorkspaceEntry defines model for WorkspaceEntry.
@@ -3941,6 +4171,12 @@ type ListProjectsParams struct {
 	IncludeArchived *bool `form:"include_archived,omitempty" json:"include_archived,omitempty"`
 }
 
+// ListGoalsParams defines parameters for ListGoals.
+type ListGoalsParams struct {
+	Goal   *string `form:"goal,omitempty" json:"goal,omitempty"`
+	Before *int    `form:"before,omitempty" json:"before,omitempty"`
+}
+
 // ListThreadsParams defines parameters for ListThreads.
 type ListThreadsParams struct {
 	SpaceId *string                 `form:"space_id,omitempty" json:"space_id,omitempty"`
@@ -3956,10 +4192,12 @@ type ListThreadsParamsState string
 
 // SearchThreadCatalogParams defines parameters for SearchThreadCatalog.
 type SearchThreadCatalogParams struct {
-	SpaceId string  `form:"space_id" json:"space_id"`
-	Q       *string `form:"q,omitempty" json:"q,omitempty"`
-	Cursor  *string `form:"cursor,omitempty" json:"cursor,omitempty"`
-	Topic   *string `form:"topic,omitempty" json:"topic,omitempty"`
+	IncludeSystem   *bool   `form:"include_system,omitempty" json:"include_system,omitempty"`
+	ExcludeArchived *bool   `form:"exclude_archived,omitempty" json:"exclude_archived,omitempty"`
+	SpaceId         string  `form:"space_id" json:"space_id"`
+	Q               *string `form:"q,omitempty" json:"q,omitempty"`
+	Cursor          *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Topic           *string `form:"topic,omitempty" json:"topic,omitempty"`
 }
 
 // GetMainThreadParams defines parameters for GetMainThread.
@@ -3976,6 +4214,7 @@ type CancelThreadInboxParams struct {
 // ListTopicEntriesParams defines parameters for ListTopicEntries.
 type ListTopicEntriesParams struct {
 	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Plans  *bool   `form:"plans,omitempty" json:"plans,omitempty"`
 }
 
 // ListScheduledTimersParams defines parameters for ListScheduledTimers.
@@ -4185,6 +4424,9 @@ type CreateRepositoryJSONRequestBody = CreateRepositoryRequest
 // UpdateSpaceSubscriptionJSONRequestBody defines body for UpdateSpaceSubscription for application/json ContentType.
 type UpdateSpaceSubscriptionJSONRequestBody = UpdateSpaceSubscriptionRequest
 
+// ChangeGoalsJSONRequestBody defines body for ChangeGoals for application/json ContentType.
+type ChangeGoalsJSONRequestBody = GoalBatch
+
 // CreateThreadJSONRequestBody defines body for CreateThread for application/json ContentType.
 type CreateThreadJSONRequestBody = CreateThreadRequest
 
@@ -4208,6 +4450,139 @@ type ScheduleWakeupTimerJSONRequestBody = ScheduleWakeupRequest
 
 // PutVaultSecretJSONRequestBody defines body for PutVaultSecret for application/json ContentType.
 type PutVaultSecretJSONRequestBody = PutSecretRequest
+
+// Getter for additional properties for HubRuntimeDTO. Returns the specified
+// element and whether it was found
+func (a HubRuntimeDTO) Get(fieldName string) (value any, found bool) {
+	if a.AdditionalProperties != nil {
+		value, found = a.AdditionalProperties[fieldName]
+	}
+	return
+}
+
+// Setter for additional properties for HubRuntimeDTO
+func (a *HubRuntimeDTO) Set(fieldName string, value any) {
+	if a.AdditionalProperties == nil {
+		a.AdditionalProperties = make(map[string]any)
+	}
+	a.AdditionalProperties[fieldName] = value
+}
+
+// Override default JSON handling for HubRuntimeDTO to handle AdditionalProperties
+func (a *HubRuntimeDTO) UnmarshalJSON(b []byte) error {
+	object := make(map[string]json.RawMessage)
+	err := runtime.JSONUnmarshal(b, &object)
+	if err != nil {
+		return err
+	}
+
+	if raw, found := object["binary_sha256"]; found {
+		err = runtime.JSONUnmarshal(raw, &a.BinarySha256)
+		if err != nil {
+			return fmt.Errorf("error reading 'binary_sha256': %w", err)
+		}
+		delete(object, "binary_sha256")
+	}
+
+	if raw, found := object["full_revision"]; found {
+		err = runtime.JSONUnmarshal(raw, &a.FullRevision)
+		if err != nil {
+			return fmt.Errorf("error reading 'full_revision': %w", err)
+		}
+		delete(object, "full_revision")
+	}
+
+	if raw, found := object["hub_id"]; found {
+		err = runtime.JSONUnmarshal(raw, &a.HubId)
+		if err != nil {
+			return fmt.Errorf("error reading 'hub_id': %w", err)
+		}
+		delete(object, "hub_id")
+	}
+
+	if raw, found := object["image_bound"]; found {
+		err = runtime.JSONUnmarshal(raw, &a.ImageBound)
+		if err != nil {
+			return fmt.Errorf("error reading 'image_bound': %w", err)
+		}
+		delete(object, "image_bound")
+	}
+
+	if raw, found := object["process_id"]; found {
+		err = runtime.JSONUnmarshal(raw, &a.ProcessId)
+		if err != nil {
+			return fmt.Errorf("error reading 'process_id': %w", err)
+		}
+		delete(object, "process_id")
+	}
+
+	if raw, found := object["version"]; found {
+		err = runtime.JSONUnmarshal(raw, &a.Version)
+		if err != nil {
+			return fmt.Errorf("error reading 'version': %w", err)
+		}
+		delete(object, "version")
+	}
+
+	if len(object) != 0 {
+		a.AdditionalProperties = make(map[string]any)
+		for fieldName, fieldBuf := range object {
+			var fieldVal any
+			err := runtime.JSONUnmarshal(fieldBuf, &fieldVal)
+			if err != nil {
+				return fmt.Errorf("error unmarshaling field %s: %w", fieldName, err)
+			}
+			a.AdditionalProperties[fieldName] = fieldVal
+		}
+	}
+	return nil
+}
+
+// Override default JSON handling for HubRuntimeDTO to handle AdditionalProperties
+func (a HubRuntimeDTO) MarshalJSON() ([]byte, error) {
+	var err error
+	object := make(map[string]json.RawMessage)
+
+	object["binary_sha256"], err = runtime.JSONMarshal(a.BinarySha256)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'binary_sha256': %w", err)
+	}
+
+	object["full_revision"], err = runtime.JSONMarshal(a.FullRevision)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'full_revision': %w", err)
+	}
+
+	object["hub_id"], err = runtime.JSONMarshal(a.HubId)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'hub_id': %w", err)
+	}
+
+	if a.ImageBound != nil {
+		object["image_bound"], err = runtime.JSONMarshal(a.ImageBound)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'image_bound': %w", err)
+		}
+	}
+
+	object["process_id"], err = runtime.JSONMarshal(a.ProcessId)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'process_id': %w", err)
+	}
+
+	object["version"], err = runtime.JSONMarshal(a.Version)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'version': %w", err)
+	}
+
+	for fieldName, field := range a.AdditionalProperties {
+		object[fieldName], err = runtime.JSONMarshal(field)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling '%s': %w", fieldName, err)
+		}
+	}
+	return runtime.JSONMarshal(object)
+}
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
@@ -4616,6 +4991,12 @@ type ServerInterface interface {
 
 	// (PUT /api/v1/spaces/{id}/subscription)
 	UpdateSpaceSubscription(w http.ResponseWriter, r *http.Request, id string)
+
+	// (GET /api/v1/spaces/{space}/goals)
+	ListGoals(w http.ResponseWriter, r *http.Request, space string, params ListGoalsParams)
+
+	// (POST /api/v1/spaces/{space}/goals)
+	ChangeGoals(w http.ResponseWriter, r *http.Request, space string)
 
 	// (POST /api/v1/steps/{id}/skip)
 	SkipStep(w http.ResponseWriter, r *http.Request, id string)
@@ -8276,6 +8657,87 @@ func (siw *ServerInterfaceWrapper) UpdateSpaceSubscription(w http.ResponseWriter
 	handler.ServeHTTP(w, r)
 }
 
+// ListGoals operation middleware
+func (siw *ServerInterfaceWrapper) ListGoals(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "space" -------------
+	var space string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "space", r.PathValue("space"), &space, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "space", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListGoalsParams
+
+	// ------------- Optional query parameter "goal" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "goal", r.URL.Query(), &params.Goal, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "goal"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "goal", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "before" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "before", r.URL.Query(), &params.Before, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "before"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "before", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListGoals(w, r, space, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ChangeGoals operation middleware
+func (siw *ServerInterfaceWrapper) ChangeGoals(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "space" -------------
+	var space string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "space", r.PathValue("space"), &space, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "space", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ChangeGoals(w, r, space)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // SkipStep operation middleware
 func (siw *ServerInterfaceWrapper) SkipStep(w http.ResponseWriter, r *http.Request) {
 
@@ -8397,6 +8859,32 @@ func (siw *ServerInterfaceWrapper) SearchThreadCatalog(w http.ResponseWriter, r 
 
 	// Parameter object where we will unmarshal all parameters from the context
 	var params SearchThreadCatalogParams
+
+	// ------------- Optional query parameter "include_system" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "include_system", r.URL.Query(), &params.IncludeSystem, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "include_system"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "include_system", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "exclude_archived" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "exclude_archived", r.URL.Query(), &params.ExcludeArchived, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "exclude_archived"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "exclude_archived", Err: err})
+		}
+		return
+	}
 
 	// ------------- Required query parameter "space_id" -------------
 
@@ -8693,6 +9181,19 @@ func (siw *ServerInterfaceWrapper) ListTopicEntries(w http.ResponseWriter, r *ht
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "plans" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "plans", r.URL.Query(), &params.Plans, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "plans"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "plans", Err: err})
 		}
 		return
 	}
@@ -9131,6 +9632,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 		ErrorHandlerFunc:   options.ErrorHandlerFunc,
 	}
 
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{space}/goals", wrapper.ListGoals)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{space}/goals", wrapper.ChangeGoals)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/healthz", wrapper.GetHealthz)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/auth/login", wrapper.LoginWithToken)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/auth/logout", wrapper.LogoutSession)

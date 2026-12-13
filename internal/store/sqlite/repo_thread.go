@@ -111,6 +111,19 @@ func (b *repoBundle) ListThreads(ctx context.Context, scope domain.AuthScope, fi
 		return nil, err
 	}
 	q := b.r.WithContext(ctx).Model(&threadRow{}).Where("tenant_id = ?", scope.TenantID)
+	if len(filter.IDs) > 0 {
+		q = q.Where("owner_user_id = ? AND id IN ?", scope.UserID, filter.IDs)
+	}
+	if filter.Catalog {
+		if !filter.IncludeSystem {
+			q = q.Where("source_channel NOT LIKE ?", "system:%")
+		}
+		if filter.ExcludeArchived && filter.IncludeSystem {
+			q = q.Where("(state <> ? OR source_channel LIKE ?)", domain.ThreadStateArchived, "system:%")
+		} else if filter.ExcludeArchived {
+			q = q.Where("state <> ?", domain.ThreadStateArchived)
+		}
+	}
 	if filter.Cursor != "" || filter.Search != "" || filter.Topic != "" || filter.Catalog {
 		q = q.Where("owner_user_id = ?", scope.UserID)
 		if filter.Cursor != "" {
@@ -360,7 +373,7 @@ func (b *repoBundle) CompleteTurn(ctx context.Context, scope domain.AuthScope, t
 		"completed_at": ts,
 		"updated_at":   ts,
 	}
-	if assistantText != "" {
+	if assistantText != "" || status == domain.TurnStatusRunning {
 		updates["assistant_text"] = assistantText
 	}
 	res := b.w.WithContext(ctx).Model(&turnRow{}).
@@ -1077,4 +1090,67 @@ func mapDisambiguation(row frontDeskDisambiguationRow) (domain.FrontDeskDisambig
 		CreatedAt:        time.Unix(0, row.CreatedAt).UTC(),
 		UpdatedAt:        time.Unix(0, row.UpdatedAt).UTC(),
 	}, nil
+}
+
+// RoutedReplies projects the exact target, never the latest message of a stream.
+func (b *repoBundle) RoutedReplies(ctx context.Context, scope domain.AuthScope, space, main string, ids []string) (map[string]domain.RoutedReply, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]domain.RoutedReply, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	var rows []struct{ ID, Status, State, AssistantText, RunID, ThreadID string }
+	err = b.r.WithContext(ctx).Raw(`SELECT src.id, dst.status, coalesce(r.state,i.status) AS state, dst.assistant_text, r.id AS run_id,t.id AS thread_id
+ FROM turns src
+ JOIN threads m ON m.id=src.thread_id AND m.tenant_id=src.tenant_id
+ JOIN threads t ON t.id=json_extract(src.triage_meta_json,'$.routed_thread_id')
+ AND t.tenant_id=m.tenant_id AND t.owner_user_id=m.owner_user_id AND t.space_id=m.space_id
+ LEFT JOIN thread_inbox i ON i.id=json_extract(src.triage_meta_json,'$.routed_inbox_id') AND i.tenant_id=t.tenant_id AND i.thread_id=t.id
+ LEFT JOIN turns dst ON dst.id=coalesce(json_extract(src.triage_meta_json,'$.routed_turn_id'),i.consumed_turn_id)
+ AND dst.thread_id=t.id AND dst.tenant_id=t.tenant_id
+ LEFT JOIN runs r ON r.id=dst.active_run_id AND r.turn_id=dst.id AND r.tenant_id=t.tenant_id
+ WHERE m.id=? AND m.kind='main' AND m.tenant_id=? AND m.owner_user_id=? AND m.space_id=?
+ AND src.id IN ? AND src.origin='web' AND src.source_channel='web' AND coalesce(src.source_actor,'')='' AND coalesce(m.origin_mask_id,'')='' AND json_valid(src.triage_meta_json) AND coalesce(t.origin_mask_id,'')='' AND t.source_channel IN ('web','frontdesk')
+ AND ((dst.source_channel IN ('web','frontdesk') AND dst.origin='web' AND coalesce(dst.source_actor,'')='') OR (dst.id IS NULL AND i.status IN ('queued','canceled') AND i.source_channel='web' AND i.origin='web' AND coalesce(i.source_actor,'')=''))`,
+		main, scope.TenantID, scope.UserID, space, ids).Scan(&rows).Error
+	if err != nil {
+		return nil, b.store.classifyErr(err)
+	}
+	for _, row := range rows {
+		reply := ""
+		switch {
+		case row.State == "awaiting_approval":
+			reply = "等待审批，请进入会话处理。"
+		case row.State == "outcome_unknown":
+			reply = "执行结果待对账，请勿重复派发。"
+		case strings.HasPrefix(row.State, "failed_") || row.State == "canceled" || row.Status == "failed" || row.Status == "canceled":
+			reply = row.AssistantText
+
+		case row.Status == "succeeded" && (row.State == "" || row.State == "succeeded"):
+			reply = row.AssistantText
+			if reply == "" {
+				reply = "未收到可核对的答复正文。"
+			}
+
+		}
+		out[row.ID] = domain.RoutedReply{Text: reply, RunID: row.RunID, ThreadID: row.ThreadID, State: row.State}
+	}
+	return out, b.goalReceiptRuns(ctx, scope, space, main, ids, out)
+}
+
+// LatestCompletedRunID skips front-desk receipts without loading conversation bodies.
+func (b *repoBundle) LatestCompletedRunID(ctx context.Context, scope domain.AuthScope, threadID string) (string, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return "", err
+	}
+	var row turnRow
+	err = b.r.WithContext(ctx).Select("active_run_id").Where("tenant_id = ? AND thread_id = ? AND status = ? AND active_run_id <> ''", scope.TenantID, threadID, string(domain.TurnStatusSucceeded)).Order("seq DESC").Limit(1).Find(&row).Error
+	if err != nil {
+		return "", b.store.classifyErr(err)
+	}
+	return row.ActiveRunID, nil
 }

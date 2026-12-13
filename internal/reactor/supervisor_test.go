@@ -24,6 +24,7 @@ type fakeSupervisorStore struct {
 func (f *fakeSupervisorStore) WithTx(ctx context.Context, fn func(context.Context, domain.Repos) error) error {
 	return fn(ctx, f)
 }
+func (f *fakeSupervisorStore) Goals() domain.GoalRepo                     { return nil }
 func (f *fakeSupervisorStore) Threads() domain.ThreadRepo                 { return nil }
 func (f *fakeSupervisorStore) Spaces() domain.SpaceRepo                   { return nil }
 func (f *fakeSupervisorStore) Projects() domain.ProjectRepo               { return nil }
@@ -94,6 +95,9 @@ func (f *fakeSupervisorStore) TransitionRunState(context.Context, domain.AuthSco
 }
 func (f *fakeSupervisorStore) UpdateRunProgress(context.Context, domain.AuthScope, string, domain.RunProgress) error {
 	return nil
+}
+func (f *fakeSupervisorStore) RunAudits(context.Context, domain.AuthScope, []string) ([]domain.RunAudit, error) {
+	return nil, nil
 }
 func (f *fakeSupervisorStore) ListRunsSince(context.Context, domain.AuthScope, time.Time, int) ([]domain.Run, error) {
 	return nil, nil

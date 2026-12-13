@@ -16,6 +16,7 @@ type Store interface {
 // Repos aggregates narrow domain repository contracts available both inside and outside a transaction.
 type Repos interface {
 	Threads() ThreadRepo
+	Goals() GoalRepo
 	Spaces() SpaceRepo
 	Projects() ProjectRepo
 	Repositories() RepositoryRepo
@@ -101,10 +102,11 @@ type ArtifactRepo interface {
 
 // MatterFilter restricts Matter listings.
 type MatterFilter struct {
-	SpaceID   string
-	ProjectID string
-	State     MatterState
-	Limit     int
+	SourceThreads []string
+	SpaceID       string
+	ProjectID     string
+	State         MatterState
+	Limit         int
 }
 
 // MatterRepo persists Spaces, Projects, and Matters.
@@ -128,6 +130,7 @@ type MatterRepo interface {
 
 // StepRunRepo persists Steps and Runs while enforcing the single-active-run-per-step invariant.
 type StepRunRepo interface {
+	RunAudits(context.Context, AuthScope, []string) ([]RunAudit, error)
 	CreateStep(ctx context.Context, scope AuthScope, step Step) error
 	GetStep(ctx context.Context, scope AuthScope, id string) (Step, error)
 	ListStepsByMatter(ctx context.Context, scope AuthScope, matterID string) ([]Step, error)
@@ -162,12 +165,22 @@ type RunProgress struct {
 
 // RunPatch holds optional fields updated alongside a Run state transition.
 type RunPatch struct {
+	UsageBasis string
+
+	ReportedInput  *int64
+	ReportedOutput *int64
+	ReportedRead   *int64
+	ReportedWrite  *int64
+	ReportedCost   *float64
+
 	Summary           string
 	ParkedSessionID   string
 	WorktreePath      string
 	LastCheckpointRef string
 	ErrorCode         string
 	ErrorMessage      string
+	CacheReadTokens   *int64
+	CacheWriteTokens  *int64
 	TokensIn          int64
 	TokensOut         int64
 	CostUSD           float64

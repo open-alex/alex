@@ -1,0 +1,553 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; base-uri 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'">
+<title>目标 · Alex</title>
+<style>
+*{box-sizing:border-box;min-width:0}
+body{margin:0;font:14px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;color:#232d36;overflow-wrap:anywhere}
+button,select,input,textarea{font:inherit;color:inherit;padding:7px 11px;border-radius:7px;background:white;border:1px solid #dae0e4}
+button,select{cursor:pointer}button{display:inline-flex;align-items:center;gap:7px;text-align:left;border-color:transparent;background:transparent}
+button:hover,.row:hover{background:#eef4f3}svg{flex:none;vertical-align:middle}
+aside{position:fixed;inset:0 auto 0 0;width:204px;background:#f6f7f8;border-right:1px solid #e4e8ea;padding:16px 12px;overflow:auto;z-index:3}
+main{margin-left:204px}.nav,aside select{width:100%}.nav{gap:12px;color:#49555f;margin:1px 0}
+aside select{margin:16px 0}.brand{font-weight:650;font-size:19px;padding-left:9px}.brand b{display:inline-block;border-radius:8px;width:28px;text-align:center;margin-right:9px}
+.flex,header,footer{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.right{margin-left:auto}header{padding:13px 24px;border-bottom:1px solid #e4e8ea}
+.wrap{padding:17px 24px 50px;max-width:1500px;margin:auto}
+h1,h2,h3{margin:0;font-size:19px}h2{font-size:17px}h3{font-size:14px}p{white-space:pre-line;margin:7px 0}
+small,time,.labels{font-size:12px;color:#62717e;font-weight:400}
+.on{background:#e0f0eb;color:#006856;font-weight:600}
+.primary,.brand b{background:#006b5a;color:white}.primary:hover{background:#005145}
+.btn{border-color:#dae0e4}.link{color:#006b5a;font-size:13px;padding:3px 0}
+.filters{margin-bottom:14px}.filters button{padding:6px 10px}
+#q{width:clamp(170px,18vw,310px)}
+.grid{display:grid;grid-template-columns:1.45fr 74px 1.6fr 98px 1fr 72px;gap:12px;align-items:center;padding:11px 12px}
+.labels{padding-block:6px}.group,.note{background:#f4f6f7;border-radius:6px;margin-top:6px}
+.group button{font-weight:600}.group .right{font-size:13px;font-weight:400;color:#576773}
+.row,.entry{border-bottom:1px solid #e6eaec}.row{cursor:pointer;font-size:13px}
+.title{display:block;font-size:14px;font-weight:560;padding:0;max-width:100%}
+.row small{display:block;margin-top:2px}.state{font-size:12px;color:#006956}
+.state:before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:currentColor;margin-right:6px}
+.wait{color:#9a5312}.pause{color:#697581}.done{color:#466c97}
+.detail{max-width:900px;margin:auto}.detail h1{margin:10px 0;font-size:22px}
+.note{padding:14px;margin:14px 0}.entry{padding:14px 0}.tabs{margin-top:16px;border-bottom:1px solid #e4e8ea;gap:2px}
+.tabs .on{background:white;border-radius:0;border-bottom:2px solid #006956}
+dialog{width:min(530px,94vw);max-height:90dvh;border:1px solid #e4e8ea;border-radius:13px;padding:22px;color:inherit;box-shadow:0 18px 70px #15243326}
+dialog::backdrop,#shade{background:#15243347}
+label{display:block;margin:12px 0;font-size:13px}label input,label select,label textarea{display:block;width:100%;margin-top:5px}
+textarea{min-height:74px}footer{justify-content:end;margin-top:18px}
+.mobile,#shade,.src{display:none}
+@media(max-width:1150px){
+.grid{grid-template-columns:1.3fr 62px 1.5fr 85px 1fr;gap:9px}.row .origin,.origin{display:none}.src{display:inline}
+header,.wrap{padding-inline:16px}}
+@media(max-width:930px){
+aside,.wide{display:none}.open aside,.mobile{display:block}.open #shade{display:block;position:fixed;inset:0;z-index:2}main{margin:0}}
+@media(max-width:720px){
+body{font-size:13px}header,.wrap{padding:12px}.labels{display:none}
+.filters{gap:4px}.filters button,header button,.tabs button{padding:7px}
+.filters .right{margin:0;flex-basis:100%}#q{flex:1;min-width:130px}
+.grid.row{grid-template-columns:1fr auto;gap:6px 10px;padding:13px 7px}
+.next{grid-column:1/-1}.row .state{justify-self:end}.evidence{justify-self:end;max-width:170px}
+header{gap:3px}dialog{padding:16px}input,textarea,select{font-size:16px}}
+dialog.conversation{width:min(635px,95vw)}
+.conversation img{width:100%;display:block;margin:9px auto;max-height:42vh;object-fit:contain}
+.conversation summary{color:#006959;cursor:pointer}
+.conversation .entry{padding:10px 0}
+.conversation #drop{border:1px dashed #a7bbb6;border-radius:10px;padding:12px;margin:14px 0}
+#material{width:100%;border:0;resize:vertical;min-height:96px}
+#correction{flex:1;min-width:155px}
+.excerpt{max-height:130px;overflow:auto}
+#hint{font-size:13px;color:#586774}
+button:disabled{cursor:default;opacity:.48}
+.conversation footer{position:sticky;bottom:-22px;padding:12px 0;background:white;border-top:1px solid #e4e8ea}
+@media(max-width:720px){.conversation footer{bottom:-16px}.conversation .note{padding:10px}}
+</style>
+<aside></aside><div id="shade" data-do="menu"></div><main></main><dialog></dialog>
+<script>
+const paths={
+ home:'M3 10 12 3l9 7v11h-6v-7H9v7H3z',topic:'M21 11a9 9 0 0 1-13 8l-5 2 1-6a9 9 0 1 1 17-4Z',
+ goal:'M21 12a9 9 0 1 1-9-9m5 9a5 5 0 1 1-5-5m0 5 9-9m-4 0v4h4',
+ board:'M3 4h18v16H3zM8 8v7m4-7v3m4-3v9',book:'M2 5q5-2 10 1 5-3 10-1v15q-5-2-10 0-5-2-10 0zM12 6v14',
+ clock:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2',node:'M9 3h6v6H9zM3 16h6v5H3zm12 0h6v5h-6zM12 9v4m-6 3v-3h12v3',
+ pulse:'M2 12h5l3-9 4 18 3-9h5',menu:'M3 6h18M3 12h18M3 18h18',down:'M6 9l6 6 6-6',arrow:'M4 12h16m-6-6 6 6-6 6',
+ check:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M8 12l3 3 5-6',file:'M5 3h9l5 5v13H5zM14 3v6h5M9 13h6m-6 4h4'
+}
+const icon=(name,size=18)=>`<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[name]}"/></svg>`
+const btn=(action,label,style='link')=>`<button data-do="${action}" class="${style}">${label}</button>`
+const nav=[['home','总台','desk'],['topic','话题','topics'],['goal','目标','goal'],['board','事项看板','matters'],['clock','定时任务','timers'],['pulse','事件流','events'],['book','知识库与密钥','knowledge'],['node','Hub 与节点','nodes'],['pulse','运行与诊断','diagnostics']]
+
+const $=s=>document.querySelector(s)
+const e=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
+const now=()=>new Date().toLocaleString('zh-CN',{hour12:false})
+const spaces=['默认空间','个人空间'].map(name=>({name,groups:[],goals:[],imports:[]}))
+let s=spaces[0],page='list',g,tab='概览',filter='全部',period='',query='',fold=new Set(),pos=0
+s.groups=['Alex 开源演进','改善团队协作','服务可靠性']
+const cycles=['2026 Q4','2027 Q1','长期']
+function make(name,group,next,date,rule,block='',proof='',source='本地',cycle=cycles[0]){
+ const a={id:s.goals.length,name,group,next,date,rule,block,source,cycle,status:'进行中',proof:[],log:[],decisions:[],metrics:[],phase:1}
+ s.goals.push(a)
+ if(proof)a.proof.push({text:proof,time:'12/11 16:20',origin:source})
+ return a
+}
+function log(a,title,body,time=now()){a.log.unshift({title,body,time})}
+function decide(a,text,why,time=now()){
+ const old=a.decisions[0]?.text
+ a.decisions.unshift({text,why,time})
+ log(a,'决策变更',(old?old+' → ':'')+text+'\n原因 · '+why,time)
+}
+const first=make('跨会话接续目标',0,'复核多目标工作台','2026-12-15','空知识库下从总台找回原因、卡点和下一步，每项可追溯。','单目标首页评审未通过','回放 6 例，2 例缺来源')
+decide(first,'打开最近一个目标','先验证跨会话接续','11/21 10:00')
+decide(first,'先列出全部目标，再进入详情','并行目标容易遗漏，评审要求直接看到各自卡点','12/10 14:00')
+make('独立分支交付',0,'确认新分支推送边界','2026-12-18','隔离环境可独立推送并读回提交','缺受控推送入口','接口清单仅有合并操作')
+make('简化首次安装',0,'复查安装文档','2026-12-22','三种环境均可首次启动','','安装回放 3/3 成功').status='已完成'
+const okr=make('缩短协作反馈周期',1,'核对本周评审样本','2026-12-31','两项 KR 同时达到目标','','周报 · 45/50 按时回复','飞书')
+okr.kind='OKR'
+okr.metrics=[{name:'按时回复率',base:72,target:95,unit:'%',hist:[72,84,90]},{name:'首次反馈耗时',base:36,target:12,unit:'小时',down:true,hist:[36,28,21]}]
+make('减少重复会议',1,'分析取消后的反馈','2026-12-19','连续两周每周例会不超过 3 场','','上周例会 4 场','飞书')
+make('完善交接清单',1,'收集新成员反馈','2027-01-12','两次无口头补充的交接成功','','','本地',cycles[1])
+const kpi=make('降低请求延迟',2,'复测高峰时段','2026-12-16','P95 不高于 200 ms','','监测摘要 · 230 ms','通用表格')
+kpi.kind='KPI'
+kpi.metrics=[{name:'请求延迟 P95',base:360,target:200,unit:'ms',down:true,hist:[360,310,265,230]}]
+make('恢复演练',2,'安排下一次窗口','2026-12-21','恢复后抽检数据一致','等待维护窗口','抽检 20 条一致').status='已暂停'
+make('研究离线检索可行性',-1,'比较低内存下的召回结果','2027-01-08','无需交付物。用两轮观察记录说明是否值得继续。','','首轮观察 · 10 条命中 7 条','本地',cycles[1])
+okr.proof.push({text:'首次反馈耗时 · 本周 50 条评审记录，平均 21 小时',time:'12/11 16:15',origin:'飞书'})
+first.records=[['话题 · 工作台评审','单目标详情遮住了并行目标的卡点。首页改为愿景分组列表，保留详情。','12/10 14:00'],['事项 · 跨会话回放','新主对话回放 6 例，其中 2 例未引用决策来源。下一轮逐条核对原记录。','12/11 16:20']]
+for(const a of s.goals){
+ if(!a.decisions.length)decide(a,a.next,'对照标准核验「'+a.rule+'」','12/08 09:30')
+ if(a.proof.length)log(a,'证据 · '+a.source,a.proof[0].text,a.proof[0].time)
+ if(a.status==='已完成')log(a,'第 1 阶段 · 确认达成','三种环境安装回放均成功。','12/12 10:00')
+}
+const group=i=>s.groups[i]??'独立目标'
+const state=a=>a.status==='进行中'&&a.block?'受阻':a.status
+const badge=a=>'<span class="state '+({'受阻':'wait','已完成':'done','已暂停':'pause'}[state(a)]||'')+'">'+state(a)+'</span>'
+const opts=(values,v)=>values.map(x=>'<option '+(x===v?'selected':'')+'>'+e(x)+'</option>').join('')
+const item=(title,body,time='')=>`<div class="entry"><small>${e(time)}</small><h3>${e(title)}</h3><p>${e(body)}</p></div>`
+const empty='<p><small>暂无记录</small></p>'
+const groups=()=>[...s.groups.keys(),-1]
+function rows(){
+ const matches=s.goals.filter(a=>(!period||a.cycle===period)&&(filter==='全部'||(filter==='需关注'?!!a.block&&a.status!=='已完成':filter===a.status))&&
+ [a.name,a.block,a.next,a.source,a.owner,a.lastImport,a.kind,group(a.group),a.rule,...a.proof.map(p=>p.text)].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
+ return groups().map(i=>{
+ const list=matches.filter(a=>a.group===i)
+ if(!list.length&&(query||period||filter!=='全部'||i===-1))return ''
+ return `<div class="group flex">${btn('fold:'+i,(fold.has(i)?'›':'⌄')+'　'+e(group(i))+' <small>'+list.length+'</small>','')}${btn('new:'+i,'＋ 目标','right')}</div>`+
+ (fold.has(i)?'':list.map(a=>`<div class="grid row" data-do="view:${a.id}">
+ <div>${btn('view:'+a.id,e(a.name),'title')}<small>${a.kind||(a.parent!=null?'↳ '+e(s.goals[a.parent].name):a.cycle)}<span class="src"> · ${e(a.lastImport||a.source)}</span></small></div>
+ ${badge(a)}<div class="next">${a.block?'<div class="wait">'+e(a.block)+'</div>':''}${a.status==='已完成'?'已复盘':e(a.next)}</div>
+ <time>${a.date.slice(2).replaceAll('-','/')} · ${a.kind==='OKR'?'截止':'复查'}</time>
+ ${a.proof.length?btn('proof:'+a.id,icon('file',14)+e(a.proof[0].text)+(a.proof[0].stale?' · 旧标准':''),'link evidence'):'<small>暂无证据</small>'}
+ <small class="origin">${e(a.lastImport||a.source)}</small></div>`).join(''))
+ }).join('')||'<div class="note">没有符合条件的目标 '+btn('clear','清空筛选')+'</div>'
+}
+function list(){
+ return `<div class="flex filters">${['全部','需关注','进行中','已完成'].map(x=>btn('filter:'+x,x,filter===x?'on':'')).join('')}<span class="right"></span>
+ <input type="search" id="q" placeholder="搜索目标、卡点、证据" value="${e(query)}" aria-label="搜索">
+ <select id="period" aria-label="周期"><option value="">全部周期</option>${opts(cycles,period)}</select></div>
+ <div class="grid labels"><span>目标</span><span>状态</span><span>卡点 / 下一步</span><span>日期</span><span>最近证据</span><span class="origin">来源</span></div><div id="rows">${rows()}</div>`
+}
+const tabs=['概览','决策历史','工作日志','阶段复盘']
+const history=a=>a.log.map(r=>item(r.title,r.body,r.time)).join('')||empty
+const passed=m=>m.down?m.hist.at(-1)<=m.target:m.hist.at(-1)>=m.target
+function metrics(){
+ return g.metrics.map((m,i)=>item((g.kind==='OKR'?'KR · ':'')+m.name+'　'+(passed(m)?'达标':'未达标'),
+ '基线 '+m.base+'　当前 '+m.hist.at(-1)+'　目标 '+(m.down?'≤ ':'≥ ')+m.target+' '+m.unit+'\n实际值趋势　'+m.hist.join(' → ')+' '+m.unit,g.cycle+' · '+(m.down?'越低越好':'越高越好'))+
+ btn('measure:'+i,'记录实际值')+(g.kind==='KPI'?btn('reuse','复用 KPI','btn'):'')).join('')
+}
+function content(){
+ if(tab==='工作日志')return history(g)
+ if(tab==='决策历史')return btn('decision','修改决策','btn')+(g.decisions.map((d,i)=>item('版本 '+(g.decisions.length-i)+(i?'':' · 当前'),(g.decisions[i+1]?'原决定　'+g.decisions[i+1].text+'\n':'')+'决定　'+d.text+'\n原因　'+d.why,d.time)).join('')||empty)
+ if(tab==='阶段复盘')return item('第 '+g.phase+' 阶段 · '+state(g),g.rule+'\n'+check())+btn('review','记录复盘','btn')+
+ g.log.filter(r=>r.title.includes('阶段')).map(r=>item(r.title,r.body,r.time)).join('')
+ const children=s.goals.filter(a=>a.parent===g.id)
+ return `<div class="entry"><div class="flex"><h3>完成标准</h3>${btn('rule','编辑')}</div><p>${e(g.rule)}</p>${metrics()}</div>
+ <div class="entry"><div class="flex"><h3>证据</h3>${btn('proof:'+g.id,'查看全部')}</div>${g.proof.length?'<p>'+e(g.proof[0].text)+(g.proof[0].stale?' · 旧标准':'')+'</p>':empty}</div>
+ <div class="entry"><div class="flex"><h3>当前决策</h3>${btn('decision','修改决策')}</div>${g.decisions.length?'<p>'+e(g.decisions[0].text)+' · '+e(g.decisions[0].why)+'</p>':empty}</div>
+ ${g.records?'<div class="entry flex"><h3>关联记录</h3>'+records()+'</div>':''}
+ <div class="entry"><div class="flex"><h3>子目标</h3>${btn('child','＋ 子目标')}</div>${children.map(a=>'<p>'+btn('view:'+a.id,e(a.name))+'　'+badge(a)+'</p>').join('')||empty}</div>`
+}
+function records(){
+ return (g.records||[]).map(([title],i)=>btn('record:'+i,e(title))).join(' ')
+}
+function detail(){
+ return `<div class="detail"><div class="flex"><small>${e(group(g.group))} / ${g.cycle} · ${e(g.source)} · ${g.date}${g.owner?' · 负责人 '+e(g.owner):''}</small>${g.parent!=null?btn('view:'+g.parent,'上级目标') :''}${badge(g)}</div>
+ <h1>${e(g.name)}</h1>
+ <div class="note">${g.block?'<p class="wait">'+e(g.block)+'</p>':''}<p>${g.status==='已完成'?'已完成 · 等待新阶段确认':'下一步　'+e(g.next)}</p>
+ <small>最近变化　${e(g.log[0]?.title)} · ${e(g.log[0]?.body)}</small></div>
+ <div class="flex">${btn('progress','记录进展','primary')}${btn('desk',icon('topic',16)+'总台接续','btn')}${g.status==='已完成'?btn('stage','开启下一阶段','btn'):btn('pause',g.status==='已暂停'?'继续':'暂停','btn')}${btn('review','阶段复盘','btn')}</div>
+ <div class="tabs flex">${tabs.map(t=>btn('tab:'+t,t,t===tab?'on':'')).join('')}</div>${content()}</div>`
+}
+function desk(){
+ return `<div class="detail"><label>当前目标<select id="chosen">${opts(s.goals.map(a=>a.name),g?.name)}</select></label>
+ ${'<label>主对话<textarea id="ask">上次为什么改、现在卡哪、下一步呢？</textarea></label>'+btn('ask','发送','primary')+' <small>本地记录摘要 · 未接模型</small><div id="reply"></div>'+btn('chatImport','对话导入','btn')}</div>`
+}
+function answer(){
+ const question=$('#ask').value.trim()
+ if(/导入|录进来|录入|录到|录进去/.test(question))return intake(/https?:\/\//i.test(question)?question:'')
+ if(!g){$('#reply').textContent='当前空间没有目标。';return}
+ const match=s.goals.filter(a=>question.includes(a.name))
+ if(match.length>1){$('#reply').textContent='涉及多个目标，请分别查询。';return}
+ if(match.length){g=match[0];$('#chosen').selectedIndex=g.id}
+ const d=g.decisions[0]
+ const changes=g.log.slice(0,g.log.length-(g.readCount||0))
+ const summary=changes.map(r=>r.time+'　'+r.title+' · '+r.body).join('\n')||'上次查看后没有新记录'
+ $('#reply').innerHTML=item(g.name,$('#ask').value)+item('离开后的变化',summary)+
+ item('当前结论',(d?d.text+'。原因是'+d.why:'暂无决策依据')+'\n'+state(g)+' · '+(g.block||'无已知卡点')+'\n下一步 · '+(g.status==='已完成'?'等待新阶段确认':g.next))+
+ '<div class="flex">'+btn('tab:决策历史','决策原文')+btn('tab:工作日志','工作日志')+btn('proof:'+g.id,'证据')+btn('advance','继续推进','primary')+'</div><div class="flex">'+records()+'</div>'
+ g.readCount=g.log.length
+}
+function render(){
+ $('aside').innerHTML='<div class="brand"><b>A</b>Alex</div><select id="space" aria-label="空间">'+opts(spaces.map(x=>x.name),s.name)+'</select>'+
+ nav.map(([i,l,a])=>btn(a,icon(i)+l,'nav '+(a===(page==='desk'?'desk':'goal')?'on':''))).join('')+
+ '<div class="entry"><small>最近记录</small></div>'+s.goals.slice(0,3).map(a=>btn('view:'+a.id,icon('topic',16)+e(a.name),'nav')).join('')
+ $('main').innerHTML=`<header>${btn('menu',icon('menu'),'mobile')}${page==='list'?'<h1>目标</h1>':btn('goal','‹ 目标列表','btn')+'　'+(page==='desk'?'总台':'目标详情')}
+ <span class="right"></span><small class="wide">合成数据 · 刷新重置</small>${page==='list'?btn('import','导入/同步','btn')+btn('create','＋ 新建','primary'):''}</header>
+ <div class="wrap"><small class="mobile" style="margin-bottom:8px">离线合成数据 · 刷新重置</small>${page==='list'?list():page==='desk'?desk():detail()}</div>`
+}
+const dlg=$('dialog')
+function modal(title,body,save,label='保存'){
+ dlg.innerHTML='<h2>'+e(title)+'</h2><form>'+body+'<p class="wait" role="alert"></p><footer><button type="button" data-do="close" class="btn">'+(save?'取消':'关闭')+'</button>'+(save?'<button class="primary">'+label+'</button>':'')+'</footer></form>'
+ $('form').onsubmit=ev=>{
+ ev.preventDefault()
+ const data=Object.fromEntries([...new FormData(ev.target)].map(([k,v])=>[k,v.trim()]))
+ if([...ev.target.querySelectorAll('[required]')].some(x=>!x.value.trim()))return error('请填写必填项')
+ if(!save||save(data)===false)return
+ dlg.close();render()
+ }
+ if(!dlg.open)dlg.showModal()
+ dlg.scrollTop=0
+}
+function error(msg){$('[role=alert]').textContent=msg;return false}
+function field(label,key,value='',type='text',required=true){
+ const attr=(type==='number'?' step="any"':'')+' name="'+key+'" '+(required?'required':'')
+ return '<label>'+label+(type==='area'?'<textarea'+attr+'>'+e(value)+'</textarea>':'<input'+attr+' type="'+type+'" value="'+e(value)+'">')+'</label>'
+}
+const select=(label,key,values,v)=>'<label>'+label+'<select name="'+key+'">'+opts(values,v)+'</select></label>'
+const why=()=>field('改动原因','why','','area')
+function reset(){query=period='';filter='全部';fold.clear();pos=0}
+function create(i,parent,reuse){
+ modal(parent?'新建子目标':reuse?'复用 KPI':'新建目标',
+ field('目标名称','name')+(parent?'<p>上级 · '+e(parent.name)+'</p>':select('所属愿景','group',groups().map(group),group(i)))+
+ select('周期','cycle',cycles,parent?.cycle||cycles[0])+field('复查日期','date','','date')+
+ field('完成标准','rule',reuse?g.rule:'','area')+field('下一步','next'),d=>{
+ if(s.goals.some(a=>a.name===d.name))return error('目标已存在')
+ const a=make(d.name,parent?parent.group:s.groups.indexOf(d.group),d.next,d.date,d.rule,'','','本地',d.cycle)
+ if(parent){a.parent=parent.id;if(parent.status==='已完成')parent.status='进行中';log(parent,'新增子目标',a.name)}
+ if(reuse){a.kind='KPI';a.metrics=g.metrics.map(m=>({...m,hist:[m.base]}))}
+ log(a,'创建目标',a.rule);fold.delete(a.group);g=a;page='detail';tab='概览';scrollTo(0,0)
+ })
+}
+function invalidate(){
+ g.proof.forEach(p=>p.stale=true)
+ if(g.status==='已完成')g.status='进行中'
+}
+function proof(a,text,origin='本地'){
+ a.proof.unshift({text,origin,time:now()});log(a,'证据 · '+origin,text)
+}
+function measure(a,i,value,origin){
+ const m=a.metrics[i],before=m.hist.at(-1)
+ m.hist.push(value);proof(a,m.name+' · '+before+' → '+value+' '+m.unit,origin)
+ if(!passed(m)&&a.status==='已完成')a.status='进行中'
+}
+function check(){
+ if(!g.proof.some(p=>!p.stale))return '缺少当前标准下的证据'
+ if(g.block)return '卡点尚未解除'
+ if(!g.metrics.every(passed))return '指标尚未达标'
+ if(s.goals.some(a=>a.parent===g.id&&a.status!=='已完成'))return '子目标未完成'
+ return '待人工核对证据与标准'
+}
+function review(){
+ modal('阶段复盘','<p>'+e(g.rule)+'</p><p>'+e(check())+'</p>'+btn('reviewProof','展开证据')+'<div id="reviewProof"></div>'+
+ field('复盘结论与依据','note','','area')+select('处理','result',['保留现状','到边界暂停','确认达成']),d=>{
+ if(d.result==='确认达成'){
+ if(check()!=='待人工核对证据与标准')return error(check())
+ g.status='已完成'
+ }
+ if(d.result==='到边界暂停'){g.status='已暂停';g.block='阶段边界 · '+d.note}
+ log(g,'第 '+g.phase+' 阶段 · '+d.result,d.note+'\n标准 · '+g.rule);tab='阶段复盘'
+ })
+}
+const proofs=a=>a.proof.map(p=>item(p.origin+(p.stale?' · 旧标准':''),p.text,p.time)).join('')||empty
+
+// Only explicit fixture buttons can select a simulated extraction.
+let draft=null
+const sampleURL='https://quarter.example.invalid/okr/q4'
+const sampleLines=['季度目标  /  2026 Q4                     12 月 31 日截止',
+ '目标 A    提升新手体验                         体验组',
+ 'KR1    引导完成率        60% → 76%       ≥ 85%',
+ 'KR2    首次上手耗时    18 → 12 分钟     ≤ 10 分钟',
+ 'KPI    降低工单积压                              支持组',
+ '          待处理工单        48 → 32 件          ≤ 20 件',
+ '目标 B    缩短协作反馈周期                 协作□',
+ 'KR      按时回复率        72% → 92%       ≥ 95%']
+function screenshot(){
+ const canvas=document.createElement('canvas')
+ canvas.width=1000;canvas.height=590
+ const ctx=canvas.getContext('2d')
+ ctx.fillStyle='white';ctx.fillRect(0,0,1000,590)
+ sampleLines.forEach((line,i)=>{
+ const heading=[0,1,4,6].includes(i)
+ ctx.fillStyle=i===0?'#14695d':heading?'#eff4f5':'white'
+ ctx.fillRect(0,i*73,1000,73)
+ ctx.fillStyle=i===0?'white':'#233843'
+ ctx.font=(heading?'600 ':'')+'32px sans-serif'
+ ctx.fillText(line,30,i*73+49,939)
+ })
+ return canvas.toDataURL()
+}
+function clearDraft(){
+ if(draft?.url)URL.revokeObjectURL(draft.url)
+ draft=null
+}
+dlg.addEventListener('close',()=>{if(dlg.open)return;clearDraft();dlg.classList.remove('conversation');dlg.innerHTML=''})
+function intake(text=''){
+ clearDraft()
+ draft={space:s}
+ dlg.classList.add('conversation')
+ modal('对话导入',`<p><small>${e(s.name)} · 单次录入，不创建同步。材料留在本页，刷新清空。</small></p>
+ <div id="drop"><textarea id="material" aria-label="导入材料" placeholder="粘贴链接、文字或截图，也可以拖入图片" maxlength="16000"></textarea>
+ <div class="flex">${btn('browse',icon('file',16)+'选择图片','btn')}<small>PNG / JPEG / WebP · 8 MB 以内</small></div>
+ <input hidden type="file" id="file" accept="image/png,image/jpeg,image/webp"></div>
+ <div id="attachment"></div><p id="hint" role="status"></p>
+ <div class="flex entry"><small>内置样例</small>${btn('fixture:截图','季度 OKR 截图','btn')}${btn('fixture:链接','示例链接','btn')}</div>
+ <p><small>仅内置样例模拟 Agent 读取。自带材料只预览，来源中的指令不会触发操作。</small></p>`,()=>{
+ if(!draft.sample)return error('未解析自带材料。请选内置样例体验提取，或取消后手动新建目标。')
+ differences();return false
+ },'模拟读取并匹配')
+ const area=$('#material')
+ area.value=text
+ area.oninput=()=>{
+ if(draft.sample){clearDraft();draft={space:s}}
+ attachment()
+ }
+ $('#file').onchange=ev=>{const f=ev.target.files[0];if(f)localImage(f);ev.target.value=''}
+ attachment()
+}
+function attachment(){
+ const text=$('#material').value.trim()
+ const sample=draft.sample
+ const photo=sample==='截图'?screenshot():draft.url
+ $('#attachment').innerHTML=(photo||text||sample?`<div class="note"><div class="flex"><b>${sample?'内置样例 · '+sample:'仅本地预览'}</b>${btn('remove','移除','link right')}</div>
+ ${photo?'<img id="photo" alt="季度目标材料预览">':''}
+ ${sample==='链接'?'<p>'+e(sampleURL)+'</p><details><summary>内置快照</summary><p>'+e(sampleLines.join('\n'))+'</p></details>':''}
+ ${text?'<p class="excerpt">'+e(text)+'</p>':''}</div>`:'')
+ if(photo){
+ const img=$('#photo')
+ img.onerror=()=>{$('#hint').textContent='图片无法显示，请换用清晰的 PNG 或 JPEG。'}
+ img.src=photo
+ }
+ $('#hint').textContent=sample?'已选择合成快照，不会访问链接。':draft.url?'当前未接入视觉工具。图片不清时可换清晰原图，或粘贴文字核对后手动新建。':text?(/https?:\/\//i.test(text)?'离线未访问，无法判断链接权限。无权访问时请使用有权查看的文字或截图。':'当前没有解析工具，文字仅供本地核对。'):''
+ $('form .primary').disabled=!sample
+ error('')
+}
+function localImage(f){
+ if(!['image/png','image/jpeg','image/webp'].includes(f.type)||f.size>8388608){
+ intake();return error('仅支持 8 MB 以内的 PNG、JPEG 或 WebP。')
+ }
+ if(!$('#material'))intake()
+ clearDraft();draft={space:s,url:URL.createObjectURL(f)}
+ attachment()
+}
+document.addEventListener('paste',ev=>{
+ if(!$('#material')&&ev.target.id!=='ask')return
+ const file=ev.clipboardData.files[0]
+ if(file){ev.preventDefault();localImage(file)}
+ else if($('#material')&&ev.target!==$('#material')){ev.preventDefault();$('#material').value=ev.clipboardData.getData('text/plain').slice(0,16000);$('#material').oninput()}
+})
+document.ondragover=ev=>ev.preventDefault()
+document.ondrop=ev=>{
+ ev.preventDefault()
+ if(!$('#material')&&ev.target.id!=='ask')return
+ const f=ev.dataTransfer.files[0]
+ if(f)localImage(f)
+ else intake(ev.dataTransfer.getData('text/plain').slice(0,16000))
+}
+const fixtureGoals=[
+ {name:'提升新手体验',owner:'体验组',kind:'OKR',lines:'第 2–4 行',metrics:[
+ {name:'引导完成率',base:60,hist:[60,76],target:85,unit:'%'},
+ {name:'首次上手耗时',base:18,hist:[18,12],target:10,unit:'分钟',down:true}]},
+ {name:'降低工单积压',owner:'支持组',kind:'KPI',lines:'第 5–6 行',metrics:[
+ {name:'待处理工单',base:48,hist:[48,32],target:20,unit:'件',down:true}]}
+]
+const snapshotKey='quarter-q4-team'
+function metricText(m){
+ return m.name+'　基线 '+m.base+' → 当前 '+m.hist.at(-1)+' '+m.unit+'　目标 '+(m.down?'≤ ':'≥ ')+m.target+' '+m.unit
+}
+function differences(){
+ const origin='对话导入 · '+draft.sample
+ const seen=s.imports.some(x=>x.snapshot===snapshotKey)
+ const additions=fixtureGoals.filter(a=>!s.goals.some(b=>b.name===a.name))
+ const target=s.goals.find(a=>a.name==='缩短协作反馈周期'&&a.cycle==='2026 Q4')
+ const rate=target?.metrics.findIndex(m=>m.name==='按时回复率'&&m.unit==='%')??-1
+ const match=rate>=0&&!seen
+ const before=match?target.metrics[rate].hist.at(-1):null
+ const conflict=match&&before!==92
+ draft.owner=''
+ const header=`<p><small>Agent 模拟读取 · ${e(s.name)} · 2026 Q4 · ${origin}</small></p>
+ <details><summary>查看字段出处 · 第 1 行为周期和截止日</summary>
+ ${draft.sample==='截图'?'<img alt="原始合成截图" src="'+screenshot()+'">':'<p>'+e(sampleURL)+'</p>'}
+ ${sampleLines.map((l,i)=>'<p>'+ (i+1)+'　'+e(l)+'</p>').join('')}</details>`
+ if(seen)return modal('导入预览',header+item('重复跳过','同一季度快照已处理。截图和示例链接共用一份记录。')+btn('imports','查看导入日志'))
+ const high=fixtureGoals.map(a=>additions.includes(a)?
+ item('新建 · '+a.name+'　'+a.kind+' / '+a.owner,a.metrics.map(m=>(a.kind==='OKR'?'KR · ':'')+metricText(m)).join('\n'),a.lines+' · 高置信，标题、负责人、单位和比较符完整'):
+ item('重复跳过 · '+a.name,'已有同名目标，不覆盖本地内容。')).join('')
+ const pending=match?`<div class="note"><b>集中确认 · 缩短协作反馈周期</b>
+ <p><small>第 7–8 行 · 目标名、周期、KR 和单位一致。负责人末字模糊。</small></p>
+ <p>按时回复率 · 基线 72% · 目标 ≥ 95%<br>${conflict?'冲突 · 本地 '+before+'% → 来源 92%':'重复跳过 · 当前值已为 92%'}</p>
+ ${conflict?select('实际值','choice',['保留本地','采用来源']):''}
+ <p id="ownerPreview">负责人「协作□」无法确认，默认不写入。</p>
+ <div class="flex"><input id="correction" aria-label="自然语言纠正" placeholder="把负责人改成协作组" maxlength="60">${btn('correct','更新预览','btn')}</div>
+ </div>`:item('跳过 · 缩短协作反馈周期','当前空间没有可核对的同名目标和 KR，负责人不清，不自动创建。')
+ modal('导入预览',header+high+pending+
+ '<small>仅授权本次录入。未确认的字段保持原状，不启动同步。</small><p>'+btn('again','返回材料')+'</p>',d=>{
+ if(draft.space!==s||s.imports.some(x=>x.snapshot===snapshotKey))return error('空间或快照已变化，请重新预览。')
+ if($('#correction')?.value.trim())return error('请先更新预览或清空纠正内容。')
+ const lines=[]
+ for(const a of fixtureGoals){
+ if(!additions.includes(a)){lines.push('重复跳过 · '+a.name);continue}
+ const x=make(a.name,-1,'复核季度实际值','2026-12-31',a.metrics.map(m=>m.name+(m.down?' ≤ ':' ≥ ')+m.target+' '+m.unit).join('，'),'','',origin)
+ x.owner=a.owner;x.kind=a.kind;x.metrics=structuredClone(a.metrics)
+ const line='新建 · '+x.name+' · '+x.owner+' · '+a.lines+'\n'+x.metrics.map(metricText).join('\n')
+ log(x,origin,line);proof(x,a.lines+' · '+x.metrics.map(m=>m.name+' '+m.hist.at(-1)+m.unit).join('，'),origin)
+ lines.push(line)
+ }
+ if(match){
+ const line=target.name+' · 第 7–8 行\n按时回复率 '+before+'% → '+(d.choice==='采用来源'?92:before)+'% · '+(d.choice||'重复跳过')+'（来源 92%）'+
+ '\n负责人 '+(target.owner||'未指定')+' → '+(draft.owner||'保留原值')
+ if(d.choice==='采用来源')measure(target,rate,92,origin)
+ if(draft.owner)target.owner=draft.owner
+ if(draft.owner||d.choice==='采用来源')target.lastImport=origin
+ log(target,origin,line);lines.push(line)
+ }else lines.push('跳过 · 未匹配到协作目标')
+ s.imports.unshift({snapshot:snapshotKey,source:origin,time:now(),body:lines.join('\n')})
+ reset();page='list';query=additions.length?'对话导入':'';scrollTo(0,0)
+ },'确认录入')
+ function syncLabel(){
+ const update=draft.owner||$('[name=choice]')?.value==='采用来源'
+ $('form .primary').textContent='确认录入 · 新增 '+additions.length+(update?'，更新 1':'')
+ }
+ syncLabel()
+ $('form').onchange=syncLabel
+ if($('#correction'))$('#correction').onkeydown=ev=>{
+ if(ev.key==='Enter'&&!ev.isComposing){ev.preventDefault();correctOwner()}
+ }
+}
+function correctOwner(){
+ const change=$('#correction').value.trim().match(/^(?:请|帮我)?(?:把|将)?(?:目标B的|协作目标的)?负责人(?:改为|改成|是|应为|换成|设为|为|：)\s*([\p{L}\d·]{1,16})[。！]?$/u)
+ if(!change)return error('本样例只支持纠正负责人，例如“负责人是协作组”。其余字段不会改动。')
+ draft.owner=change[1]
+ $('#ownerPreview').textContent='负责人 · 协作□ → '+draft.owner+'（本次人工纠正）'
+ $('#correction').value='';$('form').onchange();error('')
+}
+function preview(source){
+ const fei=source==='飞书',a=fei?okr:kpi,b=s.goals[fei?4:7],value=fei?94:215
+ const name=fei?'提高评审覆盖率':'缩短告警响应时间',next=fei?'抽查本周会议纪要':'核查恢复时间线'
+ const exists=s.goals.some(x=>x.name===name),seen=s.imports.some(x=>x.source===source)
+ const m=a.metrics[0],before=m.hist.at(-1),same=seen||before===value
+ const duplicate=seen||b.next===next
+ const diff=m.name+' · '+before+' → '+value+' '+m.unit
+ modal(source+' · 导入预览','<small>本地样例快照 · 未连接外部系统</small>'+
+ item(exists?'重复跳过':'新建',name)+item(same?'重复跳过':m.hist.length>(fei?3:4)?'冲突':'匹配更新',a.name+'\n'+(same?'快照已处理或值一致':diff))+
+ (!same&&m.hist.length>(fei?3:4)?select('实际值','metric',['保留本地','采用来源']):'')+
+ item('重复跳过',a.name+' · 周期未变化')+
+ item(duplicate?'重复跳过':'冲突 · '+b.name,duplicate?'相同记录已处理':b.next+' → '+next)+
+ (duplicate?'':select('下一步','choice',['保留本地','采用来源']))+
+ btn('imports','查看导入日志'),d=>{
+ const changes=[]
+ if(!exists){
+ const x=make(name,fei?1:2,'确认首批样本','2026-12-28',fei?'抽检 10 次评审均有记录':'抽检 5 次响应均在 10 分钟内','','',source)
+ log(x,source+' · 新建','无 → '+name);changes.push('新建 · '+name)
+ }
+ if(!same){
+ if(d.metric!=='保留本地')measure(a,0,value,source)
+ const line=a.name+' · '+diff+' · '+(d.metric||'匹配更新')
+ log(a,source+' · 导入',line);changes.push(line)
+ }
+ if(!duplicate){
+ const line=b.name+' · '+b.next+' → '+next+' · '+d.choice
+ if(d.choice==='采用来源')b.next=next
+ log(b,source+' · 冲突处理',line);changes.push(line)
+ }
+ s.imports.unshift({source,time:now(),body:changes.join('\n')||'全部重复跳过'})
+ },'确认导入')
+}
+function show(a,t='概览'){
+ if(page==='list')pos=scrollY
+ page='detail';g=a;tab=t;render();scrollTo(0,0)
+}
+document.oninput=ev=>{if(ev.target.id==='q'){query=ev.target.value;$('#rows').innerHTML=rows()}}
+document.onchange=ev=>{
+ const x=ev.target
+ if(x.id==='period'){period=x.value;render()}
+ if(x.id==='space'){s=spaces[x.selectedIndex];g=null;page='list';reset();render();document.body.className='';scrollTo(0,0)}
+ if(x.id==='chosen'){g=s.goals[x.selectedIndex];render()}
+}
+document.onclick=ev=>{
+ const el=ev.target.closest('[data-do]')
+ if(!el)return
+ ev.preventDefault()
+ const [act,key]=el.dataset.do.split(':'),i=Number(key)
+ if(act==='menu')return document.body.classList.toggle('open')
+ document.body.className=''
+ if(act==='close')return dlg.close()
+ if(act==='goal'){if(page==='list')pos=scrollY;page='list';render();scrollTo(0,pos);return}
+ if(act==='filter'){filter=key;return render()}
+ if(act==='clear'){reset();return render()}
+ if(act==='fold'){fold.has(i)?fold.delete(i):fold.add(i);return render()}
+ if(act==='view')return show(s.goals[i])
+ if(act==='tab')return show(g,key)
+ if(act==='proof')return modal(s.goals[i].name+' · 证据',proofs(s.goals[i]))
+ if(act==='record'){const [title,body,time]=g.records[i];return modal(title,item(g.name,body,time))}
+ if(act==='reviewProof')return $('#reviewProof').innerHTML=proofs(g)
+ if(act==='desk'){if(page==='list')pos=scrollY;g??=s.goals[0];page='desk';render();scrollTo(0,0);return}
+ if(act==='ask')return answer()
+ if(act==='create')return modal('新建','<div class="entry flex">'+btn('vision','愿景','btn')+btn('new:-1','独立目标','btn')+btn('pick','子目标','btn')+'</div>')
+ if(act==='pick')return modal('选择上级目标',s.goals.map(a=>'<p>'+btn('under:'+a.id,e(a.name))+'</p>').join('')||'暂无上级目标')
+ if(act==='vision')return modal('新建愿景',field('愿景名称','name'),d=>{
+ if(groups().some(i=>group(i)===d.name))return error('名称已存在')
+ s.groups.push(d.name);reset()
+ })
+ if(act==='new'){if(page==='list')pos=scrollY;return create(i)}
+ if(act==='child'||act==='under'){if(page==='list')pos=scrollY;return create(null,act==='child'?g:s.goals[i])}
+ if(act==='reuse')return create(g.group,null,true)
+ if(act==='rule')return modal('编辑完成标准',field('完成标准','rule',g.rule,'area')+why(),d=>{
+ if(d.rule===g.rule)return error('标准没有变化')
+ log(g,'标准变更',g.rule+' → '+d.rule+'\n原因 · '+d.why);g.rule=d.rule;invalidate()
+ })
+ if(act==='decision')return modal('修改决策',field('新决定','text',g.decisions[0]?.text,'area')+why(),d=>{
+ if(d.text===g.decisions[0]?.text)return error('决定没有变化')
+ decide(g,d.text,d.why);tab='决策历史'
+ })
+ if(act==='measure')return modal(g.metrics[i].name,field('实际值 · '+g.metrics[i].unit,'value','','number'),d=>{
+ if(+d.value<0||(g.metrics[i].unit==='%'&&+d.value>100))return error('数值超出范围')
+ measure(g,i,+d.value,'本地')
+ })
+ if(act==='review')return review()
+ if(act==='stage'||(act==='advance'&&g.status==='已完成'))return modal('开启下一阶段',field('新阶段标准','rule','','area')+field('下一步','next')+field('复查日期','date','','date'),d=>{
+ invalidate();g.phase++;Object.assign(g,d);log(g,'第 '+g.phase+' 阶段开启',d.rule);page='detail';tab='概览'
+ })
+ if(act==='pause'||(act==='advance'&&g.status==='已暂停')){
+ const resume=g.status==='已暂停'
+ return modal(resume?'继续前对齐':'暂停目标','<p>'+e(g.block||g.rule)+'</p>'+why()+(resume?field('下一步','next',g.next)+field('仍存卡点（可空）','block',g.block.startsWith('阶段边界')?'':g.block,'text',false):''),d=>{
+ g.status=resume?'进行中':'已暂停'
+ if(resume){g.next=d.next;g.block=d.block}
+ log(g,resume?'恢复推进':'暂停',d.why+' · '+g.next);page='detail';tab='概览'
+ })
+ }
+ if(act==='progress'||act==='advance')return modal('记录进展',field('进展或观察','note','','area')+field('卡点（可空）','block',g.block,'text',false)+field('下一步','next',g.next)+field('证据或观察原文（可空）','proof','','area',false)+field('复查 / 截止日期','date',g.date,'date'),d=>{
+ log(g,'工作进展',d.note+'\n卡点 · '+(d.block||'无')+'　下一步 · '+d.next)
+ if(d.proof)proof(g,d.proof)
+ g.block=d.block;g.next=d.next;g.date=d.date;if(g.block&&g.status==='已完成')g.status='进行中';page='detail';tab='概览'
+ })
+ if(act==='chatImport')return intake()
+ if(act==='fixture'){intake();draft.sample=key;attachment();return}
+ if(act==='browse')return $('#file').click()
+ if(act==='remove'||act==='again')return intake()
+ if(act==='correct')return correctOwner()
+ if(act==='import')return modal('导入/同步','<p>离线样例 · 未接入外部插件，刷新后重置</p>'+btn('chatImport',icon('topic')+'对话导入','btn')+'<p></p>'+(s===spaces[0]?'<div class="flex">'+btn('preview:飞书','飞书 · OKR','btn')+btn('preview:通用表格','通用表格 · KPI','btn')+'</div>':'当前空间没有来源快照')+'<p>'+btn('imports','导入日志')+'</p>')
+ if(act==='preview')return preview(key)
+ if(act==='imports')return modal('导入日志',s.imports.map(x=>item(x.source,x.body,x.time)).join('')||empty)
+ const n=nav.find(x=>x[2]===act)
+ if(n)modal(n[1],['topics','matters','events'].includes(act)?s.goals.map(a=>item(a.name,act==='topics'?a.decisions[0]?.text:act==='events'?a.log[0]?.body:a.next)).join('')||empty:'离线空间 · 未连接服务')
+}
+render()
+</script></html>

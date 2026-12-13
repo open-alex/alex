@@ -49,6 +49,9 @@ function Catalog({ space, select, refresh, pins, togglePin, focus, matters, stre
   const live = new Map(streams.filter((s) => s.space_id === space).map((s) => [s.id, s]));
   const [query, search] = useState("");
   const [topic, filter] = useState(focus);
+  const [system, showSystem] = useState(false);
+  const [archived, showArchived] = useState(false);
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [rows, setRows] = useState<ThreadDTO[]>([]);
   const [cursor, more] = useState("");
   const [busy, setBusy] = useState(false);
@@ -63,7 +66,7 @@ function Catalog({ space, select, refresh, pins, togglePin, focus, matters, stre
     const id = setTimeout(
       () => {
         api
-          .threadCatalog(space, query, cursor, topic, signal)
+          .threadCatalog(space, query, cursor, topic, signal, system, !archived && !query.trim())
           .then((t) => {
             if (signal.aborted) return;
             setRows((prev) => (cursor ? [...prev, ...t] : t));
@@ -83,14 +86,26 @@ function Catalog({ space, select, refresh, pins, togglePin, focus, matters, stre
       clearTimeout(id);
       controller.abort();
     };
-  }, [space, query, cursor, topic]);
+  }, [space, query, cursor, topic, system, archived]);
   const groups = new Map<string, ThreadDTO[]>();
+  const background: ThreadDTO[] = [];
   for (const t of rows) {
     if (t.kind === "main") continue;
+    if (t.source_channel.startsWith("system:")) {
+      if (system) background.push(t);
+      continue;
+    }
     const key = t.topic || "";
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key)!.push(t);
   }
+  const rank = (key:string, items:ThreadDTO[]) => {
+    if (pins.includes(key)) return 0;
+    if (items.some(t=>live.get(t.id)?.group==="needs_you")) return 1;
+    if (items.some(t=>live.get(t.id)?.group==="working")) return 2;
+    return key ? 3 : 4;
+  };
+  const ordered = [...groups].sort(([a,as],[b,bs])=>rank(a,as)-rank(b,bs));
   const choose = (v: string) => {
     more("");
     filter(v);
@@ -123,6 +138,10 @@ function Catalog({ space, select, refresh, pins, togglePin, focus, matters, stre
             search(e.target.value);
           }}
         />
+      </div>
+      <div className="flex flex-wrap items-center gap-4 text-sm text-ink-2">
+        <label><input type="checkbox" checked={archived || !!query.trim()} disabled={!!query.trim()} onChange={e=>{more("");showArchived(e.target.checked);}} /> 包含已归档</label>
+        <label><input type="checkbox" checked={system} onChange={e=>{more("");showSystem(e.target.checked);}} /> 显示系统作业</label>
       </div>
       {add && (
         <form
@@ -169,18 +188,18 @@ function Catalog({ space, select, refresh, pins, togglePin, focus, matters, stre
         </form>
       )}
       {error && <p role="alert">{error}</p>}
-      {!busy && !groups.size && !error && (
+      {!busy && !groups.size && !background.length && !error && (
         <div className="ws-empty">
           <Orbit size={32} />
           {query ? "未找到匹配内容" : "创建会话时填写话题，即可将多段独立讨论归到一起。"}
         </div>
       )}
-      {[...groups].map(([key, items]) => (
+      {ordered.map(([key, items]) => (
         <section key={key} className="ws-group">
           <div className="flex items-center justify-between">
             <button disabled={!key || !!topic} onClick={() => choose(key)}>
               <Orbit />
-              {key || "未归入话题"}
+              {key || "独立对话"}
               <small>{items.length} 段会话</small>
               {key && !topic && <ChevronRight />}
             </button>
@@ -191,7 +210,7 @@ function Catalog({ space, select, refresh, pins, togglePin, focus, matters, stre
           {topic && items[0]?.topic && (
             <TopicNotes key={topic} thread={items[0]} matters={matters} select={select} />
           )}
-          {items.map((t) => {
+          {items.slice(0, topic || query || expanded.has(key) ? items.length : 3).map((t) => {
             const stream = live.get(t.id);
             const status = stream && streamStatus(stream);
             const preview = status && status !== "空闲" ? status : stream?.status_line || t.status_line || t.source_channel;
@@ -209,8 +228,19 @@ function Catalog({ space, select, refresh, pins, togglePin, focus, matters, stre
               </button>
             );
           })}
+          {!topic && !query && items.length > 3 && <button type="button" className="ws-link" aria-expanded={expanded.has(key)} onClick={()=>{
+            const next=new Set(expanded);
+            if (!next.delete(key)) next.add(key);
+            setExpanded(next);
+          }}>{expanded.has(key)?"收起":"展开其余 "+(items.length-3)+" 段对话"}</button>}
         </section>
       ))}
+      {system && background.length > 0 && <details className="ws-group">
+        <summary>系统作业 · 已加载 {background.length} 条</summary>
+        {background.map(t=><button className="ws-item" key={t.id} onClick={()=>select(t.id)}>
+          <span>{name(t)}</span><small>{t.state==="archived"?"已归档":"后台作业"}</small>
+        </button>)}
+      </details>}
       {busy ? (
         <p>正在查找…</p>
       ) : (
@@ -226,8 +256,9 @@ function Catalog({ space, select, refresh, pins, togglePin, focus, matters, stre
 }
 
 function Timers({ space, threads, select, main, revision, refresh }: Props) {
-  const options = threads.filter((t) => t.space_id === space);
-  const [target, setTarget] = useState(main);
+  const options = threads.filter((t) => t.space_id === space && !t.source_channel.startsWith("system:"));
+  const [chosen, setTarget] = useState("");
+  const target = options.some(t => t.id===chosen && t.state==="open") ? chosen : main;
   const result = useRead(space + ":" + revision, () => api.listScheduledTimers());
   const records = result.data?.filter(
     (t) => t.thread_id === main || options.some((th) => th.id === t.thread_id),
@@ -242,9 +273,11 @@ function Timers({ space, threads, select, main, revision, refresh }: Props) {
         </button>
       </div>
       <div className="ws-form">
-        <label>
-          目标会话
-          <select aria-label="目标会话" value={target} onChange={(e) => setTarget(e.target.value)}>
+        <small>{target===main ? "到时间后，Alex 会按你的要求检查，并把结果放到总台。" : "到时间后，Alex 会继续你选择的对话。"}</small>
+        <details>
+          <summary>使用已有对话的上下文（可选）</summary>
+          <label>在这里继续
+          <select aria-label="在这里继续" value={target} onChange={(e) => setTarget(e.target.value)}>
             <option value={main}>总台</option>
             {options
               .filter((t) => t.kind !== "main" && t.state === "open")
@@ -255,6 +288,8 @@ function Timers({ space, threads, select, main, revision, refresh }: Props) {
               ))}
           </select>
         </label>
+        </details>
+        {target!==main && <small>本次将在「{options.find(t=>t.id===target)?.title}」中执行并回复。</small>}
         <Schedule
           key={target}
           threadId={target}
@@ -331,6 +366,7 @@ function Events({ page, space, select, nodes, streams, revision }: Props) {
           刷新
         </button>
       </div>
+      <small>{page === "activity" ? "按一次执行汇总。任务卡住或失败时，从这里查看最后的进展和原因。" : "按时间查看发生过的事情。查找某条通知、一次审批或外部事件时用这里。"}</small>
       {page === "activity" && (
         <>
           <div className="ws-stats">

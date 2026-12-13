@@ -274,10 +274,10 @@ type claudeWireLine struct {
 	Result       string  `json:"result"`
 	TotalCostUSD float64 `json:"total_cost_usd"`
 	Usage        struct {
-		InputTokens              int64 `json:"input_tokens"`
-		OutputTokens             int64 `json:"output_tokens"`
-		CacheReadInputTokens     int64 `json:"cache_read_input_tokens"`
-		CacheCreationInputTokens int64 `json:"cache_creation_input_tokens"`
+		InputTokens              int64  `json:"input_tokens"`
+		OutputTokens             int64  `json:"output_tokens"`
+		CacheReadInputTokens     *int64 `json:"cache_read_input_tokens"`
+		CacheCreationInputTokens *int64 `json:"cache_creation_input_tokens"`
 	} `json:"usage"`
 	Message struct {
 		Content []struct {
@@ -349,22 +349,25 @@ func ParseClaudeStream(r io.Reader, emit func(Event)) {
 				}
 			}
 		case "result":
-			totalIn := msg.Usage.InputTokens + msg.Usage.CacheReadInputTokens + msg.Usage.CacheCreationInputTokens
+			totalIn := msg.Usage.InputTokens + cacheCount(msg.Usage.CacheReadInputTokens) + cacheCount(msg.Usage.CacheCreationInputTokens)
+			read, write := validCacheParts(totalIn, msg.Usage.CacheReadInputTokens, msg.Usage.CacheCreationInputTokens)
 			costUSD := msg.TotalCostUSD
 			if costUSD == 0 && (totalIn > 0 || msg.Usage.OutputTokens > 0) {
 				costUSD = EstimateTokenCostUSDWithCache(
 					"claude-code", msg.Model,
-					msg.Usage.InputTokens, msg.Usage.CacheReadInputTokens, msg.Usage.CacheCreationInputTokens,
+					totalIn-cacheCount(read)-cacheCount(write), cacheCount(read), cacheCount(write),
 					msg.Usage.OutputTokens,
 				)
 			}
 			ev := Event{
-				Kind:          "terminal",
-				Summary:       truncateSummary(msg.Result),
-				SessionID:     sessionID,
-				PayloadJSON:   []byte(line),
-				Terminal:      true,
-				TerminalState: domain.RunStateSucceeded,
+				Kind:            "terminal",
+				Summary:         truncateSummary(msg.Result),
+				SessionID:       sessionID,
+				PayloadJSON:     []byte(line),
+				Terminal:        true,
+				TerminalState:   domain.RunStateSucceeded,
+				CacheReadTokens: read, CacheWriteTokens: write,
+				UsageProtocol: "prompt",
 				TokensIn:      totalIn,
 				TokensOut:     msg.Usage.OutputTokens,
 				CostUSD:       costUSD,

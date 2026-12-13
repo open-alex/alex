@@ -71,6 +71,7 @@ func newDoctorCmd(homeOverride *string) *cobra.Command {
 			return writeDoctorReport(cmd.OutOrStdout(), report, jsonOutput)
 		},
 	}
+	cmd.AddCommand(newProfileRepairCmd(homeOverride))
 	cmd.Flags().StringVar(&hubID, "hub-id", fsroot.DefaultHubID, "Hub instance ID")
 	cmd.Flags().BoolVar(&preflight, "preflight", false, "Check the embedded Web UI and local tool availability without initializing a Hub or running tools")
 	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Print health diagnostics as JSON")

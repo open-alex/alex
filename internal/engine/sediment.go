@@ -43,9 +43,7 @@ func (s *Service) scheduleAutoSediment(scope domain.AuthScope, threadID string, 
 	if bgCtx == nil || bgCtx.Err() != nil {
 		return
 	}
-	s.bgWG.Add(1)
-	go func() {
-		defer s.bgWG.Done()
+	s.bgWG.Go(func() {
 		tCtx, cancel := context.WithTimeout(bgCtx, autoSedimentTimeout)
 		defer cancel()
 		if _, skipped, err := s.AutoSedimentThread(tCtx, scope, cleanID, fromDoneMatter); err != nil {
@@ -53,7 +51,7 @@ func (s *Service) scheduleAutoSediment(scope domain.AuthScope, threadID string, 
 		} else if !skipped {
 			obs.Logger(tCtx).Info("auto sedimented thread to brain archive", "thread_id", cleanID, "from_done_matter", fromDoneMatter)
 		}
-	}()
+	})
 }
 
 // AutoSedimentThread runs SedimentThread only when the thread carries enough substantive context
