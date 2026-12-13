@@ -253,6 +253,7 @@ type ThreadRepo interface {
 
 // ChannelRoutingRepo persists external channel-to-thread bindings and message-reference lookup indices.
 type ChannelRoutingRepo interface {
+	AgentDirectoryRepo
 	ListInbox(context.Context, AuthScope, string, InboxFilter) (InboxPage, error)
 	SaveInboxChoice(context.Context, AuthScope, string, InboxMessage, int) error
 	UpsertChannelBinding(ctx context.Context, scope AuthScope, binding ChannelBinding) error

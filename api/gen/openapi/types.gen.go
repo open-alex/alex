@@ -1481,6 +1481,42 @@ type AccessTokenDTO struct {
 	Scopes         []string   `json:"scopes"`
 }
 
+// AgentAction defines model for AgentAction.
+type AgentAction struct {
+	Action       string `json:"action"`
+	Card         string `json:"card,omitempty"`
+	Confirmation string `json:"confirmation,omitempty"`
+	Id           string `json:"id,omitempty"`
+	Message      string `json:"message,omitempty"`
+	RequestId    string `json:"request_id,omitempty"`
+}
+
+// AgentDirectory defines model for AgentDirectory.
+type AgentDirectory struct {
+	Agents   []AgentRecord  `json:"agents"`
+	Receipts []AgentReceipt `json:"receipts"`
+}
+
+// AgentReceipt defines model for AgentReceipt.
+type AgentReceipt struct {
+	AgentId  string    `json:"agent_id"`
+	Id       string    `json:"id"`
+	Recorded time.Time `json:"recorded"`
+	Result   string    `json:"result"`
+	State    string    `json:"state"`
+}
+
+// AgentRecord defines model for AgentRecord.
+type AgentRecord struct {
+	Enabled  bool     `json:"enabled"`
+	Endpoint string   `json:"endpoint"`
+	Id       string   `json:"id"`
+	Name     string   `json:"name"`
+	Retired  bool     `json:"retired"`
+	Skills   []string `json:"skills"`
+	Version  string   `json:"version"`
+}
+
 // ArtifactDTO defines model for ArtifactDTO.
 type ArtifactDTO struct {
 	CreatedAt  time.Time             `json:"created_at"`
@@ -4575,6 +4611,9 @@ type CreateRepositoryJSONRequestBody = CreateRepositoryRequest
 // UpdateSpaceSubscriptionJSONRequestBody defines body for UpdateSpaceSubscription for application/json ContentType.
 type UpdateSpaceSubscriptionJSONRequestBody = UpdateSpaceSubscriptionRequest
 
+// ExternalAgentActionJSONRequestBody defines body for ExternalAgentAction for application/json ContentType.
+type ExternalAgentActionJSONRequestBody = AgentAction
+
 // ChangeGoalsJSONRequestBody defines body for ChangeGoals for application/json ContentType.
 type ChangeGoalsJSONRequestBody = GoalBatch
 
@@ -5145,6 +5184,12 @@ type ServerInterface interface {
 
 	// (PUT /api/v1/spaces/{id}/subscription)
 	UpdateSpaceSubscription(w http.ResponseWriter, r *http.Request, id string)
+
+	// (GET /api/v1/spaces/{space}/agents)
+	ExternalAgentDirectory(w http.ResponseWriter, r *http.Request, space string)
+
+	// (POST /api/v1/spaces/{space}/agents)
+	ExternalAgentAction(w http.ResponseWriter, r *http.Request, space string)
 
 	// (GET /api/v1/spaces/{space}/goals)
 	ListGoals(w http.ResponseWriter, r *http.Request, space string, params ListGoalsParams)
@@ -8836,6 +8881,58 @@ func (siw *ServerInterfaceWrapper) UpdateSpaceSubscription(w http.ResponseWriter
 	handler.ServeHTTP(w, r)
 }
 
+// ExternalAgentDirectory operation middleware
+func (siw *ServerInterfaceWrapper) ExternalAgentDirectory(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "space" -------------
+	var space string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "space", r.PathValue("space"), &space, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "space", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ExternalAgentDirectory(w, r, space)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ExternalAgentAction operation middleware
+func (siw *ServerInterfaceWrapper) ExternalAgentAction(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "space" -------------
+	var space string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "space", r.PathValue("space"), &space, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "space", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ExternalAgentAction(w, r, space)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListGoals operation middleware
 func (siw *ServerInterfaceWrapper) ListGoals(w http.ResponseWriter, r *http.Request) {
 
@@ -9983,6 +10080,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 		ErrorHandlerFunc:   options.ErrorHandlerFunc,
 	}
 
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{space}/agents", wrapper.ExternalAgentDirectory)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{space}/agents", wrapper.ExternalAgentAction)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{space}/inbox", wrapper.ListInbox)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{space}/inbox", wrapper.ClassifyInbox)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{space}/goals", wrapper.ListGoals)

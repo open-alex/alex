@@ -675,6 +675,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/artifacts/{id}", s.withAuth(s.handleGetArtifact, false))
 	mux.HandleFunc("POST /api/v1/attachments", s.withAuth(s.handleUploadAttachment, true))
 	mux.HandleFunc("GET /api/v1/runs/{run_id}/artifacts/{id}", s.handleGetRunArtifact)
+	mux.HandleFunc("GET /api/v1/spaces/{space}/agents", s.withAuth(s.handleAgentDirectory, false))
+	mux.HandleFunc("POST /api/v1/spaces/{space}/agents", s.withAuth(s.handleAgentDirectory, true))
 	mux.HandleFunc("GET /api/v1/spaces/{space}/inbox", s.withAuth(s.handleInbox, false))
 	mux.HandleFunc("POST /api/v1/spaces/{space}/inbox", s.withAuth(s.handleInbox, true))
 	mux.HandleFunc("GET /api/v1/spaces/{space}/goals", s.withAuth(s.handleGoals, false))

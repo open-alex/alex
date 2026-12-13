@@ -1,3 +1,6 @@
+import { Agents } from "./Agents";
+import type { AgentDirectory } from "../api/client";
+import { useCallback } from "react";
 import { useRef, useState, useEffect } from "react";
 import {
   ArrowUpRight,
@@ -478,7 +481,7 @@ function position(i: number, n: number) {
   return ((Math.floor(i / 2) + 0.5) * 100) / count;
 }
 
-function Connections({ data, nodes, go, mcp, doc }: Props & { data: Catalog }) {
+function Connections({ data, nodes, go, mcp, doc, space }: Props & { data: Catalog }) {
   const [query, search] = useState(""),
     [kind, filter] = useState("全部"),
     [device, choose] = useState("");
@@ -491,7 +494,36 @@ function Connections({ data, nodes, go, mcp, doc }: Props & { data: Catalog }) {
     action: string;
     open: () => void;
   };
+  const [directory, setDirectory] = useState<AgentDirectory>();
+  const [unavailable, missing] = useState(false);
+  const refresh = useCallback(async () => {
+    try {
+      setDirectory(await api.agents(space));
+      missing(false);
+    } catch {
+      missing(true);
+    }
+  }, [space]);
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
   const records: Cap[] = [];
+  for (const agent of directory?.agents || []) {
+    if (agent.retired) continue;
+    records.push({
+      type: "A2A",
+      name: agent.name,
+      provider: agent.endpoint,
+      detail: (agent.enabled ? "逐次确认" : "已停用") + " · " + agent.skills.join("、"),
+      devices: [],
+      action: "管理委托",
+      open: () => {
+        filter("A2A");
+        choose("");
+        search(agent.name);
+      },
+    });
+  }
   const configure = () => {
     const url = new URL(window.location.href);
     url.searchParams.set("tab", "capabilities");
@@ -671,10 +703,10 @@ function Connections({ data, nodes, go, mcp, doc }: Props & { data: Catalog }) {
         )}
       </div>
       {kind === "A2A" ? (
-        <section className="cap-card">
-          <strong>尚未连接外部 Agent</strong>
-          <p>本机节点派工与外部 A2A 委托分开管理。当前未开放外部委托。</p>
-        </section>
+        <>
+          {unavailable && <p role="alert">无法获取外部委托记录，请重新加载。</p>}
+          <Agents data={directory} refresh={refresh} space={space} query={query} />
+        </>
       ) : (
         <div className="cap-list">
           {list.slice(0, limit).map((item, i) => (

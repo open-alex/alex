@@ -4,6 +4,24 @@
  */
 
 export interface paths {
+    "/api/v1/spaces/{space}/agents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                space: string;
+            };
+            cookie?: never;
+        };
+        get: operations["externalAgentDirectory"];
+        put?: never;
+        post: operations["externalAgentAction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{space}/inbox": {
         parameters: {
             query?: never;
@@ -2154,6 +2172,35 @@ export interface components {
             manual: boolean;
             version: number;
             body?: string;
+        };
+        AgentRecord: {
+            id: string;
+            name: string;
+            endpoint: string;
+            version: string;
+            skills: string[];
+            enabled: boolean;
+            retired: boolean;
+        };
+        AgentReceipt: {
+            id: string;
+            agent_id: string;
+            state: string;
+            /** Format: date-time */
+            recorded: string;
+            result: string;
+        };
+        AgentDirectory: {
+            agents: components["schemas"]["AgentRecord"][];
+            receipts: components["schemas"]["AgentReceipt"][];
+        };
+        AgentAction: {
+            action: string;
+            id?: string;
+            card?: string;
+            message?: string;
+            request_id?: string;
+            confirmation?: string;
         };
         InboxLink: {
             matter: string;
@@ -4446,6 +4493,54 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    externalAgentDirectory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                space: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Owner-visible external agents and recent dispatch receipts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentDirectory"];
+                };
+            };
+        };
+    };
+    externalAgentAction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                space: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentAction"];
+            };
+        };
+        responses: {
+            /** @description Validated preview, registered endpoint or dispatch acknowledgement */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentRecord"];
+                };
+            };
+        };
+    };
     listInbox: {
         parameters: {
             query?: {

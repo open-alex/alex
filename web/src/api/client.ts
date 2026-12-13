@@ -188,7 +188,12 @@ export type GoalBatch = components["schemas"]["GoalBatch"];
 export type InboxMessage=components["schemas"]["InboxMessage"];
 export type InboxChoice=components["schemas"]["InboxChoice"];
 export type InboxPage=components["schemas"]["InboxPage"];
+export type AgentAction = components["schemas"]["AgentAction"];
+export type AgentRecord = components["schemas"]["AgentRecord"];
+export type AgentDirectory = components["schemas"]["AgentDirectory"];
 export const api = {
+  agents:(space:string)=>request<AgentDirectory>(`/api/v1/spaces/${encodeURIComponent(space)}/agents`),
+  agentAction:(space:string,input:AgentAction)=>request<AgentRecord>(`/api/v1/spaces/${encodeURIComponent(space)}/agents`,{method:"POST",body:JSON.stringify(input)}),
   inbox:(space:string,options:Record<string,string>,signal?:AbortSignal)=>request<InboxPage>(`/api/v1/spaces/${encodeURIComponent(space)}/inbox?${new URLSearchParams(options)}`,{signal}),
   classifyInbox:(space:string,choice:InboxChoice)=>request<void>(`/api/v1/spaces/${encodeURIComponent(space)}/inbox`,{method:"POST",body:JSON.stringify(choice)}),
   goals: (space: string, goal = "", before?: number) =>

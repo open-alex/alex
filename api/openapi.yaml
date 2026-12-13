@@ -4,6 +4,30 @@ info:
   version: 0.1.0
   description: Single contract source for Alex Hub REST, Event Ingress, Node Pairing, and Diagnostics APIs.
 paths:
+  /api/v1/spaces/{space}/agents:
+    parameters:
+      - { name: space, in: path, required: true, schema: { type: string } }
+    get:
+      operationId: externalAgentDirectory
+      responses:
+        "200":
+          description: Owner-visible external agents and recent dispatch receipts
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentDirectory" }
+    post:
+      operationId: externalAgentAction
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AgentAction" }
+      responses:
+        "200":
+          description: Validated preview, registered endpoint or dispatch acknowledgement
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentRecord" }
   /api/v1/spaces/{space}/inbox:
     parameters:
       - { name: space, in: path, required: true, schema: { type: string } }
@@ -2831,6 +2855,46 @@ components:
         manual: { type: boolean }
         version: { type: integer }
         body: { type: string }
+    AgentRecord:
+      type: object
+      required: [id, name, endpoint, version, skills, enabled, retired]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        endpoint: { type: string }
+        version: { type: string }
+        skills: { type: array, items: { type: string } }
+        enabled: { type: boolean }
+        retired: { type: boolean }
+    AgentReceipt:
+      type: object
+      required: [id, agent_id, state, recorded, result]
+      properties:
+        id: { type: string }
+        agent_id: { type: string }
+        state: { type: string }
+        recorded: { type: string, format: date-time }
+        result: { type: string }
+    AgentDirectory:
+      type: object
+      required: [agents, receipts]
+      properties:
+        agents:
+          type: array
+          items: { $ref: "#/components/schemas/AgentRecord" }
+        receipts:
+          type: array
+          items: { $ref: "#/components/schemas/AgentReceipt" }
+    AgentAction:
+      type: object
+      required: [action]
+      properties:
+        action: { type: string }
+        id: { type: string, x-go-type-skip-optional-pointer: true }
+        card: { type: string, x-go-type-skip-optional-pointer: true }
+        message: { type: string, x-go-type-skip-optional-pointer: true }
+        request_id: { type: string, x-go-type-skip-optional-pointer: true }
+        confirmation: { type: string, x-go-type-skip-optional-pointer: true }
     InboxLink:
       type: object
       required: [matter, channel, count]
