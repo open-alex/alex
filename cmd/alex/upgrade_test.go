@@ -586,3 +586,45 @@ func TestWaitForHealthzTimeout(t *testing.T) {
 		t.Fatalf("waitForHealthz error = %v, want timeout", err)
 	}
 }
+
+func TestUpgradeLocalOnly(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	cfg := filepath.Join(home, "deploy.toml")
+	if err := os.WriteFile(cfg, []byte(`services=["example.alex-hub"]
+codesign_identity="Local Signing"
+[[remotes]]
+name="ignored"
+ssh="example.invalid"
+`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name     string
+		flags    []string
+		conflict bool
+	}{
+		{"ignore configured remote", nil, false},
+		{"reject skip local", []string{"--skip-local"}, true},
+		{"reject remote", []string{"--remote", "ssh=example.invalid"}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cmd := newUpgradeCmd(&home)
+			var out bytes.Buffer
+			cmd.SetOut(&out)
+			cmd.SetErr(&out)
+			cmd.SetArgs(append([]string{"--config", cfg, "--local-only", "--dry-run", "--repo", home}, tc.flags...))
+			err := cmd.ExecuteContext(t.Context())
+			if tc.conflict {
+				if err == nil || !strings.Contains(out.String(), "--local-only cannot be combined") {
+					t.Fatalf("unexpected flag handling: %v %s", err, out.String())
+				}
+				return
+			}
+			if err != nil || strings.Contains(out.String(), "[remote") || !strings.Contains(out.String(), "example.alex-hub") {
+				t.Fatalf("unexpected plan: %v %s", err, out.String())
+			}
+		})
+	}
+}

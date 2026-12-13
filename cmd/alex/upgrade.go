@@ -88,6 +88,7 @@ type upgradeOptions struct {
 	services         []string
 	skipWeb          bool
 	skipLocal        bool
+	localOnly        bool
 	noRestart        bool
 	dryRun           bool
 	healthzURL       string
@@ -235,6 +236,7 @@ func newUpgradeCmd(homeOverride *string) *cobra.Command {
 	cmd.Flags().StringVar(&opts.codesignIdentity, "codesign-identity", "", "macOS codesign certificate identity (env: ALEX_CODESIGN_IDENTITY)")
 	cmd.Flags().StringSliceVar(&opts.services, "services", nil, "Local launchd labels or systemd --user units to restart (auto-detected if empty)")
 	cmd.Flags().BoolVar(&opts.skipWeb, "skip-web", false, "Skip rebuilding embedded web assets (pnpm --dir web run build)")
+	cmd.Flags().BoolVar(&opts.localOnly, "local-only", false, "Only upgrade local services, ignoring all configured remote Nodes")
 	cmd.Flags().BoolVar(&opts.skipLocal, "skip-local", false, "Skip local binary build/install/restart (only upgrade remotes)")
 	cmd.Flags().BoolVar(&opts.noRestart, "no-restart", false, "Skip restarting local services and /healthz check")
 	cmd.Flags().BoolVar(&opts.dryRun, "dry-run", false, "Print planned actions without modifying binaries or restarting services")
@@ -253,6 +255,9 @@ func resolveUpgradeOptions(
 	getenv func(string) string,
 	userHomeDir func() (string, error),
 ) (upgradeOptions, error) {
+	if cli.localOnly && (cli.skipLocal || len(remoteSpecs) != 0 || len(cli.remotes) != 0) {
+		return upgradeOptions{}, errors.New("--local-only cannot be combined with --remote or --skip-local")
+	}
 	resolved := cli
 	cfgPath := strings.TrimSpace(cli.configPath)
 	explicitConfig := cfgPath != ""
@@ -365,6 +370,9 @@ func mergeUpgradeConfig(
 			return fmt.Errorf("upgrade.config healthz_timeout %q: %w", fileCfg.HealthzTimeout, err)
 		}
 		dst.healthzTimeout = d
+	}
+	if dst.localOnly {
+		return nil
 	}
 	if !flagChanged("hub-url") && strings.TrimSpace(fileCfg.HubURL) != "" {
 		dst.hubURL = strings.TrimSpace(fileCfg.HubURL)
@@ -511,7 +519,7 @@ func runUpgrade(ctx context.Context, opts upgradeOptions, deps upgradeDeps) erro
 		}
 	}
 
-	if len(opts.remotes) > 0 {
+	if !opts.localOnly && len(opts.remotes) > 0 {
 		if err := runRemoteRollingUpgrade(ctx, opts, meta, deps); err != nil {
 			return err
 		}

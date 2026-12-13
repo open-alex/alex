@@ -4,6 +4,8 @@
 
 ## Quick Start
 
+Use `alex upgrade --local-only --dry-run` to preview a local upgrade, then `alex upgrade --local-only` to apply it. This keeps local service and signing settings, skips every configured remote Node, and rejects conflicting `--remote` or `--skip-local` arguments. The default command below also rolls out to all remotes listed in the deployment configuration.
+
 ```bash
 # Build web + Go binary, atomically install to ~/.local/bin/alex,
 # auto-detect & restart local launchd / systemd --user services, and poll /healthz
