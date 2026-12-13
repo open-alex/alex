@@ -12,11 +12,12 @@ import {
 import { Pending, useRead } from "./session";
 import { Clock, Plus } from "lucide-react";
 
-export function Schedule({ threadId, refresh }: { threadId: string; refresh: () => Promise<void> }) {
+export function Schedule({threadId,refresh,delivery="",space,saved}: {threadId:string;refresh:()=>Promise<void>;delivery?:string;space?:string;saved?:(id:string)=>void}) {
   const [open, toggle] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, fail] = useState("");
-  const [repeat, change] = useState(false);
+  const [mode, change] = useState("once");
+  const repeat= mode!=="once";
   return open ? (
     <form
       className="ws-form"
@@ -30,16 +31,19 @@ export function Schedule({ threadId, refresh }: { threadId: string; refresh: () 
           const when = new Date(value("when"));
           if (!repeat && !(when.getTime() > Date.now())) throw Error("请选择将来的时间");
           if (!value("prompt")) throw Error("填写执行内容");
-          await api.scheduleWakeupTimer({
-            thread_id: threadId,
+          const [hour,minute]=value("clock").split(":").map(Number);
+          const cron=mode==="cron"?value("cron"):[minute,hour,"*","*",mode==="weekdays"?"1-5":mode==="weekly"?value("weekday"):"*"].join(" ");
+          const result=await api.scheduleWakeupTimer({
+            ...(delivery?{space_id:space,delivery}:{thread_id:threadId}),
             prompt: value("prompt"),
             timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
             ...(repeat
-              ? { cron_expr: value("cron"), max_runs: Number(value("limit")) }
+              ? { cron_expr: cron, max_runs: Number(value("limit")) }
               : { fire_at: when.toISOString() }),
           });
-          await refresh();
+          saved?.(result.id);
           toggle(false);
+          await refresh();
         } catch (e) {
           fail(e instanceof Error ? e.message : "定时任务创建失败");
         } finally {
@@ -48,22 +52,24 @@ export function Schedule({ threadId, refresh }: { threadId: string; refresh: () 
       }}
     >
       <select
-        value={repeat ? "cron" : "once"}
+        value={mode}
         aria-label="执行频次"
-        onChange={(e) => change(e.target.value === "cron")}
+        onChange={(e) => change(e.target.value)}
       >
         <option value="once">只执行一次</option>
-        <option value="cron">周期 Cron</option>
+        <option value="daily">每天</option>
+        <option value="weekdays">每周一至周五</option>
+        <option value="weekly">每周</option>
+        <option value="cron">自定义周期（Cron）</option>
       </select>
       {repeat ? (
         <>
+          {mode==="weekly"&&<label>每周哪天<select name="weekday" defaultValue="1">{["日","一","二","三","四","五","六"].map((d,i)=><option key={d} value={i}>星期{d}</option>)}</select></label>}
+          {mode==="cron"?<label>Cron 表达式<input name="cron" required placeholder="0 9 * * 1-5" /></label>:
+            <label>时间<input type="time" name="clock" defaultValue="09:00" required/></label>}
           <label>
-            Cron 表达式
-            <input name="cron" required placeholder="0 9 * * 1-5" />
-          </label>
-          <label>
-            最多执行次数
-            <input name="limit" type="number" min="1" required defaultValue="5" />
+            到几次后停止
+            <input name="limit" type="number" min="1" max="100" required defaultValue="5" />
           </label>
         </>
       ) : (
@@ -72,11 +78,11 @@ export function Schedule({ threadId, refresh }: { threadId: string; refresh: () 
           <input type="datetime-local" name="when" required />
         </label>
       )}
-      <small>{Intl.DateTimeFormat().resolvedOptions().timeZone} · 到时将在该会话发起执行</small>
-      <textarea name="prompt" required placeholder="希望 Alex 届时做什么？" />
+      <small>{Intl.DateTimeFormat().resolvedOptions().timeZone} · {delivery==="reminder"?"只发送提醒":delivery==="independent"?"独立执行 · 只读":"在原会话执行"}</small>
+      <textarea name="prompt" required placeholder={delivery==="reminder"?"需要提醒你什么？":"希望 Alex 届时做什么？"} />
       {error && <p role="alert">{error}</p>}
       <div>
-        <button disabled={busy || !threadId}>创建定时任务</button>
+        <button disabled={busy || !(delivery?space:threadId)}>{delivery==="reminder"?"保存提醒":"确认跟进"}</button>
         <button type="button" onClick={() => toggle(false)}>
           取消
         </button>
@@ -91,9 +97,17 @@ export function Schedule({ threadId, refresh }: { threadId: string; refresh: () 
       }}
     >
       <Clock />
-      添加定时任务
+      {delivery==="reminder"?"添加提醒":delivery==="independent"?"安排检查":"添加定时任务"}
     </button>
   );
+}
+function describeFrequency(cron?:string){
+ if(!cron)return "单次";
+ const fields=cron.split(/\s+/);
+ if(fields.length!==5 || !/^\d+$/.test(fields[0])||!/^\d+$/.test(fields[1])||fields[2]!=="*"||fields[3]!=="*")return cron;
+ if(fields[4]==="1-5")return "每周一至周五";
+ if(fields[4]==="*")return "每天";
+ return /^[0-6]$/.test(fields[4])?"每周"+"日一二三四五六"[Number(fields[4])]:cron;
 }
 export function TimerRow({ timer, refresh }: { timer: ScheduledTimerDTO; refresh: () => Promise<void> }) {
   const [error, fail] = useState("");
@@ -102,8 +116,9 @@ export function TimerRow({ timer, refresh }: { timer: ScheduledTimerDTO; refresh
     <div className="ws-run">
       <b>{timer.prompt}</b>
       <p>
-        {new Date(timer.fire_at).toLocaleString()} · {timer.cron_expr || "单次"} {timer.timezone} ·{" "}
-        {timer.state}
+        {new Date(timer.fire_at).toLocaleString()} · {describeFrequency(timer.cron_expr)} {timer.timezone} ·{" "}
+        {timer.state==="scheduled"?"等待触发":timer.state==="leased"?"正在触发":timer.state}
+        {timer.max_runs ? " · 第 "+((timer.run_count||0)+1)+" / "+timer.max_runs+" 次，到达上限自动停止":""}
       </p>
       {["scheduled", "leased"].includes(timer.state) && (
         <button

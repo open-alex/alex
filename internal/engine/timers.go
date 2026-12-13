@@ -28,6 +28,8 @@ var standardCronParser = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cro
 
 // ThreadWakeupPayload is the persisted JSON payload stored on TimerKindThreadWakeup timers.
 type ThreadWakeupPayload struct {
+	Delivery          string `json:"delivery,omitempty"`
+	SpaceID           string `json:"space_id,omitempty"`
 	TenantID          string `json:"tenant_id"`
 	UserID            string `json:"user_id"`
 	ThreadID          string `json:"thread_id"`
@@ -48,6 +50,7 @@ type ThreadWakeupPayload struct {
 
 // ScheduleWakeupInput configures a persistent cancelable wakeup timer (one-shot or recurring Cron) for a Thread.
 type ScheduleWakeupInput struct {
+	Delivery            string
 	ThreadID            string
 	Prompt              string
 	Reason              string
@@ -77,6 +80,23 @@ type ThreadTimerView struct {
 func (s *Service) ScheduleThreadWakeup(ctx context.Context, scope domain.AuthScope, in ScheduleWakeupInput) (domain.Timer, error) {
 	threadID := strings.TrimSpace(in.ThreadID)
 	prompt := strings.TrimSpace(in.Prompt)
+	if in.Delivery != "" {
+		if in.Delivery != "independent" && in.Delivery != "reminder" || threadID != "" || in.SourceSpaceID == "" || in.CreatedByRunID != "" || in.Workdir != "" || in.MarkWaitingExternal || in.CancelOnKey != "" || prompt == "" {
+			return domain.Timer{}, domain.ErrInvalidInput
+		}
+		if strings.TrimSpace(in.CronExpr) != "" && (in.MaxRuns < 1 || in.MaxRuns > 100) {
+			return domain.Timer{}, fmt.Errorf("recurring follow-up requires 1–100 occurrences: %w", domain.ErrInvalidInput)
+		}
+		if err := goalAccess(ctx, s.store, scope, in.SourceSpaceID); err != nil {
+			return domain.Timer{}, err
+		}
+		main, err := s.EnsureMainThread(ctx, scope, in.SourceSpaceID)
+		if err != nil {
+			return domain.Timer{}, err
+		}
+		threadID = main.ID
+		in.ReadOnly = true
+	}
 	if threadID == "" || prompt == "" {
 		return domain.Timer{}, fmt.Errorf("thread_id and prompt are required: %w", domain.ErrInvalidInput)
 	}
@@ -132,23 +152,6 @@ func (s *Service) ScheduleThreadWakeup(ctx context.Context, scope domain.AuthSco
 		}
 	}
 
-	// Enforce per-thread scheduled timer cap to avoid runaway self-scheduling storms.
-	existing, err := s.store.Outbox().ListScheduledTimers(ctx, scope, TimerKindThreadWakeup, 200)
-	if err != nil {
-		return domain.Timer{}, fmt.Errorf("engine.schedule_wakeup.list_timers: %w", err)
-	}
-	threadCount := 0
-	for _, tm := range existing {
-		var p ThreadWakeupPayload
-		if uErr := json.Unmarshal(tm.PayloadJSON, &p); uErr == nil && p.ThreadID == thread.ID {
-			threadCount++
-		}
-	}
-	if threadCount >= maxScheduledTimersPerThread {
-		s.metrics.LoopCapHits.WithLabelValues("timer_per_thread_cap").Inc()
-		return domain.Timer{}, fmt.Errorf("thread %s reached max %d active scheduled wakeups: %w", thread.ID, maxScheduledTimersPerThread, domain.ErrConflict)
-	}
-
 	matterID := ""
 	if linkedMatter != nil {
 		matterID = linkedMatter.ID
@@ -163,10 +166,15 @@ func (s *Service) ScheduleThreadWakeup(ctx context.Context, scope domain.AuthSco
 		if seriesID != "" {
 			cancelKey = "cron:" + seriesID
 		} else {
-			cancelKey = "thread:" + thread.ID
+			if in.Delivery != "" {
+				cancelKey = "follow:" + timerID
+			} else {
+				cancelKey = "thread:" + thread.ID
+			}
 		}
 	}
 	payload := ThreadWakeupPayload{
+		Delivery: in.Delivery, SpaceID: thread.SpaceID,
 		TenantID:          scope.TenantID,
 		UserID:            scope.UserID,
 		ThreadID:          thread.ID,
@@ -207,7 +215,7 @@ func (s *Service) ScheduleThreadWakeup(ctx context.Context, scope domain.AuthSco
 		if readErr != nil {
 			return readErr
 		}
-		if current.OwnerUserID != scope.UserID || current.SpaceID != thread.SpaceID || current.State != domain.ThreadStateOpen || !current.UpdatedAt.Equal(thread.UpdatedAt) {
+		if current.OwnerUserID != scope.UserID || current.SpaceID != thread.SpaceID || current.State != domain.ThreadStateOpen || (in.Delivery == "" && !current.UpdatedAt.Equal(thread.UpdatedAt)) {
 			return domain.ErrConflict
 		}
 		if linkedMatter != nil {
@@ -218,6 +226,9 @@ func (s *Service) ScheduleThreadWakeup(ctx context.Context, scope domain.AuthSco
 			if latest.OwnerUserID != scope.UserID || latest.ThreadID != thread.ID || latest.State != linkedMatter.State || !latest.UpdatedAt.Equal(linkedMatter.UpdatedAt) {
 				return domain.ErrConflict
 			}
+		}
+		if err := checkFollowupLimit(ctx, tx, scope, payload); err != nil {
+			return err
 		}
 		if err := tx.Outbox().ScheduleTimer(ctx, scope, tm); err != nil {
 			return err
@@ -274,7 +285,7 @@ func (s *Service) CancelThreadTimers(ctx context.Context, scope domain.AuthScope
 
 // ListThreadTimers returns scheduled wakeup timers (optionally filtered to one threadID).
 func (s *Service) ListThreadTimers(ctx context.Context, scope domain.AuthScope, threadID string) ([]ThreadTimerView, error) {
-	timers, err := s.store.Outbox().ListScheduledTimers(ctx, scope, TimerKindThreadWakeup, 200)
+	timers, err := s.store.Outbox().ListScheduledTimers(ctx, scope, TimerKindThreadWakeup, -1)
 	if err != nil {
 		return nil, err
 	}
@@ -285,7 +296,7 @@ func (s *Service) ListThreadTimers(ctx context.Context, scope domain.AuthScope, 
 		if uErr := json.Unmarshal(tm.PayloadJSON, &payload); uErr != nil {
 			continue
 		}
-		if filterThread != "" && payload.ThreadID != filterThread {
+		if payload.TenantID != scope.TenantID || payload.UserID != scope.UserID || filterThread != "" && payload.ThreadID != filterThread {
 			continue
 		}
 		out = append(out, ThreadTimerView{Timer: tm, Payload: payload})
@@ -322,6 +333,26 @@ func (s *Service) HandleThreadWakeupTimer(ctx context.Context, tm domain.Timer) 
 	if thread.OwnerUserID != scope.UserID {
 		return domain.ErrForbidden
 	}
+	if payload.Delivery != "" {
+		if thread.Kind != domain.ThreadKindMain || thread.SpaceID != payload.SpaceID || !payload.ReadOnly {
+			return domain.ErrForbidden
+		}
+		d := wakeupDelivery{timer: tm, payload: payload}
+		switch payload.Delivery {
+		case "reminder":
+			return s.notifyReminder(ctx, scope, thread, d)
+		case "independent":
+			thread, err = s.followupTarget(ctx, scope, thread, d)
+			if errors.Is(err, errWakeupInactive) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+		default:
+			return domain.ErrInvalidInput
+		}
+	}
 	matter, found, err := s.store.Matters().GetMatterByThread(ctx, scope, thread.ID)
 	if err != nil {
 		return fmt.Errorf("engine.wakeup_timer.get_matter: %w", err)
@@ -356,7 +387,7 @@ func (s *Service) HandleThreadWakeupTimer(ctx context.Context, tm domain.Timer) 
 	switch {
 	case err == nil, errors.Is(err, errWakeupInactive):
 		return nil
-	case errors.Is(err, domain.ErrAwaitingApproval), errors.Is(err, domain.ErrBudgetExceeded), errors.Is(err, domain.ErrConflict):
+	case errors.Is(err, domain.ErrAwaitingApproval), errors.Is(err, domain.ErrBudgetExceeded), errors.Is(err, domain.ErrConflict), payload.Delivery == "independent" && (errors.Is(err, domain.ErrCapacityFull) || errors.Is(err, domain.ErrNodeNotOnline) || errors.Is(err, domain.ErrNodeCapabilityUnsupported)):
 		return s.reportBlockedWakeup(ctx, scope, thread, matter, delivery, err)
 	default:
 		return fmt.Errorf("engine.wakeup_timer.send_turn(%s): %w", thread.ID, err)
@@ -440,6 +471,15 @@ func (d wakeupDelivery) record(ctx context.Context, tx domain.Repos, scope domai
 func (s *Service) reportBlockedWakeup(ctx context.Context, scope domain.AuthScope, thread domain.Thread, m domain.Matter, d wakeupDelivery, cause error) error {
 	now := s.now()
 	reason := "会话状态已变化"
+	if errors.Is(cause, domain.ErrCapacityFull) {
+		reason = "在线设备暂无空闲位置"
+	}
+	if errors.Is(cause, domain.ErrNodeCapabilityUnsupported) {
+		reason = "设备缺少所需执行能力"
+	}
+	if errors.Is(cause, domain.ErrNodeNotOnline) {
+		reason = "没有可用的在线设备"
+	}
 	if errors.Is(cause, domain.ErrAwaitingApproval) {
 		reason = "仍在等待审批"
 	}
@@ -451,6 +491,11 @@ func (s *Service) reportBlockedWakeup(ctx context.Context, scope domain.AuthScop
 	err := s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
 		if err := d.check(ctx, tx, scope); err != nil {
 			return err
+		}
+		if d.payload.Delivery == "independent" {
+			if err := closeUnusedCheck(ctx, tx, scope, m, now); err != nil {
+				return err
+			}
 		}
 		if m.OriginThreadID != "" {
 			origin, err := tx.Threads().GetThread(ctx, scope, m.OriginThreadID)

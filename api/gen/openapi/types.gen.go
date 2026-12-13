@@ -3207,15 +3207,19 @@ type SAG2StatusDTO struct {
 
 // ScheduleWakeupRequest defines model for ScheduleWakeupRequest.
 type ScheduleWakeupRequest struct {
-	CancelOnKey         *string    `json:"cancel_on_key,omitempty"`
-	CronExpr            *string    `json:"cron_expr,omitempty"`
-	DelaySeconds        *int64     `json:"delay_seconds,omitempty"`
+	CancelOnKey  *string `json:"cancel_on_key,omitempty"`
+	CronExpr     *string `json:"cron_expr,omitempty"`
+	DelaySeconds *int64  `json:"delay_seconds,omitempty"`
+
+	// Delivery reminder delivers a notification without invoking an agent. independent runs a separate read-only check. An omitted value continues the supplied thread.
+	Delivery            string     `json:"delivery,omitempty"`
 	FireAt              *time.Time `json:"fire_at,omitempty"`
 	MarkWaitingExternal *bool      `json:"mark_waiting_external,omitempty"`
 	MaxRuns             *int       `json:"max_runs,omitempty"`
 	Prompt              string     `json:"prompt"`
 	Reason              *string    `json:"reason,omitempty"`
-	ThreadId            string     `json:"thread_id"`
+	SpaceId             string     `json:"space_id,omitempty"`
+	ThreadId            string     `json:"thread_id,omitempty"`
 	Timezone            *string    `json:"timezone,omitempty"`
 }
 
@@ -3224,6 +3228,7 @@ type ScheduledTimerDTO struct {
 	CancelOnKey *string   `json:"cancel_on_key,omitempty"`
 	CreatedAt   time.Time `json:"created_at"`
 	CronExpr    *string   `json:"cron_expr,omitempty"`
+	Delivery    string    `json:"delivery,omitempty"`
 	FireAt      time.Time `json:"fire_at"`
 	Id          string    `json:"id"`
 	Kind        string    `json:"kind"`
@@ -3232,6 +3237,7 @@ type ScheduledTimerDTO struct {
 	Prompt      string    `json:"prompt"`
 	Reason      *string   `json:"reason,omitempty"`
 	RunCount    *int      `json:"run_count,omitempty"`
+	SpaceId     string    `json:"space_id,omitempty"`
 	State       string    `json:"state"`
 	ThreadId    string    `json:"thread_id"`
 	Timezone    *string   `json:"timezone,omitempty"`

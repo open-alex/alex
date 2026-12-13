@@ -390,6 +390,7 @@ func (b *repoBundle) ScheduleTimer(ctx context.Context, scope domain.AuthScope, 
 	}
 	now := time.Now().UTC().UnixNano()
 	return b.store.classifyErr(b.w.WithContext(ctx).Create(&timerRow{
+		OwnerUserID: scope.UserID,
 		ID:          timer.ID,
 		TenantID:    scope.TenantID,
 		Kind:        timer.Kind,
@@ -412,7 +413,7 @@ func (b *repoBundle) TimerPending(ctx context.Context, scope domain.AuthScope, i
 	}
 	var count int64
 	err = b.r.WithContext(ctx).Model(&timerRow{}).
-		Where("tenant_id = ? AND id = ? AND state IN ?", scope.TenantID, id, []string{string(domain.TimerStateScheduled), string(domain.TimerStateLeased)}).
+		Where("tenant_id = ? AND owner_user_id=? AND id = ? AND state IN ?", scope.TenantID, scope.UserID, id, []string{string(domain.TimerStateScheduled), string(domain.TimerStateLeased)}).
 		Count(&count).Error
 	return count > 0, b.store.classifyErr(err)
 }
@@ -427,8 +428,12 @@ func (b *repoBundle) ListScheduledTimers(ctx context.Context, scope domain.AuthS
 	if kind != "" {
 		q = q.Where("kind = ?", kind)
 	}
+	q = q.Where("owner_user_id = ?", scope.UserID)
+	if limit >= 0 {
+		q = q.Limit(normalizeLimit(limit))
+	}
 	var rows []timerRow
-	if err := q.Order("fire_at ASC, id ASC").Limit(normalizeLimit(limit)).Find(&rows).Error; err != nil {
+	if err := q.Order("fire_at ASC, id ASC").Find(&rows).Error; err != nil {
 		return nil, b.store.classifyErr(err)
 	}
 	out := make([]domain.Timer, 0, len(rows))
@@ -465,6 +470,7 @@ func (b *repoBundle) CancelTimerByID(ctx context.Context, scope domain.AuthScope
 		}
 		res := b.w.WithContext(ctx).Model(&timerRow{}).
 			Where("tenant_id = ? AND id = ? AND state = ?", scope.TenantID, id, string(from)).
+			Where("owner_user_id = ?", scope.UserID).
 			Updates(map[string]any{
 				"state":        string(domain.TimerStateCanceled),
 				"leased_until": nil,
@@ -486,7 +492,7 @@ func (b *repoBundle) CancelTimersByKey(ctx context.Context, scope domain.AuthSco
 	if err != nil {
 		return 0, err
 	}
-	return b.cancelMatchingTimers(ctx, scope, updatedAt, "cancel_on_key = ?", cancelOnKey)
+	return b.cancelMatchingTimers(ctx, scope, updatedAt, "cancel_on_key = ? AND owner_user_id = ?", cancelOnKey, scope.UserID)
 }
 
 // CancelMatterTimers includes leased occurrences and uses the immutable owner
@@ -500,7 +506,7 @@ func (b *repoBundle) CancelMatterTimers(ctx context.Context, scope domain.AuthSc
 		return 0, domain.ErrInvalidInput
 	}
 	return b.cancelMatchingTimers(ctx, scope, updatedAt,
-		"kind = ? AND json_extract(payload_json,'$.user_id') = ? AND json_extract(payload_json,'$.matter_id') = ?", kind, scope.UserID, matterID)
+		"kind = ? AND owner_user_id = ? AND json_extract(payload_json,'$.matter_id') = ?", kind, scope.UserID, matterID)
 }
 
 func (b *repoBundle) cancelMatchingTimers(ctx context.Context, scope domain.AuthScope, updatedAt time.Time, filter string, args ...any) (int64, error) {

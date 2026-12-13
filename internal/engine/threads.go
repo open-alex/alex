@@ -343,6 +343,10 @@ func (s *Service) SendThreadTurn(ctx context.Context, scope domain.AuthScope, th
 	if prompt == "" && len(in.Attachments) == 0 {
 		return SendThreadTurnResult{}, fmt.Errorf("prompt or attachments required: %w", domain.ErrInvalidInput)
 	}
+	if readOnlyRequest.MatchString(strings.TrimSpace(in.Prompt)) {
+		in.ReadOnly = true
+		in.RepoAccessMode = domain.RepoAccessReadOnly
+	}
 	if err := domain.ValidateModelName(in.Model); err != nil {
 		return SendThreadTurnResult{}, fmt.Errorf("invalid model: %w", err)
 	}

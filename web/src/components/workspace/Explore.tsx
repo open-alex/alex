@@ -259,53 +259,43 @@ function Catalog({ space, select, refresh, pins, togglePin, focus, matters, stre
 function Timers({ space, threads, select, main, revision, refresh }: Props) {
   const options = threads.filter((t) => t.space_id === space && !t.source_channel.startsWith("system:"));
   const [chosen, setTarget] = useState("");
-  const target = options.some(t => t.id===chosen && t.state==="open") ? chosen : main;
+  const [delivery,setDelivery]=useState("reminder");
+  const target = options.some(t => t.id===chosen && t.state==="open") ? chosen : "";
+  const [created,notice]=useState("");
   const result = useRead(space + ":" + revision, () => api.listScheduledTimers());
   const records = result.data?.filter(
-    (t) => t.thread_id === main || options.some((th) => th.id === t.thread_id),
+    (t) => t.space_id ? t.space_id === space : t.thread_id === main || options.some((th) => th.id === t.thread_id),
   );
   return (
     <>
       <div className="ws-heading">
-        <h2>定时任务</h2>
-        <button onClick={result.retry}>
-          <RefreshCw />
-          刷新
-        </button>
+        <h2>定时跟进</h2>
+        <button onClick={result.retry}><RefreshCw/>刷新</button>
       </div>
       <div className="ws-form">
-        <small>{target===main ? "到时间后，Alex 会按你的要求检查，并把结果放到总台。" : "到时间后，Alex 会继续你选择的对话。"}</small>
-        <details>
-          <summary>使用已有对话的上下文（可选）</summary>
-          <label>在这里继续
-          <select aria-label="在这里继续" value={target} onChange={(e) => setTarget(e.target.value)}>
-            <option value={main}>总台</option>
-            {options
-              .filter((t) => t.kind !== "main" && t.state === "open")
-              .map((t) => (
-                <option key={t.id} value={t.id}>
-                  {name(t)}
-                </option>
-              ))}
-          </select>
-        </label>
-        </details>
-        {target!==main && <small>本次将在「{options.find(t=>t.id===target)?.title}」中执行并回复。</small>}
-        <Schedule
-          key={target}
-          threadId={target}
-          refresh={async () => {
-            result.retry();
-            await refresh();
-          }}
-        />
+        <div className="flex flex-wrap gap-2" aria-label="跟进方式">
+        {[["reminder","只提醒我"],["independent","独立检查"],["context","接着原对话"]].map(([id,label])=>
+          <button key={id} aria-pressed={delivery===id} className={delivery===id?"!bg-accent-tint !text-accent":""}
+            onClick={()=>{setDelivery(id);notice("")}}>{label}</button>)}
+        </div>
+        <small>{delivery==="reminder"?"到时在总台提醒，不调用模型，也不会新建任务。":delivery==="independent"?"到时新建一项只读检查，完成后在总台查看结果。每次检查都使用独立上下文。":"只在选定的对话里继续执行，沿用原会话的权限和上下文。"}</small>
+        {delivery==="context"&&<label>参考会话
+         <select aria-label="参考会话" value={target} onChange={e=>setTarget(e.target.value)}>
+           <option value="">请选择会话</option>
+           {options.filter(t=>t.state==="open"&&!t.origin_mask_id&&t.source_channel!=="goal-import").map(t=>
+             <option key={t.id} value={t.id}>{name(t)}</option>)}
+         </select></label>}
+        {records?.filter(item=>item.id===created).map(item=><p key={item.id} role="status">已安排 · 下次 {new Date(item.fire_at).toLocaleString()}</p>)}
+        <Schedule key={delivery+target} threadId={delivery==="context"?target:""} delivery={delivery==="context"?"":delivery} space={space}
+          saved={notice}
+          refresh={async()=>{result.retry();await refresh()}} />
       </div>
       {records ? (
         records.length ? (
           records.map((t) => (
             <section className="ws-group" key={t.id}>
               <button onClick={() => select(t.thread_id)}>
-                {options.find((th) => th.id === t.thread_id)?.title || "总台"}
+                {t.delivery==="independent"?"独立检查 · 结果回总台":t.delivery==="reminder"?"总台提醒":name(options.find(th=>th.id===t.thread_id) || {kind:"topic",title:"参考会话"} as ThreadDTO)}
                 <ChevronRight />
               </button>
               <TimerRow

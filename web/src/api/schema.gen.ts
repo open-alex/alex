@@ -3464,6 +3464,8 @@ export interface components {
             id: string;
             kind: string;
             state: string;
+            delivery?: string;
+            space_id?: string;
             thread_id: string;
             matter_id?: string;
             cancel_on_key?: string;
@@ -3479,7 +3481,10 @@ export interface components {
             created_at: string;
         };
         ScheduleWakeupRequest: {
-            thread_id: string;
+            /** @description reminder delivers a notification without invoking an agent. independent runs a separate read-only check. An omitted value continues the supplied thread. */
+            delivery?: string;
+            space_id?: string;
+            thread_id?: string;
             prompt: string;
             reason?: string;
             /** Format: int64 */

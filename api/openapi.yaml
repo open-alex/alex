@@ -4415,6 +4415,8 @@ components:
         id: { type: string }
         kind: { type: string }
         state: { type: string }
+        delivery: { type: string, x-go-type-skip-optional-pointer: true }
+        space_id: { type: string, x-go-type-skip-optional-pointer: true }
         thread_id: { type: string }
         matter_id: { type: string }
         cancel_on_key: { type: string }
@@ -4428,9 +4430,11 @@ components:
         created_at: { type: string, format: date-time }
     ScheduleWakeupRequest:
       type: object
-      required: [thread_id, prompt]
+      required: [prompt]
       properties:
-        thread_id: { type: string }
+        delivery: { type: string, description: "reminder delivers a notification without invoking an agent. independent runs a separate read-only check. An omitted value continues the supplied thread.", x-go-type-skip-optional-pointer: true }
+        space_id: { type: string, x-go-type-skip-optional-pointer: true }
+        thread_id: { type: string, x-go-type-skip-optional-pointer: true }
         prompt: { type: string }
         reason: { type: string }
         delay_seconds: { type: integer, format: int64 }

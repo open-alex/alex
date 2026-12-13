@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json/v2"
 	"net/http"
 	"strings"
 
@@ -188,7 +189,7 @@ func (s *Server) handleScheduleWakeupTimer(w http.ResponseWriter, r *http.Reques
 		maxRuns = *req.MaxRuns
 	}
 	tm, err := s.engine.ScheduleThreadWakeup(r.Context(), scope, engine.ScheduleWakeupInput{
-		ThreadID:            req.ThreadId,
+		ThreadID: req.ThreadId, Delivery: req.Delivery, SourceSpaceID: req.SpaceId,
 		Prompt:              req.Prompt,
 		Reason:              optStr(req.Reason),
 		DelaySeconds:        delaySec,
@@ -203,17 +204,12 @@ func (s *Server) handleScheduleWakeupTimer(w http.ResponseWriter, r *http.Reques
 		writeJSONError(w, statusForDomainErr(err), err.Error())
 		return
 	}
-	writeJSON(w, http.StatusCreated, toScheduledTimerDTO(engine.ThreadTimerView{
-		Timer: tm,
-		Payload: engine.ThreadWakeupPayload{
-			ThreadID: req.ThreadId,
-			Prompt:   req.Prompt,
-			Reason:   optStr(req.Reason),
-			CronExpr: optStr(req.CronExpr),
-			Timezone: optStr(req.Timezone),
-			MaxRuns:  maxRuns,
-		},
-	}))
+	var payload engine.ThreadWakeupPayload
+	if err := json.Unmarshal(tm.PayloadJSON, &payload); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "跟进已保存，请刷新检查")
+		return
+	}
+	writeJSON(w, http.StatusCreated, toScheduledTimerDTO(engine.ThreadTimerView{Timer: tm, Payload: payload}))
 }
 
 func (s *Server) handleCancelScheduledTimer(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
@@ -254,10 +250,10 @@ func toChannelMaskDTO(item engine.ChannelMaskWithDocs) openapi.ChannelMaskDTO {
 
 func toScheduledTimerDTO(v engine.ThreadTimerView) openapi.ScheduledTimerDTO {
 	dto := openapi.ScheduledTimerDTO{
-		Id:        v.Timer.ID,
-		Kind:      v.Timer.Kind,
-		State:     string(v.Timer.State),
-		ThreadId:  v.Payload.ThreadID,
+		Id:       v.Timer.ID,
+		Kind:     v.Timer.Kind,
+		State:    string(v.Timer.State),
+		ThreadId: v.Payload.ThreadID, Delivery: v.Payload.Delivery, SpaceId: v.Payload.SpaceID,
 		Prompt:    v.Payload.Prompt,
 		FireAt:    v.Timer.FireAt,
 		CreatedAt: v.Timer.CreatedAt,

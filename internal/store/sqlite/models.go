@@ -402,6 +402,7 @@ type outboxRow struct {
 func (outboxRow) TableName() string { return "outbox" }
 
 type timerRow struct {
+	OwnerUserID string `gorm:"column:owner_user_id"`
 	ID          string `gorm:"column:id;primaryKey"`
 	TenantID    string `gorm:"column:tenant_id"`
 	Kind        string `gorm:"column:kind"`
