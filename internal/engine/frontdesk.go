@@ -27,6 +27,7 @@ const (
 
 // SendFrontDeskInput carries an unanchored (or explicit @topic-targeted) Front-Desk prompt.
 type SendFrontDeskInput struct {
+	namedMatter       string // parsed only from explicit Web requests
 	SpaceID           string
 	Prompt            string
 	Attachments       []domain.InputAttachment
@@ -232,6 +233,26 @@ func (s *Service) SendFrontDeskMessage(ctx context.Context, scope domain.AuthSco
 		}, nil
 	}
 
+	// A named task is already disambiguated. Preserve explicit @ routing,
+	// user-defined rules and triage-off mode before taking this path.
+	if in.Origin == "web" && in.SourceChannel == "web" {
+		if title, body := namedMatterRequest(prompt); title != "" {
+			in.namedMatter = title
+			// Never infer write access from the task prefix. Without an explicit
+			// writable mount, keep this shortcut as restricted as an inline lookup.
+			if in.ReadOnly || in.RepoAccessMode != domain.RepoAccessReadWrite || strings.Contains(body, "只读") {
+				in.ReadOnly = true
+				in.RepoAccessMode = domain.RepoAccessReadOnly
+			}
+			trace := &domain.TriageTrace{Layer: "Layer 0 · 指定独立事项", Backend: "explicit", Decision: "SPAWN_NAMED_MATTER"}
+			res, err := s.spawnSingleStream(ctx, scope, mainThread, in, prompt, trace)
+			if err == nil {
+				s.attachReceiptTurnAttachments(ctx, scope, res.Turn, in.Attachments, s.now())
+			}
+			return res, err
+		}
+	}
+
 	candidates, allActive, err := s.loadActiveStreamCandidates(ctx, scope, spaceID, mainThread.ID)
 	if err != nil {
 		return FrontDeskResult{}, err
@@ -353,7 +374,7 @@ func (s *Service) SendFrontDeskMessage(ctx context.Context, scope domain.AuthSco
 
 	// Lane 5 (Single Heavy Task): spawn a dedicated concurrent Living Stream immediately.
 	trace := buildTriageTrace("Layer 1 · 新开并发泳道", clsOut, latencyMS, "SPAWN_STREAM", candidates, fallbackReason)
-	res, rErr := s.spawnSingleStream(ctx, scope, mainThread, in, prompt, gen, trace)
+	res, rErr := s.spawnSingleStream(ctx, scope, mainThread, in, prompt, trace)
 	if rErr == nil {
 		s.attachReceiptTurnAttachments(ctx, scope, res.Turn, in.Attachments, s.now())
 	}
@@ -896,7 +917,7 @@ func (s *Service) spawnMultiIntentStreams(
 	if len(subtasks) < 2 {
 		trace.Decision = "SPAWN_STREAM"
 		trace.Layer = "Layer 1 · 单会话派发"
-		return s.spawnSingleStream(ctx, scope, mainThread, in, prompt, gen, trace)
+		return s.spawnSingleStream(ctx, scope, mainThread, in, prompt, trace)
 	}
 	if len(subtasks) > 3 {
 		subtasks = subtasks[:3]
@@ -1013,16 +1034,18 @@ func (s *Service) spawnSingleStream(
 	mainThread domain.Thread,
 	in SendFrontDeskInput,
 	prompt string,
-	gen TriageTextGenerator,
 	trace *domain.TriageTrace,
 ) (FrontDeskResult, error) {
-	_ = gen
 	now := s.now()
 	if err := s.checkTurnBudget(ctx, scope, nil, s.now()); err != nil {
 		return FrontDeskResult{}, err
 	}
 	targetMaskID := mainThread.OriginMaskID
-	createdID, createdTitle, err := s.createSpawnedStreamTarget(ctx, scope, mainThread, in, deriveConciseTitle(prompt), false, prompt, targetMaskID)
+	title := in.namedMatter
+	if title == "" {
+		title = deriveConciseTitle(prompt)
+	}
+	createdID, createdTitle, err := s.createSpawnedStreamTarget(ctx, scope, mainThread, in, title, in.namedMatter != "", prompt, targetMaskID)
 	if err != nil {
 		return FrontDeskResult{}, err
 	}
@@ -1030,7 +1053,9 @@ func (s *Service) spawnSingleStream(
 	if err != nil {
 		return FrontDeskResult{}, err
 	}
-	s.scheduleAsyncTitleSummary(scope, createdID, prompt)
+	if in.namedMatter == "" {
+		s.scheduleAsyncTitleSummary(scope, createdID, prompt)
+	}
 	reply := "已创建事项并派发，进展会同步到总台。"
 	if !shouldSpawnAsMatter(in) {
 		reply = "已在独立会话中派发。"
@@ -1061,8 +1086,30 @@ func (s *Service) spawnSingleStream(
 	}, nil
 }
 
+// Only a leading, delimited title and a nonempty instruction opt into
+// direct dispatch. A mention or status question stays in normal triage.
+func namedMatterRequest(prompt string) (string, string) {
+	for _, prefix := range []string{"独立事项「", "独立新事项「", "独立的新事项「"} {
+		rest, ok := strings.CutPrefix(prompt, prefix)
+		if !ok {
+			continue
+		}
+		title, tail, closed := strings.Cut(rest, "」")
+		title = strings.TrimSpace(title)
+		if !closed || title == "" || strings.ContainsAny(title, "\r\n") || len([]rune(title)) > 100 {
+			return "", ""
+		}
+		for _, sep := range []string{"。", "：", ":", "\n"} {
+			if text, ok := strings.CutPrefix(tail, sep); ok && strings.TrimSpace(text) != "" {
+				return title, strings.TrimSpace(text)
+			}
+		}
+	}
+	return "", ""
+}
+
 func shouldSpawnAsMatter(in SendFrontDeskInput) bool {
-	return strings.TrimSpace(in.ProjectID) != "" ||
+	return in.namedMatter != "" || strings.TrimSpace(in.ProjectID) != "" ||
 		len(dedupNonEmpty(in.RepoIDs)) > 0 ||
 		strings.TrimSpace(in.RepoDir) != ""
 }
@@ -1095,6 +1142,7 @@ func (s *Service) createSpawnedStreamTarget(
 			Kind:           kind,
 			Intent:         prompt,
 			SourceChannel:  "frontdesk",
+			ReadOnly:       in.ReadOnly || in.RepoAccessMode == domain.RepoAccessReadOnly,
 		})
 		if mErr != nil {
 			return "", "", mErr

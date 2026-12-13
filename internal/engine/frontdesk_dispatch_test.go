@@ -243,3 +243,63 @@ func TestFrontDeskPendingFollowUpPreventsEarlyDelivery(t *testing.T) {
 		})
 	}
 }
+
+func TestFrontDeskExplicitMatterSkipsInlineLookup(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name                 string
+		prompt               string
+		target, off, tracked bool
+	}{
+		{"named review", "独立事项「升级核验」。只读检查升级参数。", false, false, true},
+		{"new matter", "独立新事项「升级核验」：只读复查配置", false, false, true},
+		{"quoted question", "我想知道独立事项「升级核验」是什么？", false, false, false},
+		{"mention only", "独立事项「升级核验」怎么样了？", false, false, false},
+		{"empty body", "独立事项「升级核验」。", false, false, false},
+		{"direct route wins", "独立事项「升级核验」。只读检查", true, false, false},
+		{"disabled", "独立事项「升级核验」。只读检查", false, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx, scope := t.Context(), domain.DefaultAuthScope()
+			st, eng := openThreadTestEngine(t)
+			defer eng.Close()
+			cls := &stubClassifier{fn: func(string, []engine.TriageCandidate, int) engine.ClassifierOutput {
+				return engine.ClassifierOutput{NeedsHeavyTools: 1, IsOneShotLookup: 1}
+			}}
+			eng.SetTriageTestHooks(cls, nil)
+			in := engine.SendFrontDeskInput{SpaceID: eng.ResolveDefaultSpaceID(ctx, scope), Origin: "web", SourceChannel: "web", Prompt: tc.prompt, HarnessInstanceID: "codex"}
+			if tc.off {
+				eng.SetTriageConfig(domain.TriageConfig{Mode: domain.TriageModeOff})
+			}
+			if tc.target {
+				th, err := eng.CreateThread(ctx, scope, engine.CreateThreadInput{SpaceID: in.SpaceID, Title: "existing"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				in.TargetThreadID = th.ID
+			}
+			res, err := eng.SendFrontDeskMessage(ctx, scope, in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !tc.tracked {
+				if len(res.SpawnedStreams) != 0 || res.Run == nil || (tc.target && res.Run.ThreadID != in.TargetThreadID) {
+					t.Fatalf("unexpected route: %s", res.Lane)
+				}
+				return
+			}
+			if len(res.SpawnedStreams) != 1 || res.Run == nil || !res.Run.ReadOnly || cls.calls != 0 || res.Run.ThreadID == res.MainThreadID {
+				t.Fatalf("unexpected dispatch: %s classifier calls=%d", res.Lane, cls.calls)
+			}
+			m, err := st.Matters().GetMatter(ctx, scope, res.Run.MatterID)
+			if err != nil || m.Title != "升级核验" || m.OriginThreadID != res.MainThreadID || !m.ReadOnlyLocked {
+				t.Fatalf("missing read-only named matter %v: %v", m, err)
+			}
+			runs, err := st.Runs().ListRunsByThread(ctx, scope, res.MainThreadID)
+			if err != nil || len(runs) > 0 {
+				t.Fatalf("main occupied: %d %v", len(runs), err)
+			}
+		})
+	}
+}
