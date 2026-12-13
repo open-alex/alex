@@ -19,7 +19,9 @@ func (b *repoBundle) RunAudits(ctx context.Context, scope domain.AuthScope, ids 
 	err := b.r.WithContext(ctx).Raw(`SELECT r.id AS run_id,coalesce(origin.id,t.id,'') AS thread_id,
  coalesce(nullif(m.source_channel,''),nullif(t.source_channel,''),'unknown') AS source,
  coalesce(p.title,'') AS project,coalesce(p.id,'') AS project_id,
- coalesce(nullif(m.title,''),nullif(t.title,''),'未命名对话') AS subject,
+ coalesce(nullif(m.title,''),nullif(t.title,''),
+ CASE WHEN t.kind='main' AND t.source_channel='web' AND coalesce(t.origin_mask_id,'')='' THEN '总台主对话' END,
+ '未命名对话') AS subject,
  coalesce(m.id,t.id) AS subject_id,CASE WHEN m.id IS NULL THEN 'thread' ELSE 'matter' END AS subject_kind,
  (SELECT count(*) FROM events e WHERE e.run_id=r.id AND e.tenant_id=r.tenant_id AND e.space_id=coalesce(m.space_id,t.space_id)
  AND e.source='node:'||r.node_id AND e.kind='run.tool_call') AS tools
