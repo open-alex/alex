@@ -30,6 +30,9 @@ func queueQuestion(prompt string) bool {
 	}
 	for _, part := range parts {
 		clause := strings.TrimSpace(part)
+		if strings.HasPrefix(clause, "我") && !strings.HasSuffix(clause, "吗") && !strings.HasSuffix(clause, "么") && !strings.ContainsAny(prompt, "?？") {
+			return false
+		}
 		if !deskQuestion.MatchString(clause) {
 			return false
 		}
