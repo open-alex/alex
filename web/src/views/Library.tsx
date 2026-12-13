@@ -159,6 +159,8 @@ function model(props: Props & { data: Catalog }) {
     );
   for (const g of props.data.goals) {
     const key = "g/" + g.id;
+    for (const tid of g.related_threads || [])
+      link(key, "c/" + tid, "关联讨论", "人工确认", "目标版本 " + g.version + " 的关联记录");
     link(key, "m/" + g.matter, "关联任务", "明确关联", "目标版本 " + g.version + " 指向此任务。");
     link(key, "c/" + g.thread, "原始讨论", "明确关联", "来源为目标关联的会话。");
     link(key, "g/" + (g.parent || g.vision), "目标归属", "明确关联", "当前目标的上级记录。");
@@ -578,7 +580,25 @@ function Connections({ data, nodes, go, mcp, doc }: Props & { data: Catalog }) {
       action: "管理 MCP",
       open: mcp,
     });
-  const list = records.filter(
+  const [limit, more] = useState(24);
+  const grouped = new Map<string, Cap>();
+  const options: Cap[] = [];
+  for (const row of records) {
+    if (device && !row.devices.includes(device)) continue;
+    if (row.type !== "模型") {
+      options.push(row);
+      continue;
+    }
+    const k = row.name;
+    const old = grouped.get(k);
+    if (old) {
+      old.provider += "、" + row.provider;
+      old.devices = [...new Set([...old.devices, ...row.devices])];
+      old.detail += "\n" + row.provider + " · " + row.detail;
+    } else grouped.set(k, { ...row, detail: row.provider + " · " + row.detail });
+  }
+  options.push(...grouped.values());
+  const list = options.filter(
     (c) =>
       (kind === "全部" || c.type === kind) &&
       (!device || c.devices.includes(device)) &&
@@ -611,10 +631,11 @@ function Connections({ data, nodes, go, mcp, doc }: Props & { data: Catalog }) {
             key={k}
             onClick={() => {
               filter(k);
+              more(24);
               choose("");
             }}
           >
-            {k} {k === "全部" ? records.length : records.filter((x) => x.type === k).length}
+            {k} {k === "全部" ? options.length : options.filter((x) => x.type === k).length}
           </button>
         ))}
       </div>
@@ -624,10 +645,20 @@ function Connections({ data, nodes, go, mcp, doc }: Props & { data: Catalog }) {
           aria-label="搜索能力"
           placeholder="名称、提供方或工具"
           value={query}
-          onChange={(e) => search(e.target.value)}
+          onChange={(e) => {
+            search(e.target.value);
+            more(24);
+          }}
         />
         {["全部", "执行器", "模型", "派工规则"].includes(kind) && (
-          <select value={device} aria-label="按设备筛选" onChange={(e) => choose(e.target.value)}>
+          <select
+            value={device}
+            aria-label="按设备筛选"
+            onChange={(e) => {
+              choose(e.target.value);
+              more(24);
+            }}
+          >
             <option value="">全部设备与 Hub</option>
             {nodes
               .filter((n) => !n.revoked)
@@ -646,19 +677,31 @@ function Connections({ data, nodes, go, mcp, doc }: Props & { data: Catalog }) {
         </section>
       ) : (
         <div className="cap-list">
-          {list.map((item, i) => (
+          {list.slice(0, limit).map((item, i) => (
             <article className="cap-card" key={[item.type, item.provider, item.name, i].join(":")}>
               <small>
                 {item.type} · {item.provider}
               </small>
               <strong>{item.name}</strong>
-              <p>{item.detail}</p>
+              {item.type === "模型" ? (
+                <details>
+                  <summary>查看设备配置 · {item.devices.length} 台</summary>
+                  <p style={{ whiteSpace: "pre-line" }}>{item.detail}</p>
+                </details>
+              ) : (
+                <p>{item.detail}</p>
+              )}
               <button className="library-sub" onClick={item.open}>
                 {item.action}
                 <ArrowUpRight size={14} />
               </button>
             </article>
           ))}
+          {list.length > limit && (
+            <button className="library-sub" onClick={() => more(limit + 24)}>
+              显示更多 · 还有 {list.length - limit} 条
+            </button>
+          )}
           {!list.length && (
             <p>
               {query || device

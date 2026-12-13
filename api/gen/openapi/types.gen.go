@@ -2223,30 +2223,32 @@ type GoalBatch struct {
 
 // GoalChange defines model for GoalChange.
 type GoalChange struct {
-	Action   string            `json:"action"`
-	Blocker  string            `json:"blocker,omitempty"`
-	Cursor   string            `json:"cursor,omitempty"`
-	Cycle    string            `json:"cycle,omitempty"`
-	Due      string            `json:"due,omitempty"`
-	Entry    string            `json:"entry,omitempty"`
-	Evidence string            `json:"evidence,omitempty"`
-	Expires  string            `json:"expires,omitempty"`
-	Id       string            `json:"id,omitempty"`
-	Kind     string            `json:"kind,omitempty"`
-	Matter   string            `json:"matter,omitempty"`
-	Metrics  []GoalMetric      `json:"metrics,omitempty"`
-	Name     string            `json:"name,omitempty"`
-	Next     string            `json:"next,omitempty"`
-	Note     string            `json:"note,omitempty"`
-	Owner    string            `json:"owner,omitempty"`
-	Parent   string            `json:"parent,omitempty"`
-	Reason   string            `json:"reason,omitempty"`
-	Reviews  []GoalEntryReview `json:"reviews,omitempty"`
-	Standard string            `json:"standard,omitempty"`
-	Thread   string            `json:"thread,omitempty"`
-	Turn     string            `json:"turn,omitempty"`
-	Version  int               `json:"version,omitempty"`
-	Vision   string            `json:"vision,omitempty"`
+	Action         string            `json:"action"`
+	Blocker        string            `json:"blocker,omitempty"`
+	Cursor         string            `json:"cursor,omitempty"`
+	Cycle          string            `json:"cycle,omitempty"`
+	Due            string            `json:"due,omitempty"`
+	Entry          string            `json:"entry,omitempty"`
+	Evidence       string            `json:"evidence,omitempty"`
+	Expires        string            `json:"expires,omitempty"`
+	Id             string            `json:"id,omitempty"`
+	Kind           string            `json:"kind,omitempty"`
+	Matter         string            `json:"matter,omitempty"`
+	Metrics        []GoalMetric      `json:"metrics,omitempty"`
+	Name           string            `json:"name,omitempty"`
+	Next           string            `json:"next,omitempty"`
+	Note           string            `json:"note,omitempty"`
+	Owner          string            `json:"owner,omitempty"`
+	Parent         string            `json:"parent,omitempty"`
+	ProjectIds     *[]string         `json:"project_ids,omitempty"`
+	Reason         string            `json:"reason,omitempty"`
+	RelatedThreads *[]string         `json:"related_threads,omitempty"`
+	Reviews        []GoalEntryReview `json:"reviews,omitempty"`
+	Standard       string            `json:"standard,omitempty"`
+	Thread         string            `json:"thread,omitempty"`
+	Turn           string            `json:"turn,omitempty"`
+	Version        int               `json:"version,omitempty"`
+	Vision         string            `json:"vision,omitempty"`
 }
 
 // GoalEntryReview defines model for GoalEntryReview.
@@ -2291,15 +2293,19 @@ type GoalRevision struct {
 	Pending        string       `json:"pending"`
 	Phase          int          `json:"phase"`
 	Previous       string       `json:"previous"`
+	ProjectIds     *[]string    `json:"project_ids,omitempty"`
 	ProofSource    string       `json:"proofSource"`
 	Rationale      string       `json:"rationale"`
 	Reason         string       `json:"reason"`
 	Recorded       string       `json:"recorded"`
+	RelatedThreads *[]string    `json:"related_threads,omitempty"`
 	ShareRole      string       `json:"share_role,omitempty"`
 	Source         string       `json:"source"`
 	Standard       string       `json:"standard"`
+	Started        string       `json:"started,omitempty"`
 	Status         string       `json:"status"`
 	Thread         string       `json:"thread"`
+	Topics         []string     `json:"topics,omitempty"`
 	Turn           string       `json:"turn"`
 	Version        int          `json:"version"`
 	Vision         string       `json:"vision"`

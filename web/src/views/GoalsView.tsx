@@ -1,9 +1,11 @@
+import {GoalLinkEditor,GoalLinks,goalDates} from "./GoalLinks";
 import { GoalWorkDetail, expired, goalSummary, historicalProof, needsAttention, proofLabel, workLabel } from "./GoalProgress";
 import { MetricFields, readMetrics } from "./GoalMetrics";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   api,
   type Goal,
+  type ProjectDTO,
   type GoalChange,
   type ThreadDTO,
   type MatterDTO,
@@ -51,6 +53,7 @@ function problem(g: Goal, all: Goal[]) {
 }
 type Props = {
   initialGoal?: string;
+  topic:(name:string)=>void;
   space: string;
   threads: ThreadDTO[];
   matters: MatterDTO[];
@@ -59,7 +62,7 @@ type Props = {
   menu: () => void;
 };
 export default function GoalsView({
-  initialGoal="",
+  initialGoal="",topic,
   space,
   threads,
   matters,
@@ -67,6 +70,15 @@ export default function GoalsView({
   resume,
   menu,
 }: Props) {
+  const [projects,setProjects]=useState<ProjectDTO[]>()
+  const [project,filterProject]=useState("")
+  useEffect(()=>{
+    let live=true
+    void api.listProjects(space,true).then(ps=>{if(live)setProjects(ps.filter(p=>p.space_id===space))}).catch(()=>{if(live)setProjects(undefined)})
+    return ()=>{live=false}
+  },[space])
+  const projectTitles=new Map((projects||[]).map(p=>[p.id,p.title||p.slug]))
+  const related=(x:Goal)=> (x.project_ids||[]).map(id=>projectTitles.get(id)||"未能读取项目").join("、")
   const [rows, setRows] = useState<Goal[]>([]),
     [history, setHistory] = useState<Goal[]>([]);
   const [id, pick] = useState(initialGoal),
@@ -96,6 +108,7 @@ export default function GoalsView({
     goals = rows.filter((x) => x.status !== "vision");
   const visible = goals.filter(
     (x) =>
+      (!project || x.project_ids?.includes(project)) &&
       (!cycle || cycle === x.cycle) &&
       (filter === "全部" ||
         (filter === "需关注"
@@ -105,6 +118,8 @@ export default function GoalsView({
             : state(x) === filter)) &&
       [
         x.name,
+        related(x),
+        ...(x.topics || []),
         x.owner,
         x.next,
         x.blocker,
@@ -210,10 +225,13 @@ export default function GoalsView({
       version: fresh ? 0 : g?.version,
       ...Object.fromEntries(
         [...data]
-          .filter(([k]) => !k.startsWith("metric-") && !k.startsWith("review-"))
+          .filter(([k]) => !k.startsWith("metric-") && !k.startsWith("review-") && !k.startsWith("project_ids") && !k.startsWith("related_threads"))
           .map(([k, v]) => [k, String(v).trim()]),
       ),
     };
+    for(const key of ["project_ids","related_threads"] as const){
+      if(data.has(key+"-defined")) change[key]=data.getAll(key).map(String)
+    }
     if (action === "create") change.metrics = readMetrics(data);
     if (action === "progress" && g)
       change.metrics = g.metrics.map((m, i) => ({
@@ -246,6 +264,7 @@ export default function GoalsView({
       if (fresh) {
         search("");
         period("");
+        filterProject("");
         flag("全部");
         collapse([]);
         open("");
@@ -327,8 +346,9 @@ export default function GoalsView({
               type="search"
               value={q}
               onChange={(ev) => search(ev.target.value)}
-              placeholder="搜索目标、标准、问题、证据"
+              placeholder="搜索目标、标准、项目或话题"
             />
+            {!!projects?.length&&<select aria-label="关联项目" value={project} onChange={e=>filterProject(e.target.value)}><option value="">全部项目</option>{projects.map(p=><option key={p.id} value={p.id}>{p.title||p.slug}</option>)}</select>}
             <select
               aria-label="周期"
               value={cycle}
@@ -368,7 +388,7 @@ export default function GoalsView({
               </div>
               {[...visions, { id: "", name: "独立目标" }].map((v) => {
                 const items = visible.filter((x) => x.vision === v.id);
-                if (!items.length && (q || cycle || filter !== "全部"))
+                if (!items.length && (q || cycle || project || filter !== "全部"))
                   return null;
                 return (
                   <section key={v.id}>
@@ -387,12 +407,13 @@ export default function GoalsView({
                         ) : (
                           <ChevronDown size={14} />
                         )}
-                        {v.name} <small>{(q || cycle || filter !== "全部") && "筛选内 · "}{goalSummary(items)}</small>
+                        {v.name} <small>{(q || cycle || project || filter !== "全部") && "筛选内 · "}{goalSummary(items)}</small>
                       </button>
                       <span className="grow" />
                       <button onClick={() => form("create", v.id)}>
                         ＋ 目标
                       </button>
+                      <GoalLinks rows={items} topic={topic}/>
                     </div>
                     {!closed.includes(v.id) &&
                       items.map((x) => (
@@ -403,6 +424,8 @@ export default function GoalsView({
                         >
                           <span>
                             <b>{x.name}</b>
+                            {related(x)&&<small>{related(x)}</small>}
+                            <small>{goalDates([x])} · {x.topics?.length||0} 个话题</small>
                             <small className="gw-standard">第 {x.phase} 阶段 · {x.standard}</small>
                             <small>
                               {x.parent
@@ -454,6 +477,9 @@ export default function GoalsView({
             {g.phase} 阶段 · {g.cycle} · {g.due} · {state(g)} {g.owner}
           </small>
           <h2>{g.name}</h2>
+          <GoalLinks rows={[g]} topic={topic}/>
+          {related(g)&&<p>关联项目 · {related(g)}</p>}
+          {(g.related_threads||[]).map(id=>threads.find(t=>t.id===id && t.space_id===space)).map(t=>t&&<button key={t.id} onClick={()=>select(t.id)}>回看 · {t.title}</button>)}
           {g.follow_step && g.status === "active" && !g.blocker && (
             <button disabled={busy} onClick={async () => {
               lock(true);
@@ -586,6 +612,7 @@ export default function GoalsView({
                     ? [x.previous, x.decision].filter(Boolean).join(" → ")
                     : x.note}
                 </p>
+                {related(x)&&<small>当时关联的项目 · {related(x)}</small>}
                 {x.reason && <p>原因　{x.reason}</p>}
                 <p>
                   {x.standard} · {x.next} {x.blocker}
@@ -629,6 +656,7 @@ export default function GoalsView({
             form("");
             search("");
             period("");
+        filterProject("");
             flag("全部");
             collapse([]);
             void refresh();
@@ -708,6 +736,7 @@ export default function GoalsView({
                   <MetricFields goals={goals} />
                 </>
               )}
+              {(action==="create"||action==="edit")&&<GoalLinkEditor projects={projects} threads={threads.filter(t=>t.space_id===space)} goal={action==="edit"?g:undefined}/>}
               {["create", "edit", "stage"].includes(action) && (
                 <>
                   <label>
@@ -811,7 +840,7 @@ export default function GoalsView({
                         .filter((t) => t.space_id === space)
                         .map((t) => (
                           <option key={t.id} value={t.id}>
-                            {t.title || t.id}
+                            {t.kind==="main"?"总台 · 主对话":t.title || "未命名会话"}
                           </option>
                         ))}
                     </select>
@@ -848,7 +877,7 @@ export default function GoalsView({
                         .filter((t) => t.space_id === space && t.topic)
                         .map((t) => (
                           <option key={t.id} value={t.id}>
-                            {t.topic} · {t.title || t.id}
+                            {t.topic} · {t.kind==="main"?"总台 · 主对话":t.title || "未命名会话"}
                           </option>
                         ))}
                     </select>

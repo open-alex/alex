@@ -239,3 +239,14 @@ dialog.gw-import::backdrop {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+.gw .gw-links{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;color:var(--ink-2);font-size:12px;font-variant-numeric:tabular-nums}
+.gw .gw-links button{font-size:12px;color:var(--accent-ink);background:transparent;padding:4px 6px;border:0}
+.gw .gw-links summary,.gw .gw-choices summary{cursor:pointer;color:var(--accent-ink)}
+.gw .gw-links summary{padding:4px}
+.gw .gw-choices{border:1px solid var(--line);border-radius:9px;padding:8px 12px;margin-top:9px}
+.gw .gw-choices>div{max-height:164px;overflow:auto}
+.gw .gw-choices label{display:flex;align-items:center;gap:10px;padding:6px 0}
+.gw .gw-choices input[type=checkbox]{width:16px;height:16px;flex:none}
+.gw .gw-choices input[type=search]{margin:8px 0;width:100%}
+.gw .gw-group{flex-wrap:wrap}.gw-group .gw-links{flex-basis:100%;padding-inline:10px}
+.gw .gw-detail>.gw-links{margin-bottom:14px}

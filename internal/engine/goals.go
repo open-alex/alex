@@ -50,7 +50,48 @@ func (s *Service) GoalOverview(ctx context.Context, scope domain.AuthScope, spac
 		}
 	}
 	work, err := s.store.Goals().GoalWork(ctx, scope, space, links, s.now())
-	return rows, work, err
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := s.attachGoalTopics(ctx, scope, space, rows, work); err != nil {
+		return nil, nil, err
+	}
+	return rows, work, nil
+}
+
+// Topic labels are display data, never an execution target.
+func (s *Service) attachGoalTopics(ctx context.Context, scope domain.AuthScope, space string, rows []domain.GoalRevision, work map[string]domain.GoalWork) error {
+	ids := make([]string, 0, len(rows))
+	refs := make(map[string][]string, len(rows))
+	for _, g := range rows {
+		w := work[g.Id]
+		refs[g.Id] = append([]string{g.Thread, g.DecisionSource, g.ProofSource, w.OriginThread, w.MatterThread}, g.RelatedThreads...)
+		ids = append(ids, refs[g.Id]...)
+	}
+	topics := make(map[string]string)
+	for chunk := range slices.Chunk(dedupNonEmpty(ids), 400) {
+		ts, err := s.store.Threads().ListThreads(ctx, scope, domain.ThreadFilter{IDs: chunk, SpaceID: space, Limit: len(chunk)})
+		if err != nil {
+			return err
+		}
+		for _, t := range ts {
+			if visibleDiscussion(t, scope, space) {
+				topics[t.ID] = t.Topic
+			}
+		}
+	}
+	for i, g := range rows {
+		names := make([]string, 0, len(refs[g.Id]))
+		for _, id := range refs[g.Id] {
+			names = append(names, topics[id])
+		}
+		rows[i].Topics = dedupNonEmpty(names)
+	}
+	return nil
+}
+
+func visibleDiscussion(t domain.Thread, scope domain.AuthScope, space string) bool {
+	return t.SpaceID == space && t.OwnerUserID == scope.UserID && t.OriginMaskID == "" && !strings.HasPrefix(t.SourceChannel, "system:") && t.SourceChannel != domain.GoalImportChannel
 }
 
 // ChangeGoals commits a reviewed batch exactly once, including its event and invalidation.
@@ -86,6 +127,9 @@ func (s *Service) ChangeGoals(ctx context.Context, scope domain.AuthScope, space
 			current[g.Id] = g
 		}
 		batch := goalBatch{scope: scope, space: space, tx: tx, current: current, now: s.now()}
+		if err := batch.checkLinks(ctx, changes); err != nil {
+			return err
+		}
 		for _, c := range changes {
 			if len(changes) > 1 && c.Action == "share" {
 				return domain.ErrInvalidInput
@@ -116,6 +160,70 @@ type goalBatch struct {
 	current                  map[string]domain.GoalRevision
 	writes                   []domain.GoalRevision
 	importThread, importTurn string
+}
+
+// Validate every link before applying the batch. Links convey no permission
+// to run on the project's repositories or use another thread's native session.
+func (b *goalBatch) checkLinks(ctx context.Context, changes []domain.GoalChange) error {
+	projects, threads := map[string]bool{}, map[string]bool{}
+	for _, c := range changes {
+		if c.ProjectIDs == nil && c.RelatedThreads == nil {
+			continue
+		}
+		if c.Action != "create" && c.Action != "edit" {
+			return domain.ErrInvalidInput
+		}
+		for _, list := range []struct {
+			ids  *[]string
+			dest map[string]bool
+		}{{c.ProjectIDs, projects}, {c.RelatedThreads, threads}} {
+			if list.ids == nil {
+				continue
+			}
+			ids := *list.ids
+			if len(ids) > 64 || len(dedupNonEmpty(ids)) != len(ids) {
+				return domain.ErrInvalidInput
+			}
+			for _, id := range ids {
+				list.dest[id] = false
+			}
+		}
+	}
+	if len(projects) > 0 {
+		ps, err := b.tx.Projects().ListProjectsBySpace(ctx, b.scope, b.space, true)
+		if err != nil {
+			return err
+		}
+		for _, p := range ps {
+			if p.SpaceID == b.space && p.OwnerUserID == b.scope.UserID {
+				projects[p.ID] = true
+			}
+		}
+		for _, found := range projects {
+			if !found {
+				return domain.ErrForbidden
+			}
+		}
+	}
+	ids := make([]string, 0, len(threads))
+	for id := range threads {
+		ids = append(ids, id)
+	}
+	for chunk := range slices.Chunk(ids, 400) {
+		rows, err := b.tx.Threads().ListThreads(ctx, b.scope, domain.ThreadFilter{IDs: chunk, SpaceID: b.space, Limit: len(chunk)})
+		if err != nil {
+			return err
+		}
+		if len(rows) != len(chunk) {
+			return domain.ErrForbidden
+		}
+		for _, t := range rows {
+			if !visibleDiscussion(t, b.scope, b.space) {
+				return domain.ErrForbidden
+			}
+		}
+	}
+	return nil
 }
 
 func (b *goalBatch) apply(ctx context.Context, c domain.GoalChange) error {

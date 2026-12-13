@@ -2123,6 +2123,8 @@ export interface components {
             reason: string;
         };
         GoalChange: {
+            project_ids?: string[];
+            related_threads?: string[];
             cursor?: string;
             reviews?: components["schemas"]["GoalEntryReview"][];
             action: string;
@@ -2164,6 +2166,10 @@ export interface components {
             execution?: components["schemas"]["ExecutionHint"];
         };
         GoalRevision: {
+            started?: string;
+            topics?: string[];
+            project_ids?: string[];
+            related_threads?: string[];
             work?: components["schemas"]["GoalWork"];
             share_role?: string;
             follow_step?: string;

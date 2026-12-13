@@ -1351,7 +1351,7 @@ function stripTooltipMarkdown(text?: string): string {
                mcp={()=>{setBrainInitialPath(null);setInitialMCP(true);setSection("brain")}}
                doc={path=>{setInitialMCP(false);setBrainInitialPath(path);setSection("brain")}}/>}
             {section === "goals" && activeSpaceId && (
-              <GoalsView initialGoal={initialGoal} key={activeSpaceId} space={activeSpaceId} threads={threads} matters={matters}
+              <GoalsView topic={name=>{setFocusTopic(name);setSection("topics")}} initialGoal={initialGoal} key={activeSpaceId} space={activeSpaceId} threads={threads} matters={matters}
                 menu={()=>{setMobileRailOpen(true);setRailCollapsed(false)}} select={selectStream}
                 resume={(name)=>{handleDraftChange("frontdesk:"+activeSpaceId,(old)=>[old,name+" 上次为什么改、现在卡哪、下一步呢？"].filter(Boolean).join("\n"));selectFrontDesk()}}/>
             )}

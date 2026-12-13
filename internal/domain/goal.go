@@ -3,6 +3,7 @@ package domain
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -30,6 +31,8 @@ type GoalEntryReview struct {
 
 // GoalChange describes a proposed, version-checked goal operation.
 type GoalChange struct {
+	ProjectIDs                *[]string         `json:"project_ids,omitzero"`
+	RelatedThreads            *[]string         `json:"related_threads,omitzero"`
 	FollowStep                string            `json:"-"`
 	Cursor                    string            `json:"cursor,omitempty"`
 	SourceOrder               string            `json:"-"`
@@ -63,6 +66,10 @@ type GoalChange struct {
 
 // GoalRevision describes an immutable stage snapshot.
 type GoalRevision struct {
+	Started         string       `json:"started,omitempty"`
+	Topics          []string     `json:"-"`
+	ProjectIDs      []string     `json:"project_ids,omitempty"`
+	RelatedThreads  []string     `json:"related_threads,omitempty"`
 	FollowStep      string       `json:"follow_step,omitempty"`
 	ShareRole       string       `json:"share_role,omitempty"`
 	DecisionOrder   string       `json:"decisionOrder,omitempty"`
@@ -152,6 +159,15 @@ func TransitionGoal(g GoalRevision, c GoalChange, now time.Time) (GoalRevision, 
 	}
 	if c.Action != "result" {
 		g.FollowStep = c.FollowStep
+	}
+	if g.Version == 0 {
+		g.Started = now.UTC().Format(time.RFC3339Nano)
+	}
+	if c.ProjectIDs != nil {
+		g.ProjectIDs = slices.Clone(*c.ProjectIDs)
+	}
+	if c.RelatedThreads != nil {
+		g.RelatedThreads = slices.Clone(*c.RelatedThreads)
 	}
 	g.Version++
 	g.Action = c.Action

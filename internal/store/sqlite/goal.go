@@ -32,8 +32,13 @@ func (b *repoBundle) GoalList(ctx context.Context, scope domain.AuthScope, space
 	} else {
 		q = q.Where("NOT EXISTS (SELECT 1 FROM goal_revisions AS n WHERE n.tenant_id=goal_revisions.tenant_id AND n.owner_user_id=goal_revisions.owner_user_id AND n.space_id=goal_revisions.space_id AND n.goal_id=goal_revisions.goal_id AND n.revision>goal_revisions.revision)").Order("created_at DESC, goal_id DESC")
 	}
-	var rows []goalRow
-	if err := q.Select("snapshot").Find(&rows).Error; err != nil {
+	// The first recorded time is immutable even when the first revision
+	// predates the started field or falls outside this history page.
+	var rows []struct{ Snapshot, FirstRecorded string }
+	if err := q.Select(`snapshot, (SELECT json_extract(origin.snapshot,'$.recorded')
+ FROM goal_revisions origin WHERE origin.tenant_id=goal_revisions.tenant_id
+ AND origin.owner_user_id=goal_revisions.owner_user_id AND origin.space_id=goal_revisions.space_id
+ AND origin.goal_id=goal_revisions.goal_id AND origin.revision=1) AS first_recorded`).Find(&rows).Error; err != nil {
 		return nil, b.store.classifyErr(err)
 	}
 	result := make([]domain.GoalRevision, len(rows))
@@ -41,6 +46,7 @@ func (b *repoBundle) GoalList(ctx context.Context, scope domain.AuthScope, space
 		if err := json.Unmarshal([]byte(row.Snapshot), &result[i]); err != nil {
 			return nil, err
 		}
+		result[i].Started = row.FirstRecorded
 	}
 	return result, nil
 }

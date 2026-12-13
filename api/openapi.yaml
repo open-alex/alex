@@ -2788,6 +2788,8 @@ components:
       type: object
       required: [action]
       properties:
+        project_ids: { type: array, maxItems: 64, uniqueItems: true, items: { type: string } }
+        related_threads: { type: array, maxItems: 64, uniqueItems: true, items: { type: string } }
         cursor: { type: string, x-go-type-skip-optional-pointer: true }
         reviews: { type: array, items: { $ref: "#/components/schemas/GoalEntryReview" }, x-go-type-skip-optional-pointer: true }
         action: { type: string, x-go-type-skip-optional-pointer: true }
@@ -2831,6 +2833,10 @@ components:
       type: object
       required: [id, version, name, vision, parent, cycle, due, standard, next, blocker, note, reason, evidence, expires, thread, matter, turn, entry, owner, kind, metrics, phase, status, decision, previous, rationale, action, recorded, source, pending, decisionSource, proofSource]
       properties:
+        started: { type: string, x-go-type-skip-optional-pointer: true }
+        topics: { type: array, items: { type: string }, x-go-type-skip-optional-pointer: true }
+        project_ids: { type: array, maxItems: 64, uniqueItems: true, items: { type: string } }
+        related_threads: { type: array, maxItems: 64, uniqueItems: true, items: { type: string } }
         work: { $ref: "#/components/schemas/GoalWork" }
         share_role: { type: string, x-go-type-skip-optional-pointer: true }
         follow_step: { type: string, x-go-type-skip-optional-pointer: true }
