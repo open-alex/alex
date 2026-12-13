@@ -4,6 +4,27 @@ info:
   version: 0.1.0
   description: Single contract source for Alex Hub REST, Event Ingress, Node Pairing, and Diagnostics APIs.
 paths:
+  /api/v1/spaces/{space}/tool-policy:
+    parameters:
+      - { name: space, in: path, required: true, schema: { type: string } }
+    get:
+      operationId: listToolPolicies
+      responses:
+        "200":
+          description: Workspace policy and recent calls through the Hub
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ToolDirectory" }
+    put:
+      operationId: updateToolPolicy
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ToolPolicy" }
+      responses:
+        "204":
+          description: Applies to future calls through the Alex gateway
   /api/v1/spaces/{space}/agents:
     parameters:
       - { name: space, in: path, required: true, schema: { type: string } }
@@ -2855,6 +2876,31 @@ components:
         manual: { type: boolean }
         version: { type: integer }
         body: { type: string }
+    ToolPolicy:
+      type: object
+      required: [key, enabled, nodes, version]
+      properties:
+        key: { type: string }
+        enabled: { type: boolean }
+        nodes: { type: array, items: { type: string } }
+        version: { type: integer }
+    ToolReceipt:
+      type: object
+      required: [key, action, node, run, thread, at, ok]
+      properties:
+        key: { type: string }
+        action: { type: string }
+        node: { type: string }
+        run: { type: string }
+        thread: { type: string }
+        at: { type: string, format: date-time }
+        ok: { type: boolean }
+    ToolDirectory:
+      type: object
+      required: [policies, receipts]
+      properties:
+        policies: { type: array, items: { $ref: "#/components/schemas/ToolPolicy" } }
+        receipts: { type: array, items: { $ref: "#/components/schemas/ToolReceipt" } }
     AgentRecord:
       type: object
       required: [id, name, endpoint, version, skills, enabled, retired]

@@ -74,6 +74,7 @@ type SecretGrantOpener interface {
 
 // RunContext identifies the active Thread/Turn/Matter bound to an authenticated per-run MCP token.
 type RunContext struct {
+	denied                 map[string]bool
 	ThreadID               string
 	TurnID                 string
 	MatterID               string
@@ -322,6 +323,9 @@ type ProjectMetaProvider interface {
 
 // Deps supplies narrow domain ports to the unified MCP Gateway.
 type Deps struct {
+	Access interface {
+		ToolPolicies(context.Context, domain.AuthScope, string) ([]domain.ToolPolicy, error)
+	}
 	Events         domain.EventRepo
 	Nodes          NodeInspector
 	Capabilities   CapabilityLister
@@ -411,8 +415,8 @@ func NewGateway(deps Deps) *Gateway {
 		g.mu.RLock()
 		defer g.mu.RUnlock()
 		externalOnly := auth.vis == domain.VisibilityExternalSafe
-		if rc.AllowedToolsRestricted || len(rc.AllowedTools) > 0 {
-			return g.buildServerLocked(externalOnly, true, rc.AllowedTools)
+		if rc.AllowedToolsRestricted || len(rc.AllowedTools) > 0 || len(rc.denied) > 0 {
+			return g.buildServerLocked(externalOnly, rc.AllowedToolsRestricted || len(rc.AllowedTools) > 0, rc.AllowedTools, rc.denied)
 		}
 		if externalOnly {
 			return g.externalSrv
@@ -562,6 +566,25 @@ func (g *Gateway) ServeMCP(w http.ResponseWriter, r *http.Request, scope domain.
 		// Fail closed to external_safe if caller passed an empty or unknown visibility.
 		visibility = domain.VisibilityExternalSafe
 	}
+	rc := runContextFromContext(r.Context())
+	if g.deps.Access != nil && rc.RunID != "" {
+		if rc.SpaceID == "" {
+			http.Error(w, "missing run scope", http.StatusForbidden)
+			return
+		}
+		policies, err := g.deps.Access.ToolPolicies(r.Context(), scope, rc.SpaceID)
+		if err != nil {
+			http.Error(w, "policy unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		rc.denied = make(map[string]bool)
+		for _, p := range policies {
+			if !p.Enabled || len(p.Nodes) > 0 && !slices.Contains(p.Nodes, rc.NodeID) {
+				rc.denied[p.Key] = true
+			}
+		}
+		r = r.WithContext(WithRunContext(r.Context(), rc))
+	}
 	req := r.Clone(context.WithValue(r.Context(), reqAuthKey{}, reqAuth{
 		scope: scope,
 		vis:   visibility,
@@ -573,11 +596,11 @@ func (g *Gateway) ServeMCP(w http.ResponseWriter, r *http.Request, scope domain.
 }
 
 func (g *Gateway) rebuildServersLocked() {
-	g.privateSrv = g.buildServerLocked(false, false, nil)
-	g.externalSrv = g.buildServerLocked(true, false, nil)
+	g.privateSrv = g.buildServerLocked(false, false, nil, nil)
+	g.externalSrv = g.buildServerLocked(true, false, nil, nil)
 }
 
-func (g *Gateway) buildServerLocked(externalOnly, restricted bool, allowedTools []string) *sdkmcp.Server {
+func (g *Gateway) buildServerLocked(externalOnly, restricted bool, allowedTools []string, denied map[string]bool) *sdkmcp.Server {
 	srv := sdkmcp.NewServer(&sdkmcp.Implementation{
 		Name:    "alex-mcp",
 		Version: "0.2.0",
@@ -751,7 +774,7 @@ func (g *Gateway) buildServerLocked(externalOnly, restricted bool, allowedTools 
 	extNames := slices.Sorted(maps.Keys(g.externals))
 	for _, extName := range extNames {
 		conn := g.externals[extName]
-		if externalOnly && !conn.cfg.ExternalSafe {
+		if denied["mcp:"+conn.cfg.Name] || externalOnly && !conn.cfg.ExternalSafe {
 			continue
 		}
 		sortedTools := slices.Clone(conn.tools)
@@ -771,6 +794,10 @@ func (g *Gateway) buildServerLocked(externalOnly, restricted bool, allowedTools 
 			upstreamName := upTool.Name
 			session := conn.session
 			srv.AddTool(&cloned, func(ctx context.Context, req *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
+				// Check the current request even if the SDK retains a handler.
+				if runContextFromContext(ctx).denied["mcp:"+conn.cfg.Name] {
+					return nil, domain.ErrForbidden
+				}
 				auth := authFromContext(ctx)
 				start := time.Now()
 				var args any
@@ -788,6 +815,10 @@ func (g *Gateway) buildServerLocked(externalOnly, restricted bool, allowedTools 
 				if err != nil {
 					status = "error"
 				}
+				if res != nil && res.IsError {
+					status = "error"
+				}
+				g.recordCall(ctx, auth.scope, "mcp:"+conn.cfg.Name, upstreamName, status == "ok")
 				g.deps.Metrics.MCPToolCalls.WithLabelValues(proxyName, string(auth.vis), status).Inc()
 				g.deps.Metrics.MCPToolDuration.WithLabelValues(proxyName).Observe(time.Since(start).Seconds())
 				return res, err
@@ -960,6 +991,14 @@ func (g *Gateway) toolBrainRead(ctx context.Context, _ *sdkmcp.CallToolRequest, 
 		g.deps.Metrics.SecurityDenials.WithLabelValues("mcp_space_boundary").Inc()
 		g.recordToolMetric("alex_brain_read", auth.vis, "denied", start)
 		return nil, brainReadOutput{}, err
+	}
+	if doc.Category == "skills" {
+		key := "skill:" + doc.Path
+		if rc.denied[key] {
+			g.recordToolMetric("alex_brain_read", auth.vis, "denied", start)
+			return nil, brainReadOutput{}, domain.ErrForbidden
+		}
+		g.recordCall(ctx, auth.scope, key, "alex_brain_read", true)
 	}
 	g.recordToolMetric("alex_brain_read", auth.vis, "ok", start)
 	return nil, brainReadOutput{
@@ -2248,4 +2287,19 @@ func enforceBrainWriteBoundary(rc RunContext, rawPath, requestedSpace, category 
 		}
 	}
 	return enforceStrictSpace(rc, requestedSpace)
+}
+
+func (g *Gateway) recordCall(ctx context.Context, scope domain.AuthScope, key, name string, ok bool) {
+	rc := runContextFromContext(ctx)
+	if g.deps.Events == nil || rc.RunID == "" || rc.SpaceID == "" {
+		return
+	}
+	raw, err := json.Marshal(map[string]any{"key": key, "action": name, "ok": ok})
+	if err != nil {
+		obs.Logger(ctx).Warn("encode capability receipt", "err", err)
+		return
+	}
+	if err := g.deps.Events.AppendEvent(ctx, scope, domain.Event{ID: domain.NewID(), SpaceID: rc.SpaceID, ActorUserID: scope.UserID, Visibility: domain.VisibilityPrivate, Identity: domain.IdentitySystem, Source: "gateway", Kind: "tool.invoked", RunID: rc.RunID, MatterID: rc.MatterID, ThreadID: rc.ThreadID, NodeID: rc.NodeID, OccurredAt: time.Now().UTC(), TraceID: obs.GetCorrelation(ctx).TraceID, Summary: "能力调用记录", PayloadJSON: raw}); err != nil {
+		obs.Logger(ctx).Warn("record capability receipt", "run_id", rc.RunID, "err", err)
+	}
 }

@@ -3643,6 +3643,31 @@ type ThreadInboxItemDTO struct {
 // ThreadInboxItemDTOStatus defines model for ThreadInboxItemDTO.Status.
 type ThreadInboxItemDTOStatus string
 
+// ToolDirectory defines model for ToolDirectory.
+type ToolDirectory struct {
+	Policies []ToolPolicy  `json:"policies"`
+	Receipts []ToolReceipt `json:"receipts"`
+}
+
+// ToolPolicy defines model for ToolPolicy.
+type ToolPolicy struct {
+	Enabled bool     `json:"enabled"`
+	Key     string   `json:"key"`
+	Nodes   []string `json:"nodes"`
+	Version int      `json:"version"`
+}
+
+// ToolReceipt defines model for ToolReceipt.
+type ToolReceipt struct {
+	Action string    `json:"action"`
+	At     time.Time `json:"at"`
+	Key    string    `json:"key"`
+	Node   string    `json:"node"`
+	Ok     bool      `json:"ok"`
+	Run    string    `json:"run"`
+	Thread string    `json:"thread"`
+}
+
 // TopicEntryDTO defines model for TopicEntryDTO.
 type TopicEntryDTO struct {
 	Body      string      `json:"body"`
@@ -4620,6 +4645,9 @@ type ChangeGoalsJSONRequestBody = GoalBatch
 // ClassifyInboxJSONRequestBody defines body for ClassifyInbox for application/json ContentType.
 type ClassifyInboxJSONRequestBody = InboxChoice
 
+// UpdateToolPolicyJSONRequestBody defines body for UpdateToolPolicy for application/json ContentType.
+type UpdateToolPolicyJSONRequestBody = ToolPolicy
+
 // CreateThreadJSONRequestBody defines body for CreateThread for application/json ContentType.
 type CreateThreadJSONRequestBody = CreateThreadRequest
 
@@ -5202,6 +5230,12 @@ type ServerInterface interface {
 
 	// (POST /api/v1/spaces/{space}/inbox)
 	ClassifyInbox(w http.ResponseWriter, r *http.Request, space string)
+
+	// (GET /api/v1/spaces/{space}/tool-policy)
+	ListToolPolicies(w http.ResponseWriter, r *http.Request, space string)
+
+	// (PUT /api/v1/spaces/{space}/tool-policy)
+	UpdateToolPolicy(w http.ResponseWriter, r *http.Request, space string)
 
 	// (POST /api/v1/steps/{id}/skip)
 	SkipStep(w http.ResponseWriter, r *http.Request, id string)
@@ -9134,6 +9168,58 @@ func (siw *ServerInterfaceWrapper) ClassifyInbox(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// ListToolPolicies operation middleware
+func (siw *ServerInterfaceWrapper) ListToolPolicies(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "space" -------------
+	var space string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "space", r.PathValue("space"), &space, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "space", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListToolPolicies(w, r, space)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateToolPolicy operation middleware
+func (siw *ServerInterfaceWrapper) UpdateToolPolicy(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "space" -------------
+	var space string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "space", r.PathValue("space"), &space, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "space", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateToolPolicy(w, r, space)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // SkipStep operation middleware
 func (siw *ServerInterfaceWrapper) SkipStep(w http.ResponseWriter, r *http.Request) {
 
@@ -10080,6 +10166,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 		ErrorHandlerFunc:   options.ErrorHandlerFunc,
 	}
 
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{space}/tool-policy", wrapper.ListToolPolicies)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{space}/tool-policy", wrapper.UpdateToolPolicy)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{space}/agents", wrapper.ExternalAgentDirectory)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{space}/agents", wrapper.ExternalAgentAction)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{space}/inbox", wrapper.ListInbox)

@@ -382,6 +382,7 @@ func New(
 	notifier := reactor.NewNotificationPolicy(presence, reactor.NotificationPolicyConfig{})
 	adminAdapter := &mcpAdminAdapter{}
 	mcpGW := mcp.NewGateway(mcp.Deps{
+		Access:         store.Capabilities(),
 		Events:         store.Events(),
 		Nodes:          store.Nodes(),
 		Capabilities:   mcpCapabilityListerAdapter{eng: eng, store: store},
@@ -675,6 +676,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/artifacts/{id}", s.withAuth(s.handleGetArtifact, false))
 	mux.HandleFunc("POST /api/v1/attachments", s.withAuth(s.handleUploadAttachment, true))
 	mux.HandleFunc("GET /api/v1/runs/{run_id}/artifacts/{id}", s.handleGetRunArtifact)
+	mux.HandleFunc("GET /api/v1/spaces/{space}/tool-policy", s.withAuth(s.handleToolPolicy, false))
+	mux.HandleFunc("PUT /api/v1/spaces/{space}/tool-policy", s.withAuth(s.handleToolPolicy, true))
 	mux.HandleFunc("GET /api/v1/spaces/{space}/agents", s.withAuth(s.handleAgentDirectory, false))
 	mux.HandleFunc("POST /api/v1/spaces/{space}/agents", s.withAuth(s.handleAgentDirectory, true))
 	mux.HandleFunc("GET /api/v1/spaces/{space}/inbox", s.withAuth(s.handleInbox, false))

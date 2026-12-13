@@ -111,6 +111,9 @@ func (p CapabilityProfile) EffectiveCandidates() []CapabilityCandidate {
 
 // CapabilityProfileRepo persists tenant-scoped CapabilityProfile catalog entries.
 type CapabilityProfileRepo interface {
+	ToolPolicies(ctx context.Context, scope AuthScope, space string) ([]ToolPolicy, error)
+	SaveToolPolicy(ctx context.Context, scope AuthScope, space string, p ToolPolicy) error
+	RecentToolCalls(ctx context.Context, scope AuthScope, space string) ([]ToolReceipt, error)
 	ListCapabilityProfiles(ctx context.Context, scope AuthScope) ([]CapabilityProfile, error)
 	GetCapabilityProfile(ctx context.Context, scope AuthScope, id string) (CapabilityProfile, error)
 	CreateCapabilityProfile(ctx context.Context, scope AuthScope, p CapabilityProfile) error
@@ -263,4 +266,20 @@ func dedupSortedStrings(in []string) []string {
 	}
 	slices.Sort(out)
 	return slices.Compact(out)
+}
+
+// ToolPolicy further restricts Hub access for a task. An empty allowlist
+// uses the workspace's existing device boundary.
+type ToolPolicy struct {
+	Key     string
+	Enabled bool
+	Nodes   []string
+	Version int
+}
+
+// ToolReceipt records invocation metadata. No arguments, results or URLs.
+type ToolReceipt struct {
+	Key, Action, Node, Run, Thread string
+	At                             time.Time
+	OK                             bool
 }

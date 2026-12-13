@@ -56,7 +56,7 @@ func TestRunMCPCapabilityPersistsAcrossServerRestartAndFailsClosed(t *testing.T)
 
 	issued, err := auth.CreateRunAccessToken(ctx, scope, domain.RunMCPCapability{
 		RunID:                  "run-persist-1",
-		SpaceID:                "personal",
+		SpaceID:                domain.SeedDefaultSpaceID,
 		Visibility:             domain.VisibilitySpace,
 		AllowedToolsRestricted: true,
 		AllowedTools:           []string{"alex_context_search"},

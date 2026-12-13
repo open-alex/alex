@@ -77,6 +77,15 @@ func (s *Server) handleMCPAuthed(w http.ResponseWriter, r *http.Request) {
 		req := r
 		if rec.RunCapability != nil {
 			maxVis = clampVisibility(maxVis, rec.RunCapability.Visibility)
+			if s.store == nil || rec.RunCapability.RunID == "" || rec.RunCapability.SpaceID == "" {
+				writeJSONError(w, http.StatusForbidden, "missing execution scope")
+				return
+			}
+			space, spaceErr := s.store.Spaces().GetSpace(r.Context(), scope, rec.RunCapability.SpaceID)
+			if spaceErr != nil || space.OwnerUserID != scope.UserID || space.ID != rec.RunCapability.SpaceID {
+				writeJSONError(w, http.StatusForbidden, "execution scope unavailable")
+				return
+			}
 			runReadOnly := false
 			runNodeID := ""
 			if rec.RunCapability.RunID != "" && s.store != nil {

@@ -1,3 +1,5 @@
+import { ToolAccess, NewSkill } from "./ToolAccess";
+import type { ToolDirectory } from "../api/client";
 import { Agents } from "./Agents";
 import type { AgentDirectory } from "../api/client";
 import { useCallback } from "react";
@@ -71,7 +73,10 @@ export default function Library(props: Props) {
       if (alive)
         setData({
           docs: docs.filter(
-            (d) => d.space_id === props.space || (!d.space_id && d.path.startsWith("shared/")),
+            (d) =>
+              d.space_id === props.space ||
+              d.space_id === "shared" ||
+              (!d.space_id && d.path.startsWith("shared/")),
           ),
           goals,
           caps,
@@ -481,11 +486,31 @@ function position(i: number, n: number) {
   return ((Math.floor(i / 2) + 0.5) * 100) / count;
 }
 
-function Connections({ data, nodes, go, mcp, doc, space }: Props & { data: Catalog }) {
+function Connections({ data, nodes, go, mcp, doc, space, select }: Props & { data: Catalog }) {
   const [query, search] = useState(""),
     [kind, filter] = useState("全部"),
     [device, choose] = useState("");
+  const [access, setAccess] = useState<ToolDirectory>();
+  const refreshAccess = useCallback(async () => {
+    try {
+      setAccess(await api.toolPolicies(space));
+    } catch {
+      setAccess(undefined);
+    }
+  }, [space]);
+  useEffect(() => {
+    void refreshAccess();
+  }, [refreshAccess]);
+  const effectiveNodes = (key: string) => {
+    const p = access?.policies.find((item) => item.key === key);
+    return access
+      ? nodes
+          .filter((n) => !n.revoked && (!p || (p.enabled && (!p.nodes.length || p.nodes.includes(n.id)))))
+          .map((n) => n.id)
+      : [];
+  };
   type Cap = {
+    identity?: string;
     type: string;
     name: string;
     provider: string;
@@ -595,7 +620,8 @@ function Connections({ data, nodes, go, mcp, doc, space }: Props & { data: Catal
       name: d.title,
       provider: "知识库 · " + d.path,
       detail: "已保存技能文档，执行器是否加载需以本轮记录为准。",
-      devices: [],
+      identity: "skill:" + d.path,
+      devices: effectiveNodes("skill:" + d.path),
       action: "查看技能",
       open: () => doc(d.path),
     });
@@ -608,7 +634,8 @@ function Connections({ data, nodes, go, mcp, doc, space }: Props & { data: Catal
         server.external_safe ? "允许外部安全场景" : "仅限内部",
         server.tools?.length ? server.tools.join("、") : "暂无工具清单",
       ].join(" · "),
-      devices: [],
+      identity: "mcp:" + server.name,
+      devices: effectiveNodes("mcp:" + server.name),
       action: "管理 MCP",
       open: mcp,
     });
@@ -647,6 +674,7 @@ function Connections({ data, nodes, go, mcp, doc, space }: Props & { data: Catal
           <small>查看设备提供的执行器、派工规则和 Hub 接入。已配置的能力不代表本次执行调用过。</small>
         </div>
         <div className="library-row">
+          <NewSkill space={space} open={doc} />
           <button className="library-sub" onClick={configure}>
             模型与派工规则
           </button>
@@ -682,7 +710,7 @@ function Connections({ data, nodes, go, mcp, doc, space }: Props & { data: Catal
             more(24);
           }}
         />
-        {["全部", "执行器", "模型", "派工规则"].includes(kind) && (
+        {kind !== "A2A" && (
           <select
             value={device}
             aria-label="按设备筛选"
@@ -722,6 +750,17 @@ function Connections({ data, nodes, go, mcp, doc, space }: Props & { data: Catal
                 </details>
               ) : (
                 <p>{item.detail}</p>
+              )}
+              {item.identity && (
+                <ToolAccess
+                  access={access}
+                  identity={item.identity}
+                  title={item.name}
+                  space={space}
+                  nodes={nodes}
+                  refresh={refreshAccess}
+                  select={select}
+                />
               )}
               <button className="library-sub" onClick={item.open}>
                 {item.action}

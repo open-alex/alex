@@ -4,6 +4,24 @@
  */
 
 export interface paths {
+    "/api/v1/spaces/{space}/tool-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                space: string;
+            };
+            cookie?: never;
+        };
+        get: operations["listToolPolicies"];
+        put: operations["updateToolPolicy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{space}/agents": {
         parameters: {
             query?: never;
@@ -2172,6 +2190,26 @@ export interface components {
             manual: boolean;
             version: number;
             body?: string;
+        };
+        ToolPolicy: {
+            key: string;
+            enabled: boolean;
+            nodes: string[];
+            version: number;
+        };
+        ToolReceipt: {
+            key: string;
+            action: string;
+            node: string;
+            run: string;
+            thread: string;
+            /** Format: date-time */
+            at: string;
+            ok: boolean;
+        };
+        ToolDirectory: {
+            policies: components["schemas"]["ToolPolicy"][];
+            receipts: components["schemas"]["ToolReceipt"][];
         };
         AgentRecord: {
             id: string;
@@ -4493,6 +4531,52 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    listToolPolicies: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                space: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Workspace policy and recent calls through the Hub */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToolDirectory"];
+                };
+            };
+        };
+    };
+    updateToolPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                space: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ToolPolicy"];
+            };
+        };
+        responses: {
+            /** @description Applies to future calls through the Alex gateway */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     externalAgentDirectory: {
         parameters: {
             query?: never;
