@@ -4,7 +4,21 @@
 
 Alex is a self-hosted personal work hub. Start a conversation on a laptop, have a paired workstation run a task against its local repository, and return to the Hub from another device to review the result. The Hub keeps the work history. You choose which machines and tools can act on it.
 
-**Source review status.** Alex has no selected open-source license. Access to the source alone grants no redistribution rights. affectUI Pro is licensed separately. Check your rights to its components before building or distributing the web interface.
+**Source review status.** Alex has no selected open-source license. Access to the source alone grants no redistribution rights. See [third-party notices](NOTICE) for the terms of included assets.
+
+## Try one project
+
+Imagine preparing a release with work split between a laptop and a build machine. Keep a goal such as “a new contributor can start the app from a clean checkout” and link the relevant project and conversations. A conversation about installation and another about upgrades can share a topic without sharing a task.
+
+| Question | Where to look |
+| --- | --- |
+| What needs my attention? | Open the front desk (总台) or its inbox. Running work, pending reviews and messages awaiting classification have different counts. |
+| Why did the plan change? | Open Goals (目标) for the completion criteria, decision history and linked conversations. |
+| What actually changed? | Follow a task (任务) to its conversation. Review the plan and any available branch, files and diff in that session. |
+| Can I trust a result? | Trace a relationship back to its source in Memory (记忆). Check which device and tools were available under Capabilities (能力). |
+| How much did it cost? | Open Statistics (统计) and check the measurement coverage before interpreting cache percentages or estimated costs. |
+
+The [workspace guide](docs/workspace.md) describes the current limits. A completed run alone cannot establish that changes were pushed or deployed. Check the branch and the running version before accepting a release.
 
 ## How work moves between devices
 
@@ -35,6 +49,7 @@ With the required assets and permissions in place, run these commands from the r
 ```sh
 pnpm --dir web install --frozen-lockfile
 make build
+bash scripts/smoke-local.sh
 ./bin/alex version
 ./bin/alex doctor --preflight
 ./bin/alex hub --help
@@ -42,7 +57,7 @@ make build
 ./bin/alex node --help
 ```
 
-These commands build one executable and display version and help information without starting services. Installing dependencies may require network access.
+These commands build one executable, briefly start an isolated Hub for a smoke test, then display version and help information. The temporary Hub exits automatically. Installing dependencies may require network access.
 
 The Hub defaults to `127.0.0.1:9740`. For remote devices, provide a reachable, protected HTTPS endpoint with WebSocket support. On the Hub host, `alex pair` issues a single-use pairing token. The Node exchanges it for a revocable credential. Keep owner access separate from Node credentials. Read the [upgrade guide](docs/upgrade.md) before replacing binaries or restarting services.
 

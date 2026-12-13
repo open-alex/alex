@@ -4,7 +4,7 @@
 
 ## Usage
 
-From the repository root after building `bin/alex` (e.g. `make build` or `go build -o bin/alex ./cmd/alex`):
+From the repository root after building `bin/alex` (use `make build` to include the web assets):
 
 ```bash
 ./scripts/package-preview.sh

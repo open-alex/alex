@@ -6,30 +6,6 @@
   --ease-glide: cubic-bezier(0.23, 1, 0.32, 1);
   --lift: 0 1px 2px rgb(16 24 40 / 0.04), 0 0 0 1px rgb(16 24 40 / 0.045);
   --lift-hover: 0 3px 10px -3px rgb(16 24 40 / 0.09), 0 0 0 1px rgb(16 24 40 / 0.075);
-
-  /* affectUI (--aui-*) bridge -> Alex light surface & ink tokens */
-  --aui-surface: var(--surface);
-  --aui-subtle: var(--hover);
-  --aui-ink: var(--ink);
-  --aui-muted: var(--ink-2);
-  --aui-placeholder: var(--ink-3);
-  --aui-border: var(--line);
-  --aui-border-strong: var(--line-strong);
-  --aui-primary: var(--ink);
-  --aui-on-primary: var(--surface);
-  --aui-blue: var(--accent);
-  --aui-info: var(--accent-ink);
-  --aui-green: var(--green);
-  --aui-success: var(--green);
-  --aui-amber: var(--orange);
-  --aui-warning: var(--orange);
-  --aui-warning-soft: var(--orange-tint);
-  --aui-red: var(--red);
-  --aui-danger: var(--red);
-  --aui-focus: color-mix(in oklch, var(--accent) 65%, transparent);
-  --aui-ease: var(--ease-spring);
-  --aui-font: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Text", "Segoe UI", sans-serif;
-  --aui-font-mono: ui-monospace, "SF Mono", Menlo, monospace;
 }
 
 .dark {
@@ -54,27 +30,6 @@
     0 1px 2px rgb(0 0 0 / 0.3);
   --lift: inset 0 1px 0 rgb(255 255 255 / 0.035), 0 0 0 1px rgb(255 255 255 / 0.055);
   --lift-hover: inset 0 1px 0 rgb(255 255 255 / 0.055), 0 0 0 1px rgb(255 255 255 / 0.09);
-
-  /* affectUI (--aui-*) bridge -> Alex dark charcoal tokens */
-  --aui-surface: var(--surface);
-  --aui-subtle: var(--inset);
-  --aui-ink: var(--ink);
-  --aui-muted: var(--ink-2);
-  --aui-placeholder: var(--ink-3);
-  --aui-border: var(--line);
-  --aui-border-strong: var(--line-strong);
-  --aui-primary: var(--ink);
-  --aui-on-primary: var(--page);
-  --aui-blue: var(--accent);
-  --aui-info: var(--accent-ink);
-  --aui-green: var(--green);
-  --aui-success: var(--green);
-  --aui-amber: var(--orange);
-  --aui-warning: var(--orange);
-  --aui-warning-soft: var(--orange-tint);
-  --aui-red: var(--red);
-  --aui-danger: var(--red);
-  --aui-focus: color-mix(in oklch, var(--accent) 70%, transparent);
 }
 
 .ade-lift {

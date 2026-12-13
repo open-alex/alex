@@ -1,13 +1,6 @@
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, ChevronDown, ChevronRight, Clock, ListChecks, RotateCcw, X } from "lucide-react";
 import type { RunDTO, ScheduledTimerDTO, StepDTO } from "../../api/client";
-import {
-  AgentTrail,
-  type TrailStep,
-  type TrailStepState,
-  type TrailSubstep,
-} from "../affect/AgentTrail";
-
 export interface ThreadProgressTrailProps {
   steps: StepDTO[];
   runs: RunDTO[];
@@ -17,22 +10,42 @@ export interface ThreadProgressTrailProps {
   onResumePlan?: () => Promise<void>;
 }
 
-function mapStepState(state: string): TrailStepState {
-  switch (state) {
-    case "succeeded":
-    case "skipped":
-      return "done";
-    case "running":
-      return "running";
-    case "blocked":
-      return "waiting";
-    case "failed":
-      return "failed";
-    case "canceled":
-      return "declined";
-    default:
-      return "pending";
+const stepLabels: Record<string, string> = {
+  succeeded: "已完成",
+  skipped: "已跳过",
+  failed: "失败",
+  running: "执行中",
+  blocked: "受阻",
+  pending: "待执行",
+  ready: "已就绪",
+  canceled: "已取消",
+};
+
+function stepLabel(step: StepDTO, run?: RunDTO) {
+  if (step.state === "running" || step.state === "blocked" || step.state === "ready") {
+    switch (run?.state) {
+      case "awaiting_approval":
+        return "待审批";
+      case "queued":
+        return "排队中";
+      case "dispatching":
+        return "正在分派";
+      case "outcome_unknown":
+        return "等待核对执行结果";
+      case "cancelling":
+        return "正在取消";
+    }
   }
+  return stepLabels[step.state] ?? "状态未知";
+}
+
+function formatElapsed(run: RunDTO, now: number) {
+  if (!run.started_at) return;
+  const end = run.finished_at ? Date.parse(run.finished_at) : run.state === "running" ? now : NaN;
+  const ms = end - Date.parse(run.started_at);
+  if (!Number.isFinite(ms) || ms < 0) return;
+  const seconds = Math.floor(ms / 1000);
+  return seconds < 60 ? seconds + " 秒" : Math.floor(seconds / 60) + " 分 " + (seconds % 60) + " 秒";
 }
 
 function formatCountdown(fireAtIso: string, nowMs: number): string {
@@ -47,15 +60,6 @@ function formatCountdown(fireAtIso: string, nowMs: number): string {
   const hr = Math.floor(min / 60);
   const remMin = min % 60;
   return remMin > 0 ? `${hr}h ${remMin}m 后唤醒` : `${hr}h 后唤醒`;
-}
-
-function formatRunDurationMs(run?: RunDTO): number | undefined {
-  if (!run?.started_at) return undefined;
-  const start = Date.parse(run.started_at);
-  if (!Number.isFinite(start)) return undefined;
-  const end = run.finished_at ? Date.parse(run.finished_at) : Date.now();
-  if (!Number.isFinite(end) || end < start) return undefined;
-  return end - start;
 }
 
 export function ThreadProgressTrail({
@@ -80,12 +84,13 @@ export function ThreadProgressTrail({
   const [cancelingId, setCancelingId] = useState<string | null>(null);
   const [resumingPlan, setResumingPlan] = useState(false);
 
+  const ticking = activeTimers.length > 0 || runs.some((r) => r.state === "running");
   useEffect(() => {
-    if (activeTimers.length === 0) return;
+    if (!ticking) return;
     setNowMs(Date.now());
     const id = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(id);
-  }, [activeTimers.length]);
+  }, [ticking]);
 
   const latestRunByStep = useMemo(() => {
     const map = new Map<string, RunDTO>();
@@ -99,37 +104,12 @@ export function ThreadProgressTrail({
     return map;
   }, [runs]);
 
-  const trailSteps = useMemo<TrailStep[]>(() => {
-    const out: TrailStep[] = [];
-    for (const st of steps) {
-      const run = latestRunByStep.get(st.id);
-      const state = mapStepState(st.state);
-      const startedAt =
-        state === "running" && run?.started_at
-          ? Date.parse(run.started_at)
-          : undefined;
-      const duration = state === "done" ? formatRunDurationMs(run) : undefined;
-      const substeps: TrailSubstep[] = [];
-      if (run?.node_id || run?.harness_instance_id) {
-        substeps.push({
-          id: `${st.id}:exec`,
-          title: [run.node_id, run.harness_instance_id, run.model].filter(Boolean).join(" · "),
-          state: state === "running" ? "running" : state === "done" ? "done" : "pending",
-          detail: run.cost_usd ? `$${run.cost_usd.toFixed(3)}` : undefined,
-        });
-      }
-      out.push({
-        id: st.id,
-        title: st.name || "未命名步骤",
-        state,
-        startedAt: Number.isFinite(startedAt) ? startedAt : undefined,
-        duration,
-        status: state === "running" ? run?.node_id || "执行中" : undefined,
-        substeps: substeps.length > 0 ? substeps : undefined,
-      });
-    }
-    return out;
-  }, [steps, latestRunByStep]);
+  const stepList = useRef<HTMLOListElement>(null);
+  const current = steps.flatMap((step, index) =>
+    step.state === "running" || step.state === "blocked" ? [index] : [],
+  );
+  const finished = steps.filter((s) => s.state === "succeeded").length;
+  const skipped = steps.filter((s) => s.state === "skipped").length;
 
   const planInterrupt = useMemo(() => {
     if (steps.length === 0) return null;
@@ -140,8 +120,9 @@ export function ThreadProgressTrail({
     for (const st of steps) {
       switch (st.state) {
         case "succeeded":
-        case "skipped":
           done++;
+          break;
+        case "skipped":
           break;
         case "pending":
         case "ready":
@@ -162,42 +143,87 @@ export function ThreadProgressTrail({
     return { done, total: steps.length, failed, canceled, hasOutcomeUnknown };
   }, [steps, runs]);
 
-  if (trailSteps.length === 0 && activeTimers.length === 0) return null;
-
-  const fullWidthStyle = { "--ui-atrc-w": "100%" } as CSSProperties;
+  if (!steps.length && !activeTimers.length) return null;
 
   return (
     <div className="ade-view-enter w-full space-y-2.5">
-      {/* Multi-step DAG plan via affectUI Pro AgentTrail (full-width flush with reading column) */}
-      {trailSteps.length > 0 && (
-        <div style={fullWidthStyle} className="space-y-2">
-          <AgentTrail
-            steps={trailSteps}
-            title="推进计划"
-            agent={
-              agentLabel
-                ? { name: agentLabel, logo: <ListChecks className="size-3.5 text-ink-3" /> }
-                : undefined
-            }
-            labels={{
-              title: "推进计划",
-              running: "执行中",
-              approval: "需审批",
-              waiting: "等待中",
-              failed: "失败",
-              declined: "已取消",
-              done: "已完成",
-              pending: "待执行",
-              empty: "暂无步骤",
-              untitled: "未命名步骤",
-              earlier: "更早",
-              more: "更多",
-              fewer: "收起",
-              approve: "确认",
-              decline: "取消",
-            }}
-            className="w-full"
-          />
+      {steps.length > 0 && (
+        <div className="space-y-2">
+          <details open className="ade-card px-4 py-3 text-[13px]">
+            <summary className="cursor-pointer font-medium">
+              <ListChecks className="mr-2 inline size-4" aria-hidden="true" />
+              推进计划 · 已完成 {finished}/{steps.length}
+              {skipped > 0 && " · 跳过 " + skipped}
+              {agentLabel && <span className="ml-2 break-all text-xs text-ink-3">{agentLabel}</span>}
+            </summary>
+            {current.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-2">
+                {current.map((index) => {
+                  const step = steps[index];
+                  return (
+                    <button
+                      type="button"
+                      key={step.id}
+                      className="max-w-full truncate rounded-md bg-inset px-2 py-1 text-xs font-medium text-accent-ink"
+                      onClick={() => {
+                        const item = stepList.current?.children[index] as HTMLLIElement | undefined;
+                        item?.focus({ preventScroll: true });
+                        item?.scrollIntoView({ block: "nearest" });
+                      }}
+                    >
+                      {stepLabel(step, latestRunByStep.get(step.id))} · 第 {index + 1} 步 {step.name}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            <ol
+              ref={stepList}
+              className="mt-2 max-h-72 divide-y divide-line overflow-auto"
+              aria-label="计划步骤"
+            >
+              {steps.map((step, index) => {
+                const run = latestRunByStep.get(step.id);
+                const elapsed = run && formatElapsed(run, nowMs);
+                const info = [
+                  run?.node_id,
+                  run?.harness_instance_id,
+                  run?.model || step.model,
+                  elapsed,
+                  run?.cost_usd && run.cost_usd > 0 ? "估算 $" + run.cost_usd.toFixed(4) : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ");
+                return (
+                  <li
+                    key={step.id}
+                    tabIndex={-1}
+                    className="space-y-1 py-2 focus-visible:outline-offset-[-2px]"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-x-3">
+                      <span className="min-w-0 break-words">
+                        {index + 1}. {step.name || "未命名步骤"}
+                      </span>
+                      <span
+                        className={
+                          step.state === "failed" ||
+                          step.state === "blocked" ||
+                          run?.state === "awaiting_approval"
+                            ? "font-semibold text-orange"
+                            : step.state === "running"
+                              ? "font-semibold text-accent-ink"
+                              : "text-ink-2"
+                        }
+                      >
+                        {stepLabel(step, run)}
+                      </span>
+                    </div>
+                    {info && <p className="break-all text-xs text-ink-3">{info}</p>}
+                  </li>
+                );
+              })}
+            </ol>
+          </details>
 
           {planInterrupt && onResumePlan && (
             <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-[10px] border border-orange/30 bg-orange-tint/45 px-3.5 py-2.5 text-[12px]">

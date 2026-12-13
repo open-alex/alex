@@ -1,6 +1,6 @@
 # Contributing to Alex
 
-Alex is being prepared for review. No open-source license has been selected. Before sending code, confirm with the maintainer how the contribution may be used and shared. affectUI Pro is separately licensed. Exclude restricted components, design resources and vendor downloads from patches and examples.
+Alex is being prepared for review. No open-source license has been selected. Before sending code, confirm with the maintainer how the contribution may be used and shared. Exclude restricted components, private design resources and vendor downloads from patches and examples. Document any new third-party assets in [NOTICE](NOTICE).
 
 For a suspected vulnerability, follow [Security](SECURITY.md) and keep the report private.
 
