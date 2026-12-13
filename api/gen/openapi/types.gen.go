@@ -1475,15 +1475,26 @@ type ArtifactDTOVisibility string
 
 // BrainDocDTO defines model for BrainDocDTO.
 type BrainDocDTO struct {
-	Body       *string    `json:"body,omitempty"`
-	Category   string     `json:"category"`
-	Path       string     `json:"path"`
-	Slug       *string    `json:"slug,omitempty"`
-	Snippet    *string    `json:"snippet,omitempty"`
-	SpaceId    string     `json:"space_id"`
-	Title      string     `json:"title"`
-	UpdatedAt  *time.Time `json:"updated_at,omitempty"`
-	Visibility string     `json:"visibility"`
+	Body       *string             `json:"body,omitempty"`
+	Category   string              `json:"category"`
+	EntityId   *string             `json:"entity_id,omitempty"`
+	Path       string              `json:"path"`
+	Relations  *[]BrainRelationDTO `json:"relations,omitempty"`
+	Slug       *string             `json:"slug,omitempty"`
+	Snippet    *string             `json:"snippet,omitempty"`
+	SpaceId    string              `json:"space_id"`
+	Title      string              `json:"title"`
+	UpdatedAt  *time.Time          `json:"updated_at,omitempty"`
+	Visibility string              `json:"visibility"`
+}
+
+// BrainRelationDTO defines model for BrainRelationDTO.
+type BrainRelationDTO struct {
+	Confidence float64 `json:"confidence"`
+	Evidence   string  `json:"evidence"`
+	Source     string  `json:"source"`
+	Target     string  `json:"target"`
+	Type       string  `json:"type"`
 }
 
 // CancelMatterRequest defines model for CancelMatterRequest.

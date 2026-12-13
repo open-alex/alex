@@ -1,3 +1,4 @@
+import {TimeLabel,useSessionOrder} from "./TopicRail";
 import {running} from "../../lib/workStatus";
 import { streamStatus } from "../../lib/decisions";
 import { TopicNotes } from "./TopicNotes";
@@ -100,13 +101,10 @@ function Catalog({ space, select, refresh, pins, togglePin, focus, matters, stre
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key)!.push(t);
   }
-  const rank = (key:string, items:ThreadDTO[]) => {
-    if (pins.includes(key)) return 0;
-    if (items.some(t=>live.get(t.id)?.group==="needs_you")) return 1;
-    if (items.some(t=>live.get(t.id)?.group==="working")) return 2;
-    return key ? 3 : 4;
-  };
-  const ordered = [...groups].sort(([a,as],[b,bs])=>rank(a,as)-rank(b,bs));
+  const [order,setOrder]=useSessionOrder(space);
+  const newest=(a:ThreadDTO,b:ThreadDTO)=> Date.parse(b[order])-Date.parse(a[order]) || a.id.localeCompare(b.id);
+  for(const entries of groups.values())entries.sort(newest);
+  const ordered=[...groups].sort(([a,as],[b,bs])=>Number(pins.includes(b))-Number(pins.includes(a))||newest(as[0],bs[0]));
   const choose = (v: string) => {
     more("");
     filter(v);
@@ -141,6 +139,8 @@ function Catalog({ space, select, refresh, pins, togglePin, focus, matters, stre
         />
       </div>
       <div className="flex flex-wrap items-center gap-4 text-sm text-ink-2">
+        <select aria-label="话题排序" value={order} onChange={e=>setOrder(e.target.value==="created_at"?"created_at":"updated_at")}>
+            <option value="updated_at">更新时间</option><option value="created_at">创建时间</option></select>
         <label><input type="checkbox" checked={archived || !!query.trim()} disabled={!!query.trim()} onChange={e=>{more("");showArchived(e.target.checked);}} /> 包含已归档</label>
         <label><input type="checkbox" checked={system} onChange={e=>{more("");showSystem(e.target.checked);}} /> 显示系统作业</label>
       </div>
@@ -224,7 +224,7 @@ function Catalog({ space, select, refresh, pins, togglePin, focus, matters, stre
                     {!stream && t.state === "archived" ? "已归档" : preview} · {t.kind === "matter" ? "事项会话" : "会话"}
                   </small>
                 </span>
-                <small>{new Date(stream?.last_turn_at || t.last_turn_at || t.updated_at).toLocaleDateString()}</small>
+                <TimeLabel thread={t}/>
                 <ChevronRight />
               </button>
             );

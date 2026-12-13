@@ -50,6 +50,7 @@ function problem(g: Goal, all: Goal[]) {
   return "";
 }
 type Props = {
+  initialGoal?: string;
   space: string;
   threads: ThreadDTO[];
   matters: MatterDTO[];
@@ -58,6 +59,7 @@ type Props = {
   menu: () => void;
 };
 export default function GoalsView({
+  initialGoal="",
   space,
   threads,
   matters,
@@ -67,7 +69,7 @@ export default function GoalsView({
 }: Props) {
   const [rows, setRows] = useState<Goal[]>([]),
     [history, setHistory] = useState<Goal[]>([]);
-  const [id, pick] = useState(""),
+  const [id, pick] = useState(initialGoal),
     [action, setAction] = useState(""),
     [tab, setTab] = useState("工作日志");
   const [q, search] = useState(""),

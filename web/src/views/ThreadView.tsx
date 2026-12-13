@@ -1,3 +1,4 @@
+import {SessionMenu, type MenuData} from "../components/workspace/SessionMenu";
 import {activeStates,closedMessage,confirmClosure,confirmStop} from "../lib/workStatus";
 import { useMatterPresence } from "../lib/decisionNotices";
 import { useWorkspace, runSource } from "../components/workspace/session";
@@ -87,6 +88,7 @@ import { isImeComposing } from "../lib/keyboard";
 import LoadingState from "../components/beautifui/LoadingState";
 
 export interface ThreadViewProps {
+  menu?:MenuData;
   prompt: string;
   onDraftChange: (key: string, value: React.SetStateAction<string>) => void;
   mode: "main" | "thread";
@@ -231,6 +233,7 @@ function CollapsibleUserBubble({
 }
 
 export default function ThreadView({
+  menu,
   prompt,
   onDraftChange,
   mode,
@@ -1281,6 +1284,8 @@ export default function ThreadView({
         </div>
       </header>
 
+      <div className="session-stage flex min-h-0 flex-1 overflow-hidden">
+        {menu && <SessionMenu {...menu} current={thread.id} docked={showDock||inspectorOpen}/>}
       {/* Main Split: Reading Flow + Collapsible Inspector Drawer (Default CLOSED) */}
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
         <div
@@ -1797,6 +1802,7 @@ export default function ThreadView({
         />
       </div>
 
+      </div>
       {/* Promote Thread to Matter Modal */}
       {promoteOpen && (
         <div

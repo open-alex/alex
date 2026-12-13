@@ -1,3 +1,4 @@
+import {TopicRail, TimeLabel} from "./components/workspace/TopicRail";
 import { deskWork } from "./lib/decisionNotices";
 import {running} from "./lib/workStatus";
 import { type ExplorePage } from "./components/workspace/Explore";
@@ -10,8 +11,8 @@ import {
   ChevronDown,
   ChevronRight,
   Clock,
-  Folder,
-  GitBranch,
+  Plug,
+  Share2,
   Kanban,
   Layers,
   LogOut,
@@ -57,6 +58,7 @@ import { foldNodeStatus, isNodeRevoked } from "./lib/devices";
 import { formatRelativeTime } from "./lib/format";
 import type { SpaceDetailTab } from "./views/SpacesManagerView";
 
+const Library = lazy(()=>import("./views/Library"));
 const GoalsView = lazy(() => import("./views/GoalsView"));
 const Explore = lazy(() => import("./components/workspace/Explore"));
 const LoginView = lazy(() => import("./views/LoginView"));
@@ -69,7 +71,7 @@ const UsageView = lazy(() => import("./views/UsageView"));
 const SettingsView = lazy(() => import("./views/SettingsView"));
 
 type SecondarySection =
-  ExplorePage | "goals" | "workspace" | "spaces" | "board" | "nodes" | "brain" | "usage" | "settings";
+  ExplorePage | "graph" | "integrations" | "goals" | "workspace" | "spaces" | "board" | "nodes" | "brain" | "usage" | "settings";
 type AuthState = "checking" | "unauthenticated" | "authenticated" | "boot_error";
 
 function readInitialRoute(): {
@@ -91,7 +93,7 @@ function readInitialRoute(): {
     const m = params.get("m");
     const spaceId = (params.get("space") || savedSpace).trim();
     if (
-      s === "goals" || s === "topics" ||
+      s === "graph" || s === "integrations" || s === "goals" || s === "topics" ||
       s === "timers" ||
       s === "activity" ||
       s === "events" ||
@@ -130,8 +132,6 @@ export function App() {
   const [selectedStreamId, setSelectedStreamId] = useState<string>(initialRoute.streamTarget);
   const [mainThreadId, setMainThreadId] = useState<string | null>(null);
   const [boardMatterId, setBoardMatterId] = useState<string | null>(initialRoute.matterId);
-  const [archivedOpen, setArchivedOpen] = useState(false);
-  const [collapsedProjects, setCollapsedProjects] = useState<Record<string, boolean>>({});
   const [collapsedStreamTrees, setCollapsedStreamTrees] = useState<Record<string, boolean>>(() => {
     try {
       const raw = window.localStorage.getItem("alex_collapsed_stream_trees");
@@ -148,6 +148,8 @@ export function App() {
       return false;
     }
   });
+  const [initialGoal, setInitialGoal]=useState("");
+  const [initialMCP,setInitialMCP]=useState(false);
   const [brainInitialPath, setBrainInitialPath] = useState<string | null>(null);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [cmdKOpen, setCmdKOpen] = useState(false);
@@ -280,7 +282,7 @@ export function App() {
         }
         const [fd, th, m, g, n, ch, plugs] = await Promise.all([
           api.listFrontDeskStreams(nextSpaceId || undefined),
-          api.listThreads(),
+          api.listThreads({spaceId:nextSpaceId}),
           api.listMatters(),
           api.listOpenGates(nextSpaceId),
           api.listNodes(),
@@ -456,6 +458,7 @@ export function App() {
 
   const activityStreams = useMemo(() => mainActivity?.space_id === activeSpaceId && mainActivity.id === mainThreadId
     ? [mainActivity, ...streams] : streams, [streams, mainActivity, mainThreadId, activeSpaceId]);
+  const conversationIndex=useMemo(()=>new Map(threads.filter(t=>t.space_id===activeSpaceId).map(t=>[t.id,t])),[threads,activeSpaceId]);
   const desk = useMemo(() => deskWork(activityStreams, matters.filter(m => m.space_id === activeSpaceId), gates, mainThreadId || ""),
     [activityStreams, matters, activeSpaceId, gates, mainThreadId]);
   const needsStreams = useMemo(
@@ -470,8 +473,6 @@ export function App() {
     () => streams.filter((s) => s.group === "active" && s.matter_state !== "verifying"),
     [streams],
   );
-  const archivedStreams = useMemo(() => streams.filter((s) => s.group === "archived"), [streams]);
-
   const orderedQuickIds = useMemo(
     () => [
       "frontdesk",
@@ -531,6 +532,12 @@ export function App() {
       activeSpaceIdRef.current = spaceId;
       setActiveSpaceId(spaceId);
       setFocusTopic("");
+      setInitialGoal("");
+      setInitialMCP(false);
+      setBoardMatterId(null);
+      setBrainInitialPath(null);
+      setThreads([]);
+      setMatters([]);
       toast.dismiss();
       setGates([]);
       setMainThreadId(null);
@@ -886,6 +893,7 @@ function stripTooltipMarkdown(text?: string): string {
       detachedParentTitle?: string;
     },
   ) => {
+    const threadRecord=conversationIndex.get(s.id);
     const isSelected = section === "workspace" && selectedStreamId === s.id;
     const hasDraft = Boolean(drafts[s.id]?.trim());
     const hasTimers = (s.timer_count ?? 0) > 0;
@@ -926,7 +934,8 @@ function stripTooltipMarkdown(text?: string): string {
         >
           <span className={`stream-dot ${dotClass}`} aria-hidden="true" />
           <span className="min-w-0">
-            <span className="stream-title">{s.title || "未命名会话"}</span>
+            <span className="m-line"><span className="stream-title">{s.title || "未命名会话"}</span>
+            <TimeLabel thread={threadRecord ?? {created_at:"",updated_at:s.updated_at,last_turn_at:s.last_turn_at}}/></span>
             {(subtitle || hasChildren) && (
               <span className="stream-caption">
                 {hasChildren && <span>{opts?.childCount} 个子会话</span>}
@@ -1009,26 +1018,28 @@ function stripTooltipMarkdown(text?: string): string {
     setPinnedTopics({ ...pinnedTopics, [activeSpaceId]: next });
   };
   const destination = (s: SecondarySection) => {
+    if (s === "brain"){setInitialMCP(false);setBrainInitialPath(null)}
+    if(s==="goals")setInitialGoal("");
+    if (s === "board") setBoardMatterId(null);
     if (s === "topics") setFocusTopic("");
     if (s === "workspace") return selectFrontDesk();
     if (s === "spaces") return handleOpenManageSpace();
     setSection(s);
     setMobileRailOpen(false);
   };
-  const destinations = [
-    ["workspace", "总台", Home],
-    ["topics", "话题", Orbit],
-    ["goals", "目标", Target],
-    ["board", "事项看板", Kanban],
-    ["timers", "定时任务", Clock],
-    ["events", "事件流", Radio],
-    ["brain", "知识库与密钥", BookOpen],
-    ["spaces", "空间与仓库", Layers],
-    ["nodes", "Hub 与节点", Network],
-    ["activity", "运行与诊断", Activity],
-    ["usage", "用量与额度", BarChart3],
-    ["settings", "设置", Settings],
+  const primaryNav = [
+    ["goals","目标",Target],["board","任务",Kanban],["topics","记忆",BookOpen],["integrations","能力",Plug],["usage","统计",BarChart3]
   ] as const;
+  const groups = {
+    goals:[["goals","目标与愿景",Target]],
+    board:[["board","事项看板",Kanban],["timers","定时跟进",Clock]],
+    topics:[["topics","话题与对话",Orbit],["graph","知识图谱",Share2],["brain","知识库与密钥",BookOpen]],
+    integrations:[["integrations","能力接入",Plug],["nodes","Hub 与节点",Network],["spaces","空间与仓库",Layers]],
+    settings:[["settings","系统设置",Settings],["usage","用量与额度",BarChart3],["activity","运行与诊断",Activity],["events","事件流",Radio]]
+  } as const;
+  const group = (Object.keys(groups) as (keyof typeof groups)[]).find(key=>groups[key].some(([id])=>id===section));
+  const secondary = group ? groups[group] : [];
+  const selected=(id:string)=>section===id || (group===id && section!=="usage");
   const mark = (
     <svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true">
       <rect width="32" height="32" rx="10" fill="#006f5e" />
@@ -1121,228 +1132,19 @@ function stripTooltipMarkdown(text?: string): string {
         </button>
       </div>
 
-      {/* Primary Labeled Navigation + Collapsible "更多" Group */}
       <nav aria-label="主导航" className="shrink-0 space-y-0.5 px-2 pt-1 pb-1.5">
-        {destinations.map(([s, name, Icon]) =>
-          s === "goals" || s === "topics" || s === "activity" || s === "timers" || s === "events" ? (
-            <button key={s} onClick={() => destination(s)} className={navItemClass(section === s)}>
-              <span className="flex items-center gap-2">
-                <Icon size={16} />
-                {name}
-              </span>
-              {s === "timers" && totalScheduledTimers > 0 && <small>{totalScheduledTimers}</small>}
-            </button>
-          ) : null,
-        )}
-        <button
-          type="button"
-          onClick={() => {
-            setSection("board");
-            setMobileRailOpen(false);
-          }}
-          className={navItemClass(section === "board")}
-        >
-          <span className="flex min-w-0 items-center gap-2">
-            <Kanban className="size-3.5 shrink-0 text-ink-3" />
-            <span className="truncate">事项看板</span>
-          </span>
-          {openMatterCount > 0 ? (
-            <span className="font-mono text-[11px] text-ink-3 tabular-nums" title="当前空间未结束的个人事项">
-              {openMatterCount}
-            </span>
-          ) : null}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setBrainInitialPath(null);
-            setSection("brain");
-            setMobileRailOpen(false);
-          }}
-          className={navItemClass(section === "brain")}
-        >
-          <span className="flex min-w-0 items-center gap-2">
-            <BookOpen className="size-3.5 shrink-0 text-ink-3" />
-            <span className="truncate">知识库与密钥</span>
-          </span>
-        </button>
-
-            <button
-              type="button"
-              onClick={() => handleOpenManageSpace()}
-              className={navItemClass(section === "spaces")}
-            >
-              <span className="flex min-w-0 items-center gap-2">
-                <Layers className="size-3.5 shrink-0 text-ink-3" />
-                <span className="truncate">空间与仓库</span>
-              </span>
-              <span className="font-mono text-[11px] text-ink-3 tabular-nums">
-                {spaces.length}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setSection("nodes");
-                setMobileRailOpen(false);
-              }}
-              className={navItemClass(section === "nodes")}
-            >
-              <span className="flex min-w-0 items-center gap-2">
-                <Network className="size-3.5 shrink-0 text-ink-3" />
-                <span className="truncate">Hub 与节点</span>
-              </span>
-              {nodeAttentionCount > 0 ? (
-                <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-orange px-1 font-mono text-[10px] font-bold text-black tabular-nums">
-                  {nodeAttentionCount}
-                </span>
-              ) : (
-                <span className="font-mono text-[11px] text-green tabular-nums">
-                  {onlineNodeCount}/{activeNodesCount || nodes.length}
-                </span>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setSection("usage");
-                setMobileRailOpen(false);
-              }}
-              className={navItemClass(section === "usage")}
-            >
-              <span className="flex min-w-0 items-center gap-2">
-                <BarChart3 className="size-3.5 shrink-0 text-ink-3" />
-                <span className="truncate">用量与额度</span>
-              </span>
-            </button>
-
+        {primaryNav.map(([id,name,Icon])=>
+          <button key={id} onClick={()=>destination(id)} aria-current={selected(id)?"page":undefined} className={navItemClass(selected(id))}>
+            <span className="flex items-center gap-2"><Icon size={16}/>{name}</span>
+            {id==="board" && openMatterCount>0 && <small title="当前空间未结束的个人事项">{openMatterCount}</small>}
+            {id==="integrations" && <small title="在线节点" className={nodeAttentionCount?"text-orange":""}>{onlineNodeCount}/{activeNodesCount||nodes.length}</small>}
+          </button>)}
       </nav>
-
       <div className="mx-3 h-px shrink-0 bg-line" />
-
-      {/* Scrollable Unified Conversation & Matter Tree */}
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 pt-2 pb-3">
-        {pins.length > 0 && (
-          <div className="mb-2">
-            <span className="px-2 text-xs text-ink-3">置顶话题</span>
-            {pins.map((p) => (
-              <button
-                key={p}
-                className={navItemClass(false)}
-                onClick={() => {
-                  setFocusTopic(p);
-                  setSection("topics");
-                  setMobileRailOpen(false);
-                }}
-              >
-                <span className="truncate">{p}</span>
-                <ChevronRight size={14} />
-              </button>
-            ))}
-          </div>
-        )}
-        {streamForest.needsTrees.length > 0 && (
-          <div className="mb-2">
-            <div className="flex items-center justify-between px-2 pt-1 pb-1 text-[11px] font-medium text-ink-3">
-              <span>等我处理</span>
-              <span className="font-mono">{needsStreams.length}</span>
-            </div>
-            {streamForest.needsTrees.map((node) => renderStreamTree(node, { showRepo: true }))}
-          </div>
-        )}
-
-        {streamForest.workingTrees.length > 0 && (
-          <div className="mb-2">
-            <div className="flex items-center justify-between px-2 pt-1 pb-1 text-[11px] font-medium text-ink-3">
-              <span>执行与排队</span>
-              <span className="font-mono">{workingStreams.length}</span>
-            </div>
-            {streamForest.workingTrees.map((node) => renderStreamTree(node, { showRepo: true }))}
-          </div>
-        )}
-
-        {streamForest.projects.length > 0 && (
-          <div className="mb-2 space-y-1">
-            <div className="flex items-center justify-between px-2 pt-1 pb-0.5 text-[11px] font-medium text-ink-3">
-              <span>项目与仓库</span>
-              <span className="font-mono">{streamForest.projects.length}</span>
-            </div>
-            {streamForest.projects.map((proj) => {
-              const collapsed = Boolean(collapsedProjects[proj.id]);
-              return (
-                <div key={proj.id}>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setCollapsedProjects((cur) => ({ ...cur, [proj.id]: !cur[proj.id] }))
-                    }
-                    className="flex h-[30px] w-full items-center justify-between gap-1.5 rounded-[7px] px-2 text-left text-[12px] font-medium text-ink-2 transition-colors hover:bg-hover/65 hover:text-ink"
-                  >
-                    <span className="flex min-w-0 items-center gap-1.5">
-                      {collapsed ? (
-                        <ChevronRight className="size-3 shrink-0 text-ink-3" />
-                      ) : (
-                        <ChevronDown className="size-3 shrink-0 text-ink-3" />
-                      )}
-                      <Folder className="size-3.5 shrink-0 text-ink-3" />
-                      <span className="truncate">{proj.title}</span>
-                    </span>
-                    <span className="flex shrink-0 items-center gap-1">
-                      {proj.repoNames.length > 0 && (
-                        <span className="inline-flex max-w-[74px] items-center gap-0.5 truncate rounded-[4px] bg-inset px-1.5 py-0.5 font-mono text-[10px] text-ink-3">
-                          <GitBranch className="size-2.5 shrink-0" />
-                          <span className="truncate">{proj.repoNames[0]}</span>
-                        </span>
-                      )}
-                      <span className="font-mono text-[10.5px] text-ink-3">{proj.count}</span>
-                    </span>
-                  </button>
-                  {!collapsed && (
-                    <div className="mt-0.5 ml-3 border-l border-line pl-2">
-                      {proj.nodes.map((node) =>
-                        renderStreamTree(node, { showRepo: proj.repoNames.length > 1 }),
-                      )}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        {streamForest.standaloneActive.length > 0 && (
-          <div className="mb-2">
-            <div className="flex items-center justify-between px-2 pt-1 pb-1 text-[11px] font-medium text-ink-3">
-              <span>最近会话</span>
-              <button onClick={() => destination("topics")}>
-                全部 {streamForest.standaloneActive.length}
-              </button>
-            </div>
-            {streamForest.standaloneActive
-              .slice(0, 4)
-              .map((node) => renderStreamTree(node, { showRepo: true }))}
-          </div>
-        )}
-
-        {streamForest.archivedTrees.length > 0 && (
-          <div className="mt-2">
-            <button
-              type="button"
-              onClick={() => setArchivedOpen((v) => !v)}
-              className="flex w-full items-center justify-between px-2 py-1.5 text-[11px] font-medium text-ink-3 hover:text-ink-2"
-            >
-              <span>已沉降归档 ({archivedStreams.length})</span>
-              <span>{archivedOpen ? "▾" : "▸"}</span>
-            </button>
-            {archivedOpen &&
-              streamForest.archivedTrees.map((node) => renderStreamTree(node, { showRepo: false }))}
-          </div>
-        )}
-      </div>
-
+      <TopicRail key={activeSpaceId} current={section==="board"?matters.find(m=>m.id===boardMatterId)?.thread_id||"":selectedStreamId}
+        space={activeSpaceId} threads={threads} matters={matters} allTopics={()=>destination("topics")}
+        roots={[...streamForest.needsTrees,...streamForest.workingTrees,...streamForest.standaloneActive,...streamForest.projects.flatMap(p=>p.nodes),...streamForest.archivedTrees]}
+        pins={pins} togglePin={togglePin} render={node=>renderStreamTree(node,{showRepo:true})}/>
       {/* Pinned Bottom Footer: Settings + Theme + Account Popover */}
       <div className="flex shrink-0 items-center justify-between gap-1.5 border-t border-line px-2 py-2">
         <button
@@ -1469,12 +1271,12 @@ function stripTooltipMarkdown(text?: string): string {
           <button title="搜索" onClick={() => setCmdKOpen(true)}>
             <Search />
           </button>
-          {destinations.map(([s, name, Icon]) => (
+          {([["workspace","总台",Home],...primaryNav,["settings","设置",Settings]] as const).map(([s, name, Icon]) => (
             <button
               key={s}
               aria-label={name}
               title={name}
-              aria-pressed={section === s}
+              aria-pressed={selected(s)}
               onClick={() => destination(s)}
             >
               <Icon />
@@ -1505,7 +1307,13 @@ function stripTooltipMarkdown(text?: string): string {
       )}
 
       {/* Main Single-Focus Stage */}
-      <main className="min-w-0 flex-1 overflow-hidden">
+      <main className="min-w-0 flex-1 overflow-hidden flex flex-col">
+        {section!=="workspace" && <nav className="ws-subnav" aria-label="当前功能">
+          <button className="md:!hidden" aria-label="打开导航" onClick={()=>setMobileRailOpen(true)}><PanelLeft size={16}/></button>
+          {secondary.map(([id,name,Icon])=><button key={id} aria-pressed={section===id} onClick={()=>destination(id)}><Icon size={15}/>{name}
+           {id==="timers" && totalScheduledTimers>0 && <small>{totalScheduledTimers}</small>}</button>)}
+        </nav>}
+        <div className="min-h-0 flex-1 overflow-hidden">
         <SessionProvider key={activeSpaceId}>
           <Suspense
             fallback={
@@ -1536,8 +1344,14 @@ function stripTooltipMarkdown(text?: string): string {
                 main={mainThreadId || ""}
               />
             )}
+            {(section==="graph"||section==="integrations") && activeSpaceId && <Library key={section+activeSpaceId} page={section}
+               space={activeSpaceId} threads={threads} streams={streams} matters={matters} nodes={nodes} select={selectStream} go={destination}
+               topic={name=>{setFocusTopic(name);setSection("topics")}}
+               goal={id=>{setInitialGoal(id);setSection("goals")}}
+               mcp={()=>{setBrainInitialPath(null);setInitialMCP(true);setSection("brain")}}
+               doc={path=>{setInitialMCP(false);setBrainInitialPath(path);setSection("brain")}}/>}
             {section === "goals" && activeSpaceId && (
-              <GoalsView key={activeSpaceId} space={activeSpaceId} threads={threads} matters={matters}
+              <GoalsView initialGoal={initialGoal} key={activeSpaceId} space={activeSpaceId} threads={threads} matters={matters}
                 menu={()=>{setMobileRailOpen(true);setRailCollapsed(false)}} select={selectStream}
                 resume={(name)=>{handleDraftChange("frontdesk:"+activeSpaceId,(old)=>[old,name+" 上次为什么改、现在卡哪、下一步呢？"].filter(Boolean).join("\n"));selectFrontDesk()}}/>
             )}
@@ -1588,7 +1402,7 @@ function stripTooltipMarkdown(text?: string): string {
               />
             )}
             {section === "board" && (
-              <MattersBoardView
+              <MattersBoardView key={activeSpaceId} threads={threads} streams={streams}
                 drafts={drafts}
                 onDraftChange={handleDraftChange}
                 matters={matters}
@@ -1617,7 +1431,7 @@ function stripTooltipMarkdown(text?: string): string {
               />
             )}
             {section === "brain" && (
-              <BrainVaultView
+              <BrainVaultView initialMCP={initialMCP} key={activeSpaceId}
                 spaces={spaces}
                 defaultSpaceId={activeSpaceId || defaultSpaceId}
                 initialDocPath={brainInitialPath}
@@ -1655,6 +1469,7 @@ function stripTooltipMarkdown(text?: string): string {
             )}
           </Suspense>
         </SessionProvider>
+        </div>
       </main>
 
       <CmdKSwitcher

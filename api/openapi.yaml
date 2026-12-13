@@ -3772,10 +3772,23 @@ components:
         payload:
           type: object
           additionalProperties: true
+    BrainRelationDTO:
+      type: object
+      required: [type, target, source, confidence, evidence]
+      properties:
+        type: { type: string }
+        target: { type: string }
+        source: { type: string }
+        confidence: { type: number, format: double }
+        evidence: { type: string }
     BrainDocDTO:
       type: object
       required: [path, space_id, category, title, visibility]
       properties:
+        entity_id: { type: string }
+        relations:
+          type: array
+          items: { $ref: "#/components/schemas/BrainRelationDTO" }
         path: { type: string }
         space_id: { type: string }
         category: { type: string }

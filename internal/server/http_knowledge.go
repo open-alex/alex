@@ -173,9 +173,31 @@ func (s *Server) handleListBrainDocs(w http.ResponseWriter, r *http.Request, sco
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	// Expose a relationship only when both endpoints resolve unambiguously
+	// inside the same visible space. A global listing is not a graph request.
+	visible := make(map[string]int, len(docs))
+	for _, d := range docs {
+		if d.SpaceID == spaceID && spaceID != "" && d.EntityID != "" {
+			visible[d.EntityID]++
+		}
+	}
 	out := make([]openapi.BrainDocDTO, 0, len(docs))
 	for _, d := range docs {
-		out = append(out, toBrainDocDTO(d))
+		dto := toBrainDocDTO(d)
+		if d.SpaceID == spaceID && visible[d.EntityID] == 1 {
+			relations := make([]openapi.BrainRelationDTO, 0, len(d.Relations))
+			for _, r := range d.Relations {
+				if visible[r.Target] != 1 || r.Target == d.EntityID {
+					continue
+				}
+				if r.Source == "inferred" && strings.TrimSpace(r.Evidence) == "" {
+					continue
+				}
+				relations = append(relations, openapi.BrainRelationDTO{Type: r.Type, Target: r.Target, Source: r.Source, Confidence: r.Confidence, Evidence: r.Evidence})
+			}
+			dto.Relations = &relations
+		}
+		out = append(out, dto)
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -384,6 +406,8 @@ func toBrainDocDTO(d domain.BrainDoc) openapi.BrainDocDTO {
 	body := d.Body
 	ut := d.UpdatedAt
 	return openapi.BrainDocDTO{
+		EntityId: &d.EntityID,
+
 		Path:       d.Path,
 		SpaceId:    d.SpaceID,
 		Category:   d.Category,

@@ -34,6 +34,7 @@ import { Button } from "../components/beautifui/Button";
 import { ValuePill } from "../components/beautifui/ValuePill";
 
 interface BrainVaultViewProps {
+  initialMCP?: boolean;
   spaces?: SpaceDTO[];
   defaultSpaceId?: string;
   initialDocPath?: string | null;
@@ -178,6 +179,7 @@ function resolveTargetDocPath(
 }
 
 export default function BrainVaultView({
+  initialMCP=false,
   spaces = [],
   defaultSpaceId = "",
   initialDocPath = null,
@@ -186,7 +188,7 @@ export default function BrainVaultView({
   onNotify,
 }: BrainVaultViewProps) {
   const fallbackSpace = defaultSpaceId || resolveDefaultSpaceId(spaces);
-  const [tab, setTab] = useState<SectionTab>("brain");
+  const [tab, setTab] = useState<SectionTab>(initialMCP?"mcp":"brain");
   const [readerMode, setReaderMode] = useState<ReaderMode>("preview");
   const [collapsedFolders, setCollapsedFolders] = useState<Record<string, boolean>>({});
 

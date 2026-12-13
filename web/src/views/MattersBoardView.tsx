@@ -1,8 +1,9 @@
 import {activeStates, closedMessage, confirmClosure, executionSummary, idleReason, matchesMatter, matchesWorkFilter, systemMatter} from "../lib/workStatus";
-import { useEffect, useMemo, useState, type DragEvent } from "react";
+import { useRef, useEffect, useMemo, useState, type DragEvent } from "react";
 import { CircleAlert, Columns3, List, PanelLeft, Plus, Search, X } from "lucide-react";
 import {
   api,
+  type ThreadDTO, type FrontDeskStreamItemDTO,
   type GateDTO,
   type MatterDTO,
   type MoveMatterRequest,
@@ -29,6 +30,8 @@ import ThreadView from "./ThreadView";
 type BoardMode = "board" | "list";
 
 interface MattersBoardViewProps {
+  threads?:ThreadDTO[];
+  streams?:FrontDeskStreamItemDTO[];
   drafts: Record<string, string>;
   onDraftChange: (key: string, value: React.SetStateAction<string>) => void;
   matters: MatterDTO[];
@@ -62,6 +65,7 @@ function readInitialMode(): BoardMode {
       new URLSearchParams(window.location.search).get("view") ||
       window.localStorage.getItem("alex_matters_view");
     if (v === "list" || v === "board") return v;
+    if (window.matchMedia("(max-width: 639px)").matches) return "list";
   } catch {
     // ignore
   }
@@ -69,6 +73,7 @@ function readInitialMode(): BoardMode {
 }
 
 export default function MattersBoardView({
+  threads=[],streams=[],
   drafts,
   onDraftChange,
   matters,
@@ -87,6 +92,15 @@ export default function MattersBoardView({
 }: MattersBoardViewProps) {
   useChannelMetaVersion();
 
+  const [switchTarget,setTarget] = useState<{parent:string|null;id:string}>();
+  const switched = switchTarget && switchTarget.parent===activeMatterId?switchTarget.id:"";
+  const setSwitched=(id:string)=>setTarget(id?{parent:activeMatterId,id}:undefined);
+  const positions=useRef(new Map<string, [number,number]>());
+  const keepScroll=(key:string)=>({
+    ref:(el:HTMLDivElement|null)=>{ const pos=positions.current.get(key);if(el&&pos)el.scrollTo(...pos); },
+    onScroll:(e:React.UIEvent<HTMLDivElement>)=>positions.current.set(key,[e.currentTarget.scrollLeft,e.currentTarget.scrollTop] as [number,number])
+  });
+  const byID=useMemo(()=>new Map(threads.filter(t=>!activeSpaceId||t.space_id===activeSpaceId).map(t=>[t.id,t])),[threads,activeSpaceId]);
   const [mode, setMode] = useState<BoardMode>(readInitialMode);
   const [query, setQuery] = useState("");
   const [stateFilter, setStateFilter] = useState("all");
@@ -154,9 +168,9 @@ export default function MattersBoardView({
       if (sourceFilter !== "all" && normalizeSourceChannel(m.source_channel) !== sourceFilter) {
         return false;
       }
-      return !q || matchesMatter(m,q);
+      return !q || matchesMatter(m,q) || byID.get(m.thread_id||"")?.title.toLowerCase().includes(q);
     });
-  }, [visibleScopeMatters, query, sourceFilter,stateFilter,openGateCountByMatter]);
+  }, [visibleScopeMatters, query, sourceFilter,stateFilter,openGateCountByMatter,byID]);
 
   const activeMatter = useMemo(
     () => (activeMatterId ? effectiveMatters.find((m) => m.id === activeMatterId) ?? null : null),
@@ -197,18 +211,32 @@ export default function MattersBoardView({
     }
   };
 
-  if (activeMatter?.thread_id) {
+  const activeThread=activeMatter?.thread_id && (switched || activeMatter.thread_id);
+  const switchThread=(id:string)=>{
+    const match=effectiveMatters.find(m=>m.thread_id===id && m.space_id===activeSpaceId);
+    if(match){setSwitched("");onSelectMatter(match.id)}else setSwitched(id);
+  };
+  function sessionLink(m:MatterDTO){
+    const t=m.thread_id?byID.get(m.thread_id):undefined;
+    if(!t||t.space_id!==m.space_id)return <span className="text-xs text-ink-3">{m.thread_id?"会话资料不可用":"未关联会话"}</span>;
+    return <button type="button" className="flex min-w-0 max-w-full basis-full gap-1 text-xs text-accent sm:basis-auto sm:max-w-[44%] hover:underline" title={t.title} onClick={e=>{e.stopPropagation();onSelectMatter(m.id)}}>
+      <span className="shrink-0">会话 ·</span><span className="truncate">{t.title || "未命名会话"}</span>
+      {t.state==="archived"&&<span className="shrink-0 text-ink-3">已归档</span>}
+    </button>
+  }
+  if (activeThread) {
     return (
       <ThreadView
-        key={activeMatter.thread_id}
-        prompt={drafts[activeMatter.thread_id] || ""}
+        key={activeThread}
+        prompt={drafts[activeThread] || ""}
         onDraftChange={onDraftChange}
         mode="thread"
-        threadId={activeMatter.thread_id}
+        threadId={activeThread}
+        menu={{threads,streams,matters,drafts,space:activeSpaceId,select:switchThread}}
         nodes={nodes}
         refreshToken={refreshToken}
         backLabel="返回事项看板"
-        onBack={() => onSelectMatter(null)}
+        onBack={() => {setSwitched("");onSelectMatter(null)}}
         onOpenThread={onOpenThread}
         onGlobalRefresh={onRefresh}
         onNotify={onNotify}
@@ -219,7 +247,7 @@ export default function MattersBoardView({
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-surface dark:bg-canvas">
       {/* Aligned 52px Top Bar */}
-      <header className="flex h-[52px] shrink-0 items-center justify-between gap-3 border-b border-line px-4 sm:px-5">
+      <header className="flex min-h-[52px] shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line px-3 py-2 sm:px-5">
         <div className="flex min-w-0 items-center gap-2.5">
           {showSidebarToggle && onExpandSidebar && (
             <button
@@ -238,7 +266,7 @@ export default function MattersBoardView({
           </span>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           {hiddenSystemCount > 0 && (
             <button
               type="button"
@@ -271,7 +299,7 @@ export default function MattersBoardView({
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="搜索事项…"
+              placeholder="搜索任务或会话…"
               className="ade-input h-7 w-44 py-0 pr-6 pl-7.5 text-[12px]"
             />
             {query && (
@@ -313,6 +341,7 @@ export default function MattersBoardView({
       </header>
 
       <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2 text-xs text-ink-2">
+        <input className="ade-input h-8 w-full text-xs sm:hidden" type="search" value={query} onChange={e=>setQuery(e.target.value)} aria-label="搜索任务或会话" placeholder="搜索任务或会话…"/>
         <select aria-label="筛选事项状态" className="rounded-md border border-line bg-surface px-2 py-1" value={stateFilter} onChange={e=>setStateFilter(e.target.value)}>
           <option value="all">全部状态</option>
           <option value="unfinished">未结束</option>
@@ -363,7 +392,7 @@ export default function MattersBoardView({
       )}
 
       {mode === "board" ? (
-        <div className="min-h-0 flex-1 overflow-x-auto overflow-y-hidden bg-inset/45 p-4 dark:bg-page/35">
+        <div {...keepScroll("board")} className="min-h-0 flex-1 overflow-x-auto overflow-y-hidden bg-inset/45 p-4 dark:bg-page/35">
           <div className="flex h-full min-w-max gap-3">
             {MATTER_STATES.filter(l=>stateFilter==="all"||l===stateFilter||filteredMatters.some(m=>m.state===l)).map((lane) => {
               const meta = getMatterStateMeta(lane);
@@ -412,7 +441,7 @@ export default function MattersBoardView({
                     </span>
                   </div>
 
-                  <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-2 pb-2.5">
+                  <div {...keepScroll(lane)} className="min-h-0 flex-1 space-y-2 overflow-y-auto px-2 pb-2.5">
                     {cards.length === 0 ? (
                       <div
                         className={`rounded-[9px] border border-dashed px-3 py-6 text-center text-[11.5px] ${
@@ -449,9 +478,10 @@ export default function MattersBoardView({
                             }`}
                           >
                             <div className="line-clamp-2 text-[12.5px] font-semibold leading-snug text-ink">
-                              {m.title}
+                              <button type="button" className="text-left hover:underline">{m.title}</button>
                               {idleReason(m) && <span className="block text-[12px] text-ink-2">{idleReason(m)}</span>}
                             </div>
+                            {sessionLink(m)}
                             {summary && summary !== m.title && (
                               <p className="line-clamp-2 text-[11.5px] leading-relaxed text-ink-3">
                                 {summary}
@@ -500,7 +530,7 @@ export default function MattersBoardView({
           </div>
         </div>
       ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6">
+        <div {...keepScroll("list")} className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6">
           {filteredMatters.length === 0 ? (
             <div className="mx-auto mt-12 max-w-sm rounded-card border border-dashed border-line px-6 py-10 text-center">
               <p className="text-[13px] text-ink-3">暂无匹配的事项。</p>
@@ -523,19 +553,19 @@ export default function MattersBoardView({
                         const vis = getSourceVisual(m.source_channel);
                         const activeRun = executionSummary(activeStates(m));
                         return (
-                          <button
+                          <article
                             key={m.id}
-                            type="button"
                             onClick={() => onSelectMatter(m.id)}
-                            className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-hover/65"
+                            className="flex w-full cursor-pointer flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-hover/65"
                           >
                             <div className="flex min-w-0 flex-1 items-center gap-2.5">
                               <SourceGlyph channel={m.source_channel} className="size-3.5 shrink-0" />
                               <span className="truncate text-[13px] font-medium text-ink">
-                                {m.title}
+                                <button type="button" className="text-left hover:underline">{m.title}</button>
                               {idleReason(m) && <span className="block text-[12px] text-ink-2">{idleReason(m)}</span>}
                               </span>
                             </div>
+                            {sessionLink(m)}
                             <div className="flex shrink-0 items-center gap-3 text-[11.5px] text-ink-3">
                               <span className="hidden sm:inline">{vis.label}</span>
                               {m.latest_harness_id && (
@@ -546,7 +576,7 @@ export default function MattersBoardView({
                                 {formatRelativeTime(m.updated_at)}
                               </span>
                             </div>
-                          </button>
+                          </article>
                         );
                       })}
                     </div>

@@ -13,7 +13,7 @@ interface CmdKSwitcherProps {
   onSelectStream: (streamId: string) => void;
   onSelectSection: (
     section:
-      | "topics"
+      | "goals" | "graph" | "integrations" | "topics"
       | "events"
       | "timers"
       | "activity"
@@ -137,7 +137,10 @@ export function CmdKSwitcher({
         onPick: () => onSelectSection("topics"),
       },
       {
-        key: "nav-events",
+        key:"nav-goals",title:"目标",subtitle:"愿景、阶段、指标和复盘",onPick:()=>onSelectSection("goals")},
+      {key:"nav-knowledge",title:"记忆 · 知识图谱",subtitle:"话题、会话与任务关系",onPick:()=>onSelectSection("graph")},
+      {key:"nav-integrations",title:"能力接入",subtitle:"技能、模型、MCP 和 A2A",onPick:()=>onSelectSection("integrations")},
+      {key: "nav-events",
         title: "事件流",
         subtitle: "搜索来源、类型和事件",
         onPick: () => onSelectSection("events"),
@@ -162,7 +165,7 @@ export function CmdKSwitcher({
       },
       {
         key: "nav-board",
-        title: "全局总览（看板）",
+        title: "任务 · 事项看板",
         subtitle: "按状态俯瞰全部话题与事项",
         onPick: () => onSelectSection("board"),
       },
@@ -180,7 +183,7 @@ export function CmdKSwitcher({
       },
       {
         key: "nav-usage",
-        title: "用量与订阅额度",
+        title: "统计 · 用量与订阅额度",
         subtitle: "订阅配额窗口、Harness 熔断冷却与 Token 费用趋势",
         onPick: () => onSelectSection("usage"),
       },

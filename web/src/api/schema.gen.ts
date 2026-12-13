@@ -2910,7 +2910,17 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        BrainRelationDTO: {
+            type: string;
+            target: string;
+            source: string;
+            /** Format: double */
+            confidence: number;
+            evidence: string;
+        };
         BrainDocDTO: {
+            entity_id?: string;
+            relations?: components["schemas"]["BrainRelationDTO"][];
             path: string;
             space_id: string;
             category: string;
