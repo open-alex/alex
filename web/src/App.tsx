@@ -160,6 +160,7 @@ export function App() {
   const [manageSpaceTab, setManageSpaceTab] = useState<SpaceDetailTab>("overview");
   const [createSpaceOpen, setCreateSpaceOpen] = useState(false);
 
+  const [mainActivity, setMainActivity] = useState<FrontDeskStreamItemDTO>();
   const [streams, setStreams] = useState<FrontDeskStreamItemDTO[]>([]);
   const [focusTopic, setFocusTopic] = useState("");
   const [pinnedTopics, setPinnedTopics] = useState<Record<string, string[]>>({});
@@ -292,6 +293,7 @@ export function App() {
         setChannelInstances(ch);
         setMainThreadId(fd.main_thread_id);
         setStreams(fd.streams);
+        setMainActivity(fd.main_activity);
         setThreads(th);
         setMatters(m);
         setGates(g);
@@ -452,8 +454,10 @@ export function App() {
     };
   }, [authState, refreshCore, notify]);
 
-  const desk = useMemo(() => deskWork(streams,matters.filter(m => m.space_id === activeSpaceId),gates,mainThreadId || ""),
-    [streams,matters,activeSpaceId,gates,mainThreadId]);
+  const activityStreams = useMemo(() => mainActivity?.space_id === activeSpaceId && mainActivity.id === mainThreadId
+    ? [mainActivity, ...streams] : streams, [streams, mainActivity, mainThreadId, activeSpaceId]);
+  const desk = useMemo(() => deskWork(activityStreams, matters.filter(m => m.space_id === activeSpaceId), gates, mainThreadId || ""),
+    [activityStreams, matters, activeSpaceId, gates, mainThreadId]);
   const needsStreams = useMemo(
     () =>
       streams.filter(
@@ -530,6 +534,7 @@ export function App() {
       toast.dismiss();
       setGates([]);
       setMainThreadId(null);
+      setMainActivity(undefined);
       setStreams([]);
       try {
         window.localStorage.setItem("alex_active_space", spaceId);
@@ -592,6 +597,7 @@ export function App() {
     setPinnedTopics({});
     setFocusTopic("");
     setSpaces([]);
+    setMainActivity(undefined);
     setStreams([]);
     setThreads([]);
     setMatters([]);
@@ -1521,7 +1527,7 @@ function stripTooltipMarkdown(text?: string): string {
                 page={section}
                 space={activeSpaceId}
                 threads={threads}
-                streams={streams}
+                streams={section === "activity" || section === "events" ? activityStreams : streams}
                 nodes={nodes}
                 select={selectStream}
                 menu={() => setMobileRailOpen(true)}
@@ -1544,6 +1550,7 @@ function stripTooltipMarkdown(text?: string): string {
                 targetId={selectedStreamId}
                 mainThreadId={mainThreadId}
                 streams={streams}
+                activityStreams={activityStreams}
                 nodes={nodes}
                 gates={gates}
                 channels={channelInstances}

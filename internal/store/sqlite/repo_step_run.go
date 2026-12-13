@@ -379,6 +379,26 @@ func (b *repoBundle) ListRunsByMatters(ctx context.Context, scope domain.AuthSco
 	return out, nil
 }
 
+// ActiveThreadRuns avoids scanning a long-lived main conversation's transcript.
+func (b *repoBundle) ActiveThreadRuns(ctx context.Context, scope domain.AuthScope, threadID string) ([]domain.Run, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return nil, err
+	}
+	var rows []runRow
+	if err := b.r.WithContext(ctx).Select("id", "state", "node_id", "harness_instance_id", "created_at", "updated_at", "started_at").
+		Where("tenant_id = ? AND thread_id = ? AND state IN ?", scope.TenantID, threadID, liveRunStates).
+		Where("EXISTS (SELECT 1 FROM threads t WHERE t.id = runs.thread_id AND t.tenant_id = runs.tenant_id AND t.owner_user_id = ?)", scope.UserID).
+		Order("created_at DESC, id DESC").Find(&rows).Error; err != nil {
+		return nil, b.store.classifyErr(err)
+	}
+	out := make([]domain.Run, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, mapRun(row))
+	}
+	return out, nil
+}
+
 func (b *repoBundle) ListRunsByThread(ctx context.Context, scope domain.AuthScope, threadID string) ([]domain.Run, error) {
 	scope, err := requireScope(scope)
 	if err != nil {

@@ -77,6 +77,7 @@ func (item *frontDeskStreamItemDTO) useActiveRun(run domain.Run) {
 }
 
 type frontDeskStreamsResponseDTO struct {
+	MainActivity *frontDeskStreamItemDTO  `json:"main_activity,omitempty"`
 	MainThreadID string                   `json:"main_thread_id"`
 	Streams      []frontDeskStreamItemDTO `json:"streams"`
 }
@@ -440,7 +441,25 @@ func (s *Server) handleListFrontDeskStreams(w http.ResponseWriter, r *http.Reque
 		items = append(items, item)
 	}
 
+	// Main activity participates in totals but must never appear as a child of itself.
+	runs, err := s.store.Threads().ActiveThreadRuns(r.Context(), scope, mainTh.ID)
+	if err != nil {
+		writeFrontDeskErr(w, err)
+		return
+	}
+	var main *frontDeskStreamItemDTO
+	if len(runs) > 0 {
+		main = &frontDeskStreamItemDTO{ID: mainTh.ID, SpaceID: spaceID, Kind: string(mainTh.Kind), State: string(mainTh.State), Title: "总台 · 主对话", Group: "working", UpdatedAt: mainTh.UpdatedAt, OpenGateCount: gatesByThread[mainTh.ID]}
+		main.useActiveRun(runs[0])
+		for _, run := range runs {
+			main.ActiveRunStates = append(main.ActiveRunStates, string(run.State))
+			if run.State == domain.RunStateAwaitingApproval || run.State == domain.RunStateOutcomeUnknown || main.OpenGateCount > 0 {
+				main.Group = "needs_you"
+			}
+		}
+	}
 	writeJSON(w, http.StatusOK, frontDeskStreamsResponseDTO{
+		MainActivity: main,
 		MainThreadID: mainTh.ID,
 		Streams:      items,
 	})

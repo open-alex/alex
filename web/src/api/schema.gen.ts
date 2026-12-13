@@ -3563,6 +3563,7 @@ export interface components {
         };
         FrontDeskStreamsResponseDTO: {
             main_thread_id: string;
+            main_activity?: components["schemas"]["FrontDeskStreamItemDTO"];
             streams: components["schemas"]["FrontDeskStreamItemDTO"][];
         };
         FrontDeskSendRequest: {

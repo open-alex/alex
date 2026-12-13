@@ -4518,6 +4518,8 @@ components:
       required: [main_thread_id, streams]
       properties:
         main_thread_id: { type: string }
+        main_activity:
+          $ref: "#/components/schemas/FrontDeskStreamItemDTO"
         streams:
           type: array
           items:

@@ -97,6 +97,7 @@ interface FrontDeskWorkspaceProps {
   targetId: string;
   mainThreadId: string | null;
   streams: FrontDeskStreamItemDTO[];
+  activityStreams: FrontDeskStreamItemDTO[];
   nodes: NodeDTO[];
   gates: GateDTO[];
   channels?: ChannelInstanceDTO[];
@@ -176,6 +177,7 @@ export default function FrontDeskWorkspace({
   targetId,
   mainThreadId,
   streams,
+  activityStreams,
   nodes,
   gates,
   channels = [],
@@ -1839,7 +1841,7 @@ export default function FrontDeskWorkspace({
                 <div ref={attentionRef}>
                   <Attention
                     main={detail.thread.id}
-                    streams={streams}
+                    streams={activityStreams}
                     gates={gates}
                     matters={matters.filter((m) => m.space_id === spaceId)}
                     open={onSelectStream}

@@ -2171,6 +2171,7 @@ type FrontDeskStreamRefDTO struct {
 
 // FrontDeskStreamsResponseDTO defines model for FrontDeskStreamsResponseDTO.
 type FrontDeskStreamsResponseDTO struct {
+	MainActivity *FrontDeskStreamItemDTO  `json:"main_activity,omitempty"`
 	MainThreadId string                   `json:"main_thread_id"`
 	Streams      []FrontDeskStreamItemDTO `json:"streams"`
 }

@@ -1025,10 +1025,7 @@ export interface TurnTriageMeta {
 
 export type FrontDeskStreamItemDTO = components["schemas"]["FrontDeskStreamItemDTO"];
 
-export interface FrontDeskStreamsResponse {
-  main_thread_id: string;
-  streams: FrontDeskStreamItemDTO[];
-}
+export type FrontDeskStreamsResponse = components["schemas"]["FrontDeskStreamsResponseDTO"];
 
 export interface FrontDeskSendRequest {
   space_id?: string;

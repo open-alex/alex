@@ -213,6 +213,8 @@ type ThreadFilter struct {
 type ThreadRepo interface {
 	// RoutedReplies resolves only owner-visible receipts in the same space.
 	RoutedReplies(context.Context, AuthScope, string, string, []string) (map[string]RoutedReply, error)
+	// ActiveThreadRuns returns only activity metadata for a visible conversation.
+	ActiveThreadRuns(context.Context, AuthScope, string) ([]Run, error)
 	ExecutionHints(context.Context, AuthScope, string, []string) (map[string]ExecutionHint, error)
 	AddTopicEntry(ctx context.Context, scope AuthScope, entry TopicEntry) (bool, error)
 	TopicQuestions(context.Context, AuthScope, string, string, []string) ([]TopicEntry, error)
