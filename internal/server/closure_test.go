@@ -5,7 +5,6 @@ import (
 	"encoding/json/v2"
 	"github.com/open-alex/alex/api/gen/openapi"
 	"net/http/httptest"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -14,6 +13,7 @@ import (
 	"github.com/open-alex/alex/internal/engine"
 	"github.com/open-alex/alex/internal/obs"
 	"github.com/open-alex/alex/internal/store/sqlite"
+	"github.com/open-alex/alex/internal/testdb"
 )
 
 func TestCloseBeforeReceipt(t *testing.T) {
@@ -22,7 +22,7 @@ func TestCloseBeforeReceipt(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			ctx, scope := t.Context(), domain.DefaultAuthScope()
 			metrics := obs.NewMetrics()
-			st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "test.db"), metrics)
+			st, err := sqlite.Open(ctx, testdb.Path(t), metrics)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -141,7 +141,7 @@ func TestWorkAcrossRecentWindow(t *testing.T) {
 	t.Parallel()
 	ctx, scope := t.Context(), domain.DefaultAuthScope()
 	metrics := obs.NewMetrics()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "work.db"), metrics)
+	st, err := sqlite.Open(ctx, testdb.Path(t), metrics)
 	if err != nil {
 		t.Fatal(err)
 	}

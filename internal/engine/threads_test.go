@@ -3,7 +3,6 @@ package engine_test
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -12,12 +11,13 @@ import (
 	"github.com/open-alex/alex/internal/engine"
 	"github.com/open-alex/alex/internal/obs"
 	"github.com/open-alex/alex/internal/store/sqlite"
+	"github.com/open-alex/alex/internal/testdb"
 )
 
 func openThreadTestEngine(t *testing.T) (*sqlite.Store, *engine.Service) {
 	t.Helper()
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "alex.db"), obs.NewMetrics())
+	st, err := sqlite.Open(ctx, testdb.Path(t), obs.NewMetrics())
 	if err != nil {
 		t.Fatalf("sqlite.Open: %v", err)
 	}
@@ -439,7 +439,7 @@ func TestThreadInboxSerialBatchAndInterrupt(t *testing.T) {
 func TestMatterMilestoneFeedbackToOriginThread(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "alex.db"), nil)
+	st, err := sqlite.Open(ctx, testdb.Path(t), nil)
 	if err != nil {
 		t.Fatalf("sqlite.Open: %v", err)
 	}

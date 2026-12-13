@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -24,6 +23,7 @@ import (
 	"github.com/open-alex/alex/internal/obs"
 	"github.com/open-alex/alex/internal/reactor"
 	"github.com/open-alex/alex/internal/store/sqlite"
+	"github.com/open-alex/alex/internal/testdb"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -36,7 +36,7 @@ func TestGoalHandoffColdContinuation(t *testing.T) {
 			scope := domain.DefaultAuthScope()
 			space := domain.SeedDefaultSpaceID
 			metrics := obs.NewMetrics()
-			path := filepath.Join(t.TempDir(), "empty.db")
+			path := testdb.Path(t)
 			open := func() *sqlite.Store {
 				st, err := sqlite.Open(ctx, path, metrics)
 				if err != nil {
