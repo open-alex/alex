@@ -117,7 +117,7 @@ func (s *Server) handleGoals(w http.ResponseWriter, r *http.Request, scope domai
 	w.WriteHeader(http.StatusNoContent)
 }
 func mapGoalChange(x openapi.GoalChange) domain.GoalChange {
-	y := domain.GoalChange{Cursor: x.Cursor, ProjectIDs: x.ProjectIds, RelatedThreads: x.RelatedThreads,
+	y := domain.GoalChange{Criterion: x.Criterion, Cursor: x.Cursor, ProjectIDs: x.ProjectIds, RelatedThreads: x.RelatedThreads,
 		Action:   x.Action,
 		Id:       x.Id,
 		Version:  x.Version,
@@ -185,6 +185,9 @@ func mapGoalRevision(x domain.GoalRevision) openapi.GoalRevision {
 		Pending:        x.Pending,
 		DecisionSource: x.DecisionSource,
 		ProofSource:    x.ProofSource,
+	}
+	for _, check := range x.Checklist() {
+		y.Checks = append(y.Checks, openapi.GoalCheck{Criterion: check.Criterion, Evidence: check.Evidence, Expires: check.Expires, Thread: check.Thread, Version: check.Version})
 	}
 	y.Started = x.Started
 	y.Topics = x.Topics

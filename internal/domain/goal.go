@@ -31,6 +31,7 @@ type GoalEntryReview struct {
 
 // GoalChange describes a proposed, version-checked goal operation.
 type GoalChange struct {
+	Criterion                 int               `json:"criterion,omitzero"`
 	ProjectIDs                *[]string         `json:"project_ids,omitzero"`
 	RelatedThreads            *[]string         `json:"related_threads,omitzero"`
 	FollowStep                string            `json:"-"`
@@ -66,6 +67,7 @@ type GoalChange struct {
 
 // GoalRevision describes an immutable stage snapshot.
 type GoalRevision struct {
+	Checks          []GoalCheck  `json:"checks,omitempty"`
 	Started         string       `json:"started,omitempty"`
 	Topics          []string     `json:"-"`
 	ProjectIDs      []string     `json:"project_ids,omitempty"`
@@ -133,6 +135,9 @@ type GoalRepo interface {
 
 // TransitionGoal applies one validated operation. Callers supply only scoped references.
 func TransitionGoal(g GoalRevision, c GoalChange, now time.Time) (GoalRevision, error) {
+	if c.Criterion != 0 && (c.Action != "progress" || c.Evidence == "") {
+		return g, ErrInvalidInput
+	}
 	if g.Version != c.Version {
 		return g, ErrConflict
 	}
@@ -140,12 +145,19 @@ func TransitionGoal(g GoalRevision, c GoalChange, now time.Time) (GoalRevision, 
 	if g.Version == 0 {
 		g, err = createGoal(c)
 	} else {
+		projectsChanged := c.ProjectIDs != nil && !slices.Equal(slices.Sorted(slices.Values(g.ProjectIDs)), slices.Sorted(slices.Values(*c.ProjectIDs)))
+		if projectsChanged || c.Matter != "" && c.Matter != g.Matter {
+			if c.Action == "finish" {
+				return g, ErrInvalidTransition
+			}
+			g.clearChecks()
+		}
 		g, err = changeGoal(g, c, now)
 	}
 	if err != nil {
 		return GoalRevision{}, err
 	}
-	if c.Thread != "" {
+	if c.Thread != "" && (c.Action != "progress" || c.Evidence == "") {
 		g.Thread = c.Thread
 		g.Turn = c.Turn
 		g.Entry = c.Entry
@@ -168,6 +180,9 @@ func TransitionGoal(g GoalRevision, c GoalChange, now time.Time) (GoalRevision, 
 	}
 	if c.RelatedThreads != nil {
 		g.RelatedThreads = slices.Clone(*c.RelatedThreads)
+	}
+	if (c.Action == "create" || c.Action == "edit" || c.Action == "stage") && len(g.Checklist()) > 64 {
+		return GoalRevision{}, ErrInvalidInput
 	}
 	g.Version++
 	g.Action = c.Action
@@ -247,9 +262,7 @@ func changeGoal(g GoalRevision, c GoalChange, now time.Time) (GoalRevision, erro
 			}
 		}
 		if g.Standard != c.Standard || g.Cycle != c.Cycle || c.Action == "stage" {
-			g.Evidence = ""
-			g.Expires = ""
-			g.ProofSource = ""
+			g.clearChecks()
 		}
 		if c.Name != "" {
 			g.Name = c.Name
@@ -294,7 +307,7 @@ func changeGoal(g GoalRevision, c GoalChange, now time.Time) (GoalRevision, erro
 			return g, ErrInvalidTransition
 		}
 	case "finish":
-		if g.Status != "active" || g.Blocker != "" || g.Evidence == "" || c.Note == "" || g.Expires != "" && g.Expires < now.UTC().Format(time.DateOnly) {
+		if g.Status != "active" || g.Blocker != "" || !g.allChecked(now) || c.Note == "" {
 			return g, ErrInvalidTransition
 		}
 		for _, m := range g.Metrics {
@@ -349,9 +362,7 @@ func recordGoalProgress(g GoalRevision, c GoalChange) (GoalRevision, error) {
 			prior := g.Metrics[i]
 			prior.Current = m.Current
 			if prior.Current != g.Metrics[i].Current {
-				g.Evidence = ""
-				g.Expires = ""
-				g.ProofSource = ""
+				g.clearChecks()
 			}
 			if prior != m {
 				return g, ErrInvalidInput
@@ -360,9 +371,9 @@ func recordGoalProgress(g GoalRevision, c GoalChange) (GoalRevision, error) {
 		g.Metrics = c.Metrics
 	}
 	if c.Evidence != "" {
-		g.Evidence = c.Evidence
-		g.Expires = c.Expires
-		g.ProofSource = c.Thread
+		if err := g.recordCheck(c); err != nil {
+			return g, err
+		}
 	}
 
 	return g, nil

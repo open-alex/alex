@@ -1,5 +1,5 @@
 import {GoalLinkEditor,GoalLinks,goalDates} from "./GoalLinks";
-import { GoalWorkDetail, expired, goalSummary, historicalProof, needsAttention, proofLabel, workLabel } from "./GoalProgress";
+import { GoalChecks, missingChecks, GoalWorkDetail, expired, goalSummary, historicalProof, needsAttention, proofLabel, workLabel } from "./GoalProgress";
 import { MetricFields, readMetrics } from "./GoalMetrics";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
@@ -23,7 +23,7 @@ const actions: Record<string, string> = {
   progress: "记录进展",
   pause: "暂停",
   resume: "继续",
-  finish: "阶段复盘",
+  finish: "复盘并验收",
   stage: "开启下一阶段",
   share: "迁入话题共享",
   dispatch: "步骤已派发",
@@ -40,6 +40,11 @@ const state = (g: Goal) =>
 function problem(g: Goal, all: Goal[]) {
   if (g.status === "paused") return "请先对齐并恢复";
   if (g.blocker) return "卡点未解除";
+  if (g.work?.pending_gates) return "关联任务仍有待处理的审批";
+  if (g.work?.execution?.state === "outcome_unknown") return "执行结果仍在核对";
+  if (g.work?.active_run_states?.length) return "关联任务尚有执行未结束";
+  const missing = missingChecks(g);
+  if (missing.length) return "还需核对 " + missing.length + " 项，请先记录进展和证据。";
   if (!g.evidence || expired(g)) return "缺少本阶段有效证据";
   if (
     g.metrics.some((m) =>
@@ -124,6 +129,7 @@ export default function GoalsView({
         x.next,
         x.blocker,
         x.evidence,
+        ...(x.checks || []).map(c=>c.evidence),
         x.standard,
         x.pending,
         workLabel(x),
@@ -232,6 +238,18 @@ export default function GoalsView({
     for(const key of ["project_ids","related_threads"] as const){
       if(data.has(key+"-defined")) change[key]=data.getAll(key).map(String)
     }
+    if (action === "progress" && data.has("criterion")) {
+      if (val("evidence") && !val("criterion")) {
+        fail("请选择这份证据对应的完成标准。");
+        return;
+      }
+      if (val("criterion") && !val("evidence")) {
+        fail("请填写这条标准的核对结果，或选择仅记录进展。");
+        return;
+      }
+      if (val("criterion")) change.criterion = Number(val("criterion"));
+      else delete change.criterion;
+    }
     if (action === "create") change.metrics = readMetrics(data);
     if (action === "progress" && g)
       change.metrics = g.metrics.map((m, i) => ({
@@ -279,7 +297,7 @@ export default function GoalsView({
     <div className="gw-bar">
       {x.work?.origin_thread && <button onClick={() => select(x.work!.origin_thread)}>原始会话</button>}
       {x.thread && x.thread !== x.work?.origin_thread && <button onClick={() => select(x.thread)}>来源会话</button>}
-      {x.proofSource && <button onClick={() => select(x.proofSource)}>证据会话</button>}
+      {x.proofSource && x.action === "progress" && <button onClick={() => select(x.proofSource)}>证据会话</button>}
       {x.decisionSource && <button onClick={() => select(x.decisionSource)}>决策会话</button>}
       {x.work?.origin_entry && x.work.origin_entry !== x.entry && <small>原始共享 {x.work.origin_entry}</small>}
       {x.matter && (!x.work || x.work.matter_thread) && (
@@ -474,7 +492,7 @@ export default function GoalsView({
         <div className="gw-body gw-detail">
           <small>
             {visions.find((v) => v.id === g.vision)?.name || "独立目标"} · 第{" "}
-            {g.phase} 阶段 · {g.cycle} · {g.due} · {state(g)} {g.owner}
+            {g.phase} 阶段 · {[g.cycle,g.due,state(g),g.owner].filter(Boolean).join(" · ")}
           </small>
           <h2>{g.name}</h2>
           <GoalLinks rows={[g]} topic={topic}/>
@@ -530,7 +548,7 @@ export default function GoalsView({
                 <button onClick={() => form("edit")}>编辑标准</button>
               )}
             </div>
-            <p>{g.standard}</p>
+            <GoalChecks goal={g} select={select} />
             {g.metrics.map((m, i) => (
               <p key={i}>
                 {g.kind} · {m.name}　基线 {m.baseline} → 当前 {m.current}　目标{" "}
@@ -552,9 +570,9 @@ export default function GoalsView({
               </p>
             ))}
             <p>
-              {proofLabel(g)}　{g.evidence}{" "}
-              {g.expires && " · 有效至 " + g.expires}
+              {proofLabel(g)} · 只统计本人按标准记录且有效的证据。执行结束不会自动通过验收。
             </p>
+            {g.evidence && !g.checks?.some(c=>c.evidence) && <p>原有整体验证记录，需逐项复核 · {g.evidence}</p>}
             {g.source && <p>来源摘录　{g.source}</p>}
             {sources(g)}
           </article>
@@ -617,8 +635,8 @@ export default function GoalsView({
                 <p>
                   {x.standard} · {x.next} {x.blocker}
                 </p>
-                {x.evidence && <small>
-                  第 {x.phase} 阶段 · {historicalProof(x,g)}　{x.evidence}
+                {x.evidence && x.action === "progress" && (!x.checks?.some(c=>c.version) || x.checks.some(c=>c.version===x.version)) && <small>
+                  第 {x.phase} 阶段 · {historicalProof(x,g)} {x.evidence !== x.note && x.evidence}
                   {x.expires && " · 有效至 " + x.expires}
                 </small>}
                 {x.metrics.map((m) => (
@@ -760,8 +778,11 @@ export default function GoalsView({
                     <textarea
                       required
                       name="standard"
+                      placeholder="每行一条，可分别验证"
+                      rows={3}
                       defaultValue={action === "edit" ? g?.standard : ""}
                     />
+                    <small>每行一项，最多 64 项。修改标准、周期、项目或关联事项后需要重新核对，旧证据仍在工作日志里。</small>
                   </label>
                 </>
               )}
@@ -790,12 +811,21 @@ export default function GoalsView({
               )}
               {action === "progress" && (
                 <>
+                  {(g?.checks?.length ?? 0) > 1 && (
+                    <label>本次核对的完成标准
+                      <select name="criterion" defaultValue="">
+                        <option value="">仅记录进展</option>
+                        {g?.checks?.map((c,i)=><option key={i} value={i+1}>{i+1}. {c.criterion}</option>)}
+                      </select>
+                    </label>
+                  )}
                   <label>
                     证据或观察原文
-                    <textarea name="evidence" />
+                    <textarea name="evidence" placeholder="填写即表示你已核对这项标准，留空只记录进展" />
+                    <small>更新指标数值或更换关联事项会使原证据失效，需按最新数值重新核对。</small>
                   </label>
                   <label>
-                    证据有效至（可选）
+                    证据有效至（可选，UTC 日期）
                     <input type="date" name="expires" />
                   </label>
                   {g?.metrics.map((m, i) => (
@@ -910,7 +940,10 @@ export default function GoalsView({
                 </>
               )}
               {action === "finish" && g && (
-                <p>{problem(g, goals) || g.standard + " · " + g.evidence}</p>
+                <>
+                  <p>{problem(g,goals) || "核对以下证据后确认达成，下一阶段不会自动开始。"}</p>
+                  <GoalChecks goal={g}/>
+                </>
               )}
               {error && <p role="alert">{error}</p>}
               <footer className="gw-bar">

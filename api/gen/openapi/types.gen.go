@@ -2289,8 +2289,11 @@ type GoalBatch struct {
 
 // GoalChange defines model for GoalChange.
 type GoalChange struct {
-	Action         string            `json:"action"`
-	Blocker        string            `json:"blocker,omitempty"`
+	Action  string `json:"action"`
+	Blocker string `json:"blocker,omitempty"`
+
+	// Criterion One-based nonblank line number of the standard for this version.
+	Criterion      int               `json:"criterion,omitempty"`
 	Cursor         string            `json:"cursor,omitempty"`
 	Cycle          string            `json:"cycle,omitempty"`
 	Due            string            `json:"due,omitempty"`
@@ -2317,6 +2320,15 @@ type GoalChange struct {
 	Vision         string            `json:"vision,omitempty"`
 }
 
+// GoalCheck defines model for GoalCheck.
+type GoalCheck struct {
+	Criterion string `json:"criterion"`
+	Evidence  string `json:"evidence"`
+	Expires   string `json:"expires"`
+	Thread    string `json:"thread"`
+	Version   int    `json:"version"`
+}
+
 // GoalEntryReview defines model for GoalEntryReview.
 type GoalEntryReview struct {
 	Entry  string      `json:"entry"`
@@ -2339,6 +2351,7 @@ type GoalMetric struct {
 type GoalRevision struct {
 	Action         string       `json:"action"`
 	Blocker        string       `json:"blocker"`
+	Checks         []GoalCheck  `json:"checks,omitempty"`
 	Cycle          string       `json:"cycle"`
 	Decision       string       `json:"decision"`
 	DecisionSource string       `json:"decisionSource"`

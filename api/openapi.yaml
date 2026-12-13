@@ -2966,10 +2966,20 @@ components:
         version: { type: integer }
         action: { type: string, enum: [read, unread, link, reference, clear] }
         matter: { type: string }
+    GoalCheck:
+      type: object
+      required: [criterion, evidence, expires, thread, version]
+      properties:
+        criterion: { type: string }
+        evidence: { type: string }
+        expires: { type: string }
+        thread: { type: string }
+        version: { type: integer }
     GoalChange:
       type: object
       required: [action]
       properties:
+        criterion: { type: integer, minimum: 1, maximum: 64, description: "One-based nonblank line number of the standard for this version.", x-go-type-skip-optional-pointer: true }
         project_ids: { type: array, maxItems: 64, uniqueItems: true, items: { type: string } }
         related_threads: { type: array, maxItems: 64, uniqueItems: true, items: { type: string } }
         cursor: { type: string, x-go-type-skip-optional-pointer: true }
@@ -3015,6 +3025,7 @@ components:
       type: object
       required: [id, version, name, vision, parent, cycle, due, standard, next, blocker, note, reason, evidence, expires, thread, matter, turn, entry, owner, kind, metrics, phase, status, decision, previous, rationale, action, recorded, source, pending, decisionSource, proofSource]
       properties:
+        checks: { type: array, items: { $ref: "#/components/schemas/GoalCheck" }, x-go-type-skip-optional-pointer: true }
         started: { type: string, x-go-type-skip-optional-pointer: true }
         topics: { type: array, items: { type: string }, x-go-type-skip-optional-pointer: true }
         project_ids: { type: array, maxItems: 64, uniqueItems: true, items: { type: string } }

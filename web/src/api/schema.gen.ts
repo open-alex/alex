@@ -2260,7 +2260,16 @@ export interface components {
             action: "read" | "unread" | "link" | "reference" | "clear";
             matter?: string;
         };
+        GoalCheck: {
+            criterion: string;
+            evidence: string;
+            expires: string;
+            thread: string;
+            version: number;
+        };
         GoalChange: {
+            /** @description One-based nonblank line number of the standard for this version. */
+            criterion?: number;
             project_ids?: string[];
             related_threads?: string[];
             cursor?: string;
@@ -2304,6 +2313,7 @@ export interface components {
             execution?: components["schemas"]["ExecutionHint"];
         };
         GoalRevision: {
+            checks?: components["schemas"]["GoalCheck"][];
             started?: string;
             topics?: string[];
             project_ids?: string[];

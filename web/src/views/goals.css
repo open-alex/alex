@@ -250,3 +250,18 @@ dialog.gw-import::backdrop {
 .gw .gw-choices input[type=search]{margin:8px 0;width:100%}
 .gw .gw-group{flex-wrap:wrap}.gw-group .gw-links{flex-basis:100%;padding-inline:10px}
 .gw .gw-detail>.gw-links{margin-bottom:14px}
+
+.gw-checks {
+  margin: 8px 0;
+  list-style: none;
+  padding: 0;
+}
+.gw-checks li {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.gw-checks li p {
+  margin: 6px 0;
+  color: var(--ink-2);
+}
