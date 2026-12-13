@@ -83,7 +83,7 @@ max_run_cost_usd = 7.5
 	}()
 
 	archivePath := filepath.Join(t.TempDir(), "hub-backup.tar.gz")
-	if err := createHubBackupArchive(ctx, hubRoot, st, archivePath); err != nil {
+	if err := createHubBackupArchive(ctx, hubRoot, st, archivePath, false); err != nil {
 		t.Fatalf("createHubBackupArchive: %v", err)
 	}
 

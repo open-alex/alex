@@ -740,15 +740,21 @@ func newInspectCmd(homeOverride *string) *cobra.Command {
 
 func newBackupCmd(homeOverride *string) *cobra.Command {
 	var (
-		hubID string
-		dest  string
+		hubID          string
+		dest           string
+		includeHistory bool
 	)
 	cmd := &cobra.Command{
 		Use:   "backup",
-		Short: "Create a consistent SQLite VACUUM INTO snapshot for an Alex Hub",
+		Short: "Archive one Hub or export a database-only SQLite snapshot",
+		Long:  "Archive one Hub's database, configuration, Brain, Vault and published pages. Archives are sensitive and not encrypted. Node files and external keys are excluded.",
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) (retErr error) {
 			home, err := fsroot.ResolveHome(*homeOverride)
 			if err != nil {
+			if includeHistory && strings.HasSuffix(strings.ToLower(dest), ".db") {
+				return fmt.Errorf("--include-history requires a tar.gz archive: %w", domain.ErrInvalidInput)
+			}
 				return err
 			}
 			hubRoot, err := home.OpenHub(hubID, false)
@@ -771,16 +777,17 @@ func newBackupCmd(homeOverride *string) *cobra.Command {
 					return err
 				}
 			} else {
-				if err := createHubBackupArchive(cmd.Context(), hubRoot, st, dest); err != nil {
+				if err := createHubBackupArchive(cmd.Context(), hubRoot, st, dest, includeHistory); err != nil {
 					return err
 				}
 			}
-			_, err = fmt.Fprintf(os.Stdout, "BACKUP_PATH=%s\n", dest)
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "BACKUP_PATH=%s\n", dest)
 			return err
 		},
 	}
 	cmd.Flags().StringVar(&hubID, "hub-id", fsroot.DefaultHubID, "Hub instance ID")
-	cmd.Flags().StringVar(&dest, "dest", "", "Destination SQLite snapshot path")
+	cmd.Flags().StringVar(&dest, "dest", "", "Archive destination (.db exports only the SQLite database)")
+	cmd.Flags().BoolVar(&includeHistory, "include-history", false, "Include retained attachments, artifacts and raw run transcripts in the archive")
 	return cmd
 }
 

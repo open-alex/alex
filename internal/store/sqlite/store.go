@@ -9,6 +9,8 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -166,9 +168,28 @@ func (s *Store) QuickCheck(ctx context.Context) error {
 }
 
 // BackupTo creates a consistent online snapshot using SQLite VACUUM INTO.
-func (s *Store) BackupTo(ctx context.Context, destPath string) error {
-	if _, err := s.writerSQL.ExecContext(ctx, "VACUUM INTO ?", destPath); err != nil {
-		return fmt.Errorf("sqlite.backup_to(%s): %w", destPath, s.classifyErr(err))
+func (s *Store) BackupTo(ctx context.Context, destPath string) (retErr error) {
+	// VACUUM INTO accepts an empty file. Create it privately before SQLite
+	// starts writing and publish the complete snapshot without overwriting.
+	dir, err := os.OpenRoot(filepath.Dir(destPath))
+	if err != nil {
+		return fmt.Errorf("sqlite.backup_dir: %w", err)
+	}
+	defer func() { retErr = errors.Join(retErr, dir.Close()) }()
+	tmp := ".alex-snapshot-" + domain.NewID() + ".tmp"
+	file, err := dir.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
+	if err != nil {
+		return fmt.Errorf("sqlite.backup_temp: %w", err)
+	}
+	defer func() { retErr = errors.Join(retErr, dir.Remove(tmp)) }()
+	if _, err := s.writerSQL.ExecContext(ctx, "VACUUM INTO ?", filepath.Join(dir.Name(), tmp)); err != nil {
+		return errors.Join(fmt.Errorf("sqlite.backup_to(%s): %w", destPath, s.classifyErr(err)), file.Close())
+	}
+	if err := errors.Join(file.Sync(), file.Close()); err != nil {
+		return fmt.Errorf("sqlite.backup_sync: %w", err)
+	}
+	if err := dir.Link(tmp, filepath.Base(destPath)); err != nil {
+		return fmt.Errorf("sqlite.backup_publish: %w", err)
 	}
 	return nil
 }

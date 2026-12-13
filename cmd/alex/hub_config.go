@@ -119,7 +119,7 @@ func loadHubFileConfig(hubRoot *fsroot.HubRoot) (HubFileConfig, bool, error) {
 //   - blobs/published/ (published HTML pages)
 //
 // Strictly excludes runtime/, logs/, nodes/, and cache/.
-func createHubBackupArchive(ctx context.Context, hubRoot *fsroot.HubRoot, st *sqlite.Store, destPath string) (retErr error) {
+func createHubBackupArchive(ctx context.Context, hubRoot *fsroot.HubRoot, st *sqlite.Store, destPath string, includeHistory bool) (retErr error) {
 	if err := os.MkdirAll(filepath.Dir(destPath), 0o700); err != nil {
 		return fmt.Errorf("backup.mkdir: %w", err)
 	}
@@ -138,11 +138,12 @@ func createHubBackupArchive(ctx context.Context, hubRoot *fsroot.HubRoot, st *sq
 		return err
 	}
 
-	tmpArchive := destPath + ".tmp"
-	f, err := os.OpenFile(tmpArchive, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	// Never truncate a pre-existing .tmp file or follow a link at that name.
+	f, err := os.CreateTemp(filepath.Dir(destPath), ".alex-backup-*.tmp")
 	if err != nil {
 		return fmt.Errorf("backup.open_archive: %w", err)
 	}
+	tmpArchive := f.Name()
 	closed := false
 	defer func() {
 		if !closed {
@@ -164,6 +165,9 @@ func createHubBackupArchive(ctx context.Context, hubRoot *fsroot.HubRoot, st *sq
 
 	rootFS := hubRoot.Root.FS()
 	includePaths := []string{"config.toml", "brain", "vault", "blobs/published"}
+	if includeHistory {
+		includePaths = append(includePaths, "blobs/artifacts", "blobs/transcripts")
+	}
 	for _, rel := range includePaths {
 		if err := addRootPathToTar(tw, rootFS, rel); err != nil {
 			return errors.Join(err, tw.Close(), gz.Close())
@@ -183,8 +187,11 @@ func createHubBackupArchive(ctx context.Context, hubRoot *fsroot.HubRoot, st *sq
 	if err := f.Close(); err != nil {
 		return fmt.Errorf("backup.close: %w", err)
 	}
-	if err := os.Rename(tmpArchive, destPath); err != nil {
-		return fmt.Errorf("backup.rename: %w", err)
+	if err := os.Link(tmpArchive, destPath); err != nil {
+		return fmt.Errorf("backup.publish: %w", err)
+	}
+	if err := os.Remove(tmpArchive); err != nil {
+		return fmt.Errorf("backup.cleanup: %w", err)
 	}
 	return nil
 }
@@ -237,10 +244,6 @@ func addRootPathToTar(tw *tar.Writer, rootFS fs.FS, rel string) error {
 		if !info.Mode().IsRegular() {
 			return nil
 		}
-		data, err := fs.ReadFile(rootFS, p)
-		if err != nil {
-			return err
-		}
 		modTime := info.ModTime().UTC()
 		if modTime.IsZero() {
 			modTime = time.Now().UTC()
@@ -248,13 +251,18 @@ func addRootPathToTar(tw *tar.Writer, rootFS fs.FS, rel string) error {
 		hdr := &tar.Header{
 			Name:    strings.TrimPrefix(filepath.ToSlash(p), "./"),
 			Mode:    int64(info.Mode().Perm()),
-			Size:    int64(len(data)),
+			Size:    info.Size(),
 			ModTime: modTime,
 		}
 		if err := tw.WriteHeader(hdr); err != nil {
 			return err
 		}
-		_, err = tw.Write(data)
-		return err
+		// Cap reads at the recorded size even if a live transcript grows.
+		file, err := rootFS.Open(p)
+		if err != nil {
+			return err
+		}
+		_, copyErr := io.CopyN(tw, file, info.Size())
+		return errors.Join(copyErr, file.Close())
 	})
 }
