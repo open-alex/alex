@@ -235,7 +235,7 @@ export function TimersPanel({ threads, onNotify, onTimersCountChange }: TimersPa
                     {tm.reason || "定时唤醒"}
                   </span>
                   <ValuePill tone="accent">
-                    {new Date(tm.fire_at).toLocaleString([], {
+                    {tm.state==="paused"?"已暂停":new Date(tm.fire_at).toLocaleString([], {
                       month: "2-digit",
                       day: "2-digit",
                       hour: "2-digit",

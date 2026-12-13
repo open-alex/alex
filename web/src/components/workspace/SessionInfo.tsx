@@ -112,34 +112,47 @@ function describeFrequency(cron?:string){
 export function TimerRow({ timer, refresh }: { timer: ScheduledTimerDTO; refresh: () => Promise<void> }) {
   const [error, fail] = useState("");
   const [busy, setBusy] = useState(false);
+  const paused = timer.state === "paused";
+  const remaining = Math.max(10, Math.ceil((Date.parse(timer.fire_at) - Date.parse(timer.updated_at)) / 1000));
+  const delay = remaining < 60 ? remaining+" 秒" : "约 "+Math.ceil(remaining/60)+" 分钟";
+  async function update(action: "pause" | "resume" | "cancel") {
+    if (busy || (action === "cancel" && !confirm("取消这项定时任务？取消后无法恢复。"))) return;
+    setBusy(true);
+    fail("");
+    try {
+      if(action==="cancel"){
+        const result=await api.cancelScheduledTimer(timer.id);
+        if(!result.canceled) fail("跟进状态已变化，请核对最新安排。");
+      } else {
+        if(!timer.space_id) return;
+        await api.changeTimerSchedule(timer.id,{action,updated_at:timer.updated_at,space_id:timer.space_id});
+      }
+      await refresh();
+    } catch (e) {
+      fail(e instanceof Error ? e.message : "跟进更新失败，请刷新后核对。");
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <div className="ws-run">
       <b>{timer.prompt}</b>
       <p>
-        {new Date(timer.fire_at).toLocaleString()} · {describeFrequency(timer.cron_expr)} {timer.timezone} ·{" "}
-        {timer.state==="scheduled"?"等待触发":timer.state==="leased"?"正在触发":timer.state}
-        {timer.max_runs ? " · 第 "+((timer.run_count||0)+1)+" / "+timer.max_runs+" 次，到达上限自动停止":""}
+        {paused ? "已暂停" : new Date(timer.fire_at).toLocaleString()} · {describeFrequency(timer.cron_expr)} {timer.timezone}
+        {!paused && (timer.state === "leased" ? " · 正在触发" : " · 等待触发")}
+        {timer.max_runs ? " · 已触发 "+(timer.run_count||0)+" / "+timer.max_runs+" 次，到达上限自动停止" : ""}
       </p>
-      {["scheduled", "leased"].includes(timer.state) && (
-        <button
-          className="ws-link"
-          disabled={busy}
-          onClick={async () => {
-            if (!confirm("取消这项定时任务？")) return;
-            try {
-              setBusy(true);
-              await api.cancelScheduledTimer(timer.id);
-              await refresh();
-            } catch (e) {
-              fail(e instanceof Error ? e.message : "取消失败");
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
-          取消定时任务
-        </button>
-      )}
+      {paused && <p>{timer.cron_expr ? "恢复后从下一次计划时间继续，暂停期间不补跑。" : "恢复后还需等待 "+delay+"，不会立即触发。"}</p>}
+      <div className="flex flex-wrap gap-4">
+        {timer.space_id && (paused || timer.state === "scheduled") && (
+          <button type="button" className="ws-link" disabled={busy} onClick={()=>void update(paused?"resume":"pause")}>
+            {paused?"恢复跟进":"暂停跟进"}
+          </button>
+        )}
+        {(paused || timer.state === "scheduled" || timer.state === "leased") && (
+          <button type="button" className="ws-link" disabled={busy} onClick={()=>void update("cancel")}>取消定时任务</button>
+        )}
+      </div>
       {error && <span role="alert">{error}</span>}
     </div>
   );

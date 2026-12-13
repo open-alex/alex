@@ -193,6 +193,9 @@ func (s *Server) handleListFrontDeskStreams(w http.ResponseWriter, r *http.Reque
 	timersByThread := make(map[string]int, len(timers))
 	nextWakeup := make(map[string]engine.ThreadTimerView, len(timers))
 	for _, tm := range timers {
+		if tm.Timer.State == domain.TimerStatePaused {
+			continue
+		}
 		if tm.Payload.ThreadID != "" {
 			id := tm.Payload.ThreadID
 			timersByThread[id]++

@@ -733,6 +733,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/capabilities/simulate", s.withAuth(s.handleSimulateSchedule, true))
 	mux.HandleFunc("GET /api/v1/timers", s.withAuth(s.handleListScheduledTimers, false))
 	mux.HandleFunc("POST /api/v1/timers", s.withAuth(s.handleScheduleWakeupTimer, true))
+	mux.HandleFunc("PATCH /api/v1/timers/{id}", s.withAuth(s.handleChangeTimerSchedule, true))
 	mux.HandleFunc("DELETE /api/v1/timers/{id}", s.withAuth(s.handleCancelScheduledTimer, true))
 	mux.HandleFunc("GET /api/v1/matters", s.withAuth(s.handleListMatters, false))
 	mux.HandleFunc("POST /api/v1/matters", s.withAuth(s.handleCreateMatter, true))

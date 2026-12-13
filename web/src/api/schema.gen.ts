@@ -1337,7 +1337,7 @@ export interface paths {
         delete: operations["cancelScheduledTimer"];
         options?: never;
         head?: never;
-        patch?: never;
+        patch: operations["changeTimerSchedule"];
         trace?: never;
     };
     "/api/v1/events/rules": {
@@ -3649,7 +3649,16 @@ export interface components {
             soul_markdown?: string;
             agents_markdown?: string;
         };
+        TimerScheduleChange: {
+            /** @enum {string} */
+            action: "pause" | "resume";
+            /** Format: date-time */
+            updated_at: string;
+            space_id: string;
+        };
         ScheduledTimerDTO: {
+            /** Format: date-time */
+            updated_at: string;
             id: string;
             kind: string;
             state: string;
@@ -6953,7 +6962,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Active scheduled wakeup timers */
+            /** @description Pending wakeups, including paused schedules */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7009,6 +7018,39 @@ export interface operations {
                         canceled: number;
                     };
                 };
+            };
+        };
+    };
+    changeTimerSchedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TimerScheduleChange"];
+            };
+        };
+        responses: {
+            /** @description Schedule after pause or resume */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduledTimerDTO"];
+                };
+            };
+            /** @description Already due, no longer scheduled or updated in another window */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

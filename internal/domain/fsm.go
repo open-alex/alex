@@ -309,6 +309,7 @@ type TimerState string
 // TimerState values define the Reactor persistent timer lifecycle.
 const (
 	TimerStateScheduled  TimerState = "scheduled"
+	TimerStatePaused     TimerState = "paused"
 	TimerStateLeased     TimerState = "leased"
 	TimerStateFired      TimerState = "fired"
 	TimerStateCanceled   TimerState = "canceled"
@@ -316,7 +317,8 @@ const (
 )
 
 var timerTransitions = map[TimerState][]TimerState{
-	TimerStateScheduled:  {TimerStateLeased, TimerStateCanceled},
+	TimerStateScheduled:  {TimerStateLeased, TimerStateCanceled, TimerStatePaused},
+	TimerStatePaused:     {TimerStateScheduled, TimerStateCanceled},
 	TimerStateLeased:     {TimerStateFired, TimerStateScheduled, TimerStateCanceled, TimerStateDeadLetter},
 	TimerStateFired:      {},
 	TimerStateCanceled:   {},

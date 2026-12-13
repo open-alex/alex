@@ -1042,6 +1042,24 @@ func (e ThreadInboxItemDTOStatus) Valid() bool {
 	}
 }
 
+// Defines values for TimerScheduleChangeAction.
+const (
+	Pause  TimerScheduleChangeAction = "pause"
+	Resume TimerScheduleChangeAction = "resume"
+)
+
+// Valid indicates whether the value is a known member of the TimerScheduleChangeAction enum.
+func (e TimerScheduleChangeAction) Valid() bool {
+	switch e {
+	case Pause:
+		return true
+	case Resume:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for TopicEntryInputKind.
 const (
 	TopicEntryInputKindConclusion TopicEntryInputKind = "conclusion"
@@ -3364,6 +3382,7 @@ type ScheduledTimerDTO struct {
 	State       string    `json:"state"`
 	ThreadId    string    `json:"thread_id"`
 	Timezone    *string   `json:"timezone,omitempty"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 // SecretMetadataDTO defines model for SecretMetadataDTO.
@@ -3658,6 +3677,16 @@ type ThreadInboxItemDTO struct {
 
 // ThreadInboxItemDTOStatus defines model for ThreadInboxItemDTO.Status.
 type ThreadInboxItemDTOStatus string
+
+// TimerScheduleChange defines model for TimerScheduleChange.
+type TimerScheduleChange struct {
+	Action    TimerScheduleChangeAction `json:"action"`
+	SpaceId   string                    `json:"space_id"`
+	UpdatedAt time.Time                 `json:"updated_at"`
+}
+
+// TimerScheduleChangeAction defines model for TimerScheduleChange.Action.
+type TimerScheduleChangeAction string
 
 // ToolDirectory defines model for ToolDirectory.
 type ToolDirectory struct {
@@ -4685,6 +4714,9 @@ type SendThreadTurnJSONRequestBody = SendThreadTurnRequest
 // ScheduleWakeupTimerJSONRequestBody defines body for ScheduleWakeupTimer for application/json ContentType.
 type ScheduleWakeupTimerJSONRequestBody = ScheduleWakeupRequest
 
+// ChangeTimerScheduleJSONRequestBody defines body for ChangeTimerSchedule for application/json ContentType.
+type ChangeTimerScheduleJSONRequestBody = TimerScheduleChange
+
 // PutVaultSecretJSONRequestBody defines body for PutVaultSecret for application/json ContentType.
 type PutVaultSecretJSONRequestBody = PutSecretRequest
 
@@ -5306,6 +5338,9 @@ type ServerInterface interface {
 
 	// (DELETE /api/v1/timers/{id})
 	CancelScheduledTimer(w http.ResponseWriter, r *http.Request, id string)
+
+	// (PATCH /api/v1/timers/{id})
+	ChangeTimerSchedule(w http.ResponseWriter, r *http.Request, id string)
 
 	// (POST /api/v1/turns/{id}/attachments/{artifact_id}/retry-transcribe)
 	RetryTurnAttachmentTranscribe(w http.ResponseWriter, r *http.Request, id string, artifactId string)
@@ -9832,6 +9867,32 @@ func (siw *ServerInterfaceWrapper) CancelScheduledTimer(w http.ResponseWriter, r
 	handler.ServeHTTP(w, r)
 }
 
+// ChangeTimerSchedule operation middleware
+func (siw *ServerInterfaceWrapper) ChangeTimerSchedule(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ChangeTimerSchedule(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // RetryTurnAttachmentTranscribe operation middleware
 func (siw *ServerInterfaceWrapper) RetryTurnAttachmentTranscribe(w http.ResponseWriter, r *http.Request) {
 
@@ -10286,6 +10347,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/timers", wrapper.ListScheduledTimers)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/timers", wrapper.ScheduleWakeupTimer)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/timers/{id}", wrapper.CancelScheduledTimer)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/timers/{id}", wrapper.ChangeTimerSchedule)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/events/rules", wrapper.ListEventAdmissionRules)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/events/rules", wrapper.CreateEventAdmissionRule)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/events/rules/{id}", wrapper.DeleteEventAdmissionRule)

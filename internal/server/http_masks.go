@@ -45,6 +45,9 @@ func (a mcpTimerSchedulerAdapter) ListTimers(ctx context.Context, scope domain.A
 	}
 	out := make([]mcp.ScheduledTimerSummary, 0, len(views))
 	for _, v := range views {
+		if v.Timer.State == domain.TimerStatePaused {
+			continue
+		}
 		out = append(out, mcp.ScheduledTimerSummary{
 			TimerID:     v.Timer.ID,
 			ThreadID:    v.Payload.ThreadID,
@@ -212,6 +215,20 @@ func (s *Server) handleScheduleWakeupTimer(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, http.StatusCreated, toScheduledTimerDTO(engine.ThreadTimerView{Timer: tm, Payload: payload}))
 }
 
+func (s *Server) handleChangeTimerSchedule(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	var input openapi.TimerScheduleChange
+	if err := readJSON(w, r, &input); err != nil || !input.Action.Valid() || input.UpdatedAt.IsZero() || input.SpaceId == "" {
+		writeJSONError(w, 400, "请指定跟进、操作和当前版本")
+		return
+	}
+	view, err := s.engine.ChangeTimerSchedule(r.Context(), scope, input.SpaceId, r.PathValue("id"), input.Action == openapi.Pause, input.UpdatedAt)
+	if err != nil {
+		writeJSONError(w, statusForDomainErr(err), "跟进已经变化或当前无法操作，请刷新后确认。")
+		return
+	}
+	writeJSON(w, http.StatusOK, toScheduledTimerDTO(view))
+}
+
 func (s *Server) handleCancelScheduledTimer(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
 	n, err := s.engine.CancelThreadTimers(r.Context(), scope, r.PathValue("id"), "")
 	if err != nil {
@@ -250,10 +267,11 @@ func toChannelMaskDTO(item engine.ChannelMaskWithDocs) openapi.ChannelMaskDTO {
 
 func toScheduledTimerDTO(v engine.ThreadTimerView) openapi.ScheduledTimerDTO {
 	dto := openapi.ScheduledTimerDTO{
-		Id:       v.Timer.ID,
-		Kind:     v.Timer.Kind,
-		State:    string(v.Timer.State),
-		ThreadId: v.Payload.ThreadID, Delivery: v.Payload.Delivery, SpaceId: v.Payload.SpaceID,
+		UpdatedAt: v.Timer.UpdatedAt,
+		Id:        v.Timer.ID,
+		Kind:      v.Timer.Kind,
+		State:     string(v.Timer.State),
+		ThreadId:  v.Payload.ThreadID, Delivery: v.Payload.Delivery, SpaceId: v.Payload.SpaceID,
 		Prompt:    v.Payload.Prompt,
 		FireAt:    v.Timer.FireAt,
 		CreatedAt: v.Timer.CreatedAt,

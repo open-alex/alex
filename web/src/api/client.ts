@@ -483,6 +483,10 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+  changeTimerSchedule: (id: string, body: components["schemas"]["TimerScheduleChange"]) =>
+    request<ScheduledTimerDTO>(`/api/v1/timers/${encodeURIComponent(id)}`, {
+      method: "PATCH", body: JSON.stringify(body),
+    }),
   cancelScheduledTimer: (id: string) =>
     request<{ canceled: number }>(`/api/v1/timers/${encodeURIComponent(id)}`, {
       method: "DELETE",

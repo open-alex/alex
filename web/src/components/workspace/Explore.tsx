@@ -285,7 +285,7 @@ function Timers({ space, threads, select, main, revision, refresh }: Props) {
            {options.filter(t=>t.state==="open"&&!t.origin_mask_id&&t.source_channel!=="goal-import").map(t=>
              <option key={t.id} value={t.id}>{name(t)}</option>)}
          </select></label>}
-        {records?.filter(item=>item.id===created).map(item=><p key={item.id} role="status">已安排 · 下次 {new Date(item.fire_at).toLocaleString()}</p>)}
+        {records?.filter(item=>item.id===created && item.state==="scheduled").map(item=><p key={item.id} role="status">已安排 · 下次 {new Date(item.fire_at).toLocaleString()}</p>)}
         <Schedule key={delivery+target} threadId={delivery==="context"?target:""} delivery={delivery==="context"?"":delivery} space={space}
           saved={notice}
           refresh={async()=>{result.retry();await refresh()}} />

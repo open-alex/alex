@@ -244,3 +244,61 @@ func TestThreadWakeupTimerLifecycleCapAndWaitingExternal(t *testing.T) {
 		t.Fatalf("expected timer wakeup turn created, got %+v err=%v", turns, err)
 	}
 }
+
+func TestPauseFollowupAcrossMissedDates(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, delivery, cron string
+		wantDelay            time.Duration
+	}{
+		{"single reminder", "reminder", "", 50 * time.Second},
+		{"bounded inspection", "independent", "0 9 * * *", time.Hour - 10*time.Second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			st, svc := openThreadTestEngine(t)
+			defer svc.Close()
+			ctx, scope := t.Context(), domain.DefaultAuthScope()
+			space := svc.ResolveDefaultSpaceID(ctx, scope)
+			now := time.Date(2026, 12, 14, 8, 0, 0, 0, time.UTC)
+			svc.SetClock(func() time.Time { return now })
+			plan, err := svc.ScheduleThreadWakeup(ctx, scope, engine.ScheduleWakeupInput{
+				Delivery: tc.delivery, SourceSpaceID: space, Prompt: "复核本周安排", DelaySeconds: 60,
+				CronExpr: tc.cron, Timezone: "UTC", MaxRuns: 2,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			now = now.Add(10 * time.Second)
+			if _, err = svc.ChangeTimerSchedule(ctx, scope, "other", plan.ID, true, plan.UpdatedAt); !errors.Is(err, domain.ErrNotFound) {
+				t.Fatalf("wrong space: %v", err)
+			}
+			paused, err := svc.ChangeTimerSchedule(ctx, scope, space, plan.ID, true, plan.UpdatedAt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			now = now.Add(72 * time.Hour)
+			due, err := st.Outbox().LeaseDueTimers(ctx, now, time.Minute, 20)
+			if err != nil || len(due) > 0 {
+				t.Fatalf("unexpected delivery while paused: %v, %v", due, err)
+			}
+			resumed, err := svc.ChangeTimerSchedule(ctx, scope, space, plan.ID, false, paused.Timer.UpdatedAt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !resumed.Timer.FireAt.Equal(now.Add(tc.wantDelay)) || resumed.Payload.RunCount != 0 {
+				t.Fatal("resume changed occurrence count or replayed missed runs")
+			}
+			if _, err = svc.ChangeTimerSchedule(ctx, scope, space, plan.ID, true, plan.UpdatedAt); !errors.Is(err, domain.ErrConflict) {
+				t.Fatalf("stale window: %v", err)
+			}
+			due, err = st.Outbox().LeaseDueTimers(ctx, resumed.Timer.FireAt, time.Minute, 20)
+			if err != nil || len(due) != 1 || due[0].ID != plan.ID {
+				t.Fatalf("expected a single wakeup: %v %v", due, err)
+			}
+			if _, err = svc.ChangeTimerSchedule(ctx, scope, space, plan.ID, true, resumed.Timer.UpdatedAt); !errors.Is(err, domain.ErrConflict) {
+				t.Fatalf("already firing: %v", err)
+			}
+		})
+	}
+}

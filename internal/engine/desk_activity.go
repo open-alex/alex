@@ -156,7 +156,7 @@ func (s *Service) answerWorkload(ctx context.Context, scope domain.AuthScope, ma
 		return FrontDeskResult{}, err
 	}
 	for _, timer := range timers {
-		if timer.Payload.SpaceID != main.SpaceID {
+		if timer.Timer.State == domain.TimerStatePaused || timer.Payload.SpaceID != main.SpaceID {
 			continue
 		}
 		when := timer.Timer.FireAt.UTC()

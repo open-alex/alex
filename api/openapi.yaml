@@ -1671,7 +1671,7 @@ paths:
           schema: { type: string }
       responses:
         "200":
-          description: Active scheduled wakeup timers
+          description: Pending wakeups, including paused schedules
           content:
             application/json:
               schema:
@@ -1694,6 +1694,28 @@ paths:
               schema:
                 $ref: "#/components/schemas/ScheduledTimerDTO"
   /api/v1/timers/{id}:
+    patch:
+      operationId: changeTimerSchedule
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TimerScheduleChange"
+      responses:
+        "200":
+          description: Schedule after pause or resume
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScheduledTimerDTO"
+        "409":
+          description: Already due, no longer scheduled or updated in another window
     delete:
       operationId: cancelScheduledTimer
       parameters:
@@ -4640,10 +4662,18 @@ components:
         enabled: { type: boolean }
         soul_markdown: { type: string }
         agents_markdown: { type: string }
+    TimerScheduleChange:
+      type: object
+      required: [action, updated_at, space_id]
+      properties:
+        action: { type: string, enum: [pause, resume] }
+        updated_at: { type: string, format: date-time }
+        space_id: { type: string }
     ScheduledTimerDTO:
       type: object
-      required: [id, kind, state, thread_id, prompt, fire_at, created_at]
+      required: [id, kind, state, thread_id, prompt, fire_at, created_at, updated_at]
       properties:
+        updated_at: { type: string, format: date-time }
         id: { type: string }
         kind: { type: string }
         state: { type: string }

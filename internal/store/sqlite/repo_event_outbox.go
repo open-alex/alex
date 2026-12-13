@@ -389,6 +389,9 @@ func (b *repoBundle) ScheduleTimer(ctx context.Context, scope domain.AuthScope, 
 		payload = string(timer.PayloadJSON)
 	}
 	now := time.Now().UTC().UnixNano()
+	if !timer.UpdatedAt.IsZero() {
+		now = timer.UpdatedAt.UTC().UnixNano()
+	}
 	return b.store.classifyErr(b.w.WithContext(ctx).Create(&timerRow{
 		OwnerUserID: scope.UserID,
 		ID:          timer.ID,
@@ -424,7 +427,7 @@ func (b *repoBundle) ListScheduledTimers(ctx context.Context, scope domain.AuthS
 		return nil, err
 	}
 	q := b.r.WithContext(ctx).Model(&timerRow{}).
-		Where("tenant_id = ? AND state IN ?", scope.TenantID, []string{string(domain.TimerStateScheduled), string(domain.TimerStateLeased)})
+		Where("tenant_id = ? AND state IN ?", scope.TenantID, []string{string(domain.TimerStateScheduled), string(domain.TimerStateLeased), string(domain.TimerStatePaused)})
 	if kind != "" {
 		q = q.Where("kind = ?", kind)
 	}
@@ -438,22 +441,67 @@ func (b *repoBundle) ListScheduledTimers(ctx context.Context, scope domain.AuthS
 	}
 	out := make([]domain.Timer, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, domain.Timer{
-			ID:          row.ID,
-			TenantID:    row.TenantID,
-			Kind:        row.Kind,
-			State:       domain.TimerState(row.State),
-			Key:         row.Key,
-			CancelOnKey: row.CancelOnKey,
-			PayloadJSON: []byte(row.PayloadJSON),
-			TraceID:     row.TraceID,
-			FireAt:      time.Unix(0, row.FireAt).UTC(),
-			LeasedUntil: timePtrFromInt64Ptr(row.LeasedUntil),
-			CreatedAt:   time.Unix(0, row.CreatedAt).UTC(),
-			UpdatedAt:   time.Unix(0, row.UpdatedAt).UTC(),
-		})
+		out = append(out, storedTimer(row))
 	}
 	return out, nil
+}
+
+func storedTimer(row timerRow) domain.Timer {
+	return domain.Timer{
+		ID:          row.ID,
+		TenantID:    row.TenantID,
+		Kind:        row.Kind,
+		State:       domain.TimerState(row.State),
+		Key:         row.Key,
+		CancelOnKey: row.CancelOnKey,
+		PayloadJSON: []byte(row.PayloadJSON),
+		TraceID:     row.TraceID,
+		FireAt:      time.Unix(0, row.FireAt).UTC(),
+		LeasedUntil: timePtrFromInt64Ptr(row.LeasedUntil),
+		CreatedAt:   time.Unix(0, row.CreatedAt).UTC(),
+		UpdatedAt:   time.Unix(0, row.UpdatedAt).UTC(),
+	}
+}
+
+func (b *repoBundle) GetTimer(ctx context.Context, scope domain.AuthScope, id string) (domain.Timer, error) {
+	if _, err := requireScope(scope); err != nil {
+		return domain.Timer{}, err
+	}
+	var row timerRow
+	res := b.r.WithContext(ctx).Where("tenant_id=? AND owner_user_id=? AND id=?", scope.TenantID, scope.UserID, id).Limit(1).Find(&row)
+	if res.Error != nil {
+		return domain.Timer{}, b.store.classifyErr(res.Error)
+	}
+	if res.RowsAffected != 1 {
+		return domain.Timer{}, domain.ErrNotFound
+	}
+	return storedTimer(row), nil
+}
+
+// SetTimerPaused competes with leasing and cancellation in one conditional write.
+func (b *repoBundle) SetTimerPaused(ctx context.Context, scope domain.AuthScope, prior domain.Timer, next domain.TimerState, fireAt, updatedAt time.Time) error {
+	if _, err := requireScope(scope); err != nil {
+		return err
+	}
+	pausing := prior.State == domain.TimerStateScheduled && next == domain.TimerStatePaused
+	resuming := prior.State == domain.TimerStatePaused && next == domain.TimerStateScheduled
+	if !pausing && !resuming {
+		return domain.ErrInvalidTransition
+	}
+	if err := domain.TransitionTimer(prior.State, next); err != nil {
+		return err
+	}
+	res := b.w.WithContext(ctx).Model(&timerRow{}).
+		Where("tenant_id=? AND owner_user_id=? AND id=? AND state=? AND updated_at=?", scope.TenantID, scope.UserID, prior.ID, string(prior.State), prior.UpdatedAt.UnixNano()).
+		Updates(map[string]any{"state": string(next), "fire_at": fireAt.UnixNano(), "updated_at": updatedAt.UnixNano()})
+	if res.Error != nil {
+		return b.store.classifyErr(res.Error)
+	}
+	if res.RowsAffected != 1 {
+		return domain.ErrConflict
+	}
+	b.metrics.FSMTransitions.WithLabelValues("timer", string(prior.State), string(next), "ok").Inc()
+	return nil
 }
 
 func (b *repoBundle) CancelTimerByID(ctx context.Context, scope domain.AuthScope, id string, updatedAt time.Time) (bool, error) {
@@ -464,7 +512,7 @@ func (b *repoBundle) CancelTimerByID(ctx context.Context, scope domain.AuthScope
 	if updatedAt.IsZero() {
 		updatedAt = time.Now().UTC()
 	}
-	for _, from := range []domain.TimerState{domain.TimerStateScheduled, domain.TimerStateLeased} {
+	for _, from := range []domain.TimerState{domain.TimerStateScheduled, domain.TimerStateLeased, domain.TimerStatePaused} {
 		if err := domain.TransitionTimer(from, domain.TimerStateCanceled); err != nil {
 			return false, err
 		}
@@ -511,7 +559,7 @@ func (b *repoBundle) CancelMatterTimers(ctx context.Context, scope domain.AuthSc
 
 func (b *repoBundle) cancelMatchingTimers(ctx context.Context, scope domain.AuthScope, updatedAt time.Time, filter string, args ...any) (int64, error) {
 	var total int64
-	for _, from := range []domain.TimerState{domain.TimerStateScheduled, domain.TimerStateLeased} {
+	for _, from := range []domain.TimerState{domain.TimerStateScheduled, domain.TimerStateLeased, domain.TimerStatePaused} {
 		if err := domain.TransitionTimer(from, domain.TimerStateCanceled); err != nil {
 			return total, err
 		}

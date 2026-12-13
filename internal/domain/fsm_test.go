@@ -208,13 +208,15 @@ func TestOutboxAndTimerFSM(t *testing.T) {
 
 	timerAll := []domain.TimerState{
 		domain.TimerStateScheduled,
+		domain.TimerStatePaused,
 		domain.TimerStateLeased,
 		domain.TimerStateFired,
 		domain.TimerStateCanceled,
 		domain.TimerStateDeadLetter,
 	}
 	timerAllowed := map[domain.TimerState][]domain.TimerState{
-		domain.TimerStateScheduled:  {domain.TimerStateLeased, domain.TimerStateCanceled},
+		domain.TimerStateScheduled:  {domain.TimerStateLeased, domain.TimerStateCanceled, domain.TimerStatePaused},
+		domain.TimerStatePaused:     {domain.TimerStateScheduled, domain.TimerStateCanceled},
 		domain.TimerStateLeased:     {domain.TimerStateFired, domain.TimerStateScheduled, domain.TimerStateCanceled, domain.TimerStateDeadLetter},
 		domain.TimerStateFired:      {},
 		domain.TimerStateCanceled:   {},

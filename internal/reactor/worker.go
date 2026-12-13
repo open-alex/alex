@@ -28,9 +28,18 @@ type OutboxHandler func(ctx context.Context, task domain.OutboxTask) error
 // TimerHandler runs when a persistent cancelable timer fires.
 type TimerHandler func(ctx context.Context, timer domain.Timer) error
 
+// WorkQueue is the lease and acknowledgement surface consumed by the worker.
+type WorkQueue interface {
+	LeaseDueOutbox(context.Context, time.Time, time.Duration, int) ([]domain.OutboxTask, error)
+	MarkOutboxFired(context.Context, string, time.Time) error
+	RetryOrDeadLetterOutbox(context.Context, string, time.Time, string, time.Time) (domain.OutboxState, error)
+	LeaseDueTimers(context.Context, time.Time, time.Duration, int) ([]domain.Timer, error)
+	MarkTimerFired(context.Context, string, time.Time) error
+}
+
 // Worker polls transactional outbox tasks and persistent timers.
 type Worker struct {
-	repo         domain.OutboxTimerRepo
+	repo         WorkQueue
 	metrics      *obs.Metrics
 	pollInterval time.Duration
 	leaseTTL     time.Duration
@@ -43,7 +52,7 @@ type Worker struct {
 }
 
 // NewWorker constructs a Reactor Worker.
-func NewWorker(repo domain.OutboxTimerRepo, metrics *obs.Metrics) *Worker {
+func NewWorker(repo WorkQueue, metrics *obs.Metrics) *Worker {
 	if metrics == nil {
 		metrics = obs.NewMetrics()
 	}
