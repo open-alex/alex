@@ -54,12 +54,16 @@ func newDoctorCmd(homeOverride *string) *cobra.Command {
 	var (
 		hubID      string
 		jsonOutput bool
+		preflight  bool
 	)
 	cmd := &cobra.Command{
 		Use:   "doctor",
 		Short: "Run offline health diagnostics on an Alex Hub instance",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if preflight {
+				return runPreflight(cmd.OutOrStdout(), jsonOutput)
+			}
 			report, err := collectDoctorReport(cmd.Context(), *homeOverride, hubID)
 			if err != nil {
 				return err
@@ -68,6 +72,7 @@ func newDoctorCmd(homeOverride *string) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&hubID, "hub-id", fsroot.DefaultHubID, "Hub instance ID")
+	cmd.Flags().BoolVar(&preflight, "preflight", false, "Check the embedded Web UI and local tool availability without initializing a Hub or running tools")
 	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Print health diagnostics as JSON")
 	return cmd
 }

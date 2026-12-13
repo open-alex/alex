@@ -38,7 +38,9 @@ const (
 )
 
 func main() {
-	if err := newRootCmd().Execute(); err != nil {
+	root := newRootCmd()
+	root.SilenceErrors = true // Print CLI errors once with the program name.
+	if err := root.Execute(); err != nil {
 		fmt.Fprintf(os.Stderr, "alex: %v\n", err)
 		os.Exit(1)
 	}
@@ -322,7 +324,7 @@ func newHubCmd(homeOverride *string) *cobra.Command {
 
 			errCh := make(chan error, 1)
 			go func() {
-				obs.Logger(ctx).Info("alex hub listening", "hub_id", hubRoot.HubID, "addr", listenAddr, "home", hubRoot.BasePath)
+				obs.Logger(ctx).Info("alex hub listening", "hub_id", hubRoot.HubID, "addr", ln.Addr().String(), "home", hubRoot.BasePath)
 				if serveErr := httpSrv.Serve(ln); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
 					errCh <- serveErr
 				}
@@ -750,11 +752,11 @@ func newBackupCmd(homeOverride *string) *cobra.Command {
 		Long:  "Archive one Hub's database, configuration, Brain, Vault and published pages. Archives are sensitive and not encrypted. Node files and external keys are excluded.",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) (retErr error) {
-			home, err := fsroot.ResolveHome(*homeOverride)
-			if err != nil {
 			if includeHistory && strings.HasSuffix(strings.ToLower(dest), ".db") {
 				return fmt.Errorf("--include-history requires a tar.gz archive: %w", domain.ErrInvalidInput)
 			}
+			home, err := fsroot.ResolveHome(*homeOverride)
+			if err != nil {
 				return err
 			}
 			hubRoot, err := home.OpenHub(hubID, false)
