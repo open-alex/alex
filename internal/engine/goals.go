@@ -445,6 +445,19 @@ func goalActionReference(prompt string, named []domain.GoalRevision) bool {
 	return false
 }
 
+// Only a read inquiry may look through asynchronous receipts. Dispatch and
+// approval still bind to the exact preceding turn and current goal revision.
+func (s *Service) goalReferenceTurn(ctx context.Context, scope domain.AuthScope, threadID string, readOnly bool) ([]domain.Turn, error) {
+	if !readOnly {
+		return s.store.Threads().ListRecentCompletedTurns(ctx, scope, threadID, 1)
+	}
+	turn, ok, err := s.store.Threads().LastDialogueTurn(ctx, scope, threadID)
+	if err != nil || !ok || turn.Status != domain.TurnStatusSucceeded {
+		return nil, err
+	}
+	return []domain.Turn{turn}, nil
+}
+
 // A single active goal is not evidence of relevance. Resolve references against
 // scoped records, never against text produced by a model or a knowledge search.
 func (s *Service) selectGoals(ctx context.Context, scope domain.AuthScope, t domain.Thread, prompt string) ([]domain.GoalRevision, error) {
@@ -462,7 +475,7 @@ func (s *Service) selectGoals(ctx context.Context, scope domain.AuthScope, t dom
 	if !inquiryOnly(prompt, nil) && !goalActionReference(prompt, nil) {
 		return nil, nil
 	}
-	recent, err := s.store.Threads().ListRecentCompletedTurns(ctx, scope, t.ID, 1)
+	recent, err := s.goalReferenceTurn(ctx, scope, t.ID, inquiryOnly(prompt, nil))
 	if err != nil {
 		return nil, err
 	}

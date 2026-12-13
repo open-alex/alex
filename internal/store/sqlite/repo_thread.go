@@ -326,6 +326,28 @@ func (b *repoBundle) ListTurnsByThread(ctx context.Context, scope domain.AuthSco
 	return out, nil
 }
 
+func (b *repoBundle) LastDialogueTurn(ctx context.Context, scope domain.AuthScope, threadID string) (domain.Turn, bool, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return domain.Turn{}, false, err
+	}
+	var row turnRow
+	// Filter before LIMIT so a burst of async notifications cannot push a
+	// human exchange out of the lookup. Never search assistant text for goals.
+	err = b.r.WithContext(ctx).Model(&turnRow{}).
+		Where("tenant_id = ? AND thread_id = ?", scope.TenantID, threadID).
+		Where("EXISTS (SELECT 1 FROM threads t WHERE t.tenant_id = turns.tenant_id AND t.id = turns.thread_id AND t.owner_user_id = ?)", scope.UserID).
+		Where("NOT (origin = 'system' AND source_channel = 'engine' AND source_actor = 'matter' AND source_message_id GLOB 'milestone:*' AND user_text = '' AND status = ?)", domain.TurnStatusSucceeded).
+		Order("seq DESC").Take(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return domain.Turn{}, false, nil
+	}
+	if err != nil {
+		return domain.Turn{}, false, b.store.classifyErr(err)
+	}
+	return mapTurn(row), true, nil
+}
+
 func (b *repoBundle) ListRecentCompletedTurns(ctx context.Context, scope domain.AuthScope, threadID string, limit int) ([]domain.Turn, error) {
 	scope, err := requireScope(scope)
 	if err != nil {

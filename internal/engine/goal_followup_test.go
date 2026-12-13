@@ -77,6 +77,54 @@ func TestGoalFollowupReadsCurrentRevisionOnly(t *testing.T) {
 	}
 }
 
+func TestGoalQuestionAfterMilestones(t *testing.T) {
+	t.Parallel()
+	st, svc := openThreadTestEngine(t)
+	ctx, scope, space := t.Context(), domain.DefaultAuthScope(), domain.SeedDefaultSpaceID
+	defer svc.Close()
+	create := domain.GoalChange{Action: "create", Name: "目录调整", Next: "原定计划", Due: "2030-01-01", Standard: "逐条核对"}
+	other := create
+	other.Name = "故障分析"
+	if err := svc.ChangeGoals(ctx, scope, space, "init", []domain.GoalChange{create, other}); err != nil {
+		t.Fatal(err)
+	}
+	first, err := svc.SendFrontDeskMessage(ctx, scope, engine.SendFrontDeskInput{SpaceID: space, SourceChannel: "web", Origin: "web", Prompt: "目录调整下一步呢？"})
+	if err != nil || first.Run != nil || !strings.Contains(first.ReplyText, create.Next) {
+		t.Fatal("no goal anchor", err)
+	}
+	rows, err := svc.Goals(ctx, scope, space, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range rows {
+		if g.Name == create.Name {
+			if err := svc.ChangeGoals(ctx, scope, space, "revise", []domain.GoalChange{{Id: g.Id, Version: g.Version, Action: "progress", Note: "复查", Next: "逐项补齐"}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for range 10 {
+		raw, err := json.Marshal(engine.MatterMilestonePayload{TenantID: scope.TenantID, UserID: scope.UserID, SpaceID: space, MatterID: domain.NewID(), MatterThreadID: domain.NewID(), OriginThreadID: first.MainThreadID, SourceChannel: "web", ToState: domain.MatterStateDone, Title: other.Name, Summary: "另一件事结束"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := svc.HandleMatterMilestoneOutbox(ctx, domain.OutboxTask{ID: domain.NewID(), PayloadJSON: raw}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	restored := engine.NewService(st, obs.NewMetrics())
+	defer restored.Close()
+	follow, err := restored.SendFrontDeskMessage(ctx, scope, engine.SendFrontDeskInput{SpaceID: space, SourceChannel: "web", Origin: "web", Prompt: "隔了几周，为什么改了方案？还缺什么证据？"})
+	if err != nil || follow.Run != nil || !strings.Contains(follow.ReplyText, "逐项补齐") || strings.Contains(follow.ReplyText, other.Name) {
+		t.Fatalf("lost goal after milestone %v %q", err, follow.ReplyText)
+	}
+	// A read-only answer can restore the subject, never permission to execute it.
+	next, err := restored.SendFrontDeskMessage(ctx, scope, engine.SendFrontDeskInput{SpaceID: space, SourceChannel: "web", Origin: "web", Prompt: "继续推进"})
+	if err != nil || next.Run != nil || !strings.Contains(next.ReplyText, "未执行") {
+		t.Fatalf("unexpected dispatch: %v %q", err, next.ReplyText)
+	}
+}
+
 func TestGoalRetryKeepsOriginalSource(t *testing.T) {
 	t.Parallel()
 	st, svc := openThreadTestEngine(t)
