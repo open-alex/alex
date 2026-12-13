@@ -108,3 +108,26 @@ func (b *repoBundle) GoalDispatch(ctx context.Context, scope domain.AuthScope, s
 	}
 	return g, nil
 }
+
+// GoalImportRows finds earlier confirmations in immutable revisions, not
+// just the latest title and cycle of a goal.
+func (b *repoBundle) GoalImportRows(ctx context.Context, scope domain.AuthScope, space, turn string) (map[string][]int, error) {
+	if _, err := requireScope(scope); err != nil {
+		return nil, err
+	}
+	var rows []struct {
+		GoalID   string
+		Position int
+	}
+	err := b.r.WithContext(ctx).Raw(`SELECT goal_id,json_extract(snapshot,'$.import_row') AS position
+ FROM goal_revisions WHERE tenant_id=? AND owner_user_id=? AND space_id=?
+ AND json_extract(snapshot,'$.import_turn')=? AND json_extract(snapshot,'$.import_row') IS NOT NULL`, scope.TenantID, scope.UserID, space, turn).Scan(&rows).Error
+	if err != nil {
+		return nil, b.store.classifyErr(err)
+	}
+	items := make(map[string][]int, len(rows))
+	for _, row := range rows {
+		items[row.GoalID] = append(items[row.GoalID], row.Position)
+	}
+	return items, nil
+}

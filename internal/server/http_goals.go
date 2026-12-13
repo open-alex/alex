@@ -75,9 +75,18 @@ func (s *Server) handleGoals(w http.ResponseWriter, r *http.Request, scope domai
 			writeJSONError(w, statusForDomainErr(err), "无法读取目标")
 			return
 		}
+		var applied map[string][]int
+		if turn := q.Get("import_turn"); turn != "" {
+			applied, err = s.store.Goals().GoalImportRows(r.Context(), scope, space, turn)
+			if err != nil {
+				writeJSONError(w, 500, "无法核对已录入的来源")
+				return
+			}
+		}
 		out := make([]openapi.GoalRevision, 0, len(rows))
 		for _, g := range rows {
 			dto := mapGoalRevision(g)
+			dto.ImportedRows = applied[g.Id]
 			if w, ok := work[g.Id]; ok {
 				dto.Work = &openapi.GoalWork{OriginThread: w.OriginThread, OriginEntry: w.OriginEntry, MatterThread: w.MatterThread, MatterState: w.MatterState, GateState: w.GateState, PendingGates: w.PendingGates, GateAt: w.GateAt, RunCreatedAt: w.RunCreatedAt}
 				if len(w.ActiveRunStates) > 0 {
@@ -117,7 +126,7 @@ func (s *Server) handleGoals(w http.ResponseWriter, r *http.Request, scope domai
 	w.WriteHeader(http.StatusNoContent)
 }
 func mapGoalChange(x openapi.GoalChange) domain.GoalChange {
-	y := domain.GoalChange{Criterion: x.Criterion, Cursor: x.Cursor, ProjectIDs: x.ProjectIds, RelatedThreads: x.RelatedThreads,
+	y := domain.GoalChange{ImportRow: x.ImportRow, Criterion: x.Criterion, Cursor: x.Cursor, ProjectIDs: x.ProjectIds, RelatedThreads: x.RelatedThreads,
 		Action:   x.Action,
 		Id:       x.Id,
 		Version:  x.Version,
@@ -189,6 +198,7 @@ func mapGoalRevision(x domain.GoalRevision) openapi.GoalRevision {
 	for _, check := range x.Checklist() {
 		y.Checks = append(y.Checks, openapi.GoalCheck{Criterion: check.Criterion, Evidence: check.Evidence, Expires: check.Expires, Thread: check.Thread, Version: check.Version})
 	}
+	y.ImportThread, y.ImportTurn = x.ImportThread, x.ImportTurn
 	y.Started = x.Started
 	y.Topics = x.Topics
 	if x.ProjectIDs != nil {

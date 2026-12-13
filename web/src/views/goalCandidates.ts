@@ -77,3 +77,110 @@ export function duplicate(c: GoalChange, goals: Goal[]) {
       x.name.toLowerCase() === c.name?.toLowerCase() && x.cycle === c.cycle,
   );
 }
+
+type ImportField = "owner" | "due" | "next" | "standard";
+export type ImportDifference = {
+  field: ImportField | number;
+  label: string;
+  before: string;
+  after: string;
+};
+
+// Only owner-chosen differences can become updates. An Agent cannot choose
+// an existing record, change the comparison direction or post evidence.
+export function compareImport(row: GoalChange, local: Goal) {
+  const differences: ImportDifference[] = [];
+  if (local.status === "done" || local.status === "vision")
+    return { differences, warning: "愿景或已验收阶段不能被导入覆盖。" };
+  if (local.action === "dispatch" || local.follow_step)
+    return { differences, warning: "目标正在接续，请等本次执行结束后再核对。" };
+  if (row.kind !== local.kind)
+    return { differences, warning: "衡量方式不同，已保留本地目标。" };
+  const fields: [ImportField, string][] = [
+    ["owner", "负责人"],
+    ["due", "截止日期"],
+    ["standard", "完成标准"],
+    ["next", "下一步"],
+  ];
+  for (const [field, label] of fields) {
+    const value = row[field];
+    if (value && value !== local[field])
+      differences.push({
+        field,
+        label,
+        before: local[field] || "未填写",
+        after: value,
+      });
+  }
+  let incompatible = false;
+  const source = row.metrics ?? [];
+  for (const m of source) {
+    const same = (x: Goal["metrics"][number]) =>
+      x.name === m.name && x.unit === m.unit;
+    const index = local.metrics.findIndex(same);
+    const old = local.metrics[index];
+    if (
+      !old ||
+      source.filter(same).length !== 1 ||
+      local.metrics.filter(same).length !== 1 ||
+      old.direction !== m.direction ||
+      old.target !== m.target ||
+      old.baseline !== m.baseline
+    ) {
+      incompatible = true;
+      continue;
+    }
+    if (m.current !== old.current)
+      differences.push({
+        field: index,
+        label: m.name,
+        before: old.current + m.unit,
+        after: m.current + m.unit,
+      });
+  }
+  return {
+    differences,
+    warning: incompatible
+      ? "部分指标的名称、单位、基线或目标不一致，已保留这些本地指标。"
+      : "",
+  };
+}
+
+export function adoptFields(
+  row: GoalChange,
+  local: Goal,
+  fields: ImportDifference["field"][],
+): GoalChange | undefined {
+  const chosen = compareImport(row, local).differences.filter((d) =>
+    fields.includes(d.field),
+  );
+  if (!chosen.length) return;
+  const change: GoalChange = {
+    action: "adopt",
+    id: local.id,
+    version: local.version,
+    name: local.name,
+    cycle: local.cycle,
+    kind: local.kind,
+    thread: row.thread,
+    turn: row.turn,
+    note: row.note,
+    reason:
+      "本人核对后采用来源 · " +
+      chosen.map((d) => d.label + " " + d.before + " → " + d.after).join("、"),
+  };
+  for (const { field } of chosen) {
+    if (typeof field === "number") {
+      const metric = local.metrics[field];
+      const incoming = row.metrics?.find(
+        (m) => m.name === metric.name && m.unit === metric.unit,
+      );
+      if (!incoming) return;
+      change.metrics ??= local.metrics.map((m) => ({ ...m }));
+      change.metrics[field].current = incoming.current;
+    } else {
+      change[field] = row[field];
+    }
+  }
+  return change;
+}

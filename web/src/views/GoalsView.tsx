@@ -18,6 +18,7 @@ import "./goals.css";
 const actions: Record<string, string> = {
   vision: "新建愿景",
   create: "新建目标",
+  adopt: "采用导入内容",
   edit: "编辑标准",
   decision: "修改决策",
   progress: "记录进展",
@@ -297,6 +298,7 @@ export default function GoalsView({
     <div className="gw-bar">
       {x.work?.origin_thread && <button onClick={() => select(x.work!.origin_thread)}>原始会话</button>}
       {x.thread && x.thread !== x.work?.origin_thread && <button onClick={() => select(x.thread)}>来源会话</button>}
+      {x.import_thread && x.import_thread!==x.thread && <button onClick={()=>select(x.import_thread!)}>查看导入来源</button>}
       {x.proofSource && x.action === "progress" && <button onClick={() => select(x.proofSource)}>证据会话</button>}
       {x.decisionSource && <button onClick={() => select(x.decisionSource)}>决策会话</button>}
       {x.work?.origin_entry && x.work.origin_entry !== x.entry && <small>原始共享 {x.work.origin_entry}</small>}
@@ -469,7 +471,7 @@ export default function GoalsView({
                             {x.evidence && <small>{x.evidence}</small>}
                           </span>
                           <small>
-                            {x.turn
+                            {x.import_thread || x.turn
                               ? "对话导入"
                               : x.entry
                                 ? "话题共享"
@@ -559,7 +561,7 @@ export default function GoalsView({
                     .filter(
                       (x) =>
                         x.phase === g.phase &&
-                        ["create", "stage", "progress"].includes(x.action) &&
+                        ["create", "stage", "progress", "adopt"].includes(x.action) &&
                         x.metrics[i],
                     )
                     .map((x) => x.metrics[i].current)
@@ -630,6 +632,9 @@ export default function GoalsView({
                     ? [x.previous, x.decision].filter(Boolean).join(" → ")
                     : x.note}
                 </p>
+                {x.action==="adopt" && <small>
+                  {[x.owner,x.due].filter(Boolean).join(" · ")}
+                </small>}
                 {related(x)&&<small>当时关联的项目 · {related(x)}</small>}
                 {x.reason && <p>原因　{x.reason}</p>}
                 <p>

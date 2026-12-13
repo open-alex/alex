@@ -148,9 +148,10 @@ func TestGoalAgentContextAndBatch(t *testing.T) {
 	if err != nil || extraction.Run == nil || !extraction.Run.ReadOnly {
 		t.Fatal("expected read only extraction", err)
 	}
-	c := domain.GoalChange{Action: "create", Name: "检索对照", Due: "2030-04-01", Cycle: "2030 Q1", Next: "复查", Standard: "核验样本", Note: "第 2 行", Turn: extraction.Turn.ID, Thread: source.ID, Blocker: "缺口仍在"}
+	c := domain.GoalChange{Action: "create", Name: "检索对照", Due: "2030-04-01", Cycle: "2030 Q1", Next: "复查", Standard: "核验样本", Note: "第 2 行", Turn: extraction.Turn.ID, ImportRow: 1, Thread: source.ID, Blocker: "缺口仍在"}
 	d := c
 	d.Name = "覆盖目标"
+	d.ImportRow = 2
 	write := func(key string) error { return svc.ChangeGoals(ctx, scope, space, key, []domain.GoalChange{c, d}) }
 	if err := write("pending"); !errors.Is(err, domain.ErrForbidden) {
 		t.Fatal("unverified turn", err)
@@ -253,5 +254,74 @@ func TestGoalParentStageBoundaries(t *testing.T) {
 	change(domain.GoalChange{Action: "stage", Id: id, Version: 3, Next: "验证", Due: "2030-06-01", Standard: "新样本", Reason: "已对齐"}, nil)
 	if g := get("父目标"); g.Phase != 2 || g.Status != "active" || g.Evidence != "" {
 		t.Fatal(g)
+	}
+}
+
+func TestReviewGoalImportConflict(t *testing.T) {
+	t.Parallel()
+	ctx, scope := t.Context(), domain.DefaultAuthScope()
+	st, svc := openThreadTestEngine(t)
+	defer svc.Close()
+	space := svc.ResolveDefaultSpaceID(ctx, scope)
+	source, err := svc.CreateThread(ctx, scope, engine.CreateThreadInput{SpaceID: space, SourceChannel: domain.GoalImportChannel})
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn, err := st.Threads().CreateTurn(ctx, scope, domain.Turn{ThreadID: source.ID, Status: domain.TurnStatusSucceeded, SourceChannel: "web", Origin: "web", UserText: "核对进度", AssistantText: "季度表第 3 行，覆盖率 92%", CreatedAt: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	write := func(key string, c domain.GoalChange, want error) {
+		t.Helper()
+		if err := svc.ChangeGoals(ctx, scope, space, key, []domain.GoalChange{c}); !errors.Is(err, want) {
+			t.Fatalf("%s: got %v want %v", key, err, want)
+		}
+	}
+	current := func() domain.GoalRevision {
+		t.Helper()
+		rows, err := svc.Goals(ctx, scope, space, "", 0)
+		if err != nil || len(rows) != 1 {
+			t.Fatalf("goals=%d err=%v", len(rows), err)
+		}
+		return rows[0]
+	}
+	metric := domain.GoalMetric{Name: "覆盖率", Unit: "%", Baseline: 70, Current: 90, Target: 96, Direction: "up"}
+	create := domain.GoalChange{Action: "create", Name: "安装验收", Owner: "研发组", Kind: "KPI", Cycle: "Q4", Standard: "覆盖关键场景", Next: "抽样复核", Due: "2030-12-31", Metrics: []domain.GoalMetric{metric}}
+	write("initial", create, nil)
+	g := current()
+	write("proof", domain.GoalChange{Id: g.Id, Version: 1, Action: "progress", Note: "首次复核", Evidence: "样本清单", Next: create.Next}, nil)
+	metric.Current = 92
+	c := domain.GoalChange{Action: "adopt", Name: g.Name, Id: g.Id, Version: 2, Kind: g.Kind, Cycle: g.Cycle, Thread: source.ID, Turn: turn.ID, ImportRow: 1, Note: "季度表第 3 行", Metrics: []domain.GoalMetric{metric}}
+	invalid := c
+	invalid.Turn = ""
+	write("missing", invalid, domain.ErrInvalidInput)
+	invalid = c
+	invalid.Evidence = "自行验收"
+	write("untrusted", invalid, domain.ErrInvalidInput)
+	altered := metric
+	altered.Target = 92
+	invalid = c
+	invalid.Metrics = []domain.GoalMetric{altered}
+	write("redefine", invalid, domain.ErrInvalidInput)
+	write("confirm", c, nil)
+	write("confirm", c, nil)
+	stale := c
+	stale.Owner = "其他人"
+	write("stale", stale, domain.ErrConflict)
+	result := current()
+	if result.Version != 3 || result.ImportTurn != turn.ID || result.ImportThread != source.ID || result.Thread != g.Thread || result.Evidence != "" || result.Metrics[0] != metric || result.Owner != create.Owner || result.Standard != create.Standard || result.Status != "active" {
+		t.Fatal("wrong import or unexpected side effect")
+	}
+	history, err := svc.Goals(ctx, scope, space, g.Id, 0)
+	if err != nil || len(history) != 3 || history[1].Metrics[0].Current != 90 || history[1].Evidence != "样本清单" {
+		t.Fatal("prior evidence or metric lost", err)
+	}
+	rename := create
+	rename.Id, rename.Action, rename.Name, rename.Reason, rename.Version = g.Id, "edit", "已改名", "范围澄清", 3
+	write("rename", rename, nil)
+	create.Thread, create.Turn, create.Note, create.ImportRow = source.ID, turn.ID, "季度表第 3 行", 1
+	write("replay", create, domain.ErrConflict)
+	if current().Name != rename.Name {
+		t.Fatal("import replay clobbered the edited goal")
 	}
 }

@@ -200,8 +200,8 @@ export const api = {
   agentAction:(space:string,input:AgentAction)=>request<AgentRecord>(`/api/v1/spaces/${encodeURIComponent(space)}/agents`,{method:"POST",body:JSON.stringify(input)}),
   inbox:(space:string,options:Record<string,string>,signal?:AbortSignal)=>request<InboxPage>(`/api/v1/spaces/${encodeURIComponent(space)}/inbox?${new URLSearchParams(options)}`,{signal}),
   classifyInbox:(space:string,choice:InboxChoice)=>request<void>(`/api/v1/spaces/${encodeURIComponent(space)}/inbox`,{method:"POST",body:JSON.stringify(choice)}),
-  goals: (space: string, goal = "", before?: number) =>
-    request<Goal[]>(`/api/v1/spaces/${encodeURIComponent(space)}/goals?${new URLSearchParams({goal,...(before ? {before:String(before)}:{})})}`),
+  goals: (space: string, goal = "", before?: number, importTurn = "") =>
+    request<Goal[]>(`/api/v1/spaces/${encodeURIComponent(space)}/goals?${new URLSearchParams({goal,...(importTurn ? {import_turn:importTurn}:{}),...(before ? {before:String(before)}:{})})}`),
   changeGoals: (space:string, batch: GoalBatch) =>
     request<void>(`/api/v1/spaces/${encodeURIComponent(space)}/goals`, {method:"POST",body: JSON.stringify(batch)}),
   topicEntries: (id: string, cursor = "", signal?: AbortSignal, plans = false) =>

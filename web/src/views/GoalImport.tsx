@@ -1,12 +1,20 @@
 import { useEffect, useState } from "react";
 import {
   api,
+  ApiError,
   type Goal,
   type GoalChange,
   type InputAttachmentDTO,
   type SendThreadTurnRequest,
 } from "../api/client";
-import { candidates, duplicate, extractPrompt } from "./goalCandidates";
+import {
+  candidates,
+  duplicate,
+  extractPrompt,
+  compareImport,
+  adoptFields,
+  type ImportDifference,
+} from "./goalCandidates";
 import "./goals.css";
 
 type Props = {
@@ -38,7 +46,11 @@ export default function GoalImport({
     [goals, list] = useState<Goal[]>([]);
   const [existing, setExisting] = useState(attachments),
     [checked, check] = useState<number[]>([]);
-  const [resume, restore] = useState<string[]>([]),
+  const [adoptions, chooseFields] = useState<
+    Record<number, ImportDifference["field"][]>
+  >({});
+  const [batch, setBatch] = useState(() => crypto.randomUUID());
+  const [resume, restore] = useState<{ id: string; title: string }[]>([]),
     [fix, correct] = useState("");
   useEffect(() => {
     if (!file) {
@@ -61,7 +73,7 @@ export default function GoalImport({
                 (t) =>
                   t.source_channel === "goal-import" && t.space_id === space,
               )
-              .map((t) => t.id),
+              .map((t) => ({ id: t.id, title: t.title || "未命名导入" })),
           );
       })
       .catch((e) => {
@@ -170,9 +182,11 @@ export default function GoalImport({
           return;
         }
         const items = candidates(turn.assistant_text, job, turn.id);
-        const current = await api.goals(space);
+        const current = await api.goals(space, "", undefined, turn.id);
         if (!live) return;
         list(current);
+        chooseFields({});
+        setBatch(crypto.randomUUID());
         show(items);
         track("");
         check(
@@ -197,10 +211,31 @@ export default function GoalImport({
       window.clearTimeout(timer);
     };
   }, [job, space]);
-  const blocked = (c: GoalChange, i: number) =>
-    !!duplicate(c, goals) ||
-    rows.slice(0, i).some((r) => r.name === c.name && r.cycle === c.cycle);
-  const selected = rows.filter((c, i) => checked.includes(i) && !blocked(c, i));
+  const applied = new Map(
+    goals.flatMap((g) =>
+      (g.imported_rows ?? []).map((n) => [n - 1, g] as const),
+    ),
+  );
+  const repeated = (c: GoalChange, i: number) =>
+    rows
+      .slice(0, i)
+      .some(
+        (r) =>
+          r.name?.toLowerCase() === c.name?.toLowerCase() &&
+          r.cycle === c.cycle,
+      );
+  const selected: GoalChange[] = [];
+  for (const [index, c] of rows.entries()) {
+    if (applied.has(index) || repeated(c, index)) continue;
+    const local = duplicate(c, goals);
+    if (!local) {
+      if (checked.includes(index))
+        selected.push({ ...c, import_row: index + 1 });
+      continue;
+    }
+    const update = adoptFields(c, local, adoptions[index] ?? []);
+    if (update) selected.push({ ...update, import_row: index + 1 });
+  }
   function apply() {
     const match = fix.match(
       /^(?:把|将)?(?:第(\d+)[个项目标条的]*)?(负责人|截止日期|周期|完成标准|下一步)(?:改为|改成|是|为|：)\s*(.+)$/,
@@ -209,6 +244,7 @@ export default function GoalImport({
       return fail("请指明一项，例如“第1项负责人改成研发组”");
     const index = Number(match[1] || 1) - 1;
     if (!rows[index]) return fail("找不到该项");
+    if (applied.has(index)) return fail("该项已经录入，请在目标页直接调整。");
     const field = (
       {
         负责人: "owner",
@@ -229,6 +265,9 @@ export default function GoalImport({
           : x,
       ),
     );
+    // A correction can turn a new row into a conflict or change its identity.
+    chooseFields({ ...adoptions, [index]: [] });
+    check(checked.filter((n) => n !== index));
     correct("");
     fail("");
   }
@@ -237,12 +276,14 @@ export default function GoalImport({
     fail("");
     try {
       await api.changeGoals(space, {
-        key: "import:" + selected[0].turn,
+        key: "import:" + batch,
         changes: selected,
       });
       saved();
     } catch (e) {
-      fail(String(e));
+      if (e instanceof ApiError && e.status === 409) {
+        fail("本地记录已变化，本次没有写入。请重新对比后选择。");
+      } else fail(e instanceof Error ? e.message : "导入失败，请重试。");
     } finally {
       lock(false);
     }
@@ -253,7 +294,10 @@ export default function GoalImport({
       ref={(el) => {
         if (el && !el.open) el.showModal();
       }}
-      onCancel={close}
+      onCancel={(ev) => {
+        if (busy) ev.preventDefault();
+        else close();
+      }}
       onDragOver={(ev) => {
         ev.stopPropagation();
         ev.preventDefault();
@@ -261,7 +305,7 @@ export default function GoalImport({
       onDrop={(ev) => {
         ev.stopPropagation();
         ev.preventDefault();
-        if (!job && !rows.length) image(ev.dataTransfer.files[0]);
+        if (!busy && !job && !rows.length) image(ev.dataTransfer.files[0]);
       }}
     >
       <h2>对话导入</h2>
@@ -314,14 +358,14 @@ export default function GoalImport({
             <details>
               <summary>恢复导入会话</summary>
               {resume.map((t) => (
-                <p key={t}>
+                <p key={t.id}>
                   <button
                     onClick={() => {
                       fail("");
-                      track(t);
+                      track(t.id);
                     }}
                   >
-                    读取 {t}
+                    恢复 · {t.title}
                   </button>
                 </p>
               ))}
@@ -330,62 +374,130 @@ export default function GoalImport({
         </>
       ) : (
         <>
-          <p>核对来源与疑点。同名同周期保留本地，疑点项默认不选。</p>
-          {rows.map((x, i) => (
-            <article key={i}>
-              <div className="gw-bar">
-                <input
-                  aria-label={"选择第" + (i + 1) + "项"}
-                  type="checkbox"
-                  disabled={blocked(x, i)}
-                  checked={!blocked(x, i) && checked.includes(i)}
-                  onChange={(ev) =>
-                    check(
-                      ev.target.checked
-                        ? [...checked, i]
-                        : checked.filter((n) => n !== i),
-                    )
-                  }
-                />
-                <b>
-                  {i + 1}. {x.name} ·{" "}
-                  {blocked(x, i)
-                    ? "重复或冲突，保留本地"
-                    : x.reason
-                      ? "待核对"
-                      : "新增"}
-                </b>
-              </div>
-              <p>
-                {x.kind} {x.owner} · {x.cycle} · {x.due || "缺截止日期"}
-                <br />
-                {x.standard || "缺完成标准"} · {x.next || "缺下一步"}
-              </p>
-              {x.metrics?.map((m, j) => (
-                <p key={j}>
-                  {m.name}　{m.baseline} → {m.current}　目标{" "}
-                  {m.direction === "down" ? "≤" : "≥"} {m.target} {m.unit}
+          <p>
+            同名同周期默认保留本地。仅勾选你核对过的变更，确认后才会写入。疑点项默认不选。
+          </p>
+          {rows.map((x, i) => {
+            const prior = applied.get(i);
+            if (prior)
+              return (
+                <article key={i}>
+                  <b>
+                    {i + 1}. {prior.name} · 已录入，无需重复操作
+                  </b>
+                  <small>本地版本 {prior.version} · 已保留本地后续修改</small>
+                </article>
+              );
+            const local = duplicate(x, goals);
+            const sameBatch = repeated(x, i);
+            const comparison =
+              local && !sameBatch ? compareImport(x, local) : undefined;
+            const fields = adoptions[i] ?? [];
+            return (
+              <article key={i}>
+                <div className="gw-bar">
+                  {!local && !sameBatch && (
+                    <input
+                      aria-label={"选择第" + (i + 1) + "项"}
+                      type="checkbox"
+                      disabled={busy}
+                      checked={checked.includes(i)}
+                      onChange={(ev) =>
+                        check(
+                          ev.target.checked
+                            ? [...checked, i]
+                            : checked.filter((n) => n !== i),
+                        )
+                      }
+                    />
+                  )}
+                  <b>
+                    {i + 1}. {x.name} ·{" "}
+                    {sameBatch
+                      ? "本批重复，已跳过"
+                      : local
+                        ? fields.length
+                          ? "更新 " + fields.length + " 项内容"
+                          : comparison?.differences.length ||
+                              comparison?.warning
+                            ? "保留本地"
+                            : "没有变更"
+                        : x.reason
+                          ? "待核对"
+                          : "新增"}
+                  </b>
+                </div>
+                <p>
+                  {x.kind} {x.owner} · {x.cycle} · {x.due || "缺截止日期"}
+                  <br />
+                  {x.standard || "缺完成标准"} · {x.next || "缺下一步"}
                 </p>
-              ))}
-              <small>出处　{x.note}</small>
-              {x.reason && <p>疑点　{x.reason}</p>}
-              {duplicate(x, goals) && (
-                <small>
-                  本地　{duplicate(x, goals)?.standard} ·{" "}
-                  {duplicate(x, goals)?.next}
-                </small>
-              )}
-            </article>
-          ))}
+                {x.metrics?.map((m, j) => (
+                  <p key={j}>
+                    {m.name}　{m.baseline} → {m.current}　目标{" "}
+                    {m.direction === "down" ? "≤" : "≥"} {m.target} {m.unit}
+                  </p>
+                ))}
+                <small>出处　{x.note}</small>
+                {x.reason && <p>疑点　{x.reason}</p>}
+                {comparison?.warning && (
+                  <p className="warn">{comparison.warning}</p>
+                )}
+                {!!comparison?.differences.length && (
+                  <fieldset
+                    disabled={busy}
+                    className="mt-2 space-y-2 border-t border-line pt-2"
+                  >
+                    <legend>与本地版本 {local?.version} 对比</legend>
+                    {comparison.differences.map((d) => (
+                      <label key={d.field} className="gw-difference">
+                        <input
+                          type="checkbox"
+                          checked={fields.includes(d.field)}
+                          onChange={(ev) =>
+                            chooseFields({
+                              ...adoptions,
+                              [i]: ev.target.checked
+                                ? [...fields, d.field]
+                                : fields.filter((f) => f !== d.field),
+                            })
+                          }
+                        />
+                        <span>
+                          采用来源 · {d.label}
+                          <small className="whitespace-pre-wrap">
+                            本地　{d.before}
+                          </small>
+                          <small className="whitespace-pre-wrap">
+                            来源　{d.after}
+                          </small>
+                        </span>
+                      </label>
+                    ))}
+                    {fields.some(
+                      (f) => typeof f === "number" || f === "standard",
+                    ) && (
+                      <p className="warn">
+                        变更指标值或完成标准后，需要重新核对证据。原记录保留在工作日志。
+                      </p>
+                    )}
+                  </fieldset>
+                )}
+              </article>
+            );
+          })}
           <label>
             集中纠正
             <input
               placeholder="第1项负责人改成研发组"
+              disabled={busy}
               value={fix}
               onChange={(ev) => correct(ev.target.value)}
             />
           </label>
-          <button onClick={apply}>更新预览</button>
+          <button disabled={busy} onClick={apply}>
+            更新预览
+          </button>
         </>
       )}
       {error && (
@@ -394,6 +506,20 @@ export default function GoalImport({
         </p>
       )}
       <footer className="gw-bar">
+        {error && rows[0]?.thread && !job && (
+          <button
+            disabled={busy}
+            onClick={() => {
+              fail("");
+              correct("");
+              check([]);
+              show([]);
+              track(rows[0].thread!);
+            }}
+          >
+            重新对比
+          </button>
+        )}
         <button disabled={busy} onClick={close}>
           取消
         </button>
@@ -405,7 +531,10 @@ export default function GoalImport({
                 busy ||
                 !!fix ||
                 !selected.length ||
-                selected.some((x) => !x.due || !x.standard || !x.next)
+                selected.some(
+                  (x) =>
+                    x.action === "create" && (!x.due || !x.standard || !x.next),
+                )
               }
               onClick={confirm}
             >

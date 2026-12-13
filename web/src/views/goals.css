@@ -265,3 +265,25 @@ dialog.gw-import::backdrop {
   margin: 6px 0;
   color: var(--ink-2);
 }
+
+dialog.gw-import label.gw-difference {
+  display: flex;
+  align-items: start;
+  gap: 10px;
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--inset);
+  cursor: pointer;
+}
+dialog.gw-import label.gw-difference input {
+  width: auto;
+  margin-top: 5px;
+}
+dialog.gw-import label.gw-difference small {
+  display: block;
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+dialog.gw-import fieldset {
+  min-width: 0;
+}

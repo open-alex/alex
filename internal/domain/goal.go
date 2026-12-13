@@ -31,6 +31,7 @@ type GoalEntryReview struct {
 
 // GoalChange describes a proposed, version-checked goal operation.
 type GoalChange struct {
+	ImportRow                 int               `json:"import_row,omitzero"`
 	Criterion                 int               `json:"criterion,omitzero"`
 	ProjectIDs                *[]string         `json:"project_ids,omitzero"`
 	RelatedThreads            *[]string         `json:"related_threads,omitzero"`
@@ -67,6 +68,9 @@ type GoalChange struct {
 
 // GoalRevision describes an immutable stage snapshot.
 type GoalRevision struct {
+	ImportRow       int          `json:"import_row,omitzero"`
+	ImportThread    string       `json:"import_thread,omitempty"`
+	ImportTurn      string       `json:"import_turn,omitempty"`
 	Checks          []GoalCheck  `json:"checks,omitempty"`
 	Started         string       `json:"started,omitempty"`
 	Topics          []string     `json:"-"`
@@ -125,6 +129,7 @@ type GoalWork struct {
 
 // GoalRepo stores append-only snapshots scoped to the current principal.
 type GoalRepo interface {
+	GoalImportRows(context.Context, AuthScope, string, string) (map[string][]int, error)
 	GoalWork(context.Context, AuthScope, string, map[string]string, time.Time) (map[string]GoalWork, error)
 	GoalDispatch(context.Context, AuthScope, string, string) (GoalRevision, error)
 	GoalList(context.Context, AuthScope, string, string, int) ([]GoalRevision, error)
@@ -157,13 +162,17 @@ func TransitionGoal(g GoalRevision, c GoalChange, now time.Time) (GoalRevision, 
 	if err != nil {
 		return GoalRevision{}, err
 	}
-	if c.Thread != "" && (c.Action != "progress" || c.Evidence == "") {
+	if c.Thread != "" && c.Action != "adopt" && (c.Action != "progress" || c.Evidence == "") {
 		g.Thread = c.Thread
 		g.Turn = c.Turn
 		g.Entry = c.Entry
 	}
 	if c.Matter != "" {
 		g.Matter = c.Matter
+	}
+	g.ImportRow = 0
+	if c.Turn != "" {
+		g.ImportThread, g.ImportTurn, g.ImportRow = c.Thread, c.Turn, c.ImportRow
 	}
 	g.ShareRole = ""
 	if c.Action == "share" {
@@ -181,7 +190,7 @@ func TransitionGoal(g GoalRevision, c GoalChange, now time.Time) (GoalRevision, 
 	if c.RelatedThreads != nil {
 		g.RelatedThreads = slices.Clone(*c.RelatedThreads)
 	}
-	if (c.Action == "create" || c.Action == "edit" || c.Action == "stage") && len(g.Checklist()) > 64 {
+	if (c.Action == "create" || c.Action == "edit" || c.Action == "stage" || c.Action == "adopt") && len(g.Checklist()) > 64 {
 		return GoalRevision{}, ErrInvalidInput
 	}
 	g.Version++
@@ -246,6 +255,8 @@ func changeGoal(g GoalRevision, c GoalChange, now time.Time) (GoalRevision, erro
 		return g, ErrInvalidTransition
 	}
 	switch c.Action {
+	case "adopt":
+		return adoptSource(g, c)
 	case "edit", "stage":
 		if c.Reason == "" {
 			return g, ErrInvalidInput

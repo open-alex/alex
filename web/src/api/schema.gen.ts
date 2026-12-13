@@ -2268,6 +2268,8 @@ export interface components {
             version: number;
         };
         GoalChange: {
+            /** @description One-based position in a reviewed extraction, required with turn. */
+            import_row?: number;
             /** @description One-based nonblank line number of the standard for this version. */
             criterion?: number;
             project_ids?: string[];
@@ -2313,6 +2315,9 @@ export interface components {
             execution?: components["schemas"]["ExecutionHint"];
         };
         GoalRevision: {
+            imported_rows?: number[];
+            import_thread?: string;
+            import_turn?: string;
             checks?: components["schemas"]["GoalCheck"][];
             started?: string;
             topics?: string[];
@@ -4702,6 +4707,8 @@ export interface operations {
         parameters: {
             query?: {
                 goal?: string;
+                /** @description Include already applied row numbers for this extraction turn. */
+                import_turn?: string;
                 before?: number;
             };
             header?: never;

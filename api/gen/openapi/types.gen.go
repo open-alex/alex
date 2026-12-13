@@ -2311,14 +2311,17 @@ type GoalChange struct {
 	Blocker string `json:"blocker,omitempty"`
 
 	// Criterion One-based nonblank line number of the standard for this version.
-	Criterion      int               `json:"criterion,omitempty"`
-	Cursor         string            `json:"cursor,omitempty"`
-	Cycle          string            `json:"cycle,omitempty"`
-	Due            string            `json:"due,omitempty"`
-	Entry          string            `json:"entry,omitempty"`
-	Evidence       string            `json:"evidence,omitempty"`
-	Expires        string            `json:"expires,omitempty"`
-	Id             string            `json:"id,omitempty"`
+	Criterion int    `json:"criterion,omitempty"`
+	Cursor    string `json:"cursor,omitempty"`
+	Cycle     string `json:"cycle,omitempty"`
+	Due       string `json:"due,omitempty"`
+	Entry     string `json:"entry,omitempty"`
+	Evidence  string `json:"evidence,omitempty"`
+	Expires   string `json:"expires,omitempty"`
+	Id        string `json:"id,omitempty"`
+
+	// ImportRow One-based position in a reviewed extraction, required with turn.
+	ImportRow      int               `json:"import_row,omitempty"`
 	Kind           string            `json:"kind,omitempty"`
 	Matter         string            `json:"matter,omitempty"`
 	Metrics        []GoalMetric      `json:"metrics,omitempty"`
@@ -2379,6 +2382,9 @@ type GoalRevision struct {
 	Expires        string       `json:"expires"`
 	FollowStep     string       `json:"follow_step,omitempty"`
 	Id             string       `json:"id"`
+	ImportThread   string       `json:"import_thread,omitempty"`
+	ImportTurn     string       `json:"import_turn,omitempty"`
+	ImportedRows   []int        `json:"imported_rows,omitempty"`
 	Kind           string       `json:"kind"`
 	Matter         string       `json:"matter"`
 	Metrics        []GoalMetric `json:"metrics"`
@@ -4417,8 +4423,11 @@ type ListProjectsParams struct {
 
 // ListGoalsParams defines parameters for ListGoals.
 type ListGoalsParams struct {
-	Goal   *string `form:"goal,omitempty" json:"goal,omitempty"`
-	Before *int    `form:"before,omitempty" json:"before,omitempty"`
+	Goal *string `form:"goal,omitempty" json:"goal,omitempty"`
+
+	// ImportTurn Include already applied row numbers for this extraction turn.
+	ImportTurn *string `form:"import_turn,omitempty" json:"import_turn,omitempty"`
+	Before     *int    `form:"before,omitempty" json:"before,omitempty"`
 }
 
 // ListInboxParams defines parameters for ListInbox.
@@ -9045,6 +9054,19 @@ func (siw *ServerInterfaceWrapper) ListGoals(w http.ResponseWriter, r *http.Requ
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "goal"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "goal", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "import_turn" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "import_turn", r.URL.Query(), &params.ImportTurn, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "import_turn"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "import_turn", Err: err})
 		}
 		return
 	}

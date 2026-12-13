@@ -262,7 +262,7 @@ func (b *goalBatch) apply(ctx context.Context, c domain.GoalChange) error {
 		}
 		for _, other := range b.current {
 			if strings.EqualFold(c.Name, other.Name) && other.Cycle == c.Cycle {
-				if c.Turn != "" {
+				if c.Turn != "" && c.Turn == other.Turn && c.Thread == other.Thread {
 					return nil
 				}
 				return domain.ErrConflict
@@ -320,7 +320,13 @@ func (b *goalBatch) add(g domain.GoalRevision, c domain.GoalChange) error {
 	return nil
 }
 func (b *goalBatch) source(ctx context.Context, c domain.GoalChange) error {
-	if c.Turn != "" && (c.Note == "" || c.Action != "create" || c.Matter != "" || c.Id != "") {
+	if c.Turn != "" && (c.ImportRow < 1 || c.ImportRow > 50) || c.Turn == "" && c.ImportRow != 0 {
+		return domain.ErrInvalidInput
+	}
+	if c.Action == "adopt" && (c.Id == "" || c.Turn == "" || c.Thread == "") {
+		return domain.ErrInvalidInput
+	}
+	if c.Turn != "" && (c.Note == "" || c.Matter != "" || c.Action != "adopt" && (c.Action != "create" || c.Id != "")) {
 		return domain.ErrInvalidInput
 	}
 	if c.Turn != "" && c.Turn == b.importTurn && c.Thread == b.importThread {
@@ -331,7 +337,7 @@ func (b *goalBatch) source(ctx context.Context, c domain.GoalChange) error {
 		if err != nil {
 			return err
 		}
-		if t.SpaceID != b.space || t.OwnerUserID != b.scope.UserID || c.Turn != "" && (t.SourceChannel != domain.GoalImportChannel || c.Action != "create") {
+		if t.SpaceID != b.space || t.OwnerUserID != b.scope.UserID || c.Turn != "" && t.SourceChannel != domain.GoalImportChannel {
 			return domain.ErrForbidden
 		}
 		if c.Turn != "" {
