@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { KeyRound, LogIn, Terminal } from "lucide-react";
-import { api } from "../api/client";
+import { api, ApiError } from "../api/client";
 import { Button } from "../components/beautifui/Button";
 
 interface LoginViewProps {
@@ -46,7 +46,20 @@ export default function LoginView({ hubId, onAuthenticated }: LoginViewProps) {
       await api.login(token.trim(), remember);
       onAuthenticated();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Authentication failed");
+      const status = err instanceof ApiError ? err.status : 0;
+      switch (status) {
+        case 401:
+          setError("令牌无效或已过期，请核对所属 Hub 和复制的内容。");
+          break;
+        case 403:
+          setError("这枚令牌没有网页登录权限。请使用所有者访问令牌。");
+          break;
+        case 429:
+          setError("登录尝试过于频繁，请稍后再试。");
+          break;
+        default:
+          setError("暂时无法登录，请检查 Hub 地址和网络连接。");
+      }
     } finally {
       setLoading(false);
     }
@@ -63,7 +76,7 @@ export default function LoginView({ hubId, onAuthenticated }: LoginViewProps) {
             <div>
               <h1 className="text-[15px] font-semibold text-ink">Alex</h1>
               <p className="text-[12px] text-ink-3">
-                Personal Agentic Development Environment · hub:{hubId}
+                个人工作中枢 · Hub {hubId}
               </p>
             </div>
           </div>
@@ -84,7 +97,7 @@ export default function LoginView({ hubId, onAuthenticated }: LoginViewProps) {
               </Button>
               <div className="flex items-center gap-2 text-[11px] text-ink-3">
                 <span className="h-px flex-1 bg-line" />
-                <span>或使用 Access Token</span>
+                <span>或使用访问令牌</span>
                 <span className="h-px flex-1 bg-line" />
               </div>
             </div>
@@ -92,20 +105,29 @@ export default function LoginView({ hubId, onAuthenticated }: LoginViewProps) {
 
           <div className="space-y-1.5">
             <label htmlFor="alex-token-input" className="block text-[12.5px] font-medium text-ink-2">
-              Owner Access Token
+              所有者访问令牌
             </label>
             <div className="relative">
               <KeyRound className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-3" />
               <input
                 id="alex-token-input"
                 type="password"
+                aria-describedby="token-hint"
                 autoFocus
                 value={token}
-                onChange={(e) => setToken(e.target.value)}
+                onChange={(e) => {
+                  setToken(e.target.value);
+                  setError(null);
+                }}
                 placeholder="alex_tok_..."
                 className="ade-input pl-9 font-mono text-[13px]"
               />
             </div>
+            <p id="token-hint" className="text-[12px] leading-relaxed text-ink-2">
+              按快速入门首次启动时，请从 Hub 终端复制
+              <code className="mx-1 font-mono">ALEX_BOOTSTRAP_TOKEN=</code>
+              后面的值。请勿使用节点配对令牌，也不要分享令牌或截图。
+            </p>
             <label className="mt-2.5 flex cursor-pointer items-center gap-2 text-[12px] text-ink-2 select-none">
               <input
                 type="checkbox"
@@ -113,12 +135,12 @@ export default function LoginView({ hubId, onAuthenticated }: LoginViewProps) {
                 onChange={(e) => setRemember(e.target.checked)}
                 className="accent-[var(--accent)]"
               />
-              <span>保持登录状态（30 天持久化 <code className="font-mono">HttpOnly</code> Cookie）</span>
+              <span>在这台设备上保持登录（最长 30 天）</span>
             </label>
             <p className="text-[11.5px] text-ink-3">
               {remember
-                ? "关闭浏览器后自动恢复登录；在 Settings → Tokens 撤销对应令牌将立即注销此设备。"
-                : "仅保留当前浏览器会话（关闭窗口后失效，服务端最长 12 小时）。"}
+                ? "共用设备请取消勾选。登录后可在「系统设置 → 令牌与会话」管理登录设备。"
+                : "仅保留当前浏览器会话，最长 12 小时。离开共用设备前请主动退出。"}
             </p>
           </div>
 
@@ -135,7 +157,7 @@ export default function LoginView({ hubId, onAuthenticated }: LoginViewProps) {
             className="w-full"
             disabled={!token.trim() || loading}
           >
-            {loading ? "Signing in…" : "Sign in to Workspace"}
+            {loading ? "正在登录…" : "登录工作台"}
           </Button>
         </form>
       </div>
