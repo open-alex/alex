@@ -1,0 +1,79 @@
+package driver
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/open-alex/alex/internal/domain"
+)
+
+// The child cannot send a terminal event until the driver drains more than a pipe's capacity.
+func TestDriversDrainVerboseStderr(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name       string
+		makeDriver func(InstanceProfile) HarnessDriver
+		output     string
+	}{
+		{"agy", func(p InstanceProfile) HarnessDriver { return NewAGYDriver(p, nil) }, `echo '{"event":"result","result":{"status":"SUCCESS","response":"finished"}}'`},
+		{"claude", func(p InstanceProfile) HarnessDriver { return NewClaudeDriver(p, nil) }, `echo '{"type":"result","subtype":"success","result":"finished"}'`},
+		{"codex", func(p InstanceProfile) HarnessDriver { return NewCodexDriver(p, nil) }, `echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'`},
+		{"acp", func(p InstanceProfile) HarnessDriver { return NewACPDriver(p, nil) }, `read -r init
+echo '{"jsonrpc":"2.0","id":1,"result":{}}'
+read -r session
+echo '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"sample"}}'
+read -r prompt
+echo '{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}'`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			root, err := os.OpenRoot(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer root.Close() // Test fixture directory only.
+			script := "#!/bin/sh\nset -eu\ndd if=/dev/zero bs=65536 count=64 >&2 2>/dev/null\n" + tc.output + "\n"
+			if err := root.WriteFile("verbose", []byte(script), 0700); err != nil {
+				t.Fatal(err)
+			}
+			d := tc.makeDriver(InstanceProfile{ID: tc.name, Kind: tc.name, Binary: filepath.Join(dir, "verbose")})
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			h, err := d.Start(ctx, RunSpec{RunID: "verbose", Prompt: "test", Workdir: dir})
+			if err != nil {
+				t.Fatal(err)
+			}
+			terminal := 0
+			for ev := range h.Events() {
+				if ev.Terminal {
+					terminal++
+					if ev.TerminalState != domain.RunStateSucceeded {
+						t.Errorf("terminal state %q, context %v", ev.TerminalState, ctx.Err())
+					}
+				}
+			}
+			if terminal != 1 || ctx.Err() != nil {
+				t.Fatalf("expected one terminal before deadline, got %d, context %v", terminal, ctx.Err())
+			}
+		})
+	}
+}
+
+func TestStderrCaptureBoundsMemoryAndAcceptsAllBytes(t *testing.T) {
+	t.Parallel()
+	var capture stderrCapture
+	for _, n := range []int{0, 17, stderrLimit - 18, 2, stderrLimit, 2 * stderrLimit} {
+		p := make([]byte, n)
+		written, err := capture.Write(p)
+		if err != nil || written != n || capture.prefix.Len() > stderrLimit {
+			t.Fatalf("write(%d) returned %d, %v; retained %d", n, written, err, capture.prefix.Len())
+		}
+	}
+	if capture.prefix.Len() != stderrLimit {
+		t.Fatal("lost diagnostic prefix")
+	}
+}

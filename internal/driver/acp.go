@@ -158,11 +158,7 @@ func (d *ACPDriver) Start(ctx context.Context, spec RunSpec) (Handle, error) {
 		cancel()
 		return nil, fmt.Errorf("acp.stdout_pipe: %w", err)
 	}
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		cancel()
-		return nil, fmt.Errorf("acp.stderr_pipe: %w", err)
-	}
+	stderr := captureStderr(cmd)
 	if err := cmd.Start(); err != nil {
 		cancel()
 		return nil, fmt.Errorf("acp.start(%s): %w", d.profile.Binary, err)
@@ -194,20 +190,14 @@ func (d *ACPDriver) Start(ctx context.Context, spec RunSpec) (Handle, error) {
 			OccurredAt: time.Now().UTC(),
 		}
 
-		stderrDone := make(chan string, 1)
-		go func() {
-			stderrDone <- readLimitedString(stderr, 64*1024)
-		}()
-
 		err := runACPSession(runCtx, state, stdout, spec, mode, func(ev Event) {
 			ch <- ev
 		})
 		if closeErr := state.closeStdin(); closeErr != nil {
 			obs.Logger(runCtx).Debug("acp stdin close after session", "err", closeErr)
 		}
-		// Drain stderr pipe completely before cmd.Wait per os/exec.Cmd.StderrPipe contract.
-		errText := <-stderrDone
 		waitErr := cmd.Wait()
+		errText := stderr.text()
 		if err != nil {
 			detail := err.Error()
 			if errText != "" {
@@ -750,14 +740,6 @@ func strField(m map[string]any, key string) string {
 		return ""
 	}
 	return s
-}
-
-func readLimitedString(r io.Reader, limit int64) string {
-	raw, err := io.ReadAll(io.LimitReader(r, limit))
-	if err != nil {
-		return strings.TrimSpace(string(raw))
-	}
-	return strings.TrimSpace(string(raw))
 }
 
 func sendACPJSON(st *acpRunState, msg any) error {

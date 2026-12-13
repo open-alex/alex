@@ -176,12 +176,7 @@ func (d *AGYDriver) Start(ctx context.Context, spec RunSpec) (Handle, error) {
 		cleanupStaged()
 		return nil, fmt.Errorf("agy.stdout_pipe: %w", err)
 	}
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		cancel()
-		cleanupStaged()
-		return nil, fmt.Errorf("agy.stderr_pipe: %w", err)
-	}
+	stderr := captureStderr(cmd)
 	if err := cmd.Start(); err != nil {
 		cancel()
 		cleanupStaged()
@@ -208,11 +203,6 @@ func (d *AGYDriver) Start(ctx context.Context, spec RunSpec) (Handle, error) {
 			OccurredAt: time.Now().UTC(),
 		}
 
-		stderrDone := make(chan string, 1)
-		go func() {
-			stderrDone <- readLimitedString(stderr, 64*1024)
-		}()
-
 		var sawTerminal bool
 		parseAGYStreamWithModel(stdout, model, func(ev Event) {
 			if ev.Terminal {
@@ -221,8 +211,8 @@ func (d *AGYDriver) Start(ctx context.Context, spec RunSpec) (Handle, error) {
 			ch <- ev
 		})
 
-		errText := <-stderrDone
 		waitErr := cmd.Wait()
+		errText := stderr.text()
 		if !sawTerminal {
 			ch <- terminalFromWait(runCtx, waitErr, errText)
 		}

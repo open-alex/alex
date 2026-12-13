@@ -197,12 +197,7 @@ func (d *ClaudeDriver) Start(ctx context.Context, spec RunSpec) (Handle, error) 
 		cleanupStaged()
 		return nil, fmt.Errorf("claude.stdout_pipe: %w", err)
 	}
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		cancel()
-		cleanupStaged()
-		return nil, fmt.Errorf("claude.stderr_pipe: %w", err)
-	}
+	stderr := captureStderr(cmd)
 	if err := cmd.Start(); err != nil {
 		cancel()
 		cleanupStaged()
@@ -229,11 +224,6 @@ func (d *ClaudeDriver) Start(ctx context.Context, spec RunSpec) (Handle, error) 
 			OccurredAt: time.Now().UTC(),
 		}
 
-		stderrDone := make(chan string, 1)
-		go func() {
-			stderrDone <- readLimitedString(stderr, 64*1024)
-		}()
-
 		var sawTerminal bool
 		ParseClaudeStream(stdout, func(ev Event) {
 			if ev.Terminal {
@@ -242,9 +232,8 @@ func (d *ClaudeDriver) Start(ctx context.Context, spec RunSpec) (Handle, error) 
 			ch <- ev
 		})
 
-		// Drain stderr pipe completely before cmd.Wait per os/exec.Cmd.StderrPipe contract.
-		errText := <-stderrDone
 		waitErr := cmd.Wait()
+		errText := stderr.text()
 		if !sawTerminal {
 			ch <- terminalFromWait(runCtx, waitErr, errText)
 		}
