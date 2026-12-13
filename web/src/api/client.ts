@@ -185,7 +185,12 @@ export type ReviewQuery = operations["reviewWorkspace"]["parameters"]["query"];
 export type Goal = components["schemas"]["GoalRevision"];
 export type GoalChange = components["schemas"]["GoalChange"];
 export type GoalBatch = components["schemas"]["GoalBatch"];
+export type InboxMessage=components["schemas"]["InboxMessage"];
+export type InboxChoice=components["schemas"]["InboxChoice"];
+export type InboxPage=components["schemas"]["InboxPage"];
 export const api = {
+  inbox:(space:string,options:Record<string,string>,signal?:AbortSignal)=>request<InboxPage>(`/api/v1/spaces/${encodeURIComponent(space)}/inbox?${new URLSearchParams(options)}`,{signal}),
+  classifyInbox:(space:string,choice:InboxChoice)=>request<void>(`/api/v1/spaces/${encodeURIComponent(space)}/inbox`,{method:"POST",body:JSON.stringify(choice)}),
   goals: (space: string, goal = "", before?: number) =>
     request<Goal[]>(`/api/v1/spaces/${encodeURIComponent(space)}/goals?${new URLSearchParams({goal,...(before ? {before:String(before)}:{})})}`),
   changeGoals: (space:string, batch: GoalBatch) =>

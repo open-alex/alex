@@ -30,6 +30,7 @@ import ThreadView from "./ThreadView";
 type BoardMode = "board" | "list";
 
 interface MattersBoardViewProps {
+  sources?:(id:string)=>void;
   threads?:ThreadDTO[];
   streams?:FrontDeskStreamItemDTO[];
   drafts: Record<string, string>;
@@ -73,7 +74,7 @@ function readInitialMode(): BoardMode {
 }
 
 export default function MattersBoardView({
-  threads=[],streams=[],
+  threads=[],streams=[],sources,
   drafts,
   onDraftChange,
   matters,
@@ -219,10 +220,13 @@ export default function MattersBoardView({
   function sessionLink(m:MatterDTO){
     const t=m.thread_id?byID.get(m.thread_id):undefined;
     if(!t||t.space_id!==m.space_id)return <span className="text-xs text-ink-3">{m.thread_id?"会话资料不可用":"未关联会话"}</span>;
-    return <button type="button" className="flex min-w-0 max-w-full basis-full gap-1 text-xs text-accent sm:basis-auto sm:max-w-[44%] hover:underline" title={t.title} onClick={e=>{e.stopPropagation();onSelectMatter(m.id)}}>
+    return <div className="flex min-w-0 flex-wrap gap-1 text-xs text-accent">
+      <button type="button" className="flex min-w-0 max-w-full gap-1 hover:underline" title={t.title} onClick={e=>{e.stopPropagation();onSelectMatter(m.id)}}>
       <span className="shrink-0">会话 ·</span><span className="truncate">{t.title || "未命名会话"}</span>
       {t.state==="archived"&&<span className="shrink-0 text-ink-3">已归档</span>}
-    </button>
+      </button>
+      {sources&&<button type="button" className="text-ink-3 hover:underline" onClick={e=>{e.stopPropagation();sources(m.id)}}>来源消息</button>}
+    </div>
   }
   if (activeThread) {
     return (

@@ -4,6 +4,33 @@ info:
   version: 0.1.0
   description: Single contract source for Alex Hub REST, Event Ingress, Node Pairing, and Diagnostics APIs.
 paths:
+  /api/v1/spaces/{space}/inbox:
+    parameters:
+      - { name: space, in: path, required: true, schema: { type: string } }
+    get:
+      operationId: listInbox
+      parameters:
+        - { name: before, in: query, schema: { type: string } }
+        - { name: channel, in: query, schema: { type: string } }
+        - { name: matter, in: query, schema: { type: string } }
+        - { name: filter, in: query, schema: { type: string } }
+        - { name: message, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Messages in this workspace. Only a single-message lookup includes the original body.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InboxPage" }
+    post:
+      operationId: classifyInbox
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InboxChoice" }
+      responses:
+        "204":
+          description: Recorded without sending a reply, dispatching work or changing approvals.
   /api/v1/spaces/{space}/goals:
     parameters:
       - { name: space, in: path, required: true, schema: { type: string } }
@@ -2784,6 +2811,47 @@ components:
         entry: { type: string }
         role: { type: string }
         reason: { type: string }
+    InboxMessage:
+      type: object
+      required: [id, channel, sender, received, subject, thread, matter, read, reference, manual, version]
+      properties:
+        id: { type: string }
+        channel: { type: string }
+        sender: { type: string }
+        received: { type: string, format: date-time }
+        subject: { type: string }
+        thread: { type: string }
+        matter: { type: string }
+        read: { type: boolean }
+        reference: { type: boolean }
+        manual: { type: boolean }
+        version: { type: integer }
+        body: { type: string }
+    InboxLink:
+      type: object
+      required: [matter, channel, count]
+      properties:
+        matter: { type: string }
+        channel: { type: string }
+        count: { type: integer }
+    InboxPage:
+      type: object
+      required: [messages, unread, pending, next, channels, links]
+      properties:
+        links: { type: array, items: { $ref: "#/components/schemas/InboxLink" } }
+        messages: { type: array, items: { $ref: "#/components/schemas/InboxMessage" } }
+        unread: { type: integer }
+        pending: { type: integer }
+        next: { type: string }
+        channels: { type: array, items: { type: string } }
+    InboxChoice:
+      type: object
+      required: [id, action, version]
+      properties:
+        id: { type: string }
+        version: { type: integer }
+        action: { type: string, enum: [read, unread, link, reference, clear] }
+        matter: { type: string }
     GoalChange:
       type: object
       required: [action]

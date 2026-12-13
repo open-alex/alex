@@ -32,6 +32,7 @@ import {
   type ChannelInstanceDTO,
   type EventDTO,
   type FrontDeskStreamItemDTO,
+  type InboxPage,
   type GateDTO,
   type InputAttachmentDTO,
   type MatterDTO,
@@ -96,6 +97,9 @@ interface FrontDeskWorkspaceProps {
   /** "frontdesk" or a specific stream thread ID */
   targetId: string;
   mainThreadId: string | null;
+  conversations:import("../api/client").ThreadDTO[];
+  links:InboxPage["links"];
+  sources:(matter:string)=>void;
   streams: FrontDeskStreamItemDTO[];
   activityStreams: FrontDeskStreamItemDTO[];
   nodes: NodeDTO[];
@@ -177,7 +181,7 @@ export default function FrontDeskWorkspace({
   targetId,
   mainThreadId,
   streams,
-  activityStreams,
+  activityStreams,conversations,links,sources,
   nodes,
   gates,
   channels = [],
@@ -1839,7 +1843,7 @@ export default function FrontDeskWorkspace({
             <div className="mx-auto flex w-full max-w-[810px] flex-col gap-5">
               {detail && isFrontDesk && (
                 <div ref={attentionRef}>
-                  <Attention
+                  <Attention key={spaceId} conversations={conversations} links={links} sources={sources}
                     main={detail.thread.id}
                     streams={activityStreams}
                     gates={gates}

@@ -496,6 +496,33 @@ func (e FrontDeskStreamItemDTOGroup) Valid() bool {
 	}
 }
 
+// Defines values for InboxChoiceAction.
+const (
+	Clear     InboxChoiceAction = "clear"
+	Link      InboxChoiceAction = "link"
+	Read      InboxChoiceAction = "read"
+	Reference InboxChoiceAction = "reference"
+	Unread    InboxChoiceAction = "unread"
+)
+
+// Valid indicates whether the value is a known member of the InboxChoiceAction enum.
+func (e InboxChoiceAction) Valid() bool {
+	switch e {
+	case Clear:
+		return true
+	case Link:
+		return true
+	case Read:
+		return true
+	case Reference:
+		return true
+	case Unread:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for IngestEventRequestAdmission.
 const (
 	IngestEventRequestAdmissionActionable IngestEventRequestAdmission = "actionable"
@@ -2383,6 +2410,50 @@ type HubSettingsDTO struct {
 	TrustedProxyCount  int     `json:"trusted_proxy_count"`
 }
 
+// InboxChoice defines model for InboxChoice.
+type InboxChoice struct {
+	Action  InboxChoiceAction `json:"action"`
+	Id      string            `json:"id"`
+	Matter  *string           `json:"matter,omitempty"`
+	Version int               `json:"version"`
+}
+
+// InboxChoiceAction defines model for InboxChoice.Action.
+type InboxChoiceAction string
+
+// InboxLink defines model for InboxLink.
+type InboxLink struct {
+	Channel string `json:"channel"`
+	Count   int    `json:"count"`
+	Matter  string `json:"matter"`
+}
+
+// InboxMessage defines model for InboxMessage.
+type InboxMessage struct {
+	Body      *string   `json:"body,omitempty"`
+	Channel   string    `json:"channel"`
+	Id        string    `json:"id"`
+	Manual    bool      `json:"manual"`
+	Matter    string    `json:"matter"`
+	Read      bool      `json:"read"`
+	Received  time.Time `json:"received"`
+	Reference bool      `json:"reference"`
+	Sender    string    `json:"sender"`
+	Subject   string    `json:"subject"`
+	Thread    string    `json:"thread"`
+	Version   int       `json:"version"`
+}
+
+// InboxPage defines model for InboxPage.
+type InboxPage struct {
+	Channels []string       `json:"channels"`
+	Links    []InboxLink    `json:"links"`
+	Messages []InboxMessage `json:"messages"`
+	Next     string         `json:"next"`
+	Pending  int            `json:"pending"`
+	Unread   int            `json:"unread"`
+}
+
 // IngestEventRequest defines model for IngestEventRequest.
 type IngestEventRequest struct {
 	Admission  *IngestEventRequestAdmission `json:"admission,omitempty"`
@@ -4211,6 +4282,15 @@ type ListGoalsParams struct {
 	Before *int    `form:"before,omitempty" json:"before,omitempty"`
 }
 
+// ListInboxParams defines parameters for ListInbox.
+type ListInboxParams struct {
+	Before  *string `form:"before,omitempty" json:"before,omitempty"`
+	Channel *string `form:"channel,omitempty" json:"channel,omitempty"`
+	Matter  *string `form:"matter,omitempty" json:"matter,omitempty"`
+	Filter  *string `form:"filter,omitempty" json:"filter,omitempty"`
+	Message *string `form:"message,omitempty" json:"message,omitempty"`
+}
+
 // ListThreadsParams defines parameters for ListThreads.
 type ListThreadsParams struct {
 	SpaceId *string                 `form:"space_id,omitempty" json:"space_id,omitempty"`
@@ -4460,6 +4540,9 @@ type UpdateSpaceSubscriptionJSONRequestBody = UpdateSpaceSubscriptionRequest
 
 // ChangeGoalsJSONRequestBody defines body for ChangeGoals for application/json ContentType.
 type ChangeGoalsJSONRequestBody = GoalBatch
+
+// ClassifyInboxJSONRequestBody defines body for ClassifyInbox for application/json ContentType.
+type ClassifyInboxJSONRequestBody = InboxChoice
 
 // CreateThreadJSONRequestBody defines body for CreateThread for application/json ContentType.
 type CreateThreadJSONRequestBody = CreateThreadRequest
@@ -5031,6 +5114,12 @@ type ServerInterface interface {
 
 	// (POST /api/v1/spaces/{space}/goals)
 	ChangeGoals(w http.ResponseWriter, r *http.Request, space string)
+
+	// (GET /api/v1/spaces/{space}/inbox)
+	ListInbox(w http.ResponseWriter, r *http.Request, space string, params ListInboxParams)
+
+	// (POST /api/v1/spaces/{space}/inbox)
+	ClassifyInbox(w http.ResponseWriter, r *http.Request, space string)
 
 	// (POST /api/v1/steps/{id}/skip)
 	SkipStep(w http.ResponseWriter, r *http.Request, id string)
@@ -8791,6 +8880,126 @@ func (siw *ServerInterfaceWrapper) ChangeGoals(w http.ResponseWriter, r *http.Re
 	handler.ServeHTTP(w, r)
 }
 
+// ListInbox operation middleware
+func (siw *ServerInterfaceWrapper) ListInbox(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "space" -------------
+	var space string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "space", r.PathValue("space"), &space, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "space", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListInboxParams
+
+	// ------------- Optional query parameter "before" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "before", r.URL.Query(), &params.Before, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "before"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "before", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "channel" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "channel", r.URL.Query(), &params.Channel, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "channel"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "channel", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "matter" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "matter", r.URL.Query(), &params.Matter, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "matter"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "matter", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "filter" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "filter", r.URL.Query(), &params.Filter, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "filter"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "filter", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "message" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "message", r.URL.Query(), &params.Message, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "message"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "message", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListInbox(w, r, space, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ClassifyInbox operation middleware
+func (siw *ServerInterfaceWrapper) ClassifyInbox(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "space" -------------
+	var space string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "space", r.PathValue("space"), &space, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "space", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ClassifyInbox(w, r, space)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // SkipStep operation middleware
 func (siw *ServerInterfaceWrapper) SkipStep(w http.ResponseWriter, r *http.Request) {
 
@@ -9685,6 +9894,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 		ErrorHandlerFunc:   options.ErrorHandlerFunc,
 	}
 
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{space}/inbox", wrapper.ListInbox)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{space}/inbox", wrapper.ClassifyInbox)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{space}/goals", wrapper.ListGoals)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{space}/goals", wrapper.ChangeGoals)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/healthz", wrapper.GetHealthz)

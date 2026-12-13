@@ -252,6 +252,8 @@ type ThreadRepo interface {
 
 // ChannelRoutingRepo persists external channel-to-thread bindings and message-reference lookup indices.
 type ChannelRoutingRepo interface {
+	ListInbox(context.Context, AuthScope, string, InboxFilter) (InboxPage, error)
+	SaveInboxChoice(context.Context, AuthScope, string, InboxMessage, int) error
 	UpsertChannelBinding(ctx context.Context, scope AuthScope, binding ChannelBinding) error
 	GetChannelBinding(ctx context.Context, scope AuthScope, channel, sessionKey string) (ChannelBinding, bool, error)
 	ListChannelBindingsByThread(ctx context.Context, scope AuthScope, threadID string) ([]ChannelBinding, error)
@@ -288,4 +290,30 @@ type ExecutionHint struct {
 	ThreadID, RunID, State, StepID, MatterState, Activity string
 	Successor                                             bool
 	ActivityAt, FinishedAt                                *time.Time
+}
+
+// InboxFilter limits a workspace's channel messages without changing routing.
+type InboxFilter struct{ Before, Channel, Matter, Filter, Message string }
+
+// InboxMessage is a user-visible projection of a message or system receipt.
+type InboxMessage struct {
+	ID, Channel, Sender, Subject, Thread, Matter, Body string
+	Read, Reference, Manual                            bool
+	Version                                            int
+	Received                                           time.Time
+}
+
+// InboxPage keeps counts separate from user actions on the related matter.
+type InboxPage struct {
+	Links           []InboxLink
+	Messages        []InboxMessage
+	Unread, Pending int
+	Next            string
+	Channels        []string
+}
+
+// InboxLink counts distinct messages filed against one task.
+type InboxLink struct {
+	Matter, Channel string
+	Count           int
 }

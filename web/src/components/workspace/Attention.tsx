@@ -1,3 +1,5 @@
+import type { ThreadDTO, InboxPage } from "../../api/client";
+import { inboxChannel } from "../ade/SourceBadge";
 import landscape from "../../assets/workspace-landscape.svg";
 import { useState } from "react";
 import { Activity, ArrowUpRight, Bell, ChevronDown, Clock3, FileCheck2, ShieldQuestion } from "lucide-react";
@@ -11,12 +13,18 @@ import { MarkdownText } from "../ade/MarkdownText";
 type Group = keyof ReturnType<typeof deskWork>["buckets"];
 export function Attention({
   streams,
+  conversations = [],
+  links = [],
+  sources,
   matters,
   gates,
   main,
   open,
 }: {
   streams: Stream[];
+  conversations?: ThreadDTO[];
+  links?: InboxPage["links"];
+  sources?: (matter: string) => void;
   matters: MatterDTO[];
   gates: GateDTO[];
   main: string;
@@ -26,31 +34,74 @@ export function Attention({
   const hour = today.getHours();
   const [tab, choose] = useState<Group | null>("等我处理");
   const [more, show] = useState(false);
-  const {buckets,archived,archivedDecisions,needs} = deskWork(streams,matters,gates,main);
-  const items = tab ? buckets[tab] : [];
+  const { buckets, archived, archivedDecisions, needs } = deskWork(streams, matters, gates, main);
+  const [groupBy, group] = useState("状态");
+  const [channel, pick] = useState("");
+  const threads = new Map(conversations.map((t) => [t.id, t]));
+  const byThread = new Map(matters.map((m) => [m.thread_id, m]));
+  const byMatter = new Map<string, InboxPage["links"]>();
+  for (const link of links) {
+    const rows = byMatter.get(link.matter) || [];
+    rows.push(link);
+    byMatter.set(link.matter, rows);
+  }
+  const incoming = (d: Destination) => byMatter.get(byThread.get(d.thread)?.id || "") || [];
+  const channels = (d: Destination) =>
+    new Set(
+      [
+        byThread.get(d.thread)?.source_channel,
+        threads.get(d.thread)?.source_channel,
+        ...incoming(d).map((x) => x.channel),
+      ].filter((v): v is string => !!v && v !== "frontdesk" && v !== "engine"),
+    );
+  const all = tab ? buckets[tab] : [];
+  const options = new Set(all.flatMap((d) => [...channels(d)]));
+  const items = all.filter((d) => !channel || channels(d).has(channel));
+  const groups = new Map<string, Destination[]>();
+  for (const d of items.slice(0, more ? undefined : 4)) {
+    const title =
+      groupBy === "话题"
+        ? threads.get(d.thread)?.topic || "独立对话"
+        : groupBy === "状态" && tab === "未结束"
+          ? d.label
+          : "";
+    const rows = groups.get(title) || [];
+    rows.push(d);
+    groups.set(title, rows);
+  }
   const inboxEmpty = archived.length ? "当前活跃会话没有待处理项。" : "当前没有需要你处理的会话。";
   const row = (d: Destination, index: number) => (
-    <button key={d.thread + ":" + index} className="attention-row" onClick={() => open(d.thread)}>
-      <span className="attention-symbol">
-        {d.label.includes("执行中") ? (
-          <Activity />
-        ) : d.label === "待验收" ? (
-          <FileCheck2 />
-        ) : d.label === "等待外部" ? (
-          <Clock3 />
-        ) : (
-          <ShieldQuestion />
-        )}
-      </span>
-      <span>
-        <strong>{d.heading}</strong>
-        {d.description && d.description !== d.label && <small>{d.description}</small>}
-      </span>
-      <span>
-        {d.label}
-        <ArrowUpRight />
-      </span>
-    </button>
+    <div key={d.thread + ":" + index}>
+      <button className="attention-row" onClick={() => open(d.thread)}>
+        <span className="attention-symbol">
+          {d.label.includes("执行中") ? (
+            <Activity />
+          ) : d.label === "待验收" ? (
+            <FileCheck2 />
+          ) : d.label === "等待外部" ? (
+            <Clock3 />
+          ) : (
+            <ShieldQuestion />
+          )}
+        </span>
+        <span>
+          <strong>{d.heading}</strong>
+          {d.description && d.description !== d.label && <small>{d.description}</small>}
+        </span>
+        <span>
+          {d.label}
+          <ArrowUpRight />
+        </span>
+      </button>
+      {sources && incoming(d).length > 0 && (
+        <button className="ws-link mb-2" onClick={() => sources(byThread.get(d.thread)!.id)}>
+          {incoming(d)
+            .map((x) => inboxChannel(x.channel) + " " + x.count)
+            .join(" · ")}{" "}
+          · 来源消息
+        </button>
+      )}
+    </div>
   );
   return (
     <section className="attention" aria-label="当前空间动态">
@@ -68,6 +119,7 @@ export function Attention({
             aria-expanded={tab === k}
             onClick={() => {
               choose(k === tab ? null : k);
+              pick("");
               show(false);
             }}
           >
@@ -79,10 +131,48 @@ export function Attention({
       </div>
       {tab && (
         <div className="attention-list">
+          {all.length > 0 && (
+            <div className="inbox-actions">
+              {["状态", "话题"].map((n) => (
+                <button key={n} className="library-sub" aria-pressed={groupBy === n} onClick={() => group(n)}>
+                  按{n}
+                </button>
+              ))}
+              <select
+                aria-label="筛选工作来源"
+                value={channel}
+                className="ml-auto text-sm bg-surface"
+                onChange={(e) => {
+                  pick(e.target.value);
+                  show(false);
+                }}
+              >
+                <option value="">全部来源</option>
+                {[...options].map((c) => (
+                  <option key={c} value={c}>
+                    {inboxChannel(c)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           {items.length ? (
-            items.slice(0, more ? undefined : 4).map(row)
+            [...groups].map(([label, rows]) => (
+              <div key={label}>
+                {label && <h4 className="pt-2 text-xs text-ink-3">{label}</h4>}
+                {rows.map(row)}
+              </div>
+            ))
+          ) : channel ? (
+            <p>该来源暂时没有匹配记录</p>
           ) : (
-            <p>{tab === "等我处理" ? inboxEmpty : tab === "未结束" ? "当前没有未结束的个人事项。" : "当前没有" + tab + "的会话。"}</p>
+            <p>
+              {tab === "等我处理"
+                ? inboxEmpty
+                : tab === "未结束"
+                  ? "当前没有未结束的个人事项。"
+                  : "当前没有" + tab + "的会话。"}
+            </p>
           )}
           {items.length > 4 && (
             <button className="ws-link" onClick={() => show(!more)}>
@@ -172,9 +262,14 @@ export function Milestone({
   if (historical)
     return (
       <article className="decision-record">
-        <div><Bell />历史通知<time>{formatClock(turn.created_at)}</time></div>
+        <div>
+          <Bell />
+          历史通知<time>{formatClock(turn.created_at)}</time>
+        </div>
         <MarkdownText text={turn.assistant_text.split("\n", 1)[0]} />
-        <Disclosure label="当时的通知"><MarkdownText text={turn.assistant_text} /></Disclosure>
+        <Disclosure label="当时的通知">
+          <MarkdownText text={turn.assistant_text} />
+        </Disclosure>
       </article>
     );
   if (!title)
@@ -197,9 +292,9 @@ export function Milestone({
       </div>
       <h3>{title}</h3>
       {message && <p>{message}</p>}
-      {(current === "运行中" || current==="无新进展") && matter?.latest_run_update && (
+      {(current === "运行中" || current === "无新进展") && matter?.latest_run_update && (
         <p>
-          {resolved?.resolved_at && Date.parse(matter.latest_run_update)<Date.parse(resolved.resolved_at)
+          {resolved?.resolved_at && Date.parse(matter.latest_run_update) < Date.parse(resolved.resolved_at)
             ? "决定后尚未收到新进展 · 上次更新 "
             : "最近执行更新 · "}
           {formatClock(matter.latest_run_update)}

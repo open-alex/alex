@@ -4,6 +4,24 @@
  */
 
 export interface paths {
+    "/api/v1/spaces/{space}/inbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                space: string;
+            };
+            cookie?: never;
+        };
+        get: operations["listInbox"];
+        put?: never;
+        post: operations["classifyInbox"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{space}/goals": {
         parameters: {
             query?: never;
@@ -2121,6 +2139,41 @@ export interface components {
             entry: string;
             role: string;
             reason: string;
+        };
+        InboxMessage: {
+            id: string;
+            channel: string;
+            sender: string;
+            /** Format: date-time */
+            received: string;
+            subject: string;
+            thread: string;
+            matter: string;
+            read: boolean;
+            reference: boolean;
+            manual: boolean;
+            version: number;
+            body?: string;
+        };
+        InboxLink: {
+            matter: string;
+            channel: string;
+            count: number;
+        };
+        InboxPage: {
+            links: components["schemas"]["InboxLink"][];
+            messages: components["schemas"]["InboxMessage"][];
+            unread: number;
+            pending: number;
+            next: string;
+            channels: string[];
+        };
+        InboxChoice: {
+            id: string;
+            version: number;
+            /** @enum {string} */
+            action: "read" | "unread" | "link" | "reference" | "clear";
+            matter?: string;
         };
         GoalChange: {
             project_ids?: string[];
@@ -4354,6 +4407,58 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    listInbox: {
+        parameters: {
+            query?: {
+                before?: string;
+                channel?: string;
+                matter?: string;
+                filter?: string;
+                message?: string;
+            };
+            header?: never;
+            path: {
+                space: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Messages in this workspace. Only a single-message lookup includes the original body. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxPage"];
+                };
+            };
+        };
+    };
+    classifyInbox: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                space: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InboxChoice"];
+            };
+        };
+        responses: {
+            /** @description Recorded without sending a reply, dispatching work or changing approvals. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     listGoals: {
         parameters: {
             query?: {

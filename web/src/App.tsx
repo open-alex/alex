@@ -1,3 +1,4 @@
+import {Inbox,InboxButton} from "./components/workspace/Inbox";
 import {TopicRail, TimeLabel} from "./components/workspace/TopicRail";
 import { deskWork } from "./lib/decisionNotices";
 import {running} from "./lib/workStatus";
@@ -5,6 +6,7 @@ import { type ExplorePage } from "./components/workspace/Explore";
 import { SessionProvider } from "./components/workspace/session";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  Inbox as Tray,
   AlertTriangle,
   BarChart3,
   BookOpen,
@@ -39,6 +41,7 @@ import {
   type ChannelPluginDTO,
   type FrontDeskStreamItemDTO,
   type GateDTO,
+  type InboxPage,
   type MatterDTO,
   type NodeDTO,
   type SpaceDTO,
@@ -172,6 +175,20 @@ export function App() {
   const [nodes, setNodes] = useState<NodeDTO[]>([]);
   const [channelInstances, setChannelInstances] = useState<ChannelInstanceDTO[]>([]);
   const [sseOnline, setSseOnline] = useState(false);
+  const [inboxScope,setInboxScope]=useState<string>()
+  const [inboxRevision,reloadInbox]=useState(0)
+  const [counts,setCounts]=useState<InboxPage & {space:string}>()
+  const showInbox=(id="")=>{setMobileRailOpen(false);setInboxScope(id);reloadInbox(v=>v+1)}
+  useEffect(()=>{
+    if(!activeSpaceId || authState!=="authenticated")return;
+    const controller=new AbortController();
+    const timer=window.setTimeout(()=>{
+      api.inbox(activeSpaceId,{filter:"counts"},controller.signal).then(data=>{
+        if(!controller.signal.aborted)setCounts({...data,space:activeSpaceId})
+      }).catch(()=>{if(!controller.signal.aborted)setCounts(undefined)})
+    },300)
+    return ()=>{window.clearTimeout(timer);controller.abort()}
+  },[inboxRevision,authState,activeSpaceId])
   const [refreshToken, setRefreshToken] = useState(0);
   const accountMenuRef = useRef<HTMLDivElement | null>(null);
 
@@ -411,6 +428,7 @@ export function App() {
     const unsub = subscribeSSE(
       (env) => {
         const ev = env.event;
+        if(["inbox.changed","thread.updated","turn.created","matter.milestone","run.terminal"].includes(ev))reloadInbox(v=>v+1);
         if (ev === "goal.changed" && env.data?.notice === true) {
           notify("info", "目标步骤有新结果或阻塞，请查看总台回执");
         }
@@ -531,6 +549,7 @@ export function App() {
     (spaceId: string) => {
       activeSpaceIdRef.current = spaceId;
       setActiveSpaceId(spaceId);
+      setInboxScope(undefined);setCounts(undefined);
       setFocusTopic("");
       setInitialGoal("");
       setInitialMCP(false);
@@ -602,6 +621,7 @@ export function App() {
   const handleSignOut = async () => {
     await api.logout().catch(() => clearCsrfToken());
     setPinnedTopics({});
+    setInboxScope(undefined);setCounts(undefined);
     setFocusTopic("");
     setSpaces([]);
     setMainActivity(undefined);
@@ -1132,6 +1152,7 @@ function stripTooltipMarkdown(text?: string): string {
         </button>
       </div>
 
+      <InboxButton show={()=>showInbox()} counts={counts?.space===activeSpaceId?counts:undefined}/>
       <nav aria-label="主导航" className="shrink-0 space-y-0.5 px-2 pt-1 pb-1.5">
         {primaryNav.map(([id,name,Icon])=>
           <button key={id} onClick={()=>destination(id)} aria-current={selected(id)?"page":undefined} className={navItemClass(selected(id))}>
@@ -1271,6 +1292,7 @@ function stripTooltipMarkdown(text?: string): string {
           <button title="搜索" onClick={() => setCmdKOpen(true)}>
             <Search />
           </button>
+          <button aria-label="收件箱" title="收件箱" onClick={()=>showInbox()}><Tray/></button>
           {([["workspace","总台",Home],...primaryNav,["settings","设置",Settings]] as const).map(([s, name, Icon]) => (
             <button
               key={s}
@@ -1357,6 +1379,9 @@ function stripTooltipMarkdown(text?: string): string {
             )}
             {section === "workspace" && (
               <FrontDeskWorkspace
+                conversations={threads}
+                links={counts?.space===activeSpaceId?counts.links:[]}
+                sources={showInbox}
                 matters={matters}
                 spaceId={activeSpaceId}
                 spaces={spaces}
@@ -1402,7 +1427,7 @@ function stripTooltipMarkdown(text?: string): string {
               />
             )}
             {section === "board" && (
-              <MattersBoardView key={activeSpaceId} threads={threads} streams={streams}
+              <MattersBoardView sources={showInbox} key={activeSpaceId} threads={threads} streams={streams}
                 drafts={drafts}
                 onDraftChange={handleDraftChange}
                 matters={matters}
@@ -1472,6 +1497,7 @@ function stripTooltipMarkdown(text?: string): string {
         </div>
       </main>
 
+      {inboxScope!==undefined&&activeSpaceId&&<Inbox key={"inbox:"+activeSpaceId} space={activeSpaceId} matters={matters} scope={inboxScope} open={selectStream} close={()=>setInboxScope(undefined)} revision={inboxRevision} changed={()=>reloadInbox(v=>v+1)}/>}
       <CmdKSwitcher
         key={activeSpaceId}
         space={activeSpaceId}

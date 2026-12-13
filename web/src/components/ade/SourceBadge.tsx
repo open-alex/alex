@@ -227,3 +227,21 @@ export function SourceBadge({
     </span>
   );
 }
+
+export function inboxChannel(name: string) {
+  return (
+    (
+      {
+        lark: "飞书",
+        mail: "邮件",
+        github: "GitHub",
+        engine: "事项通知",
+        timer: "定时提醒",
+        web: "网页",
+        api: "接口",
+      } as Record<string, string>
+    )[name] ||
+    getSourceVisual(name).label ||
+    name
+  );
+}

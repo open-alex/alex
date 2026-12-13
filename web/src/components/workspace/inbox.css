@@ -1,0 +1,17 @@
+.inbox-entry,.inbox-modal header,.inbox-actions,.inbox-modal button{display:flex;align-items:center;gap:8px}
+.inbox-entry{padding:8px 12px;font-size:13px;color:var(--ink-2);border-radius:9px;margin:2px 8px}
+.inbox-entry span{margin-left:auto;color:var(--accent-ink);font-size:11px}
+.inbox-entry b{color:var(--orange);font-size:11px}
+.inbox-entry:hover,.inbox-modal button:hover{background:var(--hover)}
+.inbox-modal{margin:auto;width:min(92vw,640px);max-height:86dvh;overflow:auto;color:var(--ink);background:var(--surface);padding:20px 24px;border:1px solid var(--line);border-radius:16px;font-size:14px;overflow-wrap:anywhere}
+.inbox-modal::backdrop{background:#0006}
+.inbox-modal header{margin-bottom:16px}.inbox-modal h2{font-size:18px;font-weight:650;flex:1}
+.inbox-modal h3{font-size:16px;font-weight:600}.inbox-modal p{padding:12px 0}
+.inbox-actions{flex-wrap:wrap;margin:12px 0}.inbox-modal button,.inbox-modal select{max-width:100%;padding:6px 10px;border:1px solid var(--line);border-radius:8px}
+.inbox-modal select{color:inherit;background:var(--page)}
+.inbox-modal small,.inbox-modal time{font-size:12px;color:var(--ink-2)}.inbox-modal time{white-space:nowrap}
+.inbox-modal button.inbox-item{width:100%;justify-content:space-between;border:0;border-bottom:1px solid var(--line);border-radius:0;text-align:left;padding:14px 4px}
+.inbox-item strong{display:block;font-weight:550;margin-top:3px}
+.inbox-modal button[aria-pressed=true]{background:var(--accent-tint);color:var(--accent-ink)}
+.inbox-modal button:disabled{opacity:.5}
+.inbox-modal blockquote{margin:16px 0;padding:12px;background:var(--page);border-radius:8px;white-space:pre-wrap;max-height:36dvh;overflow:auto}
