@@ -99,6 +99,9 @@ func (f *fakeSupervisorStore) UpdateRunProgress(context.Context, domain.AuthScop
 func (f *fakeSupervisorStore) RunAudits(context.Context, domain.AuthScope, []string) ([]domain.RunAudit, error) {
 	return nil, nil
 }
+func (f *fakeSupervisorStore) UsageWindow(context.Context, domain.AuthScope, string, time.Time, time.Time, int) ([]domain.Run, error) {
+	return nil, nil
+}
 func (f *fakeSupervisorStore) ListRunsSince(context.Context, domain.AuthScope, time.Time, int) ([]domain.Run, error) {
 	return nil, nil
 }

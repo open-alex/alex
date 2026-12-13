@@ -14,8 +14,15 @@ type usageBucket struct {
 	durations []int64
 }
 
+func knownRunCost(r domain.Run) bool {
+	return !uncertainUsage(r.UsageBasis) && (r.ReportedCost != nil || r.CostUSD > 0)
+}
+
 func (b *usageBucket) add(r domain.Run, tools int) {
 	b.Runs++
+	if !knownRunCost(r) {
+		b.CostMissing++
+	}
 	b.TokensIn += r.TokensIn
 	b.TokensOut += r.TokensOut
 	b.Tools += tools
@@ -110,4 +117,19 @@ func usageAudit(runs []domain.Run, records []domain.RunAudit) ([]domain.Run, []o
 		return cmp.Or(cmp.Compare(a.Dimension, b.Dimension), cmp.Compare(b.CostUsd, a.CostUsd), cmp.Compare(a.Id, b.Id))
 	})
 	return visible, rows
+}
+
+// usageEntries intentionally omits prompts, paths, tool parameters and raw output.
+func usageEntries(runs []domain.Run, audit []domain.RunAudit) []openapi.UsageEntry {
+	const recentLimit = 100
+	byID := make(map[string]domain.RunAudit, len(audit))
+	for _, item := range audit {
+		byID[item.RunID] = item
+	}
+	out := make([]openapi.UsageEntry, 0, min(len(runs), recentLimit))
+	for _, r := range runs[:min(len(runs), recentLimit)] {
+		a := byID[r.ID]
+		out = append(out, openapi.UsageEntry{Id: r.ID, CostKnown: knownRunCost(r), CreatedAt: r.CreatedAt, ThreadId: a.ThreadID, MatterId: r.MatterID, Title: a.Subject, Model: r.Model, Harness: r.HarnessInstanceID, Node: r.NodeID, State: string(r.State), UsageBasis: r.UsageBasis, TokensIn: r.TokensIn, TokensOut: r.TokensOut, CacheReadTokens: r.CacheReadTokens, CacheWriteTokens: r.CacheWriteTokens, ResumeRequested: r.ResumeRequested, ColdRetry: r.ColdRetry, CostUsd: r.CostUSD, Tools: a.Tools})
+	}
+	return out
 }

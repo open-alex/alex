@@ -3033,6 +3033,7 @@ export interface components {
             groups?: components["schemas"]["QuotaGroupDTO"][];
         };
         UsageTotalsDTO: {
+            cost_missing: number;
             total_runs: number;
             succeeded_runs: number;
             failed_runs: number;
@@ -3061,6 +3062,7 @@ export interface components {
             total_tokens: number;
         };
         UsageDailyPointDTO: {
+            cost_missing: number;
             date: string;
             runs: number;
             /** Format: int64 */
@@ -3085,6 +3087,7 @@ export interface components {
             cost_usd: number;
         };
         UsageBreakdownItemDTO: {
+            cost_missing: number;
             key: string;
             label: string;
             runs: number;
@@ -3110,6 +3113,7 @@ export interface components {
             cost_usd: number;
         };
         UsageAuditRow: {
+            cost_missing: number;
             id: string;
             label: string;
             dimension: string;
@@ -3149,7 +3153,42 @@ export interface components {
             cold_retries: number;
             quota_failures: number;
         };
+        UsageEntry: {
+            cost_known: boolean;
+            id: string;
+            /** Format: date-time */
+            created_at: string;
+            thread_id: string;
+            matter_id: string;
+            title: string;
+            model: string;
+            harness: string;
+            node: string;
+            state: string;
+            usage_basis: string;
+            /** Format: int64 */
+            tokens_in: number;
+            /** Format: int64 */
+            tokens_out: number;
+            /** Format: int64 */
+            cache_read_tokens?: number;
+            /** Format: int64 */
+            cache_write_tokens?: number;
+            resume_requested?: boolean;
+            cold_retry?: boolean;
+            /** Format: double */
+            cost_usd: number;
+            tools: number;
+        };
         UsageSummaryResponse: {
+            timezone: string;
+            /** Format: date-time */
+            since: string;
+            /** Format: date-time */
+            prior_start: string;
+            partial: boolean;
+            previous?: components["schemas"]["UsageAuditRow"];
+            recent: components["schemas"]["UsageEntry"][];
             audit: components["schemas"]["UsageAuditRow"][];
             range: string;
             /** Format: date-time */
@@ -5689,6 +5728,8 @@ export interface operations {
     getUsageSummary: {
         parameters: {
             query?: {
+                space_id?: string;
+                timezone?: string;
                 range?: "24h" | "7d" | "30d";
             };
             header?: never;
@@ -5711,6 +5752,8 @@ export interface operations {
     refreshUsageSummary: {
         parameters: {
             query?: {
+                space_id?: string;
+                timezone?: string;
                 range?: "24h" | "7d" | "30d";
             };
             header?: never;

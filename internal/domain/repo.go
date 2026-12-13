@@ -144,6 +144,7 @@ type StepRunRepo interface {
 	ListRunsByThread(ctx context.Context, scope AuthScope, threadID string) ([]Run, error)
 	ListRunsByNodeAndStates(ctx context.Context, scope AuthScope, nodeID string, states []RunState) ([]Run, error)
 	ListRunsByStates(ctx context.Context, scope AuthScope, states []RunState) ([]Run, error)
+	UsageWindow(context.Context, AuthScope, string, time.Time, time.Time, int) ([]Run, error)
 	ListRunsSince(ctx context.Context, scope AuthScope, since time.Time, limit int) ([]Run, error)
 	TransitionRunState(ctx context.Context, scope AuthScope, id string, from, to RunState, patch RunPatch) error
 	UpdateRunProgress(ctx context.Context, scope AuthScope, id string, prog RunProgress) error

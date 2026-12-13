@@ -15,7 +15,7 @@ const money = (n: number) => "$" + n.toFixed(4);
 const duration = (n: number) => n < 1000 ? n+" 毫秒" : n<60000 ? (n/1000).toFixed(1)+" 秒" : (n/60000).toFixed(1)+" 分钟";
 const label = (r: Row) => r.dimension==="source" ? sourceNames[r.label] ?? r.label : r.label;
 function auditCost(r: Row) {
-  return r.uncertain_runs === r.runs ? "待核实" : money(r.estimated_usd)+(r.uncertain_runs?" 起":"");
+  return r.cost_missing === r.runs ? "待核实" : money(r.estimated_usd)+(r.cost_missing?" 起":"");
 }
 
 function Detail({row:r}:{row:Row}) {
@@ -24,7 +24,7 @@ function Detail({row:r}:{row:Row}) {
     <p>输入 {amount(r.tokens_in)} · 输出 {amount(r.tokens_out)} · {cacheSummary(r,r.runs)}</p>
     <p>启动新会话 {r.cold} · 请求续接 {r.resume_requests} · 失效后重试 {r.cold_retries} · 未报告启动方式 {r.runs-r.cold-r.resume_requests} · 工具活动记录 {amount(r.tools)} 条</p>
     <p>运行时长 {r.measured_runs ? "合计 "+duration(r.run_ms)+"，中位数 "+duration(r.p50_ms)+"，85% 在 "+duration(r.p85_ms)+" 内结束，计入 "+r.measured_runs+" 次" : "暂无完整记录"}</p>
-    <p>口径明确的估算 {auditCost(r)} · 上报合计 {money(r.cost_usd)}{r.uncertain_runs ? "（含可能重复的历史记录）" : ""}</p>
+    <p>口径明确的估算 {auditCost(r)} · 上报合计 {r.cost_missing===r.runs&&!r.cost_usd?"未上报":money(r.cost_usd)}{r.uncertain_runs ? "（含可能重复的历史记录）" : ""}</p>
   </div>;
 }
 

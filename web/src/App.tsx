@@ -1466,7 +1466,7 @@ function stripTooltipMarkdown(text?: string): string {
               />
             )}
             {section === "usage" && (
-              <UsageView
+              <UsageView key={activeSpaceId} space={activeSpaceId} open={selectStream}
                 refreshToken={refreshToken}
                 showSidebarToggle={railCollapsed}
                 onExpandSidebar={() => setRailCollapsed(false)}

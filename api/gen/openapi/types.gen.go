@@ -3961,6 +3961,7 @@ type UsageAuditRow struct {
 	Canceled          int     `json:"canceled"`
 	Cold              int     `json:"cold"`
 	ColdRetries       int     `json:"cold_retries"`
+	CostMissing       int     `json:"cost_missing"`
 	CostUsd           float64 `json:"cost_usd"`
 	Dimension         string  `json:"dimension"`
 	EstimatedUsd      float64 `json:"estimated_usd"`
@@ -3992,6 +3993,7 @@ type UsageBreakdownItemDTO struct {
 	CacheSampleInput  int64   `json:"cache_sample_input"`
 	CacheWriteSamples int     `json:"cache_write_samples"`
 	CacheWriteTokens  int64   `json:"cache_write_tokens"`
+	CostMissing       int     `json:"cost_missing"`
 	CostUsd           float64 `json:"cost_usd"`
 	Key               string  `json:"key"`
 	Label             string  `json:"label"`
@@ -4011,6 +4013,7 @@ type UsageDailyPointDTO struct {
 	CacheSampleInput  int64   `json:"cache_sample_input"`
 	CacheWriteSamples int     `json:"cache_write_samples"`
 	CacheWriteTokens  int64   `json:"cache_write_tokens"`
+	CostMissing       int     `json:"cost_missing"`
 	CostUsd           float64 `json:"cost_usd"`
 	Date              string  `json:"date"`
 	Runs              int     `json:"runs"`
@@ -4018,6 +4021,29 @@ type UsageDailyPointDTO struct {
 	TokensOut         int64   `json:"tokens_out"`
 	TotalTokens       int64   `json:"total_tokens"`
 	UncertainRuns     int     `json:"uncertain_runs"`
+}
+
+// UsageEntry defines model for UsageEntry.
+type UsageEntry struct {
+	CacheReadTokens  *int64    `json:"cache_read_tokens,omitempty"`
+	CacheWriteTokens *int64    `json:"cache_write_tokens,omitempty"`
+	ColdRetry        bool      `json:"cold_retry,omitempty"`
+	CostKnown        bool      `json:"cost_known"`
+	CostUsd          float64   `json:"cost_usd"`
+	CreatedAt        time.Time `json:"created_at"`
+	Harness          string    `json:"harness"`
+	Id               string    `json:"id"`
+	MatterId         string    `json:"matter_id"`
+	Model            string    `json:"model"`
+	Node             string    `json:"node"`
+	ResumeRequested  *bool     `json:"resume_requested,omitempty"`
+	State            string    `json:"state"`
+	ThreadId         string    `json:"thread_id"`
+	Title            string    `json:"title"`
+	TokensIn         int64     `json:"tokens_in"`
+	TokensOut        int64     `json:"tokens_out"`
+	Tools            int       `json:"tools"`
+	UsageBasis       string    `json:"usage_basis"`
 }
 
 // UsageSummaryResponse defines model for UsageSummaryResponse.
@@ -4028,8 +4054,14 @@ type UsageSummaryResponse struct {
 	ByNode        []UsageBreakdownItemDTO    `json:"by_node"`
 	Daily         []UsageDailyPointDTO       `json:"daily"`
 	GeneratedAt   time.Time                  `json:"generated_at"`
+	Partial       bool                       `json:"partial"`
+	Previous      *UsageAuditRow             `json:"previous,omitempty"`
+	PriorStart    time.Time                  `json:"prior_start"`
 	Range         string                     `json:"range"`
+	Recent        []UsageEntry               `json:"recent"`
+	Since         time.Time                  `json:"since"`
 	Subscriptions []NodeSubscriptionQuotaDTO `json:"subscriptions"`
+	Timezone      string                     `json:"timezone"`
 	Totals        UsageTotalsDTO             `json:"totals"`
 }
 
@@ -4043,6 +4075,7 @@ type UsageTotalsDTO struct {
 	CacheSampleInput  int64   `json:"cache_sample_input"`
 	CacheWriteSamples int     `json:"cache_write_samples"`
 	CacheWriteTokens  int64   `json:"cache_write_tokens"`
+	CostMissing       int     `json:"cost_missing"`
 	FailedRuns        int     `json:"failed_runs"`
 	QuotaFailedRuns   int     `json:"quota_failed_runs"`
 	SucceededRuns     int     `json:"succeeded_runs"`
@@ -4338,7 +4371,9 @@ type ListScheduledTimersParams struct {
 
 // RefreshUsageSummaryParams defines parameters for RefreshUsageSummary.
 type RefreshUsageSummaryParams struct {
-	Range *RefreshUsageSummaryParamsRange `form:"range,omitempty" json:"range,omitempty"`
+	SpaceId  *string                         `form:"space_id,omitempty" json:"space_id,omitempty"`
+	Timezone *string                         `form:"timezone,omitempty" json:"timezone,omitempty"`
+	Range    *RefreshUsageSummaryParamsRange `form:"range,omitempty" json:"range,omitempty"`
 }
 
 // RefreshUsageSummaryParamsRange defines parameters for RefreshUsageSummary.
@@ -4346,7 +4381,9 @@ type RefreshUsageSummaryParamsRange string
 
 // GetUsageSummaryParams defines parameters for GetUsageSummary.
 type GetUsageSummaryParams struct {
-	Range *GetUsageSummaryParamsRange `form:"range,omitempty" json:"range,omitempty"`
+	SpaceId  *string                     `form:"space_id,omitempty" json:"space_id,omitempty"`
+	Timezone *string                     `form:"timezone,omitempty" json:"timezone,omitempty"`
+	Range    *GetUsageSummaryParamsRange `form:"range,omitempty" json:"range,omitempty"`
 }
 
 // GetUsageSummaryParamsRange defines parameters for GetUsageSummary.
@@ -9640,6 +9677,32 @@ func (siw *ServerInterfaceWrapper) RefreshUsageSummary(w http.ResponseWriter, r 
 	// Parameter object where we will unmarshal all parameters from the context
 	var params RefreshUsageSummaryParams
 
+	// ------------- Optional query parameter "space_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "space_id", r.URL.Query(), &params.SpaceId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "space_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "space_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "timezone" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "timezone", r.URL.Query(), &params.Timezone, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "timezone"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "timezone", Err: err})
+		}
+		return
+	}
+
 	// ------------- Optional query parameter "range" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "range", r.URL.Query(), &params.Range, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
@@ -9672,6 +9735,32 @@ func (siw *ServerInterfaceWrapper) GetUsageSummary(w http.ResponseWriter, r *htt
 
 	// Parameter object where we will unmarshal all parameters from the context
 	var params GetUsageSummaryParams
+
+	// ------------- Optional query parameter "space_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "space_id", r.URL.Query(), &params.SpaceId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "space_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "space_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "timezone" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "timezone", r.URL.Query(), &params.Timezone, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "timezone"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "timezone", Err: err})
+		}
+		return
+	}
 
 	// ------------- Optional query parameter "range" -------------
 

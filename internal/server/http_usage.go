@@ -13,12 +13,28 @@ import (
 )
 
 func (s *Server) handleGetUsageSummary(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
-	rangeKey, since, days := parseUsageRange(r.URL.Query().Get("range"))
-	resp, err := s.buildUsageSummary(r.Context(), scope, rangeKey, since, days)
+	zone := r.URL.Query().Get("timezone")
+	loc := time.UTC
+	if zone != "" {
+		if len(zone) > 80 || strings.Contains(zone, "..") || strings.HasPrefix(zone, "/") {
+			writeJSONError(w, 400, "时区无效")
+			return
+		}
+		var err error
+		loc, err = time.LoadLocation(zone)
+		if err != nil {
+			writeJSONError(w, 400, "无法识别所选时区")
+			return
+		}
+	}
+	now := time.Now().In(loc)
+	key, since, days := parseUsageRange(r.URL.Query().Get("range"), now)
+	resp, err := s.buildUsageSummary(r.Context(), scope, r.URL.Query().Get("space_id"), key, since, now, days)
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		writeJSONError(w, statusForDomainErr(err), "无法读取统计，请刷新重试")
 		return
 	}
+	w.Header().Set("Cache-Control", "private, no-store")
 	writeJSON(w, http.StatusOK, resp)
 }
 
@@ -26,29 +42,26 @@ func (s *Server) handleRefreshUsageSummary(w http.ResponseWriter, r *http.Reques
 	if s.nodeHub != nil {
 		s.nodeHub.ProbeAllNodesUsage(r.Context())
 	}
-	rangeKey, since, days := parseUsageRange(r.URL.Query().Get("range"))
-	resp, err := s.buildUsageSummary(r.Context(), scope, rangeKey, since, days)
-	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, resp)
+	s.handleGetUsageSummary(w, r, scope)
 }
 
-func parseUsageRange(raw string) (string, time.Time, int) {
-	now := time.Now().UTC()
+func parseUsageRange(raw string, now time.Time) (string, time.Time, int) {
+	midnight := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 	switch strings.TrimSpace(raw) {
 	case "24h":
 		return "24h", now.Add(-24 * time.Hour), 1
 	case "30d":
-		return "30d", now.AddDate(0, 0, -29).Truncate(24 * time.Hour), 30
+		return "30d", midnight.AddDate(0, 0, -29), 30
 	default:
-		return "7d", now.AddDate(0, 0, -6).Truncate(24 * time.Hour), 7
+		return "7d", midnight.AddDate(0, 0, -6), 7
 	}
 }
 
-func (s *Server) buildUsageSummary(ctx context.Context, scope domain.AuthScope, rangeKey string, since time.Time, days int) (openapi.UsageSummaryResponse, error) {
-	now := time.Now().UTC()
+func (s *Server) buildUsageSummary(ctx context.Context, scope domain.AuthScope, space, rangeKey string, since, now time.Time, days int) (openapi.UsageSummaryResponse, error) {
+	if space == "" {
+		space = s.engine.ResolveDefaultSpaceID(ctx, scope)
+	}
+	prior := since.Add(-now.Sub(since))
 
 	nodes, err := s.store.Nodes().ListNodes(ctx, scope)
 	if err != nil {
@@ -58,7 +71,15 @@ func (s *Server) buildUsageSummary(ctx context.Context, scope domain.AuthScope, 
 	if err != nil {
 		return openapi.UsageSummaryResponse{}, err
 	}
-	runs, err := s.store.Runs().ListRunsSince(ctx, scope, since, 5000)
+	const windowLimit = 5000
+	runs, err := s.store.Runs().UsageWindow(ctx, scope, space, since, now, windowLimit+1)
+	if err != nil {
+		return openapi.UsageSummaryResponse{}, err
+	}
+	previous, err := s.store.Runs().UsageWindow(ctx, scope, space, prior, since, windowLimit+1)
+	partial := len(runs) > windowLimit || len(previous) > windowLimit
+	runs = runs[:min(len(runs), windowLimit)]
+	previous = previous[:min(len(previous), windowLimit)]
 	if err != nil {
 		return openapi.UsageSummaryResponse{}, err
 	}
@@ -81,11 +102,21 @@ func (s *Server) buildUsageSummary(ctx context.Context, scope domain.AuthScope, 
 		return openapi.UsageSummaryResponse{}, err
 	}
 	runs, rows := usageAudit(runs, audit)
+	entries := usageEntries(runs, audit)
+	var prev *openapi.UsageAuditRow
+	if !partial && len(previous) > 0 {
+		b := usageBucket{}
+		for _, run := range previous {
+			b.add(run, 0)
+		}
+		row := b.finish()
+		prev = &row
+	}
 	subscriptions := buildNodeSubscriptionQuotas(nodes, revokedIDs, healthList, liveQuotas)
 	totals, daily, byHarness, byModel, byNode := aggregateRunUsage(runs, nodes, now, days)
 
 	return openapi.UsageSummaryResponse{
-		Range:         rangeKey,
+		Range: rangeKey, Since: since, PriorStart: prior, Previous: prev, Timezone: now.Location().String(), Partial: partial, Recent: entries,
 		Audit:         rows,
 		GeneratedAt:   now,
 		Subscriptions: subscriptions,
@@ -291,9 +322,13 @@ func aggregateRunUsage(
 	var totals openapi.UsageTotalsDTO
 	dailyMap := make(map[string]*openapi.UsageDailyPointDTO, days+1)
 	dayOrder := make([]string, 0, days)
-	// A rolling 24-hour window usually spans two UTC calendar dates.
-	if days == 1 && slices.ContainsFunc(runs, func(r domain.Run) bool { return r.CreatedAt.UTC().Before(now.UTC().Truncate(24 * time.Hour)) }) {
-		days = 2
+	// Rolling windows and DST changes can cross multiple local midnights.
+	if days == 1 {
+		for _, r := range runs {
+			for days < 3 && now.AddDate(0, 0, 1-days).Format("2006-01-02") > r.CreatedAt.In(now.Location()).Format("2006-01-02") {
+				days++
+			}
+		}
 	}
 	for i := days - 1; i >= 0; i-- {
 		d := now.AddDate(0, 0, -i).Format("2006-01-02")
@@ -312,6 +347,9 @@ func aggregateRunUsage(
 			m[key] = item
 		}
 		item.Runs++
+		if !knownRunCost(r) {
+			item.CostMissing++
+		}
 		if uncertainUsage(r.UsageBasis) {
 			item.UncertainRuns++
 		} else {
@@ -325,6 +363,9 @@ func aggregateRunUsage(
 
 	for _, r := range runs {
 		totals.TotalRuns++
+		if !knownRunCost(r) {
+			totals.CostMissing++
+		}
 		switch r.State {
 		case domain.RunStateSucceeded:
 			totals.SucceededRuns++
@@ -347,9 +388,12 @@ func aggregateRunUsage(
 		totals.TotalTokens += r.TokensIn + r.TokensOut
 		totals.TotalCostUsd += r.CostUSD
 
-		dayKey := r.CreatedAt.UTC().Format("2006-01-02")
+		dayKey := r.CreatedAt.In(now.Location()).Format("2006-01-02")
 		if pt, ok := dailyMap[dayKey]; ok {
 			pt.Runs++
+			if !knownRunCost(r) {
+				pt.CostMissing++
+			}
 			if uncertainUsage(r.UsageBasis) {
 				pt.UncertainRuns++
 			} else {

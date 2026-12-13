@@ -675,10 +675,10 @@ export const api = {
   getSAG2Status: () => request<SAG2StatusDTO>("/api/v1/brain/sag2/status"),
   rebuildSAG2: () => request<SAG2StatusDTO>("/api/v1/brain/sag2/rebuild", { method: "POST" }),
 
-  getUsageSummary: (range: "24h" | "7d" | "30d" = "7d") =>
-    request<UsageSummaryResponse>(`/api/v1/usage/summary?range=${encodeURIComponent(range)}`),
-  refreshUsageSummary: (range: "24h" | "7d" | "30d" = "7d") =>
-    request<UsageSummaryResponse>(`/api/v1/usage/refresh?range=${encodeURIComponent(range)}`, {
+  getUsageSummary: (range: "24h" | "7d" | "30d" = "7d",spaceId="") =>
+    request<UsageSummaryResponse>(`/api/v1/usage/summary?${new URLSearchParams({range,space_id:spaceId,timezone:Intl.DateTimeFormat().resolvedOptions().timeZone})}`),
+  refreshUsageSummary: (range: "24h" | "7d" | "30d" = "7d",spaceId="") =>
+    request<UsageSummaryResponse>(`/api/v1/usage/refresh?${new URLSearchParams({range,space_id:spaceId,timezone:Intl.DateTimeFormat().resolvedOptions().timeZone})}`, {
       method: "POST",
     }),
 

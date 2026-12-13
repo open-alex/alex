@@ -894,6 +894,8 @@ paths:
     get:
       operationId: getUsageSummary
       parameters:
+        - { name: space_id, in: query, schema: { type: string } }
+        - { name: timezone, in: query, schema: { type: string } }
         - name: range
           in: query
           schema:
@@ -910,6 +912,8 @@ paths:
     post:
       operationId: refreshUsageSummary
       parameters:
+        - { name: space_id, in: query, schema: { type: string } }
+        - { name: timezone, in: query, schema: { type: string } }
         - name: range
           in: query
           schema:
@@ -3925,8 +3929,9 @@ components:
             $ref: "#/components/schemas/QuotaGroupDTO"
     UsageTotalsDTO:
       type: object
-      required: [uncertain_runs, cache_read_tokens, cache_write_tokens, cache_sample_input, cache_read_samples, cache_write_samples, total_runs, succeeded_runs, failed_runs, quota_failed_runs, total_cost_usd, avg_cost_usd, tokens_in, tokens_out, total_tokens]
+      required: [cost_missing, uncertain_runs, cache_read_tokens, cache_write_tokens, cache_sample_input, cache_read_samples, cache_write_samples, total_runs, succeeded_runs, failed_runs, quota_failed_runs, total_cost_usd, avg_cost_usd, tokens_in, tokens_out, total_tokens]
       properties:
+        cost_missing: { type: integer }
         total_runs: { type: integer }
         succeeded_runs: { type: integer }
         failed_runs: { type: integer }
@@ -3944,8 +3949,9 @@ components:
         total_tokens: { type: integer, format: int64 }
     UsageDailyPointDTO:
       type: object
-      required: [uncertain_runs, cache_read_tokens, cache_write_tokens, cache_sample_input, cache_read_samples, cache_write_samples, date, runs, tokens_in, tokens_out, total_tokens, cost_usd]
+      required: [cost_missing, uncertain_runs, cache_read_tokens, cache_write_tokens, cache_sample_input, cache_read_samples, cache_write_samples, date, runs, tokens_in, tokens_out, total_tokens, cost_usd]
       properties:
+        cost_missing: { type: integer }
         date: { type: string }
         runs: { type: integer }
         cache_read_tokens: { type: integer, format: int64 }
@@ -3960,8 +3966,9 @@ components:
         cost_usd: { type: number, format: double }
     UsageBreakdownItemDTO:
       type: object
-      required: [uncertain_runs, cache_read_tokens, cache_write_tokens, cache_sample_input, cache_read_samples, cache_write_samples, key, label, runs, tokens_in, tokens_out, total_tokens, cost_usd]
+      required: [cost_missing, uncertain_runs, cache_read_tokens, cache_write_tokens, cache_sample_input, cache_read_samples, cache_write_samples, key, label, runs, tokens_in, tokens_out, total_tokens, cost_usd]
       properties:
+        cost_missing: { type: integer }
         key: { type: string }
         label: { type: string }
         runs: { type: integer }
@@ -3977,8 +3984,9 @@ components:
         cost_usd: { type: number, format: double }
     UsageAuditRow:
       type: object
-      required: [id, label, dimension, runs, succeeded, failed, canceled, pending, unknown, tokens_in, tokens_out, cache_read_tokens, cache_write_tokens, cache_sample_input, cache_read_samples, cache_write_samples, uncertain_runs, tools, cost_usd, estimated_usd, run_ms, measured_runs, p50_ms, p85_ms, cold, resume_requests, cold_retries, quota_failures]
+      required: [cost_missing, id, label, dimension, runs, succeeded, failed, canceled, pending, unknown, tokens_in, tokens_out, cache_read_tokens, cache_write_tokens, cache_sample_input, cache_read_samples, cache_write_samples, uncertain_runs, tools, cost_usd, estimated_usd, run_ms, measured_runs, p50_ms, p85_ms, cold, resume_requests, cold_retries, quota_failures]
       properties:
+        cost_missing: { type: integer }
         id: { type: string }
         label: { type: string }
         dimension: { type: string }
@@ -4007,10 +4015,42 @@ components:
         resume_requests: { type: integer }
         cold_retries: { type: integer }
         quota_failures: { type: integer }
+    UsageEntry:
+      type: object
+      required: [cost_known, id, created_at, thread_id, matter_id, title, model, harness, node, state, usage_basis, tokens_in, tokens_out, cost_usd, tools]
+      properties:
+        cost_known: { type: boolean }
+        id: { type: string }
+        created_at: { type: string, format: date-time }
+        thread_id: { type: string }
+        matter_id: { type: string }
+        title: { type: string }
+        model: { type: string }
+        harness: { type: string }
+        node: { type: string }
+        state: { type: string }
+        usage_basis: { type: string }
+        tokens_in: { type: integer, format: int64 }
+        tokens_out: { type: integer, format: int64 }
+        cache_read_tokens: { type: integer, format: int64 }
+        cache_write_tokens: { type: integer, format: int64 }
+        resume_requested: { type: boolean }
+        cold_retry: { type: boolean, x-go-type-skip-optional-pointer: true }
+        cost_usd: { type: number, format: double }
+        tools: { type: integer }
     UsageSummaryResponse:
       type: object
-      required: [range, generated_at, subscriptions, totals, daily, by_harness, by_model, by_node, audit]
+      required: [range, generated_at, subscriptions, totals, daily, by_harness, by_model, by_node, audit, since, prior_start, timezone, partial, recent]
       properties:
+        timezone: { type: string }
+        since: { type: string, format: date-time }
+        prior_start: { type: string, format: date-time }
+        partial: { type: boolean }
+        previous: { $ref: "#/components/schemas/UsageAuditRow" }
+        recent:
+          type: array
+          items:
+            $ref: "#/components/schemas/UsageEntry"
         audit:
           type: array
           items:

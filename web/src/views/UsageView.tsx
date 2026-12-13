@@ -1,6 +1,7 @@
+import {UsageLedger} from "./UsageLedger";
 import { UsageAudit } from "./UsageAudit";
 import { cacheSummary } from "../lib/cacheUsage";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -24,6 +25,7 @@ import LoadingState from "../components/beautifui/LoadingState";
 import { ValuePill } from "../components/beautifui/ValuePill";
 
 interface UsageViewProps {
+  space:string;open:(id:string)=>void;
   refreshToken: number;
   showSidebarToggle?: boolean;
   onExpandSidebar?: () => void;
@@ -242,7 +244,7 @@ function BreakdownList({
               />
             </div>
             <span className="shrink-0 font-mono text-ink tabular-nums">
-              {metric === "cost" ? formatUSD(it.cost_usd) : formatCompactTokens(it.total_tokens)}
+              {metric === "cost" ? (it.cost_missing===it.runs?"未知":formatUSD(it.cost_usd)) : formatCompactTokens(it.total_tokens)}
               <span className="ml-1.5 text-[11px] text-ink-3">({it.runs})</span>
             </span>
           </div>
@@ -253,6 +255,7 @@ function BreakdownList({
 }
 
 export default function UsageView({
+  space,open,
   refreshToken,
   showSidebarToggle = false,
   onExpandSidebar,
@@ -265,36 +268,34 @@ export default function UsageView({
   const [loading, setLoading] = useState(true);
   const [probing, setProbing] = useState(false);
 
-  const loadSummary = useCallback(
-    async (r: RangeKey) => {
-      try {
-        const res = await api.getUsageSummary(r);
-        setData(res);
-      } catch (err) {
-        onNotify("error", err instanceof Error ? err.message : "加载用量统计失败");
-      } finally {
-        setLoading(false);
-      }
-    },
-    [onNotify],
-  );
-
-  useEffect(() => {
-    void loadSummary(range);
-  }, [range, refreshToken, loadSummary]);
-
-  const handleRefreshProbe = async () => {
-    setProbing(true);
-    try {
-      const res = await api.refreshUsageSummary(range);
+  const request = useRef(0);
+  const lastLoad = useRef(0);
+  const loadSummary=useCallback(async (r:RangeKey,probe=false)=>{
+    if(!space){setLoading(false);return}
+    const seq=++request.current;
+    lastLoad.current=Date.now();
+    try{
+      const res=probe?await api.refreshUsageSummary(r,space):await api.getUsageSummary(r,space);
+      if(seq!==request.current)return;
       setData(res);
-      onNotify("success", "已刷新在线节点订阅额度与用量统计");
-    } catch (err) {
-      onNotify("error", err instanceof Error ? err.message : "实时探测额度失败");
-    } finally {
-      setProbing(false);
+      if(probe)onNotify("success","已刷新在线节点订阅额度与用量统计");
+    }catch(err){
+      if(seq===request.current)onNotify("error",err instanceof Error?err.message:"加载用量失败");
+    }finally{
+      if(seq===request.current)setLoading(false)
+      if(probe)setProbing(false)
     }
-  };
+  },[onNotify,space]);
+  useEffect(()=>{
+    setData(null);setLoading(true);void loadSummary(range);
+    return ()=>{request.current++}
+  },[range,loadSummary]);
+  useEffect(()=>{
+    if(!refreshToken||probing)return;
+    const timer=window.setTimeout(()=>void loadSummary(range),Math.max(0,10000-(Date.now()-lastLoad.current)));
+    return ()=>window.clearTimeout(timer)
+  },[range,refreshToken,loadSummary,probing]);
+  const handleRefreshProbe=async()=>{setProbing(true);await loadSummary(range,true)};
 
   const dailyPoints = data?.daily ?? [];
   const maxDailyVal = useMemo(() => {
@@ -345,7 +346,7 @@ export default function UsageView({
           <Button
             variant="secondary"
             size="xs"
-            disabled={probing}
+            disabled={probing||!space}
             onClick={() => void handleRefreshProbe()}
           >
             <RefreshCw className={`size-3.5 ${probing ? "animate-spin" : ""}`} />
@@ -363,6 +364,7 @@ export default function UsageView({
           <div className="py-12 text-center text-[13px] text-ink-3">暂无用量数据</div>
         ) : (
           <div className="ade-view-enter mx-auto w-full max-w-6xl space-y-5">
+            <UsageLedger key={data.range} data={data} open={open}/>
             <UsageAudit rows={data.audit ?? []} />
             {/* Section 1: Subscription Quota & HarnessHealth */}
             <section className="space-y-2.5">
@@ -389,15 +391,15 @@ export default function UsageView({
             </section>
 
             {/* Section 2: 4 KPI Cards */}
-            <p className="text-[12px] text-ink-3">每次运行按驱动上报统计，含工具交互。命中率按有读取数据的输入加权，未命中含写入，写入不重复相加。原生续接不代表命中。{data.totals.total_runs >= 5000 && "仅展示最近 5,000 次运行。"}</p>
+            <p className="text-[12px] text-ink-3">每次运行按驱动上报统计，含工具交互。命中率按有读取数据的输入加权，未命中含写入，写入不重复相加。原生续接不代表命中。{data.partial && "仅展示最近 5,000 次运行。"}</p>
             <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
               <div className="ade-card p-4">
                 <div className="text-[12px] text-ink-3">上报费用（非账单）</div>
                 <div className="mt-1.5 font-mono text-[22px] font-bold text-ink tabular-nums">
-                  {formatUSD(data.totals.total_cost_usd)}
+                  {data.totals.cost_missing===data.totals.total_runs?"未知":formatUSD(data.totals.total_cost_usd)}
                 </div>
                 <div className="mt-1 text-[11.5px] text-ink-3">
-                  均次 {formatUSD(data.totals.avg_cost_usd)} · 共 {data.totals.total_runs} 次运行
+                  {data.totals.cost_missing?"含费用口径未明记录":"均次 "+formatUSD(data.totals.avg_cost_usd)} · 共 {data.totals.total_runs} 次运行
                 </div>
               </div>
               <div className="ade-card p-4">
@@ -473,12 +475,12 @@ export default function UsageView({
                         <div
                           key={pt.date}
                           className="group flex min-w-0 flex-1 flex-col items-center gap-1.5"
-                          title={`${pt.date}: ${formatCompactTokens(pt.total_tokens)} tokens · ${formatUSD(pt.cost_usd)} · ${pt.runs} runs`}
+                          title={`${pt.date}: ${formatCompactTokens(pt.total_tokens)} tokens · ${(pt.runs && pt.cost_missing===pt.runs?"未知":formatUSD(pt.cost_usd))} · ${pt.runs} runs`}
                         >
                           <span className="truncate font-mono text-[10.5px] text-ink-3 tabular-nums">
                             {val > 0
                               ? chartMetric === "cost"
-                                ? formatUSD(pt.cost_usd)
+                                ? (pt.runs && pt.cost_missing===pt.runs?"未知":formatUSD(pt.cost_usd))
                                 : formatCompactTokens(pt.total_tokens)
                               : ""}
                           </span>
