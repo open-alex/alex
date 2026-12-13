@@ -745,6 +745,11 @@ func (s *Service) releaseMergeLeaseAndPromoteNext(
 		obs.Logger(ctx).Warn("release persistent merge queue lease failed", "matter_id", matterID, "err", err)
 		return
 	}
+	s.advancePromotedEntry(ctx, scope, promoted)
+}
+
+// advancePromotedEntry performs remote work only after the lease transaction commits.
+func (s *Service) advancePromotedEntry(ctx context.Context, scope domain.AuthScope, promoted *domain.MergeQueueEntry) {
 	if promoted == nil || s.commander == nil {
 		return
 	}

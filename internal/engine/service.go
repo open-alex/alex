@@ -750,98 +750,6 @@ func (s *Service) DispatchRun(ctx context.Context, scope domain.AuthScope, matte
 	return run, schedRes, nil
 }
 
-// CancelRun transitions an active Run to cancelling and sends a CancelRun command to its Node.
-func (s *Service) CancelRun(ctx context.Context, scope domain.AuthScope, runID string) (domain.Run, error) {
-	run, err := s.store.Runs().GetRun(ctx, scope, runID)
-	if err != nil {
-		return domain.Run{}, fmt.Errorf("engine.cancel_run(%s): %w", runID, err)
-	}
-	if !domain.IsActiveRunState(run.State) {
-		return run, fmt.Errorf("run %s is not active (state=%s): %w", runID, run.State, domain.ErrConflict)
-	}
-	if run.State == domain.RunStateOutcomeUnknown {
-		return run, fmt.Errorf("run %s is awaiting node journal reconciliation (state=%s) and cannot be canceled directly: %w", runID, run.State, domain.ErrConflict)
-	}
-	now := s.now()
-	if run.State == domain.RunStateQueued {
-		if err := s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
-			if err := tx.Runs().TransitionRunState(ctx, scope, run.ID, run.State, domain.RunStateCanceled, domain.RunPatch{
-				Summary:    "Canceled before execution started",
-				FinishedAt: &now,
-				UpdatedAt:  now,
-			}); err != nil {
-				return err
-			}
-			if _, revErr := tx.Auth().RevokeAccessTokenByRunID(ctx, scope, run.ID, now); revErr != nil {
-				return revErr
-			}
-			if run.IsTurnRun() {
-				if tErr := tx.Threads().CompleteTurn(ctx, scope, run.TurnID, domain.TurnStatusCanceled, "", now); tErr != nil && !errors.Is(tErr, domain.ErrNotFound) {
-					return tErr
-				}
-			} else if run.StepID != "" {
-				if st, sErr := tx.Runs().GetStep(ctx, scope, run.StepID); sErr == nil && (st.State == domain.StepStatePending || st.State == domain.StepStateReady || st.State == domain.StepStateRunning) {
-					if tErr := tx.Runs().TransitionStepState(ctx, scope, st.ID, st.State, domain.StepStateCanceled, now); tErr != nil {
-						return tErr
-					}
-				}
-			}
-			if err := EnqueueRunTerminalTx(ctx, tx, scope, run.ID, nil, run.TraceID, now); err != nil {
-				return err
-			}
-			return tx.Events().AppendEvent(ctx, scope, domain.Event{
-				SpaceID:    domain.DefaultSpaceID,
-				Visibility: domain.VisibilityPrivate,
-				Source:     "engine",
-				Identity:   domain.IdentityOwner,
-				Kind:       "run.canceled",
-				ThreadID:   run.ThreadID,
-				MatterID:   run.MatterID,
-				StepID:     run.StepID,
-				RunID:      run.ID,
-				NodeID:     run.NodeID,
-				TraceID:    obs.GetCorrelation(ctx).TraceID,
-				Summary:    "Canceled queued run " + run.ID,
-				OccurredAt: now,
-			})
-		}); err != nil {
-			return domain.Run{}, fmt.Errorf("engine.cancel_run.tx(%s): %w", runID, err)
-		}
-		return s.store.Runs().GetRun(ctx, scope, runID)
-	}
-	if err := s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
-		if run.State != domain.RunStateCancelling {
-			if err := tx.Runs().TransitionRunState(ctx, scope, run.ID, run.State, domain.RunStateCancelling, domain.RunPatch{
-				Summary:   "Cancellation requested",
-				UpdatedAt: now,
-			}); err != nil {
-				return err
-			}
-			if err := tx.Events().AppendEvent(ctx, scope, domain.Event{
-				SpaceID:    domain.DefaultSpaceID,
-				Visibility: domain.VisibilityPrivate,
-				Source:     "engine",
-				Identity:   domain.IdentityOwner,
-				Kind:       "run.cancel_requested",
-				ThreadID:   run.ThreadID,
-				MatterID:   run.MatterID,
-				StepID:     run.StepID,
-				RunID:      run.ID,
-				NodeID:     run.NodeID,
-				TraceID:    obs.GetCorrelation(ctx).TraceID,
-				Summary:    "Cancellation requested for run " + run.ID,
-				OccurredAt: now,
-			}); err != nil {
-				return err
-			}
-		}
-		return EnqueueNodeCancelRunTx(ctx, tx, scope, run.NodeID, run.ID, "", run.TraceID, now)
-	}); err != nil {
-		return domain.Run{}, fmt.Errorf("engine.cancel_run.tx(%s): %w", runID, err)
-	}
-	return s.store.Runs().GetRun(ctx, scope, runID)
-}
-
 // RollbackRunCheckpoint asks the Run's Node to restore its isolated worktree to checkpointRef.
 func (s *Service) RollbackRunCheckpoint(ctx context.Context, scope domain.AuthScope, runID, checkpointRef string) (domain.Run, string, error) {
 	if s.commander == nil {
@@ -936,6 +844,24 @@ func (s *Service) OnRunTerminal(ctx context.Context, scope domain.AuthScope, run
 	if run.IsTurnRun() {
 		s.handleTurnRunTerminal(ctx, scope, run)
 		return
+	}
+	// A late receipt is history only once the owner has closed this step.
+	if run.IsStepRun() {
+		step, err := s.store.Runs().GetStep(ctx, scope, run.StepID)
+		if err != nil {
+			obs.Logger(ctx).Warn("read terminal step", "run_id", run.ID, "err", err)
+			return
+		}
+		if step.State == domain.StepStateCanceled {
+			// A single stopped step must still cancel its pending dependents.
+			// A closed matter has no pending steps and never advances.
+			if run.State == domain.RunStateCanceled {
+				if _, err := s.AdvanceMatterDAG(ctx, scope, run.MatterID); err != nil {
+					obs.Logger(ctx).Warn("propagate canceled dependencies", "run_id", run.ID, "err", err)
+				}
+			}
+			return
+		}
 	}
 	if run.State == domain.RunStateSucceeded {
 		s.recoverCircuitHealthy(ctx, scope, run.NodeID, run.HarnessInstanceID, s.now())
@@ -1573,147 +1499,6 @@ func (s *Service) UpdateMatterContextPack(ctx context.Context, scope domain.Auth
 	return pack, nil
 }
 
-// CompleteMatter transitions an active/verifying/intake Matter to MatterStateDone via FSM.
-func (s *Service) CompleteMatter(ctx context.Context, scope domain.AuthScope, matterID, summary string) (domain.Matter, error) {
-	matter, err := s.store.Matters().GetMatter(ctx, scope, matterID)
-	if err != nil {
-		return domain.Matter{}, err
-	}
-	if matter.State == domain.MatterStateDone {
-		return matter, nil
-	}
-	now := s.now()
-	corr := obs.GetCorrelation(ctx)
-	err = s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
-		if err := tx.Matters().TransitionMatterState(ctx, scope, matter.ID, matter.State, domain.MatterStateDone, now); err != nil {
-			return err
-		}
-		if trimmed := strings.TrimSpace(summary); trimmed != "" {
-			pack := matter.ContextPack
-			pack.Version++
-			if !slices.Contains(pack.Progress.Completed, trimmed) {
-				pack.Progress.Completed = append(pack.Progress.Completed, trimmed)
-			}
-			if err := tx.Matters().UpdateContextPack(ctx, scope, matter.ID, pack, now); err != nil {
-				return err
-			}
-		}
-		msg := strings.TrimSpace(summary)
-		if msg == "" {
-			msg = "Matter marked done"
-		}
-		if err := enqueueMatterMilestoneTx(ctx, tx, scope, matter, matter.State, domain.MatterStateDone, msg, now); err != nil {
-			return err
-		}
-		return tx.Events().AppendEvent(ctx, scope, domain.Event{
-			SpaceID:    matter.SpaceID,
-			Visibility: domain.VisibilitySpace,
-			Source:     "matter",
-			Identity:   domain.IdentityOwner,
-			Kind:       "matter.completed",
-			MatterID:   matter.ID,
-			TraceID:    corr.TraceID,
-			Summary:    msg,
-			OccurredAt: now,
-		})
-	})
-	if err != nil {
-		return domain.Matter{}, fmt.Errorf("engine.complete_matter(%s): %w", matterID, err)
-	}
-	if matter.ThreadID != "" {
-		s.scheduleAutoSediment(scope, matter.ThreadID, true)
-	}
-	return s.store.Matters().GetMatter(ctx, scope, matterID)
-}
-
-// CancelMatter transitions a Matter to MatterStateCanceled, cancels non-terminal steps/open gates,
-// releases any merge queue lease, and sends CancelRun to any active Runs on Nodes.
-func (s *Service) CancelMatter(ctx context.Context, scope domain.AuthScope, matterID, reason string) (domain.Matter, error) {
-	matter, err := s.store.Matters().GetMatter(ctx, scope, matterID)
-	if err != nil {
-		return domain.Matter{}, err
-	}
-	if matter.State == domain.MatterStateCanceled {
-		return matter, nil
-	}
-	now := s.now()
-	corr := obs.GetCorrelation(ctx)
-	runs, err := s.store.Runs().ListRunsByMatter(ctx, scope, matterID)
-	if err != nil {
-		return domain.Matter{}, fmt.Errorf("engine.cancel_matter.list_runs(%s): %w", matterID, err)
-	}
-	steps, err := s.store.Runs().ListStepsByMatter(ctx, scope, matterID)
-	if err != nil {
-		return domain.Matter{}, fmt.Errorf("engine.cancel_matter.list_steps(%s): %w", matterID, err)
-	}
-	gates, err := s.store.Gates().ListGatesByMatter(ctx, scope, matterID)
-	if err != nil {
-		return domain.Matter{}, fmt.Errorf("engine.cancel_matter.list_gates(%s): %w", matterID, err)
-	}
-
-	err = s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
-		if err := tx.Matters().TransitionMatterState(ctx, scope, matter.ID, matter.State, domain.MatterStateCanceled, now); err != nil {
-			return err
-		}
-		for _, st := range steps {
-			switch st.State {
-			case domain.StepStatePending, domain.StepStateReady, domain.StepStateRunning, domain.StepStateBlocked, domain.StepStateFailed:
-				if tErr := tx.Runs().TransitionStepState(ctx, scope, st.ID, st.State, domain.StepStateCanceled, now); tErr != nil {
-					obs.Logger(ctx).Warn("cancel step during cancel_matter failed", "step_id", st.ID, "err", tErr)
-				}
-			case domain.StepStateSucceeded, domain.StepStateSkipped, domain.StepStateCanceled:
-			}
-		}
-		for _, g := range gates {
-			if g.State == domain.GateStateOpen {
-				if gErr := tx.Gates().TransitionGateState(ctx, scope, g.ID, domain.GateStateOpen, domain.GateStateCanceled, "", "matter canceled", &now, now); gErr != nil {
-					obs.Logger(ctx).Warn("cancel gate during cancel_matter failed", "gate_id", g.ID, "err", gErr)
-				}
-			}
-		}
-		msg := strings.TrimSpace(reason)
-		if msg == "" {
-			msg = "Matter canceled"
-		}
-		if matter.ThreadID != "" {
-			if _, cErr := tx.Threads().CancelThreadInboxItems(ctx, scope, matter.ThreadID, nil, now); cErr != nil {
-				obs.Logger(ctx).Warn("cancel inbox items during cancel_matter failed", "thread_id", matter.ThreadID, "err", cErr)
-			}
-		}
-		for _, r := range runs {
-			if domain.IsActiveRunState(r.State) {
-				if _, revErr := tx.Auth().RevokeAccessTokenByRunID(ctx, scope, r.ID, now); revErr != nil {
-					return revErr
-				}
-				if err := EnqueueNodeCancelRunTx(ctx, tx, scope, r.NodeID, r.ID, "", corr.TraceID, now); err != nil {
-					return err
-				}
-			}
-		}
-		if err := enqueueMatterMilestoneTx(ctx, tx, scope, matter, matter.State, domain.MatterStateCanceled, msg, now); err != nil {
-			return err
-		}
-		return tx.Events().AppendEvent(ctx, scope, domain.Event{
-			SpaceID:    matter.SpaceID,
-			Visibility: domain.VisibilityPrivate,
-			Source:     "matter",
-			Identity:   domain.IdentityOwner,
-			Kind:       "matter.canceled",
-			MatterID:   matter.ID,
-			TraceID:    corr.TraceID,
-			Summary:    msg,
-			OccurredAt: now,
-		})
-	})
-	if err != nil {
-		return domain.Matter{}, fmt.Errorf("engine.cancel_matter(%s): %w", matterID, err)
-	}
-	if entry, found, mErr := s.store.MergeQueue().GetActiveByMatter(ctx, scope, matterID); mErr == nil && found {
-		s.releaseMergeLeaseAndPromoteNext(ctx, scope, entry.RepoDir, entry.TargetBranch, matterID, domain.MergeQueueStateCanceled)
-	}
-	return s.store.Matters().GetMatter(ctx, scope, matterID)
-}
-
 func (s *Service) openBudgetGate(ctx context.Context, scope domain.AuthScope, matter domain.Matter, step domain.Step, run domain.Run, reason string) (domain.Gate, error) {
 	now := s.now()
 	keySuffix := run.ID
@@ -1820,6 +1605,7 @@ func (s *Service) ResolveGate(ctx context.Context, scope domain.AuthScope, gateI
 	now := s.now()
 	corr := obs.GetCorrelation(ctx)
 	var resolved domain.Gate
+	var promoted *domain.MergeQueueEntry
 	err := s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
 		// Only options issued with this exact gate can trigger a state change.
 		current, err := tx.Gates().GetGate(ctx, scope, gateID)
@@ -1860,16 +1646,13 @@ func (s *Service) ResolveGate(ctx context.Context, scope domain.AuthScope, gateI
 					if mErr := enqueueMatterMilestoneTx(ctx, tx, scope, m, m.State, domain.MatterStateCanceled, fallbackTitleStr(note, "审批选择取消事项"), now); mErr != nil {
 						return mErr
 					}
-					if g.StepID != "" {
-						if st, stErr := tx.Runs().GetStep(ctx, scope, g.StepID); stErr == nil {
-							switch st.State {
-							case domain.StepStatePending, domain.StepStateReady, domain.StepStateRunning, domain.StepStateBlocked, domain.StepStateFailed:
-								if cErr := tx.Runs().TransitionStepState(ctx, scope, st.ID, st.State, domain.StepStateCanceled, now); cErr != nil {
-									return cErr
-								}
-							case domain.StepStateSucceeded, domain.StepStateSkipped, domain.StepStateCanceled:
-							}
-						}
+					runs, err := tx.Runs().ListRunsByMatter(ctx, scope, m.ID)
+					if err != nil {
+						return err
+					}
+					promoted, err = closeMatterTx(ctx, tx, scope, m, runs, domain.MatterStateCanceled, now)
+					if err != nil {
+						return err
 					}
 				case m.State == domain.MatterStateWaitingHuman:
 					if tErr := tx.Matters().TransitionMatterState(ctx, scope, m.ID, domain.MatterStateWaitingHuman, domain.MatterStateActive, now); tErr != nil {
@@ -1923,28 +1706,12 @@ func (s *Service) ResolveGate(ctx context.Context, scope domain.AuthScope, gateI
 			}
 		}
 		if chosenOption == "abort" && g.RunID != "" {
-			if curRun, rErr := tx.Runs().GetRun(ctx, scope, g.RunID); rErr == nil && domain.IsActiveRunState(curRun.State) {
-				if curRun.State == domain.RunStateQueued || curRun.State == domain.RunStateDispatching || curRun.State == domain.RunStateRunning || curRun.State == domain.RunStateAwaitingApproval {
-					nextState := domain.RunStateCancelling
-					if curRun.State == domain.RunStateQueued {
-						nextState = domain.RunStateCanceled
-					}
-					if err := tx.Runs().TransitionRunState(ctx, scope, curRun.ID, curRun.State, nextState, domain.RunPatch{
-						Summary:   "Aborted via gate resolution",
-						UpdatedAt: now,
-					}); err != nil {
-						return err
-					}
-					if nextState == domain.RunStateCanceled {
-						if _, revErr := tx.Auth().RevokeAccessTokenByRunID(ctx, scope, curRun.ID, now); revErr != nil {
-							return revErr
-						}
-						if err := EnqueueRunTerminalTx(ctx, tx, scope, curRun.ID, nil, corr.TraceID, now); err != nil {
-							return err
-						}
-					}
-				}
-				if err := EnqueueNodeCancelRunTx(ctx, tx, scope, curRun.NodeID, curRun.ID, "", corr.TraceID, now); err != nil {
+			curRun, err := tx.Runs().GetRun(ctx, scope, g.RunID)
+			if err != nil && !errors.Is(err, domain.ErrNotFound) {
+				return err
+			}
+			if err == nil && domain.IsActiveRunState(curRun.State) {
+				if err := stopRunTx(ctx, tx, scope, curRun, g.SpaceID, now); err != nil {
 					return err
 				}
 			}
@@ -1966,6 +1733,9 @@ func (s *Service) ResolveGate(ctx context.Context, scope domain.AuthScope, gateI
 	})
 	if err != nil {
 		return domain.Gate{}, fmt.Errorf("engine.resolve_gate(%s): %w", gateID, err)
+	}
+	if promoted != nil {
+		s.advancePromotedEntry(ctx, scope, promoted)
 	}
 	if resolved.Kind == domain.GateKindCodeMerge {
 		if mergeErr := s.executeCodeMergeGateResolution(ctx, scope, resolved, chosenOption); mergeErr != nil {

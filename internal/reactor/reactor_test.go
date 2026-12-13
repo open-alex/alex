@@ -258,3 +258,7 @@ func TestReactorOutboxRetryAndCancelableTimerWithSynctest(t *testing.T) {
 		}
 	})
 }
+
+func (f *fakeOutboxRepo) CancelMatterTimers(context.Context, domain.AuthScope, string, string, time.Time) (int64, error) {
+	return 0, nil
+}

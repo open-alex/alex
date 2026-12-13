@@ -80,6 +80,9 @@ func (s *Server) handleGoals(w http.ResponseWriter, r *http.Request, scope domai
 			dto := mapGoalRevision(g)
 			if w, ok := work[g.Id]; ok {
 				dto.Work = &openapi.GoalWork{OriginThread: w.OriginThread, OriginEntry: w.OriginEntry, MatterThread: w.MatterThread, MatterState: w.MatterState, GateState: w.GateState, PendingGates: w.PendingGates, GateAt: w.GateAt, RunCreatedAt: w.RunCreatedAt}
+				if len(w.ActiveRunStates) > 0 {
+					dto.Work.ActiveRunStates = &w.ActiveRunStates
+				}
 				if w.Execution != nil {
 					dto.Work.Execution = executionDTO(*w.Execution)
 				}

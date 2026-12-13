@@ -1,3 +1,4 @@
+import {activeStates,closedMessage,confirmClosure,confirmStop} from "../lib/workStatus";
 import { useMatterPresence } from "../lib/decisionNotices";
 import { useWorkspace, runSource } from "../components/workspace/session";
 import { RunFiles } from "../components/workspace/Review";
@@ -633,7 +634,7 @@ export default function ThreadView({
   const isMatterClosed = isTerminalMatterState(matter?.state);
   const isThreadArchived = thread?.state === "archived";
   const readOnlyBanner = isMatterClosed
-    ? `该事项已${matter?.state === "canceled" ? "取消" : "完成"}，点击右上角「重新打开」或在看板拖拽回「进行中」后再继续对话。`
+    ? `该事项已${matter?.state === "canceled" ? "取消" : "完成"}，点击右上角「重新打开」或在看板拖拽回「未结束」后再继续对话。`
     : isThreadArchived
       ? "该会话已归档，在右上角菜单取消归档后可继续对话。"
       : null;
@@ -760,22 +761,16 @@ export default function ThreadView({
     }
   };
 
-  const handleMoveMatter = async (nextState: MoveMatterRequest["state"], reason: string) => {
+  const handleMoveMatter = async (nextState: MoveMatterRequest["state"], reason: string, confirmed = false) => {
     if (!matter || matter.state === nextState) return;
     const closing = nextState === "done" || nextState === "canceled";
     const reopening = isTerminalMatterState(matter.state) && !closing;
-    if (
-      nextState === "canceled" &&
-      (hasActiveRun || openGates.length > 0) &&
-      !window.confirm(`确定取消「${matter.title}」？活跃运行与未决审批会同步终止。`)
-    ) {
-      return;
-    }
+    if (!confirmed && !confirmClosure(matter,nextState,openGates.length)) return;
     try {
-      await api.moveMatter(matter.id, nextState, reason);
+      const moved = await api.moveMatter(matter.id, nextState, reason);
       const label = getMatterStateMeta(nextState).label;
-      if (closing && (hasActiveRun || openGates.length > 0)) {
-        onNotify("info", `已移至「${label}」，并同步取消活跃运行 / 未决审批`);
+      if (closing) {
+        onNotify("info", closedMessage(moved));
       } else if (reopening) {
         onNotify("success", `已重新打开事项并移至「${label}」`);
       } else {
@@ -854,8 +849,9 @@ export default function ThreadView({
 
   const handleCancelRun = async (runId: string) => {
     try {
-      await api.cancelRun(runId);
-      onNotify("info", "已向 Node 发送中断信号");
+      if (!confirmStop(true)) return;
+      const stopped = await api.cancelRun(runId);
+      onNotify("info", stopped.state === "canceled" ? "本次执行已取消" : "已请求停止，等待节点回执");
       await loadDetail();
     } catch (err) {
       onNotify("error", err instanceof Error ? err.message : "中断失败");
@@ -1044,7 +1040,7 @@ export default function ThreadView({
                   <span aria-hidden="true" className="shrink-0 opacity-45">
                     ·
                   </span>
-                  <MatterStateInline state={matter.state} hasActiveRun={hasActiveRun} />
+                  <MatterStateInline state={matter.state} hasActiveRun={runs.some(r => r.state==="running")} />
                   {matter.origin_thread_id && onOpenThread && (
                     <>
                       <span aria-hidden="true" className="hidden shrink-0 opacity-45 @[480px]:inline">
@@ -1443,7 +1439,7 @@ export default function ThreadView({
                                 <span className="flex min-w-0 items-center gap-2">
                                   <MatterStateInline
                                     state={sm.state}
-                                    hasActiveRun={isActiveRunState(sm.latest_run_state ?? "")}
+                                    hasActiveRun={activeStates(sm).includes("running")}
                                     className="text-[11px]"
                                   />
                                   <span className="truncate font-medium text-ink">{sm.title}</span>
@@ -1476,7 +1472,7 @@ export default function ThreadView({
                         <span className="flex min-w-0 items-center gap-2">
                           <MatterStateInline
                             state={sm.state}
-                            hasActiveRun={isActiveRunState(sm.latest_run_state ?? "")}
+                            hasActiveRun={activeStates(sm).includes("running")}
                             className="text-[11px]"
                           />
                           <span className="truncate font-medium text-ink">{sm.title}</span>
@@ -1505,7 +1501,7 @@ export default function ThreadView({
                   key={matter.id}
                   matter={matter}
                   runs={runs}
-                  move={handleMoveMatter}
+                  move={(state,reason) => handleMoveMatter(state,reason,true)}
                   files={desk.reveal}
                 />
               )}

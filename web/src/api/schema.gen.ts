@@ -2153,6 +2153,7 @@ export interface components {
             origin_thread: string;
             origin_entry: string;
             matter_thread: string;
+            active_run_states?: string[];
             matter_state: string;
             gate_state: string;
             pending_gates: number;
@@ -2599,6 +2600,7 @@ export interface components {
             latest_model?: string;
             latest_node_id?: string;
             latest_run_state?: string;
+            active_run_states?: string[];
             /** Format: date-time */
             latest_run_update?: string;
             /** @description Most recent decision recorded for a linked child matter, without private notes or evidence */
@@ -3543,6 +3545,7 @@ export interface components {
             active_run_state?: string;
             /** Format: date-time */
             active_run_stall_at?: string;
+            active_run_states?: string[];
             /** Format: date-time */
             active_run_updated_at?: string;
             active_node_id?: string;
@@ -4880,7 +4883,10 @@ export interface operations {
     };
     listMatters: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Last matter ID on previous page (100 rows per page). */
+                before?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;

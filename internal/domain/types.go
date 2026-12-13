@@ -254,6 +254,7 @@ type Step struct {
 
 // Run represents a single execution attempt of either a planned Matter Step or a conversational Thread Turn.
 type Run struct {
+	StopRequested     bool
 	ID                string
 	TenantID          string
 	MatterID          string

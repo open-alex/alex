@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/open-alex/alex/api/gen/openapi"
@@ -103,22 +104,34 @@ func (s *Server) writeThreadDetail(ctx context.Context, w http.ResponseWriter, s
 	dto := s.enrichThreadDTO(ctx, scope, t)
 	var matterDTO *openapi.MatterDTO
 	var stepDTOs []openapi.StepDTO
-	if m, found, mErr := s.store.Matters().GetMatterByThread(ctx, scope, t.ID); mErr == nil && found {
+	if m, found, mErr := s.store.Matters().GetMatterByThread(ctx, scope, t.ID); mErr != nil {
+		writeJSONError(w, 500, "无法读取关联事项")
+		return
+	} else if found {
 		md := toMatterDTO(m)
-		if mRuns, rErr := s.store.Runs().ListRunsByMatter(ctx, scope, m.ID); rErr == nil {
-			applyMatterRunSummary(&md, mRuns)
-			runs = mergeRunsByID(runs, mRuns)
+		mRuns, rErr := s.store.Runs().ListRunsByMatter(ctx, scope, m.ID)
+		if rErr != nil {
+			writeJSONError(w, 500, "无法读取执行状态")
+			return
 		}
+		applyMatterRunSummary(&md, mRuns)
+		runs = mergeRunsByID(runs, mRuns)
 		matterDTO = &md
-		if steps, sErr := s.store.Runs().ListStepsByMatter(ctx, scope, m.ID); sErr == nil {
-			stepDTOs = make([]openapi.StepDTO, 0, len(steps))
-			for _, st := range steps {
-				stepDTOs = append(stepDTOs, toStepDTO(st))
-			}
+		steps, sErr := s.store.Runs().ListStepsByMatter(ctx, scope, m.ID)
+		if sErr != nil {
+			writeJSONError(w, 500, "无法读取步骤")
+			return
 		}
-		if mGates, gErr := s.store.Gates().ListGatesByMatter(ctx, scope, m.ID); gErr == nil {
-			gates = mergeGatesByID(gates, mGates)
+		stepDTOs = make([]openapi.StepDTO, 0, len(steps))
+		for _, st := range steps {
+			stepDTOs = append(stepDTOs, toStepDTO(st))
 		}
+		mGates, gErr := s.store.Gates().ListGatesByMatter(ctx, scope, m.ID)
+		if gErr != nil {
+			writeJSONError(w, 500, "无法读取审批")
+			return
+		}
+		gates = mergeGatesByID(gates, mGates)
 	}
 	var ids []string
 	if t.Kind == domain.ThreadKindMain && t.OriginMaskID == "" && t.SourceChannel == "web" {
@@ -408,7 +421,7 @@ func (s *Server) handleMoveMatter(w http.ResponseWriter, r *http.Request, scope 
 			"state":     string(moved.State),
 		})
 	}
-	writeJSON(w, http.StatusOK, toMatterDTO(moved))
+	s.writeMovedMatter(w, r, scope, moved)
 }
 
 func (s *Server) handleRouteInboundChannel(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
@@ -907,6 +920,12 @@ func mergeRunsByID(a, b []domain.Run) []domain.Run {
 			out = append(out, r)
 		}
 	}
+	slices.SortFunc(out, func(a, b domain.Run) int {
+		if c := a.CreatedAt.Compare(b.CreatedAt); c != 0 {
+			return c
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
 	return out
 }
 

@@ -86,6 +86,22 @@ func EnqueueRunTerminalTx(ctx context.Context, tx domain.Repos, scope domain.Aut
 
 // EnqueueNodeCancelRunTx schedules durable cancellation delivery to nodeID inside the caller's transaction.
 func EnqueueNodeCancelRunTx(ctx context.Context, tx domain.Repos, scope domain.AuthScope, nodeID, runID, subtaskID, traceID string, now time.Time) error {
+	return enqueueStop(ctx, tx, scope, nodeID, runID, subtaskID, traceID, "", now)
+}
+
+// ReconcileStopTx reasserts one pending stop per confirmed live journal snapshot.
+// The original outbox command may already have been delivered before disconnect.
+func ReconcileStopTx(ctx context.Context, tx domain.Repos, scope domain.AuthScope, r domain.Run, live domain.RunState, now time.Time) error {
+	if !r.StopRequested {
+		return nil
+	}
+	if err := tx.Runs().TransitionRunState(ctx, scope, r.ID, live, domain.RunStateCancelling, domain.RunPatch{UpdatedAt: now, Summary: "Cancellation requested"}); err != nil {
+		return err
+	}
+	return enqueueStop(ctx, tx, scope, r.NodeID, r.ID, "", r.TraceID, fmt.Sprintf(":reconcile:%d", r.UpdatedAt.UnixNano()), now)
+}
+
+func enqueueStop(ctx context.Context, tx domain.Repos, scope domain.AuthScope, nodeID, runID, subtaskID, traceID, suffix string, now time.Time) error {
 	nodeID = strings.TrimSpace(nodeID)
 	runID = strings.TrimSpace(runID)
 	if nodeID == "" || runID == "" {
@@ -108,7 +124,7 @@ func EnqueueNodeCancelRunTx(ctx context.Context, tx domain.Repos, scope domain.A
 		ID:             domain.NewID(),
 		Topic:          OutboxTopicNodeCancelRun,
 		PayloadJSON:    body,
-		IdempotencyKey: fmt.Sprintf("cancel_run:%s:%s", runID, strings.TrimSpace(subtaskID)),
+		IdempotencyKey: fmt.Sprintf("cancel_run:%s:%s", runID, strings.TrimSpace(subtaskID)) + suffix,
 		TraceID:        traceID,
 		RunAt:          now,
 		MaxAttempts:    10,

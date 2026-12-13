@@ -203,6 +203,22 @@ func (s *Service) ScheduleThreadWakeup(ctx context.Context, scope domain.AuthSco
 		UpdatedAt:   now,
 	}
 	err = s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
+		current, readErr := tx.Threads().GetThread(ctx, scope, thread.ID)
+		if readErr != nil {
+			return readErr
+		}
+		if current.OwnerUserID != scope.UserID || current.SpaceID != thread.SpaceID || current.State != domain.ThreadStateOpen || !current.UpdatedAt.Equal(thread.UpdatedAt) {
+			return domain.ErrConflict
+		}
+		if linkedMatter != nil {
+			latest, mErr := tx.Matters().GetMatter(ctx, scope, matterID)
+			if mErr != nil {
+				return mErr
+			}
+			if latest.OwnerUserID != scope.UserID || latest.ThreadID != thread.ID || latest.State != linkedMatter.State || !latest.UpdatedAt.Equal(linkedMatter.UpdatedAt) {
+				return domain.ErrConflict
+			}
+		}
 		if err := tx.Outbox().ScheduleTimer(ctx, scope, tm); err != nil {
 			return err
 		}

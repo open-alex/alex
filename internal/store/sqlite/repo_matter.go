@@ -333,7 +333,7 @@ func (b *repoBundle) GetMatter(ctx context.Context, scope domain.AuthScope, id s
 		return domain.Matter{}, err
 	}
 	var row matterRow
-	if err := b.r.WithContext(ctx).Where("tenant_id = ? AND id = ?", scope.TenantID, id).First(&row).Error; err != nil {
+	if err := b.r.WithContext(ctx).Where("tenant_id = ? AND owner_user_id = ? AND id = ?", scope.TenantID, scope.UserID, id).First(&row).Error; err != nil {
 		return domain.Matter{}, b.store.classifyErr(err)
 	}
 	return mapMatter(row)
@@ -348,7 +348,7 @@ func (b *repoBundle) GetMatterByThread(ctx context.Context, scope domain.AuthSco
 		return domain.Matter{}, false, nil
 	}
 	var row matterRow
-	err = b.r.WithContext(ctx).Where("tenant_id = ? AND thread_id = ?", scope.TenantID, threadID).First(&row).Error
+	err = b.r.WithContext(ctx).Where("tenant_id = ? AND owner_user_id = ? AND thread_id = ?", scope.TenantID, scope.UserID, threadID).First(&row).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return domain.Matter{}, false, nil
@@ -391,9 +391,16 @@ func (b *repoBundle) ListMatters(ctx context.Context, scope domain.AuthScope, fi
 	if err != nil {
 		return nil, err
 	}
-	q := b.r.WithContext(ctx).Model(&matterRow{}).Where("tenant_id = ?", scope.TenantID)
+	q := b.r.WithContext(ctx).Model(&matterRow{}).Where("tenant_id = ? AND owner_user_id = ?", scope.TenantID, scope.UserID)
+	if filter.Before != "" {
+		var mark matterRow
+		if err := b.r.WithContext(ctx).Select("id", "created_at").Where("tenant_id = ? AND owner_user_id = ? AND id = ?", scope.TenantID, scope.UserID, filter.Before).First(&mark).Error; err != nil {
+			return nil, b.store.classifyErr(err)
+		}
+		q = q.Where("(created_at,id) < (?,?)", mark.CreatedAt, mark.ID)
+	}
 	if len(filter.SourceThreads) > 0 {
-		q = q.Where("owner_user_id = ? AND (thread_id IN ? OR origin_thread_id IN ?)", scope.UserID, filter.SourceThreads, filter.SourceThreads)
+		q = q.Where("(thread_id IN ? OR origin_thread_id IN ?)", filter.SourceThreads, filter.SourceThreads)
 	}
 	if filter.SpaceID != "" {
 		q = q.Where("space_id = ?", filter.SpaceID)

@@ -1,8 +1,9 @@
+import {executionSummary} from "../lib/workStatus";
 import type { Goal } from "../api/client";
 import { ExecutionLine, executionLabel } from "../components/ade/ExecutionLine";
 
 const matterStates: Record<string,string> = {
-  intake: "待规划", active: "进行中", waiting_human: "等你决定",
+  intake: "待规划", active: "未结束", waiting_human: "等你决定",
   waiting_external: "等待外部条件", verifying: "待验收", done: "已完成", canceled: "已取消",
 };
 const gateStates: Record<string,string> = {
@@ -32,7 +33,7 @@ function needsReview(g: Goal) {
   const state = work?.execution?.state;
   return Boolean(g.matter && (!work?.matter_thread || work.pending_gates ||
     ["waiting_human","waiting_external","verifying","canceled"].includes(work.matter_state) ||
-    state?.startsWith("failed_") || state === "outcome_unknown" || state === "awaiting_approval"));
+    work.active_run_states?.some(state => state === "awaiting_approval" || state === "outcome_unknown") || state?.startsWith("failed_") || state === "outcome_unknown" || state === "awaiting_approval"));
 }
 
 export function needsAttention(g: Goal) {
@@ -70,7 +71,9 @@ export function workLabel(g: Goal) {
   const status = state === "succeeded"
     ? g.status === "done" ? "运行成功" : "运行成功，目标未达成"
     : state ? executionLabel(state) : "暂无运行";
-  return [status,work.pending_gates ? "待审批 " + work.pending_gates : ""].filter(Boolean).join(" · ");
+  const live = executionSummary(work.active_run_states ?? []);
+  const previous = live && state && !work.active_run_states?.includes(state) ? "最近一次 · " + status : "";
+  return [live || status, previous,work.pending_gates ? "待审批 " + work.pending_gates : ""].filter(Boolean).join(" · ");
 }
 
 export function GoalWorkDetail({goal:g,select}:{goal:Goal;select:(id:string)=>void}) {

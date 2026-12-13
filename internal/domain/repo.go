@@ -102,6 +102,7 @@ type ArtifactRepo interface {
 
 // MatterFilter restricts Matter listings.
 type MatterFilter struct {
+	Before        string
 	SourceThreads []string
 	SpaceID       string
 	ProjectID     string
@@ -244,6 +245,7 @@ type OutboxTimerRepo interface {
 	TimerPending(ctx context.Context, scope AuthScope, id string) (bool, error)
 	ListScheduledTimers(ctx context.Context, scope AuthScope, kind string, limit int) ([]Timer, error)
 	CancelTimerByID(ctx context.Context, scope AuthScope, id string, updatedAt time.Time) (bool, error)
+	CancelMatterTimers(ctx context.Context, scope AuthScope, kind, matterID string, updatedAt time.Time) (int64, error)
 	CancelTimersByKey(ctx context.Context, scope AuthScope, cancelOnKey string, updatedAt time.Time) (int64, error)
 	LeaseDueTimers(ctx context.Context, now time.Time, leaseTTL time.Duration, limit int) ([]Timer, error)
 	MarkTimerFired(ctx context.Context, id string, updatedAt time.Time) error

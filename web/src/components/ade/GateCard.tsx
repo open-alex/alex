@@ -1,3 +1,4 @@
+import {closureImpact} from "../../lib/workStatus";
 import { useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-alert-dialog";
 import * as Collapsible from "@radix-ui/react-collapsible";
@@ -319,7 +320,7 @@ export function Acceptance({
   const conclusion = outcomeText({ ...matter, latest_summary: last?.summary || matter.latest_summary });
   const labels = { active: "退回补充", done: "验收通过", canceled: "取消事项" };
   const help = {
-    active: "事项将回到进行中。可在会话中补充要求，确认后再发送。",
+    active: "事项将重新打开，不会自动执行。可在会话中补充要求，确认后再发送。",
     done: "将标记事项完成。请先核对交付物和最后一轮的结论。",
     canceled: "将终止这件事项。",
   };
@@ -372,7 +373,7 @@ export function Acceptance({
         <Confirm
           title={labels[target] + "？"}
           label={"确认" + labels[target]}
-          description={help[target]}
+          description={help[target] + (target === "active" ? "" : closureImpact(matter))}
           danger={target === "canceled"}
           busy={busy}
           back={() => setTarget(undefined)}

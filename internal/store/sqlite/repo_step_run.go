@@ -298,6 +298,7 @@ func (b *repoBundle) CreateRun(ctx context.Context, scope domain.AuthScope, run 
 		LastCheckpointRef:     run.LastCheckpointRef,
 		ReadOnly:              run.ReadOnly,
 		FallbackHarnessesJSON: fallbacksJSON,
+		StopRequested:         run.StopRequested,
 		LastAckedSeq:          run.LastAckedSeq,
 		TraceID:               run.TraceID,
 		Prompt:                run.Prompt,
@@ -355,6 +356,8 @@ func (b *repoBundle) ListRunsByMatter(ctx context.Context, scope domain.AuthScop
 	}
 	return out, nil
 }
+
+var liveRunStates = []domain.RunState{domain.RunStateQueued, domain.RunStateDispatching, domain.RunStateRunning, domain.RunStateAwaitingApproval, domain.RunStateCancelling, domain.RunStateOutcomeUnknown}
 
 func (b *repoBundle) ListRunsByMatters(ctx context.Context, scope domain.AuthScope, matterIDs []string) ([]domain.Run, error) {
 	scope, err := requireScope(scope)
@@ -481,6 +484,9 @@ func (b *repoBundle) TransitionRunState(ctx context.Context, scope domain.AuthSc
 	updates := map[string]any{
 		"state":      string(to),
 		"updated_at": updatedAt.UTC().UnixNano(),
+	}
+	if to == domain.RunStateCancelling || from == domain.RunStateCancelling {
+		updates["stop_requested"] = true
 	}
 	if patch.Summary != "" {
 		updates["summary"] = patch.Summary
@@ -636,6 +642,7 @@ func mapRun(row runRow) domain.Run {
 		LastCheckpointRef: row.LastCheckpointRef,
 		ReadOnly:          row.ReadOnly,
 		FallbackHarnesses: fallbacks,
+		StopRequested:     row.StopRequested,
 		LastAckedSeq:      row.LastAckedSeq,
 		TraceID:           row.TraceID,
 		Prompt:            row.Prompt,

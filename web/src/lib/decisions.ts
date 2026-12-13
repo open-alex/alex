@@ -1,3 +1,4 @@
+import { activeStates, executionSummary, idleReason } from "./workStatus";
 import type { GateDTO, GateOptionDTO, MatterDTO, FrontDeskStreamItemDTO } from "../api/client";
 import { cleanSummaryLine } from "./format";
 
@@ -82,8 +83,11 @@ export function consequence(gate: GateDTO, opt: GateOptionDTO) {
   return "仅提交本次选择。执行结果将在会话中更新。";
 }
 export function streamStatus(s: FrontDeskStreamItemDTO) {
-  if (s.group === "archived" || s.state === "archived")
+  const live = activeStates(s);
+  if (live.length > 1) return executionSummary(live) + (s.open_gate_count && !live.includes("awaiting_approval") ? " · 另有待决定" : "");
+  if (!live.length && !s.open_gate_count && !["waiting_human","verifying","active","waiting_external"].includes(s.matter_state || "") && (s.group === "archived" || s.state === "archived"))
     return s.matter_state === "done" ? "已完成" : s.matter_state === "canceled" ? "已取消" : "已归档";
+  if (live.length === 1 && !s.active_run_state) return executionSummary(live);
   if (s.active_run_state === "outcome_unknown") return "待核对";
   if (s.active_run_state === "running" && s.open_gate_count) return "运行中 · 另有待决定";
   if (s.open_gate_count || s.active_run_state === "awaiting_approval" || s.matter_state === "waiting_human")
@@ -92,7 +96,8 @@ export function streamStatus(s: FrontDeskStreamItemDTO) {
   if (s.active_run_state === "queued") return "排队中";
   if (s.active_run_state === "cancelling") return "停止中";
   if (s.active_run_stall_at && Date.parse(s.active_run_stall_at) <= Date.now()) return "无新进展";
-  if (s.group === "working" || s.active_run_state) return "运行中";
+  if (s.active_run_state === "dispatching") return "派发中";
+  if (s.active_run_state === "running") return "运行中";
   if (s.group === "needs_you" && s.queued_count > 0) return "未派发";
   if (s.matter_state === "verifying") return "待验收";
   if (s.group === "needs_you") return "需关注";
@@ -100,6 +105,7 @@ export function streamStatus(s: FrontDeskStreamItemDTO) {
   if (s.matter_state === "canceled") return "已取消";
   if (s.matter_state === "waiting_external") return "等待外部";
   if (s.timer_count) return "已定时";
+  if (s.matter_state === "active") return "未结束 · 无执行";
   return "空闲";
 }
 export function matterStatus(m: MatterDTO) {
@@ -112,7 +118,7 @@ export function matterStatus(m: MatterDTO) {
     intake: "待开始",
     active: "进行中",
   };
-  return labels[m.state] || "查看状态";
+  return executionSummary(activeStates(m)) || idleReason(m) || labels[m.state] || "查看状态";
 }
 export function nextWakeupText(s: FrontDeskStreamItemDTO) {
   if (!s.next_wakeup_at || s.active_run_state || !["等待外部", "已定时"].includes(streamStatus(s))) return "";

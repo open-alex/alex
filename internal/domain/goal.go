@@ -107,6 +107,7 @@ type GoalRevision struct {
 
 // GoalWork projects live state separately from immutable goal revisions.
 type GoalWork struct {
+	ActiveRunStates                                                 []string
 	OriginThread, OriginEntry, MatterThread, MatterState, GateState string
 	PendingGates                                                    int
 	GateAt, RunCreatedAt                                            *time.Time

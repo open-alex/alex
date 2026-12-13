@@ -85,6 +85,9 @@ func (b *repoBundle) GetThread(ctx context.Context, scope domain.AuthScope, id s
 	if err := b.r.WithContext(ctx).Where("tenant_id = ? AND id = ?", scope.TenantID, id).First(&row).Error; err != nil {
 		return domain.Thread{}, b.store.classifyErr(err)
 	}
+	if row.OwnerUserID != scope.UserID {
+		return domain.Thread{}, domain.ErrForbidden
+	}
 	return mapThread(row), nil
 }
 
@@ -110,9 +113,9 @@ func (b *repoBundle) ListThreads(ctx context.Context, scope domain.AuthScope, fi
 	if err != nil {
 		return nil, err
 	}
-	q := b.r.WithContext(ctx).Model(&threadRow{}).Where("tenant_id = ?", scope.TenantID)
+	q := b.r.WithContext(ctx).Model(&threadRow{}).Where("tenant_id = ? AND owner_user_id = ?", scope.TenantID, scope.UserID)
 	if len(filter.IDs) > 0 {
-		q = q.Where("owner_user_id = ? AND id IN ?", scope.UserID, filter.IDs)
+		q = q.Where("id IN ?", filter.IDs)
 	}
 	if filter.Catalog {
 		if !filter.IncludeSystem {
@@ -125,7 +128,6 @@ func (b *repoBundle) ListThreads(ctx context.Context, scope domain.AuthScope, fi
 		}
 	}
 	if filter.Cursor != "" || filter.Search != "" || filter.Topic != "" || filter.Catalog {
-		q = q.Where("owner_user_id = ?", scope.UserID)
 		if filter.Cursor != "" {
 			var mark threadRow
 			if err := b.r.WithContext(ctx).Select("id", "created_at", "last_turn_at").Where("tenant_id = ? AND owner_user_id = ? AND space_id = ? AND id = ?", scope.TenantID, scope.UserID, filter.SpaceID, filter.Cursor).First(&mark).Error; err != nil {
@@ -159,8 +161,22 @@ func (b *repoBundle) ListThreads(ctx context.Context, scope domain.AuthScope, fi
 		q = q.Where("state = ?", string(filter.State))
 	}
 	var rows []threadRow
+	limit := normalizeLimit(filter.Limit)
+	if filter.FrontDesk {
+		// Keep the recent window bounded without losing older pending decisions or parallel work.
+		q = q.Where(`(id IN (SELECT id FROM threads WHERE tenant_id=? AND owner_user_id=? AND space_id=?
+ ORDER BY COALESCE(last_turn_at,created_at) DESC,id DESC LIMIT ?)
+ OR id IN (SELECT thread_id FROM gates WHERE tenant_id=? AND owner_user_id=? AND space_id=? AND state='open')
+ OR id IN (SELECT thread_id FROM runs WHERE tenant_id=? AND state IN ?)
+ OR id IN (SELECT thread_id FROM matters WHERE tenant_id=? AND owner_user_id=? AND space_id=?
+ AND (state NOT IN ('done','canceled') OR id IN (SELECT matter_id FROM runs WHERE tenant_id=? AND state IN ?)
+ OR id IN (SELECT matter_id FROM gates WHERE tenant_id=? AND owner_user_id=? AND state='open'))))`,
+			scope.TenantID, scope.UserID, filter.SpaceID, limit, scope.TenantID, scope.UserID, filter.SpaceID, scope.TenantID, liveRunStates,
+			scope.TenantID, scope.UserID, filter.SpaceID, scope.TenantID, liveRunStates, scope.TenantID, scope.UserID)
+	} else {
+		q = q.Limit(limit)
+	}
 	if err := q.Order("COALESCE(last_turn_at, created_at) DESC, id DESC").
-		Limit(normalizeLimit(filter.Limit)).
 		Find(&rows).Error; err != nil {
 		return nil, b.store.classifyErr(err)
 	}

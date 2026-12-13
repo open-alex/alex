@@ -34,6 +34,7 @@ type frontDeskStreamItemDTO struct {
 	OpenGateCount      int        `json:"open_gate_count"`
 	ActiveRunUpdatedAt *time.Time `json:"active_run_updated_at,omitempty"`
 	ActiveRunStallAt   *time.Time `json:"active_run_stall_at,omitempty"`
+	ActiveRunStates    []string   `json:"active_run_states,omitempty"`
 	ActiveRunState     string     `json:"active_run_state,omitempty"`
 	ActiveNodeID       string     `json:"active_node_id,omitempty"`
 	ActiveHarness      string     `json:"active_harness,omitempty"`
@@ -153,15 +154,16 @@ func (s *Server) handleListFrontDeskStreams(w http.ResponseWriter, r *http.Reque
 	}
 	threads, err := s.store.Threads().ListThreads(r.Context(), scope, domain.ThreadFilter{
 		SpaceID: spaceID,
-		Limit:   80,
+		Limit:   80, FrontDesk: true,
 	})
 	if err != nil {
 		writeFrontDeskErr(w, err)
 		return
 	}
-	openGates, gErr := s.store.Gates().ListOpenGates(r.Context(), scope, spaceID, 200)
+	openGates, gErr := s.store.Gates().ListOpenGates(r.Context(), scope, spaceID, -1)
 	if gErr != nil {
-		openGates = nil
+		writeFrontDeskErr(w, gErr)
+		return
 	}
 	gatesByThread := make(map[string]int, len(openGates))
 	gatesByMatter := make(map[string]int, len(openGates))
@@ -184,7 +186,8 @@ func (s *Server) handleListFrontDeskStreams(w http.ResponseWriter, r *http.Reque
 
 	timers, tErr := s.engine.ListThreadTimers(r.Context(), scope, "")
 	if tErr != nil {
-		timers = nil
+		writeFrontDeskErr(w, tErr)
+		return
 	}
 	timersByThread := make(map[string]int, len(timers))
 	nextWakeup := make(map[string]engine.ThreadTimerView, len(timers))
@@ -248,7 +251,10 @@ func (s *Server) handleListFrontDeskStreams(w http.ResponseWriter, r *http.Reque
 		}
 		gateCount := gatesByThread[th.ID]
 		var firstGateTitle string
-		if m, found, mErr := s.store.Matters().GetMatterByThread(r.Context(), scope, th.ID); mErr == nil && found {
+		if m, found, mErr := s.store.Matters().GetMatterByThread(r.Context(), scope, th.ID); mErr != nil {
+			writeFrontDeskErr(w, mErr)
+			return
+		} else if found {
 			item.MatterID = m.ID
 			item.MatterState = string(m.State)
 			item.OriginThreadID = strings.TrimSpace(m.OriginThreadID)
@@ -286,28 +292,16 @@ func (s *Server) handleListFrontDeskStreams(w http.ResponseWriter, r *http.Reque
 
 		runs, rErr := s.store.Runs().ListRunsByThread(r.Context(), scope, th.ID)
 		if rErr != nil {
-			runs = nil
+			writeFrontDeskErr(w, rErr)
+			return
 		}
 		if item.MatterID != "" {
-			if mRuns, mrErr := s.store.Runs().ListRunsByMatter(r.Context(), scope, item.MatterID); mrErr == nil && len(mRuns) > 0 {
-				seenRun := make(map[string]struct{}, len(runs)+len(mRuns))
-				for _, rObj := range runs {
-					seenRun[rObj.ID] = struct{}{}
-				}
-				for _, rObj := range mRuns {
-					if _, dup := seenRun[rObj.ID]; dup {
-						continue
-					}
-					seenRun[rObj.ID] = struct{}{}
-					runs = append(runs, rObj)
-				}
-				slices.SortFunc(runs, func(a, b domain.Run) int {
-					if c := a.CreatedAt.Compare(b.CreatedAt); c != 0 {
-						return c
-					}
-					return strings.Compare(a.ID, b.ID)
-				})
+			mRuns, err := s.store.Runs().ListRunsByMatter(r.Context(), scope, item.MatterID)
+			if err != nil {
+				writeFrontDeskErr(w, err)
+				return
 			}
+			runs = mergeRunsByID(runs, mRuns)
 		}
 		var latestRun *domain.Run
 		for _, rObj := range slices.Backward(runs) {
@@ -316,22 +310,26 @@ func (s *Server) handleListFrontDeskStreams(w http.ResponseWriter, r *http.Reque
 				cp := rObj
 				latestRun = &cp
 			}
-			if item.ActiveHarness == "" {
+			if item.ActiveRunState == "" && item.ActiveHarness == "" {
 				item.ActiveHarness = rObj.HarnessInstanceID
 				item.ActiveNodeID = rObj.NodeID
 			}
-			if item.WorktreePath == "" && rObj.WorktreePath != "" {
+			if item.ActiveRunState == "" && item.WorktreePath == "" && rObj.WorktreePath != "" {
 				item.WorktreePath = rObj.WorktreePath
 			}
 			if domain.IsActiveRunState(rObj.State) {
-				item.useActiveRun(rObj)
-				break
+				item.ActiveRunStates = append(item.ActiveRunStates, string(rObj.State))
+				if item.ActiveRunState == "" {
+					item.useActiveRun(rObj)
+				}
 			}
 		}
 		queued, qErr := s.store.Threads().ListQueuedThreadInbox(r.Context(), scope, th.ID, 32)
-		if qErr == nil {
-			item.QueuedCount = len(queued)
+		if qErr != nil {
+			writeFrontDeskErr(w, qErr)
+			return
 		}
+		item.QueuedCount = len(queued)
 
 		// Clear stale transient dispatch status lines once no run is actually active.
 		if item.ActiveRunState == "" && isTransientDispatchStatusLine(item.StatusLine) {
@@ -340,7 +338,10 @@ func (s *Server) handleListFrontDeskStreams(w http.ResponseWriter, r *http.Reque
 
 		var planHaltedSummary string
 		if item.MatterID != "" && item.ActiveRunState == "" && item.Group != "archived" {
-			if steps, stErr := s.store.Runs().ListStepsByMatter(r.Context(), scope, item.MatterID); stErr == nil && len(steps) > 0 {
+			if steps, stErr := s.store.Runs().ListStepsByMatter(r.Context(), scope, item.MatterID); stErr != nil {
+				writeFrontDeskErr(w, stErr)
+				return
+			} else if len(steps) > 0 {
 				var doneCount, activeCount, haltedCount int
 				for _, st := range steps {
 					switch st.State {
@@ -366,11 +367,6 @@ func (s *Server) handleListFrontDeskStreams(w http.ResponseWriter, r *http.Reque
 
 		// Determine attention group deterministically.
 		switch {
-		case th.State == domain.ThreadStateArchived || item.Group == "archived":
-			item.Group = "archived"
-			if item.StatusLine == "" {
-				item.StatusLine = "已沉降归档"
-			}
 		case item.OpenGateCount > 0 || item.MatterState == string(domain.MatterStateWaitingHuman):
 			item.Group = "needs_you"
 			if item.StatusLine == "" {
@@ -387,10 +383,21 @@ func (s *Server) handleListFrontDeskStreams(w http.ResponseWriter, r *http.Reque
 			item.StatusLine = "长时间没有收到执行进展，请核对运行记录"
 		case item.ActiveRunState != "":
 			item.Group = "working"
-		case rErr == nil && qErr == nil && item.QueuedCount > 0 && item.MatterState != string(domain.MatterStateWaitingExternal):
+		case item.MatterState == string(domain.MatterStateVerifying):
+			item.Group = "needs_you"
+			item.StatusLine = "待验收"
+		case item.Group == "archived" || (th.State == domain.ThreadStateArchived && item.MatterID == ""):
+			item.Group = "archived"
+			if item.StatusLine == "" {
+				item.StatusLine = "已沉降归档"
+			}
+		case item.MatterState == string(domain.MatterStateActive) && latestRunCanceled:
+			item.Group = "active"
+			item.StatusLine = "上次执行已取消，事项尚未关闭"
+		case item.QueuedCount > 0 && item.MatterState != string(domain.MatterStateWaitingExternal):
 			item.Group = "needs_you"
 			item.StatusLine = "补充消息仍在排队，尚未派发。请在会话中核对队列和执行条件。"
-		case rErr == nil && qErr == nil && latestRun == nil && item.QueuedCount == 0 && item.TimerCount == 0 && item.MatterID == "" && th.EmptyFrontDeskTarget():
+		case latestRun == nil && item.QueuedCount == 0 && item.TimerCount == 0 && item.MatterID == "" && th.EmptyFrontDeskTarget():
 			item.Group = "active"
 			item.DispatchMissing = true
 			if item.StatusLine == "" {

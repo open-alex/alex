@@ -1,3 +1,5 @@
+import { deskWork } from "./lib/decisionNotices";
+import {running} from "./lib/workStatus";
 import { type ExplorePage } from "./components/workspace/Explore";
 import { SessionProvider } from "./components/workspace/session";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -450,6 +452,8 @@ export function App() {
     };
   }, [authState, refreshCore, notify]);
 
+  const desk = useMemo(() => deskWork(streams,matters.filter(m => m.space_id === activeSpaceId),gates,mainThreadId || ""),
+    [streams,matters,activeSpaceId,gates,mainThreadId]);
   const needsStreams = useMemo(
     () =>
       streams.filter(
@@ -867,7 +871,7 @@ function stripTooltipMarkdown(text?: string): string {
   const dotClassForStream = (s: FrontDeskStreamItemDTO): string => {
     if (streamStatus(s) === "无新进展") return "bg-orange";
     if (s.group === "needs_you") return "bg-orange";
-    if (s.group === "working" || Boolean(s.active_run_state)) return "ade-live-dot bg-accent text-accent";
+    if (running(s)) return "ade-live-dot bg-accent text-accent";
     if (s.group === "archived") return "border-[1.5px] border-line-strong/60 bg-transparent";
     if (s.matter_state === "verifying") return "bg-orange";
     if (s.matter_state === "done") return "border-[1.5px] border-green/70 bg-transparent";
@@ -1103,18 +1107,10 @@ function stripTooltipMarkdown(text?: string): string {
               <span className="truncate text-[12.5px] font-semibold text-ink">总台</span>
               <span
                 className={`text-[11px] ${
-                  needsStreams.length > 0
-                    ? "text-orange"
-                    : workingStreams.length > 0
-                      ? "text-accent"
-                      : "text-green"
+                  desk.needs ? "text-orange" : desk.buckets.执行中.length ? "text-accent" : "text-green"
                 }`}
               >
-                {needsStreams.length > 0
-                  ? `${needsStreams.length} 待处理`
-                  : workingStreams.length > 0
-                    ? `${workingStreams.length} 推进中`
-                    : "空闲"}
+                {desk.buckets.执行中.length} 执行中 · {desk.needs} 待处理
               </span>
             </div>
             <div className="truncate text-[11px] text-ink-3">
@@ -1153,9 +1149,9 @@ function stripTooltipMarkdown(text?: string): string {
             <Kanban className="size-3.5 shrink-0 text-ink-3" />
             <span className="truncate">事项看板</span>
           </span>
-          {needsStreams.length > 0 ? (
+          {desk.needs > 0 ? (
             <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-orange px-1 font-mono text-[10px] font-bold text-black tabular-nums">
-              {needsStreams.length}
+              {desk.needs}
             </span>
           ) : openMatterCount > 0 ? (
             <span className="font-mono text-[11px] text-ink-3 tabular-nums">
@@ -1268,7 +1264,7 @@ function stripTooltipMarkdown(text?: string): string {
         {streamForest.workingTrees.length > 0 && (
           <div className="mb-2">
             <div className="flex items-center justify-between px-2 pt-1 pb-1 text-[11px] font-medium text-ink-3">
-              <span>进行中</span>
+              <span>执行与排队</span>
               <span className="font-mono">{workingStreams.length}</span>
             </div>
             {streamForest.workingTrees.map((node) => renderStreamTree(node, { showRepo: true }))}

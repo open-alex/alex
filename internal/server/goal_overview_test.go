@@ -199,4 +199,20 @@ func TestGoalOverviewReadOnly(t *testing.T) {
 			t.Fatal("unexpected launch")
 		}
 	}
+
+	earlier := now.Add(-time.Hour)
+	step := domain.Step{ID: domain.NewID(), MatterID: m.ID, Name: "parallel", State: domain.StepStateRunning, CreatedAt: earlier, UpdatedAt: earlier}
+	if err := srv.store.Runs().CreateStep(ctx, scope, step); err != nil {
+		t.Fatal(err)
+	}
+	r := domain.Run{ID: domain.NewID(), MatterID: m.ID, StepID: step.ID, State: domain.RunStateRunning, CreatedAt: earlier, UpdatedAt: now}
+	if err := srv.store.Runs().CreateRun(ctx, scope, r); err != nil {
+		t.Fatal(err)
+	}
+	hub.store = srv.store
+	last = record(domain.RunStateSucceeded, time.Now())
+	w := overview()["发布"].Work
+	if w.ActiveRunStates == nil || len(*w.ActiveRunStates) != 1 || (*w.ActiveRunStates)[0] != "running" || w.Execution.RunId != last {
+		t.Fatal("lost parallel execution or latest receipt")
+	}
 }

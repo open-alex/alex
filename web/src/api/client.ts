@@ -474,7 +474,18 @@ export const api = {
       method: "DELETE",
     }),
 
-  listMatters: () => request<MatterDTO[]>("/api/v1/matters"),
+  listMatters: async () => {
+    const rows = new Map<string,MatterDTO>();
+    let before = "";
+    for (;;) {
+      const page = await request<MatterDTO[]>("/api/v1/matters" + (before ? "?before=" + encodeURIComponent(before) : ""));
+      const last = page.at(-1);
+      if (last && rows.has(last.id)) throw new Error("事项分页重复，请刷新重试");
+      for (const m of page) rows.set(m.id,m);
+      if (!last || page.length < 100) return [...rows.values()];
+      before = last.id;
+    }
+  },
   createMatter: (body: CreateMatterRequest) =>
     request<MatterDTO>("/api/v1/matters", { method: "POST", body: JSON.stringify(body) }),
   getMatterDetail: (id: string) => request<MatterDetailResponse>(`/api/v1/matters/${encodeURIComponent(id)}`),

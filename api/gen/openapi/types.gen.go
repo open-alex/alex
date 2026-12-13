@@ -2128,6 +2128,7 @@ type FrontDeskStreamItemDTO struct {
 	ActiveNodeId       *string    `json:"active_node_id,omitempty"`
 	ActiveRunStallAt   *time.Time `json:"active_run_stall_at,omitempty"`
 	ActiveRunState     *string    `json:"active_run_state,omitempty"`
+	ActiveRunStates    *[]string  `json:"active_run_states,omitempty"`
 	ActiveRunUpdatedAt *time.Time `json:"active_run_updated_at,omitempty"`
 	AgentId            *string    `json:"agent_id,omitempty"`
 
@@ -2297,6 +2298,8 @@ type GoalRevision struct {
 
 // GoalWork Read-only current links. No prompts, log payloads, approval content or cost totals.
 type GoalWork struct {
+	ActiveRunStates *[]string `json:"active_run_states,omitempty"`
+
 	// Execution Scoped execution state and event category. No event body, command or prompt.
 	Execution    *ExecutionHint `json:"execution,omitempty"`
 	GateAt       *time.Time     `json:"gate_at,omitempty"`
@@ -2468,6 +2471,7 @@ type LoginResponse struct {
 
 // MatterDTO defines model for MatterDTO.
 type MatterDTO struct {
+	ActiveRunStates *[]string       `json:"active_run_states,omitempty"`
 	ContextPack     *ContextPackDTO `json:"context_pack,omitempty"`
 	CreatedAt       *time.Time      `json:"created_at,omitempty"`
 	Id              string          `json:"id"`
@@ -4115,6 +4119,12 @@ type GetFeishuSelfStatusParams struct {
 	SpaceId *string `form:"space_id,omitempty" json:"space_id,omitempty"`
 }
 
+// ListMattersParams defines parameters for ListMatters.
+type ListMattersParams struct {
+	// Before Last matter ID on previous page (100 rows per page).
+	Before *string `form:"before,omitempty" json:"before,omitempty"`
+}
+
 // ListMatterArtifactsParams defines parameters for ListMatterArtifacts.
 type ListMatterArtifactsParams struct {
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
@@ -4795,7 +4805,7 @@ type ServerInterface interface {
 	UpdateChannelMask(w http.ResponseWriter, r *http.Request, id string)
 
 	// (GET /api/v1/matters)
-	ListMatters(w http.ResponseWriter, r *http.Request)
+	ListMatters(w http.ResponseWriter, r *http.Request, params ListMattersParams)
 
 	// (POST /api/v1/matters)
 	CreateMatter(w http.ResponseWriter, r *http.Request)
@@ -6916,8 +6926,27 @@ func (siw *ServerInterfaceWrapper) UpdateChannelMask(w http.ResponseWriter, r *h
 // ListMatters operation middleware
 func (siw *ServerInterfaceWrapper) ListMatters(w http.ResponseWriter, r *http.Request) {
 
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListMattersParams
+
+	// ------------- Optional query parameter "before" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "before", r.URL.Query(), &params.Before, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "before"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "before", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListMatters(w, r)
+		siw.Handler.ListMatters(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {

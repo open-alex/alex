@@ -233,6 +233,7 @@ type stepRow struct {
 func (stepRow) TableName() string { return "steps" }
 
 type runRow struct {
+	StopRequested         bool    `gorm:"column:stop_requested"`
 	ID                    string  `gorm:"column:id;primaryKey"`
 	TenantID              string  `gorm:"column:tenant_id"`
 	MatterID              *string `gorm:"column:matter_id"`

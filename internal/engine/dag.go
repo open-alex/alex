@@ -418,6 +418,9 @@ func (s *Service) AdvanceMatterDAG(ctx context.Context, scope domain.AuthScope, 
 	if err != nil {
 		return nil, err
 	}
+	if matter.State == domain.MatterStateDone || matter.State == domain.MatterStateCanceled {
+		return nil, nil
+	}
 	if isTopicPlan(matter) {
 		return nil, domain.ErrAwaitingApproval
 	}

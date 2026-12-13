@@ -91,6 +91,44 @@ try {
   const desk = renderToStaticMarkup(createElement(Attention, { streams: archived, main: "main", gates, matters: [], open() {} }));
   assert.match(desk, /已归档的 1 段会话 · 2 项待决定/);
   assert.match(desk, /当前活跃会话没有待处理项/);
+  {
+  const { deskWork } = await vite.ssrLoadModule("/src/lib/decisionNotices.ts");
+  const { matchesMatter, activeStates, closedMessage, closureImpact, confirmClosure } = await vite.ssrLoadModule("/src/lib/workStatus.ts");
+  const stopped = { id:"a",thread_id:"one",title:"体验评审",state:"active",latest_run_state:"canceled" };
+  const verify = { id:"b",thread_id:"two",title:"范围讨论",state:"verifying",latest_run_state:"succeeded" };
+  const system = { ...stopped,id:"sys",thread_id:"job",source_channel:"system:profile" };
+  const sample = [stopped,verify,system];
+  const feeds = [{ id:"two",matter_id:"b",state:"archived",group:"needs_you",matter_state:"verifying",title:verify.title }];
+  const view = deskWork(feeds,sample,[],"main");
+  assert.equal(view.buckets.执行中.length,0);
+  assert.equal(view.buckets.未结束.length,2);
+  assert.equal(view.needs,1);
+  assert.equal(view.buckets.等我处理[0].thread,"two");
+  assert.equal(view.buckets.等我处理[0].label,"待验收");
+  assert.equal(deskWork(archived,[],gates,"main").needs,1);
+  assert.equal(deskWork([],sample,[{...budget,thread_id:"job",matter_id:"sys"}],"main").needs,2);
+  assert.equal(sample.slice(0,2).filter(m=>matchesMatter(m,"上次执行已取消")).length,1);
+  for (const word of ["!activeRun","<span","className"]) assert.equal(sample.some(m=>matchesMatter(m,word)),false);
+  for (const state of ["queued","dispatching","awaiting_approval","cancelling","outcome_unknown","running"]) {
+    const matter = {...stopped,latest_run_state:"succeeded",active_run_states:[state]};
+    const work = deskWork([], [matter,matter], [], "main");
+    assert.equal(work.buckets.执行中.length, Number(state==="running"));
+    assert.equal(work.buckets.未结束.length,1);
+    assert.equal(work.needs,Number(["outcome_unknown","awaiting_approval"].includes(state)));
+    assert.equal(matchesMatter(matter,"当前没有执行"),false);
+  }
+  const parallel = {...stopped,latest_run_state:"succeeded",active_run_states:["running","awaiting_approval","running"]};
+  const busy = deskWork([], [parallel], [{...budget,matter_id:"a",thread_id:"one"}], "main");
+  assert.equal(busy.buckets.执行中.length,1);
+  assert.equal(busy.needs,1);
+  assert.match(busy.buckets.执行中[0].label,/执行中 × 2/);
+  assert.equal(activeStates(parallel).length,3);
+  assert.match(closureImpact(parallel,1),/3 次执行.*1 项审批.*唤醒/);
+  assert.match(closedMessage({...parallel,state:"done",active_run_states:["cancelling"]}),/等待停止回执/);
+  assert.equal(confirmClosure(stopped,"waiting_external",0),true);
+  assert.equal(deskWork([], [{...stopped,state:"waiting_external"}], [],"main").buckets.等待外部.length,1);
+  assert.equal(deskWork([{id:"solo",active_run_state:"running",group:"working",title:"会话"}],[],[],"main").buckets.执行中.length,1);
+  }
   const stream = { state: "open", group: "active", matter_state: "verifying" };
   assert.equal(streamStatus({...stream,active_run_state:"running",open_gate_count:1}),"运行中 · 另有待决定");
   assert.equal(streamStatus({...stream,active_run_state:"outcome_unknown",open_gate_count:1}),"待核对");

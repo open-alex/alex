@@ -1,3 +1,4 @@
+import {streamStatus} from "../../lib/decisions";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type FrontDeskStreamItemDTO } from "../../api/client";
 import { isImeComposing } from "../../lib/keyboard";
@@ -126,7 +127,7 @@ export function CmdKSwitcher({
         key: s.id,
         title: s.title,
         subtitle:
-          s.status_line || (s.group === "working" ? "进行中" : s.group === "needs_you" ? "待拍板" : "活跃"),
+          [streamStatus(s),s.status_line].filter(Boolean).join(" · "),
         onPick: () => onSelectStream(s.id),
       })),
       {

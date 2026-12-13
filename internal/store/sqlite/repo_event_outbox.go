@@ -486,13 +486,31 @@ func (b *repoBundle) CancelTimersByKey(ctx context.Context, scope domain.AuthSco
 	if err != nil {
 		return 0, err
 	}
+	return b.cancelMatchingTimers(ctx, scope, updatedAt, "cancel_on_key = ?", cancelOnKey)
+}
+
+// CancelMatterTimers includes leased occurrences and uses the immutable owner
+// and matter in the payload. Cron series and custom cancellation keys can overlap.
+func (b *repoBundle) CancelMatterTimers(ctx context.Context, scope domain.AuthScope, kind, matterID string, updatedAt time.Time) (int64, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return 0, err
+	}
+	if kind == "" || matterID == "" {
+		return 0, domain.ErrInvalidInput
+	}
+	return b.cancelMatchingTimers(ctx, scope, updatedAt,
+		"kind = ? AND json_extract(payload_json,'$.user_id') = ? AND json_extract(payload_json,'$.matter_id') = ?", kind, scope.UserID, matterID)
+}
+
+func (b *repoBundle) cancelMatchingTimers(ctx context.Context, scope domain.AuthScope, updatedAt time.Time, filter string, args ...any) (int64, error) {
 	var total int64
 	for _, from := range []domain.TimerState{domain.TimerStateScheduled, domain.TimerStateLeased} {
 		if err := domain.TransitionTimer(from, domain.TimerStateCanceled); err != nil {
 			return total, err
 		}
 		res := b.w.WithContext(ctx).Model(&timerRow{}).
-			Where("tenant_id = ? AND cancel_on_key = ? AND state = ?", scope.TenantID, cancelOnKey, string(from)).
+			Where("tenant_id = ? AND state = ?", scope.TenantID, string(from)).Where(filter, args...).
 			Updates(map[string]any{
 				"state":        string(domain.TimerStateCanceled),
 				"leased_until": nil,

@@ -1,3 +1,4 @@
+import {closedMessage,confirmStop,running} from "../lib/workStatus";
 import { followUpTurn, recordView, type ViewedTurn } from "../lib/viewedTurn";
 import { ExecutionLine, deskState, executionLabel } from "../components/ade/ExecutionLine";
 import { sessionUsage } from "../lib/cacheUsage";
@@ -794,7 +795,7 @@ export default function FrontDeskWorkspace({
         if (viewed.current === context) viewed.current = null;
         if (res.trace) setLastTrace(res.trace);
         if (res.queued) {
-          onNotify("info", `目标会话仍有运行中的任务，消息已排队（共 ${res.queued_count ?? 1} 条）`);
+          onNotify("info", `目标会话暂时无法接收，消息已排队（共 ${res.queued_count ?? 1} 条）`);
         }
       } else if (effectiveThreadId) {
         const res = await api.sendThreadTurn(effectiveThreadId, {
@@ -977,14 +978,12 @@ export default function FrontDeskWorkspace({
     if (!matterId || movingMatter) return;
     setMovingMatter(true);
     try {
-      await api.moveMatter(matterId, nextState, reason);
+      const moved = await api.moveMatter(matterId, nextState, reason);
       await Promise.all([loadDetail(), onRefreshStreams()]);
-      if (nextState === "done") {
-        onNotify("success", "已记录验收结果，事项已完成");
-      } else if (nextState === "canceled") {
-        onNotify("info", "已取消该事项并归档");
+      if (nextState==="done" || nextState==="canceled") {
+        onNotify("info",closedMessage(moved));
       } else if (nextState === "active") {
-        onNotify("info", "已打回为进行中，可直接输入补充指令");
+        onNotify("info", "事项已重新打开，可补充指令。尚未启动新执行");
         inputRef.current?.focus();
       }
     } catch (err) {
@@ -1017,15 +1016,19 @@ export default function FrontDeskWorkspace({
     }
   };
 
-  const handleInterruptQueued = async () => {
-    if (!effectiveThreadId || !activeRun) return;
+  const stopExecution = async (id:string) => {
+    if (!confirmStop(true)) return;
     try {
-      await api.cancelRun(activeRun.id);
+      const result = await api.cancelRun(id);
       await Promise.all([loadDetail(), onRefreshStreams()]);
-      onNotify("info", "已打断当前运行，排队消息即将切入");
+      onNotify("info",result.state==="canceled" ? "本次执行已取消" : "已请求停止，等待节点回执");
     } catch (err) {
-      onNotify("error", err instanceof Error ? err.message : "打断失败");
+      onNotify("error",err instanceof Error ? err.message : "停止失败");
     }
+  };
+
+  const handleInterruptQueued = async () => {
+    if (effectiveThreadId && activeRun) await stopExecution(activeRun.id);
   };
 
   const handleClearQueuedInbox = async (itemId?: string) => {
@@ -1056,7 +1059,7 @@ export default function FrontDeskWorkspace({
     if (status === "无新进展" || status === "待核对" || status === "待决定" || status === "未派发") {
       return { label: status, dotCls: "bg-orange", pillCls: "bg-orange-tint text-orange" };
     }
-    if (!st.active_run_state && (st.group === "needs_you" || (st.open_gate_count ?? 0) > 0 || st.matter_state === "waiting_human")) {
+    if (status !== "待验收" && !st.active_run_state && (st.group === "needs_you" || (st.open_gate_count ?? 0) > 0 || st.matter_state === "waiting_human")) {
       return {
         label: (st.open_gate_count ?? 0) > 0 ? "待拍板" : "需关注",
         dotCls: "bg-orange",
@@ -1065,8 +1068,8 @@ export default function FrontDeskWorkspace({
     }
     if (st.group === "working" || Boolean(st.active_run_state)) {
       return {
-        label: "进行中",
-        dotCls: "ade-live-dot bg-accent text-accent",
+        label: status,
+        dotCls: running(st) ? "ade-live-dot bg-accent text-accent" : "bg-accent",
         pillCls: "bg-accent-tint text-accent",
       };
     }
@@ -1083,7 +1086,7 @@ export default function FrontDeskWorkspace({
       return { label: status, dotCls: "bg-orange", pillCls: "bg-orange-tint text-orange", hasClock: true };
     }
     return {
-      label: "已有进展",
+      label: status,
       dotCls: "bg-green",
       pillCls: "bg-green-tint text-green",
     };
@@ -1347,7 +1350,7 @@ export default function FrontDeskWorkspace({
                     onNotify("info", "已复制恢复命令");
                   }}
                   onStopRun={(rid) => {
-                    void api.cancelRun(rid).then(() => loadDetail());
+                    void stopExecution(rid);
                   }}
                   onOpenInspector={(tab) =>
                     tab === "files"
@@ -1409,7 +1412,7 @@ export default function FrontDeskWorkspace({
               onNotify("info", "已复制恢复命令");
             }}
             onStopRun={(rid) => {
-              void api.cancelRun(rid).then(() => loadDetail());
+              void stopExecution(rid);
             }}
             onOpenInspector={(tab) =>
               tab === "files"
@@ -1461,7 +1464,7 @@ export default function FrontDeskWorkspace({
       : "总台"
     : currentStream?.title || detail?.thread.title || "会话";
   const headerStatus = isFrontDesk && detail
-    ? deskState(activeRun?.state,activeStreams.filter(st => st.id !== effectiveThreadId && st.active_run_state === "running").length)
+    ? deskState(activeRun?.state,activeStreams.filter(st => st.id !== effectiveThreadId && running(st)).length)
     : activeRun ? executionLabel(activeRun.state) : currentStream ? streamStatus(currentStream) : "";
   const headerProjectTitle = !isFrontDesk
     ? currentStream?.project_title ||
@@ -1961,7 +1964,7 @@ export default function FrontDeskWorkspace({
                                 onNotify("info", "已复制恢复命令");
                               }}
                               onStopRun={(rid) => {
-                                void api.cancelRun(rid).then(() => loadDetail());
+                                void stopExecution(rid);
                               }}
                               onOpenInspector={(tab) =>
                                 tab === "files"
@@ -2111,7 +2114,7 @@ export default function FrontDeskWorkspace({
                                 onNotify("info", "已复制恢复命令");
                               }}
                               onStopRun={(rid) => {
-                                void api.cancelRun(rid).then(() => loadDetail());
+                                void stopExecution(rid);
                               }}
                               onOpenInspector={(tab) =>
                                 tab === "files"

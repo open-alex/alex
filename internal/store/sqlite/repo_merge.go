@@ -184,7 +184,8 @@ func (b *repoBundle) ReleaseAndPromote(
 			return res.Error
 		}
 		if res.RowsAffected == 0 {
-			return nil
+			// Removing a queued waiter must not release or promote the current lease.
+			return tx.Model(&mergeQueueRow{}).Where("tenant_id = ? AND repo_dir = ? AND target_branch = ? AND matter_id = ? AND state = ?", scope.TenantID, repoDir, targetBranch, matterID, string(domain.MergeQueueStateQueued)).Updates(map[string]any{"state": string(domain.MergeQueueStateCanceled), "updated_at": nowNS}).Error
 		}
 		var nextRow mergeQueueRow
 		findErr := tx.Where("tenant_id = ? AND repo_dir = ? AND target_branch = ? AND state = ?",

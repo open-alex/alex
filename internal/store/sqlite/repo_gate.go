@@ -78,12 +78,15 @@ func (b *repoBundle) ListOpenGates(ctx context.Context, scope domain.AuthScope, 
 	if err != nil {
 		return nil, err
 	}
-	q := b.r.WithContext(ctx).Model(&gateRow{}).Where("tenant_id = ? AND state = ?", scope.TenantID, string(domain.GateStateOpen))
+	q := b.r.WithContext(ctx).Model(&gateRow{}).Where("tenant_id = ? AND owner_user_id = ? AND state = ?", scope.TenantID, scope.UserID, string(domain.GateStateOpen))
 	if spaceID != "" {
 		q = q.Where("space_id = ?", spaceID)
 	}
 	var rows []gateRow
-	if err := q.Order("CASE priority WHEN 'urgent' THEN 0 ELSE 1 END, created_at DESC").Limit(normalizeLimit(limit)).Find(&rows).Error; err != nil {
+	if limit >= 0 {
+		q = q.Limit(normalizeLimit(limit))
+	}
+	if err := q.Order("CASE priority WHEN 'urgent' THEN 0 ELSE 1 END, created_at DESC, id DESC").Find(&rows).Error; err != nil {
 		return nil, b.store.classifyErr(err)
 	}
 	out := make([]domain.Gate, 0, len(rows))

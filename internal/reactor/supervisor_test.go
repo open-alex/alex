@@ -355,3 +355,7 @@ func TestSupervisorAdvancesExpiredCircuitBreakers(t *testing.T) {
 		t.Fatalf("expected unexpired quota_exhausted unchanged, got %+v", byID["codex"])
 	}
 }
+
+func (f *fakeSupervisorStore) CancelMatterTimers(context.Context, domain.AuthScope, string, string, time.Time) (int64, error) {
+	return 0, nil
+}

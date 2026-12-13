@@ -1,14 +1,14 @@
 import landscape from "../../assets/workspace-landscape.svg";
 import { useState } from "react";
 import { Activity, ArrowUpRight, Bell, ChevronDown, Clock3, FileCheck2, ShieldQuestion } from "lucide-react";
-import { decisionGroups, type Destination } from "../../lib/decisionNotices";
+import { deskWork, type Destination } from "../../lib/decisionNotices";
 import type { GateDTO, MatterDTO, FrontDeskStreamItemDTO as Stream, TurnDTO } from "../../api/client";
-import { choiceLabel, decisionSummary, streamStatus, matterStatus, outcomeText, nextWakeupText } from "../../lib/decisions";
+import { choiceLabel, decisionSummary, streamStatus, matterStatus, outcomeText } from "../../lib/decisions";
 import { formatClock } from "../../lib/format";
 import { Disclosure } from "../ade/GateCard";
 import { MarkdownText } from "../ade/MarkdownText";
 
-type Group = "等我处理" | "进行中" | "等待外部";
+type Group = keyof ReturnType<typeof deskWork>["buckets"];
 export function Attention({
   streams,
   matters,
@@ -26,44 +26,13 @@ export function Attention({
   const hour = today.getHours();
   const [tab, choose] = useState<Group | null>("等我处理");
   const [more, show] = useState(false);
-  const buckets: Record<Group, Destination[]> = { 等我处理: [], 进行中: [], 等待外部: [] };
-  const archived: Destination[] = [];
-  const groups = decisionGroups(gates, main, streams, matters);
-  let archivedDecisions = 0;
-  for (const { dest, count } of groups.values()) {
-    if (dest.archived) {
-      archived.push(dest);
-      archivedDecisions += count;
-    } else if (dest.thread !== main) buckets["等我处理"].push(dest);
-  }
-  for (const s of streams) {
-    if (groups.has(s.id) || s.group === "archived" || s.state === "archived") continue;
-    const label = streamStatus(s);
-    const group =
-      s.group === "needs_you" || s.open_gate_count || ["待验收", "待决定", "待核对", "无新进展"].includes(label)
-        ? "等我处理"
-        : s.group === "working"
-          ? "进行中"
-          : s.matter_state === "waiting_external"
-            ? "等待外部"
-            : null;
-    if (!group) continue;
-    const m = matters.find((m) => m.id === s.matter_id);
-    buckets[group].push({
-      thread: s.id,
-      heading: s.title,
-      description:
-        label === "待验收" ? outcomeText(m) || "查看最新结果后决定是否验收" : nextWakeupText(s) || s.status_line || label,
-      label,
-      archived: false,
-    });
-  }
+  const {buckets,archived,archivedDecisions,needs} = deskWork(streams,matters,gates,main);
   const items = tab ? buckets[tab] : [];
   const inboxEmpty = archived.length ? "当前活跃会话没有待处理项。" : "当前没有需要你处理的会话。";
-  const row = (d: Destination) => (
-    <button key={d.thread} className="attention-row" onClick={() => open(d.thread)}>
+  const row = (d: Destination, index: number) => (
+    <button key={d.thread + ":" + index} className="attention-row" onClick={() => open(d.thread)}>
       <span className="attention-symbol">
-        {d.label === "运行中" ? (
+        {d.label.includes("执行中") ? (
           <Activity />
         ) : d.label === "待验收" ? (
           <FileCheck2 />
@@ -103,7 +72,7 @@ export function Attention({
             }}
           >
             {k}
-            <b>{buckets[k].length}</b>
+            <b>{k === "等我处理" ? needs : buckets[k].length}</b>
             <ChevronDown />
           </button>
         ))}
@@ -113,11 +82,11 @@ export function Attention({
           {items.length ? (
             items.slice(0, more ? undefined : 4).map(row)
           ) : (
-            <p>{tab === "等我处理" ? inboxEmpty : "当前没有" + tab + "的会话。"}</p>
+            <p>{tab === "等我处理" ? inboxEmpty : tab === "未结束" ? "当前没有未结束的个人事项。" : "当前没有" + tab + "的会话。"}</p>
           )}
           {items.length > 4 && (
             <button className="ws-link" onClick={() => show(!more)}>
-              {more ? "收起" : "查看全部 " + items.length + " 段会话"}
+              {more ? "收起" : "查看全部 " + items.length + (tab === "未结束" ? " 个事项" : " 段会话")}
             </button>
           )}
         </div>

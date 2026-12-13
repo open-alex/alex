@@ -195,6 +195,7 @@ type TopicEntry struct {
 
 // ThreadFilter constrains Thread list queries.
 type ThreadFilter struct {
+	FrontDesk       bool // Include outstanding work outside the recent conversation window.
 	IDs             []string
 	Catalog         bool
 	IncludeSystem   bool

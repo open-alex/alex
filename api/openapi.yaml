@@ -365,6 +365,8 @@ paths:
   /api/v1/matters:
     get:
       operationId: listMatters
+      parameters:
+        - { name: before, in: query, schema: { type: string }, description: "Last matter ID on previous page (100 rows per page)." }
       responses:
         "200":
           description: Matters list
@@ -2818,6 +2820,7 @@ components:
         origin_thread: { type: string }
         origin_entry: { type: string }
         matter_thread: { type: string }
+        active_run_states: { type: array, items: { type: string } }
         matter_state: { type: string }
         gate_state: { type: string }
         pending_gates: { type: integer }
@@ -3389,6 +3392,7 @@ components:
         latest_model: { type: string }
         latest_node_id: { type: string }
         latest_run_state: { type: string }
+        active_run_states: { type: array, items: { type: string } }
         latest_run_update: { type: string, format: date-time }
         latest_decision:
           description: Most recent decision recorded for a linked child matter, without private notes or evidence
@@ -4498,6 +4502,7 @@ components:
         dispatch_missing: { type: boolean, description: "Front desk created this destination without a run or queued input." }
         active_run_state: { type: string }
         active_run_stall_at: { type: string, format: date-time }
+        active_run_states: { type: array, items: { type: string } }
         active_run_updated_at: { type: string, format: date-time }
         active_node_id: { type: string }
         active_harness: { type: string }

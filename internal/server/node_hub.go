@@ -687,11 +687,15 @@ func (h *NodeHub) reconcileStaleOutcomeUnknownRuns(ctx context.Context, scope do
 	now := time.Now().UTC()
 	for _, r := range unknownRuns {
 		if liveState, alive := liveStates[r.ID]; alive {
-			if tErr := h.store.Runs().TransitionRunState(ctx, scope, r.ID, domain.RunStateOutcomeUnknown, liveState, domain.RunPatch{
-				Summary:   "Node reconnected; run still active",
-				UpdatedAt: now,
-			}); tErr != nil && !errors.Is(tErr, domain.ErrConflict) {
-				obs.Logger(ctx).Warn("resume outcome_unknown run failed", "run_id", r.ID, "node_id", nodeID, "err", tErr)
+			if err := h.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
+				if err := tx.Runs().TransitionRunState(ctx, scope, r.ID, domain.RunStateOutcomeUnknown, liveState, domain.RunPatch{
+					Summary: "Node reconnected; run still active", UpdatedAt: now,
+				}); err != nil {
+					return err
+				}
+				return engine.ReconcileStopTx(ctx, tx, scope, r, liveState, now)
+			}); err != nil && !errors.Is(err, domain.ErrConflict) {
+				return fmt.Errorf("restore live run %s: %w", r.ID, err)
 			}
 			continue
 		}
@@ -1094,6 +1098,11 @@ func (h *NodeHub) ingestRunJournalEvent(ctx context.Context, scope domain.AuthSc
 
 		// Reconcile state transitions cleanly through FSM.
 		if !ev.Terminal {
+			// A replayed progress event can predate a stop. Wait for a live
+			// snapshot or the terminal journal entry before leaving unknown.
+			if cur.State == domain.RunStateOutcomeUnknown && cur.StopRequested {
+				return nil
+			}
 			if cur.State == domain.RunStateOutcomeUnknown || cur.State == domain.RunStateDispatching {
 				if err := tx.Runs().TransitionRunState(ctx, scope, cur.ID, cur.State, domain.RunStateRunning, domain.RunPatch{
 					ParkedSessionID:   ev.SessionId,
@@ -1267,7 +1276,10 @@ func transitionStepOnRunTerminal(
 		return nil
 	}
 	st, err := tx.Runs().GetStep(ctx, scope, stepID)
-	if err != nil || st.State != domain.StepStateRunning {
+	if err != nil {
+		return err
+	}
+	if st.State != domain.StepStateRunning {
 		return nil
 	}
 	var nextStep domain.StepState
@@ -1297,9 +1309,6 @@ func (h *NodeHub) HandleStartRunOutbox(ctx context.Context, task domain.OutboxTa
 	h.mu.RLock()
 	sess, ok := h.sessions[payload.NodeID]
 	h.mu.RUnlock()
-	if !ok && payload.GoalGateID == "" {
-		return fmt.Errorf("node %s not connected: %w", payload.NodeID, domain.ErrNodeNotOnline)
-	}
 
 	now := time.Now().UTC()
 	cur, err := h.store.Runs().GetRun(ctx, scope, payload.RunID)
@@ -1320,6 +1329,9 @@ func (h *NodeHub) HandleStartRunOutbox(ctx context.Context, task domain.OutboxTa
 	if cur.State != domain.RunStateQueued {
 		// Already running, terminal, or reconciled — idempotent no-op.
 		return nil
+	}
+	if !ok && payload.GoalGateID == "" {
+		return fmt.Errorf("node %s not connected: %w", payload.NodeID, domain.ErrNodeNotOnline)
 	}
 	if payload.GoalGateID != "" {
 		sent, err := h.claimGoalStart(ctx, scope, payload, ok, now)
@@ -1414,6 +1426,31 @@ func (h *NodeHub) HandleStartRunOutbox(ctx context.Context, task domain.OutboxTa
 			return fmt.Errorf("node_hub.start_run.issue_mcp_token(%s): %w", payload.RunID, tokErr)
 		}
 		mcpTok = issued.Token
+	}
+
+	// A stop can race token creation. Before transmitting any start frame,
+	// retire the unsent execution and invalidate even a late-issued credential.
+	if err := h.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
+		latest, err := tx.Runs().GetRun(ctx, scope, payload.RunID)
+		if err != nil {
+			return err
+		}
+		cur = latest
+		if latest.State == domain.RunStateDispatching {
+			return nil
+		}
+		if _, err := tx.Auth().RevokeAccessTokenByRunID(ctx, scope, latest.ID, time.Now().UTC()); err != nil {
+			return err
+		}
+		if latest.State != domain.RunStateCancelling {
+			return nil
+		}
+		return finishUnsentStop(ctx, tx, scope, latest)
+	}); err != nil {
+		return err
+	}
+	if cur.State != domain.RunStateDispatching {
+		return nil
 	}
 
 	var secretEnv map[string]string
@@ -1539,6 +1576,13 @@ func (h *NodeHub) HandleStartRunOutbox(ctx context.Context, task domain.OutboxTa
 		if !ack.Accepted {
 			rejNow := time.Now().UTC()
 			if tErr := h.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
+				latest, readErr := tx.Runs().GetRun(ctx, scope, payload.RunID)
+				if readErr != nil {
+					return readErr
+				}
+				if latest.State == domain.RunStateCancelling {
+					return finishUnsentStop(ctx, tx, scope, latest)
+				}
 				if err := tx.Runs().TransitionRunState(ctx, scope, payload.RunID, domain.RunStateDispatching, domain.RunStateFailedTransient, domain.RunPatch{
 					ErrorCode:    "node_rejected",
 					ErrorMessage: ack.RejectReason,
@@ -1561,7 +1605,7 @@ func (h *NodeHub) HandleStartRunOutbox(ctx context.Context, task domain.OutboxTa
 				}
 				return engine.EnqueueRunTerminalTx(ctx, tx, scope, payload.RunID, nil, cur.TraceID, rejNow)
 			}); tErr != nil && !errors.Is(tErr, domain.ErrConflict) {
-				obs.Logger(ctx).Warn("transition rejected run failed", "run_id", payload.RunID, "err", tErr)
+				return fmt.Errorf("record rejected run %s: %w", payload.RunID, tErr)
 			}
 			obs.Logger(ctx).Warn("node rejected start_run", "node_id", payload.NodeID, "run_id", payload.RunID, "reason", ack.RejectReason)
 			return nil
@@ -1585,6 +1629,27 @@ func (h *NodeHub) HandleStartRunOutbox(ctx context.Context, task domain.OutboxTa
 	}
 }
 
+// finishUnsentStop is only used before transmission or after explicit rejection.
+func finishUnsentStop(ctx context.Context, tx domain.Repos, scope domain.AuthScope, r domain.Run) error {
+	now := time.Now().UTC()
+	if err := tx.Runs().TransitionRunState(ctx, scope, r.ID, domain.RunStateCancelling, domain.RunStateCanceled, domain.RunPatch{FinishedAt: &now, Summary: "Stopped before execution", UpdatedAt: now}); err != nil {
+		return err
+	}
+	if r.IsTurnRun() {
+		if err := tx.Threads().CompleteTurn(ctx, scope, r.TurnID, domain.TurnStatusCanceled, "", now); err != nil && !errors.Is(err, domain.ErrNotFound) {
+			return err
+		}
+	} else if r.StepID != "" {
+		if err := transitionStepOnRunTerminal(ctx, tx, scope, r.StepID, domain.RunStateCanceled, "", now); err != nil {
+			return err
+		}
+	}
+	if err := tx.Events().AppendEvent(ctx, scope, domain.Event{SpaceID: resolveRunSpaceIDTx(ctx, tx, scope, r), Visibility: domain.VisibilityPrivate, Source: "engine", Identity: domain.IdentityOwner, Kind: "run.canceled", ThreadID: r.ThreadID, MatterID: r.MatterID, StepID: r.StepID, RunID: r.ID, NodeID: r.NodeID, TraceID: r.TraceID, Summary: "Stopped before execution", OccurredAt: now}); err != nil {
+		return err
+	}
+	return engine.EnqueueRunTerminalTx(ctx, tx, scope, r.ID, nil, r.TraceID, now)
+}
+
 // HandleCancelRunOutbox implements reactor.OutboxHandler for engine.OutboxTopicNodeCancelRun.
 func (h *NodeHub) HandleCancelRunOutbox(ctx context.Context, task domain.OutboxTask) error {
 	var payload engine.NodeCancelRunPayload
@@ -1598,7 +1663,14 @@ func (h *NodeHub) HandleCancelRunOutbox(ctx context.Context, task domain.OutboxT
 	if scope.TenantID == "" {
 		scope = domain.DefaultAuthScope()
 	}
-	if cur, err := h.store.Runs().GetRun(ctx, scope, payload.RunID); err == nil && !domain.IsActiveRunState(cur.State) {
+	cur, err := h.store.Runs().GetRun(ctx, scope, payload.RunID)
+	if errors.Is(err, domain.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !domain.IsActiveRunState(cur.State) || cur.State == domain.RunStateOutcomeUnknown {
 		return nil
 	}
 	return h.CancelRun(ctx, payload.NodeID, payload.RunID, payload.SubtaskID)
@@ -1624,7 +1696,7 @@ func (h *NodeHub) HandleResolvePermissionOutbox(ctx context.Context, task domain
 		}
 		return err
 	}
-	if !domain.IsActiveRunState(cur.State) {
+	if !domain.IsActiveRunState(cur.State) || cur.State == domain.RunStateCancelling || cur.State == domain.RunStateOutcomeUnknown {
 		return nil
 	}
 	if err := h.ResolvePermission(ctx, payload.NodeID, payload.RunID, payload.RequestID, payload.ChosenOption, payload.Note); err != nil {

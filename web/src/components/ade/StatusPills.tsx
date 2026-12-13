@@ -16,7 +16,7 @@ export type MatterStateValue = (typeof MATTER_STATES)[number];
 
 const MATTER_STATE_META: Record<string, { label: string; tone: PillTone }> = {
   intake: { label: "待开始", tone: "neutral" },
-  active: { label: "进行中", tone: "accent" },
+  active: { label: "未结束", tone: "accent" },
   waiting_human: { label: "待决策", tone: "orange" },
   waiting_external: { label: "等待外部", tone: "orange" },
   verifying: { label: "待验收", tone: "orange" },

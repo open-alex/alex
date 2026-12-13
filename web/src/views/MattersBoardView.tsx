@@ -1,3 +1,4 @@
+import {activeStates, closedMessage, confirmClosure, executionSummary, idleReason, matchesMatter, needsDecision, unfinished, systemMatter} from "../lib/workStatus";
 import { useEffect, useMemo, useState, type DragEvent } from "react";
 import { CircleAlert, Columns3, List, PanelLeft, Plus, Search, X } from "lucide-react";
 import {
@@ -20,7 +21,6 @@ import {
   MATTER_STATES,
   MatterStateInline,
   getMatterStateMeta,
-  isActiveRunState,
   type MatterStateValue,
 } from "../components/ade/StatusPills";
 import { Button } from "../components/beautifui/Button";
@@ -123,21 +123,18 @@ export default function MattersBoardView({
     return map;
   }, [gates]);
 
-  const isSystemMatter = (m: MatterDTO): boolean =>
-    (m.source_channel ?? "").trim().toLowerCase().startsWith("system:");
-
   const spaceScopedMatters = useMemo(() => {
     if (spaceScope === "all" || !activeSpaceId) return effectiveMatters;
     return effectiveMatters.filter((m) => !m.space_id || m.space_id === activeSpaceId);
   }, [effectiveMatters, spaceScope, activeSpaceId]);
 
   const hiddenSystemCount = useMemo(
-    () => spaceScopedMatters.filter((m) => isSystemMatter(m)).length,
+    () => spaceScopedMatters.filter((m) => systemMatter(m)).length,
     [spaceScopedMatters],
   );
 
   const visibleScopeMatters = useMemo(
-    () => (showSystemJobs ? spaceScopedMatters : spaceScopedMatters.filter((m) => !isSystemMatter(m))),
+    () => (showSystemJobs ? spaceScopedMatters : spaceScopedMatters.filter((m) => !systemMatter(m))),
     [spaceScopedMatters, showSystemJobs],
   );
 
@@ -153,17 +150,15 @@ export default function MattersBoardView({
   const filteredMatters = useMemo(() => {
     const q = query.trim().toLowerCase();
     return visibleScopeMatters.filter((m) => {
-      if (stateFilter==="live" && !isActiveRunState(m.latest_run_state??"")) return false;
-      if (stateFilter==="needs" && !(openGateCountByMatter.get(m.id) || m.state==="verifying" || m.state==="waiting_human")) return false;
-      if (stateFilter==="stopped" && !(m.state==="active" && !isActiveRunState(m.latest_run_state??""))) return false;
+      if (stateFilter==="live" && !activeStates(m).length) return false;
+      if (stateFilter==="running" && !activeStates(m).includes("running")) return false;
+      if (stateFilter==="needs" && !needsDecision(m,openGateCountByMatter.get(m.id))) return false;
+      if (stateFilter==="stopped" && !(unfinished(m) && !activeStates(m).length)) return false;
       if (MATTER_STATES.some(state=>state===stateFilter) && m.state!==stateFilter) return false;
       if (sourceFilter !== "all" && normalizeSourceChannel(m.source_channel) !== sourceFilter) {
         return false;
       }
-      if (!q) return true;
-      const hay = `${m.title}
-                              {m.state==="active" && !activeRun && <span className="block text-[12px] text-ink-2">{m.latest_run_state==="canceled"?"上次执行已取消，事项尚未关闭":"当前没有执行"}</span>} ${m.source_channel ?? ""} ${m.latest_summary ?? ""} ${m.context_pack?.intent ?? ""}`.toLowerCase();
-      return hay.includes(q);
+      return !q || matchesMatter(m,q);
     });
   }, [visibleScopeMatters, query, sourceFilter,stateFilter,openGateCountByMatter]);
 
@@ -180,15 +175,15 @@ export default function MattersBoardView({
 
     const wasTerminal = target.state === "done" || target.state === "canceled";
     const isClosing = nextState === "done" || nextState === "canceled";
-    const hasActive = isActiveRunState(target.latest_run_state ?? "");
     const openGateCount = openGateCountByMatter.get(target.id) ?? 0;
 
-    setOptimisticStates((cur) => ({ ...cur, [matterId]: nextState }));
+    if (!confirmClosure(target,nextState,openGateCount)) return;
+    if (!isClosing && !wasTerminal) setOptimisticStates((cur) => ({ ...cur, [matterId]: nextState }));
     try {
-      await api.moveMatter(matterId, nextState, "Moved via Web Kanban board");
+      const moved = await api.moveMatter(matterId, nextState, "Moved via Web Kanban board");
       const label = getMatterStateMeta(nextState).label;
-      if (isClosing && (hasActive || openGateCount > 0)) {
-        onNotify("info", `已移至「${label}」，活跃运行与未决审批已同步取消`);
+      if (isClosing) {
+        onNotify("info", closedMessage(moved));
       } else if (wasTerminal && !isClosing) {
         onNotify("success", `已重新打开「${target.title}」→ ${label}`);
       } else {
@@ -323,7 +318,7 @@ export default function MattersBoardView({
 
       <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2 text-xs text-ink-2">
         <select aria-label="筛选事项状态" className="rounded-md border border-line bg-surface px-2 py-1" value={stateFilter} onChange={e=>setStateFilter(e.target.value)}>
-          <option value="all">全部状态</option><option value="live">有执行记录在途</option><option value="needs">等我处理</option><option value="stopped">未结束但没有执行</option>
+          <option value="all">全部状态</option><option value="running">执行中</option><option value="live">有执行记录在途</option><option value="needs">等我处理</option><option value="stopped">未结束但没有执行</option>
           {MATTER_STATES.map(state=><option key={state} value={state}>{getMatterStateMeta(state).label}</option>)}
         </select>
         <span aria-live="polite">{filteredMatters.length} 项</span>
@@ -429,7 +424,7 @@ export default function MattersBoardView({
                       cards.map((m) => {
                         const vis = getSourceVisual(m.source_channel);
                         const gateCnt = openGateCountByMatter.get(m.id) ?? 0;
-                        const activeRun = isActiveRunState(m.latest_run_state ?? "");
+                        const activeRun = executionSummary(activeStates(m));
                         const summary = cleanSummaryLine(
                           m.latest_summary || m.context_pack?.intent || "",
                         );
@@ -454,7 +449,7 @@ export default function MattersBoardView({
                           >
                             <div className="line-clamp-2 text-[12.5px] font-semibold leading-snug text-ink">
                               {m.title}
-                              {m.state==="active" && !activeRun && <span className="block text-[12px] text-ink-2">{m.latest_run_state==="canceled"?"上次执行已取消，事项尚未关闭":"当前没有执行"}</span>}
+                              {idleReason(m) && <span className="block text-[12px] text-ink-2">{idleReason(m)}</span>}
                             </div>
                             {summary && summary !== m.title && (
                               <p className="line-clamp-2 text-[11.5px] leading-relaxed text-ink-3">
@@ -471,8 +466,8 @@ export default function MattersBoardView({
                                 )}
                                 {activeRun && (
                                   <span className="inline-flex items-center gap-1 rounded-[5px] bg-accent-tint px-1.5 py-0.5 font-medium text-accent">
-                                    <span className="size-1.5 animate-pulse rounded-full bg-current" />
-                                    运行中
+                                    {activeStates(m).includes("running") && <span className="size-1.5 animate-pulse rounded-full bg-current" />}
+                                    {activeRun}
                                   </span>
                                 )}
                               </div>
@@ -525,7 +520,7 @@ export default function MattersBoardView({
                     <div className="divide-y divide-line overflow-hidden rounded-[10px] border border-line bg-surface">
                       {rows.map((m) => {
                         const vis = getSourceVisual(m.source_channel);
-                        const activeRun = isActiveRunState(m.latest_run_state ?? "");
+                        const activeRun = executionSummary(activeStates(m));
                         return (
                           <button
                             key={m.id}
@@ -537,7 +532,7 @@ export default function MattersBoardView({
                               <SourceGlyph channel={m.source_channel} className="size-3.5 shrink-0" />
                               <span className="truncate text-[13px] font-medium text-ink">
                                 {m.title}
-                              {m.state==="active" && !activeRun && <span className="block text-[12px] text-ink-2">{m.latest_run_state==="canceled"?"上次执行已取消，事项尚未关闭":"当前没有执行"}</span>}
+                              {idleReason(m) && <span className="block text-[12px] text-ink-2">{idleReason(m)}</span>}
                               </span>
                             </div>
                             <div className="flex shrink-0 items-center gap-3 text-[11.5px] text-ink-3">
@@ -545,7 +540,7 @@ export default function MattersBoardView({
                               {m.latest_harness_id && (
                                 <HarnessIcon id={m.latest_harness_id} className="size-3.5" />
                               )}
-                              <MatterStateInline state={m.state} hasActiveRun={activeRun} />
+                              <MatterStateInline state={m.state} />{activeRun && <span>{activeRun}</span>}
                               <span className="w-12 text-right font-mono text-[11px] tabular-nums">
                                 {formatRelativeTime(m.updated_at)}
                               </span>

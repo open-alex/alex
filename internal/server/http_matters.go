@@ -155,7 +155,7 @@ func (s *Server) handleCompleteMatter(w http.ResponseWriter, r *http.Request, sc
 		return
 	}
 	s.broker.Publish(scope.TenantID, "matter.completed", toMatterDTO(m))
-	writeJSON(w, http.StatusOK, toMatterDTO(m))
+	s.writeMovedMatter(w, r, scope, m)
 }
 
 func (s *Server) handleCancelMatter(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
@@ -182,7 +182,7 @@ func (s *Server) handleCancelMatter(w http.ResponseWriter, r *http.Request, scop
 		return
 	}
 	s.broker.Publish(scope.TenantID, "matter.canceled", toMatterDTO(m))
-	writeJSON(w, http.StatusOK, toMatterDTO(m))
+	s.writeMovedMatter(w, r, scope, m)
 }
 
 func (s *Server) handleUpdateContextPack(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
@@ -208,7 +208,7 @@ func (s *Server) handleUpdateContextPack(w http.ResponseWriter, r *http.Request,
 }
 
 func (s *Server) handleListMatters(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
-	matters, err := s.store.Matters().ListMatters(r.Context(), scope, domain.MatterFilter{Limit: 100})
+	matters, err := s.store.Matters().ListMatters(r.Context(), scope, domain.MatterFilter{Limit: 100, Before: r.URL.Query().Get("before")})
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -218,10 +218,13 @@ func (s *Server) handleListMatters(w http.ResponseWriter, r *http.Request, scope
 		matterIDs = append(matterIDs, m.ID)
 	}
 	runsByMatter := make(map[string][]domain.Run, len(matters))
-	if allRuns, rErr := s.store.Runs().ListRunsByMatters(r.Context(), scope, matterIDs); rErr == nil {
-		for _, run := range allRuns {
-			runsByMatter[run.MatterID] = append(runsByMatter[run.MatterID], run)
-		}
+	allRuns, rErr := s.store.Runs().ListRunsByMatters(r.Context(), scope, matterIDs)
+	if rErr != nil {
+		writeJSONError(w, http.StatusInternalServerError, "无法读取执行状态")
+		return
+	}
+	for _, run := range allRuns {
+		runsByMatter[run.MatterID] = append(runsByMatter[run.MatterID], run)
 	}
 	out := make([]openapi.MatterDTO, 0, len(matters))
 	for _, m := range matters {
@@ -647,7 +650,7 @@ func (s *Server) handleGetRunTranscript(w http.ResponseWriter, r *http.Request, 
 }
 
 func (s *Server) handleListOpenGates(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
-	gates, err := s.store.Gates().ListOpenGates(r.Context(), scope, r.URL.Query().Get("space_id"), 200)
+	gates, err := s.store.Gates().ListOpenGates(r.Context(), scope, r.URL.Query().Get("space_id"), -1)
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -702,4 +705,15 @@ func (s *Server) handleResolveGate(w http.ResponseWriter, r *http.Request, scope
 		return
 	}
 	writeJSON(w, http.StatusOK, toGateDTO(g))
+}
+
+func (s *Server) writeMovedMatter(w http.ResponseWriter, r *http.Request, scope domain.AuthScope, m domain.Matter) {
+	runs, err := s.store.Runs().ListRunsByMatter(r.Context(), scope, m.ID)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "事项已更新，执行状态读取失败，请刷新核对")
+		return
+	}
+	dto := toMatterDTO(m)
+	applyMatterRunSummary(&dto, runs)
+	writeJSON(w, http.StatusOK, dto)
 }

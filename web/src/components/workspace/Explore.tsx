@@ -1,3 +1,4 @@
+import {running} from "../../lib/workStatus";
 import { streamStatus } from "../../lib/decisions";
 import { TopicNotes } from "./TopicNotes";
 import { useEffect, useState, type ReactNode } from "react";
@@ -355,7 +356,7 @@ function Events({ page, space, select, nodes, streams, revision }: Props) {
       last: items.reduce((a, b) => (a.occurred_at > b.occurred_at ? a : b)),
     }))
     .sort((a, b) => b.last.occurred_at.localeCompare(a.last.occurred_at));
-  const active = streams.filter((s) => s.group === "working");
+  const active = streams.filter(running);
   return (
     <>
       <div className="ws-heading">
@@ -370,7 +371,7 @@ function Events({ page, space, select, nodes, streams, revision }: Props) {
       {page === "activity" && (
         <>
           <div className="ws-stats">
-            <strong>{active.length} 段会话进行中</strong>
+            <strong>{active.length} 段会话执行中</strong>
             <span>{nodes.filter((n) => n.state === "online").length} 个节点在线</span>
             <span>{nodes.reduce((a, n) => a + n.active_slots, 0)} 个槽位在用</span>
           </div>

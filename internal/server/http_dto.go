@@ -64,6 +64,15 @@ func applyMatterRunSummary(dto *openapi.MatterDTO, runs []domain.Run) {
 	}
 	count := len(runs)
 	dto.RunCount = &count
+	var active []string
+	for _, r := range runs {
+		if domain.IsActiveRunState(r.State) {
+			active = append(active, string(r.State))
+		}
+	}
+	if len(active) > 0 {
+		dto.ActiveRunStates = &active
+	}
 	latest := runs[len(runs)-1]
 	hid := latest.HarnessInstanceID
 	model := latest.Model
