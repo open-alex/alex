@@ -1,0 +1,799 @@
+/* The inbox, conversation and board use the same semantic colors and action hierarchy. */
+:root {
+  --decision-warn: #995011;
+  --decision-tint: #fff2df;
+  --decision-muted: #576864;
+}
+.dark {
+  --decision-warn: #ffc681;
+  --decision-tint: #392e22;
+  --decision-muted: #a2b7b1;
+}
+.ws-rail .text-ink-3,
+.ws-top .text-ink-3,
+.ws-chat .text-ink-3 {
+  color: var(--decision-muted);
+}
+.ws-rail .stream-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0;
+  border-radius: 9px;
+  color: var(--ink-2);
+  margin: 2px 0;
+}
+.stream-row:is(:hover, :focus-within) {
+  background: var(--hover);
+}
+.ws-rail .stream-row[data-current="true"] {
+  background: var(--accent-tint);
+  color: var(--accent-ink);
+}
+.stream-destination {
+  display: flex;
+  align-items: flex-start;
+  min-width: 0;
+  flex: 1;
+  gap: 9px;
+  text-align: left;
+  line-height: 1.52;
+  padding: 8px;
+}
+.stream-toggle {
+  height: 35px;
+  width: 22px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+}
+.stream-toggle:hover {
+  background: var(--hover-2);
+}
+.stream-toggle svg {
+  width: 14px;
+  height: 14px;
+}
+.stream-toggle + .stream-destination {
+  padding-left: 1px;
+}
+.stream-dot {
+  height: 7px;
+  width: 7px;
+  border-radius: 50%;
+  flex: none;
+  margin-top: 7px;
+}
+.stream-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.stream-row[data-current="true"] .stream-title,
+.stream-row:focus-within .stream-title {
+  display: block;
+}
+.stream-caption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  color: var(--decision-muted);
+  font-size: 11.5px;
+  margin-top: 3px;
+  overflow-wrap: anywhere;
+}
+.stream-caption [data-status="无新进展"],
+.stream-caption [data-status="待决定"],
+.stream-caption [data-status="需关注"],
+.stream-caption [data-status="待验收"] {
+  color: var(--decision-warn);
+}
+.stream-caption [data-status="运行中"] {
+  color: var(--accent-ink);
+}
+.stream-children {
+  margin: 0 0 7px 11px;
+  border-left: 1px solid var(--line-strong);
+  padding-left: 6px;
+}
+.stream-children > .stream-row {
+  position: relative;
+}
+.ws-rail > div.overflow-y-auto {
+  scrollbar-width: thin;
+  min-height: 215px;
+}
+.ws-rail .stream-row[data-archived="true"]:not([data-current="true"]) {
+  color: var(--decision-muted);
+}
+.ws-mini button {
+  position: relative;
+}
+.rail-pending {
+  position: absolute;
+  top: 0;
+  right: 0;
+  border-radius: 10px;
+  background: var(--decision-tint);
+  color: var(--decision-warn);
+  font-size: 11px;
+  padding: 1px 5px;
+}
+.ws-top h1 {
+  min-width: 60px;
+}
+.ws-chat > .ws-strap {
+  width: min(842px, 100%);
+}
+.ws-top > div:first-child {
+  flex: 1;
+}
+.ws-chat .decision-record p {
+  max-height: 9em;
+  overflow: auto;
+}
+.ws-top > div:first-child > span.hidden.shrink-0 {
+  flex-shrink: 1;
+  overflow: hidden;
+  min-width: 0;
+}
+.focus-actions,
+.approval-hold,
+.decision-caption,
+.decision-actions,
+.decision-facts,
+.decision-record > div:first-child,
+.decision-record footer,
+.decision-more > button,
+.attention-row,
+.attention-row > span:last-child,
+.attention-tabs,
+.attention-tabs button,
+.conversation-divider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.focus-actions {
+  width: min(810px, calc(100% - 40px));
+  margin: 0 auto;
+  flex-wrap: wrap;
+}
+.focus-actions:empty {
+  display: none;
+}
+.focus-actions button,
+.approval-hold button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  background: var(--accent-tint);
+  color: var(--accent-ink);
+  font-weight: 520;
+  font-size: 12px;
+}
+.focus-actions button:has(svg) {
+  color: var(--decision-warn);
+  background: var(--decision-tint);
+}
+.approval-hold {
+  padding: 9px 12px;
+  margin-bottom: 8px;
+  background: var(--decision-tint);
+  color: var(--decision-warn);
+  border-radius: 10px;
+  line-height: 1.6;
+  font-size: 12px;
+}
+.approval-hold button {
+  flex: none;
+  margin-left: auto;
+  background: transparent;
+  color: inherit;
+}
+.decision-stack {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  scroll-margin-block: 24px;
+}
+.decision-stack:empty {
+  display: none;
+}
+.decision-card,
+.decision-record,
+.attention {
+  font-size: 14px;
+  line-height: 1.65;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.decision-card,
+.decision-record {
+  border: 1px solid var(--line-strong);
+  padding: 18px 20px;
+  border-radius: 15px;
+  background: var(--surface);
+}
+.decision-card {
+  background: color-mix(in oklab, var(--ws-rail) 65%, var(--surface));
+  border-color: var(--line);
+}
+.decision-caption,
+.decision-record > div:first-child {
+  color: var(--decision-muted);
+  font-size: 12.5px;
+  flex-wrap: wrap;
+}
+.decision-caption svg,
+.decision-record svg,
+.attention svg,
+.focus-actions svg,
+.decision-outcome svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  display: inline-block;
+}
+.decision-caption svg {
+  color: var(--decision-warn);
+}
+.decision-caption b,
+.decision-record > div:first-child b {
+  background: var(--decision-tint);
+  color: var(--decision-warn);
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 550;
+}
+.decision-record:not([data-status="待决定"], [data-status="待验收"]) > div:first-child b {
+  color: var(--accent-ink);
+  background: var(--accent-tint);
+}
+.decision-card time,
+.decision-record time {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+.decision-card h3,
+.decision-dialog h2,
+.decision-record h3 {
+  font-size: 18px;
+  line-height: 1.5;
+  margin: 10px 0 6px;
+  font-weight: 620;
+  color: var(--ink);
+  letter-spacing: -0.02em;
+}
+.decision-card p,
+.decision-dialog p,
+.decision-record p {
+  color: var(--ink-2);
+  margin: 6px 0;
+  white-space: pre-wrap;
+}
+.decision-card p.decision-subject {
+  font-size: 13px;
+  color: var(--decision-muted);
+}
+.decision-facts {
+  font-size: 12px;
+  flex-wrap: wrap;
+  margin: 10px 0;
+}
+.decision-facts:empty {
+  display: none;
+}
+.decision-facts span {
+  border-radius: 6px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  padding: 2px 8px;
+}
+.decision-facts b,
+.decision-card [role="alert"] {
+  color: var(--decision-warn);
+}
+.decision-actions {
+  flex-wrap: wrap;
+  padding-top: 14px;
+  gap: 9px;
+}
+.decision-actions button {
+  border-radius: 9px;
+  min-height: 38px;
+  font-size: 13px;
+  white-space: normal;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.decision-actions .decision-negative {
+  color: var(--red);
+}
+.decision-actions .decision-submit {
+  background: var(--accent-ink);
+  color: var(--surface);
+}
+.decision-actions .decision-danger {
+  background: #b8242f;
+  color: white;
+}
+.decision-actions button:hover:not(:disabled) {
+  filter: brightness(0.94);
+}
+.decision-outcome {
+  border-radius: 10px;
+  background: var(--surface);
+  padding: 10px 14px;
+  margin: 12px 0;
+  border-left: 3px solid var(--accent);
+}
+.decision-outcome strong {
+  color: var(--decision-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.decision-more {
+  min-width: 0;
+  font-size: 12.5px;
+  color: var(--decision-muted);
+  line-height: 1.65;
+}
+.decision-more > button {
+  padding-block: 6px;
+  border-radius: 6px;
+  text-align: left;
+}
+.decision-more > button:hover {
+  color: var(--accent-ink);
+}
+.decision-more > button svg {
+  width: 14px;
+  height: 14px;
+}
+.decision-more > button[data-state="open"] svg {
+  transform: rotate(180deg);
+}
+.decision-more > div {
+  max-height: 310px;
+  overflow: auto;
+}
+.decision-more pre,
+.decision-more code {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.decision-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: #08181466;
+  backdrop-filter: blur(2px);
+}
+.decision-dialog {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  max-height: 88dvh;
+  overflow: auto;
+  width: min(440px, calc(100vw - 28px));
+  padding: 22px 24px;
+  background: var(--surface);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  border-radius: 18px;
+  z-index: 81;
+  font-size: 14px;
+  box-shadow: var(--shadow-overlay);
+  border: 1px solid var(--line);
+}
+.decision-dialog h2 {
+  margin-top: 0;
+  font-size: 20px;
+}
+.decision-dialog p {
+  line-height: 1.65;
+}
+.decision-dialog label {
+  display: block;
+  margin-top: 16px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.decision-dialog textarea {
+  width: 100%;
+  display: block;
+  margin-top: 5px;
+  resize: vertical;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--field);
+  color: var(--ink);
+  padding: 9px 12px;
+}
+.decision-dialog .decision-actions {
+  justify-content: flex-end;
+}
+.decision-record {
+  padding: 13px 16px;
+  border-color: var(--line);
+  background: var(--page);
+  border-left: 3px solid var(--line-strong);
+}
+.decision-record h3 {
+  font-size: 15px;
+}
+.decision-record > div:first-child svg {
+  color: var(--accent);
+}
+.decision-record footer {
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-top: 5px;
+  flex-wrap: wrap;
+}
+.decision-record footer .ws-link {
+  flex: none;
+  min-height: 32px;
+}
+.decision-record footer:has([data-state="open"]) {
+  display: block;
+}
+.decision-record[data-status="待决定"],
+.decision-record[data-status="待验收"] {
+  border-left-color: var(--decision-warn);
+}
+.attention-tabs {
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+.attention-tabs button {
+  border: 1px solid var(--line);
+  padding: 7px 12px;
+  font-size: 13px;
+  border-radius: 10px;
+}
+.attention-tabs button[aria-expanded="true"] {
+  background: var(--accent-tint);
+  color: var(--accent-ink);
+  border-color: transparent;
+}
+.attention-tabs button[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.attention-tabs b {
+  padding: 0 6px;
+  font-size: 12px;
+  font-weight: 560;
+  border-radius: 6px;
+  color: var(--accent-ink);
+  background: var(--accent-tint);
+}
+.attention-tabs button:first-child b {
+  background: var(--decision-tint);
+  color: var(--decision-warn);
+}
+.attention-list {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 0 14px;
+  background: var(--surface);
+  margin-bottom: 5px;
+}
+.attention-list > p {
+  padding: 18px 3px;
+  color: var(--decision-muted);
+  font-size: 13px;
+}
+.attention-row {
+  width: 100%;
+  gap: 13px;
+  text-align: left;
+  padding: 13px 3px;
+  border-bottom: 1px solid var(--line);
+}
+.attention-row:last-child {
+  border: 0;
+}
+.attention-row:hover strong {
+  color: var(--accent-ink);
+}
+.attention-symbol {
+  border-radius: 10px;
+  background: var(--decision-tint);
+  color: var(--decision-warn);
+  width: 33px;
+  height: 36px;
+  flex: none;
+  display: grid;
+  place-items: center;
+}
+.attention-row > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+}
+.attention-row strong,
+.attention-row small {
+  display: block;
+}
+.attention-row strong {
+  font-size: 14px;
+  font-weight: 560;
+  color: var(--ink);
+}
+.attention-row small {
+  color: var(--decision-muted);
+  font-size: 12.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.attention-row > span:last-child {
+  color: var(--accent-ink);
+  font-size: 12.5px;
+  flex: none;
+}
+.conversation-divider {
+  font-size: 12px;
+  color: var(--decision-muted);
+  gap: 16px;
+  margin: 16px 0 6px;
+}
+.conversation-divider:before,
+.conversation-divider:after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+@container conversation (max-width:500px) {
+  .decision-card,
+  .decision-record {
+    padding: 13px 14px;
+  }
+  .decision-card h3 {
+    font-size: 16px;
+  }
+  .decision-actions button {
+    padding-inline: 12px;
+    min-height: 41px;
+  }
+  .attention-tabs {
+    gap: 5px;
+  }
+  .attention-tabs button {
+    font-size: 12px;
+    padding: 7px;
+    gap: 4px;
+  }
+  .attention-tabs svg,
+  .attention-symbol {
+    display: none;
+  }
+  .attention-tabs button svg {
+    display: none;
+  }
+  .attention-list {
+    padding: 0 9px;
+  }
+  .attention-row {
+    gap: 7px;
+  }
+  .attention-row strong {
+    font-size: 13.5px;
+  }
+  .attention-row > span:last-child {
+    font-size: 12px;
+  }
+}
+@media (max-width: 767px) {
+  .decision-dialog textarea {
+    font-size: 16px;
+  }
+  .decision-dialog .decision-actions button {
+    min-height: 44px;
+  }
+  .ws-chat .decision-card .decision-actions button {
+    min-height: 44px;
+  }
+  .ws-rail .stream-destination {
+    min-height: 44px;
+  }
+  .ws-top > div:last-child button[title*="归档"] {
+    font-size: 11px;
+  }
+}
+
+.desk-greeting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+  gap: 12px;
+  color: var(--decision-muted);
+}
+.desk-greeting h2 {
+  font-size: 24px;
+  font-weight: 620;
+  line-height: 1.4;
+  color: var(--ink);
+  letter-spacing: -0.02em;
+  margin-bottom: 5px;
+}
+.desk-greeting img {
+  width: min(46%, 320px);
+  height: 86px;
+  mask-image: linear-gradient(90deg, transparent, black 26%, black 80%, transparent);
+}
+.dark .desk-greeting img {
+  opacity: 0.73;
+  filter: brightness(0.76) saturate(0.78);
+}
+@container conversation (max-width:490px) {
+  .desk-greeting img {
+    height: 60px;
+  }
+  .desk-greeting h2 {
+    font-size: 21px;
+  }
+}
+.compose-controls,
+.dispatch-trigger,
+.dispatch-panel strong,
+.dispatch-field,
+.dispatch-field button,
+.dispatch-menu [role="option"] {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.compose-controls {
+  flex-wrap: wrap;
+  gap: 5px;
+  container: composer/inline-size;
+}
+.compose-controls textarea,
+.compose-controls > .compose-preview {
+  order: -1;
+  flex: 1 0 100%;
+  min-height: 35px;
+  padding: 3px 4px;
+  font-size: 15px;
+  field-sizing: content;
+}
+.compose-controls > .compose-preview {
+  flex-basis: 100%;
+}
+.compose-controls button[aria-label="发送"] {
+  margin-left: auto;
+}
+.compose-controls .dispatch-trigger {
+  max-width: calc(100% - 160px);
+  font-size: 12.5px;
+  line-height: 1.5;
+  border-radius: 8px;
+  min-height: 32px;
+  color: var(--ink-2);
+  padding: 4px 6px;
+}
+.dispatch-trigger span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dispatch-trigger svg {
+  flex: none;
+}
+.dispatch-trigger:hover,
+.dispatch-trigger[data-state="open"] {
+  background: var(--accent-tint);
+  color: var(--accent-ink);
+}
+.dispatch-panel,
+.dispatch-menu {
+  z-index: 65;
+  width: min(324px, calc(100vw - 28px));
+  padding: 15px 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-overlay);
+  border-radius: 14px;
+  font-size: 13px;
+  color: var(--ink);
+  max-height: var(--radix-popover-content-available-height);
+  overflow: auto;
+}
+.dispatch-panel strong {
+  font-size: 14px;
+  margin-bottom: 15px;
+}
+.dispatch-field {
+  justify-content: space-between;
+  gap: 12px;
+  margin: 9px 0;
+}
+.dispatch-field > span {
+  flex: none;
+  color: var(--ink-2);
+}
+.dispatch-field button {
+  justify-content: space-between;
+  max-width: 74%;
+  padding: 7px 10px;
+  background: var(--inset);
+  border-radius: 8px;
+}
+.dispatch-field button > span:first-child {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dispatch-menu {
+  z-index: 70;
+  max-height: min(340px, var(--radix-select-content-available-height));
+  padding: 6px;
+  width: clamp(188px, var(--radix-select-trigger-width), calc(100vw - 24px));
+}
+.dispatch-menu [role="option"] {
+  border-radius: 7px;
+  overflow-wrap: anywhere;
+  padding: 9px;
+  cursor: pointer;
+  justify-content: space-between;
+  outline: none;
+}
+.dispatch-menu [data-highlighted] {
+  background: var(--accent-tint);
+  color: var(--accent-ink);
+}
+.dispatch-menu [data-disabled] {
+  opacity: 0.55;
+  cursor: default;
+}
+.dispatch-panel small {
+  display: block;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--decision-muted);
+}
+.dispatch-panel .decision-actions {
+  justify-content: space-between;
+}
+.dispatch-panel .decision-actions button {
+  color: var(--accent-ink);
+  padding: 6px 10px;
+}
+.dispatch-panel .decision-actions button:last-child {
+  background: var(--accent-tint);
+}
+@container composer (max-width:310px) {
+  .compose-controls {
+    gap: 2px;
+  }
+  .compose-controls .dispatch-trigger {
+    max-width: calc(100% - 148px);
+  }
+  .compose-controls .dispatch-trigger svg:first-child {
+    display: none;
+  }
+}
+
+@media (max-width: 767px) {
+  body:has(.mobile-stream-drawer) [data-sonner-toaster] {
+    visibility: hidden;
+  }
+}

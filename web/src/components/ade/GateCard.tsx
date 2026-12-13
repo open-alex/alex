@@ -1,289 +1,398 @@
-import { useState } from "react";
-import { ArrowUpRight, Check, GitMerge, ShieldAlert, Sparkles, Wallet } from "lucide-react";
-import type { GateDTO, GateOptionDTO } from "../../api/client";
-import { formatRelativeTime } from "../../lib/format";
-import { isImeComposing } from "../../lib/keyboard";
-import { ApprovalCard, type ApprovalDetail, type ApprovalRisk } from "../affect/ApprovalCard";
+import { useEffect, useRef, useState } from "react";
+import * as Dialog from "@radix-ui/react-alert-dialog";
+import * as Collapsible from "@radix-ui/react-collapsible";
+import { AlertTriangle, ChevronDown, CheckCircle2, Clock3, FileCheck2, ShieldQuestion } from "lucide-react";
+import {
+  api,
+  ApiError,
+  type GateDTO,
+  type GateOptionDTO,
+  type MatterDTO,
+  type RunDTO,
+} from "../../api/client";
+import {
+  choiceLabel,
+  consequence,
+  decisionKind,
+  decisionTitle,
+  decisionSummary,
+  outcomeText,
+} from "../../lib/decisions";
+import { formatClock } from "../../lib/format";
 import { Button } from "../beautifui/Button";
-import GlideMenu from "../beautifui/GlideMenu";
-import { ValuePill } from "../beautifui/ValuePill";
+import { MarkdownText } from "./MarkdownText";
 
-interface GateCardProps {
-  gate: GateDTO;
-  matterTitle?: string;
-  onOpenMatter?: (matterId: string) => void;
-  onResolve: (gateId: string, chosenOption: string, note: string) => Promise<void>;
-}
-
-const GATE_KIND_LABEL: Record<string, string> = {
-  code_merge: "代码合并",
-  design_confirm: "方案确认",
-  budget_cap: "预算上限",
-  mitigation_approval: "止损审批",
-  high_risk_tool: "高危操作",
-  human_question: "需你决策",
-  outbound_send: "对外发送",
-  secret_grant: "密钥授权",
-  external_inquiry: "外部问询",
-};
-
-function gateIcon(kind: string) {
-  switch (kind) {
-    case "code_merge":
-      return <GitMerge className="size-4 text-accent" />;
-    case "design_confirm":
-      return <Sparkles className="size-4 text-accent" />;
-    case "budget_cap":
-      return <Wallet className="size-4 text-orange" />;
-    default:
-      return <ShieldAlert className="size-4 text-orange" />;
-  }
-}
-
-function gateRisk(gate: GateDTO): ApprovalRisk {
-  if (gate.priority === "urgent" || gate.kind === "high_risk_tool" || gate.kind === "secret_grant") {
-    return "high";
-  }
-  if (gate.kind === "code_merge" || gate.kind === "outbound_send" || gate.kind === "budget_cap") {
-    return "medium";
-  }
-  return "low";
-}
-
-function parseEvidenceBadges(refs?: string[]): Array<{ label: string; value: string }> {
-  if (!refs || refs.length === 0) return [];
-  const badges: Array<{ label: string; value: string }> = [];
-  for (const r of refs) {
-    if (r.startsWith("head_sha:")) {
-      const sha = r.slice("head_sha:".length);
-      if (sha) badges.push({ label: "HEAD", value: sha.slice(0, 10) });
-    } else if (r.startsWith("merge_lease:")) {
-      const rest = r.slice("merge_lease:".length);
-      const parts = rest.split("|");
-      if (parts[1]) badges.push({ label: "目标分支", value: parts[1] });
-    } else if (r.startsWith("node_id:")) {
-      badges.push({ label: "执行节点", value: r.slice("node_id:".length) });
-    }
-  }
-  return badges;
-}
-
-function isBinaryApproveDeny(options: GateOptionDTO[]): { approve: GateOptionDTO; deny: GateOptionDTO } | null {
-  if (options.length !== 2) return null;
-  const approve = options.find((o) => o.style === "primary" || /approve|allow|confirm|merge|yes|ok/i.test(o.id)) ?? options[0];
-  const deny = options.find((o) => o.id !== approve.id);
-  if (!approve || !deny) return null;
-  return { approve, deny };
-}
-
-export function GateCard({ gate, matterTitle, onOpenMatter, onResolve }: GateCardProps) {
-  const options: GateOptionDTO[] =
-    gate.options && gate.options.length > 0
-      ? gate.options
-      : [
-          { id: "approve", label: "批准", style: "primary" },
-          { id: "reject", label: "拒绝", style: "danger" },
-        ];
-
-  const [selectedId, setSelectedId] = useState<string>(options[0].id);
-  const [note, setNote] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-
-  const evidence = parseEvidenceBadges(gate.evidence_refs);
-  const binary = isBinaryApproveDeny(options);
-
-  // Use affectUI Pro ApprovalCard for crisp binary approve/deny gates (code_merge, budget_cap, etc.).
-  if (binary) {
-    const details: ApprovalDetail[] = evidence.map((e) => ({
-      label: e.label,
-      value: <span className="font-mono text-[12px]">{e.value}</span>,
-    }));
-    if (gate.matter_id && onOpenMatter) {
-      details.push({
-        label: "关联事项",
-        value: (
-          <button
-            type="button"
-            onClick={() => onOpenMatter(gate.matter_id!)}
-            className="inline-flex items-center gap-1 text-[12px] font-medium text-accent hover:underline"
-          >
-            <span>{matterTitle || "打开工作台"}</span>
-            <ArrowUpRight className="size-3" />
-          </button>
-        ),
-      });
-    }
-
-    const kindLabel = GATE_KIND_LABEL[gate.kind] ?? gate.kind;
-
-    return (
-      <div className="ade-view-enter w-full">
-        <ApprovalCard
-          title={gate.title}
-          description={gate.summary || `${kindLabel} · ${formatRelativeTime(gate.created_at)}`}
-          risk={gateRisk(gate)}
-          icon={gateIcon(gate.kind)}
-          details={details.length > 0 ? details : undefined}
-          allowAlways={false}
-          approveLabel={binary.approve.label}
-          denyLabel={binary.deny.label}
-          shortcuts={true}
-          actions="card"
-          onApprove={async () => {
-            await onResolve(gate.id, binary.approve.id, note.trim());
-          }}
-          onDeny={() => {
-            void onResolve(gate.id, binary.deny.id, note.trim());
-          }}
-          preview={
-            <input
-              type="text"
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder="可选：补充给 Agent 的备注或指令…"
-              className="ade-input text-[12.5px]"
-            />
-          }
-          className="w-full"
-        />
-      </div>
-    );
-  }
-
-  const selectedOpt = options.find((o) => o.id === selectedId) ?? options[0];
-
-  const handleSubmit = async () => {
-    if (!selectedOpt || submitting) return;
-    setSubmitting(true);
-    try {
-      await onResolve(gate.id, selectedOpt.id, note.trim());
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
+export function Disclosure({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="ade-card ade-view-enter relative overflow-hidden">
-      <div
-        aria-hidden
-        className={`h-[2px] w-full ${
-          gate.priority === "urgent"
-            ? "bg-gradient-to-r from-red/80 via-orange/80 to-transparent"
-            : "bg-gradient-to-r from-accent/70 via-accent/30 to-transparent"
-        }`}
-      />
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
-        <div className="flex min-w-0 items-center gap-2">
-          {gateIcon(gate.kind)}
-          <span className="text-[12px] font-medium text-ink-2">
-            {GATE_KIND_LABEL[gate.kind] ?? gate.kind}
-          </span>
-          {gate.priority === "urgent" && <ValuePill tone="red">紧急</ValuePill>}
-          <span className="text-[11.5px] text-ink-3">· {formatRelativeTime(gate.created_at)}</span>
-        </div>
-        {gate.matter_id && onOpenMatter && (
-          <button
-            type="button"
-            onClick={() => onOpenMatter(gate.matter_id!)}
-            className="inline-flex items-center gap-1 rounded-control px-2 py-1 text-[12px] font-medium text-ink-2 transition-colors hover:bg-hover hover:text-ink"
-          >
-            <span className="max-w-44 truncate">{matterTitle || "打开工作台"}</span>
-            <ArrowUpRight className="size-3.5 shrink-0" />
-          </button>
-        )}
-      </div>
+    <Collapsible.Root className="decision-more">
+      <Collapsible.Trigger>
+        <ChevronDown />
+        {label}
+      </Collapsible.Trigger>
+      <Collapsible.Content>{children}</Collapsible.Content>
+    </Collapsible.Root>
+  );
+}
 
-      <div className="space-y-3 p-4">
-        <div>
-          <h3 className="text-[14px] font-semibold leading-snug text-ink">{gate.title}</h3>
-          {gate.summary && (
-            <p className="mt-1 whitespace-pre-wrap text-[13px] leading-relaxed text-ink-2">
-              {gate.summary}
+function Confirm({
+  title,
+  description,
+  label,
+  danger,
+  busy,
+  back,
+  submit,
+  children,
+}: {
+  title: string;
+  description: string;
+  label: string;
+  danger: boolean;
+  busy: boolean;
+  back: () => void;
+  submit: () => void;
+  children?: React.ReactNode;
+}) {
+  return (
+    <Dialog.Root
+      open
+      onOpenChange={(open) => {
+        if (!open && !busy) back();
+      }}
+    >
+      <Dialog.Portal>
+        <Dialog.Overlay className="decision-overlay" />
+        <Dialog.Content
+          className="decision-dialog"
+          onEscapeKeyDown={(e) => {
+            if (busy) e.preventDefault();
+          }}
+        >
+          <Dialog.Title>{title}</Dialog.Title>
+          <Dialog.Description>{description}</Dialog.Description>
+          {children}
+          <div className="decision-actions">
+            <Dialog.Cancel asChild>
+              <Button disabled={busy}>返回</Button>
+            </Dialog.Cancel>
+            <Button
+              className={danger ? "decision-danger" : "decision-submit"}
+              onClick={submit}
+              disabled={busy}
+            >
+              {busy ? "提交中…" : label}
+            </Button>
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+export function DecisionRecord({ gate }: { gate: GateDTO }) {
+  const opt = gate.options?.find((o) => o.id === gate.chosen_option);
+  const closed = gate.state === "resolved";
+  const result = closed
+    ? opt
+      ? choiceLabel(gate, opt)
+      : "已处理"
+    : gate.state === "expired"
+      ? "已过期"
+      : gate.state === "canceled"
+        ? "已撤销"
+        : "处理中";
+  return (
+    <div className="decision-record">
+      <div>
+        {closed ? <CheckCircle2 /> : <Clock3 />}
+        <strong>
+          {decisionKind(gate)} · {result}
+        </strong>
+        <time>{gate.resolved_at && formatClock(gate.resolved_at)}</time>
+      </div>
+      {gate.decision_note && <p>{gate.decision_note}</p>}
+    </div>
+  );
+}
+
+function GateCard({
+  gate,
+  matter,
+  run,
+  refresh,
+  onNotice,
+}: {
+  gate: GateDTO;
+  matter?: MatterDTO;
+  run?: RunDTO;
+  refresh: () => Promise<void>;
+  onNotice: (tone: "info" | "error" | "success", msg: string) => void;
+}) {
+  const [choice, choose] = useState<GateOptionDTO>();
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+  const [record, setRecord] = useState<GateDTO>();
+  const pending = useRef(false);
+  const options = gate.options ?? [];
+  const summary = decisionSummary(gate);
+  const refs = gate.evidence_refs ?? [];
+  const sha = refs.find((v) => v.startsWith("head_sha:"))?.slice(9);
+  const branch = refs.find((v) => v.startsWith("merge_lease:"))?.split("|")[1];
+  const node = run?.node_id || refs.find((v) => v.startsWith("node_id:"))?.slice(8);
+  const selected = options.find((o) => o.id === choice?.id);
+  const expiry = gate.expires_at ? Date.parse(gate.expires_at) : Infinity;
+  const [expired, setExpired] = useState(() => expiry <= Date.now());
+  useEffect(() => {
+    if (!Number.isFinite(expiry)) return;
+    let timer: number | undefined;
+    const check = () => {
+      const remaining = expiry - Date.now();
+      if (remaining <= 0) {
+        setExpired(true);
+        return;
+      }
+      timer = window.setTimeout(check, Math.min(remaining, 2_147_483_647));
+    };
+    check();
+    return () => window.clearTimeout(timer);
+  }, [expiry]);
+  async function submit() {
+    if (!selected || pending.current || gate.state !== "open" || expiry <= Date.now()) return;
+    pending.current = true;
+    setBusy(true);
+    setProblem("");
+    try {
+      const resolved = await api.resolveGate(gate.id, selected.id, note.trim());
+      setRecord(resolved);
+      onNotice("success", "已记录决定 · " + choiceLabel(gate, selected));
+    } catch (e) {
+      const stale = e instanceof ApiError && [409, 404].includes(e.status);
+      const message =
+        e instanceof ApiError && e.code === "decision_recorded"
+          ? e.message
+          : stale
+            ? "审批状态已变更，正在核对最新结果。"
+            : "未确认提交结果，请先刷新核对。";
+      setProblem(message);
+      onNotice(stale ? "info" : "error", message);
+    } finally {
+      choose(undefined);
+      try {
+        await refresh();
+      } catch {
+        onNotice("error", "刷新失败，请重新打开会话核对结果。");
+      }
+      pending.current = false;
+      setBusy(false);
+    }
+  }
+  if (record) return <DecisionRecord gate={record} />;
+  if (expired) return <DecisionRecord gate={{ ...gate, state: "expired" }} />;
+  return (
+    <article className="decision-card" aria-label={decisionKind(gate)} data-gate={gate.id}>
+      <div className="decision-caption">
+        <ShieldQuestion />
+        {decisionKind(gate)}
+        {gate.priority === "urgent" && <b>紧急</b>}
+        <time>{formatClock(gate.created_at)}</time>
+      </div>
+      <h3>{decisionTitle(gate)}</h3>
+      {matter && <p className="decision-subject">{matter.title}</p>}
+      {summary && <p>{summary}</p>}
+      <div className="decision-facts">
+        {node && <span>节点 {node}</span>}
+        {run?.model && <span>{run.model}</span>}
+        {branch && <span>目标 {branch}</span>}
+        {sha && <span>提交 {sha.slice(0, 10)}</span>}
+        {gate.kind === "code_merge" && refs.includes("push:true") && <b>包含远端推送</b>}
+      </div>
+      <Disclosure label="查看原始请求和依据">
+        <p>{gate.title}</p>
+        <pre>{gate.summary}</pre>
+        {gate.run_id && <p>运行 {gate.run_id}</p>}
+        {refs
+          .filter((x) => !x.startsWith("secret:"))
+          .map((ref, i) => (
+            <code key={i}>{ref}</code>
+          ))}
+      </Disclosure>
+      <div className="decision-actions">
+        {options.map((o) => (
+          <Button
+            key={o.id}
+            disabled={busy || !!problem}
+            className={
+              o.style === "danger" || o.id === "abort"
+                ? "decision-negative"
+                : o.style === "primary" || o.id === "continue"
+                  ? "decision-submit"
+                  : ""
+            }
+            onClick={() => choose(o)}
+          >
+            {choiceLabel(gate, o)}
+          </Button>
+        ))}
+        {!options.length && <p role="alert">该请求没有可用选项，请刷新会话核对。</p>}
+      </div>
+      {problem && (
+        <p role="alert">
+          {problem}{" "}
+          <Button size="xs" onClick={() => void refresh().then(() => setProblem(""))}>
+            刷新会话
+          </Button>
+        </p>
+      )}
+      {selected && (
+        <Confirm
+          title={choiceLabel(gate, selected) + "？"}
+          label={"确认" + choiceLabel(gate, selected)}
+          description={consequence(gate, selected)}
+          danger={selected.id === "abort" || selected.style === "danger"}
+          busy={busy}
+          back={() => choose(undefined)}
+          submit={() => void submit()}
+        >
+          <p>{matter?.title || gate.title}</p>
+          {gate.kind === "code_merge" && (
+            <p>
+              {branch} {sha}
             </p>
           )}
+          <label>
+            备注（可选）
+            <textarea rows={3} value={note} disabled={busy} onChange={(e) => setNote(e.target.value)} />
+          </label>
+        </Confirm>
+      )}
+    </article>
+  );
+}
+
+interface DecisionsProps {
+  gates: GateDTO[];
+  matter?: MatterDTO;
+  runs: RunDTO[];
+  refresh: () => Promise<void>;
+  onNotice: (tone: "info" | "error" | "success", msg: string) => void;
+}
+export function Decisions({ gates, runs, ...props }: DecisionsProps) {
+  const open = gates.filter((g) => g.state === "open");
+  const history = gates
+    .filter((g) => g.state !== "open")
+    .sort((a, b) => (b.resolved_at || b.created_at || "").localeCompare(a.resolved_at || a.created_at || ""));
+  if (!gates.length) return null;
+  return (
+    <section className="decision-stack" aria-label="审批与回执">
+      {history[0] && <DecisionRecord gate={history[0]} />}
+      {history.length > 1 && (
+        <Disclosure label={"更早的决定 · " + (history.length - 1)}>
+          {history.slice(1).map((g) => (
+            <DecisionRecord key={g.id} gate={g} />
+          ))}
+        </Disclosure>
+      )}
+      {open.map((g) => (
+        <GateCard key={g.id} gate={g} run={runs.find((r) => r.id === g.run_id)} {...props} />
+      ))}
+    </section>
+  );
+}
+
+export function Acceptance({
+  matter,
+  runs,
+  move,
+  files,
+}: {
+  matter: MatterDTO;
+  runs: RunDTO[];
+  move: (next: "active" | "done" | "canceled", reason: string) => Promise<void>;
+  files: () => void;
+}) {
+  const [target, setTarget] = useState<"active" | "done" | "canceled">();
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const pending = useRef(false);
+  const last = runs.at(-1);
+  const conclusion = outcomeText({ ...matter, latest_summary: last?.summary || matter.latest_summary });
+  const labels = { active: "退回补充", done: "验收通过", canceled: "取消事项" };
+  const help = {
+    active: "事项将回到进行中。可在会话中补充要求，确认后再发送。",
+    done: "将标记事项完成。请先核对交付物和最后一轮的结论。",
+    canceled: "将终止这件事项。",
+  };
+  async function submit() {
+    if (!target || pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    try {
+      await move(target, note.trim() || labels[target]);
+    } finally {
+      setTarget(undefined);
+      setNote("");
+      pending.current = false;
+      setBusy(false);
+    }
+  }
+  return (
+    <article className="decision-card" aria-label="交付验收">
+      <div className="decision-caption">
+        <FileCheck2 />
+        待验收
+      </div>
+      <h3>这次交付符合验收要求吗？</h3>
+      <p>{matter.title}</p>
+      {conclusion ? (
+        <div className="decision-outcome">
+          <strong>最后一轮的结论</strong>
+          <MarkdownText text={conclusion} />
         </div>
-
-        {evidence.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5">
-            {evidence.map((e) => (
-              <span
-                key={`${e.label}-${e.value}`}
-                className="inline-flex items-center gap-1 rounded-control bg-inset px-2 py-0.5 font-mono text-[11.5px] text-ink-2 shadow-hairline"
-              >
-                <span className="text-ink-3">{e.label}</span>
-                <span className="text-ink">{e.value}</span>
-              </span>
-            ))}
-          </div>
-        )}
-
-        <GlideMenu
-          className="flex flex-col gap-1"
-          highlightClassName="inset-x-0 rounded-[8px] bg-hover"
-        >
-          {options.map((opt) => {
-            const active = opt.id === selectedId;
-            return (
-              <button
-                key={opt.id}
-                type="button"
-                data-menu-row
-                disabled={submitting}
-                onClick={() => setSelectedId(opt.id)}
-                className={`relative z-10 flex w-full items-center gap-2.5 rounded-[8px] px-2.5 py-2 text-left text-[13px] transition-colors ${
-                  active ? "bg-inset font-medium text-ink shadow-hairline" : "text-ink-2"
-                }`}
-              >
-                <span
-                  className={`flex size-4 shrink-0 items-center justify-center rounded-full border transition-colors ${
-                    active
-                      ? opt.style === "danger"
-                        ? "border-red bg-red text-white"
-                        : "border-accent bg-accent text-white"
-                      : "border-line-strong bg-surface"
-                  }`}
-                >
-                  {active && <Check className="ade-check-pop size-2.5 stroke-[3]" />}
-                </span>
-                <span className="flex-1">{opt.label}</span>
-                {opt.style === "primary" && <ValuePill tone="accent">推荐</ValuePill>}
-                {opt.style === "danger" && <ValuePill tone="red">高危</ValuePill>}
-              </button>
-            );
-          })}
-        </GlideMenu>
-
-        <input
-          type="text"
-          value={note}
-          disabled={submitting}
-          onChange={(e) => setNote(e.target.value)}
-          onKeyDown={(e) => {
-            if (isImeComposing(e)) return;
-            if (e.key === "Enter" && !e.shiftKey) {
-              e.preventDefault();
-              void handleSubmit();
-            }
-          }}
-          placeholder="可选：补充给 Agent 的备注或指令…"
-          className="ade-input"
-        />
+      ) : (
+        <p>请先核对上方的交付结果。</p>
+      )}
+      {matter.context_pack?.acceptance_criteria?.map((c, i) => (
+        <p key={i}>· {c}</p>
+      ))}
+      <div className="decision-actions">
+        <Button onClick={files}>查看文件与变更</Button>
+        {(["done", "active", "canceled"] as const).map((next) => (
+          <Button
+            key={next}
+            disabled={busy}
+            className={next === "done" ? "decision-submit" : next === "canceled" ? "decision-negative" : ""}
+            onClick={() => setTarget(next)}
+          >
+            {labels[next]}
+          </Button>
+        ))}
       </div>
-
-      <div className="flex flex-col gap-2.5 border-t border-line bg-inset/40 px-4 py-2.5 sm:flex-row sm:items-center sm:justify-between">
-        <span className="truncate text-[12px] text-ink-3">
-          已选：<strong className="font-medium text-ink">{selectedOpt.label}</strong>
-        </span>
-        <Button
-          variant="primary"
-          size="sm"
-          disabled={submitting}
-          className={selectedOpt.style === "danger" ? "!bg-red !text-white" : undefined}
-          onClick={() => void handleSubmit()}
+      {target && (
+        <Confirm
+          title={labels[target] + "？"}
+          label={"确认" + labels[target]}
+          description={help[target]}
+          danger={target === "canceled"}
+          busy={busy}
+          back={() => setTarget(undefined)}
+          submit={() => void submit()}
         >
-          {submitting ? "提交中…" : "确认决定"}
-        </Button>
-      </div>
-    </div>
+          <p>{matter.title}</p>
+          {target === "done" && conclusion && (
+            <p className="decision-outcome">
+              <AlertTriangle />
+              {conclusion}
+            </p>
+          )}
+          {target === "active" && (
+            <label>
+              补充说明
+              <textarea value={note} rows={3} onChange={(e) => setNote(e.target.value)} />
+            </label>
+          )}
+        </Confirm>
+      )}
+    </article>
   );
 }

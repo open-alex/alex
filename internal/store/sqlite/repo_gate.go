@@ -216,3 +216,29 @@ func mapGate(row gateRow) (domain.Gate, error) {
 		UpdatedAt:      time.Unix(0, row.UpdatedAt).UTC(),
 	}, nil
 }
+
+// LatestDecisions reads at most one closed gate per child, avoiding one query per notification.
+func (b *repoBundle) LatestDecisions(ctx context.Context, scope domain.AuthScope, spaceID string, matterIDs []string) (map[string]domain.Gate, error) {
+	if _, err := requireScope(scope); err != nil {
+		return nil, err
+	}
+	out := make(map[string]domain.Gate, len(matterIDs))
+	if len(matterIDs) == 0 {
+		return out, nil
+	}
+	ranked := b.r.WithContext(ctx).Model(&gateRow{}).
+		Select("*, ROW_NUMBER() OVER (PARTITION BY matter_id ORDER BY resolved_at DESC, id DESC) AS position").
+		Where("tenant_id = ? AND owner_user_id = ? AND space_id = ? AND matter_id IN ? AND resolved_at IS NOT NULL", scope.TenantID, scope.UserID, spaceID, matterIDs)
+	var rows []gateRow
+	if err := b.r.WithContext(ctx).Table("(?) AS decisions", ranked).Where("position = 1").Find(&rows).Error; err != nil {
+		return nil, b.store.classifyErr(err)
+	}
+	for _, r := range rows {
+		g, err := mapGate(r)
+		if err != nil {
+			return nil, err
+		}
+		out[g.MatterID] = g
+	}
+	return out, nil
+}

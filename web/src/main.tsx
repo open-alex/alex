@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "./index.css";
 import "./styles/workspace.css";
+import "./styles/decisions.css";
 import { App } from "./App";
 import { ErrorBoundary } from "./components/ade/ErrorBoundary";
 

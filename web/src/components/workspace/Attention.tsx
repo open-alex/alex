@@ -1,0 +1,220 @@
+import landscape from "../../assets/workspace-landscape.svg";
+import { useState } from "react";
+import { Activity, ArrowUpRight, Bell, ChevronDown, Clock3, FileCheck2, ShieldQuestion } from "lucide-react";
+import { gateDestination, type Destination } from "../../lib/decisionNotices";
+import type { GateDTO, MatterDTO, FrontDeskStreamItemDTO as Stream, TurnDTO } from "../../api/client";
+import { choiceLabel, decisionSummary, streamStatus, matterStatus, outcomeText } from "../../lib/decisions";
+import { formatClock } from "../../lib/format";
+import { Disclosure } from "../ade/GateCard";
+import { MarkdownText } from "../ade/MarkdownText";
+
+type Group = "等我处理" | "进行中" | "等待外部";
+export function Attention({
+  streams,
+  matters,
+  gates,
+  main,
+  open,
+}: {
+  streams: Stream[];
+  matters: MatterDTO[];
+  gates: GateDTO[];
+  main: string;
+  open: (id: string) => void;
+}) {
+  const today = new Date();
+  const hour = today.getHours();
+  const [tab, choose] = useState<Group | null>("等我处理");
+  const [more, show] = useState(false);
+  const buckets: Record<Group, Destination[]> = { 等我处理: [], 进行中: [], 等待外部: [] };
+  const archived: Destination[] = [];
+  const seen = new Set<string>();
+  for (const gate of gates) {
+    const dest = gateDestination(gate, main, streams, matters);
+    if (!dest) continue;
+    if (seen.has(dest.thread)) continue;
+    seen.add(dest.thread);
+    if (dest.archived) archived.push(dest);
+    else if (dest.thread !== main) buckets["等我处理"].push(dest);
+  }
+  for (const s of streams) {
+    if (seen.has(s.id) || s.group === "archived" || s.state === "archived") continue;
+    const label = streamStatus(s);
+    const group =
+      s.group === "needs_you" || s.open_gate_count || ["待验收", "待决定", "待核对", "无新进展"].includes(label)
+        ? "等我处理"
+        : s.group === "working"
+          ? "进行中"
+          : s.matter_state === "waiting_external"
+            ? "等待外部"
+            : null;
+    if (!group) continue;
+    const m = matters.find((m) => m.id === s.matter_id);
+    buckets[group].push({
+      thread: s.id,
+      heading: s.title,
+      description:
+        label === "待验收" ? outcomeText(m) || "查看最新结果后决定是否验收" : s.status_line || label,
+      label,
+      archived: false,
+    });
+  }
+  const items = tab ? buckets[tab] : [];
+  const row = (d: Destination) => (
+    <button key={d.thread} className="attention-row" onClick={() => open(d.thread)}>
+      <span className="attention-symbol">
+        {d.label === "运行中" ? (
+          <Activity />
+        ) : d.label === "待验收" ? (
+          <FileCheck2 />
+        ) : d.label === "等待外部" ? (
+          <Clock3 />
+        ) : (
+          <ShieldQuestion />
+        )}
+      </span>
+      <span>
+        <strong>{d.heading}</strong>
+        <small>{d.description}</small>
+      </span>
+      <span>
+        {d.label}
+        <ArrowUpRight />
+      </span>
+    </button>
+  );
+  return (
+    <section className="attention" aria-label="当前空间动态">
+      <div className="desk-greeting">
+        <div>
+          <h2>{hour < 5 ? "夜深了" : hour < 12 ? "早上好" : hour < 18 ? "下午好" : "晚上好"}</h2>
+          <span>{today.toLocaleDateString("zh-CN", { month: "long", day: "numeric", weekday: "long" })}</span>
+        </div>
+        <img src={landscape} alt="" />
+      </div>
+      <div className="attention-tabs">
+        {(Object.keys(buckets) as Group[]).map((k) => (
+          <button
+            key={k}
+            aria-expanded={tab === k}
+            onClick={() => {
+              choose(k === tab ? null : k);
+              show(false);
+            }}
+          >
+            {k}
+            <b>{buckets[k].length}</b>
+            <ChevronDown />
+          </button>
+        ))}
+      </div>
+      {tab && (
+        <div className="attention-list">
+          {items.length ? (
+            items.slice(0, more ? undefined : 4).map(row)
+          ) : (
+            <p>{tab === "等我处理" ? "当前没有需要你处理的会话。" : "当前没有" + tab + "的会话。"}</p>
+          )}
+          {items.length > 4 && (
+            <button className="ws-link" onClick={() => show(!more)}>
+              {more ? "收起" : "查看全部 " + items.length + " 段会话"}
+            </button>
+          )}
+        </div>
+      )}
+      {tab === "等我处理" && archived.length > 0 && (
+        <Disclosure label={"已归档会话中仍有待决定项 · " + archived.length + " 段会话"}>
+          {archived.map(row)}
+        </Disclosure>
+      )}
+    </section>
+  );
+}
+
+export function Milestone({
+  turn,
+  matters,
+  streams = [],
+  gates = [],
+  open,
+}: {
+  turn: TurnDTO;
+  matters: MatterDTO[];
+  streams?: Stream[];
+  gates?: GateDTO[];
+  open?: (id: string) => void;
+}) {
+  const [type, mid, tid, then] = turn.source_message_id?.split(":") ?? [];
+  if (type !== "milestone" || !mid || !tid)
+    return (
+      <div className="decision-record">
+        <div>
+          <Bell />
+          会话通知<time>{formatClock(turn.created_at)}</time>
+        </div>
+        <MarkdownText text={turn.assistant_text} />
+      </div>
+    );
+  const matter = matters.find((m) => m.id === mid);
+  const stream = streams.find((s) => s.id === tid && s.matter_id === mid);
+  const gate = gates.find((g) => g.state === "open" && g.matter_id === mid);
+  const current = gate ? "待决定" : stream ? streamStatus(stream) : matter ? matterStatus(matter) : "";
+  const changed = matter && then !== matter.state;
+  const resolved = matter?.latest_decision;
+  const after =
+    resolved?.resolved_at && Date.parse(resolved.resolved_at) >= Date.parse(turn.created_at || "");
+  const option = resolved?.options?.find((o) => o.id === resolved.chosen_option);
+  const recent =
+    resolved && after && then === "waiting_human"
+      ? formatClock(resolved.resolved_at) +
+        " · 最近决定 · " +
+        (resolved.state === "canceled" ? "已撤销" : option ? choiceLabel(resolved, option) : "已处理")
+      : "";
+  const message = gate
+    ? decisionSummary(gate)
+    : current === "待验收"
+      ? outcomeText(matter)
+      : recent || (changed && then === "waiting_human" ? "此前的等待提醒已结束。" : undefined);
+  const title = matter?.title || stream?.title;
+  if (!title)
+    return (
+      <div className="decision-record">
+        <div>
+          <Bell />
+          历史通知<time>{formatClock(turn.created_at)}</time>
+        </div>
+        <MarkdownText text={turn.assistant_text} />
+      </div>
+    );
+  return (
+    <article className="decision-record" data-status={current}>
+      <div>
+        <Bell />
+        <strong>事项进展</strong>
+        <time>{formatClock(turn.created_at)}</time>
+        <b>{current}</b>
+      </div>
+      <h3>{title}</h3>
+      {message && <p>{message}</p>}
+      {(current === "运行中" || current==="无新进展") && matter?.latest_run_update && (
+        <p>
+          {resolved?.resolved_at && Date.parse(matter.latest_run_update)<Date.parse(resolved.resolved_at)
+            ? "决定后尚未收到新进展 · 上次更新 "
+            : "最近执行更新 · "}
+          {formatClock(matter.latest_run_update)}
+        </p>
+      )}
+      <footer>
+        <Disclosure label="当时的通知">
+          <MarkdownText text={turn.assistant_text} />
+        </Disclosure>
+        {open && (
+          <button className="ws-link" onClick={() => open(matter?.thread_id || tid)}>
+            {gate ? "查看审批" : current === "待验收" ? "核对交付" : "查看事项"}
+            <ArrowUpRight />
+          </button>
+        )}
+      </footer>
+    </article>
+  );
+}

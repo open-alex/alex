@@ -212,7 +212,7 @@ type recordingEscalator struct {
 	stalled map[string]int
 }
 
-func (r *recordingEscalator) OpenStallGate(_ context.Context, _ domain.AuthScope, run domain.Run, _ time.Duration) (domain.Gate, error) {
+func (r *recordingEscalator) OpenStallGate(_ context.Context, _ domain.AuthScope, run domain.Run, _, _ time.Duration) (domain.Gate, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.stalled[run.ID]++

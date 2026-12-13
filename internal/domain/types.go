@@ -6,6 +6,9 @@ import (
 	"uuid"
 )
 
+// DefaultRunStallTimeout is the maximum quiet period before requesting a decision.
+const DefaultRunStallTimeout = 15 * time.Minute
+
 const (
 	// DefaultTenantID is used in single-tenant mode while keeping multi-tenant schema intact.
 	DefaultTenantID = "default"

@@ -17,7 +17,6 @@ import (
 
 const (
 	defaultSupervisorInterval     = 30 * time.Second
-	defaultRunStallTimeout        = 15 * time.Minute
 	defaultWatchdogMinDisk        = 5 * 1024 * 1024 * 1024 // 5 GiB
 	defaultAlertCooldown          = 10 * time.Minute
 	defaultMaxConsecutiveToolFail = 5
@@ -27,7 +26,7 @@ const (
 
 // StallEscalator is the narrow Engine port used by Supervisor to open an urgent stall Gate.
 type StallEscalator interface {
-	OpenStallGate(ctx context.Context, scope domain.AuthScope, run domain.Run, idleFor time.Duration) (domain.Gate, error)
+	OpenStallGate(ctx context.Context, scope domain.AuthScope, run domain.Run, idleFor, timeout time.Duration) (domain.Gate, error)
 }
 
 // WatchdogTripEscalator is an optional richer Engine port allowing Supervisor to pass specific
@@ -69,7 +68,7 @@ func NewSupervisor(store domain.Store, escalator StallEscalator, metrics *obs.Me
 		cfg.Interval = defaultSupervisorInterval
 	}
 	if cfg.StallTimeout <= 0 {
-		cfg.StallTimeout = defaultRunStallTimeout
+		cfg.StallTimeout = domain.DefaultRunStallTimeout
 	}
 	if cfg.MinDiskBytes <= 0 {
 		cfg.MinDiskBytes = defaultWatchdogMinDisk
@@ -125,7 +124,7 @@ func (s *Supervisor) CheckOnce(ctx context.Context, scope domain.AuthScope) erro
 	for _, r := range activeRuns {
 		idle := now.Sub(r.UpdatedAt)
 		if idle >= s.cfg.StallTimeout && s.escalator != nil {
-			if _, gErr := s.escalator.OpenStallGate(ctx, scope, r, idle); gErr != nil && !errors.Is(gErr, domain.ErrConflict) {
+			if _, gErr := s.escalator.OpenStallGate(ctx, scope, r, idle, s.cfg.StallTimeout); gErr != nil && !errors.Is(gErr, domain.ErrConflict) {
 				obs.Logger(ctx).Warn("supervisor open stall gate failed", "run_id", r.ID, "err", gErr)
 			}
 			continue
@@ -226,7 +225,7 @@ func (s *Supervisor) checkZeroTokenProgressRules(ctx context.Context, scope doma
 		}
 		return
 	}
-	if _, gErr := s.escalator.OpenStallGate(ctx, scope, r, idle); gErr != nil && !errors.Is(gErr, domain.ErrConflict) {
+	if _, gErr := s.escalator.OpenStallGate(ctx, scope, r, idle, s.cfg.StallTimeout); gErr != nil && !errors.Is(gErr, domain.ErrConflict) {
 		obs.Logger(ctx).Warn("supervisor fallback stall gate failed", "run_id", r.ID, "trip", tripCode, "err", gErr)
 	}
 }

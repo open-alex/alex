@@ -44,14 +44,15 @@ import {
   type TurnTriageMeta,
 } from "../api/client";
 import { AgentTurnCard } from "../components/ade/AgentTurnCard";
-import { GateCard } from "../components/ade/GateCard";
+import { Decisions, Acceptance } from "../components/ade/GateCard";
+import { DispatchControl } from "../components/workspace/DispatchControl";
+import { useMatterPresence } from "../lib/decisionNotices";
+import { Attention, Milestone } from "../components/workspace/Attention";
+import { matterStatus, streamStatus } from "../lib/decisions";
 import { MarkdownText } from "../components/ade/MarkdownText";
 import { AttachmentTray } from "../components/ade/AttachmentTray";
 import { TurnAttachments } from "../components/ade/TurnAttachments";
-import {
-  VoiceRecorderBar,
-  VoiceRecorderTrigger,
-} from "../components/ade/VoiceRecorderBar";
+import { VoiceRecorderBar, VoiceRecorderTrigger } from "../components/ade/VoiceRecorderBar";
 import {
   applyMarkdownFormat,
   ExpandedMarkdownModal,
@@ -578,18 +579,32 @@ export default function FrontDeskWorkspace({
     };
   }, [anchorOpen]);
 
-  const prevTurnCountRef = useRef(0);
+  const attentionRef = useRef<HTMLDivElement>(null);
+  const decisionRef = useRef<HTMLDivElement>(null);
+  const followLatest = useRef(true);
+  const [unseen, setUnseen] = useState(false);
+  const [awayFromTop, setAwayFromTop] = useState(false);
+  const lastTurnId = detail?.turns.at(-1)?.id;
   useEffect(() => {
-    const count = detail?.turns?.length ?? 0;
-    if (count !== prevTurnCountRef.current) {
-      prevTurnCountRef.current = count;
-      window.setTimeout(() => {
-        if (scrollRef.current) {
-          scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-        }
-      }, 20);
+    followLatest.current = true;
+    setAwayFromTop(false);
+    setUnseen(false);
+  }, [draftKey]);
+  useEffect(() => {
+    if (!lastTurnId) return;
+    if (!followLatest.current) {
+      setUnseen(true);
+      return;
     }
-  }, [detail?.turns?.length, targetId]);
+    const frame = requestAnimationFrame(() => {
+      const el = scrollRef.current;
+      if (el) el.scrollTop = el.scrollHeight;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [lastTurnId]);
+  const refreshDecision = async () => {
+    await Promise.all([loadDetail(), onRefreshStreams()]);
+  };
 
   const runsByTurn = useMemo(() => {
     const m = new Map<string, RunDTO[]>();
@@ -614,15 +629,9 @@ export default function FrontDeskWorkspace({
     return m;
   }, [detail?.events]);
 
-  const openGatesForStream = useMemo(() => {
-    if (isFrontDesk || !detail) return [] as GateDTO[];
-    const mid = detail.matter?.id;
-    const tid = detail.thread.id;
-    return gates.filter(
-      (g) => g.state === "open" && (g.thread_id === tid || (mid && g.matter_id === mid)),
-    );
-  }, [isFrontDesk, detail, gates]);
-
+  const openGatesForStream = (detail?.gates ?? []).filter((g) => g.state === "open");
+  const hasApproval = openGatesForStream.length > 0;
+  useMatterPresence(detail?.matter?.id);
   const activeRun = useMemo(() => {
     const runs = detail?.runs ?? [];
     for (let i = runs.length - 1; i >= 0; i--) {
@@ -633,6 +642,7 @@ export default function FrontDeskWorkspace({
 
   const waiting =
     !detail ||
+    openGatesForStream.some((g) => g.kind === "high_risk_tool" || g.kind === "secret_grant") ||
     activeRun?.state === "awaiting_approval" ||
     !!detail?.runs?.some((r) => r.state === "awaiting_approval");
   const desk = useWorkspace(
@@ -683,9 +693,26 @@ export default function FrontDeskWorkspace({
     );
   };
 
+  const preference = desk.state.dispatch ?? {};
+  const boundNodes = selectedProject?.node_binding ?? activeSpace?.node_binding;
+  const availableNodes = nodes.filter(
+    (node) =>
+      node.state === "online" &&
+      !node.revoked &&
+      (!boundNodes || boundNodes.mode === "all" || boundNodes.effective_node_ids.includes(node.id)) &&
+      selectedRepoIds.every((id) =>
+        repoMap
+          .get(id)
+          ?.bindings.some((b) => b.node_id === node.id && repoVerifyAllows(b.verify_status, repoAccessMode)),
+      ),
+  );
   const handleSend = async (interrupt = false) => {
     if (waiting) {
       onNotify("info", "请先处理当前审批");
+      return;
+    }
+    if (preference.preferred_node_id && !availableNodes.some((n) => n.id === preference.preferred_node_id)) {
+      onNotify("info", "优先节点当前不可用，请重新选择或恢复自动调度。");
       return;
     }
     const text = draft.trim();
@@ -731,6 +758,7 @@ export default function FrontDeskWorkspace({
     try {
       if (isFrontDesk) {
         const res = await api.sendFrontDesk({
+          ...preference,
           space_id: spaceId || undefined,
           prompt: text || undefined,
           attachments: readyAtts.length > 0 ? readyAtts : undefined,
@@ -742,13 +770,11 @@ export default function FrontDeskWorkspace({
         });
         if (res.trace) setLastTrace(res.trace);
         if (res.queued) {
-          onNotify(
-            "info",
-            `当前主线仍有未完成任务，消息已排队（共 ${res.queued_count ?? 1} 条）`,
-          );
+          onNotify("info", `当前主线仍有未完成任务，消息已排队（共 ${res.queued_count ?? 1} 条）`);
         }
       } else if (effectiveThreadId) {
         const res = await api.sendThreadTurn(effectiveThreadId, {
+          ...preference,
           prompt: text || undefined,
           attachments: readyAtts.length > 0 ? readyAtts : undefined,
           project_id: projectPayload,
@@ -893,17 +919,6 @@ export default function FrontDeskWorkspace({
     }
   };
 
-  const handleResolveGate = async (gateId: string, chosenOption: string, note: string) => {
-    try {
-      await api.resolveGate(gateId, chosenOption, note);
-      await Promise.all([loadDetail(), onRefreshStreams()]);
-      onNotify("success", chosenOption === "rejected" || chosenOption === "reject" ? "已暂缓执行" : "已提交决定");
-    } catch (err) {
-      onNotify("error", err instanceof Error ? err.message : "审批失败");
-      throw err;
-    }
-  };
-
   const handleCancelTimer = async (timerId: string) => {
     try {
       await api.cancelScheduledTimer(timerId);
@@ -941,7 +956,7 @@ export default function FrontDeskWorkspace({
       await api.moveMatter(matterId, nextState, reason);
       await Promise.all([loadDetail(), onRefreshStreams()]);
       if (nextState === "done") {
-        onNotify("success", "已验收通过，事项已完成并自动沉降归档");
+        onNotify("success", "已记录验收结果，事项已完成");
       } else if (nextState === "canceled") {
         onNotify("info", "已取消该事项并归档");
       } else if (nextState === "active") {
@@ -1012,6 +1027,9 @@ export default function FrontDeskWorkspace({
   ): { label: string; dotCls: string; pillCls: string; hasClock?: boolean } => {
     if (st.dispatch_missing) {
       return { label: "未启动", dotCls: "bg-orange", pillCls: "bg-orange-tint text-orange" };
+    }
+    if (streamStatus(st) === "无新进展") {
+      return { label:"无新进展",dotCls:"bg-orange",pillCls:"bg-orange-tint text-orange" };
     }
     if (st.group === "needs_you" || (st.open_gate_count ?? 0) > 0 || st.matter_state === "waiting_human") {
       return {
@@ -1131,17 +1149,23 @@ export default function FrontDeskWorkspace({
     const turnRuns = runsByTurn.get(turn.id) ?? [];
     const latestRun = turnRuns[turnRuns.length - 1];
     const isLatest = idx === total - 1;
-    const missing = meta?.lane === "spawn_streams"
-      ? meta.spawned_thread_ids?.filter((id) => streamMap.get(id)?.dispatch_missing) ?? []
-      : [];
+    const missing =
+      meta?.lane === "spawn_streams"
+        ? (meta.spawned_thread_ids?.filter((id) => streamMap.get(id)?.dispatch_missing) ?? [])
+        : [];
     const allMissing = missing.length > 0 && missing.length === meta?.spawned_thread_ids?.length;
 
     // System milestone receipt (origin === "system" with empty UserText)
     if (turn.origin === "system" && !turn.user_text?.trim()) {
       return (
-        <div key={turn.id} className="space-y-2 text-[13.5px] text-ink-2">
-          <MarkdownText text={turn.assistant_text} />
-        </div>
+        <Milestone
+          key={turn.id}
+          turn={turn}
+          matters={detail?.spawned_matters ?? []}
+          streams={streams}
+          gates={gates}
+          open={onSelectStream}
+        />
       );
     }
 
@@ -1424,9 +1448,7 @@ export default function FrontDeskWorkspace({
       ? `${activeSpace.name} · 主对话`
       : "总台"
     : currentStream?.title || detail?.thread.title || "会话";
-  const headerStatus = isFrontDesk
-    ? ""
-    : stripInlineMarkdown(currentStream?.status_line || detail?.thread.status_line || "");
+  const headerStatus = currentStream ? streamStatus(currentStream) : "";
   const headerProjectTitle = !isFrontDesk
     ? currentStream?.project_title ||
       (currentStream?.project_id ? projectMap.get(currentStream.project_id)?.title : undefined) ||
@@ -1598,23 +1620,11 @@ export default function FrontDeskWorkspace({
           )}
           {headerStatus && (
             <span className="hidden truncate text-[12px] text-ink-3 md:inline">
-              {headerStatus}
+              {headerStatus === "空闲" ? "" : headerStatus}
             </span>
           )}
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          {!isFrontDesk && detail?.matter?.state === "verifying" && !activeRun && (
-            <button
-              type="button"
-              disabled={movingMatter}
-              onClick={() => void handleMoveMatter("done", "Owner accepted delivery")}
-              title="确认结果符合预期，标记事项已完成并归档"
-              className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-[7px] border border-green/35 bg-green/12 px-2.5 text-[12px] font-medium text-green transition-colors hover:bg-green/20 disabled:opacity-50"
-            >
-              <Check className="size-3.5" />
-              <span>{movingMatter ? "处理中…" : "验收通过"}</span>
-            </button>
-          )}
           {!isFrontDesk &&
             detail?.matter &&
             (detail.matter.state === "done" || detail.matter.state === "canceled") && (
@@ -1726,31 +1736,10 @@ export default function FrontDeskWorkspace({
             </button>
           )}
           {childStreams.length > 0 && (
-            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-              <span className="text-ink-3">派生子会话 ({childStreams.length})：</span>
-              {childStreams.map((ch) => {
-                const dot =
-                  ch.group === "needs_you"
-                    ? "bg-orange"
-                    : ch.group === "working" || Boolean(ch.active_run_state)
-                      ? "ade-live-dot bg-accent text-accent"
-                      : ch.group === "archived"
-                        ? "border border-line-strong/60 bg-transparent"
-                        : "bg-green";
-                return (
-                  <button
-                    key={ch.id}
-                    type="button"
-                    onClick={() => onSelectStream(ch.id)}
-                    className="inline-flex max-w-[240px] items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-0.5 text-ink-2 transition-colors hover:border-accent/50 hover:text-ink"
-                    title={ch.status_line ? `${ch.title}\n${ch.status_line}` : ch.title}
-                  >
-                    <span className={`size-1.5 shrink-0 rounded-full ${dot}`} />
-                    <span className="truncate font-medium">{ch.title}</span>
-                  </button>
-                );
-              })}
-            </div>
+            <button className="ws-link" onClick={() => openInfo("关联")}>
+              <GitFork />
+              {childStreams.length} 个子会话
+            </button>
           )}
         </div>
       )}
@@ -1788,8 +1777,54 @@ export default function FrontDeskWorkspace({
               </button>
             </div>
           )}
-          <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-5 py-7">
-            <div className="mx-auto flex w-full max-w-[680px] flex-col gap-6">
+          <div className="focus-actions">
+            {isFrontDesk && awayFromTop && (
+              <button onClick={() => attentionRef.current?.scrollIntoView({ block: "start" })}>
+                ↑ 查看空间动态
+              </button>
+            )}
+            {(hasApproval || detail?.matter?.state === "verifying") && (
+              <button onClick={() => decisionRef.current?.scrollIntoView({ block: "center" })}>
+                <AlertTriangle />
+                {hasApproval ? "待决定 · " + openGatesForStream.length : "核对交付"}
+              </button>
+            )}
+            {unseen && (
+              <button
+                onClick={() => {
+                  const el = scrollRef.current;
+                  if (el) el.scrollTop = el.scrollHeight;
+                  setUnseen(false);
+                  followLatest.current = true;
+                }}
+              >
+                查看最新消息 ↓
+              </button>
+            )}
+          </div>
+          <div
+            ref={scrollRef}
+            onScroll={(e) => {
+              const el = e.currentTarget;
+              setAwayFromTop(el.scrollTop > 120);
+              followLatest.current = el.scrollHeight - el.clientHeight - el.scrollTop < 72;
+              if (followLatest.current) setUnseen(false);
+            }}
+            className="min-h-0 flex-1 overflow-y-auto px-5 py-7"
+          >
+            <div className="mx-auto flex w-full max-w-[810px] flex-col gap-5">
+              {detail && isFrontDesk && (
+                <div ref={attentionRef}>
+                  <Attention
+                    main={detail.thread.id}
+                    streams={streams}
+                    gates={gates}
+                    matters={matters.filter((m) => m.space_id === spaceId)}
+                    open={onSelectStream}
+                  />
+                  <div className="conversation-divider">常驻主对话</div>
+                </div>
+              )}
               {detail && !isFrontDesk && (
                 <div className="ws-shortcuts">
                   <div className="flex items-center justify-between gap-2">
@@ -1879,7 +1914,7 @@ export default function FrontDeskWorkspace({
                             <div className="flex items-center justify-between gap-2">
                               <span className="text-[11.5px] font-medium text-ink-3">事项目标</span>
                               <span className="rounded-full bg-inset px-2 py-0.5 font-mono text-[11px] text-ink-3">
-                                {detail.matter.state}
+                                {matterStatus(detail.matter)}
                               </span>
                             </div>
                             <MarkdownText text={detail.matter.context_pack.intent} />
@@ -1926,7 +1961,7 @@ export default function FrontDeskWorkspace({
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-[14.5px] font-semibold text-ink">{headerTitle}</span>
                         <span className="rounded-full bg-inset px-2.5 py-0.5 font-mono text-[11px] text-ink-3">
-                          {detail.matter.state}
+                          {matterStatus(detail.matter)}
                         </span>
                       </div>
                       <div className="space-y-1 text-[13px] leading-relaxed text-ink-2">
@@ -1945,17 +1980,18 @@ export default function FrontDeskWorkspace({
                       )}
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                         <span className="text-[12px] text-ink-3">
-                          该事项尚未开始首轮执行，点击立即派工或在下方补充指令。
+                          {hasApproval ? "请先处理下方的审批。" : "该事项尚未开始首轮执行，可在下方补充指令。"}
                         </span>
                         <button
                           type="button"
-                          disabled={sending}
+                          disabled={sending || waiting || hasApproval}
                           onClick={() => {
                             const intentPrompt = detail.matter?.context_pack?.intent?.trim();
                             if (!intentPrompt || !effectiveThreadId) return;
                             setSending(true);
                             void api
                               .sendThreadTurn(effectiveThreadId, {
+                                ...preference,
                                 prompt: intentPrompt,
                               })
                               .then(async () => {
@@ -2097,10 +2133,7 @@ export default function FrontDeskWorkspace({
                     </div>
                     <div className="max-w-[84%] space-y-2 rounded-[18px] bg-inset px-4 py-2.5 text-[14.5px] leading-[1.6] text-ink break-words">
                       {pendingSend.attachments && pendingSend.attachments.length > 0 && (
-                        <TurnAttachments
-                          attachments={pendingSend.attachments}
-                          spaceId={attachmentSpaceId}
-                        />
+                        <TurnAttachments attachments={pendingSend.attachments} spaceId={attachmentSpaceId} />
                       )}
                       {pendingSend.text && <MarkdownText text={pendingSend.text} />}
                     </div>
@@ -2108,28 +2141,37 @@ export default function FrontDeskWorkspace({
                   <div className="flex items-center gap-2 pl-1 text-[12.5px] text-ink-3">
                     <span className="ade-live-dot size-1.5 rounded-full bg-accent text-accent" />
                     <span>
-                      {pendingSend.isFrontDesk
-                        ? "已收到，正在分析意图与关联项目…"
-                        : "已收到，正在派发执行…"}
+                      {pendingSend.isFrontDesk ? "已收到，正在分析意图与关联项目…" : "已收到，正在派发执行…"}
                     </span>
                   </div>
                 </div>
               )}
 
-              {/* Refined affectUI Pro ApprovalCard for open Gates */}
-              {openGatesForStream.map((g) => (
-                <GateCard
-                  key={g.id}
-                  gate={g}
-                  onResolve={handleResolveGate}
-                />
-              ))}
+              {detail && (detail.gates.length > 0 || detail.matter?.state === "verifying") && (
+                <div key={detail.thread.id} ref={decisionRef} className="decision-stack">
+                  <Decisions
+                    gates={detail.gates}
+                    runs={detail.runs}
+                    matter={detail.matter}
+                    refresh={refreshDecision}
+                    onNotice={onNotify}
+                  />
+                  {detail.matter?.state === "verifying" && !activeRun && !hasApproval && (
+                    <Acceptance
+                      matter={detail.matter}
+                      runs={detail.runs}
+                      move={handleMoveMatter}
+                      files={desk.reveal}
+                    />
+                  )}
+                </div>
+              )}
             </div>
           </div>
 
           {/* Clean Single-Focus Composer */}
           <div className="shrink-0 px-5 pt-2 pb-4">
-            <div className="relative mx-auto w-full max-w-[680px]">
+            <div className="relative mx-auto w-full max-w-[810px]">
               {/* @ Topic Direct Route Popover (Layer 0, 0ms) */}
               {isFrontDesk && mentionOpen && activeStreams.length > 0 && (
                 <div className="absolute bottom-[calc(100%+8px)] left-0 z-30 flex w-full max-w-[340px] flex-col gap-0.5 rounded-[11px] border border-line-strong bg-surface p-1.5 shadow-overlay">
@@ -2158,142 +2200,158 @@ export default function FrontDeskWorkspace({
               )}
 
               {blockedDispatch?.key === draftKey && (
-                <div role="alert" className="mb-2 flex items-start gap-2 rounded-[10px] border border-orange/30 bg-orange-tint p-3 text-[13px] text-ink">
+                <div
+                  role="alert"
+                  className="mb-2 flex items-start gap-2 rounded-[10px] border border-orange/30 bg-orange-tint p-3 text-[13px] text-ink"
+                >
                   <AlertTriangle className="size-4 shrink-0 text-orange" />
                   <span className="flex-1">{blockedDispatch.message} 草稿已保留，不会自动重试。</span>
-                  <button aria-label="关闭预算提示" onClick={() => setBlockedDispatch(null)}><X size={15}/></button>
+                  <button aria-label="关闭预算提示" onClick={() => setBlockedDispatch(null)}>
+                    <X size={15} />
+                  </button>
                 </div>
               )}
               {/* Quiet Inline 409 disjoint_repo_nodes Split Sheet */}
-              {disjointState && (() => {
-                const entries = Object.entries(disjointState.repoNodes);
-                const firstRepoId = entries[0]?.[0];
-                const firstLabel = firstRepoId ? resolveRepoLabel(firstRepoId) : "";
-                return (
-                  <div className="mb-2.5 rounded-[16px] border border-line-strong bg-surface p-4 shadow-card">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex min-w-0 items-start gap-2.5">
-                        <AlertTriangle className="mt-0.5 size-4 shrink-0 text-[var(--orange)]" />
-                        <div className="min-w-0">
-                          <div className="text-[13.5px] font-semibold text-ink">
-                            所选仓库没有共同可用的主机
+              {disjointState &&
+                (() => {
+                  const entries = Object.entries(disjointState.repoNodes);
+                  const firstRepoId = entries[0]?.[0];
+                  const firstLabel = firstRepoId ? resolveRepoLabel(firstRepoId) : "";
+                  return (
+                    <div className="mb-2.5 rounded-[16px] border border-line-strong bg-surface p-4 shadow-card">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex min-w-0 items-start gap-2.5">
+                          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-[var(--orange)]" />
+                          <div className="min-w-0">
+                            <div className="text-[13.5px] font-semibold text-ink">
+                              所选仓库没有共同可用的主机
+                            </div>
+                            <p className="mt-0.5 text-[12px] leading-relaxed text-ink-3">
+                              各仓库仅在不同主机上通过了{repoAccessLabel(repoAccessMode)}
+                              校验，无法在单次执行中同时挂载。
+                            </p>
                           </div>
-                          <p className="mt-0.5 text-[12px] leading-relaxed text-ink-3">
-                            各仓库仅在不同主机上通过了{repoAccessLabel(repoAccessMode)}校验，无法在单次执行中同时挂载。
-                          </p>
                         </div>
+                        <button
+                          type="button"
+                          aria-label="关闭提示"
+                          onClick={() => setDisjointState(null)}
+                          className="inline-flex size-6 shrink-0 items-center justify-center rounded-full text-ink-3 transition-colors hover:bg-hover hover:text-ink"
+                        >
+                          <X className="size-3.5" />
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        aria-label="关闭提示"
-                        onClick={() => setDisjointState(null)}
-                        className="inline-flex size-6 shrink-0 items-center justify-center rounded-full text-ink-3 transition-colors hover:bg-hover hover:text-ink"
-                      >
-                        <X className="size-3.5" />
-                      </button>
-                    </div>
 
-                    <div className="mt-3 divide-y divide-line-soft rounded-[12px] bg-inset px-3">
-                      {entries.map(([repoId, hostIds]) => (
-                        <div
-                          key={repoId}
-                          className="flex flex-wrap items-center justify-between gap-2 py-2"
-                        >
-                          <span className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-ink">
-                            <RepoKindIcon vcsType={repoMap.get(repoId)?.vcs_type} size={14} className="text-ink-3" />
-                            <span>{resolveRepoLabel(repoId)}</span>
-                          </span>
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            {hostIds.length === 0 ? (
-                              <span className="text-[11.5px] text-ink-3">暂无可用主机</span>
-                            ) : (
-                              hostIds.map((nid) => {
-                                const host = nodeMap.get(nid);
-                                return (
-                                  <span
-                                    key={nid}
-                                    className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-0.5 text-[11.5px] text-ink-2"
-                                  >
-                                    <NodeIcon
-                                      node={host}
-                                      nodeId={nid}
-                                      size={12}
-                                      status={host?.state === "online" ? "online" : "offline"}
-                                      ringClassName="ring-surface"
-                                    />
-                                    <span>{resolveNodeDisplayName(nid, nodeMap)}</span>
-                                  </span>
-                                );
-                              })
-                            )}
+                      <div className="mt-3 divide-y divide-line-soft rounded-[12px] bg-inset px-3">
+                        {entries.map(([repoId, hostIds]) => (
+                          <div
+                            key={repoId}
+                            className="flex flex-wrap items-center justify-between gap-2 py-2"
+                          >
+                            <span className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-ink">
+                              <RepoKindIcon
+                                vcsType={repoMap.get(repoId)?.vcs_type}
+                                size={14}
+                                className="text-ink-3"
+                              />
+                              <span>{resolveRepoLabel(repoId)}</span>
+                            </span>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {hostIds.length === 0 ? (
+                                <span className="text-[11.5px] text-ink-3">暂无可用主机</span>
+                              ) : (
+                                hostIds.map((nid) => {
+                                  const host = nodeMap.get(nid);
+                                  return (
+                                    <span
+                                      key={nid}
+                                      className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-0.5 text-[11.5px] text-ink-2"
+                                    >
+                                      <NodeIcon
+                                        node={host}
+                                        nodeId={nid}
+                                        size={12}
+                                        status={host?.state === "online" ? "online" : "offline"}
+                                        ringClassName="ring-surface"
+                                      />
+                                      <span>{resolveNodeDisplayName(nid, nodeMap)}</span>
+                                    </span>
+                                  );
+                                })
+                              )}
+                            </div>
                           </div>
-                        </div>
-                      ))}
-                    </div>
+                        ))}
+                      </div>
 
-                    <div className="mt-3 flex flex-wrap items-center gap-2">
-                      {entries.length >= 2 && (
+                      <div className="mt-3 flex flex-wrap items-center gap-2">
+                        {entries.length >= 2 && (
+                          <button
+                            type="button"
+                            disabled={splittingDisjoint}
+                            onClick={() => void handleSplitDisjoint()}
+                            className="h-8 rounded-full bg-ink px-3.5 text-[12px] font-medium text-canvas transition-opacity hover:opacity-90 disabled:opacity-50"
+                          >
+                            {splittingDisjoint ? "正在拆分…" : `拆分为 ${entries.length} 步执行`}
+                          </button>
+                        )}
+                        {firstRepoId && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedRepoIds([firstRepoId]);
+                              setDisjointState(null);
+                            }}
+                            className="h-8 rounded-full border border-line-strong bg-surface px-3 text-[12px] font-medium text-ink transition-colors hover:bg-hover"
+                          >
+                            仅保留 {firstLabel}
+                          </button>
+                        )}
                         <button
                           type="button"
-                          disabled={splittingDisjoint}
-                          onClick={() => void handleSplitDisjoint()}
-                          className="h-8 rounded-full bg-ink px-3.5 text-[12px] font-medium text-canvas transition-opacity hover:opacity-90 disabled:opacity-50"
+                          onClick={() => onOpenManageSpace(activeSpace?.id ?? spaceId, "repos")}
+                          className="h-8 rounded-full px-2.5 text-[12px] text-ink-2 transition-colors hover:bg-hover hover:text-ink"
                         >
-                          {splittingDisjoint
-                            ? "正在拆分…"
-                            : `拆分为 ${entries.length} 步执行`}
+                          去绑定主机
                         </button>
-                      )}
-                      {firstRepoId && (
                         <button
                           type="button"
-                          onClick={() => {
-                            setSelectedRepoIds([firstRepoId]);
-                            setDisjointState(null);
-                          }}
-                          className="h-8 rounded-full border border-line-strong bg-surface px-3 text-[12px] font-medium text-ink transition-colors hover:bg-hover"
+                          onClick={() =>
+                            setDisjointState((prev) => (prev ? { ...prev, showRaw: !prev.showRaw } : null))
+                          }
+                          className="ml-auto inline-flex items-center gap-1 text-[11.5px] text-ink-3 transition-colors hover:text-ink-2"
                         >
-                          仅保留 {firstLabel}
+                          {disjointState.showRaw ? (
+                            <ChevronDown className="size-3" />
+                          ) : (
+                            <ChevronRight className="size-3" />
+                          )}
+                          <span>详情</span>
                         </button>
+                      </div>
+
+                      {disjointState.showRaw && (
+                        <pre className="mt-2.5 max-h-40 overflow-auto rounded-[10px] bg-inset p-2.5 font-mono text-[11px] leading-relaxed text-ink-2">
+                          {JSON.stringify(
+                            { code: "disjoint_repo_nodes", repo_nodes: disjointState.repoNodes },
+                            null,
+                            2,
+                          )}
+                        </pre>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => onOpenManageSpace(activeSpace?.id ?? spaceId, "repos")}
-                        className="h-8 rounded-full px-2.5 text-[12px] text-ink-2 transition-colors hover:bg-hover hover:text-ink"
-                      >
-                        去绑定主机
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setDisjointState((prev) =>
-                            prev ? { ...prev, showRaw: !prev.showRaw } : null,
-                          )
-                        }
-                        className="ml-auto inline-flex items-center gap-1 text-[11.5px] text-ink-3 transition-colors hover:text-ink-2"
-                      >
-                        {disjointState.showRaw ? (
-                          <ChevronDown className="size-3" />
-                        ) : (
-                          <ChevronRight className="size-3" />
-                        )}
-                        <span>详情</span>
-                      </button>
                     </div>
+                  );
+                })()}
 
-                    {disjointState.showRaw && (
-                      <pre className="mt-2.5 max-h-40 overflow-auto rounded-[10px] bg-inset p-2.5 font-mono text-[11px] leading-relaxed text-ink-2">
-                        {JSON.stringify(
-                          { code: "disjoint_repo_nodes", repo_nodes: disjointState.repoNodes },
-                          null,
-                          2,
-                        )}
-                      </pre>
-                    )}
-                  </div>
-                );
-              })()}
-
+              {waiting && detail && (
+                <div className="approval-hold">
+                  <Lock size={14} />
+                  审批期间可以保留草稿，暂时无法发送。
+                  <button onClick={() => decisionRef.current?.scrollIntoView({ block: "center" })}>
+                    查看审批
+                  </button>
+                </div>
+              )}
               {/* Serial Queue Strip (shown for both Front-Desk main thread and working streams) */}
               {queuedInbox.length > 0 && (
                 <div className="mb-2 space-y-1.5 rounded-[10px] border border-line bg-inset px-3 py-2 text-[12px] text-ink-2">
@@ -2304,7 +2362,7 @@ export default function FrontDeskWorkspace({
                         : `已排队 ${queuedInbox.length} 条补充（本轮结束后自动合并）`}
                     </span>
                     <div className="flex items-center gap-2.5 shrink-0">
-                      {activeRun && activeRun.state !== "outcome_unknown" && (
+                      {activeRun && !waiting && activeRun.state !== "outcome_unknown" && (
                         <button
                           type="button"
                           onClick={() => void handleInterruptQueued()}
@@ -2352,42 +2410,6 @@ export default function FrontDeskWorkspace({
                         </button>
                       </div>
                     ))}
-                  </div>
-                </div>
-              )}
-
-              {!isFrontDesk && detail?.matter?.state === "verifying" && !activeRun && (
-                <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-[11px] border border-green/30 bg-green/8 px-3.5 py-2 text-[12px]">
-                  <div className="flex min-w-0 items-center gap-2 text-ink">
-                    <span className="size-2 shrink-0 rounded-full bg-green" />
-                    <span className="font-medium">当前事项已执行完毕，等待你的验收</span>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    <button
-                      type="button"
-                      disabled={movingMatter}
-                      onClick={() => void handleMoveMatter("done", "Owner accepted delivery")}
-                      className="inline-flex h-7 items-center gap-1 rounded-[7px] bg-green px-2.5 text-[12px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
-                    >
-                      <Check className="size-3.5" />
-                      <span>{movingMatter ? "处理中…" : "验收通过"}</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={movingMatter}
-                      onClick={() => void handleMoveMatter("active", "Reopened for further work")}
-                      className="h-7 rounded-[7px] border border-line-strong bg-surface px-2.5 text-[12px] font-medium text-ink transition-colors hover:bg-hover disabled:opacity-50"
-                    >
-                      打回继续
-                    </button>
-                    <button
-                      type="button"
-                      disabled={movingMatter}
-                      onClick={() => void handleMoveMatter("canceled", "Canceled by owner")}
-                      className="h-7 rounded-[7px] px-2 text-[12px] text-ink-3 transition-colors hover:bg-hover hover:text-ink disabled:opacity-50"
-                    >
-                      取消事项
-                    </button>
                   </div>
                 </div>
               )}
@@ -2632,7 +2654,7 @@ export default function FrontDeskWorkspace({
                     onError={(msg) => onNotify("error", msg)}
                   />
                 ) : (
-                  <div className="flex items-end gap-1.5">
+                  <div className="compose-controls">
                     <button
                       type="button"
                       disabled={sending}
@@ -2644,7 +2666,7 @@ export default function FrontDeskWorkspace({
                       <Plus className="size-4" />
                     </button>
                     {mdBarOpen && mdMode === "preview" ? (
-                      <div className="max-h-40 min-h-[32px] flex-1 overflow-y-auto px-1 py-0.5 text-[14px]">
+                      <div className="compose-preview max-h-40 min-h-[32px] flex-1 overflow-y-auto px-1 py-0.5 text-[14px]">
                         {draft.trim() ? (
                           <MarkdownText text={draft} />
                         ) : (
@@ -2684,6 +2706,13 @@ export default function FrontDeskWorkspace({
                         className="max-h-32 min-h-[24px] flex-1 resize-none border-none bg-transparent text-[14px] leading-relaxed text-ink outline-none placeholder:text-ink-3"
                       />
                     )}
+                    <DispatchControl
+                      key={draftKey}
+                      nodes={availableNodes}
+                      value={preference}
+                      disabled={waiting || sending}
+                      change={(dispatch) => desk.patch({ dispatch })}
+                    />
                     <MarkdownToolbarToggle open={mdBarOpen} disabled={sending} onToggle={handleToggleMdBar} />
                     <VoiceRecorderTrigger disabled={sending} onStart={() => setRecording(true)} />
                     <button

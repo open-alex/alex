@@ -76,7 +76,7 @@ type richWatchdogSpy struct {
 	trips []string
 }
 
-func (r *richWatchdogSpy) OpenStallGate(_ context.Context, _ domain.AuthScope, _ domain.Run, _ time.Duration) (domain.Gate, error) {
+func (r *richWatchdogSpy) OpenStallGate(_ context.Context, _ domain.AuthScope, _ domain.Run, _, _ time.Duration) (domain.Gate, error) {
 	r.trips = append(r.trips, "stall")
 	return domain.Gate{}, nil
 }

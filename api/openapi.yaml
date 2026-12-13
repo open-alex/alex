@@ -696,6 +696,8 @@ paths:
   /api/v1/gates:
     get:
       operationId: listOpenGates
+      parameters:
+        - { name: space_id, in: query, schema: { type: string } }
       responses:
         "200":
           description: Open human gates
@@ -3231,6 +3233,10 @@ components:
         latest_model: { type: string }
         latest_node_id: { type: string }
         latest_run_state: { type: string }
+        latest_run_update: { type: string, format: date-time }
+        latest_decision:
+          description: Most recent decision recorded for a linked child matter, without private notes or evidence
+          $ref: "#/components/schemas/GateDTO"
         latest_summary: { type: string }
         run_count: { type: integer }
         context_pack:
@@ -3446,6 +3452,7 @@ components:
         worktree_path: { type: string }
         last_checkpoint_ref: { type: string }
         last_acked_seq: { type: integer, format: int64 }
+        stall_at: { type: string, format: date-time, description: "Time at which an executing run becomes quiet enough for a progress check." }
         trace_id: { type: string }
         prompt: { type: string }
         summary: { type: string }
@@ -3556,6 +3563,7 @@ components:
             $ref: "#/components/schemas/GateOptionDTO"
         chosen_option: { type: string }
         decision_note: { type: string }
+        expires_at: { type: string, format: date-time }
         created_at: { type: string, format: date-time }
         resolved_at: { type: string, format: date-time }
     ResolveGateRequest:
@@ -4252,6 +4260,7 @@ components:
         open_gate_count: { type: integer }
         dispatch_missing: { type: boolean, description: "Front desk created this destination without a run or queued input." }
         active_run_state: { type: string }
+        active_run_stall_at: { type: string, format: date-time }
         active_node_id: { type: string }
         active_harness: { type: string }
         worktree_path: { type: string }

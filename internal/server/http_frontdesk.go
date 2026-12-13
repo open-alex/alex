@@ -15,31 +15,32 @@ import (
 )
 
 type frontDeskStreamItemDTO struct {
-	ID              string     `json:"id"`
-	SpaceID         string     `json:"space_id"`
-	Kind            string     `json:"kind"`
-	State           string     `json:"state"`
-	Title           string     `json:"title"`
-	StatusLine      string     `json:"status_line"`
-	Group           string     `json:"group"` // "needs_you" | "working" | "active" | "archived"
-	OriginMaskID    string     `json:"origin_mask_id,omitempty"`
-	MatterID        string     `json:"matter_id,omitempty"`
-	MatterState     string     `json:"matter_state,omitempty"`
-	OriginThreadID  string     `json:"origin_thread_id,omitempty"`
-	ProjectID       string     `json:"project_id,omitempty"`
-	ProjectTitle    string     `json:"project_title,omitempty"`
-	RepoIDs         []string   `json:"repo_ids,omitempty"`
-	RepoNames       []string   `json:"repo_names,omitempty"`
-	DispatchMissing bool       `json:"dispatch_missing,omitempty"`
-	OpenGateCount   int        `json:"open_gate_count"`
-	ActiveRunState  string     `json:"active_run_state,omitempty"`
-	ActiveNodeID    string     `json:"active_node_id,omitempty"`
-	ActiveHarness   string     `json:"active_harness,omitempty"`
-	WorktreePath    string     `json:"worktree_path,omitempty"`
-	QueuedCount     int        `json:"queued_count"`
-	TimerCount      int        `json:"timer_count"`
-	LastTurnAt      *time.Time `json:"last_turn_at,omitempty"`
-	UpdatedAt       time.Time  `json:"updated_at"`
+	ID               string     `json:"id"`
+	SpaceID          string     `json:"space_id"`
+	Kind             string     `json:"kind"`
+	State            string     `json:"state"`
+	Title            string     `json:"title"`
+	StatusLine       string     `json:"status_line"`
+	Group            string     `json:"group"` // "needs_you" | "working" | "active" | "archived"
+	OriginMaskID     string     `json:"origin_mask_id,omitempty"`
+	MatterID         string     `json:"matter_id,omitempty"`
+	MatterState      string     `json:"matter_state,omitempty"`
+	OriginThreadID   string     `json:"origin_thread_id,omitempty"`
+	ProjectID        string     `json:"project_id,omitempty"`
+	ProjectTitle     string     `json:"project_title,omitempty"`
+	RepoIDs          []string   `json:"repo_ids,omitempty"`
+	RepoNames        []string   `json:"repo_names,omitempty"`
+	DispatchMissing  bool       `json:"dispatch_missing,omitempty"`
+	OpenGateCount    int        `json:"open_gate_count"`
+	ActiveRunStallAt *time.Time `json:"active_run_stall_at,omitempty"`
+	ActiveRunState   string     `json:"active_run_state,omitempty"`
+	ActiveNodeID     string     `json:"active_node_id,omitempty"`
+	ActiveHarness    string     `json:"active_harness,omitempty"`
+	WorktreePath     string     `json:"worktree_path,omitempty"`
+	QueuedCount      int        `json:"queued_count"`
+	TimerCount       int        `json:"timer_count"`
+	LastTurnAt       *time.Time `json:"last_turn_at,omitempty"`
+	UpdatedAt        time.Time  `json:"updated_at"`
 }
 
 type frontDeskStreamsResponseDTO struct {
@@ -132,7 +133,11 @@ func (s *Server) handleListFrontDeskStreams(w http.ResponseWriter, r *http.Reque
 	gatesByThread := make(map[string]int, len(openGates))
 	gatesByMatter := make(map[string]int, len(openGates))
 	gateTitleByMatter := make(map[string]string, len(openGates))
+	now := time.Now()
 	for _, g := range openGates {
+		if g.ExpiresAt != nil && !g.ExpiresAt.After(now) {
+			continue
+		}
 		if g.ThreadID != "" {
 			gatesByThread[g.ThreadID]++
 		}
@@ -278,6 +283,7 @@ func (s *Server) handleListFrontDeskStreams(w http.ResponseWriter, r *http.Reque
 			}
 			if domain.IsActiveRunState(rObj.State) {
 				item.ActiveRunState = string(rObj.State)
+				item.ActiveRunStallAt = runStallAt(rObj)
 				break
 			}
 		}
@@ -333,6 +339,9 @@ func (s *Server) handleListFrontDeskStreams(w http.ResponseWriter, r *http.Reque
 					item.StatusLine = "等待你的确认"
 				}
 			}
+		case item.ActiveRunStallAt != nil && !now.Before(*item.ActiveRunStallAt):
+			item.Group = "needs_you"
+			item.StatusLine = "长时间没有收到执行进展，请核对运行记录"
 		case item.ActiveRunState != "":
 			item.Group = "working"
 			if item.StatusLine == "" {

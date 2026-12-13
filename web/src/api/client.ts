@@ -536,8 +536,10 @@ export const api = {
       body: JSON.stringify(body),
     }),
 
-  inspectRun: (runId: string) => request<InspectRunResponse>(`/api/v1/runs/${encodeURIComponent(runId)}/inspect`),
-  getRunTranscript: (runId: string) => request<string>(`/api/v1/runs/${encodeURIComponent(runId)}/transcript`),
+  inspectRun: (runId: string) =>
+    request<InspectRunResponse>(`/api/v1/runs/${encodeURIComponent(runId)}/inspect`),
+  getRunTranscript: (runId: string) =>
+    request<string>(`/api/v1/runs/${encodeURIComponent(runId)}/transcript`),
   cancelRun: (runId: string) =>
     request<RunDTO>(`/api/v1/runs/${encodeURIComponent(runId)}/cancel`, { method: "POST" }),
   rollbackRun: (runId: string, checkpointRef: string) =>
@@ -546,7 +548,8 @@ export const api = {
       body: JSON.stringify({ checkpoint_ref: checkpointRef }),
     }),
 
-  listOpenGates: () => request<GateDTO[]>("/api/v1/gates"),
+  listOpenGates: (spaceId = "") =>
+    request<GateDTO[]>(`/api/v1/gates${spaceId ? "?space_id=" + encodeURIComponent(spaceId) : ""}`),
   resolveGate: (gateId: string, chosenOption: string, note = "") =>
     request<GateDTO>(`/api/v1/gates/${encodeURIComponent(gateId)}/resolve`, {
       method: "POST",

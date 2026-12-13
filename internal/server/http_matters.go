@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"net/http"
 	"path/filepath"
+	"time"
 
 	"github.com/open-alex/alex/api/gen/openapi"
 	"github.com/open-alex/alex/internal/domain"
@@ -646,13 +647,17 @@ func (s *Server) handleGetRunTranscript(w http.ResponseWriter, r *http.Request, 
 }
 
 func (s *Server) handleListOpenGates(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
-	gates, err := s.store.Gates().ListOpenGates(r.Context(), scope, "", 100)
+	gates, err := s.store.Gates().ListOpenGates(r.Context(), scope, r.URL.Query().Get("space_id"), 200)
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	out := make([]openapi.GateDTO, 0, len(gates))
+	now := time.Now()
 	for _, g := range gates {
+		if g.ExpiresAt != nil && !g.ExpiresAt.After(now) {
+			continue
+		}
 		out = append(out, toGateDTO(g))
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -670,7 +675,23 @@ func (s *Server) handleResolveGate(w http.ResponseWriter, r *http.Request, scope
 		note = *req.Note
 	}
 	g, err := s.engine.ResolveGate(r.Context(), scope, gateID, req.ChosenOption, note)
+	// Merge or delivery can fail after the decision itself has been committed.
+	if g.State == domain.GateStateResolved && s.broker != nil {
+		s.broker.Publish(scope.TenantID, "gate.resolved", map[string]any{"gate_id": g.ID, "space_id": g.SpaceID, "thread_id": g.ThreadID, "matter_id": g.MatterID})
+	}
 	if err != nil {
+		if g.State == domain.GateStateResolved {
+			writeJSON(w, http.StatusConflict, map[string]string{"code": "decision_recorded", "error": "决定已记录，后续执行失败。请查看执行详情，无需重复提交。"})
+			return
+		}
+		if errors.Is(err, domain.ErrForbidden) {
+			writeJSONError(w, http.StatusForbidden, "无权处理这项审批")
+			return
+		}
+		if errors.Is(err, domain.ErrInvalidInput) {
+			writeJSONError(w, http.StatusBadRequest, "此选项不属于当前审批")
+			return
+		}
 		code := http.StatusInternalServerError
 		if errors.Is(err, domain.ErrAlreadyResolved) || errors.Is(err, domain.ErrConflict) {
 			code = http.StatusConflict

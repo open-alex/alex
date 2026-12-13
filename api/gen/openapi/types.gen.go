@@ -2107,10 +2107,11 @@ type FrontDeskSendRequest struct {
 
 // FrontDeskStreamItemDTO defines model for FrontDeskStreamItemDTO.
 type FrontDeskStreamItemDTO struct {
-	ActiveHarness  *string `json:"active_harness,omitempty"`
-	ActiveNodeId   *string `json:"active_node_id,omitempty"`
-	ActiveRunState *string `json:"active_run_state,omitempty"`
-	AgentId        *string `json:"agent_id,omitempty"`
+	ActiveHarness    *string    `json:"active_harness,omitempty"`
+	ActiveNodeId     *string    `json:"active_node_id,omitempty"`
+	ActiveRunStallAt *time.Time `json:"active_run_stall_at,omitempty"`
+	ActiveRunState   *string    `json:"active_run_state,omitempty"`
+	AgentId          *string    `json:"agent_id,omitempty"`
 
 	// DispatchMissing Front desk created this destination without a run or queued input.
 	DispatchMissing *bool                       `json:"dispatch_missing,omitempty"`
@@ -2159,6 +2160,7 @@ type GateDTO struct {
 	CreatedAt    *time.Time       `json:"created_at,omitempty"`
 	DecisionNote *string          `json:"decision_note,omitempty"`
 	EvidenceRefs *[]string        `json:"evidence_refs,omitempty"`
+	ExpiresAt    *time.Time       `json:"expires_at,omitempty"`
 	Id           string           `json:"id"`
 	Kind         string           `json:"kind"`
 	MatterId     *string          `json:"matter_id,omitempty"`
@@ -2332,10 +2334,12 @@ type MatterDTO struct {
 	CreatedAt       *time.Time      `json:"created_at,omitempty"`
 	Id              string          `json:"id"`
 	Kind            string          `json:"kind"`
+	LatestDecision  *GateDTO        `json:"latest_decision,omitempty"`
 	LatestHarnessId *string         `json:"latest_harness_id,omitempty"`
 	LatestModel     *string         `json:"latest_model,omitempty"`
 	LatestNodeId    *string         `json:"latest_node_id,omitempty"`
 	LatestRunState  *string         `json:"latest_run_state,omitempty"`
+	LatestRunUpdate *time.Time      `json:"latest_run_update,omitempty"`
 	LatestSummary   *string         `json:"latest_summary,omitempty"`
 	MaxBudgetUsd    *float64        `json:"max_budget_usd,omitempty"`
 	Mode            string          `json:"mode"`
@@ -2964,18 +2968,21 @@ type RunDTO struct {
 	ReasoningEffort   *string    `json:"reasoning_effort,omitempty"`
 	RepoDir           *string    `json:"repo_dir,omitempty"`
 	ResumeCommand     *string    `json:"resume_command,omitempty"`
-	StartedAt         *time.Time `json:"started_at,omitempty"`
-	State             string     `json:"state"`
-	StepId            string     `json:"step_id"`
-	Summary           *string    `json:"summary,omitempty"`
-	ThreadId          *string    `json:"thread_id,omitempty"`
-	TokensIn          *int64     `json:"tokens_in,omitempty"`
-	TokensOut         *int64     `json:"tokens_out,omitempty"`
-	TraceId           *string    `json:"trace_id,omitempty"`
-	TurnId            *string    `json:"turn_id,omitempty"`
-	UpdatedAt         *time.Time `json:"updated_at,omitempty"`
-	Workdir           *string    `json:"workdir,omitempty"`
-	WorktreePath      *string    `json:"worktree_path,omitempty"`
+
+	// StallAt Time at which an executing run becomes quiet enough for a progress check.
+	StallAt      *time.Time `json:"stall_at,omitempty"`
+	StartedAt    *time.Time `json:"started_at,omitempty"`
+	State        string     `json:"state"`
+	StepId       string     `json:"step_id"`
+	Summary      *string    `json:"summary,omitempty"`
+	ThreadId     *string    `json:"thread_id,omitempty"`
+	TokensIn     *int64     `json:"tokens_in,omitempty"`
+	TokensOut    *int64     `json:"tokens_out,omitempty"`
+	TraceId      *string    `json:"trace_id,omitempty"`
+	TurnId       *string    `json:"turn_id,omitempty"`
+	UpdatedAt    *time.Time `json:"updated_at,omitempty"`
+	Workdir      *string    `json:"workdir,omitempty"`
+	WorktreePath *string    `json:"worktree_path,omitempty"`
 }
 
 // SAG2HitDTO defines model for SAG2HitDTO.
@@ -3854,6 +3861,11 @@ type ListFrontDeskStreamsParams struct {
 	SpaceId *string `form:"space_id,omitempty" json:"space_id,omitempty"`
 }
 
+// ListOpenGatesParams defines parameters for ListOpenGates.
+type ListOpenGatesParams struct {
+	SpaceId *string `form:"space_id,omitempty" json:"space_id,omitempty"`
+}
+
 // HandleFeishuSelfCallbackParams defines parameters for HandleFeishuSelfCallback.
 type HandleFeishuSelfCallbackParams struct {
 	Code  string `form:"code" json:"code"`
@@ -4369,7 +4381,7 @@ type ServerInterface interface {
 	ReassignFrontDeskTurn(w http.ResponseWriter, r *http.Request, id string)
 
 	// (GET /api/v1/gates)
-	ListOpenGates(w http.ResponseWriter, r *http.Request)
+	ListOpenGates(w http.ResponseWriter, r *http.Request, params ListOpenGatesParams)
 
 	// (POST /api/v1/gates/{id}/resolve)
 	ResolveGate(w http.ResponseWriter, r *http.Request, id string)
@@ -6215,8 +6227,27 @@ func (siw *ServerInterfaceWrapper) ReassignFrontDeskTurn(w http.ResponseWriter, 
 // ListOpenGates operation middleware
 func (siw *ServerInterfaceWrapper) ListOpenGates(w http.ResponseWriter, r *http.Request) {
 
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListOpenGatesParams
+
+	// ------------- Optional query parameter "space_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "space_id", r.URL.Query(), &params.SpaceId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "space_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "space_id", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListOpenGates(w, r)
+		siw.Handler.ListOpenGates(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {

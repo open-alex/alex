@@ -181,6 +181,7 @@ type GateRepo interface {
 	CreateGate(ctx context.Context, scope AuthScope, g Gate) error
 	GetGate(ctx context.Context, scope AuthScope, id string) (Gate, error)
 	ListOpenGates(ctx context.Context, scope AuthScope, spaceID string, limit int) ([]Gate, error)
+	LatestDecisions(ctx context.Context, scope AuthScope, spaceID string, matterIDs []string) (map[string]Gate, error)
 	ListGatesByMatter(ctx context.Context, scope AuthScope, matterID string) ([]Gate, error)
 	ListGatesByThread(ctx context.Context, scope AuthScope, threadID string) ([]Gate, error)
 	TransitionGateState(ctx context.Context, scope AuthScope, id string, from, to GateState, chosenOption, note string, resolvedAt *time.Time, updatedAt time.Time) error

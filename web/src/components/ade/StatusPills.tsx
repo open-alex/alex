@@ -19,7 +19,7 @@ const MATTER_STATE_META: Record<string, { label: string; tone: PillTone }> = {
   active: { label: "进行中", tone: "accent" },
   waiting_human: { label: "待决策", tone: "orange" },
   waiting_external: { label: "等待外部", tone: "orange" },
-  verifying: { label: "待确认", tone: "green" },
+  verifying: { label: "待验收", tone: "orange" },
   done: { label: "已完成", tone: "neutral" },
   canceled: { label: "已取消", tone: "neutral" },
 };

@@ -1,3 +1,4 @@
+import { useMatterPresence } from "../lib/decisionNotices";
 import { useWorkspace, runSource } from "../components/workspace/session";
 import { RunFiles } from "../components/workspace/Review";
 import Dock from "../components/workspace/Dock";
@@ -42,16 +43,14 @@ import {
 } from "../api/client";
 import { AgentControlBar, type AgentSelection } from "../components/ade/AgentControlBar";
 import { AgentTurnCard, HandoffDivider } from "../components/ade/AgentTurnCard";
-import { GateCard } from "../components/ade/GateCard";
+import { Decisions, Acceptance } from "../components/ade/GateCard";
+import { Milestone } from "../components/workspace/Attention";
 import { ThreadProgressTrail } from "../components/ade/ThreadProgressTrail";
 import { resolveHarnessCatalog } from "../components/ade/HarnessIcons";
 import { MarkdownText } from "../components/ade/MarkdownText";
 import { AttachmentTray } from "../components/ade/AttachmentTray";
 import { TurnAttachments } from "../components/ade/TurnAttachments";
-import {
-  VoiceRecorderBar,
-  VoiceRecorderTrigger,
-} from "../components/ade/VoiceRecorderBar";
+import { VoiceRecorderBar, VoiceRecorderTrigger } from "../components/ade/VoiceRecorderBar";
 import {
   applyMarkdownFormat,
   ExpandedMarkdownModal,
@@ -433,17 +432,17 @@ export default function ThreadView({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  const detailSequence = useRef(0);
   const loadDetail = useCallback(async () => {
+    const sequence = ++detailSequence.current;
     if (mode === "thread" && !threadId) {
       setDetail(null);
       setLoading(false);
       return;
     }
     try {
-      const res =
-        mode === "main"
-          ? await api.getMainThread(spaceId)
-          : await api.getThreadDetail(threadId!);
+      const res = mode === "main" ? await api.getMainThread(spaceId) : await api.getThreadDetail(threadId!);
+      if (sequence !== detailSequence.current) return;
       setDetail(res);
       setError(null);
       api
@@ -460,9 +459,9 @@ export default function ThreadView({
         if (latestWt.base_ref) setBaseRef((cur) => cur || latestWt.base_ref || "main");
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "加载对话失败");
+      if (sequence === detailSequence.current) setError(err instanceof Error ? err.message : "加载对话失败");
     } finally {
-      setLoading(false);
+      if (sequence === detailSequence.current) setLoading(false);
     }
   }, [mode, spaceId, threadId]);
 
@@ -512,15 +511,7 @@ export default function ThreadView({
     prevTurnCountRef.current = turns.length;
   }, [turns.length]);
 
-  useEffect(() => {
-    const activeMatterId = matter?.id ?? "";
-    if (!activeMatterId) return;
-    void api.sendPresenceHeartbeat(activeMatterId).catch(() => {});
-    const id = window.setInterval(() => {
-      void api.sendPresenceHeartbeat(activeMatterId).catch(() => {});
-    }, 45_000);
-    return () => window.clearInterval(id);
-  }, [matter?.id]);
+  useMatterPresence(matter?.id);
 
   const handleCancelTimer = useCallback(
     async (timerId: string) => {
@@ -646,7 +637,9 @@ export default function ThreadView({
       ? "该会话已归档，在右上角菜单取消归档后可继续对话。"
       : null;
 
-  const waiting = runs.some((r) => r.state === "awaiting_approval");
+  const waiting =
+    runs.some((r) => r.state === "awaiting_approval") ||
+    openGates.some((g) => g.kind === "high_risk_tool" || g.kind === "secret_grant");
   const desk = useWorkspace(
     detail,
     () => setInspectorOpen(false),
@@ -818,17 +811,6 @@ export default function ThreadView({
     }
   };
 
-  const handleResolveGate = async (gateId: string, chosenOption: string, note: string) => {
-    try {
-      await api.resolveGate(gateId, chosenOption, note);
-      onNotify("success", `已处理审批：${chosenOption}`);
-      await Promise.all([loadDetail(), onGlobalRefresh()]);
-    } catch (err) {
-      onNotify("error", err instanceof Error ? err.message : "审批提交失败");
-      throw err;
-    }
-  };
-
   const handleUpdateContextPack = async (patch: UpdateContextPackRequest) => {
     if (!matter) return;
     try {
@@ -930,7 +912,14 @@ export default function ThreadView({
   const backgroundSnapshot = (matter?.context_pack?.background ?? "").trim();
   const showGoalCard =
     Boolean(matter && goalText) && (turns.length === 0 || turns[0].user_text.trim() !== goalText);
-  const canComplete = Boolean(matter && !isMatterClosed && matter.state !== "waiting_human");
+  const canComplete = Boolean(
+    matter &&
+    !isMatterClosed &&
+    matter.state !== "waiting_human" &&
+    matter.state !== "verifying" &&
+    !hasActiveRun &&
+    openGates.length === 0,
+  );
   const uniqueBoundChannels = Array.from(new Set(bindings.map((b) => b.channel)));
 
   const triggerRefresh = () => {
@@ -1114,6 +1103,11 @@ export default function ThreadView({
               <RotateCcw className="size-3" />
               <span>重新打开</span>
             </button>
+          )}
+          {(openGates.length > 0 || matter?.state === "verifying") && (
+            <Button size="xs" onClick={() => scrollEndRef.current?.scrollIntoView({ block: "end" })}>
+              {openGates.length ? "查看审批" : "核对交付"}
+            </Button>
           )}
           {canComplete && (
             <button
@@ -1375,42 +1369,13 @@ export default function ThreadView({
                       );
                     }
                     if (item.turn.origin === "system" && !item.turn.user_text.trim()) {
-                      const parts = (item.turn.source_message_id ?? "").split(":");
-                      const milestoneThreadId = parts[0] === "milestone" && parts.length >= 4 ? parts[2] : "";
-                      const milestoneState = parts[0] === "milestone" && parts.length >= 4 ? parts[3] : "";
                       return (
-                        <div
+                        <Milestone
                           key={item.key}
-                          className="flex items-start justify-between gap-3 rounded-[10px] border border-line bg-inset/55 px-3.5 py-2.5 text-[12.5px] text-ink-2"
-                        >
-                          <div className="min-w-0 flex-1 space-y-1">
-                            <div className="flex items-center gap-2 text-[11px] text-ink-3">
-                              {milestoneState ? (
-                                <MatterStateInline state={milestoneState} className="text-[11px]" />
-                              ) : (
-                                <span className="font-medium text-ink-2">事项进展</span>
-                              )}
-                              <span>·</span>
-                              <span className="font-mono">
-                                {new Date(item.turn.created_at).toLocaleTimeString([], {
-                                  hour: "2-digit",
-                                  minute: "2-digit",
-                                })}
-                              </span>
-                            </div>
-                            <MarkdownText text={item.turn.assistant_text} />
-                          </div>
-                          {milestoneThreadId && onOpenThread && (
-                            <button
-                              type="button"
-                              onClick={() => onOpenThread(milestoneThreadId)}
-                              className="ade-press inline-flex shrink-0 items-center gap-0.5 rounded-[6px] px-2 py-1 text-[11.5px] font-medium text-accent hover:bg-hover"
-                            >
-                              <span>打开事项</span>
-                              <ArrowUpRight className="size-3" />
-                            </button>
-                          )}
-                        </div>
+                          turn={item.turn}
+                          matters={spawnedMatters}
+                          open={onOpenThread}
+                        />
                       );
                     }
                     return (
@@ -1524,17 +1489,34 @@ export default function ThreadView({
                 </div>
               )}
 
-              {openGates.length > 0 && (
-                <div className="space-y-3 pt-1">
-                  {openGates.map((g) => (
-                    <GateCard key={g.id} gate={g} onResolve={handleResolveGate} />
-                  ))}
-                </div>
+              <Decisions
+                gates={detail?.gates ?? []}
+                runs={runs}
+                matter={matter}
+                refresh={async () => {
+                  await Promise.all([loadDetail(), onGlobalRefresh()]);
+                }}
+                onNotice={onNotify}
+              />
+              {matter?.state === "verifying" && !hasActiveRun && openGates.length === 0 && (
+                <Acceptance
+                  key={matter.id}
+                  matter={matter}
+                  runs={runs}
+                  move={handleMoveMatter}
+                  files={desk.reveal}
+                />
               )}
               <div ref={scrollEndRef} />
             </div>
           </div>
 
+          {waiting && (
+            <div className="approval-hold">
+              <Lock size={14} />
+              审批期间可以保留草稿，暂时无法发送。
+            </div>
+          )}
           {/* Bottom Composer or Closed Notice */}
           <div className="shrink-0 px-5 pt-2 pb-4 sm:px-8">
             <div className="mx-auto w-full max-w-[780px]">

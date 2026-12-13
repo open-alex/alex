@@ -2458,6 +2458,10 @@ export interface components {
             latest_model?: string;
             latest_node_id?: string;
             latest_run_state?: string;
+            /** Format: date-time */
+            latest_run_update?: string;
+            /** @description Most recent decision recorded for a linked child matter, without private notes or evidence */
+            latest_decision?: components["schemas"]["GateDTO"];
             latest_summary?: string;
             run_count?: number;
             context_pack?: components["schemas"]["ContextPackDTO"];
@@ -2607,6 +2611,11 @@ export interface components {
             last_checkpoint_ref?: string;
             /** Format: int64 */
             last_acked_seq: number;
+            /**
+             * Format: date-time
+             * @description Time at which an executing run becomes quiet enough for a progress check.
+             */
+            stall_at?: string;
             trace_id?: string;
             prompt?: string;
             summary?: string;
@@ -2694,6 +2703,8 @@ export interface components {
             options?: components["schemas"]["GateOptionDTO"][];
             chosen_option?: string;
             decision_note?: string;
+            /** Format: date-time */
+            expires_at?: string;
             /** Format: date-time */
             created_at?: string;
             /** Format: date-time */
@@ -3271,6 +3282,8 @@ export interface components {
             /** @description Front desk created this destination without a run or queued input. */
             dispatch_missing?: boolean;
             active_run_state?: string;
+            /** Format: date-time */
+            active_run_stall_at?: string;
             active_node_id?: string;
             active_harness?: string;
             worktree_path?: string;
@@ -5021,7 +5034,9 @@ export interface operations {
     };
     listOpenGates: {
         parameters: {
-            query?: never;
+            query?: {
+                space_id?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;

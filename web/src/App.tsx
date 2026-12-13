@@ -43,8 +43,9 @@ import {
 import { CreateSpaceModal } from "./components/ade/CreateSpaceModal";
 import { setChannelMetaRegistry } from "./components/ade/SourceBadge";
 import { SpaceSwitcher } from "./components/ade/SpaceSwitcher";
-import { ToastStack, type ToastItem } from "./components/ade/ToastStack";
-import { RunningNow, type RunningTask } from "./components/affect/RunningNow";
+import { Toaster, toast } from "sonner";
+import { useDecisionNotices } from "./lib/decisionNotices";
+import { streamStatus } from "./lib/decisions";
 import { Button } from "./components/beautifui/Button";
 import LoadingState from "./components/beautifui/LoadingState";
 import { CmdKSwitcher } from "./components/streams/CmdKSwitcher";
@@ -165,7 +166,6 @@ export function App() {
   const [channelInstances, setChannelInstances] = useState<ChannelInstanceDTO[]>([]);
   const [sseOnline, setSseOnline] = useState(false);
   const [refreshToken, setRefreshToken] = useState(0);
-  const [toasts, setToasts] = useState<ToastItem[]>([]);
   const accountMenuRef = useRef<HTMLDivElement | null>(null);
 
   const [dark, setDark] = useState<boolean>(() => {
@@ -241,24 +241,22 @@ export function App() {
   }, [section, selectedStreamId, boardMatterId, activeSpaceId, defaultSpaceId]);
 
   const notify = useCallback((tone: "success" | "error" | "info", message: string) => {
-    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    setToasts((cur) => [...cur.slice(-3), { id, tone, message }]);
-    window.setTimeout(() => {
-      setToasts((cur) => cur.filter((t) => t.id !== id));
-    }, 4200);
+    toast[tone](message);
   }, []);
 
-  const syncChannelMeta = useCallback(
-    (_list: ChannelInstanceDTO[], plugins: ChannelPluginDTO[]) => {
-      setChannelMetaRegistry(plugins, _list);
-    },
-    [],
-  );
+  const syncChannelMeta = useCallback((_list: ChannelInstanceDTO[], plugins: ChannelPluginDTO[]) => {
+    setChannelMetaRegistry(plugins, _list);
+  }, []);
 
+  const coreGeneration = useRef(0);
+  const appliedGeneration = useRef(0);
   const refreshCore = useCallback(
     async (overrideSpaceId?: string) => {
+      const sequence = ++coreGeneration.current;
+      const requestedSpace = activeSpaceIdRef.current;
       try {
         const spList = await api.listSpaces(true);
+        if (sequence < appliedGeneration.current || requestedSpace !== activeSpaceIdRef.current) return;
         const preferred = (overrideSpaceId ?? activeSpaceIdRef.current).trim();
         const preferredEntry = spList.find((s) => s.id === preferred);
         const nextSpaceId =
@@ -279,12 +277,13 @@ export function App() {
           api.listFrontDeskStreams(nextSpaceId || undefined),
           api.listThreads(),
           api.listMatters(),
-          api.listOpenGates(),
+          api.listOpenGates(nextSpaceId),
           api.listNodes(),
           api.listChannelInstances().catch(() => [] as ChannelInstanceDTO[]),
           api.listChannelPlugins().catch(() => [] as ChannelPluginDTO[]),
         ]);
-        if (nextSpaceId !== activeSpaceIdRef.current) return;
+        if (nextSpaceId !== activeSpaceIdRef.current || sequence < appliedGeneration.current) return;
+        appliedGeneration.current = sequence;
         syncChannelMeta(ch, plugs);
         setChannelInstances(ch);
         setMainThreadId(fd.main_thread_id);
@@ -404,9 +403,6 @@ export function App() {
     const unsub = subscribeSSE(
       (env) => {
         const ev = env.event;
-        if (ev === "gate.opened") {
-          notify("info", "有新的决策项等待你拍板");
-        }
         const isStreamingOnly =
           ev === "run.message" || ev === "run.tool_call" || ev === "run.progress" || ev === "run.artifact";
         if (isStreamingOnly) {
@@ -450,21 +446,18 @@ export function App() {
   }, [authState, refreshCore, notify]);
 
   const needsStreams = useMemo(
-    () => streams.filter((s) => s.group === "needs_you"),
+    () =>
+      streams.filter(
+        (s) => s.group === "needs_you" || (s.group === "active" && s.matter_state === "verifying"),
+      ),
     [streams],
   );
-  const workingStreams = useMemo(
-    () => streams.filter((s) => s.group === "working"),
-    [streams],
-  );
+  const workingStreams = useMemo(() => streams.filter((s) => s.group === "working"), [streams]);
   const activeStreams = useMemo(
-    () => streams.filter((s) => s.group === "active"),
+    () => streams.filter((s) => s.group === "active" && s.matter_state !== "verifying"),
     [streams],
   );
-  const archivedStreams = useMemo(
-    () => streams.filter((s) => s.group === "archived"),
-    [streams],
-  );
+  const archivedStreams = useMemo(() => streams.filter((s) => s.group === "archived"), [streams]);
 
   const orderedQuickIds = useMemo(
     () => [
@@ -525,6 +518,8 @@ export function App() {
       activeSpaceIdRef.current = spaceId;
       setActiveSpaceId(spaceId);
       setFocusTopic("");
+      toast.dismiss();
+      setGates([]);
       setMainThreadId(null);
       setStreams([]);
       try {
@@ -561,6 +556,15 @@ export function App() {
     [mainThreadId, selectFrontDesk],
   );
 
+  useDecisionNotices(
+    activeSpaceId,
+    authState === "authenticated" ? mainThreadId || "" : "",
+    streams,
+    matters,
+    gates,
+    selectStream,
+  );
+
   const openSettingsTab = useCallback((tab: string) => {
     try {
       const url = new URL(window.location.href);
@@ -589,13 +593,11 @@ export function App() {
     setSelectedStreamId("frontdesk");
     setMobileRailOpen(false);
     setAuthState("unauthenticated");
+    toast.dismiss();
     notify("info", "已退出登录");
   };
 
-  const onlineNodeCount = useMemo(
-    () => nodes.filter((n) => n.state === "online").length,
-    [nodes],
-  );
+  const onlineNodeCount = useMemo(() => nodes.filter((n) => n.state === "online").length, [nodes]);
   const openMatterCount = useMemo(
     () =>
       matters.filter(
@@ -671,36 +673,6 @@ export function App() {
     };
   }, [accountMenuOpen]);
 
-  const runningNowTasks: RunningTask[] = useMemo(() => {
-    const out: RunningTask[] = [];
-    for (const s of streams) {
-      if (s.group === "archived") continue;
-      const hasOpenGate = (s.open_gate_count ?? 0) > 0 || s.group === "needs_you";
-      const isWorking = s.group === "working" || Boolean(s.active_run_state);
-      const hasTimer = (s.timer_count ?? 0) > 0;
-      if (!hasOpenGate && !isWorking && !hasTimer) continue;
-      const state: RunningTask["state"] = hasOpenGate
-        ? "needs-you"
-        : isWorking
-          ? "running"
-          : "paused";
-      const stepLabel = hasOpenGate
-        ? `等待拍板（${s.open_gate_count || 1} 项）`
-        : isWorking
-          ? [s.active_node_id, s.active_harness, s.status_line].filter(Boolean).join(" · ") || "后台执行中"
-          : `定时唤醒中（${s.timer_count}）`;
-      out.push({
-        id: s.id,
-        title: s.title,
-        step: stepLabel,
-        done: hasOpenGate ? 1 : 0,
-        total: hasOpenGate ? 2 : 1,
-        state,
-      });
-    }
-    return out;
-  }, [streams]);
-
   const streamForest = useMemo(() => {
     // Build parent -> child trees BEFORE splitting by attention group so a running/needs_you/archived
     // child stays visibly nested under its open parent instead of getting ripped into a flat list.
@@ -746,17 +718,16 @@ export function App() {
     const rankGroup = (g: string): number =>
       g === "needs_you" ? 3 : g === "working" ? 2 : g === "active" ? 1 : 0;
 
-    const buildTree = (
-      s: FrontDeskStreamItemDTO,
-      visiting: Set<string>,
-    ): StreamTreeNode => {
+    const buildTree = (s: FrontDeskStreamItemDTO, visiting: Set<string>): StreamTreeNode => {
       visiting.add(s.id);
       const rawChildren = childrenByParent.get(s.id) ?? [];
       const kids: StreamTreeNode[] = [];
       let bestGroup: StreamTreeNode["effectiveGroup"] =
         s.group === "needs_you" || s.group === "working" || s.group === "archived"
           ? s.group
-          : "active";
+          : s.matter_state === "verifying"
+            ? "needs_you"
+            : "active";
       for (const ch of rawChildren) {
         if (visiting.has(ch.id)) continue;
         const childNode = buildTree(ch, visiting);
@@ -874,10 +845,7 @@ export function App() {
     return (
       <Suspense fallback={null}>
         <LoginView hubId={hubId} onAuthenticated={() => void refreshCore()} />
-        <ToastStack
-          toasts={toasts}
-          onDismiss={(id) => setToasts((cur) => cur.filter((t) => t.id !== id))}
-        />
+        <Toaster theme={dark ? "dark" : "light"} position="top-center" mobileOffset={{top:66}} closeButton visibleToasts={3} />
       </Suspense>
     );
   }
@@ -891,26 +859,12 @@ function stripTooltipMarkdown(text?: string): string {
     .trim();
 }
 
-  const statusLabelForStream = (s: FrontDeskStreamItemDTO): string => {
-    if (s.group === "needs_you") return "待你处理";
-    if (s.dispatch_missing) return "未启动";
-    if (s.group === "working" || Boolean(s.active_run_state)) return "运行中";
-    if (s.group === "archived") {
-      if (s.matter_state === "canceled") return "已取消";
-      if (s.matter_state === "done") return "已完成";
-      return "已归档";
-    }
-    if (s.matter_state === "verifying") return "待验收";
-    if (s.matter_state === "done") return "已完成";
-    if (s.matter_state === "canceled") return "已取消";
-    return "空闲";
-  };
-
   const dotClassForStream = (s: FrontDeskStreamItemDTO): string => {
+    if (streamStatus(s) === "无新进展") return "bg-orange";
     if (s.group === "needs_you") return "bg-orange";
     if (s.group === "working" || Boolean(s.active_run_state)) return "ade-live-dot bg-accent text-accent";
     if (s.group === "archived") return "border-[1.5px] border-line-strong/60 bg-transparent";
-    if (s.matter_state === "verifying") return "bg-green";
+    if (s.matter_state === "verifying") return "bg-orange";
     if (s.matter_state === "done") return "border-[1.5px] border-green/70 bg-transparent";
     return "border-[1.5px] border-line-strong bg-transparent";
   };
@@ -920,7 +874,6 @@ function stripTooltipMarkdown(text?: string): string {
     dotClass: string,
     opts?: {
       showRepo?: boolean;
-      nested?: boolean;
       childCount?: number;
       treeCollapsed?: boolean;
       onToggleTree?: () => void;
@@ -931,97 +884,51 @@ function stripTooltipMarkdown(text?: string): string {
     const hasDraft = Boolean(drafts[s.id]?.trim());
     const hasTimers = (s.timer_count ?? 0) > 0;
     const primaryRepo = opts?.showRepo && s.repo_names && s.repo_names.length > 0 ? s.repo_names[0] : "";
-    const statusLabel = statusLabelForStream(s);
-    const isVerifying = s.group !== "working" && !s.active_run_state && s.group !== "needs_you" && s.group !== "archived" && s.matter_state === "verifying";
+    const statusLabel = streamStatus(s);
+
     const cleanStatus = stripTooltipMarkdown(s.status_line);
-    const hasSubLabel = Boolean(opts?.detachedParentTitle);
+    const subtitle = [
+      statusLabel !== "空闲" ? statusLabel : "",
+      primaryRepo,
+      opts?.detachedParentTitle ? "源自 " + opts.detachedParentTitle : "",
+      hasTimers && statusLabel !== "已定时" ? "定时" : "",
+      hasDraft ? "草稿" : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+
     const hasChildren = Boolean(opts?.childCount && opts.childCount > 0 && opts?.onToggleTree);
     return (
-      <div
-        key={s.id}
-        className={`mb-0.5 flex w-full items-center gap-0.5 rounded-[7px] transition-colors ${
-          isSelected
-            ? "bg-hover font-medium text-ink"
-            : s.group === "archived" && opts?.nested
-              ? "text-ink-3 hover:bg-hover/65 hover:text-ink-2"
-              : "text-ink-2 hover:bg-hover/65 hover:text-ink"
-        }`}
-      >
+      <div key={s.id} className="stream-row" data-current={isSelected} data-archived={s.group === "archived"}>
         {hasChildren && (
           <button
             type="button"
-            aria-label={opts?.treeCollapsed ? "展开子会话" : "收起子会话"}
-            title={opts?.treeCollapsed ? `展开 ${opts?.childCount} 个子会话` : "收起子会话"}
+            aria-expanded={!opts?.treeCollapsed}
+            aria-label={(opts?.treeCollapsed ? "展开" : "收起") + opts?.childCount + " 个子会话"}
+            className="stream-toggle"
             onClick={opts?.onToggleTree}
-            className="ml-1 inline-flex size-5 shrink-0 items-center justify-center rounded-[5px] text-ink-3 transition-colors hover:bg-inset hover:text-ink"
           >
-            {opts?.treeCollapsed ? (
-              <ChevronRight className="size-3" />
-            ) : (
-              <ChevronDown className="size-3" />
-            )}
+            {opts?.treeCollapsed ? <ChevronRight /> : <ChevronDown />}
           </button>
         )}
         <button
+          className="stream-destination"
           type="button"
           onClick={() => selectStream(s.id)}
-          title={[
-            `[${statusLabel}] ${s.title}`,
-            opts?.detachedParentTitle ? `源自父会话: ${opts.detachedParentTitle}` : "",
-            s.repo_names?.length ? `仓库: ${s.repo_names.join(", ")}` : "",
-            cleanStatus,
-          ]
-            .filter(Boolean)
-            .join("\n")}
-          className={`flex min-w-0 flex-1 items-center justify-between gap-2 text-left ${
-            hasChildren ? "pr-2 pl-0.5" : "px-2"
-          } ${hasSubLabel ? "py-1.5" : "h-[32px]"}`}
+          aria-current={isSelected ? "page" : undefined}
+          title={[s.title, subtitle, cleanStatus, ...(s.repo_names ?? [])].filter(Boolean).join("\n")}
         >
-          <span className="flex min-w-0 flex-1 items-center gap-1.5">
-            {opts?.nested && (
-              <span className="shrink-0 font-mono text-[10px] text-ink-3/80">└</span>
-            )}
-            <span className={`size-1.5 shrink-0 rounded-full ${dotClass}`} title={statusLabel} />
-            <span className="min-w-0 flex-1">
-              <span className={`block truncate ${opts?.nested ? "text-[12px]" : "text-[12.5px]"}`}>
-                {s.title}
-              </span>
-              {opts?.detachedParentTitle && (
-                <span className="block truncate text-[10.5px] text-ink-3">
-                  ↳ 源自 {opts.detachedParentTitle}
-                </span>
-              )}
-            </span>
-          </span>
-          <span className="flex shrink-0 items-center gap-1.5">
-            {isVerifying && !primaryRepo && (
-              <span className="shrink-0 text-[10px] font-medium text-green/90">
-                待验收
+          <span className={`stream-dot ${dotClass}`} aria-hidden="true" />
+          <span className="min-w-0">
+            <span className="stream-title">{s.title || "未命名会话"}</span>
+            {(subtitle || hasChildren) && (
+              <span className="stream-caption">
+                {hasChildren && <span>{opts?.childCount} 个子会话</span>}
+                {subtitle && <span data-status={statusLabel}>{subtitle}</span>}
               </span>
             )}
-            {primaryRepo && (
-              <span className="max-w-[62px] truncate rounded-[4px] bg-inset px-1.5 py-0.5 font-mono text-[10px] text-ink-3">
-                {primaryRepo}
-              </span>
-            )}
-            {hasTimers && (
-              <span title={`已设 ${s.timer_count} 个定时唤醒`} className="text-orange">
-                <Clock className="size-3" />
-              </span>
-            )}
-            {hasDraft && <span className="size-1.5 rounded-full bg-accent" title="有未发草稿" />}
           </span>
         </button>
-        {hasChildren && (
-          <button
-            type="button"
-            onClick={opts?.onToggleTree}
-            title={opts?.treeCollapsed ? `展开 ${opts?.childCount} 个子会话` : `收起 ${opts?.childCount} 个子会话`}
-            className="mr-1.5 shrink-0 rounded-full bg-inset px-1.5 py-0.5 font-mono text-[10px] text-ink-3 tabular-nums transition-colors hover:text-ink"
-          >
-            +{opts?.childCount}
-          </button>
-        )}
       </div>
     );
   };
@@ -1049,7 +956,6 @@ function stripTooltipMarkdown(text?: string): string {
       <div key={node.stream.id}>
         {renderStreamRow(node.stream, dotClassForStream(node.stream), {
           showRepo: opts?.showRepo,
-          nested: depth > 0,
           childCount: node.children.length,
           treeCollapsed,
           onToggleTree: hasChildren
@@ -1062,7 +968,7 @@ function stripTooltipMarkdown(text?: string): string {
           detachedParentTitle: detachedParent || undefined,
         })}
         {hasChildren && !treeCollapsed && (
-          <div className="ml-2.5 border-l border-line pl-1.5">
+          <div className={depth < 2 ? "stream-children" : ""}>
             {node.children.map((ch) =>
               renderStreamTree(ch, {
                 showRepo: opts?.showRepo,
@@ -1199,7 +1105,7 @@ function stripTooltipMarkdown(text?: string): string {
                 }`}
               >
                 {needsStreams.length > 0
-                  ? `${needsStreams.length} 待拍板`
+                  ? `${needsStreams.length} 待处理`
                   : workingStreams.length > 0
                     ? `${workingStreams.length} 推进中`
                     : "空闲"}
@@ -1320,36 +1226,6 @@ function stripTooltipMarkdown(text?: string): string {
 
       </nav>
 
-      {runningNowTasks.length > 0 && (
-        <div className="shrink-0 px-2.5 pb-1.5">
-          <RunningNow
-            tasks={runningNowTasks}
-            align="start"
-            onOpen={(id) => selectStream(id)}
-            onOpenAll={() => {
-              setSection("board");
-              setMobileRailOpen(false);
-            }}
-            labels={{
-              title: "后台推进中",
-              running: "运行中",
-              needsYou: "待拍板",
-              needsYouOne: "待拍板",
-              needsYouBadge: "待拍板",
-              paused: "定时唤醒",
-              pausedCount: "定时唤醒",
-              done: "已完成",
-              pause: "暂停",
-              resume: "恢复",
-              open: "打开",
-              openAll: "查看事项看板",
-              empty: "当前无后台任务",
-              idle: "当前空闲",
-            }}
-          />
-        </div>
-      )}
-
       <div className="mx-3 h-px shrink-0 bg-line" />
 
       {/* Scrollable Unified Conversation & Matter Tree */}
@@ -1376,7 +1252,7 @@ function stripTooltipMarkdown(text?: string): string {
         {streamForest.needsTrees.length > 0 && (
           <div className="mb-2">
             <div className="flex items-center justify-between px-2 pt-1 pb-1 text-[11px] font-medium text-ink-3">
-              <span>待拍板</span>
+              <span>等我处理</span>
               <span className="font-mono">{needsStreams.length}</span>
             </div>
             {streamForest.needsTrees.map((node) => renderStreamTree(node, { showRepo: true }))}
@@ -1614,7 +1490,7 @@ function stripTooltipMarkdown(text?: string): string {
       {!railCollapsed && (
         <aside
           aria-label="主导航与会话栏"
-          className="hidden w-[240px] shrink-0 border-r border-line bg-inset/40 md:block"
+          className="hidden w-[clamp(240px,20vw,292px)] shrink-0 border-r border-line bg-inset/40 md:block"
         >
           {unifiedSidebarContent}
         </aside>
@@ -1622,7 +1498,7 @@ function stripTooltipMarkdown(text?: string): string {
 
       {/* Mobile Rail Drawer */}
       {mobileRailOpen && (
-        <div className="fixed inset-0 z-40 flex md:hidden">
+        <div className="mobile-stream-drawer fixed inset-0 z-40 flex md:hidden">
           <div
             className="fixed inset-0 bg-black/45"
             onClick={() => setMobileRailOpen(false)}
@@ -1804,10 +1680,7 @@ function stripTooltipMarkdown(text?: string): string {
         onNotify={notify}
       />
 
-      <ToastStack
-        toasts={toasts}
-        onDismiss={(id) => setToasts((cur) => cur.filter((t) => t.id !== id))}
-      />
+      <Toaster theme={dark ? "dark" : "light"} position="top-center" mobileOffset={{top:66}} closeButton visibleToasts={3} />
     </div>
   );
 }

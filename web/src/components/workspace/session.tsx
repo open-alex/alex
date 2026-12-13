@@ -18,6 +18,7 @@ export type Page =
 export type Note = { path: string; line: string; text: string };
 type Review = { notes: Note[]; seen: string[]; path?: string; layout?: "single" | "split" | "content" };
 type State = {
+  dispatch?: import("./DispatchControl").DispatchChoice;
   tabs: Page[];
   active: string;
   open: boolean;

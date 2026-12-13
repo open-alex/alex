@@ -1194,21 +1194,34 @@ func (s *Service) IngestEvent(ctx context.Context, scope domain.AuthScope, ev do
 }
 
 // OpenStallGate escalates a stalled active Run into an idempotent urgent Gate.
-func (s *Service) OpenStallGate(ctx context.Context, scope domain.AuthScope, run domain.Run, idleFor time.Duration) (domain.Gate, error) {
-	return s.OpenWatchdogGate(
+func (s *Service) OpenStallGate(ctx context.Context, scope domain.AuthScope, run domain.Run, idleFor, timeout time.Duration) (domain.Gate, error) {
+	return s.openWatchdogGate(
 		ctx,
 		scope,
 		run,
 		"stall",
 		fmt.Sprintf("Run %s on node %s (%s) emitted no progress for %s.", run.ID, run.NodeID, run.HarnessInstanceID, idleFor.Round(time.Second)),
+		timeout,
 	)
 }
 
 // OpenWatchdogGate escalates any deterministic Watchdog trip (stall, consecutive tool failures,
 // or repeated command loop) into an idempotent urgent Gate for either a Matter Run or a Thread Run.
 func (s *Service) OpenWatchdogGate(ctx context.Context, scope domain.AuthScope, run domain.Run, tripCode, summary string) (domain.Gate, error) {
+	return s.openWatchdogGate(ctx, scope, run, tripCode, summary, domain.DefaultRunStallTimeout)
+}
+
+func (s *Service) openWatchdogGate(ctx context.Context, scope domain.AuthScope, run domain.Run, tripCode, summary string, timeout time.Duration) (domain.Gate, error) {
 	spaceID := domain.DefaultSpaceID
 	titleTarget := "conversation"
+	if run.MatterID == "" && run.ThreadID != "" {
+		t, err := s.store.Threads().GetThread(ctx, scope, run.ThreadID)
+		if err != nil {
+			return domain.Gate{}, err
+		}
+		spaceID = t.SpaceID
+		titleTarget = fallbackTitleStr(t.Title, titleTarget)
+	}
 	var matter domain.Matter
 	if run.MatterID != "" {
 		m, err := s.store.Matters().GetMatter(ctx, scope, run.MatterID)
@@ -1246,6 +1259,24 @@ func (s *Service) OpenWatchdogGate(ctx context.Context, scope domain.AuthScope, 
 		UpdatedAt: now,
 	}
 	err := s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
+		// Revalidate the sweep snapshot under the same writer transaction as the gate.
+		fresh, err := tx.Runs().GetRun(ctx, scope, run.ID)
+		if err != nil {
+			return err
+		}
+		if (fresh.State != domain.RunStateRunning && fresh.State != domain.RunStateDispatching) || fresh.LastAckedSeq != run.LastAckedSeq || !fresh.UpdatedAt.Equal(run.UpdatedAt) {
+			return domain.ErrConflict
+		}
+		if tripCode == "stall" {
+			if timeout <= 0 || now.Sub(fresh.UpdatedAt) < timeout {
+				return domain.ErrConflict
+			}
+			key, err := nextStallKey(ctx, tx, scope, fresh, now, timeout)
+			if err != nil {
+				return err
+			}
+			g.IdempotencyKey = key
+		}
 		if err := tx.Gates().CreateGate(ctx, scope, g); err != nil {
 			return err
 		}
@@ -1277,6 +1308,43 @@ func (s *Service) OpenWatchdogGate(ctx context.Context, scope domain.AuthScope, 
 		s.onGateOpened(g)
 	}
 	return g, err
+}
+
+// A continue decision starts another full quiet window. Derive the next key
+// from the persisted decision, so restarts and concurrent sweeps agree on it.
+// Human decisions must not update the run's actual last progress timestamp.
+func nextStallKey(ctx context.Context, tx domain.Repos, scope domain.AuthScope, run domain.Run, now time.Time, timeout time.Duration) (string, error) {
+	var gates []domain.Gate
+	var err error
+	if run.MatterID != "" {
+		gates, err = tx.Gates().ListGatesByMatter(ctx, scope, run.MatterID)
+	} else {
+		gates, err = tx.Gates().ListGatesByThread(ctx, scope, run.ThreadID)
+	}
+	if err != nil {
+		return "", err
+	}
+	key := "watchdog:stall:" + run.ID
+	var latest *domain.Gate
+	for i := range gates {
+		g := &gates[i]
+		if g.RunID != run.ID || !strings.HasPrefix(g.IdempotencyKey, "watchdog:") {
+			continue
+		}
+		if g.State == domain.GateStateOpen || g.State == domain.GateStateResolving {
+			return "", domain.ErrConflict
+		}
+		if g.ResolvedAt != nil && (latest == nil || g.ResolvedAt.After(*latest.ResolvedAt)) {
+			latest = g
+		}
+	}
+	if latest == nil {
+		return key, nil
+	}
+	if latest.ChosenOption != "continue" || now.Sub(*latest.ResolvedAt) < timeout {
+		return "", domain.ErrConflict
+	}
+	return key + ":after:" + latest.ID, nil
 }
 
 // dismissStaleWatchdogGatesForRun auto-cancels any open Watchdog ("Keep Waiting / Cancel Matter")
@@ -1651,6 +1719,13 @@ func (s *Service) openBudgetGate(ctx context.Context, scope domain.AuthScope, ma
 		keySuffix = matter.ID + ":" + now.Format("2006010215")
 	}
 	spaceID := matter.SpaceID
+	if spaceID == "" && run.ThreadID != "" {
+		t, err := s.store.Threads().GetThread(ctx, scope, run.ThreadID)
+		if err != nil {
+			return domain.Gate{}, err
+		}
+		spaceID = t.SpaceID
+	}
 	if spaceID == "" {
 		spaceID = domain.DefaultSpaceID
 	}
@@ -1733,6 +1808,20 @@ func (s *Service) ResolveGate(ctx context.Context, scope domain.AuthScope, gateI
 	corr := obs.GetCorrelation(ctx)
 	var resolved domain.Gate
 	err := s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
+		// Only options issued with this exact gate can trigger a state change.
+		current, err := tx.Gates().GetGate(ctx, scope, gateID)
+		if err != nil {
+			return err
+		}
+		if current.OwnerUserID != "" && current.OwnerUserID != scope.UserID {
+			return domain.ErrForbidden
+		}
+		if current.State != domain.GateStateOpen || (current.ExpiresAt != nil && !current.ExpiresAt.After(now)) {
+			return domain.ErrAlreadyResolved
+		}
+		if !slices.ContainsFunc(current.Options, func(o domain.GateOption) bool { return o.ID == chosenOption }) {
+			return fmt.Errorf("unknown gate option: %w", domain.ErrInvalidInput)
+		}
 		if err := tx.Gates().TransitionGateState(ctx, scope, gateID, domain.GateStateOpen, domain.GateStateResolving, chosenOption, note, nil, now); err != nil {
 			return err
 		}

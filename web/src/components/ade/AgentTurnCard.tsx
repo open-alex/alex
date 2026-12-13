@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -13,7 +13,7 @@ import {
   Wrench,
 } from "lucide-react";
 import type { EventDTO, NodeDTO, RunDTO } from "../../api/client";
-import { formatDuration, formatTokens, formatUSD } from "../../lib/format";
+import { formatClock, formatDuration, formatTokens, formatUSD } from "../../lib/format";
 import { EFFORT_LABELS, HarnessIcon, harnessDisplayName } from "./HarnessIcons";
 import { MarkdownText } from "./MarkdownText";
 import { isActiveRunState } from "./StatusPills";
@@ -28,7 +28,6 @@ export interface CollapsedToolItem {
 export interface ParsedRunSummary {
   tools: CollapsedToolItem[];
   toolSummary: string;
-  liveToolLabel: string;
   messages: string[];
   publishedLinks: string[];
   handoffReason?: string;
@@ -175,26 +174,17 @@ export function summarizeRunEvents(run: RunDTO, events: EventDTO[]): ParsedRunSu
     else if (t.kind === "cmd") cmds++;
   }
   const parts: string[] = [];
-  if (reads > 0) parts.push(`Read ${reads}`);
-  if (edits > 0) parts.push(`Edited ${edits}`);
-  if (cmds > 0) parts.push(`Ran ${cmds} cmd${cmds > 1 ? "s" : ""}`);
+  if (reads > 0) parts.push(`读取 ${reads} 次`);
+  if (edits > 0) parts.push(`编辑 ${edits} 次`);
+  if (cmds > 0) parts.push(`运行 ${cmds} 条命令`);
   if (parts.length === 0 && tools.length > 0) {
-    parts.push(`${tools.length} tool step${tools.length > 1 ? "s" : ""}`);
+    parts.push(`使用工具 ${tools.length} 次`);
   }
   const toolSummary = parts.join(" · ");
-
-  const runningTool = [...tools].reverse().find((t) => t.status === "running");
-  const lastTool = tools[tools.length - 1];
-  const liveToolLabel = runningTool
-    ? `${runningTool.label}…`
-    : lastTool
-      ? `${lastTool.label}`
-      : "Thinking…";
 
   return {
     tools,
     toolSummary,
-    liveToolLabel,
     messages,
     publishedLinks: Array.from(published),
     handoffReason,
@@ -300,6 +290,15 @@ export function AgentTurnCard({
   const [toolsOpen, setToolsOpen] = useState(false);
 
   const isLive = isActiveRunState(run.state);
+  // A silent process sends no events to refresh this card.
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (!isLive) return;
+    const timer = window.setInterval(() => tick(n => n + 1), 15_000);
+    return () => window.clearInterval(timer);
+  }, [isLive]);
+  const silent = Boolean(run.stall_at && Date.parse(run.stall_at) <= Date.now()
+    && (run.state === "running" || run.state === "dispatching"));
   const parsed = useMemo(() => summarizeRunEvents(run, events), [run, events]);
   const duration = formatDuration(run.started_at || run.created_at, run.finished_at || run.updated_at, isLive);
   const harnessDesc = useMemo(() => {
@@ -315,22 +314,24 @@ export function AgentTurnCard({
     (run.reasoning_effort || "").trim() ||
     parsed.observedEffort ||
     (harnessDesc?.default_effort || "").trim();
-  const effortLabel = resolvedEffort
-    ? `思考:${EFFORT_LABELS[resolvedEffort] ?? resolvedEffort}`
-    : "";
+  const effortLabel = resolvedEffort ? `思考:${EFFORT_LABELS[resolvedEffort] ?? resolvedEffort}` : "";
   const modelLabel = [resolvedModel, effortLabel].filter(Boolean).join(" · ");
 
-  const modeLabel = run.readonly
-    ? "Read-only"
-    : run.worktree_path || run.repo_dir
-      ? "工作树"
-      : "";
+  const modeLabel = run.readonly ? "只读" : run.worktree_path || run.repo_dir ? "工作树" : "";
 
+  const liveLabel =
+    (
+      {
+        awaiting_approval: "等待审批",
+        outcome_unknown: "待核对",
+        queued: "已排队",
+        dispatching: "派发中",
+        cancelling: "正在停止",
+      } as Record<string, string>
+    )[run.state] || (silent ? "无新进展" : "运行中");
   const isCanceled = run.state === "canceled";
   const isFailed =
-    run.state === "failed_fatal" ||
-    run.state === "failed_transient" ||
-    run.state === "failed_quota";
+    run.state === "failed_fatal" || run.state === "failed_transient" || run.state === "failed_quota";
   const isOutcomeUnknown = run.state === "outcome_unknown";
 
   return (
@@ -339,9 +340,7 @@ export function AgentTurnCard({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2 text-[12px]">
           <HarnessIcon id={run.harness_instance_id} className="size-6 rounded-[7px]" />
-          <span className="font-semibold text-ink">
-            {harnessDisplayName(run.harness_instance_id)}
-          </span>
+          <span className="font-semibold text-ink">{harnessDisplayName(run.harness_instance_id)}</span>
           {modelLabel && (
             <span className="rounded-[6px] bg-inset px-1.5 py-0.5 font-mono text-[11px] text-ink-2 shadow-hairline">
               {modelLabel}
@@ -380,9 +379,7 @@ export function AgentTurnCard({
 
         <div className="flex items-center gap-2 text-[11.5px] text-ink-3">
           {duration && (
-            <span className="font-mono tabular-nums">
-              {isLive ? `running · ${duration}` : duration}
-            </span>
+            <span className="font-mono tabular-nums">{isLive ? `${liveLabel} · 总计 ${duration}` : duration}</span>
           )}
           {((run.cost_usd ?? 0) > 0 || (run.tokens_in ?? 0) > 0) && (
             <>
@@ -402,16 +399,22 @@ export function AgentTurnCard({
               className="ade-press inline-flex h-6 items-center gap-1 rounded-[6px] bg-red-tint px-2 text-[11px] font-medium text-red hover:brightness-95"
             >
               <Square className="size-2.5 fill-current" />
-              Stop
+              停止
             </button>
           )}
         </div>
       </div>
 
+      {silent && (
+        <div role="status" className="approval-hold">
+          <AlertTriangle size={16} className="shrink-0" />
+          <span>已 {formatDuration(run.updated_at,undefined,true)} 无新进展 · 上次更新 {formatClock(run.updated_at)}。尚未收到结束回执。</span>
+        </div>
+      )}
       {/* 2. Turn Body indented cleanly under Agent avatar */}
       <div className="space-y-3 pl-8">
         {/* Collapsible Tool Activity Bar (1 quiet line by default; pairs active/done!) */}
-        {(parsed.tools.length > 0 || isLive) && (
+        {parsed.tools.length > 0 && (
           <div className="overflow-hidden rounded-[10px] border border-line bg-surface dark:bg-inset/45">
             <button
               type="button"
@@ -419,33 +422,33 @@ export function AgentTurnCard({
               className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-[12px] transition-colors hover:bg-hover/40"
             >
               <span className="flex min-w-0 items-center gap-2">
-                {isLive ? (
+                {isLive && !silent ? (
                   <>
                     <span className="ade-live-dot size-2 shrink-0 rounded-full bg-accent text-accent" />
-                    <span className="truncate font-medium text-ink">{parsed.liveToolLabel}</span>
+                    <span className="truncate font-medium text-ink">
+                      {run.state === "running" ? parsed.toolSummary : liveLabel}
+                    </span>
                   </>
-                ) : isCanceled || isFailed || isOutcomeUnknown ? (
+                ) : silent ? (<span className="text-orange">最近记录 · {parsed.toolSummary}</span>) : isCanceled || isFailed || isOutcomeUnknown ? (
                   <>
-                    <AlertTriangle
-                      className={`size-3.5 shrink-0 ${isFailed ? "text-red" : "text-orange"}`}
-                    />
+                    <AlertTriangle className={`size-3.5 shrink-0 ${isFailed ? "text-red" : "text-orange"}`} />
                     <span className="truncate text-ink-2">
                       {isCanceled ? "已中断 · " : isOutcomeUnknown ? "待对账 · " : "异常中断 · "}
-                      {parsed.toolSummary || `${parsed.tools.length} steps`}
+                      {parsed.toolSummary || `${parsed.tools.length} 步`}
                     </span>
                   </>
                 ) : (
                   <>
                     <Check className="size-3.5 shrink-0 text-green" />
                     <span className="truncate text-ink-2">
-                      {parsed.toolSummary || `${parsed.tools.length} steps completed`}
+                      {parsed.toolSummary || `已完成 ${parsed.tools.length} 步`}
                     </span>
                   </>
                 )}
               </span>
               {parsed.tools.length > 0 && (
                 <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-ink-3">
-                  <span>{parsed.tools.length} steps</span>
+                  <span>{parsed.tools.length} 步</span>
                   <ChevronDown
                     className={`size-3 transition-transform duration-200 ${toolsOpen ? "rotate-180" : ""}`}
                   />
@@ -484,7 +487,7 @@ export function AgentTurnCard({
                             : "text-ink-3"
                       }`}
                     >
-                      {tl.status === "running" ? "live…" : tl.status === "failed" ? "failed" : "✓"}
+                      {tl.status === "running" ? "执行中" : tl.status === "failed" ? "失败" : "✓"}
                     </span>
                   </div>
                 ))}
@@ -500,11 +503,15 @@ export function AgentTurnCard({
               <MarkdownText key={idx} text={msg} />
             ))}
           </div>
-        ) : fallbackText && fallbackText.trim() !== "" ? (
+        ) : fallbackText &&
+          fallbackText.trim() !== "" &&
+          !/^(read_file|write_file|edit_file|run_command|update_steps|command_execution)\s*\[/i.test(
+            fallbackText.trim(),
+          ) ? (
           <MarkdownText text={fallbackText} />
         ) : null}
 
-        {/* Inline Published HTML Artifact Card(s) */}
+        {/* Inline 已发布网页 Card(s) */}
         {parsed.publishedLinks.map((path) => (
           <div
             key={path}

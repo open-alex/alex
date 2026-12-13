@@ -3,6 +3,7 @@ package server
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/open-alex/alex/api/gen/openapi"
 	"github.com/open-alex/alex/internal/domain"
@@ -77,6 +78,7 @@ func applyMatterRunSummary(dto *openapi.MatterDTO, runs []domain.Run) {
 		dto.LatestNodeId = &nid
 	}
 	dto.LatestRunState = &st
+	dto.LatestRunUpdate = &latest.UpdatedAt
 	if sum != "" {
 		dto.LatestSummary = &sum
 	}
@@ -182,6 +184,15 @@ func computeResumeCommand(harnessID, sessionID, workdir string) string {
 	return cmd
 }
 
+// Progress silence is independent of the execution FSM and of human decisions.
+func runStallAt(r domain.Run) *time.Time {
+	if r.UpdatedAt.IsZero() || (r.State != domain.RunStateRunning && r.State != domain.RunStateDispatching) {
+		return nil
+	}
+	deadline := r.UpdatedAt.Add(domain.DefaultRunStallTimeout)
+	return &deadline
+}
+
 func toRunDTO(r domain.Run) openapi.RunDTO {
 	tr := r.TraceID
 	model := r.Model
@@ -225,6 +236,7 @@ func toRunDTO(r domain.Run) openapi.RunDTO {
 		WorktreePath:      &wt,
 		LastCheckpointRef: &cp,
 		LastAckedSeq:      r.LastAckedSeq,
+		StallAt:           runStallAt(r),
 		TraceId:           &tr,
 		Prompt:            &pr,
 		Summary:           &sum,
@@ -318,6 +330,7 @@ func toGateDTO(g domain.Gate) openapi.GateDTO {
 		Options:      &opts,
 		ChosenOption: &chosen,
 		DecisionNote: &note,
+		ExpiresAt:    g.ExpiresAt,
 		CreatedAt:    &createdAt,
 		ResolvedAt:   g.ResolvedAt,
 	}

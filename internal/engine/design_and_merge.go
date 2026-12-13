@@ -146,11 +146,23 @@ func (s *Service) OpenPermissionRequestGate(
 	if err != nil {
 		return domain.Gate{}, err
 	}
-	if matterID == "" {
-		matterID = run.MatterID
+	if run.NodeID != nodeID || (matterID != "" && matterID != run.MatterID) || (stepID != "" && stepID != run.StepID) {
+		return domain.Gate{}, domain.ErrForbidden
 	}
-	if stepID == "" {
-		stepID = run.StepID
+	matterID, stepID = run.MatterID, run.StepID
+	spaceID := domain.DefaultSpaceID
+	if matterID != "" {
+		matter, err := s.store.Matters().GetMatter(ctx, scope, matterID)
+		if err != nil {
+			return domain.Gate{}, err
+		}
+		spaceID = matter.SpaceID
+	} else if run.ThreadID != "" {
+		thread, err := s.store.Threads().GetThread(ctx, scope, run.ThreadID)
+		if err != nil {
+			return domain.Gate{}, err
+		}
+		spaceID = thread.SpaceID
 	}
 	if len(opts) == 0 {
 		opts = []domain.GateOption{
@@ -162,7 +174,8 @@ func (s *Service) OpenPermissionRequestGate(
 	g := domain.Gate{
 		ID:             domain.NewID(),
 		TenantID:       scope.TenantID,
-		SpaceID:        domain.DefaultSpaceID,
+		SpaceID:        spaceID,
+		ThreadID:       run.ThreadID,
 		MatterID:       matterID,
 		StepID:         stepID,
 		RunID:          runID,

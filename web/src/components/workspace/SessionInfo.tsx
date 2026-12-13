@@ -1,3 +1,4 @@
+import {matterStatus} from "../../lib/decisions";
 import { TopicNotes } from "./TopicNotes";
 import { useState } from "react";
 import {
@@ -334,7 +335,7 @@ export function SessionInfo({
         )}
         {matter && (
           <p>
-            当前事项 · {matter.title} · {matter.state}
+            当前事项 · {matter.title} · {matterStatus(matter)}
           </p>
         )}
         {matter?.origin_thread_id && (
@@ -350,7 +351,7 @@ export function SessionInfo({
             disabled={!m.thread_id}
             onClick={() => onSelect(m.thread_id!)}
           >
-            {m.title} · {m.state}
+            {m.title} · {matterStatus(m)}
           </button>
         ))}
         <Schedule threadId={thread.id} refresh={onRefresh} />

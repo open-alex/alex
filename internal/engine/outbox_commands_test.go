@@ -139,6 +139,7 @@ func TestDurableRunCancelPermissionOutboxAndMatterL0L3Parity(t *testing.T) {
 		Priority:     domain.GatePriorityUrgent,
 		State:        domain.GateStateOpen,
 		Title:        "Approve command",
+		Options:      []domain.GateOption{{ID: "approve", Label: "Approve"}},
 		EvidenceRefs: []string{"perm_req:req-99", "node_id:node-1"},
 		CreatedAt:    now,
 		UpdatedAt:    now,

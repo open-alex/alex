@@ -143,16 +143,10 @@ func (s *Server) writeThreadDetail(ctx context.Context, w http.ResponseWriter, s
 			eventDTOs = append(eventDTOs, toEventDTO(ev))
 		}
 	}
-	var spawnedDTOs []openapi.MatterDTO
-	if spawned, spErr := s.store.Matters().ListMattersByOriginThread(ctx, scope, t.ID); spErr == nil && len(spawned) > 0 {
-		spawnedDTOs = make([]openapi.MatterDTO, 0, len(spawned))
-		for _, sm := range spawned {
-			smd := toMatterDTO(sm)
-			if smRuns, rErr := s.store.Runs().ListRunsByMatter(ctx, scope, sm.ID); rErr == nil {
-				applyMatterRunSummary(&smd, smRuns)
-			}
-			spawnedDTOs = append(spawnedDTOs, smd)
-		}
+	spawnedDTOs, err := s.spawnedMatterSummaries(ctx, scope, t)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "无法读取子事项状态")
+		return
 	}
 	var inboxDTOs []openapi.ThreadInboxItemDTO
 	if inboxItems, iErr := s.store.Threads().ListQueuedThreadInbox(ctx, scope, t.ID, 64); iErr == nil && len(inboxItems) > 0 {
@@ -876,4 +870,45 @@ func mergeGatesByID(a, b []domain.Gate) []domain.Gate {
 		}
 	}
 	return out
+}
+
+func (s *Server) spawnedMatterSummaries(ctx context.Context, scope domain.AuthScope, t domain.Thread) ([]openapi.MatterDTO, error) {
+	children, err := s.store.Matters().ListMattersByOriginThread(ctx, scope, t.ID)
+	if err != nil || len(children) == 0 {
+		return nil, err
+	}
+	ids := make([]string, 0, len(children))
+	for _, m := range children {
+		if m.SpaceID == t.SpaceID && m.OwnerUserID == scope.UserID {
+			ids = append(ids, m.ID)
+		}
+	}
+	runs, err := s.store.Runs().ListRunsByMatters(ctx, scope, ids)
+	if err != nil {
+		return nil, err
+	}
+	byMatter := make(map[string][]domain.Run, len(ids))
+	for _, r := range runs {
+		byMatter[r.MatterID] = append(byMatter[r.MatterID], r)
+	}
+	decisions, err := s.store.Gates().LatestDecisions(ctx, scope, t.SpaceID, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]openapi.MatterDTO, 0, len(ids))
+	for _, m := range children {
+		if m.SpaceID != t.SpaceID || m.OwnerUserID != scope.UserID {
+			continue
+		}
+		dto := toMatterDTO(m)
+		applyMatterRunSummary(&dto, byMatter[m.ID])
+		if g, ok := decisions[m.ID]; ok {
+			decision := toGateDTO(g)
+			decision.DecisionNote, decision.EvidenceRefs = nil, nil
+			decision.Title, decision.Summary = "", ""
+			dto.LatestDecision = &decision
+		}
+		out = append(out, dto)
+	}
+	return out, nil
 }
