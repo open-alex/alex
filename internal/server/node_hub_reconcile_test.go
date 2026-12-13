@@ -1,8 +1,10 @@
 package server
 
 import (
+	"context"
 	"path/filepath"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/open-alex/alex/api/gen/nodepb"
@@ -113,4 +115,72 @@ func TestReconcileStaleOutcomeUnknownRuns(t *testing.T) {
 	if aliveRun.State != domain.RunStateRunning {
 		t.Fatalf("expected alive run resumed to running, got %s", aliveRun.State)
 	}
+}
+
+type pausedDisconnectStore struct {
+	domain.Store
+	entered, resume chan struct{}
+}
+
+func (s *pausedDisconnectStore) Runs() domain.StepRunRepo {
+	close(s.entered)
+	<-s.resume
+	return s.Store.Runs()
+}
+
+func TestNodeReconnectWaitsForDisconnectEffects(t *testing.T) {
+	t.Parallel()
+	metrics := obs.NewMetrics()
+	db, err := sqlite.Open(t.Context(), filepath.Join(t.TempDir(), "hub.db"), metrics)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	synctest.Test(t, func(t *testing.T) {
+		st := &pausedDisconnectStore{Store: db, entered: make(chan struct{}), resume: make(chan struct{})}
+		h := NewNodeHub("hub", st, nil, nil, metrics, nil, nil)
+		scope := domain.DefaultAuthScope()
+		const id = "node-1"
+		ctx := t.Context()
+		oldCtx, stopOld := context.WithCancel(ctx)
+		defer stopOld()
+		if _, err := h.claimConnection(oldCtx, id, stopOld); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.ensureAndEnterReconciling(oldCtx, scope, id, &nodepb.NodeHello{CapacitySlots: 12}, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Nodes().TransitionNodeState(ctx, scope, id, domain.NodeStateReconciling, domain.NodeStateOnline, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+
+		// Pause after the offline write, while the old handler can still affect runs.
+		finished := make(chan struct{})
+		go func() { defer close(finished); h.detachAndMarkOffline(ctx, scope, id) }()
+		<-st.entered
+		nextCtx, stopNext := context.WithCancel(ctx)
+		defer stopNext()
+		result := make(chan error, 1)
+		go func() { _, err := h.claimConnection(nextCtx, id, stopNext); result <- err }()
+		synctest.Wait()
+		if len(result) != 0 {
+			t.Error("new registration overtook disconnect effects")
+		}
+		close(st.resume)
+		<-finished
+		if err := <-result; err != nil {
+			t.Error(err)
+		}
+		slots, err := h.ensureAndEnterReconciling(nextCtx, scope, id, &nodepb.NodeHello{CapacitySlots: 4}, time.Now())
+		if err != nil || slots != 12 {
+			t.Fatalf("reconnect slots = %d, want 12, err = %v", slots, err)
+		}
+		if err := db.Nodes().TransitionNodeState(ctx, scope, id, domain.NodeStateReconciling, domain.NodeStateOnline, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	})
 }

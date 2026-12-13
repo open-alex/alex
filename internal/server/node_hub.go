@@ -39,6 +39,12 @@ type NodeVitalSample struct {
 	MemRatio float64
 }
 
+// nodeConnection owns state through reconciliation and the last disconnect effect.
+type nodeConnection struct {
+	cancel context.CancelFunc
+	done   chan struct{}
+}
+
 type nodeSession struct {
 	nodeID       string
 	tenantID     string
@@ -101,9 +107,10 @@ type NodeHub struct {
 	broad            *sseBroker
 	appendTranscript TranscriptAppender
 
-	mu       sync.RWMutex // guards sessions, connGen, and conns
+	mu       sync.RWMutex // guards sessions, connGen, owners, and conns
 	sessions map[string]*nodeSession
 	connGen  map[string]uint64
+	owners   map[string]*nodeConnection
 	conns    map[*websocket.Conn]context.CancelFunc
 	wg       sync.WaitGroup
 
@@ -131,6 +138,7 @@ func NewNodeHub(hubID string, store domain.Store, auth *vault.AuthService, eng *
 		appendTranscript: appendTranscript,
 		sessions:         make(map[string]*nodeSession),
 		connGen:          make(map[string]uint64),
+		owners:           make(map[string]*nodeConnection),
 		conns:            make(map[*websocket.Conn]context.CancelFunc),
 		vitals:           make(map[string][]NodeVitalSample),
 		quotas:           make(map[string][]domain.HarnessQuotaSnapshot),
@@ -357,6 +365,34 @@ func (h *NodeHub) HandleNodeWS(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// Concurrent contenders wait on the same owner. Canceling a waiter must
+// never let a third connection bypass unfinished disconnect effects.
+func (h *NodeHub) claimConnection(ctx context.Context, nodeID string, cancel context.CancelFunc) (uint64, error) {
+	h.mu.Lock()
+	gen := h.connGen[nodeID] + 1
+	h.connGen[nodeID] = gen
+	old := h.owners[nodeID]
+	delete(h.sessions, nodeID)
+	h.mu.Unlock()
+
+	if old != nil {
+		old.cancel()
+		select {
+		case <-old.done:
+		case <-ctx.Done():
+			return 0, ctx.Err()
+		}
+	}
+
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.connGen[nodeID] != gen {
+		return 0, errors.New("node session superseded before registration")
+	}
+	h.owners[nodeID] = &nodeConnection{cancel: cancel, done: make(chan struct{})}
+	return gen, nil
+}
+
 func (h *NodeHub) serveNodeSession(ctx context.Context, scope domain.AuthScope, authNodeID string, conn *websocket.Conn) error {
 	// 1. Read NodeHello.
 	helloEnv, err := readProto(ctx, conn)
@@ -371,40 +407,21 @@ func (h *NodeHub) serveNodeSession(ctx context.Context, scope domain.AuthScope, 
 		h.metrics.SecurityDenials.WithLabelValues("node_id_spoof").Inc()
 		return errors.New("node_id mismatch with credential")
 	}
-	now := time.Now().UTC()
-
-	// Claim connection generation and cancel any superseded stale session so rapid reconnects
-	// cannot have their live session clobbered by the old connection's deferred cleanup.
-	h.mu.Lock()
-	gen := h.connGen[authNodeID] + 1
-	h.connGen[authNodeID] = gen
-	oldSess := h.sessions[authNodeID]
-	if oldSess != nil {
-		delete(h.sessions, authNodeID)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	gen, err := h.claimConnection(ctx, authNodeID, cancel)
+	if err != nil {
+		return err
 	}
-	h.mu.Unlock()
-	if oldSess != nil {
-		if oldSess.cancel != nil {
-			oldSess.cancel()
-		}
-		if oldSess.conn != nil {
-			if closeErr := oldSess.conn.Close(websocket.StatusGoingAway, "superseded by newer connection"); closeErr != nil {
-				obs.Logger(ctx).Debug("close superseded node session", "err", closeErr)
-			}
-		}
-	}
+	defer h.detachAndMarkOffline(context.Background(), scope, authNodeID)
 
 	// Ensure Node record exists and transition offline -> handshaking -> reconciling.
-	effectiveSlots, err := h.ensureAndEnterReconciling(ctx, scope, authNodeID, hello, now)
+	effectiveSlots, err := h.ensureAndEnterReconciling(ctx, scope, authNodeID, hello, time.Now().UTC())
 	if err != nil {
 		return fmt.Errorf("node_hub.enter_reconciling: %w", err)
 	}
 	h.recordProtoQuotas(authNodeID, hello.HarnessQuotas)
 	h.metrics.WSReconnects.WithLabelValues(authNodeID).Inc()
-
-	defer func() {
-		h.detachAndMarkOffline(context.Background(), scope, authNodeID, gen)
-	}()
 
 	// 2. Build reconcile_cursors from DB for all unknown/active runs on this Node + snapshots.
 	reconcileStart := time.Now()
@@ -460,9 +477,6 @@ func (h *NodeHub) serveNodeSession(ctx context.Context, scope domain.AuthScope, 
 	}
 
 ONLINE:
-	sessCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-
 	capSet := make(map[string]struct{}, len(hello.GetCapabilities()))
 	for _, c := range hello.GetCapabilities() {
 		if trimmed := strings.TrimSpace(c); trimmed != "" {
@@ -474,7 +488,7 @@ ONLINE:
 		tenantID:     scope.TenantID,
 		conn:         conn,
 		cancel:       cancel,
-		done:         sessCtx.Done(),
+		done:         ctx.Done(),
 		sendCh:       make(chan *nodepb.Envelope, 128),
 		capabilities: capSet,
 		pending:      make(map[string]chan *nodepb.CommandAck),
@@ -489,10 +503,10 @@ ONLINE:
 
 	errCh := make(chan error, 2)
 	go func() {
-		errCh <- h.writeLoop(sessCtx, conn, sess)
+		errCh <- h.writeLoop(ctx, conn, sess)
 	}()
 	go func() {
-		errCh <- h.readLoop(sessCtx, scope, authNodeID, conn, sess)
+		errCh <- h.readLoop(ctx, scope, authNodeID, conn, sess)
 	}()
 
 	firstErr := <-errCh
@@ -524,11 +538,16 @@ func (h *NodeHub) ensureAndEnterReconciling(ctx context.Context, scope domain.Au
 	// Hub DB is authoritative for capacity_slots once a node exists so user overrides survive reconnects.
 	// New nodes initialize from NodeHello.CapacitySlots (if positive) or hardware recommendation.
 	effectiveSlots := 0
-	if existing, getErr := h.store.Nodes().GetNode(ctx, scope, nodeID); getErr == nil && existing.CapacitySlots > 0 {
+	existing, getErr := h.store.Nodes().GetNode(ctx, scope, nodeID)
+	if getErr != nil && !errors.Is(getErr, domain.ErrNotFound) {
+		return 0, fmt.Errorf("read node capacity: %w", getErr)
+	}
+	switch {
+	case getErr == nil && existing.CapacitySlots > 0:
 		effectiveSlots = existing.CapacitySlots
-	} else if hello.CapacitySlots > 0 {
+	case hello.CapacitySlots > 0:
 		effectiveSlots = int(hello.CapacitySlots)
-	} else {
+	default:
 		effectiveSlots = domain.RecommendCapacitySlots(int(hello.CpuCores), hello.MemTotalBytes)
 	}
 	effectiveSlots = min(max(effectiveSlots, domain.DefaultMinCapacitySlots), domain.MaxAllowedCapacitySlots)
@@ -767,15 +786,16 @@ func (h *NodeHub) reconcileStaleOutcomeUnknownRuns(ctx context.Context, scope do
 	return nil
 }
 
-func (h *NodeHub) detachAndMarkOffline(ctx context.Context, scope domain.AuthScope, nodeID string, gen uint64) {
+func (h *NodeHub) detachAndMarkOffline(ctx context.Context, scope domain.AuthScope, nodeID string) {
 	h.mu.Lock()
-	if h.connGen[nodeID] != gen {
-		// A newer connection has already taken ownership of this node; never clobber it.
-		h.mu.Unlock()
-		return
-	}
 	delete(h.sessions, nodeID)
 	h.mu.Unlock()
+	defer func() {
+		h.mu.Lock()
+		close(h.owners[nodeID].done)
+		delete(h.owners, nodeID)
+		h.mu.Unlock()
+	}()
 
 	now := time.Now().UTC()
 	cur, err := h.store.Nodes().GetNode(ctx, scope, nodeID)
@@ -801,6 +821,7 @@ func (h *NodeHub) detachAndMarkOffline(ctx context.Context, scope domain.AuthSco
 			UpdatedAt: now,
 		}); err != nil {
 			obs.Logger(ctx).Warn("mark run outcome_unknown failed", "run_id", r.ID, "err", err)
+			continue
 		}
 		if err := h.store.Events().AppendEvent(ctx, scope, domain.Event{
 			SpaceID:    domain.DefaultSpaceID,
