@@ -1539,6 +1539,7 @@ func (h *NodeHub) HandleStartRunOutbox(ctx context.Context, task domain.OutboxTa
 				StaticContextMarkdown: payload.StaticContextMarkdown,
 				SpaceSlug:             payload.SpaceSlug,
 				ProjectSlug:           payload.ProjectSlug,
+				FreshCheckout:         payload.FreshCheckout,
 				RepoMounts:            pbMounts,
 				RemoteRepos:           pbRemotes,
 				RepoAccessMode:        string(payload.RepoAccessMode),

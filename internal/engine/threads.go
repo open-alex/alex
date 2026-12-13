@@ -581,6 +581,18 @@ func (s *Service) dispatchThreadTurnNow(
 	if err != nil {
 		return domain.Turn{}, domain.Run{}, fmt.Errorf("engine.send_turn.resolve_agent: %w", err)
 	}
+	// A main-thread lookup is scoped to this question. It must not silently
+	// reuse a previous checkout or become a writable default for the next turn.
+	lookup := false
+	canLookup := linkedMatter == nil && in.ReadOnly && in.ProjectID == "" && thread.ProjectID == "" && len(thread.RepoIDs) == 0 &&
+		len(in.RepoIDs) == 0 && in.RepoDir == "" && in.Workdir == "" && in.BaseRef == "" &&
+		goalWebTurn(scope, thread, domain.Turn{ThreadID: thread.ID, Origin: in.Origin, SourceChannel: in.SourceChannel, SourceActor: in.SourceActor, Attachments: in.Attachments})
+	if canLookup {
+		if err := s.bindLookupRepository(ctx, scope, thread.SpaceID, prompt, "", &in); err != nil {
+			return domain.Turn{}, domain.Run{}, err
+		}
+		lookup = len(in.RepoIDs) != 0
+	}
 	// Inherit legacy RepoDir / BaseRef from the thread's most recent run when no explicit repo/workdir
 	// override is supplied, so follow-up turns and wakeup timers continue inside an isolated worktree
 	// instead of falling back to a bare host workdir rejected by the writable OS sandbox.
@@ -589,9 +601,27 @@ func (s *Service) dispatchThreadTurnNow(
 		if rErr != nil {
 			return domain.Turn{}, domain.Run{}, fmt.Errorf("读取原工作区失败: %w", rErr)
 		}
-		for _, prev := range slices.Backward(prevRuns) {
+		for index, prev := range slices.Backward(prevRuns) {
 			if prev.RepoDir == "" {
 				continue
+			}
+			// Lookup identities can be used for subsequent owner lookups, never
+			// for writes or other actors. Explicit bindings take priority above.
+			if key, ok := strings.CutPrefix(prev.SessionWorkspace, lookupWorkspacePrefix); ok {
+				if !canLookup {
+					continue
+				}
+				repoID, _, valid := strings.Cut(key, ":")
+				// An old or removed repository must not block future questions
+				// or silently redirect them into a different checkout.
+				if index != len(prevRuns)-1 || !valid || repoID == "" || !prev.ReadOnly {
+					break
+				}
+				if err := s.bindLookupRepository(ctx, scope, thread.SpaceID, "", repoID, &in); err != nil {
+					return domain.Turn{}, domain.Run{}, err
+				}
+				lookup = len(in.RepoIDs) != 0
+				break
 			}
 			if strings.HasPrefix(prev.RepoDir, "managed:") || strings.HasPrefix(prev.RepoDir, "worktree:") || in.ExplicitNodeID != "" && in.ExplicitNodeID != prev.NodeID {
 				return domain.Turn{}, domain.Run{}, fmt.Errorf("原工作区无法在当前绑定上恢复，请明确选择仓库: %w", domain.ErrConflict)
@@ -709,6 +739,15 @@ func (s *Service) dispatchThreadTurnNow(
 	}
 	runAttachments := buildRunAttachmentSpecs(ctx, s.store, scope, in.Attachments)
 	runMounts, runRemotes := topoPlan.resolveRunMounts(schedRes.Chosen.ID, in.BaseRef)
+	// Attached repositories can have uncommitted local edits. Read the
+	// configured branch in a detached workspace, not the owner's checkout.
+	if lookup {
+		for i, m := range runMounts {
+			if m.MountMode == domain.RepoMountAttached && m.VCSType == string(domain.RepoVCSGit) && m.BaseRef == "" {
+				runMounts[i].BaseRef = fallbackTitleStr(m.DefaultBranch, "HEAD")
+			}
+		}
+	}
 	effectiveRepoDir := in.RepoDir
 	effectiveBaseRef := in.BaseRef
 	if effectiveRepoDir == "" {
@@ -722,6 +761,9 @@ func (s *Service) dispatchThreadTurnNow(
 	workdirKey, err := nativeWorkspace(topoPlan, runMounts, in.Workdir, effectiveRepoDir, effectiveBaseRef)
 	if err != nil {
 		return domain.Turn{}, domain.Run{}, err
+	}
+	if lookup {
+		workdirKey = lookupWorkspacePrefix + in.RepoIDs[0] + ":" + workdirKey
 	}
 	workdirKey = domain.ActorWorkspaceKey(workdirKey, in.SourceChannel, in.SourceActor)
 	var nativeSessionID, usageBaseID string
@@ -869,6 +911,7 @@ func (s *Service) dispatchThreadTurnNow(
 		RepoDir:               run.RepoDir,
 		SpaceSlug:             topoPlan.spaceSlug,
 		ProjectSlug:           topoPlan.projectSlug,
+		FreshCheckout:         lookup,
 		RepoMounts:            runMounts,
 		RemoteRepos:           runRemotes,
 		RepoAccessMode:        topoPlan.repoAccessMode,

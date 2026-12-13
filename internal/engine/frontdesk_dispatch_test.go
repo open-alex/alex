@@ -325,3 +325,34 @@ func TestFrontDeskExplicitMatterSkipsInlineLookup(t *testing.T) {
 		})
 	}
 }
+
+func TestFrontDeskReadsNamedRepository(t *testing.T) {
+	t.Parallel()
+	ctx, scope := t.Context(), domain.DefaultAuthScope()
+	st, svc := openThreadTestEngine(t)
+	defer svc.Close()
+	space := svc.ResolveDefaultSpaceID(ctx, scope)
+	dir := t.TempDir()
+	repo, err := svc.CreateRepository(ctx, scope, engine.CreateRepositoryInput{
+		SpaceID: space, Name: "team/notes", Slug: "notes", VCSType: "git", RemoteURL: "https://example.org/team/notes.git", DefaultBranch: "main",
+		InitialBindings: []engine.RepoBindingSpec{{NodeID: "node-1", MountMode: domain.RepoMountAttached, LocalPath: dir, AllowPending: true}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	binding := repo.Repository.Bindings[0]
+	binding.VerifyStatus = domain.RepoVerifyOKRW
+	if err = st.Repositories().UpsertRepoNodeBinding(ctx, scope, binding); err != nil {
+		t.Fatal(err)
+	}
+	svc.SetTriageTestHooks(&stubClassifier{fn: func(string, []engine.TriageCandidate, int) engine.ClassifierOutput {
+		return engine.ClassifierOutput{NeedsHeavyTools: 1, IsOneShotLookup: 1}
+	}}, nil)
+	result, err := svc.SendFrontDeskMessage(ctx, scope, engine.SendFrontDeskInput{SpaceID: space, Origin: "web", SourceChannel: "web", Prompt: "只读看下 team/notes 的 README，新人怎么确认装好了？"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Run == nil || !result.Run.ReadOnly || result.Run.RepoDir != dir || result.Run.BaseRef != "main" || len(result.SpawnedStreams) > 0 {
+		t.Fatal("expected a read-only lookup on the named repository's main branch without creating a separate task")
+	}
+}

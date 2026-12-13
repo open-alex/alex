@@ -196,6 +196,7 @@ message StartRunCommand {
   repeated RemoteRepoHint remote_repos = 24;
   string repo_access_mode = 25; // read_only | read_write
   string thread_id = 26;        // conversational Thread ID for reusing isolated worktrees across topic turns
+  bool fresh_checkout = 28; // Standalone read-only repository lookup, independent of a persistent thread checkout.
   repeated RunAttachmentSpec input_attachments = 27; // Space-scoped artifact references staged read-only under RunDir/attachments/
 }
 

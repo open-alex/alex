@@ -1368,6 +1368,7 @@ func (s *Service) dispatchOneShotLookup(
 ) (FrontDeskResult, error) {
 	turnIn := s.toThreadTurnInput(in, prompt)
 	turnIn.ReadOnly = true
+	turnIn.RepoAccessMode = domain.RepoAccessReadOnly
 	sendRes, err := s.SendThreadTurn(ctx, scope, mainThread.ID, turnIn)
 	if err != nil {
 		return FrontDeskResult{}, err
@@ -1664,6 +1665,75 @@ func (s *Service) scheduleAsyncTitleSummary(scope domain.AuthScope, threadID, pr
 		}
 		s.notifyThreadUpdated(scope.TenantID, th)
 	})
+}
+
+const lookupWorkspacePrefix = "lookup:"
+
+// Only a complete repository name can select a checkout for a standalone
+// lookup. A project name, pasted fragment or ambiguous match is insufficient.
+var qualifiedRepository = regexp.MustCompile("[a-z0-9_.-]+(?:/[a-z0-9_.-]+)+")
+
+func (s *Service) bindLookupRepository(ctx context.Context, scope domain.AuthScope, space, prompt, priorRepoID string, in *SendThreadTurnInput) error {
+	names := qualifiedRepository.FindAllString(strings.ToLower(prompt), -1)
+	if len(names) == 0 && priorRepoID == "" {
+		return nil
+	}
+	repos, err := s.store.Repositories().ListRepositoriesBySpace(ctx, scope, space)
+	if err != nil {
+		return fmt.Errorf("读取空间仓库失败: %w", err)
+	}
+	var selected string
+	for _, r := range repos {
+		if r.VCSType != string(domain.RepoVCSGit) || r.OwnerUserID != scope.UserID {
+			continue
+		}
+		if priorRepoID != "" && r.ID == priorRepoID {
+			selected = r.ID
+			break
+		}
+		path := extractOwnerRepoSlug(strings.ToLower(r.NormalizedRemote))
+		if path == "" {
+			path = extractOwnerRepoSlug(strings.ToLower(r.RemoteURL))
+		}
+		if path == "" {
+			continue
+		}
+		for _, name := range names {
+			name = strings.TrimSuffix(strings.TrimSuffix(name, "."), ".git")
+			remote := strings.TrimSuffix(strings.ToLower(r.NormalizedRemote), ".git")
+			if name != path && !strings.HasPrefix(name, path+"/") &&
+				(remote == "" || name != remote && !strings.HasPrefix(name, remote+"/")) {
+				continue
+			}
+			if selected != "" && selected != r.ID {
+				return fmt.Errorf("匹配到多个仓库，请点「关联目录/仓库」选择本次要查看的仓库: %w", domain.ErrConflict)
+			}
+			selected = r.ID
+		}
+	}
+	if selected == "" {
+		return nil
+	}
+	links, err := s.store.Projects().ListSpaceProjectRepositories(ctx, scope, space)
+	if err != nil {
+		return fmt.Errorf("读取仓库所属项目失败: %w", err)
+	}
+	for project, items := range links {
+		if !slices.ContainsFunc(items, func(l domain.ProjectRepositoryLink) bool { return l.RepositoryID == selected }) {
+			continue
+		}
+		if in.ProjectID != "" {
+			if priorRepoID != "" {
+				in.ProjectID = ""
+				return nil
+			}
+			return fmt.Errorf("仓库关联多个项目，请点「关联目录/仓库」选择本次项目和仓库: %w", domain.ErrConflict)
+		}
+		in.ProjectID = project
+	}
+	in.RepoIDs = []string{selected}
+	in.RepoAccessMode = domain.RepoAccessReadOnly
+	return nil
 }
 
 // autoAnchorPromptTopology deterministically matches registered Projects and Repositories in spaceID

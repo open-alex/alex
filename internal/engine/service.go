@@ -26,6 +26,7 @@ const (
 
 // DispatchStartRunPayload is the JSON body stored in OutboxTopicNodeStartRun.
 type DispatchStartRunPayload struct {
+	FreshCheckout         bool                       `json:"fresh_checkout,omitempty"`
 	GoalGateID            string                     `json:"goal_gate_id,omitempty"`
 	TenantID              string                     `json:"tenant_id"`
 	UserID                string                     `json:"user_id"`

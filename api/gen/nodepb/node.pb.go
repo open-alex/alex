@@ -1589,6 +1589,7 @@ type StartRunCommand struct {
 	RemoteRepos           []*RemoteRepoHint    `protobuf:"bytes,24,rep,name=remote_repos,json=remoteRepos,proto3" json:"remote_repos,omitempty"`
 	RepoAccessMode        string               `protobuf:"bytes,25,opt,name=repo_access_mode,json=repoAccessMode,proto3" json:"repo_access_mode,omitempty"`     // read_only | read_write
 	ThreadId              string               `protobuf:"bytes,26,opt,name=thread_id,json=threadId,proto3" json:"thread_id,omitempty"`                         // conversational Thread ID for reusing isolated worktrees across topic turns
+	FreshCheckout         bool                 `protobuf:"varint,28,opt,name=fresh_checkout,json=freshCheckout,proto3" json:"fresh_checkout,omitempty"`         // Standalone read-only repository lookup, independent of a persistent thread checkout.
 	InputAttachments      []*RunAttachmentSpec `protobuf:"bytes,27,rep,name=input_attachments,json=inputAttachments,proto3" json:"input_attachments,omitempty"` // Space-scoped artifact references staged read-only under RunDir/attachments/
 	unknownFields         protoimpl.UnknownFields
 	sizeCache             protoimpl.SizeCache
@@ -1804,6 +1805,13 @@ func (x *StartRunCommand) GetThreadId() string {
 		return x.ThreadId
 	}
 	return ""
+}
+
+func (x *StartRunCommand) GetFreshCheckout() bool {
+	if x != nil {
+		return x.FreshCheckout
+	}
+	return false
 }
 
 func (x *StartRunCommand) GetInputAttachments() []*RunAttachmentSpec {
@@ -3631,7 +3639,7 @@ const file_node_proto_rawDesc = "" +
 	"\x18effective_capacity_slots\x18\x05 \x01(\x05R\x16effectiveCapacitySlots\x1aC\n" +
 	"\x15ReconcileCursorsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\x03R\x05value:\x028\x01\"\xd6\b\n" +
+	"\x05value\x18\x02 \x01(\x03R\x05value:\x028\x01\"\xfd\b\n" +
 	"\x0fStartRunCommand\x12\x1d\n" +
 	"\n" +
 	"command_id\x18\x01 \x01(\tR\tcommandId\x12\x15\n" +
@@ -3665,7 +3673,8 @@ const file_node_proto_rawDesc = "" +
 	"repoMounts\x12?\n" +
 	"\fremote_repos\x18\x18 \x03(\v2\x1c.alex.node.v1.RemoteRepoHintR\vremoteRepos\x12(\n" +
 	"\x10repo_access_mode\x18\x19 \x01(\tR\x0erepoAccessMode\x12\x1b\n" +
-	"\tthread_id\x18\x1a \x01(\tR\bthreadId\x12L\n" +
+	"\tthread_id\x18\x1a \x01(\tR\bthreadId\x12%\n" +
+	"\x0efresh_checkout\x18\x1c \x01(\bR\rfreshCheckout\x12L\n" +
 	"\x11input_attachments\x18\x1b \x03(\v2\x1f.alex.node.v1.RunAttachmentSpecR\x10inputAttachments\x1a<\n" +
 	"\x0eSecretEnvEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +

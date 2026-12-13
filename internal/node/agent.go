@@ -628,6 +628,11 @@ func (a *Agent) handleStartRun(ctx, nodeCtx context.Context, traceparent string,
 			})
 		}
 		readOnlyMount := cmd.Readonly || domain.RepoAccessMode(cmd.RepoAccessMode) == domain.RepoAccessReadOnly
+		// A detached lookup must not reuse a thread's writable mount. The
+		// transient checkout is removed after the driver exits.
+		if cmd.FreshCheckout && readOnlyMount && cmd.MatterId == "" {
+			worktreeScope = cmd.RunId
+		}
 		prep, prepErr := a.repoMgr.PrepareRunWorkspace(nodeCtx, PrepareWorkspaceRequest{
 			TenantID:    tenantID,
 			UserID:      userID,
