@@ -46,6 +46,7 @@ type UpdateThreadInput struct {
 
 // SendThreadTurnInput executes one user -> assistant dialogue turn inside a Thread.
 type SendThreadTurnInput struct {
+	wakeup            *wakeupDelivery // only the reactor may attach a scheduled delivery
 	Prompt            string
 	Attachments       []domain.InputAttachment
 	CapabilityID      string
@@ -458,6 +459,11 @@ func (s *Service) enqueueThreadInboxAndMaybeInterrupt(
 		linkedMatterID = linkedMatter.ID
 	}
 	err := s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
+		if in.wakeup != nil {
+			if err := in.wakeup.admit(ctx, tx, scope, thread, now); err != nil {
+				return err
+			}
+		}
 		var eErr error
 		item, eErr = tx.Threads().EnqueueThreadInbox(ctx, scope, domain.ThreadInboxItem{
 			ID:                domain.NewID(),
@@ -822,6 +828,11 @@ func (s *Service) dispatchThreadTurnNow(
 
 	var createdTurn domain.Turn
 	err = s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
+		if in.wakeup != nil {
+			if err := in.wakeup.admit(ctx, tx, scope, thread, now); err != nil {
+				return err
+			}
+		}
 		var tErr error
 		createdTurn, tErr = tx.Threads().CreateTurn(ctx, scope, domain.Turn{
 			ID:              turnID,
@@ -993,7 +1004,8 @@ func mergeInboxItems(items []domain.ThreadInboxItem) (SendThreadTurnInput, strin
 		if it.BaseRef != "" {
 			in.BaseRef = it.BaseRef
 		}
-		in.ReadOnly = it.ReadOnly
+		// A merged timer must never lose its read-only constraint to a later message.
+		in.ReadOnly = in.ReadOnly || it.ReadOnly
 		if it.PreferredNodeID != "" {
 			in.PreferredNodeID = it.PreferredNodeID
 		}

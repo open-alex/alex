@@ -47,8 +47,9 @@ import { AgentTurnCard } from "../components/ade/AgentTurnCard";
 import { Decisions, Acceptance } from "../components/ade/GateCard";
 import { DispatchControl } from "../components/workspace/DispatchControl";
 import { useMatterPresence } from "../lib/decisionNotices";
-import { Attention, Milestone } from "../components/workspace/Attention";
-import { matterStatus, streamStatus } from "../lib/decisions";
+import { Attention, historicalMilestones, Milestone } from "../components/workspace/Attention";
+import { formatClock } from "../lib/format";
+import { matterStatus, streamStatus, nextWakeupText } from "../lib/decisions";
 import { MarkdownText } from "../components/ade/MarkdownText";
 import { AttachmentTray } from "../components/ade/AttachmentTray";
 import { TurnAttachments } from "../components/ade/TurnAttachments";
@@ -366,13 +367,18 @@ export default function FrontDeskWorkspace({
   const hasTopologyAnchors = spaceProjects.length > 0 || spaceRepos.length > 0;
 
   const activeStreams = useMemo(
-    () => streams.filter((s) => s.group !== "archived"),
-    [streams],
+    () => streams.filter((s) => s.space_id === spaceId && s.group !== "archived"),
+    [streams, spaceId],
   );
 
   const currentStream = !isFrontDesk ? streamMap.get(targetId) ?? null : null;
   const draft = drafts[draftKey] ?? "";
   draftRef.current = draft;
+  const mention = mentionOpen ? draft.match(/(?:^|\s)@([^@\s]*)$/u) : null;
+  const mentionQuery = mention?.[1].toLowerCase() ?? "";
+  const mentionTargets = mention
+    ? activeStreams.filter((s) => s.title.toLowerCase().includes(mentionQuery)).slice(0, 8)
+    : [];
 
   const appendTranscriptToDraft = useCallback(
     (targetDraftKey: string, text: string) => {
@@ -584,6 +590,7 @@ export default function FrontDeskWorkspace({
   const followLatest = useRef(true);
   const [unseen, setUnseen] = useState(false);
   const [awayFromTop, setAwayFromTop] = useState(false);
+  const historical = useMemo(() => historicalMilestones(detail?.turns ?? []), [detail?.turns]);
   const lastTurnId = detail?.turns.at(-1)?.id;
   useEffect(() => {
     followLatest.current = true;
@@ -770,7 +777,7 @@ export default function FrontDeskWorkspace({
         });
         if (res.trace) setLastTrace(res.trace);
         if (res.queued) {
-          onNotify("info", `当前主线仍有未完成任务，消息已排队（共 ${res.queued_count ?? 1} 条）`);
+          onNotify("info", `目标会话仍有运行中的任务，消息已排队（共 ${res.queued_count ?? 1} 条）`);
         }
       } else if (effectiveThreadId) {
         const res = await api.sendThreadTurn(effectiveThreadId, {
@@ -1028,8 +1035,9 @@ export default function FrontDeskWorkspace({
     if (st.dispatch_missing) {
       return { label: "未启动", dotCls: "bg-orange", pillCls: "bg-orange-tint text-orange" };
     }
-    if (streamStatus(st) === "无新进展") {
-      return { label:"无新进展",dotCls:"bg-orange",pillCls:"bg-orange-tint text-orange" };
+    const status = streamStatus(st);
+    if (status === "无新进展" || status === "待核对" || status === "待决定" || status === "未派发") {
+      return { label: status, dotCls: "bg-orange", pillCls: "bg-orange-tint text-orange" };
     }
     if (st.group === "needs_you" || (st.open_gate_count ?? 0) > 0 || st.matter_state === "waiting_human") {
       return {
@@ -1045,34 +1053,17 @@ export default function FrontDeskWorkspace({
         pillCls: "bg-accent-tint text-accent",
       };
     }
-    if ((st.timer_count ?? 0) > 0 || st.matter_state === "waiting_external") {
-      return {
-        label: "定时唤醒中",
-        dotCls: "bg-orange",
-        pillCls: "bg-orange-tint text-orange",
-        hasClock: true,
-      };
+    if (status === "待验收") {
+      return { label: status, dotCls: "bg-accent", pillCls: "bg-accent-tint text-accent" };
     }
-    if (st.matter_state === "verifying") {
-      return {
-        label: "待验收",
-        dotCls: "bg-accent",
-        pillCls: "bg-accent-tint text-accent",
-      };
+    if (status === "已完成") {
+      return { label: status, dotCls: "bg-green", pillCls: "bg-green-tint text-green" };
     }
-    if (st.matter_state === "done" || st.group === "archived") {
-      return {
-        label: "已完成",
-        dotCls: "bg-green",
-        pillCls: "bg-green-tint text-green",
-      };
+    if (status === "已取消" || status === "已归档") {
+      return { label: status, dotCls: "bg-ink-3", pillCls: "bg-inset text-ink-3" };
     }
-    if (st.matter_state === "canceled") {
-      return {
-        label: "已取消",
-        dotCls: "bg-ink-3",
-        pillCls: "bg-inset text-ink-3",
-      };
+    if (status === "已定时" || status === "等待外部") {
+      return { label: status, dotCls: "bg-orange", pillCls: "bg-orange-tint text-orange", hasClock: true };
     }
     return {
       label: "已有进展",
@@ -1090,7 +1081,10 @@ export default function FrontDeskWorkspace({
       <div className="overflow-hidden rounded-[11px] border border-line bg-surface shadow-hairline">
         {items.map((st) => {
           const badge = resolveStreamBadge(st);
-          const summary = stripInlineMarkdown(st.status_line || "");
+          const summary = [
+            st.active_run_updated_at && `最近更新 ${formatClock(st.active_run_updated_at)}`,
+            nextWakeupText(st) || stripInlineMarkdown(st.status_line || ""),
+          ].filter(Boolean).join(" · ");
           return (
             <button
               key={st.id}
@@ -1161,6 +1155,7 @@ export default function FrontDeskWorkspace({
         <Milestone
           key={turn.id}
           turn={turn}
+          historical={historical.has(turn.id)}
           matters={detail?.spawned_matters ?? []}
           streams={streams}
           gates={gates}
@@ -2141,7 +2136,7 @@ export default function FrontDeskWorkspace({
                   <div className="flex items-center gap-2 pl-1 text-[12.5px] text-ink-3">
                     <span className="ade-live-dot size-1.5 rounded-full bg-accent text-accent" />
                     <span>
-                      {pendingSend.isFrontDesk ? "已收到，正在分析意图与关联项目…" : "已收到，正在派发执行…"}
+                      {pendingSend.isFrontDesk ? "正在发送到总台…" : "正在发送到会话…"}
                     </span>
                   </div>
                 </div>
@@ -2173,17 +2168,15 @@ export default function FrontDeskWorkspace({
           <div className="shrink-0 px-5 pt-2 pb-4">
             <div className="relative mx-auto w-full max-w-[810px]">
               {/* @ Topic Direct Route Popover (Layer 0, 0ms) */}
-              {isFrontDesk && mentionOpen && activeStreams.length > 0 && (
+              {isFrontDesk && mention && mentionTargets.length > 0 && (
                 <div className="absolute bottom-[calc(100%+8px)] left-0 z-30 flex w-full max-w-[340px] flex-col gap-0.5 rounded-[11px] border border-line-strong bg-surface p-1.5 shadow-overlay">
-                  <div className="px-2.5 py-1 text-[11px] text-ink-3">定向发给某个会话（0ms 绕过分类器）</div>
-                  {activeStreams.slice(0, 8).map((st) => (
+                  <div className="px-2.5 py-1 text-[11px] text-ink-3">选择会话继续讨论</div>
+                  {mentionTargets.map((st) => (
                     <button
                       key={st.id}
                       type="button"
                       onClick={() => {
-                        if (draft.endsWith("@")) {
-                          onDraftChange(draftKey, draft.slice(0, -1));
-                        }
+                        onDraftChange(draftKey, draft.slice(0, draft.lastIndexOf("@")));
                         setRouteTargetId(st.id);
                         setMentionOpen(false);
                         window.setTimeout(() => inputRef.current?.focus(), 10);
@@ -2192,7 +2185,7 @@ export default function FrontDeskWorkspace({
                     >
                       <span className="truncate">{st.title}</span>
                       <span className="shrink-0 text-[11px] text-ink-3">
-                        {st.group === "working" ? "进行中" : st.group === "needs_you" ? "待拍板" : "活跃"}
+                        {streamStatus(st)}
                       </span>
                     </button>
                   ))}
@@ -2471,6 +2464,9 @@ export default function FrontDeskWorkspace({
                     {orderedSpaceRepos.length > 0 && (
                       <div>
                         <div className="mb-1 text-[11px] text-ink-3">代码仓库</div>
+                        <p className="mb-2 text-[11px] text-ink-3">
+                          新建 Git 工作树时优先采用 origin 的默认分支。本地未推送的提交和未提交的改动可能不在其中。
+                        </p>
                         <div className="max-h-52 space-y-0.5 overflow-y-auto pr-0.5">
                           {orderedSpaceRepos.map((repo) => {
                             const checked = selectedRepoIds.includes(repo.id);
@@ -2684,7 +2680,7 @@ export default function FrontDeskWorkspace({
                           onDraftChange(draftKey, val);
                           if (richPasteUndo) setRichPasteUndo(null);
                           if (isFrontDesk) {
-                            setMentionOpen(val.endsWith("@"));
+                            setMentionOpen(/(?:^|\s)@[^@\s]*$/u.test(val));
                           }
                         }}
                         onKeyDown={(e) => {

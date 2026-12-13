@@ -486,6 +486,11 @@ func TestMatterMilestoneFeedbackToOriginThread(t *testing.T) {
 		t.Fatalf("HandleMatterMilestoneOutbox: %v", err)
 	}
 
+	// A worker may lose its lease after committing the receipt but before acking it.
+	if err := eng.HandleMatterMilestoneOutbox(ctx, *milestoneTask); err != nil {
+		t.Fatalf("replayed milestone: %v", err)
+	}
+
 	// Origin thread must contain a zero-token system receipt Turn and cold-start prompt includes it.
 	turns, err := st.Threads().ListTurnsByThread(ctx, scope, mainThread.ID, 10)
 	if err != nil || len(turns) != 1 {

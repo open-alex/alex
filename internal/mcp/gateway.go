@@ -151,6 +151,8 @@ type MatterOpener interface {
 
 // ScheduleWakeupInput describes a persistent cancelable wakeup timer (one-shot or recurring Cron) requested by an Agent.
 type ScheduleWakeupInput struct {
+	ReadOnly            bool
+	SourceSpaceID       string
 	ThreadID            string
 	Prompt              string
 	Reason              string
@@ -1753,6 +1755,8 @@ func (g *Gateway) toolScheduleWakeup(ctx context.Context, _ *sdkmcp.CallToolRequ
 		CancelOnKey:         in.CancelOnKey,
 		MarkWaitingExternal: in.MarkWaitingExternal,
 		CreatedByRunID:      rc.RunID,
+		ReadOnly:            rc.ReadOnly,
+		SourceSpaceID:       rc.SpaceID,
 	})
 	if err != nil {
 		g.recordToolMetric("alex_schedule_wakeup", auth.vis, "error", start)

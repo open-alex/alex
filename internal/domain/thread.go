@@ -214,6 +214,7 @@ type ThreadRepo interface {
 	UpdateThread(ctx context.Context, scope AuthScope, t Thread) error
 	CreateTurn(ctx context.Context, scope AuthScope, turn Turn) (Turn, error)
 	GetTurn(ctx context.Context, scope AuthScope, id string) (Turn, error)
+	// ListTurnsByThread returns the latest limit turns in chronological order.
 	ListTurnsByThread(ctx context.Context, scope AuthScope, threadID string, limit int) ([]Turn, error)
 	ListRecentCompletedTurns(ctx context.Context, scope AuthScope, threadID string, limit int) ([]Turn, error)
 	UpdateTurnRun(ctx context.Context, scope AuthScope, turnID, runID string, status TurnStatus, updatedAt time.Time) error

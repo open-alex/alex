@@ -15,32 +15,64 @@ import (
 )
 
 type frontDeskStreamItemDTO struct {
-	ID               string     `json:"id"`
-	SpaceID          string     `json:"space_id"`
-	Kind             string     `json:"kind"`
-	State            string     `json:"state"`
-	Title            string     `json:"title"`
-	StatusLine       string     `json:"status_line"`
-	Group            string     `json:"group"` // "needs_you" | "working" | "active" | "archived"
-	OriginMaskID     string     `json:"origin_mask_id,omitempty"`
-	MatterID         string     `json:"matter_id,omitempty"`
-	MatterState      string     `json:"matter_state,omitempty"`
-	OriginThreadID   string     `json:"origin_thread_id,omitempty"`
-	ProjectID        string     `json:"project_id,omitempty"`
-	ProjectTitle     string     `json:"project_title,omitempty"`
-	RepoIDs          []string   `json:"repo_ids,omitempty"`
-	RepoNames        []string   `json:"repo_names,omitempty"`
-	DispatchMissing  bool       `json:"dispatch_missing,omitempty"`
-	OpenGateCount    int        `json:"open_gate_count"`
-	ActiveRunStallAt *time.Time `json:"active_run_stall_at,omitempty"`
-	ActiveRunState   string     `json:"active_run_state,omitempty"`
-	ActiveNodeID     string     `json:"active_node_id,omitempty"`
-	ActiveHarness    string     `json:"active_harness,omitempty"`
-	WorktreePath     string     `json:"worktree_path,omitempty"`
-	QueuedCount      int        `json:"queued_count"`
-	TimerCount       int        `json:"timer_count"`
-	LastTurnAt       *time.Time `json:"last_turn_at,omitempty"`
-	UpdatedAt        time.Time  `json:"updated_at"`
+	ID                 string     `json:"id"`
+	SpaceID            string     `json:"space_id"`
+	Kind               string     `json:"kind"`
+	State              string     `json:"state"`
+	Title              string     `json:"title"`
+	StatusLine         string     `json:"status_line"`
+	Group              string     `json:"group"` // "needs_you" | "working" | "active" | "archived"
+	OriginMaskID       string     `json:"origin_mask_id,omitempty"`
+	MatterID           string     `json:"matter_id,omitempty"`
+	MatterState        string     `json:"matter_state,omitempty"`
+	OriginThreadID     string     `json:"origin_thread_id,omitempty"`
+	ProjectID          string     `json:"project_id,omitempty"`
+	ProjectTitle       string     `json:"project_title,omitempty"`
+	RepoIDs            []string   `json:"repo_ids,omitempty"`
+	RepoNames          []string   `json:"repo_names,omitempty"`
+	DispatchMissing    bool       `json:"dispatch_missing,omitempty"`
+	OpenGateCount      int        `json:"open_gate_count"`
+	ActiveRunUpdatedAt *time.Time `json:"active_run_updated_at,omitempty"`
+	ActiveRunStallAt   *time.Time `json:"active_run_stall_at,omitempty"`
+	ActiveRunState     string     `json:"active_run_state,omitempty"`
+	ActiveNodeID       string     `json:"active_node_id,omitempty"`
+	ActiveHarness      string     `json:"active_harness,omitempty"`
+	WorktreePath       string     `json:"worktree_path,omitempty"`
+	QueuedCount        int        `json:"queued_count"`
+	TimerCount         int        `json:"timer_count"`
+	NextWakeupAt       *time.Time `json:"next_wakeup_at,omitempty"`
+	NextWakeupReason   string     `json:"next_wakeup_reason,omitempty"`
+	LastTurnAt         *time.Time `json:"last_turn_at,omitempty"`
+	UpdatedAt          time.Time  `json:"updated_at"`
+}
+
+// The stored thread preview may describe a previous turn. Keep the status,
+// executor and worktree together even when a newer parallel step has finished.
+func (item *frontDeskStreamItemDTO) useActiveRun(run domain.Run) {
+	item.ActiveRunState = string(run.State)
+	item.ActiveRunStallAt = runStallAt(run)
+	if !run.UpdatedAt.IsZero() {
+		item.ActiveRunUpdatedAt = &run.UpdatedAt
+	}
+	item.ActiveNodeID, item.ActiveHarness = run.NodeID, run.HarnessInstanceID
+	item.WorktreePath = run.WorktreePath
+	item.StatusLine = ""
+	switch {
+	case item.OpenGateCount > 0 || item.MatterState == string(domain.MatterStateWaitingHuman):
+		// The gate title takes priority in the attention group below.
+	case run.State == domain.RunStateAwaitingApproval:
+		item.StatusLine = "等待你的确认"
+	case run.State == domain.RunStateOutcomeUnknown:
+		item.StatusLine = "执行结果待核对，等待节点回传记录"
+	case run.State == domain.RunStateQueued:
+		item.StatusLine = "已排队"
+	case run.State == domain.RunStateCancelling:
+		item.StatusLine = "正在停止"
+	case run.State == domain.RunStateDispatching:
+		item.StatusLine = "正在派发到 " + run.NodeID
+	default:
+		item.StatusLine = fmt.Sprintf("%s @%s 执行中…", run.HarnessInstanceID, run.NodeID)
+	}
 }
 
 type frontDeskStreamsResponseDTO struct {
@@ -154,9 +186,14 @@ func (s *Server) handleListFrontDeskStreams(w http.ResponseWriter, r *http.Reque
 		timers = nil
 	}
 	timersByThread := make(map[string]int, len(timers))
+	nextWakeup := make(map[string]engine.ThreadTimerView, len(timers))
 	for _, tm := range timers {
 		if tm.Payload.ThreadID != "" {
-			timersByThread[tm.Payload.ThreadID]++
+			id := tm.Payload.ThreadID
+			timersByThread[id]++
+			if prev, exists := nextWakeup[id]; !exists || tm.Timer.FireAt.Before(prev.Timer.FireAt) {
+				nextWakeup[id] = tm
+			}
 		}
 	}
 
@@ -200,6 +237,10 @@ func (s *Server) handleListFrontDeskStreams(w http.ResponseWriter, r *http.Reque
 			TimerCount:   timersByThread[th.ID],
 			LastTurnAt:   th.LastTurnAt,
 			UpdatedAt:    th.UpdatedAt,
+		}
+		if next, ok := nextWakeup[th.ID]; ok {
+			item.NextWakeupAt = &next.Timer.FireAt
+			item.NextWakeupReason = truncateText(strings.TrimSpace(next.Payload.Reason), 96)
 		}
 		if item.Title == "" {
 			item.Title = "未命名话题"
@@ -282,8 +323,7 @@ func (s *Server) handleListFrontDeskStreams(w http.ResponseWriter, r *http.Reque
 				item.WorktreePath = rObj.WorktreePath
 			}
 			if domain.IsActiveRunState(rObj.State) {
-				item.ActiveRunState = string(rObj.State)
-				item.ActiveRunStallAt = runStallAt(rObj)
+				item.useActiveRun(rObj)
 				break
 			}
 		}
@@ -339,14 +379,16 @@ func (s *Server) handleListFrontDeskStreams(w http.ResponseWriter, r *http.Reque
 					item.StatusLine = "等待你的确认"
 				}
 			}
+		case item.ActiveRunState == string(domain.RunStateAwaitingApproval) || item.ActiveRunState == string(domain.RunStateOutcomeUnknown):
+			item.Group = "needs_you"
 		case item.ActiveRunStallAt != nil && !now.Before(*item.ActiveRunStallAt):
 			item.Group = "needs_you"
 			item.StatusLine = "长时间没有收到执行进展，请核对运行记录"
 		case item.ActiveRunState != "":
 			item.Group = "working"
-			if item.StatusLine == "" {
-				item.StatusLine = fmt.Sprintf("%s @%s 执行中…", item.ActiveHarness, item.ActiveNodeID)
-			}
+		case rErr == nil && qErr == nil && item.QueuedCount > 0 && item.MatterState != string(domain.MatterStateWaitingExternal):
+			item.Group = "needs_you"
+			item.StatusLine = "补充消息仍在排队，尚未派发。请在会话中核对队列和执行条件。"
 		case rErr == nil && qErr == nil && latestRun == nil && item.QueuedCount == 0 && item.TimerCount == 0 && item.MatterID == "" && th.EmptyFrontDeskTarget():
 			item.Group = "active"
 			item.DispatchMissing = true

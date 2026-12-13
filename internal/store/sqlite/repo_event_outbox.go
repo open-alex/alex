@@ -404,6 +404,19 @@ func (b *repoBundle) ScheduleTimer(ctx context.Context, scope domain.AuthScope, 
 	}).Error)
 }
 
+// TimerPending rechecks cancellation inside the same transaction that consumes the trigger.
+func (b *repoBundle) TimerPending(ctx context.Context, scope domain.AuthScope, id string) (bool, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return false, err
+	}
+	var count int64
+	err = b.r.WithContext(ctx).Model(&timerRow{}).
+		Where("tenant_id = ? AND id = ? AND state IN ?", scope.TenantID, id, []string{string(domain.TimerStateScheduled), string(domain.TimerStateLeased)}).
+		Count(&count).Error
+	return count > 0, b.store.classifyErr(err)
+}
+
 func (b *repoBundle) ListScheduledTimers(ctx context.Context, scope domain.AuthScope, kind string, limit int) ([]domain.Timer, error) {
 	scope, err := requireScope(scope)
 	if err != nil {

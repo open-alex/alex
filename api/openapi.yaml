@@ -4261,11 +4261,14 @@ components:
         dispatch_missing: { type: boolean, description: "Front desk created this destination without a run or queued input." }
         active_run_state: { type: string }
         active_run_stall_at: { type: string, format: date-time }
+        active_run_updated_at: { type: string, format: date-time }
         active_node_id: { type: string }
         active_harness: { type: string }
         worktree_path: { type: string }
         queued_count: { type: integer }
         timer_count: { type: integer }
+        next_wakeup_at: { type: string, format: date-time }
+        next_wakeup_reason: { type: string }
         last_turn_at: { type: string, format: date-time, nullable: true }
         updated_at: { type: string, format: date-time }
     FrontDeskStreamsResponseDTO:

@@ -134,3 +134,112 @@ func TestFrontDeskSplitAcknowledgements(t *testing.T) {
 		})
 	}
 }
+
+func TestFrontDeskDirectFollowUpQueueAndSpace(t *testing.T) {
+	t.Parallel()
+	ctx, scope := t.Context(), domain.DefaultAuthScope()
+	st, eng := openThreadTestEngine(t)
+	defer eng.Close()
+	space := eng.ResolveDefaultSpaceID(ctx, scope)
+	if _, err := eng.CreateSpace(ctx, scope, engine.CreateSpaceInput{ID: "review", Name: "Review"}); err != nil {
+		t.Fatal(err)
+	}
+	thread, err := eng.CreateThread(ctx, scope, engine.CreateThreadInput{SpaceID: space, Title: "Package check"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := engine.SendFrontDeskInput{SpaceID: "review", TargetThreadID: thread.ID, Prompt: "verify", HarnessInstanceID: "codex"}
+	if _, err := eng.SendFrontDeskMessage(ctx, scope, in); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("unexpected cross-space route: %v", err)
+	}
+	in.SpaceID = space
+	first, err := eng.SendFrontDeskMessage(ctx, scope, in)
+	if err != nil || first.Run == nil || first.Run.ThreadID != thread.ID {
+		t.Fatalf("dispatch to selected conversation failed: %v", err)
+	}
+	in.Prompt = "also verify checksums"
+	second, err := eng.SendFrontDeskMessage(ctx, scope, in)
+	if err != nil || !second.Queued || second.QueuedCount != 1 || second.Run != nil {
+		t.Fatalf("expected exactly one queued follow-up, got %+v err=%v", second, err)
+	}
+	runs, err := st.Runs().ListRunsByThread(ctx, scope, thread.ID)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs=%d err=%v", len(runs), err)
+	}
+}
+
+func TestFrontDeskPendingFollowUpPreventsEarlyDelivery(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		blocked bool
+	}{
+		{"follow-up dispatched", false},
+		{"follow-up blocked", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx, scope := t.Context(), domain.DefaultAuthScope()
+			st, eng := openThreadTestEngine(t)
+			defer eng.Close()
+			main, err := eng.EnsureMainThread(ctx, scope, eng.ResolveDefaultSpaceID(ctx, scope))
+			if err != nil {
+				t.Fatal(err)
+			}
+			m, thread, err := eng.PromoteThreadToMatter(ctx, scope, main.ID, engine.PromoteThreadInput{Title: "Package preview", Fork: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			in := engine.SendFrontDeskInput{SpaceID: main.SpaceID, TargetThreadID: thread.ID, Prompt: "Package", HarnessInstanceID: "codex"}
+			first, err := eng.SendFrontDeskMessage(ctx, scope, in)
+			if err != nil || first.Run == nil {
+				t.Fatalf("initial dispatch: %v", err)
+			}
+			in.Prompt = "Verify the archive too"
+			queued, err := eng.SendFrontDeskMessage(ctx, scope, in)
+			if err != nil || !queued.Queued {
+				t.Fatalf("queue: %v", err)
+			}
+			if tc.blocked {
+				eng.SetBudgetLimits(engine.BudgetLimits{MaxMatterCostUSD: 1})
+				if err := st.Matters().AddMatterSpent(ctx, scope, m.ID, 2, time.Now()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			finish := func(run domain.Run) {
+				t.Helper()
+				for _, state := range []domain.RunState{domain.RunStateDispatching, domain.RunStateRunning, domain.RunStateSucceeded} {
+					if err := st.Runs().TransitionRunState(ctx, scope, run.ID, run.State, state, domain.RunPatch{UpdatedAt: time.Now()}); err != nil {
+						t.Fatal(err)
+					}
+					run.State = state
+				}
+				if err := st.Threads().CompleteTurn(ctx, scope, run.TurnID, domain.TurnStatusSucceeded, "Ready", time.Now()); err != nil {
+					t.Fatal(err)
+				}
+				eng.OnRunTerminal(ctx, scope, run, nil)
+			}
+			finish(*first.Run)
+			cur, err := st.Matters().GetMatter(ctx, scope, m.ID)
+			if err != nil || cur.State != domain.MatterStateActive {
+				t.Fatalf("early delivery with outstanding work: %s %v", cur.State, err)
+			}
+			if tc.blocked {
+				items, err := st.Threads().ListQueuedThreadInbox(ctx, scope, thread.ID, 2)
+				if err != nil || len(items) != 1 {
+					t.Fatalf("pending work lost: %d %v", len(items), err)
+				}
+				return
+			}
+			runs, err := st.Runs().ListRunsByThread(ctx, scope, thread.ID)
+			if err != nil || len(runs) != 2 {
+				t.Fatalf("expected autonomous follow-up: %d %v", len(runs), err)
+			}
+			finish(runs[1])
+			cur, err = st.Matters().GetMatter(ctx, scope, m.ID)
+			if err != nil || cur.State != domain.MatterStateVerifying {
+				t.Fatalf("missing final delivery: %s %v", cur.State, err)
+			}
+		})
+	}
+}

@@ -1,9 +1,9 @@
 import landscape from "../../assets/workspace-landscape.svg";
 import { useState } from "react";
 import { Activity, ArrowUpRight, Bell, ChevronDown, Clock3, FileCheck2, ShieldQuestion } from "lucide-react";
-import { gateDestination, type Destination } from "../../lib/decisionNotices";
+import { decisionGroups, type Destination } from "../../lib/decisionNotices";
 import type { GateDTO, MatterDTO, FrontDeskStreamItemDTO as Stream, TurnDTO } from "../../api/client";
-import { choiceLabel, decisionSummary, streamStatus, matterStatus, outcomeText } from "../../lib/decisions";
+import { choiceLabel, decisionSummary, streamStatus, matterStatus, outcomeText, nextWakeupText } from "../../lib/decisions";
 import { formatClock } from "../../lib/format";
 import { Disclosure } from "../ade/GateCard";
 import { MarkdownText } from "../ade/MarkdownText";
@@ -28,17 +28,16 @@ export function Attention({
   const [more, show] = useState(false);
   const buckets: Record<Group, Destination[]> = { 等我处理: [], 进行中: [], 等待外部: [] };
   const archived: Destination[] = [];
-  const seen = new Set<string>();
-  for (const gate of gates) {
-    const dest = gateDestination(gate, main, streams, matters);
-    if (!dest) continue;
-    if (seen.has(dest.thread)) continue;
-    seen.add(dest.thread);
-    if (dest.archived) archived.push(dest);
-    else if (dest.thread !== main) buckets["等我处理"].push(dest);
+  const groups = decisionGroups(gates, main, streams, matters);
+  let archivedDecisions = 0;
+  for (const { dest, count } of groups.values()) {
+    if (dest.archived) {
+      archived.push(dest);
+      archivedDecisions += count;
+    } else if (dest.thread !== main) buckets["等我处理"].push(dest);
   }
   for (const s of streams) {
-    if (seen.has(s.id) || s.group === "archived" || s.state === "archived") continue;
+    if (groups.has(s.id) || s.group === "archived" || s.state === "archived") continue;
     const label = streamStatus(s);
     const group =
       s.group === "needs_you" || s.open_gate_count || ["待验收", "待决定", "待核对", "无新进展"].includes(label)
@@ -54,12 +53,13 @@ export function Attention({
       thread: s.id,
       heading: s.title,
       description:
-        label === "待验收" ? outcomeText(m) || "查看最新结果后决定是否验收" : s.status_line || label,
+        label === "待验收" ? outcomeText(m) || "查看最新结果后决定是否验收" : nextWakeupText(s) || s.status_line || label,
       label,
       archived: false,
     });
   }
   const items = tab ? buckets[tab] : [];
+  const inboxEmpty = archived.length ? "当前活跃会话没有待处理项。" : "当前没有需要你处理的会话。";
   const row = (d: Destination) => (
     <button key={d.thread} className="attention-row" onClick={() => open(d.thread)}>
       <span className="attention-symbol">
@@ -113,7 +113,7 @@ export function Attention({
           {items.length ? (
             items.slice(0, more ? undefined : 4).map(row)
           ) : (
-            <p>{tab === "等我处理" ? "当前没有需要你处理的会话。" : "当前没有" + tab + "的会话。"}</p>
+            <p>{tab === "等我处理" ? inboxEmpty : "当前没有" + tab + "的会话。"}</p>
           )}
           {items.length > 4 && (
             <button className="ws-link" onClick={() => show(!more)}>
@@ -123,7 +123,7 @@ export function Attention({
         </div>
       )}
       {tab === "等我处理" && archived.length > 0 && (
-        <Disclosure label={"已归档会话中仍有待决定项 · " + archived.length + " 段会话"}>
+        <Disclosure label={`已归档的 ${archived.length} 段会话 · ${archivedDecisions} 项待决定`}>
           {archived.map(row)}
         </Disclosure>
       )}
@@ -131,14 +131,38 @@ export function Attention({
   );
 }
 
+// Retries can deliver an older milestone after a newer one. Compare the
+// original event timestamp as a string to keep nanosecond precision.
+export function historicalMilestones(turns: TurnDTO[]): Set<string> {
+  const latest = new Map<string, { id: string; stamp: string }>();
+  const historical = new Set<string>();
+  for (const turn of turns) {
+    if (turn.origin !== "system") continue;
+    const [type, matter, thread, , stamp] = turn.source_message_id?.split(":") ?? [];
+    if (type !== "milestone" || !matter || !thread || !stamp || !/^\d+$/.test(stamp)) continue;
+    const key = matter + ":" + thread;
+    const previous = latest.get(key);
+    const time = stamp.padStart(20, "0");
+    if (previous && time < previous.stamp) {
+      historical.add(turn.id);
+      continue;
+    }
+    if (previous) historical.add(previous.id);
+    latest.set(key, { id: turn.id, stamp: time });
+  }
+  return historical;
+}
+
 export function Milestone({
   turn,
+  historical,
   matters,
   streams = [],
   gates = [],
   open,
 }: {
   turn: TurnDTO;
+  historical: boolean;
   matters: MatterDTO[];
   streams?: Stream[];
   gates?: GateDTO[];
@@ -176,6 +200,14 @@ export function Milestone({
       ? outcomeText(matter)
       : recent || (changed && then === "waiting_human" ? "此前的等待提醒已结束。" : undefined);
   const title = matter?.title || stream?.title;
+  if (historical)
+    return (
+      <article className="decision-record">
+        <div><Bell />历史通知<time>{formatClock(turn.created_at)}</time></div>
+        <MarkdownText text={turn.assistant_text.split("\n", 1)[0]} />
+        <Disclosure label="当时的通知"><MarkdownText text={turn.assistant_text} /></Disclosure>
+      </article>
+    );
   if (!title)
     return (
       <div className="decision-record">

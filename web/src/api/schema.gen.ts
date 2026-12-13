@@ -3284,11 +3284,16 @@ export interface components {
             active_run_state?: string;
             /** Format: date-time */
             active_run_stall_at?: string;
+            /** Format: date-time */
+            active_run_updated_at?: string;
             active_node_id?: string;
             active_harness?: string;
             worktree_path?: string;
             queued_count: number;
             timer_count: number;
+            /** Format: date-time */
+            next_wakeup_at?: string;
+            next_wakeup_reason?: string;
             /** Format: date-time */
             last_turn_at?: string | null;
             /** Format: date-time */

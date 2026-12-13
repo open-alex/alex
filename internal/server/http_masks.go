@@ -28,6 +28,8 @@ func (a mcpTimerSchedulerAdapter) ScheduleWakeup(ctx context.Context, scope doma
 		CancelOnKey:         in.CancelOnKey,
 		MarkWaitingExternal: in.MarkWaitingExternal,
 		CreatedByRunID:      in.CreatedByRunID,
+		ReadOnly:            in.ReadOnly,
+		SourceSpaceID:       in.SourceSpaceID,
 	})
 }
 

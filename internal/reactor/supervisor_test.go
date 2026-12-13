@@ -193,6 +193,10 @@ func (f *fakeSupervisorStore) CountDeadLetters(_ context.Context, _ domain.AuthS
 func (f *fakeSupervisorStore) ScheduleTimer(context.Context, domain.AuthScope, domain.Timer) error {
 	return nil
 }
+func (f *fakeSupervisorStore) TimerPending(context.Context, domain.AuthScope, string) (bool, error) {
+	return false, nil
+}
+
 func (f *fakeSupervisorStore) ListScheduledTimers(context.Context, domain.AuthScope, string, int) ([]domain.Timer, error) {
 	return nil, nil
 }

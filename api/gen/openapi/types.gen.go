@@ -2107,34 +2107,37 @@ type FrontDeskSendRequest struct {
 
 // FrontDeskStreamItemDTO defines model for FrontDeskStreamItemDTO.
 type FrontDeskStreamItemDTO struct {
-	ActiveHarness    *string    `json:"active_harness,omitempty"`
-	ActiveNodeId     *string    `json:"active_node_id,omitempty"`
-	ActiveRunStallAt *time.Time `json:"active_run_stall_at,omitempty"`
-	ActiveRunState   *string    `json:"active_run_state,omitempty"`
-	AgentId          *string    `json:"agent_id,omitempty"`
+	ActiveHarness      *string    `json:"active_harness,omitempty"`
+	ActiveNodeId       *string    `json:"active_node_id,omitempty"`
+	ActiveRunStallAt   *time.Time `json:"active_run_stall_at,omitempty"`
+	ActiveRunState     *string    `json:"active_run_state,omitempty"`
+	ActiveRunUpdatedAt *time.Time `json:"active_run_updated_at,omitempty"`
+	AgentId            *string    `json:"agent_id,omitempty"`
 
 	// DispatchMissing Front desk created this destination without a run or queued input.
-	DispatchMissing *bool                       `json:"dispatch_missing,omitempty"`
-	Group           FrontDeskStreamItemDTOGroup `json:"group"`
-	Id              string                      `json:"id"`
-	Kind            string                      `json:"kind"`
-	LastTurnAt      *time.Time                  `json:"last_turn_at"`
-	MatterId        *string                     `json:"matter_id,omitempty"`
-	MatterState     *string                     `json:"matter_state,omitempty"`
-	OpenGateCount   int                         `json:"open_gate_count"`
-	OriginThreadId  *string                     `json:"origin_thread_id,omitempty"`
-	ProjectId       *string                     `json:"project_id,omitempty"`
-	ProjectTitle    *string                     `json:"project_title,omitempty"`
-	QueuedCount     int                         `json:"queued_count"`
-	RepoIds         *[]string                   `json:"repo_ids,omitempty"`
-	RepoNames       *[]string                   `json:"repo_names,omitempty"`
-	SpaceId         string                      `json:"space_id"`
-	State           string                      `json:"state"`
-	StatusLine      string                      `json:"status_line"`
-	TimerCount      int                         `json:"timer_count"`
-	Title           string                      `json:"title"`
-	UpdatedAt       time.Time                   `json:"updated_at"`
-	WorktreePath    *string                     `json:"worktree_path,omitempty"`
+	DispatchMissing  *bool                       `json:"dispatch_missing,omitempty"`
+	Group            FrontDeskStreamItemDTOGroup `json:"group"`
+	Id               string                      `json:"id"`
+	Kind             string                      `json:"kind"`
+	LastTurnAt       *time.Time                  `json:"last_turn_at"`
+	MatterId         *string                     `json:"matter_id,omitempty"`
+	MatterState      *string                     `json:"matter_state,omitempty"`
+	NextWakeupAt     *time.Time                  `json:"next_wakeup_at,omitempty"`
+	NextWakeupReason *string                     `json:"next_wakeup_reason,omitempty"`
+	OpenGateCount    int                         `json:"open_gate_count"`
+	OriginThreadId   *string                     `json:"origin_thread_id,omitempty"`
+	ProjectId        *string                     `json:"project_id,omitempty"`
+	ProjectTitle     *string                     `json:"project_title,omitempty"`
+	QueuedCount      int                         `json:"queued_count"`
+	RepoIds          *[]string                   `json:"repo_ids,omitempty"`
+	RepoNames        *[]string                   `json:"repo_names,omitempty"`
+	SpaceId          string                      `json:"space_id"`
+	State            string                      `json:"state"`
+	StatusLine       string                      `json:"status_line"`
+	TimerCount       int                         `json:"timer_count"`
+	Title            string                      `json:"title"`
+	UpdatedAt        time.Time                   `json:"updated_at"`
+	WorktreePath     *string                     `json:"worktree_path,omitempty"`
 }
 
 // FrontDeskStreamItemDTOGroup defines model for FrontDeskStreamItemDTO.Group.

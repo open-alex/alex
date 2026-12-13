@@ -396,7 +396,7 @@ func (s *Service) ResolveFrontDeskDisambiguation(ctx context.Context, scope doma
 		targetThread = created
 		lane = domain.TriageLaneSpawnStreams
 	} else {
-		t, gErr := s.store.Threads().GetThread(ctx, scope, chosenThreadID)
+		t, gErr := s.frontDeskTarget(ctx, scope, mainThread, chosenThreadID)
 		if gErr != nil {
 			return FrontDeskResult{}, gErr
 		}
@@ -450,6 +450,7 @@ func (s *Service) ResolveFrontDeskDisambiguation(ctx context.Context, scope doma
 		Turn:         sendRes.Turn,
 		Run:          sendRes.Run,
 		Queued:       sendRes.Queued,
+		QueuedCount:  sendRes.QueuedCount,
 		RoutedStream: &ref,
 		Trace:        disambig.Trace,
 	}, nil
@@ -486,7 +487,7 @@ func (s *Service) ReassignFrontDeskTurn(ctx context.Context, scope domain.AuthSc
 		s.scheduleAsyncTitleSummary(scope, created.ID, turn.UserText)
 		target = created
 	} else {
-		got, gErr := s.store.Threads().GetThread(ctx, scope, targetThreadID)
+		got, gErr := s.frontDeskTarget(ctx, scope, mainThread, targetThreadID)
 		if gErr != nil {
 			return FrontDeskResult{}, gErr
 		}
@@ -525,6 +526,7 @@ func (s *Service) ReassignFrontDeskTurn(ctx context.Context, scope domain.AuthSc
 		Turn:         sendRes.Turn,
 		Run:          sendRes.Run,
 		Queued:       sendRes.Queued,
+		QueuedCount:  sendRes.QueuedCount,
 		RoutedStream: &ref,
 	}, nil
 }
@@ -630,6 +632,18 @@ func (s *Service) TestTriageBackends(ctx context.Context, scope domain.AuthScope
 	return res
 }
 
+// Resolve all direct, suggested and reassigned destinations in the source space.
+func (s *Service) frontDeskTarget(ctx context.Context, scope domain.AuthScope, main domain.Thread, id string) (domain.Thread, error) {
+	target, err := s.store.Threads().GetThread(ctx, scope, id)
+	if err != nil {
+		return domain.Thread{}, err
+	}
+	if main.OwnerUserID != scope.UserID || target.OwnerUserID != scope.UserID || target.SpaceID != main.SpaceID {
+		return domain.Thread{}, domain.ErrNotFound
+	}
+	return target, nil
+}
+
 func (s *Service) routeExplicitTarget(
 	ctx context.Context,
 	scope domain.AuthScope,
@@ -638,7 +652,7 @@ func (s *Service) routeExplicitTarget(
 	in SendFrontDeskInput,
 	prompt string,
 ) (FrontDeskResult, error) {
-	target, err := s.store.Threads().GetThread(ctx, scope, targetID)
+	target, err := s.frontDeskTarget(ctx, scope, mainThread, targetID)
 	if err != nil {
 		return FrontDeskResult{}, fmt.Errorf("frontdesk.direct_route: %w", err)
 	}
@@ -667,7 +681,7 @@ func (s *Service) routeExplicitTarget(
 	ref := FrontDeskStreamRef{
 		ThreadID:   target.ID,
 		Title:      fallbackTitleStr(target.Title, target.ID),
-		StatusLine: fallbackTitleStr(target.StatusLine, "已收到新指令"),
+		StatusLine: "已收到新指令",
 		Group:      "working",
 	}
 	return FrontDeskResult{
@@ -676,6 +690,7 @@ func (s *Service) routeExplicitTarget(
 		Turn:         &receiptTurn,
 		Run:          sendRes.Run,
 		Queued:       sendRes.Queued,
+		QueuedCount:  sendRes.QueuedCount,
 		RoutedStream: &ref,
 		Trace:        trace,
 	}, nil
@@ -690,7 +705,7 @@ func (s *Service) answerStreamStatusReadOnly(
 	gen TriageTextGenerator,
 	trace *domain.TriageTrace,
 ) (FrontDeskResult, error) {
-	target, err := s.store.Threads().GetThread(ctx, scope, targetID)
+	target, err := s.frontDeskTarget(ctx, scope, mainThread, targetID)
 	if err != nil {
 		return FrontDeskResult{}, err
 	}
@@ -758,7 +773,7 @@ func (s *Service) routeMatchedStream(
 	prompt string,
 	trace *domain.TriageTrace,
 ) (FrontDeskResult, error) {
-	target, err := s.store.Threads().GetThread(ctx, scope, targetID)
+	target, err := s.frontDeskTarget(ctx, scope, mainThread, targetID)
 	if err != nil {
 		return FrontDeskResult{}, err
 	}
@@ -789,6 +804,7 @@ func (s *Service) routeMatchedStream(
 		Turn:         &turn,
 		Run:          sendRes.Run,
 		Queued:       sendRes.Queued,
+		QueuedCount:  sendRes.QueuedCount,
 		RoutedStream: &ref,
 		Trace:        trace,
 	}, nil

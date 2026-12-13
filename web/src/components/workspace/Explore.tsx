@@ -1,3 +1,4 @@
+import { streamStatus } from "../../lib/decisions";
 import { TopicNotes } from "./TopicNotes";
 import { useEffect, useState, type ReactNode } from "react";
 import {
@@ -43,7 +44,9 @@ function name(t: ThreadDTO) {
   return t.kind === "main" ? "总台" : t.title || t.status_line || "未命名会话";
 }
 
-function Catalog({ space, select, refresh, pins, togglePin, focus, matters }: Props) {
+function Catalog({ space, select, refresh, pins, togglePin, focus, matters, streams }: Props) {
+  // Search results are paged independently from the live stream feed.
+  const live = new Map(streams.filter((s) => s.space_id === space).map((s) => [s.id, s]));
   const [query, search] = useState("");
   const [topic, filter] = useState(focus);
   const [rows, setRows] = useState<ThreadDTO[]>([]);
@@ -188,20 +191,24 @@ function Catalog({ space, select, refresh, pins, togglePin, focus, matters }: Pr
           {topic && items[0]?.topic && (
             <TopicNotes key={topic} thread={items[0]} matters={matters} select={select} />
           )}
-          {items.map((t) => (
-            <button className="ws-item" key={t.id} onClick={() => select(t.id)}>
-              <MessagesSquare />
-              <span>
-                <b>{name(t)}</b>
-                <small>
-                  {t.status_line || t.source_channel} ·{" "}
-                  {t.state === "archived" ? "已归档" : t.kind === "matter" ? "事项会话" : "会话"}
-                </small>
-              </span>
-              <small>{new Date(t.last_turn_at || t.updated_at).toLocaleDateString()}</small>
-              <ChevronRight />
-            </button>
-          ))}
+          {items.map((t) => {
+            const stream = live.get(t.id);
+            const status = stream && streamStatus(stream);
+            const preview = status && status !== "空闲" ? status : stream?.status_line || t.status_line || t.source_channel;
+            return (
+              <button className="ws-item" key={t.id} onClick={() => select(t.id)}>
+                <MessagesSquare />
+                <span>
+                  <b>{name(t)}</b>
+                  <small>
+                    {!stream && t.state === "archived" ? "已归档" : preview} · {t.kind === "matter" ? "事项会话" : "会话"}
+                  </small>
+                </span>
+                <small>{new Date(stream?.last_turn_at || t.last_turn_at || t.updated_at).toLocaleDateString()}</small>
+                <ChevronRight />
+              </button>
+            );
+          })}
         </section>
       ))}
       {busy ? (

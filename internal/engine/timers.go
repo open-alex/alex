@@ -43,6 +43,7 @@ type ThreadWakeupPayload struct {
 	Model             string `json:"model,omitempty"`
 	Workdir           string `json:"workdir,omitempty"`
 	CreatedByRunID    string `json:"created_by_run_id,omitempty"`
+	ReadOnly          bool   `json:"readonly,omitempty"`
 }
 
 // ScheduleWakeupInput configures a persistent cancelable wakeup timer (one-shot or recurring Cron) for a Thread.
@@ -61,6 +62,8 @@ type ScheduleWakeupInput struct {
 	Model               string
 	Workdir             string
 	CreatedByRunID      string
+	ReadOnly            bool
+	SourceSpaceID       string
 }
 
 // ThreadTimerView pairs a scheduled domain.Timer with its decoded ThreadWakeupPayload.
@@ -80,6 +83,9 @@ func (s *Service) ScheduleThreadWakeup(ctx context.Context, scope domain.AuthSco
 	thread, err := s.store.Threads().GetThread(ctx, scope, threadID)
 	if err != nil {
 		return domain.Timer{}, fmt.Errorf("engine.schedule_wakeup.get_thread(%s): %w", threadID, err)
+	}
+	if thread.OwnerUserID != scope.UserID || (in.SourceSpaceID != "" && in.SourceSpaceID != thread.SpaceID) {
+		return domain.Timer{}, domain.ErrNotFound
 	}
 	if thread.State != domain.ThreadStateOpen {
 		return domain.Timer{}, fmt.Errorf("thread %s is %s: %w", thread.ID, thread.State, domain.ErrConflict)
@@ -176,6 +182,7 @@ func (s *Service) ScheduleThreadWakeup(ctx context.Context, scope domain.AuthSco
 		Model:             strings.TrimSpace(in.Model),
 		Workdir:           strings.TrimSpace(in.Workdir),
 		CreatedByRunID:    strings.TrimSpace(in.CreatedByRunID),
+		ReadOnly:          in.ReadOnly,
 	}
 	payloadJSON, err := json.Marshal(payload)
 	if err != nil {
@@ -222,6 +229,7 @@ func (s *Service) ScheduleThreadWakeup(ctx context.Context, scope domain.AuthSco
 	if err != nil {
 		return domain.Timer{}, fmt.Errorf("engine.schedule_wakeup.tx: %w", err)
 	}
+	s.notifyThreadUpdated(scope.TenantID, thread)
 	return tm, nil
 }
 
@@ -295,24 +303,25 @@ func (s *Service) HandleThreadWakeupTimer(ctx context.Context, tm domain.Timer) 
 		return nil
 	}
 
-	now := s.now()
-	if m, found, mErr := s.store.Matters().GetMatterByThread(ctx, scope, thread.ID); mErr == nil && found {
-		if m.State == domain.MatterStateDone || m.State == domain.MatterStateCanceled {
-			return nil
-		}
-		if m.State == domain.MatterStateWaitingExternal {
-			if tErr := s.store.Matters().TransitionMatterState(ctx, scope, m.ID, domain.MatterStateWaitingExternal, domain.MatterStateActive, now); tErr != nil && !errors.Is(tErr, domain.ErrConflict) {
-				obs.Logger(ctx).Warn("wakeup timer transition waiting_external -> active failed", "matter_id", m.ID, "err", tErr)
-			}
-		}
+	if thread.OwnerUserID != scope.UserID {
+		return domain.ErrForbidden
 	}
-
+	matter, found, err := s.store.Matters().GetMatterByThread(ctx, scope, thread.ID)
+	if err != nil {
+		return fmt.Errorf("engine.wakeup_timer.get_matter: %w", err)
+	}
+	if found && (matter.State == domain.MatterStateDone || matter.State == domain.MatterStateCanceled) {
+		return nil
+	}
+	delivery := wakeupDelivery{timer: tm, payload: payload}
 	wakeupPrompt := "[Scheduled Wakeup]\n" + payload.Prompt
 	if reason := strings.TrimSpace(payload.Reason); reason != "" {
 		wakeupPrompt = fmt.Sprintf("[Scheduled Wakeup · %s]\n%s", reason, payload.Prompt)
 	}
 
 	_, err = s.SendThreadTurn(ctx, scope, thread.ID, SendThreadTurnInput{
+		wakeup:            &delivery,
+		ReadOnly:          payload.ReadOnly,
 		Prompt:            wakeupPrompt,
 		HarnessInstanceID: payload.HarnessInstanceID,
 		Model:             payload.Model,
@@ -322,44 +331,143 @@ func (s *Service) HandleThreadWakeupTimer(ctx context.Context, tm domain.Timer) 
 		SourceMessageID:   "timer:" + tm.ID,
 		Origin:            "timer",
 	})
-	if err != nil {
-		// If thread is awaiting human approval or budget-capped, log and let timer finish rather than spinning infinitely.
-		if errors.Is(err, domain.ErrAwaitingApproval) || errors.Is(err, domain.ErrBudgetExceeded) || errors.Is(err, domain.ErrConflict) {
-			obs.Logger(ctx).Warn("wakeup timer skipped due to thread guardrail", "timer_id", tm.ID, "thread_id", thread.ID, "err", err)
-			return nil
-		}
+	switch {
+	case err == nil, errors.Is(err, errWakeupInactive):
+		return nil
+	case errors.Is(err, domain.ErrAwaitingApproval), errors.Is(err, domain.ErrBudgetExceeded), errors.Is(err, domain.ErrConflict):
+		return s.reportBlockedWakeup(ctx, scope, thread, matter, delivery, err)
+	default:
 		return fmt.Errorf("engine.wakeup_timer.send_turn(%s): %w", thread.ID, err)
 	}
-	if aErr := s.store.Events().AppendEvent(ctx, scope, domain.Event{
-		SpaceID:     thread.SpaceID,
-		Visibility:  domain.VisibilityPrivate,
-		Source:      "timer",
-		Identity:    domain.IdentitySystem,
-		Kind:        "timer.wakeup.fired",
-		ThreadID:    thread.ID,
-		MatterID:    payload.MatterID,
-		TraceID:     tm.TraceID,
-		Summary:     fmt.Sprintf("Fired scheduled wakeup: %s", fallbackTitleStr(payload.Reason, payload.Prompt)),
-		PayloadJSON: tm.PayloadJSON,
-		OccurredAt:  now,
-	}); aErr != nil {
-		obs.Logger(ctx).Warn("append timer.wakeup.fired event failed", "timer_id", tm.ID, "err", aErr)
+}
+
+var errWakeupInactive = errors.New("wakeup canceled or already delivered")
+
+type wakeupDelivery struct {
+	timer   domain.Timer
+	payload ThreadWakeupPayload
+}
+
+// Both inbox and immediate delivery record this source reference in their write
+// transaction. A lease replay must not turn an already-dispatched run into a queued follow-up.
+func (d wakeupDelivery) check(ctx context.Context, tx domain.Repos, scope domain.AuthScope) error {
+	pending, err := tx.Outbox().TimerPending(ctx, scope, d.timer.ID)
+	if err != nil {
+		return err
 	}
-	if strings.TrimSpace(payload.CronExpr) != "" {
-		s.rescheduleNextCronWakeup(ctx, scope, tm, payload, now)
+	if !pending {
+		return errWakeupInactive
+	}
+	_, delivered, err := tx.Routing().LookupChannelMessageRef(ctx, scope, "timer", "timer:"+d.timer.ID)
+	if err != nil {
+		return err
+	}
+	if delivered {
+		return errWakeupInactive
 	}
 	return nil
 }
 
-func (s *Service) rescheduleNextCronWakeup(ctx context.Context, scope domain.AuthScope, fired domain.Timer, payload ThreadWakeupPayload, now time.Time) {
+func (d wakeupDelivery) admit(ctx context.Context, tx domain.Repos, scope domain.AuthScope, thread domain.Thread, now time.Time) error {
+	if err := d.check(ctx, tx, scope); err != nil {
+		return err
+	}
+	m, found, err := tx.Matters().GetMatterByThread(ctx, scope, thread.ID)
+	if err != nil {
+		return err
+	}
+	if found {
+		switch m.State {
+		case domain.MatterStateDone, domain.MatterStateCanceled:
+			return errWakeupInactive
+		case domain.MatterStateWaitingHuman:
+			return domain.ErrAwaitingApproval
+		case domain.MatterStateIntake, domain.MatterStateActive, domain.MatterStateVerifying:
+		case domain.MatterStateWaitingExternal:
+			if err := tx.Matters().TransitionMatterState(ctx, scope, m.ID, m.State, domain.MatterStateActive, now); err != nil {
+				return err
+			}
+		}
+	}
+	return d.record(ctx, tx, scope, thread, "timer.wakeup.fired", "已接收定时任务 · "+fallbackTitleStr(d.payload.Reason, thread.Title), now)
+}
+
+func (d wakeupDelivery) record(ctx context.Context, tx domain.Repos, scope domain.AuthScope, thread domain.Thread, kind, summary string, now time.Time) error {
+	if err := tx.Events().AppendEvent(ctx, scope, domain.Event{
+		SpaceID: thread.SpaceID, Visibility: domain.VisibilityPrivate, Source: "timer", Identity: domain.IdentitySystem,
+		Kind: kind, ThreadID: thread.ID, MatterID: d.payload.MatterID, TraceID: d.timer.TraceID, Summary: summary,
+		PayloadJSON: d.timer.PayloadJSON, OccurredAt: now,
+	}); err != nil {
+		return err
+	}
+	if d.payload.CronExpr != "" {
+		return rescheduleNextCronWakeup(ctx, tx, scope, d.timer, d.payload, now)
+	}
+	return nil
+}
+
+// A skipped occurrence is a system receipt, never an injected user turn or
+// an approval. Keep the record in the source conversation when one exists.
+func (s *Service) reportBlockedWakeup(ctx context.Context, scope domain.AuthScope, thread domain.Thread, m domain.Matter, d wakeupDelivery, cause error) error {
+	now := s.now()
+	reason := "会话状态已变化"
+	if errors.Is(cause, domain.ErrAwaitingApproval) {
+		reason = "仍在等待审批"
+	}
+	if errors.Is(cause, domain.ErrBudgetExceeded) {
+		reason = "已超出费用预算"
+	}
+	text := fmt.Sprintf("「%s」的定时任务未派发，%s。本次不会自动重试。", thread.Title, reason)
+	target := thread
+	err := s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
+		if err := d.check(ctx, tx, scope); err != nil {
+			return err
+		}
+		if m.OriginThreadID != "" {
+			origin, err := tx.Threads().GetThread(ctx, scope, m.OriginThreadID)
+			if err != nil && !errors.Is(err, domain.ErrNotFound) {
+				return err
+			}
+			if err == nil && origin.SpaceID == thread.SpaceID && origin.OwnerUserID == scope.UserID && origin.State == domain.ThreadStateOpen {
+				target = origin
+			}
+		}
+		sourceID := "timer:" + d.timer.ID
+		turn, err := tx.Threads().CreateTurn(ctx, scope, domain.Turn{
+			ThreadID: target.ID, Origin: "system", SourceChannel: "timer", SourceActor: "timer",
+			SourceMessageID: sourceID, AssistantText: text, Status: domain.TurnStatusSucceeded,
+			CreatedAt: now, CompletedAt: &now,
+		})
+		if err != nil {
+			return err
+		}
+		if err := tx.Routing().RecordChannelMessageRef(ctx, scope, domain.ChannelMessageRef{
+			Channel: "timer", ExternalMessageID: sourceID, ThreadID: target.ID, TurnID: turn.ID, CreatedAt: now,
+		}); err != nil {
+			return err
+		}
+		if err := tx.Threads().UpdateThreadStatusLine(ctx, scope, thread.ID, text, now); err != nil {
+			return err
+		}
+		return d.record(ctx, tx, scope, thread, "timer.wakeup.blocked", text, now)
+	})
+	if errors.Is(err, errWakeupInactive) {
+		return nil
+	}
+	if err == nil {
+		s.notifyThreadUpdated(scope.TenantID, target)
+	}
+	return err
+}
+
+func rescheduleNextCronWakeup(ctx context.Context, tx domain.Repos, scope domain.AuthScope, fired domain.Timer, payload ThreadWakeupPayload, now time.Time) error {
 	nextCount := payload.RunCount + 1
 	if payload.MaxRuns > 0 && nextCount >= payload.MaxRuns {
-		return
+		return nil
 	}
 	nextFireAt, normTZ, err := nextCronFireAt(payload.CronExpr, payload.Timezone, now)
 	if err != nil {
-		obs.Logger(ctx).Warn("reschedule recurring cron wakeup failed", "timer_id", fired.ID, "cron_expr", payload.CronExpr, "err", err)
-		return
+		return fmt.Errorf("reschedule recurring cron wakeup: %w", err)
 	}
 	seriesID := strings.TrimSpace(payload.SeriesID)
 	if seriesID == "" {
@@ -371,8 +479,7 @@ func (s *Service) rescheduleNextCronWakeup(ctx context.Context, scope domain.Aut
 	nextPayload.RunCount = nextCount
 	raw, err := json.Marshal(nextPayload)
 	if err != nil {
-		obs.Logger(ctx).Warn("marshal next cron wakeup payload failed", "timer_id", fired.ID, "err", err)
-		return
+		return fmt.Errorf("marshal next cron wakeup payload: %w", err)
 	}
 	nextTimer := domain.Timer{
 		ID:          domain.NewID(),
@@ -387,9 +494,7 @@ func (s *Service) rescheduleNextCronWakeup(ctx context.Context, scope domain.Aut
 		CreatedAt:   now,
 		UpdatedAt:   now,
 	}
-	if err := s.store.Outbox().ScheduleTimer(ctx, scope, nextTimer); err != nil && !errors.Is(err, domain.ErrConflict) {
-		obs.Logger(ctx).Warn("persist next recurring cron wakeup failed", "series_id", seriesID, "err", err)
-	}
+	return tx.Outbox().ScheduleTimer(ctx, scope, nextTimer)
 }
 
 func nextCronFireAt(cronExpr, tzName string, after time.Time) (time.Time, string, error) {

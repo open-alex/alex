@@ -100,6 +100,13 @@ func (f *fakeOutboxRepo) ScheduleTimer(_ context.Context, _ domain.AuthScope, ti
 	return nil
 }
 
+func (f *fakeOutboxRepo) TimerPending(_ context.Context, scope domain.AuthScope, id string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	tm, ok := f.timers[id]
+	return ok && tm.TenantID == scope.TenantID && (tm.State == domain.TimerStateScheduled || tm.State == domain.TimerStateLeased), nil
+}
+
 func (f *fakeOutboxRepo) ListScheduledTimers(_ context.Context, _ domain.AuthScope, kind string, _ int) ([]domain.Timer, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

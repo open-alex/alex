@@ -284,11 +284,12 @@ func (b *repoBundle) ListTurnsByThread(ctx context.Context, scope domain.AuthSco
 	var rows []turnRow
 	if err := b.r.WithContext(ctx).
 		Where("tenant_id = ? AND thread_id = ?", scope.TenantID, threadID).
-		Order("seq ASC").
+		Order("seq DESC").
 		Limit(normalizeLimit(limit)).
 		Find(&rows).Error; err != nil {
 		return nil, b.store.classifyErr(err)
 	}
+	slices.Reverse(rows)
 	out := make([]domain.Turn, 0, len(rows))
 	for _, row := range rows {
 		out = append(out, mapTurn(row))

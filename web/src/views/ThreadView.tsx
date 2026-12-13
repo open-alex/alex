@@ -44,7 +44,7 @@ import {
 import { AgentControlBar, type AgentSelection } from "../components/ade/AgentControlBar";
 import { AgentTurnCard, HandoffDivider } from "../components/ade/AgentTurnCard";
 import { Decisions, Acceptance } from "../components/ade/GateCard";
-import { Milestone } from "../components/workspace/Attention";
+import { historicalMilestones, Milestone } from "../components/workspace/Attention";
 import { ThreadProgressTrail } from "../components/ade/ThreadProgressTrail";
 import { resolveHarnessCatalog } from "../components/ade/HarnessIcons";
 import { MarkdownText } from "../components/ade/MarkdownText";
@@ -480,6 +480,7 @@ export default function ThreadView({
   const runs = useMemo(() => detail?.runs ?? [], [detail?.runs]);
   const bindings = useMemo(() => detail?.bindings ?? [], [detail?.bindings]);
   const inboxItems = useMemo(() => detail?.inbox ?? [], [detail?.inbox]);
+  const historical = useMemo(() => historicalMilestones(turns), [turns]);
   const spawnedMatters = useMemo(() => detail?.spawned_matters ?? [], [detail?.spawned_matters]);
   const allEvents = useMemo(() => detail?.events ?? [], [detail?.events]);
   const openGates = useMemo(
@@ -1373,6 +1374,7 @@ export default function ThreadView({
                         <Milestone
                           key={item.key}
                           turn={item.turn}
+                          historical={historical.has(item.turn.id)}
                           matters={spawnedMatters}
                           open={onOpenThread}
                         />

@@ -35,7 +35,10 @@ export function isStall(gate: GateDTO) {
   return gate.kind === "human_question" && gate.title.startsWith("Watchdog (stall):");
 }
 export function decisionKind(gate: GateDTO) {
-  return isStall(gate) ? "进度停滞" : kinds[gate.kind] || "待确认";
+  if (isStall(gate)) return "进度停滞";
+  if (gate.kind === "human_question" && gate.title.startsWith("Watchdog (repeated_tool_loop):")) return "重复操作";
+  if (gate.kind === "human_question" && gate.title.startsWith("Watchdog (consecutive_tool_failures):")) return "连续失败";
+  return kinds[gate.kind] || "待确认";
 }
 export function decisionTitle(gate: GateDTO) {
   if (isStall(gate)) return "执行长时间没有新进展，要继续等吗？";
@@ -85,6 +88,7 @@ export function streamStatus(s: FrontDeskStreamItemDTO) {
   if (s.active_run_state === "cancelling") return "停止中";
   if (s.active_run_stall_at && Date.parse(s.active_run_stall_at) <= Date.now()) return "无新进展";
   if (s.group === "working" || s.active_run_state) return "运行中";
+  if (s.group === "needs_you" && s.queued_count > 0) return "未派发";
   if (s.matter_state === "verifying") return "待验收";
   if (s.group === "needs_you") return "需关注";
   if (s.matter_state === "done") return "已完成";
@@ -105,8 +109,20 @@ export function matterStatus(m: MatterDTO) {
   };
   return labels[m.state] || "查看状态";
 }
+export function nextWakeupText(s: FrontDeskStreamItemDTO) {
+  if (!s.next_wakeup_at || s.active_run_state || !["等待外部", "已定时"].includes(streamStatus(s))) return "";
+  const at = new Date(s.next_wakeup_at);
+  if (Number.isNaN(at.getTime())) return "";
+  const time = at.toLocaleString(undefined, {
+    month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false,
+  });
+  const label = at.getTime() <= Date.now() ? "已到预约时间，等待派发确认" : "下次唤醒";
+  return [label + " " + time, s.next_wakeup_reason].filter(Boolean).join(" · ");
+}
+
 export function outcomeText(m?: MatterDTO) {
-  const summary = m?.latest_summary?.trim().split("\n").find(Boolean);
+  const lines = m?.latest_summary?.trim().split("\n").map((s) => s.trim()).filter(Boolean) ?? [];
+  const summary = lines.find((line) => !/^#{1,6}\s|^\*\*[^*]+\*\*$|^\d+[.)]\s.{1,25}$/u.test(line)) ?? lines[0];
   if (
     !summary ||
     /^(?:run_command|read_file|write_file|edit_file|update_steps|command_execution)\s*\[/i.test(summary)

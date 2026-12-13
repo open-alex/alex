@@ -132,9 +132,21 @@ func (s *Service) HandleMatterMilestoneOutbox(ctx context.Context, task domain.O
 	sourceMsgID := fmt.Sprintf("milestone:%s:%s:%s:%d", payload.MatterID, payload.MatterThreadID, payload.ToState, now.UnixNano())
 	var createdTurn domain.Turn
 	err = s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
+		// The same durable outbox item can be leased again after a crash.
+		// Use its ID for the receipt so retries do not add turns or replay hooks.
+		previous, lookupErr := tx.Threads().GetTurn(ctx, scope, task.ID)
+		if lookupErr == nil {
+			if previous.ThreadID != originThread.ID || previous.SourceMessageID != sourceMsgID || previous.Origin != "system" {
+				return fmt.Errorf("milestone receipt ID already used: %w", domain.ErrConflict)
+			}
+			return nil
+		}
+		if !errors.Is(lookupErr, domain.ErrNotFound) {
+			return fmt.Errorf("get milestone receipt: %w", lookupErr)
+		}
 		var tErr error
 		createdTurn, tErr = tx.Threads().CreateTurn(ctx, scope, domain.Turn{
-			ID:              domain.NewID(),
+			ID:              task.ID,
 			TenantID:        scope.TenantID,
 			ThreadID:        originThread.ID,
 			SourceChannel:   "engine",
@@ -167,7 +179,7 @@ func (s *Service) HandleMatterMilestoneOutbox(ctx context.Context, task domain.O
 	if err != nil {
 		return fmt.Errorf("engine.matter_milestone.tx(%s): %w", payload.MatterID, err)
 	}
-	if s.onMatterMilestone != nil {
+	if createdTurn.ID != "" && s.onMatterMilestone != nil {
 		s.onMatterMilestone(payload, createdTurn)
 	}
 	return nil
@@ -241,9 +253,6 @@ func (s *Service) completeDerivedMatterTurnMilestone(ctx context.Context, scope 
 	if err != nil || matter.OriginThreadID == "" || matter.OriginThreadID == matter.ThreadID {
 		return
 	}
-	if steps, sErr := s.store.Runs().ListStepsByMatter(ctx, scope, matter.ID); sErr != nil || len(steps) > 0 {
-		return
-	}
 	rawSummary := strings.TrimSpace(run.Summary)
 	if run.TurnID != "" {
 		if turn, tErr := s.store.Threads().GetTurn(ctx, scope, run.TurnID); tErr == nil {
@@ -264,6 +273,20 @@ func (s *Service) completeDerivedMatterTurnMilestone(ctx context.Context, scope 
 		cur, gErr := tx.Matters().GetMatter(ctx, scope, matter.ID)
 		if gErr != nil {
 			return gErr
+		}
+		// A failed drain leaves the owner's follow-up queued. Recheck under
+		// the delivery transaction so a concurrent new turn also takes priority.
+		pending, err := tx.Threads().ListQueuedThreadInbox(ctx, scope, cur.ThreadID, 1)
+		if err != nil || len(pending) > 0 {
+			return err
+		}
+		steps, err := tx.Runs().ListStepsByMatter(ctx, scope, cur.ID)
+		if err != nil || len(steps) > 0 {
+			return err
+		}
+		runs, err := tx.Runs().ListRunsByThread(ctx, scope, cur.ThreadID)
+		if err != nil || len(runs) == 0 || runs[len(runs)-1].ID != run.ID {
+			return err
 		}
 		if cur.State == domain.MatterStateIntake {
 			if tErr := tx.Matters().TransitionMatterState(ctx, scope, cur.ID, domain.MatterStateIntake, domain.MatterStateActive, now); tErr != nil {

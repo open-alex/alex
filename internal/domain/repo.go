@@ -228,6 +228,7 @@ type OutboxTimerRepo interface {
 	RetryOrDeadLetterOutbox(ctx context.Context, id string, nextRunAt time.Time, errMsg string, updatedAt time.Time) (OutboxState, error)
 	CountDeadLetters(ctx context.Context, scope AuthScope) (int64, error)
 	ScheduleTimer(ctx context.Context, scope AuthScope, timer Timer) error
+	TimerPending(ctx context.Context, scope AuthScope, id string) (bool, error)
 	ListScheduledTimers(ctx context.Context, scope AuthScope, kind string, limit int) ([]Timer, error)
 	CancelTimerByID(ctx context.Context, scope AuthScope, id string, updatedAt time.Time) (bool, error)
 	CancelTimersByKey(ctx context.Context, scope AuthScope, cancelOnKey string, updatedAt time.Time) (int64, error)
