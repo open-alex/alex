@@ -297,6 +297,9 @@ func BuildSeatbeltProfile(cfg SandboxConfig) string {
 			if rawParent := filepath.Dir(cfg.RunDir); rawParent != runsRoot {
 				writeSBPLPathRule(&b, "deny", "file-read* file-write*", rawParent)
 			}
+			// realpath(3) needs to stat the parent to resolve this run's
+			// temporary home. Never grant directory listing or subtree access.
+			fmt.Fprintf(&b, "(allow file-read-metadata (literal %q))\n", runsRoot)
 		}
 		writeSBPLPathRule(&b, "allow", "file-read*", cfg.RunDir)
 		if cfg.RunTmpDir != "" {

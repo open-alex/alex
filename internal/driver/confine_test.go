@@ -294,6 +294,21 @@ func TestSandboxIsolatesPerRunTmpAndSiblingRunDirs(t *testing.T) {
 		if _, err := exec.LookPath("sandbox-exec"); err == nil {
 			probe := exec.CommandContext(context.Background(), "sandbox-exec", "-p", "(version 1) (allow default)", "/usr/bin/true")
 			if probe.Run() == nil {
+				// realpath(3) checks each ancestor even when direct file reads work.
+				home := filepath.Join(runATmp, "codex_home")
+				if err := os.Mkdir(home, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if realpath, err := exec.LookPath("realpath"); err == nil {
+					if out, err := exec.CommandContext(t.Context(), "sandbox-exec", "-p", profile, realpath, home).CombinedOutput(); err != nil {
+						t.Fatalf("canonicalize own temporary home: %v %s", err, out)
+					}
+				}
+				for _, args := range [][]string{{"/bin/ls", runsRoot}, {"/usr/bin/stat", runB}, {"/usr/bin/touch", filepath.Join(runsRoot, "unexpected")}} {
+					if err := exec.CommandContext(t.Context(), "sandbox-exec", append([]string{"-p", profile}, args...)...).Run(); err == nil {
+						t.Fatalf("unexpected access to other runs: %v", args)
+					}
+				}
 				if out, err := exec.CommandContext(context.Background(), "sandbox-exec", "-p", profile, "/bin/cat", ownFile).CombinedOutput(); err != nil || strings.TrimSpace(string(out)) != "own-ok" {
 					t.Fatalf("expected reading own run dir to succeed, err=%v out=%q", err, string(out))
 				}
