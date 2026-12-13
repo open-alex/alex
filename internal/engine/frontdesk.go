@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -150,6 +151,10 @@ func (s *Service) TriageSecretStatus(ctx context.Context, scope domain.AuthScope
 	return jevSet, localSet
 }
 
+// Natural language may further restrict access. It never grants writes
+// or overrides a read-only workspace, routing rule or explicit user choice.
+var readOnlyRequest = regexp.MustCompile(`(?i)(?:^|[，。！；,;!])\s*(?:(?:你好|请|麻烦|你|帮我|先|仅|用|以)\s*)*(?:只读|(?:please\s+)?read[ -]?only\b)`)
+
 // SendFrontDeskMessage executes Layer 0 hard rules (0ms @topic routing) followed by calibrated
 // Layer 1 System-1 five-lane triage so the Front-Desk stays non-blocking while avoiding both
 // single-chat soup and "everything becomes a ticket".
@@ -188,6 +193,12 @@ func (s *Service) SendFrontDeskMessage(ctx context.Context, scope domain.AuthSco
 				ReplyText:    msg,
 			}, nil
 		}
+	}
+	// Honor explicit read-only requests before every route, including direct
+	// replies and newly discovered repositories. This can only narrow access.
+	if in.ReadOnly || in.RepoAccessMode == domain.RepoAccessReadOnly || readOnlyRequest.MatchString(prompt) {
+		in.ReadOnly = true
+		in.RepoAccessMode = domain.RepoAccessReadOnly
 	}
 	triagePrompt := s.buildFrontDeskTriagePrompt(ctx, scope, prompt, in.Attachments)
 	if triagePrompt == "" {
@@ -235,7 +246,7 @@ func (s *Service) SendFrontDeskMessage(ctx context.Context, scope domain.AuthSco
 			in.namedMatter = title
 			// Never infer write access from the task prefix. Without an explicit
 			// writable mount, keep this shortcut as restricted as an inline lookup.
-			if in.ReadOnly || in.RepoAccessMode != domain.RepoAccessReadWrite || strings.Contains(body, "只读") {
+			if in.ReadOnly || in.RepoAccessMode != domain.RepoAccessReadWrite || strings.Contains(body, "只读") || readOnlyRequest.MatchString(body) {
 				in.ReadOnly = true
 				in.RepoAccessMode = domain.RepoAccessReadOnly
 			}

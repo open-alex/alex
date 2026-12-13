@@ -181,6 +181,9 @@ func (d *ClaudeDriver) Start(ctx context.Context, spec RunSpec) (Handle, error) 
 	if len(spec.SecretEnv) > 0 {
 		cmd.Env = mergeEnv(cmd.Env, spec.SecretEnv)
 	}
+	// A headless turn must own its entire lifetime. Detached jobs cannot
+	// report back after the process exits or its working directory is released.
+	cmd.Env = mergeEnv(cmd.Env, map[string]string{"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"})
 	if d.wrap != nil {
 		var err error
 		cmd, err = d.wrap(runCtx, cmd, spec, mode == PermissionReadOnly)
@@ -235,6 +238,10 @@ func (d *ClaudeDriver) Start(ctx context.Context, spec RunSpec) (Handle, error) 
 		waitErr := cmd.Wait()
 		errText := stderr.text()
 		if !sawTerminal {
+			if waitErr == nil && runCtx.Err() == nil {
+				ch <- Event{Kind: "terminal", Terminal: true, TerminalState: domain.RunStateFailedFatal, ErrorCode: "missing_result", Summary: "执行结束但没有返回结果", ErrorMessage: "执行结束但没有返回结果", OccurredAt: time.Now().UTC()}
+				return
+			}
 			ch <- terminalFromWait(runCtx, waitErr, errText)
 		}
 	}()
@@ -266,6 +273,8 @@ func (d *ClaudeDriver) Probe(ctx context.Context) (ProbeResult, error) {
 }
 
 type claudeWireLine struct {
+	TaskID       string  `json:"task_id"`
+	ToolUseID    string  `json:"tool_use_id"`
 	Type         string  `json:"type"`
 	Subtype      string  `json:"subtype"`
 	SessionID    string  `json:"session_id"`
@@ -295,8 +304,14 @@ func ParseClaudeStream(r io.Reader, emit func(Event)) {
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 0, 64*1024), maxStreamLineBytes)
 	var sessionID string
-
+	var terminal *Event
+	pending := make(map[string]struct{})
+	detached := make(map[string]struct{})
+	settled := false
 	for scanner.Scan() {
+		if settled {
+			continue
+		}
 		line := strings.TrimSpace(scanner.Text())
 		if line == "" {
 			continue
@@ -311,6 +326,16 @@ func ParseClaudeStream(r io.Reader, emit func(Event)) {
 		}
 		switch msg.Type {
 		case "system":
+			if msg.TaskID != "" {
+				switch msg.Subtype {
+				case "task_started":
+					if _, background := detached[msg.ToolUseID]; background {
+						pending[msg.TaskID] = struct{}{}
+					}
+				case "task_notification":
+					delete(pending, msg.TaskID)
+				}
+			}
 			if msg.Subtype == "" || msg.Subtype == "init" {
 				emit(Event{
 					Kind:        "progress",
@@ -337,6 +362,9 @@ func ParseClaudeStream(r io.Reader, emit func(Event)) {
 					subtaskID := ""
 					if block.Name == "Task" || block.Name == "Agent" {
 						subtaskID = block.ID
+						if background, ok := block.Input["run_in_background"].(bool); ok && background && block.ID != "" {
+							detached[block.ID] = struct{}{}
+						}
 					}
 					emit(Event{
 						Kind:        "tool_call",
@@ -373,7 +401,7 @@ func ParseClaudeStream(r io.Reader, emit func(Event)) {
 				CostUSD:       costUSD,
 				OccurredAt:    now,
 			}
-			if msg.IsError || msg.Subtype == "error" {
+			if msg.IsError || msg.Subtype == "error" || strings.HasPrefix(msg.Subtype, "error_") {
 				code, isQuota, isRate := ClassifyFailure(msg.Result)
 				ev.ErrorCode = code
 				ev.ErrorMessage = strings.ToValidUTF8(msg.Result, "\uFFFD")
@@ -386,8 +414,34 @@ func ParseClaudeStream(r io.Reader, emit func(Event)) {
 					ev.TerminalState = domain.RunStateFailedFatal
 				}
 			}
+			// Some CLI versions emit an intermediate result before the
+			// background notification. Only the final result may close a turn.
+			if len(pending) > 0 && ev.TerminalState == domain.RunStateSucceeded {
+				ev.TerminalState = domain.RunStateFailedFatal
+				ev.ErrorCode = "incomplete_subtask"
+				ev.Summary = "子任务尚未回传最终结果，本次执行未完成。"
+				ev.ErrorMessage = ev.Summary
+				ev.PayloadJSON = nil
+				terminal = &ev
+				continue
+			}
+			settled = true
 			emit(ev)
 		}
+	}
+	if err := scanner.Err(); err != nil {
+		// A child must not block on a full pipe while its owner waits for exit.
+		if _, drainErr := io.Copy(io.Discard, r); drainErr != nil && !settled {
+			emit(Event{Kind: "progress", Summary: "读取执行输出中断", OccurredAt: time.Now().UTC()})
+		}
+		if settled {
+			return
+		}
+		emit(Event{Kind: "terminal", Terminal: true, TerminalState: domain.RunStateFailedFatal, SessionID: sessionID, ErrorCode: "incomplete_stream", Summary: "未收到完整的执行结果", ErrorMessage: "读取执行结果失败", OccurredAt: time.Now().UTC()})
+		return
+	}
+	if !settled && terminal != nil {
+		emit(*terminal)
 	}
 }
 
