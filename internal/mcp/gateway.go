@@ -74,7 +74,7 @@ type SecretGrantOpener interface {
 
 // RunContext identifies the active Thread/Turn/Matter bound to an authenticated per-run MCP token.
 type RunContext struct {
-	denied                 map[string]bool
+	toolAccess             map[string]bool
 	ThreadID               string
 	TurnID                 string
 	MatterID               string
@@ -360,6 +360,7 @@ type ExternalServerConfig struct {
 
 // ExternalServerInfo summarizes a registered external MCP server (never leaking credentials).
 type ExternalServerInfo struct {
+	PolicyKey    string   `json:"policy_key"`
 	Name         string   `json:"name"`
 	URL          string   `json:"url,omitempty"`
 	Command      string   `json:"command,omitempty"`
@@ -368,9 +369,10 @@ type ExternalServerInfo struct {
 }
 
 type externalConn struct {
-	cfg     ExternalServerConfig
-	session *sdkmcp.ClientSession
-	tools   []*sdkmcp.Tool
+	policyKey string
+	cfg       ExternalServerConfig
+	session   *sdkmcp.ClientSession
+	tools     []*sdkmcp.Tool
 }
 
 type reqAuthKey struct{}
@@ -415,8 +417,8 @@ func NewGateway(deps Deps) *Gateway {
 		g.mu.RLock()
 		defer g.mu.RUnlock()
 		externalOnly := auth.vis == domain.VisibilityExternalSafe
-		if rc.AllowedToolsRestricted || len(rc.AllowedTools) > 0 || len(rc.denied) > 0 {
-			return g.buildServerLocked(externalOnly, rc.AllowedToolsRestricted || len(rc.AllowedTools) > 0, rc.AllowedTools, rc.denied)
+		if rc.AllowedToolsRestricted || len(rc.AllowedTools) > 0 || rc.toolAccess != nil && len(g.externals) != 0 {
+			return g.buildServerLocked(externalOnly, rc.AllowedToolsRestricted || len(rc.AllowedTools) > 0, rc.AllowedTools, rc.toolAccess)
 		}
 		if externalOnly {
 			return g.externalSrv
@@ -515,15 +517,19 @@ func (g *Gateway) RegisterExternalServer(ctx context.Context, cfg ExternalServer
 		toolNames = append(toolNames, cfg.Name+"__"+t.Name)
 	}
 
+	// Names are reusable. A new server with an old name must not inherit
+	// authorization for an earlier endpoint, tool set or credential.
+	policyKey := "mcp:" + domain.NewID()
 	var replaced *externalConn
 	g.mu.Lock()
 	if old, ok := g.externals[cfg.Name]; ok {
 		replaced = old
 	}
 	g.externals[cfg.Name] = &externalConn{
-		cfg:     cfg,
-		session: sess,
-		tools:   listRes.Tools,
+		policyKey: policyKey,
+		cfg:       cfg,
+		session:   sess,
+		tools:     listRes.Tools,
 	}
 	g.rebuildServersLocked()
 	g.mu.Unlock()
@@ -535,6 +541,7 @@ func (g *Gateway) RegisterExternalServer(ctx context.Context, cfg ExternalServer
 	}
 
 	return ExternalServerInfo{
+		PolicyKey:    policyKey,
 		Name:         cfg.Name,
 		URL:          cfg.URL,
 		Command:      cfg.Command,
@@ -554,6 +561,7 @@ func (g *Gateway) ListExternalServers() []ExternalServerInfo {
 			names = append(names, c.cfg.Name+"__"+t.Name)
 		}
 		out = append(out, ExternalServerInfo{
+			PolicyKey:    c.policyKey,
 			Name:         c.cfg.Name,
 			URL:          c.cfg.URL,
 			Command:      c.cfg.Command,
@@ -583,11 +591,9 @@ func (g *Gateway) ServeMCP(w http.ResponseWriter, r *http.Request, scope domain.
 			http.Error(w, "policy unavailable", http.StatusServiceUnavailable)
 			return
 		}
-		rc.denied = make(map[string]bool)
+		rc.toolAccess = make(map[string]bool, len(policies))
 		for _, p := range policies {
-			if !p.Enabled || len(p.Nodes) > 0 && !slices.Contains(p.Nodes, rc.NodeID) {
-				rc.denied[p.Key] = true
-			}
+			rc.toolAccess[p.Key] = p.Enabled && (len(p.Nodes) == 0 || slices.Contains(p.Nodes, rc.NodeID))
 		}
 		r = r.WithContext(WithRunContext(r.Context(), rc))
 	}
@@ -606,7 +612,7 @@ func (g *Gateway) rebuildServersLocked() {
 	g.externalSrv = g.buildServerLocked(true, false, nil, nil)
 }
 
-func (g *Gateway) buildServerLocked(externalOnly, restricted bool, allowedTools []string, denied map[string]bool) *sdkmcp.Server {
+func (g *Gateway) buildServerLocked(externalOnly, restricted bool, allowedTools []string, toolAccess map[string]bool) *sdkmcp.Server {
 	srv := sdkmcp.NewServer(&sdkmcp.Implementation{
 		Name:    "alex-mcp",
 		Version: "0.2.0",
@@ -780,7 +786,7 @@ func (g *Gateway) buildServerLocked(externalOnly, restricted bool, allowedTools 
 	extNames := slices.Sorted(maps.Keys(g.externals))
 	for _, extName := range extNames {
 		conn := g.externals[extName]
-		if denied["mcp:"+conn.cfg.Name] || externalOnly && !conn.cfg.ExternalSafe {
+		if toolAccess != nil && !toolAccess[conn.policyKey] || externalOnly && !conn.cfg.ExternalSafe {
 			continue
 		}
 		sortedTools := slices.Clone(conn.tools)
@@ -801,7 +807,7 @@ func (g *Gateway) buildServerLocked(externalOnly, restricted bool, allowedTools 
 			session := conn.session
 			srv.AddTool(&cloned, func(ctx context.Context, req *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
 				// Check the current request even if the SDK retains a handler.
-				if runContextFromContext(ctx).denied["mcp:"+conn.cfg.Name] {
+				if access := runContextFromContext(ctx).toolAccess; access != nil && !access[conn.policyKey] {
 					return nil, domain.ErrForbidden
 				}
 				auth := authFromContext(ctx)
@@ -1000,7 +1006,7 @@ func (g *Gateway) toolBrainRead(ctx context.Context, _ *sdkmcp.CallToolRequest, 
 	}
 	if doc.Category == "skills" {
 		key := "skill:" + doc.Path
-		if rc.denied[key] {
+		if enabled, configured := rc.toolAccess[key]; configured && !enabled {
 			g.recordToolMetric("alex_brain_read", auth.vis, "denied", start)
 			return nil, brainReadOutput{}, domain.ErrForbidden
 		}

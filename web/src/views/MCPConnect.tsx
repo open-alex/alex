@@ -39,7 +39,7 @@ export function MCPConnect({
     }
     if (
       replacing &&
-      !window.confirm("同名服务已存在。替换会影响整个 Hub，已有按名称设置的范围会继续生效。确认替换？")
+      !window.confirm("同名服务已存在。替换会影响整个 Hub，各空间的 Alex 执行需要重新启用此连接。确认替换？")
     )
       return;
     setPending(true);
@@ -51,7 +51,13 @@ export function MCPConnect({
           ? { url: address.trim(), bearer_token: token.trim() || undefined }
           : { command: address.trim(), args: args.trim() ? args.trim().split(/\s+/) : [] }),
       });
-      setResult("已接入 " + server.name + "，发现 " + (server.tools?.length ?? 0) + " 个工具。");
+      setResult(
+        "已接入 " +
+          server.name +
+          "，发现 " +
+          (server.tools?.length ?? 0) +
+          " 个工具。请在服务卡片里设置启用范围。",
+      );
       setName("");
       setAddress("");
       setArgs("");
@@ -76,8 +82,8 @@ export function MCPConnect({
     <section className="ade-card mb-4 p-4">
       <h3 className="text-sm font-semibold">接入 MCP 服务</h3>
       <p className="my-2 text-xs text-ink-2">
-        连接由整个 Hub
-        共用，重启后需要重新接入。接入后默认可供内部使用。可在下方服务卡片里限制当前空间的执行设备。
+        连接由整个 Hub 共用。Alex 任务默认不能调用，请在服务卡片中按空间启用。Hub
+        重启后需重新连接并再次启用。已有直接访问 Hub 网关权限的客户端按原权限访问，不受任务范围限制。
       </p>
       <form
         onChange={() => {

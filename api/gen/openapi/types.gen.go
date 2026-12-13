@@ -2108,11 +2108,14 @@ type ExecutionHint struct {
 
 // ExternalMCPServerDTO defines model for ExternalMCPServerDTO.
 type ExternalMCPServerDTO struct {
-	Command      *string  `json:"command,omitempty"`
-	ExternalSafe bool     `json:"external_safe"`
-	Name         string   `json:"name"`
-	Tools        []string `json:"tools"`
-	Url          *string  `json:"url,omitempty"`
+	Command      *string `json:"command,omitempty"`
+	ExternalSafe bool    `json:"external_safe"`
+	Name         string  `json:"name"`
+
+	// PolicyKey Opaque identity for this connection. Reconnecting requires a fresh approval for Alex runs.
+	PolicyKey string   `json:"policy_key"`
+	Tools     []string `json:"tools"`
+	Url       *string  `json:"url,omitempty"`
 }
 
 // FeishuSelfAuthURLRequest defines model for FeishuSelfAuthURLRequest.

@@ -3286,6 +3286,8 @@ export interface components {
             by_node: components["schemas"]["UsageBreakdownItemDTO"][];
         };
         ExternalMCPServerDTO: {
+            /** @description Opaque identity for this connection. Reconnecting requires a fresh approval for Alex runs. */
+            policy_key: string;
             name: string;
             url?: string;
             command?: string;

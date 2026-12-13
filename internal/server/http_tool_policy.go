@@ -81,9 +81,9 @@ func (s *Server) handleToolPolicy(w http.ResponseWriter, r *http.Request, scope 
 }
 
 func (s *Server) knownTool(ctx context.Context, scope domain.AuthScope, space, key string) bool {
-	if name, ok := strings.CutPrefix(key, "mcp:"); ok && s.mcpGW != nil {
+	if strings.HasPrefix(key, "mcp:") && s.mcpGW != nil {
 		for _, m := range s.mcpGW.ListExternalServers() {
-			if m.Name == name {
+			if m.PolicyKey == key {
 				return true
 			}
 		}

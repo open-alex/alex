@@ -4191,8 +4191,11 @@ components:
             $ref: "#/components/schemas/UsageBreakdownItemDTO"
     ExternalMCPServerDTO:
       type: object
-      required: [name, external_safe, tools]
+      required: [name, external_safe, tools, policy_key]
       properties:
+        policy_key:
+          type: string
+          description: Opaque identity for this connection. Reconnecting requires a fresh approval for Alex runs.
         name: { type: string }
         url: { type: string }
         command: { type: string }

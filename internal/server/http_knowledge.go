@@ -274,6 +274,7 @@ func (s *Server) handleListExternalMCP(w http.ResponseWriter, _ *http.Request, _
 		u := item.URL
 		c := item.Command
 		out = append(out, openapi.ExternalMCPServerDTO{
+			PolicyKey:    item.PolicyKey,
 			Name:         item.Name,
 			Url:          &u,
 			Command:      &c,
@@ -318,6 +319,7 @@ func (s *Server) handleRegisterExternalMCP(w http.ResponseWriter, r *http.Reques
 	u := info.URL
 	c := info.Command
 	writeJSON(w, http.StatusCreated, openapi.ExternalMCPServerDTO{
+		PolicyKey:    info.PolicyKey,
 		Name:         info.Name,
 		Url:          &u,
 		Command:      &c,

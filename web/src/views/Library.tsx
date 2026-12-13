@@ -103,7 +103,11 @@ export default function Library(props: Props) {
         </p>
       )}
       <div className="min-h-0 flex-1">
-        {props.page === "graph" ? <Atlas {...props} data={data} /> : <Connections {...props} data={data} refreshCatalog={() => retry((n) => n + 1)} />}
+        {props.page === "graph" ? (
+          <Atlas {...props} data={data} />
+        ) : (
+          <Connections {...props} data={data} refreshCatalog={() => retry((n) => n + 1)} />
+        )}
       </div>
     </div>
   );
@@ -486,14 +490,22 @@ function position(i: number, n: number) {
   return ((Math.floor(i / 2) + 0.5) * 100) / count;
 }
 
-function Connections({ data, nodes, go, refreshCatalog, doc, space, select }: Props & { data: Catalog; refreshCatalog: () => void }) {
+function Connections({
+  data,
+  nodes,
+  go,
+  refreshCatalog,
+  doc,
+  space,
+  select,
+}: Props & { data: Catalog; refreshCatalog: () => void }) {
   const container = useRef<HTMLDivElement>(null);
-  function mcp(){
+  function mcp() {
     filter("MCP");
     choose("");
     search("");
     more(24);
-    container.current?.scrollTo({top:0});
+    container.current?.scrollTo({ top: 0 });
   }
   const [query, search] = useState(""),
     [kind, filter] = useState("全部"),
@@ -513,7 +525,11 @@ function Connections({ data, nodes, go, refreshCatalog, doc, space, select }: Pr
     const p = access?.policies.find((item) => item.key === key);
     return access
       ? nodes
-          .filter((n) => !n.revoked && (!p || (p.enabled && (!p.nodes.length || p.nodes.includes(n.id)))))
+          .filter(
+            (n) =>
+              !n.revoked &&
+              (!p ? key.startsWith("skill:") : p.enabled && (!p.nodes.length || p.nodes.includes(n.id))),
+          )
           .map((n) => n.id)
       : [];
   };
@@ -642,10 +658,13 @@ function Connections({ data, nodes, go, refreshCatalog, doc, space, select }: Pr
         server.external_safe ? "允许外部安全场景" : "仅限内部",
         server.tools?.length ? server.tools.join("、") : "暂无工具清单",
       ].join(" · "),
-      identity: "mcp:" + server.name,
-      devices: effectiveNodes("mcp:" + server.name),
+      identity: server.policy_key,
+      devices: effectiveNodes(server.policy_key),
       action: "查看接入",
-      open: () => { mcp(); search(server.name); },
+      open: () => {
+        mcp();
+        search(server.name);
+      },
     });
   const [limit, more] = useState(24);
   const grouped = new Map<string, Cap>();
@@ -738,8 +757,18 @@ function Connections({ data, nodes, go, refreshCatalog, doc, space, select }: Pr
           </select>
         )}
       </div>
-      {kind === "MCP" && <MCPConnect servers={data.servers} unavailable={data.errors.includes("MCP")}
-        refresh={() => { search(""); choose(""); refreshCatalog(); void refreshAccess(); }} />}
+      {kind === "MCP" && (
+        <MCPConnect
+          servers={data.servers}
+          unavailable={data.errors.includes("MCP")}
+          refresh={() => {
+            search("");
+            choose("");
+            refreshCatalog();
+            void refreshAccess();
+          }}
+        />
+      )}
       {kind === "A2A" ? (
         <>
           {unavailable && <p role="alert">无法获取外部委托记录，请重新加载。</p>}
@@ -763,6 +792,7 @@ function Connections({ data, nodes, go, refreshCatalog, doc, space, select }: Pr
               )}
               {item.identity && (
                 <ToolAccess
+                  key={item.identity}
                   access={access}
                   identity={item.identity}
                   title={item.name}

@@ -22,14 +22,15 @@ export function ToolAccess({ space, access, identity, title, nodes, refresh, sel
   if (!access) return <small>使用范围暂不可用</small>;
   const policy = access.policies.find((p) => p.key === identity) || {
     key: identity,
-    enabled: true,
+    enabled: identity.startsWith("skill:"),
     nodes: [],
     version: 0,
   };
-  const records = access.receipts.filter((r) => r.key === identity);
+  const skill = identity.startsWith("skill:");
+  const historyKey = skill ? identity : "mcp:" + title;
+  const records = access.receipts.filter((r) => r.key === historyKey);
   const available = nodes.filter((n) => !n.revoked);
   const label = (id: string) => available.find((n) => n.id === id)?.name || "设备已不可用";
-  const skill = identity.startsWith("skill:");
   async function apply() {
     if (!editing || busy) return;
     save(true);
@@ -51,7 +52,9 @@ export function ToolAccess({ space, access, identity, title, nodes, refresh, sel
           ? policy.nodes.length
             ? "指定设备 · " + policy.nodes.map(label).join("、")
             : "沿用空间和任务的设备权限"
-          : "当前空间已停用"}
+          : policy.version
+            ? "当前空间已停用"
+            : "已连接 · 当前空间尚未启用"}
       </small>
       <button
         className="library-sub"
@@ -61,7 +64,7 @@ export function ToolAccess({ space, access, identity, title, nodes, refresh, sel
           allowAll(!policy.nodes.length);
         }}
       >
-        调整范围
+        {policy.enabled ? "调整范围" : "设置启用范围"}
       </button>
       <details>
         <summary>调用记录 · {records.length || "暂无"}</summary>
@@ -78,7 +81,8 @@ export function ToolAccess({ space, access, identity, title, nodes, refresh, sel
           </div>
         ))}
         <small>
-          仅统计本空间最近 100 条 Hub 调用回执。{skill ? "读取技能文档不代表已遵循其中的建议。" : ""}
+          仅统计本空间最近 100 条 Hub 调用回执。
+          {skill ? "读取技能文档不代表已遵循其中的建议。" : "按服务名称汇总，包含同名旧连接。"}
         </small>
       </details>
       {editing && (
