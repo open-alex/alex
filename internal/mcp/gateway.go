@@ -467,13 +467,15 @@ func (g *Gateway) RegisterExternalServer(ctx context.Context, cfg ExternalServer
 	var transport sdkmcp.Transport
 	if cfg.URL != "" {
 		parsed, err := url.Parse(cfg.URL)
-		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
-			return ExternalServerInfo{}, fmt.Errorf("mcp.proxy.url must be http(s): %w", domain.ErrInvalidInput)
+		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" || parsed.User != nil || parsed.Fragment != "" {
+			return ExternalServerInfo{}, fmt.Errorf("mcp.proxy.url requires an HTTP(S) endpoint without credentials or fragment: %w", domain.ErrInvalidInput)
 		}
 		httpClient := http.DefaultClient
 		if cfg.BearerToken != "" {
 			httpClient = &http.Client{
 				Transport: bearerRoundTripper{base: http.DefaultTransport, token: cfg.BearerToken},
+				// A bearer credential is only intended for the configured endpoint.
+				CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 			}
 		}
 		transport = &sdkmcp.StreamableClientTransport{
@@ -481,6 +483,10 @@ func (g *Gateway) RegisterExternalServer(ctx context.Context, cfg ExternalServer
 			HTTPClient:           httpClient,
 			DisableStandaloneSSE: true,
 		}
+		// The transport keeps query options, the shared directory only needs the endpoint.
+		parsed.RawQuery, parsed.ForceQuery = "", false
+		cfg.URL = parsed.String()
+		cfg.BearerToken = ""
 	} else {
 		if !g.deps.AllowStdioMCP {
 			g.deps.Metrics.SecurityDenials.WithLabelValues("mcp_stdio_disabled").Inc()

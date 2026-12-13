@@ -1,3 +1,4 @@
+import { MCPConnect } from "./MCPConnect";
 import { ToolAccess, NewSkill } from "./ToolAccess";
 import type { ToolDirectory } from "../api/client";
 import { Agents } from "./Agents";
@@ -43,7 +44,6 @@ type Props = {
   doc: (path: string) => void;
   topic: (name: string) => void;
   goal: (id: string) => void;
-  mcp: () => void;
 };
 type Catalog = {
   docs: BrainDocDTO[];
@@ -103,7 +103,7 @@ export default function Library(props: Props) {
         </p>
       )}
       <div className="min-h-0 flex-1">
-        {props.page === "graph" ? <Atlas {...props} data={data} /> : <Connections {...props} data={data} />}
+        {props.page === "graph" ? <Atlas {...props} data={data} /> : <Connections {...props} data={data} refreshCatalog={() => retry((n) => n + 1)} />}
       </div>
     </div>
   );
@@ -486,7 +486,15 @@ function position(i: number, n: number) {
   return ((Math.floor(i / 2) + 0.5) * 100) / count;
 }
 
-function Connections({ data, nodes, go, mcp, doc, space, select }: Props & { data: Catalog }) {
+function Connections({ data, nodes, go, refreshCatalog, doc, space, select }: Props & { data: Catalog; refreshCatalog: () => void }) {
+  const container = useRef<HTMLDivElement>(null);
+  function mcp(){
+    filter("MCP");
+    choose("");
+    search("");
+    more(24);
+    container.current?.scrollTo({top:0});
+  }
   const [query, search] = useState(""),
     [kind, filter] = useState("全部"),
     [device, choose] = useState("");
@@ -629,15 +637,15 @@ function Connections({ data, nodes, go, mcp, doc, space, select }: Props & { dat
     records.push({
       type: "MCP",
       name: server.name,
-      provider: "Hub · " + (server.command ? "本地服务" : "远端服务"),
+      provider: "Hub · " + (server.command ? "本地服务 · " + server.command : "远端服务 · " + server.url),
       detail: [
         server.external_safe ? "允许外部安全场景" : "仅限内部",
         server.tools?.length ? server.tools.join("、") : "暂无工具清单",
       ].join(" · "),
       identity: "mcp:" + server.name,
       devices: effectiveNodes("mcp:" + server.name),
-      action: "管理 MCP",
-      open: mcp,
+      action: "查看接入",
+      open: () => { mcp(); search(server.name); },
     });
   const [limit, more] = useState(24);
   const grouped = new Map<string, Cap>();
@@ -664,7 +672,7 @@ function Connections({ data, nodes, go, mcp, doc, space, select }: Props & { dat
       [c.name, c.provider, c.detail, c.type].join(" ").toLowerCase().includes(query.trim().toLowerCase()),
   );
   return (
-    <div className="kg-page">
+    <div ref={container} className="kg-page">
       <header className="library-between">
         <div>
           <h2>
@@ -730,6 +738,8 @@ function Connections({ data, nodes, go, mcp, doc, space, select }: Props & { dat
           </select>
         )}
       </div>
+      {kind === "MCP" && <MCPConnect servers={data.servers} unavailable={data.errors.includes("MCP")}
+        refresh={() => { search(""); choose(""); refreshCatalog(); void refreshAccess(); }} />}
       {kind === "A2A" ? (
         <>
           {unavailable && <p role="alert">无法获取外部委托记录，请重新加载。</p>}

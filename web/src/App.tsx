@@ -152,7 +152,6 @@ export function App() {
     }
   });
   const [initialGoal, setInitialGoal]=useState("");
-  const [initialMCP,setInitialMCP]=useState(false);
   const [brainInitialPath, setBrainInitialPath] = useState<string | null>(null);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [cmdKOpen, setCmdKOpen] = useState(false);
@@ -552,7 +551,6 @@ export function App() {
       setInboxScope(undefined);setCounts(undefined);
       setFocusTopic("");
       setInitialGoal("");
-      setInitialMCP(false);
       setBoardMatterId(null);
       setBrainInitialPath(null);
       setThreads([]);
@@ -1038,7 +1036,7 @@ function stripTooltipMarkdown(text?: string): string {
     setPinnedTopics({ ...pinnedTopics, [activeSpaceId]: next });
   };
   const destination = (s: SecondarySection) => {
-    if (s === "brain"){setInitialMCP(false);setBrainInitialPath(null)}
+    if (s === "brain"){setBrainInitialPath(null)}
     if(s==="goals")setInitialGoal("");
     if (s === "board") setBoardMatterId(null);
     if (s === "topics") setFocusTopic("");
@@ -1370,8 +1368,7 @@ function stripTooltipMarkdown(text?: string): string {
                space={activeSpaceId} threads={threads} streams={streams} matters={matters} nodes={nodes} select={selectStream} go={destination}
                topic={name=>{setFocusTopic(name);setSection("topics")}}
                goal={id=>{setInitialGoal(id);setSection("goals")}}
-               mcp={()=>{setBrainInitialPath(null);setInitialMCP(true);setSection("brain")}}
-               doc={path=>{setInitialMCP(false);setBrainInitialPath(path);setSection("brain")}}/>}
+               doc={path=>{setBrainInitialPath(path);setSection("brain")}}/>}
             {section === "goals" && activeSpaceId && (
               <GoalsView topic={name=>{setFocusTopic(name);setSection("topics")}} initialGoal={initialGoal} key={activeSpaceId} space={activeSpaceId} threads={threads} matters={matters}
                 menu={()=>{setMobileRailOpen(true);setRailCollapsed(false)}} select={selectStream}
@@ -1456,7 +1453,7 @@ function stripTooltipMarkdown(text?: string): string {
               />
             )}
             {section === "brain" && (
-              <BrainVaultView initialMCP={initialMCP} key={activeSpaceId}
+              <BrainVaultView key={activeSpaceId}
                 spaces={spaces}
                 defaultSpaceId={activeSpaceId || defaultSpaceId}
                 initialDocPath={brainInitialPath}

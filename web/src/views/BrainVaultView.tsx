@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   BookOpen,
   ChevronDown,
@@ -10,7 +10,6 @@ import {
   Link2,
   PanelLeft,
   Pencil,
-  Plug,
   Plus,
   RefreshCw,
   Search,
@@ -20,7 +19,6 @@ import {
 import {
   api,
   type BrainDocDTO,
-  type ExternalMCPServerDTO,
   type SAG2SearchResultDTO,
   type SAG2StatusDTO,
   type SecretMetadataDTO,
@@ -34,7 +32,6 @@ import { Button } from "../components/beautifui/Button";
 import { ValuePill } from "../components/beautifui/ValuePill";
 
 interface BrainVaultViewProps {
-  initialMCP?: boolean;
   spaces?: SpaceDTO[];
   defaultSpaceId?: string;
   initialDocPath?: string | null;
@@ -43,7 +40,7 @@ interface BrainVaultViewProps {
   onNotify: (tone: "success" | "error" | "info", message: string) => void;
 }
 
-type SectionTab = "brain" | "vault" | "mcp";
+type SectionTab = "brain" | "vault";
 type ReaderMode = "preview" | "source" | "graph";
 
 interface ParsedRelation {
@@ -179,7 +176,6 @@ function resolveTargetDocPath(
 }
 
 export default function BrainVaultView({
-  initialMCP=false,
   spaces = [],
   defaultSpaceId = "",
   initialDocPath = null,
@@ -188,7 +184,7 @@ export default function BrainVaultView({
   onNotify,
 }: BrainVaultViewProps) {
   const fallbackSpace = defaultSpaceId || resolveDefaultSpaceId(spaces);
-  const [tab, setTab] = useState<SectionTab>(initialMCP?"mcp":"brain");
+  const [tab, setTab] = useState<SectionTab>("brain");
   const [readerMode, setReaderMode] = useState<ReaderMode>("preview");
   const [collapsedFolders, setCollapsedFolders] = useState<Record<string, boolean>>({});
 
@@ -212,22 +208,11 @@ export default function BrainVaultView({
 
   // Vault state
   const [secrets, setSecrets] = useState<SecretMetadataDTO[]>([]);
-  const [secSpace, setSecSpace] = useState(fallbackSpace);
+  const secSpace = fallbackSpace;
   const [secName, setSecName] = useState("");
   const [secDesc, setSecDesc] = useState("");
   const [secValue, setSecValue] = useState("");
   const [savingSec, setSavingSec] = useState(false);
-
-  // MCP state
-  const [mcpServers, setMcpServers] = useState<ExternalMCPServerDTO[]>([]);
-  const [mcpName, setMcpName] = useState("");
-  const [mcpMode, setMcpMode] = useState<"http" | "stdio">("http");
-  const [mcpURL, setMcpURL] = useState("");
-  const [mcpBearer, setMcpBearer] = useState("");
-  const [mcpCommand, setMcpCommand] = useState("");
-  const [mcpArgs, setMcpArgs] = useState("");
-  const [mcpExtSafe, setMcpExtSafe] = useState(false);
-  const [savingMCP, setSavingMCP] = useState(false);
 
   // Debounce Brain search by 300ms
   useEffect(() => {
@@ -243,10 +228,15 @@ export default function BrainVaultView({
     }
   }, []);
 
+  const brainRequest = useRef(0);
+  const readRequest = useRef(0);
   const loadBrain = useCallback(async () => {
+    const request = ++brainRequest.current;
+    if (!fallbackSpace) return;
     try {
       if (debouncedQuery) {
-        const sr = await api.searchBrainSAG2(debouncedQuery);
+        const sr = await api.searchBrainSAG2(debouncedQuery, fallbackSpace);
+        if (request !== brainRequest.current) return;
         setSag2Result(sr);
         const unique = new Map<string, BrainDocDTO>();
         for (const h of sr.hits) {
@@ -265,13 +255,17 @@ export default function BrainVaultView({
         setDocs(Array.from(unique.values()));
       } else {
         setSag2Result(null);
-        const list = await api.listBrainDocs("");
+        const list = await api.listBrainDocs("", fallbackSpace);
+        if (request !== brainRequest.current) return;
         setDocs(list);
       }
     } catch (err) {
-      onNotify("error", err instanceof Error ? err.message : "Failed to load Brain docs");
+      if (request !== brainRequest.current) return;
+      setDocs([]);
+      setSag2Result(null);
+      onNotify("error", err instanceof Error ? err.message : "无法读取知识库");
     }
-  }, [debouncedQuery, onNotify]);
+  }, [debouncedQuery, fallbackSpace, onNotify]);
 
   const handleRebuildSAG2 = async () => {
     setRebuildingSAG2(true);
@@ -286,43 +280,47 @@ export default function BrainVaultView({
     }
   };
 
+  const secretRequest = useRef(0);
   const loadSecrets = useCallback(async () => {
+    const request = ++secretRequest.current;
+    setSecrets([]);
+    if (!secSpace) return;
     try {
-      setSecrets(await api.listVaultSecrets());
+      const records = await api.listVaultSecrets(secSpace);
+      if (request === secretRequest.current) setSecrets(records);
     } catch (err) {
-      onNotify("error", err instanceof Error ? err.message : "Failed to load Vault secrets");
+      if (request === secretRequest.current) onNotify("error", err instanceof Error ? err.message : "无法读取密钥列表");
     }
-  }, [onNotify]);
-
-  const loadMCP = useCallback(async () => {
-    try {
-      setMcpServers(await api.listExternalMCP());
-    } catch (err) {
-      onNotify("error", err instanceof Error ? err.message : "Failed to load MCP servers");
-    }
-  }, [onNotify]);
+  }, [onNotify, secSpace]);
 
   useEffect(() => {
+    if (tab !== "brain") return;
     void loadBrain();
-    void loadSAG2Status();
-  }, [loadBrain, loadSAG2Status]);
+  }, [loadBrain, tab]);
+
+  useEffect(() => { if (tab === "brain") void loadSAG2Status(); }, [loadSAG2Status, tab]);
 
   useEffect(() => {
     if (tab === "vault") void loadSecrets();
-    if (tab === "mcp") void loadMCP();
-  }, [tab, loadSecrets, loadMCP]);
+  }, [tab, loadSecrets]);
 
   const openDoc = useCallback(
     async (path: string) => {
+      const request = ++readRequest.current;
       try {
         const full = await api.readBrainDoc(path);
+        if (request !== readRequest.current) return;
+        if (full.space_id !== fallbackSpace && full.space_id !== "shared" && !(!full.space_id && full.path.startsWith("shared/"))) {
+          onNotify("info", "文档属于其他空间，请先切换空间。");
+          return;
+        }
         setSelectedDoc(full);
         setDocEditorOpen(false);
       } catch (err) {
-        onNotify("error", err instanceof Error ? err.message : "Failed to read document");
+        if (request === readRequest.current) onNotify("error", err instanceof Error ? err.message : "读取文档失败");
       }
     },
-    [onNotify],
+    [onNotify, fallbackSpace],
   );
 
   useEffect(() => {
@@ -356,6 +354,7 @@ export default function BrainVaultView({
   );
 
   const startNewDoc = () => {
+    readRequest.current++;
     setSelectedDoc(null);
     setDocEditPath("");
     setDocTitle("");
@@ -368,9 +367,10 @@ export default function BrainVaultView({
   };
 
   const startEditDoc = (doc: BrainDocDTO) => {
+    readRequest.current++;
     setDocEditPath(doc.path || "");
     setDocTitle(doc.title);
-    setDocSpace(doc.space_id || fallbackSpace);
+    setDocSpace(doc.space_id || (doc.path.startsWith("shared/") ? "shared" : fallbackSpace));
     setDocCategory(doc.category || "knowledge");
     setDocSlug(doc.slug || "");
     setDocVisibility(doc.visibility || "space");
@@ -396,7 +396,7 @@ export default function BrainVaultView({
       onNotify("success", `已保存并提交至 Git：${saved.path}`);
       await loadBrain();
     } catch (err) {
-      onNotify("error", err instanceof Error ? err.message : "Failed to write Brain doc");
+      onNotify("error", err instanceof Error ? err.message : "文档保存失败");
     } finally {
       setSavingDoc(false);
     }
@@ -415,55 +415,23 @@ export default function BrainVaultView({
       setSecName("");
       setSecDesc("");
       setSecValue("");
-      onNotify("success", "Secret encrypted with XChaCha20-Poly1305");
+      onNotify("success", "已加密保存到当前空间");
       await loadSecrets();
     } catch (err) {
-      onNotify("error", err instanceof Error ? err.message : "Failed to save secret");
+      onNotify("error", err instanceof Error ? err.message : "密钥保存失败");
     } finally {
       setSavingSec(false);
     }
   };
 
   const handleDeleteSecret = async (space: string, name: string) => {
-    if (!window.confirm(`Delete secret ${space}/${name}?`)) return;
+    if (!window.confirm(`确认删除密钥 ${space}/${name}?`)) return;
     try {
       await api.deleteVaultSecret(space, name);
-      onNotify("info", `Deleted secret ${space}/${name}`);
+      onNotify("info", `已删除密钥 ${space}/${name}`);
       await loadSecrets();
     } catch (err) {
-      onNotify("error", err instanceof Error ? err.message : "Failed to delete secret");
-    }
-  };
-
-  const handleRegisterMCP = async () => {
-    if (!mcpName.trim() || savingMCP) return;
-    setSavingMCP(true);
-    try {
-      await api.registerExternalMCP({
-        name: mcpName.trim(),
-        url: mcpMode === "http" ? mcpURL.trim() || undefined : undefined,
-        bearer_token: mcpMode === "http" && mcpBearer.trim() ? mcpBearer.trim() : undefined,
-        command: mcpMode === "stdio" ? mcpCommand.trim() || undefined : undefined,
-        args:
-          mcpMode === "stdio" && mcpArgs.trim()
-            ? mcpArgs
-                .trim()
-                .split(/\s+/)
-                .filter(Boolean)
-            : undefined,
-        external_safe: mcpExtSafe,
-      });
-      setMcpName("");
-      setMcpURL("");
-      setMcpBearer("");
-      setMcpCommand("");
-      setMcpArgs("");
-      onNotify("success", "External MCP server mounted on /mcp");
-      await loadMCP();
-    } catch (err) {
-      onNotify("error", err instanceof Error ? err.message : "Failed to connect MCP server");
-    } finally {
-      setSavingMCP(false);
+      onNotify("error", err instanceof Error ? err.message : "删除密钥失败");
     }
   };
 
@@ -486,14 +454,13 @@ export default function BrainVaultView({
         </div>
 
         <SlidingTabs
-          ariaLabel="Brain and Vault sections"
+          ariaLabel="知识库与密钥"
           variant="pill"
           value={tab}
           onChange={setTab}
           items={[
             { id: "brain", label: "知识库", icon: <BookOpen className="size-3.5" /> },
             { id: "vault", label: "加密密钥", icon: <KeyRound className="size-3.5" /> },
-            { id: "mcp", label: "MCP 工具", icon: <Plug className="size-3.5" /> },
           ]}
         />
       </header>
@@ -501,7 +468,7 @@ export default function BrainVaultView({
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
         <div className="ade-view-enter mx-auto w-full max-w-5xl space-y-5">
           <p className="text-[12.5px] text-ink-3">
-            浏览知识文档、双链图谱和历史资料，管理空间密钥与 MCP 服务。
+            这里显示当前空间的文档和共享资料。密钥按空间隔离，外部工具请在「能力」中接入。
           </p>
 
       {/* TAB 1: BRAIN */}
@@ -511,7 +478,7 @@ export default function BrainVaultView({
             <div className="ade-card flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-[12px]">
               <div className="flex flex-wrap items-center gap-2 text-ink-2">
                 <Sparkles className="size-3.5 text-accent" />
-                <span className="font-medium text-ink">SAG2 衍生检索引擎</span>
+                <span className="font-medium text-ink">Hub 全局检索索引</span>
                 <ValuePill tone={sag2Status.available ? "green" : "orange"}>
                   {sag2Status.indexed_docs} 文档 · {sag2Status.indexed_chunks} 块
                 </ValuePill>
@@ -561,7 +528,7 @@ export default function BrainVaultView({
             <div className="max-h-[600px] flex-1 overflow-y-auto p-2 space-y-2">
               {docs.length === 0 ? (
                 <p className="px-3 py-8 text-center text-[12.5px] text-ink-3">
-                  暂无知识库文档。
+                  {debouncedQuery ? "没有匹配的文档，试试其他关键词。" : "这个空间还没有文档。"}
                 </p>
               ) : (
                 groupedDocs.map(([folder, items]) => {
@@ -606,7 +573,7 @@ export default function BrainVaultView({
                                     {d.title}
                                   </span>
                                   {d.visibility === "external_safe" && (
-                                    <ValuePill tone="green">public</ValuePill>
+                                    <ValuePill tone="green">共享</ValuePill>
                                   )}
                                 </div>
                                 <span className="truncate font-mono text-[10.5px] text-ink-3">
@@ -630,11 +597,11 @@ export default function BrainVaultView({
               <div className="flex flex-1 flex-col gap-3 p-5">
                 <div className="flex items-center justify-between">
                   <h2 className="text-[14px] font-semibold text-ink">
-                    {docSlug ? `Edit ${docSlug}.md` : "New Brain Document"}
+                    {docSlug ? `编辑 ${docSlug}.md` : "新建文档"}
                   </h2>
                   <div className="flex items-center gap-2">
                     <Button variant="ghost" size="xs" onClick={() => setDocEditorOpen(false)}>
-                      Cancel
+                      取消
                     </Button>
                     <Button
                       variant="primary"
@@ -642,7 +609,7 @@ export default function BrainVaultView({
                       disabled={!docTitle.trim() || !docBody.trim() || savingDoc}
                       onClick={() => void handleSaveDoc()}
                     >
-                      {savingDoc ? "Committing…" : "Save & Git Commit"}
+                      {savingDoc ? "保存中…" : "保存到 Git"}
                     </Button>
                   </div>
                 </div>
@@ -651,69 +618,49 @@ export default function BrainVaultView({
                     type="text"
                     value={docTitle}
                     onChange={(e) => setDocTitle(e.target.value)}
-                    placeholder="Document title"
+                    placeholder="文档标题"
                     className="ade-input"
                   />
                   <input
                     type="text"
                     value={docSlug}
                     onChange={(e) => setDocSlug(e.target.value)}
-                    placeholder="Slug (auto from title)"
+                    placeholder="文件名（默认根据标题生成）"
                     className="ade-input font-mono text-[12px]"
                   />
                 </div>
                 <div className="grid grid-cols-3 gap-2.5">
-                  {spaces.length > 0 ? (
-                    <select
-                      value={docSpace || fallbackSpace}
-                      onChange={(e) => setDocSpace(e.target.value)}
-                      className="ade-input text-[12px]"
-                    >
-                      {docSpace && !spaces.some((s) => s.id === docSpace) && (
-                        <option value={docSpace}>{docSpace}</option>
-                      )}
-                      {spaces.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.name} ({s.id})
-                        </option>
-                      ))}
-                      <option value="shared">shared（跨空间公共）</option>
-                    </select>
-                  ) : (
-                    <input
-                      type="text"
-                      value={docSpace}
-                      onChange={(e) => setDocSpace(e.target.value)}
-                      placeholder="Space ID（如 default）"
-                      className="ade-input text-[12px]"
-                    />
-                  )}
+                  <select value={docSpace || fallbackSpace} aria-label="文档空间" disabled={!!docEditPath}
+                    onChange={(e) => setDocSpace(e.target.value)} className="ade-input text-[12px]">
+                    <option value={fallbackSpace}>{spaces.find((x) => x.id === fallbackSpace)?.name || fallbackSpace}</option>
+                    <option value="shared">跨空间共享</option>
+                  </select>
                   <select
                     value={docCategory}
                     onChange={(e) => setDocCategory(e.target.value)}
                     className="ade-input text-[12px]"
                   >
-                    <option value="knowledge">knowledge</option>
-                    <option value="adrs">adrs</option>
-                    <option value="postmortems">postmortems</option>
-                    <option value="projects">projects</option>
-                    <option value="skills">skills</option>
+                    <option value="knowledge">知识</option>
+                    <option value="adrs">决策记录</option>
+                    <option value="postmortems">复盘</option>
+                    <option value="projects">项目</option>
+                    <option value="skills">技能</option>
                   </select>
                   <select
                     value={docVisibility}
                     onChange={(e) => setDocVisibility(e.target.value)}
                     className="ade-input text-[12px]"
                   >
-                    <option value="space">space</option>
-                    <option value="private">private</option>
-                    <option value="external_safe">external_safe</option>
+                    <option value="space">空间内可见</option>
+                    <option value="private">私有</option>
+                    <option value="external_safe">可用于外部接待</option>
                   </select>
                 </div>
                 <textarea
                   rows={12}
                   value={docBody}
                   onChange={(e) => setDocBody(e.target.value)}
-                  placeholder="Write Markdown knowledge, ADRs, conventions, or agent skills…"
+                  placeholder="用 Markdown 记录知识、决策、规范或技能…"
                   className="ade-input flex-1 resize-none font-mono text-[12.5px]"
                 />
               </div>
@@ -840,73 +787,50 @@ export default function BrainVaultView({
       {tab === "vault" && (
         <div key="tab-vault" className="ade-tab-enter grid grid-cols-1 gap-4 lg:grid-cols-[360px_minmax(0,1fr)]">
           <div className="ade-card space-y-3 p-5">
-            <h2 className="text-[14px] font-semibold text-ink">Store Encrypted Secret</h2>
+            <h2 className="text-[14px] font-semibold text-ink">添加或更新密钥</h2>
             <p className="text-[12px] text-ink-3">
-              Sealed with XChaCha20-Poly1305 bound to (tenant, space, name). Plaintext is never returned via UI or MCP listings.
+              使用同名密钥会覆盖旧值。保存后只能查看名称和说明，不能在列表中读回原文。
             </p>
-            {spaces.length > 0 ? (
-              <select
-                value={secSpace || fallbackSpace}
-                onChange={(e) => setSecSpace(e.target.value)}
-                className="ade-input"
-              >
-                {secSpace && !spaces.some((s) => s.id === secSpace) && (
-                  <option value={secSpace}>{secSpace}</option>
-                )}
-                {spaces.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name} ({s.id})
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <input
-                type="text"
-                value={secSpace}
-                onChange={(e) => setSecSpace(e.target.value)}
-                placeholder="Space ID（如 default）"
-                className="ade-input"
-              />
-            )}
+            <p className="text-sm">当前空间 · {spaces.find((x) => x.id === secSpace)?.name || secSpace}</p>
             <input
               type="text"
               value={secName}
               onChange={(e) => setSecName(e.target.value)}
-              placeholder="Secret name (e.g. GITHUB_TOKEN)"
+              placeholder="密钥名称，例如 GITHUB_TOKEN"
               className="ade-input font-mono text-[12.5px]"
             />
             <input
               type="text"
               value={secDesc}
               onChange={(e) => setSecDesc(e.target.value)}
-              placeholder="Short description"
+              placeholder="用途说明（选填）"
               className="ade-input"
             />
             <input
               type="password"
               value={secValue}
               onChange={(e) => setSecValue(e.target.value)}
-              placeholder="Secret value (write-only)"
+              placeholder="密钥内容（仅写入）"
               className="ade-input font-mono text-[12.5px]"
             />
             <Button
               variant="primary"
               size="sm"
               className="w-full"
-              disabled={!secName.trim() || !secValue || savingSec}
+              disabled={!secSpace || !secName.trim() || !secValue || savingSec}
               onClick={() => void handlePutSecret()}
             >
-              {savingSec ? "Encrypting…" : "Save Secret"}
+              {savingSec ? "加密中…" : "加密保存"}
             </Button>
           </div>
 
           <div className="ade-card overflow-hidden">
             <div className="flex items-center justify-between border-b border-line px-4 py-3">
-              <span className="text-[13px] font-semibold text-ink">Vault Inventory</span>
+              <span className="text-[13px] font-semibold text-ink">当前空间的密钥</span>
               <ValuePill tone="neutral">{secrets.length}</ValuePill>
             </div>
             {secrets.length === 0 ? (
-              <p className="p-8 text-center text-[13px] text-ink-3">No secrets stored yet.</p>
+              <p className="p-8 text-center text-[13px] text-ink-3">这个空间还没有密钥。</p>
             ) : (
               <div className="divide-y divide-line">
                 {secrets.map((s) => (
@@ -932,7 +856,7 @@ export default function BrainVaultView({
                       onClick={() => void handleDeleteSecret(s.space_id, s.name)}
                     >
                       <Trash2 className="size-3.5" />
-                      Delete
+                      删除
                     </Button>
                   </div>
                 ))}
@@ -942,131 +866,7 @@ export default function BrainVaultView({
         </div>
       )}
 
-      {/* TAB 3: EXTERNAL MCP */}
-      {tab === "mcp" && (
-        <div key="tab-mcp" className="ade-tab-enter grid grid-cols-1 gap-4 lg:grid-cols-[380px_minmax(0,1fr)]">
-          <div className="ade-card space-y-3 p-5">
-            <div className="flex items-center justify-between">
-              <h2 className="text-[14px] font-semibold text-ink">Connect Upstream MCP</h2>
-              <SlidingTabs
-                ariaLabel="MCP transport"
-                variant="segmented"
-                value={mcpMode}
-                onChange={setMcpMode}
-                items={[
-                  { id: "http", label: "HTTP" },
-                  { id: "stdio", label: "STDIO" },
-                ]}
-              />
-            </div>
 
-            <input
-              type="text"
-              value={mcpName}
-              onChange={(e) => setMcpName(e.target.value)}
-              placeholder="Server namespace (e.g. linear, github)"
-              className="ade-input font-mono text-[12.5px]"
-            />
-
-            {mcpMode === "http" ? (
-              <>
-                <input
-                  type="url"
-                  value={mcpURL}
-                  onChange={(e) => setMcpURL(e.target.value)}
-                  placeholder="https://mcp.example.com/mcp"
-                  className="ade-input font-mono text-[12.5px]"
-                />
-                <input
-                  type="password"
-                  value={mcpBearer}
-                  onChange={(e) => setMcpBearer(e.target.value)}
-                  placeholder="Optional Bearer token"
-                  className="ade-input font-mono text-[12.5px]"
-                />
-              </>
-            ) : (
-              <>
-                <input
-                  type="text"
-                  value={mcpCommand}
-                  onChange={(e) => setMcpCommand(e.target.value)}
-                  placeholder="Command (e.g. npx)"
-                  className="ade-input font-mono text-[12.5px]"
-                />
-                <input
-                  type="text"
-                  value={mcpArgs}
-                  onChange={(e) => setMcpArgs(e.target.value)}
-                  placeholder="Arguments (e.g. -y @modelcontextprotocol/server-github)"
-                  className="ade-input font-mono text-[12.5px]"
-                />
-                <p className="text-[11.5px] text-ink-3">
-                  Requires Hub flag <code className="font-mono">--allow-stdio-mcp</code> (disabled by default for Hub isolation).
-                </p>
-              </>
-            )}
-
-            <label className="inline-flex items-center gap-2 text-[12px] text-ink-2">
-              <input
-                type="checkbox"
-                checked={mcpExtSafe}
-                onChange={(e) => setMcpExtSafe(e.target.checked)}
-                className="accent-[var(--accent)]"
-              />
-              Expose under <code className="font-mono">external_safe</code> visibility
-            </label>
-
-            <Button
-              variant="primary"
-              size="sm"
-              className="w-full"
-              disabled={!mcpName.trim() || savingMCP}
-              onClick={() => void handleRegisterMCP()}
-            >
-              {savingMCP ? "Connecting…" : "Mount MCP Server"}
-            </Button>
-          </div>
-
-          <div className="ade-card overflow-hidden">
-            <div className="flex items-center justify-between border-b border-line px-4 py-3">
-              <span className="text-[13px] font-semibold text-ink">Mounted Proxy Servers</span>
-              <ValuePill tone="neutral">{mcpServers.length}</ValuePill>
-            </div>
-            {mcpServers.length === 0 ? (
-              <p className="p-8 text-center text-[13px] text-ink-3">
-                No external MCP servers mounted yet. Built-in Alex Brain, Context, HTML Publish & Vault tools are always active at <code className="font-mono">/mcp</code>.
-              </p>
-            ) : (
-              <div className="divide-y divide-line">
-                {mcpServers.map((s) => (
-                  <div key={s.name} className="space-y-1.5 px-4 py-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-[13px] font-semibold text-ink">{s.name}</span>
-                      <ValuePill tone={s.external_safe ? "green" : "neutral"}>
-                        {s.external_safe ? "external_safe" : "private"}
-                      </ValuePill>
-                    </div>
-                    <p className="truncate font-mono text-[11.5px] text-ink-3">
-                      {s.url || s.command}
-                    </p>
-                    <div className="flex flex-wrap gap-1 pt-0.5">
-                      {s.tools.map((tool) => (
-                        <span
-                          key={tool}
-                          className="rounded-control bg-inset px-2 py-0.5 font-mono text-[11px] text-ink-2 shadow-hairline"
-                        >
-                          {tool}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
         </div>
       </div>
     </div>
