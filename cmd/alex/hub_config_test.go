@@ -14,6 +14,17 @@ import (
 	"github.com/open-alex/alex/internal/store/sqlite"
 )
 
+func TestHubCostLimitsAreOptIn(t *testing.T) {
+	t.Parallel()
+	var home string
+	flags := newHubCmd(&home).Flags()
+	for _, name := range []string{"max-run-cost", "max-matter-cost", "max-daily-cost"} {
+		if got, err := flags.GetFloat64(name); err != nil || got != 0 {
+			t.Errorf("--%s default = %v, err = %v, want 0", name, got, err)
+		}
+	}
+}
+
 func TestHubFileConfigAndBackupArchive(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

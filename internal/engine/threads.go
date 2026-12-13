@@ -2622,7 +2622,7 @@ func fallbackTitleStr(v, fallback string) string {
 // Check before materializing front-desk targets and again on actual admission,
 // since concurrent runs can consume budget between those two steps.
 func (s *Service) checkTurnBudget(ctx context.Context, scope domain.AuthScope, matter *domain.Matter, now time.Time) error {
-	spent, err := s.store.Runs().SumSpentSince(ctx, scope, utcDayStart(now))
+	limits, spent, err := s.budgetSnapshot(ctx, scope, now)
 	if err != nil {
 		return fmt.Errorf("engine.send_turn.daily_spent: %w", err)
 	}
@@ -2630,7 +2630,7 @@ func (s *Service) checkTurnBudget(ctx context.Context, scope domain.AuthScope, m
 	if matter != nil {
 		target = *matter
 	}
-	if err := CheckBudget(target, 0, spent, s.BudgetLimits()); err != nil {
+	if err := CheckBudget(target, 0, spent, limits); err != nil {
 		s.metrics.LoopCapHits.WithLabelValues("budget_precheck").Inc()
 		return fmt.Errorf("engine.send_turn.budget: %w", err)
 	}

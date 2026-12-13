@@ -558,11 +558,11 @@ func (s *Service) AdvanceMatterDAG(ctx context.Context, scope domain.AuthScope, 
 
 func (s *Service) dispatchExistingStep(ctx context.Context, scope domain.AuthScope, matter domain.Matter, step domain.Step) (domain.Run, error) {
 	now := s.now()
-	dailySpent, err := s.store.Runs().SumSpentSince(ctx, scope, utcDayStart(now))
+	limits, dailySpent, err := s.budgetSnapshot(ctx, scope, now)
 	if err != nil {
 		return domain.Run{}, err
 	}
-	if budgetErr := CheckBudget(matter, 0, dailySpent, s.BudgetLimits()); budgetErr != nil {
+	if budgetErr := CheckBudget(matter, 0, dailySpent, limits); budgetErr != nil {
 		s.metrics.LoopCapHits.WithLabelValues("budget_precheck").Inc()
 		if _, gErr := s.openBudgetGate(ctx, scope, matter, step, domain.Run{}, budgetErr.Error()); gErr != nil {
 			obs.Logger(ctx).Warn("open DAG budget gate failed", "step_id", step.ID, "err", gErr)

@@ -104,7 +104,6 @@ func (s *Service) TriggerDeepRepoProfile(
 		CallerVisibility:      domain.VisibilitySpace,
 		CallerToolsRestricted: true,
 		CallerAllowedTools:    deepProfileAllowedTools,
-		MaxBudgetUSD:          1.5,
 	})
 	if err != nil {
 		return DeepRepoProfileLaunch{}, fmt.Errorf("deep_profile.create_matter: %w", err)

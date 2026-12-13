@@ -255,6 +255,9 @@ func TestRepoProfilerDeterministicSyncTwoLayerLayoutAndQuotaFallbackChain(t *tes
 	if err != nil || m.SourceChannel != domain.RepoProfilerSourceChannel || !m.AllowedToolsRestricted {
 		t.Fatalf("unexpected deep profile matter: err=%v matter=%+v", err, m)
 	}
+	if m.MaxBudgetUSD != 0 {
+		t.Fatalf("deep profiling must inherit the Hub budget, got override %v", m.MaxBudgetUSD)
+	}
 	th, err := st.Threads().GetThread(ctx, scope, m.ThreadID)
 	if err != nil || th.State != domain.ThreadStateArchived {
 		t.Fatalf("expected backing thread archived, err=%v th=%+v", err, th)

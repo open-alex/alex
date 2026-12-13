@@ -363,9 +363,9 @@ func newHubCmd(homeOverride *string) *cobra.Command {
 	cmd.Flags().StringSliceVar(&trustedProxies, "trusted-proxy", nil, "Trusted reverse-proxy IP/CIDR whose X-Forwarded-* headers are honored (repeatable)")
 	cmd.Flags().BoolVar(&allowStdioMCP, "allow-stdio-mcp", false, "Allow Hub to spawn local stdio MCP server subprocesses via API (disabled by default)")
 	cmd.Flags().BoolVar(&bootstrapToken, "bootstrap-token", false, "Issue and print a fresh owner access token on startup")
-	cmd.Flags().Float64Var(&maxRunCost, "max-run-cost", 5.0, "Hard per-Run cost cap in USD (0 disables)")
-	cmd.Flags().Float64Var(&maxMatterCost, "max-matter-cost", 25.0, "Default hard per-Matter cost cap in USD (0 disables)")
-	cmd.Flags().Float64Var(&maxDailyCost, "max-daily-cost", 100.0, "Hard global daily cost cap in USD (0 disables)")
+	cmd.Flags().Float64Var(&maxRunCost, "max-run-cost", 0, "Hard per-Run cost cap in USD (0 disables)")
+	cmd.Flags().Float64Var(&maxMatterCost, "max-matter-cost", 0, "Default hard per-Matter cost cap in USD (0 disables)")
+	cmd.Flags().Float64Var(&maxDailyCost, "max-daily-cost", 0, "Hard global daily cost cap in USD (0 disables)")
 	return cmd
 }
 

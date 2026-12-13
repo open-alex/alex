@@ -22,10 +22,6 @@ const (
 	OutboxTopicGateResolved = "gate.resolved"
 	// OutboxTopicMatterMilestone is emitted transactionally when a derived Matter reaches a milestone state.
 	OutboxTopicMatterMilestone = "matter.milestone"
-
-	defaultMaxRunCostUSD    = 5.0
-	defaultMaxMatterCostUSD = 25.0
-	defaultMaxDailyCostUSD  = 100.0
 )
 
 // DispatchStartRunPayload is the JSON body stored in OutboxTopicNodeStartRun.
@@ -221,12 +217,7 @@ func NewService(store domain.Store, metrics *obs.Metrics) *Service {
 		repoProfileInFlight: make(map[string]struct{}),
 		repoProfileFailures: make(map[string]repoProfileBackoffState),
 		modelCatalog:        NewModelCatalog(),
-		budgetLimits: BudgetLimits{
-			MaxRunCostUSD:    defaultMaxRunCostUSD,
-			MaxMatterCostUSD: defaultMaxMatterCostUSD,
-			MaxDailyCostUSD:  defaultMaxDailyCostUSD,
-		},
-		defaultFallbacks: []string{"claude-code", "codex", "agy"},
+		defaultFallbacks:    []string{"claude-code", "codex", "agy"},
 	}
 }
 
@@ -524,11 +515,11 @@ func (s *Service) DispatchRun(ctx context.Context, scope domain.AuthScope, matte
 	}
 
 	now := s.now()
-	dailySpent, err := s.store.Runs().SumSpentSince(ctx, scope, utcDayStart(now))
+	limits, dailySpent, err := s.budgetSnapshot(ctx, scope, now)
 	if err != nil {
 		return domain.Run{}, ScheduleResult{}, fmt.Errorf("engine.dispatch_run.daily_spent: %w", err)
 	}
-	if budgetErr := CheckBudget(matter, 0, dailySpent, s.BudgetLimits()); budgetErr != nil {
+	if budgetErr := CheckBudget(matter, 0, dailySpent, limits); budgetErr != nil {
 		s.metrics.LoopCapHits.WithLabelValues("budget_precheck").Inc()
 		if _, gErr := s.openBudgetGate(ctx, scope, matter, domain.Step{}, domain.Run{}, budgetErr.Error()); gErr != nil {
 			obs.Logger(ctx).Warn("open pre-dispatch budget gate failed", "matter_id", matter.ID, "err", gErr)
@@ -893,7 +884,7 @@ func (s *Service) CheckActiveRunBudget(ctx context.Context, scope domain.AuthSco
 		}
 	}
 	now := s.now()
-	dailySpent, err := s.store.Runs().SumSpentSince(ctx, scope, utcDayStart(now))
+	limits, dailySpent, err := s.budgetSnapshot(ctx, scope, now)
 	if err != nil {
 		return err
 	}
@@ -902,7 +893,7 @@ func (s *Service) CheckActiveRunBudget(ctx context.Context, scope domain.AuthSco
 	budgetErr := CheckBudget(domain.Matter{
 		MaxBudgetUSD: matter.MaxBudgetUSD,
 		SpentUSD:     matter.SpentUSD - run.CostUSD,
-	}, run.CostUSD, dailySpent-run.CostUSD, s.BudgetLimits())
+	}, run.CostUSD, dailySpent-run.CostUSD, limits)
 	if budgetErr == nil {
 		return nil
 	}
@@ -1791,6 +1782,17 @@ func (s *Service) openBudgetGate(ctx context.Context, scope domain.AuthScope, ma
 		s.onGateOpened(g)
 	}
 	return g, err
+}
+
+// budgetSnapshot uses one settings snapshot per decision. Disabled daily limits
+// must not make admission or progress depend on aggregating historical runs.
+func (s *Service) budgetSnapshot(ctx context.Context, scope domain.AuthScope, now time.Time) (BudgetLimits, float64, error) {
+	limits := s.BudgetLimits()
+	if limits.MaxDailyCostUSD <= 0 {
+		return limits, 0, nil
+	}
+	spent, err := s.store.Runs().SumSpentSince(ctx, scope, utcDayStart(now))
+	return limits, spent, err
 }
 
 func utcDayStart(t time.Time) time.Time {

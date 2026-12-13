@@ -299,9 +299,9 @@ export default function SettingsView({
   // ---------------- GENERAL SETTINGS STATE ----------------
   const [hubSettings, setHubSettings] = useState<HubSettingsDTO | null>(null);
   const [publicWebURL, setPublicWebURL] = useState("");
-  const [maxRunUSD, setMaxRunUSD] = useState("5");
-  const [maxMatterUSD, setMaxMatterUSD] = useState("25");
-  const [maxDailyUSD, setMaxDailyUSD] = useState("100");
+  const [maxRunUSD, setMaxRunUSD] = useState("");
+  const [maxMatterUSD, setMaxMatterUSD] = useState("");
+  const [maxDailyUSD, setMaxDailyUSD] = useState("");
   const [savingSettings, setSavingSettings] = useState(false);
 
   const loadHubSettings = useCallback(async () => {
@@ -642,11 +642,11 @@ export default function SettingsView({
 
   // ---------------- GENERAL HANDLERS ----------------
   const handleSaveSettings = async () => {
-    if (savingSettings) return;
+    if (!hubSettings || savingSettings) return;
     const r = Number.parseFloat(maxRunUSD);
     const m = Number.parseFloat(maxMatterUSD);
     const d = Number.parseFloat(maxDailyUSD);
-    if ([r, m, d].some((n) => Number.isNaN(n) || n < 0)) {
+    if ([r, m, d].some((n) => !Number.isFinite(n) || n < 0)) {
       onNotify("error", "预算上限必须为大于等于 0 的数字");
       return;
     }
@@ -767,6 +767,11 @@ export default function SettingsView({
     return map;
   }, [masks]);
 
+  const activeBudgetCount = hubSettings
+    ? [hubSettings.max_run_cost_usd, hubSettings.max_matter_cost_usd, hubSettings.max_daily_cost_usd]
+        .filter((value) => value > 0).length
+    : 0;
+
   const navGroups: Array<{
     title: string;
     items: Array<{
@@ -839,9 +844,9 @@ export default function SettingsView({
         },
         {
           id: "general",
-          label: "通用与费用护栏",
-          dot: "green",
-          meta: hubSettings ? `$${hubSettings.max_daily_cost_usd}/日` : "基线",
+          label: "通用与费用预算",
+          dot: activeBudgetCount ? "green" : "muted",
+          meta: !hubSettings ? "—" : activeBudgetCount ? `已启用 ${activeBudgetCount} 项` : "默认预算已关",
         },
       ],
     },
@@ -1456,10 +1461,10 @@ export default function SettingsView({
             <div key="tab-general" className="ade-tab-enter space-y-5">
               <div className="border-b border-line pb-3.5">
                 <h2 className="text-[17px] font-semibold tracking-tight text-ink">
-                  通用与费用护栏
+                  通用与费用预算
                 </h2>
                 <p className="mt-1 text-[12.5px] text-ink-3">
-                  配置公网访问基址与三层费用硬闸；触及任一上限时系统自动停机并开启审批 Gate，不会偷偷继续扣费，改动即时写回 <code className="font-mono">config.toml</code>。
+                  配置对外访问地址和费用上限。保存后立即生效。
                 </p>
               </div>
               <div className="ade-card space-y-4 p-5">
@@ -1485,9 +1490,13 @@ export default function SettingsView({
                   </label>
                 </div>
 
+                <p className="text-[12.5px] leading-relaxed text-ink-2">
+                  订阅用户可保留默认值 0。每项填 0 关闭，填正数启用，超出上限时会暂停相关执行或阻止派发。
+                  关闭后仍统计用量，服务商额度和单独设置的事项预算仍然有效。
+                </p>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <label className="flex flex-col gap-1 text-[11.5px] text-ink-3">
-                    <span>单 Run 预算硬闸 (USD)</span>
+                    <span>单次运行上限 (USD)</span>
                     <input
                       type="number"
                       min="0"
@@ -1498,7 +1507,7 @@ export default function SettingsView({
                     />
                   </label>
                   <label className="flex flex-col gap-1 text-[11.5px] text-ink-3">
-                    <span>单 Matter 预算硬闸 (USD)</span>
+                    <span>每个事项的默认上限 (USD)</span>
                     <input
                       type="number"
                       min="0"
@@ -1509,7 +1518,7 @@ export default function SettingsView({
                     />
                   </label>
                   <label className="flex flex-col gap-1 text-[11.5px] text-ink-3">
-                    <span>单日全局预算硬闸 (USD)</span>
+                    <span>每日总上限 (USD，UTC)</span>
                     <input
                       type="number"
                       min="0"
@@ -1551,7 +1560,7 @@ export default function SettingsView({
                   <Button
                     variant="primary"
                     size="sm"
-                    disabled={savingSettings}
+                    disabled={!hubSettings || savingSettings}
                     onClick={() => void handleSaveSettings()}
                   >
                     {savingSettings ? "保存中…" : "保存设置"}

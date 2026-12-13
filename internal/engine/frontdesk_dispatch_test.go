@@ -3,10 +3,12 @@ package engine_test
 import (
 	"encoding/json/v2"
 	"errors"
-	"github.com/open-alex/alex/internal/domain"
-	"github.com/open-alex/alex/internal/engine"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/engine"
 )
 
 func splitClassifier() *stubClassifier {
@@ -31,6 +33,19 @@ func TestFrontDeskDispatchBudget(t *testing.T) {
 	if err := st.Runs().UpdateRunProgress(ctx, scope, seed.Run.ID, domain.RunProgress{CostUSD: 148.1721}); err != nil {
 		t.Fatal(err)
 	}
+	if got := eng.BudgetLimits(); got != (engine.BudgetLimits{}) {
+		t.Fatalf("unexpected default caps: %+v", got)
+	}
+	run, err := st.Runs().GetRun(ctx, scope, seed.Run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.CostUSD != 148.1721 {
+		t.Fatalf("usage not recorded: %v", run.CostUSD)
+	}
+	if err := eng.CheckActiveRunBudget(ctx, scope, run); err != nil {
+		t.Fatalf("uncapped run blocked: %v", err)
+	}
 	eng.SetBudgetLimits(engine.BudgetLimits{MaxDailyCostUSD: 100})
 	eng.SetTriageTestHooks(splitClassifier(), &stubGenerator{})
 	for _, prompt := range []string{"检查界面，除此之外检查后台", "检查界面，另外检查后台"} {
@@ -50,6 +65,13 @@ func TestFrontDeskDispatchBudget(t *testing.T) {
 	turns, err := st.Threads().ListTurnsByThread(ctx, scope, main.ID, 10)
 	if err != nil || len(turns) != 1 {
 		t.Fatalf("unexpected receipt: %d %v", len(turns), err)
+	}
+	eng.SetBudgetLimits(engine.BudgetLimits{})
+	res, err := eng.SendFrontDeskMessage(ctx, scope, engine.SendFrontDeskInput{
+		Prompt: "检查界面，除此之外检查后台", SpaceID: main.SpaceID, HarnessInstanceID: "agy",
+	})
+	if err != nil || res.Turn == nil || len(res.SpawnedStreams) == 0 {
+		t.Fatalf("dispatch after disabling daily cap: %v, streams=%d", err, len(res.SpawnedStreams))
 	}
 }
 

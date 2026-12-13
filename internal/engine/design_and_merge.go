@@ -254,7 +254,8 @@ func BuildConflictResolverPrompt(current domain.Matter, upstreamIntent string, c
 	return b.String()
 }
 
-// BudgetLimits defines 3-tier cost hard caps (per-Run, per-Matter, and global daily).
+// BudgetLimits defines opt-in USD caps. Zero disables each Hub limit independently.
+// An explicit Matter budget still applies when the Hub default is disabled.
 type BudgetLimits struct {
 	MaxRunCostUSD    float64
 	MaxMatterCostUSD float64
