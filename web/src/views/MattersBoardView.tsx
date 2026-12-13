@@ -1,4 +1,4 @@
-import {activeStates, closedMessage, confirmClosure, executionSummary, idleReason, matchesMatter, needsDecision, unfinished, systemMatter} from "../lib/workStatus";
+import {activeStates, closedMessage, confirmClosure, executionSummary, idleReason, matchesMatter, matchesWorkFilter, systemMatter} from "../lib/workStatus";
 import { useEffect, useMemo, useState, type DragEvent } from "react";
 import { CircleAlert, Columns3, List, PanelLeft, Plus, Search, X } from "lucide-react";
 import {
@@ -150,11 +150,7 @@ export default function MattersBoardView({
   const filteredMatters = useMemo(() => {
     const q = query.trim().toLowerCase();
     return visibleScopeMatters.filter((m) => {
-      if (stateFilter==="live" && !activeStates(m).length) return false;
-      if (stateFilter==="running" && !activeStates(m).includes("running")) return false;
-      if (stateFilter==="needs" && !needsDecision(m,openGateCountByMatter.get(m.id))) return false;
-      if (stateFilter==="stopped" && !(unfinished(m) && !activeStates(m).length)) return false;
-      if (MATTER_STATES.some(state=>state===stateFilter) && m.state!==stateFilter) return false;
+      if (!matchesWorkFilter(m, stateFilter, openGateCountByMatter.get(m.id))) return false;
       if (sourceFilter !== "all" && normalizeSourceChannel(m.source_channel) !== sourceFilter) {
         return false;
       }
@@ -318,7 +314,12 @@ export default function MattersBoardView({
 
       <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2 text-xs text-ink-2">
         <select aria-label="筛选事项状态" className="rounded-md border border-line bg-surface px-2 py-1" value={stateFilter} onChange={e=>setStateFilter(e.target.value)}>
-          <option value="all">全部状态</option><option value="running">执行中</option><option value="live">有执行记录在途</option><option value="needs">等我处理</option><option value="stopped">未结束但没有执行</option>
+          <option value="all">全部状态</option>
+          <option value="unfinished">未结束</option>
+          <option value="running">执行中</option>
+          <option value="live">有执行记录在途</option>
+          <option value="needs">等我处理</option>
+          <option value="stopped">未结束但没有执行</option>
           {MATTER_STATES.map(state=><option key={state} value={state}>{getMatterStateMeta(state).label}</option>)}
         </select>
         <span aria-live="polite">{filteredMatters.length} 项</span>

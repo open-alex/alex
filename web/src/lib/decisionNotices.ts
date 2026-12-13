@@ -195,12 +195,12 @@ export function deskWork(streams: Stream[], matters: MatterDTO[], gates: GateDTO
     if (!m.thread_id || systemMatter(m)) continue;
     const s = linked.get(m.thread_id);
     const states = activeStates(m);
-    const label = executionSummary(states) || matterStatus(m);
+    const label = executionSummary(states) || (m.state === "active" ? "无执行" : matterStatus(m));
     const description =
       idleReason(m) ||
       (label === "待验收"
         ? outcomeText(m) || "查看最新结果后决定是否验收"
-        : (s && nextWakeupText(s)) || label);
+        : (s && nextWakeupText(s)) || "");
     const dest = { thread: m.thread_id, heading: m.title, description, label, archived: false };
     if (unfinished(m)) open.set(m.id, dest);
     if (states.includes("running")) executing.set(dest.thread, dest);

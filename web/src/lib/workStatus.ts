@@ -52,6 +52,18 @@ export function needsDecision(m: MatterDTO, gates = 0) {
   );
 }
 
+export function matchesWorkFilter(m: MatterDTO, filter: string, gates = 0) {
+  switch (filter) {
+    case "all": return true;
+    case "unfinished": return unfinished(m);
+    case "running": return activeStates(m).includes("running");
+    case "live": return activeStates(m).length > 0;
+    case "needs": return needsDecision(m,gates);
+    case "stopped": return unfinished(m) && !activeStates(m).length;
+    default: return m.state === filter;
+  }
+}
+
 export function matchesMatter(m: MatterDTO, q: string) {
   return [
     m.title,

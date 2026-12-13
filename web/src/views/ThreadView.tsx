@@ -634,7 +634,7 @@ export default function ThreadView({
   const isMatterClosed = isTerminalMatterState(matter?.state);
   const isThreadArchived = thread?.state === "archived";
   const readOnlyBanner = isMatterClosed
-    ? `该事项已${matter?.state === "canceled" ? "取消" : "完成"}，点击右上角「重新打开」或在看板拖拽回「未结束」后再继续对话。`
+    ? `该事项已${matter?.state === "canceled" ? "取消" : "完成"}，点击右上角「重新打开」或在看板拖拽回「推进阶段」后再继续对话。`
     : isThreadArchived
       ? "该会话已归档，在右上角菜单取消归档后可继续对话。"
       : null;

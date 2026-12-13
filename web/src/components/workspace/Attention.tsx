@@ -44,7 +44,7 @@ export function Attention({
       </span>
       <span>
         <strong>{d.heading}</strong>
-        <small>{d.description}</small>
+        {d.description && d.description !== d.label && <small>{d.description}</small>}
       </span>
       <span>
         {d.label}

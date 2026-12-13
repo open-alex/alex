@@ -102,6 +102,24 @@ try {
   const view = deskWork(feeds,sample,[],"main");
   assert.equal(view.buckets.执行中.length,0);
   assert.equal(view.buckets.未结束.length,2);
+  const { matchesWorkFilter,systemMatter } = await vite.ssrLoadModule("/src/lib/workStatus.ts");
+  const { getMatterStateMeta } = await vite.ssrLoadModule("/src/components/ade/StatusPills.tsx");
+  assert.notEqual(getMatterStateMeta("active").label,"未结束");
+  assert.notEqual(view.buckets.未结束[0].description, view.buckets.未结束[0].label);
+  const inBoard = (rows,filter) => rows.filter(m => !systemMatter(m) && matchesWorkFilter(m,filter));
+  assert.equal(inBoard(sample,"unfinished").length,2);
+  assert.equal(inBoard(sample,"active").length,1);
+  assert.equal(inBoard(sample,"verifying").length,1);
+  const matrix = ["active","verifying","intake","waiting_human","waiting_external","done","canceled"].flatMap(
+    state => ["running","queued","dispatching","awaiting_approval","cancelling","outcome_unknown","canceled","succeeded"]
+      .map(latest_run_state => ({...stopped,state,latest_run_state,id:state+latest_run_state,thread_id:state+latest_run_state})));
+  assert.equal(inBoard(matrix,"unfinished").length,40);
+  assert.deepEqual(inBoard(matrix,"unfinished").map(m=>m.thread_id),deskWork([],matrix,[],"main").buckets.未结束.map(x=>x.thread));
+  const {default: Board} = await vite.ssrLoadModule("/src/views/MattersBoardView.tsx");
+  const boardMarkup = renderToStaticMarkup(createElement(Board,{drafts:{},matters:sample,gates:[],nodes:[]}));
+  assert.match(boardMarkup,/<option value="unfinished">未结束<\/option>/);
+  assert.match(boardMarkup,/<option value="active">推进阶段<\/option>/);
+
   assert.equal(view.needs,1);
   assert.equal(view.buckets.等我处理[0].thread,"two");
   assert.equal(view.buckets.等我处理[0].label,"待验收");

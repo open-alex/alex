@@ -3,7 +3,7 @@ import type { Goal } from "../api/client";
 import { ExecutionLine, executionLabel } from "../components/ade/ExecutionLine";
 
 const matterStates: Record<string,string> = {
-  intake: "待规划", active: "未结束", waiting_human: "等你决定",
+  intake: "待规划", active: "推进阶段", waiting_human: "等你决定",
   waiting_external: "等待外部条件", verifying: "待验收", done: "已完成", canceled: "已取消",
 };
 const gateStates: Record<string,string> = {

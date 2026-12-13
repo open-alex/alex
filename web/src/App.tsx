@@ -607,16 +607,7 @@ export function App() {
   };
 
   const onlineNodeCount = useMemo(() => nodes.filter((n) => n.state === "online").length, [nodes]);
-  const openMatterCount = useMemo(
-    () =>
-      matters.filter(
-        (m) =>
-          m.state !== "done" &&
-          m.state !== "canceled" &&
-          !(m.source_channel ?? "").trim().toLowerCase().startsWith("system:"),
-      ).length,
-    [matters],
-  );
+  const openMatterCount = desk.buckets.未结束.length;
   const activeNodesCount = useMemo(
     () => nodes.filter((n) => !isNodeRevoked(n)).length,
     [nodes],
@@ -1149,12 +1140,8 @@ function stripTooltipMarkdown(text?: string): string {
             <Kanban className="size-3.5 shrink-0 text-ink-3" />
             <span className="truncate">事项看板</span>
           </span>
-          {desk.needs > 0 ? (
-            <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-orange px-1 font-mono text-[10px] font-bold text-black tabular-nums">
-              {desk.needs}
-            </span>
-          ) : openMatterCount > 0 ? (
-            <span className="font-mono text-[11px] text-ink-3 tabular-nums">
+          {openMatterCount > 0 ? (
+            <span className="font-mono text-[11px] text-ink-3 tabular-nums" title="当前空间未结束的个人事项">
               {openMatterCount}
             </span>
           ) : null}
