@@ -1205,8 +1205,9 @@ func (p *Plugin) sendInteractiveCard(ctx context.Context, target plugin.ReplyTar
 }
 
 func (p *Plugin) sendMessage(ctx context.Context, target plugin.ReplyTarget, msgType, contentJSON string) (string, error) {
-	// Reply in thread/to message when replying in a group/topic chat.
-	if target.ReplyToMessageID != "" && (target.ChatType == "group" || target.ThreadID != "") {
+	// Quote-reply to the originating message in both P2P and group/topic chats so interleaved
+	// conversations remain clearly linked; fall back to Create if the parent message was recalled.
+	if target.ReplyToMessageID != "" {
 		req := larkim.NewReplyMessageReqBuilder().
 			MessageId(target.ReplyToMessageID).
 			Body(larkim.NewReplyMessageReqBodyBuilder().
@@ -1216,16 +1217,23 @@ func (p *Plugin) sendMessage(ctx context.Context, target plugin.ReplyTarget, msg
 				Build()).
 			Build()
 		resp, err := p.client.Im.Message.Reply(ctx, req)
-		if err != nil {
-			return "", fmt.Errorf("feishu.reply_%s: %w", msgType, err)
+		if err == nil && resp.Success() {
+			if resp.Data != nil && resp.Data.MessageId != nil {
+				return *resp.Data.MessageId, nil
+			}
+			return "", nil
 		}
-		if !resp.Success() {
+		if target.ChatID == "" {
+			if err != nil {
+				return "", fmt.Errorf("feishu.reply_%s: %w", msgType, err)
+			}
 			return "", fmt.Errorf("feishu.reply_%s: code %d: %s", msgType, resp.Code, resp.Msg)
 		}
-		if resp.Data != nil && resp.Data.MessageId != nil {
-			return *resp.Data.MessageId, nil
+		if err != nil {
+			p.logger.Warn("feishu reply failed, falling back to direct create", "reply_to", target.ReplyToMessageID, "msg_type", msgType, "err", err)
+		} else {
+			p.logger.Warn("feishu reply rejected, falling back to direct create", "reply_to", target.ReplyToMessageID, "msg_type", msgType, "code", resp.Code, "msg", resp.Msg)
 		}
-		return "", nil
 	}
 
 	receiveIDType := "chat_id"

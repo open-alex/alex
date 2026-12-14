@@ -306,20 +306,34 @@ func (a *mcpThreadUpdateAdapter) PostThreadUpdate(ctx context.Context, scope dom
 		spaceID = thread.SpaceID
 	}
 	matterID := in.MatterID
+	replyToMsgID := ""
+	if matterID != "" {
+		if m, mErr := a.store.Matters().GetMatter(ctx, scope, matterID); mErr == nil && m.OriginTurnID != "" {
+			if ot, otErr := a.store.Threads().GetTurn(ctx, scope, m.OriginTurnID); otErr == nil {
+				replyToMsgID = strings.TrimSpace(ot.SourceMessageID)
+			}
+		}
+	}
+	if replyToMsgID == "" && in.TurnID != "" {
+		if t, tErr := a.store.Threads().GetTurn(ctx, scope, in.TurnID); tErr == nil {
+			replyToMsgID = strings.TrimSpace(t.SourceMessageID)
+		}
+	}
 	payloadMap := map[string]any{
-		"event_id":       eventID,
-		"thread_id":      thread.ID,
-		"turn_id":        in.TurnID,
-		"run_id":         in.RunID,
-		"matter_id":      matterID,
-		"space_id":       spaceID,
-		"source_channel": thread.SourceChannel,
-		"title":          in.Title,
-		"markdown":       in.Markdown,
-		"link_url":       in.LinkURL,
-		"link_label":     in.LinkLabel,
-		"seq":            seq,
-		"occurred_at":    now,
+		"event_id":            eventID,
+		"thread_id":           thread.ID,
+		"turn_id":             in.TurnID,
+		"run_id":              in.RunID,
+		"matter_id":           matterID,
+		"space_id":            spaceID,
+		"source_channel":      thread.SourceChannel,
+		"reply_to_message_id": replyToMsgID,
+		"title":               in.Title,
+		"markdown":            in.Markdown,
+		"link_url":            in.LinkURL,
+		"link_label":          in.LinkLabel,
+		"seq":                 seq,
+		"occurred_at":         now,
 	}
 	payloadJSON, mErr := json.Marshal(payloadMap)
 	if mErr != nil {
@@ -534,9 +548,15 @@ func New(
 				}
 			}
 			sourceChannel := ""
+			originMsgID := ""
 			if scope.TenantID != "" && g.MatterID != "" {
 				if m, mLookupErr := store.Matters().GetMatter(context.Background(), scope, g.MatterID); mLookupErr == nil {
 					sourceChannel = m.SourceChannel
+					if m.OriginTurnID != "" {
+						if ot, otErr := store.Threads().GetTurn(context.Background(), scope, m.OriginTurnID); otErr == nil {
+							originMsgID = strings.TrimSpace(ot.SourceMessageID)
+						}
+					}
 				}
 			}
 			if sourceChannel == "" && scope.TenantID != "" && g.ThreadID != "" {
@@ -544,9 +564,20 @@ func New(
 					sourceChannel = th.SourceChannel
 				}
 			}
+			if originMsgID == "" && scope.TenantID != "" && g.ThreadID != "" {
+				if turns, tErr := store.Threads().ListTurnsByThread(context.Background(), scope, g.ThreadID, 5); tErr == nil {
+					for i := len(turns) - 1; i >= 0; i-- {
+						if mid := strings.TrimSpace(turns[i].SourceMessageID); mid != "" && turns[i].Origin == "channel" {
+							originMsgID = mid
+							break
+						}
+					}
+				}
+			}
 			broker.Publish(g.TenantID, "gate.opened", map[string]any{
 				"gate":              toGateDTO(g),
 				"source_channel":    sourceChannel,
+				"origin_message_id": originMsgID,
 				"escalate_external": decision.Deliver,
 				"presence_reason":   decision.Reason,
 			})
@@ -557,17 +588,18 @@ func New(
 				matterID = linkedMatter.ID
 			}
 			broker.Publish(tenantID, "turn.created", map[string]any{
-				"thread_id":      turn.ThreadID,
-				"turn_id":        turn.ID,
-				"run_id":         run.ID,
-				"matter_id":      matterID,
-				"origin":         turn.Origin,
-				"source_channel": turn.SourceChannel,
-				"user_text":      turn.UserText,
-				"harness":        run.HarnessInstanceID,
-				"model":          run.Model,
-				"from_inbox":     mergedCount > 0,
-				"merged_count":   mergedCount,
+				"thread_id":         turn.ThreadID,
+				"turn_id":           turn.ID,
+				"run_id":            run.ID,
+				"matter_id":         matterID,
+				"origin":            turn.Origin,
+				"source_channel":    turn.SourceChannel,
+				"source_message_id": turn.SourceMessageID,
+				"user_text":         turn.UserText,
+				"harness":           run.HarnessInstanceID,
+				"model":             run.Model,
+				"from_inbox":        mergedCount > 0,
+				"merged_count":      mergedCount,
 			})
 		})
 		eng.SetThreadInboxHook(func(tenantID, threadID string, queuedCount int) {

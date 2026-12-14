@@ -73,20 +73,21 @@ type trackedGate struct {
 }
 
 type trackedHandoff struct {
-	target      ReplyTarget
-	originMsgID string
-	session     TurnCardSession
-	title       string
-	nodeID      string
-	harness     string
-	model       string
-	readOnly    bool
-	startedAt   time.Time
-	snap        TurnCardSnapshot
-	lastFlush   time.Time
-	dirty       bool
-	settled     bool
-	activeRunID string
+	target         ReplyTarget
+	originMsgID    string
+	session        TurnCardSession
+	title          string
+	nodeID         string
+	harness        string
+	model          string
+	readOnly       bool
+	startedAt      time.Time
+	snap           TurnCardSnapshot
+	lastFlush      time.Time
+	dirty          bool
+	settled        bool
+	activeRunID    string
+	postedSegments []string
 }
 
 // Runtime binds any ChannelPlugin to an Alex Hub via HubAPI (Events + SSE + REST).
@@ -755,7 +756,7 @@ func (r *Runtime) handleTurnCreatedSSE(ctx context.Context, ev SSEEvent) {
 		return
 	}
 	target := b.Target
-	target.ReplyToMessageID = ""
+	target.ReplyToMessageID = strings.TrimSpace(strVal(ev.Data, "source_message_id"))
 	showProcess := r.effectiveShowProcessLocked(b)
 	cardTitle := ""
 	if b.ThreadKind == "matter" {
@@ -1341,18 +1342,20 @@ func (r *Runtime) handleMatterMilestoneSSE(ctx context.Context, ev SSEEvent) {
 	detailURL := r.threadWebURL(targetThread)
 	now := r.now()
 	var (
-		hoSession     TurnCardSession
-		hoOriginMsgID string
-		hoSnap        TurnCardSnapshot
-		hoElapsed     time.Duration
-		hoWithinWin   bool
-		hasHandoff    bool
+		hoSession        TurnCardSession
+		hoOriginMsgID    string
+		hoSnap           TurnCardSnapshot
+		hoElapsed        time.Duration
+		hoWithinWin      bool
+		hoPostedSegments []string
+		hasHandoff       bool
 	)
 	r.mu.Lock()
 	if ho := r.handoffs[matterID]; ho != nil {
 		hasHandoff = true
 		hoSession = ho.session
 		hoOriginMsgID = ho.originMsgID
+		hoPostedSegments = slices.Clone(ho.postedSegments)
 		if ho.settled && ho.snap.Elapsed > 0 {
 			hoElapsed = ho.snap.Elapsed
 		} else {
@@ -1389,17 +1392,22 @@ func (r *Runtime) handleMatterMilestoneSSE(ctx context.Context, ev SSEEvent) {
 	r.mu.Unlock()
 
 	// Smart completion delivery:
-	// 1. Short (<= 15m) clean completion or cancellation updates the original handoff card in place with zero second message.
-	// 2. Long (> 15m) completion, verifying, or waiting_human/failure ALWAYS settles the original handoff card first
-	//    (stopping spinner/elapsed so no zombie "执行中" card remains) AND then sends one threaded reply to alert mobile.
-	if hasHandoff && hoSession != nil && (toState == "done" || toState == "canceled") && hoWithinWin {
+	// 1. Short (<= 15m) cancellation settles the handoff card quietly in place without an extra message.
+	// 2. If the worker already sent the identical conclusion via quoted alex_post_update, settle the
+	//    handoff card in place and skip sending a duplicate completion reply.
+	// 3. Otherwise (done / verifying / waiting_human / failure), ALWAYS settle the original handoff card
+	//    compactly (stopping spinner & locking accurate elapsed) AND send one native quote-reply to the
+	//    originating user message so interleaved conversations stay clearly linked and mobile notifies.
+	alreadyPosted := toState == "done" && len(hoPostedSegments) > 0 && isDuplicateOfPosted(cleanBody, hoPostedSegments)
+	if hasHandoff && hoSession != nil && ((toState == "canceled" && hoWithinWin) || alreadyPosted) {
 		hoSnap.State = TurnStateCompleted
-		hoSnap.Phase = "已完成并自动归档"
+		hoSnap.Phase = "已完成 · 结论已引用原消息回传"
+		hoSnap.Markdown = fmt.Sprintf("已完成 **%s**，结论已引用原消息回传。", fallbackStr(title, hoSnap.Title))
 		if toState == "canceled" {
 			hoSnap.State = TurnStateCanceled
 			hoSnap.Phase = "已取消"
+			hoSnap.Markdown = cleanBody
 		}
-		hoSnap.Markdown = cleanBody
 		uErr := hoSession.Update(ctx, hoSnap)
 		if uErr == nil {
 			return
@@ -1409,11 +1417,20 @@ func (r *Runtime) handleMatterMilestoneSSE(ctx context.Context, ev SSEEvent) {
 		settledSnap := cloneSnapshot(hoSnap)
 		settledSnap.State = cardState
 		settledSnap.Phase = phase
-		settledSnap.Markdown = cleanBody
-		if isFailureMilestone {
+		switch {
+		case isFailureMilestone:
 			settledSnap.ErrorMessage = fallbackStr(settledSnap.ErrorMessage, cleanBody)
-		} else if toState == "done" {
-			settledSnap.Phase = "已完成 · 详见最新回复"
+			settledSnap.Markdown = fmt.Sprintf("子任务 **%s** 执行失败，详情已引用原消息回复。", fallbackStr(title, settledSnap.Title))
+		case toState == "done":
+			settledSnap.Phase = "已完成 · 结论已回复下方"
+			settledSnap.Markdown = fmt.Sprintf("已完成 **%s**，结论已引用原消息回复下方。", fallbackStr(title, settledSnap.Title))
+		case toState == "verifying":
+			settledSnap.Phase = "待确认验收 · 详见下方回复"
+			settledSnap.Markdown = fmt.Sprintf("已完成 **%s**（待验收），结论已引用原消息回复下方。", fallbackStr(title, settledSnap.Title))
+		case toState == "canceled":
+			settledSnap.Markdown = cleanBody
+		default:
+			settledSnap.Markdown = cleanBody
 		}
 		if uErr := hoSession.Update(ctx, settledSnap); uErr != nil {
 			r.logger.Debug("settle handoff card before milestone reply failed", "matter_id", matterID, "err", uErr)
@@ -1498,6 +1515,7 @@ func (r *Runtime) handleMatterMilestoneSSE(ctx context.Context, ev SSEEvent) {
 func (r *Runtime) handleThreadUpdateSSE(ctx context.Context, ev SSEEvent) {
 	threadID := strVal(ev.Data, "thread_id")
 	runID := strVal(ev.Data, "run_id")
+	matterID := strings.TrimSpace(strVal(ev.Data, "matter_id"))
 	markdown := strings.TrimSpace(strVal(ev.Data, "markdown"))
 	if threadID == "" || markdown == "" {
 		return
@@ -1514,6 +1532,17 @@ func (r *Runtime) handleThreadUpdateSSE(ctx context.Context, ev SSEEvent) {
 		if turn := r.turns[runID]; turn != nil {
 			target = turn.target
 			turn.postedSegments = append(turn.postedSegments, markdown)
+		}
+	}
+	if matterID != "" {
+		if ho := r.handoffs[matterID]; ho != nil {
+			ho.postedSegments = append(ho.postedSegments, markdown)
+			if target.ChatID == "" && ho.target.ChatID != "" {
+				target = ho.target
+			}
+			if target.ReplyToMessageID == "" && ho.originMsgID != "" {
+				target.ReplyToMessageID = ho.originMsgID
+			}
 		}
 	}
 	if target.ChatID == "" {
@@ -1704,6 +1733,18 @@ func (r *Runtime) handleGateOpenedSSE(ctx context.Context, ev SSEEvent) {
 	if target.ChatID == "" {
 		r.logger.Warn("no target chat available for gate escalation", "gate_id", gateID)
 		return
+	}
+	if target.ReplyToMessageID == "" {
+		if matterID != "" {
+			r.mu.Lock()
+			if ho := r.handoffs[matterID]; ho != nil && ho.originMsgID != "" {
+				target.ReplyToMessageID = ho.originMsgID
+			}
+			r.mu.Unlock()
+		}
+		if target.ReplyToMessageID == "" {
+			target.ReplyToMessageID = strings.TrimSpace(strVal(ev.Data, "origin_message_id"))
+		}
 	}
 
 	options := parseGateOptions(gateMap["options"])

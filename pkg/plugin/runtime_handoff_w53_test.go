@@ -10,9 +10,17 @@ import (
 
 type spyHandoffChannel struct {
 	fakeChannel
-	mu       sync.Mutex
-	openReqs []TurnCardOpenRequest
-	sessions []*fakeTurnSession
+	mu          sync.Mutex
+	openReqs    []TurnCardOpenRequest
+	sessions    []*fakeTurnSession
+	textTargets []ReplyTarget
+}
+
+func (s *spyHandoffChannel) SendText(ctx context.Context, target ReplyTarget, text string) error {
+	s.mu.Lock()
+	s.textTargets = append(s.textTargets, target)
+	s.mu.Unlock()
+	return s.fakeChannel.SendText(ctx, target, text)
 }
 
 func (s *spyHandoffChannel) OpenTurnCard(_ context.Context, req TurnCardOpenRequest) (TurnCardSession, error) {
@@ -66,7 +74,8 @@ func TestW53HandoffCardInPlaceUpdateAndLongTaskReply(t *testing.T) {
 		t.Fatalf("expected positive action-first phase, got %q", ch.openReqs[0].Snapshot.Phase)
 	}
 
-	// 2. Short task (5m <= 15m) completing with to_state=done updates the handoff card in place.
+	// 2. Short task (5m) completing with to_state=done settles the handoff card compactly AND
+	// sends one native quote-reply referencing om_user_short so interleaved chats stay linked.
 	now = now.Add(5 * time.Minute)
 	rt.handleSSEEvent(context.Background(), SSEEvent{
 		Event: "matter.milestone",
@@ -81,15 +90,19 @@ func TestW53HandoffCardInPlaceUpdateAndLongTaskReply(t *testing.T) {
 			"escalate_external": true,
 		},
 	})
-	if len(ch.openReqs) != 1 {
-		t.Fatalf("short task should update handoff card in place instead of opening a second card, got %d opened", len(ch.openReqs))
+	if len(ch.openReqs) != 2 {
+		t.Fatalf("completed task should settle handoff card and send one quoted completion reply, got %d opened", len(ch.openReqs))
+	}
+	if ch.openReqs[1].Target.ReplyToMessageID != "om_user_short" || !strings.Contains(ch.openReqs[1].Snapshot.Markdown, "信号量泄漏") {
+		t.Fatalf("expected completion reply to quote om_user_short with conclusion, got %+v", ch.openReqs[1])
 	}
 	lastUpd := ch.sessions[0].updates[len(ch.sessions[0].updates)-1]
-	if lastUpd.State != TurnStateCompleted || !strings.Contains(lastUpd.Markdown, "信号量泄漏") {
-		t.Fatalf("expected in-place completed card update, got %+v", lastUpd)
+	if lastUpd.State != TurnStateCompleted || lastUpd.Elapsed != 5*time.Minute {
+		t.Fatalf("expected original handoff card settled with 5m elapsed, got %+v", lastUpd)
 	}
 
-	// 3. Long task (20m > 15m) completing with to_state=done sends a fresh reply referencing origin_message_id.
+	// 3. Progress update (thread.update) quotes origin_message_id, and a subsequent identical done
+	// milestone settles the handoff card without duplicating the already-posted conclusion.
 	rt.handleSSEEvent(context.Background(), SSEEvent{
 		Event: "matter.created",
 		Data: map[string]any{
@@ -104,7 +117,24 @@ func TestW53HandoffCardInPlaceUpdateAndLongTaskReply(t *testing.T) {
 			"title":             "深度架构调研",
 		},
 	})
-	now = now.Add(20 * time.Minute)
+	now = now.Add(3 * time.Minute)
+	rt.handleSSEEvent(context.Background(), SSEEvent{
+		Event: "thread.update",
+		Data: map[string]any{
+			"thread_id":      "th_origin",
+			"matter_id":      "m_long",
+			"source_channel": "mock-im:work",
+			"markdown":       "阶段进展：已完成 3 个核心仓库扫描。",
+		},
+	})
+	ch.mu.Lock()
+	if len(ch.textTargets) == 0 || ch.textTargets[len(ch.textTargets)-1].ReplyToMessageID != "om_user_long" {
+		ch.mu.Unlock()
+		t.Fatalf("expected progress thread.update to quote om_user_long, targets=%+v", ch.textTargets)
+	}
+	ch.mu.Unlock()
+
+	now = now.Add(17 * time.Minute)
 	rt.handleSSEEvent(context.Background(), SSEEvent{
 		Event: "matter.milestone",
 		Data: map[string]any{
@@ -118,11 +148,11 @@ func TestW53HandoffCardInPlaceUpdateAndLongTaskReply(t *testing.T) {
 			"escalate_external": true,
 		},
 	})
-	if len(ch.openReqs) != 3 {
-		t.Fatalf("long task (>15m) should send a fresh reply card to alert mobile, got %d opened", len(ch.openReqs))
+	if len(ch.openReqs) != 4 {
+		t.Fatalf("long task completion should send quoted completion reply, got %d opened", len(ch.openReqs))
 	}
-	if ch.openReqs[2].Target.ReplyToMessageID != "om_user_long" {
-		t.Fatalf("expected long-task completion to reply to om_user_long, got %q", ch.openReqs[2].Target.ReplyToMessageID)
+	if ch.openReqs[3].Target.ReplyToMessageID != "om_user_long" {
+		t.Fatalf("expected long-task completion to reply to om_user_long, got %q", ch.openReqs[3].Target.ReplyToMessageID)
 	}
 
 	// 4. P2-8: Even without in-memory handoffs entry (e.g. after bridge restart), matter.milestone
@@ -141,16 +171,17 @@ func TestW53HandoffCardInPlaceUpdateAndLongTaskReply(t *testing.T) {
 			"escalate_external": true,
 		},
 	})
-	if len(ch.openReqs) != 4 || ch.openReqs[3].Target.ReplyToMessageID != "om_orig_restart" {
+	if len(ch.openReqs) != 5 || ch.openReqs[4].Target.ReplyToMessageID != "om_orig_restart" {
 		t.Fatalf("expected post-restart milestone to fallback to origin_message_id, got %+v", ch.openReqs)
 	}
 
-	// 5. Self-Catch #5: Thread-only permission_request Gate (matter_id=="") routes via threadToKey
-	// and computes threadWebURL instead of dropping or sending empty link.
+	// 5. Self-Catch #5: Thread-only permission_request Gate (matter_id=="") routes via threadToKey,
+	// quotes origin_message_id, and computes threadWebURL instead of dropping or sending empty link.
 	rt.handleSSEEvent(context.Background(), SSEEvent{
 		Event: "gate.opened",
 		Data: map[string]any{
 			"source_channel":    "mock-im:work",
+			"origin_message_id": "om_gate_trigger",
 			"escalate_external": true,
 			"gate": map[string]any{
 				"id":        "gate_perm_1",
@@ -166,8 +197,8 @@ func TestW53HandoffCardInPlaceUpdateAndLongTaskReply(t *testing.T) {
 	ch.fakeChannel.mu.Lock()
 	gateCards := append([]GateCardRequest(nil), ch.gateCards...)
 	ch.fakeChannel.mu.Unlock()
-	if len(gateCards) != 1 || gateCards[0].Target.ChatID != "oc_chat1" || !strings.Contains(gateCards[0].WebURL, "t=th_origin") {
-		t.Fatalf("expected thread-only permission gate card routed to oc_chat1 with thread WebURL, got %+v", gateCards)
+	if len(gateCards) != 1 || gateCards[0].Target.ChatID != "oc_chat1" || gateCards[0].Target.ReplyToMessageID != "om_gate_trigger" || !strings.Contains(gateCards[0].WebURL, "t=th_origin") {
+		t.Fatalf("expected thread-only permission gate card routed to oc_chat1 quoting om_gate_trigger with thread WebURL, got %+v", gateCards)
 	}
 
 	// 6. Self-Catch #4: permission_gate resumed turn tracks & delivers reply even when MirrorWebTurns=false.
