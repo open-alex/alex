@@ -50,6 +50,7 @@ type UpdateThreadInput struct {
 type SendThreadTurnInput struct {
 	wakeup            *wakeupDelivery // only the reactor may attach a scheduled delivery
 	Prompt            string
+	Quoted            *domain.QuotedMessage
 	Attachments       []domain.InputAttachment
 	CapabilityID      string
 	PreferTags        []string
@@ -72,6 +73,7 @@ type SendThreadTurnInput struct {
 	SourceActor       string
 	SourceActorID     string
 	SourceMessageID   string
+	ParentMessageID   string
 	Origin            string // "web" | "channel" | "api"
 	Interrupt         bool   // when true and a Turn Run is active, enqueue + cancel active Run to preempt it
 }
@@ -543,6 +545,7 @@ func (s *Service) enqueueThreadInboxAndMaybeInterrupt(
 			SourceMessageID:   sourceMsgID,
 			Origin:            origin,
 			Prompt:            prompt,
+			Quoted:            s.resolveQuotedMessageFallback(ctx, scope, thread, sourceChannel, origin, in.ParentMessageID, in.Quoted),
 			Attachments:       in.Attachments,
 			HarnessInstanceID: in.HarnessInstanceID,
 			Model:             in.Model,
@@ -912,17 +915,19 @@ func (s *Service) dispatchThreadTurnNow(
 			return domain.Turn{}, domain.Run{}, false, fmt.Errorf("engine.send_turn.marshal_pack: %w", err)
 		}
 	}
+	resolvedQuoted := s.resolveQuotedMessageFallback(ctx, scope, thread, sourceChannel, origin, in.ParentMessageID, in.Quoted)
+	userInputForModel := formatTurnUserInputWithQuote(prompt, resolvedQuoted)
 	if nativeSessionID != "" {
 		// Native CLI session resumes on the exact (thread, mask, node, harness, workdir) tuple, keeping Prompt Cache warm.
 		// When read-only queries or system receipts occurred since the last run in this session, append only those
 		// compact intervening turns to the prompt tail so prefix cache remains hot without dropping context.
 		if interveningDelta != "" {
-			effectivePrompt = interveningDelta + "\n\n[User]\n" + prompt
+			effectivePrompt = interveningDelta + "\n\n[User]\n" + userInputForModel
 		} else {
-			effectivePrompt = prompt
+			effectivePrompt = userInputForModel
 		}
 	} else {
-		effectivePrompt, err = s.buildColdStartTurnPrompt(ctx, scope, thread, inlineMaskCtx, linkedPack, prompt)
+		effectivePrompt, err = s.buildColdStartTurnPrompt(ctx, scope, thread, inlineMaskCtx, linkedPack, userInputForModel)
 		if err != nil {
 			return domain.Turn{}, domain.Run{}, false, fmt.Errorf("engine.send_turn.history: %w", err)
 		}
@@ -1069,6 +1074,7 @@ func (s *Service) dispatchThreadTurnNow(
 			SourceMessageID: sourceMsgID,
 			Origin:          origin,
 			UserText:        prompt,
+			Quoted:          resolvedQuoted,
 			Attachments:     in.Attachments,
 			ActiveRunID:     run.ID,
 			Status:          domain.TurnStatusRunning,
@@ -1271,12 +1277,13 @@ func mergeInboxItems(items []domain.ThreadInboxItem) (SendThreadTurnInput, strin
 	}
 	if len(items) == 1 {
 		in.Prompt = items[0].Prompt
+		in.Quoted = items[0].Quoted
 		return in, items[0].Prompt, ids
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "[合并了排队期间收到的 %d 条消息，请一并理解并统一回应]\n", len(items))
 	for i, it := range items {
-		line := strings.TrimSpace(it.Prompt)
+		line := strings.TrimSpace(formatTurnUserInputWithQuote(it.Prompt, it.Quoted))
 		if len(it.Attachments) > 0 {
 			tag := domain.DefaultPromptForAttachments(it.Attachments)
 			if line == "" {
@@ -1712,6 +1719,18 @@ func (s *Service) buildInterveningTurnsDelta(ctx context.Context, scope domain.A
 	}
 	var entries []string
 	remaining := defaultForkSnapshotMaxChars
+	const maxReplayedQuotes = 3
+	// Count backwards which turns get quote expansion so only the most recent 3 quoted turns expand.
+	quotedAllowed := make(map[string]bool, maxReplayedQuotes)
+	for _, t := range slices.Backward(recent) {
+		if t.Seq <= baseTurn.Seq || t.Quoted.IsEmpty() {
+			continue
+		}
+		quotedAllowed[t.ID] = true
+		if len(quotedAllowed) >= maxReplayedQuotes {
+			break
+		}
+	}
 	for _, t := range recent {
 		if t.Seq <= baseTurn.Seq {
 			continue
@@ -1723,7 +1742,11 @@ func (s *Service) buildInterveningTurnsDelta(ctx context.Context, scope domain.A
 			}
 		}
 		var b strings.Builder
-		userTxt := strings.TrimSpace(t.UserText)
+		var q *domain.QuotedMessage
+		if quotedAllowed[t.ID] {
+			q = t.Quoted
+		}
+		userTxt := strings.TrimSpace(formatTurnUserInputWithQuote(t.UserText, q))
 		reply := strings.TrimSpace(t.AssistantText)
 		if t.Origin == "system" && userTxt == "" && reply != "" {
 			fmt.Fprintf(&b, "[System Milestone] %s", reply)
@@ -1805,6 +1828,8 @@ func BuildTurnColdStartPrompt(pack *domain.ContextPack, recentTurns []domain.Tur
 	if len(recentTurns) > 0 && maxChars > 0 {
 		remaining := maxChars
 		var selected []string
+		expandedQuotes := 0
+		const maxColdStartQuotes = 3
 		for _, t := range slices.Backward(recentTurns) {
 
 			// Goal receipts are rendered from the current revision when relevant, never replayed as generic history.
@@ -1815,7 +1840,12 @@ func BuildTurnColdStartPrompt(pack *domain.ContextPack, recentTurns []domain.Tur
 				}
 			}
 			var block strings.Builder
-			userTxt := strings.TrimSpace(t.UserText)
+			var q *domain.QuotedMessage
+			if !t.Quoted.IsEmpty() && expandedQuotes < maxColdStartQuotes {
+				q = t.Quoted
+				expandedQuotes++
+			}
+			userTxt := strings.TrimSpace(formatTurnUserInputWithQuote(t.UserText, q))
 			reply := strings.TrimSpace(t.AssistantText)
 			if t.Origin == "system" && userTxt == "" && reply != "" {
 				fmt.Fprintf(&block, "[System Milestone] %s\n", reply)

@@ -77,3 +77,26 @@ func TestStderrCaptureBoundsMemoryAndAcceptsAllBytes(t *testing.T) {
 		t.Fatal("lost diagnostic prefix")
 	}
 }
+
+func TestSummarizeFailureDetailPreservesTrailingErrorOverLeadingWarning(t *testing.T) {
+	t.Parallel()
+	detail := "warning: Untrusted project-local configuration is disabled. Run `codex exec --trust` to allow project configuration and MCP servers for this and future chats in the project, including MCP commands outside the sandbox. Explicitly untrusted projects must have their trust setting updated first.\nReading additional input from stdin...\nError: failed to initialize in-process app-server client: Read-only file system (os error 30)"
+	got := summarizeFailureDetail(detail)
+	wantSub := "Read-only file system (os error 30)"
+	if len(got) == 0 || !containsSubstr(got, wantSub) {
+		t.Fatalf("expected failure summary to preserve %q, got %q", wantSub, got)
+	}
+}
+
+func containsSubstr(s, sub string) bool {
+	return len(sub) == 0 || (len(s) >= len(sub) && indexSubstr(s, sub) >= 0)
+}
+
+func indexSubstr(s, sub string) int {
+	for i := 0; i+len(sub) <= len(s); i++ {
+		if s[i:i+len(sub)] == sub {
+			return i
+		}
+	}
+	return -1
+}

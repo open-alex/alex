@@ -8,6 +8,7 @@ const kinds: Record<string, string> = {
   budget_cap: "预算确认",
   mitigation_approval: "止损审批",
   high_risk_tool: "工具授权",
+  permission_request: "权限申请",
   human_question: "需要决定",
   outbound_send: "对外发送",
   secret_grant: "凭据授权",
@@ -78,6 +79,12 @@ export function consequence(gate: GateDTO, opt: GateOptionDTO) {
       : "将提交合并决定，实际结果以执行回执为准。";
   if (gate.kind === "secret_grant" && opt.id === "approve_once")
     return "允许本事项在执行时使用这项凭据一次。";
+  if (gate.kind === "permission_request" && opt.id === "authorize_and_continue")
+    return "确认你已完成相应外部权限授权后，Alex 将自动继续完成原任务。";
+  if (gate.kind === "permission_request" && opt.id === "fallback_text")
+    return "本次不授权外部写入，由 Alex 直接把整理后的正文发回当前对话。";
+  if (gate.kind === "permission_request" && opt.id === "cancel")
+    return "取消本次任务，不会向对话发送冗长替代内容。";
   if (gate.kind === "design_confirm" && opt.id === "publish_html") return "将批准方案并请求发布网页。";
   if (gate.kind === "design_confirm" && opt.id === "spawn_coding") return "将批准方案并请求开始实施。";
   return "仅提交本次选择。执行结果将在会话中更新。";

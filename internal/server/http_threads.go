@@ -26,9 +26,16 @@ func (s *Server) handleListThreads(w http.ResponseWriter, r *http.Request, scope
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	var masksByID map[string]domain.ChannelMask
+	if masks, mErr := s.store.Masks().ListChannelMasks(r.Context(), scope); mErr == nil {
+		masksByID = make(map[string]domain.ChannelMask, len(masks))
+		for _, mk := range masks {
+			masksByID[mk.ID] = mk
+		}
+	}
 	out := make([]openapi.ThreadDTO, 0, len(threads))
 	for _, t := range threads {
-		out = append(out, s.enrichThreadDTO(r.Context(), scope, t))
+		out = append(out, s.enrichThreadDTOWithMasks(r.Context(), scope, t, masksByID))
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -298,8 +305,14 @@ func (s *Server) handleSendThreadTurn(w http.ResponseWriter, r *http.Request, sc
 	if req.RepoAccessMode != nil {
 		turnRepoAccess = domain.RepoAccessMode(*req.RepoAccessMode)
 	}
+	origin := strings.TrimSpace(optStr(req.Origin))
+	var quoted *domain.QuotedMessage
+	if origin == "channel" {
+		quoted = fromOpenAPIQuoted(req.Quoted)
+	}
 	res, err := s.engine.SendThreadTurn(r.Context(), scope, r.PathValue("id"), engine.SendThreadTurnInput{
 		Prompt:            optStr(req.Prompt),
+		Quoted:            quoted,
 		Attachments:       fromOpenAPIAttachments(req.Attachments),
 		HarnessInstanceID: optStr(req.HarnessInstanceId),
 		Model:             optStr(req.Model),
@@ -318,6 +331,7 @@ func (s *Server) handleSendThreadTurn(w http.ResponseWriter, r *http.Request, sc
 		SourceActor:       optStr(req.SourceActor),
 		SourceActorID:     optStr(req.SourceActorId),
 		SourceMessageID:   optStr(req.SourceMessageId),
+		ParentMessageID:   optStr(req.ParentMessageId),
 		Origin:            optStr(req.Origin),
 		Interrupt:         req.Interrupt != nil && *req.Interrupt,
 	})
@@ -573,7 +587,29 @@ func (s *Server) handleRecordChannelMessageRef(w http.ResponseWriter, r *http.Re
 }
 
 func (s *Server) enrichThreadDTO(ctx context.Context, scope domain.AuthScope, t domain.Thread) openapi.ThreadDTO {
+	return s.enrichThreadDTOWithMasks(ctx, scope, t, nil)
+}
+
+func (s *Server) enrichThreadDTOWithMasks(ctx context.Context, scope domain.AuthScope, t domain.Thread, masksByID map[string]domain.ChannelMask) openapi.ThreadDTO {
 	dto := toThreadDTO(t)
+	if t.OriginMaskID != "" {
+		var (
+			mask domain.ChannelMask
+			ok   bool
+		)
+		if masksByID != nil {
+			mask, ok = masksByID[t.OriginMaskID]
+		} else if loaded, err := s.store.Masks().GetChannelMask(ctx, scope, t.OriginMaskID); err == nil {
+			mask, ok = loaded, true
+		}
+		if ok {
+			vis := openapi.ThreadDTOOriginMaskVisibility(mask.Visibility)
+			dto.OriginMaskVisibility = &vis
+			if name := strings.TrimSpace(mask.DisplayName); name != "" {
+				dto.OriginMaskName = &name
+			}
+		}
+	}
 	if m, found, err := s.store.Matters().GetMatterByThread(ctx, scope, t.ID); err == nil && found {
 		mid := m.ID
 		mst := string(m.State)
@@ -671,6 +707,9 @@ func toTurnDTO(t domain.Turn) openapi.TurnDTO {
 		v := t.TriageMetaJSON
 		dto.TriageMeta = &v
 	}
+	if q := toOpenAPIQuoted(t.Quoted); q != nil {
+		dto.Quoted = q
+	}
 	if atts := toOpenAPIAttachments(t.Attachments); len(atts) > 0 {
 		dto.Attachments = &atts
 	}
@@ -687,6 +726,9 @@ func toThreadInboxItemDTO(it domain.ThreadInboxItem) openapi.ThreadInboxItemDTO 
 		Status:        openapi.ThreadInboxItemDTOStatus(it.Status),
 		CreatedAt:     it.CreatedAt,
 		UpdatedAt:     it.UpdatedAt,
+	}
+	if q := toOpenAPIQuoted(it.Quoted); q != nil {
+		dto.Quoted = q
 	}
 	if it.SourceActor != "" {
 		v := it.SourceActor
@@ -718,6 +760,68 @@ func toThreadInboxItemDTO(it domain.ThreadInboxItem) openapi.ThreadInboxItemDTO 
 	}
 	if atts := toOpenAPIAttachments(it.Attachments); len(atts) > 0 {
 		dto.Attachments = &atts
+	}
+	return dto
+}
+
+func truncateHTTPQuotedRunes(s string, maxRunes int) string {
+	s = strings.TrimSpace(s)
+	if maxRunes <= 0 || s == "" {
+		return s
+	}
+	rs := []rune(s)
+	if len(rs) <= maxRunes {
+		return s
+	}
+	return string(rs[:maxRunes]) + "…"
+}
+
+func fromOpenAPIQuoted(in *openapi.QuotedMessageDTO) *domain.QuotedMessage {
+	if in == nil {
+		return nil
+	}
+	q := &domain.QuotedMessage{
+		MessageID:         truncateHTTPQuotedRunes(optStr(in.MessageId), 200),
+		Sender:            truncateHTTPQuotedRunes(optStr(in.Sender), 200),
+		Timestamp:         truncateHTTPQuotedRunes(optStr(in.Timestamp), 100),
+		MsgType:           truncateHTTPQuotedRunes(optStr(in.MsgType), 64),
+		Text:              truncateHTTPQuotedRunes(optStr(in.Text), 2000),
+		UnavailableReason: truncateHTTPQuotedRunes(optStr(in.UnavailableReason), 240),
+	}
+	if q.IsEmpty() {
+		return nil
+	}
+	return q
+}
+
+func toOpenAPIQuoted(in *domain.QuotedMessage) *openapi.QuotedMessageDTO {
+	if in.IsEmpty() {
+		return nil
+	}
+	dto := &openapi.QuotedMessageDTO{}
+	if in.MessageID != "" {
+		v := in.MessageID
+		dto.MessageId = &v
+	}
+	if in.Sender != "" {
+		v := in.Sender
+		dto.Sender = &v
+	}
+	if in.Timestamp != "" {
+		v := in.Timestamp
+		dto.Timestamp = &v
+	}
+	if in.MsgType != "" {
+		v := in.MsgType
+		dto.MsgType = &v
+	}
+	if in.Text != "" {
+		v := in.Text
+		dto.Text = &v
+	}
+	if in.UnavailableReason != "" {
+		v := in.UnavailableReason
+		dto.UnavailableReason = &v
 	}
 	return dto
 }

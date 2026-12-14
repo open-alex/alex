@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -139,19 +140,17 @@ afterCodexL0:
 	}
 	cmd.Env = mergeEnv(os.Environ(), d.profile.Env)
 	if strings.TrimSpace(spec.PrincipalStateDir) != "" {
-		codexHome, hErr := PreparePrincipalCodexHome(spec.PrincipalStateDir, cmd.Env)
+		spec.HostCodexHome = resolveHostCodexDir(cmd.Env, spec.PrincipalStateDir)
+		pinPlaceholders := d.wrap != nil && runtime.GOOS == "linux"
+		codexHome, hErr := preparePrincipalCodexHome(spec.PrincipalStateDir, cmd.Env, pinPlaceholders)
 		if hErr != nil {
 			cancel()
 			return nil, fmt.Errorf("codex.principal_home: %w", hErr)
 		}
 		if mode == PermissionReadOnly {
-			// Purge any stale memories_*.sqlite* before ReadOnly runs so no persisted memory rows
-			// can carry across turns even if Codex initializes an empty schema during startup.
-			if matches, gErr := filepath.Glob(filepath.Join(codexHome, "memories_*.sqlite*")); gErr == nil {
-				for _, m := range matches {
-					_ = os.Remove(m) //nolint:errcheck // best-effort pre-run ReadOnly hygiene
-				}
-			}
+			// Purge any stale memories_*.sqlite* strictly via os.OpenRoot before ReadOnly runs so no
+			// persisted memory rows can carry across turns even if Codex initializes an empty schema.
+			SanitizePrincipalStateDir(spec.PrincipalStateDir, true)
 		}
 		cmd.Env = mergeEnv(cmd.Env, map[string]string{"CODEX_HOME": codexHome})
 	} else if mode == PermissionReadOnly && strings.TrimSpace(spec.RunDir) != "" {

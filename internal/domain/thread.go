@@ -3,6 +3,7 @@ package domain
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json/v2"
 	"fmt"
 	"strings"
 	"time"
@@ -56,6 +57,54 @@ const (
 	ThreadInboxStatusCanceled ThreadInboxStatus = "canceled"
 )
 
+// QuotedMessage captures structured metadata and excerpt of an upstream message
+// quoted/replied to by the user (e.g. Feishu parent_id reply), kept separate from
+// UserText so slash-command parsing and previews stay clean.
+type QuotedMessage struct {
+	MessageID         string `json:"message_id,omitempty"`
+	Sender            string `json:"sender,omitempty"`
+	Timestamp         string `json:"timestamp,omitempty"`
+	MsgType           string `json:"msg_type,omitempty"`
+	Text              string `json:"text,omitempty"`
+	UnavailableReason string `json:"unavailable_reason,omitempty"`
+}
+
+// IsEmpty reports whether the quoted message holds no displayable reference data.
+func (q *QuotedMessage) IsEmpty() bool {
+	if q == nil {
+		return true
+	}
+	return strings.TrimSpace(q.MessageID) == "" &&
+		strings.TrimSpace(q.Sender) == "" &&
+		strings.TrimSpace(q.Text) == "" &&
+		strings.TrimSpace(q.UnavailableReason) == ""
+}
+
+// MarshalQuotedJSON encodes a QuotedMessage into compact JSON or empty string when nil/empty.
+func MarshalQuotedJSON(q *QuotedMessage) string {
+	if q.IsEmpty() {
+		return ""
+	}
+	raw, err := json.Marshal(q)
+	if err != nil {
+		return ""
+	}
+	return string(raw)
+}
+
+// UnmarshalQuotedJSON decodes a persisted quoted_json column back into *QuotedMessage.
+func UnmarshalQuotedJSON(raw string) *QuotedMessage {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || raw == "null" || raw == "{}" {
+		return nil
+	}
+	var q QuotedMessage
+	if err := json.Unmarshal([]byte(raw), &q); err != nil || q.IsEmpty() {
+		return nil
+	}
+	return &q
+}
+
 // ThreadInboxItem persists a user/channel prompt queued while a Thread already has an active
 // Turn Run, eliminating concurrent --resume races and enabling FIFO batch coalescing.
 type ThreadInboxItem struct {
@@ -68,6 +117,7 @@ type ThreadInboxItem struct {
 	SourceMessageID   string
 	Origin            string
 	Prompt            string
+	Quoted            *QuotedMessage
 	Attachments       []InputAttachment
 	HarnessInstanceID string
 	Model             string
@@ -128,6 +178,7 @@ type Turn struct {
 	SourceMessageID string
 	Origin          string // "web" | "channel" | "api" | "system"
 	UserText        string
+	Quoted          *QuotedMessage
 	Attachments     []InputAttachment
 	AssistantText   string
 	ActiveRunID     string
@@ -327,6 +378,8 @@ type InboxFilter struct{ Before, Channel, Matter, Filter, Message string }
 // InboxMessage is a user-visible projection of a message or system receipt.
 type InboxMessage struct {
 	ID, Channel, Sender, Subject, Preview, Kind, Thread, Matter, Body string
+	ReplyPreview, ReplyStatus                                         string
+	Quoted                                                            *QuotedMessage
 	Read, Reference, Manual, Masked                                   bool
 	Version                                                           int
 	Received                                                          time.Time

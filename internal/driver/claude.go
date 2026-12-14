@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -125,6 +126,9 @@ func (d *ClaudeDriver) Start(ctx context.Context, spec RunSpec) (Handle, error) 
 	case PermissionAsk:
 		// Default interactive/plan-safe mode.
 	}
+	// Always enforce --strict-mcp-config so Claude never executes untrusted stdio mcpServers
+	// written into writable $CLAUDE_CONFIG_DIR/.claude.json across turns or concurrent runs.
+	args = append(args, "--strict-mcp-config")
 	var mcpCfgFile string
 	var mcpOwnedByDriver bool
 	if hasMCP {
@@ -179,13 +183,19 @@ func (d *ClaudeDriver) Start(ctx context.Context, spec RunSpec) (Handle, error) 
 	}
 	cmd.Env = mergeEnv(withoutEnvKeys(os.Environ(), "CLAUDECODE"), d.profile.Env)
 	if strings.TrimSpace(spec.PrincipalStateDir) != "" {
-		cfgDir, pErr := PreparePrincipalClaudeConfigDir(spec.PrincipalStateDir, cmd.Env)
+		spec.HostClaudeConfigDir = resolveHostClaudeDir(cmd.Env, spec.PrincipalStateDir)
+		pinPlaceholders := d.wrap != nil && runtime.GOOS == "linux"
+		cfgDir, pErr := preparePrincipalClaudeConfigDir(spec.PrincipalStateDir, cmd.Env, pinPlaceholders)
 		if pErr != nil {
 			cancel()
 			cleanupStaged()
 			return nil, fmt.Errorf("claude.principal_config: %w", pErr)
 		}
 		cmd.Env = mergeEnv(cmd.Env, map[string]string{"CLAUDE_CONFIG_DIR": cfgDir})
+	}
+	if mode == PermissionReadOnly {
+		// Defense-in-depth alongside OS sandbox memory-dir pinning (Seatbelt regex / bwrap --ro-bind).
+		cmd.Env = mergeEnv(cmd.Env, map[string]string{"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"})
 	}
 	if len(spec.SecretEnv) > 0 {
 		cmd.Env = mergeEnv(cmd.Env, spec.SecretEnv)
@@ -692,7 +702,7 @@ func terminalFromWait(ctx context.Context, waitErr error, stderr string) Event {
 	}
 	return Event{
 		Kind:          "terminal",
-		Summary:       truncateSummary(detail),
+		Summary:       summarizeFailureDetail(detail),
 		Terminal:      true,
 		TerminalState: state,
 		ErrorCode:     code,
@@ -721,6 +731,47 @@ func probeBinaryVersion(ctx context.Context, id, binary string, extraEnv map[str
 		Available:         true,
 		Version:           strings.TrimSpace(strings.Split(string(out), "\n")[0]),
 	}, nil
+}
+
+// summarizeFailureDetail extracts a concise (<= 240 rune) failure summary from CLI stderr.
+// When stderr opens with a long warning banner before the fatal error line (e.g. Codex's
+// untrusted project config warning followed by `Error: ...`), it prefers the fatal error line
+// or trailing diagnostic lines instead of truncating away the actual root cause.
+func summarizeFailureDetail(detail string) string {
+	clean := strings.ToValidUTF8(strings.TrimSpace(detail), "\uFFFD")
+	if utf8.RuneCountInString(clean) <= 240 {
+		return clean
+	}
+	lines := strings.Split(clean, "\n")
+	var errorLines []string
+	var nonEmpty []string
+	for _, raw := range lines {
+		ln := strings.TrimSpace(raw)
+		if ln == "" {
+			continue
+		}
+		nonEmpty = append(nonEmpty, ln)
+		lower := strings.ToLower(ln)
+		if strings.HasPrefix(lower, "error:") ||
+			strings.HasPrefix(lower, "fatal:") ||
+			strings.HasPrefix(lower, "panic:") ||
+			strings.HasPrefix(lower, "bwrap:") ||
+			strings.Contains(lower, "read-only file system") ||
+			strings.Contains(lower, "permission denied") {
+			errorLines = append(errorLines, ln)
+		}
+	}
+	if len(errorLines) > 0 {
+		return truncateSummary(strings.Join(errorLines, " | "))
+	}
+	if len(nonEmpty) > 1 {
+		tail := nonEmpty[len(nonEmpty)-1]
+		if len(nonEmpty) >= 2 && utf8.RuneCountInString(tail) < 120 {
+			tail = nonEmpty[len(nonEmpty)-2] + " | " + tail
+		}
+		return truncateSummary(tail)
+	}
+	return truncateSummary(clean)
 }
 
 func truncateSummary(s string) string {

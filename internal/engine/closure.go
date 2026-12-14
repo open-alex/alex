@@ -94,7 +94,11 @@ func (s *Service) changeMatterState(ctx context.Context, scope domain.AuthScope,
 				}
 			}
 		}
-		if err := enqueueMatterMilestoneTx(ctx, tx, scope, m, m.State, to, note, now); err != nil {
+		// Suppress external echo ONLY when owner accepts an already-delivered verifying matter
+		// (prevents redundant empty "已完成" ping after the verifying notification). Manual cancel
+		// or direct active→done closure still updates the Feishu handoff card.
+		suppressExternalEcho := manual && m.State == domain.MatterStateVerifying && to == domain.MatterStateDone
+		if err := enqueueMatterMilestoneTxWithOpts(ctx, tx, scope, m, m.State, to, note, false, suppressExternalEcho, now); err != nil {
 			return err
 		}
 		kind, visibility := "matter.moved", domain.VisibilitySpace

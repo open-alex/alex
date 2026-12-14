@@ -58,6 +58,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{space}/inbox/{id}/draft-reply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                space: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["draftInboxReply"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{space}/inbox/{id}/send-reply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                space: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["sendInboxReply"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{space}/live-work": {
         parameters: {
             query?: never;
@@ -2259,6 +2297,10 @@ export interface components {
             manual: boolean;
             version: number;
             body?: string;
+            reply_preview?: string;
+            /** @enum {string} */
+            reply_status?: "none" | "running" | "ready" | "failed";
+            quoted?: components["schemas"]["QuotedMessageDTO"];
         };
         ToolPolicy: {
             key: string;
@@ -2326,8 +2368,30 @@ export interface components {
             id: string;
             version: number;
             /** @enum {string} */
-            action: "read" | "unread" | "read_all" | "link" | "reference" | "clear";
+            action: "read" | "unread" | "read_all" | "dismiss" | "dismiss_all" | "link" | "reference" | "clear";
             matter?: string;
+        };
+        InboxReplyDraftRequest: {
+            instruction?: string;
+            regenerate?: boolean;
+        };
+        InboxReplyDraftResponse: {
+            draft: string;
+            /** @enum {string} */
+            mode: "existing" | "generated" | "fallback";
+            thread_id: string;
+            masked: boolean;
+            note?: string;
+        };
+        InboxSendReplyRequest: {
+            reply_text: string;
+            idempotency_key?: string;
+        };
+        InboxSendReplyResponse: {
+            turn_id: string;
+            thread_id: string;
+            delivered_via: string;
+            duplicate: boolean;
         };
         GoalCheck: {
             criterion: string;
@@ -2831,6 +2895,7 @@ export interface components {
             latest_model?: string;
             latest_node_id?: string;
             latest_run_state?: string;
+            latest_run_readonly?: boolean;
             active_run_states?: string[];
             /** Format: date-time */
             latest_run_update?: string;
@@ -3500,6 +3565,9 @@ export interface components {
             title_locked: boolean;
             status_line?: string;
             origin_mask_id?: string;
+            /** @enum {string} */
+            origin_mask_visibility?: "private" | "space" | "external_safe";
+            origin_mask_name?: string;
             source_channel: string;
             source_actor?: string;
             matter_id?: string;
@@ -3546,6 +3614,14 @@ export interface components {
             forward_count?: number;
             forward_preview?: string[];
         };
+        QuotedMessageDTO: {
+            message_id?: string;
+            sender?: string;
+            timestamp?: string;
+            msg_type?: string;
+            text?: string;
+            unavailable_reason?: string;
+        };
         TurnDTO: {
             execution?: components["schemas"]["ExecutionHint"];
             id: string;
@@ -3558,6 +3634,7 @@ export interface components {
             source_message_id?: string;
             origin: string;
             user_text: string;
+            quoted?: components["schemas"]["QuotedMessageDTO"];
             attachments?: components["schemas"]["InputAttachmentDTO"][];
             assistant_text: string;
             active_run_id?: string;
@@ -3580,6 +3657,7 @@ export interface components {
             source_message_id?: string;
             origin: string;
             prompt: string;
+            quoted?: components["schemas"]["QuotedMessageDTO"];
             attachments?: components["schemas"]["InputAttachmentDTO"][];
             harness_instance_id?: string;
             model?: string;
@@ -3660,6 +3738,8 @@ export interface components {
             source_actor?: string;
             source_actor_id?: string;
             source_message_id?: string;
+            parent_message_id?: string;
+            quoted?: components["schemas"]["QuotedMessageDTO"];
             origin?: string;
             /** @description When true and the Thread has an active Turn Run, enqueue this prompt and cancel the active Run so it runs next */
             interrupt?: boolean;
@@ -4846,6 +4926,60 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    draftInboxReply: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                space: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["InboxReplyDraftRequest"];
+            };
+        };
+        responses: {
+            /** @description Proposed reply draft generated or retrieved for preview before sending. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxReplyDraftResponse"];
+                };
+            };
+        };
+    };
+    sendInboxReply: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                space: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InboxSendReplyRequest"];
+            };
+        };
+        responses: {
+            /** @description Owner-approved reply persisted and queued verbatim for outbound channel delivery. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxSendReplyResponse"];
+                };
             };
         };
     };

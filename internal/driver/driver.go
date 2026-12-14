@@ -56,6 +56,11 @@ type RunSpec struct {
 	// ($ALEX_HOME/nodes/<id>/hubs/<hub_ref>/principals/<tenant>/<user>/<mask_or_default>/<rw|ro>).
 	// Drivers store native session state here while keeping host CLI auth/config strictly read-only.
 	PrincipalStateDir string
+	// HostCodexHome and HostClaudeConfigDir carry the resolved host CLI directories from
+	// InstanceProfile.Env before drivers override CODEX_HOME/CLAUDE_CONFIG_DIR to PrincipalStateDir,
+	// so ExecWrapper pins the exact same host auth/config sources as the driver.
+	HostCodexHome       string
+	HostClaudeConfigDir string
 	// StaticRulesRoot is the content-addressed directory root ($ALEX_HOME/nodes/<id>/hubs/<hub_ref>/static/rules)
 	// holding zero-secret static L0 rules outside runtime/runs so AGY --add-dir paths stay cache-stable.
 	StaticRulesRoot string

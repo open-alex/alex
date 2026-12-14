@@ -65,9 +65,22 @@ type activeTurn struct {
 	postedSegments    []string
 }
 
+const handoffInPlaceWindow = 15 * time.Minute
+
 type trackedGate struct {
 	req     GateCardRequest
 	receipt GateCardReceipt
+}
+
+type trackedHandoff struct {
+	target      ReplyTarget
+	originMsgID string
+	session     TurnCardSession
+	title       string
+	nodeID      string
+	harness     string
+	readOnly    bool
+	startedAt   time.Time
 }
 
 // Runtime binds any ChannelPlugin to an Alex Hub via HubAPI (Events + SSE + REST).
@@ -78,12 +91,13 @@ type Runtime struct {
 	logger *slog.Logger
 	now    func() time.Time
 
-	mu          sync.Mutex // guards bindings, threadToKey, matterToKey, turns, gates
+	mu          sync.Mutex // guards bindings, threadToKey, matterToKey, turns, gates, handoffs
 	bindings    map[string]*SessionBinding
 	threadToKey map[string]string
 	matterToKey map[string]string
 	turns       map[string]*activeTurn
 	gates       map[string]*trackedGate
+	handoffs    map[string]*trackedHandoff
 }
 
 // NewRuntime constructs a generic Bridge Runtime for plugin and hub.
@@ -118,6 +132,7 @@ func NewRuntime(hub HubAPI, ch ChannelPlugin, cfg RuntimeConfig) (*Runtime, erro
 		matterToKey: make(map[string]string),
 		turns:       make(map[string]*activeTurn),
 		gates:       make(map[string]*trackedGate),
+		handoffs:    make(map[string]*trackedHandoff),
 	}, nil
 }
 
@@ -192,7 +207,13 @@ func (r *Runtime) HandleMessage(ctx context.Context, msg InboundMessage) error {
 	if len(msg.Attachments) == 0 && strings.HasPrefix(text, "/") {
 		return r.handleSlashCommand(ctx, msg, text)
 	}
-	return r.dispatchPromptTurn(ctx, msg.Target, text, msg.Attachments, msg.Warnings, strings.TrimSpace(msg.SenderName), strings.TrimSpace(msg.SenderID))
+	allAttachments := msg.Attachments
+	if len(msg.QuotedAttachments) > 0 {
+		allAttachments = make([]RawInboundAttachment, 0, len(msg.Attachments)+len(msg.QuotedAttachments))
+		allAttachments = append(allAttachments, msg.Attachments...)
+		allAttachments = append(allAttachments, msg.QuotedAttachments...)
+	}
+	return r.dispatchPromptTurn(ctx, msg.Target, text, msg.Quoted, allAttachments, msg.Warnings, strings.TrimSpace(msg.SenderName), strings.TrimSpace(msg.SenderID))
 }
 
 // HandleAction implements InboundSink: routes interactive card button/form callbacks to Hub.
@@ -215,7 +236,7 @@ func (r *Runtime) HandleAction(ctx context.Context, cb ActionCallback) (ActionRe
 		go func() {
 			bgCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
-			if err := r.dispatchPromptTurn(bgCtx, target, prompt, nil, nil, "", strings.TrimSpace(cb.OperatorID)); err != nil {
+			if err := r.dispatchPromptTurn(bgCtx, target, prompt, nil, nil, nil, "", strings.TrimSpace(cb.OperatorID)); err != nil {
 				r.logger.Warn("retry dispatch failed", "matter_id", cb.MatterID, "err", err)
 			}
 		}()
@@ -448,7 +469,7 @@ func (r *Runtime) handleSlashCommand(ctx context.Context, msg InboundMessage, te
 		return r.plugin.SendText(ctx, msg.Target, sb.String())
 
 	default:
-		return r.dispatchPromptTurn(ctx, msg.Target, text, nil, nil, strings.TrimSpace(msg.SenderName), strings.TrimSpace(msg.SenderID))
+		return r.dispatchPromptTurn(ctx, msg.Target, text, msg.Quoted, nil, nil, strings.TrimSpace(msg.SenderName), strings.TrimSpace(msg.SenderID))
 	}
 }
 
@@ -516,7 +537,7 @@ func (r *Runtime) uploadInboundAttachments(ctx context.Context, spaceID string, 
 	return uploaded, warnings
 }
 
-func (r *Runtime) dispatchPromptTurn(ctx context.Context, target ReplyTarget, prompt string, rawAttachments []RawInboundAttachment, warnings []string, actor, actorID string) error {
+func (r *Runtime) dispatchPromptTurn(ctx context.Context, target ReplyTarget, prompt string, quoted *QuotedMessage, rawAttachments []RawInboundAttachment, warnings []string, actor, actorID string) error {
 	key := target.SessionKey()
 	route, err := r.hub.RouteInboundChannel(ctx, r.buildRouteRequest(target, actor))
 	if err != nil {
@@ -552,6 +573,7 @@ func (r *Runtime) dispatchPromptTurn(ctx context.Context, target ReplyTarget, pr
 
 	sent, err := r.hub.SendThreadTurn(ctx, route.Thread.ID, SendThreadTurnRequest{
 		Prompt:            prompt,
+		Quoted:            quoted,
 		Attachments:       uploaded,
 		HarnessInstanceID: harness,
 		Model:             model,
@@ -560,6 +582,7 @@ func (r *Runtime) dispatchPromptTurn(ctx context.Context, target ReplyTarget, pr
 		SourceActor:       actor,
 		SourceActorID:     actorID,
 		SourceMessageID:   target.ReplyToMessageID,
+		ParentMessageID:   target.ParentMessageID,
 		Origin:            "channel",
 	})
 	if err != nil {
@@ -665,6 +688,8 @@ func (r *Runtime) handleSSEEvent(ctx context.Context, ev SSEEvent) {
 		r.handleRunSSE(ctx, ev)
 	case ev.Event == "gate.opened":
 		r.handleGateOpenedSSE(ctx, ev)
+	case ev.Event == "matter.created":
+		r.handleMatterCreatedSSE(ctx, ev)
 	case ev.Event == "matter.milestone":
 		r.handleMatterMilestoneSSE(ctx, ev)
 	case ev.Event == "thread.update":
@@ -678,7 +703,8 @@ func (r *Runtime) handleTurnCreatedSSE(ctx context.Context, ev SSEEvent) {
 	sourceChannel := strVal(ev.Data, "source_channel")
 	isMirroredWeb := r.cfg.MirrorWebTurns && origin == "web"
 	isInboxForChannel := fromInbox && (sourceChannel == r.sourceChannelTag() || r.cfg.MirrorWebTurns)
-	if !isMirroredWeb && !isInboxForChannel {
+	isPermissionResume := origin == "system" && sourceChannel == "permission_gate"
+	if !isMirroredWeb && !isInboxForChannel && !isPermissionResume {
 		return
 	}
 	threadID := strVal(ev.Data, "thread_id")
@@ -687,17 +713,38 @@ func (r *Runtime) handleTurnCreatedSSE(ctx context.Context, ev SSEEvent) {
 	if threadID == "" || runID == "" {
 		return
 	}
-	r.mu.Lock()
-	if _, exists := r.turns[runID]; exists {
-		r.mu.Unlock()
+	lookupBinding := func() (string, *SessionBinding, bool) {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if _, exists := r.turns[runID]; exists {
+			return "", nil, true
+		}
+		key, ok := r.threadToKey[threadID]
+		if !ok {
+			return "", nil, false
+		}
+		b := r.bindings[key]
+		if b == nil || b.Target.ChatID == "" {
+			return "", nil, false
+		}
+		return key, b, false
+	}
+	key, b, dup := lookupBinding()
+	if dup {
 		return
 	}
-	key, ok := r.threadToKey[threadID]
-	var b *SessionBinding
-	if ok {
-		b = r.bindings[key]
+	if b == nil && isPermissionResume {
+		r.syncBindingsFromHub(ctx)
+		key, b, dup = lookupBinding()
+		if dup {
+			return
+		}
 	}
-	if b == nil || b.Target.ChatID == "" {
+	if b == nil {
+		return
+	}
+	r.mu.Lock()
+	if _, exists := r.turns[runID]; exists {
 		r.mu.Unlock()
 		return
 	}
@@ -714,7 +761,9 @@ func (r *Runtime) handleTurnCreatedSSE(ctx context.Context, ev SSEEvent) {
 
 	now := r.now()
 	phase := "来自 Web 的对话正在执行…"
-	if fromInbox {
+	if isPermissionResume {
+		phase = "已收到审批结果，继续执行中…"
+	} else if fromInbox {
 		merged := int64Val(ev.Data, "merged_count")
 		if merged > 1 {
 			phase = fmt.Sprintf("已合并 %d 条排队消息，正在执行…", merged)
@@ -944,6 +993,105 @@ func (r *Runtime) handleRunSSE(ctx context.Context, ev SSEEvent) {
 	}
 }
 
+func (r *Runtime) handleMatterCreatedSSE(ctx context.Context, ev SSEEvent) {
+	originThreadID := strVal(ev.Data, "origin_thread_id")
+	matterID := strVal(ev.Data, "matter_id")
+	matterThreadID := strVal(ev.Data, "thread_id")
+	eventSource := strings.ToLower(strings.TrimSpace(strVal(ev.Data, "source_channel")))
+	if originThreadID == "" || matterID == "" {
+		return
+	}
+	ownTag := r.sourceChannelTag()
+	if eventSource == "" || eventSource != ownTag {
+		return
+	}
+	r.mu.Lock()
+	if _, exists := r.handoffs[matterID]; exists {
+		r.mu.Unlock()
+		return
+	}
+	var target ReplyTarget
+	if key, ok := r.threadToKey[originThreadID]; ok {
+		if b := r.bindings[key]; b != nil && b.Target.ChatID != "" {
+			target = b.Target
+		}
+	}
+	r.mu.Unlock()
+	if target.ChatID == "" {
+		r.syncBindingsFromHub(ctx)
+		r.mu.Lock()
+		if key, ok := r.threadToKey[originThreadID]; ok {
+			if b := r.bindings[key]; b != nil && b.Target.ChatID != "" {
+				target = b.Target
+			}
+		}
+		r.mu.Unlock()
+	}
+	if target.ChatID == "" {
+		return
+	}
+
+	originMsgID := strings.TrimSpace(strVal(ev.Data, "origin_message_id"))
+	target.ReplyToMessageID = originMsgID
+	title := fallbackStr(strings.TrimSpace(strVal(ev.Data, "title")), "后台任务")
+	nodeID := strings.TrimSpace(strVal(ev.Data, "node_id"))
+	harness := strings.TrimSpace(strVal(ev.Data, "harness"))
+	readOnly := boolVal(ev.Data, "readonly")
+
+	nodeDesc := fallbackStr(nodeID, "执行节点")
+	modeDesc := "后台执行"
+	if readOnly {
+		modeDesc = "只读模式"
+	}
+	phase := fmt.Sprintf("已转交 %s（%s），完成后结论会自动回传", nodeDesc, modeDesc)
+	body := fmt.Sprintf("已转交 **%s**（%s）处理 **%s**，完成后会自动将结论发回本对话，无需等待。", nodeDesc, modeDesc, title)
+	snap := TurnCardSnapshot{
+		State:    TurnStateRunning,
+		MatterID: matterID,
+		Title:    title,
+		NodeID:   nodeID,
+		Harness:  harness,
+		Phase:    phase,
+		Markdown: body,
+		WebURL:   r.threadWebURL(fallbackStr(matterThreadID, originThreadID)),
+	}
+	cardSess, err := r.plugin.OpenTurnCard(ctx, TurnCardOpenRequest{
+		Target:   target,
+		Snapshot: snap,
+	})
+	if err != nil {
+		r.logger.Warn("open handoff card failed", "matter_id", matterID, "err", err)
+		return
+	}
+	if msgID := strings.TrimSpace(cardSess.MessageID()); msgID != "" && matterThreadID != "" {
+		if refErr := r.hub.RecordChannelMessageRef(ctx, RecordChannelMessageRefRequest{
+			Channel:           ownTag,
+			ExternalMessageID: msgID,
+			ThreadID:          matterThreadID,
+		}); refErr != nil {
+			r.logger.Debug("record handoff card ref failed", "message_id", msgID, "err", refErr)
+		}
+	}
+	now := r.now()
+	r.mu.Lock()
+	for id, existing := range r.handoffs {
+		if now.Sub(existing.startedAt) > 24*time.Hour {
+			delete(r.handoffs, id)
+		}
+	}
+	r.handoffs[matterID] = &trackedHandoff{
+		target:      target,
+		originMsgID: originMsgID,
+		session:     cardSess,
+		title:       title,
+		nodeID:      nodeID,
+		harness:     harness,
+		readOnly:    readOnly,
+		startedAt:   now,
+	}
+	r.mu.Unlock()
+}
+
 func (r *Runtime) handleMatterMilestoneSSE(ctx context.Context, ev SSEEvent) {
 	if rawEsc, ok := ev.Data["escalate_external"]; ok {
 		if esc, okBool := rawEsc.(bool); okBool && !esc {
@@ -1027,6 +1175,47 @@ func (r *Runtime) handleMatterMilestoneSSE(ctx context.Context, ev SSEEvent) {
 	}
 	targetThread := fallbackStr(matterThreadID, originThreadID)
 	detailURL := r.threadWebURL(targetThread)
+	r.mu.Lock()
+	ho := r.handoffs[matterID]
+	if ho != nil && (toState == "done" || toState == "canceled") {
+		delete(r.handoffs, matterID)
+	}
+	r.mu.Unlock()
+
+	// Smart completion delivery: update the original handoff card in place for short tasks
+	// (<= 15m) that finished cleanly or were canceled; for long tasks (> 15m) or waiting states,
+	// send a threaded reply to the originating message so mobile clients surface a fresh notification.
+	if ho != nil && ho.session != nil && (toState == "done" || toState == "canceled") && r.now().Sub(ho.startedAt) <= handoffInPlaceWindow {
+		inPlaceState := TurnStateCompleted
+		inPlacePhase := "已完成并自动归档"
+		if toState == "canceled" {
+			inPlaceState = TurnStateCanceled
+			inPlacePhase = "已取消"
+		}
+		updatedSnap := TurnCardSnapshot{
+			State:    inPlaceState,
+			MatterID: matterID,
+			Title:    fallbackStr(title, ho.title),
+			NodeID:   ho.nodeID,
+			Harness:  ho.harness,
+			Phase:    inPlacePhase,
+			Markdown: cleanMilestoneNarrative(text),
+			WebURL:   detailURL,
+		}
+		uErr := ho.session.Update(ctx, updatedSnap)
+		if uErr == nil {
+			return
+		}
+		r.logger.Warn("in-place handoff card update failed; falling back to reply", "matter_id", matterID, "err", uErr)
+	}
+	if target.ReplyToMessageID == "" {
+		if ho != nil && ho.originMsgID != "" {
+			target.ReplyToMessageID = ho.originMsgID
+		} else if fallbackOriginMsgID := strings.TrimSpace(strVal(ev.Data, "origin_message_id")); fallbackOriginMsgID != "" {
+			target.ReplyToMessageID = fallbackOriginMsgID
+		}
+	}
+
 	if rmp, ok := r.plugin.(RichMessagePlugin); ok {
 		cleanTitle := fallbackStr(title, "事项进展")
 		if stateLabel := milestoneTitleSuffix(toState); stateLabel != "" {
@@ -1132,6 +1321,9 @@ func (r *Runtime) handleThreadUpdateSSE(ctx context.Context, ev SSEEvent) {
 	if target.ChatID == "" {
 		return
 	}
+	if replyTo := strings.TrimSpace(strVal(ev.Data, "reply_to_message_id")); replyTo != "" && target.ReplyToMessageID == "" {
+		target.ReplyToMessageID = replyTo
+	}
 
 	msg := RichMessage{
 		Title:    strings.TrimSpace(strVal(ev.Data, "title")),
@@ -1144,8 +1336,20 @@ func (r *Runtime) handleThreadUpdateSSE(ctx context.Context, ev SSEEvent) {
 		}}
 	}
 	if rmp, ok := r.plugin.(RichMessagePlugin); ok {
-		if _, err := rmp.SendRichMessage(ctx, target, msg); err != nil {
+		sentMsgID, err := rmp.SendRichMessage(ctx, target, msg)
+		if err != nil {
 			r.logger.Warn("send thread update rich message failed", "thread_id", threadID, "run_id", runID, "err", err)
+			return
+		}
+		if sentMsgID = strings.TrimSpace(sentMsgID); sentMsgID != "" {
+			if refErr := r.hub.RecordChannelMessageRef(ctx, RecordChannelMessageRefRequest{
+				Channel:           r.sourceChannelTag(),
+				ExternalMessageID: sentMsgID,
+				ThreadID:          threadID,
+				TurnID:            strVal(ev.Data, "turn_id"),
+			}); refErr != nil {
+				r.logger.Debug("record thread update message ref failed", "message_id", sentMsgID, "err", refErr)
+			}
 		}
 		return
 	}
@@ -1234,18 +1438,39 @@ func (r *Runtime) handleGateOpenedSSE(ctx context.Context, ev SSEEvent) {
 		return
 	}
 	matterID := strVal(gateMap, "matter_id")
+	threadID := strVal(gateMap, "thread_id")
+	eventSource := strings.ToLower(strings.TrimSpace(strVal(ev.Data, "source_channel")))
 
-	r.mu.Lock()
-	var target ReplyTarget
-	if key, ok := r.matterToKey[matterID]; ok {
-		if b := r.bindings[key]; b != nil {
-			target = b.Target
+	lookupGateTarget := func() ReplyTarget {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if matterID != "" {
+			if key, ok := r.matterToKey[matterID]; ok {
+				if b := r.bindings[key]; b != nil && b.Target.ChatID != "" {
+					t := b.Target
+					t.ReplyToMessageID = ""
+					return t
+				}
+			}
 		}
+		if threadID != "" {
+			if key, ok := r.threadToKey[threadID]; ok {
+				if b := r.bindings[key]; b != nil && b.Target.ChatID != "" {
+					t := b.Target
+					t.ReplyToMessageID = ""
+					return t
+				}
+			}
+		}
+		return ReplyTarget{}
 	}
-	r.mu.Unlock()
+	target := lookupGateTarget()
+	if target.ChatID == "" && eventSource == r.sourceChannelTag() {
+		r.syncBindingsFromHub(ctx)
+		target = lookupGateTarget()
+	}
 
 	if target.ChatID == "" {
-		eventSource := strings.ToLower(strings.TrimSpace(strVal(ev.Data, "source_channel")))
 		if !r.shouldDeliverUnboundGate(eventSource) {
 			r.logger.Debug("skipping gate escalation owned by another channel or unbound-disabled",
 				"gate_id", gateID, "event_source", eventSource, "instance_source", r.sourceChannelTag())
@@ -1266,6 +1491,10 @@ func (r *Runtime) handleGateOpenedSSE(ctx context.Context, ev SSEEvent) {
 		}
 	}
 
+	webURL := r.matterWebURL(matterID)
+	if webURL == "" && threadID != "" {
+		webURL = r.threadWebURL(threadID)
+	}
 	req := GateCardRequest{
 		Target:   target,
 		GateID:   gateID,
@@ -1275,7 +1504,7 @@ func (r *Runtime) handleGateOpenedSSE(ctx context.Context, ev SSEEvent) {
 		Title:    fallbackStr(strVal(gateMap, "title"), "待确认审批"),
 		Summary:  strVal(gateMap, "summary"),
 		Options:  options,
-		WebURL:   r.matterWebURL(matterID),
+		WebURL:   webURL,
 	}
 	receipt, err := r.plugin.SendGateCard(ctx, req)
 	if err != nil {

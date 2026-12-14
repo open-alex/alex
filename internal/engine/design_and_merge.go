@@ -131,6 +131,269 @@ func (s *Service) RequestSecretGrant(ctx context.Context, scope domain.AuthScope
 	return g, err
 }
 
+// CapabilityPermissionInput captures a structured external-capability authorization request
+// (e.g. missing lark-cli OAuth for Feishu doc creation, GitHub PR write token, email scope).
+type CapabilityPermissionInput struct {
+	SpaceID       string
+	ThreadID      string
+	MatterID      string
+	RunID         string
+	ReadOnly      bool
+	Capability    string
+	Title         string
+	Reason        string
+	FallbackLabel string
+	SetupURL      string
+	ResumePrompt  string
+}
+
+const maxPermissionRequestsPerRun = 2
+
+// RequestCapabilityPermission opens an urgent permission_request Gate before an Agent degrades
+// an explicit external-write request (such as creating a Feishu document) into raw chat text.
+// Duplicate requests for the same (thread, capability) return the existing open Gate idempotently,
+// per-run volume is capped, and read-only runs cannot propose writable authorization escalation.
+func (s *Service) RequestCapabilityPermission(ctx context.Context, scope domain.AuthScope, in CapabilityPermissionInput) (domain.Gate, error) {
+	capability := strings.TrimSpace(in.Capability)
+	if capability == "" {
+		return domain.Gate{}, fmt.Errorf("capability is required: %w", domain.ErrInvalidInput)
+	}
+	spaceID := strings.TrimSpace(in.SpaceID)
+	if spaceID == "" {
+		spaceID = domain.DefaultSpaceID
+	}
+	threadID := strings.TrimSpace(in.ThreadID)
+	matterID := strings.TrimSpace(in.MatterID)
+	runID := strings.TrimSpace(in.RunID)
+	title := strings.TrimSpace(in.Title)
+	if title == "" {
+		title = fmt.Sprintf("需要授权「%s」权限后才能继续", capability)
+	}
+	summary := strings.TrimSpace(in.Reason)
+	if summary == "" {
+		summary = fmt.Sprintf("当前执行环境缺少「%s」外部写入或访问权限。请完成授权后继续，或明确选择替代方案。", capability)
+	}
+	fallbackLabel := strings.TrimSpace(in.FallbackLabel)
+	if fallbackLabel == "" {
+		fallbackLabel = "仅本次直接发正文替代"
+	}
+
+	now := s.now()
+	var (
+		result  domain.Gate
+		created bool
+	)
+	err := s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
+		sourceReadOnly := in.ReadOnly
+		sourceHarness := ""
+		sourceModel := ""
+		if runID != "" {
+			if srcRun, rErr := tx.Runs().GetRun(ctx, scope, runID); rErr == nil {
+				sourceReadOnly = sourceReadOnly || srcRun.ReadOnly
+				sourceHarness = strings.TrimSpace(srcRun.HarnessInstanceID)
+				sourceModel = strings.TrimSpace(srcRun.Model)
+				if threadID == "" {
+					threadID = srcRun.ThreadID
+				}
+				if matterID == "" {
+					matterID = srcRun.MatterID
+				}
+			}
+		}
+
+		// Deduplicate open permission_request Gates on the same (thread/matter, capability)
+		// and cap per-run permission_request volume to prevent spam from injected prompts.
+		var existing []domain.Gate
+		if threadID != "" {
+			if list, lErr := tx.Gates().ListGatesByThread(ctx, scope, threadID); lErr == nil {
+				existing = list
+			}
+		} else if matterID != "" {
+			if list, lErr := tx.Gates().ListGatesByMatter(ctx, scope, matterID); lErr == nil {
+				existing = list
+			}
+		}
+		runPermCount := 0
+		capRef := "capability:" + capability
+		for _, eg := range existing {
+			if eg.Kind != domain.GateKindPermissionRequest {
+				continue
+			}
+			if runID != "" && eg.RunID == runID {
+				runPermCount++
+			}
+			if eg.State == domain.GateStateOpen && slices.Contains(eg.EvidenceRefs, capRef) {
+				result = eg
+				return nil
+			}
+		}
+		if runID != "" && runPermCount >= maxPermissionRequestsPerRun {
+			return fmt.Errorf("permission_request limit (%d per run) reached: %w", maxPermissionRequestsPerRun, domain.ErrForbidden)
+		}
+
+		refs := []string{capRef}
+		if sourceReadOnly {
+			refs = append(refs, "source_readonly:true")
+		}
+		if sourceHarness != "" {
+			refs = append(refs, "source_harness:"+sourceHarness)
+		}
+		if sourceModel != "" {
+			refs = append(refs, "source_model:"+sourceModel)
+		}
+		if setupURL := strings.TrimSpace(in.SetupURL); setupURL != "" {
+			refs = append(refs, "setup_url:"+truncateRunes(setupURL, 400))
+		}
+		if resume := strings.TrimSpace(in.ResumePrompt); resume != "" {
+			refs = append(refs, "resume_prompt:"+truncateRunes(resume, 800))
+		}
+
+		opts := make([]domain.GateOption, 0, 3)
+		if !sourceReadOnly {
+			opts = append(opts, domain.GateOption{ID: "authorize_and_continue", Label: "已完成授权，继续执行", Style: "primary"})
+		}
+		fallbackStyle := ""
+		if sourceReadOnly {
+			fallbackStyle = "primary"
+		}
+		opts = append(opts,
+			domain.GateOption{ID: "fallback_text", Label: fallbackLabel, Style: fallbackStyle},
+			domain.GateOption{ID: "cancel", Label: "取消本次任务", Style: "danger"},
+		)
+
+		g := domain.Gate{
+			ID:             domain.NewID(),
+			TenantID:       scope.TenantID,
+			SpaceID:        spaceID,
+			ThreadID:       threadID,
+			MatterID:       matterID,
+			RunID:          runID,
+			OwnerUserID:    scope.UserID,
+			Kind:           domain.GateKindPermissionRequest,
+			Priority:       domain.GatePriorityUrgent,
+			State:          domain.GateStateOpen,
+			Title:          title,
+			Summary:        summary,
+			IdempotencyKey: fmt.Sprintf("perm_req:%s:%s:%s:%s", threadID, matterID, capability, domain.NewID()),
+			EvidenceRefs:   refs,
+			Options:        opts,
+			CreatedAt:      now,
+			UpdatedAt:      now,
+		}
+		if err := tx.Gates().CreateGate(ctx, scope, g); err != nil {
+			return err
+		}
+		if err := tx.Events().AppendEvent(ctx, scope, domain.Event{
+			SpaceID:    spaceID,
+			Visibility: domain.VisibilityPrivate,
+			Source:     "permission_gate",
+			Identity:   domain.IdentitySystem,
+			Kind:       "gate.permission_request.opened",
+			ThreadID:   g.ThreadID,
+			MatterID:   g.MatterID,
+			RunID:      g.RunID,
+			GateID:     g.ID,
+			TraceID:    obs.GetCorrelation(ctx).TraceID,
+			Summary:    g.Title,
+			OccurredAt: now,
+		}); err != nil {
+			return err
+		}
+		result = g
+		created = true
+		return nil
+	})
+	if err == nil && created && s.onGateOpened != nil {
+		s.onGateOpened(result)
+	}
+	return result, err
+}
+
+func (s *Service) executePermissionGateResolution(ctx context.Context, scope domain.AuthScope, g domain.Gate, chosenOption, note string) {
+	if chosenOption == "cancel" {
+		if g.MatterID != "" {
+			if _, err := s.MoveMatter(ctx, scope, g.MatterID, domain.MatterStateCanceled, "主人拒绝权限申请并取消本次任务"); err != nil {
+				obs.Logger(ctx).Warn("cancel matter after permission_request gate failed", "gate_id", g.ID, "matter_id", g.MatterID, "err", err)
+			}
+		}
+		return
+	}
+	if g.ThreadID == "" {
+		return
+	}
+	if chosenOption != "authorize_and_continue" && chosenOption != "fallback_text" {
+		return
+	}
+	var (
+		capability     string
+		sourceReadOnly bool
+		sourceHarness  string
+		sourceModel    string
+	)
+	for _, ref := range g.EvidenceRefs {
+		switch {
+		case strings.HasPrefix(ref, "capability:"):
+			capability = strings.TrimPrefix(ref, "capability:")
+		case ref == "source_readonly:true":
+			sourceReadOnly = true
+		case strings.HasPrefix(ref, "source_harness:"):
+			sourceHarness = strings.TrimPrefix(ref, "source_harness:")
+		case strings.HasPrefix(ref, "source_model:"):
+			sourceModel = strings.TrimPrefix(ref, "source_model:")
+		}
+	}
+	if g.RunID != "" {
+		if srcRun, rErr := s.store.Runs().GetRun(ctx, scope, g.RunID); rErr == nil {
+			sourceReadOnly = sourceReadOnly || srcRun.ReadOnly
+			if sourceHarness == "" {
+				sourceHarness = strings.TrimSpace(srcRun.HarnessInstanceID)
+			}
+			if sourceModel == "" {
+				sourceModel = strings.TrimSpace(srcRun.Model)
+			}
+		}
+	}
+	// Never escalate a ReadOnly source run into a writable authorization continuation.
+	if sourceReadOnly && chosenOption == "authorize_and_continue" {
+		chosenOption = "fallback_text"
+	}
+
+	// Build strictly deterministic system-authored resume text. Never inject agent-authored
+	// resume_prompt into UserText (prevents indirect prompt injection from impersonating owner).
+	var prompt strings.Builder
+	if chosenOption == "authorize_and_continue" {
+		fmt.Fprintf(&prompt, "[权限审批结果] 主人已完成「%s」权限授权并批准继续执行上一轮请求（请基于当前会话上下文继续，不要重复询问）。", fallbackTitleStr(capability, g.Title))
+	} else {
+		fmt.Fprintf(&prompt, "[权限审批结果] 主人决定本次不配置「%s」外部写入权限，请直接把完整结果整理后发回当前对话。", fallbackTitleStr(capability, g.Title))
+	}
+	if cleanNote := strings.TrimSpace(note); cleanNote != "" {
+		fmt.Fprintf(&prompt, "\n主人补充说明：%s", cleanNote)
+	}
+	if _, err := s.SendThreadTurn(ctx, scope, g.ThreadID, SendThreadTurnInput{
+		Prompt:            prompt.String(),
+		SourceChannel:     "permission_gate",
+		Origin:            "system",
+		ReadOnly:          sourceReadOnly,
+		HarnessInstanceID: sourceHarness,
+		Model:             sourceModel,
+	}); err != nil {
+		obs.Logger(ctx).Warn("resume thread after permission_request gate failed", "gate_id", g.ID, "thread_id", g.ThreadID, "err", err)
+		now := s.now()
+		if _, noticeErr := s.store.Threads().CreateTurn(ctx, scope, domain.Turn{
+			ThreadID:      g.ThreadID,
+			SourceChannel: "permission_gate",
+			SourceActor:   "permission_gate",
+			Origin:        "system",
+			AssistantText: fmt.Sprintf("权限审批结果已记录，但未能自动续跑当前会话（%v）。请重新打开会话后手动发送下一条消息。", err),
+			Status:        domain.TurnStatusSucceeded,
+			CreatedAt:     now,
+			CompletedAt:   &now,
+		}); noticeErr != nil {
+			obs.Logger(ctx).Warn("append permission_request resume failure notice failed", "gate_id", g.ID, "thread_id", g.ThreadID, "err", noticeErr)
+		}
+	}
+}
+
 // OpenPermissionRequestGate pauses a running Run into RunStateAwaitingApproval and opens a
 // high_risk_tool Gate so the owner explicitly decides whether to allow or reject the tool call.
 func (s *Service) OpenPermissionRequestGate(

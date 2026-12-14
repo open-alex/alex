@@ -87,6 +87,8 @@ func applyMatterRunSummary(dto *openapi.MatterDTO, runs []domain.Run) {
 		dto.LatestNodeId = &nid
 	}
 	dto.LatestRunState = &st
+	ro := latest.ReadOnly
+	dto.LatestRunReadonly = &ro
 	dto.LatestRunUpdate = &latest.UpdatedAt
 	if sum != "" {
 		dto.LatestSummary = &sum

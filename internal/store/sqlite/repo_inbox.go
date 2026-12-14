@@ -7,13 +7,14 @@ import (
 	"github.com/open-alex/alex/internal/domain"
 )
 
-// inboxQuery projects external channel/API/event-rule intake and actionable system
-// notices (timers and pending-human matter milestones) without mixing ordinary Web
-// chat turns, FrontDesk routing echoes, or closed historical milestone spam.
+// inboxQuery projects genuinely external channel intake (external_safe masks), API/event-rule
+// alerts, and still-actionable system notices (timers and currently waiting/verifying milestones),
+// excluding ordinary Web turns, the owner's own private channel chats, archived noise, and
+// resolved/closed milestone history.
 const inboxQuery = `WITH candidates AS (
  SELECT t.id, t.created_at, t.thread_id, t.source_actor, t.origin, t.source_channel,
         h.title, h.state AS thread_state,
-        (coalesce(h.origin_mask_id,'') <> '') AS masked,
+        (coalesce(h.origin_mask_id,'') <> '' AND coalesce(mk.visibility,'external_safe') = 'external_safe') AS masked,
         coalesce(m.id,'') AS thread_matter_id,
         CASE WHEN t.origin='system' AND t.source_channel='engine'
                   AND t.source_message_id LIKE 'milestone:%'
@@ -25,13 +26,17 @@ const inboxQuery = `WITH candidates AS (
           ORDER BY t.created_at, t.id) AS position
  FROM turns t
  JOIN threads h ON h.id=t.thread_id AND h.tenant_id=t.tenant_id
+ LEFT JOIN channel_masks mk ON mk.tenant_id=h.tenant_id AND mk.id=h.origin_mask_id
  LEFT JOIN matters m ON m.thread_id=h.id AND m.tenant_id=h.tenant_id
    AND m.owner_user_id=h.owner_user_id AND m.space_id=h.space_id
  WHERE t.tenant_id=? AND h.owner_user_id=? AND h.space_id=?
    AND h.source_channel NOT LIKE 'system:%'
    AND h.source_channel<>'goal-import'
    AND (
-     (t.origin IN ('channel','api','event_rule') AND t.user_text<>'')
+     (t.origin IN ('api','event_rule') AND t.user_text<>'')
+     OR (t.origin='channel' AND t.user_text<>''
+         AND coalesce(h.origin_mask_id,'')<>''
+         AND coalesce(mk.visibility,'external_safe')='external_safe')
      OR (t.origin='system' AND t.source_channel='timer' AND t.assistant_text<>'')
      OR (t.origin='system' AND t.source_channel='engine' AND t.assistant_text<>''
          AND (t.source_message_id LIKE 'milestone:%:%:waiting_human:%'
@@ -56,10 +61,11 @@ const inboxQuery = `WITH candidates AS (
 
 const (
 	inboxPending = `origin IN ('channel','api','event_rule') AND matter_id='' AND is_reference=0`
-	// Default space inbox hides archived threads once read & disposed, and drops untouched
-	// milestones whose derived matter has already reached done/canceled.
-	inboxDefaultVisible = `NOT (origin='system' AND source_channel='engine' AND derived_matter_state IN ('done','canceled') AND has_choice=0)` +
-		` AND (thread_state<>'archived' OR is_read=0 OR (` + inboxPending + `))`
+	// Default space inbox hides archived threads (except unread/untriaged external-mask guest turns),
+	// and drops engine milestones once their derived matter is no longer waiting_human/verifying
+	// (unless manually filed to a matter; reading a closed milestone must never keep it pinned).
+	inboxDefaultVisible = `NOT (origin='system' AND source_channel='engine' AND derived_matter_state NOT IN ('waiting_human','verifying') AND manual=0)` +
+		` AND (thread_state<>'archived' OR (masked=1 AND (is_read=0 OR (` + inboxPending + `))))`
 	inboxLimit = 50
 )
 
@@ -143,6 +149,7 @@ func (b *repoBundle) ListInbox(ctx context.Context, scope domain.AuthScope, spac
 	args = append(args, inboxLimit+1)
 	var rows []struct {
 		ID, ThreadID, SourceActor, Origin, SourceChannel, MatterID, Title, Preview, Body string
+		AssistantText, TurnStatus, QuotedJSON                                            string
 		CreatedAt                                                                        int64
 		IsRead, IsReference, Manual, Masked                                              bool
 		Version                                                                          int
@@ -156,6 +163,8 @@ func (b *repoBundle) ListInbox(ctx context.Context, scope domain.AuthScope, spac
 		inboxQuery+`, batch AS (SELECT * FROM messages WHERE `+where+` ORDER BY created_at DESC,id DESC LIMIT ?)
  SELECT b.id, b.thread_id, b.source_actor, b.origin, b.source_channel, b.matter_id, b.title,
         substr(`+rawText+`, 1, 180) AS preview, `+bodyCol+` AS body,
+        CASE WHEN t.origin='system' THEN '' ELSE substr(t.assistant_text, 1, 800) END AS assistant_text,
+        t.status AS turn_status, t.quoted_json,
         b.created_at, b.is_read, b.is_reference, b.manual, b.masked, b.version
  FROM batch b JOIN turns t ON t.id=b.id
  ORDER BY b.created_at DESC, b.id DESC`,
@@ -176,22 +185,40 @@ func (b *repoBundle) ListInbox(ctx context.Context, scope domain.AuthScope, spac
 		case "event_rule":
 			kind = "event"
 		}
+		replyStatus := "none"
+		if row.Origin != "system" {
+			switch domain.TurnStatus(row.TurnStatus) {
+			case domain.TurnStatusRunning:
+				replyStatus = "running"
+			case domain.TurnStatusFailed:
+				replyStatus = "failed"
+			case domain.TurnStatusSucceeded:
+				if row.AssistantText != "" {
+					replyStatus = "ready"
+				}
+			case domain.TurnStatusCanceled:
+				replyStatus = "none"
+			}
+		}
 		page.Messages = append(page.Messages, domain.InboxMessage{
-			ID:        row.ID,
-			Channel:   row.SourceChannel,
-			Sender:    row.SourceActor,
-			Subject:   row.Title,
-			Preview:   row.Preview,
-			Kind:      kind,
-			Masked:    row.Masked,
-			Body:      row.Body,
-			Thread:    row.ThreadID,
-			Matter:    row.MatterID,
-			Read:      row.IsRead,
-			Manual:    row.Manual,
-			Reference: row.IsReference,
-			Version:   row.Version,
-			Received:  time.Unix(0, row.CreatedAt).UTC(),
+			ID:           row.ID,
+			Channel:      row.SourceChannel,
+			Sender:       row.SourceActor,
+			Subject:      row.Title,
+			Preview:      row.Preview,
+			Kind:         kind,
+			Masked:       row.Masked,
+			Body:         row.Body,
+			ReplyPreview: row.AssistantText,
+			ReplyStatus:  replyStatus,
+			Quoted:       domain.UnmarshalQuotedJSON(row.QuotedJSON),
+			Thread:       row.ThreadID,
+			Matter:       row.MatterID,
+			Read:         row.IsRead,
+			Manual:       row.Manual,
+			Reference:    row.IsReference,
+			Version:      row.Version,
+			Received:     time.Unix(0, row.CreatedAt).UTC(),
 		})
 	}
 	return page, nil

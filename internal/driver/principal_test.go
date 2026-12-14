@@ -173,20 +173,21 @@ func TestPrincipalAndStaticRulesSandboxIsolation(t *testing.T) {
 		ReadOnly:          true,
 	}
 
-	// Verify bwrap args on all platforms: ro-binds ownRO, binds ONLY session subdirs writable,
+	// Verify bwrap args on all platforms: ro-binds ownRO root, binds ONLY harness runtime dirs
+	// writable (so SQLite/WAL/lock files can be created in codex/claude/agy on Linux),
 	// ro-binds ONLY ownRules, masks principals & static/rules roots & host CLI dirs.
 	bwrapArgs := driver.BuildBwrapArgs(cfg, "/bin/true", nil)
 	joined := strings.Join(bwrapArgs, " ")
-	claudeSessions := filepath.Join(ownRO, "claude", "sessions")
-	codexSessions := filepath.Join(ownRO, "codex", "sessions")
-	agyConvs := filepath.Join(ownRO, "agy_home", ".gemini", "antigravity-cli", "conversations")
+	claudeDir := filepath.Join(ownRO, "claude")
+	codexDir := filepath.Join(ownRO, "codex")
+	agyCLI := filepath.Join(ownRO, "agy_home", ".gemini", "antigravity-cli")
 	for _, want := range []string{
 		"--tmpfs " + filepath.Join(hubScope, "principals"),
 		"--tmpfs " + filepath.Join(hubScope, "static", "rules"),
 		"--ro-bind " + ownRO + " " + ownRO,
-		"--bind " + claudeSessions + " " + claudeSessions,
-		"--bind " + codexSessions + " " + codexSessions,
-		"--bind " + agyConvs + " " + agyConvs,
+		"--bind " + claudeDir + " " + claudeDir,
+		"--bind " + codexDir + " " + codexDir,
+		"--bind " + agyCLI + " " + agyCLI,
 		"--ro-bind " + ownRules + " " + ownRules,
 	} {
 		if !strings.Contains(joined, want) {

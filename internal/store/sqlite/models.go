@@ -565,6 +565,7 @@ type turnRow struct {
 	SourceMessageID string `gorm:"column:source_message_id"`
 	Origin          string `gorm:"column:origin"`
 	UserText        string `gorm:"column:user_text"`
+	QuotedJSON      string `gorm:"column:quoted_json"`
 	AttachmentsJSON string `gorm:"column:attachments_json"`
 	AssistantText   string `gorm:"column:assistant_text"`
 	ActiveRunID     string `gorm:"column:active_run_id"`
@@ -645,6 +646,7 @@ type threadInboxRow struct {
 	SourceMessageID       string `gorm:"column:source_message_id"`
 	Origin                string `gorm:"column:origin"`
 	Prompt                string `gorm:"column:prompt"`
+	QuotedJSON            string `gorm:"column:quoted_json"`
 	AttachmentsJSON       string `gorm:"column:attachments_json"`
 	HarnessInstanceID     string `gorm:"column:harness_instance_id"`
 	Model                 string `gorm:"column:model"`

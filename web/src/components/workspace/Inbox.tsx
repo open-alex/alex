@@ -10,9 +10,18 @@ import {
   Inbox as Tray,
   Mail,
   MessageCircle,
+  RefreshCw,
+  Send,
+  Sparkles,
   X,
 } from "lucide-react";
-import { api, type InboxChoice, type InboxMessage, type MatterDTO } from "../../api/client";
+import {
+  api,
+  type InboxChoice,
+  type InboxMessage,
+  type InboxReplyDraftResponse,
+  type MatterDTO,
+} from "../../api/client";
 import { inboxChannel } from "../ade/SourceBadge";
 import { compactTime } from "../../lib/topics";
 import { systemMatter, unfinished } from "../../lib/workStatus";
@@ -56,16 +65,16 @@ export function InboxButton({
   show: () => void;
   counts?: { unread: number; pending: number };
 }) {
+  const actionable = Math.max(counts?.pending ?? 0, counts?.unread ?? 0);
   return (
-    <button type="button" className="inbox-entry" title="渠道收件箱" onClick={show}>
+    <button type="button" className="inbox-entry" title="外部与异常收件箱" onClick={show}>
       <Tray size={15} />
       <span>收件箱</span>
-      {counts && counts.unread > 0 ? (
-        <span className="inbox-unread-pill">{counts.unread} 未读</span>
+      {actionable > 0 ? (
+        <b className="inbox-warn-pill">待处理 {actionable}</b>
       ) : (
-        <span className="inbox-read-muted">已读</span>
+        <span className="inbox-read-muted">已清空</span>
       )}
-      {counts && counts.pending > 0 && <b className="inbox-warn-pill">{counts.pending} 待归类</b>}
       <ChevronRight size={14} className="inbox-entry-arrow" />
     </button>
   );
@@ -82,6 +91,13 @@ export function Inbox({ space, matters, scope, open, close, revision, changed }:
   const [error, fail] = useState("");
   const [notice, status] = useState("");
   const [localRead, setLocalRead] = useState<Record<string, boolean>>({});
+  const [draftOpen, setDraftOpen] = useState(false);
+  const [draftLoading, setDraftLoading] = useState(false);
+  const [draftSending, setDraftSending] = useState(false);
+  const draftSendingRef = useRef(false);
+  const [draftData, setDraftData] = useState<InboxReplyDraftResponse | null>(null);
+  const [draftText, setDraftText] = useState("");
+  const [draftInstruction, setDraftInstruction] = useState("");
   const before = stack.at(-1) || "";
   const page = useRead(JSON.stringify([space, scope, source, which, before, message, revision]), (signal) =>
     api.inbox(
@@ -96,11 +112,24 @@ export function Inbox({ space, matters, scope, open, close, revision, changed }:
   const visible = matters.filter((m) => m.space_id === space && !systemMatter(m));
   const linked = visible.find((m) => m.id === current?.matter);
   const targets = visible.filter(unfinished);
+  const actionableCount = Math.max(page.data?.pending ?? 0, page.data?.unread ?? 0);
+
   useEffect(() => {
     const el = dialog.current;
     if (el && !el.open) el.showModal();
   }, []);
+
+  function resetDraftState() {
+    setDraftOpen(false);
+    setDraftLoading(false);
+    setDraftSending(false);
+    setDraftData(null);
+    setDraftText("");
+    setDraftInstruction("");
+  }
+
   function choose(item: InboxMessage | "") {
+    resetDraftState();
     if (item === "") {
       read("");
       link("");
@@ -121,7 +150,8 @@ export function Inbox({ space, matters, scope, open, close, revision, changed }:
         .catch(() => setLocalRead((prev) => ({ ...prev, [item.id]: false })));
     }
   }
-  async function markAllRead() {
+
+  async function dismissAll() {
     if (busy) return;
     wait(true);
     fail("");
@@ -129,23 +159,25 @@ export function Inbox({ space, matters, scope, open, close, revision, changed }:
       await api.classifyInbox(space, {
         id: "",
         version: 0,
-        action: "read_all",
+        action: "dismiss_all",
         ...(scope ? { matter: scope } : {}),
       });
       setLocalRead({});
-      status("已全部标为已读");
+      status("已全部已阅归档");
       changed();
     } catch (e) {
-      fail(e instanceof Error ? e.message : "未能全部标为已读，请刷新");
+      fail(e instanceof Error ? e.message : "未能全部归档，请刷新");
     } finally {
       wait(false);
     }
   }
+
   function go(id: string) {
     close();
     open(id);
   }
-  async function act(item: InboxMessage, action: InboxChoice["action"]) {
+
+  async function act(item: InboxMessage, action: InboxChoice["action"], returnToList = false) {
     if (busy) return;
     wait(true);
     fail("");
@@ -156,21 +188,26 @@ export function Inbox({ space, matters, scope, open, close, revision, changed }:
         action,
         ...(action === "link" ? { matter: target } : {}),
       });
-      if (action === "read" || action === "unread") {
-        setLocalRead((prev) => ({ ...prev, [item.id]: action === "read" }));
+      if (action === "read" || action === "unread" || action === "dismiss") {
+        setLocalRead((prev) => ({ ...prev, [item.id]: action !== "unread" }));
       }
-      status(
-        {
-          read: "已标为已读",
-          unread: "已标为未读",
-          read_all: "已全部标为已读",
-          clear: "已撤销归类，原任务没有变化。",
-          link: "已关联，未派工或回复。",
-          reference: "已留作参考。",
-        }[action],
-      );
+      const msgMap: Record<InboxChoice["action"], string> = {
+        read: "已标为已读",
+        unread: "已标为未读",
+        read_all: "已全部标为已读",
+        dismiss: "已阅并移出待处理",
+        dismiss_all: "已全部已阅归档",
+        clear: "已撤销归类，原任务没有变化。",
+        link: "已关联到任务。",
+        reference: "已留作参考。",
+      };
+      status(msgMap[action]);
       link("");
       changed();
+      if (returnToList) {
+        read("");
+        resetDraftState();
+      }
     } catch (e) {
       fail(e instanceof Error ? e.message : "未能更新，请刷新");
       page.retry();
@@ -178,6 +215,59 @@ export function Inbox({ space, matters, scope, open, close, revision, changed }:
       wait(false);
     }
   }
+
+  async function openAlexReplyDraft(item: InboxMessage, regenerate = false) {
+    if (draftLoading) return;
+    setDraftOpen(true);
+    setDraftLoading(true);
+    fail("");
+    try {
+      const res = await api.draftInboxReply(space, item.id, {
+        instruction: draftInstruction.trim() || undefined,
+        regenerate,
+      });
+      setDraftData(res);
+      setDraftText(res.draft);
+    } catch (e) {
+      fail(e instanceof Error ? e.message : "生成拟回复内容失败，请重试");
+    } finally {
+      setDraftLoading(false);
+    }
+  }
+
+  async function confirmSendAlexReply(item: InboxMessage) {
+    const cleanReply = draftText.trim();
+    if (!cleanReply || draftSendingRef.current) return;
+    draftSendingRef.current = true;
+    setDraftSending(true);
+    fail("");
+    try {
+      // Deterministic verbatim send (WYSIWYG): persists & delivers exact approved text without LLM rewriting.
+      const res = await api.sendInboxReply(space, item.id, {
+        reply_text: cleanReply,
+      });
+      setLocalRead((prev) => ({ ...prev, [item.id]: true }));
+      resetDraftState();
+      // Keep dismissal decoupled so a version conflict on archiving never causes the user to retry sending.
+      try {
+        await api.classifyInbox(space, {
+          id: item.id,
+          version: item.version,
+          action: "dismiss",
+        });
+        status(res.duplicate ? "该条完全相同的回复已发送过（已幂等去重），并已移出待处理。" : "已按确认原文由 Alex 发出，并移出待处理。");
+      } catch {
+        status(res.duplicate ? "该条回复此前已发送（已去重）；收件箱归档状态未同步，请刷新核对。" : "回复已按确认原文发出，但收件箱归档状态更新失败，请刷新核对。");
+      }
+      changed();
+    } catch (e) {
+      fail(e instanceof Error ? e.message : "发送回复失败，请重试");
+    } finally {
+      draftSendingRef.current = false;
+      setDraftSending(false);
+    }
+  }
+
   return (
     <dialog ref={dialog} className="inbox-modal" aria-label="收件箱" onCancel={close}>
       <header>
@@ -186,7 +276,7 @@ export function Inbox({ space, matters, scope, open, close, revision, changed }:
             <ArrowLeft size={17} />
           </button>
         )}
-        <h2>{message ? "消息原文" : scope ? "任务来源" : "渠道收件箱"}</h2>
+        <h2>{message ? "消息详情" : scope ? "任务来源" : "收件箱"}</h2>
         <button type="button" className="inbox-icon-btn" aria-label="关闭收件箱" onClick={close}>
           <X size={17} />
         </button>
@@ -210,22 +300,65 @@ export function Inbox({ space, matters, scope, open, close, revision, changed }:
             </div>
             {current.masked && (
               <p role="note" className="inbox-mask-note">
-                该会话绑定了对外身份面具，进入会话发送的内容可能对外部发件人可见，请勿发送私密信息。
+                外部隔离会话（external_safe）：发送给对方的回复将对外部发件人可见，请先核对下方拟回复内容，切勿包含私密信息。
               </p>
             )}
+            {current.quoted && (current.quoted.text || current.quoted.unavailable_reason) && (
+              <div className="inbox-quote-box">
+                <small>
+                  引用消息{current.quoted.sender ? ` · ${current.quoted.sender}` : ""}
+                  {current.quoted.timestamp ? ` · ${current.quoted.timestamp}` : ""}
+                </small>
+                <p>{current.quoted.text || current.quoted.unavailable_reason}</p>
+              </div>
+            )}
             <blockquote>{current.body}</blockquote>
+
+            {/* Show existing/live Alex reply preview synchronously when available */}
+            {!draftOpen && current.reply_preview && (
+              <div className="inbox-reply-preview-card">
+                <div className="inbox-draft-head">
+                  <strong>
+                    {current.reply_status === "running" ? "Alex 正在生成回复" : "Alex 已有回复内容"}
+                  </strong>
+                  <button
+                    type="button"
+                    className="inbox-sub"
+                    disabled={draftLoading}
+                    onClick={() => void openAlexReplyDraft(current, false)}
+                  >
+                    编辑并追发
+                  </button>
+                </div>
+                <p>{current.reply_preview}</p>
+              </div>
+            )}
+
             <div className="inbox-actions">
+              {current.kind === "channel" && (
+                <button
+                  type="button"
+                  className="inbox-cta"
+                  disabled={draftLoading || draftSending}
+                  onClick={() => void openAlexReplyDraft(current, false)}
+                >
+                  <Sparkles size={14} />
+                  {draftLoading ? "正在生成拟回复…" : draftOpen ? "刷新拟回复" : "交给 Alex 回复"}
+                </button>
+              )}
+              {(!current.reference || !current.read) && !current.matter && (
+                <button
+                  type="button"
+                  className="inbox-sub"
+                  disabled={busy}
+                  onClick={() => void act(current, "dismiss", true)}
+                >
+                  <Check size={14} />
+                  忽略 / 已阅
+                </button>
+              )}
               <button type="button" className="inbox-sub" onClick={() => go(current.thread)}>
-                原始会话 <ArrowUpRight size={14} />
-              </button>
-              <button
-                type="button"
-                className="inbox-sub"
-                disabled={busy}
-                onClick={() => void act(current, current.read ? "unread" : "read")}
-              >
-                <Check size={14} />
-                {current.read ? "标为未读" : "标为已读"}
+                进入原会话 <ArrowUpRight size={14} />
               </button>
               {(current.manual || current.reference) && (
                 <button
@@ -234,10 +367,98 @@ export function Inbox({ space, matters, scope, open, close, revision, changed }:
                   disabled={busy}
                   onClick={() => void act(current, "clear")}
                 >
-                  撤销归类
+                  撤销归档
                 </button>
               )}
             </div>
+
+            {/* Synchronous Proposed Reply Preview & Confirmation Panel */}
+            {draftOpen && (
+              <div className="inbox-draft-box">
+                <div className="inbox-draft-head">
+                  <strong>
+                    Alex 拟回复内容预览
+                    {draftData?.mode === "existing"
+                      ? "（已有回复）"
+                      : draftData?.mode === "generated"
+                        ? "（已生成草稿）"
+                        : draftData?.mode === "fallback"
+                          ? "（模板草稿）"
+                          : ""}
+                  </strong>
+                  {current.masked && <span className="inbox-warn-pill">对外可见</span>}
+                </div>
+                {draftData?.note && <small className="inbox-help">{draftData.note}</small>}
+                {draftLoading ? (
+                  <p className="inbox-help">正在同步生成 Alex 拟回复内容…</p>
+                ) : (
+                  <>
+                    <textarea
+                      rows={4}
+                      aria-label="Alex 拟回复内容"
+                      className="inbox-draft-textarea"
+                      value={draftText}
+                      onChange={(e) => setDraftText(e.target.value)}
+                      placeholder="在这里审阅或微调 Alex 将要发送的回复正文…"
+                    />
+                    <div className="inbox-draft-regen">
+                      <input
+                        type="text"
+                        className="inbox-draft-input"
+                        value={draftInstruction}
+                        onChange={(e) => setDraftInstruction(e.target.value)}
+                        placeholder="可选补充要求（如：告知支持 Ubuntu 22.04 并附文档链接）"
+                      />
+                      <button
+                        type="button"
+                        className="inbox-sub"
+                        disabled={draftLoading || draftSending}
+                        onClick={() => void openAlexReplyDraft(current, true)}
+                      >
+                        <RefreshCw size={13} />
+                        重新生成
+                      </button>
+                    </div>
+                    <div className="inbox-actions">
+                      {(() => {
+                        const alreadySentUnchanged =
+                          draftData?.mode === "existing" &&
+                          draftText.trim() === (draftData.draft || "").trim();
+                        return (
+                          <button
+                            type="button"
+                            className="inbox-cta"
+                            disabled={draftSending || !draftText.trim() || alreadySentUnchanged}
+                            title={
+                              alreadySentUnchanged
+                                ? "这段回复已发送过；如需追发，请先修改正文或点击「重新生成」"
+                                : "严格按上方正文原样发出，不再交模型改写"
+                            }
+                            onClick={() => void confirmSendAlexReply(current)}
+                          >
+                            <Send size={13} />
+                            {draftSending
+                              ? "发送中…"
+                              : alreadySentUnchanged
+                                ? "已发送（修改后可追发）"
+                                : "确认并原样发送"}
+                          </button>
+                        );
+                      })()}
+                      <button
+                        type="button"
+                        className="inbox-sub"
+                        disabled={draftSending}
+                        onClick={() => resetDraftState()}
+                      >
+                        取消
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+
             {current.matter ? (
               linked?.thread_id ? (
                 <button type="button" className="inbox-item" onClick={() => go(linked.thread_id!)}>
@@ -251,12 +472,8 @@ export function Inbox({ space, matters, scope, open, close, revision, changed }:
                 <p className="inbox-help">已关联任务，当前无法直接打开。</p>
               )
             ) : (
-              <div className="inbox-classify">
-                <p className="inbox-help">
-                  {current.reference
-                    ? "已留作参考，未创建任务。"
-                    : "尚未确定归属，可归入已有任务作为资料。确认前不会派工或发送回复。"}
-                </p>
+              <details className="inbox-classify">
+                <summary>归入已有任务（可选）</summary>
                 <select aria-label="归入已有任务" value={target} onChange={(e) => link(e.target.value)}>
                   <option value="">选择本空间未结束的任务</option>
                   {targets.map((m) => (
@@ -274,18 +491,8 @@ export function Inbox({ space, matters, scope, open, close, revision, changed }:
                   >
                     确认关联
                   </button>
-                  {!current.reference && (
-                    <button
-                      type="button"
-                      className="inbox-sub"
-                      disabled={busy}
-                      onClick={() => void act(current, "reference")}
-                    >
-                      仅留作参考
-                    </button>
-                  )}
                 </div>
-              </div>
+              </details>
             )}
           </section>
         ) : (
@@ -298,9 +505,8 @@ export function Inbox({ space, matters, scope, open, close, revision, changed }:
               {(
                 [
                   ["", "全部"],
-                  ["unread", "未读"],
-                  ["pending", "待归类"],
-                  ["notifications", "通知"],
+                  ["pending", "待处理"],
+                  ["notifications", "提醒"],
                 ] as const
               ).map(([k, title]) => (
                 <button
@@ -331,50 +537,58 @@ export function Inbox({ space, matters, scope, open, close, revision, changed }:
                 </option>
               ))}
             </select>
-            {(page.data.unread ?? 0) > 0 && (
+            {actionableCount > 0 && (
               <button
                 type="button"
                 className="inbox-sub ml-auto"
                 disabled={busy}
-                onClick={() => void markAllRead()}
+                onClick={() => void dismissAll()}
               >
-                <Check size={14} /> 全部标为已读
+                <Check size={14} /> 全部已阅归档
               </button>
             )}
           </div>
           <small className="inbox-summary">
-            {scope ? "当前任务" : "当前空间"} · {page.data.unread} 未读 · {page.data.pending} 待归类。已读不表示任务完成。
+            {scope
+              ? `当前任务 · ${actionableCount} 条待处理`
+              : `仅汇总外部来信、告警与待处理提醒（本人飞书/Web 对话留在原会话） · 待处理 ${actionableCount}`}
           </small>
-          {!rows.length && <p className="inbox-empty">没有符合条件的消息。</p>}
+          {!rows.length && <p className="inbox-empty">收件箱已清空，没有需要你处理的外部来信或提醒。</p>}
           {rows.map((item) => {
             const isRead = localRead[item.id] ?? item.read;
             const linkedMatter = item.matter ? visible.find((m) => m.id === item.matter) : undefined;
+            const needsAction = (!item.matter && !item.reference) || !isRead;
             return (
               <button type="button" key={item.id} className="inbox-item" onClick={() => choose(item)}>
                 <ChannelIcon channel={item.channel} />
                 <span className="inbox-item-body">
                   <small>
                     {inboxChannel(item.channel)} · {item.sender || "外部来源"} · {compactTime(item.received)}
-                    {item.masked ? " · 对外面具" : ""}
+                    {item.masked ? " · 外部访客" : ""}
                   </small>
                   <strong>{item.subject || "无标题消息"}</strong>
                   {item.preview && item.preview !== item.subject && (
                     <small className="inbox-preview">{item.preview}</small>
                   )}
-                  <small className={!item.matter && !item.reference ? "inbox-item-warn" : ""}>
+                  {item.reply_preview && (
+                    <small className="inbox-reply-snippet">
+                      Alex 回复：{item.reply_preview}
+                    </small>
+                  )}
+                  <small className={needsAction ? "inbox-item-warn" : ""}>
                     {linkedMatter
                       ? "归入 " + linkedMatter.title
                       : item.matter
                         ? "已关联任务"
                         : item.reference
-                          ? "仅留作参考"
-                          : "待归类"}
+                          ? "已阅归档"
+                          : "待处理"}
                   </small>
                 </span>
-                {isRead ? (
-                  <Check size={15} className="inbox-read-icon" aria-label="已读" />
+                {!needsAction ? (
+                  <Check size={15} className="inbox-read-icon" aria-label="已处理" />
                 ) : (
-                  <i className="inbox-dot" aria-label="未读" />
+                  <i className="inbox-dot" aria-label="待处理" />
                 )}
               </button>
             );

@@ -210,6 +210,7 @@ type UploadAttachmentRequest struct {
 // SendThreadTurnRequest mirrors POST /api/v1/threads/{id}/turns.
 type SendThreadTurnRequest struct {
 	Prompt            string          `json:"prompt"`
+	Quoted            *QuotedMessage  `json:"quoted,omitempty"`
 	Attachments       []AttachmentRef `json:"attachments,omitempty"`
 	HarnessInstanceID string          `json:"harness_instance_id,omitempty"`
 	Model             string          `json:"model,omitempty"`
@@ -220,6 +221,7 @@ type SendThreadTurnRequest struct {
 	SourceActor       string          `json:"source_actor,omitempty"`
 	SourceActorID     string          `json:"source_actor_id,omitempty"`
 	SourceMessageID   string          `json:"source_message_id,omitempty"`
+	ParentMessageID   string          `json:"parent_message_id,omitempty"`
 	Origin            string          `json:"origin,omitempty"`
 	Interrupt         bool            `json:"interrupt,omitempty"`
 }

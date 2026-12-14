@@ -969,10 +969,22 @@ func (p *Plugin) onMessageReceive(ctx context.Context, event *larkim.P2MessageRe
 		handleCtx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 		defer cancel()
 		parsed := p.extractInboundMessage(handleCtx, msgID, msgType, rawContent, mentions)
-		if parsed.Text == "" && len(parsed.Attachments) == 0 && parsed.UnsupportedNotice == "" {
+		var (
+			quoted     *plugin.QuotedMessage
+			quotedAtts []plugin.RawInboundAttachment
+		)
+		if parentID != "" {
+			remainingAtts := max(0, maxFeishuInboundAttachments-len(parsed.Attachments))
+			var quotedWarnings []string
+			quoted, quotedAtts, quotedWarnings = p.resolveQuotedMessage(handleCtx, parentID, chatID, remainingAtts)
+			if len(quotedWarnings) > 0 {
+				parsed.Warnings = append(parsed.Warnings, quotedWarnings...)
+			}
+		}
+		if parsed.Text == "" && len(parsed.Attachments) == 0 && len(quotedAtts) == 0 && parsed.UnsupportedNotice == "" {
 			return
 		}
-		if parsed.UnsupportedNotice != "" && parsed.Text == "" && len(parsed.Attachments) == 0 {
+		if parsed.UnsupportedNotice != "" && parsed.Text == "" && len(parsed.Attachments) == 0 && len(quotedAtts) == 0 {
 			p.logger.Info("feishu inbound message not dispatched", "message_id", msgID, "msg_type", msgType, "notice", parsed.UnsupportedNotice)
 		}
 		inbound := plugin.InboundMessage{
@@ -989,7 +1001,9 @@ func (p *Plugin) onMessageReceive(ctx context.Context, event *larkim.P2MessageRe
 			SenderID:          senderOpenID,
 			SenderName:        p.resolveInboundActorDisplay(handleCtx, msgID, senderOpenID, chatID, chatType),
 			Text:              parsed.Text,
+			Quoted:            quoted,
 			Attachments:       parsed.Attachments,
+			QuotedAttachments: quotedAtts,
 			UnsupportedNotice: parsed.UnsupportedNotice,
 			Warnings:          parsed.Warnings,
 			Mentioned:         mentioned,

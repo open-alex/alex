@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -173,7 +174,8 @@ func (d *AGYDriver) Start(ctx context.Context, spec RunSpec) (Handle, error) {
 		"ANTIGRAVITY_APP_DATA_DIR",
 	)
 	if strings.TrimSpace(spec.PrincipalStateDir) != "" {
-		agyHome, pErr := PreparePrincipalAGYHome(spec.PrincipalStateDir)
+		pinPlaceholders := d.wrap != nil && runtime.GOOS == "linux"
+		agyHome, pErr := preparePrincipalAGYHome(spec.PrincipalStateDir, pinPlaceholders)
 		if pErr != nil {
 			cancel()
 			if mcpOwnedByDriver {

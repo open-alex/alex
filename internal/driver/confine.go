@@ -35,6 +35,10 @@ type SandboxConfig struct {
 	// read+write access inside the sandbox (including ReadOnly runs) while sibling principals
 	// and host CLI session stores remain physically denied.
 	PrincipalStateDir string
+	// PrincipalPinMounts lists os.Root-verified per-run kernel bind mounts (host auth/config
+	// files, forbidden instruction/hook/skill guards, and ReadOnly Claude memory pins) applied
+	// inside PrincipalStateDir on Linux Bubblewrap after binding harness runtime dirs.
+	PrincipalPinMounts []BwrapPinMount
 	// StaticRulesDir is the single content-addressed AGY L0 rules directory granted read-only
 	// access while sibling hash directories under static/rules remain denied.
 	StaticRulesDir string
@@ -233,6 +237,7 @@ func principalDeniedWritePaths(principalDir string) []string {
 		filepath.Join(principalDir, "claude"),
 		filepath.Join(principalDir, "codex"),
 		filepath.Join(principalDir, "agy_home"),
+		filepath.Join(principalDir, "agy_home", ".gemini"),
 		filepath.Join(principalDir, "agy_home", ".gemini", "antigravity-cli"),
 	}
 	protected := append(append([]string(nil), principalForbiddenInstructionEntries...),
@@ -243,6 +248,89 @@ func principalDeniedWritePaths(principalDir string) []string {
 		for _, name := range protected {
 			out = append(out, filepath.Join(r, name))
 		}
+	}
+	return out
+}
+
+// bwrapPrincipalReadOnlyRuntimeDirs returns the narrow harness state roots inside
+// PrincipalStateDir that Linux Bubblewrap mounts writable so CLIs can create and atomically
+// rename SQLite/WAL/lock state files (which require directory write on Linux). Only real
+// non-symlink directory chains verified via os.OpenRoot are returned.
+func bwrapPrincipalReadOnlyRuntimeDirs(principalDir string) []string {
+	if strings.TrimSpace(principalDir) == "" {
+		return nil
+	}
+	root, err := openPrincipalRoot(principalDir, false)
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = root.Close() }() //nolint:errcheck // read-only root fd
+	realPrincipal := resolveRealPath(principalDir)
+	rels := []string{
+		"codex",
+		"claude",
+		"agy_home/.gemini/antigravity-cli",
+	}
+	out := make([]string, 0, len(rels))
+	for _, rel := range rels {
+		if !isRealDirChainInRoot(root, rel) {
+			continue
+		}
+		full := filepath.Join(realPrincipal, filepath.FromSlash(rel))
+		if isPathWithinRoot(resolveRealPath(full), realPrincipal) {
+			out = append(out, full)
+		}
+	}
+	return out
+}
+
+// existingClaudeProjectMemoryDirs lists genuine non-symlink `<principalDir>/claude/projects/*/memory`
+// directories strictly inside principalDir via os.OpenRoot so Linux Bubblewrap can pin them
+// read-only during ReadOnly runs without ever following agent-planted symlinks onto the host.
+func existingClaudeProjectMemoryDirs(principalDir string) []string {
+	if strings.TrimSpace(principalDir) == "" {
+		return nil
+	}
+	root, err := openPrincipalRoot(principalDir, false)
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = root.Close() }() //nolint:errcheck // read-only root fd
+	if !isRealDirChainInRoot(root, "claude/projects") {
+		return nil
+	}
+	d, err := root.Open("claude/projects")
+	if err != nil {
+		return nil
+	}
+	entries, readErr := d.ReadDir(-1)
+	_ = d.Close() //nolint:errcheck // best-effort close
+	if readErr != nil {
+		return nil
+	}
+	realPrincipal := resolveRealPath(principalDir)
+	var out []string
+	for _, e := range entries {
+		name := e.Name()
+		if name == "" || name == "." || name == ".." {
+			continue
+		}
+		projRel := "claude/projects/" + name
+		pInfo, pErr := root.Lstat(projRel)
+		if pErr != nil || pInfo.Mode()&os.ModeSymlink != 0 || !pInfo.IsDir() {
+			continue
+		}
+		memRel := projRel + "/memory"
+		mInfo, mErr := root.Lstat(memRel)
+		if mErr != nil || mInfo.Mode()&os.ModeSymlink != 0 || !mInfo.IsDir() {
+			continue
+		}
+		full := filepath.Join(realPrincipal, "claude", "projects", name, "memory")
+		realMem := resolveRealPath(full)
+		if realMem != full || !isPathWithinRoot(realMem, realPrincipal) {
+			continue
+		}
+		out = append(out, realMem)
 	}
 	return out
 }
@@ -677,7 +765,17 @@ func BuildSeatbeltProfile(cfg SandboxConfig) string {
 			writeSBPLPrincipalSessionRegexes(&b, cfg.PrincipalStateDir)
 			writeSBPLReadOnlyPrincipalMemoryDenies(&b, cfg.PrincipalStateDir)
 		} else {
-			writeSBPLPathRule(&b, "allow", "file-write*", cfg.PrincipalStateDir)
+			for _, rtDir := range []string{
+				filepath.Join(cfg.PrincipalStateDir, "codex"),
+				filepath.Join(cfg.PrincipalStateDir, "claude"),
+				filepath.Join(cfg.PrincipalStateDir, "agy_home", ".gemini", "antigravity-cli"),
+			} {
+				absRT := resolveRealPath(rtDir)
+				fmt.Fprintf(&b, "(allow file-write* (subpath %q))\n", absRT)
+				if absRT != rtDir {
+					fmt.Fprintf(&b, "(allow file-write* (subpath %q))\n", rtDir)
+				}
+			}
 		}
 		for _, blocked := range principalDeniedWritePaths(cfg.PrincipalStateDir) {
 			writeSBPLPathRule(&b, "deny", "file-write*", blocked)
@@ -918,6 +1016,11 @@ func BuildBwrapArgs(cfg SandboxConfig, cmdPath string, cmdArgs []string) []strin
 	if cfg.PrincipalStateDir != "" {
 		probePaths = append(probePaths, resolveRealPath(cfg.PrincipalStateDir))
 	}
+	for _, pin := range cfg.PrincipalPinMounts {
+		if pin.Src != "" {
+			probePaths = append(probePaths, resolveRealPath(pin.Src))
+		}
+	}
 	if cfg.StaticRulesDir != "" {
 		probePaths = append(probePaths, resolveRealPath(cfg.StaticRulesDir))
 	}
@@ -1013,17 +1116,43 @@ func BuildBwrapArgs(cfg SandboxConfig, cmdPath string, cmdArgs []string) []strin
 	}
 	if cfg.PrincipalStateDir != "" && principalPathAllowed(cfg, cfg.PrincipalStateDir) {
 		rp := resolveRealPath(cfg.PrincipalStateDir)
-		if _, err := os.Stat(rp); err == nil {
-			if cfg.ReadOnly {
-				args = append(args, "--ro-bind", rp, rp)
-				for _, wp := range principalSessionWriteSubpaths(cfg.PrincipalStateDir) {
-					wrp := resolveRealPath(wp)
-					if _, sErr := os.Stat(wrp); sErr == nil {
-						args = append(args, "--bind", wrp, wrp)
-					}
+		if info, err := os.Lstat(rp); err == nil && info.Mode()&os.ModeSymlink == 0 && info.IsDir() {
+			// Keep the principal root itself --ro-bind in BOTH ReadOnly and Writable modes so
+			// runs can never replace top-level codex/claude/agy_home dirs with host symlinks or
+			// mutate agy_home/.gitconfig/.config. Bind ONLY os.Root-verified harness runtime dirs
+			// writable, then overlay kernel-pinned --ro-bind mounts for host auth/config files,
+			// forbidden instruction/hook/skill paths, and ReadOnly Claude project memory dirs.
+			args = append(args, "--ro-bind", rp, rp)
+			for _, rtDir := range bwrapPrincipalReadOnlyRuntimeDirs(cfg.PrincipalStateDir) {
+				args = append(args, "--bind", rtDir, rtDir)
+			}
+			for _, pin := range cfg.PrincipalPinMounts {
+				if pin.Src == "" || pin.Dst == "" {
+					continue
 				}
-			} else {
-				args = append(args, "--bind", rp, rp)
+				dstClean := filepath.Clean(pin.Dst)
+				if !isPathWithinRoot(dstClean, rp) || dstClean == rp {
+					continue
+				}
+				dstInfo, dErr := os.Lstat(dstClean)
+				if dErr != nil || dstInfo.Mode()&os.ModeSymlink != 0 {
+					continue
+				}
+				srcReal := resolveRealPath(pin.Src)
+				if _, sErr := os.Stat(srcReal); sErr != nil {
+					continue
+				}
+				if pin.ReadOnly {
+					args = append(args, "--ro-bind", srcReal, dstClean)
+				} else {
+					args = append(args, "--bind", srcReal, dstClean)
+				}
+			}
+			if cfg.ReadOnly && len(cfg.PrincipalPinMounts) == 0 {
+				// Fallback defense-in-depth when callers construct SandboxConfig directly in tests.
+				for _, memDir := range existingClaudeProjectMemoryDirs(cfg.PrincipalStateDir) {
+					args = append(args, "--ro-bind", memDir, memDir)
+				}
 			}
 		}
 	}
@@ -1187,6 +1316,23 @@ func NewOSExecWrapper(baseCfg SandboxConfig) ExecWrapper {
 			bwrapPath, err := exec.LookPath("bwrap")
 			if err != nil {
 				return nil, fmt.Errorf("confine.linux: bwrap not found: %w", err)
+			}
+			if cfg.PrincipalStateDir != "" && principalPathAllowed(cfg, cfg.PrincipalStateDir) {
+				pinHostEnv := os.Environ()
+				if overrides := map[string]string{}; spec.HostCodexHome != "" || spec.HostClaudeConfigDir != "" {
+					if spec.HostCodexHome != "" {
+						overrides["CODEX_HOME"] = spec.HostCodexHome
+					}
+					if spec.HostClaudeConfigDir != "" {
+						overrides["CLAUDE_CONFIG_DIR"] = spec.HostClaudeConfigDir
+					}
+					pinHostEnv = mergeEnv(pinHostEnv, overrides)
+				}
+				pins, pinErr := PreparePrincipalBwrapPins(cfg.PrincipalStateDir, cfg.RunDir, spec.Workdir, cfg.ReadOnly, pinHostEnv)
+				if pinErr != nil {
+					return nil, fmt.Errorf("confine.linux: prepare principal pins: %w", pinErr)
+				}
+				cfg.PrincipalPinMounts = pins
 			}
 			wrappedArgs := BuildBwrapArgs(cfg, cmd.Path, cmd.Args[1:])
 			wrapped := exec.CommandContext(ctx, bwrapPath, wrappedArgs...)

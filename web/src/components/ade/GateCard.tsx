@@ -145,6 +145,21 @@ function GateCard({
   const sha = refs.find((v) => v.startsWith("head_sha:"))?.slice(9);
   const branch = refs.find((v) => v.startsWith("merge_lease:"))?.split("|")[1];
   const node = run?.node_id || refs.find((v) => v.startsWith("node_id:"))?.slice(8);
+  const rawSetupURL = refs.find((v) => v.startsWith("setup_url:"))?.slice(10)?.trim() || "";
+  let setupURL = "";
+  let setupHost = "";
+  if (/^https?:\/\//i.test(rawSetupURL)) {
+    try {
+      const parsed = new URL(rawSetupURL);
+      if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+        setupURL = parsed.href;
+        setupHost = parsed.host;
+      }
+    } catch {
+      setupURL = "";
+    }
+  }
+  const resumePromptRef = refs.find((v) => v.startsWith("resume_prompt:"))?.slice(14)?.trim() || "";
   const selected = options.find((o) => o.id === choice?.id);
   const expiry = gate.expires_at ? Date.parse(gate.expires_at) : Infinity;
   const [expired, setExpired] = useState(() => expiry <= Date.now());
@@ -236,6 +251,23 @@ function GateCard({
       <h3>{decisionTitle(gate)}</h3>
       {matter && <p className="decision-subject">作用对象：{matter.title}</p>}
       {summary && <p>{summary}</p>}
+      {gate.kind === "permission_request" && setupURL && (
+        <a
+          className="gate-setup-link"
+          href={setupURL}
+          title={setupURL}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          前往授权配置（由 Agent 提供 · {setupHost}） ↗
+        </a>
+      )}
+      {gate.kind === "permission_request" && resumePromptRef && (
+        <div className="gate-resume-ref">
+          <small>Agent 附带的待续上下文（仅作审阅参考，系统不会以你的身份执行这段文本）：</small>
+          <p>{resumePromptRef}</p>
+        </div>
+      )}
       <div className="decision-facts">
         {node && <span>节点 {node}</span>}
         {run?.model && <span>{run.model}</span>}
@@ -397,6 +429,17 @@ export function Acceptance({
     done: "将标记事项完成。请先核对交付物和最后一轮的结论。",
     canceled: "将终止这件事项。",
   };
+  async function submitDirect(next: "done") {
+    if (pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    try {
+      await move(next, labels[next]);
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
+  }
   async function submit() {
     if (!target || pending.current) return;
     pending.current = true;
@@ -410,37 +453,45 @@ export function Acceptance({
       setBusy(false);
     }
   }
+  const latestNode = last?.node_id || matter.latest_node_id;
+  const latestHarness = last?.harness_instance_id || matter.latest_harness_id;
   return (
     <article className="decision-card" aria-label="交付验收">
       <div className="decision-caption">
         <FileCheck2 />
-        待验收
+        <span>待验收</span>
+        {latestNode && <span className="decision-meta-chip">{latestNode}{latestHarness ? ` · ${latestHarness}` : ""}</span>}
       </div>
-      <h3>这次交付符合验收要求吗？</h3>
-      <p>{matter.title}</p>
+      <h3>{matter.title || "这次交付符合验收要求吗？"}</h3>
       {conclusion ? (
         <div className="decision-outcome">
-          <strong>最后一轮的结论</strong>
+          <strong>交付摘要</strong>
           <MarkdownText text={conclusion} />
         </div>
       ) : (
-        <p>请先核对上方的交付结果。</p>
+        <p>请核对上方执行结果后确认。</p>
       )}
       {matter.context_pack?.acceptance_criteria?.map((c, i) => (
         <p key={i}>· {c}</p>
       ))}
+      {!matter.latest_run_readonly && (
+        <p className="text-[12px] text-ink-3">该交付包含代码或文件改动，建议先点「查看文件与变更」核对 diff 再一键通过。</p>
+      )}
       <div className="decision-actions">
-        <Button onClick={files}>查看文件与变更</Button>
-        {(["done", "active", "canceled"] as const).map((next) => (
-          <Button
-            key={next}
-            disabled={busy}
-            className={next === "done" ? "decision-submit" : next === "canceled" ? "decision-negative" : ""}
-            onClick={() => setTarget(next)}
-          >
-            {labels[next]}
-          </Button>
-        ))}
+        {!matter.latest_run_readonly && <Button onClick={files}>查看文件与变更</Button>}
+        <Button
+          disabled={busy}
+          className="decision-submit"
+          onClick={() => void submitDirect("done")}
+        >
+          {busy ? "提交中…" : "一键验收通过"}
+        </Button>
+        <Button disabled={busy} onClick={() => setTarget("active")}>
+          {labels.active}
+        </Button>
+        <Button disabled={busy} className="decision-negative" onClick={() => setTarget("canceled")}>
+          {labels.canceled}
+        </Button>
       </div>
       {target && (
         <Confirm

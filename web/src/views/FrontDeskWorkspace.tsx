@@ -57,7 +57,7 @@ import { AgentTurnCard } from "../components/ade/AgentTurnCard";
 import { Decisions, Acceptance } from "../components/ade/GateCard";
 import { DispatchControl } from "../components/workspace/DispatchControl";
 import { useMatterPresence } from "../lib/decisionNotices";
-import { Attention, historicalMilestones, Milestone } from "../components/workspace/Attention";
+import { Attention, historicalMilestones, Milestone, SpawnedHandoffGroup } from "../components/workspace/Attention";
 import { matterStatus, streamStatus, nextWakeupText } from "../lib/decisions";
 import { MarkdownText } from "../components/ade/MarkdownText";
 import { AttachmentTray } from "../components/ade/AttachmentTray";
@@ -151,6 +151,12 @@ function formatSenderBadge(
   const isOpaqueID = /^(ou_|on_|oc_|cli_|user_)[A-Za-z0-9_-]{6,}$/.test(rawActor);
   const actorLabel = rawActor && !isOpaqueID ? rawActor : "我";
 
+  if (turn.origin === "system" && src === "permission_gate") {
+    return {
+      label: "系统 · 权限审批结果",
+      pillClass: "border border-line bg-inset text-ink-2",
+    };
+  }
   if (!src || src === "web" || src === "frontdesk") {
     return {
       label: `Web · ${actorLabel}`,
@@ -247,6 +253,7 @@ export default function FrontDeskWorkspace({
   const [pendingStopRunId, setPendingStopRunId] = useState<string | null>(null);
   const [stoppingRun, setStoppingRun] = useState(false);
   const [movingMatter, setMovingMatter] = useState(false);
+  const [recentAcceptedMatterId, setRecentAcceptedMatterId] = useState("");
   const [pendingSend, setPendingSend] = useState<{
     text: string;
     attachments?: InputAttachmentDTO[];
@@ -681,6 +688,21 @@ export default function FrontDeskWorkspace({
   const [unseen, setUnseen] = useState(false);
   const [awayFromTop, setAwayFromTop] = useState(false);
   const historical = useMemo(() => historicalMilestones(detail?.turns ?? []), [detail?.turns]);
+  const { spawnedByTurn, handledMatterIds } = useMemo(() => {
+    const turnIds = new Set((detail?.turns ?? []).map((t) => t.id));
+    const byTurn = new Map<string, MatterDTO[]>();
+    const handled = new Set<string>();
+    for (const m of detail?.spawned_matters ?? []) {
+      const originTurn = m.origin_turn_id || "";
+      if (originTurn && turnIds.has(originTurn)) {
+        const list = byTurn.get(originTurn) ?? [];
+        list.push(m);
+        byTurn.set(originTurn, list);
+        handled.add(m.id);
+      }
+    }
+    return { spawnedByTurn: byTurn, handledMatterIds: handled };
+  }, [detail?.turns, detail?.spawned_matters]);
   const lastTurnId = detail?.turns.at(-1)?.id;
   useEffect(() => {
     followLatest.current = true;
@@ -1059,9 +1081,16 @@ export default function FrontDeskWorkspace({
     try {
       const moved = await api.moveMatter(matterId, nextState, reason);
       await Promise.all([loadDetail(), onRefreshStreams()]);
-      if (nextState==="done" || nextState==="canceled") {
-        onNotify("info",closedMessage(moved));
+      if (nextState === "done") {
+        if (detail?.matter?.state === "verifying") {
+          setRecentAcceptedMatterId(matterId);
+        }
+        onNotify("info", closedMessage(moved));
+      } else if (nextState === "canceled") {
+        setRecentAcceptedMatterId("");
+        onNotify("info", closedMessage(moved));
       } else if (nextState === "active") {
+        setRecentAcceptedMatterId("");
         onNotify("info", "事项已重新打开，可补充指令。尚未启动新执行");
         inputRef.current?.focus();
       }
@@ -1254,6 +1283,7 @@ export default function FrontDeskWorkspace({
           matters={detail?.spawned_matters ?? []}
           streams={streams}
           gates={gates}
+          handledMatterIds={handledMatterIds}
           open={onSelectStream}
         />
       );
@@ -1277,6 +1307,17 @@ export default function FrontDeskWorkspace({
               {clock && <span className="tabular-nums">{clock}</span>}
             </div>
             <div className="w-full space-y-2 overflow-hidden rounded-[16px] rounded-br-[4px] bg-inset px-3.5 py-2.5 text-[14px] leading-relaxed text-ink break-words">
+              {turn.quoted && (turn.quoted.text || turn.quoted.unavailable_reason) && (
+                <div className="turn-quote-chip">
+                  <span className="turn-quote-meta">
+                    引用{turn.quoted.sender ? ` · ${turn.quoted.sender}` : ""}
+                    {turn.quoted.timestamp ? ` · ${turn.quoted.timestamp}` : ""}
+                  </span>
+                  <span className="turn-quote-body">
+                    {turn.quoted.text || turn.quoted.unavailable_reason}
+                  </span>
+                </div>
+              )}
               {turn.attachments && turn.attachments.length > 0 && (
                 <TurnAttachments
                   attachments={turn.attachments}
@@ -1523,6 +1564,14 @@ export default function FrontDeskWorkspace({
               查看本轮变更
             </button>
           ))}
+        {(spawnedByTurn.get(turn.id)?.length ?? 0) > 0 && (
+          <SpawnedHandoffGroup
+            matters={spawnedByTurn.get(turn.id) ?? []}
+            streams={streams}
+            gates={gates}
+            open={onSelectStream}
+          />
+        )}
       </div>
     );
   };
@@ -1904,14 +1953,29 @@ export default function FrontDeskWorkspace({
               open={() => toggleLiveWork(true)}
             />
           )}
-          {detail?.thread.origin_mask_id && (
-            <div className="mx-auto mt-2 flex w-[min(740px,calc(100%-24px))] items-center gap-2 rounded-[10px] border border-orange/35 bg-orange-tint/45 px-3 py-1.5 text-[12px] text-ink-2">
-              <Lock className="size-3.5 shrink-0 text-orange" />
-              <span>
-                外部面具会话（{detail.thread.origin_mask_id}）· 仅在对外安全边界内运行，不访问私有上下文。
-              </span>
-            </div>
-          )}
+          {detail?.thread.origin_mask_id &&
+            (detail.thread.origin_mask_visibility === "private" ? (
+              <div className="mx-auto mt-2 flex w-[min(740px,calc(100%-24px))] items-center gap-2 rounded-[10px] border border-line bg-inset/75 px-3 py-1.5 text-[12px] text-ink-2">
+                <Lock className="size-3.5 shrink-0 text-ink-3" />
+                <span>
+                  渠道身份：{detail.thread.origin_mask_name || detail.thread.origin_mask_id}（私有上下文）· 仅你本人渠道对话，按授权访问工作空间上下文。
+                </span>
+              </div>
+            ) : detail.thread.origin_mask_visibility === "space" ? (
+              <div className="mx-auto mt-2 flex w-[min(740px,calc(100%-24px))] items-center gap-2 rounded-[10px] border border-line bg-inset/75 px-3 py-1.5 text-[12px] text-ink-2">
+                <Lock className="size-3.5 shrink-0 text-accent" />
+                <span>
+                  空间协作渠道：{detail.thread.origin_mask_name || detail.thread.origin_mask_id}（空间可见）· 仅访问当前工作空间授权上下文，不读取私人目录。
+                </span>
+              </div>
+            ) : (
+              <div className="mx-auto mt-2 flex w-[min(740px,calc(100%-24px))] items-center gap-2 rounded-[10px] border border-orange/35 bg-orange-tint/45 px-3 py-1.5 text-[12px] text-ink-2">
+                <Lock className="size-3.5 shrink-0 text-orange" />
+                <span>
+                  外部面具会话（{detail.thread.origin_mask_name || detail.thread.origin_mask_id}）· 仅在对外安全边界内运行，不访问私有上下文。
+                </span>
+              </div>
+            ))}
           {detail && (
             <div className="ws-strap">
               <button onClick={() => openInfo("会话")}>
@@ -2321,6 +2385,28 @@ export default function FrontDeskWorkspace({
                   </div>
                 </div>
               )}
+
+              {detail?.matter &&
+                detail.matter.state === "done" &&
+                recentAcceptedMatterId === detail.matter.id && (
+                  <div className="acceptance-undo-bar" role="status">
+                    <span>已一键验收并归档。撤销仅将事项恢复为「进行中」（已取消的审批或已释放队列不会自动恢复）：</span>
+                    <button
+                      type="button"
+                      disabled={movingMatter}
+                      onClick={() => void handleMoveMatter("active", "撤销一键验收")}
+                    >
+                      撤销验收
+                    </button>
+                    <button
+                      type="button"
+                      className="acceptance-undo-close"
+                      onClick={() => setRecentAcceptedMatterId("")}
+                    >
+                      知道了
+                    </button>
+                  </div>
+                )}
 
               {detail && (detail.gates.length > 0 || detail.matter?.state === "verifying") && (
                 <div key={detail.thread.id} ref={decisionRef} className="decision-stack">

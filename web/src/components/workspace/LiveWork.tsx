@@ -324,11 +324,14 @@ export function LiveWork({
         onOpenSources={onOpenSources}
       />
 
-      <button type="button" className="lw-inbox-btn" title="渠道收件箱" onClick={onOpenInbox}>
+      <button type="button" className="lw-inbox-btn" title="外部与异常收件箱" onClick={onOpenInbox}>
         <InboxIcon size={15} />
         <span>收件箱</span>
-        {inbox.unread > 0 ? <b>{inbox.unread} 未读</b> : <span className="lw-muted">已读</span>}
-        {inbox.pending > 0 && <span className="lw-warn">{inbox.pending} 待归类</span>}
+        {Math.max(inbox.pending, inbox.unread) > 0 ? (
+          <span className="lw-warn">待处理 {Math.max(inbox.pending, inbox.unread)}</span>
+        ) : (
+          <span className="lw-muted">已清空</span>
+        )}
         <ChevronRight size={15} className="ml-auto" />
       </button>
 

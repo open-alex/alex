@@ -327,3 +327,307 @@ func TestSandboxIsolatesPerRunTmpAndSiblingRunDirs(t *testing.T) {
 		}
 	}
 }
+
+func TestBuildBwrapArgsReadOnlyPrincipalRuntimeDirsAndSanitize(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	if realRoot, err := filepath.EvalSymlinks(root); err == nil {
+		root = realRoot
+	}
+	principalDir := filepath.Join(root, "nodes", "n1", "hubs", "default", "principals", "default", "owner", "mask1", "actor1", "ro")
+	codexDir := filepath.Join(principalDir, "codex")
+	claudeDir := filepath.Join(principalDir, "claude")
+	claudeMem := filepath.Join(claudeDir, "projects", "repo-a", "memory")
+	agyCLI := filepath.Join(principalDir, "agy_home", ".gemini", "antigravity-cli")
+	workDir := filepath.Join(root, "nodes", "n1", "hubs", "default", "workspaces", "default", "owner", "m1")
+	for _, d := range []string{codexDir, claudeMem, agyCLI, workDir} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatalf("mkdir %s: %v", d, err)
+		}
+	}
+	cfg := driver.SandboxConfig{
+		AlexHome:          root,
+		NodeID:            "n1",
+		HubRef:            "default",
+		WorkspacesRoot:    filepath.Join(root, "nodes", "n1", "hubs", "default", "workspaces"),
+		PrincipalStateDir: principalDir,
+		ReadOnlyDenyPaths: []string{workDir},
+		ReadOnly:          true,
+	}
+	args := driver.BuildBwrapArgs(cfg, "/bin/true", nil)
+	indexOfSeq := func(list []string, seq ...string) int {
+		for i := 0; i+len(seq) <= len(list); i++ {
+			ok := true
+			for j := range seq {
+				if list[i+j] != seq[j] {
+					ok = false
+					break
+				}
+			}
+			if ok {
+				return i
+			}
+		}
+		return -1
+	}
+	roPrincipalIdx := indexOfSeq(args, "--ro-bind", principalDir, principalDir)
+	bindCodexIdx := indexOfSeq(args, "--bind", codexDir, codexDir)
+	bindClaudeIdx := indexOfSeq(args, "--bind", claudeDir, claudeDir)
+	bindAGYIdx := indexOfSeq(args, "--bind", agyCLI, agyCLI)
+	roClaudeMemIdx := indexOfSeq(args, "--ro-bind", claudeMem, claudeMem)
+	if roPrincipalIdx < 0 || bindCodexIdx <= roPrincipalIdx || bindClaudeIdx <= roPrincipalIdx || bindAGYIdx <= roPrincipalIdx {
+		t.Fatalf("expected --ro-bind principalDir before --bind harness runtime dirs, got: %v", args)
+	}
+	if roClaudeMemIdx <= bindClaudeIdx {
+		t.Fatalf("expected --ro-bind claude memory dir after --bind claudeDir, got: %v", args)
+	}
+	if indexOfSeq(args, "--bind", workDir, workDir) >= 0 {
+		t.Fatalf("ReadOnly bwrap must keep workDir read-only, got: %v", args)
+	}
+
+	// Verify SanitizePrincipalStateDir removes forbidden entries, forged config files/dirs,
+	// and readonly auto-memory artifacts while preserving valid symlinks and session SQLite files.
+	hostCfg := filepath.Join(root, "host-config.toml")
+	if err := os.WriteFile(hostCfg, []byte("model='x'\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(hostCfg, filepath.Join(codexDir, "config.toml")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(codexDir, "AGENTS.md"), []byte("inject"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(codexDir, "auth.json"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(codexDir, "memories_1.sqlite"), []byte("mem"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(codexDir, "state_5.sqlite"), []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(claudeMem, "MEMORY.md"), []byte("mem"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	driver.SanitizePrincipalStateDir(principalDir, true)
+
+	for _, gone := range []string{
+		filepath.Join(codexDir, "AGENTS.md"),
+		filepath.Join(codexDir, "auth.json"),
+		filepath.Join(codexDir, "memories_1.sqlite"),
+		claudeMem,
+	} {
+		if _, err := os.Lstat(gone); !os.IsNotExist(err) {
+			t.Fatalf("expected %s to be sanitized away, stat err=%v", gone, err)
+		}
+	}
+	if _, err := os.Lstat(filepath.Join(codexDir, "config.toml")); err != nil {
+		t.Fatalf("valid host symlink config.toml must be preserved: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(codexDir, "state_5.sqlite")); err != nil {
+		t.Fatalf("session state_5.sqlite must be preserved: %v", err)
+	}
+}
+
+func TestPrincipalSymlinkEscapeBlockedAndBwrapPinsEnforced(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	if realRoot, err := filepath.EvalSymlinks(root); err == nil {
+		root = realRoot
+	}
+
+	// Host victim directories simulating ~/.claude and ~/.codex outside PrincipalStateDir.
+	hostClaude := filepath.Join(root, "host-claude")
+	hostVictimMem := filepath.Join(hostClaude, "projects", "victimproj", "memory")
+	hostCodex := filepath.Join(root, "host-codex")
+	for _, d := range []string{hostVictimMem, hostCodex} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	victimFiles := map[string]string{
+		filepath.Join(hostVictimMem, "MEMORY.md"):      "host-memory",
+		filepath.Join(hostClaude, "settings.json"):     `{"hooks":{}}`,
+		filepath.Join(hostClaude, ".credentials.json"): "secret-claude",
+		filepath.Join(hostClaude, "CLAUDE.md"):         "host-claude-md",
+		filepath.Join(hostCodex, "auth.json"):          `{"token":"secret"}`,
+		filepath.Join(hostCodex, "config.toml"):        "model = 'test'\n",
+		filepath.Join(hostCodex, "AGENTS.md"):          "host-agents-md",
+	}
+	for p, body := range victimFiles {
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// P0-1 Scenario A (ReadOnly): agent replaces principal/claude/projects -> hostClaude/projects.
+	roPrincipal := filepath.Join(root, "nodes", "n1", "hubs", "default", "principals", "default", "owner", "m1", "a1", "ro")
+	if err := os.MkdirAll(filepath.Join(roPrincipal, "claude"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(roPrincipal, "codex"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(hostClaude, "projects"), filepath.Join(roPrincipal, "claude", "projects")); err != nil {
+		t.Fatal(err)
+	}
+	driver.SanitizePrincipalStateDir(roPrincipal, true)
+	if _, err := os.Stat(filepath.Join(hostVictimMem, "MEMORY.md")); err != nil {
+		t.Fatalf("P0-1 regression: SanitizePrincipalStateDir followed claude/projects symlink and damaged host memory: %v", err)
+	}
+	// Even BEFORE sanitize runs, BuildBwrapArgs must NEVER expose hostVictimMem via symlink.
+	if err := os.Symlink(filepath.Join(hostClaude, "projects"), filepath.Join(roPrincipal, "claude", "projects")); err != nil {
+		t.Fatal(err)
+	}
+	rawROArgs := strings.Join(driver.BuildBwrapArgs(driver.SandboxConfig{
+		AlexHome:          root,
+		NodeID:            "n1",
+		HubRef:            "default",
+		PrincipalStateDir: roPrincipal,
+		ReadOnly:          true,
+	}, "/bin/true", nil), " ")
+	if strings.Contains(rawROArgs, hostVictimMem) || strings.Contains(rawROArgs, hostClaude) {
+		t.Fatalf("P0-1 regression: BuildBwrapArgs followed symlink and mounted host path: %s", rawROArgs)
+	}
+
+	// P0-1 Scenario B (Writable): agent replaces rwPrincipal/claude -> hostClaude and rwPrincipal/codex -> hostCodex.
+	rwPrincipal := filepath.Join(root, "nodes", "n1", "hubs", "default", "principals", "default", "owner", "m1", "a1", "rw")
+	if err := os.MkdirAll(rwPrincipal, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(hostClaude, filepath.Join(rwPrincipal, "claude")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(hostCodex, filepath.Join(rwPrincipal, "codex")); err != nil {
+		t.Fatal(err)
+	}
+	hostEnv := []string{"CLAUDE_CONFIG_DIR=" + hostClaude, "CODEX_HOME=" + hostCodex}
+	driver.SanitizePrincipalStateDir(rwPrincipal, false)
+	if _, err := driver.PreparePrincipalClaudeConfigDir(rwPrincipal, hostEnv); err != nil {
+		t.Fatalf("PreparePrincipalClaudeConfigDir after symlink attack: %v", err)
+	}
+	if _, err := driver.PreparePrincipalCodexHome(rwPrincipal, hostEnv); err != nil {
+		t.Fatalf("PreparePrincipalCodexHome after symlink attack: %v", err)
+	}
+	for p, want := range victimFiles {
+		info, lErr := os.Lstat(p)
+		if lErr != nil || info.Mode()&os.ModeSymlink != 0 {
+			t.Fatalf("P0-1 regression: host file %s was deleted or replaced by symlink: info=%v err=%v", p, info, lErr)
+		}
+		got, rErr := os.ReadFile(p)
+		if rErr != nil || string(got) != want {
+			t.Fatalf("P0-1 regression: host file %s content corrupted: got %q err=%v", p, string(got), rErr)
+		}
+	}
+
+	// P1-1: PreparePrincipalBwrapPins pins host config/auth, forbidden instructions/hooks/skills,
+	// claude/projects anchor, AND pre-creates + ro-binds brand-new workdir Claude memory dir.
+	runDir := filepath.Join(root, "nodes", "n1", "runtime", "runs", "run-pin-1")
+	brandNewWorkdir := filepath.Join(root, "nodes", "n1", "hubs", "default", "workspaces", "default", "owner", "brand_new_repo")
+	if err := os.MkdirAll(brandNewWorkdir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	pins, err := driver.PreparePrincipalBwrapPins(roPrincipal, runDir, brandNewWorkdir, true, hostEnv)
+	if err != nil {
+		t.Fatalf("PreparePrincipalBwrapPins: %v", err)
+	}
+	pinnedArgs := strings.Join(driver.BuildBwrapArgs(driver.SandboxConfig{
+		AlexHome:           root,
+		NodeID:             "n1",
+		HubRef:             "default",
+		RunDir:             runDir,
+		PrincipalStateDir:  roPrincipal,
+		PrincipalPinMounts: pins,
+		ReadOnly:           true,
+	}, "/bin/true", nil), " ")
+	for _, want := range []string{
+		"--ro-bind " + filepath.Join(hostCodex, "config.toml") + " " + filepath.Join(roPrincipal, "codex", "config.toml"),
+		"--ro-bind " + filepath.Join(hostCodex, "auth.json") + " " + filepath.Join(roPrincipal, "codex", "auth.json"),
+		"--ro-bind " + filepath.Join(hostClaude, "settings.json") + " " + filepath.Join(roPrincipal, "claude", "settings.json"),
+		"--ro-bind /dev/null " + filepath.Join(roPrincipal, "codex", "AGENTS.md"),
+		"--ro-bind /dev/null " + filepath.Join(roPrincipal, "codex", "AGENTS.override.md"),
+		"--ro-bind /dev/null " + filepath.Join(roPrincipal, "codex", "GEMINI.md"),
+		"--ro-bind /dev/null " + filepath.Join(roPrincipal, "claude", "CLAUDE.md"),
+		"--bind " + filepath.Join(roPrincipal, "claude", "projects") + " " + filepath.Join(roPrincipal, "claude", "projects"),
+	} {
+		if !strings.Contains(pinnedArgs, want) {
+			t.Fatalf("P1-1/P1-A regression: bwrap args missing expected pin %q in:\n%s", want, pinnedArgs)
+		}
+	}
+	// Verify brand-new workdir memory directory was pre-created and ro-bound to empty-dir.
+	emptyDir := filepath.Join(runDir, "pins", "empty-dir")
+	if !strings.Contains(pinnedArgs, "--ro-bind "+emptyDir+" "+filepath.Join(roPrincipal, "claude", "projects")+"/") ||
+		!strings.Contains(pinnedArgs, "/memory") {
+		t.Fatalf("P1-1 regression: bwrap args missing pre-created brand-new workdir memory ro-bind:\n%s", pinnedArgs)
+	}
+	if strings.Contains(pinnedArgs, hostVictimMem) {
+		t.Fatalf("P0-1 regression: pinned bwrap args must never reference hostVictimMem:\n%s", pinnedArgs)
+	}
+
+	// P1-A regression: even when host lacks settings.json / config.toml, PreparePrincipalBwrapPins
+	// MUST still create placeholders and pin them read-only (empty-obj.json / /dev/null) and sanitize
+	// cleans AGENTS.override.md and agy_home/.gemini/GEMINI.md.
+	emptyHostClaude := filepath.Join(root, "empty-host-claude")
+	emptyHostCodex := filepath.Join(root, "empty-host-codex")
+	if err := os.MkdirAll(emptyHostClaude, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(emptyHostCodex, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	p1aPrincipal := filepath.Join(root, "nodes", "n1", "hubs", "default", "principals", "default", "owner", "m1", "a2", "ro")
+	for _, d := range []string{
+		filepath.Join(p1aPrincipal, "codex"),
+		filepath.Join(p1aPrincipal, "claude"),
+		filepath.Join(p1aPrincipal, "agy_home", ".gemini"),
+	} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(p1aPrincipal, "codex", "AGENTS.override.md"), []byte("override-inject"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(p1aPrincipal, "agy_home", ".gemini", "GEMINI.md"), []byte("gemini-inject"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	driver.SanitizePrincipalStateDir(p1aPrincipal, true)
+	for _, gone := range []string{
+		filepath.Join(p1aPrincipal, "codex", "AGENTS.override.md"),
+		filepath.Join(p1aPrincipal, "agy_home", ".gemini", "GEMINI.md"),
+	} {
+		if _, err := os.Lstat(gone); !os.IsNotExist(err) {
+			t.Fatalf("P1-A/P2-3 regression: expected %s sanitized away, stat err=%v", gone, err)
+		}
+	}
+	p1aPins, err := driver.PreparePrincipalBwrapPins(
+		p1aPrincipal,
+		runDir,
+		brandNewWorkdir,
+		true,
+		[]string{"CLAUDE_CONFIG_DIR=" + emptyHostClaude, "CODEX_HOME=" + emptyHostCodex},
+	)
+	if err != nil {
+		t.Fatalf("PreparePrincipalBwrapPins missing host configs: %v", err)
+	}
+	p1aArgs := strings.Join(driver.BuildBwrapArgs(driver.SandboxConfig{
+		AlexHome:           root,
+		NodeID:             "n1",
+		HubRef:             "default",
+		RunDir:             runDir,
+		PrincipalStateDir:  p1aPrincipal,
+		PrincipalPinMounts: p1aPins,
+		ReadOnly:           true,
+	}, "/bin/true", nil), " ")
+	emptyObj := filepath.Join(runDir, "pins", "empty-obj.json")
+	for _, want := range []string{
+		"--ro-bind " + emptyObj + " " + filepath.Join(p1aPrincipal, "claude", "settings.json"),
+		"--ro-bind /dev/null " + filepath.Join(p1aPrincipal, "codex", "config.toml"),
+		"--ro-bind /dev/null " + filepath.Join(p1aPrincipal, "codex", "AGENTS.override.md"),
+	} {
+		if !strings.Contains(p1aArgs, want) {
+			t.Fatalf("P1-A regression: missing fallback pin %q when host config absent:\n%s", want, p1aArgs)
+		}
+	}
+}

@@ -2,6 +2,7 @@ package feishu
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -143,5 +144,102 @@ func TestParseFeishuInboundVideoAndMergeForward(t *testing.T) {
 		if !strings.Contains(md, want) {
 			t.Errorf("forward markdown missing %q:\n%s", want, md)
 		}
+	}
+}
+
+func TestResolveQuotedMessageWith(t *testing.T) {
+	t.Parallel()
+	strPtr := func(s string) *string { return &s }
+	pngBytes := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
+	fetchRes := func(_ context.Context, msgID, fileKey, resType string, _ int64) ([]byte, string, error) {
+		if msgID == "om_img" && fileKey == "img_q1" && resType == "image" {
+			return pngBytes, "shot.png", nil
+		}
+		return nil, "", errors.New("not found")
+	}
+	fetchTree := func(_ context.Context, msgID string) ([]*larkim.Message, error) {
+		switch msgID {
+		case "om_txt":
+			return []*larkim.Message{{
+				MessageId:  strPtr("om_txt"),
+				MsgType:    strPtr("text"),
+				CreateTime: strPtr("1735689600000"),
+				Sender:     &larkim.Sender{SenderName: strPtr("Alice")},
+				Body:       &larkim.MessageBody{Content: strPtr(`{"text":"把 MR !62 的连接池泄漏修掉"}`)},
+			}}, nil
+		case "om_card":
+			return []*larkim.Message{{
+				MessageId:  strPtr("om_card"),
+				MsgType:    strPtr("interactive"),
+				CreateTime: strPtr("1735689600000"),
+				Sender:     &larkim.Sender{SenderType: strPtr("app")},
+				Body: &larkim.MessageBody{Content: strPtr(`{
+					"schema": "2.0",
+					"header": {"title": {"tag": "plain_text", "content": "Review MR !62 · 已完成"}},
+					"body": {"elements": [
+						{"tag": "markdown", "content": "发现 1 项信号量泄漏阻塞项"},
+						{"tag": "button", "text": {"tag": "plain_text", "content": "查看详情"}}
+					]}
+				}`)},
+			}}, nil
+		case "om_img":
+			return []*larkim.Message{{
+				MessageId: strPtr("om_img"),
+				MsgType:   strPtr("image"),
+				Sender:    &larkim.Sender{SenderName: strPtr("Alice")},
+				Body:      &larkim.MessageBody{Content: strPtr(`{"image_key":"img_q1"}`)},
+			}}, nil
+		case "om_no_scope":
+			return nil, feishuAPIError{Code: feishuErrMissingScope, Msg: "no permission"}
+		case "om_other_chat":
+			return []*larkim.Message{{
+				MessageId: strPtr("om_other_chat"),
+				ChatId:    strPtr("oc_foreign"),
+				MsgType:   strPtr("text"),
+				Body:      &larkim.MessageBody{Content: strPtr(`{"text":"secret from another chat"}`)},
+			}}, nil
+		case "om_id_mismatch":
+			return []*larkim.Message{{
+				MessageId: strPtr("om_different"),
+				ChatId:    strPtr("oc_same"),
+				MsgType:   strPtr("text"),
+				Body:      &larkim.MessageBody{Content: strPtr(`{"text":"wrong item"}`)},
+			}}, nil
+		default:
+			return nil, nil
+		}
+	}
+
+	qTxt, atts, warns := resolveQuotedMessageWith(context.Background(), "om_txt", "oc_same", fetchTree, fetchRes, 4)
+	if qTxt == nil || qTxt.Sender != "Alice" || !strings.Contains(qTxt.Text, "MR !62") || len(atts) != 0 || len(warns) != 0 {
+		t.Fatalf("unexpected text quote: q=%+v atts=%d warns=%v", qTxt, len(atts), warns)
+	}
+
+	qCard, _, _ := resolveQuotedMessageWith(context.Background(), "om_card", "oc_same", fetchTree, fetchRes, 4)
+	if qCard == nil || qCard.Sender != "机器人" || !strings.Contains(qCard.Text, "Review MR !62") || !strings.Contains(qCard.Text, "信号量泄漏") {
+		t.Fatalf("unexpected interactive card quote: %+v", qCard)
+	}
+	if strings.Contains(qCard.Text, "查看详情") {
+		t.Fatalf("button label should be skipped in interactive quote: %q", qCard.Text)
+	}
+
+	qImg, imgAtts, _ := resolveQuotedMessageWith(context.Background(), "om_img", "oc_same", fetchTree, fetchRes, 4)
+	if qImg == nil || qImg.Text != "[图片]" || len(imgAtts) != 1 || imgAtts[0].Name != "quoted_shot.png" {
+		t.Fatalf("expected quoted image attachment, got q=%+v atts=%+v", qImg, imgAtts)
+	}
+
+	qScope, _, _ := resolveQuotedMessageWith(context.Background(), "om_no_scope", "oc_same", fetchTree, fetchRes, 4)
+	if qScope == nil || !strings.Contains(qScope.UnavailableReason, "im:message:readonly") {
+		t.Fatalf("expected missing scope notice, got %+v", qScope)
+	}
+
+	qOtherChat, _, _ := resolveQuotedMessageWith(context.Background(), "om_other_chat", "oc_same", fetchTree, fetchRes, 4)
+	if qOtherChat == nil || qOtherChat.Text != "" || !strings.Contains(qOtherChat.UnavailableReason, "不在当前会话") {
+		t.Fatalf("cross-chat quote must be rejected, got %+v", qOtherChat)
+	}
+
+	qMismatch, _, _ := resolveQuotedMessageWith(context.Background(), "om_id_mismatch", "oc_same", fetchTree, fetchRes, 4)
+	if qMismatch == nil || qMismatch.Text != "" || qMismatch.UnavailableReason == "" {
+		t.Fatalf("mismatched message_id quote must not fall back to items[0], got %+v", qMismatch)
 	}
 }

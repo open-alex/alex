@@ -1931,6 +1931,9 @@ func (s *Service) ResolveGate(ctx context.Context, scope domain.AuthScope, gateI
 	if resolved.Kind == domain.GateKindDesignConfirm && resolved.MatterID != "" {
 		s.executeDesignConfirmAction(ctx, scope, resolved, chosenOption)
 	}
+	if resolved.Kind == domain.GateKindPermissionRequest && resolved.ThreadID != "" {
+		s.executePermissionGateResolution(ctx, scope, resolved, chosenOption, note)
+	}
 	return resolved, nil
 }
 

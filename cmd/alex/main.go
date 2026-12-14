@@ -274,6 +274,7 @@ func newHubCmd(homeOverride *string) *cobra.Command {
 			worker.RegisterOutboxHandler(engine.OutboxGoalResume, eng.HandleGoalResume)
 			worker.RegisterOutboxHandler(engine.OutboxGoalChanged, srv.HandleGoalChanged)
 			worker.RegisterOutboxHandler(engine.OutboxInboxChanged, srv.HandleInboxChanged)
+			worker.RegisterOutboxHandler(engine.OutboxThreadUpdate, srv.HandleThreadUpdate)
 			worker.RegisterOutboxHandler(engine.OutboxWorkspaceChanged, srv.HandleWorkspaceChanged)
 			worker.RegisterOutboxHandler(engine.OutboxAgentDispatch, srv.HandleAgentDispatch)
 			worker.RegisterOutboxHandler(engine.OutboxProfileRefresh, eng.HandleProfileRefresh)

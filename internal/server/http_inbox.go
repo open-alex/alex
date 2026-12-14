@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json/v2"
 	"net/http"
 	"regexp"
 	"strings"
@@ -23,6 +24,17 @@ var (
 // HandleInboxChanged publishes no message identifiers or private metadata.
 func (s *Server) HandleInboxChanged(_ context.Context, task domain.OutboxTask) error {
 	s.broker.Publish(task.TenantID, engine.OutboxInboxChanged, map[string]bool{"refresh": true})
+	return nil
+}
+
+// HandleThreadUpdate fans out a committed verbatim thread.update payload (e.g. an owner-confirmed
+// Inbox reply) over SSE so the bound channel runtime delivers the exact approved text.
+func (s *Server) HandleThreadUpdate(_ context.Context, task domain.OutboxTask) error {
+	var payload map[string]any
+	if err := json.Unmarshal(task.PayloadJSON, &payload); err != nil {
+		return err
+	}
+	s.broker.Publish(task.TenantID, engine.OutboxThreadUpdate, payload)
 	return nil
 }
 
@@ -93,9 +105,71 @@ func (s *Server) handleInbox(w http.ResponseWriter, r *http.Request, scope domai
 			body := m.Body
 			row.Body = &body
 		}
+		if rp := strings.TrimSpace(m.ReplyPreview); rp != "" {
+			cleaned := cleanInboxSnippet(rp, 280)
+			row.ReplyPreview = &cleaned
+		}
+		if m.ReplyStatus != "" {
+			rs := openapi.InboxMessageReplyStatus(m.ReplyStatus)
+			row.ReplyStatus = &rs
+		}
+		if q := toOpenAPIQuoted(m.Quoted); q != nil {
+			row.Quoted = q
+		}
 		out.Messages = append(out.Messages, row)
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handleInboxDraftReply(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	space := r.PathValue("space")
+	id := r.PathValue("id")
+	var req openapi.InboxReplyDraftRequest
+	if r.Body != nil && r.ContentLength != 0 {
+		if err := readJSON(w, r, &req); err != nil {
+			writeJSONError(w, http.StatusBadRequest, "无效的拟稿请求参数")
+			return
+		}
+	}
+	res, err := s.engine.DraftInboxReply(r.Context(), scope, space, id, optStr(req.Instruction), req.Regenerate != nil && *req.Regenerate)
+	if err != nil {
+		writeJSONError(w, statusForDomainErr(err), "未能生成拟回复内容，请稍后重试")
+		return
+	}
+	out := openapi.InboxReplyDraftResponse{
+		Draft:    res.Draft,
+		Mode:     openapi.InboxReplyDraftResponseMode(res.Mode),
+		ThreadId: res.ThreadID,
+		Masked:   res.Masked,
+	}
+	if res.Note != "" {
+		note := res.Note
+		out.Note = &note
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handleInboxSendReply(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	space := r.PathValue("space")
+	id := r.PathValue("id")
+	var req openapi.InboxSendReplyRequest
+	if err := readJSON(w, r, &req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "请输入确认发送的回复正文")
+		return
+	}
+	res, err := s.engine.SendInboxReply(r.Context(), scope, space, id, req.ReplyText, optStr(req.IdempotencyKey))
+	if err != nil {
+		writeJSONError(w, statusForDomainErr(err), "未能发送回复，请检查消息状态后重试")
+		return
+	}
+	writeJSON(w, http.StatusOK, openapi.InboxSendReplyResponse{
+		TurnId:       res.TurnID,
+		ThreadId:     res.ThreadID,
+		DeliveredVia: res.DeliveredVia,
+		Duplicate:    res.Duplicate,
+	})
 }
 
 func sanitizeInboxSender(channel, sender string) string {

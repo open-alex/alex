@@ -991,6 +991,9 @@ func (a *Agent) handleStartRun(ctx, nodeCtx, prepCtx context.Context, prepCancel
 	// Detached from WSS session ctx: survives Hub disconnects/restarts!
 	a.runWG.Go(func() {
 		defer func() {
+			if principalDir != "" {
+				driver.SanitizePrincipalStateDir(principalDir, cmd.Readonly)
+			}
 			if a.repoMgr != nil && len(ephemeralWorktrees) > 0 {
 				a.repoMgr.CleanupEphemeral(context.Background(), ephemeralWorktrees)
 			}

@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -15,19 +16,21 @@ import (
 // MatterMilestonePayload is the JSON body stored in OutboxTopicMatterMilestone when a derived
 // Matter (one with OriginThreadID set) enters a human-relevant milestone state.
 type MatterMilestonePayload struct {
-	TenantID       string             `json:"tenant_id"`
-	UserID         string             `json:"user_id"`
-	SpaceID        string             `json:"space_id"`
-	MatterID       string             `json:"matter_id"`
-	MatterThreadID string             `json:"matter_thread_id"`
-	OriginThreadID string             `json:"origin_thread_id"`
-	OriginTurnID   string             `json:"origin_turn_id,omitempty"`
-	SourceChannel  string             `json:"source_channel,omitempty"`
-	Title          string             `json:"title"`
-	FromState      domain.MatterState `json:"from_state"`
-	ToState        domain.MatterState `json:"to_state"`
-	Summary        string             `json:"summary"`
-	OccurredAt     time.Time          `json:"occurred_at"`
+	TenantID             string             `json:"tenant_id"`
+	UserID               string             `json:"user_id"`
+	SpaceID              string             `json:"space_id"`
+	MatterID             string             `json:"matter_id"`
+	MatterThreadID       string             `json:"matter_thread_id"`
+	OriginThreadID       string             `json:"origin_thread_id"`
+	OriginTurnID         string             `json:"origin_turn_id,omitempty"`
+	SourceChannel        string             `json:"source_channel,omitempty"`
+	Title                string             `json:"title"`
+	FromState            domain.MatterState `json:"from_state"`
+	ToState              domain.MatterState `json:"to_state"`
+	Summary              string             `json:"summary"`
+	ReadOnly             bool               `json:"readonly,omitempty"`
+	SuppressExternalEcho bool               `json:"suppress_external_echo,omitempty"`
+	OccurredAt           time.Time          `json:"occurred_at"`
 }
 
 func isMatterMilestoneState(state domain.MatterState) bool {
@@ -59,6 +62,21 @@ func enqueueMatterMilestoneTx(
 	summary string,
 	now time.Time,
 ) error {
+	return enqueueMatterMilestoneTxWithOpts(ctx, tx, scope, matter, from, to, summary, false, false, now)
+}
+
+func enqueueMatterMilestoneTxWithOpts(
+	ctx context.Context,
+	tx domain.Repos,
+	scope domain.AuthScope,
+	matter domain.Matter,
+	from domain.MatterState,
+	to domain.MatterState,
+	summary string,
+	readOnly bool,
+	suppressExternalEcho bool,
+	now time.Time,
+) error {
 	if matter.OriginThreadID == "" || matter.OriginThreadID == matter.ThreadID {
 		return nil
 	}
@@ -66,19 +84,21 @@ func enqueueMatterMilestoneTx(
 		return nil
 	}
 	payload := MatterMilestonePayload{
-		TenantID:       scope.TenantID,
-		UserID:         scope.UserID,
-		SpaceID:        matter.SpaceID,
-		MatterID:       matter.ID,
-		MatterThreadID: matter.ThreadID,
-		OriginThreadID: matter.OriginThreadID,
-		OriginTurnID:   matter.OriginTurnID,
-		SourceChannel:  resolveMatterOriginChannel(ctx, tx, scope, matter),
-		Title:          matter.Title,
-		FromState:      from,
-		ToState:        to,
-		Summary:        strings.TrimSpace(summary),
-		OccurredAt:     now,
+		TenantID:             scope.TenantID,
+		UserID:               scope.UserID,
+		SpaceID:              matter.SpaceID,
+		MatterID:             matter.ID,
+		MatterThreadID:       matter.ThreadID,
+		OriginThreadID:       matter.OriginThreadID,
+		OriginTurnID:         matter.OriginTurnID,
+		SourceChannel:        resolveMatterOriginChannel(ctx, tx, scope, matter),
+		Title:                matter.Title,
+		FromState:            from,
+		ToState:              to,
+		Summary:              strings.TrimSpace(summary),
+		ReadOnly:             readOnly,
+		SuppressExternalEcho: suppressExternalEcho,
+		OccurredAt:           now,
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
@@ -269,6 +289,10 @@ func (s *Service) completeDerivedMatterTurnMilestone(ctx context.Context, scope 
 	if traceID == "" {
 		traceID = run.TraceID
 	}
+	var (
+		promoted              *domain.MergeQueueEntry
+		autoCompletedThreadID string
+	)
 	err = s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
 		cur, gErr := tx.Matters().GetMatter(ctx, scope, matter.ID)
 		if gErr != nil {
@@ -297,8 +321,50 @@ func (s *Service) completeDerivedMatterTurnMilestone(ctx context.Context, scope 
 		if cur.State != domain.MatterStateActive {
 			return nil
 		}
-		if tErr := tx.Matters().TransitionMatterState(ctx, scope, cur.ID, domain.MatterStateActive, domain.MatterStateVerifying, now); tErr != nil {
+		// Never auto-complete (or prematurely enter verifying) if an open Gate (e.g. permission_request)
+		// is awaiting owner input on this Matter or its Thread; closeMatterTx would cancel open Gates.
+		hasOpenGate := false
+		if gates, gErr := tx.Gates().ListGatesByMatter(ctx, scope, cur.ID); gErr == nil {
+			for _, g := range gates {
+				if g.State == domain.GateStateOpen {
+					hasOpenGate = true
+					break
+				}
+			}
+		}
+		if !hasOpenGate && cur.ThreadID != "" {
+			if gates, gErr := tx.Gates().ListGatesByThread(ctx, scope, cur.ThreadID); gErr == nil {
+				for _, g := range gates {
+					if g.State == domain.GateStateOpen {
+						hasOpenGate = true
+						break
+					}
+				}
+			}
+		}
+		if hasOpenGate {
+			return nil
+		}
+		// Pure read-only derived matters (e.g. code review, repo search, research) with zero write runs
+		// auto-complete directly into done so owners are never forced through redundant "verifying" clicks.
+		allReadOnly := run.ReadOnly && cur.Mode != domain.MatterModeDesign &&
+			!slices.ContainsFunc(runs, func(r domain.Run) bool { return !r.ReadOnly })
+		targetState := domain.MatterStateVerifying
+		eventSummary := fmt.Sprintf("Derived matter %s entered verifying after worker turn completed", cur.ID)
+		if allReadOnly {
+			targetState = domain.MatterStateDone
+			eventSummary = fmt.Sprintf("Read-only derived matter %s auto-completed after worker turn succeeded", cur.ID)
+		}
+		if tErr := tx.Matters().TransitionMatterState(ctx, scope, cur.ID, domain.MatterStateActive, targetState, now); tErr != nil {
 			return tErr
+		}
+		if allReadOnly {
+			var cErr error
+			promoted, cErr = closeMatterTx(ctx, tx, scope, cur, runs, domain.MatterStateDone, now)
+			if cErr != nil {
+				return cErr
+			}
+			autoCompletedThreadID = cur.ThreadID
 		}
 		if eErr := tx.Events().AppendEvent(ctx, scope, domain.Event{
 			SpaceID:    cur.SpaceID,
@@ -310,14 +376,21 @@ func (s *Service) completeDerivedMatterTurnMilestone(ctx context.Context, scope 
 			MatterID:   cur.ID,
 			RunID:      run.ID,
 			TraceID:    traceID,
-			Summary:    fmt.Sprintf("Derived matter %s entered verifying after worker turn completed", cur.ID),
+			Summary:    eventSummary,
 			OccurredAt: now,
 		}); eErr != nil {
 			return eErr
 		}
-		return enqueueMatterMilestoneTx(ctx, tx, scope, cur, domain.MatterStateActive, domain.MatterStateVerifying, summary, now)
+		return enqueueMatterMilestoneTxWithOpts(ctx, tx, scope, cur, domain.MatterStateActive, targetState, summary, allReadOnly, false, now)
 	})
 	if err != nil && !errors.Is(err, domain.ErrConflict) {
 		obs.Logger(ctx).Warn("emit derived matter turn milestone failed", "matter_id", matter.ID, "run_id", run.ID, "err", err)
+		return
+	}
+	if promoted != nil {
+		s.advancePromotedEntry(ctx, scope, promoted)
+	}
+	if autoCompletedThreadID != "" {
+		s.scheduleAutoSediment(scope, autoCompletedThreadID, true)
 	}
 }

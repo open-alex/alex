@@ -76,6 +76,26 @@ type SecretGrantOpener interface {
 	RequestSecretGrant(ctx context.Context, scope domain.AuthScope, matterID, spaceID, secretName, reason string) (domain.Gate, error)
 }
 
+// CapabilityPermissionInput describes a structured permission_request Gate opened via alex_request_permission.
+type CapabilityPermissionInput struct {
+	SpaceID       string
+	ThreadID      string
+	MatterID      string
+	RunID         string
+	ReadOnly      bool
+	Capability    string
+	Title         string
+	Reason        string
+	FallbackLabel string
+	SetupURL      string
+	ResumePrompt  string
+}
+
+// CapabilityPermissionRequester opens an urgent permission_request Gate when external write auth is missing.
+type CapabilityPermissionRequester interface {
+	RequestCapabilityPermission(ctx context.Context, scope domain.AuthScope, in CapabilityPermissionInput) (domain.Gate, error)
+}
+
 // RunContext identifies the active Thread/Turn/Matter bound to an authenticated per-run MCP token.
 type RunContext struct {
 	toolAccess             map[string]bool
@@ -336,29 +356,30 @@ type Deps struct {
 	Access interface {
 		ToolPolicies(context.Context, domain.AuthScope, string) ([]domain.ToolPolicy, error)
 	}
-	ExternalMCP     domain.ExternalMCPRepo
-	Events          domain.EventRepo
-	Matters         MatterReader
-	Nodes           NodeInspector
-	Capabilities    CapabilityLister
-	ProjectMeta     ProjectMetaProvider
-	Admin           HubAdminPort
-	Brain           domain.BrainStore
-	Knowledge       KnowledgeSearcher
-	Graph           GraphQuerier
-	Secrets         domain.SecretStore
-	Pinner          DirectivePinner
-	Pitfalls        PitfallRecorder
-	Planner         StepPlanner
-	MatterOpener    MatterOpener
-	TimerScheduler  TimerScheduler
-	Updates         ThreadUpdatePoster
-	SecretGrants    SecretGrantOpener
-	Artifacts       ArtifactPort
-	Metrics         *obs.Metrics
-	WriteHTML       func(relPath string, data []byte) error
-	OnPolicyRotated func(scope domain.AuthScope, serverName, oldPolicyKey, newPolicyKey string)
-	AllowStdioMCP   bool
+	ExternalMCP        domain.ExternalMCPRepo
+	Events             domain.EventRepo
+	Matters            MatterReader
+	Nodes              NodeInspector
+	Capabilities       CapabilityLister
+	ProjectMeta        ProjectMetaProvider
+	Admin              HubAdminPort
+	Brain              domain.BrainStore
+	Knowledge          KnowledgeSearcher
+	Graph              GraphQuerier
+	Secrets            domain.SecretStore
+	Pinner             DirectivePinner
+	Pitfalls           PitfallRecorder
+	Planner            StepPlanner
+	MatterOpener       MatterOpener
+	TimerScheduler     TimerScheduler
+	Updates            ThreadUpdatePoster
+	SecretGrants       SecretGrantOpener
+	PermissionRequests CapabilityPermissionRequester
+	Artifacts          ArtifactPort
+	Metrics            *obs.Metrics
+	WriteHTML          func(relPath string, data []byte) error
+	OnPolicyRotated    func(scope domain.AuthScope, serverName, oldPolicyKey, newPolicyKey string)
+	AllowStdioMCP      bool
 }
 
 // ExternalServerConfig configures one upstream external MCP server proxied through /mcp.
@@ -1438,6 +1459,13 @@ func (g *Gateway) buildServerLocked(tenantID string, externalOnly, restricted bo
 			}, g.toolSecretUse)
 		}
 
+		if g.deps.PermissionRequests != nil && isAllowed("alex_request_permission") {
+			sdkmcp.AddTool(srv, &sdkmcp.Tool{
+				Name:        "alex_request_permission",
+				Description: "Request owner authorization (via an urgent permission_request Gate) when an explicit external write/delivery action (e.g. creating a Feishu doc, sending email, opening a PR) is blocked by missing OAuth, tool scope, or credentials. Call this BEFORE silently degrading to raw chat text.",
+			}, g.toolRequestPermission)
+		}
+
 		if isAllowed("alex_artifact_put") {
 			sdkmcp.AddTool(srv, &sdkmcp.Tool{
 				Name:        "alex_artifact_put",
@@ -2469,11 +2497,6 @@ func (g *Gateway) toolPostUpdate(ctx context.Context, _ *sdkmcp.CallToolRequest,
 		g.recordToolMetric("alex_post_update", auth.vis, "error", start)
 		return nil, ThreadUpdateResult{}, errors.New("thread update poster unavailable")
 	}
-	if rc.ReadOnly {
-		g.deps.Metrics.SecurityDenials.WithLabelValues("mcp_readonly_write").Inc()
-		g.recordToolMetric("alex_post_update", auth.vis, "denied", start)
-		return nil, ThreadUpdateResult{}, fmt.Errorf("alex_post_update denied in read-only run: %w", domain.ErrForbidden)
-	}
 	threadID := strings.TrimSpace(in.ThreadID)
 	if threadID == "" {
 		threadID = rc.ThreadID
@@ -2481,6 +2504,22 @@ func (g *Gateway) toolPostUpdate(ctx context.Context, _ *sdkmcp.CallToolRequest,
 	if threadID == "" {
 		g.recordToolMetric("alex_post_update", auth.vis, "error", start)
 		return nil, ThreadUpdateResult{}, errors.New("thread_id is required when not running inside a thread")
+	}
+	if rc.ReadOnly {
+		allowedOrigin := false
+		if rc.MatterID != "" && g.deps.Matters != nil {
+			if m, mErr := g.deps.Matters.GetMatter(ctx, auth.scope, rc.MatterID); mErr == nil {
+				sameSpace := rc.SpaceID == "" || m.SpaceID == rc.SpaceID
+				if sameSpace && m.OriginThreadID != "" && threadID == m.OriginThreadID && threadID != rc.ThreadID {
+					allowedOrigin = true
+				}
+			}
+		}
+		if !allowedOrigin {
+			g.deps.Metrics.SecurityDenials.WithLabelValues("mcp_readonly_write").Inc()
+			g.recordToolMetric("alex_post_update", auth.vis, "denied", start)
+			return nil, ThreadUpdateResult{}, fmt.Errorf("alex_post_update denied in read-only run: %w", domain.ErrForbidden)
+		}
 	}
 	markdown := strings.TrimSpace(in.Markdown)
 	if markdown == "" {
@@ -2899,6 +2938,68 @@ func (g *Gateway) toolSecretUse(ctx context.Context, _ *sdkmcp.CallToolRequest, 
 		Status:  "awaiting_approval",
 		SpaceID: spaceID,
 		Name:    name,
+	}, nil
+}
+
+type requestPermissionToolInput struct {
+	Capability    string `json:"capability"`
+	Title         string `json:"title,omitempty"`
+	Reason        string `json:"reason"`
+	FallbackLabel string `json:"fallback_label,omitempty"`
+	SetupURL      string `json:"setup_url,omitempty"`
+	ResumePrompt  string `json:"resume_prompt,omitempty"`
+}
+
+type requestPermissionToolOutput struct {
+	GateID     string `json:"gate_id"`
+	Status     string `json:"status"`
+	Capability string `json:"capability"`
+}
+
+func (g *Gateway) toolRequestPermission(ctx context.Context, _ *sdkmcp.CallToolRequest, in requestPermissionToolInput) (*sdkmcp.CallToolResult, requestPermissionToolOutput, error) {
+	auth := authFromContext(ctx)
+	rc := runContextFromContext(ctx)
+	start := time.Now()
+	if auth.vis == domain.VisibilityExternalSafe {
+		g.deps.Metrics.SecurityDenials.WithLabelValues("mcp_permission_external").Inc()
+		g.recordToolMetric("alex_request_permission", auth.vis, "denied", start)
+		return nil, requestPermissionToolOutput{}, fmt.Errorf("alex_request_permission denied in external_safe boundary: %w", domain.ErrForbidden)
+	}
+	if g.deps.PermissionRequests == nil {
+		g.recordToolMetric("alex_request_permission", auth.vis, "error", start)
+		return nil, requestPermissionToolOutput{}, errors.New("permission request service unavailable")
+	}
+	capName := strings.TrimSpace(in.Capability)
+	if capName == "" {
+		g.recordToolMetric("alex_request_permission", auth.vis, "error", start)
+		return nil, requestPermissionToolOutput{}, errors.New("capability is required")
+	}
+	spaceID := strings.TrimSpace(rc.SpaceID)
+	if spaceID == "" {
+		spaceID = domain.DefaultSpaceID
+	}
+	gate, err := g.deps.PermissionRequests.RequestCapabilityPermission(ctx, auth.scope, CapabilityPermissionInput{
+		SpaceID:       spaceID,
+		ThreadID:      rc.ThreadID,
+		MatterID:      rc.MatterID,
+		RunID:         rc.RunID,
+		ReadOnly:      rc.ReadOnly,
+		Capability:    capName,
+		Title:         strings.TrimSpace(in.Title),
+		Reason:        strings.TrimSpace(in.Reason),
+		FallbackLabel: strings.TrimSpace(in.FallbackLabel),
+		SetupURL:      strings.TrimSpace(in.SetupURL),
+		ResumePrompt:  strings.TrimSpace(in.ResumePrompt),
+	})
+	if err != nil {
+		g.recordToolMetric("alex_request_permission", auth.vis, "error", start)
+		return nil, requestPermissionToolOutput{}, err
+	}
+	g.recordToolMetric("alex_request_permission", auth.vis, "ok", start)
+	return nil, requestPermissionToolOutput{
+		GateID:     gate.ID,
+		Status:     "awaiting_approval",
+		Capability: capName,
 	}, nil
 }
 

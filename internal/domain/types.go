@@ -317,15 +317,16 @@ type GateKind string
 
 // GateKind values classify human approval and decision prompts.
 const (
-	GateKindMitigation      GateKind = "mitigation_approval"
-	GateKindDesignConfirm   GateKind = "design_confirm"
-	GateKindCodeMerge       GateKind = "code_merge"
-	GateKindOutboundSend    GateKind = "outbound_send"
-	GateKindSecretGrant     GateKind = "secret_grant"
-	GateKindHighRiskTool    GateKind = "high_risk_tool"
-	GateKindHumanQuestion   GateKind = "human_question"
-	GateKindExternalInquiry GateKind = "external_inquiry"
-	GateKindBudgetCap       GateKind = "budget_cap"
+	GateKindMitigation        GateKind = "mitigation_approval"
+	GateKindDesignConfirm     GateKind = "design_confirm"
+	GateKindCodeMerge         GateKind = "code_merge"
+	GateKindOutboundSend      GateKind = "outbound_send"
+	GateKindSecretGrant       GateKind = "secret_grant"
+	GateKindHighRiskTool      GateKind = "high_risk_tool"
+	GateKindPermissionRequest GateKind = "permission_request"
+	GateKindHumanQuestion     GateKind = "human_question"
+	GateKindExternalInquiry   GateKind = "external_inquiry"
+	GateKindBudgetCap         GateKind = "budget_cap"
 )
 
 // GatePriority controls presence-aware notification escalation.

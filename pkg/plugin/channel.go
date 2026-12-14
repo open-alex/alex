@@ -128,6 +128,17 @@ type RawInboundAttachment struct {
 	ForwardPreview []string `json:"forward_preview,omitempty"`
 }
 
+// QuotedMessage carries structured metadata and excerpt of an upstream message
+// quoted/replied to by the user, separate from Text so slash commands stay isolated.
+type QuotedMessage struct {
+	MessageID         string `json:"message_id,omitempty"`
+	Sender            string `json:"sender,omitempty"`
+	Timestamp         string `json:"timestamp,omitempty"`
+	MsgType           string `json:"msg_type,omitempty"`
+	Text              string `json:"text,omitempty"`
+	UnavailableReason string `json:"unavailable_reason,omitempty"`
+}
+
 // InboundMessage is a normalized human message received from any channel plugin.
 type InboundMessage struct {
 	Channel           string                 `json:"channel"`
@@ -136,7 +147,9 @@ type InboundMessage struct {
 	SenderID          string                 `json:"sender_id"`
 	SenderName        string                 `json:"sender_name,omitempty"`
 	Text              string                 `json:"text"`
+	Quoted            *QuotedMessage         `json:"quoted,omitempty"`
 	Attachments       []RawInboundAttachment `json:"attachments,omitempty"`
+	QuotedAttachments []RawInboundAttachment `json:"quoted_attachments,omitempty"`
 	UnsupportedNotice string                 `json:"unsupported_notice,omitempty"`
 	Warnings          []string               `json:"warnings,omitempty"`
 	Mentioned         bool                   `json:"mentioned"`

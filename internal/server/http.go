@@ -195,12 +195,36 @@ func (a mcpMatterOpenerAdapter) OpenAgentMatter(ctx context.Context, scope domai
 		return domain.Matter{}, domain.Thread{}, err
 	}
 	if a.broker != nil {
+		var nodeID, harness, sourceChannel, originMsgID string
+		if a.store != nil {
+			if matter.OriginTurnID != "" {
+				if ot, tErr := a.store.Threads().GetTurn(ctx, scope, matter.OriginTurnID); tErr == nil {
+					sourceChannel = strings.TrimSpace(ot.SourceChannel)
+					originMsgID = strings.TrimSpace(ot.SourceMessageID)
+				}
+			}
+			if sourceChannel == "" && matter.OriginThreadID != "" {
+				if oth, thErr := a.store.Threads().GetThread(ctx, scope, matter.OriginThreadID); thErr == nil {
+					sourceChannel = strings.TrimSpace(oth.SourceChannel)
+				}
+			}
+			if runs, rErr := a.store.Runs().ListRunsByMatter(ctx, scope, matter.ID); rErr == nil && len(runs) > 0 {
+				latest := runs[len(runs)-1]
+				nodeID = latest.NodeID
+				harness = latest.HarnessInstanceID
+			}
+		}
 		a.broker.Publish(scope.TenantID, "matter.created", map[string]any{
-			"matter_id":        matter.ID,
-			"thread_id":        thread.ID,
-			"origin_thread_id": matter.OriginThreadID,
-			"origin_turn_id":   matter.OriginTurnID,
-			"title":            matter.Title,
+			"matter_id":         matter.ID,
+			"thread_id":         thread.ID,
+			"origin_thread_id":  matter.OriginThreadID,
+			"origin_turn_id":    matter.OriginTurnID,
+			"origin_message_id": originMsgID,
+			"source_channel":    sourceChannel,
+			"node_id":           nodeID,
+			"harness":           harness,
+			"readonly":          in.ReadOnly,
+			"title":             matter.Title,
 		})
 	}
 	return matter, thread, nil
@@ -214,6 +238,26 @@ type mcpThreadUpdateAdapter struct {
 
 	mu     sync.Mutex // guards counts
 	counts map[string]int
+}
+
+type mcpPermissionRequesterAdapter struct {
+	eng *engine.Service
+}
+
+func (a mcpPermissionRequesterAdapter) RequestCapabilityPermission(ctx context.Context, scope domain.AuthScope, in mcp.CapabilityPermissionInput) (domain.Gate, error) {
+	return a.eng.RequestCapabilityPermission(ctx, scope, engine.CapabilityPermissionInput{
+		SpaceID:       in.SpaceID,
+		ThreadID:      in.ThreadID,
+		MatterID:      in.MatterID,
+		RunID:         in.RunID,
+		ReadOnly:      in.ReadOnly,
+		Capability:    in.Capability,
+		Title:         in.Title,
+		Reason:        in.Reason,
+		FallbackLabel: in.FallbackLabel,
+		SetupURL:      in.SetupURL,
+		ResumePrompt:  in.ResumePrompt,
+	})
 }
 
 func newMCPThreadUpdateAdapter(store domain.Store, broker *sseBroker) *mcpThreadUpdateAdapter {
@@ -385,28 +429,29 @@ func New(
 	notifier := reactor.NewNotificationPolicy(presence, reactor.NotificationPolicyConfig{})
 	adminAdapter := &mcpAdminAdapter{}
 	mcpGW := mcp.NewGateway(mcp.Deps{
-		Access:         store.Capabilities(),
-		ExternalMCP:    store.ExternalMCP(),
-		Events:         store.Events(),
-		Matters:        store.Matters(),
-		Nodes:          store.Nodes(),
-		Capabilities:   mcpCapabilityListerAdapter{eng: eng, store: store},
-		ProjectMeta:    mcpProjectMetaAdapter{eng: eng},
-		Admin:          adminAdapter,
-		Brain:          brainStore,
-		Knowledge:      eng,
-		Graph:          eng,
-		Secrets:        secretStore,
-		Pinner:         eng,
-		Pitfalls:       eng,
-		Planner:        mcpStepPlannerAdapter{eng: eng},
-		MatterOpener:   mcpMatterOpenerAdapter{eng: eng, store: store, broker: broker},
-		TimerScheduler: mcpTimerSchedulerAdapter{eng: eng},
-		Updates:        newMCPThreadUpdateAdapter(store, broker),
-		SecretGrants:   eng,
-		Artifacts:      mcpArtifactAdapter{eng: eng},
-		Metrics:        metrics,
-		WriteHTML:      writeHTML,
+		Access:             store.Capabilities(),
+		ExternalMCP:        store.ExternalMCP(),
+		Events:             store.Events(),
+		Matters:            store.Matters(),
+		Nodes:              store.Nodes(),
+		Capabilities:       mcpCapabilityListerAdapter{eng: eng, store: store},
+		ProjectMeta:        mcpProjectMetaAdapter{eng: eng},
+		Admin:              adminAdapter,
+		Brain:              brainStore,
+		Knowledge:          eng,
+		Graph:              eng,
+		Secrets:            secretStore,
+		Pinner:             eng,
+		Pitfalls:           eng,
+		Planner:            mcpStepPlannerAdapter{eng: eng},
+		MatterOpener:       mcpMatterOpenerAdapter{eng: eng, store: store, broker: broker},
+		TimerScheduler:     mcpTimerSchedulerAdapter{eng: eng},
+		Updates:            newMCPThreadUpdateAdapter(store, broker),
+		SecretGrants:       eng,
+		PermissionRequests: mcpPermissionRequesterAdapter{eng: eng},
+		Artifacts:          mcpArtifactAdapter{eng: eng},
+		Metrics:            metrics,
+		WriteHTML:          writeHTML,
 		OnPolicyRotated: func(scope domain.AuthScope, serverName, _, _ string) {
 			if broker != nil {
 				broker.Publish(scope.TenantID, "mcp.policy_rotated", map[string]any{
@@ -490,6 +535,11 @@ func New(
 					sourceChannel = m.SourceChannel
 				}
 			}
+			if sourceChannel == "" && scope.TenantID != "" && g.ThreadID != "" {
+				if th, tLookupErr := store.Threads().GetThread(context.Background(), scope, g.ThreadID); tLookupErr == nil {
+					sourceChannel = th.SourceChannel
+				}
+			}
 			broker.Publish(g.TenantID, "gate.opened", map[string]any{
 				"gate":              toGateDTO(g),
 				"source_channel":    sourceChannel,
@@ -530,32 +580,49 @@ func New(
 			})
 		})
 		eng.SetMatterMilestoneHook(func(payload engine.MatterMilestonePayload, turn domain.Turn) {
-			prio := domain.GatePriorityNormal
-			if payload.ToState == domain.MatterStateWaitingHuman {
-				prio = domain.GatePriorityUrgent
+			var decision reactor.NotificationDecision
+			if payload.SuppressExternalEcho {
+				decision = reactor.NotificationDecision{
+					Deliver: false,
+					Reason:  "suppressed_owner_manual_action",
+				}
+			} else {
+				prio := domain.GatePriorityNormal
+				if payload.ToState == domain.MatterStateWaitingHuman {
+					prio = domain.GatePriorityUrgent
+				}
+				srcCh := strings.ToLower(strings.TrimSpace(payload.SourceChannel))
+				fromExternalChannel := srcCh != "" && srcCh != "web" && srcCh != "engine" && srcCh != "system" && srcCh != "mcp"
+				isDeliverable := payload.ToState == domain.MatterStateVerifying || payload.ToState == domain.MatterStateDone
+				decision = notifier.Evaluate(reactor.NotificationRequest{
+					UserID:         payload.UserID,
+					MatterID:       payload.MatterID,
+					DedupKey:       fmt.Sprintf("milestone:%s:%s:%d", payload.MatterID, payload.ToState, payload.OccurredAt.Unix()),
+					Priority:       prio,
+					Kind:           "matter.milestone",
+					BypassPresence: fromExternalChannel && isDeliverable,
+				}, time.Now().UTC())
 			}
-			srcCh := strings.ToLower(strings.TrimSpace(payload.SourceChannel))
-			fromExternalChannel := srcCh != "" && srcCh != "web" && srcCh != "engine" && srcCh != "system" && srcCh != "mcp"
-			isDeliverable := payload.ToState == domain.MatterStateVerifying || payload.ToState == domain.MatterStateDone
-			decision := notifier.Evaluate(reactor.NotificationRequest{
-				UserID:         payload.UserID,
-				MatterID:       payload.MatterID,
-				DedupKey:       fmt.Sprintf("milestone:%s:%s:%d", payload.MatterID, payload.ToState, payload.OccurredAt.Unix()),
-				Priority:       prio,
-				Kind:           "matter.milestone",
-				BypassPresence: fromExternalChannel && isDeliverable,
-			}, time.Now().UTC())
+			originMsgID := ""
+			if payload.TenantID != "" && payload.OriginTurnID != "" {
+				lookupScope := domain.AuthScope{TenantID: payload.TenantID, UserID: payload.UserID}
+				if origTurn, tErr := store.Threads().GetTurn(context.Background(), lookupScope, payload.OriginTurnID); tErr == nil {
+					originMsgID = strings.TrimSpace(origTurn.SourceMessageID)
+				}
+			}
 			broker.Publish(payload.TenantID, "matter.milestone", map[string]any{
 				"matter_id":           payload.MatterID,
 				"matter_thread_id":    payload.MatterThreadID,
 				"origin_thread_id":    payload.OriginThreadID,
 				"origin_turn_id":      payload.OriginTurnID,
+				"origin_message_id":   originMsgID,
 				"source_channel":      payload.SourceChannel,
 				"turn_id":             turn.ID,
 				"title":               payload.Title,
 				"from_state":          string(payload.FromState),
 				"to_state":            string(payload.ToState),
 				"summary":             payload.Summary,
+				"readonly":            payload.ReadOnly,
 				"text":                turn.AssistantText,
 				"occurred_at":         payload.OccurredAt,
 				"escalate_external":   decision.Deliver,
@@ -711,6 +778,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/spaces/{space}/agents", s.withAuth(s.handleAgentDirectory, true))
 	mux.HandleFunc("GET /api/v1/spaces/{space}/inbox", s.withAuth(s.handleInbox, false))
 	mux.HandleFunc("POST /api/v1/spaces/{space}/inbox", s.withAuth(s.handleInbox, true))
+	mux.HandleFunc("POST /api/v1/spaces/{space}/inbox/{id}/draft-reply", s.withAuth(s.handleInboxDraftReply, true))
+	mux.HandleFunc("POST /api/v1/spaces/{space}/inbox/{id}/send-reply", s.withAuth(s.handleInboxSendReply, true))
 	mux.HandleFunc("GET /api/v1/spaces/{space}/live-work", s.withAuth(s.handleSpaceLiveWork, false))
 	mux.HandleFunc("GET /api/v1/spaces/{space}/goals", s.withAuth(s.handleGoals, false))
 	mux.HandleFunc("POST /api/v1/spaces/{space}/goals", s.withAuth(s.handleGoals, true))

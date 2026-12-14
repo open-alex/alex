@@ -516,18 +516,24 @@ func (e FrontDeskStreamItemDTOGroup) Valid() bool {
 
 // Defines values for InboxChoiceAction.
 const (
-	Clear     InboxChoiceAction = "clear"
-	Link      InboxChoiceAction = "link"
-	Read      InboxChoiceAction = "read"
-	ReadAll   InboxChoiceAction = "read_all"
-	Reference InboxChoiceAction = "reference"
-	Unread    InboxChoiceAction = "unread"
+	Clear      InboxChoiceAction = "clear"
+	Dismiss    InboxChoiceAction = "dismiss"
+	DismissAll InboxChoiceAction = "dismiss_all"
+	Link       InboxChoiceAction = "link"
+	Read       InboxChoiceAction = "read"
+	ReadAll    InboxChoiceAction = "read_all"
+	Reference  InboxChoiceAction = "reference"
+	Unread     InboxChoiceAction = "unread"
 )
 
 // Valid indicates whether the value is a known member of the InboxChoiceAction enum.
 func (e InboxChoiceAction) Valid() bool {
 	switch e {
 	case Clear:
+		return true
+	case Dismiss:
+		return true
+	case DismissAll:
 		return true
 	case Link:
 		return true
@@ -538,6 +544,51 @@ func (e InboxChoiceAction) Valid() bool {
 	case Reference:
 		return true
 	case Unread:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InboxMessageReplyStatus.
+const (
+	InboxMessageReplyStatusFailed  InboxMessageReplyStatus = "failed"
+	InboxMessageReplyStatusNone    InboxMessageReplyStatus = "none"
+	InboxMessageReplyStatusReady   InboxMessageReplyStatus = "ready"
+	InboxMessageReplyStatusRunning InboxMessageReplyStatus = "running"
+)
+
+// Valid indicates whether the value is a known member of the InboxMessageReplyStatus enum.
+func (e InboxMessageReplyStatus) Valid() bool {
+	switch e {
+	case InboxMessageReplyStatusFailed:
+		return true
+	case InboxMessageReplyStatusNone:
+		return true
+	case InboxMessageReplyStatusReady:
+		return true
+	case InboxMessageReplyStatusRunning:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InboxReplyDraftResponseMode.
+const (
+	Existing  InboxReplyDraftResponseMode = "existing"
+	Fallback  InboxReplyDraftResponseMode = "fallback"
+	Generated InboxReplyDraftResponseMode = "generated"
+)
+
+// Valid indicates whether the value is a known member of the InboxReplyDraftResponseMode enum.
+func (e InboxReplyDraftResponseMode) Valid() bool {
+	switch e {
+	case Existing:
+		return true
+	case Fallback:
+		return true
+	case Generated:
 		return true
 	default:
 		return false
@@ -1036,6 +1087,27 @@ func (e ThreadDTOKind) Valid() bool {
 	case ThreadDTOKindMatter:
 		return true
 	case ThreadDTOKindTopic:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ThreadDTOOriginMaskVisibility.
+const (
+	ThreadDTOOriginMaskVisibilityExternalSafe ThreadDTOOriginMaskVisibility = "external_safe"
+	ThreadDTOOriginMaskVisibilityPrivate      ThreadDTOOriginMaskVisibility = "private"
+	ThreadDTOOriginMaskVisibilitySpace        ThreadDTOOriginMaskVisibility = "space"
+)
+
+// Valid indicates whether the value is a known member of the ThreadDTOOriginMaskVisibility enum.
+func (e ThreadDTOOriginMaskVisibility) Valid() bool {
+	switch e {
+	case ThreadDTOOriginMaskVisibilityExternalSafe:
+		return true
+	case ThreadDTOOriginMaskVisibilityPrivate:
+		return true
+	case ThreadDTOOriginMaskVisibilitySpace:
 		return true
 	default:
 		return false
@@ -2559,22 +2631,28 @@ type InboxLink struct {
 
 // InboxMessage defines model for InboxMessage.
 type InboxMessage struct {
-	Body      *string   `json:"body,omitempty"`
-	Channel   string    `json:"channel"`
-	Id        string    `json:"id"`
-	Kind      *string   `json:"kind,omitempty"`
-	Manual    bool      `json:"manual"`
-	Masked    *bool     `json:"masked,omitempty"`
-	Matter    string    `json:"matter"`
-	Preview   *string   `json:"preview,omitempty"`
-	Read      bool      `json:"read"`
-	Received  time.Time `json:"received"`
-	Reference bool      `json:"reference"`
-	Sender    string    `json:"sender"`
-	Subject   string    `json:"subject"`
-	Thread    string    `json:"thread"`
-	Version   int       `json:"version"`
+	Body         *string                  `json:"body,omitempty"`
+	Channel      string                   `json:"channel"`
+	Id           string                   `json:"id"`
+	Kind         *string                  `json:"kind,omitempty"`
+	Manual       bool                     `json:"manual"`
+	Masked       *bool                    `json:"masked,omitempty"`
+	Matter       string                   `json:"matter"`
+	Preview      *string                  `json:"preview,omitempty"`
+	Quoted       *QuotedMessageDTO        `json:"quoted,omitempty"`
+	Read         bool                     `json:"read"`
+	Received     time.Time                `json:"received"`
+	Reference    bool                     `json:"reference"`
+	ReplyPreview *string                  `json:"reply_preview,omitempty"`
+	ReplyStatus  *InboxMessageReplyStatus `json:"reply_status,omitempty"`
+	Sender       string                   `json:"sender"`
+	Subject      string                   `json:"subject"`
+	Thread       string                   `json:"thread"`
+	Version      int                      `json:"version"`
 }
+
+// InboxMessageReplyStatus defines model for InboxMessage.ReplyStatus.
+type InboxMessageReplyStatus string
 
 // InboxPage defines model for InboxPage.
 type InboxPage struct {
@@ -2584,6 +2662,38 @@ type InboxPage struct {
 	Next     string         `json:"next"`
 	Pending  int            `json:"pending"`
 	Unread   int            `json:"unread"`
+}
+
+// InboxReplyDraftRequest defines model for InboxReplyDraftRequest.
+type InboxReplyDraftRequest struct {
+	Instruction *string `json:"instruction,omitempty"`
+	Regenerate  *bool   `json:"regenerate,omitempty"`
+}
+
+// InboxReplyDraftResponse defines model for InboxReplyDraftResponse.
+type InboxReplyDraftResponse struct {
+	Draft    string                      `json:"draft"`
+	Masked   bool                        `json:"masked"`
+	Mode     InboxReplyDraftResponseMode `json:"mode"`
+	Note     *string                     `json:"note,omitempty"`
+	ThreadId string                      `json:"thread_id"`
+}
+
+// InboxReplyDraftResponseMode defines model for InboxReplyDraftResponse.Mode.
+type InboxReplyDraftResponseMode string
+
+// InboxSendReplyRequest defines model for InboxSendReplyRequest.
+type InboxSendReplyRequest struct {
+	IdempotencyKey *string `json:"idempotency_key,omitempty"`
+	ReplyText      string  `json:"reply_text"`
+}
+
+// InboxSendReplyResponse defines model for InboxSendReplyResponse.
+type InboxSendReplyResponse struct {
+	DeliveredVia string `json:"delivered_via"`
+	Duplicate    bool   `json:"duplicate"`
+	ThreadId     string `json:"thread_id"`
+	TurnId       string `json:"turn_id"`
 }
 
 // IngestEventRequest defines model for IngestEventRequest.
@@ -2763,34 +2873,35 @@ type LoginResponse struct {
 
 // MatterDTO defines model for MatterDTO.
 type MatterDTO struct {
-	ActiveRunStates *[]string       `json:"active_run_states,omitempty"`
-	ContextPack     *ContextPackDTO `json:"context_pack,omitempty"`
-	CreatedAt       *time.Time      `json:"created_at,omitempty"`
-	Id              string          `json:"id"`
-	Kind            string          `json:"kind"`
-	LatestDecision  *GateDTO        `json:"latest_decision,omitempty"`
-	LatestHarnessId *string         `json:"latest_harness_id,omitempty"`
-	LatestModel     *string         `json:"latest_model,omitempty"`
-	LatestNodeId    *string         `json:"latest_node_id,omitempty"`
-	LatestRunState  *string         `json:"latest_run_state,omitempty"`
-	LatestRunUpdate *time.Time      `json:"latest_run_update,omitempty"`
-	LatestSummary   *string         `json:"latest_summary,omitempty"`
-	MaxBudgetUsd    *float64        `json:"max_budget_usd,omitempty"`
-	Mode            string          `json:"mode"`
-	OriginThreadId  *string         `json:"origin_thread_id,omitempty"`
-	OriginTurnId    *string         `json:"origin_turn_id,omitempty"`
-	ParentMatterId  *string         `json:"parent_matter_id,omitempty"`
-	ProjectId       *string         `json:"project_id,omitempty"`
-	RunCount        *int            `json:"run_count,omitempty"`
-	SourceActor     *string         `json:"source_actor,omitempty"`
-	SourceChannel   *string         `json:"source_channel,omitempty"`
-	SourceRef       *string         `json:"source_ref,omitempty"`
-	SpaceId         string          `json:"space_id"`
-	SpentUsd        *float64        `json:"spent_usd,omitempty"`
-	State           string          `json:"state"`
-	ThreadId        *string         `json:"thread_id,omitempty"`
-	Title           string          `json:"title"`
-	UpdatedAt       *time.Time      `json:"updated_at,omitempty"`
+	ActiveRunStates   *[]string       `json:"active_run_states,omitempty"`
+	ContextPack       *ContextPackDTO `json:"context_pack,omitempty"`
+	CreatedAt         *time.Time      `json:"created_at,omitempty"`
+	Id                string          `json:"id"`
+	Kind              string          `json:"kind"`
+	LatestDecision    *GateDTO        `json:"latest_decision,omitempty"`
+	LatestHarnessId   *string         `json:"latest_harness_id,omitempty"`
+	LatestModel       *string         `json:"latest_model,omitempty"`
+	LatestNodeId      *string         `json:"latest_node_id,omitempty"`
+	LatestRunReadonly *bool           `json:"latest_run_readonly,omitempty"`
+	LatestRunState    *string         `json:"latest_run_state,omitempty"`
+	LatestRunUpdate   *time.Time      `json:"latest_run_update,omitempty"`
+	LatestSummary     *string         `json:"latest_summary,omitempty"`
+	MaxBudgetUsd      *float64        `json:"max_budget_usd,omitempty"`
+	Mode              string          `json:"mode"`
+	OriginThreadId    *string         `json:"origin_thread_id,omitempty"`
+	OriginTurnId      *string         `json:"origin_turn_id,omitempty"`
+	ParentMatterId    *string         `json:"parent_matter_id,omitempty"`
+	ProjectId         *string         `json:"project_id,omitempty"`
+	RunCount          *int            `json:"run_count,omitempty"`
+	SourceActor       *string         `json:"source_actor,omitempty"`
+	SourceChannel     *string         `json:"source_channel,omitempty"`
+	SourceRef         *string         `json:"source_ref,omitempty"`
+	SpaceId           string          `json:"space_id"`
+	SpentUsd          *float64        `json:"spent_usd,omitempty"`
+	State             string          `json:"state"`
+	ThreadId          *string         `json:"thread_id,omitempty"`
+	Title             string          `json:"title"`
+	UpdatedAt         *time.Time      `json:"updated_at,omitempty"`
 }
 
 // MatterDetailResponse defines model for MatterDetailResponse.
@@ -3107,6 +3218,16 @@ type QuotaGroupDTO struct {
 	Buckets     []QuotaBucketDTO `json:"buckets"`
 	Description *string          `json:"description,omitempty"`
 	Name        string           `json:"name"`
+}
+
+// QuotedMessageDTO defines model for QuotedMessageDTO.
+type QuotedMessageDTO struct {
+	MessageId         *string `json:"message_id,omitempty"`
+	MsgType           *string `json:"msg_type,omitempty"`
+	Sender            *string `json:"sender,omitempty"`
+	Text              *string `json:"text,omitempty"`
+	Timestamp         *string `json:"timestamp,omitempty"`
+	UnavailableReason *string `json:"unavailable_reason,omitempty"`
 }
 
 // ReassignFrontDeskTurnRequest defines model for ReassignFrontDeskTurnRequest.
@@ -3554,10 +3675,12 @@ type SendThreadTurnRequest struct {
 	Interrupt       *bool                                `json:"interrupt,omitempty"`
 	Model           *string                              `json:"model,omitempty"`
 	Origin          *string                              `json:"origin,omitempty"`
+	ParentMessageId *string                              `json:"parent_message_id,omitempty"`
 	ParkedSessionId *string                              `json:"parked_session_id,omitempty"`
 	PreferredNodeId *string                              `json:"preferred_node_id,omitempty"`
 	ProjectId       *string                              `json:"project_id,omitempty"`
 	Prompt          *string                              `json:"prompt,omitempty"`
+	Quoted          *QuotedMessageDTO                    `json:"quoted,omitempty"`
 	Readonly        *bool                                `json:"readonly,omitempty"`
 	ReasoningEffort *string                              `json:"reasoning_effort,omitempty"`
 	RepoAccessMode  *SendThreadTurnRequestRepoAccessMode `json:"repo_access_mode,omitempty"`
@@ -3746,30 +3869,35 @@ type TestChannelInstanceRequest struct {
 
 // ThreadDTO defines model for ThreadDTO.
 type ThreadDTO struct {
-	CreatedAt        time.Time      `json:"created_at"`
-	HasActiveRun     *bool          `json:"has_active_run,omitempty"`
-	Id               string         `json:"id"`
-	Kind             ThreadDTOKind  `json:"kind"`
-	LastTurnAt       *time.Time     `json:"last_turn_at"`
-	LastTurnPreview  *string        `json:"last_turn_preview,omitempty"`
-	MatterId         *string        `json:"matter_id,omitempty"`
-	MatterState      *string        `json:"matter_state,omitempty"`
-	OriginMaskId     *string        `json:"origin_mask_id,omitempty"`
-	QueuedInboxCount *int           `json:"queued_inbox_count,omitempty"`
-	SourceActor      *string        `json:"source_actor,omitempty"`
-	SourceChannel    string         `json:"source_channel"`
-	SpaceId          string         `json:"space_id"`
-	State            ThreadDTOState `json:"state"`
-	StatusLine       *string        `json:"status_line,omitempty"`
-	Title            string         `json:"title"`
-	TitleLocked      bool           `json:"title_locked"`
-	Topic            *string        `json:"topic,omitempty"`
-	TurnCount        *int           `json:"turn_count,omitempty"`
-	UpdatedAt        time.Time      `json:"updated_at"`
+	CreatedAt            time.Time                      `json:"created_at"`
+	HasActiveRun         *bool                          `json:"has_active_run,omitempty"`
+	Id                   string                         `json:"id"`
+	Kind                 ThreadDTOKind                  `json:"kind"`
+	LastTurnAt           *time.Time                     `json:"last_turn_at"`
+	LastTurnPreview      *string                        `json:"last_turn_preview,omitempty"`
+	MatterId             *string                        `json:"matter_id,omitempty"`
+	MatterState          *string                        `json:"matter_state,omitempty"`
+	OriginMaskId         *string                        `json:"origin_mask_id,omitempty"`
+	OriginMaskName       *string                        `json:"origin_mask_name,omitempty"`
+	OriginMaskVisibility *ThreadDTOOriginMaskVisibility `json:"origin_mask_visibility,omitempty"`
+	QueuedInboxCount     *int                           `json:"queued_inbox_count,omitempty"`
+	SourceActor          *string                        `json:"source_actor,omitempty"`
+	SourceChannel        string                         `json:"source_channel"`
+	SpaceId              string                         `json:"space_id"`
+	State                ThreadDTOState                 `json:"state"`
+	StatusLine           *string                        `json:"status_line,omitempty"`
+	Title                string                         `json:"title"`
+	TitleLocked          bool                           `json:"title_locked"`
+	Topic                *string                        `json:"topic,omitempty"`
+	TurnCount            *int                           `json:"turn_count,omitempty"`
+	UpdatedAt            time.Time                      `json:"updated_at"`
 }
 
 // ThreadDTOKind defines model for ThreadDTO.Kind.
 type ThreadDTOKind string
+
+// ThreadDTOOriginMaskVisibility defines model for ThreadDTO.OriginMaskVisibility.
+type ThreadDTOOriginMaskVisibility string
 
 // ThreadDTOState defines model for ThreadDTO.State.
 type ThreadDTOState string
@@ -3802,6 +3930,7 @@ type ThreadInboxItemDTO struct {
 	Model             *string                  `json:"model,omitempty"`
 	Origin            string                   `json:"origin"`
 	Prompt            string                   `json:"prompt"`
+	Quoted            *QuotedMessageDTO        `json:"quoted,omitempty"`
 	ReasoningEffort   *string                  `json:"reasoning_effort,omitempty"`
 	SourceActor       *string                  `json:"source_actor,omitempty"`
 	SourceActorId     *string                  `json:"source_actor_id,omitempty"`
@@ -3974,19 +4103,20 @@ type TurnDTO struct {
 	CreatedAt     time.Time             `json:"created_at"`
 
 	// Execution Scoped execution state and event category. No event body, command or prompt.
-	Execution       *ExecutionHint `json:"execution,omitempty"`
-	Id              string         `json:"id"`
-	Origin          string         `json:"origin"`
-	Seq             int64          `json:"seq"`
-	SourceActor     *string        `json:"source_actor,omitempty"`
-	SourceActorId   *string        `json:"source_actor_id,omitempty"`
-	SourceChannel   string         `json:"source_channel"`
-	SourceMessageId *string        `json:"source_message_id,omitempty"`
-	Status          TurnDTOStatus  `json:"status"`
-	ThreadId        string         `json:"thread_id"`
-	TriageMeta      *string        `json:"triage_meta,omitempty"`
-	UpdatedAt       time.Time      `json:"updated_at"`
-	UserText        string         `json:"user_text"`
+	Execution       *ExecutionHint    `json:"execution,omitempty"`
+	Id              string            `json:"id"`
+	Origin          string            `json:"origin"`
+	Quoted          *QuotedMessageDTO `json:"quoted,omitempty"`
+	Seq             int64             `json:"seq"`
+	SourceActor     *string           `json:"source_actor,omitempty"`
+	SourceActorId   *string           `json:"source_actor_id,omitempty"`
+	SourceChannel   string            `json:"source_channel"`
+	SourceMessageId *string           `json:"source_message_id,omitempty"`
+	Status          TurnDTOStatus     `json:"status"`
+	ThreadId        string            `json:"thread_id"`
+	TriageMeta      *string           `json:"triage_meta,omitempty"`
+	UpdatedAt       time.Time         `json:"updated_at"`
+	UserText        string            `json:"user_text"`
 }
 
 // TurnDTOStatus defines model for TurnDTO.Status.
@@ -4847,6 +4977,12 @@ type ChangeGoalsJSONRequestBody = GoalBatch
 // ClassifyInboxJSONRequestBody defines body for ClassifyInbox for application/json ContentType.
 type ClassifyInboxJSONRequestBody = InboxChoice
 
+// DraftInboxReplyJSONRequestBody defines body for DraftInboxReply for application/json ContentType.
+type DraftInboxReplyJSONRequestBody = InboxReplyDraftRequest
+
+// SendInboxReplyJSONRequestBody defines body for SendInboxReply for application/json ContentType.
+type SendInboxReplyJSONRequestBody = InboxSendReplyRequest
+
 // UpdateToolPolicyJSONRequestBody defines body for UpdateToolPolicy for application/json ContentType.
 type UpdateToolPolicyJSONRequestBody = ToolPolicy
 
@@ -5447,6 +5583,12 @@ type ServerInterface interface {
 
 	// (POST /api/v1/spaces/{space}/inbox)
 	ClassifyInbox(w http.ResponseWriter, r *http.Request, space string)
+
+	// (POST /api/v1/spaces/{space}/inbox/{id}/draft-reply)
+	DraftInboxReply(w http.ResponseWriter, r *http.Request, space string, id string)
+
+	// (POST /api/v1/spaces/{space}/inbox/{id}/send-reply)
+	SendInboxReply(w http.ResponseWriter, r *http.Request, space string, id string)
 
 	// (GET /api/v1/spaces/{space}/live-work)
 	GetSpaceLiveWork(w http.ResponseWriter, r *http.Request, space string, params GetSpaceLiveWorkParams)
@@ -9515,6 +9657,76 @@ func (siw *ServerInterfaceWrapper) ClassifyInbox(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// DraftInboxReply operation middleware
+func (siw *ServerInterfaceWrapper) DraftInboxReply(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "space" -------------
+	var space string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "space", r.PathValue("space"), &space, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "space", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DraftInboxReply(w, r, space, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SendInboxReply operation middleware
+func (siw *ServerInterfaceWrapper) SendInboxReply(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "space" -------------
+	var space string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "space", r.PathValue("space"), &space, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "space", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SendInboxReply(w, r, space, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetSpaceLiveWork operation middleware
 func (siw *ServerInterfaceWrapper) GetSpaceLiveWork(w http.ResponseWriter, r *http.Request) {
 
@@ -10587,6 +10799,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{space}/agents", wrapper.ExternalAgentAction)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{space}/inbox", wrapper.ListInbox)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{space}/inbox", wrapper.ClassifyInbox)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{space}/inbox/{id}/draft-reply", wrapper.DraftInboxReply)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{space}/inbox/{id}/send-reply", wrapper.SendInboxReply)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{space}/live-work", wrapper.GetSpaceLiveWork)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{space}/goals", wrapper.ListGoals)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{space}/goals", wrapper.ChangeGoals)

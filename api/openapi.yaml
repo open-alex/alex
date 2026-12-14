@@ -76,6 +76,40 @@ paths:
       responses:
         "204":
           description: Recorded without sending a reply, dispatching work or changing approvals.
+  /api/v1/spaces/{space}/inbox/{id}/draft-reply:
+    parameters:
+      - { name: space, in: path, required: true, schema: { type: string } }
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: draftInboxReply
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InboxReplyDraftRequest" }
+      responses:
+        "200":
+          description: Proposed reply draft generated or retrieved for preview before sending.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InboxReplyDraftResponse" }
+  /api/v1/spaces/{space}/inbox/{id}/send-reply:
+    parameters:
+      - { name: space, in: path, required: true, schema: { type: string } }
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: sendInboxReply
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InboxSendReplyRequest" }
+      responses:
+        "200":
+          description: Owner-approved reply persisted and queued verbatim for outbound channel delivery.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InboxSendReplyResponse" }
   /api/v1/spaces/{space}/live-work:
     parameters:
       - { name: space, in: path, required: true, schema: { type: string } }
@@ -2973,6 +3007,9 @@ components:
         manual: { type: boolean }
         version: { type: integer }
         body: { type: string }
+        reply_preview: { type: string }
+        reply_status: { type: string, enum: [none, running, ready, failed] }
+        quoted: { $ref: "#/components/schemas/QuotedMessageDTO" }
     ToolPolicy:
       type: object
       required: [key, enabled, nodes, version]
@@ -3061,8 +3098,36 @@ components:
       properties:
         id: { type: string }
         version: { type: integer }
-        action: { type: string, enum: [read, unread, read_all, link, reference, clear] }
+        action: { type: string, enum: [read, unread, read_all, dismiss, dismiss_all, link, reference, clear] }
         matter: { type: string }
+    InboxReplyDraftRequest:
+      type: object
+      properties:
+        instruction: { type: string }
+        regenerate: { type: boolean }
+    InboxReplyDraftResponse:
+      type: object
+      required: [draft, mode, thread_id, masked]
+      properties:
+        draft: { type: string }
+        mode: { type: string, enum: [existing, generated, fallback] }
+        thread_id: { type: string }
+        masked: { type: boolean }
+        note: { type: string }
+    InboxSendReplyRequest:
+      type: object
+      required: [reply_text]
+      properties:
+        reply_text: { type: string }
+        idempotency_key: { type: string }
+    InboxSendReplyResponse:
+      type: object
+      required: [turn_id, thread_id, delivered_via, duplicate]
+      properties:
+        turn_id: { type: string }
+        thread_id: { type: string }
+        delivered_via: { type: string }
+        duplicate: { type: boolean }
     GoalCheck:
       type: object
       required: [criterion, evidence, expires, thread, version]
@@ -3695,6 +3760,7 @@ components:
         latest_model: { type: string }
         latest_node_id: { type: string }
         latest_run_state: { type: string }
+        latest_run_readonly: { type: boolean }
         active_run_states: { type: array, items: { type: string } }
         latest_run_update: { type: string, format: date-time }
         latest_decision:
@@ -4465,6 +4531,8 @@ components:
         title_locked: { type: boolean }
         status_line: { type: string }
         origin_mask_id: { type: string }
+        origin_mask_visibility: { type: string, enum: [private, space, external_safe] }
+        origin_mask_name: { type: string }
         source_channel: { type: string }
         source_actor: { type: string }
         matter_id: { type: string }
@@ -4511,6 +4579,15 @@ components:
         forward_preview:
           type: array
           items: { type: string }
+    QuotedMessageDTO:
+      type: object
+      properties:
+        message_id: { type: string }
+        sender: { type: string }
+        timestamp: { type: string }
+        msg_type: { type: string }
+        text: { type: string }
+        unavailable_reason: { type: string }
     TurnDTO:
       type: object
       required: [id, thread_id, seq, source_channel, origin, user_text, assistant_text, status, created_at, updated_at]
@@ -4525,6 +4602,8 @@ components:
         source_message_id: { type: string }
         origin: { type: string }
         user_text: { type: string }
+        quoted:
+          $ref: "#/components/schemas/QuotedMessageDTO"
         attachments:
           type: array
           items:
@@ -4548,6 +4627,8 @@ components:
         source_message_id: { type: string }
         origin: { type: string }
         prompt: { type: string }
+        quoted:
+          $ref: "#/components/schemas/QuotedMessageDTO"
         attachments:
           type: array
           items:
@@ -4669,6 +4750,9 @@ components:
         source_actor: { type: string }
         source_actor_id: { type: string }
         source_message_id: { type: string }
+        parent_message_id: { type: string }
+        quoted:
+          $ref: "#/components/schemas/QuotedMessageDTO"
         origin: { type: string }
         interrupt:
           type: boolean

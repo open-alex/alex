@@ -86,6 +86,9 @@ func TestClaudeDriverSandboxedPermissionModes(t *testing.T) {
 		if !strings.Contains(autoArgs, "--permission-mode\nacceptEdits") {
 			t.Fatalf("expected acceptEdits when unsandboxed Auto, got:\n%s", autoArgs)
 		}
+		if !strings.Contains(roArgs, "--strict-mcp-config") || !strings.Contains(autoArgs, "--strict-mcp-config") {
+			t.Fatalf("P1-A regression: expected --strict-mcp-config on all Claude runs, got ro=%q auto=%q", roArgs, autoArgs)
+		}
 	})
 }
 

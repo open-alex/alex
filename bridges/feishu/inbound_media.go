@@ -25,6 +25,7 @@ const (
 	maxFeishuInboundAttachments       = 10
 	maxFeishuForwardDepth             = 3
 	maxFeishuForwardMessages          = 50
+	maxQuotedTextRunes                = 2000
 	feishuErrMissingScope             = 99991672
 )
 
@@ -751,6 +752,11 @@ func summarizeForwardBody(msgType, rawContent string, deleted bool) string {
 		return "[视频]"
 	case "merge_forward":
 		return "[合并转发消息]"
+	case "interactive":
+		if txt := extractInteractiveCardText(rawContent); txt != "" {
+			return txt
+		}
+		return "[卡片消息]"
 	default:
 		if msgType == "" {
 			return "[消息]"
@@ -765,4 +771,238 @@ func truncateForwardRunes(s string, maxLen int) string {
 		return string(r)
 	}
 	return string(r[:maxLen]) + "…"
+}
+
+func (p *Plugin) resolveQuotedMessage(ctx context.Context, parentID, expectedChatID string, maxExtraAttachments int) (*plugin.QuotedMessage, []plugin.RawInboundAttachment, []string) {
+	return resolveQuotedMessageWith(ctx, parentID, expectedChatID, p.fetchMessageTree, p.downloadMessageResource, maxExtraAttachments)
+}
+
+func resolveQuotedMessageWith(
+	ctx context.Context,
+	parentID string,
+	expectedChatID string,
+	fetchTree messageTreeFetcher,
+	fetchRes resourceFetcher,
+	maxExtraAttachments int,
+) (*plugin.QuotedMessage, []plugin.RawInboundAttachment, []string) {
+	parentID = strings.TrimSpace(parentID)
+	expectedChatID = strings.TrimSpace(expectedChatID)
+	if parentID == "" || fetchTree == nil {
+		return nil, nil, nil
+	}
+	qCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+
+	items, err := fetchTree(qCtx, parentID)
+	if err != nil {
+		var apiErr feishuAPIError
+		if errors.As(err, &apiErr) && apiErr.Code == feishuErrMissingScope {
+			return &plugin.QuotedMessage{
+				MessageID:         parentID,
+				UnavailableReason: "缺少飞书读取历史消息权限（im:message:readonly）",
+			}, nil, nil
+		}
+		return &plugin.QuotedMessage{
+			MessageID:         parentID,
+			UnavailableReason: "暂无法读取原消息内容",
+		}, nil, nil
+	}
+	var target *larkim.Message
+	for _, it := range items {
+		if it == nil {
+			continue
+		}
+		if strings.TrimSpace(derefStr(it.MessageId)) == parentID {
+			target = it
+			break
+		}
+	}
+	if target == nil {
+		return &plugin.QuotedMessage{
+			MessageID:         parentID,
+			UnavailableReason: "原消息不存在或已被清理",
+		}, nil, nil
+	}
+	if targetChat := strings.TrimSpace(derefStr(target.ChatId)); expectedChatID != "" && targetChat != "" && targetChat != expectedChatID {
+		return &plugin.QuotedMessage{
+			MessageID:         parentID,
+			UnavailableReason: "原消息不在当前会话内，已跳过读取",
+		}, nil, nil
+	}
+
+	sender := formatForwardSender(target.Sender)
+	if target.Sender != nil && strings.EqualFold(strings.TrimSpace(derefStr(target.Sender.SenderType)), "app") && sender == "成员" {
+		sender = "机器人"
+	}
+	ts := formatForwardTimestamp(derefStr(target.CreateTime))
+	msgType := strings.ToLower(strings.TrimSpace(derefStr(target.MsgType)))
+	deleted := target.Deleted != nil && *target.Deleted
+	bodyRaw := ""
+	if target.Body != nil {
+		bodyRaw = derefStr(target.Body.Content)
+	}
+	q := &plugin.QuotedMessage{
+		MessageID: parentID,
+		Sender:    sender,
+		Timestamp: ts,
+		MsgType:   msgType,
+	}
+	if deleted {
+		q.Text = "[原消息已撤回]"
+		return q, nil, nil
+	}
+
+	var (
+		extraAtts []plugin.RawInboundAttachment
+		warnings  []string
+	)
+	switch msgType {
+	case "text":
+		q.Text = truncateForwardRunes(summarizeForwardBody(msgType, bodyRaw, false), maxQuotedTextRunes)
+	case "post":
+		q.Text = truncateForwardRunes(extractPostPlainText(bodyRaw), maxQuotedTextRunes)
+		if fetchRes != nil && maxExtraAttachments > 0 {
+			parsedPost := parseFeishuPost(qCtx, parentID, bodyRaw, nil, fetchRes)
+			for _, att := range parsedPost.Attachments {
+				if len(extraAtts) >= maxExtraAttachments {
+					break
+				}
+				att.Name = "quoted_" + att.Name
+				extraAtts = append(extraAtts, att)
+			}
+			warnings = append(warnings, parsedPost.Warnings...)
+		}
+	case "interactive":
+		q.Text = truncateForwardRunes(extractInteractiveCardText(bodyRaw), maxQuotedTextRunes)
+	case "image":
+		q.Text = "[图片]"
+		var body struct {
+			ImageKey string `json:"image_key"`
+		}
+		if fetchRes != nil && maxExtraAttachments > 0 && json.Unmarshal([]byte(bodyRaw), &body) == nil && strings.TrimSpace(body.ImageKey) != "" {
+			key := strings.TrimSpace(body.ImageKey)
+			if data, fname, dErr := fetchRes(qCtx, parentID, key, "image", maxFeishuFileDownloadBytes); dErr == nil && len(data) > 0 {
+				mediaType := http.DetectContentType(data)
+				name := "quoted_" + ensureAttachmentName(fname, key, mediaType, ".png")
+				extraAtts = append(extraAtts, plugin.RawInboundAttachment{
+					Kind:      "image",
+					Name:      name,
+					MediaType: mediaType,
+					Data:      data,
+					SourceKey: key,
+				})
+			} else if dErr != nil {
+				warnings = append(warnings, "引用图片下载失败："+formatFeishuResourceError(dErr))
+			}
+		}
+	case "file":
+		var body struct {
+			FileKey  string `json:"file_key"`
+			FileName string `json:"file_name"`
+		}
+		if err := json.Unmarshal([]byte(bodyRaw), &body); err != nil {
+			q.Text = "[文件]"
+			return q, extraAtts, warnings
+		}
+		if strings.TrimSpace(body.FileName) != "" {
+			q.Text = "[文件: " + strings.TrimSpace(body.FileName) + "]"
+		} else {
+			q.Text = "[文件]"
+		}
+		if fetchRes != nil && maxExtraAttachments > 0 && strings.TrimSpace(body.FileKey) != "" {
+			key := strings.TrimSpace(body.FileKey)
+			if data, fname, dErr := fetchRes(qCtx, parentID, key, "file", maxFeishuFileDownloadBytes); dErr == nil && len(data) > 0 {
+				preferred := strings.TrimSpace(body.FileName)
+				if preferred == "" {
+					preferred = fname
+				}
+				mediaType := http.DetectContentType(data)
+				name := "quoted_" + ensureAttachmentName(preferred, key, mediaType, ".bin")
+				extraAtts = append(extraAtts, plugin.RawInboundAttachment{
+					Kind:      "file",
+					Name:      name,
+					MediaType: mediaType,
+					Data:      data,
+					SourceKey: key,
+				})
+			} else if dErr != nil {
+				warnings = append(warnings, "引用文件下载失败："+formatFeishuResourceError(dErr))
+			}
+		}
+	case "merge_forward":
+		if md, _, _, mErr := buildMergeForwardMarkdown(qCtx, parentID, fetchTree); mErr == nil && strings.TrimSpace(md) != "" {
+			q.Text = truncateForwardRunes(md, maxQuotedTextRunes)
+		} else {
+			q.Text = "[合并转发消息]"
+		}
+	default:
+		q.Text = truncateForwardRunes(summarizeForwardBody(msgType, bodyRaw, false), maxQuotedTextRunes)
+	}
+	return q, extraAtts, warnings
+}
+
+// extractInteractiveCardText extracts readable title and markdown/text blocks from Feishu
+// interactive card JSON (both legacy Schema 1.0 and Schema 2.0 payloads returned by im/v1/messages).
+func extractInteractiveCardText(rawContent string) string {
+	rawContent = strings.TrimSpace(rawContent)
+	if rawContent == "" {
+		return ""
+	}
+	var root any
+	if err := json.Unmarshal([]byte(rawContent), &root); err != nil {
+		return ""
+	}
+	var parts []string
+	seen := make(map[string]struct{}, 16)
+	appendLine := func(s string) {
+		s = strings.TrimSpace(s)
+		if s == "" {
+			return
+		}
+		if _, dup := seen[s]; dup {
+			return
+		}
+		seen[s] = struct{}{}
+		parts = append(parts, s)
+	}
+	var walk func(node any, depth int)
+	walk = func(node any, depth int) {
+		if depth > 12 || node == nil {
+			return
+		}
+		switch v := node.(type) {
+		case map[string]any:
+			if tag, ok := v["tag"].(string); ok && (tag == "button" || tag == "action") {
+				return
+			}
+			if title, ok := v["title"]; ok {
+				if s, okStr := title.(string); okStr {
+					appendLine(s)
+				} else {
+					walk(title, depth+1)
+				}
+			}
+			if content, ok := v["content"].(string); ok {
+				appendLine(content)
+			}
+			if text, ok := v["text"]; ok {
+				if s, okStr := text.(string); okStr {
+					appendLine(s)
+				} else {
+					walk(text, depth+1)
+				}
+			}
+			for _, key := range []string{"header", "subtitle", "body", "elements", "columns", "fields", "collapsible_panel"} {
+				if child, ok := v[key]; ok {
+					walk(child, depth+1)
+				}
+			}
+		case []any:
+			for _, item := range v {
+				walk(item, depth+1)
+			}
+		}
+	}
+	walk(root, 0)
+	return strings.TrimSpace(strings.Join(parts, "\n"))
 }

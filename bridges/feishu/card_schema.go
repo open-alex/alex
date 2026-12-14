@@ -448,6 +448,8 @@ func gateKindLabel(kind string) string {
 		return "方案确认"
 	case "secret_grant":
 		return "密钥授权"
+	case "permission_request":
+		return "权限申请"
 	case "reply_draft", "external_send":
 		return "待发送回复"
 	case "approval", "human_decision":
