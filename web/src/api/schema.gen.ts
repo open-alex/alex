@@ -1156,6 +1156,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/channels/instances/{id}/system-default": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["setSystemDefaultChannel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/instances/{id}/assistant/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getChannelAssistantCatalog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/instances/{id}/assistant/generate-config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["generateChannelAssistantConfig"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/instances/{id}/assistant/audits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listChannelAssistantAudits"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/threads/{id}/topic-entries": {
         parameters: {
             query?: never;
@@ -1598,6 +1662,22 @@ export interface paths {
         get: operations["reconcileChannelLiveCards"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/assistant/reply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["externalAssistantReply"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2689,6 +2769,8 @@ export interface components {
             /** @enum {string} */
             mode: "managed" | "external";
             enabled: boolean;
+            /** @description Single-choice system default notification Bot for system notices, watchdog alerts, and unbound approvals (unpaired instances cannot be selected). */
+            is_system_default: boolean;
             /** @description Platform-agnostic verified Owner ID on the external channel (e.g. Feishu open_id). Empty means unpaired (fail-closed). */
             owner_external_id?: string;
             /**
@@ -2698,6 +2780,16 @@ export interface components {
             access_policy?: "owner_only" | "whitelist_assistant";
             /** @description Optional static notice sent at most once per 24h per non-owner sender when owner_only rejects a message (empty = silent drop). */
             non_owner_reply_text?: string;
+            /** @description Optional external_safe ChannelMask bound specifically for Tier-2 whitelist assistant replies. */
+            assistant_mask_id?: string;
+            /**
+             * @description Tier-2 execution sandbox mode (default mcp_only; local_readonly requires explicit risk acknowledgement).
+             * @enum {string}
+             */
+            assistant_exec_mode?: "mcp_only" | "local_readonly";
+            /** @description Explicit Owner confirmation acknowledging local intranet trust risk when assistant_exec_mode=local_readonly. */
+            assistant_risk_accepted?: boolean;
+            assistant_whitelist?: components["schemas"]["AssistantWhitelistDTO"];
             config: {
                 [key: string]: unknown;
             };
@@ -2714,6 +2806,105 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
         };
+        AssistantWhitelistDTO: {
+            response_markdown?: string;
+            brain_paths?: string[];
+            mcp_tools?: string[];
+            skills?: string[];
+            jev_context_turns?: number;
+            /** @enum {string} */
+            jev_timeout_fallback?: "polite_defer" | "deterministic_only";
+            fallback_reply_text?: string;
+        };
+        SetSystemDefaultChannelRequest: {
+            /** @description Defaults to true; pass false to clear system default status from this instance. */
+            enabled?: boolean;
+        };
+        AssistantCatalogDocDTO: {
+            path: string;
+            title: string;
+            category: string;
+            visibility: string;
+            selectable: boolean;
+            reason?: string;
+        };
+        AssistantCatalogToolDTO: {
+            name: string;
+            source: string;
+            description: string;
+            read_only: boolean;
+            external_safe: boolean;
+            selectable: boolean;
+            reason?: string;
+        };
+        AssistantWhitelistCatalogDTO: {
+            brain_docs: components["schemas"]["AssistantCatalogDocDTO"][];
+            mcp_tools: components["schemas"]["AssistantCatalogToolDTO"][];
+            skills: components["schemas"]["AssistantCatalogDocDTO"][];
+        };
+        GenerateAssistantConfigRequest: {
+            prompt: string;
+        };
+        GeneratedAssistantConfigDTO: {
+            summary: string;
+            /** @enum {string} */
+            access_policy: "owner_only" | "whitelist_assistant";
+            /** @enum {string} */
+            assistant_exec_mode: "mcp_only" | "local_readonly";
+            requires_risk_ack: boolean;
+            non_owner_reply_text?: string;
+            response_markdown: string;
+            whitelist: components["schemas"]["AssistantWhitelistDTO"];
+            recommended_brain_paths: string[];
+            recommended_mcp_tools: string[];
+            used_model: boolean;
+            dynamic_instance_display: string;
+        };
+        ChannelExternalAuditDTO: {
+            id: string;
+            instance_id: string;
+            source_channel: string;
+            chat_type: string;
+            chat_id: string;
+            sender_external_id: string;
+            sender_display: string;
+            context_turns: number;
+            user_text: string;
+            draft_reply?: string;
+            final_reply: string;
+            /** @enum {string} */
+            verdict: "passed" | "blocked_input" | "revised_output" | "blocked_output" | "fallback_error";
+            input_reason?: string;
+            output_reason?: string;
+            /** Format: int64 */
+            input_latency_ms: number;
+            /** Format: int64 */
+            output_latency_ms: number;
+            /** Format: date-time */
+            created_at: string;
+        };
+        ListExternalAuditsResponse: {
+            audits: components["schemas"]["ChannelExternalAuditDTO"][];
+        };
+        ExternalAssistantReplyRequest: {
+            chat_id: string;
+            chat_type?: string;
+            sender_id: string;
+            sender_display?: string;
+            message_id?: string;
+            text: string;
+        };
+        ExternalAssistantReplyResponse: {
+            audit_id: string;
+            reply_text: string;
+            /** @enum {string} */
+            verdict: "passed" | "blocked_input" | "revised_output" | "blocked_output" | "fallback_error";
+            /** Format: int64 */
+            input_latency_ms: number;
+            /** Format: int64 */
+            output_latency_ms: number;
+            context_turns: number;
+        };
         CreateChannelInstanceRequest: {
             plugin_id: string;
             /** @description Optional unique instance slug; automatically generated by Hub when omitted. */
@@ -2725,10 +2916,16 @@ export interface components {
             /** @enum {string} */
             mode?: "managed" | "external";
             enabled?: boolean;
+            is_system_default?: boolean;
             owner_external_id?: string;
             /** @enum {string} */
             access_policy?: "owner_only" | "whitelist_assistant";
             non_owner_reply_text?: string;
+            assistant_mask_id?: string;
+            /** @enum {string} */
+            assistant_exec_mode?: "mcp_only" | "local_readonly";
+            assistant_risk_accepted?: boolean;
+            assistant_whitelist?: components["schemas"]["AssistantWhitelistDTO"];
             config?: {
                 [key: string]: unknown;
             };
@@ -2748,10 +2945,16 @@ export interface components {
             /** @enum {string} */
             mode?: "managed" | "external";
             enabled?: boolean;
+            is_system_default?: boolean;
             owner_external_id?: string;
             /** @enum {string} */
             access_policy?: "owner_only" | "whitelist_assistant";
             non_owner_reply_text?: string;
+            assistant_mask_id?: string;
+            /** @enum {string} */
+            assistant_exec_mode?: "mcp_only" | "local_readonly";
+            assistant_risk_accepted?: boolean;
+            assistant_whitelist?: components["schemas"]["AssistantWhitelistDTO"];
             config?: {
                 [key: string]: unknown;
             };
@@ -6970,6 +7173,106 @@ export interface operations {
             };
         };
     };
+    setSystemDefaultChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["SetSystemDefaultChannelRequest"];
+            };
+        };
+        responses: {
+            /** @description Single-choice system default notification channel updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelInstanceDTO"];
+                };
+            };
+        };
+    };
+    getChannelAssistantCatalog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Catalog of real Brain docs, Skills, and MCP tools with external_safe eligibility */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantWhitelistCatalogDTO"];
+                };
+            };
+        };
+    };
+    generateChannelAssistantConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GenerateAssistantConfigRequest"];
+            };
+        };
+        responses: {
+            /** @description Preview-only structured channel assistant policy and RESPONSE.md draft validated against real catalog (never persisted automatically) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GeneratedAssistantConfigDTO"];
+                };
+            };
+        };
+    };
+    listChannelAssistantAudits: {
+        parameters: {
+            query?: {
+                limit?: number;
+                verdict?: string;
+                sender_id?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Isolated Tier-2 external assistant audit records for this channel instance */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListExternalAuditsResponse"];
+                };
+            };
+        };
+    };
     listTopicEntries: {
         parameters: {
             query?: {
@@ -7924,6 +8227,30 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReconcileChannelLiveCardsResponse"];
+                };
+            };
+        };
+    };
+    externalAssistantReply: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExternalAssistantReplyRequest"];
+            };
+        };
+        responses: {
+            /** @description Isolated Tier-2 whitelist assistant reply guarded by multi-turn input/output checks */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExternalAssistantReplyResponse"];
                 };
             };
         };

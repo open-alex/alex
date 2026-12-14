@@ -165,7 +165,6 @@ func feishuPluginDescriptor() domain.ChannelPluginDescriptor {
 			{Key: "mirror_web_turns", Label: "同步回显在 Web 端向该会话发出的回复到此 Bot", Kind: "bool", Default: "false"},
 			{Key: "show_process", Label: "默认展示思考与工具过程", Kind: "bool", Default: "false"},
 			{Key: "require_group_mention", Label: "群聊必须 @Bot 才响应", Kind: "bool", Default: "true"},
-			{Key: "receive_unbound_gates", Label: "接收 Web/告警等未绑定审批推送", Kind: "bool", Default: "false"},
 		},
 	}
 }
@@ -353,7 +352,7 @@ func (h *builtInChannelHost) SyncInstance(ctx context.Context, inst domain.Chann
 	}
 	showProc := cfgBoolDefault(rawCfg, "show_process", false)
 	mirrorWeb := cfgBoolDefault(rawCfg, "mirror_web_turns", false)
-	recvUnbound := cfgBoolDefault(rawCfg, "receive_unbound_gates", false)
+	recvUnbound := inst.IsSystemDefault
 	reqGroupMention := cfgBoolDefault(rawCfg, "require_group_mention", true)
 	ownerExternalID := strings.TrimSpace(inst.OwnerExternalID)
 	if ownerExternalID == "" {
@@ -366,6 +365,7 @@ func (h *builtInChannelHost) SyncInstance(ctx context.Context, inst domain.Chann
 		DisplayName:         inst.DisplayName,
 		MaskID:              inst.MaskID,
 		OwnerExternalID:     ownerExternalID,
+		IsSystemDefault:     inst.IsSystemDefault,
 		AccessPolicy:        string(domain.NormalizeChannelAccessPolicy(inst.AccessPolicy)),
 		NonOwnerReplyText:   strings.TrimSpace(inst.NonOwnerReplyText),
 		RequireGroupMention: &reqGroupMention,
@@ -533,7 +533,7 @@ func (h *builtInChannelHost) ensureManagedHubToken(ctx context.Context, scope do
 		}
 	}
 	tokName := fmt.Sprintf("bridge:%s:%s", inst.PluginID, inst.InstanceKey)
-	issued, err := h.auth.CreateAccessToken(ctx, scope, tokName, []string{vault.ScopeAPIFull}, 0)
+	issued, err := h.auth.CreateAccessToken(ctx, scope, tokName, []string{vault.ScopeChannelBridge}, 0)
 	if err != nil {
 		return "", err
 	}

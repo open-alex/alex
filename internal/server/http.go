@@ -13,6 +13,7 @@ import (
 	"net/netip"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -244,6 +245,7 @@ const maxThreadUpdatesPerRun = 8
 
 type mcpThreadUpdateAdapter struct {
 	store  domain.Store
+	eng    *engine.Service
 	broker *sseBroker
 
 	mu     sync.Mutex // guards counts
@@ -270,12 +272,39 @@ func (a mcpPermissionRequesterAdapter) RequestCapabilityPermission(ctx context.C
 	})
 }
 
-func newMCPThreadUpdateAdapter(store domain.Store, broker *sseBroker) *mcpThreadUpdateAdapter {
+func newMCPThreadUpdateAdapter(store domain.Store, eng *engine.Service, broker *sseBroker) *mcpThreadUpdateAdapter {
 	return &mcpThreadUpdateAdapter{
 		store:  store,
+		eng:    eng,
 		broker: broker,
 		counts: make(map[string]int),
 	}
+}
+
+type mcpEgressAdapter struct {
+	eng *engine.Service
+}
+
+func (a mcpEgressAdapter) SendOwnerPrivateDM(ctx context.Context, scope domain.AuthScope, preferredChannel, title, body, threadID, matterID string) error {
+	if a.eng == nil {
+		return errors.New("engine unavailable")
+	}
+	return a.eng.SendOwnerPrivateDM(ctx, scope, preferredChannel, title, body, threadID, matterID)
+}
+
+func (a mcpEgressAdapter) PreviewDisclosure(ctx context.Context, scope domain.AuthScope, draftText string) (bool, []string) {
+	if a.eng == nil {
+		return true, nil
+	}
+	res := a.eng.PreviewDisclosure(ctx, scope, draftText)
+	if res.Safe {
+		return true, nil
+	}
+	out := make([]string, 0, len(res.Findings))
+	for _, f := range res.Findings {
+		out = append(out, f.Rule+": "+f.Match)
+	}
+	return false, out
 }
 
 func (a *mcpThreadUpdateAdapter) PostThreadUpdate(ctx context.Context, scope domain.AuthScope, in mcp.ThreadUpdateInput) (mcp.ThreadUpdateResult, error) {
@@ -325,6 +354,32 @@ func (a *mcpThreadUpdateAdapter) PostThreadUpdate(ctx context.Context, scope dom
 			replyToMsgID = strings.TrimSpace(t.SourceMessageID)
 		}
 	}
+	// Tier-3 0ms deterministic egress checkpoint on alex_post_update for shared-group threads (A11.4).
+	outTitle := in.Title
+	outMarkdown := in.Markdown
+	if a.eng != nil {
+		isSharedGroup := false
+		if bindings, bErr := a.store.Routing().ListChannelBindingsByThread(ctx, scope, thread.ID); bErr == nil {
+			for _, b := range bindings {
+				if bt := strings.ToLower(strings.TrimSpace(b.ChatType)); bt != "" && bt != "p2p" {
+					isSharedGroup = true
+					break
+				}
+			}
+		}
+		if !isSharedGroup && in.TurnID != "" {
+			if t, tErr := a.store.Threads().GetTurn(ctx, scope, in.TurnID); tErr == nil && t.Audience == domain.AudienceSharedGroup {
+				isSharedGroup = true
+			}
+		}
+		if isSharedGroup {
+			safeMD, diverted := a.eng.GuardSharedGroupEgress(ctx, scope, domain.AudienceSharedGroup, thread.SourceChannel, thread.ID, matterID, outTitle, outTitle+"\n"+outMarkdown)
+			if diverted {
+				outTitle = ""
+				outMarkdown = safeMD
+			}
+		}
+	}
 	payloadMap := map[string]any{
 		"event_id":            eventID,
 		"thread_id":           thread.ID,
@@ -334,8 +389,8 @@ func (a *mcpThreadUpdateAdapter) PostThreadUpdate(ctx context.Context, scope dom
 		"space_id":            spaceID,
 		"source_channel":      thread.SourceChannel,
 		"reply_to_message_id": replyToMsgID,
-		"title":               in.Title,
-		"markdown":            in.Markdown,
+		"title":               outTitle,
+		"markdown":            outMarkdown,
 		"link_url":            in.LinkURL,
 		"link_label":          in.LinkLabel,
 		"seq":                 seq,
@@ -345,9 +400,9 @@ func (a *mcpThreadUpdateAdapter) PostThreadUpdate(ctx context.Context, scope dom
 	if mErr != nil {
 		payloadJSON = []byte("{}")
 	}
-	summary := in.Title
+	summary := outTitle
 	if summary == "" {
-		summary = in.Markdown
+		summary = outMarkdown
 	}
 	if rs := []rune(summary); len(rs) > 120 {
 		summary = string(rs[:120]) + "…"
@@ -470,7 +525,8 @@ func New(
 		Planner:            mcpStepPlannerAdapter{eng: eng},
 		MatterOpener:       mcpMatterOpenerAdapter{eng: eng, store: store, broker: broker},
 		TimerScheduler:     mcpTimerSchedulerAdapter{eng: eng},
-		Updates:            newMCPThreadUpdateAdapter(store, broker),
+		Updates:            newMCPThreadUpdateAdapter(store, eng, broker),
+		Egress:             mcpEgressAdapter{eng: eng},
 		SecretGrants:       eng,
 		PermissionRequests: mcpPermissionRequesterAdapter{eng: eng},
 		Artifacts:          mcpArtifactAdapter{eng: eng},
@@ -580,13 +636,46 @@ func New(
 					}
 				}
 			}
+			targetChannel := sourceChannel
+			if isUnboundSourceChannel(targetChannel) && store != nil && scope.TenantID != "" {
+				if defInst, okDef, dErr := store.Channels().GetSystemDefaultChannelInstance(context.Background(), scope); dErr == nil && okDef && defInst.Enabled && strings.TrimSpace(defInst.OwnerExternalID) != "" {
+					targetChannel = defInst.SourceChannelTag()
+				} else {
+					targetChannel = ""
+				}
+			}
+			ownerOnlyDelivery := domain.IsSensitiveGateKind(g.Kind)
+			// Opus A10 P2-2 + A11.4: even non-sensitive Gates on shared_group threads divert to Owner DM
+			// when their title/summary contains host paths, internal IPs, or private environment terms.
+			if !ownerOnlyDelivery && eng != nil && scope.TenantID != "" {
+				isSharedGroup := false
+				if g.MatterID != "" {
+					if m, mErr := store.Matters().GetMatter(context.Background(), scope, g.MatterID); mErr == nil && m.Audience == domain.AudienceSharedGroup {
+						isSharedGroup = true
+					}
+				}
+				if !isSharedGroup && g.ThreadID != "" {
+					if bindings, bErr := store.Routing().ListChannelBindingsByThread(context.Background(), scope, g.ThreadID); bErr == nil {
+						for _, b := range bindings {
+							if bt := strings.ToLower(strings.TrimSpace(b.ChatType)); bt != "" && bt != "p2p" {
+								isSharedGroup = true
+								break
+							}
+						}
+					}
+				}
+				if isSharedGroup && !eng.PreviewDisclosure(context.Background(), scope, g.Title+"\n"+g.Summary).Safe {
+					ownerOnlyDelivery = true
+				}
+			}
 			broker.Publish(g.TenantID, "gate.opened", map[string]any{
 				"gate":                toGateDTO(g),
 				"source_channel":      sourceChannel,
+				"target_channel":      targetChannel,
 				"origin_message_id":   originMsgID,
 				"escalate_external":   decision.Deliver,
 				"presence_reason":     decision.Reason,
-				"owner_only_delivery": domain.IsSensitiveGateKind(g.Kind),
+				"owner_only_delivery": ownerOnlyDelivery,
 			})
 		})
 		eng.SetTurnCreatedHook(func(tenantID string, turn domain.Turn, run domain.Run, linkedMatter *domain.Matter, mergedCount int) {
@@ -677,6 +766,32 @@ func New(
 					originMsgID = strings.TrimSpace(origTurn.SourceMessageID)
 				}
 			}
+			targetChannel := strings.TrimSpace(payload.SourceChannel)
+			if isUnboundSourceChannel(targetChannel) && store != nil && payload.TenantID != "" {
+				lookupScope := domain.AuthScope{TenantID: payload.TenantID, UserID: payload.UserID}
+				if lookupScope.UserID == "" {
+					lookupScope.UserID = domain.DefaultOwnerUserID
+				}
+				if defInst, okDef, dErr := store.Channels().GetSystemDefaultChannelInstance(context.Background(), lookupScope); dErr == nil && okDef && defInst.Enabled && strings.TrimSpace(defInst.OwnerExternalID) != "" {
+					targetChannel = defInst.SourceChannelTag()
+				} else {
+					targetChannel = ""
+				}
+			}
+			outSummary := payload.Summary
+			outText := turn.AssistantText
+			if payload.Audience == domain.AudienceSharedGroup && eng != nil {
+				egressScope := domain.AuthScope{TenantID: payload.TenantID, UserID: payload.UserID}
+				if egressScope.UserID == "" {
+					egressScope.UserID = domain.DefaultOwnerUserID
+				}
+				if safeSum, div := eng.GuardSharedGroupEgress(context.Background(), egressScope, domain.AudienceSharedGroup, payload.SourceChannel, payload.OriginThreadID, payload.MatterID, payload.Title, outSummary); div {
+					outSummary = safeSum
+				}
+				if safeTxt, div := eng.GuardSharedGroupEgress(context.Background(), egressScope, domain.AudienceSharedGroup, payload.SourceChannel, payload.OriginThreadID, payload.MatterID, payload.Title, outText); div {
+					outText = safeTxt
+				}
+			}
 			broker.Publish(payload.TenantID, "matter.milestone", map[string]any{
 				"matter_id":              payload.MatterID,
 				"matter_thread_id":       payload.MatterThreadID,
@@ -684,16 +799,17 @@ func New(
 				"origin_turn_id":         payload.OriginTurnID,
 				"origin_message_id":      originMsgID,
 				"source_channel":         payload.SourceChannel,
+				"target_channel":         targetChannel,
 				"turn_id":                turn.ID,
 				"title":                  payload.Title,
 				"from_state":             string(payload.FromState),
 				"to_state":               string(payload.ToState),
-				"summary":                payload.Summary,
+				"summary":                outSummary,
 				"readonly":               payload.ReadOnly,
 				"suppress_external_echo": payload.SuppressExternalEcho,
 				"outcome":                payload.Outcome,
 				"error_code":             payload.ErrorCode,
-				"text":                   turn.AssistantText,
+				"text":                   outText,
 				"occurred_at":            payload.OccurredAt,
 				"escalate_external":      decision.Deliver,
 				"notification_reason":    decision.Reason,
@@ -738,6 +854,29 @@ func New(
 		loginLimiters:     make(map[string]*ipLimiter),
 	}
 	adminAdapter.srv = srv
+	broker.SetChannelResolver(srv.resolveSSEEventChannels)
+	if eng != nil {
+		eng.SetOwnerDMNoticeHook(func(ctx context.Context, scope domain.AuthScope, preferredChannel, title, body, threadID, matterID string) {
+			srv.PublishOwnerDMNotice(ctx, scope, preferredChannel, title, body, threadID, matterID)
+		})
+		eng.SetAssistantToolCatalog(func(_ context.Context, scope domain.AuthScope) []engine.AssistantCatalogTool {
+			if mcpGW == nil {
+				return nil
+			}
+			raw := mcpGW.ListExternalSafeReadOnlyTools(scope)
+			out := make([]engine.AssistantCatalogTool, 0, len(raw))
+			for _, t := range raw {
+				out = append(out, engine.AssistantCatalogTool{
+					Name:        t.Name,
+					Source:      t.Source,
+					Description: t.Description,
+					ReadOnly:    t.ReadOnly,
+					External:    t.External,
+				})
+			}
+			return out
+		})
+	}
 	return srv
 }
 
@@ -771,15 +910,131 @@ func (s *Server) RestoreExternalMCPServers(ctx context.Context) error {
 }
 
 // PublishNotice broadcasts a system notice (such as Active Supervisor alerts) to connected SSE clients
-// of the default tenant.
+// of the default tenant, stamping Hub-authoritative target_channel to the single System Default Notification Bot
+// (never silently drifting to another bot when the default bot is disabled, unpaired, or unset).
 func (s *Server) PublishNotice(kind, summary string) {
 	if s.broker != nil {
+		targetChannel := s.resolveSystemDefaultChannelTag(context.Background(), domain.DefaultAuthScope())
 		s.broker.Publish(domain.DefaultTenantID, kind, map[string]any{
-			"kind":        kind,
-			"summary":     summary,
-			"occurred_at": time.Now().UTC(),
+			"kind":           kind,
+			"summary":        summary,
+			"target_channel": targetChannel,
+			"occurred_at":    time.Now().UTC(),
 		})
 	}
+}
+
+// PublishOwnerDMNotice sends a private DM notice strictly to Owner's DM on preferredChannel
+// (or the System Default Notification Bot if preferredChannel is empty/unbound).
+func (s *Server) PublishOwnerDMNotice(ctx context.Context, scope domain.AuthScope, preferredChannel, title, body, threadID, matterID string) string {
+	targetChannel := strings.TrimSpace(preferredChannel)
+	if isUnboundSourceChannel(targetChannel) {
+		targetChannel = s.resolveSystemDefaultChannelTag(ctx, scope)
+	}
+	if s.broker != nil {
+		s.broker.Publish(scope.TenantID, "owner.dm_notice", map[string]any{
+			"target_channel": targetChannel,
+			"title":          strings.TrimSpace(title),
+			"body":           strings.TrimSpace(body),
+			"thread_id":      strings.TrimSpace(threadID),
+			"matter_id":      strings.TrimSpace(matterID),
+			"occurred_at":    time.Now().UTC(),
+		})
+	}
+	return targetChannel
+}
+
+// resolveSSEEventChannels returns the list of channel instance SourceTags permitted to receive an SSE event.
+// Executed outside sseBroker.mu so SQLite lookups never contend on broker broadcast locks (A11.4).
+func (s *Server) resolveSSEEventChannels(ctx context.Context, tenantID, event string, data any) []string {
+	isBridgeEvent := event == "turn.created" ||
+		event == "turn.terminal" ||
+		strings.HasPrefix(event, "run.") ||
+		event == "gate.opened" ||
+		event == "matter.created" ||
+		event == "matter.milestone" ||
+		event == "thread.update" ||
+		event == "system.notice" ||
+		strings.HasPrefix(event, "system.watchdog.") ||
+		event == "owner.dm_notice"
+	if !isBridgeEvent {
+		return nil
+	}
+	m, ok := data.(map[string]any)
+	if !ok {
+		return nil
+	}
+	var allowed []string
+	add := func(tag string) {
+		tag = strings.TrimSpace(tag)
+		if tag == "" || isUnboundSourceChannel(tag) {
+			return
+		}
+		if !slices.Contains(allowed, tag) {
+			allowed = append(allowed, tag)
+		}
+	}
+	if tc, ok := m["target_channel"].(string); ok {
+		add(tc)
+	}
+	// System notices and owner DM notices are strictly target_channel-routed; never fan out by thread bindings.
+	if event == "system.notice" || strings.HasPrefix(event, "system.watchdog.") || event == "owner.dm_notice" {
+		return allowed
+	}
+	if sc, ok := m["source_channel"].(string); ok {
+		add(sc)
+	}
+	if ch, ok := m["channel"].(string); ok {
+		add(ch)
+	}
+	if s.store == nil || tenantID == "" {
+		return allowed
+	}
+	scope := domain.AuthScope{TenantID: tenantID, UserID: domain.DefaultOwnerUserID}
+	addThreadBindings := func(tid string) {
+		tid = strings.TrimSpace(tid)
+		if tid == "" {
+			return
+		}
+		if bindings, err := s.store.Routing().ListChannelBindingsByThread(ctx, scope, tid); err == nil {
+			for _, b := range bindings {
+				add(b.Channel)
+			}
+		}
+		if th, err := s.store.Threads().GetThread(ctx, scope, tid); err == nil {
+			add(th.SourceChannel)
+		}
+	}
+	for _, key := range []string{"thread_id", "origin_thread_id", "matter_thread_id"} {
+		if tid, ok := m[key].(string); ok && tid != "" {
+			addThreadBindings(tid)
+		}
+	}
+	if mid, ok := m["matter_id"].(string); ok && strings.TrimSpace(mid) != "" {
+		if mt, err := s.store.Matters().GetMatter(ctx, scope, strings.TrimSpace(mid)); err == nil {
+			add(mt.SourceChannel)
+			if mt.OriginThreadID != "" {
+				addThreadBindings(mt.OriginThreadID)
+			}
+			if mt.ThreadID != "" {
+				addThreadBindings(mt.ThreadID)
+			}
+		}
+	}
+	if gateMap, ok := m["gate"].(openapi.GateDTO); ok {
+		if gateMap.ThreadId != nil {
+			addThreadBindings(*gateMap.ThreadId)
+		}
+		if gateMap.MatterId != nil && strings.TrimSpace(*gateMap.MatterId) != "" {
+			if mt, err := s.store.Matters().GetMatter(ctx, scope, strings.TrimSpace(*gateMap.MatterId)); err == nil {
+				add(mt.SourceChannel)
+				if mt.OriginThreadID != "" {
+					addThreadBindings(mt.OriginThreadID)
+				}
+			}
+		}
+	}
+	return allowed
 }
 
 // Handler builds the root http.Handler with recovery, tracing, and Prometheus instrumentation.
@@ -807,7 +1062,7 @@ func (s *Server) Handler() http.Handler {
 
 	// Authenticated API routes
 	mux.HandleFunc("GET /api/v1/system", s.withAuth(s.handleGetSystemInfo, false))
-	mux.HandleFunc("GET /api/v1/nodes", s.withAuth(s.handleListNodes, false))
+	mux.HandleFunc("GET /api/v1/nodes", s.withAuthScopes(s.handleListNodes, false, vault.ScopeAPIFull, vault.ScopeChannelBridge))
 	mux.HandleFunc("GET /api/v1/nodes/{id}/fs", s.withAuth(s.handleListNodeDir, false))
 	mux.HandleFunc("POST /api/v1/nodes/{id}/fs/inspect", s.withAuth(s.handleInspectNodePath, true))
 	mux.HandleFunc("POST /api/v1/nodes/pair/tokens", s.withAuth(s.handleCreatePairToken, true))
@@ -840,7 +1095,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/matters/{id}/artifacts", s.withAuth(s.handleListMatterArtifacts, false))
 	mux.HandleFunc("POST /api/v1/artifacts", s.withAuth(s.handleCreateArtifact, true))
 	mux.HandleFunc("GET /api/v1/artifacts/{id}", s.withAuth(s.handleGetArtifact, false))
-	mux.HandleFunc("POST /api/v1/attachments", s.withAuth(s.handleUploadAttachment, true))
+	mux.HandleFunc("POST /api/v1/attachments", s.withAuthScopes(s.handleUploadAttachment, true, vault.ScopeAPIFull, vault.ScopeChannelBridge))
 	mux.HandleFunc("GET /api/v1/runs/{run_id}/artifacts/{id}", s.handleGetRunArtifact)
 	mux.HandleFunc("GET /api/v1/spaces/{space}/tool-policy", s.withAuth(s.handleToolPolicy, false))
 	mux.HandleFunc("PUT /api/v1/spaces/{space}/tool-policy", s.withAuth(s.handleToolPolicy, true))
@@ -862,9 +1117,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/threads/main", s.withAuth(s.handleGetMainThread, false))
 	mux.HandleFunc("GET /api/v1/threads/{id}", s.withAuth(s.handleGetThreadDetail, false))
 	mux.HandleFunc("PATCH /api/v1/threads/{id}", s.withAuth(s.handleUpdateThread, true))
-	mux.HandleFunc("POST /api/v1/threads/{id}/turns", s.withAuth(s.handleSendThreadTurn, true))
+	mux.HandleFunc("POST /api/v1/threads/{id}/turns", s.withAuthScopes(s.handleSendThreadTurn, true, vault.ScopeAPIFull, vault.ScopeChannelBridge))
 	mux.HandleFunc("DELETE /api/v1/threads/{id}/inbox", s.withAuth(s.handleCancelThreadInbox, true))
-	mux.HandleFunc("POST /api/v1/threads/{id}/promote", s.withAuth(s.handlePromoteThread, true))
+	mux.HandleFunc("POST /api/v1/threads/{id}/promote", s.withAuthScopes(s.handlePromoteThread, true, vault.ScopeAPIFull, vault.ScopeChannelBridge))
 	mux.HandleFunc("POST /api/v1/threads/{id}/sediment", s.withAuth(s.handleSedimentThread, true))
 	mux.HandleFunc("POST /api/v1/threads/{id}/summarize-title", s.withAuth(s.handleSummarizeThreadTitle, true))
 	mux.HandleFunc("GET /api/v1/frontdesk/streams", s.withAuth(s.handleListFrontDeskStreams, false))
@@ -920,18 +1175,18 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/matters/{id}/merge", s.withAuth(s.handleMergeMatter, true))
 	mux.HandleFunc("POST /api/v1/steps/{id}/skip", s.withAuth(s.handleSkipStep, true))
 	mux.HandleFunc("GET /api/v1/runs/{id}/inspect", s.withAuth(s.handleInspectRun, false))
-	mux.HandleFunc("GET /api/v1/runs/{id}/transcript", s.withAuth(s.handleGetRunTranscript, false))
-	mux.HandleFunc("POST /api/v1/runs/{id}/cancel", s.withAuth(s.handleCancelRun, true))
+	mux.HandleFunc("GET /api/v1/runs/{id}/transcript", s.withAuthScopes(s.handleGetRunTranscript, false, vault.ScopeAPIFull, vault.ScopeChannelBridge))
+	mux.HandleFunc("POST /api/v1/runs/{id}/cancel", s.withAuthScopes(s.handleCancelRun, true, vault.ScopeAPIFull, vault.ScopeChannelBridge))
 	mux.HandleFunc("POST /api/v1/runs/{id}/rollback", s.withAuth(s.handleRollbackRun, true))
 	mux.HandleFunc("GET /api/v1/gates", s.withAuth(s.handleListOpenGates, false))
-	mux.HandleFunc("POST /api/v1/gates/{id}/resolve", s.withAuth(s.handleResolveGate, true))
+	mux.HandleFunc("POST /api/v1/gates/{id}/resolve", s.withAuthScopes(s.handleResolveGate, true, vault.ScopeAPIFull, vault.ScopeChannelBridge))
 	mux.HandleFunc("POST /api/v1/gates/{id}/defer", s.withAuth(s.handleDeferGate, true))
-	mux.HandleFunc("POST /api/v1/events", s.withAuthScopes(s.handleIngestEvent, true, vault.ScopeAPIFull, vault.ScopeEventsIngest))
+	mux.HandleFunc("POST /api/v1/events", s.withAuthScopes(s.handleIngestEvent, true, vault.ScopeAPIFull, vault.ScopeEventsIngest, vault.ScopeChannelBridge))
 	mux.HandleFunc("GET /api/v1/events/rules", s.withAuth(s.handleListEventRules, false))
 	mux.HandleFunc("POST /api/v1/events/rules", s.withAuth(s.handleCreateEventRule, true))
 	mux.HandleFunc("DELETE /api/v1/events/rules/{id}", s.withAuth(s.handleDeleteEventRule, true))
 	mux.HandleFunc("GET /api/v1/events/search", s.withAuth(s.handleSearchEvents, false))
-	mux.HandleFunc("GET /api/v1/events/stream", s.withAuth(s.handleSSEStream, false))
+	mux.HandleFunc("GET /api/v1/events/stream", s.withAuthScopes(s.handleSSEStream, false, vault.ScopeAPIFull, vault.ScopeChannelBridge))
 	mux.HandleFunc("GET /api/v1/brain/docs", s.withAuth(s.handleListBrainDocs, false))
 	mux.HandleFunc("POST /api/v1/brain/docs", s.withAuth(s.handleWriteBrainDoc, true))
 	mux.HandleFunc("DELETE /api/v1/brain/docs", s.withAuth(s.handleDeleteBrainDoc, true))
@@ -950,15 +1205,16 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/v1/vault/secrets/{space}/{name}", s.withAuth(s.handleDeleteVaultSecret, true))
 	mux.HandleFunc("GET /api/v1/channels/plugins", s.withAuth(s.handleListChannelPlugins, false))
 	mux.HandleFunc("GET /api/v1/channels/plugins/{plugin_id}/icon", s.withAuth(s.handleGetChannelPluginIcon, false))
-	mux.HandleFunc("POST /api/v1/channels/route", s.withAuth(s.handleRouteInboundChannel, true))
-	mux.HandleFunc("GET /api/v1/channels/bindings", s.withAuth(s.handleListChannelBindings, false))
-	mux.HandleFunc("PATCH /api/v1/channels/bindings", s.withAuth(s.handleUpdateChannelBindingPrefs, true))
-	mux.HandleFunc("POST /api/v1/channels/bindings/reset", s.withAuth(s.handleResetChannelBinding, true))
-	mux.HandleFunc("GET /api/v1/channels/bindings/threads", s.withAuth(s.handleListChannelBindingThreads, false))
-	mux.HandleFunc("POST /api/v1/channels/message-refs", s.withAuth(s.handleRecordChannelMessageRef, true))
-	mux.HandleFunc("POST /api/v1/channels/live-cards", s.withAuth(s.handleUpsertChannelLiveCard, true))
-	mux.HandleFunc("PATCH /api/v1/channels/live-cards/{id}", s.withAuth(s.handleUpdateChannelLiveCard, true))
-	mux.HandleFunc("GET /api/v1/channels/live-cards/reconcile", s.withAuth(s.handleReconcileChannelLiveCards, false))
+	mux.HandleFunc("POST /api/v1/channels/route", s.withAuthScopes(s.handleRouteInboundChannel, true, vault.ScopeAPIFull, vault.ScopeChannelBridge))
+	mux.HandleFunc("GET /api/v1/channels/bindings", s.withAuthScopes(s.handleListChannelBindings, false, vault.ScopeAPIFull, vault.ScopeChannelBridge))
+	mux.HandleFunc("PATCH /api/v1/channels/bindings", s.withAuthScopes(s.handleUpdateChannelBindingPrefs, true, vault.ScopeAPIFull, vault.ScopeChannelBridge))
+	mux.HandleFunc("POST /api/v1/channels/bindings/reset", s.withAuthScopes(s.handleResetChannelBinding, true, vault.ScopeAPIFull, vault.ScopeChannelBridge))
+	mux.HandleFunc("GET /api/v1/channels/bindings/threads", s.withAuthScopes(s.handleListChannelBindingThreads, false, vault.ScopeAPIFull, vault.ScopeChannelBridge))
+	mux.HandleFunc("POST /api/v1/channels/message-refs", s.withAuthScopes(s.handleRecordChannelMessageRef, true, vault.ScopeAPIFull, vault.ScopeChannelBridge))
+	mux.HandleFunc("POST /api/v1/channels/live-cards", s.withAuthScopes(s.handleUpsertChannelLiveCard, true, vault.ScopeAPIFull, vault.ScopeChannelBridge))
+	mux.HandleFunc("PATCH /api/v1/channels/live-cards/{id}", s.withAuthScopes(s.handleUpdateChannelLiveCard, true, vault.ScopeAPIFull, vault.ScopeChannelBridge))
+	mux.HandleFunc("GET /api/v1/channels/live-cards/reconcile", s.withAuthScopes(s.handleReconcileChannelLiveCards, false, vault.ScopeAPIFull, vault.ScopeChannelBridge))
+	mux.HandleFunc("POST /api/v1/channels/assistant/reply", s.withAuthScopes(s.handleExternalAssistantReply, true, vault.ScopeAPIFull, vault.ScopeChannelBridge))
 	mux.HandleFunc("POST /api/v1/channels/plugins/{plugin_id}/wizard/start", s.withAuth(s.handleStartChannelWizard, true))
 	mux.HandleFunc("POST /api/v1/channels/plugins/{plugin_id}/wizard/{session_id}/poll", s.withAuth(s.handlePollChannelWizard, true))
 	mux.HandleFunc("GET /api/v1/channels/instances", s.withAuth(s.handleListChannelInstances, false))
@@ -968,7 +1224,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/channels/instances/{id}/start", s.withAuth(s.handleStartChannelInstance, true))
 	mux.HandleFunc("POST /api/v1/channels/instances/{id}/stop", s.withAuth(s.handleStopChannelInstance, true))
 	mux.HandleFunc("POST /api/v1/channels/instances/{id}/test", s.withAuth(s.handleTestChannelInstance, true))
-	mux.HandleFunc("POST /api/v1/channels/instances/{id}/heartbeat", s.withAuth(s.handleHeartbeatChannelInstance, true))
+	mux.HandleFunc("POST /api/v1/channels/instances/{id}/heartbeat", s.withAuthScopes(s.handleHeartbeatChannelInstance, true, vault.ScopeAPIFull, vault.ScopeChannelBridge))
+	mux.HandleFunc("POST /api/v1/channels/instances/{id}/system-default", s.withAuth(s.handleSetSystemDefaultChannel, true))
+	mux.HandleFunc("GET /api/v1/channels/instances/{id}/assistant/catalog", s.withAuth(s.handleGetAssistantCatalog, false))
+	mux.HandleFunc("POST /api/v1/channels/instances/{id}/assistant/generate-config", s.withAuth(s.handleGenerateAssistantConfig, true))
+	mux.HandleFunc("GET /api/v1/channels/instances/{id}/assistant/audits", s.withAuth(s.handleListAssistantAudits, false))
 	mux.HandleFunc("GET /api/v1/settings", s.withAuth(s.handleGetHubSettings, false))
 	mux.HandleFunc("PATCH /api/v1/settings", s.withAuth(s.handleUpdateHubSettings, true))
 	mux.HandleFunc("POST /api/v1/presence/heartbeat", s.withAuth(s.handlePresenceHeartbeat, true))

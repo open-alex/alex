@@ -12,6 +12,13 @@ export type RevokeAllSessionsResponse = components["schemas"]["RevokeAllSessions
 export type ChannelFieldSpecDTO = components["schemas"]["ChannelFieldSpecDTO"];
 export type ChannelPluginDTO = components["schemas"]["ChannelPluginDTO"];
 export type ChannelInstanceDTO = components["schemas"]["ChannelInstanceDTO"];
+export type AssistantWhitelistDTO = components["schemas"]["AssistantWhitelistDTO"];
+export type AssistantCatalogDocDTO = components["schemas"]["AssistantCatalogDocDTO"];
+export type AssistantCatalogToolDTO = components["schemas"]["AssistantCatalogToolDTO"];
+export type AssistantWhitelistCatalogDTO = components["schemas"]["AssistantWhitelistCatalogDTO"];
+export type GeneratedAssistantConfigDTO = components["schemas"]["GeneratedAssistantConfigDTO"];
+export type ChannelExternalAuditDTO = components["schemas"]["ChannelExternalAuditDTO"];
+export type ListExternalAuditsResponse = components["schemas"]["ListExternalAuditsResponse"];
 export type CreateChannelInstanceRequest = components["schemas"]["CreateChannelInstanceRequest"];
 export type CreateChannelInstanceResponse = components["schemas"]["CreateChannelInstanceResponse"];
 export type UpdateChannelInstanceRequest = components["schemas"]["UpdateChannelInstanceRequest"];
@@ -320,6 +327,39 @@ export const api = {
         target_open_id: targetOpenId || undefined,
       }),
     }),
+  setSystemDefaultChannel: (id: string, enabled = true) =>
+    request<ChannelInstanceDTO>(
+      `/api/v1/channels/instances/${encodeURIComponent(id)}/system-default`,
+      {
+        method: "POST",
+        body: JSON.stringify({ enabled }),
+      },
+    ),
+  getChannelAssistantCatalog: (id: string) =>
+    request<AssistantWhitelistCatalogDTO>(
+      `/api/v1/channels/instances/${encodeURIComponent(id)}/assistant/catalog`,
+    ),
+  generateChannelAssistantConfig: (id: string, prompt: string) =>
+    request<GeneratedAssistantConfigDTO>(
+      `/api/v1/channels/instances/${encodeURIComponent(id)}/assistant/generate-config`,
+      {
+        method: "POST",
+        body: JSON.stringify({ prompt }),
+      },
+    ),
+  listChannelAssistantAudits: (
+    id: string,
+    opts?: { limit?: number; verdict?: string; senderId?: string },
+  ) => {
+    const qs = new URLSearchParams();
+    if (opts?.limit) qs.set("limit", String(opts.limit));
+    if (opts?.verdict) qs.set("verdict", opts.verdict);
+    if (opts?.senderId) qs.set("sender_id", opts.senderId);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return request<ListExternalAuditsResponse>(
+      `/api/v1/channels/instances/${encodeURIComponent(id)}/assistant/audits${suffix}`,
+    );
+  },
 
   getHubSettings: () => request<HubSettingsDTO>("/api/v1/settings"),
   updateHubSettings: (body: UpdateHubSettingsRequest) =>

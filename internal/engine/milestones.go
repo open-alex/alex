@@ -24,6 +24,7 @@ type MatterMilestonePayload struct {
 	OriginThreadID       string             `json:"origin_thread_id"`
 	OriginTurnID         string             `json:"origin_turn_id,omitempty"`
 	SourceChannel        string             `json:"source_channel,omitempty"`
+	Audience             domain.Audience    `json:"audience,omitempty"`
 	Title                string             `json:"title"`
 	FromState            domain.MatterState `json:"from_state"`
 	ToState              domain.MatterState `json:"to_state"`
@@ -118,6 +119,7 @@ func enqueueMatterMilestoneTxWithMeta(
 		OriginThreadID:       matter.OriginThreadID,
 		OriginTurnID:         matter.OriginTurnID,
 		SourceChannel:        resolveMatterOriginChannel(ctx, tx, scope, matter),
+		Audience:             matter.Audience,
 		Title:                matter.Title,
 		FromState:            from,
 		ToState:              to,

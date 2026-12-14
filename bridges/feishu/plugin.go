@@ -41,9 +41,11 @@ type Plugin struct {
 	baseURL string
 	logger  *slog.Logger
 
-	mu              sync.Mutex // guards seenMsgs, userTokens, ownerChatID, botOpenID, loadingImgKey, nameCache
+	replySem chan struct{}  // bounds concurrent non-owner static reply sends (Opus P2-6)
+	replyWG  sync.WaitGroup // owns static reply goroutines and drains before Start exits
+
+	mu              sync.Mutex // guards seenMsgs, ownerChatID, botOpenID, loadingImgKey, nameCache
 	seenMsgs        map[string]time.Time
-	userTokens      map[string]userTokenEntry
 	ownerChatID     string
 	botOpenID       string
 	loadingImgKey   string
@@ -54,12 +56,6 @@ type Plugin struct {
 type cachedName struct {
 	name      string
 	expiresAt time.Time
-}
-
-type userTokenEntry struct {
-	AccessToken  string
-	RefreshToken string
-	ExpiresAt    time.Time
 }
 
 // BotInfo summarizes the bot identity returned by /open-apis/bot/v3/info.
@@ -91,8 +87,8 @@ func NewPlugin(cfg Config, logger *slog.Logger) (*Plugin, error) {
 		client:      client,
 		baseURL:     baseURL,
 		logger:      logger.With("plugin", pluginID, "app_id", cfg.AppID),
+		replySem:    make(chan struct{}, 4),
 		seenMsgs:    make(map[string]time.Time),
-		userTokens:  make(map[string]userTokenEntry),
 		nameCache:   make(map[string]cachedName),
 		ownerChatID: strings.TrimSpace(cfg.OwnerChatID),
 	}, nil
@@ -163,35 +159,6 @@ func (p *Plugin) DefaultOwnerTarget() plugin.ReplyTarget {
 func (p *Plugin) BotReady(ctx context.Context) bool {
 	_, err := p.FetchBotInfo(ctx)
 	return err == nil
-}
-
-// UserAuthorized implements plugin.IdentityProvider for optional enterprise user OAuth tokens.
-func (p *Plugin) UserAuthorized(_ context.Context, userID string) bool {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	tok, ok := p.userTokens[userID]
-	return ok && tok.AccessToken != "" && time.Now().UTC().Before(tok.ExpiresAt)
-}
-
-// StartUserAuth implements plugin.IdentityProvider, generating an OpenLark OAuth2 authorize URL
-// for enterprise user-identity actions (e.g. creating/inviting group chats under user identity).
-func (p *Plugin) StartUserAuth(_ context.Context, _ string, scopes []string) (plugin.AuthChallenge, error) {
-	accountsHost := defaultFeishuAccountsDomain
-	if strings.EqualFold(p.cfg.Brand, "lark") {
-		accountsHost = defaultLarkAccountsDomain
-	}
-	q := url.Values{
-		"client_id":     {p.cfg.AppID},
-		"response_type": {"code"},
-	}
-	if len(scopes) > 0 {
-		q.Set("scope", strings.Join(scopes, " "))
-	}
-	return plugin.AuthChallenge{
-		VerificationURL: fmt.Sprintf("https://%s/open-apis/authen/v1/authorize?%s", accountsHost, q.Encode()),
-		ExpiresIn:       10 * time.Minute,
-		Hint:            "请在浏览器或飞书中完成个人身份授权，以便 Alex 在受限企业租户中代为执行建群/拉人操作。",
-	}, nil
 }
 
 // FetchBotInfo queries /open-apis/bot/v3/info to verify bot credentials and discover its display name.
@@ -281,10 +248,15 @@ func (p *Plugin) isBotMentioned(mentions []*larkim.MentionEvent) bool {
 
 // Start connects to Feishu's official WebSocket long-connection event bus and blocks until ctx cancels.
 func (p *Plugin) Start(ctx context.Context, sink plugin.InboundSink) error {
+	defer p.replyWG.Wait()
 	// Fetch and cache the bot's own open_id up front so group @mention detection checks
 	// specifically whether THIS bot was mentioned (fail-closed if unavailable).
 	if !p.refreshBotOpenID(ctx) {
-		go p.retryBotOpenIDUntilResolved(ctx)
+		p.replyWG.Add(1)
+		go func() {
+			defer p.replyWG.Done()
+			p.retryBotOpenIDUntilResolved(ctx)
+		}()
 	}
 
 	eventHandler := dispatcher.NewEventDispatcher("", "").
@@ -1197,13 +1169,23 @@ func (p *Plugin) onMessageReceive(ctx context.Context, event *larkim.P2MessageRe
 	if !dec.Allow {
 		if dec.AutoReply != "" {
 			replyText := dec.AutoReply
-			go func() {
-				replyCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-				defer cancel()
-				if err := p.SendText(replyCtx, target, replyText); err != nil {
-					p.logger.Warn("send non-owner static reply failed", "message_id", msgID, "err", err)
-				}
-			}()
+			// Bounded, plugin-lifecycle-owned send worker (Opus P2-6); never spawns unbounded
+			// background goroutines and drains cleanly before Start exits.
+			select {
+			case p.replySem <- struct{}{}:
+				p.replyWG.Add(1)
+				go func() {
+					defer p.replyWG.Done()
+					defer func() { <-p.replySem }()
+					replyCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+					defer cancel()
+					if err := p.SendText(replyCtx, target, replyText); err != nil {
+						p.logger.Warn("send non-owner static reply failed", "message_id", msgID, "err", err)
+					}
+				}()
+			default:
+				p.logger.Debug("dropped non-owner static reply: send pool saturated", "message_id", msgID)
+			}
 		}
 		return nil
 	}
@@ -1226,12 +1208,19 @@ func (p *Plugin) onMessageReceive(ctx context.Context, event *larkim.P2MessageRe
 	go func() {
 		handleCtx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 		defer cancel()
-		parsed := p.extractInboundMessage(handleCtx, msgID, msgType, rawContent, mentions)
+		var parsed parsedInbound
+		if dec.ExternalAssistant {
+			// Tier-2 external assistant is strictly text-only: never download external attachments
+			// or traverse upstream message trees/quotes on behalf of non-owners.
+			parsed = parseFeishuInboundWithTree(handleCtx, msgID, msgType, rawContent, mentions, nil, nil)
+		} else {
+			parsed = p.extractInboundMessage(handleCtx, msgID, msgType, rawContent, mentions)
+		}
 		var (
 			quoted     *plugin.QuotedMessage
 			quotedAtts []plugin.RawInboundAttachment
 		)
-		if parentID != "" {
+		if !dec.ExternalAssistant && parentID != "" {
 			remainingAtts := max(0, maxFeishuInboundAttachments-len(parsed.Attachments))
 			var quotedWarnings []string
 			quoted, quotedAtts, quotedWarnings = p.resolveQuotedMessage(handleCtx, parentID, chatID, remainingAtts)

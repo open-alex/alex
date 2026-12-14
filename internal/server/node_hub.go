@@ -1040,14 +1040,24 @@ func (h *NodeHub) ingestRunJournalEvent(ctx context.Context, scope domain.AuthSc
 	}
 
 	var (
-		progressed       bool
-		terminalReached  bool
-		terminalStateVal domain.RunState
-		effectiveSessID  string
-		eventSpaceID     = domain.DefaultSpaceID
-		turnOrigin       string
-		finalTurnReply   string
+		progressed           bool
+		terminalReached      bool
+		terminalStateVal     domain.RunState
+		effectiveSessID      string
+		eventSpaceID         = domain.DefaultSpaceID
+		turnOrigin           string
+		finalTurnReply       string
+		divertedGroupDraft   string
+		divertedGroupChannel string
+		divertedGroupThread  string
+		divertedGroupMatter  string
 	)
+	var preCollectedPrivateTerms []string
+	if ev.Terminal && h.engine != nil && run.TurnID != "" {
+		if preTurn, pErr := h.store.Threads().GetTurn(ctx, scope, run.TurnID); pErr == nil && preTurn.Audience == domain.AudienceSharedGroup {
+			preCollectedPrivateTerms = h.engine.PreviewDisclosurePrivateTerms(ctx, scope)
+		}
+	}
 	payloadText := strings.TrimSpace(extractPayloadText(ev.Kind, ev.PayloadJson))
 	extractedText := clampEventText(payloadText, ev.Summary, ev.Kind)
 	err = h.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
@@ -1283,6 +1293,13 @@ func (h *NodeHub) ingestRunJournalEvent(ctx context.Context, scope domain.AuthSc
 				}
 				turnOrigin = existingTurn.Origin
 				reply := chooseTerminalTurnReply(payloadText, existingTurn.AssistantText)
+				if existingTurn.Audience == domain.AudienceSharedGroup && reply != "" && len(engine.ScanEgressLeaks(reply, preCollectedPrivateTerms...)) > 0 {
+					divertedGroupDraft = reply
+					divertedGroupChannel = existingTurn.SourceChannel
+					divertedGroupThread = existingTurn.ThreadID
+					divertedGroupMatter = cur.MatterID
+					reply = engine.DefaultSharedGroupDivertNotice
+				}
 				finalTurnReply = reply
 				if err := tx.Threads().CompleteTurn(ctx, scope, cur.TurnID, turnStatus, reply, now); err != nil {
 					return err
@@ -1350,6 +1367,14 @@ func (h *NodeHub) ingestRunJournalEvent(ctx context.Context, scope domain.AuthSc
 			payload["text"] = extractedText
 		}
 		h.broad.Publish(scope.TenantID, "run."+ev.Kind, payload)
+	}
+	if divertedGroupDraft != "" && h.engine != nil {
+		// Emit Owner DM diversion & audit event strictly AFTER SQLite tx commit (AGENTS.md §2.2).
+		h.engine.GuardSharedGroupEgress(
+			ctx, scope, domain.AudienceSharedGroup,
+			divertedGroupChannel, divertedGroupThread, divertedGroupMatter,
+			"群聊回复", divertedGroupDraft,
+		)
 	}
 	ackErr := sendFrame(ctx, &nodepb.Envelope{
 		ProtocolVersion: protocolVersion,
@@ -1685,6 +1710,8 @@ func (h *NodeHub) HandleStartRunOutbox(ctx context.Context, task domain.OutboxTa
 				WorktreeScope:         payload.WorktreeScope,
 				MaskId:                payload.MaskID,
 				PrincipalActor:        payload.PrincipalActor,
+				ExternalAssistant:     payload.ExternalAssistant,
+				AssistantExecMode:     payload.AssistantExecMode,
 			},
 		},
 	}

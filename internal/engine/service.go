@@ -51,6 +51,8 @@ type DispatchStartRunPayload struct {
 	BaseRef               string                     `json:"base_ref,omitempty"`
 	ParkedSessionID       string                     `json:"parked_session_id,omitempty"`
 	WorktreeScope         string                     `json:"worktree_scope,omitempty"`
+	ExternalAssistant     bool                       `json:"external_assistant,omitempty"`
+	AssistantExecMode     string                     `json:"assistant_exec_mode,omitempty"`
 	MaskID                string                     `json:"mask_id,omitempty"`
 	PrincipalActor        string                     `json:"principal_actor,omitempty"`
 	ReadOnly              bool                       `json:"readonly,omitempty"`
@@ -196,6 +198,12 @@ type Service struct {
 	repoProfileInFlight map[string]struct{}
 	repoProfileFailures map[string]repoProfileBackoffState
 
+	egressMu             sync.RWMutex // guards onOwnerDMNotice, assistantGuardModel, assistantToolCatalog, assistantExecutor
+	onOwnerDMNotice      func(ctx context.Context, scope domain.AuthScope, preferredChannel, title, body, threadID, matterID string)
+	assistantGuardModel  AssistantGuardModel
+	assistantToolCatalog func(ctx context.Context, scope domain.AuthScope) []AssistantCatalogTool
+	assistantExecutor    AssistantRunExecutor
+
 	modelCatalog *ModelCatalog
 }
 
@@ -236,6 +244,34 @@ func (s *Service) PeekApprovedSecrets(ctx context.Context, scope domain.AuthScop
 func (s *Service) WithBudgetLimits(limits BudgetLimits) *Service {
 	s.SetBudgetLimits(limits)
 	return s
+}
+
+// SetOwnerDMNoticeHook registers the server callback that emits owner.dm_notice SSE frames.
+func (s *Service) SetOwnerDMNoticeHook(fn func(ctx context.Context, scope domain.AuthScope, preferredChannel, title, body, threadID, matterID string)) {
+	s.egressMu.Lock()
+	s.onOwnerDMNotice = fn
+	s.egressMu.Unlock()
+}
+
+// SetAssistantGuardModel overrides the Jev/LLM guard model (primarily for deterministic testing).
+func (s *Service) SetAssistantGuardModel(m AssistantGuardModel) {
+	s.egressMu.Lock()
+	s.assistantGuardModel = m
+	s.egressMu.Unlock()
+}
+
+// SetAssistantToolCatalog registers the server callback listing real MCP tools with external_safe metadata.
+func (s *Service) SetAssistantToolCatalog(fn func(ctx context.Context, scope domain.AuthScope) []AssistantCatalogTool) {
+	s.egressMu.Lock()
+	s.assistantToolCatalog = fn
+	s.egressMu.Unlock()
+}
+
+// SetAssistantExecutor registers an optional scoped executor for Tier-2 assistant runs requiring tools.
+func (s *Service) SetAssistantExecutor(fn AssistantRunExecutor) {
+	s.egressMu.Lock()
+	s.assistantExecutor = fn
+	s.egressMu.Unlock()
 }
 
 // BudgetLimits returns the active 3-tier cost hard caps safely under read lock.

@@ -202,6 +202,8 @@ message StartRunCommand {
   string worktree_scope = 29;  // Durable Hub-assigned worktree scope so Thread->Matter promotion never shifts cwd.
   string mask_id = 30;         // Channel mask scope for per-principal harness state isolation.
   string principal_actor = 31; // Actor/origin scope isolating external senders and event rules from owner state.
+  bool external_assistant = 32; // True for Tier-2 external whitelist assistant runs (extra personal-dir sandbox denies).
+  string assistant_exec_mode = 33; // "mcp_only" (disables local built-in tools) | "local_readonly".
 }
 
 message RunAttachmentSpec {

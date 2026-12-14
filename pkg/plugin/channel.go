@@ -191,9 +191,10 @@ type InboundEnvelope struct {
 
 // AdmitDecision reports whether an inbound channel message is admitted for parsing and dispatch.
 type AdmitDecision struct {
-	Allow     bool
-	Reason    string // "owner" | "unpaired_owner" | "non_owner" | "group_not_mentioned"
-	AutoReply string // optional static owner-configured notice (at most once per 24h per non-owner sender; never model-generated)
+	Allow             bool
+	ExternalAssistant bool   // true when a non-owner message is admitted strictly for isolated Tier-2 whitelist assistant handling
+	Reason            string // "owner" | "whitelist_assistant" | "unpaired_owner" | "non_owner" | "group_not_mentioned"
+	AutoReply         string // optional static owner-configured notice (at most once per 24h per non-owner sender; never model-generated)
 }
 
 // InboundSink receives normalized channel events and callbacks into the generic Bridge Runtime.
@@ -321,19 +322,9 @@ type GateCardResolution struct {
 	WebURL     string
 }
 
-// AuthChallenge represents an interactive OAuth/device link for authorizing optional user identity.
-type AuthChallenge struct {
-	VerificationURL string        `json:"verification_url"`
-	ExpiresIn       time.Duration `json:"expires_in"`
-	Hint            string        `json:"hint,omitempty"`
-}
-
-// IdentityProvider abstracts bot-identity availability and optional user-delegated OAuth
-// (used when enterprise policies restrict bot-only actions like creating/inviting group chats).
+// IdentityProvider abstracts bot-identity readiness checks.
 type IdentityProvider interface {
 	BotReady(ctx context.Context) bool
-	UserAuthorized(ctx context.Context, userID string) bool
-	StartUserAuth(ctx context.Context, userID string, scopes []string) (AuthChallenge, error)
 }
 
 // ChannelPlugin is the core abstraction implemented by every IM/channel bridge (Feishu, Slack, etc.).

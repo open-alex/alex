@@ -168,6 +168,7 @@ func (a *AuthService) IssueAccessToken(ctx context.Context, scope domain.AuthSco
 const (
 	ScopeAll             = "*"
 	ScopeAPIFull         = "api:full"
+	ScopeChannelBridge   = "channel:bridge"
 	ScopeEventsIngest    = "events:ingest"
 	ScopeMCPPrivate      = "mcp:private"
 	ScopeMCPSpace        = "mcp:space"
@@ -176,7 +177,7 @@ const (
 
 func isValidScope(sc string) bool {
 	switch sc {
-	case ScopeAll, ScopeAPIFull, ScopeEventsIngest, ScopeMCPPrivate, ScopeMCPSpace, ScopeMCPExternalSafe:
+	case ScopeAll, ScopeAPIFull, ScopeChannelBridge, ScopeEventsIngest, ScopeMCPPrivate, ScopeMCPSpace, ScopeMCPExternalSafe:
 		return true
 	default:
 		return false

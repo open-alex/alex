@@ -1264,7 +1264,12 @@ func (s *Service) drainThreadInbox(ctx context.Context, scope domain.AuthScope, 
 				if itOrigin == "" && it.SourceChannel != "" && it.SourceChannel != "web" && it.SourceChannel != "frontdesk" {
 					itOrigin = "channel"
 				}
-				if it.SenderTrust == domain.SenderTrustExternal || (itOrigin == "channel" && it.SenderTrust != domain.SenderTrustOwner) {
+				// Opus A10 Recheck P2-D: classify unrecognized/external trust values individually so
+				// a single corrupted row never cancels legitimate Owner items queued in the same batch.
+				isValidTrust := it.SenderTrust == domain.SenderTrustOwner ||
+					(it.SenderTrust == domain.SenderTrustSystem && itOrigin != "channel") ||
+					(it.SenderTrust == "" && itOrigin != "channel")
+				if !isValidTrust || it.SenderTrust == domain.SenderTrustExternal || (itOrigin == "channel" && it.SenderTrust != domain.SenderTrustOwner) {
 					untrustedIDs = append(untrustedIDs, it.ID)
 				} else {
 					trustedItems = append(trustedItems, it)
@@ -3402,16 +3407,12 @@ func (s *Service) isMessageRefSurfaceCompatible(
 			}
 			hasChannelBinding = true
 			bIsP2P := strings.EqualFold(strings.TrimSpace(b.ChatType), "p2p")
-			if isP2P {
-				if bIsP2P {
-					matchedSurface = true
-					break
-				}
-			} else if !bIsP2P {
-				if (chatID != "" && b.ChatID == chatID) || (sessionKey != "" && b.SessionKey == sessionKey) {
-					matchedSurface = true
-					break
-				}
+			sameChat := (chatID != "" && b.ChatID == chatID) || (sessionKey != "" && b.SessionKey == sessionKey)
+			// Opus A10 Recheck P2-A: require matching chat_id/session_key in BOTH p2p and group surfaces
+			// so colleague DM-B can never cite into Owner/colleague DM-A's thread.
+			if isP2P == bIsP2P && sameChat {
+				matchedSurface = true
+				break
 			}
 		}
 		if hasChannelBinding && !matchedSurface {
@@ -3435,11 +3436,8 @@ func (s *Service) isMessageRefSurfaceCompatible(
 					}
 					hasOriginChannelBinding = true
 					bIsP2P := strings.EqualFold(strings.TrimSpace(b.ChatType), "p2p")
-					if isP2P && bIsP2P {
-						matchedOrigin = true
-						break
-					}
-					if !isP2P && !bIsP2P && ((chatID != "" && b.ChatID == chatID) || (sessionKey != "" && b.SessionKey == sessionKey)) {
+					sameChat := (chatID != "" && b.ChatID == chatID) || (sessionKey != "" && b.SessionKey == sessionKey)
+					if isP2P == bIsP2P && sameChat {
 						matchedOrigin = true
 						break
 					}

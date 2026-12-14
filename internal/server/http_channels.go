@@ -8,11 +8,13 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -223,10 +225,42 @@ func (s *Server) handleCreateChannelInstance(w http.ResponseWriter, r *http.Requ
 	if req.NonOwnerReplyText != nil {
 		nonOwnerReply = strings.TrimSpace(*req.NonOwnerReplyText)
 	}
-	inst, extTok, extCmd, code, err := s.createChannelInstanceCore(
-		r.Context(), scope, req.PluginId, rawKey, rawDisplayName, rawMaskID, mode, enabled,
-		rawOwnerExt, accessPolicy, nonOwnerReply, cfgMap, secretMap,
-	)
+	isSystemDefault := req.IsSystemDefault != nil && *req.IsSystemDefault
+	var assistantMaskID string
+	if req.AssistantMaskId != nil {
+		assistantMaskID = strings.TrimSpace(*req.AssistantMaskId)
+	}
+	assistantExecMode := domain.AssistantExecModeMCPOnly
+	if req.AssistantExecMode != nil && *req.AssistantExecMode != "" {
+		switch *req.AssistantExecMode {
+		case openapi.CreateChannelInstanceRequestAssistantExecModeMcpOnly:
+			assistantExecMode = domain.AssistantExecModeMCPOnly
+		case openapi.CreateChannelInstanceRequestAssistantExecModeLocalReadonly:
+			assistantExecMode = domain.AssistantExecModeLocalReadOnly
+		default:
+			writeJSONError(w, http.StatusBadRequest, "assistant_exec_mode must be 'mcp_only' or 'local_readonly'")
+			return
+		}
+	}
+	assistantRiskAccepted := req.AssistantRiskAccepted != nil && *req.AssistantRiskAccepted
+	inst, extTok, extCmd, code, err := s.createChannelInstanceCore(r.Context(), scope, channelInstanceCreateOpts{
+		PluginID:              req.PluginId,
+		InstanceKey:           rawKey,
+		DisplayName:           rawDisplayName,
+		MaskID:                rawMaskID,
+		Mode:                  mode,
+		Enabled:               enabled,
+		IsSystemDefault:       isSystemDefault,
+		OwnerExternalID:       rawOwnerExt,
+		AccessPolicy:          accessPolicy,
+		NonOwnerReplyText:     nonOwnerReply,
+		AssistantMaskID:       assistantMaskID,
+		AssistantExecMode:     assistantExecMode,
+		AssistantRiskAccepted: assistantRiskAccepted,
+		AssistantWhitelist:    req.AssistantWhitelist,
+		Config:                cfgMap,
+		Secrets:               secretMap,
+	})
 	if err != nil {
 		writeJSONError(w, code, err.Error())
 		return
@@ -243,40 +277,54 @@ func (s *Server) handleCreateChannelInstance(w http.ResponseWriter, r *http.Requ
 	writeJSON(w, http.StatusCreated, resp)
 }
 
+type channelInstanceCreateOpts struct {
+	PluginID              string
+	InstanceKey           string
+	DisplayName           string
+	MaskID                string
+	Mode                  domain.ChannelMode
+	Enabled               bool
+	IsSystemDefault       bool
+	OwnerExternalID       string
+	AccessPolicy          domain.ChannelAccessPolicy
+	NonOwnerReplyText     string
+	AssistantMaskID       string
+	AssistantExecMode     domain.AssistantExecMode
+	AssistantRiskAccepted bool
+	AssistantWhitelist    *openapi.AssistantWhitelistDTO
+	Config                map[string]any
+	Secrets               map[string]string
+}
+
 func (s *Server) createChannelInstanceCore(
 	ctx context.Context,
 	scope domain.AuthScope,
-	rawPluginID, rawKey, rawDisplayName, rawMaskID string,
-	mode domain.ChannelMode,
-	enabled bool,
-	rawOwnerExternalID string,
-	accessPolicy domain.ChannelAccessPolicy,
-	nonOwnerReplyText string,
-	cfgMap map[string]any,
-	secretMap map[string]string,
+	opts channelInstanceCreateOpts,
 ) (domain.ChannelInstance, string, string, int, error) {
-	pluginID, err := validateChannelKey("plugin_id", rawPluginID)
+	pluginID, err := validateChannelKey("plugin_id", opts.PluginID)
 	if err != nil {
 		return domain.ChannelInstance{}, "", "", http.StatusBadRequest, err
 	}
 	var instanceKey string
-	if strings.TrimSpace(rawKey) == "" {
+	if strings.TrimSpace(opts.InstanceKey) == "" {
 		instanceKey, err = generateChannelInstanceKey()
 		if err != nil {
 			return domain.ChannelInstance{}, "", "", http.StatusInternalServerError, err
 		}
 	} else {
-		instanceKey, err = validateChannelKey("instance_key", rawKey)
+		instanceKey, err = validateChannelKey("instance_key", opts.InstanceKey)
 		if err != nil {
 			return domain.ChannelInstance{}, "", "", http.StatusBadRequest, err
 		}
 	}
-	displayName := strings.TrimSpace(rawDisplayName)
+	displayName := strings.TrimSpace(opts.DisplayName)
+	mode := opts.Mode
+	enabled := opts.Enabled
 	if mode == domain.ChannelModeManaged && s.channels != nil && !s.channels.HasPlugin(pluginID) {
 		return domain.ChannelInstance{}, "", "", http.StatusBadRequest, fmt.Errorf("unknown built-in channel plugin %q", pluginID)
 	}
-	cleanCfg, extractedSecrets := s.splitConfigAndSecrets(pluginID, cfgMap, secretMap)
-	ownerExternalID := strings.TrimSpace(rawOwnerExternalID)
+	cleanCfg, extractedSecrets := s.splitConfigAndSecrets(pluginID, opts.Config, opts.Secrets)
+	ownerExternalID := strings.TrimSpace(opts.OwnerExternalID)
 	if ownerExternalID == "" {
 		if rawOpenID, ok := cleanCfg["owner_open_id"].(string); ok {
 			ownerExternalID = strings.TrimSpace(rawOpenID)
@@ -284,14 +332,43 @@ func (s *Server) createChannelInstanceCore(
 	} else if pluginID == "feishu" {
 		cleanCfg["owner_open_id"] = ownerExternalID
 	}
+	if opts.IsSystemDefault && ownerExternalID == "" {
+		return domain.ChannelInstance{}, "", "", http.StatusBadRequest, errors.New("unpaired channel instance cannot be set as system default")
+	}
+	accessPolicy := domain.NormalizeChannelAccessPolicy(opts.AccessPolicy)
+	execMode := domain.NormalizeAssistantExecMode(opts.AssistantExecMode)
+	if accessPolicy == domain.ChannelAccessWhitelistAssistant && execMode == domain.AssistantExecModeLocalReadOnly && !opts.AssistantRiskAccepted {
+		return domain.ChannelInstance{}, "", "", http.StatusBadRequest, errors.New("assistant_exec_mode=local_readonly requires assistant_risk_accepted=true")
+	}
+	assistantMaskID := strings.TrimSpace(opts.AssistantMaskID)
+	if assistantMaskID != "" {
+		if mErr := s.validateExternalSafeAssistantMask(ctx, scope, assistantMaskID); mErr != nil {
+			return domain.ChannelInstance{}, "", "", statusForDomainErr(mErr), mErr
+		}
+	}
+	spaceID := s.resolveChannelSpaceFromMap(ctx, scope, cleanCfg)
+	wlBytes, wlErr := s.encodeAndValidateAssistantWhitelist(ctx, scope, spaceID, opts.AssistantWhitelist)
+	if wlErr != nil {
+		return domain.ChannelInstance{}, "", "", statusForDomainErr(wlErr), wlErr
+	}
 	cfgBytes, err := json.Marshal(cleanCfg)
 	if err != nil {
 		return domain.ChannelInstance{}, "", "", http.StatusBadRequest, fmt.Errorf("encode config: %w", err)
 	}
 
-	// Mint a dedicated revocable Hub API token scoped to this bot instance.
+	// Capture any previous system default so its managed runtime can be synced if ownership shifts.
+	var prevDefault domain.ChannelInstance
+	hasPrevDefault := false
+	if opts.IsSystemDefault {
+		if pd, ok, pdErr := s.store.Channels().GetSystemDefaultChannelInstance(ctx, scope); pdErr == nil && ok {
+			prevDefault = pd
+			hasPrevDefault = true
+		}
+	}
+
+	// Mint a dedicated revocable Hub bridge token scoped strictly to channel:bridge (A11.4).
 	tokName := fmt.Sprintf("bridge:%s:%s", pluginID, instanceKey)
-	issued, err := s.auth.CreateAccessToken(ctx, scope, tokName, []string{vault.ScopeAPIFull}, 0)
+	issued, err := s.auth.CreateAccessToken(ctx, scope, tokName, []string{vault.ScopeChannelBridge}, 0)
 	if err != nil {
 		return domain.ChannelInstance{}, "", "", http.StatusInternalServerError, fmt.Errorf("mint bridge token: %w", err)
 	}
@@ -323,23 +400,28 @@ func (s *Server) createChannelInstanceCore(
 
 	now := time.Now().UTC()
 	inst := domain.ChannelInstance{
-		ID:                domain.NewID(),
-		TenantID:          scope.TenantID,
-		OwnerUserID:       scope.UserID,
-		PluginID:          pluginID,
-		InstanceKey:       instanceKey,
-		DisplayName:       displayName,
-		MaskID:            strings.TrimSpace(rawMaskID),
-		Mode:              mode,
-		Enabled:           enabled,
-		OwnerExternalID:   ownerExternalID,
-		AccessPolicy:      domain.NormalizeChannelAccessPolicy(accessPolicy),
-		NonOwnerReplyText: strings.TrimSpace(nonOwnerReplyText),
-		ConfigJSON:        cfgBytes,
-		HubTokenID:        issued.Record.ID,
-		Status:            domain.ChannelStatusStopped,
-		CreatedAt:         now,
-		UpdatedAt:         now,
+		ID:                     domain.NewID(),
+		TenantID:               scope.TenantID,
+		OwnerUserID:            scope.UserID,
+		PluginID:               pluginID,
+		InstanceKey:            instanceKey,
+		DisplayName:            displayName,
+		MaskID:                 strings.TrimSpace(opts.MaskID),
+		Mode:                   mode,
+		Enabled:                enabled,
+		IsSystemDefault:        opts.IsSystemDefault,
+		OwnerExternalID:        ownerExternalID,
+		AccessPolicy:           accessPolicy,
+		NonOwnerReplyText:      strings.TrimSpace(opts.NonOwnerReplyText),
+		AssistantMaskID:        assistantMaskID,
+		AssistantExecMode:      execMode,
+		AssistantRiskAccepted:  opts.AssistantRiskAccepted,
+		AssistantWhitelistJSON: wlBytes,
+		ConfigJSON:             cfgBytes,
+		HubTokenID:             issued.Record.ID,
+		Status:                 domain.ChannelStatusStopped,
+		CreatedAt:              now,
+		UpdatedAt:              now,
 	}
 	if inst.DisplayName == "" {
 		inst.DisplayName = s.resolveDefaultChannelDisplayName(ctx, inst)
@@ -350,10 +432,15 @@ func (s *Server) createChannelInstanceCore(
 		code := http.StatusInternalServerError
 		if errors.Is(err, domain.ErrConflict) {
 			code = http.StatusConflict
+		} else if errors.Is(err, domain.ErrInvalidInput) {
+			code = http.StatusBadRequest
 		}
 		return domain.ChannelInstance{}, "", "", code, err
 	}
 
+	if hasPrevDefault && prevDefault.ID != inst.ID {
+		s.resyncManagedInstanceBestEffort(ctx, scope, prevDefault.ID)
+	}
 	if mode == domain.ChannelModeManaged && enabled && s.channels != nil {
 		if syncErr := s.channels.SyncInstance(ctx, inst); syncErr != nil {
 			obs.Logger(ctx).Warn("sync new channel instance failed", "instance_id", inst.ID, "err", syncErr)
@@ -440,6 +527,39 @@ func (s *Server) handleUpdateChannelInstance(w http.ResponseWriter, r *http.Requ
 	if req.NonOwnerReplyText != nil {
 		existing.NonOwnerReplyText = strings.TrimSpace(*req.NonOwnerReplyText)
 	}
+	if req.AssistantMaskId != nil {
+		cleanAssistMask := strings.TrimSpace(*req.AssistantMaskId)
+		if cleanAssistMask != "" {
+			if mErr := s.validateExternalSafeAssistantMask(r.Context(), scope, cleanAssistMask); mErr != nil {
+				writeJSONError(w, statusForDomainErr(mErr), mErr.Error())
+				return
+			}
+		}
+		existing.AssistantMaskID = cleanAssistMask
+	}
+	if req.AssistantExecMode != nil {
+		switch *req.AssistantExecMode {
+		case openapi.UpdateChannelInstanceRequestAssistantExecModeMcpOnly:
+			existing.AssistantExecMode = domain.AssistantExecModeMCPOnly
+		case openapi.UpdateChannelInstanceRequestAssistantExecModeLocalReadonly:
+			existing.AssistantExecMode = domain.AssistantExecModeLocalReadOnly
+		default:
+			writeJSONError(w, http.StatusBadRequest, "assistant_exec_mode must be 'mcp_only' or 'local_readonly'")
+			return
+		}
+	}
+	if req.AssistantRiskAccepted != nil {
+		existing.AssistantRiskAccepted = *req.AssistantRiskAccepted
+	}
+	prevDefaultID := ""
+	if req.IsSystemDefault != nil {
+		if *req.IsSystemDefault && !existing.IsSystemDefault {
+			if pd, ok, pdErr := s.store.Channels().GetSystemDefaultChannelInstance(r.Context(), scope); pdErr == nil && ok && pd.ID != existing.ID {
+				prevDefaultID = pd.ID
+			}
+		}
+		existing.IsSystemDefault = *req.IsSystemDefault
+	}
 
 	mergedCfg := make(map[string]any)
 	if len(existing.ConfigJSON) > 0 {
@@ -473,6 +593,19 @@ func (s *Server) handleUpdateChannelInstance(w http.ResponseWriter, r *http.Requ
 			existing.OwnerExternalID = strings.TrimSpace(sVal)
 		}
 	}
+	if existing.OwnerExternalID == "" {
+		if req.IsSystemDefault != nil && *req.IsSystemDefault {
+			writeJSONError(w, http.StatusBadRequest, "unpaired channel instance cannot be set as system default")
+			return
+		}
+		existing.IsSystemDefault = false
+	}
+	if domain.NormalizeChannelAccessPolicy(existing.AccessPolicy) == domain.ChannelAccessWhitelistAssistant &&
+		domain.NormalizeAssistantExecMode(existing.AssistantExecMode) == domain.AssistantExecModeLocalReadOnly &&
+		!existing.AssistantRiskAccepted {
+		writeJSONError(w, http.StatusBadRequest, "assistant_exec_mode=local_readonly requires assistant_risk_accepted=true")
+		return
+	}
 	if rawSp, ok := mergedCfg["default_space_id"].(string); ok {
 		cleanSp := strings.TrimSpace(rawSp)
 		mergedCfg["default_space_id"] = cleanSp
@@ -482,6 +615,15 @@ func (s *Server) handleUpdateChannelInstance(w http.ResponseWriter, r *http.Requ
 				return
 			}
 		}
+	}
+	if req.AssistantWhitelist != nil {
+		nextSpace := s.resolveChannelSpaceFromMap(r.Context(), scope, mergedCfg)
+		wlBytes, wlErr := s.encodeAndValidateAssistantWhitelist(r.Context(), scope, nextSpace, req.AssistantWhitelist)
+		if wlErr != nil {
+			writeJSONError(w, statusForDomainErr(wlErr), wlErr.Error())
+			return
+		}
+		existing.AssistantWhitelistJSON = wlBytes
 	}
 
 	cfgBytes, err := json.Marshal(mergedCfg)
@@ -509,8 +651,11 @@ func (s *Server) handleUpdateChannelInstance(w http.ResponseWriter, r *http.Requ
 	}
 	existing.UpdatedAt = time.Now().UTC()
 	if err := s.store.Channels().UpdateChannelInstance(r.Context(), scope, existing); err != nil {
-		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		writeJSONError(w, statusForDomainErr(err), err.Error())
 		return
+	}
+	if prevDefaultID != "" {
+		s.resyncManagedInstanceBestEffort(r.Context(), scope, prevDefaultID)
 	}
 	nextP2PMode := normalizedChannelP2PMode(mergedCfg)
 	s.reconcileChannelP2PRoutingOnUpdate(r.Context(), scope, existing, prevSpace, prevMaskID, prevP2PMode, nextP2PMode)
@@ -916,10 +1061,16 @@ func (s *Server) handlePollChannelWizard(w http.ResponseWriter, r *http.Request,
 			maps.Copy(mergedCfg, *req.Config)
 		}
 		maps.Copy(mergedCfg, res.Config)
-		inst, _, _, code, cErr := s.createChannelInstanceCore(
-			r.Context(), scope, pluginID, key, displayName, "", domain.ChannelModeManaged, enabled,
-			"", domain.ChannelAccessOwnerOnly, "", mergedCfg, res.Secrets,
-		)
+		inst, _, _, code, cErr := s.createChannelInstanceCore(r.Context(), scope, channelInstanceCreateOpts{
+			PluginID:     pluginID,
+			InstanceKey:  key,
+			DisplayName:  displayName,
+			Mode:         domain.ChannelModeManaged,
+			Enabled:      enabled,
+			AccessPolicy: domain.ChannelAccessOwnerOnly,
+			Config:       mergedCfg,
+			Secrets:      res.Secrets,
+		})
 		if cErr != nil {
 			writeJSONError(w, code, cErr.Error())
 			return
@@ -1164,6 +1315,7 @@ func (s *Server) channelInstanceToDTO(inst domain.ChannelInstance, secretIndex m
 		SourceChannel:     inst.SourceChannelTag(),
 		Mode:              openapi.ChannelInstanceDTOMode(inst.Mode),
 		Enabled:           inst.Enabled,
+		IsSystemDefault:   inst.IsSystemDefault,
 		Config:            cfg,
 		ConfiguredSecrets: confSecrets,
 		Status:            openapi.ChannelInstanceDTOStatus(status),
@@ -1184,6 +1336,16 @@ func (s *Server) channelInstanceToDTO(inst domain.ChannelInstance, secretIndex m
 	if replyText := strings.TrimSpace(inst.NonOwnerReplyText); replyText != "" {
 		dto.NonOwnerReplyText = &replyText
 	}
+	if assistMask := strings.TrimSpace(inst.AssistantMaskID); assistMask != "" {
+		dto.AssistantMaskId = &assistMask
+	}
+	execMode := openapi.ChannelInstanceDTOAssistantExecMode(domain.NormalizeAssistantExecMode(inst.AssistantExecMode))
+	dto.AssistantExecMode = &execMode
+	riskAck := inst.AssistantRiskAccepted
+	dto.AssistantRiskAccepted = &riskAck
+	wl := engine.ParseAssistantWhitelist(inst.AssistantWhitelistJSON)
+	wlDTO := assistantWhitelistToDTO(wl)
+	dto.AssistantWhitelist = &wlDTO
 	if s.channels != nil {
 		variant := s.channels.InstanceIconVariant(inst.PluginID, cfg)
 		if iconURL := s.channelPluginIconURL(inst.PluginID, variant); iconURL != "" {
@@ -1199,4 +1361,448 @@ func (s *Server) channelInstanceToDTO(inst domain.ChannelInstance, secretIndex m
 		dto.LastError = &v
 	}
 	return dto
+}
+
+func assistantWhitelistToDTO(wl domain.AssistantWhitelistConfig) openapi.AssistantWhitelistDTO {
+	brainPaths := wl.BrainPaths
+	if brainPaths == nil {
+		brainPaths = []string{}
+	}
+	mcpTools := wl.MCPTools
+	if mcpTools == nil {
+		mcpTools = []string{}
+	}
+	skills := wl.Skills
+	if skills == nil {
+		skills = []string{}
+	}
+	turns := domain.ClampJevContextTurns(wl.JevContextTurns)
+	fallback := openapi.AssistantWhitelistDTOJevTimeoutFallback(domain.NormalizeJevTimeoutFallback(wl.JevTimeoutFallback))
+	dto := openapi.AssistantWhitelistDTO{
+		BrainPaths:         &brainPaths,
+		McpTools:           &mcpTools,
+		Skills:             &skills,
+		JevContextTurns:    &turns,
+		JevTimeoutFallback: &fallback,
+	}
+	if md := strings.TrimSpace(wl.ResponseMarkdown); md != "" {
+		dto.ResponseMarkdown = &md
+	}
+	if fb := strings.TrimSpace(wl.FallbackReplyText); fb != "" {
+		dto.FallbackReplyText = &fb
+	}
+	return dto
+}
+
+func (s *Server) validateExternalSafeAssistantMask(ctx context.Context, scope domain.AuthScope, maskID string) error {
+	mask, err := s.store.Masks().GetChannelMask(ctx, scope, maskID)
+	if err != nil {
+		return fmt.Errorf("assistant_mask_id not found (%s): %w", maskID, err)
+	}
+	if mask.Visibility != domain.VisibilityExternalSafe {
+		return fmt.Errorf("assistant_mask_id %q must have visibility=external_safe (got %q): %w", maskID, mask.Visibility, domain.ErrInvalidInput)
+	}
+	return nil
+}
+
+func (s *Server) encodeAndValidateAssistantWhitelist(
+	ctx context.Context,
+	scope domain.AuthScope,
+	spaceID string,
+	in *openapi.AssistantWhitelistDTO,
+) ([]byte, error) {
+	if in == nil {
+		return []byte("{}"), nil
+	}
+	wl := domain.AssistantWhitelistConfig{
+		JevContextTurns:    domain.DefaultJevContextTurns,
+		JevTimeoutFallback: domain.JevFallbackPoliteDefer,
+	}
+	if in.ResponseMarkdown != nil {
+		wl.ResponseMarkdown = strings.TrimSpace(*in.ResponseMarkdown)
+	}
+	if in.FallbackReplyText != nil {
+		wl.FallbackReplyText = strings.TrimSpace(*in.FallbackReplyText)
+	}
+	if in.JevContextTurns != nil {
+		wl.JevContextTurns = domain.ClampJevContextTurns(*in.JevContextTurns)
+	}
+	if in.JevTimeoutFallback != nil && *in.JevTimeoutFallback != "" {
+		switch *in.JevTimeoutFallback {
+		case openapi.PoliteDefer:
+			wl.JevTimeoutFallback = domain.JevFallbackPoliteDefer
+		case openapi.DeterministicOnly:
+			wl.JevTimeoutFallback = domain.JevFallbackDeterministicOnly
+		default:
+			return nil, fmt.Errorf("jev_timeout_fallback must be 'polite_defer' or 'deterministic_only': %w", domain.ErrInvalidInput)
+		}
+	}
+	var cat engine.AssistantWhitelistCatalog
+	hasCatalog := false
+	if s.engine != nil {
+		cat = s.engine.ListAssistantWhitelistCatalog(ctx, scope, spaceID)
+		hasCatalog = true
+	}
+	selectableDocs := make(map[string]bool)
+	knownLockedDocs := make(map[string]string)
+	for _, d := range cat.BrainDocs {
+		if d.Selectable {
+			selectableDocs[d.Path] = true
+		} else {
+			knownLockedDocs[d.Path] = d.Reason
+		}
+	}
+	selectableSkills := make(map[string]bool)
+	for _, sk := range cat.Skills {
+		if sk.Selectable {
+			selectableSkills[sk.Path] = true
+		} else {
+			knownLockedDocs[sk.Path] = sk.Reason
+		}
+	}
+	selectableTools := make(map[string]bool)
+	for _, t := range cat.MCPTools {
+		if t.Selectable {
+			selectableTools[t.Name] = true
+		}
+	}
+	if in.BrainPaths != nil {
+		for _, raw := range *in.BrainPaths {
+			p := strings.TrimSpace(raw)
+			if p == "" {
+				continue
+			}
+			clean := strings.TrimPrefix(p, "/")
+			if strings.HasPrefix(clean, "me/") || strings.HasPrefix(clean, "masks/") || strings.HasPrefix(clean, "agents/") {
+				return nil, fmt.Errorf("protected brain path %q cannot be whitelisted: %w", p, domain.ErrInvalidInput)
+			}
+			if reason, locked := knownLockedDocs[p]; locked {
+				return nil, fmt.Errorf("brain path %q is not external_safe (%s): %w", p, reason, domain.ErrInvalidInput)
+			}
+			if hasCatalog && !selectableDocs[p] {
+				return nil, fmt.Errorf("brain path %q is not an external_safe document in space %q: %w", p, spaceID, domain.ErrInvalidInput)
+			}
+			if !slices.Contains(wl.BrainPaths, p) {
+				wl.BrainPaths = append(wl.BrainPaths, p)
+			}
+		}
+	}
+	if in.Skills != nil {
+		for _, raw := range *in.Skills {
+			p := strings.TrimSpace(raw)
+			if p == "" {
+				continue
+			}
+			if reason, locked := knownLockedDocs[p]; locked {
+				return nil, fmt.Errorf("skill path %q is not external_safe (%s): %w", p, reason, domain.ErrInvalidInput)
+			}
+			if hasCatalog && !selectableSkills[p] {
+				return nil, fmt.Errorf("skill path %q is not an external_safe skill in space %q: %w", p, spaceID, domain.ErrInvalidInput)
+			}
+			if !slices.Contains(wl.Skills, p) {
+				wl.Skills = append(wl.Skills, p)
+			}
+		}
+	}
+	if in.McpTools != nil {
+		for _, raw := range *in.McpTools {
+			name := strings.TrimSpace(raw)
+			if name == "" {
+				continue
+			}
+			if hasCatalog && !selectableTools[name] {
+				return nil, fmt.Errorf("mcp tool %q is not an external_safe read-only tool: %w", name, domain.ErrInvalidInput)
+			}
+			if !slices.Contains(wl.MCPTools, name) {
+				wl.MCPTools = append(wl.MCPTools, name)
+			}
+		}
+	}
+	raw, err := json.Marshal(wl)
+	if err != nil {
+		return nil, fmt.Errorf("encode assistant whitelist: %w", err)
+	}
+	return raw, nil
+}
+
+func (s *Server) resyncManagedInstanceBestEffort(ctx context.Context, scope domain.AuthScope, instanceID string) {
+	if s.channels == nil || strings.TrimSpace(instanceID) == "" {
+		return
+	}
+	inst, err := s.store.Channels().GetChannelInstance(ctx, scope, instanceID)
+	if err != nil || inst.Mode != domain.ChannelModeManaged || !inst.Enabled {
+		return
+	}
+	if syncErr := s.channels.SyncInstance(ctx, inst); syncErr != nil {
+		obs.Logger(ctx).Warn("resync managed channel instance failed", "instance_id", inst.ID, "err", syncErr)
+	}
+}
+
+func (s *Server) handleSetSystemDefaultChannel(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	var req openapi.SetSystemDefaultChannelRequest
+	if r.Body != nil {
+		if err := readJSON(w, r, &req); err != nil && !errors.Is(err, io.EOF) {
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+	enable := req.Enabled == nil || *req.Enabled
+
+	var prevDefaultID string
+	if pd, ok, pdErr := s.store.Channels().GetSystemDefaultChannelInstance(r.Context(), scope); pdErr == nil && ok {
+		prevDefaultID = pd.ID
+	}
+
+	now := time.Now().UTC()
+	if enable {
+		if err := s.store.Channels().SetSystemDefaultChannelInstance(r.Context(), scope, id, now); err != nil {
+			writeJSONError(w, statusForDomainErr(err), err.Error())
+			return
+		}
+	} else {
+		cur, err := s.store.Channels().GetChannelInstance(r.Context(), scope, id)
+		if err != nil {
+			writeJSONError(w, statusForDomainErr(err), err.Error())
+			return
+		}
+		if cur.IsSystemDefault {
+			if err := s.store.Channels().SetSystemDefaultChannelInstance(r.Context(), scope, "", now); err != nil {
+				writeJSONError(w, statusForDomainErr(err), err.Error())
+				return
+			}
+		}
+	}
+	updated, err := s.store.Channels().GetChannelInstance(r.Context(), scope, id)
+	if err != nil {
+		writeJSONError(w, statusForDomainErr(err), err.Error())
+		return
+	}
+	if prevDefaultID != "" && prevDefaultID != updated.ID {
+		s.resyncManagedInstanceBestEffort(r.Context(), scope, prevDefaultID)
+	}
+	s.resyncManagedInstanceBestEffort(r.Context(), scope, updated.ID)
+
+	secretIndex := s.configuredChannelSecretsIndex(r.Context(), scope)
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, s.channelInstanceToDTO(updated, secretIndex))
+}
+
+func (s *Server) handleGetAssistantCatalog(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	inst, err := s.store.Channels().GetChannelInstance(r.Context(), scope, id)
+	if err != nil {
+		writeJSONError(w, statusForDomainErr(err), err.Error())
+		return
+	}
+	if s.engine == nil {
+		writeJSONError(w, http.StatusServiceUnavailable, "engine unavailable")
+		return
+	}
+	spaceID := s.resolveChannelInstanceSpace(r.Context(), scope, inst)
+	cat := s.engine.ListAssistantWhitelistCatalog(r.Context(), scope, spaceID)
+
+	toDocDTOs := func(in []engine.AssistantCatalogDoc) []openapi.AssistantCatalogDocDTO {
+		out := make([]openapi.AssistantCatalogDocDTO, 0, len(in))
+		for _, d := range in {
+			dto := openapi.AssistantCatalogDocDTO{
+				Path:       d.Path,
+				Title:      d.Title,
+				Category:   d.Category,
+				Visibility: d.Visibility,
+				Selectable: d.Selectable,
+			}
+			if d.Reason != "" {
+				r := d.Reason
+				dto.Reason = &r
+			}
+			out = append(out, dto)
+		}
+		return out
+	}
+	tools := make([]openapi.AssistantCatalogToolDTO, 0, len(cat.MCPTools))
+	for _, t := range cat.MCPTools {
+		dto := openapi.AssistantCatalogToolDTO{
+			Name:         t.Name,
+			Source:       t.Source,
+			Description:  t.Description,
+			ReadOnly:     t.ReadOnly,
+			ExternalSafe: t.External,
+			Selectable:   t.Selectable,
+		}
+		if t.Reason != "" {
+			r := t.Reason
+			dto.Reason = &r
+		}
+		tools = append(tools, dto)
+	}
+	writeJSON(w, http.StatusOK, openapi.AssistantWhitelistCatalogDTO{
+		BrainDocs: toDocDTOs(cat.BrainDocs),
+		McpTools:  tools,
+		Skills:    toDocDTOs(cat.Skills),
+	})
+}
+
+func (s *Server) handleGenerateAssistantConfig(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	var req openapi.GenerateAssistantConfigRequest
+	if err := readJSON(w, r, &req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if s.engine == nil {
+		writeJSONError(w, http.StatusServiceUnavailable, "engine unavailable")
+		return
+	}
+	gen, err := s.engine.GenerateAssistantConfigFromNL(r.Context(), scope, id, req.Prompt)
+	if err != nil {
+		writeJSONError(w, statusForDomainErr(err), err.Error())
+		return
+	}
+	recBrain := gen.RecommendedBrainPaths
+	if recBrain == nil {
+		recBrain = []string{}
+	}
+	recTools := gen.RecommendedMCPTools
+	if recTools == nil {
+		recTools = []string{}
+	}
+	resp := openapi.GeneratedAssistantConfigDTO{
+		Summary:                gen.Summary,
+		AccessPolicy:           openapi.GeneratedAssistantConfigDTOAccessPolicy(gen.AccessPolicy),
+		AssistantExecMode:      openapi.GeneratedAssistantConfigDTOAssistantExecMode(gen.AssistantExecMode),
+		RequiresRiskAck:        gen.RequiresRiskAck,
+		ResponseMarkdown:       gen.ResponseMarkdown,
+		Whitelist:              assistantWhitelistToDTO(gen.Whitelist),
+		RecommendedBrainPaths:  recBrain,
+		RecommendedMcpTools:    recTools,
+		UsedModel:              gen.UsedModel,
+		DynamicInstanceDisplay: gen.DynamicInstanceDisplay,
+	}
+	if gen.NonOwnerReplyText != "" {
+		v := gen.NonOwnerReplyText
+		resp.NonOwnerReplyText = &v
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleListAssistantAudits(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	if _, err := s.store.Channels().GetChannelInstance(r.Context(), scope, id); err != nil {
+		writeJSONError(w, statusForDomainErr(err), err.Error())
+		return
+	}
+	limit := 50
+	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+			limit = min(n, 200)
+		}
+	}
+	verdictFilter := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("verdict")))
+	senderFilter := strings.TrimSpace(r.URL.Query().Get("sender_id"))
+	fetchLimit := limit
+	if verdictFilter != "" || senderFilter != "" {
+		fetchLimit = 200
+	}
+	rows, err := s.store.Channels().ListExternalAudits(r.Context(), scope, id, fetchLimit)
+	if err != nil {
+		writeJSONError(w, statusForDomainErr(err), err.Error())
+		return
+	}
+	out := make([]openapi.ChannelExternalAuditDTO, 0, len(rows))
+	for _, row := range rows {
+		if verdictFilter != "" && strings.ToLower(string(row.Verdict)) != verdictFilter {
+			continue
+		}
+		if senderFilter != "" && row.SenderExternalID != senderFilter {
+			continue
+		}
+		dto := openapi.ChannelExternalAuditDTO{
+			Id:               row.ID,
+			InstanceId:       row.InstanceID,
+			SourceChannel:    row.SourceChannel,
+			ChatType:         row.ChatType,
+			ChatId:           row.ChatID,
+			SenderExternalId: row.SenderExternalID,
+			SenderDisplay:    row.SenderDisplay,
+			ContextTurns:     row.ContextTurns,
+			UserText:         row.UserText,
+			FinalReply:       row.FinalReply,
+			Verdict:          openapi.ChannelExternalAuditDTOVerdict(row.Verdict),
+			InputLatencyMs:   row.InputLatencyMS,
+			OutputLatencyMs:  row.OutputLatencyMS,
+			CreatedAt:        row.CreatedAt,
+		}
+		if row.DraftReply != "" {
+			v := row.DraftReply
+			dto.DraftReply = &v
+		}
+		if row.InputReason != "" {
+			v := row.InputReason
+			dto.InputReason = &v
+		}
+		if row.OutputReason != "" {
+			v := row.OutputReason
+			dto.OutputReason = &v
+		}
+		out = append(out, dto)
+		if len(out) >= limit {
+			break
+		}
+	}
+	writeJSON(w, http.StatusOK, openapi.ListExternalAuditsResponse{Audits: out})
+}
+
+func (s *Server) handleExternalAssistantReply(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	cp := channelPrincipalFromCtx(r.Context())
+	if cp == nil {
+		writeJSONError(w, http.StatusForbidden, "external assistant reply requires a bound channel bridge token")
+		return
+	}
+	if s.engine == nil {
+		writeJSONError(w, http.StatusServiceUnavailable, "engine unavailable")
+		return
+	}
+	var req openapi.ExternalAssistantReplyRequest
+	if err := readJSON(w, r, &req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	chatType := "p2p"
+	if req.ChatType != nil && strings.TrimSpace(*req.ChatType) != "" {
+		chatType = strings.TrimSpace(*req.ChatType)
+	}
+	var senderDisplay, msgID string
+	if req.SenderDisplay != nil {
+		senderDisplay = strings.TrimSpace(*req.SenderDisplay)
+	}
+	if req.MessageId != nil {
+		msgID = strings.TrimSpace(*req.MessageId)
+	}
+	res, err := s.engine.HandleExternalAssistantReply(r.Context(), scope, engine.ExternalAssistantInput{
+		InstanceID:    cp.InstanceID,
+		SourceChannel: cp.SourceTag,
+		ChatType:      chatType,
+		ChatID:        strings.TrimSpace(req.ChatId),
+		SenderID:      strings.TrimSpace(req.SenderId),
+		SenderDisplay: senderDisplay,
+		MessageID:     msgID,
+		Text:          req.Text,
+	})
+	if err != nil {
+		code := statusForDomainErr(err)
+		if errors.Is(err, domain.ErrUntrustedSender) {
+			code = http.StatusForbidden
+		}
+		writeJSONError(w, code, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, openapi.ExternalAssistantReplyResponse{
+		AuditId:         res.AuditID,
+		ReplyText:       res.ReplyText,
+		Verdict:         openapi.ExternalAssistantReplyResponseVerdict(res.Verdict),
+		InputLatencyMs:  res.InputMS,
+		OutputLatencyMs: res.OutputMS,
+		ContextTurns:    res.ContextCnt,
+	})
 }

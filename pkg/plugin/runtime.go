@@ -29,6 +29,7 @@ type RuntimeConfig struct {
 	DisplayName         string // human-readable instance label used as title only when p2p_mode == "dedicated"
 	MaskID              string // optional ChannelMask ID worn by this channel instance (empty = unmasked Alex)
 	OwnerExternalID     string // platform-verified Owner ID on this external channel; empty = unpaired (fail-closed)
+	IsSystemDefault     bool   // true when this single instance is Hub's System Default Notification Bot
 	AccessPolicy        string // "owner_only" (default) | "whitelist_assistant"
 	NonOwnerReplyText   string // optional static notice sent at most once per 24h per non-owner sender (empty = silent drop)
 	RequireGroupMention *bool  // defaults to true; in groups require explicit @self or existing owner-bound topic thread
@@ -341,6 +342,12 @@ func (r *Runtime) AdmitInbound(_ context.Context, env InboundEnvelope) AdmitDeci
 		return AdmitDecision{Allow: false, Reason: "unpaired_owner"}
 	}
 	if !r.isVerifiedOwner(env.SenderID) {
+		if strings.EqualFold(strings.TrimSpace(r.cfg.AccessPolicy), "whitelist_assistant") {
+			if isSharedGroupTarget(env.Target) && r.requireGroupMention() && !env.MentionedSelf {
+				return AdmitDecision{Allow: false, Reason: "group_not_mentioned"}
+			}
+			return AdmitDecision{Allow: true, ExternalAssistant: true, Reason: "whitelist_assistant"}
+		}
 		r.logger.Info("rejected non-owner inbound message",
 			"channel", r.sourceChannelTag(),
 			"chat_type", env.Target.ChatType,
@@ -407,6 +414,9 @@ func (r *Runtime) HandleMessage(ctx context.Context, msg InboundMessage) error {
 			}
 		}
 		return nil
+	}
+	if dec.ExternalAssistant {
+		return r.handleExternalAssistantMessage(ctx, msg)
 	}
 
 	text := strings.TrimSpace(msg.Text)
@@ -697,9 +707,10 @@ func (r *Runtime) handleSlashCommand(ctx context.Context, msg InboundMessage, te
 			return r.plugin.SendText(ctx, msg.Target, "定位当前对话失败："+err.Error())
 		}
 		promoted, err := r.hub.PromoteThreadToMatter(ctx, route.Thread.ID, PromoteThreadRequest{
-			Title:  arg,
-			Intent: arg,
-			Fork:   route.Thread.Kind == "main" || msg.Target.ChatType == "p2p",
+			Title:      arg,
+			Intent:     arg,
+			Fork:       route.Thread.Kind == "main" || msg.Target.ChatType == "p2p",
+			OperatorID: strings.TrimSpace(msg.SenderID),
 		})
 		if err != nil {
 			return r.plugin.SendText(ctx, msg.Target, "创建事项失败："+err.Error())
@@ -1147,6 +1158,10 @@ func (r *Runtime) handleSSEEvent(ctx context.Context, ev SSEEvent) {
 		r.handleMatterMilestoneSSE(ctx, ev)
 	case ev.Event == "thread.update":
 		r.handleThreadUpdateSSE(ctx, ev)
+	case ev.Event == "system.notice" || strings.HasPrefix(ev.Event, "system.watchdog."):
+		r.handleSystemNoticeSSE(ctx, ev)
+	case ev.Event == "owner.dm_notice":
+		r.handleOwnerDMNoticeSSE(ctx, ev)
 	}
 }
 
@@ -1200,13 +1215,14 @@ func (r *Runtime) handleTurnCreatedSSE(ctx context.Context, ev SSEEvent) {
 	if b == nil {
 		return
 	}
-	// Never mirror private Web turns into shared group chats or non-owner chats (closes N5 & P2-10).
+	// Never mirror private Web turns into shared group chats or non-owner chats (closes N5, P2-10, P2-C).
+	// When ownerChatID has not yet been learned after restart (open_id: fallback), wait instead of mirroring to arbitrary P2P chats.
 	if isMirroredWeb && !isInboxForChannel && !isPermissionResume {
 		if isSharedGroupTarget(b.Target) {
 			return
 		}
 		ownerTarget := r.plugin.DefaultOwnerTarget()
-		if ownerTarget.ChatID == "" || (!strings.HasPrefix(ownerTarget.ChatID, "open_id:") && b.Target.ChatID != ownerTarget.ChatID) {
+		if ownerTarget.ChatID == "" || strings.HasPrefix(ownerTarget.ChatID, "open_id:") || b.Target.ChatID != ownerTarget.ChatID {
 			return
 		}
 	}
@@ -2101,13 +2117,21 @@ func (r *Runtime) handleMatterMilestoneSSE(ctx context.Context, ev SSEEvent) {
 	}
 	originThreadID := strVal(ev.Data, "origin_thread_id")
 	eventSource := strings.ToLower(strings.TrimSpace(strVal(ev.Data, "source_channel")))
+	targetChannel := strings.ToLower(strings.TrimSpace(strVal(ev.Data, "target_channel")))
 	matterThreadID := strVal(ev.Data, "matter_thread_id")
-	if originThreadID == "" || matterID == "" {
+	if matterID == "" {
 		return
 	}
 	ownTag := r.sourceChannelTag()
+	if targetChannel != "" && targetChannel != ownTag {
+		// Hub explicitly stamped target_channel to a different bot instance; never cross-deliver.
+		return
+	}
 	if strings.Contains(eventSource, ":") && eventSource != ownTag {
 		// Milestone originated from a different channel instance (e.g. "feishu:work" vs "feishu:personal").
+		return
+	}
+	if originThreadID == "" && targetChannel != ownTag {
 		return
 	}
 	lookupOriginTarget := func() (target ReplyTarget, skipDuplicate bool) {
@@ -2135,12 +2159,14 @@ func (r *Runtime) handleMatterMilestoneSSE(ctx context.Context, ev SSEEvent) {
 	if skipDup {
 		return
 	}
-	if target.ChatID == "" && eventSource == ownTag {
+	if target.ChatID == "" && (eventSource == ownTag || targetChannel == ownTag) {
 		// Re-hydrate Hub-persisted bindings once after restarts before falling back to DefaultOwnerTarget.
-		r.syncBindingsFromHub(ctx)
-		target, skipDup = lookupOriginTarget()
-		if skipDup {
-			return
+		if originThreadID != "" {
+			r.syncBindingsFromHub(ctx)
+			target, skipDup = lookupOriginTarget()
+			if skipDup {
+				return
+			}
 		}
 		if target.ChatID == "" {
 			target = r.plugin.DefaultOwnerTarget()
@@ -2594,6 +2620,11 @@ func (r *Runtime) handleGateOpenedSSE(ctx context.Context, ev SSEEvent) {
 	}
 
 	eventSource := strings.ToLower(strings.TrimSpace(strVal(ev.Data, "source_channel")))
+	targetChannel := strings.ToLower(strings.TrimSpace(strVal(ev.Data, "target_channel")))
+	if targetChannel != "" && targetChannel != r.sourceChannelTag() {
+		// Hub explicitly stamped target_channel to another instance (single-choice system default or origin bot).
+		return
+	}
 
 	lookupGateTarget := func() ReplyTarget {
 		r.mu.Lock()
@@ -2625,9 +2656,9 @@ func (r *Runtime) handleGateOpenedSSE(ctx context.Context, ev SSEEvent) {
 	}
 
 	if target.ChatID == "" {
-		if !r.shouldDeliverUnboundGate(eventSource) {
+		if targetChannel != r.sourceChannelTag() && !r.shouldDeliverUnboundGate(eventSource) {
 			r.logger.Debug("skipping gate escalation owned by another channel or unbound-disabled",
-				"gate_id", gateID, "event_source", eventSource, "instance_source", r.sourceChannelTag())
+				"gate_id", gateID, "event_source", eventSource, "target_channel", targetChannel, "instance_source", r.sourceChannelTag())
 			return
 		}
 		target = r.plugin.DefaultOwnerTarget()
@@ -3932,11 +3963,125 @@ func (r *Runtime) shouldDeliverUnboundGate(eventSource string) bool {
 }
 
 func (r *Runtime) receiveUnboundEnabled() bool {
+	if r.cfg.IsSystemDefault {
+		return true
+	}
 	if r.cfg.ReceiveUnboundGates != nil {
 		return *r.cfg.ReceiveUnboundGates
 	}
 	// Standalone single-instance callers without InstanceKey keep receiving unbound Gates by default.
 	return strings.TrimSpace(r.cfg.InstanceKey) == ""
+}
+
+// handleSystemNoticeSSE delivers Hub system.notice / system.watchdog.* alerts strictly to the
+// single Hub-designated System Default Notification Bot's Owner DM (A11.5).
+func (r *Runtime) handleSystemNoticeSSE(ctx context.Context, ev SSEEvent) {
+	if strings.TrimSpace(r.cfg.OwnerExternalID) == "" {
+		return
+	}
+	targetChannel := strings.ToLower(strings.TrimSpace(strVal(ev.Data, "target_channel")))
+	if targetChannel == "" || targetChannel != r.sourceChannelTag() {
+		return
+	}
+	summary := strings.TrimSpace(strVal(ev.Data, "summary"))
+	if summary == "" {
+		return
+	}
+	ownerTarget := r.plugin.DefaultOwnerTarget()
+	if ownerTarget.ChatID == "" {
+		return
+	}
+	kind := strings.TrimSpace(strVal(ev.Data, "kind"))
+	if kind == "" {
+		kind = ev.Event
+	}
+	prefix := "系统通知"
+	if strings.HasPrefix(kind, "system.watchdog.") {
+		prefix = "系统告警"
+	}
+	msg := fmt.Sprintf("[%s] %s", prefix, summary)
+	if err := r.plugin.SendText(ctx, ownerTarget, msg); err != nil {
+		r.logger.Warn("deliver system notice to owner DM failed", "kind", kind, "err", err)
+	}
+}
+
+// handleOwnerDMNoticeSSE delivers private Owner-only DM notices (e.g. Tier-3 alex_dm_owner or
+// shared-group egress leak diversions) strictly to the verified Owner's DM.
+func (r *Runtime) handleOwnerDMNoticeSSE(ctx context.Context, ev SSEEvent) {
+	if strings.TrimSpace(r.cfg.OwnerExternalID) == "" {
+		return
+	}
+	targetChannel := strings.ToLower(strings.TrimSpace(strVal(ev.Data, "target_channel")))
+	if targetChannel == "" || targetChannel != r.sourceChannelTag() {
+		return
+	}
+	ownerTarget := r.plugin.DefaultOwnerTarget()
+	if ownerTarget.ChatID == "" {
+		return
+	}
+	title := strings.TrimSpace(strVal(ev.Data, "title"))
+	body := strings.TrimSpace(strVal(ev.Data, "body"))
+	if body == "" && title == "" {
+		return
+	}
+	var msg string
+	switch {
+	case title != "" && body != "":
+		msg = fmt.Sprintf("**%s**\n%s", title, body)
+	case body != "":
+		msg = body
+	default:
+		msg = title
+	}
+	if err := r.plugin.SendText(ctx, ownerTarget, msg); err != nil {
+		r.logger.Warn("deliver owner DM notice failed", "err", err)
+	}
+}
+
+// handleExternalAssistantMessage handles admitted non-owner messages strictly via Hub's isolated
+// Tier-2 whitelist assistant endpoint: never touches Owner threads, bindings, live cards, slash
+// commands, or the Owner's main event bus.
+func (r *Runtime) handleExternalAssistantMessage(ctx context.Context, msg InboundMessage) error {
+	replyTarget := msg.Target
+	if msg.MessageID != "" {
+		replyTarget.ReplyToMessageID = msg.MessageID
+	}
+	text := strings.TrimSpace(msg.Text)
+	if text == "" {
+		return r.plugin.SendText(ctx, replyTarget, "当前对外助理仅支持文本咨询，请直接发送文字描述您的问题。")
+	}
+	if strings.HasPrefix(text, "/") {
+		return r.plugin.SendText(ctx, replyTarget, "该管理指令仅限本人使用。如需咨询公开信息，请直接用自然语言提问。")
+	}
+	extHub, ok := r.hub.(ExternalAssistantHubAPI)
+	if !ok {
+		r.logger.Warn("external assistant requested but HubClient does not support ExternalAssistantHubAPI",
+			"channel", r.sourceChannelTag(),
+			"sender_id", msg.SenderID,
+		)
+		return r.plugin.SendText(ctx, replyTarget, "抱歉，当前对外助理服务暂不可用，请直接联系相关负责人确认。")
+	}
+	resp, err := extHub.ExternalAssistantReply(ctx, ExternalAssistantReplyRequest{
+		ChatID:        strings.TrimSpace(msg.Target.ChatID),
+		ChatType:      strings.TrimSpace(msg.Target.ChatType),
+		SenderID:      strings.TrimSpace(msg.SenderID),
+		SenderDisplay: strings.TrimSpace(msg.SenderName),
+		MessageID:     strings.TrimSpace(msg.MessageID),
+		Text:          text,
+	})
+	if err != nil {
+		r.logger.Warn("external assistant reply failed",
+			"channel", r.sourceChannelTag(),
+			"sender_id", msg.SenderID,
+			"err", err,
+		)
+		return r.plugin.SendText(ctx, replyTarget, "抱歉，当前暂无法处理该请求，请稍后再试或直接联系相关负责人。")
+	}
+	reply := strings.TrimSpace(resp.ReplyText)
+	if reply == "" {
+		return nil
+	}
+	return r.plugin.SendText(ctx, replyTarget, reply)
 }
 
 func floatVal(m map[string]any, key string) float64 {

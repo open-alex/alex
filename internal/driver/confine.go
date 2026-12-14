@@ -44,8 +44,9 @@ type SandboxConfig struct {
 	StaticRulesDir string
 	// HostCodexHome optionally overrides the default host ~/.codex directory inspected for
 	// read-only model catalog and provider auth helper files.
-	HostCodexHome string
-	ReadOnly      bool
+	HostCodexHome     string
+	ReadOnly          bool
+	ExternalAssistant bool
 }
 
 // DefaultHarnessStatePaths returns narrow user cache directories (never host CLI config/session
@@ -628,7 +629,31 @@ func collectAllDenyPaths(cfg SandboxConfig) []string {
 	denies = append(denies, cfg.DenyPaths...)
 	denies = append(denies, defaultSensitiveHostPaths()...)
 	denies = append(denies, hostHarnessDenyAllPaths()...)
+	if cfg.ExternalAssistant {
+		denies = append(denies, externalAssistantPersonalDenyPaths()...)
+	}
 	return denies
+}
+
+// externalAssistantPersonalDenyPaths returns personal host directories physically denied for
+// Tier-2 external whitelist assistant runs (both mcp_only and local_readonly) across macOS Seatbelt
+// and Linux Bubblewrap (A11.2).
+func externalAssistantPersonalDenyPaths() []string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return nil
+	}
+	return []string{
+		filepath.Join(home, "Documents"),
+		filepath.Join(home, "Desktop"),
+		filepath.Join(home, "Downloads"),
+		filepath.Join(home, ".config"),
+		filepath.Join(home, ".kube"),
+		filepath.Join(home, ".docker"),
+		filepath.Join(home, ".gnupg"),
+		filepath.Join(home, ".netrc"),
+		filepath.Join(home, ".lark-cli"),
+	}
 }
 
 // ToolchainEnv returns environment variables isolating common build/download caches
@@ -1223,6 +1248,10 @@ func NewOSExecWrapper(baseCfg SandboxConfig) ExecWrapper {
 	return func(ctx context.Context, cmd *exec.Cmd, spec RunSpec, readonly bool) (*exec.Cmd, error) {
 		cfg := baseCfg
 		cfg.ReadOnly = readonly || baseCfg.ReadOnly
+		cfg.ExternalAssistant = spec.ExternalAssistant || baseCfg.ExternalAssistant
+		if cfg.ExternalAssistant {
+			cfg.ReadOnly = true
+		}
 		cfg.AllowedWritePaths = slices.Clone(baseCfg.AllowedWritePaths)
 		cfg.ReadOnlyDenyPaths = slices.Clone(baseCfg.ReadOnlyDenyPaths)
 		registeredDirs := make(map[string]struct{}, len(spec.RegisteredDirWritePaths))

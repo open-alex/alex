@@ -494,28 +494,59 @@ type nodeCredentialRow struct {
 func (nodeCredentialRow) TableName() string { return "node_credentials" }
 
 type channelInstanceRow struct {
-	ID                string `gorm:"column:id;primaryKey"`
-	TenantID          string `gorm:"column:tenant_id"`
-	OwnerUserID       string `gorm:"column:owner_user_id"`
-	PluginID          string `gorm:"column:plugin_id"`
-	InstanceKey       string `gorm:"column:instance_key"`
-	DisplayName       string `gorm:"column:display_name"`
-	MaskID            string `gorm:"column:mask_id"`
-	Mode              string `gorm:"column:mode"`
-	Enabled           int    `gorm:"column:enabled"`
-	OwnerExternalID   string `gorm:"column:owner_external_id"`
-	AccessPolicy      string `gorm:"column:access_policy"`
-	NonOwnerReplyText string `gorm:"column:non_owner_reply_text"`
-	ConfigJSON        string `gorm:"column:config_json"`
-	HubTokenID        string `gorm:"column:hub_token_id"`
-	Status            string `gorm:"column:status"`
-	LastError         string `gorm:"column:last_error"`
-	LastHeartbeatAt   *int64 `gorm:"column:last_heartbeat_at"`
-	CreatedAt         int64  `gorm:"column:created_at"`
-	UpdatedAt         int64  `gorm:"column:updated_at"`
+	ID                     string `gorm:"column:id;primaryKey"`
+	TenantID               string `gorm:"column:tenant_id"`
+	OwnerUserID            string `gorm:"column:owner_user_id"`
+	PluginID               string `gorm:"column:plugin_id"`
+	InstanceKey            string `gorm:"column:instance_key"`
+	DisplayName            string `gorm:"column:display_name"`
+	MaskID                 string `gorm:"column:mask_id"`
+	Mode                   string `gorm:"column:mode"`
+	Enabled                int    `gorm:"column:enabled"`
+	IsSystemDefault        int    `gorm:"column:is_system_default"`
+	OwnerExternalID        string `gorm:"column:owner_external_id"`
+	AccessPolicy           string `gorm:"column:access_policy"`
+	NonOwnerReplyText      string `gorm:"column:non_owner_reply_text"`
+	AssistantMaskID        string `gorm:"column:assistant_mask_id"`
+	AssistantExecMode      string `gorm:"column:assistant_exec_mode"`
+	AssistantRiskAccepted  int    `gorm:"column:assistant_risk_accepted"`
+	AssistantWhitelistJSON string `gorm:"column:assistant_whitelist_json"`
+	ConfigJSON             string `gorm:"column:config_json"`
+	HubTokenID             string `gorm:"column:hub_token_id"`
+	Status                 string `gorm:"column:status"`
+	LastError              string `gorm:"column:last_error"`
+	LastHeartbeatAt        *int64 `gorm:"column:last_heartbeat_at"`
+	CreatedAt              int64  `gorm:"column:created_at"`
+	UpdatedAt              int64  `gorm:"column:updated_at"`
 }
 
 func (channelInstanceRow) TableName() string { return "channel_instances" }
+
+type channelExternalAuditRow struct {
+	ID               string `gorm:"column:id;primaryKey"`
+	TenantID         string `gorm:"column:tenant_id"`
+	OwnerUserID      string `gorm:"column:owner_user_id"`
+	InstanceID       string `gorm:"column:instance_id"`
+	SourceChannel    string `gorm:"column:source_channel"`
+	ChatType         string `gorm:"column:chat_type"`
+	ChatID           string `gorm:"column:chat_id"`
+	SenderExternalID string `gorm:"column:sender_external_id"`
+	SenderDisplay    string `gorm:"column:sender_display"`
+	ThreadID         string `gorm:"column:thread_id"`
+	TurnID           string `gorm:"column:turn_id"`
+	ContextTurns     int    `gorm:"column:context_turns"`
+	UserText         string `gorm:"column:user_text"`
+	DraftReply       string `gorm:"column:draft_reply"`
+	FinalReply       string `gorm:"column:final_reply"`
+	Verdict          string `gorm:"column:verdict"`
+	InputReason      string `gorm:"column:input_reason"`
+	OutputReason     string `gorm:"column:output_reason"`
+	InputLatencyMS   int64  `gorm:"column:input_latency_ms"`
+	OutputLatencyMS  int64  `gorm:"column:output_latency_ms"`
+	CreatedAt        int64  `gorm:"column:created_at"`
+}
+
+func (channelExternalAuditRow) TableName() string { return "channel_external_audits" }
 
 type mergeQueueRow struct {
 	ID             string `gorm:"column:id;primaryKey"`

@@ -89,42 +89,53 @@ func (d *ClaudeDriver) Start(ctx context.Context, spec RunSpec) (Handle, error) 
 	mode := effectivePermissionMode(d.profile.PermissionMode, spec)
 	hasMCP := spec.MCPURL != "" && spec.MCPToken != ""
 	mcpAlreadyAllowed := false
-	switch mode {
-	case PermissionReadOnly:
-		if d.wrap != nil {
-			// When Alex's outer OS sandbox (Seatbelt/bwrap) enforces kernel-level read-only
-			// confinement, use non-interactive dontAsk with read-only tools + Bash + Hub-guarded
-			// MCP tools while explicitly disallowing file-mutating tools. Never pass
-			// --dangerously-skip-permissions in ReadOnly mode.
-			allowed := "Read,Grep,Glob,Bash,WebFetch,WebSearch"
-			if hasMCP {
-				allowed += ",mcp__alex__*"
-				mcpAlreadyAllowed = true
-			}
-			args = append(args,
-				"--permission-mode", "dontAsk",
-				"--allowedTools", allowed,
-				"--disallowedTools", "Edit,Write,NotebookEdit",
-			)
-		} else {
-			args = append(args, "--permission-mode", "plan")
+	isAssistantMCPOnly := spec.ExternalAssistant && strings.EqualFold(strings.TrimSpace(spec.AssistantExecMode), string(domain.AssistantExecModeMCPOnly))
+	if isAssistantMCPOnly {
+		// A11.2 mcp_only: disable ALL local built-in shell/fs tools (--tools "") and restrict
+		// execution strictly to Hub-governed external_safe whitelisted MCP tools.
+		args = append(args, "--tools", "", "--permission-mode", "dontAsk")
+		if hasMCP {
+			args = append(args, "--allowedTools", "mcp__alex__*")
+			mcpAlreadyAllowed = true
 		}
-	case PermissionAuto:
-		if d.wrap != nil {
-			// Alex's outer OS sandbox (Seatbelt/bwrap) already confines writes to the Run's
-			// worktree, isolated TMPDIR, and toolchain cache while denying Alex/host secrets.
-			// Bypass Claude CLI's inner headless approval prompt so Bash & cross-dir Read
-			// work consistently with Codex and AGY drivers.
+	} else {
+		switch mode {
+		case PermissionReadOnly:
+			if d.wrap != nil {
+				// When Alex's outer OS sandbox (Seatbelt/bwrap) enforces kernel-level read-only
+				// confinement, use non-interactive dontAsk with read-only tools + Bash + Hub-guarded
+				// MCP tools while explicitly disallowing file-mutating tools. Never pass
+				// --dangerously-skip-permissions in ReadOnly mode.
+				allowed := "Read,Grep,Glob,Bash,WebFetch,WebSearch"
+				if hasMCP {
+					allowed += ",mcp__alex__*"
+					mcpAlreadyAllowed = true
+				}
+				args = append(args,
+					"--permission-mode", "dontAsk",
+					"--allowedTools", allowed,
+					"--disallowedTools", "Edit,Write,NotebookEdit",
+				)
+			} else {
+				args = append(args, "--permission-mode", "plan")
+			}
+		case PermissionAuto:
+			if d.wrap != nil {
+				// Alex's outer OS sandbox (Seatbelt/bwrap) already confines writes to the Run's
+				// worktree, isolated TMPDIR, and toolchain cache while denying Alex/host secrets.
+				// Bypass Claude CLI's inner headless approval prompt so Bash & cross-dir Read
+				// work consistently with Codex and AGY drivers.
+				args = append(args, "--dangerously-skip-permissions")
+				mcpAlreadyAllowed = true
+			} else {
+				args = append(args, "--permission-mode", "acceptEdits")
+			}
+		case PermissionFullAccess:
 			args = append(args, "--dangerously-skip-permissions")
 			mcpAlreadyAllowed = true
-		} else {
-			args = append(args, "--permission-mode", "acceptEdits")
+		case PermissionAsk:
+			// Default interactive/plan-safe mode.
 		}
-	case PermissionFullAccess:
-		args = append(args, "--dangerously-skip-permissions")
-		mcpAlreadyAllowed = true
-	case PermissionAsk:
-		// Default interactive/plan-safe mode.
 	}
 	// Always enforce --strict-mcp-config so Claude never executes untrusted stdio mcpServers
 	// written into writable $CLAUDE_CONFIG_DIR/.claude.json across turns or concurrent runs.

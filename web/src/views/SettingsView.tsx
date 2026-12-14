@@ -3,16 +3,10 @@ import {
   Check,
   Copy,
   ExternalLink,
-  MessageSquare,
   PanelLeft,
-  Pencil,
-  Play,
   Plus,
   RefreshCw,
-  Send,
   Shield,
-  Square,
-  Trash2,
   X,
 } from "lucide-react";
 import {
@@ -30,9 +24,10 @@ import {
   type SpaceDTO,
   type ThreadDTO,
 } from "../api/client";
-import { findSpaceById, getSpaceToneStyle, resolveDefaultSpaceId } from "../lib/spaces";
+import { resolveDefaultSpaceId } from "../lib/spaces";
 import { TimersPanel } from "../components/settings/AgentsTimersPanel";
 import { ChannelMasksPanel } from "../components/settings/ChannelMasksPanel";
+import { ChannelSecurityWorkbench } from "../components/settings/ChannelSecurityWorkbench";
 import { CapabilitiesPanel } from "../components/settings/CapabilitiesPanel";
 import { OwnerProfilePanel } from "../components/settings/OwnerProfilePanel";
 import { MediaSettingsPanel } from "../components/settings/MediaSettingsPanel";
@@ -43,7 +38,6 @@ import {
 } from "../components/settings/TriageSettingsPanel";
 import { formatRelativeTime } from "../lib/format";
 import { SlidingTabs } from "../components/ade/SlidingTabs";
-import { SourceGlyph } from "../components/ade/SourceBadge";
 import { Button } from "../components/beautifui/Button";
 import { ValuePill } from "../components/beautifui/ValuePill";
 
@@ -122,22 +116,6 @@ function tokenStatus(t: AccessTokenDTO): { label: string; tone: "green" | "red" 
     return { label: "expired", tone: "orange", inactive: true };
   }
   return { label: "active", tone: "green", inactive: false };
-}
-
-function instanceStatusMeta(status: ChannelInstanceDTO["status"]): {
-  label: string;
-  tone: "green" | "orange" | "red" | "neutral";
-} {
-  switch (status) {
-    case "connected":
-      return { label: "在线", tone: "green" };
-    case "starting":
-      return { label: "启动中", tone: "orange" };
-    case "error":
-      return { label: "连接异常", tone: "red" };
-    default:
-      return { label: "已停用", tone: "neutral" };
-  }
 }
 
 export default function SettingsView({
@@ -759,13 +737,6 @@ export default function SettingsView({
     () => instances.filter((i) => i.status === "connected").length,
     [instances],
   );
-  const maskById = useMemo(() => {
-    const map = new Map<string, ChannelMaskDTO>();
-    for (const m of masks) {
-      map.set(m.id, m);
-    }
-    return map;
-  }, [masks]);
 
   const activeBudgetCount = hubSettings
     ? [hubSettings.max_run_cost_usd, hubSettings.max_matter_cost_usd, hubSettings.max_daily_cost_usd]
@@ -1000,192 +971,21 @@ export default function SettingsView({
                 </div>
               )}
 
-              {instances.length === 0 ? (
-                <div className="ade-card flex flex-col items-center justify-center gap-2.5 px-6 py-12 text-center">
-                  <MessageSquare className="size-7 text-ink-3" />
-                  <p className="text-[13.5px] font-medium text-ink">尚未接入任何渠道 Bot</p>
-                  <p className="max-w-md text-[12.5px] text-ink-3">
-                    点击右上角「添加渠道 Bot」，支持一键链接创建或手动填写飞书 / Lark 凭证，可同时托管个人与企业多个机器人。
-                  </p>
-                  <Button variant="primary" size="sm" onClick={() => openAddModal("feishu")}>
-                    <Plus className="size-3.5" />
-                    添加飞书 / Lark Bot
-                  </Button>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {instances.map((inst) => {
-                    const st = instanceStatusMeta(inst.status);
-                    const cfg = inst.config ?? {};
-                    const appID = cfgStr(cfg, "app_id");
-                    const space = cfgStr(cfg, "default_space_id") || fallbackSpace;
-                    const spaceObj = findSpaceById(spaces, space);
-                    const spaceTone = getSpaceToneStyle(spaceObj?.tone);
-                    const showProc = cfgBool(cfg, "show_process", false);
-                    const recvUnbound = cfgBool(cfg, "receive_unbound_gates", false);
-                    const busy = busyInstanceId === inst.id;
-
-                    const boundMask = inst.mask_id ? maskById.get(inst.mask_id) : undefined;
-                    const channelShort = inst.display_name.includes("·")
-                      ? inst.display_name.split("·")[0].trim()
-                      : inst.display_name;
-
-                    return (
-                      <div key={inst.id} className="ade-card space-y-3 p-4">
-                        <div className="flex flex-wrap items-start justify-between gap-3">
-                          <div className="flex min-w-0 items-start gap-3">
-                            <span className="flex size-9 shrink-0 flex-col items-center justify-center rounded-[9px] bg-accent-tint/70 text-[10px] font-bold tracking-wider text-accent">
-                              <SourceGlyph
-                                channel={inst.source_channel}
-                                iconUrl={inst.icon_url}
-                                className="size-4.5"
-                              />
-                            </span>
-                            <div className="min-w-0 space-y-1">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="truncate text-[14px] font-semibold text-ink">
-                                  {inst.display_name}
-                                </span>
-                                <ValuePill tone="accent">
-                                  {inst.plugin_id === "feishu" ? "飞书机器人" : `${inst.plugin_id} Bot`}
-                                </ValuePill>
-                                <ValuePill tone={st.tone}>{st.label}</ValuePill>
-                                {inst.mode === "external" && (
-                                  <ValuePill tone="orange">外置自托管</ValuePill>
-                                )}
-                                {space && (
-                                  <span
-                                    className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${spaceTone.pillClass}`}
-                                  >
-                                    <span className={`size-1.5 rounded-full ${spaceTone.dotClass}`} />
-                                    <span>{spaceObj?.name || space}</span>
-                                  </span>
-                                )}
-                              </div>
-                              <div className="text-[11.5px] text-ink-3">
-                                已绑定 {inst.binding_count} 个会话 · {showProc ? "过程卡折叠展示" : "静默直出"}
-                                {recvUnbound ? " · 接收未绑定审批通知" : ""}
-                              </div>
-                            </div>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            {inst.mode === "managed" && (
-                              <>
-                                <Button
-                                  variant="secondary"
-                                  size="xs"
-                                  disabled={busy}
-                                  onClick={() => void handleTestInstance(inst)}
-                                >
-                                  <Send className="size-3" />
-                                  发测试卡
-                                </Button>
-                                <Button
-                                  variant="secondary"
-                                  size="xs"
-                                  disabled={busy}
-                                  onClick={() => void handleToggleInstance(inst)}
-                                >
-                                  {inst.enabled && inst.status !== "stopped" ? (
-                                    <>
-                                      <Square className="size-3" />
-                                      停用
-                                    </>
-                                  ) : (
-                                    <>
-                                      <Play className="size-3" />
-                                      启动
-                                    </>
-                                  )}
-                                </Button>
-                              </>
-                            )}
-                            <Button
-                              variant="quiet"
-                              size="xs"
-                              disabled={busy}
-                              onClick={() => openEditModal(inst)}
-                            >
-                              <Pencil className="size-3" />
-                              编辑
-                            </Button>
-                            <Button
-                              variant="quiet"
-                              size="xs"
-                              className="text-red"
-                              disabled={busy}
-                              onClick={() => void handleDeleteInstance(inst)}
-                            >
-                              <Trash2 className="size-3" />
-                              删除
-                            </Button>
-                          </div>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-1.5 rounded-[8px] bg-inset/75 px-3 py-2 text-[12px] text-ink-2">
-                          <span>
-                            总台显示来源：
-                            <strong className="ml-1 font-medium text-ink">
-                              {inst.plugin_id === "feishu" ? "飞书" : inst.plugin_id} · {channelShort} · 发件人
-                            </strong>
-                          </span>
-                          <span className="text-ink-3">→</span>
-                          <span>
-                            空间 <code className="font-mono text-ink">{space}</code>
-                          </span>
-                          <span className="text-ink-3">→</span>
-                          <span>
-                            角色{" "}
-                            <strong className="font-semibold text-ink">
-                              {boundMask?.display_name || inst.mask_id || "default"}
-                            </strong>
-                          </span>
-                        </div>
-
-                        {inst.last_error && (
-                          <p className="rounded-control bg-red-tint px-3 py-1.5 text-[12px] text-red">
-                            {inst.last_error}
-                          </p>
-                        )}
-
-                        <details className="text-[11.5px] text-ink-3">
-                          <summary className="cursor-pointer select-none hover:text-ink-2">
-                            凭证与实例详情（已加密字段：
-                            {inst.configured_secrets.length > 0
-                              ? inst.configured_secrets.join(", ")
-                              : "无"}
-                            ）
-                          </summary>
-                          <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 rounded-control bg-inset px-3 py-2 font-mono text-[11px] text-ink-2">
-                            <span>id: {inst.id}</span>
-                            <span>source: {inst.source_channel}</span>
-                            {appID && <span>app_id: {appID}</span>}
-                            {cfgStr(cfg, "owner_open_id") && (
-                              <span>owner: {cfgStr(cfg, "owner_open_id")}</span>
-                            )}
-                            {inst.hub_token_id && (
-                              <span>token_id: {maskID(inst.hub_token_id)}</span>
-                            )}
-                            <span>
-                              state: bridges/{inst.plugin_id}/{inst.instance_key}/state
-                            </span>
-                            {inst.last_heartbeat_at && (
-                              <span>heartbeat: {formatRelativeTime(inst.last_heartbeat_at)}</span>
-                            )}
-                          </div>
-                        </details>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-
-              <p className="px-1 text-[12px] text-ink-3">
-                底层协议驱动已内置（
-                {plugins.map((p) => `${p.name} v${p.version}`).join(" / ") || "Feishu / Lark"}
-                ），点击右上角「+ 添加机器人」直接选择平台接入，无需在此单独管理插件。
-              </p>
+              <ChannelSecurityWorkbench
+                instances={instances}
+                plugins={plugins}
+                masks={masks}
+                spaces={spaces}
+                fallbackSpace={fallbackSpace}
+                busyInstanceId={busyInstanceId}
+                onAddInstance={() => openAddModal(plugins[0]?.id || "feishu")}
+                onEditCredentials={openEditModal}
+                onToggleInstance={(inst) => void handleToggleInstance(inst)}
+                onTestInstance={(inst) => void handleTestInstance(inst)}
+                onDeleteInstance={(inst) => void handleDeleteInstance(inst)}
+                onInstancesReload={loadChannels}
+                onNotify={onNotify}
+              />
             </div>
           )}
 

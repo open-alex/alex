@@ -46,6 +46,8 @@ type RunSpec struct {
 	RegisteredDirWritePaths []string
 	ParkedSessionID         string
 	ReadOnly                bool
+	ExternalAssistant       bool
+	AssistantExecMode       string
 	PermissionMode          PermissionMode
 	MCPURL                  string
 	MCPToken                string

@@ -50,7 +50,7 @@ func TestSSESlowConsumerEmitsResyncAndIncrementsMetric(t *testing.T) {
 	b := newSSEBroker(metrics)
 	defer b.CloseAll()
 
-	sub, unsub := b.subscribe("default", "sess-slow", "tok-1")
+	sub, unsub := b.subscribe("default", "sess-slow", "tok-1", "")
 	defer unsub()
 
 	// Fill the 256-slot buffer plus 10 overflow frames without reading.

@@ -60,6 +60,19 @@ func (s *Server) handleUpsertChannelLiveCard(w http.ResponseWriter, r *http.Requ
 }
 
 func (s *Server) handleUpdateChannelLiveCard(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	cardID := r.PathValue("id")
+	if cp := channelPrincipalFromCtx(r.Context()); cp != nil {
+		existing, gErr := s.store.Routing().GetChannelLiveCard(r.Context(), scope, cardID)
+		if gErr != nil {
+			writeJSONError(w, statusForDomainErr(gErr), gErr.Error())
+			return
+		}
+		if strings.TrimSpace(existing.Channel) != cp.SourceTag {
+			s.metrics.SecurityDenials.WithLabelValues("channel_live_card_ownership").Inc()
+			writeJSONError(w, http.StatusForbidden, "channel bridge token does not own this live card")
+			return
+		}
+	}
 	var req openapi.UpdateChannelLiveCardRequest
 	if err := readJSON(w, r, &req); err != nil {
 		writeJSONError(w, http.StatusBadRequest, err.Error())

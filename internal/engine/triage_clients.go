@@ -418,6 +418,12 @@ type openAIChatResp struct {
 	} `json:"choices"`
 }
 
+// Complete exposes bounded OpenAI-compatible chat completion for Engine internal subsystems
+// (Tier-2 multi-turn Jev input/output verification and NL config drafting).
+func (c *OpenAICompatClient) Complete(ctx context.Context, systemPrompt, userPrompt string, maxTokens int, jsonMode bool) (string, error) {
+	return c.complete(ctx, systemPrompt, userPrompt, maxTokens, jsonMode)
+}
+
 func (c *OpenAICompatClient) complete(ctx context.Context, systemPrompt, userPrompt string, maxTokens int, jsonMode bool) (string, error) {
 	endpoint := strings.TrimSpace(c.Endpoint)
 	if endpoint == "" || strings.TrimSpace(c.Model) == "" {

@@ -1,13 +1,16 @@
 package server
 
 import (
+	"context"
 	"encoding/json/v2"
 	"fmt"
 	"io"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/open-alex/alex/api/gen/openapi"
@@ -82,6 +85,16 @@ func (s *Server) handleIngestEvent(w http.ResponseWriter, r *http.Request, scope
 			return
 		}
 		ev.PayloadJSON = raw
+	}
+	// Opus A10 Recheck P2-B: channel bridge tokens cannot forge alert/system sources,
+	// trigger incident creation via dedup_key, or invoke event-rule system-trust runs.
+	if cp := channelPrincipalFromCtx(r.Context()); cp != nil {
+		ev.Source = "bridge." + cp.PluginID
+		ev.Admission = domain.EventAdmissionAmbient
+		ev.DedupKey = ""
+		if strings.TrimSpace(ev.SpaceID) == "" && cp.DefaultSpaceID != "" {
+			ev.SpaceID = cp.DefaultSpaceID
+		}
 	}
 	saved, _, err := s.engine.IngestEvent(r.Context(), scope, ev)
 	if err != nil {
@@ -187,7 +200,11 @@ func (s *Server) handleSSEStream(w http.ResponseWriter, r *http.Request, scope d
 		return
 	}
 	caller := s.resolveCallerAuth(r.Context(), r, scope)
-	sub, unsub := s.broker.subscribe(scope.TenantID, caller.sessionID, caller.accessTokenID)
+	channelFilter := ""
+	if cp := channelPrincipalFromCtx(r.Context()); cp != nil {
+		channelFilter = cp.SourceTag
+	}
+	sub, unsub := s.broker.subscribe(scope.TenantID, caller.sessionID, caller.accessTokenID, channelFilter)
 	defer unsub()
 
 	// Re-check session/token after registering in broker to close the TOCTOU window where
@@ -266,7 +283,8 @@ func isOneShotSSENotice(frame string) bool {
 		strings.Contains(frame, `"event":"decision.`) ||
 		strings.Contains(frame, `"event":"mcp.policy_rotated"`) ||
 		strings.Contains(frame, `"event":"system.notice"`) ||
-		strings.Contains(frame, `"event":"system.watchdog.`)
+		strings.Contains(frame, `"event":"system.watchdog.`) ||
+		strings.Contains(frame, `"event":"owner.dm_notice"`)
 }
 
 func (s *Server) handlePublishedHTML(w http.ResponseWriter, r *http.Request) {
@@ -298,6 +316,7 @@ type sseSub struct {
 	tenantID      string
 	sessionID     string
 	accessTokenID string
+	channelFilter string // empty for Web/Owner streams; set to SourceTag for channel bridge tokens (A11.4)
 	ch            chan string
 	resyncCh      chan struct{}
 	done          chan struct{}
@@ -305,11 +324,17 @@ type sseSub struct {
 	closed        bool
 }
 
+type sseChannelResolver func(ctx context.Context, tenantID, event string, data any) []string
+
 type sseBroker struct {
-	metrics *obs.Metrics
-	mu      sync.Mutex // guards subs, closed, sub.closed, and sub.droppedCount
-	closed  bool
-	subs    map[*sseSub]struct{}
+	metrics         *obs.Metrics
+	channelSubs     atomic.Int32
+	resolverMu      sync.RWMutex
+	resolveChannels sseChannelResolver
+
+	mu     sync.Mutex // guards subs, closed, sub.closed, and sub.droppedCount
+	closed bool
+	subs   map[*sseSub]struct{}
 }
 
 func newSSEBroker(m *obs.Metrics) *sseBroker {
@@ -319,16 +344,23 @@ func newSSEBroker(m *obs.Metrics) *sseBroker {
 	}
 }
 
+func (b *sseBroker) SetChannelResolver(fn sseChannelResolver) {
+	b.resolverMu.Lock()
+	b.resolveChannels = fn
+	b.resolverMu.Unlock()
+}
+
 func (b *sseBroker) Subscribe(tenantID, sessionID, accessTokenID string) (<-chan string, <-chan struct{}, func()) {
-	sub, unsub := b.subscribe(tenantID, sessionID, accessTokenID)
+	sub, unsub := b.subscribe(tenantID, sessionID, accessTokenID, "")
 	return sub.ch, sub.done, unsub
 }
 
-func (b *sseBroker) subscribe(tenantID, sessionID, accessTokenID string) (*sseSub, func()) {
+func (b *sseBroker) subscribe(tenantID, sessionID, accessTokenID, channelFilter string) (*sseSub, func()) {
 	sub := &sseSub{
 		tenantID:      tenantID,
 		sessionID:     sessionID,
 		accessTokenID: accessTokenID,
+		channelFilter: strings.TrimSpace(channelFilter),
 		ch:            make(chan string, 256),
 		resyncCh:      make(chan struct{}, 1),
 		done:          make(chan struct{}),
@@ -341,6 +373,9 @@ func (b *sseBroker) subscribe(tenantID, sessionID, accessTokenID string) (*sseSu
 		return sub, func() {}
 	}
 	b.subs[sub] = struct{}{}
+	if sub.channelFilter != "" {
+		b.channelSubs.Add(1)
+	}
 	b.metrics.SSEClients.Set(float64(len(b.subs)))
 	b.mu.Unlock()
 	return sub, func() {
@@ -359,7 +394,12 @@ func (b *sseBroker) takeDropped(sub *sseSub) int64 {
 }
 
 func (b *sseBroker) removeLocked(sub *sseSub) {
-	delete(b.subs, sub)
+	if _, ok := b.subs[sub]; ok {
+		delete(b.subs, sub)
+		if sub.channelFilter != "" {
+			b.channelSubs.Add(-1)
+		}
+	}
 	if !sub.closed {
 		sub.closed = true
 		close(sub.done)
@@ -437,10 +477,25 @@ func (b *sseBroker) Publish(tenantID, event string, data any) {
 		return
 	}
 	frame := fmt.Sprintf("data: %s\n\n", string(raw))
+	// Resolve eligible channel tags strictly OUTSIDE b.mu.Lock() so DB reads never block broker dispatch.
+	var allowedChannels []string
+	hasAllowedSet := false
+	if b.channelSubs.Load() > 0 {
+		b.resolverMu.RLock()
+		resolver := b.resolveChannels
+		b.resolverMu.RUnlock()
+		if resolver != nil {
+			allowedChannels = resolver(context.Background(), tenantID, cleanEvent, data)
+			hasAllowedSet = true
+		}
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for sub := range b.subs {
 		if sub.tenantID != tenantID {
+			continue
+		}
+		if sub.channelFilter != "" && hasAllowedSet && !slices.Contains(allowedChannels, sub.channelFilter) {
 			continue
 		}
 		select {

@@ -1595,13 +1595,15 @@ type StartRunCommand struct {
 	ProjectSlug           string               `protobuf:"bytes,22,opt,name=project_slug,json=projectSlug,proto3" json:"project_slug,omitempty"`
 	RepoMounts            []*RepoMountSpec     `protobuf:"bytes,23,rep,name=repo_mounts,json=repoMounts,proto3" json:"repo_mounts,omitempty"`
 	RemoteRepos           []*RemoteRepoHint    `protobuf:"bytes,24,rep,name=remote_repos,json=remoteRepos,proto3" json:"remote_repos,omitempty"`
-	RepoAccessMode        string               `protobuf:"bytes,25,opt,name=repo_access_mode,json=repoAccessMode,proto3" json:"repo_access_mode,omitempty"`     // read_only | read_write
-	ThreadId              string               `protobuf:"bytes,26,opt,name=thread_id,json=threadId,proto3" json:"thread_id,omitempty"`                         // conversational Thread ID for reusing isolated worktrees across topic turns
-	FreshCheckout         bool                 `protobuf:"varint,28,opt,name=fresh_checkout,json=freshCheckout,proto3" json:"fresh_checkout,omitempty"`         // Standalone read-only repository lookup, independent of a persistent thread checkout.
-	InputAttachments      []*RunAttachmentSpec `protobuf:"bytes,27,rep,name=input_attachments,json=inputAttachments,proto3" json:"input_attachments,omitempty"` // Space-scoped artifact references staged read-only under RunDir/attachments/
-	WorktreeScope         string               `protobuf:"bytes,29,opt,name=worktree_scope,json=worktreeScope,proto3" json:"worktree_scope,omitempty"`          // Durable Hub-assigned worktree scope so Thread->Matter promotion never shifts cwd.
-	MaskId                string               `protobuf:"bytes,30,opt,name=mask_id,json=maskId,proto3" json:"mask_id,omitempty"`                               // Channel mask scope for per-principal harness state isolation.
-	PrincipalActor        string               `protobuf:"bytes,31,opt,name=principal_actor,json=principalActor,proto3" json:"principal_actor,omitempty"`       // Actor/origin scope isolating external senders and event rules from owner state.
+	RepoAccessMode        string               `protobuf:"bytes,25,opt,name=repo_access_mode,json=repoAccessMode,proto3" json:"repo_access_mode,omitempty"`          // read_only | read_write
+	ThreadId              string               `protobuf:"bytes,26,opt,name=thread_id,json=threadId,proto3" json:"thread_id,omitempty"`                              // conversational Thread ID for reusing isolated worktrees across topic turns
+	FreshCheckout         bool                 `protobuf:"varint,28,opt,name=fresh_checkout,json=freshCheckout,proto3" json:"fresh_checkout,omitempty"`              // Standalone read-only repository lookup, independent of a persistent thread checkout.
+	InputAttachments      []*RunAttachmentSpec `protobuf:"bytes,27,rep,name=input_attachments,json=inputAttachments,proto3" json:"input_attachments,omitempty"`      // Space-scoped artifact references staged read-only under RunDir/attachments/
+	WorktreeScope         string               `protobuf:"bytes,29,opt,name=worktree_scope,json=worktreeScope,proto3" json:"worktree_scope,omitempty"`               // Durable Hub-assigned worktree scope so Thread->Matter promotion never shifts cwd.
+	MaskId                string               `protobuf:"bytes,30,opt,name=mask_id,json=maskId,proto3" json:"mask_id,omitempty"`                                    // Channel mask scope for per-principal harness state isolation.
+	PrincipalActor        string               `protobuf:"bytes,31,opt,name=principal_actor,json=principalActor,proto3" json:"principal_actor,omitempty"`            // Actor/origin scope isolating external senders and event rules from owner state.
+	ExternalAssistant     bool                 `protobuf:"varint,32,opt,name=external_assistant,json=externalAssistant,proto3" json:"external_assistant,omitempty"`  // True for Tier-2 external whitelist assistant runs (extra personal-dir sandbox denies).
+	AssistantExecMode     string               `protobuf:"bytes,33,opt,name=assistant_exec_mode,json=assistantExecMode,proto3" json:"assistant_exec_mode,omitempty"` // "mcp_only" (disables local built-in tools) | "local_readonly".
 	unknownFields         protoimpl.UnknownFields
 	sizeCache             protoimpl.SizeCache
 }
@@ -1849,6 +1851,20 @@ func (x *StartRunCommand) GetMaskId() string {
 func (x *StartRunCommand) GetPrincipalActor() string {
 	if x != nil {
 		return x.PrincipalActor
+	}
+	return ""
+}
+
+func (x *StartRunCommand) GetExternalAssistant() bool {
+	if x != nil {
+		return x.ExternalAssistant
+	}
+	return false
+}
+
+func (x *StartRunCommand) GetAssistantExecMode() string {
+	if x != nil {
+		return x.AssistantExecMode
 	}
 	return ""
 }
@@ -3673,7 +3689,8 @@ const file_node_proto_rawDesc = "" +
 	"\x18effective_capacity_slots\x18\x05 \x01(\x05R\x16effectiveCapacitySlots\x1aC\n" +
 	"\x15ReconcileCursorsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\x03R\x05value:\x028\x01\"\xe6\t\n" +
+	"\x05value\x18\x02 \x01(\x03R\x05value:\x028\x01\"\xc5\n" +
+	"\n" +
 	"\x0fStartRunCommand\x12\x1d\n" +
 	"\n" +
 	"command_id\x18\x01 \x01(\tR\tcommandId\x12\x15\n" +
@@ -3712,7 +3729,9 @@ const file_node_proto_rawDesc = "" +
 	"\x11input_attachments\x18\x1b \x03(\v2\x1f.alex.node.v1.RunAttachmentSpecR\x10inputAttachments\x12%\n" +
 	"\x0eworktree_scope\x18\x1d \x01(\tR\rworktreeScope\x12\x17\n" +
 	"\amask_id\x18\x1e \x01(\tR\x06maskId\x12'\n" +
-	"\x0fprincipal_actor\x18\x1f \x01(\tR\x0eprincipalActor\x1a<\n" +
+	"\x0fprincipal_actor\x18\x1f \x01(\tR\x0eprincipalActor\x12-\n" +
+	"\x12external_assistant\x18  \x01(\bR\x11externalAssistant\x12.\n" +
+	"\x13assistant_exec_mode\x18! \x01(\tR\x11assistantExecMode\x1a<\n" +
 	"\x0eSecretEnvEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x9c\x03\n" +

@@ -76,6 +76,119 @@ func NormalizeChannelAccessPolicy(raw ChannelAccessPolicy) ChannelAccessPolicy {
 	}
 }
 
+// AssistantExecMode controls the execution sandbox boundary for Tier-2 whitelist assistant runs.
+type AssistantExecMode string
+
+const (
+	// AssistantExecModeMCPOnly (default, safest) disables local shell/fs tools and permits only whitelisted external_safe Brain/MCP tools.
+	AssistantExecModeMCPOnly AssistantExecMode = "mcp_only"
+	// AssistantExecModeLocalReadOnly allows explicit intranet opt-in to local Node ReadOnly tools with strict personal-dir denies.
+	AssistantExecModeLocalReadOnly AssistantExecMode = "local_readonly"
+)
+
+// NormalizeAssistantExecMode defaults unknown/empty execution modes fail-safe to mcp_only.
+func NormalizeAssistantExecMode(raw AssistantExecMode) AssistantExecMode {
+	switch AssistantExecMode(strings.ToLower(strings.TrimSpace(string(raw)))) {
+	case AssistantExecModeLocalReadOnly:
+		return AssistantExecModeLocalReadOnly
+	case AssistantExecModeMCPOnly:
+		return AssistantExecModeMCPOnly
+	default:
+		return AssistantExecModeMCPOnly
+	}
+}
+
+// JevTimeoutFallback controls how Tier-2 input/output Jev guard degrades when Jev times out or is unavailable.
+type JevTimeoutFallback string
+
+const (
+	// JevFallbackPoliteDefer (default, fail-closed) returns the polite fallback reply without exposing unverified output.
+	JevFallbackPoliteDefer JevTimeoutFallback = "polite_defer"
+	// JevFallbackDeterministicOnly permits proceeding only if 0ms deterministic leak/injection scans pass.
+	JevFallbackDeterministicOnly JevTimeoutFallback = "deterministic_only"
+)
+
+// NormalizeJevTimeoutFallback normalizes Jev fallback behavior, defaulting fail-closed to polite_defer.
+func NormalizeJevTimeoutFallback(raw JevTimeoutFallback) JevTimeoutFallback {
+	switch JevTimeoutFallback(strings.ToLower(strings.TrimSpace(string(raw)))) {
+	case JevFallbackDeterministicOnly:
+		return JevFallbackDeterministicOnly
+	case JevFallbackPoliteDefer:
+		return JevFallbackPoliteDefer
+	default:
+		return JevFallbackPoliteDefer
+	}
+}
+
+// AssistantWhitelistConfig holds explicit allowlisted external_safe resources and Jev guard parameters for a Tier-2 assistant.
+type AssistantWhitelistConfig struct {
+	BrainPaths         []string           `json:"brain_paths,omitempty"`
+	MCPTools           []string           `json:"mcp_tools,omitempty"`
+	Skills             []string           `json:"skills,omitempty"`
+	JevContextTurns    int                `json:"jev_context_turns,omitempty"`
+	JevTimeoutFallback JevTimeoutFallback `json:"jev_timeout_fallback,omitempty"`
+	ResponseMarkdown   string             `json:"response_markdown,omitempty"`
+	FallbackReplyText  string             `json:"fallback_reply_text,omitempty"`
+}
+
+// DefaultJevContextTurns is the default multi-turn window passed to Jev input/output checks.
+const (
+	DefaultJevContextTurns = 6
+	MinJevContextTurns     = 4
+	MaxJevContextTurns     = 8
+)
+
+// ClampJevContextTurns clamps the multi-turn Jev context window into [4, 8], defaulting to 6.
+func ClampJevContextTurns(n int) int {
+	if n <= 0 {
+		return DefaultJevContextTurns
+	}
+	if n < MinJevContextTurns {
+		return MinJevContextTurns
+	}
+	if n > MaxJevContextTurns {
+		return MaxJevContextTurns
+	}
+	return n
+}
+
+// ExternalAuditVerdict classifies the outcome of one Tier-2 whitelist assistant exchange.
+type ExternalAuditVerdict string
+
+// ExternalAuditVerdict values classify whether an external assistant exchange passed, was revised, blocked, or fell back.
+const (
+	ExternalAuditPassed        ExternalAuditVerdict = "passed"
+	ExternalAuditBlockedInput  ExternalAuditVerdict = "blocked_input"
+	ExternalAuditRevisedOutput ExternalAuditVerdict = "revised_output"
+	ExternalAuditBlockedOutput ExternalAuditVerdict = "blocked_output"
+	ExternalAuditFallbackError ExternalAuditVerdict = "fallback_error"
+)
+
+// ChannelExternalAudit persists one isolated Tier-2 colleague interaction for owner review and multi-turn Jev context.
+type ChannelExternalAudit struct {
+	ID               string
+	TenantID         string
+	OwnerUserID      string
+	InstanceID       string
+	SourceChannel    string
+	ChatType         string
+	ChatID           string
+	SenderExternalID string
+	SenderDisplay    string
+	ThreadID         string
+	TurnID           string
+	ContextTurns     int
+	UserText         string
+	DraftReply       string
+	FinalReply       string
+	Verdict          ExternalAuditVerdict
+	InputReason      string
+	OutputReason     string
+	InputLatencyMS   int64
+	OutputLatencyMS  int64
+	CreatedAt        time.Time
+}
+
 // SenderTrust records Hub-authoritative speaker verification for a turn or execution.
 type SenderTrust string
 
@@ -140,25 +253,30 @@ func IsSensitiveGateKind(kind GateKind) bool {
 // Multiple instances may share the same PluginID (e.g. personal and work bots) via unique InstanceKey.
 // Sensitive fields (such as app_secret) are never stored in ConfigJSON; they live encrypted in Vault.
 type ChannelInstance struct {
-	ID                string
-	TenantID          string
-	OwnerUserID       string
-	PluginID          string
-	InstanceKey       string
-	DisplayName       string
-	MaskID            string
-	Mode              ChannelMode
-	Enabled           bool
-	OwnerExternalID   string
-	AccessPolicy      ChannelAccessPolicy
-	NonOwnerReplyText string
-	ConfigJSON        []byte
-	HubTokenID        string
-	Status            ChannelStatus
-	LastError         string
-	LastHeartbeatAt   *time.Time
-	CreatedAt         time.Time
-	UpdatedAt         time.Time
+	ID                     string
+	TenantID               string
+	OwnerUserID            string
+	PluginID               string
+	InstanceKey            string
+	DisplayName            string
+	MaskID                 string
+	Mode                   ChannelMode
+	Enabled                bool
+	IsSystemDefault        bool
+	OwnerExternalID        string
+	AccessPolicy           ChannelAccessPolicy
+	NonOwnerReplyText      string
+	AssistantMaskID        string
+	AssistantExecMode      AssistantExecMode
+	AssistantRiskAccepted  bool
+	AssistantWhitelistJSON []byte
+	ConfigJSON             []byte
+	HubTokenID             string
+	Status                 ChannelStatus
+	LastError              string
+	LastHeartbeatAt        *time.Time
+	CreatedAt              time.Time
+	UpdatedAt              time.Time
 }
 
 // SourceChannelTag returns the canonical provenance tag persisted on Matters and Gate SSE events.

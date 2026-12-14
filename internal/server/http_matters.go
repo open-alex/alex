@@ -124,9 +124,14 @@ func (s *Server) handleDesignConfirm(w http.ResponseWriter, r *http.Request, sco
 	if m, mErr := s.store.Matters().GetMatter(r.Context(), scope, g.MatterID); mErr == nil {
 		sourceChannel = m.SourceChannel
 	}
+	targetChannel := sourceChannel
+	if isUnboundSourceChannel(targetChannel) {
+		targetChannel = s.resolveSystemDefaultChannelTag(r.Context(), scope)
+	}
 	s.broker.Publish(scope.TenantID, "gate.opened", map[string]any{
 		"gate":                toGateDTO(g),
 		"source_channel":      sourceChannel,
+		"target_channel":      targetChannel,
 		"escalate_external":   true,
 		"owner_only_delivery": domain.IsSensitiveGateKind(g.Kind),
 	})
@@ -622,10 +627,6 @@ func (s *Server) handleInspectRun(w http.ResponseWriter, r *http.Request, scope 
 }
 
 func (s *Server) handleGetRunTranscript(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
-	if s.hubRoot == nil {
-		writeJSONError(w, http.StatusNotFound, "transcript storage unavailable")
-		return
-	}
 	runID := r.PathValue("id")
 	run, err := s.store.Runs().GetRun(r.Context(), scope, runID)
 	if err != nil {
@@ -634,6 +635,34 @@ func (s *Server) handleGetRunTranscript(w http.ResponseWriter, r *http.Request, 
 			code = http.StatusNotFound
 		}
 		writeJSONError(w, code, err.Error())
+		return
+	}
+	if cp := channelPrincipalFromCtx(r.Context()); cp != nil {
+		owns := false
+		if run.ThreadID != "" {
+			if ok, oErr := s.channelOwnsThread(r.Context(), scope, cp.SourceTag, run.ThreadID); oErr != nil {
+				writeJSONError(w, http.StatusInternalServerError, "failed to verify run ownership")
+				return
+			} else if ok {
+				owns = true
+			}
+		}
+		if !owns && run.MatterID != "" {
+			if ok, oErr := s.channelOwnsMatter(r.Context(), scope, cp.SourceTag, run.MatterID); oErr != nil {
+				writeJSONError(w, http.StatusInternalServerError, "failed to verify run ownership")
+				return
+			} else if ok {
+				owns = true
+			}
+		}
+		if !owns {
+			s.metrics.SecurityDenials.WithLabelValues("channel_transcript_ownership").Inc()
+			writeJSONError(w, http.StatusForbidden, "channel bridge token does not own this run transcript")
+			return
+		}
+	}
+	if s.hubRoot == nil {
+		writeJSONError(w, http.StatusNotFound, "transcript storage unavailable")
 		return
 	}
 	ts := run.CreatedAt.UTC()

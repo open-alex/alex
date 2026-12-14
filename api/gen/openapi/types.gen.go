@@ -37,6 +37,24 @@ func (e ArtifactDTOVisibility) Valid() bool {
 	}
 }
 
+// Defines values for AssistantWhitelistDTOJevTimeoutFallback.
+const (
+	DeterministicOnly AssistantWhitelistDTOJevTimeoutFallback = "deterministic_only"
+	PoliteDefer       AssistantWhitelistDTOJevTimeoutFallback = "polite_defer"
+)
+
+// Valid indicates whether the value is a known member of the AssistantWhitelistDTOJevTimeoutFallback enum.
+func (e AssistantWhitelistDTOJevTimeoutFallback) Valid() bool {
+	switch e {
+	case DeterministicOnly:
+		return true
+	case PoliteDefer:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ChannelBindingThreadDTORole.
 const (
 	Candidate ChannelBindingThreadDTORole = "candidate"
@@ -49,6 +67,33 @@ func (e ChannelBindingThreadDTORole) Valid() bool {
 	case Candidate:
 		return true
 	case Default:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ChannelExternalAuditDTOVerdict.
+const (
+	ChannelExternalAuditDTOVerdictBlockedInput  ChannelExternalAuditDTOVerdict = "blocked_input"
+	ChannelExternalAuditDTOVerdictBlockedOutput ChannelExternalAuditDTOVerdict = "blocked_output"
+	ChannelExternalAuditDTOVerdictFallbackError ChannelExternalAuditDTOVerdict = "fallback_error"
+	ChannelExternalAuditDTOVerdictPassed        ChannelExternalAuditDTOVerdict = "passed"
+	ChannelExternalAuditDTOVerdictRevisedOutput ChannelExternalAuditDTOVerdict = "revised_output"
+)
+
+// Valid indicates whether the value is a known member of the ChannelExternalAuditDTOVerdict enum.
+func (e ChannelExternalAuditDTOVerdict) Valid() bool {
+	switch e {
+	case ChannelExternalAuditDTOVerdictBlockedInput:
+		return true
+	case ChannelExternalAuditDTOVerdictBlockedOutput:
+		return true
+	case ChannelExternalAuditDTOVerdictFallbackError:
+		return true
+	case ChannelExternalAuditDTOVerdictPassed:
+		return true
+	case ChannelExternalAuditDTOVerdictRevisedOutput:
 		return true
 	default:
 		return false
@@ -115,6 +160,24 @@ func (e ChannelInstanceDTOAccessPolicy) Valid() bool {
 	case ChannelInstanceDTOAccessPolicyOwnerOnly:
 		return true
 	case ChannelInstanceDTOAccessPolicyWhitelistAssistant:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ChannelInstanceDTOAssistantExecMode.
+const (
+	ChannelInstanceDTOAssistantExecModeLocalReadonly ChannelInstanceDTOAssistantExecMode = "local_readonly"
+	ChannelInstanceDTOAssistantExecModeMcpOnly       ChannelInstanceDTOAssistantExecMode = "mcp_only"
+)
+
+// Valid indicates whether the value is a known member of the ChannelInstanceDTOAssistantExecMode enum.
+func (e ChannelInstanceDTOAssistantExecMode) Valid() bool {
+	switch e {
+	case ChannelInstanceDTOAssistantExecModeLocalReadonly:
+		return true
+	case ChannelInstanceDTOAssistantExecModeMcpOnly:
 		return true
 	default:
 		return false
@@ -277,6 +340,24 @@ func (e CreateChannelInstanceRequestAccessPolicy) Valid() bool {
 	case CreateChannelInstanceRequestAccessPolicyOwnerOnly:
 		return true
 	case CreateChannelInstanceRequestAccessPolicyWhitelistAssistant:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CreateChannelInstanceRequestAssistantExecMode.
+const (
+	CreateChannelInstanceRequestAssistantExecModeLocalReadonly CreateChannelInstanceRequestAssistantExecMode = "local_readonly"
+	CreateChannelInstanceRequestAssistantExecModeMcpOnly       CreateChannelInstanceRequestAssistantExecMode = "mcp_only"
+)
+
+// Valid indicates whether the value is a known member of the CreateChannelInstanceRequestAssistantExecMode enum.
+func (e CreateChannelInstanceRequestAssistantExecMode) Valid() bool {
+	switch e {
+	case CreateChannelInstanceRequestAssistantExecModeLocalReadonly:
+		return true
+	case CreateChannelInstanceRequestAssistantExecModeMcpOnly:
 		return true
 	default:
 		return false
@@ -544,6 +625,33 @@ func (e EventDTOAdmission) Valid() bool {
 	}
 }
 
+// Defines values for ExternalAssistantReplyResponseVerdict.
+const (
+	ExternalAssistantReplyResponseVerdictBlockedInput  ExternalAssistantReplyResponseVerdict = "blocked_input"
+	ExternalAssistantReplyResponseVerdictBlockedOutput ExternalAssistantReplyResponseVerdict = "blocked_output"
+	ExternalAssistantReplyResponseVerdictFallbackError ExternalAssistantReplyResponseVerdict = "fallback_error"
+	ExternalAssistantReplyResponseVerdictPassed        ExternalAssistantReplyResponseVerdict = "passed"
+	ExternalAssistantReplyResponseVerdictRevisedOutput ExternalAssistantReplyResponseVerdict = "revised_output"
+)
+
+// Valid indicates whether the value is a known member of the ExternalAssistantReplyResponseVerdict enum.
+func (e ExternalAssistantReplyResponseVerdict) Valid() bool {
+	switch e {
+	case ExternalAssistantReplyResponseVerdictBlockedInput:
+		return true
+	case ExternalAssistantReplyResponseVerdictBlockedOutput:
+		return true
+	case ExternalAssistantReplyResponseVerdictFallbackError:
+		return true
+	case ExternalAssistantReplyResponseVerdictPassed:
+		return true
+	case ExternalAssistantReplyResponseVerdictRevisedOutput:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ExternalMCPServerDTOStatus.
 const (
 	ExternalMCPServerDTOStatusConnected    ExternalMCPServerDTOStatus = "connected"
@@ -580,6 +688,42 @@ func (e FrontDeskStreamItemDTOGroup) Valid() bool {
 	case FrontDeskStreamItemDTOGroupNeedsYou:
 		return true
 	case FrontDeskStreamItemDTOGroupWorking:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GeneratedAssistantConfigDTOAccessPolicy.
+const (
+	GeneratedAssistantConfigDTOAccessPolicyOwnerOnly          GeneratedAssistantConfigDTOAccessPolicy = "owner_only"
+	GeneratedAssistantConfigDTOAccessPolicyWhitelistAssistant GeneratedAssistantConfigDTOAccessPolicy = "whitelist_assistant"
+)
+
+// Valid indicates whether the value is a known member of the GeneratedAssistantConfigDTOAccessPolicy enum.
+func (e GeneratedAssistantConfigDTOAccessPolicy) Valid() bool {
+	switch e {
+	case GeneratedAssistantConfigDTOAccessPolicyOwnerOnly:
+		return true
+	case GeneratedAssistantConfigDTOAccessPolicyWhitelistAssistant:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GeneratedAssistantConfigDTOAssistantExecMode.
+const (
+	GeneratedAssistantConfigDTOAssistantExecModeLocalReadonly GeneratedAssistantConfigDTOAssistantExecMode = "local_readonly"
+	GeneratedAssistantConfigDTOAssistantExecModeMcpOnly       GeneratedAssistantConfigDTOAssistantExecMode = "mcp_only"
+)
+
+// Valid indicates whether the value is a known member of the GeneratedAssistantConfigDTOAssistantExecMode enum.
+func (e GeneratedAssistantConfigDTOAssistantExecMode) Valid() bool {
+	switch e {
+	case GeneratedAssistantConfigDTOAssistantExecModeLocalReadonly:
+		return true
+	case GeneratedAssistantConfigDTOAssistantExecModeMcpOnly:
 		return true
 	default:
 		return false
@@ -1381,6 +1525,24 @@ func (e UpdateChannelInstanceRequestAccessPolicy) Valid() bool {
 	}
 }
 
+// Defines values for UpdateChannelInstanceRequestAssistantExecMode.
+const (
+	UpdateChannelInstanceRequestAssistantExecModeLocalReadonly UpdateChannelInstanceRequestAssistantExecMode = "local_readonly"
+	UpdateChannelInstanceRequestAssistantExecModeMcpOnly       UpdateChannelInstanceRequestAssistantExecMode = "mcp_only"
+)
+
+// Valid indicates whether the value is a known member of the UpdateChannelInstanceRequestAssistantExecMode enum.
+func (e UpdateChannelInstanceRequestAssistantExecMode) Valid() bool {
+	switch e {
+	case UpdateChannelInstanceRequestAssistantExecModeLocalReadonly:
+		return true
+	case UpdateChannelInstanceRequestAssistantExecModeMcpOnly:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for UpdateChannelInstanceRequestMode.
 const (
 	UpdateChannelInstanceRequestModeExternal UpdateChannelInstanceRequestMode = "external"
@@ -1803,6 +1965,48 @@ type ArtifactDTO struct {
 // ArtifactDTOVisibility defines model for ArtifactDTO.Visibility.
 type ArtifactDTOVisibility string
 
+// AssistantCatalogDocDTO defines model for AssistantCatalogDocDTO.
+type AssistantCatalogDocDTO struct {
+	Category   string  `json:"category"`
+	Path       string  `json:"path"`
+	Reason     *string `json:"reason,omitempty"`
+	Selectable bool    `json:"selectable"`
+	Title      string  `json:"title"`
+	Visibility string  `json:"visibility"`
+}
+
+// AssistantCatalogToolDTO defines model for AssistantCatalogToolDTO.
+type AssistantCatalogToolDTO struct {
+	Description  string  `json:"description"`
+	ExternalSafe bool    `json:"external_safe"`
+	Name         string  `json:"name"`
+	ReadOnly     bool    `json:"read_only"`
+	Reason       *string `json:"reason,omitempty"`
+	Selectable   bool    `json:"selectable"`
+	Source       string  `json:"source"`
+}
+
+// AssistantWhitelistCatalogDTO defines model for AssistantWhitelistCatalogDTO.
+type AssistantWhitelistCatalogDTO struct {
+	BrainDocs []AssistantCatalogDocDTO  `json:"brain_docs"`
+	McpTools  []AssistantCatalogToolDTO `json:"mcp_tools"`
+	Skills    []AssistantCatalogDocDTO  `json:"skills"`
+}
+
+// AssistantWhitelistDTO defines model for AssistantWhitelistDTO.
+type AssistantWhitelistDTO struct {
+	BrainPaths         *[]string                                `json:"brain_paths,omitempty"`
+	FallbackReplyText  *string                                  `json:"fallback_reply_text,omitempty"`
+	JevContextTurns    *int                                     `json:"jev_context_turns,omitempty"`
+	JevTimeoutFallback *AssistantWhitelistDTOJevTimeoutFallback `json:"jev_timeout_fallback,omitempty"`
+	McpTools           *[]string                                `json:"mcp_tools,omitempty"`
+	ResponseMarkdown   *string                                  `json:"response_markdown,omitempty"`
+	Skills             *[]string                                `json:"skills,omitempty"`
+}
+
+// AssistantWhitelistDTOJevTimeoutFallback defines model for AssistantWhitelistDTO.JevTimeoutFallback.
+type AssistantWhitelistDTOJevTimeoutFallback string
+
 // BrainDocDTO defines model for BrainDocDTO.
 type BrainDocDTO struct {
 	Body       *string             `json:"body,omitempty"`
@@ -1899,6 +2103,30 @@ type ChannelBindingThreadDTO struct {
 // ChannelBindingThreadDTORole defines model for ChannelBindingThreadDTO.Role.
 type ChannelBindingThreadDTORole string
 
+// ChannelExternalAuditDTO defines model for ChannelExternalAuditDTO.
+type ChannelExternalAuditDTO struct {
+	ChatId           string                         `json:"chat_id"`
+	ChatType         string                         `json:"chat_type"`
+	ContextTurns     int                            `json:"context_turns"`
+	CreatedAt        time.Time                      `json:"created_at"`
+	DraftReply       *string                        `json:"draft_reply,omitempty"`
+	FinalReply       string                         `json:"final_reply"`
+	Id               string                         `json:"id"`
+	InputLatencyMs   int64                          `json:"input_latency_ms"`
+	InputReason      *string                        `json:"input_reason,omitempty"`
+	InstanceId       string                         `json:"instance_id"`
+	OutputLatencyMs  int64                          `json:"output_latency_ms"`
+	OutputReason     *string                        `json:"output_reason,omitempty"`
+	SenderDisplay    string                         `json:"sender_display"`
+	SenderExternalId string                         `json:"sender_external_id"`
+	SourceChannel    string                         `json:"source_channel"`
+	UserText         string                         `json:"user_text"`
+	Verdict          ChannelExternalAuditDTOVerdict `json:"verdict"`
+}
+
+// ChannelExternalAuditDTOVerdict defines model for ChannelExternalAuditDTO.Verdict.
+type ChannelExternalAuditDTOVerdict string
+
 // ChannelFieldOptionDTO defines model for ChannelFieldOptionDTO.
 type ChannelFieldOptionDTO struct {
 	Label string `json:"label"`
@@ -1932,19 +2160,32 @@ type ChannelHeartbeatRequestStatus string
 // ChannelInstanceDTO defines model for ChannelInstanceDTO.
 type ChannelInstanceDTO struct {
 	// AccessPolicy Inbound non-owner access policy (default owner_only).
-	AccessPolicy      *ChannelInstanceDTOAccessPolicy `json:"access_policy,omitempty"`
-	BindingCount      int                             `json:"binding_count"`
-	Config            map[string]any                  `json:"config"`
-	ConfiguredSecrets []string                        `json:"configured_secrets"`
-	CreatedAt         time.Time                       `json:"created_at"`
-	DisplayName       string                          `json:"display_name"`
-	Enabled           bool                            `json:"enabled"`
-	HubTokenId        *string                         `json:"hub_token_id,omitempty"`
+	AccessPolicy *ChannelInstanceDTOAccessPolicy `json:"access_policy,omitempty"`
+
+	// AssistantExecMode Tier-2 execution sandbox mode (default mcp_only; local_readonly requires explicit risk acknowledgement).
+	AssistantExecMode *ChannelInstanceDTOAssistantExecMode `json:"assistant_exec_mode,omitempty"`
+
+	// AssistantMaskId Optional external_safe ChannelMask bound specifically for Tier-2 whitelist assistant replies.
+	AssistantMaskId *string `json:"assistant_mask_id,omitempty"`
+
+	// AssistantRiskAccepted Explicit Owner confirmation acknowledging local intranet trust risk when assistant_exec_mode=local_readonly.
+	AssistantRiskAccepted *bool                  `json:"assistant_risk_accepted,omitempty"`
+	AssistantWhitelist    *AssistantWhitelistDTO `json:"assistant_whitelist,omitempty"`
+	BindingCount          int                    `json:"binding_count"`
+	Config                map[string]any         `json:"config"`
+	ConfiguredSecrets     []string               `json:"configured_secrets"`
+	CreatedAt             time.Time              `json:"created_at"`
+	DisplayName           string                 `json:"display_name"`
+	Enabled               bool                   `json:"enabled"`
+	HubTokenId            *string                `json:"hub_token_id,omitempty"`
 
 	// IconUrl Same-origin authenticated URL for the instance's plugin-registered icon asset, if provided.
-	IconUrl         *string                `json:"icon_url,omitempty"`
-	Id              string                 `json:"id"`
-	InstanceKey     string                 `json:"instance_key"`
+	IconUrl     *string `json:"icon_url,omitempty"`
+	Id          string  `json:"id"`
+	InstanceKey string  `json:"instance_key"`
+
+	// IsSystemDefault Single-choice system default notification Bot for system notices, watchdog alerts, and unbound approvals (unpaired instances cannot be selected).
+	IsSystemDefault bool                   `json:"is_system_default"`
 	LastError       *string                `json:"last_error,omitempty"`
 	LastHeartbeatAt *time.Time             `json:"last_heartbeat_at"`
 	MaskId          *string                `json:"mask_id,omitempty"`
@@ -1963,6 +2204,9 @@ type ChannelInstanceDTO struct {
 
 // ChannelInstanceDTOAccessPolicy Inbound non-owner access policy (default owner_only).
 type ChannelInstanceDTOAccessPolicy string
+
+// ChannelInstanceDTOAssistantExecMode Tier-2 execution sandbox mode (default mcp_only; local_readonly requires explicit risk acknowledgement).
+type ChannelInstanceDTOAssistantExecMode string
 
 // ChannelInstanceDTOMode defines model for ChannelInstanceDTO.Mode.
 type ChannelInstanceDTOMode string
@@ -2148,15 +2392,20 @@ type CreateCapabilityProfileRequest struct {
 
 // CreateChannelInstanceRequest defines model for CreateChannelInstanceRequest.
 type CreateChannelInstanceRequest struct {
-	AccessPolicy *CreateChannelInstanceRequestAccessPolicy `json:"access_policy,omitempty"`
-	Config       *map[string]any                           `json:"config,omitempty"`
+	AccessPolicy          *CreateChannelInstanceRequestAccessPolicy      `json:"access_policy,omitempty"`
+	AssistantExecMode     *CreateChannelInstanceRequestAssistantExecMode `json:"assistant_exec_mode,omitempty"`
+	AssistantMaskId       *string                                        `json:"assistant_mask_id,omitempty"`
+	AssistantRiskAccepted *bool                                          `json:"assistant_risk_accepted,omitempty"`
+	AssistantWhitelist    *AssistantWhitelistDTO                         `json:"assistant_whitelist,omitempty"`
+	Config                *map[string]any                                `json:"config,omitempty"`
 
 	// DisplayName Optional display label; when omitted or blank on managed instances, Hub resolves the bot's own name from the plugin and falls back to plugin_id:instance_key.
 	DisplayName *string `json:"display_name,omitempty"`
 	Enabled     *bool   `json:"enabled,omitempty"`
 
 	// InstanceKey Optional unique instance slug; automatically generated by Hub when omitted.
-	InstanceKey *string `json:"instance_key,omitempty"`
+	InstanceKey     *string `json:"instance_key,omitempty"`
+	IsSystemDefault *bool   `json:"is_system_default,omitempty"`
 
 	// MaskId Optional reusable ChannelMask ID worn by this channel instance (empty = unmasked Alex).
 	MaskId            *string                           `json:"mask_id,omitempty"`
@@ -2169,6 +2418,9 @@ type CreateChannelInstanceRequest struct {
 
 // CreateChannelInstanceRequestAccessPolicy defines model for CreateChannelInstanceRequest.AccessPolicy.
 type CreateChannelInstanceRequestAccessPolicy string
+
+// CreateChannelInstanceRequestAssistantExecMode defines model for CreateChannelInstanceRequest.AssistantExecMode.
+type CreateChannelInstanceRequestAssistantExecMode string
 
 // CreateChannelInstanceRequestMode defines model for CreateChannelInstanceRequest.Mode.
 type CreateChannelInstanceRequestMode string
@@ -2439,6 +2691,29 @@ type ExecutionHint struct {
 	ThreadId    string     `json:"thread_id"`
 }
 
+// ExternalAssistantReplyRequest defines model for ExternalAssistantReplyRequest.
+type ExternalAssistantReplyRequest struct {
+	ChatId        string  `json:"chat_id"`
+	ChatType      *string `json:"chat_type,omitempty"`
+	MessageId     *string `json:"message_id,omitempty"`
+	SenderDisplay *string `json:"sender_display,omitempty"`
+	SenderId      string  `json:"sender_id"`
+	Text          string  `json:"text"`
+}
+
+// ExternalAssistantReplyResponse defines model for ExternalAssistantReplyResponse.
+type ExternalAssistantReplyResponse struct {
+	AuditId         string                                `json:"audit_id"`
+	ContextTurns    int                                   `json:"context_turns"`
+	InputLatencyMs  int64                                 `json:"input_latency_ms"`
+	OutputLatencyMs int64                                 `json:"output_latency_ms"`
+	ReplyText       string                                `json:"reply_text"`
+	Verdict         ExternalAssistantReplyResponseVerdict `json:"verdict"`
+}
+
+// ExternalAssistantReplyResponseVerdict defines model for ExternalAssistantReplyResponse.Verdict.
+type ExternalAssistantReplyResponseVerdict string
+
 // ExternalMCPServerDTO defines model for ExternalMCPServerDTO.
 type ExternalMCPServerDTO struct {
 	Command      *string `json:"command,omitempty"`
@@ -2619,6 +2894,32 @@ type GateOptionDTO struct {
 	Label string  `json:"label"`
 	Style *string `json:"style,omitempty"`
 }
+
+// GenerateAssistantConfigRequest defines model for GenerateAssistantConfigRequest.
+type GenerateAssistantConfigRequest struct {
+	Prompt string `json:"prompt"`
+}
+
+// GeneratedAssistantConfigDTO defines model for GeneratedAssistantConfigDTO.
+type GeneratedAssistantConfigDTO struct {
+	AccessPolicy           GeneratedAssistantConfigDTOAccessPolicy      `json:"access_policy"`
+	AssistantExecMode      GeneratedAssistantConfigDTOAssistantExecMode `json:"assistant_exec_mode"`
+	DynamicInstanceDisplay string                                       `json:"dynamic_instance_display"`
+	NonOwnerReplyText      *string                                      `json:"non_owner_reply_text,omitempty"`
+	RecommendedBrainPaths  []string                                     `json:"recommended_brain_paths"`
+	RecommendedMcpTools    []string                                     `json:"recommended_mcp_tools"`
+	RequiresRiskAck        bool                                         `json:"requires_risk_ack"`
+	ResponseMarkdown       string                                       `json:"response_markdown"`
+	Summary                string                                       `json:"summary"`
+	UsedModel              bool                                         `json:"used_model"`
+	Whitelist              AssistantWhitelistDTO                        `json:"whitelist"`
+}
+
+// GeneratedAssistantConfigDTOAccessPolicy defines model for GeneratedAssistantConfigDTO.AccessPolicy.
+type GeneratedAssistantConfigDTOAccessPolicy string
+
+// GeneratedAssistantConfigDTOAssistantExecMode defines model for GeneratedAssistantConfigDTO.AssistantExecMode.
+type GeneratedAssistantConfigDTOAssistantExecMode string
 
 // GoalBatch defines model for GoalBatch.
 type GoalBatch struct {
@@ -2973,6 +3274,11 @@ type LinkedProjectSummaryDTO struct {
 type ListChannelBindingThreadsResponse struct {
 	MultiThreadEnabled bool                      `json:"multi_thread_enabled"`
 	Threads            []ChannelBindingThreadDTO `json:"threads"`
+}
+
+// ListExternalAuditsResponse defines model for ListExternalAuditsResponse.
+type ListExternalAuditsResponse struct {
+	Audits []ChannelExternalAuditDTO `json:"audits"`
 }
 
 // LiveWorkCountsDTO defines model for LiveWorkCountsDTO.
@@ -3974,6 +4280,12 @@ type SessionInfoResponse struct {
 	SessionId     string    `json:"session_id"`
 }
 
+// SetSystemDefaultChannelRequest defines model for SetSystemDefaultChannelRequest.
+type SetSystemDefaultChannelRequest struct {
+	// Enabled Defaults to true; pass false to clear system default status from this instance.
+	Enabled *bool `json:"enabled,omitempty"`
+}
+
 // SimulateScheduleRequest defines model for SimulateScheduleRequest.
 type SimulateScheduleRequest struct {
 	CapabilityId      *string            `json:"capability_id,omitempty"`
@@ -4417,14 +4729,19 @@ type UpdateChannelBindingPrefsRequestP2pMode string
 
 // UpdateChannelInstanceRequest defines model for UpdateChannelInstanceRequest.
 type UpdateChannelInstanceRequest struct {
-	AccessPolicy      *UpdateChannelInstanceRequestAccessPolicy `json:"access_policy,omitempty"`
-	Config            *map[string]any                           `json:"config,omitempty"`
-	DisplayName       *string                                   `json:"display_name,omitempty"`
-	Enabled           *bool                                     `json:"enabled,omitempty"`
-	MaskId            *string                                   `json:"mask_id,omitempty"`
-	Mode              *UpdateChannelInstanceRequestMode         `json:"mode,omitempty"`
-	NonOwnerReplyText *string                                   `json:"non_owner_reply_text,omitempty"`
-	OwnerExternalId   *string                                   `json:"owner_external_id,omitempty"`
+	AccessPolicy          *UpdateChannelInstanceRequestAccessPolicy      `json:"access_policy,omitempty"`
+	AssistantExecMode     *UpdateChannelInstanceRequestAssistantExecMode `json:"assistant_exec_mode,omitempty"`
+	AssistantMaskId       *string                                        `json:"assistant_mask_id,omitempty"`
+	AssistantRiskAccepted *bool                                          `json:"assistant_risk_accepted,omitempty"`
+	AssistantWhitelist    *AssistantWhitelistDTO                         `json:"assistant_whitelist,omitempty"`
+	Config                *map[string]any                                `json:"config,omitempty"`
+	DisplayName           *string                                        `json:"display_name,omitempty"`
+	Enabled               *bool                                          `json:"enabled,omitempty"`
+	IsSystemDefault       *bool                                          `json:"is_system_default,omitempty"`
+	MaskId                *string                                        `json:"mask_id,omitempty"`
+	Mode                  *UpdateChannelInstanceRequestMode              `json:"mode,omitempty"`
+	NonOwnerReplyText     *string                                        `json:"non_owner_reply_text,omitempty"`
+	OwnerExternalId       *string                                        `json:"owner_external_id,omitempty"`
 
 	// Secrets Optional write-only secret updates; omitted or empty values keep the existing Vault secret unchanged.
 	Secrets *map[string]string `json:"secrets,omitempty"`
@@ -4432,6 +4749,9 @@ type UpdateChannelInstanceRequest struct {
 
 // UpdateChannelInstanceRequestAccessPolicy defines model for UpdateChannelInstanceRequest.AccessPolicy.
 type UpdateChannelInstanceRequestAccessPolicy string
+
+// UpdateChannelInstanceRequestAssistantExecMode defines model for UpdateChannelInstanceRequest.AssistantExecMode.
+type UpdateChannelInstanceRequestAssistantExecMode string
 
 // UpdateChannelInstanceRequestMode defines model for UpdateChannelInstanceRequest.Mode.
 type UpdateChannelInstanceRequestMode string
@@ -4889,6 +5209,13 @@ type ListChannelBindingThreadsParams struct {
 	SessionKey string `form:"session_key" json:"session_key"`
 }
 
+// ListChannelAssistantAuditsParams defines parameters for ListChannelAssistantAudits.
+type ListChannelAssistantAuditsParams struct {
+	Limit    *int    `form:"limit,omitempty" json:"limit,omitempty"`
+	Verdict  *string `form:"verdict,omitempty" json:"verdict,omitempty"`
+	SenderId *string `form:"sender_id,omitempty" json:"sender_id,omitempty"`
+}
+
 // ReconcileChannelLiveCardsParams defines parameters for ReconcileChannelLiveCards.
 type ReconcileChannelLiveCardsParams struct {
 	Channel string `form:"channel" json:"channel"`
@@ -5108,6 +5435,9 @@ type SimulateScheduleJSONRequestBody = SimulateScheduleRequest
 // UpdateCapabilityJSONRequestBody defines body for UpdateCapability for application/json ContentType.
 type UpdateCapabilityJSONRequestBody = UpdateCapabilityProfileRequest
 
+// ExternalAssistantReplyJSONRequestBody defines body for ExternalAssistantReply for application/json ContentType.
+type ExternalAssistantReplyJSONRequestBody = ExternalAssistantReplyRequest
+
 // UpdateChannelBindingPrefsJSONRequestBody defines body for UpdateChannelBindingPrefs for application/json ContentType.
 type UpdateChannelBindingPrefsJSONRequestBody = UpdateChannelBindingPrefsRequest
 
@@ -5120,8 +5450,14 @@ type CreateChannelInstanceJSONRequestBody = CreateChannelInstanceRequest
 // UpdateChannelInstanceJSONRequestBody defines body for UpdateChannelInstance for application/json ContentType.
 type UpdateChannelInstanceJSONRequestBody = UpdateChannelInstanceRequest
 
+// GenerateChannelAssistantConfigJSONRequestBody defines body for GenerateChannelAssistantConfig for application/json ContentType.
+type GenerateChannelAssistantConfigJSONRequestBody = GenerateAssistantConfigRequest
+
 // HeartbeatChannelInstanceJSONRequestBody defines body for HeartbeatChannelInstance for application/json ContentType.
 type HeartbeatChannelInstanceJSONRequestBody = ChannelHeartbeatRequest
+
+// SetSystemDefaultChannelJSONRequestBody defines body for SetSystemDefaultChannel for application/json ContentType.
+type SetSystemDefaultChannelJSONRequestBody = SetSystemDefaultChannelRequest
 
 // TestChannelInstanceJSONRequestBody defines body for TestChannelInstance for application/json ContentType.
 type TestChannelInstanceJSONRequestBody = TestChannelInstanceRequest
@@ -5547,6 +5883,9 @@ type ServerInterface interface {
 	// (GET /api/v1/catalog/models)
 	GetModelCatalog(w http.ResponseWriter, r *http.Request, params GetModelCatalogParams)
 
+	// (POST /api/v1/channels/assistant/reply)
+	ExternalAssistantReply(w http.ResponseWriter, r *http.Request)
+
 	// (GET /api/v1/channels/bindings)
 	ListChannelBindings(w http.ResponseWriter, r *http.Request, params ListChannelBindingsParams)
 
@@ -5571,6 +5910,15 @@ type ServerInterface interface {
 	// (PATCH /api/v1/channels/instances/{id})
 	UpdateChannelInstance(w http.ResponseWriter, r *http.Request, id string)
 
+	// (GET /api/v1/channels/instances/{id}/assistant/audits)
+	ListChannelAssistantAudits(w http.ResponseWriter, r *http.Request, id string, params ListChannelAssistantAuditsParams)
+
+	// (GET /api/v1/channels/instances/{id}/assistant/catalog)
+	GetChannelAssistantCatalog(w http.ResponseWriter, r *http.Request, id string)
+
+	// (POST /api/v1/channels/instances/{id}/assistant/generate-config)
+	GenerateChannelAssistantConfig(w http.ResponseWriter, r *http.Request, id string)
+
 	// (POST /api/v1/channels/instances/{id}/heartbeat)
 	HeartbeatChannelInstance(w http.ResponseWriter, r *http.Request, id string)
 
@@ -5579,6 +5927,9 @@ type ServerInterface interface {
 
 	// (POST /api/v1/channels/instances/{id}/stop)
 	StopChannelInstance(w http.ResponseWriter, r *http.Request, id string)
+
+	// (POST /api/v1/channels/instances/{id}/system-default)
+	SetSystemDefaultChannel(w http.ResponseWriter, r *http.Request, id string)
 
 	// (POST /api/v1/channels/instances/{id}/test)
 	TestChannelInstance(w http.ResponseWriter, r *http.Request, id string)
@@ -6909,6 +7260,20 @@ func (siw *ServerInterfaceWrapper) GetModelCatalog(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// ExternalAssistantReply operation middleware
+func (siw *ServerInterfaceWrapper) ExternalAssistantReply(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ExternalAssistantReply(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListChannelBindings operation middleware
 func (siw *ServerInterfaceWrapper) ListChannelBindings(w http.ResponseWriter, r *http.Request) {
 
@@ -7109,6 +7474,126 @@ func (siw *ServerInterfaceWrapper) UpdateChannelInstance(w http.ResponseWriter, 
 	handler.ServeHTTP(w, r)
 }
 
+// ListChannelAssistantAudits operation middleware
+func (siw *ServerInterfaceWrapper) ListChannelAssistantAudits(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListChannelAssistantAuditsParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "verdict" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "verdict", r.URL.Query(), &params.Verdict, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "verdict"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "verdict", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "sender_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "sender_id", r.URL.Query(), &params.SenderId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "sender_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sender_id", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListChannelAssistantAudits(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetChannelAssistantCatalog operation middleware
+func (siw *ServerInterfaceWrapper) GetChannelAssistantCatalog(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetChannelAssistantCatalog(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GenerateChannelAssistantConfig operation middleware
+func (siw *ServerInterfaceWrapper) GenerateChannelAssistantConfig(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GenerateChannelAssistantConfig(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // HeartbeatChannelInstance operation middleware
 func (siw *ServerInterfaceWrapper) HeartbeatChannelInstance(w http.ResponseWriter, r *http.Request) {
 
@@ -7178,6 +7663,32 @@ func (siw *ServerInterfaceWrapper) StopChannelInstance(w http.ResponseWriter, r 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.StopChannelInstance(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetSystemDefaultChannel operation middleware
+func (siw *ServerInterfaceWrapper) SetSystemDefaultChannel(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetSystemDefaultChannel(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -11316,6 +11827,10 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/channels/instances/{id}/stop", wrapper.StopChannelInstance)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/channels/instances/{id}/test", wrapper.TestChannelInstance)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/channels/instances/{id}/heartbeat", wrapper.HeartbeatChannelInstance)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/channels/instances/{id}/system-default", wrapper.SetSystemDefaultChannel)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/channels/instances/{id}/assistant/catalog", wrapper.GetChannelAssistantCatalog)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/channels/instances/{id}/assistant/generate-config", wrapper.GenerateChannelAssistantConfig)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/channels/instances/{id}/assistant/audits", wrapper.ListChannelAssistantAudits)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/threads/{id}/topic-entries", wrapper.ListTopicEntries)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/threads/{id}/topic-entries", wrapper.AddTopicEntry)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/threads/catalog", wrapper.SearchThreadCatalog)
@@ -11356,6 +11871,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/channels/live-cards", wrapper.UpsertChannelLiveCard)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/channels/live-cards/{id}", wrapper.UpdateChannelLiveCard)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/channels/live-cards/reconcile", wrapper.ReconcileChannelLiveCards)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/channels/assistant/reply", wrapper.ExternalAssistantReply)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/settings", wrapper.GetHubSettings)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/settings", wrapper.UpdateHubSettings)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/threads/{id}/summarize-title", wrapper.SummarizeThreadTitle)

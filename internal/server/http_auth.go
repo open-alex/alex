@@ -115,11 +115,13 @@ type channelPrincipalCtxKey struct{}
 // owner_external_id checks without trusting bridge-supplied routing or identity claims.
 type channelPrincipal struct {
 	InstanceID      string
+	PluginID        string
 	SourceTag       string
 	MaskID          string
 	P2PMode         string
 	DefaultSpaceID  string
 	OwnerExternalID string
+	IsSystemDefault bool
 	AccessPolicy    domain.ChannelAccessPolicy
 }
 
@@ -157,6 +159,7 @@ func isChannelBridgeAllowedEndpoint(r *http.Request) bool {
 	case "POST /api/v1/events",
 		"GET /api/v1/events/stream",
 		"POST /api/v1/channels/route",
+		"POST /api/v1/channels/assistant/reply",
 		"GET /api/v1/channels/bindings",
 		"PATCH /api/v1/channels/bindings",
 		"POST /api/v1/channels/bindings/reset",
@@ -173,6 +176,101 @@ func isChannelBridgeAllowedEndpoint(r *http.Request) bool {
 		"GET /api/v1/runs/{id}/transcript",
 		"POST /api/v1/gates/{id}/resolve",
 		"GET /api/v1/nodes":
+		return true
+	default:
+		return false
+	}
+}
+
+// channelOwnsThread verifies that threadID belongs to the channel instance's sourceTag via either
+// direct SourceChannel provenance or an active ChannelBinding (Opus A11.4 ownership enforcement).
+func (s *Server) channelOwnsThread(ctx context.Context, scope domain.AuthScope, sourceTag, threadID string) (bool, error) {
+	sourceTag = strings.TrimSpace(sourceTag)
+	threadID = strings.TrimSpace(threadID)
+	if sourceTag == "" || threadID == "" || s.store == nil {
+		return false, nil
+	}
+	th, err := s.store.Threads().GetThread(ctx, scope, threadID)
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return false, nil
+		}
+		return false, err
+	}
+	if strings.TrimSpace(th.SourceChannel) == sourceTag {
+		return true, nil
+	}
+	bindings, err := s.store.Routing().ListChannelBindingsByThread(ctx, scope, threadID)
+	if err != nil {
+		return false, err
+	}
+	for _, b := range bindings {
+		if strings.TrimSpace(b.Channel) == sourceTag {
+			return true, nil
+		}
+	}
+	if m, found, mErr := s.store.Matters().GetMatterByThread(ctx, scope, threadID); mErr == nil && found {
+		if strings.TrimSpace(m.SourceChannel) == sourceTag {
+			return true, nil
+		}
+		if m.OriginThreadID != "" && m.OriginThreadID != threadID {
+			return s.channelOwnsThread(ctx, scope, sourceTag, m.OriginThreadID)
+		}
+	}
+	return false, nil
+}
+
+// channelOwnsMatter verifies that matterID belongs to the channel instance's sourceTag.
+func (s *Server) channelOwnsMatter(ctx context.Context, scope domain.AuthScope, sourceTag, matterID string) (bool, error) {
+	sourceTag = strings.TrimSpace(sourceTag)
+	matterID = strings.TrimSpace(matterID)
+	if sourceTag == "" || matterID == "" || s.store == nil {
+		return false, nil
+	}
+	m, err := s.store.Matters().GetMatter(ctx, scope, matterID)
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return false, nil
+		}
+		return false, err
+	}
+	if strings.TrimSpace(m.SourceChannel) == sourceTag {
+		return true, nil
+	}
+	if m.OriginThreadID != "" {
+		if ok, tErr := s.channelOwnsThread(ctx, scope, sourceTag, m.OriginThreadID); tErr != nil || ok {
+			return ok, tErr
+		}
+	}
+	if m.ThreadID != "" {
+		return s.channelOwnsThread(ctx, scope, sourceTag, m.ThreadID)
+	}
+	return false, nil
+}
+
+// resolveSystemDefaultChannelTag returns the canonical source_channel tag of the single
+// System Default Notification Bot for scope, or "" if none is configured/enabled/paired.
+// It NEVER drifts silently to another bot when the default bot is disabled or unpaired.
+func (s *Server) resolveSystemDefaultChannelTag(ctx context.Context, scope domain.AuthScope) string {
+	if s.store == nil || scope.TenantID == "" {
+		return ""
+	}
+	if scope.UserID == "" {
+		scope.UserID = domain.DefaultOwnerUserID
+	}
+	inst, found, err := s.store.Channels().GetSystemDefaultChannelInstance(ctx, scope)
+	if err != nil || !found {
+		return ""
+	}
+	if !inst.Enabled || strings.TrimSpace(inst.OwnerExternalID) == "" {
+		return ""
+	}
+	return inst.SourceChannelTag()
+}
+
+func isUnboundSourceChannel(ch string) bool {
+	switch strings.ToLower(strings.TrimSpace(ch)) {
+	case "", "web", "frontdesk", "system", "timer", "engine", "mcp", "permission_gate", "inbox_reply":
 		return true
 	default:
 		return false
@@ -206,11 +304,13 @@ func (s *Server) lookupChannelPrincipal(ctx context.Context, scope domain.AuthSc
 	}
 	return &channelPrincipal{
 		InstanceID:      inst.ID,
+		PluginID:        strings.TrimSpace(inst.PluginID),
 		SourceTag:       inst.SourceChannelTag(),
 		MaskID:          strings.TrimSpace(inst.MaskID),
 		P2PMode:         normalizedChannelP2PMode(cfg),
 		DefaultSpaceID:  defaultSpace,
 		OwnerExternalID: ownerExt,
+		IsSystemDefault: inst.IsSystemDefault,
 		AccessPolicy:    domain.NormalizeChannelAccessPolicy(inst.AccessPolicy),
 	}, nil
 }

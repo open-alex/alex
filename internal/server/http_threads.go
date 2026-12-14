@@ -455,6 +455,25 @@ func (s *Server) handlePromoteThread(w http.ResponseWriter, r *http.Request, sco
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	threadID := r.PathValue("id")
+	if cp := channelPrincipalFromCtx(r.Context()); cp != nil {
+		opID := strings.TrimSpace(r.Header.Get("X-Alex-Operator-ID"))
+		if opID != "" && !cp.isVerifiedOwner(opID) {
+			s.metrics.SecurityDenials.WithLabelValues("channel_untrusted_sender").Inc()
+			writeJSONError(w, http.StatusForbidden, "untrusted channel operator")
+			return
+		}
+		owns, oErr := s.channelOwnsThread(r.Context(), scope, cp.SourceTag, threadID)
+		if oErr != nil {
+			writeJSONError(w, http.StatusInternalServerError, "failed to verify thread ownership")
+			return
+		}
+		if !owns {
+			s.metrics.SecurityDenials.WithLabelValues("channel_thread_ownership").Inc()
+			writeJSONError(w, http.StatusForbidden, "channel bridge token does not own this thread")
+			return
+		}
+	}
 	var mode domain.MatterMode
 	if req.Mode != nil {
 		mode = domain.MatterMode(*req.Mode)
@@ -761,6 +780,16 @@ func (s *Server) handleRecordChannelMessageRef(w http.ResponseWriter, r *http.Re
 	channel := req.Channel
 	if cp := channelPrincipalFromCtx(r.Context()); cp != nil {
 		channel = cp.SourceTag
+		owns, oErr := s.channelOwnsThread(r.Context(), scope, cp.SourceTag, req.ThreadId)
+		if oErr != nil {
+			writeJSONError(w, http.StatusInternalServerError, "failed to verify thread ownership")
+			return
+		}
+		if !owns {
+			s.metrics.SecurityDenials.WithLabelValues("channel_message_ref_ownership").Inc()
+			writeJSONError(w, http.StatusForbidden, "channel bridge token does not own target thread")
+			return
+		}
 	}
 	if err := s.engine.RecordChannelMessageRef(r.Context(), scope, domain.ChannelMessageRef{
 		Channel:           channel,

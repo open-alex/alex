@@ -1356,6 +1356,87 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/StatusResponse"
+  /api/v1/channels/instances/{id}/system-default:
+    post:
+      operationId: setSystemDefaultChannel
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetSystemDefaultChannelRequest"
+      responses:
+        "200":
+          description: Single-choice system default notification channel updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChannelInstanceDTO"
+  /api/v1/channels/instances/{id}/assistant/catalog:
+    get:
+      operationId: getChannelAssistantCatalog
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Catalog of real Brain docs, Skills, and MCP tools with external_safe eligibility
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AssistantWhitelistCatalogDTO"
+  /api/v1/channels/instances/{id}/assistant/generate-config:
+    post:
+      operationId: generateChannelAssistantConfig
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenerateAssistantConfigRequest"
+      responses:
+        "200":
+          description: Preview-only structured channel assistant policy and RESPONSE.md draft validated against real catalog (never persisted automatically)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GeneratedAssistantConfigDTO"
+  /api/v1/channels/instances/{id}/assistant/audits:
+    get:
+      operationId: listChannelAssistantAudits
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer }
+        - name: verdict
+          in: query
+          schema: { type: string }
+        - name: sender_id
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Isolated Tier-2 external assistant audit records for this channel instance
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListExternalAuditsResponse"
   /api/v1/threads/{id}/topic-entries:
     get:
       operationId: listTopicEntries
@@ -2028,6 +2109,22 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ReconcileChannelLiveCardsResponse"
+  /api/v1/channels/assistant/reply:
+    post:
+      operationId: externalAssistantReply
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExternalAssistantReplyRequest"
+      responses:
+        "200":
+          description: Isolated Tier-2 whitelist assistant reply guarded by multi-turn input/output checks
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExternalAssistantReplyResponse"
   /api/v1/settings:
     get:
       operationId: getHubSettings
@@ -3462,7 +3559,7 @@ components:
             $ref: "#/components/schemas/ChannelFieldSpecDTO"
     ChannelInstanceDTO:
       type: object
-      required: [id, plugin_id, instance_key, display_name, source_channel, mode, enabled, config, configured_secrets, status, binding_count, created_at, updated_at]
+      required: [id, plugin_id, instance_key, display_name, source_channel, mode, enabled, is_system_default, config, configured_secrets, status, binding_count, created_at, updated_at]
       properties:
         id: { type: string }
         plugin_id: { type: string }
@@ -3475,6 +3572,9 @@ components:
           description: Same-origin authenticated URL for the instance's plugin-registered icon asset, if provided.
         mode: { type: string, enum: [managed, external] }
         enabled: { type: boolean }
+        is_system_default:
+          type: boolean
+          description: Single-choice system default notification Bot for system notices, watchdog alerts, and unbound approvals (unpaired instances cannot be selected).
         owner_external_id:
           type: string
           description: Platform-agnostic verified Owner ID on the external channel (e.g. Feishu open_id). Empty means unpaired (fail-closed).
@@ -3485,6 +3585,18 @@ components:
         non_owner_reply_text:
           type: string
           description: Optional static notice sent at most once per 24h per non-owner sender when owner_only rejects a message (empty = silent drop).
+        assistant_mask_id:
+          type: string
+          description: Optional external_safe ChannelMask bound specifically for Tier-2 whitelist assistant replies.
+        assistant_exec_mode:
+          type: string
+          enum: [mcp_only, local_readonly]
+          description: Tier-2 execution sandbox mode (default mcp_only; local_readonly requires explicit risk acknowledgement).
+        assistant_risk_accepted:
+          type: boolean
+          description: Explicit Owner confirmation acknowledging local intranet trust risk when assistant_exec_mode=local_readonly.
+        assistant_whitelist:
+          $ref: "#/components/schemas/AssistantWhitelistDTO"
         config:
           type: object
           additionalProperties: true
@@ -3498,6 +3610,145 @@ components:
         last_heartbeat_at: { type: string, format: date-time, nullable: true }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+    AssistantWhitelistDTO:
+      type: object
+      properties:
+        response_markdown: { type: string }
+        brain_paths:
+          type: array
+          items: { type: string }
+        mcp_tools:
+          type: array
+          items: { type: string }
+        skills:
+          type: array
+          items: { type: string }
+        jev_context_turns: { type: integer }
+        jev_timeout_fallback:
+          type: string
+          enum: [polite_defer, deterministic_only]
+        fallback_reply_text: { type: string }
+    SetSystemDefaultChannelRequest:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+          description: Defaults to true; pass false to clear system default status from this instance.
+    AssistantCatalogDocDTO:
+      type: object
+      required: [path, title, category, visibility, selectable]
+      properties:
+        path: { type: string }
+        title: { type: string }
+        category: { type: string }
+        visibility: { type: string }
+        selectable: { type: boolean }
+        reason: { type: string }
+    AssistantCatalogToolDTO:
+      type: object
+      required: [name, source, description, read_only, external_safe, selectable]
+      properties:
+        name: { type: string }
+        source: { type: string }
+        description: { type: string }
+        read_only: { type: boolean }
+        external_safe: { type: boolean }
+        selectable: { type: boolean }
+        reason: { type: string }
+    AssistantWhitelistCatalogDTO:
+      type: object
+      required: [brain_docs, mcp_tools, skills]
+      properties:
+        brain_docs:
+          type: array
+          items:
+            $ref: "#/components/schemas/AssistantCatalogDocDTO"
+        mcp_tools:
+          type: array
+          items:
+            $ref: "#/components/schemas/AssistantCatalogToolDTO"
+        skills:
+          type: array
+          items:
+            $ref: "#/components/schemas/AssistantCatalogDocDTO"
+    GenerateAssistantConfigRequest:
+      type: object
+      required: [prompt]
+      properties:
+        prompt: { type: string }
+    GeneratedAssistantConfigDTO:
+      type: object
+      required: [summary, access_policy, assistant_exec_mode, requires_risk_ack, response_markdown, whitelist, recommended_brain_paths, recommended_mcp_tools, used_model, dynamic_instance_display]
+      properties:
+        summary: { type: string }
+        access_policy: { type: string, enum: [owner_only, whitelist_assistant] }
+        assistant_exec_mode: { type: string, enum: [mcp_only, local_readonly] }
+        requires_risk_ack: { type: boolean }
+        non_owner_reply_text: { type: string }
+        response_markdown: { type: string }
+        whitelist:
+          $ref: "#/components/schemas/AssistantWhitelistDTO"
+        recommended_brain_paths:
+          type: array
+          items: { type: string }
+        recommended_mcp_tools:
+          type: array
+          items: { type: string }
+        used_model: { type: boolean }
+        dynamic_instance_display: { type: string }
+    ChannelExternalAuditDTO:
+      type: object
+      required: [id, instance_id, source_channel, chat_type, chat_id, sender_external_id, sender_display, context_turns, user_text, final_reply, verdict, input_latency_ms, output_latency_ms, created_at]
+      properties:
+        id: { type: string }
+        instance_id: { type: string }
+        source_channel: { type: string }
+        chat_type: { type: string }
+        chat_id: { type: string }
+        sender_external_id: { type: string }
+        sender_display: { type: string }
+        context_turns: { type: integer }
+        user_text: { type: string }
+        draft_reply: { type: string }
+        final_reply: { type: string }
+        verdict:
+          type: string
+          enum: [passed, blocked_input, revised_output, blocked_output, fallback_error]
+        input_reason: { type: string }
+        output_reason: { type: string }
+        input_latency_ms: { type: integer, format: int64 }
+        output_latency_ms: { type: integer, format: int64 }
+        created_at: { type: string, format: date-time }
+    ListExternalAuditsResponse:
+      type: object
+      required: [audits]
+      properties:
+        audits:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChannelExternalAuditDTO"
+    ExternalAssistantReplyRequest:
+      type: object
+      required: [chat_id, sender_id, text]
+      properties:
+        chat_id: { type: string }
+        chat_type: { type: string }
+        sender_id: { type: string }
+        sender_display: { type: string }
+        message_id: { type: string }
+        text: { type: string }
+    ExternalAssistantReplyResponse:
+      type: object
+      required: [audit_id, reply_text, verdict, input_latency_ms, output_latency_ms, context_turns]
+      properties:
+        audit_id: { type: string }
+        reply_text: { type: string }
+        verdict:
+          type: string
+          enum: [passed, blocked_input, revised_output, blocked_output, fallback_error]
+        input_latency_ms: { type: integer, format: int64 }
+        output_latency_ms: { type: integer, format: int64 }
+        context_turns: { type: integer }
     CreateChannelInstanceRequest:
       type: object
       required: [plugin_id]
@@ -3514,9 +3765,15 @@ components:
           description: Optional reusable ChannelMask ID worn by this channel instance (empty = unmasked Alex).
         mode: { type: string, enum: [managed, external] }
         enabled: { type: boolean }
+        is_system_default: { type: boolean }
         owner_external_id: { type: string }
         access_policy: { type: string, enum: [owner_only, whitelist_assistant] }
         non_owner_reply_text: { type: string }
+        assistant_mask_id: { type: string }
+        assistant_exec_mode: { type: string, enum: [mcp_only, local_readonly] }
+        assistant_risk_accepted: { type: boolean }
+        assistant_whitelist:
+          $ref: "#/components/schemas/AssistantWhitelistDTO"
         config:
           type: object
           additionalProperties: true
@@ -3541,9 +3798,15 @@ components:
         mask_id: { type: string }
         mode: { type: string, enum: [managed, external] }
         enabled: { type: boolean }
+        is_system_default: { type: boolean }
         owner_external_id: { type: string }
         access_policy: { type: string, enum: [owner_only, whitelist_assistant] }
         non_owner_reply_text: { type: string }
+        assistant_mask_id: { type: string }
+        assistant_exec_mode: { type: string, enum: [mcp_only, local_readonly] }
+        assistant_risk_accepted: { type: boolean }
+        assistant_whitelist:
+          $ref: "#/components/schemas/AssistantWhitelistDTO"
         config:
           type: object
           additionalProperties: true

@@ -1203,6 +1203,116 @@ func RunStoreContractSuite(t *testing.T, newStore Factory) {
 			t.Fatalf("GetChannelInstance after update mismatch: %+v err=%v", gotUpdated, err)
 		}
 
+		// A11: Single-choice System Default Notification Bot exclusivity & unpaired rejection.
+		inst2 := domain.ChannelInstance{
+			ID:                     domain.NewID(),
+			TenantID:               scope.TenantID,
+			OwnerUserID:            scope.UserID,
+			PluginID:               "feishu",
+			InstanceKey:            "sec-contract-2",
+			DisplayName:            "Second Bot",
+			Mode:                   domain.ChannelModeExternal,
+			Enabled:                true,
+			OwnerExternalID:        "ou_owner_contract_2",
+			AccessPolicy:           domain.ChannelAccessWhitelistAssistant,
+			AssistantMaskID:        "assistant-mask",
+			AssistantExecMode:      domain.AssistantExecModeLocalReadOnly,
+			AssistantRiskAccepted:  true,
+			AssistantWhitelistJSON: []byte(`{"brain_paths":["public.md"],"jev_context_turns":6}`),
+			CreatedAt:              now,
+			UpdatedAt:              now,
+		}
+		if err := st.Channels().CreateChannelInstance(ctx, inst2); err != nil {
+			t.Fatalf("CreateChannelInstance inst2: %v", err)
+		}
+		unpairedInst := domain.ChannelInstance{
+			ID:          domain.NewID(),
+			TenantID:    scope.TenantID,
+			OwnerUserID: scope.UserID,
+			PluginID:    "feishu",
+			InstanceKey: "sec-contract-unpaired",
+			DisplayName: "Unpaired Bot",
+			Mode:        domain.ChannelModeExternal,
+			Enabled:     true,
+			CreatedAt:   now,
+			UpdatedAt:   now,
+		}
+		if err := st.Channels().CreateChannelInstance(ctx, unpairedInst); err != nil {
+			t.Fatalf("CreateChannelInstance unpaired: %v", err)
+		}
+		if err := st.Channels().SetSystemDefaultChannelInstance(ctx, scope, unpairedInst.ID, now); !errors.Is(err, domain.ErrInvalidInput) {
+			t.Fatalf("unpaired instance must be rejected as system default, got %v", err)
+		}
+		if err := st.Channels().SetSystemDefaultChannelInstance(ctx, scope, instID, now); err != nil {
+			t.Fatalf("SetSystemDefaultChannelInstance inst1: %v", err)
+		}
+		def1, okDef1, err := st.Channels().GetSystemDefaultChannelInstance(ctx, scope)
+		if err != nil || !okDef1 || def1.ID != instID || !def1.IsSystemDefault {
+			t.Fatalf("GetSystemDefaultChannelInstance inst1 mismatch: %+v ok=%v err=%v", def1, okDef1, err)
+		}
+		if err := st.Channels().SetSystemDefaultChannelInstance(ctx, scope, inst2.ID, now.Add(time.Second)); err != nil {
+			t.Fatalf("SetSystemDefaultChannelInstance inst2: %v", err)
+		}
+		def2, okDef2, err := st.Channels().GetSystemDefaultChannelInstance(ctx, scope)
+		if err != nil || !okDef2 || def2.ID != inst2.ID || !def2.IsSystemDefault || def2.AssistantExecMode != domain.AssistantExecModeLocalReadOnly {
+			t.Fatalf("GetSystemDefaultChannelInstance inst2 mismatch: %+v ok=%v err=%v", def2, okDef2, err)
+		}
+		prevDef1, err := st.Channels().GetChannelInstance(ctx, scope, instID)
+		if err != nil || prevDef1.IsSystemDefault {
+			t.Fatalf("previous system default must be cleared atomically, got %+v err=%v", prevDef1, err)
+		}
+		if err := st.Channels().SetSystemDefaultChannelInstance(ctx, scope, "", now.Add(2*time.Second)); err != nil {
+			t.Fatalf("SetSystemDefaultChannelInstance clear: %v", err)
+		}
+		if _, okDefNone, err := st.Channels().GetSystemDefaultChannelInstance(ctx, scope); err != nil || okDefNone {
+			t.Fatalf("expected no system default after clear, ok=%v err=%v", okDefNone, err)
+		}
+
+		// A11: Isolated external colleague audit trail & chronological multi-turn context ordering.
+		a1 := domain.ChannelExternalAudit{
+			ID:               domain.NewID(),
+			InstanceID:       inst2.ID,
+			SourceChannel:    "feishu:sec-contract-2",
+			ChatType:         "p2p",
+			ChatID:           "oc_colleague_1",
+			SenderExternalID: "ou_colleague_1",
+			SenderDisplay:    "Colleague One",
+			ContextTurns:     0,
+			UserText:         "turn 1 question",
+			FinalReply:       "turn 1 answer",
+			Verdict:          domain.ExternalAuditPassed,
+			CreatedAt:        now,
+		}
+		a2 := domain.ChannelExternalAudit{
+			ID:               domain.NewID(),
+			InstanceID:       inst2.ID,
+			SourceChannel:    "feishu:sec-contract-2",
+			ChatType:         "p2p",
+			ChatID:           "oc_colleague_1",
+			SenderExternalID: "ou_colleague_1",
+			SenderDisplay:    "Colleague One",
+			ContextTurns:     1,
+			UserText:         "turn 2 probe",
+			FinalReply:       "polite fallback",
+			Verdict:          domain.ExternalAuditBlockedInput,
+			InputReason:      "prompt_extraction",
+			CreatedAt:        now.Add(time.Second),
+		}
+		if err := st.Channels().CreateExternalAudit(ctx, scope, a1); err != nil {
+			t.Fatalf("CreateExternalAudit a1: %v", err)
+		}
+		if err := st.Channels().CreateExternalAudit(ctx, scope, a2); err != nil {
+			t.Fatalf("CreateExternalAudit a2: %v", err)
+		}
+		listedAudits, err := st.Channels().ListExternalAudits(ctx, scope, inst2.ID, 10)
+		if err != nil || len(listedAudits) != 2 || listedAudits[0].ID != a2.ID {
+			t.Fatalf("ListExternalAudits newest-first mismatch: %+v err=%v", listedAudits, err)
+		}
+		ctxAudits, err := st.Channels().ListRecentExternalContext(ctx, scope, "feishu:sec-contract-2", "oc_colleague_1", "ou_colleague_1", 6)
+		if err != nil || len(ctxAudits) != 2 || ctxAudits[0].ID != a1.ID || ctxAudits[1].ID != a2.ID {
+			t.Fatalf("ListRecentExternalContext chronological order mismatch: %+v err=%v", ctxAudits, err)
+		}
+
 		secTurn, err := st.Threads().CreateTurn(ctx, scope, domain.Turn{
 			ID:          domain.NewID(),
 			ThreadID:    cardThreadID,

@@ -272,9 +272,36 @@ type SendThreadTurnResponse struct {
 
 // PromoteThreadRequest mirrors POST /api/v1/threads/{id}/promote.
 type PromoteThreadRequest struct {
-	Title  string `json:"title"`
-	Intent string `json:"intent,omitempty"`
-	Fork   bool   `json:"fork,omitempty"`
+	Title      string `json:"title"`
+	Intent     string `json:"intent,omitempty"`
+	Fork       bool   `json:"fork,omitempty"`
+	OperatorID string `json:"-"` // forwarded via X-Alex-Operator-ID for channel-bound bridge tokens
+}
+
+// ExternalAssistantReplyRequest mirrors POST /api/v1/channels/assistant/reply.
+type ExternalAssistantReplyRequest struct {
+	ChatID        string `json:"chat_id"`
+	ChatType      string `json:"chat_type,omitempty"`
+	SenderID      string `json:"sender_id"`
+	SenderDisplay string `json:"sender_display,omitempty"`
+	MessageID     string `json:"message_id,omitempty"`
+	Text          string `json:"text"`
+}
+
+// ExternalAssistantReplyResponse mirrors ExternalAssistantReplyResponse from Hub.
+type ExternalAssistantReplyResponse struct {
+	AuditID         string `json:"audit_id"`
+	ReplyText       string `json:"reply_text"`
+	Verdict         string `json:"verdict"`
+	InputLatencyMS  int64  `json:"input_latency_ms"`
+	OutputLatencyMS int64  `json:"output_latency_ms"`
+	ContextTurns    int    `json:"context_turns"`
+}
+
+// ExternalAssistantHubAPI is an optional HubAPI extension used by Runtime when a channel instance
+// is configured in whitelist_assistant mode for isolated Tier-2 non-owner replies.
+type ExternalAssistantHubAPI interface {
+	ExternalAssistantReply(ctx context.Context, req ExternalAssistantReplyRequest) (ExternalAssistantReplyResponse, error)
 }
 
 // PromoteThreadResponse captures the promoted Matter and its canonical Thread.
@@ -518,7 +545,19 @@ func (c *HubClient) SendThreadTurn(ctx context.Context, threadID string, req Sen
 func (c *HubClient) PromoteThreadToMatter(ctx context.Context, threadID string, req PromoteThreadRequest) (PromoteThreadResponse, error) {
 	var out PromoteThreadResponse
 	path := "/api/v1/threads/" + url.PathEscape(threadID) + "/promote"
-	err := c.doJSON(ctx, http.MethodPost, path, req, &out)
+	var headers map[string]string
+	if cleanOp := strings.TrimSpace(req.OperatorID); cleanOp != "" {
+		headers = map[string]string{"X-Alex-Operator-ID": cleanOp}
+	}
+	err := c.doJSONWithHeaders(ctx, http.MethodPost, path, headers, req, &out)
+	return out, err
+}
+
+// ExternalAssistantReply forwards a verified non-owner message to Hub's isolated Tier-2 whitelist
+// assistant pipeline (POST /api/v1/channels/assistant/reply).
+func (c *HubClient) ExternalAssistantReply(ctx context.Context, req ExternalAssistantReplyRequest) (ExternalAssistantReplyResponse, error) {
+	var out ExternalAssistantReplyResponse
+	err := c.doJSON(ctx, http.MethodPost, "/api/v1/channels/assistant/reply", req, &out)
 	return out, err
 }
 

@@ -107,6 +107,9 @@ type RunContext struct {
 	SpaceID                string
 	MaskID                 string
 	ToolProfile            string
+	SenderTrust            domain.SenderTrust
+	Audience               domain.Audience
+	SourceChannel          string
 	ReadOnly               bool
 	AllowedToolsRestricted bool
 	AllowedTools           []string
@@ -351,6 +354,22 @@ type ProjectMetaProvider interface {
 	GetProjectMeta(ctx context.Context, scope domain.AuthScope, spaceID, projectID, repoID string, vis domain.Visibility) (ProjectMetaCatalog, error)
 }
 
+// EgressHelper is the narrow Engine port backing Tier-3 shared-group egress tools
+// (alex_dm_owner and alex_disclosure_preview).
+type EgressHelper interface {
+	SendOwnerPrivateDM(ctx context.Context, scope domain.AuthScope, preferredChannel, title, body, threadID, matterID string) error
+	PreviewDisclosure(ctx context.Context, scope domain.AuthScope, draftText string) (safe bool, findings []string)
+}
+
+// ExternalSafeToolInfo describes one read-only external_safe MCP tool selectable in A11 whitelist configuration.
+type ExternalSafeToolInfo struct {
+	Name        string
+	Source      string
+	Description string
+	ReadOnly    bool
+	External    bool
+}
+
 // Deps supplies narrow domain ports to the unified MCP Gateway.
 type Deps struct {
 	Access interface {
@@ -373,6 +392,7 @@ type Deps struct {
 	MatterOpener       MatterOpener
 	TimerScheduler     TimerScheduler
 	Updates            ThreadUpdatePoster
+	Egress             EgressHelper
 	SecretGrants       SecretGrantOpener
 	PermissionRequests CapabilityPermissionRequester
 	Artifacts          ArtifactPort
@@ -492,8 +512,10 @@ func NewGateway(deps Deps) *Gateway {
 		externalOnly := auth.vis == domain.VisibilityExternalSafe
 		includeAdmin := rc.ToolProfile != domain.ToolProfileStandard
 		hasExternals := len(g.externals[tenantID]) > 0
-		if rc.AllowedToolsRestricted || len(rc.AllowedTools) > 0 || (rc.toolAccess != nil && hasExternals) {
-			return g.buildServerLocked(tenantID, externalOnly, rc.AllowedToolsRestricted || len(rc.AllowedTools) > 0, rc.AllowedTools, rc.toolAccess, includeAdmin)
+		isSharedGroup := rc.Audience == domain.AudienceSharedGroup
+		allowOwnerDM := isSharedGroup && rc.SenderTrust == domain.SenderTrustOwner && !externalOnly
+		if rc.AllowedToolsRestricted || len(rc.AllowedTools) > 0 || (rc.toolAccess != nil && hasExternals) || isSharedGroup {
+			return g.buildServerLocked(tenantID, externalOnly, rc.AllowedToolsRestricted || len(rc.AllowedTools) > 0, rc.AllowedTools, rc.toolAccess, includeAdmin, isSharedGroup, allowOwnerDM)
 		}
 		set := &g.builtinSrvs
 		if hasExternals {
@@ -1251,6 +1273,89 @@ func (g *Gateway) ListExternalServers(scope domain.AuthScope) []ExternalServerIn
 	return out
 }
 
+// ListExternalSafeReadOnlyTools returns built-in and registered external MCP tools together with
+// external_safe & read_only eligibility flags so the Tier-2 whitelist UI can allow selecting safe
+// read-only tools while displaying physically locked private/write tools as non-selectable.
+func (g *Gateway) ListExternalSafeReadOnlyTools(scope domain.AuthScope) []ExternalSafeToolInfo {
+	out := []ExternalSafeToolInfo{
+		{
+			Name:        "alex_context_search",
+			Source:      "builtin",
+			Description: "检索已授权的公开知识库与公开事件（external_safe 只读）",
+			ReadOnly:    true,
+			External:    true,
+		},
+		{
+			Name:        "alex_brain_read",
+			Source:      "builtin",
+			Description: "读取白名单内公开知识文档（external_safe 只读）",
+			ReadOnly:    true,
+			External:    true,
+		},
+	}
+	if g.deps.Graph != nil {
+		out = append(out, ExternalSafeToolInfo{
+			Name:        "alex_graph_neighbors",
+			Source:      "builtin",
+			Description: "查询公开知识图谱邻接关系（external_safe 只读）",
+			ReadOnly:    true,
+			External:    true,
+		})
+	}
+	// Built-in private/write tools are explicitly surfaced as non-selectable so the owner sees
+	// physical security boundaries in the whitelist UI.
+	out = append(out,
+		ExternalSafeToolInfo{
+			Name:        "alex_secret_use",
+			Source:      "builtin",
+			Description: "读取或注入 Vault 密钥凭据（高危私有能力，物理锁定）",
+			ReadOnly:    false,
+			External:    false,
+		},
+		ExternalSafeToolInfo{
+			Name:        "alex_open_matter",
+			Source:      "builtin",
+			Description: "派生跨节点写任务或后台事项（写操作，物理锁定）",
+			ReadOnly:    false,
+			External:    false,
+		},
+		ExternalSafeToolInfo{
+			Name:        "alex_brain_write",
+			Source:      "builtin",
+			Description: "写入或修改知识库文档（写操作，物理锁定）",
+			ReadOnly:    false,
+			External:    false,
+		},
+		ExternalSafeToolInfo{
+			Name:        "alex_dm_owner",
+			Source:      "builtin",
+			Description: "仅限主人在公共群触发时私聊汇报敏感结果（仅三档主人可见）",
+			ReadOnly:    false,
+			External:    false,
+		},
+	)
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+	byName := g.externals[scope.TenantID]
+	names := slices.Sorted(maps.Keys(byName))
+	for _, srvName := range names {
+		conn := byName[srvName]
+		if conn == nil {
+			continue
+		}
+		for _, t := range conn.tools {
+			out = append(out, ExternalSafeToolInfo{
+				Name:        srvName + "__" + t.Name,
+				Source:      "mcp:" + srvName,
+				Description: t.Description,
+				ReadOnly:    true,
+				External:    conn.cfg.ExternalSafe,
+			})
+		}
+	}
+	return out
+}
+
 // ServeMCP serves one Streamable HTTP MCP request under the caller's AuthScope and Visibility.
 func (g *Gateway) ServeMCP(w http.ResponseWriter, r *http.Request, scope domain.AuthScope, visibility domain.Visibility) {
 	switch visibility {
@@ -1288,9 +1393,9 @@ func (g *Gateway) ServeMCP(w http.ResponseWriter, r *http.Request, scope domain.
 
 func (g *Gateway) buildServerSetLocked(tenantID string) serverSet {
 	return serverSet{
-		privateSrv:  g.buildServerLocked(tenantID, false, false, nil, nil, true),
-		standardSrv: g.buildServerLocked(tenantID, false, false, nil, nil, false),
-		externalSrv: g.buildServerLocked(tenantID, true, false, nil, nil, false),
+		privateSrv:  g.buildServerLocked(tenantID, false, false, nil, nil, true, false, false),
+		standardSrv: g.buildServerLocked(tenantID, false, false, nil, nil, false, false, false),
+		externalSrv: g.buildServerLocked(tenantID, true, false, nil, nil, false, false, false),
 	}
 }
 
@@ -1307,7 +1412,7 @@ func (g *Gateway) rebuildTenantLocked(tenantID string) {
 	g.tenantSrvs[tenantID] = &set
 }
 
-func (g *Gateway) buildServerLocked(tenantID string, externalOnly, restricted bool, allowedTools []string, toolAccess map[string]bool, includeAdmin bool) *sdkmcp.Server {
+func (g *Gateway) buildServerLocked(tenantID string, externalOnly, restricted bool, allowedTools []string, toolAccess map[string]bool, includeAdmin, isSharedGroup, allowOwnerDM bool) *sdkmcp.Server {
 	srv := sdkmcp.NewServer(&sdkmcp.Implementation{
 		Name:    "alex-mcp",
 		Version: "0.2.0",
@@ -1387,6 +1492,20 @@ func (g *Gateway) buildServerLocked(tenantID string, externalOnly, restricted bo
 				Name:        "alex_post_update",
 				Description: "Send a standalone natural message segment to the current conversation channel immediately (e.g., report background/conclusions before opening an approval Gate or sending a multi-part update). Channel-agnostic; avoid repeating the exact same text in your final response.",
 			}, g.toolPostUpdate)
+		}
+
+		// Tier-3 shared-group egress helper tools (A11.4): physically registered ONLY in shared_group runs.
+		if allowOwnerDM && g.deps.Egress != nil && isAllowed("alex_dm_owner") {
+			sdkmcp.AddTool(srv, &sdkmcp.Tool{
+				Name:        "alex_dm_owner",
+				Description: "Send private details (such as host paths, node diagnostics, credentials context, or internal notes) strictly to the verified Owner's private DM while keeping the shared group chat reply clean and non-sensitive. Available ONLY when Owner invokes you in a shared group.",
+			}, g.toolDMOwner)
+		}
+		if isSharedGroup && g.deps.Egress != nil && isAllowed("alex_disclosure_preview") {
+			sdkmcp.AddTool(srv, &sdkmcp.Tool{
+				Name:        "alex_disclosure_preview",
+				Description: "Run a zero-latency deterministic privacy & credential leak scan on a draft shared-group reply before sending it publicly.",
+			}, g.toolDisclosurePreview)
 		}
 
 		if isAllowed("alex_schedule_wakeup") {
@@ -2479,6 +2598,57 @@ func (g *Gateway) toolArtifactGet(ctx context.Context, _ *sdkmcp.CallToolRequest
 		Encoding:   enc,
 		Content:    content,
 	}, nil
+}
+
+type dmOwnerToolInput struct {
+	Title string `json:"title,omitempty"`
+	Body  string `json:"body"`
+}
+
+type dmOwnerToolOutput struct {
+	Sent bool `json:"sent"`
+}
+
+func (g *Gateway) toolDMOwner(ctx context.Context, _ *sdkmcp.CallToolRequest, in dmOwnerToolInput) (*sdkmcp.CallToolResult, dmOwnerToolOutput, error) {
+	auth := authFromContext(ctx)
+	rc := runContextFromContext(ctx)
+	start := time.Now()
+	if g.deps.Egress == nil {
+		g.recordToolMetric("alex_dm_owner", auth.vis, "error", start)
+		return nil, dmOwnerToolOutput{}, errors.New("owner DM egress helper unavailable")
+	}
+	if auth.vis == domain.VisibilityExternalSafe || rc.SenderTrust != domain.SenderTrustOwner || rc.Audience != domain.AudienceSharedGroup {
+		g.deps.Metrics.SecurityDenials.WithLabelValues("mcp_dm_owner_denied").Inc()
+		g.recordToolMetric("alex_dm_owner", auth.vis, "denied", start)
+		return nil, dmOwnerToolOutput{}, errors.New("alex_dm_owner is only permitted for verified owner turns in shared group chats")
+	}
+	if err := g.deps.Egress.SendOwnerPrivateDM(ctx, auth.scope, rc.SourceChannel, in.Title, in.Body, rc.ThreadID, rc.MatterID); err != nil {
+		g.recordToolMetric("alex_dm_owner", auth.vis, "error", start)
+		return nil, dmOwnerToolOutput{}, err
+	}
+	g.recordToolMetric("alex_dm_owner", auth.vis, "ok", start)
+	return nil, dmOwnerToolOutput{Sent: true}, nil
+}
+
+type disclosurePreviewToolInput struct {
+	Draft string `json:"draft"`
+}
+
+type disclosurePreviewToolOutput struct {
+	Safe     bool     `json:"safe"`
+	Findings []string `json:"findings,omitempty"`
+}
+
+func (g *Gateway) toolDisclosurePreview(ctx context.Context, _ *sdkmcp.CallToolRequest, in disclosurePreviewToolInput) (*sdkmcp.CallToolResult, disclosurePreviewToolOutput, error) {
+	auth := authFromContext(ctx)
+	start := time.Now()
+	if g.deps.Egress == nil {
+		g.recordToolMetric("alex_disclosure_preview", auth.vis, "error", start)
+		return nil, disclosurePreviewToolOutput{}, errors.New("disclosure preview helper unavailable")
+	}
+	safe, findings := g.deps.Egress.PreviewDisclosure(ctx, auth.scope, in.Draft)
+	g.recordToolMetric("alex_disclosure_preview", auth.vis, "ok", start)
+	return nil, disclosurePreviewToolOutput{Safe: safe, Findings: findings}, nil
 }
 
 type postUpdateToolInput struct {

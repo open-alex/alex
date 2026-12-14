@@ -118,8 +118,24 @@ func (s *Server) handleMCPAuthed(w http.ResponseWriter, r *http.Request) {
 			}
 			var brainWritePrefix string
 			var brainWriteDenyFiles []string
+			var runSenderTrust domain.SenderTrust
+			var runAudience domain.Audience
+			var runSourceChannel string
+			if rec.RunCapability.TurnID != "" && s.store != nil {
+				if tRec, tErr := s.store.Threads().GetTurn(r.Context(), scope, rec.RunCapability.TurnID); tErr == nil {
+					runSenderTrust = tRec.SenderTrust
+					runAudience = tRec.Audience
+					runSourceChannel = strings.TrimSpace(tRec.SourceChannel)
+				}
+			}
 			if rec.RunCapability.MatterID != "" && s.store != nil {
 				if mRec, mErr := s.store.Matters().GetMatter(r.Context(), scope, rec.RunCapability.MatterID); mErr == nil {
+					if runAudience == "" {
+						runAudience = mRec.Audience
+					}
+					if runSourceChannel == "" {
+						runSourceChannel = strings.TrimSpace(mRec.SourceChannel)
+					}
 					if mRec.SourceChannel == domain.RepoProfilerSourceChannel {
 						if _, repoSlug, ok := domain.ParseRepoProfilerSourceRef(mRec.SourceRef); ok {
 							brainWritePrefix = "spaces/" + mRec.SpaceID + "/repos/" + repoSlug + "/"
@@ -137,6 +153,9 @@ func (s *Server) handleMCPAuthed(w http.ResponseWriter, r *http.Request) {
 				SpaceID:                rec.RunCapability.SpaceID,
 				MaskID:                 rec.RunCapability.MaskID,
 				ToolProfile:            runToolProfile,
+				SenderTrust:            runSenderTrust,
+				Audience:               runAudience,
+				SourceChannel:          runSourceChannel,
 				ReadOnly:               runReadOnly,
 				AllowedToolsRestricted: rec.RunCapability.AllowedToolsRestricted,
 				AllowedTools:           rec.RunCapability.AllowedTools,

@@ -308,10 +308,15 @@ type ChannelRepo interface {
 	GetChannelInstance(ctx context.Context, scope AuthScope, id string) (ChannelInstance, error)
 	GetChannelInstanceByKey(ctx context.Context, scope AuthScope, pluginID, instanceKey string) (ChannelInstance, error)
 	GetChannelInstanceByHubTokenID(ctx context.Context, scope AuthScope, hubTokenID string) (ChannelInstance, error)
+	GetSystemDefaultChannelInstance(ctx context.Context, scope AuthScope) (ChannelInstance, bool, error)
+	SetSystemDefaultChannelInstance(ctx context.Context, scope AuthScope, instanceID string, updatedAt time.Time) error
 	ListChannelInstances(ctx context.Context, scope AuthScope) ([]ChannelInstance, error)
 	UpdateChannelInstance(ctx context.Context, scope AuthScope, inst ChannelInstance) error
 	UpdateChannelRuntimeState(ctx context.Context, scope AuthScope, id string, status ChannelStatus, lastErr string, heartbeatAt *time.Time) error
 	DeleteChannelInstance(ctx context.Context, scope AuthScope, id string) error
+	CreateExternalAudit(ctx context.Context, scope AuthScope, audit ChannelExternalAudit) error
+	ListExternalAudits(ctx context.Context, scope AuthScope, instanceID string, limit int) ([]ChannelExternalAudit, error)
+	ListRecentExternalContext(ctx context.Context, scope AuthScope, sourceChannel, chatID, senderExternalID string, limit int) ([]ChannelExternalAudit, error)
 }
 
 // ExternalMCPRepo persists tenant-scoped external MCP upstream server registrations.
