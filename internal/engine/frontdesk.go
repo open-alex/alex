@@ -300,19 +300,13 @@ func (s *Service) SendFrontDeskMessage(ctx context.Context, scope domain.AuthSco
 	latencyMS := time.Since(start).Milliseconds()
 
 	gen := s.resolveTextGenerator(ctx, scope, cfg)
-	top1ID, top1Prob, top2ID, top2Prob := topTwoCandidateProbs(clsOut, candidates)
-	highConfFloor := max(triageHighConfidenceThreshold, cfg.EffectiveDisambiguateThreshold())
-	// When user sets a lower threshold (e.g. 0.55) or higher threshold (e.g. 0.80), honor it directly.
-	if cfg.DisambiguateThreshold >= 0.40 && cfg.DisambiguateThreshold <= 0.95 {
-		highConfFloor = cfg.DisambiguateThreshold
-	}
+	highConfFloor := effectiveTriageHighFloor(cfg)
+	dec := decideTopicRoute(clsOut, candidates, highConfFloor)
 
 	// Lane 4b (High-Entropy Ambiguity): never guess when two active streams are close or below configured confidence floor.
-	if top1ID != "" && top2ID != "" &&
-		top1Prob >= triageAmbiguousFloor && top2Prob >= triageAmbiguousFloor &&
-		((top1Prob-top2Prob) < triageConfidenceMargin || top1Prob < highConfFloor) {
+	if dec.Kind == topicRouteAmbiguous {
 		trace := buildTriageTrace("Layer 1 · 高熵拦截", clsOut, latencyMS, "AMBIGUOUS_ASK_USER", candidates, fallbackReason)
-		res, rErr := s.openFrontDeskDisambiguation(ctx, scope, mainThread, prompt, top1ID, top1Prob, top2ID, top2Prob, candidates, trace)
+		res, rErr := s.openFrontDeskDisambiguation(ctx, scope, mainThread, prompt, dec.Top1ID, dec.Top1Prob, dec.Top2ID, dec.Top2Prob, candidates, trace)
 		if rErr == nil && len(in.Attachments) > 0 {
 			now := s.now()
 			s.attachReceiptTurnAttachments(ctx, scope, res.Turn, in.Attachments, now)
@@ -329,15 +323,15 @@ func (s *Service) SendFrontDeskMessage(ctx context.Context, scope domain.AuthSco
 	}
 
 	// High-confidence hit on an existing active stream.
-	if top1ID != "" && top1Prob >= highConfFloor && (top1Prob-top2Prob) >= triageConfidenceMargin {
+	if dec.Kind == topicRouteCandidate {
 		if clsOut.IsStatusInquiry >= triageStatusInquiryThreshold {
 			// Lane 2 (Read Status): answer from snapshot without disturbing or waking the worker.
 			trace := buildTriageTrace("Layer 1 · 只读快照", clsOut, latencyMS, "READ_STREAM_STATUS", candidates, fallbackReason)
-			return s.answerStreamStatusReadOnly(ctx, scope, mainThread, top1ID, prompt, gen, trace)
+			return s.answerStreamStatusReadOnly(ctx, scope, mainThread, dec.Top1ID, prompt, gen, trace)
 		}
 		// Lane 4a (Route Stream): deliver to matched stream and record 1-line receipt in Front-Desk.
 		trace := buildTriageTrace("Layer 1 · 自动归并", clsOut, latencyMS, "ROUTE_EXISTING_STREAM", candidates, fallbackReason)
-		res, rErr := s.routeMatchedStream(ctx, scope, mainThread, top1ID, in, prompt, trace)
+		res, rErr := s.routeMatchedStream(ctx, scope, mainThread, dec.Top1ID, in, prompt, trace)
 		if rErr == nil {
 			s.attachReceiptTurnAttachments(ctx, scope, res.Turn, in.Attachments, s.now())
 		}
@@ -1529,11 +1523,16 @@ func (s *Service) loadActiveStreamCandidates(ctx context.Context, scope domain.A
 			Group:      group,
 		})
 		if len(cands) < maxTriageCandidates {
+			excerpt := ""
+			if latestTurnPtr != nil {
+				excerpt = compactUserExcerpt(latestTurnPtr.UserText, 120)
+			}
 			cands = append(cands, TriageCandidate{
-				ThreadID:   th.ID,
-				Title:      title,
-				StatusLine: status,
-				Group:      group,
+				ThreadID:        th.ID,
+				Title:           title,
+				StatusLine:      status,
+				Group:           group,
+				LastUserExcerpt: excerpt,
 			})
 		}
 	}
@@ -1649,20 +1648,23 @@ func (s *Service) runClassifier(
 	candidates []TriageCandidate,
 	recentEphemeral int,
 ) (ClassifierOutput, string) {
+	var fallbackReason string
 	s.triageMu.RLock()
 	override := s.triageClassifier
 	s.triageMu.RUnlock()
 	if override != nil {
-		if out, err := override.Classify(ctx, prompt, candidates, recentEphemeral); err == nil {
+		out, err := override.Classify(ctx, prompt, candidates, recentEphemeral)
+		if err == nil {
 			return out, ""
 		}
+		fallbackReason = "classifier override failed: " + err.Error()
+		obs.Logger(ctx).Warn("triage classifier override failed; falling back", "err", err)
 	}
 
 	timeout := time.Duration(cfg.TimeoutMS) * time.Millisecond
 	if timeout <= 0 {
 		timeout = DefaultTriageTimeoutMS * time.Millisecond
 	}
-	var fallbackReason string
 
 	// 1. Try Jev System-1 when allowed by mode and JEV_API_KEY is present in Vault.
 	if mode != domain.TriageModeLocalOnly {

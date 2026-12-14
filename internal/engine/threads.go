@@ -115,8 +115,8 @@ type PromoteThreadInput struct {
 }
 
 // RouteInboundChannelInput supplies vendor-agnostic IM metadata for Hub-side thread routing.
-// No idle timeout is applied; direct chats remain on a continuous Thread unless explicitly reset
-// or directed at a historical card/thread via reply references.
+// No idle timeout is applied; direct chats remain on a continuous Thread unless explicitly reset,
+// directed at a historical card/thread via reply references, or routed via single-bot multi-thread.
 type RouteInboundChannelInput struct {
 	Channel         string
 	SessionKey      string
@@ -130,14 +130,20 @@ type RouteInboundChannelInput struct {
 	MaskID          string // optional ChannelMask ID worn by this channel instance (empty = unmasked Alex)
 	DefaultTitle    string
 	SourceActor     string
+	MessageText     string // clean plain user text without quote blocks (optional; used when multi_thread_enabled)
+	HasAttachments  bool   // true when message carries image/file/audio attachments
+	IsSlashCommand  bool   // true for slash commands (deterministic rule 0 bypass)
 }
 
 // RouteInboundChannelResult identifies the resolved Thread, optional backing Matter, and binding preferences.
 type RouteInboundChannelResult struct {
-	Thread    domain.Thread
-	Matter    *domain.Matter
-	Binding   domain.ChannelBinding
-	MatchedBy string // "message_ref" | "thread_binding" | "channel_binding" | "main_thread" | "dedicated_thread"
+	Thread           domain.Thread
+	Matter           *domain.Matter
+	Binding          domain.ChannelBinding
+	MatchedBy        string // "message_ref" | "thread_binding" | "channel_binding" | "main_thread" | "dedicated_thread" | "multi_thread_match" | "multi_thread_new" | "multi_thread_default"
+	DecisionRule     string // structured rule hit in the routing priority stack
+	RoutingNote      string // optional non-intrusive one-line footer hint on ambiguous routing
+	CreatedNewThread bool
 }
 
 // EnsureMainThread returns the canonical persistent main conversation Thread for spaceID,
@@ -2863,7 +2869,9 @@ func (s *Service) ResolveInboundRoute(ctx context.Context, scope domain.AuthScop
 		return RouteInboundChannelResult{}, fmt.Errorf("engine.route.get_binding: %w", err)
 	}
 
-	// 1. Direct reply/quote citation routes strictly back to the referenced Thread (e.g. an older Matter card).
+	// 1. Direct reply/quote citation routes strictly back to the referenced Thread (e.g. an older Matter card
+	//    or a prior candidate topic thread in this chat).
+	archivedRefFallbackNote := ""
 	for _, refMsgID := range []string{strings.TrimSpace(in.ParentMessageID), strings.TrimSpace(in.RootMessageID)} {
 		if refMsgID == "" {
 			continue
@@ -2875,9 +2883,104 @@ func (s *Service) ResolveInboundRoute(ctx context.Context, scope domain.AuthScop
 		if !found {
 			continue
 		}
-		if t, tErr := s.store.Threads().GetThread(ctx, scope, ref.ThreadID); tErr == nil {
-			return s.buildRouteResult(ctx, scope, t, binding, "message_ref"), nil
+		t, tErr := s.store.Threads().GetThread(ctx, scope, ref.ThreadID)
+		if tErr != nil {
+			continue
 		}
+		now := s.now()
+		prevActiveID := binding.ActiveThreadID
+		multiThreadOn := hasBinding && binding.Prefs.MultiThreadEnabled != nil && *binding.Prefs.MultiThreadEnabled
+		rule := "message_ref"
+
+		if !s.isThreadAcceptingInbound(ctx, scope, t) {
+			// If the quoted thread is an archived plain topic member of this binding (e.g. auto-archived
+			// after 24h idle), reopen it transparently so follow-up quotes never fail with 409 conflict (Opus P1-3).
+			reopened := false
+			if hasBinding && !in.IsSlashCommand && t.State == domain.ThreadStateArchived && t.Kind == domain.ThreadKindTopic {
+				if _, hasMatter, mErr := s.store.Matters().GetMatterByThread(ctx, scope, t.ID); mErr == nil && !hasMatter {
+					if members, memErr := s.store.Routing().ListChannelBindingThreads(ctx, scope, channel, sessionKey, 64); memErr == nil {
+						for _, m := range members {
+							if m.ThreadID != t.ID {
+								continue
+							}
+							t.State = domain.ThreadStateOpen
+							t.UpdatedAt = now
+							if uErr := s.store.Threads().UpdateThread(ctx, scope, t); uErr == nil {
+								binding.ActiveThreadID = t.ID
+								binding.UpdatedAt = now
+								if bErr := s.store.Routing().UpsertChannelBinding(ctx, scope, binding); bErr != nil {
+									obs.Logger(ctx).Debug("update binding active_thread on reopened message_ref failed", "thread_id", t.ID, "err", bErr)
+								}
+								if bErr := s.store.Routing().UpsertChannelBindingThread(ctx, scope, domain.ChannelBindingThread{
+									Channel:      channel,
+									SessionKey:   sessionKey,
+									ThreadID:     t.ID,
+									Role:         m.Role,
+									AutoCreated:  m.AutoCreated,
+									LastRoutedAt: now,
+									CreatedAt:    m.CreatedAt,
+								}); bErr != nil {
+									obs.Logger(ctx).Debug("touch binding thread on reopened message_ref failed", "thread_id", t.ID, "err", bErr)
+								}
+								reopened = true
+								rule = "message_ref_reopened"
+								s.notifyThreadUpdated(scope.TenantID, t)
+							}
+							break
+						}
+					}
+				}
+			}
+			if !reopened {
+				archivedRefFallbackNote = "原话题已归档或已结束，已归入当前话题继续"
+				break
+			}
+		} else if hasBinding && !in.IsSlashCommand {
+			// When quoting an open thread that belongs to this chat's multi-thread pool,
+			// promote it to the chat's most-recently-routed thread so follow-ups stick.
+			if members, mErr := s.store.Routing().ListChannelBindingThreads(ctx, scope, channel, sessionKey, 64); mErr == nil {
+				for _, m := range members {
+					if m.ThreadID == t.ID {
+						binding.ActiveThreadID = t.ID
+						binding.UpdatedAt = now
+						if uErr := s.store.Routing().UpsertChannelBinding(ctx, scope, binding); uErr != nil {
+							obs.Logger(ctx).Debug("update binding active_thread on message_ref failed", "thread_id", t.ID, "err", uErr)
+						}
+						if uErr := s.store.Routing().UpsertChannelBindingThread(ctx, scope, domain.ChannelBindingThread{
+							Channel:      channel,
+							SessionKey:   sessionKey,
+							ThreadID:     t.ID,
+							Role:         m.Role,
+							AutoCreated:  m.AutoCreated,
+							LastRoutedAt: now,
+							CreatedAt:    m.CreatedAt,
+						}); uErr != nil {
+							obs.Logger(ctx).Debug("touch binding thread on message_ref failed", "thread_id", t.ID, "err", uErr)
+						}
+						break
+					}
+				}
+			}
+		}
+		res := s.buildRouteResult(ctx, scope, t, binding, "message_ref")
+		res.DecisionRule = rule
+		if multiThreadOn || prevActiveID != t.ID {
+			s.recordChannelRouteDecision(ctx, scope, spaceID, channelRouteAudit{
+				Rule:           rule,
+				Channel:        channel,
+				SessionKey:     sessionKey,
+				ActiveThreadID: prevActiveID,
+				ChosenThreadID: t.ID,
+			})
+		}
+		return res, nil
+	}
+
+	attachArchivedRefNote := func(res RouteInboundChannelResult, err error) (RouteInboundChannelResult, error) {
+		if err == nil && archivedRefFallbackNote != "" && res.RoutingNote == "" {
+			res.RoutingNote = archivedRefFallbackNote
+		}
+		return res, err
 	}
 
 	effectiveMaskID := strings.TrimSpace(in.MaskID)
@@ -2898,11 +3001,25 @@ func (s *Service) ResolveInboundRoute(ctx context.Context, scope domain.AuthScop
 					obs.Logger(ctx).Debug("sync origin_mask_id on bound thread failed", "thread_id", t.ID, "err", uErr)
 				}
 			}
-			matched := "channel_binding"
-			if in.ThreadKey != "" {
-				matched = "thread_binding"
+			return attachArchivedRefNote(s.resolveExistingBindingRoute(ctx, scope, in, spaceID, effectiveMaskID, binding, t))
+		}
+		// If the previously active candidate thread was archived (e.g. 24h single-turn auto-archive),
+		// fall back to this binding's canonical open default thread instead of minting a duplicate default.
+		if members, mErr := s.store.Routing().ListChannelBindingThreads(ctx, scope, channel, sessionKey, 32); mErr == nil {
+			for _, m := range members {
+				if m.Role != domain.ChannelBindingThreadDefault || m.ThreadID == binding.ActiveThreadID {
+					continue
+				}
+				if defTh, gErr := s.store.Threads().GetThread(ctx, scope, m.ThreadID); gErr == nil && s.isThreadAcceptingInbound(ctx, scope, defTh) {
+					now := s.now()
+					binding.ActiveThreadID = defTh.ID
+					binding.UpdatedAt = now
+					if uErr := s.store.Routing().UpsertChannelBinding(ctx, scope, binding); uErr != nil {
+						obs.Logger(ctx).Debug("restore default active_thread_id failed", "thread_id", defTh.ID, "err", uErr)
+					}
+					return attachArchivedRefNote(s.resolveExistingBindingRoute(ctx, scope, in, spaceID, effectiveMaskID, binding, defTh))
+				}
 			}
-			return s.buildRouteResult(ctx, scope, t, binding, matched), nil
 		}
 	}
 
@@ -2947,6 +3064,7 @@ func (s *Service) ResolveInboundRoute(ctx context.Context, scope domain.AuthScop
 	if err != nil {
 		return RouteInboundChannelResult{}, err
 	}
+	now := s.now()
 	binding = domain.ChannelBinding{
 		Channel:        channel,
 		SessionKey:     sessionKey,
@@ -2954,13 +3072,26 @@ func (s *Service) ResolveInboundRoute(ctx context.Context, scope domain.AuthScop
 		ThreadKey:      strings.TrimSpace(in.ThreadKey),
 		ChatType:       strings.TrimSpace(in.ChatType),
 		ActiveThreadID: target.ID,
+		MaskIDOverride: binding.MaskIDOverride,
 		Prefs:          binding.Prefs,
-		UpdatedAt:      s.now(),
+		UpdatedAt:      now,
 	}
 	if err := s.store.Routing().UpsertChannelBinding(ctx, scope, binding); err != nil {
 		return RouteInboundChannelResult{}, fmt.Errorf("engine.route.upsert_binding: %w", err)
 	}
-	return s.buildRouteResult(ctx, scope, target, binding, matchedBy), nil
+	if err := s.store.Routing().UpsertChannelBindingThread(ctx, scope, domain.ChannelBindingThread{
+		Channel:      channel,
+		SessionKey:   sessionKey,
+		ThreadID:     target.ID,
+		Role:         domain.ChannelBindingThreadDefault,
+		LastRoutedAt: now,
+		CreatedAt:    now,
+	}); err != nil {
+		obs.Logger(ctx).Warn("upsert initial channel_binding_thread failed", "channel", channel, "session_key", sessionKey, "thread_id", target.ID, "err", err)
+	}
+	res := s.buildRouteResult(ctx, scope, target, binding, matchedBy)
+	res.DecisionRule = matchedBy
+	return attachArchivedRefNote(res, nil)
 }
 
 func (s *Service) isThreadAcceptingInbound(ctx context.Context, scope domain.AuthScope, t domain.Thread) bool {
@@ -3020,6 +3151,7 @@ func (s *Service) ResetChannelBinding(
 	if err != nil {
 		return domain.Thread{}, domain.ChannelBinding{}, err
 	}
+	now := s.now()
 	binding := domain.ChannelBinding{
 		Channel:        channel,
 		SessionKey:     sessionKey,
@@ -3027,23 +3159,45 @@ func (s *Service) ResetChannelBinding(
 		ThreadKey:      strings.TrimSpace(threadKey),
 		ChatType:       strings.TrimSpace(chatType),
 		ActiveThreadID: target.ID,
+		MaskIDOverride: existing.MaskIDOverride,
 		Prefs:          existing.Prefs,
-		UpdatedAt:      s.now(),
+		UpdatedAt:      now,
 	}
 	if err := s.store.Routing().UpsertChannelBinding(ctx, scope, binding); err != nil {
 		return domain.Thread{}, domain.ChannelBinding{}, err
 	}
+	role := domain.ChannelBindingThreadCandidate
+	if strings.EqualFold(strings.TrimSpace(targetMode), "main") {
+		role = domain.ChannelBindingThreadDefault
+	} else {
+		// Ensure existing default member is preserved; if no members exist yet, new thread becomes default.
+		if members, mErr := s.store.Routing().ListChannelBindingThreads(ctx, scope, channel, sessionKey, 8); mErr == nil && len(members) == 0 {
+			role = domain.ChannelBindingThreadDefault
+		}
+	}
+	if err := s.store.Routing().UpsertChannelBindingThread(ctx, scope, domain.ChannelBindingThread{
+		Channel:      channel,
+		SessionKey:   sessionKey,
+		ThreadID:     target.ID,
+		Role:         role,
+		LastRoutedAt: now,
+		CreatedAt:    now,
+	}); err != nil {
+		obs.Logger(ctx).Warn("upsert channel_binding_thread on reset failed", "channel", channel, "session_key", sessionKey, "thread_id", target.ID, "err", err)
+	}
 	return target, binding, nil
 }
 
-// UpdateChannelBindingPrefs updates harness/model/show_process defaults on a Hub-persisted channel binding.
+// UpdateChannelBindingPrefs updates harness/model/show_process/multi_thread_enabled defaults on a Hub-persisted channel binding.
 func (s *Service) UpdateChannelBindingPrefs(
 	ctx context.Context,
 	scope domain.AuthScope,
 	route RouteInboundChannelInput,
 	harness, model *string,
 	showProcess *bool,
+	multiThreadEnabled *bool,
 ) (domain.ChannelBinding, error) {
+	route.IsSlashCommand = true
 	resolved, err := s.ResolveInboundRoute(ctx, scope, route)
 	if err != nil {
 		return domain.ChannelBinding{}, err
@@ -3069,6 +3223,10 @@ func (s *Service) UpdateChannelBindingPrefs(
 	if showProcess != nil {
 		v := *showProcess
 		b.Prefs.ShowProcess = &v
+	}
+	if multiThreadEnabled != nil {
+		v := *multiThreadEnabled
+		b.Prefs.MultiThreadEnabled = &v
 	}
 	b.UpdatedAt = s.now()
 	if err := s.store.Routing().UpsertChannelBinding(ctx, scope, b); err != nil {

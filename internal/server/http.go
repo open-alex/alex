@@ -953,6 +953,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/channels/bindings", s.withAuth(s.handleListChannelBindings, false))
 	mux.HandleFunc("PATCH /api/v1/channels/bindings", s.withAuth(s.handleUpdateChannelBindingPrefs, true))
 	mux.HandleFunc("POST /api/v1/channels/bindings/reset", s.withAuth(s.handleResetChannelBinding, true))
+	mux.HandleFunc("GET /api/v1/channels/bindings/threads", s.withAuth(s.handleListChannelBindingThreads, false))
 	mux.HandleFunc("POST /api/v1/channels/message-refs", s.withAuth(s.handleRecordChannelMessageRef, true))
 	mux.HandleFunc("POST /api/v1/channels/live-cards", s.withAuth(s.handleUpsertChannelLiveCard, true))
 	mux.HandleFunc("PATCH /api/v1/channels/live-cards/{id}", s.withAuth(s.handleUpdateChannelLiveCard, true))

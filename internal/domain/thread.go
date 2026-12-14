@@ -220,9 +220,32 @@ func WorkspaceKey(workdir, repoDir string) string {
 
 // ChannelBindingPrefs persists per-channel conversational defaults inside Hub SQLite.
 type ChannelBindingPrefs struct {
-	Harness     string `json:"harness,omitempty"`
-	Model       string `json:"model,omitempty"`
-	ShowProcess *bool  `json:"show_process,omitempty"`
+	Harness            string `json:"harness,omitempty"`
+	Model              string `json:"model,omitempty"`
+	ShowProcess        *bool  `json:"show_process,omitempty"`
+	MultiThreadEnabled *bool  `json:"multi_thread_enabled,omitempty"`
+}
+
+// ChannelBindingThreadRole classifies a thread's membership role within a single IM chat binding.
+type ChannelBindingThreadRole string
+
+// ChannelBindingThreadRole values distinguish the canonical default thread from routed candidate threads.
+const (
+	ChannelBindingThreadDefault   ChannelBindingThreadRole = "default"
+	ChannelBindingThreadCandidate ChannelBindingThreadRole = "candidate"
+)
+
+// ChannelBindingThread links an IM chat locus (channel, session_key) to one of its participating Threads.
+type ChannelBindingThread struct {
+	TenantID     string
+	OwnerUserID  string
+	Channel      string
+	SessionKey   string
+	ThreadID     string
+	Role         ChannelBindingThreadRole
+	AutoCreated  bool
+	LastRoutedAt time.Time
+	CreatedAt    time.Time
 }
 
 // ChannelBinding maps a vendor-agnostic external conversation locus (channel instance tag + session_key)
@@ -382,6 +405,9 @@ type ChannelRoutingRepo interface {
 	ListChannelBindingsByThread(ctx context.Context, scope AuthScope, threadID string) ([]ChannelBinding, error)
 	ListChannelBindingsByChannel(ctx context.Context, scope AuthScope, channel string) ([]ChannelBinding, error)
 	DeleteChannelBinding(ctx context.Context, scope AuthScope, channel, sessionKey string) error
+	UpsertChannelBindingThread(ctx context.Context, scope AuthScope, member ChannelBindingThread) error
+	ListChannelBindingThreads(ctx context.Context, scope AuthScope, channel, sessionKey string, limit int) ([]ChannelBindingThread, error)
+	ListSingleTurnIdleChannelCandidates(ctx context.Context, scope AuthScope, cutoff time.Time, limit int) ([]string, error)
 	ClaimChannelMessageRef(ctx context.Context, scope AuthScope, ref ChannelMessageRef) (ChannelMessageRef, bool, error)
 	RecordChannelMessageRef(ctx context.Context, scope AuthScope, ref ChannelMessageRef) error
 	LookupChannelMessageRef(ctx context.Context, scope AuthScope, channel, externalMessageID string) (ChannelMessageRef, bool, error)

@@ -37,6 +37,24 @@ func (e ArtifactDTOVisibility) Valid() bool {
 	}
 }
 
+// Defines values for ChannelBindingThreadDTORole.
+const (
+	Candidate ChannelBindingThreadDTORole = "candidate"
+	Default   ChannelBindingThreadDTORole = "default"
+)
+
+// Valid indicates whether the value is a known member of the ChannelBindingThreadDTORole enum.
+func (e ChannelBindingThreadDTORole) Valid() bool {
+	switch e {
+	case Candidate:
+		return true
+	case Default:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ChannelFieldSpecDTOKind.
 const (
 	Bool   ChannelFieldSpecDTOKind = "bool"
@@ -1808,10 +1826,24 @@ type ChannelBindingDTO struct {
 
 // ChannelBindingPrefsDTO defines model for ChannelBindingPrefsDTO.
 type ChannelBindingPrefsDTO struct {
-	Harness     *string `json:"harness,omitempty"`
-	Model       *string `json:"model,omitempty"`
-	ShowProcess *bool   `json:"show_process"`
+	Harness            *string `json:"harness,omitempty"`
+	Model              *string `json:"model,omitempty"`
+	MultiThreadEnabled *bool   `json:"multi_thread_enabled"`
+	ShowProcess        *bool   `json:"show_process"`
 }
+
+// ChannelBindingThreadDTO defines model for ChannelBindingThreadDTO.
+type ChannelBindingThreadDTO struct {
+	Active       bool                        `json:"active"`
+	LastRoutedAt time.Time                   `json:"last_routed_at"`
+	Role         ChannelBindingThreadDTORole `json:"role"`
+	StatusLine   *string                     `json:"status_line,omitempty"`
+	ThreadId     string                      `json:"thread_id"`
+	Title        string                      `json:"title"`
+}
+
+// ChannelBindingThreadDTORole defines model for ChannelBindingThreadDTO.Role.
+type ChannelBindingThreadDTORole string
 
 // ChannelFieldOptionDTO defines model for ChannelFieldOptionDTO.
 type ChannelFieldOptionDTO struct {
@@ -2866,6 +2898,12 @@ type LinkedProjectSummaryDTO struct {
 	Title     string `json:"title"`
 }
 
+// ListChannelBindingThreadsResponse defines model for ListChannelBindingThreadsResponse.
+type ListChannelBindingThreadsResponse struct {
+	MultiThreadEnabled bool                      `json:"multi_thread_enabled"`
+	Threads            []ChannelBindingThreadDTO `json:"threads"`
+}
+
 // LiveWorkCountsDTO defines model for LiveWorkCountsDTO.
 type LiveWorkCountsDTO struct {
 	Needs   int `json:"needs"`
@@ -3606,7 +3644,10 @@ type RouteInboundChannelRequest struct {
 	ChatId          *string                            `json:"chat_id,omitempty"`
 	ChatType        *string                            `json:"chat_type,omitempty"`
 	DefaultTitle    *string                            `json:"default_title,omitempty"`
+	HasAttachments  *bool                              `json:"has_attachments,omitempty"`
+	IsSlashCommand  *bool                              `json:"is_slash_command,omitempty"`
 	MaskId          *string                            `json:"mask_id,omitempty"`
+	MessageText     *string                            `json:"message_text,omitempty"`
 	P2pMode         *RouteInboundChannelRequestP2pMode `json:"p2p_mode,omitempty"`
 	ParentMessageId *string                            `json:"parent_message_id,omitempty"`
 	RootMessageId   *string                            `json:"root_message_id,omitempty"`
@@ -3621,10 +3662,13 @@ type RouteInboundChannelRequestP2pMode string
 
 // RouteInboundChannelResponse defines model for RouteInboundChannelResponse.
 type RouteInboundChannelResponse struct {
-	Binding   ChannelBindingDTO `json:"binding"`
-	MatchedBy string            `json:"matched_by"`
-	Matter    *MatterDTO        `json:"matter,omitempty"`
-	Thread    ThreadDTO         `json:"thread"`
+	Binding          ChannelBindingDTO `json:"binding"`
+	CreatedNewThread *bool             `json:"created_new_thread,omitempty"`
+	DecisionRule     *string           `json:"decision_rule,omitempty"`
+	MatchedBy        string            `json:"matched_by"`
+	Matter           *MatterDTO        `json:"matter,omitempty"`
+	RoutingNote      *string           `json:"routing_note,omitempty"`
+	Thread           ThreadDTO         `json:"thread"`
 }
 
 // RunDTO defines model for RunDTO.
@@ -4273,18 +4317,19 @@ type UpdateCapabilityProfileRequest struct {
 
 // UpdateChannelBindingPrefsRequest defines model for UpdateChannelBindingPrefsRequest.
 type UpdateChannelBindingPrefsRequest struct {
-	Channel      string                                   `json:"channel"`
-	ChatId       *string                                  `json:"chat_id,omitempty"`
-	ChatType     *string                                  `json:"chat_type,omitempty"`
-	DefaultTitle *string                                  `json:"default_title,omitempty"`
-	Harness      *string                                  `json:"harness,omitempty"`
-	MaskId       *string                                  `json:"mask_id,omitempty"`
-	Model        *string                                  `json:"model,omitempty"`
-	P2pMode      *UpdateChannelBindingPrefsRequestP2pMode `json:"p2p_mode,omitempty"`
-	SessionKey   string                                   `json:"session_key"`
-	ShowProcess  *bool                                    `json:"show_process,omitempty"`
-	SpaceId      *string                                  `json:"space_id,omitempty"`
-	ThreadKey    *string                                  `json:"thread_key,omitempty"`
+	Channel            string                                   `json:"channel"`
+	ChatId             *string                                  `json:"chat_id,omitempty"`
+	ChatType           *string                                  `json:"chat_type,omitempty"`
+	DefaultTitle       *string                                  `json:"default_title,omitempty"`
+	Harness            *string                                  `json:"harness,omitempty"`
+	MaskId             *string                                  `json:"mask_id,omitempty"`
+	Model              *string                                  `json:"model,omitempty"`
+	MultiThreadEnabled *bool                                    `json:"multi_thread_enabled,omitempty"`
+	P2pMode            *UpdateChannelBindingPrefsRequestP2pMode `json:"p2p_mode,omitempty"`
+	SessionKey         string                                   `json:"session_key"`
+	ShowProcess        *bool                                    `json:"show_process,omitempty"`
+	SpaceId            *string                                  `json:"space_id,omitempty"`
+	ThreadKey          *string                                  `json:"thread_key,omitempty"`
 }
 
 // UpdateChannelBindingPrefsRequestP2pMode defines model for UpdateChannelBindingPrefsRequest.P2pMode.
@@ -4750,6 +4795,12 @@ type GetModelCatalogParams struct {
 type ListChannelBindingsParams struct {
 	Channel  *string `form:"channel,omitempty" json:"channel,omitempty"`
 	ThreadId *string `form:"thread_id,omitempty" json:"thread_id,omitempty"`
+}
+
+// ListChannelBindingThreadsParams defines parameters for ListChannelBindingThreads.
+type ListChannelBindingThreadsParams struct {
+	Channel    string `form:"channel" json:"channel"`
+	SessionKey string `form:"session_key" json:"session_key"`
 }
 
 // ReconcileChannelLiveCardsParams defines parameters for ReconcileChannelLiveCards.
@@ -5418,6 +5469,9 @@ type ServerInterface interface {
 
 	// (POST /api/v1/channels/bindings/reset)
 	ResetChannelBinding(w http.ResponseWriter, r *http.Request)
+
+	// (GET /api/v1/channels/bindings/threads)
+	ListChannelBindingThreads(w http.ResponseWriter, r *http.Request, params ListChannelBindingThreadsParams)
 
 	// (GET /api/v1/channels/instances)
 	ListChannelInstances(w http.ResponseWriter, r *http.Request)
@@ -6834,6 +6888,52 @@ func (siw *ServerInterfaceWrapper) ResetChannelBinding(w http.ResponseWriter, r 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ResetChannelBinding(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListChannelBindingThreads operation middleware
+func (siw *ServerInterfaceWrapper) ListChannelBindingThreads(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListChannelBindingThreadsParams
+
+	// ------------- Required query parameter "channel" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "channel", r.URL.Query(), &params.Channel, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "channel"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "channel", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "session_key" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "session_key", r.URL.Query(), &params.SessionKey, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "session_key"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_key", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListChannelBindingThreads(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -11165,6 +11265,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/channels/bindings", wrapper.ListChannelBindings)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/channels/bindings", wrapper.UpdateChannelBindingPrefs)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/channels/bindings/reset", wrapper.ResetChannelBinding)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/channels/bindings/threads", wrapper.ListChannelBindingThreads)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/channels/message-refs", wrapper.RecordChannelMessageRef)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/channels/live-cards", wrapper.UpsertChannelLiveCard)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/channels/live-cards/{id}", wrapper.UpdateChannelLiveCard)

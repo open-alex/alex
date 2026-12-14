@@ -1094,5 +1094,69 @@ func RunStoreContractSuite(t *testing.T, newStore Factory) {
 		if pruned, err := st.Routing().PruneSettledChannelLiveCards(ctx, now.Add(-24*time.Hour)); err != nil || pruned != 1 {
 			t.Fatalf("PruneSettledChannelLiveCards: pruned=%d err=%v", pruned, err)
 		}
+
+		// 6. Wave 6.B1 ChannelBindingThread membership, role preservation, and 24h single-turn idle candidate query.
+		oldAt := now.Add(-30 * time.Hour)
+		defThID := domain.NewID()
+		candIdleID := domain.NewID()
+		candMultiID := domain.NewID()
+		for _, th := range []domain.Thread{
+			{ID: defThID, SpaceID: domain.SeedDefaultSpaceID, OwnerUserID: scope.UserID, Kind: domain.ThreadKindTopic, State: domain.ThreadStateOpen, Title: "default", CreatedAt: oldAt, UpdatedAt: oldAt},
+			{ID: candIdleID, SpaceID: domain.SeedDefaultSpaceID, OwnerUserID: scope.UserID, Kind: domain.ThreadKindTopic, State: domain.ThreadStateOpen, Title: "idle-1turn", CreatedAt: oldAt, UpdatedAt: oldAt},
+			{ID: candMultiID, SpaceID: domain.SeedDefaultSpaceID, OwnerUserID: scope.UserID, Kind: domain.ThreadKindTopic, State: domain.ThreadStateOpen, Title: "multi-2turns", CreatedAt: oldAt, UpdatedAt: oldAt},
+		} {
+			if err := st.Threads().CreateThread(ctx, scope, th); err != nil {
+				t.Fatalf("CreateThread(%s): %v", th.Title, err)
+			}
+		}
+		if _, err := st.Threads().CreateTurn(ctx, scope, domain.Turn{ID: domain.NewID(), ThreadID: candIdleID, Origin: "channel", UserText: "one", CreatedAt: oldAt, UpdatedAt: oldAt}); err != nil {
+			t.Fatalf("CreateTurn(idle): %v", err)
+		}
+		for i := range 2 {
+			if _, err := st.Threads().CreateTurn(ctx, scope, domain.Turn{ID: domain.NewID(), ThreadID: candMultiID, Origin: "channel", UserText: fmt.Sprintf("turn-%d", i), CreatedAt: oldAt, UpdatedAt: oldAt}); err != nil {
+				t.Fatalf("CreateTurn(multi %d): %v", i, err)
+			}
+		}
+		if err := st.Routing().UpsertChannelBindingThread(ctx, scope, domain.ChannelBindingThread{
+			Channel: "feishu:b1", SessionKey: "oc_b1", ThreadID: defThID, Role: domain.ChannelBindingThreadDefault, LastRoutedAt: oldAt, CreatedAt: oldAt,
+		}); err != nil {
+			t.Fatalf("UpsertChannelBindingThread(default): %v", err)
+		}
+		// Upserting the same default thread as candidate must NOT downgrade its default role.
+		if err := st.Routing().UpsertChannelBindingThread(ctx, scope, domain.ChannelBindingThread{
+			Channel: "feishu:b1", SessionKey: "oc_b1", ThreadID: defThID, Role: domain.ChannelBindingThreadCandidate, LastRoutedAt: oldAt.Add(time.Minute),
+		}); err != nil {
+			t.Fatalf("UpsertChannelBindingThread(preserve default): %v", err)
+		}
+		for _, id := range []string{candIdleID, candMultiID} {
+			if err := st.Routing().UpsertChannelBindingThread(ctx, scope, domain.ChannelBindingThread{
+				Channel: "feishu:b1", SessionKey: "oc_b1", ThreadID: id, Role: domain.ChannelBindingThreadCandidate, AutoCreated: true, LastRoutedAt: oldAt, CreatedAt: oldAt,
+			}); err != nil {
+				t.Fatalf("UpsertChannelBindingThread(cand): %v", err)
+			}
+		}
+		// Manual /new candidate (AutoCreated=false) must NOT be returned for 24h auto-archive.
+		manualID := domain.NewID()
+		if err := st.Threads().CreateThread(ctx, scope, domain.Thread{
+			ID: manualID, SpaceID: domain.SeedDefaultSpaceID, OwnerUserID: scope.UserID, Kind: domain.ThreadKindTopic, State: domain.ThreadStateOpen, Title: "manual-new", CreatedAt: oldAt, UpdatedAt: oldAt,
+		}); err != nil {
+			t.Fatalf("CreateThread(manual-new): %v", err)
+		}
+		if err := st.Routing().UpsertChannelBindingThread(ctx, scope, domain.ChannelBindingThread{
+			Channel: "feishu:b1", SessionKey: "oc_b1", ThreadID: manualID, Role: domain.ChannelBindingThreadCandidate, AutoCreated: false, LastRoutedAt: oldAt, CreatedAt: oldAt,
+		}); err != nil {
+			t.Fatalf("UpsertChannelBindingThread(manual): %v", err)
+		}
+		members, err := st.Routing().ListChannelBindingThreads(ctx, scope, "feishu:b1", "oc_b1", 10)
+		if err != nil || len(members) != 4 {
+			t.Fatalf("ListChannelBindingThreads: got %+v err=%v", members, err)
+		}
+		if members[0].ThreadID != defThID || members[0].Role != domain.ChannelBindingThreadDefault {
+			t.Fatalf("expected default thread first with preserved default role, got %+v", members[0])
+		}
+		idleIDs, err := st.Routing().ListSingleTurnIdleChannelCandidates(ctx, scope, now.Add(-24*time.Hour), 10)
+		if err != nil || len(idleIDs) != 1 || idleIDs[0] != candIdleID {
+			t.Fatalf("ListSingleTurnIdleChannelCandidates: got %+v want [%s] err=%v", idleIDs, candIdleID, err)
+		}
 	})
 }

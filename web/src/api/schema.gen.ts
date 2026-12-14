@@ -1524,6 +1524,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/channels/bindings/threads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listChannelBindingThreads"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/channels/message-refs": {
         parameters: {
             query?: never;
@@ -3722,6 +3738,7 @@ export interface components {
             harness?: string;
             model?: string;
             show_process?: boolean | null;
+            multi_thread_enabled?: boolean | null;
         };
         ChannelBindingDTO: {
             channel: string;
@@ -3835,12 +3852,18 @@ export interface components {
             mask_id?: string;
             default_title?: string;
             source_actor?: string;
+            message_text?: string;
+            has_attachments?: boolean;
+            is_slash_command?: boolean;
         };
         RouteInboundChannelResponse: {
             thread: components["schemas"]["ThreadDTO"];
             matter?: components["schemas"]["MatterDTO"];
             binding: components["schemas"]["ChannelBindingDTO"];
             matched_by: string;
+            decision_rule?: string;
+            routing_note?: string;
+            created_new_thread?: boolean;
         };
         UpdateChannelBindingPrefsRequest: {
             channel: string;
@@ -3856,6 +3879,21 @@ export interface components {
             harness?: string;
             model?: string;
             show_process?: boolean;
+            multi_thread_enabled?: boolean;
+        };
+        ChannelBindingThreadDTO: {
+            thread_id: string;
+            /** @enum {string} */
+            role: "default" | "candidate";
+            title: string;
+            status_line?: string;
+            /** Format: date-time */
+            last_routed_at: string;
+            active: boolean;
+        };
+        ListChannelBindingThreadsResponse: {
+            multi_thread_enabled: boolean;
+            threads: components["schemas"]["ChannelBindingThreadDTO"][];
         };
         ResetChannelBindingRequest: {
             channel: string;
@@ -7745,6 +7783,29 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RouteInboundChannelResponse"];
+                };
+            };
+        };
+    };
+    listChannelBindingThreads: {
+        parameters: {
+            query: {
+                channel: string;
+                session_key: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Open threads participating in a single IM chat binding */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListChannelBindingThreadsResponse"];
                 };
             };
         };

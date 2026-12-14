@@ -468,6 +468,9 @@ func (s *Server) handleRouteInboundChannel(w http.ResponseWriter, r *http.Reques
 		MaskID:          optStr(req.MaskId),
 		DefaultTitle:    optStr(req.DefaultTitle),
 		SourceActor:     optStr(req.SourceActor),
+		MessageText:     optStr(req.MessageText),
+		HasAttachments:  req.HasAttachments != nil && *req.HasAttachments,
+		IsSlashCommand:  req.IsSlashCommand != nil && *req.IsSlashCommand,
 	})
 	if err != nil {
 		writeJSONError(w, statusForDomainErr(err), err.Error())
@@ -477,6 +480,18 @@ func (s *Server) handleRouteInboundChannel(w http.ResponseWriter, r *http.Reques
 		Thread:    toThreadDTO(res.Thread),
 		Binding:   toChannelBindingDTO(res.Binding),
 		MatchedBy: res.MatchedBy,
+	}
+	if res.DecisionRule != "" {
+		v := res.DecisionRule
+		resp.DecisionRule = &v
+	}
+	if res.RoutingNote != "" {
+		v := res.RoutingNote
+		resp.RoutingNote = &v
+	}
+	if res.CreatedNewThread {
+		v := true
+		resp.CreatedNewThread = &v
 	}
 	if res.Matter != nil {
 		md := toMatterDTO(*res.Matter)
@@ -530,13 +545,47 @@ func (s *Server) handleUpdateChannelBindingPrefs(w http.ResponseWriter, r *http.
 		ChatType:     optStr(req.ChatType),
 		SpaceID:      optStr(req.SpaceId),
 		P2PMode:      p2pMode,
+		MaskID:       optStr(req.MaskId),
 		DefaultTitle: optStr(req.DefaultTitle),
-	}, req.Harness, req.Model, req.ShowProcess)
+	}, req.Harness, req.Model, req.ShowProcess, req.MultiThreadEnabled)
 	if err != nil {
 		writeJSONError(w, statusForDomainErr(err), err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, toChannelBindingDTO(updated))
+}
+
+func (s *Server) handleListChannelBindingThreads(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	channel := strings.TrimSpace(r.URL.Query().Get("channel"))
+	sessionKey := strings.TrimSpace(r.URL.Query().Get("session_key"))
+	if channel == "" || sessionKey == "" {
+		writeJSONError(w, http.StatusBadRequest, "channel and session_key query parameters required")
+		return
+	}
+	items, enabled, err := s.engine.ListChannelBindingThreadSummaries(r.Context(), scope, channel, sessionKey)
+	if err != nil {
+		writeJSONError(w, statusForDomainErr(err), err.Error())
+		return
+	}
+	out := make([]openapi.ChannelBindingThreadDTO, 0, len(items))
+	for _, it := range items {
+		dto := openapi.ChannelBindingThreadDTO{
+			ThreadId:     it.ThreadID,
+			Role:         openapi.ChannelBindingThreadDTORole(it.Role),
+			Title:        it.Title,
+			LastRoutedAt: it.LastRoutedAt,
+			Active:       it.Active,
+		}
+		if it.StatusLine != "" {
+			v := it.StatusLine
+			dto.StatusLine = &v
+		}
+		out = append(out, dto)
+	}
+	writeJSON(w, http.StatusOK, openapi.ListChannelBindingThreadsResponse{
+		MultiThreadEnabled: enabled,
+		Threads:            out,
+	})
 }
 
 func (s *Server) handleResetChannelBinding(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
@@ -963,7 +1012,8 @@ func toOpenAPIAttachments(in []domain.InputAttachment) []openapi.InputAttachment
 
 func toChannelBindingDTO(b domain.ChannelBinding) openapi.ChannelBindingDTO {
 	prefs := openapi.ChannelBindingPrefsDTO{
-		ShowProcess: b.Prefs.ShowProcess,
+		ShowProcess:        b.Prefs.ShowProcess,
+		MultiThreadEnabled: b.Prefs.MultiThreadEnabled,
 	}
 	if b.Prefs.Harness != "" {
 		v := b.Prefs.Harness

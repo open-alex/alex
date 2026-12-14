@@ -1039,9 +1039,146 @@ func (b *repoBundle) DeleteChannelBinding(ctx context.Context, scope domain.Auth
 	if err != nil {
 		return err
 	}
-	return b.store.classifyErr(b.w.WithContext(ctx).
-		Where("tenant_id = ? AND channel = ? AND session_key = ?", scope.TenantID, channel, sessionKey).
-		Delete(&channelBindingRow{}).Error)
+	return b.store.classifyErr(b.w.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("tenant_id = ? AND channel = ? AND session_key = ?", scope.TenantID, channel, sessionKey).
+			Delete(&channelBindingThreadRow{}).Error; err != nil {
+			return err
+		}
+		return tx.Where("tenant_id = ? AND channel = ? AND session_key = ?", scope.TenantID, channel, sessionKey).
+			Delete(&channelBindingRow{}).Error
+	}))
+}
+
+func (b *repoBundle) UpsertChannelBindingThread(ctx context.Context, scope domain.AuthScope, member domain.ChannelBindingThread) error {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return err
+	}
+	channel := strings.TrimSpace(member.Channel)
+	sessionKey := strings.TrimSpace(member.SessionKey)
+	threadID := strings.TrimSpace(member.ThreadID)
+	if channel == "" || sessionKey == "" || threadID == "" {
+		return fmt.Errorf("channel_binding_thread requires channel, session_key, and thread_id: %w", domain.ErrInvalidInput)
+	}
+	role := member.Role
+	if role != domain.ChannelBindingThreadDefault && role != domain.ChannelBindingThreadCandidate {
+		role = domain.ChannelBindingThreadCandidate
+	}
+	now := time.Now().UTC()
+	lastRouted := member.LastRoutedAt
+	if lastRouted.IsZero() {
+		lastRouted = now
+	}
+	createdAt := member.CreatedAt
+	if createdAt.IsZero() {
+		createdAt = lastRouted
+	}
+	ownerUserID := strings.TrimSpace(member.OwnerUserID)
+	if ownerUserID == "" {
+		ownerUserID = scope.UserID
+	}
+	autoCreated := 0
+	if member.AutoCreated {
+		autoCreated = 1
+	}
+	return b.store.classifyErr(b.w.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if role == domain.ChannelBindingThreadDefault {
+			if err := tx.Model(&channelBindingThreadRow{}).
+				Where("tenant_id = ? AND channel = ? AND session_key = ? AND thread_id <> ? AND role = ?",
+					scope.TenantID, channel, sessionKey, threadID, string(domain.ChannelBindingThreadDefault)).
+				Updates(map[string]any{"role": string(domain.ChannelBindingThreadCandidate)}).Error; err != nil {
+				return err
+			}
+		}
+		return tx.Exec(
+			`INSERT INTO channel_binding_threads(tenant_id, owner_user_id, channel, session_key, thread_id, role, auto_created, last_routed_at, created_at)
+			 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
+			 ON CONFLICT(tenant_id, channel, session_key, thread_id) DO UPDATE SET
+			   owner_user_id = CASE WHEN channel_binding_threads.owner_user_id = '' THEN excluded.owner_user_id ELSE channel_binding_threads.owner_user_id END,
+			   role = CASE WHEN channel_binding_threads.role = 'default' OR excluded.role = 'default' THEN 'default' ELSE excluded.role END,
+			   auto_created = CASE WHEN channel_binding_threads.auto_created = 1 OR excluded.auto_created = 1 THEN 1 ELSE 0 END,
+			   last_routed_at = CASE WHEN excluded.last_routed_at > channel_binding_threads.last_routed_at THEN excluded.last_routed_at ELSE channel_binding_threads.last_routed_at END`,
+			scope.TenantID, ownerUserID, channel, sessionKey, threadID, string(role), autoCreated, lastRouted.UTC().UnixNano(), createdAt.UTC().UnixNano(),
+		).Error
+	}))
+}
+
+func (b *repoBundle) ListChannelBindingThreads(ctx context.Context, scope domain.AuthScope, channel, sessionKey string, limit int) ([]domain.ChannelBindingThread, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return nil, err
+	}
+	if limit <= 0 || limit > 64 {
+		limit = 32
+	}
+	var rows []channelBindingThreadRow
+	if err := b.r.WithContext(ctx).Raw(`
+		SELECT cbt.tenant_id, cbt.owner_user_id, cbt.channel, cbt.session_key, cbt.thread_id, cbt.role, cbt.auto_created, cbt.last_routed_at, cbt.created_at
+		FROM channel_binding_threads cbt
+		JOIN threads t ON t.tenant_id = cbt.tenant_id AND t.id = cbt.thread_id
+		WHERE cbt.tenant_id = ? AND t.owner_user_id = ? AND cbt.channel = ? AND cbt.session_key = ?
+		ORDER BY CASE WHEN cbt.role = 'default' THEN 0 ELSE 1 END ASC,
+		         CASE WHEN t.state = 'open' THEN 0 ELSE 1 END ASC,
+		         cbt.last_routed_at DESC
+		LIMIT ?`,
+		scope.TenantID, scope.UserID, strings.TrimSpace(channel), strings.TrimSpace(sessionKey), limit,
+	).Scan(&rows).Error; err != nil {
+		return nil, b.store.classifyErr(err)
+	}
+	out := make([]domain.ChannelBindingThread, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, domain.ChannelBindingThread{
+			TenantID:     r.TenantID,
+			OwnerUserID:  r.OwnerUserID,
+			Channel:      r.Channel,
+			SessionKey:   r.SessionKey,
+			ThreadID:     r.ThreadID,
+			Role:         domain.ChannelBindingThreadRole(r.Role),
+			AutoCreated:  r.AutoCreated != 0,
+			LastRoutedAt: time.Unix(0, r.LastRoutedAt).UTC(),
+			CreatedAt:    time.Unix(0, r.CreatedAt).UTC(),
+		})
+	}
+	return out, nil
+}
+
+func (b *repoBundle) ListSingleTurnIdleChannelCandidates(ctx context.Context, scope domain.AuthScope, cutoff time.Time, limit int) ([]string, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return nil, err
+	}
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	cutNS := cutoff.UTC().UnixNano()
+	var ids []string
+	err = b.r.WithContext(ctx).Raw(`
+		SELECT DISTINCT cbt.thread_id
+		FROM channel_binding_threads cbt
+		JOIN threads t ON t.id = cbt.thread_id AND t.tenant_id = cbt.tenant_id
+		WHERE cbt.tenant_id = ?
+		  AND t.owner_user_id = ?
+		  AND cbt.role = 'candidate'
+		  AND cbt.auto_created = 1
+		  AND t.state = 'open'
+		  AND t.kind = 'topic'
+		  AND cbt.last_routed_at < ?
+		  AND t.updated_at < ?
+		  AND NOT EXISTS (SELECT 1 FROM matters m WHERE m.tenant_id = t.tenant_id AND m.thread_id = t.id)
+		  AND NOT EXISTS (SELECT 1 FROM matters cm WHERE cm.tenant_id = t.tenant_id AND cm.origin_thread_id = t.id AND cm.state NOT IN ('done','canceled'))
+		  AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.tenant_id = t.tenant_id AND r.thread_id = t.id AND r.state IN ('queued','dispatching','running','awaiting_approval','cancelling'))
+		  AND NOT EXISTS (SELECT 1 FROM thread_inbox ti WHERE ti.tenant_id = t.tenant_id AND ti.thread_id = t.id AND ti.status = 'queued')
+		  AND NOT EXISTS (SELECT 1 FROM gates g WHERE g.tenant_id = t.tenant_id AND g.thread_id = t.id AND g.state IN ('open','resolving'))
+		  AND NOT EXISTS (SELECT 1 FROM timers tm WHERE tm.tenant_id = t.tenant_id AND tm.kind = 'thread.wakeup' AND tm.state IN ('scheduled','leased','paused') AND json_valid(tm.payload_json) AND json_extract(tm.payload_json, '$.thread_id') = t.id)
+		  AND (SELECT COUNT(*) FROM turns tu WHERE tu.tenant_id = t.tenant_id AND tu.thread_id = t.id AND tu.origin <> 'system') <= 1
+		ORDER BY t.updated_at ASC
+		LIMIT ?`,
+		scope.TenantID, scope.UserID, cutNS, cutNS, limit,
+	).Scan(&ids).Error
+	if err != nil {
+		return nil, b.store.classifyErr(err)
+	}
+	return ids, nil
 }
 
 func (b *repoBundle) ClaimChannelMessageRef(ctx context.Context, scope domain.AuthScope, ref domain.ChannelMessageRef) (domain.ChannelMessageRef, bool, error) {

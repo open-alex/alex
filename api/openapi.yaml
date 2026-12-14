@@ -1945,6 +1945,25 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/RouteInboundChannelResponse"
+  /api/v1/channels/bindings/threads:
+    get:
+      operationId: listChannelBindingThreads
+      parameters:
+        - name: channel
+          in: query
+          required: true
+          schema: { type: string }
+        - name: session_key
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Open threads participating in a single IM chat binding
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListChannelBindingThreadsResponse"
   /api/v1/channels/message-refs:
     post:
       operationId: recordChannelMessageRef
@@ -4698,6 +4717,7 @@ components:
         harness: { type: string }
         model: { type: string }
         show_process: { type: boolean, nullable: true }
+        multi_thread_enabled: { type: boolean, nullable: true }
     ChannelBindingDTO:
       type: object
       required: [channel, session_key, active_thread_id, prefs, updated_at]
@@ -4865,6 +4885,9 @@ components:
         mask_id: { type: string }
         default_title: { type: string }
         source_actor: { type: string }
+        message_text: { type: string }
+        has_attachments: { type: boolean }
+        is_slash_command: { type: boolean }
     RouteInboundChannelResponse:
       type: object
       required: [thread, binding, matched_by]
@@ -4876,6 +4899,9 @@ components:
         binding:
           $ref: "#/components/schemas/ChannelBindingDTO"
         matched_by: { type: string }
+        decision_rule: { type: string }
+        routing_note: { type: string }
+        created_new_thread: { type: boolean }
     UpdateChannelBindingPrefsRequest:
       type: object
       required: [channel, session_key]
@@ -4892,6 +4918,26 @@ components:
         harness: { type: string }
         model: { type: string }
         show_process: { type: boolean }
+        multi_thread_enabled: { type: boolean }
+    ChannelBindingThreadDTO:
+      type: object
+      required: [thread_id, role, title, last_routed_at, active]
+      properties:
+        thread_id: { type: string }
+        role: { type: string, enum: [default, candidate] }
+        title: { type: string }
+        status_line: { type: string }
+        last_routed_at: { type: string, format: date-time }
+        active: { type: boolean }
+    ListChannelBindingThreadsResponse:
+      type: object
+      required: [multi_thread_enabled, threads]
+      properties:
+        multi_thread_enabled: { type: boolean }
+        threads:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChannelBindingThreadDTO"
     ResetChannelBindingRequest:
       type: object
       required: [channel, session_key, target_mode]

@@ -626,6 +626,20 @@ type channelBindingRow struct {
 
 func (channelBindingRow) TableName() string { return "channel_bindings" }
 
+type channelBindingThreadRow struct {
+	TenantID     string `gorm:"column:tenant_id;primaryKey"`
+	OwnerUserID  string `gorm:"column:owner_user_id"`
+	Channel      string `gorm:"column:channel;primaryKey"`
+	SessionKey   string `gorm:"column:session_key;primaryKey"`
+	ThreadID     string `gorm:"column:thread_id;primaryKey"`
+	Role         string `gorm:"column:role"`
+	AutoCreated  int    `gorm:"column:auto_created"`
+	LastRoutedAt int64  `gorm:"column:last_routed_at"`
+	CreatedAt    int64  `gorm:"column:created_at"`
+}
+
+func (channelBindingThreadRow) TableName() string { return "channel_binding_threads" }
+
 type channelMessageRefRow struct {
 	TenantID          string `gorm:"column:tenant_id;primaryKey"`
 	Channel           string `gorm:"column:channel;primaryKey"`

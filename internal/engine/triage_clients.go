@@ -38,10 +38,11 @@ const (
 
 // TriageCandidate summarizes one active non-main Stream supplied to System-1 classification.
 type TriageCandidate struct {
-	ThreadID   string
-	Title      string
-	StatusLine string
-	Group      string
+	ThreadID        string
+	Title           string
+	StatusLine      string
+	Group           string
+	LastUserExcerpt string
 }
 
 // ClassifierOutput captures calibrated routing probabilities returned by a System-1 classifier.
@@ -164,6 +165,9 @@ func (c *JevClassifier) Classify(ctx context.Context, prompt string, candidates 
 		if cand.StatusLine != "" {
 			desc += " — " + strings.TrimSpace(cand.StatusLine)
 		}
+		if excerpt := strings.TrimSpace(cand.LastUserExcerpt); excerpt != "" {
+			desc += " | recent: " + excerpt
+		}
 		if desc == "" {
 			desc = cand.ThreadID
 		}
@@ -228,7 +232,11 @@ func (c *JevClassifier) Classify(ctx context.Context, prompt string, candidates 
 	if len(candidates) > 0 {
 		stateBuf.WriteString("\n\nActive streams:\n")
 		for _, cand := range candidates {
-			fmt.Fprintf(&stateBuf, "- [%s] %s (%s): %s\n", cand.ThreadID, cand.Title, cand.Group, cand.StatusLine)
+			if excerpt := strings.TrimSpace(cand.LastUserExcerpt); excerpt != "" {
+				fmt.Fprintf(&stateBuf, "- [%s] %s (%s): %s | last_user: %s\n", cand.ThreadID, cand.Title, cand.Group, cand.StatusLine, excerpt)
+			} else {
+				fmt.Fprintf(&stateBuf, "- [%s] %s (%s): %s\n", cand.ThreadID, cand.Title, cand.Group, cand.StatusLine)
+			}
 		}
 	}
 
@@ -501,7 +509,11 @@ Rules:
 		b.WriteString("(none)\n")
 	} else {
 		for _, cand := range candidates {
-			fmt.Fprintf(&b, "- id=%s | title=%s | group=%s | status=%s\n", cand.ThreadID, cand.Title, cand.Group, cand.StatusLine)
+			if excerpt := strings.TrimSpace(cand.LastUserExcerpt); excerpt != "" {
+				fmt.Fprintf(&b, "- id=%s | title=%s | group=%s | status=%s | last_user=%s\n", cand.ThreadID, cand.Title, cand.Group, cand.StatusLine, excerpt)
+			} else {
+				fmt.Fprintf(&b, "- id=%s | title=%s | group=%s | status=%s\n", cand.ThreadID, cand.Title, cand.Group, cand.StatusLine)
+			}
 		}
 	}
 	fmt.Fprintf(&b, "Recent consecutive ephemeral front-desk turns: %d\n\nUser message:\n%s", recentEphemeralCount, prompt)
@@ -703,6 +715,11 @@ func (HeuristicClassifier) Classify(_ context.Context, prompt string, candidates
 	var matches []scored
 	for _, c := range candidates {
 		s := lexicalTitleMatch(lower, strings.ToLower(c.Title))
+		if excerpt := strings.TrimSpace(c.LastUserExcerpt); excerpt != "" {
+			if es := lexicalTitleMatch(lower, strings.ToLower(excerpt)) * 0.85; es > s {
+				s = es
+			}
+		}
 		if s > 0 {
 			matches = append(matches, scored{id: c.ThreadID, score: s})
 		}

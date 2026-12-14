@@ -86,9 +86,10 @@ type MatterInfo struct {
 
 // ChannelBindingPrefsInfo carries Hub-persisted per-channel conversational defaults.
 type ChannelBindingPrefsInfo struct {
-	Harness     string `json:"harness,omitempty"`
-	Model       string `json:"model,omitempty"`
-	ShowProcess *bool  `json:"show_process,omitempty"`
+	Harness            string `json:"harness,omitempty"`
+	Model              string `json:"model,omitempty"`
+	ShowProcess        *bool  `json:"show_process,omitempty"`
+	MultiThreadEnabled *bool  `json:"multi_thread_enabled,omitempty"`
 }
 
 // ChannelBindingInfo mirrors ChannelBindingDTO returned by Hub SQLite routing endpoints.
@@ -117,14 +118,20 @@ type RouteInboundChannelRequest struct {
 	MaskID          string `json:"mask_id,omitempty"`
 	DefaultTitle    string `json:"default_title,omitempty"`
 	SourceActor     string `json:"source_actor,omitempty"`
+	MessageText     string `json:"message_text,omitempty"`
+	HasAttachments  bool   `json:"has_attachments,omitempty"`
+	IsSlashCommand  bool   `json:"is_slash_command,omitempty"`
 }
 
 // RouteInboundChannelResponse mirrors the resolved Thread and binding returned by Hub.
 type RouteInboundChannelResponse struct {
-	Thread    ThreadInfo         `json:"thread"`
-	Matter    *MatterInfo        `json:"matter,omitempty"`
-	Binding   ChannelBindingInfo `json:"binding"`
-	MatchedBy string             `json:"matched_by"`
+	Thread           ThreadInfo         `json:"thread"`
+	Matter           *MatterInfo        `json:"matter,omitempty"`
+	Binding          ChannelBindingInfo `json:"binding"`
+	MatchedBy        string             `json:"matched_by"`
+	DecisionRule     string             `json:"decision_rule,omitempty"`
+	RoutingNote      string             `json:"routing_note,omitempty"`
+	CreatedNewThread bool               `json:"created_new_thread,omitempty"`
 }
 
 // ResetChannelBindingRequest mirrors POST /api/v1/channels/bindings/reset.
@@ -142,17 +149,40 @@ type ResetChannelBindingRequest struct {
 
 // UpdateChannelBindingPrefsRequest mirrors PATCH /api/v1/channels/bindings.
 type UpdateChannelBindingPrefsRequest struct {
-	Channel      string  `json:"channel"`
-	SessionKey   string  `json:"session_key"`
-	ChatID       string  `json:"chat_id,omitempty"`
-	ThreadKey    string  `json:"thread_key,omitempty"`
-	ChatType     string  `json:"chat_type,omitempty"`
-	SpaceID      string  `json:"space_id,omitempty"`
-	P2PMode      string  `json:"p2p_mode,omitempty"`
-	DefaultTitle string  `json:"default_title,omitempty"`
-	Harness      *string `json:"harness,omitempty"`
-	Model        *string `json:"model,omitempty"`
-	ShowProcess  *bool   `json:"show_process,omitempty"`
+	Channel            string  `json:"channel"`
+	SessionKey         string  `json:"session_key"`
+	ChatID             string  `json:"chat_id,omitempty"`
+	ThreadKey          string  `json:"thread_key,omitempty"`
+	ChatType           string  `json:"chat_type,omitempty"`
+	SpaceID            string  `json:"space_id,omitempty"`
+	P2PMode            string  `json:"p2p_mode,omitempty"`
+	MaskID             string  `json:"mask_id,omitempty"`
+	DefaultTitle       string  `json:"default_title,omitempty"`
+	Harness            *string `json:"harness,omitempty"`
+	Model              *string `json:"model,omitempty"`
+	ShowProcess        *bool   `json:"show_process,omitempty"`
+	MultiThreadEnabled *bool   `json:"multi_thread_enabled,omitempty"`
+}
+
+// ChannelBindingThreadInfo mirrors ChannelBindingThreadDTO returned by GET /api/v1/channels/bindings/threads.
+type ChannelBindingThreadInfo struct {
+	ThreadID     string    `json:"thread_id"`
+	Role         string    `json:"role"` // "default" | "candidate"
+	Title        string    `json:"title"`
+	StatusLine   string    `json:"status_line,omitempty"`
+	LastRoutedAt time.Time `json:"last_routed_at"`
+	Active       bool      `json:"active"`
+}
+
+// ChannelBindingThreadsResponse mirrors ListChannelBindingThreadsResponse.
+type ChannelBindingThreadsResponse struct {
+	MultiThreadEnabled bool                       `json:"multi_thread_enabled"`
+	Threads            []ChannelBindingThreadInfo `json:"threads"`
+}
+
+// BindingThreadsHubAPI is an optional HubAPI extension used by Runtime for `/threads`.
+type BindingThreadsHubAPI interface {
+	ListChannelBindingThreads(ctx context.Context, channel, sessionKey string) (ChannelBindingThreadsResponse, error)
 }
 
 // RecordChannelMessageRefRequest mirrors POST /api/v1/channels/message-refs.
@@ -432,6 +462,14 @@ func (c *HubClient) UpdateChannelBindingPrefs(ctx context.Context, req UpdateCha
 func (c *HubClient) ListChannelBindings(ctx context.Context, channel string) ([]ChannelBindingInfo, error) {
 	var out []ChannelBindingInfo
 	err := c.doJSON(ctx, http.MethodGet, "/api/v1/channels/bindings?channel="+url.QueryEscape(channel), nil, &out)
+	return out, err
+}
+
+// ListChannelBindingThreads lists open threads participating in (channel, sessionKey) for `/threads`.
+func (c *HubClient) ListChannelBindingThreads(ctx context.Context, channel, sessionKey string) (ChannelBindingThreadsResponse, error) {
+	var out ChannelBindingThreadsResponse
+	q := "/api/v1/channels/bindings/threads?channel=" + url.QueryEscape(channel) + "&session_key=" + url.QueryEscape(sessionKey)
+	err := c.doJSON(ctx, http.MethodGet, q, nil, &out)
 	return out, err
 }
 

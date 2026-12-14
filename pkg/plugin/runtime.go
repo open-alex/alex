@@ -42,18 +42,19 @@ type RuntimeConfig struct {
 // SessionBinding is the runtime's in-memory view of a Hub-persisted ChannelBinding.
 // Hub SQLite is the single source of truth; no local bindings.json file is read or written.
 type SessionBinding struct {
-	SessionKey  string      `json:"session_key"`
-	Target      ReplyTarget `json:"target"`
-	ThreadID    string      `json:"thread_id"`
-	ThreadKind  string      `json:"thread_kind"`
-	MatterID    string      `json:"matter_id,omitempty"`
-	Title       string      `json:"title,omitempty"`
-	Harness     string      `json:"harness,omitempty"`
-	Model       string      `json:"model,omitempty"`
-	ShowProcess *bool       `json:"show_process,omitempty"`
-	ActiveRunID string      `json:"active_run_id,omitempty"`
-	LastPrompt  string      `json:"last_prompt,omitempty"`
-	UpdatedAt   time.Time   `json:"updated_at"`
+	SessionKey         string      `json:"session_key"`
+	Target             ReplyTarget `json:"target"`
+	ThreadID           string      `json:"thread_id"`
+	ThreadKind         string      `json:"thread_kind"`
+	MatterID           string      `json:"matter_id,omitempty"`
+	Title              string      `json:"title,omitempty"`
+	Harness            string      `json:"harness,omitempty"`
+	Model              string      `json:"model,omitempty"`
+	ShowProcess        *bool       `json:"show_process,omitempty"`
+	MultiThreadEnabled *bool       `json:"multi_thread_enabled,omitempty"`
+	ActiveRunID        string      `json:"active_run_id,omitempty"`
+	LastPrompt         string      `json:"last_prompt,omitempty"`
+	UpdatedAt          time.Time   `json:"updated_at"`
 }
 
 const (
@@ -100,6 +101,7 @@ type liveCard struct {
 	activeRunID       string
 	activeRunIDs      map[string]struct{} // tracks parallel DAG runs on matter cards
 	postedSegments    []string
+	routingNote       string // optional 1-line hint appended once on ambiguous multi-thread routing
 
 	// version is monotonically incremented under Runtime.mu whenever a snapshot is queued.
 	// sendSem + verMu serialize session.Update per card and drop stale snapshots without holding
@@ -354,7 +356,7 @@ func (r *Runtime) HandleAction(ctx context.Context, cb ActionCallback) (ActionRe
 		go func() {
 			bgCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
-			if err := r.dispatchPromptTurn(bgCtx, target, prompt, nil, nil, nil, "", strings.TrimSpace(cb.OperatorID)); err != nil {
+			if err := r.dispatchPromptTurnWithRouting(bgCtx, target, prompt, nil, nil, nil, "", strings.TrimSpace(cb.OperatorID), true); err != nil {
 				r.logger.Warn("retry dispatch failed", "matter_id", cb.MatterID, "err", err)
 			}
 		}()
@@ -407,6 +409,7 @@ func (r *Runtime) handleSlashCommand(ctx context.Context, msg InboundMessage, te
 			"Alex 指令列表：",
 			"• `/main` — 切到当前 Space 的主对话（与 Web 主对话框共用同一条上下文）",
 			"• `/new [标题]` — 手动开启一条新的独立话题（不自动超时切题）",
+			"• `/threads [on|off]` — 查看当前聊天的活跃话题列表，或开关单 Bot 自动多话题路由",
 			"• `/task <标题>` — 从当前对话派生可追踪事项（私聊与主对话自动派生独立事项线程，不打断当前主线）",
 			"• `/status` — 查看当前对话绑定、默认 Harness/模型、过程开关与在线节点",
 			"• `/process [on|off]` — 切换是否显示思考与工具调用过程（关闭后直接回复最终结果）",
@@ -430,18 +433,81 @@ func (r *Runtime) handleSlashCommand(ctx context.Context, msg InboundMessage, te
 			return r.plugin.SendText(ctx, msg.Target, fmt.Sprintf("当前过程显示状态：**%s**\n使用 `/process on` 或 `/process off` 切换。", state))
 		case "on", "true", "1", "yes", "开", "开启":
 			val := true
-			if err := r.persistBindingPrefs(ctx, msg.Target, nil, nil, &val); err != nil {
+			if err := r.persistBindingPrefs(ctx, msg.Target, nil, nil, &val, nil); err != nil {
 				return r.plugin.SendText(ctx, msg.Target, "更新过程显示失败："+err.Error())
 			}
 			return r.plugin.SendText(ctx, msg.Target, "已**开启**过程显示：从你的下一条消息开始生效，正在进行的任务保持原来的显示方式。")
 		case "off", "false", "0", "no", "关", "关闭":
 			val := false
-			if err := r.persistBindingPrefs(ctx, msg.Target, nil, nil, &val); err != nil {
+			if err := r.persistBindingPrefs(ctx, msg.Target, nil, nil, &val, nil); err != nil {
 				return r.plugin.SendText(ctx, msg.Target, "更新过程显示失败："+err.Error())
 			}
 			return r.plugin.SendText(ctx, msg.Target, "已**关闭**过程显示：从你的下一条消息开始生效，正在进行的任务保持原来的显示方式。")
 		default:
 			return r.plugin.SendText(ctx, msg.Target, "用法：`/process on`（显示过程）或 `/process off`（仅直接回复结果）")
+		}
+
+	case "/threads":
+		switch strings.ToLower(arg) {
+		case "on", "true", "1", "yes", "开", "开启":
+			if !strings.EqualFold(strings.TrimSpace(msg.Target.ChatType), "p2p") {
+				return r.plugin.SendText(ctx, msg.Target, "自动多话题路由仅适用于单聊（P2P）；群聊为避免成员间上下文串话始终保持单一绑定话题。")
+			}
+			val := true
+			if err := r.persistBindingPrefs(ctx, msg.Target, nil, nil, nil, &val); err != nil {
+				return r.plugin.SendText(ctx, msg.Target, "开启多话题路由失败："+err.Error())
+			}
+			return r.plugin.SendText(ctx, msg.Target, "已为当前单聊**开启**自动多话题路由（使用 Hub 已配置的话题分类器：Jev / 本地小模型，对外隔离面具不外发 Jev）：短追问和引用回复保持确定性路由，明显的新复杂话题会自动拆分独立话题，一次性问答留在默认话题。发送 `/threads` 可随时查看与切换。")
+		case "off", "false", "0", "no", "关", "关闭":
+			val := false
+			if err := r.persistBindingPrefs(ctx, msg.Target, nil, nil, nil, &val); err != nil {
+				return r.plugin.SendText(ctx, msg.Target, "关闭多话题路由失败："+err.Error())
+			}
+			return r.plugin.SendText(ctx, msg.Target, "已**关闭**自动多话题路由：所有平铺消息将持续归入当前绑定话题（引用历史消息或发 `/new` 仍有效）。")
+		case "":
+			btAPI, ok := r.hub.(BindingThreadsHubAPI)
+			if !ok {
+				return r.plugin.SendText(ctx, msg.Target, "当前 Hub 客户端未启用话题列表查询。")
+			}
+			resp, err := btAPI.ListChannelBindingThreads(ctx, r.sourceChannelTag(), key)
+			if err != nil {
+				return r.plugin.SendText(ctx, msg.Target, "获取话题列表失败："+err.Error())
+			}
+			modeLabel := "关闭"
+			if resp.MultiThreadEnabled {
+				modeLabel = "开启"
+			}
+			var sb strings.Builder
+			fmt.Fprintf(&sb, "**当前聊天的活跃话题**（自动多话题路由：`%s`，可用 `/threads on|off` 切换）：\n", modeLabel)
+			if len(resp.Threads) == 0 {
+				sb.WriteString("• 暂无已绑定的活跃话题，直接发消息即可开始。\n")
+			} else {
+				for i, th := range resp.Threads {
+					badges := make([]string, 0, 2)
+					if th.Active {
+						badges = append(badges, "当前")
+					}
+					if th.Role == "default" {
+						badges = append(badges, "默认")
+					}
+					badgeStr := ""
+					if len(badges) > 0 {
+						badgeStr = " [" + strings.Join(badges, "·") + "]"
+					}
+					line := fmt.Sprintf("%d. **%s**%s", i+1, fallbackStr(th.Title, "未命名话题"), badgeStr)
+					if url := r.threadWebURL(th.ThreadID); url != "" {
+						line += fmt.Sprintf(" — [打开](%s)", url)
+					}
+					if th.StatusLine != "" {
+						line += "\n   " + th.StatusLine
+					}
+					sb.WriteString(line + "\n")
+				}
+			}
+			sb.WriteString("\n提示：引用任一话题的历史消息回复即可切回该话题；发送 `/new [标题]` 手动开新话题，`/main` 切回主对话。")
+			return r.plugin.SendText(ctx, msg.Target, strings.TrimSpace(sb.String()))
+		default:
+			return r.plugin.SendText(ctx, msg.Target, "用法：`/threads`（查看话题列表）、`/threads on`（开启自动多话题路由）或 `/threads off`（关闭）")
 		}
 
 	case "/main":
@@ -486,7 +552,7 @@ func (r *Runtime) handleSlashCommand(ctx context.Context, msg InboundMessage, te
 		if arg == "" {
 			return r.plugin.SendText(ctx, msg.Target, "用法：`/task <事项标题>`")
 		}
-		route, err := r.hub.RouteInboundChannel(ctx, r.buildRouteRequest(msg.Target, strings.TrimSpace(msg.SenderName)))
+		route, err := r.hub.RouteInboundChannel(ctx, r.buildRouteRequest(msg.Target, strings.TrimSpace(msg.SenderName), "", false, true))
 		if err != nil {
 			return r.plugin.SendText(ctx, msg.Target, "定位当前对话失败："+err.Error())
 		}
@@ -513,7 +579,7 @@ func (r *Runtime) handleSlashCommand(ctx context.Context, msg InboundMessage, te
 		if strings.EqualFold(arg, "auto") {
 			val = ""
 		}
-		if err := r.persistBindingPrefs(ctx, msg.Target, &val, nil, nil); err != nil {
+		if err := r.persistBindingPrefs(ctx, msg.Target, &val, nil, nil, nil); err != nil {
 			return r.plugin.SendText(ctx, msg.Target, "更新 Harness 失败："+err.Error())
 		}
 		return r.plugin.SendText(ctx, msg.Target, fmt.Sprintf("当前会话默认 Harness 已设为：`%s`", arg))
@@ -526,7 +592,7 @@ func (r *Runtime) handleSlashCommand(ctx context.Context, msg InboundMessage, te
 		if strings.EqualFold(arg, "auto") {
 			val = ""
 		}
-		if err := r.persistBindingPrefs(ctx, msg.Target, nil, &val, nil); err != nil {
+		if err := r.persistBindingPrefs(ctx, msg.Target, nil, &val, nil, nil); err != nil {
 			return r.plugin.SendText(ctx, msg.Target, "更新模型失败："+err.Error())
 		}
 		return r.plugin.SendText(ctx, msg.Target, fmt.Sprintf("当前会话默认模型已设为：`%s`", arg))
@@ -656,8 +722,12 @@ func (r *Runtime) uploadInboundAttachments(ctx context.Context, spaceID string, 
 }
 
 func (r *Runtime) dispatchPromptTurn(ctx context.Context, target ReplyTarget, prompt string, quoted *QuotedMessage, rawAttachments []RawInboundAttachment, warnings []string, actor, actorID string) error {
+	return r.dispatchPromptTurnWithRouting(ctx, target, prompt, quoted, rawAttachments, warnings, actor, actorID, false)
+}
+
+func (r *Runtime) dispatchPromptTurnWithRouting(ctx context.Context, target ReplyTarget, prompt string, quoted *QuotedMessage, rawAttachments []RawInboundAttachment, warnings []string, actor, actorID string, bypassMultiThread bool) error {
 	key := target.SessionKey()
-	route, err := r.hub.RouteInboundChannel(ctx, r.buildRouteRequest(target, actor))
+	route, err := r.hub.RouteInboundChannel(ctx, r.buildRouteRequest(target, actor, prompt, len(rawAttachments) > 0, bypassMultiThread))
 	if err != nil {
 		if sendErr := r.plugin.SendText(ctx, target, "路由对话失败："+err.Error()); sendErr != nil {
 			r.logger.Warn("send route error notice failed", "err", sendErr)
@@ -771,6 +841,7 @@ func (r *Runtime) dispatchPromptTurn(ctx context.Context, target ReplyTarget, pr
 	card.snap = snap
 	card.lastFlush = now
 	card.activeRunID = run.ID
+	card.routingNote = strings.TrimSpace(route.RoutingNote)
 	if run.ID != "" {
 		card.activeRunIDs[run.ID] = struct{}{}
 	}
@@ -1387,6 +1458,9 @@ func (r *Runtime) handleRunSSE(ctx context.Context, ev SSEEvent) {
 			if card.snap.Markdown == "" {
 				needTranscript = true
 			}
+			if card.routingNote != "" && card.snap.Markdown != "" && !strings.Contains(card.snap.Markdown, card.routingNote) {
+				card.snap.Markdown = strings.TrimSpace(card.snap.Markdown) + "\n\n> " + card.routingNote
+			}
 			toolFinal := "done"
 			if termState != "succeeded" && termState != "" && termState != "canceled" {
 				toolFinal = "error"
@@ -1551,6 +1625,12 @@ func (r *Runtime) handleRunSSE(ctx context.Context, ev SSEEvent) {
 	if needTranscript {
 		if recovered, err := r.hub.GetRunTranscript(ctx, runID); err == nil && recovered != "" {
 			snapCopy.Markdown = recovered
+		}
+		r.mu.Lock()
+		rNote := card.routingNote
+		r.mu.Unlock()
+		if rNote != "" && snapCopy.Markdown != "" && !strings.Contains(snapCopy.Markdown, rNote) {
+			snapCopy.Markdown = strings.TrimSpace(snapCopy.Markdown) + "\n\n> " + rNote
 		}
 	}
 	if subjectKind == "turn" && !showProcess {
@@ -3278,7 +3358,7 @@ func (r *Runtime) effectiveShowProcessLocked(b *SessionBinding) bool {
 	return !r.cfg.HideProcess
 }
 
-func (r *Runtime) buildRouteRequest(target ReplyTarget, actor string) RouteInboundChannelRequest {
+func (r *Runtime) buildRouteRequest(target ReplyTarget, actor, messageText string, hasAttachments, isSlashCommand bool) RouteInboundChannelRequest {
 	return RouteInboundChannelRequest{
 		Channel:         r.sourceChannelTag(),
 		SessionKey:      target.SessionKey(),
@@ -3292,6 +3372,9 @@ func (r *Runtime) buildRouteRequest(target ReplyTarget, actor string) RouteInbou
 		MaskID:          r.cfg.MaskID,
 		DefaultTitle:    r.cfg.DisplayName,
 		SourceActor:     actor,
+		MessageText:     strings.TrimSpace(messageText),
+		HasAttachments:  hasAttachments,
+		IsSlashCommand:  isSlashCommand,
 	}
 }
 
@@ -3301,18 +3384,19 @@ func (r *Runtime) cacheRouteBinding(key string, target ReplyTarget, res RouteInb
 		matterID = res.Matter.ID
 	}
 	b := &SessionBinding{
-		SessionKey:  key,
-		Target:      target,
-		ThreadID:    res.Thread.ID,
-		ThreadKind:  res.Thread.Kind,
-		MatterID:    matterID,
-		Title:       res.Thread.Title,
-		Harness:     res.Binding.Prefs.Harness,
-		Model:       res.Binding.Prefs.Model,
-		ShowProcess: res.Binding.Prefs.ShowProcess,
-		ActiveRunID: activeRunID,
-		LastPrompt:  lastPrompt,
-		UpdatedAt:   r.now(),
+		SessionKey:         key,
+		Target:             target,
+		ThreadID:           res.Thread.ID,
+		ThreadKind:         res.Thread.Kind,
+		MatterID:           matterID,
+		Title:              res.Thread.Title,
+		Harness:            res.Binding.Prefs.Harness,
+		Model:              res.Binding.Prefs.Model,
+		ShowProcess:        res.Binding.Prefs.ShowProcess,
+		MultiThreadEnabled: res.Binding.Prefs.MultiThreadEnabled,
+		ActiveRunID:        activeRunID,
+		LastPrompt:         lastPrompt,
+		UpdatedAt:          r.now(),
 	}
 	r.mu.Lock()
 	r.bindings[key] = b
@@ -3325,20 +3409,22 @@ func (r *Runtime) cacheRouteBinding(key string, target ReplyTarget, res RouteInb
 	r.mu.Unlock()
 }
 
-func (r *Runtime) persistBindingPrefs(ctx context.Context, target ReplyTarget, harness, model *string, showProcess *bool) error {
+func (r *Runtime) persistBindingPrefs(ctx context.Context, target ReplyTarget, harness, model *string, showProcess, multiThreadEnabled *bool) error {
 	key := target.SessionKey()
 	updated, err := r.hub.UpdateChannelBindingPrefs(ctx, UpdateChannelBindingPrefsRequest{
-		Channel:      r.sourceChannelTag(),
-		SessionKey:   key,
-		ChatID:       target.ChatID,
-		ThreadKey:    target.ThreadID,
-		ChatType:     target.ChatType,
-		SpaceID:      r.cfg.DefaultSpaceID,
-		P2PMode:      r.cfg.P2PMode,
-		DefaultTitle: r.cfg.DisplayName,
-		Harness:      harness,
-		Model:        model,
-		ShowProcess:  showProcess,
+		Channel:            r.sourceChannelTag(),
+		SessionKey:         key,
+		ChatID:             target.ChatID,
+		ThreadKey:          target.ThreadID,
+		ChatType:           target.ChatType,
+		SpaceID:            r.cfg.DefaultSpaceID,
+		P2PMode:            r.cfg.P2PMode,
+		MaskID:             r.cfg.MaskID,
+		DefaultTitle:       r.cfg.DisplayName,
+		Harness:            harness,
+		Model:              model,
+		ShowProcess:        showProcess,
+		MultiThreadEnabled: multiThreadEnabled,
 	})
 	if err != nil {
 		return err
@@ -3353,6 +3439,7 @@ func (r *Runtime) persistBindingPrefs(ctx context.Context, target ReplyTarget, h
 	b.Harness = updated.Prefs.Harness
 	b.Model = updated.Prefs.Model
 	b.ShowProcess = updated.Prefs.ShowProcess
+	b.MultiThreadEnabled = updated.Prefs.MultiThreadEnabled
 	b.UpdatedAt = updated.UpdatedAt
 	if b.ThreadID != "" {
 		r.threadToKey[b.ThreadID] = key
@@ -3380,11 +3467,12 @@ func (r *Runtime) syncBindingsFromHub(ctx context.Context) {
 				ThreadID: item.ThreadKey,
 				ChatType: item.ChatType,
 			},
-			ThreadID:    item.ActiveThreadID,
-			Harness:     item.Prefs.Harness,
-			Model:       item.Prefs.Model,
-			ShowProcess: item.Prefs.ShowProcess,
-			UpdatedAt:   item.UpdatedAt,
+			ThreadID:           item.ActiveThreadID,
+			Harness:            item.Prefs.Harness,
+			Model:              item.Prefs.Model,
+			ShowProcess:        item.Prefs.ShowProcess,
+			MultiThreadEnabled: item.Prefs.MultiThreadEnabled,
+			UpdatedAt:          item.UpdatedAt,
 		}
 		if item.ActiveThreadID != "" {
 			r.threadToKey[item.ActiveThreadID] = item.SessionKey

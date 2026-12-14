@@ -321,6 +321,11 @@ func newHubCmd(homeOverride *string) *cobra.Command {
 						} else if prunedCards > 0 {
 							obs.Logger(ctx).Info("pruned settled channel live cards", "count", prunedCards)
 						}
+						if archivedCand, aErr := eng.ArchiveIdleSingleTurnChannelThreads(workCtx, domain.DefaultAuthScope(), time.Now().UTC()); aErr != nil {
+							obs.Logger(ctx).Warn("periodic archive idle single-turn channel threads failed", "err", aErr)
+						} else if archivedCand > 0 {
+							obs.Logger(ctx).Info("archived idle single-turn channel threads", "count", archivedCand)
+						}
 						if purged, pErr := auth.PurgeExpiredEphemeralAccessTokens(workCtx, domain.DefaultAuthScope(), 24*time.Hour, 500); pErr != nil {
 							obs.Logger(ctx).Warn("periodic purge expired ephemeral access tokens failed", "err", pErr)
 						} else if purged > 0 {
