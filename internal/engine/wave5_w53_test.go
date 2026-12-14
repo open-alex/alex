@@ -167,6 +167,7 @@ func TestW53ReadOnlyDerivedMatterAutoCompletesAndManualMoveSuppressesEcho(t *tes
 		ReadOnly:          true,
 		SourceChannel:     "feishu:work",
 		Origin:            "channel",
+		SenderTrust:       domain.SenderTrustOwner,
 	})
 	if err != nil {
 		t.Fatalf("seed readonly source run: %v", err)
@@ -380,6 +381,7 @@ func TestDerivedMatterFailureNotifiesParentAndResumesOnRetry(t *testing.T) {
 		ReadOnly:          true,
 		SourceChannel:     "feishu:work",
 		Origin:            "channel",
+		SenderTrust:       domain.SenderTrustOwner,
 	})
 	if err != nil {
 		t.Fatalf("SendThreadTurn child: %v", err)
@@ -451,6 +453,7 @@ func TestDerivedMatterFailureNotifiesParentAndResumesOnRetry(t *testing.T) {
 		ReadOnly:          true,
 		SourceChannel:     "feishu:work",
 		Origin:            "channel",
+		SenderTrust:       domain.SenderTrustOwner,
 	})
 	if err != nil {
 		t.Fatalf("SendThreadTurn retry: %v", err)

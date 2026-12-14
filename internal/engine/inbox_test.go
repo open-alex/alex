@@ -305,6 +305,7 @@ func TestInboundChannelMessageDeduplicatesInTx(t *testing.T) {
 		SourceActorID:     "ou_bob_999999",
 		SourceMessageID:   "om_dup_001",
 		Origin:            "channel",
+		SenderTrust:       domain.SenderTrustOwner,
 	})
 	if err != nil || first.Turn == nil || first.Run == nil {
 		t.Fatalf("first send failed: res=%+v err=%v", first, err)
@@ -319,6 +320,7 @@ func TestInboundChannelMessageDeduplicatesInTx(t *testing.T) {
 		SourceActorID:     "ou_bob_999999",
 		SourceMessageID:   "om_dup_001",
 		Origin:            "channel",
+		SenderTrust:       domain.SenderTrustOwner,
 	})
 	if err != nil {
 		t.Fatalf("duplicate send returned err: %v", err)

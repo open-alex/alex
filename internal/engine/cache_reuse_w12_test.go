@@ -167,6 +167,7 @@ func TestW12ReadOnlyResumeInterveningDeltaFingerprintAffinityWorktreeAndTimer(t 
 		SourceChannel:     "feishu:bot1",
 		SourceActor:       "Alice",
 		SourceActorID:     "ou_alice_001",
+		SenderTrust:       domain.SenderTrustOwner,
 	})
 	if err != nil || t1.Run == nil {
 		t.Fatalf("topic T1: %v", err)
@@ -198,6 +199,7 @@ func TestW12ReadOnlyResumeInterveningDeltaFingerprintAffinityWorktreeAndTimer(t 
 		SourceChannel:     "feishu:bot1",
 		SourceActor:       "Alice",
 		SourceActorID:     "ou_alice_001",
+		SenderTrust:       domain.SenderTrustOwner,
 	})
 	if err != nil || roMid.Run == nil {
 		t.Fatalf("topic RO mid: %v", err)
@@ -217,6 +219,7 @@ func TestW12ReadOnlyResumeInterveningDeltaFingerprintAffinityWorktreeAndTimer(t 
 		SourceChannel:     "feishu:bot1",
 		SourceActor:       "Alice",
 		SourceActorID:     "ou_alice_001",
+		SenderTrust:       domain.SenderTrustOwner,
 	})
 	if err != nil || t2.Run == nil {
 		t.Fatalf("topic T2: %v", err)
@@ -315,6 +318,7 @@ func TestW12ReadOnlyResumeInterveningDeltaFingerprintAffinityWorktreeAndTimer(t 
 		SourceChannel:     "feishu:bot1",
 		SourceActor:       "Alice",
 		SourceActorID:     "ou_alice_001",
+		SenderTrust:       domain.SenderTrustOwner,
 	})
 	if err != nil || tOverflow.Run == nil {
 		t.Fatalf("topic overflow turn: %v", err)
@@ -428,15 +432,15 @@ func TestW12ReadOnlyResumeInterveningDeltaFingerprintAffinityWorktreeAndTimer(t 
 	_ = latestDispatchPayload()
 	completeRun(*mk1.Run, "mask-sess-1", "您好")
 
-	// Update DisplayName + UpdatedAt only (security & L0 bytes unchanged!) -> MUST STILL resume mask-sess-1!
-	mask.DisplayName = "External Helper Renamed"
+	// Update non-L0 metadata (Description + UpdatedAt only; security & L0 bytes unchanged!) -> MUST STILL resume mask-sess-1!
+	mask.Description = "Updated admin note only"
 	mask.UpdatedAt = time.Now().UTC().Add(time.Minute)
 	if err := st.Masks().UpdateChannelMask(ctx, scope, mask); err != nil {
 		t.Fatal(err)
 	}
 	mk2, err := eng.SendThreadTurn(ctx, scope, maskTh.ID, engine.SendThreadTurnInput{Prompt: "再问一个问题"})
 	if err != nil || mk2.Run == nil || mk2.Run.ParkedSessionID != "mask-sess-1" {
-		t.Fatalf("expected mask DisplayName-only edit to preserve resume mask-sess-1, got %+v err=%v", mk2.Run, err)
+		t.Fatalf("expected mask non-L0 metadata edit to preserve resume mask-sess-1, got %+v err=%v", mk2.Run, err)
 	}
 	_ = latestDispatchPayload()
 	completeRun(*mk2.Run, "mask-sess-1", "好的")

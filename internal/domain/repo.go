@@ -307,6 +307,7 @@ type ChannelRepo interface {
 	CreateChannelInstance(ctx context.Context, inst ChannelInstance) error
 	GetChannelInstance(ctx context.Context, scope AuthScope, id string) (ChannelInstance, error)
 	GetChannelInstanceByKey(ctx context.Context, scope AuthScope, pluginID, instanceKey string) (ChannelInstance, error)
+	GetChannelInstanceByHubTokenID(ctx context.Context, scope AuthScope, hubTokenID string) (ChannelInstance, error)
 	ListChannelInstances(ctx context.Context, scope AuthScope) ([]ChannelInstance, error)
 	UpdateChannelInstance(ctx context.Context, scope AuthScope, inst ChannelInstance) error
 	UpdateChannelRuntimeState(ctx context.Context, scope AuthScope, id string, status ChannelStatus, lastErr string, heartbeatAt *time.Time) error

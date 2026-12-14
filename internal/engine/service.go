@@ -347,6 +347,7 @@ type CreateMatterInput struct {
 	CallerVisibility      domain.Visibility
 	CallerToolsRestricted bool
 	CallerAllowedTools    []string
+	Audience              domain.Audience
 	MaxBudgetUSD          float64
 }
 
@@ -387,6 +388,30 @@ func (s *Service) CreateMatter(ctx context.Context, scope domain.AuthScope, in C
 		}
 	}
 	atten := s.resolveMatterAttenuation(ctx, scope, attenIn)
+	aud := domain.NormalizeAudience(in.Audience)
+	if parentMatterID != "" {
+		if pm, pmErr := s.store.Matters().GetMatter(ctx, scope, parentMatterID); pmErr == nil {
+			aud = strictestAudience(aud, pm.Audience)
+		}
+	}
+	if strings.TrimSpace(in.OriginThreadID) != "" {
+		if turns, tErr := s.store.Threads().ListTurnsByThread(ctx, scope, strings.TrimSpace(in.OriginThreadID), 20); tErr == nil && len(turns) > 0 {
+			for i := len(turns) - 1; i >= 0; i-- {
+				if turns[i].Origin == "system" {
+					continue
+				}
+				if turns[i].SenderTrust == domain.SenderTrustExternal {
+					return domain.Matter{}, fmt.Errorf("untrusted external thread cannot create matter: %w", domain.ErrUntrustedSender)
+				}
+				aud = strictestAudience(aud, turns[i].Audience)
+				break
+			}
+		}
+	}
+	if aud == "" {
+		aud = domain.AudienceOwnerPrivate
+	}
+	in.Audience = aud
 	now := s.now()
 	thread, m := newMatterRecords(scope, in, atten, now)
 	err := s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error { return insertMatter(ctx, tx, scope, thread, m) })
@@ -431,6 +456,7 @@ func newMatterRecords(scope domain.AuthScope, in CreateMatterInput, atten matter
 		SourceChannel:  in.SourceChannel,
 		SourceActor:    in.SourceActor,
 		SourceRef:      in.SourceRef,
+		Audience:       in.Audience,
 		ContextPack: domain.ContextPack{
 			Version: 1,
 			Intent:  in.Intent,
@@ -1750,6 +1776,30 @@ func (s *Service) DeferGate(ctx context.Context, scope domain.AuthScope, gateID 
 	return updated, nil
 }
 
+type gateAuditCtxKey struct{}
+
+// GateResolutionAudit records the provenance (e.g. "channel:feishu:personal" or "web") and
+// verified external operator ID for a Gate resolution event.
+type GateResolutionAudit struct {
+	ResolvedVia string `json:"resolved_via,omitempty"`
+	OperatorID  string `json:"operator_id,omitempty"`
+}
+
+// WithGateResolutionAudit attaches channel/web provenance metadata to ctx for ResolveGate audit logs.
+func WithGateResolutionAudit(ctx context.Context, resolvedVia, operatorID string) context.Context {
+	return context.WithValue(ctx, gateAuditCtxKey{}, GateResolutionAudit{
+		ResolvedVia: strings.TrimSpace(resolvedVia),
+		OperatorID:  strings.TrimSpace(operatorID),
+	})
+}
+
+func gateResolutionAuditFromCtx(ctx context.Context) GateResolutionAudit {
+	if v, ok := ctx.Value(gateAuditCtxKey{}).(GateResolutionAudit); ok {
+		return v
+	}
+	return GateResolutionAudit{}
+}
+
 // ResolveGate atomically transitions a Gate open -> resolving -> resolved, logs an audit Event,
 // and releases any MergeQueue lease or unblocks Matter state as appropriate.
 func (s *Service) ResolveGate(ctx context.Context, scope domain.AuthScope, gateID, chosenOption, note string) (domain.Gate, error) {
@@ -1900,19 +1950,26 @@ func (s *Service) ResolveGate(ctx context.Context, scope domain.AuthScope, gateI
 				}
 			}
 		}
+		audit := gateResolutionAuditFromCtx(ctx)
+		if audit.ResolvedVia == "" {
+			audit.ResolvedVia = "web"
+		}
+		summary := fmt.Sprintf("Gate resolved with option %q (via=%s)", chosenOption, audit.ResolvedVia)
+		auditPayload, _ := json.Marshal(audit) //nolint:errcheck // simple flat string struct
 		return tx.Events().AppendEvent(ctx, scope, domain.Event{
-			SpaceID:    g.SpaceID,
-			Visibility: domain.VisibilityPrivate,
-			Source:     "gate",
-			Identity:   domain.IdentityOwner,
-			Kind:       "gate.resolved",
-			MatterID:   g.MatterID,
-			StepID:     g.StepID,
-			RunID:      g.RunID,
-			GateID:     g.ID,
-			TraceID:    corr.TraceID,
-			Summary:    fmt.Sprintf("Gate resolved with option %q", chosenOption),
-			OccurredAt: now,
+			SpaceID:     g.SpaceID,
+			Visibility:  domain.VisibilityPrivate,
+			Source:      "gate",
+			Identity:    domain.IdentityOwner,
+			Kind:        "gate.resolved",
+			MatterID:    g.MatterID,
+			StepID:      g.StepID,
+			RunID:       g.RunID,
+			GateID:      g.ID,
+			TraceID:     corr.TraceID,
+			Summary:     summary,
+			PayloadJSON: auditPayload,
+			OccurredAt:  now,
 		})
 	})
 	if err != nil {

@@ -3475,6 +3475,16 @@ components:
           description: Same-origin authenticated URL for the instance's plugin-registered icon asset, if provided.
         mode: { type: string, enum: [managed, external] }
         enabled: { type: boolean }
+        owner_external_id:
+          type: string
+          description: Platform-agnostic verified Owner ID on the external channel (e.g. Feishu open_id). Empty means unpaired (fail-closed).
+        access_policy:
+          type: string
+          enum: [owner_only, whitelist_assistant]
+          description: Inbound non-owner access policy (default owner_only).
+        non_owner_reply_text:
+          type: string
+          description: Optional static notice sent at most once per 24h per non-owner sender when owner_only rejects a message (empty = silent drop).
         config:
           type: object
           additionalProperties: true
@@ -3504,6 +3514,9 @@ components:
           description: Optional reusable ChannelMask ID worn by this channel instance (empty = unmasked Alex).
         mode: { type: string, enum: [managed, external] }
         enabled: { type: boolean }
+        owner_external_id: { type: string }
+        access_policy: { type: string, enum: [owner_only, whitelist_assistant] }
+        non_owner_reply_text: { type: string }
         config:
           type: object
           additionalProperties: true
@@ -3528,6 +3541,9 @@ components:
         mask_id: { type: string }
         mode: { type: string, enum: [managed, external] }
         enabled: { type: boolean }
+        owner_external_id: { type: string }
+        access_policy: { type: string, enum: [owner_only, whitelist_assistant] }
+        non_owner_reply_text: { type: string }
         config:
           type: object
           additionalProperties: true
@@ -4199,6 +4215,9 @@ components:
       properties:
         chosen_option: { type: string }
         note: { type: string }
+        operator_id:
+          type: string
+          description: Verified external channel operator ID; required and verified against the bound channel instance's owner_external_id when called via a channel bridge token.
     DeferGateRequest:
       type: object
       properties:
@@ -4822,6 +4841,9 @@ components:
         source_channel: { type: string }
         source_actor: { type: string }
         source_actor_id: { type: string }
+        chat_type:
+          type: string
+          description: External channel chat surface ("p2p" | "group" | "topic") used by Hub to compute reply audience.
         source_message_id: { type: string }
         parent_message_id: { type: string }
         quoted:
@@ -4885,6 +4907,7 @@ components:
         mask_id: { type: string }
         default_title: { type: string }
         source_actor: { type: string }
+        source_actor_id: { type: string }
         message_text: { type: string }
         has_attachments: { type: boolean }
         is_slash_command: { type: boolean }
@@ -4915,6 +4938,7 @@ components:
         p2p_mode: { type: string, enum: [main, dedicated] }
         mask_id: { type: string }
         default_title: { type: string }
+        source_actor_id: { type: string }
         harness: { type: string }
         model: { type: string }
         show_process: { type: boolean }
@@ -4951,6 +4975,7 @@ components:
         target_mode: { type: string, enum: [main, new_topic] }
         title: { type: string }
         source_actor: { type: string }
+        source_actor_id: { type: string }
     RecordChannelMessageRefRequest:
       type: object
       required: [channel, external_message_id, thread_id]

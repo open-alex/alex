@@ -2,6 +2,8 @@ package server
 
 import (
 	"context"
+	"crypto/subtle"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
@@ -104,6 +106,113 @@ func (s *Server) shouldUseSecureCookie(r *http.Request) bool {
 		return strings.EqualFold(proto, "https")
 	}
 	return false
+}
+
+type channelPrincipalCtxKey struct{}
+
+// channelPrincipal binds an authenticated bridge Bearer token to its owning ChannelInstance row
+// so Hub authoritatively enforces instance config (source_channel, mask_id, p2p_mode) and verified
+// owner_external_id checks without trusting bridge-supplied routing or identity claims.
+type channelPrincipal struct {
+	InstanceID      string
+	SourceTag       string
+	MaskID          string
+	P2PMode         string
+	DefaultSpaceID  string
+	OwnerExternalID string
+	AccessPolicy    domain.ChannelAccessPolicy
+}
+
+func withChannelPrincipal(ctx context.Context, cp *channelPrincipal) context.Context {
+	return context.WithValue(ctx, channelPrincipalCtxKey{}, cp)
+}
+
+func channelPrincipalFromCtx(ctx context.Context) *channelPrincipal {
+	if v, ok := ctx.Value(channelPrincipalCtxKey{}).(*channelPrincipal); ok {
+		return v
+	}
+	return nil
+}
+
+func (cp *channelPrincipal) isVerifiedOwner(externalID string) bool {
+	if cp == nil {
+		return false
+	}
+	owner := strings.TrimSpace(cp.OwnerExternalID)
+	cand := strings.TrimSpace(externalID)
+	if owner == "" || cand == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(owner), []byte(cand)) == 1
+}
+
+// isChannelBridgeAllowedEndpoint enforces a default-deny endpoint allowlist for channel-bound
+// bridge Bearer tokens (Opus A10 P2-1), preventing a leaked bridge token from invoking owner
+// management endpoints (matters, vault, auth, settings, nodes, frontdesk, inbox, MCP servers).
+func isChannelBridgeAllowedEndpoint(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	switch r.Pattern {
+	case "POST /api/v1/events",
+		"GET /api/v1/events/stream",
+		"POST /api/v1/channels/route",
+		"GET /api/v1/channels/bindings",
+		"PATCH /api/v1/channels/bindings",
+		"POST /api/v1/channels/bindings/reset",
+		"GET /api/v1/channels/bindings/threads",
+		"POST /api/v1/channels/message-refs",
+		"POST /api/v1/channels/live-cards",
+		"PATCH /api/v1/channels/live-cards/{id}",
+		"GET /api/v1/channels/live-cards/reconcile",
+		"POST /api/v1/channels/instances/{id}/heartbeat",
+		"POST /api/v1/attachments",
+		"POST /api/v1/threads/{id}/turns",
+		"POST /api/v1/threads/{id}/promote",
+		"POST /api/v1/runs/{id}/cancel",
+		"GET /api/v1/runs/{id}/transcript",
+		"POST /api/v1/gates/{id}/resolve",
+		"GET /api/v1/nodes":
+		return true
+	default:
+		return false
+	}
+}
+
+func (s *Server) lookupChannelPrincipal(ctx context.Context, scope domain.AuthScope, tokenID string) (*channelPrincipal, error) {
+	if s.store == nil || strings.TrimSpace(tokenID) == "" {
+		return nil, nil
+	}
+	inst, err := s.store.Channels().GetChannelInstanceByHubTokenID(ctx, scope, tokenID)
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	cfg := make(map[string]any)
+	if len(inst.ConfigJSON) > 0 {
+		_ = json.Unmarshal(inst.ConfigJSON, &cfg) //nolint:errcheck // best-effort parse; empty map falls back safely
+	}
+	ownerExt := strings.TrimSpace(inst.OwnerExternalID)
+	if ownerExt == "" {
+		if raw, ok := cfg["owner_open_id"].(string); ok {
+			ownerExt = strings.TrimSpace(raw)
+		}
+	}
+	defaultSpace := ""
+	if raw, ok := cfg["default_space_id"].(string); ok {
+		defaultSpace = strings.TrimSpace(raw)
+	}
+	return &channelPrincipal{
+		InstanceID:      inst.ID,
+		SourceTag:       inst.SourceChannelTag(),
+		MaskID:          strings.TrimSpace(inst.MaskID),
+		P2PMode:         normalizedChannelP2PMode(cfg),
+		DefaultSpaceID:  defaultSpace,
+		OwnerExternalID: ownerExt,
+		AccessPolicy:    domain.NormalizeChannelAccessPolicy(inst.AccessPolicy),
+	}, nil
 }
 
 type callerAuth struct {

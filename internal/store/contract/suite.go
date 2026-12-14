@@ -1158,5 +1158,90 @@ func RunStoreContractSuite(t *testing.T, newStore Factory) {
 		if err != nil || len(idleIDs) != 1 || idleIDs[0] != candIdleID {
 			t.Fatalf("ListSingleTurnIdleChannelCandidates: got %+v want [%s] err=%v", idleIDs, candIdleID, err)
 		}
+
+		// 7. A10 ChannelInstance owner_external_id / access_policy / hub_token_id lookup & Turn/Inbox/Matter trust+audience contracts.
+		instID := domain.NewID()
+		hubTokID := domain.NewID()
+		inst := domain.ChannelInstance{
+			ID:                instID,
+			TenantID:          scope.TenantID,
+			OwnerUserID:       scope.UserID,
+			PluginID:          "feishu",
+			InstanceKey:       "sec-contract",
+			DisplayName:       "Assistant Bot",
+			Mode:              domain.ChannelModeManaged,
+			Enabled:           true,
+			OwnerExternalID:   "ou_owner_contract_1",
+			AccessPolicy:      domain.ChannelAccessWhitelistAssistant,
+			NonOwnerReplyText: "This assistant currently only accepts authorized requests.",
+			HubTokenID:        hubTokID,
+			Status:            domain.ChannelStatusConnected,
+			CreatedAt:         now,
+			UpdatedAt:         now,
+		}
+		if err := st.Channels().CreateChannelInstance(ctx, inst); err != nil {
+			t.Fatalf("CreateChannelInstance: %v", err)
+		}
+		gotByTok, err := st.Channels().GetChannelInstanceByHubTokenID(ctx, scope, hubTokID)
+		if err != nil {
+			t.Fatalf("GetChannelInstanceByHubTokenID: %v", err)
+		}
+		if gotByTok.ID != instID || gotByTok.OwnerExternalID != "ou_owner_contract_1" ||
+			gotByTok.AccessPolicy != domain.ChannelAccessWhitelistAssistant ||
+			gotByTok.NonOwnerReplyText != inst.NonOwnerReplyText {
+			t.Fatalf("GetChannelInstanceByHubTokenID mismatch: %+v", gotByTok)
+		}
+		gotByTok.AccessPolicy = domain.ChannelAccessOwnerOnly
+		gotByTok.OwnerExternalID = "ou_owner_contract_2"
+		gotByTok.NonOwnerReplyText = ""
+		gotByTok.UpdatedAt = now.Add(time.Second)
+		if err := st.Channels().UpdateChannelInstance(ctx, scope, gotByTok); err != nil {
+			t.Fatalf("UpdateChannelInstance: %v", err)
+		}
+		gotUpdated, err := st.Channels().GetChannelInstance(ctx, scope, instID)
+		if err != nil || gotUpdated.OwnerExternalID != "ou_owner_contract_2" || gotUpdated.AccessPolicy != domain.ChannelAccessOwnerOnly {
+			t.Fatalf("GetChannelInstance after update mismatch: %+v err=%v", gotUpdated, err)
+		}
+
+		secTurn, err := st.Threads().CreateTurn(ctx, scope, domain.Turn{
+			ID:          domain.NewID(),
+			ThreadID:    cardThreadID,
+			Origin:      "channel",
+			SenderTrust: domain.SenderTrustOwner,
+			Audience:    domain.AudienceSharedGroup,
+			UserText:    "group ping",
+			CreatedAt:   now,
+		})
+		if err != nil || secTurn.SenderTrust != domain.SenderTrustOwner || secTurn.Audience != domain.AudienceSharedGroup {
+			t.Fatalf("CreateTurn(trust+audience): %+v err=%v", secTurn, err)
+		}
+		secTurnRead, err := st.Threads().GetTurn(ctx, scope, secTurn.ID)
+		if err != nil || secTurnRead.SenderTrust != domain.SenderTrustOwner || secTurnRead.Audience != domain.AudienceSharedGroup {
+			t.Fatalf("GetTurn(trust+audience): %+v err=%v", secTurnRead, err)
+		}
+		secInbox, err := st.Threads().EnqueueThreadInbox(ctx, scope, domain.ThreadInboxItem{
+			ThreadID:    cardThreadID,
+			Origin:      "channel",
+			SenderTrust: domain.SenderTrustOwner,
+			Audience:    domain.AudienceSharedGroup,
+			Prompt:      "queued group ping",
+		})
+		if err != nil || secInbox.SenderTrust != domain.SenderTrustOwner || secInbox.Audience != domain.AudienceSharedGroup {
+			t.Fatalf("EnqueueThreadInbox(trust+audience): %+v err=%v", secInbox, err)
+		}
+		secMatterID := domain.NewID()
+		if err := st.Matters().CreateMatter(ctx, scope, domain.Matter{
+			ID:       secMatterID,
+			SpaceID:  domain.SeedDefaultSpaceID,
+			State:    domain.MatterStateActive,
+			Title:    "group-derived-matter",
+			Audience: domain.AudienceSharedGroup,
+		}); err != nil {
+			t.Fatalf("CreateMatter(audience): %v", err)
+		}
+		gotSecMatter, err := st.Matters().GetMatter(ctx, scope, secMatterID)
+		if err != nil || gotSecMatter.Audience != domain.AudienceSharedGroup {
+			t.Fatalf("GetMatter(audience): %+v err=%v", gotSecMatter, err)
+		}
 	})
 }

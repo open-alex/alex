@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"context"
+	"crypto/subtle"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -18,6 +19,8 @@ const (
 	defaultReconcileInterval     = 60 * time.Second
 	defaultReconcileRetryInitial = 1 * time.Second
 	defaultReconcileRetryMax     = 30 * time.Second
+	nonOwnerReplyCooldown        = 24 * time.Hour
+	maxTrackedNonOwnerSenders    = 512
 )
 
 // RuntimeConfig configures the generic Bridge Runtime.
@@ -25,6 +28,10 @@ type RuntimeConfig struct {
 	InstanceKey         string // optional instance identifier (e.g. "personal", "work") for multi-bot isolation
 	DisplayName         string // human-readable instance label used as title only when p2p_mode == "dedicated"
 	MaskID              string // optional ChannelMask ID worn by this channel instance (empty = unmasked Alex)
+	OwnerExternalID     string // platform-verified Owner ID on this external channel; empty = unpaired (fail-closed)
+	AccessPolicy        string // "owner_only" (default) | "whitelist_assistant"
+	NonOwnerReplyText   string // optional static notice sent at most once per 24h per non-owner sender (empty = silent drop)
+	RequireGroupMention *bool  // defaults to true; in groups require explicit @self or existing owner-bound topic thread
 	DefaultSpaceID      string
 	DefaultHarness      string
 	DefaultModel        string
@@ -202,13 +209,14 @@ type Runtime struct {
 	reconcileCh          chan struct{}
 	reconcileLoopRunning atomic.Bool
 
-	mu          sync.Mutex // guards bindings, threadToKey, matterToKey, cards, runToCard, gates
-	bindings    map[string]*SessionBinding
-	threadToKey map[string]string
-	matterToKey map[string]string
-	cards       map[string]*liveCard
-	runToCard   map[string]*liveCard
-	gates       map[string]*trackedGate
+	mu               sync.Mutex // guards bindings, threadToKey, matterToKey, cards, runToCard, gates, nonOwnerNotified
+	bindings         map[string]*SessionBinding
+	threadToKey      map[string]string
+	matterToKey      map[string]string
+	cards            map[string]*liveCard
+	runToCard        map[string]*liveCard
+	gates            map[string]*trackedGate
+	nonOwnerNotified map[string]time.Time
 }
 
 // NewRuntime constructs a generic Bridge Runtime for plugin and hub.
@@ -236,18 +244,19 @@ func NewRuntime(hub HubAPI, ch ChannelPlugin, cfg RuntimeConfig) (*Runtime, erro
 		logger = slog.Default()
 	}
 	return &Runtime{
-		hub:         hub,
-		plugin:      ch,
-		cfg:         cfg,
-		logger:      logger.With("plugin", ch.Manifest().ID),
-		now:         func() time.Time { return time.Now().UTC() },
-		reconcileCh: make(chan struct{}, 1),
-		bindings:    make(map[string]*SessionBinding),
-		threadToKey: make(map[string]string),
-		matterToKey: make(map[string]string),
-		cards:       make(map[string]*liveCard),
-		runToCard:   make(map[string]*liveCard),
-		gates:       make(map[string]*trackedGate),
+		hub:              hub,
+		plugin:           ch,
+		cfg:              cfg,
+		logger:           logger.With("plugin", ch.Manifest().ID),
+		now:              func() time.Time { return time.Now().UTC() },
+		reconcileCh:      make(chan struct{}, 1),
+		bindings:         make(map[string]*SessionBinding),
+		threadToKey:      make(map[string]string),
+		matterToKey:      make(map[string]string),
+		cards:            make(map[string]*liveCard),
+		runToCard:        make(map[string]*liveCard),
+		gates:            make(map[string]*trackedGate),
+		nonOwnerNotified: make(map[string]time.Time),
 	}, nil
 }
 
@@ -285,8 +294,121 @@ func (r *Runtime) Run(ctx context.Context) error {
 	return g.Wait()
 }
 
+// isVerifiedOwner performs constant-time comparison against the instance's configured OwnerExternalID.
+// When OwnerExternalID is empty (unpaired instance), it always fails closed and returns false.
+func (r *Runtime) isVerifiedOwner(senderID string) bool {
+	owner := strings.TrimSpace(r.cfg.OwnerExternalID)
+	cand := strings.TrimSpace(senderID)
+	if owner == "" || cand == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(owner), []byte(cand)) == 1
+}
+
+func (r *Runtime) requireGroupMention() bool {
+	if r.cfg.RequireGroupMention != nil {
+		return *r.cfg.RequireGroupMention
+	}
+	return true
+}
+
+func isSharedGroupTarget(target ReplyTarget) bool {
+	ct := strings.ToLower(strings.TrimSpace(target.ChatType))
+	return ct != "" && ct != "p2p"
+}
+
+func isSensitiveGateKind(kind string) bool {
+	switch strings.ToLower(strings.TrimSpace(kind)) {
+	case "secret_grant", "high_risk_tool", "permission_request",
+		"code_merge", "budget_cap", "outbound_send", "mitigation_approval":
+		return true
+	default:
+		return false
+	}
+}
+
+// AdmitInbound implements InboundSink: evaluates owner identity and group-mention rules BEFORE
+// any attachment download, quote resolution, or Hub API call. Always fails closed when unpaired.
+func (r *Runtime) AdmitInbound(_ context.Context, env InboundEnvelope) AdmitDecision {
+	owner := strings.TrimSpace(r.cfg.OwnerExternalID)
+	if owner == "" {
+		r.logger.Warn("rejected inbound message: channel instance has no owner_external_id configured (unpaired fail-closed)",
+			"channel", r.sourceChannelTag(),
+			"chat_type", env.Target.ChatType,
+			"chat_id", env.Target.ChatID,
+			"sender_id", env.SenderID,
+		)
+		return AdmitDecision{Allow: false, Reason: "unpaired_owner"}
+	}
+	if !r.isVerifiedOwner(env.SenderID) {
+		r.logger.Info("rejected non-owner inbound message",
+			"channel", r.sourceChannelTag(),
+			"chat_type", env.Target.ChatType,
+			"chat_id", env.Target.ChatID,
+			"sender_id", env.SenderID,
+			"mentioned_self", env.MentionedSelf,
+		)
+		autoReply := ""
+		staticNotice := strings.TrimSpace(r.cfg.NonOwnerReplyText)
+		if staticNotice != "" && (!isSharedGroupTarget(env.Target) || env.MentionedSelf) {
+			senderKey := strings.TrimSpace(env.SenderID)
+			if senderKey != "" {
+				now := r.now()
+				r.mu.Lock()
+				last, seen := r.nonOwnerNotified[senderKey]
+				if !seen || now.Sub(last) >= nonOwnerReplyCooldown {
+					if len(r.nonOwnerNotified) >= maxTrackedNonOwnerSenders {
+						for k, ts := range r.nonOwnerNotified {
+							if now.Sub(ts) >= nonOwnerReplyCooldown {
+								delete(r.nonOwnerNotified, k)
+							}
+						}
+					}
+					if len(r.nonOwnerNotified) < maxTrackedNonOwnerSenders {
+						r.nonOwnerNotified[senderKey] = now
+						autoReply = staticNotice
+					}
+				}
+				r.mu.Unlock()
+			}
+		}
+		return AdmitDecision{Allow: false, Reason: "non_owner", AutoReply: autoReply}
+	}
+	if isSharedGroupTarget(env.Target) && r.requireGroupMention() && !env.MentionedSelf {
+		// Allow Owner follow-ups without repeated @mention ONLY inside an existing Owner-bound native topic thread.
+		allowedTopicFollowup := false
+		if env.Target.ThreadID != "" {
+			r.mu.Lock()
+			_, allowedTopicFollowup = r.bindings[env.Target.SessionKey()]
+			r.mu.Unlock()
+		}
+		if !allowedTopicFollowup {
+			return AdmitDecision{Allow: false, Reason: "group_not_mentioned"}
+		}
+	}
+	return AdmitDecision{Allow: true, Reason: "owner"}
+}
+
 // HandleMessage implements InboundSink: processes slash commands or dispatches an Agent turn.
 func (r *Runtime) HandleMessage(ctx context.Context, msg InboundMessage) error {
+	// Defense-in-depth admission guard: never ingest events, process slash commands, or dispatch turns
+	// for unpaired instances, non-owners, or unmentioned group chatter even if a plugin skipped AdmitInbound.
+	dec := r.AdmitInbound(ctx, InboundEnvelope{
+		Channel:       msg.Channel,
+		MessageID:     msg.MessageID,
+		Target:        msg.Target,
+		SenderID:      msg.SenderID,
+		MentionedSelf: msg.Mentioned,
+	})
+	if !dec.Allow {
+		if dec.AutoReply != "" {
+			if err := r.plugin.SendText(ctx, msg.Target, dec.AutoReply); err != nil {
+				r.logger.Warn("send non-owner static notice failed", "err", err)
+			}
+		}
+		return nil
+	}
+
 	text := strings.TrimSpace(msg.Text)
 	if text == "" && len(msg.Attachments) == 0 {
 		if notice := strings.TrimSpace(msg.UnsupportedNotice); notice != "" {
@@ -338,12 +460,22 @@ func (r *Runtime) HandleMessage(ctx context.Context, msg InboundMessage) error {
 
 // HandleAction implements InboundSink: routes interactive card button/form callbacks to Hub.
 func (r *Runtime) HandleAction(ctx context.Context, cb ActionCallback) (ActionResult, error) {
+	if !r.isVerifiedOwner(cb.OperatorID) {
+		r.logger.Warn("rejected non-owner card action",
+			"channel", r.sourceChannelTag(),
+			"action", cb.Action,
+			"operator_id", cb.OperatorID,
+			"gate_id", cb.GateID,
+			"run_id", cb.RunID,
+		)
+		return ActionResult{ToastType: "error", ToastText: "仅主人可操作"}, nil
+	}
 	switch cb.Action {
 	case "interrupt":
 		if cb.RunID == "" {
 			return ActionResult{ToastType: "warning", ToastText: "缺少任务 ID"}, nil
 		}
-		if err := r.hub.CancelRun(ctx, cb.RunID); err != nil {
+		if err := r.hub.CancelRun(ctx, cb.RunID, cb.OperatorID); err != nil {
 			return ActionResult{ToastType: "error", ToastText: "中断失败: " + err.Error()}, nil
 		}
 		return ActionResult{ToastType: "info", ToastText: "已发送中断请求"}, nil
@@ -366,7 +498,7 @@ func (r *Runtime) HandleAction(ctx context.Context, cb ActionCallback) (ActionRe
 		if cb.GateID == "" || cb.Option == "" {
 			return ActionResult{ToastType: "warning", ToastText: "审批参数不完整"}, nil
 		}
-		if err := r.hub.ResolveGate(ctx, cb.GateID, cb.Option, cb.Comment); err != nil {
+		if err := r.hub.ResolveGate(ctx, cb.GateID, cb.Option, cb.Comment, cb.OperatorID); err != nil {
 			return ActionResult{ToastType: "error", ToastText: "审批提交失败: " + err.Error()}, nil
 		}
 		r.mu.Lock()
@@ -421,6 +553,9 @@ func (r *Runtime) handleSlashCommand(ctx context.Context, msg InboundMessage, te
 		return r.plugin.SendText(ctx, msg.Target, help)
 
 	case "/process", "/thinking":
+		if isSharedGroupTarget(msg.Target) {
+			return r.plugin.SendText(ctx, msg.Target, "群聊已锁定关闭过程展示，仅回复最终结论。")
+		}
 		switch strings.ToLower(arg) {
 		case "":
 			r.mu.Lock()
@@ -433,13 +568,13 @@ func (r *Runtime) handleSlashCommand(ctx context.Context, msg InboundMessage, te
 			return r.plugin.SendText(ctx, msg.Target, fmt.Sprintf("当前过程显示状态：**%s**\n使用 `/process on` 或 `/process off` 切换。", state))
 		case "on", "true", "1", "yes", "开", "开启":
 			val := true
-			if err := r.persistBindingPrefs(ctx, msg.Target, nil, nil, &val, nil); err != nil {
+			if err := r.persistBindingPrefs(ctx, msg.Target, strings.TrimSpace(msg.SenderID), nil, nil, &val, nil); err != nil {
 				return r.plugin.SendText(ctx, msg.Target, "更新过程显示失败："+err.Error())
 			}
 			return r.plugin.SendText(ctx, msg.Target, "已**开启**过程显示：从你的下一条消息开始生效，正在进行的任务保持原来的显示方式。")
 		case "off", "false", "0", "no", "关", "关闭":
 			val := false
-			if err := r.persistBindingPrefs(ctx, msg.Target, nil, nil, &val, nil); err != nil {
+			if err := r.persistBindingPrefs(ctx, msg.Target, strings.TrimSpace(msg.SenderID), nil, nil, &val, nil); err != nil {
 				return r.plugin.SendText(ctx, msg.Target, "更新过程显示失败："+err.Error())
 			}
 			return r.plugin.SendText(ctx, msg.Target, "已**关闭**过程显示：从你的下一条消息开始生效，正在进行的任务保持原来的显示方式。")
@@ -454,13 +589,13 @@ func (r *Runtime) handleSlashCommand(ctx context.Context, msg InboundMessage, te
 				return r.plugin.SendText(ctx, msg.Target, "自动多话题路由仅适用于单聊（P2P）；群聊为避免成员间上下文串话始终保持单一绑定话题。")
 			}
 			val := true
-			if err := r.persistBindingPrefs(ctx, msg.Target, nil, nil, nil, &val); err != nil {
+			if err := r.persistBindingPrefs(ctx, msg.Target, strings.TrimSpace(msg.SenderID), nil, nil, nil, &val); err != nil {
 				return r.plugin.SendText(ctx, msg.Target, "开启多话题路由失败："+err.Error())
 			}
 			return r.plugin.SendText(ctx, msg.Target, "已为当前单聊**开启**自动多话题路由（使用 Hub 已配置的话题分类器：Jev / 本地小模型，对外隔离面具不外发 Jev）：短追问和引用回复保持确定性路由，明显的新复杂话题会自动拆分独立话题，一次性问答留在默认话题。发送 `/threads` 可随时查看与切换。")
 		case "off", "false", "0", "no", "关", "关闭":
 			val := false
-			if err := r.persistBindingPrefs(ctx, msg.Target, nil, nil, nil, &val); err != nil {
+			if err := r.persistBindingPrefs(ctx, msg.Target, strings.TrimSpace(msg.SenderID), nil, nil, nil, &val); err != nil {
 				return r.plugin.SendText(ctx, msg.Target, "关闭多话题路由失败："+err.Error())
 			}
 			return r.plugin.SendText(ctx, msg.Target, "已**关闭**自动多话题路由：所有平铺消息将持续归入当前绑定话题（引用历史消息或发 `/new` 仍有效）。")
@@ -505,21 +640,25 @@ func (r *Runtime) handleSlashCommand(ctx context.Context, msg InboundMessage, te
 				}
 			}
 			sb.WriteString("\n提示：引用任一话题的历史消息回复即可切回该话题；发送 `/new [标题]` 手动开新话题，`/main` 切回主对话。")
-			return r.plugin.SendText(ctx, msg.Target, strings.TrimSpace(sb.String()))
+			return r.sendOwnerSensitiveSlashReply(ctx, msg.Target, strings.TrimSpace(sb.String()))
 		default:
 			return r.plugin.SendText(ctx, msg.Target, "用法：`/threads`（查看话题列表）、`/threads on`（开启自动多话题路由）或 `/threads off`（关闭）")
 		}
 
 	case "/main":
+		if isSharedGroupTarget(msg.Target) {
+			return r.plugin.SendText(ctx, msg.Target, "群聊不支持切回主对话，请在私聊中使用 `/main`。")
+		}
 		res, err := r.hub.ResetChannelBinding(ctx, ResetChannelBindingRequest{
-			Channel:     r.sourceChannelTag(),
-			SessionKey:  key,
-			ChatID:      msg.Target.ChatID,
-			ThreadKey:   msg.Target.ThreadID,
-			ChatType:    msg.Target.ChatType,
-			SpaceID:     r.cfg.DefaultSpaceID,
-			TargetMode:  "main",
-			SourceActor: strings.TrimSpace(msg.SenderName),
+			Channel:       r.sourceChannelTag(),
+			SessionKey:    key,
+			ChatID:        msg.Target.ChatID,
+			ThreadKey:     msg.Target.ThreadID,
+			ChatType:      msg.Target.ChatType,
+			SpaceID:       r.cfg.DefaultSpaceID,
+			TargetMode:    "main",
+			SourceActor:   strings.TrimSpace(msg.SenderName),
+			SourceActorID: strings.TrimSpace(msg.SenderID),
 		})
 		if err != nil {
 			return r.plugin.SendText(ctx, msg.Target, "切回主对话失败："+err.Error())
@@ -529,30 +668,31 @@ func (r *Runtime) handleSlashCommand(ctx context.Context, msg InboundMessage, te
 
 	case "/new":
 		res, err := r.hub.ResetChannelBinding(ctx, ResetChannelBindingRequest{
-			Channel:     r.sourceChannelTag(),
-			SessionKey:  key,
-			ChatID:      msg.Target.ChatID,
-			ThreadKey:   msg.Target.ThreadID,
-			ChatType:    msg.Target.ChatType,
-			SpaceID:     r.cfg.DefaultSpaceID,
-			TargetMode:  "new_topic",
-			Title:       arg,
-			SourceActor: strings.TrimSpace(msg.SenderName),
+			Channel:       r.sourceChannelTag(),
+			SessionKey:    key,
+			ChatID:        msg.Target.ChatID,
+			ThreadKey:     msg.Target.ThreadID,
+			ChatType:      msg.Target.ChatType,
+			SpaceID:       r.cfg.DefaultSpaceID,
+			TargetMode:    "new_topic",
+			Title:         arg,
+			SourceActor:   strings.TrimSpace(msg.SenderName),
+			SourceActorID: strings.TrimSpace(msg.SenderID),
 		})
 		if err != nil {
 			return r.plugin.SendText(ctx, msg.Target, "开启新话题失败："+err.Error())
 		}
 		r.cacheRouteBinding(key, msg.Target, res, "", "")
 		if res.Thread.Title != "" {
-			return r.plugin.SendText(ctx, msg.Target, fmt.Sprintf("已开启新话题：**%s**（发送 `/main` 可随时切回主对话）", res.Thread.Title))
+			return r.plugin.SendText(ctx, msg.Target, fmt.Sprintf("已开启新话题：**%s**", res.Thread.Title))
 		}
-		return r.plugin.SendText(ctx, msg.Target, "已开启新话题（发送 `/main` 可随时切回主对话）。")
+		return r.plugin.SendText(ctx, msg.Target, "已开启新话题。")
 
 	case "/task":
 		if arg == "" {
 			return r.plugin.SendText(ctx, msg.Target, "用法：`/task <事项标题>`")
 		}
-		route, err := r.hub.RouteInboundChannel(ctx, r.buildRouteRequest(msg.Target, strings.TrimSpace(msg.SenderName), "", false, true))
+		route, err := r.hub.RouteInboundChannel(ctx, r.buildRouteRequest(msg.Target, strings.TrimSpace(msg.SenderName), strings.TrimSpace(msg.SenderID), "", false, true))
 		if err != nil {
 			return r.plugin.SendText(ctx, msg.Target, "定位当前对话失败："+err.Error())
 		}
@@ -566,7 +706,7 @@ func (r *Runtime) handleSlashCommand(ctx context.Context, msg InboundMessage, te
 		}
 		link := r.threadWebURL(promoted.Thread.ID)
 		reply := fmt.Sprintf("已创建事项：**%s**", promoted.Matter.Title)
-		if link != "" {
+		if link != "" && !isSharedGroupTarget(msg.Target) {
 			reply += fmt.Sprintf("\n[在 Web 中打开](%s)", link)
 		}
 		return r.plugin.SendText(ctx, msg.Target, reply)
@@ -579,10 +719,10 @@ func (r *Runtime) handleSlashCommand(ctx context.Context, msg InboundMessage, te
 		if strings.EqualFold(arg, "auto") {
 			val = ""
 		}
-		if err := r.persistBindingPrefs(ctx, msg.Target, &val, nil, nil, nil); err != nil {
+		if err := r.persistBindingPrefs(ctx, msg.Target, strings.TrimSpace(msg.SenderID), &val, nil, nil, nil); err != nil {
 			return r.plugin.SendText(ctx, msg.Target, "更新 Harness 失败："+err.Error())
 		}
-		return r.plugin.SendText(ctx, msg.Target, fmt.Sprintf("当前会话默认 Harness 已设为：`%s`", arg))
+		return r.sendOwnerSensitiveSlashReply(ctx, msg.Target, fmt.Sprintf("当前会话默认 Harness 已设为：`%s`", arg))
 
 	case "/model":
 		if arg == "" {
@@ -592,10 +732,10 @@ func (r *Runtime) handleSlashCommand(ctx context.Context, msg InboundMessage, te
 		if strings.EqualFold(arg, "auto") {
 			val = ""
 		}
-		if err := r.persistBindingPrefs(ctx, msg.Target, nil, &val, nil, nil); err != nil {
+		if err := r.persistBindingPrefs(ctx, msg.Target, strings.TrimSpace(msg.SenderID), nil, &val, nil, nil); err != nil {
 			return r.plugin.SendText(ctx, msg.Target, "更新模型失败："+err.Error())
 		}
-		return r.plugin.SendText(ctx, msg.Target, fmt.Sprintf("当前会话默认模型已设为：`%s`", arg))
+		return r.sendOwnerSensitiveSlashReply(ctx, msg.Target, fmt.Sprintf("当前会话默认模型已设为：`%s`", arg))
 
 	case "/stop":
 		r.mu.Lock()
@@ -607,7 +747,7 @@ func (r *Runtime) handleSlashCommand(ctx context.Context, msg InboundMessage, te
 		if runID == "" {
 			return r.plugin.SendText(ctx, msg.Target, "当前会话没有正在运行的任务。")
 		}
-		if err := r.hub.CancelRun(ctx, runID); err != nil {
+		if err := r.hub.CancelRun(ctx, runID, strings.TrimSpace(msg.SenderID)); err != nil {
 			return r.plugin.SendText(ctx, msg.Target, "中断失败："+err.Error())
 		}
 		return r.plugin.SendText(ctx, msg.Target, fmt.Sprintf("已请求中断任务 `%s`。", runID))
@@ -621,6 +761,9 @@ func (r *Runtime) handleSlashCommand(ctx context.Context, msg InboundMessage, te
 		b := r.bindings[key]
 		showProc := r.effectiveShowProcessLocked(b)
 		r.mu.Unlock()
+		if isSharedGroupTarget(msg.Target) {
+			showProc = false
+		}
 
 		procLabel := "开启（显示思考/工具）"
 		if !showProc {
@@ -650,7 +793,7 @@ func (r *Runtime) handleSlashCommand(ctx context.Context, msg InboundMessage, te
 		if onlineCount == 0 {
 			sb.WriteString("• 暂无在线节点\n")
 		}
-		return r.plugin.SendText(ctx, msg.Target, sb.String())
+		return r.sendOwnerSensitiveSlashReply(ctx, msg.Target, sb.String())
 
 	default:
 		return r.dispatchPromptTurn(ctx, msg.Target, text, msg.Quoted, nil, nil, strings.TrimSpace(msg.SenderName), strings.TrimSpace(msg.SenderID))
@@ -725,9 +868,23 @@ func (r *Runtime) dispatchPromptTurn(ctx context.Context, target ReplyTarget, pr
 	return r.dispatchPromptTurnWithRouting(ctx, target, prompt, quoted, rawAttachments, warnings, actor, actorID, false)
 }
 
+func (r *Runtime) sendOwnerSensitiveSlashReply(ctx context.Context, target ReplyTarget, content string) error {
+	if !isSharedGroupTarget(target) {
+		return r.plugin.SendText(ctx, target, content)
+	}
+	ownerTarget := r.plugin.DefaultOwnerTarget()
+	if ownerTarget.ChatID == "" {
+		return r.plugin.SendText(ctx, target, "该指令包含私有环境信息，请在私聊中使用。")
+	}
+	if err := r.plugin.SendText(ctx, ownerTarget, content); err != nil {
+		return r.plugin.SendText(ctx, target, "该指令包含私有环境信息，请私聊查看。")
+	}
+	return r.plugin.SendText(ctx, target, "已通过私聊发送给你。")
+}
+
 func (r *Runtime) dispatchPromptTurnWithRouting(ctx context.Context, target ReplyTarget, prompt string, quoted *QuotedMessage, rawAttachments []RawInboundAttachment, warnings []string, actor, actorID string, bypassMultiThread bool) error {
 	key := target.SessionKey()
-	route, err := r.hub.RouteInboundChannel(ctx, r.buildRouteRequest(target, actor, prompt, len(rawAttachments) > 0, bypassMultiThread))
+	route, err := r.hub.RouteInboundChannel(ctx, r.buildRouteRequest(target, actor, actorID, prompt, len(rawAttachments) > 0, bypassMultiThread))
 	if err != nil {
 		if sendErr := r.plugin.SendText(ctx, target, "路由对话失败："+err.Error()); sendErr != nil {
 			r.logger.Warn("send route error notice failed", "err", sendErr)
@@ -758,6 +915,10 @@ func (r *Runtime) dispatchPromptTurnWithRouting(ctx context.Context, target Repl
 	if route.Binding.Prefs.ShowProcess != nil {
 		showProcess = *route.Binding.Prefs.ShowProcess
 	}
+	if isSharedGroupTarget(target) {
+		// Tier-3 shared-group safeguard: never stream thinking/tool trace cards into group chats.
+		showProcess = false
+	}
 
 	showProcessSnap := showProcess
 	sent, err := r.hub.SendThreadTurn(ctx, route.Thread.ID, SendThreadTurnRequest{
@@ -770,6 +931,7 @@ func (r *Runtime) dispatchPromptTurnWithRouting(ctx context.Context, target Repl
 		SourceChannel:     r.sourceChannelTag(),
 		SourceActor:       actor,
 		SourceActorID:     actorID,
+		ChatType:          target.ChatType,
 		SourceMessageID:   target.ReplyToMessageID,
 		ParentMessageID:   target.ParentMessageID,
 		Origin:            "channel",
@@ -1037,6 +1199,16 @@ func (r *Runtime) handleTurnCreatedSSE(ctx context.Context, ev SSEEvent) {
 	}
 	if b == nil {
 		return
+	}
+	// Never mirror private Web turns into shared group chats or non-owner chats (closes N5 & P2-10).
+	if isMirroredWeb && !isInboxForChannel && !isPermissionResume {
+		if isSharedGroupTarget(b.Target) {
+			return
+		}
+		ownerTarget := r.plugin.DefaultOwnerTarget()
+		if ownerTarget.ChatID == "" || (!strings.HasPrefix(ownerTarget.ChatID, "open_id:") && b.Target.ChatID != ownerTarget.ChatID) {
+			return
+		}
 	}
 	r.mu.Lock()
 	if _, exists := r.runToCard[runID]; exists {
@@ -2460,14 +2632,44 @@ func (r *Runtime) handleGateOpenedSSE(ctx context.Context, ev SSEEvent) {
 		}
 		target = r.plugin.DefaultOwnerTarget()
 	}
+	gateKind := strVal(gateMap, "kind")
+	ownerOnlyDelivery := boolVal(ev.Data, "owner_only_delivery") || isSensitiveGateKind(gateKind)
+	divertedToOwnerDM := false
+	if ownerOnlyDelivery {
+		// Kill Opus N1: privileged approval cards (secret_grant, high_risk_tool, permission_request,
+		// code_merge, budget_cap, outbound_send, mitigation_approval) MUST ONLY be delivered to the
+		// verified Owner's private DM — NEVER to shared group chats or non-owner P2P chats.
+		ownerTarget := r.plugin.DefaultOwnerTarget()
+		if ownerTarget.ChatID == "" {
+			r.logger.Warn("suppressed sensitive gate card: no verified owner DM target configured", "gate_id", gateID, "kind", gateKind)
+			return
+		}
+		if isSharedGroupTarget(target) {
+			if target.ChatID != "" {
+				noticeTarget := target
+				if noticeTarget.ReplyToMessageID == "" {
+					noticeTarget.ReplyToMessageID = strings.TrimSpace(strVal(ev.Data, "origin_message_id"))
+				}
+				if nErr := r.plugin.SendText(ctx, noticeTarget, "需要主人确认后继续，已私信通知主人处理。"); nErr != nil {
+					r.logger.Debug("send neutral group gate notice failed", "gate_id", gateID, "err", nErr)
+				}
+			}
+			target = ownerTarget
+			divertedToOwnerDM = true
+		} else if target.ChatID != ownerTarget.ChatID {
+			// Divert any non-owner P2P target strictly to Owner DM without leaking anything to the other chat.
+			target = ownerTarget
+			divertedToOwnerDM = true
+		}
+	}
 	if target.ChatID == "" {
 		r.logger.Warn("no target chat available for gate escalation", "gate_id", gateID)
 		return
 	}
-	if target.ReplyToMessageID == "" {
+	if target.ReplyToMessageID == "" && !divertedToOwnerDM {
 		if matterID != "" {
 			r.mu.Lock()
-			if card := r.cards[liveCardSubjectKey("matter", "", matterID, "")]; card != nil && card.originMsgID != "" {
+			if card := r.cards[liveCardSubjectKey("matter", "", matterID, "")]; card != nil && card.originMsgID != "" && card.target.ChatID == target.ChatID {
 				target.ReplyToMessageID = card.originMsgID
 			}
 			r.mu.Unlock()
@@ -2508,13 +2710,15 @@ func (r *Runtime) handleGateOpenedSSE(ctx context.Context, ev SSEEvent) {
 	r.mu.Lock()
 	r.gates[gateID] = &trackedGate{req: req, receipt: receipt}
 	r.mu.Unlock()
-	if gateThreadID := strVal(gateMap, "thread_id"); gateThreadID != "" && strings.TrimSpace(receipt.MessageID) != "" {
-		if refErr := r.hub.RecordChannelMessageRef(ctx, RecordChannelMessageRefRequest{
-			Channel:           r.sourceChannelTag(),
-			ExternalMessageID: strings.TrimSpace(receipt.MessageID),
-			ThreadID:          gateThreadID,
-		}); refErr != nil {
-			r.logger.Debug("record gate card message ref failed", "gate_id", gateID, "err", refErr)
+	if !divertedToOwnerDM {
+		if gateThreadID := strVal(gateMap, "thread_id"); gateThreadID != "" && strings.TrimSpace(receipt.MessageID) != "" {
+			if refErr := r.hub.RecordChannelMessageRef(ctx, RecordChannelMessageRefRequest{
+				Channel:           r.sourceChannelTag(),
+				ExternalMessageID: strings.TrimSpace(receipt.MessageID),
+				ThreadID:          gateThreadID,
+			}); refErr != nil {
+				r.logger.Debug("record gate card message ref failed", "gate_id", gateID, "err", refErr)
+			}
 		}
 	}
 }
@@ -3358,7 +3562,7 @@ func (r *Runtime) effectiveShowProcessLocked(b *SessionBinding) bool {
 	return !r.cfg.HideProcess
 }
 
-func (r *Runtime) buildRouteRequest(target ReplyTarget, actor, messageText string, hasAttachments, isSlashCommand bool) RouteInboundChannelRequest {
+func (r *Runtime) buildRouteRequest(target ReplyTarget, actor, actorID, messageText string, hasAttachments, isSlashCommand bool) RouteInboundChannelRequest {
 	return RouteInboundChannelRequest{
 		Channel:         r.sourceChannelTag(),
 		SessionKey:      target.SessionKey(),
@@ -3372,6 +3576,7 @@ func (r *Runtime) buildRouteRequest(target ReplyTarget, actor, messageText strin
 		MaskID:          r.cfg.MaskID,
 		DefaultTitle:    r.cfg.DisplayName,
 		SourceActor:     actor,
+		SourceActorID:   actorID,
 		MessageText:     strings.TrimSpace(messageText),
 		HasAttachments:  hasAttachments,
 		IsSlashCommand:  isSlashCommand,
@@ -3409,7 +3614,7 @@ func (r *Runtime) cacheRouteBinding(key string, target ReplyTarget, res RouteInb
 	r.mu.Unlock()
 }
 
-func (r *Runtime) persistBindingPrefs(ctx context.Context, target ReplyTarget, harness, model *string, showProcess, multiThreadEnabled *bool) error {
+func (r *Runtime) persistBindingPrefs(ctx context.Context, target ReplyTarget, actorID string, harness, model *string, showProcess, multiThreadEnabled *bool) error {
 	key := target.SessionKey()
 	updated, err := r.hub.UpdateChannelBindingPrefs(ctx, UpdateChannelBindingPrefsRequest{
 		Channel:            r.sourceChannelTag(),
@@ -3421,6 +3626,7 @@ func (r *Runtime) persistBindingPrefs(ctx context.Context, target ReplyTarget, h
 		P2PMode:            r.cfg.P2PMode,
 		MaskID:             r.cfg.MaskID,
 		DefaultTitle:       r.cfg.DisplayName,
+		SourceActorID:      actorID,
 		Harness:            harness,
 		Model:              model,
 		ShowProcess:        showProcess,

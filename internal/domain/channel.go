@@ -54,26 +54,111 @@ const (
 	ChannelStatusError     ChannelStatus = "error"
 )
 
+// ChannelAccessPolicy controls how a channel instance treats non-owner inbound messages.
+type ChannelAccessPolicy string
+
+const (
+	// ChannelAccessOwnerOnly (default, fail-closed) only allows the verified instance owner.
+	ChannelAccessOwnerOnly ChannelAccessPolicy = "owner_only"
+	// ChannelAccessWhitelistAssistant enables controlled whitelist assistant replies for non-owners (A11).
+	ChannelAccessWhitelistAssistant ChannelAccessPolicy = "whitelist_assistant"
+)
+
+// NormalizeChannelAccessPolicy normalizes and defaults unknown/empty policies fail-closed to owner_only.
+func NormalizeChannelAccessPolicy(raw ChannelAccessPolicy) ChannelAccessPolicy {
+	switch ChannelAccessPolicy(strings.ToLower(strings.TrimSpace(string(raw)))) {
+	case ChannelAccessWhitelistAssistant:
+		return ChannelAccessWhitelistAssistant
+	case ChannelAccessOwnerOnly:
+		return ChannelAccessOwnerOnly
+	default:
+		return ChannelAccessOwnerOnly
+	}
+}
+
+// SenderTrust records Hub-authoritative speaker verification for a turn or execution.
+type SenderTrust string
+
+const (
+	// SenderTrustOwner marks turns verified by Hub as originating from the workspace owner.
+	SenderTrustOwner SenderTrust = "owner"
+	// SenderTrustExternal marks turns originating from a non-owner external channel speaker.
+	SenderTrustExternal SenderTrust = "external"
+	// SenderTrustSystem marks turns generated deterministically by Hub internal flows (timers, gates, delegation).
+	SenderTrustSystem SenderTrust = "system"
+)
+
+// Audience records the visibility audience of the chat/surface receiving replies for a turn or matter.
+type Audience string
+
+const (
+	// AudienceOwnerPrivate indicates a private 1:1 owner surface (Web, Owner P2P, or owner-only group).
+	AudienceOwnerPrivate Audience = "owner_private"
+	// AudienceSharedGroup indicates a multi-member group chat visible to non-owners.
+	AudienceSharedGroup Audience = "shared_group"
+	// AudienceExternalPerson indicates a 1:1 chat with an external non-owner speaker.
+	AudienceExternalPerson Audience = "external_person"
+)
+
+// NormalizeAudience normalizes audience values; empty defaults to AudienceOwnerPrivate only for internal callers.
+func NormalizeAudience(raw Audience) Audience {
+	switch Audience(strings.ToLower(strings.TrimSpace(string(raw)))) {
+	case AudienceSharedGroup:
+		return AudienceSharedGroup
+	case AudienceExternalPerson:
+		return AudienceExternalPerson
+	case AudienceOwnerPrivate:
+		return AudienceOwnerPrivate
+	default:
+		return ""
+	}
+}
+
+// IsSensitiveGateKind reports whether a Gate kind carries privileged authorization (secrets,
+// high-risk tools, permissions, merges, budgets, or external sends) that must ONLY be delivered
+// to the verified Owner's private DM and never into shared group or non-owner chats.
+func IsSensitiveGateKind(kind GateKind) bool {
+	switch kind {
+	case GateKindSecretGrant,
+		GateKindHighRiskTool,
+		GateKindPermissionRequest,
+		GateKindCodeMerge,
+		GateKindBudgetCap,
+		GateKindOutboundSend,
+		GateKindMitigation:
+		return true
+	case GateKindDesignConfirm,
+		GateKindHumanQuestion,
+		GateKindExternalInquiry:
+		return false
+	default:
+		return false
+	}
+}
+
 // ChannelInstance persists vendor-agnostic configuration and runtime status for one channel bot instance.
-// Multiple instances may share the same PluginID (e.g. personal and work Feishu bots) via unique InstanceKey.
+// Multiple instances may share the same PluginID (e.g. personal and work bots) via unique InstanceKey.
 // Sensitive fields (such as app_secret) are never stored in ConfigJSON; they live encrypted in Vault.
 type ChannelInstance struct {
-	ID              string
-	TenantID        string
-	OwnerUserID     string
-	PluginID        string
-	InstanceKey     string
-	DisplayName     string
-	MaskID          string
-	Mode            ChannelMode
-	Enabled         bool
-	ConfigJSON      []byte
-	HubTokenID      string
-	Status          ChannelStatus
-	LastError       string
-	LastHeartbeatAt *time.Time
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
+	ID                string
+	TenantID          string
+	OwnerUserID       string
+	PluginID          string
+	InstanceKey       string
+	DisplayName       string
+	MaskID            string
+	Mode              ChannelMode
+	Enabled           bool
+	OwnerExternalID   string
+	AccessPolicy      ChannelAccessPolicy
+	NonOwnerReplyText string
+	ConfigJSON        []byte
+	HubTokenID        string
+	Status            ChannelStatus
+	LastError         string
+	LastHeartbeatAt   *time.Time
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
 }
 
 // SourceChannelTag returns the canonical provenance tag persisted on Matters and Gate SSE events.

@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"net/http"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/open-alex/alex/api/gen/openapi"
@@ -124,9 +125,10 @@ func (s *Server) handleDesignConfirm(w http.ResponseWriter, r *http.Request, sco
 		sourceChannel = m.SourceChannel
 	}
 	s.broker.Publish(scope.TenantID, "gate.opened", map[string]any{
-		"gate":              toGateDTO(g),
-		"source_channel":    sourceChannel,
-		"escalate_external": true,
+		"gate":                toGateDTO(g),
+		"source_channel":      sourceChannel,
+		"escalate_external":   true,
+		"owner_only_delivery": domain.IsSensitiveGateKind(g.Kind),
 	})
 	writeJSON(w, http.StatusCreated, toGateDTO(g))
 }
@@ -547,6 +549,13 @@ func (s *Server) handleMergeMatter(w http.ResponseWriter, r *http.Request, scope
 }
 
 func (s *Server) handleCancelRun(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	if cp := channelPrincipalFromCtx(r.Context()); cp != nil {
+		if !cp.isVerifiedOwner(r.Header.Get("X-Alex-Operator-ID")) {
+			s.metrics.SecurityDenials.WithLabelValues("channel_cancel_operator").Inc()
+			writeJSONError(w, http.StatusForbidden, "仅主人可中断任务")
+			return
+		}
+	}
 	run, err := s.engine.CancelRun(r.Context(), scope, r.PathValue("id"))
 	if err != nil {
 		code := http.StatusInternalServerError
@@ -674,7 +683,19 @@ func (s *Server) handleResolveGate(w http.ResponseWriter, r *http.Request, scope
 	if req.Note != nil {
 		note = *req.Note
 	}
-	g, err := s.engine.ResolveGate(r.Context(), scope, gateID, req.ChosenOption, note)
+	resolveCtx := r.Context()
+	if cp := channelPrincipalFromCtx(resolveCtx); cp != nil {
+		operatorID := strings.TrimSpace(optStr(req.OperatorId))
+		if !cp.isVerifiedOwner(operatorID) {
+			s.metrics.SecurityDenials.WithLabelValues("channel_gate_operator").Inc()
+			writeJSONError(w, http.StatusForbidden, "仅主人可处理审批")
+			return
+		}
+		resolveCtx = engine.WithGateResolutionAudit(resolveCtx, "channel:"+cp.SourceTag, operatorID)
+	} else {
+		resolveCtx = engine.WithGateResolutionAudit(resolveCtx, "web", scope.UserID)
+	}
+	g, err := s.engine.ResolveGate(resolveCtx, scope, gateID, req.ChosenOption, note)
 	// Merge or delivery can fail after the decision itself has been committed.
 	if g.State == domain.GateStateResolved && s.broker != nil {
 		s.broker.Publish(scope.TenantID, "gate.resolved", map[string]any{"gate_id": g.ID, "space_id": g.SpaceID, "thread_id": g.ThreadID, "matter_id": g.MatterID})

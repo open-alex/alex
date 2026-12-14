@@ -59,6 +59,7 @@ func TestThreadNativeSessionResumeColdStartAndNoStepPollution(t *testing.T) {
 		Workdir:           "/tmp/demo",
 		SourceChannel:     "feishu:personal",
 		SourceMessageID:   "om_in_1",
+		SenderTrust:       domain.SenderTrustOwner,
 	})
 	if err != nil {
 		t.Fatalf("SendThreadTurn 1: %v", err)
@@ -363,6 +364,7 @@ func TestThreadInboxSerialBatchAndInterrupt(t *testing.T) {
 		HarnessInstanceID: "codex",
 		SourceChannel:     "feishu:personal",
 		SourceMessageID:   "om_q1",
+		SenderTrust:       domain.SenderTrustOwner,
 	})
 	if err != nil || !q1.Queued || q1.QueuedCount != 1 {
 		t.Fatalf("expected queued=1, got %+v err=%v", q1, err)
@@ -778,6 +780,7 @@ func TestDerivedMatterTurnCompletionEmitsVerifyingMilestoneWithOriginChannel(t *
 		HarnessInstanceID: "codex",
 		SourceChannel:     "feishu:personal",
 		Origin:            "channel",
+		SenderTrust:       domain.SenderTrustOwner,
 	})
 	if err != nil {
 		t.Fatalf("SendThreadTurn follow-up: %v", err)

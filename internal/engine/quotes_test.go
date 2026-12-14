@@ -116,6 +116,7 @@ func TestSendThreadTurnQuotedMessageFallbackAndIsolation(t *testing.T) {
 		SourceMessageID:   "om_user_2",
 		ParentMessageID:   "om_card_alex_1",
 		Origin:            "channel",
+		SenderTrust:       domain.SenderTrustOwner,
 		Quoted: &domain.QuotedMessage{
 			MessageID: "om_card_alex_1",
 			MsgType:   "interactive",
@@ -182,6 +183,7 @@ func TestSendThreadTurnQuotedMessageFallbackAndIsolation(t *testing.T) {
 		SourceMessageID:   "om_guest_1",
 		ParentMessageID:   "om_card_alex_1",
 		Origin:            "channel",
+		SenderTrust:       domain.SenderTrustOwner,
 		Quoted: &domain.QuotedMessage{
 			MessageID:         "om_card_alex_1",
 			UnavailableReason: "暂无法读取原消息内容",
@@ -211,6 +213,7 @@ func TestSendThreadTurnQuotedMessageFallbackAndIsolation(t *testing.T) {
 		SourceActor:       "owner",
 		SourceMessageID:   "om_user_3",
 		Origin:            "channel",
+		SenderTrust:       domain.SenderTrustOwner,
 		Quoted: &domain.QuotedMessage{
 			MessageID: "om_attack_1",
 			Sender:    "Mallory",

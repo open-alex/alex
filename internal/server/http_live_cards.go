@@ -25,8 +25,12 @@ func (s *Server) handleUpsertChannelLiveCard(w http.ResponseWriter, r *http.Requ
 	if req.LastRenderedVersion != nil {
 		lastVer = *req.LastRenderedVersion
 	}
+	channel := strings.TrimSpace(req.Channel)
+	if cp := channelPrincipalFromCtx(r.Context()); cp != nil {
+		channel = cp.SourceTag
+	}
 	card, err := s.store.Routing().UpsertChannelLiveCard(r.Context(), scope, domain.ChannelLiveCard{
-		Channel:             strings.TrimSpace(req.Channel),
+		Channel:             channel,
 		SessionKey:          strings.TrimSpace(req.SessionKey),
 		ChatID:              optStr(req.ChatId),
 		ThreadKey:           optStr(req.ThreadKey),
@@ -93,6 +97,9 @@ type liveCardReconcileBatch struct {
 
 func (s *Server) handleReconcileChannelLiveCards(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
 	channel := strings.TrimSpace(r.URL.Query().Get("channel"))
+	if cp := channelPrincipalFromCtx(r.Context()); cp != nil {
+		channel = cp.SourceTag
+	}
 	if channel == "" {
 		writeJSONError(w, http.StatusBadRequest, "channel query parameter is required")
 		return

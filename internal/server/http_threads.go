@@ -306,6 +306,68 @@ func (s *Server) handleSendThreadTurn(w http.ResponseWriter, r *http.Request, sc
 		turnRepoAccess = domain.RepoAccessMode(*req.RepoAccessMode)
 	}
 	origin := strings.TrimSpace(optStr(req.Origin))
+	sourceChannel := strings.TrimSpace(optStr(req.SourceChannel))
+	sourceActor := strings.TrimSpace(optStr(req.SourceActor))
+	sourceActorID := strings.TrimSpace(optStr(req.SourceActorId))
+	var senderTrust domain.SenderTrust
+	var audience domain.Audience
+
+	cp := channelPrincipalFromCtx(r.Context())
+	if cp != nil {
+		// Hub-authoritative channel principal enforcement: overwrite origin & source_channel
+		// from the bound ChannelInstance and verify speaker against owner_external_id.
+		origin = "channel"
+		sourceChannel = cp.SourceTag
+		if !cp.isVerifiedOwner(sourceActorID) {
+			s.metrics.SecurityDenials.WithLabelValues("channel_untrusted_sender").Inc()
+			writeJSONError(w, http.StatusForbidden, "untrusted channel sender")
+			return
+		}
+		senderTrust = domain.SenderTrustOwner
+		// Hub-authoritative audience derivation (Opus A10 P2-9): inspect persisted bindings FIRST
+		// so a thread bound to a shared group remains AudienceSharedGroup even if a bridge request
+		// omits or spoofs chat_type="p2p". An explicit non-p2p request chat_type also never downgrades
+		// to owner_private.
+		reqChatType := strings.ToLower(strings.TrimSpace(optStr(req.ChatType)))
+		bindings, bErr := s.store.Routing().ListChannelBindingsByThread(r.Context(), scope, r.PathValue("id"))
+		if bErr != nil {
+			writeJSONError(w, http.StatusInternalServerError, "failed to inspect thread channel bindings")
+			return
+		}
+		hasNonP2PBinding := false
+		hasOwnP2PBinding := false
+		for _, b := range bindings {
+			bt := strings.ToLower(strings.TrimSpace(b.ChatType))
+			if bt == "" {
+				continue
+			}
+			if bt != "p2p" {
+				hasNonP2PBinding = true
+			} else if b.Channel == cp.SourceTag {
+				hasOwnP2PBinding = true
+			}
+		}
+		switch {
+		case hasNonP2PBinding:
+			audience = domain.AudienceSharedGroup
+		case reqChatType != "" && reqChatType != "p2p":
+			audience = domain.AudienceSharedGroup
+		case hasOwnP2PBinding || reqChatType == "p2p":
+			audience = domain.AudienceOwnerPrivate
+		default:
+			audience = domain.AudienceSharedGroup
+		}
+	} else {
+		// Unbound tokens / Web sessions cannot inject channel-origin turns (closes N4).
+		if strings.EqualFold(origin, "channel") || (origin == "" && sourceChannel != "" && sourceChannel != "web" && sourceChannel != "frontdesk") {
+			s.metrics.SecurityDenials.WithLabelValues("unbound_channel_origin").Inc()
+			writeJSONError(w, http.StatusForbidden, "channel turns require a channel-bound bridge token")
+			return
+		}
+		senderTrust = domain.SenderTrustOwner
+		audience = domain.AudienceOwnerPrivate
+	}
+
 	var quoted *domain.QuotedMessage
 	if origin == "channel" {
 		quoted = fromOpenAPIQuoted(req.Quoted)
@@ -328,15 +390,20 @@ func (s *Server) handleSendThreadTurn(w http.ResponseWriter, r *http.Request, sc
 		ParkedSessionID:   optStr(req.ParkedSessionId),
 		ExplicitNodeID:    optStr(req.ExplicitNodeId),
 		PreferredNodeID:   optStr(req.PreferredNodeId),
-		SourceChannel:     optStr(req.SourceChannel),
-		SourceActor:       optStr(req.SourceActor),
-		SourceActorID:     optStr(req.SourceActorId),
+		SourceChannel:     sourceChannel,
+		SourceActor:       sourceActor,
+		SourceActorID:     sourceActorID,
 		SourceMessageID:   optStr(req.SourceMessageId),
 		ParentMessageID:   optStr(req.ParentMessageId),
-		Origin:            optStr(req.Origin),
+		Origin:            origin,
+		SenderTrust:       senderTrust,
+		Audience:          audience,
 		Interrupt:         req.Interrupt != nil && *req.Interrupt,
 	})
 	if err != nil {
+		if errors.Is(err, domain.ErrUntrustedSender) {
+			s.metrics.SecurityDenials.WithLabelValues("channel_untrusted_sender").Inc()
+		}
 		writeTopologyErr(w, err)
 		return
 	}
@@ -455,17 +522,33 @@ func (s *Server) handleRouteInboundChannel(w http.ResponseWriter, r *http.Reques
 	if req.P2pMode != nil {
 		p2pMode = string(*req.P2pMode)
 	}
+	channel := req.Channel
+	maskID := optStr(req.MaskId)
+	spaceID := optStr(req.SpaceId)
+	if cp := channelPrincipalFromCtx(r.Context()); cp != nil {
+		if !cp.isVerifiedOwner(optStr(req.SourceActorId)) {
+			s.metrics.SecurityDenials.WithLabelValues("channel_untrusted_sender").Inc()
+			writeJSONError(w, http.StatusForbidden, "untrusted channel sender")
+			return
+		}
+		channel = cp.SourceTag
+		maskID = cp.MaskID
+		p2pMode = cp.P2PMode
+		if spaceID == "" {
+			spaceID = cp.DefaultSpaceID
+		}
+	}
 	res, err := s.engine.ResolveInboundRoute(r.Context(), scope, engine.RouteInboundChannelInput{
-		Channel:         req.Channel,
+		Channel:         channel,
 		SessionKey:      req.SessionKey,
 		ChatID:          optStr(req.ChatId),
 		ThreadKey:       optStr(req.ThreadKey),
 		ChatType:        optStr(req.ChatType),
 		ParentMessageID: optStr(req.ParentMessageId),
 		RootMessageID:   optStr(req.RootMessageId),
-		SpaceID:         optStr(req.SpaceId),
+		SpaceID:         spaceID,
 		P2PMode:         p2pMode,
-		MaskID:          optStr(req.MaskId),
+		MaskID:          maskID,
 		DefaultTitle:    optStr(req.DefaultTitle),
 		SourceActor:     optStr(req.SourceActor),
 		MessageText:     optStr(req.MessageText),
@@ -503,6 +586,10 @@ func (s *Server) handleRouteInboundChannel(w http.ResponseWriter, r *http.Reques
 func (s *Server) handleListChannelBindings(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
 	channel := strings.TrimSpace(r.URL.Query().Get("channel"))
 	threadID := strings.TrimSpace(r.URL.Query().Get("thread_id"))
+	cp := channelPrincipalFromCtx(r.Context())
+	if cp != nil {
+		channel = cp.SourceTag
+	}
 	var (
 		items []domain.ChannelBinding
 		err   error
@@ -522,6 +609,9 @@ func (s *Server) handleListChannelBindings(w http.ResponseWriter, r *http.Reques
 	}
 	out := make([]openapi.ChannelBindingDTO, 0, len(items))
 	for _, b := range items {
+		if cp != nil && b.Channel != cp.SourceTag {
+			continue
+		}
 		out = append(out, toChannelBindingDTO(b))
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -537,15 +627,42 @@ func (s *Server) handleUpdateChannelBindingPrefs(w http.ResponseWriter, r *http.
 	if req.P2pMode != nil {
 		p2pMode = string(*req.P2pMode)
 	}
+	channel := req.Channel
+	maskID := optStr(req.MaskId)
+	spaceID := optStr(req.SpaceId)
+	chatType := strings.TrimSpace(optStr(req.ChatType))
+	if cp := channelPrincipalFromCtx(r.Context()); cp != nil {
+		if !cp.isVerifiedOwner(optStr(req.SourceActorId)) {
+			s.metrics.SecurityDenials.WithLabelValues("channel_untrusted_sender").Inc()
+			writeJSONError(w, http.StatusForbidden, "untrusted channel sender")
+			return
+		}
+		channel = cp.SourceTag
+		maskID = cp.MaskID
+		p2pMode = cp.P2PMode
+		if spaceID == "" {
+			spaceID = cp.DefaultSpaceID
+		}
+		if !strings.EqualFold(chatType, "p2p") {
+			if req.ShowProcess != nil && *req.ShowProcess {
+				writeJSONError(w, http.StatusForbidden, "process cards cannot be enabled in shared group chats")
+				return
+			}
+			if req.MultiThreadEnabled != nil && *req.MultiThreadEnabled {
+				writeJSONError(w, http.StatusForbidden, "multi-thread routing is only supported in direct P2P chats")
+				return
+			}
+		}
+	}
 	updated, err := s.engine.UpdateChannelBindingPrefs(r.Context(), scope, engine.RouteInboundChannelInput{
-		Channel:      req.Channel,
+		Channel:      channel,
 		SessionKey:   req.SessionKey,
 		ChatID:       optStr(req.ChatId),
 		ThreadKey:    optStr(req.ThreadKey),
-		ChatType:     optStr(req.ChatType),
-		SpaceID:      optStr(req.SpaceId),
+		ChatType:     chatType,
+		SpaceID:      spaceID,
 		P2PMode:      p2pMode,
-		MaskID:       optStr(req.MaskId),
+		MaskID:       maskID,
 		DefaultTitle: optStr(req.DefaultTitle),
 	}, req.Harness, req.Model, req.ShowProcess, req.MultiThreadEnabled)
 	if err != nil {
@@ -558,6 +675,9 @@ func (s *Server) handleUpdateChannelBindingPrefs(w http.ResponseWriter, r *http.
 func (s *Server) handleListChannelBindingThreads(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
 	channel := strings.TrimSpace(r.URL.Query().Get("channel"))
 	sessionKey := strings.TrimSpace(r.URL.Query().Get("session_key"))
+	if cp := channelPrincipalFromCtx(r.Context()); cp != nil {
+		channel = cp.SourceTag
+	}
 	if channel == "" || sessionKey == "" {
 		writeJSONError(w, http.StatusBadRequest, "channel and session_key query parameters required")
 		return
@@ -594,15 +714,29 @@ func (s *Server) handleResetChannelBinding(w http.ResponseWriter, r *http.Reques
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	channel := req.Channel
+	spaceID := optStr(req.SpaceId)
+	chatType := optStr(req.ChatType)
+	if cp := channelPrincipalFromCtx(r.Context()); cp != nil {
+		if !cp.isVerifiedOwner(optStr(req.SourceActorId)) {
+			s.metrics.SecurityDenials.WithLabelValues("channel_untrusted_sender").Inc()
+			writeJSONError(w, http.StatusForbidden, "untrusted channel sender")
+			return
+		}
+		channel = cp.SourceTag
+		if spaceID == "" {
+			spaceID = cp.DefaultSpaceID
+		}
+	}
 	t, b, err := s.engine.ResetChannelBinding(
 		r.Context(),
 		scope,
-		req.Channel,
+		channel,
 		req.SessionKey,
 		optStr(req.ChatId),
 		optStr(req.ThreadKey),
-		optStr(req.ChatType),
-		optStr(req.SpaceId),
+		chatType,
+		spaceID,
 		string(req.TargetMode),
 		optStr(req.Title),
 		optStr(req.SourceActor),
@@ -624,8 +758,12 @@ func (s *Server) handleRecordChannelMessageRef(w http.ResponseWriter, r *http.Re
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	channel := req.Channel
+	if cp := channelPrincipalFromCtx(r.Context()); cp != nil {
+		channel = cp.SourceTag
+	}
 	if err := s.engine.RecordChannelMessageRef(r.Context(), scope, domain.ChannelMessageRef{
-		Channel:           req.Channel,
+		Channel:           channel,
 		ExternalMessageID: req.ExternalMessageId,
 		ThreadID:          req.ThreadId,
 		TurnID:            optStr(req.TurnId),
@@ -1066,7 +1204,7 @@ func statusForDomainErr(err error) int {
 		return http.StatusServiceUnavailable
 	case errors.Is(err, domain.ErrUnauthorized):
 		return http.StatusUnauthorized
-	case errors.Is(err, domain.ErrForbidden):
+	case errors.Is(err, domain.ErrForbidden), errors.Is(err, domain.ErrUntrustedSender):
 		return http.StatusForbidden
 	default:
 		return http.StatusInternalServerError

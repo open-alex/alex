@@ -351,7 +351,7 @@ func newBridgeFeishuCmd(homeOverride *string) *cobra.Command {
 				cfg.HubToken = strings.TrimSpace(os.Getenv("ALEX_HUB_TOKEN"))
 			}
 			if cfg.HubToken == "" {
-				return errors.New("missing Hub access token: pass --hub-token, set $ALEX_HUB_TOKEN, or save hub_token in config.toml")
+				return errors.New("missing external channel Hub token: create an external channel instance in Alex Web and pass its issued --hub-token (or set $ALEX_HUB_TOKEN)")
 			}
 			if harness != "" {
 				cfg.DefaultHarness = harness
@@ -373,8 +373,11 @@ func newBridgeFeishuCmd(homeOverride *string) *cobra.Command {
 			if effectiveWebURL == "" {
 				effectiveWebURL = cfg.WebURL
 			}
+			reqMention := cfg.RequireGroupMention
 			rt, err := plugin.NewRuntime(hubClient, chPlugin, plugin.RuntimeConfig{
 				InstanceKey:         instanceKey,
+				OwnerExternalID:     cfg.OwnerOpenID,
+				RequireGroupMention: &reqMention,
 				DefaultSpaceID:      cfg.DefaultSpaceID,
 				DefaultHarness:      cfg.DefaultHarness,
 				DefaultModel:        cfg.DefaultModel,

@@ -37,8 +37,8 @@ type HubAPI interface {
 	UploadAttachment(ctx context.Context, req UploadAttachmentRequest) (AttachmentRef, error)
 	SendThreadTurn(ctx context.Context, threadID string, req SendThreadTurnRequest) (SendThreadTurnResponse, error)
 	PromoteThreadToMatter(ctx context.Context, threadID string, req PromoteThreadRequest) (PromoteThreadResponse, error)
-	CancelRun(ctx context.Context, runID string) error
-	ResolveGate(ctx context.Context, gateID, chosenOption, note string) error
+	CancelRun(ctx context.Context, runID, operatorID string) error
+	ResolveGate(ctx context.Context, gateID, chosenOption, note, operatorID string) error
 	ListNodes(ctx context.Context) ([]NodeSummary, error)
 	GetRunTranscript(ctx context.Context, runID string) (string, error)
 	RegisterMCPServer(ctx context.Context, req MCPServerRegistration) error
@@ -118,6 +118,7 @@ type RouteInboundChannelRequest struct {
 	MaskID          string `json:"mask_id,omitempty"`
 	DefaultTitle    string `json:"default_title,omitempty"`
 	SourceActor     string `json:"source_actor,omitempty"`
+	SourceActorID   string `json:"source_actor_id,omitempty"`
 	MessageText     string `json:"message_text,omitempty"`
 	HasAttachments  bool   `json:"has_attachments,omitempty"`
 	IsSlashCommand  bool   `json:"is_slash_command,omitempty"`
@@ -136,15 +137,16 @@ type RouteInboundChannelResponse struct {
 
 // ResetChannelBindingRequest mirrors POST /api/v1/channels/bindings/reset.
 type ResetChannelBindingRequest struct {
-	Channel     string `json:"channel"`
-	SessionKey  string `json:"session_key"`
-	ChatID      string `json:"chat_id,omitempty"`
-	ThreadKey   string `json:"thread_key,omitempty"`
-	ChatType    string `json:"chat_type,omitempty"`
-	SpaceID     string `json:"space_id,omitempty"`
-	TargetMode  string `json:"target_mode"` // "main" | "new_topic"
-	Title       string `json:"title,omitempty"`
-	SourceActor string `json:"source_actor,omitempty"`
+	Channel       string `json:"channel"`
+	SessionKey    string `json:"session_key"`
+	ChatID        string `json:"chat_id,omitempty"`
+	ThreadKey     string `json:"thread_key,omitempty"`
+	ChatType      string `json:"chat_type,omitempty"`
+	SpaceID       string `json:"space_id,omitempty"`
+	TargetMode    string `json:"target_mode"` // "main" | "new_topic"
+	Title         string `json:"title,omitempty"`
+	SourceActor   string `json:"source_actor,omitempty"`
+	SourceActorID string `json:"source_actor_id,omitempty"`
 }
 
 // UpdateChannelBindingPrefsRequest mirrors PATCH /api/v1/channels/bindings.
@@ -158,6 +160,7 @@ type UpdateChannelBindingPrefsRequest struct {
 	P2PMode            string  `json:"p2p_mode,omitempty"`
 	MaskID             string  `json:"mask_id,omitempty"`
 	DefaultTitle       string  `json:"default_title,omitempty"`
+	SourceActorID      string  `json:"source_actor_id,omitempty"`
 	Harness            *string `json:"harness,omitempty"`
 	Model              *string `json:"model,omitempty"`
 	ShowProcess        *bool   `json:"show_process,omitempty"`
@@ -250,6 +253,7 @@ type SendThreadTurnRequest struct {
 	SourceChannel     string          `json:"source_channel,omitempty"`
 	SourceActor       string          `json:"source_actor,omitempty"`
 	SourceActorID     string          `json:"source_actor_id,omitempty"`
+	ChatType          string          `json:"chat_type,omitempty"`
 	SourceMessageID   string          `json:"source_message_id,omitempty"`
 	ParentMessageID   string          `json:"parent_message_id,omitempty"`
 	Origin            string          `json:"origin,omitempty"`
@@ -518,18 +522,25 @@ func (c *HubClient) PromoteThreadToMatter(ctx context.Context, threadID string, 
 	return out, err
 }
 
-// CancelRun requests cancellation of an active Run.
-func (c *HubClient) CancelRun(ctx context.Context, runID string) error {
+// CancelRun requests cancellation of an active Run, forwarding verified operatorID for channel-bound tokens.
+func (c *HubClient) CancelRun(ctx context.Context, runID, operatorID string) error {
 	path := "/api/v1/runs/" + url.PathEscape(runID) + "/cancel"
-	return c.doJSON(ctx, http.MethodPost, path, nil, nil)
+	var headers map[string]string
+	if cleanOp := strings.TrimSpace(operatorID); cleanOp != "" {
+		headers = map[string]string{"X-Alex-Operator-ID": cleanOp}
+	}
+	return c.doJSONWithHeaders(ctx, http.MethodPost, path, headers, nil, nil)
 }
 
-// ResolveGate resolves an open human-in-the-loop Gate.
-func (c *HubClient) ResolveGate(ctx context.Context, gateID, chosenOption, note string) error {
+// ResolveGate resolves an open human-in-the-loop Gate, forwarding verified operatorID for channel-bound tokens.
+func (c *HubClient) ResolveGate(ctx context.Context, gateID, chosenOption, note, operatorID string) error {
 	path := "/api/v1/gates/" + url.PathEscape(gateID) + "/resolve"
 	body := map[string]string{
 		"chosen_option": chosenOption,
 		"note":          note,
+	}
+	if cleanOp := strings.TrimSpace(operatorID); cleanOp != "" {
+		body["operator_id"] = cleanOp
 	}
 	return c.doJSON(ctx, http.MethodPost, path, body, nil)
 }
@@ -657,7 +668,11 @@ func (c *HubClient) streamOnce(ctx context.Context, isReconnect bool, onEvent fu
 	return connected, nil
 }
 
-func (c *HubClient) doJSON(ctx context.Context, method, path string, in, out any) (retErr error) {
+func (c *HubClient) doJSON(ctx context.Context, method, path string, in, out any) error {
+	return c.doJSONWithHeaders(ctx, method, path, nil, in, out)
+}
+
+func (c *HubClient) doJSONWithHeaders(ctx context.Context, method, path string, headers map[string]string, in, out any) (retErr error) {
 	var body io.Reader
 	if in != nil {
 		raw, err := json.Marshal(in)
@@ -672,6 +687,9 @@ func (c *HubClient) doJSON(ctx context.Context, method, path string, in, out any
 	}
 	if in != nil {
 		req.Header.Set("Content-Type", "application/json")
+	}
+	for k, v := range headers {
+		req.Header.Set(k, v)
 	}
 	c.applyAuth(req)
 	resp, err := c.httpClient.Do(req)

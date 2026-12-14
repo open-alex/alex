@@ -51,7 +51,7 @@ func TestOwnerProfileRoundTripAndL0L3Separation(t *testing.T) {
 		t.Fatalf("roundtrip mismatch: %+v", got)
 	}
 
-	l0 := engine.BuildL0StaticContext(got, nil, true)
+	l0 := engine.BuildL0StaticContext(got, nil, true, domain.AudienceOwnerPrivate)
 	if !strings.Contains(l0, "Owner Name: Alice") || !strings.Contains(l0, "Base Location: Hangzhou") {
 		t.Fatalf("expected owner details in L0: %s", l0)
 	}
@@ -61,8 +61,8 @@ func TestOwnerProfileRoundTripAndL0L3Separation(t *testing.T) {
 	}
 
 	ts := time.Date(2026, 12, 10, 1, 2, 3, 0, time.UTC)
-	l3 := engine.BuildL3TurnMetaTail(ts, "Asia/Shanghai", "feishu:personal", "Alice", "personal", "node-1")
-	if !strings.Contains(l3, "2026-12-10 09:02:03 +08:00") || !strings.Contains(l3, "channel=feishu:personal") || !strings.Contains(l3, "sender=Alice") {
+	l3 := engine.BuildL3TurnMetaTail(ts, "Asia/Shanghai", "feishu:personal", "Alice", "personal", "node-1", "owner", domain.AudienceOwnerPrivate)
+	if !strings.Contains(l3, "2026-12-10 09:02:03 +08:00") || !strings.Contains(l3, "speaker=owner") || !strings.Contains(l3, "channel=feishu:personal") || !strings.Contains(l3, "sender=Alice") {
 		t.Fatalf("unexpected L3 tail: %s", l3)
 	}
 }

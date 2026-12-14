@@ -233,6 +233,8 @@ func (s *Service) routeActionableEventToThread(
 		SourceActorID:   actorID,
 		SourceMessageID: messageID,
 		Origin:          "event_rule",
+		SenderTrust:     domain.SenderTrustSystem,
+		Audience:        domain.AudienceOwnerPrivate,
 	}); err != nil {
 		return targetThreadID, err
 	}

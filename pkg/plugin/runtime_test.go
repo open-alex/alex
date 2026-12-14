@@ -8,17 +8,18 @@ import (
 )
 
 type fakeHub struct {
-	mu           sync.Mutex
-	events       []IngestEventRequest
-	bindings     map[string]ChannelBindingInfo
-	uploads      []UploadAttachmentRequest
-	turnReqs     []SendThreadTurnRequest
-	messageRefs  []RecordChannelMessageRefRequest
-	runs         int
-	canceledRuns []string
-	resolvedGate string
-	resolvedOpt  string
-	transcripts  map[string]string
+	mu             sync.Mutex
+	events         []IngestEventRequest
+	bindings       map[string]ChannelBindingInfo
+	uploads        []UploadAttachmentRequest
+	turnReqs       []SendThreadTurnRequest
+	messageRefs    []RecordChannelMessageRefRequest
+	runs           int
+	canceledRuns   []string
+	lastOperatorID string
+	resolvedGate   string
+	resolvedOpt    string
+	transcripts    map[string]string
 }
 
 func (f *fakeHub) BaseURL() string { return "http://127.0.0.1:9740" }
@@ -177,17 +178,19 @@ func (f *fakeHub) PromoteThreadToMatter(_ context.Context, _ string, req Promote
 		Thread: ThreadInfo{ID: "th-m-1", Kind: "matter", State: "open", Title: req.Title},
 	}, nil
 }
-func (f *fakeHub) CancelRun(_ context.Context, runID string) error {
+func (f *fakeHub) CancelRun(_ context.Context, runID, operatorID string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.canceledRuns = append(f.canceledRuns, runID)
+	f.lastOperatorID = operatorID
 	return nil
 }
-func (f *fakeHub) ResolveGate(_ context.Context, gateID, chosenOption, _ string) error {
+func (f *fakeHub) ResolveGate(_ context.Context, gateID, chosenOption, _, operatorID string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.resolvedGate = gateID
 	f.resolvedOpt = chosenOption
+	f.lastOperatorID = operatorID
 	return nil
 }
 func (f *fakeHub) ListNodes(_ context.Context) ([]NodeSummary, error) {
@@ -315,6 +318,7 @@ func TestRuntimeTurnStreamingAndGateLifecycle(t *testing.T) {
 	hub := &fakeHub{transcripts: map[string]string{}}
 	ch := &fakeChannel{}
 	rt, err := NewRuntime(hub, ch, RuntimeConfig{
+		OwnerExternalID:   "ou_owner",
 		DefaultHarness:    "agy",
 		CardFlushInterval: 10 * time.Millisecond,
 	})
@@ -330,7 +334,7 @@ func TestRuntimeTurnStreamingAndGateLifecycle(t *testing.T) {
 		Channel:   "mock-im",
 		MessageID: "om_in_1",
 		Target:    target,
-		SenderID:  "ou_user_1",
+		SenderID:  "ou_owner",
 		Text:      "分析一下当前节点状态",
 	}); err != nil {
 		t.Fatalf("HandleMessage failed: %v", err)
@@ -448,7 +452,8 @@ func TestRuntimeProcessToggleDirectResultMode(t *testing.T) {
 	ch := &fakeChannel{}
 
 	rt, err := NewRuntime(hub, ch, RuntimeConfig{
-		DefaultHarness: "agy",
+		OwnerExternalID: "ou_1",
+		DefaultHarness:  "agy",
 	})
 	if err != nil {
 		t.Fatalf("NewRuntime failed: %v", err)
@@ -573,7 +578,8 @@ func TestRuntimeHandleMessageOmitsRawSenderIDFromSourceActor(t *testing.T) {
 	hub := &fakeHub{}
 	ch := &fakeChannel{}
 	rt, err := NewRuntime(hub, ch, RuntimeConfig{
-		InstanceKey: "bot1",
+		InstanceKey:     "bot1",
+		OwnerExternalID: "ou_example1234567890abcdef",
 	})
 	if err != nil {
 		t.Fatalf("NewRuntime: %v", err)
@@ -610,8 +616,9 @@ func TestRuntimeMatterMilestoneRoutesReplyToMatterThread(t *testing.T) {
 	hub := &fakeHub{}
 	ch := &fakeChannel{}
 	rt, err := NewRuntime(hub, ch, RuntimeConfig{
-		InstanceKey: "personal",
-		WebBaseURL:  "https://alex.example.com",
+		InstanceKey:     "personal",
+		OwnerExternalID: "ou_owner",
+		WebBaseURL:      "https://alex.example.com",
 	})
 	if err != nil {
 		t.Fatalf("NewRuntime: %v", err)
@@ -624,6 +631,7 @@ func TestRuntimeMatterMilestoneRoutesReplyToMatterThread(t *testing.T) {
 		Channel:    "mock-im",
 		MessageID:  "om_in_1",
 		Target:     ReplyTarget{ChatID: "oc_p2p", ChatType: "p2p"},
+		SenderID:   "ou_owner",
 		SenderName: "Owner",
 		Text:       "帮我跟进线上告警",
 		OccurredAt: time.Now().UTC(),

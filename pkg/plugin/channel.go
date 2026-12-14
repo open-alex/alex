@@ -179,8 +179,26 @@ type ActionResult struct {
 	GateUpdated *GateCardResolution `json:"gate_updated,omitempty"`
 }
 
+// InboundEnvelope carries platform-verified sender and chat locus facts evaluated BEFORE
+// downloading attachments, resolving quoted messages, or ingesting into the Hub Event Bus.
+type InboundEnvelope struct {
+	Channel       string      `json:"channel"`
+	MessageID     string      `json:"message_id"`
+	Target        ReplyTarget `json:"target"`
+	SenderID      string      `json:"sender_id"`
+	MentionedSelf bool        `json:"mentioned_self"`
+}
+
+// AdmitDecision reports whether an inbound channel message is admitted for parsing and dispatch.
+type AdmitDecision struct {
+	Allow     bool
+	Reason    string // "owner" | "unpaired_owner" | "non_owner" | "group_not_mentioned"
+	AutoReply string // optional static owner-configured notice (at most once per 24h per non-owner sender; never model-generated)
+}
+
 // InboundSink receives normalized channel events and callbacks into the generic Bridge Runtime.
 type InboundSink interface {
+	AdmitInbound(ctx context.Context, env InboundEnvelope) AdmitDecision
 	HandleMessage(ctx context.Context, msg InboundMessage) error
 	HandleAction(ctx context.Context, cb ActionCallback) (ActionResult, error)
 }

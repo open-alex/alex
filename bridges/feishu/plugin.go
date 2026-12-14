@@ -3,6 +3,7 @@ package feishu
 import (
 	"bytes"
 	"context"
+	"crypto/subtle"
 	_ "embed"
 	"encoding/json/v2"
 	"errors"
@@ -40,10 +41,11 @@ type Plugin struct {
 	baseURL string
 	logger  *slog.Logger
 
-	mu              sync.Mutex // guards seenMsgs, userTokens, ownerChatID, loadingImgKey, nameCache
+	mu              sync.Mutex // guards seenMsgs, userTokens, ownerChatID, botOpenID, loadingImgKey, nameCache
 	seenMsgs        map[string]time.Time
 	userTokens      map[string]userTokenEntry
 	ownerChatID     string
+	botOpenID       string
 	loadingImgKey   string
 	loadingImgTried bool
 	nameCache       map[string]cachedName
@@ -213,11 +215,78 @@ func (p *Plugin) FetchBotInfo(ctx context.Context) (BotInfo, error) {
 	if payload.Code != 0 {
 		return BotInfo{}, fmt.Errorf("feishu.bot_info: code %d: %s", payload.Code, payload.Msg)
 	}
+	if oid := strings.TrimSpace(payload.Bot.OpenID); oid != "" {
+		p.mu.Lock()
+		p.botOpenID = oid
+		p.mu.Unlock()
+	}
 	return payload.Bot, nil
+}
+
+func (p *Plugin) refreshBotOpenID(ctx context.Context) bool {
+	infoCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	info, err := p.FetchBotInfo(infoCtx)
+	if err != nil {
+		p.logger.Warn("fetch feishu bot open_id failed; group @mentions will fail closed until bot open_id is resolved", "err", err)
+		return false
+	}
+	p.logger.Info("resolved feishu bot identity", "bot_open_id", info.OpenID, "app_name", info.AppName)
+	return strings.TrimSpace(info.OpenID) != ""
+}
+
+func (p *Plugin) retryBotOpenIDUntilResolved(ctx context.Context) {
+	backoff := 10 * time.Second
+	const maxBackoff = 60 * time.Second
+	for {
+		timer := time.NewTimer(backoff)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+		if p.getBotOpenID() != "" || p.refreshBotOpenID(ctx) {
+			return
+		}
+		backoff = min(backoff*2, maxBackoff)
+	}
+}
+
+func (p *Plugin) getBotOpenID() string {
+	p.mu.Lock()
+	id := p.botOpenID
+	p.mu.Unlock()
+	return id
+}
+
+// isBotMentioned reports whether mentions explicitly address THIS bot's own open_id.
+// Fails closed (returns false) when botOpenID is unknown so @someone-else never wakes the bot.
+func (p *Plugin) isBotMentioned(mentions []*larkim.MentionEvent) bool {
+	botID := strings.TrimSpace(p.getBotOpenID())
+	if botID == "" || len(mentions) == 0 {
+		return false
+	}
+	for _, m := range mentions {
+		if m == nil || m.Id == nil {
+			continue
+		}
+		cand := strings.TrimSpace(derefStr(m.Id.OpenId))
+		if cand != "" && subtle.ConstantTimeCompare([]byte(cand), []byte(botID)) == 1 {
+			return true
+		}
+	}
+	return false
 }
 
 // Start connects to Feishu's official WebSocket long-connection event bus and blocks until ctx cancels.
 func (p *Plugin) Start(ctx context.Context, sink plugin.InboundSink) error {
+	// Fetch and cache the bot's own open_id up front so group @mention detection checks
+	// specifically whether THIS bot was mentioned (fail-closed if unavailable).
+	if !p.refreshBotOpenID(ctx) {
+		go p.retryBotOpenIDUntilResolved(ctx)
+	}
+
 	eventHandler := dispatcher.NewEventDispatcher("", "").
 		OnP2MessageReceiveV1(func(evCtx context.Context, event *larkim.P2MessageReceiveV1) error {
 			return p.onMessageReceive(evCtx, event, sink)
@@ -1101,16 +1170,48 @@ func (p *Plugin) onMessageReceive(ctx context.Context, event *larkim.P2MessageRe
 	threadID := derefStr(msg.ThreadId)
 	parentID := derefStr(msg.ParentId)
 	rootID := derefStr(msg.RootId)
-	mentioned := len(msg.Mentions) > 0
-	if chatType == "group" && p.cfg.RequireGroupMention && !mentioned && threadID == "" {
-		return nil
-	}
+	mentionedSelf := p.isBotMentioned(msg.Mentions)
 
 	senderOpenID := ""
 	if event.Event.Sender != nil && event.Event.Sender.SenderId != nil {
-		senderOpenID = derefStr(event.Event.Sender.SenderId.OpenId)
+		senderOpenID = strings.TrimSpace(derefStr(event.Event.Sender.SenderId.OpenId))
 	}
-	if chatType == "p2p" && chatID != "" && (p.cfg.OwnerOpenID == "" || senderOpenID == p.cfg.OwnerOpenID) {
+	target := plugin.ReplyTarget{
+		ChatID:           chatID,
+		ThreadID:         threadID,
+		ReplyToMessageID: msgID,
+		ParentMessageID:  parentID,
+		RootMessageID:    rootID,
+		ChatType:         chatType,
+	}
+
+	// Gate BEFORE parsing content, downloading attachments, resolving quotes, or mutating ownerChatID
+	// (closes Hole 1, N2, and first-comer ownerChatID hijack).
+	dec := sink.AdmitInbound(ctx, plugin.InboundEnvelope{
+		Channel:       pluginID,
+		MessageID:     msgID,
+		Target:        target,
+		SenderID:      senderOpenID,
+		MentionedSelf: mentionedSelf,
+	})
+	if !dec.Allow {
+		if dec.AutoReply != "" {
+			replyText := dec.AutoReply
+			go func() {
+				replyCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+				defer cancel()
+				if err := p.SendText(replyCtx, target, replyText); err != nil {
+					p.logger.Warn("send non-owner static reply failed", "message_id", msgID, "err", err)
+				}
+			}()
+		}
+		return nil
+	}
+
+	// Only update cached ownerChatID when OwnerOpenID is configured AND matches the verified sender.
+	cfgOwner := strings.TrimSpace(p.cfg.OwnerOpenID)
+	if chatType == "p2p" && chatID != "" && cfgOwner != "" &&
+		subtle.ConstantTimeCompare([]byte(senderOpenID), []byte(cfgOwner)) == 1 {
 		p.mu.Lock()
 		p.ownerChatID = chatID
 		p.mu.Unlock()
@@ -1145,25 +1246,18 @@ func (p *Plugin) onMessageReceive(ctx context.Context, event *larkim.P2MessageRe
 			p.logger.Info("feishu inbound message not dispatched", "message_id", msgID, "msg_type", msgType, "notice", parsed.UnsupportedNotice)
 		}
 		inbound := plugin.InboundMessage{
-			Channel:   pluginID,
-			MessageID: msgID,
-			Target: plugin.ReplyTarget{
-				ChatID:           chatID,
-				ThreadID:         threadID,
-				ReplyToMessageID: msgID,
-				ParentMessageID:  parentID,
-				RootMessageID:    rootID,
-				ChatType:         chatType,
-			},
+			Channel:           pluginID,
+			MessageID:         msgID,
+			Target:            target,
 			SenderID:          senderOpenID,
-			SenderName:        p.resolveInboundActorDisplay(handleCtx, msgID, senderOpenID, chatID, chatType),
+			SenderName:        p.resolveInboundActorDisplay(handleCtx, msgID, senderOpenID),
 			Text:              parsed.Text,
 			Quoted:            quoted,
 			Attachments:       parsed.Attachments,
 			QuotedAttachments: quotedAtts,
 			UnsupportedNotice: parsed.UnsupportedNotice,
 			Warnings:          parsed.Warnings,
-			Mentioned:         mentioned,
+			Mentioned:         mentionedSelf,
 			OccurredAt:        time.Now().UTC(),
 		}
 		if err := sink.HandleMessage(handleCtx, inbound); err != nil {
@@ -1175,17 +1269,10 @@ func (p *Plugin) onMessageReceive(ctx context.Context, event *larkim.P2MessageRe
 
 const nameCacheTTL = 30 * time.Minute
 
-func (p *Plugin) resolveInboundActorDisplay(ctx context.Context, messageID, senderOpenID, chatID, chatType string) string {
-	senderName := p.resolveSenderName(ctx, messageID, senderOpenID)
-	if chatType == "group" && chatID != "" {
-		if chatName := p.resolveChatName(ctx, chatID); chatName != "" {
-			if senderName != "" {
-				return senderName + " · " + chatName
-			}
-			return chatName
-		}
-	}
-	return senderName
+// resolveInboundActorDisplay returns only the sender's display name (never concatenating mutable
+// group chat titles into SourceActor, closing Opus N7).
+func (p *Plugin) resolveInboundActorDisplay(ctx context.Context, messageID, senderOpenID string) string {
+	return p.resolveSenderName(ctx, messageID, senderOpenID)
 }
 
 func (p *Plugin) resolveSenderName(ctx context.Context, messageID, openID string) string {
@@ -1233,36 +1320,6 @@ func (p *Plugin) resolveSenderName(ctx context.Context, messageID, openID string
 			if openID != "" {
 				p.putCachedName(cacheKey, name)
 			}
-			return name
-		}
-	}
-	return ""
-}
-
-func (p *Plugin) resolveChatName(ctx context.Context, chatID string) string {
-	cacheKey := "c:" + chatID
-	if cached, ok := p.getCachedName(cacheKey); ok {
-		return cached
-	}
-	lookupCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	resp, err := p.client.Do(lookupCtx, &larkcore.ApiReq{
-		HttpMethod:                http.MethodGet,
-		ApiPath:                   "/open-apis/im/v1/chats/" + url.PathEscape(chatID),
-		SupportedAccessTokenTypes: []larkcore.AccessTokenType{larkcore.AccessTokenTypeTenant},
-	})
-	if err != nil {
-		return ""
-	}
-	var payload struct {
-		Code int `json:"code"`
-		Data struct {
-			Name string `json:"name"`
-		} `json:"data"`
-	}
-	if err := json.Unmarshal(resp.RawBody, &payload); err == nil && payload.Code == 0 {
-		if name := strings.TrimSpace(payload.Data.Name); name != "" {
-			p.putCachedName(cacheKey, name)
 			return name
 		}
 	}

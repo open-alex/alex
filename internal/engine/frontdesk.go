@@ -50,6 +50,8 @@ type SendFrontDeskInput struct {
 	SourceActor       string
 	SourceMessageID   string
 	Origin            string
+	SenderTrust       domain.SenderTrust
+	Audience          domain.Audience
 }
 
 // FrontDeskStreamRef identifies a spawned or routed Stream referenced by a Front-Desk reply.
@@ -2174,6 +2176,8 @@ func (s *Service) toThreadTurnInput(in SendFrontDeskInput, prompt string) SendTh
 		SourceActor:       in.SourceActor,
 		SourceMessageID:   in.SourceMessageID,
 		Origin:            fallbackTitleStr(in.Origin, "web"),
+		SenderTrust:       in.SenderTrust,
+		Audience:          in.Audience,
 	}
 }
 

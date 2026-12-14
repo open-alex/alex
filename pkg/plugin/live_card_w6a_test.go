@@ -254,6 +254,7 @@ func TestW6ASynctestPeriodicFlushVsTerminalOrdering(t *testing.T) {
 		ch := newW6AChannel()
 		rt, err := NewRuntime(hub, ch, RuntimeConfig{
 			InstanceKey:       "work",
+			OwnerExternalID:   "ou_owner",
 			WebBaseURL:        "https://alex.example.com",
 			CardFlushInterval: 300 * time.Millisecond,
 		})
@@ -378,6 +379,7 @@ func TestW6ASynctestNoFlushStormAfterSuccessAndOpenGate(t *testing.T) {
 		ch := newW6AChannel()
 		rt, err := NewRuntime(hub, ch, RuntimeConfig{
 			InstanceKey:       "work",
+			OwnerExternalID:   "ou_owner",
 			WebBaseURL:        "https://alex.example.com",
 			CardFlushInterval: 1 * time.Second,
 		})
@@ -595,8 +597,9 @@ func TestW6ARestartReconcileCompletedRunningAndExpiredFallback(t *testing.T) {
 	}
 
 	rt, err := NewRuntime(hub, ch, RuntimeConfig{
-		InstanceKey: "work",
-		WebBaseURL:  "https://alex.example.com",
+		InstanceKey:     "work",
+		OwnerExternalID: "ou_owner",
+		WebBaseURL:      "https://alex.example.com",
 	})
 	if err != nil {
 		t.Fatalf("NewRuntime: %v", err)
@@ -667,8 +670,9 @@ func TestW6AFallbackAndColdRetryRunIDSwapKeepsUpdatingSameTurnCard(t *testing.T)
 	hub := newW6AFakeHub()
 	ch := newW6AChannel()
 	rt, err := NewRuntime(hub, ch, RuntimeConfig{
-		InstanceKey: "work",
-		WebBaseURL:  "https://alex.example.com",
+		InstanceKey:     "work",
+		OwnerExternalID: "ou_owner",
+		WebBaseURL:      "https://alex.example.com",
 	})
 	if err != nil {
 		t.Fatalf("NewRuntime: %v", err)
@@ -677,6 +681,7 @@ func TestW6AFallbackAndColdRetryRunIDSwapKeepsUpdatingSameTurnCard(t *testing.T)
 
 	if err := rt.HandleMessage(ctx, InboundMessage{
 		Channel:   "mock-im",
+		SenderID:  "ou_owner",
 		MessageID: "om_msg_1",
 		Target:    ReplyTarget{ChatID: "oc_chat1", ChatType: "p2p", ReplyToMessageID: "om_msg_1"},
 		Text:      "帮我查下状态",
@@ -744,8 +749,9 @@ func TestW6AShowProcessSnapshotIsolationAndQuietHandoff(t *testing.T) {
 	hub := newW6AFakeHub()
 	ch := newW6AChannel()
 	rt, err := NewRuntime(hub, ch, RuntimeConfig{
-		InstanceKey: "work",
-		WebBaseURL:  "https://alex.example.com",
+		InstanceKey:     "work",
+		OwnerExternalID: "ou_owner",
+		WebBaseURL:      "https://alex.example.com",
 	})
 	if err != nil {
 		t.Fatalf("NewRuntime: %v", err)
@@ -755,6 +761,7 @@ func TestW6AShowProcessSnapshotIsolationAndQuietHandoff(t *testing.T) {
 	// 1. Start a turn while show_process=true.
 	if err := rt.HandleMessage(ctx, InboundMessage{
 		Channel:   "mock-im",
+		SenderID:  "ou_owner",
 		MessageID: "om_1",
 		Target:    ReplyTarget{ChatID: "oc_chat1", ChatType: "p2p", ReplyToMessageID: "om_1"},
 		Text:      "执行任务一",
@@ -765,6 +772,7 @@ func TestW6AShowProcessSnapshotIsolationAndQuietHandoff(t *testing.T) {
 	// 2. Toggle /process off MID-TURN.
 	if err := rt.HandleMessage(ctx, InboundMessage{
 		Channel:   "mock-im",
+		SenderID:  "ou_owner",
 		MessageID: "om_2",
 		Target:    ReplyTarget{ChatID: "oc_chat1", ChatType: "p2p", ReplyToMessageID: "om_2"},
 		Text:      "/process off",
@@ -889,8 +897,9 @@ func TestW6AStructuredMilestoneParallelDAGAndToolResults(t *testing.T) {
 	hub := newW6AFakeHub()
 	ch := newW6AChannel()
 	rt, err := NewRuntime(hub, ch, RuntimeConfig{
-		InstanceKey: "work",
-		WebBaseURL:  "https://alex.example.com",
+		InstanceKey:     "work",
+		OwnerExternalID: "ou_owner",
+		WebBaseURL:      "https://alex.example.com",
 	})
 	if err != nil {
 		t.Fatalf("NewRuntime: %v", err)
@@ -1012,15 +1021,17 @@ func TestW6AOffModeTurnPersistedAndDeliveredAcrossRestartAndReconnect(t *testing
 	ch1 := newW6AChannel()
 
 	rt1, err := NewRuntime(hub, ch1, RuntimeConfig{
-		InstanceKey: "work",
-		HideProcess: true,
-		WebBaseURL:  "https://alex.example.com",
+		InstanceKey:     "work",
+		OwnerExternalID: "ou_owner",
+		HideProcess:     true,
+		WebBaseURL:      "https://alex.example.com",
 	})
 	if err != nil {
 		t.Fatalf("NewRuntime 1: %v", err)
 	}
 	if err := rt1.HandleMessage(ctx, InboundMessage{
 		Channel:   "mock-im",
+		SenderID:  "ou_owner",
 		MessageID: "om_off_1",
 		Target:    ReplyTarget{ChatID: "oc_chat1", ChatType: "p2p", ReplyToMessageID: "om_off_1"},
 		Text:      "默认隐藏过程提问",
@@ -1048,9 +1059,10 @@ func TestW6AOffModeTurnPersistedAndDeliveredAcrossRestartAndReconnect(t *testing
 	}}
 	ch2 := newW6AChannel()
 	rt2, err := NewRuntime(hub, ch2, RuntimeConfig{
-		InstanceKey: "work",
-		HideProcess: true,
-		WebBaseURL:  "https://alex.example.com",
+		InstanceKey:     "work",
+		OwnerExternalID: "ou_owner",
+		HideProcess:     true,
+		WebBaseURL:      "https://alex.example.com",
 	})
 	if err != nil {
 		t.Fatalf("NewRuntime 2: %v", err)
@@ -1088,9 +1100,10 @@ func TestW6AOffModeTurnPersistedAndDeliveredAcrossRestartAndReconnect(t *testing
 	}}
 	ch3 := newW6AChannel()
 	rt3, err := NewRuntime(hub, ch3, RuntimeConfig{
-		InstanceKey: "work",
-		HideProcess: true,
-		WebBaseURL:  "https://alex.example.com",
+		InstanceKey:     "work",
+		OwnerExternalID: "ou_owner",
+		HideProcess:     true,
+		WebBaseURL:      "https://alex.example.com",
 	})
 	if err != nil {
 		t.Fatalf("NewRuntime 3: %v", err)
@@ -1117,8 +1130,9 @@ func TestW6AResyncMissedMilestoneAndAsyncReconcileLoop(t *testing.T) {
 		hub := newW6AFakeHub()
 		ch := newW6AChannel()
 		rt, err := NewRuntime(hub, ch, RuntimeConfig{
-			InstanceKey: "work",
-			WebBaseURL:  "https://alex.example.com",
+			InstanceKey:     "work",
+			OwnerExternalID: "ou_owner",
+			WebBaseURL:      "https://alex.example.com",
 		})
 		if err != nil {
 			t.Fatalf("NewRuntime: %v", err)
@@ -1204,14 +1218,16 @@ func TestW6AGatePauseLeavesDBUnsettledAndQuotaFallbackNoSpuriousFailure(t *testi
 
 	// Part 1 (P2-1): Gate opened pauses card flushing WITHOUT setting settled_at in Hub DB.
 	rtOn, err := NewRuntime(hub, ch, RuntimeConfig{
-		InstanceKey: "work",
-		WebBaseURL:  "https://alex.example.com",
+		InstanceKey:     "work",
+		OwnerExternalID: "ou_owner",
+		WebBaseURL:      "https://alex.example.com",
 	})
 	if err != nil {
 		t.Fatalf("NewRuntime on: %v", err)
 	}
 	if err := rtOn.HandleMessage(ctx, InboundMessage{
 		Channel:   "mock-im",
+		SenderID:  "ou_owner",
 		MessageID: "om_gate_u1",
 		Target:    ReplyTarget{ChatID: "oc_chat1", ChatType: "p2p", ReplyToMessageID: "om_gate_u1"},
 		Text:      "执行需要审批的操作",
@@ -1244,15 +1260,17 @@ func TestW6AGatePauseLeavesDBUnsettledAndQuotaFallbackNoSpuriousFailure(t *testi
 	hub2 := newW6AFakeHub()
 	ch2 := newW6AChannel()
 	rtOff, err := NewRuntime(hub2, ch2, RuntimeConfig{
-		InstanceKey: "work",
-		HideProcess: true,
-		WebBaseURL:  "https://alex.example.com",
+		InstanceKey:     "work",
+		OwnerExternalID: "ou_owner",
+		HideProcess:     true,
+		WebBaseURL:      "https://alex.example.com",
 	})
 	if err != nil {
 		t.Fatalf("NewRuntime off: %v", err)
 	}
 	if err := rtOff.HandleMessage(ctx, InboundMessage{
 		Channel:   "mock-im",
+		SenderID:  "ou_owner",
 		MessageID: "om_q1",
 		Target:    ReplyTarget{ChatID: "oc_chat1", ChatType: "p2p", ReplyToMessageID: "om_q1"},
 		Text:      "查下状态",
@@ -1296,15 +1314,17 @@ func TestW6AGatePauseLeavesDBUnsettledAndQuotaFallbackNoSpuriousFailure(t *testi
 	hub3 := newW6AFakeHub()
 	ch3 := newW6AChannel()
 	rtExh, err := NewRuntime(hub3, ch3, RuntimeConfig{
-		InstanceKey: "work",
-		HideProcess: true,
-		WebBaseURL:  "https://alex.example.com",
+		InstanceKey:     "work",
+		OwnerExternalID: "ou_owner",
+		HideProcess:     true,
+		WebBaseURL:      "https://alex.example.com",
 	})
 	if err != nil {
 		t.Fatalf("NewRuntime exhausted: %v", err)
 	}
 	if err := rtExh.HandleMessage(ctx, InboundMessage{
 		Channel:   "mock-im",
+		SenderID:  "ou_owner",
 		MessageID: "om_q2",
 		Target:    ReplyTarget{ChatID: "oc_chat1", ChatType: "p2p", ReplyToMessageID: "om_q2"},
 		Text:      "查下状态2",
@@ -1364,8 +1384,9 @@ func TestW6AFinalConclusionDeliveredAfterIntermediateMilestone(t *testing.T) {
 			hub := newW6AFakeHub()
 			ch := newW6AChannel()
 			rt, err := NewRuntime(hub, ch, RuntimeConfig{
-				InstanceKey: "work",
-				WebBaseURL:  "https://alex.example.com",
+				InstanceKey:     "work",
+				OwnerExternalID: "ou_owner",
+				WebBaseURL:      "https://alex.example.com",
 			})
 			if err != nil {
 				t.Fatalf("NewRuntime: %v", err)
@@ -1506,15 +1527,17 @@ func TestW6AReconcileAndTerminalOrderingNoDuplicate(t *testing.T) {
 	hub1 := newW6AFakeHub()
 	ch1 := newW6AChannel()
 	rt1, err := NewRuntime(hub1, ch1, RuntimeConfig{
-		InstanceKey: "work",
-		HideProcess: true,
-		WebBaseURL:  "https://alex.example.com",
+		InstanceKey:     "work",
+		OwnerExternalID: "ou_owner",
+		HideProcess:     true,
+		WebBaseURL:      "https://alex.example.com",
 	})
 	if err != nil {
 		t.Fatalf("NewRuntime 1: %v", err)
 	}
 	if err := rt1.HandleMessage(ctx, InboundMessage{
 		Channel:   "mock-im",
+		SenderID:  "ou_owner",
 		MessageID: "om_p2a_1",
 		Target:    ReplyTarget{ChatID: "oc_chat1", ChatType: "p2p", ReplyToMessageID: "om_p2a_1"},
 		Text:      "问个问题",
@@ -1556,15 +1579,17 @@ func TestW6AReconcileAndTerminalOrderingNoDuplicate(t *testing.T) {
 	ch2.sendBlock = sendBlock
 	ch2.sendEntered = sendEntered
 	rt2, err := NewRuntime(hub2, ch2, RuntimeConfig{
-		InstanceKey: "work",
-		HideProcess: true,
-		WebBaseURL:  "https://alex.example.com",
+		InstanceKey:     "work",
+		OwnerExternalID: "ou_owner",
+		HideProcess:     true,
+		WebBaseURL:      "https://alex.example.com",
 	})
 	if err != nil {
 		t.Fatalf("NewRuntime 2: %v", err)
 	}
 	if err := rt2.HandleMessage(ctx, InboundMessage{
 		Channel:   "mock-im",
+		SenderID:  "ou_owner",
 		MessageID: "om_p2a_2",
 		Target:    ReplyTarget{ChatID: "oc_chat1", ChatType: "p2p", ReplyToMessageID: "om_p2a_2"},
 		Text:      "并发问个问题",
@@ -1621,6 +1646,7 @@ func TestW6AStaleReconcileDoesNotDowngradeSettledCard(t *testing.T) {
 		ch := newW6AChannel()
 		rt, err := NewRuntime(hub, ch, RuntimeConfig{
 			InstanceKey:       "work",
+			OwnerExternalID:   "ou_owner",
 			WebBaseURL:        "https://alex.example.com",
 			CardFlushInterval: 1 * time.Second,
 		})
@@ -1631,6 +1657,7 @@ func TestW6AStaleReconcileDoesNotDowngradeSettledCard(t *testing.T) {
 
 		if err := rt.HandleMessage(ctx, InboundMessage{
 			Channel:   "mock-im",
+			SenderID:  "ou_owner",
 			MessageID: "om_p2b",
 			Target:    ReplyTarget{ChatID: "oc_chat1", ChatType: "p2p", ReplyToMessageID: "om_p2b"},
 			Text:      "检查状态",
@@ -1723,8 +1750,9 @@ func TestW6ARapidTerminalDuringOpenTurnCardNoDoubleReply(t *testing.T) {
 	ch.openEntered = openEntered
 
 	rt, err := NewRuntime(hub, ch, RuntimeConfig{
-		InstanceKey: "work",
-		WebBaseURL:  "https://alex.example.com",
+		InstanceKey:     "work",
+		OwnerExternalID: "ou_owner",
+		WebBaseURL:      "https://alex.example.com",
 	})
 	if err != nil {
 		t.Fatalf("NewRuntime: %v", err)
@@ -1734,6 +1762,7 @@ func TestW6ARapidTerminalDuringOpenTurnCardNoDoubleReply(t *testing.T) {
 	go func() {
 		dispatchDone <- rt.HandleMessage(ctx, InboundMessage{
 			Channel:   "mock-im",
+			SenderID:  "ou_owner",
 			MessageID: "om_p2f",
 			Target:    ReplyTarget{ChatID: "oc_chat1", ChatType: "p2p", ReplyToMessageID: "om_p2f"},
 			Text:      "快速失败或完成",

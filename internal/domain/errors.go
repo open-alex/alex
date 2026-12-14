@@ -28,6 +28,7 @@ var (
 	ErrLabelConflict             = errors.New("conflicting required node label")
 	ErrSingleNodeOnly            = errors.New("resource may only be bound to a single node")
 	ErrNodeCapabilityUnsupported = errors.New("node does not support requested capability")
+	ErrUntrustedSender           = errors.New("untrusted channel sender")
 )
 
 // TransitionError describes a rejected finite state machine transition.

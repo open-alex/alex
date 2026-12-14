@@ -72,9 +72,10 @@ func TestW6B1ThreadsSlashCommandAndAmbiguousRoutingNote(t *testing.T) {
 	}
 	ch := newW6AChannel()
 	rt, err := NewRuntime(hub, ch, RuntimeConfig{
-		InstanceKey: "work",
-		HideProcess: true,
-		WebBaseURL:  "https://alex.example.com",
+		InstanceKey:     "work",
+		OwnerExternalID: "ou_owner",
+		HideProcess:     true,
+		WebBaseURL:      "https://alex.example.com",
 	})
 	if err != nil {
 		t.Fatalf("NewRuntime: %v", err)
@@ -83,7 +84,7 @@ func TestW6B1ThreadsSlashCommandAndAmbiguousRoutingNote(t *testing.T) {
 	target := ReplyTarget{ChatID: "oc_chat1", ChatType: "p2p", ReplyToMessageID: "om_1"}
 
 	// 1. `/threads` lists active threads & flag status.
-	if err := rt.HandleMessage(ctx, InboundMessage{Channel: "mock-im", MessageID: "om_1", Target: target, Text: "/threads"}); err != nil {
+	if err := rt.HandleMessage(ctx, InboundMessage{Channel: "mock-im", MessageID: "om_1", Target: target, SenderID: "ou_owner", Text: "/threads"}); err != nil {
 		t.Fatalf("/threads: %v", err)
 	}
 	ch.mu.Lock()
@@ -94,7 +95,7 @@ func TestW6B1ThreadsSlashCommandAndAmbiguousRoutingNote(t *testing.T) {
 	}
 
 	// 2. `/threads on` persists multi_thread_enabled=true.
-	if err := rt.HandleMessage(ctx, InboundMessage{Channel: "mock-im", MessageID: "om_2", Target: target, Text: "/threads on"}); err != nil {
+	if err := rt.HandleMessage(ctx, InboundMessage{Channel: "mock-im", MessageID: "om_2", Target: target, SenderID: "ou_owner", Text: "/threads on"}); err != nil {
 		t.Fatalf("/threads on: %v", err)
 	}
 	if hub.lastPrefsReq.MultiThreadEnabled == nil || !*hub.lastPrefsReq.MultiThreadEnabled {
@@ -107,6 +108,7 @@ func TestW6B1ThreadsSlashCommandAndAmbiguousRoutingNote(t *testing.T) {
 		Channel:   "mock-im",
 		MessageID: "om_3",
 		Target:    ReplyTarget{ChatID: "oc_chat1", ChatType: "p2p", ReplyToMessageID: "om_3"},
+		SenderID:  "ou_owner",
 		Text:      "把这个参数改成 3 秒并跑回归",
 	}); err != nil {
 		t.Fatalf("HandleMessage prompt: %v", err)
@@ -136,6 +138,8 @@ func TestW6B1ThreadsSlashCommandAndAmbiguousRoutingNote(t *testing.T) {
 		Channel:   "mock-im",
 		MessageID: "om_grp_1",
 		Target:    ReplyTarget{ChatID: "oc_group_1", ChatType: "group", ReplyToMessageID: "om_grp_1"},
+		SenderID:  "ou_owner",
+		Mentioned: true,
 		Text:      "/threads on",
 	}); err != nil {
 		t.Fatalf("/threads on group: %v", err)

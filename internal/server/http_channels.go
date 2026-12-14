@@ -203,7 +203,30 @@ func (s *Server) handleCreateChannelInstance(w http.ResponseWriter, r *http.Requ
 	if req.MaskId != nil {
 		rawMaskID = strings.TrimSpace(*req.MaskId)
 	}
-	inst, extTok, extCmd, code, err := s.createChannelInstanceCore(r.Context(), scope, req.PluginId, rawKey, rawDisplayName, rawMaskID, mode, enabled, cfgMap, secretMap)
+	var rawOwnerExt string
+	if req.OwnerExternalId != nil {
+		rawOwnerExt = strings.TrimSpace(*req.OwnerExternalId)
+	}
+	var accessPolicy domain.ChannelAccessPolicy
+	if req.AccessPolicy != nil && *req.AccessPolicy != "" {
+		switch *req.AccessPolicy {
+		case openapi.CreateChannelInstanceRequestAccessPolicyOwnerOnly:
+			accessPolicy = domain.ChannelAccessOwnerOnly
+		case openapi.CreateChannelInstanceRequestAccessPolicyWhitelistAssistant:
+			accessPolicy = domain.ChannelAccessWhitelistAssistant
+		default:
+			writeJSONError(w, http.StatusBadRequest, "access_policy must be 'owner_only' or 'whitelist_assistant'")
+			return
+		}
+	}
+	var nonOwnerReply string
+	if req.NonOwnerReplyText != nil {
+		nonOwnerReply = strings.TrimSpace(*req.NonOwnerReplyText)
+	}
+	inst, extTok, extCmd, code, err := s.createChannelInstanceCore(
+		r.Context(), scope, req.PluginId, rawKey, rawDisplayName, rawMaskID, mode, enabled,
+		rawOwnerExt, accessPolicy, nonOwnerReply, cfgMap, secretMap,
+	)
 	if err != nil {
 		writeJSONError(w, code, err.Error())
 		return
@@ -226,6 +249,9 @@ func (s *Server) createChannelInstanceCore(
 	rawPluginID, rawKey, rawDisplayName, rawMaskID string,
 	mode domain.ChannelMode,
 	enabled bool,
+	rawOwnerExternalID string,
+	accessPolicy domain.ChannelAccessPolicy,
+	nonOwnerReplyText string,
 	cfgMap map[string]any,
 	secretMap map[string]string,
 ) (domain.ChannelInstance, string, string, int, error) {
@@ -250,6 +276,14 @@ func (s *Server) createChannelInstanceCore(
 		return domain.ChannelInstance{}, "", "", http.StatusBadRequest, fmt.Errorf("unknown built-in channel plugin %q", pluginID)
 	}
 	cleanCfg, extractedSecrets := s.splitConfigAndSecrets(pluginID, cfgMap, secretMap)
+	ownerExternalID := strings.TrimSpace(rawOwnerExternalID)
+	if ownerExternalID == "" {
+		if rawOpenID, ok := cleanCfg["owner_open_id"].(string); ok {
+			ownerExternalID = strings.TrimSpace(rawOpenID)
+		}
+	} else if pluginID == "feishu" {
+		cleanCfg["owner_open_id"] = ownerExternalID
+	}
 	cfgBytes, err := json.Marshal(cleanCfg)
 	if err != nil {
 		return domain.ChannelInstance{}, "", "", http.StatusBadRequest, fmt.Errorf("encode config: %w", err)
@@ -289,20 +323,23 @@ func (s *Server) createChannelInstanceCore(
 
 	now := time.Now().UTC()
 	inst := domain.ChannelInstance{
-		ID:          domain.NewID(),
-		TenantID:    scope.TenantID,
-		OwnerUserID: scope.UserID,
-		PluginID:    pluginID,
-		InstanceKey: instanceKey,
-		DisplayName: displayName,
-		MaskID:      strings.TrimSpace(rawMaskID),
-		Mode:        mode,
-		Enabled:     enabled,
-		ConfigJSON:  cfgBytes,
-		HubTokenID:  issued.Record.ID,
-		Status:      domain.ChannelStatusStopped,
-		CreatedAt:   now,
-		UpdatedAt:   now,
+		ID:                domain.NewID(),
+		TenantID:          scope.TenantID,
+		OwnerUserID:       scope.UserID,
+		PluginID:          pluginID,
+		InstanceKey:       instanceKey,
+		DisplayName:       displayName,
+		MaskID:            strings.TrimSpace(rawMaskID),
+		Mode:              mode,
+		Enabled:           enabled,
+		OwnerExternalID:   ownerExternalID,
+		AccessPolicy:      domain.NormalizeChannelAccessPolicy(accessPolicy),
+		NonOwnerReplyText: strings.TrimSpace(nonOwnerReplyText),
+		ConfigJSON:        cfgBytes,
+		HubTokenID:        issued.Record.ID,
+		Status:            domain.ChannelStatusStopped,
+		CreatedAt:         now,
+		UpdatedAt:         now,
 	}
 	if inst.DisplayName == "" {
 		inst.DisplayName = s.resolveDefaultChannelDisplayName(ctx, inst)
@@ -389,6 +426,20 @@ func (s *Server) handleUpdateChannelInstance(w http.ResponseWriter, r *http.Requ
 	if req.Enabled != nil {
 		existing.Enabled = *req.Enabled
 	}
+	if req.AccessPolicy != nil {
+		switch *req.AccessPolicy {
+		case openapi.UpdateChannelInstanceRequestAccessPolicyOwnerOnly:
+			existing.AccessPolicy = domain.ChannelAccessOwnerOnly
+		case openapi.UpdateChannelInstanceRequestAccessPolicyWhitelistAssistant:
+			existing.AccessPolicy = domain.ChannelAccessWhitelistAssistant
+		default:
+			writeJSONError(w, http.StatusBadRequest, "access_policy must be 'owner_only' or 'whitelist_assistant'")
+			return
+		}
+	}
+	if req.NonOwnerReplyText != nil {
+		existing.NonOwnerReplyText = strings.TrimSpace(*req.NonOwnerReplyText)
+	}
 
 	mergedCfg := make(map[string]any)
 	if len(existing.ConfigJSON) > 0 {
@@ -408,6 +459,20 @@ func (s *Server) handleUpdateChannelInstance(w http.ResponseWriter, r *http.Requ
 	}
 	cleanIncoming, extractedSecrets := s.splitConfigAndSecrets(existing.PluginID, incomingCfg, incomingSecrets)
 	maps.Copy(mergedCfg, cleanIncoming)
+	if req.OwnerExternalId != nil {
+		existing.OwnerExternalID = strings.TrimSpace(*req.OwnerExternalId)
+		if existing.PluginID == "feishu" {
+			mergedCfg["owner_open_id"] = existing.OwnerExternalID
+		}
+	} else if rawOpenID, hasOpenID := cleanIncoming["owner_open_id"]; hasOpenID {
+		if sVal, ok := rawOpenID.(string); ok {
+			existing.OwnerExternalID = strings.TrimSpace(sVal)
+		}
+	} else if existing.OwnerExternalID == "" {
+		if sVal, ok := mergedCfg["owner_open_id"].(string); ok {
+			existing.OwnerExternalID = strings.TrimSpace(sVal)
+		}
+	}
 	if rawSp, ok := mergedCfg["default_space_id"].(string); ok {
 		cleanSp := strings.TrimSpace(rawSp)
 		mergedCfg["default_space_id"] = cleanSp
@@ -709,6 +774,11 @@ func (s *Server) handleTestChannelInstance(w http.ResponseWriter, r *http.Reques
 
 func (s *Server) handleHeartbeatChannelInstance(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
 	id := strings.TrimSpace(r.PathValue("id"))
+	if cp := channelPrincipalFromCtx(r.Context()); cp != nil && cp.InstanceID != id {
+		s.metrics.SecurityDenials.WithLabelValues("channel_instance_mismatch").Inc()
+		writeJSONError(w, http.StatusForbidden, "channel bridge token does not own this instance")
+		return
+	}
 	var req openapi.ChannelHeartbeatRequest
 	if err := readJSON(w, r, &req); err != nil {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
@@ -846,7 +916,10 @@ func (s *Server) handlePollChannelWizard(w http.ResponseWriter, r *http.Request,
 			maps.Copy(mergedCfg, *req.Config)
 		}
 		maps.Copy(mergedCfg, res.Config)
-		inst, _, _, code, cErr := s.createChannelInstanceCore(r.Context(), scope, pluginID, key, displayName, "", domain.ChannelModeManaged, enabled, mergedCfg, res.Secrets)
+		inst, _, _, code, cErr := s.createChannelInstanceCore(
+			r.Context(), scope, pluginID, key, displayName, "", domain.ChannelModeManaged, enabled,
+			"", domain.ChannelAccessOwnerOnly, "", mergedCfg, res.Secrets,
+		)
 		if cErr != nil {
 			writeJSONError(w, code, cErr.Error())
 			return
@@ -1102,6 +1175,14 @@ func (s *Server) channelInstanceToDTO(inst domain.ChannelInstance, secretIndex m
 	if inst.MaskID != "" {
 		v := inst.MaskID
 		dto.MaskId = &v
+	}
+	if ownerExt := strings.TrimSpace(inst.OwnerExternalID); ownerExt != "" {
+		dto.OwnerExternalId = &ownerExt
+	}
+	policy := openapi.ChannelInstanceDTOAccessPolicy(domain.NormalizeChannelAccessPolicy(inst.AccessPolicy))
+	dto.AccessPolicy = &policy
+	if replyText := strings.TrimSpace(inst.NonOwnerReplyText); replyText != "" {
+		dto.NonOwnerReplyText = &replyText
 	}
 	if s.channels != nil {
 		variant := s.channels.InstanceIconVariant(inst.PluginID, cfg)

@@ -116,6 +116,8 @@ type ThreadInboxItem struct {
 	SourceActorID     string
 	SourceMessageID   string
 	Origin            string
+	SenderTrust       SenderTrust
+	Audience          Audience
 	Prompt            string
 	Quoted            *QuotedMessage
 	Attachments       []InputAttachment
@@ -178,6 +180,8 @@ type Turn struct {
 	SourceActorID   string
 	SourceMessageID string
 	Origin          string // "web" | "channel" | "api" | "system"
+	SenderTrust     SenderTrust
+	Audience        Audience
 	UserText        string
 	Quoted          *QuotedMessage
 	Attachments     []InputAttachment

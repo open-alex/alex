@@ -189,6 +189,7 @@ type matterRow struct {
 	DedupKey               string  `gorm:"column:dedup_key"`
 	ContextPackJSON        string  `gorm:"column:context_pack_json"`
 	VisibilityCeiling      string  `gorm:"column:visibility_ceiling"`
+	Audience               string  `gorm:"column:audience"`
 	ReadOnlyLocked         bool    `gorm:"column:readonly_locked"`
 	AllowedToolsRestricted bool    `gorm:"column:allowed_tools_restricted"`
 	AllowedToolsJSON       string  `gorm:"column:allowed_tools_json"`
@@ -493,22 +494,25 @@ type nodeCredentialRow struct {
 func (nodeCredentialRow) TableName() string { return "node_credentials" }
 
 type channelInstanceRow struct {
-	ID              string `gorm:"column:id;primaryKey"`
-	TenantID        string `gorm:"column:tenant_id"`
-	OwnerUserID     string `gorm:"column:owner_user_id"`
-	PluginID        string `gorm:"column:plugin_id"`
-	InstanceKey     string `gorm:"column:instance_key"`
-	DisplayName     string `gorm:"column:display_name"`
-	MaskID          string `gorm:"column:mask_id"`
-	Mode            string `gorm:"column:mode"`
-	Enabled         int    `gorm:"column:enabled"`
-	ConfigJSON      string `gorm:"column:config_json"`
-	HubTokenID      string `gorm:"column:hub_token_id"`
-	Status          string `gorm:"column:status"`
-	LastError       string `gorm:"column:last_error"`
-	LastHeartbeatAt *int64 `gorm:"column:last_heartbeat_at"`
-	CreatedAt       int64  `gorm:"column:created_at"`
-	UpdatedAt       int64  `gorm:"column:updated_at"`
+	ID                string `gorm:"column:id;primaryKey"`
+	TenantID          string `gorm:"column:tenant_id"`
+	OwnerUserID       string `gorm:"column:owner_user_id"`
+	PluginID          string `gorm:"column:plugin_id"`
+	InstanceKey       string `gorm:"column:instance_key"`
+	DisplayName       string `gorm:"column:display_name"`
+	MaskID            string `gorm:"column:mask_id"`
+	Mode              string `gorm:"column:mode"`
+	Enabled           int    `gorm:"column:enabled"`
+	OwnerExternalID   string `gorm:"column:owner_external_id"`
+	AccessPolicy      string `gorm:"column:access_policy"`
+	NonOwnerReplyText string `gorm:"column:non_owner_reply_text"`
+	ConfigJSON        string `gorm:"column:config_json"`
+	HubTokenID        string `gorm:"column:hub_token_id"`
+	Status            string `gorm:"column:status"`
+	LastError         string `gorm:"column:last_error"`
+	LastHeartbeatAt   *int64 `gorm:"column:last_heartbeat_at"`
+	CreatedAt         int64  `gorm:"column:created_at"`
+	UpdatedAt         int64  `gorm:"column:updated_at"`
 }
 
 func (channelInstanceRow) TableName() string { return "channel_instances" }
@@ -564,6 +568,8 @@ type turnRow struct {
 	SourceActorID   string `gorm:"column:source_actor_id"`
 	SourceMessageID string `gorm:"column:source_message_id"`
 	Origin          string `gorm:"column:origin"`
+	SenderTrust     string `gorm:"column:sender_trust"`
+	Audience        string `gorm:"column:audience"`
 	UserText        string `gorm:"column:user_text"`
 	QuotedJSON      string `gorm:"column:quoted_json"`
 	AttachmentsJSON string `gorm:"column:attachments_json"`
@@ -690,6 +696,8 @@ type threadInboxRow struct {
 	SourceActorID         string `gorm:"column:source_actor_id"`
 	SourceMessageID       string `gorm:"column:source_message_id"`
 	Origin                string `gorm:"column:origin"`
+	SenderTrust           string `gorm:"column:sender_trust"`
+	Audience              string `gorm:"column:audience"`
 	Prompt                string `gorm:"column:prompt"`
 	QuotedJSON            string `gorm:"column:quoted_json"`
 	AttachmentsJSON       string `gorm:"column:attachments_json"`

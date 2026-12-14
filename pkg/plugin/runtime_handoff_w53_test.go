@@ -16,6 +16,10 @@ type spyHandoffChannel struct {
 	textTargets []ReplyTarget
 }
 
+func (s *spyHandoffChannel) DefaultOwnerTarget() ReplyTarget {
+	return ReplyTarget{ChatID: "oc_chat1", ChatType: "p2p"}
+}
+
 func (s *spyHandoffChannel) SendText(ctx context.Context, target ReplyTarget, text string) error {
 	s.mu.Lock()
 	s.textTargets = append(s.textTargets, target)
@@ -38,8 +42,9 @@ func TestW53HandoffCardInPlaceUpdateAndLongTaskReply(t *testing.T) {
 	ch := &spyHandoffChannel{}
 	hub := &fakeHub{}
 	rt, err := NewRuntime(hub, ch, RuntimeConfig{
-		InstanceKey: "work",
-		WebBaseURL:  "https://alex.example.com",
+		InstanceKey:     "work",
+		OwnerExternalID: "ou_owner",
+		WebBaseURL:      "https://alex.example.com",
 	})
 	if err != nil {
 		t.Fatalf("NewRuntime: %v", err)
@@ -224,6 +229,7 @@ func TestW53HandoffCardInPlaceUpdateAndLongTaskReply(t *testing.T) {
 		Channel:   "mock-im",
 		MessageID: "om_stop_cmd",
 		Target:    ReplyTarget{ChatID: "oc_chat1", ChatType: "p2p"},
+		SenderID:  "ou_owner",
 		Text:      "/stop",
 		Quoted: &QuotedMessage{
 			MessageID: "om_img_quoted",
@@ -247,8 +253,9 @@ func TestHandoffCardTracksRunProgressElapsedAndFailureSettlement(t *testing.T) {
 	ch := &spyHandoffChannel{}
 	hub := &fakeHub{}
 	rt, err := NewRuntime(hub, ch, RuntimeConfig{
-		InstanceKey: "work",
-		WebBaseURL:  "https://alex.example.com",
+		InstanceKey:     "work",
+		OwnerExternalID: "ou_owner",
+		WebBaseURL:      "https://alex.example.com",
 	})
 	if err != nil {
 		t.Fatalf("NewRuntime: %v", err)

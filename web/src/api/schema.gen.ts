@@ -2689,6 +2689,15 @@ export interface components {
             /** @enum {string} */
             mode: "managed" | "external";
             enabled: boolean;
+            /** @description Platform-agnostic verified Owner ID on the external channel (e.g. Feishu open_id). Empty means unpaired (fail-closed). */
+            owner_external_id?: string;
+            /**
+             * @description Inbound non-owner access policy (default owner_only).
+             * @enum {string}
+             */
+            access_policy?: "owner_only" | "whitelist_assistant";
+            /** @description Optional static notice sent at most once per 24h per non-owner sender when owner_only rejects a message (empty = silent drop). */
+            non_owner_reply_text?: string;
             config: {
                 [key: string]: unknown;
             };
@@ -2716,6 +2725,10 @@ export interface components {
             /** @enum {string} */
             mode?: "managed" | "external";
             enabled?: boolean;
+            owner_external_id?: string;
+            /** @enum {string} */
+            access_policy?: "owner_only" | "whitelist_assistant";
+            non_owner_reply_text?: string;
             config?: {
                 [key: string]: unknown;
             };
@@ -2735,6 +2748,10 @@ export interface components {
             /** @enum {string} */
             mode?: "managed" | "external";
             enabled?: boolean;
+            owner_external_id?: string;
+            /** @enum {string} */
+            access_policy?: "owner_only" | "whitelist_assistant";
+            non_owner_reply_text?: string;
             config?: {
                 [key: string]: unknown;
             };
@@ -3258,6 +3275,8 @@ export interface components {
         ResolveGateRequest: {
             chosen_option: string;
             note?: string;
+            /** @description Verified external channel operator ID; required and verified against the bound channel instance's owner_external_id when called via a channel bridge token. */
+            operator_id?: string;
         };
         DeferGateRequest: {
             snooze_minutes?: number;
@@ -3803,6 +3822,8 @@ export interface components {
             source_channel?: string;
             source_actor?: string;
             source_actor_id?: string;
+            /** @description External channel chat surface ("p2p" | "group" | "topic") used by Hub to compute reply audience. */
+            chat_type?: string;
             source_message_id?: string;
             parent_message_id?: string;
             quoted?: components["schemas"]["QuotedMessageDTO"];
@@ -3852,6 +3873,7 @@ export interface components {
             mask_id?: string;
             default_title?: string;
             source_actor?: string;
+            source_actor_id?: string;
             message_text?: string;
             has_attachments?: boolean;
             is_slash_command?: boolean;
@@ -3876,6 +3898,7 @@ export interface components {
             p2p_mode?: "main" | "dedicated";
             mask_id?: string;
             default_title?: string;
+            source_actor_id?: string;
             harness?: string;
             model?: string;
             show_process?: boolean;
@@ -3906,6 +3929,7 @@ export interface components {
             target_mode: "main" | "new_topic";
             title?: string;
             source_actor?: string;
+            source_actor_id?: string;
         };
         RecordChannelMessageRefRequest: {
             channel: string;

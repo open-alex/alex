@@ -26,9 +26,10 @@ func TestRuntimeRichMilestoneAndMultiSegmentDedup(t *testing.T) {
 	hub := &fakeHub{}
 	ch := &fakeRichChannel{}
 	rt, err := NewRuntime(hub, ch, RuntimeConfig{
-		InstanceKey: "personal",
-		HideProcess: true,
-		WebBaseURL:  "https://alex.example.com",
+		InstanceKey:     "personal",
+		OwnerExternalID: "ou_owner",
+		HideProcess:     true,
+		WebBaseURL:      "https://alex.example.com",
 	})
 	if err != nil {
 		t.Fatalf("NewRuntime: %v", err)
@@ -40,6 +41,7 @@ func TestRuntimeRichMilestoneAndMultiSegmentDedup(t *testing.T) {
 		Channel:    "mock-im",
 		MessageID:  "om_in_rich",
 		Target:     ReplyTarget{ChatID: "oc_p2p", ChatType: "p2p"},
+		SenderID:   "ou_owner",
 		SenderName: "Owner",
 		Text:       "帮我看一下状态",
 		OccurredAt: time.Now().UTC(),

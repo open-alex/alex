@@ -71,6 +71,7 @@ func TestGoalRoutingBoundaries(t *testing.T) {
 				in.SourceChannel = "external"
 			case "foreign":
 				in.Origin = "channel"
+				in.SenderTrust = domain.SenderTrustOwner
 				in.SourceActor = "external"
 			case "off":
 				cfg.Mode = domain.TriageModeOff

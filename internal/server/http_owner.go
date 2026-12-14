@@ -42,12 +42,12 @@ func (s *Server) buildOwnerSettingsResponse(r *http.Request, scope domain.AuthSc
 	if suggestions == nil {
 		suggestions = []domain.OwnerProfileSuggestion{}
 	}
-	l0 := engine.BuildL0StaticContext(profile, nil, true)
+	l0 := engine.BuildL0StaticContext(profile, nil, true, domain.AudienceOwnerPrivate)
 	actor := profile.Name
 	if actor == "" {
 		actor = "Owner"
 	}
-	l3 := engine.BuildL3TurnMetaTail(time.Now().UTC(), profile.Timezone, "web", actor, domain.DefaultSpaceID, "local-workstation")
+	l3 := engine.BuildL3TurnMetaTail(time.Now().UTC(), profile.Timezone, "web", actor, domain.DefaultSpaceID, "local-workstation", "owner", domain.AudienceOwnerPrivate)
 	return ownerSettingsResponse{
 		Profile:     profile,
 		L0Preview:   l0,

@@ -330,6 +330,7 @@ func (s *Service) executePermissionGateResolution(ctx context.Context, scope dom
 		sourceHarness     string
 		sourceModel       string
 		sourceShowProcess *bool
+		sourceAudience    domain.Audience
 	)
 	for _, ref := range g.EvidenceRefs {
 		switch {
@@ -353,18 +354,38 @@ func (s *Service) executePermissionGateResolution(ctx context.Context, scope dom
 				sourceModel = strings.TrimSpace(srcRun.Model)
 			}
 			if srcRun.TurnID != "" {
-				if srcTurn, tErr := s.store.Threads().GetTurn(ctx, scope, srcRun.TurnID); tErr == nil && srcTurn.ShowProcess != nil {
-					sourceShowProcess = cloneBoolPtr(srcTurn.ShowProcess)
+				if srcTurn, tErr := s.store.Threads().GetTurn(ctx, scope, srcRun.TurnID); tErr == nil {
+					if srcTurn.SenderTrust == domain.SenderTrustExternal {
+						obs.Logger(ctx).Warn("refused permission_request resume for untrusted external turn", "gate_id", g.ID, "turn_id", srcTurn.ID)
+						return
+					}
+					if srcTurn.ShowProcess != nil {
+						sourceShowProcess = cloneBoolPtr(srcTurn.ShowProcess)
+					}
+					sourceAudience = strictestAudience(sourceAudience, srcTurn.Audience)
 				}
 			}
 		}
 	}
-	if sourceShowProcess == nil && g.MatterID != "" {
-		if m, mErr := s.store.Matters().GetMatter(ctx, scope, g.MatterID); mErr == nil && m.OriginTurnID != "" {
-			if ot, tErr := s.store.Threads().GetTurn(ctx, scope, m.OriginTurnID); tErr == nil && ot.ShowProcess != nil {
-				sourceShowProcess = cloneBoolPtr(ot.ShowProcess)
+	if g.MatterID != "" {
+		if m, mErr := s.store.Matters().GetMatter(ctx, scope, g.MatterID); mErr == nil {
+			sourceAudience = strictestAudience(sourceAudience, m.Audience)
+			if m.OriginTurnID != "" {
+				if ot, tErr := s.store.Threads().GetTurn(ctx, scope, m.OriginTurnID); tErr == nil {
+					if ot.SenderTrust == domain.SenderTrustExternal {
+						obs.Logger(ctx).Warn("refused permission_request resume for untrusted origin turn", "gate_id", g.ID, "turn_id", ot.ID)
+						return
+					}
+					if sourceShowProcess == nil && ot.ShowProcess != nil {
+						sourceShowProcess = cloneBoolPtr(ot.ShowProcess)
+					}
+					sourceAudience = strictestAudience(sourceAudience, ot.Audience)
+				}
 			}
 		}
+	}
+	if sourceAudience == "" {
+		sourceAudience = domain.AudienceOwnerPrivate
 	}
 	// Never escalate a ReadOnly source run into a writable authorization continuation.
 	if sourceReadOnly && chosenOption == "authorize_and_continue" {
@@ -386,6 +407,8 @@ func (s *Service) executePermissionGateResolution(ctx context.Context, scope dom
 		Prompt:            prompt.String(),
 		SourceChannel:     "permission_gate",
 		Origin:            "system",
+		SenderTrust:       domain.SenderTrustSystem,
+		Audience:          sourceAudience,
 		ReadOnly:          sourceReadOnly,
 		ShowProcess:       sourceShowProcess,
 		HarnessInstanceID: sourceHarness,

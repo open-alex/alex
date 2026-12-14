@@ -28,27 +28,29 @@ var standardCronParser = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cro
 
 // ThreadWakeupPayload is the persisted JSON payload stored on TimerKindThreadWakeup timers.
 type ThreadWakeupPayload struct {
-	Delivery          string `json:"delivery,omitempty"`
-	SpaceID           string `json:"space_id,omitempty"`
-	TenantID          string `json:"tenant_id"`
-	UserID            string `json:"user_id"`
-	ThreadID          string `json:"thread_id"`
-	MatterID          string `json:"matter_id,omitempty"`
-	Prompt            string `json:"prompt"`
-	Reason            string `json:"reason,omitempty"`
-	CronExpr          string `json:"cron_expr,omitempty"`
-	Timezone          string `json:"timezone,omitempty"`
-	MaxRuns           int    `json:"max_runs,omitempty"`
-	RunCount          int    `json:"run_count,omitempty"`
-	SeriesID          string `json:"series_id,omitempty"`
-	HarnessInstanceID string `json:"harness_instance_id,omitempty"`
-	Model             string `json:"model,omitempty"`
-	Workdir           string `json:"workdir,omitempty"`
-	CreatedByRunID    string `json:"created_by_run_id,omitempty"`
-	CreatorChannel    string `json:"creator_channel,omitempty"`
-	CreatorActor      string `json:"creator_actor,omitempty"`
-	CreatorActorID    string `json:"creator_actor_id,omitempty"`
-	ReadOnly          bool   `json:"readonly,omitempty"`
+	Delivery          string             `json:"delivery,omitempty"`
+	SpaceID           string             `json:"space_id,omitempty"`
+	TenantID          string             `json:"tenant_id"`
+	UserID            string             `json:"user_id"`
+	ThreadID          string             `json:"thread_id"`
+	MatterID          string             `json:"matter_id,omitempty"`
+	Prompt            string             `json:"prompt"`
+	Reason            string             `json:"reason,omitempty"`
+	CronExpr          string             `json:"cron_expr,omitempty"`
+	Timezone          string             `json:"timezone,omitempty"`
+	MaxRuns           int                `json:"max_runs,omitempty"`
+	RunCount          int                `json:"run_count,omitempty"`
+	SeriesID          string             `json:"series_id,omitempty"`
+	HarnessInstanceID string             `json:"harness_instance_id,omitempty"`
+	Model             string             `json:"model,omitempty"`
+	Workdir           string             `json:"workdir,omitempty"`
+	CreatedByRunID    string             `json:"created_by_run_id,omitempty"`
+	CreatorChannel    string             `json:"creator_channel,omitempty"`
+	CreatorActor      string             `json:"creator_actor,omitempty"`
+	CreatorActorID    string             `json:"creator_actor_id,omitempty"`
+	CreatorTrust      domain.SenderTrust `json:"creator_trust,omitempty"`
+	Audience          domain.Audience    `json:"audience,omitempty"`
+	ReadOnly          bool               `json:"readonly,omitempty"`
 }
 
 // ScheduleWakeupInput configures a persistent cancelable wakeup timer (one-shot or recurring Cron) for a Thread.
@@ -71,6 +73,8 @@ type ScheduleWakeupInput struct {
 	CreatorChannel      string
 	CreatorActor        string
 	CreatorActorID      string
+	CreatorTrust        domain.SenderTrust
+	Audience            domain.Audience
 	ReadOnly            bool
 	SourceSpaceID       string
 }
@@ -182,18 +186,41 @@ func (s *Service) ScheduleThreadWakeup(ctx context.Context, scope domain.AuthSco
 	creatorChannel := strings.TrimSpace(in.CreatorChannel)
 	creatorActor := strings.TrimSpace(in.CreatorActor)
 	creatorActorID := strings.TrimSpace(in.CreatorActorID)
-	if creatorChannel == "" && strings.TrimSpace(in.CreatedByRunID) != "" {
+	creatorTrust := in.CreatorTrust
+	audience := domain.NormalizeAudience(in.Audience)
+	if strings.TrimSpace(in.CreatedByRunID) != "" {
 		if runRec, rErr := s.store.Runs().GetRun(ctx, scope, strings.TrimSpace(in.CreatedByRunID)); rErr == nil && runRec.TurnID != "" {
-			if tr, tErr := s.store.Threads().GetTurn(ctx, scope, runRec.TurnID); tErr == nil && tr.Origin != "timer" && tr.Origin != "system" {
-				creatorChannel = strings.TrimSpace(tr.SourceChannel)
-				if creatorActor == "" {
-					creatorActor = strings.TrimSpace(tr.SourceActor)
+			if tr, tErr := s.store.Threads().GetTurn(ctx, scope, runRec.TurnID); tErr == nil {
+				if tr.SenderTrust == domain.SenderTrustExternal {
+					return domain.Timer{}, fmt.Errorf("untrusted external turn cannot schedule wakeup timer: %w", domain.ErrUntrustedSender)
 				}
-				if creatorActorID == "" {
-					creatorActorID = strings.TrimSpace(tr.SourceActorID)
+				if creatorTrust == "" && tr.SenderTrust != "" {
+					creatorTrust = tr.SenderTrust
+				}
+				audience = strictestAudience(audience, tr.Audience)
+				if creatorChannel == "" && tr.Origin != "timer" && tr.Origin != "system" {
+					creatorChannel = strings.TrimSpace(tr.SourceChannel)
+					if creatorActor == "" {
+						creatorActor = strings.TrimSpace(tr.SourceActor)
+					}
+					if creatorActorID == "" {
+						creatorActorID = strings.TrimSpace(tr.SourceActorID)
+					}
 				}
 			}
 		}
+	}
+	if creatorTrust == domain.SenderTrustExternal {
+		return domain.Timer{}, fmt.Errorf("untrusted external sender cannot schedule wakeup timer: %w", domain.ErrUntrustedSender)
+	}
+	if creatorTrust == "" {
+		creatorTrust = domain.SenderTrustOwner
+	}
+	if linkedMatter != nil {
+		audience = strictestAudience(audience, linkedMatter.Audience)
+	}
+	if audience == "" {
+		audience = domain.AudienceOwnerPrivate
 	}
 	payload := ThreadWakeupPayload{
 		Delivery: in.Delivery, SpaceID: thread.SpaceID,
@@ -215,6 +242,8 @@ func (s *Service) ScheduleThreadWakeup(ctx context.Context, scope domain.AuthSco
 		CreatorChannel:    creatorChannel,
 		CreatorActor:      creatorActor,
 		CreatorActorID:    creatorActorID,
+		CreatorTrust:      creatorTrust,
+		Audience:          audience,
 		ReadOnly:          in.ReadOnly,
 	}
 	payloadJSON, err := json.Marshal(payload)
@@ -448,6 +477,18 @@ func (s *Service) HandleThreadWakeupTimer(ctx context.Context, tm domain.Timer) 
 		wakeupActorID = ""
 	}
 
+	if payload.CreatorTrust == domain.SenderTrustExternal {
+		obs.Logger(ctx).Warn("refused firing wakeup timer created by untrusted external sender", "timer_id", tm.ID, "thread_id", payload.ThreadID)
+		return nil
+	}
+	wakeupAudience := domain.NormalizeAudience(payload.Audience)
+	if found {
+		wakeupAudience = strictestAudience(wakeupAudience, matter.Audience)
+	}
+	if wakeupAudience == "" {
+		wakeupAudience = domain.AudienceOwnerPrivate
+	}
+
 	_, err = s.SendThreadTurn(ctx, scope, thread.ID, SendThreadTurnInput{
 		wakeup:            &delivery,
 		ReadOnly:          payload.ReadOnly,
@@ -460,6 +501,8 @@ func (s *Service) HandleThreadWakeupTimer(ctx context.Context, tm domain.Timer) 
 		SourceActorID:     wakeupActorID,
 		SourceMessageID:   "timer:" + tm.ID,
 		Origin:            "timer",
+		SenderTrust:       domain.SenderTrustSystem,
+		Audience:          wakeupAudience,
 	})
 	switch {
 	case err == nil, errors.Is(err, errWakeupInactive):

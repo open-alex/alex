@@ -142,7 +142,7 @@ func TestGoalRetryKeepsOriginalSource(t *testing.T) {
 	if err := st.Threads().UpsertThreadSession(ctx, scope, domain.ThreadSession{ThreadID: main.ID, NodeID: "node-1", HarnessInstanceID: "agy", NativeSessionID: "expired-session", WorkdirKey: domain.ActorWorkspaceKey("", "external", "remote")}); err != nil {
 		t.Fatal(err)
 	}
-	res, err := svc.SendThreadTurn(ctx, scope, main.ID, engine.SendThreadTurnInput{SourceChannel: "external", Origin: "channel", SourceActor: "remote", Prompt: "回放核验下一步", HarnessInstanceID: "agy", ParkedSessionID: "expired-session"})
+	res, err := svc.SendThreadTurn(ctx, scope, main.ID, engine.SendThreadTurnInput{SourceChannel: "external", Origin: "channel", SenderTrust: domain.SenderTrustOwner, SourceActor: "remote", Prompt: "回放核验下一步", HarnessInstanceID: "agy", ParkedSessionID: "expired-session"})
 	if err != nil || res.Run == nil {
 		t.Fatal(err)
 	}

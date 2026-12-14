@@ -66,6 +66,17 @@ func (s *Server) handleMCPAuthed(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		scope := domain.AuthScope{TenantID: rec.TenantID, UserID: rec.UserID}
+		cp, cpErr := s.lookupChannelPrincipal(r.Context(), scope, rec.ID)
+		if cpErr != nil {
+			obs.Logger(r.Context()).Warn("lookup channel principal during mcp auth failed", "token_id", rec.ID, "err", cpErr)
+			writeJSONError(w, http.StatusInternalServerError, "failed to verify channel principal")
+			return
+		}
+		if cp != nil {
+			s.metrics.SecurityDenials.WithLabelValues("channel_bridge_mcp").Inc()
+			writeJSONError(w, http.StatusForbidden, "channel bridge tokens cannot access MCP endpoints")
+			return
+		}
 		var maxVis domain.Visibility
 		switch {
 		case vault.HasScope(rec.Scopes, vault.ScopeMCPPrivate):

@@ -133,7 +133,7 @@ func feishuPluginDescriptor() domain.ChannelPluginDescriptor {
 			},
 			{Key: "app_id", Label: "App ID", Kind: "text", Required: true, Placeholder: "cli_xxxxxxxxxxxxxxxx"},
 			{Key: "app_secret", Label: "App Secret", Kind: "secret", Required: true, Placeholder: "加密存入 Vault，仅写不读"},
-			{Key: "owner_open_id", Label: "Owner Open ID", Kind: "text", Placeholder: "ou_...（可选，用于预览卡与未绑定审批推送）"},
+			{Key: "owner_open_id", Label: "Owner Open ID", Kind: "text", Required: true, Placeholder: "ou_...（必填，用于核验主人身份与审批归属；留空将拒收全部入站消息）", Description: "仅允许该飞书 open_id 触发主人能力与审批；留空将进入未配对锁定状态（fail-closed）。"},
 			{Key: "default_space_id", Label: "默认 Space", Kind: "text", Default: "", Placeholder: "留空使用当前默认空间，例如 default / homelab"},
 			{Key: "default_harness", Label: "默认 Harness", Kind: "text", Default: "agy", Placeholder: "agy / codex / claude-code"},
 			{Key: "default_model", Label: "默认模型", Kind: "text", Placeholder: "留空跟随 Harness 默认"},
@@ -354,12 +354,21 @@ func (h *builtInChannelHost) SyncInstance(ctx context.Context, inst domain.Chann
 	showProc := cfgBoolDefault(rawCfg, "show_process", false)
 	mirrorWeb := cfgBoolDefault(rawCfg, "mirror_web_turns", false)
 	recvUnbound := cfgBoolDefault(rawCfg, "receive_unbound_gates", false)
+	reqGroupMention := cfgBoolDefault(rawCfg, "require_group_mention", true)
+	ownerExternalID := strings.TrimSpace(inst.OwnerExternalID)
+	if ownerExternalID == "" {
+		ownerExternalID = cfgString(rawCfg, "owner_open_id")
+	}
 	instLogger := h.logger.With("plugin", inst.PluginID, "instance", inst.InstanceKey, "instance_id", inst.ID)
 	hubClient := plugin.NewHubClient(h.internalHubURL, hubToken)
 	rt, err := plugin.NewRuntime(hubClient, chPlugin, plugin.RuntimeConfig{
 		InstanceKey:         inst.InstanceKey,
 		DisplayName:         inst.DisplayName,
 		MaskID:              inst.MaskID,
+		OwnerExternalID:     ownerExternalID,
+		AccessPolicy:        string(domain.NormalizeChannelAccessPolicy(inst.AccessPolicy)),
+		NonOwnerReplyText:   strings.TrimSpace(inst.NonOwnerReplyText),
+		RequireGroupMention: &reqGroupMention,
 		DefaultSpaceID:      cfgString(rawCfg, "default_space_id"),
 		DefaultHarness:      cfgString(rawCfg, "default_harness"),
 		DefaultModel:        cfgString(rawCfg, "default_model"),
@@ -490,6 +499,9 @@ func (h *builtInChannelHost) buildFactoryConfig(ctx context.Context, scope domai
 			}
 		}
 	}
+	if ownerExt := strings.TrimSpace(inst.OwnerExternalID); ownerExt != "" && inst.PluginID == "feishu" {
+		raw["owner_open_id"] = ownerExt
+	}
 	if cfgString(raw, "web_url") == "" {
 		if pub := h.getDefaultWebURL(); pub != "" {
 			raw["web_url"] = pub
@@ -509,7 +521,14 @@ func (h *builtInChannelHost) ensureManagedHubToken(ctx context.Context, scope do
 	}
 	secName := domain.ChannelSecretName(inst.PluginID, inst.InstanceKey, domain.ChannelHubTokenSecretKey)
 	if plain, err := h.secrets.ResolveSecret(ctx, scope, domain.ReservedChannelSecretSpace, secName); err == nil && len(plain) > 0 {
-		if _, authErr := h.auth.AuthenticateBearer(ctx, string(plain)); authErr == nil {
+		if rec, authErr := h.auth.AuthenticateBearerRecord(ctx, string(plain)); authErr == nil {
+			if strings.TrimSpace(inst.HubTokenID) != rec.ID {
+				inst.HubTokenID = rec.ID
+				inst.UpdatedAt = time.Now().UTC()
+				if uErr := h.store.Channels().UpdateChannelInstance(ctx, scope, inst); uErr != nil {
+					h.logger.Warn("sync managed bridge hub_token_id failed", "instance_id", inst.ID, "err", uErr)
+				}
+			}
 			return string(plain), nil
 		}
 	}

@@ -103,6 +103,24 @@ func (e ChannelHeartbeatRequestStatus) Valid() bool {
 	}
 }
 
+// Defines values for ChannelInstanceDTOAccessPolicy.
+const (
+	ChannelInstanceDTOAccessPolicyOwnerOnly          ChannelInstanceDTOAccessPolicy = "owner_only"
+	ChannelInstanceDTOAccessPolicyWhitelistAssistant ChannelInstanceDTOAccessPolicy = "whitelist_assistant"
+)
+
+// Valid indicates whether the value is a known member of the ChannelInstanceDTOAccessPolicy enum.
+func (e ChannelInstanceDTOAccessPolicy) Valid() bool {
+	switch e {
+	case ChannelInstanceDTOAccessPolicyOwnerOnly:
+		return true
+	case ChannelInstanceDTOAccessPolicyWhitelistAssistant:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ChannelInstanceDTOMode.
 const (
 	ChannelInstanceDTOModeExternal ChannelInstanceDTOMode = "external"
@@ -241,6 +259,24 @@ func (e CreateArtifactRequestVisibility) Valid() bool {
 	case CreateArtifactRequestVisibilityPrivate:
 		return true
 	case CreateArtifactRequestVisibilitySpace:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CreateChannelInstanceRequestAccessPolicy.
+const (
+	CreateChannelInstanceRequestAccessPolicyOwnerOnly          CreateChannelInstanceRequestAccessPolicy = "owner_only"
+	CreateChannelInstanceRequestAccessPolicyWhitelistAssistant CreateChannelInstanceRequestAccessPolicy = "whitelist_assistant"
+)
+
+// Valid indicates whether the value is a known member of the CreateChannelInstanceRequestAccessPolicy enum.
+func (e CreateChannelInstanceRequestAccessPolicy) Valid() bool {
+	switch e {
+	case CreateChannelInstanceRequestAccessPolicyOwnerOnly:
+		return true
+	case CreateChannelInstanceRequestAccessPolicyWhitelistAssistant:
 		return true
 	default:
 		return false
@@ -1327,6 +1363,24 @@ func (e UpdateChannelBindingPrefsRequestP2pMode) Valid() bool {
 	}
 }
 
+// Defines values for UpdateChannelInstanceRequestAccessPolicy.
+const (
+	UpdateChannelInstanceRequestAccessPolicyOwnerOnly          UpdateChannelInstanceRequestAccessPolicy = "owner_only"
+	UpdateChannelInstanceRequestAccessPolicyWhitelistAssistant UpdateChannelInstanceRequestAccessPolicy = "whitelist_assistant"
+)
+
+// Valid indicates whether the value is a known member of the UpdateChannelInstanceRequestAccessPolicy enum.
+func (e UpdateChannelInstanceRequestAccessPolicy) Valid() bool {
+	switch e {
+	case UpdateChannelInstanceRequestAccessPolicyOwnerOnly:
+		return true
+	case UpdateChannelInstanceRequestAccessPolicyWhitelistAssistant:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for UpdateChannelInstanceRequestMode.
 const (
 	UpdateChannelInstanceRequestModeExternal UpdateChannelInstanceRequestMode = "external"
@@ -1877,27 +1931,38 @@ type ChannelHeartbeatRequestStatus string
 
 // ChannelInstanceDTO defines model for ChannelInstanceDTO.
 type ChannelInstanceDTO struct {
-	BindingCount      int            `json:"binding_count"`
-	Config            map[string]any `json:"config"`
-	ConfiguredSecrets []string       `json:"configured_secrets"`
-	CreatedAt         time.Time      `json:"created_at"`
-	DisplayName       string         `json:"display_name"`
-	Enabled           bool           `json:"enabled"`
-	HubTokenId        *string        `json:"hub_token_id,omitempty"`
+	// AccessPolicy Inbound non-owner access policy (default owner_only).
+	AccessPolicy      *ChannelInstanceDTOAccessPolicy `json:"access_policy,omitempty"`
+	BindingCount      int                             `json:"binding_count"`
+	Config            map[string]any                  `json:"config"`
+	ConfiguredSecrets []string                        `json:"configured_secrets"`
+	CreatedAt         time.Time                       `json:"created_at"`
+	DisplayName       string                          `json:"display_name"`
+	Enabled           bool                            `json:"enabled"`
+	HubTokenId        *string                         `json:"hub_token_id,omitempty"`
 
 	// IconUrl Same-origin authenticated URL for the instance's plugin-registered icon asset, if provided.
-	IconUrl         *string                  `json:"icon_url,omitempty"`
-	Id              string                   `json:"id"`
-	InstanceKey     string                   `json:"instance_key"`
-	LastError       *string                  `json:"last_error,omitempty"`
-	LastHeartbeatAt *time.Time               `json:"last_heartbeat_at"`
-	MaskId          *string                  `json:"mask_id,omitempty"`
-	Mode            ChannelInstanceDTOMode   `json:"mode"`
+	IconUrl         *string                `json:"icon_url,omitempty"`
+	Id              string                 `json:"id"`
+	InstanceKey     string                 `json:"instance_key"`
+	LastError       *string                `json:"last_error,omitempty"`
+	LastHeartbeatAt *time.Time             `json:"last_heartbeat_at"`
+	MaskId          *string                `json:"mask_id,omitempty"`
+	Mode            ChannelInstanceDTOMode `json:"mode"`
+
+	// NonOwnerReplyText Optional static notice sent at most once per 24h per non-owner sender when owner_only rejects a message (empty = silent drop).
+	NonOwnerReplyText *string `json:"non_owner_reply_text,omitempty"`
+
+	// OwnerExternalId Platform-agnostic verified Owner ID on the external channel (e.g. Feishu open_id). Empty means unpaired (fail-closed).
+	OwnerExternalId *string                  `json:"owner_external_id,omitempty"`
 	PluginId        string                   `json:"plugin_id"`
 	SourceChannel   string                   `json:"source_channel"`
 	Status          ChannelInstanceDTOStatus `json:"status"`
 	UpdatedAt       time.Time                `json:"updated_at"`
 }
+
+// ChannelInstanceDTOAccessPolicy Inbound non-owner access policy (default owner_only).
+type ChannelInstanceDTOAccessPolicy string
 
 // ChannelInstanceDTOMode defines model for ChannelInstanceDTO.Mode.
 type ChannelInstanceDTOMode string
@@ -2083,7 +2148,8 @@ type CreateCapabilityProfileRequest struct {
 
 // CreateChannelInstanceRequest defines model for CreateChannelInstanceRequest.
 type CreateChannelInstanceRequest struct {
-	Config *map[string]any `json:"config,omitempty"`
+	AccessPolicy *CreateChannelInstanceRequestAccessPolicy `json:"access_policy,omitempty"`
+	Config       *map[string]any                           `json:"config,omitempty"`
 
 	// DisplayName Optional display label; when omitted or blank on managed instances, Hub resolves the bot's own name from the plugin and falls back to plugin_id:instance_key.
 	DisplayName *string `json:"display_name,omitempty"`
@@ -2093,11 +2159,16 @@ type CreateChannelInstanceRequest struct {
 	InstanceKey *string `json:"instance_key,omitempty"`
 
 	// MaskId Optional reusable ChannelMask ID worn by this channel instance (empty = unmasked Alex).
-	MaskId   *string                           `json:"mask_id,omitempty"`
-	Mode     *CreateChannelInstanceRequestMode `json:"mode,omitempty"`
-	PluginId string                            `json:"plugin_id"`
-	Secrets  *map[string]string                `json:"secrets,omitempty"`
+	MaskId            *string                           `json:"mask_id,omitempty"`
+	Mode              *CreateChannelInstanceRequestMode `json:"mode,omitempty"`
+	NonOwnerReplyText *string                           `json:"non_owner_reply_text,omitempty"`
+	OwnerExternalId   *string                           `json:"owner_external_id,omitempty"`
+	PluginId          string                            `json:"plugin_id"`
+	Secrets           *map[string]string                `json:"secrets,omitempty"`
 }
+
+// CreateChannelInstanceRequestAccessPolicy defines model for CreateChannelInstanceRequest.AccessPolicy.
+type CreateChannelInstanceRequestAccessPolicy string
 
 // CreateChannelInstanceRequestMode defines model for CreateChannelInstanceRequest.Mode.
 type CreateChannelInstanceRequestMode string
@@ -3558,15 +3629,16 @@ type RepositoryMutationResponse struct {
 
 // ResetChannelBindingRequest defines model for ResetChannelBindingRequest.
 type ResetChannelBindingRequest struct {
-	Channel     string                               `json:"channel"`
-	ChatId      *string                              `json:"chat_id,omitempty"`
-	ChatType    *string                              `json:"chat_type,omitempty"`
-	SessionKey  string                               `json:"session_key"`
-	SourceActor *string                              `json:"source_actor,omitempty"`
-	SpaceId     *string                              `json:"space_id,omitempty"`
-	TargetMode  ResetChannelBindingRequestTargetMode `json:"target_mode"`
-	ThreadKey   *string                              `json:"thread_key,omitempty"`
-	Title       *string                              `json:"title,omitempty"`
+	Channel       string                               `json:"channel"`
+	ChatId        *string                              `json:"chat_id,omitempty"`
+	ChatType      *string                              `json:"chat_type,omitempty"`
+	SessionKey    string                               `json:"session_key"`
+	SourceActor   *string                              `json:"source_actor,omitempty"`
+	SourceActorId *string                              `json:"source_actor_id,omitempty"`
+	SpaceId       *string                              `json:"space_id,omitempty"`
+	TargetMode    ResetChannelBindingRequestTargetMode `json:"target_mode"`
+	ThreadKey     *string                              `json:"thread_key,omitempty"`
+	Title         *string                              `json:"title,omitempty"`
 }
 
 // ResetChannelBindingRequestTargetMode defines model for ResetChannelBindingRequest.TargetMode.
@@ -3581,6 +3653,9 @@ type ResolveDisambiguationRequest struct {
 type ResolveGateRequest struct {
 	ChosenOption string  `json:"chosen_option"`
 	Note         *string `json:"note,omitempty"`
+
+	// OperatorId Verified external channel operator ID; required and verified against the bound channel instance's owner_external_id when called via a channel bridge token.
+	OperatorId *string `json:"operator_id,omitempty"`
 }
 
 // ResolveOwnerSuggestionRequest defines model for ResolveOwnerSuggestionRequest.
@@ -3653,6 +3728,7 @@ type RouteInboundChannelRequest struct {
 	RootMessageId   *string                            `json:"root_message_id,omitempty"`
 	SessionKey      string                             `json:"session_key"`
 	SourceActor     *string                            `json:"source_actor,omitempty"`
+	SourceActorId   *string                            `json:"source_actor_id,omitempty"`
 	SpaceId         *string                            `json:"space_id,omitempty"`
 	ThreadKey       *string                            `json:"thread_key,omitempty"`
 }
@@ -3831,10 +3907,13 @@ type SedimentThreadResultDTO struct {
 
 // SendThreadTurnRequest defines model for SendThreadTurnRequest.
 type SendThreadTurnRequest struct {
-	Attachments       *[]InputAttachmentDTO `json:"attachments,omitempty"`
-	BaseRef           *string               `json:"base_ref,omitempty"`
-	ExplicitNodeId    *string               `json:"explicit_node_id,omitempty"`
-	HarnessInstanceId *string               `json:"harness_instance_id,omitempty"`
+	Attachments *[]InputAttachmentDTO `json:"attachments,omitempty"`
+	BaseRef     *string               `json:"base_ref,omitempty"`
+
+	// ChatType External channel chat surface ("p2p" | "group" | "topic") used by Hub to compute reply audience.
+	ChatType          *string `json:"chat_type,omitempty"`
+	ExplicitNodeId    *string `json:"explicit_node_id,omitempty"`
+	HarnessInstanceId *string `json:"harness_instance_id,omitempty"`
 
 	// Interrupt When true and the Thread has an active Turn Run, enqueue this prompt and cancel the active Run so it runs next
 	Interrupt       *bool                                `json:"interrupt,omitempty"`
@@ -4328,6 +4407,7 @@ type UpdateChannelBindingPrefsRequest struct {
 	P2pMode            *UpdateChannelBindingPrefsRequestP2pMode `json:"p2p_mode,omitempty"`
 	SessionKey         string                                   `json:"session_key"`
 	ShowProcess        *bool                                    `json:"show_process,omitempty"`
+	SourceActorId      *string                                  `json:"source_actor_id,omitempty"`
 	SpaceId            *string                                  `json:"space_id,omitempty"`
 	ThreadKey          *string                                  `json:"thread_key,omitempty"`
 }
@@ -4337,15 +4417,21 @@ type UpdateChannelBindingPrefsRequestP2pMode string
 
 // UpdateChannelInstanceRequest defines model for UpdateChannelInstanceRequest.
 type UpdateChannelInstanceRequest struct {
-	Config      *map[string]any                   `json:"config,omitempty"`
-	DisplayName *string                           `json:"display_name,omitempty"`
-	Enabled     *bool                             `json:"enabled,omitempty"`
-	MaskId      *string                           `json:"mask_id,omitempty"`
-	Mode        *UpdateChannelInstanceRequestMode `json:"mode,omitempty"`
+	AccessPolicy      *UpdateChannelInstanceRequestAccessPolicy `json:"access_policy,omitempty"`
+	Config            *map[string]any                           `json:"config,omitempty"`
+	DisplayName       *string                                   `json:"display_name,omitempty"`
+	Enabled           *bool                                     `json:"enabled,omitempty"`
+	MaskId            *string                                   `json:"mask_id,omitempty"`
+	Mode              *UpdateChannelInstanceRequestMode         `json:"mode,omitempty"`
+	NonOwnerReplyText *string                                   `json:"non_owner_reply_text,omitempty"`
+	OwnerExternalId   *string                                   `json:"owner_external_id,omitempty"`
 
 	// Secrets Optional write-only secret updates; omitted or empty values keep the existing Vault secret unchanged.
 	Secrets *map[string]string `json:"secrets,omitempty"`
 }
+
+// UpdateChannelInstanceRequestAccessPolicy defines model for UpdateChannelInstanceRequest.AccessPolicy.
+type UpdateChannelInstanceRequestAccessPolicy string
 
 // UpdateChannelInstanceRequestMode defines model for UpdateChannelInstanceRequest.Mode.
 type UpdateChannelInstanceRequestMode string

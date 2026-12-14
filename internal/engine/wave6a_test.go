@@ -61,6 +61,7 @@ func TestWave6AShowProcessSnapshotInboxAndPermissionInheritance(t *testing.T) {
 		HarnessInstanceID: "mock",
 		SourceChannel:     "feishu:work",
 		Origin:            "channel",
+		SenderTrust:       domain.SenderTrustOwner,
 		ShowProcess:       &spTrue,
 	})
 	if err != nil {
@@ -78,6 +79,7 @@ func TestWave6AShowProcessSnapshotInboxAndPermissionInheritance(t *testing.T) {
 		HarnessInstanceID: "mock",
 		SourceChannel:     "feishu:work",
 		Origin:            "channel",
+		SenderTrust:       domain.SenderTrustOwner,
 		ShowProcess:       &spTrue,
 	})
 	if err != nil || !q1.Queued {
@@ -88,6 +90,7 @@ func TestWave6AShowProcessSnapshotInboxAndPermissionInheritance(t *testing.T) {
 		HarnessInstanceID: "mock",
 		SourceChannel:     "feishu:work",
 		Origin:            "channel",
+		SenderTrust:       domain.SenderTrustOwner,
 		ShowProcess:       &spFalse,
 	})
 	if err != nil || !q2.Queued {
@@ -231,6 +234,7 @@ func TestWave6AOpenGateSuppressesFailureMilestoneAndDAGWaitingHumanGuard(t *test
 		HarnessInstanceID: "mock",
 		SourceChannel:     "feishu:work",
 		Origin:            "channel",
+		SenderTrust:       domain.SenderTrustOwner,
 	})
 	if err != nil {
 		t.Fatalf("SendThreadTurn 1: %v", err)
@@ -320,6 +324,7 @@ func TestWave6AOpenGateSuppressesFailureMilestoneAndDAGWaitingHumanGuard(t *test
 		HarnessInstanceID: "mock",
 		SourceChannel:     "feishu:work",
 		Origin:            "channel",
+		SenderTrust:       domain.SenderTrustOwner,
 	}); err != nil {
 		t.Fatalf("SendThreadTurn on DAG matter: %v", err)
 	}

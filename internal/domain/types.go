@@ -206,6 +206,7 @@ type Matter struct {
 	DedupKey               string
 	ContextPack            ContextPack
 	VisibilityCeiling      Visibility
+	Audience               Audience
 	ReadOnlyLocked         bool
 	AllowedToolsRestricted bool
 	AllowedTools           []string

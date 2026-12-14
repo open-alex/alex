@@ -75,8 +75,10 @@ type SendThreadTurnInput struct {
 	SourceActorID     string
 	SourceMessageID   string
 	ParentMessageID   string
-	Origin            string // "web" | "channel" | "api"
-	Interrupt         bool   // when true and a Turn Run is active, enqueue + cancel active Run to preempt it
+	Origin            string             // "web" | "channel" | "api" | "timer" | "system" | "delegation" | "event_rule"
+	SenderTrust       domain.SenderTrust // Hub-authoritative speaker verification; required (owner) for channel origin
+	Audience          domain.Audience    // owner_private | shared_group | external_person
+	Interrupt         bool               // when true and a Turn Run is active, enqueue + cancel active Run to preempt it
 }
 
 // SendThreadTurnResult indicates whether the prompt started a Turn/Run immediately or was
@@ -109,6 +111,7 @@ type PromoteThreadInput struct {
 	CallerVisibility      domain.Visibility
 	CallerToolsRestricted bool
 	CallerAllowedTools    []string
+	Audience              domain.Audience
 	MaxBudgetUSD          float64
 	Fork                  bool
 	AutoDispatch          bool
@@ -392,6 +395,21 @@ func (s *Service) SendThreadTurn(ctx context.Context, scope domain.AuthScope, th
 	if thread.State != domain.ThreadStateOpen {
 		return SendThreadTurnResult{}, fmt.Errorf("thread %s is %s: %w", thread.ID, thread.State, domain.ErrConflict)
 	}
+	origin, sourceChannel, senderTrust, audience, trustErr := resolveTurnTrustAndAudience(in, linkedMatter)
+	if trustErr != nil {
+		return SendThreadTurnResult{}, trustErr
+	}
+	in.Origin = origin
+	in.SourceChannel = sourceChannel
+	in.SenderTrust = senderTrust
+	in.Audience = audience
+	if thread.Kind == domain.ThreadKindMain && audience != domain.AudienceOwnerPrivate {
+		return SendThreadTurnResult{}, fmt.Errorf("non-private audience %q cannot target canonical main thread: %w", audience, domain.ErrForbidden)
+	}
+	if audience == domain.AudienceSharedGroup {
+		spFalse := false
+		in.ShowProcess = &spFalse
+	}
 	if len(in.Attachments) > 0 {
 		resolvedAtts, aErr := s.resolveInputAttachments(ctx, s.store, scope, thread.SpaceID, in.Attachments)
 		if aErr != nil {
@@ -551,6 +569,8 @@ func (s *Service) enqueueThreadInboxAndMaybeInterrupt(
 			SourceActorID:     strings.TrimSpace(in.SourceActorID),
 			SourceMessageID:   sourceMsgID,
 			Origin:            origin,
+			SenderTrust:       in.SenderTrust,
+			Audience:          in.Audience,
 			Prompt:            prompt,
 			Quoted:            s.resolveQuotedMessageFallback(ctx, scope, thread, sourceChannel, origin, in.ParentMessageID, in.Quoted),
 			Attachments:       in.Attachments,
@@ -655,6 +675,21 @@ func (s *Service) dispatchThreadTurnNow(
 	consumedInboxIDs []string,
 	now time.Time,
 ) (domain.Turn, domain.Run, bool, error) {
+	origin, sourceChannel, senderTrust, audience, trustErr := resolveTurnTrustAndAudience(in, linkedMatter)
+	if trustErr != nil {
+		return domain.Turn{}, domain.Run{}, false, trustErr
+	}
+	in.Origin = origin
+	in.SourceChannel = sourceChannel
+	in.SenderTrust = senderTrust
+	in.Audience = audience
+	if thread.Kind == domain.ThreadKindMain && audience != domain.AudienceOwnerPrivate {
+		return domain.Turn{}, domain.Run{}, false, fmt.Errorf("non-private audience %q cannot target canonical main thread: %w", audience, domain.ErrForbidden)
+	}
+	if audience == domain.AudienceSharedGroup {
+		spFalse := false
+		in.ShowProcess = &spFalse
+	}
 	maskCtx, err := s.resolveThreadMask(ctx, scope, thread.OriginMaskID)
 	if err != nil {
 		return domain.Turn{}, domain.Run{}, false, fmt.Errorf("engine.send_turn.resolve_agent: %w", err)
@@ -749,11 +784,11 @@ func (s *Service) dispatchThreadTurnNow(
 	toolProfile := resolveThreadToolProfile(thread, maskCtx)
 	if schedHarness != "mock" {
 		// Build byte-stable L0 before scheduling so session fingerprint can guide warm-session affinity.
-		staticL0 = s.buildL0StaticContext(ctx, scope, maskCtx, true)
+		staticL0 = s.buildL0StaticContext(ctx, scope, maskCtx, true, audience)
 	} else {
 		inlineMaskCtx = maskCtx
 	}
-	maskFingerprint := computeMaskSessionFingerprint(staticL0, maskCtx, toolProfile)
+	maskFingerprint := computeMaskSessionFingerprint(staticL0, maskCtx, toolProfile, audience)
 
 	schedRes, topoPlan, jointRes, err := s.scheduleForThread(ctx, scope, thread, linkedMatter, prompt, in.Attachments, topologyScheduleInput{
 		SpaceID:           thread.SpaceID,
@@ -815,11 +850,11 @@ func (s *Service) dispatchThreadTurnNow(
 	if in.HarnessInstanceID == "mock" {
 		staticL0 = ""
 		inlineMaskCtx = maskCtx
-		maskFingerprint = computeMaskSessionFingerprint("", maskCtx, toolProfile)
+		maskFingerprint = computeMaskSessionFingerprint("", maskCtx, toolProfile, audience)
 	} else if staticL0 == "" {
-		staticL0 = s.buildL0StaticContext(ctx, scope, maskCtx, true)
+		staticL0 = s.buildL0StaticContext(ctx, scope, maskCtx, true, audience)
 		inlineMaskCtx = nil
-		maskFingerprint = computeMaskSessionFingerprint(staticL0, maskCtx, toolProfile)
+		maskFingerprint = computeMaskSessionFingerprint(staticL0, maskCtx, toolProfile, audience)
 	}
 	if thread.SourceChannel == domain.GoalImportChannel && in.HarnessInstanceID == "mock" {
 		return domain.Turn{}, domain.Run{}, false, fmt.Errorf("目标导入需要已授权的真实 Agent: %w", domain.ErrNodeCapabilityUnsupported)
@@ -862,18 +897,6 @@ func (s *Service) dispatchThreadTurnNow(
 	}
 	if lookup {
 		workdirKey = lookupWorkspacePrefix + in.RepoIDs[0] + ":" + workdirKey
-	}
-	sourceChannel := strings.TrimSpace(in.SourceChannel)
-	if sourceChannel == "" {
-		sourceChannel = "web"
-	}
-	origin := strings.TrimSpace(in.Origin)
-	if origin == "" {
-		if sourceChannel == "web" {
-			origin = "web"
-		} else {
-			origin = "channel"
-		}
 	}
 	actorKey := domain.EffectiveActorKey(in.SourceActorID, in.SourceActor)
 	workdirKey = sessionWorkspaceKey(workdirKey, sourceChannel, actorKey, in.ReadOnly)
@@ -935,7 +958,7 @@ func (s *Service) dispatchThreadTurnNow(
 			effectivePrompt = userInputForModel
 		}
 	} else {
-		effectivePrompt, err = s.buildColdStartTurnPrompt(ctx, scope, thread, inlineMaskCtx, linkedPack, userInputForModel)
+		effectivePrompt, err = s.buildColdStartTurnPrompt(ctx, scope, thread, inlineMaskCtx, linkedPack, userInputForModel, audience)
 		if err != nil {
 			return domain.Turn{}, domain.Run{}, false, fmt.Errorf("engine.send_turn.history: %w", err)
 		}
@@ -948,7 +971,7 @@ func (s *Service) dispatchThreadTurnNow(
 	if in.HarnessInstanceID != "mock" {
 		// Append L3 ephemeral per-turn metadata strictly to the TAIL of the user prompt (both cold-start and --resume)
 		// so the static L0 prefix and conversation history prefix remain 100% cache-hit stable.
-		l3Tail := s.buildL3TurnMetaTail(ctx, scope, now, sourceChannel, in.SourceActor, thread.SpaceID, schedRes.Chosen.ID)
+		l3Tail := s.buildL3TurnMetaTail(ctx, scope, now, sourceChannel, in.SourceActor, thread.SpaceID, schedRes.Chosen.ID, senderTrust, origin, audience)
 		if l3Tail != "" {
 			if in.ReadOnly {
 				l3Tail += "\n[Output Policy: readonly workspace; keep scratch files under $TMPDIR and deliver durable reports inline or via alex_brain_write / alex_publish_html instead of host /tmp.]"
@@ -1081,6 +1104,8 @@ func (s *Service) dispatchThreadTurnNow(
 			SourceActorID:   strings.TrimSpace(in.SourceActorID),
 			SourceMessageID: sourceMsgID,
 			Origin:          origin,
+			SenderTrust:     senderTrust,
+			Audience:        audience,
 			UserText:        prompt,
 			Quoted:          resolvedQuoted,
 			Attachments:     in.Attachments,
@@ -1230,7 +1255,59 @@ func (s *Service) drainThreadInbox(ctx context.Context, scope domain.AuthScope, 
 	turn, run, deduped, dErr := s.dispatchThreadTurnNow(ctx, scope, thread, linkedMatter, mergedInput, mergedPrompt, ids, now)
 	if dErr != nil {
 		obs.Logger(ctx).Warn("drain thread inbox dispatch failed", "thread_id", threadID, "count", len(items), "err", dErr)
-		return false
+		if errors.Is(dErr, domain.ErrUntrustedSender) {
+			// Discard tainted untrusted inbox items so a single bad row can never jam the thread queue forever (Opus P2-4).
+			untrustedIDs := make([]string, 0, len(items))
+			trustedItems := make([]domain.ThreadInboxItem, 0, len(items))
+			for _, it := range items {
+				itOrigin := strings.TrimSpace(it.Origin)
+				if itOrigin == "" && it.SourceChannel != "" && it.SourceChannel != "web" && it.SourceChannel != "frontdesk" {
+					itOrigin = "channel"
+				}
+				if it.SenderTrust == domain.SenderTrustExternal || (itOrigin == "channel" && it.SenderTrust != domain.SenderTrustOwner) {
+					untrustedIDs = append(untrustedIDs, it.ID)
+				} else {
+					trustedItems = append(trustedItems, it)
+				}
+			}
+			if len(untrustedIDs) == 0 {
+				untrustedIDs = ids
+				trustedItems = nil
+			}
+			if _, cErr := s.store.Threads().CancelThreadInboxItems(ctx, scope, threadID, untrustedIDs, now); cErr != nil {
+				obs.Logger(ctx).Warn("discard untrusted thread inbox items failed", "thread_id", threadID, "err", cErr)
+				return false
+			}
+			if aErr := s.store.Events().AppendEvent(ctx, scope, domain.Event{
+				SpaceID:    thread.SpaceID,
+				Visibility: domain.VisibilityPrivate,
+				Source:     "inbox",
+				Identity:   domain.IdentitySystem,
+				Kind:       "decision.inbox.untrusted_discarded",
+				ThreadID:   thread.ID,
+				TraceID:    obs.GetCorrelation(ctx).TraceID,
+				Summary:    fmt.Sprintf("Discarded %d untrusted queued inbox item(s)", len(untrustedIDs)),
+				OccurredAt: now,
+			}); aErr != nil {
+				obs.Logger(ctx).Warn("append untrusted inbox discard audit failed", "thread_id", threadID, "err", aErr)
+			}
+			if len(trustedItems) == 0 {
+				if s.onThreadInboxUpdated != nil {
+					s.onThreadInboxUpdated(scope.TenantID, thread.ID, 0)
+				}
+				return false
+			}
+			// Immediately dispatch the remaining trusted Owner items that were queued behind the tainted row.
+			items = trustedItems
+			mergedInput, mergedPrompt, ids = mergeInboxItems(items)
+			turn, run, deduped, dErr = s.dispatchThreadTurnNow(ctx, scope, thread, linkedMatter, mergedInput, mergedPrompt, ids, now)
+			if dErr != nil {
+				obs.Logger(ctx).Warn("drain thread inbox dispatch failed after discarding untrusted items", "thread_id", threadID, "count", len(items), "err", dErr)
+				return false
+			}
+		} else {
+			return false
+		}
 	}
 	if !deduped && s.onTurnCreated != nil {
 		s.onTurnCreated(scope.TenantID, turn, run, linkedMatter, len(items))
@@ -1297,6 +1374,23 @@ func mergeInboxItems(items []domain.ThreadInboxItem) (SendThreadTurnInput, strin
 		if it.Origin != "" {
 			in.Origin = it.Origin
 		}
+		// Preserve SenderTrust & Audience conservatively across coalesced inbox items:
+		// any untrusted item taints the batch (rejected fail-closed on dispatch);
+		// strictest audience wins (external_person > shared_group > owner_private).
+		itOrigin := strings.TrimSpace(it.Origin)
+		if itOrigin == "" && it.SourceChannel != "" && it.SourceChannel != "web" && it.SourceChannel != "frontdesk" {
+			itOrigin = "channel"
+		}
+		if it.SenderTrust == domain.SenderTrustExternal || (itOrigin == "channel" && it.SenderTrust != domain.SenderTrustOwner) {
+			in.SenderTrust = domain.SenderTrustExternal
+		} else if in.SenderTrust != domain.SenderTrustExternal {
+			if it.SenderTrust == domain.SenderTrustOwner {
+				in.SenderTrust = domain.SenderTrustOwner
+			} else if in.SenderTrust == "" && it.SenderTrust != "" {
+				in.SenderTrust = it.SenderTrust
+			}
+		}
+		in.Audience = strictestAudience(in.Audience, it.Audience)
 		if len(it.Attachments) > 0 {
 			in.Attachments = append(in.Attachments, it.Attachments...)
 		}
@@ -1617,10 +1711,14 @@ func (s *Service) resolveInitialWorktreeScope(ctx context.Context, scope domain.
 	return thread.ID
 }
 
-func computeMaskSessionFingerprint(staticL0 string, maskCtx *ChannelMaskWithDocs, toolProfile string) string {
+func computeMaskSessionFingerprint(staticL0 string, maskCtx *ChannelMaskWithDocs, toolProfile string, audience domain.Audience) string {
+	aud := domain.NormalizeAudience(audience)
+	if aud == "" {
+		aud = domain.AudienceOwnerPrivate
+	}
 	var b strings.Builder
-	b.Grow(128)
-	fmt.Fprintf(&b, "profile=%s\n", toolProfile)
+	b.Grow(160)
+	fmt.Fprintf(&b, "contract=a10\nprofile=%s\naudience=%s\n", toolProfile, aud)
 	if maskCtx != nil {
 		m := maskCtx.Mask
 		tools := slices.Clone(m.AllowedTools)
@@ -1632,6 +1730,117 @@ func computeMaskSessionFingerprint(staticL0 string, maskCtx *ChannelMaskWithDocs
 	}
 	sum := sha256.Sum256([]byte(b.String()))
 	return hex.EncodeToString(sum[:])[:32]
+}
+
+// resolveTurnTrustAndAudience enforces Hub-authoritative sender trust admission and normalizes
+// (origin, sourceChannel, senderTrust, audience). Channel and unknown origins fail closed unless
+// SenderTrustOwner was explicitly verified by Hub.
+func resolveTurnTrustAndAudience(in SendThreadTurnInput, linkedMatter *domain.Matter) (origin, sourceChannel string, trust domain.SenderTrust, audience domain.Audience, err error) {
+	sourceChannel = strings.TrimSpace(in.SourceChannel)
+	if sourceChannel == "" {
+		sourceChannel = "web"
+	}
+	origin = strings.TrimSpace(in.Origin)
+	if origin == "" {
+		if sourceChannel == "web" || sourceChannel == "frontdesk" {
+			origin = "web"
+		} else {
+			origin = "channel"
+		}
+	}
+	switch origin {
+	case "web", "frontdesk", "api":
+		switch in.SenderTrust {
+		case "", domain.SenderTrustOwner:
+			trust = domain.SenderTrustOwner
+		case domain.SenderTrustSystem:
+			trust = domain.SenderTrustSystem
+		case domain.SenderTrustExternal:
+			return "", "", "", "", fmt.Errorf("external sender cannot invoke %s turn: %w", origin, domain.ErrUntrustedSender)
+		default:
+			return "", "", "", "", fmt.Errorf("invalid sender trust %q for %s turn: %w", in.SenderTrust, origin, domain.ErrUntrustedSender)
+		}
+	case "timer", "system", "delegation", "event_rule":
+		switch in.SenderTrust {
+		case "", domain.SenderTrustSystem:
+			trust = domain.SenderTrustSystem
+		case domain.SenderTrustOwner:
+			trust = domain.SenderTrustOwner
+		case domain.SenderTrustExternal:
+			return "", "", "", "", fmt.Errorf("untrusted external sender cannot trigger %s turn: %w", origin, domain.ErrUntrustedSender)
+		default:
+			return "", "", "", "", fmt.Errorf("invalid sender trust %q for %s turn: %w", in.SenderTrust, origin, domain.ErrUntrustedSender)
+		}
+	case "channel":
+		if in.SenderTrust != domain.SenderTrustOwner {
+			return "", "", "", "", fmt.Errorf("untrusted channel sender (trust=%q): %w", in.SenderTrust, domain.ErrUntrustedSender)
+		}
+		trust = domain.SenderTrustOwner
+	default:
+		if in.SenderTrust != domain.SenderTrustOwner {
+			return "", "", "", "", fmt.Errorf("untrusted origin %q (trust=%q): %w", origin, in.SenderTrust, domain.ErrUntrustedSender)
+		}
+		trust = domain.SenderTrustOwner
+	}
+
+	audience = domain.NormalizeAudience(in.Audience)
+	if audience == "" && linkedMatter != nil {
+		audience = domain.NormalizeAudience(linkedMatter.Audience)
+	}
+	if audience == "" {
+		audience = domain.AudienceOwnerPrivate
+	}
+	return origin, sourceChannel, trust, audience, nil
+}
+
+func strictestAudience(a, b domain.Audience) domain.Audience {
+	rank := func(aud domain.Audience) int {
+		switch domain.NormalizeAudience(aud) {
+		case domain.AudienceExternalPerson:
+			return 3
+		case domain.AudienceSharedGroup:
+			return 2
+		case domain.AudienceOwnerPrivate:
+			return 1
+		}
+		return 0
+	}
+	if rank(b) > rank(a) {
+		return domain.NormalizeAudience(b)
+	}
+	return domain.NormalizeAudience(a)
+}
+
+func isTurnTrustedForRetry(t domain.Turn) (domain.SenderTrust, bool) {
+	if t.SenderTrust == domain.SenderTrustExternal {
+		return "", false
+	}
+	origin := strings.TrimSpace(t.Origin)
+	if origin == "" && t.SourceChannel != "" && t.SourceChannel != "web" && t.SourceChannel != "frontdesk" {
+		origin = "channel"
+	}
+	switch origin {
+	case "channel":
+		if t.SenderTrust != domain.SenderTrustOwner {
+			return "", false
+		}
+		return domain.SenderTrustOwner, true
+	case "timer", "system", "delegation", "event_rule":
+		if t.SenderTrust == domain.SenderTrustOwner {
+			return domain.SenderTrustOwner, true
+		}
+		return domain.SenderTrustSystem, true
+	case "web", "frontdesk", "api", "":
+		if t.SenderTrust == domain.SenderTrustSystem {
+			return domain.SenderTrustSystem, true
+		}
+		return domain.SenderTrustOwner, true
+	default:
+		if t.SenderTrust == domain.SenderTrustOwner {
+			return domain.SenderTrustOwner, true
+		}
+		return "", false
+	}
 }
 
 func sessionWorkspaceKey(baseKey, sourceChannel, actorKey string, readOnly bool) string {
@@ -1915,6 +2124,7 @@ func (s *Service) buildColdStartTurnPrompt(
 	inlineMaskCtx *ChannelMaskWithDocs,
 	linkedPack *domain.ContextPack,
 	prompt string,
+	audience domain.Audience,
 ) (string, error) {
 	recent, err := s.store.Threads().ListRecentCompletedTurns(ctx, scope, thread.ID, defaultTurnHistoryLimit)
 	if err != nil {
@@ -1922,7 +2132,7 @@ func (s *Service) buildColdStartTurnPrompt(
 	}
 	effectivePrompt := BuildTurnColdStartPrompt(linkedPack, recent, prompt, defaultTurnHistoryMaxChars)
 	if inlineMaskCtx != nil {
-		if preamble := BuildL0StaticContext(domain.OwnerProfile{}, inlineMaskCtx, true); preamble != "" {
+		if preamble := BuildL0StaticContext(domain.OwnerProfile{}, inlineMaskCtx, true, audience); preamble != "" {
 			effectivePrompt = preamble + "\n\n" + effectivePrompt
 		}
 	}
@@ -2213,23 +2423,42 @@ func (s *Service) evictStaleSessionAndRetryTurn(ctx context.Context, scope domai
 		}
 	}
 
+	source, sourceErr := s.store.Threads().GetTurn(ctx, scope, failedRun.TurnID)
+	if sourceErr != nil {
+		return false
+	}
+	retryTrust, trusted := isTurnTrustedForRetry(source)
+	if !trusted {
+		obs.Logger(ctx).Warn("refused cold-start retry for untrusted turn", "turn_id", failedRun.TurnID, "origin", source.Origin, "sender_trust", source.SenderTrust)
+		return false
+	}
+
 	var linkedPack *domain.ContextPack
+	var linkedAudience domain.Audience
 	var packJSON []byte
 	if failedRun.MatterID != "" {
 		if m, mErr := s.store.Matters().GetMatter(ctx, scope, failedRun.MatterID); mErr == nil {
 			linkedPack = &m.ContextPack
+			linkedAudience = m.Audience
 			packJSON, _ = json.Marshal(m.ContextPack) //nolint:errcheck // best-effort context attachment during cold-start retry
 		}
+	}
+	retryAudience := domain.NormalizeAudience(source.Audience)
+	if retryAudience == "" {
+		retryAudience = domain.NormalizeAudience(linkedAudience)
+	}
+	if retryAudience == "" {
+		retryAudience = domain.AudienceOwnerPrivate
 	}
 	maskCtx, _ := s.resolveThreadMask(ctx, scope, thread.OriginMaskID) //nolint:errcheck // best-effort mask context on cold-start retry
 	var staticL0 string
 	var inlineMaskCtx *ChannelMaskWithDocs
 	if failedRun.HarnessInstanceID != "mock" {
-		staticL0 = s.buildL0StaticContext(ctx, scope, maskCtx, true)
+		staticL0 = s.buildL0StaticContext(ctx, scope, maskCtx, true, retryAudience)
 	} else {
 		inlineMaskCtx = maskCtx
 	}
-	effectivePrompt, pErr := s.buildColdStartTurnPrompt(ctx, scope, thread, inlineMaskCtx, linkedPack, failedRun.Prompt)
+	effectivePrompt, pErr := s.buildColdStartTurnPrompt(ctx, scope, thread, inlineMaskCtx, linkedPack, failedRun.Prompt, retryAudience)
 	if pErr != nil {
 		effectivePrompt = failedRun.Prompt
 	}
@@ -2239,7 +2468,9 @@ func (s *Service) evictStaleSessionAndRetryTurn(ctx context.Context, scope domai
 		return false
 	}
 	if failedRun.HarnessInstanceID != "mock" {
-		if l3Tail := s.buildL3TurnMetaTail(ctx, scope, now, thread.SourceChannel, thread.SourceActor, thread.SpaceID, failedRun.NodeID); l3Tail != "" {
+		retrySrcChannel := fallbackTitleStr(source.SourceChannel, thread.SourceChannel)
+		retrySrcActor := fallbackTitleStr(source.SourceActor, thread.SourceActor)
+		if l3Tail := s.buildL3TurnMetaTail(ctx, scope, now, retrySrcChannel, retrySrcActor, thread.SpaceID, failedRun.NodeID, retryTrust, source.Origin, retryAudience); l3Tail != "" {
 			effectivePrompt = strings.TrimRight(effectivePrompt, "\n") + "\n\n" + l3Tail
 		}
 	}
@@ -2270,10 +2501,6 @@ func (s *Service) evictStaleSessionAndRetryTurn(ctx context.Context, scope domai
 		Attachments:       failedRun.Attachments,
 		CreatedAt:         now,
 		UpdatedAt:         now,
-	}
-	source, sourceErr := s.store.Threads().GetTurn(ctx, scope, failedRun.TurnID)
-	if sourceErr != nil {
-		return false
 	}
 	principalActor := computePrincipalActorScope(source.Origin, source.SourceChannel, domain.EffectiveActorKey(source.SourceActorID, source.SourceActor))
 	var retryPlan topologySchedulePlan
@@ -2380,17 +2607,35 @@ func (s *Service) retryTurnOnFallback(ctx context.Context, scope domain.AuthScop
 			return false
 		}
 	}
+	source, sourceErr := s.store.Threads().GetTurn(ctx, scope, failedRun.TurnID)
+	if sourceErr != nil {
+		return false
+	}
+	retryTrust, trusted := isTurnTrustedForRetry(source)
+	if !trusted {
+		obs.Logger(ctx).Warn("refused quota fallback retry for untrusted turn", "turn_id", failedRun.TurnID, "origin", source.Origin, "sender_trust", source.SenderTrust)
+		return false
+	}
 	thread, err := s.store.Threads().GetThread(ctx, scope, failedRun.ThreadID)
 	if err != nil {
 		return false
 	}
 	var linkedPack *domain.ContextPack
+	var linkedAudience domain.Audience
 	var packJSON []byte
 	if failedRun.MatterID != "" {
 		if m, mErr := s.store.Matters().GetMatter(ctx, scope, failedRun.MatterID); mErr == nil {
 			linkedPack = &m.ContextPack
+			linkedAudience = m.Audience
 			packJSON, _ = json.Marshal(m.ContextPack) //nolint:errcheck // best-effort context attachment during quota retry
 		}
+	}
+	retryAudience := domain.NormalizeAudience(source.Audience)
+	if retryAudience == "" {
+		retryAudience = domain.NormalizeAudience(linkedAudience)
+	}
+	if retryAudience == "" {
+		retryAudience = domain.AudienceOwnerPrivate
 	}
 	nodes, err := s.store.Nodes().ListNodes(ctx, scope)
 	if err != nil {
@@ -2480,11 +2725,11 @@ func (s *Service) retryTurnOnFallback(ctx context.Context, scope domain.AuthScop
 	var staticL0 string
 	var inlineMaskCtx *ChannelMaskWithDocs
 	if chosenHarness != "mock" {
-		staticL0 = s.buildL0StaticContext(ctx, scope, maskCtx, true)
+		staticL0 = s.buildL0StaticContext(ctx, scope, maskCtx, true, retryAudience)
 	} else {
 		inlineMaskCtx = maskCtx
 	}
-	effectivePrompt, pErr := s.buildColdStartTurnPrompt(ctx, scope, thread, inlineMaskCtx, linkedPack, failedRun.Prompt)
+	effectivePrompt, pErr := s.buildColdStartTurnPrompt(ctx, scope, thread, inlineMaskCtx, linkedPack, failedRun.Prompt, retryAudience)
 	if pErr != nil {
 		effectivePrompt = failedRun.Prompt
 	}
@@ -2494,7 +2739,9 @@ func (s *Service) retryTurnOnFallback(ctx context.Context, scope domain.AuthScop
 		return false
 	}
 	if chosenHarness != "mock" {
-		if l3Tail := s.buildL3TurnMetaTail(ctx, scope, now, thread.SourceChannel, thread.SourceActor, thread.SpaceID, chosenNode.ID); l3Tail != "" {
+		retrySrcChannel := fallbackTitleStr(source.SourceChannel, thread.SourceChannel)
+		retrySrcActor := fallbackTitleStr(source.SourceActor, thread.SourceActor)
+		if l3Tail := s.buildL3TurnMetaTail(ctx, scope, now, retrySrcChannel, retrySrcActor, thread.SpaceID, chosenNode.ID, retryTrust, source.Origin, retryAudience); l3Tail != "" {
 			effectivePrompt = strings.TrimRight(effectivePrompt, "\n") + "\n\n" + l3Tail
 		}
 	}
@@ -2526,10 +2773,6 @@ func (s *Service) retryTurnOnFallback(ctx context.Context, scope domain.AuthScop
 	retryMounts, retryRemotes := chosenPlan.resolveRunMounts(nextRun.NodeID, nextRun.BaseRef)
 	nextRun.SessionWorkspace, err = nativeWorkspace(chosenPlan, retryMounts, nextRun.Workdir, nextRun.RepoDir, nextRun.BaseRef)
 	if err != nil {
-		return false
-	}
-	source, sourceErr := s.store.Threads().GetTurn(ctx, scope, failedRun.TurnID)
-	if sourceErr != nil {
 		return false
 	}
 	principalActor := computePrincipalActorScope(source.Origin, source.SourceChannel, domain.EffectiveActorKey(source.SourceActorID, source.SourceActor))
@@ -2659,15 +2902,21 @@ func (s *Service) PromoteThreadToMatter(ctx context.Context, scope domain.AuthSc
 	var background string
 	originSourceChannel := src.SourceChannel
 	originSourceActor := src.SourceActor
+	var originTrust domain.SenderTrust
+	var originAudience domain.Audience
+	if srcTurns, lErr := s.store.Threads().ListTurnsByThread(ctx, scope, src.ID, 200); lErr == nil {
+		if shouldFork {
+			background = buildForkBackgroundSnapshot(srcTurns, strings.TrimSpace(in.OriginTurnID), defaultForkSnapshotTurns, defaultForkSnapshotMaxChars)
+		}
+		originTurnID, originSourceChannel, originSourceActor, originTrust, originAudience = resolveForkOriginProvenance(src, srcTurns, strings.TrimSpace(in.OriginTurnID))
+	} else {
+		obs.Logger(ctx).Warn("promote thread: failed to snapshot origin turns", "thread_id", src.ID, "err", lErr)
+	}
+	if originTrust == domain.SenderTrustExternal {
+		return domain.Matter{}, domain.Thread{}, fmt.Errorf("untrusted external turn cannot open a tracked matter: %w", domain.ErrUntrustedSender)
+	}
 	if shouldFork {
 		originThreadID = src.ID
-		originTurnID = strings.TrimSpace(in.OriginTurnID)
-		if srcTurns, lErr := s.store.Threads().ListTurnsByThread(ctx, scope, src.ID, 200); lErr == nil {
-			background = buildForkBackgroundSnapshot(srcTurns, originTurnID, defaultForkSnapshotTurns, defaultForkSnapshotMaxChars)
-			originTurnID, originSourceChannel, originSourceActor = resolveForkOriginProvenance(src, srcTurns, originTurnID)
-		} else {
-			obs.Logger(ctx).Warn("promote thread: failed to snapshot origin turns", "thread_id", src.ID, "err", lErr)
-		}
 		statusLine := ""
 		if in.AutoDispatch {
 			statusLine = "正在后台调度执行…"
@@ -2689,6 +2938,7 @@ func (s *Service) PromoteThreadToMatter(ctx context.Context, scope domain.AuthSc
 			UpdatedAt:     now,
 		}
 	} else {
+		originTurnID = ""
 		targetThread.Kind = domain.ThreadKindMatter
 		targetThread.State = domain.ThreadStateOpen
 		targetThread.Title = title
@@ -2699,10 +2949,28 @@ func (s *Service) PromoteThreadToMatter(ctx context.Context, scope domain.AuthSc
 		targetThread.UpdatedAt = now
 	}
 	parentMatterID := strings.TrimSpace(in.ParentMatterID)
+	var parentAudience domain.Audience
 	if parentMatterID == "" {
 		if srcMatter, found, pmErr := s.store.Matters().GetMatterByThread(ctx, scope, src.ID); pmErr == nil && found {
 			parentMatterID = srcMatter.ID
+			parentAudience = srcMatter.Audience
 		}
+	} else if pm, pmErr := s.store.Matters().GetMatter(ctx, scope, parentMatterID); pmErr == nil {
+		parentAudience = pm.Audience
+	}
+	matterAudience := strictestAudience(strictestAudience(in.Audience, originAudience), parentAudience)
+	if matterAudience == "" {
+		if bindings, bErr := s.store.Routing().ListChannelBindingsByThread(ctx, scope, src.ID); bErr == nil {
+			for _, b := range bindings {
+				if ct := strings.ToLower(strings.TrimSpace(b.ChatType)); ct != "" && ct != "p2p" {
+					matterAudience = domain.AudienceSharedGroup
+					break
+				}
+			}
+		}
+	}
+	if matterAudience == "" {
+		matterAudience = domain.AudienceOwnerPrivate
 	}
 	if err := s.checkDelegationDepth(ctx, scope, src.SpaceID, parentMatterID); err != nil {
 		return domain.Matter{}, domain.Thread{}, err
@@ -2748,6 +3016,7 @@ func (s *Service) PromoteThreadToMatter(ctx context.Context, scope domain.AuthSc
 		Title:          title,
 		SourceChannel:  originSourceChannel,
 		SourceActor:    originSourceActor,
+		Audience:       matterAudience,
 		ContextPack: domain.ContextPack{
 			Version:    1,
 			Intent:     intent,
@@ -2804,6 +3073,8 @@ func (s *Service) PromoteThreadToMatter(ctx context.Context, scope domain.AuthSc
 			SourceChannel:   originSourceChannel,
 			SourceActor:     originSourceActor,
 			Origin:          "delegation",
+			SenderTrust:     domain.SenderTrustSystem,
+			Audience:        matterAudience,
 		}); dErr != nil {
 			obs.Logger(ctx).Warn("promote thread: auto-dispatch failed",
 				"matter_id", m.ID,
@@ -2817,7 +3088,7 @@ func (s *Service) PromoteThreadToMatter(ctx context.Context, scope domain.AuthSc
 	return m, targetThread, nil
 }
 
-func resolveForkOriginProvenance(src domain.Thread, turns []domain.Turn, originTurnID string) (turnID, channel, actor string) {
+func resolveForkOriginProvenance(src domain.Thread, turns []domain.Turn, originTurnID string) (turnID, channel, actor string, trust domain.SenderTrust, audience domain.Audience) {
 	channel = src.SourceChannel
 	actor = src.SourceActor
 	turnID = originTurnID
@@ -2847,8 +3118,10 @@ func resolveForkOriginProvenance(src domain.Thread, turns []domain.Turn, originT
 		if strings.TrimSpace(matched.SourceActor) != "" {
 			actor = strings.TrimSpace(matched.SourceActor)
 		}
+		trust = matched.SenderTrust
+		audience = domain.NormalizeAudience(matched.Audience)
 	}
-	return turnID, channel, actor
+	return turnID, channel, actor, trust, audience
 }
 
 // ResolveInboundRoute deterministically maps an inbound IM message to its owning Thread without
@@ -2869,6 +3142,8 @@ func (s *Service) ResolveInboundRoute(ctx context.Context, scope domain.AuthScop
 		return RouteInboundChannelResult{}, fmt.Errorf("engine.route.get_binding: %w", err)
 	}
 
+	isP2P := strings.EqualFold(strings.TrimSpace(in.ChatType), "p2p")
+
 	// 1. Direct reply/quote citation routes strictly back to the referenced Thread (e.g. an older Matter card
 	//    or a prior candidate topic thread in this chat).
 	archivedRefFallbackNote := ""
@@ -2884,7 +3159,10 @@ func (s *Service) ResolveInboundRoute(ctx context.Context, scope domain.AuthScop
 			continue
 		}
 		t, tErr := s.store.Threads().GetThread(ctx, scope, ref.ThreadID)
-		if tErr != nil {
+		if tErr != nil || (!isP2P && t.Kind == domain.ThreadKindMain) {
+			continue
+		}
+		if !s.isMessageRefSurfaceCompatible(ctx, scope, channel, sessionKey, strings.TrimSpace(in.ChatID), isP2P, t) {
 			continue
 		}
 		now := s.now()
@@ -2988,8 +3266,9 @@ func (s *Service) ResolveInboundRoute(ctx context.Context, scope domain.AuthScop
 		effectiveMaskID = strings.TrimSpace(binding.MaskIDOverride)
 	}
 	// 2. Existing active binding (native topic thread, P2P, or group) if still open and non-terminal.
+	// Defense-in-depth: never route a non-P2P chat into the owner's canonical main Thread.
 	if hasBinding {
-		if t, tErr := s.store.Threads().GetThread(ctx, scope, binding.ActiveThreadID); tErr == nil && s.isThreadAcceptingInbound(ctx, scope, t) {
+		if t, tErr := s.store.Threads().GetThread(ctx, scope, binding.ActiveThreadID); tErr == nil && s.isThreadAcceptingInbound(ctx, scope, t) && (isP2P || t.Kind != domain.ThreadKindMain) {
 			allowBackfillMain := t.Kind == domain.ThreadKindMain &&
 				strings.EqualFold(strings.TrimSpace(in.ChatType), "p2p") &&
 				strings.EqualFold(strings.TrimSpace(in.P2PMode), "main")
@@ -3010,7 +3289,7 @@ func (s *Service) ResolveInboundRoute(ctx context.Context, scope domain.AuthScop
 				if m.Role != domain.ChannelBindingThreadDefault || m.ThreadID == binding.ActiveThreadID {
 					continue
 				}
-				if defTh, gErr := s.store.Threads().GetThread(ctx, scope, m.ThreadID); gErr == nil && s.isThreadAcceptingInbound(ctx, scope, defTh) {
+				if defTh, gErr := s.store.Threads().GetThread(ctx, scope, m.ThreadID); gErr == nil && s.isThreadAcceptingInbound(ctx, scope, defTh) && (isP2P || defTh.Kind != domain.ThreadKindMain) {
 					now := s.now()
 					binding.ActiveThreadID = defTh.ID
 					binding.UpdatedAt = now
@@ -3104,6 +3383,76 @@ func (s *Service) isThreadAcceptingInbound(ctx context.Context, scope domain.Aut
 	return true
 }
 
+// isMessageRefSurfaceCompatible prevents cross-surface citation routing (e.g. a P2P DM quoting a
+// diverted group Gate card jumping into a shared group thread, or Group A jumping into DM/Group B;
+// closes Opus P1-1 and cross-surface N6).
+func (s *Service) isMessageRefSurfaceCompatible(
+	ctx context.Context,
+	scope domain.AuthScope,
+	channel, sessionKey, chatID string,
+	isP2P bool,
+	target domain.Thread,
+) bool {
+	if bindings, err := s.store.Routing().ListChannelBindingsByThread(ctx, scope, target.ID); err == nil {
+		hasChannelBinding := false
+		matchedSurface := false
+		for _, b := range bindings {
+			if b.Channel != channel {
+				continue
+			}
+			hasChannelBinding = true
+			bIsP2P := strings.EqualFold(strings.TrimSpace(b.ChatType), "p2p")
+			if isP2P {
+				if bIsP2P {
+					matchedSurface = true
+					break
+				}
+			} else if !bIsP2P {
+				if (chatID != "" && b.ChatID == chatID) || (sessionKey != "" && b.SessionKey == sessionKey) {
+					matchedSurface = true
+					break
+				}
+			}
+		}
+		if hasChannelBinding && !matchedSurface {
+			return false
+		}
+	}
+	if m, found, err := s.store.Matters().GetMatterByThread(ctx, scope, target.ID); err == nil && found {
+		if isP2P && m.Audience == domain.AudienceSharedGroup {
+			return false
+		}
+		if !isP2P && m.Audience == domain.AudienceOwnerPrivate {
+			return false
+		}
+		if m.OriginThreadID != "" {
+			if originBindings, bErr := s.store.Routing().ListChannelBindingsByThread(ctx, scope, m.OriginThreadID); bErr == nil {
+				hasOriginChannelBinding := false
+				matchedOrigin := false
+				for _, b := range originBindings {
+					if b.Channel != channel {
+						continue
+					}
+					hasOriginChannelBinding = true
+					bIsP2P := strings.EqualFold(strings.TrimSpace(b.ChatType), "p2p")
+					if isP2P && bIsP2P {
+						matchedOrigin = true
+						break
+					}
+					if !isP2P && !bIsP2P && ((chatID != "" && b.ChatID == chatID) || (sessionKey != "" && b.SessionKey == sessionKey)) {
+						matchedOrigin = true
+						break
+					}
+				}
+				if hasOriginChannelBinding && !matchedOrigin {
+					return false
+				}
+			}
+		}
+	}
+	return true
+}
+
 func (s *Service) buildRouteResult(ctx context.Context, scope domain.AuthScope, t domain.Thread, b domain.ChannelBinding, matchedBy string) RouteInboundChannelResult {
 	res := RouteInboundChannelResult{
 		Thread:    t,
@@ -3138,6 +3487,9 @@ func (s *Service) ResetChannelBinding(
 	}
 	var target domain.Thread
 	if strings.EqualFold(strings.TrimSpace(targetMode), "main") {
+		if !strings.EqualFold(strings.TrimSpace(chatType), "p2p") {
+			return domain.Thread{}, domain.ChannelBinding{}, fmt.Errorf("main thread binding is only permitted in direct P2P chats: %w", domain.ErrForbidden)
+		}
 		target, err = s.EnsureMainThread(ctx, scope, spaceID)
 	} else {
 		target, err = s.CreateThread(ctx, scope, CreateThreadInput{

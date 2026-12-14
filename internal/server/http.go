@@ -581,11 +581,12 @@ func New(
 				}
 			}
 			broker.Publish(g.TenantID, "gate.opened", map[string]any{
-				"gate":              toGateDTO(g),
-				"source_channel":    sourceChannel,
-				"origin_message_id": originMsgID,
-				"escalate_external": decision.Deliver,
-				"presence_reason":   decision.Reason,
+				"gate":                toGateDTO(g),
+				"source_channel":      sourceChannel,
+				"origin_message_id":   originMsgID,
+				"escalate_external":   decision.Deliver,
+				"presence_reason":     decision.Reason,
+				"owner_only_delivery": domain.IsSensitiveGateKind(g.Kind),
 			})
 		})
 		eng.SetTurnCreatedHook(func(tenantID string, turn domain.Turn, run domain.Run, linkedMatter *domain.Matter, mergedCount int) {
@@ -1038,16 +1039,31 @@ func (s *Server) withAuth(fn authedHandler, mutating bool) http.HandlerFunc {
 func (s *Server) withAuthScopes(fn authedHandler, mutating bool, requiredScopes ...string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if raw := extractBearer(r.Header.Get("Authorization")); raw != "" {
-			scope, scopes, err := s.auth.AuthenticateBearerWithScopes(r.Context(), raw)
+			rec, err := s.auth.AuthenticateBearerRecord(r.Context(), raw)
 			if err != nil {
 				s.metrics.SecurityDenials.WithLabelValues("bearer_auth").Inc()
 				writeJSONError(w, http.StatusUnauthorized, "unauthorized")
 				return
 			}
-			if !vault.HasScope(scopes, requiredScopes...) {
+			if !vault.HasScope(rec.Scopes, requiredScopes...) {
 				s.metrics.SecurityDenials.WithLabelValues("bearer_scope").Inc()
 				writeJSONError(w, http.StatusForbidden, "token lacks required scope for this endpoint")
 				return
+			}
+			scope := domain.AuthScope{TenantID: rec.TenantID, UserID: rec.UserID}
+			cp, cpErr := s.lookupChannelPrincipal(r.Context(), scope, rec.ID)
+			if cpErr != nil {
+				obs.Logger(r.Context()).Warn("lookup channel principal failed", "token_id", rec.ID, "err", cpErr)
+				writeJSONError(w, http.StatusInternalServerError, "failed to verify channel principal")
+				return
+			}
+			if cp != nil {
+				if !isChannelBridgeAllowedEndpoint(r) {
+					s.metrics.SecurityDenials.WithLabelValues("channel_bridge_endpoint").Inc()
+					writeJSONError(w, http.StatusForbidden, "channel bridge token is not permitted on this endpoint")
+					return
+				}
+				r = r.WithContext(withChannelPrincipal(r.Context(), cp))
 			}
 			fn(w, r, scope)
 			return
@@ -1144,6 +1160,21 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if err := readJSON(w, r, &req); err != nil {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
+	}
+	// Channel bridge tokens cannot be exchanged for an interactive browser Cookie session (Opus A10 P2-1).
+	if rec, authErr := s.auth.AuthenticateBearerRecord(r.Context(), req.AccessToken); authErr == nil {
+		scope := domain.AuthScope{TenantID: rec.TenantID, UserID: rec.UserID}
+		cp, cpErr := s.lookupChannelPrincipal(r.Context(), scope, rec.ID)
+		if cpErr != nil {
+			obs.Logger(r.Context()).Warn("lookup channel principal during login failed", "token_id", rec.ID, "err", cpErr)
+			writeJSONError(w, http.StatusInternalServerError, "failed to verify token principal")
+			return
+		}
+		if cp != nil {
+			s.metrics.SecurityDenials.WithLabelValues("channel_token_login").Inc()
+			writeJSONError(w, http.StatusForbidden, "channel bridge tokens cannot be used for interactive login")
+			return
+		}
 	}
 	remember := req.Remember == nil || *req.Remember
 	sess, err := s.auth.LoginWithToken(r.Context(), req.AccessToken, vault.LoginOptions{
