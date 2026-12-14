@@ -88,6 +88,12 @@ func (d *CodexDriver) Start(ctx context.Context, spec RunSpec) (Handle, error) {
 			args = append(args, "-s", "danger-full-access")
 		}
 	}
+	if mode == PermissionReadOnly {
+		// Disable Codex auto-memory in ReadOnly runs (preventing ReadOnly turns from persisting
+		// auto-loaded memories while allowing StateRuntime::init to open its schema and proceed
+		// to thread_history_1.sqlite required by `codex exec resume`).
+		args = append(args, "-c", "features.memories=false")
+	}
 	if spec.MCPURL != "" && spec.MCPToken != "" {
 		args = append(args,
 			"-c", fmt.Sprintf("mcp_servers.alex.url=%q", spec.MCPURL),
@@ -137,6 +143,15 @@ afterCodexL0:
 		if hErr != nil {
 			cancel()
 			return nil, fmt.Errorf("codex.principal_home: %w", hErr)
+		}
+		if mode == PermissionReadOnly {
+			// Purge any stale memories_*.sqlite* before ReadOnly runs so no persisted memory rows
+			// can carry across turns even if Codex initializes an empty schema during startup.
+			if matches, gErr := filepath.Glob(filepath.Join(codexHome, "memories_*.sqlite*")); gErr == nil {
+				for _, m := range matches {
+					_ = os.Remove(m) //nolint:errcheck // best-effort pre-run ReadOnly hygiene
+				}
+			}
 		}
 		cmd.Env = mergeEnv(cmd.Env, map[string]string{"CODEX_HOME": codexHome})
 	} else if mode == PermissionReadOnly && strings.TrimSpace(spec.RunDir) != "" {

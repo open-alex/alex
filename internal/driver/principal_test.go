@@ -238,7 +238,6 @@ func TestPrincipalAndStaticRulesSandboxIsolation(t *testing.T) {
 		filepath.Join(ownRO, "codex", "hooks.json"),
 		filepath.Join(ownRO, "agy_home", "AGENTS.md"),
 		filepath.Join(ownRO, "claude", "projects", "p1", "memory", "MEMORY.md"),
-		filepath.Join(ownRO, "codex", "memories_1.sqlite"),
 	} {
 		if err := runSB(profile, "echo poison > "+forbidden); err == nil {
 			t.Fatalf("expected ReadOnly run to be DENIED writing %s", forbidden)

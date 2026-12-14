@@ -133,7 +133,7 @@ func PreparePrincipalCodexHome(principalStateDir string, env []string) (string, 
 		return "", fmt.Errorf("principal.codex.mkdir: %w", err)
 	}
 	cleanPrincipalInstructionEntries(dst)
-	for _, sub := range []string{"sessions", "shell_snapshots", "sqlite", "tmp", ".tmp"} {
+	for _, sub := range []string{"sessions", "shell_snapshots", "sqlite", "tmp", ".tmp", "thread-writer-locks", "project-metadata-locks", "rollout-migrations"} {
 		if err := os.MkdirAll(filepath.Join(dst, sub), 0o700); err != nil {
 			return "", fmt.Errorf("principal.codex.mkdir(%s): %w", sub, err)
 		}

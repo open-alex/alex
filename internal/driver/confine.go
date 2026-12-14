@@ -146,6 +146,10 @@ func principalSessionWriteSubpaths(principalDir string) []string {
 		filepath.Join(codexDir, "sqlite"),
 		filepath.Join(codexDir, "tmp"),
 		filepath.Join(codexDir, ".tmp"),
+		filepath.Join(codexDir, "thread-writer-locks"),
+		filepath.Join(codexDir, "project-metadata-locks"),
+		filepath.Join(codexDir, "rollout-migrations"),
+		filepath.Join(codexDir, ".sandbox_migration"),
 		filepath.Join(codexDir, "history.jsonl"),
 		filepath.Join(codexDir, "models_cache.json"),
 		filepath.Join(codexDir, "installation_id"),
@@ -187,7 +191,7 @@ func writeSBPLPrincipalSessionRegexes(b *strings.Builder, principalDir string) {
 		}
 	}
 	emitForDir(filepath.Join(principalDir, "codex"), []string{
-		`(state|thread_history|turn_metadata|logs|queue|goals)_[0-9]+\.sqlite(-shm|-wal|-journal)?$`,
+		`(state|thread_history|turn_metadata|logs|queue|goals|memories)_[0-9]+\.sqlite(-shm|-wal|-journal)?$`,
 		`session_index\.jsonl(\.lock)?$`,
 		`\.codex-global-state\.json(\.bak|\.tmp)?$`,
 		`auth\.json\.lock$`,
@@ -198,7 +202,9 @@ func writeSBPLPrincipalSessionRegexes(b *strings.Builder, principalDir string) {
 }
 
 // writeSBPLReadOnlyPrincipalMemoryDenies blocks ReadOnly runs from writing auto-loaded memory
-// files inside Claude's projects/*/memory/ or Codex's memories_*.sqlite*.
+// files inside Claude's projects/*/memory/. (Codex 0.174.x StateRuntime::init requires opening
+// memories_1.sqlite before thread_history_1.sqlite for `exec resume`; Codex ReadOnly runs instead
+// enforce `-c features.memories=false` and purge stale memories_*.sqlite* before each run.)
 func writeSBPLReadOnlyPrincipalMemoryDenies(b *strings.Builder, principalDir string) {
 	if strings.TrimSpace(principalDir) == "" {
 		return
@@ -214,7 +220,6 @@ func writeSBPLReadOnlyPrincipalMemoryDenies(b *strings.Builder, principalDir str
 		}
 	}
 	emitDeny(filepath.Join(principalDir, "claude", "projects"), `[^/]+/memory(/.*)?$`)
-	emitDeny(filepath.Join(principalDir, "codex"), `memories_[0-9]+\.sqlite(-shm|-wal|-journal)?$`)
 }
 
 func principalDeniedWritePaths(principalDir string) []string {
