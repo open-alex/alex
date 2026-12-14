@@ -839,9 +839,23 @@ func snapshotStructSig(snap plugin.TurnCardSnapshot) string {
 	var b strings.Builder
 	b.WriteString(string(snap.State))
 	b.WriteByte('|')
+	b.WriteString(snap.RunID)
+	b.WriteByte('|')
+	b.WriteString(snap.NodeID)
+	b.WriteByte('|')
 	b.WriteString(snap.Harness)
 	b.WriteByte('|')
 	b.WriteString(snap.Model)
+	b.WriteByte('|')
+	b.WriteString(snap.Phase)
+	b.WriteByte('|')
+	// Bucket elapsed time to 5s intervals (matching Runtime flushDirtyTurns) so periodic
+	// card ticks update "已运行 / 耗时" on CardKit cards without breaking 300ms typewriter streaming.
+	if snap.Elapsed >= time.Second {
+		fmt.Fprintf(&b, "%d", int(snap.Elapsed/(5*time.Second))+1)
+	} else {
+		b.WriteByte('0')
+	}
 	b.WriteByte('|')
 	for _, g := range snap.Groups {
 		b.WriteString(g.Title)

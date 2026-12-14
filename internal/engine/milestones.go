@@ -323,26 +323,7 @@ func (s *Service) completeDerivedMatterTurnMilestone(ctx context.Context, scope 
 		}
 		// Never auto-complete (or prematurely enter verifying) if an open Gate (e.g. permission_request)
 		// is awaiting owner input on this Matter or its Thread; closeMatterTx would cancel open Gates.
-		hasOpenGate := false
-		if gates, gErr := tx.Gates().ListGatesByMatter(ctx, scope, cur.ID); gErr == nil {
-			for _, g := range gates {
-				if g.State == domain.GateStateOpen {
-					hasOpenGate = true
-					break
-				}
-			}
-		}
-		if !hasOpenGate && cur.ThreadID != "" {
-			if gates, gErr := tx.Gates().ListGatesByThread(ctx, scope, cur.ThreadID); gErr == nil {
-				for _, g := range gates {
-					if g.State == domain.GateStateOpen {
-						hasOpenGate = true
-						break
-					}
-				}
-			}
-		}
-		if hasOpenGate {
+		if hasOpenGateTx(ctx, tx, scope, cur.ID, cur.ThreadID) {
 			return nil
 		}
 		// Pure read-only derived matters (e.g. code review, repo search, research) with zero write runs
@@ -392,5 +373,112 @@ func (s *Service) completeDerivedMatterTurnMilestone(ctx context.Context, scope 
 	}
 	if autoCompletedThreadID != "" {
 		s.scheduleAutoSediment(scope, autoCompletedThreadID, true)
+	}
+}
+
+func hasOpenGateTx(ctx context.Context, tx domain.Repos, scope domain.AuthScope, matterID, threadID string) bool {
+	if matterID != "" {
+		if gates, gErr := tx.Gates().ListGatesByMatter(ctx, scope, matterID); gErr == nil {
+			for _, g := range gates {
+				if g.State == domain.GateStateOpen {
+					return true
+				}
+			}
+		}
+	}
+	if threadID != "" {
+		if gates, gErr := tx.Gates().ListGatesByThread(ctx, scope, threadID); gErr == nil {
+			for _, g := range gates {
+				if g.State == domain.GateStateOpen {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// failDerivedMatterTurnMilestone transitions a derived Matter from active to waiting_human and
+// emits a transactional matter.milestone receipt onto its origin Thread when its worker Turn Run
+// terminates in failure with no retries or queued follow-ups remaining.
+func (s *Service) failDerivedMatterTurnMilestone(ctx context.Context, scope domain.AuthScope, run domain.Run, now time.Time) {
+	if run.MatterID == "" || run.State == domain.RunStateSucceeded || run.State == domain.RunStateCanceled {
+		return
+	}
+	matter, err := s.store.Matters().GetMatter(ctx, scope, run.MatterID)
+	if err != nil || matter.OriginThreadID == "" || matter.OriginThreadID == matter.ThreadID {
+		return
+	}
+	detail := fallbackTitleStr(strings.TrimSpace(run.ErrorMessage), strings.TrimSpace(run.Summary))
+	if detail == "" {
+		detail = "执行异常中止"
+	}
+	whereParts := make([]string, 0, 2)
+	if n := strings.TrimSpace(run.NodeID); n != "" {
+		whereParts = append(whereParts, n)
+	}
+	if h := strings.TrimSpace(run.HarnessInstanceID); h != "" {
+		whereParts = append(whereParts, h)
+	}
+	prefix := "子任务执行失败"
+	if run.State == domain.RunStateFailedQuota {
+		prefix = "子任务额度受限且无可用备选节点"
+	}
+	if len(whereParts) > 0 {
+		prefix += "（" + strings.Join(whereParts, " / ") + "）"
+	}
+	summary := truncateRunes(prefix+"："+strings.ReplaceAll(detail, "\n", " "), maxMilestoneSummaryRunes)
+	traceID := obs.GetCorrelation(ctx).TraceID
+	if traceID == "" {
+		traceID = run.TraceID
+	}
+	err = s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
+		cur, gErr := tx.Matters().GetMatter(ctx, scope, matter.ID)
+		if gErr != nil {
+			return gErr
+		}
+		pending, pErr := tx.Threads().ListQueuedThreadInbox(ctx, scope, cur.ThreadID, 1)
+		if pErr != nil || len(pending) > 0 {
+			return pErr
+		}
+		steps, sErr := tx.Runs().ListStepsByMatter(ctx, scope, cur.ID)
+		if sErr != nil || len(steps) > 0 {
+			return sErr
+		}
+		runs, rErr := tx.Runs().ListRunsByThread(ctx, scope, cur.ThreadID)
+		if rErr != nil || len(runs) == 0 || runs[len(runs)-1].ID != run.ID {
+			return rErr
+		}
+		if cur.State == domain.MatterStateIntake {
+			if tErr := tx.Matters().TransitionMatterState(ctx, scope, cur.ID, domain.MatterStateIntake, domain.MatterStateActive, now); tErr != nil {
+				return tErr
+			}
+			cur.State = domain.MatterStateActive
+		}
+		if cur.State != domain.MatterStateActive {
+			return nil
+		}
+		if tErr := tx.Matters().TransitionMatterState(ctx, scope, cur.ID, domain.MatterStateActive, domain.MatterStateWaitingHuman, now); tErr != nil {
+			return tErr
+		}
+		if eErr := tx.Events().AppendEvent(ctx, scope, domain.Event{
+			SpaceID:    cur.SpaceID,
+			Visibility: domain.VisibilitySpace,
+			Source:     "engine",
+			Identity:   domain.IdentitySystem,
+			Kind:       "matter.run_failed",
+			ThreadID:   cur.ThreadID,
+			MatterID:   cur.ID,
+			RunID:      run.ID,
+			TraceID:    traceID,
+			Summary:    summary,
+			OccurredAt: now,
+		}); eErr != nil {
+			return eErr
+		}
+		return enqueueMatterMilestoneTxWithOpts(ctx, tx, scope, cur, domain.MatterStateActive, domain.MatterStateWaitingHuman, summary, run.ReadOnly, false, now)
+	})
+	if err != nil && !errors.Is(err, domain.ErrConflict) {
+		obs.Logger(ctx).Warn("emit derived matter failure milestone failed", "matter_id", matter.ID, "run_id", run.ID, "err", err)
 	}
 }

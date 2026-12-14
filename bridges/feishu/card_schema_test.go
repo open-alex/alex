@@ -258,3 +258,52 @@ func TestBuildTurnCardStressBudgetGuard24ToolsAndThinking(t *testing.T) {
 		t.Fatalf("expected trace_overview and final conclusion in stress card")
 	}
 }
+
+func TestSnapshotStructSigRefreshesElapsedAndPhaseWithoutBreakingStreaming(t *testing.T) {
+	t.Parallel()
+	base := plugin.TurnCardSnapshot{
+		State:   plugin.TurnStateRunning,
+		RunID:   "run-1",
+		NodeID:  "devbox",
+		Harness: "codex",
+		Model:   "gpt-6.2-sol",
+		Phase:   "正在思考…",
+		Elapsed: 0,
+	}
+	sig0 := snapshotStructSig(base)
+
+	// Moving from 0s to 2s changes signature so initial running elapsed appears.
+	at2s := base
+	at2s.Elapsed = 2 * time.Second
+	sig2 := snapshotStructSig(at2s)
+	if sig2 == sig0 {
+		t.Fatalf("expected elapsed 0s -> 2s to change snapshotStructSig")
+	}
+
+	// Token streaming within the same 5s window keeps the same signature (typewriter fast-path).
+	at3s := base
+	at3s.Elapsed = 3 * time.Second
+	at3s.Markdown = "streaming token..."
+	if snapshotStructSig(at3s) != sig2 {
+		t.Fatalf("expected markdown streaming within same 5s bucket to preserve snapshotStructSig")
+	}
+
+	// Crossing the 5s boundary updates signature so CardKit refreshes "已运行 / 耗时".
+	at6s := base
+	at6s.Elapsed = 6 * time.Second
+	if snapshotStructSig(at6s) == sig2 {
+		t.Fatalf("expected elapsed 2s -> 6s to change snapshotStructSig")
+	}
+
+	// Phase or NodeID updates change signature so CardKit refreshes live progress header/footer.
+	diffPhase := at2s
+	diffPhase.Phase = "执行工具：git diff"
+	if snapshotStructSig(diffPhase) == sig2 {
+		t.Fatalf("expected Phase change to invalidate snapshotStructSig")
+	}
+	diffNode := at2s
+	diffNode.NodeID = "devbox-gpu"
+	if snapshotStructSig(diffNode) == sig2 {
+		t.Fatalf("expected NodeID change to invalidate snapshotStructSig")
+	}
+}

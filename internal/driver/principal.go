@@ -9,6 +9,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 
@@ -514,6 +515,126 @@ func codexModelCatalogPath(codexDir string) string {
 	return p
 }
 
+func isForbiddenCodexAuthRel(parts []string) bool {
+	if len(parts) == 0 {
+		return true
+	}
+	top := parts[0]
+	if slices.Contains(principalForbiddenInstructionDirs, top) {
+		return true
+	}
+	switch top {
+	case "sessions", "shell_snapshots", "sqlite", "tmp", ".tmp", "log",
+		"thread-writer-locks", "project-metadata-locks", "rollout-migrations",
+		"app-server-control", "app-server-daemon", "visualizations", "cache",
+		"tui-thread-reference-capabilities", "mcp-oauth-locks":
+		return true
+	}
+	base := parts[len(parts)-1]
+	if slices.Contains(principalForbiddenInstructionFiles, base) {
+		return true
+	}
+	lowerBase := strings.ToLower(base)
+	if lowerBase == "history.jsonl" || lowerBase == "session_index.jsonl" ||
+		lowerBase == ".codex-global-state.json" || strings.Contains(lowerBase, ".sqlite") {
+		return true
+	}
+	return false
+}
+
+// codexProviderAuthReadPaths parses `[model_providers.*.auth]` (`command` and `args`) from host
+// `config.toml` and returns canonical paths to regular non-forbidden files strictly inside
+// codexDir (e.g. `~/.codex/cpa-api-key`) so OS sandboxes re-open them read-only.
+func codexProviderAuthReadPaths(codexDir string) []string {
+	if strings.TrimSpace(codexDir) == "" {
+		return nil
+	}
+	raw, err := os.ReadFile(filepath.Join(codexDir, "config.toml"))
+	if err != nil {
+		return nil
+	}
+	var cfg struct {
+		ModelProviders map[string]struct {
+			Auth struct {
+				Command string   `toml:"command"`
+				Args    []string `toml:"args"`
+			} `toml:"auth"`
+		} `toml:"model_providers"`
+	}
+	if err := toml.Unmarshal(raw, &cfg); err != nil || len(cfg.ModelProviders) == 0 {
+		return nil
+	}
+	realCodexDir := resolveRealPath(codexDir)
+	home, homeErr := os.UserHomeDir()
+	if homeErr != nil {
+		home = ""
+	}
+	seen := make(map[string]struct{})
+	var out []string
+	consider := func(rawTok string) {
+		tok := strings.TrimSpace(rawTok)
+		if tok == "" {
+			return
+		}
+		if tok == "~" || strings.HasPrefix(tok, "~/") {
+			if home == "" {
+				return
+			}
+			tok = filepath.Join(home, strings.TrimPrefix(tok, "~"))
+		}
+		if !filepath.IsAbs(tok) {
+			if strings.HasPrefix(tok, "-") {
+				return
+			}
+			tok = filepath.Join(codexDir, tok)
+		}
+		tok = filepath.Clean(tok)
+		realTarget := resolveRealPath(tok)
+		if realTarget == realCodexDir || !isPathWithinRoot(realTarget, realCodexDir) {
+			return
+		}
+		rel, rErr := filepath.Rel(realCodexDir, realTarget)
+		if rErr != nil {
+			return
+		}
+		parts, ok := splitRelSegments(filepath.ToSlash(rel))
+		if !ok || isForbiddenCodexAuthRel(parts) {
+			return
+		}
+		info, sErr := os.Stat(realTarget)
+		if sErr != nil || !info.Mode().IsRegular() {
+			return
+		}
+		candidate := realTarget
+		if aliasDir := resolveRealPath(filepath.Dir(tok)); isPathWithinRoot(aliasDir, realCodexDir) {
+			alias := filepath.Join(aliasDir, filepath.Base(tok))
+			if alias != realTarget {
+				if aRel, aErr := filepath.Rel(realCodexDir, alias); aErr == nil {
+					if aParts, aOK := splitRelSegments(filepath.ToSlash(aRel)); aOK && !isForbiddenCodexAuthRel(aParts) {
+						candidate = alias
+					}
+				}
+			}
+		}
+		if _, dup := seen[candidate]; dup {
+			return
+		}
+		seen[candidate] = struct{}{}
+		out = append(out, candidate)
+	}
+	for _, prov := range cfg.ModelProviders {
+		consider(prov.Auth.Command)
+		for _, arg := range prov.Auth.Args {
+			consider(arg)
+			if _, rhs, ok := strings.Cut(arg, "="); ok && rhs != "" {
+				consider(rhs)
+			}
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 func resolveHostCodexDir(env []string, principalStateDir string) string {
 	src := envValue(env, "CODEX_HOME")
 	if src != "" && principalStateDir != "" && isPathWithinRoot(src, principalStateDir) {
@@ -581,7 +702,7 @@ func preparePrincipalCodexHome(principalStateDir string, env []string, pinPlaceh
 			}
 		}
 		if catalog := codexModelCatalogPath(src); catalog != "" {
-			if rel, rErr := filepath.Rel(src, catalog); rErr == nil {
+			if rel, rErr := filepath.Rel(resolveRealPath(src), resolveRealPath(catalog)); rErr == nil {
 				relSlash := filepath.ToSlash(rel)
 				if _, ok := splitRelSegments(relSlash); ok {
 					relDst := path.Join("codex", relSlash)
@@ -589,6 +710,19 @@ func preparePrincipalCodexHome(principalStateDir string, env []string, pinPlaceh
 						_ = ensurePinFileInRoot(root, relDst) //nolint:errcheck // mountpoint prepared again by bwrap
 					} else {
 						ensureReadOnlySymlinkInRoot(root, catalog, relDst)
+					}
+				}
+			}
+		}
+		for _, authFile := range codexProviderAuthReadPaths(src) {
+			if rel, rErr := filepath.Rel(resolveRealPath(src), authFile); rErr == nil {
+				relSlash := filepath.ToSlash(rel)
+				if _, ok := splitRelSegments(relSlash); ok {
+					relDst := path.Join("codex", relSlash)
+					if pinPlaceholders {
+						_ = ensurePinFileInRoot(root, relDst) //nolint:errcheck // mountpoint prepared again by bwrap
+					} else {
+						ensureReadOnlySymlinkInRoot(root, authFile, relDst)
 					}
 				}
 			}
@@ -842,10 +976,18 @@ func PreparePrincipalBwrapPins(principalStateDir, runDir, workdir string, readOn
 				pinHostEntry(filepath.Join(hostCodex, name), path.Join("codex", name), "")
 			}
 			if catalog := codexModelCatalogPath(hostCodex); catalog != "" {
-				if rel, rErr := filepath.Rel(hostCodex, catalog); rErr == nil {
+				if rel, rErr := filepath.Rel(resolveRealPath(hostCodex), resolveRealPath(catalog)); rErr == nil {
 					relSlash := filepath.ToSlash(rel)
 					if _, ok := splitRelSegments(relSlash); ok {
 						pinHostEntry(catalog, path.Join("codex", relSlash), "")
+					}
+				}
+			}
+			for _, authFile := range codexProviderAuthReadPaths(hostCodex) {
+				if rel, rErr := filepath.Rel(resolveRealPath(hostCodex), authFile); rErr == nil {
+					relSlash := filepath.ToSlash(rel)
+					if _, ok := splitRelSegments(relSlash); ok {
+						pinHostEntry(authFile, path.Join("codex", relSlash), "")
 					}
 				}
 			}

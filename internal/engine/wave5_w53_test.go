@@ -323,3 +323,155 @@ func TestW53ReadOnlyDerivedMatterAutoCompletesAndManualMoveSuppressesEcho(t *tes
 		t.Fatalf("expected manual cancel from active to emit milestone with SuppressExternalEcho=false")
 	}
 }
+
+func TestDerivedMatterFailureNotifiesParentAndResumesOnRetry(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	scope := domain.DefaultAuthScope()
+	now := time.Now().UTC()
+
+	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "test.db"), obs.NewMetrics())
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	svc := engine.NewService(st, obs.NewMetrics())
+
+	if err := st.Nodes().UpsertNode(ctx, scope, domain.Node{
+		ID:               "devbox",
+		TenantID:         scope.TenantID,
+		Name:             "devbox",
+		State:            domain.NodeStateOnline,
+		CapacitySlots:    4,
+		HarnessInstances: []string{"mock"},
+		LastHeartbeatAt:  &now,
+	}); err != nil {
+		t.Fatalf("upsert node: %v", err)
+	}
+
+	originThread := domain.Thread{
+		ID:            domain.NewID(),
+		TenantID:      scope.TenantID,
+		SpaceID:       domain.DefaultSpaceID,
+		OwnerUserID:   scope.UserID,
+		Kind:          domain.ThreadKindTopic,
+		State:         domain.ThreadStateOpen,
+		Title:         "公司飞书 · 李解",
+		SourceChannel: "feishu:work",
+		CreatedAt:     now,
+		UpdatedAt:     now,
+	}
+	if err := st.Threads().CreateThread(ctx, scope, originThread); err != nil {
+		t.Fatalf("create origin thread: %v", err)
+	}
+
+	childMatter, childThread, err := svc.PromoteThreadToMatter(ctx, scope, originThread.ID, engine.PromoteThreadInput{
+		Title:    "Review MR !63",
+		ReadOnly: true,
+		Fork:     true,
+	})
+	if err != nil {
+		t.Fatalf("promote child matter: %v", err)
+	}
+	sent, err := svc.SendThreadTurn(ctx, scope, childThread.ID, engine.SendThreadTurnInput{
+		Prompt:            "评审 MR !63",
+		HarnessInstanceID: "mock",
+		ReadOnly:          true,
+		SourceChannel:     "feishu:work",
+		Origin:            "channel",
+	})
+	if err != nil {
+		t.Fatalf("SendThreadTurn child: %v", err)
+	}
+	for _, pair := range [][2]domain.RunState{
+		{domain.RunStateQueued, domain.RunStateDispatching},
+		{domain.RunStateDispatching, domain.RunStateRunning},
+	} {
+		if err := st.Runs().TransitionRunState(ctx, scope, sent.Run.ID, pair[0], pair[1], domain.RunPatch{UpdatedAt: now.Add(time.Second)}); err != nil {
+			t.Fatalf("transition %s->%s: %v", pair[0], pair[1], err)
+		}
+	}
+	if err := st.Runs().TransitionRunState(ctx, scope, sent.Run.ID, domain.RunStateRunning, domain.RunStateFailedFatal, domain.RunPatch{
+		ErrorCode:    "execution_failed",
+		ErrorMessage: "provider auth command failed: cpa-api-key not found",
+		UpdatedAt:    now.Add(4 * time.Second),
+	}); err != nil {
+		t.Fatalf("transition failed_fatal: %v", err)
+	}
+	if err := st.Threads().CompleteTurn(ctx, scope, sent.Turn.ID, domain.TurnStatusFailed, "", now.Add(4*time.Second)); err != nil {
+		t.Fatalf("complete failed turn: %v", err)
+	}
+	failedRun, err := st.Runs().GetRun(ctx, scope, sent.Run.ID)
+	if err != nil {
+		t.Fatalf("get failed run: %v", err)
+	}
+	svc.OnRunTerminal(ctx, scope, failedRun, nil)
+
+	// 1. Child matter must move active -> waiting_human and enqueue a milestone for originThread.
+	afterFail, err := st.Matters().GetMatter(ctx, scope, childMatter.ID)
+	if err != nil {
+		t.Fatalf("get child matter: %v", err)
+	}
+	if afterFail.State != domain.MatterStateWaitingHuman {
+		t.Fatalf("expected failed derived matter state waiting_human, got %s", afterFail.State)
+	}
+	leased, err := st.Outbox().LeaseDueOutbox(ctx, now.Add(time.Minute), 30*time.Second, 20)
+	if err != nil {
+		t.Fatalf("lease outbox: %v", err)
+	}
+	var failTask domain.OutboxTask
+	for _, tk := range leased {
+		if tk.Topic == engine.OutboxTopicMatterMilestone {
+			var p engine.MatterMilestonePayload
+			if json.Unmarshal(tk.PayloadJSON, &p) == nil && p.MatterID == childMatter.ID && p.ToState == domain.MatterStateWaitingHuman {
+				failTask = tk
+				break
+			}
+		}
+	}
+	if failTask.ID == "" {
+		t.Fatalf("expected failure milestone outbox task for origin thread, leased=%+v", leased)
+	}
+	if err := svc.HandleMatterMilestoneOutbox(ctx, failTask); err != nil {
+		t.Fatalf("HandleMatterMilestoneOutbox: %v", err)
+	}
+	originTurns, err := st.Threads().ListTurnsByThread(ctx, scope, originThread.ID, 10)
+	if err != nil {
+		t.Fatalf("list origin turns: %v", err)
+	}
+	if len(originTurns) != 1 || originTurns[0].Origin != "system" || !strings.Contains(originTurns[0].AssistantText, "cpa-api-key not found") {
+		t.Fatalf("expected origin thread to receive system failure receipt with error detail, got %+v", originTurns)
+	}
+
+	// 2. Retrying the failed child matter (no open gate) resumes waiting_human -> active and auto-completes on success.
+	retrySent, err := svc.SendThreadTurn(ctx, scope, childThread.ID, engine.SendThreadTurnInput{
+		Prompt:            "重试评审 MR !63",
+		HarnessInstanceID: "mock",
+		ReadOnly:          true,
+		SourceChannel:     "feishu:work",
+		Origin:            "channel",
+	})
+	if err != nil {
+		t.Fatalf("SendThreadTurn retry: %v", err)
+	}
+	resumedMatter, err := st.Matters().GetMatter(ctx, scope, childMatter.ID)
+	if err != nil || resumedMatter.State != domain.MatterStateActive {
+		t.Fatalf("expected retry turn without open gate to resume waiting_human->active, got %+v err=%v", resumedMatter, err)
+	}
+	for _, pair := range [][2]domain.RunState{
+		{domain.RunStateQueued, domain.RunStateDispatching},
+		{domain.RunStateDispatching, domain.RunStateRunning},
+		{domain.RunStateRunning, domain.RunStateSucceeded},
+	} {
+		_ = st.Runs().TransitionRunState(ctx, scope, retrySent.Run.ID, pair[0], pair[1], domain.RunPatch{Summary: "MR !63 结论：修改后再合", UpdatedAt: now.Add(35 * time.Second)})
+	}
+	_ = st.Threads().CompleteTurn(ctx, scope, retrySent.Turn.ID, domain.TurnStatusSucceeded, "MR !63 结论：修改后再合", now.Add(35*time.Second))
+	okRun, _ := st.Runs().GetRun(ctx, scope, retrySent.Run.ID)
+	svc.OnRunTerminal(ctx, scope, okRun, nil)
+
+	finalMatter, err := st.Matters().GetMatter(ctx, scope, childMatter.ID)
+	if err != nil || finalMatter.State != domain.MatterStateDone {
+		t.Fatalf("expected retried readonly derived matter to auto-complete to done, got %+v err=%v", finalMatter, err)
+	}
+}

@@ -79,8 +79,14 @@ type trackedHandoff struct {
 	title       string
 	nodeID      string
 	harness     string
+	model       string
 	readOnly    bool
 	startedAt   time.Time
+	snap        TurnCardSnapshot
+	lastFlush   time.Time
+	dirty       bool
+	settled     bool
+	activeRunID string
 }
 
 // Runtime binds any ChannelPlugin to an Alex Hub via HubAPI (Events + SSE + REST).
@@ -825,6 +831,7 @@ func (r *Runtime) handleRunSSE(ctx context.Context, ev SSEEvent) {
 	turn, ok := r.turns[runID]
 	if !ok {
 		r.mu.Unlock()
+		r.handleHandoffRunSSE(ctx, ev, runID)
 		return
 	}
 
@@ -993,6 +1000,142 @@ func (r *Runtime) handleRunSSE(ctx context.Context, ev SSEEvent) {
 	}
 }
 
+func (r *Runtime) handleHandoffRunSSE(ctx context.Context, ev SSEEvent, runID string) {
+	matterID := strings.TrimSpace(strVal(ev.Data, "matter_id"))
+	if matterID == "" {
+		return
+	}
+	r.mu.Lock()
+	ho := r.handoffs[matterID]
+	if ho == nil || ho.session == nil {
+		r.mu.Unlock()
+		return
+	}
+	kind := strVal(ev.Data, "kind")
+	summary := strVal(ev.Data, "summary")
+	terminal := boolVal(ev.Data, "terminal")
+	now := r.now()
+
+	// A retry or fallback run starting on the same handed-off Matter reactivates live tracking.
+	if kind == "started" || (!terminal && ho.activeRunID != "" && ho.activeRunID != runID) {
+		if ho.settled {
+			ho.startedAt = now
+			ho.snap.Tools = nil
+		}
+		ho.activeRunID = runID
+		ho.settled = false
+		ho.snap.State = TurnStateRunning
+		ho.snap.ErrorMessage = ""
+		ho.dirty = true
+	} else if ho.activeRunID == "" {
+		ho.activeRunID = runID
+	}
+	if ho.settled && !terminal {
+		r.mu.Unlock()
+		return
+	}
+
+	ho.snap.RunID = runID
+	ho.snap.Elapsed = max(0, now.Sub(ho.startedAt))
+	if h := strings.TrimSpace(strVal(ev.Data, "harness_instance_id")); h != "" {
+		ho.harness = h
+		ho.snap.Harness = h
+	}
+	if m := strings.TrimSpace(strVal(ev.Data, "model")); m != "" {
+		ho.model = m
+		ho.snap.Model = m
+	}
+	if n := strings.TrimSpace(strVal(ev.Data, "node_id")); n != "" {
+		ho.nodeID = n
+		ho.snap.NodeID = n
+	}
+
+	flushNow := false
+	switch kind {
+	case "started":
+		ho.snap.Phase = fmt.Sprintf("已在 %s 启动执行…", fallbackStr(ho.nodeID, "执行节点"))
+		ho.dirty = true
+	case "progress":
+		if summary != "" {
+			ho.snap.Phase = summary
+			ho.dirty = true
+		}
+	case "tool_call":
+		applyToolActivity(&ho.snap.Tools, summary)
+		ho.snap.Phase = "执行工具：" + summary
+		ho.dirty = true
+	case "message", "message_delta":
+		ho.snap.Phase = "正在整理结论…"
+		ho.dirty = true
+	case "terminal":
+		terminal = true
+	}
+
+	if terminal {
+		termState := strVal(ev.Data, "terminal_state")
+		errMsg := strings.TrimSpace(strVal(ev.Data, "error_message"))
+		ho.snap.TokensIn = int64Val(ev.Data, "tokens_in")
+		ho.snap.TokensOut = int64Val(ev.Data, "tokens_out")
+		ho.snap.CostUSD = floatVal(ev.Data, "cost_usd")
+		toolFinal := "done"
+		if termState != "succeeded" && termState != "" && termState != "canceled" {
+			toolFinal = "error"
+		}
+		for i := range ho.snap.Tools {
+			if ho.snap.Tools[i].Status == "running" {
+				ho.snap.Tools[i].Status = toolFinal
+			}
+		}
+		lowerErr := strings.ToLower(errMsg)
+		isQuotaOrRateLimit := termState == "failed_quota" ||
+			(termState == "failed_transient" && (strings.Contains(lowerErr, "rate_limit") || strings.Contains(lowerErr, "rate limit") || strings.Contains(lowerErr, "429")))
+		switch {
+		case termState == "succeeded" || termState == "":
+			ho.snap.Phase = "执行完成，正在汇总回传…"
+			ho.dirty = true
+			flushNow = true
+		case termState == "canceled":
+			ho.snap.State = TurnStateCanceled
+			ho.snap.Phase = "已中断"
+			ho.settled = true
+			flushNow = true
+		case isQuotaOrRateLimit:
+			// Keep running while Hub attempts fallback handoff; if fallback exhausts,
+			// matter.milestone (waiting_human) will settle the card as failed.
+			ho.snap.Phase = "配额或限流受限，正在尝试备选执行节点…"
+			ho.dirty = true
+			flushNow = true
+		default:
+			ho.snap.State = TurnStateFailed
+			ho.snap.Phase = "执行失败"
+			ho.snap.ErrorMessage = fallbackStr(errMsg, summary)
+			ho.snap.Markdown = fmt.Sprintf("子任务 **%s** 在 **%s** 执行失败。", ho.title, fallbackStr(ho.nodeID, "执行节点"))
+			ho.settled = true
+			flushNow = true
+		}
+		ho.lastFlush = now
+		ho.dirty = false
+	} else if ho.dirty && now.Sub(ho.lastFlush) >= r.cfg.CardFlushInterval {
+		ho.lastFlush = now
+		ho.dirty = false
+		flushNow = true
+	}
+
+	var session TurnCardSession
+	var snapCopy TurnCardSnapshot
+	if flushNow {
+		session = ho.session
+		snapCopy = cloneSnapshot(ho.snap)
+	}
+	r.mu.Unlock()
+
+	if flushNow && session != nil {
+		if err := session.Update(ctx, snapCopy); err != nil {
+			r.logger.Warn("update handoff card failed", "matter_id", matterID, "run_id", runID, "terminal", terminal, "err", err)
+		}
+	}
+}
+
 func (r *Runtime) handleMatterCreatedSSE(ctx context.Context, ev SSEEvent) {
 	originThreadID := strVal(ev.Data, "origin_thread_id")
 	matterID := strVal(ev.Data, "matter_id")
@@ -1034,8 +1177,10 @@ func (r *Runtime) handleMatterCreatedSSE(ctx context.Context, ev SSEEvent) {
 	originMsgID := strings.TrimSpace(strVal(ev.Data, "origin_message_id"))
 	target.ReplyToMessageID = originMsgID
 	title := fallbackStr(strings.TrimSpace(strVal(ev.Data, "title")), "后台任务")
+	runID := strings.TrimSpace(strVal(ev.Data, "run_id"))
 	nodeID := strings.TrimSpace(strVal(ev.Data, "node_id"))
 	harness := strings.TrimSpace(strVal(ev.Data, "harness"))
+	model := strings.TrimSpace(strVal(ev.Data, "model"))
 	readOnly := boolVal(ev.Data, "readonly")
 
 	nodeDesc := fallbackStr(nodeID, "执行节点")
@@ -1048,9 +1193,11 @@ func (r *Runtime) handleMatterCreatedSSE(ctx context.Context, ev SSEEvent) {
 	snap := TurnCardSnapshot{
 		State:    TurnStateRunning,
 		MatterID: matterID,
+		RunID:    runID,
 		Title:    title,
 		NodeID:   nodeID,
 		Harness:  harness,
+		Model:    model,
 		Phase:    phase,
 		Markdown: body,
 		WebURL:   r.threadWebURL(fallbackStr(matterThreadID, originThreadID)),
@@ -1086,25 +1233,34 @@ func (r *Runtime) handleMatterCreatedSSE(ctx context.Context, ev SSEEvent) {
 		title:       title,
 		nodeID:      nodeID,
 		harness:     harness,
+		model:       model,
 		readOnly:    readOnly,
 		startedAt:   now,
+		snap:        cloneSnapshot(snap),
+		lastFlush:   now,
+		activeRunID: runID,
 	}
 	r.mu.Unlock()
 }
 
 func (r *Runtime) handleMatterMilestoneSSE(ctx context.Context, ev SSEEvent) {
+	matterID := strVal(ev.Data, "matter_id")
+	toState := strVal(ev.Data, "to_state")
+	title := strVal(ev.Data, "title")
+	text := strVal(ev.Data, "text")
 	if rawEsc, ok := ev.Data["escalate_external"]; ok {
 		if esc, okBool := rawEsc.(bool); okBool && !esc {
+			// Even when outbound push is suppressed (e.g. owner manually closed on Web UI),
+			// settle any open handoff card in place so it never remains stuck in "执行中".
+			if matterID != "" && (toState == "done" || toState == "canceled") {
+				r.settleHandoffCardSilently(ctx, matterID, title, toState, text)
+			}
 			return
 		}
 	}
 	originThreadID := strVal(ev.Data, "origin_thread_id")
 	eventSource := strings.ToLower(strings.TrimSpace(strVal(ev.Data, "source_channel")))
-	matterID := strVal(ev.Data, "matter_id")
 	matterThreadID := strVal(ev.Data, "matter_thread_id")
-	title := strVal(ev.Data, "title")
-	toState := strVal(ev.Data, "to_state")
-	text := strVal(ev.Data, "text")
 	if originThreadID == "" || matterID == "" {
 		return
 	}
@@ -1157,12 +1313,20 @@ func (r *Runtime) handleMatterMilestoneSSE(ctx context.Context, ev SSEEvent) {
 	if text == "" {
 		text = fmt.Sprintf("派生事项 **%s** 状态已更新为 `%s`。", fallbackStr(title, matterID), toState)
 	}
+	cleanBody := cleanMilestoneNarrative(text)
+	isFailureMilestone := toState == "waiting_human" &&
+		(strings.Contains(cleanBody, "执行失败") || strings.Contains(cleanBody, "额度受限") || strings.Contains(cleanBody, "失败"))
 	cardState := TurnStateCompleted
 	phase := "事项状态更新"
 	switch toState {
 	case "waiting_human":
-		cardState = TurnStateRunning
-		phase = "等待你的决策"
+		if isFailureMilestone {
+			cardState = TurnStateFailed
+			phase = "执行失败"
+		} else {
+			cardState = TurnStateCompleted
+			phase = "等待你的决策"
+		}
 	case "verifying":
 		cardState = TurnStateCompleted
 		phase = "待你确认验收"
@@ -1175,42 +1339,89 @@ func (r *Runtime) handleMatterMilestoneSSE(ctx context.Context, ev SSEEvent) {
 	}
 	targetThread := fallbackStr(matterThreadID, originThreadID)
 	detailURL := r.threadWebURL(targetThread)
+	now := r.now()
+	var (
+		hoSession     TurnCardSession
+		hoOriginMsgID string
+		hoSnap        TurnCardSnapshot
+		hoElapsed     time.Duration
+		hoWithinWin   bool
+		hasHandoff    bool
+	)
 	r.mu.Lock()
-	ho := r.handoffs[matterID]
-	if ho != nil && (toState == "done" || toState == "canceled") {
-		delete(r.handoffs, matterID)
+	if ho := r.handoffs[matterID]; ho != nil {
+		hasHandoff = true
+		hoSession = ho.session
+		hoOriginMsgID = ho.originMsgID
+		if ho.settled && ho.snap.Elapsed > 0 {
+			hoElapsed = ho.snap.Elapsed
+		} else {
+			hoElapsed = max(0, now.Sub(ho.startedAt))
+		}
+		hoWithinWin = hoElapsed <= handoffInPlaceWindow
+		if ho.snap.State == TurnStateFailed && toState == "waiting_human" {
+			isFailureMilestone = true
+			cardState = TurnStateFailed
+			phase = "执行失败"
+		}
+		hoSnap = cloneSnapshot(ho.snap)
+		hoSnap.MatterID = matterID
+		hoSnap.Title = fallbackStr(title, ho.title)
+		hoSnap.NodeID = fallbackStr(hoSnap.NodeID, ho.nodeID)
+		hoSnap.Harness = fallbackStr(hoSnap.Harness, ho.harness)
+		hoSnap.Model = fallbackStr(hoSnap.Model, ho.model)
+		hoSnap.Elapsed = hoElapsed
+		hoSnap.WebURL = fallbackStr(detailURL, hoSnap.WebURL)
+		toolFinal := "done"
+		if isFailureMilestone {
+			toolFinal = "error"
+		}
+		for i := range hoSnap.Tools {
+			if hoSnap.Tools[i].Status == "running" {
+				hoSnap.Tools[i].Status = toolFinal
+			}
+		}
+		ho.settled = true
+		if toState == "done" || toState == "canceled" {
+			delete(r.handoffs, matterID)
+		}
 	}
 	r.mu.Unlock()
 
-	// Smart completion delivery: update the original handoff card in place for short tasks
-	// (<= 15m) that finished cleanly or were canceled; for long tasks (> 15m) or waiting states,
-	// send a threaded reply to the originating message so mobile clients surface a fresh notification.
-	if ho != nil && ho.session != nil && (toState == "done" || toState == "canceled") && r.now().Sub(ho.startedAt) <= handoffInPlaceWindow {
-		inPlaceState := TurnStateCompleted
-		inPlacePhase := "已完成并自动归档"
+	// Smart completion delivery:
+	// 1. Short (<= 15m) clean completion or cancellation updates the original handoff card in place with zero second message.
+	// 2. Long (> 15m) completion, verifying, or waiting_human/failure ALWAYS settles the original handoff card first
+	//    (stopping spinner/elapsed so no zombie "执行中" card remains) AND then sends one threaded reply to alert mobile.
+	if hasHandoff && hoSession != nil && (toState == "done" || toState == "canceled") && hoWithinWin {
+		hoSnap.State = TurnStateCompleted
+		hoSnap.Phase = "已完成并自动归档"
 		if toState == "canceled" {
-			inPlaceState = TurnStateCanceled
-			inPlacePhase = "已取消"
+			hoSnap.State = TurnStateCanceled
+			hoSnap.Phase = "已取消"
 		}
-		updatedSnap := TurnCardSnapshot{
-			State:    inPlaceState,
-			MatterID: matterID,
-			Title:    fallbackStr(title, ho.title),
-			NodeID:   ho.nodeID,
-			Harness:  ho.harness,
-			Phase:    inPlacePhase,
-			Markdown: cleanMilestoneNarrative(text),
-			WebURL:   detailURL,
-		}
-		uErr := ho.session.Update(ctx, updatedSnap)
+		hoSnap.Markdown = cleanBody
+		uErr := hoSession.Update(ctx, hoSnap)
 		if uErr == nil {
 			return
 		}
 		r.logger.Warn("in-place handoff card update failed; falling back to reply", "matter_id", matterID, "err", uErr)
+	} else if hasHandoff && hoSession != nil {
+		settledSnap := cloneSnapshot(hoSnap)
+		settledSnap.State = cardState
+		settledSnap.Phase = phase
+		settledSnap.Markdown = cleanBody
+		if isFailureMilestone {
+			settledSnap.ErrorMessage = fallbackStr(settledSnap.ErrorMessage, cleanBody)
+		} else if toState == "done" {
+			settledSnap.Phase = "已完成 · 详见最新回复"
+		}
+		if uErr := hoSession.Update(ctx, settledSnap); uErr != nil {
+			r.logger.Debug("settle handoff card before milestone reply failed", "matter_id", matterID, "err", uErr)
+		}
 	}
 	if target.ReplyToMessageID == "" {
-		if ho != nil && ho.originMsgID != "" {
-			target.ReplyToMessageID = ho.originMsgID
+		if hoOriginMsgID != "" {
+			target.ReplyToMessageID = hoOriginMsgID
 		} else if fallbackOriginMsgID := strings.TrimSpace(strVal(ev.Data, "origin_message_id")); fallbackOriginMsgID != "" {
 			target.ReplyToMessageID = fallbackOriginMsgID
 		}
@@ -1218,12 +1429,16 @@ func (r *Runtime) handleMatterMilestoneSSE(ctx context.Context, ev SSEEvent) {
 
 	if rmp, ok := r.plugin.(RichMessagePlugin); ok {
 		cleanTitle := fallbackStr(title, "事项进展")
-		if stateLabel := milestoneTitleSuffix(toState); stateLabel != "" {
+		stateLabel := milestoneTitleSuffix(toState)
+		if isFailureMilestone {
+			stateLabel = "执行失败"
+		}
+		if stateLabel != "" {
 			cleanTitle = cleanTitle + " · " + stateLabel
 		}
 		msg := RichMessage{
 			Title:    cleanTitle,
-			Markdown: cleanMilestoneNarrative(text),
+			Markdown: cleanBody,
 		}
 		if detailURL != "" {
 			msg.FooterLinks = []MessageLink{{Label: "查看详情", URL: detailURL}}
@@ -1248,10 +1463,18 @@ func (r *Runtime) handleMatterMilestoneSSE(ctx context.Context, ev SSEEvent) {
 	snap := TurnCardSnapshot{
 		State:    cardState,
 		MatterID: matterID,
+		RunID:    hoSnap.RunID,
 		Title:    fallbackStr(title, "派生事项进展"),
+		NodeID:   hoSnap.NodeID,
+		Harness:  hoSnap.Harness,
+		Model:    hoSnap.Model,
+		Elapsed:  hoElapsed,
 		Phase:    phase,
-		Markdown: text,
+		Markdown: cleanBody,
 		WebURL:   detailURL,
+	}
+	if isFailureMilestone {
+		snap.ErrorMessage = fallbackStr(hoSnap.ErrorMessage, cleanBody)
 	}
 	cardSess, err := r.plugin.OpenTurnCard(ctx, TurnCardOpenRequest{Target: target, Snapshot: snap})
 	if err != nil {
@@ -1565,12 +1788,67 @@ func (r *Runtime) flushDirtyTurns(ctx context.Context) {
 			snap:    cloneSnapshot(turn.snap),
 		})
 	}
+	for matterID, ho := range r.handoffs {
+		if ho.session == nil || ho.settled || ho.snap.State != TurnStateRunning {
+			continue
+		}
+		if !ho.dirty && now.Sub(ho.lastFlush) < 5*time.Second {
+			continue
+		}
+		ho.snap.Elapsed = max(0, now.Sub(ho.startedAt))
+		ho.lastFlush = now
+		ho.dirty = false
+		batch = append(batch, pending{
+			runID:   fallbackStr(ho.activeRunID, matterID),
+			session: ho.session,
+			snap:    cloneSnapshot(ho.snap),
+		})
+	}
 	r.mu.Unlock()
 
 	for _, item := range batch {
 		if err := item.session.Update(ctx, item.snap); err != nil {
 			r.logger.Warn("periodic turn card flush failed", "run_id", item.runID, "err", err)
 		}
+	}
+}
+
+func (r *Runtime) settleHandoffCardSilently(ctx context.Context, matterID, title, toState, text string) {
+	now := r.now()
+	r.mu.Lock()
+	ho := r.handoffs[matterID]
+	if ho == nil || ho.session == nil || ho.settled {
+		if ho != nil {
+			delete(r.handoffs, matterID)
+		}
+		r.mu.Unlock()
+		return
+	}
+	snap := cloneSnapshot(ho.snap)
+	snap.Title = fallbackStr(title, ho.title)
+	snap.Elapsed = max(0, now.Sub(ho.startedAt))
+	for i := range snap.Tools {
+		if snap.Tools[i].Status == "running" {
+			snap.Tools[i].Status = "done"
+		}
+	}
+	if toState == "canceled" {
+		snap.State = TurnStateCanceled
+		snap.Phase = "已取消"
+	} else {
+		snap.State = TurnStateCompleted
+		snap.Phase = "已完成"
+	}
+	if clean := cleanMilestoneNarrative(text); clean != "" {
+		snap.Markdown = clean
+	}
+	ho.settled = true
+	session := ho.session
+	delete(r.handoffs, matterID)
+	r.mu.Unlock()
+
+	if err := session.Update(ctx, snap); err != nil {
+		r.logger.Debug("settle suppressed handoff card failed", "matter_id", matterID, "err", err)
 	}
 }
 

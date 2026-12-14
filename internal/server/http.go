@@ -195,7 +195,7 @@ func (a mcpMatterOpenerAdapter) OpenAgentMatter(ctx context.Context, scope domai
 		return domain.Matter{}, domain.Thread{}, err
 	}
 	if a.broker != nil {
-		var nodeID, harness, sourceChannel, originMsgID string
+		var runID, nodeID, harness, model, sourceChannel, originMsgID string
 		if a.store != nil {
 			if matter.OriginTurnID != "" {
 				if ot, tErr := a.store.Threads().GetTurn(ctx, scope, matter.OriginTurnID); tErr == nil {
@@ -210,19 +210,23 @@ func (a mcpMatterOpenerAdapter) OpenAgentMatter(ctx context.Context, scope domai
 			}
 			if runs, rErr := a.store.Runs().ListRunsByMatter(ctx, scope, matter.ID); rErr == nil && len(runs) > 0 {
 				latest := runs[len(runs)-1]
+				runID = latest.ID
 				nodeID = latest.NodeID
 				harness = latest.HarnessInstanceID
+				model = latest.Model
 			}
 		}
 		a.broker.Publish(scope.TenantID, "matter.created", map[string]any{
 			"matter_id":         matter.ID,
 			"thread_id":         thread.ID,
+			"run_id":            runID,
 			"origin_thread_id":  matter.OriginThreadID,
 			"origin_turn_id":    matter.OriginTurnID,
 			"origin_message_id": originMsgID,
 			"source_channel":    sourceChannel,
 			"node_id":           nodeID,
 			"harness":           harness,
+			"model":             model,
 			"readonly":          in.ReadOnly,
 			"title":             matter.Title,
 		})
@@ -593,14 +597,17 @@ func New(
 				}
 				srcCh := strings.ToLower(strings.TrimSpace(payload.SourceChannel))
 				fromExternalChannel := srcCh != "" && srcCh != "web" && srcCh != "engine" && srcCh != "system" && srcCh != "mcp"
-				isDeliverable := payload.ToState == domain.MatterStateVerifying || payload.ToState == domain.MatterStateDone
+				isChannelRelevant := payload.ToState == domain.MatterStateVerifying ||
+					payload.ToState == domain.MatterStateDone ||
+					payload.ToState == domain.MatterStateWaitingHuman ||
+					payload.ToState == domain.MatterStateCanceled
 				decision = notifier.Evaluate(reactor.NotificationRequest{
 					UserID:         payload.UserID,
 					MatterID:       payload.MatterID,
 					DedupKey:       fmt.Sprintf("milestone:%s:%s:%d", payload.MatterID, payload.ToState, payload.OccurredAt.Unix()),
 					Priority:       prio,
 					Kind:           "matter.milestone",
-					BypassPresence: fromExternalChannel && isDeliverable,
+					BypassPresence: fromExternalChannel && isChannelRelevant,
 				}, time.Now().UTC())
 			}
 			originMsgID := ""
@@ -611,22 +618,23 @@ func New(
 				}
 			}
 			broker.Publish(payload.TenantID, "matter.milestone", map[string]any{
-				"matter_id":           payload.MatterID,
-				"matter_thread_id":    payload.MatterThreadID,
-				"origin_thread_id":    payload.OriginThreadID,
-				"origin_turn_id":      payload.OriginTurnID,
-				"origin_message_id":   originMsgID,
-				"source_channel":      payload.SourceChannel,
-				"turn_id":             turn.ID,
-				"title":               payload.Title,
-				"from_state":          string(payload.FromState),
-				"to_state":            string(payload.ToState),
-				"summary":             payload.Summary,
-				"readonly":            payload.ReadOnly,
-				"text":                turn.AssistantText,
-				"occurred_at":         payload.OccurredAt,
-				"escalate_external":   decision.Deliver,
-				"notification_reason": decision.Reason,
+				"matter_id":              payload.MatterID,
+				"matter_thread_id":       payload.MatterThreadID,
+				"origin_thread_id":       payload.OriginThreadID,
+				"origin_turn_id":         payload.OriginTurnID,
+				"origin_message_id":      originMsgID,
+				"source_channel":         payload.SourceChannel,
+				"turn_id":                turn.ID,
+				"title":                  payload.Title,
+				"from_state":             string(payload.FromState),
+				"to_state":               string(payload.ToState),
+				"summary":                payload.Summary,
+				"readonly":               payload.ReadOnly,
+				"suppress_external_echo": payload.SuppressExternalEcho,
+				"text":                   turn.AssistantText,
+				"occurred_at":            payload.OccurredAt,
+				"escalate_external":      decision.Deliver,
+				"notification_reason":    decision.Reason,
 			})
 		})
 		if hubRoot != nil {

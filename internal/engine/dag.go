@@ -518,7 +518,9 @@ func (s *Service) AdvanceMatterDAG(ctx context.Context, scope domain.AuthScope, 
 	var (
 		doneCount             int
 		activeOrPendingCount  int
+		failedCount           int
 		failedOrCanceledCount int
+		failedNames           []string
 	)
 	for _, st := range byID {
 		switch st.State {
@@ -526,7 +528,13 @@ func (s *Service) AdvanceMatterDAG(ctx context.Context, scope domain.AuthScope, 
 			doneCount++
 		case domain.StepStatePending, domain.StepStateReady, domain.StepStateRunning, domain.StepStateBlocked:
 			activeOrPendingCount++
-		case domain.StepStateFailed, domain.StepStateCanceled:
+		case domain.StepStateFailed:
+			failedCount++
+			failedOrCanceledCount++
+			if n := strings.TrimSpace(st.Name); n != "" {
+				failedNames = append(failedNames, n)
+			}
+		case domain.StepStateCanceled:
 			failedOrCanceledCount++
 		}
 	}
@@ -555,6 +563,35 @@ func (s *Service) AdvanceMatterDAG(ctx context.Context, scope domain.AuthScope, 
 			obs.Logger(ctx).Warn("transition matter to verifying failed", "matter_id", matter.ID, "err", tErr)
 		} else if tErr == nil && matter.SourceChannel == domain.RepoProfilerSourceChannel {
 			s.finalizeDeepRepoProfileSuccess(ctx, scope, matter)
+		}
+	} else if activeOrPendingCount == 0 && failedCount > 0 && matter.State == domain.MatterStateActive && matter.OriginThreadID != "" && matter.OriginThreadID != matter.ThreadID {
+		slices.Sort(failedNames)
+		failSummary := fmt.Sprintf("子任务推进计划执行失败（%d/%d 已完成，失败步骤：%s）", doneCount, len(byID), fallbackTitleStr(strings.Join(failedNames, "、"), "未知步骤"))
+		if tErr := s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
+			cur, gErr := tx.Matters().GetMatter(ctx, scope, matter.ID)
+			if gErr != nil || cur.State != domain.MatterStateActive || hasOpenGateTx(ctx, tx, scope, cur.ID, cur.ThreadID) {
+				return gErr
+			}
+			if err := tx.Matters().TransitionMatterState(ctx, scope, cur.ID, domain.MatterStateActive, domain.MatterStateWaitingHuman, now); err != nil {
+				return err
+			}
+			if err := enqueueMatterMilestoneTx(ctx, tx, scope, cur, domain.MatterStateActive, domain.MatterStateWaitingHuman, failSummary, now); err != nil {
+				return err
+			}
+			return tx.Events().AppendEvent(ctx, scope, domain.Event{
+				SpaceID:    cur.SpaceID,
+				Visibility: domain.VisibilitySpace,
+				Source:     "dag",
+				Identity:   domain.IdentitySystem,
+				Kind:       "matter.dag_failed",
+				ThreadID:   cur.ThreadID,
+				MatterID:   cur.ID,
+				TraceID:    obs.GetCorrelation(ctx).TraceID,
+				Summary:    failSummary,
+				OccurredAt: now,
+			})
+		}); tErr != nil && !errors.Is(tErr, domain.ErrConflict) {
+			obs.Logger(ctx).Warn("transition failed DAG matter to waiting_human failed", "matter_id", matter.ID, "err", tErr)
 		}
 	}
 	if matter.ThreadID != "" {

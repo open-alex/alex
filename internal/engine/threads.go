@@ -1098,11 +1098,17 @@ func (s *Service) dispatchThreadTurnNow(
 		if bErr := bindAttachmentsTx(ctx, tx, scope, "run", run.ID, in.Attachments, now); bErr != nil {
 			return bErr
 		}
-		if linkedMatter != nil && (linkedMatter.State == domain.MatterStateIntake || linkedMatter.State == domain.MatterStateVerifying) {
-			if err := tx.Matters().TransitionMatterState(ctx, scope, linkedMatter.ID, linkedMatter.State, domain.MatterStateActive, now); err != nil {
-				return err
+		if linkedMatter != nil {
+			canResumeToActive := linkedMatter.State == domain.MatterStateIntake || linkedMatter.State == domain.MatterStateVerifying
+			if linkedMatter.State == domain.MatterStateWaitingHuman {
+				canResumeToActive = !hasOpenGateTx(ctx, tx, scope, linkedMatter.ID, linkedMatter.ThreadID)
 			}
-			linkedMatter.State = domain.MatterStateActive
+			if canResumeToActive {
+				if err := tx.Matters().TransitionMatterState(ctx, scope, linkedMatter.ID, linkedMatter.State, domain.MatterStateActive, now); err != nil {
+					return err
+				}
+				linkedMatter.State = domain.MatterStateActive
+			}
 		}
 		if len(consumedInboxIDs) > 0 {
 			if err := tx.Threads().ConsumeThreadInboxItems(ctx, scope, consumedInboxIDs, createdTurn.ID, now); err != nil {
@@ -2030,7 +2036,9 @@ func (s *Service) handleTurnRunTerminal(ctx context.Context, scope domain.AuthSc
 	isRateLimit := run.State == domain.RunStateFailedTransient && run.ErrorCode == "rate_limited"
 	if run.State != domain.RunStateFailedQuota && !isRateLimit {
 		s.updateThreadStatusLineOnNonSuccess(ctx, scope, run, now)
-		s.drainThreadInbox(ctx, scope, run.ThreadID)
+		if !s.drainThreadInbox(ctx, scope, run.ThreadID) && run.State != domain.RunStateCanceled {
+			s.failDerivedMatterTurnMilestone(ctx, scope, run, now)
+		}
 		return
 	}
 	cooldown := 15 * time.Minute
@@ -2074,12 +2082,16 @@ func (s *Service) handleTurnRunTerminal(ctx context.Context, scope domain.AuthSc
 	fallbacks := filterFallbacks(run.FallbackHarnesses, run.HarnessInstanceID)
 	if !useJointFallback && len(fallbacks) == 0 {
 		s.updateThreadStatusLineOnNonSuccess(ctx, scope, run, now)
-		s.drainThreadInbox(ctx, scope, run.ThreadID)
+		if !s.drainThreadInbox(ctx, scope, run.ThreadID) {
+			s.failDerivedMatterTurnMilestone(ctx, scope, run, now)
+		}
 		return
 	}
 	if !s.retryTurnOnFallback(ctx, scope, run, fallbacks, profiles, useJointFallback, now) {
 		s.updateThreadStatusLineOnNonSuccess(ctx, scope, run, now)
-		s.drainThreadInbox(ctx, scope, run.ThreadID)
+		if !s.drainThreadInbox(ctx, scope, run.ThreadID) {
+			s.failDerivedMatterTurnMilestone(ctx, scope, run, now)
+		}
 	}
 }
 

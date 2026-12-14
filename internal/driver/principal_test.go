@@ -333,3 +333,102 @@ func TestPreparePrincipalCleansPoisonedInstructionsAndLinksModelCatalog(t *testi
 		t.Fatalf("expected generic model_catalog_json symlink to %s, got %q err=%v", catalogPath, linkTarget, err)
 	}
 }
+
+func TestCodexProviderAuthReadPathsAllowlistedAndBounded(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	hostCodex := filepath.Join(dir, "host-codex")
+	if err := os.MkdirAll(filepath.Join(hostCodex, "skills"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	outsideFile := filepath.Join(dir, "outside-secret.txt")
+	if err := os.WriteFile(outsideFile, []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cpaKey := filepath.Join(hostCodex, "cpa-api-key")
+	relKey := filepath.Join(hostCodex, "helper.key")
+	helperSh := filepath.Join(hostCodex, "get-token.sh")
+	agentsMD := filepath.Join(hostCodex, "AGENTS.md")
+	stateDB := filepath.Join(hostCodex, "state_5.sqlite")
+	skillFile := filepath.Join(hostCodex, "skills", "leak.md")
+	escapeLink := filepath.Join(hostCodex, "escape-key")
+	for _, p := range []string{cpaKey, relKey, helperSh, agentsMD, stateDB, skillFile} {
+		if err := os.WriteFile(p, []byte("data"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(outsideFile, escapeLink); err != nil {
+		t.Fatal(err)
+	}
+	configToml := `
+model_provider = "cpa"
+[model_providers.cpa.auth]
+command = "/usr/bin/cat"
+args = ["` + cpaKey + `", "--key=` + relKey + `", "` + outsideFile + `", "` + escapeLink + `", "` + agentsMD + `", "` + stateDB + `", "` + skillFile + `"]
+
+[model_providers.helper.auth]
+command = "` + helperSh + `"
+args = ["helper.key"]
+`
+	if err := os.WriteFile(filepath.Join(hostCodex, "config.toml"), []byte(configToml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	principalDir := filepath.Join(dir, "principal")
+	runDir := filepath.Join(dir, "run")
+	if err := os.MkdirAll(filepath.Join(principalDir, "codex"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	pins, err := driver.PreparePrincipalBwrapPins(principalDir, runDir, dir, true, []string{"CODEX_HOME=" + hostCodex})
+	if err != nil {
+		t.Fatalf("PreparePrincipalBwrapPins: %v", err)
+	}
+	pinnedDsts := make(map[string]bool, len(pins))
+	for _, p := range pins {
+		pinnedDsts[filepath.Base(p.Dst)] = true
+	}
+	for _, want := range []string{"cpa-api-key", "helper.key", "get-token.sh"} {
+		if !pinnedDsts[want] {
+			t.Fatalf("expected %s to be pinned read-only in principal codex dir, got pins=%+v", want, pins)
+		}
+	}
+	for _, banned := range []string{"outside-secret.txt", "escape-key", "state_5.sqlite", "leak.md"} {
+		if pinnedDsts[banned] {
+			t.Fatalf("expected %s NOT to be pinned as codex auth file", banned)
+		}
+	}
+
+	bwrapArgs := driver.BuildBwrapArgs(driver.SandboxConfig{
+		AlexHome:           dir,
+		PrincipalStateDir:  principalDir,
+		PrincipalPinMounts: pins,
+		HostCodexHome:      hostCodex,
+		ReadOnly:           true,
+	}, "/usr/bin/codex", []string{"exec"})
+	joined := strings.Join(bwrapArgs, " ")
+	realCPAKey, _ := filepath.EvalSymlinks(cpaKey)
+	if !strings.Contains(joined, "--ro-bind "+realCPAKey+" "+realCPAKey) {
+		t.Fatalf("expected bwrap to re-open host provider auth file %s read-only, args=%s", realCPAKey, joined)
+	}
+	realOutside, _ := filepath.EvalSymlinks(outsideFile)
+	if strings.Contains(joined, realOutside) {
+		t.Fatalf("expected bwrap NOT to bind outside secret %s, args=%s", realOutside, joined)
+	}
+	realStateDB, _ := filepath.EvalSymlinks(stateDB)
+	if strings.Contains(joined, realStateDB) {
+		t.Fatalf("expected bwrap NOT to bind sqlite file %s, args=%s", realStateDB, joined)
+	}
+
+	sbProfile := driver.BuildSeatbeltProfile(driver.SandboxConfig{
+		AlexHome:          dir,
+		PrincipalStateDir: principalDir,
+		HostCodexHome:     hostCodex,
+		ReadOnly:          true,
+	})
+	if !strings.Contains(sbProfile, realCPAKey) {
+		t.Fatalf("expected Seatbelt profile to allow read of host provider auth file %s", realCPAKey)
+	}
+	if strings.Contains(sbProfile, realOutside) || strings.Contains(sbProfile, realStateDB) {
+		t.Fatalf("expected Seatbelt profile NOT to allow outside/sqlite files")
+	}
+}

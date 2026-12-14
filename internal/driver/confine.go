@@ -42,7 +42,10 @@ type SandboxConfig struct {
 	// StaticRulesDir is the single content-addressed AGY L0 rules directory granted read-only
 	// access while sibling hash directories under static/rules remain denied.
 	StaticRulesDir string
-	ReadOnly       bool
+	// HostCodexHome optionally overrides the default host ~/.codex directory inspected for
+	// read-only model catalog and provider auth helper files.
+	HostCodexHome string
+	ReadOnly      bool
 }
 
 // DefaultHarnessStatePaths returns narrow user cache directories (never host CLI config/session
@@ -91,7 +94,7 @@ func hostHarnessMetadataParents() []string {
 
 // hostHarnessAuthReadAllowPaths enumerates the narrow read-only host auth/runtime allowlist
 // matching the symlinks created in internal/driver/principal.go.
-func hostHarnessAuthReadAllowPaths() []string {
+func hostHarnessAuthReadAllowPaths(extraCodexHome string) []string {
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
 		return nil
@@ -120,8 +123,15 @@ func hostHarnessAuthReadAllowPaths() []string {
 		filepath.Join(home, ".gemini", "antigravity", "builtin"),
 		filepath.Join(home, ".gemini", "antigravity", "cache"),
 	}
-	if catalog := codexModelCatalogPath(codexDir); catalog != "" {
-		paths = append(paths, catalog)
+	codexDirs := []string{codexDir}
+	if extra := strings.TrimSpace(extraCodexHome); extra != "" && resolveRealPath(extra) != resolveRealPath(codexDir) {
+		codexDirs = append(codexDirs, extra)
+	}
+	for _, dir := range codexDirs {
+		if catalog := codexModelCatalogPath(dir); catalog != "" {
+			paths = append(paths, catalog)
+		}
+		paths = append(paths, codexProviderAuthReadPaths(dir)...)
 	}
 	return paths
 }
@@ -732,7 +742,7 @@ func BuildSeatbeltProfile(cfg SandboxConfig) string {
 			fmt.Fprintf(&b, "(allow file-read-metadata (literal %q))\n", parent)
 		}
 	}
-	for _, allow := range hostHarnessAuthReadAllowPaths() {
+	for _, allow := range hostHarnessAuthReadAllowPaths(cfg.HostCodexHome) {
 		writeSBPLPathRule(&b, "allow", "file-read*", allow)
 	}
 	// Isolate sibling per-run staging directories (which hold 0600 MCP bearer token files) while
@@ -1024,6 +1034,11 @@ func BuildBwrapArgs(cfg SandboxConfig, cmdPath string, cmdArgs []string) []strin
 	if cfg.StaticRulesDir != "" {
 		probePaths = append(probePaths, resolveRealPath(cfg.StaticRulesDir))
 	}
+	for _, allow := range hostHarnessAuthReadAllowPaths(cfg.HostCodexHome) {
+		if allow != "" {
+			probePaths = append(probePaths, resolveRealPath(allow))
+		}
+	}
 	for _, mp := range bwrapExtraReadOnlyMounts(probePaths) {
 		args = append(args, "--ro-bind", mp, mp)
 	}
@@ -1067,10 +1082,20 @@ func BuildBwrapArgs(cfg SandboxConfig, cmdPath string, cmdArgs []string) []strin
 			args = append(args, "--ro-bind", "/dev/null", rp)
 		}
 	}
-	for _, allow := range hostHarnessAuthReadAllowPaths() {
+	deniedDirs := hostHarnessDenyAllPaths()
+	for _, allow := range hostHarnessAuthReadAllowPaths(cfg.HostCodexHome) {
 		rp := resolveRealPath(allow)
 		if _, err := os.Stat(rp); err == nil {
 			args = append(args, "--ro-bind", rp, rp)
+			dst := filepath.Join(resolveRealPath(filepath.Dir(allow)), filepath.Base(allow))
+			if dst != rp {
+				for _, dd := range deniedDirs {
+					if isPathWithinRoot(dst, dd) {
+						args = append(args, "--ro-bind", rp, dst)
+						break
+					}
+				}
+			}
 		}
 	}
 	// Mask sibling workspaces under WorkspacesRoot with tmpfs and re-bind ONLY this run's workspace paths.
@@ -1277,6 +1302,9 @@ func NewOSExecWrapper(baseCfg SandboxConfig) ExecWrapper {
 		}
 		if strings.TrimSpace(spec.StaticRulesDir) != "" {
 			cfg.StaticRulesDir = spec.StaticRulesDir
+		}
+		if strings.TrimSpace(spec.HostCodexHome) != "" {
+			cfg.HostCodexHome = spec.HostCodexHome
 		}
 		if !cfg.ReadOnly && strings.TrimSpace(cfg.ToolchainCacheDir) != "" {
 			if err := os.MkdirAll(cfg.ToolchainCacheDir, 0o750); err != nil {
