@@ -133,6 +133,7 @@ export function App() {
   const [hubId, setHubId] = useState("default");
   const [section, setSection] = useState<SecondarySection>(initialRoute.section);
   const [selectedStreamId, setSelectedStreamId] = useState<string>(initialRoute.streamTarget);
+  const [highlightedStreamId, setHighlightedStreamId] = useState<string | null>(null);
   const [mainThreadId, setMainThreadId] = useState<string | null>(null);
   const [boardMatterId, setBoardMatterId] = useState<string | null>(initialRoute.matterId);
   const [collapsedStreamTrees, setCollapsedStreamTrees] = useState<Record<string, boolean>>(() => {
@@ -189,6 +190,8 @@ export function App() {
     return ()=>{window.clearTimeout(timer);controller.abort()}
   },[inboxRevision,authState,activeSpaceId])
   const [refreshToken, setRefreshToken] = useState(0);
+  const [structuralRevision, setStructuralRevision] = useState(0);
+  const [goalRevision, setGoalRevision] = useState(0);
   const accountMenuRef = useRef<HTMLDivElement | null>(null);
 
   const [dark, setDark] = useState<boolean>(() => {
@@ -397,6 +400,7 @@ export function App() {
         lastCoreAtRef.current = now;
         void refreshCore();
         setRefreshToken((x) => x + 1);
+        setStructuralRevision((x) => x + 1);
         return;
       }
       if (coreTimerRef.current) {
@@ -407,11 +411,13 @@ export function App() {
       const delay = immediate ? Math.max(80, 250 - elapsed) : Math.max(800, 3000 - elapsed);
       coreTimerUrgentRef.current = immediate;
       coreTimerRef.current = window.setTimeout(() => {
+        const wasImmediate = coreTimerUrgentRef.current;
         coreTimerRef.current = null;
         coreTimerUrgentRef.current = false;
         lastCoreAtRef.current = Date.now();
         void refreshCore();
         setRefreshToken((x) => x + 1);
+        if (wasImmediate) setStructuralRevision((x) => x + 1);
       }, delay);
     };
 
@@ -428,8 +434,11 @@ export function App() {
       (env) => {
         const ev = env.event;
         if(["inbox.changed","thread.updated","turn.created","matter.milestone","run.terminal"].includes(ev))reloadInbox(v=>v+1);
-        if (ev === "goal.changed" && env.data?.notice === true) {
-          notify("info", "目标步骤有新结果或阻塞，请查看总台回执");
+        if (ev === "goal.changed") {
+          setGoalRevision((v) => v + 1);
+          if (env.data?.notice === true) {
+            notify("info", "目标步骤有新结果或阻塞，请查看总台回执");
+          }
         }
         const isStreamingOnly =
           ev === "run.message" || ev === "run.tool_call" || ev === "run.progress" || ev === "run.artifact";
@@ -445,6 +454,7 @@ export function App() {
         if (connected && everConnected) {
           // Catch up any structural updates emitted while Hub restarted or network dropped.
           scheduleCoreRefresh(true);
+          setGoalRevision((v) => v + 1);
         }
         if (connected) everConnected = true;
       },
@@ -582,7 +592,7 @@ export function App() {
   }, []);
 
   const selectStream = useCallback(
-    (streamId: string) => {
+    (streamId: string, highlight = false) => {
       if (streamId === mainThreadId) {
         selectFrontDesk();
         return;
@@ -590,6 +600,16 @@ export function App() {
       setSection("workspace");
       setSelectedStreamId(streamId);
       setMobileRailOpen(false);
+      if (highlight) {
+        setHighlightedStreamId(streamId);
+        window.setTimeout(() => {
+          const el = document.querySelector(`[data-stream-id="${CSS.escape(streamId)}"]`);
+          el?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        }, 60);
+        window.setTimeout(() => {
+          setHighlightedStreamId((cur) => (cur === streamId ? null : cur));
+        }, 2200);
+      }
     },
     [mainThreadId, selectFrontDesk],
   );
@@ -680,7 +700,13 @@ export function App() {
   // Close ProfileMenu popover on outside click or Escape, and support Cmd+B rail toggle.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "b") {
+      if (
+        authState === "authenticated" &&
+        (e.metaKey || e.ctrlKey) &&
+        !e.altKey &&
+        !e.shiftKey &&
+        e.key.toLowerCase() === "b"
+      ) {
         e.preventDefault();
         setRailCollapsed((v) => !v);
       } else if (e.key === "Escape" && accountMenuOpen) {
@@ -702,7 +728,7 @@ export function App() {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("mousedown", onMouseDown);
     };
-  }, [accountMenuOpen]);
+  }, [accountMenuOpen, authState]);
 
   const streamForest = useMemo(() => {
     // Build parent -> child trees BEFORE splitting by attention group so a running/needs_you/archived
@@ -931,7 +957,13 @@ function stripTooltipMarkdown(text?: string): string {
 
     const hasChildren = Boolean(opts?.childCount && opts.childCount > 0 && opts?.onToggleTree);
     return (
-      <div key={s.id} className="stream-row" data-current={isSelected} data-archived={s.group === "archived"}>
+      <div
+        key={s.id}
+        data-stream-id={s.id}
+        className={`stream-row ${highlightedStreamId === s.id ? "ring-2 ring-accent/70 transition-shadow" : ""}`}
+        data-current={isSelected}
+        data-archived={s.group === "archived"}
+      >
         {hasChildren && (
           <button
             type="button"
@@ -951,7 +983,7 @@ function stripTooltipMarkdown(text?: string): string {
           title={[s.title, subtitle, cleanStatus, ...(s.repo_names ?? [])].filter(Boolean).join("\n")}
         >
           <span className={`stream-dot ${dotClass}`} aria-hidden="true" />
-          <span className="min-w-0">
+          <span className="min-w-0 flex-1">
             <span className="m-line"><span className="stream-title">{s.title || "未命名会话"}</span>
             <TimeLabel thread={threadRecord ?? {created_at:"",updated_at:s.updated_at,last_turn_at:s.last_turn_at}}/></span>
             {(subtitle || hasChildren) && (
@@ -1370,14 +1402,34 @@ function stripTooltipMarkdown(text?: string): string {
                goal={id=>{setInitialGoal(id);setSection("goals")}}
                doc={path=>{setBrainInitialPath(path);setSection("brain")}}/>}
             {section === "goals" && activeSpaceId && (
-              <GoalsView topic={name=>{setFocusTopic(name);setSection("topics")}} initialGoal={initialGoal} key={activeSpaceId} space={activeSpaceId} threads={threads} matters={matters}
-                menu={()=>{setMobileRailOpen(true);setRailCollapsed(false)}} select={selectStream}
-                resume={(name)=>{handleDraftChange("frontdesk:"+activeSpaceId,(old)=>[old,name+" 上次为什么改、现在卡哪、下一步呢？"].filter(Boolean).join("\n"));selectFrontDesk()}}/>
+              <GoalsView
+                topic={(name) => {
+                  setFocusTopic(name);
+                  setSection("topics");
+                }}
+                initialGoal={initialGoal}
+                goalRevision={goalRevision}
+                key={activeSpaceId}
+                space={activeSpaceId}
+                threads={threads}
+                matters={matters}
+                menu={() => {
+                  setMobileRailOpen(true);
+                  setRailCollapsed(false);
+                }}
+                select={selectStream}
+                resume={(name) => {
+                  handleDraftChange("frontdesk:" + activeSpaceId, (old) =>
+                    [old, name + " 上次为什么改、现在卡哪、下一步呢？"].filter(Boolean).join("\n"),
+                  );
+                  selectFrontDesk();
+                }}
+              />
             )}
             {section === "workspace" && (
               <FrontDeskWorkspace
                 conversations={threads}
-                links={counts?.space===activeSpaceId?counts.links:[]}
+                links={counts?.space === activeSpaceId ? counts.links : []}
                 sources={showInbox}
                 matters={matters}
                 spaceId={activeSpaceId}
@@ -1391,9 +1443,18 @@ function stripTooltipMarkdown(text?: string): string {
                 gates={gates}
                 channels={channelInstances}
                 refreshToken={refreshToken}
+                structuralRevision={structuralRevision}
                 drafts={drafts}
                 onDraftChange={handleDraftChange}
                 onGoals={() => destination("goals")}
+                onOpenGoal={(gid) => {
+                  setInitialGoal(gid || "");
+                  setSection("goals");
+                  setMobileRailOpen(false);
+                }}
+                onOpenBoard={() => destination("board")}
+                onOpenInbox={() => showInbox()}
+                onOpenIntegrations={() => destination("integrations")}
                 onSelectFrontDesk={selectFrontDesk}
                 onSelectStream={selectStream}
                 onSelectSpace={handleSelectSpace}
@@ -1436,7 +1497,7 @@ function stripTooltipMarkdown(text?: string): string {
                 showSidebarToggle={railCollapsed}
                 onExpandSidebar={() => setRailCollapsed(false)}
                 onSelectMatter={setBoardMatterId}
-                onOpenThread={(tid) => selectStream(tid)}
+                onOpenThread={(tid) => selectStream(tid, true)}
                 onStartNewTask={selectFrontDesk}
                 onRefresh={() => refreshCore()}
                 onNotify={notify}
@@ -1453,12 +1514,14 @@ function stripTooltipMarkdown(text?: string): string {
               />
             )}
             {section === "brain" && (
-              <BrainVaultView key={activeSpaceId}
+              <BrainVaultView
+                key={activeSpaceId}
                 spaces={spaces}
                 defaultSpaceId={activeSpaceId || defaultSpaceId}
                 initialDocPath={brainInitialPath}
                 showSidebarToggle={railCollapsed}
                 onExpandSidebar={() => setRailCollapsed(false)}
+                onOpenProfile={() => openSettingsTab("owner")}
                 onNotify={notify}
               />
             )}
@@ -1505,9 +1568,21 @@ function stripTooltipMarkdown(text?: string): string {
         }}
         open={cmdKOpen}
         streams={streams}
+        matters={matters}
         onClose={() => setCmdKOpen(false)}
         onSelectFrontDesk={selectFrontDesk}
         onSelectStream={selectStream}
+        onOpenGoal={(gid) => {
+          setInitialGoal(gid);
+          setSection("goals");
+          setMobileRailOpen(false);
+        }}
+        onOpenMatter={(mid) => {
+          setBoardMatterId(mid);
+          setSection("board");
+          setMobileRailOpen(false);
+        }}
+        onOpenInbox={() => showInbox()}
         onSelectSection={destination}
       />
 

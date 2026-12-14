@@ -1,0 +1,142 @@
+.token-box {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px;
+  line-height: 1.55;
+  font-size: 12px;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+}
+.token-header,
+.token-headline,
+.token-box dl div,
+.token-recent,
+.token-io span,
+.token-box summary {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.token-box .token-header,
+.token-box dl div,
+.token-headline {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.token-box .token-header strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+.token-box .token-header select {
+  color: var(--ink-2);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  font-size: 12px;
+  padding: 4px 6px;
+  max-width: 66%;
+  cursor: pointer;
+}
+.token-box svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.token-io {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 12px 0;
+}
+.token-io > div {
+  padding: 9px 11px;
+  background: var(--ws-rail);
+  border-radius: 9px;
+  overflow-wrap: anywhere;
+}
+.token-io span,
+.token-box dt,
+.token-box summary,
+.token-box small,
+.token-box p {
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.token-io svg {
+  color: var(--accent-ink);
+}
+.token-io b,
+.token-headline b {
+  font-size: 19px;
+  line-height: 1.5;
+  font-weight: 620;
+  letter-spacing: -0.35px;
+}
+.token-headline strong {
+  font-size: 13px;
+  font-weight: 550;
+}
+.token-headline b {
+  color: var(--accent-ink);
+}
+.token-bar {
+  height: 7px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--line);
+  margin: 5px 0 11px;
+}
+.token-bar > div {
+  height: 100%;
+  background: var(--accent);
+  border-radius: 4px;
+}
+.token-box dl {
+  display: grid;
+  gap: 5px;
+  margin: 10px 0;
+}
+.token-box dd {
+  font-weight: 550;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.token-box p {
+  margin: 5px 0;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+.token-recent,
+.token-box details button {
+  color: var(--accent-ink);
+  font-weight: 500;
+  width: 100%;
+  text-align: left;
+  margin-top: 10px;
+  padding: 7px 9px;
+  border-radius: 7px;
+  background: var(--accent-tint);
+  cursor: pointer;
+}
+.token-recent span {
+  margin-left: auto;
+  color: var(--ink-2);
+  font-weight: 450;
+}
+.token-box details {
+  border-top: 1px solid var(--line);
+  margin-top: 11px;
+  padding-top: 9px;
+}
+.token-box summary {
+  list-style: none;
+  cursor: pointer;
+}
+.token-box summary::-webkit-details-marker {
+  display: none;
+}
+.token-box details[open] summary svg {
+  transform: rotate(180deg);
+}

@@ -571,6 +571,24 @@ func (e InputAttachmentDTOKind) Valid() bool {
 	}
 }
 
+// Defines values for LiveWorkDecisionDTOKind.
+const (
+	Gate LiveWorkDecisionDTOKind = "gate"
+	Goal LiveWorkDecisionDTOKind = "goal"
+)
+
+// Valid indicates whether the value is a known member of the LiveWorkDecisionDTOKind enum.
+func (e LiveWorkDecisionDTOKind) Valid() bool {
+	switch e {
+	case Gate:
+		return true
+	case Goal:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MoveMatterRequestState.
 const (
 	MoveMatterRequestStateActive          MoveMatterRequestState = "active"
@@ -2016,6 +2034,12 @@ type CreateThreadRequest struct {
 	Topic         *string   `json:"topic,omitempty"`
 }
 
+// DeferGateRequest defines model for DeferGateRequest.
+type DeferGateRequest struct {
+	Note          *string `json:"note,omitempty"`
+	SnoozeMinutes *int    `json:"snooze_minutes,omitempty"`
+}
+
 // DesignConfirmRequest defines model for DesignConfirmRequest.
 type DesignConfirmRequest struct {
 	DraftSummary *string `json:"draft_summary,omitempty"`
@@ -2275,23 +2299,24 @@ type FrontDeskStreamsResponseDTO struct {
 
 // GateDTO defines model for GateDTO.
 type GateDTO struct {
-	ChosenOption *string          `json:"chosen_option,omitempty"`
-	CreatedAt    *time.Time       `json:"created_at,omitempty"`
-	DecisionNote *string          `json:"decision_note,omitempty"`
-	EvidenceRefs *[]string        `json:"evidence_refs,omitempty"`
-	ExpiresAt    *time.Time       `json:"expires_at,omitempty"`
-	Id           string           `json:"id"`
-	Kind         string           `json:"kind"`
-	MatterId     *string          `json:"matter_id,omitempty"`
-	Options      *[]GateOptionDTO `json:"options,omitempty"`
-	Priority     string           `json:"priority"`
-	ResolvedAt   *time.Time       `json:"resolved_at,omitempty"`
-	RunId        *string          `json:"run_id,omitempty"`
-	State        string           `json:"state"`
-	StepId       *string          `json:"step_id,omitempty"`
-	Summary      string           `json:"summary"`
-	ThreadId     *string          `json:"thread_id,omitempty"`
-	Title        string           `json:"title"`
+	ChosenOption  *string          `json:"chosen_option,omitempty"`
+	CreatedAt     *time.Time       `json:"created_at,omitempty"`
+	DecisionNote  *string          `json:"decision_note,omitempty"`
+	DeferredUntil *time.Time       `json:"deferred_until,omitempty"`
+	EvidenceRefs  *[]string        `json:"evidence_refs,omitempty"`
+	ExpiresAt     *time.Time       `json:"expires_at,omitempty"`
+	Id            string           `json:"id"`
+	Kind          string           `json:"kind"`
+	MatterId      *string          `json:"matter_id,omitempty"`
+	Options       *[]GateOptionDTO `json:"options,omitempty"`
+	Priority      string           `json:"priority"`
+	ResolvedAt    *time.Time       `json:"resolved_at,omitempty"`
+	RunId         *string          `json:"run_id,omitempty"`
+	State         string           `json:"state"`
+	StepId        *string          `json:"step_id,omitempty"`
+	Summary       string           `json:"summary"`
+	ThreadId      *string          `json:"thread_id,omitempty"`
+	Title         string           `json:"title"`
 }
 
 // GateOptionDTO defines model for GateOptionDTO.
@@ -2323,24 +2348,25 @@ type GoalChange struct {
 	Id        string `json:"id,omitempty"`
 
 	// ImportRow One-based position in a reviewed extraction, required with turn.
-	ImportRow      int               `json:"import_row,omitempty"`
-	Kind           string            `json:"kind,omitempty"`
-	Matter         string            `json:"matter,omitempty"`
-	Metrics        []GoalMetric      `json:"metrics,omitempty"`
-	Name           string            `json:"name,omitempty"`
-	Next           string            `json:"next,omitempty"`
-	Note           string            `json:"note,omitempty"`
-	Owner          string            `json:"owner,omitempty"`
-	Parent         string            `json:"parent,omitempty"`
-	ProjectIds     *[]string         `json:"project_ids,omitempty"`
-	Reason         string            `json:"reason,omitempty"`
-	RelatedThreads *[]string         `json:"related_threads,omitempty"`
-	Reviews        []GoalEntryReview `json:"reviews,omitempty"`
-	Standard       string            `json:"standard,omitempty"`
-	Thread         string            `json:"thread,omitempty"`
-	Turn           string            `json:"turn,omitempty"`
-	Version        int               `json:"version,omitempty"`
-	Vision         string            `json:"vision,omitempty"`
+	ImportRow        int               `json:"import_row,omitempty"`
+	Kind             string            `json:"kind,omitempty"`
+	Matter           string            `json:"matter,omitempty"`
+	Metrics          []GoalMetric      `json:"metrics,omitempty"`
+	Name             string            `json:"name,omitempty"`
+	Next             string            `json:"next,omitempty"`
+	Note             string            `json:"note,omitempty"`
+	Owner            string            `json:"owner,omitempty"`
+	Parent           string            `json:"parent,omitempty"`
+	ProjectIds       *[]string         `json:"project_ids,omitempty"`
+	Reason           string            `json:"reason,omitempty"`
+	RelatedThreads   *[]string         `json:"related_threads,omitempty"`
+	RequiredChildren *[]string         `json:"required_children,omitempty"`
+	Reviews          []GoalEntryReview `json:"reviews,omitempty"`
+	Standard         string            `json:"standard,omitempty"`
+	Thread           string            `json:"thread,omitempty"`
+	Turn             string            `json:"turn,omitempty"`
+	Version          int               `json:"version,omitempty"`
+	Vision           string            `json:"vision,omitempty"`
 }
 
 // GoalCheck defines model for GoalCheck.
@@ -2372,48 +2398,50 @@ type GoalMetric struct {
 
 // GoalRevision defines model for GoalRevision.
 type GoalRevision struct {
-	Action         string       `json:"action"`
-	Blocker        string       `json:"blocker"`
-	Checks         []GoalCheck  `json:"checks,omitempty"`
-	Cycle          string       `json:"cycle"`
-	Decision       string       `json:"decision"`
-	DecisionSource string       `json:"decisionSource"`
-	Due            string       `json:"due"`
-	Entry          string       `json:"entry"`
-	Evidence       string       `json:"evidence"`
-	Expires        string       `json:"expires"`
-	FollowStep     string       `json:"follow_step,omitempty"`
-	Id             string       `json:"id"`
-	ImportThread   string       `json:"import_thread,omitempty"`
-	ImportTurn     string       `json:"import_turn,omitempty"`
-	ImportedRows   []int        `json:"imported_rows,omitempty"`
-	Kind           string       `json:"kind"`
-	Matter         string       `json:"matter"`
-	Metrics        []GoalMetric `json:"metrics"`
-	Name           string       `json:"name"`
-	Next           string       `json:"next"`
-	Note           string       `json:"note"`
-	Owner          string       `json:"owner"`
-	Parent         string       `json:"parent"`
-	Pending        string       `json:"pending"`
-	Phase          int          `json:"phase"`
-	Previous       string       `json:"previous"`
-	ProjectIds     *[]string    `json:"project_ids,omitempty"`
-	ProofSource    string       `json:"proofSource"`
-	Rationale      string       `json:"rationale"`
-	Reason         string       `json:"reason"`
-	Recorded       string       `json:"recorded"`
-	RelatedThreads *[]string    `json:"related_threads,omitempty"`
-	ShareRole      string       `json:"share_role,omitempty"`
-	Source         string       `json:"source"`
-	Standard       string       `json:"standard"`
-	Started        string       `json:"started,omitempty"`
-	Status         string       `json:"status"`
-	Thread         string       `json:"thread"`
-	Topics         []string     `json:"topics,omitempty"`
-	Turn           string       `json:"turn"`
-	Version        int          `json:"version"`
-	Vision         string       `json:"vision"`
+	Action           string       `json:"action"`
+	Blocker          string       `json:"blocker"`
+	Checks           []GoalCheck  `json:"checks,omitempty"`
+	Cycle            string       `json:"cycle"`
+	Decision         string       `json:"decision"`
+	DecisionSource   string       `json:"decisionSource"`
+	DecisionAt       string       `json:"decision_at,omitempty"`
+	Due              string       `json:"due"`
+	Entry            string       `json:"entry"`
+	Evidence         string       `json:"evidence"`
+	Expires          string       `json:"expires"`
+	FollowStep       string       `json:"follow_step,omitempty"`
+	Id               string       `json:"id"`
+	ImportThread     string       `json:"import_thread,omitempty"`
+	ImportTurn       string       `json:"import_turn,omitempty"`
+	ImportedRows     []int        `json:"imported_rows,omitempty"`
+	Kind             string       `json:"kind"`
+	Matter           string       `json:"matter"`
+	Metrics          []GoalMetric `json:"metrics"`
+	Name             string       `json:"name"`
+	Next             string       `json:"next"`
+	Note             string       `json:"note"`
+	Owner            string       `json:"owner"`
+	Parent           string       `json:"parent"`
+	Pending          string       `json:"pending"`
+	Phase            int          `json:"phase"`
+	Previous         string       `json:"previous"`
+	ProjectIds       *[]string    `json:"project_ids,omitempty"`
+	ProofSource      string       `json:"proofSource"`
+	Rationale        string       `json:"rationale"`
+	Reason           string       `json:"reason"`
+	Recorded         string       `json:"recorded"`
+	RelatedThreads   *[]string    `json:"related_threads,omitempty"`
+	RequiredChildren *[]string    `json:"required_children,omitempty"`
+	ShareRole        string       `json:"share_role,omitempty"`
+	Source           string       `json:"source"`
+	Standard         string       `json:"standard"`
+	Started          string       `json:"started,omitempty"`
+	Status           string       `json:"status"`
+	Thread           string       `json:"thread"`
+	Topics           []string     `json:"topics,omitempty"`
+	Turn             string       `json:"turn"`
+	Version          int          `json:"version"`
+	Vision           string       `json:"vision"`
 
 	// Work Read-only current links. No prompts, log payloads, approval content or cost totals.
 	Work *GoalWork `json:"work,omitempty"`
@@ -2607,6 +2635,77 @@ type LinkedProjectSummaryDTO struct {
 	ProjectId string `json:"project_id"`
 	Slug      string `json:"slug"`
 	Title     string `json:"title"`
+}
+
+// LiveWorkCountsDTO defines model for LiveWorkCountsDTO.
+type LiveWorkCountsDTO struct {
+	Needs   int `json:"needs"`
+	Open    int `json:"open"`
+	Topics  int `json:"topics"`
+	Waiting int `json:"waiting"`
+	Working int `json:"working"`
+}
+
+// LiveWorkDecisionDTO defines model for LiveWorkDecisionDTO.
+type LiveWorkDecisionDTO struct {
+	At       string                  `json:"at"`
+	Detail   *string                 `json:"detail,omitempty"`
+	GoalId   *string                 `json:"goal_id,omitempty"`
+	Id       string                  `json:"id"`
+	Kind     LiveWorkDecisionDTOKind `json:"kind"`
+	ThreadId *string                 `json:"thread_id,omitempty"`
+	Title    string                  `json:"title"`
+}
+
+// LiveWorkDecisionDTOKind defines model for LiveWorkDecisionDTO.Kind.
+type LiveWorkDecisionDTOKind string
+
+// LiveWorkGoalDTO defines model for LiveWorkGoalDTO.
+type LiveWorkGoalDTO struct {
+	Blocker       *string `json:"blocker,omitempty"`
+	Due           *string `json:"due,omitempty"`
+	Evidence      *string `json:"evidence,omitempty"`
+	Id            string  `json:"id"`
+	Name          string  `json:"name"`
+	Next          *string `json:"next,omitempty"`
+	Phase         int     `json:"phase"`
+	Standard      *string `json:"standard,omitempty"`
+	Status        string  `json:"status"`
+	TotalCriteria int     `json:"total_criteria"`
+	VerifiedCount int     `json:"verified_count"`
+}
+
+// LiveWorkInboxDTO defines model for LiveWorkInboxDTO.
+type LiveWorkInboxDTO struct {
+	Pending int `json:"pending"`
+	Unread  int `json:"unread"`
+}
+
+// LiveWorkItemDTO defines model for LiveWorkItemDTO.
+type LiveWorkItemDTO struct {
+	ArchivedThread *bool      `json:"archived_thread,omitempty"`
+	Channel        *string    `json:"channel,omitempty"`
+	MatterId       string     `json:"matter_id"`
+	Needs          bool       `json:"needs"`
+	PendingStop    bool       `json:"pending_stop"`
+	Running        bool       `json:"running"`
+	StatusLabel    string     `json:"status_label"`
+	Summary        *string    `json:"summary,omitempty"`
+	ThreadId       string     `json:"thread_id"`
+	Title          string     `json:"title"`
+	Topic          string     `json:"topic"`
+	UpdatedAt      *time.Time `json:"updated_at,omitempty"`
+	Waiting        bool       `json:"waiting"`
+}
+
+// LiveWorkSummaryDTO defines model for LiveWorkSummaryDTO.
+type LiveWorkSummaryDTO struct {
+	Counts         LiveWorkCountsDTO    `json:"counts"`
+	CurrentGoal    *LiveWorkGoalDTO     `json:"current_goal,omitempty"`
+	Inbox          LiveWorkInboxDTO     `json:"inbox"`
+	Items          []LiveWorkItemDTO    `json:"items"`
+	RecentDecision *LiveWorkDecisionDTO `json:"recent_decision,omitempty"`
+	SpaceId        string               `json:"space_id"`
 }
 
 // LocalModelStatsDTO defines model for LocalModelStatsDTO.
@@ -3836,6 +3935,7 @@ type TriageSettingsDTO struct {
 type TriageTraceDTO struct {
 	Backend        *string             `json:"backend,omitempty"`
 	Decision       *string             `json:"decision,omitempty"`
+	DecisionAt     string              `json:"decision_at,omitempty"`
 	FallbackReason *string             `json:"fallback_reason,omitempty"`
 	LatencyMs      *int64              `json:"latency_ms,omitempty"`
 	Layer          *string             `json:"layer,omitempty"`
@@ -4301,6 +4401,11 @@ type ReadBrainDocParams struct {
 	Path string `form:"path" json:"path"`
 }
 
+// DeleteBrainDocParams defines parameters for DeleteBrainDoc.
+type DeleteBrainDocParams struct {
+	Path string `form:"path" json:"path"`
+}
+
 // ListBrainDocsParams defines parameters for ListBrainDocs.
 type ListBrainDocsParams struct {
 	SpaceId *string `form:"space_id,omitempty" json:"space_id,omitempty"`
@@ -4451,6 +4556,11 @@ type ListInboxParams struct {
 	Message *string `form:"message,omitempty" json:"message,omitempty"`
 }
 
+// GetSpaceLiveWorkParams defines parameters for GetSpaceLiveWork.
+type GetSpaceLiveWorkParams struct {
+	ThreadId *string `form:"thread_id,omitempty" json:"thread_id,omitempty"`
+}
+
 // ListThreadsParams defines parameters for ListThreads.
 type ListThreadsParams struct {
 	SpaceId *string                 `form:"space_id,omitempty" json:"space_id,omitempty"`
@@ -4587,6 +4697,9 @@ type SendFrontDeskMessageJSONRequestBody = FrontDeskSendRequest
 
 // ReassignFrontDeskTurnJSONRequestBody defines body for ReassignFrontDeskTurn for application/json ContentType.
 type ReassignFrontDeskTurnJSONRequestBody = ReassignFrontDeskTurnRequest
+
+// DeferGateJSONRequestBody defines body for DeferGate for application/json ContentType.
+type DeferGateJSONRequestBody = DeferGateRequest
 
 // ResolveGateJSONRequestBody defines body for ResolveGate for application/json ContentType.
 type ResolveGateJSONRequestBody = ResolveGateRequest
@@ -4928,6 +5041,9 @@ type ServerInterface interface {
 	// (GET /api/v1/brain/doc)
 	ReadBrainDoc(w http.ResponseWriter, r *http.Request, params ReadBrainDocParams)
 
+	// (DELETE /api/v1/brain/docs)
+	DeleteBrainDoc(w http.ResponseWriter, r *http.Request, params DeleteBrainDocParams)
+
 	// (GET /api/v1/brain/docs)
 	ListBrainDocs(w http.ResponseWriter, r *http.Request, params ListBrainDocsParams)
 
@@ -5050,6 +5166,9 @@ type ServerInterface interface {
 
 	// (GET /api/v1/gates)
 	ListOpenGates(w http.ResponseWriter, r *http.Request, params ListOpenGatesParams)
+
+	// (POST /api/v1/gates/{id}/defer)
+	DeferGate(w http.ResponseWriter, r *http.Request, id string)
 
 	// (POST /api/v1/gates/{id}/resolve)
 	ResolveGate(w http.ResponseWriter, r *http.Request, id string)
@@ -5299,6 +5418,9 @@ type ServerInterface interface {
 
 	// (POST /api/v1/spaces/{space}/inbox)
 	ClassifyInbox(w http.ResponseWriter, r *http.Request, space string)
+
+	// (GET /api/v1/spaces/{space}/live-work)
+	GetSpaceLiveWork(w http.ResponseWriter, r *http.Request, space string, params GetSpaceLiveWorkParams)
 
 	// (GET /api/v1/spaces/{space}/tool-policy)
 	ListToolPolicies(w http.ResponseWriter, r *http.Request, space string)
@@ -5934,6 +6056,39 @@ func (siw *ServerInterfaceWrapper) ReadBrainDoc(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ReadBrainDoc(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteBrainDoc operation middleware
+func (siw *ServerInterfaceWrapper) DeleteBrainDoc(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteBrainDocParams
+
+	// ------------- Required query parameter "path" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "path", r.URL.Query(), &params.Path, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "path"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "path", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteBrainDoc(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -6943,6 +7098,32 @@ func (siw *ServerInterfaceWrapper) ListOpenGates(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListOpenGates(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeferGate operation middleware
+func (siw *ServerInterfaceWrapper) DeferGate(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeferGate(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -9253,6 +9434,48 @@ func (siw *ServerInterfaceWrapper) ClassifyInbox(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// GetSpaceLiveWork operation middleware
+func (siw *ServerInterfaceWrapper) GetSpaceLiveWork(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "space" -------------
+	var space string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "space", r.PathValue("space"), &space, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "space", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetSpaceLiveWorkParams
+
+	// ------------- Optional query parameter "thread_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "thread_id", r.URL.Query(), &params.ThreadId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "thread_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "thread_id", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetSpaceLiveWork(w, r, space, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListToolPolicies operation middleware
 func (siw *ServerInterfaceWrapper) ListToolPolicies(w http.ResponseWriter, r *http.Request) {
 
@@ -10283,6 +10506,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{space}/agents", wrapper.ExternalAgentAction)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{space}/inbox", wrapper.ListInbox)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{space}/inbox", wrapper.ClassifyInbox)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{space}/live-work", wrapper.GetSpaceLiveWork)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{space}/goals", wrapper.ListGoals)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{space}/goals", wrapper.ChangeGoals)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/healthz", wrapper.GetHealthz)
@@ -10328,11 +10552,13 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/runs/{id}/rollback", wrapper.RollbackRunCheckpoint)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/gates", wrapper.ListOpenGates)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/gates/{id}/resolve", wrapper.ResolveGate)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/gates/{id}/defer", wrapper.DeferGate)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/events", wrapper.IngestEvent)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/events/search", wrapper.SearchEvents)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/events/stream", wrapper.StreamEvents)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/presence/heartbeat", wrapper.PostPresenceHeartbeat)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/brain/doc", wrapper.ReadBrainDoc)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/brain/docs", wrapper.DeleteBrainDoc)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/brain/docs", wrapper.ListBrainDocs)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/brain/docs", wrapper.WriteBrainDoc)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/usage/summary", wrapper.GetUsageSummary)

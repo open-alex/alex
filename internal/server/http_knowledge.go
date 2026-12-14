@@ -1,14 +1,19 @@
 package server
 
 import (
+	"context"
+	"encoding/json/v2"
 	"errors"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/open-alex/alex/api/gen/openapi"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/engine"
 	"github.com/open-alex/alex/internal/mcp"
+	"github.com/open-alex/alex/internal/obs"
 	"github.com/open-alex/alex/internal/vault"
 )
 
@@ -272,6 +277,80 @@ func (s *Server) handleWriteBrainDoc(w http.ResponseWriter, r *http.Request, sco
 		return
 	}
 	writeJSON(w, http.StatusCreated, toBrainDocDTO(saved))
+}
+
+func (s *Server) handleDeleteBrainDoc(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	if s.brain == nil {
+		writeJSONError(w, http.StatusServiceUnavailable, "brain store unavailable")
+		return
+	}
+	docPath := strings.TrimSpace(r.URL.Query().Get("path"))
+	if docPath == "" {
+		writeJSONError(w, http.StatusBadRequest, "path required")
+		return
+	}
+	if err := s.brain.DeleteDoc(r.Context(), scope, docPath); err != nil {
+		code := http.StatusInternalServerError
+		switch {
+		case errors.Is(err, domain.ErrNotFound):
+			code = http.StatusNotFound
+		case errors.Is(err, domain.ErrForbidden):
+			code = http.StatusForbidden
+		case errors.Is(err, domain.ErrInvalidInput):
+			code = http.StatusBadRequest
+		}
+		writeJSONError(w, code, err.Error())
+		return
+	}
+	spaceID := brainSpaceFromPath(docPath)
+	now := time.Now().UTC()
+	payload, mErr := json.Marshal(map[string]any{
+		"path":                 docPath,
+		"fs_deleted":           true,
+		"sag2_removed":         true,
+		"git_history_retained": true,
+	})
+	if mErr != nil {
+		obs.Logger(r.Context()).Warn("brain.forgotten marshal payload failed", "path", docPath, "err", mErr)
+	} else if txErr := s.store.WithTx(r.Context(), func(txCtx context.Context, tx domain.Repos) error {
+		if err := tx.Events().AppendEvent(txCtx, scope, domain.Event{
+			ID:          domain.NewID(),
+			Source:      "brain",
+			Identity:    domain.IdentityOwner,
+			Visibility:  domain.VisibilityPrivate,
+			Kind:        "brain.forgotten",
+			SpaceID:     spaceID,
+			Summary:     "已忘记知识文档：" + docPath,
+			PayloadJSON: payload,
+			OccurredAt:  now,
+		}); err != nil {
+			return err
+		}
+		wsPayload, wsErr := json.Marshal(map[string]any{"event": "brain.forgotten", "space_id": spaceID, "path": docPath})
+		if wsErr != nil {
+			return wsErr
+		}
+		return tx.Outbox().EnqueueOutbox(txCtx, scope, domain.OutboxTask{
+			ID:             domain.NewID(),
+			Topic:          engine.OutboxWorkspaceChanged,
+			IdempotencyKey: "brain:forget:" + domain.NewID(),
+			PayloadJSON:    wsPayload,
+			State:          domain.OutboxStateScheduled,
+			RunAt:          now,
+			MaxAttempts:    3,
+		})
+	}); txErr != nil {
+		obs.Logger(r.Context()).Warn("brain.forgotten audit event failed", "path", docPath, "err", txErr)
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func brainSpaceFromPath(docPath string) string {
+	parts := strings.Split(strings.TrimPrefix(filepath.ToSlash(strings.TrimSpace(docPath)), "/"), "/")
+	if len(parts) >= 2 && parts[0] == "spaces" && parts[1] != "" {
+		return parts[1]
+	}
+	return "shared"
 }
 
 func (s *Server) handleListExternalMCP(w http.ResponseWriter, _ *http.Request, _ domain.AuthScope) {

@@ -1,22 +1,29 @@
 import { MCPConnect } from "./MCPConnect";
-import { ToolAccess, NewSkill } from "./ToolAccess";
+import { ToolAccess } from "./ToolAccess";
 import type { ToolDirectory } from "../api/client";
 import { Agents } from "./Agents";
 import type { AgentDirectory } from "../api/client";
-import { useCallback } from "react";
-import { useRef, useState, useEffect } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  ArrowLeft,
   ArrowUpRight,
   ChevronLeft,
+  ChevronRight,
   BookOpen,
+  Monitor,
+  Network,
   Orbit,
+  Plug,
+  Plus,
   Search,
+  Server,
   Target,
   MessagesSquare,
-  Network,
   History,
   ListChecks,
   RotateCcw,
+  Workflow,
+  X,
 } from "lucide-react";
 import {
   api,
@@ -139,7 +146,11 @@ function model(props: Props & { data: Catalog }) {
     }
   }
   const threads = props.threads.filter(
-    (t) => t.space_id === props.space && !t.source_channel.startsWith("system:"),
+    (t) =>
+      t.space_id === props.space &&
+      !t.source_channel.startsWith("system:") &&
+      !t.source_channel.includes("goal-import") &&
+      !(t.title || "").startsWith("目标导入"),
   );
   const topicCounts = new Map<string, number>();
   for (const t of threads) if (t.topic) topicCounts.set(t.topic, (topicCounts.get(t.topic) || 0) + 1);
@@ -490,6 +501,228 @@ function position(i: number, n: number) {
   return ((Math.floor(i / 2) + 0.5) * 100) / count;
 }
 
+type CapKind = "技能" | "MCP" | "A2A";
+const CAP_ICONS: Record<CapKind, typeof BookOpen> = {
+  技能: BookOpen,
+  MCP: Plug,
+  A2A: Workflow,
+};
+const CAP_HELP: Record<CapKind, string> = {
+  技能: "教 Alex 按特定方法做事（SKILL.md）",
+  MCP: "连接外部工具、服务与数据源",
+  A2A: "把指定工作委托给其他 Agent（逐次确认）",
+};
+
+function CapIcon({ kind }: { kind: CapKind }) {
+  const Glyph = CAP_ICONS[kind];
+  return (
+    <span className={"cap-icon cap-" + kind}>
+      <Glyph size={19} />
+    </span>
+  );
+}
+
+function CapStatePill({ text }: { text: string }) {
+  const tone =
+    text === "可用"
+      ? "ok"
+      : text === "逐次确认" || text === "未启用" || text === "待配置"
+        ? "warn"
+        : "idle";
+  return (
+    <span className="cap-state" data-tone={tone}>
+      {text}
+    </span>
+  );
+}
+
+function AddCapabilityModal({
+  space,
+  initialKind,
+  servers,
+  unavailableMCP,
+  agentDir,
+  onClose,
+  onOpenDoc,
+  onRefreshAll,
+}: {
+  space: string;
+  initialKind: CapKind;
+  servers: ExternalMCPServerDTO[];
+  unavailableMCP: boolean;
+  agentDir?: AgentDirectory;
+  onClose: () => void;
+  onOpenDoc: (path: string) => void;
+  onRefreshAll: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [kind, setKind] = useState<CapKind>(initialKind);
+  const [step, setStep] = useState<"edit" | "review">("edit");
+  const [skillTitle, setSkillTitle] = useState("");
+  const [skillBody, setSkillBody] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+
+  useEffect(() => {
+    const dlg = ref.current;
+    if (dlg && !dlg.open) dlg.showModal();
+  }, []);
+
+  async function saveSkill() {
+    if (!skillTitle.trim() || !skillBody.trim() || busy) return;
+    setBusy(true);
+    setErr("");
+    try {
+      const saved = await api.writeBrainDoc({
+        space_id: space,
+        category: "skills",
+        title: skillTitle.trim(),
+        body: skillBody.trim(),
+        visibility: "space",
+      });
+      onRefreshAll();
+      onClose();
+      onOpenDoc(saved.path);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "保存技能失败");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <dialog
+      ref={ref}
+      aria-label="添加能力"
+      className="lw-modal cap-add-dialog"
+      onCancel={(e) => {
+        if (busy) e.preventDefault();
+        else onClose();
+      }}
+    >
+      <div className="cap-dlg-hd">
+        <h2>{step === "review" ? "确认影响" : "添加能力"}</h2>
+        <button type="button" aria-label="关闭接入窗口" onClick={onClose}>
+          <X size={16} />
+        </button>
+      </div>
+
+      {step === "edit" && (
+        <div className="cap-choices">
+          {(["技能", "MCP", "A2A"] as const).map((k) => (
+            <button
+              key={k}
+              type="button"
+              aria-pressed={kind === k}
+              onClick={() => {
+                setKind(k);
+                setErr("");
+              }}
+            >
+              <strong>{k}</strong>
+              <small>{CAP_HELP[k]}</small>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {kind === "技能" && step === "edit" && (
+        <div className="cap-form">
+          <label>
+            技能名称
+            <input
+              value={skillTitle}
+              placeholder="例如：代码评审清单"
+              onChange={(e) => setSkillTitle(e.target.value)}
+            />
+          </label>
+          <label>
+            技能正文（Markdown）
+            <textarea
+              rows={6}
+              value={skillBody}
+              placeholder="描述触发条件、操作步骤与验收标准…"
+              onChange={(e) => setSkillBody(e.target.value)}
+            />
+          </label>
+          {err && <p role="alert" className="text-xs text-red">{err}</p>}
+          <div className="cap-actions justify-end">
+            <button type="button" className="lw-sub" onClick={onClose}>
+              取消
+            </button>
+            <button
+              type="button"
+              className="lw-cta"
+              disabled={!skillTitle.trim() || !skillBody.trim()}
+              onClick={() => setStep("review")}
+            >
+              预览影响 <ChevronRight size={14} />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {kind === "技能" && step === "review" && (
+        <div className="cap-form">
+          <p>
+            <strong>新增技能文档</strong> · {skillTitle.trim()}
+          </p>
+          <p className="text-xs text-ink-2">
+            将保存到当前空间知识库（skills/）并自动提交 Git 历史。只影响后续匹配，不改动在途任务。
+          </p>
+          {err && <p role="alert" className="text-xs text-red">{err}</p>}
+          <div className="cap-actions justify-end">
+            <button type="button" className="lw-sub" disabled={busy} onClick={() => setStep("edit")}>
+              上一步
+            </button>
+            <button type="button" className="lw-cta" disabled={busy} onClick={() => void saveSkill()}>
+              {busy ? "保存中…" : "确认添加技能"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {kind === "MCP" && (
+        <div className="cap-form">
+          <MCPConnect
+            servers={servers}
+            unavailable={unavailableMCP}
+            refresh={() => {
+              onRefreshAll();
+            }}
+          />
+          <div className="cap-actions justify-end pt-2">
+            <button type="button" className="lw-sub" onClick={onClose}>
+              完成
+            </button>
+          </div>
+        </div>
+      )}
+
+      {kind === "A2A" && (
+        <div className="cap-form">
+          <div className="cap-warning">
+            无论是否启用，每次外部 A2A 委托前都须先确认接收方和外发内容。登记阶段不会发出任何委托。
+          </div>
+          <Agents
+            space={space}
+            query=""
+            data={agentDir}
+            refresh={async () => {
+              onRefreshAll();
+            }}
+          />
+          <div className="cap-actions justify-end pt-2">
+            <button type="button" className="lw-sub" onClick={onClose}>
+              完成
+            </button>
+          </div>
+        </div>
+      )}
+    </dialog>
+  );
+}
+
 function Connections({
   data,
   nodes,
@@ -500,17 +733,17 @@ function Connections({
   select,
 }: Props & { data: Catalog; refreshCatalog: () => void }) {
   const container = useRef<HTMLDivElement>(null);
-  function mcp() {
-    filter("MCP");
-    choose("");
-    search("");
-    more(24);
-    container.current?.scrollTo({ top: 0 });
-  }
-  const [query, search] = useState(""),
-    [kind, filter] = useState("全部"),
-    [device, choose] = useState("");
+  const [query, search] = useState("");
+  const [kind, filter] = useState<"全部" | CapKind>("全部");
+  const [device, chooseDevice] = useState("");
+  const [originFilter, setOriginFilter] = useState("全部来源");
+  const [selectedId, setSelectedId] = useState("");
+  const [mobileDetail, setMobileDetail] = useState(false);
+  const [addModalKind, setAddModalKind] = useState<CapKind | null>(null);
   const [access, setAccess] = useState<ToolDirectory>();
+  const [directory, setDirectory] = useState<AgentDirectory>();
+  const [unavailableA2A, setUnavailableA2A] = useState(false);
+
   const refreshAccess = useCallback(async () => {
     try {
       setAccess(await api.toolPolicies(space));
@@ -518,311 +751,431 @@ function Connections({
       setAccess(undefined);
     }
   }, [space]);
-  useEffect(() => {
-    void refreshAccess();
-  }, [refreshAccess]);
-  const effectiveNodes = (key: string) => {
-    const p = access?.policies.find((item) => item.key === key);
-    return access
-      ? nodes
-          .filter(
-            (n) =>
-              !n.revoked &&
-              (!p ? key.startsWith("skill:") : p.enabled && (!p.nodes.length || p.nodes.includes(n.id))),
-          )
-          .map((n) => n.id)
-      : [];
-  };
-  type Cap = {
-    identity?: string;
-    type: string;
-    name: string;
-    provider: string;
-    detail: string;
-    devices: string[];
-    action: string;
-    open: () => void;
-  };
-  const [directory, setDirectory] = useState<AgentDirectory>();
-  const [unavailable, missing] = useState(false);
-  const refresh = useCallback(async () => {
+
+  const refreshAgents = useCallback(async () => {
     try {
       setDirectory(await api.agents(space));
-      missing(false);
+      setUnavailableA2A(false);
     } catch {
-      missing(true);
+      setUnavailableA2A(true);
     }
   }, [space]);
+
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
-  const records: Cap[] = [];
-  for (const agent of directory?.agents || []) {
-    if (agent.retired) continue;
-    records.push({
-      type: "A2A",
-      name: agent.name,
-      provider: agent.endpoint,
-      detail: (agent.enabled ? "逐次确认" : "已停用") + " · " + agent.skills.join("、"),
-      devices: [],
-      action: "管理委托",
-      open: () => {
-        filter("A2A");
-        choose("");
-        search(agent.name);
-      },
+    void refreshAccess();
+    void refreshAgents();
+  }, [refreshAccess, refreshAgents]);
+
+  const refreshAll = useCallback(() => {
+    refreshCatalog();
+    void refreshAccess();
+    void refreshAgents();
+  }, [refreshCatalog, refreshAccess, refreshAgents]);
+
+  const activeNodes = nodes.filter((n) => !n.revoked);
+
+  const policyFor = (key?: string) => (key ? access?.policies.find((item) => item.key === key) : undefined);
+
+  const effectiveNodeIds = (key?: string) => {
+    if (!key) return [];
+    const p = policyFor(key);
+    return activeNodes
+      .filter((n) => (!p ? key.startsWith("skill:") : p.enabled && (!p.nodes.length || p.nodes.includes(n.id))))
+      .map((n) => n.id);
+  };
+
+  type CapEntry = {
+    id: string;
+    identity?: string;
+    kind: CapKind;
+    name: string;
+    origin: string;
+    stateText: string;
+    enabled: boolean;
+    description: string;
+    tools: string[];
+    devices: string[];
+    docPath?: string;
+    historyKey?: string;
+  };
+
+  const entries: CapEntry[] = [];
+  for (const d of data.docs.filter((item) => /^skills$/i.test(item.category))) {
+    const idKey = "skill:" + d.path;
+    const pol = policyFor(idKey);
+    const enabled = pol ? pol.enabled : true;
+    entries.push({
+      id: idKey,
+      identity: idKey,
+      kind: "技能",
+      name: d.title || d.path,
+      origin: "空间共享技能",
+      stateText: enabled ? "可用" : "已停用",
+      enabled,
+      description: d.snippet || "已保存技能文档（SKILL.md），按任务相关性注入上下文。",
+      tools: [d.path],
+      devices: effectiveNodeIds(idKey),
+      docPath: d.path,
+      historyKey: idKey,
     });
   }
-  const configure = () => {
+  for (const srv of data.servers) {
+    const pol = policyFor(srv.policy_key);
+    const enabled = Boolean(pol?.enabled);
+    entries.push({
+      id: "mcp:" + srv.policy_key,
+      identity: srv.policy_key,
+      kind: "MCP",
+      name: srv.name,
+      origin: srv.command ? "Hub 本地接入" : "Hub 远端接入",
+      stateText: enabled ? "可用" : pol?.version ? "已停用" : "未启用",
+      enabled,
+      description: [
+        srv.command ? `命令：${srv.command}` : srv.url ? `地址：${srv.url}` : "外部 MCP 服务",
+        srv.external_safe ? "允许外部安全场景" : "仅限内部私有空间",
+      ].join(" · "),
+      tools: srv.tools ?? [],
+      devices: effectiveNodeIds(srv.policy_key),
+      historyKey: "mcp:" + srv.name,
+    });
+  }
+  for (const agent of directory?.agents ?? []) {
+    if (agent.retired) continue;
+    entries.push({
+      id: "a2a:" + agent.id,
+      kind: "A2A",
+      name: agent.name,
+      origin: "外部 Agent 委托",
+      stateText: agent.enabled ? "逐次确认" : "已停用",
+      enabled: agent.enabled,
+      description: agent.endpoint,
+      tools: agent.skills ?? [],
+      devices: [],
+    });
+  }
+
+  const origins = ["全部来源", ...new Set(entries.map((e) => e.origin))];
+  const matchesBase = (r: CapEntry) =>
+    (!device || r.devices.includes(device)) &&
+    (originFilter === "全部来源" || r.origin === originFilter) &&
+    [r.name, r.origin, r.kind, r.description, ...r.tools]
+      .join(" ")
+      .toLowerCase()
+      .includes(query.trim().toLowerCase());
+
+  const filtered = entries.filter(matchesBase);
+  const list = filtered.filter((r) => kind === "全部" || r.kind === kind);
+  const current = list.find((r) => r.id === selectedId) ?? list[0];
+  const enabledCount = entries.filter((e) => e.enabled).length;
+  const pendingCount = entries.filter((e) => e.stateText === "未启用" || e.stateText === "逐次确认").length;
+
+  const configureModels = () => {
     const url = new URL(window.location.href);
     url.searchParams.set("tab", "capabilities");
     window.history.replaceState(null, "", url);
     go("settings");
   };
-  for (const n of nodes) {
-    if (n.revoked) continue;
-    for (const descriptor of n.harness_descriptors ?? []) {
-      const names = new Set(
-        [descriptor.default_model, ...(descriptor.available_models || [])].filter((m): m is string => !!m),
-      );
-      for (const model of names)
-        records.push({
-          type: "模型",
-          name: model,
-          provider: n.name + " · " + descriptor.id,
-          detail: [
-            n.state === "online" ? "在线" : "离线",
-            model === descriptor.default_model ? "默认模型" : "",
-            descriptor.models_probed ? "来自设备探测" : "来自设备配置",
-            descriptor.supported_efforts?.join(" / "),
-          ]
-            .filter(Boolean)
-            .join(" · "),
-          devices: [n.id],
-          action: "查看设备",
-          open: () => go("nodes"),
-        });
-    }
-    for (const harness of n.harness_instances || [])
-      records.push({
-        type: "执行器",
-        name: harness,
-        provider: n.name,
-        detail: n.state === "online" ? "节点在线 · 已报告此执行器" : "最近一次节点报告 · 当前未在线",
-        devices: [n.id],
-        action: "查看节点",
-        open: () => go("nodes"),
-      });
-  }
-  for (const cap of data.caps) {
-    const ids = cap.allowed_node_ids || [];
-    const devices = nodes.filter(
-      (n) =>
-        !n.revoked &&
-        (!ids.length || ids.includes(n.id)) &&
-        n.harness_instances?.includes(cap.harness_instance_id),
-    );
-    records.push({
-      type: "派工规则",
-      name: cap.name,
-      provider: cap.harness_instance_id + " · " + (cap.model || "默认模型"),
-      detail: [
-        cap.enabled ? "已启用" : "已停用",
-        cap.when_to_use,
-        devices.length ? "匹配设备 · " + devices.map((n) => n.name).join("、") : "暂无匹配设备",
-      ]
-        .filter(Boolean)
-        .join(" · "),
-      devices: devices.map((n) => n.id),
-      action: "管理派工规则",
-      open: configure,
-    });
-  }
-  for (const d of data.docs.filter((d) => /^skills$/i.test(d.category)))
-    records.push({
-      type: "技能",
-      name: d.title,
-      provider: "知识库 · " + d.path,
-      detail: "已保存技能文档，执行器是否加载需以本轮记录为准。",
-      identity: "skill:" + d.path,
-      devices: effectiveNodes("skill:" + d.path),
-      action: "查看技能",
-      open: () => doc(d.path),
-    });
-  for (const server of data.servers)
-    records.push({
-      type: "MCP",
-      name: server.name,
-      provider: "Hub · " + (server.command ? "本地服务 · " + server.command : "远端服务 · " + server.url),
-      detail: [
-        server.external_safe ? "允许外部安全场景" : "仅限内部",
-        server.tools?.length ? server.tools.join("、") : "暂无工具清单",
-      ].join(" · "),
-      identity: server.policy_key,
-      devices: effectiveNodes(server.policy_key),
-      action: "查看接入",
-      open: () => {
-        mcp();
-        search(server.name);
-      },
-    });
-  const [limit, more] = useState(24);
-  const grouped = new Map<string, Cap>();
-  const options: Cap[] = [];
-  for (const row of records) {
-    if (device && !row.devices.includes(device)) continue;
-    if (row.type !== "模型") {
-      options.push(row);
-      continue;
-    }
-    const k = row.name;
-    const old = grouped.get(k);
-    if (old) {
-      old.provider += "、" + row.provider;
-      old.devices = [...new Set([...old.devices, ...row.devices])];
-      old.detail += "\n" + row.provider + " · " + row.detail;
-    } else grouped.set(k, { ...row, detail: row.provider + " · " + row.detail });
-  }
-  options.push(...grouped.values());
-  const list = options.filter(
-    (c) =>
-      (kind === "全部" || c.type === kind) &&
-      (!device || c.devices.includes(device)) &&
-      [c.name, c.provider, c.detail, c.type].join(" ").toLowerCase().includes(query.trim().toLowerCase()),
-  );
+
+  const clearFilters = () => {
+    filter("全部");
+    chooseDevice("");
+    setOriginFilter("全部来源");
+    search("");
+    setMobileDetail(false);
+  };
+
+  const receipts =
+    current?.historyKey && access
+      ? access.receipts.filter((r) => r.key === current.historyKey)
+      : [];
+
   return (
-    <div ref={container} className="kg-page">
-      <header className="library-between">
-        <div>
-          <h2>
-            <Network />
-            能力接入
-          </h2>
-          <small>查看设备提供的执行器、派工规则和 Hub 接入。已配置的能力不代表本次执行调用过。</small>
-        </div>
-        <div className="library-row">
-          <NewSkill space={space} open={doc} />
-          <button className="library-sub" onClick={configure}>
-            模型与派工规则
-          </button>
-          <button className="library-cta" onClick={mcp}>
-            接入 MCP
-          </button>
-        </div>
-      </header>
-      <div className="library-row">
-        {["全部", "执行器", "模型", "派工规则", "技能", "MCP", "A2A"].map((k) => (
-          <button
-            className="library-sub"
-            aria-pressed={k === kind}
-            key={k}
-            onClick={() => {
-              filter(k);
-              more(24);
-              choose("");
-            }}
-          >
-            {k} {k === "全部" ? options.length : options.filter((x) => x.type === k).length}
-          </button>
-        ))}
-      </div>
-      <div className="library-row my-4">
-        <input
-          type="search"
-          aria-label="搜索能力"
-          placeholder="名称、提供方或工具"
-          value={query}
-          onChange={(e) => {
-            search(e.target.value);
-            more(24);
-          }}
-        />
-        {kind !== "A2A" && (
-          <select
-            value={device}
-            aria-label="按设备筛选"
-            onChange={(e) => {
-              choose(e.target.value);
-              more(24);
-            }}
-          >
-            <option value="">全部设备与 Hub</option>
-            {nodes
-              .filter((n) => !n.revoked)
-              .map((n) => (
-                <option key={n.id} value={n.id}>
-                  {n.name}
-                </option>
-              ))}
-          </select>
-        )}
-      </div>
-      {kind === "MCP" && (
-        <MCPConnect
-          servers={data.servers}
-          unavailable={data.errors.includes("MCP")}
-          refresh={() => {
-            search("");
-            choose("");
-            refreshCatalog();
-            void refreshAccess();
-          }}
-        />
-      )}
-      {kind === "A2A" ? (
-        <>
-          {unavailable && <p role="alert">无法获取外部委托记录，请重新加载。</p>}
-          <Agents data={directory} refresh={refresh} space={space} query={query} />
-        </>
-      ) : (
-        <div className="cap-list">
-          {list.slice(0, limit).map((item, i) => (
-            <article className="cap-card" key={[item.type, item.provider, item.name, i].join(":")}>
-              <small>
-                {item.type} · {item.provider}
-              </small>
-              <strong>{item.name}</strong>
-              {item.type === "模型" ? (
-                <details>
-                  <summary>查看设备配置 · {item.devices.length} 台</summary>
-                  <p style={{ whiteSpace: "pre-line" }}>{item.detail}</p>
-                </details>
-              ) : (
-                <p>{item.detail}</p>
-              )}
-              {item.identity && (
-                <ToolAccess
-                  key={item.identity}
-                  access={access}
-                  identity={item.identity}
-                  title={item.name}
-                  space={space}
-                  nodes={nodes}
-                  refresh={refreshAccess}
-                  select={select}
-                />
-              )}
-              <button className="library-sub" onClick={item.open}>
-                {item.action}
-                <ArrowUpRight size={14} />
-              </button>
-            </article>
-          ))}
-          {list.length > limit && (
-            <button className="library-sub" onClick={() => more(limit + 24)}>
-              显示更多 · 还有 {list.length - limit} 条
-            </button>
-          )}
-          {!list.length && (
+    <div ref={container} className="cap-page">
+      <div className="cap-wrap">
+        <div className="library-between cap-hd">
+          <div>
+            <h1>能力接入</h1>
             <p>
-              {query || device
-                ? "没有匹配的能力。"
-                : kind === "技能"
-                  ? "当前空间还没有技能文档。"
-                  : "当前没有此类接入。"}
+              当前空间 · {entries.length} 项能力，{enabledCount} 项已启用，{pendingCount} 项待配置或逐次确认
             </p>
-          )}
+          </div>
+          <div className="cap-actions">
+            <button type="button" className="lw-sub" onClick={configureModels}>
+              模型与派工规则 <ArrowUpRight size={14} />
+            </button>
+            <button
+              type="button"
+              className="lw-cta"
+              onClick={() => setAddModalKind(kind === "全部" ? "MCP" : kind)}
+            >
+              <Plus size={15} />
+              添加能力
+            </button>
+          </div>
         </div>
+
+        <div className="cap-grid" data-detail={mobileDetail && Boolean(current)}>
+          <section className="cap-left">
+            <div className="cap-tabs">
+              {(["全部", "技能", "MCP", "A2A"] as const).map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  aria-pressed={kind === k}
+                  onClick={() => {
+                    filter(k);
+                    setMobileDetail(false);
+                  }}
+                >
+                  {k}{" "}
+                  <small>{filtered.filter((r) => k === "全部" || r.kind === k).length}</small>
+                </button>
+              ))}
+            </div>
+
+            <div className="cap-find">
+              <label>
+                <Search size={14} />
+                <input
+                  type="search"
+                  aria-label="搜索能力"
+                  placeholder="搜索能力、工具或来源"
+                  value={query}
+                  onChange={(e) => search(e.target.value)}
+                />
+              </label>
+              <select
+                aria-label="按来源过滤"
+                value={originFilter}
+                onChange={(e) => setOriginFilter(e.target.value)}
+              >
+                {origins.map((o) => (
+                  <option key={o} value={o}>
+                    {o}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="按设备过滤"
+                value={device}
+                onChange={(e) => chooseDevice(e.target.value)}
+              >
+                <option value="">全部设备</option>
+                {activeNodes.map((n) => (
+                  <option key={n.id} value={n.id}>
+                    {n.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="cap-list-panel">
+              {list.map((r) => (
+                <button
+                  key={r.id}
+                  type="button"
+                  className="cap-option"
+                  aria-current={current?.id === r.id ? "true" : undefined}
+                  onClick={() => {
+                    setSelectedId(r.id);
+                    setMobileDetail(true);
+                  }}
+                >
+                  <CapIcon kind={r.kind} />
+                  <span className="cap-copy">
+                    <strong>{r.name}</strong>
+                    <small>
+                      {r.kind} · {r.origin}
+                      {r.devices.length > 0 ? ` · ${r.devices.length} 台设备` : ""}
+                    </small>
+                  </span>
+                  <CapStatePill text={r.stateText} />
+                  <ChevronRight size={15} className="shrink-0 text-ink-3" />
+                </button>
+              ))}
+              {!list.length && (
+                <div className="cap-empty">
+                  没有匹配的能力。
+                  <button type="button" className="lw-link" onClick={clearFilters}>
+                    清空筛选
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <details className="cap-explain">
+              <summary>技能、MCP 与 A2A 的权限边界说明</summary>
+              <p>
+                空间共享技能按任务选用；Hub 接入的 MCP 工具受空间与只读边界双重约束；A2A 外部委托每次发包前均需人工确认。
+              </p>
+            </details>
+          </section>
+
+          <section className="cap-detail" aria-label="能力详情">
+            {current ? (
+              <>
+                <button
+                  type="button"
+                  className="cap-back"
+                  onClick={() => setMobileDetail(false)}
+                >
+                  <ArrowLeft size={14} /> 返回列表
+                </button>
+                <div className="cap-title">
+                  <CapIcon kind={current.kind} />
+                  <div className="min-w-0 flex-1">
+                    <strong>{current.name}</strong>
+                    <small>
+                      {current.kind} · {current.origin}
+                    </small>
+                  </div>
+                  <CapStatePill text={current.stateText} />
+                </div>
+
+                <p>{current.description}</p>
+
+                {current.tools.length > 0 && (
+                  <div className="cap-section">
+                    <h3>
+                      <Server size={15} />
+                      {current.kind === "技能"
+                        ? "技能文件"
+                        : current.kind === "MCP"
+                          ? `可用工具 (${current.tools.length})`
+                          : `声明技能 (${current.tools.length})`}
+                    </h3>
+                    <div className="cap-tools">
+                      {current.tools.map((t) => (
+                        <span key={t} className="cap-tool-chip">
+                          {t}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {current.kind !== "A2A" && activeNodes.length > 0 && (
+                  <div className="cap-section">
+                    <h3>
+                      <Monitor size={15} />
+                      按设备可用矩阵
+                    </h3>
+                    <div className="cap-matrix">
+                      {activeNodes.map((n) => {
+                        const allowed = current.devices.includes(n.id);
+                        return (
+                          <div key={n.id} className="cap-machine">
+                            <span className="truncate font-medium text-ink">{n.name}</span>
+                            <small className="ml-auto">
+                              {n.state === "online" ? "在线" : "离线"}
+                            </small>
+                            <CapStatePill text={allowed ? "可用" : "未启用"} />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {current.identity && (
+                  <div className="cap-section">
+                    <ToolAccess
+                      key={current.identity}
+                      access={access}
+                      identity={current.identity}
+                      title={current.name}
+                      space={space}
+                      nodes={nodes}
+                      refresh={refreshAccess}
+                      select={select}
+                    />
+                  </div>
+                )}
+
+                {current.docPath && (
+                  <div className="cap-actions pt-2">
+                    <button
+                      type="button"
+                      className="lw-sub"
+                      onClick={() => doc(current.docPath!)}
+                    >
+                      打开技能原文 <ArrowUpRight size={14} />
+                    </button>
+                  </div>
+                )}
+
+                {current.kind === "A2A" && (
+                  <div className="cap-section">
+                    {unavailableA2A && <p role="alert">无法获取外部委托记录，请重新加载。</p>}
+                    <Agents
+                      space={space}
+                      query={current.name}
+                      data={directory}
+                      refresh={refreshAgents}
+                    />
+                  </div>
+                )}
+
+                {receipts.length > 0 && (
+                  <div className="cap-section">
+                    <h3>
+                      <History size={15} />
+                      最近调用回执 ({receipts.length})
+                    </h3>
+                    <div>
+                      {receipts.slice(0, 8).map((r) => (
+                        <div key={r.run + r.at} className="cap-receipt">
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate text-xs font-medium text-ink">
+                              {r.action} · {r.ok ? "成功" : "失败"}
+                            </div>
+                            <small>
+                              {new Date(r.at).toLocaleString("zh-CN")} ·{" "}
+                              {activeNodes.find((n) => n.id === r.node)?.name || r.node}
+                            </small>
+                          </div>
+                          {r.thread && (
+                            <button
+                              type="button"
+                              className="lw-link shrink-0"
+                              onClick={() => select(r.thread)}
+                            >
+                              回到会话 <ArrowUpRight size={13} />
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="cap-empty">
+                <p>从左侧选择一项能力查看设备可用矩阵、工具列表与调用回执。</p>
+                <button
+                  type="button"
+                  className="lw-cta mt-2"
+                  onClick={() => setAddModalKind("MCP")}
+                >
+                  <Plus size={14} /> 添加第一项能力
+                </button>
+              </div>
+            )}
+          </section>
+        </div>
+      </div>
+
+      {addModalKind && (
+        <AddCapabilityModal
+          space={space}
+          initialKind={addModalKind}
+          servers={data.servers}
+          unavailableMCP={data.errors.includes("MCP")}
+          agentDir={directory}
+          onClose={() => setAddModalKind(null)}
+          onOpenDoc={doc}
+          onRefreshAll={refreshAll}
+        />
       )}
     </div>
   );

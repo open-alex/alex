@@ -228,18 +228,21 @@ func TestGoalParentStageBoundaries(t *testing.T) {
 		return domain.GoalRevision{}
 	}
 	change(domain.GoalChange{Action: "vision", Name: "愿景"}, nil)
-	create := domain.GoalChange{Action: "create", Name: "父目标", Vision: get("愿景").Id, Due: "2030-01-01", Next: "记录", Standard: "核对"}
+	create := domain.GoalChange{Action: "create", Name: "父目标", Vision: get("愿景").Id, Due: "2030-01-01", Next: "记录", Standard: "核对子目标完成"}
 	change(create, nil)
 	id := get("父目标").Id
 	create.Parent = id
 	create.Name = "子目标"
 	change(create, nil)
 	child := get("子目标").Id
-	progress := domain.GoalChange{Id: id, Action: "progress", Version: 1, Note: "已复核", Next: "验收", Evidence: "核对原文"}
+	reqChildren := []string{child}
+	change(domain.GoalChange{Action: "edit", Id: id, Version: 1, Name: "父目标", Due: "2030-01-01", Next: "记录", Standard: "核对子目标完成", Reason: "声明子目标依赖", RequiredChildren: &reqChildren}, nil)
+	progress := domain.GoalChange{Id: id, Action: "progress", Version: 2, Note: "已复核", Next: "验收", Evidence: "核对原文"}
 	change(progress, nil)
-	finish := domain.GoalChange{Id: id, Action: "finish", Version: 2, Note: "核验通过"}
+	finish := domain.GoalChange{Id: id, Action: "finish", Version: 3, Note: "核验通过"}
 	change(finish, domain.ErrConflict)
 	progress.Id = child
+	progress.Version = 1
 	change(progress, nil)
 	change(domain.GoalChange{Action: "pause", Id: child, Version: 2, Reason: "边界"}, nil)
 	finish.Id = child
@@ -249,9 +252,9 @@ func TestGoalParentStageBoundaries(t *testing.T) {
 	finish.Version = 4
 	change(finish, nil)
 	finish.Id = id
-	finish.Version = 2
+	finish.Version = 3
 	change(finish, nil)
-	change(domain.GoalChange{Action: "stage", Id: id, Version: 3, Next: "验证", Due: "2030-06-01", Standard: "新样本", Reason: "已对齐"}, nil)
+	change(domain.GoalChange{Action: "stage", Id: id, Version: 4, Next: "验证", Due: "2030-06-01", Standard: "新样本", Reason: "已对齐"}, nil)
 	if g := get("父目标"); g.Phase != 2 || g.Status != "active" || g.Evidence != "" {
 		t.Fatal(g)
 	}

@@ -126,7 +126,7 @@ func (s *Server) handleGoals(w http.ResponseWriter, r *http.Request, scope domai
 	w.WriteHeader(http.StatusNoContent)
 }
 func mapGoalChange(x openapi.GoalChange) domain.GoalChange {
-	y := domain.GoalChange{ImportRow: x.ImportRow, Criterion: x.Criterion, Cursor: x.Cursor, ProjectIDs: x.ProjectIds, RelatedThreads: x.RelatedThreads,
+	y := domain.GoalChange{ImportRow: x.ImportRow, Criterion: x.Criterion, Cursor: x.Cursor, ProjectIDs: x.ProjectIds, RelatedThreads: x.RelatedThreads, RequiredChildren: x.RequiredChildren,
 		Action:   x.Action,
 		Id:       x.Id,
 		Version:  x.Version,
@@ -156,8 +156,11 @@ func mapGoalChange(x openapi.GoalChange) domain.GoalChange {
 		}
 		y.Reviews = append(y.Reviews, review)
 	}
-	for _, m := range x.Metrics {
-		y.Metrics = append(y.Metrics, domain.GoalMetric{Name: m.Name, Unit: m.Unit, Direction: m.Direction, Baseline: m.Baseline, Current: m.Current, Target: m.Target})
+	if x.Metrics != nil {
+		y.Metrics = make([]domain.GoalMetric, 0, len(x.Metrics))
+		for _, m := range x.Metrics {
+			y.Metrics = append(y.Metrics, domain.GoalMetric{Name: m.Name, Unit: m.Unit, Direction: m.Direction, Baseline: m.Baseline, Current: m.Current, Target: m.Target})
+		}
 	}
 	return y
 }
@@ -186,6 +189,7 @@ func mapGoalRevision(x domain.GoalRevision) openapi.GoalRevision {
 		Phase:          x.Phase,
 		Status:         x.Status,
 		Decision:       x.Decision,
+		DecisionAt:     x.DecisionAt,
 		Previous:       x.Previous,
 		Rationale:      x.Rationale,
 		Action:         x.Action,
@@ -206,6 +210,9 @@ func mapGoalRevision(x domain.GoalRevision) openapi.GoalRevision {
 	}
 	if x.RelatedThreads != nil {
 		y.RelatedThreads = &x.RelatedThreads
+	}
+	if x.RequiredChildren != nil {
+		y.RequiredChildren = &x.RequiredChildren
 	}
 	for _, m := range x.Metrics {
 		y.Metrics = append(y.Metrics, openapi.GoalMetric{Name: m.Name, Unit: m.Unit, Direction: m.Direction, Baseline: m.Baseline, Current: m.Current, Target: m.Target})

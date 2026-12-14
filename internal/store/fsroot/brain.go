@@ -23,9 +23,10 @@ var validBrainCategories = []string{"knowledge", "adrs", "postmortems", "project
 // using os.Root containment, per-tenant physical partitioning, atomic writes, YAML frontmatter,
 // and automatic Git commits.
 type BrainStore struct {
-	hubRoot *HubRoot
-	gitSem  chan struct{} // cap-1 semaphore serializing brain/.git index operations with ctx awareness
-	onWrite func(ctx context.Context, scope domain.AuthScope, doc domain.BrainDoc)
+	hubRoot  *HubRoot
+	gitSem   chan struct{} // cap-1 semaphore serializing brain/.git index operations with ctx awareness
+	onWrite  func(ctx context.Context, scope domain.AuthScope, doc domain.BrainDoc)
+	onDelete func(ctx context.Context, scope domain.AuthScope, docPath string)
 }
 
 // NewBrainStore constructs a BrainStore backed by hubRoot.
@@ -40,6 +41,12 @@ func NewBrainStore(hubRoot *HubRoot) *BrainStore {
 // (e.g. to incrementally refresh the derived SAG2 search index).
 func (b *BrainStore) SetOnWriteHook(fn func(ctx context.Context, scope domain.AuthScope, doc domain.BrainDoc)) {
 	b.onWrite = fn
+}
+
+// SetOnDeleteHook registers an optional observer invoked after each successful Brain document deletion
+// (e.g. to purge derived SAG2 FTS/graph index chunks).
+func (b *BrainStore) SetOnDeleteHook(fn func(ctx context.Context, scope domain.AuthScope, docPath string)) {
+	b.onDelete = fn
 }
 
 func validateBrainTenant(scope domain.AuthScope) (string, error) {
@@ -209,6 +216,40 @@ func (b *BrainStore) ReadDoc(_ context.Context, scope domain.AuthScope, relPath 
 	return doc, nil
 }
 
+// DeleteDoc removes one Markdown document under brain/tenants/<tenant_id>/ via os.Root,
+// commits the removal to brain/.git, and notifies any registered index cleanup hook.
+func (b *BrainStore) DeleteDoc(ctx context.Context, scope domain.AuthScope, relPath string) error {
+	if b == nil || b.hubRoot == nil || b.hubRoot.Root == nil {
+		return fmt.Errorf("brain.delete: hub root unavailable")
+	}
+	tenantID, err := validateBrainTenant(scope)
+	if err != nil {
+		return err
+	}
+	clean := filepath.ToSlash(filepath.Clean(strings.TrimPrefix(filepath.ToSlash(strings.TrimSpace(relPath)), "/")))
+	if clean == "" || clean == "." || strings.HasPrefix(clean, "..") || filepath.IsAbs(clean) || !strings.HasSuffix(strings.ToLower(clean), ".md") {
+		return fmt.Errorf("invalid brain path %q: %w", relPath, domain.ErrInvalidInput)
+	}
+	if clean == domain.OwnerProfileBrainPath || clean == domain.OwnerSuggestionsBrainPath || strings.HasPrefix(clean, "masks/") {
+		return fmt.Errorf("protected system brain doc %q cannot be forgotten: %w", clean, domain.ErrForbidden)
+	}
+	relUnderBrain := filepath.Join("tenants", tenantID, filepath.FromSlash(clean))
+	relUnderHub := filepath.Join("brain", relUnderBrain)
+	if err := b.hubRoot.Root.Remove(relUnderHub); err != nil {
+		if os.IsNotExist(err) {
+			return domain.ErrNotFound
+		}
+		return fmt.Errorf("brain.delete(%s): %w", clean, err)
+	}
+	if err := b.commitBrainFile(ctx, relUnderBrain, "brain: forget "+clean); err != nil {
+		slog.Warn("brain git delete commit failed", "path", clean, "err", err)
+	}
+	if b.onDelete != nil {
+		b.onDelete(ctx, scope, clean)
+	}
+	return nil
+}
+
 // ListDocs enumerates Markdown documents under brain/tenants/<tenant_id>/ matching optional spaceID and Visibility.
 func (b *BrainStore) ListDocs(_ context.Context, scope domain.AuthScope, spaceID string, vis domain.Visibility) ([]domain.BrainDoc, error) {
 	if b == nil || b.hubRoot == nil || b.hubRoot.Root == nil {
@@ -347,7 +388,7 @@ func (b *BrainStore) commitBrainFile(ctx context.Context, relUnderBrain, message
 			return fmt.Errorf("brain.git.init: %w (%s)", initErr, strings.TrimSpace(string(out)))
 		}
 	}
-	addCmd := exec.CommandContext(ctx, "git", "-C", brainDir, "add", "--", relUnderBrain)
+	addCmd := exec.CommandContext(ctx, "git", "-C", brainDir, "add", "-A", "--", relUnderBrain)
 	if out, err := addCmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("brain.git.add: %w (%s)", err, strings.TrimSpace(string(out)))
 	}

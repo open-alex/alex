@@ -47,13 +47,22 @@ export function gateDestination(
   };
 }
 
+function isDeferredGate(g: GateDTO, now: number): boolean {
+  return Boolean(g.deferred_until && Date.parse(g.deferred_until) > now);
+}
+
 // Keep one destination per conversation, but account for every distinct decision.
 export function decisionGroups(gates: GateDTO[], main: string, streams: Stream[], matters: MatterDTO[]) {
   const groups = new Map<string, { dest: Destination; labels: Set<string>; count: number }>();
   const seen = new Set<string>();
   const now = Date.now();
   for (const gate of gates) {
-    if (gate.state !== "open" || seen.has(gate.id) || (gate.expires_at && Date.parse(gate.expires_at) <= now))
+    if (
+      gate.state !== "open" ||
+      seen.has(gate.id) ||
+      (gate.expires_at && Date.parse(gate.expires_at) <= now) ||
+      isDeferredGate(gate, now)
+    )
       continue;
     const dest = gateDestination(gate, main, streams, matters);
     if (!dest) continue;
@@ -95,7 +104,8 @@ export function useDecisionNotices(
       previous.current = undefined;
       return;
     }
-    const ids = new Set(gates.map((g) => g.id));
+    const now = Date.now();
+    const ids = new Set(gates.filter((g) => !isDeferredGate(g, now)).map((g) => g.id));
     const last = previous.current;
     const review = new Set(streams.filter((s) => streamStatus(s) === "待验收").map((s) => s.id));
     const blocked = new Set(streams.filter((s) => streamStatus(s) === "未派发").map((s) => s.id));

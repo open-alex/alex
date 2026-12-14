@@ -1,6 +1,6 @@
-import { runUsage, sessionUsage } from "../../lib/cacheUsage";
 import { useEffect, useState } from "react";
 import { Check, Copy, History, RotateCcw, Terminal, X } from "lucide-react";
+import { TokenUsage } from "./TokenUsage";
 import type {
   ChannelBindingDTO,
   EventDTO,
@@ -119,13 +119,13 @@ export function SessionInspectorDrawer({
 
   return (
     <aside
-      aria-label="Session Inspector"
+      aria-label="会话检查器"
       className="ade-drawer-in flex h-full w-full shrink-0 flex-col border-l border-line bg-inset/40 dark:bg-page/40 sm:w-[360px] xl:w-[388px]"
     >
       {/* Inspector Header */}
       <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-line px-3">
         <SlidingTabs
-          ariaLabel="Inspector sections"
+          ariaLabel="检查器分区"
           variant="pill"
           value={activeTab}
           onChange={onTabChange}
@@ -133,7 +133,7 @@ export function SessionInspectorDrawer({
         />
         <button
           type="button"
-          aria-label="Close Inspector"
+          aria-label="关闭检查器"
           onClick={onClose}
           className="ade-press inline-flex size-7 shrink-0 items-center justify-center rounded-[7px] text-ink-3 hover:bg-hover hover:text-ink"
         >
@@ -145,22 +145,24 @@ export function SessionInspectorDrawer({
       <div className="min-h-0 flex-1 overflow-y-auto p-3.5">
         {activeTab === "session" && (
           <div key="insp-session" className="ade-tab-enter space-y-4 text-[12px]">
+            <TokenUsage runs={runs} selected={selectedRun} />
+
             {/* Active Runtime Summary */}
             <div className="space-y-1.5">
-              <div className="text-[10.5px] font-semibold uppercase tracking-wider text-ink-3">
-                Runtime Summary
+              <div className="text-[11px] font-semibold tracking-wider text-ink-3">
+                运行摘要
               </div>
               <div className="ade-card space-y-2 p-3">
                 {thread && (
                   <div className="flex items-center justify-between gap-2">
-                    <span className="shrink-0 text-ink-3">Thread</span>
+                    <span className="shrink-0 text-ink-3">会话</span>
                     <span className="truncate font-mono text-[11px] text-ink-2" title={thread.id}>
-                      {thread.kind} · {thread.id.slice(0, 8)}
+                      {thread.kind === "main" ? "总台" : thread.kind === "matter" ? "事项" : "话题"} · {thread.id.slice(0, 8)}
                     </span>
                   </div>
                 )}
                 <div className="flex items-center justify-between gap-2">
-                  <span className="shrink-0 text-ink-3">Source</span>
+                  <span className="shrink-0 text-ink-3">来源渠道</span>
                   <span className="truncate font-mono text-ink" title={normalizeSourceChannel(sourceChannel)}>
                     {normalizeSourceChannel(sourceChannel)}
                   </span>
@@ -168,7 +170,7 @@ export function SessionInspectorDrawer({
                 {sourceActor && sourceActor.trim() !== "" && (
                   <div className="flex items-center justify-between gap-2">
                     <span className="shrink-0 text-ink-3">
-                      {isOpaqueActorId(sourceActor) ? "Sender ID" : "Sender"}
+                      {isOpaqueActorId(sourceActor) ? "发送者 ID" : "发送者"}
                     </span>
                     <span
                       title={sourceActor}
@@ -181,7 +183,7 @@ export function SessionInspectorDrawer({
                   </div>
                 )}
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-ink-3">Active Agent</span>
+                  <span className="text-ink-3">当前执行器</span>
                   <span className="inline-flex items-center gap-1.5 font-medium text-ink">
                     {selectedRun ? (
                       <>
@@ -194,36 +196,27 @@ export function SessionInspectorDrawer({
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-ink-3">Model</span>
+                  <span className="text-ink-3">模型</span>
                   <span className="truncate font-mono text-ink">
-                    {selectedRun?.model || "Auto"}
+                    {selectedRun?.model || "自动"}
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-ink-3">Node</span>
+                  <span className="text-ink-3">执行节点</span>
                   <span className="font-mono text-ink">
                     {selectedRun?.node_id ? `@${selectedRun.node_id}` : "—"}
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-ink-3">Total Runs</span>
+                  <span className="text-ink-3">运行次数</span>
                   <span className="font-mono tabular-nums text-ink">{runs.length}</span>
                 </div>
                 {matter && (
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-ink-3">Spend / Cap</span>
+                    <span className="text-ink-3">已用 / 预算上限</span>
                     <span className="font-mono tabular-nums text-ink">
                       {formatUSD(matter.spent_usd)}
                       {matter.max_budget_usd ? ` / ${formatUSD(matter.max_budget_usd)}` : ""}
-                    </span>
-                  </div>
-                )}
-                <p>会话合计 · {sessionUsage(runs)}</p>
-                {selectedRun && ((selectedRun.tokens_in ?? 0) > 0 || (selectedRun.tokens_out ?? 0) > 0) && (
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-ink-3">最近运行</span>
-                    <span className="font-mono tabular-nums text-ink-2">
-                      {runUsage(selectedRun)}
                     </span>
                   </div>
                 )}
@@ -293,9 +286,9 @@ export function SessionInspectorDrawer({
             {/* Terminal Takeover (tucked cleanly in Inspector, never cluttering main canvas) */}
             {latestWithResume?.resume_command && (
               <div className="space-y-1.5">
-                <div className="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-ink-3">
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-ink-3">
                   <Terminal className="size-3" />
-                  Terminal Takeover
+                  终端接管命令
                 </div>
                 <div className="ade-card space-y-2 p-3">
                   <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded-control bg-inset p-2.5 font-mono text-[11px] leading-relaxed text-ink-2">
@@ -312,7 +305,7 @@ export function SessionInspectorDrawer({
                     }}
                   >
                     {copiedCmd ? <Check className="size-3 text-green" /> : <Copy className="size-3" />}
-                    {copiedCmd ? "Copied to clipboard" : "Copy Resume Command"}
+                    {copiedCmd ? "已复制到剪贴板" : "复制终端续接命令"}
                   </Button>
                 </div>
               </div>
@@ -320,11 +313,11 @@ export function SessionInspectorDrawer({
 
             {/* Hidden Checkpoints & Rollback */}
             <div className="space-y-1.5">
-              <div className="text-[10.5px] font-semibold uppercase tracking-wider text-ink-3">
-                Worktree Checkpoints ({checkpointRuns.length})
+              <div className="text-[11px] font-semibold tracking-wider text-ink-3">
+                代码检查点 ({checkpointRuns.length})
               </div>
               {checkpointRuns.length === 0 ? (
-                <p className="text-ink-3">No worktree checkpoints recorded yet.</p>
+                <p className="text-ink-3">暂未记录工作树检查点。</p>
               ) : (
                 <div className="space-y-1.5">
                   {checkpointRuns.map((cr) => (
@@ -347,7 +340,7 @@ export function SessionInspectorDrawer({
                         onClick={() => void onRollback(cr.id, cr.last_checkpoint_ref!)}
                       >
                         <RotateCcw className="size-3" />
-                        Rollback
+                        回滚
                       </Button>
                     </div>
                   ))}
@@ -401,20 +394,20 @@ export function SessionInspectorDrawer({
               </div>
 
               <SlidingTabs
-                ariaLabel="Raw log format"
+                ariaLabel="日志查看模式"
                 variant="segmented"
                 value={logMode}
                 onChange={setLogMode}
                 items={[
-                  { id: "events", label: "Events" },
-                  { id: "transcript", label: "NDJSON" },
+                  { id: "events", label: "事件流" },
+                  { id: "transcript", label: "完整输出" },
                 ]}
               />
             </div>
 
             {logMode === "events" ? (
               runEvents.length === 0 ? (
-                <p className="py-6 text-center text-[12px] text-ink-3">No raw events recorded.</p>
+                <p className="py-6 text-center text-[12px] text-ink-3">暂无运行事件记录。</p>
               ) : (
                 <ol className="space-y-1.5">
                   {runEvents.map((ev) => (
@@ -450,7 +443,7 @@ export function SessionInspectorDrawer({
             ) : (
               <div className="space-y-2">
                 <div className="flex items-center justify-between text-[11px] text-ink-3">
-                  <span>Cold NDJSON transcript</span>
+                  <span>冷存储原始输出（NDJSON）</span>
                   {selectedRun && (
                     <button
                       type="button"
@@ -458,12 +451,12 @@ export function SessionInspectorDrawer({
                       className="inline-flex items-center gap-1 text-ink-2 hover:text-ink"
                     >
                       <History className="size-3" />
-                      Reload
+                      重新加载
                     </button>
                   )}
                 </div>
                 <pre className="max-h-[520px] overflow-auto rounded-control bg-surface p-2.5 font-mono text-[11px] leading-relaxed text-ink shadow-hairline">
-                  {transcript.trim() || "(no cold transcript lines recorded yet)"}
+                  {transcript.trim() || "（暂未记录原始输出）"}
                 </pre>
               </div>
             )}

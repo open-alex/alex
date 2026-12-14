@@ -197,9 +197,11 @@ type GateRepo interface {
 	CreateGate(ctx context.Context, scope AuthScope, g Gate) error
 	GetGate(ctx context.Context, scope AuthScope, id string) (Gate, error)
 	ListOpenGates(ctx context.Context, scope AuthScope, spaceID string, limit int) ([]Gate, error)
+	ListRecentResolvedGates(ctx context.Context, scope AuthScope, spaceID string, limit int) ([]Gate, error)
 	LatestDecisions(ctx context.Context, scope AuthScope, spaceID string, matterIDs []string) (map[string]Gate, error)
 	ListGatesByMatter(ctx context.Context, scope AuthScope, matterID string) ([]Gate, error)
 	ListGatesByThread(ctx context.Context, scope AuthScope, threadID string) ([]Gate, error)
+	DeferGate(ctx context.Context, scope AuthScope, id string, deferredUntil time.Time, note string, updatedAt time.Time) error
 	TransitionGateState(ctx context.Context, scope AuthScope, id string, from, to GateState, chosenOption, note string, resolvedAt *time.Time, updatedAt time.Time) error
 }
 
@@ -298,6 +300,7 @@ type BrainStore interface {
 	ReadDoc(ctx context.Context, scope AuthScope, relPath string, vis Visibility) (BrainDoc, error)
 	ListDocs(ctx context.Context, scope AuthScope, spaceID string, vis Visibility) ([]BrainDoc, error)
 	SearchDocs(ctx context.Context, scope AuthScope, spaceID, query string, vis Visibility, limit int) ([]BrainSearchHit, error)
+	DeleteDoc(ctx context.Context, scope AuthScope, relPath string) error
 }
 
 // SecretStore manages space-scoped AEAD-encrypted secrets without exposing plaintext to prompts/logs.

@@ -1,5 +1,6 @@
 import {SessionMenu, type MenuData} from "../components/workspace/SessionMenu";
-import {activeStates,closedMessage,confirmClosure,confirmStop} from "../lib/workStatus";
+import { ClosingDialog } from "../components/workspace/LiveWork";
+import {activeStates,closedMessage} from "../lib/workStatus";
 import { useMatterPresence } from "../lib/decisionNotices";
 import { useWorkspace, runSource } from "../components/workspace/session";
 import { RunFiles } from "../components/workspace/Review";
@@ -285,6 +286,12 @@ export default function ThreadView({
   const [promoteTitle, setPromoteTitle] = useState("");
   const [promoteFork, setPromoteFork] = useState(true);
   const [promoting, setPromoting] = useState(false);
+  const [pendingClose, setPendingClose] = useState<{
+    nextState: MoveMatterRequest["state"];
+    reason: string;
+  } | null>(null);
+  const [pendingStopRunId, setPendingStopRunId] = useState<string | null>(null);
+  const [closingBusy, setClosingBusy] = useState(false);
 
   const catalog = useMemo(() => resolveHarnessCatalog(nodes), [nodes]);
   const effectiveAgent = useMemo<AgentSelection>(
@@ -768,7 +775,11 @@ export default function ThreadView({
     if (!matter || matter.state === nextState) return;
     const closing = nextState === "done" || nextState === "canceled";
     const reopening = isTerminalMatterState(matter.state) && !closing;
-    if (!confirmed && !confirmClosure(matter,nextState,openGates.length)) return;
+    if (!confirmed && closing) {
+      setPendingClose({ nextState, reason });
+      return;
+    }
+    setClosingBusy(true);
     try {
       const moved = await api.moveMatter(matter.id, nextState, reason);
       const label = getMatterStateMeta(nextState).label;
@@ -779,9 +790,12 @@ export default function ThreadView({
       } else {
         onNotify("success", `状态已更新为「${label}」`);
       }
+      setPendingClose(null);
       await Promise.all([loadDetail(), onGlobalRefresh()]);
     } catch (err) {
       onNotify("error", err instanceof Error ? err.message : "状态更新失败");
+    } finally {
+      setClosingBusy(false);
     }
   };
 
@@ -851,13 +865,21 @@ export default function ThreadView({
   };
 
   const handleCancelRun = async (runId: string) => {
+    setPendingStopRunId(runId);
+  };
+
+  const confirmCancelRun = async () => {
+    if (!pendingStopRunId || closingBusy) return;
+    setClosingBusy(true);
     try {
-      if (!confirmStop(true)) return;
-      const stopped = await api.cancelRun(runId);
+      const stopped = await api.cancelRun(pendingStopRunId);
+      setPendingStopRunId(null);
       onNotify("info", stopped.state === "canceled" ? "本次执行已取消" : "已请求停止，等待节点回执");
       await loadDetail();
     } catch (err) {
       onNotify("error", err instanceof Error ? err.message : "中断失败");
+    } finally {
+      setClosingBusy(false);
     }
   };
 
@@ -1886,6 +1908,52 @@ export default function ThreadView({
         onClose={() => setMdExpanded(false)}
         onSend={() => void handleSendTurn(false)}
       />
+
+      {pendingClose && matter && (
+        <ClosingDialog
+          matter={matter}
+          actionLabel={getMatterStateMeta(pendingClose.nextState).label}
+          busy={closingBusy}
+          onCancel={() => {
+            if (!closingBusy) setPendingClose(null);
+          }}
+          onConfirm={() => void handleMoveMatter(pendingClose.nextState, pendingClose.reason, true)}
+        />
+      )}
+
+      {pendingStopRunId && (
+        <dialog
+          className="lw-modal"
+          ref={(el) => {
+            if (el && !el.open) el.showModal();
+          }}
+          onCancel={(e) => {
+            if (closingBusy) e.preventDefault();
+            else setPendingStopRunId(null);
+          }}
+        >
+          <h2>确认停止这次执行？</h2>
+          <p>将撤销本次执行的未决审批，保留事项和其他执行。如果队列中还有待发消息，停止后排队消息可能继续执行。</p>
+          <div className="lw-row lw-modal-actions">
+            <button
+              type="button"
+              className="lw-sub"
+              disabled={closingBusy}
+              onClick={() => setPendingStopRunId(null)}
+            >
+              继续执行
+            </button>
+            <button
+              type="button"
+              className="lw-cta"
+              disabled={closingBusy}
+              onClick={() => void confirmCancelRun()}
+            >
+              {closingBusy ? "正在停止…" : "确认只停止运行"}
+            </button>
+          </div>
+        </dialog>
+      )}
     </div>
   );
 }

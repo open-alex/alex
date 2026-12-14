@@ -704,6 +704,40 @@ func (s *Server) handleResolveGate(w http.ResponseWriter, r *http.Request, scope
 	writeJSON(w, http.StatusOK, toGateDTO(g))
 }
 
+func (s *Server) handleDeferGate(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	gateID := r.PathValue("id")
+	var req openapi.DeferGateRequest
+	if err := readJSON(w, r, &req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	mins := 60
+	if req.SnoozeMinutes != nil && *req.SnoozeMinutes > 0 {
+		mins = *req.SnoozeMinutes
+	}
+	var note string
+	if req.Note != nil {
+		note = *req.Note
+	}
+	g, err := s.engine.DeferGate(r.Context(), scope, gateID, mins, note)
+	if err != nil {
+		code := http.StatusInternalServerError
+		switch {
+		case errors.Is(err, domain.ErrForbidden):
+			code = http.StatusForbidden
+		case errors.Is(err, domain.ErrAlreadyResolved), errors.Is(err, domain.ErrConflict):
+			code = http.StatusConflict
+		case errors.Is(err, domain.ErrNotFound):
+			code = http.StatusNotFound
+		case errors.Is(err, domain.ErrInvalidInput):
+			code = http.StatusBadRequest
+		}
+		writeJSONError(w, code, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, toGateDTO(g))
+}
+
 func (s *Server) writeMovedMatter(w http.ResponseWriter, r *http.Request, scope domain.AuthScope, m domain.Matter) {
 	runs, err := s.store.Runs().ListRunsByMatter(r.Context(), scope, m.ID)
 	if err != nil {

@@ -35,6 +35,7 @@ type GoalChange struct {
 	Criterion                 int               `json:"criterion,omitzero"`
 	ProjectIDs                *[]string         `json:"project_ids,omitzero"`
 	RelatedThreads            *[]string         `json:"related_threads,omitzero"`
+	RequiredChildren          *[]string         `json:"required_children,omitzero"`
 	FollowStep                string            `json:"-"`
 	Cursor                    string            `json:"cursor,omitempty"`
 	SourceOrder               string            `json:"-"`
@@ -68,54 +69,56 @@ type GoalChange struct {
 
 // GoalRevision describes an immutable stage snapshot.
 type GoalRevision struct {
-	ImportRow       int          `json:"import_row,omitzero"`
-	ImportThread    string       `json:"import_thread,omitempty"`
-	ImportTurn      string       `json:"import_turn,omitempty"`
-	Checks          []GoalCheck  `json:"checks,omitempty"`
-	Started         string       `json:"started,omitempty"`
-	Topics          []string     `json:"-"`
-	ProjectIDs      []string     `json:"project_ids,omitempty"`
-	RelatedThreads  []string     `json:"related_threads,omitempty"`
-	FollowStep      string       `json:"follow_step,omitempty"`
-	ShareRole       string       `json:"share_role,omitempty"`
-	DecisionOrder   string       `json:"decisionOrder,omitempty"`
-	PreviousOrder   string       `json:"previousOrder,omitempty"`
-	PlanQuestionIDs []string     `json:"planQuestionIds,omitempty"`
-	PlanSource      string       `json:"planSource,omitempty"`
-	RunID           string       `json:"run_id,omitempty"`
-	ReceiptID       string       `json:"receipt_id,omitempty"`
-	Id              string       `json:"id"`
-	Version         int          `json:"version"`
-	Name            string       `json:"name"`
-	Vision          string       `json:"vision"`
-	Parent          string       `json:"parent"`
-	Cycle           string       `json:"cycle"`
-	Due             string       `json:"due"`
-	Standard        string       `json:"standard"`
-	Next            string       `json:"next"`
-	Blocker         string       `json:"blocker"`
-	Note            string       `json:"note"`
-	Reason          string       `json:"reason"`
-	Evidence        string       `json:"evidence"`
-	Expires         string       `json:"expires"`
-	Thread          string       `json:"thread"`
-	Matter          string       `json:"matter"`
-	Turn            string       `json:"turn"`
-	Entry           string       `json:"entry"`
-	Owner           string       `json:"owner"`
-	Kind            string       `json:"kind"`
-	Metrics         []GoalMetric `json:"metrics"`
-	Phase           int          `json:"phase"`
-	Status          string       `json:"status"`
-	Decision        string       `json:"decision"`
-	Previous        string       `json:"previous"`
-	Rationale       string       `json:"rationale"`
-	Action          string       `json:"action"`
-	Recorded        string       `json:"recorded"`
-	Source          string       `json:"source"`
-	Pending         string       `json:"pending"`
-	DecisionSource  string       `json:"decisionSource"`
-	ProofSource     string       `json:"proofSource"`
+	ImportRow        int          `json:"import_row,omitzero"`
+	ImportThread     string       `json:"import_thread,omitempty"`
+	ImportTurn       string       `json:"import_turn,omitempty"`
+	Checks           []GoalCheck  `json:"checks,omitempty"`
+	Started          string       `json:"started,omitempty"`
+	Topics           []string     `json:"-"`
+	ProjectIDs       []string     `json:"project_ids,omitempty"`
+	RelatedThreads   []string     `json:"related_threads,omitempty"`
+	RequiredChildren []string     `json:"required_children,omitempty"`
+	FollowStep       string       `json:"follow_step,omitempty"`
+	ShareRole        string       `json:"share_role,omitempty"`
+	DecisionOrder    string       `json:"decisionOrder,omitempty"`
+	PreviousOrder    string       `json:"previousOrder,omitempty"`
+	PlanQuestionIDs  []string     `json:"planQuestionIds,omitempty"`
+	PlanSource       string       `json:"planSource,omitempty"`
+	RunID            string       `json:"run_id,omitempty"`
+	ReceiptID        string       `json:"receipt_id,omitempty"`
+	Id               string       `json:"id"`
+	Version          int          `json:"version"`
+	Name             string       `json:"name"`
+	Vision           string       `json:"vision"`
+	Parent           string       `json:"parent"`
+	Cycle            string       `json:"cycle"`
+	Due              string       `json:"due"`
+	Standard         string       `json:"standard"`
+	Next             string       `json:"next"`
+	Blocker          string       `json:"blocker"`
+	Note             string       `json:"note"`
+	Reason           string       `json:"reason"`
+	Evidence         string       `json:"evidence"`
+	Expires          string       `json:"expires"`
+	Thread           string       `json:"thread"`
+	Matter           string       `json:"matter"`
+	Turn             string       `json:"turn"`
+	Entry            string       `json:"entry"`
+	Owner            string       `json:"owner"`
+	Kind             string       `json:"kind"`
+	Metrics          []GoalMetric `json:"metrics"`
+	Phase            int          `json:"phase"`
+	Status           string       `json:"status"`
+	Decision         string       `json:"decision"`
+	DecisionAt       string       `json:"decision_at,omitempty"`
+	Previous         string       `json:"previous"`
+	Rationale        string       `json:"rationale"`
+	Action           string       `json:"action"`
+	Recorded         string       `json:"recorded"`
+	Source           string       `json:"source"`
+	Pending          string       `json:"pending"`
+	DecisionSource   string       `json:"decisionSource"`
+	ProofSource      string       `json:"proofSource"`
 }
 
 // GoalWork projects live state separately from immutable goal revisions.
@@ -189,6 +192,13 @@ func TransitionGoal(g GoalRevision, c GoalChange, now time.Time) (GoalRevision, 
 	}
 	if c.RelatedThreads != nil {
 		g.RelatedThreads = slices.Clone(*c.RelatedThreads)
+	}
+	if c.RequiredChildren != nil {
+		cleaned := cleanUniqueIDs(*c.RequiredChildren)
+		if c.Action == "edit" && !slices.Equal(g.RequiredChildren, cleaned) {
+			g.clearChecks()
+		}
+		g.RequiredChildren = cleaned
 	}
 	if (c.Action == "create" || c.Action == "edit" || c.Action == "stage" || c.Action == "adopt") && len(g.Checklist()) > 64 {
 		return GoalRevision{}, ErrInvalidInput
@@ -271,6 +281,13 @@ func changeGoal(g GoalRevision, c GoalChange, now time.Time) (GoalRevision, erro
 			if len(c.Metrics) == 0 {
 				g.Kind = ""
 			}
+		} else if c.Metrics != nil {
+			g.Metrics = slices.Clone(c.Metrics)
+			if len(g.Metrics) == 0 {
+				g.Kind = ""
+			} else if c.Kind != "" {
+				g.Kind = c.Kind
+			}
 		}
 		if g.Standard != c.Standard || g.Cycle != c.Cycle || c.Action == "stage" {
 			g.clearChecks()
@@ -291,6 +308,7 @@ func changeGoal(g GoalRevision, c GoalChange, now time.Time) (GoalRevision, erro
 		g.PreviousOrder, g.DecisionOrder = g.DecisionOrder, fmt.Sprintf("%020d:~", now.UnixNano())
 		g.Previous = g.Decision
 		g.Decision = c.Note
+		g.DecisionAt = now.UTC().Format(time.RFC3339Nano)
 		g.Rationale = c.Reason
 		g.DecisionSource = c.Thread
 	case "dispatch":
@@ -342,6 +360,7 @@ func changeGoal(g GoalRevision, c GoalChange, now time.Time) (GoalRevision, erro
 			g.PreviousOrder, g.DecisionOrder = g.DecisionOrder, c.SourceOrder
 			g.Previous = g.Decision
 			g.Decision = c.Note
+			g.DecisionAt = now.UTC().Format(time.RFC3339Nano)
 			g.Rationale = c.Reason
 			g.DecisionSource = c.Thread
 		}
@@ -388,6 +407,29 @@ func recordGoalProgress(g GoalRevision, c GoalChange) (GoalRevision, error) {
 	}
 
 	return g, nil
+}
+
+func cleanUniqueIDs(in []string) []string {
+	if len(in) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(in))
+	out := make([]string, 0, len(in))
+	for _, raw := range in {
+		id := strings.TrimSpace(raw)
+		if id == "" {
+			continue
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 // TopicPlan is a reviewed reference, not an executable prompt.

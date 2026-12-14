@@ -6,8 +6,8 @@
   "scripts": {
     "dev": "vite",
     "gen:api": "openapi-typescript ../api/openapi.yaml -o src/api/schema.gen.ts",
-    "typecheck": "node scripts/check-hooks.mjs && tsc --noEmit",
-    "build": "node scripts/check-hooks.mjs && tsc --noEmit && vite build"
+    "typecheck": "node scripts/check-imports.mjs && node scripts/check-hooks.mjs && tsc --noEmit",
+    "build": "node scripts/check-imports.mjs && node scripts/check-hooks.mjs && tsc --noEmit && vite build"
   },
   "dependencies": {
     "@radix-ui/react-alert-dialog": "^1.2.4",

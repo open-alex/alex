@@ -68,6 +68,11 @@ export type StepDTO = components["schemas"]["StepDTO"];
 export type RunDTO = components["schemas"]["RunDTO"];
 export type GateDTO = components["schemas"]["GateDTO"];
 export type GateOptionDTO = components["schemas"]["GateOptionDTO"];
+export type DeferGateRequest = components["schemas"]["DeferGateRequest"];
+export type LiveWorkSummaryDTO = components["schemas"]["LiveWorkSummaryDTO"];
+export type LiveWorkGoalDTO = components["schemas"]["LiveWorkGoalDTO"];
+export type LiveWorkDecisionDTO = components["schemas"]["LiveWorkDecisionDTO"];
+export type LiveWorkItemDTO = components["schemas"]["LiveWorkItemDTO"];
 export type EventDTO = components["schemas"]["EventDTO"];
 export type MatterDetailResponse = components["schemas"]["MatterDetailResponse"];
 export type CreateMatterRequest = components["schemas"]["CreateMatterRequest"];
@@ -591,6 +596,20 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ chosen_option: chosenOption, note }),
     }),
+  deferGate: (gateId: string, snoozeMinutes = 60, note = "") =>
+    request<GateDTO>(`/api/v1/gates/${encodeURIComponent(gateId)}/defer`, {
+      method: "POST",
+      body: JSON.stringify({ snooze_minutes: snoozeMinutes, note }),
+    }),
+  getSpaceLiveWork: (spaceId: string, threadId?: string, signal?: AbortSignal) => {
+    const q = new URLSearchParams();
+    if (threadId) q.set("thread_id", threadId);
+    const qs = q.toString();
+    return request<LiveWorkSummaryDTO>(
+      `/api/v1/spaces/${encodeURIComponent(spaceId)}/live-work${qs ? `?${qs}` : ""}`,
+      { signal },
+    );
+  },
 
   ingestEvent: (body: IngestEventRequest) =>
     request<EventDTO>("/api/v1/events", { method: "POST", body: JSON.stringify(body) }),
@@ -613,6 +632,8 @@ export const api = {
     request<BrainDocDTO>(`/api/v1/brain/doc?path=${encodeURIComponent(path)}`),
   writeBrainDoc: (body: WriteBrainDocRequest) =>
     request<BrainDocDTO>("/api/v1/brain/docs", { method: "POST", body: JSON.stringify(body) }),
+  deleteBrainDoc: (path: string) =>
+    request<void>(`/api/v1/brain/docs?path=${encodeURIComponent(path)}`, { method: "DELETE" }),
 
   listExternalMCP: () => request<ExternalMCPServerDTO[]>("/api/v1/mcp/servers"),
   registerExternalMCP: (body: RegisterExternalMCPRequest) =>

@@ -93,7 +93,7 @@ try {
   assert.match(desk, /当前活跃会话没有待处理项/);
   {
   const { deskWork } = await vite.ssrLoadModule("/src/lib/decisionNotices.ts");
-  const { matchesMatter, activeStates, closedMessage, closureImpact, confirmClosure } = await vite.ssrLoadModule("/src/lib/workStatus.ts");
+  const { matchesMatter, activeStates, closedMessage, closureImpact } = await vite.ssrLoadModule("/src/lib/workStatus.ts");
   const stopped = { id:"a",thread_id:"one",title:"体验评审",state:"active",latest_run_state:"canceled" };
   const verify = { id:"b",thread_id:"two",title:"范围讨论",state:"verifying",latest_run_state:"succeeded" };
   const system = { ...stopped,id:"sys",thread_id:"job",source_channel:"system:profile" };
@@ -143,7 +143,6 @@ try {
   assert.equal(activeStates(parallel).length,3);
   assert.match(closureImpact(parallel,1),/3 次执行.*1 项审批.*唤醒/);
   assert.match(closedMessage({...parallel,state:"done",active_run_states:["cancelling"]}),/等待停止回执/);
-  assert.equal(confirmClosure(stopped,"waiting_external",0),true);
   assert.equal(deskWork([], [{...stopped,state:"waiting_external"}], [],"main").buckets.等待外部.length,1);
   assert.equal(deskWork([{id:"solo",active_run_state:"running",group:"working",title:"会话"}],[],[],"main").buckets.执行中.length,1);
   }

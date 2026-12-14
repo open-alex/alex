@@ -1,5 +1,5 @@
 import { ExecutionLine } from "./ExecutionLine";
-import { knownUsage, runUsage } from "../../lib/cacheUsage";
+import { compactRunTokenSummary, runUsage } from "../../lib/cacheUsage";
 import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
@@ -377,7 +377,8 @@ export function AgentTurnCard({
                 className="font-mono tabular-nums"
                 title={runUsage(run)}
               >
-                {formatUSD(run.cost_usd)} · {knownUsage(run) ? "缓存读 " + (run.cache_read_tokens?.toLocaleString() ?? "未知") : "用量口径未明"}
+                {compactRunTokenSummary(run) ?? "用量口径未明"}
+                {(run.cost_usd ?? 0) > 0 ? ` · ${formatUSD(run.cost_usd)}` : ""}
               </span>
             </>
           )}
@@ -509,7 +510,7 @@ export function AgentTurnCard({
             className="ade-card flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5"
           >
             <div className="min-w-0 space-y-0.5">
-              <div className="text-[11px] font-medium text-accent">Published HTML Artifact</div>
+              <div className="text-[11px] font-medium text-accent">已发布网页</div>
               <div className="truncate font-mono text-[12px] text-ink">{path}</div>
             </div>
             <a
@@ -518,7 +519,7 @@ export function AgentTurnCard({
               rel="noreferrer"
               className="ade-press inline-flex h-7 items-center gap-1 rounded-[7px] bg-inset px-2.5 text-[12px] font-medium text-ink shadow-hairline hover:bg-hover"
             >
-              Preview
+              预览
               <ArrowUpRight className="size-3.5" />
             </a>
           </div>

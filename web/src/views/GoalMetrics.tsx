@@ -1,14 +1,22 @@
 import { useState } from "react";
 import type { Goal } from "../api/client";
 
-export function MetricFields({ goals }: { goals: Goal[] }) {
-  const [kind, change] = useState("");
-  const [size, count] = useState(1);
+export function MetricFields({
+  goals,
+  initialKind = "",
+  initialMetrics = [],
+}: {
+  goals: Goal[];
+  initialKind?: string;
+  initialMetrics?: Goal["metrics"];
+}) {
+  const [kind, change] = useState(initialKind || (initialMetrics.length > 0 ? "KPI" : ""));
+  const [size, count] = useState(Math.max(1, initialMetrics.length));
   const [reuse, choose] = useState("");
   const templates = goals.filter(
     (x) => x.kind === "KPI" && x.metrics.length === 1,
   );
-  const initial = templates.find((x) => x.id === reuse)?.metrics[0];
+  const templateMetric = templates.find((x) => x.id === reuse)?.metrics[0];
   return (
     <>
       <label>
@@ -18,7 +26,7 @@ export function MetricFields({ goals }: { goals: Goal[] }) {
           value={kind}
           onChange={(ev) => {
             change(ev.target.value);
-            count(1);
+            count(Math.max(1, ev.target.value === initialKind ? initialMetrics.length : 1));
             choose("");
           }}
         >
@@ -27,7 +35,7 @@ export function MetricFields({ goals }: { goals: Goal[] }) {
           <option>KPI</option>
         </select>
       </label>
-      {kind === "KPI" && !!templates.length && (
+      {kind === "KPI" && !!templates.length && initialMetrics.length === 0 && (
         <label>
           复用指标
           <select value={reuse} onChange={(ev) => choose(ev.target.value)}>
@@ -43,6 +51,8 @@ export function MetricFields({ goals }: { goals: Goal[] }) {
       {kind &&
         Array.from({ length: size }, (_, i) => {
           const prefix = "metric-" + i + "-";
+          const existing = templateMetric && i === 0 ? templateMetric : initialMetrics[i];
+          const fromTemplate = Boolean(templateMetric && i === 0);
           return (
             <article key={kind + ":" + reuse + ":" + i}>
               <label>
@@ -50,7 +60,7 @@ export function MetricFields({ goals }: { goals: Goal[] }) {
                 <input
                   required
                   name={prefix + "name"}
-                  defaultValue={initial?.name}
+                  defaultValue={existing?.name}
                 />
               </label>
               <div className="gw-fields">
@@ -59,14 +69,14 @@ export function MetricFields({ goals }: { goals: Goal[] }) {
                   <input
                     required
                     name={prefix + "unit"}
-                    defaultValue={initial?.unit}
+                    defaultValue={existing?.unit}
                   />
                 </label>
                 <label>
                   方向
                   <select
                     name={prefix + "direction"}
-                    defaultValue={initial?.direction || "up"}
+                    defaultValue={existing?.direction || "up"}
                   >
                     <option value="up">越高越好</option>
                     <option value="down">越低越好</option>
@@ -86,7 +96,7 @@ export function MetricFields({ goals }: { goals: Goal[] }) {
                       type="number"
                       step="any"
                       name={prefix + k}
-                      defaultValue={k === "current" ? undefined : initial?.[k]}
+                      defaultValue={fromTemplate && k === "current" ? undefined : existing?.[k]}
                     />
                   </label>
                 ))}

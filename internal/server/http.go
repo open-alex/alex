@@ -422,6 +422,11 @@ func New(
 						obs.Logger(ctx).Warn("incremental sag2 index failed", "path", doc.Path, "err", iErr)
 					}
 				})
+				concreteBrain.SetOnDeleteHook(func(ctx context.Context, scope domain.AuthScope, docPath string) {
+					if dErr := cfg.SAG2Index.DeleteDoc(ctx, scope, docPath); dErr != nil {
+						obs.Logger(ctx).Warn("incremental sag2 delete failed", "path", docPath, "err", dErr)
+					}
+				})
 			}
 		}
 		eng.SetCommander(nodeHub)
@@ -682,6 +687,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/spaces/{space}/agents", s.withAuth(s.handleAgentDirectory, true))
 	mux.HandleFunc("GET /api/v1/spaces/{space}/inbox", s.withAuth(s.handleInbox, false))
 	mux.HandleFunc("POST /api/v1/spaces/{space}/inbox", s.withAuth(s.handleInbox, true))
+	mux.HandleFunc("GET /api/v1/spaces/{space}/live-work", s.withAuth(s.handleSpaceLiveWork, false))
 	mux.HandleFunc("GET /api/v1/spaces/{space}/goals", s.withAuth(s.handleGoals, false))
 	mux.HandleFunc("POST /api/v1/spaces/{space}/goals", s.withAuth(s.handleGoals, true))
 	mux.HandleFunc("GET /api/v1/threads/{id}/topic-entries", s.withAuth(s.handleTopicEntries, false))
@@ -756,6 +762,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/runs/{id}/rollback", s.withAuth(s.handleRollbackRun, true))
 	mux.HandleFunc("GET /api/v1/gates", s.withAuth(s.handleListOpenGates, false))
 	mux.HandleFunc("POST /api/v1/gates/{id}/resolve", s.withAuth(s.handleResolveGate, true))
+	mux.HandleFunc("POST /api/v1/gates/{id}/defer", s.withAuth(s.handleDeferGate, true))
 	mux.HandleFunc("POST /api/v1/events", s.withAuthScopes(s.handleIngestEvent, true, vault.ScopeAPIFull, vault.ScopeEventsIngest))
 	mux.HandleFunc("GET /api/v1/events/rules", s.withAuth(s.handleListEventRules, false))
 	mux.HandleFunc("POST /api/v1/events/rules", s.withAuth(s.handleCreateEventRule, true))
@@ -764,6 +771,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/events/stream", s.withAuth(s.handleSSEStream, false))
 	mux.HandleFunc("GET /api/v1/brain/docs", s.withAuth(s.handleListBrainDocs, false))
 	mux.HandleFunc("POST /api/v1/brain/docs", s.withAuth(s.handleWriteBrainDoc, true))
+	mux.HandleFunc("DELETE /api/v1/brain/docs", s.withAuth(s.handleDeleteBrainDoc, true))
 	mux.HandleFunc("GET /api/v1/brain/doc", s.withAuth(s.handleReadBrainDoc, false))
 	mux.HandleFunc("GET /api/v1/brain/search", s.withAuth(s.handleSearchBrainSAG2, false))
 	mux.HandleFunc("GET /api/v1/brain/sag2/status", s.withAuth(s.handleGetSAG2Status, false))

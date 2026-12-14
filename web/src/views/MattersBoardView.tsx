@@ -1,13 +1,39 @@
-import {activeStates, closedMessage, confirmClosure, executionSummary, idleReason, matchesMatter, matchesWorkFilter, systemMatter} from "../lib/workStatus";
-import { useRef, useEffect, useMemo, useState, type DragEvent } from "react";
-import { CircleAlert, Columns3, List, PanelLeft, Plus, Search, X } from "lucide-react";
+import {
+  activeStates,
+  closedMessage,
+  executionSummary,
+  idleReason,
+  matchesMatter,
+  matchesWorkFilter,
+  needsDecision,
+  systemMatter,
+  unfinished,
+} from "../lib/workStatus";
+import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import {
+  ArrowUpRight,
+  CheckCheck,
+  CircleAlert,
+  Columns3,
+  Inbox as InboxIcon,
+  List,
+  MessageSquareText,
+  PanelLeft,
+  Plus,
+  Search,
+  Target,
+  X,
+} from "lucide-react";
 import {
   api,
-  type ThreadDTO, type FrontDeskStreamItemDTO,
+  type FrontDeskStreamItemDTO,
   type GateDTO,
+  type Goal,
   type MatterDTO,
   type MoveMatterRequest,
   type NodeDTO,
+  type ProjectDTO,
+  type ThreadDTO,
 } from "../api/client";
 import { cleanSummaryLine, formatRelativeTime } from "../lib/format";
 import { HarnessIcon, harnessDisplayName } from "../components/ade/HarnessIcons";
@@ -24,15 +50,16 @@ import {
   getMatterStateMeta,
   type MatterStateValue,
 } from "../components/ade/StatusPills";
+import { ClosingDialog } from "../components/workspace/LiveWork";
 import { Button } from "../components/beautifui/Button";
 import ThreadView from "./ThreadView";
 
 type BoardMode = "board" | "list";
 
 interface MattersBoardViewProps {
-  sources?:(id:string)=>void;
-  threads?:ThreadDTO[];
-  streams?:FrontDeskStreamItemDTO[];
+  sources?: (id: string) => void;
+  threads?: ThreadDTO[];
+  streams?: FrontDeskStreamItemDTO[];
   drafts: Record<string, string>;
   onDraftChange: (key: string, value: React.SetStateAction<string>) => void;
   matters: MatterDTO[];
@@ -60,21 +87,45 @@ const LANE_DOT_CLASS: Record<MatterStateValue, string> = {
   canceled: "bg-ink-3/45",
 };
 
+const SEEN_STORAGE_KEY = "alex_matters_seen_v1";
+
+function readSeenMap(): Record<string, string> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(SEEN_STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeSeenMap(next: Record<string, string>) {
+  if (typeof window === "undefined") return;
+  try {
+    const entries = Object.entries(next).slice(-400);
+    window.localStorage.setItem(SEEN_STORAGE_KEY, JSON.stringify(Object.fromEntries(entries)));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 function readInitialMode(): BoardMode {
+  if (typeof window === "undefined") return "list";
   try {
     const v =
       new URLSearchParams(window.location.search).get("view") ||
       window.localStorage.getItem("alex_matters_view");
     if (v === "list" || v === "board") return v;
-    if (window.matchMedia("(max-width: 639px)").matches) return "list";
   } catch {
     // ignore
   }
-  return "board";
+  return "list";
 }
 
 export default function MattersBoardView({
-  threads=[],streams=[],sources,
+  threads = [],
+  streams = [],
+  sources,
   drafts,
   onDraftChange,
   matters,
@@ -93,32 +144,94 @@ export default function MattersBoardView({
 }: MattersBoardViewProps) {
   useChannelMetaVersion();
 
-  const [switchTarget,setTarget] = useState<{parent:string|null;id:string}>();
-  const switched = switchTarget && switchTarget.parent===activeMatterId?switchTarget.id:"";
-  const setSwitched=(id:string)=>setTarget(id?{parent:activeMatterId,id}:undefined);
-  const positions=useRef(new Map<string, [number,number]>());
-  const keepScroll=(key:string)=>({
-    ref:(el:HTMLDivElement|null)=>{ const pos=positions.current.get(key);if(el&&pos)el.scrollTo(...pos); },
-    onScroll:(e:React.UIEvent<HTMLDivElement>)=>positions.current.set(key,[e.currentTarget.scrollLeft,e.currentTarget.scrollTop] as [number,number])
+  const [switchTarget, setTarget] = useState<{ parent: string | null; id: string }>();
+  const switched = switchTarget && switchTarget.parent === activeMatterId ? switchTarget.id : "";
+  const setSwitched = (id: string) => setTarget(id ? { parent: activeMatterId, id } : undefined);
+  const positions = useRef(new Map<string, [number, number]>());
+  const keepScroll = (key: string) => ({
+    ref: (el: HTMLDivElement | null) => {
+      const pos = positions.current.get(key);
+      if (el && pos) el.scrollTo(...pos);
+    },
+    onScroll: (e: React.UIEvent<HTMLDivElement>) =>
+      positions.current.set(key, [e.currentTarget.scrollLeft, e.currentTarget.scrollTop]),
   });
-  const byID=useMemo(()=>new Map(threads.filter(t=>!activeSpaceId||t.space_id===activeSpaceId).map(t=>[t.id,t])),[threads,activeSpaceId]);
+
+  const byID = useMemo(
+    () => new Map(threads.filter((t) => !activeSpaceId || t.space_id === activeSpaceId).map((t) => [t.id, t])),
+    [threads, activeSpaceId],
+  );
+  const streamByID = useMemo(() => new Map(streams.map((s) => [s.id, s])), [streams]);
+
   const [mode, setMode] = useState<BoardMode>(readInitialMode);
   const [query, setQuery] = useState("");
   const [stateFilter, setStateFilter] = useState("all");
   const [sourceFilter, setSourceFilter] = useState("all");
+  const [goalFilter, setGoalFilter] = useState("");
+  const [projectFilter, setProjectFilter] = useState("");
   const [showSystemJobs, setShowSystemJobs] = useState(false);
   const [spaceScope, setSpaceScope] = useState<"current" | "all">("current");
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [overLane, setOverLane] = useState<MatterStateValue | null>(null);
   const [optimisticStates, setOptimisticStates] = useState<Record<string, MatterStateValue>>({});
+  const [closingTarget, setClosingTarget] = useState<{
+    matter: MatterDTO;
+    nextState: MoveMatterRequest["state"];
+  } | null>(null);
+  const [closingBusy, setClosingBusy] = useState(false);
+  const [seenMap, setSeenMap] = useState<Record<string, string>>(readSeenMap);
+
+  const [goals, setGoals] = useState<Goal[]>([]);
+  const [projects, setProjects] = useState<ProjectDTO[]>([]);
 
   useEffect(() => {
+    if (!activeSpaceId) {
+      setGoals([]);
+      setProjects([]);
+      return;
+    }
+    let live = true;
+    void Promise.allSettled([api.goals(activeSpaceId), api.listProjects(activeSpaceId, true)]).then(
+      ([gRes, pRes]) => {
+        if (!live) return;
+        setGoals(gRes.status === "fulfilled" ? gRes.value.filter((g) => g.status !== "vision") : []);
+        setProjects(
+          pRes.status === "fulfilled"
+            ? pRes.value.filter((p) => !p.space_id || p.space_id === activeSpaceId)
+            : [],
+        );
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [activeSpaceId]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
     try {
       window.localStorage.setItem("alex_matters_view", mode);
     } catch {
       // ignore
     }
   }, [mode]);
+
+  const markSeen = (m: MatterDTO) => {
+    const stamp = m.updated_at || new Date().toISOString();
+    setSeenMap((prev) => {
+      if (prev[m.id] === stamp) return prev;
+      const next = { ...prev, [m.id]: stamp };
+      writeSeenMap(next);
+      return next;
+    });
+  };
+
+  const isUnseen = (m: MatterDTO): boolean => {
+    if (!unfinished(m)) return false;
+    const seenAt = seenMap[m.id];
+    if (!seenAt) return false; // only mark updated matters that were previously visited, or unseen open items
+    return Boolean(m.updated_at && m.updated_at > seenAt);
+  };
 
   const effectiveMatters = useMemo(
     () =>
@@ -137,6 +250,35 @@ export default function MattersBoardView({
     }
     return map;
   }, [gates]);
+
+  const goalsByMatter = useMemo(() => {
+    const map = new Map<string, Goal[]>();
+    for (const g of goals) {
+      for (const m of effectiveMatters) {
+        const match =
+          (g.matter && g.matter === m.id) ||
+          (g.thread && m.thread_id && g.thread === m.thread_id) ||
+          (g.related_threads && m.thread_id && g.related_threads.includes(m.thread_id));
+        if (match) {
+          const arr = map.get(m.id) ?? [];
+          if (!arr.some((x) => x.id === g.id)) arr.push(g);
+          map.set(m.id, arr);
+        }
+      }
+    }
+    return map;
+  }, [goals, effectiveMatters]);
+
+  const projectIdForMatter = (m: MatterDTO): string => {
+    if (m.project_id) return m.project_id;
+    const st = m.thread_id ? streamByID.get(m.thread_id) : undefined;
+    return st?.project_id || "";
+  };
+
+  const projectTitleById = useMemo(
+    () => new Map(projects.map((p) => [p.id, p.title || p.slug])),
+    [projects],
+  );
 
   const spaceScopedMatters = useMemo(() => {
     if (spaceScope === "all" || !activeSpaceId) return effectiveMatters;
@@ -169,29 +311,63 @@ export default function MattersBoardView({
       if (sourceFilter !== "all" && normalizeSourceChannel(m.source_channel) !== sourceFilter) {
         return false;
       }
-      return !q || matchesMatter(m,q) || byID.get(m.thread_id||"")?.title.toLowerCase().includes(q);
+      if (goalFilter) {
+        const linked = goalsByMatter.get(m.id) ?? [];
+        if (!linked.some((g) => g.id === goalFilter)) return false;
+      }
+      if (projectFilter) {
+        if (projectIdForMatter(m) !== projectFilter) return false;
+      }
+      if (!q) return true;
+      const goalNames = (goalsByMatter.get(m.id) ?? []).map((g) => g.name).join(" ");
+      return (
+        matchesMatter(m, q) ||
+        Boolean(byID.get(m.thread_id || "")?.title.toLowerCase().includes(q)) ||
+        goalNames.toLowerCase().includes(q)
+      );
     });
-  }, [visibleScopeMatters, query, sourceFilter,stateFilter,openGateCountByMatter,byID]);
+  }, [
+    visibleScopeMatters,
+    query,
+    sourceFilter,
+    stateFilter,
+    goalFilter,
+    projectFilter,
+    openGateCountByMatter,
+    byID,
+    goalsByMatter,
+    streamByID,
+  ]);
+
+  const summaryCounts = useMemo(() => {
+    let working = 0;
+    let open = 0;
+    let needs = 0;
+    let unseen = 0;
+    for (const m of visibleScopeMatters) {
+      if (unfinished(m)) open++;
+      if (activeStates(m).includes("running")) working++;
+      if (needsDecision(m, openGateCountByMatter.get(m.id) ?? 0)) needs++;
+      if (isUnseen(m)) unseen++;
+    }
+    return { working, open, needs, unseen };
+  }, [visibleScopeMatters, openGateCountByMatter, seenMap]);
 
   const activeMatter = useMemo(
     () => (activeMatterId ? effectiveMatters.find((m) => m.id === activeMatterId) ?? null : null),
     [activeMatterId, effectiveMatters],
   );
 
-  const handleDropToLane = async (matterId: string, nextState: MoveMatterRequest["state"]) => {
-    setDraggingId(null);
-    setOverLane(null);
+  const commitMove = async (matterId: string, nextState: MoveMatterRequest["state"]) => {
     const target = matters.find((m) => m.id === matterId);
     if (!target || target.state === nextState) return;
 
     const wasTerminal = target.state === "done" || target.state === "canceled";
     const isClosing = nextState === "done" || nextState === "canceled";
-    const openGateCount = openGateCountByMatter.get(target.id) ?? 0;
-
-    if (!confirmClosure(target,nextState,openGateCount)) return;
     if (!isClosing && !wasTerminal) setOptimisticStates((cur) => ({ ...cur, [matterId]: nextState }));
+    setClosingBusy(true);
     try {
-      const moved = await api.moveMatter(matterId, nextState, "Moved via Web Kanban board");
+      const moved = await api.moveMatter(matterId, nextState, "Moved via Web Matters view");
       const label = getMatterStateMeta(nextState).label;
       if (isClosing) {
         onNotify("info", closedMessage(moved));
@@ -202,8 +378,10 @@ export default function MattersBoardView({
       }
       await onRefresh();
     } catch (err) {
-      onNotify("error", err instanceof Error ? err.message : "拖拽移动失败");
+      onNotify("error", err instanceof Error ? err.message : "状态流转失败");
     } finally {
+      setClosingBusy(false);
+      setClosingTarget(null);
       setOptimisticStates((cur) => {
         const next = { ...cur };
         delete next[matterId];
@@ -212,22 +390,132 @@ export default function MattersBoardView({
     }
   };
 
-  const activeThread=activeMatter?.thread_id && (switched || activeMatter.thread_id);
-  const switchThread=(id:string)=>{
-    const match=effectiveMatters.find(m=>m.thread_id===id && m.space_id===activeSpaceId);
-    if(match){setSwitched("");onSelectMatter(match.id)}else setSwitched(id);
+  const handleDropToLane = async (matterId: string, nextState: MoveMatterRequest["state"]) => {
+    setDraggingId(null);
+    setOverLane(null);
+    const target = matters.find((m) => m.id === matterId);
+    if (!target || target.state === nextState) return;
+
+    const isClosing = nextState === "done" || nextState === "canceled";
+    if (isClosing) {
+      setClosingTarget({ matter: target, nextState });
+      return;
+    }
+    await commitMove(matterId, nextState);
   };
-  function sessionLink(m:MatterDTO){
-    const t=m.thread_id?byID.get(m.thread_id):undefined;
-    if(!t||t.space_id!==m.space_id)return <span className="text-xs text-ink-3">{m.thread_id?"会话资料不可用":"未关联会话"}</span>;
-    return <div className="flex min-w-0 flex-wrap gap-1 text-xs text-accent">
-      <button type="button" className="flex min-w-0 max-w-full gap-1 hover:underline" title={t.title} onClick={e=>{e.stopPropagation();onSelectMatter(m.id)}}>
-      <span className="shrink-0">会话 ·</span><span className="truncate">{t.title || "未命名会话"}</span>
-      {t.state==="archived"&&<span className="shrink-0 text-ink-3">已归档</span>}
-      </button>
-      {sources&&<button type="button" className="text-ink-3 hover:underline" onClick={e=>{e.stopPropagation();sources(m.id)}}>来源消息</button>}
-    </div>
+
+  const activeThread = activeMatter?.thread_id && (switched || activeMatter.thread_id);
+  const switchThread = (id: string) => {
+    const match = effectiveMatters.find((m) => m.thread_id === id && m.space_id === activeSpaceId);
+    if (match) {
+      setSwitched("");
+      onSelectMatter(match.id);
+    } else setSwitched(id);
+  };
+
+  const openMatterCard = (m: MatterDTO) => {
+    markSeen(m);
+    onSelectMatter(m.id);
+  };
+
+  function renderMetaRow(m: MatterDTO) {
+    const t = m.thread_id ? byID.get(m.thread_id) : undefined;
+    const gateCnt = openGateCountByMatter.get(m.id) ?? 0;
+    const activeRun = executionSummary(activeStates(m));
+    const isRunning = activeStates(m).includes("running");
+    const isNeed = needsDecision(m, gateCnt);
+    const linkedGoals = goalsByMatter.get(m.id) ?? [];
+    const projId = projectIdForMatter(m);
+    const projTitle = projId ? projectTitleById.get(projId) : "";
+
+    return (
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11.5px]">
+        <span
+          className={
+            isRunning
+              ? "font-medium text-accent"
+              : isNeed
+                ? "font-medium text-orange"
+                : "text-ink-3"
+          }
+        >
+          {activeRun || getMatterStateMeta(m.state).label}
+          {t?.state === "archived" && unfinished(m) ? " · 会话已归档" : ""}
+        </span>
+        {gateCnt > 0 && (
+          <span className="inline-flex items-center gap-1 rounded-[5px] bg-orange-tint px-1.5 py-0.5 text-[11px] font-medium text-orange">
+            <CircleAlert className="size-3" />
+            {gateCnt} 项待决定
+          </span>
+        )}
+        {t && t.space_id === m.space_id ? (
+          <button
+            type="button"
+            className="inline-flex max-w-full min-w-0 items-center gap-1 text-accent hover:underline"
+            title={`直达原会话：${t.title || "未命名会话"}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              markSeen(m);
+              onOpenThread(t.id);
+            }}
+          >
+            <MessageSquareText className="size-3 shrink-0" />
+            <span className="truncate">会话 · {t.title || "未命名会话"}</span>
+            <ArrowUpRight className="size-3 shrink-0" />
+          </button>
+        ) : (
+          <span className="text-ink-3">{m.thread_id ? "会话不可用" : "未关联会话"}</span>
+        )}
+        {sources && (
+          <button
+            type="button"
+            className="inline-flex items-center gap-1 text-ink-3 hover:text-ink hover:underline"
+            onClick={(e) => {
+              e.stopPropagation();
+              sources(m.id);
+            }}
+          >
+            <InboxIcon className="size-3 shrink-0" />
+            <span>来源消息</span>
+          </button>
+        )}
+        {linkedGoals.map((g) => (
+          <span
+            key={g.id}
+            className="inline-flex max-w-[180px] items-center gap-1 rounded-full bg-accent-tint/70 px-2 py-0.5 text-[11px] text-accent-ink"
+          >
+            <Target className="size-2.5 shrink-0" />
+            <span className="truncate">{g.name}</span>
+          </span>
+        ))}
+        {projTitle && (
+          <span className="rounded-full border border-line bg-inset px-2 py-0.5 text-[10.5px] text-ink-2">
+            {projTitle}
+          </span>
+        )}
+      </div>
+    );
   }
+
+  const closeButton = (m: MatterDTO) => {
+    if (!unfinished(m)) return null;
+    const isRunning = activeStates(m).includes("running");
+    const isCancelling = activeStates(m).includes("cancelling");
+    if (isCancelling) return null;
+    return (
+      <button
+        type="button"
+        className="shrink-0 rounded-[7px] border border-line bg-surface px-2.5 py-1 text-[11.5px] text-ink-2 transition-colors hover:border-line-strong hover:bg-hover hover:text-ink"
+        onClick={(e) => {
+          e.stopPropagation();
+          setClosingTarget({ matter: m, nextState: "canceled" });
+        }}
+      >
+        {isRunning ? "停止并关闭" : "取消事项"}
+      </button>
+    );
+  };
+
   if (activeThread) {
     return (
       <ThreadView
@@ -236,11 +524,14 @@ export default function MattersBoardView({
         onDraftChange={onDraftChange}
         mode="thread"
         threadId={activeThread}
-        menu={{threads,streams,matters,drafts,space:activeSpaceId,select:switchThread}}
+        menu={{ threads, streams, matters, drafts, space: activeSpaceId, select: switchThread }}
         nodes={nodes}
         refreshToken={refreshToken}
         backLabel="返回事项看板"
-        onBack={() => {setSwitched("");onSelectMatter(null)}}
+        onBack={() => {
+          setSwitched("");
+          onSelectMatter(null);
+        }}
         onOpenThread={onOpenThread}
         onGlobalRefresh={onRefresh}
         onNotify={onNotify}
@@ -250,6 +541,18 @@ export default function MattersBoardView({
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-surface dark:bg-canvas">
+      {closingTarget && (
+        <ClosingDialog
+          matter={closingTarget.matter}
+          actionLabel={getMatterStateMeta(closingTarget.nextState).label}
+          busy={closingBusy}
+          onCancel={() => {
+            if (!closingBusy) setClosingTarget(null);
+          }}
+          onConfirm={() => void commitMove(closingTarget.matter.id, closingTarget.nextState)}
+        />
+      )}
+
       {/* Aligned 52px Top Bar */}
       <header className="flex min-h-[52px] shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line px-3 py-2 sm:px-5">
         <div className="flex min-w-0 items-center gap-2.5">
@@ -264,9 +567,9 @@ export default function MattersBoardView({
               <PanelLeft className="size-4" />
             </button>
           )}
-          <h1 className="shrink-0 text-[14px] font-semibold text-ink">事项看板</h1>
+          <h1 className="shrink-0 text-[14px] font-semibold text-ink">任务</h1>
           <span className="hidden truncate text-[12px] text-ink-3 lg:inline">
-            支持跨全部 7 个状态拖拽流转与重开
+            {summaryCounts.working} 执行中 · {summaryCounts.open} 未结束 · {summaryCounts.needs} 等我处理
           </span>
         </div>
 
@@ -274,7 +577,10 @@ export default function MattersBoardView({
           {hiddenSystemCount > 0 && (
             <button
               type="button"
-              onClick={() => {setShowSystemJobs((v) => !v);setSourceFilter("all")}}
+              onClick={() => {
+                setShowSystemJobs((v) => !v);
+                setSourceFilter("all");
+              }}
               className={`inline-flex h-7 items-center gap-1.5 rounded-[7px] border px-2.5 text-[11.5px] font-medium transition-colors ${
                 showSystemJobs
                   ? "border-accent/50 bg-accent-tint text-accent"
@@ -298,12 +604,12 @@ export default function MattersBoardView({
             />
           )}
           <div className="relative hidden sm:block">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-ink-3" />
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-3" />
             <input
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="搜索任务或会话…"
+              placeholder="搜索任务、会话或目标…"
               className="ade-input h-7 w-44 py-0 pr-6 pl-7.5 text-[12px]"
             />
             {query && (
@@ -311,7 +617,7 @@ export default function MattersBoardView({
                 type="button"
                 aria-label="清空搜索"
                 onClick={() => setQuery("")}
-                className="absolute right-1.5 top-1/2 -translate-y-1/2 text-ink-3 hover:text-ink"
+                className="absolute top-1/2 right-1.5 -translate-y-1/2 text-ink-3 hover:text-ink"
               >
                 <X className="size-3" />
               </button>
@@ -322,17 +628,17 @@ export default function MattersBoardView({
             ariaLabel="事项视图切换"
             variant="segmented"
             value={mode}
-            onChange={setMode}
+            onChange={(v) => setMode(v as BoardMode)}
             items={[
-              {
-                id: "board",
-                label: "看板",
-                icon: <Columns3 className="size-3" />,
-              },
               {
                 id: "list",
                 label: "列表",
                 icon: <List className="size-3" />,
+              },
+              {
+                id: "board",
+                label: "看板",
+                icon: <Columns3 className="size-3" />,
               },
             ]}
           />
@@ -345,19 +651,100 @@ export default function MattersBoardView({
       </header>
 
       <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2 text-xs text-ink-2">
-        <input className="ade-input h-8 w-full text-xs sm:hidden" type="search" value={query} onChange={e=>setQuery(e.target.value)} aria-label="搜索任务或会话" placeholder="搜索任务或会话…"/>
-        <select aria-label="筛选事项状态" className="rounded-md border border-line bg-surface px-2 py-1" value={stateFilter} onChange={e=>setStateFilter(e.target.value)}>
+        <input
+          className="ade-input h-8 w-full text-xs sm:hidden"
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          aria-label="搜索任务或会话"
+          placeholder="搜索任务、会话或目标…"
+        />
+        <select
+          aria-label="筛选事项状态"
+          className="rounded-md border border-line bg-surface px-2 py-1"
+          value={stateFilter}
+          onChange={(e) => setStateFilter(e.target.value)}
+        >
           <option value="all">全部状态</option>
           <option value="unfinished">未结束</option>
           <option value="running">执行中</option>
           <option value="live">有执行记录在途</option>
           <option value="needs">等我处理</option>
           <option value="stopped">未结束但没有执行</option>
-          {MATTER_STATES.map(state=><option key={state} value={state}>{getMatterStateMeta(state).label}</option>)}
+          {MATTER_STATES.map((state) => (
+            <option key={state} value={state}>
+              {getMatterStateMeta(state).label}
+            </option>
+          ))}
         </select>
+
+        {goals.length > 0 && (
+          <select
+            aria-label="按目标筛选"
+            className="max-w-[180px] rounded-md border border-line bg-surface px-2 py-1"
+            value={goalFilter}
+            onChange={(e) => setGoalFilter(e.target.value)}
+          >
+            <option value="">全部目标</option>
+            {goals.map((g) => (
+              <option key={g.id} value={g.id}>
+                {g.name}
+              </option>
+            ))}
+          </select>
+        )}
+
+        {projects.length > 0 && (
+          <select
+            aria-label="按项目筛选"
+            className="max-w-[160px] rounded-md border border-line bg-surface px-2 py-1"
+            value={projectFilter}
+            onChange={(e) => setProjectFilter(e.target.value)}
+          >
+            <option value="">全部项目</option>
+            {projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.title || p.slug}
+              </option>
+            ))}
+          </select>
+        )}
+
         <span aria-live="polite">{filteredMatters.length} 项</span>
-        {(query || sourceFilter!=="all" || stateFilter!=="all") && <button onClick={()=>{setQuery("");setSourceFilter("all");setStateFilter("all")}}>清除筛选</button>}
+        {(query || sourceFilter !== "all" || stateFilter !== "all" || goalFilter || projectFilter) && (
+          <button
+            type="button"
+            className="text-accent hover:underline"
+            onClick={() => {
+              setQuery("");
+              setSourceFilter("all");
+              setStateFilter("all");
+              setGoalFilter("");
+              setProjectFilter("");
+            }}
+          >
+            清除筛选
+          </button>
+        )}
+        {summaryCounts.unseen > 0 && (
+          <button
+            type="button"
+            className="ml-auto inline-flex items-center gap-1 text-accent hover:underline"
+            onClick={() => {
+              const next = { ...seenMap };
+              for (const m of visibleScopeMatters) {
+                if (m.updated_at) next[m.id] = m.updated_at;
+              }
+              setSeenMap(next);
+              writeSeenMap(next);
+            }}
+          >
+            <CheckCheck className="size-3.5" />
+            全部标为已看 ({summaryCounts.unseen})
+          </button>
+        )}
       </div>
+
       {/* Optional Source Filter Strip */}
       {(sourceCounts.length > 1 || sourceFilter !== "all") && (
         <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-line px-4 py-1.5 sm:px-5">
@@ -396,9 +783,14 @@ export default function MattersBoardView({
       )}
 
       {mode === "board" ? (
-        <div {...keepScroll("board")} className="min-h-0 flex-1 overflow-x-auto overflow-y-hidden bg-inset/45 p-4 dark:bg-page/35">
+        <div
+          {...keepScroll("board")}
+          className="min-h-0 flex-1 overflow-x-auto overflow-y-hidden bg-inset/45 p-4 dark:bg-page/35"
+        >
           <div className="flex h-full min-w-max gap-3">
-            {MATTER_STATES.filter(l=>stateFilter==="all"||l===stateFilter||filteredMatters.some(m=>m.state===l)).map((lane) => {
+            {MATTER_STATES.filter(
+              (l) => stateFilter === "all" || l === stateFilter || filteredMatters.some((m) => m.state === l),
+            ).map((lane) => {
               const meta = getMatterStateMeta(lane);
               const cards = filteredMatters.filter((m) => m.state === lane);
               const isOver = overLane === lane;
@@ -427,7 +819,7 @@ export default function MattersBoardView({
                   onDragOver={onDragOver}
                   onDragLeave={onDragLeave}
                   onDrop={onDrop}
-                  className={`flex h-full w-[252px] shrink-0 flex-col rounded-[11px] border transition-colors ${
+                  className={`flex h-full w-[264px] shrink-0 flex-col rounded-[11px] border transition-colors ${
                     isOver
                       ? "border-accent bg-accent-tint/45"
                       : isMutedLane
@@ -457,12 +849,9 @@ export default function MattersBoardView({
                     ) : (
                       cards.map((m) => {
                         const vis = getSourceVisual(m.source_channel);
-                        const gateCnt = openGateCountByMatter.get(m.id) ?? 0;
-                        const activeRun = executionSummary(activeStates(m));
-                        const summary = cleanSummaryLine(
-                          m.latest_summary || m.context_pack?.intent || "",
-                        );
+                        const summary = cleanSummaryLine(m.latest_summary || m.context_pack?.intent || "");
                         const isDragging = draggingId === m.id;
+                        const unseen = isUnseen(m);
                         return (
                           <article
                             key={m.id}
@@ -476,36 +865,34 @@ export default function MattersBoardView({
                               setDraggingId(null);
                               setOverLane(null);
                             }}
-                            onClick={() => onSelectMatter(m.id)}
+                            onClick={() => openMatterCard(m)}
                             className={`cursor-pointer space-y-2 rounded-[9px] border border-line bg-surface p-3 shadow-xs transition-[transform,opacity,border-color] hover:border-line-strong active:cursor-grabbing ${
                               isDragging ? "opacity-45" : ""
                             }`}
                           >
-                            <div className="line-clamp-2 text-[12.5px] font-semibold leading-snug text-ink">
-                              <button type="button" className="text-left hover:underline">{m.title}</button>
-                              {idleReason(m) && <span className="block text-[12px] text-ink-2">{idleReason(m)}</span>}
+                            <div className="flex items-start gap-1.5 text-[12.5px] font-semibold leading-snug text-ink">
+                              {unseen && (
+                                <span
+                                  className="mt-1.5 size-1.5 shrink-0 rounded-full bg-accent"
+                                  title="有未看更新"
+                                />
+                              )}
+                              <div className="min-w-0 flex-1">
+                                <button type="button" className="line-clamp-2 text-left hover:underline">
+                                  {m.title}
+                                </button>
+                                {idleReason(m) && (
+                                  <span className="mt-0.5 block text-[11.5px] font-normal text-ink-3">
+                                    {idleReason(m)}
+                                  </span>
+                                )}
+                              </div>
                             </div>
-                            {sessionLink(m)}
+                            {renderMetaRow(m)}
                             {summary && summary !== m.title && (
                               <p className="line-clamp-2 text-[11.5px] leading-relaxed text-ink-3">
                                 {summary}
                               </p>
-                            )}
-                            {(gateCnt > 0 || activeRun) && (
-                              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                                {gateCnt > 0 && (
-                                  <span className="inline-flex items-center gap-1 rounded-[5px] bg-orange-tint px-1.5 py-0.5 font-medium text-orange">
-                                    <CircleAlert className="size-3" />
-                                    {gateCnt} 个待决策
-                                  </span>
-                                )}
-                                {activeRun && (
-                                  <span className="inline-flex items-center gap-1 rounded-[5px] bg-accent-tint px-1.5 py-0.5 font-medium text-accent">
-                                    {activeStates(m).includes("running") && <span className="size-1.5 animate-pulse rounded-full bg-current" />}
-                                    {activeRun}
-                                  </span>
-                                )}
-                              </div>
                             )}
                             <div className="flex items-center justify-between gap-2 pt-0.5 text-[11px] text-ink-3">
                               <span className="inline-flex min-w-0 items-center gap-1.5">
@@ -513,6 +900,7 @@ export default function MattersBoardView({
                                 <span className="truncate">{vis.label}</span>
                               </span>
                               <span className="inline-flex shrink-0 items-center gap-1.5">
+                                {closeButton(m)}
                                 {m.latest_harness_id && (
                                   <span title={harnessDisplayName(m.latest_harness_id)}>
                                     <HarnessIcon id={m.latest_harness_id} className="size-3.5" />
@@ -541,7 +929,10 @@ export default function MattersBoardView({
             </div>
           ) : (
             <div className="mx-auto max-w-5xl space-y-5">
-              {MATTER_STATES.filter(l=>stateFilter==="all"||l===stateFilter||filteredMatters.some(m=>m.state===l)).map((lane) => {
+              {MATTER_STATES.filter(
+                (l) =>
+                  stateFilter === "all" || l === stateFilter || filteredMatters.some((m) => m.state === l),
+              ).map((lane) => {
                 const rows = filteredMatters.filter((m) => m.state === lane);
                 if (rows.length === 0) return null;
                 const meta = getMatterStateMeta(lane);
@@ -555,27 +946,46 @@ export default function MattersBoardView({
                     <div className="divide-y divide-line overflow-hidden rounded-[10px] border border-line bg-surface">
                       {rows.map((m) => {
                         const vis = getSourceVisual(m.source_channel);
-                        const activeRun = executionSummary(activeStates(m));
+                        const summary = cleanSummaryLine(m.latest_summary || m.context_pack?.intent || "");
+                        const unseen = isUnseen(m);
                         return (
                           <article
                             key={m.id}
-                            onClick={() => onSelectMatter(m.id)}
-                            className="flex w-full cursor-pointer flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-hover/65"
+                            onClick={() => openMatterCard(m)}
+                            className="flex w-full cursor-pointer flex-col gap-2 px-4 py-3 text-left transition-colors hover:bg-hover/65 sm:flex-row sm:items-center sm:justify-between"
                           >
-                            <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                              <SourceGlyph channel={m.source_channel} className="size-3.5 shrink-0" />
-                              <span className="truncate text-[13px] font-medium text-ink">
-                                <button type="button" className="text-left hover:underline">{m.title}</button>
-                              {idleReason(m) && <span className="block text-[12px] text-ink-2">{idleReason(m)}</span>}
-                              </span>
+                            <div className="min-w-0 flex-1 space-y-1">
+                              <div className="flex items-center gap-2">
+                                {unseen && (
+                                  <span
+                                    className="size-1.5 shrink-0 rounded-full bg-accent"
+                                    title="有未看更新"
+                                  />
+                                )}
+                                <SourceGlyph channel={m.source_channel} className="size-3.5 shrink-0" />
+                                <button
+                                  type="button"
+                                  className="truncate text-left text-[13.5px] font-medium text-ink hover:underline"
+                                >
+                                  {m.title}
+                                </button>
+                              </div>
+                              {summary && summary !== m.title && (
+                                <p className="line-clamp-1 text-[12px] text-ink-3">{summary}</p>
+                              )}
+                              {idleReason(m) && (
+                                <p className="text-[11.5px] text-ink-2">{idleReason(m)}</p>
+                              )}
+                              {renderMetaRow(m)}
                             </div>
-                            {sessionLink(m)}
-                            <div className="flex shrink-0 items-center gap-3 text-[11.5px] text-ink-3">
+
+                            <div className="flex shrink-0 flex-wrap items-center gap-2.5 text-[11.5px] text-ink-3">
+                              {closeButton(m)}
                               <span className="hidden sm:inline">{vis.label}</span>
                               {m.latest_harness_id && (
                                 <HarnessIcon id={m.latest_harness_id} className="size-3.5" />
                               )}
-                              <MatterStateInline state={m.state} />{activeRun && <span>{activeRun}</span>}
+                              <MatterStateInline state={m.state} />
                               <span className="w-12 text-right font-mono text-[11px] tabular-nums">
                                 {formatRelativeTime(m.updated_at)}
                               </span>

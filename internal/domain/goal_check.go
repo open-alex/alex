@@ -57,6 +57,63 @@ func (g GoalRevision) MissingCriteria(now time.Time) []string {
 	return missing
 }
 
+// VerifiedCounts returns (verified, total) criteria counts on the given review timestamp.
+func (g GoalRevision) VerifiedCounts(now time.Time) (int, int) {
+	checks := g.Checklist()
+	verified := 0
+	for _, c := range checks {
+		if c.ValidOn(now) {
+			verified++
+		}
+	}
+	return verified, len(checks)
+}
+
+// ListsChildCriterion reports whether child is explicitly required for parent acceptance via
+// structured RequiredChildren IDs or an exact delimited child ID reference in the completion
+// checklist. Name-only substring matching is intentionally forbidden (design §02: same name
+// never proves ownership).
+func (g GoalRevision) ListsChildCriterion(child GoalRevision) bool {
+	childID := strings.TrimSpace(child.Id)
+	if childID == "" {
+		return false
+	}
+	if slices.Contains(g.RequiredChildren, childID) {
+		return true
+	}
+	for _, item := range g.Checklist() {
+		if containsExactToken(item.Criterion, childID) {
+			return true
+		}
+	}
+	return false
+}
+
+func containsExactToken(text, token string) bool {
+	if text == "" || token == "" {
+		return false
+	}
+	for start := 0; start <= len(text)-len(token); {
+		idx := strings.Index(text[start:], token)
+		if idx < 0 {
+			return false
+		}
+		pos := start + idx
+		end := pos + len(token)
+		leftOK := pos == 0 || !isIDTokenChar(text[pos-1])
+		rightOK := end == len(text) || !isIDTokenChar(text[end])
+		if leftOK && rightOK {
+			return true
+		}
+		start = pos + 1
+	}
+	return false
+}
+
+func isIDTokenChar(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '-' || b == '_'
+}
+
 func (g GoalRevision) allChecked(now time.Time) bool {
 	checks := g.Checklist()
 	return len(checks) > 0 && !slices.ContainsFunc(checks, func(c GoalCheck) bool { return !c.ValidOn(now) })

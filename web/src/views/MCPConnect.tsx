@@ -17,10 +17,11 @@ export function MCPConnect({
   const [args, setArgs] = useState("");
   const [allow, setAllow] = useState(false);
   const [pending, setPending] = useState(false);
+  const [confirmReplace, setConfirmReplace] = useState(false);
   const [result, setResult] = useState("");
   const [error, setError] = useState("");
   const replacing = servers.some((s) => s.name === name.trim());
-  async function connect() {
+  async function connect(confirmedReplace = false) {
     if (pending || unavailable || !address.trim() || !name.trim()) return;
     setResult("");
     setError("");
@@ -37,11 +38,11 @@ export function MCPConnect({
         return;
       }
     }
-    if (
-      replacing &&
-      !window.confirm("同名服务已存在。替换会影响整个 Hub，各空间的 Alex 执行需要重新启用此连接。确认替换？")
-    )
+    if (replacing && !confirmedReplace) {
+      setConfirmReplace(true);
       return;
+    }
+    setConfirmReplace(false);
     setPending(true);
     try {
       const server = await api.registerExternalMCP({
@@ -189,6 +190,41 @@ export function MCPConnect({
       {unavailable && <p role="alert">无法核对同名服务，请先重新加载。</p>}
       {result && <p role="status">{result}</p>}
       {error && <p role="alert">{error}</p>}
+      {confirmReplace && (
+        <dialog
+          className="lw-modal"
+          ref={(el) => {
+            if (el && !el.open) el.showModal();
+          }}
+          onCancel={(e) => {
+            if (pending) e.preventDefault();
+            else setConfirmReplace(false);
+          }}
+        >
+          <h2>确认替换同名 MCP 服务「{name.trim()}」？</h2>
+          <p>
+            同名服务已存在。替换会影响整个 Hub，各空间的 Alex 执行需要重新启用此连接。请核对地址或命令后再确认。
+          </p>
+          <div className="lw-row lw-modal-actions">
+            <button
+              type="button"
+              className="lw-sub"
+              disabled={pending}
+              onClick={() => setConfirmReplace(false)}
+            >
+              返回修改
+            </button>
+            <button
+              type="button"
+              className="lw-cta"
+              disabled={pending}
+              onClick={() => void connect(true)}
+            >
+              {pending ? "正在替换…" : "确认替换连接"}
+            </button>
+          </div>
+        </dialog>
+      )}
     </section>
   );
 }

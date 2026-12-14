@@ -293,7 +293,7 @@ func (b *goalBatch) apply(ctx context.Context, c domain.GoalChange) error {
 			}
 		}
 		for _, child := range b.current {
-			if child.Parent == g.Id && child.Status != "done" {
+			if child.Parent == g.Id && child.Status != "done" && g.ListsChildCriterion(child) {
 				return domain.ErrConflict
 			}
 		}

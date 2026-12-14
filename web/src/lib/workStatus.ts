@@ -84,23 +84,9 @@ export function closureImpact(m: MatterDTO, gates?: number) {
   ].join("");
 }
 
-export function confirmClosure(m: MatterDTO, next: string, gates: number) {
-  if (next !== "done" && next !== "canceled") return true;
-  return window.confirm(
-    "确定" + (next === "done" ? "完成" : "取消") + "「" + m.title + "」？\n" + closureImpact(m, gates),
-  );
-}
-
 export function closedMessage(m: MatterDTO) {
   return (
     (m.state === "done" ? "事项已完成" : "事项已取消") + (activeStates(m).length ? "，正在等待停止回执" : "")
-  );
-}
-
-export function confirmStop(queued = false) {
-  return window.confirm(
-    "确定停止这次执行？将撤销本次执行的未决审批，保留事项和其他执行。" +
-      (queued ? "停止后排队消息可能继续执行。" : ""),
   );
 }
 

@@ -1,10 +1,12 @@
-import {closedMessage,confirmStop,running} from "../lib/workStatus";
+import {closedMessage,running} from "../lib/workStatus";
 import { followUpTurn, recordView, type ViewedTurn } from "../lib/viewedTurn";
 import { ExecutionLine, deskState, executionLabel } from "../components/ade/ExecutionLine";
 import { sessionUsage } from "../lib/cacheUsage";
 import GoalImport from "./GoalImport";
 import { useWorkspace, runSource } from "../components/workspace/session";
 import { SessionInfo, Schedule } from "../components/workspace/SessionInfo";
+import { SessionMenu } from "../components/workspace/SessionMenu";
+import { LiveWork, RelatedTask, StatusStrip } from "../components/workspace/LiveWork";
 import { RunFiles } from "../components/workspace/Review";
 import { Files, PanelRight, Activity, Layers, MessagesSquare, GitFork } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -32,9 +34,11 @@ import {
   type ChannelInstanceDTO,
   type EventDTO,
   type FrontDeskStreamItemDTO,
+  type Goal,
   type InboxPage,
   type GateDTO,
   type InputAttachmentDTO,
+  type LiveWorkSummaryDTO,
   type MatterDTO,
   type MoveMatterRequest,
   type NodeDTO,
@@ -106,9 +110,14 @@ interface FrontDeskWorkspaceProps {
   gates: GateDTO[];
   channels?: ChannelInstanceDTO[];
   refreshToken: number;
+  structuralRevision?: number;
   drafts: Record<string, string>;
   onDraftChange: (key: string, value: React.SetStateAction<string>) => void;
   onGoals: () => void;
+  onOpenGoal?: (goalId?: string) => void;
+  onOpenBoard?: () => void;
+  onOpenInbox?: () => void;
+  onOpenIntegrations?: () => void;
   onSelectFrontDesk: () => void;
   onSelectStream: (streamId: string) => void;
   onSelectSpace: (spaceId: string) => void;
@@ -186,9 +195,14 @@ export default function FrontDeskWorkspace({
   gates,
   channels = [],
   refreshToken,
+  structuralRevision = 0,
   drafts,
   onDraftChange,
   onGoals,
+  onOpenGoal,
+  onOpenBoard,
+  onOpenInbox,
+  onOpenIntegrations,
   onSelectFrontDesk,
   onSelectStream,
   onSelectSpace,
@@ -230,6 +244,8 @@ export default function FrontDeskWorkspace({
   const [mentionOpen, setMentionOpen] = useState(false);
   const [summarizingTitle, setSummarizingTitle] = useState(false);
   const [archiving, setArchiving] = useState(false);
+  const [pendingStopRunId, setPendingStopRunId] = useState<string | null>(null);
+  const [stoppingRun, setStoppingRun] = useState(false);
   const [movingMatter, setMovingMatter] = useState(false);
   const [pendingSend, setPendingSend] = useState<{
     text: string;
@@ -255,6 +271,63 @@ export default function FrontDeskWorkspace({
   const [lastTrace, setLastTrace] = useState<TriageTrace | null>(null);
   const [spaceProjects, setSpaceProjects] = useState<ProjectDTO[]>([]);
   const [spaceRepos, setSpaceRepos] = useState<RepositoryDTO[]>([]);
+  const [liveWork, setLiveWork] = useState<LiveWorkSummaryDTO | null>(null);
+  const [spaceGoals, setSpaceGoals] = useState<Goal[]>([]);
+  const [liveWorkOpen, setLiveWorkOpen] = useState<boolean>(() => {
+    try {
+      return window.sessionStorage.getItem("alex.livework.closed") !== "1";
+    } catch {
+      return true;
+    }
+  });
+  const [liveWorkOverlay, setLiveWorkOverlay] = useState(false);
+
+  useEffect(() => {
+    if (!spaceId) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void api
+        .getSpaceLiveWork(spaceId, effectiveThreadId || undefined, controller.signal)
+        .then((res) => {
+          if (!controller.signal.aborted) setLiveWork(res);
+        })
+        .catch(() => {
+          // non-blocking sidebar summary
+        });
+      void api
+        .goals(spaceId)
+        .then((rows) => {
+          if (!controller.signal.aborted) setSpaceGoals(rows);
+        })
+        .catch(() => {
+          // non-blocking goal links
+        });
+    }, 220);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [spaceId, effectiveThreadId, structuralRevision]);
+
+  const toggleLiveWork = useCallback(
+    (next?: boolean) => {
+      const narrowViewport = window.matchMedia("(max-width: 1119px)").matches;
+      if (narrowViewport) {
+        setLiveWorkOverlay((prev) => (typeof next === "boolean" ? next : !prev));
+        return;
+      }
+      setLiveWorkOpen((prev) => {
+        const val = typeof next === "boolean" ? next : !prev;
+        try {
+          window.sessionStorage.setItem("alex.livework.closed", val ? "0" : "1");
+        } catch {
+          // ignore
+        }
+        return val;
+      });
+    },
+    [],
+  );
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [selectedRepoIds, setSelectedRepoIds] = useState<string[]>([]);
   const [repoAccessMode, setRepoAccessMode] = useState<RepoAccessMode>("read_write");
@@ -1022,14 +1095,22 @@ export default function FrontDeskWorkspace({
     }
   };
 
-  const stopExecution = async (id:string) => {
-    if (!confirmStop(true)) return;
+  const stopExecution = (id: string) => {
+    setPendingStopRunId(id);
+  };
+
+  const confirmStopExecution = async () => {
+    if (!pendingStopRunId || stoppingRun) return;
+    setStoppingRun(true);
     try {
-      const result = await api.cancelRun(id);
+      const result = await api.cancelRun(pendingStopRunId);
+      setPendingStopRunId(null);
       await Promise.all([loadDetail(), onRefreshStreams()]);
-      onNotify("info",result.state==="canceled" ? "本次执行已取消" : "已请求停止，等待节点回执");
+      onNotify("info", result.state === "canceled" ? "本次执行已取消" : "已请求停止，等待节点回执");
     } catch (err) {
-      onNotify("error",err instanceof Error ? err.message : "停止失败");
+      onNotify("error", err instanceof Error ? err.message : "停止失败");
+    } finally {
+      setStoppingRun(false);
     }
   };
 
@@ -1709,6 +1790,16 @@ export default function FrontDeskWorkspace({
               总台
             </button>
           )}
+          {isFrontDesk && liveWork && (
+            <span className="inline-flex shrink-0 items-center gap-1.5 text-[11px] text-ink-2 sm:hidden">
+              <span className="rounded bg-accent-tint px-1.5 py-0.5 font-medium text-accent-ink">
+                {liveWork.counts.working} 运行
+              </span>
+              <span className="rounded bg-inset px-1.5 py-0.5 font-medium text-ink-2">
+                {liveWork.counts.needs} 待处理
+              </span>
+            </span>
+          )}
           {isFrontDesk && activeSpace && (
             <button
               type="button"
@@ -1717,6 +1808,23 @@ export default function FrontDeskWorkspace({
             >
               <span className="sm:hidden">空间</span>
               <span className="hidden sm:inline">空间与仓库</span>
+            </button>
+          )}
+          {isFrontDesk && (
+            <button
+              type="button"
+              aria-label="切换工作动态栏"
+              title="工作动态"
+              aria-pressed={liveWorkOpen || liveWorkOverlay}
+              onClick={() => toggleLiveWork()}
+              className={`h-7 whitespace-nowrap rounded-[7px] px-2 text-[12px] transition-colors sm:px-2.5 ${
+                liveWorkOpen || liveWorkOverlay
+                  ? "bg-accent-tint font-medium text-accent-ink"
+                  : "text-ink-3 hover:bg-hover hover:text-ink"
+              }`}
+            >
+              <span className="hidden sm:inline">工作动态</span>
+              <PanelRight size={15} className="inline sm:hidden" />
             </button>
           )}
           <button
@@ -1773,10 +1881,37 @@ export default function FrontDeskWorkspace({
       )}
 
       <div className="ws-stage relative flex min-h-0 flex-1 overflow-hidden">
+        {!isFrontDesk && detail && (
+          <SessionMenu
+            current={detail.thread.id}
+            docked={!desk.narrow}
+            space={spaceId}
+            threads={conversations}
+            matters={matters}
+            streams={streams}
+            drafts={drafts}
+            select={onSelectStream}
+          />
+        )}
         <div
           inert={(showDock && (desk.state.wide || desk.narrow)) || (drawerOpen && desk.narrow)}
           className="ws-chat flex min-w-0 flex-1 flex-col overflow-hidden"
         >
+          {isFrontDesk && (
+            <StatusStrip
+              summary={liveWork}
+              closed={!liveWorkOpen}
+              open={() => toggleLiveWork(true)}
+            />
+          )}
+          {detail?.thread.origin_mask_id && (
+            <div className="mx-auto mt-2 flex w-[min(740px,calc(100%-24px))] items-center gap-2 rounded-[10px] border border-orange/35 bg-orange-tint/45 px-3 py-1.5 text-[12px] text-ink-2">
+              <Lock className="size-3.5 shrink-0 text-orange" />
+              <span>
+                外部面具会话（{detail.thread.origin_mask_id}）· 仅在对外安全边界内运行，不访问私有上下文。
+              </span>
+            </div>
+          )}
           {detail && (
             <div className="ws-strap">
               <button onClick={() => openInfo("会话")}>
@@ -1854,7 +1989,20 @@ export default function FrontDeskWorkspace({
                 </div>
               )}
               {detail && !isFrontDesk && (
-                <div className="ws-shortcuts">
+                <>
+                  {detail.matter && (
+                    <RelatedTask
+                      matter={detail.matter}
+                      goals={spaceGoals}
+                      events={detail.events ?? []}
+                      links={links}
+                      onOpenBoard={() => onOpenBoard?.()}
+                      onOpenGoal={(gid) => (onOpenGoal ? onOpenGoal(gid) : onGoals())}
+                      onOpenSources={sources}
+                      onOpenIntegrations={onOpenIntegrations}
+                    />
+                  )}
+                  <div className="ws-shortcuts">
                   <div className="flex items-center justify-between gap-2">
                     <button className="ws-link" onClick={() => openInfo("关联")}>
                       <GitFork />
@@ -1883,6 +2031,7 @@ export default function FrontDeskWorkspace({
                     <ChevronRight />
                   </button>
                 </div>
+                </>
               )}
               {isFrontDesk && activeSpace?.subscription.state === "muted" && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-line bg-surface px-3.5 py-2 text-[12.5px] text-ink-2">
@@ -2992,6 +3141,45 @@ export default function FrontDeskWorkspace({
             )}
           </aside>
         )}
+        {isFrontDesk && !drawerOpen && !showDock && (liveWorkOpen || liveWorkOverlay) && (
+          <LiveWork
+            summary={liveWork}
+            links={links}
+            overlay={liveWorkOverlay}
+            onClose={() => {
+              setLiveWorkOverlay(false);
+              if (!window.matchMedia("(max-width: 1119px)").matches) {
+                setLiveWorkOpen(false);
+                try {
+                  window.sessionStorage.setItem("alex.livework.closed", "1");
+                } catch {
+                  // ignore
+                }
+              }
+            }}
+            onSelectThread={(tid) => {
+              setLiveWorkOverlay(false);
+              onSelectStream(tid);
+            }}
+            onOpenGoal={(gid) => {
+              setLiveWorkOverlay(false);
+              if (onOpenGoal) onOpenGoal(gid);
+              else onGoals();
+            }}
+            onOpenBoard={() => {
+              setLiveWorkOverlay(false);
+              onOpenBoard?.();
+            }}
+            onOpenInbox={() => {
+              setLiveWorkOverlay(false);
+              onOpenInbox?.();
+            }}
+            onOpenSources={(mid) => {
+              setLiveWorkOverlay(false);
+              sources(mid);
+            }}
+          />
+        )}
       </div>
       <ExpandedMarkdownModal
         open={mdExpanded}
@@ -3005,6 +3193,41 @@ export default function FrontDeskWorkspace({
         onClose={() => setMdExpanded(false)}
         onSend={() => void handleSend(false)}
       />
+      {pendingStopRunId && (
+        <dialog
+          className="lw-modal"
+          ref={(el) => {
+            if (el && !el.open) el.showModal();
+          }}
+          onCancel={(e) => {
+            if (stoppingRun) e.preventDefault();
+            else setPendingStopRunId(null);
+          }}
+        >
+          <h2>确认停止这次执行？</h2>
+          <p>
+            将撤销本次执行的未决审批，保留事项和其他执行。如果队列中还有待发消息，停止后排队消息可能继续执行。
+          </p>
+          <div className="lw-row lw-modal-actions">
+            <button
+              type="button"
+              className="lw-sub"
+              disabled={stoppingRun}
+              onClick={() => setPendingStopRunId(null)}
+            >
+              继续执行
+            </button>
+            <button
+              type="button"
+              className="lw-cta"
+              disabled={stoppingRun}
+              onClick={() => void confirmStopExecution()}
+            >
+              {stoppingRun ? "正在停止…" : "确认只停止运行"}
+            </button>
+          </div>
+        </dialog>
+      )}
     </div>
   );
 }

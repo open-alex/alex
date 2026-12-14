@@ -11,7 +11,7 @@ const states: Record<string, string> = {
   unknown: "结果未知",
   canceled: "已停止",
 };
-type Form = { kind: "enable" | "disable" | "send" | "retire"; agent: AgentRecord; id: string };
+type Form = { kind: "enable" | "disable" | "send" | "retire" | "refresh"; agent: AgentRecord; id: string };
 export function Agents({
   space,
   query,
@@ -209,22 +209,16 @@ export function Agents({
           {r.state === "accepted" &&
             data.agents.find((a) => a.id === r.agent_id && a.enabled && !a.retired) && (
               <button
+                type="button"
                 className="library-sub"
                 disabled={busy}
                 onClick={() => {
                   const agent = data.agents.find((a) => a.id === r.agent_id);
-                  if (
-                    agent &&
-                    window.confirm(
-                      "向 " + agent.endpoint + " 查询该任务最新结果？只发送对方的任务标识，不会重新委托。",
-                    )
-                  )
-                    void submit({
-                      action: "refresh",
-                      id: agent.id,
-                      request_id: r.id,
-                      confirmation: agent.endpoint,
-                    });
+                  if (agent) {
+                    fail("");
+                    info("");
+                    edit({ agent, kind: "refresh", id: r.id });
+                  }
                 }}
               >
                 查询对方进度
@@ -245,11 +239,13 @@ export function Agents({
           <h2>
             {form.kind === "send"
               ? "核对外部委托"
-              : form.kind === "enable"
-                ? "启用此 Agent？"
-                : form.kind === "retire"
-                  ? "移出当前目录？"
-                  : "停用此 Agent？"}
+              : form.kind === "refresh"
+                ? "确认查询对方进度？"
+                : form.kind === "enable"
+                  ? "启用此 Agent？"
+                  : form.kind === "retire"
+                    ? "移出当前目录？"
+                    : "停用此 Agent？"}
           </h2>
           <h3>{form.agent.name}</h3>
           <code dir="ltr">{form.agent.endpoint}</code>
@@ -284,9 +280,11 @@ export function Agents({
             <p>
               {form.kind === "enable"
                 ? "允许在当前空间发起委托。每次仍需确认，启用时不联系对方。"
-                : form.kind === "retire"
-                  ? "移出后保留旧回执，但无法再查询旧委托的最新进度。如有未完成的委托，请先核实结果。之后可以登记同一地址的新版本。"
-                  : "停止新的委托和未领取的请求，已经发送的消息无法撤回。保留历史回执。"}
+                : form.kind === "refresh"
+                  ? "向此外部地址查询该任务的最新进度？仅发送对方的任务标识，不会重新委托，也不会触发新的本地任务或审批。"
+                  : form.kind === "retire"
+                    ? "移出后保留旧回执，但无法再查询旧委托的最新进度。如有未完成的委托，请先核实结果。之后可以登记同一地址的新版本。"
+                    : "停止新的委托和未领取的请求，已经发送的消息无法撤回。保留历史回执。"}
             </p>
           )}
           {problem && <p role="alert">{problem}</p>}
@@ -313,11 +311,13 @@ export function Agents({
             >
               {form.kind === "send"
                 ? "确认发送一次"
-                : form.kind === "enable"
-                  ? "确认启用"
-                  : form.kind === "retire"
-                    ? "确认移出"
-                    : "确认停用"}
+                : form.kind === "refresh"
+                  ? "确认查询进度"
+                  : form.kind === "enable"
+                    ? "确认启用"
+                    : form.kind === "retire"
+                      ? "确认移出"
+                      : "确认停用"}
             </button>
           </div>
         </dialog>

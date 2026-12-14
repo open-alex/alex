@@ -81,6 +81,7 @@ export function ThreadProgressTrail({
 
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [expandedTimerId, setExpandedTimerId] = useState<string | null>(null);
+  const [expandedStepId, setExpandedStepId] = useState<string | null>(null);
   const [cancelingId, setCancelingId] = useState<string | null>(null);
   const [resumingPlan, setResumingPlan] = useState(false);
 
@@ -179,18 +180,27 @@ export function ThreadProgressTrail({
             )}
             <ol
               ref={stepList}
-              className="mt-2 max-h-72 divide-y divide-line overflow-auto"
+              className="mt-3 max-h-80 overflow-auto pr-1"
               aria-label="计划步骤"
             >
               {steps.map((step, index) => {
                 const run = latestRunByStep.get(step.id);
                 const elapsed = run && formatElapsed(run, nowMs);
+                const isLast = index === steps.length - 1;
+                const isDone = step.state === "succeeded";
+                const isRunning = step.state === "running";
+                const isWarn =
+                  step.state === "failed" ||
+                  step.state === "blocked" ||
+                  run?.state === "awaiting_approval";
+                const isSkipped = step.state === "skipped" || step.state === "canceled";
+                const expanded = expandedStepId === step.id;
                 const info = [
-                  run?.node_id,
+                  run?.node_id ? `@${run.node_id}` : null,
                   run?.harness_instance_id,
                   run?.model || step.model,
                   elapsed,
-                  run?.cost_usd && run.cost_usd > 0 ? "估算 $" + run.cost_usd.toFixed(4) : null,
+                  run?.cost_usd && run.cost_usd > 0 ? `估算 $${run.cost_usd.toFixed(4)}` : null,
                 ]
                   .filter(Boolean)
                   .join(" · ");
@@ -198,27 +208,155 @@ export function ThreadProgressTrail({
                   <li
                     key={step.id}
                     tabIndex={-1}
-                    className="space-y-1 py-2 focus-visible:outline-offset-[-2px]"
+                    className="relative flex gap-3 pb-3 last:pb-0 focus-visible:outline-offset-[-2px]"
                   >
-                    <div className="flex flex-wrap items-start justify-between gap-x-3">
-                      <span className="min-w-0 break-words">
-                        {index + 1}. {step.name || "未命名步骤"}
-                      </span>
-                      <span
-                        className={
-                          step.state === "failed" ||
-                          step.state === "blocked" ||
-                          run?.state === "awaiting_approval"
-                            ? "font-semibold text-orange"
-                            : step.state === "running"
-                              ? "font-semibold text-accent-ink"
-                              : "text-ink-2"
-                        }
+                    {/* Self-authored lightweight SVG vertical progress rail */}
+                    <div className="relative flex w-5 shrink-0 flex-col items-center">
+                      <svg
+                        width="20"
+                        height="20"
+                        viewBox="0 0 20 20"
+                        aria-hidden="true"
+                        className="relative z-10 shrink-0"
                       >
-                        {stepLabel(step, run)}
-                      </span>
+                        {isRunning && (
+                          <circle
+                            cx="10"
+                            cy="10"
+                            r="8.5"
+                            fill="none"
+                            stroke="var(--accent)"
+                            strokeWidth="1.5"
+                            opacity="0.35"
+                            className="animate-ping"
+                            style={{ transformOrigin: "10px 10px" }}
+                          />
+                        )}
+                        <circle
+                          cx="10"
+                          cy="10"
+                          r="7"
+                          fill={
+                            isDone
+                              ? "var(--accent)"
+                              : isRunning
+                                ? "var(--accent-tint)"
+                                : isWarn
+                                  ? "var(--orange-tint, #fff4e5)"
+                                  : "var(--surface)"
+                          }
+                          stroke={
+                            isDone || isRunning
+                              ? "var(--accent)"
+                              : isWarn
+                                ? "var(--orange, #b76921)"
+                                : "var(--line-strong)"
+                          }
+                          strokeWidth="1.6"
+                        />
+                        {isDone && (
+                          <path
+                            d="M6.8 10.2 L9 12.4 L13.4 7.8"
+                            fill="none"
+                            stroke="#fff"
+                            strokeWidth="1.8"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                        )}
+                        {isRunning && <circle cx="10" cy="10" r="2.8" fill="var(--accent)" />}
+                        {isWarn && (
+                          <path
+                            d="M10 6.8 V10.6 M10 13.1 V13.3"
+                            stroke="var(--orange, #b76921)"
+                            strokeWidth="1.8"
+                            strokeLinecap="round"
+                          />
+                        )}
+                        {isSkipped && (
+                          <path
+                            d="M7.2 10 H12.8"
+                            stroke="var(--ink-3)"
+                            strokeWidth="1.6"
+                            strokeLinecap="round"
+                          />
+                        )}
+                      </svg>
+                      {!isLast && (
+                        <svg
+                          width="2"
+                          className="mt-0.5 min-h-[18px] w-0.5 flex-1"
+                          preserveAspectRatio="none"
+                          aria-hidden="true"
+                        >
+                          <line
+                            x1="1"
+                            y1="0"
+                            x2="1"
+                            y2="100%"
+                            stroke={isDone ? "var(--accent)" : "var(--line-strong)"}
+                            strokeWidth="1.5"
+                            strokeDasharray={isDone || isRunning ? undefined : "3 3"}
+                          />
+                        </svg>
+                      )}
                     </div>
-                    {info && <p className="break-all text-xs text-ink-3">{info}</p>}
+
+                    <div className="min-w-0 flex-1 pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setExpandedStepId(expanded ? null : step.id)}
+                        className="flex w-full items-start justify-between gap-2 text-left"
+                      >
+                        <span className="flex min-w-0 items-center gap-1.5 break-words font-medium text-ink">
+                          {expanded ? (
+                            <ChevronDown className="size-3.5 shrink-0 text-ink-3" />
+                          ) : (
+                            <ChevronRight className="size-3.5 shrink-0 text-ink-3" />
+                          )}
+                          <span>
+                            {index + 1}. {step.name || "未命名步骤"}
+                          </span>
+                        </span>
+                        <span
+                          className={
+                            isWarn
+                              ? "shrink-0 text-xs font-semibold text-orange"
+                              : isRunning
+                                ? "shrink-0 text-xs font-semibold text-accent-ink"
+                                : isDone
+                                  ? "shrink-0 text-xs text-accent-ink"
+                                  : "shrink-0 text-xs text-ink-3"
+                          }
+                        >
+                          {stepLabel(step, run)}
+                        </span>
+                      </button>
+                      {info && <p className="mt-0.5 pl-5 break-all text-xs text-ink-3">{info}</p>}
+                      {expanded && (
+                        <div className="mt-1.5 ml-5 space-y-1 rounded-md border border-line bg-inset/60 px-2.5 py-2 text-xs text-ink-2">
+                          {step.prompt && (
+                            <p className="whitespace-pre-wrap break-words text-ink-2">
+                              {step.prompt.slice(0, 240)}
+                              {step.prompt.length > 240 ? "…" : ""}
+                            </p>
+                          )}
+                          {run?.summary && (
+                            <p className="whitespace-pre-wrap break-words text-ink">
+                              最近结果：{run.summary.slice(0, 240)}
+                            </p>
+                          )}
+                          {run?.error_message && (
+                            <p className="break-words text-orange">
+                              异常：{run.error_message.slice(0, 200)}
+                            </p>
+                          )}
+                          {!step.prompt && !run?.summary && !run?.error_message && (
+                            <p className="text-ink-3">暂无步骤执行详情。</p>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </li>
                 );
               })}

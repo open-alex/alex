@@ -76,6 +76,19 @@ paths:
       responses:
         "204":
           description: Recorded without sending a reply, dispatching work or changing approvals.
+  /api/v1/spaces/{space}/live-work:
+    parameters:
+      - { name: space, in: path, required: true, schema: { type: string } }
+    get:
+      operationId: getSpaceLiveWork
+      parameters:
+        - { name: thread_id, in: query, required: false, schema: { type: string } }
+      responses:
+        "200":
+          description: Server-computed LiveWork sidebar snapshot for the workspace.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LiveWorkSummaryDTO" }
   /api/v1/spaces/{space}/goals:
     parameters:
       - { name: space, in: path, required: true, schema: { type: string } }
@@ -826,6 +839,28 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/GateDTO"
+  /api/v1/gates/{id}/defer:
+    post:
+      operationId: deferGate
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeferGateRequest"
+      responses:
+        "200":
+          description: Gate deferred while remaining open
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GateDTO"
   /api/v1/events:
     post:
       operationId: ingestEvent
@@ -936,6 +971,16 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/BrainDocDTO"
+    delete:
+      operationId: deleteBrainDoc
+      parameters:
+        - name: path
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        "204":
+          description: Brain doc forgotten, committed to Git, and removed from search/graph index
   /api/v1/usage/summary:
     get:
       operationId: getUsageSummary
@@ -3009,6 +3054,7 @@ components:
         criterion: { type: integer, minimum: 1, maximum: 64, description: "One-based nonblank line number of the standard for this version.", x-go-type-skip-optional-pointer: true }
         project_ids: { type: array, maxItems: 64, uniqueItems: true, items: { type: string } }
         related_threads: { type: array, maxItems: 64, uniqueItems: true, items: { type: string } }
+        required_children: { type: array, maxItems: 64, uniqueItems: true, items: { type: string } }
         cursor: { type: string, x-go-type-skip-optional-pointer: true }
         reviews: { type: array, items: { $ref: "#/components/schemas/GoalEntryReview" }, x-go-type-skip-optional-pointer: true }
         action: { type: string, x-go-type-skip-optional-pointer: true }
@@ -3060,6 +3106,7 @@ components:
         topics: { type: array, items: { type: string }, x-go-type-skip-optional-pointer: true }
         project_ids: { type: array, maxItems: 64, uniqueItems: true, items: { type: string } }
         related_threads: { type: array, maxItems: 64, uniqueItems: true, items: { type: string } }
+        required_children: { type: array, maxItems: 64, uniqueItems: true, items: { type: string } }
         work: { $ref: "#/components/schemas/GoalWork" }
         share_role: { type: string, x-go-type-skip-optional-pointer: true }
         follow_step: { type: string, x-go-type-skip-optional-pointer: true }
@@ -3087,6 +3134,7 @@ components:
         phase: { type: integer }
         status: { type: string }
         decision: { type: string }
+        decision_at: { type: string, x-go-type-skip-optional-pointer: true }
         previous: { type: string }
         rationale: { type: string }
         action: { type: string }
@@ -3978,6 +4026,7 @@ components:
             $ref: "#/components/schemas/GateOptionDTO"
         chosen_option: { type: string }
         decision_note: { type: string }
+        deferred_until: { type: string, format: date-time }
         expires_at: { type: string, format: date-time }
         created_at: { type: string, format: date-time }
         resolved_at: { type: string, format: date-time }
@@ -3987,6 +4036,86 @@ components:
       properties:
         chosen_option: { type: string }
         note: { type: string }
+    DeferGateRequest:
+      type: object
+      properties:
+        snooze_minutes: { type: integer }
+        note: { type: string }
+    LiveWorkGoalDTO:
+      type: object
+      required: [id, name, status, phase, verified_count, total_criteria]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        status: { type: string }
+        phase: { type: integer }
+        next: { type: string }
+        standard: { type: string }
+        evidence: { type: string }
+        verified_count: { type: integer }
+        total_criteria: { type: integer }
+        blocker: { type: string }
+        due: { type: string }
+    LiveWorkDecisionDTO:
+      type: object
+      required: [kind, id, title, at]
+      properties:
+        kind: { type: string, enum: [goal, gate] }
+        id: { type: string }
+        title: { type: string }
+        detail: { type: string }
+        goal_id: { type: string }
+        thread_id: { type: string }
+        at: { type: string }
+    LiveWorkItemDTO:
+      type: object
+      required: [matter_id, thread_id, title, topic, status_label, running, needs, waiting, pending_stop]
+      properties:
+        matter_id: { type: string }
+        thread_id: { type: string }
+        title: { type: string }
+        topic: { type: string }
+        status_label: { type: string }
+        summary: { type: string }
+        channel: { type: string }
+        updated_at: { type: string, format: date-time }
+        running: { type: boolean }
+        needs: { type: boolean }
+        waiting: { type: boolean }
+        pending_stop: { type: boolean }
+        archived_thread: { type: boolean }
+    LiveWorkCountsDTO:
+      type: object
+      required: [topics, open, working, needs, waiting]
+      properties:
+        topics: { type: integer }
+        open: { type: integer }
+        working: { type: integer }
+        needs: { type: integer }
+        waiting: { type: integer }
+    LiveWorkInboxDTO:
+      type: object
+      required: [unread, pending]
+      properties:
+        unread: { type: integer }
+        pending: { type: integer }
+    LiveWorkSummaryDTO:
+      type: object
+      required: [space_id, counts, items, inbox]
+      properties:
+        space_id: { type: string }
+        current_goal:
+          $ref: "#/components/schemas/LiveWorkGoalDTO"
+        recent_decision:
+          $ref: "#/components/schemas/LiveWorkDecisionDTO"
+        counts:
+          $ref: "#/components/schemas/LiveWorkCountsDTO"
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/LiveWorkItemDTO"
+        inbox:
+          $ref: "#/components/schemas/LiveWorkInboxDTO"
     IngestEventRequest:
       type: object
       required: [source, kind, summary]
@@ -4865,6 +4994,7 @@ components:
         backend: { type: string }
         latency_ms: { type: integer, format: int64 }
         decision: { type: string }
+        decision_at: { type: string, x-go-type-skip-optional-pointer: true }
         probs:
           type: object
           additionalProperties: { type: number, format: double }

@@ -32,9 +32,9 @@ export function Attention({
 }) {
   const today = new Date();
   const hour = today.getHours();
-  const [tab, choose] = useState<Group | null>("等我处理");
-  const [more, show] = useState(false);
   const { buckets, archived, archivedDecisions, needs } = deskWork(streams, matters, gates, main);
+  const [tab, choose] = useState<Group | null>(() => (archived.length > 0 ? "等我处理" : null));
+  const [more, show] = useState(false);
   const [groupBy, group] = useState("状态");
   const [channel, pick] = useState("");
   const threads = new Map(conversations.map((t) => [t.id, t]));
@@ -115,6 +115,7 @@ export function Attention({
       <div className="attention-tabs">
         {(Object.keys(buckets) as Group[]).map((k) => (
           <button
+            type="button"
             key={k}
             aria-expanded={tab === k}
             onClick={() => {
@@ -128,13 +129,28 @@ export function Attention({
             <ChevronDown />
           </button>
         ))}
+        <button
+          type="button"
+          aria-expanded={false}
+          title="已归档会话"
+          onClick={() => choose(tab === "等我处理" ? null : "等我处理")}
+        >
+          已归档
+          <b>{streams.filter((s) => s.group === "archived" || s.state === "archived").length}</b>
+        </button>
       </div>
       {tab && (
         <div className="attention-list">
           {all.length > 0 && (
             <div className="inbox-actions">
               {["状态", "话题"].map((n) => (
-                <button key={n} className="library-sub" aria-pressed={groupBy === n} onClick={() => group(n)}>
+                <button
+                  type="button"
+                  key={n}
+                  className="rounded-md border border-line bg-surface px-2.5 py-1 text-xs text-ink-2 transition-colors aria-pressed:border-transparent aria-pressed:bg-accent-tint aria-pressed:font-medium aria-pressed:text-accent-ink hover:bg-hover"
+                  aria-pressed={groupBy === n}
+                  onClick={() => group(n)}
+                >
                   按{n}
                 </button>
               ))}

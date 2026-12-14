@@ -54,6 +54,7 @@ func (b *repoBundle) CreateGate(ctx context.Context, scope domain.AuthScope, g d
 		ChosenOption:     g.ChosenOption,
 		DecisionNote:     g.DecisionNote,
 		ActorUserID:      g.ActorUserID,
+		DeferredUntil:    int64PtrFromTime(g.DeferredUntil),
 		ExpiresAt:        int64PtrFromTime(g.ExpiresAt),
 		ResolvedAt:       int64PtrFromTime(g.ResolvedAt),
 		CreatedAt:        now,
@@ -146,6 +147,53 @@ func (b *repoBundle) ListGatesByThread(ctx context.Context, scope domain.AuthSco
 	return out, nil
 }
 
+func (b *repoBundle) ListRecentResolvedGates(ctx context.Context, scope domain.AuthScope, spaceID string, limit int) ([]domain.Gate, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return nil, err
+	}
+	q := b.r.WithContext(ctx).Model(&gateRow{}).
+		Where("tenant_id = ? AND owner_user_id = ? AND state = ? AND resolved_at IS NOT NULL", scope.TenantID, scope.UserID, string(domain.GateStateResolved))
+	if spaceID != "" {
+		q = q.Where("space_id = ?", spaceID)
+	}
+	var rows []gateRow
+	if err := q.Order("resolved_at DESC, id DESC").Limit(normalizeLimit(limit)).Find(&rows).Error; err != nil {
+		return nil, b.store.classifyErr(err)
+	}
+	out := make([]domain.Gate, 0, len(rows))
+	for _, row := range rows {
+		g, err := mapGate(row)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, g)
+	}
+	return out, nil
+}
+
+func (b *repoBundle) DeferGate(ctx context.Context, scope domain.AuthScope, id string, deferredUntil time.Time, _ string, updatedAt time.Time) error {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return err
+	}
+	updates := map[string]any{
+		"deferred_until": deferredUntil.UTC().UnixNano(),
+		"actor_user_id":  scope.UserID,
+		"updated_at":     updatedAt.UTC().UnixNano(),
+	}
+	res := b.w.WithContext(ctx).Model(&gateRow{}).
+		Where("tenant_id = ? AND id = ? AND state = ?", scope.TenantID, id, string(domain.GateStateOpen)).
+		Updates(updates)
+	if res.Error != nil {
+		return b.store.classifyErr(res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return fmt.Errorf("gate(%s) not open for defer: %w", id, domain.ErrAlreadyResolved)
+	}
+	return nil
+}
+
 func (b *repoBundle) TransitionGateState(ctx context.Context, scope domain.AuthScope, id string, from, to domain.GateState, chosenOption, note string, resolvedAt *time.Time, updatedAt time.Time) error {
 	scope, err := requireScope(scope)
 	if err != nil {
@@ -213,6 +261,7 @@ func mapGate(row gateRow) (domain.Gate, error) {
 		ChosenOption:   row.ChosenOption,
 		DecisionNote:   row.DecisionNote,
 		ActorUserID:    row.ActorUserID,
+		DeferredUntil:  timePtrFromInt64Ptr(row.DeferredUntil),
 		ExpiresAt:      timePtrFromInt64Ptr(row.ExpiresAt),
 		ResolvedAt:     timePtrFromInt64Ptr(row.ResolvedAt),
 		CreatedAt:      time.Unix(0, row.CreatedAt).UTC(),

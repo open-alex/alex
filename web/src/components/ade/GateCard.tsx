@@ -130,10 +130,14 @@ function GateCard({
   onNotice: (tone: "info" | "error" | "success", msg: string) => void;
 }) {
   const [choice, choose] = useState<GateOptionDTO>();
+  const [deferOpen, setDeferOpen] = useState(false);
+  const [deferMins, setDeferMins] = useState(60);
+  const [deferNote, setDeferNote] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const [record, setRecord] = useState<GateDTO>();
+  const [deferredUntil, setDeferredUntil] = useState<string | undefined>(gate.deferred_until);
   const pending = useRef(false);
   const options = gate.options ?? [];
   const summary = decisionSummary(gate);
@@ -188,18 +192,49 @@ function GateCard({
       setBusy(false);
     }
   }
+  async function submitDefer() {
+    if (pending.current || gate.state !== "open" || expiry <= Date.now()) return;
+    pending.current = true;
+    setBusy(true);
+    setProblem("");
+    try {
+      const updated = await api.deferGate(gate.id, deferMins, deferNote.trim());
+      setDeferredUntil(updated.deferred_until);
+      setDeferOpen(false);
+      setDeferNote("");
+      onNotice("info", "已延后处理（审批保持待决定，未拒绝）");
+    } catch (e) {
+      const message = e instanceof ApiError ? e.message : "延后失败，请刷新核对。";
+      setProblem(message);
+      onNotice("error", message);
+    } finally {
+      try {
+        await refresh();
+      } catch {
+        // ignore refresh failure here
+      }
+      pending.current = false;
+      setBusy(false);
+    }
+  }
   if (record) return <DecisionRecord gate={record} />;
   if (expired) return <DecisionRecord gate={{ ...gate, state: "expired" }} />;
+  const isDeferredActive = Boolean(deferredUntil && Date.parse(deferredUntil) > Date.now());
   return (
     <article className="decision-card" aria-label={decisionKind(gate)} data-gate={gate.id}>
       <div className="decision-caption">
         <ShieldQuestion />
         {decisionKind(gate)}
         {gate.priority === "urgent" && <b>紧急</b>}
+        {isDeferredActive && (
+          <span className="rounded bg-inset px-1.5 py-0.5 text-[11px] font-medium text-ink-2">
+            已延后至 {formatClock(deferredUntil!)} · 仍待决定
+          </span>
+        )}
         <time>{formatClock(gate.created_at)}</time>
       </div>
       <h3>{decisionTitle(gate)}</h3>
-      {matter && <p className="decision-subject">{matter.title}</p>}
+      {matter && <p className="decision-subject">作用对象：{matter.title}</p>}
       {summary && <p>{summary}</p>}
       <div className="decision-facts">
         {node && <span>节点 {node}</span>}
@@ -235,8 +270,46 @@ function GateCard({
             {choiceLabel(gate, o)}
           </Button>
         ))}
+        <Button
+          disabled={busy || !!problem}
+          onClick={() => setDeferOpen(true)}
+          title="保留待决定状态并延后提醒，不等同于拒绝"
+        >
+          <Clock3 className="size-3.5" />
+          稍后处理
+        </Button>
         {!options.length && <p role="alert">该请求没有可用选项，请刷新会话核对。</p>}
       </div>
+      {deferOpen && (
+        <Confirm
+          title="稍后处理这项审批？"
+          label="确认稍后处理"
+          description="将记录延后时间并静默提醒，不会拒绝、取消或改变原事项的执行权限。"
+          danger={false}
+          busy={busy}
+          back={() => setDeferOpen(false)}
+          submit={() => void submitDefer()}
+        >
+          <label className="block space-y-1 text-xs text-ink-2">
+            <span>延后时长</span>
+            <select
+              value={deferMins}
+              disabled={busy}
+              onChange={(e) => setDeferMins(Number(e.target.value))}
+              className="w-full rounded-md border border-line bg-surface px-2.5 py-1.5 text-sm text-ink"
+            >
+              <option value={30}>30 分钟后</option>
+              <option value={60}>1 小时后</option>
+              <option value={180}>3 小时后</option>
+              <option value={1440}>明天再看（24 小时）</option>
+            </select>
+          </label>
+          <label>
+            备注（可选）
+            <textarea rows={2} value={deferNote} disabled={busy} onChange={(e) => setDeferNote(e.target.value)} />
+          </label>
+        </Confirm>
+      )}
       {problem && (
         <p role="alert">
           {problem}{" "}

@@ -38,6 +38,18 @@ const state = (g: Goal) =>
       : g.blocker
         ? "受阻"
         : "进行中";
+function hasExactToken(text: string, token: string): boolean {
+  if (!text || !token) return false;
+  const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?:^|[^A-Za-z0-9_-])${escaped}(?:$|[^A-Za-z0-9_-])`).test(text);
+}
+function listsChildCriterion(parent: Goal, child: Goal): boolean {
+  const cid = (child.id || "").trim();
+  if (!cid) return false;
+  if (parent.required_children?.includes(cid)) return true;
+  if (hasExactToken(parent.standard || "", cid)) return true;
+  return (parent.checks || []).some((c) => hasExactToken(c.criterion || "", cid));
+}
 function problem(g: Goal, all: Goal[]) {
   if (g.status === "paused") return "请先对齐并恢复";
   if (g.blocker) return "卡点未解除";
@@ -53,12 +65,13 @@ function problem(g: Goal, all: Goal[]) {
     )
   )
     return "指标尚未达标";
-  if (all.some((x) => x.parent === g.id && x.status !== "done"))
-    return "仍有未完成子目标";
+  if (all.some((x) => x.parent === g.id && x.status !== "done" && listsChildCriterion(g, x)))
+    return "仍有完成标准列明的未完成子目标";
   return "";
 }
 type Props = {
   initialGoal?: string;
+  goalRevision?: number;
   topic:(name:string)=>void;
   space: string;
   threads: ThreadDTO[];
@@ -68,7 +81,9 @@ type Props = {
   menu: () => void;
 };
 export default function GoalsView({
-  initialGoal="",topic,
+  initialGoal="",
+  goalRevision=0,
+  topic,
   space,
   threads,
   matters,
@@ -158,7 +173,7 @@ export default function GoalsView({
     return () => {
       sequence.current++;
     };
-  }, [space]);
+  }, [space, goalRevision]);
   useEffect(() => {
     let live = true;
     setHistory([]);
@@ -232,11 +247,11 @@ export default function GoalsView({
       version: fresh ? 0 : g?.version,
       ...Object.fromEntries(
         [...data]
-          .filter(([k]) => !k.startsWith("metric-") && !k.startsWith("review-") && !k.startsWith("project_ids") && !k.startsWith("related_threads"))
+          .filter(([k]) => !k.startsWith("metric-") && !k.startsWith("review-") && !k.startsWith("project_ids") && !k.startsWith("related_threads") && !k.startsWith("required_children"))
           .map(([k, v]) => [k, String(v).trim()]),
       ),
     };
-    for(const key of ["project_ids","related_threads"] as const){
+    for(const key of ["project_ids","related_threads","required_children"] as const){
       if(data.has(key+"-defined")) change[key]=data.getAll(key).map(String)
     }
     if (action === "progress" && data.has("criterion")) {
@@ -251,7 +266,7 @@ export default function GoalsView({
       if (val("criterion")) change.criterion = Number(val("criterion"));
       else delete change.criterion;
     }
-    if (action === "create") change.metrics = readMetrics(data);
+    if (action === "create" || action === "edit") change.metrics = readMetrics(data);
     if (action === "progress" && g)
       change.metrics = g.metrics.map((m, i) => ({
         ...m,
@@ -705,6 +720,35 @@ export default function GoalsView({
                     负责人
                     <input name="owner" defaultValue={g?.owner} />
                   </label>
+                  <MetricFields
+                    key={`edit-metrics:${g?.id}:${g?.version}`}
+                    goals={goals}
+                    initialKind={g?.kind}
+                    initialMetrics={g?.metrics}
+                  />
+                  {g && goals.some((x) => x.parent === g.id) && (
+                    <fieldset className="gw-choices">
+                      <legend>验收必须完成的子目标（勾选后未完成将阻塞父目标验收）</legend>
+                      <input type="hidden" name="required_children-defined" value="1" />
+                      <div>
+                        {goals
+                          .filter((x) => x.parent === g.id)
+                          .map((ch) => (
+                            <label key={ch.id}>
+                              <input
+                                type="checkbox"
+                                name="required_children"
+                                value={ch.id}
+                                defaultChecked={Boolean(g.required_children?.includes(ch.id))}
+                              />
+                              <span>
+                                {ch.name} · {state(ch)}
+                              </span>
+                            </label>
+                          ))}
+                      </div>
+                    </fieldset>
+                  )}
                 </>
               )}
               {["vision", "create"].includes(action) && (

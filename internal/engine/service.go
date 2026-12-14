@@ -1617,6 +1617,76 @@ func utcDayStart(t time.Time) time.Time {
 	return time.Date(u.Year(), u.Month(), u.Day(), 0, 0, 0, 0, time.UTC)
 }
 
+// DeferGate snoozes an open Gate without rejecting or resolving it, recording an audit event
+// and persisting deferred_until so UI clients distinguish "稍后" from approval/rejection.
+func (s *Service) DeferGate(ctx context.Context, scope domain.AuthScope, gateID string, snoozeMinutes int, note string) (domain.Gate, error) {
+	if snoozeMinutes <= 0 {
+		snoozeMinutes = 60
+	}
+	if snoozeMinutes > 7*24*60 {
+		snoozeMinutes = 7 * 24 * 60
+	}
+	now := s.now()
+	until := now.Add(time.Duration(snoozeMinutes) * time.Minute)
+	cleanNote := strings.TrimSpace(note)
+	corr := obs.GetCorrelation(ctx)
+	var updated domain.Gate
+	err := s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
+		current, err := tx.Gates().GetGate(ctx, scope, gateID)
+		if err != nil {
+			return err
+		}
+		if current.OwnerUserID != "" && current.OwnerUserID != scope.UserID {
+			return domain.ErrForbidden
+		}
+		if current.State != domain.GateStateOpen || (current.ExpiresAt != nil && !current.ExpiresAt.After(now)) {
+			return domain.ErrAlreadyResolved
+		}
+		if err := tx.Gates().DeferGate(ctx, scope, gateID, until, cleanNote, now); err != nil {
+			return err
+		}
+		g, err := tx.Gates().GetGate(ctx, scope, gateID)
+		if err != nil {
+			return err
+		}
+		updated = g
+		summary := fmt.Sprintf("Gate deferred %dm until %s", snoozeMinutes, until.Format(time.RFC3339))
+		if cleanNote != "" {
+			summary += ": " + cleanNote
+		}
+		if err := tx.Events().AppendEvent(ctx, scope, domain.Event{
+			SpaceID:    g.SpaceID,
+			Visibility: domain.VisibilityPrivate,
+			Source:     "gate",
+			Identity:   domain.IdentityOwner,
+			Kind:       "gate.deferred",
+			ThreadID:   g.ThreadID,
+			MatterID:   g.MatterID,
+			StepID:     g.StepID,
+			RunID:      g.RunID,
+			GateID:     g.ID,
+			TraceID:    corr.TraceID,
+			Summary:    summary,
+			OccurredAt: now,
+		}); err != nil {
+			return err
+		}
+		return tx.Outbox().EnqueueOutbox(ctx, scope, domain.OutboxTask{
+			ID:             domain.NewID(),
+			Topic:          OutboxWorkspaceChanged,
+			PayloadJSON:    []byte("{}"),
+			TraceID:        corr.TraceID,
+			RunAt:          now,
+			MaxAttempts:    3,
+			IdempotencyKey: "gate.deferred:" + g.ID + ":" + now.Format(time.RFC3339Nano),
+		})
+	})
+	if err != nil {
+		return domain.Gate{}, err
+	}
+	return updated, nil
+}
+
 // ResolveGate atomically transitions a Gate open -> resolving -> resolved, logs an audit Event,
 // and releases any MergeQueue lease or unblocks Matter state as appropriate.
 func (s *Service) ResolveGate(ctx context.Context, scope domain.AuthScope, gateID, chosenOption, note string) (domain.Gate, error) {

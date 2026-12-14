@@ -307,6 +307,7 @@ type gateRow struct {
 	ChosenOption     string `gorm:"column:chosen_option"`
 	DecisionNote     string `gorm:"column:decision_note"`
 	ActorUserID      string `gorm:"column:actor_user_id"`
+	DeferredUntil    *int64 `gorm:"column:deferred_until"`
 	ExpiresAt        *int64 `gorm:"column:expires_at"`
 	ResolvedAt       *int64 `gorm:"column:resolved_at"`
 	CreatedAt        int64  `gorm:"column:created_at"`

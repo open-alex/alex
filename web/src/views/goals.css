@@ -53,6 +53,9 @@
   background: var(--accent);
   color: white;
 }
+.dark :is(.gw, .gw-import) button.main {
+  color: #09201b;
+}
 :is(.gw, .gw-import) button:disabled {
   opacity: 0.5;
   cursor: default;

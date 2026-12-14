@@ -15,6 +15,7 @@ import {
   Search,
   Sparkles,
   Trash2,
+  UserRound,
 } from "lucide-react";
 import {
   api,
@@ -37,7 +38,13 @@ interface BrainVaultViewProps {
   initialDocPath?: string | null;
   showSidebarToggle?: boolean;
   onExpandSidebar?: () => void;
+  onOpenProfile?: () => void;
   onNotify: (tone: "success" | "error" | "info", message: string) => void;
+}
+
+function isProtectedBrainDoc(docPath: string): boolean {
+  const clean = docPath.replace(/^\/+/, "");
+  return clean === "me/profile.md" || clean === "me/suggestions.json" || clean.startsWith("masks/");
 }
 
 type SectionTab = "brain" | "vault";
@@ -181,6 +188,7 @@ export default function BrainVaultView({
   initialDocPath = null,
   showSidebarToggle = false,
   onExpandSidebar,
+  onOpenProfile,
   onNotify,
 }: BrainVaultViewProps) {
   const fallbackSpace = defaultSpaceId || resolveDefaultSpaceId(spaces);
@@ -205,6 +213,10 @@ export default function BrainVaultView({
   const [docVisibility, setDocVisibility] = useState("space");
   const [docBody, setDocBody] = useState("");
   const [savingDoc, setSavingDoc] = useState(false);
+  const [pendingForgetDoc, setPendingForgetDoc] = useState<BrainDocDTO | null>(null);
+  const [forgettingDoc, setForgettingDoc] = useState(false);
+  const [pendingDeleteSecret, setPendingDeleteSecret] = useState<{ space: string; name: string } | null>(null);
+  const [deletingSecret, setDeletingSecret] = useState(false);
 
   // Vault state
   const [secrets, setSecrets] = useState<SecretMetadataDTO[]>([]);
@@ -424,14 +436,36 @@ export default function BrainVaultView({
     }
   };
 
-  const handleDeleteSecret = async (space: string, name: string) => {
-    if (!window.confirm(`确认删除密钥 ${space}/${name}?`)) return;
+  const handleConfirmForgetDoc = async () => {
+    if (!pendingForgetDoc || forgettingDoc) return;
+    setForgettingDoc(true);
     try {
-      await api.deleteVaultSecret(space, name);
-      onNotify("info", `已删除密钥 ${space}/${name}`);
+      await api.deleteBrainDoc(pendingForgetDoc.path);
+      onNotify("info", `已忘记文档：${pendingForgetDoc.title}`);
+      if (selectedDoc?.path === pendingForgetDoc.path) {
+        setSelectedDoc(null);
+      }
+      setPendingForgetDoc(null);
+      await loadBrain();
+    } catch (err) {
+      onNotify("error", err instanceof Error ? err.message : "删除文档失败");
+    } finally {
+      setForgettingDoc(false);
+    }
+  };
+
+  const handleConfirmDeleteSecret = async () => {
+    if (!pendingDeleteSecret || deletingSecret) return;
+    setDeletingSecret(true);
+    try {
+      await api.deleteVaultSecret(pendingDeleteSecret.space, pendingDeleteSecret.name);
+      onNotify("info", `已删除密钥 ${pendingDeleteSecret.space}/${pendingDeleteSecret.name}`);
+      setPendingDeleteSecret(null);
       await loadSecrets();
     } catch (err) {
       onNotify("error", err instanceof Error ? err.message : "删除密钥失败");
+    } finally {
+      setDeletingSecret(false);
     }
   };
 
@@ -453,16 +487,24 @@ export default function BrainVaultView({
           <h1 className="truncate text-[14px] font-semibold text-ink">知识库与密钥</h1>
         </div>
 
-        <SlidingTabs
-          ariaLabel="知识库与密钥"
-          variant="pill"
-          value={tab}
-          onChange={setTab}
-          items={[
-            { id: "brain", label: "知识库", icon: <BookOpen className="size-3.5" /> },
-            { id: "vault", label: "加密密钥", icon: <KeyRound className="size-3.5" /> },
-          ]}
-        />
+        <div className="flex items-center gap-2">
+          {onOpenProfile && (
+            <Button variant="secondary" size="xs" onClick={onOpenProfile} title="查看或编辑关于我的基础档案">
+              <UserRound className="size-3.5" />
+              <span>关于我</span>
+            </Button>
+          )}
+          <SlidingTabs
+            ariaLabel="知识库与密钥"
+            variant="pill"
+            value={tab}
+            onChange={setTab}
+            items={[
+              { id: "brain", label: "知识库", icon: <BookOpen className="size-3.5" /> },
+              { id: "vault", label: "加密密钥", icon: <KeyRound className="size-3.5" /> },
+            ]}
+          />
+        </div>
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
@@ -693,6 +735,17 @@ export default function BrainVaultView({
                         <Pencil className="size-3" />
                         编辑
                       </Button>
+                      {!isProtectedBrainDoc(selectedDoc.path) && (
+                        <Button
+                          variant="quiet"
+                          size="xs"
+                          className="text-red"
+                          onClick={() => setPendingForgetDoc(selectedDoc)}
+                        >
+                          <Trash2 className="size-3" />
+                          忘记
+                        </Button>
+                      )}
                     </div>
                   </div>
 
@@ -853,7 +906,7 @@ export default function BrainVaultView({
                       variant="quiet"
                       size="xs"
                       className="text-red"
-                      onClick={() => void handleDeleteSecret(s.space_id, s.name)}
+                      onClick={() => setPendingDeleteSecret({ space: s.space_id, name: s.name })}
                     >
                       <Trash2 className="size-3.5" />
                       删除
@@ -869,6 +922,79 @@ export default function BrainVaultView({
 
         </div>
       </div>
+
+      {pendingForgetDoc && (
+        <dialog
+          className="lw-modal"
+          ref={(el) => {
+            if (el && !el.open) el.showModal();
+          }}
+          onCancel={(e) => {
+            if (forgettingDoc) e.preventDefault();
+            else setPendingForgetDoc(null);
+          }}
+        >
+          <h2>忘记「{pendingForgetDoc.title}」？</h2>
+          <p>
+            清除范围：从工作区删除 <code className="font-mono">{pendingForgetDoc.path}</code>，立即移出 SAG2
+            全局检索与知识图谱索引，并记录一条 <code className="font-mono">brain.forgotten</code> 审计事件。
+            <br />
+            保留范围：<code className="font-mono">brain/.git</code> 的历史提交记录仍会保留历史版本，以便追溯与误删恢复。
+          </p>
+          <div className="lw-row lw-modal-actions">
+            <button
+              type="button"
+              className="lw-sub"
+              disabled={forgettingDoc}
+              onClick={() => setPendingForgetDoc(null)}
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              className="lw-cta"
+              disabled={forgettingDoc}
+              onClick={() => void handleConfirmForgetDoc()}
+            >
+              {forgettingDoc ? "删除中…" : "确认忘记"}
+            </button>
+          </div>
+        </dialog>
+      )}
+
+      {pendingDeleteSecret && (
+        <dialog
+          className="lw-modal"
+          ref={(el) => {
+            if (el && !el.open) el.showModal();
+          }}
+          onCancel={(e) => {
+            if (deletingSecret) e.preventDefault();
+            else setPendingDeleteSecret(null);
+          }}
+        >
+          <h2>删除密钥 {pendingDeleteSecret.space}/{pendingDeleteSecret.name}？</h2>
+          <p>删除后无法恢复原文，依赖该密钥的执行将无法再注入此凭据。</p>
+          <div className="lw-row lw-modal-actions">
+            <button
+              type="button"
+              className="lw-sub"
+              disabled={deletingSecret}
+              onClick={() => setPendingDeleteSecret(null)}
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              className="lw-cta"
+              disabled={deletingSecret}
+              onClick={() => void handleConfirmDeleteSecret()}
+            >
+              {deletingSecret ? "删除中…" : "确认删除"}
+            </button>
+          </div>
+        </dialog>
+      )}
     </div>
   );
 }

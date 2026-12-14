@@ -174,6 +174,9 @@ func (s *Server) handleListFrontDeskStreams(w http.ResponseWriter, r *http.Reque
 		if g.ExpiresAt != nil && !g.ExpiresAt.After(now) {
 			continue
 		}
+		if g.DeferredUntil != nil && g.DeferredUntil.After(now) {
+			continue
+		}
 		if g.ThreadID != "" {
 			gatesByThread[g.ThreadID]++
 		}

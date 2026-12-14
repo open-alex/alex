@@ -365,6 +365,7 @@ type Gate struct {
 	ChosenOption   string
 	DecisionNote   string
 	ActorUserID    string
+	DeferredUntil  *time.Time
 	ExpiresAt      *time.Time
 	ResolvedAt     *time.Time
 	CreatedAt      time.Time

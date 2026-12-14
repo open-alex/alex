@@ -1,6 +1,8 @@
-import {streamStatus} from "../../lib/decisions";
+import { streamStatus, matterStatus } from "../../lib/decisions";
+import { systemMatter } from "../../lib/workStatus";
+import { inboxChannel } from "../ade/SourceBadge";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, type FrontDeskStreamItemDTO } from "../../api/client";
+import { api, type FrontDeskStreamItemDTO, type MatterDTO } from "../../api/client";
 import { isImeComposing } from "../../lib/keyboard";
 
 interface CmdKSwitcherProps {
@@ -8,12 +10,19 @@ interface CmdKSwitcherProps {
   space: string;
   open: boolean;
   streams: FrontDeskStreamItemDTO[];
+  matters?: MatterDTO[];
   onClose: () => void;
   onSelectFrontDesk: () => void;
   onSelectStream: (streamId: string) => void;
+  onOpenGoal?: (goalId: string) => void;
+  onOpenMatter?: (matterId: string) => void;
+  onOpenInbox?: () => void;
   onSelectSection: (
     section:
-      | "goals" | "graph" | "integrations" | "topics"
+      | "goals"
+      | "graph"
+      | "integrations"
+      | "topics"
       | "events"
       | "timers"
       | "activity"
@@ -38,9 +47,13 @@ export function CmdKSwitcher({
   space,
   open,
   streams,
+  matters = [],
   onClose,
   onSelectFrontDesk,
   onSelectStream,
+  onOpenGoal,
+  onOpenMatter,
+  onOpenInbox,
   onSelectSection,
 }: CmdKSwitcherProps) {
   const [query, setQuery] = useState("");
@@ -62,16 +75,55 @@ export function CmdKSwitcher({
     const signal = controller.signal;
     const timer = setTimeout(async () => {
       const q = query.trim();
-      const [threads, events, docs, timers] = await Promise.allSettled([
+      const ql = q.toLowerCase();
+      const [threads, goalsRes, inboxRes, events, docs, timers] = await Promise.allSettled([
         api.threadCatalog(space, q, "", "", signal),
+        api.goals(space),
+        api.inbox(space, { filter: "" }, signal),
         api.searchEvents(q, space),
         api.listBrainDocs(q, space),
         api.listScheduledTimers(),
       ]);
       if (signal.aborted) return;
       const rows: CmdKEntry[] = [];
+      if (goalsRes.status === "fulfilled") {
+        for (const g of goalsRes.value
+          .filter((x) =>
+            [x.name, x.standard, x.next, x.blocker, x.owner, x.decision]
+              .filter(Boolean)
+              .join(" ")
+              .toLowerCase()
+              .includes(ql),
+          )
+          .slice(0, 6)) {
+          rows.push({
+            key: "g-" + g.id,
+            title: g.name,
+            subtitle: `目标 · 第 ${g.phase} 阶段${g.status === "done" ? " · 已完成" : g.blocker ? " · 受阻" : ""}`,
+            onPick: () => (onOpenGoal ? onOpenGoal(g.id) : onSelectSection("goals")),
+          });
+        }
+      }
+      if (inboxRes.status === "fulfilled") {
+        for (const msg of (inboxRes.value.messages || [])
+          .filter((m) =>
+            [m.subject, m.preview, m.sender, inboxChannel(m.channel)]
+              .filter(Boolean)
+              .join(" ")
+              .toLowerCase()
+              .includes(ql),
+          )
+          .slice(0, 5)) {
+          rows.push({
+            key: "i-" + msg.id,
+            title: msg.subject || "收件箱消息",
+            subtitle: `收件箱 · ${inboxChannel(msg.channel)} · ${msg.sender || "外部来源"}`,
+            onPick: () => (msg.thread ? onSelectStream(msg.thread) : onOpenInbox?.()),
+          });
+        }
+      }
       if (threads.status === "fulfilled")
-        for (const t of threads.value.slice(0, 10))
+        for (const t of threads.value.slice(0, 8))
           rows.push({
             key: "t-" + t.id,
             title: t.title || "总台",
@@ -98,7 +150,7 @@ export function CmdKSwitcher({
         for (const t of timers.value
           .filter(
             (t) =>
-              streams.some((s) => s.id === t.thread_id) && t.prompt.toLowerCase().includes(q.toLowerCase()),
+              streams.some((s) => s.id === t.thread_id) && t.prompt.toLowerCase().includes(ql),
           )
           .slice(0, 4))
           rows.push({
@@ -108,14 +160,39 @@ export function CmdKSwitcher({
             onPick: () => onSelectStream(t.thread_id),
           });
       setMatches({ key: space + "|" + query, rows });
-    }, 300);
+    }, 260);
     return () => {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [open, query, space]);
+  }, [open, query, space, streams, onDoc, onOpenGoal, onOpenInbox, onSelectSection, onSelectStream]);
+
   const entries = useMemo<CmdKEntry[]>(() => {
     const q = query.trim().toLowerCase();
+    const spaceMatters = matters.filter((m) => (!space || !m.space_id || m.space_id === space) && !systemMatter(m));
+    const matterEntries: CmdKEntry[] = q
+      ? spaceMatters
+          .filter((m) =>
+            [m.title, m.latest_summary, m.context_pack?.intent]
+              .filter(Boolean)
+              .join(" ")
+              .toLowerCase()
+              .includes(q),
+          )
+          .slice(0, 8)
+          .map((m) => ({
+            key: "m-" + m.id,
+            title: m.title,
+            subtitle: `事项 · ${matterStatus(m)}`,
+            onPick: () =>
+              onOpenMatter
+                ? onOpenMatter(m.id)
+                : m.thread_id
+                  ? onSelectStream(m.thread_id)
+                  : onSelectSection("board"),
+          }))
+      : [];
+
     const list: CmdKEntry[] = [
       {
         key: "frontdesk",
@@ -123,11 +200,20 @@ export function CmdKSwitcher({
         subtitle: "永不阻塞 · 自动分诊与全局回执",
         onPick: onSelectFrontDesk,
       },
+      ...(onOpenInbox
+        ? [
+            {
+              key: "nav-inbox",
+              title: "渠道收件箱",
+              subtitle: "查看未读、待归类外部消息与任务来源",
+              onPick: onOpenInbox,
+            },
+          ]
+        : []),
       ...streams.map((s) => ({
         key: s.id,
         title: s.title,
-        subtitle:
-          [streamStatus(s),s.status_line].filter(Boolean).join(" · "),
+        subtitle: [streamStatus(s), s.status_line].filter(Boolean).join(" · "),
         onPick: () => onSelectStream(s.id),
       })),
       {
@@ -137,10 +223,25 @@ export function CmdKSwitcher({
         onPick: () => onSelectSection("topics"),
       },
       {
-        key:"nav-goals",title:"目标",subtitle:"愿景、阶段、指标和复盘",onPick:()=>onSelectSection("goals")},
-      {key:"nav-knowledge",title:"记忆 · 知识图谱",subtitle:"话题、会话与任务关系",onPick:()=>onSelectSection("graph")},
-      {key:"nav-integrations",title:"能力接入",subtitle:"技能、模型、MCP 和 A2A",onPick:()=>onSelectSection("integrations")},
-      {key: "nav-events",
+        key: "nav-goals",
+        title: "目标",
+        subtitle: "愿景、阶段、指标和复盘",
+        onPick: () => onSelectSection("goals"),
+      },
+      {
+        key: "nav-knowledge",
+        title: "记忆 · 知识图谱",
+        subtitle: "话题、会话与任务关系",
+        onPick: () => onSelectSection("graph"),
+      },
+      {
+        key: "nav-integrations",
+        title: "能力接入",
+        subtitle: "技能、模型、MCP 和 A2A",
+        onPick: () => onSelectSection("integrations"),
+      },
+      {
+        key: "nav-events",
         title: "事件流",
         subtitle: "搜索来源、类型和事件",
         onPick: () => onSelectSection("events"),
@@ -165,7 +266,7 @@ export function CmdKSwitcher({
       },
       {
         key: "nav-board",
-        title: "任务 · 事项看板",
+        title: "任务 · 事项列表与看板",
         subtitle: "按状态俯瞰全部话题与事项",
         onPick: () => onSelectSection("board"),
       },
@@ -184,13 +285,13 @@ export function CmdKSwitcher({
       {
         key: "nav-usage",
         title: "统计 · 用量与订阅额度",
-        subtitle: "订阅配额窗口、Harness 熔断冷却与 Token 费用趋势",
+        subtitle: "缓存命中率、订阅配额窗口与 Token 费用趋势",
         onPick: () => onSelectSection("usage"),
       },
       {
         key: "nav-settings",
         title: "Settings · 设置",
-        subtitle: "总台分诊 (Jev/本地模型)、Agents、渠道与 Token",
+        subtitle: "总台分诊、Agents、渠道与 Token",
         onPick: () => onSelectSection("settings"),
       },
     ];
@@ -199,8 +300,13 @@ export function CmdKSwitcher({
       (it) => it.title.toLowerCase().includes(q) || it.subtitle.toLowerCase().includes(q),
     );
     const remote = matches?.key === space + "|" + query ? matches.rows : [];
-    return [...local, ...remote.filter((m) => !local.some((l) => "t-" + l.key === m.key))];
-  }, [matches, space, query, streams, onSelectFrontDesk, onSelectStream, onSelectSection]);
+    const merged = [...matterEntries, ...local];
+    for (const r of remote) {
+      if (merged.some((l) => l.key === r.key || "t-" + l.key === r.key)) continue;
+      merged.push(r);
+    }
+    return merged;
+  }, [matches, space, query, streams, matters, onSelectFrontDesk, onSelectStream, onOpenMatter, onOpenInbox, onSelectSection]);
 
   useEffect(() => {
     setActiveIdx(0);
@@ -215,7 +321,7 @@ export function CmdKSwitcher({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-[460px] overflow-hidden rounded-[13px] border border-line-strong bg-surface shadow-overlay">
+      <div className="w-full max-w-[480px] overflow-hidden rounded-[13px] border border-line-strong bg-surface shadow-overlay">
         <input
           ref={inputRef}
           type="text"
@@ -238,10 +344,10 @@ export function CmdKSwitcher({
               onClose();
             }
           }}
-          placeholder="搜索会话、正文、知识、任务或事件…"
+          placeholder="搜索目标、事项、会话、收件箱、知识或事件…"
           className="w-full border-b border-line bg-transparent px-4 py-3 text-[14px] text-ink outline-none placeholder:text-ink-3"
         />
-        <div className="max-h-[320px] overflow-y-auto p-1.5">
+        <div className="max-h-[340px] overflow-y-auto p-1.5">
           {entries.length === 0 ? (
             <div className="py-6 text-center text-[12.5px] text-ink-3">无匹配结果</div>
           ) : (
@@ -259,7 +365,7 @@ export function CmdKSwitcher({
                 }`}
               >
                 <span className="truncate font-medium text-ink">{it.title}</span>
-                <span className="max-w-[200px] truncate text-[11.5px] text-ink-3">{it.subtitle}</span>
+                <span className="max-w-[210px] truncate text-[11.5px] text-ink-3">{it.subtitle}</span>
               </button>
             ))
           )}

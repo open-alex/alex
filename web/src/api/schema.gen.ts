@@ -58,6 +58,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{space}/live-work": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                space: string;
+            };
+            cookie?: never;
+        };
+        get: operations["getSpaceLiveWork"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{space}/goals": {
         parameters: {
             query?: never;
@@ -716,6 +734,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/gates/{id}/defer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["deferGate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/events": {
         parameters: {
             query?: never;
@@ -806,7 +840,7 @@ export interface paths {
         get: operations["listBrainDocs"];
         put?: never;
         post: operations["writeBrainDoc"];
-        delete?: never;
+        delete: operations["deleteBrainDoc"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2277,6 +2311,7 @@ export interface components {
             criterion?: number;
             project_ids?: string[];
             related_threads?: string[];
+            required_children?: string[];
             cursor?: string;
             reviews?: components["schemas"]["GoalEntryReview"][];
             action: string;
@@ -2326,6 +2361,7 @@ export interface components {
             topics?: string[];
             project_ids?: string[];
             related_threads?: string[];
+            required_children?: string[];
             work?: components["schemas"]["GoalWork"];
             share_role?: string;
             follow_step?: string;
@@ -2353,6 +2389,7 @@ export interface components {
             phase: number;
             status: string;
             decision: string;
+            decision_at?: string;
             previous: string;
             rationale: string;
             action: string;
@@ -3049,6 +3086,8 @@ export interface components {
             chosen_option?: string;
             decision_note?: string;
             /** Format: date-time */
+            deferred_until?: string;
+            /** Format: date-time */
             expires_at?: string;
             /** Format: date-time */
             created_at?: string;
@@ -3058,6 +3097,68 @@ export interface components {
         ResolveGateRequest: {
             chosen_option: string;
             note?: string;
+        };
+        DeferGateRequest: {
+            snooze_minutes?: number;
+            note?: string;
+        };
+        LiveWorkGoalDTO: {
+            id: string;
+            name: string;
+            status: string;
+            phase: number;
+            next?: string;
+            standard?: string;
+            evidence?: string;
+            verified_count: number;
+            total_criteria: number;
+            blocker?: string;
+            due?: string;
+        };
+        LiveWorkDecisionDTO: {
+            /** @enum {string} */
+            kind: "goal" | "gate";
+            id: string;
+            title: string;
+            detail?: string;
+            goal_id?: string;
+            thread_id?: string;
+            at: string;
+        };
+        LiveWorkItemDTO: {
+            matter_id: string;
+            thread_id: string;
+            title: string;
+            topic: string;
+            status_label: string;
+            summary?: string;
+            channel?: string;
+            /** Format: date-time */
+            updated_at?: string;
+            running: boolean;
+            needs: boolean;
+            waiting: boolean;
+            pending_stop: boolean;
+            archived_thread?: boolean;
+        };
+        LiveWorkCountsDTO: {
+            topics: number;
+            open: number;
+            working: number;
+            needs: number;
+            waiting: number;
+        };
+        LiveWorkInboxDTO: {
+            unread: number;
+            pending: number;
+        };
+        LiveWorkSummaryDTO: {
+            space_id: string;
+            current_goal?: components["schemas"]["LiveWorkGoalDTO"];
+            recent_decision?: components["schemas"]["LiveWorkDecisionDTO"];
+            counts: components["schemas"]["LiveWorkCountsDTO"];
+            items: components["schemas"]["LiveWorkItemDTO"][];
+            inbox: components["schemas"]["LiveWorkInboxDTO"];
         };
         IngestEventRequest: {
             space_id?: string;
@@ -3831,6 +3932,7 @@ export interface components {
             /** Format: int64 */
             latency_ms?: number;
             decision?: string;
+            decision_at?: string;
             probs?: {
                 [key: string]: number;
             };
@@ -4709,6 +4811,30 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    getSpaceLiveWork: {
+        parameters: {
+            query?: {
+                thread_id?: string;
+            };
+            header?: never;
+            path: {
+                space: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Server-computed LiveWork sidebar snapshot for the workspace. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveWorkSummaryDTO"];
+                };
             };
         };
     };
@@ -5781,6 +5907,32 @@ export interface operations {
             };
         };
     };
+    deferGate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeferGateRequest"];
+            };
+        };
+        responses: {
+            /** @description Gate deferred while remaining open */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GateDTO"];
+                };
+            };
+        };
+    };
     ingestEvent: {
         parameters: {
             query?: never;
@@ -5938,6 +6090,26 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["BrainDocDTO"];
                 };
+            };
+        };
+    };
+    deleteBrainDoc: {
+        parameters: {
+            query: {
+                path: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Brain doc forgotten, committed to Git, and removed from search/graph index */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
