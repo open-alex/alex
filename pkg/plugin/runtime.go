@@ -174,7 +174,8 @@ func (r *Runtime) HandleMessage(ctx context.Context, msg InboundMessage) error {
 		Kind:    "im.message.received",
 		Summary: truncateRunes(summary, 240),
 		Payload: map[string]any{
-			"channel":          msg.Channel,
+			"channel":          r.sourceChannelTag(),
+			"plugin":           msg.Channel,
 			"chat_id":          msg.Target.ChatID,
 			"thread_id":        msg.Target.ThreadID,
 			"chat_type":        msg.Target.ChatType,
@@ -191,7 +192,7 @@ func (r *Runtime) HandleMessage(ctx context.Context, msg InboundMessage) error {
 	if len(msg.Attachments) == 0 && strings.HasPrefix(text, "/") {
 		return r.handleSlashCommand(ctx, msg, text)
 	}
-	return r.dispatchPromptTurn(ctx, msg.Target, text, msg.Attachments, msg.Warnings, strings.TrimSpace(msg.SenderName))
+	return r.dispatchPromptTurn(ctx, msg.Target, text, msg.Attachments, msg.Warnings, strings.TrimSpace(msg.SenderName), strings.TrimSpace(msg.SenderID))
 }
 
 // HandleAction implements InboundSink: routes interactive card button/form callbacks to Hub.
@@ -214,7 +215,7 @@ func (r *Runtime) HandleAction(ctx context.Context, cb ActionCallback) (ActionRe
 		go func() {
 			bgCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
-			if err := r.dispatchPromptTurn(bgCtx, target, prompt, nil, nil, cb.OperatorID); err != nil {
+			if err := r.dispatchPromptTurn(bgCtx, target, prompt, nil, nil, "", strings.TrimSpace(cb.OperatorID)); err != nil {
 				r.logger.Warn("retry dispatch failed", "matter_id", cb.MatterID, "err", err)
 			}
 		}()
@@ -447,7 +448,7 @@ func (r *Runtime) handleSlashCommand(ctx context.Context, msg InboundMessage, te
 		return r.plugin.SendText(ctx, msg.Target, sb.String())
 
 	default:
-		return r.dispatchPromptTurn(ctx, msg.Target, text, nil, nil, strings.TrimSpace(msg.SenderName))
+		return r.dispatchPromptTurn(ctx, msg.Target, text, nil, nil, strings.TrimSpace(msg.SenderName), strings.TrimSpace(msg.SenderID))
 	}
 }
 
@@ -515,7 +516,7 @@ func (r *Runtime) uploadInboundAttachments(ctx context.Context, spaceID string, 
 	return uploaded, warnings
 }
 
-func (r *Runtime) dispatchPromptTurn(ctx context.Context, target ReplyTarget, prompt string, rawAttachments []RawInboundAttachment, warnings []string, actor string) error {
+func (r *Runtime) dispatchPromptTurn(ctx context.Context, target ReplyTarget, prompt string, rawAttachments []RawInboundAttachment, warnings []string, actor, actorID string) error {
 	key := target.SessionKey()
 	route, err := r.hub.RouteInboundChannel(ctx, r.buildRouteRequest(target, actor))
 	if err != nil {
@@ -557,6 +558,7 @@ func (r *Runtime) dispatchPromptTurn(ctx context.Context, target ReplyTarget, pr
 		Workdir:           r.cfg.DefaultWorkdir,
 		SourceChannel:     r.sourceChannelTag(),
 		SourceActor:       actor,
+		SourceActorID:     actorID,
 		SourceMessageID:   target.ReplyToMessageID,
 		Origin:            "channel",
 	})

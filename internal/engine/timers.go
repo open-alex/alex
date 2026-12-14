@@ -45,6 +45,9 @@ type ThreadWakeupPayload struct {
 	Model             string `json:"model,omitempty"`
 	Workdir           string `json:"workdir,omitempty"`
 	CreatedByRunID    string `json:"created_by_run_id,omitempty"`
+	CreatorChannel    string `json:"creator_channel,omitempty"`
+	CreatorActor      string `json:"creator_actor,omitempty"`
+	CreatorActorID    string `json:"creator_actor_id,omitempty"`
 	ReadOnly          bool   `json:"readonly,omitempty"`
 }
 
@@ -65,6 +68,9 @@ type ScheduleWakeupInput struct {
 	Model               string
 	Workdir             string
 	CreatedByRunID      string
+	CreatorChannel      string
+	CreatorActor        string
+	CreatorActorID      string
 	ReadOnly            bool
 	SourceSpaceID       string
 }
@@ -173,6 +179,22 @@ func (s *Service) ScheduleThreadWakeup(ctx context.Context, scope domain.AuthSco
 			}
 		}
 	}
+	creatorChannel := strings.TrimSpace(in.CreatorChannel)
+	creatorActor := strings.TrimSpace(in.CreatorActor)
+	creatorActorID := strings.TrimSpace(in.CreatorActorID)
+	if creatorChannel == "" && strings.TrimSpace(in.CreatedByRunID) != "" {
+		if runRec, rErr := s.store.Runs().GetRun(ctx, scope, strings.TrimSpace(in.CreatedByRunID)); rErr == nil && runRec.TurnID != "" {
+			if tr, tErr := s.store.Threads().GetTurn(ctx, scope, runRec.TurnID); tErr == nil && tr.Origin != "timer" && tr.Origin != "system" {
+				creatorChannel = strings.TrimSpace(tr.SourceChannel)
+				if creatorActor == "" {
+					creatorActor = strings.TrimSpace(tr.SourceActor)
+				}
+				if creatorActorID == "" {
+					creatorActorID = strings.TrimSpace(tr.SourceActorID)
+				}
+			}
+		}
+	}
 	payload := ThreadWakeupPayload{
 		Delivery: in.Delivery, SpaceID: thread.SpaceID,
 		TenantID:          scope.TenantID,
@@ -190,6 +212,9 @@ func (s *Service) ScheduleThreadWakeup(ctx context.Context, scope domain.AuthSco
 		Model:             strings.TrimSpace(in.Model),
 		Workdir:           strings.TrimSpace(in.Workdir),
 		CreatedByRunID:    strings.TrimSpace(in.CreatedByRunID),
+		CreatorChannel:    creatorChannel,
+		CreatorActor:      creatorActor,
+		CreatorActorID:    creatorActorID,
 		ReadOnly:          in.ReadOnly,
 	}
 	payloadJSON, err := json.Marshal(payload)
@@ -372,6 +397,16 @@ func (s *Service) HandleThreadWakeupTimer(ctx context.Context, tm domain.Timer) 
 		wakeupPrompt = fmt.Sprintf("[Scheduled Wakeup · %s]\n%s", reason, payload.Prompt)
 	}
 
+	wakeupChannel := strings.TrimSpace(payload.CreatorChannel)
+	wakeupActor := strings.TrimSpace(payload.CreatorActor)
+	wakeupActorID := strings.TrimSpace(payload.CreatorActorID)
+	if wakeupChannel == "" || wakeupChannel == "frontdesk" {
+		// Never fall back to owner web identity when no verified creator was captured.
+		wakeupChannel = "timer"
+		wakeupActor = "timer"
+		wakeupActorID = ""
+	}
+
 	_, err = s.SendThreadTurn(ctx, scope, thread.ID, SendThreadTurnInput{
 		wakeup:            &delivery,
 		ReadOnly:          payload.ReadOnly,
@@ -379,8 +414,9 @@ func (s *Service) HandleThreadWakeupTimer(ctx context.Context, tm domain.Timer) 
 		HarnessInstanceID: payload.HarnessInstanceID,
 		Model:             payload.Model,
 		Workdir:           payload.Workdir,
-		SourceChannel:     "timer",
-		SourceActor:       "timer",
+		SourceChannel:     wakeupChannel,
+		SourceActor:       wakeupActor,
+		SourceActorID:     wakeupActorID,
 		SourceMessageID:   "timer:" + tm.ID,
 		Origin:            "timer",
 	})
@@ -424,6 +460,18 @@ func (d wakeupDelivery) check(ctx context.Context, tx domain.Repos, scope domain
 func (d wakeupDelivery) admit(ctx context.Context, tx domain.Repos, scope domain.AuthScope, thread domain.Thread, now time.Time) error {
 	if err := d.check(ctx, tx, scope); err != nil {
 		return err
+	}
+	_, claimed, cErr := tx.Routing().ClaimChannelMessageRef(ctx, scope, domain.ChannelMessageRef{
+		Channel:           "timer",
+		ExternalMessageID: "timer:" + d.timer.ID,
+		ThreadID:          thread.ID,
+		CreatedAt:         now,
+	})
+	if cErr != nil {
+		return cErr
+	}
+	if !claimed {
+		return errWakeupInactive
 	}
 	m, found, err := tx.Matters().GetMatterByThread(ctx, scope, thread.ID)
 	if err != nil {

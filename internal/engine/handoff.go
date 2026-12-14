@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/v2"
 	"fmt"
@@ -420,6 +421,12 @@ func (s *Service) HandleQuotaHandoff(
 		effectiveWorkdir = failedRun.WorktreePath
 	}
 
+	var handoffMaskID string
+	if matter.ThreadID != "" {
+		if th, tErr := s.store.Threads().GetThread(ctx, scope, matter.ThreadID); tErr == nil {
+			handoffMaskID = strings.TrimSpace(th.OriginMaskID)
+		}
+	}
 	nextRun := domain.Run{
 		ID:                domain.NewID(),
 		TenantID:          scope.TenantID,
@@ -430,6 +437,9 @@ func (s *Service) HandleQuotaHandoff(
 		Model:             resolvedModel,
 		ReasoningEffort:   resolvedEffort,
 		State:             domain.RunStateQueued,
+		ResumeRequested:   new(false),
+		WorktreeScope:     failedRun.WorktreeScope,
+		ToolProfile:       cmp.Or(failedRun.ToolProfile, domain.ToolProfileStandard),
 		Workdir:           effectiveWorkdir,
 		RepoDir:           failedRun.RepoDir,
 		BaseRef:           failedRun.BaseRef,
@@ -464,6 +474,8 @@ func (s *Service) HandleQuotaHandoff(
 		RemoteRepos:           remoteRepos,
 		RepoAccessMode:        chosenPlan.repoAccessMode,
 		BaseRef:               nextRun.BaseRef,
+		WorktreeScope:         nextRun.WorktreeScope,
+		MaskID:                handoffMaskID,
 		ReadOnly:              nextRun.ReadOnly,
 		StaticContextMarkdown: staticL0,
 		Traceparent:           obs.InjectTraceparent(ctx),

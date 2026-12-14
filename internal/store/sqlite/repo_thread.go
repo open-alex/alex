@@ -70,6 +70,7 @@ func (b *repoBundle) CreateThread(ctx context.Context, scope domain.AuthScope, t
 		OriginMaskID:  t.OriginMaskID,
 		SourceChannel: t.SourceChannel,
 		SourceActor:   t.SourceActor,
+		WorktreeScope: t.WorktreeScope,
 		LastTurnAt:    int64PtrFromTime(t.LastTurnAt),
 		CreatedAt:     created,
 		UpdatedAt:     updated,
@@ -218,6 +219,20 @@ func (b *repoBundle) UpdateThread(ctx context.Context, scope domain.AuthScope, t
 	return nil
 }
 
+func (b *repoBundle) SetThreadWorktreeScopeIfEmpty(ctx context.Context, scope domain.AuthScope, threadID, worktreeScope string) error {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return err
+	}
+	cleanScope := strings.TrimSpace(worktreeScope)
+	if cleanScope == "" {
+		return nil
+	}
+	return b.store.classifyErr(b.w.WithContext(ctx).Model(&threadRow{}).
+		Where("tenant_id = ? AND id = ? AND worktree_scope = ''", scope.TenantID, threadID).
+		Update("worktree_scope", cleanScope).Error)
+}
+
 func (b *repoBundle) CreateTurn(ctx context.Context, scope domain.AuthScope, turn domain.Turn) (domain.Turn, error) {
 	scope, err := requireScope(scope)
 	if err != nil {
@@ -266,6 +281,7 @@ func (b *repoBundle) CreateTurn(ctx context.Context, scope domain.AuthScope, tur
 		Seq:             turn.Seq,
 		SourceChannel:   turn.SourceChannel,
 		SourceActor:     turn.SourceActor,
+		SourceActorID:   turn.SourceActorID,
 		SourceMessageID: turn.SourceMessageID,
 		Origin:          turn.Origin,
 		UserText:        turn.UserText,
@@ -446,6 +462,8 @@ func (b *repoBundle) UpsertThreadSession(ctx context.Context, scope domain.AuthS
 		HarnessInstanceID: sess.HarnessInstanceID,
 		WorkdirKey:        sess.WorkdirKey,
 		NativeSessionID:   sess.NativeSessionID,
+		MaskFingerprint:   sess.MaskFingerprint,
+		ToolProfile:       sess.ToolProfile,
 		UpdatedAt:         updatedAt.UTC().UnixNano(),
 	}
 	return b.store.classifyErr(b.w.WithContext(ctx).Clauses(clause.OnConflict{
@@ -457,7 +475,7 @@ func (b *repoBundle) UpsertThreadSession(ctx context.Context, scope domain.AuthS
 			{Name: "harness_instance_id"},
 			{Name: "workdir_key"},
 		},
-		DoUpdates: clause.AssignmentColumns([]string{"native_session_id", "updated_at"}),
+		DoUpdates: clause.AssignmentColumns([]string{"native_session_id", "mask_fingerprint", "tool_profile", "updated_at"}),
 	}).Create(&row).Error)
 }
 
@@ -485,8 +503,40 @@ func (b *repoBundle) GetThreadSession(ctx context.Context, scope domain.AuthScop
 		HarnessInstanceID: row.HarnessInstanceID,
 		WorkdirKey:        row.WorkdirKey,
 		NativeSessionID:   row.NativeSessionID,
+		MaskFingerprint:   row.MaskFingerprint,
+		ToolProfile:       row.ToolProfile,
 		UpdatedAt:         time.Unix(0, row.UpdatedAt).UTC(),
 	}, true, nil
+}
+
+func (b *repoBundle) ListThreadSessions(ctx context.Context, scope domain.AuthScope, threadID string) ([]domain.ThreadSession, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return nil, err
+	}
+	var rows []threadSessionRow
+	if err := b.r.WithContext(ctx).Where(
+		"tenant_id = ? AND thread_id = ?",
+		scope.TenantID, threadID,
+	).Order("updated_at DESC").Find(&rows).Error; err != nil {
+		return nil, b.store.classifyErr(err)
+	}
+	out := make([]domain.ThreadSession, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, domain.ThreadSession{
+			TenantID:          row.TenantID,
+			ThreadID:          row.ThreadID,
+			MaskID:            row.MaskID,
+			NodeID:            row.NodeID,
+			HarnessInstanceID: row.HarnessInstanceID,
+			WorkdirKey:        row.WorkdirKey,
+			NativeSessionID:   row.NativeSessionID,
+			MaskFingerprint:   row.MaskFingerprint,
+			ToolProfile:       row.ToolProfile,
+			UpdatedAt:         time.Unix(0, row.UpdatedAt).UTC(),
+		})
+	}
+	return out, nil
 }
 
 func (b *repoBundle) DeleteThreadSession(ctx context.Context, scope domain.AuthScope, threadID, maskID, nodeID, harnessID, workdirKey string) error {
@@ -554,6 +604,7 @@ func (b *repoBundle) EnqueueThreadInbox(ctx context.Context, scope domain.AuthSc
 		ThreadID:              item.ThreadID,
 		SourceChannel:         item.SourceChannel,
 		SourceActor:           item.SourceActor,
+		SourceActorID:         item.SourceActorID,
 		SourceMessageID:       item.SourceMessageID,
 		Origin:                item.Origin,
 		Prompt:                item.Prompt,
@@ -934,13 +985,13 @@ func (b *repoBundle) DeleteChannelBinding(ctx context.Context, scope domain.Auth
 		Delete(&channelBindingRow{}).Error)
 }
 
-func (b *repoBundle) RecordChannelMessageRef(ctx context.Context, scope domain.AuthScope, ref domain.ChannelMessageRef) error {
+func (b *repoBundle) ClaimChannelMessageRef(ctx context.Context, scope domain.AuthScope, ref domain.ChannelMessageRef) (domain.ChannelMessageRef, bool, error) {
 	scope, err := requireScope(scope)
 	if err != nil {
-		return err
+		return domain.ChannelMessageRef{}, false, err
 	}
 	if ref.Channel == "" || ref.ExternalMessageID == "" || ref.ThreadID == "" {
-		return fmt.Errorf("channel_message_ref requires channel, external_message_id, and thread_id: %w", domain.ErrInvalidInput)
+		return domain.ChannelMessageRef{}, false, fmt.Errorf("channel_message_ref requires channel, external_message_id, and thread_id: %w", domain.ErrInvalidInput)
 	}
 	createdAt := ref.CreatedAt
 	if createdAt.IsZero() {
@@ -954,10 +1005,54 @@ func (b *repoBundle) RecordChannelMessageRef(ctx context.Context, scope domain.A
 		TurnID:            ref.TurnID,
 		CreatedAt:         createdAt.UTC().UnixNano(),
 	}
-	return b.store.classifyErr(b.w.WithContext(ctx).Clauses(clause.OnConflict{
+	res := b.w.WithContext(ctx).Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "tenant_id"}, {Name: "channel"}, {Name: "external_message_id"}},
-		DoUpdates: clause.AssignmentColumns([]string{"thread_id", "turn_id"}),
-	}).Create(&row).Error)
+		DoNothing: true,
+	}).Create(&row)
+	if res.Error != nil {
+		return domain.ChannelMessageRef{}, false, b.store.classifyErr(res.Error)
+	}
+	if res.RowsAffected > 0 {
+		ref.TenantID = scope.TenantID
+		ref.CreatedAt = createdAt.UTC()
+		return ref, true, nil
+	}
+	var existing channelMessageRefRow
+	if err := b.w.WithContext(ctx).
+		Where("tenant_id = ? AND channel = ? AND external_message_id = ?", scope.TenantID, ref.Channel, ref.ExternalMessageID).
+		First(&existing).Error; err != nil {
+		return domain.ChannelMessageRef{}, false, b.store.classifyErr(err)
+	}
+	return domain.ChannelMessageRef{
+		TenantID:          existing.TenantID,
+		Channel:           existing.Channel,
+		ExternalMessageID: existing.ExternalMessageID,
+		ThreadID:          existing.ThreadID,
+		TurnID:            existing.TurnID,
+		CreatedAt:         time.Unix(0, existing.CreatedAt).UTC(),
+	}, false, nil
+}
+
+func (b *repoBundle) RecordChannelMessageRef(ctx context.Context, scope domain.AuthScope, ref domain.ChannelMessageRef) error {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return err
+	}
+	if ref.Channel == "" || ref.ExternalMessageID == "" || ref.ThreadID == "" {
+		return fmt.Errorf("channel_message_ref requires channel, external_message_id, and thread_id: %w", domain.ErrInvalidInput)
+	}
+	createdAt := ref.CreatedAt
+	if createdAt.IsZero() {
+		createdAt = time.Now().UTC()
+	}
+	// First writer owns the canonical ref; a subsequent write only backfills an empty turn_id (e.g. inbox drain).
+	return b.store.classifyErr(b.w.WithContext(ctx).Exec(
+		`INSERT INTO channel_message_refs(tenant_id, channel, external_message_id, thread_id, turn_id, created_at)
+		 VALUES(?, ?, ?, ?, ?, ?)
+		 ON CONFLICT(tenant_id, channel, external_message_id) DO UPDATE SET
+		   turn_id = CASE WHEN channel_message_refs.turn_id = '' AND excluded.turn_id <> '' THEN excluded.turn_id ELSE channel_message_refs.turn_id END`,
+		scope.TenantID, ref.Channel, ref.ExternalMessageID, ref.ThreadID, ref.TurnID, createdAt.UTC().UnixNano(),
+	).Error)
 }
 
 func (b *repoBundle) LookupChannelMessageRef(ctx context.Context, scope domain.AuthScope, channel, externalMessageID string) (domain.ChannelMessageRef, bool, error) {
@@ -1019,6 +1114,7 @@ func mapThread(row threadRow) domain.Thread {
 		OriginMaskID:  row.OriginMaskID,
 		SourceChannel: row.SourceChannel,
 		SourceActor:   row.SourceActor,
+		WorktreeScope: row.WorktreeScope,
 		LastTurnAt:    timePtrFromInt64Ptr(row.LastTurnAt),
 		CreatedAt:     time.Unix(0, row.CreatedAt).UTC(),
 		UpdatedAt:     time.Unix(0, row.UpdatedAt).UTC(),
@@ -1033,6 +1129,7 @@ func mapTurn(row turnRow) domain.Turn {
 		Seq:             row.Seq,
 		SourceChannel:   row.SourceChannel,
 		SourceActor:     row.SourceActor,
+		SourceActorID:   row.SourceActorID,
 		SourceMessageID: row.SourceMessageID,
 		Origin:          row.Origin,
 		UserText:        row.UserText,
@@ -1081,6 +1178,7 @@ func mapThreadInbox(row threadInboxRow) (domain.ThreadInboxItem, error) {
 		ThreadID:          row.ThreadID,
 		SourceChannel:     row.SourceChannel,
 		SourceActor:       row.SourceActor,
+		SourceActorID:     row.SourceActorID,
 		SourceMessageID:   row.SourceMessageID,
 		Origin:            row.Origin,
 		Prompt:            row.Prompt,

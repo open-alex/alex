@@ -501,6 +501,7 @@ const (
 	Clear     InboxChoiceAction = "clear"
 	Link      InboxChoiceAction = "link"
 	Read      InboxChoiceAction = "read"
+	ReadAll   InboxChoiceAction = "read_all"
 	Reference InboxChoiceAction = "reference"
 	Unread    InboxChoiceAction = "unread"
 )
@@ -513,6 +514,8 @@ func (e InboxChoiceAction) Valid() bool {
 	case Link:
 		return true
 	case Read:
+		return true
+	case ReadAll:
 		return true
 	case Reference:
 		return true
@@ -2034,7 +2037,6 @@ type DispatchRunRequest struct {
 	FallbackHarnesses *[]string                         `json:"fallback_harnesses,omitempty"`
 	HarnessInstanceId *string                           `json:"harness_instance_id,omitempty"`
 	Model             *string                           `json:"model,omitempty"`
-	ParkedSessionId   *string                           `json:"parked_session_id,omitempty"`
 	PreferredNodeId   *string                           `json:"preferred_node_id,omitempty"`
 	Prefers           *map[string]string                `json:"prefers,omitempty"`
 	Prompt            string                            `json:"prompt"`
@@ -2509,8 +2511,11 @@ type InboxMessage struct {
 	Body      *string   `json:"body,omitempty"`
 	Channel   string    `json:"channel"`
 	Id        string    `json:"id"`
+	Kind      *string   `json:"kind,omitempty"`
 	Manual    bool      `json:"manual"`
+	Masked    *bool     `json:"masked,omitempty"`
 	Matter    string    `json:"matter"`
+	Preview   *string   `json:"preview,omitempty"`
 	Read      bool      `json:"read"`
 	Received  time.Time `json:"received"`
 	Reference bool      `json:"reference"`
@@ -3268,6 +3273,7 @@ type RunDTO struct {
 	// CacheWriteTokens Included in tokens_in. Missing when unknown.
 	CacheWriteTokens *int64     `json:"cache_write_tokens,omitempty"`
 	ColdRetry        *bool      `json:"cold_retry,omitempty"`
+	CostSource       *string    `json:"cost_source,omitempty"`
 	CostUsd          *float64   `json:"cost_usd,omitempty"`
 	CreatedAt        *time.Time `json:"created_at,omitempty"`
 	ErrorCode        *string    `json:"error_code,omitempty"`
@@ -3311,6 +3317,7 @@ type RunDTO struct {
 	TurnId       *string    `json:"turn_id,omitempty"`
 	UpdatedAt    *time.Time `json:"updated_at,omitempty"`
 	UsageBasis   *string    `json:"usage_basis,omitempty"`
+	UsageKnown   *bool      `json:"usage_known,omitempty"`
 	Workdir      *string    `json:"workdir,omitempty"`
 	WorktreePath *string    `json:"worktree_path,omitempty"`
 }
@@ -3435,6 +3442,7 @@ type SendThreadTurnRequest struct {
 	RepoDir         *string                              `json:"repo_dir,omitempty"`
 	RepoIds         *[]string                            `json:"repo_ids,omitempty"`
 	SourceActor     *string                              `json:"source_actor,omitempty"`
+	SourceActorId   *string                              `json:"source_actor_id,omitempty"`
 	SourceChannel   *string                              `json:"source_channel,omitempty"`
 	SourceMessageId *string                              `json:"source_message_id,omitempty"`
 	Workdir         *string                              `json:"workdir,omitempty"`
@@ -3674,6 +3682,7 @@ type ThreadInboxItemDTO struct {
 	Prompt            string                   `json:"prompt"`
 	ReasoningEffort   *string                  `json:"reasoning_effort,omitempty"`
 	SourceActor       *string                  `json:"source_actor,omitempty"`
+	SourceActorId     *string                  `json:"source_actor_id,omitempty"`
 	SourceChannel     string                   `json:"source_channel"`
 	SourceMessageId   *string                  `json:"source_message_id,omitempty"`
 	Status            ThreadInboxItemDTOStatus `json:"status"`
@@ -3847,6 +3856,7 @@ type TurnDTO struct {
 	Origin          string         `json:"origin"`
 	Seq             int64          `json:"seq"`
 	SourceActor     *string        `json:"source_actor,omitempty"`
+	SourceActorId   *string        `json:"source_actor_id,omitempty"`
 	SourceChannel   string         `json:"source_channel"`
 	SourceMessageId *string        `json:"source_message_id,omitempty"`
 	Status          TurnDTOStatus  `json:"status"`
@@ -4141,6 +4151,7 @@ type UsageEntry struct {
 	CacheWriteTokens *int64    `json:"cache_write_tokens,omitempty"`
 	ColdRetry        bool      `json:"cold_retry,omitempty"`
 	CostKnown        bool      `json:"cost_known"`
+	CostSource       *string   `json:"cost_source,omitempty"`
 	CostUsd          float64   `json:"cost_usd"`
 	CreatedAt        time.Time `json:"created_at"`
 	Harness          string    `json:"harness"`
@@ -4156,6 +4167,7 @@ type UsageEntry struct {
 	TokensOut        int64     `json:"tokens_out"`
 	Tools            int       `json:"tools"`
 	UsageBasis       string    `json:"usage_basis"`
+	UsageKnown       *bool     `json:"usage_known,omitempty"`
 }
 
 // UsageSummaryResponse defines model for UsageSummaryResponse.

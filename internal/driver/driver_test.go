@@ -190,7 +190,8 @@ func TestCacheWirePresenceAndScope(t *testing.T) {
 		{"missing", `{"type":"turn.completed","usage":{"input_tokens":60}}`, driver.ParseCodexStream, 60, -1, -1},
 		{"invalid", `{"type":"turn.completed","usage":{"input_tokens":11,"cached_input_tokens":12}}`, driver.ParseCodexStream, 11, -1, -1},
 		{"claude", `{"type":"result","usage":{"input_tokens":35,"cache_read_input_tokens":60,"cache_creation_input_tokens":5}}`, driver.ParseClaudeStream, 100, 60, 5},
-		{"agy", `{"event":"result","result":{"status":"SUCCESS","usage":{"input_tokens":100,"cache_read_tokens":60}}}`, driver.ParseAGYStream, 100, 60, -1},
+		{"agy", `{"event":"result","result":{"status":"SUCCESS","usage":{"input_tokens":100,"cache_read_tokens":60}}}`, driver.ParseAGYStream, 160, 60, -1},
+		{"agy high hit", `{"event":"result","result":{"status":"SUCCESS","usage":{"input_tokens":38,"cache_read_tokens":65}}}`, driver.ParseAGYStream, 103, 65, -1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var got []driver.Event

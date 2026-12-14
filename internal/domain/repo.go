@@ -168,6 +168,7 @@ type RunProgress struct {
 // RunPatch holds optional fields updated alongside a Run state transition.
 type RunPatch struct {
 	UsageBasis string
+	CostSource string
 
 	ReportedInput  *int64
 	ReportedOutput *int64

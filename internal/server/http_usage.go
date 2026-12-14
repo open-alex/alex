@@ -105,12 +105,23 @@ func (s *Server) buildUsageSummary(ctx context.Context, scope domain.AuthScope, 
 	entries := usageEntries(runs, audit)
 	var prev *openapi.UsageAuditRow
 	if !partial && len(previous) > 0 {
-		b := usageBucket{}
+		prevIDs := make([]string, 0, len(previous))
 		for _, run := range previous {
-			b.add(run, 0)
+			prevIDs = append(prevIDs, run.ID)
 		}
-		row := b.finish()
-		prev = &row
+		prevAudit, pErr := s.store.Runs().RunAudits(ctx, scope, prevIDs)
+		if pErr != nil {
+			return openapi.UsageSummaryResponse{}, pErr
+		}
+		prevVisible, _ := usageAudit(previous, prevAudit)
+		if len(prevVisible) > 0 {
+			b := usageBucket{}
+			for _, run := range prevVisible {
+				b.add(run, 0)
+			}
+			row := b.finish()
+			prev = &row
+		}
 	}
 	subscriptions := buildNodeSubscriptionQuotas(nodes, revokedIDs, healthList, liveQuotas)
 	totals, daily, byHarness, byModel, byNode := aggregateRunUsage(runs, nodes, now, days)
@@ -354,13 +365,14 @@ func aggregateRunUsage(
 			item.UncertainRuns++
 		} else {
 			addCacheSample(r, &item.CacheReadTokens, &item.CacheWriteTokens, &item.CacheSampleInput, &item.CacheReadSamples, &item.CacheWriteSamples)
+			item.TokensIn += r.TokensIn
+			item.TokensOut += r.TokensOut
+			item.TotalTokens += r.TokensIn + r.TokensOut
+			item.CostUsd += r.CostUSD
 		}
-		item.TokensIn += r.TokensIn
-		item.TokensOut += r.TokensOut
-		item.TotalTokens += r.TokensIn + r.TokensOut
-		item.CostUsd += r.CostUSD
 	}
 
+	var knownCostRuns int
 	for _, r := range runs {
 		totals.TotalRuns++
 		if !knownRunCost(r) {
@@ -381,12 +393,13 @@ func aggregateRunUsage(
 		if uncertainUsage(r.UsageBasis) {
 			totals.UncertainRuns++
 		} else {
+			knownCostRuns++
 			addCacheSample(r, &totals.CacheReadTokens, &totals.CacheWriteTokens, &totals.CacheSampleInput, &totals.CacheReadSamples, &totals.CacheWriteSamples)
+			totals.TokensIn += r.TokensIn
+			totals.TokensOut += r.TokensOut
+			totals.TotalTokens += r.TokensIn + r.TokensOut
+			totals.TotalCostUsd += r.CostUSD
 		}
-		totals.TokensIn += r.TokensIn
-		totals.TokensOut += r.TokensOut
-		totals.TotalTokens += r.TokensIn + r.TokensOut
-		totals.TotalCostUsd += r.CostUSD
 
 		dayKey := r.CreatedAt.In(now.Location()).Format("2006-01-02")
 		if pt, ok := dailyMap[dayKey]; ok {
@@ -398,11 +411,11 @@ func aggregateRunUsage(
 				pt.UncertainRuns++
 			} else {
 				addCacheSample(r, &pt.CacheReadTokens, &pt.CacheWriteTokens, &pt.CacheSampleInput, &pt.CacheReadSamples, &pt.CacheWriteSamples)
+				pt.TokensIn += r.TokensIn
+				pt.TokensOut += r.TokensOut
+				pt.TotalTokens += r.TokensIn + r.TokensOut
+				pt.CostUsd += r.CostUSD
 			}
-			pt.TokensIn += r.TokensIn
-			pt.TokensOut += r.TokensOut
-			pt.TotalTokens += r.TokensIn + r.TokensOut
-			pt.CostUsd += r.CostUSD
 		}
 
 		hKey := strings.TrimSpace(r.HarnessInstanceID)
@@ -429,8 +442,8 @@ func aggregateRunUsage(
 		}
 		addBreakdown(nodeMap, nKey, nLabel, r)
 	}
-	if totals.TotalRuns > 0 {
-		totals.AvgCostUsd = totals.TotalCostUsd / float64(totals.TotalRuns)
+	if knownCostRuns > 0 {
+		totals.AvgCostUsd = totals.TotalCostUsd / float64(knownCostRuns)
 	}
 
 	daily := make([]openapi.UsageDailyPointDTO, 0, len(dayOrder))
@@ -475,5 +488,5 @@ func addCacheSample(r domain.Run, read, write, input *int64, reads, writes *int)
 }
 
 func uncertainUsage(basis string) bool {
-	return basis != "prompt" && basis != "codex-0.174.0-delta" && basis != "codex-0.174.0-initial"
+	return !domain.UsageBasisKnown(basis)
 }

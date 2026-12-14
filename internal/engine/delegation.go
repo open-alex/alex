@@ -57,7 +57,7 @@ func (s *Service) ApplyAgentChoice(ctx context.Context, scope domain.AuthScope, 
 			return domain.ErrConflict
 		}
 		now := s.now()
-		topic := OutboxInboxChanged
+		topic := OutboxWorkspaceChanged
 		payload := []byte("{}")
 		switch c.Action {
 		case "enable", "disable", "register", "retire":
@@ -133,7 +133,7 @@ func (s *Service) DeliverAgent(ctx context.Context, task domain.OutboxTask, send
 		if err := tx.Routing().RecordDelegation(ctx, scope, ref.Space, ref.ID, "unconfirmed", state, result, remoteID, now); err != nil {
 			return err
 		}
-		return agentEvent(ctx, tx, scope, ref.Space, "agent."+state, OutboxInboxChanged, []byte("{}"), now)
+		return agentEvent(ctx, tx, scope, ref.Space, "agent."+state, OutboxWorkspaceChanged, []byte("{}"), now)
 	})
 }
 
@@ -164,7 +164,7 @@ func (s *Service) RefreshAgentTask(ctx context.Context, scope domain.AuthScope, 
 		if err := tx.Routing().RecordDelegation(ctx, scope, c.Space, c.RequestID, "accepted", state, result, key, now); err != nil {
 			return err
 		}
-		return agentEvent(ctx, tx, scope, c.Space, "agent."+state, OutboxInboxChanged, []byte("{}"), now)
+		return agentEvent(ctx, tx, scope, c.Space, "agent."+state, OutboxWorkspaceChanged, []byte("{}"), now)
 	})
 	return card, err
 }

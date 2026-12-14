@@ -311,6 +311,10 @@ func (b *repoBundle) CreateRun(ctx context.Context, scope domain.AuthScope, run 
 		ResumeRequested:       run.ResumeRequested,
 		UsageBasis:            run.UsageBasis,
 		UsageBaseID:           run.UsageBaseID,
+		CostSource:            run.CostSource,
+		WorktreeScope:         run.WorktreeScope,
+		MaskFingerprint:       run.MaskFingerprint,
+		ToolProfile:           run.ToolProfile,
 		ColdRetry:             run.ColdRetry,
 		ReportedInput:         run.ReportedInput,
 		ReportedOutput:        run.ReportedOutput,
@@ -534,6 +538,9 @@ func (b *repoBundle) TransitionRunState(ctx context.Context, scope domain.AuthSc
 		updates["reported_write"] = patch.ReportedWrite
 		updates["reported_cost"] = patch.ReportedCost
 	}
+	if patch.CostSource != "" {
+		updates["cost_source"] = patch.CostSource
+	}
 	if patch.CacheReadTokens != nil {
 		updates["cache_read_tokens"] = *patch.CacheReadTokens
 	}
@@ -675,6 +682,10 @@ func mapRun(row runRow) domain.Run {
 		ResumeRequested:   row.ResumeRequested,
 		UsageBasis:        row.UsageBasis,
 		UsageBaseID:       row.UsageBaseID,
+		CostSource:        row.CostSource,
+		WorktreeScope:     row.WorktreeScope,
+		MaskFingerprint:   row.MaskFingerprint,
+		ToolProfile:       row.ToolProfile,
 		ColdRetry:         row.ColdRetry,
 		ReportedInput:     row.ReportedInput,
 		ReportedOutput:    row.ReportedOutput,

@@ -11,6 +11,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -25,8 +27,10 @@ type AGYDriver struct {
 	profile InstanceProfile
 	wrap    ExecWrapper
 
-	mu      sync.Mutex // guards cancels
-	cancels map[string]context.CancelFunc
+	mu             sync.Mutex // guards cancels and probed executable identity
+	probedInfo     os.FileInfo
+	probedVerified bool
+	cancels        map[string]context.CancelFunc
 }
 
 // NewAGYDriver constructs a native Antigravity CLI driver bound to profile.
@@ -84,7 +88,19 @@ func (d *AGYDriver) Start(ctx context.Context, spec RunSpec) (Handle, error) {
 	var rulesDir string
 	var rulesOwnedByDriver bool
 	if strings.TrimSpace(spec.StaticContextMarkdown) != "" {
-		dir, owned, rErr := stageAGYStaticRulesDir(spec.RunDir, spec.StaticContextMarkdown)
+		var (
+			dir   string
+			owned bool
+			rErr  error
+		)
+		if strings.TrimSpace(spec.StaticRulesRoot) != "" {
+			dir, rErr = StageContentAddressedAGYRules(spec.StaticRulesRoot, spec.StaticContextMarkdown)
+			if rErr == nil {
+				spec.StaticRulesDir = dir
+			}
+		} else {
+			dir, owned, rErr = stageAGYStaticRulesDir(spec.RunDir, spec.StaticContextMarkdown)
+		}
 		if rErr != nil {
 			if mcpOwnedByDriver && mcpPluginDir != "" {
 				if rmErr := os.RemoveAll(mcpPluginDir); rmErr != nil {
@@ -147,7 +163,30 @@ func (d *AGYDriver) Start(ctx context.Context, spec RunSpec) (Handle, error) {
 	if spec.MCPToken != "" {
 		envExtra["ALEX_MCP_TOKEN"] = spec.MCPToken
 	}
-	cmd.Env = mergeEnv(os.Environ(), envExtra)
+	baseEnv := withoutEnvKeys(os.Environ(),
+		"ANTIGRAVITY_AGENT",
+		"ANTIGRAVITY_TRAJECTORY_ID",
+		"ANTIGRAVITY_CONVERSATION_ID",
+		"ANTIGRAVITY_ROOT_CONVERSATION_ID",
+		"ANTIGRAVITY_LS_ADDRESS",
+		"ANTIGRAVITY_CSRF_TOKEN",
+		"ANTIGRAVITY_APP_DATA_DIR",
+	)
+	if strings.TrimSpace(spec.PrincipalStateDir) != "" {
+		agyHome, pErr := PreparePrincipalAGYHome(spec.PrincipalStateDir)
+		if pErr != nil {
+			cancel()
+			if mcpOwnedByDriver {
+				removeAllBestEffort(mcpPluginDir)
+			}
+			if rulesOwnedByDriver {
+				removeAllBestEffort(rulesDir)
+			}
+			return nil, fmt.Errorf("agy.principal_home: %w", pErr)
+		}
+		envExtra["HOME"] = agyHome
+	}
+	cmd.Env = mergeEnv(baseEnv, envExtra)
 
 	cleanupStaged := func() {
 		if mcpOwnedByDriver {
@@ -166,6 +205,7 @@ func (d *AGYDriver) Start(ctx context.Context, spec RunSpec) (Handle, error) {
 			return nil, fmt.Errorf("agy.sandbox: %w", err)
 		}
 	}
+	protocol := d.resolveUsageProtocol(ctx, binPath)
 
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -204,6 +244,9 @@ func (d *AGYDriver) Start(ctx context.Context, spec RunSpec) (Handle, error) {
 		parseAGYStreamWithModel(stdout, model, func(ev Event) {
 			if ev.Terminal {
 				sawTerminal = true
+				if ev.Kind == "terminal" && ev.TerminalState == domain.RunStateSucceeded && ev.UsageProtocol != "" {
+					ev.UsageProtocol = protocol
+				}
 			}
 			ch <- ev
 		})
@@ -238,7 +281,61 @@ func (d *AGYDriver) ResolvePermission(_ context.Context, _, _, _, _ string) erro
 
 // Probe verifies AGY CLI availability.
 func (d *AGYDriver) Probe(ctx context.Context) (ProbeResult, error) {
-	return probeBinaryVersion(ctx, d.profile.ID, d.profile.Binary, d.profile.Env, "--version")
+	res, err := probeBinaryVersion(ctx, d.profile.ID, d.profile.Binary, d.profile.Env, "--version")
+	var probedInfo os.FileInfo
+	if resolved, rErr := ResolveBinary(d.profile.Binary, nil); rErr == nil {
+		if info, statErr := os.Stat(resolved); statErr == nil {
+			probedInfo = info
+		}
+	}
+	verified := err == nil && isVerifiedCumulativeAGYVersion(res.Version)
+	d.mu.Lock()
+	d.probedInfo = probedInfo
+	d.probedVerified = verified
+	d.mu.Unlock()
+	return res, err
+}
+
+var reAGYCLIVersion = regexp.MustCompile(`(?i)\bv?(\d+)\.(\d+)\.(\d+)\b`)
+
+// isVerifiedCumulativeAGYVersion checks AGY CLI versions covered by recorded multi-turn
+// stream-json + --resume wire fixtures (agy 1.5.30 recorded: disjoint input/cache_read + cumulative across resume).
+func isVerifiedCumulativeAGYVersion(versionLine string) bool {
+	m := reAGYCLIVersion.FindStringSubmatch(strings.TrimSpace(versionLine))
+	if len(m) != 4 {
+		return false
+	}
+	major, err1 := strconv.Atoi(m[1])
+	minor, err2 := strconv.Atoi(m[2])
+	patch, err3 := strconv.Atoi(m[3])
+	if err1 != nil || err2 != nil || err3 != nil {
+		return false
+	}
+	return major == 1 && minor == 5 && patch >= 0
+}
+
+func (d *AGYDriver) resolveUsageProtocol(ctx context.Context, binPath string) string {
+	info, err := os.Stat(binPath)
+	if err != nil {
+		return "agy-unknown"
+	}
+	d.mu.Lock()
+	cachedInfo := d.probedInfo
+	cachedVerified := d.probedVerified
+	d.mu.Unlock()
+	if cachedInfo != nil && os.SameFile(cachedInfo, info) && cachedInfo.ModTime().Equal(info.ModTime()) && cachedInfo.Size() == info.Size() {
+		if cachedVerified {
+			return domain.AGYCumulativeProtocol
+		}
+		return "agy-unknown"
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	res, pErr := d.Probe(probeCtx)
+	if pErr == nil && isVerifiedCumulativeAGYVersion(res.Version) {
+		return domain.AGYCumulativeProtocol
+	}
+	return "agy-unknown"
 }
 
 // stageAGYMCPPluginDir stages a session-only Antigravity plugin directory under spec.RunDir/mcp
@@ -522,12 +619,23 @@ func parseAGYStreamWithModel(r io.Reader, modelHint string, emit func(Event)) {
 			var tokensIn, tokensOut int64
 			var read, write *int64
 			var costUSD float64
+			costSource := domain.CostSourceUnknown
+			usageProto := ""
 			if res.Usage != nil {
-				tokensIn = res.Usage.InputTokens
+				// Empirically verified against agy 1.5.30 stream-json:
+				// result.usage.input_tokens is disjoint uncached input (excluding cache_read_tokens),
+				// and result.usage accumulates across --resume turns.
+				usageProto = domain.AGYCumulativeProtocol
+				uncachedIn := max(0, res.Usage.InputTokens)
+				cachedIn := cacheCount(res.Usage.CacheReadTokens)
+				tokensIn = uncachedIn + cachedIn
 				tokensOut = res.Usage.OutputTokens + res.Usage.ThinkingTokens
 				read, write = validCacheParts(tokensIn, res.Usage.CacheReadTokens, nil)
-				uncachedIn := tokensIn - cacheCount(read)
-				costUSD = EstimateTokenCostUSDWithCache("agy", model, uncachedIn, cacheCount(read), 0, tokensOut)
+				var priced bool
+				costUSD, priced = domain.TryEstimateTokenCostUSDWithCache("agy", model, uncachedIn, cacheCount(read), 0, tokensOut)
+				if priced {
+					costSource = domain.CostSourceEstimated
+				}
 			}
 			ev := Event{
 				Kind:            "terminal",
@@ -537,7 +645,8 @@ func parseAGYStreamWithModel(r io.Reader, modelHint string, emit func(Event)) {
 				Terminal:        true,
 				TerminalState:   domain.RunStateSucceeded,
 				CacheReadTokens: read, CacheWriteTokens: write,
-				UsageProtocol: "prompt",
+				UsageProtocol: usageProto,
+				CostSource:    costSource,
 				TokensIn:      tokensIn,
 				TokensOut:     tokensOut,
 				CostUSD:       costUSD,

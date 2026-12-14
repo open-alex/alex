@@ -51,13 +51,16 @@ const (
 
 // NodeCapability names optional WebSocket RPC capabilities advertised in NodeHello.
 const (
-	NodeCapWorkspaceReview  = "workspace_review"
-	NodeCapFSBrowse         = "fs_browse"
-	NodeCapRepoVerify       = "repo_verify"
-	NodeCapDirMount         = "dir_mount"
-	NodeCapInputAttachments = "input_attachments"
-	NodeCapRepoProfile      = "repo_profile"
-	NodeCapUsageProbe       = "usage_probe"
+	NodeCapWorkspaceReview    = "workspace_review"
+	NodeCapFSBrowse           = "fs_browse"
+	NodeCapRepoVerify         = "repo_verify"
+	NodeCapDirMount           = "dir_mount"
+	NodeCapInputAttachments   = "input_attachments"
+	NodeCapRepoProfile        = "repo_profile"
+	NodeCapUsageProbe         = "usage_probe"
+	NodeCapUsageAccounting    = "usage_accounting"
+	NodeCapWorktreeScope      = "worktree_scope"
+	NodeCapPrincipalIsolation = "principal_isolation"
 )
 
 // ValidateRepoVCSType checks that raw is empty (auto-detect), "git", or "directory".

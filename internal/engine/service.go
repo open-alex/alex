@@ -50,6 +50,9 @@ type DispatchStartRunPayload struct {
 	RepoAccessMode        domain.RepoAccessMode      `json:"repo_access_mode,omitempty"`
 	BaseRef               string                     `json:"base_ref,omitempty"`
 	ParkedSessionID       string                     `json:"parked_session_id,omitempty"`
+	WorktreeScope         string                     `json:"worktree_scope,omitempty"`
+	MaskID                string                     `json:"mask_id,omitempty"`
+	PrincipalActor        string                     `json:"principal_actor,omitempty"`
 	ReadOnly              bool                       `json:"readonly,omitempty"`
 	Visibility            domain.Visibility          `json:"visibility,omitempty"`
 	StaticContextMarkdown string                     `json:"static_context_markdown,omitempty"`
@@ -649,6 +652,19 @@ func (s *Service) DispatchRun(ctx context.Context, scope domain.AuthScope, matte
 	if fallbacks == nil && in.HarnessInstanceID != "mock" {
 		fallbacks = s.defaultFallbacksExcluding(in.HarnessInstanceID)
 	}
+	if strings.TrimSpace(in.ParkedSessionID) != "" {
+		return domain.Run{}, ScheduleResult{}, fmt.Errorf("engine.dispatch_run: caller-supplied parked_session_id is not permitted on step runs: %w", domain.ErrForbidden)
+	}
+	var matterWorktreeScope, matterMaskID string
+	if matter.ThreadID != "" {
+		if th, tErr := s.store.Threads().GetThread(ctx, scope, matter.ThreadID); tErr == nil {
+			matterWorktreeScope = strings.TrimSpace(th.WorktreeScope)
+			matterMaskID = strings.TrimSpace(th.OriginMaskID)
+		}
+	}
+	if matterWorktreeScope == "" && (len(repoMounts) > 0 || effectiveRepoDir != "") {
+		matterWorktreeScope = matter.ID
+	}
 	run := domain.Run{
 		ID:                domain.NewID(),
 		TenantID:          scope.TenantID,
@@ -659,7 +675,9 @@ func (s *Service) DispatchRun(ctx context.Context, scope domain.AuthScope, matte
 		Model:             in.Model,
 		ReasoningEffort:   in.ReasoningEffort,
 		State:             domain.RunStateQueued,
-		ParkedSessionID:   in.ParkedSessionID,
+		ResumeRequested:   new(false),
+		WorktreeScope:     matterWorktreeScope,
+		ToolProfile:       domain.ToolProfileStandard,
 		Workdir:           in.Workdir,
 		RepoDir:           effectiveRepoDir,
 		BaseRef:           effectiveBaseRef,
@@ -693,6 +711,8 @@ func (s *Service) DispatchRun(ctx context.Context, scope domain.AuthScope, matte
 		RepoAccessMode:        topoPlan.repoAccessMode,
 		BaseRef:               run.BaseRef,
 		ParkedSessionID:       run.ParkedSessionID,
+		WorktreeScope:         run.WorktreeScope,
+		MaskID:                matterMaskID,
 		ReadOnly:              run.ReadOnly,
 		StaticContextMarkdown: staticL0,
 		Traceparent:           obs.InjectTraceparent(ctx),

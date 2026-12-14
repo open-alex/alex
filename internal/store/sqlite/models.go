@@ -265,6 +265,10 @@ type runRow struct {
 	ResumeRequested       *bool
 	UsageBasis            string
 	UsageBaseID           string
+	CostSource            string `gorm:"column:cost_source"`
+	WorktreeScope         string `gorm:"column:worktree_scope"`
+	MaskFingerprint       string `gorm:"column:mask_fingerprint"`
+	ToolProfile           string `gorm:"column:tool_profile"`
 	ColdRetry             bool
 	ReportedInput         *int64
 	ReportedOutput        *int64
@@ -537,6 +541,7 @@ type threadRow struct {
 	OriginMaskID  string `gorm:"column:origin_mask_id"`
 	SourceChannel string `gorm:"column:source_channel"`
 	SourceActor   string `gorm:"column:source_actor"`
+	WorktreeScope string `gorm:"column:worktree_scope"`
 	LastTurnAt    *int64 `gorm:"column:last_turn_at"`
 	CreatedAt     int64  `gorm:"column:created_at"`
 	UpdatedAt     int64  `gorm:"column:updated_at"`
@@ -551,6 +556,7 @@ type turnRow struct {
 	Seq             int64  `gorm:"column:seq"`
 	SourceChannel   string `gorm:"column:source_channel"`
 	SourceActor     string `gorm:"column:source_actor"`
+	SourceActorID   string `gorm:"column:source_actor_id"`
 	SourceMessageID string `gorm:"column:source_message_id"`
 	Origin          string `gorm:"column:origin"`
 	UserText        string `gorm:"column:user_text"`
@@ -591,6 +597,8 @@ type threadSessionRow struct {
 	HarnessInstanceID string `gorm:"column:harness_instance_id;primaryKey"`
 	WorkdirKey        string `gorm:"column:workdir_key;primaryKey"`
 	NativeSessionID   string `gorm:"column:native_session_id"`
+	MaskFingerprint   string `gorm:"column:mask_fingerprint"`
+	ToolProfile       string `gorm:"column:tool_profile"`
 	UpdatedAt         int64  `gorm:"column:updated_at"`
 }
 
@@ -628,6 +636,7 @@ type threadInboxRow struct {
 	ThreadID              string `gorm:"column:thread_id"`
 	SourceChannel         string `gorm:"column:source_channel"`
 	SourceActor           string `gorm:"column:source_actor"`
+	SourceActorID         string `gorm:"column:source_actor_id"`
 	SourceMessageID       string `gorm:"column:source_message_id"`
 	Origin                string `gorm:"column:origin"`
 	Prompt                string `gorm:"column:prompt"`

@@ -79,6 +79,11 @@ func TestResolveWorktreeScope(t *testing.T) {
 		want string
 	}{
 		{
+			name: "prefers explicit worktree scope",
+			cmd:  &nodepb.StartRunCommand{WorktreeScope: "thread-stable-1", MatterId: "m-1", ThreadId: "t-1", RunId: "r-1"},
+			want: "thread-stable-1",
+		},
+		{
 			name: "prefers matter id",
 			cmd:  &nodepb.StartRunCommand{MatterId: "m-1", ThreadId: "t-1", RunId: "r-1"},
 			want: "m-1",

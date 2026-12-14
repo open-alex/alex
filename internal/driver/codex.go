@@ -9,6 +9,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -21,9 +23,10 @@ type CodexDriver struct {
 	profile InstanceProfile
 	wrap    ExecWrapper
 
-	mu       sync.Mutex // guards cancels and verified executable identity
-	verified os.FileInfo
-	cancels  map[string]context.CancelFunc
+	mu             sync.Mutex // guards cancels and probed executable identity
+	probedInfo     os.FileInfo
+	probedVerified bool
+	cancels        map[string]context.CancelFunc
 }
 
 // NewCodexDriver creates a HarnessDriver for a Codex CLI instance profile.
@@ -129,7 +132,14 @@ afterCodexL0:
 		cmd.Dir = spec.Workdir
 	}
 	cmd.Env = mergeEnv(os.Environ(), d.profile.Env)
-	if mode == PermissionReadOnly && strings.TrimSpace(spec.RunDir) != "" {
+	if strings.TrimSpace(spec.PrincipalStateDir) != "" {
+		codexHome, hErr := PreparePrincipalCodexHome(spec.PrincipalStateDir, cmd.Env)
+		if hErr != nil {
+			cancel()
+			return nil, fmt.Errorf("codex.principal_home: %w", hErr)
+		}
+		cmd.Env = mergeEnv(cmd.Env, map[string]string{"CODEX_HOME": codexHome})
+	} else if mode == PermissionReadOnly && strings.TrimSpace(spec.RunDir) != "" {
 		if ephemeralHome, hErr := stageReadOnlyCodexHome(filepath.Join(spec.RunDir, "tmp"), cmd.Env); hErr == nil && ephemeralHome != "" {
 			cmd.Env = mergeEnv(cmd.Env, map[string]string{"CODEX_HOME": ephemeralHome})
 		}
@@ -149,6 +159,8 @@ afterCodexL0:
 		}
 	}
 
+	protocol := d.resolveUsageProtocol(ctx)
+
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		cancel()
@@ -162,14 +174,7 @@ afterCodexL0:
 
 	d.mu.Lock()
 	d.cancels[spec.RunID] = cancel
-	verified := d.verified
 	d.mu.Unlock()
-	protocol := "codex-unknown"
-	if verified != nil {
-		if info, err := os.Stat(d.profile.Binary); err == nil && os.SameFile(verified, info) && verified.ModTime().Equal(info.ModTime()) && verified.Size() == info.Size() {
-			protocol = domain.CodexCumulativeProtocol
-		}
-	}
 
 	ch := make(chan Event, 64)
 	go func() {
@@ -228,17 +233,68 @@ func (d *CodexDriver) ResolvePermission(_ context.Context, _, _, _, _ string) er
 // Probe verifies Codex CLI availability.
 func (d *CodexDriver) Probe(ctx context.Context) (ProbeResult, error) {
 	res, err := probeBinaryVersion(ctx, d.profile.ID, d.profile.Binary, d.profile.Env, "--version")
-	var verified os.FileInfo
-	if err == nil && res.Version == "codex-cli 0.174.0" {
-		info, statErr := os.Stat(d.profile.Binary)
-		if statErr == nil {
-			verified = info
+	var probedInfo os.FileInfo
+	if resolved, rErr := ResolveBinary(d.profile.Binary, nil); rErr == nil {
+		if info, statErr := os.Stat(resolved); statErr == nil {
+			probedInfo = info
 		}
 	}
+	verified := err == nil && isVerifiedCumulativeCodexVersion(res.Version)
 	d.mu.Lock()
-	d.verified = verified
+	d.probedInfo = probedInfo
+	d.probedVerified = verified
 	d.mu.Unlock()
 	return res, err
+}
+
+var reCodexCLIVersion = regexp.MustCompile(`(?i)\bcodex(?:-cli)?\s+v?(\d+)\.(\d+)\.(\d+)\b`)
+
+// isVerifiedCumulativeCodexVersion checks versions covered by recorded multi-turn
+// `codex exec --json` + `resume` wire fixtures where usage accumulates per thread.
+func isVerifiedCumulativeCodexVersion(versionLine string) bool {
+	m := reCodexCLIVersion.FindStringSubmatch(strings.TrimSpace(versionLine))
+	if len(m) != 4 {
+		return false
+	}
+	major, err1 := strconv.Atoi(m[1])
+	minor, err2 := strconv.Atoi(m[2])
+	patch, err3 := strconv.Atoi(m[3])
+	if err1 != nil || err2 != nil || err3 != nil {
+		return false
+	}
+	if major != 0 {
+		return false
+	}
+	return minor == 174 && patch >= 0
+}
+
+func (d *CodexDriver) resolveUsageProtocol(ctx context.Context) string {
+	resolved, err := ResolveBinary(d.profile.Binary, nil)
+	if err != nil {
+		return "codex-unknown"
+	}
+	info, err := os.Stat(resolved)
+	if err != nil {
+		return "codex-unknown"
+	}
+	d.mu.Lock()
+	cachedInfo := d.probedInfo
+	cachedVerified := d.probedVerified
+	d.mu.Unlock()
+	if cachedInfo != nil && os.SameFile(cachedInfo, info) && cachedInfo.ModTime().Equal(info.ModTime()) && cachedInfo.Size() == info.Size() {
+		if cachedVerified {
+			return domain.CodexCumulativeProtocol
+		}
+		return "codex-unknown"
+	}
+	// Binary was upgraded at runtime or Start ran before Probe: re-probe once per binary identity.
+	probeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	res, pErr := d.Probe(probeCtx)
+	if pErr == nil && isVerifiedCumulativeCodexVersion(res.Version) {
+		return domain.CodexCumulativeProtocol
+	}
+	return "codex-unknown"
 }
 
 type codexWireLine struct {
@@ -341,6 +397,15 @@ func parseCodexStreamWithModel(r io.Reader, model string, emit func(Event)) {
 			}
 			read, write := validCacheParts(msg.Usage.InputTokens, msg.Usage.CachedInputTokens, msg.Usage.CacheWriteInputTokens)
 			uncachedIn := msg.Usage.InputTokens - cacheCount(read) - cacheCount(write)
+			costUSD, priced := domain.TryEstimateTokenCostUSDWithCache(
+				"codex", model,
+				uncachedIn, cacheCount(read), cacheCount(write),
+				msg.Usage.OutputTokens,
+			)
+			costSource := domain.CostSourceUnknown
+			if priced {
+				costSource = domain.CostSourceEstimated
+			}
 			emit(Event{
 				Kind:            "terminal",
 				Summary:         truncateSummary(summary),
@@ -349,13 +414,10 @@ func parseCodexStreamWithModel(r io.Reader, model string, emit func(Event)) {
 				Terminal:        true,
 				TerminalState:   domain.RunStateSucceeded,
 				CacheReadTokens: read, CacheWriteTokens: write,
-				TokensIn:  msg.Usage.InputTokens,
-				TokensOut: msg.Usage.OutputTokens,
-				CostUSD: EstimateTokenCostUSDWithCache(
-					"codex", model,
-					uncachedIn, cacheCount(read), cacheCount(write),
-					msg.Usage.OutputTokens,
-				),
+				CostSource: costSource,
+				TokensIn:   msg.Usage.InputTokens,
+				TokensOut:  msg.Usage.OutputTokens,
+				CostUSD:    costUSD,
 				OccurredAt: now,
 			})
 		case "turn.failed", "error":

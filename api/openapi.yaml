@@ -2892,6 +2892,9 @@ components:
         sender: { type: string }
         received: { type: string, format: date-time }
         subject: { type: string }
+        preview: { type: string }
+        kind: { type: string }
+        masked: { type: boolean }
         thread: { type: string }
         matter: { type: string }
         read: { type: boolean }
@@ -2987,7 +2990,7 @@ components:
       properties:
         id: { type: string }
         version: { type: integer }
-        action: { type: string, enum: [read, unread, link, reference, clear] }
+        action: { type: string, enum: [read, unread, read_all, link, reference, clear] }
         matter: { type: string }
     GoalCheck:
       type: object
@@ -3742,7 +3745,6 @@ components:
         preferred_node_id: { type: string }
         base_ref: { type: string }
         readonly: { type: boolean }
-        parked_session_id: { type: string }
         fallback_harnesses:
           type: array
           items: { type: string }
@@ -3862,6 +3864,8 @@ components:
         cache_read_tokens: { type: integer, format: int64, description: "Included in tokens_in. Missing when unknown." }
         cache_write_tokens: { type: integer, format: int64, description: "Included in tokens_in. Missing when unknown." }
         usage_basis: { type: string }
+        usage_known: { type: boolean }
+        cost_source: { type: string }
         cold_retry: { type: boolean }
         reported_input: { type: integer, format: int64 }
         reported_output: { type: integer, format: int64 }
@@ -4178,6 +4182,8 @@ components:
         node: { type: string }
         state: { type: string }
         usage_basis: { type: string }
+        usage_known: { type: boolean }
+        cost_source: { type: string }
         tokens_in: { type: integer, format: int64 }
         tokens_out: { type: integer, format: int64 }
         cache_read_tokens: { type: integer, format: int64 }
@@ -4356,6 +4362,7 @@ components:
         seq: { type: integer, format: int64 }
         source_channel: { type: string }
         source_actor: { type: string }
+        source_actor_id: { type: string }
         source_message_id: { type: string }
         origin: { type: string }
         user_text: { type: string }
@@ -4378,6 +4385,7 @@ components:
         thread_id: { type: string }
         source_channel: { type: string }
         source_actor: { type: string }
+        source_actor_id: { type: string }
         source_message_id: { type: string }
         origin: { type: string }
         prompt: { type: string }
@@ -4500,6 +4508,7 @@ components:
         preferred_node_id: { type: string }
         source_channel: { type: string }
         source_actor: { type: string }
+        source_actor_id: { type: string }
         source_message_id: { type: string }
         origin: { type: string }
         interrupt:

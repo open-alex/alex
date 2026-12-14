@@ -71,7 +71,7 @@ func (s *Server) handleToolPolicy(w http.ResponseWriter, r *http.Request, scope 
 		if err := tx.Events().AppendEvent(ctx, scope, ev); err != nil {
 			return err
 		}
-		return tx.Outbox().EnqueueOutbox(ctx, scope, domain.OutboxTask{ID: domain.NewID(), Topic: engine.OutboxInboxChanged, PayloadJSON: []byte("{}"), TraceID: ev.TraceID, RunAt: now, MaxAttempts: 3, IdempotencyKey: ev.ID})
+		return tx.Outbox().EnqueueOutbox(ctx, scope, domain.OutboxTask{ID: domain.NewID(), Topic: engine.OutboxWorkspaceChanged, PayloadJSON: []byte("{}"), TraceID: ev.TraceID, RunAt: now, MaxAttempts: 3, IdempotencyKey: ev.ID})
 	})
 	if err != nil {
 		writeJSONError(w, statusForDomainErr(err), "保存失败，范围可能已变化，请重新加载")

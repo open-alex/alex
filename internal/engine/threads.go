@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -69,6 +70,7 @@ type SendThreadTurnInput struct {
 	FallbackHarnesses []string
 	SourceChannel     string
 	SourceActor       string
+	SourceActorID     string
 	SourceMessageID   string
 	Origin            string // "web" | "channel" | "api"
 	Interrupt         bool   // when true and a Turn Run is active, enqueue + cancel active Run to preempt it
@@ -407,7 +409,7 @@ func (s *Service) SendThreadTurn(ctx context.Context, scope domain.AuthScope, th
 		return s.enqueueThreadInboxAndMaybeInterrupt(ctx, scope, thread, linkedMatter, *activeRun, in, prompt, now)
 	}
 
-	turn, run, err := s.dispatchThreadTurnNow(ctx, scope, thread, linkedMatter, in, prompt, nil, now)
+	turn, run, deduped, err := s.dispatchThreadTurnNow(ctx, scope, thread, linkedMatter, in, prompt, nil, now)
 	if err != nil {
 		if errors.Is(err, domain.ErrConflict) {
 			// Concurrent writer won the idx_runs_one_active_per_thread slot; fall back cleanly to inbox queueing.
@@ -421,12 +423,27 @@ func (s *Service) SendThreadTurn(ctx context.Context, scope domain.AuthScope, th
 		}
 		return SendThreadTurnResult{}, err
 	}
-	if s.onTurnCreated != nil {
+	if deduped && turn.ID == "" {
+		queuedItems, qErr := s.store.Threads().ListQueuedThreadInbox(ctx, scope, thread.ID, defaultInboxDrainBatchLimit)
+		if qErr != nil {
+			obs.Logger(ctx).Warn("list queued thread inbox after deduped dispatch failed", "thread_id", thread.ID, "err", qErr)
+		}
+		return SendThreadTurnResult{
+			LinkedMatter: linkedMatter,
+			Queued:       true,
+			QueuedCount:  len(queuedItems),
+		}, nil
+	}
+	if !deduped && s.onTurnCreated != nil {
 		s.onTurnCreated(scope.TenantID, turn, run, linkedMatter, 0)
+	}
+	var runPtr *domain.Run
+	if run.ID != "" {
+		runPtr = &run
 	}
 	return SendThreadTurnResult{
 		Turn:         &turn,
-		Run:          &run,
+		Run:          runPtr,
 		LinkedMatter: linkedMatter,
 		Queued:       false,
 	}, nil
@@ -475,14 +492,44 @@ func (s *Service) enqueueThreadInboxAndMaybeInterrupt(
 	}
 	corr := obs.GetCorrelation(ctx)
 	var item domain.ThreadInboxItem
+	var duplicateTurn *domain.Turn
+	var duplicateRun *domain.Run
+	var duplicateSkipped bool
 	var linkedMatterID string
 	if linkedMatter != nil {
 		linkedMatterID = linkedMatter.ID
 	}
+	sourceMsgID := strings.TrimSpace(in.SourceMessageID)
+	shouldClaimRef := sourceMsgID != "" && sourceChannel != "web" && (origin == "channel" || origin == "api" || origin == "event_rule")
 	err := s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
 		if in.wakeup != nil {
 			if err := in.wakeup.admit(ctx, tx, scope, thread, now); err != nil {
 				return err
+			}
+		}
+		if shouldClaimRef {
+			existing, claimed, cErr := tx.Routing().ClaimChannelMessageRef(ctx, scope, domain.ChannelMessageRef{
+				Channel:           claimChannelForOrigin(sourceChannel, origin),
+				ExternalMessageID: sourceMsgID,
+				ThreadID:          thread.ID,
+				CreatedAt:         now,
+			})
+			if cErr != nil {
+				return cErr
+			}
+			if !claimed {
+				duplicateSkipped = true
+				if existing.TurnID != "" {
+					if t, tErr := tx.Threads().GetTurn(ctx, scope, existing.TurnID); tErr == nil {
+						duplicateTurn = &t
+						if t.ActiveRunID != "" {
+							if r, rErr := tx.Runs().GetRun(ctx, scope, t.ActiveRunID); rErr == nil {
+								duplicateRun = &r
+							}
+						}
+					}
+				}
+				return nil
 			}
 		}
 		var eErr error
@@ -492,7 +539,8 @@ func (s *Service) enqueueThreadInboxAndMaybeInterrupt(
 			ThreadID:          thread.ID,
 			SourceChannel:     sourceChannel,
 			SourceActor:       strings.TrimSpace(in.SourceActor),
-			SourceMessageID:   strings.TrimSpace(in.SourceMessageID),
+			SourceActorID:     strings.TrimSpace(in.SourceActorID),
+			SourceMessageID:   sourceMsgID,
 			Origin:            origin,
 			Prompt:            prompt,
 			Attachments:       in.Attachments,
@@ -516,10 +564,10 @@ func (s *Service) enqueueThreadInboxAndMaybeInterrupt(
 		if bErr := bindAttachmentsTx(ctx, tx, scope, "inbox", item.ID, in.Attachments, now); bErr != nil {
 			return bErr
 		}
-		if in.SourceMessageID != "" && sourceChannel != "web" {
+		if sourceMsgID != "" && sourceChannel != "web" && !shouldClaimRef {
 			if err := tx.Routing().RecordChannelMessageRef(ctx, scope, domain.ChannelMessageRef{
-				Channel:           sourceChannel,
-				ExternalMessageID: strings.TrimSpace(in.SourceMessageID),
+				Channel:           claimChannelForOrigin(sourceChannel, origin),
+				ExternalMessageID: sourceMsgID,
 				ThreadID:          thread.ID,
 				CreatedAt:         now,
 			}); err != nil {
@@ -542,6 +590,25 @@ func (s *Service) enqueueThreadInboxAndMaybeInterrupt(
 	})
 	if err != nil {
 		return SendThreadTurnResult{}, fmt.Errorf("engine.send_turn.enqueue_inbox: %w", err)
+	}
+	if duplicateSkipped {
+		if duplicateTurn != nil {
+			return SendThreadTurnResult{
+				Turn:         duplicateTurn,
+				Run:          duplicateRun,
+				LinkedMatter: linkedMatter,
+			}, nil
+		}
+		queuedItems, qErr := s.store.Threads().ListQueuedThreadInbox(ctx, scope, thread.ID, defaultInboxDrainBatchLimit)
+		if qErr != nil {
+			obs.Logger(ctx).Warn("list queued thread inbox after duplicate skip failed", "thread_id", thread.ID, "err", qErr)
+		}
+		return SendThreadTurnResult{
+			LinkedMatter:   linkedMatter,
+			Queued:         true,
+			QueuedCount:    len(queuedItems),
+			ActiveRunState: activeRun.State,
+		}, nil
 	}
 
 	if in.Interrupt {
@@ -576,10 +643,10 @@ func (s *Service) dispatchThreadTurnNow(
 	prompt string,
 	consumedInboxIDs []string,
 	now time.Time,
-) (domain.Turn, domain.Run, error) {
+) (domain.Turn, domain.Run, bool, error) {
 	maskCtx, err := s.resolveThreadMask(ctx, scope, thread.OriginMaskID)
 	if err != nil {
-		return domain.Turn{}, domain.Run{}, fmt.Errorf("engine.send_turn.resolve_agent: %w", err)
+		return domain.Turn{}, domain.Run{}, false, fmt.Errorf("engine.send_turn.resolve_agent: %w", err)
 	}
 	// A main-thread lookup is scoped to this question. It must not silently
 	// reuse a previous checkout or become a writable default for the next turn.
@@ -589,7 +656,7 @@ func (s *Service) dispatchThreadTurnNow(
 		goalWebTurn(scope, thread, domain.Turn{ThreadID: thread.ID, Origin: in.Origin, SourceChannel: in.SourceChannel, SourceActor: in.SourceActor, Attachments: in.Attachments})
 	if canLookup {
 		if err := s.bindLookupRepository(ctx, scope, thread.SpaceID, prompt, "", &in); err != nil {
-			return domain.Turn{}, domain.Run{}, err
+			return domain.Turn{}, domain.Run{}, false, err
 		}
 		lookup = len(in.RepoIDs) != 0
 	}
@@ -599,7 +666,7 @@ func (s *Service) dispatchThreadTurnNow(
 	if in.RepoDir == "" && in.Workdir == "" && len(in.RepoIDs) == 0 && len(thread.RepoIDs) == 0 {
 		prevRuns, rErr := s.store.Runs().ListRunsByThread(ctx, scope, thread.ID)
 		if rErr != nil {
-			return domain.Turn{}, domain.Run{}, fmt.Errorf("读取原工作区失败: %w", rErr)
+			return domain.Turn{}, domain.Run{}, false, fmt.Errorf("读取原工作区失败: %w", rErr)
 		}
 		for index, prev := range slices.Backward(prevRuns) {
 			if prev.RepoDir == "" {
@@ -607,7 +674,7 @@ func (s *Service) dispatchThreadTurnNow(
 			}
 			// Lookup identities can be used for subsequent owner lookups, never
 			// for writes or other actors. Explicit bindings take priority above.
-			if key, ok := strings.CutPrefix(prev.SessionWorkspace, lookupWorkspacePrefix); ok {
+			if key, ok := strings.CutPrefix(strings.TrimPrefix(prev.SessionWorkspace, "ro:"), lookupWorkspacePrefix); ok {
 				if !canLookup {
 					continue
 				}
@@ -618,13 +685,13 @@ func (s *Service) dispatchThreadTurnNow(
 					break
 				}
 				if err := s.bindLookupRepository(ctx, scope, thread.SpaceID, "", repoID, &in); err != nil {
-					return domain.Turn{}, domain.Run{}, err
+					return domain.Turn{}, domain.Run{}, false, err
 				}
 				lookup = len(in.RepoIDs) != 0
 				break
 			}
 			if strings.HasPrefix(prev.RepoDir, "managed:") || strings.HasPrefix(prev.RepoDir, "worktree:") || in.ExplicitNodeID != "" && in.ExplicitNodeID != prev.NodeID {
-				return domain.Turn{}, domain.Run{}, fmt.Errorf("原工作区无法在当前绑定上恢复，请明确选择仓库: %w", domain.ErrConflict)
+				return domain.Turn{}, domain.Run{}, false, fmt.Errorf("原工作区无法在当前绑定上恢复，请明确选择仓库: %w", domain.ErrConflict)
 			}
 			in.ExplicitNodeID = prev.NodeID
 			in.RepoDir = prev.RepoDir
@@ -666,6 +733,17 @@ func (s *Service) dispatchThreadTurnNow(
 	if !manualHarnessOverride && schedHarness == "mock" {
 		schedHarness = ""
 	}
+	var staticL0 string
+	var inlineMaskCtx *ChannelMaskWithDocs
+	toolProfile := resolveThreadToolProfile(thread, maskCtx)
+	if schedHarness != "mock" {
+		// Build byte-stable L0 before scheduling so session fingerprint can guide warm-session affinity.
+		staticL0 = s.buildL0StaticContext(ctx, scope, maskCtx, true)
+	} else {
+		inlineMaskCtx = maskCtx
+	}
+	maskFingerprint := computeMaskSessionFingerprint(staticL0, maskCtx, toolProfile)
+
 	schedRes, topoPlan, jointRes, err := s.scheduleForThread(ctx, scope, thread, linkedMatter, prompt, in.Attachments, topologyScheduleInput{
 		SpaceID:           thread.SpaceID,
 		ProjectID:         effectiveProjectID,
@@ -686,9 +764,9 @@ func (s *Service) dispatchThreadTurnNow(
 		EffortOverride:   manualEffortOverride,
 		NeedsAttachments: len(in.Attachments) > 0,
 		NeedsVision:      hasVisualAttachment(in.Attachments),
-	}, manualHarnessOverride)
+	}, manualHarnessOverride, maskCtx, maskFingerprint, toolProfile)
 	if err != nil {
-		return domain.Turn{}, domain.Run{}, err
+		return domain.Turn{}, domain.Run{}, false, err
 	}
 	if jointRes != nil {
 		in.HarnessInstanceID = jointRes.ResolvedHarness
@@ -723,8 +801,17 @@ func (s *Service) dispatchThreadTurnNow(
 	} else if in.HarnessInstanceID == "" {
 		in.HarnessInstanceID = "mock"
 	}
+	if in.HarnessInstanceID == "mock" {
+		staticL0 = ""
+		inlineMaskCtx = maskCtx
+		maskFingerprint = computeMaskSessionFingerprint("", maskCtx, toolProfile)
+	} else if staticL0 == "" {
+		staticL0 = s.buildL0StaticContext(ctx, scope, maskCtx, true)
+		inlineMaskCtx = nil
+		maskFingerprint = computeMaskSessionFingerprint(staticL0, maskCtx, toolProfile)
+	}
 	if thread.SourceChannel == domain.GoalImportChannel && in.HarnessInstanceID == "mock" {
-		return domain.Turn{}, domain.Run{}, fmt.Errorf("目标导入需要已授权的真实 Agent: %w", domain.ErrNodeCapabilityUnsupported)
+		return domain.Turn{}, domain.Run{}, false, fmt.Errorf("目标导入需要已授权的真实 Agent: %w", domain.ErrNodeCapabilityUnsupported)
 	}
 	if len(in.Attachments) > 0 && schedRes.Chosen != nil && !nodeSupportsInputAttachments(*schedRes.Chosen) {
 		ver := strings.TrimSpace(schedRes.Chosen.NodeCommit)
@@ -734,7 +821,7 @@ func (s *Service) dispatchThreadTurnNow(
 		if ver == "" {
 			ver = "legacy"
 		}
-		return domain.Turn{}, domain.Run{}, fmt.Errorf("目标节点 %s (%s) 暂不支持附件能力（缺少 %s），请先升级该节点后重试: %w",
+		return domain.Turn{}, domain.Run{}, false, fmt.Errorf("目标节点 %s (%s) 暂不支持附件能力（缺少 %s），请先升级该节点后重试: %w",
 			schedRes.Chosen.ID, ver, domain.NodeCapInputAttachments, domain.ErrNodeCapabilityUnsupported)
 	}
 	runAttachments := buildRunAttachmentSpecs(ctx, s.store, scope, in.Attachments)
@@ -760,46 +847,11 @@ func (s *Service) dispatchThreadTurnNow(
 	}
 	workdirKey, err := nativeWorkspace(topoPlan, runMounts, in.Workdir, effectiveRepoDir, effectiveBaseRef)
 	if err != nil {
-		return domain.Turn{}, domain.Run{}, err
+		return domain.Turn{}, domain.Run{}, false, err
 	}
 	if lookup {
 		workdirKey = lookupWorkspacePrefix + in.RepoIDs[0] + ":" + workdirKey
 	}
-	workdirKey = domain.ActorWorkspaceKey(workdirKey, in.SourceChannel, in.SourceActor)
-	var nativeSessionID, usageBaseID string
-	// A caller-provided ID cannot bypass ownership, mask freshness or workspace checks.
-	// This ACP driver currently creates a fresh session for every prompt.
-	freshOnly := in.HarnessInstanceID == "acp" || slices.ContainsFunc(schedRes.Chosen.HarnessDescriptors, func(h domain.HarnessDescriptor) bool { return h.ID == in.HarnessInstanceID && h.Kind == "acp" })
-	if !in.ReadOnly && !freshOnly {
-		sess, ok, lookupErr := s.store.Threads().GetThreadSession(ctx, scope, thread.ID, thread.OriginMaskID, schedRes.Chosen.ID, in.HarnessInstanceID, workdirKey)
-		if lookupErr != nil {
-			return domain.Turn{}, domain.Run{}, lookupErr
-		}
-		if ok && (maskCtx == nil || !sess.UpdatedAt.Before(maskCtx.Mask.UpdatedAt)) {
-			// Returning to a previously parked tuple after a switch must include
-			// intervening work. An old native session has never seen those turns.
-			latest, err := s.store.Threads().LatestCompletedRunID(ctx, scope, thread.ID)
-			if err != nil {
-				return domain.Turn{}, domain.Run{}, err
-			}
-			if latest == "" {
-				nativeSessionID = sess.NativeSessionID
-			} else {
-				prev, err := s.store.Runs().GetRun(ctx, scope, latest)
-				if err != nil {
-					return domain.Turn{}, domain.Run{}, err
-				}
-				if prev.ThreadID == thread.ID && prev.NodeID == sess.NodeID && prev.HarnessInstanceID == sess.HarnessInstanceID && prev.NativeWorkspaceKey() == workdirKey && !prev.ReadOnly && prev.ParkedSessionID == sess.NativeSessionID {
-					nativeSessionID = sess.NativeSessionID
-					usageBaseID = prev.ID
-				}
-			}
-		}
-	}
-	if requested := strings.TrimSpace(in.ParkedSessionID); requested != "" && requested != nativeSessionID {
-		return domain.Turn{}, domain.Run{}, domain.ErrForbidden
-	}
-
 	sourceChannel := strings.TrimSpace(in.SourceChannel)
 	if sourceChannel == "" {
 		sourceChannel = "web"
@@ -812,15 +864,40 @@ func (s *Service) dispatchThreadTurnNow(
 			origin = "channel"
 		}
 	}
+	actorKey := domain.EffectiveActorKey(in.SourceActorID, in.SourceActor)
+	workdirKey = sessionWorkspaceKey(workdirKey, sourceChannel, actorKey, in.ReadOnly)
+	principalActor := computePrincipalActorScope(origin, sourceChannel, actorKey)
 
-	var staticL0 string
-	var inlineMaskCtx *ChannelMaskWithDocs
-	if in.HarnessInstanceID != "mock" {
-		// Real harnesses receive the strictly ordered 3-block L0 context natively (Blocks 1 -> 2 -> 3)
-		// so Prefix Prompt Cache stays warm across turns and shared with spawned child Step runs.
-		staticL0 = s.buildL0StaticContext(ctx, scope, maskCtx, true)
-	} else {
-		inlineMaskCtx = maskCtx
+	worktreeScope := strings.TrimSpace(thread.WorktreeScope)
+	assignThreadWorktreeScope := false
+	if worktreeScope == "" && !lookup && (len(runMounts) > 0 || effectiveRepoDir != "") {
+		worktreeScope = s.resolveInitialWorktreeScope(ctx, scope, thread, linkedMatter)
+		assignThreadWorktreeScope = true
+	}
+
+	var nativeSessionID, usageBaseID, interveningDelta string
+	// A caller-provided ID cannot bypass ownership, mask freshness or workspace checks.
+	// This ACP driver currently creates a fresh session for every prompt.
+	// Ephemeral FreshCheckout lookups get a brand-new RunId cwd every turn, so never attempt resume.
+	freshOnly := lookup || in.HarnessInstanceID == "acp" || slices.ContainsFunc(schedRes.Chosen.HarnessDescriptors, func(h domain.HarnessDescriptor) bool { return h.ID == in.HarnessInstanceID && h.Kind == "acp" })
+	canResumeMode := !in.ReadOnly || nodeSupportsPrincipalIsolation(*schedRes.Chosen)
+	if canResumeMode && !freshOnly {
+		sess, ok, lookupErr := s.store.Threads().GetThreadSession(ctx, scope, thread.ID, thread.OriginMaskID, schedRes.Chosen.ID, in.HarnessInstanceID, workdirKey)
+		if lookupErr != nil {
+			return domain.Turn{}, domain.Run{}, false, lookupErr
+		}
+		if ok && sessionMatchesFingerprint(sess, maskCtx, maskFingerprint, toolProfile) {
+			resolvedSID, resolvedBase, delta, rErr := s.resolveResumableSession(ctx, scope, thread.ID, sess, workdirKey, in.ReadOnly)
+			if rErr != nil {
+				return domain.Turn{}, domain.Run{}, false, rErr
+			}
+			nativeSessionID = resolvedSID
+			usageBaseID = resolvedBase
+			interveningDelta = delta
+		}
+	}
+	if requested := strings.TrimSpace(in.ParkedSessionID); requested != "" && requested != nativeSessionID {
+		return domain.Turn{}, domain.Run{}, false, domain.ErrForbidden
 	}
 
 	var effectivePrompt string
@@ -832,21 +909,27 @@ func (s *Service) dispatchThreadTurnNow(
 		linkedPack = &linkedMatter.ContextPack
 		packJSON, err = json.Marshal(linkedMatter.ContextPack)
 		if err != nil {
-			return domain.Turn{}, domain.Run{}, fmt.Errorf("engine.send_turn.marshal_pack: %w", err)
+			return domain.Turn{}, domain.Run{}, false, fmt.Errorf("engine.send_turn.marshal_pack: %w", err)
 		}
 	}
 	if nativeSessionID != "" {
-		// Native CLI session resumes on the exact (thread, agent, node, harness, workdir) tuple, keeping Prompt Cache warm.
-		effectivePrompt = prompt
+		// Native CLI session resumes on the exact (thread, mask, node, harness, workdir) tuple, keeping Prompt Cache warm.
+		// When read-only queries or system receipts occurred since the last run in this session, append only those
+		// compact intervening turns to the prompt tail so prefix cache remains hot without dropping context.
+		if interveningDelta != "" {
+			effectivePrompt = interveningDelta + "\n\n[User]\n" + prompt
+		} else {
+			effectivePrompt = prompt
+		}
 	} else {
 		effectivePrompt, err = s.buildColdStartTurnPrompt(ctx, scope, thread, inlineMaskCtx, linkedPack, prompt)
 		if err != nil {
-			return domain.Turn{}, domain.Run{}, fmt.Errorf("engine.send_turn.history: %w", err)
+			return domain.Turn{}, domain.Run{}, false, fmt.Errorf("engine.send_turn.history: %w", err)
 		}
 	}
 	goals, goalErr := s.goalContext(ctx, scope, thread, domain.Turn{ThreadID: thread.ID, SourceChannel: sourceChannel, Origin: origin, SourceActor: in.SourceActor, UserText: prompt, Attachments: in.Attachments})
 	if goalErr != nil {
-		return domain.Turn{}, domain.Run{}, fmt.Errorf("load active goals: %w", goalErr)
+		return domain.Turn{}, domain.Run{}, false, fmt.Errorf("load active goals: %w", goalErr)
 	}
 	effectivePrompt += goals
 	if in.HarnessInstanceID != "mock" {
@@ -882,6 +965,9 @@ func (s *Service) dispatchThreadTurnNow(
 		State:             domain.RunStateQueued,
 		ParkedSessionID:   nativeSessionID,
 		UsageBaseID:       usageBaseID,
+		WorktreeScope:     worktreeScope,
+		MaskFingerprint:   maskFingerprint,
+		ToolProfile:       toolProfile,
 		SessionWorkspace:  workdirKey, ResumeRequested: new(nativeSessionID != ""),
 		Workdir:           in.Workdir,
 		RepoDir:           effectiveRepoDir,
@@ -917,24 +1003,59 @@ func (s *Service) dispatchThreadTurnNow(
 		RepoAccessMode:        topoPlan.repoAccessMode,
 		BaseRef:               run.BaseRef,
 		ParkedSessionID:       run.ParkedSessionID,
+		WorktreeScope:         run.WorktreeScope,
+		MaskID:                thread.OriginMaskID,
+		PrincipalActor:        principalActor,
 		ReadOnly:              run.ReadOnly,
 		StaticContextMarkdown: staticL0,
 		InputAttachments:      runAttachments,
 		Traceparent:           obs.InjectTraceparent(ctx),
 	})
 	if err != nil {
-		return domain.Turn{}, domain.Run{}, fmt.Errorf("engine.send_turn.marshal_outbox: %w", err)
+		return domain.Turn{}, domain.Run{}, false, fmt.Errorf("engine.send_turn.marshal_outbox: %w", err)
 	}
 	auditPayload, err := json.Marshal(schedRes)
 	if err != nil {
-		return domain.Turn{}, domain.Run{}, fmt.Errorf("engine.send_turn.marshal_audit: %w", err)
+		return domain.Turn{}, domain.Run{}, false, fmt.Errorf("engine.send_turn.marshal_audit: %w", err)
 	}
 
 	var createdTurn domain.Turn
+	var createdRun domain.Run
+	var deduped bool
+	sourceMsgID := strings.TrimSpace(in.SourceMessageID)
+	shouldClaimRef := len(consumedInboxIDs) == 0 && sourceMsgID != "" && sourceChannel != "web" && (origin == "channel" || origin == "api" || origin == "event_rule")
 	err = s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
 		if in.wakeup != nil {
 			if err := in.wakeup.admit(ctx, tx, scope, thread, now); err != nil {
 				return err
+			}
+		}
+		if shouldClaimRef {
+			existing, claimed, cErr := tx.Routing().ClaimChannelMessageRef(ctx, scope, domain.ChannelMessageRef{
+				Channel:           claimChannelForOrigin(sourceChannel, origin),
+				ExternalMessageID: sourceMsgID,
+				ThreadID:          thread.ID,
+				TurnID:            turnID,
+				CreatedAt:         now,
+			})
+			if cErr != nil {
+				return cErr
+			}
+			if !claimed {
+				deduped = true
+				if existing.TurnID != "" {
+					t, tErr := tx.Threads().GetTurn(ctx, scope, existing.TurnID)
+					if tErr != nil {
+						return tErr
+					}
+					createdTurn = t
+					if t.ActiveRunID != "" {
+						if r, rErr := tx.Runs().GetRun(ctx, scope, t.ActiveRunID); rErr == nil {
+							createdRun = r
+						}
+					}
+				}
+				return nil
 			}
 		}
 		var tErr error
@@ -944,7 +1065,8 @@ func (s *Service) dispatchThreadTurnNow(
 			ThreadID:        thread.ID,
 			SourceChannel:   sourceChannel,
 			SourceActor:     strings.TrimSpace(in.SourceActor),
-			SourceMessageID: strings.TrimSpace(in.SourceMessageID),
+			SourceActorID:   strings.TrimSpace(in.SourceActorID),
+			SourceMessageID: sourceMsgID,
 			Origin:          origin,
 			UserText:        prompt,
 			Attachments:     in.Attachments,
@@ -955,9 +1077,15 @@ func (s *Service) dispatchThreadTurnNow(
 		if tErr != nil {
 			return tErr
 		}
+		if assignThreadWorktreeScope {
+			if err := tx.Threads().SetThreadWorktreeScopeIfEmpty(ctx, scope, thread.ID, worktreeScope); err != nil {
+				return err
+			}
+		}
 		if err := tx.Runs().CreateRun(ctx, scope, run); err != nil {
 			return err
 		}
+		createdRun = run
 		if bErr := bindAttachmentsTx(ctx, tx, scope, "turn", createdTurn.ID, in.Attachments, now); bErr != nil {
 			return bErr
 		}
@@ -975,10 +1103,10 @@ func (s *Service) dispatchThreadTurnNow(
 				return err
 			}
 		}
-		if in.SourceMessageID != "" && sourceChannel != "web" {
+		if sourceMsgID != "" && sourceChannel != "web" && !shouldClaimRef {
 			if err := tx.Routing().RecordChannelMessageRef(ctx, scope, domain.ChannelMessageRef{
-				Channel:           sourceChannel,
-				ExternalMessageID: strings.TrimSpace(in.SourceMessageID),
+				Channel:           claimChannelForOrigin(sourceChannel, origin),
+				ExternalMessageID: sourceMsgID,
 				ThreadID:          thread.ID,
 				TurnID:            createdTurn.ID,
 				CreatedAt:         now,
@@ -1014,9 +1142,9 @@ func (s *Service) dispatchThreadTurnNow(
 		})
 	})
 	if err != nil {
-		return domain.Turn{}, domain.Run{}, fmt.Errorf("engine.send_turn.tx: %w", err)
+		return domain.Turn{}, domain.Run{}, false, fmt.Errorf("engine.send_turn.tx: %w", err)
 	}
-	return createdTurn, run, nil
+	return createdTurn, createdRun, deduped, nil
 }
 
 // CancelThreadInbox cancels queued inbox items for threadID (all queued items when itemIDs is empty).
@@ -1067,12 +1195,12 @@ func (s *Service) drainThreadInbox(ctx context.Context, scope domain.AuthScope, 
 	}
 
 	mergedInput, mergedPrompt, ids := mergeInboxItems(items)
-	turn, run, dErr := s.dispatchThreadTurnNow(ctx, scope, thread, linkedMatter, mergedInput, mergedPrompt, ids, now)
+	turn, run, deduped, dErr := s.dispatchThreadTurnNow(ctx, scope, thread, linkedMatter, mergedInput, mergedPrompt, ids, now)
 	if dErr != nil {
 		obs.Logger(ctx).Warn("drain thread inbox dispatch failed", "thread_id", threadID, "count", len(items), "err", dErr)
 		return false
 	}
-	if s.onTurnCreated != nil {
+	if !deduped && s.onTurnCreated != nil {
 		s.onTurnCreated(scope.TenantID, turn, run, linkedMatter, len(items))
 	}
 	if s.onThreadInboxUpdated != nil {
@@ -1125,6 +1253,9 @@ func mergeInboxItems(items []domain.ThreadInboxItem) (SendThreadTurnInput, strin
 		if it.SourceActor != "" {
 			in.SourceActor = it.SourceActor
 		}
+		if it.SourceActorID != "" {
+			in.SourceActorID = it.SourceActorID
+		}
 		if it.SourceMessageID != "" {
 			in.SourceMessageID = it.SourceMessageID
 		}
@@ -1171,6 +1302,9 @@ func (s *Service) scheduleForThread(
 	topoIn topologyScheduleInput,
 	intent JointScheduleIntent,
 	manualHarnessOverride bool,
+	maskCtx *ChannelMaskWithDocs,
+	maskFingerprint string,
+	toolProfile string,
 ) (ScheduleResult, topologySchedulePlan, *JointScheduleResult, error) {
 	nodes, err := s.store.Nodes().ListNodes(ctx, scope)
 	if err != nil {
@@ -1205,29 +1339,17 @@ func (s *Service) scheduleForThread(
 		}
 	}
 
-	// Preserve (node, harness) session continuity on follow-up turns within the same topic/matter
-	// thread (e.g. replying "批准" / "继续" after a quota handoff onto another harness) unless the
-	// caller explicitly switched node/harness/capability, mentioned a different node in the prompt,
-	// or the previous model is no longer allowed by the user's configured Dispatch Roles.
-	if thread.Kind != domain.ThreadKindMain &&
-		!manualHarnessOverride &&
-		!explicitJoint &&
+	// Single warm-session affinity mechanism across all thread kinds (including main & masked threads):
+	// never overrides CapabilityProfile routing or node filters, only scores eligible warm candidates inside ScheduleJoint/PickNode.
+	if !manualHarnessOverride &&
 		strings.TrimSpace(topoIn.HarnessInstanceID) == "" &&
 		strings.TrimSpace(topoIn.ExplicitNodeID) == "" &&
 		strings.TrimSpace(topoIn.PreferredNodeID) == "" &&
 		mentionedNode == "" {
-		if stickyNode, stickyHarness, stickyModel, stickyEffort := s.resolveStickyThreadTarget(ctx, scope, thread.ID, nodes, health, profiles, topoPlan.req, topoIn.Now); stickyNode != "" {
-			topoPlan.req.PreferredNodeID = stickyNode
-			if stickyHarness != "" {
-				topoPlan.req.ExplicitNodeID = stickyNode
-				intent.HarnessOverride = stickyHarness
-				if strings.TrimSpace(intent.ModelOverride) == "" && stickyModel != "" {
-					intent.ModelOverride = stickyModel
-				}
-				if strings.TrimSpace(intent.EffortOverride) == "" && stickyEffort != "" {
-					intent.EffortOverride = stickyEffort
-				}
-			}
+		if warmNode, warmHarness, warmModel := s.resolveWarmSessionAffinity(ctx, scope, thread, maskCtx, maskFingerprint, toolProfile, topoIn.ReadOnly, nodes, health, topoIn.Now); warmNode != "" {
+			topoPlan.req.WarmSessionNodeID = warmNode
+			intent.WarmSessionHarnessID = warmHarness
+			intent.WarmSessionModel = warmModel
 		}
 	}
 
@@ -1303,81 +1425,331 @@ func (s *Service) scheduleForThread(
 	return schedRes, topoPlan, nil, nil
 }
 
-// resolveStickyThreadTarget inspects the thread's most recent succeeded non-mock Run to preserve
-// (node, harness, session) continuity across follow-up turns. Returns (nodeID, harnessID, model, effort)
-// when both node and harness are currently online, allowed, and healthy; returns (nodeID, "", "", "")
-// if the node is still eligible while the previous harness entered cooldown (preferring same-node fallback).
-func (s *Service) resolveStickyThreadTarget(
+// resolveWarmSessionAffinity returns the freshest online parked (node, harness, model) tuple
+// for thread matching its current mask, tool profile, and rw/ro mode. The returned hint is scored
+// softly inside ScheduleJoint so CapabilityProfile membership and hard filters always win.
+func (s *Service) resolveWarmSessionAffinity(
 	ctx context.Context,
 	scope domain.AuthScope,
-	threadID string,
+	thread domain.Thread,
+	maskCtx *ChannelMaskWithDocs,
+	maskFingerprint string,
+	toolProfile string,
+	readOnly bool,
 	nodes []domain.Node,
 	health []domain.HarnessHealth,
-	profiles []domain.CapabilityProfile,
-	req ScheduleRequest,
 	now time.Time,
-) (nodeID, harnessID, model, effort string) {
-	runs, err := s.store.Runs().ListRunsByThread(ctx, scope, threadID)
-	if err != nil || len(runs) == 0 {
-		return "", "", "", ""
+) (nodeID, harnessID, model string) {
+	sessions, err := s.store.Threads().ListThreadSessions(ctx, scope, thread.ID)
+	if err != nil || len(sessions) == 0 {
+		return "", "", ""
 	}
-	var prev *domain.Run
-	for _, r := range slices.Backward(runs) {
+	nodeByID := make(map[string]domain.Node, len(nodes))
+	for _, n := range nodes {
+		nodeByID[n.ID] = n
+	}
+	healthMap := indexHealth(health)
+	poolCooling := coolingPools(health, now)
 
-		if r.State != domain.RunStateSucceeded {
+	var matched *domain.ThreadSession
+	for i := range sessions {
+		sess := sessions[i]
+		if sess.MaskID != thread.OriginMaskID || sess.HarnessInstanceID == "" || sess.HarnessInstanceID == "mock" {
 			continue
 		}
-		if strings.TrimSpace(r.NodeID) == "" || strings.TrimSpace(r.HarnessInstanceID) == "" || r.HarnessInstanceID == "mock" {
+		if readOnly != strings.HasPrefix(sess.WorkdirKey, "ro:") {
 			continue
 		}
-		cp := r
-		prev = &cp
+		if !sessionMatchesFingerprint(sess, maskCtx, maskFingerprint, toolProfile) {
+			continue
+		}
+		n, ok := nodeByID[sess.NodeID]
+		if !ok || !domain.CanScheduleOnNode(n.State) {
+			continue
+		}
+		if readOnly && !nodeSupportsPrincipalIsolation(n) {
+			continue
+		}
+		if len(n.HarnessInstances) > 0 && !slices.Contains(n.HarnessInstances, sess.HarnessInstanceID) {
+			continue
+		}
+		if hh, ok := healthMap[n.ID+"|"+sess.HarnessInstanceID]; ok {
+			if isCooling(hh, now) || (hh.QuotaPool != "" && poolCooling[hh.QuotaPool]) {
+				continue
+			}
+		}
+		cp := sess
+		matched = &cp
 		break
 	}
-	if prev == nil {
-		return "", "", "", ""
+	if matched == nil {
+		return "", "", ""
 	}
-	if req.EnforceSpaceNodes && !slices.Contains(req.SpaceEffectiveNodes, prev.NodeID) {
-		return "", "", "", ""
-	}
-	if req.EnforceProjectNodes && !slices.Contains(req.ProjectEffectiveNodes, prev.NodeID) {
-		return "", "", "", ""
-	}
-	for _, rr := range req.RequiredRepos {
-		if _, ok := rr.Bindings[prev.NodeID]; !ok {
-			return "", "", "", ""
-		}
-	}
-	var targetNode *domain.Node
-	for i := range nodes {
-		if nodes[i].ID == prev.NodeID {
-			targetNode = &nodes[i]
-			break
-		}
-	}
-	if targetNode == nil || targetNode.State != domain.NodeStateOnline {
-		return "", "", "", ""
-	}
-	if req.NeedsAttachments && !nodeSupportsInputAttachments(*targetNode) {
-		return "", "", "", ""
-	}
-	if !slices.Contains(targetNode.HarnessInstances, prev.HarnessInstanceID) {
-		return prev.NodeID, "", "", ""
-	}
-	poolCooling := coolingPools(health, now)
-	for _, h := range health {
-		if h.NodeID == prev.NodeID && h.HarnessInstanceID == prev.HarnessInstanceID {
-			if isCooling(h, now) || (h.QuotaPool != "" && poolCooling[h.QuotaPool]) {
-				return prev.NodeID, "", "", ""
+	if runs, rErr := s.store.Runs().ListRunsByThread(ctx, scope, thread.ID); rErr == nil {
+		for _, r := range slices.Backward(runs) {
+			if r.State == domain.RunStateSucceeded && r.NodeID == matched.NodeID && r.HarnessInstanceID == matched.HarnessInstanceID && r.ParkedSessionID == matched.NativeSessionID {
+				model = strings.TrimSpace(r.Model)
+				break
 			}
 		}
 	}
-	// If the user configured Dispatch Roles with concrete models, never stay stuck on a removed
-	// or unconfigured (e.g. empty/node-default) model from an older turn.
-	if hasConfiguredRoleModels(profiles) && !profileListAllowsTarget(profiles, *targetNode, prev.HarnessInstanceID, prev.Model) {
-		return prev.NodeID, "", "", ""
+	return matched.NodeID, matched.HarnessInstanceID, model
+}
+
+func resolveThreadToolProfile(thread domain.Thread, maskCtx *ChannelMaskWithDocs) string {
+	if thread.Kind == domain.ThreadKindMain && thread.OriginMaskID == "" {
+		return domain.ToolProfileAdmin
 	}
-	return prev.NodeID, prev.HarnessInstanceID, strings.TrimSpace(prev.Model), strings.TrimSpace(prev.ReasoningEffort)
+	if maskCtx != nil && hasAnyAdminTool(maskCtx.Mask.AllowedTools) {
+		return domain.ToolProfileAdmin
+	}
+	return domain.ToolProfileStandard
+}
+
+func hasAnyAdminTool(tools []string) bool {
+	for _, t := range tools {
+		switch strings.TrimSpace(t) {
+		case "alex_list_projects",
+			"alex_list_repositories",
+			"alex_inspect_node_path",
+			"alex_probe_repo_remote",
+			"alex_list_channels",
+			"alex_create_project",
+			"alex_register_repository",
+			"alex_link_project_repository",
+			"alex_unlink_project_repository",
+			"alex_verify_repo_binding",
+			"alex_update_channel_routing":
+			return true
+		}
+	}
+	return false
+}
+
+func claimChannelForOrigin(sourceChannel, origin string) string {
+	if origin == "event_rule" {
+		return "event_rule:" + sourceChannel
+	}
+	return sourceChannel
+}
+
+func computePrincipalActorScope(origin, sourceChannel, actorKey string) string {
+	switch origin {
+	case "event_rule":
+		sum := sha256.Sum256([]byte("rule:" + sourceChannel + ":" + actorKey))
+		return "rule_" + hex.EncodeToString(sum[:])[:16]
+	case "timer":
+		if sourceChannel == "timer" && (actorKey == "" || actorKey == "timer") {
+			return "timer"
+		}
+	}
+	if sourceChannel == "" || sourceChannel == "web" || sourceChannel == "frontdesk" {
+		if actorKey == "" {
+			return "owner"
+		}
+	}
+	if sourceChannel == "timer" {
+		return "timer"
+	}
+	sum := sha256.Sum256([]byte(sourceChannel + ":" + actorKey))
+	return "actor_" + hex.EncodeToString(sum[:])[:16]
+}
+
+// resolveInitialWorktreeScope assigns a durable worktree_scope once for a thread.
+// For existing in-flight Matters that already ran under pre-W1.2 Node rules (which keyed
+// worktrees by MatterID), it preserves linkedMatter.ID so dirty worktrees are never orphaned on upgrade.
+func (s *Service) resolveInitialWorktreeScope(ctx context.Context, scope domain.AuthScope, thread domain.Thread, linkedMatter *domain.Matter) string {
+	if linkedMatter != nil {
+		if thread.Kind == domain.ThreadKindMatter && thread.LastTurnAt == nil {
+			return linkedMatter.ID
+		}
+		if prevRuns, err := s.store.Runs().ListRunsByThread(ctx, scope, thread.ID); err == nil {
+			for _, r := range slices.Backward(prevRuns) {
+				if r.WorktreeScope != "" {
+					return r.WorktreeScope
+				}
+				if r.RepoDir != "" || r.WorktreePath != "" {
+					if r.MatterID != "" {
+						return r.MatterID
+					}
+					return thread.ID
+				}
+			}
+		}
+		return linkedMatter.ID
+	}
+	return thread.ID
+}
+
+func computeMaskSessionFingerprint(staticL0 string, maskCtx *ChannelMaskWithDocs, toolProfile string) string {
+	var b strings.Builder
+	b.Grow(128)
+	fmt.Fprintf(&b, "profile=%s\n", toolProfile)
+	if maskCtx != nil {
+		m := maskCtx.Mask
+		tools := slices.Clone(m.AllowedTools)
+		slices.Sort(tools)
+		fmt.Fprintf(&b, "mask=%s\nvis=%s\nrestricted=%t\nro=%t\ntools=%s\nl0=%s\n",
+			m.ID, m.Visibility, m.AllowedToolsRestricted, m.ReadOnlyDefault, strings.Join(tools, ","), staticL0)
+	} else {
+		b.WriteString("unmasked\n")
+	}
+	sum := sha256.Sum256([]byte(b.String()))
+	return hex.EncodeToString(sum[:])[:32]
+}
+
+func sessionWorkspaceKey(baseKey, sourceChannel, actorKey string, readOnly bool) string {
+	k := domain.ActorWorkspaceKey(baseKey, sourceChannel, actorKey)
+	if readOnly {
+		return "ro:" + k
+	}
+	return k
+}
+
+func nodeSupportsPrincipalIsolation(n domain.Node) bool {
+	return slices.Contains(n.Capabilities, domain.NodeCapPrincipalIsolation)
+}
+
+func sessionMatchesFingerprint(sess domain.ThreadSession, maskCtx *ChannelMaskWithDocs, maskFingerprint, toolProfile string) bool {
+	if sess.ToolProfile != "" && toolProfile != "" && sess.ToolProfile != toolProfile {
+		return false
+	}
+	if sess.MaskFingerprint != "" {
+		return sess.MaskFingerprint == maskFingerprint
+	}
+	if maskCtx != nil && sess.UpdatedAt.Before(maskCtx.Mask.UpdatedAt) {
+		return false
+	}
+	return true
+}
+
+func (s *Service) resolveResumableSession(
+	ctx context.Context,
+	scope domain.AuthScope,
+	threadID string,
+	sess domain.ThreadSession,
+	workdirKey string,
+	readOnly bool,
+) (nativeSessionID, usageBaseID, interveningDelta string, err error) {
+	latest, err := s.store.Threads().LatestCompletedRunID(ctx, scope, threadID)
+	if err != nil {
+		return "", "", "", err
+	}
+	if latest == "" {
+		return sess.NativeSessionID, "", "", nil
+	}
+	prev, err := s.store.Runs().GetRun(ctx, scope, latest)
+	if err != nil {
+		return "", "", "", err
+	}
+	matchesTuple := func(r domain.Run) bool {
+		return r.ThreadID == threadID &&
+			r.NodeID == sess.NodeID &&
+			r.HarnessInstanceID == sess.HarnessInstanceID &&
+			r.NativeWorkspaceKey() == workdirKey &&
+			r.ReadOnly == readOnly &&
+			r.ParkedSessionID == sess.NativeSessionID
+	}
+	var baseRun domain.Run
+	if matchesTuple(prev) {
+		baseRun = prev
+	} else {
+		// Another run happened after this session (e.g. a read-only lookup or a different repo).
+		// Resume safely if ONLY read-only runs / system receipts intervened; cold-start if a
+		// writable run intervened in a different workspace (preserving Repo A->B->A safety).
+		runs, rErr := s.store.Runs().ListRunsByThread(ctx, scope, threadID)
+		if rErr != nil {
+			return "", "", "", rErr
+		}
+		baseIdx := -1
+		for i := len(runs) - 1; i >= 0; i-- {
+			if runs[i].State == domain.RunStateSucceeded && matchesTuple(runs[i]) {
+				baseIdx = i
+				baseRun = runs[i]
+				break
+			}
+		}
+		if baseIdx < 0 {
+			return "", "", "", nil
+		}
+		for _, r := range runs[baseIdx+1:] {
+			if r.State != domain.RunStateSucceeded {
+				continue
+			}
+			if !r.ReadOnly && r.NativeWorkspaceKey() != workdirKey {
+				return "", "", "", nil
+			}
+		}
+	}
+	delta, overflow, dErr := s.buildInterveningTurnsDelta(ctx, scope, threadID, baseRun.TurnID)
+	if dErr != nil {
+		return "", "", "", dErr
+	}
+	if overflow {
+		// Too many or too large intervening turns to inject intact: cold-start cleanly instead of silently dropping newer context.
+		return "", "", "", nil
+	}
+	return sess.NativeSessionID, baseRun.ID, delta, nil
+}
+
+func (s *Service) buildInterveningTurnsDelta(ctx context.Context, scope domain.AuthScope, threadID, baseTurnID string) (string, bool, error) {
+	if baseTurnID == "" {
+		return "", false, nil
+	}
+	baseTurn, err := s.store.Threads().GetTurn(ctx, scope, baseTurnID)
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return "", false, nil
+		}
+		return "", false, err
+	}
+	recent, err := s.store.Threads().ListRecentCompletedTurns(ctx, scope, threadID, defaultTurnHistoryLimit+1)
+	if err != nil {
+		return "", false, err
+	}
+	if len(recent) > defaultTurnHistoryLimit && recent[0].Seq > baseTurn.Seq {
+		return "", true, nil
+	}
+	var entries []string
+	remaining := defaultForkSnapshotMaxChars
+	for _, t := range recent {
+		if t.Seq <= baseTurn.Seq {
+			continue
+		}
+		if t.TriageMetaJSON != "" {
+			var meta domain.TurnTriageMeta
+			if uErr := json.Unmarshal([]byte(t.TriageMetaJSON), &meta); uErr == nil && len(meta.GoalRefs) > 0 {
+				continue
+			}
+		}
+		var b strings.Builder
+		userTxt := strings.TrimSpace(t.UserText)
+		reply := strings.TrimSpace(t.AssistantText)
+		if t.Origin == "system" && userTxt == "" && reply != "" {
+			fmt.Fprintf(&b, "[System Milestone] %s", reply)
+		} else {
+			if userTxt != "" {
+				fmt.Fprintf(&b, "User: %s\n", userTxt)
+			}
+			if reply != "" {
+				fmt.Fprintf(&b, "Assistant: %s", reply)
+			}
+		}
+		line := strings.TrimSpace(b.String())
+		if line == "" {
+			continue
+		}
+		rLen := len([]rune(line))
+		if rLen > remaining {
+			return "", true, nil
+		}
+		remaining -= rLen
+		entries = append(entries, line)
+	}
+	if len(entries) == 0 {
+		return "", false, nil
+	}
+	return "[Intervening Turns]\n" + strings.Join(entries, "\n\n"), false, nil
 }
 
 func hasAttachmentCapRejectionJoint(decisions []JointCandidateDecision) bool {
@@ -1588,7 +1960,14 @@ func (s *Service) handleTurnRunTerminal(ctx context.Context, scope domain.AuthSc
 				s.refineUnlockedThreadTitle(ctx, scope, th, run, now)
 			}
 		}
-		if !run.ReadOnly && run.ParkedSessionID != "" && run.ThreadID != "" {
+		isLookup := strings.HasPrefix(strings.TrimPrefix(run.NativeWorkspaceKey(), "ro:"), lookupWorkspacePrefix)
+		canPark := !isLookup && !run.ReadOnly
+		if !isLookup && run.ReadOnly && run.NodeID != "" {
+			if nRec, nErr := s.store.Nodes().GetNode(ctx, scope, run.NodeID); nErr == nil && nodeSupportsPrincipalIsolation(nRec) {
+				canPark = true
+			}
+		}
+		if canPark && run.ParkedSessionID != "" && run.ThreadID != "" {
 			maskID := ""
 			if th, tErr := s.store.Threads().GetThread(ctx, scope, run.ThreadID); tErr == nil {
 				maskID = th.OriginMaskID
@@ -1600,6 +1979,8 @@ func (s *Service) handleTurnRunTerminal(ctx context.Context, scope domain.AuthSc
 				HarnessInstanceID: run.HarnessInstanceID,
 				WorkdirKey:        run.NativeWorkspaceKey(),
 				NativeSessionID:   run.ParkedSessionID,
+				MaskFingerprint:   run.MaskFingerprint,
+				ToolProfile:       run.ToolProfile,
 				UpdatedAt:         now,
 			}); err != nil {
 				obs.Logger(ctx).Warn("upsert thread session on terminal failed", "thread_id", run.ThreadID, "run_id", run.ID, "err", err)
@@ -1632,7 +2013,14 @@ func (s *Service) handleTurnRunTerminal(ctx context.Context, scope domain.AuthSc
 	if err := s.tripHarnessCircuit(ctx, scope, run.NodeID, run.HarnessInstanceID, cState, &until, run.ErrorMessage, now); err != nil {
 		obs.Logger(ctx).Warn("trip harness circuit for turn run failed", "run_id", run.ID, "err", err)
 	}
-	if !run.ReadOnly && run.ParkedSessionID != "" && run.ThreadID != "" {
+	isLookupInterrupted := strings.HasPrefix(strings.TrimPrefix(run.NativeWorkspaceKey(), "ro:"), lookupWorkspacePrefix)
+	canParkInterrupted := !isLookupInterrupted && !run.ReadOnly
+	if !isLookupInterrupted && run.ReadOnly && run.NodeID != "" {
+		if nRec, nErr := s.store.Nodes().GetNode(ctx, scope, run.NodeID); nErr == nil && nodeSupportsPrincipalIsolation(nRec) {
+			canParkInterrupted = true
+		}
+	}
+	if canParkInterrupted && run.ParkedSessionID != "" && run.ThreadID != "" {
 		maskID := ""
 		if th, tErr := s.store.Threads().GetThread(ctx, scope, run.ThreadID); tErr == nil {
 			maskID = th.OriginMaskID
@@ -1644,6 +2032,8 @@ func (s *Service) handleTurnRunTerminal(ctx context.Context, scope domain.AuthSc
 			HarnessInstanceID: run.HarnessInstanceID,
 			WorkdirKey:        run.NativeWorkspaceKey(),
 			NativeSessionID:   run.ParkedSessionID,
+			MaskFingerprint:   run.MaskFingerprint,
+			ToolProfile:       run.ToolProfile,
 			UpdatedAt:         now,
 		}); err != nil {
 			obs.Logger(ctx).Warn("park interrupted turn session failed", "thread_id", run.ThreadID, "run_id", run.ID, "err", err)
@@ -1787,6 +2177,9 @@ func (s *Service) evictStaleSessionAndRetryTurn(ctx context.Context, scope domai
 		Workdir:           failedRun.Workdir,
 		RepoDir:           failedRun.RepoDir,
 		BaseRef:           failedRun.BaseRef,
+		WorktreeScope:     failedRun.WorktreeScope,
+		MaskFingerprint:   failedRun.MaskFingerprint,
+		ToolProfile:       failedRun.ToolProfile,
 		ReadOnly:          failedRun.ReadOnly,
 		FallbackHarnesses: failedRun.FallbackHarnesses,
 		TraceID:           failedRun.TraceID,
@@ -1796,10 +2189,15 @@ func (s *Service) evictStaleSessionAndRetryTurn(ctx context.Context, scope domai
 		CreatedAt:         now,
 		UpdatedAt:         now,
 	}
+	source, sourceErr := s.store.Threads().GetTurn(ctx, scope, failedRun.TurnID)
+	if sourceErr != nil {
+		return false
+	}
+	principalActor := computePrincipalActorScope(source.Origin, source.SourceChannel, domain.EffectiveActorKey(source.SourceActorID, source.SourceActor))
 	var retryPlan topologySchedulePlan
 	var retryMounts []domain.MountedRepoSpec
 	var retryRemotes []domain.RemoteRepoHint
-	if strings.HasPrefix(workdirKey, "mounts:") {
+	if strings.HasPrefix(strings.TrimPrefix(workdirKey, "ro:"), "mounts:") {
 		nodes, nErr := s.store.Nodes().ListNodes(ctx, scope)
 		if nErr != nil {
 			return false
@@ -1810,8 +2208,7 @@ func (s *Service) evictStaleSessionAndRetryTurn(ctx context.Context, scope domai
 		}
 		retryMounts, retryRemotes = retryPlan.resolveRunMounts(nextRun.NodeID, nextRun.BaseRef)
 		key, kErr := nativeWorkspace(retryPlan, retryMounts, nextRun.Workdir, nextRun.RepoDir, nextRun.BaseRef)
-		source, sourceErr := s.store.Threads().GetTurn(ctx, scope, failedRun.TurnID)
-		if kErr != nil || sourceErr != nil || domain.ActorWorkspaceKey(key, source.SourceChannel, source.SourceActor) != workdirKey {
+		if kErr != nil || sessionWorkspaceKey(key, source.SourceChannel, domain.EffectiveActorKey(source.SourceActorID, source.SourceActor), nextRun.ReadOnly) != workdirKey {
 			return false
 		}
 	}
@@ -1832,6 +2229,9 @@ func (s *Service) evictStaleSessionAndRetryTurn(ctx context.Context, scope domai
 		Workdir:               nextRun.Workdir,
 		RepoDir:               nextRun.RepoDir,
 		BaseRef:               nextRun.BaseRef,
+		WorktreeScope:         nextRun.WorktreeScope,
+		MaskID:                thread.OriginMaskID,
+		PrincipalActor:        principalActor,
 		ReadOnly:              nextRun.ReadOnly,
 		StaticContextMarkdown: staticL0,
 		SpaceSlug:             retryPlan.spaceSlug, ProjectSlug: retryPlan.projectSlug, RepoAccessMode: retryPlan.repoAccessMode, RepoMounts: retryMounts, RemoteRepos: retryRemotes,
@@ -2030,6 +2430,9 @@ func (s *Service) retryTurnOnFallback(ctx context.Context, scope domain.AuthScop
 		Workdir:           failedRun.Workdir,
 		RepoDir:           failedRun.RepoDir,
 		BaseRef:           failedRun.BaseRef,
+		WorktreeScope:     failedRun.WorktreeScope,
+		MaskFingerprint:   failedRun.MaskFingerprint,
+		ToolProfile:       failedRun.ToolProfile,
 		ReadOnly:          failedRun.ReadOnly,
 		FallbackHarnesses: filterFallbacks(fallbacks, chosenHarness),
 		TraceID:           failedRun.TraceID,
@@ -2047,7 +2450,8 @@ func (s *Service) retryTurnOnFallback(ctx context.Context, scope domain.AuthScop
 	if sourceErr != nil {
 		return false
 	}
-	nextRun.SessionWorkspace = domain.ActorWorkspaceKey(nextRun.SessionWorkspace, source.SourceChannel, source.SourceActor)
+	principalActor := computePrincipalActorScope(source.Origin, source.SourceChannel, domain.EffectiveActorKey(source.SourceActorID, source.SourceActor))
+	nextRun.SessionWorkspace = sessionWorkspaceKey(nextRun.SessionWorkspace, source.SourceChannel, domain.EffectiveActorKey(source.SourceActorID, source.SourceActor), nextRun.ReadOnly)
 	nextRun.Attachments = failedRun.Attachments
 	runAttachments := buildRunAttachmentSpecs(ctx, s.store, scope, nextRun.Attachments)
 	outboxPayload, err := json.Marshal(DispatchStartRunPayload{
@@ -2071,6 +2475,9 @@ func (s *Service) retryTurnOnFallback(ctx context.Context, scope domain.AuthScop
 		RemoteRepos:           retryRemotes,
 		RepoAccessMode:        chosenPlan.repoAccessMode,
 		BaseRef:               nextRun.BaseRef,
+		WorktreeScope:         nextRun.WorktreeScope,
+		MaskID:                thread.OriginMaskID,
+		PrincipalActor:        principalActor,
 		ReadOnly:              nextRun.ReadOnly,
 		StaticContextMarkdown: staticL0,
 		InputAttachments:      runAttachments,

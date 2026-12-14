@@ -396,7 +396,7 @@ func runACPSession(
 				obs.Logger(ctx).Warn("acp session/set_model unsupported or rejected; continuing with default model", "model", spec.Model, "err", msg.Error.Message)
 				promptID, err = sendReq("session/prompt", map[string]any{
 					"sessionId": sessionID,
-					"prompt":    []map[string]any{{"type": "text", "text": spec.Prompt}},
+					"prompt":    []map[string]any{{"type": "text", "text": buildACPPromptText(spec)}},
 				})
 				if err != nil {
 					return fmt.Errorf("acp.session_prompt: %w", err)
@@ -476,7 +476,7 @@ func runACPSession(
 			} else {
 				promptID, err = sendReq("session/prompt", map[string]any{
 					"sessionId": sessionID,
-					"prompt":    []map[string]any{{"type": "text", "text": spec.Prompt}},
+					"prompt":    []map[string]any{{"type": "text", "text": buildACPPromptText(spec)}},
 				})
 				if err != nil {
 					return fmt.Errorf("acp.session_prompt: %w", err)
@@ -486,7 +486,7 @@ func runACPSession(
 			if setModelID != 0 {
 				promptID, err = sendReq("session/prompt", map[string]any{
 					"sessionId": sessionID,
-					"prompt":    []map[string]any{{"type": "text", "text": spec.Prompt}},
+					"prompt":    []map[string]any{{"type": "text", "text": buildACPPromptText(spec)}},
 				})
 				if err != nil {
 					return fmt.Errorf("acp.session_prompt: %w", err)
@@ -497,22 +497,32 @@ func runACPSession(
 			if summary == "" {
 				summary = "acp prompt completed"
 			}
-			inTok, outTok := ParseACPPromptUsage(msg.Result)
+			inTok, outTok, rawRead, rawWrite := parseACPPromptUsageDetailed(msg.Result)
 			if usage, ok := msg.Result["usage"].(map[string]any); !ok || usage["inputTokens"] == nil && usage["outputTokens"] == nil {
 				inTok, outTok = lastInTok, lastOutTok
 			}
+			read, write := validCacheParts(inTok, rawRead, rawWrite)
+			uncachedIn := inTok - cacheCount(read) - cacheCount(write)
+			costUSD, priced := domain.TryEstimateTokenCostUSDWithCache("acp", spec.Model, uncachedIn, cacheCount(read), cacheCount(write), outTok)
+			costSource := domain.CostSourceUnknown
+			if priced {
+				costSource = domain.CostSourceEstimated
+			}
 			emit(Event{
-				Kind:          "terminal",
-				Summary:       truncateSummary(summary),
-				SessionID:     sessionID,
-				PayloadJSON:   []byte(line),
-				Terminal:      true,
-				TerminalState: domain.RunStateSucceeded,
-				UsageProtocol: "prompt",
-				TokensIn:      inTok,
-				TokensOut:     outTok,
-				CostUSD:       EstimateTokenCostUSD("acp", spec.Model, inTok, outTok),
-				OccurredAt:    time.Now().UTC(),
+				Kind:             "terminal",
+				Summary:          truncateSummary(summary),
+				SessionID:        sessionID,
+				PayloadJSON:      []byte(line),
+				Terminal:         true,
+				TerminalState:    domain.RunStateSucceeded,
+				UsageProtocol:    "prompt",
+				CostSource:       costSource,
+				CacheReadTokens:  read,
+				CacheWriteTokens: write,
+				TokensIn:         inTok,
+				TokensOut:        outTok,
+				CostUSD:          costUSD,
+				OccurredAt:       time.Now().UTC(),
 			})
 			return nil
 		}
@@ -621,12 +631,25 @@ func extractACPPermissionSummary(params map[string]any) string {
 
 // ParseACPPromptUsage extracts (inputTokens, outputTokens) from an ACP `session/prompt` result map.
 func ParseACPPromptUsage(result map[string]any) (int64, int64) {
+	inTok, outTok, _, _ := parseACPPromptUsageDetailed(result)
+	return inTok, outTok
+}
+
+func buildACPPromptText(spec RunSpec) string {
+	promptText := AppendAttachmentManifest(spec.Prompt, spec.Attachments, len(spec.Attachments) > 0)
+	if l0 := strings.TrimSpace(spec.StaticContextMarkdown); l0 != "" {
+		return l0 + "\n\n---\n\n" + promptText
+	}
+	return promptText
+}
+
+func parseACPPromptUsageDetailed(result map[string]any) (int64, int64, *int64, *int64) {
 	if result == nil {
-		return 0, 0
+		return 0, 0, nil, nil
 	}
 	usage, ok := result["usage"].(map[string]any)
 	if !ok {
-		return 0, 0
+		return 0, 0, nil, nil
 	}
 	var inTok, outTok int64
 	if v, ok := usage["inputTokens"].(float64); ok {
@@ -635,7 +658,22 @@ func ParseACPPromptUsage(result map[string]any) (int64, int64) {
 	if v, ok := usage["outputTokens"].(float64); ok {
 		outTok = int64(v)
 	}
-	return inTok, outTok
+	var read, write *int64
+	for _, k := range []string{"cacheReadTokens", "cache_read_tokens", "cacheReadInputTokens", "cachedInputTokens"} {
+		if v, ok := usage[k].(float64); ok {
+			val := int64(v)
+			read = &val
+			break
+		}
+	}
+	for _, k := range []string{"cacheWriteTokens", "cache_write_tokens", "cacheCreationInputTokens"} {
+		if v, ok := usage[k].(float64); ok {
+			val := int64(v)
+			write = &val
+			break
+		}
+	}
+	return inTok, outTok, read, write
 }
 
 // ParseACPNotification converts an ACP `session/update` params map into a normalized Event.

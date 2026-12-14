@@ -10,25 +10,29 @@ import (
 )
 
 const (
-	scoreWeightCapabilityPrimary  = 30.0
-	scoreWeightCapabilityFallback = 18.0
-	scoreWeightCapabilityDefault  = 10.0
-	scoreWeightVisionMatch        = 15.0
-	scoreWeightPriorityTieMax     = 5.0
-	scoreWeightAllowedNodeOrder   = 6.0
-	maxJointAuditDecisions        = 32
+	scoreWeightCapabilityPrimary    = 30.0
+	scoreWeightCapabilityFallback   = 18.0
+	scoreWeightCapabilityDefault    = 10.0
+	scoreWeightVisionMatch          = 15.0
+	scoreWeightPriorityTieMax       = 5.0
+	scoreWeightAllowedNodeOrder     = 6.0
+	scoreWeightSessionHarnessWarmth = 18.0
+	scoreWeightSessionModelWarmth   = 2.0
+	maxJointAuditDecisions          = 32
 )
 
 // JointScheduleIntent declares execution requirements without forcing callers to pick a single
 // concrete (node, harness, model) tuple ahead of time.
 type JointScheduleIntent struct {
-	CapabilityID     string
-	PreferTags       []string
-	HarnessOverride  string
-	ModelOverride    string
-	EffortOverride   string
-	NeedsAttachments bool
-	NeedsVision      bool
+	CapabilityID         string
+	PreferTags           []string
+	HarnessOverride      string
+	ModelOverride        string
+	EffortOverride       string
+	WarmSessionHarnessID string
+	WarmSessionModel     string
+	NeedsAttachments     bool
+	NeedsVision          bool
 }
 
 // JointCandidateDecision captures the Filter outcome or combined Score for one (node, profile) pair.
@@ -108,6 +112,10 @@ func ScheduleJoint(
 	for ci := range candidates {
 		cand := candidates[ci]
 		req := baseReq
+		// ScheduleJoint applies warm-session affinity exclusively per (node, harness) match below;
+		// clear node-only WarmSessionNodeID so scoreNode never inflates mismatched harnesses or fallback tiers.
+		warmNodeID := baseReq.WarmSessionNodeID
+		req.WarmSessionNodeID = ""
 		req.HarnessInstanceID = cand.profile.HarnessInstanceID
 		req.Model = cand.profile.Model
 		req.AllowUnprobedModel = strings.HasPrefix(cand.profile.ID, "_override:")
@@ -143,7 +151,7 @@ func ScheduleJoint(
 				}
 				continue
 			}
-			total := scoreNode(n, req) + cand.capScore + allowedNodeOrderBonus(allowedIdx, len(allowedNodes))
+			total := scoreNode(n, req) + cand.capScore + allowedNodeOrderBonus(allowedIdx, len(allowedNodes)) + warmSessionCandidateBonus(n.ID, cand, warmNodeID, intent)
 			if len(res.Decisions) < maxJointAuditDecisions {
 				res.Decisions = append(res.Decisions, JointCandidateDecision{
 					NodeID:       n.ID,
@@ -397,6 +405,22 @@ func allowedNodeOrderBonus(idx, total int) float64 {
 	return scoreWeightAllowedNodeOrder * ratio
 }
 
+// warmSessionCandidateBonus rewards keeping an already-eligible primary/non-fallback (node, harness, model)
+// tuple warm within capability-allowed candidates without ever letting a fallback outrank an eligible primary.
+func warmSessionCandidateBonus(nodeID string, cand rankedCandidateProfile, warmNodeID string, intent JointScheduleIntent) float64 {
+	if cand.isFallback || warmNodeID == "" || intent.WarmSessionHarnessID == "" {
+		return 0
+	}
+	if !strings.EqualFold(nodeID, warmNodeID) || cand.profile.HarnessInstanceID != intent.WarmSessionHarnessID {
+		return 0
+	}
+	bonus := scoreWeightSessionHarnessWarmth
+	if wantModel := strings.TrimSpace(intent.WarmSessionModel); wantModel != "" && strings.EqualFold(strings.TrimSpace(cand.profile.Model), wantModel) {
+		bonus += scoreWeightSessionModelWarmth
+	}
+	return bonus
+}
+
 func priorityTieBonus(index, total int) float64 {
 	if total <= 1 {
 		return scoreWeightPriorityTieMax
@@ -499,33 +523,6 @@ func hasConfiguredRoleModels(profiles []domain.CapabilityProfile) bool {
 			if strings.TrimSpace(c.Model) != "" {
 				return true
 			}
-		}
-	}
-	return false
-}
-
-// profileListAllowsTarget reports whether (node, harnessID, model) matches an active candidate
-// in at least one enabled CapabilityProfile, honoring AllowedNodeIDs and node model descriptors.
-func profileListAllowsTarget(profiles []domain.CapabilityProfile, node domain.Node, harnessID, model string) bool {
-	byID := enabledProfilesByID(profiles)
-	cleanHarness := strings.TrimSpace(harnessID)
-	cleanModel := strings.TrimSpace(model)
-	for _, p := range byID {
-		for _, c := range resolveRoleCandidates(p, byID) {
-			if c.HarnessInstanceID != cleanHarness {
-				continue
-			}
-			candModel := strings.TrimSpace(c.Model)
-			if candModel != "" && candModel != cleanModel {
-				continue
-			}
-			if allowed := domain.NormalizeAllowedNodeIDs(c.AllowedNodeIDs); len(allowed) > 0 && !slices.Contains(allowed, node.ID) {
-				continue
-			}
-			if !nodeSupportsProfileModel(node, cleanHarness, candModel) {
-				continue
-			}
-			return true
 		}
 	}
 	return false

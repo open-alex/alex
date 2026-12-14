@@ -48,6 +48,16 @@ type RunSpec struct {
 	// RunDir is an ephemeral per-run staging directory under $ALEX_HOME/nodes/<id>/runtime/runs/<run_id>/
 	// managed and cleaned by the Node Agent (preventing pollution of OS /tmp or user workspaces).
 	RunDir string
+	// PrincipalStateDir is the persistent principal-isolated CLI session/state directory
+	// ($ALEX_HOME/nodes/<id>/hubs/<hub_ref>/principals/<tenant>/<user>/<mask_or_default>/<rw|ro>).
+	// Drivers store native session state here while keeping host CLI auth/config strictly read-only.
+	PrincipalStateDir string
+	// StaticRulesRoot is the content-addressed directory root ($ALEX_HOME/nodes/<id>/hubs/<hub_ref>/static/rules)
+	// holding zero-secret static L0 rules outside runtime/runs so AGY --add-dir paths stay cache-stable.
+	StaticRulesRoot string
+	// StaticRulesDir is populated by drivers before ExecWrapper runs to grant read-only access
+	// solely to this run's content-addressed rules directory.
+	StaticRulesDir string
 	// AttachmentsDir points to the read-only per-run subdirectory holding staged inbound attachments.
 	AttachmentsDir string
 	// Attachments lists verified inbound files (and derived video keyframes) staged under AttachmentsDir.
@@ -72,6 +82,7 @@ type Event struct {
 	ErrorCode         string
 	ErrorMessage      string
 	UsageProtocol     string
+	CostSource        string
 	CacheReadTokens   *int64
 	CacheWriteTokens  *int64
 	TokensIn          int64

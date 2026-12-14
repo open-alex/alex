@@ -125,6 +125,7 @@ message RunJournalEvent {
   optional int64 cache_read_tokens = 20;
   optional int64 cache_write_tokens = 21;
   string usage_protocol = 22;
+  string cost_source = 23; // reported | estimated | unknown
 }
 
 message ReconcileComplete {
@@ -198,6 +199,9 @@ message StartRunCommand {
   string thread_id = 26;        // conversational Thread ID for reusing isolated worktrees across topic turns
   bool fresh_checkout = 28; // Standalone read-only repository lookup, independent of a persistent thread checkout.
   repeated RunAttachmentSpec input_attachments = 27; // Space-scoped artifact references staged read-only under RunDir/attachments/
+  string worktree_scope = 29;  // Durable Hub-assigned worktree scope so Thread->Matter promotion never shifts cwd.
+  string mask_id = 30;         // Channel mask scope for per-principal harness state isolation.
+  string principal_actor = 31; // Actor/origin scope isolating external senders and event rules from owner state.
 }
 
 message RunAttachmentSpec {

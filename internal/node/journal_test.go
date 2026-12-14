@@ -66,7 +66,7 @@ func TestJournalPersistenceChangedFilesAndRejectionCleanup(t *testing.T) {
 		Summary:       "done",
 		Terminal:      true,
 		TerminalState: string(domain.RunStateSucceeded),
-		UsageProtocol: "codex-0.174.0", CacheReadTokens: new(int64(42)), CacheWriteTokens: new(int64(0)),
+		UsageProtocol: domain.CodexCumulativeProtocol, CostSource: domain.CostSourceEstimated, CacheReadTokens: new(int64(42)), CacheWriteTokens: new(int64(0)),
 		ChangedFiles: []string{"internal/engine/dag.go", "web/src/App.tsx"},
 	})
 	if err != nil || seq2 != 2 {
@@ -99,7 +99,7 @@ func TestJournalPersistenceChangedFilesAndRejectionCleanup(t *testing.T) {
 		t.Fatalf("ReplayAfter(1): got %d events err=%v", len(replayed), err)
 	}
 	wantFiles := []string{"internal/engine/dag.go", "web/src/App.tsx"}
-	if replayed[0].UsageProtocol != "codex-0.174.0" || replayed[0].CacheReadTokens == nil || *replayed[0].CacheReadTokens != 42 || replayed[0].CacheWriteTokens == nil || *replayed[0].CacheWriteTokens != 0 {
+	if replayed[0].UsageProtocol != domain.CodexCumulativeProtocol || replayed[0].CostSource != domain.CostSourceEstimated || replayed[0].CacheReadTokens == nil || *replayed[0].CacheReadTokens != 42 || replayed[0].CacheWriteTokens == nil || *replayed[0].CacheWriteTokens != 0 {
 		t.Fatal("lost cache usage")
 	}
 	if !slices.Equal(replayed[0].ChangedFiles, wantFiles) {

@@ -864,3 +864,59 @@ func TestOpenMatterBlocksSameNodeSelfDelegation(t *testing.T) {
 		t.Fatalf("expected 1 openCall on cross-node delegation, got %d", stubs.openCalls)
 	}
 }
+
+type noopAdminPort struct{ mcp.HubAdminPort }
+
+func TestToolProfileStandardExcludesAdminTools(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "alex.db"), obs.NewMetrics())
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	gw := mcp.NewGateway(mcp.Deps{
+		Events:  st.Events(),
+		Metrics: obs.NewMetrics(),
+		Admin:   noopAdminPort{},
+	})
+	scope := domain.DefaultAuthScope()
+	listForProfile := func(profile string) map[string]bool {
+		t.Helper()
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			rc := mcp.RunContext{RunID: "r1", SpaceID: "default", ToolProfile: profile}
+			gw.ServeMCP(w, r.WithContext(mcp.WithRunContext(r.Context(), rc)), scope, domain.VisibilityPrivate)
+		}))
+		defer srv.Close()
+		client := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "test", Version: "0.1.0"}, nil)
+		sess, err := client.Connect(ctx, &sdkmcp.StreamableClientTransport{Endpoint: srv.URL, DisableStandaloneSSE: true}, nil)
+		if err != nil {
+			t.Fatalf("connect(%s): %v", profile, err)
+		}
+		defer func() { _ = sess.Close() }()
+		res, err := sess.ListTools(ctx, nil)
+		if err != nil {
+			t.Fatalf("ListTools(%s): %v", profile, err)
+		}
+		out := make(map[string]bool, len(res.Tools))
+		for _, tool := range res.Tools {
+			out[tool.Name] = true
+		}
+		return out
+	}
+
+	adminTools := listForProfile(domain.ToolProfileAdmin)
+	stdTools := listForProfile(domain.ToolProfileStandard)
+	for _, name := range []string{"alex_list_projects", "alex_register_repository", "alex_update_channel_routing"} {
+		if !adminTools[name] {
+			t.Fatalf("expected %s present in admin profile", name)
+		}
+		if stdTools[name] {
+			t.Fatalf("expected %s excluded from standard profile", name)
+		}
+	}
+	if !stdTools["alex_context_search"] || !stdTools["alex_open_matter"] {
+		t.Fatalf("expected core tools present in standard profile, got %v", stdTools)
+	}
+}

@@ -1019,6 +1019,7 @@ type RunJournalEvent struct {
 	CacheReadTokens  *int64                 `protobuf:"varint,20,opt,name=cache_read_tokens,json=cacheReadTokens,proto3,oneof" json:"cache_read_tokens,omitempty"`
 	CacheWriteTokens *int64                 `protobuf:"varint,21,opt,name=cache_write_tokens,json=cacheWriteTokens,proto3,oneof" json:"cache_write_tokens,omitempty"`
 	UsageProtocol    string                 `protobuf:"bytes,22,opt,name=usage_protocol,json=usageProtocol,proto3" json:"usage_protocol,omitempty"`
+	CostSource       string                 `protobuf:"bytes,23,opt,name=cost_source,json=costSource,proto3" json:"cost_source,omitempty"` // reported | estimated | unknown
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -1203,6 +1204,13 @@ func (x *RunJournalEvent) GetCacheWriteTokens() int64 {
 func (x *RunJournalEvent) GetUsageProtocol() string {
 	if x != nil {
 		return x.UsageProtocol
+	}
+	return ""
+}
+
+func (x *RunJournalEvent) GetCostSource() string {
+	if x != nil {
+		return x.CostSource
 	}
 	return ""
 }
@@ -1591,6 +1599,9 @@ type StartRunCommand struct {
 	ThreadId              string               `protobuf:"bytes,26,opt,name=thread_id,json=threadId,proto3" json:"thread_id,omitempty"`                         // conversational Thread ID for reusing isolated worktrees across topic turns
 	FreshCheckout         bool                 `protobuf:"varint,28,opt,name=fresh_checkout,json=freshCheckout,proto3" json:"fresh_checkout,omitempty"`         // Standalone read-only repository lookup, independent of a persistent thread checkout.
 	InputAttachments      []*RunAttachmentSpec `protobuf:"bytes,27,rep,name=input_attachments,json=inputAttachments,proto3" json:"input_attachments,omitempty"` // Space-scoped artifact references staged read-only under RunDir/attachments/
+	WorktreeScope         string               `protobuf:"bytes,29,opt,name=worktree_scope,json=worktreeScope,proto3" json:"worktree_scope,omitempty"`          // Durable Hub-assigned worktree scope so Thread->Matter promotion never shifts cwd.
+	MaskId                string               `protobuf:"bytes,30,opt,name=mask_id,json=maskId,proto3" json:"mask_id,omitempty"`                               // Channel mask scope for per-principal harness state isolation.
+	PrincipalActor        string               `protobuf:"bytes,31,opt,name=principal_actor,json=principalActor,proto3" json:"principal_actor,omitempty"`       // Actor/origin scope isolating external senders and event rules from owner state.
 	unknownFields         protoimpl.UnknownFields
 	sizeCache             protoimpl.SizeCache
 }
@@ -1819,6 +1830,27 @@ func (x *StartRunCommand) GetInputAttachments() []*RunAttachmentSpec {
 		return x.InputAttachments
 	}
 	return nil
+}
+
+func (x *StartRunCommand) GetWorktreeScope() string {
+	if x != nil {
+		return x.WorktreeScope
+	}
+	return ""
+}
+
+func (x *StartRunCommand) GetMaskId() string {
+	if x != nil {
+		return x.MaskId
+	}
+	return ""
+}
+
+func (x *StartRunCommand) GetPrincipalActor() string {
+	if x != nil {
+		return x.PrincipalActor
+	}
+	return ""
 }
 
 type RunAttachmentSpec struct {
@@ -3576,7 +3608,7 @@ const file_node_proto_rawDesc = "" +
 	"\x0fmem_total_bytes\x18\x06 \x01(\x03R\rmemTotalBytes\x12(\n" +
 	"\x10disk_total_bytes\x18\a \x01(\x03R\x0ediskTotalBytes\x12\x1b\n" +
 	"\tcpu_cores\x18\b \x01(\x05R\bcpuCores\x12I\n" +
-	"\x0eharness_quotas\x18\t \x03(\v2\".alex.node.v1.HarnessQuotaSnapshotR\rharnessQuotas\"\x96\x06\n" +
+	"\x0eharness_quotas\x18\t \x03(\v2\".alex.node.v1.HarnessQuotaSnapshotR\rharnessQuotas\"\xb7\x06\n" +
 	"\x0fRunJournalEvent\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x1b\n" +
 	"\tmatter_id\x18\x02 \x01(\tR\bmatterId\x12\x17\n" +
@@ -3603,7 +3635,9 @@ const file_node_proto_rawDesc = "" +
 	"\rchanged_files\x18\x13 \x03(\tR\fchangedFiles\x12/\n" +
 	"\x11cache_read_tokens\x18\x14 \x01(\x03H\x00R\x0fcacheReadTokens\x88\x01\x01\x121\n" +
 	"\x12cache_write_tokens\x18\x15 \x01(\x03H\x01R\x10cacheWriteTokens\x88\x01\x01\x12%\n" +
-	"\x0eusage_protocol\x18\x16 \x01(\tR\rusageProtocolB\x14\n" +
+	"\x0eusage_protocol\x18\x16 \x01(\tR\rusageProtocol\x12\x1f\n" +
+	"\vcost_source\x18\x17 \x01(\tR\n" +
+	"costSourceB\x14\n" +
 	"\x12_cache_read_tokensB\x15\n" +
 	"\x13_cache_write_tokens\"<\n" +
 	"\x11ReconcileComplete\x12'\n" +
@@ -3639,7 +3673,7 @@ const file_node_proto_rawDesc = "" +
 	"\x18effective_capacity_slots\x18\x05 \x01(\x05R\x16effectiveCapacitySlots\x1aC\n" +
 	"\x15ReconcileCursorsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\x03R\x05value:\x028\x01\"\xfd\b\n" +
+	"\x05value\x18\x02 \x01(\x03R\x05value:\x028\x01\"\xe6\t\n" +
 	"\x0fStartRunCommand\x12\x1d\n" +
 	"\n" +
 	"command_id\x18\x01 \x01(\tR\tcommandId\x12\x15\n" +
@@ -3675,7 +3709,10 @@ const file_node_proto_rawDesc = "" +
 	"\x10repo_access_mode\x18\x19 \x01(\tR\x0erepoAccessMode\x12\x1b\n" +
 	"\tthread_id\x18\x1a \x01(\tR\bthreadId\x12%\n" +
 	"\x0efresh_checkout\x18\x1c \x01(\bR\rfreshCheckout\x12L\n" +
-	"\x11input_attachments\x18\x1b \x03(\v2\x1f.alex.node.v1.RunAttachmentSpecR\x10inputAttachments\x1a<\n" +
+	"\x11input_attachments\x18\x1b \x03(\v2\x1f.alex.node.v1.RunAttachmentSpecR\x10inputAttachments\x12%\n" +
+	"\x0eworktree_scope\x18\x1d \x01(\tR\rworktreeScope\x12\x17\n" +
+	"\amask_id\x18\x1e \x01(\tR\x06maskId\x12'\n" +
+	"\x0fprincipal_actor\x18\x1f \x01(\tR\x0eprincipalActor\x1a<\n" +
 	"\x0eSecretEnvEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x9c\x03\n" +

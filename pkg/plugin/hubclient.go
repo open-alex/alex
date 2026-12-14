@@ -218,6 +218,7 @@ type SendThreadTurnRequest struct {
 	ReadOnly          bool            `json:"readonly,omitempty"`
 	SourceChannel     string          `json:"source_channel,omitempty"`
 	SourceActor       string          `json:"source_actor,omitempty"`
+	SourceActorID     string          `json:"source_actor_id,omitempty"`
 	SourceMessageID   string          `json:"source_message_id,omitempty"`
 	Origin            string          `json:"origin,omitempty"`
 	Interrupt         bool            `json:"interrupt,omitempty"`

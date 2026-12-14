@@ -28,6 +28,12 @@ const (
 	ThreadStateArchived ThreadState = "archived"
 )
 
+// Fixed MCP tool profile names attached deterministically to runs and parked sessions.
+const (
+	ToolProfileStandard = "standard"
+	ToolProfileAdmin    = "admin"
+)
+
 // TurnStatus tracks the execution outcome of one linear user -> assistant Turn inside a Thread.
 type TurnStatus string
 
@@ -58,6 +64,7 @@ type ThreadInboxItem struct {
 	ThreadID          string
 	SourceChannel     string
 	SourceActor       string
+	SourceActorID     string
 	SourceMessageID   string
 	Origin            string
 	Prompt            string
@@ -95,6 +102,7 @@ type Thread struct {
 	OriginMaskID  string
 	SourceChannel string
 	SourceActor   string
+	WorktreeScope string
 	LastTurnAt    *time.Time
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
@@ -116,6 +124,7 @@ type Turn struct {
 	Seq             int64
 	SourceChannel   string
 	SourceActor     string
+	SourceActorID   string
 	SourceMessageID string
 	Origin          string // "web" | "channel" | "api" | "system"
 	UserText        string
@@ -140,6 +149,8 @@ type ThreadSession struct {
 	HarnessInstanceID string
 	WorkdirKey        string
 	NativeSessionID   string
+	MaskFingerprint   string
+	ToolProfile       string
 	UpdatedAt         time.Time
 }
 
@@ -225,6 +236,7 @@ type ThreadRepo interface {
 	GetMainThread(ctx context.Context, scope AuthScope, spaceID string) (Thread, error)
 	ListThreads(ctx context.Context, scope AuthScope, filter ThreadFilter) ([]Thread, error)
 	UpdateThread(ctx context.Context, scope AuthScope, t Thread) error
+	SetThreadWorktreeScopeIfEmpty(ctx context.Context, scope AuthScope, threadID, worktreeScope string) error
 	CreateTurn(ctx context.Context, scope AuthScope, turn Turn) (Turn, error)
 	GetTurn(ctx context.Context, scope AuthScope, id string) (Turn, error)
 	// ListTurnsByThread returns the latest limit turns in chronological order.
@@ -237,6 +249,7 @@ type ThreadRepo interface {
 	CompleteTurn(ctx context.Context, scope AuthScope, turnID string, status TurnStatus, assistantText string, completedAt time.Time) error
 	UpsertThreadSession(ctx context.Context, scope AuthScope, sess ThreadSession) error
 	GetThreadSession(ctx context.Context, scope AuthScope, threadID, agentID, nodeID, harnessID, workdirKey string) (ThreadSession, bool, error)
+	ListThreadSessions(ctx context.Context, scope AuthScope, threadID string) ([]ThreadSession, error)
 	DeleteThreadSession(ctx context.Context, scope AuthScope, threadID, agentID, nodeID, harnessID, workdirKey string) error
 	EnqueueThreadInbox(ctx context.Context, scope AuthScope, item ThreadInboxItem) (ThreadInboxItem, error)
 	ListQueuedThreadInbox(ctx context.Context, scope AuthScope, threadID string, limit int) ([]ThreadInboxItem, error)
@@ -256,11 +269,14 @@ type ChannelRoutingRepo interface {
 	AgentDirectoryRepo
 	ListInbox(context.Context, AuthScope, string, InboxFilter) (InboxPage, error)
 	SaveInboxChoice(context.Context, AuthScope, string, InboxMessage, int) error
+	SaveInboxReadState(ctx context.Context, scope AuthScope, space, turnID string, read bool) error
+	MarkAllInboxRead(ctx context.Context, scope AuthScope, space, matterID string) (int64, error)
 	UpsertChannelBinding(ctx context.Context, scope AuthScope, binding ChannelBinding) error
 	GetChannelBinding(ctx context.Context, scope AuthScope, channel, sessionKey string) (ChannelBinding, bool, error)
 	ListChannelBindingsByThread(ctx context.Context, scope AuthScope, threadID string) ([]ChannelBinding, error)
 	ListChannelBindingsByChannel(ctx context.Context, scope AuthScope, channel string) ([]ChannelBinding, error)
 	DeleteChannelBinding(ctx context.Context, scope AuthScope, channel, sessionKey string) error
+	ClaimChannelMessageRef(ctx context.Context, scope AuthScope, ref ChannelMessageRef) (ChannelMessageRef, bool, error)
 	RecordChannelMessageRef(ctx context.Context, scope AuthScope, ref ChannelMessageRef) error
 	LookupChannelMessageRef(ctx context.Context, scope AuthScope, channel, externalMessageID string) (ChannelMessageRef, bool, error)
 	PruneChannelMessageRefs(ctx context.Context, olderThan time.Time) (int64, error)
@@ -272,6 +288,15 @@ func (r Run) NativeWorkspaceKey() string {
 		return r.SessionWorkspace
 	}
 	return WorkspaceKey(r.Workdir, r.RepoDir)
+}
+
+// EffectiveActorKey returns the stable external actor identifier when present,
+// falling back to the legacy actor label for internal/API callers.
+func EffectiveActorKey(actorID, actor string) string {
+	if clean := strings.TrimSpace(actorID); clean != "" {
+		return clean
+	}
+	return strings.TrimSpace(actor)
 }
 
 // ActorWorkspaceKey partitions channel participants without persisting raw actor identifiers in keys.
@@ -299,10 +324,10 @@ type InboxFilter struct{ Before, Channel, Matter, Filter, Message string }
 
 // InboxMessage is a user-visible projection of a message or system receipt.
 type InboxMessage struct {
-	ID, Channel, Sender, Subject, Thread, Matter, Body string
-	Read, Reference, Manual                            bool
-	Version                                            int
-	Received                                           time.Time
+	ID, Channel, Sender, Subject, Preview, Kind, Thread, Matter, Body string
+	Read, Reference, Manual, Masked                                   bool
+	Version                                                           int
+	Received                                                          time.Time
 }
 
 // InboxPage keeps counts separate from user actions on the related matter.

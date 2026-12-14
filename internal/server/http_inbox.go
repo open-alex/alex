@@ -2,15 +2,34 @@ package server
 
 import (
 	"context"
+	"net/http"
+	"regexp"
+	"strings"
+	"unicode/utf8"
+
 	"github.com/open-alex/alex/api/gen/openapi"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/engine"
-	"net/http"
+)
+
+var (
+	reInboxOpaquePrefixed = regexp.MustCompile(`^(?:ou|on|oc|om|usr|bot|cli|app)_[A-Za-z0-9_-]{6,}$`)
+	reInboxOpaqueSlack    = regexp.MustCompile(`^[UWBCGD][A-Z0-9]{7,}$`)
+	reInboxOpaqueNumeric  = regexp.MustCompile(`^\d{6,}$`)
+	reInboxOpaqueToken    = regexp.MustCompile(`^[A-Za-z0-9_-]{18,}$`)
+	reInboxMDDecor        = regexp.MustCompile(`(\*\*|__|~~|` + "`" + `)`)
 )
 
 // HandleInboxChanged publishes no message identifiers or private metadata.
 func (s *Server) HandleInboxChanged(_ context.Context, task domain.OutboxTask) error {
 	s.broker.Publish(task.TenantID, engine.OutboxInboxChanged, map[string]bool{"refresh": true})
+	return nil
+}
+
+// HandleWorkspaceChanged notifies clients to refresh non-inbox workspace surfaces
+// (timers, capabilities, external agents) without triggering unnecessary inbox fetches.
+func (s *Server) HandleWorkspaceChanged(_ context.Context, task domain.OutboxTask) error {
+	s.broker.Publish(task.TenantID, engine.OutboxWorkspaceChanged, map[string]bool{"refresh": true})
 	return nil
 }
 
@@ -37,19 +56,152 @@ func (s *Server) handleInbox(w http.ResponseWriter, r *http.Request, scope domai
 		writeJSONError(w, statusForDomainErr(err), "无法加载收件箱")
 		return
 	}
-	out := openapi.InboxPage{Unread: page.Unread, Pending: page.Pending, Next: page.Next, Channels: append([]string{}, page.Channels...), Messages: make([]openapi.InboxMessage, 0, len(page.Messages))}
-	out.Links = make([]openapi.InboxLink, 0, len(page.Links))
+	out := openapi.InboxPage{
+		Unread:   page.Unread,
+		Pending:  page.Pending,
+		Next:     page.Next,
+		Channels: append([]string{}, page.Channels...),
+		Messages: make([]openapi.InboxMessage, 0, len(page.Messages)),
+		Links:    make([]openapi.InboxLink, 0, len(page.Links)),
+	}
 	for _, link := range page.Links {
 		out.Links = append(out.Links, openapi.InboxLink{Matter: link.Matter, Channel: link.Channel, Count: link.Count})
 	}
 	for _, m := range page.Messages {
-		row := openapi.InboxMessage{Id: m.ID, Thread: m.Thread, Matter: m.Matter, Channel: m.Channel, Sender: m.Sender, Received: m.Received, Subject: m.Subject, Read: m.Read, Manual: m.Manual, Reference: m.Reference, Version: m.Version}
+		preview := cleanInboxSnippet(m.Preview, 120)
+		subject := formatInboxSubject(m.Subject, preview, m.Channel)
+		sender := sanitizeInboxSender(m.Channel, m.Sender)
+		kind := m.Kind
+		masked := m.Masked
+		row := openapi.InboxMessage{
+			Id:        m.ID,
+			Thread:    m.Thread,
+			Matter:    m.Matter,
+			Channel:   m.Channel,
+			Sender:    sender,
+			Received:  m.Received,
+			Subject:   subject,
+			Preview:   &preview,
+			Kind:      &kind,
+			Masked:    &masked,
+			Read:      m.Read,
+			Manual:    m.Manual,
+			Reference: m.Reference,
+			Version:   m.Version,
+		}
 		if filter.Message != "" {
-			row.Body = &m.Body
-		} else if m.Subject == "" || m.Channel == "timer" || m.Channel == "engine" {
-			row.Subject = m.Body
+			body := m.Body
+			row.Body = &body
 		}
 		out.Messages = append(out.Messages, row)
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+func sanitizeInboxSender(channel, sender string) string {
+	clean := strings.TrimSpace(sender)
+	switch strings.ToLower(clean) {
+	case "matter":
+		return "事项通知"
+	case "reminder":
+		return "定时提醒"
+	case "timer":
+		return "定时跟进"
+	case "owner":
+		return "本人"
+	}
+	if clean != "" {
+		parts := strings.Split(clean, " · ")
+		kept := make([]string, 0, len(parts))
+		for _, part := range parts {
+			p := strings.TrimSpace(part)
+			if p == "" || isOpaqueInboxActor(p) {
+				continue
+			}
+			kept = append(kept, p)
+		}
+		if len(kept) > 0 {
+			return strings.Join(kept, " · ")
+		}
+	}
+	switch channel {
+	case "engine":
+		return "事项通知"
+	case "timer":
+		return "定时跟进"
+	default:
+		return "外部来源"
+	}
+}
+
+func isOpaqueInboxActor(s string) bool {
+	if strings.ContainsAny(s, " \t\r\n") {
+		return false
+	}
+	if reInboxOpaquePrefixed.MatchString(s) || reInboxOpaqueSlack.MatchString(s) || reInboxOpaqueNumeric.MatchString(s) {
+		return true
+	}
+	if reInboxOpaqueToken.MatchString(s) {
+		for _, r := range s {
+			if r >= '0' && r <= '9' {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func cleanInboxSnippet(raw string, maxRunes int) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	// Strip internal event_rule wrapper header when present so list previews show the actual summary.
+	if strings.HasPrefix(s, "[External Event ") {
+		if idx := strings.Index(s, "\nSummary:"); idx >= 0 {
+			s = strings.TrimSpace(s[idx+len("\nSummary:"):])
+			if end := strings.Index(s, "\n(Treat payload"); end >= 0 {
+				s = strings.TrimSpace(s[:end])
+			}
+		}
+	}
+	s = reInboxMDDecor.ReplaceAllString(s, "")
+	lines := strings.Split(s, "\n")
+	parts := make([]string, 0, len(lines))
+	for _, ln := range lines {
+		ln = strings.TrimSpace(strings.TrimLeft(ln, "#>-*• "))
+		if ln != "" {
+			parts = append(parts, ln)
+		}
+	}
+	joined := strings.Join(strings.Fields(strings.Join(parts, " ")), " ")
+	if maxRunes <= 0 || utf8.RuneCountInString(joined) <= maxRunes {
+		return joined
+	}
+	var b strings.Builder
+	b.Grow(maxRunes + 4)
+	n := 0
+	for _, r := range joined {
+		if n >= maxRunes {
+			break
+		}
+		b.WriteRune(r)
+		n++
+	}
+	b.WriteString("…")
+	return b.String()
+}
+
+func formatInboxSubject(threadTitle, preview, channel string) string {
+	title := strings.TrimSpace(threadTitle)
+	if channel == "engine" || channel == "timer" || title == "" {
+		if preview != "" {
+			return cleanInboxSnippet(preview, 64)
+		}
+		if title != "" {
+			return title
+		}
+		return "无标题消息"
+	}
+	return title
 }

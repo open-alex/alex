@@ -311,6 +311,7 @@ func (s *Server) handleSendThreadTurn(w http.ResponseWriter, r *http.Request, sc
 		PreferredNodeID:   optStr(req.PreferredNodeId),
 		SourceChannel:     optStr(req.SourceChannel),
 		SourceActor:       optStr(req.SourceActor),
+		SourceActorID:     optStr(req.SourceActorId),
 		SourceMessageID:   optStr(req.SourceMessageId),
 		Origin:            optStr(req.Origin),
 		Interrupt:         req.Interrupt != nil && *req.Interrupt,
@@ -649,6 +650,10 @@ func toTurnDTO(t domain.Turn) openapi.TurnDTO {
 		v := t.SourceActor
 		dto.SourceActor = &v
 	}
+	if t.SourceActorID != "" {
+		v := t.SourceActorID
+		dto.SourceActorId = &v
+	}
 	if t.SourceMessageID != "" {
 		v := t.SourceMessageID
 		dto.SourceMessageId = &v
@@ -681,6 +686,10 @@ func toThreadInboxItemDTO(it domain.ThreadInboxItem) openapi.ThreadInboxItemDTO 
 	if it.SourceActor != "" {
 		v := it.SourceActor
 		dto.SourceActor = &v
+	}
+	if it.SourceActorID != "" {
+		v := it.SourceActorID
+		dto.SourceActorId = &v
 	}
 	if it.SourceMessageID != "" {
 		v := it.SourceMessageID

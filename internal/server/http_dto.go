@@ -227,6 +227,8 @@ func toRunDTO(r domain.Run) openapi.RunDTO {
 	cost := r.CostUSD
 	createdAt := r.CreatedAt
 	updatedAt := r.UpdatedAt
+	usageKnown := domain.UsageBasisKnown(r.UsageBasis)
+	costSource := r.CostSource
 	dto := openapi.RunDTO{
 		Id:                r.ID,
 		MatterId:          r.MatterID,
@@ -251,7 +253,7 @@ func toRunDTO(r domain.Run) openapi.RunDTO {
 		Summary:           &sum,
 		ErrorCode:         &ec,
 		ErrorMessage:      &em,
-		UsageBasis:        &r.UsageBasis, ColdRetry: &r.ColdRetry,
+		UsageBasis:        &r.UsageBasis, UsageKnown: &usageKnown, CostSource: &costSource, ColdRetry: &r.ColdRetry,
 		ReportedInput: r.ReportedInput, ReportedOutput: r.ReportedOutput, ReportedRead: r.ReportedRead, ReportedWrite: r.ReportedWrite, ReportedCost: r.ReportedCost,
 		CacheReadTokens:  r.CacheReadTokens,
 		CacheWriteTokens: r.CacheWriteTokens,

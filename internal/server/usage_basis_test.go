@@ -125,3 +125,139 @@ func TestCodexCumulativeAccounting(t *testing.T) {
 		}
 	}
 }
+
+func TestClaudeResumedCumulativeCostAndAGYCumulativeDeltaAndLegacyNodeGate(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	scope := domain.DefaultAuthScope()
+	path := filepath.Join(t.TempDir(), "usage-multi.db")
+	metrics := obs.NewMetrics()
+	st, err := sqlite.Open(ctx, path, metrics)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	svc := engine.NewService(st, metrics)
+	defer svc.Close()
+
+	now := time.Now().UTC()
+	if err := st.Nodes().UpsertNode(ctx, scope, domain.Node{
+		ID:               "local",
+		State:            domain.NodeStateOnline,
+		Name:             "local",
+		HarnessInstances: []string{"claude-code", "agy"},
+		Capabilities:     []string{domain.NodeCapUsageAccounting},
+		CapacitySlots:    4,
+		LastHeartbeatAt:  &now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Nodes().UpsertNode(ctx, scope, domain.Node{
+		ID:               "legacy",
+		State:            domain.NodeStateOnline,
+		Name:             "legacy",
+		HarnessInstances: []string{"agy"},
+		Capabilities:     []string{domain.NodeCapInputAttachments},
+		CapacitySlots:    2,
+		LastHeartbeatAt:  &now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	hub := NodeHub{store: st, metrics: metrics}
+
+	// 1. Claude Code: per-turn tokens, cumulative total_cost_usd across --resume.
+	thClaude, err := svc.CreateThread(ctx, scope, engine.CreateThreadInput{SpaceID: domain.SeedDefaultSpaceID, Title: "claude-resume", SourceChannel: "web"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r1, err := svc.SendThreadTurn(ctx, scope, thClaude.ID, engine.SendThreadTurnInput{Prompt: "T1", ExplicitNodeID: "local", HarnessInstanceID: "claude-code", SourceChannel: "web"})
+	if err != nil || r1.Run == nil {
+		t.Fatalf("claude T1: %v", err)
+	}
+	if err := hub.ingestRunJournalEvent(ctx, scope, "local", &nodepb.RunJournalEvent{
+		RunId: r1.Run.ID, SessionId: "cl-sess", Kind: "terminal", Seq: 1, Terminal: true,
+		UsageProtocol: domain.ClaudeStreamProtocol, CostSource: domain.CostSourceReported,
+		TokensIn: 24146, CacheReadTokens: new(int64(0)), CacheWriteTokens: new(int64(24143)), TokensOut: 6, CostUsd: 0.096704,
+	}, func(context.Context, *nodepb.Envelope) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	r2, err := svc.SendThreadTurn(ctx, scope, thClaude.ID, engine.SendThreadTurnInput{Prompt: "T2", ExplicitNodeID: "local", HarnessInstanceID: "claude-code", SourceChannel: "web"})
+	if err != nil || r2.Run == nil || r2.Run.UsageBaseID != r1.Run.ID {
+		t.Fatalf("claude T2 resume baseline: %+v err=%v", r2.Run, err)
+	}
+	if err := hub.ingestRunJournalEvent(ctx, scope, "local", &nodepb.RunJournalEvent{
+		RunId: r2.Run.ID, SessionId: "cl-sess", Kind: "terminal", Seq: 1, Terminal: true,
+		UsageProtocol: domain.ClaudeStreamProtocol, CostSource: domain.CostSourceReported,
+		TokensIn: 24812, CacheReadTokens: new(int64(23936)), CacheWriteTokens: new(int64(873)), TokensOut: 6, CostUsd: 0.1051152,
+	}, func(context.Context, *nodepb.Envelope) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	gotClaude2, err := st.Runs().GetRun(ctx, scope, r2.Run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Resumed Claude turns estimate single-turn cost from per-turn disjoint usage (avoiding fragile
+	// cumulative total_cost_usd subtraction when cwd/session restoration varies across turns).
+	wantEstimatedCost, ok := domain.TryEstimateTokenCostUSDWithCache("claude-code", gotClaude2.Model, 3, 23936, 873, 6)
+	if !ok {
+		t.Fatal("expected claude-code default model pricing")
+	}
+	if gotClaude2.UsageBasis != "claude-per-turn" || gotClaude2.CostSource != domain.CostSourceEstimated || gotClaude2.TokensIn != 24812 || math.Abs(gotClaude2.CostUSD-wantEstimatedCost) > 1e-9 || gotClaude2.ReportedCost == nil || math.Abs(*gotClaude2.ReportedCost-0.1051152) > 1e-9 {
+		t.Fatalf("claude T2 settled wrong: basis=%q src=%q in=%d cost=%v want=%v reported=%v", gotClaude2.UsageBasis, gotClaude2.CostSource, gotClaude2.TokensIn, gotClaude2.CostUSD, wantEstimatedCost, gotClaude2.ReportedCost)
+	}
+	// Claude cold turn with zero reported cost still settles as claude-per-turn (not legacy-node).
+	zeroClaudeRun := domain.Run{ID: "run-claude-zero", NodeID: "local", HarnessInstanceID: "claude-code", State: domain.RunStateRunning}
+	_, zeroPatch, err := settleUsage(ctx, st, scope, zeroClaudeRun, &nodepb.RunJournalEvent{
+		Terminal: true, UsageProtocol: domain.ClaudeStreamProtocol, CostSource: domain.CostSourceUnknown,
+		TokensIn: 100, CacheReadTokens: new(int64(80)), CacheWriteTokens: new(int64(0)), TokensOut: 5, CostUsd: 0,
+	})
+	if err != nil || zeroPatch.UsageBasis != "claude-per-turn" || uncertainUsage(zeroPatch.UsageBasis) {
+		t.Fatalf("expected zero-cost claude turn to stay claude-per-turn, got err=%v basis=%q", err, zeroPatch.UsageBasis)
+	}
+
+	// 2. AGY: cumulative disjoint tokens across --resume -> exact delta on T2 (85.7% cache hit).
+	thAGY, err := svc.CreateThread(ctx, scope, engine.CreateThreadInput{SpaceID: domain.SeedDefaultSpaceID, Title: "agy-resume", SourceChannel: "web"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a1, err := svc.SendThreadTurn(ctx, scope, thAGY.ID, engine.SendThreadTurnInput{Prompt: "T1", ExplicitNodeID: "local", HarnessInstanceID: "agy", Model: "gemini-4-carbon-low", SourceChannel: "web"})
+	if err != nil || a1.Run == nil {
+		t.Fatalf("agy T1: %v", err)
+	}
+	if err := hub.ingestRunJournalEvent(ctx, scope, "local", &nodepb.RunJournalEvent{
+		RunId: a1.Run.ID, SessionId: "agy-sess", Kind: "terminal", Seq: 1, Terminal: true,
+		UsageProtocol: domain.AGYCumulativeProtocol, CostSource: domain.CostSourceEstimated,
+		TokensIn: 31932, CacheReadTokens: new(int64(0)), TokensOut: 244, CostUsd: 0.016,
+	}, func(context.Context, *nodepb.Envelope) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	a2, err := svc.SendThreadTurn(ctx, scope, thAGY.ID, engine.SendThreadTurnInput{Prompt: "T2", ExplicitNodeID: "local", HarnessInstanceID: "agy", Model: "gemini-4-carbon-low", SourceChannel: "web"})
+	if err != nil || a2.Run == nil || a2.Run.UsageBaseID != a1.Run.ID {
+		t.Fatalf("agy T2 baseline: %+v err=%v", a2.Run, err)
+	}
+	if err := hub.ingestRunJournalEvent(ctx, scope, "local", &nodepb.RunJournalEvent{
+		RunId: a2.Run.ID, SessionId: "agy-sess", Kind: "terminal", Seq: 1, Terminal: true,
+		UsageProtocol: domain.AGYCumulativeProtocol, CostSource: domain.CostSourceEstimated,
+		TokensIn: 64970, CacheReadTokens: new(int64(28313)), TokensOut: 422, CostUsd: 0.03,
+	}, func(context.Context, *nodepb.Envelope) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	gotAGY2, err := st.Runs().GetRun(ctx, scope, a2.Run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Delta TokensIn = 64970 - 31932 = 33038 (uncached 4725 + cached 28313), TokensOut = 422 - 244 = 178.
+	if gotAGY2.UsageBasis != "agy-cumulative-delta" || gotAGY2.TokensIn != 33038 || gotAGY2.TokensOut != 178 || gotAGY2.CacheReadTokens == nil || *gotAGY2.CacheReadTokens != 28313 {
+		t.Fatalf("agy T2 delta wrong: basis=%q in=%d out=%d read=%v", gotAGY2.UsageBasis, gotAGY2.TokensIn, gotAGY2.TokensOut, gotAGY2.CacheReadTokens)
+	}
+
+	// 3. Legacy remote node emitting "prompt" for agy must be flagged uncertain ("legacy-node").
+	legacyRun := domain.Run{ID: "run-legacy", NodeID: "legacy", HarnessInstanceID: "agy", State: domain.RunStateRunning}
+	_, legacyPatch, err := settleUsage(ctx, st, scope, legacyRun, &nodepb.RunJournalEvent{
+		Terminal: true, UsageProtocol: "prompt", TokensIn: 5000, TokensOut: 100, CostUsd: 0.01,
+	})
+	if err != nil || !uncertainUsage(legacyPatch.UsageBasis) || legacyPatch.UsageBasis != "legacy-node" {
+		t.Fatalf("expected legacy node agy prompt protocol to be uncertain(legacy-node), got err=%v basis=%q", err, legacyPatch.UsageBasis)
+	}
+}

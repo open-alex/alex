@@ -22,7 +22,7 @@ func TestParseAGYStreamSuccessAndCacheDiscount(t *testing.T) {
 		`{"event":"step_update","step_update":{"conversation_id":"conv-agy-1","step_index":1,"state":"DONE","step_type":"view_file","tool_name":"view_file"}}`,
 		`{"event":"step_update","step_update":{"conversation_id":"conv-agy-1","step_index":2,"state":"ACTIVE","step_type":"agent_response","text_delta":"Design "}}`,
 		`{"event":"step_update","step_update":{"conversation_id":"conv-agy-1","step_index":2,"state":"DONE","step_type":"agent_response","text_delta":"ready\n"}}`,
-		`{"event":"result","result":{"conversation_id":"conv-agy-1","status":"SUCCESS","response":"Design ready\n","usage":{"input_tokens":100000,"output_tokens":500,"thinking_tokens":200,"cache_read_tokens":90000}}}`,
+		`{"event":"result","result":{"conversation_id":"conv-agy-1","status":"SUCCESS","response":"Design ready\n","usage":{"input_tokens":10000,"output_tokens":500,"thinking_tokens":200,"cache_read_tokens":90000}}}`,
 	}, "\n")
 
 	var events []driver.Event
@@ -46,7 +46,13 @@ func TestParseAGYStreamSuccessAndCacheDiscount(t *testing.T) {
 		t.Fatalf("expected succeeded terminal event, got %+v", term)
 	}
 	if term.TokensIn != 100000 || term.TokensOut != 700 {
-		t.Fatalf("expected TokensIn=100000 TokensOut=700, got (%d, %d)", term.TokensIn, term.TokensOut)
+		t.Fatalf("expected TokensIn=100000 (10000 uncached + 90000 cache_read) TokensOut=700, got (%d, %d)", term.TokensIn, term.TokensOut)
+	}
+	if term.CacheReadTokens == nil || *term.CacheReadTokens != 90000 {
+		t.Fatalf("expected CacheReadTokens=90000 even when cache_read > input_tokens, got %v", term.CacheReadTokens)
+	}
+	if term.UsageProtocol != domain.AGYCumulativeProtocol || term.CostSource != domain.CostSourceEstimated {
+		t.Fatalf("unexpected agy accounting metadata: protocol=%q cost_source=%q", term.UsageProtocol, term.CostSource)
 	}
 	if term.CostUSD <= 0 || term.CostUSD > 0.10 {
 		t.Fatalf("expected cache-discounted cost in (0, 0.10], got %f", term.CostUSD)

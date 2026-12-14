@@ -15,7 +15,17 @@ type usageBucket struct {
 }
 
 func knownRunCost(r domain.Run) bool {
-	return !uncertainUsage(r.UsageBasis) && (r.ReportedCost != nil || r.CostUSD > 0)
+	if uncertainUsage(r.UsageBasis) {
+		return false
+	}
+	switch r.CostSource {
+	case domain.CostSourceReported, domain.CostSourceEstimated:
+		return true
+	case domain.CostSourceUnknown:
+		return false
+	default:
+		return r.ReportedCost != nil || r.CostUSD > 0
+	}
 }
 
 func (b *usageBucket) add(r domain.Run, tools int) {
@@ -23,13 +33,13 @@ func (b *usageBucket) add(r domain.Run, tools int) {
 	if !knownRunCost(r) {
 		b.CostMissing++
 	}
-	b.TokensIn += r.TokensIn
-	b.TokensOut += r.TokensOut
 	b.Tools += tools
-	b.CostUsd += r.CostUSD
 	if uncertainUsage(r.UsageBasis) {
 		b.UncertainRuns++
 	} else {
+		b.TokensIn += r.TokensIn
+		b.TokensOut += r.TokensOut
+		b.CostUsd += r.CostUSD
 		b.EstimatedUsd += r.CostUSD
 		addCacheSample(r, &b.CacheReadTokens, &b.CacheWriteTokens, &b.CacheSampleInput, &b.CacheReadSamples, &b.CacheWriteSamples)
 	}
@@ -129,7 +139,16 @@ func usageEntries(runs []domain.Run, audit []domain.RunAudit) []openapi.UsageEnt
 	out := make([]openapi.UsageEntry, 0, min(len(runs), recentLimit))
 	for _, r := range runs[:min(len(runs), recentLimit)] {
 		a := byID[r.ID]
-		out = append(out, openapi.UsageEntry{Id: r.ID, CostKnown: knownRunCost(r), CreatedAt: r.CreatedAt, ThreadId: a.ThreadID, MatterId: r.MatterID, Title: a.Subject, Model: r.Model, Harness: r.HarnessInstanceID, Node: r.NodeID, State: string(r.State), UsageBasis: r.UsageBasis, TokensIn: r.TokensIn, TokensOut: r.TokensOut, CacheReadTokens: r.CacheReadTokens, CacheWriteTokens: r.CacheWriteTokens, ResumeRequested: r.ResumeRequested, ColdRetry: r.ColdRetry, CostUsd: r.CostUSD, Tools: a.Tools})
+		usageKnown := domain.UsageBasisKnown(r.UsageBasis)
+		costSource := r.CostSource
+		if costSource == "" {
+			if knownRunCost(r) {
+				costSource = domain.CostSourceEstimated
+			} else {
+				costSource = domain.CostSourceUnknown
+			}
+		}
+		out = append(out, openapi.UsageEntry{Id: r.ID, CostKnown: knownRunCost(r), UsageKnown: &usageKnown, CostSource: &costSource, CreatedAt: r.CreatedAt, ThreadId: a.ThreadID, MatterId: r.MatterID, Title: a.Subject, Model: r.Model, Harness: r.HarnessInstanceID, Node: r.NodeID, State: string(r.State), UsageBasis: r.UsageBasis, TokensIn: r.TokensIn, TokensOut: r.TokensOut, CacheReadTokens: r.CacheReadTokens, CacheWriteTokens: r.CacheWriteTokens, ResumeRequested: r.ResumeRequested, ColdRetry: r.ColdRetry, CostUsd: r.CostUSD, Tools: a.Tools})
 	}
 	return out
 }

@@ -86,12 +86,18 @@ func (s *Server) handleMCPAuthed(w http.ResponseWriter, r *http.Request) {
 				writeJSONError(w, http.StatusForbidden, "execution scope unavailable")
 				return
 			}
-			runReadOnly := false
+			// Fail closed: per-run MCP tokens default to read-only and standard (no admin tools)
+			// unless the persisted Run explicitly exists and carries writable / ToolProfileAdmin.
+			runReadOnly := true
 			runNodeID := ""
+			runToolProfile := domain.ToolProfileStandard
 			if rec.RunCapability.RunID != "" && s.store != nil {
 				if runRec, rErr := s.store.Runs().GetRun(r.Context(), scope, rec.RunCapability.RunID); rErr == nil {
 					runReadOnly = runRec.ReadOnly
 					runNodeID = strings.TrimSpace(runRec.NodeID)
+					if strings.TrimSpace(runRec.ToolProfile) == domain.ToolProfileAdmin {
+						runToolProfile = domain.ToolProfileAdmin
+					}
 				}
 			}
 			var brainWritePrefix string
@@ -114,6 +120,7 @@ func (s *Server) handleMCPAuthed(w http.ResponseWriter, r *http.Request) {
 				NodeID:                 runNodeID,
 				SpaceID:                rec.RunCapability.SpaceID,
 				MaskID:                 rec.RunCapability.MaskID,
+				ToolProfile:            runToolProfile,
 				ReadOnly:               runReadOnly,
 				AllowedToolsRestricted: rec.RunCapability.AllowedToolsRestricted,
 				AllowedTools:           rec.RunCapability.AllowedTools,

@@ -47,15 +47,15 @@ try {
   }
   const { runUsage, sessionUsage } = await vite.ssrLoadModule("/src/lib/cacheUsage.ts");
   const sample = sessionUsage([
-    {usage_basis:"prompt", tokens_in:100, cache_read_tokens:90, cache_write_tokens:5},
-    {usage_basis:"prompt", tokens_in:900, cache_read_tokens:0},
-    {usage_basis:"prompt", tokens_in:4000},
+    {usage_known:true, usage_basis:"prompt", tokens_in:100, cache_read_tokens:90, cache_write_tokens:5},
+    {usage_known:true, usage_basis:"prompt", tokens_in:900, cache_read_tokens:0},
+    {usage_known:true, usage_basis:"prompt", tokens_in:4000},
   ]);
   for (const part of ["9.0%", "未命中 910", "写入 5", "2/3、1/3"]) assert.ok(sample.includes(part), sample);
-  assert.match(runUsage({usage_basis:"prompt", tokens_in:100, resume_requested:true}), /已请求原生续接.*读取未知/);
-  assert.match(runUsage({usage_basis:"prompt", tokens_in:100, cache_read_tokens:0, resume_requested:false}), /冷启动.*0\.0%/);
+  assert.match(runUsage({usage_known:true, usage_basis:"prompt", tokens_in:100, resume_requested:true}), /已请求原生续接.*读取未知/);
+  assert.match(runUsage({usage_known:true, usage_basis:"prompt", tokens_in:100, cache_read_tokens:0, resume_requested:false}), /冷启动.*0\.0%/);
   assert.match(runUsage({cold_retry:true, tokens_in:40, reported_input:40}), /失效后冷重试.*口径未明/);
-  assert.match(runUsage({resume_requested:true,usage_basis:"codex-0.174.0-delta", tokens_in:230,cache_read_tokens:100,reported_input:1330}), /已请求原生续接.*累计差分.*未命中 130.*1330/);
+  assert.match(runUsage({usage_known:true, resume_requested:true, usage_basis:"codex-cumulative-delta", tokens_in:230, cache_read_tokens:100, reported_input:1330}), /已请求原生续接.*累计差分.*未命中 130.*1330/);
   assert.match(sessionUsage([{tokens_in:1000,cache_read_tokens:900}]), /读取未知.*口径未明/);
   const { Attention, historicalMilestones, Milestone } = await vite.ssrLoadModule("/src/components/workspace/Attention.tsx");
   const { streamStatus, nextWakeupText, outcomeText } = await vite.ssrLoadModule("/src/lib/decisions.ts");

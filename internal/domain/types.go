@@ -286,6 +286,10 @@ type Run struct {
 	ResumeRequested   *bool
 	UsageBasis        string
 	UsageBaseID       string
+	CostSource        string
+	WorktreeScope     string
+	MaskFingerprint   string
+	ToolProfile       string
 	ColdRetry         bool
 	ReportedInput     *int64
 	ReportedOutput    *int64

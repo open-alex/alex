@@ -113,6 +113,34 @@ func TestRunMCPCapabilityPersistsAcrossServerRestartAndFailsClosed(t *testing.T)
 		t.Fatalf("expected persisted single allowed tool alex_context_search, got %+v", tools.Tools)
 	}
 
+	// 2b. Fail-closed ToolProfile: unrestricted run token whose Run record is absent MUST NOT expose alex_admin_* tools.
+	unrestrictedNoRun, err := auth.CreateRunAccessToken(ctx, scope, domain.RunMCPCapability{
+		RunID:      "run-missing-in-db",
+		SpaceID:    domain.SeedDefaultSpaceID,
+		Visibility: domain.VisibilityPrivate,
+	}, time.Hour)
+	if err != nil {
+		t.Fatalf("CreateRunAccessToken unrestricted: %v", err)
+	}
+	sessNoRun, err := client.Connect(ctx, &sdkmcp.StreamableClientTransport{
+		Endpoint:             ts.URL + "/mcp",
+		DisableStandaloneSSE: true,
+		HTTPClient:           &http.Client{Transport: bearerRT{base: http.DefaultTransport, token: unrestrictedNoRun.Token}},
+	}, nil)
+	if err != nil {
+		t.Fatalf("connect unrestricted missing-run MCP: %v", err)
+	}
+	noRunTools, err := sessNoRun.ListTools(ctx, &sdkmcp.ListToolsParams{})
+	_ = sessNoRun.Close()
+	if err != nil {
+		t.Fatalf("ListTools missing-run: %v", err)
+	}
+	for _, tl := range noRunTools.Tools {
+		if strings.HasPrefix(tl.Name, "alex_admin_") {
+			t.Fatalf("fail-closed violation: missing run record exposed admin tool %q", tl.Name)
+		}
+	}
+
 	// 3. Revoking by run_id immediately invalidates the run token.
 	n, err := st.Auth().RevokeAccessTokenByRunID(ctx, scope, "run-persist-1", time.Now().UTC())
 	if err != nil || n != 1 {

@@ -80,6 +80,7 @@ type journalEventRow struct {
 	ErrorCode        string `gorm:"column:error_code"`
 	ErrorMessage     string `gorm:"column:error_message"`
 	UsageProtocol    string
+	CostSource       string
 	CacheReadTokens  *int64
 	CacheWriteTokens *int64
 	TokensIn         int64   `gorm:"column:tokens_in"`
@@ -113,6 +114,7 @@ func OpenJournal(ctx context.Context, dbPath string) (*Journal, error) {
 	}
 	for _, alter := range []string{
 		`ALTER TABLE journal_events ADD COLUMN usage_protocol TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE journal_events ADD COLUMN cost_source TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE journal_events ADD COLUMN cache_read_tokens INTEGER`,
 		`ALTER TABLE journal_events ADD COLUMN cache_write_tokens INTEGER`,
 		`ALTER TABLE journal_events ADD COLUMN session_id TEXT NOT NULL DEFAULT ''`,
@@ -240,6 +242,7 @@ func (j *Journal) AppendEvent(ctx context.Context, ev *nodepb.RunJournalEvent) (
 			ErrorCode:        ev.ErrorCode,
 			ErrorMessage:     ev.ErrorMessage,
 			UsageProtocol:    ev.UsageProtocol,
+			CostSource:       ev.CostSource,
 			CacheReadTokens:  ev.CacheReadTokens,
 			CacheWriteTokens: ev.CacheWriteTokens,
 			TokensIn:         ev.TokensIn,
@@ -330,6 +333,7 @@ func (j *Journal) ReplayAfter(ctx context.Context, runID string, afterSeq int64)
 			ErrorCode:        r.ErrorCode,
 			ErrorMessage:     r.ErrorMessage,
 			UsageProtocol:    r.UsageProtocol,
+			CostSource:       r.CostSource,
 			CacheReadTokens:  r.CacheReadTokens,
 			CacheWriteTokens: r.CacheWriteTokens,
 			TokensIn:         r.TokensIn,

@@ -82,6 +82,7 @@ type RunContext struct {
 	NodeID                 string
 	SpaceID                string
 	MaskID                 string
+	ToolProfile            string
 	ReadOnly               bool
 	AllowedToolsRestricted bool
 	AllowedTools           []string
@@ -391,8 +392,9 @@ type Gateway struct {
 	lifeCtx    context.Context
 	lifeCancel context.CancelFunc
 
-	mu          sync.RWMutex // guards privateSrv, externalSrv, and externals
+	mu          sync.RWMutex // guards privateSrv, standardSrv, externalSrv, and externals
 	privateSrv  *sdkmcp.Server
+	standardSrv *sdkmcp.Server
 	externalSrv *sdkmcp.Server
 	externals   map[string]*externalConn
 }
@@ -417,11 +419,15 @@ func NewGateway(deps Deps) *Gateway {
 		g.mu.RLock()
 		defer g.mu.RUnlock()
 		externalOnly := auth.vis == domain.VisibilityExternalSafe
+		includeAdmin := rc.ToolProfile != domain.ToolProfileStandard
 		if rc.AllowedToolsRestricted || len(rc.AllowedTools) > 0 || rc.toolAccess != nil && len(g.externals) != 0 {
-			return g.buildServerLocked(externalOnly, rc.AllowedToolsRestricted || len(rc.AllowedTools) > 0, rc.AllowedTools, rc.toolAccess)
+			return g.buildServerLocked(externalOnly, rc.AllowedToolsRestricted || len(rc.AllowedTools) > 0, rc.AllowedTools, rc.toolAccess, includeAdmin)
 		}
 		if externalOnly {
 			return g.externalSrv
+		}
+		if !includeAdmin {
+			return g.standardSrv
 		}
 		return g.privateSrv
 	}, &sdkmcp.StreamableHTTPOptions{
@@ -608,11 +614,12 @@ func (g *Gateway) ServeMCP(w http.ResponseWriter, r *http.Request, scope domain.
 }
 
 func (g *Gateway) rebuildServersLocked() {
-	g.privateSrv = g.buildServerLocked(false, false, nil, nil)
-	g.externalSrv = g.buildServerLocked(true, false, nil, nil)
+	g.privateSrv = g.buildServerLocked(false, false, nil, nil, true)
+	g.standardSrv = g.buildServerLocked(false, false, nil, nil, false)
+	g.externalSrv = g.buildServerLocked(true, false, nil, nil, false)
 }
 
-func (g *Gateway) buildServerLocked(externalOnly, restricted bool, allowedTools []string, toolAccess map[string]bool) *sdkmcp.Server {
+func (g *Gateway) buildServerLocked(externalOnly, restricted bool, allowedTools []string, toolAccess map[string]bool, includeAdmin bool) *sdkmcp.Server {
 	srv := sdkmcp.NewServer(&sdkmcp.Implementation{
 		Name:    "alex-mcp",
 		Version: "0.2.0",
@@ -778,7 +785,9 @@ func (g *Gateway) buildServerLocked(externalOnly, restricted bool, allowedTools 
 			}, g.toolArtifactGet)
 		}
 
-		g.registerAdminTools(srv, isAllowed)
+		if includeAdmin {
+			g.registerAdminTools(srv, isAllowed)
+		}
 	}
 
 	// 3. External proxied MCP servers (sorted deterministically by server name then tool name

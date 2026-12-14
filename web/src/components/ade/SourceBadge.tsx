@@ -233,10 +233,12 @@ export function inboxChannel(name: string) {
     (
       {
         lark: "飞书",
+        feishu: "飞书",
         mail: "邮件",
         github: "GitHub",
         engine: "事项通知",
         timer: "定时提醒",
+        frontdesk: "总台",
         web: "网页",
         api: "接口",
       } as Record<string, string>

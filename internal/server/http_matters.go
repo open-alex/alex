@@ -340,9 +340,6 @@ func (s *Server) handleDispatchRun(w http.ResponseWriter, r *http.Request, scope
 	if req.Readonly != nil {
 		in.ReadOnly = *req.Readonly
 	}
-	if req.ParkedSessionId != nil {
-		in.ParkedSessionID = *req.ParkedSessionId
-	}
 	if req.FallbackHarnesses != nil {
 		in.FallbackHarnesses = *req.FallbackHarnesses
 	}

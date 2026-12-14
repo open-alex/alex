@@ -177,7 +177,16 @@ func (d *ClaudeDriver) Start(ctx context.Context, spec RunSpec) (Handle, error) 
 	if spec.Workdir != "" {
 		cmd.Dir = spec.Workdir
 	}
-	cmd.Env = mergeEnv(os.Environ(), d.profile.Env)
+	cmd.Env = mergeEnv(withoutEnvKeys(os.Environ(), "CLAUDECODE"), d.profile.Env)
+	if strings.TrimSpace(spec.PrincipalStateDir) != "" {
+		cfgDir, pErr := PreparePrincipalClaudeConfigDir(spec.PrincipalStateDir, cmd.Env)
+		if pErr != nil {
+			cancel()
+			cleanupStaged()
+			return nil, fmt.Errorf("claude.principal_config: %w", pErr)
+		}
+		cmd.Env = mergeEnv(cmd.Env, map[string]string{"CLAUDE_CONFIG_DIR": cfgDir})
+	}
 	if len(spec.SecretEnv) > 0 {
 		cmd.Env = mergeEnv(cmd.Env, spec.SecretEnv)
 	}
@@ -380,12 +389,22 @@ func ParseClaudeStream(r io.Reader, emit func(Event)) {
 			totalIn := msg.Usage.InputTokens + cacheCount(msg.Usage.CacheReadInputTokens) + cacheCount(msg.Usage.CacheCreationInputTokens)
 			read, write := validCacheParts(totalIn, msg.Usage.CacheReadInputTokens, msg.Usage.CacheCreationInputTokens)
 			costUSD := msg.TotalCostUSD
-			if costUSD == 0 && (totalIn > 0 || msg.Usage.OutputTokens > 0) {
-				costUSD = EstimateTokenCostUSDWithCache(
+			costSource := domain.CostSourceUnknown
+			// Claude Code emits per-turn disjoint usage buckets while total_cost_usd may accumulate on --resume.
+			// Always mark ClaudeStreamProtocol when usage is present (even if cost==0) so Hub never misclassifies it as legacy.
+			usageProto := domain.ClaudeStreamProtocol
+			if costUSD > 0 {
+				costSource = domain.CostSourceReported
+			} else if totalIn > 0 || msg.Usage.OutputTokens > 0 {
+				var priced bool
+				costUSD, priced = domain.TryEstimateTokenCostUSDWithCache(
 					"claude-code", msg.Model,
 					totalIn-cacheCount(read)-cacheCount(write), cacheCount(read), cacheCount(write),
 					msg.Usage.OutputTokens,
 				)
+				if priced {
+					costSource = domain.CostSourceEstimated
+				}
 			}
 			ev := Event{
 				Kind:            "terminal",
@@ -395,7 +414,8 @@ func ParseClaudeStream(r io.Reader, emit func(Event)) {
 				Terminal:        true,
 				TerminalState:   domain.RunStateSucceeded,
 				CacheReadTokens: read, CacheWriteTokens: write,
-				UsageProtocol: "prompt",
+				UsageProtocol: usageProto,
+				CostSource:    costSource,
 				TokensIn:      totalIn,
 				TokensOut:     msg.Usage.OutputTokens,
 				CostUSD:       costUSD,

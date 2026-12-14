@@ -22,9 +22,9 @@ function change(a: number, b?: number) {
   return (a > b ? "比上期多 " : "比上期少 ") + fmt(Math.abs(a - b));
 }
 function cache(r: Row) {
-  if (!["prompt", "codex-0.174.0-initial", "codex-0.174.0-delta"].includes(r.usage_basis))
-    return "未确认口径";
+  if (r.usage_known !== true) return "未确认口径";
   if (r.cache_read_tokens == null || r.tokens_in <= 0) return "未上报";
+  if (r.cache_read_tokens < 0 || r.cache_read_tokens > r.tokens_in) return "数据异常";
   return ((r.cache_read_tokens * 100) / r.tokens_in).toFixed(1) + "%";
 }
 function download(data: UsageSummaryResponse) {

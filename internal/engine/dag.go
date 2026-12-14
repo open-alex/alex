@@ -733,6 +733,17 @@ func (s *Service) dispatchExistingStep(ctx context.Context, scope domain.AuthSco
 	effectivePrompt := BuildRunPrompt(matter.ContextPack, stepPrompt)
 	corr := obs.GetCorrelation(ctx)
 
+	var stepWorktreeScope, stepMaskID string
+	if matter.ThreadID != "" {
+		if th, tErr := s.store.Threads().GetThread(ctx, scope, matter.ThreadID); tErr == nil {
+			stepWorktreeScope = strings.TrimSpace(th.WorktreeScope)
+			stepMaskID = strings.TrimSpace(th.OriginMaskID)
+		}
+	}
+	repoMounts, remoteRepos := topoPlan.resolveRunMounts(schedRes.Chosen.ID, effectiveBaseRef)
+	if stepWorktreeScope == "" && (len(repoMounts) > 0 || step.RepoDir != "") {
+		stepWorktreeScope = matter.ID
+	}
 	run := domain.Run{
 		ID:                domain.NewID(),
 		TenantID:          scope.TenantID,
@@ -743,6 +754,9 @@ func (s *Service) dispatchExistingStep(ctx context.Context, scope domain.AuthSco
 		Model:             resolvedModel,
 		ReasoningEffort:   resolvedEffort,
 		State:             domain.RunStateQueued,
+		ResumeRequested:   new(false),
+		WorktreeScope:     stepWorktreeScope,
+		ToolProfile:       domain.ToolProfileStandard,
 		Workdir:           step.Workdir,
 		RepoDir:           step.RepoDir,
 		BaseRef:           effectiveBaseRef,
@@ -754,7 +768,6 @@ func (s *Service) dispatchExistingStep(ctx context.Context, scope domain.AuthSco
 		UpdatedAt:         now,
 	}
 	staticL0, dispatchPrompt := s.prepareMatterL0L3(ctx, scope, matter, run.HarnessInstanceID, run.NodeID, effectivePrompt, now)
-	repoMounts, remoteRepos := topoPlan.resolveRunMounts(run.NodeID, run.BaseRef)
 	if chainedCheckpoint {
 		obs.Logger(ctx).Info(
 			"DAG step inherited upstream checkpoint ref",
@@ -791,6 +804,8 @@ func (s *Service) dispatchExistingStep(ctx context.Context, scope domain.AuthSco
 		RemoteRepos:           remoteRepos,
 		RepoAccessMode:        topoPlan.repoAccessMode,
 		BaseRef:               run.BaseRef,
+		WorktreeScope:         run.WorktreeScope,
+		MaskID:                stepMaskID,
 		ReadOnly:              run.ReadOnly,
 		StaticContextMarkdown: staticL0,
 		Traceparent:           obs.InjectTraceparent(ctx),

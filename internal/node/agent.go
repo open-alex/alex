@@ -291,7 +291,7 @@ func (a *Agent) connectAndServe(ctx context.Context) (bool, error) {
 				NodeCommit:         spec.Commit,
 				ImageBound:         hostinfo.Process().Digest != "",
 				ProcessId:          hostinfo.Process().ID, BinarySha256: hostinfo.Process().Digest, FullRevision: hostinfo.Process().Revision,
-				Capabilities:      []string{domain.NodeCapWorkspaceReview, domain.NodeCapFSBrowse, domain.NodeCapRepoVerify, domain.NodeCapDirMount, domain.NodeCapInputAttachments, domain.NodeCapRepoProfile, domain.NodeCapUsageProbe},
+				Capabilities:      []string{domain.NodeCapWorkspaceReview, domain.NodeCapFSBrowse, domain.NodeCapRepoVerify, domain.NodeCapDirMount, domain.NodeCapInputAttachments, domain.NodeCapRepoProfile, domain.NodeCapUsageProbe, domain.NodeCapUsageAccounting, domain.NodeCapWorktreeScope, domain.NodeCapPrincipalIsolation},
 				HarnessQuotaPools: a.cfg.HarnessQuotaPools,
 				CachedRepoKeys:    a.cachedRepoKeys(),
 				HarnessQuotas:     a.protoQuotaSnapshots(),
@@ -714,6 +714,8 @@ func (a *Agent) handleStartRun(ctx, nodeCtx context.Context, traceparent string,
 			obs.Logger(nodeCtx).Warn("run baseline unavailable", "run_id", cmd.RunId, "err", cpErr)
 		}
 	}
+	principalDir := a.principalStateDir(cmd.TenantId, cmd.UserId, cmd.MaskId, cmd.PrincipalActor, cmd.Readonly)
+	staticRulesRoot := a.staticRulesRoot()
 	handle, err := drv.Start(nodeCtx, driver.RunSpec{
 		RunID:                 cmd.RunId,
 		MatterID:              cmd.MatterId,
@@ -730,6 +732,8 @@ func (a *Agent) handleStartRun(ctx, nodeCtx context.Context, traceparent string,
 		MCPURL:                deriveHubMCPURL(a.cfg.HubWSURL),
 		MCPToken:              cmd.McpToken,
 		RunDir:                runDir,
+		PrincipalStateDir:     principalDir,
+		StaticRulesRoot:       staticRulesRoot,
 		AttachmentsDir:        attDir,
 		Attachments:           stagedAtts,
 		StaticContextMarkdown: cmd.StaticContextMarkdown,
@@ -827,6 +831,7 @@ func (a *Agent) handleStartRun(ctx, nodeCtx context.Context, traceparent string,
 				ErrorCode:        ev.ErrorCode,
 				ErrorMessage:     ev.ErrorMessage,
 				UsageProtocol:    ev.UsageProtocol,
+				CostSource:       ev.CostSource,
 				CacheReadTokens:  ev.CacheReadTokens,
 				CacheWriteTokens: ev.CacheWriteTokens,
 				TokensIn:         ev.TokensIn,
@@ -859,6 +864,9 @@ func (a *Agent) handleStartRun(ctx, nodeCtx context.Context, traceparent string,
 }
 
 func resolveWorktreeScope(cmd *nodepb.StartRunCommand) string {
+	if scope := strings.TrimSpace(cmd.WorktreeScope); scope != "" {
+		return scope
+	}
 	if cmd.MatterId != "" {
 		return cmd.MatterId
 	}
@@ -866,6 +874,65 @@ func resolveWorktreeScope(cmd *nodepb.StartRunCommand) string {
 		return cmd.ThreadId
 	}
 	return cmd.RunId
+}
+
+func (a *Agent) hubScopeDir() string {
+	if strings.TrimSpace(a.cfg.AlexHome) != "" && strings.TrimSpace(a.cfg.NodeID) != "" && strings.TrimSpace(a.cfg.HubRef) != "" {
+		return filepath.Join(a.cfg.AlexHome, "nodes", a.cfg.NodeID, "hubs", a.cfg.HubRef)
+	}
+	if strings.TrimSpace(a.cfg.WorkspacesDir) != "" {
+		return filepath.Dir(filepath.Clean(a.cfg.WorkspacesDir))
+	}
+	return ""
+}
+
+func (a *Agent) principalStateDir(tenantID, userID, maskID, principalActor string, readOnly bool) string {
+	hubScope := a.hubScopeDir()
+	if hubScope == "" {
+		return ""
+	}
+	mode := "rw"
+	if readOnly {
+		mode = "ro"
+	}
+	return filepath.Join(
+		hubScope,
+		"principals",
+		sanitizePrincipalSegment(tenantID, domain.DefaultTenantID),
+		sanitizePrincipalSegment(userID, domain.DefaultOwnerUserID),
+		sanitizePrincipalSegment(maskID, "_default"),
+		sanitizePrincipalSegment(principalActor, "owner"),
+		mode,
+	)
+}
+
+func (a *Agent) staticRulesRoot() string {
+	hubScope := a.hubScopeDir()
+	if hubScope == "" {
+		return ""
+	}
+	return filepath.Join(hubScope, "static", "rules")
+}
+
+func sanitizePrincipalSegment(raw, fallback string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" || s == "." || s == ".." {
+		return fallback
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' || r == '.' {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte('_')
+		}
+	}
+	out := strings.Trim(b.String(), ".")
+	if out == "" {
+		return fallback
+	}
+	return out
 }
 
 func (a *Agent) snapshotActiveRuns() map[string]struct{} {

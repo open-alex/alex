@@ -2183,6 +2183,9 @@ export interface components {
             /** Format: date-time */
             received: string;
             subject: string;
+            preview?: string;
+            kind?: string;
+            masked?: boolean;
             thread: string;
             matter: string;
             read: boolean;
@@ -2257,7 +2260,7 @@ export interface components {
             id: string;
             version: number;
             /** @enum {string} */
-            action: "read" | "unread" | "link" | "reference" | "clear";
+            action: "read" | "unread" | "read_all" | "link" | "reference" | "clear";
             matter?: string;
         };
         GoalCheck: {
@@ -2840,7 +2843,6 @@ export interface components {
             preferred_node_id?: string;
             base_ref?: string;
             readonly?: boolean;
-            parked_session_id?: string;
             fallback_harnesses?: string[];
             requires?: {
                 [key: string]: string;
@@ -2949,6 +2951,8 @@ export interface components {
              */
             cache_write_tokens?: number;
             usage_basis?: string;
+            usage_known?: boolean;
+            cost_source?: string;
             cold_retry?: boolean;
             /** Format: int64 */
             reported_input?: number;
@@ -3266,6 +3270,8 @@ export interface components {
             node: string;
             state: string;
             usage_basis: string;
+            usage_known?: boolean;
+            cost_source?: string;
             /** Format: int64 */
             tokens_in: number;
             /** Format: int64 */
@@ -3412,6 +3418,7 @@ export interface components {
             seq: number;
             source_channel: string;
             source_actor?: string;
+            source_actor_id?: string;
             source_message_id?: string;
             origin: string;
             user_text: string;
@@ -3433,6 +3440,7 @@ export interface components {
             thread_id: string;
             source_channel: string;
             source_actor?: string;
+            source_actor_id?: string;
             source_message_id?: string;
             origin: string;
             prompt: string;
@@ -3514,6 +3522,7 @@ export interface components {
             preferred_node_id?: string;
             source_channel?: string;
             source_actor?: string;
+            source_actor_id?: string;
             source_message_id?: string;
             origin?: string;
             /** @description When true and the Thread has an active Turn Run, enqueue this prompt and cancel the active Run so it runs next */

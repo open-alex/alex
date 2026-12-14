@@ -694,6 +694,26 @@ func RunStoreContractSuite(t *testing.T, newStore Factory) {
 		}
 
 		// Upsert, fetch, and delete thread native session.
+		// Also verify atomic SetThreadWorktreeScopeIfEmpty sets once and UpdateThread preserves it.
+		if err := st.Threads().SetThreadWorktreeScopeIfEmpty(ctx, scope, th.ID, "wt-scope-1"); err != nil {
+			t.Fatalf("SetThreadWorktreeScopeIfEmpty 1: %v", err)
+		}
+		if err := st.Threads().SetThreadWorktreeScopeIfEmpty(ctx, scope, th.ID, "wt-scope-should-not-overwrite"); err != nil {
+			t.Fatalf("SetThreadWorktreeScopeIfEmpty 2: %v", err)
+		}
+		thScoped, err := st.Threads().GetThread(ctx, scope, th.ID)
+		if err != nil || thScoped.WorktreeScope != "wt-scope-1" {
+			t.Fatalf("expected worktree_scope=wt-scope-1, got %q err=%v", thScoped.WorktreeScope, err)
+		}
+		thScoped.Title = "Updated Title Without Clearing WorktreeScope"
+		thScoped.WorktreeScope = ""
+		if err := st.Threads().UpdateThread(ctx, scope, thScoped); err != nil {
+			t.Fatalf("UpdateThread: %v", err)
+		}
+		thAfterUpdate, err := st.Threads().GetThread(ctx, scope, th.ID)
+		if err != nil || thAfterUpdate.WorktreeScope != "wt-scope-1" || thAfterUpdate.Title != "Updated Title Without Clearing WorktreeScope" {
+			t.Fatalf("UpdateThread must preserve worktree_scope, got %+v err=%v", thAfterUpdate, err)
+		}
 		if err := st.Threads().UpsertThreadSession(ctx, scope, domain.ThreadSession{
 			ThreadID:          th.ID,
 			MaskID:            "mask-a",
@@ -817,6 +837,65 @@ func RunStoreContractSuite(t *testing.T, newStore Factory) {
 		}
 		if err := st.Masks().DeleteChannelMask(ctx, scope, "oncall-duty"); err != nil {
 			t.Fatalf("DeleteChannelMask: %v", err)
+		}
+	})
+
+	t.Run("thread_sessions_fingerprint_worktree_scope_and_claim_ref", func(t *testing.T) {
+		ctx := context.Background()
+		st := newStore(t)
+		scope := domain.DefaultAuthScope()
+		now := time.Now().UTC()
+
+		th := domain.Thread{
+			ID:            domain.NewID(),
+			SpaceID:       domain.SeedDefaultSpaceID,
+			Kind:          domain.ThreadKindTopic,
+			State:         domain.ThreadStateOpen,
+			Title:         "session persistence",
+			WorktreeScope: "wt-scope-stable",
+			CreatedAt:     now,
+			UpdatedAt:     now,
+		}
+		if err := st.Threads().CreateThread(ctx, scope, th); err != nil {
+			t.Fatalf("CreateThread: %v", err)
+		}
+		gotTh, err := st.Threads().GetThread(ctx, scope, th.ID)
+		if err != nil || gotTh.WorktreeScope != "wt-scope-stable" {
+			t.Fatalf("WorktreeScope roundtrip failed: %+v err=%v", gotTh, err)
+		}
+		if err := st.Threads().UpsertThreadSession(ctx, scope, domain.ThreadSession{
+			ThreadID:          th.ID,
+			MaskID:            "mask-a",
+			NodeID:            "node-1",
+			HarnessInstanceID: "codex",
+			WorkdirKey:        "ro:default",
+			NativeSessionID:   "native-1",
+			MaskFingerprint:   "fp-v1",
+			ToolProfile:       domain.ToolProfileStandard,
+			UpdatedAt:         now,
+		}); err != nil {
+			t.Fatalf("UpsertThreadSession: %v", err)
+		}
+		gotSess, ok, err := st.Threads().GetThreadSession(ctx, scope, th.ID, "mask-a", "node-1", "codex", "ro:default")
+		if err != nil || !ok || gotSess.MaskFingerprint != "fp-v1" || gotSess.ToolProfile != domain.ToolProfileStandard {
+			t.Fatalf("GetThreadSession mismatch: ok=%v sess=%+v err=%v", ok, gotSess, err)
+		}
+		list, err := st.Threads().ListThreadSessions(ctx, scope, th.ID)
+		if err != nil || len(list) != 1 || list[0].NativeSessionID != "native-1" {
+			t.Fatalf("ListThreadSessions mismatch: %+v err=%v", list, err)
+		}
+		// ClaimChannelMessageRef must enforce first-writer-wins atomically.
+		first, claimed1, err := st.Routing().ClaimChannelMessageRef(ctx, scope, domain.ChannelMessageRef{
+			Channel: "feishu:bot1", ExternalMessageID: "om_dup_1", ThreadID: th.ID, TurnID: "turn-first", CreatedAt: now,
+		})
+		if err != nil || !claimed1 || first.TurnID != "turn-first" {
+			t.Fatalf("first claim failed: claimed=%v ref=%+v err=%v", claimed1, first, err)
+		}
+		second, claimed2, err := st.Routing().ClaimChannelMessageRef(ctx, scope, domain.ChannelMessageRef{
+			Channel: "feishu:bot1", ExternalMessageID: "om_dup_1", ThreadID: th.ID, TurnID: "turn-second", CreatedAt: now,
+		})
+		if err != nil || claimed2 || second.TurnID != "turn-first" {
+			t.Fatalf("second claim must not overwrite first: claimed=%v ref=%+v err=%v", claimed2, second, err)
 		}
 	})
 }

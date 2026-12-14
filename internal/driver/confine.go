@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -27,12 +28,34 @@ type SandboxConfig struct {
 	ToolchainCacheDir string
 	RunDir            string
 	RunTmpDir         string
-	ReadOnly          bool
+	// PrincipalStateDir is the sole principal-scoped CLI session/state directory granted
+	// read+write access inside the sandbox (including ReadOnly runs) while sibling principals
+	// and host CLI session stores remain physically denied.
+	PrincipalStateDir string
+	// StaticRulesDir is the single content-addressed AGY L0 rules directory granted read-only
+	// access while sibling hash directories under static/rules remain denied.
+	StaticRulesDir string
+	ReadOnly       bool
 }
 
-// DefaultHarnessStatePaths returns narrow user CLI state/cache directories required by
-// claude/codex/agy during writable runs (never granted writable in ReadOnly mode).
+// DefaultHarnessStatePaths returns narrow user cache directories (never host CLI config/session
+// directories such as ~/.claude, ~/.codex, or ~/.gemini, which are now isolated per principal).
 func DefaultHarnessStatePaths() []string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return nil
+	}
+	return []string{
+		filepath.Join(home, ".cache"),
+		filepath.Join(home, "Library", "Caches"),
+	}
+}
+
+// hostHarnessDenyAllPaths denies the ENTIRE host-global CLI directories and ~/.claude.json
+// by default (preventing reads of paste-cache, shell-snapshots, CLAUDE.md, AGENTS.md, hooks.json,
+// ~/.claude.json project metadata, conversations, scratch, or logs). Only the minimal auth/runtime
+// allowlist in hostHarnessAuthReadAllowPaths() is re-opened read-only.
+func hostHarnessDenyAllPaths() []string {
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
 		return nil
@@ -42,9 +65,178 @@ func DefaultHarnessStatePaths() []string {
 		filepath.Join(home, ".claude.json"),
 		filepath.Join(home, ".codex"),
 		filepath.Join(home, ".gemini"),
-		filepath.Join(home, ".cache"),
-		filepath.Join(home, "Library", "Caches"),
 	}
+}
+
+func hostHarnessMetadataParents() []string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return nil
+	}
+	return []string{
+		filepath.Join(home, ".claude"),
+		filepath.Join(home, ".codex"),
+		filepath.Join(home, ".gemini"),
+		filepath.Join(home, ".gemini", "antigravity-cli"),
+		filepath.Join(home, ".gemini", "antigravity"),
+	}
+}
+
+// hostHarnessAuthReadAllowPaths enumerates the narrow read-only host auth/runtime allowlist
+// matching the symlinks created in internal/driver/principal.go.
+func hostHarnessAuthReadAllowPaths() []string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return nil
+	}
+	codexDir := filepath.Join(home, ".codex")
+	paths := []string{
+		filepath.Join(home, ".claude", "settings.json"),
+		filepath.Join(home, ".claude", ".credentials.json"),
+		filepath.Join(home, ".claude", "credentials.json"),
+		filepath.Join(codexDir, "auth.json"),
+		filepath.Join(codexDir, "config.toml"),
+		filepath.Join(codexDir, "credentials.json"),
+		filepath.Join(codexDir, "models_cache.json"),
+		filepath.Join(home, ".gemini", "config"),
+		filepath.Join(home, ".gemini", "antigravity-cli", "settings.json"),
+		filepath.Join(home, ".gemini", "antigravity-cli", "builtin"),
+		filepath.Join(home, ".gemini", "antigravity-cli", "bin"),
+		filepath.Join(home, ".gemini", "antigravity-cli", "cache"),
+		filepath.Join(home, ".gemini", "antigravity-cli", "installation_id"),
+		filepath.Join(home, ".gemini", "antigravity-cli", "jetski_state.pbtxt"),
+		filepath.Join(home, ".gemini", "antigravity", "antigravity_state.pbtxt"),
+		filepath.Join(home, ".gemini", "antigravity", "jetski_state.pbtxt"),
+		filepath.Join(home, ".gemini", "antigravity", "installation_id"),
+		filepath.Join(home, ".gemini", "antigravity", "lib"),
+		filepath.Join(home, ".gemini", "antigravity", "bin"),
+		filepath.Join(home, ".gemini", "antigravity", "builtin"),
+		filepath.Join(home, ".gemini", "antigravity", "cache"),
+	}
+	if catalog := codexModelCatalogPath(codexDir); catalog != "" {
+		paths = append(paths, catalog)
+	}
+	return paths
+}
+
+// principalSessionWriteSubpaths returns ONLY the session-storage subdirectories/files inside
+// PrincipalStateDir that ReadOnly runs are permitted to write (blocking CLAUDE.md, AGENTS.md,
+// hooks, skills, agents, prompts, settings.json, config.toml, etc.).
+func principalSessionWriteSubpaths(principalDir string) []string {
+	if strings.TrimSpace(principalDir) == "" {
+		return nil
+	}
+	claudeDir := filepath.Join(principalDir, "claude")
+	codexDir := filepath.Join(principalDir, "codex")
+	agyCLI := filepath.Join(principalDir, "agy_home", ".gemini", "antigravity-cli")
+	return []string{
+		filepath.Join(claudeDir, "projects"),
+		filepath.Join(claudeDir, "sessions"),
+		filepath.Join(claudeDir, "session-env"),
+		filepath.Join(claudeDir, "backups"),
+		filepath.Join(claudeDir, "debug"),
+		filepath.Join(claudeDir, "todos"),
+		filepath.Join(claudeDir, "file-history"),
+		filepath.Join(claudeDir, "plans"),
+		filepath.Join(claudeDir, "shell-snapshots"),
+		filepath.Join(claudeDir, "paste-cache"),
+		filepath.Join(claudeDir, "history.jsonl"),
+		filepath.Join(codexDir, "sessions"),
+		filepath.Join(codexDir, "shell_snapshots"),
+		filepath.Join(codexDir, "sqlite"),
+		filepath.Join(codexDir, "tmp"),
+		filepath.Join(codexDir, ".tmp"),
+		filepath.Join(codexDir, "history.jsonl"),
+		filepath.Join(codexDir, "models_cache.json"),
+		filepath.Join(codexDir, "installation_id"),
+		filepath.Join(codexDir, "version.json"),
+		filepath.Join(agyCLI, "conversations"),
+		filepath.Join(agyCLI, "brain"),
+		filepath.Join(agyCLI, "log"),
+		filepath.Join(agyCLI, "presence"),
+		filepath.Join(agyCLI, "implicit"),
+		filepath.Join(agyCLI, "crashes"),
+		filepath.Join(agyCLI, "updater"),
+		filepath.Join(agyCLI, "conversation_summaries.db"),
+		filepath.Join(agyCLI, "conversation_summaries.db-shm"),
+		filepath.Join(agyCLI, "conversation_summaries.db-wal"),
+		filepath.Join(agyCLI, "cli.log"),
+		filepath.Join(agyCLI, "jetbox_summaries_proto.pb"),
+		filepath.Join(agyCLI, "last_check.timestamp"),
+	}
+}
+
+// writeSBPLPrincipalSessionRegexes emits narrow file-write regex rules for SQLite/state files
+// created directly under <principalDir>/{codex,claude} during ReadOnly runs while strictly
+// excluding instruction/hook/config files.
+func writeSBPLPrincipalSessionRegexes(b *strings.Builder, principalDir string) {
+	if strings.TrimSpace(principalDir) == "" {
+		return
+	}
+	emitForDir := func(dir string, suffixes []string) {
+		dirs := []string{resolveRealPath(dir)}
+		if dirs[0] != dir {
+			dirs = append(dirs, dir)
+		}
+		for _, d := range dirs {
+			escapedDir := strings.ReplaceAll(regexp.QuoteMeta(d), `"`, `\"`)
+			prefix := "^" + escapedDir + "/"
+			for _, suffix := range suffixes {
+				fmt.Fprintf(b, "(allow file-write* (regex #\"%s\"))\n", prefix+suffix)
+			}
+		}
+	}
+	emitForDir(filepath.Join(principalDir, "codex"), []string{
+		`(state|thread_history|turn_metadata|logs|queue|goals)_[0-9]+\.sqlite(-shm|-wal|-journal)?$`,
+		`session_index\.jsonl(\.lock)?$`,
+		`\.codex-global-state\.json(\.bak|\.tmp)?$`,
+		`auth\.json\.lock$`,
+	})
+	emitForDir(filepath.Join(principalDir, "claude"), []string{
+		`\.claude\.json(\.(tmp|backup)\.[^/]+)?$`,
+	})
+}
+
+// writeSBPLReadOnlyPrincipalMemoryDenies blocks ReadOnly runs from writing auto-loaded memory
+// files inside Claude's projects/*/memory/ or Codex's memories_*.sqlite*.
+func writeSBPLReadOnlyPrincipalMemoryDenies(b *strings.Builder, principalDir string) {
+	if strings.TrimSpace(principalDir) == "" {
+		return
+	}
+	emitDeny := func(dir, suffix string) {
+		dirs := []string{resolveRealPath(dir)}
+		if dirs[0] != dir {
+			dirs = append(dirs, dir)
+		}
+		for _, d := range dirs {
+			escapedDir := strings.ReplaceAll(regexp.QuoteMeta(d), `"`, `\"`)
+			fmt.Fprintf(b, "(deny file-write* (regex #\"^%s/%s\"))\n", escapedDir, suffix)
+		}
+	}
+	emitDeny(filepath.Join(principalDir, "claude", "projects"), `[^/]+/memory(/.*)?$`)
+	emitDeny(filepath.Join(principalDir, "codex"), `memories_[0-9]+\.sqlite(-shm|-wal|-journal)?$`)
+}
+
+func principalDeniedWritePaths(principalDir string) []string {
+	if strings.TrimSpace(principalDir) == "" {
+		return nil
+	}
+	roots := []string{
+		filepath.Join(principalDir, "claude"),
+		filepath.Join(principalDir, "codex"),
+		filepath.Join(principalDir, "agy_home"),
+		filepath.Join(principalDir, "agy_home", ".gemini", "antigravity-cli"),
+	}
+	protected := append(append([]string(nil), principalForbiddenInstructionEntries...),
+		"settings.json", "config.toml", "auth.json", "credentials.json", ".credentials.json",
+	)
+	out := make([]string, 0, len(roots)*len(protected))
+	for _, r := range roots {
+		for _, name := range protected {
+			out = append(out, filepath.Join(r, name))
+		}
+	}
+	return out
 }
 
 // FilterExtraStatePaths expands leading "~/" and canonicalizes optional operator-configured
@@ -185,6 +377,7 @@ func collectAllDenyPaths(cfg SandboxConfig) []string {
 					filepath.Join(hubScopeDir, "creds"),
 					filepath.Join(hubScopeDir, "journal"),
 					filepath.Join(hubScopeDir, "principals"),
+					filepath.Join(hubScopeDir, "static", "rules"),
 				)
 				if hubEntries, err := os.ReadDir(filepath.Join(nodeDir, "hubs")); err == nil {
 					for _, e := range hubEntries {
@@ -198,6 +391,7 @@ func collectAllDenyPaths(cfg SandboxConfig) []string {
 	}
 	denies = append(denies, cfg.DenyPaths...)
 	denies = append(denies, defaultSensitiveHostPaths()...)
+	denies = append(denies, hostHarnessDenyAllPaths()...)
 	return denies
 }
 
@@ -289,6 +483,17 @@ func BuildSeatbeltProfile(cfg SandboxConfig) string {
 		}
 		writeSBPLPathRule(&b, "deny", "file-read* file-write*", p)
 	}
+	// Narrow read-only allowlist for host CLI auth/config/runtime files referenced by principal symlinks.
+	for _, parent := range hostHarnessMetadataParents() {
+		abs := resolveRealPath(parent)
+		fmt.Fprintf(&b, "(allow file-read-metadata (literal %q))\n", abs)
+		if abs != parent {
+			fmt.Fprintf(&b, "(allow file-read-metadata (literal %q))\n", parent)
+		}
+	}
+	for _, allow := range hostHarnessAuthReadAllowPaths() {
+		writeSBPLPathRule(&b, "allow", "file-read*", allow)
+	}
 	// Isolate sibling per-run staging directories (which hold 0600 MCP bearer token files) while
 	// keeping only this run's staged dir readable and its dedicated tmp subdir writable.
 	if cfg.RunDir != "" {
@@ -306,7 +511,84 @@ func BuildSeatbeltProfile(cfg SandboxConfig) string {
 			writeSBPLPathRule(&b, "allow", "file-write*", cfg.RunTmpDir)
 		}
 	}
+	// Grant this run access to ONLY its own principal-isolated CLI state dir:
+	// - ReadOnly runs can write ONLY to explicit session-storage subpaths (never CLAUDE.md/AGENTS.md/hooks/skills).
+	// - Writable runs still cannot write instruction/hook/config files inside PrincipalStateDir.
+	if cfg.PrincipalStateDir != "" && principalPathAllowed(cfg, cfg.PrincipalStateDir) {
+		writeSBPLAncestorMetadata(&b, principalsRoot(cfg), cfg.PrincipalStateDir)
+		writeSBPLPathRule(&b, "allow", "file-read*", cfg.PrincipalStateDir)
+		if cfg.ReadOnly {
+			for _, wp := range principalSessionWriteSubpaths(cfg.PrincipalStateDir) {
+				writeSBPLPathRule(&b, "allow", "file-write*", wp)
+			}
+			writeSBPLPrincipalSessionRegexes(&b, cfg.PrincipalStateDir)
+			writeSBPLReadOnlyPrincipalMemoryDenies(&b, cfg.PrincipalStateDir)
+		} else {
+			writeSBPLPathRule(&b, "allow", "file-write*", cfg.PrincipalStateDir)
+		}
+		for _, blocked := range principalDeniedWritePaths(cfg.PrincipalStateDir) {
+			writeSBPLPathRule(&b, "deny", "file-write*", blocked)
+		}
+	}
+	// Grant read-only access to ONLY this run's content-addressed AGY L0 rules dir (siblings stay denied).
+	if cfg.StaticRulesDir != "" && staticRulesPathAllowed(cfg, cfg.StaticRulesDir) {
+		writeSBPLAncestorMetadata(&b, staticRulesRoot(cfg), cfg.StaticRulesDir)
+		writeSBPLPathRule(&b, "allow", "file-read*", cfg.StaticRulesDir)
+	}
 	return b.String()
+}
+
+func principalsRoot(cfg SandboxConfig) string {
+	if cfg.AlexHome != "" && cfg.NodeID != "" && cfg.HubRef != "" {
+		return filepath.Join(cfg.AlexHome, "nodes", cfg.NodeID, "hubs", cfg.HubRef, "principals")
+	}
+	return ""
+}
+
+func staticRulesRoot(cfg SandboxConfig) string {
+	if cfg.AlexHome != "" && cfg.NodeID != "" && cfg.HubRef != "" {
+		return filepath.Join(cfg.AlexHome, "nodes", cfg.NodeID, "hubs", cfg.HubRef, "static", "rules")
+	}
+	return ""
+}
+
+func principalPathAllowed(cfg SandboxConfig, p string) bool {
+	root := principalsRoot(cfg)
+	if root == "" {
+		return true
+	}
+	absRoot := resolveRealPath(root)
+	absP := resolveRealPath(p)
+	return absP != absRoot && isPathWithinRoot(absP, absRoot)
+}
+
+func staticRulesPathAllowed(cfg SandboxConfig, p string) bool {
+	root := staticRulesRoot(cfg)
+	if root == "" {
+		return true
+	}
+	absRoot := resolveRealPath(root)
+	absP := resolveRealPath(p)
+	return absP != absRoot && isPathWithinRoot(absP, absRoot)
+}
+
+func writeSBPLAncestorMetadata(b *strings.Builder, root, leaf string) {
+	if root == "" || leaf == "" {
+		return
+	}
+	absRoot := resolveRealPath(root)
+	cur := filepath.Dir(resolveRealPath(leaf))
+	var dirs []string
+	for cur != "" && cur != filepath.Dir(cur) {
+		dirs = append(dirs, cur)
+		if cur == absRoot {
+			break
+		}
+		cur = filepath.Dir(cur)
+	}
+	for i := len(dirs) - 1; i >= 0; i-- {
+		fmt.Fprintf(b, "(allow file-read-metadata (literal %q))\n", dirs[i])
+	}
 }
 
 func runIsolationParent(runDir string) string {
@@ -437,6 +719,12 @@ func BuildBwrapArgs(cfg SandboxConfig, cmdPath string, cmdArgs []string) []strin
 	if cfg.RunTmpDir != "" {
 		probePaths = append(probePaths, resolveRealPath(cfg.RunTmpDir))
 	}
+	if cfg.PrincipalStateDir != "" {
+		probePaths = append(probePaths, resolveRealPath(cfg.PrincipalStateDir))
+	}
+	if cfg.StaticRulesDir != "" {
+		probePaths = append(probePaths, resolveRealPath(cfg.StaticRulesDir))
+	}
 	for _, mp := range bwrapExtraReadOnlyMounts(probePaths) {
 		args = append(args, "--ro-bind", mp, mp)
 	}
@@ -480,6 +768,12 @@ func BuildBwrapArgs(cfg SandboxConfig, cmdPath string, cmdArgs []string) []strin
 			args = append(args, "--ro-bind", "/dev/null", rp)
 		}
 	}
+	for _, allow := range hostHarnessAuthReadAllowPaths() {
+		rp := resolveRealPath(allow)
+		if _, err := os.Stat(rp); err == nil {
+			args = append(args, "--ro-bind", rp, rp)
+		}
+	}
 	if cfg.RunDir != "" {
 		if runsRoot := runIsolationParent(cfg.RunDir); runsRoot != "" {
 			if info, err := os.Stat(runsRoot); err == nil && info.IsDir() {
@@ -501,6 +795,28 @@ func BuildBwrapArgs(cfg SandboxConfig, cmdPath string, cmdArgs []string) []strin
 			"--setenv", "TMP", rp,
 			"--setenv", "TEMP", rp,
 		)
+	}
+	if cfg.PrincipalStateDir != "" && principalPathAllowed(cfg, cfg.PrincipalStateDir) {
+		rp := resolveRealPath(cfg.PrincipalStateDir)
+		if _, err := os.Stat(rp); err == nil {
+			if cfg.ReadOnly {
+				args = append(args, "--ro-bind", rp, rp)
+				for _, wp := range principalSessionWriteSubpaths(cfg.PrincipalStateDir) {
+					wrp := resolveRealPath(wp)
+					if _, sErr := os.Stat(wrp); sErr == nil {
+						args = append(args, "--bind", wrp, wrp)
+					}
+				}
+			} else {
+				args = append(args, "--bind", rp, rp)
+			}
+		}
+	}
+	if cfg.StaticRulesDir != "" && staticRulesPathAllowed(cfg, cfg.StaticRulesDir) {
+		rp := resolveRealPath(cfg.StaticRulesDir)
+		if _, err := os.Stat(rp); err == nil {
+			args = append(args, "--ro-bind", rp, rp)
+		}
 	}
 	args = append(args, "--", cmdPath)
 	args = append(args, cmdArgs...)
@@ -550,6 +866,15 @@ func NewOSExecWrapper(baseCfg SandboxConfig) ExecWrapper {
 			}
 			cfg.RunDir = spec.RunDir
 			cfg.RunTmpDir = runTmp
+		}
+		if strings.TrimSpace(spec.PrincipalStateDir) != "" {
+			if err := os.MkdirAll(spec.PrincipalStateDir, 0o700); err != nil {
+				return nil, fmt.Errorf("confine: create principal state dir: %w", err)
+			}
+			cfg.PrincipalStateDir = spec.PrincipalStateDir
+		}
+		if strings.TrimSpace(spec.StaticRulesDir) != "" {
+			cfg.StaticRulesDir = spec.StaticRulesDir
 		}
 		if !cfg.ReadOnly && strings.TrimSpace(cfg.ToolchainCacheDir) != "" {
 			if err := os.MkdirAll(cfg.ToolchainCacheDir, 0o750); err != nil {

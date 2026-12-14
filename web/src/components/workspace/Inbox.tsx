@@ -43,6 +43,7 @@ export function Inbox({ space, matters, scope, open, close, revision, changed }:
   const [busy, wait] = useState(false);
   const [error, fail] = useState("");
   const [notice, status] = useState("");
+  const [localRead, setLocalRead] = useState<Record<string, boolean>>({});
   const before = stack.at(-1) || "";
   const page = useRead(JSON.stringify([space, scope, source, which, before, message, revision]), (signal) =>
     api.inbox(
@@ -52,7 +53,8 @@ export function Inbox({ space, matters, scope, open, close, revision, changed }:
     ),
   );
   const rows = page.data?.messages;
-  const current = message ? rows?.[0] : undefined;
+  const currentRaw = message ? rows?.[0] : undefined;
+  const current = currentRaw ? { ...currentRaw, read: localRead[currentRaw.id] ?? currentRaw.read } : undefined;
   const visible = matters.filter((m) => m.space_id === space && !systemMatter(m));
   const linked = visible.find((m) => m.id === current?.matter);
   const targets = visible.filter(unfinished);
@@ -60,11 +62,46 @@ export function Inbox({ space, matters, scope, open, close, revision, changed }:
     const el = dialog.current;
     if (el && !el.open) el.showModal();
   }, []);
-  function choose(id: string) {
-    read(id);
+  function choose(item: InboxMessage | "") {
+    if (item === "") {
+      read("");
+      link("");
+      fail("");
+      status("");
+      return;
+    }
+    read(item.id);
     link("");
     fail("");
     status("");
+    const alreadyRead = localRead[item.id] ?? item.read;
+    if (!alreadyRead) {
+      setLocalRead((prev) => ({ ...prev, [item.id]: true }));
+      void api
+        .classifyInbox(space, { id: item.id, version: item.version, action: "read" })
+        .then(() => changed())
+        .catch(() => setLocalRead((prev) => ({ ...prev, [item.id]: false })));
+    }
+  }
+  async function markAllRead() {
+    if (busy) return;
+    wait(true);
+    fail("");
+    try {
+      await api.classifyInbox(space, {
+        id: "",
+        version: 0,
+        action: "read_all",
+        ...(scope ? { matter: scope } : {}),
+      });
+      setLocalRead({});
+      status("已全部标为已读");
+      changed();
+    } catch (e) {
+      fail(e instanceof Error ? e.message : "未能全部标为已读，请刷新");
+    } finally {
+      wait(false);
+    }
   }
   function go(id: string) {
     close();
@@ -81,10 +118,14 @@ export function Inbox({ space, matters, scope, open, close, revision, changed }:
         action,
         ...(action === "link" ? { matter: target } : {}),
       });
+      if (action === "read" || action === "unread") {
+        setLocalRead((prev) => ({ ...prev, [item.id]: action === "read" }));
+      }
       status(
         {
           read: "已标为已读",
           unread: "已标为未读",
+          read_all: "已全部标为已读",
           clear: "已撤销归类，原任务没有变化。",
           link: "已关联，未派工或回复。",
           reference: "已留作参考。",
@@ -121,9 +162,14 @@ export function Inbox({ space, matters, scope, open, close, revision, changed }:
           <section>
             <h3>{current.subject}</h3>
             <small>
-              {inboxChannel(current.channel)} · {current.sender || "未标注发送者"} ·{" "}
+              {inboxChannel(current.channel)} · {current.sender || "外部来源"} ·{" "}
               {new Date(current.received).toLocaleString()}
             </small>
+            {current.masked && (
+              <p role="note" className="inbox-mask-note">
+                该会话绑定了对外身份面具，进入会话发送的内容可能对外部发件人可见，请勿发送私密信息。
+              </p>
+            )}
             <blockquote>{current.body}</blockquote>
             <div className="inbox-actions">
               <button onClick={() => go(current.thread)}>
@@ -212,24 +258,34 @@ export function Inbox({ space, matters, scope, open, close, revision, changed }:
                 </option>
               ))}
             </select>
+            {(page.data.unread ?? 0) > 0 && (
+              <button disabled={busy} onClick={() => void markAllRead()}>
+                <Check size={14} /> 全部标为已读
+              </button>
+            )}
           </div>
           <small>
-            当前空间 · {page.data.unread} 未读 · {page.data.pending} 待归类。已读不表示任务完成。
+            {scope ? "当前任务" : "当前空间"} · {page.data.unread} 未读 · {page.data.pending} 待归类。已读不表示任务完成。
           </small>
           {!rows.length && <p>没有符合条件的消息</p>}
-          {rows.map((item) => (
-            <button key={item.id} className="inbox-item" onClick={() => choose(item.id)}>
-              <span>
-                <small>
-                  {!item.read ? "● 未读 · " : ""}
-                  {inboxChannel(item.channel)} · {item.sender || "未标注"}
-                  {item.matter ? " · 已关联" : item.reference ? " · 参考" : ""}
-                </small>
-                <strong>{item.subject || "无标题"}</strong>
-              </span>
-              <time>{compactTime(item.received)}</time>
-            </button>
-          ))}
+          {rows.map((item) => {
+            const isRead = localRead[item.id] ?? item.read;
+            return (
+              <button key={item.id} className="inbox-item" onClick={() => choose(item)}>
+                <span>
+                  <small>
+                    {!isRead ? "● 未读 · " : ""}
+                    {inboxChannel(item.channel)} · {item.sender || "外部来源"}
+                    {item.masked ? " · 对外面具" : ""}
+                    {item.matter ? " · 已关联" : item.reference ? " · 参考" : ""}
+                  </small>
+                  <strong>{item.subject || "无标题消息"}</strong>
+                  {item.preview && item.preview !== item.subject && <small>{item.preview}</small>}
+                </span>
+                <time>{compactTime(item.received)}</time>
+              </button>
+            );
+          })}
           <div className="inbox-actions">
             {stack.length > 0 && <button onClick={() => history(stack.slice(0, -1))}>上一页</button>}
             {page.data.next && <button onClick={() => history([...stack, page.data!.next])}>下一页</button>}

@@ -1038,10 +1038,18 @@ func (h *NodeHub) ingestRunJournalEvent(ctx context.Context, scope domain.AuthSc
 		if err := tx.Runs().UpdateRunProgress(ctx, scope, ev.RunId, prog); err != nil {
 			return err
 		}
-		// Only park native CLI sessions for writable runs when the live harness reported a session ID
-		// (ReadOnly OS sandboxes deny writes to CLI state directories, so their session IDs are ephemeral;
-		// never re-upsert a stale ParkedSessionID on terminal failure).
-		if cur.ThreadID != "" && !cur.ReadOnly && ev.SessionId != "" && (!ev.Terminal || domain.RunState(ev.TerminalState) == domain.RunStateSucceeded || ev.TerminalState == "") {
+		// Park native CLI sessions when the live harness reported a session ID.
+		// ReadOnly runs park into isolated principal ro/ dirs only when the executing Node
+		// advertises NodeCapPrincipalIsolation (legacy nodes stay writable-only).
+		// Ephemeral lookup runs (FreshCheckout) use a fresh RunId cwd each turn and must never park.
+		isLookupRun := strings.HasPrefix(strings.TrimPrefix(cur.NativeWorkspaceKey(), "ro:"), "lookup:")
+		canParkSession := !isLookupRun && !cur.ReadOnly
+		if !isLookupRun && cur.ReadOnly && cur.NodeID != "" {
+			if nRec, nErr := tx.Nodes().GetNode(ctx, scope, cur.NodeID); nErr == nil && slices.Contains(nRec.Capabilities, domain.NodeCapPrincipalIsolation) {
+				canParkSession = true
+			}
+		}
+		if cur.ThreadID != "" && canParkSession && ev.SessionId != "" && (!ev.Terminal || domain.RunState(ev.TerminalState) == domain.RunStateSucceeded || ev.TerminalState == "") {
 			maskID := ""
 			if th, tErr := tx.Threads().GetThread(ctx, scope, cur.ThreadID); tErr == nil {
 				maskID = th.OriginMaskID
@@ -1053,6 +1061,8 @@ func (h *NodeHub) ingestRunJournalEvent(ctx context.Context, scope domain.AuthSc
 				HarnessInstanceID: cur.HarnessInstanceID,
 				WorkdirKey:        cur.NativeWorkspaceKey(),
 				NativeSessionID:   ev.SessionId,
+				MaskFingerprint:   cur.MaskFingerprint,
+				ToolProfile:       cur.ToolProfile,
 				UpdatedAt:         now,
 			}); err != nil {
 				return err
@@ -1141,6 +1151,7 @@ func (h *NodeHub) ingestRunJournalEvent(ctx context.Context, scope domain.AuthSc
 				ErrorCode:         ev.ErrorCode,
 				ErrorMessage:      ev.ErrorMessage,
 				UsageBasis:        usage.UsageBasis,
+				CostSource:        usage.CostSource,
 				ReportedInput:     usage.ReportedInput, ReportedOutput: usage.ReportedOutput, ReportedRead: usage.ReportedRead, ReportedWrite: usage.ReportedWrite, ReportedCost: usage.ReportedCost,
 				CacheReadTokens:  ev.CacheReadTokens,
 				CacheWriteTokens: ev.CacheWriteTokens,
@@ -1545,6 +1556,9 @@ func (h *NodeHub) HandleStartRunOutbox(ctx context.Context, task domain.OutboxTa
 				RepoAccessMode:        string(payload.RepoAccessMode),
 				ThreadId:              payload.ThreadID,
 				InputAttachments:      pbAttachments,
+				WorktreeScope:         payload.WorktreeScope,
+				MaskId:                payload.MaskID,
+				PrincipalActor:        payload.PrincipalActor,
 			},
 		},
 	}

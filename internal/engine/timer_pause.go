@@ -113,5 +113,5 @@ func scheduleChangeReceipt(ctx context.Context, tx domain.Repos, scope domain.Au
 	if err := tx.Events().AppendEvent(ctx, scope, event); err != nil {
 		return err
 	}
-	return tx.Outbox().EnqueueOutbox(ctx, scope, domain.OutboxTask{ID: domain.NewID(), Topic: OutboxInboxChanged, PayloadJSON: []byte("{}"), TraceID: event.TraceID, RunAt: now, MaxAttempts: 3, IdempotencyKey: event.ID})
+	return tx.Outbox().EnqueueOutbox(ctx, scope, domain.OutboxTask{ID: domain.NewID(), Topic: OutboxWorkspaceChanged, PayloadJSON: []byte("{}"), TraceID: event.TraceID, RunAt: now, MaxAttempts: 3, IdempotencyKey: event.ID})
 }
