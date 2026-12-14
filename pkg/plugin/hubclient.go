@@ -223,6 +223,7 @@ type SendThreadTurnRequest struct {
 	SourceMessageID   string          `json:"source_message_id,omitempty"`
 	ParentMessageID   string          `json:"parent_message_id,omitempty"`
 	Origin            string          `json:"origin,omitempty"`
+	ShowProcess       *bool           `json:"show_process,omitempty"`
 	Interrupt         bool            `json:"interrupt,omitempty"`
 }
 
@@ -279,6 +280,93 @@ type MCPServerRegistration struct {
 	URL          string `json:"url"`
 	BearerToken  string `json:"bearer_token,omitempty"`
 	ExternalSafe bool   `json:"external_safe"`
+}
+
+// LiveCardHubAPI is an optional HubAPI extension used by Runtime to persist and reconcile
+// active channel live cards across Hub/Bridge restarts.
+type LiveCardHubAPI interface {
+	UpsertChannelLiveCard(ctx context.Context, req UpsertChannelLiveCardRequest) (ChannelLiveCardInfo, error)
+	UpdateChannelLiveCard(ctx context.Context, id string, req UpdateChannelLiveCardRequest) (ChannelLiveCardInfo, error)
+	ReconcileChannelLiveCards(ctx context.Context, channel string) ([]ReconciledChannelLiveCard, error)
+}
+
+// ChannelLiveCardInfo mirrors ChannelLiveCardDTO returned by Hub live-card endpoints.
+type ChannelLiveCardInfo struct {
+	ID                  string     `json:"id"`
+	Channel             string     `json:"channel"`
+	SessionKey          string     `json:"session_key"`
+	ChatID              string     `json:"chat_id,omitempty"`
+	ThreadKey           string     `json:"thread_key,omitempty"`
+	ChatType            string     `json:"chat_type,omitempty"`
+	SubjectKind         string     `json:"subject_kind"` // "turn" | "matter"
+	ThreadID            string     `json:"thread_id,omitempty"`
+	TurnID              string     `json:"turn_id,omitempty"`
+	MatterID            string     `json:"matter_id,omitempty"`
+	OriginMessageID     string     `json:"origin_message_id,omitempty"`
+	CurrentRunID        string     `json:"current_run_id,omitempty"`
+	ShowProcess         bool       `json:"show_process"`
+	Title               string     `json:"title,omitempty"`
+	NodeID              string     `json:"node_id,omitempty"`
+	Harness             string     `json:"harness,omitempty"`
+	Model               string     `json:"model,omitempty"`
+	WebURL              string     `json:"web_url,omitempty"`
+	RenderStateJSON     string     `json:"render_state_json"`
+	LastRenderedVersion int64      `json:"last_rendered_version"`
+	StartedAt           time.Time  `json:"started_at"`
+	SettledAt           *time.Time `json:"settled_at,omitempty"`
+	UpdatedAt           time.Time  `json:"updated_at"`
+}
+
+// UpsertChannelLiveCardRequest mirrors POST /api/v1/channels/live-cards.
+type UpsertChannelLiveCardRequest struct {
+	Channel             string     `json:"channel"`
+	SessionKey          string     `json:"session_key"`
+	ChatID              string     `json:"chat_id,omitempty"`
+	ThreadKey           string     `json:"thread_key,omitempty"`
+	ChatType            string     `json:"chat_type,omitempty"`
+	SubjectKind         string     `json:"subject_kind"` // "turn" | "matter"
+	ThreadID            string     `json:"thread_id,omitempty"`
+	TurnID              string     `json:"turn_id,omitempty"`
+	MatterID            string     `json:"matter_id,omitempty"`
+	OriginMessageID     string     `json:"origin_message_id,omitempty"`
+	CurrentRunID        string     `json:"current_run_id,omitempty"`
+	ShowProcess         *bool      `json:"show_process,omitempty"`
+	Title               string     `json:"title,omitempty"`
+	NodeID              string     `json:"node_id,omitempty"`
+	Harness             string     `json:"harness,omitempty"`
+	Model               string     `json:"model,omitempty"`
+	WebURL              string     `json:"web_url,omitempty"`
+	RenderStateJSON     string     `json:"render_state_json,omitempty"`
+	LastRenderedVersion *int64     `json:"last_rendered_version,omitempty"`
+	StartedAt           *time.Time `json:"started_at,omitempty"`
+}
+
+// UpdateChannelLiveCardRequest mirrors PATCH /api/v1/channels/live-cards/{id}.
+type UpdateChannelLiveCardRequest struct {
+	CurrentRunID        *string `json:"current_run_id,omitempty"`
+	NodeID              *string `json:"node_id,omitempty"`
+	Harness             *string `json:"harness,omitempty"`
+	Model               *string `json:"model,omitempty"`
+	RenderStateJSON     *string `json:"render_state_json,omitempty"`
+	LastRenderedVersion *int64  `json:"last_rendered_version,omitempty"`
+	Settled             *bool   `json:"settled,omitempty"`
+}
+
+// ReconciledChannelLiveCard mirrors ReconciledChannelLiveCardDTO from GET /api/v1/channels/live-cards/reconcile.
+type ReconciledChannelLiveCard struct {
+	Card         ChannelLiveCardInfo `json:"card"`
+	Phase        string              `json:"phase"` // "running" | "waiting_decision" | "verifying" | "completed" | "failed" | "canceled"
+	CurrentRunID string              `json:"current_run_id,omitempty"`
+	NodeID       string              `json:"node_id,omitempty"`
+	Harness      string              `json:"harness,omitempty"`
+	Model        string              `json:"model,omitempty"`
+	FinalText    string              `json:"final_text,omitempty"`
+	ErrorCode    string              `json:"error_code,omitempty"`
+	ErrorMessage string              `json:"error_message,omitempty"`
+	TokensIn     int64               `json:"tokens_in,omitempty"`
+	TokensOut    int64               `json:"tokens_out,omitempty"`
+	CostUSD      float64             `json:"cost_usd,omitempty"`
+	FinishedAt   *time.Time          `json:"finished_at,omitempty"`
 }
 
 // SSEEvent represents one decoded Server-Sent Event frame from GET /api/v1/events/stream.
@@ -350,6 +438,30 @@ func (c *HubClient) ListChannelBindings(ctx context.Context, channel string) ([]
 // RecordChannelMessageRef stores an external message/card ID mapped to threadID/turnID for citation routing.
 func (c *HubClient) RecordChannelMessageRef(ctx context.Context, req RecordChannelMessageRefRequest) error {
 	return c.doJSON(ctx, http.MethodPost, "/api/v1/channels/message-refs", req, nil)
+}
+
+// UpsertChannelLiveCard creates or updates an active Hub-persisted channel live-card row.
+func (c *HubClient) UpsertChannelLiveCard(ctx context.Context, req UpsertChannelLiveCardRequest) (ChannelLiveCardInfo, error) {
+	var out ChannelLiveCardInfo
+	err := c.doJSON(ctx, http.MethodPost, "/api/v1/channels/live-cards", req, &out)
+	return out, err
+}
+
+// UpdateChannelLiveCard patches opaque render state, current run, rendered version, or settlement on a live card.
+func (c *HubClient) UpdateChannelLiveCard(ctx context.Context, id string, req UpdateChannelLiveCardRequest) (ChannelLiveCardInfo, error) {
+	var out ChannelLiveCardInfo
+	path := "/api/v1/channels/live-cards/" + url.PathEscape(id)
+	err := c.doJSON(ctx, http.MethodPatch, path, req, &out)
+	return out, err
+}
+
+// ReconcileChannelLiveCards fetches all unsettled live cards for channel hydrated with authoritative Hub status.
+func (c *HubClient) ReconcileChannelLiveCards(ctx context.Context, channel string) ([]ReconciledChannelLiveCard, error) {
+	var out struct {
+		Cards []ReconciledChannelLiveCard `json:"cards"`
+	}
+	err := c.doJSON(ctx, http.MethodGet, "/api/v1/channels/live-cards/reconcile?channel="+url.QueryEscape(channel), nil, &out)
+	return out.Cards, err
 }
 
 // SendThreadTurn creates a Turn inside threadID and dispatches its Run on Hub.
@@ -425,15 +537,19 @@ func (c *HubClient) RegisterMCPServer(ctx context.Context, req MCPServerRegistra
 // StreamEvents subscribes to GET /api/v1/events/stream with automatic exponential-backoff reconnection.
 func (c *HubClient) StreamEvents(ctx context.Context, onEvent func(SSEEvent)) error {
 	backoff := sseInitialBackoff
+	connectedOnce := false
 	for {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		err := c.streamOnce(ctx, onEvent)
+		wasConnected, err := c.streamOnce(ctx, connectedOnce, onEvent)
+		if wasConnected {
+			connectedOnce = true
+		}
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if err == nil {
+		if err == nil || wasConnected {
 			backoff = sseInitialBackoff
 		}
 		timer := time.NewTimer(backoff)
@@ -447,16 +563,16 @@ func (c *HubClient) StreamEvents(ctx context.Context, onEvent func(SSEEvent)) er
 	}
 }
 
-func (c *HubClient) streamOnce(ctx context.Context, onEvent func(SSEEvent)) (retErr error) {
+func (c *HubClient) streamOnce(ctx context.Context, isReconnect bool, onEvent func(SSEEvent)) (connected bool, retErr error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/api/v1/events/stream", nil)
 	if err != nil {
-		return err
+		return false, err
 	}
 	req.Header.Set("Accept", "text/event-stream")
 	c.applyAuth(req)
 	resp, err := c.sseClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("hub.sse.connect: %w", err)
+		return false, fmt.Errorf("hub.sse.connect: %w", err)
 	}
 	defer func() {
 		if closeErr := resp.Body.Close(); closeErr != nil && retErr == nil {
@@ -466,10 +582,19 @@ func (c *HubClient) streamOnce(ctx context.Context, onEvent func(SSEEvent)) (ret
 	if resp.StatusCode != http.StatusOK {
 		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		if readErr != nil {
-			return fmt.Errorf("hub.sse.status %d (body read failed: %w)", resp.StatusCode, readErr)
+			return false, fmt.Errorf("hub.sse.status %d (body read failed: %w)", resp.StatusCode, readErr)
 		}
-		return fmt.Errorf("hub.sse.status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+		return false, fmt.Errorf("hub.sse.status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
 	}
+	connected = true
+	reason := "sse_connected"
+	if isReconnect {
+		reason = "sse_reconnected"
+	}
+	onEvent(SSEEvent{
+		Event: "system.resync",
+		Data:  map[string]any{"reason": reason},
+	})
 
 	scanner := bufio.NewScanner(resp.Body)
 	scanner.Buffer(make([]byte, 0, 64*1024), maxSSEScannerLineBytes)
@@ -489,9 +614,9 @@ func (c *HubClient) streamOnce(ctx context.Context, onEvent func(SSEEvent)) (ret
 		onEvent(ev)
 	}
 	if err := scanner.Err(); err != nil && !errors.Is(err, context.Canceled) {
-		return fmt.Errorf("hub.sse.read: %w", err)
+		return connected, fmt.Errorf("hub.sse.read: %w", err)
 	}
-	return nil
+	return connected, nil
 }
 
 func (c *HubClient) doJSON(ctx context.Context, method, path string, in, out any) (retErr error) {

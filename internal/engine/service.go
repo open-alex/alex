@@ -165,6 +165,7 @@ type Service struct {
 	commander            NodeCommander
 	onGateOpened         func(domain.Gate)
 	onTurnCreated        func(tenantID string, turn domain.Turn, run domain.Run, linkedMatter *domain.Matter, mergedCount int)
+	onTurnTerminal       func(tenantID string, run domain.Run)
 	onThreadInboxUpdated func(tenantID, threadID string, queuedCount int)
 	onMatterMilestone    func(payload MatterMilestonePayload, turn domain.Turn)
 	onThreadUpdated      func(tenantID string, thread domain.Thread)
@@ -265,6 +266,12 @@ func (s *Service) SetGateOpenedHook(fn func(domain.Gate)) {
 // (including automatic drains from the per-thread inbox queue).
 func (s *Service) SetTurnCreatedHook(fn func(tenantID string, turn domain.Turn, run domain.Run, linkedMatter *domain.Matter, mergedCount int)) {
 	s.onTurnCreated = fn
+}
+
+// SetTurnTerminalHook registers a best-effort observer invoked when a Turn's final Run terminates
+// without an automatic fallback or cold-start retry (used by bridges to settle paused quota cards).
+func (s *Service) SetTurnTerminalHook(fn func(tenantID string, run domain.Run)) {
+	s.onTurnTerminal = fn
 }
 
 // SetThreadInboxHook registers a best-effort observer invoked when a Thread's queued inbox count changes.

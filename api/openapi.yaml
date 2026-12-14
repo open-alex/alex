@@ -1957,6 +1957,58 @@ paths:
       responses:
         "204":
           description: Channel message reference recorded
+  /api/v1/channels/live-cards:
+    post:
+      operationId: upsertChannelLiveCard
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpsertChannelLiveCardRequest"
+      responses:
+        "200":
+          description: Active channel live card persisted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChannelLiveCardDTO"
+  /api/v1/channels/live-cards/{id}:
+    patch:
+      operationId: updateChannelLiveCard
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateChannelLiveCardRequest"
+      responses:
+        "200":
+          description: Active channel live card updated or settled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChannelLiveCardDTO"
+  /api/v1/channels/live-cards/reconcile:
+    get:
+      operationId: reconcileChannelLiveCards
+      parameters:
+        - name: channel
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Active channel live cards hydrated with authoritative Hub execution state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReconcileChannelLiveCardsResponse"
   /api/v1/settings:
     get:
       operationId: getHubSettings
@@ -4743,6 +4795,7 @@ components:
           enum: [read_only, read_write]
         base_ref: { type: string }
         readonly: { type: boolean }
+        show_process: { type: boolean }
         parked_session_id: { type: string }
         explicit_node_id: { type: string }
         preferred_node_id: { type: string }
@@ -6078,3 +6131,92 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/JointCandidateDecisionDTO"
+    UpsertChannelLiveCardRequest:
+      type: object
+      required: [channel, session_key, subject_kind]
+      properties:
+        channel: { type: string }
+        session_key: { type: string }
+        chat_id: { type: string }
+        thread_key: { type: string }
+        chat_type: { type: string }
+        subject_kind: { type: string, enum: [turn, matter] }
+        thread_id: { type: string }
+        turn_id: { type: string }
+        matter_id: { type: string }
+        origin_message_id: { type: string }
+        current_run_id: { type: string }
+        show_process: { type: boolean }
+        title: { type: string }
+        node_id: { type: string }
+        harness: { type: string }
+        model: { type: string }
+        web_url: { type: string }
+        render_state_json: { type: string }
+        last_rendered_version: { type: integer, format: int64 }
+        started_at: { type: string, format: date-time }
+    UpdateChannelLiveCardRequest:
+      type: object
+      properties:
+        current_run_id: { type: string }
+        node_id: { type: string }
+        harness: { type: string }
+        model: { type: string }
+        render_state_json: { type: string }
+        last_rendered_version: { type: integer, format: int64 }
+        settled: { type: boolean }
+    ChannelLiveCardDTO:
+      type: object
+      required: [id, channel, session_key, subject_kind, show_process, render_state_json, last_rendered_version, started_at, updated_at]
+      properties:
+        id: { type: string }
+        channel: { type: string }
+        session_key: { type: string }
+        chat_id: { type: string }
+        thread_key: { type: string }
+        chat_type: { type: string }
+        subject_kind: { type: string, enum: [turn, matter] }
+        thread_id: { type: string }
+        turn_id: { type: string }
+        matter_id: { type: string }
+        origin_message_id: { type: string }
+        current_run_id: { type: string }
+        show_process: { type: boolean }
+        title: { type: string }
+        node_id: { type: string }
+        harness: { type: string }
+        model: { type: string }
+        web_url: { type: string }
+        render_state_json: { type: string }
+        last_rendered_version: { type: integer, format: int64 }
+        started_at: { type: string, format: date-time }
+        settled_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    ReconciledChannelLiveCardDTO:
+      type: object
+      required: [card, phase]
+      properties:
+        card:
+          $ref: "#/components/schemas/ChannelLiveCardDTO"
+        phase:
+          type: string
+          enum: [running, waiting_decision, verifying, completed, failed, canceled]
+        current_run_id: { type: string }
+        node_id: { type: string }
+        harness: { type: string }
+        model: { type: string }
+        final_text: { type: string }
+        error_code: { type: string }
+        error_message: { type: string }
+        tokens_in: { type: integer, format: int64 }
+        tokens_out: { type: integer, format: int64 }
+        cost_usd: { type: number, format: double }
+        finished_at: { type: string, format: date-time }
+    ReconcileChannelLiveCardsResponse:
+      type: object
+      required: [cards]
+      properties:
+        cards:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReconciledChannelLiveCardDTO"

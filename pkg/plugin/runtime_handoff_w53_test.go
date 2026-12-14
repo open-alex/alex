@@ -213,7 +213,7 @@ func TestW53HandoffCardInPlaceUpdateAndLongTaskReply(t *testing.T) {
 		},
 	})
 	rt.mu.Lock()
-	_, trackedPermRun := rt.turns["run_perm_resume"]
+	_, trackedPermRun := rt.runToCard["run_perm_resume"]
 	rt.mu.Unlock()
 	if !trackedPermRun {
 		t.Fatalf("expected permission_gate resumed turn to be tracked when MirrorWebTurns=false")

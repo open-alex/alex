@@ -126,6 +126,7 @@ type ThreadInboxItem struct {
 	RepoDir           string
 	BaseRef           string
 	ReadOnly          bool
+	ShowProcess       *bool
 	PreferredNodeID   string
 	Selector          NodeSelector
 	FallbackHarnesses []string
@@ -183,6 +184,7 @@ type Turn struct {
 	AssistantText   string
 	ActiveRunID     string
 	Status          TurnStatus
+	ShowProcess     *bool
 	TriageMetaJSON  string
 	CreatedAt       time.Time
 	CompletedAt     *time.Time
@@ -249,6 +251,56 @@ type ChannelMessageRef struct {
 	CreatedAt         time.Time
 }
 
+// LiveCardSubjectKind identifies the domain entity tracked by a persisted channel live card.
+type LiveCardSubjectKind string
+
+// LiveCardSubjectKind values separate single-turn reply cards from derived-matter handoff cards.
+const (
+	LiveCardSubjectTurn   LiveCardSubjectKind = "turn"
+	LiveCardSubjectMatter LiveCardSubjectKind = "matter"
+)
+
+// ChannelLiveCard persists an active, platform-agnostic external IM card handle in Hub SQLite so
+// channel plugins recover running/finished cards cleanly across Hub restarts without core FSM coupling.
+type ChannelLiveCard struct {
+	ID                  string
+	TenantID            string
+	OwnerUserID         string
+	Channel             string
+	SessionKey          string
+	ChatID              string
+	ThreadKey           string
+	ChatType            string
+	SubjectKind         LiveCardSubjectKind
+	ThreadID            string
+	TurnID              string
+	MatterID            string
+	OriginMessageID     string
+	CurrentRunID        string
+	ShowProcess         bool
+	Title               string
+	NodeID              string
+	Harness             string
+	Model               string
+	WebURL              string
+	RenderStateJSON     string
+	LastRenderedVersion int64
+	StartedAt           time.Time
+	SettledAt           *time.Time
+	UpdatedAt           time.Time
+}
+
+// ChannelLiveCardPatch carries partial mutable updates to a persisted ChannelLiveCard.
+type ChannelLiveCardPatch struct {
+	CurrentRunID        *string
+	NodeID              *string
+	Harness             *string
+	Model               *string
+	RenderStateJSON     *string
+	LastRenderedVersion *int64
+	SettledAt           *time.Time
+}
+
 // TopicEntry records only material the owner explicitly shared from a thread.
 type TopicEntry struct {
 	ID, SpaceID, Topic, ThreadID, Kind, Body, MatterID string
@@ -290,6 +342,7 @@ type ThreadRepo interface {
 	SetThreadWorktreeScopeIfEmpty(ctx context.Context, scope AuthScope, threadID, worktreeScope string) error
 	CreateTurn(ctx context.Context, scope AuthScope, turn Turn) (Turn, error)
 	GetTurn(ctx context.Context, scope AuthScope, id string) (Turn, error)
+	ListTurnsByIDs(ctx context.Context, scope AuthScope, ids []string) (map[string]Turn, error)
 	// ListTurnsByThread returns the latest limit turns in chronological order.
 	ListTurnsByThread(ctx context.Context, scope AuthScope, threadID string, limit int) ([]Turn, error)
 	// ListLatestTurnsByThreads returns the latest turn per threadID in one batched query.
@@ -333,6 +386,11 @@ type ChannelRoutingRepo interface {
 	RecordChannelMessageRef(ctx context.Context, scope AuthScope, ref ChannelMessageRef) error
 	LookupChannelMessageRef(ctx context.Context, scope AuthScope, channel, externalMessageID string) (ChannelMessageRef, bool, error)
 	PruneChannelMessageRefs(ctx context.Context, olderThan time.Time) (int64, error)
+	UpsertChannelLiveCard(ctx context.Context, scope AuthScope, card ChannelLiveCard) (ChannelLiveCard, error)
+	GetChannelLiveCard(ctx context.Context, scope AuthScope, id string) (ChannelLiveCard, error)
+	UpdateChannelLiveCard(ctx context.Context, scope AuthScope, id string, patch ChannelLiveCardPatch, now time.Time) (ChannelLiveCard, error)
+	ListActiveChannelLiveCards(ctx context.Context, scope AuthScope, channel string) ([]ChannelLiveCard, error)
+	PruneSettledChannelLiveCards(ctx context.Context, olderThan time.Time) (int64, error)
 }
 
 // NativeWorkspaceKey is frozen at scheduling so parking and eviction use the same mount identity.

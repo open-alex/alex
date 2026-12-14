@@ -64,6 +64,7 @@ type SendThreadTurnInput struct {
 	RepoAccessMode    domain.RepoAccessMode
 	BaseRef           string
 	ReadOnly          bool
+	ShowProcess       *bool
 	ParkedSessionID   string
 	ExplicitNodeID    string
 	PreferredNodeID   string
@@ -554,6 +555,7 @@ func (s *Service) enqueueThreadInboxAndMaybeInterrupt(
 			RepoDir:           in.RepoDir,
 			BaseRef:           in.BaseRef,
 			ReadOnly:          in.ReadOnly,
+			ShowProcess:       cloneBoolPtr(in.ShowProcess),
 			PreferredNodeID:   in.PreferredNodeID,
 			Selector:          in.Selector,
 			FallbackHarnesses: in.FallbackHarnesses,
@@ -1078,6 +1080,7 @@ func (s *Service) dispatchThreadTurnNow(
 			Attachments:     in.Attachments,
 			ActiveRunID:     run.ID,
 			Status:          domain.TurnStatusRunning,
+			ShowProcess:     cloneBoolPtr(in.ShowProcess),
 			CreatedAt:       now,
 		})
 		if tErr != nil {
@@ -1101,7 +1104,18 @@ func (s *Service) dispatchThreadTurnNow(
 		if linkedMatter != nil {
 			canResumeToActive := linkedMatter.State == domain.MatterStateIntake || linkedMatter.State == domain.MatterStateVerifying
 			if linkedMatter.State == domain.MatterStateWaitingHuman {
-				canResumeToActive = !hasOpenGateTx(ctx, tx, scope, linkedMatter.ID, linkedMatter.ThreadID)
+				openGate, gCheckErr := hasOpenGateTx(ctx, tx, scope, linkedMatter.ID, linkedMatter.ThreadID)
+				if gCheckErr != nil {
+					return gCheckErr
+				}
+				if !openGate {
+					steps, sErr := tx.Runs().ListStepsByMatter(ctx, scope, linkedMatter.ID)
+					if sErr != nil {
+						return sErr
+					}
+					// Only resume non-DAG turn matters automatically; DAG matters with failed steps require explicit step retry.
+					canResumeToActive = len(steps) == 0
+				}
 			}
 			if canResumeToActive {
 				if err := tx.Matters().TransitionMatterState(ctx, scope, linkedMatter.ID, linkedMatter.State, domain.MatterStateActive, now); err != nil {
@@ -1250,6 +1264,9 @@ func mergeInboxItems(items []domain.ThreadInboxItem) (SendThreadTurnInput, strin
 		}
 		// A merged timer must never lose its read-only constraint to a later message.
 		in.ReadOnly = in.ReadOnly || it.ReadOnly
+		if it.ShowProcess != nil {
+			in.ShowProcess = cloneBoolPtr(it.ShowProcess)
+		}
 		if it.PreferredNodeID != "" {
 			in.PreferredNodeID = it.PreferredNodeID
 		}
@@ -1967,6 +1984,14 @@ func stripMarkdownSyntax(s string) string {
 	return strings.TrimSpace(out)
 }
 
+func cloneBoolPtr(v *bool) *bool {
+	if v == nil {
+		return nil
+	}
+	cp := *v
+	return &cp
+}
+
 func isStaleSessionError(errMsg string) bool {
 	lower := strings.ToLower(strings.TrimSpace(errMsg))
 	if lower == "" {
@@ -2085,6 +2110,9 @@ func (s *Service) handleTurnRunTerminal(ctx context.Context, scope domain.AuthSc
 	fallbacks := filterFallbacks(run.FallbackHarnesses, run.HarnessInstanceID)
 	if !useJointFallback && len(fallbacks) == 0 {
 		s.updateThreadStatusLineOnNonSuccess(ctx, scope, run, now)
+		if s.onTurnTerminal != nil {
+			s.onTurnTerminal(scope.TenantID, run)
+		}
 		if !s.drainThreadInbox(ctx, scope, run.ThreadID) {
 			s.failDerivedMatterTurnMilestone(ctx, scope, run, now)
 		}
@@ -2092,6 +2120,9 @@ func (s *Service) handleTurnRunTerminal(ctx context.Context, scope domain.AuthSc
 	}
 	if !s.retryTurnOnFallback(ctx, scope, run, fallbacks, profiles, useJointFallback, now) {
 		s.updateThreadStatusLineOnNonSuccess(ctx, scope, run, now)
+		if s.onTurnTerminal != nil {
+			s.onTurnTerminal(scope.TenantID, run)
+		}
 		if !s.drainThreadInbox(ctx, scope, run.ThreadID) {
 			s.failDerivedMatterTurnMilestone(ctx, scope, run, now)
 		}

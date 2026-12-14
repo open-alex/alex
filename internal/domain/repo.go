@@ -118,6 +118,7 @@ type MatterRepo interface {
 	CreateProject(ctx context.Context, scope AuthScope, p Project) error
 	CreateMatter(ctx context.Context, scope AuthScope, m Matter) error
 	GetMatter(ctx context.Context, scope AuthScope, id string) (Matter, error)
+	ListMattersByIDs(ctx context.Context, scope AuthScope, ids []string) (map[string]Matter, error)
 	GetMatterByThread(ctx context.Context, scope AuthScope, threadID string) (Matter, bool, error)
 	ListMattersByThreads(ctx context.Context, scope AuthScope, threadIDs []string) (map[string]Matter, error)
 	ListMattersByOriginThread(ctx context.Context, scope AuthScope, originThreadID string) ([]Matter, error)
@@ -143,6 +144,7 @@ type StepRunRepo interface {
 	GetRun(ctx context.Context, scope AuthScope, id string) (Run, error)
 	ListRunsByMatter(ctx context.Context, scope AuthScope, matterID string) ([]Run, error)
 	ListRunsByMatters(ctx context.Context, scope AuthScope, matterIDs []string) ([]Run, error)
+	ListRunsByTurnIDs(ctx context.Context, scope AuthScope, turnIDs []string) (map[string][]Run, error)
 	ListRunsByThread(ctx context.Context, scope AuthScope, threadID string) ([]Run, error)
 	ListActiveRunsByThreads(ctx context.Context, scope AuthScope, threadIDs []string) (map[string][]Run, error)
 	ListRunsByNodeAndStates(ctx context.Context, scope AuthScope, nodeID string, states []RunState) ([]Run, error)
@@ -204,6 +206,7 @@ type GateRepo interface {
 	LatestDecisions(ctx context.Context, scope AuthScope, spaceID string, matterIDs []string) (map[string]Gate, error)
 	ListGatesByMatter(ctx context.Context, scope AuthScope, matterID string) ([]Gate, error)
 	ListOpenGatesByMatters(ctx context.Context, scope AuthScope, matterIDs []string) (map[string][]Gate, error)
+	ListOpenGatesByThreads(ctx context.Context, scope AuthScope, threadIDs []string) (map[string][]Gate, error)
 	ListGatesByThread(ctx context.Context, scope AuthScope, threadID string) ([]Gate, error)
 	DeferGate(ctx context.Context, scope AuthScope, id string, deferredUntil time.Time, note string, updatedAt time.Time) error
 	TransitionGateState(ctx context.Context, scope AuthScope, id string, from, to GateState, chosenOption, note string, resolvedAt *time.Time, updatedAt time.Time) error

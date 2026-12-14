@@ -7,12 +7,18 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/sync/errgroup"
 )
 
-const defaultCardFlushInterval = 300 * time.Millisecond
+const (
+	defaultCardFlushInterval     = 300 * time.Millisecond
+	defaultReconcileInterval     = 60 * time.Second
+	defaultReconcileRetryInitial = 1 * time.Second
+	defaultReconcileRetryMax     = 30 * time.Second
+)
 
 // RuntimeConfig configures the generic Bridge Runtime.
 type RuntimeConfig struct {
@@ -29,6 +35,7 @@ type RuntimeConfig struct {
 	ReceiveUnboundGates *bool  // when true, escalate unbound Gates (e.g. Web/alert) to DefaultOwnerTarget
 	WebBaseURL          string
 	CardFlushInterval   time.Duration
+	ReconcileInterval   time.Duration
 	Logger              *slog.Logger
 }
 
@@ -49,45 +56,137 @@ type SessionBinding struct {
 	UpdatedAt   time.Time   `json:"updated_at"`
 }
 
-type activeTurn struct {
-	sessionKey        string
-	threadID          string
-	turnID            string
-	target            ReplyTarget
-	session           TurnCardSession
-	showProcess       bool
-	reactionMessageID string
-	reactionID        string
-	startedAt         time.Time
-	snap              TurnCardSnapshot
-	lastFlush         time.Time
-	dirty             bool
-	postedSegments    []string
-}
-
-const handoffInPlaceWindow = 15 * time.Minute
+const (
+	handoffInPlaceWindow = 15 * time.Minute
+	settledCardRetention = 24 * time.Hour
+)
 
 type trackedGate struct {
 	req     GateCardRequest
 	receipt GateCardReceipt
 }
 
-type trackedHandoff struct {
-	target         ReplyTarget
-	originMsgID    string
-	session        TurnCardSession
-	title          string
-	nodeID         string
-	harness        string
-	model          string
-	readOnly       bool
-	startedAt      time.Time
-	snap           TurnCardSnapshot
-	lastFlush      time.Time
-	dirty          bool
-	settled        bool
-	activeRunID    string
-	postedSegments []string
+// liveCard is the single unified runtime handle for both direct Turn cards ("turn:<turnID>")
+// and handed-off Matter cards ("matter:<matterID>").
+type liveCard struct {
+	persistedID       atomic.Pointer[string]
+	subjectKind       string // "turn" | "matter"
+	subjectKey        string // "turn:<turnID>" | "matter:<matterID>"
+	sessionKey        string
+	threadID          string
+	turnID            string
+	matterID          string
+	originMsgID       string
+	target            ReplyTarget
+	session           TurnCardSession
+	showProcess       bool
+	readOnly          bool
+	title             string
+	nodeID            string
+	harness           string
+	model             string
+	reactionMessageID string
+	reactionID        string
+	startedAt         time.Time
+	settledAt         time.Time
+	snap              TurnCardSnapshot
+	lastFlush         time.Time
+	dirty             bool
+	settled           bool
+	openingCard       bool   // true while OpenTurnCard is in flight (prevents rapid-terminal double-reply, Opus P2-F)
+	inFlightKey       string // atomic claim under Runtime.mu preventing concurrent reconcile/SSE duplicate sends (Opus P2-A)
+	deliveredReplyKey string // identifies the exact terminal conclusion already delivered; cleared on new run activation (Opus P1-A)
+	pauseFlush        bool   // stops 5s periodic flush when awaiting milestone, waiting for Gate, or awaiting quota fallback
+	activeRunID       string
+	activeRunIDs      map[string]struct{} // tracks parallel DAG runs on matter cards
+	postedSegments    []string
+
+	// version is monotonically incremented under Runtime.mu whenever a snapshot is queued.
+	// sendSem + verMu serialize session.Update per card and drop stale snapshots without holding
+	// any sync.Mutex across network I/O.
+	version         int64
+	sendSem         chan struct{}
+	verMu           sync.Mutex // guards lastSentVersion only
+	lastSentVersion int64
+}
+
+func newLiveCard(subjectKind, subjectKey string) *liveCard {
+	return &liveCard{
+		subjectKind:  subjectKind,
+		subjectKey:   subjectKey,
+		activeRunIDs: make(map[string]struct{}),
+		sendSem:      make(chan struct{}, 1),
+	}
+}
+
+func (c *liveCard) persistedCardID() string {
+	if p := c.persistedID.Load(); p != nil {
+		return *p
+	}
+	return ""
+}
+
+func (c *liveCard) setPersistedCardID(id string) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		c.persistedID.Store(nil)
+		return
+	}
+	cp := id
+	c.persistedID.Store(&cp)
+}
+
+func liveCardSubjectKey(kind, turnID, matterID, fallbackRunID string) string {
+	switch kind {
+	case "matter":
+		return "matter:" + fallbackStr(matterID, fallbackRunID)
+	default:
+		return "turn:" + fallbackStr(turnID, fallbackRunID)
+	}
+}
+
+func turnDeliveryKey(runID string, st TurnState) string {
+	return "turn:" + runID + ":" + string(st)
+}
+
+// matterDeliveryKey identifies a distinct terminal/failure milestone delivery for a matter card.
+// Non-failure waiting_human milestones (e.g. design/merge Gate prompts) return "" so they never
+// suppress subsequent milestones or the final done/verifying conclusion (Opus P1-A).
+func matterDeliveryKey(runID, toState string, isFailure bool) string {
+	if toState == "waiting_human" && !isFailure {
+		return ""
+	}
+	if isFailure {
+		return "matter:" + runID + ":" + toState + ":fail"
+	}
+	return "matter:" + runID + ":" + toState
+}
+
+// claimReplyDeliveryLocked atomically reserves delivery of key under r.mu so concurrent SSE and
+// reconcile paths never emit duplicate final replies (Opus P2-A).
+func claimReplyDeliveryLocked(card *liveCard, key string) bool {
+	if card == nil || key == "" {
+		return true
+	}
+	if card.inFlightKey == key || card.deliveredReplyKey == key {
+		return false
+	}
+	card.inFlightKey = key
+	return true
+}
+
+func (r *Runtime) finishReplyDelivery(card *liveCard, key string, delivered bool) {
+	if card == nil || key == "" {
+		return
+	}
+	r.mu.Lock()
+	if card.inFlightKey == key {
+		card.inFlightKey = ""
+	}
+	if delivered {
+		card.deliveredReplyKey = key
+	}
+	r.mu.Unlock()
 }
 
 // Runtime binds any ChannelPlugin to an Alex Hub via HubAPI (Events + SSE + REST).
@@ -98,13 +197,16 @@ type Runtime struct {
 	logger *slog.Logger
 	now    func() time.Time
 
-	mu          sync.Mutex // guards bindings, threadToKey, matterToKey, turns, gates, handoffs
+	reconcileCh          chan struct{}
+	reconcileLoopRunning atomic.Bool
+
+	mu          sync.Mutex // guards bindings, threadToKey, matterToKey, cards, runToCard, gates
 	bindings    map[string]*SessionBinding
 	threadToKey map[string]string
 	matterToKey map[string]string
-	turns       map[string]*activeTurn
+	cards       map[string]*liveCard
+	runToCard   map[string]*liveCard
 	gates       map[string]*trackedGate
-	handoffs    map[string]*trackedHandoff
 }
 
 // NewRuntime constructs a generic Bridge Runtime for plugin and hub.
@@ -117,6 +219,9 @@ func NewRuntime(hub HubAPI, ch ChannelPlugin, cfg RuntimeConfig) (*Runtime, erro
 	}
 	if cfg.CardFlushInterval <= 0 {
 		cfg.CardFlushInterval = defaultCardFlushInterval
+	}
+	if cfg.ReconcileInterval <= 0 {
+		cfg.ReconcileInterval = defaultReconcileInterval
 	}
 	if cfg.WebBaseURL == "" {
 		cfg.WebBaseURL = hub.BaseURL()
@@ -134,12 +239,13 @@ func NewRuntime(hub HubAPI, ch ChannelPlugin, cfg RuntimeConfig) (*Runtime, erro
 		cfg:         cfg,
 		logger:      logger.With("plugin", ch.Manifest().ID),
 		now:         func() time.Time { return time.Now().UTC() },
+		reconcileCh: make(chan struct{}, 1),
 		bindings:    make(map[string]*SessionBinding),
 		threadToKey: make(map[string]string),
 		matterToKey: make(map[string]string),
-		turns:       make(map[string]*activeTurn),
+		cards:       make(map[string]*liveCard),
+		runToCard:   make(map[string]*liveCard),
 		gates:       make(map[string]*trackedGate),
-		handoffs:    make(map[string]*trackedHandoff),
 	}, nil
 }
 
@@ -148,12 +254,17 @@ func (r *Runtime) Close() error {
 	return nil
 }
 
-// Run hydrates the in-memory channel binding mirror from Hub SQLite, then streams SSE events,
-// flushes streaming turn cards, and runs the ChannelPlugin listener concurrently until canceled.
+// Run hydrates the in-memory channel binding mirror, then streams SSE events, runs the
+// single-flight background card reconciler (triggered by SSE connect/resync and periodic safety
+// ticks), flushes streaming turn cards, and runs the ChannelPlugin listener concurrently until canceled.
 func (r *Runtime) Run(ctx context.Context) error {
 	r.syncBindingsFromHub(ctx)
 
 	g, gCtx := errgroup.WithContext(ctx)
+
+	g.Go(func() error {
+		return r.runReconcileLoop(gCtx)
+	})
 
 	g.Go(func() error {
 		return r.hub.StreamEvents(gCtx, func(ev SSEEvent) {
@@ -322,13 +433,13 @@ func (r *Runtime) handleSlashCommand(ctx context.Context, msg InboundMessage, te
 			if err := r.persistBindingPrefs(ctx, msg.Target, nil, nil, &val); err != nil {
 				return r.plugin.SendText(ctx, msg.Target, "更新过程显示失败："+err.Error())
 			}
-			return r.plugin.SendText(ctx, msg.Target, "已**开启**过程显示：后续对话将实时展示思考与工具调用折叠面板。")
+			return r.plugin.SendText(ctx, msg.Target, "已**开启**过程显示：从你的下一条消息开始生效，正在进行的任务保持原来的显示方式。")
 		case "off", "false", "0", "no", "关", "关闭":
 			val := false
 			if err := r.persistBindingPrefs(ctx, msg.Target, nil, nil, &val); err != nil {
 				return r.plugin.SendText(ctx, msg.Target, "更新过程显示失败："+err.Error())
 			}
-			return r.plugin.SendText(ctx, msg.Target, "已**关闭**过程显示：后续对话将跳过思考/工具卡片，完成后直接回复最终结果。")
+			return r.plugin.SendText(ctx, msg.Target, "已**关闭**过程显示：从你的下一条消息开始生效，正在进行的任务保持原来的显示方式。")
 		default:
 			return r.plugin.SendText(ctx, msg.Target, "用法：`/process on`（显示过程）或 `/process off`（仅直接回复结果）")
 		}
@@ -578,6 +689,7 @@ func (r *Runtime) dispatchPromptTurn(ctx context.Context, target ReplyTarget, pr
 		showProcess = *route.Binding.Prefs.ShowProcess
 	}
 
+	showProcessSnap := showProcess
 	sent, err := r.hub.SendThreadTurn(ctx, route.Thread.ID, SendThreadTurnRequest{
 		Prompt:            prompt,
 		Quoted:            quoted,
@@ -591,6 +703,7 @@ func (r *Runtime) dispatchPromptTurn(ctx context.Context, target ReplyTarget, pr
 		SourceMessageID:   target.ReplyToMessageID,
 		ParentMessageID:   target.ParentMessageID,
 		Origin:            "channel",
+		ShowProcess:       &showProcessSnap,
 	})
 	if err != nil {
 		if sendErr := r.plugin.SendText(ctx, target, "派发失败："+err.Error()); sendErr != nil {
@@ -640,16 +753,70 @@ func (r *Runtime) dispatchPromptTurn(ctx context.Context, target ReplyTarget, pr
 		WebURL:   r.threadWebURL(route.Thread.ID),
 	}
 
-	var cardSess TurnCardSession
-	var reactionID string
+	subjKey := liveCardSubjectKey("turn", sent.Turn.ID, "", run.ID)
+	card := newLiveCard("turn", subjKey)
+	card.sessionKey = key
+	card.threadID = route.Thread.ID
+	card.turnID = sent.Turn.ID
+	card.matterID = matterID
+	card.originMsgID = target.ReplyToMessageID
+	card.target = target
+	card.showProcess = showProcess
+	card.title = cardTitle
+	card.nodeID = run.NodeID
+	card.harness = snap.Harness
+	card.model = snap.Model
+	card.reactionMessageID = target.ReplyToMessageID
+	card.startedAt = now
+	card.snap = snap
+	card.lastFlush = now
+	card.activeRunID = run.ID
+	if run.ID != "" {
+		card.activeRunIDs[run.ID] = struct{}{}
+	}
+
+	// Register in-memory and persist empty-handle row BEFORE OpenTurnCard so rapid terminal events
+	// (e.g. node_rejected) or crashes during card creation never lose the final reply (Opus P1-1, P2-6, P2-9).
+	card.openingCard = showProcess
+	r.mu.Lock()
+	r.cards[subjKey] = card
+	if run.ID != "" {
+		r.runToCard[run.ID] = card
+	}
+	r.mu.Unlock()
+	r.persistNewLiveCard(ctx, card)
+
 	if showProcess {
-		cardSess, err = r.plugin.OpenTurnCard(ctx, TurnCardOpenRequest{
+		// Re-read the latest snapshot in case run.terminal arrived before OpenTurnCard began (Opus P2-F).
+		r.mu.Lock()
+		openSnap := cloneSnapshot(card.snap)
+		r.mu.Unlock()
+		cardSess, openErr := r.plugin.OpenTurnCard(ctx, TurnCardOpenRequest{
 			Target:   target,
-			Snapshot: snap,
+			Snapshot: openSnap,
 		})
-		if err != nil {
-			r.logger.Warn("open turn card failed", "run_id", run.ID, "err", err)
-			return err
+		if openErr != nil {
+			r.logger.Warn("open turn card failed", "run_id", run.ID, "err", openErr)
+			r.mu.Lock()
+			card.openingCard = false
+			alreadySettled := card.settled
+			dKey := turnDeliveryKey(card.activeRunID, card.snap.State)
+			claimed := alreadySettled && claimReplyDeliveryLocked(card, dKey)
+			fallbackSnap := cloneSnapshot(card.snap)
+			fallbackVer := card.version
+			posted := slices.Clone(card.postedSegments)
+			r.mu.Unlock()
+			if claimed {
+				ok := r.deliverDirectTurnReply(ctx, run.ID, target, fallbackSnap, posted)
+				r.finishReplyDelivery(card, dKey, ok)
+				if ok {
+					r.settlePersistedCard(ctx, card, fallbackVer)
+				}
+			}
+			return openErr
+		}
+		if pcs, okP := cardSess.(PersistableCardSession); okP {
+			pcs.SetOnStateChange(r.makeCardStateChangeHook(card))
 		}
 		if msgID := strings.TrimSpace(cardSess.MessageID()); msgID != "" {
 			if refErr := r.hub.RecordChannelMessageRef(ctx, RecordChannelMessageRefRequest{
@@ -661,36 +828,82 @@ func (r *Runtime) dispatchPromptTurn(ctx context.Context, target ReplyTarget, pr
 				r.logger.Debug("record outbound turn card message ref failed", "message_id", msgID, "err", refErr)
 			}
 		}
-	} else if rp, ok := r.plugin.(ReactionPlugin); ok && target.ReplyToMessageID != "" {
+		var (
+			replaySnap   TurnCardSnapshot
+			replayVer    int64
+			dKey         string
+			claimedReply bool
+		)
+		r.mu.Lock()
+		card.openingCard = false
+		card.session = cardSess
+		alreadySettled := card.settled
+		if alreadySettled || card.dirty {
+			card.version++
+			replayVer = card.version
+			replaySnap = cloneSnapshot(card.snap)
+			card.dirty = false
+		}
+		if alreadySettled {
+			dKey = turnDeliveryKey(card.activeRunID, card.snap.State)
+			claimedReply = claimReplyDeliveryLocked(card, dKey)
+		}
+		posted := slices.Clone(card.postedSegments)
+		r.mu.Unlock()
+		r.updatePersistedCardHandle(ctx, card, cardSess)
+		if replayVer > 0 && (!alreadySettled || openSnap.State != replaySnap.State || openSnap.Markdown != replaySnap.Markdown) {
+			if uErr := r.sendCardSnapshot(ctx, card, cardSess, replayVer, replaySnap); uErr != nil {
+				r.logger.Warn("replay buffered turn state after card open failed", "run_id", run.ID, "err", uErr)
+				if claimedReply {
+					ok := r.deliverDirectTurnReply(ctx, run.ID, target, replaySnap, posted)
+					r.finishReplyDelivery(card, dKey, ok)
+					if ok {
+						r.settlePersistedCard(ctx, card, replayVer)
+					}
+					return nil
+				}
+			}
+		}
+		if claimedReply {
+			r.finishReplyDelivery(card, dKey, true)
+			r.settlePersistedCard(ctx, card, replayVer)
+		}
+		return nil
+	}
+	if rp, ok := r.plugin.(ReactionPlugin); ok && target.ReplyToMessageID != "" {
 		if rid, rErr := rp.AddWorkingReaction(ctx, target.ReplyToMessageID); rErr == nil {
-			reactionID = rid
+			r.mu.Lock()
+			settledAlready := card.settled
+			if !settledAlready {
+				card.reactionID = rid
+			}
+			r.mu.Unlock()
+			if settledAlready {
+				_ = rp.RemoveReaction(ctx, target.ReplyToMessageID, rid) //nolint:errcheck // best-effort cleanup if turn already settled
+			}
 		} else {
 			r.logger.Debug("add working reaction skipped", "message_id", target.ReplyToMessageID, "err", rErr)
 		}
 	}
-
-	r.mu.Lock()
-	r.turns[run.ID] = &activeTurn{
-		sessionKey:        key,
-		threadID:          route.Thread.ID,
-		turnID:            sent.Turn.ID,
-		target:            target,
-		session:           cardSess,
-		showProcess:       showProcess,
-		reactionMessageID: target.ReplyToMessageID,
-		reactionID:        reactionID,
-		startedAt:         now,
-		snap:              snap,
-		lastFlush:         now,
-	}
-	r.mu.Unlock()
 	return nil
 }
 
 func (r *Runtime) handleSSEEvent(ctx context.Context, ev SSEEvent) {
 	switch {
+	case ev.Event == "system.resync":
+		if r.reconcileLoopRunning.Load() {
+			// Single-flight background reconcile so SSE consumer never blocks on Hub/Feishu I/O (Opus P1-2).
+			r.scheduleReconcile()
+		} else {
+			r.syncBindingsFromHub(ctx)
+			if err := r.reconcileActiveLiveCards(ctx); err != nil {
+				r.logger.Debug("sync reconcile on system.resync failed", "err", err)
+			}
+		}
 	case ev.Event == "turn.created":
 		r.handleTurnCreatedSSE(ctx, ev)
+	case ev.Event == "turn.terminal":
+		r.handleTurnTerminalSSE(ctx, ev)
 	case strings.HasPrefix(ev.Event, "run."):
 		r.handleRunSSE(ctx, ev)
 	case ev.Event == "gate.opened":
@@ -720,10 +933,14 @@ func (r *Runtime) handleTurnCreatedSSE(ctx context.Context, ev SSEEvent) {
 	if threadID == "" || runID == "" {
 		return
 	}
+	subjKey := liveCardSubjectKey("turn", turnID, "", runID)
 	lookupBinding := func() (string, *SessionBinding, bool) {
 		r.mu.Lock()
 		defer r.mu.Unlock()
-		if _, exists := r.turns[runID]; exists {
+		if _, exists := r.runToCard[runID]; exists {
+			return "", nil, true
+		}
+		if _, exists := r.cards[subjKey]; exists {
 			return "", nil, true
 		}
 		key, ok := r.threadToKey[threadID]
@@ -751,13 +968,21 @@ func (r *Runtime) handleTurnCreatedSSE(ctx context.Context, ev SSEEvent) {
 		return
 	}
 	r.mu.Lock()
-	if _, exists := r.turns[runID]; exists {
+	if _, exists := r.runToCard[runID]; exists {
+		r.mu.Unlock()
+		return
+	}
+	if _, exists := r.cards[subjKey]; exists {
 		r.mu.Unlock()
 		return
 	}
 	target := b.Target
 	target.ReplyToMessageID = strings.TrimSpace(strVal(ev.Data, "source_message_id"))
+	// Prefer the inbound Turn's persisted show_process snapshot over live binding preference.
 	showProcess := r.effectiveShowProcessLocked(b)
+	if rawSP, ok := ev.Data["show_process"].(bool); ok {
+		showProcess = rawSP
+	}
 	cardTitle := ""
 	if b.ThreadKind == "matter" {
 		cardTitle = b.Title
@@ -778,9 +1003,10 @@ func (r *Runtime) handleTurnCreatedSSE(ctx context.Context, ev SSEEvent) {
 			phase = "正在处理排队消息…"
 		}
 	}
+	matterID := strVal(ev.Data, "matter_id")
 	snap := TurnCardSnapshot{
 		State:    TurnStateRunning,
-		MatterID: strVal(ev.Data, "matter_id"),
+		MatterID: matterID,
 		RunID:    runID,
 		Title:    cardTitle,
 		Harness:  strVal(ev.Data, "harness"),
@@ -807,144 +1033,482 @@ func (r *Runtime) handleTurnCreatedSSE(ctx context.Context, ev SSEEvent) {
 			}
 		}
 	}
+	card := newLiveCard("turn", subjKey)
+	card.sessionKey = key
+	card.threadID = threadID
+	card.turnID = turnID
+	card.matterID = matterID
+	card.originMsgID = target.ReplyToMessageID
+	card.target = target
+	card.session = cardSess
+	card.showProcess = showProcess
+	card.title = cardTitle
+	card.harness = snap.Harness
+	card.model = snap.Model
+	card.startedAt = now
+	card.snap = snap
+	card.lastFlush = now
+	card.activeRunID = runID
+	card.activeRunIDs[runID] = struct{}{}
+
 	r.mu.Lock()
-	r.turns[runID] = &activeTurn{
-		sessionKey:  key,
-		threadID:    threadID,
-		turnID:      turnID,
-		target:      target,
-		session:     cardSess,
-		showProcess: showProcess,
-		startedAt:   now,
-		snap:        snap,
-		lastFlush:   now,
-	}
+	r.cards[subjKey] = card
+	r.runToCard[runID] = card
 	r.mu.Unlock()
+
+	// Always persist turn tracking rows (even when show_process=false) so restarts or SSE drops
+	// never lose the final reply (Opus P1-1).
+	r.persistNewLiveCard(ctx, card)
+}
+
+func (r *Runtime) handleTurnTerminalSSE(ctx context.Context, ev SSEEvent) {
+	turnID := strings.TrimSpace(strVal(ev.Data, "turn_id"))
+	runID := strings.TrimSpace(strVal(ev.Data, "run_id"))
+	if turnID == "" && runID == "" {
+		return
+	}
+	now := r.now()
+	r.mu.Lock()
+	card := r.lookupCardLocked(runID, turnID, "")
+	if card == nil || card.subjectKind != "turn" || card.settled {
+		r.mu.Unlock()
+		return
+	}
+	effectiveRunID := fallbackStr(runID, card.activeRunID)
+	deferToOpen := card.showProcess && card.session == nil && card.openingCard
+	dKey := ""
+	if !deferToOpen {
+		dKey = turnDeliveryKey(effectiveRunID, TurnStateFailed)
+		if !claimReplyDeliveryLocked(card, dKey) {
+			r.mu.Unlock()
+			return
+		}
+	}
+	errMsg := strings.TrimSpace(strVal(ev.Data, "error_message"))
+	card.snap.Elapsed = max(0, now.Sub(card.startedAt))
+	if tokIn := int64Val(ev.Data, "tokens_in"); tokIn > 0 {
+		card.snap.TokensIn = tokIn
+	}
+	if tokOut := int64Val(ev.Data, "tokens_out"); tokOut > 0 {
+		card.snap.TokensOut = tokOut
+	}
+	if cost := floatVal(ev.Data, "cost_usd"); cost > 0 {
+		card.snap.CostUSD = cost
+	}
+	card.snap.State = TurnStateFailed
+	card.snap.Phase = "执行失败"
+	card.snap.ErrorMessage = fallbackStr(errMsg, "额度或限流受限，未能找到可用备选执行节点")
+	for i := range card.snap.Tools {
+		if card.snap.Tools[i].Status == "running" {
+			card.snap.Tools[i].Status = "error"
+		}
+	}
+	if b := r.bindings[card.sessionKey]; b != nil && (b.ActiveRunID == runID || b.ActiveRunID == card.activeRunID) {
+		b.ActiveRunID = ""
+		b.UpdatedAt = now
+	}
+	card.settled = true
+	card.pauseFlush = true
+	card.settledAt = now
+	card.lastFlush = now
+	card.dirty = false
+	clear(card.activeRunIDs)
+	card.version++
+	sendVer := card.version
+	snapCopy := cloneSnapshot(card.snap)
+	showProcess := card.showProcess
+	sess := card.session
+	target := card.target
+	reactionMsgID := card.reactionMessageID
+	reactionID := card.reactionID
+	postedSegments := slices.Clone(card.postedSegments)
+	r.mu.Unlock()
+
+	if reactionMsgID != "" && reactionID != "" {
+		if rp, ok := r.plugin.(ReactionPlugin); ok {
+			if err := rp.RemoveReaction(ctx, reactionMsgID, reactionID); err != nil {
+				r.logger.Debug("remove working reaction failed", "message_id", reactionMsgID, "err", err)
+			}
+		}
+	}
+	if deferToOpen {
+		return
+	}
+	delivered := true
+	if !showProcess || sess == nil {
+		delivered = r.deliverDirectTurnReply(ctx, effectiveRunID, target, snapCopy, postedSegments)
+	} else if err := r.sendCardSnapshot(ctx, card, sess, sendVer, snapCopy); err != nil {
+		r.logger.Warn("settle paused turn card on turn.terminal failed", "subject", card.subjectKey, "err", err)
+		delivered = r.deliverDirectTurnReply(ctx, effectiveRunID, target, snapCopy, postedSegments)
+	}
+	r.finishReplyDelivery(card, dKey, delivered)
+	if delivered {
+		r.settlePersistedCard(ctx, card, sendVer)
+	}
 }
 
 func (r *Runtime) handleRunSSE(ctx context.Context, ev SSEEvent) {
-	runID := strVal(ev.Data, "run_id")
+	runID := strings.TrimSpace(strVal(ev.Data, "run_id"))
 	if runID == "" {
 		return
 	}
-
-	r.mu.Lock()
-	turn, ok := r.turns[runID]
-	if !ok {
-		r.mu.Unlock()
-		r.handleHandoffRunSSE(ctx, ev, runID)
-		return
-	}
-
-	now := r.now()
-	turn.snap.Elapsed = max(0, now.Sub(turn.startedAt))
-	if h := strVal(ev.Data, "harness_instance_id"); h != "" {
-		turn.snap.Harness = h
-	}
-	if m := strVal(ev.Data, "model"); m != "" {
-		turn.snap.Model = m
-	}
-	if n := strVal(ev.Data, "node_id"); n != "" {
-		turn.snap.NodeID = n
-	}
-
+	turnID := strings.TrimSpace(strVal(ev.Data, "turn_id"))
+	matterID := strings.TrimSpace(strVal(ev.Data, "matter_id"))
 	kind := strVal(ev.Data, "kind")
 	summary := strVal(ev.Data, "summary")
 	text := strVal(ev.Data, "text")
 	terminal := boolVal(ev.Data, "terminal")
-	flushNow := false
-
-	switch kind {
-	case "started":
-		turn.snap.Phase = "Agent 已启动，正在思考…"
-		turn.dirty = true
-	case "progress":
-		if summary != "" {
-			turn.snap.Phase = summary
-			turn.dirty = true
-		}
-	case "tool_call":
-		applyToolActivity(&turn.snap.Tools, summary)
-		turn.snap.Phase = "执行工具：" + summary
-		turn.dirty = true
-	case "message", "message_delta":
-		if text != "" {
-			turn.snap.Markdown = text
-			turn.snap.Phase = "正在输出回复…"
-			turn.dirty = true
-		} else if summary != "" && turn.snap.Markdown == "" {
-			turn.snap.Markdown = summary
-			turn.dirty = true
-		}
-	case "terminal":
+	if kind == "terminal" {
 		terminal = true
 	}
 
-	var needTranscript bool
-	var session TurnCardSession
-	var snapCopy TurnCardSnapshot
-	var showProcess bool
-	var target ReplyTarget
-	var reactionMsgID, reactionID string
-	var postedSegments []string
+	r.mu.Lock()
+	card := r.lookupCardLocked(runID, turnID, matterID)
+	if card == nil {
+		r.mu.Unlock()
+		return
+	}
+	// For quiet (show_process=false) matter cards, still reset deliveredReplyKey/activeRunID on a new
+	// run's started event so retries after an intermediate milestone deliver the final conclusion (Opus P1-A),
+	// while ignoring all progress/tool/delta events (Opus P1-2).
+	if card.subjectKind == "matter" && (!card.showProcess || card.session == nil) {
+		var reactivateQuiet bool
+		var quietRunSwap bool
+		if kind == "started" {
+			if card.settled {
+				card.settled = false
+				card.settledAt = time.Time{}
+				reactivateQuiet = true
+			}
+			card.deliveredReplyKey = ""
+			if card.activeRunID != runID {
+				card.activeRunID = runID
+				quietRunSwap = true
+			}
+			card.activeRunIDs[runID] = struct{}{}
+			r.runToCard[runID] = card
+		}
+		r.mu.Unlock()
+		if quietRunSwap || reactivateQuiet {
+			r.updatePersistedCardRun(ctx, card, runID, strings.TrimSpace(strVal(ev.Data, "node_id")), strings.TrimSpace(strVal(ev.Data, "harness_instance_id")), strings.TrimSpace(strVal(ev.Data, "model")), reactivateQuiet)
+		}
+		return
+	}
+
+	now := r.now()
+	var (
+		needPersistRun bool
+		reactivateCard bool
+		newNodeID      string
+		newHarness     string
+		newModel       string
+	)
+	if card.subjectKind == "turn" {
+		// Quota fallback or stale-session cold retry swaps run_id under the SAME turn_id.
+		if !terminal && card.activeRunID != runID {
+			if card.settled {
+				reactivateCard = true
+			}
+			card.activeRunID = runID
+			card.activeRunIDs[runID] = struct{}{}
+			r.runToCard[runID] = card
+			card.settled = false
+			card.pauseFlush = false
+			card.deliveredReplyKey = ""
+			card.settledAt = time.Time{}
+			card.snap.State = TurnStateRunning
+			card.snap.RunID = runID
+			card.snap.ErrorMessage = ""
+			card.dirty = true
+			if b := r.bindings[card.sessionKey]; b != nil && b.ThreadID == card.threadID {
+				b.ActiveRunID = runID
+				b.UpdatedAt = now
+			}
+			needPersistRun = true
+		} else if card.settled {
+			// Ignore duplicate/late run events (including duplicate run.terminal after reconcile, Opus P2-A).
+			r.mu.Unlock()
+			return
+		}
+	} else {
+		// Matter card: track activeRunIDs as a set so parallel DAG steps do not thrash elapsed/status (Opus P2-6).
+		if !terminal {
+			if kind == "started" {
+				card.deliveredReplyKey = ""
+			}
+			if card.settled && kind == "started" {
+				card.startedAt = now
+				card.snap.Tools = nil
+				card.settled = false
+				card.settledAt = time.Time{}
+				reactivateCard = true
+			} else if card.settled {
+				r.mu.Unlock()
+				return
+			}
+			if card.pauseFlush && kind == "started" {
+				card.pauseFlush = false
+				reactivateCard = true
+			}
+			if _, seen := card.activeRunIDs[runID]; !seen {
+				card.activeRunIDs[runID] = struct{}{}
+				r.runToCard[runID] = card
+				needPersistRun = true
+			}
+			if card.activeRunID != runID {
+				card.activeRunID = runID
+				needPersistRun = true
+			}
+			card.snap.State = TurnStateRunning
+			card.snap.RunID = runID
+			card.snap.ErrorMessage = ""
+		} else if card.settled {
+			// Ignore duplicate terminal events for already settled single-run matters.
+			r.mu.Unlock()
+			return
+		}
+	}
+
+	card.snap.RunID = runID
+	card.snap.Elapsed = max(0, now.Sub(card.startedAt))
+	if h := strings.TrimSpace(strVal(ev.Data, "harness_instance_id")); h != "" {
+		card.harness = h
+		card.snap.Harness = h
+		newHarness = h
+	}
+	if m := strings.TrimSpace(strVal(ev.Data, "model")); m != "" {
+		card.model = m
+		card.snap.Model = m
+		newModel = m
+	}
+	if n := strings.TrimSpace(strVal(ev.Data, "node_id")); n != "" {
+		card.nodeID = n
+		card.snap.NodeID = n
+		newNodeID = n
+	}
+
+	switch kind {
+	case "started":
+		if card.subjectKind == "matter" {
+			card.snap.Phase = fmt.Sprintf("已在 %s 启动执行…", fallbackStr(card.nodeID, "执行节点"))
+		} else {
+			card.snap.Phase = "Agent 已启动，正在思考…"
+		}
+		card.dirty = true
+	case "progress":
+		if card.showProcess && summary != "" {
+			card.snap.Phase = summary
+			card.dirty = true
+		}
+	case "tool_call":
+		if card.showProcess {
+			applyToolActivity(&card.snap.Tools, summary)
+			card.snap.Phase = "执行工具：" + summary
+			card.dirty = true
+		}
+	case "tool_result":
+		if card.showProcess {
+			completeToolActivity(&card.snap.Tools, summary, "done")
+			card.dirty = true
+		}
+	case "tool_error":
+		if card.showProcess {
+			completeToolActivity(&card.snap.Tools, summary, "error")
+			card.dirty = true
+		}
+	case "message", "message_delta":
+		switch {
+		case card.subjectKind == "matter":
+			card.snap.Phase = "正在整理结论…"
+			card.dirty = true
+		case text != "":
+			card.snap.Markdown = text
+			card.snap.Phase = "正在输出回复…"
+			card.dirty = true
+		case summary != "" && card.snap.Markdown == "":
+			card.snap.Markdown = summary
+			card.dirty = true
+		}
+	}
+
+	var (
+		flushNow       bool
+		settleDB       bool
+		needTranscript bool
+		deferToOpen    bool
+		claimedReply   bool
+		dKey           string
+		sendVer        int64
+		snapCopy       TurnCardSnapshot
+		showProcess    = card.showProcess
+		subjectKind    = card.subjectKind
+		sess           = card.session
+		opening        = card.openingCard
+		target         = card.target
+		reactionMsgID  = card.reactionMessageID
+		reactionID     = card.reactionID
+		postedSegments []string
+	)
 
 	if terminal {
+		delete(card.activeRunIDs, runID)
 		termState := strVal(ev.Data, "terminal_state")
-		turn.snap.TokensIn = int64Val(ev.Data, "tokens_in")
-		turn.snap.TokensOut = int64Val(ev.Data, "tokens_out")
-		turn.snap.CostUSD = floatVal(ev.Data, "cost_usd")
-		turn.snap.ErrorMessage = strVal(ev.Data, "error_message")
-		if text != "" {
-			turn.snap.Markdown = text
-		} else if turn.snap.Markdown == "" && summary != "" {
-			turn.snap.Markdown = summary
-		}
-		if turn.snap.Markdown == "" {
-			needTranscript = true
-		}
-		for i := range turn.snap.Tools {
-			if turn.snap.Tools[i].Status == "running" {
-				turn.snap.Tools[i].Status = "done"
+		errorCode := strings.TrimSpace(strVal(ev.Data, "error_code"))
+		errMsg := strings.TrimSpace(strVal(ev.Data, "error_message"))
+		card.snap.TokensIn = int64Val(ev.Data, "tokens_in")
+		card.snap.TokensOut = int64Val(ev.Data, "tokens_out")
+		card.snap.CostUSD = floatVal(ev.Data, "cost_usd")
+
+		switch {
+		case card.subjectKind == "turn":
+			isQuotaOrRateLimit := termState == "failed_quota" ||
+				(termState == "failed_transient" && errorCode == "rate_limited")
+			if isQuotaOrRateLimit {
+				// Pause without settling or emitting a premature failure reply while Hub attempts
+				// fallback handoff; if fallback exhausts, turn.terminal or reconcile will settle (Opus P2-2).
+				card.snap.Phase = "配额或限流受限，正在尝试备选执行节点…"
+				card.pauseFlush = true
+				card.lastFlush = now
+				card.dirty = false
+				if card.showProcess && card.session != nil {
+					card.version++
+					sendVer = card.version
+					snapCopy = cloneSnapshot(card.snap)
+					flushNow = true
+				}
+				break
 			}
-		}
-		switch termState {
-		case "canceled":
-			turn.snap.State = TurnStateCanceled
-			turn.snap.Phase = "已中断"
-		case "succeeded", "":
-			turn.snap.State = TurnStateCompleted
-			turn.snap.Phase = "已完成"
+			card.snap.ErrorMessage = errMsg
+			if text != "" {
+				card.snap.Markdown = text
+			} else if card.snap.Markdown == "" && summary != "" {
+				card.snap.Markdown = summary
+			}
+			if card.snap.Markdown == "" {
+				needTranscript = true
+			}
+			toolFinal := "done"
+			if termState != "succeeded" && termState != "" && termState != "canceled" {
+				toolFinal = "error"
+			}
+			for i := range card.snap.Tools {
+				if card.snap.Tools[i].Status == "running" {
+					card.snap.Tools[i].Status = toolFinal
+				}
+			}
+			switch termState {
+			case "canceled":
+				card.snap.State = TurnStateCanceled
+				card.snap.Phase = "已中断"
+			case "succeeded", "":
+				card.snap.State = TurnStateCompleted
+				card.snap.Phase = "已完成"
+			default:
+				card.snap.State = TurnStateFailed
+				card.snap.Phase = "执行失败"
+				if card.snap.ErrorMessage == "" {
+					card.snap.ErrorMessage = summary
+				}
+			}
+			if b := r.bindings[card.sessionKey]; b != nil && b.ActiveRunID == runID {
+				b.ActiveRunID = ""
+				b.UpdatedAt = now
+			}
+			card.settled = true
+			card.pauseFlush = true
+			card.settledAt = now
+			card.lastFlush = now
+			card.dirty = false
+			card.version++
+			sendVer = card.version
+			postedSegments = slices.Clone(card.postedSegments)
+			snapCopy = cloneSnapshot(card.snap)
+			settleDB = true
+			if showProcess && sess == nil && opening {
+				// OpenTurnCard is currently in flight on dispatchPromptTurn; let it render the final
+				// snapshot once when it returns instead of emitting a duplicate direct reply (Opus P2-F).
+				deferToOpen = true
+			} else {
+				dKey = turnDeliveryKey(runID, card.snap.State)
+				claimedReply = claimReplyDeliveryLocked(card, dKey)
+				flushNow = claimedReply
+			}
+		case len(card.activeRunIDs) > 0:
+			// Parallel DAG matter still has other running steps; keep card running and wait for
+			// remaining steps or matter.milestone (Opus P2-6).
+			if termState != "succeeded" && termState != "" && termState != "canceled" {
+				completeToolActivity(&card.snap.Tools, summary, "error")
+			} else {
+				completeToolActivity(&card.snap.Tools, summary, "done")
+			}
+			card.dirty = true
+			if now.Sub(card.lastFlush) >= r.cfg.CardFlushInterval {
+				card.lastFlush = now
+				card.dirty = false
+				card.version++
+				sendVer = card.version
+				snapCopy = cloneSnapshot(card.snap)
+				flushNow = true
+			}
 		default:
-			turn.snap.State = TurnStateFailed
-			turn.snap.Phase = "执行失败"
-			if turn.snap.ErrorMessage == "" {
-				turn.snap.ErrorMessage = summary
+			toolFinal := "done"
+			if termState != "succeeded" && termState != "" && termState != "canceled" {
+				toolFinal = "error"
 			}
+			for i := range card.snap.Tools {
+				if card.snap.Tools[i].Status == "running" {
+					card.snap.Tools[i].Status = toolFinal
+				}
+			}
+			isQuotaOrRateLimit := termState == "failed_quota" ||
+				(termState == "failed_transient" && errorCode == "rate_limited")
+			switch {
+			case termState == "succeeded" || termState == "":
+				// Freeze elapsed and pause 5s ticks while waiting for matter.milestone or open Gate (Opus P1-1).
+				card.snap.Phase = "执行完成，正在汇总回传…"
+				card.pauseFlush = true
+			case termState == "canceled":
+				card.snap.State = TurnStateCanceled
+				card.snap.Phase = "已中断"
+				card.settled = true
+				card.pauseFlush = true
+				card.settledAt = now
+				settleDB = true
+			case isQuotaOrRateLimit:
+				// Pause 5s ticks while Hub attempts fallback; next run.started will unpause.
+				card.snap.Phase = "配额或限流受限，正在尝试备选执行节点…"
+				card.pauseFlush = true
+			default:
+				card.snap.State = TurnStateFailed
+				card.snap.Phase = "执行失败"
+				card.snap.ErrorMessage = fallbackStr(errMsg, summary)
+				card.snap.Markdown = fmt.Sprintf("子任务 **%s** 在 **%s** 执行失败。", card.title, fallbackStr(card.nodeID, "执行节点"))
+				card.settled = true
+				card.pauseFlush = true
+				card.settledAt = now
+				settleDB = true
+			}
+			card.lastFlush = now
+			card.dirty = false
+			card.version++
+			sendVer = card.version
+			snapCopy = cloneSnapshot(card.snap)
+			flushNow = true
 		}
-		if b := r.bindings[turn.sessionKey]; b != nil && b.ActiveRunID == runID {
-			b.ActiveRunID = ""
-			b.UpdatedAt = now
-		}
-		delete(r.turns, runID)
-		session = turn.session
-		showProcess = turn.showProcess
-		target = turn.target
-		reactionMsgID = turn.reactionMessageID
-		reactionID = turn.reactionID
-		postedSegments = slices.Clone(turn.postedSegments)
-		snapCopy = cloneSnapshot(turn.snap)
-		flushNow = true
-	} else if turn.showProcess && turn.dirty && now.Sub(turn.lastFlush) >= r.cfg.CardFlushInterval {
-		turn.lastFlush = now
-		turn.dirty = false
-		session = turn.session
-		showProcess = true
-		snapCopy = cloneSnapshot(turn.snap)
+	} else if card.showProcess && card.session != nil && card.dirty && now.Sub(card.lastFlush) >= r.cfg.CardFlushInterval {
+		card.lastFlush = now
+		card.dirty = false
+		card.version++
+		sendVer = card.version
+		snapCopy = cloneSnapshot(card.snap)
 		flushNow = true
 	}
 	r.mu.Unlock()
 
-	if terminal {
+	if needPersistRun && !settleDB {
+		r.updatePersistedCardRun(ctx, card, runID, newNodeID, newHarness, newModel, reactivateCard)
+	}
+	if terminal && subjectKind == "turn" && settleDB {
 		if reactionMsgID != "" && reactionID != "" {
 			if rp, ok := r.plugin.(ReactionPlugin); ok {
 				if err := rp.RemoveReaction(ctx, reactionMsgID, reactionID); err != nil {
@@ -952,6 +1516,34 @@ func (r *Runtime) handleRunSSE(ctx context.Context, ev SSEEvent) {
 				}
 			}
 		}
+	}
+	if deferToOpen {
+		if needTranscript {
+			if recovered, err := r.hub.GetRunTranscript(ctx, runID); err == nil && recovered != "" {
+				var (
+					postSess TurnCardSession
+					postVer  int64
+					postSnap TurnCardSnapshot
+				)
+				r.mu.Lock()
+				if card.snap.Markdown == "" {
+					card.snap.Markdown = recovered
+				}
+				if card.session != nil && !card.openingCard {
+					card.version++
+					postVer = card.version
+					postSess = card.session
+					postSnap = cloneSnapshot(card.snap)
+				}
+				r.mu.Unlock()
+				if postSess != nil {
+					if err := r.sendCardSnapshot(ctx, card, postSess, postVer, postSnap); err != nil {
+						r.logger.Warn("push recovered transcript after card open failed", "run_id", runID, "err", err)
+					}
+				}
+			}
+		}
+		return
 	}
 	if !flushNow {
 		return
@@ -961,180 +1553,87 @@ func (r *Runtime) handleRunSSE(ctx context.Context, ev SSEEvent) {
 			snapCopy.Markdown = recovered
 		}
 	}
-	if !showProcess {
-		// Direct-result mode: no process/thinking card, reply straight with a borderless native message.
-		if !terminal {
+	if subjectKind == "turn" && !showProcess {
+		if !terminal || !settleDB || !claimedReply {
 			return
 		}
-		reply := strings.TrimSpace(snapCopy.Markdown)
-		if len(postedSegments) > 0 && snapCopy.State == TurnStateCompleted {
-			if reply == "" || isDuplicateOfPosted(reply, postedSegments) {
-				return
-			}
-		}
-		if reply == "" {
-			switch snapCopy.State {
-			case TurnStateFailed:
-				reply = "执行失败：" + fallbackStr(snapCopy.ErrorMessage, "未知错误")
-			case TurnStateCanceled:
-				reply = "任务已中断。"
-			case TurnStateRunning, TurnStateCompleted:
-				reply = "已完成。"
-			}
-		}
-		if rmp, ok := r.plugin.(RichMessagePlugin); ok {
-			if _, err := rmp.SendRichMessage(ctx, target, RichMessage{Markdown: reply}); err != nil {
-				r.logger.Warn("send direct rich final reply failed", "run_id", runID, "err", err)
-			}
-			return
-		}
-		if err := r.plugin.SendText(ctx, target, reply); err != nil {
-			r.logger.Warn("send direct final reply failed", "run_id", runID, "err", err)
+		ok := r.deliverDirectTurnReply(ctx, runID, target, snapCopy, postedSegments)
+		r.finishReplyDelivery(card, dKey, ok)
+		if ok {
+			r.settlePersistedCard(ctx, card, sendVer)
 		}
 		return
 	}
-	if session == nil {
-		return
+	delivered := true
+	if sess != nil {
+		if err := r.sendCardSnapshot(ctx, card, sess, sendVer, snapCopy); err != nil {
+			r.logger.Warn("update live card failed", "subject", card.subjectKey, "run_id", runID, "terminal", terminal, "err", err)
+			if terminal && settleDB && subjectKind == "turn" && claimedReply {
+				// Fallback to quoted reply if in-place card update fails on terminal (e.g. expired edit window).
+				delivered = r.deliverDirectTurnReply(ctx, runID, target, snapCopy, postedSegments)
+			}
+		}
+	} else if terminal && settleDB && subjectKind == "turn" && claimedReply {
+		delivered = r.deliverDirectTurnReply(ctx, runID, target, snapCopy, postedSegments)
 	}
-	if err := session.Update(ctx, snapCopy); err != nil {
-		r.logger.Warn("update turn card failed", "run_id", runID, "terminal", terminal, "err", err)
+	if dKey != "" {
+		r.finishReplyDelivery(card, dKey, delivered)
+	}
+	// For matter cards, leave DB settling to handleMatterMilestoneSSE/reconcile so a crash between
+	// run.terminal(failed_fatal) and matter.milestone never drops the quoted failure reply.
+	if settleDB && delivered && (subjectKind == "turn" || snapCopy.State == TurnStateCanceled) {
+		r.settlePersistedCard(ctx, card, sendVer)
 	}
 }
 
-func (r *Runtime) handleHandoffRunSSE(ctx context.Context, ev SSEEvent, runID string) {
-	matterID := strings.TrimSpace(strVal(ev.Data, "matter_id"))
-	if matterID == "" {
-		return
-	}
-	r.mu.Lock()
-	ho := r.handoffs[matterID]
-	if ho == nil || ho.session == nil {
-		r.mu.Unlock()
-		return
-	}
-	kind := strVal(ev.Data, "kind")
-	summary := strVal(ev.Data, "summary")
-	terminal := boolVal(ev.Data, "terminal")
-	now := r.now()
-
-	// A retry or fallback run starting on the same handed-off Matter reactivates live tracking.
-	if kind == "started" || (!terminal && ho.activeRunID != "" && ho.activeRunID != runID) {
-		if ho.settled {
-			ho.startedAt = now
-			ho.snap.Tools = nil
-		}
-		ho.activeRunID = runID
-		ho.settled = false
-		ho.snap.State = TurnStateRunning
-		ho.snap.ErrorMessage = ""
-		ho.dirty = true
-	} else if ho.activeRunID == "" {
-		ho.activeRunID = runID
-	}
-	if ho.settled && !terminal {
-		r.mu.Unlock()
-		return
-	}
-
-	ho.snap.RunID = runID
-	ho.snap.Elapsed = max(0, now.Sub(ho.startedAt))
-	if h := strings.TrimSpace(strVal(ev.Data, "harness_instance_id")); h != "" {
-		ho.harness = h
-		ho.snap.Harness = h
-	}
-	if m := strings.TrimSpace(strVal(ev.Data, "model")); m != "" {
-		ho.model = m
-		ho.snap.Model = m
-	}
-	if n := strings.TrimSpace(strVal(ev.Data, "node_id")); n != "" {
-		ho.nodeID = n
-		ho.snap.NodeID = n
-	}
-
-	flushNow := false
-	switch kind {
-	case "started":
-		ho.snap.Phase = fmt.Sprintf("已在 %s 启动执行…", fallbackStr(ho.nodeID, "执行节点"))
-		ho.dirty = true
-	case "progress":
-		if summary != "" {
-			ho.snap.Phase = summary
-			ho.dirty = true
-		}
-	case "tool_call":
-		applyToolActivity(&ho.snap.Tools, summary)
-		ho.snap.Phase = "执行工具：" + summary
-		ho.dirty = true
-	case "message", "message_delta":
-		ho.snap.Phase = "正在整理结论…"
-		ho.dirty = true
-	case "terminal":
-		terminal = true
-	}
-
-	if terminal {
-		termState := strVal(ev.Data, "terminal_state")
-		errMsg := strings.TrimSpace(strVal(ev.Data, "error_message"))
-		ho.snap.TokensIn = int64Val(ev.Data, "tokens_in")
-		ho.snap.TokensOut = int64Val(ev.Data, "tokens_out")
-		ho.snap.CostUSD = floatVal(ev.Data, "cost_usd")
-		toolFinal := "done"
-		if termState != "succeeded" && termState != "" && termState != "canceled" {
-			toolFinal = "error"
-		}
-		for i := range ho.snap.Tools {
-			if ho.snap.Tools[i].Status == "running" {
-				ho.snap.Tools[i].Status = toolFinal
-			}
-		}
-		lowerErr := strings.ToLower(errMsg)
-		isQuotaOrRateLimit := termState == "failed_quota" ||
-			(termState == "failed_transient" && (strings.Contains(lowerErr, "rate_limit") || strings.Contains(lowerErr, "rate limit") || strings.Contains(lowerErr, "429")))
-		switch {
-		case termState == "succeeded" || termState == "":
-			ho.snap.Phase = "执行完成，正在汇总回传…"
-			ho.dirty = true
-			flushNow = true
-		case termState == "canceled":
-			ho.snap.State = TurnStateCanceled
-			ho.snap.Phase = "已中断"
-			ho.settled = true
-			flushNow = true
-		case isQuotaOrRateLimit:
-			// Keep running while Hub attempts fallback handoff; if fallback exhausts,
-			// matter.milestone (waiting_human) will settle the card as failed.
-			ho.snap.Phase = "配额或限流受限，正在尝试备选执行节点…"
-			ho.dirty = true
-			flushNow = true
-		default:
-			ho.snap.State = TurnStateFailed
-			ho.snap.Phase = "执行失败"
-			ho.snap.ErrorMessage = fallbackStr(errMsg, summary)
-			ho.snap.Markdown = fmt.Sprintf("子任务 **%s** 在 **%s** 执行失败。", ho.title, fallbackStr(ho.nodeID, "执行节点"))
-			ho.settled = true
-			flushNow = true
-		}
-		ho.lastFlush = now
-		ho.dirty = false
-	} else if ho.dirty && now.Sub(ho.lastFlush) >= r.cfg.CardFlushInterval {
-		ho.lastFlush = now
-		ho.dirty = false
-		flushNow = true
-	}
-
-	var session TurnCardSession
-	var snapCopy TurnCardSnapshot
-	if flushNow {
-		session = ho.session
-		snapCopy = cloneSnapshot(ho.snap)
-	}
-	r.mu.Unlock()
-
-	if flushNow && session != nil {
-		if err := session.Update(ctx, snapCopy); err != nil {
-			r.logger.Warn("update handoff card failed", "matter_id", matterID, "run_id", runID, "terminal", terminal, "err", err)
+func (r *Runtime) deliverDirectTurnReply(ctx context.Context, runID string, target ReplyTarget, snap TurnCardSnapshot, postedSegments []string) bool {
+	reply := strings.TrimSpace(snap.Markdown)
+	if len(postedSegments) > 0 && snap.State == TurnStateCompleted {
+		if reply == "" || isDuplicateOfPosted(reply, postedSegments) {
+			return true
 		}
 	}
+	if reply == "" {
+		switch snap.State {
+		case TurnStateFailed:
+			reply = "执行失败：" + fallbackStr(snap.ErrorMessage, "未知错误")
+		case TurnStateCanceled:
+			reply = "任务已中断。"
+		case TurnStateRunning, TurnStateCompleted:
+			reply = "已完成。"
+		}
+	}
+	if rmp, ok := r.plugin.(RichMessagePlugin); ok {
+		if _, err := rmp.SendRichMessage(ctx, target, RichMessage{Markdown: reply}); err != nil {
+			r.logger.Warn("send direct rich final reply failed", "run_id", runID, "err", err)
+			return false
+		}
+		return true
+	}
+	if err := r.plugin.SendText(ctx, target, reply); err != nil {
+		r.logger.Warn("send direct final reply failed", "run_id", runID, "err", err)
+		return false
+	}
+	return true
+}
+
+func (r *Runtime) lookupCardLocked(runID, turnID, matterID string) *liveCard {
+	if runID != "" {
+		if c := r.runToCard[runID]; c != nil {
+			return c
+		}
+	}
+	if turnID != "" {
+		if c := r.cards[liveCardSubjectKey("turn", turnID, "", "")]; c != nil {
+			return c
+		}
+	}
+	if matterID != "" {
+		if c := r.cards[liveCardSubjectKey("matter", "", matterID, "")]; c != nil {
+			return c
+		}
+	}
+	return nil
 }
 
 func (r *Runtime) handleMatterCreatedSSE(ctx context.Context, ev SSEEvent) {
@@ -1149,30 +1648,36 @@ func (r *Runtime) handleMatterCreatedSSE(ctx context.Context, ev SSEEvent) {
 	if eventSource == "" || eventSource != ownTag {
 		return
 	}
-	r.mu.Lock()
-	if _, exists := r.handoffs[matterID]; exists {
-		r.mu.Unlock()
-		return
-	}
-	var target ReplyTarget
-	if key, ok := r.threadToKey[originThreadID]; ok {
-		if b := r.bindings[key]; b != nil && b.Target.ChatID != "" {
-			target = b.Target
-		}
-	}
-	r.mu.Unlock()
-	if target.ChatID == "" {
-		r.syncBindingsFromHub(ctx)
+	subjKey := liveCardSubjectKey("matter", "", matterID, "")
+	lookupOrigin := func() (ReplyTarget, string, bool, bool) {
 		r.mu.Lock()
+		defer r.mu.Unlock()
+		if _, exists := r.cards[subjKey]; exists {
+			return ReplyTarget{}, "", false, true
+		}
 		if key, ok := r.threadToKey[originThreadID]; ok {
 			if b := r.bindings[key]; b != nil && b.Target.ChatID != "" {
-				target = b.Target
+				return b.Target, key, r.effectiveShowProcessLocked(b), false
 			}
 		}
-		r.mu.Unlock()
+		return ReplyTarget{}, "", !r.cfg.HideProcess, false
+	}
+	target, sessionKey, bindingShowProcess, dup := lookupOrigin()
+	if dup {
+		return
 	}
 	if target.ChatID == "" {
-		return
+		r.syncBindingsFromHub(ctx)
+		target, sessionKey, bindingShowProcess, dup = lookupOrigin()
+		if dup || target.ChatID == "" {
+			return
+		}
+	}
+
+	// Inherit the originating Turn's show_process snapshot; fall back to binding preference only when absent.
+	showProcess := bindingShowProcess
+	if rawSP, ok := ev.Data["show_process"].(bool); ok {
+		showProcess = rawSP
 	}
 
 	originMsgID := strings.TrimSpace(strVal(ev.Data, "origin_message_id"))
@@ -1183,12 +1688,75 @@ func (r *Runtime) handleMatterCreatedSSE(ctx context.Context, ev SSEEvent) {
 	harness := strings.TrimSpace(strVal(ev.Data, "harness"))
 	model := strings.TrimSpace(strVal(ev.Data, "model"))
 	readOnly := boolVal(ev.Data, "readonly")
+	webURL := r.threadWebURL(fallbackStr(matterThreadID, originThreadID))
 
 	nodeDesc := fallbackStr(nodeID, "执行节点")
 	modeDesc := "后台执行"
 	if readOnly {
 		modeDesc = "只读模式"
 	}
+	now := r.now()
+
+	// When show_process is false, skip live handoff cards completely and send a single concise
+	// quoted receipt (zero periodic refreshes, zero process/command disclosure, zero card state).
+	if !showProcess {
+		receiptMD := fmt.Sprintf("已转交 **%s**（%s）处理 **%s**，完成后会自动引用原消息回传结论。", nodeDesc, modeDesc, title)
+		if rmp, ok := r.plugin.(RichMessagePlugin); ok {
+			msg := RichMessage{Markdown: receiptMD}
+			if webURL != "" {
+				msg.FooterLinks = []MessageLink{{Label: "查看详情", URL: webURL}}
+			}
+			sentMsgID, err := rmp.SendRichMessage(ctx, target, msg)
+			if err != nil {
+				r.logger.Warn("send quiet handoff receipt failed", "matter_id", matterID, "err", err)
+			} else if sentMsgID = strings.TrimSpace(sentMsgID); sentMsgID != "" && matterThreadID != "" {
+				if refErr := r.hub.RecordChannelMessageRef(ctx, RecordChannelMessageRefRequest{
+					Channel:           ownTag,
+					ExternalMessageID: sentMsgID,
+					ThreadID:          matterThreadID,
+				}); refErr != nil {
+					r.logger.Debug("record quiet handoff receipt ref failed", "message_id", sentMsgID, "err", refErr)
+				}
+			}
+		} else {
+			if webURL != "" {
+				receiptMD += "\n" + webURL
+			}
+			if err := r.plugin.SendText(ctx, target, receiptMD); err != nil {
+				r.logger.Warn("send quiet handoff receipt text failed", "matter_id", matterID, "err", err)
+			}
+		}
+		card := newLiveCard("matter", subjKey)
+		card.sessionKey = sessionKey
+		card.threadID = fallbackStr(matterThreadID, originThreadID)
+		card.matterID = matterID
+		card.originMsgID = originMsgID
+		card.target = target
+		card.showProcess = false
+		card.readOnly = readOnly
+		card.title = title
+		card.nodeID = nodeID
+		card.harness = harness
+		card.model = model
+		card.startedAt = now
+		card.activeRunID = runID
+		if runID != "" {
+			card.activeRunIDs[runID] = struct{}{}
+		}
+		card.pauseFlush = true
+		card.snap.WebURL = webURL
+		r.mu.Lock()
+		r.cards[subjKey] = card
+		if runID != "" {
+			r.runToCard[runID] = card
+		}
+		r.mu.Unlock()
+		// Persist quiet handoff row (render_state_json="{}") so missed completion milestones
+		// during SSE disconnect or restart are still delivered via reconcile (Opus P1-1).
+		r.persistNewLiveCard(ctx, card)
+		return
+	}
+
 	phase := fmt.Sprintf("已转交 %s（%s），完成后结论会自动回传", nodeDesc, modeDesc)
 	body := fmt.Sprintf("已转交 **%s**（%s）处理 **%s**，完成后会自动将结论发回本对话，无需等待。", nodeDesc, modeDesc, title)
 	snap := TurnCardSnapshot{
@@ -1201,8 +1769,39 @@ func (r *Runtime) handleMatterCreatedSSE(ctx context.Context, ev SSEEvent) {
 		Model:    model,
 		Phase:    phase,
 		Markdown: body,
-		WebURL:   r.threadWebURL(fallbackStr(matterThreadID, originThreadID)),
+		WebURL:   webURL,
 	}
+	card := newLiveCard("matter", subjKey)
+	card.sessionKey = sessionKey
+	card.threadID = fallbackStr(matterThreadID, originThreadID)
+	card.matterID = matterID
+	card.originMsgID = originMsgID
+	card.target = target
+	card.showProcess = true
+	card.readOnly = readOnly
+	card.title = title
+	card.nodeID = nodeID
+	card.harness = harness
+	card.model = model
+	card.startedAt = now
+	card.snap = cloneSnapshot(snap)
+	card.lastFlush = now
+	card.activeRunID = runID
+	if runID != "" {
+		card.activeRunIDs[runID] = struct{}{}
+	}
+
+	r.mu.Lock()
+	r.sweepSettledCardsLocked(now)
+	r.cards[subjKey] = card
+	if runID != "" {
+		r.runToCard[runID] = card
+	}
+	r.mu.Unlock()
+
+	// Persist empty-handle row BEFORE OpenTurnCard so crash or open failure never loses completion delivery (Opus P2-6).
+	r.persistNewLiveCard(ctx, card)
+
 	cardSess, err := r.plugin.OpenTurnCard(ctx, TurnCardOpenRequest{
 		Target:   target,
 		Snapshot: snap,
@@ -1210,6 +1809,9 @@ func (r *Runtime) handleMatterCreatedSSE(ctx context.Context, ev SSEEvent) {
 	if err != nil {
 		r.logger.Warn("open handoff card failed", "matter_id", matterID, "err", err)
 		return
+	}
+	if pcs, okP := cardSess.(PersistableCardSession); okP {
+		pcs.SetOnStateChange(r.makeCardStateChangeHook(card))
 	}
 	if msgID := strings.TrimSpace(cardSess.MessageID()); msgID != "" && matterThreadID != "" {
 		if refErr := r.hub.RecordChannelMessageRef(ctx, RecordChannelMessageRefRequest{
@@ -1220,28 +1822,10 @@ func (r *Runtime) handleMatterCreatedSSE(ctx context.Context, ev SSEEvent) {
 			r.logger.Debug("record handoff card ref failed", "message_id", msgID, "err", refErr)
 		}
 	}
-	now := r.now()
 	r.mu.Lock()
-	for id, existing := range r.handoffs {
-		if now.Sub(existing.startedAt) > 24*time.Hour {
-			delete(r.handoffs, id)
-		}
-	}
-	r.handoffs[matterID] = &trackedHandoff{
-		target:      target,
-		originMsgID: originMsgID,
-		session:     cardSess,
-		title:       title,
-		nodeID:      nodeID,
-		harness:     harness,
-		model:       model,
-		readOnly:    readOnly,
-		startedAt:   now,
-		snap:        cloneSnapshot(snap),
-		lastFlush:   now,
-		activeRunID: runID,
-	}
+	card.session = cardSess
 	r.mu.Unlock()
+	r.updatePersistedCardHandle(ctx, card, cardSess)
 }
 
 func (r *Runtime) handleMatterMilestoneSSE(ctx context.Context, ev SSEEvent) {
@@ -1249,12 +1833,16 @@ func (r *Runtime) handleMatterMilestoneSSE(ctx context.Context, ev SSEEvent) {
 	toState := strVal(ev.Data, "to_state")
 	title := strVal(ev.Data, "title")
 	text := strVal(ev.Data, "text")
+	outcome := strings.TrimSpace(strVal(ev.Data, "outcome"))
+	errorCode := strings.TrimSpace(strVal(ev.Data, "error_code"))
+	isFailureMilestone := isStructuredFailureMilestone(outcome, errorCode)
+
 	if rawEsc, ok := ev.Data["escalate_external"]; ok {
 		if esc, okBool := rawEsc.(bool); okBool && !esc {
-			// Even when outbound push is suppressed (e.g. owner manually closed on Web UI),
-			// settle any open handoff card in place so it never remains stuck in "执行中".
-			if matterID != "" && (toState == "done" || toState == "canceled") {
-				r.settleHandoffCardSilently(ctx, matterID, title, toState, text)
+			// Even when outbound push is suppressed (quiet hours, rate limit, or manual Web UI close),
+			// settle any non-running milestone state in place so cards never stay stuck "执行中" (Opus P1-1).
+			if matterID != "" && (toState == "done" || toState == "canceled" || toState == "verifying" || toState == "waiting_human") {
+				r.settleMatterCardSilently(ctx, matterID, title, toState, isFailureMilestone, text)
 			}
 			return
 		}
@@ -1315,64 +1903,54 @@ func (r *Runtime) handleMatterMilestoneSSE(ctx context.Context, ev SSEEvent) {
 		text = fmt.Sprintf("派生事项 **%s** 状态已更新为 `%s`。", fallbackStr(title, matterID), toState)
 	}
 	cleanBody := cleanMilestoneNarrative(text)
-	isFailureMilestone := toState == "waiting_human" &&
-		(strings.Contains(cleanBody, "执行失败") || strings.Contains(cleanBody, "额度受限") || strings.Contains(cleanBody, "失败"))
-	cardState := TurnStateCompleted
-	phase := "事项状态更新"
-	switch toState {
-	case "waiting_human":
-		if isFailureMilestone {
-			cardState = TurnStateFailed
-			phase = "执行失败"
-		} else {
-			cardState = TurnStateCompleted
-			phase = "等待你的决策"
-		}
-	case "verifying":
-		cardState = TurnStateCompleted
-		phase = "待你确认验收"
-	case "done":
-		cardState = TurnStateCompleted
-		phase = "已完成"
-	case "canceled":
-		cardState = TurnStateCanceled
-		phase = "已取消"
-	}
 	targetThread := fallbackStr(matterThreadID, originThreadID)
 	detailURL := r.threadWebURL(targetThread)
 	now := r.now()
+
+	subjKey := liveCardSubjectKey("matter", "", matterID, "")
 	var (
-		hoSession        TurnCardSession
+		card             *liveCard
+		sess             TurnCardSession
 		hoOriginMsgID    string
 		hoSnap           TurnCardSnapshot
 		hoElapsed        time.Duration
 		hoWithinWin      bool
 		hoPostedSegments []string
-		hasHandoff       bool
+		hasCardSession   bool
+		dKey             string
+		claimedReply     = true
+		settleVer        int64
 	)
 	r.mu.Lock()
-	if ho := r.handoffs[matterID]; ho != nil {
-		hasHandoff = true
-		hoSession = ho.session
-		hoOriginMsgID = ho.originMsgID
-		hoPostedSegments = slices.Clone(ho.postedSegments)
-		if ho.settled && ho.snap.Elapsed > 0 {
-			hoElapsed = ho.snap.Elapsed
+	if existing := r.cards[subjKey]; existing != nil {
+		card = existing
+		if existing.snap.State == TurnStateFailed && toState == "waiting_human" {
+			isFailureMilestone = true
+		}
+		dKey = matterDeliveryKey(existing.activeRunID, toState, isFailureMilestone)
+		if dKey != "" {
+			claimedReply = claimReplyDeliveryLocked(existing, dKey)
+		}
+		if !claimedReply {
+			r.mu.Unlock()
+			return
+		}
+		hoOriginMsgID = existing.originMsgID
+		hoPostedSegments = slices.Clone(existing.postedSegments)
+		if (existing.settled || existing.pauseFlush) && existing.snap.Elapsed > 0 {
+			hoElapsed = existing.snap.Elapsed
 		} else {
-			hoElapsed = max(0, now.Sub(ho.startedAt))
+			hoElapsed = max(0, now.Sub(existing.startedAt))
 		}
 		hoWithinWin = hoElapsed <= handoffInPlaceWindow
-		if ho.snap.State == TurnStateFailed && toState == "waiting_human" {
-			isFailureMilestone = true
-			cardState = TurnStateFailed
-			phase = "执行失败"
-		}
-		hoSnap = cloneSnapshot(ho.snap)
+		sess = existing.session
+		hasCardSession = sess != nil && existing.showProcess
+		hoSnap = cloneSnapshot(existing.snap)
 		hoSnap.MatterID = matterID
-		hoSnap.Title = fallbackStr(title, ho.title)
-		hoSnap.NodeID = fallbackStr(hoSnap.NodeID, ho.nodeID)
-		hoSnap.Harness = fallbackStr(hoSnap.Harness, ho.harness)
-		hoSnap.Model = fallbackStr(hoSnap.Model, ho.model)
+		hoSnap.Title = fallbackStr(title, existing.title)
+		hoSnap.NodeID = fallbackStr(hoSnap.NodeID, existing.nodeID)
+		hoSnap.Harness = fallbackStr(hoSnap.Harness, existing.harness)
+		hoSnap.Model = fallbackStr(hoSnap.Model, existing.model)
 		hoSnap.Elapsed = hoElapsed
 		hoSnap.WebURL = fallbackStr(detailURL, hoSnap.WebURL)
 		toolFinal := "done"
@@ -1384,22 +1962,30 @@ func (r *Runtime) handleMatterMilestoneSSE(ctx context.Context, ev SSEEvent) {
 				hoSnap.Tools[i].Status = toolFinal
 			}
 		}
-		ho.settled = true
-		if toState == "done" || toState == "canceled" {
-			delete(r.handoffs, matterID)
+		if toState != "waiting_human" || isFailureMilestone {
+			existing.settled = true
+			existing.settledAt = now
 		}
+		existing.pauseFlush = true
+		existing.lastFlush = now
+		existing.dirty = false
+		clear(existing.activeRunIDs)
+		existing.version++
+		settleVer = existing.version
 	}
 	r.mu.Unlock()
+
+	cardState, phase := milestoneCardStateAndPhase(toState, isFailureMilestone)
 
 	// Smart completion delivery:
 	// 1. Short (<= 15m) cancellation settles the handoff card quietly in place without an extra message.
 	// 2. If the worker already sent the identical conclusion via quoted alex_post_update, settle the
 	//    handoff card in place and skip sending a duplicate completion reply.
-	// 3. Otherwise (done / verifying / waiting_human / failure), ALWAYS settle the original handoff card
-	//    compactly (stopping spinner & locking accurate elapsed) AND send one native quote-reply to the
-	//    originating user message so interleaved conversations stay clearly linked and mobile notifies.
+	// 3. Otherwise (done / verifying / waiting_human / failure), settle any live handoff card compactly
+	//    AND send one native quote-reply to the originating user message so interleaved conversations
+	//    stay clearly linked and mobile notifies.
 	alreadyPosted := toState == "done" && len(hoPostedSegments) > 0 && isDuplicateOfPosted(cleanBody, hoPostedSegments)
-	if hasHandoff && hoSession != nil && ((toState == "canceled" && hoWithinWin) || alreadyPosted) {
+	if hasCardSession && ((toState == "canceled" && hoWithinWin) || alreadyPosted) {
 		hoSnap.State = TurnStateCompleted
 		hoSnap.Phase = "已完成 · 结论已引用原消息回传"
 		hoSnap.Markdown = fmt.Sprintf("已完成 **%s**，结论已引用原消息回传。", fallbackStr(title, hoSnap.Title))
@@ -1408,12 +1994,14 @@ func (r *Runtime) handleMatterMilestoneSSE(ctx context.Context, ev SSEEvent) {
 			hoSnap.Phase = "已取消"
 			hoSnap.Markdown = cleanBody
 		}
-		uErr := hoSession.Update(ctx, hoSnap)
+		uErr := r.sendCardSnapshot(ctx, card, sess, settleVer, hoSnap)
 		if uErr == nil {
+			r.finishReplyDelivery(card, dKey, true)
+			r.settlePersistedCard(ctx, card, settleVer)
 			return
 		}
 		r.logger.Warn("in-place handoff card update failed; falling back to reply", "matter_id", matterID, "err", uErr)
-	} else if hasHandoff && hoSession != nil {
+	} else if hasCardSession {
 		settledSnap := cloneSnapshot(hoSnap)
 		settledSnap.State = cardState
 		settledSnap.Phase = phase
@@ -1432,7 +2020,7 @@ func (r *Runtime) handleMatterMilestoneSSE(ctx context.Context, ev SSEEvent) {
 		default:
 			settledSnap.Markdown = cleanBody
 		}
-		if uErr := hoSession.Update(ctx, settledSnap); uErr != nil {
+		if uErr := r.sendCardSnapshot(ctx, card, sess, settleVer, settledSnap); uErr != nil {
 			r.logger.Debug("settle handoff card before milestone reply failed", "matter_id", matterID, "err", uErr)
 		}
 	}
@@ -1443,7 +2031,24 @@ func (r *Runtime) handleMatterMilestoneSSE(ctx context.Context, ev SSEEvent) {
 			target.ReplyToMessageID = fallbackOriginMsgID
 		}
 	}
+	sent := r.deliverMatterMilestoneReply(ctx, target, matterID, matterThreadID, title, toState, isFailureMilestone, cleanBody, detailURL, hoSnap, hoElapsed)
+	if card != nil {
+		r.finishReplyDelivery(card, dKey, sent)
+		if sent && (toState != "waiting_human" || isFailureMilestone) {
+			r.settlePersistedCard(ctx, card, settleVer)
+		}
+	}
+}
 
+func (r *Runtime) deliverMatterMilestoneReply(
+	ctx context.Context,
+	target ReplyTarget,
+	matterID, matterThreadID, title, toState string,
+	isFailureMilestone bool,
+	cleanBody, detailURL string,
+	hoSnap TurnCardSnapshot,
+	hoElapsed time.Duration,
+) bool {
 	if rmp, ok := r.plugin.(RichMessagePlugin); ok {
 		cleanTitle := fallbackStr(title, "事项进展")
 		stateLabel := milestoneTitleSuffix(toState)
@@ -1463,7 +2068,7 @@ func (r *Runtime) handleMatterMilestoneSSE(ctx context.Context, ev SSEEvent) {
 		msgID, err := rmp.SendRichMessage(ctx, target, msg)
 		if err != nil {
 			r.logger.Warn("send matter milestone rich message failed", "matter_id", matterID, "err", err)
-			return
+			return false
 		}
 		if msgID = strings.TrimSpace(msgID); msgID != "" && matterThreadID != "" {
 			if refErr := r.hub.RecordChannelMessageRef(ctx, RecordChannelMessageRefRequest{
@@ -1474,9 +2079,10 @@ func (r *Runtime) handleMatterMilestoneSSE(ctx context.Context, ev SSEEvent) {
 				r.logger.Debug("record milestone rich message ref failed", "message_id", msgID, "err", refErr)
 			}
 		}
-		return
+		return true
 	}
 
+	cardState, phase := milestoneCardStateAndPhase(toState, isFailureMilestone)
 	snap := TurnCardSnapshot{
 		State:    cardState,
 		MatterID: matterID,
@@ -1495,13 +2101,13 @@ func (r *Runtime) handleMatterMilestoneSSE(ctx context.Context, ev SSEEvent) {
 	}
 	cardSess, err := r.plugin.OpenTurnCard(ctx, TurnCardOpenRequest{Target: target, Snapshot: snap})
 	if err != nil {
-		if sErr := r.plugin.SendText(ctx, target, text+"\n"+detailURL); sErr != nil {
+		if sErr := r.plugin.SendText(ctx, target, cleanBody+"\n"+detailURL); sErr != nil {
 			r.logger.Warn("send matter milestone fallback text failed", "matter_id", matterID, "err", sErr)
+			return false
 		}
-		return
+		return true
 	}
 	if msgID := strings.TrimSpace(cardSess.MessageID()); msgID != "" && matterThreadID != "" {
-		// Map the receipt card's message ID directly to matterThreadID so replying/quoting it routes into the Matter.
 		if refErr := r.hub.RecordChannelMessageRef(ctx, RecordChannelMessageRefRequest{
 			Channel:           r.sourceChannelTag(),
 			ExternalMessageID: msgID,
@@ -1509,6 +2115,37 @@ func (r *Runtime) handleMatterMilestoneSSE(ctx context.Context, ev SSEEvent) {
 		}); refErr != nil {
 			r.logger.Debug("record milestone card message ref failed", "message_id", msgID, "err", refErr)
 		}
+	}
+	return true
+}
+
+func isStructuredFailureMilestone(outcome, errorCode string) bool {
+	switch strings.ToLower(strings.TrimSpace(outcome)) {
+	case "failed", "quota_exhausted":
+		return true
+	}
+	switch strings.ToLower(strings.TrimSpace(errorCode)) {
+	case "dag_failed", "run_failed", "quota_exhausted":
+		return true
+	}
+	return false
+}
+
+func milestoneCardStateAndPhase(toState string, isFailure bool) (TurnState, string) {
+	switch toState {
+	case "waiting_human":
+		if isFailure {
+			return TurnStateFailed, "执行失败"
+		}
+		return TurnStateCompleted, "等待你的决策"
+	case "verifying":
+		return TurnStateCompleted, "待你确认验收"
+	case "done":
+		return TurnStateCompleted, "已完成"
+	case "canceled":
+		return TurnStateCanceled, "已取消"
+	default:
+		return TurnStateCompleted, "事项状态更新"
 	}
 }
 
@@ -1529,19 +2166,26 @@ func (r *Runtime) handleThreadUpdateSSE(ctx context.Context, ev SSEEvent) {
 	var target ReplyTarget
 	r.mu.Lock()
 	if runID != "" {
-		if turn := r.turns[runID]; turn != nil {
-			target = turn.target
-			turn.postedSegments = append(turn.postedSegments, markdown)
+		if card := r.runToCard[runID]; card != nil {
+			card.postedSegments = append(card.postedSegments, markdown)
+			if card.target.ChatID != "" {
+				target = card.target
+			}
+			if target.ReplyToMessageID == "" && card.originMsgID != "" {
+				target.ReplyToMessageID = card.originMsgID
+			}
 		}
 	}
 	if matterID != "" {
-		if ho := r.handoffs[matterID]; ho != nil {
-			ho.postedSegments = append(ho.postedSegments, markdown)
-			if target.ChatID == "" && ho.target.ChatID != "" {
-				target = ho.target
+		if card := r.cards[liveCardSubjectKey("matter", "", matterID, "")]; card != nil {
+			if runID == "" || r.runToCard[runID] != card {
+				card.postedSegments = append(card.postedSegments, markdown)
 			}
-			if target.ReplyToMessageID == "" && ho.originMsgID != "" {
-				target.ReplyToMessageID = ho.originMsgID
+			if target.ChatID == "" && card.target.ChatID != "" {
+				target = card.target
+			}
+			if target.ReplyToMessageID == "" && card.originMsgID != "" {
+				target.ReplyToMessageID = card.originMsgID
 			}
 		}
 	}
@@ -1673,14 +2317,6 @@ func normalizeCompactSegment(s string) string {
 }
 
 func (r *Runtime) handleGateOpenedSSE(ctx context.Context, ev SSEEvent) {
-	// Respect Hub's presence escalation flag when provided.
-	if rawEsc, exists := ev.Data["escalate_external"]; exists {
-		if esc, ok := rawEsc.(bool); ok && !esc {
-			r.logger.Debug("skipping gate escalation suppressed by Hub presence", "reason", strVal(ev.Data, "presence_reason"))
-			return
-		}
-	}
-
 	gateMap := ev.Data
 	if nested, ok := ev.Data["gate"].(map[string]any); ok {
 		gateMap = nested
@@ -1691,6 +2327,20 @@ func (r *Runtime) handleGateOpenedSSE(ctx context.Context, ev SSEEvent) {
 	}
 	matterID := strVal(gateMap, "matter_id")
 	threadID := strVal(gateMap, "thread_id")
+	runID := strVal(gateMap, "run_id")
+
+	// Pause/settle any tracked live card for this matter/run/thread BEFORE checking presence suppression,
+	// so cards never keep ticking "执行中" while blocked on a human decision Gate (Opus P1-1).
+	r.pauseLiveCardForGate(ctx, matterID, threadID, runID)
+
+	// Respect Hub's presence escalation flag when provided.
+	if rawEsc, exists := ev.Data["escalate_external"]; exists {
+		if esc, ok := rawEsc.(bool); ok && !esc {
+			r.logger.Debug("skipping gate escalation suppressed by Hub presence", "reason", strVal(ev.Data, "presence_reason"))
+			return
+		}
+	}
+
 	eventSource := strings.ToLower(strings.TrimSpace(strVal(ev.Data, "source_channel")))
 
 	lookupGateTarget := func() ReplyTarget {
@@ -1737,8 +2387,8 @@ func (r *Runtime) handleGateOpenedSSE(ctx context.Context, ev SSEEvent) {
 	if target.ReplyToMessageID == "" {
 		if matterID != "" {
 			r.mu.Lock()
-			if ho := r.handoffs[matterID]; ho != nil && ho.originMsgID != "" {
-				target.ReplyToMessageID = ho.originMsgID
+			if card := r.cards[liveCardSubjectKey("matter", "", matterID, "")]; card != nil && card.originMsgID != "" {
+				target.ReplyToMessageID = card.originMsgID
 			}
 			r.mu.Unlock()
 		}
@@ -1806,91 +2456,819 @@ func (r *Runtime) runFlushLoop(ctx context.Context) error {
 func (r *Runtime) flushDirtyTurns(ctx context.Context) {
 	now := r.now()
 	type pending struct {
-		runID   string
-		session TurnCardSession
+		card    *liveCard
+		sess    TurnCardSession
+		version int64
 		snap    TurnCardSnapshot
 	}
 	var batch []pending
 
 	r.mu.Lock()
-	for runID, turn := range r.turns {
-		if !turn.showProcess || turn.session == nil {
+	r.sweepSettledCardsLocked(now)
+	for _, card := range r.cards {
+		if !card.showProcess || card.session == nil || card.settled || card.pauseFlush || card.snap.State != TurnStateRunning {
 			continue
 		}
-		if !turn.dirty && now.Sub(turn.lastFlush) < 5*time.Second {
+		if !card.dirty && now.Sub(card.lastFlush) < 5*time.Second {
 			continue
 		}
-		turn.snap.Elapsed = max(0, now.Sub(turn.startedAt))
-		turn.lastFlush = now
-		turn.dirty = false
+		card.snap.Elapsed = max(0, now.Sub(card.startedAt))
+		card.lastFlush = now
+		card.dirty = false
+		card.version++
 		batch = append(batch, pending{
-			runID:   runID,
-			session: turn.session,
-			snap:    cloneSnapshot(turn.snap),
-		})
-	}
-	for matterID, ho := range r.handoffs {
-		if ho.session == nil || ho.settled || ho.snap.State != TurnStateRunning {
-			continue
-		}
-		if !ho.dirty && now.Sub(ho.lastFlush) < 5*time.Second {
-			continue
-		}
-		ho.snap.Elapsed = max(0, now.Sub(ho.startedAt))
-		ho.lastFlush = now
-		ho.dirty = false
-		batch = append(batch, pending{
-			runID:   fallbackStr(ho.activeRunID, matterID),
-			session: ho.session,
-			snap:    cloneSnapshot(ho.snap),
+			card:    card,
+			sess:    card.session,
+			version: card.version,
+			snap:    cloneSnapshot(card.snap),
 		})
 	}
 	r.mu.Unlock()
 
 	for _, item := range batch {
-		if err := item.session.Update(ctx, item.snap); err != nil {
-			r.logger.Warn("periodic turn card flush failed", "run_id", item.runID, "err", err)
+		if err := r.sendCardSnapshot(ctx, item.card, item.sess, item.version, item.snap); err != nil {
+			r.logger.Warn("periodic live card flush failed", "subject", item.card.subjectKey, "err", err)
 		}
 	}
 }
 
-func (r *Runtime) settleHandoffCardSilently(ctx context.Context, matterID, title, toState, text string) {
-	now := r.now()
-	r.mu.Lock()
-	ho := r.handoffs[matterID]
-	if ho == nil || ho.session == nil || ho.settled {
-		if ho != nil {
-			delete(r.handoffs, matterID)
+func (r *Runtime) sweepSettledCardsLocked(now time.Time) {
+	for key, card := range r.cards {
+		if !card.settled || card.settledAt.IsZero() {
+			continue
 		}
+		if now.Sub(card.settledAt) <= settledCardRetention {
+			continue
+		}
+		delete(r.cards, key)
+		for runID, mapped := range r.runToCard {
+			if mapped == card {
+				delete(r.runToCard, runID)
+			}
+		}
+	}
+}
+
+func (r *Runtime) settleMatterCardSilently(ctx context.Context, matterID, title, toState string, isFailure bool, text string) {
+	now := r.now()
+	subjKey := liveCardSubjectKey("matter", "", matterID, "")
+	r.mu.Lock()
+	card := r.cards[subjKey]
+	if card == nil || card.session == nil || !card.showProcess || card.settled {
 		r.mu.Unlock()
 		return
 	}
-	snap := cloneSnapshot(ho.snap)
-	snap.Title = fallbackStr(title, ho.title)
-	snap.Elapsed = max(0, now.Sub(ho.startedAt))
+	if card.snap.State == TurnStateFailed && toState == "waiting_human" {
+		isFailure = true
+	}
+	snap := cloneSnapshot(card.snap)
+	snap.Title = fallbackStr(title, card.title)
+	if card.pauseFlush && card.snap.Elapsed > 0 {
+		snap.Elapsed = card.snap.Elapsed
+	} else {
+		snap.Elapsed = max(0, now.Sub(card.startedAt))
+	}
+	toolFinal := "done"
+	if isFailure {
+		toolFinal = "error"
+	}
 	for i := range snap.Tools {
 		if snap.Tools[i].Status == "running" {
-			snap.Tools[i].Status = "done"
+			snap.Tools[i].Status = toolFinal
 		}
 	}
-	if toState == "canceled" {
-		snap.State = TurnStateCanceled
-		snap.Phase = "已取消"
-	} else {
-		snap.State = TurnStateCompleted
-		snap.Phase = "已完成"
-	}
+	cardState, phase := milestoneCardStateAndPhase(toState, isFailure)
+	snap.State = cardState
+	snap.Phase = phase
 	if clean := cleanMilestoneNarrative(text); clean != "" {
 		snap.Markdown = clean
+		if isFailure {
+			snap.ErrorMessage = fallbackStr(snap.ErrorMessage, clean)
+		}
 	}
-	ho.settled = true
-	session := ho.session
-	delete(r.handoffs, matterID)
+	sess := card.session
+	if toState != "waiting_human" || isFailure {
+		card.settled = true
+		card.settledAt = now
+		if dKey := matterDeliveryKey(card.activeRunID, toState, isFailure); dKey != "" {
+			card.deliveredReplyKey = dKey
+		}
+	}
+	card.pauseFlush = true
+	card.lastFlush = now
+	card.dirty = false
+	clear(card.activeRunIDs)
+	card.version++
+	ver := card.version
 	r.mu.Unlock()
 
-	if err := session.Update(ctx, snap); err != nil {
+	if err := r.sendCardSnapshot(ctx, card, sess, ver, snap); err != nil {
 		r.logger.Debug("settle suppressed handoff card failed", "matter_id", matterID, "err", err)
 	}
+	if toState != "waiting_human" || isFailure {
+		r.settlePersistedCard(ctx, card, ver)
+	} else {
+		r.updatePersistedCardVersion(ctx, card, ver)
+	}
+}
+
+func (r *Runtime) pauseLiveCardForGate(ctx context.Context, matterID, threadID, runID string) {
+	now := r.now()
+	r.mu.Lock()
+	var card *liveCard
+	if matterID != "" {
+		card = r.cards[liveCardSubjectKey("matter", "", matterID, "")]
+	}
+	if card == nil && runID != "" {
+		card = r.runToCard[runID]
+	}
+	if card == nil && threadID != "" {
+		for _, c := range r.cards {
+			if c.subjectKind == "turn" && c.threadID == threadID && !c.settled {
+				card = c
+				break
+			}
+		}
+	}
+	if card == nil || card.session == nil || !card.showProcess || card.settled || (card.pauseFlush && card.snap.Phase == "等待你的决策") {
+		r.mu.Unlock()
+		return
+	}
+	if !card.pauseFlush || card.snap.Elapsed == 0 {
+		card.snap.Elapsed = max(0, now.Sub(card.startedAt))
+	}
+	card.snap.State = TurnStateCompleted
+	card.snap.Phase = "等待你的决策"
+	for i := range card.snap.Tools {
+		if card.snap.Tools[i].Status == "running" {
+			card.snap.Tools[i].Status = "done"
+		}
+	}
+	card.pauseFlush = true
+	card.dirty = false
+	card.lastFlush = now
+	card.version++
+	ver := card.version
+	sess := card.session
+	snap := cloneSnapshot(card.snap)
+	r.mu.Unlock()
+
+	if err := r.sendCardSnapshot(ctx, card, sess, ver, snap); err != nil {
+		r.logger.Debug("pause live card for gate failed", "subject", card.subjectKey, "err", err)
+	}
+	// Do NOT mark settled_at in DB while awaiting approval: if Hub restarts before the user
+	// resolves the Gate, reconcile must still track and deliver the final result (Opus P2-1).
+	r.updatePersistedCardVersion(ctx, card, ver)
+}
+
+// sendCardSnapshot serializes updates per card via card.sendSem (never holding a sync.Mutex across
+// network I/O) and drops stale snapshots whose monotonic version is <= lastSentVersion (Opus P1-1).
+// Callers must pass sess read under Runtime.mu so card.session is never accessed unlocked (Opus P2-F).
+func (r *Runtime) sendCardSnapshot(ctx context.Context, card *liveCard, sess TurnCardSession, version int64, snap TurnCardSnapshot) error {
+	if card == nil || sess == nil {
+		return nil
+	}
+	select {
+	case card.sendSem <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	defer func() { <-card.sendSem }()
+
+	card.verMu.Lock()
+	if version > 0 && version <= card.lastSentVersion {
+		card.verMu.Unlock()
+		return nil
+	}
+	if version > card.lastSentVersion {
+		card.lastSentVersion = version
+	}
+	card.verMu.Unlock()
+
+	return sess.Update(ctx, snap)
+}
+
+func (r *Runtime) makeCardStateChangeHook(card *liveCard) func(ctx context.Context, renderStateJSON string) error {
+	return func(ctx context.Context, renderStateJSON string) error {
+		liveAPI, ok := r.hub.(LiveCardHubAPI)
+		if !ok {
+			return nil
+		}
+		cardID := card.persistedCardID()
+		if cardID == "" {
+			return nil
+		}
+		_, err := liveAPI.UpdateChannelLiveCard(ctx, cardID, UpdateChannelLiveCardRequest{
+			RenderStateJSON: &renderStateJSON,
+		})
+		return err
+	}
+}
+
+func (r *Runtime) persistNewLiveCard(ctx context.Context, card *liveCard) {
+	liveAPI, ok := r.hub.(LiveCardHubAPI)
+	if !ok || card == nil {
+		return
+	}
+	renderState := "{}"
+	r.mu.Lock()
+	sess := card.session
+	showProc := card.showProcess
+	ver := card.version
+	startedAt := card.startedAt
+	req := UpsertChannelLiveCardRequest{
+		Channel:             r.sourceChannelTag(),
+		SessionKey:          fallbackStr(card.sessionKey, card.target.SessionKey()),
+		ChatID:              card.target.ChatID,
+		ThreadKey:           card.target.ThreadID,
+		ChatType:            card.target.ChatType,
+		SubjectKind:         card.subjectKind,
+		ThreadID:            card.threadID,
+		TurnID:              card.turnID,
+		MatterID:            card.matterID,
+		OriginMessageID:     card.originMsgID,
+		CurrentRunID:        card.activeRunID,
+		ShowProcess:         &showProc,
+		Title:               card.title,
+		NodeID:              card.nodeID,
+		Harness:             card.harness,
+		Model:               card.model,
+		WebURL:              card.snap.WebURL,
+		LastRenderedVersion: &ver,
+		StartedAt:           &startedAt,
+	}
+	r.mu.Unlock()
+
+	var pcs PersistableCardSession
+	if sess != nil {
+		if p, okP := sess.(PersistableCardSession); okP {
+			pcs = p
+			if raw := strings.TrimSpace(p.RenderState()); raw != "" {
+				renderState = raw
+			}
+		}
+	}
+	req.RenderStateJSON = renderState
+
+	persisted, err := liveAPI.UpsertChannelLiveCard(ctx, req)
+	if err != nil {
+		r.logger.Warn("persist channel live card failed", "subject", card.subjectKey, "err", err)
+		return
+	}
+	card.setPersistedCardID(persisted.ID)
+	if pcs != nil {
+		pcs.SetOnStateChange(r.makeCardStateChangeHook(card))
+	}
+	// Close any race where the card already settled in memory while UpsertChannelLiveCard was in flight.
+	r.mu.Lock()
+	alreadySettled := card.settled && card.deliveredReplyKey != ""
+	settledVer := card.version
+	r.mu.Unlock()
+	if alreadySettled {
+		r.settlePersistedCard(ctx, card, settledVer)
+	}
+}
+
+func (r *Runtime) updatePersistedCardHandle(ctx context.Context, card *liveCard, sess TurnCardSession) {
+	liveAPI, ok := r.hub.(LiveCardHubAPI)
+	if !ok || card == nil || sess == nil {
+		return
+	}
+	pcs, okP := sess.(PersistableCardSession)
+	if !okP {
+		return
+	}
+	raw := strings.TrimSpace(pcs.RenderState())
+	if raw == "" || raw == "{}" {
+		return
+	}
+	cardID := card.persistedCardID()
+	if cardID == "" {
+		r.persistNewLiveCard(ctx, card)
+		return
+	}
+	if _, err := liveAPI.UpdateChannelLiveCard(ctx, cardID, UpdateChannelLiveCardRequest{
+		RenderStateJSON: &raw,
+	}); err != nil {
+		r.logger.Debug("update persisted live card handle failed", "card_id", cardID, "err", err)
+	}
+}
+
+func (r *Runtime) updatePersistedCardVersion(ctx context.Context, card *liveCard, version int64) {
+	liveAPI, ok := r.hub.(LiveCardHubAPI)
+	if !ok || card == nil {
+		return
+	}
+	cardID := card.persistedCardID()
+	if cardID == "" {
+		return
+	}
+	if _, err := liveAPI.UpdateChannelLiveCard(ctx, cardID, UpdateChannelLiveCardRequest{
+		LastRenderedVersion: &version,
+	}); err != nil {
+		r.logger.Debug("update persisted live card version failed", "card_id", cardID, "err", err)
+	}
+}
+
+func (r *Runtime) updatePersistedCardRun(ctx context.Context, card *liveCard, runID, nodeID, harness, model string, reactivate bool) {
+	liveAPI, ok := r.hub.(LiveCardHubAPI)
+	if !ok || card == nil {
+		return
+	}
+	cardID := card.persistedCardID()
+	if reactivate || cardID == "" {
+		r.persistNewLiveCard(ctx, card)
+		return
+	}
+	req := UpdateChannelLiveCardRequest{
+		CurrentRunID: &runID,
+	}
+	if nodeID != "" {
+		req.NodeID = &nodeID
+	}
+	if harness != "" {
+		req.Harness = &harness
+	}
+	if model != "" {
+		req.Model = &model
+	}
+	if _, err := liveAPI.UpdateChannelLiveCard(ctx, cardID, req); err != nil {
+		r.logger.Debug("update persisted live card run failed", "card_id", cardID, "run_id", runID, "err", err)
+	}
+}
+
+func (r *Runtime) settlePersistedCard(ctx context.Context, card *liveCard, version int64) {
+	liveAPI, ok := r.hub.(LiveCardHubAPI)
+	if !ok || card == nil {
+		return
+	}
+	cardID := card.persistedCardID()
+	if cardID == "" {
+		return
+	}
+	settled := true
+	if _, err := liveAPI.UpdateChannelLiveCard(ctx, cardID, UpdateChannelLiveCardRequest{
+		LastRenderedVersion: &version,
+		Settled:             &settled,
+	}); err != nil {
+		r.logger.Debug("settle persisted live card failed", "card_id", cardID, "err", err)
+	}
+}
+
+func (r *Runtime) scheduleReconcile() {
+	select {
+	case r.reconcileCh <- struct{}{}:
+	default:
+	}
+}
+
+func (r *Runtime) hasUnsettledCards() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, c := range r.cards {
+		if !c.settled || c.deliveredReplyKey == "" {
+			return true
+		}
+	}
+	return false
+}
+
+// runReconcileLoop executes live-card reconciliation off the SSE reader goroutine (single-flight),
+// with bounded exponential backoff on Hub errors and a low-frequency periodic safety sweep for any
+// unsettled cards (Opus P1-2).
+func (r *Runtime) runReconcileLoop(ctx context.Context) error {
+	r.reconcileLoopRunning.Store(true)
+	defer r.reconcileLoopRunning.Store(false)
+
+	interval := r.cfg.ReconcileInterval
+	if interval <= 0 {
+		interval = defaultReconcileInterval
+	}
+	periodic := time.NewTicker(interval)
+	defer periodic.Stop()
+
+	var (
+		retryTimer *time.Timer
+		retryCh    <-chan time.Time
+		backoff    = defaultReconcileRetryInitial
+	)
+	stopRetry := func() {
+		if retryTimer != nil {
+			retryTimer.Stop()
+			retryTimer = nil
+			retryCh = nil
+		}
+		backoff = defaultReconcileRetryInitial
+	}
+	defer stopRetry()
+
+	runOnce := func() {
+		r.syncBindingsFromHub(ctx)
+		if err := r.reconcileActiveLiveCards(ctx); err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			r.logger.Warn("reconcile channel live cards failed; scheduling retry", "backoff", backoff, "err", err)
+			if retryTimer != nil {
+				retryTimer.Stop()
+			}
+			retryTimer = time.NewTimer(backoff)
+			retryCh = retryTimer.C
+			backoff = min(backoff*2, defaultReconcileRetryMax)
+			return
+		}
+		stopRetry()
+	}
+
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-r.reconcileCh:
+			runOnce()
+		case <-retryCh:
+			retryTimer = nil
+			retryCh = nil
+			runOnce()
+		case <-periodic.C:
+			if r.hasUnsettledCards() {
+				runOnce()
+			}
+		}
+	}
+}
+
+// reconcileActiveLiveCards queries Hub for all unsettled live cards owned by this channel instance,
+// reconstructs their channel-private card sessions after a restart or SSE resync, settles cards
+// whose Turn/Matter already terminated while disconnected, and resumes tracking still-running cards.
+func (r *Runtime) reconcileActiveLiveCards(ctx context.Context) error {
+	liveAPI, ok := r.hub.(LiveCardHubAPI)
+	if !ok {
+		return nil
+	}
+	items, err := liveAPI.ReconcileChannelLiveCards(ctx, r.sourceChannelTag())
+	if err != nil {
+		return err
+	}
+	if len(items) == 0 {
+		return nil
+	}
+	resumer, hasResumer := r.plugin.(ResumableCardPlugin)
+	now := r.now()
+
+	for _, item := range items {
+		subjKey := liveCardSubjectKey(item.Card.SubjectKind, item.Card.TurnID, item.Card.MatterID, item.Card.CurrentRunID)
+
+		// Resume channel-private session OUTSIDE r.mu to keep lock graph strictly disjoint.
+		var (
+			resumedSess TurnCardSession
+			needResume  bool
+		)
+		r.mu.Lock()
+		existing := r.cards[subjKey]
+		needResume = existing == nil && hasResumer && item.Card.ShowProcess &&
+			strings.TrimSpace(item.Card.RenderStateJSON) != "" &&
+			strings.TrimSpace(item.Card.RenderStateJSON) != "{}"
+		r.mu.Unlock()
+		if needResume {
+			if sess, rErr := resumer.ResumeTurnCard(item.Card.RenderStateJSON); rErr == nil {
+				resumedSess = sess
+			} else {
+				r.logger.Warn("resume live card session failed", "card_id", item.Card.ID, "err", rErr)
+			}
+		}
+
+		r.mu.Lock()
+		card := r.cards[subjKey]
+		restored := false
+		var wirePCS PersistableCardSession
+		if card == nil {
+			card = newLiveCard(item.Card.SubjectKind, subjKey)
+			card.sessionKey = item.Card.SessionKey
+			card.threadID = item.Card.ThreadID
+			card.turnID = item.Card.TurnID
+			card.matterID = item.Card.MatterID
+			card.originMsgID = item.Card.OriginMessageID
+			card.target = ReplyTarget{
+				ChatID:           item.Card.ChatID,
+				ThreadID:         item.Card.ThreadKey,
+				ChatType:         item.Card.ChatType,
+				ReplyToMessageID: item.Card.OriginMessageID,
+			}
+			card.showProcess = item.Card.ShowProcess
+			card.title = item.Card.Title
+			card.nodeID = fallbackStr(item.NodeID, item.Card.NodeID)
+			card.harness = fallbackStr(item.Harness, item.Card.Harness)
+			card.model = fallbackStr(item.Model, item.Card.Model)
+			card.startedAt = item.Card.StartedAt
+			if card.startedAt.IsZero() {
+				card.startedAt = now
+			}
+			card.lastFlush = now
+			card.version = item.Card.LastRenderedVersion
+			card.lastSentVersion = item.Card.LastRenderedVersion
+			card.snap = TurnCardSnapshot{
+				State:    TurnStateRunning,
+				MatterID: item.Card.MatterID,
+				RunID:    fallbackStr(item.CurrentRunID, item.Card.CurrentRunID),
+				Title:    item.Card.Title,
+				NodeID:   card.nodeID,
+				Harness:  card.harness,
+				Model:    card.model,
+				WebURL:   item.Card.WebURL,
+			}
+			card.setPersistedCardID(item.Card.ID)
+			if resumedSess != nil {
+				card.session = resumedSess
+				if pcs, okP := resumedSess.(PersistableCardSession); okP {
+					wirePCS = pcs
+				}
+			}
+			r.cards[subjKey] = card
+			restored = true
+		} else if card.persistedCardID() == "" {
+			card.setPersistedCardID(item.Card.ID)
+		}
+
+		curRunID := fallbackStr(item.CurrentRunID, item.Card.CurrentRunID)
+
+		// Never downgrade a locally settled card back to running/waiting_decision from a stale
+		// reconcile read; only reactivate if Hub reports a genuinely newer run_id (Opus P2-B).
+		if (item.Phase == "running" || item.Phase == "waiting_decision") && card.settled {
+			if curRunID == "" || curRunID == card.activeRunID {
+				r.mu.Unlock()
+				if wirePCS != nil {
+					wirePCS.SetOnStateChange(r.makeCardStateChangeHook(card))
+				}
+				continue
+			}
+			card.deliveredReplyKey = ""
+			card.settledAt = time.Time{}
+		}
+
+		if curRunID != "" {
+			if card.activeRunID != curRunID {
+				card.deliveredReplyKey = ""
+			}
+			card.activeRunID = curRunID
+			card.snap.RunID = curRunID
+			r.runToCard[curRunID] = card
+			if item.Phase == "running" {
+				card.activeRunIDs[curRunID] = struct{}{}
+			}
+		}
+		if item.NodeID != "" {
+			card.nodeID = item.NodeID
+			card.snap.NodeID = item.NodeID
+		}
+		if item.Harness != "" {
+			card.harness = item.Harness
+			card.snap.Harness = item.Harness
+		}
+		if item.Model != "" {
+			card.model = item.Model
+			card.snap.Model = item.Model
+		}
+
+		if item.Phase == "running" {
+			card.settled = false
+			card.pauseFlush = !card.showProcess
+			card.snap.State = TurnStateRunning
+			card.snap.Elapsed = max(0, now.Sub(card.startedAt))
+			var (
+				sendVer  int64
+				snapCopy TurnCardSnapshot
+				sess     = card.session
+			)
+			if restored && sess != nil && card.showProcess {
+				card.snap.Phase = "已恢复跟踪，继续执行中…"
+				card.lastFlush = now
+				card.dirty = false
+				card.version++
+				sendVer = card.version
+				snapCopy = cloneSnapshot(card.snap)
+			}
+			r.mu.Unlock()
+			if wirePCS != nil {
+				wirePCS.SetOnStateChange(r.makeCardStateChangeHook(card))
+			}
+			if sendVer > 0 {
+				if uErr := r.sendCardSnapshot(ctx, card, sess, sendVer, snapCopy); uErr != nil {
+					r.logger.Warn("refresh resumed live card failed", "card_id", item.Card.ID, "err", uErr)
+				}
+			}
+			continue
+		}
+
+		// Waiting for human approval (Gate open): pause flushing and render waiting state,
+		// but do NOT settle the DB row so subsequent restarts still track the resumed run (Opus P2-1).
+		if item.Phase == "waiting_decision" {
+			alreadyPaused := card.pauseFlush && card.snap.Phase == "等待你的决策"
+			var (
+				sendVer  int64
+				snapCopy TurnCardSnapshot
+				sess     = card.session
+			)
+			if !alreadyPaused {
+				if !card.pauseFlush || card.snap.Elapsed == 0 {
+					card.snap.Elapsed = max(0, now.Sub(card.startedAt))
+				}
+				card.snap.State = TurnStateCompleted
+				card.snap.Phase = "等待你的决策"
+				for i := range card.snap.Tools {
+					if card.snap.Tools[i].Status == "running" {
+						card.snap.Tools[i].Status = "done"
+					}
+				}
+				card.pauseFlush = true
+				card.dirty = false
+				card.lastFlush = now
+				if sess != nil && card.showProcess {
+					card.version++
+					sendVer = card.version
+					snapCopy = cloneSnapshot(card.snap)
+				}
+			}
+			r.mu.Unlock()
+			if wirePCS != nil {
+				wirePCS.SetOnStateChange(r.makeCardStateChangeHook(card))
+			}
+			if sendVer > 0 {
+				if uErr := r.sendCardSnapshot(ctx, card, sess, sendVer, snapCopy); uErr != nil {
+					r.logger.Debug("render waiting_decision during reconcile failed", "card_id", item.Card.ID, "err", uErr)
+				}
+				r.updatePersistedCardVersion(ctx, card, sendVer)
+			}
+			continue
+		}
+
+		// Authoritative terminal / non-running phase from Hub (completed | verifying | failed | canceled).
+		elapsed := max(0, now.Sub(card.startedAt))
+		if item.FinishedAt != nil && !item.FinishedAt.IsZero() {
+			elapsed = max(0, item.FinishedAt.Sub(card.startedAt))
+		}
+		card.snap.Elapsed = elapsed
+		if item.TokensIn > 0 {
+			card.snap.TokensIn = item.TokensIn
+		}
+		if item.TokensOut > 0 {
+			card.snap.TokensOut = item.TokensOut
+		}
+		if item.CostUSD > 0 {
+			card.snap.CostUSD = item.CostUSD
+		}
+		if item.ErrorMessage != "" {
+			card.snap.ErrorMessage = item.ErrorMessage
+		}
+		finalText := strings.TrimSpace(item.FinalText)
+		toState := ""
+		isFailure := false
+		switch item.Phase {
+		case "completed":
+			toState = "done"
+			card.snap.State = TurnStateCompleted
+			card.snap.Phase = "已完成"
+			if card.subjectKind == "matter" {
+				card.snap.Phase = "已完成 · 结论已回复下方"
+				card.snap.Markdown = fmt.Sprintf("已完成 **%s**，结论已引用原消息回复下方。", fallbackStr(card.title, "后台任务"))
+			} else if finalText != "" {
+				card.snap.Markdown = finalText
+			}
+		case "verifying":
+			toState = "verifying"
+			card.snap.State = TurnStateCompleted
+			card.snap.Phase = "待确认验收 · 详见下方回复"
+			card.snap.Markdown = fmt.Sprintf("已完成 **%s**（待验收），结论已引用原消息回复下方。", fallbackStr(card.title, "后台任务"))
+		case "failed":
+			toState = "waiting_human"
+			isFailure = true
+			card.snap.State = TurnStateFailed
+			card.snap.Phase = "执行失败"
+			if card.subjectKind == "matter" {
+				card.snap.Markdown = fmt.Sprintf("子任务 **%s** 执行失败，详情已引用原消息回复。", fallbackStr(card.title, "后台任务"))
+			} else if finalText != "" {
+				card.snap.Markdown = finalText
+			}
+		case "canceled":
+			toState = "canceled"
+			card.snap.State = TurnStateCanceled
+			if card.subjectKind == "matter" {
+				card.snap.Phase = "已取消"
+			} else {
+				card.snap.Phase = "已中断"
+			}
+		}
+		toolFinal := "done"
+		if isFailure {
+			toolFinal = "error"
+		}
+		for i := range card.snap.Tools {
+			if card.snap.Tools[i].Status == "running" {
+				card.snap.Tools[i].Status = toolFinal
+			}
+		}
+
+		// If OpenTurnCard is still in flight on dispatchPromptTurn, update snapshot/settled and let
+		// dispatchPromptTurn render the terminal card once instead of emitting a duplicate reply (Opus P2-F).
+		if card.subjectKind == "turn" && card.showProcess && card.session == nil && card.openingCard {
+			card.settled = true
+			card.pauseFlush = true
+			card.settledAt = now
+			card.dirty = false
+			card.lastFlush = now
+			clear(card.activeRunIDs)
+			r.mu.Unlock()
+			if wirePCS != nil {
+				wirePCS.SetOnStateChange(r.makeCardStateChangeHook(card))
+			}
+			continue
+		}
+
+		dKey := ""
+		if card.subjectKind == "turn" {
+			dKey = turnDeliveryKey(curRunID, card.snap.State)
+		} else {
+			dKey = matterDeliveryKey(curRunID, toState, isFailure)
+		}
+		if dKey != "" && card.inFlightKey == dKey {
+			r.mu.Unlock()
+			if wirePCS != nil {
+				wirePCS.SetOnStateChange(r.makeCardStateChangeHook(card))
+			}
+			continue
+		}
+		if dKey != "" && card.deliveredReplyKey == dKey {
+			ver := card.version
+			r.mu.Unlock()
+			if wirePCS != nil {
+				wirePCS.SetOnStateChange(r.makeCardStateChangeHook(card))
+			}
+			// Already delivered this exact conclusion earlier; heal any unsettled DB row only.
+			r.settlePersistedCard(ctx, card, ver)
+			continue
+		}
+		claimedReply := claimReplyDeliveryLocked(card, dKey)
+		card.settled = true
+		card.pauseFlush = true
+		card.settledAt = now
+		card.dirty = false
+		card.lastFlush = now
+		clear(card.activeRunIDs)
+		card.version++
+		ver := card.version
+		snapCopy := cloneSnapshot(card.snap)
+		target := card.target
+		subjectKind := card.subjectKind
+		showProc := card.showProcess
+		sess := card.session
+		postedSegments := slices.Clone(card.postedSegments)
+		matterID := card.matterID
+		threadID := card.threadID
+		title := card.title
+		webURL := card.snap.WebURL
+		r.mu.Unlock()
+
+		if wirePCS != nil {
+			wirePCS.SetOnStateChange(r.makeCardStateChangeHook(card))
+		}
+
+		var updateErr error
+		if sess != nil && showProc {
+			updateErr = r.sendCardSnapshot(ctx, card, sess, ver, snapCopy)
+			if updateErr != nil {
+				r.logger.Warn("reconcile in-place card update failed; falling back to quoted reply", "card_id", item.Card.ID, "err", updateErr)
+			}
+		}
+		// Deliver final reply when claimed (covers restarts, SSE drops/overflows, show_process=false,
+		// and expired edit-window fallbacks) regardless of whether card was restored from DB (Opus P1-1, P1-2, P2-A).
+		delivered := true
+		switch {
+		case subjectKind == "turn" && (!showProc || sess == nil || updateErr != nil):
+			if claimedReply {
+				delivered = r.deliverDirectTurnReply(ctx, curRunID, target, snapCopy, postedSegments)
+			}
+		case subjectKind == "matter" && (item.Phase == "completed" || item.Phase == "verifying" || item.Phase == "failed"):
+			if claimedReply {
+				replyBody := finalText
+				if replyBody == "" && isFailure {
+					replyBody = "执行失败：" + fallbackStr(snapCopy.ErrorMessage, "请点击详情查看原因")
+				}
+				if replyBody == "" {
+					replyBody = fmt.Sprintf("派生事项 **%s** 已进入「%s」。", fallbackStr(title, matterID), milestoneTitleSuffix(toState))
+				}
+				if item.Phase == "completed" && len(postedSegments) > 0 && isDuplicateOfPosted(replyBody, postedSegments) {
+					delivered = true
+				} else {
+					delivered = r.deliverMatterMilestoneReply(ctx, target, matterID, threadID, title, toState, isFailure, replyBody, webURL, snapCopy, elapsed)
+				}
+			}
+		}
+		r.finishReplyDelivery(card, dKey, delivered)
+		if delivered {
+			r.settlePersistedCard(ctx, card, ver)
+		}
+	}
+	return nil
 }
 
 func (r *Runtime) effectiveShowProcessLocked(b *SessionBinding) bool {
@@ -2087,6 +3465,34 @@ func applyToolActivity(tools *[]ToolActivity, summary string) {
 		Status:  status,
 		Summary: detail,
 	})
+}
+
+func completeToolActivity(tools *[]ToolActivity, summary, finalStatus string) {
+	if len(*tools) == 0 {
+		return
+	}
+	name := strings.TrimSpace(summary)
+	if idx := strings.Index(name, ":"); idx > 0 {
+		name = strings.TrimSpace(name[:idx])
+	}
+	if l := strings.Index(name, "["); l > 0 {
+		name = strings.TrimSpace(name[:l])
+	}
+	if name != "" {
+		for i := len(*tools) - 1; i >= 0; i-- {
+			if (*tools)[i].Status == "running" && strings.EqualFold((*tools)[i].Name, name) {
+				(*tools)[i].Status = finalStatus
+				return
+			}
+		}
+	}
+	// Fallback: complete the most recent running tool when summary omits or normalizes the tool name.
+	for i := len(*tools) - 1; i >= 0; i-- {
+		if (*tools)[i].Status == "running" {
+			(*tools)[i].Status = finalStatus
+			return
+		}
+	}
 }
 
 func parseGateOptions(raw any) []GateOption {

@@ -127,6 +127,24 @@ func (e ChannelInstanceDTOStatus) Valid() bool {
 	}
 }
 
+// Defines values for ChannelLiveCardDTOSubjectKind.
+const (
+	ChannelLiveCardDTOSubjectKindMatter ChannelLiveCardDTOSubjectKind = "matter"
+	ChannelLiveCardDTOSubjectKindTurn   ChannelLiveCardDTOSubjectKind = "turn"
+)
+
+// Valid indicates whether the value is a known member of the ChannelLiveCardDTOSubjectKind enum.
+func (e ChannelLiveCardDTOSubjectKind) Valid() bool {
+	switch e {
+	case ChannelLiveCardDTOSubjectKindMatter:
+		return true
+	case ChannelLiveCardDTOSubjectKindTurn:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ChannelMaskDTOVisibility.
 const (
 	ChannelMaskDTOVisibilityExternalSafe ChannelMaskDTOVisibility = "external_safe"
@@ -781,6 +799,36 @@ func (e PromoteThreadRequestMode) Valid() bool {
 	case PromoteThreadRequestModeAuto:
 		return true
 	case PromoteThreadRequestModeDesign:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReconciledChannelLiveCardDTOPhase.
+const (
+	ReconciledChannelLiveCardDTOPhaseCanceled        ReconciledChannelLiveCardDTOPhase = "canceled"
+	ReconciledChannelLiveCardDTOPhaseCompleted       ReconciledChannelLiveCardDTOPhase = "completed"
+	ReconciledChannelLiveCardDTOPhaseFailed          ReconciledChannelLiveCardDTOPhase = "failed"
+	ReconciledChannelLiveCardDTOPhaseRunning         ReconciledChannelLiveCardDTOPhase = "running"
+	ReconciledChannelLiveCardDTOPhaseVerifying       ReconciledChannelLiveCardDTOPhase = "verifying"
+	ReconciledChannelLiveCardDTOPhaseWaitingDecision ReconciledChannelLiveCardDTOPhase = "waiting_decision"
+)
+
+// Valid indicates whether the value is a known member of the ReconciledChannelLiveCardDTOPhase enum.
+func (e ReconciledChannelLiveCardDTOPhase) Valid() bool {
+	switch e {
+	case ReconciledChannelLiveCardDTOPhaseCanceled:
+		return true
+	case ReconciledChannelLiveCardDTOPhaseCompleted:
+		return true
+	case ReconciledChannelLiveCardDTOPhaseFailed:
+		return true
+	case ReconciledChannelLiveCardDTOPhaseRunning:
+		return true
+	case ReconciledChannelLiveCardDTOPhaseVerifying:
+		return true
+	case ReconciledChannelLiveCardDTOPhaseWaitingDecision:
 		return true
 	default:
 		return false
@@ -1447,6 +1495,24 @@ func (e UpdateThreadRequestState) Valid() bool {
 	}
 }
 
+// Defines values for UpsertChannelLiveCardRequestSubjectKind.
+const (
+	UpsertChannelLiveCardRequestSubjectKindMatter UpsertChannelLiveCardRequestSubjectKind = "matter"
+	UpsertChannelLiveCardRequestSubjectKindTurn   UpsertChannelLiveCardRequestSubjectKind = "turn"
+)
+
+// Valid indicates whether the value is a known member of the UpsertChannelLiveCardRequestSubjectKind enum.
+func (e UpsertChannelLiveCardRequestSubjectKind) Valid() bool {
+	switch e {
+	case UpsertChannelLiveCardRequestSubjectKindMatter:
+		return true
+	case UpsertChannelLiveCardRequestSubjectKindTurn:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ListCapabilityRecommendationsParamsTemplate.
 const (
 	Engineering ListCapabilityRecommendationsParamsTemplate = "engineering"
@@ -1806,6 +1872,36 @@ type ChannelInstanceDTOMode string
 
 // ChannelInstanceDTOStatus defines model for ChannelInstanceDTO.Status.
 type ChannelInstanceDTOStatus string
+
+// ChannelLiveCardDTO defines model for ChannelLiveCardDTO.
+type ChannelLiveCardDTO struct {
+	Channel             string                        `json:"channel"`
+	ChatId              *string                       `json:"chat_id,omitempty"`
+	ChatType            *string                       `json:"chat_type,omitempty"`
+	CurrentRunId        *string                       `json:"current_run_id,omitempty"`
+	Harness             *string                       `json:"harness,omitempty"`
+	Id                  string                        `json:"id"`
+	LastRenderedVersion int64                         `json:"last_rendered_version"`
+	MatterId            *string                       `json:"matter_id,omitempty"`
+	Model               *string                       `json:"model,omitempty"`
+	NodeId              *string                       `json:"node_id,omitempty"`
+	OriginMessageId     *string                       `json:"origin_message_id,omitempty"`
+	RenderStateJson     string                        `json:"render_state_json"`
+	SessionKey          string                        `json:"session_key"`
+	SettledAt           *time.Time                    `json:"settled_at,omitempty"`
+	ShowProcess         bool                          `json:"show_process"`
+	StartedAt           time.Time                     `json:"started_at"`
+	SubjectKind         ChannelLiveCardDTOSubjectKind `json:"subject_kind"`
+	ThreadId            *string                       `json:"thread_id,omitempty"`
+	ThreadKey           *string                       `json:"thread_key,omitempty"`
+	Title               *string                       `json:"title,omitempty"`
+	TurnId              *string                       `json:"turn_id,omitempty"`
+	UpdatedAt           time.Time                     `json:"updated_at"`
+	WebUrl              *string                       `json:"web_url,omitempty"`
+}
+
+// ChannelLiveCardDTOSubjectKind defines model for ChannelLiveCardDTO.SubjectKind.
+type ChannelLiveCardDTOSubjectKind string
 
 // ChannelMaskDTO defines model for ChannelMaskDTO.
 type ChannelMaskDTO struct {
@@ -3235,6 +3331,31 @@ type ReassignFrontDeskTurnRequest struct {
 	TargetThreadId string `json:"target_thread_id"`
 }
 
+// ReconcileChannelLiveCardsResponse defines model for ReconcileChannelLiveCardsResponse.
+type ReconcileChannelLiveCardsResponse struct {
+	Cards []ReconciledChannelLiveCardDTO `json:"cards"`
+}
+
+// ReconciledChannelLiveCardDTO defines model for ReconciledChannelLiveCardDTO.
+type ReconciledChannelLiveCardDTO struct {
+	Card         ChannelLiveCardDTO                `json:"card"`
+	CostUsd      *float64                          `json:"cost_usd,omitempty"`
+	CurrentRunId *string                           `json:"current_run_id,omitempty"`
+	ErrorCode    *string                           `json:"error_code,omitempty"`
+	ErrorMessage *string                           `json:"error_message,omitempty"`
+	FinalText    *string                           `json:"final_text,omitempty"`
+	FinishedAt   *time.Time                        `json:"finished_at,omitempty"`
+	Harness      *string                           `json:"harness,omitempty"`
+	Model        *string                           `json:"model,omitempty"`
+	NodeId       *string                           `json:"node_id,omitempty"`
+	Phase        ReconciledChannelLiveCardDTOPhase `json:"phase"`
+	TokensIn     *int64                            `json:"tokens_in,omitempty"`
+	TokensOut    *int64                            `json:"tokens_out,omitempty"`
+}
+
+// ReconciledChannelLiveCardDTOPhase defines model for ReconciledChannelLiveCardDTO.Phase.
+type ReconciledChannelLiveCardDTOPhase string
+
 // RecordChannelMessageRefRequest defines model for RecordChannelMessageRefRequest.
 type RecordChannelMessageRefRequest struct {
 	Channel           string  `json:"channel"`
@@ -3686,6 +3807,7 @@ type SendThreadTurnRequest struct {
 	RepoAccessMode  *SendThreadTurnRequestRepoAccessMode `json:"repo_access_mode,omitempty"`
 	RepoDir         *string                              `json:"repo_dir,omitempty"`
 	RepoIds         *[]string                            `json:"repo_ids,omitempty"`
+	ShowProcess     *bool                                `json:"show_process,omitempty"`
 	SourceActor     *string                              `json:"source_actor,omitempty"`
 	SourceActorId   *string                              `json:"source_actor_id,omitempty"`
 	SourceChannel   *string                              `json:"source_channel,omitempty"`
@@ -4183,6 +4305,17 @@ type UpdateChannelInstanceRequest struct {
 // UpdateChannelInstanceRequestMode defines model for UpdateChannelInstanceRequest.Mode.
 type UpdateChannelInstanceRequestMode string
 
+// UpdateChannelLiveCardRequest defines model for UpdateChannelLiveCardRequest.
+type UpdateChannelLiveCardRequest struct {
+	CurrentRunId        *string `json:"current_run_id,omitempty"`
+	Harness             *string `json:"harness,omitempty"`
+	LastRenderedVersion *int64  `json:"last_rendered_version,omitempty"`
+	Model               *string `json:"model,omitempty"`
+	NodeId              *string `json:"node_id,omitempty"`
+	RenderStateJson     *string `json:"render_state_json,omitempty"`
+	Settled             *bool   `json:"settled,omitempty"`
+}
+
 // UpdateChannelMaskRequest defines model for UpdateChannelMaskRequest.
 type UpdateChannelMaskRequest struct {
 	AgentsMarkdown         *string                             `json:"agents_markdown,omitempty"`
@@ -4325,6 +4458,33 @@ type UpdateTriageSettingsRequest struct {
 	SpaceModes            *map[string]string `json:"space_modes,omitempty"`
 	TimeoutMs             *int               `json:"timeout_ms,omitempty"`
 }
+
+// UpsertChannelLiveCardRequest defines model for UpsertChannelLiveCardRequest.
+type UpsertChannelLiveCardRequest struct {
+	Channel             string                                  `json:"channel"`
+	ChatId              *string                                 `json:"chat_id,omitempty"`
+	ChatType            *string                                 `json:"chat_type,omitempty"`
+	CurrentRunId        *string                                 `json:"current_run_id,omitempty"`
+	Harness             *string                                 `json:"harness,omitempty"`
+	LastRenderedVersion *int64                                  `json:"last_rendered_version,omitempty"`
+	MatterId            *string                                 `json:"matter_id,omitempty"`
+	Model               *string                                 `json:"model,omitempty"`
+	NodeId              *string                                 `json:"node_id,omitempty"`
+	OriginMessageId     *string                                 `json:"origin_message_id,omitempty"`
+	RenderStateJson     *string                                 `json:"render_state_json,omitempty"`
+	SessionKey          string                                  `json:"session_key"`
+	ShowProcess         *bool                                   `json:"show_process,omitempty"`
+	StartedAt           *time.Time                              `json:"started_at,omitempty"`
+	SubjectKind         UpsertChannelLiveCardRequestSubjectKind `json:"subject_kind"`
+	ThreadId            *string                                 `json:"thread_id,omitempty"`
+	ThreadKey           *string                                 `json:"thread_key,omitempty"`
+	Title               *string                                 `json:"title,omitempty"`
+	TurnId              *string                                 `json:"turn_id,omitempty"`
+	WebUrl              *string                                 `json:"web_url,omitempty"`
+}
+
+// UpsertChannelLiveCardRequestSubjectKind defines model for UpsertChannelLiveCardRequest.SubjectKind.
+type UpsertChannelLiveCardRequestSubjectKind string
 
 // UsageAuditRow defines model for UsageAuditRow.
 type UsageAuditRow struct {
@@ -4592,6 +4752,11 @@ type ListChannelBindingsParams struct {
 	ThreadId *string `form:"thread_id,omitempty" json:"thread_id,omitempty"`
 }
 
+// ReconcileChannelLiveCardsParams defines parameters for ReconcileChannelLiveCards.
+type ReconcileChannelLiveCardsParams struct {
+	Channel string `form:"channel" json:"channel"`
+}
+
 // GetChannelPluginIconParams defines parameters for GetChannelPluginIcon.
 type GetChannelPluginIconParams struct {
 	Variant *string `form:"variant,omitempty" json:"variant,omitempty"`
@@ -4823,6 +4988,12 @@ type HeartbeatChannelInstanceJSONRequestBody = ChannelHeartbeatRequest
 
 // TestChannelInstanceJSONRequestBody defines body for TestChannelInstance for application/json ContentType.
 type TestChannelInstanceJSONRequestBody = TestChannelInstanceRequest
+
+// UpsertChannelLiveCardJSONRequestBody defines body for UpsertChannelLiveCard for application/json ContentType.
+type UpsertChannelLiveCardJSONRequestBody = UpsertChannelLiveCardRequest
+
+// UpdateChannelLiveCardJSONRequestBody defines body for UpdateChannelLiveCard for application/json ContentType.
+type UpdateChannelLiveCardJSONRequestBody = UpdateChannelLiveCardRequest
 
 // RecordChannelMessageRefJSONRequestBody defines body for RecordChannelMessageRef for application/json ContentType.
 type RecordChannelMessageRefJSONRequestBody = RecordChannelMessageRefRequest
@@ -5271,6 +5442,15 @@ type ServerInterface interface {
 
 	// (POST /api/v1/channels/instances/{id}/test)
 	TestChannelInstance(w http.ResponseWriter, r *http.Request, id string)
+
+	// (POST /api/v1/channels/live-cards)
+	UpsertChannelLiveCard(w http.ResponseWriter, r *http.Request)
+
+	// (GET /api/v1/channels/live-cards/reconcile)
+	ReconcileChannelLiveCards(w http.ResponseWriter, r *http.Request, params ReconcileChannelLiveCardsParams)
+
+	// (PATCH /api/v1/channels/live-cards/{id})
+	UpdateChannelLiveCard(w http.ResponseWriter, r *http.Request, id string)
 
 	// (POST /api/v1/channels/message-refs)
 	RecordChannelMessageRef(w http.ResponseWriter, r *http.Request)
@@ -6838,6 +7018,79 @@ func (siw *ServerInterfaceWrapper) TestChannelInstance(w http.ResponseWriter, r 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.TestChannelInstance(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpsertChannelLiveCard operation middleware
+func (siw *ServerInterfaceWrapper) UpsertChannelLiveCard(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpsertChannelLiveCard(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReconcileChannelLiveCards operation middleware
+func (siw *ServerInterfaceWrapper) ReconcileChannelLiveCards(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ReconcileChannelLiveCardsParams
+
+	// ------------- Required query parameter "channel" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "channel", r.URL.Query(), &params.Channel, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "channel"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "channel", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReconcileChannelLiveCards(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateChannelLiveCard operation middleware
+func (siw *ServerInterfaceWrapper) UpdateChannelLiveCard(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateChannelLiveCard(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -10913,6 +11166,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/channels/bindings", wrapper.UpdateChannelBindingPrefs)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/channels/bindings/reset", wrapper.ResetChannelBinding)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/channels/message-refs", wrapper.RecordChannelMessageRef)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/channels/live-cards", wrapper.UpsertChannelLiveCard)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/channels/live-cards/{id}", wrapper.UpdateChannelLiveCard)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/channels/live-cards/reconcile", wrapper.ReconcileChannelLiveCards)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/settings", wrapper.GetHubSettings)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/settings", wrapper.UpdateHubSettings)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/threads/{id}/summarize-title", wrapper.SummarizeThreadTitle)

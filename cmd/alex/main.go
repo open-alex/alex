@@ -316,6 +316,11 @@ func newHubCmd(homeOverride *string) *cobra.Command {
 						if removed := eng.PruneExpiredDraftArtifacts(workCtx, 100); removed > 0 {
 							obs.Logger(ctx).Info("pruned expired draft attachments", "count", removed)
 						}
+						if prunedCards, cErr := st.Routing().PruneSettledChannelLiveCards(workCtx, time.Now().UTC().Add(-7*24*time.Hour)); cErr != nil {
+							obs.Logger(ctx).Warn("periodic prune settled channel live cards failed", "err", cErr)
+						} else if prunedCards > 0 {
+							obs.Logger(ctx).Info("pruned settled channel live cards", "count", prunedCards)
+						}
 						if purged, pErr := auth.PurgeExpiredEphemeralAccessTokens(workCtx, domain.DefaultAuthScope(), 24*time.Hour, 500); pErr != nil {
 							obs.Logger(ctx).Warn("periodic purge expired ephemeral access tokens failed", "err", pErr)
 						} else if purged > 0 {

@@ -1031,5 +1031,68 @@ func RunStoreContractSuite(t *testing.T, newStore Factory) {
 		if purged, err := st.Auth().PurgeExpiredEphemeralAccessTokens(ctx, scope, now.Add(-24*time.Hour), 50); err != nil || purged != 1 {
 			t.Fatalf("PurgeExpiredEphemeralAccessTokens: purged=%d err=%v", purged, err)
 		}
+
+		// 5. Wave 6.A ChannelLiveCard persistence, upsert deduplication, update, settle, and prune contract.
+		spTrue := true
+		spFalse := false
+		cardThreadID := domain.NewID()
+		if err := st.Threads().CreateThread(ctx, scope, domain.Thread{
+			ID: cardThreadID, SpaceID: domain.SeedDefaultSpaceID, OwnerUserID: scope.UserID,
+			Kind: domain.ThreadKindTopic, State: domain.ThreadStateOpen, Title: "live-card-contract",
+		}); err != nil {
+			t.Fatalf("CreateThread(card): %v", err)
+		}
+		turnWithSP, err := st.Threads().CreateTurn(ctx, scope, domain.Turn{
+			ID: domain.NewID(), ThreadID: cardThreadID, UserText: "hello", ShowProcess: &spTrue,
+		})
+		if err != nil || turnWithSP.ShowProcess == nil || !*turnWithSP.ShowProcess {
+			t.Fatalf("CreateTurn(ShowProcess=true): %+v err=%v", turnWithSP, err)
+		}
+		inboxWithSP, err := st.Threads().EnqueueThreadInbox(ctx, scope, domain.ThreadInboxItem{
+			ThreadID: cardThreadID, Prompt: "queued", ShowProcess: &spFalse,
+		})
+		if err != nil || inboxWithSP.ShowProcess == nil || *inboxWithSP.ShowProcess {
+			t.Fatalf("EnqueueThreadInbox(ShowProcess=false): %+v err=%v", inboxWithSP, err)
+		}
+		card1, err := st.Routing().UpsertChannelLiveCard(ctx, scope, domain.ChannelLiveCard{
+			Channel: "feishu:work", SessionKey: "oc_1", ChatID: "oc_1", ChatType: "p2p",
+			SubjectKind: domain.LiveCardSubjectTurn, ThreadID: cardThreadID, TurnID: turnWithSP.ID,
+			CurrentRunID: "run-1", ShowProcess: true, RenderStateJSON: `{"mode":"cardkit","card_id":"c1","seq_high_water":256}`,
+			StartedAt: now, UpdatedAt: now,
+		})
+		if err != nil || card1.ID == "" {
+			t.Fatalf("UpsertChannelLiveCard #1: %+v err=%v", card1, err)
+		}
+		// Upserting the same active subject updates in place without creating a duplicate active row.
+		card1Dup, err := st.Routing().UpsertChannelLiveCard(ctx, scope, domain.ChannelLiveCard{
+			Channel: "feishu:work", SessionKey: "oc_1", ChatID: "oc_1", ChatType: "p2p",
+			SubjectKind: domain.LiveCardSubjectTurn, ThreadID: cardThreadID, TurnID: turnWithSP.ID,
+			CurrentRunID: "run-2", ShowProcess: true, RenderStateJSON: `{"mode":"cardkit","card_id":"c1","seq_high_water":512}`,
+			StartedAt: now, UpdatedAt: now.Add(time.Second),
+		})
+		if err != nil || card1Dup.ID != card1.ID || card1Dup.CurrentRunID != "run-2" {
+			t.Fatalf("UpsertChannelLiveCard dedup: got %+v want id=%s err=%v", card1Dup, card1.ID, err)
+		}
+		activeCards, err := st.Routing().ListActiveChannelLiveCards(ctx, scope, "feishu:work")
+		if err != nil || len(activeCards) != 1 || activeCards[0].ID != card1.ID {
+			t.Fatalf("ListActiveChannelLiveCards: %+v err=%v", activeCards, err)
+		}
+		newState := `{"mode":"cardkit","card_id":"c1","seq_high_water":768}`
+		newVer := int64(5)
+		settledAt := now.Add(-48 * time.Hour)
+		updatedCard, err := st.Routing().UpdateChannelLiveCard(ctx, scope, card1.ID, domain.ChannelLiveCardPatch{
+			RenderStateJSON:     &newState,
+			LastRenderedVersion: &newVer,
+			SettledAt:           &settledAt,
+		}, now)
+		if err != nil || updatedCard.LastRenderedVersion != 5 || updatedCard.SettledAt == nil {
+			t.Fatalf("UpdateChannelLiveCard settle: %+v err=%v", updatedCard, err)
+		}
+		if activeAfter, err := st.Routing().ListActiveChannelLiveCards(ctx, scope, "feishu:work"); err != nil || len(activeAfter) != 0 {
+			t.Fatalf("expected 0 active live cards after settle, got %+v err=%v", activeAfter, err)
+		}
+		if pruned, err := st.Routing().PruneSettledChannelLiveCards(ctx, now.Add(-24*time.Hour)); err != nil || pruned != 1 {
+			t.Fatalf("PruneSettledChannelLiveCards: pruned=%d err=%v", pruned, err)
+		}
 	})
 }

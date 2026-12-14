@@ -30,7 +30,16 @@ type MatterMilestonePayload struct {
 	Summary              string             `json:"summary"`
 	ReadOnly             bool               `json:"readonly,omitempty"`
 	SuppressExternalEcho bool               `json:"suppress_external_echo,omitempty"`
+	Outcome              string             `json:"outcome,omitempty"`
+	ErrorCode            string             `json:"error_code,omitempty"`
 	OccurredAt           time.Time          `json:"occurred_at"`
+}
+
+type matterMilestoneOpts struct {
+	readOnly             bool
+	suppressExternalEcho bool
+	outcome              string
+	errorCode            string
 }
 
 func isMatterMilestoneState(state domain.MatterState) bool {
@@ -62,7 +71,7 @@ func enqueueMatterMilestoneTx(
 	summary string,
 	now time.Time,
 ) error {
-	return enqueueMatterMilestoneTxWithOpts(ctx, tx, scope, matter, from, to, summary, false, false, now)
+	return enqueueMatterMilestoneTxWithMeta(ctx, tx, scope, matter, from, to, summary, matterMilestoneOpts{}, now)
 }
 
 func enqueueMatterMilestoneTxWithOpts(
@@ -75,6 +84,23 @@ func enqueueMatterMilestoneTxWithOpts(
 	summary string,
 	readOnly bool,
 	suppressExternalEcho bool,
+	now time.Time,
+) error {
+	return enqueueMatterMilestoneTxWithMeta(ctx, tx, scope, matter, from, to, summary, matterMilestoneOpts{
+		readOnly:             readOnly,
+		suppressExternalEcho: suppressExternalEcho,
+	}, now)
+}
+
+func enqueueMatterMilestoneTxWithMeta(
+	ctx context.Context,
+	tx domain.Repos,
+	scope domain.AuthScope,
+	matter domain.Matter,
+	from domain.MatterState,
+	to domain.MatterState,
+	summary string,
+	opts matterMilestoneOpts,
 	now time.Time,
 ) error {
 	if matter.OriginThreadID == "" || matter.OriginThreadID == matter.ThreadID {
@@ -96,8 +122,10 @@ func enqueueMatterMilestoneTxWithOpts(
 		FromState:            from,
 		ToState:              to,
 		Summary:              strings.TrimSpace(summary),
-		ReadOnly:             readOnly,
-		SuppressExternalEcho: suppressExternalEcho,
+		ReadOnly:             opts.readOnly,
+		SuppressExternalEcho: opts.suppressExternalEcho,
+		Outcome:              strings.TrimSpace(opts.outcome),
+		ErrorCode:            strings.TrimSpace(opts.errorCode),
 		OccurredAt:           now,
 	}
 	body, err := json.Marshal(payload)
@@ -323,7 +351,11 @@ func (s *Service) completeDerivedMatterTurnMilestone(ctx context.Context, scope 
 		}
 		// Never auto-complete (or prematurely enter verifying) if an open Gate (e.g. permission_request)
 		// is awaiting owner input on this Matter or its Thread; closeMatterTx would cancel open Gates.
-		if hasOpenGateTx(ctx, tx, scope, cur.ID, cur.ThreadID) {
+		openGate, gCheckErr := hasOpenGateTx(ctx, tx, scope, cur.ID, cur.ThreadID)
+		if gCheckErr != nil {
+			return gCheckErr
+		}
+		if openGate {
 			return nil
 		}
 		// Pure read-only derived matters (e.g. code review, repo search, research) with zero write runs
@@ -376,26 +408,30 @@ func (s *Service) completeDerivedMatterTurnMilestone(ctx context.Context, scope 
 	}
 }
 
-func hasOpenGateTx(ctx context.Context, tx domain.Repos, scope domain.AuthScope, matterID, threadID string) bool {
+func hasOpenGateTx(ctx context.Context, tx domain.Repos, scope domain.AuthScope, matterID, threadID string) (bool, error) {
 	if matterID != "" {
-		if gates, gErr := tx.Gates().ListGatesByMatter(ctx, scope, matterID); gErr == nil {
-			for _, g := range gates {
-				if g.State == domain.GateStateOpen {
-					return true
-				}
+		gates, gErr := tx.Gates().ListGatesByMatter(ctx, scope, matterID)
+		if gErr != nil {
+			return false, gErr
+		}
+		for _, g := range gates {
+			if g.State == domain.GateStateOpen {
+				return true, nil
 			}
 		}
 	}
 	if threadID != "" {
-		if gates, gErr := tx.Gates().ListGatesByThread(ctx, scope, threadID); gErr == nil {
-			for _, g := range gates {
-				if g.State == domain.GateStateOpen {
-					return true
-				}
+		gates, gErr := tx.Gates().ListGatesByThread(ctx, scope, threadID)
+		if gErr != nil {
+			return false, gErr
+		}
+		for _, g := range gates {
+			if g.State == domain.GateStateOpen {
+				return true, nil
 			}
 		}
 	}
-	return false
+	return false, nil
 }
 
 // failDerivedMatterTurnMilestone transitions a derived Matter from active to waiting_human and
@@ -463,6 +499,13 @@ func (s *Service) failDerivedMatterTurnMilestone(ctx context.Context, scope doma
 		if cur.State != domain.MatterStateActive {
 			return nil
 		}
+		openGate, gCheckErr := hasOpenGateTx(ctx, tx, scope, cur.ID, cur.ThreadID)
+		if gCheckErr != nil {
+			return gCheckErr
+		}
+		if openGate {
+			return nil
+		}
 		if tErr := tx.Matters().TransitionMatterState(ctx, scope, cur.ID, domain.MatterStateActive, domain.MatterStateWaitingHuman, now); tErr != nil {
 			return tErr
 		}
@@ -481,7 +524,15 @@ func (s *Service) failDerivedMatterTurnMilestone(ctx context.Context, scope doma
 		}); eErr != nil {
 			return eErr
 		}
-		return enqueueMatterMilestoneTxWithOpts(ctx, tx, scope, cur, domain.MatterStateActive, domain.MatterStateWaitingHuman, summary, run.ReadOnly, false, now)
+		outcome := "failed"
+		if run.State == domain.RunStateFailedQuota {
+			outcome = "quota_exhausted"
+		}
+		return enqueueMatterMilestoneTxWithMeta(ctx, tx, scope, cur, domain.MatterStateActive, domain.MatterStateWaitingHuman, summary, matterMilestoneOpts{
+			readOnly:  run.ReadOnly,
+			outcome:   outcome,
+			errorCode: run.ErrorCode,
+		}, now)
 	})
 	if err != nil && !errors.Is(err, domain.ErrConflict) {
 		obs.Logger(ctx).Warn("emit derived matter failure milestone failed", "matter_id", matter.ID, "run_id", run.ID, "err", err)

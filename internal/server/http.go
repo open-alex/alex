@@ -196,11 +196,13 @@ func (a mcpMatterOpenerAdapter) OpenAgentMatter(ctx context.Context, scope domai
 	}
 	if a.broker != nil {
 		var runID, nodeID, harness, model, sourceChannel, originMsgID string
+		var originShowProcess *bool
 		if a.store != nil {
 			if matter.OriginTurnID != "" {
 				if ot, tErr := a.store.Threads().GetTurn(ctx, scope, matter.OriginTurnID); tErr == nil {
 					sourceChannel = strings.TrimSpace(ot.SourceChannel)
 					originMsgID = strings.TrimSpace(ot.SourceMessageID)
+					originShowProcess = ot.ShowProcess
 				}
 			}
 			if sourceChannel == "" && matter.OriginThreadID != "" {
@@ -216,7 +218,7 @@ func (a mcpMatterOpenerAdapter) OpenAgentMatter(ctx context.Context, scope domai
 				model = latest.Model
 			}
 		}
-		a.broker.Publish(scope.TenantID, "matter.created", map[string]any{
+		matterPayload := map[string]any{
 			"matter_id":         matter.ID,
 			"thread_id":         thread.ID,
 			"run_id":            runID,
@@ -229,7 +231,11 @@ func (a mcpMatterOpenerAdapter) OpenAgentMatter(ctx context.Context, scope domai
 			"model":             model,
 			"readonly":          in.ReadOnly,
 			"title":             matter.Title,
-		})
+		}
+		if originShowProcess != nil {
+			matterPayload["show_process"] = *originShowProcess
+		}
+		a.broker.Publish(scope.TenantID, "matter.created", matterPayload)
 	}
 	return matter, thread, nil
 }
@@ -587,7 +593,7 @@ func New(
 			if linkedMatter != nil {
 				matterID = linkedMatter.ID
 			}
-			broker.Publish(tenantID, "turn.created", map[string]any{
+			turnPayload := map[string]any{
 				"thread_id":         turn.ThreadID,
 				"turn_id":           turn.ID,
 				"run_id":            run.ID,
@@ -600,6 +606,27 @@ func New(
 				"model":             run.Model,
 				"from_inbox":        mergedCount > 0,
 				"merged_count":      mergedCount,
+			}
+			if turn.ShowProcess != nil {
+				turnPayload["show_process"] = *turn.ShowProcess
+			}
+			broker.Publish(tenantID, "turn.created", turnPayload)
+		})
+		eng.SetTurnTerminalHook(func(tenantID string, run domain.Run) {
+			broker.Publish(tenantID, "turn.terminal", map[string]any{
+				"thread_id":           run.ThreadID,
+				"turn_id":             run.TurnID,
+				"run_id":              run.ID,
+				"matter_id":           run.MatterID,
+				"node_id":             run.NodeID,
+				"harness_instance_id": run.HarnessInstanceID,
+				"model":               run.Model,
+				"terminal_state":      string(run.State),
+				"error_code":          run.ErrorCode,
+				"error_message":       run.ErrorMessage,
+				"tokens_in":           run.TokensIn,
+				"tokens_out":          run.TokensOut,
+				"cost_usd":            run.CostUSD,
 			})
 		})
 		eng.SetThreadInboxHook(func(tenantID, threadID string, queuedCount int) {
@@ -663,6 +690,8 @@ func New(
 				"summary":                payload.Summary,
 				"readonly":               payload.ReadOnly,
 				"suppress_external_echo": payload.SuppressExternalEcho,
+				"outcome":                payload.Outcome,
+				"error_code":             payload.ErrorCode,
 				"text":                   turn.AssistantText,
 				"occurred_at":            payload.OccurredAt,
 				"escalate_external":      decision.Deliver,
@@ -925,6 +954,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PATCH /api/v1/channels/bindings", s.withAuth(s.handleUpdateChannelBindingPrefs, true))
 	mux.HandleFunc("POST /api/v1/channels/bindings/reset", s.withAuth(s.handleResetChannelBinding, true))
 	mux.HandleFunc("POST /api/v1/channels/message-refs", s.withAuth(s.handleRecordChannelMessageRef, true))
+	mux.HandleFunc("POST /api/v1/channels/live-cards", s.withAuth(s.handleUpsertChannelLiveCard, true))
+	mux.HandleFunc("PATCH /api/v1/channels/live-cards/{id}", s.withAuth(s.handleUpdateChannelLiveCard, true))
+	mux.HandleFunc("GET /api/v1/channels/live-cards/reconcile", s.withAuth(s.handleReconcileChannelLiveCards, false))
 	mux.HandleFunc("POST /api/v1/channels/plugins/{plugin_id}/wizard/start", s.withAuth(s.handleStartChannelWizard, true))
 	mux.HandleFunc("POST /api/v1/channels/plugins/{plugin_id}/wizard/{session_id}/poll", s.withAuth(s.handlePollChannelWizard, true))
 	mux.HandleFunc("GET /api/v1/channels/instances", s.withAuth(s.handleListChannelInstances, false))

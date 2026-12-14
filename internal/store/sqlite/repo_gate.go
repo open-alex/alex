@@ -154,6 +154,33 @@ func (b *repoBundle) ListOpenGatesByMatters(ctx context.Context, scope domain.Au
 	return out, nil
 }
 
+func (b *repoBundle) ListOpenGatesByThreads(ctx context.Context, scope domain.AuthScope, threadIDs []string) (map[string][]domain.Gate, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string][]domain.Gate, len(threadIDs))
+	if len(threadIDs) == 0 {
+		return out, nil
+	}
+	var rows []gateRow
+	if err := b.r.WithContext(ctx).
+		Where("tenant_id = ? AND thread_id IN ? AND state = ?", scope.TenantID, threadIDs, string(domain.GateStateOpen)).
+		Order("created_at DESC").
+		Limit(maxSafeListRows).
+		Find(&rows).Error; err != nil {
+		return nil, b.store.classifyErr(err)
+	}
+	for _, row := range rows {
+		g, mErr := mapGate(row)
+		if mErr != nil {
+			return nil, mErr
+		}
+		out[row.ThreadID] = append(out[row.ThreadID], g)
+	}
+	return out, nil
+}
+
 func (b *repoBundle) CreateApprovedSecretGrant(ctx context.Context, scope domain.AuthScope, grant domain.ApprovedSecretGrant) error {
 	scope, err := requireScope(scope)
 	if err != nil {

@@ -1540,6 +1540,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/channels/live-cards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["upsertChannelLiveCard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/live-cards/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["updateChannelLiveCard"];
+        trace?: never;
+    };
+    "/api/v1/channels/live-cards/reconcile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["reconcileChannelLiveCards"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settings": {
         parameters: {
             query?: never;
@@ -3731,6 +3779,7 @@ export interface components {
             repo_access_mode?: "read_only" | "read_write";
             base_ref?: string;
             readonly?: boolean;
+            show_process?: boolean;
             parked_session_id?: string;
             explicit_node_id?: string;
             preferred_node_id?: string;
@@ -4773,6 +4822,94 @@ export interface components {
             used_fallback: boolean;
             fallback_reason?: string;
             decisions: components["schemas"]["JointCandidateDecisionDTO"][];
+        };
+        UpsertChannelLiveCardRequest: {
+            channel: string;
+            session_key: string;
+            chat_id?: string;
+            thread_key?: string;
+            chat_type?: string;
+            /** @enum {string} */
+            subject_kind: "turn" | "matter";
+            thread_id?: string;
+            turn_id?: string;
+            matter_id?: string;
+            origin_message_id?: string;
+            current_run_id?: string;
+            show_process?: boolean;
+            title?: string;
+            node_id?: string;
+            harness?: string;
+            model?: string;
+            web_url?: string;
+            render_state_json?: string;
+            /** Format: int64 */
+            last_rendered_version?: number;
+            /** Format: date-time */
+            started_at?: string;
+        };
+        UpdateChannelLiveCardRequest: {
+            current_run_id?: string;
+            node_id?: string;
+            harness?: string;
+            model?: string;
+            render_state_json?: string;
+            /** Format: int64 */
+            last_rendered_version?: number;
+            settled?: boolean;
+        };
+        ChannelLiveCardDTO: {
+            id: string;
+            channel: string;
+            session_key: string;
+            chat_id?: string;
+            thread_key?: string;
+            chat_type?: string;
+            /** @enum {string} */
+            subject_kind: "turn" | "matter";
+            thread_id?: string;
+            turn_id?: string;
+            matter_id?: string;
+            origin_message_id?: string;
+            current_run_id?: string;
+            show_process: boolean;
+            title?: string;
+            node_id?: string;
+            harness?: string;
+            model?: string;
+            web_url?: string;
+            render_state_json: string;
+            /** Format: int64 */
+            last_rendered_version: number;
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            settled_at?: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        ReconciledChannelLiveCardDTO: {
+            card: components["schemas"]["ChannelLiveCardDTO"];
+            /** @enum {string} */
+            phase: "running" | "waiting_decision" | "verifying" | "completed" | "failed" | "canceled";
+            current_run_id?: string;
+            node_id?: string;
+            harness?: string;
+            model?: string;
+            final_text?: string;
+            error_code?: string;
+            error_message?: string;
+            /** Format: int64 */
+            tokens_in?: number;
+            /** Format: int64 */
+            tokens_out?: number;
+            /** Format: double */
+            cost_usd?: number;
+            /** Format: date-time */
+            finished_at?: string;
+        };
+        ReconcileChannelLiveCardsResponse: {
+            cards: components["schemas"]["ReconciledChannelLiveCardDTO"][];
         };
     };
     responses: never;
@@ -7631,6 +7768,78 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    upsertChannelLiveCard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpsertChannelLiveCardRequest"];
+            };
+        };
+        responses: {
+            /** @description Active channel live card persisted */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelLiveCardDTO"];
+                };
+            };
+        };
+    };
+    updateChannelLiveCard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateChannelLiveCardRequest"];
+            };
+        };
+        responses: {
+            /** @description Active channel live card updated or settled */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelLiveCardDTO"];
+                };
+            };
+        };
+    };
+    reconcileChannelLiveCards: {
+        parameters: {
+            query: {
+                channel: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Active channel live cards hydrated with authoritative Hub execution state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReconcileChannelLiveCardsResponse"];
+                };
             };
         };
     };

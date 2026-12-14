@@ -291,6 +291,7 @@ func (b *repoBundle) CreateTurn(ctx context.Context, scope domain.AuthScope, tur
 		AssistantText:   turn.AssistantText,
 		ActiveRunID:     turn.ActiveRunID,
 		Status:          string(turn.Status),
+		ShowProcess:     intPtrFromBoolPtr(turn.ShowProcess),
 		TriageMetaJSON:  turn.TriageMetaJSON,
 		CreatedAt:       turn.CreatedAt.UTC().UnixNano(),
 		CompletedAt:     int64PtrFromTime(turn.CompletedAt),
@@ -321,6 +322,31 @@ func (b *repoBundle) GetTurn(ctx context.Context, scope domain.AuthScope, id str
 		return domain.Turn{}, b.store.classifyErr(err)
 	}
 	return mapTurn(row), nil
+}
+
+func (b *repoBundle) ListTurnsByIDs(ctx context.Context, scope domain.AuthScope, ids []string) (map[string]domain.Turn, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]domain.Turn, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	var rows []turnRow
+	if err := b.r.WithContext(ctx).
+		Model(&turnRow{}).
+		Select("turns.*").
+		Joins("JOIN threads ON threads.id = turns.thread_id AND threads.tenant_id = turns.tenant_id").
+		Where("turns.tenant_id = ? AND threads.owner_user_id = ? AND turns.id IN ?", scope.TenantID, scope.UserID, ids).
+		Limit(maxSafeListRows).
+		Find(&rows).Error; err != nil {
+		return nil, b.store.classifyErr(err)
+	}
+	for _, row := range rows {
+		out[row.ID] = mapTurn(row)
+	}
+	return out, nil
 }
 
 func (b *repoBundle) ListTurnsByThread(ctx context.Context, scope domain.AuthScope, threadID string, limit int) ([]domain.Turn, error) {
@@ -648,6 +674,7 @@ func (b *repoBundle) EnqueueThreadInbox(ctx context.Context, scope domain.AuthSc
 		RepoDir:               item.RepoDir,
 		BaseRef:               item.BaseRef,
 		ReadOnly:              boolToInt(item.ReadOnly),
+		ShowProcess:           intPtrFromBoolPtr(item.ShowProcess),
 		PreferredNodeID:       item.PreferredNodeID,
 		SelectorJSON:          selectorJSON,
 		FallbackHarnessesJSON: fallbacksJSON,
@@ -1125,6 +1152,305 @@ func (b *repoBundle) PruneChannelMessageRefs(ctx context.Context, olderThan time
 	return res.RowsAffected, nil
 }
 
+func (b *repoBundle) UpsertChannelLiveCard(ctx context.Context, scope domain.AuthScope, card domain.ChannelLiveCard) (domain.ChannelLiveCard, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return domain.ChannelLiveCard{}, err
+	}
+	card.Channel = strings.TrimSpace(card.Channel)
+	card.SessionKey = strings.TrimSpace(card.SessionKey)
+	if card.Channel == "" || card.SessionKey == "" {
+		return domain.ChannelLiveCard{}, fmt.Errorf("channel_live_card requires channel and session_key: %w", domain.ErrInvalidInput)
+	}
+	switch card.SubjectKind {
+	case domain.LiveCardSubjectTurn:
+		if strings.TrimSpace(card.TurnID) == "" {
+			return domain.ChannelLiveCard{}, fmt.Errorf("turn live card requires turn_id: %w", domain.ErrInvalidInput)
+		}
+	case domain.LiveCardSubjectMatter:
+		if strings.TrimSpace(card.MatterID) == "" {
+			return domain.ChannelLiveCard{}, fmt.Errorf("matter live card requires matter_id: %w", domain.ErrInvalidInput)
+		}
+	default:
+		return domain.ChannelLiveCard{}, fmt.Errorf("invalid live card subject_kind %q: %w", card.SubjectKind, domain.ErrInvalidInput)
+	}
+	if card.ID == "" {
+		card.ID = domain.NewID()
+	}
+	owner := card.OwnerUserID
+	if owner == "" {
+		owner = scope.UserID
+	}
+	now := time.Now().UTC()
+	if card.StartedAt.IsZero() {
+		card.StartedAt = now
+	}
+	if card.UpdatedAt.IsZero() {
+		card.UpdatedAt = now
+	}
+	renderJSON := strings.TrimSpace(card.RenderStateJSON)
+	if renderJSON == "" {
+		renderJSON = "{}"
+	}
+
+	var saved domain.ChannelLiveCard
+	runUpsertTx := func() error {
+		return b.w.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			// Verify referenced entities belong to scope.UserID when present (prevents cross-user access).
+			if card.MatterID != "" {
+				var mOwner string
+				mErr := tx.Model(&matterRow{}).Select("owner_user_id").
+					Where("tenant_id = ? AND id = ?", scope.TenantID, card.MatterID).
+					Take(&mOwner).Error
+				if mErr == nil && mOwner != scope.UserID {
+					return domain.ErrForbidden
+				}
+				if mErr != nil && !errors.Is(mErr, gorm.ErrRecordNotFound) {
+					return b.store.classifyErr(mErr)
+				}
+			}
+			if card.ThreadID != "" {
+				var thOwner string
+				thErr := tx.Model(&threadRow{}).Select("owner_user_id").
+					Where("tenant_id = ? AND id = ?", scope.TenantID, card.ThreadID).
+					Take(&thOwner).Error
+				if thErr == nil && thOwner != scope.UserID {
+					return domain.ErrForbidden
+				}
+				if thErr != nil && !errors.Is(thErr, gorm.ErrRecordNotFound) {
+					return b.store.classifyErr(thErr)
+				}
+			}
+			if card.TurnID != "" {
+				var turnOwner string
+				tErr := tx.Model(&turnRow{}).Select("threads.owner_user_id").
+					Joins("JOIN threads ON threads.id = turns.thread_id AND threads.tenant_id = turns.tenant_id").
+					Where("turns.tenant_id = ? AND turns.id = ?", scope.TenantID, card.TurnID).
+					Take(&turnOwner).Error
+				if tErr == nil && turnOwner != scope.UserID {
+					return domain.ErrForbidden
+				}
+				if tErr != nil && !errors.Is(tErr, gorm.ErrRecordNotFound) {
+					return b.store.classifyErr(tErr)
+				}
+			}
+
+			var existing channelLiveCardRow
+			findErr := tx.
+				Where("tenant_id = ? AND channel = ? AND subject_kind = ? AND turn_id = ? AND matter_id = ? AND settled_at IS NULL",
+					scope.TenantID, card.Channel, string(card.SubjectKind), card.TurnID, card.MatterID).
+				First(&existing).Error
+			if findErr == nil {
+				if existing.OwnerUserID != scope.UserID {
+					return domain.ErrForbidden
+				}
+				nextRender := existing.RenderStateJSON
+				if renderJSON != "{}" || strings.TrimSpace(nextRender) == "" {
+					nextRender = renderJSON
+				}
+				nextVer := max(existing.LastRenderedVersion, card.LastRenderedVersion)
+				updates := map[string]any{
+					"session_key":           card.SessionKey,
+					"chat_id":               card.ChatID,
+					"thread_key":            card.ThreadKey,
+					"chat_type":             card.ChatType,
+					"thread_id":             card.ThreadID,
+					"origin_message_id":     card.OriginMessageID,
+					"current_run_id":        card.CurrentRunID,
+					"show_process":          boolToInt(card.ShowProcess),
+					"title":                 card.Title,
+					"node_id":               card.NodeID,
+					"harness":               card.Harness,
+					"model":                 card.Model,
+					"web_url":               card.WebURL,
+					"render_state_json":     nextRender,
+					"last_rendered_version": nextVer,
+					"updated_at":            card.UpdatedAt.UTC().UnixNano(),
+				}
+				if err := tx.Model(&channelLiveCardRow{}).
+					Where("tenant_id = ? AND id = ?", scope.TenantID, existing.ID).
+					Updates(updates).Error; err != nil {
+					return b.store.classifyErr(err)
+				}
+				var refreshed channelLiveCardRow
+				if err := tx.Where("tenant_id = ? AND id = ?", scope.TenantID, existing.ID).First(&refreshed).Error; err != nil {
+					return b.store.classifyErr(err)
+				}
+				saved = mapChannelLiveCard(refreshed)
+				return nil
+			}
+			if !errors.Is(findErr, gorm.ErrRecordNotFound) {
+				return b.store.classifyErr(findErr)
+			}
+			row := channelLiveCardRow{
+				ID:                  card.ID,
+				TenantID:            scope.TenantID,
+				OwnerUserID:         owner,
+				Channel:             card.Channel,
+				SessionKey:          card.SessionKey,
+				ChatID:              card.ChatID,
+				ThreadKey:           card.ThreadKey,
+				ChatType:            card.ChatType,
+				SubjectKind:         string(card.SubjectKind),
+				ThreadID:            card.ThreadID,
+				TurnID:              card.TurnID,
+				MatterID:            card.MatterID,
+				OriginMessageID:     card.OriginMessageID,
+				CurrentRunID:        card.CurrentRunID,
+				ShowProcess:         boolToInt(card.ShowProcess),
+				Title:               card.Title,
+				NodeID:              card.NodeID,
+				Harness:             card.Harness,
+				Model:               card.Model,
+				WebURL:              card.WebURL,
+				RenderStateJSON:     renderJSON,
+				LastRenderedVersion: card.LastRenderedVersion,
+				StartedAt:           card.StartedAt.UTC().UnixNano(),
+				SettledAt:           int64PtrFromTime(card.SettledAt),
+				UpdatedAt:           card.UpdatedAt.UTC().UnixNano(),
+			}
+			if err := tx.Create(&row).Error; err != nil {
+				return b.store.classifyErr(err)
+			}
+			saved = mapChannelLiveCard(row)
+			return nil
+		})
+	}
+	// Retry once in a fresh transaction on unique-index conflict (works identically on SQLite and PostgreSQL, Opus P2-E).
+	txErr := runUpsertTx()
+	if errors.Is(txErr, domain.ErrConflict) {
+		txErr = runUpsertTx()
+	}
+	if txErr != nil {
+		return domain.ChannelLiveCard{}, txErr
+	}
+	return saved, nil
+}
+
+func (b *repoBundle) GetChannelLiveCard(ctx context.Context, scope domain.AuthScope, id string) (domain.ChannelLiveCard, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return domain.ChannelLiveCard{}, err
+	}
+	var row channelLiveCardRow
+	if err := b.r.WithContext(ctx).Where("tenant_id = ? AND id = ?", scope.TenantID, id).First(&row).Error; err != nil {
+		return domain.ChannelLiveCard{}, b.store.classifyErr(err)
+	}
+	if row.OwnerUserID != scope.UserID {
+		return domain.ChannelLiveCard{}, domain.ErrForbidden
+	}
+	return mapChannelLiveCard(row), nil
+}
+
+func (b *repoBundle) UpdateChannelLiveCard(ctx context.Context, scope domain.AuthScope, id string, patch domain.ChannelLiveCardPatch, now time.Time) (domain.ChannelLiveCard, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return domain.ChannelLiveCard{}, err
+	}
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	var existing channelLiveCardRow
+	if err := b.w.WithContext(ctx).Where("tenant_id = ? AND id = ?", scope.TenantID, id).First(&existing).Error; err != nil {
+		return domain.ChannelLiveCard{}, b.store.classifyErr(err)
+	}
+	if existing.OwnerUserID != scope.UserID {
+		return domain.ChannelLiveCard{}, domain.ErrForbidden
+	}
+	updates := map[string]any{
+		"updated_at": now.UTC().UnixNano(),
+	}
+	if patch.CurrentRunID != nil {
+		updates["current_run_id"] = *patch.CurrentRunID
+	}
+	if patch.NodeID != nil {
+		updates["node_id"] = *patch.NodeID
+	}
+	if patch.Harness != nil {
+		updates["harness"] = *patch.Harness
+	}
+	if patch.Model != nil {
+		updates["model"] = *patch.Model
+	}
+	if patch.RenderStateJSON != nil {
+		updates["render_state_json"] = *patch.RenderStateJSON
+	}
+	if patch.LastRenderedVersion != nil {
+		updates["last_rendered_version"] = *patch.LastRenderedVersion
+	}
+	if patch.SettledAt != nil {
+		ts := patch.SettledAt.UTC().UnixNano()
+		updates["settled_at"] = ts
+	}
+	if err := b.w.WithContext(ctx).Model(&channelLiveCardRow{}).
+		Where("tenant_id = ? AND id = ?", scope.TenantID, id).
+		Updates(updates).Error; err != nil {
+		return domain.ChannelLiveCard{}, b.store.classifyErr(err)
+	}
+	return b.GetChannelLiveCard(ctx, scope, id)
+}
+
+func (b *repoBundle) ListActiveChannelLiveCards(ctx context.Context, scope domain.AuthScope, channel string) ([]domain.ChannelLiveCard, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return nil, err
+	}
+	q := b.r.WithContext(ctx).Model(&channelLiveCardRow{}).
+		Where("tenant_id = ? AND owner_user_id = ? AND settled_at IS NULL", scope.TenantID, scope.UserID)
+	if clean := strings.TrimSpace(channel); clean != "" {
+		q = q.Where("channel = ?", clean)
+	}
+	var rows []channelLiveCardRow
+	if err := q.Order("started_at ASC").Find(&rows).Error; err != nil {
+		return nil, b.store.classifyErr(err)
+	}
+	out := make([]domain.ChannelLiveCard, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, mapChannelLiveCard(r))
+	}
+	return out, nil
+}
+
+func (b *repoBundle) PruneSettledChannelLiveCards(ctx context.Context, olderThan time.Time) (int64, error) {
+	res := b.w.WithContext(ctx).
+		Where("settled_at IS NOT NULL AND settled_at < ?", olderThan.UTC().UnixNano()).
+		Delete(&channelLiveCardRow{})
+	if res.Error != nil {
+		return 0, b.store.classifyErr(res.Error)
+	}
+	return res.RowsAffected, nil
+}
+
+func mapChannelLiveCard(row channelLiveCardRow) domain.ChannelLiveCard {
+	return domain.ChannelLiveCard{
+		ID:                  row.ID,
+		TenantID:            row.TenantID,
+		OwnerUserID:         row.OwnerUserID,
+		Channel:             row.Channel,
+		SessionKey:          row.SessionKey,
+		ChatID:              row.ChatID,
+		ThreadKey:           row.ThreadKey,
+		ChatType:            row.ChatType,
+		SubjectKind:         domain.LiveCardSubjectKind(row.SubjectKind),
+		ThreadID:            row.ThreadID,
+		TurnID:              row.TurnID,
+		MatterID:            row.MatterID,
+		OriginMessageID:     row.OriginMessageID,
+		CurrentRunID:        row.CurrentRunID,
+		ShowProcess:         row.ShowProcess != 0,
+		Title:               row.Title,
+		NodeID:              row.NodeID,
+		Harness:             row.Harness,
+		Model:               row.Model,
+		WebURL:              row.WebURL,
+		RenderStateJSON:     row.RenderStateJSON,
+		LastRenderedVersion: row.LastRenderedVersion,
+		StartedAt:           time.Unix(0, row.StartedAt).UTC(),
+		SettledAt:           timePtrFromInt64Ptr(row.SettledAt),
+		UpdatedAt:           time.Unix(0, row.UpdatedAt).UTC(),
+	}
+}
+
 func mapThread(row threadRow) domain.Thread {
 	var repoIDs []string
 	if err := unmarshalJSONString(row.RepoIDsJSON, &repoIDs); err != nil {
@@ -1170,6 +1496,7 @@ func mapTurn(row turnRow) domain.Turn {
 		AssistantText:   row.AssistantText,
 		ActiveRunID:     row.ActiveRunID,
 		Status:          domain.TurnStatus(row.Status),
+		ShowProcess:     boolPtrFromIntPtr(row.ShowProcess),
 		TriageMetaJSON:  row.TriageMetaJSON,
 		CreatedAt:       time.Unix(0, row.CreatedAt).UTC(),
 		CompletedAt:     timePtrFromInt64Ptr(row.CompletedAt),
@@ -1224,6 +1551,7 @@ func mapThreadInbox(row threadInboxRow) (domain.ThreadInboxItem, error) {
 		RepoDir:           row.RepoDir,
 		BaseRef:           row.BaseRef,
 		ReadOnly:          row.ReadOnly != 0,
+		ShowProcess:       boolPtrFromIntPtr(row.ShowProcess),
 		PreferredNodeID:   row.PreferredNodeID,
 		Selector:          selector,
 		FallbackHarnesses: fallbacks,

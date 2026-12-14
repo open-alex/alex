@@ -60,6 +60,9 @@ func (f *fakeSupervisorStore) ListRunsByThread(context.Context, domain.AuthScope
 func (f *fakeSupervisorStore) ListActiveRunsByThreads(context.Context, domain.AuthScope, []string) (map[string][]domain.Run, error) {
 	return nil, nil
 }
+func (f *fakeSupervisorStore) ListRunsByTurnIDs(context.Context, domain.AuthScope, []string) (map[string][]domain.Run, error) {
+	return nil, nil
+}
 func (f *fakeSupervisorStore) GetStep(context.Context, domain.AuthScope, string) (domain.Step, error) {
 	return domain.Step{}, domain.ErrNotFound
 }

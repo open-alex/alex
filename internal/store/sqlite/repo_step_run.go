@@ -388,6 +388,31 @@ func (b *repoBundle) ListRunsByMatters(ctx context.Context, scope domain.AuthSco
 	return out, nil
 }
 
+func (b *repoBundle) ListRunsByTurnIDs(ctx context.Context, scope domain.AuthScope, turnIDs []string) (map[string][]domain.Run, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string][]domain.Run, len(turnIDs))
+	if len(turnIDs) == 0 {
+		return out, nil
+	}
+	var rows []runRow
+	if err := b.r.WithContext(ctx).
+		Where("tenant_id = ? AND turn_id IN ?", scope.TenantID, turnIDs).
+		Order("+created_at ASC, id ASC").
+		Limit(maxSafeListRows).
+		Find(&rows).Error; err != nil {
+		return nil, b.store.classifyErr(err)
+	}
+	for _, row := range rows {
+		if row.TurnID != nil && *row.TurnID != "" {
+			out[*row.TurnID] = append(out[*row.TurnID], mapRun(row))
+		}
+	}
+	return out, nil
+}
+
 // ActiveThreadRuns avoids scanning a long-lived main conversation's transcript.
 func (b *repoBundle) ActiveThreadRuns(ctx context.Context, scope domain.AuthScope, threadID string) ([]domain.Run, error) {
 	scope, err := requireScope(scope)

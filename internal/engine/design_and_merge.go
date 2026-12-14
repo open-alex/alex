@@ -325,10 +325,11 @@ func (s *Service) executePermissionGateResolution(ctx context.Context, scope dom
 		return
 	}
 	var (
-		capability     string
-		sourceReadOnly bool
-		sourceHarness  string
-		sourceModel    string
+		capability        string
+		sourceReadOnly    bool
+		sourceHarness     string
+		sourceModel       string
+		sourceShowProcess *bool
 	)
 	for _, ref := range g.EvidenceRefs {
 		switch {
@@ -350,6 +351,18 @@ func (s *Service) executePermissionGateResolution(ctx context.Context, scope dom
 			}
 			if sourceModel == "" {
 				sourceModel = strings.TrimSpace(srcRun.Model)
+			}
+			if srcRun.TurnID != "" {
+				if srcTurn, tErr := s.store.Threads().GetTurn(ctx, scope, srcRun.TurnID); tErr == nil && srcTurn.ShowProcess != nil {
+					sourceShowProcess = cloneBoolPtr(srcTurn.ShowProcess)
+				}
+			}
+		}
+	}
+	if sourceShowProcess == nil && g.MatterID != "" {
+		if m, mErr := s.store.Matters().GetMatter(ctx, scope, g.MatterID); mErr == nil && m.OriginTurnID != "" {
+			if ot, tErr := s.store.Threads().GetTurn(ctx, scope, m.OriginTurnID); tErr == nil && ot.ShowProcess != nil {
+				sourceShowProcess = cloneBoolPtr(ot.ShowProcess)
 			}
 		}
 	}
@@ -374,6 +387,7 @@ func (s *Service) executePermissionGateResolution(ctx context.Context, scope dom
 		SourceChannel:     "permission_gate",
 		Origin:            "system",
 		ReadOnly:          sourceReadOnly,
+		ShowProcess:       sourceShowProcess,
 		HarnessInstanceID: sourceHarness,
 		Model:             sourceModel,
 	}); err != nil {

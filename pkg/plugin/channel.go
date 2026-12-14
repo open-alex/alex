@@ -251,6 +251,20 @@ type TurnCardSession interface {
 	Update(ctx context.Context, snap TurnCardSnapshot) error
 }
 
+// PersistableCardSession is an optional capability implemented by streaming TurnCardSessions
+// that carry opaque channel-private handles (e.g. Feishu CardKit card_id and sequence high-water)
+// so live cards survive Hub/Bridge restarts without sequence rollback.
+type PersistableCardSession interface {
+	RenderState() string
+	SetOnStateChange(fn func(ctx context.Context, renderStateJSON string) error)
+}
+
+// ResumableCardPlugin is an optional capability implemented by ChannelPlugins that can
+// reconstruct a live TurnCardSession from Hub-persisted opaque render_state_json after a restart.
+type ResumableCardPlugin interface {
+	ResumeTurnCard(renderStateJSON string) (TurnCardSession, error)
+}
+
 // GateOption defines one selectable resolution action on an approval Gate card.
 type GateOption struct {
 	ID    string `json:"id"`

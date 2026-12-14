@@ -1335,10 +1335,14 @@ func (h *NodeHub) ingestRunJournalEvent(ctx context.Context, scope domain.AuthSc
 			"tokens_in":           ev.TokensIn,
 			"tokens_out":          ev.TokensOut,
 			"cost_usd":            ev.CostUsd,
+			"error_code":          ev.ErrorCode,
 			"error_message":       ev.ErrorMessage,
 		}
-		if ev.Kind == "tool_call" || ev.Kind == "tool_result" || ev.Kind == "tool_error" {
+		switch ev.Kind {
+		case "tool_call", "tool_result", "tool_error":
 			payload["summary"] = formatPublicToolLabel(ev.Summary, toolMeta.ToolName)
+		case "progress":
+			payload["summary"] = formatPublicProgressLabel(ev.Summary, toolMeta.ToolName)
 		}
 		if fullText := finalTurnReply; fullText != "" {
 			payload["text"] = clampEventText(fullText, "", "terminal")
@@ -2869,9 +2873,10 @@ func formatPublicToolLabel(rawSummary, toolName string) string {
 			return name
 		}
 		head, _, _ := strings.Cut(rest, " ")
-		if head != "" {
+		if head != "" && !looksLikePathToken(head) {
 			return head
 		}
+		return "工具调用"
 	}
 	if rest, ok := strings.CutPrefix(s, "mcp:"); ok {
 		rest = strings.TrimSpace(rest)
@@ -2901,4 +2906,48 @@ func formatPublicToolLabel(rawSummary, toolName string) string {
 		return name
 	}
 	return "工具调用"
+}
+
+// formatPublicProgressLabel strips raw shell command arguments, file paths, or multi-line outputs
+// from run.progress summaries before publishing onto SSE so external IM surfaces never leak raw
+// commands or local filesystem paths.
+func formatPublicProgressLabel(rawSummary, toolName string) string {
+	s := strings.TrimSpace(obs.RedactString(rawSummary))
+	if s == "" {
+		return ""
+	}
+	if nl := strings.IndexAny(s, "\n\r"); nl >= 0 {
+		s = strings.TrimSpace(s[:nl])
+	}
+	lower := strings.ToLower(s)
+	// Numeric usage telemetry is safe to pass through verbatim (bounded to one line / 80 runes).
+	if strings.HasPrefix(lower, "context usage:") || strings.HasPrefix(lower, "usage update:") {
+		runes := []rune(s)
+		if len(runes) > 80 {
+			return string(runes[:80]) + "…"
+		}
+		return s
+	}
+	// Handle tight "label[tag]:payload" or "command_execution:payload" forms without a space after ':'.
+	if idx := strings.Index(s, "]:"); idx > 0 {
+		s = strings.TrimSpace(s[:idx+1])
+	} else if strings.HasPrefix(lower, "command_execution:") ||
+		strings.HasPrefix(lower, "file_change:") ||
+		strings.HasPrefix(lower, "bash:") ||
+		strings.HasPrefix(lower, "shell:") {
+		head, _, _ := strings.Cut(s, ":")
+		s = strings.TrimSpace(head)
+	}
+	return formatPublicToolLabel(s, toolName)
+}
+
+func looksLikePathToken(tok string) bool {
+	if tok == "" {
+		return false
+	}
+	return strings.HasPrefix(tok, "/") ||
+		strings.HasPrefix(tok, "~") ||
+		strings.HasPrefix(tok, ".") ||
+		strings.Contains(tok, "/") ||
+		strings.Contains(tok, `\`)
 }

@@ -324,6 +324,7 @@ func (s *Server) handleSendThreadTurn(w http.ResponseWriter, r *http.Request, sc
 		RepoAccessMode:    turnRepoAccess,
 		BaseRef:           optStr(req.BaseRef),
 		ReadOnly:          req.Readonly != nil && *req.Readonly,
+		ShowProcess:       req.ShowProcess,
 		ParkedSessionID:   optStr(req.ParkedSessionId),
 		ExplicitNodeID:    optStr(req.ExplicitNodeId),
 		PreferredNodeID:   optStr(req.PreferredNodeId),

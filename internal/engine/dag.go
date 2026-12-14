@@ -569,13 +569,20 @@ func (s *Service) AdvanceMatterDAG(ctx context.Context, scope domain.AuthScope, 
 		failSummary := fmt.Sprintf("子任务推进计划执行失败（%d/%d 已完成，失败步骤：%s）", doneCount, len(byID), fallbackTitleStr(strings.Join(failedNames, "、"), "未知步骤"))
 		if tErr := s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
 			cur, gErr := tx.Matters().GetMatter(ctx, scope, matter.ID)
-			if gErr != nil || cur.State != domain.MatterStateActive || hasOpenGateTx(ctx, tx, scope, cur.ID, cur.ThreadID) {
+			if gErr != nil || cur.State != domain.MatterStateActive {
 				return gErr
+			}
+			openGate, gCheckErr := hasOpenGateTx(ctx, tx, scope, cur.ID, cur.ThreadID)
+			if gCheckErr != nil || openGate {
+				return gCheckErr
 			}
 			if err := tx.Matters().TransitionMatterState(ctx, scope, cur.ID, domain.MatterStateActive, domain.MatterStateWaitingHuman, now); err != nil {
 				return err
 			}
-			if err := enqueueMatterMilestoneTx(ctx, tx, scope, cur, domain.MatterStateActive, domain.MatterStateWaitingHuman, failSummary, now); err != nil {
+			if err := enqueueMatterMilestoneTxWithMeta(ctx, tx, scope, cur, domain.MatterStateActive, domain.MatterStateWaitingHuman, failSummary, matterMilestoneOpts{
+				outcome:   "failed",
+				errorCode: "dag_failed",
+			}, now); err != nil {
 				return err
 			}
 			return tx.Events().AppendEvent(ctx, scope, domain.Event{

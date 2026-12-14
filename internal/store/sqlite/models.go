@@ -570,6 +570,7 @@ type turnRow struct {
 	AssistantText   string `gorm:"column:assistant_text"`
 	ActiveRunID     string `gorm:"column:active_run_id"`
 	Status          string `gorm:"column:status"`
+	ShowProcess     *int   `gorm:"column:show_process"`
 	TriageMetaJSON  string `gorm:"column:triage_meta_json"`
 	CreatedAt       int64  `gorm:"column:created_at"`
 	CompletedAt     *int64 `gorm:"column:completed_at"`
@@ -636,6 +637,36 @@ type channelMessageRefRow struct {
 
 func (channelMessageRefRow) TableName() string { return "channel_message_refs" }
 
+type channelLiveCardRow struct {
+	ID                  string `gorm:"column:id;primaryKey"`
+	TenantID            string `gorm:"column:tenant_id"`
+	OwnerUserID         string `gorm:"column:owner_user_id"`
+	Channel             string `gorm:"column:channel"`
+	SessionKey          string `gorm:"column:session_key"`
+	ChatID              string `gorm:"column:chat_id"`
+	ThreadKey           string `gorm:"column:thread_key"`
+	ChatType            string `gorm:"column:chat_type"`
+	SubjectKind         string `gorm:"column:subject_kind"`
+	ThreadID            string `gorm:"column:thread_id"`
+	TurnID              string `gorm:"column:turn_id"`
+	MatterID            string `gorm:"column:matter_id"`
+	OriginMessageID     string `gorm:"column:origin_message_id"`
+	CurrentRunID        string `gorm:"column:current_run_id"`
+	ShowProcess         int    `gorm:"column:show_process"`
+	Title               string `gorm:"column:title"`
+	NodeID              string `gorm:"column:node_id"`
+	Harness             string `gorm:"column:harness"`
+	Model               string `gorm:"column:model"`
+	WebURL              string `gorm:"column:web_url"`
+	RenderStateJSON     string `gorm:"column:render_state_json"`
+	LastRenderedVersion int64  `gorm:"column:last_rendered_version"`
+	StartedAt           int64  `gorm:"column:started_at"`
+	SettledAt           *int64 `gorm:"column:settled_at"`
+	UpdatedAt           int64  `gorm:"column:updated_at"`
+}
+
+func (channelLiveCardRow) TableName() string { return "channel_live_cards" }
+
 type threadInboxRow struct {
 	ID                    string `gorm:"column:id;primaryKey"`
 	TenantID              string `gorm:"column:tenant_id"`
@@ -655,6 +686,7 @@ type threadInboxRow struct {
 	RepoDir               string `gorm:"column:repo_dir"`
 	BaseRef               string `gorm:"column:base_ref"`
 	ReadOnly              int    `gorm:"column:readonly"`
+	ShowProcess           *int   `gorm:"column:show_process"`
 	PreferredNodeID       string `gorm:"column:preferred_node_id"`
 	SelectorJSON          string `gorm:"column:selector_json"`
 	FallbackHarnessesJSON string `gorm:"column:fallback_harnesses_json"`

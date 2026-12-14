@@ -405,6 +405,22 @@ func boolToInt(v bool) int {
 	return 0
 }
 
+func intPtrFromBoolPtr(v *bool) *int {
+	if v == nil {
+		return nil
+	}
+	i := boolToInt(*v)
+	return &i
+}
+
+func boolPtrFromIntPtr(v *int) *bool {
+	if v == nil {
+		return nil
+	}
+	b := *v != 0
+	return &b
+}
+
 func requireScope(scope domain.AuthScope) (domain.AuthScope, error) {
 	if strings.TrimSpace(scope.TenantID) == "" {
 		return domain.AuthScope{}, fmt.Errorf("store: tenant_id required: %w", domain.ErrUnauthorized)

@@ -26,9 +26,10 @@ import (
 )
 
 const (
-	pluginID            = "feishu"
-	seenMessageTTL      = 10 * time.Minute
-	seenMessageMaxCount = 2048
+	pluginID              = "feishu"
+	seenMessageTTL        = 10 * time.Minute
+	seenMessageMaxCount   = 2048
+	cardKitSeqReserveStep = 256
 )
 
 // Plugin implements pkg/plugin.ChannelPlugin and pkg/plugin.IdentityProvider directly on top of
@@ -261,11 +262,12 @@ func (p *Plugin) OpenTurnCard(ctx context.Context, req plugin.TurnCardOpenReques
 			msgID, sendErr := p.sendInteractiveCard(ctx, req.Target, string(refJSON))
 			if sendErr == nil {
 				return &cardKitTurnSession{
-					plugin:    p,
-					cardID:    cardID,
-					messageID: msgID,
-					seq:       1,
-					structSig: snapshotStructSig(req.Snapshot),
+					plugin:       p,
+					cardID:       cardID,
+					messageID:    msgID,
+					seq:          1,
+					seqHighWater: cardKitSeqReserveStep,
+					structSig:    snapshotStructSig(req.Snapshot),
 				}, nil
 			}
 			p.logger.Warn("send CardKit card message failed, falling back to im/v1/messages", "err", sendErr)
@@ -715,12 +717,78 @@ func (p *Plugin) SendStressPreviewCard(ctx context.Context, openID string) (stri
 	return fmt.Sprintf("%s (%s, 6 groups / 24 tools / 6 thinking, %d bytes, %d components)", sess.MessageID(), mode, bytesLen, comps), nil
 }
 
+type feishuCardRenderState struct {
+	Mode         string `json:"mode"` // "cardkit" | "patch"
+	CardID       string `json:"card_id,omitempty"`
+	MessageID    string `json:"message_id,omitempty"`
+	SeqHighWater int    `json:"seq_high_water,omitempty"`
+}
+
+func marshalFeishuCardRenderState(st feishuCardRenderState) string {
+	raw, err := json.Marshal(st)
+	if err != nil {
+		return "{}"
+	}
+	return string(raw)
+}
+
+// ResumeTurnCard implements plugin.ResumableCardPlugin, reconstructing an in-place updating Feishu
+// card session from Hub-persisted opaque render_state_json without rolling back CardKit sequence.
+func (p *Plugin) ResumeTurnCard(renderStateJSON string) (plugin.TurnCardSession, error) {
+	raw := strings.TrimSpace(renderStateJSON)
+	if raw == "" || raw == "{}" {
+		return nil, errors.New("feishu.resume_turn_card: empty render state")
+	}
+	var st feishuCardRenderState
+	if err := json.Unmarshal([]byte(raw), &st); err != nil {
+		return nil, fmt.Errorf("feishu.resume_turn_card: unmarshal: %w", err)
+	}
+	switch strings.ToLower(strings.TrimSpace(st.Mode)) {
+	case "cardkit":
+		if strings.TrimSpace(st.CardID) == "" || strings.TrimSpace(st.MessageID) == "" {
+			return nil, errors.New("feishu.resume_turn_card: cardkit state missing card_id or message_id")
+		}
+		hw := st.SeqHighWater
+		if hw < cardKitSeqReserveStep {
+			hw = cardKitSeqReserveStep
+		}
+		return &cardKitTurnSession{
+			plugin:       p,
+			cardID:       strings.TrimSpace(st.CardID),
+			messageID:    strings.TrimSpace(st.MessageID),
+			seq:          hw,
+			seqHighWater: hw,
+			// Empty structSig forces the first post-restart update to render the full card entity.
+		}, nil
+	case "patch":
+		if strings.TrimSpace(st.MessageID) == "" {
+			return nil, errors.New("feishu.resume_turn_card: patch state missing message_id")
+		}
+		return &patchTurnCardSession{
+			plugin:    p,
+			messageID: strings.TrimSpace(st.MessageID),
+		}, nil
+	default:
+		return nil, fmt.Errorf("feishu.resume_turn_card: unsupported mode %q", st.Mode)
+	}
+}
+
 type patchTurnCardSession struct {
 	plugin    *Plugin
 	messageID string
 }
 
 func (s *patchTurnCardSession) MessageID() string { return s.messageID }
+
+func (s *patchTurnCardSession) RenderState() string {
+	return marshalFeishuCardRenderState(feishuCardRenderState{
+		Mode:      "patch",
+		MessageID: s.messageID,
+	})
+}
+
+func (s *patchTurnCardSession) SetOnStateChange(func(ctx context.Context, renderStateJSON string) error) {
+}
 
 func (s *patchTurnCardSession) Update(ctx context.Context, snap plugin.TurnCardSnapshot) error {
 	cardJSON, err := marshalCard(BuildTurnCardWithOptions(snap, s.plugin.turnCardOptions(ctx, snap)))
@@ -735,41 +803,116 @@ type cardKitTurnSession struct {
 	cardID    string
 	messageID string
 
-	mu        sync.Mutex
-	seq       int
-	structSig string
+	mu            sync.Mutex // guards seq, seqHighWater, structSig, onStateChange
+	seq           int
+	seqHighWater  int
+	structSig     string
+	onStateChange func(ctx context.Context, renderStateJSON string) error
+
+	// Optional transport hooks used by deterministic unit tests.
+	streamElementFn func(ctx context.Context, cardID, elementID, content string, seq int) error
+	updateEntityFn  func(ctx context.Context, cardID, cardJSON string, seq int) error
 }
 
 func (s *cardKitTurnSession) MessageID() string { return s.messageID }
 
+func (s *cardKitTurnSession) RenderState() string {
+	s.mu.Lock()
+	hw := s.seqHighWater
+	if hw < cardKitSeqReserveStep {
+		hw = cardKitSeqReserveStep
+	}
+	s.mu.Unlock()
+	return marshalFeishuCardRenderState(feishuCardRenderState{
+		Mode:         "cardkit",
+		CardID:       s.cardID,
+		MessageID:    s.messageID,
+		SeqHighWater: hw,
+	})
+}
+
+func (s *cardKitTurnSession) SetOnStateChange(fn func(ctx context.Context, renderStateJSON string) error) {
+	s.mu.Lock()
+	s.onStateChange = fn
+	s.mu.Unlock()
+}
+
+// allocateSeq returns the next strictly increasing CardKit sequence number, reserving and
+// persisting a fresh +256 high-water block via onStateChange BEFORE advancing past seqHighWater.
+// Never holds s.mu across I/O.
+func (s *cardKitTurnSession) allocateSeq(ctx context.Context) (int, error) {
+	for {
+		s.mu.Lock()
+		if s.seq < s.seqHighWater {
+			s.seq++
+			seq := s.seq
+			s.mu.Unlock()
+			return seq, nil
+		}
+		base := max(s.seq, s.seqHighWater)
+		nextHW := ((base / cardKitSeqReserveStep) + 1) * cardKitSeqReserveStep
+		cb := s.onStateChange
+		s.mu.Unlock()
+
+		if cb != nil {
+			stateJSON := marshalFeishuCardRenderState(feishuCardRenderState{
+				Mode:         "cardkit",
+				CardID:       s.cardID,
+				MessageID:    s.messageID,
+				SeqHighWater: nextHW,
+			})
+			if err := cb(ctx, stateJSON); err != nil {
+				return 0, fmt.Errorf("feishu.cardkit.reserve_seq(%d): %w", nextHW, err)
+			}
+		}
+
+		s.mu.Lock()
+		if nextHW > s.seqHighWater {
+			s.seqHighWater = nextHW
+		}
+		s.mu.Unlock()
+	}
+}
+
 func (s *cardKitTurnSession) Update(ctx context.Context, snap plugin.TurnCardSnapshot) error {
 	nextSig := snapshotStructSig(snap)
+	seq, err := s.allocateSeq(ctx)
+	if err != nil {
+		return err
+	}
 	s.mu.Lock()
-	s.seq++
-	seq := s.seq
-	sameStruct := s.structSig == nextSig
+	sameStruct := s.structSig != "" && s.structSig == nextSig
 	s.structSig = nextSig
 	s.mu.Unlock()
+
+	streamFn := s.streamElementFn
+	if streamFn == nil {
+		streamFn = s.plugin.streamCardKitElement
+	}
+	updateFn := s.updateEntityFn
+	if updateFn == nil {
+		updateFn = s.plugin.updateCardKitEntity
+	}
 
 	// Fast path: while running with identical trace structure, stream only final_output content
 	// so Feishu client plays smooth native typewriter animation without full-card flicker.
 	if snap.State == plugin.TurnStateRunning && sameStruct {
 		bodyMD := buildTurnBodyMarkdown(snap)
-		if err := s.plugin.streamCardKitElement(ctx, s.cardID, "final_output", bodyMD, seq); err == nil {
+		if err := streamFn(ctx, s.cardID, "final_output", bodyMD, seq); err == nil {
 			return nil
 		}
 		// Fall through to full card update if element content update fails.
-		s.mu.Lock()
-		s.seq++
-		seq = s.seq
-		s.mu.Unlock()
+		seq, err = s.allocateSeq(ctx)
+		if err != nil {
+			return err
+		}
 	}
 
 	cardJSON, err := marshalCard(BuildTurnCardWithOptions(snap, s.plugin.turnCardOptions(ctx, snap)))
 	if err != nil {
 		return err
 	}
-	return s.plugin.updateCardKitEntity(ctx, s.cardID, cardJSON, seq)
+	return updateFn(ctx, s.cardID, cardJSON, seq)
 }
 
 func (p *Plugin) cardLinkOptions() CardLinkOptions {
