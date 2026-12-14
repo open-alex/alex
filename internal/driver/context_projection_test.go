@@ -33,8 +33,8 @@ func TestStageArtifactsInsideSingleRootRunDir(t *testing.T) {
 		t.Fatalf("expected agy rules under runDir, got %s (owned=%v)", agyRules, owned)
 	}
 	raw, err := os.ReadFile(filepath.Join(agyRules, ".agents", "rules", "alex-context.md"))
-	if err != nil || !strings.Contains(string(raw), "Owner: Alice") {
-		t.Fatalf("unexpected rules content: %q err=%v", string(raw), err)
+	if err != nil || !strings.HasPrefix(string(raw), "---\ntrigger: always_on\n---\n\n") || !strings.Contains(string(raw), "Owner: Alice") {
+		t.Fatalf("unexpected rules content (must carry trigger: always_on frontmatter): %q err=%v", string(raw), err)
 	}
 
 	claudeMCP, owned, err := stageClaudeMCPConfig(runDir, "http://127.0.0.1:9740/mcp", "tok-2")

@@ -1071,11 +1071,30 @@ func PreparePrincipalBwrapPins(principalStateDir, runDir, workdir string, readOn
 	return pins, nil
 }
 
+const agyAlwaysOnRuleFrontmatter = "---\ntrigger: always_on\n---\n\n"
+
+// formatAGYAlwaysOnRule ensures `.agents/rules/*.md` files staged for Antigravity CLI carry
+// `trigger: always_on` YAML frontmatter; without it, agy rejects the rule file with
+// `Invalid rule trigger: CORTEX_MEMORY_TRIGGER_UNSPECIFIED` and silently drops L0 + channel masks.
+func formatAGYAlwaysOnRule(content string) string {
+	if strings.HasPrefix(content, "---\n") {
+		if end := strings.Index(content[4:], "\n---"); end >= 0 {
+			fm := content[4 : 4+end]
+			if strings.Contains(fm, "trigger:") {
+				return content
+			}
+			return "---\ntrigger: always_on\n" + content[4:]
+		}
+	}
+	return agyAlwaysOnRuleFrontmatter + content
+}
+
 // StageContentAddressedAGYRules writes byte-stable L0 markdown atomically under
 // <staticRulesRoot>/<sha256[:16]>/.agents/rules/alex-context.md and verifies its hash on readback.
 // Keeping this zero-secret rules path constant across turns preserves AGY's system-prompt prefix cache.
 func StageContentAddressedAGYRules(staticRulesRoot, content string) (string, error) {
-	sum := sha256.Sum256([]byte(content))
+	formatted := formatAGYAlwaysOnRule(content)
+	sum := sha256.Sum256([]byte(formatted))
 	digest := hex.EncodeToString(sum[:])[:16]
 	ruleRoot := filepath.Join(staticRulesRoot, digest)
 	rulesDir := filepath.Join(ruleRoot, ".agents", "rules")
@@ -1099,7 +1118,7 @@ func StageContentAddressedAGYRules(staticRulesRoot, content string) (string, err
 	if err := tmp.Chmod(0o600); err != nil {
 		return "", cleanupTmp(fmt.Errorf("stage_static_rules.chmod: %w", err))
 	}
-	if _, err := tmp.WriteString(content); err != nil {
+	if _, err := tmp.WriteString(formatted); err != nil {
 		return "", cleanupTmp(fmt.Errorf("stage_static_rules.write: %w", err))
 	}
 	if err := tmp.Sync(); err != nil {

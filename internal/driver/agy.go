@@ -427,7 +427,7 @@ func stageAGYStaticRulesDir(runDir, content string) (string, bool, error) {
 		}
 		return "", false, err
 	}
-	if err := os.WriteFile(filepath.Join(rulesSub, "alex-context.md"), []byte(content), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(rulesSub, "alex-context.md"), []byte(formatAGYAlwaysOnRule(content)), 0o600); err != nil {
 		if owned {
 			return "", false, errors.Join(err, os.RemoveAll(root))
 		}

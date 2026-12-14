@@ -40,8 +40,9 @@ func TestStageContentAddressedAGYRulesStableAcrossRuns(t *testing.T) {
 		t.Fatalf("expected distinct dir for changed L0 content, got %q", dir3)
 	}
 	raw, err := os.ReadFile(filepath.Join(dir1, ".agents", "rules", "alex-context.md"))
-	if err != nil || string(raw) != l0A {
-		t.Fatalf("readback mismatch: raw=%q err=%v", string(raw), err)
+	wantA := "---\ntrigger: always_on\n---\n\n" + l0A
+	if err != nil || string(raw) != wantA {
+		t.Fatalf("readback mismatch: raw=%q want=%q err=%v", string(raw), wantA, err)
 	}
 }
 
