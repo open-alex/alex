@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -351,9 +352,10 @@ func (b *repoBundle) ListRunsByMatter(ctx context.Context, scope domain.AuthScop
 	}
 	var rows []runRow
 	if err := b.r.WithContext(ctx).Where("tenant_id = ? AND matter_id = ?", scope.TenantID, matterID).
-		Order("created_at ASC, id ASC").Find(&rows).Error; err != nil {
+		Order("created_at DESC, id DESC").Limit(maxSafeListRows).Find(&rows).Error; err != nil {
 		return nil, b.store.classifyErr(err)
 	}
+	slices.Reverse(rows)
 	out := make([]domain.Run, 0, len(rows))
 	for _, row := range rows {
 		out = append(out, mapRun(row))
@@ -372,10 +374,13 @@ func (b *repoBundle) ListRunsByMatters(ctx context.Context, scope domain.AuthSco
 		return nil, nil
 	}
 	var rows []runRow
+	// Unary +created_at prevents SQLite from scanning idx_runs_tenant_created across the
+	// entire tenant just to avoid a temp B-tree sort over the small IN (...) result set.
 	if err := b.r.WithContext(ctx).Where("tenant_id = ? AND matter_id IN ?", scope.TenantID, matterIDs).
-		Order("created_at ASC, id ASC").Find(&rows).Error; err != nil {
+		Order("+created_at DESC, id DESC").Limit(maxSafeListRows).Find(&rows).Error; err != nil {
 		return nil, b.store.classifyErr(err)
 	}
+	slices.Reverse(rows)
 	out := make([]domain.Run, 0, len(rows))
 	for _, row := range rows {
 		out = append(out, mapRun(row))
@@ -410,12 +415,53 @@ func (b *repoBundle) ListRunsByThread(ctx context.Context, scope domain.AuthScop
 	}
 	var rows []runRow
 	if err := b.r.WithContext(ctx).Where("tenant_id = ? AND thread_id = ?", scope.TenantID, threadID).
-		Order("created_at ASC, id ASC").Find(&rows).Error; err != nil {
+		Order("created_at DESC, id DESC").Limit(maxSafeListRows).Find(&rows).Error; err != nil {
 		return nil, b.store.classifyErr(err)
 	}
+	slices.Reverse(rows)
 	out := make([]domain.Run, 0, len(rows))
 	for _, row := range rows {
 		out = append(out, mapRun(row))
+	}
+	return out, nil
+}
+
+func (b *repoBundle) ListActiveRunsByThreads(ctx context.Context, scope domain.AuthScope, threadIDs []string) (map[string][]domain.Run, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string][]domain.Run)
+	if len(threadIDs) == 0 {
+		return out, nil
+	}
+	strStates := make([]string, 0, len(liveRunStates))
+	for _, st := range liveRunStates {
+		strStates = append(strStates, string(st))
+	}
+	var rows []runRow
+	// Omit SQL ORDER BY on created_at so SQLite always seeks via idx_runs_thread / idx_runs_tenant_state
+	// instead of scanning idx_runs_tenant_created across all historical runs; sort the small active set in Go.
+	if err := b.r.WithContext(ctx).
+		Where("tenant_id = ? AND thread_id IN ? AND state IN ?", scope.TenantID, threadIDs, strStates).
+		Limit(maxSafeListRows).
+		Find(&rows).Error; err != nil {
+		return nil, b.store.classifyErr(err)
+	}
+	slices.SortFunc(rows, func(a, b runRow) int {
+		if a.CreatedAt != b.CreatedAt {
+			if a.CreatedAt < b.CreatedAt {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	for _, row := range rows {
+		tid := derefStrPtr(row.ThreadID)
+		if tid != "" {
+			out[tid] = append(out[tid], mapRun(row))
+		}
 	}
 	return out, nil
 }
@@ -434,7 +480,7 @@ func (b *repoBundle) ListRunsByNodeAndStates(ctx context.Context, scope domain.A
 		q = q.Where("state IN ?", strStates)
 	}
 	var rows []runRow
-	if err := q.Order("created_at ASC, id ASC").Find(&rows).Error; err != nil {
+	if err := q.Order("created_at ASC, id ASC").Limit(maxSafeListRows).Find(&rows).Error; err != nil {
 		return nil, b.store.classifyErr(err)
 	}
 	out := make([]domain.Run, 0, len(rows))
@@ -458,7 +504,7 @@ func (b *repoBundle) ListRunsByStates(ctx context.Context, scope domain.AuthScop
 		q = q.Where("state IN ?", strStates)
 	}
 	var rows []runRow
-	if err := q.Order("updated_at ASC").Find(&rows).Error; err != nil {
+	if err := q.Order("updated_at ASC").Limit(maxSafeListRows).Find(&rows).Error; err != nil {
 		return nil, b.store.classifyErr(err)
 	}
 	out := make([]domain.Run, 0, len(rows))

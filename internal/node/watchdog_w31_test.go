@@ -97,7 +97,7 @@ func TestNodeWatchdogMaxToolStepsHardCap(t *testing.T) {
 		MaxRunDuration:  5 * time.Minute,
 	}, j, map[string]driver.HarnessDriver{"mock-loop": drv})
 
-	ag.handleStartRun(ctx, ctx, "", &nodepb.StartRunCommand{
+	ag.dispatchStartRun(ctx, ctx, "", &nodepb.StartRunCommand{
 		CommandId:         "cmd-1",
 		RunId:             "run-steps-1",
 		MatterId:          "m-1",
@@ -147,7 +147,7 @@ func TestNodeWatchdogWallClockTimeoutWithSynctest(t *testing.T) {
 			MaxRunDuration:  10 * time.Minute,
 		}, j, map[string]driver.HarnessDriver{"mock-hang": drv})
 
-		ag.handleStartRun(ctx, ctx, "", &nodepb.StartRunCommand{
+		ag.dispatchStartRun(ctx, ctx, "", &nodepb.StartRunCommand{
 			CommandId:         "cmd-2",
 			RunId:             "run-timeout-1",
 			MatterId:          "m-1",
@@ -215,7 +215,7 @@ func TestNodeWatchdogWallClockPausesDuringPermissionApproval(t *testing.T) {
 			MaxRunDuration:  10 * time.Minute,
 		}, j, map[string]driver.HarnessDriver{"mock-perm": drv})
 
-		ag.handleStartRun(ctx, ctx, "", &nodepb.StartRunCommand{
+		ag.dispatchStartRun(ctx, ctx, "", &nodepb.StartRunCommand{
 			CommandId:         "cmd-3",
 			RunId:             "run-perm-pause",
 			MatterId:          "m-1",

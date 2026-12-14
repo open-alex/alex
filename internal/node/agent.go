@@ -28,14 +28,44 @@ import (
 
 const (
 	// ProtocolVersion is the current Hub <-> Node Protobuf wire protocol version.
-	ProtocolVersion       = 1
-	defaultReconnectDelay = 300 * time.Millisecond
-	maxReconnectDelay     = 5 * time.Second
-	defaultHeartbeatEvery = 3 * time.Second
-	defaultMaxRunSteps    = 800
-	defaultMaxRunDuration = 4 * time.Hour
-	maxWSFrameBytes       = 16 * 1024 * 1024 // 16 MiB — avoids coder/websocket's 32 KiB default reconnect loop
+	ProtocolVersion            = 1
+	defaultReconnectDelay      = 300 * time.Millisecond
+	maxReconnectDelay          = 5 * time.Second
+	defaultHeartbeatEvery      = 3 * time.Second
+	defaultMaxRunSteps         = 800
+	defaultMaxRunDuration      = 4 * time.Hour
+	maxWSFrameBytes            = 16 * 1024 * 1024 // 16 MiB — avoids coder/websocket's 32 KiB default reconnect loop
+	defaultFastControlWorkers  = 8
+	defaultHeavyControlWorkers = 4
+	defaultReviewWorkers       = 4
+	journalPruneRetention      = 7 * 24 * time.Hour
+	journalPruneInterval       = 6 * time.Hour
+	cancelTombstoneTTL         = 5 * time.Minute
+	maxCancelTombstones        = 4096
+	driverCancelTimeout        = 30 * time.Second
 )
+
+type runStartPhase uint8
+
+const (
+	runPhaseStarting runStartPhase = iota + 1
+	runPhaseRunning
+	runPhaseCanceledTombstone
+)
+
+type startRunWaiter struct {
+	traceparent string
+	commandID   string
+}
+
+type runLifecycle struct {
+	phase           runStartPhase
+	prepCancel      context.CancelFunc
+	cancelRequested bool
+	driverID        string
+	tombstoneAt     time.Time
+	waiters         []startRunWaiter
+}
 
 // Config configures a running alex node agent.
 type Config struct {
@@ -77,12 +107,17 @@ type Agent struct {
 	worktrees *WorktreeManager
 	repoMgr   *RepoManager
 
-	sendCh chan *nodepb.Envelope
+	sendCh          chan *nodepb.Envelope
+	startRunSem     chan struct{}
+	fastControlSem  chan struct{}
+	heavyControlSem chan struct{}
+	reviewSem       chan struct{}
 
 	capacitySlots atomic.Int32
 
-	mu               sync.Mutex // guards activeRuns, activePermResume, and connAlive
+	mu               sync.Mutex // guards activeRuns, runLife, activePermResume, and connAlive
 	activeRuns       map[string]struct{}
+	runLife          map[string]*runLifecycle
 	activePermResume map[string]chan string
 	connAlive        bool
 	runWG            sync.WaitGroup
@@ -153,7 +188,12 @@ func NewAgent(cfg Config, journal *Journal, drivers map[string]driver.HarnessDri
 		worktrees:        wm,
 		repoMgr:          rm,
 		sendCh:           make(chan *nodepb.Envelope, 256),
+		startRunSem:      make(chan struct{}, max(cfg.CapacitySlots*2, 4)),
+		fastControlSem:   make(chan struct{}, defaultFastControlWorkers),
+		heavyControlSem:  make(chan struct{}, defaultHeavyControlWorkers),
+		reviewSem:        make(chan struct{}, defaultReviewWorkers),
 		activeRuns:       make(map[string]struct{}),
+		runLife:          make(map[string]*runLifecycle),
 		activePermResume: make(map[string]chan string),
 	}
 	ag.capacitySlots.Store(int32(cfg.CapacitySlots))
@@ -194,14 +234,22 @@ func (a *Agent) Run(ctx context.Context) error {
 	} else if finalized > 0 {
 		obs.Logger(ctx).Info("finalized orphan journal runs on startup", "node_id", a.cfg.NodeID, "count", finalized)
 	}
+	if pruned, err := a.journal.PruneAckedTerminalRuns(ctx, time.Now().UTC().Add(-journalPruneRetention), 500); err != nil {
+		obs.Logger(ctx).Warn("startup prune acked journal runs failed", "node_id", a.cfg.NodeID, "err", err)
+	} else if pruned > 0 {
+		obs.Logger(ctx).Info("pruned old acked journal runs on startup", "node_id", a.cfg.NodeID, "count", pruned)
+	}
 
-	var quotaWG sync.WaitGroup
+	var bgWG sync.WaitGroup
+	bgWG.Go(func() {
+		a.runJournalPruneLoop(ctx)
+	})
 	if len(a.cfg.HarnessProfiles) > 0 {
-		quotaWG.Go(func() {
+		bgWG.Go(func() {
 			a.runQuotaRefreshLoop(ctx)
 		})
 	}
-	defer quotaWG.Wait()
+	defer bgWG.Wait()
 
 	backoff := a.cfg.ReconnectDelay
 	for {
@@ -444,73 +492,80 @@ func (a *Agent) writeLoop(ctx context.Context, conn *websocket.Conn) error {
 }
 
 func (a *Agent) readLoop(sessCtx, nodeCtx context.Context, conn *websocket.Conn) error {
-	reviews := make(chan struct{}, 4)
 	for {
 		env, err := readProtoFrame(sessCtx, conn)
 		if err != nil {
 			return err
 		}
 		frameCtx := obs.ExtractTraceparent(sessCtx, env.Traceparent)
+		tp := env.Traceparent
 		switch p := env.Payload.(type) {
 		case *nodepb.Envelope_StartRun:
-			cmd := p.StartRun
-			hasDirMount := false
-			for _, rm := range cmd.GetRepoMounts() {
-				if rm.GetVcsType() == string(domain.RepoVCSDirectory) {
-					hasDirMount = true
-					break
-				}
-			}
-			if hasDirMount {
-				tp := env.Traceparent
-				go a.handleStartRun(frameCtx, nodeCtx, tp, cmd)
-			} else {
-				a.handleStartRun(frameCtx, nodeCtx, env.Traceparent, cmd)
-			}
+			a.dispatchStartRun(frameCtx, nodeCtx, tp, p.StartRun)
 		case *nodepb.Envelope_CancelRun:
 			a.handleCancelRun(frameCtx, p.CancelRun)
 		case *nodepb.Envelope_ResolvePermission:
 			a.handleResolvePermission(frameCtx, p.ResolvePermission)
 		case *nodepb.Envelope_RollbackCheckpoint:
-			a.handleRollbackCheckpoint(frameCtx, env.Traceparent, p.RollbackCheckpoint)
+			if cmd := p.RollbackCheckpoint; cmd != nil {
+				a.dispatchFastControl(tp, cmd.CommandId, cmd.RunId, func() {
+					a.handleRollbackCheckpoint(frameCtx, tp, cmd)
+				})
+			}
 		case *nodepb.Envelope_RebaseWorktree:
-			a.handleRebaseWorktree(frameCtx, env.Traceparent, p.RebaseWorktree)
+			if cmd := p.RebaseWorktree; cmd != nil {
+				a.dispatchHeavyControl(tp, cmd.CommandId, "", func() {
+					a.handleRebaseWorktree(frameCtx, tp, cmd)
+				})
+			}
 		case *nodepb.Envelope_MergeWorktree:
-			a.handleMergeWorktree(frameCtx, env.Traceparent, p.MergeWorktree)
+			if cmd := p.MergeWorktree; cmd != nil {
+				a.dispatchFastControl(tp, cmd.CommandId, "", func() {
+					a.handleMergeWorktree(frameCtx, tp, cmd)
+				})
+			}
 		case *nodepb.Envelope_VerifyRepoAccess:
-			cmd := p.VerifyRepoAccess
-			tp := env.Traceparent
-			go a.handleVerifyRepoAccess(frameCtx, tp, cmd)
+			if cmd := p.VerifyRepoAccess; cmd != nil {
+				a.dispatchHeavyControl(tp, cmd.CommandId, "", func() {
+					a.handleVerifyRepoAccess(frameCtx, tp, cmd)
+				})
+			}
 		case *nodepb.Envelope_ProfileRepository:
-			cmd := p.ProfileRepository
-			tp := env.Traceparent
-			go a.handleProfileRepository(frameCtx, tp, cmd)
+			if cmd := p.ProfileRepository; cmd != nil {
+				a.dispatchHeavyControl(tp, cmd.CommandId, "", func() {
+					a.handleProfileRepository(frameCtx, tp, cmd)
+				})
+			}
 		case *nodepb.Envelope_ProbeUsage:
-			cmd := p.ProbeUsage
-			tp := env.Traceparent
-			go a.handleProbeUsage(frameCtx, tp, cmd)
+			if cmd := p.ProbeUsage; cmd != nil {
+				a.dispatchHeavyControl(tp, cmd.CommandId, "", func() {
+					a.handleProbeUsage(frameCtx, tp, cmd)
+				})
+			}
 		case *nodepb.Envelope_CleanupWorkspace:
-			cmd := p.CleanupWorkspace
-			tp := env.Traceparent
-			go a.handleCleanupWorkspace(frameCtx, tp, cmd)
+			if cmd := p.CleanupWorkspace; cmd != nil {
+				a.dispatchHeavyControl(tp, cmd.CommandId, "", func() {
+					a.handleCleanupWorkspace(frameCtx, tp, cmd)
+				})
+			}
 		case *nodepb.Envelope_ReviewWorkspace:
-			cmd := p.ReviewWorkspace
-			if cmd != nil {
+			if cmd := p.ReviewWorkspace; cmd != nil {
 				select {
-				case reviews <- struct{}{}:
-					tp := env.Traceparent
+				case a.reviewSem <- struct{}{}:
 					a.runWG.Go(func() {
-						defer func() { <-reviews }()
+						defer func() { <-a.reviewSem }()
 						a.handleWorkspaceReview(frameCtx, tp, cmd)
 					})
 				default:
-					a.sendCommandAck(env.Traceparent, cmd.CommandId, "", false, "节点正在读取其他快照，请稍后重试", nil)
+					a.sendCommandAck(tp, cmd.CommandId, "", false, "节点正在读取其他快照，请稍后重试", nil)
 				}
 			}
 		case *nodepb.Envelope_ListNodeDir:
-			cmd := p.ListNodeDir
-			tp := env.Traceparent
-			go a.handleListNodeDir(tp, cmd)
+			if cmd := p.ListNodeDir; cmd != nil {
+				a.dispatchFastControl(tp, cmd.CommandId, "", func() {
+					a.handleListNodeDir(tp, cmd)
+				})
+			}
 		case *nodepb.Envelope_EventAck:
 			if err := a.journal.MarkAcked(frameCtx, p.EventAck.RunId, p.EventAck.AckedSeq); err != nil {
 				obs.Logger(frameCtx).Warn("mark journal acked failed", "run_id", p.EventAck.RunId, "err", err)
@@ -526,71 +581,192 @@ func (a *Agent) readLoop(sessCtx, nodeCtx context.Context, conn *websocket.Conn)
 	}
 }
 
-func (a *Agent) handleStartRun(ctx, nodeCtx context.Context, traceparent string, cmd *nodepb.StartRunCommand) {
+func (a *Agent) dispatchFastControl(traceparent, cmdID, runID string, fn func()) {
+	a.dispatchWithSem(a.fastControlSem, traceparent, cmdID, runID, fn)
+}
+
+func (a *Agent) dispatchHeavyControl(traceparent, cmdID, runID string, fn func()) {
+	a.dispatchWithSem(a.heavyControlSem, traceparent, cmdID, runID, fn)
+}
+
+func (a *Agent) dispatchWithSem(sem chan struct{}, traceparent, cmdID, runID string, fn func()) {
+	select {
+	case sem <- struct{}{}:
+		a.runWG.Go(func() {
+			defer func() { <-sem }()
+			fn()
+		})
+	default:
+		a.sendCommandAck(traceparent, cmdID, runID, false, "node_control_busy", nil)
+	}
+}
+
+func (a *Agent) dispatchStartRun(frameCtx, nodeCtx context.Context, traceparent string, cmd *nodepb.StartRunCommand) {
 	if cmd == nil {
 		return
 	}
+	now := time.Now().UTC()
+	a.mu.Lock()
+	a.pruneCancelTombstonesLocked(now)
+	if lc, exists := a.runLife[cmd.RunId]; exists {
+		if lc.cancelRequested {
+			if lc.phase == runPhaseCanceledTombstone {
+				delete(a.runLife, cmd.RunId)
+			}
+			a.mu.Unlock()
+			a.sendCommandAck(traceparent, cmd.CommandId, cmd.RunId, false, "canceled_before_start", nil)
+			return
+		}
+		if lc.phase == runPhaseStarting {
+			// Hold duplicate StartRun CommandIds until the in-flight start completes so every
+			// caller observes the true accepted/rejected outcome instead of an optimistic ACK.
+			lc.waiters = append(lc.waiters, startRunWaiter{traceparent: traceparent, commandID: cmd.CommandId})
+			a.mu.Unlock()
+			return
+		}
+		if lc.phase == runPhaseRunning {
+			a.mu.Unlock()
+			a.sendCommandAck(traceparent, cmd.CommandId, cmd.RunId, true, "", nil)
+			return
+		}
+	}
+	select {
+	case a.startRunSem <- struct{}{}:
+	default:
+		a.mu.Unlock()
+		a.sendCommandAck(traceparent, cmd.CommandId, cmd.RunId, false, "node_busy", nil)
+		return
+	}
+	prepCtx, prepCancel := context.WithCancel(nodeCtx)
+	a.runLife[cmd.RunId] = &runLifecycle{
+		phase:      runPhaseStarting,
+		prepCancel: prepCancel,
+		driverID:   cmd.HarnessInstanceId,
+	}
+	a.mu.Unlock()
+
+	a.runWG.Go(func() {
+		defer func() { <-a.startRunSem }()
+		a.handleStartRun(frameCtx, nodeCtx, prepCtx, prepCancel, traceparent, cmd)
+	})
+}
+
+func (a *Agent) pruneCancelTombstonesLocked(now time.Time) {
+	for id, lc := range a.runLife {
+		if lc.phase == runPhaseCanceledTombstone && now.Sub(lc.tombstoneAt) >= cancelTombstoneTTL {
+			delete(a.runLife, id)
+		}
+	}
+}
+
+func (a *Agent) finishStartingLifecycle(runID string, prepCancel context.CancelFunc, accepted bool, traceparent, cmdID, rejectReason string) (cancelAfterStart bool) {
+	if prepCancel != nil {
+		prepCancel()
+	}
+	var waiters []startRunWaiter
+	a.mu.Lock()
+	if lc, ok := a.runLife[runID]; ok && lc.phase == runPhaseStarting {
+		waiters = lc.waiters
+		lc.waiters = nil
+		if accepted {
+			lc.phase = runPhaseRunning
+			lc.prepCancel = nil
+			cancelAfterStart = lc.cancelRequested
+		} else {
+			delete(a.runLife, runID)
+		}
+	}
+	a.mu.Unlock()
+
+	a.sendCommandAck(traceparent, cmdID, runID, accepted, rejectReason, nil)
+	for _, w := range waiters {
+		a.sendCommandAck(w.traceparent, w.commandID, runID, accepted, rejectReason, nil)
+	}
+	return cancelAfterStart
+}
+
+func (a *Agent) isRunCancelRequested(runID string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	lc := a.runLife[runID]
+	return lc != nil && lc.cancelRequested
+}
+
+func (a *Agent) handleStartRun(ctx, nodeCtx, prepCtx context.Context, prepCancel context.CancelFunc, traceparent string, cmd *nodepb.StartRunCommand) {
+	if cmd == nil {
+		if prepCancel != nil {
+			prepCancel()
+		}
+		return
+	}
+	finished := false
+	finishReject := func(reason string) {
+		finished = true
+		a.finishStartingLifecycle(cmd.RunId, prepCancel, false, traceparent, cmd.CommandId, reason)
+	}
+	defer func() {
+		if !finished {
+			a.finishStartingLifecycle(cmd.RunId, prepCancel, false, traceparent, cmd.CommandId, "start_aborted")
+		}
+	}()
+
 	drv, ok := a.drivers[cmd.HarnessInstanceId]
 	if !ok {
-		a.enqueueSend(&nodepb.Envelope{
-			ProtocolVersion: ProtocolVersion,
-			Traceparent:     traceparent,
-			SentAtUnixNs:    time.Now().UTC().UnixNano(),
-			Payload: &nodepb.Envelope_CommandAck{
-				CommandAck: &nodepb.CommandAck{
-					CommandId:    cmd.CommandId,
-					RunId:        cmd.RunId,
-					Accepted:     false,
-					RejectReason: "unknown_harness:" + cmd.HarnessInstanceId,
-				},
-			},
-		})
+		finishReject("unknown_harness:" + cmd.HarnessInstanceId)
+		return
+	}
+
+	if a.isRunCancelRequested(cmd.RunId) {
+		finishReject("canceled_before_start")
 		return
 	}
 
 	// Deduplicate by run_id against Local Execution Journal.
-	inserted, err := a.journal.RegisterRun(ctx, cmd.RunId, cmd.MatterId, cmd.StepId)
+	inserted, err := a.journal.RegisterRun(prepCtx, cmd.RunId, cmd.MatterId, cmd.StepId)
 	if err != nil {
-		a.enqueueSend(&nodepb.Envelope{
-			ProtocolVersion: ProtocolVersion,
-			Traceparent:     traceparent,
-			SentAtUnixNs:    time.Now().UTC().UnixNano(),
-			Payload: &nodepb.Envelope_CommandAck{
-				CommandAck: &nodepb.CommandAck{
-					CommandId:    cmd.CommandId,
-					RunId:        cmd.RunId,
-					Accepted:     false,
-					RejectReason: "journal_error:" + err.Error(),
-				},
-			},
-		})
+		reason := "journal_error:" + err.Error()
+		if a.isRunCancelRequested(cmd.RunId) {
+			reason = "canceled_before_start"
+		}
+		finishReject(reason)
 		return
 	}
 	if !inserted {
 		// Already known locally: acknowledge idempotently without starting a duplicate run.
-		a.enqueueSend(&nodepb.Envelope{
-			ProtocolVersion: ProtocolVersion,
-			Traceparent:     traceparent,
-			SentAtUnixNs:    time.Now().UTC().UnixNano(),
-			Payload: &nodepb.Envelope_CommandAck{
-				CommandAck: &nodepb.CommandAck{
-					CommandId: cmd.CommandId,
-					RunId:     cmd.RunId,
-					Accepted:  true,
-				},
-			},
-		})
+		finished = true
+		if prepCancel != nil {
+			prepCancel()
+		}
+		var waiters []startRunWaiter
+		a.mu.Lock()
+		if lc, ok := a.runLife[cmd.RunId]; ok && lc.phase == runPhaseStarting {
+			waiters = lc.waiters
+			delete(a.runLife, cmd.RunId)
+		}
+		a.mu.Unlock()
+		a.sendCommandAck(traceparent, cmd.CommandId, cmd.RunId, true, "", nil)
+		for _, w := range waiters {
+			a.sendCommandAck(w.traceparent, w.commandID, cmd.RunId, true, "", nil)
+		}
 		return
 	}
 
 	// Atomic global slot admission check (prevents oversubscription).
 	a.mu.Lock()
+	if lc := a.runLife[cmd.RunId]; lc != nil && lc.cancelRequested {
+		a.mu.Unlock()
+		if delErr := a.journal.DeleteRun(context.WithoutCancel(ctx), cmd.RunId); delErr != nil {
+			obs.Logger(ctx).Warn("cleanup canceled journal run failed", "run_id", cmd.RunId, "err", delErr)
+		}
+		finishReject("canceled_before_start")
+		return
+	}
 	if len(a.activeRuns) >= a.CapacitySlots() {
 		a.mu.Unlock()
-		if delErr := a.journal.DeleteRun(ctx, cmd.RunId); delErr != nil {
+		if delErr := a.journal.DeleteRun(context.WithoutCancel(ctx), cmd.RunId); delErr != nil {
 			obs.Logger(ctx).Warn("cleanup rejected journal run failed", "run_id", cmd.RunId, "err", delErr)
 		}
-		a.sendCommandAck(traceparent, cmd.CommandId, cmd.RunId, false, "capacity_full", nil)
+		finishReject("capacity_full")
 		return
 	}
 	a.activeRuns[cmd.RunId] = struct{}{}
@@ -608,7 +784,7 @@ func (a *Agent) handleStartRun(ctx, nodeCtx context.Context, traceparent string,
 			if delErr := a.journal.DeleteRun(ctx, cmd.RunId); delErr != nil {
 				obs.Logger(ctx).Warn("cleanup rejected journal run failed", "run_id", cmd.RunId, "err", delErr)
 			}
-			a.sendCommandAck(traceparent, cmd.CommandId, cmd.RunId, false, "repo_manager_unavailable", nil)
+			finishReject("repo_manager_unavailable")
 			return
 		}
 		tenantID := cmd.TenantId
@@ -649,7 +825,7 @@ func (a *Agent) handleStartRun(ctx, nodeCtx context.Context, traceparent string,
 		if ephemeralLookup {
 			worktreeScope = cmd.RunId
 		}
-		prep, prepErr := a.repoMgr.PrepareRunWorkspace(nodeCtx, PrepareWorkspaceRequest{
+		prep, prepErr := a.repoMgr.PrepareRunWorkspace(prepCtx, PrepareWorkspaceRequest{
 			TenantID:    tenantID,
 			UserID:      userID,
 			SpaceSlug:   cmd.SpaceSlug,
@@ -662,10 +838,14 @@ func (a *Agent) handleStartRun(ctx, nodeCtx context.Context, traceparent string,
 		})
 		if prepErr != nil {
 			a.releaseActiveSlot(cmd.RunId)
-			if delErr := a.journal.DeleteRun(ctx, cmd.RunId); delErr != nil {
+			if delErr := a.journal.DeleteRun(context.WithoutCancel(ctx), cmd.RunId); delErr != nil {
 				obs.Logger(ctx).Warn("cleanup rejected journal run failed", "run_id", cmd.RunId, "err", delErr)
 			}
-			a.sendCommandAck(traceparent, cmd.CommandId, cmd.RunId, false, "workspace_error:"+prepErr.Error(), nil)
+			reason := "workspace_error:" + prepErr.Error()
+			if a.isRunCancelRequested(cmd.RunId) {
+				reason = "canceled_before_start"
+			}
+			finishReject(reason)
 			return
 		}
 		effectiveWorkdir = prep.Workdir
@@ -680,7 +860,7 @@ func (a *Agent) handleStartRun(ctx, nodeCtx context.Context, traceparent string,
 			if delErr := a.journal.DeleteRun(ctx, cmd.RunId); delErr != nil {
 				obs.Logger(ctx).Warn("cleanup rejected journal run failed", "run_id", cmd.RunId, "err", delErr)
 			}
-			a.sendCommandAck(traceparent, cmd.CommandId, cmd.RunId, false, "worktree_manager_unavailable", nil)
+			finishReject("worktree_manager_unavailable")
 			return
 		}
 		tenantID := cmd.TenantId
@@ -692,13 +872,17 @@ func (a *Agent) handleStartRun(ctx, nodeCtx context.Context, traceparent string,
 			userID = domain.DefaultOwnerUserID
 		}
 		worktreeScope := resolveWorktreeScope(cmd)
-		lease, wtErr := a.worktrees.Create(nodeCtx, cmd.RepoDir, tenantID, userID, worktreeScope, cmd.BaseRef)
+		lease, wtErr := a.worktrees.Create(prepCtx, cmd.RepoDir, tenantID, userID, worktreeScope, cmd.BaseRef)
 		if wtErr != nil {
 			a.releaseActiveSlot(cmd.RunId)
-			if delErr := a.journal.DeleteRun(ctx, cmd.RunId); delErr != nil {
+			if delErr := a.journal.DeleteRun(context.WithoutCancel(ctx), cmd.RunId); delErr != nil {
 				obs.Logger(ctx).Warn("cleanup rejected journal run failed", "run_id", cmd.RunId, "err", delErr)
 			}
-			a.sendCommandAck(traceparent, cmd.CommandId, cmd.RunId, false, "worktree_error:"+wtErr.Error(), nil)
+			reason := "worktree_error:" + wtErr.Error()
+			if a.isRunCancelRequested(cmd.RunId) {
+				reason = "canceled_before_start"
+			}
+			finishReject(reason)
 			return
 		}
 		effectiveWorkdir = lease.Path
@@ -706,7 +890,7 @@ func (a *Agent) handleStartRun(ctx, nodeCtx context.Context, traceparent string,
 	}
 
 	runDir := a.prepareRunDir(cmd.RunId)
-	stagedAtts, attDir, attErr := stageRunAttachments(nodeCtx, a.cfg.HubWSURL, cmd.RunId, cmd.McpToken, runDir, cmd.InputAttachments)
+	stagedAtts, attDir, attErr := stageRunAttachments(prepCtx, a.cfg.HubWSURL, cmd.RunId, cmd.McpToken, runDir, cmd.InputAttachments)
 	if attErr != nil {
 		if a.repoMgr != nil && len(ephemeralWorktrees) > 0 {
 			a.repoMgr.CleanupEphemeral(context.Background(), ephemeralWorktrees)
@@ -716,21 +900,40 @@ func (a *Agent) handleStartRun(ctx, nodeCtx context.Context, traceparent string,
 		}
 		cleanupRunDirBestEffort(runDir)
 		a.releaseActiveSlot(cmd.RunId)
-		if delErr := a.journal.DeleteRun(ctx, cmd.RunId); delErr != nil {
+		if delErr := a.journal.DeleteRun(context.WithoutCancel(ctx), cmd.RunId); delErr != nil {
 			obs.Logger(ctx).Warn("cleanup rejected journal run failed", "run_id", cmd.RunId, "err", delErr)
 		}
-		a.sendCommandAck(traceparent, cmd.CommandId, cmd.RunId, false, "attachment_stage_failed:"+attErr.Error(), nil)
+		reason := "attachment_stage_failed:" + attErr.Error()
+		if a.isRunCancelRequested(cmd.RunId) {
+			reason = "canceled_before_start"
+		}
+		finishReject(reason)
 		return
 	}
 	// A reused worktree (including retained read-only worktrees) needs a pre-launch
 	// /0 baseline checkpoint so post-run Workspace Review always has an attributable base.
 	if worktreePath != "" && a.worktrees != nil {
-		baselineCtx, cancelBaseline := context.WithTimeout(nodeCtx, 30*time.Second)
+		baselineCtx, cancelBaseline := context.WithTimeout(prepCtx, 30*time.Second)
 		_, cpErr := a.worktrees.CreateCheckpoint(baselineCtx, worktreePath, cmd.RunId, 0)
 		cancelBaseline()
 		if cpErr != nil {
 			obs.Logger(nodeCtx).Warn("run baseline unavailable", "run_id", cmd.RunId, "err", cpErr)
 		}
+	}
+	if a.isRunCancelRequested(cmd.RunId) {
+		if a.repoMgr != nil && len(ephemeralWorktrees) > 0 {
+			a.repoMgr.CleanupEphemeral(context.Background(), ephemeralWorktrees)
+		}
+		if releaseWorkspace != nil {
+			releaseWorkspace()
+		}
+		cleanupRunDirBestEffort(runDir)
+		a.releaseActiveSlot(cmd.RunId)
+		if delErr := a.journal.DeleteRun(context.WithoutCancel(ctx), cmd.RunId); delErr != nil {
+			obs.Logger(ctx).Warn("cleanup canceled journal run failed", "run_id", cmd.RunId, "err", delErr)
+		}
+		finishReject("canceled_before_start")
+		return
 	}
 	principalDir := a.principalStateDir(cmd.TenantId, cmd.UserId, cmd.MaskId, cmd.PrincipalActor, cmd.Readonly)
 	staticRulesRoot := a.staticRulesRoot()
@@ -768,14 +971,22 @@ func (a *Agent) handleStartRun(ctx, nodeCtx context.Context, traceparent string,
 		}
 		cleanupRunDirBestEffort(runDir)
 		a.releaseActiveSlot(cmd.RunId)
-		if delErr := a.journal.DeleteRun(ctx, cmd.RunId); delErr != nil {
+		if delErr := a.journal.DeleteRun(context.WithoutCancel(ctx), cmd.RunId); delErr != nil {
 			obs.Logger(ctx).Warn("cleanup rejected journal run failed", "run_id", cmd.RunId, "err", delErr)
 		}
-		a.sendCommandAck(traceparent, cmd.CommandId, cmd.RunId, false, "driver_start_failed:"+obs.RedactString(err.Error(), runSecrets...), nil)
+		finishReject("driver_start_failed:" + obs.RedactString(err.Error(), runSecrets...))
 		return
 	}
 
-	a.sendCommandAck(traceparent, cmd.CommandId, cmd.RunId, true, "", nil)
+	finished = true
+	cancelAfterStart := a.finishStartingLifecycle(cmd.RunId, prepCancel, true, traceparent, cmd.CommandId, "")
+	if cancelAfterStart {
+		cCtx, cCancel := context.WithTimeout(context.WithoutCancel(nodeCtx), driverCancelTimeout)
+		if cErr := drv.Cancel(cCtx, cmd.RunId, ""); cErr != nil {
+			obs.Logger(nodeCtx).Warn("cancel run immediately after start failed", "run_id", cmd.RunId, "err", cErr)
+		}
+		cCancel()
+	}
 
 	// Detached from WSS session ctx: survives Hub disconnects/restarts!
 	a.runWG.Go(func() {
@@ -814,9 +1025,11 @@ func (a *Agent) handleStartRun(ctx, nodeCtx context.Context, traceparent string,
 			}
 		}
 		tripHardWatchdog := func(errCode, errMsg string) {
-			if cErr := drv.Cancel(context.WithoutCancel(nodeCtx), cmd.RunId, ""); cErr != nil {
+			cCtx, cCancel := context.WithTimeout(context.WithoutCancel(nodeCtx), driverCancelTimeout)
+			if cErr := drv.Cancel(cCtx, cmd.RunId, ""); cErr != nil {
 				obs.Logger(nodeCtx).Warn("node watchdog cancel driver failed", "run_id", cmd.RunId, "code", errCode, "err", cErr)
 			}
+			cCancel()
 			var changedFiles []string
 			if worktreePath != "" && a.worktrees != nil {
 				changedFiles = a.worktrees.ChangedFiles(context.WithoutCancel(nodeCtx), worktreePath, cmd.BaseRef)
@@ -1089,6 +1302,9 @@ func (a *Agent) snapshotActiveRuns() map[string]struct{} {
 func (a *Agent) releaseActiveSlot(runID string) {
 	a.mu.Lock()
 	delete(a.activeRuns, runID)
+	if lc, ok := a.runLife[runID]; ok && lc.phase == runPhaseRunning {
+		delete(a.runLife, runID)
+	}
 	a.mu.Unlock()
 }
 
@@ -1219,6 +1435,23 @@ func (a *Agent) handleProfileRepository(ctx context.Context, traceparent string,
 		return
 	}
 	a.sendCommandAck(traceparent, cmd.CommandId, "", res.OK, res.Message, raw)
+}
+
+func (a *Agent) runJournalPruneLoop(ctx context.Context) {
+	ticker := time.NewTicker(journalPruneInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if pruned, err := a.journal.PruneAckedTerminalRuns(ctx, time.Now().UTC().Add(-journalPruneRetention), 500); err != nil {
+				obs.Logger(ctx).Warn("periodic prune acked journal runs failed", "node_id", a.cfg.NodeID, "err", err)
+			} else if pruned > 0 {
+				obs.Logger(ctx).Info("pruned old acked journal runs", "node_id", a.cfg.NodeID, "count", pruned)
+			}
+		}
+	}
 }
 
 func (a *Agent) runQuotaRefreshLoop(ctx context.Context) {
@@ -1414,11 +1647,71 @@ func (a *Agent) handleCancelRun(ctx context.Context, cmd *nodepb.CancelRunComman
 	if cmd == nil {
 		return
 	}
-	for _, drv := range a.drivers {
-		if err := drv.Cancel(ctx, cmd.RunId, cmd.SubtaskId); err != nil {
-			obs.Logger(ctx).Warn("driver cancel failed", "run_id", cmd.RunId, "err", err)
+	now := time.Now().UTC()
+	isRunLevelCancel := strings.TrimSpace(cmd.SubtaskId) == ""
+	var (
+		prepCancel context.CancelFunc
+		driverID   string
+		invokeDrv  bool
+	)
+	a.mu.Lock()
+	a.pruneCancelTombstonesLocked(now)
+	lc, exists := a.runLife[cmd.RunId]
+	switch {
+	case !isRunLevelCancel:
+		// Subtask-scoped cancellation must never mark the whole run canceled or abort startup.
+		if exists && lc.phase == runPhaseRunning {
+			driverID = lc.driverID
+			invokeDrv = true
+		} else if !exists {
+			invokeDrv = true
+		}
+	case !exists:
+		if len(a.runLife) < maxCancelTombstones {
+			a.runLife[cmd.RunId] = &runLifecycle{
+				phase:           runPhaseCanceledTombstone,
+				cancelRequested: true,
+				tombstoneAt:     now,
+			}
+		}
+		invokeDrv = true
+	default:
+		lc.cancelRequested = true
+		switch lc.phase {
+		case runPhaseStarting:
+			prepCancel = lc.prepCancel
+		case runPhaseRunning:
+			driverID = lc.driverID
+			invokeDrv = true
+		case runPhaseCanceledTombstone:
+			lc.tombstoneAt = now
 		}
 	}
+	a.mu.Unlock()
+
+	if prepCancel != nil {
+		prepCancel()
+	}
+	if !invokeDrv {
+		return
+	}
+	a.runWG.Go(func() {
+		cancelCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), driverCancelTimeout)
+		defer cancel()
+		if driverID != "" {
+			if drv, ok := a.drivers[driverID]; ok {
+				if err := drv.Cancel(cancelCtx, cmd.RunId, cmd.SubtaskId); err != nil {
+					obs.Logger(cancelCtx).Warn("driver cancel failed", "run_id", cmd.RunId, "driver", driverID, "err", err)
+				}
+				return
+			}
+		}
+		for _, drv := range a.drivers {
+			if err := drv.Cancel(cancelCtx, cmd.RunId, cmd.SubtaskId); err != nil {
+				obs.Logger(cancelCtx).Warn("driver cancel failed", "run_id", cmd.RunId, "err", err)
+			}
+		}
+	})
 }
 
 func (a *Agent) handleResolvePermission(ctx context.Context, cmd *nodepb.ResolvePermissionCommand) {

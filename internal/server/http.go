@@ -386,6 +386,7 @@ func New(
 	adminAdapter := &mcpAdminAdapter{}
 	mcpGW := mcp.NewGateway(mcp.Deps{
 		Access:         store.Capabilities(),
+		ExternalMCP:    store.ExternalMCP(),
 		Events:         store.Events(),
 		Matters:        store.Matters(),
 		Nodes:          store.Nodes(),
@@ -406,7 +407,18 @@ func New(
 		Artifacts:      mcpArtifactAdapter{eng: eng},
 		Metrics:        metrics,
 		WriteHTML:      writeHTML,
-		AllowStdioMCP:  cfg.AllowStdioMCP,
+		OnPolicyRotated: func(scope domain.AuthScope, serverName, _, _ string) {
+			if broker != nil {
+				broker.Publish(scope.TenantID, "mcp.policy_rotated", map[string]any{
+					"kind":        "mcp.policy_rotated",
+					"server_name": serverName,
+					"notice":      true,
+					"summary":     fmt.Sprintf("外部 MCP 服务「%s」工具目录已变更，旧授权已失效，请在能力接入页重新确认范围。", serverName),
+					"occurred_at": time.Now().UTC(),
+				})
+			}
+		},
+		AllowStdioMCP: cfg.AllowStdioMCP,
 	})
 	nodeHub := NewNodeHub(cfg.HubID, store, auth, eng, metrics, broker, appendTranscript)
 	nodeHub.SetSecretStore(secretStore)
@@ -613,6 +625,14 @@ func (s *Server) NodeHub() *NodeHub {
 	return s.nodeHub
 }
 
+// RestoreExternalMCPServers reconnects persisted external MCP servers on Hub startup.
+func (s *Server) RestoreExternalMCPServers(ctx context.Context) error {
+	if s.mcpGW == nil {
+		return nil
+	}
+	return s.mcpGW.RestoreExternalServers(ctx)
+}
+
 // PublishNotice broadcasts a system notice (such as Active Supervisor alerts) to connected SSE clients
 // of the default tenant.
 func (s *Server) PublishNotice(kind, summary string) {
@@ -784,6 +804,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/usage/refresh", s.withAuth(s.handleRefreshUsageSummary, true))
 	mux.HandleFunc("GET /api/v1/mcp/servers", s.withAuth(s.handleListExternalMCP, false))
 	mux.HandleFunc("POST /api/v1/mcp/servers", s.withAuth(s.handleRegisterExternalMCP, true))
+	mux.HandleFunc("DELETE /api/v1/mcp/servers/{name}", s.withAuth(s.handleUnregisterExternalMCP, true))
+	mux.HandleFunc("POST /api/v1/mcp/servers/{name}/reconnect", s.withAuth(s.handleReconnectExternalMCP, true))
 	mux.HandleFunc("GET /api/v1/vault/secrets", s.withAuth(s.handleListVaultSecrets, false))
 	mux.HandleFunc("POST /api/v1/vault/secrets", s.withAuth(s.handlePutVaultSecret, true))
 	mux.HandleFunc("DELETE /api/v1/vault/secrets/{space}/{name}", s.withAuth(s.handleDeleteVaultSecret, true))

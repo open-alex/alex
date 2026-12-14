@@ -187,7 +187,7 @@ func (s *Server) handleSSEStream(w http.ResponseWriter, r *http.Request, scope d
 		return
 	}
 	caller := s.resolveCallerAuth(r.Context(), r, scope)
-	ch, done, unsub := s.broker.Subscribe(scope.TenantID, caller.sessionID, caller.accessTokenID)
+	sub, unsub := s.broker.subscribe(scope.TenantID, caller.sessionID, caller.accessTokenID)
 	defer unsub()
 
 	// Re-check session/token after registering in broker to close the TOCTOU window where
@@ -221,20 +221,52 @@ func (s *Server) handleSSEStream(w http.ResponseWriter, r *http.Request, scope d
 		select {
 		case <-r.Context().Done():
 			return
-		case <-done:
+		case <-sub.done:
 			return
 		case <-keepalive.C:
 			if _, err := io.WriteString(w, ": ping\n\n"); err != nil {
 				return
 			}
 			fl.Flush()
-		case msg := <-ch:
+		case <-sub.resyncCh:
+			// Drain buffered high-volume frames so clients receive system.resync after older deltas,
+			// while preserving one-shot notice/decision frames that cannot be reconstructed by refresh.
+		drainLoop:
+			for {
+				select {
+				case msg := <-sub.ch:
+					if isOneShotSSENotice(msg) {
+						if _, err := io.WriteString(w, msg); err != nil {
+							return
+						}
+						fl.Flush()
+					}
+				default:
+					break drainLoop
+				}
+			}
+			if dropped := s.broker.takeDropped(sub); dropped > 0 {
+				frame := fmt.Sprintf("data: {\"event\":\"system.resync\",\"data\":{\"reason\":\"buffer_overflow\",\"dropped\":%d}}\n\n", dropped)
+				if _, err := io.WriteString(w, frame); err != nil {
+					return
+				}
+				fl.Flush()
+			}
+		case msg := <-sub.ch:
 			if _, err := io.WriteString(w, msg); err != nil {
 				return
 			}
 			fl.Flush()
 		}
 	}
+}
+
+func isOneShotSSENotice(frame string) bool {
+	return strings.Contains(frame, `"notice":true`) ||
+		strings.Contains(frame, `"event":"decision.`) ||
+		strings.Contains(frame, `"event":"mcp.policy_rotated"`) ||
+		strings.Contains(frame, `"event":"system.notice"`) ||
+		strings.Contains(frame, `"event":"system.watchdog.`)
 }
 
 func (s *Server) handlePublishedHTML(w http.ResponseWriter, r *http.Request) {
@@ -267,13 +299,15 @@ type sseSub struct {
 	sessionID     string
 	accessTokenID string
 	ch            chan string
+	resyncCh      chan struct{}
 	done          chan struct{}
+	droppedCount  int64 // guarded by sseBroker.mu
 	closed        bool
 }
 
 type sseBroker struct {
 	metrics *obs.Metrics
-	mu      sync.Mutex // guards subs, closed, and sub.closed
+	mu      sync.Mutex // guards subs, closed, sub.closed, and sub.droppedCount
 	closed  bool
 	subs    map[*sseSub]struct{}
 }
@@ -286,11 +320,17 @@ func newSSEBroker(m *obs.Metrics) *sseBroker {
 }
 
 func (b *sseBroker) Subscribe(tenantID, sessionID, accessTokenID string) (<-chan string, <-chan struct{}, func()) {
+	sub, unsub := b.subscribe(tenantID, sessionID, accessTokenID)
+	return sub.ch, sub.done, unsub
+}
+
+func (b *sseBroker) subscribe(tenantID, sessionID, accessTokenID string) (*sseSub, func()) {
 	sub := &sseSub{
 		tenantID:      tenantID,
 		sessionID:     sessionID,
 		accessTokenID: accessTokenID,
 		ch:            make(chan string, 256),
+		resyncCh:      make(chan struct{}, 1),
 		done:          make(chan struct{}),
 	}
 	b.mu.Lock()
@@ -298,16 +338,24 @@ func (b *sseBroker) Subscribe(tenantID, sessionID, accessTokenID string) (<-chan
 		sub.closed = true
 		close(sub.done)
 		b.mu.Unlock()
-		return sub.ch, sub.done, func() {}
+		return sub, func() {}
 	}
 	b.subs[sub] = struct{}{}
 	b.metrics.SSEClients.Set(float64(len(b.subs)))
 	b.mu.Unlock()
-	return sub.ch, sub.done, func() {
+	return sub, func() {
 		b.mu.Lock()
 		b.removeLocked(sub)
 		b.mu.Unlock()
 	}
+}
+
+func (b *sseBroker) takeDropped(sub *sseSub) int64 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	n := sub.droppedCount
+	sub.droppedCount = 0
+	return n
 }
 
 func (b *sseBroker) removeLocked(sub *sseSub) {
@@ -398,6 +446,14 @@ func (b *sseBroker) Publish(tenantID, event string, data any) {
 		select {
 		case sub.ch <- frame:
 		default:
+			sub.droppedCount++
+			if b.metrics != nil {
+				b.metrics.SSEDroppedEvents.Inc()
+			}
+			select {
+			case sub.resyncCh <- struct{}{}:
+			default:
+			}
 		}
 	}
 }

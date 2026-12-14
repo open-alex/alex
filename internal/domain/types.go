@@ -536,8 +536,46 @@ type Timer struct {
 	TraceID     string
 	FireAt      time.Time
 	LeasedUntil *time.Time
+	Attempts    int
+	MaxAttempts int
+	LastError   string
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
+}
+
+// ExternalMCPServer persists one tenant-scoped upstream external MCP server registration.
+// Upstream bearer tokens are never stored in SQLite; they live encrypted in Vault via BearerSecretRef.
+type ExternalMCPServer struct {
+	ID              string
+	TenantID        string
+	OwnerUserID     string
+	Name            string
+	PolicyKey       string
+	URL             string
+	Command         string
+	Args            []string
+	BearerSecretRef string
+	ToolsSHA256     string
+	ExternalSafe    bool
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+}
+
+// ApprovedSecretGrant persists one owner-approved one-time Vault secret injection grant for a Matter.
+// Grants are created atomically with Gate resolution, reserved atomically before WebSocket dispatch,
+// and consumed at-most-once on send (released only on pre-send abort or explicit Node rejection).
+type ApprovedSecretGrant struct {
+	ID              string
+	TenantID        string
+	ActorUserID     string
+	MatterID        string
+	SpaceID         string
+	SecretName      string
+	GrantedByGateID string
+	ReservedByRunID string
+	ConsumedByRunID string
+	ConsumedAt      *time.Time
+	CreatedAt       time.Time
 }
 
 // WorktreeLease tracks Node-side git worktree lifecycle for GC and dirty preservation.

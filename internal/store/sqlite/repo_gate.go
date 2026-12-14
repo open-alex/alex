@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"time"
 
+	"gorm.io/gorm"
+
 	"github.com/open-alex/alex/internal/domain"
 )
 
@@ -110,6 +112,7 @@ func (b *repoBundle) ListGatesByMatter(ctx context.Context, scope domain.AuthSco
 	if err := b.r.WithContext(ctx).
 		Where("tenant_id = ? AND matter_id = ?", scope.TenantID, matterID).
 		Order("created_at DESC").
+		Limit(maxSafeListRows).
 		Find(&rows).Error; err != nil {
 		return nil, b.store.classifyErr(err)
 	}
@@ -122,6 +125,179 @@ func (b *repoBundle) ListGatesByMatter(ctx context.Context, scope domain.AuthSco
 		out = append(out, g)
 	}
 	return out, nil
+}
+
+func (b *repoBundle) ListOpenGatesByMatters(ctx context.Context, scope domain.AuthScope, matterIDs []string) (map[string][]domain.Gate, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string][]domain.Gate)
+	if len(matterIDs) == 0 {
+		return out, nil
+	}
+	var rows []gateRow
+	if err := b.r.WithContext(ctx).
+		Where("tenant_id = ? AND matter_id IN ? AND state = ?", scope.TenantID, matterIDs, string(domain.GateStateOpen)).
+		Order("created_at DESC").
+		Limit(maxSafeListRows).
+		Find(&rows).Error; err != nil {
+		return nil, b.store.classifyErr(err)
+	}
+	for _, row := range rows {
+		g, mErr := mapGate(row)
+		if mErr != nil {
+			return nil, mErr
+		}
+		out[row.MatterID] = append(out[row.MatterID], g)
+	}
+	return out, nil
+}
+
+func (b *repoBundle) CreateApprovedSecretGrant(ctx context.Context, scope domain.AuthScope, grant domain.ApprovedSecretGrant) error {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return err
+	}
+	if grant.MatterID == "" || grant.SpaceID == "" || grant.SecretName == "" || grant.GrantedByGateID == "" {
+		return domain.ErrInvalidInput
+	}
+	if grant.ID == "" {
+		grant.ID = domain.NewID()
+	}
+	actor := grant.ActorUserID
+	if actor == "" {
+		actor = scope.UserID
+	}
+	created := grant.CreatedAt
+	if created.IsZero() {
+		created = time.Now().UTC()
+	}
+	return b.store.classifyErr(b.w.WithContext(ctx).Create(&approvedSecretGrantRow{
+		ID:              grant.ID,
+		TenantID:        scope.TenantID,
+		ActorUserID:     actor,
+		MatterID:        grant.MatterID,
+		SpaceID:         grant.SpaceID,
+		SecretName:      grant.SecretName,
+		GrantedByGateID: grant.GrantedByGateID,
+		ReservedByRunID: grant.ReservedByRunID,
+		ConsumedByRunID: grant.ConsumedByRunID,
+		ConsumedAt:      int64PtrFromTime(grant.ConsumedAt),
+		CreatedAt:       created.UTC().UnixNano(),
+	}).Error)
+}
+
+func mapApprovedSecretGrant(row approvedSecretGrantRow) domain.ApprovedSecretGrant {
+	return domain.ApprovedSecretGrant{
+		ID:              row.ID,
+		TenantID:        row.TenantID,
+		ActorUserID:     row.ActorUserID,
+		MatterID:        row.MatterID,
+		SpaceID:         row.SpaceID,
+		SecretName:      row.SecretName,
+		GrantedByGateID: row.GrantedByGateID,
+		ReservedByRunID: row.ReservedByRunID,
+		ConsumedByRunID: row.ConsumedByRunID,
+		ConsumedAt:      timePtrFromInt64Ptr(row.ConsumedAt),
+		CreatedAt:       time.Unix(0, row.CreatedAt).UTC(),
+	}
+}
+
+func (b *repoBundle) ListPendingSecretGrants(ctx context.Context, scope domain.AuthScope, matterID string) ([]domain.ApprovedSecretGrant, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return nil, err
+	}
+	if matterID == "" {
+		return nil, nil
+	}
+	var rows []approvedSecretGrantRow
+	if err := b.r.WithContext(ctx).
+		Where("tenant_id = ? AND matter_id = ? AND consumed_at IS NULL AND reserved_by_run_id = ''", scope.TenantID, matterID).
+		Order("created_at ASC, id ASC").
+		Limit(maxSafeListRows).
+		Find(&rows).Error; err != nil {
+		return nil, b.store.classifyErr(err)
+	}
+	out := make([]domain.ApprovedSecretGrant, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, mapApprovedSecretGrant(row))
+	}
+	return out, nil
+}
+
+func (b *repoBundle) ReservePendingSecretGrants(ctx context.Context, scope domain.AuthScope, matterID, runID string) ([]domain.ApprovedSecretGrant, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return nil, err
+	}
+	if matterID == "" || runID == "" {
+		return nil, nil
+	}
+	var rows []approvedSecretGrantRow
+	err = b.w.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if uErr := tx.Model(&approvedSecretGrantRow{}).
+			Where("tenant_id = ? AND matter_id = ? AND consumed_at IS NULL AND reserved_by_run_id = ''", scope.TenantID, matterID).
+			Updates(map[string]any{"reserved_by_run_id": runID}).Error; uErr != nil {
+			return uErr
+		}
+		return tx.Where("tenant_id = ? AND matter_id = ? AND consumed_at IS NULL AND reserved_by_run_id = ?", scope.TenantID, matterID, runID).
+			Order("created_at ASC, id ASC").
+			Limit(maxSafeListRows).
+			Find(&rows).Error
+	})
+	if err != nil {
+		return nil, b.store.classifyErr(err)
+	}
+	out := make([]domain.ApprovedSecretGrant, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, mapApprovedSecretGrant(row))
+	}
+	return out, nil
+}
+
+func (b *repoBundle) ConsumeReservedSecretGrants(ctx context.Context, scope domain.AuthScope, runID string, consumedAt time.Time) (int64, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return 0, err
+	}
+	if runID == "" {
+		return 0, nil
+	}
+	if consumedAt.IsZero() {
+		consumedAt = time.Now().UTC()
+	}
+	res := b.w.WithContext(ctx).Model(&approvedSecretGrantRow{}).
+		Where("tenant_id = ? AND reserved_by_run_id = ? AND consumed_at IS NULL", scope.TenantID, runID).
+		Updates(map[string]any{
+			"consumed_by_run_id": runID,
+			"consumed_at":        consumedAt.UTC().UnixNano(),
+		})
+	if res.Error != nil {
+		return 0, b.store.classifyErr(res.Error)
+	}
+	return res.RowsAffected, nil
+}
+
+func (b *repoBundle) ReleaseReservedSecretGrants(ctx context.Context, scope domain.AuthScope, runID string, grantIDs []string) (int64, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return 0, err
+	}
+	if runID == "" {
+		return 0, nil
+	}
+	q := b.w.WithContext(ctx).Model(&approvedSecretGrantRow{}).
+		Where("tenant_id = ? AND reserved_by_run_id = ? AND consumed_at IS NULL", scope.TenantID, runID)
+	if len(grantIDs) > 0 {
+		q = q.Where("id IN ?", grantIDs)
+	}
+	res := q.Updates(map[string]any{"reserved_by_run_id": ""})
+	if res.Error != nil {
+		return 0, b.store.classifyErr(res.Error)
+	}
+	return res.RowsAffected, nil
 }
 
 func (b *repoBundle) ListGatesByThread(ctx context.Context, scope domain.AuthScope, threadID string) ([]domain.Gate, error) {

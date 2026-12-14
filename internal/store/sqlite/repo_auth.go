@@ -56,6 +56,20 @@ func (b *repoBundle) CreateAccessToken(ctx context.Context, rec domain.AccessTok
 	return b.store.classifyErr(b.w.WithContext(ctx).Create(row).Error)
 }
 
+func (b *repoBundle) GetAccessTokenByID(ctx context.Context, scope domain.AuthScope, tokenID string) (domain.AccessTokenRecord, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return domain.AccessTokenRecord{}, err
+	}
+	var row accessTokenRow
+	if err := b.r.WithContext(ctx).
+		Where("tenant_id = ? AND user_id = ? AND id = ?", scope.TenantID, scope.UserID, strings.TrimSpace(tokenID)).
+		First(&row).Error; err != nil {
+		return domain.AccessTokenRecord{}, b.store.classifyErr(err)
+	}
+	return accessTokenFromRow(row)
+}
+
 func (b *repoBundle) GetAccessTokenByHash(ctx context.Context, tokenHash string) (domain.AccessTokenRecord, error) {
 	var row accessTokenRow
 	if err := b.r.WithContext(ctx).Where("token_hash = ?", tokenHash).First(&row).Error; err != nil {
@@ -64,16 +78,20 @@ func (b *repoBundle) GetAccessTokenByHash(ctx context.Context, tokenHash string)
 	return accessTokenFromRow(row)
 }
 
-func (b *repoBundle) ListAccessTokens(ctx context.Context, scope domain.AuthScope) ([]domain.AccessTokenRecord, error) {
+func (b *repoBundle) ListAccessTokens(ctx context.Context, scope domain.AuthScope, includeEphemeral bool, limit int) ([]domain.AccessTokenRecord, error) {
 	scope, err := requireScope(scope)
 	if err != nil {
 		return nil, err
 	}
+	if limit <= 0 || limit > maxSafeListRows {
+		limit = 500
+	}
+	q := b.r.WithContext(ctx).Where("tenant_id = ? AND user_id = ?", scope.TenantID, scope.UserID)
+	if !includeEphemeral {
+		q = q.Where("name NOT LIKE 'run-mcp:%'")
+	}
 	var rows []accessTokenRow
-	if err := b.r.WithContext(ctx).
-		Where("tenant_id = ? AND user_id = ?", scope.TenantID, scope.UserID).
-		Order("created_at DESC, id DESC").
-		Find(&rows).Error; err != nil {
+	if err := q.Order("created_at DESC, id DESC").Limit(limit).Find(&rows).Error; err != nil {
 		return nil, b.store.classifyErr(err)
 	}
 	out := make([]domain.AccessTokenRecord, 0, len(rows))
@@ -85,6 +103,38 @@ func (b *repoBundle) ListAccessTokens(ctx context.Context, scope domain.AuthScop
 		out = append(out, rec)
 	}
 	return out, nil
+}
+
+func (b *repoBundle) PurgeExpiredEphemeralAccessTokens(ctx context.Context, scope domain.AuthScope, olderThan time.Time, limit int) (int64, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return 0, err
+	}
+	if limit <= 0 || limit > maxSafeListRows {
+		limit = 500
+	}
+	cutoffNS := olderThan.UTC().UnixNano()
+	res := b.w.WithContext(ctx).Exec(`
+		DELETE FROM access_tokens
+		WHERE id IN (
+			SELECT id FROM access_tokens
+			WHERE tenant_id = ?
+			  AND name LIKE 'run-mcp:%'
+			  AND (
+				(revoked_at IS NOT NULL AND revoked_at <= ?)
+				OR (expires_at IS NOT NULL AND expires_at <= ?)
+			  )
+			  AND NOT EXISTS (
+				SELECT 1 FROM sessions s WHERE s.access_token_id = access_tokens.id
+			  )
+			ORDER BY created_at ASC
+			LIMIT ?
+		)
+	`, scope.TenantID, cutoffNS, cutoffNS, limit)
+	if res.Error != nil {
+		return 0, b.store.classifyErr(res.Error)
+	}
+	return res.RowsAffected, nil
 }
 
 func (b *repoBundle) RevokeAccessToken(ctx context.Context, scope domain.AuthScope, tokenID string, revokedAt time.Time) (int64, error) {
@@ -256,6 +306,7 @@ func (b *repoBundle) ListSessions(ctx context.Context, scope domain.AuthScope) (
 	if err := b.r.WithContext(ctx).
 		Where("tenant_id = ? AND user_id = ?", scope.TenantID, scope.UserID).
 		Order("created_at DESC, id DESC").
+		Limit(500).
 		Find(&rows).Error; err != nil {
 		return nil, b.store.classifyErr(err)
 	}

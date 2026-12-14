@@ -18,6 +18,7 @@ type Metrics struct {
 	// 2. Reactor & Outbox
 	OutboxLagSeconds  prometheus.Gauge
 	OutboxDeadLetters prometheus.Counter
+	TimerDeadLetters  prometheus.Counter
 	TimerDriftSeconds prometheus.Histogram
 	LoopCapHits       *prometheus.CounterVec
 	AlertDedupMerged  prometheus.Counter
@@ -42,10 +43,11 @@ type Metrics struct {
 	SecurityDenials *prometheus.CounterVec
 
 	// 6. Store & HTTP
-	DBTxSeconds  *prometheus.HistogramVec
-	SQLiteBusy   prometheus.Counter
-	HTTPDuration *prometheus.HistogramVec
-	SSEClients   prometheus.Gauge
+	DBTxSeconds      *prometheus.HistogramVec
+	SQLiteBusy       prometheus.Counter
+	HTTPDuration     *prometheus.HistogramVec
+	SSEClients       prometheus.Gauge
+	SSEDroppedEvents prometheus.Counter
 }
 
 // NewMetrics constructs and registers all Alex metrics on a fresh Prometheus Registry.
@@ -69,6 +71,10 @@ func NewMetrics() *Metrics {
 		OutboxDeadLetters: prometheus.NewCounter(prometheus.CounterOpts{
 			Name: "alex_outbox_dead_letters_total",
 			Help: "Total outbox tasks moved to dead_letter.",
+		}),
+		TimerDeadLetters: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "alex_timer_dead_letters_total",
+			Help: "Total persistent timers moved to dead_letter after exhausting retries.",
 		}),
 		TimerDriftSeconds: prometheus.NewHistogram(prometheus.HistogramOpts{
 			Name:    "alex_timer_drift_seconds",
@@ -160,6 +166,10 @@ func NewMetrics() *Metrics {
 			Name: "alex_sse_clients_active",
 			Help: "Active SSE client connections.",
 		}),
+		SSEDroppedEvents: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "alex_sse_dropped_events_total",
+			Help: "Total SSE frames dropped due to slow-consumer buffer overflow (triggering system.resync).",
+		}),
 	}
 
 	reg.MustRegister(
@@ -167,6 +177,7 @@ func NewMetrics() *Metrics {
 		m.FSMConflicts,
 		m.OutboxLagSeconds,
 		m.OutboxDeadLetters,
+		m.TimerDeadLetters,
 		m.TimerDriftSeconds,
 		m.LoopCapHits,
 		m.AlertDedupMerged,
@@ -187,6 +198,7 @@ func NewMetrics() *Metrics {
 		m.SQLiteBusy,
 		m.HTTPDuration,
 		m.SSEClients,
+		m.SSEDroppedEvents,
 	)
 	return m
 }

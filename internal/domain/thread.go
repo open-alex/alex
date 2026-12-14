@@ -241,6 +241,8 @@ type ThreadRepo interface {
 	GetTurn(ctx context.Context, scope AuthScope, id string) (Turn, error)
 	// ListTurnsByThread returns the latest limit turns in chronological order.
 	ListTurnsByThread(ctx context.Context, scope AuthScope, threadID string, limit int) ([]Turn, error)
+	// ListLatestTurnsByThreads returns the latest turn per threadID in one batched query.
+	ListLatestTurnsByThreads(ctx context.Context, scope AuthScope, threadIDs []string) (map[string]Turn, error)
 	LatestCompletedRunID(ctx context.Context, scope AuthScope, threadID string) (string, error)
 	// LastDialogueTurn ignores only trusted matter receipts. Failed and in-progress turns are boundaries.
 	LastDialogueTurn(ctx context.Context, scope AuthScope, threadID string) (Turn, bool, error)

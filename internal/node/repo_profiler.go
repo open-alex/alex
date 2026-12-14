@@ -2,6 +2,7 @@ package node
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -11,11 +12,13 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -33,6 +36,7 @@ const (
 	maxProfileDocFiles       = 4
 	maxProfileDocBytes       = 16 * 1024
 	maxProfileDocRunes       = 1800
+	maxProfileManifestFiles  = 32
 	maxProfileManifestBytes  = 64 * 1024
 	maxProfileProtoFiles     = 12
 	maxProfileDeps           = 120
@@ -186,7 +190,7 @@ func (m *RepoManager) profileManagedGitRepo(ctx context.Context, req ProfileRepo
 		}
 	}
 
-	lockFile, err := fsroot.AcquireBlockingFlock(mirrorPath + ".lock")
+	lockFile, err := fsroot.AcquireFlockContext(ctx, mirrorPath+".lock")
 	if err != nil {
 		return profileErrSnapshot(string(domain.RepoVCSGit), "mirror_lock_failed", err.Error())
 	}
@@ -278,21 +282,135 @@ func sampleGitBareOrDir(ctx context.Context, target string, isBare bool, default
 	}
 
 	allFiles := parseLineList(treeOut, maxProfileTreeFiles)
-	readFile := func(relPath string, maxBytes int) ([]byte, error) {
-		out, _, sErr := runGit("show", headSHA+":"+relPath)
-		if sErr != nil {
-			return nil, sErr
-		}
-		if len(out) > maxBytes {
-			out = out[:maxBytes]
-		}
-		return []byte(out), nil
+	batchRead := func(reqs []profileFileReadReq) map[string][]byte {
+		return batchReadGitBlobs(ctx, gitArgsPrefix, headSHA, reqs)
 	}
 
-	snap := buildProfileSnapshotFromFiles(string(domain.RepoVCSGit), headSHA, resolvedBranch, allFiles, readFile)
+	snap := buildProfileSnapshotFromFiles(string(domain.RepoVCSGit), headSHA, resolvedBranch, allFiles, batchRead)
 	snap.RecentCommits = readGitRecentCommits(runGit, headSHA)
 	populateGitDrift(runGit, deepBaseRevision, headSHA, &snap)
 	return snap
+}
+
+type profileFileReadReq struct {
+	relPath  string
+	maxBytes int
+}
+
+// batchReadGitBlobs reads all requested repository blobs at headSHA in a single `git cat-file --batch`
+// subprocess, bounding memory per blob and discarding excess bytes without buffering large files.
+func batchReadGitBlobs(ctx context.Context, gitArgsPrefix []string, headSHA string, reqs []profileFileReadReq) map[string][]byte {
+	out := make(map[string][]byte, len(reqs))
+	if len(reqs) == 0 {
+		return out
+	}
+	// Deduplicate requests, retaining the largest maxBytes per relative path.
+	dedup := make([]profileFileReadReq, 0, len(reqs))
+	seenIdx := make(map[string]int, len(reqs))
+	for _, r := range reqs {
+		if r.relPath == "" || r.maxBytes <= 0 || strings.ContainsAny(r.relPath, "\r\n\x00") {
+			continue
+		}
+		if idx, ok := seenIdx[r.relPath]; ok {
+			if r.maxBytes > dedup[idx].maxBytes {
+				dedup[idx].maxBytes = r.maxBytes
+			}
+			continue
+		}
+		seenIdx[r.relPath] = len(dedup)
+		dedup = append(dedup, r)
+	}
+	if len(dedup) == 0 {
+		return out
+	}
+
+	var stdinBuf bytes.Buffer
+	for _, r := range dedup {
+		stdinBuf.WriteString(headSHA)
+		stdinBuf.WriteByte(':')
+		stdinBuf.WriteString(r.relPath)
+		stdinBuf.WriteByte('\n')
+	}
+
+	args := make([]string, 0, len(gitArgsPrefix)+10)
+	args = append(args,
+		"-c", "core.fsmonitor=false",
+		"-c", "core.hooksPath=/dev/null",
+		"-c", "core.autocrlf=false",
+	)
+	args = append(args, gitArgsPrefix...)
+	args = append(args, "cat-file", "--batch")
+
+	// #nosec G204 -- fixed git binary with hardened config flags and validated commit/path specs on stdin.
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Env = append(os.Environ(),
+		"GIT_TERMINAL_PROMPT=0",
+		"GCM_INTERACTIVE=never",
+		"GIT_SSH_COMMAND=ssh -o BatchMode=yes -o ConnectTimeout=10",
+	)
+	cmd.Stdin = bytes.NewReader(stdinBuf.Bytes())
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	stdoutPipe, err := cmd.StdoutPipe()
+	if err != nil {
+		return out
+	}
+	if err := cmd.Start(); err != nil {
+		return out
+	}
+
+	br := bufio.NewReaderSize(stdoutPipe, 32*1024)
+	for _, r := range dedup {
+		headerLine, rErr := br.ReadString('\n')
+		if rErr != nil {
+			break
+		}
+		header := strings.TrimSuffix(strings.TrimSuffix(headerLine, "\n"), "\r")
+		if strings.HasSuffix(header, " missing") || strings.HasSuffix(header, " ambiguous") {
+			continue
+		}
+		fields := strings.Fields(header)
+		if len(fields) == 2 && fields[1] == "submodule" {
+			// Gitlink/submodule entries emit `<oid> submodule\n` with no object body.
+			continue
+		}
+		if len(fields) < 3 {
+			break
+		}
+		objType := fields[len(fields)-2]
+		objSize, sErr := strconv.ParseInt(fields[len(fields)-1], 10, 64)
+		if sErr != nil || objSize < 0 {
+			break
+		}
+		if objType != "blob" {
+			if _, dErr := io.CopyN(io.Discard, br, objSize+1); dErr != nil {
+				break
+			}
+			continue
+		}
+		toRead := min(objSize, int64(r.maxBytes))
+		buf := make([]byte, toRead)
+		if toRead > 0 {
+			if _, readErr := io.ReadFull(br, buf); readErr != nil {
+				break
+			}
+		}
+		if rem := objSize - toRead; rem > 0 {
+			if _, dErr := io.CopyN(io.Discard, br, rem); dErr != nil {
+				break
+			}
+		}
+		// Consume the mandatory trailing LF after each object body.
+		if _, lfErr := br.ReadByte(); lfErr != nil {
+			break
+		}
+		if len(buf) > 0 {
+			out[r.relPath] = buf
+		}
+	}
+	_, _ = io.Copy(io.Discard, br) //nolint:errcheck // drain stdout before Wait to prevent SIGPIPE/block
+	_ = cmd.Wait()                 //nolint:errcheck // partial read results already collected safely
+	return out
 }
 
 const structuralDriftFileThreshold = 30
@@ -467,16 +585,26 @@ func (m *RepoManager) profilePlainDirectory(ctx context.Context, req ProfileRepo
 		}
 	}
 
-	readFile := func(relPath string, maxBytes int) ([]byte, error) {
-		f, oErr := root.Open(filepath.FromSlash(relPath))
-		if oErr != nil {
-			return nil, oErr
+	batchRead := func(reqs []profileFileReadReq) map[string][]byte {
+		out := make(map[string][]byte, len(reqs))
+		for _, r := range reqs {
+			if _, exists := out[r.relPath]; exists || r.relPath == "" || r.maxBytes <= 0 {
+				continue
+			}
+			f, oErr := root.Open(filepath.FromSlash(r.relPath))
+			if oErr != nil {
+				continue
+			}
+			data, rErr := io.ReadAll(io.LimitReader(f, int64(r.maxBytes)))
+			_ = f.Close() //nolint:errcheck // best-effort read-only close
+			if rErr == nil && len(data) > 0 {
+				out[r.relPath] = data
+			}
 		}
-		defer func() { _ = f.Close() }() //nolint:errcheck // best-effort read-only close
-		return io.ReadAll(io.LimitReader(f, int64(maxBytes)))
+		return out
 	}
 
-	return buildProfileSnapshotFromFiles(string(domain.RepoVCSDirectory), revKey, "", allFiles, readFile)
+	return buildProfileSnapshotFromFiles(string(domain.RepoVCSDirectory), revKey, "", allFiles, batchRead)
 }
 
 func shouldSkipProfileDir(name string) bool {
@@ -507,7 +635,7 @@ func parseLineList(raw string, limit int) []string {
 func buildProfileSnapshotFromFiles(
 	vcsType, revisionKey, defaultBranch string,
 	allFiles []string,
-	readFile func(relPath string, maxBytes int) ([]byte, error),
+	batchRead func(reqs []profileFileReadReq) map[string][]byte,
 ) domain.SourceProfileSnapshot {
 	topSet := make(map[string]struct{})
 	dir2Counts := make(map[string]int)
@@ -567,14 +695,48 @@ func buildProfileSnapshotFromFiles(
 		topEntries = topEntries[:maxProfileTopEntries]
 	}
 
-	dirTreeSummary := buildDirTreeSummary(dir2Counts, 45)
-	buildCommands := collectBuildCommands(hasMakefile, hasUnittestSh, hasManagePy, manifests, readFile)
-
-	slices.Sort(manifests)
+	// Prioritize shallowest manifests first (root & top-level workspaces) and cap before any file reads
+	// so monorepos with hundreds of nested package.json/Dockerfile files stay fast and bounded.
+	sortManifestPaths(manifests)
+	if len(manifests) > maxProfileManifestFiles {
+		manifests = manifests[:maxProfileManifestFiles]
+	}
 	sortKeyDocs(docCandidates)
 	if len(docCandidates) > maxProfileDocFiles {
 		docCandidates = docCandidates[:maxProfileDocFiles]
 	}
+
+	// Preload all needed files in a single batched pass (one `git cat-file --batch` for Git repos).
+	reqs := make([]profileFileReadReq, 0, 1+len(docCandidates)+len(manifests)+len(protoFiles)+len(thriftFiles))
+	if hasMakefile {
+		reqs = append(reqs, profileFileReadReq{relPath: "Makefile", maxBytes: 16 * 1024})
+	}
+	for _, docPath := range docCandidates {
+		reqs = append(reqs, profileFileReadReq{relPath: docPath, maxBytes: maxProfileDocBytes})
+	}
+	for _, mf := range manifests {
+		reqs = append(reqs, profileFileReadReq{relPath: mf, maxBytes: maxProfileManifestBytes})
+	}
+	for _, pf := range protoFiles {
+		reqs = append(reqs, profileFileReadReq{relPath: pf, maxBytes: maxProfileManifestBytes})
+	}
+	for _, tf := range thriftFiles {
+		reqs = append(reqs, profileFileReadReq{relPath: tf, maxBytes: maxProfileManifestBytes})
+	}
+	loaded := batchRead(reqs)
+	readFile := func(relPath string, maxBytes int) ([]byte, error) {
+		data, ok := loaded[relPath]
+		if !ok || len(data) == 0 {
+			return nil, os.ErrNotExist
+		}
+		if len(data) > maxBytes {
+			return data[:maxBytes], nil
+		}
+		return data, nil
+	}
+
+	dirTreeSummary := buildDirTreeSummary(dir2Counts, 45)
+	buildCommands := collectBuildCommands(hasMakefile, hasUnittestSh, hasManagePy, manifests, readFile)
 
 	excerpts := make([]domain.ProfileDocExcerpt, 0, len(docCandidates))
 	for _, docPath := range docCandidates {
@@ -828,6 +990,16 @@ func isKeyDocFile(relPath, _ string) bool {
 	default:
 		return strings.Count(relPath, "/") == 0 && strings.HasSuffix(base, ".md")
 	}
+}
+
+func sortManifestPaths(paths []string) {
+	sort.Slice(paths, func(i, j int) bool {
+		di, dj := strings.Count(paths[i], "/"), strings.Count(paths[j], "/")
+		if di != dj {
+			return di < dj
+		}
+		return paths[i] < paths[j]
+	})
 }
 
 func sortKeyDocs(docs []string) {

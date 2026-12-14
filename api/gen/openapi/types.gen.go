@@ -472,6 +472,24 @@ func (e EventDTOAdmission) Valid() bool {
 	}
 }
 
+// Defines values for ExternalMCPServerDTOStatus.
+const (
+	ExternalMCPServerDTOStatusConnected    ExternalMCPServerDTOStatus = "connected"
+	ExternalMCPServerDTOStatusDisconnected ExternalMCPServerDTOStatus = "disconnected"
+)
+
+// Valid indicates whether the value is a known member of the ExternalMCPServerDTOStatus enum.
+func (e ExternalMCPServerDTOStatus) Valid() bool {
+	switch e {
+	case ExternalMCPServerDTOStatusConnected:
+		return true
+	case ExternalMCPServerDTOStatusDisconnected:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for FrontDeskStreamItemDTOGroup.
 const (
 	FrontDeskStreamItemDTOGroupActive   FrontDeskStreamItemDTOGroup = "active"
@@ -2154,13 +2172,18 @@ type ExecutionHint struct {
 type ExternalMCPServerDTO struct {
 	Command      *string `json:"command,omitempty"`
 	ExternalSafe bool    `json:"external_safe"`
+	LastError    *string `json:"last_error,omitempty"`
 	Name         string  `json:"name"`
 
-	// PolicyKey Opaque identity for this connection. Reconnecting requires a fresh approval for Alex runs.
-	PolicyKey string   `json:"policy_key"`
-	Tools     []string `json:"tools"`
-	Url       *string  `json:"url,omitempty"`
+	// PolicyKey Stable opaque identity for this persisted external MCP server across restarts and reconnects; re-registering a new endpoint mints a fresh key.
+	PolicyKey string                      `json:"policy_key"`
+	Status    *ExternalMCPServerDTOStatus `json:"status,omitempty"`
+	Tools     []string                    `json:"tools"`
+	Url       *string                     `json:"url,omitempty"`
 }
+
+// ExternalMCPServerDTOStatus defines model for ExternalMCPServerDTO.Status.
+type ExternalMCPServerDTOStatus string
 
 // FeishuSelfAuthURLRequest defines model for FeishuSelfAuthURLRequest.
 type FeishuSelfAuthURLRequest struct {
@@ -5254,6 +5277,12 @@ type ServerInterface interface {
 	// (POST /api/v1/mcp/servers)
 	RegisterExternalMCPServer(w http.ResponseWriter, r *http.Request)
 
+	// (DELETE /api/v1/mcp/servers/{name})
+	UnregisterExternalMCPServer(w http.ResponseWriter, r *http.Request, name string)
+
+	// (POST /api/v1/mcp/servers/{name}/reconnect)
+	ReconnectExternalMCPServer(w http.ResponseWriter, r *http.Request, name string)
+
 	// (GET /api/v1/nodes)
 	ListNodes(w http.ResponseWriter, r *http.Request)
 
@@ -7825,6 +7854,58 @@ func (siw *ServerInterfaceWrapper) RegisterExternalMCPServer(w http.ResponseWrit
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RegisterExternalMCPServer(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UnregisterExternalMCPServer operation middleware
+func (siw *ServerInterfaceWrapper) UnregisterExternalMCPServer(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "name" -------------
+	var name string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", r.PathValue("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UnregisterExternalMCPServer(w, r, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReconnectExternalMCPServer operation middleware
+func (siw *ServerInterfaceWrapper) ReconnectExternalMCPServer(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "name" -------------
+	var name string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", r.PathValue("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReconnectExternalMCPServer(w, r, name)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -10565,6 +10646,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/usage/refresh", wrapper.RefreshUsageSummary)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/mcp/servers", wrapper.ListExternalMCPServers)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/mcp/servers", wrapper.RegisterExternalMCPServer)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/mcp/servers/{name}", wrapper.UnregisterExternalMCPServer)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/mcp/servers/{name}/reconnect", wrapper.ReconnectExternalMCPServer)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/vault/secrets", wrapper.ListVaultSecrets)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/vault/secrets", wrapper.PutVaultSecret)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/vault/secrets/{space}/{name}", wrapper.DeleteVaultSecret)

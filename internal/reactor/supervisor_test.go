@@ -43,6 +43,7 @@ func (f *fakeSupervisorStore) Outbox() domain.OutboxTimerRepo             { retu
 func (f *fakeSupervisorStore) Auth() domain.AuthRepo                      { return nil }
 func (f *fakeSupervisorStore) MergeQueue() domain.MergeQueueRepo          { return nil }
 func (f *fakeSupervisorStore) Channels() domain.ChannelRepo               { return nil }
+func (f *fakeSupervisorStore) ExternalMCP() domain.ExternalMCPRepo        { return nil }
 func (f *fakeSupervisorStore) Close() error                               { return nil }
 func (f *fakeSupervisorStore) QuickCheck(context.Context) error           { return nil }
 func (f *fakeSupervisorStore) BackupTo(context.Context, string) error {
@@ -54,6 +55,9 @@ func (f *fakeSupervisorStore) CreateStep(context.Context, domain.AuthScope, doma
 	return nil
 }
 func (f *fakeSupervisorStore) ListRunsByThread(context.Context, domain.AuthScope, string) ([]domain.Run, error) {
+	return nil, nil
+}
+func (f *fakeSupervisorStore) ListActiveRunsByThreads(context.Context, domain.AuthScope, []string) (map[string][]domain.Run, error) {
 	return nil, nil
 }
 func (f *fakeSupervisorStore) GetStep(context.Context, domain.AuthScope, string) (domain.Step, error) {
@@ -230,6 +234,15 @@ func (f *fakeSupervisorStore) LeaseDueTimers(context.Context, time.Time, time.Du
 	return nil, nil
 }
 func (f *fakeSupervisorStore) MarkTimerFired(context.Context, string, time.Time) error { return nil }
+func (f *fakeSupervisorStore) RetryOrDeadLetterTimer(context.Context, string, *time.Time, time.Time, string, time.Time) (domain.TimerState, error) {
+	return domain.TimerStateScheduled, nil
+}
+func (f *fakeSupervisorStore) DeferTimerWithoutAttempt(context.Context, string, *time.Time, time.Time, time.Duration, string, time.Time) (domain.TimerState, error) {
+	return domain.TimerStateScheduled, nil
+}
+func (f *fakeSupervisorStore) CountDeadLetterTimers(context.Context, domain.AuthScope) (int64, error) {
+	return 0, nil
+}
 
 type recordingEscalator struct {
 	mu      sync.Mutex

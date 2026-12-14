@@ -191,9 +191,6 @@ type Service struct {
 	sag2JevCB   sag2CircuitBreaker
 	sag2LLMCB   sag2CircuitBreaker
 
-	secretMu        sync.Mutex // guards approvedSecrets
-	approvedSecrets map[string][]SecretRef
-
 	repoProfileMu       sync.Mutex // guards repoProfileInFlight, repoProfileFailures
 	repoProfileInFlight map[string]struct{}
 	repoProfileFailures map[string]repoProfileBackoffState
@@ -218,7 +215,6 @@ func NewService(store domain.Store, metrics *obs.Metrics) *Service {
 		now:                 func() time.Time { return time.Now().UTC() },
 		bgCtx:               bgCtx,
 		bgCancel:            bgCancel,
-		approvedSecrets:     make(map[string][]SecretRef),
 		repoProfileInFlight: make(map[string]struct{}),
 		repoProfileFailures: make(map[string]repoProfileBackoffState),
 		modelCatalog:        NewModelCatalog(),
@@ -226,31 +222,13 @@ func NewService(store domain.Store, metrics *obs.Metrics) *Service {
 	}
 }
 
-// ConsumeApprovedSecrets atomically drains all one-time owner-approved Vault secret references
-// queued for the next Run dispatched on (tenantID, matterID).
-func (s *Service) ConsumeApprovedSecrets(tenantID, matterID string) []SecretRef {
-	if tenantID == "" || matterID == "" {
-		return nil
+// PeekApprovedSecrets returns all unreserved, unconsumed owner-approved one-time Vault secret grants
+// for matterID without modifying their state.
+func (s *Service) PeekApprovedSecrets(ctx context.Context, scope domain.AuthScope, matterID string) ([]domain.ApprovedSecretGrant, error) {
+	if scope.TenantID == "" || matterID == "" {
+		return nil, nil
 	}
-	key := tenantID + "|" + matterID
-	s.secretMu.Lock()
-	refs := s.approvedSecrets[key]
-	delete(s.approvedSecrets, key)
-	s.secretMu.Unlock()
-	return refs
-}
-
-func (s *Service) recordApprovedSecret(tenantID, matterID string, ref SecretRef) {
-	if tenantID == "" || matterID == "" || ref.Name == "" {
-		return
-	}
-	key := tenantID + "|" + matterID
-	s.secretMu.Lock()
-	if s.approvedSecrets == nil {
-		s.approvedSecrets = make(map[string][]SecretRef)
-	}
-	s.approvedSecrets[key] = append(s.approvedSecrets[key], ref)
-	s.secretMu.Unlock()
+	return s.store.Gates().ListPendingSecretGrants(ctx, scope, matterID)
 }
 
 // WithBudgetLimits overrides the 3-tier cost hard caps.
@@ -1894,6 +1872,27 @@ func (s *Service) ResolveGate(ctx context.Context, scope domain.AuthScope, gateI
 				}
 			}
 		}
+		if g.Kind == domain.GateKindSecretGrant && chosenOption == "approve_once" && g.MatterID != "" {
+			for _, ref := range g.EvidenceRefs {
+				if rest, ok := strings.CutPrefix(ref, "secret:"); ok {
+					spaceID, name, hasSep := strings.Cut(rest, ":")
+					if hasSep && spaceID != "" && name != "" {
+						if err := tx.Gates().CreateApprovedSecretGrant(ctx, scope, domain.ApprovedSecretGrant{
+							ID:              domain.NewID(),
+							TenantID:        scope.TenantID,
+							ActorUserID:     scope.UserID,
+							MatterID:        g.MatterID,
+							SpaceID:         spaceID,
+							SecretName:      name,
+							GrantedByGateID: g.ID,
+							CreatedAt:       now,
+						}); err != nil && !errors.Is(err, domain.ErrConflict) {
+							return err
+						}
+					}
+				}
+			}
+		}
 		return tx.Events().AppendEvent(ctx, scope, domain.Event{
 			SpaceID:    g.SpaceID,
 			Visibility: domain.VisibilityPrivate,
@@ -1931,19 +1930,6 @@ func (s *Service) ResolveGate(ctx context.Context, scope domain.AuthScope, gateI
 	}
 	if resolved.Kind == domain.GateKindDesignConfirm && resolved.MatterID != "" {
 		s.executeDesignConfirmAction(ctx, scope, resolved, chosenOption)
-	}
-	if resolved.Kind == domain.GateKindSecretGrant && chosenOption == "approve_once" && resolved.MatterID != "" {
-		for _, ref := range resolved.EvidenceRefs {
-			if rest, ok := strings.CutPrefix(ref, "secret:"); ok {
-				spaceID, name, hasSep := strings.Cut(rest, ":")
-				if hasSep && name != "" {
-					s.recordApprovedSecret(scope.TenantID, resolved.MatterID, SecretRef{
-						SpaceID: spaceID,
-						Name:    name,
-					})
-				}
-			}
-		}
 	}
 	return resolved, nil
 }

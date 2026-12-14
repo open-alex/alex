@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/open-alex/alex/internal/store/fsroot"
 )
 
 // hardenedLocalGitArgs returns git global flags that disable repo-local code execution hooks
@@ -506,4 +508,134 @@ func readTrustedWorkspaceManifest(workspacesRoot, runBase string) (workspaceMani
 		return workspaceManifest{}, err
 	}
 	return mf, nil
+}
+
+const worktreeAddAtomicTimeout = 5 * time.Minute
+
+// acquireWorktreePathLock serializes concurrent worktree detect/cleanup/add/bind operations
+// targeting the same path via a cancelable advisory flock stored outside workspacesRoot.
+func acquireWorktreePathLock(ctx context.Context, workspacesRoot, targetPath string) (func(), error) {
+	if strings.TrimSpace(workspacesRoot) == "" || strings.TrimSpace(targetPath) == "" {
+		return func() {}, nil
+	}
+	cleanTarget := filepath.Clean(targetPath)
+	if abs, err := filepath.Abs(cleanTarget); err == nil {
+		cleanTarget = abs
+	}
+	sum := sha256.Sum256([]byte(cleanTarget))
+	lockDir := filepath.Join(trustedManifestDir(workspacesRoot), "locks")
+	if err := os.MkdirAll(lockDir, 0o700); err != nil {
+		return nil, fmt.Errorf("worktree.lock_dir: %w", err)
+	}
+	lockPath := filepath.Join(lockDir, "wt-"+hex.EncodeToString(sum[:])+".lock")
+	f, err := fsroot.AcquireFlockContext(ctx, lockPath)
+	if err != nil {
+		return nil, fmt.Errorf("worktree.lock: %w", err)
+	}
+	return func() {
+		_ = fsroot.ReleaseFlock(f) //nolint:errcheck // best-effort flock release
+	}, nil
+}
+
+// findTrustedWorktreeAdminDir locates worktreeDir's authoritative Git admin directory strictly
+// by scanning `<commonDir>/worktrees/*/gitdir` from the trusted sourceRepoDir, NEVER reading
+// agent-writable `<worktreeDir>/.git`.
+func findTrustedWorktreeAdminDir(ctx context.Context, sourceRepoDir, worktreeDir string) (string, bool) {
+	if strings.TrimSpace(sourceRepoDir) == "" || strings.TrimSpace(worktreeDir) == "" {
+		return "", false
+	}
+	realWT, err := filepath.EvalSymlinks(worktreeDir)
+	if err != nil {
+		realWT = filepath.Clean(worktreeDir)
+		if parent, pErr := filepath.EvalSymlinks(filepath.Dir(realWT)); pErr == nil {
+			realWT = filepath.Join(filepath.Clean(parent), filepath.Base(realWT))
+		}
+	}
+	realWT = filepath.Clean(realWT)
+
+	commonOut, err := runGit(ctx, "-C", sourceRepoDir, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil {
+		return "", false
+	}
+	realCommon, err := filepath.EvalSymlinks(filepath.Clean(strings.TrimSpace(commonOut)))
+	if err != nil {
+		return "", false
+	}
+	expectedGitFile := filepath.Join(realWT, ".git")
+	worktreesDir := filepath.Join(filepath.Clean(realCommon), "worktrees")
+	entries, err := os.ReadDir(worktreesDir)
+	if err != nil {
+		return "", false
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		candDir := filepath.Join(worktreesDir, entry.Name())
+		backRaw, rErr := os.ReadFile(filepath.Join(candDir, "gitdir"))
+		if rErr != nil {
+			continue
+		}
+		backPath := strings.TrimSpace(string(backRaw))
+		if backPath == "" {
+			continue
+		}
+		if !filepath.IsAbs(backPath) {
+			backPath = filepath.Join(candDir, backPath)
+		}
+		backClean := filepath.Clean(backPath)
+		backParent, pErr := filepath.EvalSymlinks(filepath.Dir(backClean))
+		if pErr != nil {
+			backParent = filepath.Dir(backClean)
+		}
+		if filepath.Join(filepath.Clean(backParent), filepath.Base(backClean)) == expectedGitFile {
+			realCand, cErr := filepath.EvalSymlinks(candDir)
+			if cErr != nil {
+				return filepath.Clean(candDir), true
+			}
+			return filepath.Clean(realCand), true
+		}
+	}
+	return "", false
+}
+
+// isAdminDirInitializing reports whether a trusted Git worktree admin dir still holds Git's
+// `locked` marker with content "initializing" left behind by an interrupted `git worktree add`.
+func isAdminDirInitializing(adminDir string) bool {
+	if strings.TrimSpace(adminDir) == "" {
+		return false
+	}
+	lockedBytes, err := os.ReadFile(filepath.Join(adminDir, "locked"))
+	if err != nil {
+		return false
+	}
+	return strings.EqualFold(strings.TrimSpace(string(lockedBytes)), "initializing")
+}
+
+func isEmptyDir(path string) bool {
+	entries, err := os.ReadDir(path)
+	return err == nil && len(entries) == 0
+}
+
+// cleanupIncompleteWorktree forcefully removes a partially created worktree (strictly from an
+// interrupted `git worktree add`) and prunes stale admin metadata from sourceRepo.
+func cleanupIncompleteWorktree(workspacesRoot, sourceRepo, wtPath string) {
+	cCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if sourceRepo != "" && wtPath != "" {
+		if adminDir, found := findTrustedWorktreeAdminDir(cCtx, sourceRepo, wtPath); found && isAdminDirInitializing(adminDir) {
+			_ = os.Remove(filepath.Join(adminDir, "locked")) //nolint:errcheck // best-effort incomplete worktree unlock
+		}
+		// Pass --force twice so Git removes even locked/initializing worktrees cleanly.
+		_, _, _ = runGitNonInteractive(cCtx, "", "-C", sourceRepo, "worktree", "remove", "--force", "--force", "--", wtPath) //nolint:errcheck // best-effort incomplete worktree cleanup
+	}
+	if wtPath != "" {
+		_ = os.RemoveAll(wtPath) //nolint:errcheck // best-effort incomplete worktree cleanup
+	}
+	if workspacesRoot != "" && wtPath != "" {
+		removeTrustedWorktreeBinding(workspacesRoot, wtPath)
+	}
+	if sourceRepo != "" {
+		_, _, _ = runGitNonInteractive(cCtx, "", "-C", sourceRepo, "worktree", "prune") //nolint:errcheck // best-effort incomplete worktree cleanup
+	}
 }

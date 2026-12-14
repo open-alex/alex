@@ -623,6 +623,127 @@ func (s *Service) reportBlockedWakeup(ctx context.Context, scope domain.AuthScop
 	return err
 }
 
+// RecordTimerDeadLetter appends a structured decision audit event (AGENTS.md §5.1) and posts a
+// concise system notice on the source thread when a persistent timer exhausts max_attempts and
+// enters dead_letter.
+func (s *Service) RecordTimerDeadLetter(ctx context.Context, tm domain.Timer, errMsg string) {
+	var payload ThreadWakeupPayload
+	if len(tm.PayloadJSON) > 0 {
+		if uErr := json.Unmarshal(tm.PayloadJSON, &payload); uErr != nil {
+			obs.Logger(ctx).Debug("decode dead-letter timer payload skipped", "timer_id", tm.ID, "kind", tm.Kind, "err", uErr)
+		}
+	}
+	tenantID := strings.TrimSpace(tm.TenantID)
+	if tenantID == "" {
+		tenantID = domain.DefaultTenantID
+	}
+	userID := strings.TrimSpace(payload.UserID)
+	if userID == "" {
+		userID = domain.DefaultOwnerUserID
+	}
+	scope := domain.AuthScope{TenantID: tenantID, UserID: userID}
+	now := s.now()
+	cleanErr := truncateRunes(strings.TrimSpace(errMsg), 300)
+	if cleanErr == "" {
+		cleanErr = "unknown error"
+	}
+	auditPayload, mErr := json.Marshal(map[string]any{
+		"timer_id":     tm.ID,
+		"kind":         tm.Kind,
+		"key":          tm.Key,
+		"thread_id":    payload.ThreadID,
+		"matter_id":    payload.MatterID,
+		"attempts":     tm.Attempts,
+		"max_attempts": tm.MaxAttempts,
+		"last_error":   cleanErr,
+	})
+	if mErr != nil {
+		auditPayload = []byte("{}")
+	}
+
+	var notifiedThread *domain.Thread
+	err := s.store.WithTx(ctx, func(txCtx context.Context, tx domain.Repos) error {
+		spaceID := domain.DefaultSpaceID
+		var thread domain.Thread
+		hasThread := false
+		if payload.ThreadID != "" {
+			if t, tErr := tx.Threads().GetThread(txCtx, scope, payload.ThreadID); tErr == nil {
+				thread = t
+				hasThread = true
+				if t.SpaceID != "" {
+					spaceID = t.SpaceID
+				}
+			}
+		}
+		summary := fmt.Sprintf("定时任务（%s）重试 %d 次失败已进入死信队列：%s", fallbackTitleStr(payload.Reason, tm.Kind), tm.Attempts, cleanErr)
+		if err := tx.Events().AppendEvent(txCtx, scope, domain.Event{
+			SpaceID:     spaceID,
+			Visibility:  domain.VisibilityPrivate,
+			Source:      "reactor",
+			Identity:    domain.IdentitySystem,
+			Kind:        "decision.timer.dead_letter",
+			ThreadID:    payload.ThreadID,
+			MatterID:    payload.MatterID,
+			TraceID:     tm.TraceID,
+			Summary:     summary,
+			PayloadJSON: auditPayload,
+			OccurredAt:  now,
+		}); err != nil {
+			return err
+		}
+		if hasThread && thread.State == domain.ThreadStateOpen {
+			sourceID := "timer-dead:" + tm.ID
+			_, already, lErr := tx.Routing().LookupChannelMessageRef(txCtx, scope, "timer", sourceID)
+			if lErr == nil && !already {
+				turn, cErr := tx.Threads().CreateTurn(txCtx, scope, domain.Turn{
+					ThreadID:        thread.ID,
+					Origin:          "system",
+					SourceChannel:   "timer",
+					SourceActor:     "timer",
+					SourceMessageID: sourceID,
+					AssistantText:   summary,
+					Status:          domain.TurnStatusSucceeded,
+					CreatedAt:       now,
+					CompletedAt:     &now,
+				})
+				if cErr != nil {
+					return cErr
+				}
+				if rErr := tx.Routing().RecordChannelMessageRef(txCtx, scope, domain.ChannelMessageRef{
+					Channel:           "timer",
+					ExternalMessageID: sourceID,
+					ThreadID:          thread.ID,
+					TurnID:            turn.ID,
+					CreatedAt:         now,
+				}); rErr != nil {
+					return rErr
+				}
+				if uErr := tx.Threads().UpdateThreadStatusLine(txCtx, scope, thread.ID, summary, now); uErr != nil {
+					return uErr
+				}
+				tCopy := thread
+				notifiedThread = &tCopy
+			}
+		}
+		return tx.Outbox().EnqueueOutbox(txCtx, scope, domain.OutboxTask{
+			ID:             domain.NewID(),
+			Topic:          OutboxWorkspaceChanged,
+			PayloadJSON:    []byte("{}"),
+			TraceID:        tm.TraceID,
+			RunAt:          now,
+			MaxAttempts:    3,
+			IdempotencyKey: "timer.dead_letter:" + tm.ID,
+		})
+	})
+	if err != nil {
+		obs.Logger(ctx).Warn("record timer dead-letter decision failed", "timer_id", tm.ID, "err", err)
+		return
+	}
+	if notifiedThread != nil {
+		s.notifyThreadUpdated(scope.TenantID, *notifiedThread)
+	}
+}
+
 func rescheduleNextCronWakeup(ctx context.Context, tx domain.Repos, scope domain.AuthScope, fired domain.Timer, payload ThreadWakeupPayload, now time.Time) error {
 	nextCount := payload.RunCount + 1
 	if payload.MaxRuns > 0 && nextCount >= payload.MaxRuns {

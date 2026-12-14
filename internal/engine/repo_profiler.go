@@ -20,10 +20,9 @@ const (
 	DefaultRepoProfileInterval = 6 * time.Hour
 
 	repoProfileCooldown       = 10 * time.Minute
-	repoProfileAsyncTimeout   = 45 * time.Second
+	repoProfileAsyncTimeout   = 105 * time.Second
 	repoProfileNodeTimeoutSec = 30
-	// A failed initial clone can need more than a periodic fetch. Limit only
-	// explicit index retries to the node protocol's existing 90-second ceiling.
+	// Large initial managed clones or explicit index retries get the node protocol's 90-second ceiling.
 	repoIndexRetryTimeoutSec = 90
 	repoProfileBaseBackoff   = 15 * time.Minute
 	repoProfileMaxBackoff    = 6 * time.Hour
@@ -309,7 +308,7 @@ func (s *Service) refreshRepositoryProfileUnlocked(
 	fetchRemote := opts.FetchRemote && repo.VCSType != string(domain.RepoVCSDirectory)
 
 	timeoutSec := repoProfileNodeTimeoutSec
-	if mode == RepoProfileModeSync && opts.Force && fetchRemote && repo.LastProfileError != "" {
+	if fetchRemote && ((mode == RepoProfileModeSync && opts.Force && repo.LastProfileError != "") || (binding.MountMode == domain.RepoMountManaged && repo.ProfileRevision == "")) {
 		timeoutSec = repoIndexRetryTimeoutSec
 	}
 	snap, callErr := s.commander.ProfileRepository(ctx, binding.NodeID, ProfileRepositoryInput{

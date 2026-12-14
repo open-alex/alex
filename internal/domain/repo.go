@@ -34,6 +34,7 @@ type Repos interface {
 	Auth() AuthRepo
 	MergeQueue() MergeQueueRepo
 	Channels() ChannelRepo
+	ExternalMCP() ExternalMCPRepo
 }
 
 // SpaceRepo persists generic isolation Spaces, their explicit Node bindings, and user subscriptions.
@@ -118,6 +119,7 @@ type MatterRepo interface {
 	CreateMatter(ctx context.Context, scope AuthScope, m Matter) error
 	GetMatter(ctx context.Context, scope AuthScope, id string) (Matter, error)
 	GetMatterByThread(ctx context.Context, scope AuthScope, threadID string) (Matter, bool, error)
+	ListMattersByThreads(ctx context.Context, scope AuthScope, threadIDs []string) (map[string]Matter, error)
 	ListMattersByOriginThread(ctx context.Context, scope AuthScope, originThreadID string) ([]Matter, error)
 	ListMatters(ctx context.Context, scope AuthScope, filter MatterFilter) ([]Matter, error)
 	FindActiveByDedupKey(ctx context.Context, scope AuthScope, dedupKey string) (Matter, bool, error)
@@ -142,6 +144,7 @@ type StepRunRepo interface {
 	ListRunsByMatter(ctx context.Context, scope AuthScope, matterID string) ([]Run, error)
 	ListRunsByMatters(ctx context.Context, scope AuthScope, matterIDs []string) ([]Run, error)
 	ListRunsByThread(ctx context.Context, scope AuthScope, threadID string) ([]Run, error)
+	ListActiveRunsByThreads(ctx context.Context, scope AuthScope, threadIDs []string) (map[string][]Run, error)
 	ListRunsByNodeAndStates(ctx context.Context, scope AuthScope, nodeID string, states []RunState) ([]Run, error)
 	ListRunsByStates(ctx context.Context, scope AuthScope, states []RunState) ([]Run, error)
 	UsageWindow(context.Context, AuthScope, string, time.Time, time.Time, int) ([]Run, error)
@@ -200,9 +203,15 @@ type GateRepo interface {
 	ListRecentResolvedGates(ctx context.Context, scope AuthScope, spaceID string, limit int) ([]Gate, error)
 	LatestDecisions(ctx context.Context, scope AuthScope, spaceID string, matterIDs []string) (map[string]Gate, error)
 	ListGatesByMatter(ctx context.Context, scope AuthScope, matterID string) ([]Gate, error)
+	ListOpenGatesByMatters(ctx context.Context, scope AuthScope, matterIDs []string) (map[string][]Gate, error)
 	ListGatesByThread(ctx context.Context, scope AuthScope, threadID string) ([]Gate, error)
 	DeferGate(ctx context.Context, scope AuthScope, id string, deferredUntil time.Time, note string, updatedAt time.Time) error
 	TransitionGateState(ctx context.Context, scope AuthScope, id string, from, to GateState, chosenOption, note string, resolvedAt *time.Time, updatedAt time.Time) error
+	CreateApprovedSecretGrant(ctx context.Context, scope AuthScope, grant ApprovedSecretGrant) error
+	ListPendingSecretGrants(ctx context.Context, scope AuthScope, matterID string) ([]ApprovedSecretGrant, error)
+	ReservePendingSecretGrants(ctx context.Context, scope AuthScope, matterID, runID string) ([]ApprovedSecretGrant, error)
+	ConsumeReservedSecretGrants(ctx context.Context, scope AuthScope, runID string, consumedAt time.Time) (int64, error)
+	ReleaseReservedSecretGrants(ctx context.Context, scope AuthScope, runID string, grantIDs []string) (int64, error)
 }
 
 // NodeRepo persists execution Nodes and Harness circuit breakers.
@@ -256,13 +265,19 @@ type OutboxTimerRepo interface {
 	CancelTimersByKey(ctx context.Context, scope AuthScope, cancelOnKey string, updatedAt time.Time) (int64, error)
 	LeaseDueTimers(ctx context.Context, now time.Time, leaseTTL time.Duration, limit int) ([]Timer, error)
 	MarkTimerFired(ctx context.Context, id string, updatedAt time.Time) error
+	RetryOrDeadLetterTimer(ctx context.Context, id string, expectedLeasedUntil *time.Time, nextFireAt time.Time, errMsg string, updatedAt time.Time) (TimerState, error)
+	DeferTimerWithoutAttempt(ctx context.Context, id string, expectedLeasedUntil *time.Time, nextFireAt time.Time, maxDeferWindow time.Duration, errMsg string, updatedAt time.Time) (TimerState, error)
+	CountDeadLetterTimers(ctx context.Context, scope AuthScope) (int64, error)
 }
 
 // AuthRepo manages hashed access tokens, browser sessions, and per-node pairing credentials.
 type AuthRepo interface {
 	CreateAccessToken(ctx context.Context, rec AccessTokenRecord) error
+	GetAccessTokenByID(ctx context.Context, scope AuthScope, tokenID string) (AccessTokenRecord, error)
 	GetAccessTokenByHash(ctx context.Context, tokenHash string) (AccessTokenRecord, error)
-	ListAccessTokens(ctx context.Context, scope AuthScope) ([]AccessTokenRecord, error)
+	ListAccessTokens(ctx context.Context, scope AuthScope, includeEphemeral bool, limit int) ([]AccessTokenRecord, error)
+	// PurgeExpiredEphemeralAccessTokens deletes old revoked/expired per-run MCP tokens in bounded batches.
+	PurgeExpiredEphemeralAccessTokens(ctx context.Context, scope AuthScope, olderThan time.Time, limit int) (int64, error)
 	// RevokeAccessToken revokes tokenID within scope and atomically revokes all active
 	// browser sessions issued from that token, returning the number of cascaded sessions.
 	RevokeAccessToken(ctx context.Context, scope AuthScope, tokenID string, revokedAt time.Time) (int64, error)
@@ -293,6 +308,14 @@ type ChannelRepo interface {
 	UpdateChannelInstance(ctx context.Context, scope AuthScope, inst ChannelInstance) error
 	UpdateChannelRuntimeState(ctx context.Context, scope AuthScope, id string, status ChannelStatus, lastErr string, heartbeatAt *time.Time) error
 	DeleteChannelInstance(ctx context.Context, scope AuthScope, id string) error
+}
+
+// ExternalMCPRepo persists tenant-scoped external MCP upstream server registrations.
+type ExternalMCPRepo interface {
+	UpsertExternalMCPServer(ctx context.Context, scope AuthScope, srv ExternalMCPServer) error
+	GetExternalMCPServer(ctx context.Context, scope AuthScope, name string) (ExternalMCPServer, error)
+	ListAllExternalMCPServers(ctx context.Context) ([]ExternalMCPServer, error)
+	DeleteExternalMCPServer(ctx context.Context, scope AuthScope, name string) error
 }
 
 // BrainStore provides transparent, tenant- and visibility-enforced Markdown+Git knowledge storage under brain/.

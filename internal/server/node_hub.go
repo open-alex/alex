@@ -1534,6 +1534,9 @@ func (h *NodeHub) HandleStartRunOutbox(ctx context.Context, task domain.OutboxTa
 
 	// A stop can race token creation. Before transmitting any start frame,
 	// retire the unsent execution and invalidate even a late-issued credential.
+	// In the same atomic writer transaction, reserve any pending one-time Vault secret grants
+	// for this Run so parallel DAG steps on the same Matter can never double-inject a grant.
+	var reservedGrants []domain.ApprovedSecretGrant
 	if err := h.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
 		latest, err := tx.Runs().GetRun(ctx, scope, payload.RunID)
 		if err != nil {
@@ -1541,13 +1544,28 @@ func (h *NodeHub) HandleStartRunOutbox(ctx context.Context, task domain.OutboxTa
 		}
 		cur = latest
 		if latest.State == domain.RunStateDispatching {
+			if h.secrets != nil && payload.MatterID != "" {
+				grants, rErr := tx.Gates().ReservePendingSecretGrants(ctx, scope, payload.MatterID, payload.RunID)
+				if rErr != nil {
+					return rErr
+				}
+				reservedGrants = grants
+			}
 			return nil
 		}
 		if _, err := tx.Auth().RevokeAccessTokenByRunID(ctx, scope, latest.ID, time.Now().UTC()); err != nil {
 			return err
 		}
 		if latest.State != domain.RunStateCancelling {
+			// Run already moved past dispatching (e.g., crash-after-send outbox replay):
+			// consume any reserved secret grants to strictly enforce at-most-once delivery.
+			if _, cErr := tx.Gates().ConsumeReservedSecretGrants(ctx, scope, latest.ID, time.Now().UTC()); cErr != nil {
+				return cErr
+			}
 			return nil
+		}
+		if _, relErr := tx.Gates().ReleaseReservedSecretGrants(ctx, scope, latest.ID, nil); relErr != nil {
+			return relErr
 		}
 		return finishUnsentStop(ctx, tx, scope, latest)
 	}); err != nil {
@@ -1558,19 +1576,30 @@ func (h *NodeHub) HandleStartRunOutbox(ctx context.Context, task domain.OutboxTa
 	}
 
 	var secretEnv map[string]string
-	if h.engine != nil && h.secrets != nil && payload.MatterID != "" {
-		if refs := h.engine.ConsumeApprovedSecrets(scope.TenantID, payload.MatterID); len(refs) > 0 {
-			secretEnv = make(map[string]string, len(refs))
-			for _, ref := range refs {
-				plain, sErr := h.secrets.ResolveSecret(ctx, scope, ref.SpaceID, ref.Name)
-				if sErr != nil {
-					obs.Logger(ctx).Warn("resolve approved secret failed", "space_id", ref.SpaceID, "secret", ref.Name, "err", sErr)
-					continue
-				}
-				secretEnv[ref.Name] = string(plain)
-				for i := range plain {
-					plain[i] = 0
-				}
+	hasReservedSecrets := len(reservedGrants) > 0
+	if hasReservedSecrets {
+		secretEnv = make(map[string]string, len(reservedGrants))
+		var uninjectedIDs []string
+		for _, g := range reservedGrants {
+			plain, sErr := h.secrets.ResolveSecret(ctx, scope, g.SpaceID, g.SecretName)
+			if sErr != nil {
+				obs.Logger(ctx).Warn("resolve approved secret failed", "space_id", g.SpaceID, "secret", g.SecretName, "err", sErr)
+				uninjectedIDs = append(uninjectedIDs, g.ID)
+				continue
+			}
+			secretEnv[g.SecretName] = string(plain)
+			for i := range plain {
+				plain[i] = 0
+			}
+		}
+		if len(uninjectedIDs) > 0 {
+			rCtx, rCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			if _, relErr := h.store.Gates().ReleaseReservedSecretGrants(rCtx, scope, payload.RunID, uninjectedIDs); relErr != nil {
+				obs.Logger(ctx).Warn("release unresolvable secret grants failed", "run_id", payload.RunID, "err", relErr)
+			}
+			rCancel()
+			if len(secretEnv) == 0 {
+				hasReservedSecrets = false
 			}
 		}
 	}
@@ -1656,6 +1685,26 @@ func (h *NodeHub) HandleStartRunOutbox(ctx context.Context, task domain.OutboxTa
 		},
 	}
 
+	releaseReservedGrants := func() {
+		if !hasReservedSecrets {
+			return
+		}
+		rCtx, rCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer rCancel()
+		if _, relErr := h.store.Gates().ReleaseReservedSecretGrants(rCtx, scope, payload.RunID, nil); relErr != nil {
+			obs.Logger(ctx).Warn("release reserved secret grants failed", "run_id", payload.RunID, "err", relErr)
+		}
+	}
+	consumeReservedGrants := func() {
+		if !hasReservedSecrets {
+			return
+		}
+		cCtx, cCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cCancel()
+		if _, cErr := h.store.Gates().ConsumeReservedSecretGrants(cCtx, scope, payload.RunID, time.Now().UTC()); cErr != nil {
+			obs.Logger(ctx).Warn("consume reserved secret grants after transmit failed", "run_id", payload.RunID, "err", cErr)
+		}
+	}
 	markDispatchOutcomeUnknown := func(reason string) {
 		uCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
@@ -1670,9 +1719,11 @@ func (h *NodeHub) HandleStartRunOutbox(ctx context.Context, task domain.OutboxTa
 	select {
 	case sess.sendCh <- env:
 	case <-sess.done:
+		releaseReservedGrants()
 		markDispatchOutcomeUnknown("Node session closed before start_run frame was queued; pending journal reconciliation")
 		return nil
 	case <-ctx.Done():
+		releaseReservedGrants()
 		markDispatchOutcomeUnknown("Dispatch context canceled before start_run frame was queued; pending journal reconciliation")
 		return nil
 	}
@@ -1687,6 +1738,11 @@ func (h *NodeHub) HandleStartRunOutbox(ctx context.Context, task domain.OutboxTa
 				latest, readErr := tx.Runs().GetRun(ctx, scope, payload.RunID)
 				if readErr != nil {
 					return readErr
+				}
+				if hasReservedSecrets {
+					if _, relErr := tx.Gates().ReleaseReservedSecretGrants(ctx, scope, payload.RunID, nil); relErr != nil {
+						return relErr
+					}
 				}
 				if latest.State == domain.RunStateCancelling {
 					return finishUnsentStop(ctx, tx, scope, latest)
@@ -1718,20 +1774,36 @@ func (h *NodeHub) HandleStartRunOutbox(ctx context.Context, task domain.OutboxTa
 			obs.Logger(ctx).Warn("node rejected start_run", "node_id", payload.NodeID, "run_id", payload.RunID, "reason", ack.RejectReason)
 			return nil
 		}
-		if err := h.store.Runs().TransitionRunState(ctx, scope, payload.RunID, domain.RunStateDispatching, domain.RunStateRunning, domain.RunPatch{
-			UpdatedAt: time.Now().UTC(),
-		}); err != nil && !errors.Is(err, domain.ErrConflict) {
+		ackNow := time.Now().UTC()
+		if err := h.store.WithTx(ctx, func(txCtx context.Context, tx domain.Repos) error {
+			if tErr := tx.Runs().TransitionRunState(txCtx, scope, payload.RunID, domain.RunStateDispatching, domain.RunStateRunning, domain.RunPatch{
+				UpdatedAt: ackNow,
+			}); tErr != nil && !errors.Is(tErr, domain.ErrConflict) {
+				return tErr
+			}
+			if hasReservedSecrets {
+				if _, cErr := tx.Gates().ConsumeReservedSecretGrants(txCtx, scope, payload.RunID, ackNow); cErr != nil {
+					return cErr
+				}
+			}
+			return nil
+		}); err != nil {
 			return err
 		}
 		return nil
 	case <-sess.done:
+		// Frame was already enqueued toward the Node; enforce at-most-once delivery on wire.
+		consumeReservedGrants()
 		markDispatchOutcomeUnknown("Node session disconnected awaiting CommandAck; pending journal reconciliation")
 		return nil
 	case <-timer.C:
-		// Command was transmitted; do NOT blindly retry — mark outcome_unknown for journal reconciliation.
+		// Command was transmitted; consume reserved grants so subsequent runs cannot double-inject,
+		// and do NOT blindly retry — mark outcome_unknown for journal reconciliation.
+		consumeReservedGrants()
 		markDispatchOutcomeUnknown("Timed out awaiting node CommandAck; pending journal reconciliation")
 		return nil
 	case <-ctx.Done():
+		consumeReservedGrants()
 		markDispatchOutcomeUnknown("Dispatch context canceled awaiting CommandAck; pending journal reconciliation")
 		return nil
 	}

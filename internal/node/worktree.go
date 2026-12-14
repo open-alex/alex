@@ -162,15 +162,85 @@ func (m *WorktreeManager) Create(ctx context.Context, repoDir, tenantID, userID,
 		return domain.WorktreeLease{}, fmt.Errorf("worktree.mkdir: %w", err)
 	}
 
-	// Reuse an existing valid git worktree for the same Matter (e.g. follow-up or quota handoff runs).
-	if _, statErr := os.Stat(filepath.Join(wtPath, ".git")); statErr != nil {
-		branchName := "alex/" + matterID
-		args := []string{"-C", absRepo, "worktree", "add", "-B", branchName, wtPath}
-		if baseRef != "" {
-			args = append(args, baseRef)
+	if err := ctx.Err(); err != nil {
+		return domain.WorktreeLease{}, err
+	}
+	// Serialize concurrent runs targeting the same worktree path across detect -> cleanup -> add -> bind.
+	unlockPath, lockErr := acquireWorktreePathLock(ctx, m.workspacesRoot, wtPath)
+	if lockErr != nil {
+		return domain.WorktreeLease{}, lockErr
+	}
+	defer unlockPath()
+
+	// Inspect using trusted source repository metadata ONLY (never agent-writable wtPath/.git).
+	// Auto-clean ONLY when an interrupted `git worktree add` left `locked=initializing` (or an empty dir);
+	// preserve all other existing directories so uncommitted edits and branches are never destroyed.
+	needCreate := false
+	_, statErr := os.Lstat(wtPath)
+	switch {
+	case errors.Is(statErr, os.ErrNotExist):
+		needCreate = true
+		if adminDir, found := findTrustedWorktreeAdminDir(ctx, absRepo, wtPath); found {
+			if isAdminDirInitializing(adminDir) {
+				cleanupIncompleteWorktree(m.workspacesRoot, absRepo, wtPath)
+			} else {
+				_, _, _ = runGitNonInteractive(ctx, "", "-C", absRepo, "worktree", "prune") //nolint:errcheck // best-effort prune of missing worktree dir
+			}
 		}
-		if out, err := runGit(ctx, args...); err != nil {
+	case statErr != nil:
+		return domain.WorktreeLease{}, fmt.Errorf("worktree.stat: %w", statErr)
+	default:
+		adminDir, found := findTrustedWorktreeAdminDir(ctx, absRepo, wtPath)
+		switch {
+		case found && isAdminDirInitializing(adminDir):
+			cleanupIncompleteWorktree(m.workspacesRoot, absRepo, wtPath)
+			needCreate = true
+		case found:
+			// Legitimate existing worktree: let recordTrustedWorktreeBinding heal `.git` or fail closed
+			// without ever deleting uncommitted work.
+			needCreate = false
+		case isEmptyDir(wtPath):
+			if rmErr := os.Remove(wtPath); rmErr != nil {
+				return domain.WorktreeLease{}, fmt.Errorf("worktree.remove_empty: %w", rmErr)
+			}
+			needCreate = true
+		default:
+			// Unexpected non-empty directory without a trusted admin dir: fail closed and preserve data.
+			if cur, ok := m.getState(wtPath); ok && cur == domain.WorktreeStateActive {
+				if tErr := m.setState(wtPath, domain.WorktreeStateActive, domain.WorktreeStatePreservedDirty); tErr != nil {
+					obs.Logger(ctx).Warn("transition preserved_dirty failed", "path", wtPath, "err", tErr)
+				}
+			}
+			return domain.WorktreeLease{}, fmt.Errorf("worktree.create: existing non-empty path %q has no trusted git admin dir; preserved to avoid data loss", wtPath)
+		}
+	}
+	if needCreate {
+		if err := ctx.Err(); err != nil {
+			return domain.WorktreeLease{}, err
+		}
+		branchName := "alex/" + matterID
+		// Never SIGKILL `git worktree add` mid-checkout on CancelRun; run with a bounded non-canceled
+		// context and check ctx cancellation right after, rolling back cleanly on any failure or cancel.
+		addCtx, addCancel := context.WithTimeout(context.WithoutCancel(ctx), worktreeAddAtomicTimeout)
+		var args []string
+		if gitRefExists(addCtx, absRepo, "refs/heads/"+branchName) {
+			// Attach existing branch without `-B` so unmerged commits on the Matter branch are never reset.
+			args = []string{"-C", absRepo, "worktree", "add", "--", wtPath, branchName}
+		} else {
+			args = []string{"-C", absRepo, "worktree", "add", "-b", branchName, "--", wtPath}
+			if baseRef != "" {
+				args = append(args, baseRef)
+			}
+		}
+		out, err := runGit(addCtx, args...)
+		addCancel()
+		if err != nil {
+			cleanupIncompleteWorktree(m.workspacesRoot, absRepo, wtPath)
 			return domain.WorktreeLease{}, fmt.Errorf("worktree.git_add: %w (%s)", err, out)
+		}
+		if err := ctx.Err(); err != nil {
+			cleanupIncompleteWorktree(m.workspacesRoot, absRepo, wtPath)
+			return domain.WorktreeLease{}, err
 		}
 	}
 	binding, err := recordTrustedWorktreeBinding(ctx, m.workspacesRoot, absRepo, wtPath)

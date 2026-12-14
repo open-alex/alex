@@ -173,7 +173,8 @@ func (b *repoBundle) ListThreads(ctx context.Context, scope domain.AuthScope, fi
  AND (state NOT IN ('done','canceled') OR id IN (SELECT matter_id FROM runs WHERE tenant_id=? AND state IN ?)
  OR id IN (SELECT matter_id FROM gates WHERE tenant_id=? AND owner_user_id=? AND state='open'))))`,
 			scope.TenantID, scope.UserID, filter.SpaceID, limit, scope.TenantID, scope.UserID, filter.SpaceID, scope.TenantID, liveRunStates,
-			scope.TenantID, scope.UserID, filter.SpaceID, scope.TenantID, liveRunStates, scope.TenantID, scope.UserID)
+			scope.TenantID, scope.UserID, filter.SpaceID, scope.TenantID, liveRunStates, scope.TenantID, scope.UserID).
+			Limit(max(limit*4, 500))
 	} else {
 		q = q.Limit(limit)
 	}
@@ -338,6 +339,35 @@ func (b *repoBundle) ListTurnsByThread(ctx context.Context, scope domain.AuthSco
 	out := make([]domain.Turn, 0, len(rows))
 	for _, row := range rows {
 		out = append(out, mapTurn(row))
+	}
+	return out, nil
+}
+
+func (b *repoBundle) ListLatestTurnsByThreads(ctx context.Context, scope domain.AuthScope, threadIDs []string) (map[string]domain.Turn, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]domain.Turn)
+	if len(threadIDs) == 0 {
+		return out, nil
+	}
+	var rows []turnRow
+	if err := b.r.WithContext(ctx).Raw(`
+		SELECT t.*
+		FROM turns t
+		JOIN (
+			SELECT thread_id, MAX(seq) AS max_seq
+			FROM turns
+			WHERE tenant_id = ? AND thread_id IN ?
+			GROUP BY thread_id
+		) latest ON latest.thread_id = t.thread_id AND latest.max_seq = t.seq
+		WHERE t.tenant_id = ?
+	`, scope.TenantID, threadIDs, scope.TenantID).Scan(&rows).Error; err != nil {
+		return nil, b.store.classifyErr(err)
+	}
+	for _, row := range rows {
+		out[row.ThreadID] = mapTurn(row)
 	}
 	return out, nil
 }
@@ -518,7 +548,7 @@ func (b *repoBundle) ListThreadSessions(ctx context.Context, scope domain.AuthSc
 	if err := b.r.WithContext(ctx).Where(
 		"tenant_id = ? AND thread_id = ?",
 		scope.TenantID, threadID,
-	).Order("updated_at DESC").Find(&rows).Error; err != nil {
+	).Order("updated_at DESC").Limit(500).Find(&rows).Error; err != nil {
 		return nil, b.store.classifyErr(err)
 	}
 	out := make([]domain.ThreadSession, 0, len(rows))

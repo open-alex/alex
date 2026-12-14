@@ -11,6 +11,7 @@ const (
 	defaultNotifyWindow      = 10 * time.Minute
 	defaultNotifyMaxInWindow = 12
 	defaultNotifyCooldown    = 60 * time.Second
+	maxTrackedNotifyKeys     = 4096
 )
 
 // QuietHoursConfig configures local wall-clock quiet hours where non-urgent external pings are suppressed.
@@ -133,6 +134,9 @@ func (p *NotificationPolicy) Evaluate(req NotificationRequest, now time.Time) No
 
 	p.recentSent = append(p.recentSent, nowUTC)
 	if req.DedupKey != "" {
+		if _, exists := p.lastByKey[req.DedupKey]; !exists && len(p.lastByKey) >= maxTrackedNotifyKeys {
+			evictTimestampMap(p.lastByKey, nowUTC, p.cfg.DedupCooldown, maxTrackedNotifyKeys-1)
+		}
 		p.lastByKey[req.DedupKey] = nowUTC
 	}
 	if isUrgent {
@@ -159,4 +163,32 @@ func (p *NotificationPolicy) inQuietHours(nowUTC time.Time) bool {
 	}
 	// Overnight wrap (e.g. 23:00 -> 08:00).
 	return h >= qh.StartHour || h < qh.EndHour
+}
+
+// evictTimestampMap removes expired entries first, then evicts oldest entries until len(m) <= targetMax.
+func evictTimestampMap(m map[string]time.Time, now time.Time, ttl time.Duration, targetMax int) {
+	for k, ts := range m {
+		if now.Sub(ts) >= ttl {
+			delete(m, k)
+		}
+	}
+	if len(m) <= targetMax {
+		return
+	}
+	for len(m) > targetMax {
+		var oldestKey string
+		var oldestTS time.Time
+		first := true
+		for k, ts := range m {
+			if first || ts.Before(oldestTS) {
+				oldestKey = k
+				oldestTS = ts
+				first = false
+			}
+		}
+		if first {
+			return
+		}
+		delete(m, oldestKey)
+	}
 }

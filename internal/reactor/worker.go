@@ -4,6 +4,7 @@ package reactor
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -13,13 +14,15 @@ import (
 )
 
 const (
-	defaultPollInterval   = 100 * time.Millisecond
-	defaultLeaseTTL       = 30 * time.Second
-	defaultRetryBackoff   = 2 * time.Second
-	defaultBatchLimit     = 32
-	maxRetryBackoffCap    = 60 * time.Second
-	outboxFinalizeTimeout = 5 * time.Second
-	backoffShiftExponent  = 1
+	defaultPollInterval           = 100 * time.Millisecond
+	defaultLeaseTTL               = 30 * time.Second
+	defaultRetryBackoff           = 2 * time.Second
+	defaultTransientTimerDelay    = 60 * time.Second
+	defaultMaxTransientTimerDefer = 24 * time.Hour
+	defaultBatchLimit             = 32
+	maxRetryBackoffCap            = 60 * time.Second
+	outboxFinalizeTimeout         = 5 * time.Second
+	backoffShiftExponent          = 1
 )
 
 // OutboxHandler executes one idempotent side effect after a DB transaction commits.
@@ -28,6 +31,9 @@ type OutboxHandler func(ctx context.Context, task domain.OutboxTask) error
 // TimerHandler runs when a persistent cancelable timer fires.
 type TimerHandler func(ctx context.Context, timer domain.Timer) error
 
+// TimerDeadLetterHook is invoked after a persistent timer exhausts max_attempts and enters dead_letter.
+type TimerDeadLetterHook func(ctx context.Context, timer domain.Timer, errMsg string)
+
 // WorkQueue is the lease and acknowledgement surface consumed by the worker.
 type WorkQueue interface {
 	LeaseDueOutbox(context.Context, time.Time, time.Duration, int) ([]domain.OutboxTask, error)
@@ -35,16 +41,21 @@ type WorkQueue interface {
 	RetryOrDeadLetterOutbox(context.Context, string, time.Time, string, time.Time) (domain.OutboxState, error)
 	LeaseDueTimers(context.Context, time.Time, time.Duration, int) ([]domain.Timer, error)
 	MarkTimerFired(context.Context, string, time.Time) error
+	RetryOrDeadLetterTimer(context.Context, string, *time.Time, time.Time, string, time.Time) (domain.TimerState, error)
+	DeferTimerWithoutAttempt(context.Context, string, *time.Time, time.Time, time.Duration, string, time.Time) (domain.TimerState, error)
 }
 
 // Worker polls transactional outbox tasks and persistent timers.
 type Worker struct {
-	repo         WorkQueue
-	metrics      *obs.Metrics
-	pollInterval time.Duration
-	leaseTTL     time.Duration
-	retryBackoff time.Duration
-	now          func() time.Time
+	repo                   WorkQueue
+	metrics                *obs.Metrics
+	pollInterval           time.Duration
+	leaseTTL               time.Duration
+	retryBackoff           time.Duration
+	transientTimerDelay    time.Duration
+	maxTransientTimerDefer time.Duration
+	now                    func() time.Time
+	onTimerDeadLetter      TimerDeadLetterHook
 
 	mu             sync.RWMutex // guards outboxHandlers and timerHandlers
 	outboxHandlers map[string]OutboxHandler
@@ -57,14 +68,16 @@ func NewWorker(repo WorkQueue, metrics *obs.Metrics) *Worker {
 		metrics = obs.NewMetrics()
 	}
 	return &Worker{
-		repo:           repo,
-		metrics:        metrics,
-		pollInterval:   defaultPollInterval,
-		leaseTTL:       defaultLeaseTTL,
-		retryBackoff:   defaultRetryBackoff,
-		now:            func() time.Time { return time.Now().UTC() },
-		outboxHandlers: make(map[string]OutboxHandler),
-		timerHandlers:  make(map[string]TimerHandler),
+		repo:                   repo,
+		metrics:                metrics,
+		pollInterval:           defaultPollInterval,
+		leaseTTL:               defaultLeaseTTL,
+		retryBackoff:           defaultRetryBackoff,
+		transientTimerDelay:    defaultTransientTimerDelay,
+		maxTransientTimerDefer: defaultMaxTransientTimerDefer,
+		now:                    func() time.Time { return time.Now().UTC() },
+		outboxHandlers:         make(map[string]OutboxHandler),
+		timerHandlers:          make(map[string]TimerHandler),
 	}
 }
 
@@ -82,6 +95,27 @@ func (w *Worker) WithRetryBackoff(d time.Duration) *Worker {
 		w.retryBackoff = d
 	}
 	return w
+}
+
+// WithTransientTimerDelay overrides the backoff used when a timer cannot dispatch because
+// no online/capable Node currently has capacity.
+func (w *Worker) WithTransientTimerDelay(d time.Duration) *Worker {
+	if d > 0 {
+		w.transientTimerDelay = d
+	}
+	return w
+}
+
+// WithOnTimerDeadLetter registers a callback fired when a timer transitions to dead_letter.
+func (w *Worker) WithOnTimerDeadLetter(fn TimerDeadLetterHook) *Worker {
+	w.onTimerDeadLetter = fn
+	return w
+}
+
+func isTransientSchedulingErr(err error) bool {
+	return errors.Is(err, domain.ErrNodeNotOnline) ||
+		errors.Is(err, domain.ErrCapacityFull) ||
+		errors.Is(err, domain.ErrNodeCapabilityUnsupported)
 }
 
 // RegisterOutboxHandler binds a handler to an Outbox topic.
@@ -190,11 +224,42 @@ func (w *Worker) processTimer(ctx context.Context, tm domain.Timer, now time.Tim
 		w.metrics.TimerDriftSeconds.Observe(drift)
 	}
 	if !ok {
-		obs.Logger(tCtx).Warn("no timer handler registered", "kind", tm.Kind, "timer_id", tm.ID)
+		fCtx, cancel := finalizeContext(ctx)
+		defer cancel()
+		errMsg := "no timer handler registered for kind " + tm.Kind
+		delay := min(w.retryBackoff<<min(max(tm.Attempts-backoffShiftExponent, 0), 5), maxRetryBackoffCap)
+		state, retryErr := w.repo.RetryOrDeadLetterTimer(fCtx, tm.ID, tm.LeasedUntil, w.now().Add(delay), errMsg, w.now())
+		obs.Logger(tCtx).Warn("no timer handler registered", "kind", tm.Kind, "timer_id", tm.ID, "next_state", state, "retry_err", retryErr)
+		if retryErr == nil && state == domain.TimerStateDeadLetter && w.onTimerDeadLetter != nil {
+			w.onTimerDeadLetter(fCtx, tm, errMsg)
+		}
 		return
 	}
 	if err := h(tCtx, tm); err != nil {
-		obs.Logger(tCtx).Warn("timer handler failed", "kind", tm.Kind, "timer_id", tm.ID, "err", err)
+		fCtx, cancel := finalizeContext(ctx)
+		defer cancel()
+		if isTransientSchedulingErr(err) {
+			nextAt := w.now().Add(w.transientTimerDelay)
+			state, deferErr := w.repo.DeferTimerWithoutAttempt(fCtx, tm.ID, tm.LeasedUntil, nextAt, w.maxTransientTimerDefer, err.Error(), w.now())
+			switch {
+			case deferErr != nil:
+				obs.Logger(tCtx).Warn("defer timer after transient scheduling error failed", "kind", tm.Kind, "timer_id", tm.ID, "err", err, "defer_err", deferErr)
+			case state == domain.TimerStateDeadLetter:
+				obs.Logger(tCtx).Warn("timer exceeded max transient deferral window; moved to dead_letter", "kind", tm.Kind, "timer_id", tm.ID, "err", err)
+				if w.onTimerDeadLetter != nil {
+					w.onTimerDeadLetter(fCtx, tm, err.Error())
+				}
+			default:
+				obs.Logger(tCtx).Info("timer deferred awaiting available node", "kind", tm.Kind, "timer_id", tm.ID, "retry_at", nextAt, "err", err)
+			}
+			return
+		}
+		delay := min(w.retryBackoff<<min(max(tm.Attempts-backoffShiftExponent, 0), 5), maxRetryBackoffCap)
+		state, retryErr := w.repo.RetryOrDeadLetterTimer(fCtx, tm.ID, tm.LeasedUntil, w.now().Add(delay), err.Error(), w.now())
+		obs.Logger(tCtx).Warn("timer handler failed", "kind", tm.Kind, "timer_id", tm.ID, "next_state", state, "err", err, "retry_err", retryErr)
+		if retryErr == nil && state == domain.TimerStateDeadLetter && w.onTimerDeadLetter != nil {
+			w.onTimerDeadLetter(fCtx, tm, err.Error())
+		}
 		return
 	}
 	fCtx, cancel := finalizeContext(ctx)

@@ -52,6 +52,9 @@ CREATE TABLE IF NOT EXISTS journal_events (
 	occurred_at INTEGER NOT NULL,
 	PRIMARY KEY (run_id, seq)
 );
+
+CREATE INDEX IF NOT EXISTS idx_journal_runs_gc
+	ON journal_runs(state, updated_at);
 `
 
 type journalRunRow struct {
@@ -279,6 +282,49 @@ func (j *Journal) MarkAcked(ctx context.Context, runID string, ackedSeq int64) e
 			"acked_seq":  ackedSeq,
 			"updated_at": time.Now().UTC().UnixNano(),
 		}).Error
+}
+
+// PruneAckedTerminalRuns deletes fully Hub-acknowledged terminal runs (and their journal_events)
+// older than olderThan in bounded batches so journal.db never grows without bound.
+func (j *Journal) PruneAckedTerminalRuns(ctx context.Context, olderThan time.Time, limit int) (int64, error) {
+	if limit <= 0 || limit > 2000 {
+		limit = 500
+	}
+	terminalStates := []string{
+		string(domain.RunStateSucceeded),
+		string(domain.RunStateFailedQuota),
+		string(domain.RunStateFailedTransient),
+		string(domain.RunStateFailedFatal),
+		string(domain.RunStateCanceled),
+	}
+	cutoffNS := olderThan.UTC().UnixNano()
+	var pruned int64
+	err := j.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var runIDs []string
+		if err := tx.Model(&journalRunRow{}).
+			Where("acked_seq >= latest_seq AND state IN ? AND updated_at <= ?", terminalStates, cutoffNS).
+			Order("updated_at ASC").
+			Limit(limit).
+			Pluck("run_id", &runIDs).Error; err != nil {
+			return err
+		}
+		if len(runIDs) == 0 {
+			return nil
+		}
+		if err := tx.Where("run_id IN ?", runIDs).Delete(&journalEventRow{}).Error; err != nil {
+			return err
+		}
+		res := tx.Where("run_id IN ?", runIDs).Delete(&journalRunRow{})
+		if res.Error != nil {
+			return res.Error
+		}
+		pruned = res.RowsAffected
+		return nil
+	})
+	if err != nil {
+		return 0, fmt.Errorf("node.journal.prune: %w", err)
+	}
+	return pruned, nil
 }
 
 // ListSnapshots returns all runs that are either active or still have unacked events to reconcile.

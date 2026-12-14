@@ -3,6 +3,7 @@
 package fsroot
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -505,6 +506,40 @@ func AcquireBlockingFlock(lockPath string) (*os.File, error) {
 			continue
 		}
 		return nil, errors.Join(err, f.Close())
+	}
+}
+
+// AcquireFlockContext acquires an exclusive advisory lock at lockPath, polling non-blockingly
+// so context cancellation or deadlines abort immediately instead of hanging indefinitely.
+func AcquireFlockContext(ctx context.Context, lockPath string) (*os.File, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(filepath.Dir(lockPath), dirPermWork); err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, filePermPrivate)
+	if err != nil {
+		return nil, err
+	}
+	delay := 15 * time.Millisecond
+	const maxDelay = 100 * time.Millisecond
+	for {
+		lockErr := unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB)
+		if lockErr == nil {
+			return f, nil
+		}
+		if !errors.Is(lockErr, unix.EWOULDBLOCK) && !errors.Is(lockErr, unix.EAGAIN) && !errors.Is(lockErr, unix.EINTR) {
+			return nil, errors.Join(lockErr, f.Close())
+		}
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, errors.Join(ctx.Err(), f.Close())
+		case <-timer.C:
+		}
+		delay = min(delay*2, maxDelay)
 	}
 }
 

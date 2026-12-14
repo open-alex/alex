@@ -1472,22 +1472,55 @@ func (s *Service) loadActiveStreamCandidates(ctx context.Context, scope domain.A
 	if err != nil {
 		return nil, nil, err
 	}
-	cands := make([]TriageCandidate, 0, min(len(threads), maxTriageCandidates))
-	refs := make([]FrontDeskStreamRef, 0, len(threads))
+	eligible := make([]domain.Thread, 0, len(threads))
+	threadIDs := make([]string, 0, len(threads))
 	for _, th := range threads {
 		// Do not route follow-ups to an empty target from an unsuccessful dispatch.
 		if th.ID == mainThreadID || th.Kind == domain.ThreadKindMain || th.EmptyFrontDeskTarget() {
 			continue
 		}
-		runs, rErr := s.store.Runs().ListRunsByThread(ctx, scope, th.ID)
-		if rErr != nil {
-			runs = nil
+		eligible = append(eligible, th)
+		threadIDs = append(threadIDs, th.ID)
+	}
+	if len(eligible) == 0 {
+		return nil, nil, nil
+	}
+
+	mattersByThread, mErr := s.store.Matters().ListMattersByThreads(ctx, scope, threadIDs)
+	if mErr != nil {
+		mattersByThread = nil
+	}
+	matterIDs := make([]string, 0, len(mattersByThread))
+	for _, m := range mattersByThread {
+		matterIDs = append(matterIDs, m.ID)
+	}
+	openGatesByMatter, gErr := s.store.Gates().ListOpenGatesByMatters(ctx, scope, matterIDs)
+	if gErr != nil {
+		openGatesByMatter = nil
+	}
+	activeRunsByThread, rErr := s.store.Runs().ListActiveRunsByThreads(ctx, scope, threadIDs)
+	if rErr != nil {
+		activeRunsByThread = nil
+	}
+	latestTurnsByThread, tErr := s.store.Threads().ListLatestTurnsByThreads(ctx, scope, threadIDs)
+	if tErr != nil {
+		latestTurnsByThread = nil
+	}
+
+	cands := make([]TriageCandidate, 0, min(len(eligible), maxTriageCandidates))
+	refs := make([]FrontDeskStreamRef, 0, len(eligible))
+	for _, th := range eligible {
+		var matterPtr *domain.Matter
+		var openGates []domain.Gate
+		if m, ok := mattersByThread[th.ID]; ok {
+			matterPtr = &m
+			openGates = openGatesByMatter[m.ID]
 		}
-		turns, tErr := s.store.Threads().ListTurnsByThread(ctx, scope, th.ID, 3)
-		if tErr != nil {
-			turns = nil
+		var latestTurnPtr *domain.Turn
+		if t, ok := latestTurnsByThread[th.ID]; ok {
+			latestTurnPtr = &t
 		}
-		group, status := s.computeStreamGroupAndStatus(ctx, scope, th, runs, turns)
+		group, status := deriveStreamGroupAndStatus(th, matterPtr, openGates, activeRunsByThread[th.ID], latestTurnPtr)
 		title := fallbackTitleStr(th.Title, "未命名话题")
 		refs = append(refs, FrontDeskStreamRef{
 			ThreadID:   th.ID,
@@ -1514,22 +1547,49 @@ func (s *Service) computeStreamGroupAndStatus(
 	runs []domain.Run,
 	turns []domain.Turn,
 ) (group string, statusLine string) {
+	var matterPtr *domain.Matter
+	var openGates []domain.Gate
+	if th.State != domain.ThreadStateArchived {
+		if m, found, mErr := s.store.Matters().GetMatterByThread(ctx, scope, th.ID); mErr == nil && found {
+			matterPtr = &m
+			if gates, gErr := s.store.Gates().ListGatesByMatter(ctx, scope, m.ID); gErr == nil {
+				for _, g := range gates {
+					if g.State == domain.GateStateOpen {
+						openGates = append(openGates, g)
+					}
+				}
+			}
+		}
+	}
+	var latestTurnPtr *domain.Turn
+	if len(turns) > 0 {
+		t := turns[len(turns)-1]
+		latestTurnPtr = &t
+	}
+	return deriveStreamGroupAndStatus(th, matterPtr, openGates, runs, latestTurnPtr)
+}
+
+func deriveStreamGroupAndStatus(
+	th domain.Thread,
+	matter *domain.Matter,
+	openGates []domain.Gate,
+	runs []domain.Run,
+	latestTurn *domain.Turn,
+) (group string, statusLine string) {
 	if th.State == domain.ThreadStateArchived {
 		return "archived", fallbackTitleStr(th.StatusLine, "已归档")
 	}
 	statusLine = strings.TrimSpace(th.StatusLine)
-	if m, found, mErr := s.store.Matters().GetMatterByThread(ctx, scope, th.ID); mErr == nil && found {
-		if gates, gErr := s.store.Gates().ListGatesByMatter(ctx, scope, m.ID); gErr == nil {
-			for _, g := range gates {
-				if g.State == domain.GateStateOpen {
-					if statusLine == "" {
-						statusLine = "待拍板：" + g.Title
-					}
-					return "needs_you", statusLine
+	if matter != nil {
+		for _, g := range openGates {
+			if g.State == domain.GateStateOpen {
+				if statusLine == "" {
+					statusLine = "待拍板：" + g.Title
 				}
+				return "needs_you", statusLine
 			}
 		}
-		if m.State == domain.MatterStateWaitingHuman {
+		if matter.State == domain.MatterStateWaitingHuman {
 			if statusLine == "" {
 				statusLine = "等待你的确认"
 			}
@@ -1544,12 +1604,11 @@ func (s *Service) computeStreamGroupAndStatus(
 			return "working", statusLine
 		}
 	}
-	if th.EmptyFrontDeskTarget() && len(turns) == 0 && len(runs) == 0 {
+	if th.EmptyFrontDeskTarget() && latestTurn == nil && len(runs) == 0 {
 		return "active", "没有执行记录"
 	}
-	if statusLine == "" && len(turns) > 0 {
-		last := turns[len(turns)-1]
-		if txt := strings.TrimSpace(last.AssistantText); txt != "" {
+	if statusLine == "" && latestTurn != nil {
+		if txt := strings.TrimSpace(latestTurn.AssistantText); txt != "" {
 			statusLine = truncateRunes(strings.ReplaceAll(txt, "\n", " "), 52)
 		}
 	}
@@ -1795,17 +1854,15 @@ func (s *Service) autoAnchorPromptTopology(ctx context.Context, scope domain.Aut
 		projects = nil
 	}
 
-	// Build project <-> repo link map so matching a repo can infer its parent project (and vice versa).
+	// Build project <-> repo link map in one batched query so matching a repo can infer its parent project (and vice versa).
 	projToRepos := make(map[string][]string, len(projects))
 	repoToProjs := make(map[string][]string, len(repos))
-	for _, p := range projects {
-		links, lErr := s.store.Projects().ListProjectRepositories(ctx, scope, p.ID)
-		if lErr != nil {
-			continue
-		}
-		for _, lk := range links {
-			projToRepos[p.ID] = append(projToRepos[p.ID], lk.RepositoryID)
-			repoToProjs[lk.RepositoryID] = append(repoToProjs[lk.RepositoryID], p.ID)
+	if linksByProj, lErr := s.store.Projects().ListSpaceProjectRepositories(ctx, scope, spaceID); lErr == nil {
+		for _, p := range projects {
+			for _, lk := range linksByProj[p.ID] {
+				projToRepos[p.ID] = append(projToRepos[p.ID], lk.RepositoryID)
+				repoToProjs[lk.RepositoryID] = append(repoToProjs[lk.RepositoryID], p.ID)
+			}
 		}
 	}
 

@@ -6,7 +6,10 @@ package mcp
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -26,6 +29,7 @@ import (
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/extension"
+	"golang.org/x/sync/errgroup"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/obs"
@@ -332,27 +336,29 @@ type Deps struct {
 	Access interface {
 		ToolPolicies(context.Context, domain.AuthScope, string) ([]domain.ToolPolicy, error)
 	}
-	Events         domain.EventRepo
-	Matters        MatterReader
-	Nodes          NodeInspector
-	Capabilities   CapabilityLister
-	ProjectMeta    ProjectMetaProvider
-	Admin          HubAdminPort
-	Brain          domain.BrainStore
-	Knowledge      KnowledgeSearcher
-	Graph          GraphQuerier
-	Secrets        domain.SecretStore
-	Pinner         DirectivePinner
-	Pitfalls       PitfallRecorder
-	Planner        StepPlanner
-	MatterOpener   MatterOpener
-	TimerScheduler TimerScheduler
-	Updates        ThreadUpdatePoster
-	SecretGrants   SecretGrantOpener
-	Artifacts      ArtifactPort
-	Metrics        *obs.Metrics
-	WriteHTML      func(relPath string, data []byte) error
-	AllowStdioMCP  bool
+	ExternalMCP     domain.ExternalMCPRepo
+	Events          domain.EventRepo
+	Matters         MatterReader
+	Nodes           NodeInspector
+	Capabilities    CapabilityLister
+	ProjectMeta     ProjectMetaProvider
+	Admin           HubAdminPort
+	Brain           domain.BrainStore
+	Knowledge       KnowledgeSearcher
+	Graph           GraphQuerier
+	Secrets         domain.SecretStore
+	Pinner          DirectivePinner
+	Pitfalls        PitfallRecorder
+	Planner         StepPlanner
+	MatterOpener    MatterOpener
+	TimerScheduler  TimerScheduler
+	Updates         ThreadUpdatePoster
+	SecretGrants    SecretGrantOpener
+	Artifacts       ArtifactPort
+	Metrics         *obs.Metrics
+	WriteHTML       func(relPath string, data []byte) error
+	OnPolicyRotated func(scope domain.AuthScope, serverName, oldPolicyKey, newPolicyKey string)
+	AllowStdioMCP   bool
 }
 
 // ExternalServerConfig configures one upstream external MCP server proxied through /mcp.
@@ -365,6 +371,12 @@ type ExternalServerConfig struct {
 	ExternalSafe bool     `json:"external_safe" toml:"external_safe"`
 }
 
+// ExternalServerStatus describes the live connection state of a persisted external MCP server.
+const (
+	ExternalServerStatusConnected    = "connected"
+	ExternalServerStatusDisconnected = "disconnected"
+)
+
 // ExternalServerInfo summarizes a registered external MCP server (never leaking credentials).
 type ExternalServerInfo struct {
 	PolicyKey    string   `json:"policy_key"`
@@ -372,14 +384,36 @@ type ExternalServerInfo struct {
 	URL          string   `json:"url,omitempty"`
 	Command      string   `json:"command,omitempty"`
 	ExternalSafe bool     `json:"external_safe"`
+	Status       string   `json:"status"`
+	LastError    string   `json:"last_error,omitempty"`
 	Tools        []string `json:"tools"`
 }
 
+type externalMCPVaultSecret struct {
+	BearerToken string `json:"bearer_token,omitempty"`
+	RawQuery    string `json:"raw_query,omitempty"`
+}
+
 type externalConn struct {
-	policyKey string
-	cfg       ExternalServerConfig
-	session   *sdkmcp.ClientSession
-	tools     []*sdkmcp.Tool
+	id              string
+	tenantID        string
+	ownerUserID     string
+	policyKey       string
+	bearerSecretRef string
+	connectURL      string
+	rawQuery        string
+	bearerToken     string
+	cfg             ExternalServerConfig
+	session         *sdkmcp.ClientSession
+	tools           []*sdkmcp.Tool
+	status          string
+	lastError       string
+}
+
+type serverSet struct {
+	privateSrv  *sdkmcp.Server
+	standardSrv *sdkmcp.Server
+	externalSrv *sdkmcp.Server
 }
 
 type reqAuthKey struct{}
@@ -389,8 +423,13 @@ type reqAuth struct {
 	vis   domain.Visibility
 }
 
+type extOpLock struct {
+	mu   sync.Mutex
+	refs int
+}
+
 // Gateway serves Streamable HTTP MCP requests via the official Go MCP SDK with
-// physically separated private and external_safe tool registries.
+// physically separated private and external_safe tool registries and tenant-scoped external upstreams.
 type Gateway struct {
 	deps       Deps
 	md         goldmark.Markdown
@@ -398,11 +437,13 @@ type Gateway struct {
 	lifeCtx    context.Context
 	lifeCancel context.CancelFunc
 
-	mu          sync.RWMutex // guards privateSrv, standardSrv, externalSrv, and externals
-	privateSrv  *sdkmcp.Server
-	standardSrv *sdkmcp.Server
-	externalSrv *sdkmcp.Server
-	externals   map[string]*externalConn
+	extOpsMu sync.Mutex // guards extOps
+	extOps   map[string]*extOpLock
+
+	mu          sync.RWMutex // guards builtinSrvs, tenantSrvs, and externals
+	builtinSrvs serverSet
+	tenantSrvs  map[string]*serverSet
+	externals   map[string]map[string]*externalConn // tenantID -> server name -> conn
 }
 
 // NewGateway constructs a unified MCP Gateway backed by the official MCP Go SDK.
@@ -416,26 +457,36 @@ func NewGateway(deps Deps) *Gateway {
 		md:         goldmark.New(goldmark.WithExtensions(extension.GFM)),
 		lifeCtx:    lifeCtx,
 		lifeCancel: lifeCancel,
-		externals:  make(map[string]*externalConn),
+		extOps:     make(map[string]*extOpLock),
+		tenantSrvs: make(map[string]*serverSet),
+		externals:  make(map[string]map[string]*externalConn),
 	}
-	g.rebuildServersLocked()
+	g.builtinSrvs = g.buildServerSetLocked("")
 	g.handler = sdkmcp.NewStreamableHTTPHandler(func(r *http.Request) *sdkmcp.Server {
 		auth := authFromContext(r.Context())
 		rc := runContextFromContext(r.Context())
+		tenantID := auth.scope.TenantID
 		g.mu.RLock()
 		defer g.mu.RUnlock()
 		externalOnly := auth.vis == domain.VisibilityExternalSafe
 		includeAdmin := rc.ToolProfile != domain.ToolProfileStandard
-		if rc.AllowedToolsRestricted || len(rc.AllowedTools) > 0 || rc.toolAccess != nil && len(g.externals) != 0 {
-			return g.buildServerLocked(externalOnly, rc.AllowedToolsRestricted || len(rc.AllowedTools) > 0, rc.AllowedTools, rc.toolAccess, includeAdmin)
+		hasExternals := len(g.externals[tenantID]) > 0
+		if rc.AllowedToolsRestricted || len(rc.AllowedTools) > 0 || (rc.toolAccess != nil && hasExternals) {
+			return g.buildServerLocked(tenantID, externalOnly, rc.AllowedToolsRestricted || len(rc.AllowedTools) > 0, rc.AllowedTools, rc.toolAccess, includeAdmin)
+		}
+		set := &g.builtinSrvs
+		if hasExternals {
+			if ts, ok := g.tenantSrvs[tenantID]; ok && ts != nil {
+				set = ts
+			}
 		}
 		if externalOnly {
-			return g.externalSrv
+			return set.externalSrv
 		}
 		if !includeAdmin {
-			return g.standardSrv
+			return set.standardSrv
 		}
-		return g.privateSrv
+		return set.privateSrv
 	}, &sdkmcp.StreamableHTTPOptions{
 		Stateless:           true,
 		JSONResponse:        true,
@@ -450,11 +501,14 @@ func (g *Gateway) Close() error {
 		g.lifeCancel()
 	}
 	g.mu.Lock()
-	conns := make([]*externalConn, 0, len(g.externals))
-	for _, c := range g.externals {
-		conns = append(conns, c)
+	var conns []*externalConn
+	for _, byName := range g.externals {
+		for _, c := range byName {
+			conns = append(conns, c)
+		}
 	}
 	clear(g.externals)
+	clear(g.tenantSrvs)
 	g.mu.Unlock()
 
 	var errs []error
@@ -468,43 +522,222 @@ func (g *Gateway) Close() error {
 	return errors.Join(errs...)
 }
 
-// RegisterExternalServer connects to an external Streamable HTTP (or opted-in stdio) MCP server,
-// discovers its tools, and mounts them under `<name>__<tool>` on the Hub gateway.
-func (g *Gateway) RegisterExternalServer(ctx context.Context, cfg ExternalServerConfig) (ExternalServerInfo, error) {
-	cfg.Name = strings.TrimSpace(cfg.Name)
-	cfg.URL = strings.TrimSpace(cfg.URL)
-	cfg.Command = strings.TrimSpace(cfg.Command)
-	if cfg.Name == "" || (cfg.URL == "" && cfg.Command == "") {
-		return ExternalServerInfo{}, fmt.Errorf("name and either url or command required: %w", domain.ErrInvalidInput)
+func validateExternalServerName(name string) error {
+	if name == "" || len(name) > 64 || strings.Contains(name, "__") || strings.Contains(name, "..") {
+		return fmt.Errorf("invalid external MCP server name %q: %w", name, domain.ErrInvalidInput)
 	}
+	for i, r := range name {
+		isAlnum := (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')
+		isAllowedPunct := r == '-' || r == '_' || r == '.'
+		if i == 0 && !isAlnum {
+			return fmt.Errorf("external MCP server name must start with alphanumeric character: %w", domain.ErrInvalidInput)
+		}
+		if !isAlnum && !isAllowedPunct {
+			return fmt.Errorf("external MCP server name contains invalid character %q: %w", r, domain.ErrInvalidInput)
+		}
+	}
+	return nil
+}
+
+func (g *Gateway) lockExternalOp(tenantID, name string) func() {
+	key := tenantID + "\x00" + name
+	g.extOpsMu.Lock()
+	entry := g.extOps[key]
+	if entry == nil {
+		entry = &extOpLock{}
+		g.extOps[key] = entry
+	}
+	entry.refs++
+	g.extOpsMu.Unlock()
+
+	entry.mu.Lock()
+	return func() {
+		entry.mu.Unlock()
+		g.extOpsMu.Lock()
+		entry.refs--
+		if entry.refs == 0 {
+			delete(g.extOps, key)
+		}
+		g.extOpsMu.Unlock()
+	}
+}
+
+func stripURLQueriesFromText(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); {
+		idxHTTP := strings.Index(s[i:], "http://")
+		idxHTTPS := strings.Index(s[i:], "https://")
+		rel := -1
+		switch {
+		case idxHTTP >= 0 && idxHTTPS >= 0:
+			rel = min(idxHTTP, idxHTTPS)
+		case idxHTTP >= 0:
+			rel = idxHTTP
+		case idxHTTPS >= 0:
+			rel = idxHTTPS
+		}
+		if rel < 0 {
+			b.WriteString(s[i:])
+			break
+		}
+		start := i + rel
+		b.WriteString(s[i:start])
+		end := start
+		for end < len(s) {
+			c := s[end]
+			if c <= ' ' || c == '"' || c == '\'' || c == '>' || c == ')' || c == ']' || c == ',' {
+				break
+			}
+			end++
+		}
+		rawURL := s[start:end]
+		if q := strings.IndexByte(rawURL, '?'); q >= 0 {
+			b.WriteString(rawURL[:q])
+		} else {
+			b.WriteString(rawURL)
+		}
+		i = end
+	}
+	return b.String()
+}
+
+func sanitizeExternalMCPText(msg, connectURL, displayURL, bearerToken, rawQuery string) string {
+	if connectURL != "" && displayURL != "" && connectURL != displayURL {
+		msg = strings.ReplaceAll(msg, connectURL, displayURL)
+	}
+	msg = stripURLQueriesFromText(msg)
+
+	var longSecrets []string
+	if rawQuery != "" {
+		msg = strings.ReplaceAll(msg, "?"+rawQuery, "")
+		msg = strings.ReplaceAll(msg, rawQuery, "[REDACTED]")
+		for pair := range strings.SplitSeq(rawQuery, "&") {
+			k, rawVal, hasEq := strings.Cut(pair, "=")
+			if hasEq && rawVal != "" {
+				msg = strings.ReplaceAll(msg, k+"="+rawVal, k+"=[REDACTED]")
+				if len(rawVal) >= 8 {
+					longSecrets = append(longSecrets, rawVal)
+				}
+			}
+		}
+		if vals, qErr := url.ParseQuery(rawQuery); qErr == nil {
+			for k, vs := range vals {
+				for _, v := range vs {
+					if v == "" {
+						continue
+					}
+					msg = strings.ReplaceAll(msg, k+"="+v, k+"=[REDACTED]")
+					if esc := url.QueryEscape(v); esc != v {
+						msg = strings.ReplaceAll(msg, k+"="+esc, k+"=[REDACTED]")
+					}
+					if len(v) >= 8 {
+						longSecrets = append(longSecrets, v)
+					}
+				}
+			}
+		}
+	}
+	if bearerToken != "" {
+		msg = strings.ReplaceAll(msg, bearerToken, "[REDACTED]")
+		longSecrets = append(longSecrets, bearerToken)
+	}
+	return obs.RedactString(msg, longSecrets...)
+}
+
+func sanitizeExternalMCPError(err error, connectURL, displayURL, bearerToken, rawQuery string) error {
+	if err == nil {
+		return nil
+	}
+	msg := sanitizeExternalMCPText(err.Error(), connectURL, displayURL, bearerToken, rawQuery)
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return fmt.Errorf("%s: %w", msg, context.DeadlineExceeded)
+	case errors.Is(err, context.Canceled):
+		return fmt.Errorf("%s: %w", msg, context.Canceled)
+	default:
+		return errors.New(msg)
+	}
+}
+
+func computeExternalToolsSHA256(tools []*sdkmcp.Tool) string {
+	sorted := slices.Clone(tools)
+	slices.SortFunc(sorted, func(a, b *sdkmcp.Tool) int {
+		if a == nil && b == nil {
+			return 0
+		}
+		if a == nil {
+			return -1
+		}
+		if b == nil {
+			return 1
+		}
+		return strings.Compare(a.Name, b.Name)
+	})
+	h := sha256.New()
+	for _, t := range sorted {
+		if t == nil {
+			continue
+		}
+		_, _ = h.Write([]byte(t.Name))
+		_, _ = h.Write([]byte{0})
+		_, _ = h.Write([]byte(t.Description))
+		_, _ = h.Write([]byte{0})
+		if t.InputSchema != nil {
+			if raw, err := json.Marshal(t.InputSchema); err == nil {
+				val := jsontext.Value(raw)
+				if cErr := val.Canonicalize(); cErr == nil {
+					_, _ = h.Write(val)
+				} else {
+					_, _ = h.Write(raw)
+				}
+			}
+		}
+		_, _ = h.Write([]byte{'\n'})
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func (g *Gateway) connectExternalUpstream(ctx context.Context, cfg ExternalServerConfig, rawQuery string) (displayURL, connectURL string, sess *sdkmcp.ClientSession, tools []*sdkmcp.Tool, err error) {
 	client := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "alex-mcp-proxy", Version: "0.2.0"}, nil)
 	var transport sdkmcp.Transport
 	if cfg.URL != "" {
-		parsed, err := url.Parse(cfg.URL)
-		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" || parsed.User != nil || parsed.Fragment != "" {
-			return ExternalServerInfo{}, fmt.Errorf("mcp.proxy.url requires an HTTP(S) endpoint without credentials or fragment: %w", domain.ErrInvalidInput)
+		parsed, pErr := url.Parse(cfg.URL)
+		if pErr != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" || parsed.User != nil || parsed.Fragment != "" {
+			return "", "", nil, nil, fmt.Errorf("mcp.proxy.url requires an HTTP(S) endpoint without credentials or fragment: %w", domain.ErrInvalidInput)
 		}
+		connectParsed := *parsed
+		if rawQuery != "" && connectParsed.RawQuery == "" {
+			connectParsed.RawQuery = rawQuery
+		}
+		if rawQuery == "" {
+			rawQuery = connectParsed.RawQuery
+		}
+		connectURL = connectParsed.String()
 		httpClient := http.DefaultClient
-		if cfg.BearerToken != "" {
+		if cfg.BearerToken != "" || rawQuery != "" {
+			rt := http.DefaultTransport
+			if cfg.BearerToken != "" {
+				rt = bearerRoundTripper{base: http.DefaultTransport, token: cfg.BearerToken}
+			}
 			httpClient = &http.Client{
-				Transport: bearerRoundTripper{base: http.DefaultTransport, token: cfg.BearerToken},
-				// A bearer credential is only intended for the configured endpoint.
+				Transport: rt,
+				// Credentials (bearer or query parameters) are only intended for the configured endpoint.
 				CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 			}
 		}
 		transport = &sdkmcp.StreamableClientTransport{
-			Endpoint:             cfg.URL,
+			Endpoint:             connectURL,
 			HTTPClient:           httpClient,
 			DisableStandaloneSSE: true,
 		}
-		// The transport keeps query options, the shared directory only needs the endpoint.
+		// Strip query from stored/displayed URL so query credentials never leak into SQLite or listings.
 		parsed.RawQuery, parsed.ForceQuery = "", false
-		cfg.URL = parsed.String()
-		cfg.BearerToken = ""
+		displayURL = parsed.String()
 	} else {
 		if !g.deps.AllowStdioMCP {
 			g.deps.Metrics.SecurityDenials.WithLabelValues("mcp_stdio_disabled").Inc()
-			return ExternalServerInfo{}, fmt.Errorf("stdio MCP execution is disabled on Hub (use Streamable HTTP URL or explicitly enable --allow-stdio-mcp): %w", domain.ErrForbidden)
+			return "", "", nil, nil, fmt.Errorf("stdio MCP execution is disabled on Hub (use Streamable HTTP URL or explicitly enable --allow-stdio-mcp): %w", domain.ErrForbidden)
 		}
 		// Bind stdio child lifecycle to Gateway lifetime (g.Close()), never to an HTTP request context.
 		// #nosec G204 -- explicitly enabled by Hub owner via AllowStdioMCP.
@@ -512,74 +745,487 @@ func (g *Gateway) RegisterExternalServer(ctx context.Context, cfg ExternalServer
 			Command: exec.CommandContext(g.lifeCtx, cfg.Command, cfg.Args...),
 		}
 	}
-	sess, err := client.Connect(ctx, transport, nil)
+	sess, err = client.Connect(ctx, transport, nil)
 	if err != nil {
-		return ExternalServerInfo{}, fmt.Errorf("mcp.proxy.connect(%s): %w", cfg.Name, err)
+		return displayURL, connectURL, nil, nil, fmt.Errorf("mcp.proxy.connect(%s): %w", cfg.Name, sanitizeExternalMCPError(err, connectURL, displayURL, cfg.BearerToken, rawQuery))
 	}
 	listRes, err := sess.ListTools(ctx, nil)
 	if err != nil {
 		if closeErr := sess.Close(); closeErr != nil {
 			obs.Logger(ctx).Warn("close failed external mcp session", "name", cfg.Name, "err", closeErr)
 		}
-		return ExternalServerInfo{}, fmt.Errorf("mcp.proxy.list_tools(%s): %w", cfg.Name, err)
+		return displayURL, connectURL, nil, nil, fmt.Errorf("mcp.proxy.list_tools(%s): %w", cfg.Name, sanitizeExternalMCPError(err, connectURL, displayURL, cfg.BearerToken, rawQuery))
 	}
-
-	toolNames := make([]string, 0, len(listRes.Tools))
-	for _, t := range listRes.Tools {
-		toolNames = append(toolNames, cfg.Name+"__"+t.Name)
-	}
-
-	// Names are reusable. A new server with an old name must not inherit
-	// authorization for an earlier endpoint, tool set or credential.
-	policyKey := "mcp:" + domain.NewID()
-	var replaced *externalConn
-	g.mu.Lock()
-	if old, ok := g.externals[cfg.Name]; ok {
-		replaced = old
-	}
-	g.externals[cfg.Name] = &externalConn{
-		policyKey: policyKey,
-		cfg:       cfg,
-		session:   sess,
-		tools:     listRes.Tools,
-	}
-	g.rebuildServersLocked()
-	g.mu.Unlock()
-
-	if replaced != nil && replaced.session != nil {
-		if closeErr := replaced.session.Close(); closeErr != nil {
-			obs.Logger(ctx).Warn("close replaced external mcp session", "name", cfg.Name, "err", closeErr)
-		}
-	}
-
-	return ExternalServerInfo{
-		PolicyKey:    policyKey,
-		Name:         cfg.Name,
-		URL:          cfg.URL,
-		Command:      cfg.Command,
-		ExternalSafe: cfg.ExternalSafe,
-		Tools:        toolNames,
-	}, nil
+	return displayURL, connectURL, sess, listRes.Tools, nil
 }
 
-// ListExternalServers returns metadata for all mounted external MCP servers.
-func (g *Gateway) ListExternalServers() []ExternalServerInfo {
+// RegisterExternalServer connects to an external Streamable HTTP (or opted-in stdio) MCP server,
+// discovers its tools, persists its config (with credentials encrypted in Vault), and mounts it
+// strictly within scope.TenantID under `<name>__<tool>`.
+func (g *Gateway) RegisterExternalServer(ctx context.Context, scope domain.AuthScope, cfg ExternalServerConfig) (ExternalServerInfo, error) {
+	if strings.TrimSpace(scope.TenantID) == "" || strings.TrimSpace(scope.UserID) == "" {
+		return ExternalServerInfo{}, domain.ErrUnauthorized
+	}
+	cfg.Name = strings.TrimSpace(cfg.Name)
+	cfg.URL = strings.TrimSpace(cfg.URL)
+	cfg.Command = strings.TrimSpace(cfg.Command)
+	if cfg.Name == "" || (cfg.URL == "" && cfg.Command == "") {
+		return ExternalServerInfo{}, fmt.Errorf("name and either url or command required: %w", domain.ErrInvalidInput)
+	}
+	if err := validateExternalServerName(cfg.Name); err != nil {
+		return ExternalServerInfo{}, err
+	}
+	var rawQuery string
+	if cfg.URL != "" {
+		parsed, err := url.Parse(cfg.URL)
+		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" || parsed.User != nil || parsed.Fragment != "" {
+			return ExternalServerInfo{}, fmt.Errorf("mcp.proxy.url requires an HTTP(S) endpoint without credentials or fragment: %w", domain.ErrInvalidInput)
+		}
+		rawQuery = parsed.RawQuery
+	}
+	bearerToken := cfg.BearerToken
+	needsVault := bearerToken != "" || rawQuery != ""
+	if g.deps.ExternalMCP != nil && needsVault && g.deps.Secrets == nil {
+		return ExternalServerInfo{}, fmt.Errorf("vault secret store required to persist external MCP credentials: %w", domain.ErrForbidden)
+	}
+
+	displayURL, connectURL, sess, tools, err := g.connectExternalUpstream(ctx, cfg, rawQuery)
+	if err != nil {
+		return ExternalServerInfo{}, err
+	}
+	storedCfg := cfg
+	storedCfg.URL = displayURL
+	storedCfg.BearerToken = ""
+	toolsHash := computeExternalToolsSHA256(tools)
+
+	// Serialize DB + Vault + mount mutations per (tenant, name) so concurrent registrations
+	// never orphan Vault secrets or diverge between DB and memory.
+	unlock := g.lockExternalOp(scope.TenantID, cfg.Name)
+	defer unlock()
+
+	// Names are reusable. A new registration with an old name mints a fresh policy_key
+	// so it never silently inherits authorization from an earlier endpoint or credential.
+	serverID := domain.NewID()
+	policyKey := "mcp:" + domain.NewID()
+	var secretRef, oldSecretRef string
+
+	if g.deps.ExternalMCP != nil {
+		if existing, getErr := g.deps.ExternalMCP.GetExternalMCPServer(ctx, scope, cfg.Name); getErr == nil {
+			if existing.OwnerUserID != "" && existing.OwnerUserID != scope.UserID {
+				closeExternalSessionBestEffort(ctx, &externalConn{cfg: storedCfg, session: sess})
+				return ExternalServerInfo{}, domain.ErrForbidden
+			}
+			oldSecretRef = existing.BearerSecretRef
+		}
+		if needsVault {
+			secretRef = domain.MCPSecretName(serverID)
+			rawCreds, mErr := json.Marshal(externalMCPVaultSecret{
+				BearerToken: bearerToken,
+				RawQuery:    rawQuery,
+			})
+			if mErr != nil {
+				closeExternalSessionBestEffort(ctx, &externalConn{cfg: storedCfg, session: sess})
+				return ExternalServerInfo{}, fmt.Errorf("mcp.proxy.marshal_creds: %w", mErr)
+			}
+			if sErr := g.deps.Secrets.PutSecret(ctx, scope, domain.ReservedMCPSecretSpace, secretRef, "External MCP credentials for "+cfg.Name, rawCreds); sErr != nil {
+				closeExternalSessionBestEffort(ctx, &externalConn{cfg: storedCfg, session: sess})
+				return ExternalServerInfo{}, fmt.Errorf("mcp.proxy.store_creds: %w", sErr)
+			}
+			clear(rawCreds)
+		}
+		now := time.Now().UTC()
+		if uErr := g.deps.ExternalMCP.UpsertExternalMCPServer(ctx, scope, domain.ExternalMCPServer{
+			ID:              serverID,
+			TenantID:        scope.TenantID,
+			OwnerUserID:     scope.UserID,
+			Name:            storedCfg.Name,
+			PolicyKey:       policyKey,
+			URL:             storedCfg.URL,
+			Command:         storedCfg.Command,
+			Args:            storedCfg.Args,
+			BearerSecretRef: secretRef,
+			ToolsSHA256:     toolsHash,
+			ExternalSafe:    storedCfg.ExternalSafe,
+			CreatedAt:       now,
+			UpdatedAt:       now,
+		}); uErr != nil {
+			closeExternalSessionBestEffort(ctx, &externalConn{cfg: storedCfg, session: sess})
+			if secretRef != "" && g.deps.Secrets != nil {
+				if delErr := g.deps.Secrets.DeleteSecret(ctx, scope, domain.ReservedMCPSecretSpace, secretRef); delErr != nil && !errors.Is(delErr, domain.ErrNotFound) {
+					obs.Logger(ctx).Warn("rollback external mcp vault secret failed", "name", cfg.Name, "err", delErr)
+				}
+			}
+			return ExternalServerInfo{}, fmt.Errorf("mcp.proxy.persist(%s): %w", cfg.Name, uErr)
+		}
+		if oldSecretRef != "" && oldSecretRef != secretRef && g.deps.Secrets != nil {
+			if delErr := g.deps.Secrets.DeleteSecret(ctx, scope, domain.ReservedMCPSecretSpace, oldSecretRef); delErr != nil && !errors.Is(delErr, domain.ErrNotFound) {
+				obs.Logger(ctx).Warn("delete replaced external mcp vault secret failed", "name", cfg.Name, "err", delErr)
+			}
+		}
+	}
+
+	conn := &externalConn{
+		id:              serverID,
+		tenantID:        scope.TenantID,
+		ownerUserID:     scope.UserID,
+		policyKey:       policyKey,
+		bearerSecretRef: secretRef,
+		connectURL:      connectURL,
+		rawQuery:        rawQuery,
+		bearerToken:     bearerToken,
+		cfg:             storedCfg,
+		session:         sess,
+		tools:           tools,
+		status:          ExternalServerStatusConnected,
+	}
+	replaced := g.mountExternalConn(conn)
+	closeExternalSessionBestEffort(ctx, replaced)
+	return conn.info(), nil
+}
+
+// UnregisterExternalServer disconnects and removes a persisted external MCP server for scope.TenantID.
+func (g *Gateway) UnregisterExternalServer(ctx context.Context, scope domain.AuthScope, name string) error {
+	if strings.TrimSpace(scope.TenantID) == "" || strings.TrimSpace(scope.UserID) == "" {
+		return domain.ErrUnauthorized
+	}
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return domain.ErrInvalidInput
+	}
+	unlock := g.lockExternalOp(scope.TenantID, name)
+	defer unlock()
+
+	var found bool
+	var secretRef string
+	if g.deps.ExternalMCP != nil {
+		rec, err := g.deps.ExternalMCP.GetExternalMCPServer(ctx, scope, name)
+		if err != nil && !errors.Is(err, domain.ErrNotFound) {
+			return err
+		}
+		if err == nil {
+			if rec.OwnerUserID != "" && rec.OwnerUserID != scope.UserID {
+				return domain.ErrForbidden
+			}
+			found = true
+			secretRef = rec.BearerSecretRef
+			if delErr := g.deps.ExternalMCP.DeleteExternalMCPServer(ctx, scope, name); delErr != nil && !errors.Is(delErr, domain.ErrNotFound) {
+				return delErr
+			}
+		}
+	}
+
+	var removed *externalConn
+	g.mu.Lock()
+	if byName := g.externals[scope.TenantID]; byName != nil {
+		if c, ok := byName[name]; ok {
+			if !found && c.ownerUserID != "" && c.ownerUserID != scope.UserID {
+				g.mu.Unlock()
+				return domain.ErrForbidden
+			}
+			removed = c
+			found = true
+			delete(byName, name)
+			if len(byName) == 0 {
+				delete(g.externals, scope.TenantID)
+				delete(g.tenantSrvs, scope.TenantID)
+			} else {
+				g.rebuildTenantLocked(scope.TenantID)
+			}
+		}
+	}
+	g.mu.Unlock()
+
+	if !found {
+		return domain.ErrNotFound
+	}
+	if secretRef != "" && g.deps.Secrets != nil {
+		if delErr := g.deps.Secrets.DeleteSecret(ctx, scope, domain.ReservedMCPSecretSpace, secretRef); delErr != nil && !errors.Is(delErr, domain.ErrNotFound) {
+			obs.Logger(ctx).Warn("delete unregistered external mcp vault secret failed", "name", name, "err", delErr)
+		}
+	}
+	closeExternalSessionBestEffort(ctx, removed)
+	return nil
+}
+
+// ReconnectExternalServer reconnects a persisted external MCP server while preserving its stable PolicyKey
+// when its upstream tool catalog is unchanged (rotating PolicyKey if upstream tools/schemas changed).
+func (g *Gateway) ReconnectExternalServer(ctx context.Context, scope domain.AuthScope, name string) (ExternalServerInfo, error) {
+	if strings.TrimSpace(scope.TenantID) == "" || strings.TrimSpace(scope.UserID) == "" {
+		return ExternalServerInfo{}, domain.ErrUnauthorized
+	}
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return ExternalServerInfo{}, domain.ErrInvalidInput
+	}
+	if g.deps.ExternalMCP == nil {
+		return ExternalServerInfo{}, domain.ErrNotFound
+	}
+	rec, err := g.deps.ExternalMCP.GetExternalMCPServer(ctx, scope, name)
+	if err != nil {
+		return ExternalServerInfo{}, err
+	}
+	if rec.OwnerUserID != "" && rec.OwnerUserID != scope.UserID {
+		return ExternalServerInfo{}, domain.ErrForbidden
+	}
+	return g.connectPersistedServer(ctx, rec)
+}
+
+const (
+	restoreExternalTimeout     = 5 * time.Second
+	restoreExternalConcurrency = 8
+)
+
+// RestoreExternalServers loads all persisted external MCP servers on Hub startup, reconnecting
+// them with bounded concurrency and per-server timeout so offline servers never stall Hub boot.
+func (g *Gateway) RestoreExternalServers(ctx context.Context) error {
+	if g.deps.ExternalMCP == nil {
+		return nil
+	}
+	records, err := g.deps.ExternalMCP.ListAllExternalMCPServers(ctx)
+	if err != nil {
+		return fmt.Errorf("mcp.restore_external_servers: %w", err)
+	}
+	var eg errgroup.Group
+	eg.SetLimit(restoreExternalConcurrency)
+	for _, rec := range records {
+		if ctx.Err() != nil {
+			break
+		}
+		rec := rec
+		eg.Go(func() error {
+			if ctx.Err() != nil {
+				return nil
+			}
+			cCtx, cancel := context.WithTimeout(ctx, restoreExternalTimeout)
+			defer cancel()
+			info, connErr := g.connectPersistedServer(cCtx, rec)
+			if connErr != nil {
+				if errors.Is(connErr, domain.ErrNotFound) || errors.Is(connErr, domain.ErrConflict) {
+					return nil
+				}
+				obs.Logger(ctx).Warn("restore external mcp server failed; kept disconnected for manual reconnect",
+					"tenant_id", rec.TenantID, "name", rec.Name, "policy_key", rec.PolicyKey, "err", connErr)
+				return nil
+			}
+			obs.Logger(ctx).Info("restored external mcp server",
+				"tenant_id", rec.TenantID, "name", info.Name, "policy_key", info.PolicyKey, "tools", len(info.Tools))
+			return nil
+		})
+	}
+	return eg.Wait()
+}
+
+func (g *Gateway) connectPersistedServer(ctx context.Context, rec domain.ExternalMCPServer) (ExternalServerInfo, error) {
+	scope := domain.AuthScope{TenantID: rec.TenantID, UserID: rec.OwnerUserID}
+	mountIfCurrent := func(build func(dbCtx context.Context, live domain.ExternalMCPServer) (*externalConn, error)) (ExternalServerInfo, error) {
+		unlock := g.lockExternalOp(rec.TenantID, rec.Name)
+		defer unlock()
+		dbCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		live, getErr := g.deps.ExternalMCP.GetExternalMCPServer(dbCtx, scope, rec.Name)
+		if getErr != nil {
+			if errors.Is(getErr, domain.ErrNotFound) {
+				return ExternalServerInfo{}, domain.ErrNotFound
+			}
+			return ExternalServerInfo{}, getErr
+		}
+		if live.ID != rec.ID || live.PolicyKey != rec.PolicyKey {
+			return ExternalServerInfo{}, domain.ErrConflict
+		}
+		conn, bErr := build(dbCtx, live)
+		if bErr != nil {
+			return ExternalServerInfo{}, bErr
+		}
+		replaced := g.mountExternalConn(conn)
+		closeExternalSessionBestEffort(dbCtx, replaced)
+		return conn.info(), nil
+	}
+
+	cfg := ExternalServerConfig{
+		Name:         rec.Name,
+		URL:          rec.URL,
+		Command:      rec.Command,
+		Args:         slices.Clone(rec.Args),
+		ExternalSafe: rec.ExternalSafe,
+	}
+	var rawQuery string
+	if rec.BearerSecretRef != "" {
+		if g.deps.Secrets == nil {
+			info, mErr := mountIfCurrent(func(_ context.Context, live domain.ExternalMCPServer) (*externalConn, error) {
+				return g.disconnectedConn(live, "vault secret store unavailable"), nil
+			})
+			if mErr != nil {
+				return ExternalServerInfo{}, mErr
+			}
+			return info, fmt.Errorf("mcp.proxy.resolve_creds(%s): vault secret store unavailable", rec.Name)
+		}
+		raw, sErr := g.deps.Secrets.ResolveSecret(ctx, scope, domain.ReservedMCPSecretSpace, rec.BearerSecretRef)
+		if sErr != nil {
+			info, mErr := mountIfCurrent(func(_ context.Context, live domain.ExternalMCPServer) (*externalConn, error) {
+				return g.disconnectedConn(live, "failed to load encrypted credentials from Vault"), nil
+			})
+			if mErr != nil {
+				return ExternalServerInfo{}, mErr
+			}
+			return info, fmt.Errorf("mcp.proxy.resolve_creds(%s): %w", rec.Name, sErr)
+		}
+		var creds externalMCPVaultSecret
+		uErr := json.Unmarshal(raw, &creds)
+		clear(raw)
+		if uErr != nil {
+			info, mErr := mountIfCurrent(func(_ context.Context, live domain.ExternalMCPServer) (*externalConn, error) {
+				return g.disconnectedConn(live, "corrupt encrypted credentials in Vault"), nil
+			})
+			if mErr != nil {
+				return ExternalServerInfo{}, mErr
+			}
+			return info, fmt.Errorf("mcp.proxy.unmarshal_creds(%s): %w", rec.Name, uErr)
+		}
+		cfg.BearerToken = creds.BearerToken
+		rawQuery = creds.RawQuery
+	}
+
+	displayURL, connectURL, sess, tools, err := g.connectExternalUpstream(ctx, cfg, rawQuery)
+	if err != nil {
+		info, mErr := mountIfCurrent(func(_ context.Context, live domain.ExternalMCPServer) (*externalConn, error) {
+			return g.disconnectedConn(live, err.Error()), nil
+		})
+		if mErr != nil {
+			return ExternalServerInfo{}, mErr
+		}
+		return info, err
+	}
+	storedCfg := cfg
+	if displayURL != "" {
+		storedCfg.URL = displayURL
+	}
+	storedCfg.BearerToken = ""
+	newToolsHash := computeExternalToolsSHA256(tools)
+	var rotatedOldKey, rotatedNewKey string
+
+	info, mErr := mountIfCurrent(func(dbCtx context.Context, live domain.ExternalMCPServer) (*externalConn, error) {
+		effectivePolicyKey := live.PolicyKey
+		if live.ToolsSHA256 != "" && newToolsHash != live.ToolsSHA256 {
+			// Upstream tool catalog or schemas changed on reconnect: rotate policy_key so old
+			// tool_policies are purged and Space authorization must be explicitly re-approved.
+			rotatedOldKey = live.PolicyKey
+			effectivePolicyKey = "mcp:" + domain.NewID()
+			rotatedNewKey = effectivePolicyKey
+			obs.Logger(ctx).Warn("external mcp tool catalog changed on reconnect; rotated policy_key",
+				"tenant_id", live.TenantID, "name", live.Name, "old_policy_key", live.PolicyKey, "new_policy_key", effectivePolicyKey)
+		}
+		if effectivePolicyKey != live.PolicyKey || live.ToolsSHA256 != newToolsHash {
+			live.PolicyKey = effectivePolicyKey
+			live.ToolsSHA256 = newToolsHash
+			live.UpdatedAt = time.Now().UTC()
+			if uErr := g.deps.ExternalMCP.UpsertExternalMCPServer(dbCtx, scope, live); uErr != nil {
+				return nil, uErr
+			}
+		}
+		return &externalConn{
+			id:              live.ID,
+			tenantID:        live.TenantID,
+			ownerUserID:     live.OwnerUserID,
+			policyKey:       effectivePolicyKey,
+			bearerSecretRef: live.BearerSecretRef,
+			connectURL:      connectURL,
+			rawQuery:        rawQuery,
+			bearerToken:     cfg.BearerToken,
+			cfg:             storedCfg,
+			session:         sess,
+			tools:           tools,
+			status:          ExternalServerStatusConnected,
+		}, nil
+	})
+	if mErr != nil {
+		closeExternalSessionBestEffort(ctx, &externalConn{cfg: storedCfg, session: sess})
+		return ExternalServerInfo{}, mErr
+	}
+	if rotatedNewKey != "" && g.deps.OnPolicyRotated != nil {
+		g.deps.OnPolicyRotated(scope, rec.Name, rotatedOldKey, rotatedNewKey)
+	}
+	return info, nil
+}
+
+func (g *Gateway) disconnectedConn(rec domain.ExternalMCPServer, lastErr string) *externalConn {
+	return &externalConn{
+		id:              rec.ID,
+		tenantID:        rec.TenantID,
+		ownerUserID:     rec.OwnerUserID,
+		policyKey:       rec.PolicyKey,
+		bearerSecretRef: rec.BearerSecretRef,
+		cfg: ExternalServerConfig{
+			Name:         rec.Name,
+			URL:          rec.URL,
+			Command:      rec.Command,
+			Args:         slices.Clone(rec.Args),
+			ExternalSafe: rec.ExternalSafe,
+		},
+		status:    ExternalServerStatusDisconnected,
+		lastError: lastErr,
+	}
+}
+
+func closeExternalSessionBestEffort(ctx context.Context, conn *externalConn) {
+	if conn != nil && conn.session != nil {
+		if closeErr := conn.session.Close(); closeErr != nil {
+			obs.Logger(ctx).Warn("close replaced external mcp session", "name", conn.cfg.Name, "err", closeErr)
+		}
+	}
+}
+
+func (g *Gateway) mountExternalConn(conn *externalConn) *externalConn {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	byName := g.externals[conn.tenantID]
+	if byName == nil {
+		byName = make(map[string]*externalConn)
+		g.externals[conn.tenantID] = byName
+	}
+	replaced := byName[conn.cfg.Name]
+	byName[conn.cfg.Name] = conn
+	g.rebuildTenantLocked(conn.tenantID)
+	return replaced
+}
+
+func (c *externalConn) info() ExternalServerInfo {
+	names := make([]string, 0, len(c.tools))
+	for _, t := range c.tools {
+		names = append(names, c.cfg.Name+"__"+t.Name)
+	}
+	slices.Sort(names)
+	status := c.status
+	if status == "" {
+		if c.session != nil {
+			status = ExternalServerStatusConnected
+		} else {
+			status = ExternalServerStatusDisconnected
+		}
+	}
+	return ExternalServerInfo{
+		PolicyKey:    c.policyKey,
+		Name:         c.cfg.Name,
+		URL:          c.cfg.URL,
+		Command:      c.cfg.Command,
+		ExternalSafe: c.cfg.ExternalSafe,
+		Status:       status,
+		LastError:    c.lastError,
+		Tools:        names,
+	}
+}
+
+// ListExternalServers returns metadata for all registered external MCP servers visible to scope.TenantID.
+func (g *Gateway) ListExternalServers(scope domain.AuthScope) []ExternalServerInfo {
 	g.mu.RLock()
 	defer g.mu.RUnlock()
-	out := make([]ExternalServerInfo, 0, len(g.externals))
-	for _, c := range g.externals {
-		names := make([]string, 0, len(c.tools))
-		for _, t := range c.tools {
-			names = append(names, c.cfg.Name+"__"+t.Name)
-		}
-		out = append(out, ExternalServerInfo{
-			PolicyKey:    c.policyKey,
-			Name:         c.cfg.Name,
-			URL:          c.cfg.URL,
-			Command:      c.cfg.Command,
-			ExternalSafe: c.cfg.ExternalSafe,
-			Tools:        names,
-		})
+	byName := g.externals[scope.TenantID]
+	if len(byName) == 0 {
+		return []ExternalServerInfo{}
+	}
+	names := slices.Sorted(maps.Keys(byName))
+	out := make([]ExternalServerInfo, 0, len(names))
+	for _, name := range names {
+		out = append(out, byName[name].info())
 	}
 	return out
 }
@@ -619,13 +1265,28 @@ func (g *Gateway) ServeMCP(w http.ResponseWriter, r *http.Request, scope domain.
 	g.handler.ServeHTTP(w, req)
 }
 
-func (g *Gateway) rebuildServersLocked() {
-	g.privateSrv = g.buildServerLocked(false, false, nil, nil, true)
-	g.standardSrv = g.buildServerLocked(false, false, nil, nil, false)
-	g.externalSrv = g.buildServerLocked(true, false, nil, nil, false)
+func (g *Gateway) buildServerSetLocked(tenantID string) serverSet {
+	return serverSet{
+		privateSrv:  g.buildServerLocked(tenantID, false, false, nil, nil, true),
+		standardSrv: g.buildServerLocked(tenantID, false, false, nil, nil, false),
+		externalSrv: g.buildServerLocked(tenantID, true, false, nil, nil, false),
+	}
 }
 
-func (g *Gateway) buildServerLocked(externalOnly, restricted bool, allowedTools []string, toolAccess map[string]bool, includeAdmin bool) *sdkmcp.Server {
+func (g *Gateway) rebuildTenantLocked(tenantID string) {
+	if tenantID == "" {
+		g.builtinSrvs = g.buildServerSetLocked("")
+		return
+	}
+	if len(g.externals[tenantID]) == 0 {
+		delete(g.tenantSrvs, tenantID)
+		return
+	}
+	set := g.buildServerSetLocked(tenantID)
+	g.tenantSrvs[tenantID] = &set
+}
+
+func (g *Gateway) buildServerLocked(tenantID string, externalOnly, restricted bool, allowedTools []string, toolAccess map[string]bool, includeAdmin bool) *sdkmcp.Server {
 	srv := sdkmcp.NewServer(&sdkmcp.Implementation{
 		Name:    "alex-mcp",
 		Version: "0.2.0",
@@ -796,11 +1457,15 @@ func (g *Gateway) buildServerLocked(externalOnly, restricted bool, allowedTools 
 		}
 	}
 
-	// 3. External proxied MCP servers (sorted deterministically by server name then tool name
-	// so `tools/list` produces a byte-stable tool schema order for Prefix Prompt Cache).
-	extNames := slices.Sorted(maps.Keys(g.externals))
+	// 3. External proxied MCP servers scoped strictly to tenantID (sorted deterministically by
+	// server name then tool name so `tools/list` produces a byte-stable tool schema order).
+	tenantExternals := g.externals[tenantID]
+	extNames := slices.Sorted(maps.Keys(tenantExternals))
 	for _, extName := range extNames {
-		conn := g.externals[extName]
+		conn := tenantExternals[extName]
+		if conn == nil || conn.session == nil {
+			continue
+		}
 		if toolAccess != nil && !toolAccess[conn.policyKey] || externalOnly && !conn.cfg.ExternalSafe {
 			continue
 		}
@@ -820,12 +1485,20 @@ func (g *Gateway) buildServerLocked(externalOnly, restricted bool, allowedTools 
 			}
 			upstreamName := upTool.Name
 			session := conn.session
+			ownerTenant := conn.tenantID
+			connConnectURL := conn.connectURL
+			connDisplayURL := conn.cfg.URL
+			connBearer := conn.bearerToken
+			connRawQuery := conn.rawQuery
 			srv.AddTool(&cloned, func(ctx context.Context, req *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
-				// Check the current request even if the SDK retains a handler.
+				// Check tenant and tool policy on the current request even if the SDK retains a handler.
+				auth := authFromContext(ctx)
+				if auth.scope.TenantID != ownerTenant {
+					return nil, domain.ErrForbidden
+				}
 				if access := runContextFromContext(ctx).toolAccess; access != nil && !access[conn.policyKey] {
 					return nil, domain.ErrForbidden
 				}
-				auth := authFromContext(ctx)
 				start := time.Now()
 				var args any
 				if req.Params != nil && len(req.Params.Arguments) > 0 {
@@ -841,9 +1514,17 @@ func (g *Gateway) buildServerLocked(externalOnly, restricted bool, allowedTools 
 				status := "ok"
 				if err != nil {
 					status = "error"
+					err = sanitizeExternalMCPError(err, connConnectURL, connDisplayURL, connBearer, connRawQuery)
 				}
 				if res != nil && res.IsError {
 					status = "error"
+					for i, item := range res.Content {
+						if tc, ok := item.(*sdkmcp.TextContent); ok && tc != nil && tc.Text != "" {
+							cleaned := *tc
+							cleaned.Text = sanitizeExternalMCPText(tc.Text, connConnectURL, connDisplayURL, connBearer, connRawQuery)
+							res.Content[i] = &cleaned
+						}
+					}
 				}
 				g.recordCall(ctx, auth.scope, "mcp:"+conn.cfg.Name, upstreamName, status == "ok")
 				g.deps.Metrics.MCPToolCalls.WithLabelValues(proxyName, string(auth.vis), status).Inc()

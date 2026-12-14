@@ -538,7 +538,7 @@ func RunStoreContractSuite(t *testing.T, newStore Factory) {
 		}); err != nil {
 			t.Fatalf("CreateAccessToken: %v", err)
 		}
-		toks, err := st.Auth().ListAccessTokens(ctx, scope)
+		toks, err := st.Auth().ListAccessTokens(ctx, scope, true, 100)
 		if err != nil || len(toks) == 0 {
 			t.Fatalf("ListAccessTokens got %d err=%v", len(toks), err)
 		}
@@ -921,6 +921,115 @@ func RunStoreContractSuite(t *testing.T, newStore Factory) {
 		})
 		if err != nil || claimed2 || second.TurnID != "turn-first" {
 			t.Fatalf("second claim must not overwrite first: claimed=%v ref=%+v err=%v", claimed2, second, err)
+		}
+	})
+
+	t.Run("Wave4DurabilityAndBatchContracts", func(t *testing.T) {
+		ctx := context.Background()
+		scope := domain.DefaultAuthScope()
+		st := newStore(t)
+		now := time.Now().UTC().Truncate(time.Second)
+
+		// 1. Timer retry, transient defer, lease ownership & dead-letter contract.
+		tm := domain.Timer{ID: domain.NewID(), Kind: "thread.wakeup", Key: "c-tm", FireAt: now.Add(-time.Second), MaxAttempts: 2}
+		if err := st.Outbox().ScheduleTimer(ctx, scope, tm); err != nil {
+			t.Fatalf("ScheduleTimer: %v", err)
+		}
+		leased1, err := st.Outbox().LeaseDueTimers(ctx, now, 30*time.Second, 10)
+		if err != nil || len(leased1) != 1 {
+			t.Fatalf("LeaseDueTimers #1: %+v err=%v", leased1, err)
+		}
+		// Defer without burning attempt keeps attempts at 0.
+		if stDef, err := st.Outbox().DeferTimerWithoutAttempt(ctx, tm.ID, leased1[0].LeasedUntil, now.Add(time.Second), 24*time.Hour, "no node online", now); err != nil || stDef != domain.TimerStateScheduled {
+			t.Fatalf("DeferTimerWithoutAttempt: state=%s err=%v", stDef, err)
+		}
+		leased2, err := st.Outbox().LeaseDueTimers(ctx, now.Add(2*time.Second), 30*time.Second, 10)
+		if err != nil || len(leased2) != 1 || leased2[0].Attempts != 1 {
+			t.Fatalf("LeaseDueTimers after defer: %+v err=%v", leased2, err)
+		}
+		if st1, err := st.Outbox().RetryOrDeadLetterTimer(ctx, tm.ID, leased2[0].LeasedUntil, now.Add(3*time.Second), "err1", now.Add(2*time.Second)); err != nil || st1 != domain.TimerStateScheduled {
+			t.Fatalf("RetryOrDeadLetterTimer #1: state=%s err=%v", st1, err)
+		}
+		leased3, err := st.Outbox().LeaseDueTimers(ctx, now.Add(4*time.Second), 30*time.Second, 10)
+		if err != nil || len(leased3) != 1 {
+			t.Fatalf("LeaseDueTimers #2: %+v err=%v", leased3, err)
+		}
+		if st2, err := st.Outbox().RetryOrDeadLetterTimer(ctx, tm.ID, leased3[0].LeasedUntil, now.Add(8*time.Second), "err2", now.Add(4*time.Second)); err != nil || st2 != domain.TimerStateDeadLetter {
+			t.Fatalf("RetryOrDeadLetterTimer #2: state=%s err=%v", st2, err)
+		}
+		if dl, err := st.Outbox().CountDeadLetterTimers(ctx, scope); err != nil || dl != 1 {
+			t.Fatalf("CountDeadLetterTimers got %d err=%v", dl, err)
+		}
+
+		// 2. ExternalMCPServer contract.
+		ext := domain.ExternalMCPServer{
+			ID: domain.NewID(), TenantID: scope.TenantID, OwnerUserID: scope.UserID,
+			Name: "contract-ext", PolicyKey: "mcp:contract-1", URL: "https://mcp.example.test",
+			BearerSecretRef: domain.MCPSecretName("contract-ext"), ToolsSHA256: "abc123", CreatedAt: now, UpdatedAt: now,
+		}
+		if err := st.ExternalMCP().UpsertExternalMCPServer(ctx, scope, ext); err != nil {
+			t.Fatalf("UpsertExternalMCPServer: %v", err)
+		}
+		if got, err := st.ExternalMCP().GetExternalMCPServer(ctx, scope, "contract-ext"); err != nil || got.PolicyKey != "mcp:contract-1" || got.ToolsSHA256 != "abc123" {
+			t.Fatalf("GetExternalMCPServer: %+v err=%v", got, err)
+		}
+		if all, err := st.ExternalMCP().ListAllExternalMCPServers(ctx); err != nil || len(all) != 1 {
+			t.Fatalf("ListAllExternalMCPServers: %+v err=%v", all, err)
+		}
+		if err := st.ExternalMCP().DeleteExternalMCPServer(ctx, scope, "contract-ext"); err != nil {
+			t.Fatalf("DeleteExternalMCPServer: %v", err)
+		}
+
+		// 3. ApprovedSecretGrant atomic reserve / release / consume contract.
+		mID := domain.NewID()
+		if err := st.Matters().CreateMatter(ctx, scope, domain.Matter{
+			ID: mID, SpaceID: domain.SeedDefaultSpaceID, State: domain.MatterStateActive, Title: "secret-contract",
+		}); err != nil {
+			t.Fatalf("CreateMatter: %v", err)
+		}
+		grant := domain.ApprovedSecretGrant{
+			ID: domain.NewID(), TenantID: scope.TenantID, ActorUserID: scope.UserID, MatterID: mID, SpaceID: domain.SeedDefaultSpaceID,
+			SecretName: "API_TOKEN", GrantedByGateID: "gate-contract-1", CreatedAt: now,
+		}
+		if err := st.Gates().CreateApprovedSecretGrant(ctx, scope, grant); err != nil {
+			t.Fatalf("CreateApprovedSecretGrant: %v", err)
+		}
+		reserved1, err := st.Gates().ReservePendingSecretGrants(ctx, scope, mID, "run-c-1")
+		if err != nil || len(reserved1) != 1 || reserved1[0].ID != grant.ID || reserved1[0].ActorUserID != scope.UserID {
+			t.Fatalf("ReservePendingSecretGrants #1: %+v err=%v", reserved1, err)
+		}
+		// Second concurrent run must NOT see or steal the reserved grant!
+		if reserved2, err := st.Gates().ReservePendingSecretGrants(ctx, scope, mID, "run-c-2"); err != nil || len(reserved2) != 0 {
+			t.Fatalf("ReservePendingSecretGrants #2 must return 0, got %+v err=%v", reserved2, err)
+		}
+		// Releasing restores availability.
+		if rel, err := st.Gates().ReleaseReservedSecretGrants(ctx, scope, "run-c-1", nil); err != nil || rel != 1 {
+			t.Fatalf("ReleaseReservedSecretGrants: rel=%d err=%v", rel, err)
+		}
+		if reserved3, err := st.Gates().ReservePendingSecretGrants(ctx, scope, mID, "run-c-2"); err != nil || len(reserved3) != 1 {
+			t.Fatalf("ReservePendingSecretGrants after release: %+v err=%v", reserved3, err)
+		}
+		if n, err := st.Gates().ConsumeReservedSecretGrants(ctx, scope, "run-c-2", now); err != nil || n != 1 {
+			t.Fatalf("ConsumeReservedSecretGrants: n=%d err=%v", n, err)
+		}
+		if pendingAfter, err := st.Gates().ListPendingSecretGrants(ctx, scope, mID); err != nil || len(pendingAfter) != 0 {
+			t.Fatalf("ListPendingSecretGrants after consume: %+v err=%v", pendingAfter, err)
+		}
+
+		// 4. GetAccessTokenByID & PurgeExpiredEphemeralAccessTokens contract.
+		revAt := now.Add(-48 * time.Hour)
+		ephID := domain.NewID()
+		if err := st.Auth().CreateAccessToken(ctx, domain.AccessTokenRecord{
+			ID: ephID, TenantID: scope.TenantID, UserID: scope.UserID, Name: "run-mcp:contract-old",
+			TokenHash: "hash-contract-eph", Scopes: []string{"mcp:private"}, RevokedAt: &revAt, CreatedAt: revAt,
+		}); err != nil {
+			t.Fatalf("CreateAccessToken(eph): %v", err)
+		}
+		if got, err := st.Auth().GetAccessTokenByID(ctx, scope, ephID); err != nil || got.ID != ephID {
+			t.Fatalf("GetAccessTokenByID: %+v err=%v", got, err)
+		}
+		if purged, err := st.Auth().PurgeExpiredEphemeralAccessTokens(ctx, scope, now.Add(-24*time.Hour), 50); err != nil || purged != 1 {
+			t.Fatalf("PurgeExpiredEphemeralAccessTokens: purged=%d err=%v", purged, err)
 		}
 	})
 }

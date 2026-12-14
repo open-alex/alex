@@ -407,19 +407,23 @@ type outboxRow struct {
 func (outboxRow) TableName() string { return "outbox" }
 
 type timerRow struct {
-	OwnerUserID string `gorm:"column:owner_user_id"`
-	ID          string `gorm:"column:id;primaryKey"`
-	TenantID    string `gorm:"column:tenant_id"`
-	Kind        string `gorm:"column:kind"`
-	State       string `gorm:"column:state"`
-	Key         string `gorm:"column:key"`
-	CancelOnKey string `gorm:"column:cancel_on_key"`
-	PayloadJSON string `gorm:"column:payload_json"`
-	TraceID     string `gorm:"column:trace_id"`
-	FireAt      int64  `gorm:"column:fire_at"`
-	LeasedUntil *int64 `gorm:"column:leased_until"`
-	CreatedAt   int64  `gorm:"column:created_at"`
-	UpdatedAt   int64  `gorm:"column:updated_at"`
+	OwnerUserID   string `gorm:"column:owner_user_id"`
+	ID            string `gorm:"column:id;primaryKey"`
+	TenantID      string `gorm:"column:tenant_id"`
+	Kind          string `gorm:"column:kind"`
+	State         string `gorm:"column:state"`
+	Key           string `gorm:"column:key"`
+	CancelOnKey   string `gorm:"column:cancel_on_key"`
+	PayloadJSON   string `gorm:"column:payload_json"`
+	TraceID       string `gorm:"column:trace_id"`
+	FireAt        int64  `gorm:"column:fire_at"`
+	LeasedUntil   *int64 `gorm:"column:leased_until"`
+	Attempts      int    `gorm:"column:attempts"`
+	MaxAttempts   int    `gorm:"column:max_attempts"`
+	LastError     string `gorm:"column:last_error"`
+	FirstFailedAt *int64 `gorm:"column:first_failed_at"`
+	CreatedAt     int64  `gorm:"column:created_at"`
+	UpdatedAt     int64  `gorm:"column:updated_at"`
 }
 
 func (timerRow) TableName() string { return "timers" }
@@ -726,3 +730,37 @@ type capabilityProfileRow struct {
 }
 
 func (capabilityProfileRow) TableName() string { return "capability_profiles" }
+
+type externalMCPServerRow struct {
+	ID              string `gorm:"column:id;primaryKey"`
+	TenantID        string `gorm:"column:tenant_id"`
+	OwnerUserID     string `gorm:"column:owner_user_id"`
+	Name            string `gorm:"column:name"`
+	PolicyKey       string `gorm:"column:policy_key"`
+	URL             string `gorm:"column:url"`
+	Command         string `gorm:"column:command"`
+	ArgsJSON        string `gorm:"column:args_json"`
+	BearerSecretRef string `gorm:"column:bearer_secret_ref"`
+	ToolsSHA256     string `gorm:"column:tools_sha256"`
+	ExternalSafe    int    `gorm:"column:external_safe"`
+	CreatedAt       int64  `gorm:"column:created_at"`
+	UpdatedAt       int64  `gorm:"column:updated_at"`
+}
+
+func (externalMCPServerRow) TableName() string { return "external_mcp_servers" }
+
+type approvedSecretGrantRow struct {
+	ID              string `gorm:"column:id;primaryKey"`
+	TenantID        string `gorm:"column:tenant_id"`
+	ActorUserID     string `gorm:"column:actor_user_id"`
+	MatterID        string `gorm:"column:matter_id"`
+	SpaceID         string `gorm:"column:space_id"`
+	SecretName      string `gorm:"column:secret_name"`
+	GrantedByGateID string `gorm:"column:granted_by_gate_id"`
+	ReservedByRunID string `gorm:"column:reserved_by_run_id"`
+	ConsumedByRunID string `gorm:"column:consumed_by_run_id"`
+	ConsumedAt      *int64 `gorm:"column:consumed_at"`
+	CreatedAt       int64  `gorm:"column:created_at"`
+}
+
+func (approvedSecretGrantRow) TableName() string { return "approved_secret_grants" }

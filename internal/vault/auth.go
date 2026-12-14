@@ -381,9 +381,18 @@ func (a *AuthService) AuthenticateSession(ctx context.Context, rawSessionToken, 
 	return info.Scope, nil
 }
 
-// ListAccessTokens returns all access tokens belonging to scope (newest first).
+// GetAccessTokenByID returns one access token belonging to scope by its ID in O(1).
+func (a *AuthService) GetAccessTokenByID(ctx context.Context, scope domain.AuthScope, tokenID string) (domain.AccessTokenRecord, error) {
+	tokenID = strings.TrimSpace(tokenID)
+	if tokenID == "" {
+		return domain.AccessTokenRecord{}, domain.ErrNotFound
+	}
+	return a.repo.GetAccessTokenByID(ctx, scope, tokenID)
+}
+
+// ListAccessTokens returns access tokens belonging to scope (newest first), filtering ephemeral run tokens in SQL.
 func (a *AuthService) ListAccessTokens(ctx context.Context, scope domain.AuthScope, includeEphemeral bool) ([]domain.AccessTokenRecord, error) {
-	all, err := a.repo.ListAccessTokens(ctx, scope)
+	all, err := a.repo.ListAccessTokens(ctx, scope, includeEphemeral, 500)
 	if err != nil {
 		return nil, fmt.Errorf("vault.list_access_tokens: %w", err)
 	}
@@ -397,6 +406,19 @@ func (a *AuthService) ListAccessTokens(ctx context.Context, scope domain.AuthSco
 		}
 	}
 	return filtered, nil
+}
+
+// PurgeExpiredEphemeralAccessTokens deletes old revoked/expired per-run MCP tokens in bounded batches.
+func (a *AuthService) PurgeExpiredEphemeralAccessTokens(ctx context.Context, scope domain.AuthScope, retention time.Duration, limit int) (int64, error) {
+	if retention < 0 {
+		retention = 0
+	}
+	cutoff := a.now().Add(-retention)
+	n, err := a.repo.PurgeExpiredEphemeralAccessTokens(ctx, scope, cutoff, limit)
+	if err != nil {
+		return 0, fmt.Errorf("vault.purge_ephemeral_access_tokens: %w", err)
+	}
+	return n, nil
 }
 
 // RevokeAccessToken revokes tokenID and cascades revocation to every active browser session issued from it.

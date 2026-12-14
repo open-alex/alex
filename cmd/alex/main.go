@@ -254,8 +254,20 @@ func newHubCmd(homeOverride *string) *cobra.Command {
 			if err := srv.NodeHub().ResetStaleOnlineState(ctx, domain.DefaultAuthScope()); err != nil {
 				return fmt.Errorf("reset stale node state on startup: %w", err)
 			}
+			if err := srv.RestoreExternalMCPServers(ctx); err != nil {
+				obs.Logger(ctx).Warn("restore external mcp servers failed", "err", err)
+			}
+			if purged, pErr := auth.PurgeExpiredEphemeralAccessTokens(ctx, domain.DefaultAuthScope(), 24*time.Hour, 500); pErr != nil {
+				obs.Logger(ctx).Warn("startup purge expired ephemeral access tokens failed", "err", pErr)
+			} else if purged > 0 {
+				obs.Logger(ctx).Info("purged expired ephemeral access tokens on startup", "count", purged)
+			}
 
-			worker := reactor.NewWorker(st.Outbox(), metrics)
+			worker := reactor.NewWorker(st.Outbox(), metrics).WithOnTimerDeadLetter(func(cbCtx context.Context, tm domain.Timer, errMsg string) {
+				eng.RecordTimerDeadLetter(cbCtx, tm, errMsg)
+				srv.PublishNotice("decision.timer.dead_letter",
+					fmt.Sprintf("定时任务 %s（%s）多次失败已停止自动重试：%s", tm.ID, tm.Kind, errMsg))
+			})
 			worker.RegisterOutboxHandler(engine.OutboxTopicNodeStartRun, srv.NodeHub().HandleStartRunOutbox)
 			worker.RegisterOutboxHandler(engine.OutboxTopicNodeCancelRun, srv.NodeHub().HandleCancelRunOutbox)
 			worker.RegisterOutboxHandler(engine.OutboxTopicNodeResolvePermission, srv.NodeHub().HandleResolvePermissionOutbox)
@@ -302,6 +314,14 @@ func newHubCmd(homeOverride *string) *cobra.Command {
 					case <-gcTicker.C:
 						if removed := eng.PruneExpiredDraftArtifacts(workCtx, 100); removed > 0 {
 							obs.Logger(ctx).Info("pruned expired draft attachments", "count", removed)
+						}
+						if purged, pErr := auth.PurgeExpiredEphemeralAccessTokens(workCtx, domain.DefaultAuthScope(), 24*time.Hour, 500); pErr != nil {
+							obs.Logger(ctx).Warn("periodic purge expired ephemeral access tokens failed", "err", pErr)
+						} else if purged > 0 {
+							obs.Logger(ctx).Info("purged expired ephemeral access tokens", "count", purged)
+						}
+						if optErr := st.Optimize(workCtx); optErr != nil {
+							obs.Logger(ctx).Warn("periodic sqlite pragma optimize failed", "err", optErr)
 						}
 					case <-profileTicker.C:
 						refreshed, skipped, failed := eng.SweepRepositoryProfiles(workCtx, domain.DefaultAuthScope())

@@ -30,6 +30,7 @@ const (
 	defaultBusyTimeoutMS = 5000
 	defaultReadConns     = 4
 	defaultListLimit     = 100
+	maxSafeListRows      = 2000
 )
 
 // Store implements domain.Store with a serialized SQLite WAL writer and read-only pool.
@@ -60,6 +61,9 @@ func Open(ctx context.Context, dbPath string, metrics *obs.Metrics) (*Store, err
 
 	if err := applyMigrations(ctx, writerSQL); err != nil {
 		return nil, fmt.Errorf("sqlite.migrate(%s): %w", dbPath, errors.Join(err, writerSQL.Close()))
+	}
+	if _, err := writerSQL.ExecContext(ctx, "PRAGMA optimize=0x10002"); err != nil {
+		obs.Logger(ctx).Warn("sqlite initial pragma optimize failed", "err", err)
 	}
 
 	readerDSN := fmt.Sprintf(
@@ -150,8 +154,24 @@ func applyMigrations(ctx context.Context, db *sql.DB) error {
 	return nil
 }
 
-// Close closes both SQLite read and write pools.
+// Optimize runs SQLite PRAGMA optimize to keep query planner statistics fresh on long-running Hubs.
+func (s *Store) Optimize(ctx context.Context) error {
+	if s.writerSQL == nil {
+		return nil
+	}
+	if _, err := s.writerSQL.ExecContext(ctx, "PRAGMA optimize"); err != nil {
+		return fmt.Errorf("sqlite.optimize: %w", err)
+	}
+	return nil
+}
+
+// Close runs SQLite PRAGMA optimize best-effort and closes both SQLite read and write pools.
 func (s *Store) Close() error {
+	if s.writerSQL != nil {
+		if _, err := s.writerSQL.ExecContext(context.Background(), "PRAGMA optimize"); err != nil {
+			obs.Logger(context.Background()).Debug("sqlite close pragma optimize skipped", "err", err)
+		}
+	}
 	return errors.Join(s.readerSQL.Close(), s.writerSQL.Close())
 }
 
@@ -280,6 +300,9 @@ func (s *Store) MergeQueue() domain.MergeQueueRepo { return s.rootBundle() }
 // Channels returns the ChannelRepo handle.
 func (s *Store) Channels() domain.ChannelRepo { return s.rootBundle() }
 
+// ExternalMCP returns the ExternalMCPRepo handle.
+func (s *Store) ExternalMCP() domain.ExternalMCPRepo { return s.rootBundle() }
+
 func (s *Store) classifyErr(err error) error {
 	if err == nil {
 		return nil
@@ -328,6 +351,7 @@ func (b *repoBundle) Outbox() domain.OutboxTimerRepo             { return b }
 func (b *repoBundle) Auth() domain.AuthRepo                      { return b }
 func (b *repoBundle) MergeQueue() domain.MergeQueueRepo          { return b }
 func (b *repoBundle) Channels() domain.ChannelRepo               { return b }
+func (b *repoBundle) ExternalMCP() domain.ExternalMCPRepo        { return b }
 
 func marshalJSONString(v any) (string, error) {
 	raw, err := json.Marshal(v)

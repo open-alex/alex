@@ -182,7 +182,7 @@ func TestDoctorCommand(t *testing.T) {
 			}
 
 			lines := strings.Split(strings.TrimSuffix(raw, "\n"), "\n")
-			const expectedLineCount = 13
+			const expectedLineCount = 14
 			if len(lines) != expectedLineCount {
 				t.Fatalf("text line count = %d, want %d (raw=%q)", len(lines), expectedLineCount, raw)
 			}
@@ -228,6 +228,9 @@ func TestDoctorCommand(t *testing.T) {
 			}
 			if want := fmt.Sprintf("overdue_timers=%d", tt.want.overdueTimers); lines[12] != want {
 				t.Errorf("line[12] = %q, want %q", lines[12], want)
+			}
+			if want := "dead_letter_timers=0"; lines[13] != want {
+				t.Errorf("line[13] = %q, want %q", lines[13], want)
 			}
 		})
 	}
@@ -276,7 +279,8 @@ func TestWriteDoctorReport(t *testing.T) {
 				"brain_docs=5\n" +
 				"local_harnesses=agy,codex,mock\n" +
 				"scheduled_timers=2\n" +
-				"overdue_timers=1\n",
+				"overdue_timers=1\n" +
+				"dead_letter_timers=0\n",
 		},
 		{
 			name: "json format normalizes nil harnesses to empty array and keeps null disk bytes",

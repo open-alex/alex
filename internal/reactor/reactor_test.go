@@ -17,15 +17,17 @@ import (
 // fakeOutboxRepo is an in-memory OutboxTimerRepo designed for Go 1.27 testing/synctest bubbles
 // (zero external disk/network I/O, deterministic virtual clock).
 type fakeOutboxRepo struct {
-	mu     sync.Mutex
-	outbox map[string]domain.OutboxTask
-	timers map[string]domain.Timer
+	mu          sync.Mutex
+	outbox      map[string]domain.OutboxTask
+	timers      map[string]domain.Timer
+	firstFailed map[string]time.Time
 }
 
 func newFakeOutboxRepo() *fakeOutboxRepo {
 	return &fakeOutboxRepo{
-		outbox: make(map[string]domain.OutboxTask),
-		timers: make(map[string]domain.Timer),
+		outbox:      make(map[string]domain.OutboxTask),
+		timers:      make(map[string]domain.Timer),
+		firstFailed: make(map[string]time.Time),
 	}
 }
 
@@ -150,10 +152,25 @@ func (f *fakeOutboxRepo) LeaseDueTimers(_ context.Context, now time.Time, leaseT
 	defer f.mu.Unlock()
 	var due []domain.Timer
 	for id, tm := range f.timers {
+		if tm.State == domain.TimerStateLeased && tm.LeasedUntil != nil && !tm.LeasedUntil.After(now) {
+			if tm.MaxAttempts > 0 && tm.Attempts >= tm.MaxAttempts {
+				tm.State = domain.TimerStateDeadLetter
+				tm.LeasedUntil = nil
+				f.timers[id] = tm
+				continue
+			}
+			tm.State = domain.TimerStateScheduled
+			tm.LeasedUntil = nil
+			f.timers[id] = tm
+		}
 		if tm.State == domain.TimerStateScheduled && !tm.FireAt.After(now) {
 			until := now.Add(leaseTTL)
 			tm.State = domain.TimerStateLeased
 			tm.LeasedUntil = &until
+			tm.Attempts++
+			if tm.MaxAttempts <= 0 {
+				tm.MaxAttempts = 5
+			}
 			f.timers[id] = tm
 			due = append(due, tm)
 		}
@@ -168,6 +185,62 @@ func (f *fakeOutboxRepo) MarkTimerFired(_ context.Context, id string, _ time.Tim
 	tm.State = domain.TimerStateFired
 	f.timers[id] = tm
 	return nil
+}
+
+func (f *fakeOutboxRepo) RetryOrDeadLetterTimer(_ context.Context, id string, expectedLeasedUntil *time.Time, nextFireAt time.Time, errMsg string, _ time.Time) (domain.TimerState, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	tm := f.timers[id]
+	if expectedLeasedUntil != nil && (tm.LeasedUntil == nil || !tm.LeasedUntil.Equal(*expectedLeasedUntil)) {
+		return "", domain.ErrConflict
+	}
+	maxAtt := tm.MaxAttempts
+	if maxAtt <= 0 {
+		maxAtt = 5
+	}
+	if tm.Attempts >= maxAtt {
+		tm.State = domain.TimerStateDeadLetter
+	} else {
+		tm.State = domain.TimerStateScheduled
+		tm.FireAt = nextFireAt
+	}
+	tm.LeasedUntil = nil
+	tm.LastError = errMsg
+	f.timers[id] = tm
+	return tm.State, nil
+}
+
+func (f *fakeOutboxRepo) DeferTimerWithoutAttempt(_ context.Context, id string, expectedLeasedUntil *time.Time, nextFireAt time.Time, maxDeferWindow time.Duration, errMsg string, updatedAt time.Time) (domain.TimerState, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	tm := f.timers[id]
+	if expectedLeasedUntil != nil && (tm.LeasedUntil == nil || !tm.LeasedUntil.Equal(*expectedLeasedUntil)) {
+		return "", domain.ErrConflict
+	}
+	if f.firstFailed == nil {
+		f.firstFailed = make(map[string]time.Time)
+	}
+	first, ok := f.firstFailed[id]
+	if !ok {
+		f.firstFailed[id] = updatedAt
+		first = updatedAt
+	}
+	if maxDeferWindow > 0 && updatedAt.Sub(first) >= maxDeferWindow {
+		tm.State = domain.TimerStateDeadLetter
+		tm.LeasedUntil = nil
+		tm.LastError = errMsg
+		f.timers[id] = tm
+		return domain.TimerStateDeadLetter, nil
+	}
+	tm.State = domain.TimerStateScheduled
+	tm.LeasedUntil = nil
+	if tm.Attempts > 0 {
+		tm.Attempts--
+	}
+	tm.FireAt = nextFireAt
+	tm.LastError = errMsg
+	f.timers[id] = tm
+	return domain.TimerStateScheduled, nil
 }
 
 func TestReactorOutboxRetryAndCancelableTimerWithSynctest(t *testing.T) {

@@ -10,6 +10,15 @@ import (
 // so agent MCP tools (alex_secret_list / alex_secret_use) and general Vault listings never expose them.
 const ReservedChannelSecretSpace = "_system_channels"
 
+// ReservedMCPSecretSpace isolates encrypted external MCP upstream credentials (bearer tokens / query auth)
+// inside Vault so neither SQLite nor agent Vault tools can ever access them.
+const ReservedMCPSecretSpace = "_system_mcp"
+
+// MCPSecretName builds the Vault secret name for an external MCP server's encrypted credentials.
+func MCPSecretName(serverID string) string {
+	return "mcp." + strings.TrimSpace(serverID) + ".auth"
+}
+
 // IsReservedSecretSpace reports whether spaceID is reserved for internal Hub credentials.
 func IsReservedSecretSpace(spaceID string) bool {
 	return strings.HasPrefix(strings.TrimSpace(spaceID), "_")

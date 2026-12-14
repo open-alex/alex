@@ -353,25 +353,38 @@ func brainSpaceFromPath(docPath string) string {
 	return "shared"
 }
 
-func (s *Server) handleListExternalMCP(w http.ResponseWriter, _ *http.Request, _ domain.AuthScope) {
-	list := s.mcpGW.ListExternalServers()
+func toExternalMCPServerDTO(item mcp.ExternalServerInfo) openapi.ExternalMCPServerDTO {
+	u := item.URL
+	c := item.Command
+	dto := openapi.ExternalMCPServerDTO{
+		PolicyKey:    item.PolicyKey,
+		Name:         item.Name,
+		Url:          &u,
+		Command:      &c,
+		ExternalSafe: item.ExternalSafe,
+		Tools:        item.Tools,
+	}
+	if item.Status != "" {
+		st := openapi.ExternalMCPServerDTOStatus(item.Status)
+		dto.Status = &st
+	}
+	if item.LastError != "" {
+		le := item.LastError
+		dto.LastError = &le
+	}
+	return dto
+}
+
+func (s *Server) handleListExternalMCP(w http.ResponseWriter, _ *http.Request, scope domain.AuthScope) {
+	list := s.mcpGW.ListExternalServers(scope)
 	out := make([]openapi.ExternalMCPServerDTO, 0, len(list))
 	for _, item := range list {
-		u := item.URL
-		c := item.Command
-		out = append(out, openapi.ExternalMCPServerDTO{
-			PolicyKey:    item.PolicyKey,
-			Name:         item.Name,
-			Url:          &u,
-			Command:      &c,
-			ExternalSafe: item.ExternalSafe,
-			Tools:        item.Tools,
-		})
+		out = append(out, toExternalMCPServerDTO(item))
 	}
 	writeJSON(w, http.StatusOK, out)
 }
 
-func (s *Server) handleRegisterExternalMCP(w http.ResponseWriter, r *http.Request, _ domain.AuthScope) {
+func (s *Server) handleRegisterExternalMCP(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
 	var req openapi.RegisterExternalMCPRequest
 	if err := readJSON(w, r, &req); err != nil {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
@@ -393,7 +406,7 @@ func (s *Server) handleRegisterExternalMCP(w http.ResponseWriter, r *http.Reques
 	if req.ExternalSafe != nil {
 		cfg.ExternalSafe = *req.ExternalSafe
 	}
-	info, err := s.mcpGW.RegisterExternalServer(r.Context(), cfg)
+	info, err := s.mcpGW.RegisterExternalServer(r.Context(), scope, cfg)
 	if err != nil {
 		code := http.StatusBadRequest
 		if errors.Is(err, domain.ErrForbidden) {
@@ -402,16 +415,30 @@ func (s *Server) handleRegisterExternalMCP(w http.ResponseWriter, r *http.Reques
 		writeJSONError(w, code, err.Error())
 		return
 	}
-	u := info.URL
-	c := info.Command
-	writeJSON(w, http.StatusCreated, openapi.ExternalMCPServerDTO{
-		PolicyKey:    info.PolicyKey,
-		Name:         info.Name,
-		Url:          &u,
-		Command:      &c,
-		ExternalSafe: info.ExternalSafe,
-		Tools:        info.Tools,
-	})
+	writeJSON(w, http.StatusCreated, toExternalMCPServerDTO(info))
+}
+
+func (s *Server) handleUnregisterExternalMCP(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	name := strings.TrimSpace(r.PathValue("name"))
+	if err := s.mcpGW.UnregisterExternalServer(r.Context(), scope, name); err != nil {
+		writeJSONError(w, statusForDomainErr(err), err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleReconnectExternalMCP(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {
+	name := strings.TrimSpace(r.PathValue("name"))
+	info, err := s.mcpGW.ReconnectExternalServer(r.Context(), scope, name)
+	if err != nil {
+		code := statusForDomainErr(err)
+		if code == http.StatusInternalServerError {
+			code = http.StatusBadGateway
+		}
+		writeJSONError(w, code, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, toExternalMCPServerDTO(info))
 }
 
 func (s *Server) handleListVaultSecrets(w http.ResponseWriter, r *http.Request, scope domain.AuthScope) {

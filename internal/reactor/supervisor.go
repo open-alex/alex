@@ -22,6 +22,7 @@ const (
 	defaultMaxConsecutiveToolFail = 5
 	defaultMaxRepeatedToolSig     = 8
 	defaultWatchdogEventWindow    = 40
+	maxTrackedAlertKeys           = 4096
 )
 
 // StallEscalator is the narrow Engine port used by Supervisor to open an urgent stall Gate.
@@ -134,7 +135,7 @@ func (s *Supervisor) CheckOnce(ctx context.Context, scope domain.AuthScope) erro
 		}
 	}
 
-	// 2. Outbox dead-letter watchdog.
+	// 2. Outbox & timer dead-letter watchdog.
 	deadCount, err := s.store.Outbox().CountDeadLetters(ctx, scope)
 	if err != nil {
 		return fmt.Errorf("supervisor.count_dead_letters: %w", err)
@@ -142,6 +143,14 @@ func (s *Supervisor) CheckOnce(ctx context.Context, scope domain.AuthScope) erro
 	if deadCount > 0 {
 		s.emitThrottledWatchdog(ctx, scope, "dead_letter", "system.watchdog.dead_letter",
 			fmt.Sprintf("Outbox has %d dead-letter task(s) requiring attention", deadCount), now)
+	}
+	deadTimers, err := s.store.Outbox().CountDeadLetterTimers(ctx, scope)
+	if err != nil {
+		return fmt.Errorf("supervisor.count_dead_letter_timers: %w", err)
+	}
+	if deadTimers > 0 {
+		s.emitThrottledWatchdog(ctx, scope, "dead_letter_timers", "system.watchdog.dead_letter_timers",
+			fmt.Sprintf("Reactor has %d dead-letter timer(s) requiring attention", deadTimers), now)
 	}
 
 	// 3. Low-disk online Node watchdog.
@@ -187,6 +196,9 @@ func (s *Supervisor) emitThrottledWatchdog(ctx context.Context, scope domain.Aut
 	if prev, ok := s.lastAlert[key]; ok && now.Sub(prev) < s.cfg.AlertCooldown {
 		s.mu.Unlock()
 		return
+	}
+	if _, exists := s.lastAlert[key]; !exists && len(s.lastAlert) >= maxTrackedAlertKeys {
+		evictTimestampMap(s.lastAlert, now, s.cfg.AlertCooldown, maxTrackedAlertKeys-1)
 	}
 	s.lastAlert[key] = now
 	s.mu.Unlock()

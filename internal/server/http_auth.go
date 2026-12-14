@@ -132,13 +132,8 @@ func (s *Server) resolveCallerAuth(ctx context.Context, r *http.Request, scope d
 	}
 	scopes := []string{vault.ScopeAPIFull}
 	if info.AccessTokenID != "" {
-		if tokens, listErr := s.auth.ListAccessTokens(ctx, scope, true); listErr == nil {
-			for _, t := range tokens {
-				if t.ID == info.AccessTokenID {
-					scopes = t.Scopes
-					break
-				}
-			}
+		if tok, getErr := s.auth.GetAccessTokenByID(ctx, scope, info.AccessTokenID); getErr == nil {
+			scopes = tok.Scopes
 		}
 	}
 	return callerAuth{
@@ -285,7 +280,7 @@ func (s *Server) handleListSessions(w http.ResponseWriter, r *http.Request, scop
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	tokens, err := s.auth.ListAccessTokens(r.Context(), scope, true)
+	tokens, err := s.auth.ListAccessTokens(r.Context(), scope, false)
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
 		return

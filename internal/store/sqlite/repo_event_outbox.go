@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -392,6 +393,9 @@ func (b *repoBundle) ScheduleTimer(ctx context.Context, scope domain.AuthScope, 
 	if timer.ID == "" {
 		timer.ID = domain.NewID()
 	}
+	if timer.MaxAttempts <= 0 {
+		timer.MaxAttempts = 5
+	}
 	payload := "{}"
 	if len(timer.PayloadJSON) > 0 {
 		payload = string(timer.PayloadJSON)
@@ -411,6 +415,9 @@ func (b *repoBundle) ScheduleTimer(ctx context.Context, scope domain.AuthScope, 
 		PayloadJSON: payload,
 		TraceID:     timer.TraceID,
 		FireAt:      timer.FireAt.UTC().UnixNano(),
+		Attempts:    0,
+		MaxAttempts: timer.MaxAttempts,
+		LastError:   "",
 		CreatedAt:   now,
 		UpdatedAt:   now,
 	}).Error)
@@ -466,6 +473,9 @@ func storedTimer(row timerRow) domain.Timer {
 		TraceID:     row.TraceID,
 		FireAt:      time.Unix(0, row.FireAt).UTC(),
 		LeasedUntil: timePtrFromInt64Ptr(row.LeasedUntil),
+		Attempts:    row.Attempts,
+		MaxAttempts: row.MaxAttempts,
+		LastError:   row.LastError,
 		CreatedAt:   time.Unix(0, row.CreatedAt).UTC(),
 		UpdatedAt:   time.Unix(0, row.UpdatedAt).UTC(),
 	}
@@ -593,7 +603,111 @@ func (b *repoBundle) LeaseDueTimers(ctx context.Context, now time.Time, leaseTTL
 	nowNS := now.UTC().UnixNano()
 	leasedUntilNS := now.UTC().Add(leaseTTL).UnixNano()
 
-	// Step 1: Reclaim expired timer leases via explicit FSM transition leased -> scheduled.
+	// Step 0: Dead-letter expired timer leases that already exhausted max_attempts so
+	// repeatedly failing or crashing handlers cannot loop indefinitely every 30 seconds,
+	// writing a structured decision.timer.dead_letter audit event in the same transaction.
+	if err := domain.TransitionTimer(domain.TimerStateLeased, domain.TimerStateDeadLetter); err != nil {
+		return nil, err
+	}
+	var expiredDeadRows []timerRow
+	if err := b.w.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("state = ? AND leased_until IS NOT NULL AND leased_until <= ? AND max_attempts > 0 AND attempts >= max_attempts", string(domain.TimerStateLeased), nowNS).
+			Find(&expiredDeadRows).Error; err != nil {
+			return err
+		}
+		if len(expiredDeadRows) == 0 {
+			return nil
+		}
+		ids := make([]string, 0, len(expiredDeadRows))
+		for _, r := range expiredDeadRows {
+			ids = append(ids, r.ID)
+		}
+		res := tx.Model(&timerRow{}).
+			Where("id IN ? AND state = ? AND leased_until IS NOT NULL AND leased_until <= ?", ids, string(domain.TimerStateLeased), nowNS).
+			Updates(map[string]any{
+				"state":        string(domain.TimerStateDeadLetter),
+				"leased_until": nil,
+				"last_error":   gorm.Expr("CASE WHEN last_error = '' THEN 'lease expired after exhausting max_attempts' ELSE last_error END"),
+				"updated_at":   nowNS,
+			})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			expiredDeadRows = nil
+			return nil
+		}
+		txBundle := &repoBundle{w: tx, r: tx, metrics: b.metrics, store: b.store}
+		for _, r := range expiredDeadRows {
+			lastErr := r.LastError
+			if lastErr == "" {
+				lastErr = "lease expired after exhausting max_attempts"
+			}
+			tenantID := r.TenantID
+			if tenantID == "" {
+				tenantID = domain.DefaultTenantID
+			}
+			var payloadMeta struct {
+				UserID   string `json:"user_id"`
+				ThreadID string `json:"thread_id"`
+				MatterID string `json:"matter_id"`
+			}
+			if r.PayloadJSON != "" {
+				_ = unmarshalJSONString(r.PayloadJSON, &payloadMeta) //nolint:errcheck // best-effort metadata extraction for audit
+			}
+			userID := payloadMeta.UserID
+			if userID == "" {
+				userID = domain.DefaultOwnerUserID
+			}
+			auditRaw, mErr := marshalJSONString(map[string]any{
+				"timer_id":     r.ID,
+				"kind":         r.Kind,
+				"key":          r.Key,
+				"thread_id":    payloadMeta.ThreadID,
+				"matter_id":    payloadMeta.MatterID,
+				"attempts":     r.Attempts,
+				"max_attempts": r.MaxAttempts,
+				"last_error":   lastErr,
+				"source":       "lease_expiry",
+			})
+			if mErr != nil {
+				auditRaw = "{}"
+			}
+			spaceID := domain.DefaultSpaceID
+			if payloadMeta.ThreadID != "" {
+				var thRow struct {
+					SpaceID string `gorm:"column:space_id"`
+				}
+				if err := tx.Table("threads").Select("space_id").Where("tenant_id = ? AND id = ?", tenantID, payloadMeta.ThreadID).First(&thRow).Error; err == nil && thRow.SpaceID != "" {
+					spaceID = thRow.SpaceID
+				}
+			}
+			if err := txBundle.AppendEvent(ctx, domain.AuthScope{TenantID: tenantID, UserID: userID}, domain.Event{
+				SpaceID:     spaceID,
+				Visibility:  domain.VisibilityPrivate,
+				Source:      "reactor",
+				Identity:    domain.IdentitySystem,
+				Kind:        "decision.timer.dead_letter",
+				ThreadID:    payloadMeta.ThreadID,
+				MatterID:    payloadMeta.MatterID,
+				TraceID:     r.TraceID,
+				Summary:     fmt.Sprintf("定时任务（%s）租约过期且达到最大重试次数（%d），已移入死信队列：%s", r.Kind, r.Attempts, lastErr),
+				PayloadJSON: []byte(auditRaw),
+				OccurredAt:  now.UTC(),
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		return nil, b.store.classifyErr(err)
+	}
+	if len(expiredDeadRows) > 0 {
+		b.metrics.TimerDeadLetters.Add(float64(len(expiredDeadRows)))
+		b.metrics.FSMTransitions.WithLabelValues("timer", string(domain.TimerStateLeased), string(domain.TimerStateDeadLetter), "ok").Add(float64(len(expiredDeadRows)))
+	}
+
+	// Step 1: Reclaim remaining expired timer leases via explicit FSM transition leased -> scheduled.
 	if err := domain.TransitionTimer(domain.TimerStateLeased, domain.TimerStateScheduled); err != nil {
 		return nil, err
 	}
@@ -630,6 +744,7 @@ func (b *repoBundle) LeaseDueTimers(ctx context.Context, now time.Time, leaseTTL
 			Updates(map[string]any{
 				"state":        string(domain.TimerStateLeased),
 				"leased_until": leasedUntilNS,
+				"attempts":     gorm.Expr("attempts + 1"),
 				"updated_at":   nowNS,
 			})
 		if res.Error != nil {
@@ -651,11 +766,130 @@ func (b *repoBundle) LeaseDueTimers(ctx context.Context, now time.Time, leaseTTL
 			TraceID:     row.TraceID,
 			FireAt:      time.Unix(0, row.FireAt).UTC(),
 			LeasedUntil: &until,
+			Attempts:    row.Attempts + 1,
+			MaxAttempts: row.MaxAttempts,
+			LastError:   row.LastError,
 			CreatedAt:   time.Unix(0, row.CreatedAt).UTC(),
 			UpdatedAt:   now.UTC(),
 		})
 	}
 	return out, nil
+}
+
+func (b *repoBundle) RetryOrDeadLetterTimer(ctx context.Context, id string, expectedLeasedUntil *time.Time, nextFireAt time.Time, errMsg string, updatedAt time.Time) (domain.TimerState, error) {
+	var row timerRow
+	if err := b.w.WithContext(ctx).Where("id = ?", id).First(&row).Error; err != nil {
+		return "", b.store.classifyErr(err)
+	}
+	if expectedLeasedUntil != nil && (row.LeasedUntil == nil || *row.LeasedUntil != expectedLeasedUntil.UTC().UnixNano()) {
+		b.metrics.FSMConflicts.WithLabelValues("timer").Inc()
+		return "", domain.ErrConflict
+	}
+	from := domain.TimerState(row.State)
+	target := domain.TimerStateScheduled
+	maxAttempts := row.MaxAttempts
+	if maxAttempts <= 0 {
+		maxAttempts = 5
+	}
+	if row.Attempts >= maxAttempts {
+		target = domain.TimerStateDeadLetter
+	}
+	if err := domain.TransitionTimer(from, target); err != nil {
+		b.metrics.FSMConflicts.WithLabelValues("timer").Inc()
+		b.metrics.FSMTransitions.WithLabelValues("timer", string(from), string(target), "invalid").Inc()
+		return "", err
+	}
+	updates := map[string]any{
+		"state":        string(target),
+		"leased_until": nil,
+		"last_error":   errMsg,
+		"updated_at":   updatedAt.UTC().UnixNano(),
+	}
+	if target == domain.TimerStateScheduled {
+		updates["fire_at"] = nextFireAt.UTC().UnixNano()
+	}
+	q := b.w.WithContext(ctx).Model(&timerRow{}).
+		Where("id = ? AND state = ?", id, string(from))
+	if expectedLeasedUntil != nil {
+		q = q.Where("leased_until = ?", expectedLeasedUntil.UTC().UnixNano())
+	}
+	res := q.Updates(updates)
+	if res.Error != nil {
+		return "", b.store.classifyErr(res.Error)
+	}
+	if res.RowsAffected == 0 {
+		b.metrics.FSMConflicts.WithLabelValues("timer").Inc()
+		return "", domain.ErrConflict
+	}
+	if target == domain.TimerStateDeadLetter {
+		b.metrics.TimerDeadLetters.Inc()
+	}
+	b.metrics.FSMTransitions.WithLabelValues("timer", string(from), string(target), "ok").Inc()
+	return target, nil
+}
+
+func (b *repoBundle) DeferTimerWithoutAttempt(ctx context.Context, id string, expectedLeasedUntil *time.Time, nextFireAt time.Time, maxDeferWindow time.Duration, errMsg string, updatedAt time.Time) (domain.TimerState, error) {
+	var row timerRow
+	if err := b.w.WithContext(ctx).Where("id = ?", id).First(&row).Error; err != nil {
+		return "", b.store.classifyErr(err)
+	}
+	if expectedLeasedUntil != nil && (row.LeasedUntil == nil || *row.LeasedUntil != expectedLeasedUntil.UTC().UnixNano()) {
+		b.metrics.FSMConflicts.WithLabelValues("timer").Inc()
+		return "", domain.ErrConflict
+	}
+	nowNS := updatedAt.UTC().UnixNano()
+	target := domain.TimerStateScheduled
+	if maxDeferWindow > 0 && row.FirstFailedAt != nil && updatedAt.UTC().Sub(time.Unix(0, *row.FirstFailedAt).UTC()) >= maxDeferWindow {
+		target = domain.TimerStateDeadLetter
+	}
+	if err := domain.TransitionTimer(domain.TimerState(row.State), target); err != nil {
+		b.metrics.FSMConflicts.WithLabelValues("timer").Inc()
+		b.metrics.FSMTransitions.WithLabelValues("timer", row.State, string(target), "invalid").Inc()
+		return "", err
+	}
+	updates := map[string]any{
+		"state":           string(target),
+		"leased_until":    nil,
+		"last_error":      errMsg,
+		"first_failed_at": gorm.Expr("COALESCE(first_failed_at, ?)", nowNS),
+		"updated_at":      nowNS,
+	}
+	if target == domain.TimerStateScheduled {
+		updates["attempts"] = gorm.Expr("CASE WHEN attempts > 0 THEN attempts - 1 ELSE 0 END")
+		updates["fire_at"] = nextFireAt.UTC().UnixNano()
+	}
+	q := b.w.WithContext(ctx).Model(&timerRow{}).
+		Where("id = ? AND state = ?", id, row.State)
+	if expectedLeasedUntil != nil {
+		q = q.Where("leased_until = ?", expectedLeasedUntil.UTC().UnixNano())
+	}
+	res := q.Updates(updates)
+	if res.Error != nil {
+		return "", b.store.classifyErr(res.Error)
+	}
+	if res.RowsAffected == 0 {
+		b.metrics.FSMConflicts.WithLabelValues("timer").Inc()
+		return "", domain.ErrConflict
+	}
+	if target == domain.TimerStateDeadLetter {
+		b.metrics.TimerDeadLetters.Inc()
+	}
+	b.metrics.FSMTransitions.WithLabelValues("timer", row.State, string(target), "ok").Inc()
+	return target, nil
+}
+
+func (b *repoBundle) CountDeadLetterTimers(ctx context.Context, scope domain.AuthScope) (int64, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return 0, err
+	}
+	var count int64
+	if err := b.r.WithContext(ctx).Model(&timerRow{}).
+		Where("tenant_id = ? AND state = ?", scope.TenantID, string(domain.TimerStateDeadLetter)).
+		Count(&count).Error; err != nil {
+		return 0, b.store.classifyErr(err)
+	}
+	return count, nil
 }
 
 func (b *repoBundle) MarkTimerFired(ctx context.Context, id string, updatedAt time.Time) error {

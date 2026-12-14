@@ -894,6 +894,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mcp/servers/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["unregisterExternalMCPServer"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mcp/servers/{name}/reconnect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["reconnectExternalMCPServer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vault/secrets": {
         parameters: {
             query?: never;
@@ -3408,12 +3440,15 @@ export interface components {
             by_node: components["schemas"]["UsageBreakdownItemDTO"][];
         };
         ExternalMCPServerDTO: {
-            /** @description Opaque identity for this connection. Reconnecting requires a fresh approval for Alex runs. */
+            /** @description Stable opaque identity for this persisted external MCP server across restarts and reconnects; re-registering a new endpoint mints a fresh key. */
             policy_key: string;
             name: string;
             url?: string;
             command?: string;
             external_safe: boolean;
+            /** @enum {string} */
+            status?: "connected" | "disconnected";
+            last_error?: string;
             tools: string[];
         };
         RegisterExternalMCPRequest: {
@@ -6196,6 +6231,48 @@ export interface operations {
         responses: {
             /** @description External MCP server connected and mounted */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExternalMCPServerDTO"];
+                };
+            };
+        };
+    };
+    unregisterExternalMCPServer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description External MCP server unregistered and disconnected */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    reconnectExternalMCPServer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Persisted external MCP server reconnected preserving policy_key */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };

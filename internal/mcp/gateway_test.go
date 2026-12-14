@@ -189,7 +189,7 @@ func TestMCPOfficialSDKVisibilityBrainAndExternalProxy(t *testing.T) {
 	})
 	defer func() { _ = gw.Close() }()
 
-	info, err := gw.RegisterExternalServer(ctx, mcp.ExternalServerConfig{
+	info, err := gw.RegisterExternalServer(ctx, scope, mcp.ExternalServerConfig{
 		Name:         "ops",
 		URL:          upSrv.URL,
 		ExternalSafe: false,

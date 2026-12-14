@@ -433,7 +433,10 @@ export function App() {
     const unsub = subscribeSSE(
       (env) => {
         const ev = env.event;
-        if(["inbox.changed","thread.updated","turn.created","matter.milestone","run.terminal"].includes(ev))reloadInbox(v=>v+1);
+        if(["inbox.changed","thread.updated","turn.created","matter.milestone","run.terminal","system.resync"].includes(ev))reloadInbox(v=>v+1);
+        if (ev === "system.resync") {
+          setGoalRevision((v) => v + 1);
+        }
         if (ev === "goal.changed") {
           setGoalRevision((v) => v + 1);
           if (env.data?.notice === true) {

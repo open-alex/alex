@@ -19,6 +19,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/driver"
+	"github.com/open-alex/alex/internal/obs"
 	"github.com/open-alex/alex/internal/store/fsroot"
 )
 
@@ -738,9 +739,10 @@ func probeSSHReceivePack(ctx context.Context, user, host, port, repoPath string)
 	return nil
 }
 
-// EnsureBareMirror serializes cloning/fetching an Alex-managed bare repository via advisory flock.
-// It deliberately uses `git clone --bare` (never `--mirror`) with an explicit fetch refspec so
-// local worktree branches under `refs/heads/alex/*` are never overwritten or pruned on fetch.
+// EnsureBareMirror serializes cloning/fetching an Alex-managed bare repository via a context-cancelable
+// advisory flock. Initial sync uses a resumable `.partial` bare directory with explicit fetch refspecs
+// (`+refs/heads/*:refs/remotes/origin/*`, `--no-tags`) so interrupted clones retain downloaded objects,
+// initial setup performs a single fetch pass, and local `refs/heads/alex/*` branches are never pruned.
 func (m *RepoManager) EnsureBareMirror(ctx context.Context, tenantID, spaceSlug, repoSlug, remoteURL string) (string, error) {
 	if err := fsroot.ValidateSegment(tenantID); err != nil {
 		return "", fmt.Errorf("repo.mirror: tenant_id: %w", err)
@@ -766,38 +768,99 @@ func (m *RepoManager) EnsureBareMirror(ctx context.Context, tenantID, spaceSlug,
 
 	spaceDir := filepath.Join(m.reposDir, tenantID, spaceSlug)
 	mirrorPath := filepath.Join(spaceDir, repoSlug+".git")
-	lockFile, err := fsroot.AcquireBlockingFlock(mirrorPath + ".lock")
+	lockFile, err := fsroot.AcquireFlockContext(ctx, mirrorPath+".lock")
 	if err != nil {
 		return "", fmt.Errorf("repo.mirror.lock: %w", err)
 	}
 	defer func() { _ = fsroot.ReleaseFlock(lockFile) }() //nolint:errcheck // best-effort flock release on return
 
+	partialPath := mirrorPath + ".partial"
+	const mirrorRefspec = "+refs/heads/*:refs/remotes/origin/*"
+
 	if _, statErr := os.Stat(filepath.Join(mirrorPath, "HEAD")); errors.Is(statErr, os.ErrNotExist) {
-		tmpPath := fmt.Sprintf("%s.tmp-%d", mirrorPath, time.Now().UTC().UnixNano())
-		if _, stderr, cloneErr := runGitNonInteractive(ctx, "", "clone", "--bare", "--", remoteURL, tmpPath); cloneErr != nil {
-			_ = os.RemoveAll(tmpPath) //nolint:errcheck // best-effort staging cleanup
-			return "", fmt.Errorf("repo.mirror.clone: %s", SanitizeGitStderr(stderr))
+		if err := ensureResumablePartialBare(ctx, partialPath, remoteURL, mirrorRefspec); err != nil {
+			return "", err
+		}
+		// Phase 1 (best-effort): fetch default branch first so large monorepos commit the main
+		// packfile to disk before fetching remaining branches; retries reuse those objects.
+		var defBranch string
+		if headOut, _, lsErr := runGitNonInteractive(ctx, "", "ls-remote", "--symref", "--", remoteURL, "HEAD"); lsErr == nil {
+			if candidate := parseSymrefHead(headOut); candidate != "" && validateGitRef(candidate) == nil {
+				defBranch = candidate
+				if _, _, phase1Err := runGitNonInteractive(ctx, "", "--git-dir="+partialPath, "fetch", "--no-tags", "origin", "refs/heads/"+defBranch+":refs/remotes/origin/"+defBranch); phase1Err != nil {
+					obs.Logger(ctx).Debug("repo mirror phase-1 default branch fetch skipped", "repo", repoSlug, "branch", defBranch, "err", phase1Err)
+				}
+			}
+		}
+		// Phase 2: fetch all upstream heads into refs/remotes/origin/* (preserving partialPath on failure/timeout).
+		if _, stderr, fetchErr := runGitNonInteractive(ctx, "", "--git-dir="+partialPath, "fetch", "--prune", "--no-tags", "origin"); fetchErr != nil {
+			return "", fmt.Errorf("repo.mirror.clone_fetch: %s", SanitizeGitStderr(stderr))
+		}
+		if _, _, headErr := runGitNonInteractive(ctx, "", "--git-dir="+partialPath, "remote", "set-head", "origin", "-a"); headErr != nil {
+			obs.Logger(ctx).Debug("repo mirror set-head best-effort skipped", "repo", repoSlug, "err", headErr)
+			if defBranch != "" && gitRefExists(ctx, partialPath, "refs/remotes/origin/"+defBranch) {
+				if _, _, symErr := runGitNonInteractive(ctx, "", "--git-dir="+partialPath, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/"+defBranch); symErr != nil {
+					obs.Logger(ctx).Debug("repo mirror fallback symbolic-ref skipped", "repo", repoSlug, "branch", defBranch, "err", symErr)
+				}
+			}
 		}
 		if rmErr := os.RemoveAll(mirrorPath); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
-			_ = os.RemoveAll(tmpPath) //nolint:errcheck // best-effort staging cleanup
 			return "", fmt.Errorf("repo.mirror.clear_stale: %w", rmErr)
 		}
-		if renErr := os.Rename(tmpPath, mirrorPath); renErr != nil {
-			_ = os.RemoveAll(tmpPath) //nolint:errcheck // best-effort staging cleanup
+		if renErr := os.Rename(partialPath, mirrorPath); renErr != nil {
 			return "", fmt.Errorf("repo.mirror.rename: %w", renErr)
 		}
+		return mirrorPath, nil
 	}
 
-	if _, stderr, err := runGitNonInteractive(ctx, "", "--git-dir="+mirrorPath, "remote", "set-url", "origin", "--", remoteURL); err != nil {
-		return "", fmt.Errorf("repo.mirror.set_url: %s", SanitizeGitStderr(stderr))
+	// Clean any stale leftover partial staging directory once mirrorPath exists.
+	if _, pErr := os.Stat(partialPath); pErr == nil {
+		_ = os.RemoveAll(partialPath) //nolint:errcheck // best-effort stale partial cleanup
 	}
-	if _, stderr, err := runGitNonInteractive(ctx, "", "--git-dir="+mirrorPath, "config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"); err != nil {
-		return "", fmt.Errorf("repo.mirror.refspec: %s", SanitizeGitStderr(stderr))
+
+	if curURL, _, uErr := runGitNonInteractive(ctx, "", "--git-dir="+mirrorPath, "remote", "get-url", "origin"); uErr != nil || strings.TrimSpace(curURL) != remoteURL {
+		if _, stderr, err := runGitNonInteractive(ctx, "", "--git-dir="+mirrorPath, "remote", "set-url", "origin", "--", remoteURL); err != nil {
+			return "", fmt.Errorf("repo.mirror.set_url: %s", SanitizeGitStderr(stderr))
+		}
 	}
-	if _, stderr, err := runGitNonInteractive(ctx, "", "--git-dir="+mirrorPath, "fetch", "--prune", "origin"); err != nil {
+	if curSpec, _, fErr := runGitNonInteractive(ctx, "", "--git-dir="+mirrorPath, "config", "--get", "remote.origin.fetch"); fErr != nil || strings.TrimSpace(curSpec) != mirrorRefspec {
+		if _, stderr, err := runGitNonInteractive(ctx, "", "--git-dir="+mirrorPath, "config", "remote.origin.fetch", mirrorRefspec); err != nil {
+			return "", fmt.Errorf("repo.mirror.refspec: %s", SanitizeGitStderr(stderr))
+		}
+	}
+	if _, stderr, err := runGitNonInteractive(ctx, "", "--git-dir="+mirrorPath, "fetch", "--prune", "--no-tags", "origin"); err != nil {
 		return "", fmt.Errorf("repo.mirror.fetch: %s", SanitizeGitStderr(stderr))
 	}
 	return mirrorPath, nil
+}
+
+func ensureResumablePartialBare(ctx context.Context, partialPath, remoteURL, fetchRefspec string) error {
+	reusable := false
+	if _, err := os.Stat(filepath.Join(partialPath, "HEAD")); err == nil {
+		if isBareOut, _, bErr := runGitNonInteractive(ctx, "", "--git-dir="+partialPath, "rev-parse", "--is-bare-repository"); bErr == nil && strings.TrimSpace(isBareOut) == "true" {
+			if curURL, _, uErr := runGitNonInteractive(ctx, "", "--git-dir="+partialPath, "remote", "get-url", "origin"); uErr == nil && strings.TrimSpace(curURL) == remoteURL {
+				reusable = true
+			}
+		}
+	}
+	if !reusable {
+		if rmErr := os.RemoveAll(partialPath); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+			return fmt.Errorf("repo.mirror.reset_partial: %w", rmErr)
+		}
+		if _, stderr, initErr := runGitNonInteractive(ctx, "", "init", "--bare", "--", partialPath); initErr != nil {
+			return fmt.Errorf("repo.mirror.init_partial: %s", SanitizeGitStderr(stderr))
+		}
+		if _, stderr, addErr := runGitNonInteractive(ctx, "", "--git-dir="+partialPath, "remote", "add", "origin", "--", remoteURL); addErr != nil {
+			return fmt.Errorf("repo.mirror.partial_remote: %s", SanitizeGitStderr(stderr))
+		}
+	}
+	if _, stderr, cfgErr := runGitNonInteractive(ctx, "", "--git-dir="+partialPath, "config", "remote.origin.fetch", fetchRefspec); cfgErr != nil {
+		return fmt.Errorf("repo.mirror.partial_refspec: %s", SanitizeGitStderr(stderr))
+	}
+	if _, stderr, tagErr := runGitNonInteractive(ctx, "", "--git-dir="+partialPath, "config", "remote.origin.tagOpt", "--no-tags"); tagErr != nil {
+		return fmt.Errorf("repo.mirror.partial_tagopt: %s", SanitizeGitStderr(stderr))
+	}
+	return nil
 }
 
 // PrepareRunWorkspace mounts one or more logical repositories for a Run and emits a read-only (0444)
@@ -998,43 +1061,120 @@ func (m *RepoManager) PrepareRunWorkspace(ctx context.Context, req PrepareWorksp
 			return PreparedWorkspace{}, fmt.Errorf("repo.workspace: unsupported mount_mode %q", mount.MountMode)
 		}
 
+		if err := ctx.Err(); err != nil {
+			m.CleanupEphemeral(context.Background(), ephemeral)
+			return PreparedWorkspace{}, err
+		}
 		mountPath := filepath.Join(runBase, alias)
 		branch := ""
-		if _, statErr := os.Stat(filepath.Join(mountPath, ".git")); errors.Is(statErr, os.ErrNotExist) {
+		// Serialize concurrent mounts targeting the same worktree path across detect -> cleanup -> add -> bind.
+		unlockMount, lockErr := acquireWorktreePathLock(ctx, m.workspacesDir, mountPath)
+		if lockErr != nil {
+			m.CleanupEphemeral(context.Background(), ephemeral)
+			return PreparedWorkspace{}, fmt.Errorf("repo.workspace(%s).lock: %w", alias, lockErr)
+		}
+		needAdd := false
+		_, statErr := os.Lstat(mountPath)
+		switch {
+		case errors.Is(statErr, os.ErrNotExist):
+			needAdd = true
+			if adminDir, found := findTrustedWorktreeAdminDir(ctx, sourceGitDir, mountPath); found {
+				if isAdminDirInitializing(adminDir) {
+					cleanupIncompleteWorktree(m.workspacesDir, sourceGitDir, mountPath)
+				} else {
+					_, _, _ = runGitNonInteractive(ctx, "", "-C", sourceGitDir, "worktree", "prune") //nolint:errcheck // best-effort prune of missing worktree dir
+				}
+			}
+		case statErr != nil:
+			unlockMount()
+			m.CleanupEphemeral(context.Background(), ephemeral)
+			return PreparedWorkspace{}, fmt.Errorf("repo.workspace(%s).stat: %w", alias, statErr)
+		default:
+			adminDir, found := findTrustedWorktreeAdminDir(ctx, sourceGitDir, mountPath)
+			switch {
+			case found && isAdminDirInitializing(adminDir):
+				cleanupIncompleteWorktree(m.workspacesDir, sourceGitDir, mountPath)
+				needAdd = true
+			case found:
+				needAdd = false
+			case isEmptyDir(mountPath):
+				if rmErr := os.Remove(mountPath); rmErr != nil {
+					unlockMount()
+					m.CleanupEphemeral(context.Background(), ephemeral)
+					return PreparedWorkspace{}, fmt.Errorf("repo.workspace(%s).remove_empty: %w", alias, rmErr)
+				}
+				needAdd = true
+			default:
+				unlockMount()
+				m.CleanupEphemeral(context.Background(), ephemeral)
+				return PreparedWorkspace{}, fmt.Errorf("repo.workspace(%s): existing non-empty path %q has no trusted git admin dir; preserved to avoid data loss", alias, mountPath)
+			}
+		}
+		if needAdd {
+			if err := ctx.Err(); err != nil {
+				unlockMount()
+				m.CleanupEphemeral(context.Background(), ephemeral)
+				return PreparedWorkspace{}, err
+			}
+			// If BaseRef is a remote tag omitted by `--no-tags`, fetch that single tag on demand.
+			if mount.MountMode == domain.RepoMountManaged && strings.TrimSpace(mount.BaseRef) != "" {
+				tagRef := strings.TrimSpace(mount.BaseRef)
+				if validateGitRef(tagRef) == nil && !gitRefExists(ctx, sourceGitDir, tagRef+"^{commit}") {
+					if _, _, tagErr := runGitNonInteractive(ctx, "", "--git-dir="+sourceGitDir, "fetch", "--no-tags", "origin", "refs/tags/"+tagRef+":refs/tags/"+tagRef); tagErr != nil {
+						obs.Logger(ctx).Debug("on-demand tag fetch skipped", "repo", alias, "ref", tagRef, "err", tagErr)
+					}
+				}
+			}
 			startRef, refErr := resolveStartRef(ctx, sourceGitDir, mount.BaseRef, mount.DefaultBranch)
 			if refErr != nil {
+				unlockMount()
 				m.CleanupEphemeral(context.Background(), ephemeral)
 				return PreparedWorkspace{}, fmt.Errorf("repo.workspace(%s): %w", alias, refErr)
 			}
+			// Run `git worktree add` without mid-checkout cancellation so a CancelRun can never leave a
+			// half-checked-out worktree; check ctx right after and roll back cleanly if canceled.
+			addCtx, addCancel := context.WithTimeout(context.WithoutCancel(ctx), worktreeAddAtomicTimeout)
+			var stderr string
+			var addErr error
 			if req.ReadOnly {
-				if _, stderr, err := runGitNonInteractive(ctx, "", "-C", sourceGitDir, "worktree", "add", "--detach", "--", mountPath, startRef); err != nil {
-					m.CleanupEphemeral(context.Background(), ephemeral)
-					return PreparedWorkspace{}, fmt.Errorf("repo.workspace(%s).worktree_add_ro: %s", alias, SanitizeGitStderr(stderr))
-				}
-				if req.Ephemeral {
-					ephemeral = append(ephemeral, EphemeralWorktree{GitDir: sourceGitDir, Path: mountPath})
-				}
+				_, stderr, addErr = runGitNonInteractive(addCtx, "", "-C", sourceGitDir, "worktree", "add", "--detach", "--", mountPath, startRef)
 			} else {
 				branch = "alex/" + shortScope + "/" + alias
-				var stderr string
-				var addErr error
-				if gitRefExists(ctx, sourceGitDir, "refs/heads/"+branch) {
-					_, stderr, addErr = runGitNonInteractive(ctx, "", "-C", sourceGitDir, "worktree", "add", "--", mountPath, branch)
+				if gitRefExists(addCtx, sourceGitDir, "refs/heads/"+branch) {
+					_, stderr, addErr = runGitNonInteractive(addCtx, "", "-C", sourceGitDir, "worktree", "add", "--", mountPath, branch)
 				} else {
-					_, stderr, addErr = runGitNonInteractive(ctx, "", "-C", sourceGitDir, "worktree", "add", "-b", branch, "--", mountPath, startRef)
-				}
-				if addErr != nil {
-					m.CleanupEphemeral(context.Background(), ephemeral)
-					return PreparedWorkspace{}, fmt.Errorf("repo.workspace(%s).worktree_add: %s", alias, SanitizeGitStderr(stderr))
+					_, stderr, addErr = runGitNonInteractive(addCtx, "", "-C", sourceGitDir, "worktree", "add", "-b", branch, "--", mountPath, startRef)
 				}
 			}
+			addCancel()
+			if addErr != nil {
+				cleanupIncompleteWorktree(m.workspacesDir, sourceGitDir, mountPath)
+				unlockMount()
+				m.CleanupEphemeral(context.Background(), ephemeral)
+				if req.ReadOnly {
+					return PreparedWorkspace{}, fmt.Errorf("repo.workspace(%s).worktree_add_ro: %s", alias, SanitizeGitStderr(stderr))
+				}
+				return PreparedWorkspace{}, fmt.Errorf("repo.workspace(%s).worktree_add: %s", alias, SanitizeGitStderr(stderr))
+			}
+			if err := ctx.Err(); err != nil {
+				cleanupIncompleteWorktree(m.workspacesDir, sourceGitDir, mountPath)
+				unlockMount()
+				m.CleanupEphemeral(context.Background(), ephemeral)
+				return PreparedWorkspace{}, err
+			}
+			if req.ReadOnly && req.Ephemeral {
+				ephemeral = append(ephemeral, EphemeralWorktree{GitDir: sourceGitDir, Path: mountPath})
+			}
 			if _, bErr := recordTrustedWorktreeBinding(ctx, m.workspacesDir, sourceGitDir, mountPath); bErr != nil {
+				cleanupIncompleteWorktree(m.workspacesDir, sourceGitDir, mountPath)
+				unlockMount()
 				m.CleanupEphemeral(context.Background(), ephemeral)
 				return PreparedWorkspace{}, fmt.Errorf("repo.workspace(%s).bind: %w", alias, bErr)
 			}
 		} else {
 			binding, bErr := recordTrustedWorktreeBinding(ctx, m.workspacesDir, sourceGitDir, mountPath)
 			if bErr != nil {
+				unlockMount()
 				m.CleanupEphemeral(context.Background(), ephemeral)
 				return PreparedWorkspace{}, fmt.Errorf("repo.workspace(%s).bind_existing: %w", alias, bErr)
 			}
@@ -1050,6 +1190,7 @@ func (m *RepoManager) PrepareRunWorkspace(ctx context.Context, req PrepareWorksp
 				}
 			}
 		}
+		unlockMount()
 
 		extraWrites = append(extraWrites, mountPath)
 		manifestRepos = append(manifestRepos, workspaceManifestRepo{
@@ -1171,12 +1312,14 @@ func (m *RepoManager) CleanupWorkspace(ctx context.Context, req CleanupWorkspace
 			return CleanupWorkspaceResult{Message: "target_rel_path escapes allowed cleanup root"}
 		}
 		if req.Kind == "repo_mirror" || inRepos {
-			if lf, lErr := fsroot.AcquireBlockingFlock(full + ".lock"); lErr == nil {
-				defer func() {
-					_ = fsroot.ReleaseFlock(lf)   //nolint:errcheck // best-effort lock cleanup
-					_ = os.Remove(full + ".lock") //nolint:errcheck // best-effort lockfile cleanup
-				}()
+			lf, lErr := fsroot.AcquireFlockContext(ctx, full+".lock")
+			if lErr != nil {
+				return CleanupWorkspaceResult{Message: SanitizeGitStderr(lErr.Error())}
 			}
+			defer func() {
+				_ = fsroot.ReleaseFlock(lf)   //nolint:errcheck // best-effort lock cleanup
+				_ = os.Remove(full + ".lock") //nolint:errcheck // best-effort lockfile cleanup
+			}()
 		}
 		// Ensure read-only .alex-workspace.json files inside a run workspace can be removed cleanly.
 		_ = filepath.WalkDir(full, func(p string, d os.DirEntry, wErr error) error { //nolint:errcheck // best-effort chmod before RemoveAll
@@ -1187,6 +1330,14 @@ func (m *RepoManager) CleanupWorkspace(ctx context.Context, req CleanupWorkspace
 		})
 		if err := os.RemoveAll(full); err != nil {
 			return CleanupWorkspaceResult{Message: SanitizeGitStderr(err.Error())}
+		}
+		if strings.HasSuffix(full, ".git") {
+			_ = os.RemoveAll(full + ".partial") //nolint:errcheck // best-effort partial mirror cleanup
+			if matches, gErr := filepath.Glob(full + ".tmp-*"); gErr == nil {
+				for _, tmpDir := range matches {
+					_ = os.RemoveAll(tmpDir) //nolint:errcheck // best-effort legacy tmp mirror cleanup
+				}
+			}
 		}
 		res.Removed = true
 	}

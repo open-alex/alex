@@ -359,6 +359,32 @@ func (b *repoBundle) GetMatterByThread(ctx context.Context, scope domain.AuthSco
 	return m, mapErr == nil, mapErr
 }
 
+func (b *repoBundle) ListMattersByThreads(ctx context.Context, scope domain.AuthScope, threadIDs []string) (map[string]domain.Matter, error) {
+	scope, err := requireScope(scope)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]domain.Matter)
+	if len(threadIDs) == 0 {
+		return out, nil
+	}
+	var rows []matterRow
+	if err := b.r.WithContext(ctx).
+		Where("tenant_id = ? AND owner_user_id = ? AND thread_id IN ?", scope.TenantID, scope.UserID, threadIDs).
+		Limit(maxSafeListRows).
+		Find(&rows).Error; err != nil {
+		return nil, b.store.classifyErr(err)
+	}
+	for _, row := range rows {
+		m, mapErr := mapMatter(row)
+		if mapErr != nil {
+			return nil, mapErr
+		}
+		out[row.ThreadID] = m
+	}
+	return out, nil
+}
+
 func (b *repoBundle) ListMattersByOriginThread(ctx context.Context, scope domain.AuthScope, originThreadID string) ([]domain.Matter, error) {
 	scope, err := requireScope(scope)
 	if err != nil {

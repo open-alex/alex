@@ -1044,6 +1044,32 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ExternalMCPServerDTO"
+  /api/v1/mcp/servers/{name}:
+    delete:
+      operationId: unregisterExternalMCPServer
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204":
+          description: External MCP server unregistered and disconnected
+  /api/v1/mcp/servers/{name}/reconnect:
+    post:
+      operationId: reconnectExternalMCPServer
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Persisted external MCP server reconnected preserving policy_key
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExternalMCPServerDTO"
   /api/v1/vault/secrets:
     get:
       operationId: listVaultSecrets
@@ -4368,11 +4394,15 @@ components:
       properties:
         policy_key:
           type: string
-          description: Opaque identity for this connection. Reconnecting requires a fresh approval for Alex runs.
+          description: Stable opaque identity for this persisted external MCP server across restarts and reconnects; re-registering a new endpoint mints a fresh key.
         name: { type: string }
         url: { type: string }
         command: { type: string }
         external_safe: { type: boolean }
+        status:
+          type: string
+          enum: [connected, disconnected]
+        last_error: { type: string }
         tools:
           type: array
           items: { type: string }

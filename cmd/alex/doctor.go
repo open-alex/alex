@@ -44,6 +44,7 @@ type doctorReport struct {
 	OpenGates          int      `json:"open_gates"`
 	OutcomeUnknownRuns int      `json:"outcome_unknown_runs"`
 	DeadLetterOutbox   int64    `json:"dead_letter_outbox"`
+	DeadLetterTimers   int64    `json:"dead_letter_timers"`
 	BrainDocs          int      `json:"brain_docs"`
 	LocalHarnesses     []string `json:"local_harnesses"`
 	ScheduledTimers    int64    `json:"scheduled_timers"`
@@ -112,6 +113,10 @@ func collectDoctorReport(ctx context.Context, homeOverride, hubID string) (_ doc
 	if err != nil {
 		return doctorReport{}, fmt.Errorf("count dead-letter outbox: %w", err)
 	}
+	deadLetterTimers, err := st.Outbox().CountDeadLetterTimers(ctx, scope)
+	if err != nil {
+		return doctorReport{}, fmt.Errorf("count dead-letter timers: %w", err)
+	}
 	unknownRuns, err := st.Runs().ListRunsByStates(ctx, scope, []domain.RunState{domain.RunStateOutcomeUnknown})
 	if err != nil {
 		return doctorReport{}, fmt.Errorf("list outcome_unknown runs: %w", err)
@@ -161,6 +166,7 @@ func collectDoctorReport(ctx context.Context, homeOverride, hubID string) (_ doc
 		OpenGates:          len(openGates),
 		OutcomeUnknownRuns: len(unknownRuns),
 		DeadLetterOutbox:   deadLetters,
+		DeadLetterTimers:   deadLetterTimers,
 		BrainDocs:          brainCount,
 		LocalHarnesses:     harnesses,
 		ScheduledTimers:    scheduledTimers,
@@ -184,7 +190,7 @@ func writeDoctorReport(out io.Writer, report doctorReport, jsonOutput bool) erro
 		return err
 	}
 	_, err := fmt.Fprintf(out,
-		"hub_id=%s\nbase_path=%s\nsqlite_quick_check=%s\ndisk_free=%s\nnodes=%d\nmatters=%d\nopen_gates=%d\noutcome_unknown_runs=%d\ndead_letter_outbox=%d\nbrain_docs=%d\nlocal_harnesses=%s\nscheduled_timers=%d\noverdue_timers=%d\n",
+		"hub_id=%s\nbase_path=%s\nsqlite_quick_check=%s\ndisk_free=%s\nnodes=%d\nmatters=%d\nopen_gates=%d\noutcome_unknown_runs=%d\ndead_letter_outbox=%d\nbrain_docs=%d\nlocal_harnesses=%s\nscheduled_timers=%d\noverdue_timers=%d\ndead_letter_timers=%d\n",
 		report.HubID,
 		report.BasePath,
 		report.SQLiteQuickCheck,
@@ -198,6 +204,7 @@ func writeDoctorReport(out io.Writer, report doctorReport, jsonOutput bool) erro
 		strings.Join(report.LocalHarnesses, ","),
 		report.ScheduledTimers,
 		report.OverdueTimers,
+		report.DeadLetterTimers,
 	)
 	return err
 }
