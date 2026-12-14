@@ -474,4 +474,62 @@ func TestDerivedMatterFailureNotifiesParentAndResumesOnRetry(t *testing.T) {
 	if err != nil || finalMatter.State != domain.MatterStateDone {
 		t.Fatalf("expected retried readonly derived matter to auto-complete to done, got %+v err=%v", finalMatter, err)
 	}
+
+	// 3. Codex "no rollout found" stale resume failure evicts thread_sessions and auto-dispatches a cold retry.
+	staleThread := domain.Thread{
+		ID:            domain.NewID(),
+		TenantID:      scope.TenantID,
+		SpaceID:       domain.DefaultSpaceID,
+		OwnerUserID:   scope.UserID,
+		Kind:          domain.ThreadKindTopic,
+		State:         domain.ThreadStateOpen,
+		Title:         "Stale Rollout Test",
+		SourceChannel: "web",
+		CreatedAt:     now,
+		UpdatedAt:     now,
+	}
+	if err := st.Threads().CreateThread(ctx, scope, staleThread); err != nil {
+		t.Fatalf("create stale thread: %v", err)
+	}
+	if err := st.Threads().UpsertThreadSession(ctx, scope, domain.ThreadSession{
+		ThreadID:          staleThread.ID,
+		NodeID:            "devbox",
+		HarnessInstanceID: "mock",
+		WorkdirKey:        "ro:",
+		NativeSessionID:   "01a2740c-fe19-7e02-a58c-4cc70989ed2c",
+		UpdatedAt:         now,
+	}); err != nil {
+		t.Fatalf("upsert stale session: %v", err)
+	}
+	staleSend, err := svc.SendThreadTurn(ctx, scope, staleThread.ID, engine.SendThreadTurnInput{
+		Prompt:            "继续评审",
+		HarnessInstanceID: "mock",
+		SourceChannel:     "web",
+		Origin:            "web",
+	})
+	if err != nil {
+		t.Fatalf("SendThreadTurn stale: %v", err)
+	}
+	for _, pair := range [][2]domain.RunState{
+		{domain.RunStateQueued, domain.RunStateDispatching},
+		{domain.RunStateDispatching, domain.RunStateRunning},
+	} {
+		_ = st.Runs().TransitionRunState(ctx, scope, staleSend.Run.ID, pair[0], pair[1], domain.RunPatch{UpdatedAt: now.Add(time.Second)})
+	}
+	_ = st.Runs().TransitionRunState(ctx, scope, staleSend.Run.ID, domain.RunStateRunning, domain.RunStateFailedFatal, domain.RunPatch{
+		ParkedSessionID: "01a2740c-fe19-7e02-a58c-4cc70989ed2c",
+		Summary:         "Error: thread/resume: thread/resume failed: no rollout found for thread id 01a2740c-fe19-7e02-a58c-4cc70989ed2c",
+		ErrorCode:       "execution_failed",
+		ErrorMessage:    "warning: Untrusted project-local configuration is disabled...",
+		UpdatedAt:       now.Add(2 * time.Second),
+	})
+	staleFailedRun, _ := st.Runs().GetRun(ctx, scope, staleSend.Run.ID)
+	tTrue := true
+	staleFailedRun.ResumeRequested = &tTrue
+	svc.OnRunTerminal(ctx, scope, staleFailedRun, nil)
+
+	runsAfterEvict, err := st.Runs().ListRunsByThread(ctx, scope, staleThread.ID)
+	if err != nil || len(runsAfterEvict) != 2 || runsAfterEvict[1].ParkedSessionID != "" {
+		t.Fatalf("expected stale 'no rollout found' failure to auto-evict session and dispatch cold retry, runs=%+v err=%v", runsAfterEvict, err)
+	}
 }

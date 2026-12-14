@@ -409,7 +409,12 @@ func (s *Service) failDerivedMatterTurnMilestone(ctx context.Context, scope doma
 	if err != nil || matter.OriginThreadID == "" || matter.OriginThreadID == matter.ThreadID {
 		return
 	}
-	detail := fallbackTitleStr(strings.TrimSpace(run.ErrorMessage), strings.TrimSpace(run.Summary))
+	errMsg := strings.TrimSpace(run.ErrorMessage)
+	runSum := strings.TrimSpace(run.Summary)
+	detail := fallbackTitleStr(errMsg, runSum)
+	if runSum != "" && strings.HasPrefix(strings.ToLower(errMsg), "warning:") && !strings.HasPrefix(strings.ToLower(runSum), "warning:") {
+		detail = runSum
+	}
 	if detail == "" {
 		detail = "执行异常中止"
 	}

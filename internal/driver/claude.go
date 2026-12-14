@@ -700,13 +700,18 @@ func terminalFromWait(ctx context.Context, waitErr error, stderr string) Event {
 	case isRate:
 		state = domain.RunStateFailedTransient
 	}
+	summary := summarizeFailureDetail(detail)
+	errMsg := strings.ToValidUTF8(detail, "\uFFFD")
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(errMsg)), "warning:") && summary != "" {
+		errMsg = summary
+	}
 	return Event{
 		Kind:          "terminal",
-		Summary:       summarizeFailureDetail(detail),
+		Summary:       summary,
 		Terminal:      true,
 		TerminalState: state,
 		ErrorCode:     code,
-		ErrorMessage:  strings.ToValidUTF8(detail, "\uFFFD"),
+		ErrorMessage:  errMsg,
 		OccurredAt:    now,
 	}
 }
@@ -743,7 +748,8 @@ func summarizeFailureDetail(detail string) string {
 		return clean
 	}
 	lines := strings.Split(clean, "\n")
-	var errorLines []string
+	var primaryErrors []string
+	var secondaryErrors []string
 	var nonEmpty []string
 	for _, raw := range lines {
 		ln := strings.TrimSpace(raw)
@@ -752,17 +758,22 @@ func summarizeFailureDetail(detail string) string {
 		}
 		nonEmpty = append(nonEmpty, ln)
 		lower := strings.ToLower(ln)
-		if strings.HasPrefix(lower, "error:") ||
+		switch {
+		case strings.HasPrefix(lower, "error:") ||
 			strings.HasPrefix(lower, "fatal:") ||
 			strings.HasPrefix(lower, "panic:") ||
-			strings.HasPrefix(lower, "bwrap:") ||
-			strings.Contains(lower, "read-only file system") ||
-			strings.Contains(lower, "permission denied") {
-			errorLines = append(errorLines, ln)
+			strings.HasPrefix(lower, "bwrap:"):
+			primaryErrors = append(primaryErrors, ln)
+		case strings.Contains(lower, "read-only file system") ||
+			strings.Contains(lower, "permission denied"):
+			secondaryErrors = append(secondaryErrors, ln)
 		}
 	}
-	if len(errorLines) > 0 {
-		return truncateSummary(strings.Join(errorLines, " | "))
+	if len(primaryErrors) > 0 {
+		return truncateSummary(strings.Join(primaryErrors, " | "))
+	}
+	if len(secondaryErrors) > 0 {
+		return truncateSummary(strings.Join(secondaryErrors, " | "))
 	}
 	if len(nonEmpty) > 1 {
 		tail := nonEmpty[len(nonEmpty)-1]

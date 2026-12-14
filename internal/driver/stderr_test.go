@@ -80,11 +80,14 @@ func TestStderrCaptureBoundsMemoryAndAcceptsAllBytes(t *testing.T) {
 
 func TestSummarizeFailureDetailPreservesTrailingErrorOverLeadingWarning(t *testing.T) {
 	t.Parallel()
-	detail := "warning: Untrusted project-local configuration is disabled. Run `codex exec --trust` to allow project configuration and MCP servers for this and future chats in the project, including MCP commands outside the sandbox. Explicitly untrusted projects must have their trust setting updated first.\nReading additional input from stdin...\nError: failed to initialize in-process app-server client: Read-only file system (os error 30)"
+	detail := "warning: Untrusted project-local configuration is disabled. Run `codex exec --trust` to allow project configuration and MCP servers for this and future chats in the project, including MCP commands outside the sandbox. Explicitly untrusted projects must have their trust setting updated first.\n2026-12-14T10:34:13.480907Z ERROR codex_skills_extension::host_service: failed to install system skills: io error while create system skills dir: Read-only file system (os error 30)\nReading additional input from stdin...\nError: thread/resume: thread/resume failed: no rollout found for thread id 01a2740c-fe19-7e02-a58c-4cc70989ed2c"
 	got := summarizeFailureDetail(detail)
-	wantSub := "Read-only file system (os error 30)"
+	wantSub := "no rollout found"
 	if len(got) == 0 || !containsSubstr(got, wantSub) {
 		t.Fatalf("expected failure summary to preserve %q, got %q", wantSub, got)
+	}
+	if containsSubstr(got, "codex_skills_extension") {
+		t.Fatalf("expected explicit Error: line to take priority over startup skills log, got %q", got)
 	}
 }
 

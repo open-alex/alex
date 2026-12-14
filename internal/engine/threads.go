@@ -1975,7 +1975,9 @@ func isStaleSessionError(errMsg string) bool {
 	if strings.Contains(lower, "no conversation found") ||
 		strings.Contains(lower, "no such session") ||
 		strings.Contains(lower, "session does not exist") ||
-		strings.Contains(lower, "conversation does not exist") {
+		strings.Contains(lower, "conversation does not exist") ||
+		strings.Contains(lower, "no rollout found") ||
+		strings.Contains(lower, "thread/resume failed") {
 		return true
 	}
 	return strings.Contains(lower, "not found") &&
@@ -2028,7 +2030,8 @@ func (s *Service) handleTurnRunTerminal(ctx context.Context, scope domain.AuthSc
 		return
 	}
 	if (run.State == domain.RunStateFailedFatal || run.State == domain.RunStateFailedTransient) &&
-		(run.ResumeRequested == nil || *run.ResumeRequested) && run.ParkedSessionID != "" && run.ThreadID != "" && isStaleSessionError(run.ErrorMessage) {
+		(run.ResumeRequested == nil || *run.ResumeRequested) && run.ParkedSessionID != "" && run.ThreadID != "" &&
+		(isStaleSessionError(run.ErrorMessage) || isStaleSessionError(run.Summary)) {
 		if s.evictStaleSessionAndRetryTurn(ctx, scope, run, now) {
 			return
 		}
