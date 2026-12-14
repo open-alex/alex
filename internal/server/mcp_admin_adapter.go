@@ -169,10 +169,16 @@ func (a *mcpAdminAdapter) RegisterRepository(ctx context.Context, scope domain.A
 	if err != nil {
 		return mcp.AdminRegisterRepoResult{}, err
 	}
+	isDirReq := strings.TrimSpace(in.VCSType) == string(domain.RepoVCSDirectory)
 	bindings := make([]engine.RepoBindingSpec, 0, len(in.Bindings))
 	for _, b := range in.Bindings {
 		mode := b.AccessMode
-		if mode == "" {
+		if isDirReq {
+			if mode == domain.RepoAccessReadWrite {
+				return mcp.AdminRegisterRepoResult{}, fmt.Errorf("%w: writable plain directory mounts require explicit owner registration via Web UI or CLI", domain.ErrForbidden)
+			}
+			mode = domain.RepoAccessReadOnly
+		} else if mode == "" {
 			mode = domain.RepoAccessReadWrite
 		}
 		bindings = append(bindings, engine.RepoBindingSpec{
@@ -184,17 +190,18 @@ func (a *mcpAdminAdapter) RegisterRepository(ctx context.Context, scope domain.A
 		})
 	}
 	res, err := s.engine.CreateRepository(ctx, scope, engine.CreateRepositoryInput{
-		SpaceID:             in.SpaceID,
-		Slug:                in.Slug,
-		Name:                in.Name,
-		VCSType:             in.VCSType,
-		RemoteURL:           in.RemoteURL,
-		DefaultBranch:       in.DefaultBranch,
-		InitialBindings:     bindings,
-		ReuseIfRemoteExists: in.ReuseIfRemoteExists,
-		ProjectID:           in.ProjectID,
-		Alias:               in.Alias,
-		IsPrimary:           in.IsPrimary,
+		SpaceID:                     in.SpaceID,
+		Slug:                        in.Slug,
+		Name:                        in.Name,
+		VCSType:                     in.VCSType,
+		RemoteURL:                   in.RemoteURL,
+		DefaultBranch:               in.DefaultBranch,
+		InitialBindings:             bindings,
+		ReuseIfRemoteExists:         in.ReuseIfRemoteExists,
+		ProjectID:                   in.ProjectID,
+		Alias:                       in.Alias,
+		IsPrimary:                   in.IsPrimary,
+		DisallowWritableDirectories: true,
 	})
 	if err != nil {
 		return mcp.AdminRegisterRepoResult{}, err

@@ -704,7 +704,7 @@ func ParseACPNotification(sessionID string, params map[string]any, raw []byte) (
 			PayloadJSON: raw,
 			OccurredAt:  now,
 		}, true
-	case "tool_call", "tool_call_update":
+	case "tool_call":
 		title := strField(upd, "title")
 		if title == "" {
 			title = strField(upd, "toolCallId")
@@ -713,6 +713,29 @@ func ParseACPNotification(sessionID string, params map[string]any, raw []byte) (
 		return Event{
 			Kind:        "tool_call",
 			Summary:     "tool: " + truncateSummary(title),
+			SessionID:   sessionID,
+			SubtaskID:   subtaskID,
+			PayloadJSON: raw,
+			OccurredAt:  now,
+		}, true
+	case "tool_call_update":
+		title := strField(upd, "title")
+		if title == "" {
+			title = strField(upd, "toolCallId")
+		}
+		subtaskID := strField(upd, "subagentId")
+		status := strings.ToLower(strField(upd, "status"))
+		evKind := "progress"
+		summary := "tool: " + truncateSummary(title)
+		if status == "failed" || status == "error" {
+			evKind = "tool_error"
+			summary = "tool_error: " + truncateSummary(title) + " [error]"
+		} else if status != "" {
+			summary = fmt.Sprintf("tool: %s [%s]", truncateSummary(title), status)
+		}
+		return Event{
+			Kind:        evKind,
+			Summary:     summary,
 			SessionID:   sessionID,
 			SubtaskID:   subtaskID,
 			PayloadJSON: raw,

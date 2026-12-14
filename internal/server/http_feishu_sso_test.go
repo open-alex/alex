@@ -114,16 +114,36 @@ func TestFeishuSSOFlowAndOwnerGuard(t *testing.T) {
 	if state == "" {
 		t.Fatalf("missing oauth state in redirect: %q", loc)
 	}
+	var stateCookie1 *http.Cookie
+	for _, ck := range startRec.Result().Cookies() {
+		if ck.Name == feishuSSOStateCookie {
+			stateCookie1 = ck
+		}
+	}
+	if stateCookie1 == nil || !stateCookie1.HttpOnly || stateCookie1.Value != state {
+		t.Fatalf("expected HttpOnly %s cookie matching state, got %+v", feishuSSOStateCookie, stateCookie1)
+	}
 
-	// 3. Non-owner open_id is strictly rejected with 403 and no cookie.
+	// 2b. Callback without bound state cookie is rejected with 403 (Login CSRF guard).
+	csrfRec := httptest.NewRecorder()
+	h.ServeHTTP(csrfRec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/auth/feishu/callback?code=c0&state="+url.QueryEscape(state), nil))
+	if csrfRec.Code != http.StatusForbidden {
+		t.Fatalf("missing state cookie callback code = %d, want 403", csrfRec.Code)
+	}
+
+	// 3. Non-owner open_id is strictly rejected with 403 and no session cookie.
 	returnedOpenID = "ou_intruder"
+	badReq := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/auth/feishu/callback?code=c1&state="+url.QueryEscape(state), nil)
+	badReq.AddCookie(stateCookie1)
 	badRec := httptest.NewRecorder()
-	h.ServeHTTP(badRec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/auth/feishu/callback?code=c1&state="+url.QueryEscape(state), nil))
+	h.ServeHTTP(badRec, badReq)
 	if badRec.Code != http.StatusForbidden {
 		t.Fatalf("intruder callback code = %d, want 403", badRec.Code)
 	}
-	if len(badRec.Result().Cookies()) != 0 {
-		t.Fatalf("expected no session cookie on rejected sso")
+	for _, ck := range badRec.Result().Cookies() {
+		if ck.Name == sessionCookieName {
+			t.Fatalf("expected no session cookie on rejected sso, got %+v", ck)
+		}
 	}
 
 	// 4. Owner open_id succeeds, mints HttpOnly session cookie, and redirects to /?t=th-9.
@@ -131,10 +151,20 @@ func TestFeishuSSOFlowAndOwnerGuard(t *testing.T) {
 	h.ServeHTTP(startRec2, httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/auth/feishu/start?next=%2F%3Ft%3Dth-9", nil))
 	parsedLoc2, _ := url.Parse(startRec2.Header().Get("Location"))
 	state2 := parsedLoc2.Query().Get("state")
+	var stateCookie2 *http.Cookie
+	for _, ck := range startRec2.Result().Cookies() {
+		if ck.Name == feishuSSOStateCookie {
+			stateCookie2 = ck
+		}
+	}
 
 	returnedOpenID = "ou_owner_exact"
+	okReq := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/auth/feishu/callback?code=c2&state="+url.QueryEscape(state2), nil)
+	if stateCookie2 != nil {
+		okReq.AddCookie(stateCookie2)
+	}
 	okRec := httptest.NewRecorder()
-	h.ServeHTTP(okRec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/auth/feishu/callback?code=c2&state="+url.QueryEscape(state2), nil))
+	h.ServeHTTP(okRec, okReq)
 	if okRec.Code != http.StatusFound {
 		t.Fatalf("owner callback code = %d, want 302 (body=%s)", okRec.Code, okRec.Body.String())
 	}

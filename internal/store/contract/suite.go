@@ -5,6 +5,7 @@ package contract
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -284,6 +285,30 @@ func RunStoreContractSuite(t *testing.T, newStore Factory) {
 		})
 		if err != nil || len(extHits) != 1 || extHits[0].Visibility != domain.VisibilityExternalSafe {
 			t.Fatalf("expected only 1 external_safe hit, got %+v err=%v", extHits, err)
+		}
+
+		// LatestFirst returns the tail N events in chronological order (oldest-to-newest within tail).
+		runID := domain.NewID()
+		for i := range 5 {
+			if err := st.Events().AppendEvent(ctx, scope, domain.Event{
+				SpaceID:    "work",
+				Visibility: domain.VisibilityPrivate,
+				Source:     "node",
+				Kind:       "run.tool_call",
+				RunID:      runID,
+				Summary:    fmt.Sprintf("step-%d", i),
+				OccurredAt: now.Add(time.Duration(i+10) * time.Second),
+			}); err != nil {
+				t.Fatalf("AppendEvent step-%d: %v", i, err)
+			}
+		}
+		tail, err := st.Events().QueryEvents(ctx, scope, domain.EventQuery{
+			RunID:       runID,
+			Limit:       2,
+			LatestFirst: true,
+		})
+		if err != nil || len(tail) != 2 || tail[0].Summary != "step-3" || tail[1].Summary != "step-4" {
+			t.Fatalf("expected latest 2 events [step-3, step-4], got %+v err=%v", tail, err)
 		}
 	})
 

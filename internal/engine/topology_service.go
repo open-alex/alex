@@ -107,17 +107,18 @@ type RepoBindingSpec struct {
 
 // CreateRepositoryInput registers a Space-owned Repository (requiring at least one Node binding).
 type CreateRepositoryInput struct {
-	SpaceID             string
-	Slug                string
-	Name                string
-	VCSType             string // "" (auto-detect for attached) | "git" | "directory"
-	RemoteURL           string
-	DefaultBranch       string
-	InitialBindings     []RepoBindingSpec
-	ReuseIfRemoteExists bool
-	ProjectID           string // optional one-step link inside the same Space
-	Alias               string
-	IsPrimary           bool
+	SpaceID                     string
+	Slug                        string
+	Name                        string
+	VCSType                     string // "" (auto-detect for attached) | "git" | "directory"
+	RemoteURL                   string
+	DefaultBranch               string
+	InitialBindings             []RepoBindingSpec
+	ReuseIfRemoteExists         bool
+	ProjectID                   string // optional one-step link inside the same Space
+	Alias                       string
+	IsPrimary                   bool
+	DisallowWritableDirectories bool // enforced for MCP-originated registrations so agents cannot self-open host write paths
 }
 
 // UnbindRepositoryNodeResult reports updated Repository state after removing one Node binding.
@@ -1225,6 +1226,13 @@ func (s *Service) CreateRepository(ctx context.Context, scope domain.AuthScope, 
 		return RepositoryMutationResult{}, singleNodeOnlyErr(resolvedVCS, remoteURL)
 	}
 	if resolvedVCS == string(domain.RepoVCSDirectory) {
+		if in.DisallowWritableDirectories {
+			for _, b := range probed {
+				if b.AccessMode != domain.RepoAccessReadOnly {
+					return RepositoryMutationResult{}, fmt.Errorf("%w: writable plain directory mounts require explicit owner registration via Web UI or CLI", domain.ErrForbidden)
+				}
+			}
+		}
 		remoteURL = ""
 		normRemote = ""
 		resolvedBranch = ""

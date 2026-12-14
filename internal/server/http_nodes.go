@@ -452,7 +452,7 @@ func (s *Server) handleCreatePairToken(w http.ResponseWriter, r *http.Request, s
 }
 
 func (s *Server) handlePairExchange(w http.ResponseWriter, r *http.Request) {
-	if !s.allowLogin("pair:" + clientIP(r)) {
+	if !s.allowLogin("pair:" + s.resolveClientIP(r)) {
 		s.metrics.SecurityDenials.WithLabelValues("pair_rate_limit").Inc()
 		writeJSONError(w, http.StatusTooManyRequests, "too many pairing attempts")
 		return

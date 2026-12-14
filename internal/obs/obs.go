@@ -5,6 +5,7 @@ package obs
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"sync"
@@ -30,10 +31,36 @@ type Correlation struct {
 type correlationKey struct{}
 type loggerKey struct{}
 
-// NewLogger creates a JSON slog.Logger writing to w.
+// NewLogger creates a JSON slog.Logger writing to w with automatic secret redaction.
 func NewLogger(w io.Writer, level slog.Level) *slog.Logger {
 	return slog.New(slog.NewJSONHandler(w, &slog.HandlerOptions{
 		Level: level,
+		ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
+			switch a.Value.Kind() {
+			case slog.KindString:
+				return slog.String(a.Key, RedactString(a.Value.String()))
+			case slog.KindAny:
+				val := a.Value.Any()
+				if err, ok := val.(error); ok && err != nil {
+					return slog.String(a.Key, RedactString(err.Error()))
+				}
+				if s, ok := val.(fmt.Stringer); ok && s != nil {
+					raw := s.String()
+					if scrubbed := RedactString(raw); scrubbed != raw {
+						return slog.String(a.Key, scrubbed)
+					}
+				}
+				if val != nil {
+					raw := fmt.Sprint(val)
+					if scrubbed := RedactString(raw); scrubbed != raw {
+						return slog.String(a.Key, scrubbed)
+					}
+				}
+			case slog.KindBool, slog.KindDuration, slog.KindFloat64, slog.KindInt64,
+				slog.KindTime, slog.KindUint64, slog.KindGroup, slog.KindLogValuer:
+			}
+			return a
+		},
 	}))
 }
 

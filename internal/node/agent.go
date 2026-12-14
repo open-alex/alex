@@ -32,6 +32,8 @@ const (
 	defaultReconnectDelay = 300 * time.Millisecond
 	maxReconnectDelay     = 5 * time.Second
 	defaultHeartbeatEvery = 3 * time.Second
+	defaultMaxRunSteps    = 800
+	defaultMaxRunDuration = 4 * time.Hour
 	maxWSFrameBytes       = 16 * 1024 * 1024 // 16 MiB — avoids coder/websocket's 32 KiB default reconnect loop
 )
 
@@ -60,6 +62,10 @@ type Config struct {
 	MinDiskFreeBytes  int64
 	HeartbeatInterval time.Duration
 	ReconnectDelay    time.Duration
+	// MaxRunToolSteps caps non-start tool invocations per single Run before the Node watchdog hard-stops it.
+	MaxRunToolSteps int
+	// MaxRunDuration caps wall-clock duration of a single Run before the Node watchdog hard-stops it.
+	MaxRunDuration time.Duration
 }
 
 // Agent runs on an execution host, dials out to the Hub over WSS, executes runs via
@@ -75,10 +81,11 @@ type Agent struct {
 
 	capacitySlots atomic.Int32
 
-	mu         sync.Mutex // guards activeRuns and connAlive
-	activeRuns map[string]struct{}
-	connAlive  bool
-	runWG      sync.WaitGroup
+	mu               sync.Mutex // guards activeRuns, activePermResume, and connAlive
+	activeRuns       map[string]struct{}
+	activePermResume map[string]chan string
+	connAlive        bool
+	runWG            sync.WaitGroup
 
 	quotaMu    sync.RWMutex // guards quotaSnaps
 	quotaSnaps []domain.HarnessQuotaSnapshot
@@ -99,6 +106,12 @@ func NewAgent(cfg Config, journal *Journal, drivers map[string]driver.HarnessDri
 	}
 	if cfg.ReconnectDelay <= 0 {
 		cfg.ReconnectDelay = defaultReconnectDelay
+	}
+	if cfg.MaxRunToolSteps <= 0 {
+		cfg.MaxRunToolSteps = defaultMaxRunSteps
+	}
+	if cfg.MaxRunDuration <= 0 {
+		cfg.MaxRunDuration = defaultMaxRunDuration
 	}
 	labels := make(map[string]string, len(cfg.Labels)+2)
 	maps.Copy(labels, cfg.Labels)
@@ -134,13 +147,14 @@ func NewAgent(cfg Config, journal *Journal, drivers map[string]driver.HarnessDri
 	}
 
 	ag := &Agent{
-		cfg:        cfg,
-		journal:    journal,
-		drivers:    drivers,
-		worktrees:  wm,
-		repoMgr:    rm,
-		sendCh:     make(chan *nodepb.Envelope, 256),
-		activeRuns: make(map[string]struct{}),
+		cfg:              cfg,
+		journal:          journal,
+		drivers:          drivers,
+		worktrees:        wm,
+		repoMgr:          rm,
+		sendCh:           make(chan *nodepb.Envelope, 256),
+		activeRuns:       make(map[string]struct{}),
+		activePermResume: make(map[string]chan string),
 	}
 	ag.capacitySlots.Store(int32(cfg.CapacitySlots))
 	return ag
@@ -585,6 +599,7 @@ func (a *Agent) handleStartRun(ctx, nodeCtx context.Context, traceparent string,
 	effectiveWorkdir := cmd.Workdir
 	worktreePath := ""
 	var extraWritePaths []string
+	var registeredDirWritePaths []string
 	var ephemeralWorktrees []EphemeralWorktree
 	var releaseWorkspace func()
 	if len(cmd.RepoMounts) > 0 {
@@ -630,7 +645,8 @@ func (a *Agent) handleStartRun(ctx, nodeCtx context.Context, traceparent string,
 		readOnlyMount := cmd.Readonly || domain.RepoAccessMode(cmd.RepoAccessMode) == domain.RepoAccessReadOnly
 		// A detached lookup must not reuse a thread's writable mount. The
 		// transient checkout is removed after the driver exits.
-		if cmd.FreshCheckout && readOnlyMount && cmd.MatterId == "" {
+		ephemeralLookup := cmd.FreshCheckout && readOnlyMount && cmd.MatterId == ""
+		if ephemeralLookup {
 			worktreeScope = cmd.RunId
 		}
 		prep, prepErr := a.repoMgr.PrepareRunWorkspace(nodeCtx, PrepareWorkspaceRequest{
@@ -640,6 +656,7 @@ func (a *Agent) handleStartRun(ctx, nodeCtx context.Context, traceparent string,
 			ProjectSlug: cmd.ProjectSlug,
 			ScopeID:     worktreeScope,
 			ReadOnly:    readOnlyMount,
+			Ephemeral:   ephemeralLookup,
 			Mounts:      mounts,
 			RemoteRepos: remotes,
 		})
@@ -654,6 +671,7 @@ func (a *Agent) handleStartRun(ctx, nodeCtx context.Context, traceparent string,
 		effectiveWorkdir = prep.Workdir
 		worktreePath = prep.WorktreePath
 		extraWritePaths = prep.ExtraWritePaths
+		registeredDirWritePaths = prep.RegisteredDirWritePaths
 		ephemeralWorktrees = prep.Ephemeral
 		releaseWorkspace = prep.Release
 	} else if cmd.RepoDir != "" && !strings.HasPrefix(cmd.RepoDir, "managed:") && !strings.HasPrefix(cmd.RepoDir, "worktree:") {
@@ -704,9 +722,9 @@ func (a *Agent) handleStartRun(ctx, nodeCtx context.Context, traceparent string,
 		a.sendCommandAck(traceparent, cmd.CommandId, cmd.RunId, false, "attachment_stage_failed:"+attErr.Error(), nil)
 		return
 	}
-	// A reused worktree can contain changes from earlier runs. Only a pre-launch
-	// checkpoint provides a trustworthy baseline for this run.
-	if worktreePath != "" && a.worktrees != nil && !cmd.Readonly {
+	// A reused worktree (including retained read-only worktrees) needs a pre-launch
+	// /0 baseline checkpoint so post-run Workspace Review always has an attributable base.
+	if worktreePath != "" && a.worktrees != nil {
 		baselineCtx, cancelBaseline := context.WithTimeout(nodeCtx, 30*time.Second)
 		_, cpErr := a.worktrees.CreateCheckpoint(baselineCtx, worktreePath, cmd.RunId, 0)
 		cancelBaseline()
@@ -716,28 +734,30 @@ func (a *Agent) handleStartRun(ctx, nodeCtx context.Context, traceparent string,
 	}
 	principalDir := a.principalStateDir(cmd.TenantId, cmd.UserId, cmd.MaskId, cmd.PrincipalActor, cmd.Readonly)
 	staticRulesRoot := a.staticRulesRoot()
+	runSecrets := collectRunSecrets(cmd.McpToken, a.cfg.NodeToken, cmd.SecretEnv)
 	handle, err := drv.Start(nodeCtx, driver.RunSpec{
-		RunID:                 cmd.RunId,
-		MatterID:              cmd.MatterId,
-		StepID:                cmd.StepId,
-		HarnessInstanceID:     cmd.HarnessInstanceId,
-		Model:                 cmd.Model,
-		ReasoningEffort:       cmd.ReasoningEffort,
-		Prompt:                cmd.Prompt,
-		ContextPackJSON:       cmd.ContextPackJson,
-		Workdir:               effectiveWorkdir,
-		ExtraWritePaths:       extraWritePaths,
-		ParkedSessionID:       cmd.ParkedSessionId,
-		ReadOnly:              cmd.Readonly,
-		MCPURL:                deriveHubMCPURL(a.cfg.HubWSURL),
-		MCPToken:              cmd.McpToken,
-		RunDir:                runDir,
-		PrincipalStateDir:     principalDir,
-		StaticRulesRoot:       staticRulesRoot,
-		AttachmentsDir:        attDir,
-		Attachments:           stagedAtts,
-		StaticContextMarkdown: cmd.StaticContextMarkdown,
-		SecretEnv:             cmd.SecretEnv,
+		RunID:                   cmd.RunId,
+		MatterID:                cmd.MatterId,
+		StepID:                  cmd.StepId,
+		HarnessInstanceID:       cmd.HarnessInstanceId,
+		Model:                   cmd.Model,
+		ReasoningEffort:         cmd.ReasoningEffort,
+		Prompt:                  cmd.Prompt,
+		ContextPackJSON:         cmd.ContextPackJson,
+		Workdir:                 effectiveWorkdir,
+		ExtraWritePaths:         extraWritePaths,
+		RegisteredDirWritePaths: registeredDirWritePaths,
+		ParkedSessionID:         cmd.ParkedSessionId,
+		ReadOnly:                cmd.Readonly,
+		MCPURL:                  deriveHubMCPURL(a.cfg.HubWSURL),
+		MCPToken:                cmd.McpToken,
+		RunDir:                  runDir,
+		PrincipalStateDir:       principalDir,
+		StaticRulesRoot:         staticRulesRoot,
+		AttachmentsDir:          attDir,
+		Attachments:             stagedAtts,
+		StaticContextMarkdown:   cmd.StaticContextMarkdown,
+		SecretEnv:               cmd.SecretEnv,
 	})
 	if err != nil {
 		if a.repoMgr != nil && len(ephemeralWorktrees) > 0 {
@@ -751,7 +771,7 @@ func (a *Agent) handleStartRun(ctx, nodeCtx context.Context, traceparent string,
 		if delErr := a.journal.DeleteRun(ctx, cmd.RunId); delErr != nil {
 			obs.Logger(ctx).Warn("cleanup rejected journal run failed", "run_id", cmd.RunId, "err", delErr)
 		}
-		a.sendCommandAck(traceparent, cmd.CommandId, cmd.RunId, false, "driver_start_failed:"+err.Error(), nil)
+		a.sendCommandAck(traceparent, cmd.CommandId, cmd.RunId, false, "driver_start_failed:"+obs.RedactString(err.Error(), runSecrets...), nil)
 		return
 	}
 
@@ -772,9 +792,130 @@ func (a *Agent) handleStartRun(ctx, nodeCtx context.Context, traceparent string,
 		var (
 			turn         int
 			dirtySinceCP bool
+			toolSteps    int
 		)
-		for ev := range handle.Events() {
+		persistAndSend := func(pbEv *nodepb.RunJournalEvent) {
+			redactJournalEvent(pbEv, runSecrets)
+			// Always persist to Local Execution Journal FIRST (survives Hub downtime and graceful Node cancellation).
+			jCtx, jCancel := context.WithTimeout(context.WithoutCancel(nodeCtx), 5*time.Second)
+			_, jErr := a.journal.AppendEvent(jCtx, pbEv)
+			jCancel()
+			if jErr != nil {
+				obs.Logger(nodeCtx).Error("append local journal event failed", "run_id", cmd.RunId, "err", jErr)
+				return
+			}
+			if a.isConnAlive() {
+				a.enqueueSend(&nodepb.Envelope{
+					ProtocolVersion: ProtocolVersion,
+					Traceparent:     traceparent,
+					SentAtUnixNs:    time.Now().UTC().UnixNano(),
+					Payload:         &nodepb.Envelope_RunJournalEvent{RunJournalEvent: pbEv},
+				})
+			}
+		}
+		tripHardWatchdog := func(errCode, errMsg string) {
+			if cErr := drv.Cancel(context.WithoutCancel(nodeCtx), cmd.RunId, ""); cErr != nil {
+				obs.Logger(nodeCtx).Warn("node watchdog cancel driver failed", "run_id", cmd.RunId, "code", errCode, "err", cErr)
+			}
+			var changedFiles []string
+			if worktreePath != "" && a.worktrees != nil {
+				changedFiles = a.worktrees.ChangedFiles(context.WithoutCancel(nodeCtx), worktreePath, cmd.BaseRef)
+			}
+			persistAndSend(&nodepb.RunJournalEvent{
+				RunId:            cmd.RunId,
+				MatterId:         cmd.MatterId,
+				StepId:           cmd.StepId,
+				Kind:             "terminal",
+				Summary:          errMsg,
+				Terminal:         true,
+				TerminalState:    string(domain.RunStateFailedFatal),
+				ErrorCode:        errCode,
+				ErrorMessage:     errMsg,
+				WorktreePath:     worktreePath,
+				ChangedFiles:     changedFiles,
+				OccurredAtUnixNs: time.Now().UTC().UnixNano(),
+			})
+			// Drain remaining driver events so the driver's emitter goroutine never blocks or leaks.
+			for range handle.Events() {
+			}
+		}
+		permResumeCh := make(chan string, 32)
+		a.mu.Lock()
+		if a.activePermResume == nil {
+			a.activePermResume = make(map[string]chan string)
+		}
+		a.activePermResume[cmd.RunId] = permResumeCh
+		a.mu.Unlock()
+		defer func() {
+			a.mu.Lock()
+			delete(a.activePermResume, cmd.RunId)
+			a.mu.Unlock()
+		}()
+
+		remainingWall := a.cfg.MaxRunDuration
+		activeWallStart := time.Now()
+		pendingApprovals := make(map[string]struct{})
+		wallTimer := time.NewTimer(remainingWall)
+		defer wallTimer.Stop()
+		wallCh := wallTimer.C
+		resumeWallTimer := func(resolvedID string) {
+			if len(pendingApprovals) == 0 {
+				return
+			}
+			key := strings.TrimSpace(resolvedID)
+			if _, ok := pendingApprovals[key]; !ok {
+				// Ignore duplicate, stale, or unrelated resolution IDs.
+				return
+			}
+			delete(pendingApprovals, key)
+			if len(pendingApprovals) > 0 {
+				return
+			}
+			if remainingWall <= 0 {
+				remainingWall = time.Millisecond
+			}
+			activeWallStart = time.Now()
+			wallTimer.Reset(remainingWall)
+			wallCh = wallTimer.C
+		}
+		evCh := handle.Events()
+		for {
+			var (
+				ev driver.Event
+				ok bool
+			)
+			select {
+			case ev, ok = <-evCh:
+				if !ok {
+					return
+				}
+			case resolvedID := <-permResumeCh:
+				resumeWallTimer(resolvedID)
+				continue
+			case <-wallCh:
+				tripHardWatchdog(
+					"watchdog_wall_clock_timeout",
+					fmt.Sprintf("Run exceeded active wall-clock limit (%s); stopped by Node watchdog", a.cfg.MaxRunDuration),
+				)
+				return
+			}
 			if ev.Kind == "permission_request" && ev.PermissionRequest != nil {
+				if reqKey := strings.TrimSpace(ev.PermissionRequest.RequestID); reqKey != "" {
+					if len(pendingApprovals) == 0 {
+						elapsed := time.Since(activeWallStart)
+						if elapsed > 0 {
+							remainingWall -= elapsed
+						}
+						if !wallTimer.Stop() {
+							select {
+							case <-wallTimer.C:
+							default:
+							}
+						}
+						wallCh = nil
+					}
+					pendingApprovals[reqKey] = struct{}{}
+				}
 				opts := make([]*nodepb.PermissionOption, 0, len(ev.PermissionRequest.Options))
 				for _, o := range ev.PermissionRequest.Options {
 					opts = append(opts, &nodepb.PermissionOption{
@@ -793,8 +934,8 @@ func (a *Agent) handleStartRun(ctx, nodeCtx context.Context, traceparent string,
 							MatterId:  cmd.MatterId,
 							StepId:    cmd.StepId,
 							RequestId: ev.PermissionRequest.RequestID,
-							ToolName:  ev.PermissionRequest.ToolName,
-							Summary:   ev.PermissionRequest.Summary,
+							ToolName:  obs.RedactString(ev.PermissionRequest.ToolName, runSecrets...),
+							Summary:   obs.RedactString(ev.PermissionRequest.Summary, runSecrets...),
 							Options:   opts,
 						},
 					},
@@ -803,6 +944,16 @@ func (a *Agent) handleStartRun(ctx, nodeCtx context.Context, traceparent string,
 			}
 			if ev.Kind == "tool_call" {
 				dirtySinceCP = true
+				if !domain.IsToolStartSummary(ev.Summary) {
+					toolSteps++
+					if toolSteps > a.cfg.MaxRunToolSteps {
+						tripHardWatchdog(
+							"watchdog_max_tool_steps",
+							fmt.Sprintf("Run exceeded max tool steps limit (%d); stopped by Node watchdog", a.cfg.MaxRunToolSteps),
+						)
+						return
+					}
+				}
 			}
 			var cpRef string
 			var changedFiles []string
@@ -819,7 +970,7 @@ func (a *Agent) handleStartRun(ctx, nodeCtx context.Context, traceparent string,
 			if ev.Terminal && worktreePath != "" && a.worktrees != nil {
 				changedFiles = a.worktrees.ChangedFiles(nodeCtx, worktreePath, cmd.BaseRef)
 			}
-			pbEv := &nodepb.RunJournalEvent{
+			persistAndSend(&nodepb.RunJournalEvent{
 				RunId:            cmd.RunId,
 				MatterId:         cmd.MatterId,
 				StepId:           cmd.StepId,
@@ -842,22 +993,12 @@ func (a *Agent) handleStartRun(ctx, nodeCtx context.Context, traceparent string,
 				WorktreePath:     worktreePath,
 				ChangedFiles:     changedFiles,
 				OccurredAtUnixNs: ev.OccurredAt.UTC().UnixNano(),
-			}
-			// Always persist to Local Execution Journal FIRST (survives Hub downtime and graceful Node cancellation).
-			jCtx, jCancel := context.WithTimeout(context.WithoutCancel(nodeCtx), 5*time.Second)
-			_, jErr := a.journal.AppendEvent(jCtx, pbEv)
-			jCancel()
-			if jErr != nil {
-				obs.Logger(nodeCtx).Error("append local journal event failed", "run_id", cmd.RunId, "err", jErr)
-				continue
-			}
-			if a.isConnAlive() {
-				a.enqueueSend(&nodepb.Envelope{
-					ProtocolVersion: ProtocolVersion,
-					Traceparent:     traceparent,
-					SentAtUnixNs:    time.Now().UTC().UnixNano(),
-					Payload:         &nodepb.Envelope_RunJournalEvent{RunJournalEvent: pbEv},
-				})
+			})
+			if ev.Terminal {
+				// Drain any trailing channel values so the driver emitter goroutine always exits cleanly.
+				for range evCh {
+				}
+				return
 			}
 		}
 	})
@@ -1284,6 +1425,15 @@ func (a *Agent) handleResolvePermission(ctx context.Context, cmd *nodepb.Resolve
 	if cmd == nil {
 		return
 	}
+	a.mu.Lock()
+	resumeCh := a.activePermResume[cmd.RunId]
+	a.mu.Unlock()
+	if resumeCh != nil {
+		select {
+		case resumeCh <- cmd.GateId:
+		default:
+		}
+	}
 	for _, drv := range a.drivers {
 		if err := drv.ResolvePermission(ctx, cmd.RunId, cmd.GateId, cmd.ChosenOption, cmd.Note); err != nil {
 			obs.Logger(ctx).Warn("driver resolve permission failed", "run_id", cmd.RunId, "err", err)
@@ -1337,7 +1487,7 @@ func sanitizeEnvelopeUTF8(env *nodepb.Envelope) {
 		if s == "" {
 			return s
 		}
-		return strings.ToValidUTF8(s, "\uFFFD")
+		return obs.RedactString(strings.ToValidUTF8(s, "\uFFFD"))
 	}
 	switch p := env.Payload.(type) {
 	case *nodepb.Envelope_RunJournalEvent:
@@ -1350,6 +1500,9 @@ func sanitizeEnvelopeUTF8(env *nodepb.Envelope) {
 			ev.SessionId = clean(ev.SessionId)
 			ev.CheckpointRef = clean(ev.CheckpointRef)
 			ev.WorktreePath = clean(ev.WorktreePath)
+			if len(ev.PayloadJson) > 0 {
+				ev.PayloadJson = obs.RedactBytes(ev.PayloadJson)
+			}
 			for i, f := range ev.ChangedFiles {
 				ev.ChangedFiles[i] = clean(f)
 			}
@@ -1400,4 +1553,34 @@ func deriveHubMCPURL(hubWSURL string) string {
 		return base + "/mcp"
 	}
 	return strings.TrimRight(u, "/") + "/mcp"
+}
+
+func collectRunSecrets(mcpToken, nodeToken string, secretEnv map[string]string) []string {
+	out := make([]string, 0, len(secretEnv)+2)
+	if s := strings.TrimSpace(mcpToken); s != "" {
+		out = append(out, s)
+	}
+	if s := strings.TrimSpace(nodeToken); s != "" {
+		out = append(out, s)
+	}
+	for _, v := range secretEnv {
+		if s := strings.TrimSpace(v); s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func redactJournalEvent(ev *nodepb.RunJournalEvent, secrets []string) {
+	if ev == nil {
+		return
+	}
+	ev.Summary = obs.RedactString(ev.Summary, secrets...)
+	ev.ErrorMessage = obs.RedactString(ev.ErrorMessage, secrets...)
+	if len(ev.PayloadJson) > 0 {
+		ev.PayloadJson = obs.RedactBytes(ev.PayloadJson, secrets...)
+	}
+	for i, f := range ev.ChangedFiles {
+		ev.ChangedFiles[i] = obs.RedactString(f, secrets...)
+	}
 }

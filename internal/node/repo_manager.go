@@ -123,6 +123,10 @@ type PrepareWorkspaceRequest struct {
 	ProjectSlug string
 	ScopeID     string
 	ReadOnly    bool
+	// Ephemeral requests immediate post-run cleanup of detached read-only worktrees (used for
+	// one-shot FreshCheckout lookups). Non-ephemeral read-only worktrees are retained under
+	// workspacesRoot so post-run Workspace Review can inspect their /0..N snapshots.
+	Ephemeral   bool
 	Mounts      []domain.MountedRepoSpec
 	RemoteRepos []domain.RemoteRepoHint
 }
@@ -135,12 +139,13 @@ type EphemeralWorktree struct {
 
 // PreparedWorkspace describes the mounted directory layout passed into HarnessDriver.Start.
 type PreparedWorkspace struct {
-	Workdir         string
-	WorktreePath    string
-	ExtraWritePaths []string
-	ManifestPath    string
-	Ephemeral       []EphemeralWorktree
-	Release         func()
+	Workdir                 string
+	WorktreePath            string
+	ExtraWritePaths         []string
+	RegisteredDirWritePaths []string
+	ManifestPath            string
+	Ephemeral               []EphemeralWorktree
+	Release                 func()
 }
 
 type workspaceManifest struct {
@@ -872,22 +877,16 @@ func (m *RepoManager) PrepareRunWorkspace(ctx context.Context, req PrepareWorksp
 
 	// Single plain directory without remote sibling hints executes directly in place under pathRWLock.
 	if len(req.Mounts) == 1 && len(resolvedDirByIndex) == 1 && len(req.RemoteRepos) == 0 {
-		succeeded = true
-		return PreparedWorkspace{
-			Workdir: resolvedDirByIndex[0],
-			Release: releaseLocks,
-		}, nil
-	}
-
-	// Single attached Git repo in read-only mode without explicit base_ref or remote sibling hints reuses local_path directly.
-	if len(req.Mounts) == 1 && req.Mounts[0].MountMode == domain.RepoMountAttached &&
-		req.ReadOnly && strings.TrimSpace(req.Mounts[0].BaseRef) == "" && len(req.RemoteRepos) == 0 {
-		lp := filepath.Clean(strings.TrimSpace(req.Mounts[0].LocalPath))
-		if lp == "" || !filepath.IsAbs(lp) || driver.IsSensitiveHostPath(lp, m.alexHome) {
-			return PreparedWorkspace{}, errors.New("repo.workspace: invalid attached local_path")
+		var regWrites []string
+		if !req.ReadOnly {
+			regWrites = []string{resolvedDirByIndex[0]}
 		}
 		succeeded = true
-		return PreparedWorkspace{Workdir: lp, Release: releaseLocks}, nil
+		return PreparedWorkspace{
+			Workdir:                 resolvedDirByIndex[0],
+			RegisteredDirWritePaths: regWrites,
+			Release:                 releaseLocks,
+		}, nil
 	}
 
 	if err := os.MkdirAll(m.workspacesDir, 0o750); err != nil {
@@ -913,6 +912,7 @@ func (m *RepoManager) PrepareRunWorkspace(ctx context.Context, req PrepareWorksp
 
 	manifestRepos := make([]workspaceManifestRepo, 0, len(req.Mounts))
 	extraWrites := make([]string, 0, len(req.Mounts))
+	var registeredDirWrites []string
 	var ephemeral []EphemeralWorktree
 	seenAlias := make(map[string]struct{}, len(req.Mounts))
 
@@ -936,6 +936,7 @@ func (m *RepoManager) PrepareRunWorkspace(ctx context.Context, req PrepareWorksp
 			if len(req.Mounts) == 1 {
 				if !req.ReadOnly {
 					extraWrites = append(extraWrites, resolvedDir)
+					registeredDirWrites = append(registeredDirWrites, resolvedDir)
 				}
 				manifestRepos = append(manifestRepos, workspaceManifestRepo{
 					RepositoryID: mount.RepositoryID,
@@ -957,9 +958,12 @@ func (m *RepoManager) PrepareRunWorkspace(ctx context.Context, req PrepareWorksp
 				m.CleanupEphemeral(context.Background(), ephemeral)
 				return PreparedWorkspace{}, fmt.Errorf("repo.workspace(%s).symlink: %w", alias, symErr)
 			}
-			ephemeral = append(ephemeral, EphemeralWorktree{Path: mountPath})
+			if req.Ephemeral {
+				ephemeral = append(ephemeral, EphemeralWorktree{Path: mountPath})
+			}
 			if !req.ReadOnly {
 				extraWrites = append(extraWrites, resolvedDir)
+				registeredDirWrites = append(registeredDirWrites, resolvedDir)
 			}
 			manifestRepos = append(manifestRepos, workspaceManifestRepo{
 				RepositoryID: mount.RepositoryID,
@@ -1007,7 +1011,9 @@ func (m *RepoManager) PrepareRunWorkspace(ctx context.Context, req PrepareWorksp
 					m.CleanupEphemeral(context.Background(), ephemeral)
 					return PreparedWorkspace{}, fmt.Errorf("repo.workspace(%s).worktree_add_ro: %s", alias, SanitizeGitStderr(stderr))
 				}
-				ephemeral = append(ephemeral, EphemeralWorktree{GitDir: sourceGitDir, Path: mountPath})
+				if req.Ephemeral {
+					ephemeral = append(ephemeral, EphemeralWorktree{GitDir: sourceGitDir, Path: mountPath})
+				}
 			} else {
 				branch = "alex/" + shortScope + "/" + alias
 				var stderr string
@@ -1022,8 +1028,27 @@ func (m *RepoManager) PrepareRunWorkspace(ctx context.Context, req PrepareWorksp
 					return PreparedWorkspace{}, fmt.Errorf("repo.workspace(%s).worktree_add: %s", alias, SanitizeGitStderr(stderr))
 				}
 			}
-		} else if !req.ReadOnly {
-			branch = "alex/" + shortScope + "/" + alias
+			if _, bErr := recordTrustedWorktreeBinding(ctx, m.workspacesDir, sourceGitDir, mountPath); bErr != nil {
+				m.CleanupEphemeral(context.Background(), ephemeral)
+				return PreparedWorkspace{}, fmt.Errorf("repo.workspace(%s).bind: %w", alias, bErr)
+			}
+		} else {
+			binding, bErr := recordTrustedWorktreeBinding(ctx, m.workspacesDir, sourceGitDir, mountPath)
+			if bErr != nil {
+				m.CleanupEphemeral(context.Background(), ephemeral)
+				return PreparedWorkspace{}, fmt.Errorf("repo.workspace(%s).bind_existing: %w", alias, bErr)
+			}
+			if !req.ReadOnly {
+				branch = "alex/" + shortScope + "/" + alias
+			} else {
+				// Refresh retained detached read-only worktree to latest startRef only when clean
+				// using pinned --git-dir / GIT_COMMON_DIR (never reading agent-writable .git / commondir).
+				if statusOut, _, sErr := runPinnedGitStdout(ctx, binding, "status", "--porcelain", "--ignore-submodules=all"); sErr == nil && strings.TrimSpace(statusOut) == "" {
+					if startRef, refErr := resolveStartRef(ctx, sourceGitDir, mount.BaseRef, mount.DefaultBranch); refErr == nil {
+						_, _, _ = runPinnedGitStdout(ctx, binding, "checkout", "--detach", startRef) //nolint:errcheck // best-effort detached head refresh on clean read-only worktree
+					}
+				}
+			}
 		}
 
 		extraWrites = append(extraWrites, mountPath)
@@ -1073,6 +1098,10 @@ func (m *RepoManager) PrepareRunWorkspace(ctx context.Context, req PrepareWorksp
 	if chErr := os.Chmod(manifestPath, 0o444); chErr != nil {
 		return PreparedWorkspace{}, fmt.Errorf("repo.workspace.lock_manifest: %w", chErr)
 	}
+	if tErr := writeTrustedWorkspaceManifest(m.workspacesDir, runBase, manifestBytes); tErr != nil {
+		m.CleanupEphemeral(context.Background(), ephemeral)
+		return PreparedWorkspace{}, fmt.Errorf("repo.workspace.trusted_manifest: %w", tErr)
+	}
 
 	if len(manifestRepos) == 1 {
 		wtPath := manifestRepos[0].Path
@@ -1081,22 +1110,24 @@ func (m *RepoManager) PrepareRunWorkspace(ctx context.Context, req PrepareWorksp
 		}
 		succeeded = true
 		return PreparedWorkspace{
-			Workdir:         manifestRepos[0].Path,
-			WorktreePath:    wtPath,
-			ExtraWritePaths: extraWrites,
-			ManifestPath:    manifestPath,
-			Ephemeral:       ephemeral,
-			Release:         releaseLocks,
+			Workdir:                 manifestRepos[0].Path,
+			WorktreePath:            wtPath,
+			ExtraWritePaths:         extraWrites,
+			RegisteredDirWritePaths: registeredDirWrites,
+			ManifestPath:            manifestPath,
+			Ephemeral:               ephemeral,
+			Release:                 releaseLocks,
 		}, nil
 	}
 	succeeded = true
 	return PreparedWorkspace{
-		Workdir:         runBase,
-		WorktreePath:    runBase,
-		ExtraWritePaths: extraWrites,
-		ManifestPath:    manifestPath,
-		Ephemeral:       ephemeral,
-		Release:         releaseLocks,
+		Workdir:                 runBase,
+		WorktreePath:            runBase,
+		ExtraWritePaths:         extraWrites,
+		RegisteredDirWritePaths: registeredDirWrites,
+		ManifestPath:            manifestPath,
+		Ephemeral:               ephemeral,
+		Release:                 releaseLocks,
 	}, nil
 }
 
@@ -1112,7 +1143,8 @@ func (m *RepoManager) CleanupEphemeral(ctx context.Context, items []EphemeralWor
 		}
 		_, _, _ = runGitNonInteractive(ctx, "", "-C", it.GitDir, "worktree", "remove", "--force", "--", it.Path) //nolint:errcheck // best-effort ephemeral cleanup
 		_ = os.RemoveAll(it.Path)                                                                                //nolint:errcheck // best-effort ephemeral cleanup
-		_, _, _ = runGitNonInteractive(ctx, "", "-C", it.GitDir, "worktree", "prune")                            //nolint:errcheck // best-effort ephemeral cleanup
+		removeTrustedWorktreeBinding(m.workspacesDir, it.Path)
+		_, _, _ = runGitNonInteractive(ctx, "", "-C", it.GitDir, "worktree", "prune") //nolint:errcheck // best-effort ephemeral cleanup
 	}
 }
 

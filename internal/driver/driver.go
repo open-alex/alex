@@ -40,11 +40,15 @@ type RunSpec struct {
 	// ExtraWritePaths lists additional mounted worktree directories (e.g. multi-repo runs)
 	// inside the Node's WorkspacesRoot that require writable access alongside Workdir.
 	ExtraWritePaths []string
-	ParkedSessionID string
-	ReadOnly        bool
-	PermissionMode  PermissionMode
-	MCPURL          string
-	MCPToken        string
+	// RegisteredDirWritePaths lists explicitly registered non-Git Space directory mounts
+	// validated by RepoManager. Only paths present here (and verified non-sensitive) may
+	// be granted writable OS sandbox access outside WorkspacesRoot.
+	RegisteredDirWritePaths []string
+	ParkedSessionID         string
+	ReadOnly                bool
+	PermissionMode          PermissionMode
+	MCPURL                  string
+	MCPToken                string
 	// RunDir is an ephemeral per-run staging directory under $ALEX_HOME/nodes/<id>/runtime/runs/<run_id>/
 	// managed and cleaned by the Node Agent (preventing pollution of OS /tmp or user workspaces).
 	RunDir string

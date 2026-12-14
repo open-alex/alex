@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
@@ -15,8 +14,11 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"google.golang.org/protobuf/proto"
+
 	"github.com/open-alex/alex/api/gen/nodepb"
 	"github.com/open-alex/alex/api/gen/openapi"
+	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/store/fsroot"
 )
 
@@ -53,48 +55,81 @@ func (a *Agent) handleWorkspaceReview(ctx context.Context, tp string, c *nodepb.
 	a.sendCommandAck(tp, c.CommandId, "", true, "ok", data)
 }
 
-type reviewRepo string
+type reviewRepo trustedWorktreeBinding
 
-// Both legacy single-repo and named repository mounts have a scope segment.
-func (m *WorktreeManager) reviewRoot(c *nodepb.ReviewWorkspaceCommand) (reviewRepo, error) {
+type namedReviewRepo struct {
+	alias string
+	repo  reviewRepo
+}
+
+// Both legacy single-repo, named single-repo, and multi-repo runBase mounts have a scope segment.
+func (m *WorktreeManager) reviewRoots(c *nodepb.ReviewWorkspaceCommand) ([]namedReviewRepo, error) {
 	for _, s := range []string{c.TenantId, c.UserId, c.ScopeId, c.RunId} {
 		if fsroot.ValidateSegment(s) != nil {
-			return "", errReviewDenied
+			return nil, errReviewDenied
 		}
 	}
 	prefix := "refs/alex/checkpoints/" + c.RunId + "/"
 	turn, err := strconv.Atoi(strings.TrimPrefix(c.Checkpoint, prefix))
 	if err != nil || turn < 1 || c.Checkpoint != prefix+strconv.Itoa(turn) {
-		return "", errReviewDenied
+		return nil, errReviewDenied
 	}
 	wt, err := m.validateWorktreePath(c.WorktreePath)
 	if err != nil {
-		return "", errReviewDenied
+		return nil, errReviewDenied
 	}
 	root, err := filepath.EvalSymlinks(m.workspacesRoot)
 	if err != nil {
-		return "", errReviewMissing
+		return nil, errReviewMissing
 	}
 	rel, err := filepath.Rel(root, wt)
 	if err != nil {
-		return "", errReviewDenied
+		return nil, errReviewDenied
 	}
 	parts := strings.Split(rel, string(filepath.Separator))
 	legacy := len(parts) == 4 && parts[3] == c.ScopeId
 	mounted := len(parts) == 7 && parts[4] == "runs" && parts[5] == c.ScopeId
-	if !legacy && !mounted || parts[0] != c.TenantId || parts[1] != c.UserId {
-		return "", errReviewDenied
-	}
-	dir, err := os.OpenRoot(root)
-	if err != nil {
-		return "", errReviewMissing
+	multiRoot := len(parts) == 6 && parts[4] == "runs" && parts[5] == c.ScopeId
+	if (!legacy && !mounted && !multiRoot) || parts[0] != c.TenantId || parts[1] != c.UserId {
+		return nil, errReviewDenied
 	}
 
-	marker, err := dir.Lstat(filepath.Join(rel, ".git"))
-	if closeErr := dir.Close(); closeErr != nil || err != nil || !marker.Mode().IsRegular() {
-		return "", errReviewMissing
+	if !multiRoot {
+		binding, bErr := readTrustedWorktreeBinding(m.workspacesRoot, wt)
+		if bErr != nil {
+			return nil, errReviewMissing
+		}
+		return []namedReviewRepo{{alias: "", repo: reviewRepo(binding)}}, nil
 	}
-	return reviewRepo(wt), nil
+
+	// Read ONLY the Node-owned out-of-sandbox trusted manifest and per-worktree bindings so a
+	// writable run cannot inject arbitrary git targets or redirect .git / commondir.
+	mf, err := readTrustedWorkspaceManifest(m.workspacesRoot, wt)
+	if err != nil {
+		return nil, errReviewMissing
+	}
+	out := make([]namedReviewRepo, 0, len(mf.MountedRepos))
+	for _, mr := range mf.MountedRepos {
+		if mr.VCSType == string(domain.RepoVCSDirectory) {
+			continue
+		}
+		if fsroot.ValidateSegment(mr.Alias) != nil {
+			continue
+		}
+		targetPath := filepath.Join(wt, mr.Alias)
+		binding, bErr := readTrustedWorktreeBinding(m.workspacesRoot, targetPath)
+		if bErr != nil {
+			continue
+		}
+		out = append(out, namedReviewRepo{
+			alias: mr.Alias,
+			repo:  reviewRepo(binding),
+		})
+	}
+	if len(out) == 0 {
+		return nil, errReviewMissing
+	}
+	return out, nil
 }
 
 type reviewBuffer struct {
@@ -110,8 +145,15 @@ func (b *reviewBuffer) Write(p []byte) (int, error) {
 }
 
 func (repo reviewRepo) git(ctx context.Context, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"--no-replace-objects", "--literal-pathspecs", "-C", string(repo)}, args...)...)
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_OPTIONAL_LOCKS=0", "GIT_NO_LAZY_FETCH=1", "GIT_TERMINAL_PROMPT=0", "GIT_ALLOW_PROTOCOL="}
+	if verifyTrustedWorktreeLive(trustedWorktreeBinding(repo)) != nil {
+		return "", errReviewDenied
+	}
+	pinned := make([]string, 0, len(args)+2)
+	pinned = append(pinned, "--git-dir="+repo.GitDir, "--work-tree="+repo.WorktreePath)
+	pinned = append(pinned, args...)
+	cmd := exec.CommandContext(ctx, "git", hardenedLocalGitArgs(pinned...)...)
+	cmd.Dir = repo.WorktreePath
+	cmd.Env = hardenedLocalGitEnv("GIT_COMMON_DIR=" + repo.CommonDir)
 	buf := &reviewBuffer{limit: reviewMaxBytes}
 	cmd.Stdout = buf
 	if err := cmd.Run(); err != nil {
@@ -192,10 +234,18 @@ func (repo reviewRepo) resolve(ctx context.Context, c *nodepb.ReviewWorkspaceCom
 
 func (m *WorktreeManager) review(ctx context.Context, c *nodepb.ReviewWorkspaceCommand) (openapi.WorkspaceReview, error) {
 	out := openapi.WorkspaceReview{Entries: []openapi.WorkspaceEntry{}}
-	repo, err := m.reviewRoot(c)
+	repos, err := m.reviewRoots(c)
 	if err != nil {
 		return out, err
 	}
+	if len(repos) == 1 && repos[0].alias == "" {
+		return m.reviewSingleRepo(ctx, repos[0].repo, c)
+	}
+	return m.reviewMultiRepo(ctx, repos, c)
+}
+
+func (m *WorktreeManager) reviewSingleRepo(ctx context.Context, repo reviewRepo, c *nodepb.ReviewWorkspaceCommand) (openapi.WorkspaceReview, error) {
+	out := openapi.WorkspaceReview{Entries: []openapi.WorkspaceEntry{}}
 	if err := repo.resolve(ctx, c, &out); err != nil {
 		return out, err
 	}
@@ -208,21 +258,22 @@ func (m *WorktreeManager) review(ctx context.Context, c *nodepb.ReviewWorkspaceC
 		if rev == "" || !reviewPath(c.Path) {
 			return out, errReviewDenied
 		}
+		var err error
 		out.Content, err = repo.blob(ctx, rev, c.Path)
 		if errors.Is(err, errNoBlob) {
 			out.Missing = true
 			err = nil
 		}
+		return out, err
 	case "changes":
 		if out.Base == "" {
 			return out, errors.New("缺少运行前快照，无法判断本轮改动。仍可浏览文件和分支")
 		}
-
-		err = repo.list(ctx, &out, "changes", "diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--numstat", "-z", out.Base, out.Head, "--")
+		return out, repo.list(ctx, &out, "changes", "diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--numstat", "-z", out.Base, out.Head, "--")
 	case "branches":
-		err = repo.list(ctx, &out, c.View, "for-each-ref", "--format=%(objectname)%09%(refname:strip=2)", "refs/heads/")
+		return out, repo.list(ctx, &out, c.View, "for-each-ref", "--format=%(objectname)%09%(refname:strip=2)", "refs/heads/")
 	case "tree":
-		err = repo.list(ctx, &out, c.View, "ls-tree", "-rz", "--name-only", out.Head)
+		return out, repo.list(ctx, &out, c.View, "ls-tree", "-rz", "--name-only", out.Head)
 	case "history":
 		args := []string{"log", "-50", "--format=%H%x09%as · %s", out.Head, "--"}
 		if c.Path != "" {
@@ -231,11 +282,155 @@ func (m *WorktreeManager) review(ctx context.Context, c *nodepb.ReviewWorkspaceC
 			}
 			args = append(args, c.Path)
 		}
-		err = repo.list(ctx, &out, c.View, args...)
+		return out, repo.list(ctx, &out, c.View, args...)
 	default:
 		return out, errReviewDenied
 	}
-	return out, err
+}
+
+func splitAliasQualified(raw string) (alias, rest string, ok bool) {
+	if raw == "" {
+		return "", "", false
+	}
+	alias, rest, ok = strings.Cut(raw, "/")
+	if !ok || fsroot.ValidateSegment(alias) != nil || rest == "" {
+		return "", "", false
+	}
+	return alias, rest, true
+}
+
+func cloneReviewCmd(c *nodepb.ReviewWorkspaceCommand) *nodepb.ReviewWorkspaceCommand {
+	return proto.CloneOf(c)
+}
+
+func (m *WorktreeManager) reviewMultiRepo(ctx context.Context, repos []namedReviewRepo, c *nodepb.ReviewWorkspaceCommand) (openapi.WorkspaceReview, error) {
+	byAlias := make(map[string]namedReviewRepo, len(repos))
+	for _, r := range repos {
+		byAlias[r.alias] = r
+	}
+	if c.View == "file" {
+		alias, relPath, ok := splitAliasQualified(c.Path)
+		if !ok {
+			return openapi.WorkspaceReview{}, errReviewDenied
+		}
+		target, exists := byAlias[alias]
+		if !exists {
+			return openapi.WorkspaceReview{}, errReviewDenied
+		}
+		sub := cloneReviewCmd(c)
+		sub.Path = relPath
+		if bAlias, bName, hasPrefix := splitAliasQualified(c.Branch); hasPrefix && bAlias == alias {
+			sub.Branch = bName
+		}
+		if bAlias, bName, hasPrefix := splitAliasQualified(c.Base); hasPrefix && bAlias == alias {
+			sub.Base = bName
+		}
+		return m.reviewSingleRepo(ctx, target.repo, sub)
+	}
+
+	// If branch or path scopes down to a single mounted alias, delegate directly with prefixed names.
+	targetRepos := repos
+	if c.Branch != "" {
+		if bAlias, bName, hasPrefix := splitAliasQualified(c.Branch); hasPrefix {
+			if target, exists := byAlias[bAlias]; exists {
+				sub := cloneReviewCmd(c)
+				sub.Branch = bName
+				if baseAlias, baseName, hasBase := splitAliasQualified(c.Base); hasBase && baseAlias == bAlias {
+					sub.Base = baseName
+				}
+				if pAlias, pRel, hasPath := splitAliasQualified(c.Path); hasPath && pAlias == bAlias {
+					sub.Path = pRel
+				}
+				res, err := m.reviewSingleRepo(ctx, target.repo, sub)
+				if err != nil {
+					return res, err
+				}
+				if res.Branch != "" {
+					res.Branch = bAlias + "/" + res.Branch
+				}
+				for i := range res.Entries {
+					if c.View == "changes" || c.View == "tree" || c.View == "branches" {
+						res.Entries[i].Name = bAlias + "/" + res.Entries[i].Name
+					}
+				}
+				return res, nil
+			}
+			return openapi.WorkspaceReview{}, errReviewDenied
+		}
+	}
+	if c.View == "history" && c.Path != "" {
+		if pAlias, pRel, hasPath := splitAliasQualified(c.Path); hasPath {
+			target, exists := byAlias[pAlias]
+			if !exists {
+				return openapi.WorkspaceReview{}, errReviewDenied
+			}
+			sub := cloneReviewCmd(c)
+			sub.Path = pRel
+			res, err := m.reviewSingleRepo(ctx, target.repo, sub)
+			if err != nil {
+				return res, err
+			}
+			for i := range res.Entries {
+				res.Entries[i].Name = "[" + pAlias + "] " + res.Entries[i].Name
+			}
+			return res, nil
+		}
+		return openapi.WorkspaceReview{}, errReviewDenied
+	}
+
+	agg := openapi.WorkspaceReview{Entries: []openapi.WorkspaceEntry{}}
+	var branches []string
+	var hasChangesBase bool
+	var lastErr error
+	for _, nr := range targetRepos {
+		sub := cloneReviewCmd(c)
+		res, err := m.reviewSingleRepo(ctx, nr.repo, sub)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		if res.Branch != "" {
+			branches = append(branches, nr.alias+"/"+res.Branch)
+		}
+		if agg.Head == "" {
+			agg.Head = res.Head
+		}
+		if agg.Base == "" && res.Base != "" {
+			agg.Base = res.Base
+		}
+		if res.Base != "" {
+			hasChangesBase = true
+		}
+		if res.More {
+			agg.More = true
+		}
+		for _, entry := range res.Entries {
+			if len(agg.Entries) >= reviewMaxEntries {
+				agg.More = true
+				break
+			}
+			switch c.View {
+			case "changes", "tree", "branches":
+				entry.Name = nr.alias + "/" + entry.Name
+			case "history":
+				entry.Name = "[" + nr.alias + "] " + entry.Name
+			}
+			agg.Entries = append(agg.Entries, entry)
+		}
+	}
+	if len(branches) > 0 {
+		agg.Branch = strings.Join(branches, ", ")
+	}
+	if c.View == "changes" && !hasChangesBase {
+		if lastErr != nil {
+			return agg, lastErr
+		}
+		return agg, errors.New("缺少运行前快照，无法判断本轮改动。仍可浏览文件和分支")
+	}
+	if agg.Head == "" && lastErr != nil {
+		return agg, lastErr
+	}
+	return agg, nil
 }
 
 func reviewPath(p string) bool {

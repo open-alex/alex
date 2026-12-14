@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"net/http"
 	"slices"
@@ -199,15 +200,19 @@ func (s *Server) writeThreadDetail(ctx context.Context, w http.ResponseWriter, s
 		bindingDTOs = append(bindingDTOs, toChannelBindingDTO(item))
 	}
 	var eventDTOs []openapi.EventDTO
-	if events, evErr := s.store.Events().QueryEvents(ctx, scope, domain.EventQuery{ThreadID: t.ID, Limit: 500}); evErr == nil {
+	if events, evErr := s.store.Events().QueryEvents(ctx, scope, domain.EventQuery{ThreadID: t.ID, Limit: 500, LatestFirst: true}); evErr == nil {
 		eventDTOs = make([]openapi.EventDTO, 0, len(events))
 		for _, ev := range events {
 			if ev.Kind == "run.progress" || ev.Kind == "run.terminal" {
 				ev.PayloadJSON = nil
 				ev.Summary = ""
 			}
-			if ev.Kind == "run.tool_call" || ev.Kind == "run.tool_result" {
-				ev.Summary = "工具调用"
+			if ev.Kind == "run.tool_call" || ev.Kind == "run.tool_result" || ev.Kind == "run.tool_error" {
+				var meta struct {
+					ToolName string `json:"tool_name"`
+				}
+				_ = json.Unmarshal(ev.PayloadJSON, &meta) //nolint:errcheck // best-effort fallback tool name
+				ev.Summary = formatPublicToolLabel(ev.Summary, meta.ToolName)
 				ev.PayloadJSON = nil
 			}
 			eventDTOs = append(eventDTOs, toEventDTO(ev))

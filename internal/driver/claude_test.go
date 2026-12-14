@@ -88,3 +88,29 @@ func TestClaudeDriverSandboxedPermissionModes(t *testing.T) {
 		}
 	})
 }
+
+func TestParseClaudeStreamToolResultErrors(t *testing.T) {
+	t.Parallel()
+	stream := strings.Join([]string{
+		`{"type":"assistant","session_id":"s-1","message":{"content":[{"type":"tool_use","id":"tu-1","name":"Bash","input":{"command":"ls /root"}},{"type":"tool_use","id":"tu-2","name":"Read","input":{"file_path":"a.go"}}]}}`,
+		`{"type":"user","session_id":"s-1","message":{"content":[{"type":"tool_result","tool_use_id":"tu-1","is_error":true,"content":"EPERM: operation not permitted"},{"type":"tool_result","tool_use_id":"tu-2","is_error":false,"content":"package main"}]}}`,
+		`{"type":"result","subtype":"success","session_id":"s-1","result":"done"}`,
+	}, "\n")
+
+	var events []Event
+	ParseClaudeStream(strings.NewReader(stream), func(ev Event) {
+		events = append(events, ev)
+	})
+	if len(events) != 4 {
+		t.Fatalf("expected 4 events (2 tool_call + 1 tool_error + 1 terminal), got %d: %+v", len(events), events)
+	}
+	if events[0].Kind != "tool_call" || !strings.Contains(string(events[0].PayloadJSON), `"id":"tu-1"`) || strings.Contains(string(events[0].PayloadJSON), `"tu-2"`) {
+		t.Fatalf("expected isolated per-block tool_use payload for tu-1, got %s", string(events[0].PayloadJSON))
+	}
+	if events[2].Kind != "tool_error" || !strings.Contains(events[2].Summary, "Bash [error]") || !strings.Contains(events[2].Summary, "EPERM") {
+		t.Fatalf("expected tool_error with resolved Bash tool name, got %+v", events[2])
+	}
+	if !strings.Contains(string(events[2].PayloadJSON), `"tool_use_id":"tu-1"`) {
+		t.Fatalf("expected tool_use_id in tool_error payload, got %s", string(events[2].PayloadJSON))
+	}
+}

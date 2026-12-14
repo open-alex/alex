@@ -862,6 +862,22 @@ func (s *Service) CheckActiveRunBudget(ctx context.Context, scope domain.AuthSco
 // merge_resolve continuation/cleanup, Step DAG auto-advancement, and quota handoff.
 func (s *Service) OnRunTerminal(ctx context.Context, scope domain.AuthScope, run domain.Run, changedFiles []string) {
 	s.dismissStaleWatchdogGatesForRun(ctx, scope, run, s.now())
+	// Watchdog-terminated runs (whether tripped by Hub Supervisor or Node mid-run hard caps)
+	// must surface an urgent Gate and halt automatic continuation/handoff until a human reviews.
+	if run.State == domain.RunStateFailedFatal && strings.HasPrefix(run.ErrorCode, "watchdog_") {
+		tripCode := strings.TrimPrefix(run.ErrorCode, "watchdog_")
+		summary := fallbackTitleStr(strings.TrimSpace(run.ErrorMessage), strings.TrimSpace(run.Summary))
+		if summary == "" {
+			summary = fmt.Sprintf("Run %s stopped by watchdog (%s).", run.ID, tripCode)
+		}
+		if _, gErr := s.openWatchdogGate(ctx, scope, run, tripCode, summary, 0); gErr != nil && !errors.Is(gErr, domain.ErrConflict) {
+			obs.Logger(ctx).Warn("open watchdog hard-stop gate on terminal failed", "run_id", run.ID, "trip", tripCode, "err", gErr)
+		}
+		if run.IsTurnRun() {
+			s.updateThreadStatusLineOnNonSuccess(ctx, scope, run, s.now())
+		}
+		return
+	}
 	if run.IsTurnRun() {
 		s.handleTurnRunTerminal(ctx, scope, run)
 		return
@@ -884,12 +900,18 @@ func (s *Service) OnRunTerminal(ctx context.Context, scope domain.AuthScope, run
 			return
 		}
 	}
+	if run.State == domain.RunStateFailedFatal && run.ErrorCode == "evaluator_verdict_failed" {
+		s.openEvaluatorFailedGate(ctx, scope, run, fallbackTitleStr(strings.TrimSpace(run.ErrorMessage), strings.TrimSpace(run.Summary)))
+		return
+	}
 	if run.State == domain.RunStateSucceeded {
 		s.recoverCircuitHealthy(ctx, scope, run.NodeID, run.HarnessInstanceID, s.now())
 		s.recordRunProgressFact(ctx, scope, run, changedFiles)
-		if st, err := s.store.Runs().GetStep(ctx, scope, run.StepID); err == nil && st.Name == "merge_resolve" {
-			s.handleMergeResolveTerminal(ctx, scope, run, true)
-			return
+		if st, err := s.store.Runs().GetStep(ctx, scope, run.StepID); err == nil {
+			if st.Name == "merge_resolve" {
+				s.handleMergeResolveTerminal(ctx, scope, run, true)
+				return
+			}
 		}
 		if _, err := s.AdvanceMatterDAG(ctx, scope, run.MatterID); err != nil {
 			obs.Logger(ctx).Warn("advance DAG after run succeeded failed", "matter_id", run.MatterID, "run_id", run.ID, "err", err)
@@ -1185,6 +1207,21 @@ func (s *Service) openWatchdogGate(ctx context.Context, scope domain.AuthScope, 
 	if tripCode == "" {
 		tripCode = "stall"
 	}
+	isHardTrip := tripCode != "stall"
+	opts := []domain.GateOption{
+		{ID: "continue", Label: "Keep Waiting"},
+		{ID: "abort", Label: "Cancel Matter", Style: "danger"},
+	}
+	idemKey := fmt.Sprintf("watchdog:%s:%s", tripCode, run.ID)
+	if isHardTrip {
+		idemKey = fmt.Sprintf("watchdog:hard:%s:%s", tripCode, run.ID)
+		opts = []domain.GateOption{
+			{ID: "acknowledge", Label: "已确认并保持停止"},
+		}
+		if run.MatterID != "" {
+			opts = append(opts, domain.GateOption{ID: "abort", Label: "取消事项", Style: "danger"})
+		}
+	}
 	g := domain.Gate{
 		ID:             domain.NewID(),
 		TenantID:       scope.TenantID,
@@ -1199,24 +1236,62 @@ func (s *Service) openWatchdogGate(ctx context.Context, scope domain.AuthScope, 
 		State:          domain.GateStateOpen,
 		Title:          fmt.Sprintf("Watchdog (%s): %s", tripCode, titleTarget),
 		Summary:        summary,
-		IdempotencyKey: fmt.Sprintf("watchdog:%s:%s", tripCode, run.ID),
-		Options: []domain.GateOption{
-			{ID: "continue", Label: "Keep Waiting"},
-			{ID: "abort", Label: "Cancel Matter", Style: "danger"},
-		},
-		CreatedAt: now,
-		UpdatedAt: now,
+		IdempotencyKey: idemKey,
+		Options:        opts,
+		CreatedAt:      now,
+		UpdatedAt:      now,
 	}
 	err := s.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
-		// Revalidate the sweep snapshot under the same writer transaction as the gate.
+		// Revalidate the run snapshot under the same writer transaction as the gate.
 		fresh, err := tx.Runs().GetRun(ctx, scope, run.ID)
 		if err != nil {
 			return err
 		}
-		if (fresh.State != domain.RunStateRunning && fresh.State != domain.RunStateDispatching) || fresh.LastAckedSeq != run.LastAckedSeq || !fresh.UpdatedAt.Equal(run.UpdatedAt) {
-			return domain.ErrConflict
-		}
-		if tripCode == "stall" {
+		if isHardTrip {
+			alreadyWatchdog := (fresh.State == domain.RunStateCancelling || fresh.State == domain.RunStateFailedFatal) &&
+				strings.HasPrefix(fresh.ErrorCode, "watchdog_")
+			if !alreadyWatchdog {
+				if fresh.State != domain.RunStateRunning && fresh.State != domain.RunStateDispatching && fresh.State != domain.RunStateAwaitingApproval {
+					return domain.ErrConflict
+				}
+				// Transition to RunStateCancelling (still an active state) so Step/Turn/worktree
+				// remain locked against concurrent re-dispatch until Node confirms child termination.
+				errCode := "watchdog_" + tripCode
+				if err := tx.Runs().TransitionRunState(ctx, scope, fresh.ID, fresh.State, domain.RunStateCancelling, domain.RunPatch{
+					Summary:      summary,
+					ErrorCode:    errCode,
+					ErrorMessage: summary,
+					UpdatedAt:    now,
+				}); err != nil {
+					return err
+				}
+				if _, revErr := tx.Auth().RevokeAccessTokenByRunID(ctx, scope, fresh.ID, now); revErr != nil {
+					return revErr
+				}
+				if err := EnqueueNodeCancelRunTx(ctx, tx, scope, fresh.NodeID, fresh.ID, "", fresh.TraceID, now); err != nil {
+					return err
+				}
+				if err := tx.Outbox().EnqueueOutbox(ctx, scope, domain.OutboxTask{
+					ID:             domain.NewID(),
+					Topic:          OutboxWorkspaceChanged,
+					PayloadJSON:    []byte("{}"),
+					IdempotencyKey: "watchdog.workspace:" + g.ID,
+					TraceID:        fresh.TraceID,
+					RunAt:          now,
+					MaxAttempts:    3,
+				}); err != nil && !errors.Is(err, domain.ErrConflict) {
+					return err
+				}
+			}
+			if fresh.ThreadID != "" {
+				if queued, qErr := tx.Threads().ListQueuedThreadInbox(ctx, scope, fresh.ThreadID, defaultInboxDrainBatchLimit); qErr == nil && len(queued) > 0 {
+					g.Summary = strings.TrimSpace(g.Summary) + fmt.Sprintf("（该会话另有 %d 条排队消息，确认此提醒后将继续处理）", len(queued))
+				}
+			}
+		} else {
+			if (fresh.State != domain.RunStateRunning && fresh.State != domain.RunStateDispatching) || fresh.LastAckedSeq != run.LastAckedSeq || !fresh.UpdatedAt.Equal(run.UpdatedAt) {
+				return domain.ErrConflict
+			}
 			if timeout <= 0 || now.Sub(fresh.UpdatedAt) < timeout {
 				return domain.ErrConflict
 			}
@@ -1229,12 +1304,14 @@ func (s *Service) openWatchdogGate(ctx context.Context, scope domain.AuthScope, 
 		if err := tx.Gates().CreateGate(ctx, scope, g); err != nil {
 			return err
 		}
-		if matter.ID != "" && matter.State == domain.MatterStateActive {
-			if err := tx.Matters().TransitionMatterState(ctx, scope, matter.ID, domain.MatterStateActive, domain.MatterStateWaitingHuman, now); err != nil {
-				return err
-			}
-			if err := enqueueMatterMilestoneTx(ctx, tx, scope, matter, domain.MatterStateActive, domain.MatterStateWaitingHuman, summary, now); err != nil {
-				return err
+		if matter.ID != "" {
+			if curMatter, mErr := tx.Matters().GetMatter(ctx, scope, matter.ID); mErr == nil && curMatter.State == domain.MatterStateActive {
+				if err := tx.Matters().TransitionMatterState(ctx, scope, curMatter.ID, domain.MatterStateActive, domain.MatterStateWaitingHuman, now); err != nil {
+					return err
+				}
+				if err := enqueueMatterMilestoneTx(ctx, tx, scope, curMatter, domain.MatterStateActive, domain.MatterStateWaitingHuman, summary, now); err != nil {
+					return err
+				}
 			}
 		}
 		return tx.Events().AppendEvent(ctx, scope, domain.Event{
@@ -1324,7 +1401,8 @@ func (s *Service) dismissStaleWatchdogGatesForRun(ctx context.Context, scope dom
 		if g.State != domain.GateStateOpen {
 			continue
 		}
-		if g.RunID == run.ID && strings.HasPrefix(g.IdempotencyKey, "watchdog:") {
+		// Only auto-dismiss soft stall gates; hard-stop gates (watchdog:hard:*) remain open for human review.
+		if g.RunID == run.ID && strings.HasPrefix(g.IdempotencyKey, "watchdog:stall:") {
 			stale = append(stale, g)
 		} else {
 			otherOpen++
@@ -1758,14 +1836,23 @@ func (s *Service) ResolveGate(ctx context.Context, scope domain.AuthScope, gateI
 				}
 			}
 		}
-		// Unblock StepStateBlocked when user approves raising budget or retrying a step.
+		// Unblock StepStateBlocked or reset StepStateFailed when user approves raising budget or retrying a step.
 		if g.StepID != "" && (chosenOption == "raise_budget" || chosenOption == "retry" || chosenOption == "continue") {
-			if st, stErr := tx.Runs().GetStep(ctx, scope, g.StepID); stErr == nil && st.State == domain.StepStateBlocked {
-				if err := tx.Runs().TransitionStepState(ctx, scope, st.ID, domain.StepStateBlocked, domain.StepStateFailed, now); err != nil {
-					return err
-				}
-				if err := tx.Runs().TransitionStepState(ctx, scope, st.ID, domain.StepStateFailed, domain.StepStateReady, now); err != nil {
-					return err
+			if st, stErr := tx.Runs().GetStep(ctx, scope, g.StepID); stErr == nil {
+				switch st.State {
+				case domain.StepStateBlocked:
+					if err := tx.Runs().TransitionStepState(ctx, scope, st.ID, domain.StepStateBlocked, domain.StepStateFailed, now); err != nil {
+						return err
+					}
+					if err := tx.Runs().TransitionStepState(ctx, scope, st.ID, domain.StepStateFailed, domain.StepStateReady, now); err != nil {
+						return err
+					}
+				case domain.StepStateFailed:
+					if err := tx.Runs().TransitionStepState(ctx, scope, st.ID, domain.StepStateFailed, domain.StepStateReady, now); err != nil {
+						return err
+					}
+				case domain.StepStatePending, domain.StepStateReady, domain.StepStateRunning,
+					domain.StepStateSucceeded, domain.StepStateSkipped, domain.StepStateCanceled:
 				}
 			}
 		}
@@ -1837,6 +1924,10 @@ func (s *Service) ResolveGate(ctx context.Context, scope domain.AuthScope, gateI
 		if _, dErr := s.AdvanceMatterDAG(ctx, scope, resolved.MatterID); dErr != nil {
 			obs.Logger(ctx).Warn("advance DAG after gate resolution failed", "matter_id", resolved.MatterID, "option", chosenOption, "err", dErr)
 		}
+	}
+	if strings.HasPrefix(resolved.IdempotencyKey, "watchdog:") && resolved.ThreadID != "" &&
+		(chosenOption == "acknowledge" || chosenOption == "continue" || chosenOption == "retry") {
+		s.drainThreadInbox(ctx, scope, resolved.ThreadID)
 	}
 	if resolved.Kind == domain.GateKindDesignConfirm && resolved.MatterID != "" {
 		s.executeDesignConfirmAction(ctx, scope, resolved, chosenOption)
@@ -1913,8 +2004,9 @@ func (s *Service) InspectRun(ctx context.Context, scope domain.AuthScope, runID 
 		return domain.Run{}, nil, fmt.Errorf("engine.inspect_run(%s): %w", runID, err)
 	}
 	events, err := s.store.Events().QueryEvents(ctx, scope, domain.EventQuery{
-		RunID: runID,
-		Limit: 500,
+		RunID:       runID,
+		Limit:       500,
+		LatestFirst: true,
 	})
 	if err != nil {
 		return domain.Run{}, nil, fmt.Errorf("engine.inspect_run.events(%s): %w", runID, err)

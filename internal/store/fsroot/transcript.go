@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/open-alex/alex/internal/obs"
 )
 
 const (
@@ -36,6 +38,7 @@ func (r *HubRoot) AppendTranscript(runID string, occurredAt time.Time, line []by
 	if err != nil {
 		return "", fmt.Errorf("fsroot.append_transcript.open(%s): %w", relPath, err)
 	}
+	line = obs.RedactBytes(line)
 	buf := make([]byte, 0, len(line)+1)
 	buf = append(buf, line...)
 	if len(line) == 0 || line[len(line)-1] != '\n' {

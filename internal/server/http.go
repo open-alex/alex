@@ -232,6 +232,9 @@ func (a *mcpThreadUpdateAdapter) PostThreadUpdate(ctx context.Context, scope dom
 	if err != nil {
 		return mcp.ThreadUpdateResult{}, fmt.Errorf("thread_update.get_thread(%s): %w", in.ThreadID, err)
 	}
+	if boundSpace := strings.TrimSpace(in.SpaceID); boundSpace != "" && strings.TrimSpace(thread.SpaceID) != boundSpace {
+		return mcp.ThreadUpdateResult{}, fmt.Errorf("cross-space thread update denied (%q != %q): %w", thread.SpaceID, boundSpace, domain.ErrForbidden)
+	}
 	key := strings.TrimSpace(in.RunID)
 	if key == "" {
 		key = in.ThreadID
@@ -384,6 +387,7 @@ func New(
 	mcpGW := mcp.NewGateway(mcp.Deps{
 		Access:         store.Capabilities(),
 		Events:         store.Events(),
+		Matters:        store.Matters(),
 		Nodes:          store.Nodes(),
 		Capabilities:   mcpCapabilityListerAdapter{eng: eng, store: store},
 		ProjectMeta:    mcpProjectMetaAdapter{eng: eng},
@@ -648,7 +652,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/system", s.withAuth(s.handleGetSystemInfo, false))
 	mux.HandleFunc("GET /api/v1/nodes", s.withAuth(s.handleListNodes, false))
 	mux.HandleFunc("GET /api/v1/nodes/{id}/fs", s.withAuth(s.handleListNodeDir, false))
-	mux.HandleFunc("POST /api/v1/nodes/{id}/fs/inspect", s.withAuth(s.handleInspectNodePath, false))
+	mux.HandleFunc("POST /api/v1/nodes/{id}/fs/inspect", s.withAuth(s.handleInspectNodePath, true))
 	mux.HandleFunc("POST /api/v1/nodes/pair/tokens", s.withAuth(s.handleCreatePairToken, true))
 	mux.HandleFunc("POST /api/v1/nodes/{id}/revoke", s.withAuth(s.handleRevokeNode, true))
 	mux.HandleFunc("PATCH /api/v1/nodes/{id}", s.withAuth(s.handleUpdateNode, true))

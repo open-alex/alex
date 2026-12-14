@@ -1,6 +1,7 @@
 package node
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -24,6 +25,8 @@ import (
 const (
 	// MinDiskFreeBytes is the Node safety watermark below which new Worktree runs are rejected.
 	MinDiskFreeBytes int64 = 5 * 1024 * 1024 * 1024 // 5 GiB
+	// emptyFileSHA256 is the SHA-256 hex digest of an empty byte slice (used to detect non-empty sparse config.worktree).
+	emptyFileSHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 )
 
 // DiskFreeBytes reports available bytes on the filesystem containing path.
@@ -170,7 +173,11 @@ func (m *WorktreeManager) Create(ctx context.Context, repoDir, tenantID, userID,
 			return domain.WorktreeLease{}, fmt.Errorf("worktree.git_add: %w (%s)", err, out)
 		}
 	}
-	headSHA, err := runGit(ctx, "-C", wtPath, "rev-parse", "HEAD")
+	binding, err := recordTrustedWorktreeBinding(ctx, m.workspacesRoot, absRepo, wtPath)
+	if err != nil {
+		return domain.WorktreeLease{}, fmt.Errorf("worktree.bind: %w", err)
+	}
+	headSHA, err := runPinnedGit(ctx, binding, nil, "rev-parse", "HEAD")
 	if err != nil {
 		return domain.WorktreeLease{}, fmt.Errorf("worktree.head_sha: %w", err)
 	}
@@ -198,6 +205,8 @@ func (m *WorktreeManager) Create(ctx context.Context, repoDir, tenantID, userID,
 
 // CreateCheckpoint snapshots the complete worktree (tracked + untracked files) into a hidden
 // Git ref `refs/alex/checkpoints/<run_id>/<turn>` without adding commits to the user's branch.
+// For multi-repo run workspaces (runBase with .alex-workspace.json), every mounted Git subdir
+// receives the same checkpoint ref so Workspace Review can aggregate diffs across all repos.
 func (m *WorktreeManager) CreateCheckpoint(ctx context.Context, worktreeDir, runID string, turn int) (_ string, retErr error) {
 	if err := fsroot.ValidateSegment(runID); err != nil {
 		return "", fmt.Errorf("worktree.checkpoint: %w", err)
@@ -206,7 +215,73 @@ func (m *WorktreeManager) CreateCheckpoint(ctx context.Context, worktreeDir, run
 	if err != nil {
 		return "", fmt.Errorf("worktree.checkpoint: %w", err)
 	}
-	headSHA, err := runGit(ctx, "-C", worktreeDir, "rev-parse", "HEAD")
+	targets, err := m.resolveGitWorktreeTargets(worktreeDir)
+	if err != nil {
+		return "", fmt.Errorf("worktree.checkpoint: %w", err)
+	}
+	var lastRef string
+	var firstErr error
+	for _, tgt := range targets {
+		ref, cpErr := m.createSingleCheckpoint(ctx, tgt.binding, runID, turn)
+		if cpErr != nil {
+			if firstErr == nil {
+				firstErr = cpErr
+			}
+			continue
+		}
+		lastRef = ref
+	}
+	if lastRef == "" {
+		if firstErr != nil {
+			return "", firstErr
+		}
+		return "", errors.New("worktree.checkpoint: no git worktrees found")
+	}
+	return lastRef, nil
+}
+
+type gitWorktreeTarget struct {
+	alias   string
+	binding trustedWorktreeBinding
+}
+
+func (m *WorktreeManager) resolveGitWorktreeTargets(worktreeDir string) ([]gitWorktreeTarget, error) {
+	// Prefer the Node-owned out-of-sandbox trusted manifest when present (multi-repo runBase)
+	// so a sandboxed writable run cannot hijack checkpoint/diff targets via `.alex-workspace.json`
+	// or by dropping a fake `.git` file at runBase.
+	if mf, err := readTrustedWorkspaceManifest(m.workspacesRoot, worktreeDir); err == nil {
+		targets := make([]gitWorktreeTarget, 0, len(mf.MountedRepos))
+		for _, repo := range mf.MountedRepos {
+			if repo.VCSType == string(domain.RepoVCSDirectory) {
+				continue
+			}
+			if fsroot.ValidateSegment(repo.Alias) != nil {
+				continue
+			}
+			targetPath := filepath.Join(worktreeDir, repo.Alias)
+			binding, bErr := readTrustedWorktreeBinding(m.workspacesRoot, targetPath)
+			if bErr != nil {
+				continue
+			}
+			targets = append(targets, gitWorktreeTarget{
+				alias:   repo.Alias,
+				binding: binding,
+			})
+		}
+		if len(targets) == 0 {
+			return nil, errors.New("no valid git repositories in workspace")
+		}
+		return targets, nil
+	}
+	binding, err := readTrustedWorktreeBinding(m.workspacesRoot, worktreeDir)
+	if err != nil {
+		return nil, err
+	}
+	return []gitWorktreeTarget{{alias: "", binding: binding}}, nil
+}
+
+func (m *WorktreeManager) createSingleCheckpoint(ctx context.Context, binding trustedWorktreeBinding, runID string, turn int) (_ string, retErr error) {
+	headSHA, err := runPinnedGit(ctx, binding, nil, "rev-parse", "HEAD")
 	if err != nil {
 		return "", fmt.Errorf("worktree.checkpoint.head: %w", err)
 	}
@@ -227,36 +302,56 @@ func (m *WorktreeManager) CreateCheckpoint(ctx context.Context, worktreeDir, run
 		}
 	}()
 
-	// Seed temp index from HEAD, then add working tree state.
-	// Provide fallback Git identity so checkpoints work on headless CI runners without global git config.
-	env := append(os.Environ(),
-		"GIT_INDEX_FILE="+tmpIndexPath,
+	// Seed temp index from HEAD, then add working tree state using pinned --git-dir / GIT_COMMON_DIR
+	// (never consulting agent-writable .git, commondir, or config.worktree).
+	extraEnv := []string{
+		"GIT_INDEX_FILE=" + tmpIndexPath,
 		"GIT_AUTHOR_NAME=Alex Checkpoint",
 		"GIT_AUTHOR_EMAIL=checkpoint@alex.local",
 		"GIT_COMMITTER_NAME=Alex Checkpoint",
 		"GIT_COMMITTER_EMAIL=checkpoint@alex.local",
-	)
-	if out, err := runGitEnv(ctx, env, "-C", worktreeDir, "read-tree", headSHA); err != nil {
+	}
+	if out, err := runPinnedGit(ctx, binding, extraEnv, "read-tree", headSHA); err != nil {
 		return "", fmt.Errorf("worktree.checkpoint.read_tree: %w (%s)", err, out)
 	}
-	if out, err := runGitEnv(ctx, env, "-C", worktreeDir, "add", "-A"); err != nil {
-		return "", fmt.Errorf("worktree.checkpoint.add: %w (%s)", err, out)
+	// For sparse-checkout worktrees (non-empty pinned config.worktree), collect skip-worktree
+	// (`S`) entries from the real index BEFORE staging into the flat temporary index so files
+	// outside the sparse cone are preserved rather than recorded as deletions.
+	var skipExact map[string]struct{}
+	var skipDirs []string
+	if binding.WorktreeConfigSHA256 != "" && binding.WorktreeConfigSHA256 != emptyFileSHA256 {
+		if idxRaw, _, sErr := runPinnedGitStdoutRaw(ctx, binding, nil, "-c", "advice.sparseIndexExpanded=false", "ls-files", "-z", "-t"); sErr == nil && len(idxRaw) > 0 {
+			skipExact, skipDirs = parseSkipWorktreePaths(idxRaw)
+		}
 	}
-	treeSHA, err := runGitEnv(ctx, env, "-C", worktreeDir, "write-tree")
+
+	// Never run `git add -A` on an agent-writable worktree: `git add` spawns a nested
+	// `git status` inside gitlink subrepos that executes the subrepo's `.git/config` filters.
+	// Enumerate dirty/deleted/untracked paths with `ls-files -z` and stage via `update-index -z`.
+	pathsRaw, lsStderr, lsErr := runPinnedGitStdoutRaw(ctx, binding, extraEnv, "ls-files", "-z", "--modified", "--deleted", "--others", "--exclude-standard")
+	if lsErr != nil {
+		return "", fmt.Errorf("worktree.checkpoint.ls_files: %w (%s)", lsErr, strings.TrimSpace(lsStderr))
+	}
+	if filtered := filterCheckpointPathsNullSep(pathsRaw, skipExact, skipDirs); len(filtered) > 0 {
+		if out, err := runPinnedGitWithStdin(ctx, binding, extraEnv, filtered, "update-index", "-z", "--add", "--remove", "--stdin"); err != nil {
+			return "", fmt.Errorf("worktree.checkpoint.update_index: %w (%s)", err, out)
+		}
+	}
+	treeSHA, err := runPinnedGit(ctx, binding, extraEnv, "write-tree")
 	if err != nil {
 		return "", fmt.Errorf("worktree.checkpoint.write_tree: %w (%s)", err, treeSHA)
 	}
 	treeSHA = strings.TrimSpace(treeSHA)
 
 	commitMsg := fmt.Sprintf("alex checkpoint run=%s turn=%d", runID, turn)
-	commitSHA, err := runGitEnv(ctx, env, "-C", worktreeDir, "commit-tree", treeSHA, "-p", headSHA, "-m", commitMsg)
+	commitSHA, err := runPinnedGit(ctx, binding, extraEnv, "commit-tree", treeSHA, "-p", headSHA, "-m", commitMsg)
 	if err != nil {
 		return "", fmt.Errorf("worktree.checkpoint.commit_tree: %w (%s)", err, commitSHA)
 	}
 	commitSHA = strings.TrimSpace(commitSHA)
 
 	refName := fmt.Sprintf("refs/alex/checkpoints/%s/%d", runID, turn)
-	if out, err := runGit(ctx, "-C", worktreeDir, "update-ref", refName, commitSHA); err != nil {
+	if out, err := runPinnedGit(ctx, binding, nil, "update-ref", refName, commitSHA); err != nil {
 		return "", fmt.Errorf("worktree.checkpoint.update_ref: %w (%s)", err, out)
 	}
 	return refName, nil
@@ -271,10 +366,14 @@ func (m *WorktreeManager) RollbackToCheckpoint(ctx context.Context, worktreeDir,
 	if !strings.HasPrefix(checkpointRef, "refs/alex/checkpoints/") || validateGitRef(checkpointRef) != nil {
 		return fmt.Errorf("invalid checkpoint ref %q: %w", checkpointRef, domain.ErrInvalidInput)
 	}
-	if out, err := runGit(ctx, "-C", worktreeDir, "read-tree", "--reset", "-u", checkpointRef+"^{tree}"); err != nil {
+	binding, err := readTrustedWorktreeBinding(m.workspacesRoot, worktreeDir)
+	if err != nil {
+		return fmt.Errorf("worktree.rollback: %w", err)
+	}
+	if out, err := runPinnedGit(ctx, binding, nil, "read-tree", "--reset", "-u", checkpointRef+"^{tree}"); err != nil {
 		return fmt.Errorf("worktree.rollback.read_tree: %w (%s)", err, out)
 	}
-	if out, err := runGit(ctx, "-C", worktreeDir, "clean", "-fd"); err != nil {
+	if out, err := runPinnedGit(ctx, binding, nil, "clean", "-fd"); err != nil {
 		return fmt.Errorf("worktree.rollback.clean: %w (%s)", err, out)
 	}
 	return nil
@@ -297,11 +396,15 @@ func (m *WorktreeManager) AutoRebase(ctx context.Context, worktreeDir, targetRef
 	if err := validateGitRef(targetRef); err != nil {
 		return RebaseResult{}, fmt.Errorf("worktree.rebase: %w", err)
 	}
+	binding, err := readTrustedWorktreeBinding(m.workspacesRoot, worktreeDir)
+	if err != nil {
+		return RebaseResult{}, fmt.Errorf("worktree.rebase: %w", err)
+	}
 	// Best-effort fetch when an origin remote exists (no-op on local-only repos).
 	fetchedOrigin := false
 	if !strings.Contains(targetRef, "/") {
-		if _, remoteErr := runGit(ctx, "-C", worktreeDir, "remote", "get-url", "origin"); remoteErr == nil {
-			if _, fetchErr := runGit(ctx, "-C", worktreeDir, "fetch", "--quiet", "origin", "--", targetRef); fetchErr != nil {
+		if _, remoteErr := runPinnedGit(ctx, binding, nil, "remote", "get-url", "origin"); remoteErr == nil {
+			if _, fetchErr := runPinnedGitNetwork(ctx, binding, "fetch", "--quiet", "origin", "--", targetRef); fetchErr != nil {
 				obs.Logger(ctx).Debug("git fetch origin skipped", "ref", targetRef, "err", fetchErr)
 			} else {
 				fetchedOrigin = true
@@ -314,18 +417,18 @@ func (m *WorktreeManager) AutoRebase(ctx context.Context, worktreeDir, targetRef
 	// prefer refs/remotes/origin/<targetRef> so rebases track upstream rather than a stale local ref.
 	var resolvedSHA string
 	if fetchedOrigin && !strings.Contains(targetRef, "/") {
-		if remoteOut, rErr := runGit(ctx, "-C", worktreeDir, "rev-parse", "--verify", "--end-of-options", "refs/remotes/origin/"+targetRef+"^{commit}"); rErr == nil {
+		if remoteOut, rErr := runPinnedGit(ctx, binding, nil, "rev-parse", "--verify", "--end-of-options", "refs/remotes/origin/"+targetRef+"^{commit}"); rErr == nil {
 			remoteSHA := strings.TrimSpace(remoteOut)
-			localOut, lErr := runGit(ctx, "-C", worktreeDir, "rev-parse", "--verify", "--end-of-options", "refs/heads/"+targetRef+"^{commit}")
+			localOut, lErr := runPinnedGit(ctx, binding, nil, "rev-parse", "--verify", "--end-of-options", "refs/heads/"+targetRef+"^{commit}")
 			if lErr != nil {
 				resolvedSHA = remoteSHA
-			} else if _, ancErr := runGit(ctx, "-C", worktreeDir, "merge-base", "--is-ancestor", strings.TrimSpace(localOut), remoteSHA); ancErr == nil {
+			} else if _, ancErr := runPinnedGit(ctx, binding, nil, "merge-base", "--is-ancestor", strings.TrimSpace(localOut), remoteSHA); ancErr == nil {
 				resolvedSHA = remoteSHA
 			}
 		}
 	}
 	if resolvedSHA == "" {
-		out, rErr := runGit(ctx, "-C", worktreeDir, "rev-parse", "--verify", "--end-of-options", targetRef+"^{commit}")
+		out, rErr := runPinnedGit(ctx, binding, nil, "rev-parse", "--verify", "--end-of-options", targetRef+"^{commit}")
 		if rErr != nil {
 			return RebaseResult{}, fmt.Errorf("worktree.rebase.resolve(%s): %w", targetRef, rErr)
 		}
@@ -334,17 +437,23 @@ func (m *WorktreeManager) AutoRebase(ctx context.Context, worktreeDir, targetRef
 	if !gitSHAPattern.MatchString(resolvedSHA) {
 		return RebaseResult{}, fmt.Errorf("worktree.rebase: unexpected commit hash %q", resolvedSHA)
 	}
-	_, err = runGit(ctx, "-C", worktreeDir, "rebase", resolvedSHA)
+	rebaseExtraEnv := []string{
+		"GIT_AUTHOR_NAME=Alex Rebase",
+		"GIT_AUTHOR_EMAIL=rebase@alex.local",
+		"GIT_COMMITTER_NAME=Alex Rebase",
+		"GIT_COMMITTER_EMAIL=rebase@alex.local",
+	}
+	_, err = runPinnedGit(ctx, binding, rebaseExtraEnv, "rebase", resolvedSHA)
 	if err == nil {
-		sha, shaErr := runGit(ctx, "-C", worktreeDir, "rev-parse", "HEAD")
+		sha, shaErr := runPinnedGit(ctx, binding, nil, "rev-parse", "HEAD")
 		if shaErr != nil {
 			return RebaseResult{}, shaErr
 		}
 		return RebaseResult{Clean: true, HeadSHA: strings.TrimSpace(sha)}, nil
 	}
 
-	// Collect conflicted files cleanly.
-	unmergedOut, diffErr := runGit(ctx, "-C", worktreeDir, "diff", "--name-only", "--diff-filter=U")
+	// Collect conflicted files cleanly without recursing into nested gitlink repositories.
+	unmergedOut, diffErr := runPinnedGit(ctx, binding, nil, "diff", "--name-only", "--diff-filter=U", "--ignore-submodules=all")
 	if diffErr != nil {
 		return RebaseResult{}, fmt.Errorf("worktree.rebase.list_conflicts: %w", diffErr)
 	}
@@ -355,7 +464,7 @@ func (m *WorktreeManager) AutoRebase(ctx context.Context, worktreeDir, targetRef
 		}
 	}
 	if abortOnConflict {
-		if abortOut, abortErr := runGit(ctx, "-C", worktreeDir, "rebase", "--abort"); abortErr != nil {
+		if abortOut, abortErr := runPinnedGit(ctx, binding, nil, "rebase", "--abort"); abortErr != nil {
 			return RebaseResult{}, fmt.Errorf("worktree.rebase.abort: %w (%s)", abortErr, abortOut)
 		}
 	}
@@ -374,16 +483,12 @@ type MergeResult struct {
 }
 
 // resolveMergeRepoDir returns the canonical repository path and whether it is a bare mirror.
-// When repoDir is empty or a logical Hub key ("managed:..." / "worktree:..."), it resolves
-// the actual backing git repository directly from worktreeDir via `git rev-parse --git-common-dir`.
-func resolveMergeRepoDir(ctx context.Context, repoDir, worktreeDir string) (absRepo string, isBare bool, err error) {
+// When repoDir is empty or a logical Hub key ("managed:..." / "worktree:..."), it uses the
+// Node-recorded trusted CommonDir rather than trusting anything inside the run worktree.
+func resolveMergeRepoDir(ctx context.Context, repoDir string, binding trustedWorktreeBinding) (absRepo string, isBare bool, err error) {
 	trimmed := strings.TrimSpace(repoDir)
 	if trimmed == "" || strings.HasPrefix(trimmed, "managed:") || strings.HasPrefix(trimmed, "worktree:") {
-		commonOut, cErr := runGit(ctx, "-C", worktreeDir, "rev-parse", "--path-format=absolute", "--git-common-dir")
-		if cErr != nil {
-			return "", false, fmt.Errorf("worktree.merge.common_dir: %w (%s)", cErr, strings.TrimSpace(commonOut))
-		}
-		commonDir := filepath.Clean(strings.TrimSpace(commonOut))
+		commonDir := filepath.Clean(binding.CommonDir)
 		bareOut, bErr := runGit(ctx, "-C", commonDir, "rev-parse", "--is-bare-repository")
 		if bErr == nil && strings.TrimSpace(bareOut) == "true" {
 			return commonDir, true, nil
@@ -409,11 +514,15 @@ func (m *WorktreeManager) MergeBranch(ctx context.Context, repoDir, worktreeDir,
 	if err := validateGitRef(targetRef); err != nil {
 		return MergeResult{}, fmt.Errorf("worktree.merge: %w", err)
 	}
-	absRepo, isBare, err := resolveMergeRepoDir(ctx, repoDir, worktreeDir)
+	binding, err := readTrustedWorktreeBinding(m.workspacesRoot, worktreeDir)
+	if err != nil {
+		return MergeResult{}, fmt.Errorf("worktree.merge: %w", err)
+	}
+	absRepo, isBare, err := resolveMergeRepoDir(ctx, repoDir, binding)
 	if err != nil {
 		return MergeResult{}, err
 	}
-	headOut, err := runGit(ctx, "-C", worktreeDir, "rev-parse", "HEAD")
+	headOut, err := runPinnedGit(ctx, binding, nil, "rev-parse", "HEAD")
 	if err != nil {
 		return MergeResult{}, fmt.Errorf("worktree.merge.head: %w", err)
 	}
@@ -447,7 +556,7 @@ func (m *WorktreeManager) MergeBranch(ctx context.Context, repoDir, worktreeDir,
 
 	// Capture the worktree's temporary alex/* branch name before merge + cleanup.
 	wtBranch := ""
-	if bOut, bErr := runGit(ctx, "-C", worktreeDir, "symbolic-ref", "--short", "HEAD"); bErr == nil {
+	if bOut, bErr := runPinnedGit(ctx, binding, nil, "symbolic-ref", "--short", "HEAD"); bErr == nil {
 		wtBranch = strings.TrimSpace(bOut)
 	}
 
@@ -472,7 +581,7 @@ func (m *WorktreeManager) MergeBranch(ctx context.Context, repoDir, worktreeDir,
 
 	pushed := false
 	if push {
-		if out, pErr := runGit(ctx, "-C", absRepo, "push", "origin", headSHA+":refs/heads/"+targetRef); pErr != nil {
+		if out, pErr := runGitNetworkSafe(ctx, "-C", absRepo, "push", "origin", headSHA+":refs/heads/"+targetRef); pErr != nil {
 			return MergeResult{}, fmt.Errorf("worktree.merge.push: %w (%s)", pErr, out)
 		}
 		if isBare {
@@ -522,6 +631,7 @@ func (m *WorktreeManager) Release(ctx context.Context, repoDir, worktreeDir stri
 			return errors.Join(fmt.Errorf("worktree.remove: %w (%s)", err, out), rmErr)
 		}
 	}
+	removeTrustedWorktreeBinding(m.workspacesRoot, worktreeDir)
 	if err := m.setState(worktreeDir, domain.WorktreeStateReleasing, domain.WorktreeStateCleaned); err != nil {
 		return fmt.Errorf("worktree.cleaned.fsm: %w", err)
 	}
@@ -535,12 +645,19 @@ func (m *WorktreeManager) ChangedFiles(ctx context.Context, worktreeDir, baseRef
 	if err != nil {
 		return nil
 	}
+	targets, err := m.resolveGitWorktreeTargets(worktreeDir)
+	if err != nil {
+		return nil
+	}
 	seen := make(map[string]struct{})
 	var files []string
-	add := func(f string) {
+	add := func(alias, f string) {
 		f = strings.TrimSpace(f)
 		if f == "" {
 			return
+		}
+		if alias != "" {
+			f = alias + "/" + f
 		}
 		if _, ok := seen[f]; ok {
 			return
@@ -548,32 +665,86 @@ func (m *WorktreeManager) ChangedFiles(ctx context.Context, worktreeDir, baseRef
 		seen[f] = struct{}{}
 		files = append(files, f)
 	}
-	if out, err := runGit(ctx, "-C", worktreeDir, "status", "--porcelain"); err == nil && strings.TrimSpace(out) != "" {
-		for line := range strings.SplitSeq(out, "\n") {
-			if len(line) < 4 {
-				continue
-			}
-			add(line[3:])
-		}
-	}
-	if strings.TrimSpace(baseRef) != "" && validateGitRef(baseRef) == nil {
-		if out, err := runGit(ctx, "-C", worktreeDir, "diff", "--name-only", baseRef+"...HEAD"); err == nil && strings.TrimSpace(out) != "" {
+	for _, tgt := range targets {
+		if out, err := runPinnedGit(ctx, tgt.binding, nil, "status", "--porcelain", "--ignore-submodules=all"); err == nil && strings.TrimSpace(out) != "" {
 			for line := range strings.SplitSeq(out, "\n") {
-				add(line)
+				if len(line) < 4 {
+					continue
+				}
+				add(tgt.alias, line[3:])
+			}
+		}
+		if strings.TrimSpace(baseRef) != "" && validateGitRef(baseRef) == nil {
+			if out, err := runPinnedGit(ctx, tgt.binding, nil, "diff", "--name-only", "--ignore-submodules=all", baseRef+"...HEAD"); err == nil && strings.TrimSpace(out) != "" {
+				for line := range strings.SplitSeq(out, "\n") {
+					add(tgt.alias, line)
+				}
 			}
 		}
 	}
 	return files
 }
 
+func parseSkipWorktreePaths(raw []byte) (map[string]struct{}, []string) {
+	exact := make(map[string]struct{})
+	var dirs []string
+	for entry := range bytes.SplitSeq(raw, []byte{0}) {
+		// Format from `git ls-files -z -t`: "<status-char> <path>"
+		if len(entry) < 3 || entry[0] != 'S' || entry[1] != ' ' {
+			continue
+		}
+		p := string(entry[2:])
+		if strings.HasSuffix(p, "/") {
+			dirs = append(dirs, p)
+		} else {
+			exact[p] = struct{}{}
+		}
+	}
+	return exact, dirs
+}
+
+func filterCheckpointPathsNullSep(raw []byte, skipExact map[string]struct{}, skipDirs []string) []byte {
+	if len(raw) == 0 {
+		return nil
+	}
+	var buf bytes.Buffer
+	buf.Grow(len(raw))
+	for entry := range bytes.SplitSeq(raw, []byte{0}) {
+		if len(entry) == 0 || entry[len(entry)-1] == '/' {
+			continue
+		}
+		if len(skipExact) > 0 || len(skipDirs) > 0 {
+			p := string(entry)
+			if _, ok := skipExact[p]; ok {
+				continue
+			}
+			skipped := false
+			for _, d := range skipDirs {
+				if strings.HasPrefix(p, d) {
+					skipped = true
+					break
+				}
+			}
+			if skipped {
+				continue
+			}
+		}
+		buf.Write(entry)
+		buf.WriteByte(0)
+	}
+	return buf.Bytes()
+}
+
 func runGit(ctx context.Context, args ...string) (string, error) {
-	return runGitEnv(ctx, nil, args...)
+	return runGitEnv(ctx, hardenedLocalGitEnv(), args...)
 }
 
 func runGitEnv(ctx context.Context, env []string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd := exec.CommandContext(ctx, "git", hardenedLocalGitArgs(args...)...)
 	if env != nil {
 		cmd.Env = env
+	} else {
+		cmd.Env = hardenedLocalGitEnv()
 	}
 	out, err := cmd.CombinedOutput()
 	return string(out), err

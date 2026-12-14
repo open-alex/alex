@@ -40,7 +40,7 @@ func (s *stubMCPServices) ScheduleWakeup(_ context.Context, _ domain.AuthScope, 
 	}, nil
 }
 
-func (s *stubMCPServices) CancelTimers(_ context.Context, _ domain.AuthScope, _, _ string) (int64, error) {
+func (s *stubMCPServices) CancelTimers(_ context.Context, _ domain.AuthScope, _, _, _ string) (int64, error) {
 	return 1, nil
 }
 
@@ -174,6 +174,7 @@ func TestMCPOfficialSDKVisibilityBrainAndExternalProxy(t *testing.T) {
 
 	gw := mcp.NewGateway(mcp.Deps{
 		Events:         st.Events(),
+		Matters:        &stubMatterReader{matters: map[string]domain.Matter{"m-1": {ID: "m-1", SpaceID: "personal"}}},
 		Brain:          brain,
 		Secrets:        secretStore,
 		Pitfalls:       stubs,

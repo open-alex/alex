@@ -599,8 +599,12 @@ func parseAGYStreamWithModel(r io.Reader, modelHint string, emit func(Event)) {
 				if su.Summary != "" {
 					summary += ": " + truncateSummary(su.Summary)
 				}
+				evKind := "progress"
+				if isTerminalStep {
+					evKind = "tool_call"
+				}
 				emit(Event{
-					Kind:        "tool_call",
+					Kind:        evKind,
 					Summary:     truncateSummary(summary),
 					SessionID:   sessionID,
 					PayloadJSON: []byte(line),

@@ -287,8 +287,27 @@ func (s *Service) ScheduleThreadWakeup(ctx context.Context, scope domain.AuthSco
 
 // CancelThreadTimers cancels a specific timer by ID or all scheduled timers matching cancelOnKey.
 func (s *Service) CancelThreadTimers(ctx context.Context, scope domain.AuthScope, timerID, cancelOnKey string) (int64, error) {
+	return s.CancelThreadTimersInSpace(ctx, scope, "", timerID, cancelOnKey)
+}
+
+// CancelThreadTimersInSpace cancels timers while enforcing space ownership when callerSpaceID is non-empty.
+func (s *Service) CancelThreadTimersInSpace(ctx context.Context, scope domain.AuthScope, callerSpaceID, timerID, cancelOnKey string) (int64, error) {
 	now := s.now()
+	boundSpace := strings.TrimSpace(callerSpaceID)
 	if cleanID := strings.TrimSpace(timerID); cleanID != "" {
+		if boundSpace != "" {
+			tm, err := s.store.Outbox().GetTimer(ctx, scope, cleanID)
+			if errors.Is(err, domain.ErrNotFound) {
+				return 0, nil
+			}
+			if err != nil {
+				return 0, fmt.Errorf("engine.cancel_timer.get(%s): %w", cleanID, err)
+			}
+			var payload ThreadWakeupPayload
+			if uErr := json.Unmarshal(tm.PayloadJSON, &payload); uErr != nil || strings.TrimSpace(payload.SpaceID) != boundSpace {
+				return 0, fmt.Errorf("cross-space timer cancel denied: %w", domain.ErrForbidden)
+			}
+		}
 		ok, err := s.store.Outbox().CancelTimerByID(ctx, scope, cleanID, now)
 		if err != nil {
 			return 0, fmt.Errorf("engine.cancel_timer(%s): %w", cleanID, err)
@@ -299,6 +318,28 @@ func (s *Service) CancelThreadTimers(ctx context.Context, scope domain.AuthScope
 		return 0, nil
 	}
 	if cleanKey := strings.TrimSpace(cancelOnKey); cleanKey != "" {
+		if boundSpace != "" {
+			timers, err := s.store.Outbox().ListScheduledTimers(ctx, scope, TimerKindThreadWakeup, -1)
+			if err != nil {
+				return 0, fmt.Errorf("engine.cancel_timers_by_key.list(%s): %w", cleanKey, err)
+			}
+			var canceled int64
+			for _, tm := range timers {
+				if tm.CancelOnKey != cleanKey {
+					continue
+				}
+				var payload ThreadWakeupPayload
+				if uErr := json.Unmarshal(tm.PayloadJSON, &payload); uErr != nil || strings.TrimSpace(payload.SpaceID) != boundSpace {
+					continue
+				}
+				if ok, cErr := s.store.Outbox().CancelTimerByID(ctx, scope, tm.ID, now); cErr != nil {
+					return canceled, fmt.Errorf("engine.cancel_timers_by_key(%s): %w", tm.ID, cErr)
+				} else if ok {
+					canceled++
+				}
+			}
+			return canceled, nil
+		}
 		n, err := s.store.Outbox().CancelTimersByKey(ctx, scope, cleanKey, now)
 		if err != nil {
 			return 0, fmt.Errorf("engine.cancel_timers_by_key(%s): %w", cleanKey, err)

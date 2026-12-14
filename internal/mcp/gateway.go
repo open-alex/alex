@@ -183,10 +183,15 @@ type ScheduledTimerSummary struct {
 	Prompt      string    `json:"prompt"`
 }
 
+// MatterReader is the narrow read-only port used to verify Matter Space ownership.
+type MatterReader interface {
+	GetMatter(ctx context.Context, scope domain.AuthScope, id string) (domain.Matter, error)
+}
+
 // TimerScheduler is the narrow Engine port used by the private wakeup timer MCP tools.
 type TimerScheduler interface {
 	ScheduleWakeup(ctx context.Context, scope domain.AuthScope, in ScheduleWakeupInput) (domain.Timer, error)
-	CancelTimers(ctx context.Context, scope domain.AuthScope, timerID, cancelOnKey string) (int64, error)
+	CancelTimers(ctx context.Context, scope domain.AuthScope, spaceID, timerID, cancelOnKey string) (int64, error)
 	ListTimers(ctx context.Context, scope domain.AuthScope, threadID string) ([]ScheduledTimerSummary, error)
 }
 
@@ -328,6 +333,7 @@ type Deps struct {
 		ToolPolicies(context.Context, domain.AuthScope, string) ([]domain.ToolPolicy, error)
 	}
 	Events         domain.EventRepo
+	Matters        MatterReader
 	Nodes          NodeInspector
 	Capabilities   CapabilityLister
 	ProjectMeta    ProjectMetaProvider
@@ -1063,6 +1069,11 @@ func (g *Gateway) toolBrainWrite(ctx context.Context, _ *sdkmcp.CallToolRequest,
 		g.recordToolMetric("alex_brain_write", auth.vis, "error", start)
 		return nil, brainWriteOutput{}, errors.New("brain store unavailable")
 	}
+	if rc.ReadOnly && strings.TrimSpace(rc.BrainWritePrefix) == "" {
+		g.deps.Metrics.SecurityDenials.WithLabelValues("mcp_readonly_write").Inc()
+		g.recordToolMetric("alex_brain_write", auth.vis, "denied", start)
+		return nil, brainWriteOutput{}, fmt.Errorf("alex_brain_write denied in read-only run: %w", domain.ErrForbidden)
+	}
 	mode := strings.ToLower(strings.TrimSpace(in.Mode))
 	if mode == "" {
 		mode = "overwrite"
@@ -1080,6 +1091,13 @@ func (g *Gateway) toolBrainWrite(ctx context.Context, _ *sdkmcp.CallToolRequest,
 			finalCat = "repos"
 		}
 	}
+	// Check Space/prefix/category write boundary BEFORE any ReadDoc so replace_text/delete_text
+	// can never act as a cross-space existence or content oracle.
+	if _, preErr := enforceBrainWriteBoundary(rc, finalPath, finalSpace, finalCat); preErr != nil {
+		g.deps.Metrics.SecurityDenials.WithLabelValues("mcp_space_boundary").Inc()
+		g.recordToolMetric("alex_brain_write", auth.vis, "denied", start)
+		return nil, brainWriteOutput{}, preErr
+	}
 
 	if mode == "replace_text" || mode == "delete_text" {
 		if finalPath == "" || strings.TrimSpace(in.OldText) == "" {
@@ -1090,6 +1108,12 @@ func (g *Gateway) toolBrainWrite(ctx context.Context, _ *sdkmcp.CallToolRequest,
 		if err != nil {
 			g.recordToolMetric("alex_brain_write", auth.vis, "error", start)
 			return nil, brainWriteOutput{}, err
+		}
+		// Re-check boundary against the loaded document's frontmatter space/category before inspecting body.
+		if _, postErr := enforceBrainWriteBoundary(rc, finalPath, existing.SpaceID, existing.Category); postErr != nil {
+			g.deps.Metrics.SecurityDenials.WithLabelValues("mcp_space_boundary").Inc()
+			g.recordToolMetric("alex_brain_write", auth.vis, "denied", start)
+			return nil, brainWriteOutput{}, postErr
 		}
 		if !strings.Contains(existing.Body, in.OldText) {
 			g.recordToolMetric("alex_brain_write", auth.vis, "error", start)
@@ -1177,19 +1201,34 @@ type contextPinOutput struct {
 
 func (g *Gateway) toolContextPin(ctx context.Context, _ *sdkmcp.CallToolRequest, in contextPinInput) (*sdkmcp.CallToolResult, contextPinOutput, error) {
 	auth := authFromContext(ctx)
+	rc := runContextFromContext(ctx)
 	start := time.Now()
 	if g.deps.Pinner == nil {
 		g.recordToolMetric("alex_context_pin", auth.vis, "error", start)
 		return nil, contextPinOutput{}, errors.New("context pinner unavailable")
 	}
-	pack, err := g.deps.Pinner.PinDirective(ctx, auth.scope, in.MatterID, in.Text, in.SourceRef)
+	if rc.ReadOnly {
+		g.deps.Metrics.SecurityDenials.WithLabelValues("mcp_readonly_write").Inc()
+		g.recordToolMetric("alex_context_pin", auth.vis, "denied", start)
+		return nil, contextPinOutput{}, fmt.Errorf("alex_context_pin denied in read-only run: %w", domain.ErrForbidden)
+	}
+	matterID := strings.TrimSpace(in.MatterID)
+	if matterID == "" {
+		matterID = strings.TrimSpace(rc.MatterID)
+	}
+	if err := g.enforceMatterSpace(ctx, auth.scope, rc, matterID); err != nil {
+		g.deps.Metrics.SecurityDenials.WithLabelValues("mcp_space_boundary").Inc()
+		g.recordToolMetric("alex_context_pin", auth.vis, "denied", start)
+		return nil, contextPinOutput{}, err
+	}
+	pack, err := g.deps.Pinner.PinDirective(ctx, auth.scope, matterID, in.Text, in.SourceRef)
 	if err != nil {
 		g.recordToolMetric("alex_context_pin", auth.vis, "error", start)
 		return nil, contextPinOutput{}, err
 	}
 	g.recordToolMetric("alex_context_pin", auth.vis, "ok", start)
 	return nil, contextPinOutput{
-		MatterID: in.MatterID,
+		MatterID: matterID,
 		Version:  pack.Version,
 		Total:    len(pack.Directives),
 	}, nil
@@ -1349,16 +1388,31 @@ type contextPitfallOutput struct {
 
 func (g *Gateway) toolContextPitfall(ctx context.Context, _ *sdkmcp.CallToolRequest, in contextPitfallInput) (*sdkmcp.CallToolResult, contextPitfallOutput, error) {
 	auth := authFromContext(ctx)
+	rc := runContextFromContext(ctx)
 	start := time.Now()
 	if g.deps.Pitfalls == nil {
 		g.recordToolMetric("alex_context_pitfall", auth.vis, "error", start)
 		return nil, contextPitfallOutput{}, errors.New("pitfall recorder unavailable")
 	}
+	if rc.ReadOnly {
+		g.deps.Metrics.SecurityDenials.WithLabelValues("mcp_readonly_write").Inc()
+		g.recordToolMetric("alex_context_pitfall", auth.vis, "denied", start)
+		return nil, contextPitfallOutput{}, fmt.Errorf("alex_context_pitfall denied in read-only run: %w", domain.ErrForbidden)
+	}
+	matterID := strings.TrimSpace(in.MatterID)
+	if matterID == "" {
+		matterID = strings.TrimSpace(rc.MatterID)
+	}
+	if err := g.enforceMatterSpace(ctx, auth.scope, rc, matterID); err != nil {
+		g.deps.Metrics.SecurityDenials.WithLabelValues("mcp_space_boundary").Inc()
+		g.recordToolMetric("alex_context_pitfall", auth.vis, "denied", start)
+		return nil, contextPitfallOutput{}, err
+	}
 	doNotRepeat := strings.TrimSpace(in.DoNotRepeat)
 	if doNotRepeat == "" {
 		doNotRepeat = strings.TrimSpace(in.FailedBecause)
 	}
-	pack, err := g.deps.Pitfalls.RecordPitfall(ctx, auth.scope, in.MatterID, domain.Pitfall{
+	pack, err := g.deps.Pitfalls.RecordPitfall(ctx, auth.scope, matterID, domain.Pitfall{
 		Tried:         strings.TrimSpace(in.Tried),
 		FailedBecause: strings.TrimSpace(in.FailedBecause),
 		DoNotRepeat:   doNotRepeat,
@@ -1369,7 +1423,7 @@ func (g *Gateway) toolContextPitfall(ctx context.Context, _ *sdkmcp.CallToolRequ
 	}
 	g.recordToolMetric("alex_context_pitfall", auth.vis, "ok", start)
 	return nil, contextPitfallOutput{
-		MatterID: in.MatterID,
+		MatterID: matterID,
 		Version:  pack.Version,
 		Total:    len(pack.Pitfalls),
 	}, nil
@@ -1413,6 +1467,11 @@ func (g *Gateway) toolPlanSteps(ctx context.Context, _ *sdkmcp.CallToolRequest, 
 		g.recordToolMetric("alex_plan_steps", auth.vis, "error", start)
 		return nil, planStepsOutput{}, errors.New("step planner unavailable")
 	}
+	if rc.ReadOnly {
+		g.deps.Metrics.SecurityDenials.WithLabelValues("mcp_readonly_write").Inc()
+		g.recordToolMetric("alex_plan_steps", auth.vis, "denied", start)
+		return nil, planStepsOutput{}, fmt.Errorf("alex_plan_steps denied in read-only run: %w", domain.ErrForbidden)
+	}
 	matterID := strings.TrimSpace(in.MatterID)
 	if matterID == "" {
 		matterID = strings.TrimSpace(rc.MatterID)
@@ -1420,6 +1479,11 @@ func (g *Gateway) toolPlanSteps(ctx context.Context, _ *sdkmcp.CallToolRequest, 
 	if matterID == "" {
 		g.recordToolMetric("alex_plan_steps", auth.vis, "error", start)
 		return nil, planStepsOutput{}, errors.New("matter_id is required (call alex_open_matter first if running in a plain topic thread)")
+	}
+	if err := g.enforceMatterSpace(ctx, auth.scope, rc, matterID); err != nil {
+		g.deps.Metrics.SecurityDenials.WithLabelValues("mcp_space_boundary").Inc()
+		g.recordToolMetric("alex_plan_steps", auth.vis, "denied", start)
+		return nil, planStepsOutput{}, err
 	}
 	specs := make([]StepPlanInput, 0, len(in.Steps))
 	for _, s := range in.Steps {
@@ -1724,6 +1788,11 @@ func (g *Gateway) toolPostUpdate(ctx context.Context, _ *sdkmcp.CallToolRequest,
 		g.recordToolMetric("alex_post_update", auth.vis, "error", start)
 		return nil, ThreadUpdateResult{}, errors.New("thread update poster unavailable")
 	}
+	if rc.ReadOnly {
+		g.deps.Metrics.SecurityDenials.WithLabelValues("mcp_readonly_write").Inc()
+		g.recordToolMetric("alex_post_update", auth.vis, "denied", start)
+		return nil, ThreadUpdateResult{}, fmt.Errorf("alex_post_update denied in read-only run: %w", domain.ErrForbidden)
+	}
 	threadID := strings.TrimSpace(in.ThreadID)
 	if threadID == "" {
 		threadID = rc.ThreadID
@@ -1844,14 +1913,25 @@ type cancelTimerToolOutput struct {
 
 func (g *Gateway) toolCancelTimer(ctx context.Context, _ *sdkmcp.CallToolRequest, in cancelTimerToolInput) (*sdkmcp.CallToolResult, cancelTimerToolOutput, error) {
 	auth := authFromContext(ctx)
+	rc := runContextFromContext(ctx)
 	start := time.Now()
 	if g.deps.TimerScheduler == nil {
 		g.recordToolMetric("alex_cancel_timer", auth.vis, "error", start)
 		return nil, cancelTimerToolOutput{}, errors.New("timer scheduler unavailable")
 	}
-	n, err := g.deps.TimerScheduler.CancelTimers(ctx, auth.scope, in.TimerID, in.CancelOnKey)
+	if rc.ReadOnly {
+		g.deps.Metrics.SecurityDenials.WithLabelValues("mcp_readonly_write").Inc()
+		g.recordToolMetric("alex_cancel_timer", auth.vis, "denied", start)
+		return nil, cancelTimerToolOutput{}, fmt.Errorf("alex_cancel_timer denied in read-only run: %w", domain.ErrForbidden)
+	}
+	n, err := g.deps.TimerScheduler.CancelTimers(ctx, auth.scope, strings.TrimSpace(rc.SpaceID), in.TimerID, in.CancelOnKey)
 	if err != nil {
-		g.recordToolMetric("alex_cancel_timer", auth.vis, "error", start)
+		status := "error"
+		if errors.Is(err, domain.ErrForbidden) {
+			g.deps.Metrics.SecurityDenials.WithLabelValues("mcp_space_boundary").Inc()
+			status = "denied"
+		}
+		g.recordToolMetric("alex_cancel_timer", auth.vis, status, start)
 		return nil, cancelTimerToolOutput{}, err
 	}
 	g.recordToolMetric("alex_cancel_timer", auth.vis, "ok", start)
@@ -2199,6 +2279,31 @@ func enforceStrictSpace(rc RunContext, requested string) (string, error) {
 		return "", fmt.Errorf("cross-space access %q denied for run bound to space %q: %w", req, bound, domain.ErrForbidden)
 	}
 	return req, nil
+}
+
+func (g *Gateway) enforceMatterSpace(ctx context.Context, scope domain.AuthScope, rc RunContext, matterID string) error {
+	bound := strings.TrimSpace(rc.SpaceID)
+	if bound == "" {
+		return nil
+	}
+	matterID = strings.TrimSpace(matterID)
+	if matterID == "" {
+		return fmt.Errorf("matter_id required: %w", domain.ErrInvalidInput)
+	}
+	if g.deps.Matters == nil {
+		if strings.TrimSpace(rc.MatterID) != "" && matterID == strings.TrimSpace(rc.MatterID) {
+			return nil
+		}
+		return fmt.Errorf("cross-space matter verification unavailable: %w", domain.ErrForbidden)
+	}
+	m, err := g.deps.Matters.GetMatter(ctx, scope, matterID)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(m.SpaceID) != bound {
+		return fmt.Errorf("cross-space matter access %q (space %q != %q) denied: %w", matterID, m.SpaceID, bound, domain.ErrForbidden)
+	}
+	return nil
 }
 
 func normalizeRelBrainPath(raw string) string {

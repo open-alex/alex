@@ -437,9 +437,13 @@ func (s *Service) ResolveFrontDeskDisambiguation(ctx context.Context, scope doma
 	}
 	var targetThread domain.Thread
 	var lane domain.TriageLane
+	var anchorIn SendFrontDeskInput
 	if chosenThreadID == "__new__" {
+		s.autoAnchorPromptTopology(ctx, scope, mainThread.SpaceID, disambig.OriginalPrompt, &anchorIn)
 		created, cErr := s.CreateThread(ctx, scope, CreateThreadInput{
 			SpaceID:       mainThread.SpaceID,
+			ProjectID:     anchorIn.ProjectID,
+			RepoIDs:       anchorIn.RepoIDs,
 			Title:         deriveConciseTitle(disambig.OriginalPrompt),
 			TitleLocked:   false,
 			TitleUnlocked: true,
@@ -472,6 +476,8 @@ func (s *Service) ResolveFrontDeskDisambiguation(ctx context.Context, scope doma
 	}
 	sendRes, sendErr := s.SendThreadTurn(ctx, scope, targetThread.ID, SendThreadTurnInput{
 		Prompt:        disambig.OriginalPrompt,
+		ProjectID:     anchorIn.ProjectID,
+		RepoIDs:       anchorIn.RepoIDs,
 		Attachments:   disambigAtts,
 		SourceChannel: "frontdesk",
 		Origin:        "web",
@@ -540,9 +546,13 @@ func (s *Service) ReassignFrontDeskTurn(ctx context.Context, scope domain.AuthSc
 		return FrontDeskResult{}, err
 	}
 	var target domain.Thread
+	var anchorIn SendFrontDeskInput
 	if targetThreadID == "__new__" {
+		s.autoAnchorPromptTopology(ctx, scope, mainThread.SpaceID, turn.UserText, &anchorIn)
 		created, cErr := s.CreateThread(ctx, scope, CreateThreadInput{
 			SpaceID:       mainThread.SpaceID,
+			ProjectID:     anchorIn.ProjectID,
+			RepoIDs:       anchorIn.RepoIDs,
 			Title:         deriveConciseTitle(turn.UserText),
 			TitleLocked:   false,
 			TitleUnlocked: true,
@@ -564,6 +574,8 @@ func (s *Service) ReassignFrontDeskTurn(ctx context.Context, scope domain.AuthSc
 
 	sendRes, err := s.SendThreadTurn(ctx, scope, target.ID, SendThreadTurnInput{
 		Prompt:        turn.UserText,
+		ProjectID:     anchorIn.ProjectID,
+		RepoIDs:       anchorIn.RepoIDs,
 		Attachments:   turn.Attachments,
 		SourceChannel: "frontdesk",
 		Origin:        "web",
@@ -1042,16 +1054,28 @@ func dispatchReason(err error) string {
 }
 
 func (s *Service) dispatchSubtask(ctx context.Context, scope domain.AuthScope, main domain.Thread, in SendFrontDeskInput, st SplitSubtask) (FrontDeskStreamRef, error) {
+	subIn := in
+	if subIn.RepoDir == "" && subIn.Workdir == "" {
+		// Re-anchor per subtask when the subtask names its own repository/project cleanly.
+		var subAnchor SendFrontDeskInput
+		s.autoAnchorPromptTopology(ctx, scope, main.SpaceID, st.Prompt, &subAnchor)
+		if len(subAnchor.RepoIDs) > 0 {
+			subIn.RepoIDs = subAnchor.RepoIDs
+		}
+		if subAnchor.ProjectID != "" {
+			subIn.ProjectID = subAnchor.ProjectID
+		}
+	}
 	title := strings.TrimSpace(st.Title)
 	generated := title != ""
 	if !generated {
 		title = deriveConciseTitle(st.Prompt)
 	}
-	id, title, err := s.createSpawnedStreamTarget(ctx, scope, main, in, title, generated, st.Prompt, main.OriginMaskID)
+	id, title, err := s.createSpawnedStreamTarget(ctx, scope, main, subIn, title, generated, st.Prompt, main.OriginMaskID)
 	if err != nil {
 		return FrontDeskStreamRef{}, err
 	}
-	result, err := s.dispatchNewStream(ctx, scope, id, s.toThreadTurnInput(in, st.Prompt))
+	result, err := s.dispatchNewStream(ctx, scope, id, s.toThreadTurnInput(subIn, st.Prompt))
 	if err != nil {
 		return FrontDeskStreamRef{}, err
 	}
@@ -1299,9 +1323,22 @@ func (s *Service) crystallizeFrontDeskTurns(
 	if err := s.checkTurnBudget(ctx, scope, nil, s.now()); err != nil {
 		return FrontDeskResult{}, err
 	}
+	if in.RepoDir == "" && in.Workdir == "" && in.ProjectID == "" && len(in.RepoIDs) == 0 {
+		var combined strings.Builder
+		for _, pt := range priorTurns {
+			if u := strings.TrimSpace(pt.UserText); u != "" {
+				combined.WriteString(u)
+				combined.WriteByte('\n')
+			}
+		}
+		combined.WriteString(prompt)
+		s.autoAnchorPromptTopology(ctx, scope, mainThread.SpaceID, combined.String(), &in)
+	}
 	targetMaskID := mainThread.OriginMaskID
 	created, err := s.CreateThread(ctx, scope, CreateThreadInput{
 		SpaceID:       mainThread.SpaceID,
+		ProjectID:     in.ProjectID,
+		RepoIDs:       in.RepoIDs,
 		Title:         deriveConciseTitle(prompt),
 		TitleLocked:   false,
 		TitleUnlocked: true,

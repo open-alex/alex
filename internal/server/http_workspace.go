@@ -88,12 +88,22 @@ func (s *Server) handleWorkspaceReview(w http.ResponseWriter, r *http.Request, s
 		writeJSONError(w, 501, "请升级执行节点以查看运行快照")
 		return
 	}
-	cmd := &nodepb.ReviewWorkspaceCommand{CommandId: domain.NewID(), TenantId: scope.TenantID, UserId: scope.UserID,
-		ScopeId: run.MatterID, RunId: run.ID, WorktreePath: run.WorktreePath, Checkpoint: run.LastCheckpointRef,
-		View: q.Get("view"), Branch: q.Get("branch"), Base: q.Get("base"), Path: q.Get("path"), Revision: q.Get("revision"), Before: q.Get("before") == "true"}
-	if cmd.ScopeId == "" {
-		cmd.ScopeId = run.ThreadID
+	scopeID := strings.TrimSpace(run.WorktreeScope)
+	if scopeID == "" {
+		scopeID = strings.TrimSpace(run.MatterID)
 	}
+	if scopeID == "" {
+		scopeID = strings.TrimSpace(run.ThreadID)
+	}
+	if scopeID == "" {
+		scopeID = run.ID
+	}
+	if strings.Contains(run.WorktreePath, "/runs/"+run.ID+"/") || strings.HasSuffix(run.WorktreePath, "/runs/"+run.ID) {
+		scopeID = run.ID
+	}
+	cmd := &nodepb.ReviewWorkspaceCommand{CommandId: domain.NewID(), TenantId: scope.TenantID, UserId: scope.UserID,
+		ScopeId: scopeID, RunId: run.ID, WorktreePath: run.WorktreePath, Checkpoint: run.LastCheckpointRef,
+		View: q.Get("view"), Branch: q.Get("branch"), Base: q.Get("base"), Path: q.Get("path"), Revision: q.Get("revision"), Before: q.Get("before") == "true"}
 	out, err := s.nodeHub.workspaceReview(r.Context(), run.NodeID, cmd)
 	if err != nil {
 		writeJSONError(w, 502, err.Error())

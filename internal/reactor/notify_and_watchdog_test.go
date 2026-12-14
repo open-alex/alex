@@ -267,3 +267,96 @@ func TestWatchdogToolLoopDistinguishesArguments(t *testing.T) {
 		})
 	}
 }
+
+func TestWatchdogTailWindowColdFingerprintAndClaudeToolErrors(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	scope := domain.DefaultAuthScope()
+	now := time.Now().UTC()
+
+	t.Run("detects_loop_beyond_40_prior_events", func(t *testing.T) {
+		t.Parallel()
+		events := make([]domain.Event, 0, 60)
+		for i := range 50 {
+			events = append(events, domain.Event{
+				RunID:   "r-long",
+				Kind:    "run.tool_call",
+				Summary: "tool_use: Read — file_" + string(rune('a'+(i%26))) + "_" + string(rune('0'+(i/26))),
+			})
+		}
+		for range 4 {
+			events = append(events, domain.Event{
+				RunID:       "r-long",
+				Kind:        "run.tool_call",
+				Summary:     "tool_use: Read — /very/long/path/truncated/…",
+				PayloadJSON: []byte(`{"seq":99,"transcript_ref":"blobs/transcripts/2026/12/r-long.ndjson","tool_name":"Read","tool_fingerprint":"Read#deadbeef01234567"}`),
+			})
+		}
+		st := &fakeSupervisorStore{
+			activeRuns: []domain.Run{{ID: "r-long", MatterID: "m1", State: domain.RunStateRunning, UpdatedAt: now.Add(-time.Minute)}},
+			events:     events,
+		}
+		spy := &richWatchdogSpy{}
+		sup := reactor.NewSupervisor(st, spy, nil, reactor.SupervisorConfig{
+			StallTimeout:               15 * time.Minute,
+			MaxConsecutiveToolFailures: 5,
+			MaxRepeatedToolSignatures:  4,
+		})
+		if err := sup.CheckOnce(ctx, scope); err != nil {
+			t.Fatalf("CheckOnce: %v", err)
+		}
+		if len(spy.trips) != 1 || spy.trips[0] != "repeated_tool_loop" {
+			t.Fatalf("expected repeated_tool_loop past event #40 with cold-spilled fingerprint, got %v", spy.trips)
+		}
+	})
+
+	t.Run("claude_paired_tool_errors_trigger_and_success_resets", func(t *testing.T) {
+		t.Parallel()
+		// 1 successful tool_call followed by 3 sequential failed (tool_call + tool_error) pairs.
+		events := []domain.Event{
+			{RunID: "r-err", Kind: "run.tool_call", Summary: "tool_use: Read — a.go", PayloadJSON: []byte(`{"tool_use_id":"u0"}`)},
+			{RunID: "r-err", Kind: "run.tool_call", Summary: "tool_use: Bash — cmd1", PayloadJSON: []byte(`{"tool_use_id":"u1"}`)},
+			{RunID: "r-err", Kind: "run.tool_error", Summary: "tool_error: Bash [error] — EPERM", PayloadJSON: []byte(`{"tool_use_id":"u1","tool_failed":true}`)},
+			{RunID: "r-err", Kind: "run.tool_call", Summary: "tool_use: Bash — cmd2", PayloadJSON: []byte(`{"tool_use_id":"u2"}`)},
+			{RunID: "r-err", Kind: "run.tool_error", Summary: "tool_error: Bash [error] — EPERM", PayloadJSON: []byte(`{"tool_use_id":"u2","tool_failed":true}`)},
+			{RunID: "r-err", Kind: "run.tool_call", Summary: "tool_use: Bash — cmd3", PayloadJSON: []byte(`{"tool_use_id":"u3"}`)},
+			{RunID: "r-err", Kind: "run.tool_error", Summary: "tool_error: Bash [error] — EPERM", PayloadJSON: []byte(`{"tool_use_id":"u3","tool_failed":true}`)},
+		}
+		st := &fakeSupervisorStore{
+			activeRuns: []domain.Run{{ID: "r-err", MatterID: "m1", State: domain.RunStateRunning, UpdatedAt: now.Add(-time.Minute)}},
+			events:     events,
+		}
+		spy := &richWatchdogSpy{}
+		sup := reactor.NewSupervisor(st, spy, nil, reactor.SupervisorConfig{
+			StallTimeout:               15 * time.Minute,
+			MaxConsecutiveToolFailures: 3,
+			MaxRepeatedToolSignatures:  8,
+		})
+		if err := sup.CheckOnce(ctx, scope); err != nil {
+			t.Fatalf("CheckOnce: %v", err)
+		}
+		if len(spy.trips) != 1 || spy.trips[0] != "consecutive_tool_failures" {
+			t.Fatalf("expected consecutive_tool_failures on paired Claude tool errors, got %v", spy.trips)
+		}
+
+		// Trailing successful tool_call breaks the streak.
+		stOK := &fakeSupervisorStore{
+			activeRuns: []domain.Run{{ID: "r-err", MatterID: "m1", State: domain.RunStateRunning, UpdatedAt: now.Add(-time.Minute)}},
+			events: append(append([]domain.Event(nil), events...), domain.Event{
+				RunID: "r-err", Kind: "run.tool_call", Summary: "tool_use: Read — ok.go", PayloadJSON: []byte(`{"tool_use_id":"u4"}`),
+			}),
+		}
+		spyOK := &richWatchdogSpy{}
+		supOK := reactor.NewSupervisor(stOK, spyOK, nil, reactor.SupervisorConfig{
+			StallTimeout:               15 * time.Minute,
+			MaxConsecutiveToolFailures: 3,
+			MaxRepeatedToolSignatures:  8,
+		})
+		if err := supOK.CheckOnce(ctx, scope); err != nil {
+			t.Fatalf("CheckOnce ok: %v", err)
+		}
+		if len(spyOK.trips) != 0 {
+			t.Fatalf("expected streak broken by succeeding tool_call, got %v", spyOK.trips)
+		}
+	})
+}

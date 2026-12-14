@@ -4,6 +4,8 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
@@ -665,10 +667,11 @@ func (h *NodeHub) buildReconcileCursors(ctx context.Context, scope domain.AuthSc
 // while runs absent from the Node's active snapshots are finalized as failed_transient so threads
 // and inbox queues cannot deadlock indefinitely across restarts or wiped journals.
 func (h *NodeHub) reconcileStaleOutcomeUnknownRuns(ctx context.Context, scope domain.AuthScope, nodeID string, snaps []*nodepb.RunSnapshot) error {
+	now := time.Now().UTC()
 	unknownRuns, err := h.store.Runs().ListRunsByNodeAndStates(ctx, scope, nodeID, []domain.RunState{
 		domain.RunStateOutcomeUnknown,
 	})
-	if err != nil || len(unknownRuns) == 0 {
+	if err != nil {
 		return err
 	}
 	liveStates := make(map[string]domain.RunState, len(snaps))
@@ -684,7 +687,6 @@ func (h *NodeHub) reconcileStaleOutcomeUnknownRuns(ctx context.Context, scope do
 		}
 	}
 	const missingReason = "Node reconnected without active journal record for this run"
-	now := time.Now().UTC()
 	for _, r := range unknownRuns {
 		if liveState, alive := liveStates[r.ID]; alive {
 			if err := h.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
@@ -707,10 +709,20 @@ func (h *NodeHub) reconcileStaleOutcomeUnknownRuns(ctx context.Context, scope do
 			if gErr != nil || cur.State != domain.RunStateOutcomeUnknown {
 				return nil
 			}
-			if tErr := tx.Runs().TransitionRunState(ctx, scope, cur.ID, domain.RunStateOutcomeUnknown, domain.RunStateFailedTransient, domain.RunPatch{
-				Summary:      missingReason,
-				ErrorCode:    "reconcile_missing_on_node",
-				ErrorMessage: missingReason,
+			finalState := domain.RunStateFailedTransient
+			finalErrCode := "reconcile_missing_on_node"
+			finalSummary := missingReason
+			if strings.HasPrefix(cur.ErrorCode, "watchdog_") {
+				finalState = domain.RunStateFailedFatal
+				finalErrCode = cur.ErrorCode
+				if strings.TrimSpace(cur.ErrorMessage) != "" {
+					finalSummary = cur.ErrorMessage
+				}
+			}
+			if tErr := tx.Runs().TransitionRunState(ctx, scope, cur.ID, domain.RunStateOutcomeUnknown, finalState, domain.RunPatch{
+				Summary:      finalSummary,
+				ErrorCode:    finalErrCode,
+				ErrorMessage: finalSummary,
 				FinishedAt:   &now,
 				UpdatedAt:    now,
 			}); tErr != nil {
@@ -720,7 +732,7 @@ func (h *NodeHub) reconcileStaleOutcomeUnknownRuns(ctx context.Context, scope do
 				return revErr
 			}
 			if cur.StepID != "" {
-				if sErr := transitionStepOnRunTerminal(ctx, tx, scope, cur.StepID, domain.RunStateFailedTransient, "reconcile_missing_on_node", now); sErr != nil {
+				if sErr := transitionStepOnRunTerminal(ctx, tx, scope, cur.StepID, finalState, finalErrCode, now); sErr != nil {
 					return sErr
 				}
 			} else if cur.TurnID != "" {
@@ -789,6 +801,25 @@ func (h *NodeHub) reconcileStaleOutcomeUnknownRuns(ctx context.Context, scope do
 					"error_message":  missingReason,
 					"text":           finalReply,
 				})
+			}
+		}
+	}
+	// If Node still reports a Run as active while the Hub already terminated it via Watchdog
+	// (or explicit cancel), re-enqueue CancelRun so the reconnected Node stops the runaway process.
+	for _, snap := range snaps {
+		live := domain.RunState(snap.State)
+		if live != domain.RunStateRunning && live != domain.RunStateAwaitingApproval {
+			continue
+		}
+		cur, gErr := h.store.Runs().GetRun(ctx, scope, snap.RunId)
+		if gErr != nil {
+			continue
+		}
+		if cur.State == domain.RunStateCancelling || cur.State == domain.RunStateCanceled || (cur.State == domain.RunStateFailedFatal && strings.HasPrefix(cur.ErrorCode, "watchdog_")) {
+			if txErr := h.store.WithTx(ctx, func(ctx context.Context, tx domain.Repos) error {
+				return engine.EnqueueNodeCancelRunTx(ctx, tx, scope, nodeID, cur.ID, "", cur.TraceID, now)
+			}); txErr != nil {
+				obs.Logger(ctx).Warn("re-enqueue cancel for terminal live run failed", "run_id", cur.ID, "node_id", nodeID, "err", txErr)
 			}
 		}
 	}
@@ -959,9 +990,20 @@ func (h *NodeHub) ingestRunJournalEvent(ctx context.Context, scope domain.AuthSc
 		occ = time.Unix(0, ev.OccurredAtUnixNs).UTC()
 	}
 
+	// Scrub credential patterns (alex_tok_/alex_node_/alex_ses_, Bearer, API keys) at Hub ingress
+	// BEFORE cold transcript spill, SQLite event/progress storage, turn completion, or SSE fan-out.
+	ev.Summary = obs.RedactString(ev.Summary)
+	ev.ErrorMessage = obs.RedactString(ev.ErrorMessage)
+	if len(ev.PayloadJson) > 0 {
+		ev.PayloadJson = obs.RedactBytes(ev.PayloadJson)
+	}
+
 	// Cold/hot separation: spill raw protocol payloads into append-only NDJSON transcript files
 	// so SQLite events and FTS5 never bloat on verbose wire frames.
+	// Extract compact tool metadata (name, canonical argument hash, failure flag) BEFORE spilling
+	// so Watchdog loop/failure detection survives cold spill without storing raw secrets in SQLite.
 	isEphemeralDelta := ev.Kind == "message_delta"
+	toolMeta := extractHotToolMeta(ev.Kind, ev.Summary, ev.PayloadJson)
 	hotPayload := ev.PayloadJson
 	if !isEphemeralDelta && len(ev.PayloadJson) > 0 && h.appendTranscript != nil {
 		coldLine, mErr := json.Marshal(struct {
@@ -982,7 +1024,17 @@ func (h *NodeHub) ingestRunJournalEvent(ctx context.Context, scope domain.AuthSc
 		}
 		if ref, aErr := h.appendTranscript(ev.RunId, occ, coldLine); aErr != nil {
 			obs.Logger(ctx).Warn("append cold transcript failed", "run_id", ev.RunId, "err", aErr)
-		} else if ptrJSON, pErr := json.Marshal(map[string]any{"transcript_ref": ref, "seq": ev.Seq}); pErr == nil {
+		} else {
+			ptr := map[string]any{"transcript_ref": ref, "seq": ev.Seq}
+			toolMeta.mergeInto(ptr)
+			if ptrJSON, pErr := json.Marshal(ptr); pErr == nil {
+				hotPayload = ptrJSON
+			}
+		}
+	} else if !isEphemeralDelta && toolMeta.hasAny() {
+		ptr := map[string]any{"seq": ev.Seq}
+		toolMeta.mergeInto(ptr)
+		if ptrJSON, pErr := json.Marshal(ptr); pErr == nil {
 			hotPayload = ptrJSON
 		}
 	}
@@ -1130,6 +1182,47 @@ func (h *NodeHub) ingestRunJournalEvent(ctx context.Context, scope domain.AuthSc
 		if target == "" {
 			target = domain.RunStateSucceeded
 		}
+		// Preserve Hub-side Watchdog hard-stop semantics when the cancelled subprocess finishes
+		// on the Node (preventing a watchdog stop from turning into a retryable/normal cancel).
+		if cur.State == domain.RunStateCancelling && strings.HasPrefix(cur.ErrorCode, "watchdog_") {
+			target = domain.RunStateFailedFatal
+			ev.ErrorCode = cur.ErrorCode
+			if strings.TrimSpace(cur.ErrorMessage) != "" {
+				ev.ErrorMessage = cur.ErrorMessage
+			}
+			if strings.TrimSpace(ev.Summary) == "" || strings.EqualFold(strings.TrimSpace(ev.Summary), "canceled") {
+				ev.Summary = cur.ErrorMessage
+			}
+		}
+		// Evaluator fail-closed gate: exit-0 alone must never pass an auto-attached evaluator_verify
+		// step without an explicit VERDICT: PASS (and explicit VERDICT: FAIL rejects any verify step).
+		if target == domain.RunStateSucceeded && cur.StepID != "" {
+			if st, stErr := tx.Runs().GetStep(ctx, scope, cur.StepID); stErr == nil && (engine.IsEvaluatorStep(st.Name) || engine.IsVerificationStep(st.Name)) {
+				verdictText := payloadText
+				if verdictText == "" {
+					if recentEvs, qErr := tx.Events().QueryEvents(ctx, scope, domain.EventQuery{RunID: cur.ID, Limit: 20, LatestFirst: true}); qErr == nil {
+						for _, rev := range slices.Backward(recentEvs) {
+							if rev.Kind == "run.message" && strings.TrimSpace(rev.Summary) != "" {
+								verdictText = rev.Summary
+								break
+							}
+						}
+					}
+				}
+				if verdictText == "" {
+					verdictText = ev.Summary
+				}
+				verdict, reason := engine.ParseEvaluatorVerdict(verdictText)
+				if verdict == engine.VerdictFail || (engine.IsEvaluatorStep(st.Name) && verdict != engine.VerdictPass) {
+					target = domain.RunStateFailedFatal
+					ev.ErrorCode = "evaluator_verdict_failed"
+					ev.ErrorMessage = reason
+					if strings.TrimSpace(ev.Summary) == "" {
+						ev.Summary = reason
+					}
+				}
+			}
+		}
 		if cur.State == domain.RunStateQueued {
 			if err := tx.Runs().TransitionRunState(ctx, scope, cur.ID, cur.State, domain.RunStateDispatching, domain.RunPatch{UpdatedAt: now}); err != nil {
 				return err
@@ -1244,8 +1337,8 @@ func (h *NodeHub) ingestRunJournalEvent(ctx context.Context, scope domain.AuthSc
 			"cost_usd":            ev.CostUsd,
 			"error_message":       ev.ErrorMessage,
 		}
-		if ev.Kind == "tool_call" {
-			payload["summary"] = "工具调用"
+		if ev.Kind == "tool_call" || ev.Kind == "tool_result" || ev.Kind == "tool_error" {
+			payload["summary"] = formatPublicToolLabel(ev.Summary, toolMeta.ToolName)
 		}
 		if fullText := finalTurnReply; fullText != "" {
 			payload["text"] = clampEventText(fullText, "", "terminal")
@@ -1685,7 +1778,13 @@ func (h *NodeHub) HandleCancelRunOutbox(ctx context.Context, task domain.OutboxT
 	if err != nil {
 		return err
 	}
-	if !domain.IsActiveRunState(cur.State) || cur.State == domain.RunStateOutcomeUnknown {
+	if !domain.IsActiveRunState(cur.State) {
+		// Hub-side watchdog hard-stops transition Run straight to terminal failed_fatal while
+		// the Node child process may still be executing; still forward CancelRun in that case.
+		if !strings.HasPrefix(cur.ErrorCode, "watchdog_") {
+			return nil
+		}
+	} else if cur.State == domain.RunStateOutcomeUnknown {
 		return nil
 	}
 	return h.CancelRun(ctx, payload.NodeID, payload.RunID, payload.SubtaskID)
@@ -2488,4 +2587,246 @@ func (h *NodeHub) markUnknown(ctx context.Context, scope domain.AuthScope, run d
 		}
 		return engine.ReportGoalUnknown(ctx, tx, scope, run, patch.UpdatedAt)
 	})
+}
+
+type hotToolMeta struct {
+	ToolName        string
+	ToolFingerprint string
+	ToolUseID       string
+	ToolFailed      bool
+}
+
+func (m hotToolMeta) hasAny() bool {
+	return m.ToolName != "" || m.ToolFingerprint != "" || m.ToolUseID != "" || m.ToolFailed
+}
+
+func (m hotToolMeta) mergeInto(dst map[string]any) {
+	if m.ToolName != "" {
+		dst["tool_name"] = m.ToolName
+	}
+	if m.ToolFingerprint != "" {
+		dst["tool_fingerprint"] = m.ToolFingerprint
+	}
+	if m.ToolUseID != "" {
+		dst["tool_use_id"] = m.ToolUseID
+	}
+	if m.ToolFailed {
+		dst["tool_failed"] = true
+	}
+}
+
+// extractHotToolMeta parses a driver wire payload BEFORE cold transcript spill so Watchdog loop
+// detection and failure streak checks preserve lossless tool identity + canonical SHA-256 argument
+// fingerprint in SQLite without storing raw arguments or secrets.
+func extractHotToolMeta(kind, summary string, rawPayload []byte) hotToolMeta {
+	if kind != "tool_call" && kind != "tool_error" {
+		return hotToolMeta{}
+	}
+	meta := hotToolMeta{ToolFailed: kind == "tool_error"}
+	if len(rawPayload) == 0 {
+		return meta
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(rawPayload, &raw); err != nil {
+		return meta
+	}
+	switch stringMapField(raw, "type") {
+	case "tool_use":
+		meta.ToolName = stringMapField(raw, "name")
+		meta.ToolUseID = stringMapField(raw, "id")
+		if meta.ToolName != "" && raw["input"] != nil {
+			meta.ToolFingerprint = canonicalToolFingerprint(meta.ToolName, raw["input"])
+		}
+		return meta
+	case "tool_result":
+		meta.ToolName = stringMapField(raw, "tool_name")
+		meta.ToolUseID = stringMapField(raw, "tool_use_id")
+		if isErr, ok := raw["is_error"].(bool); ok && isErr {
+			meta.ToolFailed = true
+		}
+		return meta
+	case "assistant":
+		// Legacy Claude full assistant line: extract only when there is a single tool_use block.
+		if msgObj, ok := raw["message"].(map[string]any); ok {
+			if content, ok := msgObj["content"].([]any); ok {
+				var blocks []map[string]any
+				for _, elem := range content {
+					if b, ok := elem.(map[string]any); ok && b["type"] == "tool_use" {
+						blocks = append(blocks, b)
+					}
+				}
+				if len(blocks) == 1 {
+					meta.ToolName = stringMapField(blocks[0], "name")
+					meta.ToolUseID = stringMapField(blocks[0], "id")
+					if meta.ToolName != "" && blocks[0]["input"] != nil {
+						meta.ToolFingerprint = canonicalToolFingerprint(meta.ToolName, blocks[0]["input"])
+					}
+				}
+			}
+		}
+		return meta
+	case "item.completed", "item.started":
+		if item, ok := raw["item"].(map[string]any); ok {
+			itemType := stringMapField(item, "type")
+			status := stringMapField(item, "status")
+			meta.ToolUseID = stringMapField(item, "id")
+			switch itemType {
+			case "mcp_tool_call":
+				meta.ToolName = formatMCPToolName(stringMapField(item, "server"), stringMapField(item, "tool"))
+				if meta.ToolName == "" {
+					meta.ToolName = "mcp_tool_call"
+				}
+				if item["arguments"] != nil {
+					meta.ToolFingerprint = canonicalToolFingerprint(meta.ToolName, item["arguments"])
+				}
+			case "command_execution":
+				meta.ToolName = "command_execution"
+				if cmd := stringMapField(item, "command"); cmd != "" {
+					meta.ToolFingerprint = canonicalToolFingerprint(meta.ToolName, cmd)
+				}
+			default:
+				meta.ToolName = itemType
+				if item["changes"] != nil {
+					meta.ToolFingerprint = canonicalToolFingerprint(meta.ToolName, item["changes"])
+				}
+			}
+			lowerStatus := strings.ToLower(status)
+			if lowerStatus == "failed" || lowerStatus == "error" || item["error"] != nil {
+				meta.ToolFailed = true
+			}
+			if ec, ok := item["exit_code"].(float64); ok && int(ec) != 0 {
+				meta.ToolFailed = true
+			}
+		}
+		return meta
+	}
+	if su, ok := raw["step_update"].(map[string]any); ok {
+		name := stringMapField(su, "tool_name")
+		if name == "" {
+			name = stringMapField(su, "step_type")
+		}
+		meta.ToolName = name
+		state := stringMapField(su, "state")
+		if strings.EqualFold(state, "ERROR") || strings.EqualFold(state, "FAILED") {
+			meta.ToolFailed = true
+		}
+		if s := stringMapField(su, "summary"); s != "" && meta.ToolName != "" {
+			meta.ToolFingerprint = canonicalToolFingerprint(meta.ToolName, s)
+		}
+		return meta
+	}
+	if params, ok := raw["params"].(map[string]any); ok {
+		if upd, ok := params["update"].(map[string]any); ok {
+			title := stringMapField(upd, "title")
+			toolID := stringMapField(upd, "toolCallId")
+			meta.ToolUseID = toolID
+			if title != "" {
+				toolName, _, _ := strings.Cut(title, " ")
+				meta.ToolName = strings.TrimSpace(toolName)
+				meta.ToolFingerprint = canonicalToolFingerprint(meta.ToolName, title)
+			} else if toolID != "" {
+				meta.ToolName = toolID
+			}
+			status := strings.ToLower(stringMapField(upd, "status"))
+			if status == "failed" || status == "error" {
+				meta.ToolFailed = true
+			}
+			return meta
+		}
+	}
+	if tool := stringMapField(raw, "tool"); tool != "" {
+		meta.ToolName = tool
+		meta.ToolFingerprint = canonicalToolFingerprint(meta.ToolName, raw)
+	} else if summary != "" && meta.ToolFailed {
+		meta.ToolName = "tool"
+	}
+	return meta
+}
+
+func formatMCPToolName(server, tool string) string {
+	s := strings.TrimSpace(server)
+	t := strings.TrimSpace(tool)
+	if s != "" && t != "" {
+		return s + "/" + t
+	}
+	if t != "" {
+		return t
+	}
+	return s
+}
+
+func canonicalToolFingerprint(toolName string, args any) string {
+	name := strings.TrimSpace(toolName)
+	if name == "" {
+		return ""
+	}
+	b, err := json.Marshal(args, json.Deterministic(true))
+	if err != nil || len(b) == 0 || string(b) == "null" || string(b) == "{}" || string(b) == `""` {
+		return ""
+	}
+	sum := sha256.Sum256(b)
+	return name + "#" + hex.EncodeToString(sum[:8])
+}
+
+// formatPublicToolLabel exposes the real tool name and status badge (e.g. "Read", "Bash [error]",
+// "mcp: alex_hub/alex_brain_read [completed]", "command_execution [completed]") for SSE and
+// Thread timelines without leaking raw shell command arguments or private paths (which remain
+// available only in /api/v1/runs/{id}/inspect and cold transcripts).
+func formatPublicToolLabel(rawSummary, toolName string) string {
+	s := strings.TrimSpace(obs.RedactString(rawSummary))
+	// Strip argument/detail tail after " — " (Claude) or ": " (Codex/AGY), while keeping "mcp: server/tool [status]"
+	// and "tool_use: Name" / "tool_error: Name [error]" prefixes intact.
+	if rest, ok := strings.CutPrefix(s, "tool_use:"); ok {
+		head, _, _ := strings.Cut(strings.TrimSpace(rest), " — ")
+		if head != "" {
+			return head
+		}
+	}
+	if rest, ok := strings.CutPrefix(s, "tool_error:"); ok {
+		head, _, _ := strings.Cut(strings.TrimSpace(rest), " — ")
+		if head != "" {
+			return head
+		}
+	}
+	if rest, ok := strings.CutPrefix(s, "tool:"); ok {
+		rest = strings.TrimSpace(rest)
+		if name := strings.TrimSpace(obs.RedactString(toolName)); name != "" {
+			if strings.Contains(rest, "[error]") {
+				return name + " [error]"
+			}
+			return name
+		}
+		head, _, _ := strings.Cut(rest, " ")
+		if head != "" {
+			return head
+		}
+	}
+	if rest, ok := strings.CutPrefix(s, "mcp:"); ok {
+		rest = strings.TrimSpace(rest)
+		if idx := strings.Index(rest, "]: "); idx >= 0 {
+			rest = rest[:idx+1]
+		} else if idx := strings.Index(rest, ": "); idx >= 0 {
+			rest = rest[:idx]
+		}
+		if rest != "" {
+			return "mcp: " + rest
+		}
+	}
+	if idx := strings.Index(s, ": "); idx > 0 {
+		s = strings.TrimSpace(s[:idx])
+	}
+	if idx := strings.Index(s, " — "); idx > 0 {
+		s = strings.TrimSpace(s[:idx])
+	}
+	if s != "" && !strings.ContainsAny(s, "\n\r") {
+		runes := []rune(s)
+		if len(runes) > 80 {
+			s = string(runes[:80]) + "…"
+		}
+		return s
+	}
+	if name := strings.TrimSpace(obs.RedactString(toolName)); name != "" {
+		return name
+	}
+	return "工具调用"
 }

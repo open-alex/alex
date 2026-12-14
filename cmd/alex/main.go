@@ -380,19 +380,21 @@ func newHubCmd(homeOverride *string) *cobra.Command {
 
 func newNodeCmd(homeOverride *string) *cobra.Command {
 	var (
-		nodeID        string
-		nodeName      string
-		hubRef        string
-		hubURL        string
-		nodeToken     string
-		pairToken     string
-		labelsRaw     []string
-		slots         int
-		mockSteps     int
-		mockInterval  time.Duration
-		heartbeatFreq time.Duration
-		disableBox    bool
-		extraPaths    []string
+		nodeID          string
+		nodeName        string
+		hubRef          string
+		hubURL          string
+		nodeToken       string
+		pairToken       string
+		labelsRaw       []string
+		slots           int
+		mockSteps       int
+		mockInterval    time.Duration
+		heartbeatFreq   time.Duration
+		maxRunToolSteps int
+		maxRunDuration  time.Duration
+		disableBox      bool
+		extraPaths      []string
 	)
 	cmd := &cobra.Command{
 		Use:   "node",
@@ -432,6 +434,12 @@ func newNodeCmd(homeOverride *string) *cobra.Command {
 				}
 				if !cmd.Flags().Changed("no-sandbox") && fileCfg.NoSandbox {
 					disableBox = true
+				}
+				if !cmd.Flags().Changed("max-run-tool-steps") && fileCfg.MaxRunToolSteps > 0 {
+					maxRunToolSteps = fileCfg.MaxRunToolSteps
+				}
+				if !cmd.Flags().Changed("max-run-duration") && fileCfg.MaxRunDurationMinutes > 0 {
+					maxRunDuration = time.Duration(fileCfg.MaxRunDurationMinutes) * time.Minute
 				}
 				extraPaths = append(append([]string(nil), fileCfg.ExtraPath...), extraPaths...)
 			}
@@ -491,6 +499,7 @@ func newNodeCmd(homeOverride *string) *cobra.Command {
 			denyPaths := []string{
 				scope.CredsPath,
 				filepath.Dir(scope.JournalDBPath),
+				filepath.Join(nodeRoot.BasePath, "hubs", hubRef, "manifests"),
 				filepath.Join(nodeRoot.BasePath, "hubs", hubRef, "principals"),
 				filepath.Join(nodeRoot.BasePath, "node.toml"),
 			}
@@ -503,6 +512,7 @@ func newNodeCmd(homeOverride *string) *cobra.Command {
 					HubRef:            hubRef,
 					WorkspacesRoot:    scope.WorkspacesPath,
 					ManagedReposRoot:  scope.ReposPath,
+					AllowedWriteRoots: fileCfg.AllowedWriteRoots,
 					DenyPaths:         denyPaths,
 					HarnessStatePaths: append(driver.DefaultHarnessStatePaths(), driver.FilterExtraStatePaths(fileCfg.SandboxWritablePaths, home.Path)...),
 					ToolchainCacheDir: scope.ToolchainCache,
@@ -567,6 +577,8 @@ func newNodeCmd(homeOverride *string) *cobra.Command {
 				RuntimeRunsDir:     filepath.Join(nodeRoot.BasePath, "runtime", "runs"),
 				MinDiskFreeBytes:   minDisk,
 				HeartbeatInterval:  heartbeatFreq,
+				MaxRunToolSteps:    maxRunToolSteps,
+				MaxRunDuration:     maxRunDuration,
 			}, journal, drivers)
 
 			obs.Logger(ctx).Info("alex node starting", "node_id", nodeRoot.NodeID, "hub_ws", wsURL, "labels", labels, "harnesses", harnessNames, "config_loaded", hasFileCfg)
@@ -588,6 +600,8 @@ func newNodeCmd(homeOverride *string) *cobra.Command {
 	cmd.Flags().IntVar(&mockSteps, "mock-steps", 4, "Simulated steps for the M0 mock driver")
 	cmd.Flags().DurationVar(&mockInterval, "mock-interval", 500*time.Millisecond, "Interval per simulated mock step")
 	cmd.Flags().DurationVar(&heartbeatFreq, "heartbeat", 3*time.Second, "Node vitals heartbeat interval")
+	cmd.Flags().IntVar(&maxRunToolSteps, "max-run-tool-steps", 0, "Hard cap on completed tool steps per Run (0 = node.toml or default 800)")
+	cmd.Flags().DurationVar(&maxRunDuration, "max-run-duration", 0, "Hard cap on active wall-clock duration per Run excluding human approval wait (0 = node.toml or default 4h)")
 	cmd.Flags().BoolVar(&disableBox, "no-sandbox", false, "Disable OS Seatbelt/bwrap confinement (debugging only)")
 	cmd.Flags().StringSliceVar(&extraPaths, "extra-path", nil, "Additional binary search directories (repeatable)")
 	cmd.AddCommand(newNodeInitCmd(homeOverride))

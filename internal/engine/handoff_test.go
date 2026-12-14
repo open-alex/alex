@@ -546,14 +546,15 @@ func TestOnRunTerminalAutoDismissesStaleWatchdogGateAndResumesMatter(t *testing.
 		t.Fatalf("PlanSteps: res=%+v err=%v", planRes, err)
 	}
 	run := planRes.DispatchedRuns[0]
-	_ = st.Runs().TransitionRunState(ctx, scope, run.ID, domain.RunStateQueued, domain.RunStateDispatching, domain.RunPatch{UpdatedAt: now})
-	_ = st.Runs().TransitionRunState(ctx, scope, run.ID, domain.RunStateDispatching, domain.RunStateRunning, domain.RunPatch{UpdatedAt: now})
+	staleAt := now.Add(-20 * time.Minute)
+	_ = st.Runs().TransitionRunState(ctx, scope, run.ID, domain.RunStateQueued, domain.RunStateDispatching, domain.RunPatch{UpdatedAt: staleAt})
+	_ = st.Runs().TransitionRunState(ctx, scope, run.ID, domain.RunStateDispatching, domain.RunStateRunning, domain.RunPatch{UpdatedAt: staleAt})
 	run, _ = st.Runs().GetRun(ctx, scope, run.ID)
 
-	// Open a Watchdog gate while the run is active; Matter moves to waiting_human.
-	gate, err := svc.OpenWatchdogGate(ctx, scope, run, "repeated_tool_loop", "repeated signature")
+	// Open a soft stall Watchdog gate while the run is active; Matter moves to waiting_human.
+	gate, err := svc.OpenStallGate(ctx, scope, run, 20*time.Minute, 15*time.Minute)
 	if err != nil {
-		t.Fatalf("OpenWatchdogGate: %v", err)
+		t.Fatalf("OpenStallGate: %v", err)
 	}
 	mMid, _ := st.Matters().GetMatter(ctx, scope, matter.ID)
 	if mMid.State != domain.MatterStateWaitingHuman {

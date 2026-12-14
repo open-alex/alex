@@ -126,6 +126,13 @@ func (f *fakeSupervisorStore) QueryEvents(_ context.Context, _ domain.AuthScope,
 		}
 		out = append(out, ev)
 	}
+	if q.Limit > 0 && len(out) > q.Limit {
+		if q.LatestFirst {
+			out = append([]domain.Event(nil), out[len(out)-q.Limit:]...)
+		} else {
+			out = append([]domain.Event(nil), out[:q.Limit]...)
+		}
+	}
 	return out, nil
 }
 

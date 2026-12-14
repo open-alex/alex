@@ -326,11 +326,20 @@ type codexWireLine struct {
 		OutputTokens          int64  `json:"output_tokens"`
 	} `json:"usage"`
 	Item struct {
-		ID      string `json:"id"`
-		Type    string `json:"type"`
-		Text    string `json:"text"`
-		Command string `json:"command"`
-		Status  string `json:"status"`
+		ID        string `json:"id"`
+		Type      string `json:"type"`
+		Text      string `json:"text"`
+		Command   string `json:"command"`
+		Status    string `json:"status"`
+		Server    string `json:"server"`
+		Tool      string `json:"tool"`
+		Arguments any    `json:"arguments"`
+		ExitCode  *int   `json:"exit_code"`
+		Error     any    `json:"error"`
+		Changes   []struct {
+			Path string `json:"path"`
+			Kind string `json:"kind"`
+		} `json:"changes"`
 	} `json:"item"`
 }
 
@@ -368,9 +377,10 @@ func parseCodexStreamWithModel(r io.Reader, model string, emit func(Event)) {
 				OccurredAt:  now,
 			})
 		case "item.completed", "item.started":
+			isStarted := msg.Type == "item.started"
 			switch msg.Item.Type {
 			case "agent_message":
-				if msg.Item.Text != "" {
+				if !isStarted && msg.Item.Text != "" {
 					lastMessage = msg.Item.Text
 					emit(Event{
 						Kind:        "message",
@@ -381,23 +391,26 @@ func parseCodexStreamWithModel(r io.Reader, model string, emit func(Event)) {
 					})
 				}
 			case "command_execution", "mcp_tool_call", "file_change":
-				summary := msg.Item.Type
-				if msg.Item.Status != "" {
-					summary += " [" + msg.Item.Status + "]"
-				}
-				if msg.Item.Command != "" {
-					summary += ": " + truncateSummary(msg.Item.Command)
+				// Emit lightweight progress on item.started so stall watchdogs observe live heartbeats
+				// without double-counting every tool call across item.started + item.completed.
+				evKind := "tool_call"
+				if isStarted {
+					evKind = "progress"
 				}
 				emit(Event{
-					Kind:        "tool_call",
-					Summary:     summary,
+					Kind:        evKind,
+					Summary:     formatCodexItemSummary(&msg),
 					SessionID:   threadID,
 					PayloadJSON: []byte(line),
 					OccurredAt:  now,
 				})
 			case "collab_tool_call":
+				evKind := "tool_call"
+				if isStarted {
+					evKind = "progress"
+				}
 				emit(Event{
-					Kind:        "tool_call",
+					Kind:        evKind,
 					Summary:     "subagent: " + msg.Item.Status,
 					SessionID:   threadID,
 					SubtaskID:   msg.Item.ID,
@@ -527,4 +540,47 @@ func stageReadOnlyCodexHome(runTmpDir string, env []string) (string, error) {
 		}
 	}
 	return dst, nil
+}
+
+func formatCodexItemSummary(msg *codexWireLine) string {
+	item := msg.Item
+	status := strings.TrimSpace(item.Status)
+	if item.ExitCode != nil && *item.ExitCode != 0 {
+		status = fmt.Sprintf("failed (exit %d)", *item.ExitCode)
+	} else if item.Error != nil && (status == "" || strings.EqualFold(status, "completed")) {
+		status = "failed"
+	}
+	var label string
+	switch item.Type {
+	case "mcp_tool_call":
+		srv := strings.TrimSpace(item.Server)
+		tool := strings.TrimSpace(item.Tool)
+		switch {
+		case srv != "" && tool != "":
+			label = "mcp: " + srv + "/" + tool
+		case tool != "":
+			label = "mcp: " + tool
+		case srv != "":
+			label = "mcp: " + srv
+		default:
+			label = "mcp_tool_call"
+		}
+	default:
+		label = item.Type
+	}
+	summary := label
+	if status != "" {
+		summary += " [" + status + "]"
+	}
+	if cmd := strings.TrimSpace(item.Command); cmd != "" {
+		summary += ": " + truncateSummary(cmd)
+	} else if len(item.Changes) > 0 {
+		first := strings.TrimSpace(item.Changes[0].Path)
+		if len(item.Changes) == 1 && first != "" {
+			summary += ": " + truncateSummary(first)
+		} else if first != "" {
+			summary += fmt.Sprintf(": %s (+%d)", truncateSummary(first), len(item.Changes)-1)
+		}
+	}
+	return summary
 }

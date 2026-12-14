@@ -25,6 +25,7 @@ const (
 	feishuSSOMaxStates    = 256
 	feishuSSOHTTPTimeout  = 15 * time.Second
 	feishuSSOMaxRespBytes = 1 * 1024 * 1024
+	feishuSSOStateCookie  = "alex_feishu_sso_state"
 )
 
 type feishuSSOPending struct {
@@ -180,14 +181,38 @@ func (s *Server) handleFeishuSSOStart(w http.ResponseWriter, r *http.Request) {
 		url.QueryEscape(callbackURL),
 		url.QueryEscape(state),
 	)
+	http.SetCookie(w, &http.Cookie{
+		Name:     feishuSSOStateCookie,
+		Value:    state,
+		Path:     "/api/v1/auth/feishu/callback",
+		HttpOnly: true,
+		Secure:   s.shouldUseSecureCookie(r),
+		SameSite: http.SameSiteLaxMode,
+		MaxAge:   int(feishuSSOStateTTL.Seconds()),
+	})
 	http.Redirect(w, r, authURL, http.StatusFound)
 }
 
 func (s *Server) handleFeishuSSOCallback(w http.ResponseWriter, r *http.Request) {
 	code := strings.TrimSpace(r.URL.Query().Get("code"))
 	state := strings.TrimSpace(r.URL.Query().Get("state"))
+	http.SetCookie(w, &http.Cookie{
+		Name:     feishuSSOStateCookie,
+		Value:    "",
+		Path:     "/api/v1/auth/feishu/callback",
+		HttpOnly: true,
+		Secure:   s.shouldUseSecureCookie(r),
+		SameSite: http.SameSiteLaxMode,
+		MaxAge:   -1,
+	})
 	if code == "" || state == "" {
 		writeFeishuSSOErrorPage(w, http.StatusBadRequest, "缺少飞书授权参数（code / state）。")
+		return
+	}
+	stateCookie, ckErr := r.Cookie(feishuSSOStateCookie)
+	if ckErr != nil || subtle.ConstantTimeCompare([]byte(stateCookie.Value), []byte(state)) != 1 {
+		s.metrics.SecurityDenials.WithLabelValues("feishu_sso_csrf").Inc()
+		writeFeishuSSOErrorPage(w, http.StatusForbidden, "登录请求校验失败（CSRF 状态不匹配），请重新发起登录。")
 		return
 	}
 	s.feishuSSOMu.Lock()

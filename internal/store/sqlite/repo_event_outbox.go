@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -119,8 +120,15 @@ func (b *repoBundle) QueryEvents(ctx context.Context, scope domain.AuthScope, q 
 		db = db.Where("e.visibility IN ?", vals)
 	}
 	var rows []eventRow
-	if err := db.Order("e.occurred_at ASC, e.id ASC").Limit(normalizeLimit(q.Limit)).Find(&rows).Error; err != nil {
+	orderClause := "e.occurred_at ASC, e.id ASC"
+	if q.LatestFirst {
+		orderClause = "e.occurred_at DESC, e.id DESC"
+	}
+	if err := db.Order(orderClause).Limit(normalizeLimit(q.Limit)).Find(&rows).Error; err != nil {
 		return nil, b.store.classifyErr(err)
+	}
+	if q.LatestFirst {
+		slices.Reverse(rows)
 	}
 	out := make([]domain.Event, 0, len(rows))
 	for _, row := range rows {

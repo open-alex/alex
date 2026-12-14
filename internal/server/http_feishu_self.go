@@ -35,7 +35,7 @@ func (s *Server) feishuSelfCallbackURL(r *http.Request) string {
 		return pub + "/api/v1/integrations/feishu-self/callback"
 	}
 	scheme := "http"
-	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+	if s.shouldUseSecureCookie(r) {
 		scheme = "https"
 	}
 	host := r.Host

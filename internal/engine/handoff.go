@@ -258,6 +258,9 @@ func (s *Service) HandleQuotaHandoff(
 	fallbackHarnesses []string,
 	cooldown time.Duration,
 ) (HandoffResult, error) {
+	if strings.HasPrefix(failedRun.ErrorCode, "watchdog_") {
+		return HandoffResult{}, fmt.Errorf("watchdog-tripped run %s must not auto-handoff: %w", failedRun.ID, domain.ErrConflict)
+	}
 	if cooldown <= 0 {
 		cooldown = 15 * time.Minute
 	}
@@ -403,7 +406,7 @@ func (s *Service) HandleQuotaHandoff(
 	}
 
 	// 3. Build deterministic ContextPack handoff prompt and dispatch replacement Run atomically.
-	priorEvents, queryErr := s.store.Events().QueryEvents(ctx, scope, domain.EventQuery{RunID: failedRun.ID, Limit: 50})
+	priorEvents, queryErr := s.store.Events().QueryEvents(ctx, scope, domain.EventQuery{RunID: failedRun.ID, Limit: 50, LatestFirst: true})
 	if queryErr != nil {
 		obs.Logger(ctx).Warn("handoff prior events query failed", "run_id", failedRun.ID, "err", queryErr)
 	}

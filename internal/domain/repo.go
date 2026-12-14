@@ -230,6 +230,7 @@ type EventQuery struct {
 	MaxVisibility Visibility
 	SearchText    string
 	Limit         int
+	LatestFirst   bool
 }
 
 // EventRepo stores and searches normalized Events and Decision Audit records.

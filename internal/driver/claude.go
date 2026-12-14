@@ -299,11 +299,14 @@ type claudeWireLine struct {
 	} `json:"usage"`
 	Message struct {
 		Content []struct {
-			Type  string         `json:"type"`
-			Text  string         `json:"text"`
-			ID    string         `json:"id"`
-			Name  string         `json:"name"`
-			Input map[string]any `json:"input"`
+			Type      string         `json:"type"`
+			Text      string         `json:"text"`
+			ID        string         `json:"id"`
+			Name      string         `json:"name"`
+			Input     map[string]any `json:"input"`
+			ToolUseID string         `json:"tool_use_id"`
+			IsError   bool           `json:"is_error"`
+			Content   any            `json:"content"`
 		} `json:"content"`
 	} `json:"message"`
 }
@@ -316,6 +319,7 @@ func ParseClaudeStream(r io.Reader, emit func(Event)) {
 	var terminal *Event
 	pending := make(map[string]struct{})
 	detached := make(map[string]struct{})
+	toolNameByID := make(map[string]string)
 	settled := false
 	for scanner.Scan() {
 		if settled {
@@ -368,6 +372,9 @@ func ParseClaudeStream(r io.Reader, emit func(Event)) {
 						})
 					}
 				case "tool_use":
+					if block.ID != "" && block.Name != "" {
+						toolNameByID[block.ID] = block.Name
+					}
 					subtaskID := ""
 					if block.Name == "Task" || block.Name == "Agent" {
 						subtaskID = block.ID
@@ -375,12 +382,62 @@ func ParseClaudeStream(r io.Reader, emit func(Event)) {
 							detached[block.ID] = struct{}{}
 						}
 					}
+					toolPayload, pErr := json.Marshal(struct {
+						Type      string         `json:"type"`
+						ID        string         `json:"id,omitempty"`
+						Name      string         `json:"name"`
+						Input     map[string]any `json:"input,omitempty"`
+						SessionID string         `json:"session_id,omitempty"`
+					}{
+						Type:      "tool_use",
+						ID:        block.ID,
+						Name:      block.Name,
+						Input:     block.Input,
+						SessionID: sessionID,
+					})
+					if pErr != nil {
+						toolPayload = []byte(line)
+					}
 					emit(Event{
 						Kind:        "tool_call",
 						Summary:     formatClaudeToolSummary(block.Name, block.Input),
 						SessionID:   sessionID,
 						SubtaskID:   subtaskID,
-						PayloadJSON: []byte(line),
+						PayloadJSON: toolPayload,
+						OccurredAt:  now,
+					})
+				}
+			}
+		case "user":
+			for _, block := range msg.Message.Content {
+				if block.Type == "tool_result" && block.IsError {
+					name := toolNameByID[block.ToolUseID]
+					if name == "" {
+						name = "tool"
+					}
+					errPayload, pErr := json.Marshal(struct {
+						Type      string `json:"type"`
+						ToolUseID string `json:"tool_use_id,omitempty"`
+						ToolName  string `json:"tool_name"`
+						IsError   bool   `json:"is_error"`
+						Content   any    `json:"content,omitempty"`
+						SessionID string `json:"session_id,omitempty"`
+					}{
+						Type:      "tool_result",
+						ToolUseID: block.ToolUseID,
+						ToolName:  name,
+						IsError:   true,
+						Content:   block.Content,
+						SessionID: sessionID,
+					})
+					if pErr != nil {
+						errPayload = []byte(line)
+					}
+					emit(Event{
+						Kind:        "tool_error",
+						Summary:     formatClaudeToolError(name, block.Content),
+						SessionID:   sessionID,
+						PayloadJSON: errPayload,
 						OccurredAt:  now,
 					})
 				}
@@ -535,6 +592,41 @@ func formatClaudeToolSummary(name string, input map[string]any) string {
 		return base + " — " + compact
 	}
 	return base
+}
+
+func formatClaudeToolError(name string, rawContent any) string {
+	detail := extractClaudeToolResultText(rawContent)
+	base := fmt.Sprintf("tool_error: %s [error]", strings.TrimSpace(name))
+	if detail == "" {
+		return base
+	}
+	compact := strings.Join(strings.Fields(detail), " ")
+	runes := []rune(compact)
+	if len(runes) > 120 {
+		compact = string(runes[:120]) + "…"
+	}
+	return base + " — " + compact
+}
+
+func extractClaudeToolResultText(raw any) string {
+	switch v := raw.(type) {
+	case string:
+		return strings.TrimSpace(v)
+	case []any:
+		var parts []string
+		for _, elem := range v {
+			m, ok := elem.(map[string]any)
+			if !ok {
+				continue
+			}
+			if txt, ok := m["text"].(string); ok && strings.TrimSpace(txt) != "" {
+				parts = append(parts, strings.TrimSpace(txt))
+			}
+		}
+		return strings.Join(parts, " ")
+	default:
+		return ""
+	}
 }
 
 func formatReadLineRange(input map[string]any) string {

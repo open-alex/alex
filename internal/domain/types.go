@@ -697,3 +697,14 @@ type MergeQueueEntry struct {
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
 }
+
+// IsToolStartSummary reports whether a normalized tool_call event summary represents
+// an in-flight start marker rather than a completed tool invocation.
+func IsToolStartSummary(summary string) bool {
+	lower := strings.ToLower(strings.TrimSpace(summary))
+	return strings.Contains(lower, "[start]") ||
+		strings.Contains(lower, "[active]") ||
+		strings.Contains(lower, "[in_progress]") ||
+		strings.Contains(lower, "[running]") ||
+		strings.Contains(lower, "[pending]")
+}

@@ -34,8 +34,8 @@ func (a mcpTimerSchedulerAdapter) ScheduleWakeup(ctx context.Context, scope doma
 	})
 }
 
-func (a mcpTimerSchedulerAdapter) CancelTimers(ctx context.Context, scope domain.AuthScope, timerID, cancelOnKey string) (int64, error) {
-	return a.eng.CancelThreadTimers(ctx, scope, timerID, cancelOnKey)
+func (a mcpTimerSchedulerAdapter) CancelTimers(ctx context.Context, scope domain.AuthScope, spaceID, timerID, cancelOnKey string) (int64, error) {
+	return a.eng.CancelThreadTimersInSpace(ctx, scope, spaceID, timerID, cancelOnKey)
 }
 
 func (a mcpTimerSchedulerAdapter) ListTimers(ctx context.Context, scope domain.AuthScope, threadID string) ([]mcp.ScheduledTimerSummary, error) {

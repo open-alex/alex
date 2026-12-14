@@ -7,7 +7,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -210,8 +209,9 @@ func (s *Supervisor) emitThrottledWatchdog(ctx context.Context, scope domain.Aut
 
 func (s *Supervisor) checkZeroTokenProgressRules(ctx context.Context, scope domain.AuthScope, r domain.Run, idle time.Duration) {
 	events, err := s.store.Events().QueryEvents(ctx, scope, domain.EventQuery{
-		RunID: r.ID,
-		Limit: defaultWatchdogEventWindow,
+		RunID:       r.ID,
+		Limit:       defaultWatchdogEventWindow,
+		LatestFirst: true,
 	})
 	if err != nil || len(events) == 0 {
 		return
@@ -243,19 +243,53 @@ func detectToolLoopOrFailure(events []domain.Event, maxConsecutiveFail, maxRepea
 	}
 
 	// Rule 1: Consecutive tool failures at the tail of the run's tool stream.
+	// Track failed tool_use_id values so Claude's paired (tool_call -> tool_error)
+	// emissions count as a single failed invocation (including parallel calls) while
+	// any unfailed tool_call resets the failure streak.
 	if maxConsecutiveFail > 0 && len(toolEvents) >= maxConsecutiveFail {
+		failedToolUseIDs := make(map[string]struct{})
+		for _, ev := range toolEvents {
+			if ev.Kind == "run.tool_error" {
+				if id := hotPayloadToolUseID(ev.PayloadJSON); id != "" {
+					failedToolUseIDs[id] = struct{}{}
+				}
+			}
+		}
 		failStreak := 0
-		for _, toolEvent := range slices.Backward(toolEvents) {
-			if looksLikeToolFailure(strings.TrimSpace(toolEvent.Summary)) {
+		var lastFailureSummary string
+		for i, toolEvent := range toolEvents {
+			switch toolEvent.Kind {
+			case "run.tool_error":
 				failStreak++
-			} else {
-				break
+				lastFailureSummary = strings.TrimSpace(toolEvent.Summary)
+			case "run.tool_call":
+				if domain.IsToolStartSummary(toolEvent.Summary) {
+					continue
+				}
+				if hotPayloadToolFailed(toolEvent.PayloadJSON) || looksLikeToolFailure(strings.TrimSpace(toolEvent.Summary)) {
+					failStreak++
+					lastFailureSummary = strings.TrimSpace(toolEvent.Summary)
+					continue
+				}
+				if id := hotPayloadToolUseID(toolEvent.PayloadJSON); id != "" {
+					if _, failed := failedToolUseIDs[id]; failed {
+						// Paired run.tool_error will advance failStreak.
+						continue
+					}
+				} else if i+1 < len(toolEvents) && toolEvents[i+1].Kind == "run.tool_error" && hotPayloadToolUseID(toolEvents[i+1].PayloadJSON) == "" {
+					// Adjacent fallback when synthetic/legacy events lack tool_use_id.
+					continue
+				}
+				failStreak = 0
 			}
 		}
 		if failStreak >= maxConsecutiveFail {
+			if lastFailureSummary == "" {
+				lastFailureSummary = strings.TrimSpace(toolEvents[len(toolEvents)-1].Summary)
+			}
 			return "consecutive_tool_failures", fmt.Sprintf(
-				"Run hit %d consecutive tool failures (latest: %s); paused for human review",
-				failStreak, strings.TrimSpace(toolEvents[len(toolEvents)-1].Summary),
+				"Run hit %d consecutive tool failures (latest: %s); stopped for human review",
+				failStreak, lastFailureSummary,
 			)
 		}
 	}
@@ -264,7 +298,7 @@ func detectToolLoopOrFailure(events []domain.Event, maxConsecutiveFail, maxRepea
 	if maxRepeatedSig > 0 && len(toolEvents) >= maxRepeatedSig {
 		sigs := make([]string, 0, len(toolEvents))
 		for _, ev := range toolEvents {
-			if isToolStartMarker(ev.Summary) {
+			if ev.Kind == "run.tool_error" || domain.IsToolStartSummary(ev.Summary) {
 				continue
 			}
 			sigs = append(sigs, toolEventFingerprint(ev))
@@ -292,12 +326,11 @@ func detectToolLoopOrFailure(events []domain.Event, maxConsecutiveFail, maxRepea
 	return "", ""
 }
 
-func isToolStartMarker(summary string) bool {
-	lower := strings.TrimSpace(strings.ToLower(summary))
-	return strings.HasSuffix(lower, "[start]") || strings.HasSuffix(lower, "[active]")
-}
-
 func toolEventFingerprint(ev domain.Event) string {
+	// Prefer structured fingerprint preserved in hot PayloadJSON before cold transcript spill.
+	if fp := hotPayloadToolFingerprint(ev.PayloadJSON); fp != "" {
+		return fp
+	}
 	norm := normalizeToolFingerprint(ev.Summary)
 	if norm == "" {
 		return ""
@@ -319,6 +352,45 @@ func toolEventFingerprint(ev domain.Event) string {
 		return claudeBareToolPayloadFingerprint(ev.PayloadJSON)
 	}
 	return norm
+}
+
+func hotPayloadToolFingerprint(payload []byte) string {
+	if len(bytes.TrimSpace(payload)) == 0 {
+		return ""
+	}
+	var meta struct {
+		ToolFingerprint string `json:"tool_fingerprint"`
+	}
+	if err := json.Unmarshal(payload, &meta); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(meta.ToolFingerprint)
+}
+
+func hotPayloadToolFailed(payload []byte) bool {
+	if len(bytes.TrimSpace(payload)) == 0 {
+		return false
+	}
+	var meta struct {
+		ToolFailed bool `json:"tool_failed"`
+	}
+	if err := json.Unmarshal(payload, &meta); err != nil {
+		return false
+	}
+	return meta.ToolFailed
+}
+
+func hotPayloadToolUseID(payload []byte) string {
+	if len(bytes.TrimSpace(payload)) == 0 {
+		return ""
+	}
+	var meta struct {
+		ToolUseID string `json:"tool_use_id"`
+	}
+	if err := json.Unmarshal(payload, &meta); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(meta.ToolUseID)
 }
 
 func claudeBareToolPayloadFingerprint(payload []byte) string {

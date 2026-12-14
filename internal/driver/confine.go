@@ -20,7 +20,10 @@ type SandboxConfig struct {
 	WorkspacesRoot string
 	// ManagedReposRoot points to nodes/<id>/hubs/<hub_ref>/repos so git worktrees backed by
 	// Alex-managed bare mirrors may write only their own worktree metadata, objects, and alex/* refs.
-	ManagedReposRoot  string
+	ManagedReposRoot string
+	// AllowedWriteRoots is an operator-configured allowlist from node.toml permitting writable
+	// attached plain-directory mounts under those roots. Empty by default (fail-closed).
+	AllowedWriteRoots []string
 	DenyPaths         []string
 	AllowedWritePaths []string
 	ReadOnlyDenyPaths []string
@@ -332,8 +335,73 @@ func defaultSensitiveHostPaths() []string {
 	}
 }
 
-// IsSensitiveHostPath reports whether target falls inside AlexHome or any host credential path
-// (such as ~/.ssh, ~/.aws, ~/.gnupg, ~/.kube) or is the filesystem root/user home itself.
+// strictPersistenceWriteDenyPaths lists host persistence targets (LaunchAgents, shell startup
+// scripts, user binaries, keychains) that must ALWAYS be write-denied at the OS sandbox layer
+// regardless of any operator-configured allowed_write_roots or sandbox_writable_paths.
+func strictPersistenceWriteDenyPaths() []string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return nil
+	}
+	return []string{
+		filepath.Join(home, "Library", "LaunchAgents"),
+		filepath.Join(home, "Library", "LaunchDaemons"),
+		filepath.Join(home, "Library", "StartupItems"),
+		filepath.Join(home, "Library", "Keychains"),
+		filepath.Join(home, ".local", "bin"),
+		filepath.Join(home, ".local", "share", "applications"),
+		filepath.Join(home, ".systemd"),
+		filepath.Join(home, ".bashrc"),
+		filepath.Join(home, ".zshrc"),
+		filepath.Join(home, ".zprofile"),
+		filepath.Join(home, ".bash_profile"),
+		filepath.Join(home, ".profile"),
+		filepath.Join(home, ".zshenv"),
+		filepath.Join(home, ".gitconfig"),
+	}
+}
+
+// defaultPersistenceHostPaths lists host persistence, user configuration, and executable
+// directories that must NEVER be mounted or granted write access as attached directories.
+// Kept separate from defaultSensitiveHostPaths so read-only CLI tooling is not broken.
+func defaultPersistenceHostPaths() []string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return nil
+	}
+	return []string{
+		filepath.Join(home, "Library", "LaunchAgents"),
+		filepath.Join(home, "Library", "LaunchDaemons"),
+		filepath.Join(home, "Library", "Application Support"),
+		filepath.Join(home, "Library", "Preferences"),
+		filepath.Join(home, "Library", "StartupItems"),
+		filepath.Join(home, "Library", "Keychains"),
+		filepath.Join(home, ".config"),
+		filepath.Join(home, ".local", "bin"),
+		filepath.Join(home, ".local", "share", "applications"),
+		filepath.Join(home, ".systemd"),
+		filepath.Join(home, ".claude"),
+		filepath.Join(home, ".claude.json"),
+		filepath.Join(home, ".codex"),
+		filepath.Join(home, ".gemini"),
+		filepath.Join(home, ".oh-my-zsh"),
+		filepath.Join(home, ".zinit"),
+		filepath.Join(home, ".zim"),
+		filepath.Join(home, ".bashrc"),
+		filepath.Join(home, ".zshrc"),
+		filepath.Join(home, ".zprofile"),
+		filepath.Join(home, ".bash_profile"),
+		filepath.Join(home, ".profile"),
+		filepath.Join(home, ".zshenv"),
+		filepath.Join(home, ".tmux.conf"),
+		filepath.Join(home, ".vimrc"),
+		filepath.Join(home, ".gitconfig"),
+	}
+}
+
+// IsSensitiveHostPath reports whether target falls inside AlexHome, any host credential path
+// (such as ~/.ssh, ~/.aws, ~/.gnupg, ~/.kube), any host persistence/config directory
+// (such as ~/Library/LaunchAgents, ~/.config, ~/.local/bin), or is the filesystem root/user home itself.
 func IsSensitiveHostPath(target, alexHome string) bool {
 	if strings.TrimSpace(target) == "" {
 		return true
@@ -353,8 +421,69 @@ func IsSensitiveHostPath(target, alexHome string) bool {
 			return true
 		}
 	}
-	for _, sysDir := range []string{"/etc", "/private/etc", "/var/root", "/root", "/proc", "/sys", "/dev"} {
+	for _, persist := range defaultPersistenceHostPaths() {
+		if isPathWithinRoot(realTarget, persist) {
+			return true
+		}
+	}
+	for _, sysDir := range []string{
+		"/etc", "/private/etc", "/var/root", "/root", "/proc", "/sys", "/dev",
+		"/Library/LaunchAgents", "/Library/LaunchDaemons",
+		"/usr/local/bin", "/opt/homebrew/bin", "/var/spool/cron",
+	} {
 		if isPathWithinRoot(realTarget, sysDir) {
+			return true
+		}
+	}
+	return false
+}
+
+// IsSensitiveWriteTarget reports whether target is sensitive itself OR is an ancestor of any
+// sensitive/persistence host directory (such as ~/Library or ~/.local), preventing writable
+// directory mounts or node.toml allowed_write_roots from opening LaunchAgents/shell-rc paths.
+func IsSensitiveWriteTarget(target, alexHome string) bool {
+	if IsSensitiveHostPath(target, alexHome) {
+		return true
+	}
+	realTarget := resolveRealPath(filepath.Clean(target))
+	if alexHome != "" && isPathWithinRoot(alexHome, realTarget) {
+		return true
+	}
+	for _, sensitive := range defaultSensitiveHostPaths() {
+		if isPathWithinRoot(sensitive, realTarget) {
+			return true
+		}
+	}
+	for _, persist := range defaultPersistenceHostPaths() {
+		if isPathWithinRoot(persist, realTarget) {
+			return true
+		}
+	}
+	return false
+}
+
+func isWithinAllowedWriteRoot(realTarget string, allowedRoots []string, alexHome string) bool {
+	if len(allowedRoots) == 0 {
+		return false
+	}
+	for _, root := range allowedRoots {
+		root = strings.TrimSpace(root)
+		if root == "" {
+			continue
+		}
+		if root == "~" || strings.HasPrefix(root, "~/") {
+			if home, err := os.UserHomeDir(); err == nil && home != "" {
+				root = filepath.Join(home, strings.TrimPrefix(root, "~"))
+			}
+		}
+		if !filepath.IsAbs(root) || IsSensitiveWriteTarget(root, alexHome) {
+			continue
+		}
+		realRoot := resolveRealPath(filepath.Clean(root))
+		if IsSensitiveWriteTarget(realRoot, alexHome) {
+			continue
+		}
+		if isPathWithinRoot(realTarget, realRoot) {
 			return true
 		}
 	}
@@ -366,9 +495,12 @@ func collectAllDenyPaths(cfg SandboxConfig) []string {
 	if cfg.AlexHome != "" {
 		denies = append(denies, filepath.Join(cfg.AlexHome, "hubs"))
 		if cfg.NodeID != "" {
-			// Deny node.toml (may contain harness API keys) and all sibling nodes dynamically.
+			// Deny node.toml (may contain harness API keys), node logs, and all sibling nodes dynamically.
 			nodeDir := filepath.Join(cfg.AlexHome, "nodes", cfg.NodeID)
-			denies = append(denies, filepath.Join(nodeDir, "node.toml"))
+			denies = append(denies,
+				filepath.Join(nodeDir, "node.toml"),
+				filepath.Join(nodeDir, "logs"),
+			)
 			if nodesEntries, err := os.ReadDir(filepath.Join(cfg.AlexHome, "nodes")); err == nil {
 				for _, e := range nodesEntries {
 					if e.Name() != cfg.NodeID {
@@ -381,6 +513,7 @@ func collectAllDenyPaths(cfg SandboxConfig) []string {
 				denies = append(denies,
 					filepath.Join(hubScopeDir, "creds"),
 					filepath.Join(hubScopeDir, "journal"),
+					filepath.Join(hubScopeDir, "manifests"),
 					filepath.Join(hubScopeDir, "principals"),
 					filepath.Join(hubScopeDir, "static", "rules"),
 				)
@@ -488,6 +621,21 @@ func BuildSeatbeltProfile(cfg SandboxConfig) string {
 		}
 		writeSBPLPathRule(&b, "deny", "file-read* file-write*", p)
 	}
+	// Isolate sibling workspaces under WorkspacesRoot (other Runs/Tenants/Spaces): deny all reads & writes
+	// under WorkspacesRoot, then re-open ONLY this run's explicitly allowed workspace paths (with metadata-only
+	// ancestor traversal so realpath/getcwd work without listing sibling runs).
+	if cfg.WorkspacesRoot != "" {
+		writeSBPLPathRule(&b, "deny", "file-read* file-write*", cfg.WorkspacesRoot)
+		for _, wp := range collectRunWorkspacePaths(cfg) {
+			writeSBPLAncestorMetadata(&b, cfg.WorkspacesRoot, wp)
+			writeSBPLPathRule(&b, "allow", "file-read*", wp)
+			if cfg.ReadOnly {
+				writeSBPLPathRule(&b, "deny", "file-write*", wp)
+			} else {
+				writeSBPLPathRule(&b, "allow", "file-write*", wp)
+			}
+		}
+	}
 	// Narrow read-only allowlist for host CLI auth/config/runtime files referenced by principal symlinks.
 	for _, parent := range hostHarnessMetadataParents() {
 		abs := resolveRealPath(parent)
@@ -539,6 +687,21 @@ func BuildSeatbeltProfile(cfg SandboxConfig) string {
 	if cfg.StaticRulesDir != "" && staticRulesPathAllowed(cfg, cfg.StaticRulesDir) {
 		writeSBPLAncestorMetadata(&b, staticRulesRoot(cfg), cfg.StaticRulesDir)
 		writeSBPLPathRule(&b, "allow", "file-read*", cfg.StaticRulesDir)
+	}
+	// Hard-deny writes to host persistence targets LAST (SBPL last-match-wins) so no misconfigured
+	// allowed_write_roots or sandbox_writable_paths can ever allow LaunchAgent/shell-rc persistence.
+	for _, p := range strictPersistenceWriteDenyPaths() {
+		writeSBPLPathRule(&b, "deny", "file-write*", p)
+	}
+	// Hard-deny writes to worktree admin control files (commondir, gitdir, config, config.worktree)
+	// inside any allowed git worktree admin directory so sandboxed runs cannot redirect common dir.
+	for _, wp := range cfg.AllowedWritePaths {
+		realWP := resolveRealPath(wp)
+		if filepath.Base(filepath.Dir(realWP)) == "worktrees" {
+			for _, ctrl := range []string{"commondir", "gitdir", "config", "config.worktree"} {
+				writeSBPLPathRule(&b, "deny", "file-write*", filepath.Join(realWP, ctrl))
+			}
+		}
 	}
 	return b.String()
 }
@@ -614,6 +777,34 @@ func writeSBPLPathRule(b *strings.Builder, action, ops, p string) {
 	if abs != p {
 		fmt.Fprintf(b, "(%s %s (subpath %q) (literal %q))\n", action, ops, p, p)
 	}
+}
+
+func collectRunWorkspacePaths(cfg SandboxConfig) []string {
+	if cfg.WorkspacesRoot == "" {
+		return nil
+	}
+	candidates := make([]string, 0, len(cfg.AllowedWritePaths)+len(cfg.ReadOnlyDenyPaths))
+	candidates = append(candidates, cfg.AllowedWritePaths...)
+	candidates = append(candidates, cfg.ReadOnlyDenyPaths...)
+	out := make([]string, 0, len(candidates))
+	seen := make(map[string]struct{}, len(candidates))
+	absRoot := resolveRealPath(cfg.WorkspacesRoot)
+	for _, p := range candidates {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		absP := resolveRealPath(p)
+		if absP == absRoot || !isPathWithinRoot(absP, absRoot) {
+			continue
+		}
+		if _, dup := seen[absP]; dup {
+			continue
+		}
+		seen[absP] = struct{}{}
+		out = append(out, p)
+	}
+	return out
 }
 
 // bwrapExtraReadOnlyMounts inspects /proc/self/mountinfo on Linux and returns any
@@ -779,6 +970,24 @@ func BuildBwrapArgs(cfg SandboxConfig, cmdPath string, cmdArgs []string) []strin
 			args = append(args, "--ro-bind", rp, rp)
 		}
 	}
+	// Mask sibling workspaces under WorkspacesRoot with tmpfs and re-bind ONLY this run's workspace paths.
+	if cfg.WorkspacesRoot != "" {
+		wsRP := resolveRealPath(cfg.WorkspacesRoot)
+		if info, err := os.Stat(wsRP); err == nil && info.IsDir() {
+			args = append(args, "--tmpfs", wsRP)
+			for _, wp := range collectRunWorkspacePaths(cfg) {
+				rp := resolveRealPath(wp)
+				if _, sErr := os.Stat(rp); sErr != nil {
+					continue
+				}
+				if cfg.ReadOnly {
+					args = append(args, "--ro-bind", rp, rp)
+				} else {
+					args = append(args, "--bind", rp, rp)
+				}
+			}
+		}
+	}
 	if cfg.RunDir != "" {
 		if runsRoot := runIsolationParent(cfg.RunDir); runsRoot != "" {
 			if info, err := os.Stat(runsRoot); err == nil && info.IsDir() {
@@ -799,6 +1008,7 @@ func BuildBwrapArgs(cfg SandboxConfig, cmdPath string, cmdArgs []string) []strin
 			"--setenv", "TMPDIR", rp,
 			"--setenv", "TMP", rp,
 			"--setenv", "TEMP", rp,
+			"--setenv", "CLAUDE_CODE_TMPDIR", rp,
 		)
 	}
 	if cfg.PrincipalStateDir != "" && principalPathAllowed(cfg, cfg.PrincipalStateDir) {
@@ -823,6 +1033,31 @@ func BuildBwrapArgs(cfg SandboxConfig, cmdPath string, cmdArgs []string) []strin
 			args = append(args, "--ro-bind", rp, rp)
 		}
 	}
+	if !cfg.ReadOnly {
+		// Pin worktree admin control files read-only AFTER all --bind rules so Linux sandboxed
+		// runs cannot modify, unlink, or race-swap commondir/gitdir (closing Linux TOCTOU).
+		for _, wp := range cfg.AllowedWritePaths {
+			if wp == "" {
+				continue
+			}
+			realWP := resolveRealPath(wp)
+			if filepath.Base(filepath.Dir(realWP)) == "worktrees" {
+				for _, ctrl := range []string{"commondir", "gitdir", "config.worktree"} {
+					ctrlPath := filepath.Join(realWP, ctrl)
+					if _, sErr := os.Stat(ctrlPath); sErr == nil {
+						args = append(args, "--ro-bind", ctrlPath, ctrlPath)
+					}
+				}
+			}
+		}
+		// Keep host persistence paths read-only in bwrap as well (matching Seatbelt).
+		for _, p := range strictPersistenceWriteDenyPaths() {
+			rp := resolveRealPath(p)
+			if _, sErr := os.Stat(rp); sErr == nil {
+				args = append(args, "--ro-bind", rp, rp)
+			}
+		}
+	}
 	args = append(args, "--", cmdPath)
 	args = append(args, cmdArgs...)
 	return args
@@ -834,16 +1069,49 @@ func NewOSExecWrapper(baseCfg SandboxConfig) ExecWrapper {
 	return func(ctx context.Context, cmd *exec.Cmd, spec RunSpec, readonly bool) (*exec.Cmd, error) {
 		cfg := baseCfg
 		cfg.ReadOnly = readonly || baseCfg.ReadOnly
+		cfg.AllowedWritePaths = slices.Clone(baseCfg.AllowedWritePaths)
+		cfg.ReadOnlyDenyPaths = slices.Clone(baseCfg.ReadOnlyDenyPaths)
+		registeredDirs := make(map[string]struct{}, len(spec.RegisteredDirWritePaths))
+		for _, reg := range spec.RegisteredDirWritePaths {
+			reg = strings.TrimSpace(reg)
+			if reg == "" || !filepath.IsAbs(reg) || IsSensitiveWriteTarget(reg, cfg.AlexHome) {
+				return nil, fmt.Errorf("confine: invalid registered directory mount %q", reg)
+			}
+			realReg := resolveRealPath(filepath.Clean(reg))
+			if IsSensitiveWriteTarget(realReg, cfg.AlexHome) {
+				return nil, fmt.Errorf("confine: registered directory mount %q resolves inside protected path", reg)
+			}
+			info, sErr := os.Stat(realReg)
+			if sErr != nil || !info.IsDir() {
+				return nil, fmt.Errorf("confine: registered directory mount %q is unavailable", reg)
+			}
+			if !cfg.ReadOnly && cfg.WorkspacesRoot != "" && !isPathWithinRoot(realReg, cfg.WorkspacesRoot) {
+				if !isWithinAllowedWriteRoot(realReg, cfg.AllowedWriteRoots, cfg.AlexHome) {
+					return nil, fmt.Errorf("confine: writable directory mount %q is outside workspaces root and not permitted by node.toml allowed_write_roots", reg)
+				}
+			}
+			registeredDirs[realReg] = struct{}{}
+			if cfg.ReadOnly {
+				cfg.ReadOnlyDenyPaths = append(cfg.ReadOnlyDenyPaths, realReg)
+			}
+		}
+		isRegisteredDir := func(p string) bool {
+			if len(registeredDirs) == 0 {
+				return false
+			}
+			_, ok := registeredDirs[resolveRealPath(filepath.Clean(p))]
+			return ok
+		}
 		if spec.Workdir != "" {
-			if cfg.WorkspacesRoot != "" && !isPathWithinRoot(spec.Workdir, cfg.WorkspacesRoot) {
+			if cfg.WorkspacesRoot != "" && !isPathWithinRoot(spec.Workdir, cfg.WorkspacesRoot) && !isRegisteredDir(spec.Workdir) {
 				if !cfg.ReadOnly {
 					return nil, fmt.Errorf("confine: writable workdir %q is outside workspaces root", spec.Workdir)
 				}
 			}
 			if cfg.ReadOnly {
-				cfg.ReadOnlyDenyPaths = append(append([]string(nil), baseCfg.ReadOnlyDenyPaths...), spec.Workdir)
+				cfg.ReadOnlyDenyPaths = append(cfg.ReadOnlyDenyPaths, spec.Workdir)
 			} else {
-				cfg.AllowedWritePaths = append(append([]string(nil), baseCfg.AllowedWritePaths...), spec.Workdir)
+				cfg.AllowedWritePaths = append(cfg.AllowedWritePaths, spec.Workdir)
 				cfg.AllowedWritePaths = append(cfg.AllowedWritePaths, worktreeGitWritePaths(spec.Workdir, cfg.AlexHome, cfg.ManagedReposRoot)...)
 			}
 		}
@@ -853,7 +1121,7 @@ func NewOSExecWrapper(baseCfg SandboxConfig) ExecWrapper {
 				if extra == "" {
 					continue
 				}
-				if cfg.WorkspacesRoot != "" && !isPathWithinRoot(extra, cfg.WorkspacesRoot) {
+				if cfg.WorkspacesRoot != "" && !isPathWithinRoot(extra, cfg.WorkspacesRoot) && !isRegisteredDir(extra) {
 					return nil, fmt.Errorf("confine: extra write path %q is outside workspaces root", extra)
 				}
 				if cfg.ReadOnly {
@@ -893,9 +1161,10 @@ func NewOSExecWrapper(baseCfg SandboxConfig) ExecWrapper {
 		}
 		if cfg.RunTmpDir != "" {
 			env = mergeEnv(env, map[string]string{
-				"TMPDIR": cfg.RunTmpDir,
-				"TMP":    cfg.RunTmpDir,
-				"TEMP":   cfg.RunTmpDir,
+				"TMPDIR":             cfg.RunTmpDir,
+				"TMP":                cfg.RunTmpDir,
+				"TEMP":               cfg.RunTmpDir,
+				"CLAUDE_CODE_TMPDIR": cfg.RunTmpDir,
 			})
 		}
 
@@ -999,6 +1268,29 @@ func worktreeGitWritePaths(workdir, alexHome, managedReposRoot string) []string 
 		if isPathWithinRoot(gitDir, filepath.Join(alexHome, "hubs")) {
 			return nil
 		}
+	}
+	// Verify `<gitDir>/gitdir` points back to this exact `<workdir>/.git` so a prior run cannot
+	// forge `<workdir>/.git` to acquire write access to another repository or space's git admin dir.
+	backFile := filepath.Join(gitDir, "gitdir")
+	backInfo, backStatErr := os.Lstat(backFile)
+	if backStatErr != nil || !backInfo.Mode().IsRegular() {
+		return nil
+	}
+	backRaw, backReadErr := os.ReadFile(backFile)
+	if backReadErr != nil {
+		return nil
+	}
+	backTarget := strings.TrimSpace(string(backRaw))
+	if backTarget == "" {
+		return nil
+	}
+	if !filepath.IsAbs(backTarget) {
+		backTarget = filepath.Join(gitDir, backTarget)
+	}
+	expectedDotGit := filepath.Join(resolveRealPath(workdir), ".git")
+	actualBackDotGit := filepath.Join(resolveRealPath(filepath.Dir(filepath.Clean(backTarget))), filepath.Base(backTarget))
+	if actualBackDotGit != expectedDotGit {
+		return nil
 	}
 	alexHeadsRef := filepath.Join(commonGit, "refs", "heads", "alex")
 	alexRef := filepath.Join(commonGit, "refs", "alex")

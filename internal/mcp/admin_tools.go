@@ -397,6 +397,11 @@ func (g *Gateway) toolCreateProject(ctx context.Context, _ *sdkmcp.CallToolReque
 		g.recordToolMetric(name, auth.vis, "error", start)
 		return nil, AdminProjectSummary{}, errors.New("hub admin port unavailable")
 	}
+	if rc.ReadOnly {
+		g.deps.Metrics.SecurityDenials.WithLabelValues("mcp_readonly_write").Inc()
+		g.recordToolMetric(name, auth.vis, "denied", start)
+		return nil, AdminProjectSummary{}, fmt.Errorf("%s denied in read-only run: %w", name, domain.ErrForbidden)
+	}
 	spaceID, err := resolveAdminSpace(rc, in.SpaceID)
 	if err != nil {
 		g.recordToolMetric(name, auth.vis, "denied", start)
@@ -418,6 +423,11 @@ func (g *Gateway) toolRegisterRepository(ctx context.Context, _ *sdkmcp.CallTool
 	if g.deps.Admin == nil {
 		g.recordToolMetric(name, auth.vis, "error", start)
 		return nil, AdminRegisterRepoResult{}, errors.New("hub admin port unavailable")
+	}
+	if rc.ReadOnly {
+		g.deps.Metrics.SecurityDenials.WithLabelValues("mcp_readonly_write").Inc()
+		g.recordToolMetric(name, auth.vis, "denied", start)
+		return nil, AdminRegisterRepoResult{}, fmt.Errorf("%s denied in read-only run: %w", name, domain.ErrForbidden)
 	}
 	spaceID, err := resolveAdminSpace(rc, in.SpaceID)
 	if err != nil {
@@ -452,6 +462,11 @@ func (g *Gateway) toolLinkProjectRepository(ctx context.Context, _ *sdkmcp.CallT
 		g.recordToolMetric(name, auth.vis, "error", start)
 		return nil, AdminProjectSummary{}, errors.New("hub admin port unavailable")
 	}
+	if rc.ReadOnly {
+		g.deps.Metrics.SecurityDenials.WithLabelValues("mcp_readonly_write").Inc()
+		g.recordToolMetric(name, auth.vis, "denied", start)
+		return nil, AdminProjectSummary{}, fmt.Errorf("%s denied in read-only run: %w", name, domain.ErrForbidden)
+	}
 	out, err := g.deps.Admin.LinkProjectRepository(ctx, auth.scope, strings.TrimSpace(rc.SpaceID), in.ProjectID, in.RepositoryID, in.Alias, in.IsPrimary)
 	if err != nil {
 		g.recordToolMetric(name, auth.vis, "error", start)
@@ -472,6 +487,11 @@ func (g *Gateway) toolUnlinkProjectRepository(ctx context.Context, _ *sdkmcp.Cal
 	if g.deps.Admin == nil {
 		g.recordToolMetric(name, auth.vis, "error", start)
 		return nil, AdminProjectSummary{}, errors.New("hub admin port unavailable")
+	}
+	if rc.ReadOnly {
+		g.deps.Metrics.SecurityDenials.WithLabelValues("mcp_readonly_write").Inc()
+		g.recordToolMetric(name, auth.vis, "denied", start)
+		return nil, AdminProjectSummary{}, fmt.Errorf("%s denied in read-only run: %w", name, domain.ErrForbidden)
 	}
 	out, err := g.deps.Admin.UnlinkProjectRepository(ctx, auth.scope, strings.TrimSpace(rc.SpaceID), in.ProjectID, in.RepositoryID)
 	if err != nil {
@@ -494,6 +514,11 @@ func (g *Gateway) toolVerifyRepoBinding(ctx context.Context, _ *sdkmcp.CallToolR
 		g.recordToolMetric(name, auth.vis, "error", start)
 		return nil, AdminBindingSummary{}, errors.New("hub admin port unavailable")
 	}
+	if rc.ReadOnly {
+		g.deps.Metrics.SecurityDenials.WithLabelValues("mcp_readonly_write").Inc()
+		g.recordToolMetric(name, auth.vis, "denied", start)
+		return nil, AdminBindingSummary{}, fmt.Errorf("%s denied in read-only run: %w", name, domain.ErrForbidden)
+	}
 	out, err := g.deps.Admin.VerifyRepoBinding(ctx, auth.scope, strings.TrimSpace(rc.SpaceID), in.RepositoryID, in.NodeID)
 	if err != nil {
 		g.recordToolMetric(name, auth.vis, "error", start)
@@ -509,6 +534,11 @@ func (g *Gateway) toolUpdateChannelRouting(ctx context.Context, _ *sdkmcp.CallTo
 	if g.deps.Admin == nil {
 		g.recordToolMetric(name, auth.vis, "error", start)
 		return nil, AdminChannelSummary{}, errors.New("hub admin port unavailable")
+	}
+	if rc.ReadOnly {
+		g.deps.Metrics.SecurityDenials.WithLabelValues("mcp_readonly_write").Inc()
+		g.recordToolMetric(name, auth.vis, "denied", start)
+		return nil, AdminChannelSummary{}, fmt.Errorf("%s denied in read-only run: %w", name, domain.ErrForbidden)
 	}
 	out, err := g.deps.Admin.UpdateChannelRouting(ctx, auth.scope, strings.TrimSpace(rc.SpaceID), strings.TrimSpace(rc.ThreadID), in)
 	if err != nil {
