@@ -163,6 +163,8 @@ try {
   assert.equal(nextWakeupText({ ...timer, active_run_state: "running" }), "");
   assert.match(nextWakeupText({ ...timer, next_wakeup_at: "2000-01-01T00:00:00Z" }), /等待派发确认/);
   assert.equal(outcomeText({ latest_summary: "### 复查结果\n\n**1. 备份范围**\n仅包含核心数据" }), "仅包含核心数据");
+  const sessionsCss = readFileSync(new URL("../src/components/workspace/sessions.css", import.meta.url), "utf8");
+  assert.match(sessionsCss, /\.ws-stage:has\(\.quick-rail\)\s*\{\s*flex-direction:\s*column;/);
   console.log("PASS  Front desk receipts and live run states");
 } finally {
   await vite.close();

@@ -164,7 +164,8 @@
   background: #0d19245c;
 }
 @media (max-width: 899px) {
-  .session-stage:has(.quick-rail) {
+  .session-stage:has(.quick-rail),
+  .ws-stage:has(.quick-rail) {
     flex-direction: column;
   }
   .quick-rail {
@@ -204,7 +205,8 @@
     display: flex;
   }
 }
-.session-stage > .relative {
+.session-stage > .relative,
+.ws-stage > .relative {
   min-width: 0;
 }
 @media (min-width: 900px) and (max-width: 1119px) {
