@@ -15,6 +15,9 @@ required.update({key: [] for key in (
     "ReplayClaude", "ReplayCodex", "ReplayAgy", "ReplayPi",
 )})
 extra = {
+    "TestIdentityWithoutExecutor": "IdentityLocalAnswer",
+    "TestManagedInstructionsSwitch": "ManagedInstructionVersion",
+    "TestInstructionsNotSelectedByClient": "ManagedInstructionScope",
     "TestCodexNamedPermissions": "Alex3_CodexDefault",
     "TestCodexDarwinLaunchResolvesOnlyTheHelper": "Alex3_CodexHelper",
     "TestTierRespectsDefaultNodeAndSessionAffinity": "Alex3_TierPlacement",

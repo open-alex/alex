@@ -131,6 +131,8 @@ test("从设置启用本机档案，重启后切换到 Claude Code 追问，关�
   const opts = { cwd: home, env: { PATH: home + ":/usr/bin:/bin", HOME: home, TMPDIR: tmpdir(), ALEX_HOME: home } };
   const claude = `#!${process.execPath}
  const body=process.argv.at(-1);
+ const systemFlag=process.argv.indexOf("--append-system-prompt");
+ if(systemFlag<0 || !process.argv[systemFlag+1].includes("交付时附核验记录") || body.includes("交付时附核验记录")) process.exit(5);
  if(body.includes("alex_delta")||body.includes("林舟")||body.includes("独立判断"))process.exit(3);
  const flag=process.argv.indexOf("--settings");
  let prompt="";
@@ -175,8 +177,13 @@ test("从设置启用本机档案，重启后切换到 Claude Code 追问，关�
             ] }),
           });
           expect(tier.ok).toBeTruthy();
+          await page.goto(url + "/settings");
+          await page.getByRole("textbox",{name:"Markdown 指令"}).fill("交付时附核验记录");
+          await button("预览变更").click();
+          await button("发布新版本").click();
+          await expect(page.getByText("当前版本 1 · 本机网页")).toBeVisible();
           await page.goto(url + "/c");
-          await send("我是谁");
+          await send("整理今天的工作记录");
           await expect(page.getByText("回归任务完成", { exact: true })).toBeVisible();
           thread = new URL(page.url()).pathname;
         }
@@ -190,6 +197,7 @@ test("从设置启用本机档案，重启后切换到 Claude Code 追问，关�
           await button("保存记忆").click();
           await expect(page.getByRole("dialog")).toHaveCount(0);
         } else {
+          await expect(page.getByRole("textbox",{name:"Markdown 指令"})).toHaveValue("交付时附核验记录");
           await expect(page.getByLabel("我的称呼")).toHaveValue("林舟");
           await expect(page.getByText("蓝鸟项目", { exact: true })).toBeVisible();
         }

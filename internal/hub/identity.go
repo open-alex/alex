@@ -91,3 +91,36 @@ func (h *Hub) ownerTurnData(ctx context.Context, binding string, agent domain.Ag
 	}
 	return ownerContext{Profile: profile, Memories: memories}
 }
+
+// Intercept only a stand-alone self-identification question. A compound request
+// must keep its other tasks, attachments and routing context.
+func asksIdentity(text string) bool {
+	switch strings.ToLower(strings.TrimSpace(strings.TrimRight(strings.TrimSpace(text), "？?。！!"))) {
+	case "我是谁", "知道我是谁吗", "你知道我是谁吗", "你还记得我是谁吗", "你记得我是谁吗", "我叫什么", "我叫什么名字", "你怎么称呼我", "你应该怎么称呼我", "who am i":
+		return true
+	}
+	return false
+}
+
+func (h *Hub) identityAnswer(binding string) string {
+	if binding == "" {
+		return "当前来源未验证为本人，不能查看个人档案。"
+	}
+	s, err := h.readSettings()
+	if err != nil {
+		return "暂时无法读取个人档案，请在 Hub 本机检查「设置 → 个人档案」。"
+	}
+	if s.Revision == "new" {
+		return "尚未设置个人档案。请在 Hub 本机打开「设置 → 个人档案」，填写希望我如何称呼你。"
+	}
+	if binding == localWebBinding && !s.Web {
+		return "已关闭本机网页共用档案，可在「设置 → 个人档案」开启。"
+	}
+	if binding != localWebBinding && binding != s.binding {
+		return "当前飞书私聊未绑定个人档案。请在 Hub 本机的个人设置中确认绑定。"
+	}
+	if s.Name == "" {
+		return "你是已验证的本人，个人档案还没有填写称呼。"
+	}
+	return "根据你确认的个人档案，你希望我称呼你为「" + strings.NewReplacer("<", "＜", ">", "＞", "[", "［", "]", "］", "*", "＊", "`", "｀").Replace(s.Name) + "」。"
+}

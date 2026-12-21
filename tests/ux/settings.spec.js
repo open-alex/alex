@@ -118,3 +118,78 @@ test("设置页各管理入口跳到对应页面，侧栏折叠后仍能回到�
     await expect(page.getByLabel("我的称呼")).toBeVisible();
   }
 });
+
+for (const width of [390, 1440]) {
+  test(
+    width + "px 全局指令文件导入、审核、发布、刷新及回滚",
+    async ({ page }) => {
+      await page.setViewportSize({ width, height: 860 });
+      await page.goto(width === 390 ? "/c" : "/");
+      if (width === 390) await button(page, "更多页面").click();
+      await entry(page).click();
+      await button(page, "导入").click();
+      await page.getByLabel("选择 Markdown 文件").setInputFiles({
+        name: "AGENTS.md",
+        mimeType: "text/markdown",
+        buffer: Buffer.from("仅保留这一行\n不应发布"),
+      });
+      const input = page.getByRole("textbox", { name: "保留的段落" });
+      await expect(input).toHaveValue(/不应发布/);
+      await input.fill("仅保留这一行");
+      await button(page, "加入编辑区").click();
+      const prompt = page.getByRole("textbox", { name: "Markdown 指令" });
+      await expect(prompt).toHaveValue("仅保留这一行");
+      async function publish(version) {
+        await button(page, "发布新版本").click();
+        await expect(
+          page.getByText("当前版本 " + version + " · 本机网页"),
+        ).toBeVisible();
+      }
+      await button(page, "预览变更").click();
+      await expect(page.getByRole("dialog")).not.toContainText("不应发布");
+      await publish(1);
+      await page.reload();
+      await expect(prompt).toHaveValue("仅保留这一行");
+      await prompt.fill("改成另一条");
+      await button(page, "预览变更").click();
+      await publish(2);
+      await page.getByText("版本历史", { exact: false }).click();
+      await button(page, "回滚到版本 1").click();
+      await publish(3);
+      await expect(prompt).toHaveValue("仅保留这一行");
+      await expect(page.locator("main")).not.toContainText("不应发布");
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth - innerWidth,
+        ),
+      ).toBeLessThanOrEqual(1);
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await capture(page, "global-instructions");
+    },
+  );
+}
+
+test("从聊天询问身份不创建执行器会话，启用本人共用后回答称呼", async ({
+  page,
+}) => {
+  async function ask() {
+    await page.goto("/c");
+    await page.locator("main textarea").fill("我是谁？");
+    await button(page, "发送消息").click();
+  }
+  await ask();
+  await expect(page.getByText(/尚未设置个人档案/).first()).toBeVisible();
+  await page.goto("/settings");
+  await page.getByLabel("我的称呼").fill("小舟");
+  await page.getByText("在本机 Web 共用档案", { exact: true }).click();
+  await button(page, "保存设置").click();
+  await expect(page.getByRole("status")).toContainText("已保存");
+  await ask();
+  await expect(
+    page.getByText(/根据你确认的个人档案，你希望我称呼你为「小舟」/),
+  ).toBeVisible();
+  const result = await page.request.get(
+    "/api/v1/threads/" + new URL(page.url()).pathname.split("/").at(-1),
+  );
+  expect((await result.json()).session).toBeFalsy();
+});

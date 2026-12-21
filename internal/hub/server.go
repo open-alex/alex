@@ -676,6 +676,27 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 			req.ForceNewSession = true
 		}
 	}
+	// The prefix is constructed from trusted connector metadata only. Keeping
+	// this separate from the personal profile allows either scope to be revoked.
+	rules := ""
+	if !external && ag.Name == h.cfg.DefaultAgent && (ownerDM || (req.Channel == "web" && req.ownerBinding == localWebBinding)) {
+		v, e := h.latestInstructions(ctx)
+		if e != nil {
+			return SendResult{}, fmt.Errorf("读取全局指令失败: %w", e)
+		}
+		if (ownerDM && v.Feishu && v.OwnerScope == req.ownerBinding) || (req.Channel == "web" && v.Web) {
+			rules = v.Markdown
+			if rules != "" {
+				ag.SystemPrompt += "\n\n[本人全局指令]\n" + rules
+			}
+		}
+	}
+	if priorSess != nil && !req.ForceNewSession && priorSess.PrefixHash != "" && priorSess.PrefixHash != FreezePrefix(priorSess.ID, ag.SystemPrompt, personaStyle(per)).PrefixHash {
+		if priorSess.Status == domain.SessionRunning {
+			return SendResult{}, fmt.Errorf("指令或角色已变化，请等待当前任务结束再继续")
+		}
+		req.ForceNewSession = true
+	}
 	ownerData := h.ownerTurnData(ctx, req.ownerBinding, ag, req.Prompt)
 	privateContext := ownerData.render()
 	// A native session retains its earlier model inputs. A turn without
@@ -937,7 +958,7 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 		NodeID:       node.ID,
 		Dispatch:     dispatch,
 	}
-	if err := h.queueTurn(ctx, turn, th.MissionID, inputMsg, req, external || privateContext != ""); err != nil {
+	if err := h.queueTurn(ctx, turn, th.MissionID, inputMsg, req, external || privateContext != "" || rules != ""); err != nil {
 		h.releaseWorkdir(sess.ID)
 		_ = h.store.UpdateSessionStatusOnly(ctx, sess.ID, domain.SessionFailed)
 		_ = h.store.UpdateThreadState(ctx, th.ID, domain.SlotReleased, "failed")
@@ -1739,6 +1760,7 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/history/", h.historyHTTP)
 	mux.HandleFunc("/api/v1/projects/policy", h.projectPolicy)
 	mux.HandleFunc("/api/v1/settings", h.settingsHandler)
+	mux.HandleFunc("/api/v1/settings/instructions", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/memories", h.settingsHandler)
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})

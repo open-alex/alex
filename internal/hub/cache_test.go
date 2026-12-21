@@ -55,7 +55,7 @@ func verifiedDMFixture(t *testing.T) (*Hub, string, <-chan protocol.DispatchComm
 func TestCacheVerifiedDMNoReplayOfTimelineOrProfile(t *testing.T) {
 	h, binding, _, send := verifiedDMFixture(t)
 	putTestProfile(t, h.cfg.HomeDir, binding, "称呼：林舟。")
-	a := send("qa1", "你知道我是谁吗")
+	a := send("qa1", "你知道我是谁吗，顺便整理一下日程")
 	b := send("qa2", "再说一遍")
 	if !strings.Contains(a.LedgerBlock, "林舟") || a.SessionID != b.SessionID || b.ResumeRef != "qa-"+string(a.SessionID) || b.PrefixHash != a.PrefixHash || b.LedgerBlock != "" {
 		t.Error("ordinary follow-up must add zero bytes")

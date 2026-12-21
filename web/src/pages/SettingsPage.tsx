@@ -13,6 +13,7 @@ import {
   SlidersHorizontal,
   UserRound,
 } from "lucide-react";
+import { InstructionCard } from "./InstructionCard";
 import { useState } from "react";
 import { Link } from "wouter";
 import { api, type MemoryEntry, type PersonalSettings } from "@/api/client";
@@ -176,7 +177,8 @@ function PersonalForm({ saved }: { saved: PersonalSettings }) {
     draft.name !== saved.name ||
     draft.preferences !== saved.preferences ||
     draft.style !== saved.style ||
-    draft.web_enabled !== saved.web_enabled;
+    draft.web_enabled !== saved.web_enabled ||
+    (draft.bind_feishu ?? saved.feishu_bound) !== saved.feishu_bound;
   const save = useMutation({
     mutationFn: api.saveSettings,
     onSuccess: (result) => {
@@ -240,6 +242,20 @@ function PersonalForm({ saved }: { saved: PersonalSettings }) {
             <Badge size="sm" tone={saved.feishu_bound ? "success" : "neutral"} dot>
               {saved.feishu_bound ? "已绑定档案" : "未绑定档案"}
             </Badge>
+          </div>
+          {saved.feishu_available && (
+            <Switch
+              label="绑定飞书本人私聊"
+              placement="end"
+              checked={draft.bind_feishu ?? saved.feishu_bound}
+              onChange={(e) => edit({ bind_feishu: e.target.checked })}
+              description="保存后仅授权当前已验证的本人私聊。更换机器人后需重新绑定。"
+            />
+          )}
+          <div className="rounded-lg bg-[var(--fill)] p-3 text-[13px]">
+            <strong>「我是谁？」回答预览</strong>
+            <p className={hint + " mt-1"}>本机网页 · {draft.web_enabled ? draft.name.trim() ? "你希望我称呼你为「" + draft.name.trim() + "」。" : "尚未填写称呼" : "未开启共用"}</p>
+            <p className={hint}>飞书私聊 · {(draft.bind_feishu ?? saved.feishu_bound) ? draft.name.trim() || "尚未填写称呼" : "未绑定档案"} · 群聊不披露</p>
           </div>
           <p className={hint + " m-0"}>群聊不自动引用个人档案。只有从 Hub 本机直接打开网页才能管理这些设置。</p>
         </fieldset>
@@ -321,7 +337,10 @@ export function SettingsPage() {
               </CardContent>
             </Card>
           ) : profile.data ? (
-            <PersonalForm saved={profile.data} />
+            <div className="flex min-w-0 flex-col gap-4">
+              <PersonalForm saved={profile.data} />
+              <InstructionCard />
+            </div>
           ) : (
             <div className={hint}>正在加载设置…</div>
           )}

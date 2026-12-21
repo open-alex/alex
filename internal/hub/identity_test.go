@@ -78,7 +78,7 @@ func TestFeishuOwnerIdentityDispatch(t *testing.T) {
 		}
 		waitForCondition(t, 3*time.Second, func() bool { return h.feishuLive.findTurn(cmd.ThreadID, cmd.SessionID) == nil }, "delivery")
 	}
-	deliver("om_a", "oc_owner", "p2p", "ou_owner", "我是谁")
+	deliver("om_a", "oc_owner", "p2p", "ou_owner", "我是谁，今天有哪些任务？")
 	first := receive()
 	if !first.ChatNetwork {
 		t.Fatal("verified Feishu DM missing network")

@@ -33,7 +33,7 @@ func localWeb(r *http.Request) bool {
 	if host != "localhost" && host != "127.0.0.1" && host != "::1" {
 		return false
 	}
-	for _, k := range []string{"Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Real-IP"} {
+	for _, k := range []string{"Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Real-IP", "X-Forwarded-Proto"} {
 		if r.Header.Get(k) != "" {
 			return false
 		}
@@ -53,13 +53,15 @@ const localWebBinding = "local-web"
 const maxProfileBytes = 16384
 
 type personalSettings struct {
-	Name        string `json:"name" yaml:"name"`
-	Preferences string `json:"preferences" yaml:"-"`
-	Style       string `json:"style" yaml:"style"`
-	Web         bool   `json:"web_enabled" yaml:"web_enabled"`
-	Revision    string `json:"revision" yaml:"-"`
-	Feishu      bool   `json:"feishu_bound" yaml:"-"`
-	binding     string
+	Name            string `json:"name" yaml:"name"`
+	Preferences     string `json:"preferences" yaml:"-"`
+	Style           string `json:"style" yaml:"style"`
+	Web             bool   `json:"web_enabled" yaml:"web_enabled"`
+	Revision        string `json:"revision" yaml:"-"`
+	Feishu          bool   `json:"feishu_bound" yaml:"-"`
+	FeishuAvailable bool   `json:"feishu_available" yaml:"-"`
+	BindFeishu      *bool  `json:"bind_feishu,omitempty" yaml:"-"`
+	binding         string
 }
 
 func (h *Hub) profilePath() string {
@@ -162,6 +164,10 @@ func (h *Hub) settingsHandler(w http.ResponseWriter, r *http.Request) {
 	h.settingsMu.Lock()
 	defer h.settingsMu.Unlock()
 	ctx := r.Context()
+	if r.URL.Path == "/api/v1/settings/instructions" {
+		h.instructionSettings(w, r)
+		return
+	}
 	if r.URL.Path == "/api/v1/settings/memories" {
 		h.memoryHandler(ctx, w, r)
 		return
@@ -192,8 +198,15 @@ func (h *Hub) settingsHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		p.binding = current.binding
-		if current.Revision == "new" {
-			p.binding = binding
+		if p.BindFeishu != nil {
+			p.binding = ""
+			if *p.BindFeishu {
+				if binding == "" {
+					http.Error(w, "请先配置飞书本人私聊", 400)
+					return
+				}
+				p.binding = binding
+			}
 		}
 		if err := h.writeSettings(p); err != nil {
 			http.Error(w, "保存失败，请检查档案目录", http.StatusInternalServerError)
@@ -208,6 +221,7 @@ func (h *Hub) settingsHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	current.FeishuAvailable = binding != ""
 	current.Feishu = current.binding != "" && current.binding == binding
 	writeJSON(w, http.StatusOK, current)
 }

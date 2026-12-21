@@ -89,6 +89,26 @@ func (h *Hub) projectPolicy(w http.ResponseWriter, r *http.Request) {
 // copied quotes and automation payloads cannot grant control of a project.
 func (h *Hub) submitWeb(r *http.Request, req SendRequest, route bool) (SendResult, error) {
 	h.identifyWebRequest(r, &req)
+	if req.Channel == "web" && len(req.AssetIDs) == 0 && asksIdentity(req.Prompt) {
+		binding := ""
+		if req.ownerBinding == localWebBinding && h.ownerWorkspace(r) {
+			binding = localWebBinding
+		}
+		if req.ThreadID != "" {
+			th, err := h.store.GetThread(r.Context(), req.ThreadID)
+			if err != nil {
+				return SendResult{}, err
+			}
+			if !h.localProfileAllowed(r.Context(), th) {
+				binding = ""
+			}
+		}
+		answer := h.identityAnswer(binding)
+		if req.remoteWebOwner && binding == "" {
+			answer = "已通过网页登录。个人档案仅在已授权的本机网页和飞书本人私聊中使用。"
+		}
+		return h.receipt(r.Context(), req, "", answer)
+	}
 	if req.ownerBinding == localWebBinding && h.ownerWorkspace(r) && req.missionItemID == "" && req.AgentName == "" && req.PersonaName == "" {
 		if result, handled, err := h.ownerIntent(r.Context(), &req, route); handled || err != nil {
 			return result, err

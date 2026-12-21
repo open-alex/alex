@@ -1088,6 +1088,13 @@ func (h *Hub) HandleFeishuInbound(ctx context.Context, ev FeishuInboundEvent) (S
 	if ev.ChatType == "p2p" && ev.ChatID != "" && ev.SenderID != "" && ev.SenderID == cfg.OwnerOpenID && ev.ownerBinding == feishuOwnerBinding(cfg) {
 		binding = ev.ownerBinding
 	}
+	if ev.MsgType == "text" && asksIdentity(userText) {
+		answer := "这是群聊，不会披露个人档案。"
+		if ev.ChatType == "p2p" {
+			answer = h.identityAnswer(binding)
+		}
+		return h.replyIdentity(ctx, client, ev, binding, answer)
+	}
 	var extParts []string
 	coverage := "self_only"
 	seen := map[string]bool{ev.MessageID: true}
@@ -1202,6 +1209,39 @@ func (h *Hub) HandleFeishuInbound(ctx context.Context, ev FeishuInboundEvent) (S
 		"thread_id":  res.ThreadID,
 	})
 	return res, nil
+}
+
+// Identity answers never enter a native transcript or get attached to an
+// unrelated empty-thread outbox row. Reserve the message ID before sending.
+func (h *Hub) replyIdentity(ctx context.Context, client FeishuClient, ev FeishuInboundEvent, binding, answer string) (SendResult, error) {
+	if ev.ChatID == "" || ev.MessageID == "" {
+		return SendResult{}, fmt.Errorf("missing identity reply destination")
+	}
+	route := OutboxPayload{ChatID: ev.ChatID, ChatType: ev.ChatType, ReplyTo: ev.MessageID, OwnerScope: binding, FeishuThreadID: ev.ThreadID}
+	payload, _ := json.Marshal(route)
+	key := "feishu-reply-" + ev.MessageID
+	row, err := h.store.CreateOutbox(ctx, domain.OutboxEntry{Channel: "feishu", IdempotencyKey: key, PayloadJSON: string(payload)})
+	if err != nil {
+		var exists bool
+		if e := h.store.Reader().QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM outbox WHERE idempotency_key=?)", key).Scan(&exists); e == nil && exists {
+			return SendResult{RouteReason: "duplicate external_msg_id ignored"}, nil
+		}
+		return SendResult{}, err
+	}
+	if rich, ok := client.(FeishuRichClient); ok && h.feishuLive != nil {
+		tgt := FeishuReplyTarget{ChatID: ev.ChatID, ChatType: ev.ChatType, OriginMessageID: ev.MessageID, FeishuThreadID: ev.ThreadID, Restricted: ev.ChatType != "p2p"}
+		err = h.feishuLive.DeliverInstantReply(ctx, rich, tgt, answer, row.ID, key)
+	} else {
+		err = client.ReplyMessage(ctx, ev.ChatID, ev.MessageID, answer)
+		if err == nil {
+			_, err = h.store.UpdateOutboxStatus(ctx, row.ID, "sent", 0)
+		}
+	}
+	if err != nil {
+		_, _ = h.store.UpdateOutboxStatus(context.WithoutCancel(ctx), row.ID, "needs_review", 0)
+		return SendResult{}, err
+	}
+	return SendResult{RouteAction: "status_reply", StatusText: answer}, nil
 }
 
 // HandleFeishuRecall masks recalled message text in SQLite & FTS5 and broadcasts "message.recalled".

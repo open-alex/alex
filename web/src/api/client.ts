@@ -781,6 +781,21 @@ export interface PersonalSettings {
   web_enabled: boolean;
   revision: string;
   feishu_bound: boolean;
+  feishu_available: boolean;
+  bind_feishu?: boolean;
+}
+
+export interface InstructionVersion {
+  revision: number;
+  markdown: string;
+  web: boolean;
+  feishu: boolean;
+  published_at?: string;
+}
+
+export interface InstructionHistory {
+  versions: InstructionVersion[];
+  feishu_available: boolean;
 }
 
 export interface MemoryEntry {
@@ -804,6 +819,9 @@ export const api = {
   archivedThread: (id:string,signal?:AbortSignal) => reqJSON<{thread:ArchiveThread;files:ArchiveFile[]}>(
     "/api/v1/history/threads/"+encodeURIComponent(id), {headers:webHeaders,signal,cache:"no-store"}),
   archiveFiles: () => reqJSON<{files:ArchiveFile[];records:ArchiveRecord[]}>("/api/v1/history/records",{headers:webHeaders,cache:"no-store"}),
+  instructions: () => reqJSON<InstructionHistory>("/api/v1/settings/instructions", { headers: webHeaders, cache: "no-store" }),
+  publishInstructions: (version: InstructionVersion) =>
+    reqJSON<InstructionHistory>("/api/v1/settings/instructions", {method:"PUT", headers:webHeaders, body:JSON.stringify(version)}),
   settings: () => reqJSON<PersonalSettings>("/api/v1/settings", { headers: webHeaders }),
   saveSettings: (settings: PersonalSettings) =>
     reqJSON<PersonalSettings>("/api/v1/settings", { method: "PUT", headers: webHeaders, body: JSON.stringify(settings) }),
