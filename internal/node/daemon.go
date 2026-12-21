@@ -647,12 +647,15 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		default:
 			return d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Error: &protocol.WireError{Code: -32003, Message: "节点正在处理其他请求"}})
 		}
-	case protocol.MethodProjectDir, protocol.MethodRepoScan:
+	case protocol.MethodProjectDir, protocol.MethodRepoScan, protocol.MethodRepositoryMap:
 		select {
 		case d.dirSlots <- struct{}{}:
-			if msg.Method == protocol.MethodRepoScan {
+			switch msg.Method {
+			case protocol.MethodRepositoryMap:
+				go d.serveRepositoryMap(ctx, c, msg)
+			case protocol.MethodRepoScan:
 				go d.serveRepoScan(ctx, c, msg)
-			} else {
+			default:
 				go d.serveProjectDir(ctx, c, msg)
 			}
 		default:

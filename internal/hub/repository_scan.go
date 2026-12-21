@@ -207,6 +207,7 @@ func (h *Hub) watchRepositories(ctx context.Context) {
 			return
 		case <-tick.C:
 			h.refreshRepositories(ctx)
+			h.refreshMap(ctx)
 		}
 	}
 }

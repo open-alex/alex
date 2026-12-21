@@ -52,7 +52,7 @@ func scanRepositories(ctx context.Context, nodeDir, chosen string) (protocol.Rep
 		}
 		current := queue[0]
 		queue = queue[1:]
-		if examined >= 5000 || len(out.Paths) >= 250 {
+		if examined >= 5000 || len(out.Paths)+len(out.Worktrees) >= 250 {
 			out.Limited = true
 			break
 		}
@@ -67,6 +67,9 @@ func scanRepositories(ctx context.Context, nodeDir, chosen string) (protocol.Rep
 		dot := filepath.Join(current.path, ".git")
 		if st, e := base.Lstat(dot); e == nil {
 			if !st.IsDir() {
+				if st.Mode().IsRegular() {
+					out.Worktrees = append(out.Worktrees, filepath.Join(resolved, current.path))
+				}
 				continue
 			}
 			head, he := base.Lstat(filepath.Join(dot, "HEAD"))

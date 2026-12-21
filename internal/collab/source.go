@@ -393,3 +393,56 @@ func Read(ctx context.Context, path, cacheDir string, q Query, now time.Time) In
 	}
 	return out
 }
+
+// WorkingDirs is used on the source node only. A mention of a directory does
+// not authorize reading it. The caller must enforce project roots separately.
+func WorkingDirs(ctx context.Context, q Query, now time.Time) map[string]int {
+	out := map[string]int{}
+	base, e := Location(q.Source)
+	if e != nil || q.Account == "" || q.Account != ID(q.Source, base, fmt.Sprint(os.Getuid())) || q.Days < 1 || q.Days > 365 {
+		return out
+	}
+	actual, e := filepath.EvalSymlinks(base)
+	if e != nil || actual != base {
+		return out
+	}
+	root, e := os.OpenRoot(base)
+	if e != nil {
+		return out
+	}
+	defer func() { _ = root.Close() }()
+	since := now.Add(-time.Duration(q.Days) * 24 * time.Hour)
+	_ = fs.WalkDir(root.FS(), ".", func(rel string, d fs.DirEntry, err error) error {
+		if ctx.Err() != nil {
+			return fs.SkipAll
+		}
+		if err != nil {
+			return nil
+		}
+		depth := strings.Count(rel, "/")
+		if d.IsDir() {
+			if rel != "." && (strings.HasPrefix(d.Name(), ".") || q.Source == "cc" && depth >= 1 || depth >= 3) {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if !d.Type().IsRegular() || !strings.HasSuffix(rel, ".jsonl") || q.Source == "codex" && (!strings.HasPrefix(d.Name(), "rollout-") || depth != 3) || q.Source == "cc" && depth != 1 {
+			return nil
+		}
+		st, e := d.Info()
+		if e != nil || st.ModTime().Before(since) {
+			return nil
+		}
+		f, e := root.Open(rel)
+		if e != nil {
+			return nil
+		}
+		defer func() { _ = f.Close() }()
+		meta, e := parse(ctx, f, q.Source, true)
+		if e == nil && meta.ID != "" && slices.Contains(q.Projects, ID(meta.Cwd)) {
+			out[meta.Cwd]++
+		}
+		return nil
+	})
+	return out
+}

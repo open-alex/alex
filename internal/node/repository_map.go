@@ -1,0 +1,265 @@
+package node
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/open-alex/alex/internal/collab"
+	"github.com/open-alex/alex/internal/protocol"
+)
+
+var gitSegment = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+var branchName = regexp.MustCompile(`^[A-Za-z0-9._/-]{1,150}$`)
+
+// Only the normalized host and repository path participate in identity. A URL
+// with embedded credentials, a query, an ambiguous port or local path is never
+// projected. URL userinfo and raw config are never returned to the Hub.
+func remoteIdentity(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if !strings.Contains(raw, "://") {
+		if !strings.HasPrefix(raw, "git@") {
+			return ""
+		}
+		host, rest, ok := strings.Cut(strings.TrimPrefix(raw, "git@"), ":")
+		if !ok || strings.Contains(host, "/") {
+			return ""
+		}
+		raw = "ssh://git@" + host + "/" + rest
+	}
+	u, e := url.Parse(raw)
+	if e != nil || !slices.Contains([]string{"https", "ssh", "git", "http"}, u.Scheme) || u.Hostname() == "" || u.RawQuery != "" || u.Fragment != "" || u.RawPath != "" {
+		return ""
+	}
+	if u.User != nil && u.User.String() != "git" {
+		return ""
+	}
+	host := strings.ToLower(u.Hostname())
+	if !gitSegment.MatchString(host) {
+		return ""
+	}
+	defaults := map[string]string{"ssh": "22", "http": "80", "https": "443", "git": "9418"}
+	if port := u.Port(); port != "" && defaults[u.Scheme] != port {
+		host += ":" + port
+	}
+	path := strings.TrimSuffix(strings.Trim(u.Path, "/"), ".git")
+	parts := strings.Split(path, "/")
+	if len(parts) < 2 || len(path) > 300 {
+		return ""
+	}
+	for _, part := range parts {
+		if part == "." || part == ".." || !gitSegment.MatchString(part) {
+			return ""
+		}
+	}
+	if host == "github.com" {
+		path = strings.ToLower(path)
+	}
+	return host + "/" + path
+}
+func readRepoFile(root *os.Root, name string, maxSize int64) string {
+	fi, e := root.Lstat(name)
+	if e != nil || !fi.Mode().IsRegular() || fi.Size() > maxSize {
+		return ""
+	}
+	f, e := root.Open(name)
+	if e != nil {
+		return ""
+	}
+	defer func() { _ = f.Close() }()
+	b, e := io.ReadAll(io.LimitReader(f, maxSize+1))
+	if e != nil || int64(len(b)) > maxSize {
+		return ""
+	}
+	return strings.TrimSpace(string(b))
+}
+func originRemote(config string) string {
+	origin := false
+	found := ""
+	for _, line := range strings.Split(config, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "[") {
+			origin = strings.EqualFold(line, `[remote "origin"]`)
+			continue
+		}
+		if !origin {
+			continue
+		}
+		key, val, ok := strings.Cut(line, "=")
+		if ok && strings.EqualFold(strings.TrimSpace(key), "url") {
+			if found != "" {
+				return ""
+			}
+			found = strings.Trim(strings.TrimSpace(val), "\"")
+		}
+	}
+	return remoteIdentity(found)
+}
+func repoInfo(root *os.Root, base, path string) (protocol.RepositoryIdentity, bool) {
+	info := protocol.RepositoryIdentity{Path: path, Main: path}
+	rel, e := filepath.Rel(base, path)
+	if e != nil || !filepath.IsLocal(rel) {
+		return info, false
+	}
+	dot := filepath.Join(rel, ".git")
+	fi, e := root.Lstat(dot)
+	if e != nil {
+		return info, false
+	}
+	meta := dot
+	if fi.Mode().IsRegular() {
+		// Linked worktrees must point at a reciprocal worktrees/<id> entry
+		// within this same authorized root. Never follow an arbitrary gitfile.
+		gitdir, ok := strings.CutPrefix(readRepoFile(root, dot, 4096), "gitdir: ")
+		if !ok {
+			return info, false
+		}
+		if !filepath.IsAbs(gitdir) {
+			gitdir = filepath.Join(path, gitdir)
+		}
+		gitdir = filepath.Clean(gitdir)
+		meta, e = filepath.Rel(base, gitdir)
+		if e != nil || !filepath.IsLocal(meta) || filepath.Base(filepath.Dir(meta)) != "worktrees" {
+			return info, false
+		}
+		dot = filepath.Dir(filepath.Dir(meta))
+		if filepath.Base(dot) != ".git" || readRepoFile(root, filepath.Join(meta, "commondir"), 256) != "../.." || readRepoFile(root, filepath.Join(meta, "gitdir"), 4096) != filepath.Join(path, ".git") {
+			return info, false
+		}
+		info.Main = filepath.Dir(filepath.Join(base, dot))
+	} else if !fi.IsDir() {
+		return info, false
+	}
+	for _, part := range []string{dot, meta, filepath.Join(dot, "objects"), filepath.Join(dot, "refs")} {
+		st, e := root.Lstat(part)
+		if e != nil || !st.IsDir() {
+			return info, false
+		}
+	}
+	head := readRepoFile(root, filepath.Join(meta, "HEAD"), 512)
+	if head == "" {
+		return info, false
+	}
+	if branch, ok := strings.CutPrefix(head, "ref: refs/heads/"); ok && branchName.MatchString(branch) {
+		info.Branch = branch
+	} else {
+		info.Branch = "detached"
+	}
+	info.Remote = originRemote(readRepoFile(root, filepath.Join(dot, "config"), 128<<10))
+	for _, m := range []struct{ file, tool string }{{"go.mod", "Go"}, {"package.json", "Node.js"}, {"pyproject.toml", "Python"}, {"requirements.txt", "Python"}, {"Cargo.toml", "Rust"}, {"pom.xml", "Java"}, {"Dockerfile", "Docker"}, {"Makefile", "Make"}} {
+		if f, e := root.Lstat(filepath.Join(rel, m.file)); e == nil && f.Mode().IsRegular() && !slices.Contains(info.Tools, m.tool) {
+			info.Tools = append(info.Tools, m.tool)
+		}
+	}
+	return info, true
+}
+func repositoryMap(ctx context.Context, dir string, queries []collab.Query) protocol.RepositoryInventory {
+	var out protocol.RepositoryInventory
+	roots, e := projectRoots(dir)
+	if e != nil {
+		out.Problem = "本机未授权项目目录"
+		return out
+	}
+	roots = slices.Compact(roots)
+	if len(roots) > 24 {
+		out.Problem = "授权目录过多，请缩小范围"
+		return out
+	}
+	refs := map[string]int{}
+	for _, q := range queries {
+		for cwd, n := range collab.WorkingDirs(ctx, q, time.Now()) {
+			if withinProjectRoot(roots, cwd) == "" {
+				out.Outside += n
+				continue
+			}
+			refs[cwd] += n
+		}
+	}
+	visited := map[string]bool{}
+	for _, base := range roots {
+		if base == "/" {
+			out.Skipped++
+			continue
+		}
+		root, e := os.OpenRoot(base)
+		if e != nil {
+			out.Skipped++
+			continue
+		}
+		out.Roots++
+		scan, e := scanRepositories(ctx, dir, base)
+		if e != nil {
+			out.Skipped++
+		}
+		out.Limited = out.Limited || scan.Limited
+		out.Skipped += scan.Skipped
+		candidates := append(scan.Paths, scan.Worktrees...)
+		for p := range refs {
+			if withinProjectRoot([]string{base}, p) == "" {
+				continue
+			}
+			for cwd := filepath.Clean(p); ; cwd = filepath.Dir(cwd) {
+				rel, err := filepath.Rel(base, cwd)
+				if err != nil || !filepath.IsLocal(rel) {
+					break
+				}
+				if _, err = root.Lstat(filepath.Join(rel, ".git")); err == nil {
+					candidates = append(candidates, cwd)
+					break
+				}
+				if cwd == base || cwd == filepath.Dir(cwd) {
+					break
+				}
+			}
+		}
+		for _, path := range candidates {
+			if visited[path] {
+				continue
+			}
+			if len(out.Copies) >= 500 || ctx.Err() != nil {
+				out.Limited = true
+				break
+			}
+			info, ok := repoInfo(root, base, path)
+			if !ok {
+				out.Skipped++
+				continue
+			}
+			visited[path] = true
+			for cwd, n := range refs {
+				if withinProjectRoot([]string{path}, cwd) != "" {
+					info.Sessions += n
+				}
+			}
+			out.Copies = append(out.Copies, info)
+		}
+		_ = root.Close()
+	}
+	sort.Slice(out.Copies, func(i, j int) bool { return out.Copies[i].Path < out.Copies[j].Path })
+	if ctx.Err() != nil {
+		out.Problem = "扫描超时"
+	}
+	return out
+}
+func (d *Daemon) serveRepositoryMap(ctx context.Context, c *websocket.Conn, msg protocol.WireMessage) {
+	defer func() { <-d.dirSlots }()
+	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
+	defer cancel()
+	reply := protocol.WireMessage{ID: msg.ID}
+	var q []collab.Query
+	if json.Unmarshal(msg.Params, &q) != nil || len(q) > 2 {
+		reply.Error = &protocol.WireError{Code: -32602, Message: "范围无效"}
+	} else {
+		reply.Result, _ = json.Marshal(repositoryMap(ctx, d.cfg.NodeDir, q))
+	}
+	_ = d.writeWire(ctx, c, reply)
+}

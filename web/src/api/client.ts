@@ -775,10 +775,14 @@ async function reqJSON<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export type NativeSource={Node:string; Name:string; Query:{Source:string;Days:number;Account:string;Projects:string[]|null}; Inventory:{Source:string;Account:string;Problem:string;Files:number;Sessions:number;Skipped:number;Unreadable:number;Reused:number;Turns:number;Projects:{ID:string;Name:string;Sessions:number}[]|null}}
-export type NativeJob={ID:string;Revision:number;Status:string;Days:number;Automatic:boolean;Reviewed:boolean;At:string;Sources:NativeSource[]|null;Receipts:{Node:string;Harness:string;Result:{Model:string;Accepted:string[]|null;Problem:string;Input:number;Output:number;Cached:number};Reused:boolean}[]|null;Findings:{Key:string;Kind:string;Label:string;Grade:string;Sessions:number;Support:number;Against:number;Conflict:boolean;Sources:string[];Samples:{Scope:string;Session:string;Line:number;At:number;Against:boolean}[]}[]|null; Decisions:Record<string,string>|null;Changed:string[]|null}
+export type NativeJob={Corrections:Record<string,string>|null;ID:string;Revision:number;Status:string;Days:number;Automatic:boolean;Reviewed:boolean;At:string;Sources:NativeSource[]|null;Receipts:{Node:string;Harness:string;Result:{Model:string;Accepted:string[]|null;Problem:string;Input:number;Output:number;Cached:number};Reused:boolean}[]|null;Findings:{Key:string;Kind:string;Label:string;Grade:string;Sessions:number;Support:number;Against:number;Conflict:boolean;Sources:string[];Samples:{Scope:string;Session:string;Line:number;At:number;Against:boolean}[]}[]|null; Decisions:Record<string,string>|null;Changed:string[]|null}
 export interface SessionFacts {
  enabled:boolean; scanned:number;
  facts:{field:"name"|"preferences"|"style";text:string;thread:string;count:number;at:string}[];
+}
+export interface RepositoryMapData {
+ State:{Revision:number;At:string;Automatic:boolean;UseSessions:boolean;Nodes:{Node:string;Name:string;Data:{Problem:string;Roots:number;Skipped:number;Outside:number;Limited:boolean}}[]|null}
+ Groups:{ID:string;Name:string;Remote:string;Sessions:number;Locations:{Node:string;Name:string;Path:string;Main:string;Remote:string;Branch:string;Tools:string[]|null;Sessions:number}[]}[]|null
 }
 export interface RepositoryScan {
  scan:{root:string;paths:string[]|null;skipped:number;limited:boolean}
@@ -880,6 +884,8 @@ export const api = {
   updateNative: (input:Record<string,unknown>)=>reqJSON<NativeJob>("/api/v1/settings/native-profile",{method:"POST",headers:webHeaders,body:JSON.stringify(input)}),
   sessionProfile: () => reqJSON<SessionFacts>("/api/v1/settings/session-profile",{headers:webHeaders,cache:"no-store"}),
   generateProfile: (enabled:boolean|null) => reqJSON<SessionFacts>("/api/v1/settings/session-profile",{headers:webHeaders,method:enabled===null?"POST":"PUT",body:enabled===null?undefined:JSON.stringify({enabled})}),
+  repositoryMap: () => reqJSON<RepositoryMapData>("/api/v1/projects/map",{headers:webHeaders,cache:"no-store"}),
+  changeRepositoryMap: (input:Record<string,unknown>) => reqJSON<RepositoryMapData>("/api/v1/projects/map",{method:"POST",headers:webHeaders,body:JSON.stringify(input)}),
   repositories: () => reqJSON<RepositoryScan>("/api/v1/projects/repositories",{headers:webHeaders,cache:"no-store"}),
   scanRepositories: (input:{action:string;node:string;root:string;paths?:string[]}) => reqJSON<RepositoryScan>("/api/v1/projects/repositories",{headers:webHeaders,method:"POST",body:JSON.stringify(input)}),
   settings: () => reqJSON<PersonalSettings>("/api/v1/settings", { headers: webHeaders }),

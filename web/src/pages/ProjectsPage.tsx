@@ -1,3 +1,4 @@
+import { RepositoryMap } from "./RepositoryMap";
 import { RepositoryImport } from "./RepositoryImport";
 import { missionDisplay, useWorkStatus } from "@/lib/workStatus";
 import { threadActivity } from "@/components/chat/threadActivity";
@@ -269,6 +270,7 @@ export function ProjectsPage() {
       </header>
       {scan&&<RepositoryImport nodes={nodes.data??[]} projects={list} onClose={()=>setScan(false)}/>}
       <div className="mx-auto max-w-[1150px] px-5 py-6 max-md:px-3">
+        {!projectId&&projects.data&&<RepositoryMap nodes={nodes.data??[]} projects={list} />}
         <Issue error={projects.error || missions.error || threads.error} />
         {projects.isLoading ? (
           <p>正在加载项目…</p>

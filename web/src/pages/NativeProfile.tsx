@@ -32,6 +32,7 @@ export function NativeProfile() {
   const [review, setReview] = useState(false);
   const [a, setA] = useState("");
   const [b, setB] = useState("");
+  const [fix, setFix] = useState<{ key: string; text: string }>();
   const [more, setMore] = useState(false);
   const job = q.data;
   const running = job?.Status === "running";
@@ -52,6 +53,7 @@ export function NativeProfile() {
     mutationFn: api.updateNative,
     onSuccess: (r) => {
       setChoose(null);
+      setFix(undefined);
       qc.setQueryData(key, r);
     },
   });
@@ -334,7 +336,44 @@ export function NativeProfile() {
                     className="space-y-1 border-t border-[var(--hairline)] pt-2"
                     key={f.Key}
                   >
-                    <strong>{f.Label}</strong>
+                    <strong>{job.Corrections?.[f.Key] || f.Label}</strong>
+                    {job.Corrections?.[f.Key] && (
+                      <p className={hint}>本人更正 · 原建议为{f.Label}</p>
+                    )}
+                    {fix?.key === f.Key && (
+                      <div className="space-y-2">
+                        <input
+                          className={field}
+                          aria-label="更正画像内容"
+                          value={fix.text}
+                          maxLength={200}
+                          onChange={(e) =>
+                            setFix({ ...fix, text: e.target.value })
+                          }
+                        />
+                        <Button
+                          size="sm"
+                          disabled={pending || !fix.text.trim()}
+                          onClick={() =>
+                            change.mutate({
+                              Action: "correct",
+                              Key: f.Key,
+                              Text: fix.text,
+                              Revision: job.Revision,
+                            })
+                          }
+                        >
+                          确认更正并固定
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => setFix(undefined)}
+                        >
+                          取消更正
+                        </Button>
+                      </div>
+                    )}
                     <p className={hint}>
                       {f.Kind} · {f.Grade} · {f.Sessions} 个独立会话 · 支持{" "}
                       {f.Support} / 反对 {f.Against}
@@ -359,6 +398,19 @@ export function NativeProfile() {
                       ))}
                     </details>
                     <div className="flex flex-wrap gap-1">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={pending}
+                        onClick={() =>
+                          setFix({
+                            key: f.Key,
+                            text: job.Corrections?.[f.Key] || f.Label,
+                          })
+                        }
+                      >
+                        更正
+                      </Button>
                       {job.Decisions?.[f.Key] === "pin" ? (
                         <Button
                           variant="secondary"

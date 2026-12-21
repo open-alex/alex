@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -62,4 +63,56 @@ func (s *Store) ImportRepositories(ctx context.Context, node domain.NodeID, path
 		count++
 	}
 	return count, tx.Commit()
+}
+
+// LinkRepositoryFolders appends verified checkouts without changing any mission,
+// deployment or permission policy. No existing project is merged by name.
+func (s *Store) LinkRepositoryFolders(ctx context.Context, id, name string, folders []ProjectFolder) (string, error) {
+	name = strings.TrimSpace(name)
+	if len(folders) == 0 || len(folders) > 50 || id == "" && (name == "" || len(name) > 240) {
+		return "", errors.New("请核对名称，一个项目最多 50 个目录")
+	}
+	tx, e := s.writer.BeginTx(ctx, nil)
+	if e != nil {
+		return "", e
+	}
+	defer func() { _ = tx.Rollback() }()
+	var current []ProjectFolder
+	if id != "" {
+		var raw, policy string
+		if e = tx.QueryRowContext(ctx, "SELECT folders_json,policy_json FROM projects WHERE id=?", id).Scan(&raw, &policy); e != nil || json.Unmarshal([]byte(raw), &current) != nil {
+			return "", errors.New("项目已变化")
+		}
+		if policy != "" {
+			return "", errors.New("已托管项目需先核对托管范围，不能批量扩权")
+		}
+	}
+	for _, f := range folders {
+		if slices.ContainsFunc(current, func(v ProjectFolder) bool { return f.NodeID == v.NodeID && f.Path == v.Path }) {
+			continue
+		}
+		if len(current) >= 50 || !filepath.IsAbs(f.Path) || filepath.Clean(f.Path) != f.Path || strings.ContainsAny(f.Path, "\r\n\x00") || f.VCS != "git" || f.GitRoot != f.Path {
+			return "", errors.New("目录不可用或超过 50 个目录限制")
+		}
+		var exists bool
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM nodes WHERE id=?)", f.NodeID).Scan(&exists); err != nil || !exists {
+			return "", errors.New("节点不可用")
+		}
+		if e = tx.QueryRowContext(ctx, `INSERT INTO workdirs(id,node_id,abs_path,git_root,vcs_type,created_at) VALUES(?,?,?,?,?,?)
+ ON CONFLICT(node_id,abs_path) DO UPDATE SET git_root=excluded.git_root,vcs_type=excluded.vcs_type RETURNING id`, domain.NewID("wrk"), f.NodeID, f.Path, f.GitRoot, f.VCS, nowRFC3339()).Scan(&f.WorkdirID); e != nil {
+			return "", e
+		}
+		current = append(current, f)
+	}
+	raw, _ := json.Marshal(current)
+	if id == "" {
+		id = domain.NewID("prj")
+		_, e = tx.ExecContext(ctx, "INSERT INTO projects(id,name,description,folders_json) VALUES(?,?,?,?)", id, name, "", string(raw))
+	} else {
+		_, e = tx.ExecContext(ctx, "UPDATE projects SET folders_json=? WHERE id=?", string(raw), id)
+	}
+	if e != nil {
+		return "", errors.New("项目未保存，请检查重名或刷新后重试")
+	}
+	return id, tx.Commit()
 }

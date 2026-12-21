@@ -5,15 +5,18 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/open-alex/alex/internal/collab"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/store"
 )
 
 const nativeKey = "native-profile-v1"
@@ -37,6 +40,7 @@ type modelReceipt struct {
 	Reused bool
 }
 type nativeJob struct {
+	Corrections        map[string]string
 	Revision           int
 	ID, Status, Digest string
 	Days               int
@@ -51,6 +55,7 @@ type nativeJob struct {
 	Changed            []string
 }
 type nativeRequest struct {
+	Text           string
 	Action, Key    string
 	Revision, Days int
 	Sources        []nativeSource
@@ -190,6 +195,13 @@ func (h *Hub) nativeHandler(w http.ResponseWriter, r *http.Request) {
 		s.Decisions = map[string]string{}
 	}
 	if in.Action == "clear" || in.Action == "revoke" {
+		if m, e := h.repoState(ctx); e == nil && m.UseSessions {
+			empty := repositoryState{Revision: m.Revision}
+			if err := h.saveRepoState(ctx, &empty); err != nil {
+				http.Error(w, "仓库清单已变化，请刷新后重试", http.StatusConflict)
+				return
+			}
+		}
 		if h.native.cancel != nil {
 			h.native.cancel()
 			h.native.cancel = nil
@@ -243,6 +255,7 @@ func (h *Hub) nativeHandler(w http.ResponseWriter, r *http.Request) {
 				for k, d := range s.Decisions {
 					if d == "pin" {
 						delete(s.Decisions, k)
+						delete(s.Corrections, k)
 					}
 				}
 				s.Receipts = nil
@@ -268,7 +281,19 @@ func (h *Hub) nativeHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	} else {
 		switch in.Action {
+		case "correct":
+			value := strings.TrimSpace(in.Text)
+			if !slices.ContainsFunc(s.Findings, func(f collab.Finding) bool { return f.Key == in.Key }) || value == "" || utf8.RuneCountInString(value) > 200 || strings.ContainsAny(value, "\r\n\x00") || store.RedactAndBoundPreview(value, len(value)) != value {
+				http.Error(w, "请填写 200 字以内、不含凭据的更正", 400)
+				return
+			}
+			if s.Corrections == nil {
+				s.Corrections = map[string]string{}
+			}
+			s.Corrections[in.Key] = value
+			s.Decisions[in.Key] = "pin"
 		case "pin", "reject", "forget", "undo":
+			delete(s.Corrections, in.Key)
 			if _, ok := collab.Lookup(in.Key); !ok {
 				http.Error(w, "未知画像条目", 400)
 				return
@@ -327,6 +352,7 @@ func (s *nativeJob) rebuild(now time.Time) {
 	for k := range old {
 		if s.Decisions[k] == "pin" {
 			delete(s.Decisions, k)
+			delete(s.Corrections, k)
 		}
 		s.Changed = append(s.Changed, k)
 	}
@@ -503,6 +529,10 @@ func (s nativeJob) effective(now time.Time) []string {
 	var result []string
 	for _, f := range s.Findings {
 		decision := s.Decisions[f.Key]
+		if corrected := s.Corrections[f.Key]; decision == "pin" && corrected != "" && f.Last >= now.Add(-time.Duration(s.Days)*24*time.Hour).Unix() {
+			result = append(result, corrected)
+			continue
+		}
 		if decision == "reject" || decision == "forget" || f.Conflict || f.Support == 0 || f.Last < now.Add(-time.Duration(s.Days)*24*time.Hour).Unix() {
 			continue
 		}
@@ -523,4 +553,54 @@ func (h *Hub) nativeContext(ctx context.Context) []string {
 		return nil
 	}
 	return s.effective(h.now())
+}
+
+// Conversation shortcuts never broaden the last approved scope or authorize
+// model spending. New scopes are confirmed on the owner's settings page.
+func (h *Hub) nativeShortcut(ctx context.Context, q SendRequest) (string, bool) {
+	if !ownerWebBinding(q.ownerBinding) || q.Channel != "web" || q.AgentName != "" || q.PersonaName != "" || q.missionItemID != "" || len(q.AssetIDs) != 0 {
+		return "", false
+	}
+	text := strings.TrimRight(strings.TrimSpace(q.Prompt), "！!。？?")
+	switch text {
+	case "更新我的画像", "更新我的用户画像", "更新跨节点画像", "扫描所有设备的会话并更新我的画像", "画像分析进度", "查看画像进度":
+	default:
+		return "", false
+	}
+	if q.ThreadID != "" {
+		th, err := h.store.GetThread(ctx, q.ThreadID)
+		if err != nil || !h.localProfileAllowed(ctx, th) {
+			return "请在本人网页的新对话中操作。", true
+		}
+	}
+	h.native.Lock()
+	defer h.native.Unlock()
+	s, e := h.nativeState(ctx)
+	const link = "[查看跨节点画像](/settings)"
+	if e != nil || len(s.Sources) == 0 {
+		return "请先在个人档案里清点节点并选择会话范围。" + link, true
+	}
+	if strings.Contains(text, "进度") || h.native.active != "" {
+		done := 0
+		for _, row := range s.Sources {
+			if row.Inventory.Problem == "" && row.Inventory.Revision != "" {
+				done++
+			}
+		}
+		status := "最近一次分析"
+		if h.native.active != "" {
+			status = "正在分析"
+		} else if s.Status == "running" {
+			status = "任务中断，可补读缺失来源"
+		}
+		return fmt.Sprintf("%s，%d/%d 个来源已完成。%s", status, done, len(s.Sources), link), true
+	}
+	if s.Status == "stopped" {
+		return "分析已停止，请重新选择范围。" + link, true
+	}
+	s.Reviewers = nil
+	if h.startNative(ctx, &s, false) != nil {
+		return "未能登记分析，请稍后重试。" + link, true
+	}
+	return "已按上次授权范围启动增量分析，本次不调用外部模型。" + link, true
 }

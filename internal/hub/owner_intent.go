@@ -89,6 +89,9 @@ func (h *Hub) projectPolicy(w http.ResponseWriter, r *http.Request) {
 // copied quotes and automation payloads cannot grant control of a project.
 func (h *Hub) submitWeb(r *http.Request, req SendRequest, route bool) (SendResult, error) {
 	h.identifyWebRequest(r, &req)
+	if answer, ok := h.nativeShortcut(r.Context(), req); ok {
+		return h.receipt(r.Context(), req, "", answer)
+	}
 	if req.Channel == "web" && len(req.AssetIDs) == 0 && asksIdentity(req.Prompt) {
 		binding := ""
 		if ownerWebBinding(req.ownerBinding) && h.ownerWorkspace(r) {
