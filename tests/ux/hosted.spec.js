@@ -18,7 +18,8 @@ import { DatabaseSync } from "node:sqlite";
 // outcome must come from the independently executed test, even after restart.
 const peer = (needOwner) => `#!${process.execPath}
 if(!process.argv.includes("-p")) {console.log('qa');process.exit(0);}
-const fs=require("node:fs"),file=process.env.HOME+"/attempts";
+const fs=require("node:fs"),file=__dirname+"/attempts";
+if(process.env.HOME===__dirname || !process.env.CLAUDE_CONFIG_DIR?.startsWith(process.env.HOME+"/")) throw Error("missing managed Claude HOME");
 const prompt=process.argv.at(-1);
 const repair=prompt.includes("独立检查 go-test 未通过");
 const attempt=fs.existsSync(file)?fs.readFileSync(file,"utf8").trim().split("\\n").length:0;

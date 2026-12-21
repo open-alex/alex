@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 
 const peer = `#!${process.execPath}
-const fs=require('node:fs'), dir=process.env.HOME+'/', args=process.argv;
+const fs=require('node:fs'), dir=__dirname+'/', args=process.argv;
 const again=args.includes('--resume') && args[args.indexOf('--resume')+1]==='qa-resume';
 const name=again?'continued':args.at(-1);
 fs.appendFileSync(dir+'seen', name+'\\n');
