@@ -56,25 +56,6 @@ const useArchive = (q: string) =>
     retry: false,
   });
 
-export function ArchiveLink({ onOpen }: { onOpen?: () => void }) {
-  const { data } = useArchive("");
-  if (!data?.stats?.threads) return null;
-  return (
-    <Link
-      href={base + "all"}
-      onClick={onOpen}
-      data-archive-link
-      className="mx-2 mt-2 flex items-center gap-2 rounded-md border border-[var(--border)] px-2 py-2 text-[12px] text-[var(--ink-2)] no-underline hover:bg-[var(--fill)]"
-    >
-      <History size={14} />
-      旧版对话
-      <span className="ml-auto text-[var(--ink-3)]">
-        只读 · {data.stats.threads}
-      </span>
-    </Link>
-  );
-}
-
 function FilesList({ files }: { files: ArchiveFile[] }) {
   const [error, setError] = useState("");
   const download = async (f: ArchiveFile) => {

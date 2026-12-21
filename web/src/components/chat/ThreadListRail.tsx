@@ -1,4 +1,3 @@
-import { ArchiveLink } from "./Archive";
 import { useWorkStatus } from "@/lib/workStatus";
 import { threadActivity, threadGroups, type Activity } from "./threadActivity";
 import { useQueryClient } from "@tanstack/react-query";
@@ -391,7 +390,6 @@ export function ThreadListRail({
         </div>
       </div>
 
-      <ArchiveLink onOpen={onSelectThread}/>
       {/* Compact search */}
       <div className="shrink-0 px-2.5 pt-2 pb-1.5">
         <div className="flex h-7 items-center gap-1.5 rounded-[6px] border border-[var(--border)] bg-[var(--card)] px-2 transition-colors focus-within:border-[var(--border-strong)]">

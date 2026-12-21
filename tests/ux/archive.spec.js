@@ -3,7 +3,8 @@ import { readFile } from "node:fs/promises";
 test.use({ archiveSource: true });
 for (const width of [1440, 390]) {
   test(
-    width + "px Alex 3 名称、历史搜索、只读原文及附件，旧审批不进入等你",
+    width +
+      "px 对话列表移除旧版入口，历史直达仍可搜索和只读下载，旧审批不进入等你",
     async ({ page, request }) => {
       const get = async (path) =>
         (
@@ -17,6 +18,11 @@ for (const width of [1440, 390]) {
       const activity = await get("progress");
       expect(activity.owner).toHaveLength(0);
       expect(activity.doing).toHaveLength(0);
+      const archiveRequests = [];
+      page.on("request", (request) => {
+        if (new URL(request.url()).pathname === "/api/v1/history")
+          archiveRequests.push(request.url());
+      });
       await page.goto("/c");
       await expect(page).toHaveTitle("Alex");
       if (width < 1024)
@@ -25,7 +31,14 @@ for (const width of [1440, 390]) {
         await expect(
           page.locator("aside").getByText("Alex", { exact: true }),
         ).toBeVisible();
-      await page.locator("[data-archive-link]:visible").click();
+      await expect(
+        page.locator('input[aria-label="搜索对话"]:visible'),
+      ).toBeVisible();
+      await expect(page.locator("[data-archive-link]")).toHaveCount(0);
+      await expect(page.getByText("旧版对话", { exact: true })).toHaveCount(0);
+      expect(archiveRequests).toHaveLength(0);
+      await capture(page, "conversation-list");
+      await page.goto("/c/history_all");
       await expect(page.locator("[data-archive-list] a")).toHaveCount(2);
       await page.getByLabel("搜索旧版对话").fill("窄屏回归");
       await expect(page.locator("[data-archive-list] a")).toHaveCount(1);
