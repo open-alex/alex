@@ -197,8 +197,8 @@ func (h *Hub) InstructMission(ctx context.Context, missionID domain.MissionID, r
 	} else {
 		item, queueDepth, err = h.store.EnqueueMissionMailbox(ctx, missionID, item)
 	}
-	h.missionMu.Unlock()
 	if err != nil {
+		h.missionMu.Unlock()
 		return MissionInstructResult{}, err
 	}
 
@@ -216,7 +216,10 @@ func (h *Hub) InstructMission(ctx context.Context, missionID domain.MissionID, r
 	if req.fromLocalWeb {
 		webItem = item.ID
 	}
-	dispatchedItem, sendRes, dispErr := h.dispatchNextMissionItem(ctx, missionID, webItem)
+	// Keep enqueue and claim under the same lock. Otherwise a finishing
+	// turn can claim this request before the submitter sees its receipt and
+	// accidentally discard its verified Web authority.
+	dispatchedItem, sendRes, dispErr := h.dispatchNextMissionItemLocked(ctx, missionID, webItem)
 	if dispErr != nil {
 		// Refresh mission state in case the dispatch error caused an auto-pause (3rd failure).
 		if latest, _, lErr := h.store.GetMission(ctx, missionID); lErr == nil {
@@ -241,18 +244,20 @@ func (h *Hub) InstructMission(ctx context.Context, missionID domain.MissionID, r
 // if the mission is active and has no item currently in flight.
 // missionMu is released before invoking h.Send so concurrent calls never block behind slow dispatch.
 func (h *Hub) DispatchNextMissionItem(ctx context.Context, missionID domain.MissionID) (*store.MissionMailboxItem, *SendResult, error) {
-	return h.dispatchNextMissionItem(ctx, missionID, "")
+	h.missionMu.Lock()
+	return h.dispatchNextMissionItemLocked(ctx, missionID, "")
 }
 
 // Local profile authority applies only to an immediately dispatched Web request.
 // Queued or recovered instructions never inherit another request's identity.
-func (h *Hub) dispatchNextMissionItem(ctx context.Context, missionID domain.MissionID, webItem string) (*store.MissionMailboxItem, *SendResult, error) {
+// Called with missionMu held. Releases it on all paths before any network I/O.
+func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domain.MissionID, webItem string) (*store.MissionMailboxItem, *SendResult, error) {
 	// Budget hard-cap / consecutive usage_unknown auto-pause gate (P1): pause automated mission dispatch.
 	if paused, reason := h.IsBudgetPaused(ctx); paused {
+		h.missionMu.Unlock()
 		return nil, nil, fmt.Errorf("%w: %s", ErrBudgetPaused, reason)
 	}
 
-	h.missionMu.Lock()
 	m, revs, err := h.store.GetMission(ctx, missionID)
 	if err != nil {
 		h.missionMu.Unlock()
