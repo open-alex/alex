@@ -1203,6 +1203,14 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 	val := event.Event.Action.Value
 	action, _ := val["action"].(string)
 	action = strings.TrimSpace(action)
+	if tid, _ := val["thread_id"].(string); tid != "" && !h.botOwnsThread(ctx, nil, domain.ThreadID(tid)) {
+		return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "error", Content: "会话不属于此应用"}}, nil
+	}
+	if aid, _ := val["approval_id"].(string); aid != "" {
+		if apr, err := h.lookupApproval(ctx, domain.ApprovalID(aid)); err == nil && !h.botOwnsThread(ctx, nil, apr.ThreadID) {
+			return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "error", Content: "审批不属于此应用"}}, nil
+		}
+	}
 	asyncBase := context.WithoutCancel(ctx)
 
 	switch action {
@@ -1459,9 +1467,15 @@ func (h *Hub) buildResolvedApprovalCardForID(ctx context.Context, apr domain.App
 }
 
 func (h *Hub) buildOpenLarkEventDispatcher(cfg domain.FeishuConfig, botOpenID string) *dispatcher.EventDispatcher {
+	return h.botDispatcher(cfg, botOpenID, nil)
+}
+func (h *Hub) botDispatcher(cfg domain.FeishuConfig, botOpenID string, bot *botConnection) *dispatcher.EventDispatcher {
 	return dispatcher.NewEventDispatcher("", "").
 		OnP2MessageReceiveV1(func(evCtx context.Context, event *larkim.P2MessageReceiveV1) error {
 			if event == nil || event.Event == nil || event.Event.Message == nil {
+				return nil
+			}
+			if event.EventV2Base != nil && event.EventV2Base.Header != nil && event.EventV2Base.Header.AppID != "" && event.EventV2Base.Header.AppID != cfg.AppID {
 				return nil
 			}
 			senderType := ""
@@ -1486,7 +1500,7 @@ func (h *Hub) buildOpenLarkEventDispatcher(cfg domain.FeishuConfig, botOpenID st
 			}
 			msgType := derefStrPtr(msg.MessageType)
 			text := extractFeishuContentText(msgType, derefStrPtr(msg.Content))
-			_, _ = h.HandleFeishuInbound(evCtx, FeishuInboundEvent{
+			_, _ = h.HandleFeishuInbound(evCtx, FeishuInboundEvent{bot: bot, resources: messageResources(msgType, derefStrPtr(msg.Content)),
 				ownerBinding: feishuOwnerBinding(cfg),
 				MessageID:    derefStrPtr(msg.MessageId),
 				ChatID:       derefStrPtr(msg.ChatId),
@@ -1505,7 +1519,7 @@ func (h *Hub) buildOpenLarkEventDispatcher(cfg domain.FeishuConfig, botOpenID st
 				return nil
 			}
 			if msgID := derefStrPtr(event.Event.MessageId); msgID != "" {
-				_, _ = h.HandleFeishuRecall(evCtx, msgID)
+				_, _ = h.HandleFeishuRecall(evCtx, bot.key(msgID))
 			}
 			return nil
 		}).
@@ -1522,11 +1536,28 @@ func (h *Hub) buildOpenLarkEventDispatcher(cfg domain.FeishuConfig, botOpenID st
 			return nil
 		}).
 		OnP2CardActionTrigger(func(evCtx context.Context, event *callback.CardActionTriggerEvent) (*callback.CardActionTriggerResponse, error) {
+			if bot != nil {
+				if !h.checkBot(bot.scope, bot) || event == nil || event.Event == nil || event.Event.Operator == nil || event.Event.Operator.OpenID != cfg.OwnerOpenID || event.Event.Action == nil {
+					return &callback.CardActionTriggerResponse{}, nil
+				}
+				action := event.Event.Action.Value
+				tid, _ := action["thread_id"].(string)
+				if action["action"] != "interrupt" || !h.botOwnsThread(evCtx, bot, domain.ThreadID(tid)) {
+					return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "warning", Content: "请在本人网页核对该操作"}}, nil
+				}
+				if err := h.InterruptThread(evCtx, domain.ThreadID(tid), "", "feishu bot interrupt"); err != nil {
+					return &callback.CardActionTriggerResponse{}, err
+				}
+				return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "success", Content: "已请求中断"}}, nil
+			}
 			return h.handleFeishuCardAction(evCtx, event)
 		})
 }
 
 func (h *Hub) runOpenLarkWS(ctx context.Context, cfg domain.FeishuConfig, appSecret string, activeCli *OpenLarkFeishuClient) {
+	h.runBotWS(ctx, cfg, appSecret, activeCli, nil)
+}
+func (h *Hub) runBotWS(ctx context.Context, cfg domain.FeishuConfig, appSecret string, activeCli *OpenLarkFeishuClient, bot *botConnection) {
 	h.feishuMgr.mu.Lock()
 	openBase := h.feishuMgr.openBaseURL
 	h.feishuMgr.mu.Unlock()
@@ -1541,7 +1572,7 @@ func (h *Hub) runOpenLarkWS(ctx context.Context, cfg domain.FeishuConfig, appSec
 		}
 	}
 
-	eventHandler := h.buildOpenLarkEventDispatcher(cfg, botOpenID)
+	eventHandler := h.botDispatcher(cfg, botOpenID, bot)
 
 	wsClient := ws.NewClient(
 		strings.TrimSpace(cfg.AppID),
@@ -1551,6 +1582,15 @@ func (h *Hub) runOpenLarkWS(ctx context.Context, cfg domain.FeishuConfig, appSec
 		ws.WithLogLevel(larkcore.LogLevelWarn),
 	)
 	if err := wsClient.Start(ctx); err != nil && ctx.Err() == nil {
+		if bot != nil {
+			h.feishuMgr.mu.Lock()
+			if h.feishuMgr.bots[bot.scope] == bot {
+				delete(h.feishuMgr.bots, bot.scope)
+				h.feishuMgr.botProblem = "附加机器人连接失败"
+			}
+			h.feishuMgr.mu.Unlock()
+			return
+		}
 		h.recordFeishuConsumeError(true, err)
 		h.bus.Publish("feishu.status", h.FeishuStatus(ctx))
 	}

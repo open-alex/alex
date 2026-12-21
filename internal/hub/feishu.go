@@ -39,6 +39,8 @@ type FeishuMessage struct {
 }
 
 type FeishuInboundEvent struct {
+	resources    []messageResource
+	bot          *botConnection
 	ownerBinding string // set only by the authenticated SDK callback
 	MessageID    string `json:"message_id"`
 	ChatID       string `json:"chat_id"`
@@ -279,6 +281,8 @@ type FeishuRuntimeStatus struct {
 }
 
 type feishuManager struct {
+	bots          map[string]*botConnection
+	botProblem    string
 	mu            sync.Mutex
 	cancel        context.CancelFunc
 	running       bool
@@ -417,6 +421,8 @@ func (h *Hub) SaveFeishuConfigWithSecret(ctx context.Context, cfg domain.FeishuC
 	connChanged := secretChanged || prev.Mode != cfg.Mode || prev.Brand != cfg.Brand || prev.AppID != cfg.AppID || prev.BaseURL != cfg.BaseURL
 	if startNow || connChanged {
 		h.feishuMgr.mu.Lock()
+		h.feishuMgr.bots = nil
+		h.feishuMgr.botProblem = ""
 		h.feishuMgr.activeClient = nil
 		h.feishuMgr.mu.Unlock()
 	}
@@ -452,6 +458,8 @@ func (h *Hub) UnbindFeishu(ctx context.Context) error {
 	h.feishuMgr.mu.Lock()
 	h.feishuMgr.lastError = ""
 	h.feishuMgr.startedAt = ""
+	h.feishuMgr.bots = nil
+	h.feishuMgr.botProblem = ""
 	h.feishuMgr.activeClient = nil
 	h.feishuMgr.mu.Unlock()
 	if h.gateway != nil {
@@ -552,6 +560,8 @@ func (h *Hub) StartFeishu(ctx context.Context) error {
 		h.feishuMgr.running = true
 		h.feishuMgr.lastError = ""
 		h.feishuMgr.startedAt = h.now().Format(time.RFC3339)
+		h.feishuMgr.bots = nil
+		h.feishuMgr.botProblem = ""
 		h.feishuMgr.activeClient = activeCli
 		h.feishuMgr.mu.Unlock()
 		if h.gateway != nil {
@@ -560,6 +570,7 @@ func (h *Hub) StartFeishu(ctx context.Context) error {
 
 		h.StartOutboxWorker(subCtx)
 		go h.runOpenLarkWS(subCtx, cfg, secret, activeCli)
+		h.startExtraBots(subCtx, cfg)
 		h.bus.Publish("feishu.status", h.FeishuStatus(ctx))
 		return nil
 	}
@@ -604,6 +615,8 @@ func (h *Hub) StopFeishu(ctx context.Context) {
 		h.feishuMgr.cancel = nil
 	}
 	h.feishuMgr.running = false
+	h.feishuMgr.bots = nil
+	h.feishuMgr.botProblem = ""
 	h.feishuMgr.activeClient = nil
 	h.feishuMgr.mu.Unlock()
 	if h.feishuLive != nil {
@@ -1060,12 +1073,30 @@ func collectPostText(node any) []string {
 // - wraps external context inside random-nonce <external_data> tags
 // - routes into the unified main chat via IntakeSend and records Outbox entry
 func (h *Hub) HandleFeishuInbound(ctx context.Context, ev FeishuInboundEvent) (SendResult, error) {
+	bot := ev.bot
+	externalID := bot.key(ev.MessageID)
+	persona := ""
+	if bot != nil {
+		if !h.checkBot(bot.scope, bot) || ev.MessageID == "" || ev.ChatID == "" || ev.SenderID == "" || ev.ChatType != "p2p" && ev.ChatType != "group" || ev.ChatType == "p2p" && bot.cfg.OwnerOpenID != ev.SenderID || ev.ChatType == "group" && (!ev.IsMention || !slices.Contains(bot.cfg.AllowedChatIDs, ev.ChatID)) {
+			return SendResult{RouteReason: "bot scope mismatch"}, nil
+		}
+		persona = bot.spec.Persona
+		if _, p, e := h.resolveAgentAndPersona(ctx, "", persona); e != nil || p.Name != persona || domain.ComputeHash(feishuOwnerBinding(bot.cfg), string(p.ID)) != bot.scope {
+			return SendResult{}, fmt.Errorf("bot persona unavailable")
+		}
+		if !h.store.ClaimAction(ctx, "bot-inbound:"+domain.ComputeHash(externalID)) {
+			return SendResult{RouteReason: "duplicate external_msg_id ignored"}, nil
+		}
+	}
 	if ev.MessageID != "" {
-		if _, err := h.store.GetMessageByExternalID(ctx, ev.MessageID); err == nil {
+		if _, err := h.store.GetMessageByExternalID(ctx, externalID); err == nil {
 			return SendResult{RouteReason: "duplicate external_msg_id ignored"}, nil
 		}
 	}
 	cfg := h.GetFeishuConfig(ctx)
+	if bot != nil {
+		cfg = bot.cfg
+	}
 	ev.ChatType = strings.ToLower(strings.TrimSpace(ev.ChatType))
 	ev.ChatID = strings.TrimSpace(ev.ChatID)
 	if ev.ChatType == "group" || ev.ChatType == "topic" {
@@ -1073,9 +1104,12 @@ func (h *Hub) HandleFeishuInbound(ctx context.Context, ev FeishuInboundEvent) (S
 			return SendResult{RouteReason: "group outside Feishu allowlist"}, nil
 		}
 	}
-	client := h.getFeishuClient(ctx)
+	client := h.botClient(ctx, bot.scopeID())
+	if client == nil {
+		return SendResult{}, fmt.Errorf("bot unavailable")
+	}
 
-	if h.tryHandleFeishuSlashCommand(ctx, ev, cfg, client) {
+	if bot == nil && h.tryHandleFeishuSlashCommand(ctx, ev, cfg, client) {
 		return SendResult{RouteReason: "feishu slash command handled"}, nil
 	}
 
@@ -1085,7 +1119,7 @@ func (h *Hub) HandleFeishuInbound(ctx context.Context, ev FeishuInboundEvent) (S
 	}
 
 	binding := ""
-	if ev.ChatType == "p2p" && ev.ChatID != "" && ev.SenderID != "" && ev.SenderID == cfg.OwnerOpenID && ev.ownerBinding == feishuOwnerBinding(cfg) {
+	if bot == nil && ev.ChatType == "p2p" && ev.ChatID != "" && ev.SenderID != "" && ev.SenderID == cfg.OwnerOpenID && ev.ownerBinding == feishuOwnerBinding(cfg) {
 		binding = ev.ownerBinding
 	}
 	if ev.MsgType == "text" && asksIdentity(userText) {
@@ -1094,6 +1128,23 @@ func (h *Hub) HandleFeishuInbound(ctx context.Context, ev FeishuInboundEvent) (S
 			answer = h.identityAnswer(binding)
 		}
 		return h.replyIdentity(ctx, client, ev, binding, answer)
+	}
+	var assets []string
+	if len(ev.resources) > 0 {
+		cli, ok := client.(*OpenLarkFeishuClient)
+		if !ok || len(ev.resources) > 6 || ev.ownerBinding == "" || ev.ownerBinding != feishuOwnerBinding(cfg) {
+			return h.replyIdentity(ctx, client, ev, binding, "无法读取附件，请在本人网页上传，单条最多六个文件。")
+		}
+		for _, part := range ev.resources {
+			id, e := cli.download(ctx, h.assets, ev.MessageID, part)
+			if e != nil {
+				return h.replyIdentity(ctx, client, ev, binding, "附件未全部读取，未派发本次任务。请检查飞书文件权限或从网页重新上传。")
+			}
+			assets = append(assets, id)
+		}
+		if userText == "" || ev.MsgType == "image" || ev.MsgType == "file" {
+			userText = "请查看随消息提交的附件。"
+		}
 	}
 	var extParts []string
 	coverage := "self_only"
@@ -1146,7 +1197,7 @@ func (h *Hub) HandleFeishuInbound(ctx context.Context, ev FeishuInboundEvent) (S
 		prompt += "\n\n" + quoted
 	}
 
-	route := OutboxPayload{
+	route := OutboxPayload{BotScope: ev.bot.scopeID(),
 		ChatID: ev.ChatID, ChatType: strings.ToLower(strings.TrimSpace(ev.ChatType)),
 		FeishuThreadID: strings.TrimSpace(ev.ThreadID), ReplyTo: ev.MessageID,
 	}
@@ -1156,7 +1207,10 @@ func (h *Hub) HandleFeishuInbound(ctx context.Context, ev FeishuInboundEvent) (S
 	if route.ChatType == "group" || route.ChatType == "topic" || (cfg.Mode == "ws" && route.ChatType == "p2p" && binding == "") {
 		chatKey = domain.ExternalTrustDomain(ev.ChatID)
 	}
-	res, err := h.IntakeSend(ctx, SendRequest{
+	if bot != nil {
+		chatKey = domain.ExternalTrustDomain(bot.key(ev.ChatID))
+	}
+	res, err := h.IntakeSend(ctx, SendRequest{PersonaName: persona, AssetIDs: assets,
 		ownerBinding:   binding,
 		feishuRoute:    &route,
 		feishuQuoted:   ev.ParentID != "",
@@ -1165,7 +1219,7 @@ func (h *Hub) HandleFeishuInbound(ctx context.Context, ev FeishuInboundEvent) (S
 		Tier:           cfg.DefaultTier,
 		Prompt:         userText,
 		modelPrompt:    prompt,
-		ExternalMsgID:  ev.MessageID,
+		ExternalMsgID:  externalID,
 	})
 	if err != nil {
 		return SendResult{}, err
@@ -1177,7 +1231,7 @@ func (h *Hub) HandleFeishuInbound(ctx context.Context, ev FeishuInboundEvent) (S
 			Channel:        "feishu",
 			ChatID:         res.ChatID,
 			ThreadID:       res.ThreadID,
-			IdempotencyKey: "feishu-reply-" + ev.MessageID,
+			IdempotencyKey: "feishu-reply-" + ev.bot.key(ev.MessageID),
 			PayloadJSON:    string(plBytes),
 			Status:         "pending",
 		})
@@ -1192,10 +1246,10 @@ func (h *Hub) HandleFeishuInbound(ctx context.Context, ev FeishuInboundEvent) (S
 			FeishuThreadID:  strings.TrimSpace(ev.ThreadID),
 			WebBaseURL:      h.getPublicHubURL(),
 			LinkOpenMode:    feishuLinkOpenSidebarSemi,
-			Restricted:      chatType != "p2p",
+			Restricted:      bot != nil || chatType != "p2p",
 		}
 		if res.RouteAction == "status_reply" {
-			if err := h.feishuLive.DeliverInstantReply(ctx, richCli, target, res.StatusText, outboxEntry.ID, "feishu-status-"+ev.MessageID); err != nil && outboxEntry.ID != "" {
+			if err := h.feishuLive.DeliverInstantReply(ctx, richCli, target, res.StatusText, outboxEntry.ID, "feishu-status-"+externalID); err != nil && outboxEntry.ID != "" {
 				h.attachPendingFeishuReply(ctx, res.ThreadID, res.StatusText)
 			}
 		} else {
@@ -1217,9 +1271,9 @@ func (h *Hub) replyIdentity(ctx context.Context, client FeishuClient, ev FeishuI
 	if ev.ChatID == "" || ev.MessageID == "" {
 		return SendResult{}, fmt.Errorf("missing identity reply destination")
 	}
-	route := OutboxPayload{ChatID: ev.ChatID, ChatType: ev.ChatType, ReplyTo: ev.MessageID, OwnerScope: binding, FeishuThreadID: ev.ThreadID}
+	route := OutboxPayload{BotScope: ev.bot.scopeID(), ChatID: ev.ChatID, ChatType: ev.ChatType, ReplyTo: ev.MessageID, OwnerScope: binding, FeishuThreadID: ev.ThreadID}
 	payload, _ := json.Marshal(route)
-	key := "feishu-reply-" + ev.MessageID
+	key := "feishu-reply-" + ev.bot.key(ev.MessageID)
 	row, err := h.store.CreateOutbox(ctx, domain.OutboxEntry{Channel: "feishu", IdempotencyKey: key, PayloadJSON: string(payload)})
 	if err != nil {
 		var exists bool
@@ -1229,7 +1283,7 @@ func (h *Hub) replyIdentity(ctx context.Context, client FeishuClient, ev FeishuI
 		return SendResult{}, err
 	}
 	if rich, ok := client.(FeishuRichClient); ok && h.feishuLive != nil {
-		tgt := FeishuReplyTarget{ChatID: ev.ChatID, ChatType: ev.ChatType, OriginMessageID: ev.MessageID, FeishuThreadID: ev.ThreadID, Restricted: ev.ChatType != "p2p"}
+		tgt := FeishuReplyTarget{ChatID: ev.ChatID, ChatType: ev.ChatType, OriginMessageID: ev.MessageID, FeishuThreadID: ev.ThreadID, Restricted: ev.bot != nil || ev.ChatType != "p2p"}
 		err = h.feishuLive.DeliverInstantReply(ctx, rich, tgt, answer, row.ID, key)
 	} else {
 		err = client.ReplyMessage(ctx, ev.ChatID, ev.MessageID, answer)

@@ -140,6 +140,9 @@ func (s *Store) ProgressThreads(ctx context.Context) ([]domain.Thread, error) {
 // before this release. Filter before limiting: unrelated CLI turns must not evict
 // a warm DM. Don't resume a legacy thread shared between different audiences.
 func (s *Store) ListFeishuThreads(ctx context.Context, chatID, chatType, topicID, ownerScope string, limit int) ([]domain.Thread, error) {
+	return s.ListFeishuBotThreads(ctx, chatID, chatType, topicID, ownerScope, "", limit)
+}
+func (s *Store) ListFeishuBotThreads(ctx context.Context, chatID, chatType, topicID, ownerScope, botScope string, limit int) ([]domain.Thread, error) {
 	if chatID == "" || chatType == "" {
 		return nil, nil
 	}
@@ -152,10 +155,10 @@ func (s *Store) ListFeishuThreads(ctx context.Context, chatID, chatType, topicID
 			CASE WHEN json_extract(payload_json,'$.chat_id')=?
 			 AND json_extract(payload_json,'$.chat_type')=?
 			 AND COALESCE(json_extract(payload_json,'$.feishu_thread_id'),'')=?
-			 AND COALESCE(json_extract(payload_json,'$.owner_scope'),'') IN ('',?)
+			 AND COALESCE(json_extract(payload_json,'$.owner_scope'),'') IN ('',?) AND COALESCE(json_extract(payload_json,'$.bot_scope'),'')=?
 			 THEN 1 ELSE 0 END
 			ELSE 0 END)=1
-	) ORDER BY rtrim(updated_at,'Z') DESC, rowid DESC LIMIT ?`, chatID, chatType, topicID, ownerScope, limit)
+	) ORDER BY rtrim(updated_at,'Z') DESC, rowid DESC LIMIT ?`, chatID, chatType, topicID, ownerScope, botScope, limit)
 }
 
 func (s *Store) queryThreads(ctx context.Context, query string, args ...any) ([]domain.Thread, error) {

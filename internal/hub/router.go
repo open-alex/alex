@@ -631,10 +631,10 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 		if req.ExternalChatID == "" {
 			req.ExternalChatID = "main"
 		}
-		if route.ChatType == "group" || route.ChatType == "topic" {
+		if route.BotScope == "" && (route.ChatType == "group" || route.ChatType == "topic") {
 			req.ExternalChatID = domain.ExternalTrustDomain(route.ChatID)
 		}
-		threads, loadErr = h.store.ListFeishuThreads(ctx, route.ChatID, route.ChatType, route.FeishuThreadID, route.OwnerScope, 20)
+		threads, loadErr = h.store.ListFeishuBotThreads(ctx, route.ChatID, route.ChatType, route.FeishuThreadID, route.OwnerScope, route.BotScope, 20)
 	} else {
 		threads, loadErr = h.store.ListThreads(ctx, 20)
 	}
@@ -735,6 +735,17 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 			Reason: "follow-up in the same Feishu DM"}
 	}
 	if (score.Action == "append_warm" || score.Action == "steer_running") && score.ThreadID != "" {
+		if req.feishuRoute != nil {
+			found := false
+			for _, c := range candidates {
+				if c.ThreadID == score.ThreadID {
+					found = true
+				}
+			}
+			if !found {
+				return SendResult{}, fmt.Errorf("thread outside bot scope")
+			}
+		}
 		req.ThreadID = score.ThreadID
 	}
 	res, err := h.Send(ctx, req)

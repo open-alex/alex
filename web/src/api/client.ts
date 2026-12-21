@@ -874,6 +874,7 @@ export const api = {
   settings: () => reqJSON<PersonalSettings>("/api/v1/settings", { headers: webHeaders }),
   saveSettings: (settings: PersonalSettings) =>
     reqJSON<PersonalSettings>("/api/v1/settings", { method: "PUT", headers: webHeaders, body: JSON.stringify(settings) }),
+  scopedBots: () => reqJSON<{bots:{name:string;persona:string}[];problem:string}>("/api/v1/settings/bots",{headers:webHeaders,cache:"no-store"}),
   extensions: () => reqJSON<ExtensionState>("/api/v1/settings/extensions",{headers:webHeaders,cache:"no-store"}),
   changeExtension: (input:Record<string,unknown>) =>
     reqJSON<ExtensionState>("/api/v1/settings/extensions",{method:"POST",headers:webHeaders,body:JSON.stringify(input)}),

@@ -15,6 +15,12 @@ required.update({key: [] for key in (
     "ReplayClaude", "ReplayCodex", "ReplayAgy", "ReplayPi",
 )})
 extra = {
+    "TestFeishuTwoBotsBoundaries": "ScopedBotDelivery",
+    "TestFeishuAttachmentsUseOriginatingApplication": "BotAttachments",
+    "TestBoundedProcess": "ExtensionProcess",
+    "TestExtensionDraftAndDeny": "ExtensionDraft",
+    "TestTransports": "ConnectorTransports",
+    "TestConnectionScopeAndRevisions": "ConnectorRevocation",
     "TestSkillArchiveAndRollback": "SkillArchive",
     "TestScopedSkillSourceAndTextHarnesses": "SkillSources",
     "TestGovernanceExpirationAndRestore": "KnowledgeExpiry",

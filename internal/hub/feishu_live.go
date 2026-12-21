@@ -676,6 +676,12 @@ func (m *feishuLiveManager) OnApprovalRequested(ctx context.Context, apr domain.
 		if found == nil {
 			return
 		}
+		if found.BotScope != "" {
+			cli, ok = m.hub.botClient(ctx, found.BotScope).(FeishuRichClient)
+			if !ok {
+				return
+			}
+		}
 		client = cli
 		pubURL := m.hub.getPublicHubURL()
 		target = FeishuReplyTarget{
@@ -684,7 +690,7 @@ func (m *feishuLiveManager) OnApprovalRequested(ctx context.Context, apr domain.
 			ChatType:        found.ChatType,
 			WebBaseURL:      pubURL,
 			LinkOpenMode:    feishuLinkOpenSidebarSemi,
-			Restricted:      !strings.EqualFold(found.ChatType, "p2p"),
+			Restricted:      found.BotScope != "" || !strings.EqualFold(found.ChatType, "p2p"),
 		}
 	}
 

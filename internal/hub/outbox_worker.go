@@ -14,6 +14,7 @@ import (
 
 // OutboxPayload matches the JSON structure persisted in outbox.payload_json for Feishu replies.
 type OutboxPayload struct {
+	BotScope       string `json:"bot_scope,omitempty"`
 	OwnerScope     string `json:"owner_scope,omitempty"`
 	FeishuThreadID string `json:"feishu_thread_id,omitempty"`
 	ChatID         string `json:"chat_id"`
@@ -43,6 +44,7 @@ type OutboxDrainStats struct {
 // exponential retry/backoff, idempotency-key deduplication, graceful ctx shutdown,
 // and strict skipping of non-pending rows (including post-restore 'needs_review').
 type OutboxWorker struct {
+	botFn    func(context.Context, string) FeishuClient
 	store    *store.Store
 	senderFn func(ctx context.Context) FeishuClient
 	cfg      OutboxWorkerConfig
@@ -204,6 +206,18 @@ func (w *OutboxWorker) DrainOnce(ctx context.Context) (OutboxDrainStats, error) 
 			w.setLastError(fmt.Sprintf("outbox %s invalid payload: %v", entry.ID, err))
 			continue
 		}
+		client := client
+		if payload.BotScope != "" {
+			if w.botFn == nil {
+				stats.Skipped++
+				continue
+			}
+			client = w.botFn(ctx, payload.BotScope)
+			if client == nil {
+				stats.Skipped++
+				continue
+			}
+		}
 		if strings.TrimSpace(payload.Text) == "" {
 			// Waiting for assistant reply text to be attached.
 			stats.Skipped++
@@ -332,6 +346,7 @@ func (h *Hub) ensureOutboxWorker() *OutboxWorker {
 		}, OutboxWorkerConfig{
 			Now: h.now,
 		})
+		h.outboxWorker.botFn = h.botClient
 	}
 	return h.outboxWorker
 }

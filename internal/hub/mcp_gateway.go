@@ -725,6 +725,9 @@ func (g *MCPGateway) execute(ctx context.Context, sess domain.Session, th domain
 		args.ChatID = strings.TrimSpace(args.ChatID)
 		if domain.IsExternalTrustDomain(trustDomain) {
 			own := strings.TrimPrefix(trustDomain, "ext:")
+			if strings.HasPrefix(own, "bot:") {
+				return nil, fmt.Errorf("secondary bot history unavailable")
+			}
 			if own == "" || (args.ChatID != "" && args.ChatID != own) {
 				return nil, fmt.Errorf("outside session chat")
 			}
