@@ -1,0 +1,967 @@
+package sag2
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+
+	_ "modernc.org/sqlite"
+
+	"github.com/open-alex/alex/internal/domain"
+)
+
+const sag2Schema = `
+CREATE TABLE IF NOT EXISTS sag2_docs (
+	id TEXT PRIMARY KEY,
+	agent_id TEXT NOT NULL,
+	path TEXT NOT NULL,
+	title TEXT NOT NULL,
+	kind TEXT NOT NULL DEFAULT 'doc',
+	visibility_rank INTEGER NOT NULL DEFAULT 2,
+	trust_origin TEXT NOT NULL DEFAULT 'owner',
+	status TEXT NOT NULL DEFAULT 'active',
+	superseded_by TEXT NOT NULL DEFAULT '',
+	source_ref TEXT NOT NULL DEFAULT '',
+	updated_at TEXT NOT NULL,
+	body_hash TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sag2_chunks (
+	id TEXT PRIMARY KEY,
+	doc_id TEXT NOT NULL,
+	agent_id TEXT NOT NULL,
+	heading TEXT NOT NULL DEFAULT '',
+	content TEXT NOT NULL,
+	tokens TEXT NOT NULL,
+	visibility_rank INTEGER NOT NULL DEFAULT 2,
+	status TEXT NOT NULL DEFAULT 'active'
+);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS sag2_chunks_fts USING fts5(
+	chunk_id UNINDEXED,
+	doc_id UNINDEXED,
+	agent_id UNINDEXED,
+	tokens
+);
+
+CREATE TABLE IF NOT EXISTS sag2_links (
+	agent_id TEXT NOT NULL,
+	src_doc_id TEXT NOT NULL,
+	rel TEXT NOT NULL,
+	dst_doc_id TEXT NOT NULL,
+	visibility_rank INTEGER NOT NULL DEFAULT 2,
+	PRIMARY KEY(src_doc_id, rel, dst_doc_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_sag2_docs_agent_vis ON sag2_docs(agent_id, status, visibility_rank);
+CREATE INDEX IF NOT EXISTS idx_sag2_links_src ON sag2_links(src_doc_id, visibility_rank);
+`
+
+// RewriteFunc optionally expands a query into 2-4 synonym/entity terms (Levels 0/2).
+type RewriteFunc func(ctx context.Context, query string) ([]string, error)
+
+// EvidenceScorer optionally scores candidate snippets in parallel (Levels 0/1).
+type EvidenceScorer func(ctx context.Context, query string, hit SearchHit) (float64, error)
+
+// SearchRequest configures a SAG2 retrieval query.
+type SearchRequest struct {
+	AgentID           string
+	Query             string
+	MaxVisibilityRank int
+	IncludeArchive    bool
+	Limit             int
+	MaxHops           int // clamped <= 2
+}
+
+// SearchHit is a single ranked chunk returned by SAG2 retrieval.
+type SearchHit struct {
+	DocID          string  `json:"doc_id"`
+	Title          string  `json:"title"`
+	Path           string  `json:"path"`
+	Heading        string  `json:"heading,omitempty"`
+	Snippet        string  `json:"snippet"`
+	VisibilityRank int     `json:"visibility_rank"`
+	TrustOrigin    string  `json:"trust_origin"`
+	SourceRef      string  `json:"source_ref,omitempty"`
+	Hop            int     `json:"hop"`
+	Score          float64 `json:"score"`
+}
+
+// SearchResult wraps ranked hits with deterministic degradation telemetry.
+type SearchResult struct {
+	Hits            []SearchHit `json:"hits"`
+	RelatedPaths    []string    `json:"related_paths,omitempty"`
+	DegradeLevel    int         `json:"degrade_level"` // 0..3 (3 = 0ms pure local BM25 + links)
+	MaxVisibility   int         `json:"max_visibility_rank"`
+	RewrittenTerms  []string    `json:"rewritten_terms,omitempty"`
+	DegradeFallback string      `json:"degrade_fallback,omitempty"`
+}
+
+// LinkEdge describes a directed edge from sag2_links.
+type LinkEdge struct {
+	SrcDocID       string `json:"src_doc_id"`
+	Rel            string `json:"rel"`
+	DstDocID       string `json:"dst_doc_id"`
+	VisibilityRank int    `json:"visibility_rank"`
+	Hop            int    `json:"hop"`
+}
+
+// PurgeReport provides honest feedback after purging a forgotten doc.
+type PurgeReport struct {
+	DocID           string   `json:"doc_id"`
+	RemovedFiles    []string `json:"removed_files"`
+	SecretsDetected int      `json:"secrets_detected"`
+	Caveat          string   `json:"caveat"`
+}
+
+// Index manages the derived, 100%-rebuildable cache/sag2.db SQLite WAL index.
+type Index struct {
+	dbPath       string
+	knowledgeDir string
+	writer       *sql.DB
+	reader       *sql.DB
+	rewriter     RewriteFunc
+	scorer       EvidenceScorer
+}
+
+// Open opens (or creates) cache/sag2.db with WAL + synchronous=NORMAL.
+func Open(ctx context.Context, dbPath, knowledgeDir string) (*Index, error) {
+	if err := os.MkdirAll(filepath.Dir(dbPath), 0o700); err != nil {
+		return nil, fmt.Errorf("mkdir sag2 dir: %w", err)
+	}
+	dsn := fmt.Sprintf("file:%s?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(5000)", dbPath)
+	writer, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, fmt.Errorf("open sag2 writer: %w", err)
+	}
+	writer.SetMaxOpenConns(1)
+	writer.SetMaxIdleConns(1)
+
+	readerDSN := fmt.Sprintf("file:%s?mode=ro&_pragma=busy_timeout(5000)", dbPath)
+	reader, err := sql.Open("sqlite", readerDSN)
+	if err != nil {
+		_ = writer.Close()
+		return nil, fmt.Errorf("open sag2 reader: %w", err)
+	}
+	reader.SetMaxOpenConns(4)
+
+	if _, err := writer.ExecContext(ctx, sag2Schema); err != nil {
+		_ = reader.Close()
+		_ = writer.Close()
+		return nil, fmt.Errorf("init sag2 schema: %w", err)
+	}
+	return &Index{
+		dbPath:       dbPath,
+		knowledgeDir: filepath.Clean(knowledgeDir),
+		writer:       writer,
+		reader:       reader,
+	}, nil
+}
+
+func (idx *Index) Close() error {
+	var firstErr error
+	if idx.reader != nil {
+		if err := idx.reader.Close(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	if idx.writer != nil {
+		if err := idx.writer.Close(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
+}
+
+func (idx *Index) SetRewriter(fn RewriteFunc)  { idx.rewriter = fn }
+func (idx *Index) SetScorer(fn EvidenceScorer) { idx.scorer = fn }
+func (idx *Index) KnowledgeDir() string        { return idx.knowledgeDir }
+func (idx *Index) DBPath() string              { return idx.dbPath }
+
+func clampMaxVisibility(maxRank int) int {
+	if maxRank < domain.VisibilityExternalSafe || maxRank > domain.VisibilityPrivate {
+		return domain.VisibilityExternalSafe
+	}
+	return maxRank
+}
+
+// Rebuild atomically clears derived tables and re-indexes every Markdown file
+// under idx.knowledgeDir, excluding .git/ and .trash/.
+func (idx *Index) Rebuild(ctx context.Context) (int, error) {
+	if err := os.MkdirAll(idx.knowledgeDir, 0o700); err != nil {
+		return 0, err
+	}
+	var docs []Document
+	err := filepath.WalkDir(idx.knowledgeDir, func(path string, d fs.DirEntry, wErr error) error {
+		if wErr != nil {
+			return wErr
+		}
+		if d.IsDir() {
+			base := d.Name()
+			if base == ".git" || base == ".trash" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.Type()&os.ModeSymlink != 0 || !strings.HasSuffix(strings.ToLower(d.Name()), ".md") {
+			return nil
+		}
+		raw, rErr := os.ReadFile(path)
+		if rErr != nil {
+			return rErr
+		}
+		rel, _ := filepath.Rel(idx.knowledgeDir, path)
+		fallbackID := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+		fallbackAgent := inferAgentFromRel(rel)
+		doc := ParseMarkdown(string(raw), fallbackID, fallbackAgent)
+		doc.Path = filepath.ToSlash(rel)
+		docs = append(docs, doc)
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+
+	tx, err := idx.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, stmt := range []string{
+		`DELETE FROM sag2_chunks_fts`,
+		`DELETE FROM sag2_chunks`,
+		`DELETE FROM sag2_links`,
+		`DELETE FROM sag2_docs`,
+	} {
+		if _, err := tx.ExecContext(ctx, stmt); err != nil {
+			return 0, err
+		}
+	}
+	for _, doc := range docs {
+		if err := indexDocTx(ctx, tx, doc); err != nil {
+			return 0, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return len(docs), nil
+}
+
+func inferAgentFromRel(rel string) string {
+	parts := strings.Split(filepath.ToSlash(rel), "/")
+	if len(parts) >= 2 && parts[0] == "agents" {
+		return parts[1]
+	}
+	if len(parts) >= 1 && parts[0] == "shared" {
+		return "shared"
+	}
+	return "shared"
+}
+
+func indexDocTx(ctx context.Context, tx *sql.Tx, doc Document) error {
+	doc.VisibilityRank = domain.NormalizeVisibilityRank(doc.VisibilityRank)
+	if doc.Status == "" {
+		doc.Status = "active"
+	}
+	if doc.AgentID == "" {
+		doc.AgentID = "shared"
+	}
+	sum := sha256.Sum256([]byte(doc.Body))
+	bodyHash := hex.EncodeToString(sum[:])
+
+	_, err := tx.ExecContext(ctx,
+		`INSERT OR REPLACE INTO sag2_docs(id, agent_id, path, title, kind, visibility_rank, trust_origin, status, superseded_by, source_ref, updated_at, body_hash)
+		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		doc.ID, doc.AgentID, doc.Path, doc.Title, doc.Kind, doc.VisibilityRank,
+		doc.TrustOrigin, doc.Status, doc.SupersededBy, doc.SourceRef, doc.UpdatedAt, bodyHash,
+	)
+	if err != nil {
+		return err
+	}
+	// Clear prior chunks & links for doc.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM sag2_chunks_fts WHERE doc_id = ?`, doc.ID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM sag2_chunks WHERE doc_id = ?`, doc.ID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM sag2_links WHERE src_doc_id = ?`, doc.ID); err != nil {
+		return err
+	}
+
+	chunks := ChunkMarkdown(doc.Body, DefaultChunkMinRunes, DefaultChunkMaxRunes)
+	if len(chunks) == 0 && strings.TrimSpace(doc.Title) != "" {
+		chunks = []Chunk{{Heading: doc.Title, Content: doc.Title}}
+	}
+	metaPrefix := strings.Join(append([]string{doc.Title}, doc.Aliases...), " ") + " " + strings.Join(doc.Tags, " ")
+	for i, ch := range chunks {
+		chunkID := fmt.Sprintf("%s#c%d", doc.ID, i)
+		toks := strings.Join(Tokenize(metaPrefix+" "+ch.Heading+" "+ch.Content), " ")
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO sag2_chunks(id, doc_id, agent_id, heading, content, tokens, visibility_rank, status)
+			 VALUES(?, ?, ?, ?, ?, ?, ?, ?)`,
+			chunkID, doc.ID, doc.AgentID, ch.Heading, ch.Content, toks, doc.VisibilityRank, doc.Status,
+		); err != nil {
+			return err
+		}
+		if doc.Status == "active" {
+			if _, err := tx.ExecContext(ctx,
+				`INSERT INTO sag2_chunks_fts(chunk_id, doc_id, agent_id, tokens) VALUES(?, ?, ?, ?)`,
+				chunkID, doc.ID, doc.AgentID, toks,
+			); err != nil {
+				return err
+			}
+		}
+	}
+	for _, lk := range doc.Links {
+		rel := lk.Rel
+		if rel == "" {
+			rel = "references"
+		}
+		if _, err := tx.ExecContext(ctx,
+			`INSERT OR REPLACE INTO sag2_links(agent_id, src_doc_id, rel, dst_doc_id, visibility_rank)
+			 VALUES(?, ?, ?, ?, ?)`,
+			doc.AgentID, doc.ID, rel, lk.Target, doc.VisibilityRank,
+		); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// WriteDoc writes a Markdown document atomically under knowledgeDir, runs a 0ms
+// BM25 dedupe check (auto-superseding a near-duplicate doc when no explicit ID
+// is supplied), and updates cache/sag2.db incrementally.
+func (idx *Index) WriteDoc(ctx context.Context, doc Document, dedupeThreshold float64) (Document, string, error) {
+	if dedupeThreshold <= 0 {
+		dedupeThreshold = 0.72
+	}
+	doc.VisibilityRank = domain.NormalizeVisibilityRank(doc.VisibilityRank)
+	if doc.AgentID == "" {
+		doc.AgentID = "shared"
+	}
+	if doc.Kind == "" {
+		doc.Kind = "doc"
+	}
+	if doc.Status == "" {
+		doc.Status = "active"
+	}
+	if doc.TrustOrigin == "" {
+		doc.TrustOrigin = domain.TrustDomainOwner
+	}
+	doc.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+	extractDeterministicLinks(&doc)
+
+	supersededID := ""
+	if doc.ID == "" {
+		if dupID, overlap := idx.findDuplicate(ctx, doc.AgentID, doc.Title, doc.Body, dedupeThreshold); dupID != "" && overlap >= dedupeThreshold {
+			supersededID = dupID
+		}
+		prefix := "doc"
+		if doc.Kind == "memory" {
+			prefix = "mem"
+		}
+		doc.ID = domain.NewID(prefix)
+	}
+	if doc.ID != safeFilePart(doc.ID) || strings.HasPrefix(doc.ID, ".") || strings.ContainsAny(doc.ID, "\n\r") {
+		return doc, "", fmt.Errorf("invalid document ID")
+	}
+	subDir := "docs"
+	switch doc.Kind {
+	case "memory":
+		subDir = "memories"
+	case "archive":
+		subDir = "archive"
+	}
+	var relPath string
+	if doc.AgentID == "shared" {
+		relPath = filepath.Join("shared", doc.ID+".md")
+	} else {
+		relPath = filepath.Join("agents", safeFilePart(doc.AgentID), subDir, doc.ID+".md")
+	}
+	doc.Path = filepath.ToSlash(relPath)
+	fullPath := filepath.Join(idx.knowledgeDir, relPath)
+	if err := atomicWriteFile(fullPath, []byte(RenderMarkdown(doc)), 0o600); err != nil {
+		return doc, "", err
+	}
+
+	tx, err := idx.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return doc, "", err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if supersededID != "" {
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE sag2_docs SET status='superseded', superseded_by=? WHERE id=?`,
+			doc.ID, supersededID,
+		); err != nil {
+			return doc, "", err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM sag2_chunks_fts WHERE doc_id=?`, supersededID); err != nil {
+			return doc, "", err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE sag2_chunks SET status='superseded' WHERE doc_id=?`, supersededID); err != nil {
+			return doc, "", err
+		}
+	}
+	if err := indexDocTx(ctx, tx, doc); err != nil {
+		return doc, "", err
+	}
+	if err := tx.Commit(); err != nil {
+		return doc, "", err
+	}
+	return doc, supersededID, nil
+}
+
+func (idx *Index) findDuplicate(ctx context.Context, agentID, title, body string, threshold float64) (string, float64) {
+	hits, err := idx.searchBM25(ctx, agentID, title+" "+body, domain.VisibilityPrivate, false, 5)
+	if err != nil {
+		return "", 0
+	}
+	target := title + "\n" + body
+	bestID := ""
+	bestScore := 0.0
+	for _, h := range hits {
+		ov := TokenOverlap(target, h.Title+"\n"+h.Snippet)
+		if ov >= threshold && ov > bestScore {
+			bestScore = ov
+			bestID = h.DocID
+		}
+	}
+	return bestID, bestScore
+}
+
+// Search executes the 4-level degradation SAG2 pipeline:
+//   - Level 0: BM25 + Query Rewrite + EvidenceSelector + <=2-hop sag2_links
+//   - Level 1: BM25 + EvidenceSelector + <=2-hop sag2_links
+//   - Level 2: BM25 + Query Rewrite + <=2-hop sag2_links
+//   - Level 3: 0ms pure local CJK/ident BM25 + <=2-hop sag2_links
+func (idx *Index) Search(ctx context.Context, req SearchRequest) (SearchResult, error) {
+	maxVis := clampMaxVisibility(req.MaxVisibilityRank)
+	limit := req.Limit
+	if limit <= 0 {
+		limit = 8
+	}
+	maxHops := req.MaxHops
+	if maxHops <= 0 {
+		maxHops = 2
+	}
+	if maxHops > 2 {
+		maxHops = 2
+	}
+	agentID := strings.TrimSpace(req.AgentID)
+	if agentID == "" {
+		agentID = "shared"
+	}
+
+	res := SearchResult{MaxVisibility: maxVis}
+	rewriteOK := false
+	scorerOK := false
+
+	// Hop 1: pure local BM25.
+	hits, err := idx.searchBM25(ctx, agentID, req.Query, maxVis, req.IncludeArchive, limit*2)
+	if err != nil {
+		return res, err
+	}
+
+	// Optional Query Rewrite (only when sparse and rewriter wired).
+	if idx.rewriter != nil && len(hits) < 3 {
+		if terms, rErr := idx.rewriter(ctx, req.Query); rErr == nil && len(terms) > 0 {
+			rewriteOK = true
+			if len(terms) > 4 {
+				terms = terms[:4]
+			}
+			res.RewrittenTerms = terms
+			extra, eErr := idx.searchBM25(ctx, agentID, strings.Join(terms, " "), maxVis, req.IncludeArchive, limit)
+			if eErr == nil {
+				hits = mergeHits(hits, extra)
+			}
+		} else if rErr != nil {
+			res.DegradeFallback = "rewriter unavailable"
+		}
+	}
+
+	// The cache may lag behind Markdown edits. A document reclassified
+	// as private must immediately disappear from lower-visibility snippets.
+	if maxVis < domain.VisibilityPrivate {
+		visible := hits[:0]
+		for _, hit := range hits {
+			if _, err := idx.ReadDoc(ctx, hit.DocID, maxVis); err == nil {
+				visible = append(visible, hit)
+			}
+		}
+		hits = visible
+	}
+	// Optional EvidenceSelector scoring.
+	if idx.scorer != nil && len(hits) > 0 {
+		scoredAny := false
+		for i := range hits {
+			if sc, sErr := idx.scorer(ctx, req.Query, hits[i]); sErr == nil {
+				scoredAny = true
+				hits[i].Score = sc*0.8 + hits[i].Score*0.2
+			}
+		}
+		scorerOK = scoredAny
+		if !scoredAny && res.DegradeFallback == "" {
+			res.DegradeFallback = "scorer unavailable"
+		}
+	}
+
+	switch {
+	case scorerOK && rewriteOK:
+		res.DegradeLevel = 0
+	case scorerOK:
+		res.DegradeLevel = 1
+	case rewriteOK:
+		res.DegradeLevel = 2
+	default:
+		res.DegradeLevel = 3
+	}
+
+	// Expand the strongest evidence, not the pre-rerank BM25 order.
+	sort.SliceStable(hits, func(i, j int) bool { return hits[i].Score > hits[j].Score })
+	// Hop 2: deterministic <=2-hop link expansion strictly constrained by maxVis.
+	seenDocs := make(map[string]bool, len(hits))
+	for _, h := range hits {
+		seenDocs[h.DocID] = true
+	}
+	topSeeds := hits
+	if len(topSeeds) > 3 {
+		topSeeds = topSeeds[:3]
+	}
+	var related []string
+	for _, seed := range topSeeds {
+		edges, lErr := idx.LinksForAgent(ctx, agentID, seed.DocID, maxHops, maxVis)
+		if lErr != nil {
+			continue
+		}
+		for _, e := range edges {
+			if seenDocs[e.DstDocID] {
+				continue
+			}
+			doc, dErr := idx.ReadDoc(ctx, e.DstDocID, maxVis)
+			if dErr != nil || doc.Status != "active" || (doc.AgentID != agentID && doc.AgentID != "shared") || (!req.IncludeArchive && doc.Kind == "archive") {
+				continue
+			}
+			seenDocs[doc.ID] = true
+			related = append(related, doc.Path)
+			hits = append(hits, SearchHit{
+				DocID:          doc.ID,
+				Title:          doc.Title,
+				Path:           doc.Path,
+				Snippet:        truncateRunes(doc.Body, 240),
+				VisibilityRank: doc.VisibilityRank,
+				TrustOrigin:    doc.TrustOrigin,
+				SourceRef:      doc.SourceRef,
+				Hop:            e.Hop,
+				Score:          seed.Score * (0.65 / float64(e.Hop)),
+			})
+		}
+	}
+
+	sort.SliceStable(hits, func(i, j int) bool {
+		return hits[i].Score > hits[j].Score
+	})
+	if len(hits) > limit {
+		hits = hits[:limit]
+	}
+	res.Hits = hits
+	res.RelatedPaths = related
+	return res, nil
+}
+
+func (idx *Index) searchBM25(ctx context.Context, agentID, query string, maxVis int, includeArchive bool, limit int) ([]SearchHit, error) {
+	ftsExpr := BuildFTSQuery(query)
+	if ftsExpr == "" {
+		return nil, nil
+	}
+	if limit <= 0 {
+		limit = 8
+	}
+	rows, err := idx.reader.QueryContext(ctx,
+		`SELECT d.id, d.title, d.path, c.heading, c.content, d.visibility_rank, d.trust_origin, d.source_ref, d.kind, bm25(sag2_chunks_fts) AS rank
+		 FROM sag2_chunks_fts
+		 JOIN sag2_chunks c ON c.id = sag2_chunks_fts.chunk_id
+		 JOIN sag2_docs d ON d.id = c.doc_id
+		 WHERE sag2_chunks_fts MATCH ?
+		   AND (d.agent_id = ? OR d.agent_id = 'shared')
+		   AND d.status = 'active'
+		   AND d.visibility_rank <= ?
+		 ORDER BY rank ASC,d.id,c.id
+		 LIMIT ?`,
+		ftsExpr, agentID, maxVis, limit*2,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []SearchHit
+	for rows.Next() {
+		var h SearchHit
+		var kind string
+		var bm25Rank float64
+		if err := rows.Scan(&h.DocID, &h.Title, &h.Path, &h.Heading, &h.Snippet, &h.VisibilityRank, &h.TrustOrigin, &h.SourceRef, &kind, &bm25Rank); err != nil {
+			return nil, err
+		}
+		if !includeArchive && kind == "archive" {
+			continue
+		}
+		if h.VisibilityRank > maxVis {
+			continue
+		}
+		h.Snippet = truncateRunes(h.Snippet, 360)
+		// SQLite bm25() returns lower (more negative) for stronger matches; invert to positive score.
+		h.Score = 1.0 / (1.0 + maxFloat(0, bm25Rank+10.0))
+		if kind == "archive" {
+			h.Score *= 0.7
+		}
+		h.Hop = 1
+		out = append(out, h)
+		if len(out) >= limit {
+			break
+		}
+	}
+	return out, rows.Err()
+}
+
+// ReadDoc reads a single document with double visibility_rank enforcement (Fail-Closed).
+func (idx *Index) ReadDoc(ctx context.Context, docID string, maxVisibilityRank int) (Document, error) {
+	maxVis := clampMaxVisibility(maxVisibilityRank)
+	var doc Document
+	err := idx.reader.QueryRowContext(ctx,
+		`SELECT id, agent_id, path, title, kind, visibility_rank, trust_origin, status, superseded_by, source_ref, updated_at
+		 FROM sag2_docs
+		 WHERE id = ? AND visibility_rank <= ?`,
+		docID, maxVis,
+	).Scan(&doc.ID, &doc.AgentID, &doc.Path, &doc.Title, &doc.Kind, &doc.VisibilityRank, &doc.TrustOrigin, &doc.Status, &doc.SupersededBy, &doc.SourceRef, &doc.UpdatedAt)
+	if err != nil {
+		return doc, err
+	}
+	if doc.VisibilityRank > maxVis {
+		return Document{}, fmt.Errorf("document %q exceeds visibility_rank ceiling", docID)
+	}
+	root, err := os.OpenRoot(idx.knowledgeDir)
+	if err != nil {
+		return Document{}, err
+	}
+	defer func() { _ = root.Close() }()
+	raw, err := root.ReadFile(filepath.FromSlash(doc.Path))
+	if err != nil {
+		return Document{}, fmt.Errorf("knowledge source unavailable")
+	}
+
+	parsed := ParseMarkdown(string(raw), doc.ID, doc.AgentID)
+	if parsed.ID != doc.ID || parsed.AgentID != doc.AgentID || parsed.VisibilityRank > maxVis {
+		return Document{}, fmt.Errorf("document metadata changed, rebuild the knowledge index")
+	}
+	parsed.Path = doc.Path
+	parsed.Status = doc.Status
+	parsed.SupersededBy = doc.SupersededBy
+	return parsed, nil
+}
+
+// Links performs deterministic BFS expansion up to maxHops (clamped <= 2),
+// enforcing visibility_rank <= maxVisibilityRank at every hop.
+func (idx *Index) Links(ctx context.Context, docID string, maxHops, maxVisibilityRank int) ([]LinkEdge, error) {
+	return idx.LinksForAgent(ctx, "", docID, maxHops, maxVisibilityRank)
+}
+
+// LinksForAgent checks both ends of every edge, including intermediate shared documents.
+func (idx *Index) LinksForAgent(ctx context.Context, agentID, docID string, maxHops, maxVisibilityRank int) ([]LinkEdge, error) {
+	maxVis := clampMaxVisibility(maxVisibilityRank)
+	if maxHops <= 0 {
+		maxHops = 1
+	}
+	if maxHops > 2 {
+		maxHops = 2
+	}
+	if maxVis < domain.VisibilityPrivate {
+		if _, err := idx.ReadDoc(ctx, docID, maxVis); err != nil {
+			return nil, nil
+		}
+	}
+	visited := map[string]bool{docID: true}
+	frontier := []string{docID}
+	var out []LinkEdge
+	for hop := 1; hop <= maxHops && len(frontier) > 0; hop++ {
+		var next []string
+		for _, src := range frontier {
+			rows, err := idx.reader.QueryContext(ctx,
+				`SELECT l.src_doc_id, l.rel, l.dst_doc_id, d.visibility_rank
+				 FROM sag2_links l
+				 JOIN sag2_docs d ON d.id = l.dst_doc_id
+				 JOIN sag2_docs origin ON origin.id=l.src_doc_id
+				 WHERE l.src_doc_id = ?
+				   AND l.visibility_rank <= ?
+				   AND d.visibility_rank <= ?
+				   AND d.status = 'active' AND origin.status='active' AND origin.visibility_rank<=?
+				   AND (?='' OR (origin.agent_id IN (?,'shared') AND d.agent_id IN (?,'shared')))
+				 ORDER BY l.dst_doc_id, l.rel`,
+				src, maxVis, maxVis, maxVis, agentID, agentID, agentID,
+			)
+			if err != nil {
+				return nil, err
+			}
+			var candidates []LinkEdge
+			for rows.Next() {
+				var e LinkEdge
+				if err := rows.Scan(&e.SrcDocID, &e.Rel, &e.DstDocID, &e.VisibilityRank); err != nil {
+					_ = rows.Close()
+					return nil, err
+				}
+				e.Hop = hop
+				if !visited[e.DstDocID] {
+					visited[e.DstDocID] = true
+					candidates = append(candidates, e)
+				}
+			}
+			if err := rows.Err(); err != nil {
+				_ = rows.Close()
+				return nil, err
+			}
+			_ = rows.Close()
+			for _, e := range candidates {
+				if maxVis < domain.VisibilityPrivate {
+					if _, err := idx.ReadDoc(ctx, e.DstDocID, maxVis); err != nil {
+						continue
+					}
+				}
+				out = append(out, e)
+				next = append(next, e.DstDocID)
+			}
+		}
+		frontier = next
+	}
+	return out, nil
+}
+
+// Forget moves a document file to <knowledgeDir>/.trash/ (24h recovery buffer)
+// and removes it from the derived search index.
+func (idx *Index) Forget(ctx context.Context, docID string) (string, error) {
+	doc, err := idx.ReadDoc(ctx, docID, domain.VisibilityPrivate)
+	if err != nil {
+		return "", err
+	}
+	srcPath := filepath.Join(idx.knowledgeDir, filepath.FromSlash(doc.Path))
+	trashDir := filepath.Join(idx.knowledgeDir, ".trash")
+	if err := os.MkdirAll(trashDir, 0o700); err != nil {
+		return "", err
+	}
+	trashPath := filepath.Join(trashDir, safeFilePart(docID)+".md")
+	if _, sErr := os.Stat(srcPath); sErr == nil {
+		if err := os.Rename(srcPath, trashPath); err != nil {
+			return "", err
+		}
+	}
+	tx, err := idx.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = tx.Rollback() }()
+	_, _ = tx.ExecContext(ctx, `DELETE FROM sag2_chunks_fts WHERE doc_id=?`, docID)
+	_, _ = tx.ExecContext(ctx, `DELETE FROM sag2_chunks WHERE doc_id=?`, docID)
+	_, _ = tx.ExecContext(ctx, `DELETE FROM sag2_links WHERE src_doc_id=? OR dst_doc_id=?`, docID, docID)
+	_, _ = tx.ExecContext(ctx, `DELETE FROM sag2_docs WHERE id=?`, docID)
+	if err := tx.Commit(); err != nil {
+		return "", err
+	}
+	return trashPath, nil
+}
+
+var secretLeakPattern = regexp.MustCompile(`(?i)(sk-[A-Za-z0-9]{16,}|ghp_[A-Za-z0-9]{20,}|(?:alex_(?:node|boot|pair|tok|ses)|c3[pbn])_[A-Za-z0-9_-]{16,})`)
+
+// Purge permanently deletes a document from live storage and .trash/, runs a
+// secret-pattern check on the removed body, and returns an honest PurgeReport.
+func (idx *Index) Purge(ctx context.Context, docID string) (PurgeReport, error) {
+	rep := PurgeReport{
+		DocID:  docID,
+		Caveat: "Deleted from live knowledge directory and derived sag2.db; prior git commits or encrypted backup snapshots are NOT rewritten automatically.",
+	}
+	candidates := []string{
+		filepath.Join(idx.knowledgeDir, ".trash", safeFilePart(docID)+".md"),
+	}
+	if doc, err := idx.ReadDoc(ctx, docID, domain.VisibilityPrivate); err == nil && doc.Path != "" {
+		candidates = append(candidates, filepath.Join(idx.knowledgeDir, filepath.FromSlash(doc.Path)))
+	}
+	for _, p := range candidates {
+		raw, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		rep.SecretsDetected += len(secretLeakPattern.FindAllString(string(raw), -1))
+		if err := os.Remove(p); err == nil {
+			rep.RemovedFiles = append(rep.RemovedFiles, p)
+		}
+	}
+	tx, err := idx.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return rep, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	_, _ = tx.ExecContext(ctx, `DELETE FROM sag2_chunks_fts WHERE doc_id=?`, docID)
+	_, _ = tx.ExecContext(ctx, `DELETE FROM sag2_chunks WHERE doc_id=?`, docID)
+	_, _ = tx.ExecContext(ctx, `DELETE FROM sag2_links WHERE src_doc_id=? OR dst_doc_id=?`, docID, docID)
+	_, _ = tx.ExecContext(ctx, `DELETE FROM sag2_docs WHERE id=?`, docID)
+	if err := tx.Commit(); err != nil {
+		return rep, err
+	}
+	return rep, nil
+}
+
+func mergeHits(a, b []SearchHit) []SearchHit {
+	seen := make(map[string]bool, len(a))
+	out := make([]SearchHit, 0, len(a)+len(b))
+	for _, h := range a {
+		if !seen[h.DocID] {
+			seen[h.DocID] = true
+			out = append(out, h)
+		}
+	}
+	for _, h := range b {
+		if !seen[h.DocID] {
+			seen[h.DocID] = true
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
+func truncateRunes(s string, max int) string {
+	rs := []rune(s)
+	if len(rs) <= max {
+		return s
+	}
+	return string(rs[:max]) + "..."
+}
+
+func safeFilePart(s string) string {
+	s = strings.TrimSpace(s)
+	s = strings.ReplaceAll(s, "/", "_")
+	s = strings.ReplaceAll(s, "\\", "_")
+	s = strings.ReplaceAll(s, "..", "_")
+	if s == "" {
+		return "item"
+	}
+	return s
+}
+
+func atomicWriteFile(path string, data []byte, mode os.FileMode) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".sag2-tmp-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(mode); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
+}
+
+func maxFloat(a, b float64) float64 {
+	if a > b {
+		return a
+	}
+	return b
+}
+
+// OwnerMemories selects only current, owner-sourced memories belonging to this
+// agent. Unlike general KB search, never expand links or consult remote scorers.
+func (idx *Index) OwnerMemories(ctx context.Context, agentID, prompt string) ([]string, error) {
+	query := BuildFTSQuery(truncateRunes(prompt, 128))
+	if query == "" || agentID == "" || agentID == "shared" {
+		return nil, nil
+	}
+	rows, err := idx.reader.QueryContext(ctx, `
+		SELECT d.id, c.content FROM sag2_chunks_fts
+		JOIN sag2_chunks c ON c.id=sag2_chunks_fts.chunk_id
+		JOIN sag2_docs d ON d.id=c.doc_id
+		WHERE sag2_chunks_fts MATCH ? AND d.agent_id=? AND d.kind='memory'
+		AND d.status='active' AND c.status='active' AND d.trust_origin=?
+		ORDER BY bm25(sag2_chunks_fts), d.updated_at DESC LIMIT 12`, query, agentID, domain.TrustDomainOwner)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	seen := map[string]bool{}
+	var excerpts []string
+	for rows.Next() {
+		var id, snippet string
+		if err := rows.Scan(&id, &snippet); err != nil {
+			return nil, err
+		}
+		if !seen[id] {
+			seen[id] = true
+			excerpts = append(excerpts, truncateRunes(snippet, 240))
+			if len(excerpts) == 3 {
+				break
+			}
+		}
+	}
+	return excerpts, rows.Err()
+}
+
+// MemoryEntry omits filesystem paths, raw headers and owner identifiers.
+type MemoryEntry struct {
+	ID      string `json:"id"`
+	Title   string `json:"title"`
+	Content string `json:"content"`
+}
+
+func (idx *Index) ListOwnerMemories(ctx context.Context, agentID string) ([]MemoryEntry, error) {
+	rows, err := idx.reader.QueryContext(ctx, `SELECT d.id,d.title,c.content
+ FROM sag2_docs d JOIN sag2_chunks c ON c.doc_id=d.id
+ WHERE d.agent_id=? AND d.kind='memory' AND d.trust_origin=? AND d.status='active' AND c.status='active'
+ ORDER BY d.updated_at DESC,d.id,c.rowid`, agentID, domain.TrustDomainOwner)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	entries := []MemoryEntry{}
+	for rows.Next() {
+		var entry MemoryEntry
+		if err := rows.Scan(&entry.ID, &entry.Title, &entry.Content); err != nil {
+			return nil, err
+		}
+		if n := len(entries); n > 0 && entries[n-1].ID == entry.ID {
+			entries[n-1].Content += "\n" + entry.Content
+		} else {
+			entries = append(entries, entry)
+		}
+	}
+	return entries, rows.Err()
+}

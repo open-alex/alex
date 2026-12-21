@@ -1,0 +1,79 @@
+import type { CacheSample, UsageTotals } from "@/api/client";
+import { Card, CardContent } from "@/components/affect/card-clean";
+import { formatTokens } from "@/components/models/modelUtils";
+
+interface Props {
+  totals: UsageTotals;
+  rangeLabel: string;
+}
+
+function sampleText(sample: CacheSample) {
+  if (!sample?.input) return "暂无记录";
+  return `${(sample.read / sample.input * 100).toFixed(1)}% · ${sample.records} 条`;
+}
+
+export function UsageKpis({ totals, rangeLabel }: Props) {
+  const totalTokens = totals.input_tokens + totals.output_tokens;
+  const cached = totals.cached_input_tokens;
+  const reusePct = (totals.prefix_reuse_rate * 100).toFixed(1);
+
+  return (
+    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <Card>
+        <CardContent className="p-4">
+          <div className="text-[11.5px] font-medium text-[var(--ink-3)]">总计 Token</div>
+          <div className="mt-1.5 font-mono text-[22px] font-semibold leading-tight tabular-nums text-[var(--ink)]">
+            {formatTokens(totalTokens)}
+          </div>
+          <div className="mt-1 text-[11px] leading-snug tabular-nums text-[var(--ink-3)]">
+            输入 {formatTokens(totals.input_tokens)} · 输出 {formatTokens(totals.output_tokens)}
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardContent className="p-4">
+          <div className="text-[11.5px] font-medium text-[var(--ink-3)]">预估费用</div>
+          <div className="mt-1.5 font-mono text-[22px] font-semibold leading-tight tabular-nums text-[var(--ink)]">
+            {totals.total_cost_usd > 0 ? `$${totals.total_cost_usd.toFixed(4)}` : "—"}
+          </div>
+          <div className="mt-1 truncate text-[11px] text-[var(--ink-3)]">
+            {totals.total_cost_usd > 0 ? `${rangeLabel}累计已上报账单` : "当前区间未上报费用"}
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardContent className="p-4">
+          <div className="text-[11.5px] font-medium text-[var(--ink-3)]">输入缓存命中率</div>
+          <div className="mt-1.5 font-mono text-[22px] font-semibold leading-tight tabular-nums text-[var(--ink)]">
+            {totals.input_tokens ? (totals.cache_hit_rate * 100).toFixed(1) + "%" : "—"}
+          </div>
+          <div className="mt-1 truncate text-[11px] tabular-nums text-[var(--ink-3)]">
+            缓存读 {formatTokens(cached)} · 写 {formatTokens(totals.cache_write_tokens)}
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardContent className="p-4">
+          <div className="text-[11.5px] font-medium text-[var(--ink-3)]">用量记录</div>
+          <div className="mt-1.5 font-mono text-[22px] font-semibold leading-tight tabular-nums text-[var(--ink)]">
+            {totals.runs}
+          </div>
+          <div className="mt-1 truncate text-[11px] tabular-nums text-[var(--ink-3)]">
+            会话成功 {totals.succeeded_runs} · 失败 {totals.failed_runs}
+          </div>
+        </CardContent>
+      </Card>
+      <div className="col-span-full rounded-xl border border-[var(--hairline)] bg-[var(--surface-l2)] px-4 py-3 text-[12px]">
+        <div className="flex flex-wrap gap-x-6 gap-y-1 font-medium tabular-nums">
+          <span>会话首条　{sampleText(totals.first)}</span>
+          <span>后续记录　{sampleText(totals.subsequent)}</span>
+          <span>发生缓存读取的记录　{totals.runs ? reusePct + "%" : "—"}</span>
+        </div>
+        <p className="mt-1 text-[var(--ink-3)]">命中率按缓存读取量除以总输入量计算。首条按会话首次上报区分，单轮可能上报多次。</p>
+      </div>
+    </div>
+  );
+}

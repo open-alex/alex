@@ -1,36 +1,16 @@
-# Private development & design notes (never commit)
-devdoc/
-
-# OS & editor
-.DS_Store
-Thumbs.db
-.idea/
-.vscode/
-*.swp
-*.swo
-
-# Local env & secrets
-.env
-.env.*
-*.local
-deploy.toml
-
-# Go build & test artifacts
-/bin/
-/dist/
-coverage.out
-*.test
-
-# Node / Web build artifacts
+bin/
 web/node_modules/
-web/dist/
-web/.vite/
-internal/server/webui/dist/*
-!internal/server/webui/dist/.placeholder
-*.tsbuildinfo
-
-# Local runtime state
-.alex/
 *.db
 *.db-wal
 *.db-shm
+.alex-test/
+evals/results/candidate*.json
+*.out
+.DS_Store
+
+tests/ux/node_modules/
+
+/alex
+*.db-journal
+**/.env.local
+web/.vite/

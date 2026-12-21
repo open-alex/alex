@@ -1,0 +1,233 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/open-alex/alex/internal/domain"
+)
+
+var ErrMissionReview = errors.New("事项有未核对的执行记录，请先核对结果")
+
+// The mailbox ID is the stable wire command ID. Bind it before the command
+// can reach a node, including turns waiting in the in-memory slot queue.
+func (s *Store) BindMissionRun(ctx context.Context, mid domain.MissionID, id string, th domain.ThreadID, sid domain.SessionID, node domain.NodeID, input domain.MessageID) error {
+	return s.editRun(ctx, mid, id, func(it *MissionMailboxItem) error {
+		if it.Status != "in_flight" || it.CommandID != "" {
+			return fmt.Errorf("指令已派发或不在执行中")
+		}
+		it.CommandID = id
+		it.ThreadID = th
+		it.SessionID = sid
+		it.NodeID = node
+		it.InputID = input
+		return nil
+	})
+}
+
+func (s *Store) editRun(ctx context.Context, mid domain.MissionID, id string, edit func(*MissionMailboxItem) error) error {
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	items, err := loadMailboxTx(ctx, tx, mid)
+	if err != nil {
+		return err
+	}
+	for i := range items {
+		if items[i].ID != id {
+			continue
+		}
+		if err := edit(&items[i]); err != nil {
+			return err
+		}
+		if items[i].Status == "needs_review" || items[i].Status == "reviewed" {
+			if err := blockAdvanceTask(ctx, tx, items[i], items[i].Error); err != nil {
+				return err
+			}
+		}
+		if err := saveMailboxTx(ctx, tx, mid, items); err != nil {
+			return err
+		}
+		return tx.Commit()
+	}
+	return sql.ErrNoRows
+}
+
+// A completed CLI session can have many turns. Do not infer the reply from
+// timestamps or from the last message on a thread.
+func (s *Store) LinkMissionReply(ctx context.Context, mid domain.MissionID, id string, sid domain.SessionID, msg domain.MessageID) error {
+	return s.editRun(ctx, mid, id, func(it *MissionMailboxItem) error {
+		if it.SessionID != sid || it.CommandID != id {
+			return fmt.Errorf("执行记录与会话不匹配")
+		}
+		it.ReplyID = msg
+		return nil
+	})
+}
+
+func (s *Store) MissionReply(ctx context.Context, it MissionMailboxItem) string {
+	if it.ReplyID == "" {
+		return ""
+	}
+	var content string
+	if err := s.reader.QueryRowContext(ctx, `SELECT content FROM messages WHERE id=? AND session_id=? AND thread_id=? AND recalled=0 AND sender_type='assistant'`, it.ReplyID, it.SessionID, it.ThreadID).Scan(&content); err != nil {
+		return ""
+	}
+	return RedactAndBoundPreview(content, 1200)
+}
+
+// Settlement and the three-failure guard share a commit. A duplicate
+// terminal event cannot increment the counter twice.
+func (s *Store) SettleMissionRun(ctx context.Context, mid domain.MissionID, id string, failed bool, reason string, limit int) (int, bool, error) {
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	items, err := loadMailboxTx(ctx, tx, mid)
+	if err != nil {
+		return 0, false, err
+	}
+	for i := range items {
+		it := &items[i]
+		if it.ID != id {
+			continue
+		}
+		if it.Status != "in_flight" && it.Status != "needs_review" {
+			return 0, false, fmt.Errorf("指令已结算")
+		}
+		now := time.Now().UTC()
+		uncertain := it.Status == "needs_review"
+		it.ProcessedAt = &now
+		it.Status = "done"
+		if failed {
+			it.Status = "failed"
+		}
+		it.Error = reason
+		if it.Advance != nil {
+			items, err = settleAdvance(ctx, tx, items, i, uncertain)
+			if err != nil {
+				return 0, false, err
+			}
+		}
+		if err = saveMailboxTx(ctx, tx, mid, items); err != nil {
+			return 0, false, err
+		}
+		n, paused, err := recordMissionOutcomeTx(ctx, tx, mid, failed, limit)
+		if err != nil {
+			return 0, false, err
+		}
+		return n, paused, tx.Commit()
+	}
+	return 0, false, sql.ErrNoRows
+}
+
+func (s *Store) MarkMissionUnknown(ctx context.Context, mid domain.MissionID, id string) error {
+	return s.editRun(ctx, mid, id, func(it *MissionMailboxItem) error {
+		if it.Status != "in_flight" {
+			return fmt.Errorf("指令状态已变更")
+		}
+		if it.Advance != nil {
+			it.Advance.State = "needs_review"
+		}
+		it.Status = "needs_review"
+		it.Error = "节点执行结果未确认，已阻止自动重发"
+		return nil
+	})
+}
+
+// Reviewing acknowledges the uncertainty, it never retries the old action.
+func (s *Store) ReviewMissionRun(ctx context.Context, mid domain.MissionID, id string) error {
+	return s.editRun(ctx, mid, id, func(it *MissionMailboxItem) error {
+		if it.Status != "needs_review" {
+			return fmt.Errorf("该指令已处理或仍在执行")
+		}
+		now := time.Now().UTC()
+		it.ProcessedAt = &now
+		if it.Advance != nil {
+			it.Advance.State = "paused"
+			it.Advance.Summary = "已核对，待本人决定是否继续"
+		}
+		it.Status = "reviewed"
+		it.Error = "已人工核对，未自动重发"
+		return nil
+	})
+}
+
+func (s *Store) MailboxMissions(ctx context.Context) ([]domain.MissionID, error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT DISTINCT mission_id FROM instructions WHERE source='mission' AND status IN ('in_flight','pending','needs_review')`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var ids []domain.MissionID
+	for rows.Next() {
+		var id domain.MissionID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+// A restored snapshot may predate a real dispatch, even for "pending" rows.
+// Never resume these instructions automatically on the replacement Hub.
+func quarantineRestoredRuns(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, `UPDATE instructions SET delivery='needs_review',queue_json='',
+		item=CASE WHEN source='chat' THEN json_set(item,'$.status','needs_review','$.restored',json('true')) ELSE item END
+		WHERE delivery IN ('queued','sent'); DELETE FROM trigger_runs`); err != nil {
+		return err
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT id FROM missions`)
+	if err != nil {
+		return err
+	}
+	var ids []domain.MissionID
+	for rows.Next() {
+		var id domain.MissionID
+		if err := rows.Scan(&id); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, mid := range ids {
+		items, err := loadMailboxTx(ctx, tx, mid)
+		if err != nil {
+			return err
+		}
+		changed := false
+		for i := range items {
+			if items[i].Status == "pending" || items[i].Status == "in_flight" || items[i].Status == "needs_review" {
+				items[i].Status = "needs_review"
+				items[i].Error = "由备份恢复，执行结果需人工核对"
+				items[i].Restored = true
+				if items[i].Advance != nil {
+					items[i].Advance.State = "needs_review"
+					if err := blockAdvanceTask(ctx, tx, items[i], items[i].Error); err != nil {
+						return err
+					}
+				}
+				changed = true
+			}
+		}
+		if changed {
+			if err := saveMailboxTx(ctx, tx, mid, items); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}

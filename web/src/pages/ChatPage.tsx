@@ -1,0 +1,1442 @@
+import { ArchivedConversation } from "@/components/chat/Archive";
+import { useWorkStatus } from "@/lib/workStatus";
+import { threadActivity } from "@/components/chat/threadActivity";
+import {ThreadProgress} from "./ProgressPage";
+import { ThreadMission } from "@/components/MissionActions";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  AlertCircle,
+  ArrowDown,
+  ArrowUp,
+  Ban,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  FileDiff,
+  Info,
+  Maximize2,
+  Menu,
+  MessagesSquare,
+  Minimize2,
+  Monitor,
+  PanelRight,
+  Plus,
+  Square,
+  Stamp,
+  Terminal,
+  Upload,
+  X,
+} from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type DragEvent,
+} from "react";
+import { useDraftById } from "@/lib/useDraftById";
+import { useLocation, useParams, useSearch } from "wouter";
+import {
+  api,
+  normalizePermissionMode,
+  type PermissionMode,
+  type ToolRunSummary,
+} from "@/api/client";
+import { Badge } from "@/components/affect/badge-clean";
+import { Button } from "@/components/affect/button-clean";
+import { Card } from "@/components/affect/card-clean";
+import { IconButton } from "@/components/affect/icon-button-clean";
+import { Kbd } from "@/components/affect/kbd-clean";
+import { Spinner } from "@/components/affect/spinner-clean";
+import { TextArea } from "@/components/affect/text-area-clean";
+import { Tooltip } from "@/components/affect/tooltip-clean";
+import { ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
+import {
+  extractDeltaBlock,
+  harnessShortFromSender,
+  sanitizeDisplayText,
+} from "@/components/chat/chatUtils";
+import { TurnTimeline } from "@/components/chat/LiveExecutionTimeline";
+import { useChatStream } from "@/components/chat/useChatStream";
+import { MarkdownMessage, WrappableCodeBlock } from "@/components/chat/MarkdownMessage";
+import {
+  isSafeInlineImage,
+  MessageAttachments,
+  PendingAttachmentChips,
+  type PendingAttachment,
+} from "@/components/chat/MediaAttachments";
+import { ContextUsageRing } from "@/components/chat/ContextUsageRing";
+import { ModelNodePopover } from "@/components/chat/ModelNodePopover";
+import { BypassRiskBanner, PermissionModePicker } from "@/components/chat/PermissionModePicker";
+import { ThreadListRail } from "@/components/chat/ThreadListRail";
+import { presentApproval } from "@/components/approvals/approvalPresenter";
+import { WorkdirPicker } from "@/components/chat/WorkdirPicker";
+import { WorktreeDrawer, type PaneTab } from "@/components/chat/WorktreeDrawer";
+import { computeTierAvailability, formatTokens } from "@/components/models/modelUtils";
+import {
+  EMPTY_OVERRIDE,
+  hasComposerOverride,
+  type ComposerOverride,
+} from "@/components/TierComposerBar";
+
+function UserMessageBubble({ content }: { content: string }) {
+  const [showDelta, setShowDelta] = useState(false);
+  const { clean, delta } = useMemo(() => extractDeltaBlock(content), [content]);
+
+  if (!clean && !delta) return null;
+
+  return (
+    <div data-user-message className="flex max-w-[82%] flex-col items-end gap-1 max-md:max-w-[92%]">
+      {clean && (
+        <div className="whitespace-pre-wrap break-words rounded-[16px] bg-[var(--fill-strong)] px-3.5 py-2.5 text-[13.5px] leading-[1.6] text-[var(--ink)]">
+          {clean}
+        </div>
+      )}
+      {delta && (
+        <div className="flex w-full flex-col items-end gap-1">
+          <button
+            type="button"
+            onClick={() => setShowDelta((v) => !v)}
+            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-[var(--ink-3)] transition-colors hover:bg-[var(--fill)] hover:text-[var(--ink-2)]"
+          >
+            <span>系统上下文</span>
+            {showDelta ? (
+              <ChevronUp className="size-3" strokeWidth={1.75} />
+            ) : (
+              <ChevronDown className="size-3" strokeWidth={1.75} />
+            )}
+          </button>
+          {showDelta && (
+            <div className="w-full min-w-0 text-left">
+              <WrappableCodeBlock code={delta} language="json" filename="context" defaultWrap maxHeight={180} />
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AssistantCopyButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        void navigator.clipboard?.writeText(text).then(() => {
+          setCopied(true);
+          window.setTimeout(() => setCopied(false), 1400);
+        });
+      }}
+      aria-label="复制回复内容"
+      className="inline-flex size-6 items-center justify-center rounded-md text-[var(--ink-3)] transition-colors hover:bg-[var(--fill)] hover:text-[var(--ink)]"
+    >
+      {copied ? (
+        <Check className="size-3.5 text-[var(--success-fg)]" strokeWidth={1.75} />
+      ) : (
+        <Copy className="size-3.5" strokeWidth={1.75} />
+      )}
+    </button>
+  );
+}
+
+export function ChatPage() {
+  const {threadId}=useParams<{threadId?:string}>();
+  if(threadId?.startsWith("history_")) return <ArchivedConversation id={threadId.slice(8)}/>;
+  return <ActiveChat />;
+}
+
+function ActiveChat() {
+  const { threadId } = useParams<{ threadId?: string }>();
+  const [, navigate] = useLocation();
+  const qc = useQueryClient();
+
+  const [paneOpen, setPaneOpen] = useState(false);
+  const [paneTab, setPaneTab] = useState<PaneTab>("diff");
+  const [paneFilePath, setPaneFilePath] = useState<string | undefined>(undefined);
+  const [paneConfirm, setPaneConfirm] = useState<"merge" | "clean" | null>(null);
+  const [mainTab, setMainTab] = useState<"chat" | "diff">("chat");
+  const [diffTabOpen, setDiffTabOpen] = useState(false);
+  const [diffTabDismissed, setDiffTabDismissed] = useState(false);
+  const [composerExpanded, setComposerExpanded] = useState(false);
+  const [bypassDismissed, setBypassDismissed] = useState(false);
+  const [mobileRailOpen, setMobileRailOpen] = useState(false);
+  const [expandedTrunc, setExpandedTrunc] = useState<Record<string, boolean>>({});
+  const [draft, setDraft] = useDraftById(threadId, "");
+  const [selectedTierId, setSelectedTierId] = useState("");
+  const [tierDirty, setTierDirty] = useState(false);
+  const [override, setOverride] = useState<ComposerOverride>(EMPTY_OVERRIDE);
+  const [cwd, setCwd] = useState("");
+  const [cwdDirty, setCwdDirty] = useState(false);
+  const [writeIntent, setWriteIntent] = useState(false);
+  const [permissionMode, setPermissionMode] = useState<PermissionMode>("default");
+  const [permDirty, setPermDirty] = useState(false);
+  const [popoverOpenCount, setPopoverOpenCount] = useState(0);
+  const [forceNewOnDetached, setForceNewOnDetached] = useState(false);
+  const [errMsg, setErrMsg] = useState<string | null>(null);
+  const [recentDirs, setRecentDirs] = useState<string[]>([]);
+  const [showScrollDown, setShowScrollDown] = useState(false);
+
+  // Multimedia upload state
+  const [pendingFiles, setPendingFiles] = useDraftById<PendingAttachment[]>(threadId, []);
+  const previews = useRef(new Set<string>());
+  const [dragActive, setDragActive] = useState(false);
+  const dragDepthRef = useRef(0);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const streamRef = useRef<HTMLDivElement | null>(null);
+
+  const followTail = useRef(true);
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
+  const toggleGroup = (id: string) => setExpandedGroups(prev => ({...prev, [id]: !prev[id]}));
+
+  const threadsQ = useQuery({ queryKey: ["threads"], queryFn: api.threads });
+  const nodesQ = useQuery({ queryKey: ["nodes"], queryFn: api.nodes });
+  const statusQ = useQuery({ queryKey: ["status"], queryFn: api.status });
+  const tiersQ = useQuery({ queryKey: ["tiers"], queryFn: api.tiers });
+  const capsQ = useQuery({ queryKey: ["capabilities"], queryFn: api.capabilities, staleTime: 60_000 });
+
+  const threads = threadsQ.data ?? [];
+  const nodes = nodesQ.data ?? [];
+  const tiers = tiersQ.data?.tiers ?? [];
+  const capabilities = capsQ.data ?? [];
+  const noOnlineNodes = !!statusQ.data && statusQ.data.nodes_online === 0;
+
+  // True empty new-chat view when visiting /c without a threadId
+  const activeId = threadId || undefined;
+  const replyID=new URLSearchParams(useSearch()).get("reply")||"";
+
+  const detailQ = useQuery({
+    queryKey: ["thread", activeId, replyID],
+    queryFn: ({ signal }) => api.threadDetail(activeId!,replyID,signal),
+    enabled: !!activeId,
+    refetchInterval: (q) => q.state.data?.coverage ? 20000 : false,
+  });
+
+  const sess = detailQ.data?.session ?? null;
+  const worktree = detailQ.data?.worktree ?? null;
+  const undoRefs = detailQ.data?.undo_refs ?? [];
+  const persistedToolRuns = detailQ.data?.tool_runs ?? [];
+  const sessionUsage = detailQ.data?.session_usage ?? null;
+
+  const diffSummaryQ = useQuery({
+    queryKey: ["worktree-diff", sess?.ID],
+    queryFn: () => api.worktreeDiff(sess!.ID),
+    enabled: !!sess?.ID && !!worktree?.branch,
+    retry: false,
+  });
+
+  const diffTotals = useMemo(() => {
+    if (!worktree) return null;
+    const files = diffSummaryQ.data?.files ?? [];
+    if (files.length === 0) return null;
+    return files.reduce(
+      (acc, f) => ({ added: acc.added + f.added, removed: acc.removed + f.removed }),
+      { added: 0, removed: 0 },
+    );
+  }, [worktree, diffSummaryQ.data?.files]);
+
+  useEffect(() => {
+    if (selectedTierId || tiers.length === 0) return;
+    const def = tiers.find((t) => t.is_default) ?? tiers[0];
+    if (def) setSelectedTierId(def.id);
+  }, [tiers, selectedTierId]);
+
+  useEffect(() => {
+    setOverride(EMPTY_OVERRIDE);
+    setTierDirty(false);
+    setForceNewOnDetached(false);
+    setCwdDirty(false);
+    setPermDirty(false);
+    setPaneConfirm(null);
+    setPaneFilePath(undefined);
+    setMainTab("chat");
+    setDiffTabOpen(false);
+    setDiffTabDismissed(false);
+    setBypassDismissed(false);
+    setComposerExpanded(false);
+    setExpandedGroups({});
+    setErrMsg(null);
+    setShowScrollDown(false);
+    setWriteIntent(false);
+    if (!activeId) {
+      setCwd("");
+      setPermissionMode("default");
+    }
+  }, [activeId]);
+
+  useEffect(() => {
+    if (!sess || !activeId) return;
+    if (!cwdDirty) setCwd(sess.CWD || "");
+    if (!permDirty) setPermissionMode(normalizePermissionMode(sess.PermissionMode));
+    if (sess.CWD) {
+      setRecentDirs((prev) => (prev.includes(sess.CWD) ? prev : [sess.CWD, ...prev].slice(0, 8)));
+    }
+  }, [sess, activeId, cwdDirty, permDirty]);
+
+  // Reset dismissed state whenever leaving bypass mode
+  useEffect(() => {
+    if (permissionMode !== "bypass") setBypassDismissed(false);
+  }, [permissionMode]);
+
+  // Auto-surface on-demand diff tab when session has a worktree (unless user closed it)
+  useEffect(() => {
+    if (worktree?.branch && !diffTabDismissed) {
+      setDiffTabOpen(true);
+    }
+  }, [worktree?.branch, diffTabDismissed]);
+
+  // Track scroll position for floating scroll-to-bottom pill
+  const handleStreamScroll = useCallback(() => {
+    const el = streamRef.current;
+    if (!el) return;
+    const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    followTail.current = distFromBottom <= 100;
+    setShowScrollDown(!followTail.current);
+  }, []);
+
+  const scrollToBottom = useCallback(() => {
+    const el = streamRef.current;
+    if (!el) return;
+    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+  }, []);
+
+  // Re-evaluate scroll button after messages load/resize
+  useEffect(() => {
+    const id = window.requestAnimationFrame(handleStreamScroll);
+    return () => window.cancelAnimationFrame(id);
+  }, [activeId, detailQ.data?.messages?.length, handleStreamScroll]);
+
+  useEffect(() => {
+    const urls = previews.current;
+    return () => {
+      for (const url of urls) URL.revokeObjectURL(url);
+      urls.clear();
+    };
+  }, []);
+
+  const releasePreview = (item: PendingAttachment) => {
+    if (item.previewUrl && previews.current.delete(item.previewUrl)) URL.revokeObjectURL(item.previewUrl);
+  };
+
+  const queueFiles = useCallback((files: FileList | File[]) => {
+    const arr = Array.from(files);
+    if (arr.length === 0) return;
+
+    for (const file of arr) {
+      const localId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const previewUrl = isSafeInlineImage(file.type) ? URL.createObjectURL(file) : undefined;
+      if (previewUrl) previews.current.add(previewUrl);
+      setPendingFiles((prev) => [
+        ...prev,
+        { localId, file, previewUrl, uploading: true },
+      ]);
+
+      api
+        .uploadAsset(file)
+        .then((meta) => {
+          setPendingFiles((prev) =>
+            prev.map((it) =>
+              it.localId === localId ? { ...it, assetId: meta.id, uploading: false } : it,
+            ),
+          );
+        })
+        .catch((err: unknown) => {
+          const msg = err instanceof Error ? err.message : "上传失败";
+          setPendingFiles((prev) =>
+            prev.map((it) =>
+              it.localId === localId ? { ...it, uploading: false, error: msg } : it,
+            ),
+          );
+        });
+    }
+  }, [setPendingFiles]);
+
+  const removePending = (localId: string) => {
+    const hit = pendingFiles.find(item => item.localId === localId);
+    if (hit) releasePreview(hit);
+    setPendingFiles(prev => prev.filter(item => item.localId !== localId));
+  };
+
+  const handlePaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    const files: File[] = [];
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      if (item.kind === "file" && item.type.startsWith("image/")) {
+        const f = item.getAsFile();
+        if (f) files.push(f);
+      }
+    }
+    if (files.length > 0) {
+      e.preventDefault();
+      queueFiles(files);
+    }
+  };
+
+  const handleDragEnter = (e: DragEvent<HTMLDivElement>) => {
+    if (!Array.from(e.dataTransfer.types).includes("Files")) return;
+    e.preventDefault();
+    dragDepthRef.current += 1;
+    setDragActive(true);
+  };
+  const handleDragOver = (e: DragEvent<HTMLDivElement>) => {
+    if (!Array.from(e.dataTransfer.types).includes("Files")) return;
+    e.preventDefault();
+  };
+  const handleDragLeave = (e: DragEvent<HTMLDivElement>) => {
+    if (!Array.from(e.dataTransfer.types).includes("Files")) return;
+    e.preventDefault();
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) setDragActive(false);
+  };
+  const handleDrop = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    dragDepthRef.current = 0;
+    setDragActive(false);
+    if (e.dataTransfer.files?.length > 0) {
+      queueFiles(e.dataTransfer.files);
+    }
+  };
+
+  const detachMut = useMutation({
+    mutationFn: (targetThreadId: string) =>
+      api.detachThread(targetThreadId, "owner took over CLI from Web ADE"),
+    onSuccess: (_res, targetThreadId) => {
+      if (targetThreadId === activeId) {
+        void qc.invalidateQueries({ queryKey: ["thread", activeId] });
+      }
+      void qc.invalidateQueries({ queryKey: ["threads"] });
+      void qc.invalidateQueries({ queryKey: ["status"] });
+    },
+    onError: (e: Error) => setErrMsg(e.message),
+  });
+
+  const uploadedAssetIds = useMemo(
+    () => pendingFiles.map((f) => f.assetId).filter((id): id is string => Boolean(id)),
+    [pendingFiles],
+  );
+  const attachmentsReady = pendingFiles.every(f => !f.uploading && !f.error && f.assetId);
+  const threadUnavailable = !!activeId && !detailQ.data;
+
+  const sendMut = useMutation({
+    onMutate: () => ({ threadId, draft, pendingFiles, setDraft, setPendingFiles }),
+    mutationFn: () => {
+      const overridden = hasComposerOverride(override);
+      const effectiveCwd = cwd.trim() || undefined;
+      const assetIds = uploadedAssetIds.length > 0 ? uploadedAssetIds : undefined;
+      const basePrompt = draft.trim() || (assetIds ? "请查看附件内容并给出分析。" : "");
+
+      if (activeId && sess && !overridden && !tierDirty && !forceNewOnDetached) {
+        return api.sendChat({
+          thread_id: activeId,
+          prompt: basePrompt,
+          asset_ids: assetIds,
+          node: nodes.find((n) => n.ID === sess.NodeID)?.Name || undefined,
+          harness: sess.Harness || undefined,
+          model: sess.Model || "default",
+          effort: sess.Effort || "default",
+          cwd: effectiveCwd,
+          permission_mode: permissionMode,
+          write_intent: writeIntent || undefined,
+        });
+      }
+      return api.sendChat({
+        thread_id: activeId,
+        prompt: basePrompt,
+        asset_ids: assetIds,
+        tier: selectedTierId || undefined,
+        node: overridden && override.node ? override.node : undefined,
+        harness: overridden && override.harness ? override.harness : undefined,
+        model: overridden && override.model ? override.model : undefined,
+        effort: overridden && override.effort ? override.effort : undefined,
+        cwd: effectiveCwd,
+        permission_mode: permissionMode,
+        write_intent: writeIntent || undefined,
+        force_new_session: forceNewOnDetached || undefined,
+      });
+    },
+    onSuccess: (res, _, sent) => {
+      void qc.invalidateQueries({ queryKey: ["thread", res.thread_id] });
+      void qc.invalidateQueries({ queryKey: ["threads"] });
+      void qc.invalidateQueries({ queryKey: ["status"] });
+      if (!sent) return;
+      sent.setDraft(current => current === sent.draft ? "" : current);
+      sent.pendingFiles.forEach(releasePreview);
+      sent.setPendingFiles(items => items.filter(item => !sent.pendingFiles.includes(item)));
+      if (sent.threadId !== threadId) return;
+      setErrMsg(null);
+      setForceNewOnDetached(false);
+      setOverride(EMPTY_OVERRIDE);
+      setTierDirty(false);
+      setCwdDirty(false);
+      setPermDirty(false);
+      if (cwd.trim()) {
+        const saved = cwd.trim();
+        setRecentDirs((prev) => (prev.includes(saved) ? prev : [saved, ...prev].slice(0, 8)));
+      }
+      if (replyID || !threadId || threadId !== res.thread_id) navigate(`/c/${res.thread_id}`);
+    },
+    onError: (e: Error) => setErrMsg(e.message),
+  });
+
+  const interruptMut = useMutation({
+    mutationFn: () => api.interruptThread(activeId!, detailQ.data!.session!.ID),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["thread", activeId] }),
+  });
+
+  const resolveMut = useMutation({
+    mutationFn: ({ id, approved }: { id: string; approved: boolean }) =>
+      api.resolveApproval(id, approved),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["thread", activeId] });
+      void qc.invalidateQueries({ queryKey: ["approvals"] });
+      void qc.invalidateQueries({ queryKey: ["status"] });
+    },
+  });
+
+  const msgs = detailQ.data?.messages ?? [];
+  const coverage = detailQ.data?.coverage;
+  const lastMessage = msgs.at(-1);
+  // When a direct status reply already contains the current checklist,
+  // show it just once. The live card returns as soon as a result changes.
+  const coverageInReply = coverage && lastMessage?.SenderType === "assistant" &&
+    lastMessage.Content.endsWith(coverage.slice(coverage.indexOf("\n\n")));
+  const replyLoaded=!!replyID&&msgs.some(m=>m.ID===replyID);
+  useEffect(()=>{
+    if(!replyLoaded)return;
+    const id=requestAnimationFrame(()=>document.getElementById("reply-"+replyID)?.scrollIntoView({block:"center"}));
+    return ()=>cancelAnimationFrame(id);
+  },[replyLoaded,replyID]);
+  const {liveDraft, liveTools, activityNote} = useChatStream(activeId, detailQ.data);
+  const aprs = (detailQ.data?.approvals ?? []).filter((a) => a.Status === "pending");
+  const isRunning = sess?.Status === "running" || detailQ.data?.thread.Status === "running";
+  const isOrphan =
+    sess?.Status === "outcome_unknown" || detailQ.data?.thread.Status === "outcome_unknown";
+  const isDetached = sess?.Status === "detached_external";
+  const composerBlockedByDetach = isDetached && !forceNewOnDetached;
+  const sessNodeName = sess
+    ? (nodes.find((n) => n.ID === sess.NodeID)?.Name ?? sess.NodeID)
+    : "";
+
+  const activeTier = useMemo(
+    () => tiers.find((t) => t.id === selectedTierId) ?? tiers.find((t) => t.is_default) ?? tiers[0],
+    [tiers, selectedTierId],
+  );
+  const activeTierAvail = useMemo(
+    () => (activeTier ? computeTierAvailability(activeTier, nodes) : undefined),
+    [activeTier, nodes],
+  );
+  const activeHarness =
+    override.harness ||
+    (!tierDirty && sess?.Harness ? sess.Harness : activeTierAvail?.activeCandidate?.harness);
+
+  const { toolRunsByMsgId, unattachedPersistedRuns } = useMemo(() => {
+    const byMsg = new Map<string, ToolRunSummary[]>();
+    const loose: ToolRunSummary[] = [];
+    for (const run of persistedToolRuns) {
+      if (run.message_id) {
+        const list = byMsg.get(run.message_id) ?? [];
+        list.push(run);
+        byMsg.set(run.message_id, list);
+      } else {
+        loose.push(run);
+      }
+    }
+    return { toolRunsByMsgId: byMsg, unattachedPersistedRuns: loose };
+  }, [persistedToolRuns]);
+
+  const activeLiveSteps = useMemo(() => {
+    const merged = new Map<string, ToolRunSummary>();
+    for (const r of unattachedPersistedRuns) {
+      merged.set(r.id ?? `${r.tool}-${r.started_at}`, r);
+    }
+    for (const [k, v] of Object.entries(liveTools)) {
+      if (!persistedToolRuns.some(t => t.id === k && t.message_id)) merged.set(k, v);
+    }
+    return Array.from(merged.values());
+  }, [unattachedPersistedRuns, liveTools, persistedToolRuns]);
+
+  useLayoutEffect(() => {
+    followTail.current = !replyID;
+  }, [activeId, replyID]);
+  useLayoutEffect(() => {
+    const el = streamRef.current;
+    if (el && followTail.current && !replyID) el.scrollTop = el.scrollHeight;
+  }, [activeId, replyID, msgs.length, liveDraft, activeLiveSteps.length, mainTab]);
+
+  const allTraceRuns = useMemo(() => {
+    const list = [...persistedToolRuns];
+    for (const v of Object.values(liveTools)) {
+      if (!list.some((x) => x.id && x.id === v.id)) list.push(v);
+    }
+    return list;
+  }, [persistedToolRuns, liveTools]);
+
+  const willHandoff =
+    !!sess &&
+    !!activeId &&
+    (tierDirty ||
+      (override.harness && override.harness !== sess.Harness) ||
+      (override.model && override.model !== (sess.Model || "")) ||
+      (override.effort && override.effort !== (sess.Effort || "")));
+
+  const workStatus = useWorkStatus().data;
+  const headerTitle = activeId
+    ? (detailQ.data?.thread ? threadActivity(detailQ.data.thread, workStatus).title : "对话")
+    : "新对话";
+
+  const canSend =
+    !noOnlineNodes &&
+    !composerBlockedByDetach &&
+    !threadUnavailable &&
+    attachmentsReady &&
+    !sendMut.isPending &&
+    (draft.trim().length > 0 || uploadedAssetIds.length > 0);
+
+  const trackPopOpen = (open: boolean) =>
+    setPopoverOpenCount((c) => Math.max(0, c + (open ? 1 : -1)));
+
+  const handleOpenDiff = useCallback((path?: string) => {
+    setPaneFilePath(path);
+    setDiffTabDismissed(false);
+    setDiffTabOpen(true);
+    setMainTab("diff");
+  }, []);
+
+  const handleNewChat = useCallback(() => {
+    setErrMsg(null);
+    setMobileRailOpen(false);
+    if (threadId) navigate("/c");
+  }, [threadId, navigate]);
+
+  const handleDetach = useCallback(
+    (targetId: string) => {
+      detachMut.mutate(targetId);
+    },
+    [detachMut],
+  );
+
+  return (
+    <div
+      className="relative flex min-h-0 flex-1"
+      onDragEnter={handleDragEnter}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+    >
+      {/* Drag-and-drop full-pane overlay */}
+      {dragActive && (
+        <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-[var(--surface)]/80 backdrop-blur-[2px]">
+          <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--card)] px-8 py-6 text-[var(--ink)]">
+            <Upload className="size-6 text-[var(--ink-2)]" strokeWidth={1.75} />
+            <div className="text-[14px] font-medium">松开以上传图片、音视频或文件</div>
+            <div className="text-[12px] text-[var(--ink-3)]">
+              支持 PNG / JPG / WebP / GIF / Audio / Video / PDF
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Level-2 Quiet Codex Thread Rail (260px, desktop >=1024px) */}
+      <aside className="hidden w-[260px] shrink-0 flex-col border-r border-[var(--border)] bg-[var(--surface-l2)] lg:flex">
+        <ThreadListRail
+          threads={threads}
+          activeId={activeId}
+          activeDiffTotals={diffTotals}
+          onNewChat={handleNewChat}
+          onDetachThread={handleDetach}
+        />
+      </aside>
+
+      {/* Mobile / Tablet Thread Rail Slide-over (<1024px) */}
+      {mobileRailOpen && (
+        <div
+          className="fixed inset-0 z-50 flex bg-black/25 lg:hidden"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setMobileRailOpen(false);
+          }}
+        >
+          <aside className="h-full w-[280px] max-w-[85%] border-r border-[var(--border)] bg-[var(--surface-l2)]">
+            <ThreadListRail
+              threads={threads}
+              activeId={activeId}
+              activeDiffTotals={diffTotals}
+              onSelectThread={() => setMobileRailOpen(false)}
+              onNewChat={handleNewChat}
+              onDetachThread={handleDetach}
+              onCloseMobile={() => setMobileRailOpen(false)}
+            />
+          </aside>
+        </div>
+      )}
+
+      {/* Main Conversation Column */}
+      <div className="flex min-w-0 flex-1 flex-col bg-[var(--surface)]">
+        {/* Compact 40px Single-line Breadcrumb Header */}
+        <header className="flex h-[40px] shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--surface)] px-3.5 max-md:px-2.5">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
+            <IconButton
+              label="打开会话列表"
+              size="sm"
+              className="lg:hidden"
+              onClick={() => setMobileRailOpen(true)}
+              icon={<Menu className="size-4" strokeWidth={1.75} />}
+            />
+            {sess && (worktree?.branch || sessNodeName) && (
+              <>
+                <span className="hidden shrink-0 items-center gap-1.5 rounded-md border border-[var(--hairline)] bg-[var(--fill)] px-1.5 py-[2px] font-mono text-[11px] text-[var(--ink-2)] sm:inline-flex">
+                  <ExecutorLogo executor={sess.Harness} size="xs" variant="glyph" />
+                  <span className="max-w-[190px] truncate">
+                    {[sessNodeName, worktree?.branch].filter(Boolean).join(" · ")}
+                  </span>
+                </span>
+                <span className="hidden shrink-0 text-[12px] text-[var(--ink-3)] sm:inline">/</span>
+              </>
+            )}
+            <h1 className="m-0 min-w-0 truncate text-[13px] font-semibold tracking-tight text-[var(--ink)]">
+              {headerTitle}
+            </h1>
+            {worktree && sess && !diffTabOpen && (
+              <button
+                type="button"
+                onClick={() => handleOpenDiff()}
+                className="inline-flex h-[20px] shrink-0 items-center gap-1 rounded-[5px] bg-[var(--fill)] px-1.5 font-mono text-[11px] tabular-nums transition-colors hover:bg-[var(--fill-strong)]"
+                title="打开代码改动标签页"
+              >
+                {diffTotals ? (
+                  <>
+                    <span className="text-[var(--success-fg)]">+{diffTotals.added}</span>
+                    <span className="text-[var(--danger-fg)]">-{diffTotals.removed}</span>
+                  </>
+                ) : (
+                  <span className="text-[var(--ink-2)]">代码改动</span>
+                )}
+              </button>
+            )}
+          </div>
+
+          <div className="flex shrink-0 items-center gap-0.5">
+            {detailQ.data?.thread && <ThreadMission key={detailQ.data.thread.ID} thread={detailQ.data.thread} />}
+            <Tooltip content="新建对话" side="bottom">
+              <IconButton
+                label="新建对话"
+                size="sm"
+                className="lg:hidden"
+                onClick={handleNewChat}
+                icon={<Plus className="size-4" strokeWidth={1.75} />}
+              />
+            </Tooltip>
+            {isRunning && sess && (
+              <Tooltip content="中断执行" side="bottom">
+                <IconButton
+                  label="中断执行"
+                  size="sm"
+                  onClick={() => interruptMut.mutate()}
+                  icon={<Square className="size-3.5" strokeWidth={1.75} />}
+                />
+              </Tooltip>
+            )}
+            <Tooltip content="辅助信息与工程详情" side="bottom">
+              <IconButton
+                label="辅助信息与工程详情"
+                size="sm"
+                onClick={() => {
+                  setPaneFilePath(undefined);
+                  setPaneTab(worktree ? "sources" : "sources");
+                  setPaneConfirm(null);
+                  setPaneOpen((v) => !v);
+                }}
+                icon={<PanelRight className="size-4" strokeWidth={1.75} />}
+              />
+            </Tooltip>
+          </div>
+        </header>
+
+        {replyID && <div className="flex items-center justify-between gap-2 bg-[var(--working-soft)] px-4 py-2 text-[12px]">
+          <span>{replyLoaded?"正在查看历史执行结果":"未找到本次回复"}</span>
+          <button className="text-[var(--working-fg)]" onClick={()=>navigate("/c/"+activeId)}>返回最新对话</button>
+        </div>}
+        {/* On-demand Main Area Tab Bar (only Chat + optional Diff, zero telemetry report tab) */}
+        {(diffTabOpen || worktree?.branch) && (
+          <div
+            role="tablist"
+            aria-label="主区视图标签"
+            data-main-tabbar
+            className="flex h-[34px] shrink-0 items-center gap-1 overflow-x-auto border-b border-[var(--border)] bg-[var(--surface)] px-3"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mainTab === "chat"}
+              onClick={() => setMainTab("chat")}
+              className={`inline-flex h-[26px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[6px] px-2.5 text-[12px] transition-colors ${
+                mainTab === "chat"
+                  ? "bg-[var(--fill-strong)] font-medium text-[var(--ink)]"
+                  : "text-[var(--ink-3)] hover:bg-[var(--fill)] hover:text-[var(--ink-2)]"
+              }`}
+            >
+              <MessagesSquare className="size-3.5 shrink-0" strokeWidth={1.75} />
+              <span>对话</span>
+            </button>
+
+            {diffTabOpen && (
+              <div
+                className={`inline-flex h-[26px] shrink-0 items-center gap-1 rounded-[6px] pl-2.5 pr-1 text-[12px] transition-colors ${
+                  mainTab === "diff"
+                    ? "bg-[var(--fill-strong)] font-medium text-[var(--ink)]"
+                    : "text-[var(--ink-3)] hover:bg-[var(--fill)] hover:text-[var(--ink-2)]"
+                }`}
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mainTab === "diff"}
+                  data-tab-diff
+                  onClick={() => setMainTab("diff")}
+                  className="inline-flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <FileDiff className="size-3.5 shrink-0" strokeWidth={1.75} />
+                  <span>代码改动</span>
+                  {diffTotals && (
+                    <span className="inline-flex items-center gap-1 font-mono text-[10.5px] tabular-nums">
+                      <span className="text-[var(--success-fg)]">+{diffTotals.added}</span>
+                      <span className="text-[var(--danger-fg)]">-{diffTotals.removed}</span>
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  aria-label="关闭代码改动标签"
+                  onClick={() => {
+                    setDiffTabOpen(false);
+                    setDiffTabDismissed(true);
+                    if (mainTab === "diff") setMainTab("chat");
+                  }}
+                  className="inline-flex size-4 items-center justify-center rounded text-[var(--ink-3)] hover:bg-[var(--fill-strong)] hover:text-[var(--ink)]"
+                >
+                  <X className="size-3" strokeWidth={1.75} />
+                </button>
+              </div>
+            )}
+
+            {!diffTabOpen && (
+              <Tooltip content="重新打开代码改动" side="bottom">
+                <button
+                  type="button"
+                  aria-label="打开代码改动标签"
+                  onClick={() => handleOpenDiff()}
+                  className="inline-flex size-6 shrink-0 items-center justify-center rounded-[6px] text-[var(--ink-3)] transition-colors hover:bg-[var(--fill)] hover:text-[var(--ink)]"
+                >
+                  <Plus className="size-3.5" strokeWidth={1.75} />
+                </button>
+              </Tooltip>
+            )}
+          </div>
+        )}
+
+        {mainTab === "diff" && diffTabOpen ? (
+          <WorktreeDrawer
+            open
+            mode="tab"
+            onClose={() => {
+              setDiffTabOpen(false);
+              setDiffTabDismissed(true);
+              setMainTab("chat");
+            }}
+            session={sess}
+            nodeName={sessNodeName}
+            threadId={activeId}
+            worktree={worktree}
+            toolRuns={allTraceRuns}
+            messages={msgs}
+            undoRefs={undoRefs}
+            initialTab="diff"
+            initialFilePath={paneFilePath}
+          />
+        ) : (
+        <>
+        {/* Scroll viewport wrapper so floating scroll-down button sits STRICTLY above composer */}
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <div
+            ref={streamRef}
+            onScroll={handleStreamScroll}
+            className="flex-1 overflow-y-auto overflow-x-hidden px-5 py-7 max-md:px-3.5 max-md:py-4"
+          >
+            <div className="mx-auto flex max-w-[740px] flex-col gap-6 pb-16">
+              {!activeId ? (
+                <div className="flex flex-col items-center justify-center py-16 text-center">
+                  <h2 className="m-0 text-[18px] font-semibold tracking-tight text-[var(--ink)]">
+                    想推进什么任务？
+                  </h2>
+                  <p className="mt-2 max-w-[440px] text-[13px] leading-relaxed text-[var(--ink-2)]">
+                    直接提问、粘贴截图或拖入文件即可开始；仅在需要改代码或运行命令时，按需在下方绑定目录或切换权限模式。
+                  </p>
+                </div>
+              ) : detailQ.isError && !detailQ.data ? (
+                <div role="alert" className="flex items-center gap-3 text-[13px] text-[var(--danger-fg)]">
+                  对话加载失败，请检查链接或重试。
+                  <Button size="sm" variant="secondary" onClick={() => void detailQ.refetch()}>重试</Button>
+                </div>
+              ) : detailQ.isLoading ? (
+                <div className="flex items-center gap-2 text-[13px] text-[var(--ink-3)]">
+                  <Spinner size={14} /> 加载对话…
+                </div>
+              ) : (
+                <>
+                  {sess?.HandoffFromSessionID && (
+                    <Card className="p-3">
+                      <div className="flex items-start gap-2.5 text-[12.5px]">
+                        <Info
+                          className="mt-0.5 size-4 shrink-0 text-[var(--working-fg)]"
+                          strokeWidth={1.75}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="font-medium text-[var(--ink)]">已切换到新会话</div>
+                          <div className="mt-0.5 text-[12px] text-[var(--ink-2)]">
+                            来源 <code className="font-mono text-[11px]">{sess.HandoffFromSessionID}</code>（保留任务摘要，完整历史可在上方查看）。
+                          </div>
+                        </div>
+                      </div>
+                    </Card>
+                  )}
+
+                  {isOrphan && (
+                    <Card className="p-3.5" data-orphan-banner>
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                          <Info
+                            className="mt-0.5 size-4 shrink-0 text-[var(--ink-3)]"
+                            strokeWidth={1.75}
+                          />
+                          <div className="min-w-0">
+                            <div className="text-[13px] font-semibold text-[var(--ink)]">
+                              会话因重启中断 · 已自动释放槽位
+                            </div>
+                            <div className="mt-0.5 text-[12.5px] text-[var(--ink-2)]">
+                              历史记录已完整保留，可直接继续追问或开启新对话。
+                            </div>
+                          </div>
+                        </div>
+                        <Button variant="secondary" size="sm" onClick={handleNewChat}>
+                          新建会话
+                        </Button>
+                      </div>
+                    </Card>
+                  )}
+
+                  {isDetached && (
+                    <Card className="p-3.5">
+                      <div className="flex flex-wrap items-center justify-between gap-3 text-[12.5px]">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2 font-semibold text-[var(--ink)]">
+                            <Terminal className="size-3.5 text-[var(--ink-3)]" strokeWidth={1.75} />
+                            <span>已进入终端接管态</span>
+                          </div>
+                          <div className="mt-0.5 truncate font-mono text-[11px] text-[var(--ink-3)]">
+                            {sess?.CLIResumeCmd || "Hub 已停止继续写入此会话，避免覆盖终端操作。"}
+                          </div>
+                        </div>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => setForceNewOnDetached(true)}
+                        >
+                          {forceNewOnDetached ? "已解锁新会话" : "强制开启新会话"}
+                        </Button>
+                      </div>
+                    </Card>
+                  )}
+
+                  {msgs.map((m) => {
+                    if (m.Recalled) {
+                      return (
+                        <div
+                          key={m.ID}
+                          className="inline-flex items-center gap-2 self-start rounded-lg border border-dashed border-[var(--border-strong)] px-3 py-1.5 text-[12px] italic text-[var(--ink-3)]"
+                        >
+                          <Ban className="size-3.5 shrink-0" strokeWidth={1.75} />
+                          <span>该飞书消息已撤回 · 正文已隐藏</span>
+                        </div>
+                      );
+                    }
+
+                    if (m.SenderType === "user") {
+                      return (
+                        <div key={m.ID} className="flex flex-col items-end gap-2">
+                          {m.Attachments && m.Attachments.length > 0 && (
+                            <MessageAttachments attachments={m.Attachments} align="end" />
+                          )}
+                          {m.Content && <UserMessageBubble content={m.Content} />}
+                        </div>
+                      );
+                    }
+
+                    if (m.SenderType === "system") {
+                      const isOrphanMsg =
+                        m.SenderID === "hub" &&
+                        /会话因.*中断|outcome_unknown|槽位已释放/.test(m.Content);
+                      if (isOrphanMsg) {
+                        if (isOrphan) return null;
+                        return (
+                          <div
+                            key={m.ID}
+                            data-historical-interrupt
+                            className="flex items-center gap-3 py-1 text-[11.5px] text-[var(--ink-3)]"
+                          >
+                            <span className="h-px flex-1 bg-[var(--hairline)]" />
+                            <span>上一轮执行因服务重启或断连中断</span>
+                            <span className="h-px flex-1 bg-[var(--hairline)]" />
+                          </div>
+                        );
+                      }
+                      return (
+                        <Card key={m.ID} className="p-3">
+                          <div className="flex items-start gap-2.5 text-[13px]">
+                            <AlertCircle
+                              className="mt-0.5 size-4 shrink-0 text-[var(--ink-3)]"
+                              strokeWidth={1.75}
+                            />
+                            <div className="min-w-0 flex-1 break-words text-[12.5px] text-[var(--ink-2)]">
+                              {sanitizeDisplayText(m.Content)}
+                            </div>
+                          </div>
+                        </Card>
+                      );
+                    }
+
+                    const senderHarness = harnessShortFromSender(m.SenderID, sess?.Harness);
+                    const senderLabel =
+                      HARNESS_DISPLAY[senderHarness]?.label || m.SenderID || m.SenderType;
+                    const stepRuns = toolRunsByMsgId.get(m.ID) ?? [];
+
+                    return (
+                      <div key={m.ID} id={"reply-"+m.ID} className={"group flex min-w-0 flex-col gap-2"+(m.ID===replyID?" rounded-lg bg-[var(--working-soft)] p-3":"")}>
+                        {m.ID===replyID&&<span className="text-[12px] text-[var(--working-fg)]">本次执行结果</span>}
+                        <div className="flex items-center gap-2 text-[12px] text-[var(--ink-3)]">
+                          <ExecutorLogo executor={senderHarness} size="xs" variant="glyph" />
+                          <span className="font-medium text-[var(--ink-2)]">{senderLabel}</span>
+                          {m.Truncated && (
+                            <Badge size="sm" tone="warning">
+                              报告已截断 ≤4000 tok
+                            </Badge>
+                          )}
+                          {m.Content && (
+                            <div className="ml-auto opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 max-md:opacity-100">
+                              <AssistantCopyButton text={m.Content} />
+                            </div>
+                          )}
+                        </div>
+
+                        <TurnTimeline steps={stepRuns} answer={m.Content} expanded={expandedGroups}
+                          onToggle={toggleGroup} onOpenDiff={handleOpenDiff} />
+
+                        {m.Attachments && m.Attachments.length > 0 && (
+                          <MessageAttachments attachments={m.Attachments} align="start" />
+                        )}
+
+                        {m.Truncated && m.TranscriptRef && (
+                          <div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedTrunc((prev) => ({ ...prev, [m.ID]: !prev[m.ID] }))
+                              }
+                              className="flex w-full items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-[12px] text-[var(--ink-2)] hover:bg-[var(--fill)]"
+                            >
+                              <span className="truncate font-mono text-[11px]">
+                                完整记录引用: {m.TranscriptRef}
+                              </span>
+                              {expandedTrunc[m.ID] ? (
+                                <ChevronUp className="size-3.5" strokeWidth={1.75} />
+                              ) : (
+                                <ChevronDown className="size-3.5" strokeWidth={1.75} />
+                              )}
+                            </button>
+                            {expandedTrunc[m.ID] && (
+                              <WrappableCodeBlock
+                                code={m.TranscriptRef}
+                                language="bash"
+                                filename="transcript_ref"
+                                defaultWrap
+                              />
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+
+                  {(isRunning || liveDraft || activeLiveSteps.length > 0) && (
+                    <TurnTimeline steps={activeLiveSteps} answer={liveDraft} expanded={expandedGroups}
+                      onToggle={toggleGroup} active={isRunning || sess?.Status === "waiting_approval"}
+                      note={activityNote} onOpenDiff={handleOpenDiff} />
+                  )}
+
+                  {coverage && !coverageInReply && (
+                    <Card className="min-w-0 p-3 [&_a]:underline [&_a]:underline-offset-2" data-coverage>
+                      <h3 className="mb-2 text-[13px] font-semibold">交接清单 · 最新进度</h3>
+                      <MarkdownMessage content={coverage} />
+                    </Card>
+                  )}
+                  <ThreadProgress key={activeId} id={detailQ.data?.thread.MissionID} thread={activeId} />
+                  {aprs.map((a) => {
+                    const info = presentApproval(a, { nodeName: sessNodeName });
+                    return (
+                      <Card key={a.ID} className="p-4" data-approval-card>
+                        <div className="flex flex-col gap-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2 text-[13.5px] font-semibold">
+                              <Stamp className="size-3.5 text-[var(--ink-2)]" strokeWidth={1.75} />
+                              <span>等待审批</span>
+                              <Badge size="sm" tone="warning" dot>
+                                {info.kindLabel}
+                              </Badge>
+                            </div>
+                            {info.nodeLabel && <Badge size="sm">{info.nodeLabel}</Badge>}
+                          </div>
+                          <div className="text-[13.5px] font-medium leading-snug text-[var(--ink)]">
+                            {info.title}
+                          </div>
+                          {(info.command || info.target) && (
+                            <div className="flex flex-col gap-1">
+                              <div className="max-h-[120px] overflow-x-auto overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-[var(--border)] bg-[var(--sunken)] px-3 py-2 font-mono text-[12px] text-[var(--ink)]">
+                                {info.command ? `$ ${info.command}` : info.target}
+                              </div>
+                              {info.cwd && (
+                                <div className="truncate font-mono text-[11px] text-[var(--ink-3)]" title={info.cwd}>
+                                  目录：{info.cwd}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                          {info.detail && (
+                            <div className="text-[12.5px] text-[var(--ink-2)]">{info.detail}</div>
+                          )}
+                          <details className="text-[12px] text-[var(--ink-3)]">
+                            <summary className="cursor-pointer select-none hover:text-[var(--ink-2)]">
+                              查看原始请求数据
+                            </summary>
+                            <div className="mt-2">
+                              <WrappableCodeBlock
+                                code={info.rawJson}
+                                language="json"
+                                filename="approval.json"
+                                defaultWrap
+                                maxHeight={200}
+                              />
+                            </div>
+                          </details>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1.5 text-[11.5px] text-[var(--ink-3)]">
+                              快捷键 <Kbd keys={["mod", "enter"]} />
+                            </span>
+                            <div className="flex gap-2">
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => resolveMut.mutate({ id: a.ID, approved: false })}
+                              >
+                                拒绝
+                              </Button>
+                              <Button
+                                variant="primary"
+                                size="sm"
+                                onClick={() => resolveMut.mutate({ id: a.ID, approved: true })}
+                              >
+                                批准
+                              </Button>
+                            </div>
+                          </div>
+                        </div>
+                      </Card>
+                    );
+                  })}
+                </>
+              )}
+            </div>
+          </div>
+
+          {showScrollDown && (
+            <button
+              type="button"
+              onClick={scrollToBottom}
+              aria-label="滚动到最新消息"
+              className="alex-float-down absolute bottom-3 left-1/2 z-10 inline-flex size-8 -translate-x-1/2 items-center justify-center rounded-full bg-[var(--card)] text-[var(--ink-2)] transition-colors hover:text-[var(--ink)]"
+            >
+              <ArrowDown className="size-4" strokeWidth={1.75} />
+            </button>
+          )}
+        </div>
+
+        {/* Codex Floating Composer Dock (INNER controls + OUTER 11px quiet status bar) */}
+        <div className="shrink-0 bg-[var(--surface)] px-5 pb-3 pt-1.5 max-md:border-t max-md:border-[var(--hairline)] max-md:px-3 max-md:pb-2.5">
+          <div className="mx-auto flex max-w-[740px] flex-col gap-1.5">
+            {permissionMode === "bypass" && !bypassDismissed && popoverOpenCount === 0 && (
+              <BypassRiskBanner
+                onReset={() => {
+                  setPermissionMode("default");
+                  setPermDirty(true);
+                  setBypassDismissed(false);
+                }}
+                onDismiss={() => setBypassDismissed(true)}
+              />
+            )}
+
+            <div
+              className="alex-composer-card flex flex-col gap-2 rounded-[14px] bg-[var(--card)] px-3 pb-2 pt-2.5"
+              data-bypass={permissionMode === "bypass" ? "true" : undefined}
+            >
+              {willHandoff && (
+                <div className="rounded-md bg-[var(--fill)] px-2.5 py-1 text-[11.5px] text-[var(--ink-2)]">
+                  配置已变更，发送后将开启新会话并继承工作状态
+                </div>
+              )}
+
+              <PendingAttachmentChips items={pendingFiles} onRemove={removePending} />
+
+              <div className="flex items-start gap-1.5">
+                <div className="min-w-0 flex-1">
+                  <TextArea
+                    value={draft}
+                    onChange={(e) => setDraft(e.target.value)}
+                    onPaste={handlePaste}
+                    disabled={noOnlineNodes || composerBlockedByDetach || threadUnavailable}
+                    placeholder={
+                      noOnlineNodes
+                        ? "请先上线至少一个计算节点后再发送消息…"
+                        : composerBlockedByDetach
+                          ? "当前会话已脱离接管，请先点击上方「强制开启新会话」…"
+                          : isRunning
+                            ? "会话运行中，发送将作为中途引导…"
+                            : activeId
+                              ? "继续对话，或拖入/粘贴图片与文件…"
+                              : "描述任务，或拖入/粘贴图片与文件…"
+                    }
+                    minRows={composerExpanded ? 5 : 1}
+                    maxRows={composerExpanded ? 12 : 5}
+                    onKeyDown={(e) => {
+                      if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && canSend) {
+                        e.preventDefault();
+                        sendMut.mutate();
+                      }
+                    }}
+                  />
+                </div>
+                <Tooltip content={composerExpanded ? "收起输入框高度" : "展开输入框高度"} side="left">
+                  <button
+                    type="button"
+                    aria-label={composerExpanded ? "收起输入框高度" : "展开输入框高度"}
+                    onClick={() => setComposerExpanded((v) => !v)}
+                    className="mt-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-md text-[var(--ink-3)] transition-colors hover:bg-[var(--fill)] hover:text-[var(--ink)]"
+                  >
+                    {composerExpanded ? (
+                      <Minimize2 className="size-3.5" strokeWidth={1.75} />
+                    ) : (
+                      <Maximize2 className="size-3.5" strokeWidth={1.75} />
+                    )}
+                  </button>
+                </Tooltip>
+              </div>
+
+              <div className="flex flex-nowrap items-end justify-between gap-2">
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-0.5">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    multiple
+                    accept="image/*,audio/*,video/*,.pdf,.txt,.md,.json,.csv,.zip"
+                    className="hidden"
+                    onChange={(e) => {
+                      if (e.target.files) queueFiles(e.target.files);
+                      e.target.value = "";
+                    }}
+                  />
+                  <Tooltip content="添加附件（支持拖拽与粘贴截图）" side="top">
+                    <button
+                      type="button"
+                      disabled={noOnlineNodes || composerBlockedByDetach || threadUnavailable}
+                      onClick={() => fileInputRef.current?.click()}
+                      aria-label="添加附件"
+                      className="inline-flex size-7 shrink-0 items-center justify-center rounded-[7px] text-[var(--ink-2)] transition-colors hover:bg-[var(--fill)] hover:text-[var(--ink)] disabled:opacity-45"
+                    >
+                      <Plus className="size-4" strokeWidth={1.75} />
+                    </button>
+                  </Tooltip>
+
+                  <ModelNodePopover
+                    tiers={tiers}
+                    nodes={nodes}
+                    selectedTierId={selectedTierId}
+                    onTierChange={(id) => {
+                      setSelectedTierId(id);
+                      if (activeId && sess) setTierDirty(true);
+                    }}
+                    override={override}
+                    onOverrideChange={setOverride}
+                    sessionHint={
+                      activeId && sess && !tierDirty
+                        ? {
+                            node: sessNodeName,
+                            harness: sess.Harness,
+                            model: sess.Model,
+                            effort: sess.Effort,
+                          }
+                        : undefined
+                    }
+                    disabled={noOnlineNodes}
+                    onOpenChange={trackPopOpen}
+                  />
+
+                  <PermissionModePicker
+                    value={permissionMode}
+                    onChange={(next) => {
+                      if (next === "bypass" && permissionMode !== "bypass") {
+                        setBypassDismissed(false);
+                      } else if (next !== "bypass") {
+                        setBypassDismissed(false);
+                      }
+                      setPermissionMode(next);
+                      setPermDirty(true);
+                    }}
+                    capabilities={capabilities}
+                    activeHarness={activeHarness}
+                    disabled={noOnlineNodes}
+                    popoverSide="top"
+                    onOpenChange={trackPopOpen}
+                  />
+                </div>
+
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <ContextUsageRing
+                    usage={sessionUsage}
+                    onNavigateTelemetry={() => navigate("/telemetry")}
+                    onOpenChange={trackPopOpen}
+                  />
+
+                  {isRunning && sess && !draft.trim() && uploadedAssetIds.length === 0 ? (
+                    <button
+                      type="button"
+                      aria-label="停止执行"
+                      onClick={() => interruptMut.mutate()}
+                      className="inline-flex size-[30px] shrink-0 items-center justify-center rounded-full bg-[var(--primary)] text-[var(--on-primary)] transition-transform hover:opacity-90 active:scale-95"
+                    >
+                      <Square className="size-3" strokeWidth={1.75} fill="currentColor" />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      aria-label="发送消息"
+                      disabled={!canSend}
+                      onClick={() => sendMut.mutate()}
+                      className="inline-flex size-[30px] shrink-0 items-center justify-center rounded-full bg-[var(--primary)] text-[var(--on-primary)] transition-transform hover:opacity-90 active:scale-95 disabled:opacity-35"
+                    >
+                      <ArrowUp className="size-4" strokeWidth={1.75} />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {errMsg && <div className="text-[12px] text-[var(--danger-fg)]">{errMsg}</div>}
+            </div>
+
+            {/* Quiet 11px OUTER Status Bar */}
+            <div
+              data-composer-meta
+              className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1 text-[11px] text-[var(--ink-3)]"
+            >
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+                {(sessNodeName || override.node) && (
+                  <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                    <Monitor className="size-3 shrink-0" strokeWidth={1.75} />
+                    <span>{sessNodeName || override.node}</span>
+                  </span>
+                )}
+                <WorkdirPicker
+                  cwd={cwd}
+                  onCwdChange={(next) => {
+                    setCwd(next);
+                    setCwdDirty(true);
+                  }}
+                  writeIntent={writeIntent}
+                  onWriteIntentChange={setWriteIntent}
+                  recentDirs={recentDirs}
+                  nodeName={sessNodeName || override.node}
+                  worktreeBranch={worktree?.branch}
+                  disabled={noOnlineNodes}
+                  popoverSide="top"
+                  compact
+                  onOpenChange={trackPopOpen}
+                />
+                {worktree?.branch && (
+                  <span className="inline-flex items-center gap-1 whitespace-nowrap font-mono">
+                    <span className="truncate">{worktree.branch}</span>
+                    {worktree.base_ref && <span className="opacity-70">from {worktree.base_ref}</span>}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                {sessionUsage && sessionUsage.turns > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => navigate("/telemetry")}
+                    title="查看可观测"
+                    className="inline-flex items-center gap-1 whitespace-nowrap rounded px-1 py-0.5 font-mono text-[11px] tabular-nums text-[var(--ink-3)] transition-colors hover:bg-[var(--fill)] hover:text-[var(--ink-2)]"
+                  >
+                    <span>{formatTokens(sessionUsage.total_tokens)} tok</span>
+                    {sessionUsage.cost_usd > 0 && (
+                      <>
+                        <span className="opacity-50">·</span>
+                        <span>估 ${sessionUsage.cost_usd.toFixed(2)}</span>
+                      </>
+                    )}
+                    <span className="opacity-50">·</span>
+                    <span>缓存 {Math.round(sessionUsage.cache_hit_rate * 100)}%</span>
+                  </button>
+                )}
+                {sess && !isDetached && (
+                  <button
+                    type="button"
+                    disabled={detachMut.isPending}
+                    onClick={() => detachMut.mutate(activeId!)}
+                    className="inline-flex items-center gap-1 whitespace-nowrap rounded px-1 py-0.5 text-[11px] text-[var(--ink-3)] transition-colors hover:bg-[var(--fill)] hover:text-[var(--ink-2)] disabled:opacity-45"
+                  >
+                    <Terminal className="size-3 shrink-0" strokeWidth={1.75} />
+                    <span>终端接管</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+        </>
+        )}
+      </div>
+
+      {/* Desktop Right Split Pane (slide-over on <lg mobile) */}
+      <WorktreeDrawer
+        open={paneOpen}
+        onClose={() => {
+          setPaneOpen(false);
+          setPaneConfirm(null);
+          setPaneFilePath(undefined);
+        }}
+        session={sess}
+        nodeName={sessNodeName}
+        threadId={activeId}
+        worktree={worktree}
+        toolRuns={allTraceRuns}
+        messages={msgs}
+        undoRefs={undoRefs}
+        initialTab={paneTab}
+        initialFilePath={paneFilePath}
+        initialConfirm={paneConfirm}
+      />
+    </div>
+  );
+}

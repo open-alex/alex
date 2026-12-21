@@ -1,52 +1,66 @@
-SHELL := /bin/sh
-PATH := $(shell go env GOPATH)/bin:$(PATH)
-export PATH
+.PHONY: build build-web build-releases test lint e2e e2e-replay e2e-live soak-quick eval eval-compare clean
 
-.PHONY: all gen gen-proto gen-openapi gen-ts build-web fmt vet lint test build upgrade check-drift ci
-
-all: build
-
-gen: gen-proto gen-openapi gen-ts
-
-gen-proto:
-	@mkdir -p api/gen/nodepb
-	protoc --proto_path=api/proto \
-		--go_out=api/gen/nodepb --go_opt=paths=source_relative \
-		api/proto/node.proto
-
-gen-openapi:
-	@mkdir -p api/gen/openapi
-	oapi-codegen -config api/oapi-codegen.yaml api/openapi.yaml
-
-gen-ts:
-	pnpm --dir web run gen:api
+BIN := ./bin/alex
 
 build-web:
-	pnpm --dir web run build
+	npm --prefix web run build
 
-fmt:
-	gofmt -s -w .
+build: build-web
+	@mkdir -p bin
+	go build -o $(BIN) ./cmd/alex
 
-vet:
-	go vet ./...
+build-releases: build-web
+	@mkdir -p bin/releases
+	@for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64; do \
+		os=$${target%/*}; arch=$${target#*/}; \
+		echo "Building bin/releases/alex-$$os-$$arch ..."; \
+		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -o bin/releases/alex-$$os-$$arch ./cmd/alex || exit 1; \
+	done
+
+test:
+	go test -race ./...
 
 lint:
 	golangci-lint run ./...
 
-test:
-	go test -race -count=1 ./...
+e2e:
+	bash tests/ux/run.sh e2e
 
-build: build-web
-	@mkdir -p bin
-	go build -o bin/alex ./cmd/alex
+e2e-replay:
+	go test -race -v ./internal/adapter/... -run TestReplay
 
-upgrade:
-	go run ./cmd/alex upgrade $(UPGRADE_ARGS)
+soak-quick:
+	go test -race -v ./internal/hub/... -run TestAcceleratedSoak72hSimulated
 
-check-drift: gen
-	git diff --exit-code -- api/gen web/src/api/schema.gen.ts
+e2e-live:
+	bash tests/ux/run.sh live
 
-ci: vet lint test check-drift
-	pnpm --dir web run typecheck
-	python3 scripts/affectui-pull.py --verify-headers
-	@test -z "$$(gofmt -s -l .)" || (echo "Unformatted files:" && gofmt -s -l . && exit 1)
+eval: build
+	$(BIN) eval run --suite evals/suite_v1.yaml --out evals/results/candidate.json
+
+eval-compare: eval
+	$(BIN) eval compare evals/results/baseline_v0.1.json evals/results/candidate.json
+
+clean:
+	rm -rf bin .alex-test
+
+.PHONY: regression regression-ui regression-feishu regression-mbp
+regression:
+	bash tests/ux/run.sh all
+
+regression-ui:
+	bash tests/ux/run.sh ui
+
+regression-feishu:
+	bash tests/ux/run.sh feishu
+
+regression-mbp:
+	bash tests/ux/run.sh mbp
+
+.PHONY: regression-watch
+regression-watch:
+	node tests/ux/watch.js
+
+.PHONY: litestream-check
+litestream-check:
+	go test -tags litestream -count=1 -v ./internal/hub -run '^TestLitestreamRestoreWAL$$'

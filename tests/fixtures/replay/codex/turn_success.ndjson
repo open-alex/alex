@@ -1,0 +1,10 @@
+{"jsonrpc":"2.0","id":2,"result":{"model":"codex-model-replay","thread":{"id":"thr-replay-001"}}}
+{"jsonrpc":"2.0","method":"turn/started","params":{"turn":{"id":"turn-replay-001"}}}
+{"jsonrpc":"2.0","id":9001,"method":"mcpServer/elicitation/request","params":{"serverName":"alex","toolName":"alex_history_recent"}}
+{"jsonrpc":"2.0","id":9002,"method":"item/commandExecution/requestApproval","params":{"command":"echo replay-check"}}
+{"jsonrpc":"2.0","method":"item/agentMessage/delta","params":{"delta":"Codex "}}
+{"jsonrpc":"2.0","method":"item/agentMessage/delta","params":{"delta":"Replay OK"}}
+{"jsonrpc":"2.0","method":"item/completed","params":{"item":{"type":"agentMessage","text":"Codex Replay OK"}}}
+{"jsonrpc":"2.0","method":"thread/compacted","params":{"threadId":"thr-replay-001"}}
+{"jsonrpc":"2.0","method":"thread/tokenUsage/updated","params":{"tokenUsage":{"total":{"inputTokens":200,"cachedInputTokens":150,"cacheWriteInputTokens":25,"outputTokens":18}}}}
+{"jsonrpc":"2.0","method":"turn/completed","params":{"turn":{"id":"turn-replay-001","status":"completed"}}}

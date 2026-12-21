@@ -1,0 +1,639 @@
+package node
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	_ "modernc.org/sqlite"
+
+	"github.com/open-alex/alex/internal/protocol"
+)
+
+const (
+	defaultFSReadMaxBytes = 4096
+	hardFSReadMaxBytes    = 64 * 1024
+)
+
+// WorktreeRecord mirrors a row from a Node's journal.db `active_worktrees` table
+// enriched with live git inspection fields when available.
+type WorktreeRecord struct {
+	Node         string `json:"node,omitempty"`
+	JournalPath  string `json:"journal_path,omitempty"`
+	SessionID    string `json:"session_id"`
+	WorktreePath string `json:"worktree_path"`
+	RepoRoot     string `json:"repo_root"`
+	CreatedAt    string `json:"created_at"`
+	Exists       bool   `json:"exists"`
+	Dirty        bool   `json:"dirty"`
+	AheadCommits int    `json:"ahead_commits"`
+}
+
+// WorktreeFileStat summarizes line additions/deletions for a single file in a diff.
+type WorktreeFileStat struct {
+	Path    string `json:"path"`
+	Added   int    `json:"added"`
+	Removed int    `json:"removed"`
+	Status  string `json:"status"` // "modified" | "added" | "deleted" | "untracked"
+}
+
+// WorktreeDiff holds git diff and untracked file status for a session worktree.
+type WorktreeDiff struct {
+	SessionID    string             `json:"session_id"`
+	WorktreePath string             `json:"worktree_path"`
+	RepoRoot     string             `json:"repo_root"`
+	Branch       string             `json:"branch,omitempty"`
+	BaseRef      string             `json:"base_ref,omitempty"`
+	Diff         string             `json:"diff"`
+	Files        []WorktreeFileStat `json:"files,omitempty"`
+	Untracked    []string           `json:"untracked,omitempty"`
+	Dirty        bool               `json:"dirty"`
+	AheadCommits int                `json:"ahead_commits"`
+}
+
+// WorktreeMergeResult summarizes a merge from a session worktree into its repo_root.
+type WorktreeMergeResult struct {
+	SessionID    string   `json:"session_id"`
+	WorktreePath string   `json:"worktree_path"`
+	RepoRoot     string   `json:"repo_root"`
+	MergedCommit bool     `json:"merged_commit"`
+	AppliedPatch bool     `json:"applied_patch"`
+	CopiedFiles  []string `json:"copied_files,omitempty"`
+	Cleaned      bool     `json:"cleaned"`
+}
+
+// SafeGitArgs returns mandatory git global flags ensuring untrusted repositories
+// cannot execute arbitrary hooks or fsmonitor helpers on Node hosts.
+func SafeGitArgs(args ...string) []string {
+	base := []string{"-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"}
+	return append(base, args...)
+}
+
+func ProbeGitRoot(ctx context.Context, dir string) (string, bool) {
+	args := SafeGitArgs("-C", dir, "rev-parse", "--show-toplevel")
+	cmd := exec.CommandContext(ctx, "git", args...)
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	if err := cmd.Run(); err != nil {
+		return "", false
+	}
+	root := strings.TrimSpace(out.String())
+	if root == "" {
+		return "", false
+	}
+	return root, true
+}
+
+func CreateWorktree(ctx context.Context, gitRoot, destPath string) error {
+	if err := os.MkdirAll(filepath.Dir(destPath), 0o755); err != nil {
+		return err
+	}
+	args := SafeGitArgs("-C", gitRoot, "worktree", "add", "--detach", destPath, "HEAD")
+	cmd := exec.CommandContext(ctx, "git", args...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("git worktree add: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	return nil
+}
+
+func RemoveWorktree(ctx context.Context, gitRoot, destPath string) error {
+	args := SafeGitArgs("-C", gitRoot, "worktree", "remove", "--force", destPath)
+	cmd := exec.CommandContext(ctx, "git", args...)
+	if output, err := cmd.CombinedOutput(); err != nil {
+		if _, statErr := os.Stat(destPath); os.IsNotExist(statErr) {
+			return nil
+		}
+		return fmt.Errorf("git worktree remove: %w: %s", err, strings.TrimSpace(string(output)))
+	}
+	return nil
+}
+
+// ReadFileScoped reads a file on the local Node strictly inside scopeRoots,
+// resolving symlinks to prevent escaping out of allowed roots.
+func ReadFileScoped(path string, scopeRoots []string, maxBytes int) (protocol.NodeFSReadResult, error) {
+	resolved, err := resolvePathWithinScopes(path, scopeRoots, true)
+	if err != nil {
+		return protocol.NodeFSReadResult{}, err
+	}
+	info, err := os.Stat(resolved)
+	if err != nil {
+		return protocol.NodeFSReadResult{}, err
+	}
+	if info.IsDir() {
+		return protocol.NodeFSReadResult{}, fmt.Errorf("path %q is a directory", path)
+	}
+	if maxBytes <= 0 {
+		maxBytes = defaultFSReadMaxBytes
+	}
+	if maxBytes > hardFSReadMaxBytes {
+		maxBytes = hardFSReadMaxBytes
+	}
+	f, err := os.Open(resolved)
+	if err != nil {
+		return protocol.NodeFSReadResult{}, err
+	}
+	defer func() { _ = f.Close() }()
+
+	buf, err := io.ReadAll(io.LimitReader(f, int64(maxBytes)+1))
+	if err != nil {
+		return protocol.NodeFSReadResult{}, err
+	}
+	truncated := len(buf) > maxBytes
+	if truncated {
+		buf = buf[:maxBytes]
+	}
+	txt := string(buf)
+	if truncated {
+		txt += "\n...[clipped]"
+	}
+	return protocol.NodeFSReadResult{
+		Path:      path,
+		Content:   txt,
+		Truncated: truncated,
+	}, nil
+}
+
+// WriteFileScoped writes a file on the local Node strictly inside scopeRoots,
+// resolving existing parent symlinks to prevent escaping out of allowed roots.
+func WriteFileScoped(path string, content string, scopeRoots []string) (protocol.NodeFSWriteResult, error) {
+	resolved, err := resolvePathWithinScopes(path, scopeRoots, false)
+	if err != nil {
+		return protocol.NodeFSWriteResult{}, err
+	}
+	// Reject writing directly onto a scope root directory itself.
+	for _, root := range scopeRoots {
+		cr, rErr := filepath.EvalSymlinks(filepath.Clean(root))
+		if rErr != nil {
+			cr = filepath.Clean(root)
+		}
+		if resolved == cr {
+			return protocol.NodeFSWriteResult{}, fmt.Errorf("cannot overwrite scope root directory %q", path)
+		}
+	}
+	parent := filepath.Dir(resolved)
+	if err := os.MkdirAll(parent, 0o755); err != nil {
+		return protocol.NodeFSWriteResult{}, err
+	}
+	// Re-verify parent after MkdirAll to defend against races/symlinks.
+	rechecked, err := resolvePathWithinScopes(path, scopeRoots, false)
+	if err != nil {
+		return protocol.NodeFSWriteResult{}, err
+	}
+	if rechecked != resolved {
+		return protocol.NodeFSWriteResult{}, fmt.Errorf("path %q changed during directory creation", path)
+	}
+	mode := os.FileMode(0o644)
+	if info, err := os.Stat(resolved); err == nil {
+		if info.IsDir() {
+			return protocol.NodeFSWriteResult{}, fmt.Errorf("path %q is a directory", path)
+		}
+		mode = info.Mode().Perm()
+	}
+	tmp, err := os.CreateTemp(parent, ".alex-write-*")
+	if err != nil {
+		return protocol.NodeFSWriteResult{}, err
+	}
+	tmpPath := tmp.Name()
+	cleanupTmp := true
+	defer func() {
+		if cleanupTmp {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if _, err := tmp.WriteString(content); err != nil {
+		_ = tmp.Close()
+		return protocol.NodeFSWriteResult{}, err
+	}
+	if err := tmp.Chmod(mode); err != nil {
+		_ = tmp.Close()
+		return protocol.NodeFSWriteResult{}, err
+	}
+	if err := tmp.Close(); err != nil {
+		return protocol.NodeFSWriteResult{}, err
+	}
+	if err := os.Rename(tmpPath, resolved); err != nil {
+		return protocol.NodeFSWriteResult{}, err
+	}
+	cleanupTmp = false
+	return protocol.NodeFSWriteResult{
+		Path:         path,
+		BytesWritten: len(content),
+	}, nil
+}
+
+// resolvePathWithinScopes checks lexical scope containment AND symlink-resolved
+// containment against every provided scopeRoot.
+func resolvePathWithinScopes(target string, scopeRoots []string, mustExist bool) (string, error) {
+	if target == "" {
+		return "", fmt.Errorf("path required")
+	}
+	cleanTarget := filepath.Clean(target)
+	if !filepath.IsAbs(cleanTarget) {
+		return "", fmt.Errorf("path %q must be absolute", target)
+	}
+	if !protocol.IsWithinScopeRoots(cleanTarget, scopeRoots) {
+		return "", fmt.Errorf("path %q outside session scope_roots", target)
+	}
+
+	resolvedTarget, err := evalSymlinksAllowMissing(cleanTarget, mustExist)
+	if err != nil {
+		return "", err
+	}
+
+	resolvedRoots := make([]string, 0, len(scopeRoots))
+	for _, r := range scopeRoots {
+		cr := filepath.Clean(r)
+		if !filepath.IsAbs(cr) {
+			continue
+		}
+		if rr, rErr := filepath.EvalSymlinks(cr); rErr == nil {
+			resolvedRoots = append(resolvedRoots, rr)
+		} else {
+			resolvedRoots = append(resolvedRoots, cr)
+		}
+	}
+	if !protocol.IsWithinScopeRoots(resolvedTarget, resolvedRoots) {
+		return "", fmt.Errorf("resolved path %q escapes session scope_roots", target)
+	}
+	return resolvedTarget, nil
+}
+
+func evalSymlinksAllowMissing(cleanTarget string, mustExist bool) (string, error) {
+	resolved, err := filepath.EvalSymlinks(cleanTarget)
+	if err == nil {
+		return resolved, nil
+	}
+	if mustExist {
+		return "", err
+	}
+	// Walk upward until an existing ancestor is found, resolve symlinks there,
+	// then re-join trailing non-existent components.
+	var tail []string
+	cur := cleanTarget
+	for {
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return "", err
+		}
+		tail = append([]string{filepath.Base(cur)}, tail...)
+		cur = parent
+		r, rErr := filepath.EvalSymlinks(cur)
+		if rErr == nil {
+			parts := append([]string{r}, tail...)
+			return filepath.Join(parts...), nil
+		}
+		if !os.IsNotExist(rErr) {
+			return "", rErr
+		}
+	}
+}
+
+// IntersectScopeRoots returns the target path validation helper ensuring a caller
+// can only restrict (never widen) a session's known scope roots.
+func IntersectScopeRoots(target string, requested, sessionRoots []string) error {
+	if len(requested) == 0 {
+		return fmt.Errorf("scope_roots required")
+	}
+	if _, err := resolvePathWithinScopes(target, requested, false); err != nil {
+		return err
+	}
+	if len(sessionRoots) == 0 {
+		return fmt.Errorf("node-recorded scope_roots required")
+	}
+	if _, err := resolvePathWithinScopes(target, sessionRoots, false); err != nil {
+		return fmt.Errorf("path %q outside node-recorded session scope_roots: %w", target, err)
+	}
+	return nil
+}
+
+// ListJournalWorktrees reads active_worktrees rows from a node's journal.db.
+func ListJournalWorktrees(ctx context.Context, journalPath, nodeName string) ([]WorktreeRecord, error) {
+	dsn := fmt.Sprintf("file:%s?mode=ro&_pragma=busy_timeout(3000)", journalPath)
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = db.Close() }()
+	rows, err := db.QueryContext(ctx, `SELECT worktree_path, repo_root, session_id, created_at FROM active_worktrees ORDER BY created_at ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []WorktreeRecord
+	for rows.Next() {
+		var rec WorktreeRecord
+		if err := rows.Scan(&rec.WorktreePath, &rec.RepoRoot, &rec.SessionID, &rec.CreatedAt); err != nil {
+			return nil, err
+		}
+		rec.Node = nodeName
+		rec.JournalPath = journalPath
+		if st, sErr := os.Stat(rec.WorktreePath); sErr == nil && st.IsDir() {
+			rec.Exists = true
+			dirty, _ := isGitDirty(ctx, rec.WorktreePath)
+			rec.Dirty = dirty
+			ahead, _ := countAheadCommits(ctx, rec.RepoRoot, rec.WorktreePath)
+			rec.AheadCommits = ahead
+		}
+		out = append(out, rec)
+	}
+	return out, rows.Err()
+}
+
+// DeleteJournalWorktree removes a worktree entry from a node's journal.db.
+func DeleteJournalWorktree(ctx context.Context, journalPath, worktreePath string) error {
+	dsn := fmt.Sprintf("file:%s?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)", journalPath)
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = db.Close() }()
+	_, err = db.ExecContext(ctx, `DELETE FROM active_worktrees WHERE worktree_path = ?`, worktreePath)
+	return err
+}
+
+// DiffWorktree computes the unified diff plus structured per-file stats and untracked files.
+// When the worktree has ahead commits relative to repo_root HEAD, the diff includes those
+// committed changes against repo_root HEAD (so clean committed worktrees still show their diff).
+func DiffWorktree(ctx context.Context, rec WorktreeRecord) (WorktreeDiff, error) {
+	if _, err := os.Stat(rec.WorktreePath); err != nil {
+		return WorktreeDiff{}, fmt.Errorf("worktree %q missing: %w", rec.WorktreePath, err)
+	}
+	branchOut, _ := gitRun(ctx, rec.WorktreePath, "rev-parse", "--abbrev-ref", "HEAD")
+	branch := strings.TrimSpace(branchOut)
+	if branch == "HEAD" {
+		shortHead, _ := gitRun(ctx, rec.WorktreePath, "rev-parse", "--short", "HEAD")
+		branch = "detached@" + strings.TrimSpace(shortHead)
+	}
+	baseRef := "HEAD"
+	ahead, _ := countAheadCommits(ctx, rec.RepoRoot, rec.WorktreePath)
+	if ahead > 0 {
+		if repoHead, hErr := gitRun(ctx, rec.RepoRoot, "rev-parse", "HEAD"); hErr == nil {
+			if trimmed := strings.TrimSpace(repoHead); trimmed != "" {
+				baseRef = trimmed
+			}
+		}
+	}
+
+	dirtyOut, err := gitRun(ctx, rec.WorktreePath, "diff", "HEAD")
+	if err != nil {
+		return WorktreeDiff{}, err
+	}
+	diffOut := dirtyOut
+	numstatBase := "HEAD"
+	if ahead > 0 && baseRef != "HEAD" {
+		if combined, cErr := gitRun(ctx, rec.WorktreePath, "diff", baseRef); cErr == nil {
+			diffOut = combined
+			numstatBase = baseRef
+		}
+	}
+
+	numstatRaw, _ := gitRun(ctx, rec.WorktreePath, "diff", "--numstat", numstatBase)
+	files := parseNumstat(numstatRaw)
+
+	untrackedRaw, err := gitRun(ctx, rec.WorktreePath, "ls-files", "--others", "--exclude-standard")
+	if err != nil {
+		return WorktreeDiff{}, err
+	}
+	var untracked []string
+	for _, line := range strings.Split(strings.TrimSpace(untrackedRaw), "\n") {
+		if l := strings.TrimSpace(line); l != "" {
+			untracked = append(untracked, l)
+			files = append(files, WorktreeFileStat{Path: l, Status: "untracked"})
+		}
+	}
+	return WorktreeDiff{
+		SessionID:    rec.SessionID,
+		WorktreePath: rec.WorktreePath,
+		RepoRoot:     rec.RepoRoot,
+		Branch:       branch,
+		BaseRef:      baseRef,
+		Diff:         diffOut,
+		Files:        files,
+		Untracked:    untracked,
+		Dirty:        strings.TrimSpace(dirtyOut) != "" || len(untracked) > 0,
+		AheadCommits: ahead,
+	}, nil
+}
+
+func parseNumstat(raw string) []WorktreeFileStat {
+	var out []WorktreeFileStat
+	for _, line := range strings.Split(strings.TrimSpace(raw), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		parts := strings.Split(line, "\t")
+		if len(parts) < 3 {
+			continue
+		}
+		added, _ := strconv.Atoi(parts[0])
+		removed, _ := strconv.Atoi(parts[1])
+		out = append(out, WorktreeFileStat{
+			Path:    parts[2],
+			Added:   added,
+			Removed: removed,
+			Status:  "modified",
+		})
+	}
+	return out
+}
+
+// MergeWorktree safely merges commits and/or working-tree edits from a session worktree
+// back into rec.RepoRoot. Refuses to proceed if repo_root has uncommitted tracked changes.
+func MergeWorktree(ctx context.Context, rec WorktreeRecord, keep bool) (WorktreeMergeResult, error) {
+	res := WorktreeMergeResult{
+		SessionID:    rec.SessionID,
+		WorktreePath: rec.WorktreePath,
+		RepoRoot:     rec.RepoRoot,
+	}
+	if _, err := os.Stat(rec.WorktreePath); err != nil {
+		return res, fmt.Errorf("worktree %q missing: %w", rec.WorktreePath, err)
+	}
+	repoDirty, err := isGitDirty(ctx, rec.RepoRoot)
+	if err != nil {
+		return res, fmt.Errorf("check repo status: %w", err)
+	}
+	if repoDirty {
+		return res, fmt.Errorf("target repository %q has uncommitted changes; commit or stash before merging worktree %s", rec.RepoRoot, rec.SessionID)
+	}
+
+	// Pre-check untracked file collisions before modifying repo_root.
+	untrackedRaw, err := gitRun(ctx, rec.WorktreePath, "ls-files", "--others", "--exclude-standard")
+	if err != nil {
+		return res, err
+	}
+	var untracked []string
+	for _, line := range strings.Split(strings.TrimSpace(untrackedRaw), "\n") {
+		rel := strings.TrimSpace(line)
+		if rel == "" {
+			continue
+		}
+		dst := filepath.Join(rec.RepoRoot, rel)
+		if _, statErr := os.Stat(dst); statErr == nil {
+			return res, fmt.Errorf("untracked file %q already exists in target repo %q", rel, rec.RepoRoot)
+		}
+		untracked = append(untracked, rel)
+	}
+
+	// 1. Merge commits if worktree HEAD is ahead of repo_root HEAD.
+	ahead, err := countAheadCommits(ctx, rec.RepoRoot, rec.WorktreePath)
+	if err == nil && ahead > 0 {
+		wtHead, hErr := gitRun(ctx, rec.WorktreePath, "rev-parse", "HEAD")
+		if hErr != nil {
+			return res, hErr
+		}
+		wtHead = strings.TrimSpace(wtHead)
+		if _, ffErr := gitRun(ctx, rec.RepoRoot, "merge", "--ff-only", wtHead); ffErr != nil {
+			if _, mErr := gitRun(ctx, rec.RepoRoot, "merge", "--no-edit", wtHead); mErr != nil {
+				_, _ = gitRun(ctx, rec.RepoRoot, "merge", "--abort")
+				return res, fmt.Errorf("git merge conflict for worktree %s (aborted cleanly): %w", rec.SessionID, mErr)
+			}
+		}
+		res.MergedCommit = true
+	}
+
+	// 2. Apply uncommitted tracked diff cleanly if present.
+	patch, err := gitRunBytes(ctx, rec.WorktreePath, "diff", "--binary", "HEAD")
+	if err != nil {
+		return res, err
+	}
+	if len(bytes.TrimSpace(patch)) > 0 {
+		if err := gitApplyPatch(ctx, rec.RepoRoot, patch, true); err != nil {
+			return res, fmt.Errorf("worktree patch check failed (repo unchanged): %w", err)
+		}
+		if err := gitApplyPatch(ctx, rec.RepoRoot, patch, false); err != nil {
+			return res, fmt.Errorf("worktree patch apply failed: %w", err)
+		}
+		res.AppliedPatch = true
+	}
+
+	// 3. Copy untracked files into repo_root.
+	for _, rel := range untracked {
+		src := filepath.Join(rec.WorktreePath, rel)
+		dst := filepath.Join(rec.RepoRoot, rel)
+		data, rErr := os.ReadFile(src)
+		if rErr != nil {
+			return res, rErr
+		}
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			return res, err
+		}
+		info, sErr := os.Stat(src)
+		mode := os.FileMode(0o644)
+		if sErr == nil {
+			mode = info.Mode().Perm()
+		}
+		if err := os.WriteFile(dst, data, mode); err != nil {
+			return res, err
+		}
+		res.CopiedFiles = append(res.CopiedFiles, rel)
+	}
+
+	if !keep {
+		if err := RemoveWorktree(ctx, rec.RepoRoot, rec.WorktreePath); err != nil {
+			return res, err
+		}
+		if rec.JournalPath != "" {
+			if err := DeleteJournalWorktree(ctx, rec.JournalPath, rec.WorktreePath); err != nil {
+				return res, err
+			}
+		}
+		res.Cleaned = true
+	}
+	return res, nil
+}
+
+// CleanWorktree removes a session worktree and deletes its journal row.
+// Refuses to remove a dirty worktree unless force is true.
+func CleanWorktree(ctx context.Context, rec WorktreeRecord, force bool) error {
+	if _, err := os.Stat(rec.WorktreePath); err == nil {
+		dirty, err := isGitDirty(ctx, rec.WorktreePath)
+		if err != nil {
+			return err
+		}
+		if dirty && !force {
+			return fmt.Errorf("worktree %s (%s) has uncommitted changes; pass --force to discard", rec.SessionID, rec.WorktreePath)
+		}
+	}
+	if err := RemoveWorktree(ctx, rec.RepoRoot, rec.WorktreePath); err != nil {
+		return err
+	}
+	if rec.JournalPath != "" {
+		return DeleteJournalWorktree(ctx, rec.JournalPath, rec.WorktreePath)
+	}
+	return nil
+}
+
+func isGitDirty(ctx context.Context, dir string) (bool, error) {
+	out, err := gitRun(ctx, dir, "status", "--porcelain")
+	if err != nil {
+		return false, err
+	}
+	return strings.TrimSpace(out) != "", nil
+}
+
+func countAheadCommits(ctx context.Context, repoRoot, wtPath string) (int, error) {
+	wtHead, err := gitRun(ctx, wtPath, "rev-parse", "HEAD")
+	if err != nil {
+		return 0, err
+	}
+	repoHead, err := gitRun(ctx, repoRoot, "rev-parse", "HEAD")
+	if err != nil {
+		return 0, err
+	}
+	wtHead = strings.TrimSpace(wtHead)
+	repoHead = strings.TrimSpace(repoHead)
+	if wtHead == "" || repoHead == "" || wtHead == repoHead {
+		return 0, nil
+	}
+	out, err := gitRun(ctx, repoRoot, "rev-list", "--count", repoHead+".."+wtHead)
+	if err != nil {
+		return 0, err
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(out))
+	if err != nil {
+		return 0, err
+	}
+	return n, nil
+}
+
+func gitRun(ctx context.Context, dir string, args ...string) (string, error) {
+	b, err := gitRunBytes(ctx, dir, args...)
+	return string(b), err
+}
+
+func gitRunBytes(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	full := SafeGitArgs(append([]string{"-C", dir}, args...)...)
+	cmd := exec.CommandContext(ctx, "git", full...)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
+	}
+	return stdout.Bytes(), nil
+}
+
+func gitApplyPatch(ctx context.Context, dir string, patch []byte, checkOnly bool) error {
+	args := []string{"-C", dir, "apply"}
+	if checkOnly {
+		args = append(args, "--check")
+	}
+	full := SafeGitArgs(args...)
+	cmd := exec.CommandContext(ctx, "git", full...)
+	cmd.Stdin = bytes.NewReader(patch)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("git apply: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	return nil
+}

@@ -1,0 +1,169 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/sag2"
+	"github.com/open-alex/alex/internal/store"
+)
+
+func TestHubBackupMovesPersonalData(t *testing.T) {
+	ctx := t.Context()
+	src, dst := appConfig{Home: t.TempDir()}, appConfig{Home: t.TempDir()}
+	snapshot := filepath.Join(t.TempDir(), "backup.db")
+	if err := runHubCmd(ctx, src, []string{"init"}); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{
+		"hub/identity/owner.md":                   "synthetic profile",
+		"hub/knowledge/agents/a/memories/demo.md": "---\nid: demo\nagent_id: a\nkind: memory\ntrust_origin: owner\nstatus: active\n---\n\nWeekend schedule",
+		"hub/blobs/assets/2026/12/ast_one":        "attachment",
+	}
+	for name, body := range files {
+		path := filepath.Join(src.Home, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := runHubCmd(ctx, src, []string{"backup", "--out", snapshot}); err != nil {
+		t.Fatal(err)
+	}
+	if err := runHubCmd(ctx, dst, []string{"restore", "--from", snapshot}); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range files {
+		got, err := os.ReadFile(filepath.Join(dst.Home, name))
+		if err != nil || string(got) != body {
+			t.Errorf("restore failed for %s: %v", name, err)
+		}
+	}
+	if _, err := os.Stat(dst.recoveryKeyPath()); !os.IsNotExist(err) {
+		t.Fatal("key must travel separately")
+	}
+	idx, err := sag2.Open(ctx, filepath.Join(dst.Home, "hub/cache/sag2.db"), filepath.Join(dst.Home, "hub/knowledge"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = idx.Close() }()
+	hits, err := idx.OwnerMemories(ctx, "a", "weekend")
+	if err != nil || len(hits) != 1 || !strings.Contains(hits[0], "schedule") {
+		t.Errorf("missing index: %v %v", hits, err)
+	}
+	st, err := store.Open(ctx, dst.dbPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	flag, _ := st.GetSystemState(ctx, "restore_flag")
+	if flag != "1" {
+		t.Fatal("safe restore state missing")
+	}
+	if err := st.SetSystemState(ctx, "sentinel", "keep"); err != nil {
+		t.Fatal(err)
+	}
+	bad := filepath.Join(t.TempDir(), "corrupt")
+	if err := os.WriteFile(bad, []byte("bad snapshot"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := runHubCmd(ctx, dst, []string{"restore", "--from", bad}); err == nil {
+		t.Fatal("corrupt snapshot accepted")
+	}
+	if v, err := st.GetSystemState(ctx, "sentinel"); err != nil || v != "keep" {
+		t.Fatal("failed restore damaged existing data")
+	}
+}
+
+func TestHubLegacySnapshot(t *testing.T) {
+	ctx := t.Context()
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "original.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	if _, err := st.CreateSession(ctx, domain.Session{ID: "ses_1", Status: domain.SessionRunning}); err != nil {
+		t.Fatal(err)
+	}
+	snap := filepath.Join(t.TempDir(), "legacy.db")
+	if err := st.Backup(ctx, snap); err != nil {
+		t.Fatal(err)
+	}
+	dst := appConfig{Home: t.TempDir()}
+	if err := runHubCmd(ctx, dst, []string{"restore", "--from", snap}); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := store.Open(ctx, dst.dbPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = restored.Close() }()
+	session, err := restored.GetSession(ctx, "ses_1")
+	if err != nil || session.Status != domain.SessionOutcomeUnknown {
+		t.Fatalf("legacy safe restore failed: %v", err)
+	}
+}
+
+func TestHubRestoreRefusesBusyHome(t *testing.T) {
+	cfg := appConfig{Home: t.TempDir()}
+	lock, err := lockHubHome(cfg.Home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = lock.Close() }()
+	if err = runHubCmd(t.Context(), cfg, []string{"restore", "--from", "ignored"}); err == nil || !strings.Contains(err.Error(), "busy") {
+		t.Fatalf("unexpected lock result: %v", err)
+	}
+}
+
+func TestBackupDestinationAndEmptyBundle(t *testing.T) {
+	ctx := t.Context()
+	cfg := appConfig{Home: t.TempDir()}
+	if err := runHubCmd(ctx, cfg, []string{"init"}); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(cfg.recoveryKeyPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundle := filepath.Join(t.TempDir(), "empty.zip")
+	if err := runHubCmd(ctx, cfg, []string{"backup", "--out", bundle}); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{"hub/knowledge/stale.md", "hub/identity/owner.md", "hub/blobs/assets/stale"} {
+		path := filepath.Join(cfg.Home, file)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("old owner"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		for _, target := range []string{cfg.recoveryKeyPath(), path} {
+			for _, dbOnly := range []string{"--db-only=false", "--db-only=true"} {
+				if err := runHubCmd(ctx, cfg, []string{"backup", dbOnly, "--out", target}); err == nil {
+					t.Fatal("live target accepted")
+				}
+			}
+		}
+	}
+	rollback, err := restoreHub(ctx, cfg, bundle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{"hub/knowledge/stale.md", "hub/identity/owner.md", "hub/blobs/assets/stale"} {
+		if _, err := os.Stat(filepath.Join(cfg.Home, file)); !os.IsNotExist(err) {
+			t.Fatalf("stale %s retained", file)
+		}
+		if body, err := os.ReadFile(filepath.Join(rollback, file)); err != nil || string(body) != "old owner" {
+			t.Fatal("missing rollback copy")
+		}
+	}
+	if after, err := os.ReadFile(cfg.recoveryKeyPath()); err != nil || string(before) != string(after) {
+		t.Fatal("recovery key changed")
+	}
+}

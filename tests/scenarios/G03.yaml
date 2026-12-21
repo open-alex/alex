@@ -1,0 +1,9 @@
+id: G03
+title: 会话生命周期与中断
+target_version: v0.1
+fidelity: [S, L]
+timeout: 40s
+steps:
+  - action: adapter_lifecycle
+assertions:
+  - 复用原会话，原生引用、用量、引导和中断有回执

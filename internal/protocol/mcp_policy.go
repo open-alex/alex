@@ -1,0 +1,451 @@
+package protocol
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"path/filepath"
+	"sort"
+	"strings"
+)
+
+type ToolTier string
+
+const (
+	TierRead  ToolTier = "read"
+	TierWrite ToolTier = "write"
+	TierAdmin ToolTier = "admin"
+)
+
+type ToolAction string
+
+const (
+	ActionAllow ToolAction = "allow"
+	ActionAsk   ToolAction = "ask"
+	ActionDeny  ToolAction = "deny"
+)
+
+// ToolPolicy classifies every Alex MCP tool with explicit security semantics.
+type ToolPolicy struct {
+	Name               string         `json:"name"`
+	Tier               ToolTier       `json:"tier"`
+	DefaultAction      ToolAction     `json:"default_action"`
+	RequiresScopeCheck bool           `json:"requires_scope_check"`
+	Description        string         `json:"description"`
+	InputSchema        map[string]any `json:"inputSchema"`
+}
+
+// RegisteredMCPTools lists every MCP tool exposed by `alex mcp-shim` in deterministic sorted order.
+// Note: There is intentionally NO delete tool for missions (missions are append-only).
+func RegisteredMCPTools() []ToolPolicy {
+	tools := []ToolPolicy{
+		{
+			Name:               "alex_approval_request",
+			Tier:               TierWrite,
+			DefaultAction:      ActionAllow,
+			RequiresScopeCheck: false,
+			Description:        "Request explicit owner approval before sensitive operations.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"kind", "summary"},
+				"properties": map[string]any{
+					"kind":    map[string]any{"type": "string"},
+					"summary": map[string]any{"type": "string"},
+				},
+			},
+		},
+		{
+			Name:               "alex_im_history",
+			Tier:               TierRead,
+			DefaultAction:      ActionAllow,
+			RequiresScopeCheck: false,
+			Description:        "Fetch recent external IM messages live (never persisted to Hub DB) with trust_origin=external and coverage.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"chat_id"},
+				"properties": map[string]any{
+					"chat_id": map[string]any{"type": "string"},
+					"limit":   map[string]any{"type": "integer"},
+				},
+			},
+		},
+		{
+			Name:               "alex_im_search",
+			Tier:               TierRead,
+			DefaultAction:      ActionAllow,
+			RequiresScopeCheck: false,
+			Description:        "Search external IM messages live (never persisted to Hub DB) with trust_origin=external and coverage.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"query"},
+				"properties": map[string]any{
+					"chat_id": map[string]any{"type": "string", "description": "Search up to 50 recent messages in this chat. External sessions are limited to their own chat."},
+					"query":   map[string]any{"type": "string"},
+					"limit":   map[string]any{"type": "integer"},
+				},
+			},
+		},
+		{
+			Name:               "alex_kb_forget",
+			Tier:               TierWrite,
+			DefaultAction:      ActionAsk,
+			RequiresScopeCheck: false,
+			Description:        "Forget a knowledge document (move to .trash/ for 24h recovery) or purge it permanently with secret-pattern check. Disabled in external ext:* chats.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"doc_id"},
+				"properties": map[string]any{
+					"doc_id": map[string]any{"type": "string"},
+					"purge":  map[string]any{"type": "boolean"},
+				},
+			},
+		},
+		{
+			Name:               "alex_kb_links",
+			Tier:               TierRead,
+			DefaultAction:      ActionAllow,
+			RequiresScopeCheck: false,
+			Description:        "Traverse deterministic sag2_links edges (<= 2 hops) constrained by session visibility_rank.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"doc_id"},
+				"properties": map[string]any{
+					"doc_id":   map[string]any{"type": "string"},
+					"max_hops": map[string]any{"type": "integer"},
+				},
+			},
+		},
+		{
+			Name:               "alex_kb_read",
+			Tier:               TierRead,
+			DefaultAction:      ActionAllow,
+			RequiresScopeCheck: false,
+			Description:        "Read a knowledge document from SAG2/store strictly constrained by session visibility_rank.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"doc_id"},
+				"properties": map[string]any{
+					"doc_id": map[string]any{"type": "string"},
+				},
+			},
+		},
+		{
+			Name:               "alex_kb_search",
+			Tier:               TierRead,
+			DefaultAction:      ActionAllow,
+			RequiresScopeCheck: false,
+			Description:        "Search knowledge items filtered strictly by session max visibility_rank.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"query"},
+				"properties": map[string]any{
+					"query":               map[string]any{"type": "string"},
+					"limit":               map[string]any{"type": "integer"},
+					"max_visibility_rank": map[string]any{"type": "integer"},
+				},
+			},
+		},
+		{
+			Name:               "alex_kb_write",
+			Tier:               TierWrite,
+			DefaultAction:      ActionAllow,
+			RequiresScopeCheck: false,
+			Description:        "Create or update a knowledge item with explicit visibility_rank (disabled in external ext:* chats).",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"title", "content"},
+				"properties": map[string]any{
+					"id":              map[string]any{"type": "string"},
+					"title":           map[string]any{"type": "string"},
+					"kind":            map[string]any{"type": "string", "enum": []string{"doc", "memory", "archive"}, "description": "Use memory for explicitly requested long-term facts or preferences."},
+					"content":         map[string]any{"type": "string"},
+					"visibility_rank": map[string]any{"type": "integer"},
+					"source_ref":      map[string]any{"type": "string"},
+				},
+			},
+		},
+		{
+			Name:               "alex_mission_revise",
+			Tier:               TierWrite,
+			DefaultAction:      ActionAllow,
+			RequiresScopeCheck: false,
+			Description:        "Append an immutable mission revision (never deletes history).",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"mission_id", "goal", "reason"},
+				"properties": map[string]any{
+					"mission_id": map[string]any{"type": "string"},
+					"goal":       map[string]any{"type": "string"},
+					"reason":     map[string]any{"type": "string"},
+				},
+			},
+		},
+		{
+			Name:               "alex_mission_status",
+			Tier:               TierRead,
+			DefaultAction:      ActionAllow,
+			RequiresScopeCheck: false,
+			Description:        "Read current Mission revision and compact WorkingStateLedger.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"mission_id"},
+				"properties": map[string]any{
+					"mission_id": map[string]any{"type": "string"},
+				},
+			},
+		},
+		{
+			Name:               "alex_ping",
+			Tier:               TierRead,
+			DefaultAction:      ActionAllow,
+			RequiresScopeCheck: false,
+			Description:        "Health-check tool verifying UDS shim -> Node -> Hub MCPGateway bridge.",
+			InputSchema: map[string]any{
+				"type":       "object",
+				"properties": map[string]any{},
+			},
+		},
+		{
+			Name:               "alex_read_file_scoped",
+			Tier:               TierRead,
+			DefaultAction:      ActionAllow,
+			RequiresScopeCheck: true,
+			Description:        "Read file metadata/snippet strictly within session scope_roots.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"path"},
+				"properties": map[string]any{
+					"path": map[string]any{"type": "string"},
+				},
+			},
+		},
+		{
+			Name:               "alex_secret_list",
+			Tier:               TierRead,
+			DefaultAction:      ActionAllow,
+			RequiresScopeCheck: false,
+			Description:        "List secret names & scopes stored in Hub AES vault (never returns values).",
+			InputSchema: map[string]any{
+				"type":       "object",
+				"properties": map[string]any{},
+			},
+		},
+		{
+			Name:               "alex_secret_use",
+			Tier:               TierAdmin,
+			DefaultAction:      ActionAsk,
+			RequiresScopeCheck: false,
+			Description:        "Use a vault secret under explicit approval without exposing raw secret to prompt.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"name"},
+				"properties": map[string]any{
+					"name": map[string]any{"type": "string"},
+				},
+			},
+		},
+		{
+			Name:               "alex_session_send",
+			Tier:               TierWrite,
+			DefaultAction:      ActionAllow,
+			RequiresScopeCheck: false,
+			Description:        "Send a message or follow-up turn to another active session via the Hub.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"session_id", "message"},
+				"properties": map[string]any{
+					"session_id": map[string]any{"type": "string"},
+					"message":    map[string]any{"type": "string"},
+				},
+			},
+		},
+		{
+			Name:               "alex_task_update",
+			Tier:               TierWrite,
+			DefaultAction:      ActionAllow,
+			RequiresScopeCheck: false,
+			Description:        "Update a mission task status and bounded report summary.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"task_id", "status"},
+				"properties": map[string]any{
+					"task_id":        map[string]any{"type": "string"},
+					"status":         map[string]any{"type": "string"},
+					"report_summary": map[string]any{"type": "string"},
+					"transcript_ref": map[string]any{"type": "string"},
+				},
+			},
+		},
+		{
+			Name:               "alex_thread_list",
+			Tier:               TierRead,
+			DefaultAction:      ActionAllow,
+			RequiresScopeCheck: false,
+			Description:        "List active and queued threads for cross-session situational awareness.",
+			InputSchema: map[string]any{
+				"type":       "object",
+				"properties": map[string]any{},
+			},
+		},
+		{
+			Name:               "alex_thread_search",
+			Tier:               TierRead,
+			DefaultAction:      ActionAllow,
+			RequiresScopeCheck: false,
+			Description:        "Search historical messages across threads via FTS5.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"query"},
+				"properties": map[string]any{
+					"query": map[string]any{"type": "string"},
+				},
+			},
+		},
+		{
+			Name:               "alex_worktree_info",
+			Tier:               TierRead,
+			DefaultAction:      ActionAllow,
+			RequiresScopeCheck: false,
+			Description:        "Inspect assigned cwd, isolated worktree path, and scope_roots.",
+			InputSchema: map[string]any{
+				"type":       "object",
+				"properties": map[string]any{},
+			},
+		},
+		{
+			Name:               "alex_write_file_scoped",
+			Tier:               TierWrite,
+			DefaultAction:      ActionAsk,
+			RequiresScopeCheck: true,
+			Description:        "Guarded write executed on the target Node strictly inside session scope_roots.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"path", "content"},
+				"properties": map[string]any{
+					"path":    map[string]any{"type": "string"},
+					"content": map[string]any{"type": "string"},
+				},
+			},
+		},
+	}
+	sort.Slice(tools, func(i, j int) bool { return tools[i].Name < tools[j].Name })
+	return tools
+}
+
+// DefaultToolPolicies maps tool name -> ToolPolicy.
+func DefaultToolPolicies() map[string]ToolPolicy {
+	out := make(map[string]ToolPolicy)
+	for _, t := range RegisteredMCPTools() {
+		out[t.Name] = t
+	}
+	return out
+}
+
+// ToolsManifestHash produces a byte-identical SHA-256 over the sorted tool declarations
+// for Prompt Cache prefix stability auditing.
+func ToolsManifestHash() string {
+	b, _ := json.Marshal(RegisteredMCPTools())
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+type PolicyDecision struct {
+	Action ToolAction
+	Reason string
+}
+
+// ToolPolicyContext supplies DB-derived trust domain and chat-level ceiling context.
+type ToolPolicyContext struct {
+	ReadOnly         bool
+	TrustDomain      string   // "owner" | "ext:<chat_id>"
+	ChatPersonaAllow []string // optional strict upper bound for external chats
+}
+
+// EvaluateToolPolicy verifies:
+// 1. Tool exists in the default-deny policy registry.
+// 2. Persona allow-list authorizes this tool (or tier).
+// 3. Scope check passes if RequiresScopeCheck is set.
+func EvaluateToolPolicy(toolName string, argsJSON json.RawMessage, personaAllow []string, scopeRoots []string) PolicyDecision {
+	return EvaluateToolPolicyWithContext(toolName, argsJSON, personaAllow, scopeRoots, ToolPolicyContext{})
+}
+
+// EvaluateToolPolicyWithContext enforces default-deny, trust_domain restrictions (G31),
+// external chat persona ceiling (G32, never elevated even if owner speaks), and scope_roots.
+func EvaluateToolPolicyWithContext(toolName string, argsJSON json.RawMessage, personaAllow []string, scopeRoots []string, pctx ToolPolicyContext) PolicyDecision {
+	pol, ok := DefaultToolPolicies()[toolName]
+	if !ok {
+		return PolicyDecision{Action: ActionDeny, Reason: "unknown MCP tool rejected by default-deny policy"}
+	}
+	isExternal := strings.HasPrefix(strings.TrimSpace(pctx.TrustDomain), "ext:")
+	if isExternal {
+		// G31: external trust domains can never send cross-session messages or mutate KB.
+		if toolName == "alex_session_send" || toolName == "alex_kb_write" || toolName == "alex_kb_forget" {
+			return PolicyDecision{Action: ActionDeny, Reason: "tool disabled in external trust_domain (" + pctx.TrustDomain + ")"}
+		}
+		// Only explicitly public reads are safe, including for legacy chats
+		// without an administrator-configured ceiling.
+		switch toolName {
+		case "alex_ping", "alex_kb_search", "alex_kb_read", "alex_kb_links", "alex_im_history", "alex_im_search":
+		default:
+			return PolicyDecision{Action: ActionDeny, Reason: "tool unavailable in external chat"}
+		}
+		// G32: external group capability is strictly capped by chat persona ceiling.
+		if len(pctx.ChatPersonaAllow) > 0 && !isAllowedByPersona(pol, pctx.ChatPersonaAllow) {
+			return PolicyDecision{Action: ActionDeny, Reason: "tool exceeds external chat persona ceiling"}
+		}
+	}
+	if pctx.ReadOnly && pol.Tier != TierRead {
+		return PolicyDecision{Action: ActionDeny, Reason: "plan mode only allows read tools"}
+	}
+	if !isAllowedByPersona(pol, personaAllow) {
+		return PolicyDecision{Action: ActionDeny, Reason: "tool not permitted by active persona policy"}
+	}
+	if pol.RequiresScopeCheck {
+		var args struct {
+			Path string `json:"path"`
+			CWD  string `json:"cwd"`
+		}
+		_ = json.Unmarshal(argsJSON, &args)
+		target := args.Path
+		if target == "" {
+			target = args.CWD
+		}
+		if target == "" || !IsWithinScopeRoots(target, scopeRoots) {
+			return PolicyDecision{Action: ActionDeny, Reason: "path outside session scope_roots"}
+		}
+	}
+	return PolicyDecision{Action: pol.DefaultAction, Reason: "policy evaluated"}
+}
+
+func isAllowedByPersona(pol ToolPolicy, allow []string) bool {
+	if len(allow) == 0 {
+		// Safe baseline persona without explicit allowlist can read + ping, never admin/write unapproved.
+		return pol.Tier == TierRead
+	}
+	for _, entry := range allow {
+		switch entry {
+		case "*", "all", string(pol.Tier), pol.Name:
+			return true
+		}
+	}
+	return false
+}
+
+// IsWithinScopeRoots checks lexically that target is an absolute path equal to or
+// strictly inside one of the provided scope roots.
+func IsWithinScopeRoots(target string, roots []string) bool {
+	if len(roots) == 0 {
+		return false
+	}
+	cleanTarget := filepath.Clean(target)
+	if !filepath.IsAbs(cleanTarget) {
+		return false
+	}
+	for _, r := range roots {
+		cleanRoot := filepath.Clean(r)
+		if cleanTarget == cleanRoot || strings.HasPrefix(cleanTarget, cleanRoot+string(filepath.Separator)) {
+			return true
+		}
+	}
+	return false
+}

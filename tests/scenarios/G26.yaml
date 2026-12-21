@@ -1,0 +1,9 @@
+id: G26
+title: 触发器与合并
+target_version: v0.2
+fidelity: [S]
+timeout: 40s
+steps:
+  - action: triggers
+assertions:
+  - 高频同键触发只保留尾随工作

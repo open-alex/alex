@@ -1,0 +1,101 @@
+package node
+
+import (
+	"sync"
+	"time"
+
+	"github.com/open-alex/alex/internal/domain"
+)
+
+type Clock interface {
+	Now() time.Time
+}
+
+type RealClock struct{}
+
+func (RealClock) Now() time.Time { return time.Now().UTC() }
+
+type watchedSession struct {
+	status      domain.SessionStatus
+	lastActive  time.Time
+	idleTimeout time.Duration
+	paused      bool
+}
+
+// Watchdog tracks active sessions and raises timeouts ONLY for actively running turns;
+// sessions in `waiting_approval` or `paused_quota` are explicitly paused.
+type Watchdog struct {
+	mu       sync.Mutex
+	clock    Clock
+	sessions map[domain.SessionID]*watchedSession
+}
+
+func NewWatchdog(clock Clock) *Watchdog {
+	if clock == nil {
+		clock = RealClock{}
+	}
+	return &Watchdog{
+		clock:    clock,
+		sessions: make(map[domain.SessionID]*watchedSession),
+	}
+}
+
+func (w *Watchdog) Track(id domain.SessionID, idleTimeout time.Duration) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.sessions[id] = &watchedSession{
+		status:      domain.SessionRunning,
+		lastActive:  w.clock.Now(),
+		idleTimeout: idleTimeout,
+	}
+}
+
+func (w *Watchdog) Heartbeat(id domain.SessionID) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if ws, ok := w.sessions[id]; ok {
+		ws.lastActive = w.clock.Now()
+	}
+}
+
+func (w *Watchdog) SetStatus(id domain.SessionID, st domain.SessionStatus) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	ws, ok := w.sessions[id]
+	if !ok {
+		return
+	}
+	ws.status = st
+	switch st {
+	case domain.SessionWaitingApproval, domain.SessionPausedQuota:
+		ws.paused = true
+	case domain.SessionRunning:
+		ws.paused = false
+		ws.lastActive = w.clock.Now()
+	default:
+		delete(w.sessions, id)
+	}
+}
+
+func (w *Watchdog) Untrack(id domain.SessionID) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	delete(w.sessions, id)
+}
+
+// PollExpired returns any active (non-paused) sessions whose idleTimeout elapsed.
+func (w *Watchdog) PollExpired() []domain.SessionID {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	now := w.clock.Now()
+	var expired []domain.SessionID
+	for id, ws := range w.sessions {
+		if ws.paused || ws.idleTimeout <= 0 {
+			continue
+		}
+		if now.Sub(ws.lastActive) >= ws.idleTimeout {
+			expired = append(expired, id)
+		}
+	}
+	return expired
+}

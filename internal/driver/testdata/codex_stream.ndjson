@@ -1,4 +1,0 @@
-{"type":"thread.started","thread_id":"codex-th-99"}
-{"type":"item.completed","item":{"id":"it-1","type":"command_execution","command":"go test -race ./...","status":"completed"}}
-{"type":"item.completed","item":{"id":"it-2","type":"agent_message","text":"Verified race tests and edge cases."}}
-{"type":"turn.completed","usage":{"input_tokens":950,"output_tokens":210}}

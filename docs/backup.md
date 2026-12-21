@@ -1,25 +1,9 @@
-# Back up a Hub and check a migration
+# Alex 3 备份与换机
 
-Choose one Hub and a fresh destination outside its data tree. Store the result in protected, encrypted storage. A tar archive can contain the Vault and its local master key together. **The archive itself is unencrypted.** Configuration, database snapshots, conversations and raw tool output may also be sensitive.
+`alex hub backup --out PATH` 创建私有 ZIP，包含数据库、个人设置、知识 Markdown、附件和已导入的只读历史。包内可能含私人对话和文件，应限制目录权限并在受控位置保存。使用 `--db-only` 只保留 SQLite 快照。
 
-## Choose what to take
+恢复密钥、节点凭据、原有登录校验库、执行日志和代码工作树不随便携包迁移。它们应另行安全保管。历史导入读的是旧版快照，不能用普通 v3 恢复命令打开旧版数据库。
 
-| Command | Contents |
-| --- | --- |
-| `alex backup --hub-id default` | A SQLite snapshot, the Hub's configuration if present, Brain including its Git history, Vault files and published pages |
-| `alex backup --hub-id default --include-history --dest /private/path/migration.tar.gz` | Core archive plus retained attachments, artifact blobs and raw execution transcripts |
-| `alex backup --hub-id default --dest /private/path/state.db` | SQLite snapshot only. The database contains conversation text and references to files, but no copy of the external files |
+换机时，在空目录中设置 `ALEX_HOME`，使用 `alex hub restore --from PATH`。恢复会暂停调度，把有疑问的操作标为待核对。重新核对模型、目录和设备授权后再启用服务。若目标目录已有数据，恢复会先保留被替换的文件；运行中的 Hub 拒绝覆盖。
 
-Check `alex backup --help` for the installed version. Older binaries may only support the core archive and database export. A destination ending in `.db` cannot be combined with `--include-history`. Without `--dest`, the archive goes under the selected Hub's `db/backups/` directory. Use a unique name. Existing destinations are refused. The destination filesystem must support hard links. If necessary, stage on a private local filesystem and copy the finished file to encrypted storage.
-
-SQLite uses `VACUUM INTO` for a consistent database snapshot. Files are copied separately. For a final migration, let active jobs finish and stop writes before taking the backup. Keep the previous installation available for rollback. Already expired files cannot be recovered.
-
-## Check a copy offline
-
-1. Use a trusted archive. Compare its SHA-256 digest with one recorded at the source. Inspect its paths with `tar -tzf`. Extract into a **new empty directory** with private permissions on an isolated host. Keep it separate from live data.
-2. The archive contains paths relative to the Hub root. Locate `db/alex.db`, not a nested `hubs/` directory. With the SQLite CLI, run `sqlite3 -readonly db/alex.db 'PRAGMA quick_check;'` from that directory. Expect `ok`.
-3. Check a known Brain document, a published page and, for a history archive, a known file under `blobs/artifacts/` and a log under `blobs/transcripts/`. Compare contents to a known sample. A healthy database alone cannot establish file coverage.
-4. For recovery, prepare a fresh Alex home with the extracted directory as `hubs/<original-hub-id>/`. Keep the original Hub ID. Restore access to any external Vault key through the original key-management process. Keep secret values out of shell history and diagnostics.
-5. Review network bindings, enabled channels, scheduled jobs and pending actions before startup. Keep the test environment offline. Starting a second copy with production connectivity can replay work. There is no automated restore command.
-
-Node configuration, pairing credentials, execution journals, local worktrees, repositories, other Hubs, external secrets, logs, runtime locks and caches are outside these archives. Preserve unpushed work separately. Never discard a Node journal while execution results are unresolved.
+核对时至少比较会话、消息、指令和附件的数量与摘要。旧版档案应可查、不可派发。损坏的输入必须失败，原数据应保持可用。详见[升级步骤](upgrade.md)。

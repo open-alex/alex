@@ -1,0 +1,204 @@
+package store
+
+import (
+	"path/filepath"
+	"testing"
+
+	"github.com/open-alex/alex/internal/domain"
+)
+
+const planOne = `{"action":"work","task":"核对输出","check":"预期值相同"}`
+const passOne = `{"action":"passed","summary":"已核对","evidence":"go test PASS"}`
+const failOne = `{"action":"failed","summary":"不一致","evidence":"go test FAIL"}`
+
+func startAdvanceTest(t *testing.T, steps int) (*Store, domain.MissionID) {
+	t.Helper()
+	s, _ := openTestStore(t)
+	m, _, err := s.CreateMission(t.Context(), domain.Mission{AgentID: "agt", Title: "版本"}, "核对版本", nil, []string{"版本相同"}, "owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := MissionMailboxItem{RequestID: "test", RequestHash: "h", NodeName: "node", CWD: "/tmp/example", Harness: "codex", Advance: &MissionAdvance{Phase: "review", State: "queued", Revision: 1, Remaining: steps}}
+	a, err := s.StartAdvance(t.Context(), m.ID, first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := s.StartAdvance(t.Context(), m.ID, first)
+	if err != nil || again.ID != a.ID {
+		t.Fatal("duplicate start")
+	}
+	first.RequestHash = "different"
+	if _, err := s.StartAdvance(t.Context(), m.ID, first); err == nil {
+		t.Fatal("request id incorrectly reused")
+	}
+	return s, m.ID
+}
+
+func finishAdvanceTest(t *testing.T, s *Store, mid domain.MissionID, text string, intervene func(string)) MissionMailboxItem {
+	t.Helper()
+	ctx := t.Context()
+	item, err := s.ClaimNextMissionMailboxItem(ctx, mid)
+	if err != nil || item == nil {
+		t.Fatalf("missing pending turn: %v", err)
+	}
+	if err := s.BindMissionRun(ctx, mid, item.ID, "th", "ses", "node", "in"); err != nil {
+		t.Fatal(err)
+	}
+	if intervene != nil {
+		intervene(item.ID)
+	}
+	if text != "" {
+		msg, err := s.AppendMessage(ctx, domain.Message{ThreadID: "th", SessionID: "ses", SenderType: "assistant", Content: text})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.LinkMissionReply(ctx, mid, item.ID, "ses", msg.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := s.SettleMissionRun(ctx, mid, item.ID, false, "", 3); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.SettleMissionRun(ctx, mid, item.ID, false, "", 3); err == nil {
+		t.Fatal("settled twice")
+	}
+	history, err := s.ListMissionMailbox(ctx, mid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return history[len(history)-1]
+}
+
+func TestAdvanceStops(t *testing.T) {
+	for _, tc := range []struct{ name, reply string }{
+		{"ask", `{"action":"ask","summary":"目标版本？"}`},
+		{"no work", `{"action":"ready","summary":"done"}`},
+		{"no check", `{"action":"work","task":"run"}`},
+		{"unexpected routing", `{"action":"work","task":"run","check":"x","node":"other"}`},
+		{"missing", ""}, {"mixed", planOne + " trailing"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, mid := startAdvanceTest(t, 1)
+			it := finishAdvanceTest(t, s, mid, tc.reply, nil)
+			if it.Advance.State != "blocked" || it.Advance.Summary == "" {
+				t.Fatalf("should wait: %+v", it)
+			}
+			if tasks, err := s.ListTasksByMission(t.Context(), mid); err != nil || len(tasks) != 0 {
+				t.Fatal("unexpected work")
+			}
+		})
+	}
+	for _, mode := range []string{"pause", "revise", "unknown", "manual"} {
+		t.Run(mode, func(t *testing.T) {
+			s, mid := startAdvanceTest(t, 2)
+			ctx := t.Context()
+			finishAdvanceTest(t, s, mid, planOne, func(id string) {
+				var err error
+				switch mode {
+				case "pause":
+					err = s.PauseAdvance(ctx, mid)
+				case "revise":
+					_, _, err = s.ReviseMission(ctx, mid, "只看文档", nil, nil, "owner", "调整")
+				case "unknown":
+					err = s.MarkMissionUnknown(ctx, mid, id)
+				case "manual":
+					_, _, err = s.EnqueueMissionMailbox(ctx, mid, MissionMailboxItem{Instruction: "由我接手"})
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+			})
+			items, err := s.ListMissionMailbox(ctx, mid)
+			if err != nil || items[0].Advance.State != "paused" || (mode != "manual" && len(items) != 1) || (mode == "manual" && (len(items) != 2 || items[1].Advance != nil)) {
+				t.Fatalf("obsolete plan continued: %+v %v", items, err)
+			}
+		})
+	}
+}
+
+func TestAdvanceDurableWork(t *testing.T) {
+	ctx := t.Context()
+	s, mid := startAdvanceTest(t, 1)
+	job := finishAdvanceTest(t, s, mid, planOne, nil)
+	if job.Advance.TaskID == "" || job.Advance.Remaining != 0 || job.CWD != "/tmp/example" || job.Harness != "codex" || job.NodeName != "node" {
+		t.Fatalf("lost binding: %+v", job)
+	}
+	path := s.Path()
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = reopened.Close() }()
+	s = reopened
+	tasks, err := s.ListTasksByMission(ctx, mid)
+	if err != nil || len(tasks) != 1 || tasks[0].ID != job.Advance.TaskID || tasks[0].Status != domain.TaskPending {
+		t.Fatalf("task not durable: %+v", tasks)
+	}
+	snap := filepath.Join(t.TempDir(), "copy.db")
+	if err := s.Backup(ctx, snap); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := Restore(ctx, snap, filepath.Join(t.TempDir(), "restored.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = restored.Close() }()
+	if _, err := restored.ClaimNextMissionMailboxItem(ctx, mid); err != ErrMissionReview {
+		t.Fatal("restored queued action not quarantined")
+	}
+	if err := restored.ReviewMissionRun(ctx, mid, job.ID); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := restored.ClaimNextMissionMailboxItem(ctx, mid); err != nil || v != nil {
+		t.Fatal("review replayed work")
+	}
+	if tasks, err := restored.ListTasksByMission(ctx, mid); err != nil || len(tasks) != 1 || tasks[0].Status != domain.TaskBlocked {
+		t.Fatal("restored task still runnable")
+	}
+	finishAdvanceTest(t, s, mid, passOne, nil)
+	if it := finishAdvanceTest(t, s, mid, planOne, nil); it.Advance.State != "paused" {
+		t.Fatal("exceeded step limit")
+	}
+}
+
+func TestAdvanceRequiresEvidence(t *testing.T) {
+	for _, mode := range []string{"missing", "failed", "three", "paused"} {
+		t.Run(mode, func(t *testing.T) {
+			s, mid := startAdvanceTest(t, 5)
+			job := finishAdvanceTest(t, s, mid, planOne, nil)
+			switch mode {
+			case "missing":
+				it := finishAdvanceTest(t, s, mid, `{"action":"passed","summary":"ok"}`, nil)
+				if it.Advance.State != "blocked" {
+					t.Fatal("accepted unsupported success")
+				}
+			case "failed":
+				finishAdvanceTest(t, s, mid, failOne, nil)
+				if it := finishAdvanceTest(t, s, mid, `{"action":"ready","summary":"ok"}`, nil); it.Advance.State != "blocked" {
+					t.Fatal("accepted failed work")
+				}
+			case "three":
+				for i := range 3 {
+					if i > 0 {
+						finishAdvanceTest(t, s, mid, planOne, nil)
+					}
+					it := finishAdvanceTest(t, s, mid, failOne, nil)
+					if i == 2 && it.Advance.State != "paused" {
+						t.Fatal("did not stop after three failures")
+					}
+				}
+			case "paused":
+				if err := s.PauseAdvance(t.Context(), mid); err != nil {
+					t.Fatal(err)
+				}
+				items, _ := s.ListMissionMailbox(t.Context(), mid)
+				if items[1].ID != job.ID || items[1].Status != "cancelled" {
+					t.Fatal("paused work still queued")
+				}
+			}
+		})
+	}
+}

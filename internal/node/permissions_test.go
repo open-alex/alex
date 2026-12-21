@@ -1,0 +1,151 @@
+package node
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
+)
+
+func TestWorkspaceGrant(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := func(s string) string {
+		p := filepath.Join(root, s)
+		if e := os.Mkdir(p, 0700); e != nil {
+			t.Fatal(e)
+		}
+		return p
+	}
+	nodeDir, work, tmp, prod := dir("node"), dir("work"), dir("scratch"), dir("production")
+	if g, e := readGrant(nodeDir); g != nil || e != nil {
+		t.Fatalf("without opt-in: %v %v", g, e)
+	}
+	write := func(b []byte) {
+		if err := os.WriteFile(filepath.Join(nodeDir, "workspace-grant.json"), b, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, bad := range []string{"", "null", "{}", `{"work_root":"/","scratch_root":"/"}`, `{"unknown":true}`, `{}{}`} {
+		write([]byte(bad))
+		if _, err := readGrant(nodeDir); err == nil {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+	b, _ := json.Marshal(protocol.WorkspaceGrant{Work: work, Scratch: tmp, Loopback: true})
+	write(b)
+	g, err := readGrant(nodeDir)
+	if err != nil || !g.Loopback || g.Work != work {
+		t.Fatalf("%v %v", g, err)
+	}
+	link := filepath.Join(work, "escape")
+	if err = os.Symlink(prod, link); err != nil {
+		t.Fatal(err)
+	}
+	if err = checkWorkspace(g, work, []string{work}, domain.PermDefault); err != nil {
+		t.Fatal(err)
+	}
+	for _, outside := range []string{prod, link, nodeDir, root, ".", tmp} {
+		if checkWorkspace(g, work, []string{outside}, domain.PermDefault) == nil || checkWorkspace(g, outside, nil, domain.PermPlan) == nil {
+			t.Errorf("scope escape %s", outside)
+		}
+	}
+	if checkWorkspace(g, work, nil, domain.PermBypass) == nil {
+		t.Fatal("bypass accepted")
+	}
+	if checkWorkspace(nil, prod, nil, domain.PermBypass) != nil {
+		t.Fatal("unconfigured node changed")
+	}
+}
+
+func TestWorkspaceApprovals(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := &protocol.WorkspaceGrant{Work: filepath.Join(root, "work"), Scratch: filepath.Join(root, "tmp")}
+	for _, p := range []string{g.Work, g.Scratch, filepath.Join(root, "work-other")} {
+		if err = os.Mkdir(p, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(filepath.Join(p, "report"), []byte("test"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = os.Symlink(filepath.Join(root, "work-other"), filepath.Join(g.Work, "link")); err != nil {
+		t.Fatal(err)
+	}
+	event := func(command string, extra map[string]any) protocol.AdapterEvent {
+		args := map[string]any{"kind": "command", "command": command, "cwd": g.Work}
+		for k, v := range extra {
+			args[k] = v
+		}
+		data, _ := json.Marshal(args)
+		return protocol.AdapterEvent{ApprovalKind: domain.ApprovalToolPerm, ApprovalMethod: "item/commandExecution/requestApproval", ApprovalBody: string(data)}
+	}
+	for _, ok := range []string{"pwd", "/bin/pwd && /bin/cat report", "/bin/zsh -lc '/usr/bin/tail report 2>&1'", "/usr/bin/wc " + filepath.Join(g.Scratch, "report")} {
+		if !approvedInspection(g, event(ok, nil)) {
+			t.Errorf("safe inspection not matched %q", ok)
+		}
+	}
+	for _, bad := range []string{
+		"", "pwd && git push", "pwd; rm report", "pwd | /bin/bash", "/bin/zsh -lc 'pwd; rm report'", "/bin/zsh -lc 'pwd; python3 -c x'",
+		"pwd > report", "pwd 2> /dev/null", "pwd >> /tmp/log", "pwd | eval x", "pwd &", "! pwd", "A=0 pwd",
+		"/bin/cat /etc/passwd", "/bin/cat link/report", "/bin/cat ../work-other/report", "/bin/cat " + filepath.Join(root, "work-other/report"),
+		"/bin/cat $HOME/.alex", "/bin/cat $(pwd)", "/bin/cat <(pwd)", "/bin/cat *", "/bin/cat report; ./foo.sh", "/bin/cat report 2>&3",
+		"echo pwd | sh", "curl http://127.0.0.1:9740", "git -C /prod push", "make regression", "sudo pwd", "/tmp/pwd", "/bin/bash -lc 'pwd' --x",
+	} {
+		if approvedInspection(g, event(bad, nil)) {
+			t.Errorf("unsafe %q", bad)
+		}
+	}
+	for _, bad := range []map[string]any{{"cwd": root}, {"additionalPermissions": map[string]any{}}, {"networkApprovalContext": true}, {"kind": "writeStdin"}, {"kind": "requiredHumanApproval"}, {"approvalId": "other"}} {
+		if approvedInspection(g, event("pwd", bad)) {
+			t.Errorf("unexpected approval %v", bad)
+		}
+	}
+	ev := event("pwd", nil)
+	if approvedInspection(nil, ev) {
+		t.Fatal("unconfigured node approved")
+	}
+	ev.ApprovalMethod = "mcpServer/elicitation/request"
+	if approvedInspection(g, ev) {
+		t.Fatal("MCP elicitation treated as command")
+	}
+}
+
+func TestSocketPathUsesPrivateTempDirWhenShort(t *testing.T) {
+	base, err := os.MkdirTemp("", "ct-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(base) })
+	t.Setenv("TMPDIR", base)
+	p, err := ShortSocketPath("test")
+	if err != nil || len(p) >= 104 || !protocol.IsWithinScopeRoots(p, []string{base}) {
+		t.Fatalf("private socket %q, %v", p, err)
+	}
+	t.Setenv("TMPDIR", filepath.Join(base, "这个中文目录的字节数超过了套接字能容纳的上限这个中文目录的字节数超过了套接字能容纳的上限"))
+	p, err = ShortSocketPath("test")
+	if err != nil || len(p) >= 104 || filepath.Dir(filepath.Dir(p)) != "/tmp" {
+		t.Fatalf("long socket %q, %v", p, err)
+	}
+}
+
+func TestGrantedNodeAdvertisesOnlyContainedTools(t *testing.T) {
+	list := []domain.NodeHarness{{Harness: domain.HarnessCC}, {Harness: domain.HarnessAgy}, {Harness: domain.HarnessCodex}}
+	d := &Daemon{}
+	if len(d.availableHarnesses(list)) != 3 {
+		t.Fatal("ordinary node lost capabilities")
+	}
+	d.grant = &protocol.WorkspaceGrant{}
+	got := d.availableHarnesses(list)
+	if len(got) != 2 || got[0].Harness != domain.HarnessCC || got[1].Harness != domain.HarnessCodex || list[1].Harness != domain.HarnessAgy {
+		t.Fatalf("bad filtered list %+v", got)
+	}
+}

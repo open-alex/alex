@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Alex · 远端访问原型</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:14px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;color:#202124;background:#fafafa}header,aside,main,section,footer,dialog{padding:16px}header,aside,footer{display:flex;align-items:center;justify-content:space-between;gap:12px}aside{background:#eff5ff;color:#2259a6;border-bottom:1px solid #d9e7fd;padding:7px max(16px,calc((100vw - 800px)/2));font-size:13px}header,main{max-width:832px;margin:auto}header strong{font-size:17px}small,p{color:#676971}h1,h2,p{margin:0 0 12px}h1{font-size:24px}h2{font-size:17px}section,dialog{background:#fff;color:#202124;border:1px solid #dedee3;border-radius:15px;margin-bottom:12px}dialog{margin:auto;width:min(400px,94vw);padding:22px}dialog::backdrop{background:#10142059}button,input,textarea{font:inherit;border:1px solid #dadbe0;background:white;color:#252527;border-radius:8px;padding:6px 13px;min-height:34px}textarea,input{width:100%;padding:10px;resize:none}label{display:block;margin-top:12px}button{cursor:pointer;white-space:nowrap;font-size:13px}button:hover{background:#eef0f2}.main{color:white;background:#212124;border-color:#212124}.main:hover{background:#323238}footer{padding:12px 0 0;flex-wrap:wrap}aside button{background:transparent;border-color:#baccdf;color:inherit}#error{color:#aa3d18}#status{color:#24613d}button:focus-visible{outline:2px solid #4272c6;outline-offset:3px}#ask{margin-bottom:15px}input[readonly]{background:#fafafa}small{font-size:12px}#demo{border:0;padding:0;background:none;color:#2764b6}@media(max-width:500px){main{padding-top:6px}aside{font-size:12px}section{padding:14px}button{min-height:38px}}
+</style>
+<aside><span id="mode">远端只读 · 登录后可发消息和处理审批</span><button id="login">登录</button></aside>
+<header><strong>Alex</strong><small>演练实例 · 交互原型</small></header>
+<main>
+<h1>总台</h1>
+<section>
+<h2>正在做</h2>
+<strong>修复手机选目录时自动跳页</strong>
+<p>正在核对第一页和第二页的按钮是否都能操作。</p>
+<small>刚刚更新 · 关联会话 1</small>
+</section>
+<section>
+<h2>继续交代</h2>
+<textarea id="draft" rows="3" aria-label="输入指令">检查通过后再继续。</textarea>
+<footer><small id="status" role="status">仅演示，数据不会发送</small><button class="main" id="send">发送</button></footer>
+</section>
+<small>可试试在只读状态点击发送。登录成功后保留原来的草稿，由你决定是否发出。</small>
+</main>
+<dialog aria-labelledby="title" id="auth">
+<h2 id="title">登录演练实例</h2>
+<p id="ask">请输入已登记的身份和访问令牌。仅在当前页面使用，刷新或退出即清除。</p>
+<label>身份 ID<input value="演示账号" readonly></label>
+<label>访问令牌<input value="••••••••••••" readonly></label>
+<small>原型只使用演示数据，无需输入真实令牌。</small>
+<div id="error" role="alert"></div>
+<footer><button id="demo">模拟令牌失效</button><div><button id="cancel">取消</button> <button class="main" id="ok">登录</button></div></footer>
+</dialog>
+<script>
+const el=id=>document.getElementById(id);
+let active=false;
+function set(value){
+  active=value;el("mode").textContent=value?"已登录 · 演示账号 · 可操作":"远端只读 · 登录后可发消息和处理审批";
+  el("login").textContent=value?"退出":"登录";el("status").textContent=value?"草稿已保留，点击发送后继续":"仅演示，数据不会发送";
+}
+function show(){el("error").textContent="";el("auth").showModal()}
+el("login").onclick=()=>active?set(false):show();
+el("send").onclick=()=>{if(!active)return show();el("status").textContent="演示发送成功，未产生实际操作"};
+el("demo").onclick=()=>el("error").textContent="身份或令牌无效，请核对后重试。";
+el("ok").onclick=()=>{set(true);el("auth").close()};
+el("cancel").onclick=()=>el("auth").close();
+</script>
+</html>

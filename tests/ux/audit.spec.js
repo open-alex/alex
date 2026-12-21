@@ -1,0 +1,209 @@
+import { test, expect, capture } from "./fixture.js";
+
+const headers = { "X-Alex-Web": "1" };
+async function post(request, baseURL, path, data) {
+  const r = await request.post("/api/v1/" + path, {
+    headers: { ...headers, Origin: baseURL },
+    data,
+  });
+  expect(r.ok(), await r.text()).toBeTruthy();
+  return r.json();
+}
+async function ask(page, text) {
+  const input = page.locator("textarea:visible");
+  await input.fill(text);
+  await page.getByRole("button", { name: "发送消息" }).click();
+  await expect(input).toHaveValue("");
+  await expect(page).toHaveURL(/\/c\/thr_/);
+  return page.locator("[data-turn-answer]").last();
+}
+
+for (const width of [1440, 390]) {
+  test(
+    width + "px 睡前交接保留本次范围，次日回读区分回复、待验收与完成",
+    async ({ page, request, baseURL }) => {
+      await page.setViewportSize({ width, height: 875 });
+      const create = async (name) =>
+        (await post(request, baseURL, "missions", { title: name, goal: name }))
+          .mission.ID;
+      const a = await create("等发布完成");
+      const b = await create("核对附件");
+      await post(request, baseURL, "missions/" + a + "/wait", {
+        kind: "time",
+        at: new Date(Date.now() + 3600000).toISOString(),
+        instruction: "核对版本",
+      });
+      await page.goto("/c");
+      await expect(
+        await ask(page, "帮我 cover 现在所有没完成的任务吧，我要睡觉了"),
+      ).toContainText("2 个未完成事项");
+      const card = page.locator("[data-coverage]");
+      await expect(card).toContainText("等条件");
+      await expect(card).toContainText("核对附件");
+      await expect(card).toContainText("等你");
+      const saved = page.url();
+      await capture(page, "handover");
+      await create("次日新增");
+      await post(request, baseURL, "missions/" + b + "/workspace", {
+        action: "complete",
+        checked: [],
+        revision: 1,
+      });
+      await page.reload();
+      await expect(card).toContainText("已标记完成，未核实独立交付");
+      await expect(card).not.toContainText("次日新增");
+      await expect(card).toContainText("等发布完成");
+      await expect(card).not.toContainText("已核验完结");
+      expect(
+        await page
+          .locator("main")
+          .evaluate((el) => el.scrollWidth - el.clientWidth),
+      ).toBeLessThanOrEqual(1);
+      const now = await ask(page, "现在在做什么，哪些做了，哪些还没做");
+      await expect(now).toContainText("核对附件");
+      await expect(now).not.toContainText("次日新增");
+      await expect(card).toHaveCount(0);
+      await expect(page).toHaveURL(saved);
+      const detail = await (
+        await request.get("/api/v1/threads/" + saved.split("/").at(-1), {
+          headers,
+        })
+      ).json();
+      expect(detail.session).toBeNull();
+      expect(detail.messages.map((m) => m.SenderType)).toEqual([
+        "user",
+        "assistant",
+        "user",
+        "assistant",
+      ]);
+      await capture(page, "readback");
+      if (width === 390)
+        await page.getByRole("button", { name: "更多页面" }).click();
+      await page.getByRole("link", { name: "进度", exact: true }).click();
+      if (width === 390)
+        await page.getByRole("tab", { name: /刚完成/ }).click();
+      const done = page
+        .locator("[data-progress-lane=done] article")
+        .filter({ hasText: "核对附件" });
+      await expect(done).toContainText("已标记完成，未核实独立交付");
+      await done.getByRole("link", { name: "事项详情" }).click();
+      await expect(page).toHaveURL("/missions/" + b);
+      const delivery = page.getByRole("region", { name: "交付核验" });
+      await expect(delivery).toContainText("已标记完成，未核实独立交付");
+      await expect(delivery).toContainText("没有独立检查记录");
+      await expect(delivery).not.toContainText("已核验完结");
+      expect(
+        await delivery.evaluate((el) => el.scrollWidth - el.clientWidth),
+      ).toBeLessThanOrEqual(1);
+      await capture(page, "manual-completion");
+    },
+  );
+}
+
+test("原会话查询修改原因和完成清单，无须唤醒执行器或解除等待", async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  await page.goto("/c");
+  await expect(await ask(page, "继续帮我把这个项目做好")).toContainText("ack:");
+  const url = page.url(),
+    tid = url.split("/").at(-1);
+  const thread = async () =>
+    (await request.get("/api/v1/threads/" + tid, { headers })).json();
+  const info = await thread(),
+    mid = info.thread.MissionID;
+  await post(request, baseURL, "missions/" + mid + "/revise", {
+    goal: "同时验证桌面和窄屏",
+    milestones: ["手机上能打开", "桌面上能收起"],
+    reason: "手机端遮挡了提交按钮",
+  });
+  await post(request, baseURL, "missions/" + mid + "/workspace", {
+    revision: 2,
+    checked: [0],
+  });
+  await page.reload();
+  await expect(await ask(page, "等 2 小时后再核对全部结果")).toContainText(
+    "已登记等待",
+  );
+  const why = await ask(page, "上次为什么改、现在卡哪、下一步呢");
+  await expect(why).toContainText("手机端遮挡了提交按钮");
+  await expect(why).toContainText("第 2 版");
+  await expect(why).toContainText("下次检查");
+  const result = await ask(page, "这个事项是完结了吗");
+  await expect(result).toContainText("尚未完结");
+  await expect(result).toContainText("手机上能打开 · 已勾选");
+  await expect(result).toContainText("桌面上能收起 · 待核对");
+  expect((await thread()).session.ID).toBe(info.session.ID);
+  const p = await (await request.get("/api/v1/progress", { headers })).json();
+  expect(p.waiting.map((x) => x.mission_id)).toEqual([mid]);
+  expect(p.done).toHaveLength(0);
+  await capture(page, "revision-evidence");
+});
+
+test("等待自动恢复时显示系统回执，用户原话只出现一次", async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(40000);
+  await page.goto("/c");
+  const input = "等 1 秒后再核对结果";
+  await expect(await ask(page, input)).toContainText("已登记等待");
+  const tid = page.url().split("/").at(-1);
+  const read = async () =>
+    (await request.get("/api/v1/threads/" + tid, { headers })).json();
+  await expect
+    .poll(
+      async () =>
+        (await read()).messages.filter((m) => m.SenderType === "assistant")
+          .length,
+      { timeout: 25000 },
+    )
+    .toBe(2);
+  await page.reload();
+  const msgs = (await read()).messages;
+  expect(msgs.map((m) => m.SenderType)).toEqual([
+    "user",
+    "assistant",
+    "system",
+    "assistant",
+  ]);
+  expect(msgs[0].Content).toBe(input);
+  expect(msgs[2].SenderID).toBe("hub-control");
+  await expect(page.getByText(/^条件已满足，继续执行/)).toBeVisible();
+  await expect(page.locator("[data-user-message]")).toHaveText([input]);
+});
+
+test("查进度的事项到点接着做只读汇报，不获得托管写权限", async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  test.setTimeout(40000);
+  await page.goto("/c");
+  const question = "现在在做什么，哪些做了，哪些还没做";
+  await expect(await ask(page, question)).toContainText("正在做");
+  const tid = page.url().split("/").at(-1);
+  const m = await post(request, baseURL, "missions", {
+    title: "查看任务进度",
+    goal: question,
+    thread_id: tid,
+  });
+  const wait = "等 1 秒后再继续";
+  await expect(await ask(page, wait)).toContainText("已登记等待");
+  const read = async () =>
+    (await request.get("/api/v1/threads/" + tid, { headers })).json();
+  await expect
+    .poll(async () => (await read()).session?.Status, { timeout: 25000 })
+    .toBe("completed");
+  const tr = await read();
+  expect(tr.thread.MissionID).toBe(m.mission.ID);
+  expect(tr.session.PermissionMode).toBe("plan");
+  expect(
+    tr.messages.filter((x) => x.SenderType === "user").map((x) => x.Content),
+  ).toEqual([question, wait]);
+  await page.reload();
+  await expect(page.getByText(/^条件已满足，继续执行/)).toBeVisible();
+  await expect(page.locator("[data-turn-answer]").last()).toContainText("只读");
+  await capture(page, "read-only-continuation");
+});

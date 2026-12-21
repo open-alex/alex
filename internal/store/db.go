@@ -1,0 +1,73 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	_ "modernc.org/sqlite"
+)
+
+// Store wraps a single-writer / multi-reader SQLite WAL connection pool for Hub state.
+type Store struct {
+	path   string
+	writer *sql.DB
+	reader *sql.DB
+}
+
+// Open opens (or initializes) alex.db at dbPath with WAL + synchronous=NORMAL,
+// Writer MaxOpenConns(1), Reader MaxOpenConns(4), and applies schema migrations.
+func Open(ctx context.Context, dbPath string) (*Store, error) {
+	if err := os.MkdirAll(filepath.Dir(dbPath), 0o700); err != nil {
+		return nil, fmt.Errorf("mkdir db dir: %w", err)
+	}
+	dsn := fmt.Sprintf("file:%s?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)", dbPath)
+	writer, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, fmt.Errorf("open writer: %w", err)
+	}
+	writer.SetMaxOpenConns(1)
+	writer.SetMaxIdleConns(1)
+
+	readerDSN := fmt.Sprintf("file:%s?mode=ro&_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)", dbPath)
+	reader, err := sql.Open("sqlite", readerDSN)
+	if err != nil {
+		_ = writer.Close()
+		return nil, fmt.Errorf("open reader: %w", err)
+	}
+	reader.SetMaxOpenConns(4)
+	reader.SetMaxIdleConns(4)
+
+	s := &Store{path: dbPath, writer: writer, reader: reader}
+	if err := s.migrate(ctx); err != nil {
+		_ = s.Close()
+		return nil, fmt.Errorf("migrate: %w", err)
+	}
+	return s, nil
+}
+
+func (s *Store) Close() error {
+	var firstErr error
+	if s.reader != nil {
+		if err := s.reader.Close(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	if s.writer != nil {
+		if err := s.writer.Close(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
+}
+
+// Writer exposes the single-writer *sql.DB (primarily for controlled transactions/tests).
+func (s *Store) Writer() *sql.DB { return s.writer }
+
+// Reader exposes the concurrent reader pool.
+func (s *Store) Reader() *sql.DB { return s.reader }
+
+// Path returns the filesystem path of the SQLite database.
+func (s *Store) Path() string { return s.path }

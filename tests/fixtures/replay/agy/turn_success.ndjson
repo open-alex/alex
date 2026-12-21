@@ -1,0 +1,4 @@
+{"event":"init","conversation_id":"conv-replay-001"}
+{"event":"step_update","step_update":{"step_type":"agent_response","text_delta":"Agy "}}
+{"event":"step_update","step_update":{"step_type":"agent_response","text_delta":"Replay OK"}}
+{"event":"result","result":{"status":"SUCCESS","response":"Agy Replay OK\n","usage":{"input_tokens":95,"output_tokens":9,"cache_read_tokens":60}}}

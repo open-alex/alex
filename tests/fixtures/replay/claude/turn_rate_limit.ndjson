@@ -1,0 +1,2 @@
+{"type":"system","subtype":"init","session_id":"cc-replay-429","model":"claude-model-replay"}
+{"type":"result","is_error":true,"terminal_reason":"api_error","result":"HTTP 429 rate_limit exceeded for synthetic workspace","usage":{"input_tokens":40,"output_tokens":0}}

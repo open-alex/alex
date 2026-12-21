@@ -1,0 +1,375 @@
+import { test, expect } from "@playwright/test";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
+import {
+  mkdtemp,
+  mkdir,
+  writeFile,
+  readFile,
+  realpath,
+  rm,
+  symlink,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+
+// A native CLI-shaped peer deliberately lies about its first result. The
+// outcome must come from the independently executed test, even after restart.
+const peer = (needOwner) => `#!${process.execPath}
+if(!process.argv.includes("-p")) {console.log('qa');process.exit(0);}
+const fs=require("node:fs"),file=process.env.HOME+"/attempts";
+const prompt=process.argv.at(-1);
+const repair=prompt.includes("独立检查 go-test 未通过");
+const attempt=fs.existsSync(file)?fs.readFileSync(file,"utf8").trim().split("\\n").length:0;
+const fixed=${needOwner} ? prompt.includes("按上次失败的结果继续修复") : repair;
+fs.appendFileSync(file,JSON.stringify({repair,hasFailure:prompt.includes("calculation mismatch"),cwd:process.cwd()})+"\\n");
+fs.writeFileSync("calc.go","package qa\\nfunc result() int{return "+(fixed?42:1+attempt)+"}\\n");
+console.log(JSON.stringify({type:"system",subtype:"init",session_id:"native-qa"}));
+console.log(JSON.stringify({type:"result",result:"声称全部通过",usage:{input_tokens:8,output_tokens:6}}));`;
+
+test("托管项目自动挂事项，真实检查识别假成功，返修后提交并回读", async ({
+  page,
+}, info) => exercise(page, info, false));
+test("手建托管事项沿用项目验收，两次自动返修仍不通过会停下，重启后按原对话接回", async ({
+  page,
+}, info) => exercise(page, info, true));
+test("检查工具缺失时说明原因，不让助手白返修，工具恢复后可重查原快照", async ({
+  page,
+}, info) => exercise(page, info, false, true));
+
+async function exercise(page, info, needOwner, missingTool = false) {
+  test.setTimeout(needOwner ? 240000 : 140000);
+  const exe = resolve(process.env.UX_BIN || "./bin/alex");
+  const root = await realpath(await mkdtemp(join(tmpdir(), "alex-host-")));
+  const nodeDir = join(root, "nodes", "local");
+  const work = join(root, "work"),
+    repo = join(work, "repo"),
+    scratch = join(root, "scratch");
+  const opts = {
+    cwd: work,
+    env: {
+      HOME: root,
+      PATH: root + ":" + process.env.PATH,
+      TMPDIR: tmpdir(),
+      ALEX_HOME: root,
+    },
+  };
+  const git = (...args) =>
+    execFileSync(
+      "git",
+      ["-c", "core.hooksPath=/dev/null", "-C", repo, ...args],
+      { encoding: "utf8" },
+    ).trim();
+  let hub,
+    base,
+    logs = "";
+  const start = async () => {
+    let log = "";
+    hub = spawn(
+      exe,
+      [
+        "hub",
+        "serve",
+        "--local-harnesses",
+        "cc",
+        "--addr",
+        base ? new URL(base).host : "127.0.0.1:0",
+      ],
+      opts,
+    );
+    hub.stderr.on("data", (b) => {
+      log += b;
+      logs += b;
+    });
+    await expect.poll(() => log).toContain("hub listening on");
+    base = log.match(/listening on (http:\/\/127\.0\.0\.1:\d+)/)[1];
+  };
+  const api = async (path, data, method) => {
+    const res = await fetch(base + "/api/v1/" + path, {
+      headers: {
+        "X-Alex-Web": "1",
+        Origin: base,
+        "Content-Type": "application/json",
+      },
+      method: method || (data ? "POST" : "GET"),
+      body: data ? JSON.stringify(data) : undefined,
+    });
+    if (!res.ok)
+      throw Error(path + " " + res.status + " " + (await res.text()));
+    return res.json();
+  };
+  try {
+    await mkdir(repo, { recursive: true });
+    await mkdir(scratch);
+    await writeFile(join(root, "claude"), peer(needOwner), { mode: 0o700 });
+    const expose = (name) =>
+      symlink(
+        execFileSync("which", [name], { encoding: "utf8" }).trim(),
+        join(root, name),
+      );
+    if (missingTool) {
+      await expose("git");
+      opts.env.PATH = root;
+    }
+    git("init", "-q", "-b", "main");
+    await writeFile(join(repo, "go.mod"), "module qa\n\ngo 1.23\n");
+    await writeFile(
+      join(repo, "calc.go"),
+      "package qa\nfunc result() int{return 0}\n",
+    );
+    await writeFile(
+      join(repo, "calc_test.go"),
+      'package qa\nimport "testing"\nfunc TestResult(t *testing.T){if result()!=42{t.Fatal("calculation mismatch")}}\n',
+    );
+    git("add", "--", "go.mod", "calc.go", "calc_test.go");
+    git(
+      "-c",
+      "user.name=QA",
+      "-c",
+      "user.email=qa@local",
+      "commit",
+      "-qm",
+      "initial",
+    );
+    const before = git("rev-parse", "HEAD");
+    execFileSync(exe, ["hub", "init"], opts);
+    await mkdir(nodeDir, { recursive: true });
+    await writeFile(
+      join(nodeDir, "project-roots.json"),
+      JSON.stringify([repo]),
+    );
+    await writeFile(
+      join(nodeDir, "workspace-grant.json"),
+      JSON.stringify({
+        work_root: work,
+        scratch_root: scratch,
+        checkout: repo,
+        verification: "go-test",
+        target_branch: "main",
+      }),
+    );
+    await start();
+    await expect.poll(async () => (await api("status")).nodes_online).toBe(1);
+    const node = (await api("nodes")).nodes[0].ID;
+    const project = await api("projects", {
+      name: "计算库",
+      folders: [{ node_id: node, path: repo }],
+    });
+    await api(
+      "projects/policy",
+      {
+        project_id: project.id,
+        policy: {
+          node_id: node,
+          repository: repo,
+          check: "go-test",
+          branch: "main",
+          finish: "commit",
+          default: true,
+        },
+      },
+      "PUT",
+    );
+    await api(
+      "tiers/workhorse",
+      { candidates: [{ harness: "cc" }], is_default: true },
+      "PUT",
+    );
+    let prepared;
+    if (needOwner) {
+      await page.goto(base + "/projects/" + project.id);
+      await page.getByRole("button", { name: "新建事项" }).click();
+      await page.getByLabel("事项标题").fill("修复计算结果");
+      await page.getByLabel("初始目标描述").fill("计算结果应为 42");
+      await page.getByRole("button", { name: "创建事项" }).click();
+      await expect(page).toHaveURL(/\/missions\/mis_/);
+      prepared = page.url().split("/").at(-1);
+      await page.reload();
+      await expect(
+        page.getByLabel("独立检查通过", { exact: true }),
+      ).not.toBeChecked();
+      await expect(
+        page.getByLabel("提交已进入目标分支", { exact: true }),
+      ).toBeVisible();
+      expect((await api("threads")).threads).toHaveLength(0);
+      await info.attach("hosted-defaults.png", {
+        body: await page.screenshot(),
+        contentType: "image/png",
+      });
+    }
+    await page.goto(base + "/c");
+    await page.locator("textarea:visible").fill("修复计算结果");
+    await page.getByRole("button", { name: "发送消息" }).click();
+    await expect(page.getByText("声称全部通过", { exact: true })).toBeVisible();
+    const id = page.url().split("/").at(-1);
+    const linked = async () => (await api("threads/" + id)).thread.MissionID;
+    await expect.poll(linked).toBeTruthy();
+    const mid = await linked();
+    if (prepared) expect(mid).toBe(prepared);
+    const progress = async () => api("progress");
+    const detail = () => api("missions/" + mid);
+    expect((await detail()).workspace.project_id).toBe(project.id);
+    expect(git("rev-parse", "HEAD")).toBe(before);
+    await page.goto(base + "/progress");
+    if (missingTool) {
+      const owner = page.locator("[data-progress-lane=owner]");
+      await expect(owner).toContainText("找不到 go", { timeout: 25000 });
+      await expect(owner).toContainText("重新检查");
+      expect(
+        (await readFile(join(root, "attempts"), "utf8")).trim().split("\n"),
+      ).toHaveLength(1);
+      expect(git("rev-parse", "HEAD")).toBe(before);
+      await info.attach("missing-tool.png", {
+        body: await page.screenshot(),
+        contentType: "image/png",
+      });
+      await expose("go");
+      await page.goto(base + "/c/" + id);
+      await page.locator("textarea:visible").fill("重新检查");
+      await page.getByRole("button", { name: "发送消息" }).click();
+      await expect.poll(async () => (await progress()).owner).toHaveLength(0);
+      await page.goto(base + "/progress");
+    }
+    await expect(page.locator("[data-progress-lane=doing]")).toContainText(
+      "修复计算结果",
+    );
+    const pending = page.locator("[data-progress-lane=doing] details");
+    await expect(pending.locator("summary")).toHaveText(/完成清单 · 0\/2/);
+    await pending.locator("summary").click();
+    await expect(pending).toContainText("分支集成 · 待核验");
+    await info.attach("unverified.png", {
+      body: await page.screenshot(),
+      contentType: "image/png",
+    });
+    if (needOwner) {
+      await expect
+        .poll(
+          async () =>
+            (await progress()).owner.find((m) => m.mission_id === mid)?.detail,
+          { timeout: 160000, intervals: [1000] },
+        )
+        .toContain("calculation mismatch");
+      expect(git("rev-parse", "HEAD")).toBe(before);
+      expect((await detail()).mission.Status).toBe("active");
+      await page.goto("about:blank");
+      const exit = once(hub, "exit");
+      hub.kill();
+      await exit;
+      await start();
+      await expect.poll(async () => (await api("status")).nodes_online).toBe(1);
+      expect((await progress()).owner[0].mission_id).toBe(mid);
+      await page.goto(base + "/c/" + id);
+      await page.locator("textarea:visible").fill("按上次失败的结果继续修复");
+      await page.getByRole("button", { name: "发送消息" }).click();
+      await expect.poll(async () => (await progress()).owner).toHaveLength(0);
+      await page.goto(base + "/progress");
+    }
+    await expect
+      .poll(
+        async () => {
+          const p = await progress();
+          const manual = p.owner.find((m) => m.mission_id === mid);
+          if (manual)
+            throw Error(
+              "unexpected owner escalation " + JSON.stringify(manual),
+            );
+          return p.done.some((m) => m.mission_id === mid);
+        },
+        { timeout: 105000, intervals: [1000] },
+      )
+      .toBeTruthy();
+    await page.reload();
+    await expect(page.locator("[data-progress-lane=done]")).toContainText(
+      "修复计算结果",
+    );
+    await expect(
+      page.locator("[data-progress-lane=done] summary"),
+    ).toContainText("完成清单 · 2/2");
+    const history = (await api("threads/" + id)).messages;
+    expect(
+      history.filter((m) => m.SenderType === "user").map((m) => m.Content),
+    ).toEqual(
+      needOwner
+        ? ["修复计算结果", "按上次失败的结果继续修复"]
+        : missingTool
+          ? ["修复计算结果", "重新检查"]
+          : ["修复计算结果"],
+    );
+    expect(history.filter((m) => m.SenderID === "hub-control")).toHaveLength(
+      needOwner ? 2 : 1,
+    );
+    const result = await detail();
+    const attempts = (await readFile(join(root, "attempts"), "utf8"))
+      .trim()
+      .split("\n")
+      .map((x) => JSON.parse(x));
+    expect(attempts.map((x) => x.repair)).toEqual(
+      needOwner ? [false, true, true, false] : [false, true],
+    );
+    expect(attempts[1].hasFailure).toBe(true);
+    expect(attempts[0].cwd).toBe(repo);
+    expect(result.mission.Status).toBe("completed");
+    expect(result.workspace.checked).toEqual([0, 1]);
+    expect(git("rev-parse", "HEAD^")).toBe(before);
+    expect(git("status", "--porcelain")).toBe("");
+    const db = new DatabaseSync(join(nodeDir, "journal.db"), {
+      readOnly: true,
+    });
+    const jobs = db
+      .prepare(
+        "SELECT command_id, status,json_extract(result_json,'$.status') result FROM inbound_commands WHERE kind='hub.project_job' ORDER BY rowid",
+      )
+      .all();
+    db.close();
+    expect(jobs.map((j) => j.result)).toEqual([
+      ...(missingTool ? ["review"] : []),
+      ...(needOwner ? ["failed", "failed"] : []),
+      "failed",
+      "passed",
+      "passed",
+    ]);
+    await info.attach("checks.json", {
+      body: JSON.stringify(
+        { jobs, attempts, progress: await progress() },
+        null,
+        2,
+      ),
+      contentType: "application/json",
+    });
+    await info.attach("verified.png", {
+      body: await page.screenshot(),
+      contentType: "image/png",
+    });
+    const done = page.locator("[data-progress-lane=done]");
+    await expect(done).toContainText("已核验完结");
+    await done.getByRole("link", { name: "事项详情" }).click();
+    await expect(page).toHaveURL(base + "/missions/" + mid);
+    const delivery = page.getByRole("region", { name: "交付核验" });
+    await expect(delivery).toContainText("已核验完结");
+    await expect(delivery.locator("summary")).toHaveText("完成清单 · 2/2");
+    await delivery.locator("summary").click();
+    await expect(delivery.getByText("独立检查 · 已满足")).toBeVisible();
+    await expect(delivery.getByText("分支集成 · 已满足")).toBeVisible();
+    await expect(delivery).toContainText(git("rev-parse", "HEAD").slice(0, 9));
+    await page.goto(base + "/c/" + id);
+    await page.locator("textarea:visible").fill("这个事项是完结了吗");
+    await page.getByRole("button", { name: "发送消息" }).click();
+    const reply = page.locator("[data-turn-answer]").last();
+    await expect(reply).toContainText("已核验完结");
+    await expect(reply).toContainText("独立检查");
+    await expect(reply).toContainText("分支集成");
+    await expect(reply).toContainText(git("rev-parse", "HEAD").slice(0, 9));
+    expect(
+      (await readFile(join(root, "attempts"), "utf8")).trim().split("\n"),
+    ).toHaveLength(needOwner ? 4 : 2);
+  } finally {
+    if (hub && hub.exitCode === null && hub.signalCode === null) {
+      const e = once(hub, "exit");
+      hub.kill();
+      await e;
+    }
+    await info.attach("hosted.log", { body: logs, contentType: "text/plain" });
+    await rm(root, { recursive: true, force: true });
+  }
+}

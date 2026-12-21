@@ -1,0 +1,67 @@
+# Alex 数据模型、存储 Schema 与协议接口规格
+
+> 状态：**v0.1 实现规范（2026-12-19，严格对齐设计基线 rev.3）**
+> 配套文档：[uml-core-models.md](uml-core-models.md) · [storage-and-knowledge.md](storage-and-knowledge.md) · [runtime-and-permissions.md](runtime-and-permissions.md) · [benchmark-and-eval.md](benchmark-and-eval.md)
+
+本文档将概念模型落盘为可执行的 **SQLite DDL（Hub 与 Node）** 与 **Go 线协议 / 内部包契约**，供 `internal/domain`、`internal/protocol`、`internal/store`、`internal/hub` 与 `internal/node` 严格实现。
+
+---
+
+## 一、Hub SQLite Schema（`alex.db`，WAL + `synchronous=NORMAL`）
+
+> 写入连接池严格 `MaxOpenConns(1)`；只读连接池 `MaxOpenConns(4)`；启用 `PRAGMA foreign_keys = ON`。
+
+### 1.1 身份、节点、目录与会话
+
+- `agents(id TEXT PRIMARY KEY, name TEXT, system_prompt TEXT, default_persona_id TEXT, default_model TEXT, slot_cap INTEGER, created_at TEXT)`
+- `personas(id TEXT PRIMARY KEY, agent_id TEXT, name TEXT, style_prompt TEXT, tool_allow_json TEXT, response_budget_tokens INTEGER, created_at TEXT)`
+- `owner_bindings(id TEXT PRIMARY KEY, owner_id TEXT, channel TEXT, account_ref TEXT, is_verified INTEGER, created_at TEXT)`
+- `nodes(id TEXT PRIMARY KEY, name TEXT UNIQUE, labels_json TEXT, auth_token_hash TEXT, status TEXT, last_seen_at TEXT, last_hub_event_seq INTEGER, created_at TEXT)`
+- `node_harnesses(node_id TEXT, harness TEXT, version TEXT, capabilities_json TEXT, status TEXT, PRIMARY KEY(node_id, harness))`
+- `workdirs(id TEXT PRIMARY KEY, node_id TEXT, abs_path TEXT, git_root TEXT, vcs_type TEXT, label TEXT, created_at TEXT)`
+- `chats(id TEXT PRIMARY KEY, channel TEXT, external_chat_id TEXT, agent_id TEXT, persona_id TEXT, active_thread_id TEXT, created_at TEXT, UNIQUE(channel, external_chat_id))`
+- `threads(id TEXT PRIMARY KEY, chat_id TEXT, agent_id TEXT, persona_id TEXT, mission_id TEXT, target_node_id TEXT, workdir_id TEXT, title TEXT, status TEXT, slot_state TEXT, queue_rank INTEGER, created_at TEXT, updated_at TEXT)`
+- `sessions(id TEXT PRIMARY KEY, thread_id TEXT, node_id TEXT, harness TEXT, model TEXT, effort TEXT, permission_mode TEXT, cwd TEXT, worktree_path TEXT, scope_roots_json TEXT, status TEXT, cli_session_ref TEXT, cli_resume_cmd TEXT, prefix_hash TEXT, tools_hash TEXT, ledger_json TEXT, created_at TEXT, updated_at TEXT)`
+
+### 1.2 消息、FTS5 全文索引、Mission 与 Vault
+
+- `messages(id TEXT PRIMARY KEY, chat_id TEXT, thread_id TEXT, session_id TEXT, sender_type TEXT, sender_id TEXT, direction TEXT, content TEXT, truncated INTEGER, transcript_ref TEXT, token_estimate INTEGER, created_at TEXT)`
+- `messages_fts`: `CREATE VIRTUAL TABLE messages_fts USING fts5(message_id UNINDEXED, thread_id UNINDEXED, content);` + `AFTER INSERT` / `AFTER DELETE` 触发器保持同步。
+- `missions(id TEXT PRIMARY KEY, agent_id TEXT, title TEXT, status TEXT, current_revision_no INTEGER, current_revision_id TEXT, ledger_json TEXT, created_at TEXT, updated_at TEXT)`
+  - 触发器：`BEFORE DELETE ON missions BEGIN SELECT RAISE(ABORT, 'mission delete forbidden'); END;`
+- `mission_revisions(id TEXT PRIMARY KEY, mission_id TEXT, revision_no INTEGER, goal TEXT, constraints_json TEXT, milestones_json TEXT, author_id TEXT, reason TEXT, created_at TEXT, UNIQUE(mission_id, revision_no))`
+  - 触发器：`BEFORE DELETE` 与 `BEFORE UPDATE` 均 `RAISE(ABORT, ...)`，保证修订史只追加不可篡改。
+- `tasks(id TEXT PRIMARY KEY, mission_id TEXT, parent_task_id TEXT, thread_id TEXT, title TEXT, acceptance_criteria TEXT, status TEXT, owner_node_id TEXT, report_summary TEXT, transcript_ref TEXT, created_at TEXT, updated_at TEXT)`
+- `approvals(id TEXT PRIMARY KEY, session_id TEXT, thread_id TEXT, node_id TEXT, kind TEXT, payload_json TEXT, status TEXT, resolver TEXT, expires_at TEXT, created_at TEXT, resolved_at TEXT)`
+- `triggers(id TEXT PRIMARY KEY, agent_id TEXT, mission_id TEXT, kind TEXT, schedule_expr TEXT, coalesce_key TEXT, enabled INTEGER, paused_by_restore INTEGER, next_run_at TEXT, last_run_at TEXT)`
+- `outbox(id TEXT PRIMARY KEY, channel TEXT, chat_id TEXT, thread_id TEXT, idempotency_key TEXT UNIQUE, payload_json TEXT, status TEXT, retry_count INTEGER, created_at TEXT, updated_at TEXT)`
+- `usage_events(id TEXT PRIMARY KEY, session_id TEXT, thread_id TEXT, mission_id TEXT, node_id TEXT, harness TEXT, model TEXT, input_tokens INTEGER, cached_input_tokens INTEGER, cache_write_tokens INTEGER, output_tokens INTEGER, cost_usd REAL, prefix_reused INTEGER, created_at TEXT)`
+- `vault_secrets(name TEXT PRIMARY KEY, scope TEXT, ciphertext BLOB, nonce BLOB, updated_at TEXT)` — 使用启动/导出的 256-bit 主密钥执行 **AES-256-GCM** 加解密；`alex hub init` 将恢复密钥（Base64/Hex 文本文件 `0600`）导出到用户指定安全位置。
+- `system_state(key TEXT PRIMARY KEY, value TEXT)` — 存储 `hub_instance_id`、`schema_version`、`restore_flag`、`node_seq` 等。
+
+---
+
+## 二、Node 本地幂等日志（`journal.db`）
+
+- `inbound_commands(command_id TEXT PRIMARY KEY, session_id TEXT, kind TEXT, status TEXT, result_json TEXT, received_at TEXT)` — 收到重复 `command_id` 时直接返回既有状态，绝不重复拉起 CLI 进程。
+- `outbound_events(node_event_seq INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, event_type TEXT, payload_json TEXT, hub_acked INTEGER DEFAULT 0, created_at TEXT)` — 断线重连后按 `last_hub_acked_seq` 严格保序补传。
+- `active_worktrees(worktree_path TEXT PRIMARY KEY, repo_root TEXT, branch_name TEXT, session_id TEXT, created_at TEXT)` — 崩溃恢复与清理依据。
+
+---
+
+## 三、核心协议边界（`internal/protocol`）
+
+1. **Hub <-> Node WSS 控制面协议（JSON-RPC 帧）**：
+   - `node.register` / `node.heartbeat`（携带 `labels`、`harnesses`、`last_node_event_seq`）
+   - `hub.dispatch_command`（`command_id`、`session_id`、`harness`、`model`、`cwd`、`scope_roots`、`worktree_mode`、`prefix_block`、`ledger_block`、`user_prompt`、`approval_mode`）
+   - `hub.steer_turn` / `hub.interrupt_turn` / `hub.resolve_approval`
+   - `node.event`（附带单调 `node_event_seq`：`session.started`、`assistant.delta`、`assistant.message`、`approval.requested`、`usage.reported`、`session.completed`、`session.error`）
+   - `hub.ack_events`（批量确认 `up_to_seq`）
+2. **Node <-> CLI `alex mcp-shim`（Stdio MCP <-> UDS）**：
+   - CLI 启动时通过短路径 UDS（`/tmp/alex-<uid>/<8hex>.sock`）连接 Node 托管的 `uds_mcp`。
+   - Node 转发至 Hub `MCPGateway` 执行 `Agent`/`Persona` 工具白名单及 `scope_roots` 校验；**CLI 子进程 `ENV` 严禁注入任何 `ALEX_*` 鉴权 Token 或 Vault Secret**。
+   - **Byte-Identical Prefix Freeze 契约**：同一 Session 生命周期内，静态系统指令与 MCP `tools/list` 必须保持按名称排序且字节稳定（仅将动态 Ledger/队列状态作为 `<alex_delta>` 附在当前轮次末尾），最大限度保障 Prompt Cache 复用率。
+3. **Working-State Ledger 与有界任务报告规范**：
+   - **Ledger 预算**：每个 Thread/Mission 维护紧凑 JSON `WorkingStateLedger`（目标、已完成里程碑、阻塞/待审批项、下一动作、关键文件引用），序列化注入大小强制裁剪至 **`<= 500` tokens**（约 `<= 1800` 字节）。
+   - **Task Report 预算**：子任务原始日志落盘至引用路径（`transcript_ref`），入库与注入主对话的 `report_summary` 严格截断至 **`<= 4000` tokens**（超出时保留头 `~800` tokens + 尾 `~800` tokens + `transcript_ref`）。
+   - **Waiting Approval 槽位释放**：当运行中 `Session` 进入 `waiting_approval` 时，立即释放所属 `Agent` 的活动并发槽位，让其他就绪队列任务先行推进；审批结果回传后重新排队恢复执行。

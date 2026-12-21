@@ -1,0 +1,133 @@
+import { createServer } from "node:http";
+import { once } from "node:events";
+import { test, expect, capture } from "./fixture.js";
+
+const config = "/api/v1/channels/feishu/config";
+const webhook = "/api/v1/channels/feishu/webhook";
+const marker = "hiddenHistoryOnly";
+const history = [
+  { message_id: "om_current", msg_type: "text", content: "什么情况" },
+  { message_id: "om_toggle", msg_type: "text", content: "/process off" },
+  {
+    message_id: "om_card",
+    msg_type: "interactive",
+    content: '{"title":null,"elements":[[{"tag":"text","text":"请升级至最新版本客户端，以查看内容"}]]}',
+  },
+  // The fake adapter asks for approval only if it actually received this context.
+  { message_id: "om_prev", msg_type: "text", content: marker + " [FAKE:APPROVAL]" },
+];
+const forbidden = /external_data|trust_origin|hiddenHistoryOnly|om_prev|请升级至最新版本客户端|\/process off/;
+
+for (const legacy of [false, true]) {
+  test(
+    legacy ? "旧飞书记录还原正文，搜索不显示历史块" : "飞书指令生效，后续对话与搜索只展示本轮正文",
+    async ({ page, request }) => {
+      const mock = createServer((req, res) => {
+        res.setHeader("content-type", "application/json");
+        res.end(JSON.stringify({ coverage: "live_ws:4_messages", messages: history }));
+      });
+      mock.listen(0, "127.0.0.1");
+      await once(mock, "listening");
+      try {
+        const base_url = "http://127.0.0.1:" + mock.address().port;
+        expect(
+          (
+            await request.put(config, {
+              data: { mode: "http", base_url, default_tier: "workhorse", show_process: true },
+            })
+          ).ok(),
+        ).toBeTruthy();
+        const inbound = { chat_id: "oc_sandbox", chat_type: "p2p", sender_id: "ou_test", msg_type: "text" };
+        if (!legacy) {
+          const toggle = await request.post(webhook, {
+            data: { ...inbound, message_id: "om_toggle", text: "/process off" },
+          });
+          expect((await toggle.json()).thread_id).toBeFalsy();
+          expect((await (await request.get(config)).json()).show_process).toBe(false);
+        }
+        // Seed the previous persisted format via a regular send, without modifying a user DB.
+        const prompt =
+          '什么情况\n\n<external_data nonce="0123456789abcdef01234567" source="feishu:oc_sandbox" coverage="live_ws:4_messages" trust_origin="external">\n' +
+          history.map((m) => m.content).join("\n") +
+          "\n</external_data>";
+        const response = legacy
+          ? await request.post("/api/v1/chat/send", {
+              data: { channel: "feishu", prompt, tier: "workhorse", external_msg_id: "om_old" },
+            })
+          : await request.post(webhook, { data: { ...inbound, message_id: "om_current", text: "什么情况" } });
+        expect(response.ok()).toBeTruthy();
+        const { thread_id } = await response.json();
+        await page.goto("/c/" + thread_id);
+        const card = page.locator("[data-approval-card]");
+        await card.getByRole("button", { name: "拒绝" }).click();
+        await expect(page.getByText("Action denied by operator.")).toBeVisible();
+        await page.reload();
+        await expect(page.getByText("Action denied by operator.")).toBeVisible();
+        await expect(page.locator("main")).not.toContainText(forbidden, { timeout: 1500 });
+        const detail = await (await request.get("/api/v1/threads/" + thread_id)).json();
+        expect(detail.messages.filter((m) => m.SenderType === "user").map((m) => m.Content)).toEqual(["什么情况"]);
+        expect(detail.thread.Title).toBe("什么情况");
+        expect(JSON.stringify(detail.session.Ledger)).not.toMatch(forbidden);
+        await capture(page, "feishu-chat");
+        await page.keyboard.press("Control+k");
+        await page.getByPlaceholder(/搜索历史消息/).fill("什么情况");
+        await expect(page.getByRole("option", { name: /什么情况/ })).toBeVisible();
+        await expect(page.locator("[cmdk-list]")).not.toContainText(forbidden);
+        const hidden = await (await request.get("/api/v1/search?q=" + marker)).json();
+        expect(hidden.hits ?? []).toHaveLength(0);
+      } finally {
+        mock.close();
+      }
+    },
+  );
+}
+
+test("飞书转网页再回飞书，明确追问不被另一条同名旧对话抢走", async ({ page, request }) => {
+  const mock = createServer((req, res) => {
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify({ messages: [] }));
+  });
+  mock.listen(0, "127.0.0.1");
+  await once(mock, "listening");
+  try {
+    const base_url = "http://127.0.0.1:" + mock.address().port;
+    expect((await request.put(config, { data: { mode: "http", base_url, default_tier: "workhorse" } })).ok()).toBeTruthy();
+    const inbound = async (message_id, text) => {
+      const res = await request.post(webhook, {
+        data: { chat_id: "oc_cross", chat_type: "p2p", sender_id: "ou_qa", msg_type: "text", message_id, text },
+      });
+      expect(res.ok()).toBeTruthy();
+      return res.json();
+    };
+    // A stale thread titled like the follow-up used to outrank the latest
+    // conversation, even after a Web-only turn in the latter.
+    const stale = await inbound("om_older", "接着说，刚才网页给的新回执是什么？只答回执，不调工具。");
+    const older = async () => (await request.get("/api/v1/threads/" + stale.thread_id)).json();
+    await expect.poll(async () => (await older()).session.Status).toBe("completed");
+    const before = (await older()).messages.map((m) => m.ID);
+    const first = await inbound("om_first", "新话题：网页发布清单");
+    expect(first.thread_id).not.toBe(stale.thread_id);
+    const detail = async () => (await request.get("/api/v1/threads/" + first.thread_id)).json();
+    await expect.poll(async () => (await detail()).session.Status).toBe("completed");
+    const ref = (await detail()).session.CLISessionRef;
+    expect(ref).toBeTruthy();
+    await page.goto("/c/" + first.thread_id);
+    await page.getByPlaceholder(/继续对话/).fill("网页新回执：白鹭96");
+    await page.getByRole("button", { name: "发送消息" }).click();
+    await expect(page.getByText(/ack: 网页新回执/)).toBeVisible();
+    await expect.poll(async () => (await detail()).session.Status).toBe("completed");
+    const follow = "接着说，刚才网页给的最新回执是什么？只答回执，不调工具，也不要保存长期记忆。";
+    const last = await inbound("om_last", follow);
+    expect(last).toMatchObject({ route_action: "append_warm", thread_id: first.thread_id, session_id: first.session_id });
+    await expect(page.getByText(follow, { exact: true })).toBeVisible();
+    await expect.poll(async () => (await detail()).session.Status).toBe("completed");
+    expect((await detail()).session.CLISessionRef).toBe(ref);
+    expect((await older()).messages.map((m) => m.ID)).toEqual(before);
+    expect((await (await request.get("/api/v1/threads")).json()).threads).toHaveLength(2);
+    const explicit = await inbound("om_explicit", "接着说 #" + stale.thread_id);
+    expect(explicit).toMatchObject({ thread_id: stale.thread_id, session_id: stale.session_id });
+    await expect.poll(async () => (await older()).session.Status).toBe("completed");
+  } finally {
+    mock.close();
+  }
+});

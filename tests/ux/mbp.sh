@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Run the exact same app, specs and locked Playwright package on the second Mac.
+set -euo pipefail
+host=${ALEX_MBP_HOST:-macbook}
+[[ "$host" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]] || exit 2
+remote() { ssh -o BatchMode=yes -o ConnectTimeout=5 "$host" "$@"; }
+[[ $(uname -sm) == "$(remote 'uname -sm')" ]] || { echo "Host platform mismatch"; exit 1; }
+dir=$(remote 'mktemp -d /tmp/alex-ux.XXXXXXXX')
+[[ "$dir" =~ ^/tmp/alex-ux\.[a-zA-Z0-9]+$ ]] || exit 1
+trap 'remote "rm -rf -- $dir" </dev/null' EXIT
+export COPYFILE_DISABLE=1
+tar -czf - bin/alex ux | remote "cd $dir && tar -xzf -"
+# The hosted and restart cases actually run go test in new checkouts.
+# Send only the native toolchain, never a module cache or a user profile.
+goroot=$(go env GOROOT)
+go_version=$(go version)
+tar -czf - -C "$goroot" bin/go pkg/tool pkg/include src lib VERSION go.env |
+  remote "mkdir $dir/go && tar -xzf - -C $dir/go"
+[[ "$(remote "GOTOOLCHAIN=local $dir/go/bin/go version")" == "$go_version" ]] || { echo "Go toolchain mismatch"; exit 1; }
+status=0
+remote "set -e; export PATH=$dir/go/bin:/opt/homebrew/bin:\$PATH; cd $dir/ux
+  hostname; node -v; go version; ../bin/alex version; shasum -a 256 ../bin/alex; mkdir ../results
+  PLAYWRIGHT_SKIP_BROWSER_GC=1 ./node_modules/.bin/playwright install --only-shell chromium
+  ALEX_UX_STRICT=1 UX_BIN=../bin/alex UX_RESULTS=../results ./node_modules/.bin/playwright test" </dev/null || status=$?
+mkdir -p "$1"
+remote "cd $dir/results && COPYFILE_DISABLE=1 tar -czf - ." </dev/null | tar -xzf - -C "$1"
+exit "$status"

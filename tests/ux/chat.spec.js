@@ -1,0 +1,69 @@
+import { test, expect, capture } from "./fixture.js";
+
+async function send(page, prompt) {
+  const input = page.locator("textarea:visible");
+  await input.fill(prompt);
+  await page.getByRole("button", { name: "发送消息" }).click();
+  await expect(page).toHaveURL(/\/c\/[^/]+$/);
+  await expect(input).toHaveValue("");
+}
+
+test.beforeEach(async ({ page }) => {
+  await page.goto("/c");
+  await expect(page.getByPlaceholder(/描述任务/)).toBeEnabled();
+});
+
+test("发送、追问、刷新后同一对话两轮回复各保留一次", async ({ page }) => {
+  await send(page, "检查本次构建");
+  await expect(page.getByText(/ack: 检查本次构建/)).toBeVisible();
+  const thread = page.url();
+  await send(page, "列出失败的用例");
+  await expect(page.getByText(/ack: 列出失败的用例/)).toBeVisible();
+  await expect(page).toHaveURL(thread);
+  await page.reload();
+  for (const prompt of ["检查本次构建", "列出失败的用例"]) {
+    await expect(page.getByText("ack: " + prompt)).toBeVisible();
+  }
+  await expect(page.getByRole("button", { name: "复制回复内容" })).toHaveCount(2);
+  await capture(page, "conversation");
+});
+
+for (const decision of ["批准", "拒绝"]) {
+  test("审批卡展示命令，" + decision + "后同步清除待办", async ({ page, request }) => {
+    await send(page, "检查提交 [FAKE:APPROVAL]");
+    const card = page.locator("[data-approval-card]");
+    await expect(card).toContainText("git push origin main");
+    const pending = async () => (await (await request.get("/api/v1/status")).json()).pending_approvals;
+    await expect.poll(pending).toBe(1);
+    await capture(page, "approval");
+    await card.getByRole("button", { name: decision }).click();
+    await expect(page.getByText(decision === "批准" ? /ack: 检查提交/ : /Action denied by operator/)).toBeVisible();
+    await expect.poll(pending).toBe(0);
+    await expect(card).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByRole("button", { name: "复制回复内容" })).toHaveCount(1);
+    await expect(card).toHaveCount(0);
+  });
+}
+
+test("中断长任务后停止运行提示，并能继续对话", async ({ page }) => {
+  await send(page, "分析日志 [FAKE:SLOW]");
+  const stop = page.getByRole("button", { name: "中断执行" });
+  await expect(stop).toBeVisible();
+  await capture(page, "running");
+  await stop.click();
+  await expect(page.getByText(/INTERRUPTED_CLEANLY/)).toBeVisible();
+  await expect(stop).toBeHidden();
+  await send(page, "改查最后一行");
+  await expect(page.getByText(/ack: 改查最后一行/)).toBeVisible();
+});
+
+test("限流故障可见，运行按钮复位，刷新后仍能查到错误", async ({ page }) => {
+  await send(page, "查询状态 [FAKE:429]");
+  const error = page.getByText(/429 upstream rate limit reached/);
+  await expect(error).toBeVisible();
+  await expect(page.getByRole("button", { name: "中断执行" })).toBeHidden();
+  await page.reload();
+  await expect(error).toBeVisible();
+  await capture(page, "rate-limit");
+});

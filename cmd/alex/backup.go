@@ -1,0 +1,346 @@
+package main
+
+import (
+	"archive/zip"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+
+	"github.com/open-alex/alex/internal/history"
+	"github.com/open-alex/alex/internal/sag2"
+	"github.com/open-alex/alex/internal/store"
+)
+
+// Only include live Hub data. Never package node tokens, recovery.key, the
+// derived FTS cache, forgotten entries, repo history or previous backups.
+const bundleDB = "alex.db"
+const bundleVersion = "alex-hub-v1"
+
+func portableFile(name string) bool {
+	if !fs.ValidPath(name) || strings.Contains(name, "\\") {
+		return false
+	}
+	for _, part := range strings.Split(name, "/") {
+		if strings.HasPrefix(part, ".") {
+			return false
+		}
+	}
+	return name == bundleDB || name == history.Path || name == "hub/identity/owner.md" ||
+		(strings.HasPrefix(name, "hub/knowledge/") && strings.HasSuffix(strings.ToLower(name), ".md")) ||
+		strings.HasPrefix(name, "hub/blobs/assets/")
+}
+
+func copyPrivateFile(path string, r io.Reader) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_EXCL|os.O_CREATE|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(f, r)
+	return errors.Join(err, f.Sync(), f.Close())
+}
+
+func checkBackupDestination(cfg appConfig, out string) error {
+	dir := filepath.Dir(out)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	if dst, err := os.Stat(out); err == nil {
+		for _, path := range []string{cfg.dbPath(), cfg.dbPath() + "-wal", cfg.dbPath() + "-shm", cfg.recoveryKeyPath(), filepath.Join(cfg.Home, ".hub.lock"), filepath.Join(cfg.Home, "owner-access.db"), filepath.Join(cfg.Home, history.Path)} {
+			src, err := os.Stat(path)
+			if err == nil && os.SameFile(src, dst) {
+				return fmt.Errorf("backup target is live Hub data")
+			}
+		}
+	}
+	// A backup inside the source tree can overwrite live content or
+	// recursively include a previous archive, even through a directory alias.
+	for _, sub := range []string{"hub/identity", "hub/knowledge", "hub/blobs", "hub/cache", "hub/history", "nodes"} {
+		source, err := os.Stat(filepath.Join(cfg.Home, sub))
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		current, err := filepath.Abs(dir)
+		if err != nil {
+			return err
+		}
+		current, err = filepath.EvalSymlinks(current)
+		if err != nil {
+			return err
+		}
+		for ; current != filepath.Dir(current); current = filepath.Dir(current) {
+			fi, err := os.Stat(current)
+			if err != nil {
+				return err
+			}
+			if os.SameFile(fi, source) {
+				return fmt.Errorf("backup target is inside live Hub data")
+			}
+		}
+	}
+	return nil
+}
+
+func backupHub(ctx context.Context, cfg appConfig, st *store.Store, out string) error {
+	tmp, err := os.MkdirTemp(filepath.Dir(out), ".alex-backup-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+	snap := filepath.Join(tmp, bundleDB)
+	if err := st.Backup(ctx, snap); err != nil {
+		return err
+	}
+	bundle := filepath.Join(tmp, "bundle")
+	f, err := os.OpenFile(bundle, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	z := zip.NewWriter(f)
+	err = writeBundle(ctx, z, cfg.Home, snap)
+	if err = errors.Join(err, z.Close(), f.Sync(), f.Close()); err != nil {
+		return err
+	}
+	return os.Rename(bundle, out)
+}
+
+func writeBundle(ctx context.Context, z *zip.Writer, home, snap string) error {
+	if err := z.SetComment(bundleVersion); err != nil {
+		return err
+	}
+	add := func(name string, src *os.File) error {
+		defer func() { _ = src.Close() }()
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		dst, err := z.Create(name)
+		if err != nil {
+			return err
+		}
+		_, err = io.Copy(dst, src)
+		return err
+	}
+	db, err := os.Open(snap)
+	if err != nil {
+		return err
+	}
+	if err = add(bundleDB, db); err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(home)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	for _, prefix := range []string{"hub/identity", "hub/knowledge", "hub/blobs/assets", "hub/history"} {
+		if _, err := root.Lstat(prefix); os.IsNotExist(err) {
+			continue
+		}
+		err := fs.WalkDir(root.FS(), prefix, func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if strings.HasPrefix(d.Name(), ".") {
+				if d.IsDir() {
+					return fs.SkipDir
+				}
+				return nil
+			}
+			if d.Type()&os.ModeSymlink != 0 {
+				return fmt.Errorf("refusing symlink in Hub data: %s", path)
+			}
+			if d.IsDir() || !portableFile(path) {
+				return nil
+			}
+			if !d.Type().IsRegular() {
+				return fmt.Errorf("not a regular file: %s", path)
+			}
+			src, err := root.Open(path)
+			if err != nil {
+				return err
+			}
+			return add(path, src)
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func stageSnapshot(from, stage string) (bool, error) {
+	archive, err := zip.OpenReader(from)
+	if errors.Is(err, zip.ErrFormat) {
+		// Legacy SQLite-only backups remain restorable.
+		f, e := os.Open(from)
+		if e != nil {
+			return false, e
+		}
+		defer func() { _ = f.Close() }()
+		return false, copyPrivateFile(filepath.Join(stage, bundleDB), f)
+	}
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = archive.Close() }()
+	if archive.Comment != bundleVersion {
+		return false, fmt.Errorf("unknown Hub backup format")
+	}
+	for _, file := range archive.File {
+		if !portableFile(file.Name) || !file.Mode().IsRegular() {
+			return false, fmt.Errorf("invalid backup entry %q", file.Name)
+		}
+		src, err := file.Open()
+		if err != nil {
+			return false, err
+		}
+		err = copyPrivateFile(filepath.Join(stage, filepath.FromSlash(file.Name)), src)
+		if err = errors.Join(err, src.Close()); err != nil {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+// The serving Hub and restore must never open the same home concurrently.
+func lockHubHome(home string) (*os.File, error) {
+	if err := os.MkdirAll(home, 0700); err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(filepath.Join(home, ".hub.lock"), os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		_ = f.Close()
+		return nil, fmt.Errorf("hub home busy, stop the Hub before restoring: %w", err)
+	}
+	return f, nil
+}
+
+// Prepare every artifact off to the side. Only publish a migrated, safe-landing
+// database after validating the archive and rebuilding all derived indexes.
+func restoreHub(ctx context.Context, cfg appConfig, from string) (string, error) {
+	if err := os.MkdirAll(cfg.Home, 0700); err != nil {
+		return "", err
+	}
+	stage, err := os.MkdirTemp(cfg.Home, ".alex-stage-")
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = os.RemoveAll(stage) }()
+	full, err := stageSnapshot(from, stage)
+	if err != nil {
+		return "", err
+	}
+	snap := filepath.Join(stage, bundleDB)
+	ready := filepath.Join(stage, "ready")
+	st, err := store.Restore(ctx, snap, filepath.Join(ready, bundleDB))
+	if err != nil {
+		return "", err
+	}
+	if err = st.Close(); err != nil {
+		return "", err
+	}
+	targets := []string{}
+	if full {
+		for _, rel := range []string{"hub/identity/owner.md", "hub/knowledge", "hub/blobs/assets", history.Path} {
+			src := filepath.Join(stage, rel)
+			targets = append(targets, rel)
+			if _, err := os.Stat(src); os.IsNotExist(err) {
+				// Missing in a full bundle means empty. Never mix an earlier
+				// owner's identity, index or attachments into the restored Hub.
+				if rel == "hub/identity/owner.md" || rel == history.Path {
+					continue
+				}
+				if err := os.MkdirAll(src, 0700); err != nil {
+					return "", err
+				}
+			}
+			if err := os.MkdirAll(filepath.Dir(filepath.Join(ready, rel)), 0700); err != nil {
+				return "", err
+			}
+			if err := os.Rename(src, filepath.Join(ready, rel)); err != nil {
+				return "", err
+			}
+			if rel == history.Path {
+				if _, err := history.Load(filepath.Join(ready, rel)); err != nil {
+					return "", err
+				}
+			}
+			if rel == "hub/knowledge" {
+				idx, err := sag2.Open(ctx, filepath.Join(ready, "hub/cache/sag2.db"), filepath.Join(ready, rel))
+				if err != nil {
+					return "", err
+				}
+				_, err = idx.Rebuild(ctx)
+				if err = errors.Join(err, idx.Close()); err != nil {
+					return "", err
+				}
+				targets = append(targets, "hub/cache/sag2.db-wal", "hub/cache/sag2.db-shm", "hub/cache/sag2.db")
+			}
+		}
+	}
+	return installRestore(cfg.Home, ready, append(targets, bundleDB+"-wal", bundleDB+"-shm", bundleDB))
+}
+
+// Restore is offline. Keep displaced files in a private rollback directory,
+// including WAL/SHM companions; reverse completed renames on any install error.
+func installRestore(home, ready string, targets []string) (rollback string, err error) {
+	var undo []func() error
+	defer func() {
+		if err != nil {
+			for i := len(undo) - 1; i >= 0; i-- {
+				err = errors.Join(err, undo[i]())
+			}
+		}
+	}()
+	for _, rel := range targets {
+		src, dst := filepath.Join(ready, rel), filepath.Join(home, rel)
+		for dir := filepath.Dir(rel); dir != "."; dir = filepath.Dir(dir) {
+			if fi, e := os.Lstat(filepath.Join(home, dir)); e == nil && !fi.IsDir() {
+				return rollback, fmt.Errorf("unsafe restore directory: %s", dir)
+			}
+		}
+		if err := os.MkdirAll(filepath.Dir(dst), 0700); err != nil {
+			return rollback, err
+		}
+		if _, statErr := os.Lstat(dst); statErr == nil {
+			if rollback == "" {
+				rollback, err = os.MkdirTemp(home, "before-restore-")
+				if err != nil {
+					return rollback, err
+				}
+			}
+			old := filepath.Join(rollback, rel)
+			if err := os.MkdirAll(filepath.Dir(old), 0700); err != nil {
+				return rollback, err
+			}
+			if err := os.Rename(dst, old); err != nil {
+				return rollback, err
+			}
+			undo = append(undo, func() error { return os.Rename(old, dst) })
+		} else if !os.IsNotExist(statErr) {
+			return rollback, statErr
+		}
+		if _, e := os.Stat(src); os.IsNotExist(e) && (rel == "hub/identity/owner.md" || rel == history.Path || strings.HasSuffix(rel, "-wal") || strings.HasSuffix(rel, "-shm")) {
+			continue
+		}
+		if err := os.Rename(src, dst); err != nil {
+			return rollback, err
+		}
+		undo = append(undo, func() error { return os.Rename(dst, src) })
+	}
+	return rollback, nil
+}

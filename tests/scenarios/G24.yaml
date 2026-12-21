@@ -1,0 +1,9 @@
+id: G24
+title: 飞书即时读取
+target_version: v0.2
+fidelity: [S]
+timeout: 40s
+steps:
+  - action: im_history
+assertions:
+  - history 和 search 返回来源与覆盖范围

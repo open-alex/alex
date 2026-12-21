@@ -1,0 +1,310 @@
+import { test, expect, capture } from "./fixture.js";
+import { DatabaseSync } from "node:sqlite";
+import { join } from "node:path";
+const headers = { "X-Alex-Web": "1" };
+const button = (el, name) => el.getByRole("button", { name, exact: true });
+async function post(request, baseURL, path, data) {
+  const r = await request.post("/api/v1/" + path, {
+    headers: { ...headers, Origin: baseURL },
+    data,
+  });
+  expect(r.ok(), await r.text()).toBeTruthy();
+  return r.json();
+}
+for (const width of [1440, 390])
+  test(
+    width + "px 会话按状态分栏，等待指向具体事项，自动化不显示内部配置",
+    async ({ page, request, baseURL }) => {
+      await page.setViewportSize({ width, height: 880 });
+      const create = async (title) =>
+        (await post(request, baseURL, "missions", { title, goal: title }))
+          .mission.ID;
+      const dep = await create("修复移动端目录选择");
+      const work = await create("验证发布版本");
+      const completed = await post(request, baseURL, "chat/send", {
+        prompt: "普通记录",
+        harness: "fake",
+      });
+      const waiting = await post(request, baseURL, "chat/send", {
+        prompt: "核对手机分页",
+        harness: "fake",
+      });
+      const thread = async (tid) =>
+        (await request.get("/api/v1/threads/" + tid, { headers })).json();
+      await expect
+        .poll(async () => (await thread(waiting.thread_id)).thread.Status)
+        .toBe("completed");
+      await post(request, baseURL, "missions/" + work + "/threads", {
+        thread_id: waiting.thread_id,
+      });
+      await post(request, baseURL, "missions/" + work + "/wait", {
+        kind: "mission",
+        mission_id: dep,
+        thread_id: waiting.thread_id,
+        instruction: "复查手机翻页",
+      });
+      await post(request, baseURL, "chat/send", {
+        prompt: "需要授权 [FAKE:APPROVAL]",
+        harness: "fake",
+      });
+      await post(request, baseURL, "chat/send", {
+        prompt: "正在核对 [FAKE:SLOW]",
+        harness: "fake",
+      });
+      await page.goto("/c/" + completed.thread_id);
+      if (width === 390) await button(page, "打开会话列表").click();
+      const group = (k) =>
+        page.locator('[data-thread-state="' + k + '"]:visible');
+      await expect(group("waiting")).toContainText("修复移动端目录选择");
+      await expect(group("doing")).toContainText("正在核对");
+      await expect(group("owner")).toContainText("需要授权");
+      await expect(
+        group("ended").getByRole("link", { name: /普通记录/ }),
+      ).toBeVisible();
+      await capture(page, "states");
+      const field = page.getByLabel("搜索对话").filter({ visible: true });
+      await field.fill("移动端目录");
+      await expect(group("waiting").getByRole("link")).toHaveCount(1);
+      await group("waiting").getByRole("link").click();
+      const context = page.locator("[data-wait-context]:visible").first();
+      await expect(context).toContainText("复查手机翻页");
+      await expect(
+        context.getByRole("link", { name: /修复移动端目录选择/ }),
+      ).toHaveAttribute("href", "/missions/" + dep);
+      await page.goto("/");
+      const row = page
+        .locator('a[href="/c/' + waiting.thread_id + '"]')
+        .first();
+      await expect(row).toContainText("等条件");
+      await expect(row).toContainText("修复移动端目录选择");
+      await page.goto("/automations");
+      const list = page.locator("[data-mission-waits]");
+      await expect(list).toContainText("修复移动端目录选择");
+      await expect(list).toContainText("复查手机翻页");
+      await expect(list).not.toContainText(
+        /0001-01-01|thread_id|mis_|thr_|condition/,
+      );
+      for (const n of ["启用", "触发", "停用", "删除"])
+        await expect(list.getByRole("button", { name: n })).toHaveCount(0);
+      await capture(page, "automatic-wait");
+      await page.goto("/progress?show=waiting");
+      const entry = page
+        .locator("[data-progress-lane=waiting] article")
+        .first();
+      await expect(entry).toContainText("修复移动端目录选择");
+      await entry.getByRole("link", { name: /修复移动端目录选择/ }).click();
+      await expect(page).toHaveURL("/missions/" + dep);
+    },
+  );
+test("等待结束后恢复原话，事项最新和历史结果按 Markdown 显示", async ({
+  page,
+  request,
+  baseURL,
+  hubHome,
+}) => {
+  test.setTimeout(44000);
+  await page.goto("/c");
+  const prompt = "等 1 秒后再核对结果";
+  await page.locator("textarea:visible").fill(prompt);
+  await button(page, "发送消息").click();
+  await page.waitForURL(/\/c\/thr_/);
+  const thread = page.url().split("/").at(-1);
+  const detail = async () =>
+    (await request.get("/api/v1/threads/" + thread, { headers })).json();
+  await expect
+    .poll(
+      async () =>
+        (await detail()).messages.filter((x) => x.SenderType === "assistant")
+          .length,
+      { timeout: 24000 },
+    )
+    .toBe(2);
+  const m = (await detail()).thread.MissionID;
+  const db = new DatabaseSync(join(hubHome, "alex.db"));
+  const result =
+    "**核对完成**\n\n| 核对项 | 结果 |\n|---|---|\n| 浏览器 | 通过 |\n\n- 已复查 `origin/main`\n- [查看进度](/progress)\n\n![不应加载](https://example.invalid/track.png)";
+  try {
+    db.prepare(
+      "UPDATE messages SET content=? WHERE id=(SELECT id FROM messages WHERE thread_id=? AND sender_type='assistant' ORDER BY rowid DESC LIMIT 1)",
+    ).run(result, thread);
+  } finally {
+    db.close();
+  }
+  await page.goto("/missions/" + m);
+  const output = page.locator("[data-execution-result]").first();
+  await expect(output.locator("strong")).toHaveText("核对完成");
+  await expect(output.locator("table")).toContainText("浏览器");
+  await expect(output.locator("li code")).toHaveText("origin/main");
+  await expect(output.getByRole("link", { name: "查看进度" })).toHaveAttribute(
+    "href",
+    "/progress",
+  );
+  await expect(output.locator("img")).toHaveCount(0);
+  await expect(page.locator("main")).not.toContainText(
+    "登记的等待条件已满足。按原要求",
+  );
+  await expect(page.locator("[data-wait-context]").first()).toContainText(
+    "已满足",
+  );
+  await capture(page, "markdown");
+  await page.goto("/automations");
+  const events = page.locator("[data-mission-waits]");
+  await events.locator("summary").first().click();
+  await expect(events).toContainText("已满足");
+  await expect(events).toContainText("已唤醒 1 次");
+  await expect(events).not.toContainText(
+    /下次|未启用|thread_id|condition|0001-01-01/,
+  );
+  await expect(events.getByRole("link", { name: /查看结果/ })).toHaveAttribute(
+    "href",
+    "/missions/" + m,
+  );
+  await capture(page, "finished");
+  await events.getByRole("link", { name: "查看结果" }).click();
+  await page.getByLabel("下一步指令").fill("仅确认上次回复可见");
+  await button(page, "开始执行").click();
+  await expect(page.locator("[data-execution-result]")).toHaveCount(2, {
+    timeout: 14000,
+  });
+  const oldReply = page.locator("[data-execution-result]").last();
+  await expect(oldReply.locator("strong")).toHaveText("核对完成");
+  await expect(oldReply.locator("table")).toContainText("浏览器");
+  await expect(oldReply.locator("img")).toHaveCount(0);
+  await expect(output).toContainText("仅确认上次回复可见");
+  await oldReply.scrollIntoViewIfNeeded();
+  await capture(page, "history-markdown");
+  await page.goto("/c/" + thread);
+  const row = page.locator(
+    '[data-thread-state=ended]:visible a[href="/c/' + thread + '"]',
+  );
+  await expect(row).toContainText("已回复");
+  await expect(row).not.toContainText("已唤醒");
+});
+
+test("旧等待不会被五十条新对话挤走，搜索能找回收起的记录", async ({
+  page,
+  hubHome,
+}) => {
+  await page.goto("/c");
+  await page.locator("textarea:visible").fill("等 3 小时后再核对手机布局");
+  await button(page, "发送消息").click();
+  await expect(page.getByText(/已登记等待/)).toBeVisible();
+  const id = page.url().split("/").at(-1);
+  const db = new DatabaseSync(join(hubHome, "alex.db"));
+  try {
+    const insert = db.prepare(
+      "INSERT INTO threads(id,chat_id,agent_id,persona_id,title,status,slot_state,created_at,updated_at) SELECT ?,chat_id,agent_id,persona_id,?,?,'released',created_at,? FROM threads WHERE id=?",
+    );
+    for (let i = 0; i < 56; i++) {
+      expect(
+        insert.run(
+          "thr_extra_" + i,
+          "第 " + i + " 个核对",
+          i === 0 ? "outcome_unknown" : "completed",
+          new Date().toISOString(),
+          id,
+        ).changes,
+      ).toBe(1);
+    }
+  } finally {
+    db.close();
+  }
+  await page.goto("/c");
+  const section = (state) =>
+    page.locator('[data-thread-state="' + state + '"]:visible');
+  await expect(
+    section("waiting").locator('a[href="/c/' + id + '"]'),
+  ).toBeVisible();
+  await expect(section("interrupted")).toContainText("第 0 个核对");
+  const ended = section("ended");
+  await expect(ended.locator("a")).toHaveCount(4);
+  await ended.getByRole("button", { name: /展开其余 46 条/ }).click();
+  await expect(ended.locator("a")).toHaveCount(50);
+  await ended.getByRole("button", { name: /已结束/ }).click();
+  await expect(ended.locator("a")).toHaveCount(0);
+  await page
+    .getByLabel("搜索对话")
+    .filter({ visible: true })
+    .fill("第 7 个核对");
+  await expect(ended.locator("a")).toHaveCount(1);
+  await page.goto("/progress?show=outcome_unknown");
+  const stopped = page.locator("[data-progress-state=outcome_unknown]");
+  await expect(stopped.locator("article")).toBeInViewport();
+  await expect(stopped).toContainText("不会自动重发");
+  await expect(page.locator("[data-progress-lane=owner] article")).toHaveCount(
+    0,
+  );
+  await expect(
+    page.locator("[data-progress-lane=waiting] article"),
+  ).toHaveCount(1);
+  await capture(page, "old-active");
+});
+
+test("旁观事项明确预览范围，从原对话定位回复，仓库文件只能复制路径", async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        async writeText(value) {
+          window.copied = value;
+        },
+      },
+    }),
+  );
+  const created = await post(request, baseURL, "missions", {
+    title: "核对文件清单",
+    goal: "核对文件清单",
+  });
+  const id = created.mission.ID;
+  await page.goto("/missions/" + id);
+  const path = ".alex-test/report/README.md";
+  await page.getByLabel("下一步指令").fill("[核对报告](" + path + ")");
+  await button(page, "开始执行").click();
+  const output = page.locator("[data-execution-result]").first();
+  await expect(output).toContainText("核对报告");
+  await expect(output.locator("a")).toHaveCount(0);
+  await button(output, "复制路径").click({ timeout: 3500 });
+  await expect.poll(() => page.evaluate(() => window.copied)).toBe(path);
+  const loaded = await (
+    await request.get("/api/v1/missions/" + id, { headers })
+  ).json();
+  const item = loaded.mailbox.at(-1);
+  expect(item.reply_message_id).toBeTruthy();
+  await page.route("**/api/v1/progress", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), can_answer: false },
+    });
+  });
+  await page.route("**/api/v1/missions/" + id, async (route) => {
+    const answer = {
+      ...loaded,
+      latest_result: "",
+      mailbox: loaded.mailbox.map((i) => ({ ...i, result: undefined })),
+    };
+    await route.fulfill({ json: answer });
+  });
+  await page.route("**/api/v1/web/access", (route) =>
+    route.fulfill({ json: { remote: true, can_write: false } }),
+  );
+  await page.reload();
+  await expect(page.locator("[data-execution-result]")).toHaveCount(0);
+  const hint = page.locator("[data-reply-source]");
+  await expect(hint).toContainText("本机");
+  await expect(hint).toContainText("原对话");
+  await capture(page, "observer");
+  await hint.getByRole("link", { name: /定位回复/ }).click();
+  await expect(page).toHaveURL(
+    "/c/" + item.thread_id + "?reply=" + item.reply_message_id,
+  );
+  const reply = page.locator("#reply-" + item.reply_message_id);
+  await expect(reply).toContainText("核对报告");
+  await expect(reply.locator('a[href*="README.md"]')).toHaveCount(0);
+  await expect(button(reply, "复制路径")).toBeVisible();
+  await capture(page, "source-path");
+});

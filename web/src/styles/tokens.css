@@ -1,0 +1,171 @@
+/* Alex Web ADE design tokens: Alex v2 "石墨 + 点彩" mapped onto affectUI (--aui-*) variables.
+ * Strictly flat monochrome iconography (lucide-react 1.75px stroke), zero gradient tiles. */
+:root {
+  color-scheme: light;
+
+  --canvas: #f2f2f3;
+  --surface-l2: #f7f7f8;
+  --surface: #ffffff;
+  --card: #ffffff;
+  --card-hover: #f5f5f6;
+  --sunken: #f4f4f5;
+  --overlay: #ffffff;
+  --ink: #17171a;
+  --ink-2: #505057;
+  --ink-3: #75757d;
+  --hairline: rgba(12, 12, 16, 0.075);
+  --border: rgba(12, 12, 16, 0.075);
+  --border-strong: rgba(12, 12, 16, 0.14);
+  --fill: rgba(12, 12, 16, 0.045);
+  --fill-strong: rgba(12, 12, 16, 0.085);
+  --primary: #17171a;
+  --on-primary: #ffffff;
+  --primary-hover: #2f2f35;
+
+  --working: #2f7ce6;
+  --working-fg: #1d5fbf;
+  --working-soft: rgb(47 124 230 / 0.08);
+  --attention: #d97a00;
+  --attention-fg: #8f4f04;
+  --attention-soft: rgb(217 122 0 / 0.09);
+  --success: #1f9d55;
+  --success-fg: #176b3b;
+  --success-soft: rgb(31 157 85 / 0.09);
+  --danger: #e03a3e;
+  --danger-fg: #b51f27;
+  --danger-soft: rgb(224 58 62 / 0.09);
+
+  --diff-add-bg: rgb(31 157 85 / 0.09);
+  --diff-add-gutter: rgb(31 157 85 / 0.15);
+  --diff-add-fg: #115830;
+  --diff-del-bg: rgb(217 54 62 / 0.085);
+  --diff-del-gutter: rgb(217 54 62 / 0.14);
+  --diff-del-fg: #991b22;
+  --diff-hunk-bg: rgb(47 124 230 / 0.07);
+  --diff-hunk-fg: #1d5fbf;
+
+  --brand-claude: #d97757;
+  --brand-codex: #6d5efc;
+  --brand-agy: #0e9f8e;
+  --chart-read: #8ec0ff;
+  --chart-write: #7c4fe0;
+
+  --shell-bg: #fafafa;
+  --shell-head-bg: #f3f3f4;
+  --shell-ink: #17171a;
+  --shell-output: #3f3f46;
+  --shell-muted: #75757d;
+  --shell-border: rgba(12, 12, 16, 0.10);
+  --shell-divider: rgba(12, 12, 16, 0.06);
+  --shell-hover: rgba(12, 12, 16, 0.06);
+  --shell-ok: #176b3b;
+  --shell-fail: #b51f27;
+
+  --elev-panel: 0 0 0 0 transparent;
+  --elev-composer: 0 0 0 1px rgba(12, 12, 16, 0.10), 0 2px 10px rgba(12, 12, 16, 0.045);
+  --elev-card: 0 0 0 1px var(--border);
+  --elev-card-hover: 0 0 0 1px var(--border-strong);
+  --elev-popover: 0 0 0 1px rgb(10 10 10 / 0.08), 0 8px 24px rgb(10 10 10 / 0.10);
+
+  /* affectUI (--aui-*) token bridge */
+  --aui-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Segoe UI", sans-serif;
+  --aui-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --aui-radius: 10px;
+  --aui-radius-sm: 6px;
+  --aui-radius-lg: 14px;
+  --aui-ink: var(--ink);
+  --aui-muted: var(--ink-2);
+  --aui-placeholder: var(--ink-3);
+  --aui-surface: var(--card);
+  --aui-subtle: var(--sunken);
+  --aui-overlay: var(--overlay);
+  --aui-border: var(--border);
+  --aui-border-strong: var(--border-strong);
+  --aui-primary: var(--primary);
+  --aui-on-primary: var(--on-primary);
+  --aui-primary-hover: var(--primary-hover);
+  --aui-focus: rgb(47 124 230 / 0.65);
+  --aui-danger: var(--danger-fg);
+  --aui-danger-soft: var(--danger-soft);
+  --aui-warning: var(--attention-fg);
+  --aui-warning-soft: var(--attention-soft);
+  --aui-success: var(--success-fg);
+  --aui-success-soft: var(--success-soft);
+  --aui-info: var(--working-fg);
+  --aui-info-soft: var(--working-soft);
+  --aui-blue: var(--working);
+  --aui-green: var(--success);
+  --aui-amber: var(--attention);
+  --aui-orange: var(--attention);
+  --aui-red: var(--danger);
+  --aui-shadow-card: var(--elev-card);
+  --aui-shadow-card-hover: var(--elev-card-hover);
+  --aui-shadow-popover: var(--elev-popover);
+  --aui-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:root[data-theme="dark"],
+:root.dark {
+  color-scheme: dark;
+
+  --canvas: #141415;
+  --surface-l2: #18181a;
+  --surface: #1d1d1f;
+  --card: #232326;
+  --card-hover: #29292d;
+  --sunken: #161618;
+  --overlay: #242428;
+  --ink: #ececef;
+  --ink-2: #a5a5ad;
+  --ink-3: #7c7c85;
+  --hairline: rgba(255, 255, 255, 0.068);
+  --border: rgba(255, 255, 255, 0.068);
+  --border-strong: rgba(255, 255, 255, 0.13);
+  --fill: rgba(255, 255, 255, 0.055);
+  --fill-strong: rgba(255, 255, 255, 0.095);
+  --primary: #ececef;
+  --on-primary: #141415;
+  --primary-hover: #ffffff;
+
+  --working: #4c9df8;
+  --working-fg: #8cc3fb;
+  --working-soft: rgb(76 157 248 / 0.14);
+  --attention: #f5b13d;
+  --attention-fg: #f8ca7e;
+  --attention-soft: rgb(245 177 61 / 0.14);
+  --success: #45c972;
+  --success-fg: #8ade9f;
+  --success-soft: rgb(69 201 114 / 0.14);
+  --danger: #f2585b;
+  --danger-fg: #fd9a94;
+  --danger-soft: rgb(242 88 91 / 0.14);
+
+  --diff-add-bg: rgb(69 201 114 / 0.13);
+  --diff-add-gutter: rgb(69 201 114 / 0.20);
+  --diff-add-fg: #9ce6b0;
+  --diff-del-bg: rgb(242 88 91 / 0.14);
+  --diff-del-gutter: rgb(242 88 91 / 0.22);
+  --diff-del-fg: #fca5a5;
+  --diff-hunk-bg: rgb(76 157 248 / 0.12);
+  --diff-hunk-fg: #93c5fd;
+
+  --brand-agy: #2dd4bf;
+
+  --chart-read: #10376a;
+  --chart-write: #9c82f4;
+
+  --shell-bg: #141517;
+  --shell-head-bg: #191a1d;
+  --shell-ink: #ececef;
+  --shell-output: #c8c8d0;
+  --shell-muted: #7c7c85;
+  --shell-border: rgba(255, 255, 255, 0.09);
+  --shell-divider: rgba(255, 255, 255, 0.06);
+  --shell-hover: rgba(255, 255, 255, 0.10);
+  --shell-ok: #45c972;
+  --shell-fail: #f2585b;
+
+  --elev-panel: 0 0 0 0 transparent;
+  --elev-composer: 0 0 0 1px rgba(255, 255, 255, 0.10), 0 4px 16px rgba(0, 0, 0, 0.26);
+  --elev-popover: 0 0 0 1px rgba(255, 255, 255, 0.10), 0 14px 36px rgba(0, 0, 0, 0.55);
+}

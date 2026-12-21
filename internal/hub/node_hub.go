@@ -1,0 +1,648 @@
+package hub
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/store"
+	"github.com/open-alex/alex/internal/version"
+)
+
+type nodeConn struct {
+	replayThrough  int64 // read loop only
+	reportedActive []domain.SessionID
+	registered     bool
+	projectDirs    bool
+	workdirProbe   bool // protected by NodeHub.mu
+	nodeID         domain.NodeID
+	conn           *websocket.Conn
+	wmu            sync.Mutex
+}
+
+func (nc *nodeConn) send(ctx context.Context, msg protocol.WireMessage) error {
+	if msg.JSONRPC == "" {
+		msg.JSONRPC = "2.0"
+	}
+	b, err := json.Marshal(msg)
+	if err != nil {
+		return err
+	}
+	nc.wmu.Lock()
+	defer nc.wmu.Unlock()
+	wctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	return nc.conn.Write(wctx, websocket.MessageText, b)
+}
+
+type EventHandler func(ctx context.Context, ev protocol.NodeEventParams) error
+
+type rpcReply struct {
+	result json.RawMessage
+	err    *protocol.WireError
+}
+
+type rpcWaiter struct {
+	nodeID domain.NodeID
+	ch     chan rpcReply
+}
+
+// NodeHub manages authenticated WSS connections from registered Nodes,
+// node selection by capability/labels, and lossless event ACK tracking.
+type NodeHub struct {
+	store        *store.Store
+	gateway      *MCPGateway
+	onEvent      EventHandler
+	onNodeChange func(ctx context.Context, nodeID domain.NodeID, online bool)
+	onReconcile  func(ctx context.Context, nodeID domain.NodeID, activeIDs []domain.SessionID)
+
+	mu         sync.RWMutex
+	conns      map[domain.NodeID]*nodeConn
+	pendingRPC map[string]rpcWaiter
+}
+
+func (nh *NodeHub) SetOnNodeChange(fn func(ctx context.Context, nodeID domain.NodeID, online bool)) {
+	nh.mu.Lock()
+	nh.onNodeChange = fn
+	nh.mu.Unlock()
+}
+
+func (nh *NodeHub) SetOnReconcile(fn func(ctx context.Context, nodeID domain.NodeID, activeIDs []domain.SessionID)) {
+	nh.mu.Lock()
+	nh.onReconcile = fn
+	nh.mu.Unlock()
+}
+
+func (nh *NodeHub) notifyReconcile(ctx context.Context, nodeID domain.NodeID, activeIDs []domain.SessionID) {
+	nh.mu.RLock()
+	fn := nh.onReconcile
+	nh.mu.RUnlock()
+	if fn != nil {
+		fn(ctx, nodeID, activeIDs)
+	}
+}
+
+func (nh *NodeHub) notifyNodeChange(ctx context.Context, nodeID domain.NodeID, online bool) {
+	nh.mu.RLock()
+	fn := nh.onNodeChange
+	nh.mu.RUnlock()
+	if fn != nil {
+		fn(ctx, nodeID, online)
+	}
+}
+
+func NewNodeHub(st *store.Store, gw *MCPGateway, onEvent EventHandler) *NodeHub {
+	nh := &NodeHub{
+		store:      st,
+		gateway:    gw,
+		onEvent:    onEvent,
+		conns:      make(map[domain.NodeID]*nodeConn),
+		pendingRPC: make(map[string]rpcWaiter),
+	}
+	if gw != nil {
+		gw.SetNodeFS(nh)
+	}
+	return nh
+}
+
+func (nh *NodeHub) ServeWS(w http.ResponseWriter, r *http.Request) {
+	auth := strings.TrimSpace(r.Header.Get("Authorization"))
+	tok := strings.TrimPrefix(auth, "Bearer ")
+	nodeIDHdr := strings.TrimSpace(r.Header.Get("X-Alex-Node-ID"))
+	nodeName := strings.TrimSpace(r.Header.Get("X-Alex-Node-Name"))
+	if tok == "" || auth == tok || (nodeIDHdr == "" && nodeName == "") {
+		http.Error(w, "missing node bearer token or identifier", http.StatusUnauthorized)
+		return
+	}
+	var (
+		node domain.Node
+		err  error
+	)
+	if nodeIDHdr != "" {
+		node, err = nh.store.GetNode(r.Context(), domain.NodeID(nodeIDHdr))
+	}
+	if (err != nil || nodeIDHdr == "") && nodeName != "" {
+		node, err = nh.store.GetNodeByName(r.Context(), nodeName)
+	}
+	if err != nil || store.HashToken(tok) != node.AuthTokenHash {
+		http.Error(w, "invalid node credentials", http.StatusUnauthorized)
+		return
+	}
+
+	c, err := websocket.Accept(w, r, &websocket.AcceptOptions{
+		InsecureSkipVerify: false,
+	})
+	if err != nil {
+		return
+	}
+	c.SetReadLimit(protocol.MaxWSFrameBytes)
+	nc := &nodeConn{nodeID: node.ID, conn: c}
+	wasOnline := nh.attachConn(node.ID, nc)
+	_ = nh.store.SetNodeStatus(r.Context(), node.ID, domain.NodeOnline)
+	if !wasOnline {
+		nh.notifyNodeChange(r.Context(), node.ID, true)
+	}
+
+	defer func(offCtx context.Context) {
+		detached := nh.detachConn(node.ID, nc)
+		if detached {
+			_ = nh.store.SetNodeStatus(offCtx, node.ID, domain.NodeOffline)
+			nh.notifyNodeChange(offCtx, node.ID, false)
+		}
+		_ = c.Close(websocket.StatusNormalClosure, "closed")
+	}(context.WithoutCancel(r.Context()))
+
+	for {
+		_, data, err := c.Read(r.Context())
+		if err != nil {
+			cs := websocket.CloseStatus(err)
+			if cs != websocket.StatusNormalClosure && cs != websocket.StatusGoingAway && r.Context().Err() == nil {
+				fmt.Fprintf(os.Stderr, "alex hub: node %q ws closed: %v\n", node.ID, err)
+			}
+			return
+		}
+		var msg protocol.WireMessage
+		if err := json.Unmarshal(data, &msg); err != nil {
+			continue
+		}
+		nh.handleMessage(r.Context(), nc, node.ID, msg)
+	}
+}
+
+func (nh *NodeHub) attachConn(nodeID domain.NodeID, nc *nodeConn) bool {
+	nh.mu.Lock()
+	defer nh.mu.Unlock()
+	old, wasOnline := nh.conns[nodeID]
+	if wasOnline && old != nc {
+		_ = old.conn.Close(websocket.StatusGoingAway, "replaced by reconnect")
+	}
+	nh.conns[nodeID] = nc
+	return wasOnline
+}
+
+func (nh *NodeHub) detachConn(nodeID domain.NodeID, nc *nodeConn) bool {
+	nh.mu.Lock()
+	defer nh.mu.Unlock()
+	if cur, ok := nh.conns[nodeID]; ok && cur == nc {
+		delete(nh.conns, nodeID)
+		for id, w := range nh.pendingRPC {
+			if w.nodeID == nodeID {
+				close(w.ch)
+				delete(nh.pendingRPC, id)
+			}
+		}
+		return true
+	}
+	return false
+}
+
+func (nh *NodeHub) IsOnline(nodeID domain.NodeID) bool {
+	nh.mu.RLock()
+	defer nh.mu.RUnlock()
+	_, ok := nh.conns[nodeID]
+	return ok
+}
+
+// DisconnectNode closes any live WebSocket connection for nodeID and marks it offline.
+func (nh *NodeHub) DisconnectNode(nodeID domain.NodeID) bool {
+	nh.mu.Lock()
+	nc, ok := nh.conns[nodeID]
+	if ok {
+		delete(nh.conns, nodeID)
+		for id, w := range nh.pendingRPC {
+			if w.nodeID == nodeID {
+				close(w.ch)
+				delete(nh.pendingRPC, id)
+			}
+		}
+	}
+	nh.mu.Unlock()
+	if !ok {
+		return false
+	}
+	_ = nc.conn.Close(websocket.StatusPolicyViolation, "node removed")
+	return true
+}
+
+func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domain.NodeID, msg protocol.WireMessage) {
+	if msg.Method == "" && msg.ID != "" {
+		nh.mu.Lock()
+		w, ok := nh.pendingRPC[msg.ID]
+		if ok {
+			delete(nh.pendingRPC, msg.ID)
+		}
+		nh.mu.Unlock()
+		if ok {
+			w.ch <- rpcReply{result: msg.Result, err: msg.Error}
+			close(w.ch)
+		}
+		return
+	}
+	switch msg.Method {
+	case protocol.MethodNodeRegister:
+		var p protocol.NodeRegisterParams
+		if err := json.Unmarshal(msg.Params, &p); err != nil {
+			_ = nc.send(ctx, protocol.WireMessage{
+				ID:    msg.ID,
+				Error: &protocol.WireError{Code: -32602, Message: "invalid node.register params: " + err.Error()},
+			})
+			_ = nc.conn.Close(websocket.StatusPolicyViolation, "invalid register params")
+			return
+		}
+		if p.ProtocolVersion != version.ProtocolVersion {
+			_ = nc.send(ctx, protocol.WireMessage{
+				ID: msg.ID,
+				Error: &protocol.WireError{
+					Code: -32602,
+					Message: fmt.Sprintf(
+						"protocol_version mismatch: node=%d hub=%d; upgrade alex so both Hub and Node run protocol_version=%d",
+						p.ProtocolVersion, version.ProtocolVersion, version.ProtocolVersion,
+					),
+				},
+			})
+			_ = nc.conn.Close(websocket.StatusPolicyViolation, "protocol_version mismatch")
+			return
+		}
+		nh.mu.Lock()
+		nc.workdirProbe = p.WorkdirProbe
+		nc.projectDirs = p.ProjectDirs
+		nc.registered = true
+		nc.reportedActive = p.ActiveSessionIDs
+		nh.mu.Unlock()
+		cur, err := nh.store.GetNode(ctx, nodeID)
+		if err == nil {
+			if len(p.Labels) > 0 {
+				if cur.Labels == nil {
+					cur.Labels = make(map[string]string, len(p.Labels))
+				}
+				for k, v := range p.Labels {
+					if k == "os" || k == "arch" || k == "host" {
+						cur.Labels[k] = v
+						continue
+					}
+					if _, exists := cur.Labels[k]; !exists {
+						cur.Labels[k] = v
+					}
+				}
+			}
+			for i := range p.Harnesses {
+				p.Harnesses[i].NodeID = nodeID
+			}
+			cur.Harnesses = p.Harnesses
+			cur.Status = domain.NodeOnline
+			cur.LastSeenAt = time.Now().UTC()
+			_ = nh.store.UpsertNode(ctx, cur)
+		}
+		hubID, _ := nh.store.GetSystemState(ctx, "hub_instance_id")
+		resBytes, _ := json.Marshal(protocol.NodeRegisterResult{
+			NodeID:          nodeID,
+			HubInstanceID:   hubID,
+			ProtocolVersion: version.ProtocolVersion,
+			LastHubAckedSeq: cur.LastHubEventSeq,
+		})
+		_ = nc.send(ctx, protocol.WireMessage{ID: msg.ID, Result: resBytes})
+		nh.notifyNodeChange(ctx, nodeID, true)
+		if p.LastNodeEventSeq > cur.LastHubEventSeq {
+			nc.replayThrough = p.LastNodeEventSeq
+		} else {
+			nh.notifyReconcile(ctx, nodeID, p.ActiveSessionIDs)
+		}
+
+	case protocol.MethodNodeHeartbeat:
+		var hp protocol.NodeHeartbeatParams
+		if json.Unmarshal(msg.Params, &hp) != nil {
+			return
+		}
+		nh.mu.Lock()
+		nc.reportedActive = hp.ActiveSessionIDs
+		nh.mu.Unlock()
+		_ = nh.store.SetNodeStatus(ctx, nodeID, domain.NodeOnline)
+		if nc.replayThrough == 0 {
+			nh.notifyReconcile(ctx, nodeID, hp.ActiveSessionIDs)
+		}
+		if msg.ID != "" {
+			_ = nc.send(ctx, protocol.WireMessage{ID: msg.ID, Result: json.RawMessage(`{"ok":true}`)})
+		}
+
+	case protocol.MethodNodeEvent:
+		var ev protocol.NodeEventParams
+		if err := json.Unmarshal(msg.Params, &ev); err != nil {
+			return
+		}
+		ev.NodeID = nodeID
+		cur, err := nh.store.GetNode(ctx, nodeID)
+		if err != nil {
+			_ = nc.conn.CloseNow()
+			return
+		}
+		// Idempotent strict replay protection: only process strictly newer seqs, still ack cleanly.
+		if ev.Seq > cur.LastHubEventSeq {
+			if nh.onEvent != nil {
+				if err := nh.onEvent(context.WithValue(ctx, nodeReadLoopKey{}, nodeID), ev); err != nil {
+					_ = nc.conn.CloseNow()
+					return
+				}
+			}
+			if err := nh.store.UpdateNodeAckSeq(ctx, nodeID, ev.Seq); err != nil {
+				_ = nc.conn.CloseNow()
+				return
+			}
+		}
+		if nc.replayThrough != 0 && ev.Seq >= nc.replayThrough {
+			nc.replayThrough = 0
+			nh.notifyReconcile(ctx, nodeID, nc.reportedActive)
+		}
+		ackBytes, _ := json.Marshal(protocol.AckEventsParams{UpToSeq: ev.Seq})
+		_ = nc.send(ctx, protocol.WireMessage{Method: protocol.MethodAckEvents, Params: ackBytes})
+
+	case protocol.MethodNodeMCPProxy:
+		var req protocol.MCPProxyRequest
+		if err := json.Unmarshal(msg.Params, &req); err != nil {
+			return
+		}
+		req.NodeID = nodeID
+		// Dispatch off the WS read loop so nested Hub->Node RPCs (e.g. hub.fs_read / hub.fs_write)
+		// can receive their replies on this same WebSocket connection without deadlocking.
+		go func(req protocol.MCPProxyRequest, replyID string) {
+			resp := nh.gateway.Handle(ctx, req)
+			respBytes, _ := json.Marshal(resp)
+			_ = nc.send(ctx, protocol.WireMessage{ID: replyID, Result: respBytes})
+		}(req, msg.ID)
+	}
+}
+
+// SelectNode chooses an online node matching optional preferredNodeID, harness capability, and labels.
+func (nh *NodeHub) SelectNode(ctx context.Context, preferred domain.NodeID, harness domain.HarnessKind, reqLabels map[string]string) (domain.Node, error) {
+	nodes, err := nh.store.ListNodes(ctx)
+	if err != nil {
+		return domain.Node{}, err
+	}
+	return SelectNodeForTask(nodes, nh.IsOnline, SelectionRequest{PreferredNode: preferred, Harness: harness, Labels: reqLabels})
+}
+
+func (nh *NodeHub) SendDispatch(ctx context.Context, nodeID domain.NodeID, p protocol.DispatchCommandParams) error {
+	return nh.sendMethod(ctx, nodeID, protocol.MethodDispatchCommand, p)
+}
+
+func (nh *NodeHub) SendSteer(ctx context.Context, nodeID domain.NodeID, p protocol.SteerTurnParams) error {
+	return nh.sendMethod(ctx, nodeID, protocol.MethodSteerTurn, p)
+}
+
+func (nh *NodeHub) SendInterrupt(ctx context.Context, nodeID domain.NodeID, p protocol.InterruptTurnParams) error {
+	return nh.sendMethod(ctx, nodeID, protocol.MethodInterruptTurn, p)
+}
+
+func (nh *NodeHub) SendResolveApproval(ctx context.Context, nodeID domain.NodeID, p protocol.ResolveApprovalParams) error {
+	return nh.sendMethod(ctx, nodeID, protocol.MethodResolveApproval, p)
+}
+
+// RequestRefreshCatalog asks an online Node to re-probe its harness catalogs, updates SQLite, and returns the fresh list.
+func (nh *NodeHub) RequestRefreshCatalog(ctx context.Context, nodeID domain.NodeID) ([]domain.NodeHarness, error) {
+	raw, err := nh.callRPC(ctx, nodeID, protocol.MethodNodeRefreshCatalog, nil, 10*time.Second)
+	if err != nil {
+		return nil, fmt.Errorf("catalog refresh failed for node %q: %w", nodeID, err)
+	}
+	var parsed protocol.RefreshCatalogResult
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return nil, fmt.Errorf("invalid refresh catalog response: %w", err)
+	}
+	for i := range parsed.Harnesses {
+		parsed.Harnesses[i].NodeID = nodeID
+	}
+	if cur, err := nh.store.GetNode(ctx, nodeID); err == nil {
+		cur.Harnesses = parsed.Harnesses
+		cur.Status = domain.NodeOnline
+		cur.LastSeenAt = time.Now().UTC()
+		if uErr := nh.store.UpsertNode(ctx, cur); uErr != nil {
+			return nil, uErr
+		}
+	}
+	nh.notifyNodeChange(ctx, nodeID, true)
+	return parsed.Harnesses, nil
+}
+
+// ReadFile executes a scoped filesystem read RPC on the target Node.
+func (nh *NodeHub) ReadFile(ctx context.Context, nodeID domain.NodeID, p protocol.NodeFSReadParams) (protocol.NodeFSReadResult, error) {
+	raw, err := nh.callRPC(ctx, nodeID, protocol.MethodNodeFSRead, p, 10*time.Second)
+	if err != nil {
+		return protocol.NodeFSReadResult{}, err
+	}
+	var res protocol.NodeFSReadResult
+	if err := json.Unmarshal(raw, &res); err != nil {
+		return protocol.NodeFSReadResult{}, fmt.Errorf("invalid fs_read response: %w", err)
+	}
+	return res, nil
+}
+
+// WriteFile executes a scoped filesystem write RPC on the target Node.
+func (nh *NodeHub) WriteFile(ctx context.Context, nodeID domain.NodeID, p protocol.NodeFSWriteParams) (protocol.NodeFSWriteResult, error) {
+	raw, err := nh.callRPC(ctx, nodeID, protocol.MethodNodeFSWrite, p, 10*time.Second)
+	if err != nil {
+		return protocol.NodeFSWriteResult{}, err
+	}
+	var res protocol.NodeFSWriteResult
+	if err := json.Unmarshal(raw, &res); err != nil {
+		return protocol.NodeFSWriteResult{}, fmt.Errorf("invalid fs_write response: %w", err)
+	}
+	return res, nil
+}
+
+// SnapshotTurn asks a Node to capture a lightweight git turn snapshot ref.
+func (nh *NodeHub) SnapshotTurn(ctx context.Context, nodeID domain.NodeID, p protocol.NodeGitSnapshotParams) (protocol.NodeGitSnapshotResult, error) {
+	raw, err := nh.callRPC(ctx, nodeID, protocol.MethodNodeGitSnapshot, p, 15*time.Second)
+	if err != nil {
+		return protocol.NodeGitSnapshotResult{}, err
+	}
+	var res protocol.NodeGitSnapshotResult
+	if err := json.Unmarshal(raw, &res); err != nil {
+		return protocol.NodeGitSnapshotResult{}, fmt.Errorf("invalid git_snapshot response: %w", err)
+	}
+	return res, nil
+}
+
+// UndoTurn asks a Node to restore the working tree to a turn snapshot ref.
+func (nh *NodeHub) UndoTurn(ctx context.Context, nodeID domain.NodeID, p protocol.NodeGitUndoParams) (protocol.NodeGitUndoResult, error) {
+	raw, err := nh.callRPC(ctx, nodeID, protocol.MethodNodeGitUndo, p, 15*time.Second)
+	if err != nil {
+		return protocol.NodeGitUndoResult{}, err
+	}
+	var res protocol.NodeGitUndoResult
+	if err := json.Unmarshal(raw, &res); err != nil {
+		return protocol.NodeGitUndoResult{}, fmt.Errorf("invalid git_undo response: %w", err)
+	}
+	return res, nil
+}
+
+// ListTurnRefs lists lightweight turn snapshot refs on the target Node.
+func (nh *NodeHub) ListTurnRefs(ctx context.Context, nodeID domain.NodeID, p protocol.NodeGitListRefsParams) ([]string, error) {
+	raw, err := nh.callRPC(ctx, nodeID, protocol.MethodNodeGitListRefs, p, 10*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	var res protocol.NodeGitListRefsResult
+	if err := json.Unmarshal(raw, &res); err != nil {
+		return nil, fmt.Errorf("invalid git_list_refs response: %w", err)
+	}
+	return res.Refs, nil
+}
+
+func (nh *NodeHub) callRPC(ctx context.Context, nodeID domain.NodeID, method string, params any, timeout time.Duration) (json.RawMessage, error) {
+	nh.mu.Lock()
+	nc, ok := nh.conns[nodeID]
+	if !ok {
+		nh.mu.Unlock()
+		return nil, fmt.Errorf("node %q is offline", nodeID)
+	}
+	rpcID := domain.NewID("rpc")
+	ch := make(chan rpcReply, 1)
+	nh.pendingRPC[rpcID] = rpcWaiter{nodeID: nodeID, ch: ch}
+	nh.mu.Unlock()
+
+	var paramBytes json.RawMessage
+	if params != nil {
+		b, err := json.Marshal(params)
+		if err != nil {
+			nh.dropPendingRPC(rpcID)
+			return nil, err
+		}
+		paramBytes = b
+	}
+
+	if err := nc.send(ctx, protocol.WireMessage{
+		ID:     rpcID,
+		Method: method,
+		Params: paramBytes,
+	}); err != nil {
+		nh.dropPendingRPC(rpcID)
+		return nil, err
+	}
+
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+
+	select {
+	case reply, open := <-ch:
+		if !open {
+			return nil, fmt.Errorf("node %q disconnected during %s", nodeID, method)
+		}
+		if reply.err != nil {
+			return nil, fmt.Errorf("node %q %s error (%d): %s", nodeID, method, reply.err.Code, reply.err.Message)
+		}
+		return reply.result, nil
+	case <-timer.C:
+		nh.dropPendingRPC(rpcID)
+		return nil, fmt.Errorf("%s timeout for node %q", method, nodeID)
+	case <-ctx.Done():
+		nh.dropPendingRPC(rpcID)
+		return nil, ctx.Err()
+	}
+}
+
+func (nh *NodeHub) dropPendingRPC(rpcID string) {
+	nh.mu.Lock()
+	if w, still := nh.pendingRPC[rpcID]; still {
+		delete(nh.pendingRPC, rpcID)
+		close(w.ch)
+	}
+	nh.mu.Unlock()
+}
+
+func (nh *NodeHub) sendMethod(ctx context.Context, nodeID domain.NodeID, method string, payload any) error {
+	nh.mu.RLock()
+	nc, ok := nh.conns[nodeID]
+	nh.mu.RUnlock()
+	if !ok {
+		return fmt.Errorf("node %q is offline", nodeID)
+	}
+	b, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	return nc.send(ctx, protocol.WireMessage{
+		ID:     domain.NewID("rpc"),
+		Method: method,
+		Params: b,
+	})
+}
+
+func labelsMatch(have, want map[string]string) bool {
+	for k, v := range want {
+		if k == "isolation" {
+			continue
+		} // checked against authoritative node metadata
+		if have[k] != v {
+			return false
+		}
+	}
+	return true
+}
+
+// A synchronous event callback cannot issue a nested RPC on its own read loop.
+type nodeReadLoopKey struct{}
+
+func (nh *NodeHub) workdirInfo(ctx context.Context, id domain.NodeID, cwd string) (protocol.WorkdirInfo, error) {
+	info := protocol.WorkdirInfo{Dir: cwd}
+	nh.mu.RLock()
+	nc := nh.conns[id]
+	supported := nc != nil && nc.workdirProbe
+	nh.mu.RUnlock()
+	if !supported || ctx.Value(nodeReadLoopKey{}) == id {
+		return info, nil
+	}
+	raw, err := nh.callRPC(ctx, id, protocol.MethodNodeWorkdirInfo, info, 5*time.Second)
+	if err != nil {
+		return info, err
+	}
+	err = json.Unmarshal(raw, &info)
+	return info, err
+}
+
+func (nh *NodeHub) projectDir(ctx context.Context, id domain.NodeID, q protocol.ProjectDirRequest) (protocol.ProjectDirResult, error) {
+	var res protocol.ProjectDirResult
+	nh.mu.RLock()
+	nc := nh.conns[id]
+	supported := nc != nil && nc.projectDirs
+	nh.mu.RUnlock()
+	if nc == nil {
+		return res, fmt.Errorf("节点离线，请重新连接后再试")
+	}
+	if !supported {
+		return res, fmt.Errorf("节点版本不支持浏览目录，请更新该节点")
+	}
+	raw, err := nh.callRPC(ctx, id, protocol.MethodProjectDir, q, 6*time.Second)
+	if err != nil {
+		if _, reason, ok := strings.Cut(err.Error(), "): "); ok {
+			return res, fmt.Errorf("%s", reason)
+		}
+		return res, fmt.Errorf("节点未响应，请检查连接并重试")
+	}
+	if json.Unmarshal(raw, &res) != nil || res.Path == "" {
+		return res, fmt.Errorf("节点返回的目录信息无效")
+	}
+	return res, nil
+}
+
+// A still-running worker must not be dismissed as an unknown result.
+func (nh *NodeHub) confirmsIdle(id domain.NodeID, sid domain.SessionID) bool {
+	nh.mu.RLock()
+	defer nh.mu.RUnlock()
+	nc := nh.conns[id]
+	if nc == nil || !nc.registered {
+		return false
+	}
+	for _, active := range nc.reportedActive {
+		if active == sid {
+			return false
+		}
+	}
+	return true
+}

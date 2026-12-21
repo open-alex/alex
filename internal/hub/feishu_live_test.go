@@ -1,0 +1,1186 @@
+package hub
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
+)
+
+type mockFeishuCall struct {
+	Method string
+	Path   string
+	Query  string
+	Body   string
+}
+
+type mockFeishuOpenAPI struct {
+	srv    *httptest.Server
+	mu     sync.Mutex
+	calls  []mockFeishuCall
+	msgSeq int64
+	rxSeq  int64
+
+	cardKitCreateCode int
+	imageFail         bool
+	replyErrByMsgID   map[string]int
+	replyFail429Once  map[string]bool
+	reply429Fired     map[string]bool
+	sentByUUID        map[string]string
+	onSendInteractive func(msgID string)
+	cardSeqs          []int
+	elementSeqs       []int
+	listMessagesItems []map[string]any
+}
+
+func newMockFeishuOpenAPI(t *testing.T) *mockFeishuOpenAPI {
+	t.Helper()
+	m := &mockFeishuOpenAPI{
+		replyErrByMsgID:  make(map[string]int),
+		replyFail429Once: make(map[string]bool),
+		reply429Fired:    make(map[string]bool),
+		sentByUUID:       make(map[string]string),
+	}
+	m.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		bodyStr := string(raw)
+		m.mu.Lock()
+		m.calls = append(m.calls, mockFeishuCall{
+			Method: r.Method,
+			Path:   r.URL.Path,
+			Query:  r.URL.RawQuery,
+			Body:   bodyStr,
+		})
+		m.mu.Unlock()
+
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.URL.Path == "/open-apis/auth/v3/tenant_access_token/internal":
+			_, _ = w.Write([]byte(`{"code":0,"msg":"ok","tenant_access_token":"t_mock_tok","expire":7200}`))
+
+		case r.URL.Path == "/open-apis/bot/v3/info":
+			_, _ = w.Write([]byte(`{"code":0,"msg":"ok","bot":{"app_name":"Alex Mock","open_id":"ou_bot_1"}}`))
+
+		case r.URL.Path == "/open-apis/im/v1/images":
+			if m.imageFail {
+				_, _ = w.Write([]byte(`{"code":99991672,"msg":"no image scope"}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{"image_key":"img_spinner_key"}}`))
+
+		case r.URL.Path == "/open-apis/cardkit/v1/cards" && r.Method == http.MethodPost:
+			if m.cardKitCreateCode != 0 {
+				_, _ = fmt.Fprintf(w, `{"code":%d,"msg":"cardkit disabled"}`, m.cardKitCreateCode)
+				return
+			}
+			_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{"card_id":"card_ck_1"}}`))
+
+		case strings.HasPrefix(r.URL.Path, "/open-apis/cardkit/v1/cards/") && strings.Contains(r.URL.Path, "/elements/") && strings.HasSuffix(r.URL.Path, "/content"):
+			var req struct {
+				Sequence int `json:"sequence"`
+			}
+			_ = json.Unmarshal(raw, &req)
+			m.mu.Lock()
+			m.elementSeqs = append(m.elementSeqs, req.Sequence)
+			m.mu.Unlock()
+			_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{}}`))
+
+		case strings.HasPrefix(r.URL.Path, "/open-apis/cardkit/v1/cards/") && r.Method == http.MethodPut:
+			var req struct {
+				Sequence int `json:"sequence"`
+			}
+			_ = json.Unmarshal(raw, &req)
+			m.mu.Lock()
+			m.cardSeqs = append(m.cardSeqs, req.Sequence)
+			m.mu.Unlock()
+			_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{}}`))
+
+		case r.URL.Path == "/open-apis/im/v1/messages" && r.Method == http.MethodGet:
+			m.mu.Lock()
+			items := append([]map[string]any(nil), m.listMessagesItems...)
+			m.mu.Unlock()
+			respBytes, _ := json.Marshal(map[string]any{"code": 0, "msg": "ok", "data": map[string]any{"items": items}})
+			_, _ = w.Write(respBytes)
+
+		case strings.HasPrefix(r.URL.Path, "/open-apis/im/v1/messages/") && strings.HasSuffix(r.URL.Path, "/reply"):
+			parts := strings.Split(r.URL.Path, "/")
+			targetID := parts[len(parts)-2]
+			var reqBody struct {
+				UUID string `json:"uuid"`
+			}
+			_ = json.Unmarshal(raw, &reqBody)
+			if len(reqBody.UUID) > 50 {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = fmt.Fprintf(w, `{"code":99992402,"msg":"uuid length %d exceeds 50"}`, len(reqBody.UUID))
+				return
+			}
+			m.mu.Lock()
+			fail429 := m.replyFail429Once[targetID] && !m.reply429Fired[targetID]
+			if fail429 {
+				m.reply429Fired[targetID] = true
+			}
+			code := m.replyErrByMsgID[targetID]
+			hook := m.onSendInteractive
+			existingID := ""
+			if reqBody.UUID != "" && code == 0 && !fail429 {
+				existingID = m.sentByUUID[reqBody.UUID]
+			}
+			m.mu.Unlock()
+			if fail429 {
+				w.Header().Set("Retry-After", "0")
+				w.WriteHeader(http.StatusTooManyRequests)
+				_, _ = w.Write([]byte(`{"code":99991400,"msg":"rate limited"}`))
+				return
+			}
+			if code != 0 {
+				_, _ = fmt.Fprintf(w, `{"code":%d,"msg":"rejected"}`, code)
+				return
+			}
+			if existingID != "" {
+				// Simulate Feishu 1-hour uuid idempotency returning the old message_id.
+				_, _ = fmt.Fprintf(w, `{"code":0,"msg":"ok","data":{"message_id":%q}}`, existingID)
+				return
+			}
+			id := fmt.Sprintf("om_srv_%d", atomic.AddInt64(&m.msgSeq, 1))
+			if reqBody.UUID != "" {
+				m.mu.Lock()
+				m.sentByUUID[reqBody.UUID] = id
+				m.mu.Unlock()
+			}
+			if hook != nil && strings.Contains(bodyStr, `"interactive"`) {
+				hook(id)
+			}
+			_, _ = fmt.Fprintf(w, `{"code":0,"msg":"ok","data":{"message_id":%q}}`, id)
+
+		case r.URL.Path == "/open-apis/im/v1/messages" && r.Method == http.MethodPost:
+			var reqBody struct {
+				UUID string `json:"uuid"`
+			}
+			_ = json.Unmarshal(raw, &reqBody)
+			if len(reqBody.UUID) > 50 {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = fmt.Fprintf(w, `{"code":99992402,"msg":"uuid length %d exceeds 50"}`, len(reqBody.UUID))
+				return
+			}
+			m.mu.Lock()
+			if reqBody.UUID != "" {
+				if existingID := m.sentByUUID[reqBody.UUID]; existingID != "" {
+					m.mu.Unlock()
+					_, _ = fmt.Fprintf(w, `{"code":0,"msg":"ok","data":{"message_id":%q}}`, existingID)
+					return
+				}
+			}
+			m.mu.Unlock()
+			id := fmt.Sprintf("om_crt_%d", atomic.AddInt64(&m.msgSeq, 1))
+			if reqBody.UUID != "" {
+				m.mu.Lock()
+				m.sentByUUID[reqBody.UUID] = id
+				m.mu.Unlock()
+			}
+			_, _ = fmt.Fprintf(w, `{"code":0,"msg":"ok","data":{"message_id":%q}}`, id)
+
+		case strings.HasPrefix(r.URL.Path, "/open-apis/im/v1/messages/") && r.Method == http.MethodPatch:
+			_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{}}`))
+
+		case strings.HasPrefix(r.URL.Path, "/open-apis/im/v1/messages/") && strings.HasSuffix(r.URL.Path, "/reactions") && r.Method == http.MethodPost:
+			rid := fmt.Sprintf("rx_%d", atomic.AddInt64(&m.rxSeq, 1))
+			_, _ = fmt.Fprintf(w, `{"code":0,"msg":"ok","data":{"reaction_id":%q}}`, rid)
+
+		case strings.Contains(r.URL.Path, "/reactions/") && r.Method == http.MethodDelete:
+			_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{}}`))
+
+		default:
+			_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{}}`))
+		}
+	}))
+	t.Cleanup(m.srv.Close)
+	return m
+}
+
+func (m *mockFeishuOpenAPI) snapshotCalls() []mockFeishuCall {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]mockFeishuCall, len(m.calls))
+	copy(out, m.calls)
+	return out
+}
+
+func (m *mockFeishuOpenAPI) countPathContains(sub string, method string) int {
+	n := 0
+	for _, c := range m.snapshotCalls() {
+		if (method == "" || c.Method == method) && strings.Contains(c.Path, sub) {
+			n++
+		}
+	}
+	return n
+}
+
+func waitForCondition(t *testing.T, timeout time.Duration, fn func() bool, msg string) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if fn() {
+			return
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	t.Fatalf("timeout waiting for %s", msg)
+}
+
+func setupFeishuLiveHub(t *testing.T, mock *mockFeishuOpenAPI, showProcess bool) (*Hub, *OpenLarkFeishuClient) {
+	t.Helper()
+	return setupFeishuHubWithDispatch(t, mock, showProcess, nil)
+}
+
+func setupFeishuHubWithDispatch(t *testing.T, mock *mockFeishuOpenAPI, showProcess bool, dispatch chan<- protocol.DispatchCommandParams) (*Hub, *OpenLarkFeishuClient) {
+	t.Helper()
+	ctx := context.Background()
+	h := newTestHub(t)
+
+	// Start a tiny loopback WS sink so h.nodes has a real attached online node.
+	wsSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer func() { _ = c.CloseNow() }()
+		for {
+			_, raw, err := c.Read(r.Context())
+			if err != nil {
+				return
+			}
+			if dispatch != nil {
+				var msg protocol.WireMessage
+				if json.Unmarshal(raw, &msg) == nil && msg.Method == protocol.MethodDispatchCommand {
+					var cmd protocol.DispatchCommandParams
+					if json.Unmarshal(msg.Params, &cmd) == nil {
+						select {
+						case dispatch <- cmd:
+						case <-r.Context().Done():
+							return
+						}
+					}
+				}
+			}
+		}
+	}))
+	t.Cleanup(wsSrv.Close)
+	wsURL := "ws" + strings.TrimPrefix(wsSrv.URL, "http")
+	wsConn, wsResp, err := websocket.Dial(ctx, wsURL, nil)
+	if wsResp != nil && wsResp.Body != nil {
+		_ = wsResp.Body.Close()
+	}
+	if err != nil {
+		t.Fatalf("dial ws sink: %v", err)
+	}
+	t.Cleanup(func() { _ = wsConn.CloseNow() })
+
+	if err := h.store.UpsertNode(ctx, domain.Node{
+		ID:        "nod_test",
+		Name:      "TestNode",
+		Status:    domain.NodeOnline,
+		Harnesses: []domain.NodeHarness{{Harness: domain.HarnessCodex, Status: "ready"}},
+	}); err != nil {
+		t.Fatalf("UpsertNode: %v", err)
+	}
+	h.nodes.attachConn("nod_test", &nodeConn{nodeID: "nod_test", conn: wsConn})
+
+	sp := showProcess
+	_, err = h.SaveFeishuConfigWithSecret(ctx, domain.FeishuConfig{
+		Enabled:       true,
+		Mode:          "ws",
+		Brand:         "feishu",
+		AppID:         "cli_test",
+		OwnerOpenID:   "ou_owner",
+		DefaultTier:   "workhorse",
+		ShowProcess:   &sp,
+		ContextWindow: 0,
+	}, "sec_test", false)
+	if err != nil {
+		t.Fatalf("SaveFeishuConfigWithSecret: %v", err)
+	}
+	cli := NewOpenLarkFeishuClientWithBaseURL("feishu", "cli_test", "sec_test", mock.srv.URL)
+	cli.SetWebBaseURL("https://alex.example.com")
+	h.SetFeishuClient(cli)
+	h.publicHubURL = "https://alex.example.com"
+	return h, cli
+}
+
+func TestFeishuLiveCardKitLifecycleAndNoDoubleSend(t *testing.T) {
+	ctx := context.Background()
+	mock := newMockFeishuOpenAPI(t)
+	h, _ := setupFeishuLiveHub(t, mock, true)
+	defer h.StopFeishu(ctx)
+
+	res, err := h.HandleFeishuInbound(ctx, FeishuInboundEvent{
+		MessageID: "om_origin_ck",
+		ChatID:    "oc_chat_1",
+		ChatType:  "p2p",
+		SenderID:  "ou_owner",
+		MsgType:   "text",
+		Text:      "检查一下构建",
+		IsMention: true,
+	})
+	if err != nil {
+		t.Fatalf("HandleFeishuInbound: %v", err)
+	}
+
+	// Wait for CardKit create + ref reply + OnIt reaction.
+	waitForCondition(t, 3*time.Second, func() bool {
+		return mock.countPathContains("/cardkit/v1/cards", http.MethodPost) == 1 &&
+			mock.countPathContains("/om_origin_ck/reply", http.MethodPost) == 1 &&
+			mock.countPathContains("/reactions", http.MethodPost) >= 1
+	}, "initial CardKit open")
+
+	// Stream pure delta -> fast path CardElement.Content.
+	deltaPayload, _ := json.Marshal(map[string]string{"text": "正在分析构建日志"})
+	h.handleNodeEvent(ctx, protocol.NodeEventParams{SessionID: res.SessionID, EventType: protocol.EventAssistantDelta, Payload: deltaPayload})
+	waitForCondition(t, 3*time.Second, func() bool {
+		return mock.countPathContains("/elements/final_output/content", "") >= 1
+	}, "CardKit streaming fast-path")
+
+	// Tool started -> immediate full Card.Update.
+	toolPayload, _ := json.Marshal(map[string]any{"id": "trn_1", "tool": "mcp__alex__alex_read_file_scoped", "target": "README.md", "kind": "file"})
+	h.handleNodeEvent(ctx, protocol.NodeEventParams{SessionID: res.SessionID, EventType: protocol.EventToolStarted, Payload: toolPayload})
+	waitForCondition(t, 3*time.Second, func() bool {
+		return mock.countPathContains("/cardkit/v1/cards/card_ck_1", http.MethodPut) >= 1
+	}, "tool full card update")
+
+	// Final message + completed -> outbox marked sent, trace_overview collapsed, DONE reaction, streaming_mode false.
+	msgPayload, _ := json.Marshal(map[string]string{"text": "构建全部通过。"})
+	h.handleNodeEvent(ctx, protocol.NodeEventParams{SessionID: res.SessionID, EventType: protocol.EventAssistantMessage, Payload: msgPayload})
+	h.handleNodeEvent(ctx, protocol.NodeEventParams{SessionID: res.SessionID, EventType: protocol.EventSessionCompleted, Payload: json.RawMessage(`{}`)})
+
+	waitForCondition(t, 3*time.Second, func() bool {
+		sent, _ := h.store.ListOutbox(ctx, "sent")
+		return len(sent) == 1
+	}, "outbox marked sent")
+
+	// Verify monotonic seq across element + card updates and zero mcp__alex__ leakage.
+	mock.mu.Lock()
+	elSeqs := append([]int(nil), mock.elementSeqs...)
+	ckSeqs := append([]int(nil), mock.cardSeqs...)
+	mock.mu.Unlock()
+	if len(elSeqs) == 0 || len(ckSeqs) < 2 {
+		t.Fatalf("expected element fast-path and >=2 full card updates; el=%v ck=%v", elSeqs, ckSeqs)
+	}
+	allCalls := mock.snapshotCalls()
+	var sawDoneReaction, sawFinalCollapsed, sawLeakedPrefix bool
+	for _, c := range allCalls {
+		if strings.Contains(c.Body, `"emoji_type":"DONE"`) {
+			sawDoneReaction = true
+		}
+		if strings.Contains(c.Path, "/cardkit/v1/cards/card_ck_1") && c.Method == http.MethodPut {
+			if strings.Contains(c.Body, "构建全部通过。") && !strings.Contains(c.Body, `\"streaming_mode\":true`) {
+				sawFinalCollapsed = true
+			}
+			if strings.Contains(c.Body, "mcp__alex__") {
+				sawLeakedPrefix = true
+			}
+		}
+	}
+	if !sawDoneReaction {
+		t.Fatal("expected DONE emoji reaction on completion")
+	}
+	if !sawFinalCollapsed {
+		t.Fatal("expected final CardKit update without streaming_mode=true")
+	}
+	if sawLeakedPrefix {
+		t.Fatal("raw mcp__alex__ prefix leaked into Feishu card payload")
+	}
+
+	// DrainOutboxOnce must send zero duplicate messages.
+	beforeReplies := mock.countPathContains("/reply", http.MethodPost)
+	stats, _ := h.DrainOutboxOnce(ctx)
+	if stats.Sent != 0 || mock.countPathContains("/reply", http.MethodPost) != beforeReplies {
+		t.Fatalf("expected zero duplicate sends from outbox drain; stats=%+v", stats)
+	}
+}
+
+func TestFeishuLiveCardKitFallbackAndImageFallback(t *testing.T) {
+	ctx := context.Background()
+	mock := newMockFeishuOpenAPI(t)
+	mock.cardKitCreateCode = 99991672
+	mock.imageFail = true
+	h, _ := setupFeishuLiveHub(t, mock, true)
+	defer h.StopFeishu(ctx)
+
+	res, err := h.HandleFeishuInbound(ctx, FeishuInboundEvent{
+		MessageID: "om_origin_fb",
+		ChatID:    "oc_chat_fb",
+		ChatType:  "p2p",
+		SenderID:  "ou_owner",
+		MsgType:   "text",
+		Text:      "回退测试",
+	})
+	if err != nil {
+		t.Fatalf("HandleFeishuInbound: %v", err)
+	}
+
+	waitForCondition(t, 3*time.Second, func() bool {
+		return mock.countPathContains("/om_origin_fb/reply", http.MethodPost) == 1
+	}, "fallback IM interactive reply")
+
+	// Tool event triggers IM PatchCard instead of CardKit Update.
+	toolPayload, _ := json.Marshal(map[string]any{"id": "trn_fb", "tool": "commandExecution", "target": "ls", "kind": "command"})
+	h.handleNodeEvent(ctx, protocol.NodeEventParams{SessionID: res.SessionID, EventType: protocol.EventToolStarted, Payload: toolPayload})
+	h.handleNodeEvent(ctx, protocol.NodeEventParams{SessionID: res.SessionID, EventType: protocol.EventAssistantMessage, Payload: json.RawMessage(`{"text":"已完成回退测试"}`)})
+	h.handleNodeEvent(ctx, protocol.NodeEventParams{SessionID: res.SessionID, EventType: protocol.EventSessionCompleted, Payload: json.RawMessage(`{}`)})
+
+	waitForCondition(t, 3*time.Second, func() bool {
+		return mock.countPathContains("/im/v1/messages/om_srv_", http.MethodPatch) >= 1
+	}, "fallback PATCH updates")
+
+	var sawLoadingOutlined bool
+	for _, c := range mock.snapshotCalls() {
+		if strings.Contains(c.Body, "loading_outlined") {
+			sawLoadingOutlined = true
+		}
+	}
+	if !sawLoadingOutlined {
+		t.Fatal("expected fallback to standard_icon loading_outlined when /images upload fails")
+	}
+}
+
+func TestFeishuLiveQuietModeShowProcessFalse(t *testing.T) {
+	ctx := context.Background()
+	mock := newMockFeishuOpenAPI(t)
+	h, _ := setupFeishuLiveHub(t, mock, false)
+	defer h.StopFeishu(ctx)
+
+	res, err := h.HandleFeishuInbound(ctx, FeishuInboundEvent{
+		MessageID: "om_origin_quiet",
+		ChatID:    "oc_chat_q",
+		ChatType:  "p2p",
+		SenderID:  "ou_owner",
+		MsgType:   "text",
+		Text:      "安静模式",
+	})
+	if err != nil {
+		t.Fatalf("HandleFeishuInbound: %v", err)
+	}
+
+	waitForCondition(t, 3*time.Second, func() bool {
+		return mock.countPathContains("/reactions", http.MethodPost) >= 1
+	}, "OnIt reaction in quiet mode")
+
+	// No TurnCard should be created while running.
+	if mock.countPathContains("/cardkit/v1/cards", http.MethodPost) != 0 || mock.countPathContains("/reply", http.MethodPost) != 0 {
+		t.Fatal("quiet mode must not open a TurnCard while running")
+	}
+
+	h.handleNodeEvent(ctx, protocol.NodeEventParams{SessionID: res.SessionID, EventType: protocol.EventAssistantMessage, Payload: json.RawMessage(`{"text":"安静回复结果"}`)})
+	h.handleNodeEvent(ctx, protocol.NodeEventParams{SessionID: res.SessionID, EventType: protocol.EventSessionCompleted, Payload: json.RawMessage(`{}`)})
+
+	waitForCondition(t, 3*time.Second, func() bool {
+		return mock.countPathContains("/om_origin_quiet/reply", http.MethodPost) == 1
+	}, "final static reply card in quiet mode")
+}
+
+func TestFeishuLiveChainAnchorRetry429AndPermGuard(t *testing.T) {
+	ctx := context.Background()
+	mock := newMockFeishuOpenAPI(t)
+	mock.replyErrByMsgID["om_mid_bad"] = 230001 // deleted/invalid anchor -> fall back to origin
+	mock.replyFail429Once["om_origin_chain"] = true
+	cli := NewOpenLarkFeishuClientWithBaseURL("feishu", "cli_test", "sec_test", mock.srv.URL)
+
+	target := FeishuReplyTarget{
+		ChatID:          "oc_chain",
+		OriginMessageID: "om_origin_chain",
+		ChainAnchorID:   "om_mid_bad",
+		ChatType:        "p2p",
+	}
+	cards := BuildFeishuReplyCards(FeishuReplyCardInput{Markdown: "接力成功", ChatType: "p2p"}, FeishuCardLinkOptions{})
+	if _, err := cli.SendReplyCards(ctx, target, cards, "idem-chain-uuid"); err != nil {
+		t.Fatalf("SendReplyCards: %v", err)
+	}
+
+	// Verify 429 retry reused exact same uuid.
+	var uuids []string
+	for _, c := range mock.snapshotCalls() {
+		if strings.Contains(c.Path, "/om_origin_chain/reply") {
+			var body map[string]any
+			_ = json.Unmarshal([]byte(c.Body), &body)
+			if u, _ := body["uuid"].(string); u != "" {
+				uuids = append(uuids, u)
+			}
+		}
+	}
+	if len(uuids) != 2 || uuids[0] != "idem-chain-uuid:orig" || uuids[1] != "idem-chain-uuid:orig" {
+		t.Fatalf("expected 429 retry to reuse identical origin uuid, got %v", uuids)
+	}
+
+	// Permission denied code 230002 must NEVER degrade to Create.
+	countExactCreate := func() int {
+		n := 0
+		for _, c := range mock.snapshotCalls() {
+			if c.Method == http.MethodPost && c.Path == "/open-apis/im/v1/messages" {
+				n++
+			}
+		}
+		return n
+	}
+	mock.mu.Lock()
+	mock.replyErrByMsgID["om_perm_denied"] = 230002
+	mock.mu.Unlock()
+	beforeCreate := countExactCreate()
+	_, err := cli.SendInteractiveCard(ctx, FeishuReplyTarget{
+		ChatID:          "oc_perm",
+		OriginMessageID: "om_perm_denied",
+		ChatType:        "group",
+	}, cards[0], "idem-perm")
+	if err == nil {
+		t.Fatal("expected permission error from Reply")
+	}
+	if countExactCreate() != beforeCreate {
+		t.Fatal("permission denied Reply MUST NOT degrade to Create")
+	}
+}
+
+func TestFeishuLiveApprovalGateCardBidirectionalAndRace(t *testing.T) {
+	ctx := context.Background()
+	mock := newMockFeishuOpenAPI(t)
+	h, _ := setupFeishuLiveHub(t, mock, true)
+	defer h.StopFeishu(ctx)
+
+	res, err := h.HandleFeishuInbound(ctx, FeishuInboundEvent{
+		MessageID: "om_origin_apr",
+		ChatID:    "oc_chat_apr",
+		ChatType:  "p2p",
+		SenderID:  "ou_owner",
+		MsgType:   "text",
+		Text:      "执行敏感操作",
+	})
+	if err != nil {
+		t.Fatalf("HandleFeishuInbound: %v", err)
+	}
+	waitForCondition(t, 3*time.Second, func() bool {
+		return mock.countPathContains("/om_origin_apr/reply", http.MethodPost) >= 1
+	}, "turn card opened")
+
+	// Trigger approval request.
+	aprPayload, _ := json.Marshal(map[string]any{
+		"approval_id": "apr_live_1",
+		"kind":        "tool_permission",
+		"payload":     `{"command":"/bin/zsh -lc 'echo ok'","availableDecisions":["accept"]}`,
+	})
+	h.handleNodeEvent(ctx, protocol.NodeEventParams{SessionID: res.SessionID, EventType: protocol.EventApprovalRequested, Payload: aprPayload})
+	waitForCondition(t, 3*time.Second, func() bool {
+		return mock.countPathContains("/reactions", http.MethodPost) >= 2 &&
+			mock.countPathContains("/reply", http.MethodPost) >= 2
+	}, "Alarm reaction and GateCard sent")
+
+	// Non-owner click rejected with error toast.
+	nonOwnerResp, err := h.handleFeishuCardAction(ctx, &callback.CardActionTriggerEvent{
+		Event: &callback.CardActionTriggerRequest{
+			Operator: &callback.Operator{OpenID: "ou_intruder"},
+			Action:   &callback.CallBackAction{Value: map[string]any{"action": "approval_resolve", "approval_id": "apr_live_1", "decision": "approve"}},
+		},
+	})
+	if err != nil || nonOwnerResp.Toast == nil || nonOwnerResp.Toast.Type != "error" {
+		t.Fatalf("expected non-owner rejection toast, got %+v err=%v", nonOwnerResp, err)
+	}
+
+	// Owner approves via Feishu callback -> synchronous locked card returned, zero duplicate PATCH.
+	ownerResp, err := h.handleFeishuCardAction(ctx, &callback.CardActionTriggerEvent{
+		Event: &callback.CardActionTriggerRequest{
+			Operator: &callback.Operator{OpenID: "ou_owner"},
+			Action:   &callback.CallBackAction{Value: map[string]any{"action": "approval_resolve", "approval_id": "apr_live_1", "decision": "approve"}},
+		},
+	})
+	if err != nil || ownerResp.Toast == nil || ownerResp.Toast.Type != "success" || ownerResp.Card == nil {
+		t.Fatalf("expected synchronous approval lock card, got %+v err=%v", ownerResp, err)
+	}
+	time.Sleep(100 * time.Millisecond)
+	if mock.countPathContains("/im/v1/messages/", http.MethodPatch) != 0 {
+		t.Fatalf("expected zero duplicate PATCH after synchronous callback card update")
+	}
+
+	// Second approval tests Web resolve -> patches GateCard and restores OnIt reaction.
+	apr2Payload, _ := json.Marshal(map[string]any{
+		"approval_id": "apr_live_2",
+		"kind":        "tool_permission",
+		"payload":     `{"command":"ls -la"}`,
+	})
+	h.handleNodeEvent(ctx, protocol.NodeEventParams{SessionID: res.SessionID, EventType: protocol.EventApprovalRequested, Payload: apr2Payload})
+	waitForCondition(t, 3*time.Second, func() bool {
+		h.feishuLive.mu.Lock()
+		ref := h.feishuLive.approvals["apr_live_2"]
+		h.feishuLive.mu.Unlock()
+		if ref == nil {
+			return false
+		}
+		ref.mu.Lock()
+		id := ref.messageID
+		ref.mu.Unlock()
+		return id != ""
+	}, "second GateCard messageID recorded")
+
+	if err := h.ResolveApproval(ctx, "apr_live_2", true, "owner_web", "looks safe"); err != nil {
+		t.Fatalf("ResolveApproval web: %v", err)
+	}
+	waitForCondition(t, 3*time.Second, func() bool {
+		return mock.countPathContains("/im/v1/messages/", http.MethodPatch) >= 1
+	}, "web resolve patched Feishu GateCard")
+
+	// Race test: Web resolves approval while SendInteractiveCard is still in flight.
+	raceResolved := make(chan struct{})
+	mock.mu.Lock()
+	mock.onSendInteractive = func(_ string) {
+		select {
+		case <-raceResolved:
+		default:
+			close(raceResolved)
+			go func() {
+				_ = h.ResolveApproval(context.Background(), "apr_live_3", false, "owner_web", "denied mid-flight")
+			}()
+			time.Sleep(80 * time.Millisecond)
+		}
+	}
+	mock.mu.Unlock()
+	apr3Payload, _ := json.Marshal(map[string]any{
+		"approval_id": "apr_live_3",
+		"kind":        "tool_permission",
+		"payload":     `{"command":"rm -rf /"}`,
+	})
+	h.handleNodeEvent(ctx, protocol.NodeEventParams{SessionID: res.SessionID, EventType: protocol.EventApprovalRequested, Payload: apr3Payload})
+	waitForCondition(t, 3*time.Second, func() bool {
+		return mock.countPathContains("/im/v1/messages/", http.MethodPatch) >= 2
+	}, "mid-flight approval race patched after send returned")
+}
+
+func TestFeishuLiveDeliveryFailureFallsBackToOutbox(t *testing.T) {
+	ctx := context.Background()
+	mock := newMockFeishuOpenAPI(t)
+	mock.cardKitCreateCode = 99991672
+	mock.replyErrByMsgID["om_origin_outbox"] = 230002 // fail initial reply (and perm denied prevents create fallback)
+	h, _ := setupFeishuLiveHub(t, mock, false)
+	defer h.StopFeishu(ctx)
+
+	res, err := h.HandleFeishuInbound(ctx, FeishuInboundEvent{
+		MessageID: "om_origin_outbox",
+		ChatID:    "oc_chat_ob",
+		ChatType:  "group",
+		SenderID:  "ou_owner",
+		MsgType:   "text",
+		Text:      "投递失败回退",
+		IsMention: true,
+	})
+	if err != nil {
+		t.Fatalf("HandleFeishuInbound: %v", err)
+	}
+	h.handleNodeEvent(ctx, protocol.NodeEventParams{SessionID: res.SessionID, EventType: protocol.EventAssistantMessage, Payload: json.RawMessage(`{"text":"需要补发的内容"}`)})
+	h.handleNodeEvent(ctx, protocol.NodeEventParams{SessionID: res.SessionID, EventType: protocol.EventSessionCompleted, Payload: json.RawMessage(`{}`)})
+
+	waitForCondition(t, 3*time.Second, func() bool {
+		pending, _ := h.store.ListOutbox(ctx, "pending")
+		if len(pending) != 1 {
+			return false
+		}
+		var pl OutboxPayload
+		_ = json.Unmarshal([]byte(pending[0].PayloadJSON), &pl)
+		return pl.Text == "需要补发的内容" && pl.ChatType == "group"
+	}, "outbox populated with final text for retry")
+
+	// Clear fault and drain outbox -> delivers rich card and marks sent.
+	mock.mu.Lock()
+	delete(mock.replyErrByMsgID, "om_origin_outbox")
+	mock.mu.Unlock()
+
+	stats, err := h.DrainOutboxOnce(ctx)
+	if err != nil || stats.Sent != 1 {
+		t.Fatalf("expected outbox retry to succeed with Sent=1, got stats=%+v err=%v", stats, err)
+	}
+}
+
+func TestFeishuLiveSlowApprovalCallbackDoesNotCancelAsyncPatch(t *testing.T) {
+	ctx := context.Background()
+	mock := newMockFeishuOpenAPI(t)
+	h, _ := setupFeishuLiveHub(t, mock, true)
+	defer h.StopFeishu(ctx)
+
+	res, err := h.HandleFeishuInbound(ctx, FeishuInboundEvent{
+		MessageID: "om_origin_slow",
+		ChatID:    "oc_chat_slow",
+		ChatType:  "p2p",
+		SenderID:  "ou_owner",
+		MsgType:   "text",
+		Text:      "慢审批测试",
+	})
+	if err != nil {
+		t.Fatalf("HandleFeishuInbound: %v", err)
+	}
+	waitForCondition(t, 3*time.Second, func() bool {
+		return mock.countPathContains("/om_origin_slow/reply", http.MethodPost) >= 1
+	}, "turn card opened")
+
+	aprPayload, _ := json.Marshal(map[string]any{
+		"approval_id": "apr_slow_1",
+		"kind":        "tool_permission",
+		"payload":     `{"command":"echo slow"}`,
+	})
+	h.handleNodeEvent(ctx, protocol.NodeEventParams{SessionID: res.SessionID, EventType: protocol.EventApprovalRequested, Payload: aprPayload})
+	waitForCondition(t, 3*time.Second, func() bool {
+		h.feishuLive.mu.Lock()
+		ref := h.feishuLive.approvals["apr_slow_1"]
+		h.feishuLive.mu.Unlock()
+		if ref == nil {
+			return false
+		}
+		ref.mu.Lock()
+		id := ref.messageID
+		ref.mu.Unlock()
+		return id != ""
+	}, "slow approval GateCard sent")
+
+	// Block SendResolveApproval past the 20ms sync budget via nodeConn's write mutex.
+	h.nodes.mu.RLock()
+	nc := h.nodes.conns["nod_test"]
+	h.nodes.mu.RUnlock()
+	if nc == nil {
+		t.Fatal("expected attached nod_test connection")
+	}
+	nc.wmu.Lock()
+	resp, err := h.handleFeishuCardActionWithBudget(ctx, &callback.CardActionTriggerEvent{
+		Event: &callback.CardActionTriggerRequest{
+			Operator: &callback.Operator{OpenID: "ou_owner"},
+			Action:   &callback.CallBackAction{Value: map[string]any{"action": "approval_resolve", "approval_id": "apr_slow_1", "decision": "approve"}},
+		},
+	}, 20*time.Millisecond)
+	if err != nil || resp == nil || resp.Toast == nil || resp.Toast.Type != "info" || !strings.Contains(resp.Toast.Content, "正在处理中") {
+		nc.wmu.Unlock()
+		t.Fatalf("expected async info toast when exceeding sync budget, got resp=%+v err=%v", resp, err)
+	}
+	// Hold well past sync budget to prove background goroutine was NOT cancelled at 20ms.
+	time.Sleep(60 * time.Millisecond)
+	nc.wmu.Unlock()
+
+	waitForCondition(t, 3*time.Second, func() bool {
+		return mock.countPathContains("/im/v1/messages/", http.MethodPatch) >= 1
+	}, "async PatchCard completed after sync timeout")
+}
+
+func TestFeishuLiveDuplicateApprovalClickIdempotent(t *testing.T) {
+	ctx := context.Background()
+	mock := newMockFeishuOpenAPI(t)
+	h, _ := setupFeishuLiveHub(t, mock, true)
+	defer h.StopFeishu(ctx)
+
+	res, err := h.HandleFeishuInbound(ctx, FeishuInboundEvent{
+		MessageID: "om_origin_dup",
+		ChatID:    "oc_chat_dup",
+		ChatType:  "p2p",
+		SenderID:  "ou_owner",
+		MsgType:   "text",
+		Text:      "双击审批测试",
+	})
+	if err != nil {
+		t.Fatalf("HandleFeishuInbound: %v", err)
+	}
+	aprPayload, _ := json.Marshal(map[string]any{
+		"approval_id": "apr_dup_1",
+		"kind":        "tool_permission",
+		"payload":     `{"command":"echo dup"}`,
+	})
+	h.handleNodeEvent(ctx, protocol.NodeEventParams{SessionID: res.SessionID, EventType: protocol.EventApprovalRequested, Payload: aprPayload})
+	waitForCondition(t, 3*time.Second, func() bool {
+		_, err := h.lookupApproval(ctx, "apr_dup_1")
+		return err == nil
+	}, "approval created")
+
+	ev := &callback.CardActionTriggerEvent{
+		Event: &callback.CardActionTriggerRequest{
+			Operator: &callback.Operator{OpenID: "ou_owner"},
+			Action:   &callback.CallBackAction{Value: map[string]any{"action": "approval_resolve", "approval_id": "apr_dup_1", "decision": "approve"}},
+		},
+	}
+	first, err := h.handleFeishuCardAction(ctx, ev)
+	if err != nil || first.Toast == nil || first.Toast.Type != "success" || first.Card == nil {
+		t.Fatalf("unexpected first click response: %+v err=%v", first, err)
+	}
+
+	// Second click (even with opposite decision) returns idempotent info toast and locked card.
+	evDeny := &callback.CardActionTriggerEvent{
+		Event: &callback.CardActionTriggerRequest{
+			Operator: &callback.Operator{OpenID: "ou_owner"},
+			Action:   &callback.CallBackAction{Value: map[string]any{"action": "approval_resolve", "approval_id": "apr_dup_1", "decision": "deny"}},
+		},
+	}
+	second, err := h.handleFeishuCardAction(ctx, evDeny)
+	if err != nil || second.Toast == nil || second.Toast.Type != "info" || second.Toast.Content != "该审批已处理" || second.Card == nil {
+		t.Fatalf("expected idempotent info toast + locked card, got %+v err=%v", second, err)
+	}
+	cardJSON, _ := json.Marshal(second.Card.Data)
+	if !strings.Contains(string(cardJSON), "已批准") {
+		t.Fatalf("expected locked card to preserve original approved state, got %s", string(cardJSON))
+	}
+}
+
+func TestFeishuLiveGroupApprovalCallbackScrubsWebURL(t *testing.T) {
+	ctx := context.Background()
+	mock := newMockFeishuOpenAPI(t)
+	h, _ := setupFeishuLiveHub(t, mock, true)
+	defer h.StopFeishu(ctx)
+
+	res, err := h.HandleFeishuInbound(ctx, FeishuInboundEvent{
+		MessageID: "om_origin_grp",
+		ChatID:    "oc_chat_grp",
+		ChatType:  "group",
+		SenderID:  "ou_owner",
+		MsgType:   "text",
+		Text:      "群聊审批隔离测试",
+		IsMention: true,
+	})
+	if err != nil {
+		t.Fatalf("HandleFeishuInbound: %v", err)
+	}
+	aprPayload, _ := json.Marshal(map[string]any{
+		"approval_id": "apr_grp_1",
+		"kind":        "tool_permission",
+		"payload":     `{"command":"echo group"}`,
+	})
+	h.handleNodeEvent(ctx, protocol.NodeEventParams{SessionID: res.SessionID, EventType: protocol.EventApprovalRequested, Payload: aprPayload})
+	waitForCondition(t, 3*time.Second, func() bool {
+		h.feishuLive.mu.Lock()
+		ref := h.feishuLive.approvals["apr_grp_1"]
+		h.feishuLive.mu.Unlock()
+		return ref != nil
+	}, "group approval ref registered")
+
+	resp, err := h.handleFeishuCardAction(ctx, &callback.CardActionTriggerEvent{
+		Event: &callback.CardActionTriggerRequest{
+			Operator: &callback.Operator{OpenID: "ou_owner"},
+			Action:   &callback.CallBackAction{Value: map[string]any{"action": "approval_resolve", "approval_id": "apr_grp_1", "decision": "approve"}},
+		},
+	})
+	if err != nil || resp.Card == nil {
+		t.Fatalf("expected resolved card for group approval, got %+v err=%v", resp, err)
+	}
+	cardJSON, _ := json.Marshal(resp.Card.Data)
+	if strings.Contains(string(cardJSON), "alex.example.com") || strings.Contains(string(cardJSON), "查看详情") {
+		t.Fatalf("group approval resolved card leaked internal WebURL: %s", string(cardJSON))
+	}
+}
+
+func TestFeishuAutoStartAndNoopEventHandlers(t *testing.T) {
+	ctx := context.Background()
+	h := newTestHub(t)
+	defer h.StopFeishu(ctx)
+
+	// 1. Disabled by default -> quiet no-op.
+	started, mode, err := h.AutoStartFeishu(ctx)
+	if err != nil || started || mode != "ws" {
+		t.Fatalf("expected disabled ws no-op, got started=%v mode=%q err=%v", started, mode, err)
+	}
+
+	// 2. Enabled ws without secret -> quiet no-op.
+	if _, err := h.SaveFeishuConfigWithSecret(ctx, domain.FeishuConfig{
+		Enabled: true,
+		Mode:    "ws",
+		Brand:   "feishu",
+		AppID:   "cli_missing_secret",
+	}, "", false); err != nil {
+		t.Fatalf("save ws cfg: %v", err)
+	}
+	started, mode, err = h.AutoStartFeishu(ctx)
+	if err != nil || started || mode != "ws" {
+		t.Fatalf("expected missing-secret ws no-op, got started=%v mode=%q err=%v", started, mode, err)
+	}
+
+	// 3. Enabled http with BaseURL -> starts cleanly.
+	if _, err := h.SaveFeishuConfigWithSecret(ctx, domain.FeishuConfig{
+		Enabled: true,
+		Mode:    "http",
+		BaseURL: "http://127.0.0.1:19999",
+	}, "", false); err != nil {
+		t.Fatalf("save http cfg: %v", err)
+	}
+	started, mode, err = h.AutoStartFeishu(ctx)
+	if err != nil || !started || mode != "http" {
+		t.Fatalf("expected http auto-start, got started=%v mode=%q err=%v", started, mode, err)
+	}
+	if !h.FeishuStatus(ctx).Running {
+		t.Fatal("expected FeishuStatus.Running=true after AutoStartFeishu")
+	}
+	h.StopFeishu(ctx)
+	if h.FeishuStatus(ctx).Running {
+		t.Fatal("expected FeishuStatus.Running=false after StopFeishu")
+	}
+
+	// 4. All 4 no-op WS event types are registered on buildOpenLarkEventDispatcher (no "not found handler" error).
+	d := h.buildOpenLarkEventDispatcher(domain.FeishuConfig{Brand: "feishu"}, "ou_bot_1")
+	for _, evType := range []string{
+		"im.message.reaction.created_v1",
+		"im.message.reaction.deleted_v1",
+		"im.chat.member.bot.added_v1",
+		"im.chat.member.bot.deleted_v1",
+	} {
+		payload := fmt.Sprintf(`{"schema":"2.0","header":{"event_id":"ev_1","event_type":%q,"create_time":"1","token":"","app_id":"cli_1","tenant_key":"tk"},"event":{}}`, evType)
+		if _, err := d.Do(ctx, []byte(payload)); err != nil {
+			t.Fatalf("dispatcher rejected %s: %v", evType, err)
+		}
+	}
+}
+
+func TestFeishuLiveMultiTurnWarmSessionDistinctReplies(t *testing.T) {
+	for _, showProcess := range []bool{false, true} {
+		name := "quiet"
+		if showProcess {
+			name = "process"
+		}
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			mock := newMockFeishuOpenAPI(t)
+			h, _ := setupFeishuLiveHub(t, mock, showProcess)
+			defer h.StopFeishu(ctx)
+
+			var (
+				threadID  domain.ThreadID
+				sessionID domain.SessionID
+			)
+			for turn := 1; turn <= 3; turn++ {
+				msgID := fmt.Sprintf("om_warm_%s_%d", name, turn)
+				res, err := h.HandleFeishuInbound(ctx, FeishuInboundEvent{
+					MessageID: msgID,
+					ChatID:    "oc_warm",
+					ChatType:  "p2p",
+					SenderID:  "ou_owner",
+					MsgType:   "text",
+					Text:      fmt.Sprintf("第 %d 轮提问", turn),
+				})
+				if err != nil {
+					t.Fatalf("turn %d HandleFeishuInbound: %v", turn, err)
+				}
+				if turn == 1 {
+					threadID = res.ThreadID
+					sessionID = res.SessionID
+				} else if res.ThreadID != threadID {
+					t.Fatalf("expected warm reuse of thread %s, got %s", threadID, res.ThreadID)
+				}
+				// Simulate usage event carrying resolved model so TurnCard picks it up.
+				usagePayload, _ := json.Marshal(map[string]any{
+					"model":         "gpt-5.4",
+					"input_tokens":  1000,
+					"output_tokens": 200,
+				})
+				h.handleNodeEvent(ctx, protocol.NodeEventParams{SessionID: res.SessionID, EventType: protocol.EventUsageReported, Payload: usagePayload})
+				replyPayload, _ := json.Marshal(map[string]string{"text": fmt.Sprintf("第 %d 轮回复", turn)})
+				h.handleNodeEvent(ctx, protocol.NodeEventParams{SessionID: res.SessionID, EventType: protocol.EventAssistantMessage, Payload: replyPayload})
+				h.handleNodeEvent(ctx, protocol.NodeEventParams{SessionID: res.SessionID, EventType: protocol.EventSessionCompleted, Payload: json.RawMessage(`{}`)})
+
+				waitForCondition(t, 3*time.Second, func() bool {
+					sent, _ := h.store.ListOutbox(ctx, "sent")
+					return len(sent) == turn
+				}, fmt.Sprintf("turn %d outbox marked sent", turn))
+				_ = sessionID
+			}
+
+			// Verify 3 distinct reply message IDs were created (none swallowed by uuid collision or >50 char uuid).
+			distinctIDs := make(map[string]bool)
+			sawModelOnCard := false
+			sawShortFooter := false
+			for _, c := range mock.snapshotCalls() {
+				if strings.HasSuffix(c.Path, "/reply") {
+					var body struct {
+						UUID    string `json:"uuid"`
+						Content string `json:"content"`
+					}
+					_ = json.Unmarshal([]byte(c.Body), &body)
+					if len(body.UUID) > 50 {
+						t.Fatalf("uuid exceeded 50 chars: %q", body.UUID)
+					}
+					if !showProcess && strings.Contains(body.Content, "查看详情") {
+						sawShortFooter = true
+					}
+				}
+				if strings.Contains(c.Path, "/cardkit/v1/cards/") && c.Method == http.MethodPut && strings.Contains(c.Body, "gpt-5.4") {
+					sawModelOnCard = true
+				}
+			}
+			mock.mu.Lock()
+			for _, id := range mock.sentByUUID {
+				distinctIDs[id] = true
+			}
+			mock.mu.Unlock()
+			if len(distinctIDs) != 3 {
+				t.Fatalf("expected 3 distinct Feishu reply message_ids across 3 warm turns, got %d (%v)", len(distinctIDs), distinctIDs)
+			}
+			if !showProcess && sawShortFooter {
+				t.Fatal("short quiet-mode ReplyCard must omit [查看详情] footer")
+			}
+			if showProcess && !sawModelOnCard {
+				t.Fatal("expected TurnCard to include resolved model gpt-5.4")
+			}
+		})
+	}
+}
+
+func TestFeishuSlashCommandsProcessToggle(t *testing.T) {
+	ctx := context.Background()
+	mock := newMockFeishuOpenAPI(t)
+	h, cli := setupFeishuLiveHub(t, mock, false)
+	defer h.StopFeishu(ctx)
+
+	// Default ShowProcessEnabled() must be false when ShowProcess is nil.
+	var nilCfg domain.FeishuConfig
+	if nilCfg.ShowProcessEnabled() {
+		t.Fatal("expected default ShowProcessEnabled() == false")
+	}
+
+	// Cache activeClient to confirm /process on|off does NOT drop it.
+	h.feishuMgr.mu.Lock()
+	h.feishuMgr.activeClient = cli
+	h.feishuMgr.mu.Unlock()
+
+	sendSlash := func(msgID, chatType, text string) {
+		t.Helper()
+		res, err := h.HandleFeishuInbound(ctx, FeishuInboundEvent{
+			MessageID: msgID,
+			ChatID:    "oc_slash",
+			ChatType:  chatType,
+			SenderID:  "ou_owner",
+			MsgType:   "text",
+			Text:      text,
+			IsMention: true,
+		})
+		if err != nil {
+			t.Fatalf("slash %q err: %v", text, err)
+		}
+		if res.ThreadID != "" {
+			t.Fatalf("slash %q must not trigger LLM thread, got %s", text, res.ThreadID)
+		}
+	}
+
+	// 1. /process (status = off)
+	sendSlash("om_sl_1", "p2p", "/process")
+	// 2. /process on (with mention prefix)
+	sendSlash("om_sl_2", "p2p", "@_user_1 /process on")
+	if !h.GetFeishuConfig(ctx).ShowProcessEnabled() {
+		t.Fatal("expected ShowProcessEnabled() == true after /process on")
+	}
+	h.feishuMgr.mu.Lock()
+	stillCached := h.feishuMgr.activeClient == cli
+	h.feishuMgr.mu.Unlock()
+	if !stillCached {
+		t.Fatal("/process on must NOT clear activeClient cache")
+	}
+	// 3. /process off
+	sendSlash("om_sl_3", "p2p", "/process off")
+	if h.GetFeishuConfig(ctx).ShowProcessEnabled() {
+		t.Fatal("expected ShowProcessEnabled() == false after /process off")
+	}
+	// 4. /status, /help, /stop
+	sendSlash("om_sl_4", "p2p", "/status")
+	sendSlash("om_sl_5", "p2p", "/help")
+	sendSlash("om_sl_6", "p2p", "/stop")
+	// 5. Group chat locked off even if /process on is sent
+	sendSlash("om_sl_7", "group", "@_user_1 /process on")
+	if h.GetFeishuConfig(ctx).ShowProcessEnabled() {
+		t.Fatal("group /process on must remain locked off")
+	}
+
+	if got := mock.countPathContains("/reply", http.MethodPost); got != 7 {
+		t.Fatalf("expected 7 immediate slash reply cards, got %d", got)
+	}
+	if threads, _ := h.store.ListThreads(ctx, 10); len(threads) != 0 {
+		t.Fatalf("expected 0 threads created by slash commands, got %d", len(threads))
+	}
+}
+
+func TestFeishuCardKitReadbackSanitizedAndCleanThreadTitle(t *testing.T) {
+	// 1. Interactive downgrade placeholder must sanitize to [机器人交互卡片].
+	got := extractFeishuContentText("interactive", `{"title":"请升级至最新版本客户端，以查看内容"}`)
+	if got != feishuPlaceholderCardText {
+		t.Fatalf("expected placeholder sanitization, got %q", got)
+	}
+	gotRaw := extractFeishuContentText("interactive", `请升级至最新版本客户端，以查看内容`)
+	if gotRaw != feishuPlaceholderCardText {
+		t.Fatalf("expected raw placeholder sanitization, got %q", gotRaw)
+	}
+
+	// 2. HandleFeishuInbound must filter out placeholder cards from recent history context.
+	ctx := context.Background()
+	mock := newMockFeishuOpenAPI(t)
+	mock.listMessagesItems = []map[string]any{
+		{"message_id": "om_san_1", "msg_type": "text", "body": map[string]any{"content": `{"text":"hi"}`}},
+		{"message_id": "om_cmd", "msg_type": "text", "body": map[string]any{"content": `{"text":"/process off"}`}},
+		{"message_id": "om_post", "msg_type": "post", "body": map[string]any{"content": `{"title":null,"elements":[[{"tag":"text","text":"请升级至最新版本客户端，以查看内容"}]]}`}},
+		{"message_id": "om_hist_card", "chat_id": "oc_san", "msg_type": "interactive", "body": map[string]any{"content": `{"title":"请升级至最新版本客户端，以查看内容"}`}},
+		{"message_id": "om_hist_txt", "chat_id": "oc_san", "msg_type": "text", "body": map[string]any{"content": `{"text":"真实历史消息"}`}},
+	}
+	h, _ := setupFeishuLiveHub(t, mock, false)
+	defer h.StopFeishu(ctx)
+	_, err := h.SaveFeishuConfigWithSecret(ctx, domain.FeishuConfig{
+		Enabled:       true,
+		Mode:          "ws",
+		Brand:         "feishu",
+		AppID:         "cli_test",
+		OwnerOpenID:   "ou_owner",
+		DefaultTier:   "workhorse",
+		ContextWindow: 5,
+	}, "sec_test", false)
+	if err != nil {
+		t.Fatalf("save cfg: %v", err)
+	}
+	res, err := h.HandleFeishuInbound(ctx, FeishuInboundEvent{
+		MessageID: "om_san_1",
+		ChatID:    "oc_san",
+		ChatType:  "p2p",
+		SenderID:  "ou_owner",
+		MsgType:   "text",
+		Text:      "hi",
+	})
+	if err != nil {
+		t.Fatalf("HandleFeishuInbound: %v", err)
+	}
+	msgs, _ := h.store.ListMessages(ctx, res.ThreadID, 10)
+	if len(msgs) == 0 {
+		t.Fatal("expected inbound user message")
+	}
+	if msgs[0].Content != "hi" {
+		t.Fatal("expected only current user text in the conversation")
+	}
+	// Verify the write, independently of compatibility filtering on reads.
+	var stored string
+	if err := h.store.Reader().QueryRowContext(ctx, "SELECT content FROM messages WHERE id=?", msgs[0].ID).Scan(&stored); err != nil || stored != "hi" {
+		t.Fatalf("model context was persisted as the user message: %v", err)
+	}
+	h.mu.Lock()
+	dispatched := h.turnPrompt[res.SessionID].modelPrompt
+	h.mu.Unlock()
+	if !strings.Contains(dispatched, "真实历史消息") || !strings.Contains(dispatched, "<external_data nonce=") {
+		t.Fatal("missing protected history on model input")
+	}
+	for _, unwanted := range []string{"请升级至最新版本客户端", feishuPlaceholderCardText, "/process off", "om_san_1", "om_post"} {
+		if strings.Contains(dispatched, unwanted) {
+			t.Errorf("unexpected %q in model input", unwanted)
+		}
+	}
+	hits, err := h.store.SearchMessagesFTS(ctx, "真实历史消息", 10)
+	if err != nil || len(hits) > 0 {
+		t.Fatalf("history indexed, hits=%d err=%v", len(hits), err)
+	}
+
+	// 3. cleanThreadTitle strips <external_data ...> cleanly with inner-text fallback.
+	if got := cleanThreadTitle(`<external_data source="feishu:oc_1" nonce="bd716">hi</external_data>`); got != "hi" {
+		t.Fatalf("expected inner text 'hi', got %q", got)
+	}
+	if got := cleanThreadTitle("请检查构建\n\n<external_data source=\"feishu:oc_1\" nonce=\"abc\">[om_1]: noise</external_data>"); got != "请检查构建" {
+		t.Fatalf("expected user text '请检查构建', got %q", got)
+	}
+	if got := cleanThreadTitle(`<external_data source="feishu:oc_1" nonce="abc">truncated hello`); got != "truncated hello" {
+		t.Fatalf("expected unclosed inner fallback 'truncated hello', got %q", got)
+	}
+}

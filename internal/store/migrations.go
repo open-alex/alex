@@ -1,0 +1,427 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+
+	"github.com/open-alex/alex/internal/domain"
+)
+
+const SchemaVersion = 6
+
+const schemaSQL = `
+CREATE TABLE IF NOT EXISTS system_state (
+	key TEXT PRIMARY KEY,
+	value TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS agents (
+	id TEXT PRIMARY KEY,
+	name TEXT NOT NULL UNIQUE,
+	system_prompt TEXT NOT NULL DEFAULT '',
+	default_persona_id TEXT NOT NULL DEFAULT '',
+	default_model TEXT NOT NULL DEFAULT '',
+	slot_cap INTEGER NOT NULL DEFAULT 2,
+	created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS personas (
+	id TEXT PRIMARY KEY,
+	agent_id TEXT NOT NULL,
+	name TEXT NOT NULL,
+	style_prompt TEXT NOT NULL DEFAULT '',
+	tool_allow_json TEXT NOT NULL DEFAULT '[]',
+	response_budget_tokens INTEGER NOT NULL DEFAULT 0,
+	created_at TEXT NOT NULL,
+	UNIQUE(agent_id, name)
+);
+
+CREATE TABLE IF NOT EXISTS owner_bindings (
+	id TEXT PRIMARY KEY,
+	owner_id TEXT NOT NULL,
+	channel TEXT NOT NULL,
+	account_ref TEXT NOT NULL,
+	is_verified INTEGER NOT NULL DEFAULT 0,
+	created_at TEXT NOT NULL,
+	UNIQUE(channel, account_ref)
+);
+
+CREATE TABLE IF NOT EXISTS nodes (
+	id TEXT PRIMARY KEY,
+	name TEXT NOT NULL UNIQUE,
+	labels_json TEXT NOT NULL DEFAULT '{}',
+	auth_token_hash TEXT NOT NULL,
+	status TEXT NOT NULL DEFAULT 'offline',
+	last_seen_at TEXT NOT NULL,
+	last_hub_event_seq INTEGER NOT NULL DEFAULT 0,
+	created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS node_harnesses (
+	node_id TEXT NOT NULL,
+	harness TEXT NOT NULL,
+	version TEXT NOT NULL DEFAULT '',
+	capabilities_json TEXT NOT NULL DEFAULT '{}',
+	status TEXT NOT NULL DEFAULT 'ready',
+	PRIMARY KEY(node_id, harness),
+	FOREIGN KEY(node_id) REFERENCES nodes(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS workdirs (
+	id TEXT PRIMARY KEY,
+	node_id TEXT NOT NULL,
+	abs_path TEXT NOT NULL,
+	git_root TEXT NOT NULL DEFAULT '',
+	vcs_type TEXT NOT NULL DEFAULT 'none',
+	label TEXT NOT NULL DEFAULT '',
+	created_at TEXT NOT NULL,
+	UNIQUE(node_id, abs_path)
+);
+
+CREATE TABLE IF NOT EXISTS chats (
+	id TEXT PRIMARY KEY,
+	channel TEXT NOT NULL,
+	external_chat_id TEXT NOT NULL,
+	agent_id TEXT NOT NULL,
+	persona_id TEXT NOT NULL DEFAULT '',
+	active_thread_id TEXT NOT NULL DEFAULT '',
+	created_at TEXT NOT NULL,
+	UNIQUE(channel, external_chat_id)
+);
+
+CREATE TABLE IF NOT EXISTS threads (
+	id TEXT PRIMARY KEY,
+	chat_id TEXT NOT NULL,
+	agent_id TEXT NOT NULL,
+	persona_id TEXT NOT NULL DEFAULT '',
+	mission_id TEXT NOT NULL DEFAULT '',
+	target_node_id TEXT NOT NULL DEFAULT '',
+	workdir_id TEXT NOT NULL DEFAULT '',
+	title TEXT NOT NULL DEFAULT '',
+	status TEXT NOT NULL DEFAULT 'open',
+	slot_state TEXT NOT NULL DEFAULT 'idle',
+	queue_rank INTEGER NOT NULL DEFAULT 0,
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+	id TEXT PRIMARY KEY,
+	thread_id TEXT NOT NULL,
+	node_id TEXT NOT NULL,
+	harness TEXT NOT NULL,
+	model TEXT NOT NULL DEFAULT '',
+	effort TEXT NOT NULL DEFAULT '',
+	permission_mode TEXT NOT NULL DEFAULT 'default',
+	cwd TEXT NOT NULL DEFAULT '',
+	worktree_path TEXT NOT NULL DEFAULT '',
+	scope_roots_json TEXT NOT NULL DEFAULT '[]',
+	status TEXT NOT NULL DEFAULT 'starting',
+	cli_session_ref TEXT NOT NULL DEFAULT '',
+	cli_resume_cmd TEXT NOT NULL DEFAULT '',
+	prefix_hash TEXT NOT NULL DEFAULT '',
+	tools_hash TEXT NOT NULL DEFAULT '',
+	ledger_json TEXT NOT NULL DEFAULT '{}',
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS messages (
+	id TEXT PRIMARY KEY,
+	chat_id TEXT NOT NULL DEFAULT '',
+	thread_id TEXT NOT NULL,
+	session_id TEXT NOT NULL DEFAULT '',
+	sender_type TEXT NOT NULL,
+	sender_id TEXT NOT NULL DEFAULT '',
+	direction TEXT NOT NULL,
+	content TEXT NOT NULL,
+	truncated INTEGER NOT NULL DEFAULT 0,
+	transcript_ref TEXT NOT NULL DEFAULT '',
+	token_estimate INTEGER NOT NULL DEFAULT 0,
+	created_at TEXT NOT NULL
+);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
+	message_id UNINDEXED,
+	thread_id UNINDEXED,
+	content
+);
+
+CREATE TRIGGER IF NOT EXISTS messages_ai AFTER INSERT ON messages BEGIN
+	INSERT INTO messages_fts(message_id, thread_id, content) VALUES (new.id, new.thread_id, new.content);
+END;
+
+CREATE TRIGGER IF NOT EXISTS messages_ad AFTER DELETE ON messages BEGIN
+	DELETE FROM messages_fts WHERE message_id = old.id;
+END;
+
+CREATE TABLE IF NOT EXISTS missions (
+	id TEXT PRIMARY KEY,
+	agent_id TEXT NOT NULL,
+	title TEXT NOT NULL,
+	status TEXT NOT NULL DEFAULT 'active',
+	current_revision_no INTEGER NOT NULL DEFAULT 0,
+	current_revision_id TEXT NOT NULL DEFAULT '',
+	ledger_json TEXT NOT NULL DEFAULT '{}',
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS projects (
+ id TEXT PRIMARY KEY,
+ name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+ description TEXT NOT NULL DEFAULT '',
+ folders_json TEXT NOT NULL DEFAULT '[]'
+);
+CREATE TABLE IF NOT EXISTS mission_workspace (
+ mission_id TEXT PRIMARY KEY REFERENCES missions(id),
+ project_id TEXT REFERENCES projects(id),
+ revision INTEGER NOT NULL DEFAULT 0,
+ checked_json TEXT NOT NULL DEFAULT '[]'
+);
+CREATE INDEX IF NOT EXISTS idx_mission_workspace_project ON mission_workspace(project_id);
+
+CREATE TRIGGER IF NOT EXISTS missions_no_delete BEFORE DELETE ON missions BEGIN
+	SELECT RAISE(ABORT, 'missions cannot be deleted (append revision instead)');
+END;
+
+CREATE TABLE IF NOT EXISTS mission_revisions (
+	id TEXT PRIMARY KEY,
+	mission_id TEXT NOT NULL,
+	revision_no INTEGER NOT NULL,
+	goal TEXT NOT NULL,
+	constraints_json TEXT NOT NULL DEFAULT '[]',
+	milestones_json TEXT NOT NULL DEFAULT '[]',
+	author_id TEXT NOT NULL DEFAULT '',
+	reason TEXT NOT NULL DEFAULT '',
+	created_at TEXT NOT NULL,
+	UNIQUE(mission_id, revision_no),
+	FOREIGN KEY(mission_id) REFERENCES missions(id)
+);
+
+CREATE TRIGGER IF NOT EXISTS mission_revisions_no_delete BEFORE DELETE ON mission_revisions BEGIN
+	SELECT RAISE(ABORT, 'mission_revisions are immutable and cannot be deleted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS mission_revisions_no_update BEFORE UPDATE ON mission_revisions BEGIN
+	SELECT RAISE(ABORT, 'mission_revisions are immutable and cannot be updated');
+END;
+
+CREATE TABLE IF NOT EXISTS tasks (
+	id TEXT PRIMARY KEY,
+	mission_id TEXT NOT NULL,
+	parent_task_id TEXT NOT NULL DEFAULT '',
+	thread_id TEXT NOT NULL DEFAULT '',
+	title TEXT NOT NULL,
+	acceptance_criteria TEXT NOT NULL DEFAULT '',
+	status TEXT NOT NULL DEFAULT 'pending',
+	owner_node_id TEXT NOT NULL DEFAULT '',
+	report_summary TEXT NOT NULL DEFAULT '',
+	transcript_ref TEXT NOT NULL DEFAULT '',
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_tasks_mission_status ON tasks(mission_id, status);
+
+CREATE TABLE IF NOT EXISTS approvals (
+	id TEXT PRIMARY KEY,
+	session_id TEXT NOT NULL,
+	thread_id TEXT NOT NULL,
+	node_id TEXT NOT NULL,
+	kind TEXT NOT NULL,
+	payload_json TEXT NOT NULL DEFAULT '{}',
+	status TEXT NOT NULL DEFAULT 'pending',
+	resolver TEXT NOT NULL DEFAULT '',
+	expires_at TEXT NOT NULL,
+	created_at TEXT NOT NULL,
+	resolved_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS triggers (
+	id TEXT PRIMARY KEY,
+	agent_id TEXT NOT NULL,
+	mission_id TEXT NOT NULL DEFAULT '',
+	kind TEXT NOT NULL,
+	schedule_expr TEXT NOT NULL,
+	coalesce_key TEXT NOT NULL DEFAULT '',
+	enabled INTEGER NOT NULL DEFAULT 1,
+	paused_by_restore INTEGER NOT NULL DEFAULT 0,
+	next_run_at TEXT NOT NULL,
+	last_run_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS outbox (
+	id TEXT PRIMARY KEY,
+	channel TEXT NOT NULL,
+	chat_id TEXT NOT NULL,
+	thread_id TEXT NOT NULL DEFAULT '',
+	idempotency_key TEXT NOT NULL UNIQUE,
+	payload_json TEXT NOT NULL DEFAULT '{}',
+	status TEXT NOT NULL DEFAULT 'pending',
+	retry_count INTEGER NOT NULL DEFAULT 0,
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS usage_events (
+	id TEXT PRIMARY KEY,
+	session_id TEXT NOT NULL,
+	thread_id TEXT NOT NULL,
+	mission_id TEXT NOT NULL DEFAULT '',
+	node_id TEXT NOT NULL,
+	harness TEXT NOT NULL,
+	model TEXT NOT NULL,
+	input_tokens INTEGER NOT NULL DEFAULT 0,
+	cached_input_tokens INTEGER NOT NULL DEFAULT 0,
+	cache_write_tokens INTEGER NOT NULL DEFAULT 0,
+	output_tokens INTEGER NOT NULL DEFAULT 0,
+	cost_usd REAL NOT NULL DEFAULT 0,
+	prefix_reused INTEGER NOT NULL DEFAULT 0,
+	created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS vault_secrets (
+	name TEXT PRIMARY KEY,
+	scope TEXT NOT NULL DEFAULT 'global',
+	ciphertext BLOB NOT NULL,
+	nonce BLOB NOT NULL,
+	updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_threads_chat ON threads(chat_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_sessions_thread ON sessions(thread_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_messages_thread ON messages(thread_id, created_at ASC);
+CREATE INDEX IF NOT EXISTS idx_approvals_status ON approvals(status, expires_at);
+CREATE INDEX IF NOT EXISTS idx_usage_session ON usage_events(session_id, created_at);
+`
+
+func (s *Store) migrate(ctx context.Context) error {
+	var existing int
+	if err := s.writer.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='system_state'").Scan(&existing); err != nil {
+		return err
+	}
+	if existing != 0 {
+		var version int
+		err := s.writer.QueryRowContext(ctx, "SELECT value FROM system_state WHERE key='schema_version'").Scan(&version)
+		if err != nil && err != sql.ErrNoRows {
+			return err
+		}
+		if version > SchemaVersion {
+			return fmt.Errorf("database schema %d is newer than supported version %d", version, SchemaVersion)
+		}
+	}
+	if _, err := s.writer.ExecContext(ctx, schemaSQL); err != nil {
+		return fmt.Errorf("apply schema: %w", err)
+	}
+	// Ensure hub_instance_id exists (used by CLI & Nodes to detect DB restore/re-init).
+	if _, err := s.writer.ExecContext(ctx,
+		`INSERT OR IGNORE INTO system_state(key, value) VALUES ('hub_instance_id', ?), ('schema_version', '2'), ('restore_flag', '0')`,
+		domain.NewID("hub"),
+	); err != nil {
+		return fmt.Errorf("seed system_state: %w", err)
+	}
+
+	// Idempotent additive v2 migrations so existing v0.1 databases upgrade cleanly in place.
+	migrations := []struct {
+		table string
+		col   string
+		ddl   string
+	}{
+		{"projects", "policy_json", `ALTER TABLE projects ADD COLUMN policy_json TEXT NOT NULL DEFAULT ''`},
+		{"mission_workspace", "control_json", `ALTER TABLE mission_workspace ADD COLUMN control_json TEXT NOT NULL DEFAULT ''`},
+		{"sessions", "tier", `ALTER TABLE sessions ADD COLUMN tier TEXT NOT NULL DEFAULT ''`},
+		{"sessions", "handoff_from_session_id", `ALTER TABLE sessions ADD COLUMN handoff_from_session_id TEXT NOT NULL DEFAULT ''`},
+		{"messages", "external_msg_id", `ALTER TABLE messages ADD COLUMN external_msg_id TEXT NOT NULL DEFAULT ''`},
+		{"messages", "recalled", `ALTER TABLE messages ADD COLUMN recalled INTEGER NOT NULL DEFAULT 0`},
+		{"triggers", "name", `ALTER TABLE triggers ADD COLUMN name TEXT NOT NULL DEFAULT ''`},
+		{"triggers", "prompt", `ALTER TABLE triggers ADD COLUMN prompt TEXT NOT NULL DEFAULT ''`},
+		{"triggers", "tier", `ALTER TABLE triggers ADD COLUMN tier TEXT NOT NULL DEFAULT ''`},
+		{"triggers", "target_node", `ALTER TABLE triggers ADD COLUMN target_node TEXT NOT NULL DEFAULT ''`},
+		{"triggers", "mode", `ALTER TABLE triggers ADD COLUMN mode TEXT NOT NULL DEFAULT 'new_session'`},
+		{"triggers", "event_topic", `ALTER TABLE triggers ADD COLUMN event_topic TEXT NOT NULL DEFAULT ''`},
+		{"triggers", "last_error", `ALTER TABLE triggers ADD COLUMN last_error TEXT NOT NULL DEFAULT ''`},
+		{"triggers", "run_count", `ALTER TABLE triggers ADD COLUMN run_count INTEGER NOT NULL DEFAULT 0`},
+		{"triggers", "coalesced_count", `ALTER TABLE triggers ADD COLUMN coalesced_count INTEGER NOT NULL DEFAULT 0`},
+	}
+	for _, m := range migrations {
+		if err := s.ensureColumn(ctx, m.table, m.col, m.ddl); err != nil {
+			return fmt.Errorf("migrate %s.%s: %w", m.table, m.col, err)
+		}
+	}
+	if _, err := s.writer.ExecContext(ctx,
+		`CREATE TABLE IF NOT EXISTS pairing_tokens (
+			token_hash TEXT PRIMARY KEY,
+			bootstrap_token_hash TEXT UNIQUE,
+			node_name TEXT NOT NULL DEFAULT '',
+			node_id_hint TEXT NOT NULL DEFAULT '',
+			expires_at TEXT NOT NULL,
+			consumed_at TEXT NOT NULL DEFAULT '',
+			consumed_node_id TEXT NOT NULL DEFAULT '',
+			created_at TEXT NOT NULL
+		)`,
+	); err != nil {
+		return fmt.Errorf("create pairing_tokens: %w", err)
+	}
+	if _, err := s.writer.ExecContext(ctx,
+		`CREATE INDEX IF NOT EXISTS idx_messages_ext_id ON messages(external_msg_id) WHERE external_msg_id != ''`,
+	); err != nil {
+		return fmt.Errorf("create idx_messages_ext_id: %w", err)
+	}
+	if _, err := s.writer.ExecContext(ctx,
+		`INSERT OR REPLACE INTO system_state(key, value) VALUES ('schema_version', '3')`,
+	); err != nil {
+		return fmt.Errorf("bump schema_version: %w", err)
+	}
+	if err := s.migrateV4(ctx); err != nil {
+		return err
+	}
+	if err := s.migrateV5(ctx); err != nil {
+		return err
+	}
+	if err := s.migrateV6(ctx); err != nil {
+		return err
+	}
+	return s.migrateInstructions(ctx)
+}
+
+// migrateV6 adds additive multimedia attachments metadata on messages.
+func (s *Store) migrateV6(ctx context.Context) error {
+	if err := s.ensureColumn(ctx, "messages", "attachments_json",
+		`ALTER TABLE messages ADD COLUMN attachments_json TEXT NOT NULL DEFAULT '[]'`); err != nil {
+		return fmt.Errorf("migrate v6 messages.attachments_json: %w", err)
+	}
+	if _, err := s.writer.ExecContext(ctx,
+		`INSERT OR REPLACE INTO system_state(key, value) VALUES ('schema_version', '6')`,
+	); err != nil {
+		return fmt.Errorf("bump schema_version v6: %w", err)
+	}
+	return nil
+}
+
+func (s *Store) ensureColumn(ctx context.Context, table, col, ddl string) error {
+	rows, err := s.reader.QueryContext(ctx, `PRAGMA table_info(`+table+`)`)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var cid int
+		var name, ctype string
+		var notnull int
+		var dflt any
+		var pk int
+		if err := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); err != nil {
+			return err
+		}
+		if name == col {
+			return nil
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	_, err = s.writer.ExecContext(ctx, ddl)
+	return err
+}

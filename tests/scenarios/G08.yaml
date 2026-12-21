@@ -1,0 +1,9 @@
+id: G08
+title: 断线补传与命令幂等
+target_version: v0.1
+fidelity: [S, L]
+timeout: 40s
+steps:
+  - action: reconnect_replay
+assertions:
+  - 断线后补传并 ACK，同一命令不会产生两份执行结果

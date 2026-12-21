@@ -1,0 +1,396 @@
+package store
+
+import (
+	"context"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/open-alex/alex/internal/domain"
+)
+
+const (
+	defaultToolPreviewMaxBytes = 4096
+)
+
+var previewSecretRe = regexp.MustCompile(`(?i)(Bearer\s+[A-Za-z0-9._\-+/=]{12,}|sk-[A-Za-z0-9\-_]{12,}|ghp_[A-Za-z0-9]{16,}|(?:alex_(?:node|boot|pair|tok|ses)|c3[pbn])_[A-Za-z0-9_-]{16,})`)
+
+// RedactAndBoundPreview scrubs common secret tokens and truncates safely on a UTF-8 rune boundary.
+func RedactAndBoundPreview(s string, maxBytes int) string {
+	if s == "" {
+		return ""
+	}
+	if maxBytes <= 0 {
+		maxBytes = defaultToolPreviewMaxBytes
+	}
+	cleaned := previewSecretRe.ReplaceAllString(s, "[REDACTED]")
+	if len(cleaned) <= maxBytes {
+		return cleaned
+	}
+	// Trim strictly at rune boundary.
+	var b strings.Builder
+	for _, r := range cleaned {
+		if b.Len()+len(string(r)) > maxBytes {
+			break
+		}
+		b.WriteRune(r)
+	}
+	return b.String() + "\n...[clipped]"
+}
+
+// migrateV5 applies idempotent v5 schema additions:
+// - tool_runs: durable execution trace for commands, files, MCP, search, and thinking steps
+// - consumed_grants: restart-safe one-shot approval grant tracking
+func (s *Store) migrateV5(ctx context.Context) error {
+	if _, err := s.writer.ExecContext(ctx, `
+CREATE TABLE IF NOT EXISTS tool_runs (
+	id TEXT PRIMARY KEY,
+	session_id TEXT NOT NULL,
+	thread_id TEXT NOT NULL,
+	message_id TEXT NOT NULL DEFAULT '',
+	kind TEXT NOT NULL DEFAULT 'mcp',
+	tool TEXT NOT NULL,
+	target TEXT NOT NULL DEFAULT '',
+	input_preview TEXT NOT NULL DEFAULT '',
+	output_preview TEXT NOT NULL DEFAULT '',
+	status TEXT NOT NULL DEFAULT 'running',
+	duration_ms INTEGER NOT NULL DEFAULT 0,
+	started_at TEXT NOT NULL,
+	completed_at TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_tool_runs_session ON tool_runs(session_id, started_at);
+CREATE INDEX IF NOT EXISTS idx_tool_runs_thread ON tool_runs(thread_id, started_at);
+
+CREATE TABLE IF NOT EXISTS consumed_grants (
+	approval_id TEXT PRIMARY KEY,
+	consumed_at TEXT NOT NULL
+);
+`); err != nil {
+		return err
+	}
+	// NULL distinguishes a legacy row from a command following another
+	// command without an intervening assistant message.
+	if err := s.ensureColumn(ctx, "tool_runs", "progress_before", `ALTER TABLE tool_runs ADD COLUMN progress_before TEXT`); err != nil {
+		return err
+	}
+	_, err := s.writer.ExecContext(ctx,
+		`INSERT OR REPLACE INTO system_state(key, value) VALUES ('schema_version', '5')`,
+	)
+	return err
+}
+
+// UpsertToolRun inserts or merges a bounded, redacted tool execution record.
+func (s *Store) UpsertToolRun(ctx context.Context, tr domain.ToolRun) (domain.ToolRun, error) {
+	if tr.ID == "" {
+		tr.ID = domain.NewID("trn")
+	}
+	hasKind := tr.Kind != ""
+	if !hasKind {
+		tr.Kind = "mcp"
+	}
+	if tr.Status == "" {
+		tr.Status = "running"
+	}
+	if tr.StartedAt.IsZero() {
+		tr.StartedAt = time.Now().UTC()
+	}
+	tr.InputPreview = RedactAndBoundPreview(tr.InputPreview, defaultToolPreviewMaxBytes)
+	tr.OutputPreview = RedactAndBoundPreview(tr.OutputPreview, defaultToolPreviewMaxBytes)
+	tr.Target = RedactAndBoundPreview(tr.Target, 512)
+	tr.ProgressBefore = RedactAndBoundPreview(tr.ProgressBefore, 16384)
+	completedStr := ""
+	if tr.CompletedAt != nil && !tr.CompletedAt.IsZero() {
+		completedStr = tr.CompletedAt.UTC().Format(time.RFC3339Nano)
+	}
+	var started string
+	err := s.writer.QueryRowContext(ctx,
+		`INSERT INTO tool_runs(
+			id, session_id, thread_id, message_id, kind, tool, target,
+			input_preview, output_preview, status, duration_ms, started_at, completed_at, progress_before
+		) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET
+			message_id = CASE WHEN excluded.message_id != '' THEN excluded.message_id ELSE tool_runs.message_id END,
+			kind = CASE WHEN ? THEN excluded.kind ELSE tool_runs.kind END,
+			tool = CASE WHEN excluded.tool != '' THEN excluded.tool ELSE tool_runs.tool END,
+			target = CASE WHEN excluded.target != '' THEN excluded.target ELSE tool_runs.target END,
+			input_preview = CASE WHEN excluded.input_preview != '' THEN excluded.input_preview ELSE tool_runs.input_preview END,
+			output_preview = CASE WHEN excluded.output_preview != '' THEN excluded.output_preview ELSE tool_runs.output_preview END,
+			status = excluded.status,
+			duration_ms = CASE WHEN excluded.duration_ms > 0 THEN excluded.duration_ms ELSE tool_runs.duration_ms END,
+			completed_at = CASE WHEN excluded.completed_at != '' THEN excluded.completed_at ELSE tool_runs.completed_at END
+			WHERE tool_runs.session_id = excluded.session_id AND tool_runs.thread_id = excluded.thread_id
+			RETURNING kind,tool,target,started_at`,
+		tr.ID, string(tr.SessionID), string(tr.ThreadID), string(tr.MessageID),
+		tr.Kind, tr.Tool, tr.Target, tr.InputPreview, tr.OutputPreview,
+		tr.Status, tr.DurationMS, tr.StartedAt.UTC().Format(time.RFC3339Nano), completedStr, tr.ProgressBefore, hasKind,
+	).Scan(&tr.Kind, &tr.Tool, &tr.Target, &started)
+	if err == nil {
+		tr.StartedAt = parseTime(started)
+	}
+	return tr, err
+}
+
+// AttachToolRunsToMessage binds all unattached tool runs for sessionID to messageID.
+func (s *Store) AttachToolRunsToMessage(ctx context.Context, sessionID domain.SessionID, messageID domain.MessageID) error {
+	if sessionID == "" || messageID == "" {
+		return nil
+	}
+	_, err := s.writer.ExecContext(ctx,
+		`UPDATE tool_runs SET message_id=? WHERE session_id=? AND message_id=''`,
+		string(messageID), string(sessionID),
+	)
+	return err
+}
+
+func (s *Store) ListToolRunsBySession(ctx context.Context, sessionID domain.SessionID, limit int) ([]domain.ToolRun, error) {
+	if limit <= 0 {
+		limit = 200
+	}
+	rows, err := s.reader.QueryContext(ctx,
+		`SELECT id, session_id, thread_id, message_id, kind, tool, target,
+		        input_preview, output_preview, status, duration_ms, started_at, completed_at,COALESCE(progress_before,''),progress_before IS NULL
+		 FROM tool_runs WHERE session_id=? ORDER BY rtrim(started_at,'Z'),rowid LIMIT ?`,
+		string(sessionID), limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	return scanToolRuns(rows)
+}
+
+func (s *Store) ListToolRunsByThread(ctx context.Context, threadID domain.ThreadID, limit int) ([]domain.ToolRun, error) {
+	if limit <= 0 {
+		limit = 200
+	}
+	rows, err := s.reader.QueryContext(ctx,
+		`SELECT id, session_id, thread_id, message_id, kind, tool, target,
+		        input_preview, output_preview, status, duration_ms, started_at, completed_at,
+		        COALESCE(progress_before,''),progress_before IS NULL
+		 FROM (SELECT rowid AS ordinal,* FROM tool_runs WHERE thread_id=?
+		       ORDER BY rtrim(started_at,'Z') DESC,rowid DESC LIMIT ?)
+		 ORDER BY rtrim(started_at,'Z'),ordinal`,
+		string(threadID), limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	return scanToolRuns(rows)
+}
+
+func scanToolRuns(rows interface {
+	Next() bool
+	Scan(dest ...any) error
+	Err() error
+}) ([]domain.ToolRun, error) {
+	var out []domain.ToolRun
+	for rows.Next() {
+		var tr domain.ToolRun
+		var sid, tid, mid, sAt, cAt string
+		if err := rows.Scan(
+			&tr.ID, &sid, &tid, &mid, &tr.Kind, &tr.Tool, &tr.Target,
+			&tr.InputPreview, &tr.OutputPreview, &tr.Status, &tr.DurationMS, &sAt, &cAt, &tr.ProgressBefore, &tr.LegacyProgress,
+		); err != nil {
+			return nil, err
+		}
+		tr.SessionID = domain.SessionID(sid)
+		tr.ThreadID = domain.ThreadID(tid)
+		tr.MessageID = domain.MessageID(mid)
+		tr.StartedAt = parseTime(sAt)
+		if cAt != "" {
+			if t := parseTime(cAt); !t.IsZero() {
+				tr.CompletedAt = &t
+			}
+		}
+		out = append(out, tr)
+	}
+	return out, rows.Err()
+}
+
+// TryConsumeGrant atomically marks an approval_id consumed across restarts.
+// Returns true iff this caller consumed the grant for the first time.
+func (s *Store) TryConsumeGrant(ctx context.Context, approvalID domain.ApprovalID) (bool, error) {
+	if approvalID == "" {
+		return false, nil
+	}
+	res, err := s.writer.ExecContext(ctx,
+		`INSERT OR IGNORE INTO consumed_grants(approval_id, consumed_at) VALUES(?, ?)`,
+		string(approvalID), nowRFC3339(),
+	)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return n == 1, nil
+}
+
+// ListSessionsByStatus returns all sessions currently matching status.
+func (s *Store) ListSessionsByStatus(ctx context.Context, status domain.SessionStatus) ([]domain.Session, error) {
+	rows, err := s.reader.QueryContext(ctx,
+		`SELECT id FROM sessions WHERE status=? ORDER BY updated_at ASC`,
+		string(status),
+	)
+	if err != nil {
+		return nil, err
+	}
+	var ids []domain.SessionID
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		ids = append(ids, domain.SessionID(id))
+	}
+	_ = rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	out := make([]domain.Session, 0, len(ids))
+	for _, id := range ids {
+		sess, err := s.GetSession(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, sess)
+	}
+	return out, nil
+}
+
+// FinalizeRunningToolRuns transitions any still-running tool runs for sessionID
+// to finalStatus with a computed duration_ms and completed_at timestamp.
+func (s *Store) FinalizeRunningToolRuns(ctx context.Context, sessionID domain.SessionID, finalStatus string, completedAt time.Time) (int64, error) {
+	if sessionID == "" {
+		return 0, nil
+	}
+	if finalStatus == "" {
+		finalStatus = "interrupted"
+	}
+	if completedAt.IsZero() {
+		completedAt = time.Now().UTC()
+	}
+	type pending struct {
+		id         string
+		startedAt  string
+		durationMS int64
+	}
+	rows, err := s.reader.QueryContext(ctx,
+		`SELECT id, started_at, duration_ms
+		 FROM tool_runs
+		 WHERE session_id = ? AND status IN ('running', 'pending', 'started')`,
+		string(sessionID),
+	)
+	if err != nil {
+		return 0, err
+	}
+	var list []pending
+	for rows.Next() {
+		var p pending
+		if err := rows.Scan(&p.id, &p.startedAt, &p.durationMS); err != nil {
+			_ = rows.Close()
+			return 0, err
+		}
+		list = append(list, p)
+	}
+	_ = rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	if len(list) == 0 {
+		return 0, nil
+	}
+	doneStr := completedAt.UTC().Format(time.RFC3339Nano)
+	var updated int64
+	for _, p := range list {
+		dur := p.durationMS
+		if dur <= 0 {
+			if t := parseTime(p.startedAt); !t.IsZero() {
+				if d := completedAt.Sub(t).Milliseconds(); d > 0 {
+					dur = d
+				}
+			}
+		}
+		res, err := s.writer.ExecContext(ctx,
+			`UPDATE tool_runs SET status = ?, completed_at = ?, duration_ms = ? WHERE id = ?`,
+			finalStatus, doneStr, dur, p.id,
+		)
+		if err != nil {
+			return updated, err
+		}
+		if n, err := res.RowsAffected(); err == nil {
+			updated += n
+		}
+	}
+	return updated, nil
+}
+
+// FinalizeOrphanedToolRuns cleans up tool runs left in running/pending/started
+// whose parent session is already in a terminal or missing state.
+func (s *Store) FinalizeOrphanedToolRuns(ctx context.Context, completedAt time.Time) (int64, error) {
+	if completedAt.IsZero() {
+		completedAt = time.Now().UTC()
+	}
+	type pending struct {
+		id            string
+		startedAt     string
+		durationMS    int64
+		sessionStatus string
+	}
+	rows, err := s.reader.QueryContext(ctx,
+		`SELECT t.id, t.started_at, t.duration_ms, COALESCE(s.status, '')
+		 FROM tool_runs t
+		 LEFT JOIN sessions s ON s.id = t.session_id
+		 WHERE t.status IN ('running', 'pending', 'started')
+		   AND COALESCE(s.status, '') NOT IN ('starting', 'running', 'waiting_approval')`,
+	)
+	if err != nil {
+		return 0, err
+	}
+	var list []pending
+	for rows.Next() {
+		var p pending
+		if err := rows.Scan(&p.id, &p.startedAt, &p.durationMS, &p.sessionStatus); err != nil {
+			_ = rows.Close()
+			return 0, err
+		}
+		list = append(list, p)
+	}
+	_ = rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	if len(list) == 0 {
+		return 0, nil
+	}
+	doneStr := completedAt.UTC().Format(time.RFC3339Nano)
+	var updated int64
+	for _, p := range list {
+		finalStatus := "interrupted"
+		if p.sessionStatus == string(domain.SessionCompleted) {
+			finalStatus = "ok"
+		}
+		dur := p.durationMS
+		if dur <= 0 {
+			if t := parseTime(p.startedAt); !t.IsZero() {
+				if d := completedAt.Sub(t).Milliseconds(); d > 0 {
+					dur = d
+				}
+			}
+		}
+		res, err := s.writer.ExecContext(ctx,
+			`UPDATE tool_runs SET status = ?, completed_at = ?, duration_ms = ? WHERE id = ?`,
+			finalStatus, doneStr, dur, p.id,
+		)
+		if err != nil {
+			return updated, err
+		}
+		if n, err := res.RowsAffected(); err == nil {
+			updated += n
+		}
+	}
+	return updated, nil
+}

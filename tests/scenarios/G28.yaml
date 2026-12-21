@@ -1,0 +1,9 @@
+id: G28
+title: 终端接管
+target_version: v0.2
+fidelity: [S]
+timeout: 40s
+steps:
+  - action: detach
+assertions:
+  - 阻止继续引导与恢复原生会话

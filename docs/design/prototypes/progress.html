@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Alex · 进度与「等你」｜交互原型</title>
+<style>
+:root{--canvas:#f2f2f3;--l2:#f7f7f8;--card:#fff;--ink:#17171a;--ink2:#505057;--ink3:#75757d;--line:rgba(12,12,16,.075);--line2:rgba(12,12,16,.14);--fill:rgba(12,12,16,.045);--fill2:rgba(12,12,16,.085);
+--work:#2f7ce6;--workfg:#1d5fbf;--worksoft:rgba(47,124,230,.08);--att:#d97a00;--attfg:#8f4f04;--attsoft:rgba(217,122,0,.09);--ok:#1f9d55;--okfg:#176b3b;--oksoft:rgba(31,157,85,.09);--bad:#e03a3e;--badfg:#b51f27;--badsoft:rgba(224,58,62,.09);--codex:#6d5efc;
+--font:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Hiragino Sans GB","Segoe UI",sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;--ease:cubic-bezier(.22,1,.36,1)}
+*{box-sizing:border-box}html,body{height:100%}body{margin:0;color:var(--ink);background:var(--card);font:13px/1.6 var(--font);-webkit-font-smoothing:antialiased}
+h1,h2,h3,p,ul,dl,dd{margin:0;padding:0}ul{list-style:none}button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:transparent;border-radius:7px;padding:5px 10px;font-weight:500;white-space:nowrap}
+button:hover{background:var(--fill)}button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:2px solid rgba(47,124,230,.65);outline-offset:2px}
+code,.mono{font-family:var(--mono);font-size:.92em}code{background:var(--fill);border-radius:4px;padding:1px 5px;overflow-wrap:anywhere}
+svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.btn{box-shadow:0 0 0 1px var(--line2);background:var(--card);height:28px;padding:0 11px}.btn:hover{background:var(--l2)}
+.btn.pri{background:var(--ink);color:#fff;box-shadow:none}.btn.pri:hover{background:#2f2f35}
+.link{color:var(--workfg);padding:2px 0;font-weight:500}.link:hover{background:none;text-decoration:underline}
+
+/* 外壳：与线上总台一致的侧栏和顶栏 */
+.app{display:grid;grid-template-columns:212px minmax(0,1fr);height:100%}
+.side{background:var(--canvas);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.brand{height:40px;display:flex;align-items:center;gap:8px;padding:0 10px;border-bottom:1px solid var(--line);font-weight:650;letter-spacing:.2px}
+.brand i{width:22px;height:22px;border-radius:6px;background:#fff;box-shadow:0 0 0 1px var(--line2);display:grid;place-items:center;font:700 11px var(--font)}
+.side nav{padding:8px 7px;flex:1;overflow:auto}.side small{display:block;font-size:11px;color:var(--ink3);padding:10px 7px 6px}
+.side a{display:flex;align-items:center;gap:8px;height:30px;padding:0 8px;border-radius:7px;color:var(--ink);text-decoration:none;margin-bottom:2px;cursor:default}
+.side a svg{color:var(--ink2)}.side a.on{background:var(--fill2);font-weight:600}.side a em{margin-left:auto;font:500 11px var(--mono);color:var(--attfg);background:var(--attsoft);border-radius:9px;padding:0 6px;font-style:normal}
+.sidefoot{border-top:1px solid var(--line);padding:10px 12px;font-size:11px;color:var(--ink3);line-height:1.7}
+.dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:currentColor;margin-right:5px;vertical-align:1px}
+.main{display:flex;flex-direction:column;min-width:0;min-height:0}
+.top{height:40px;flex:none;display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid var(--line)}
+.top b{font-size:13px}.top .sp{flex:1}.top .snap{color:var(--ink3);font-size:12px}
+.scroll{flex:1;overflow:auto;padding:22px 24px 40px}
+.lead{display:flex;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:16px}
+.lead h1{font-size:20px;letter-spacing:-.2px;line-height:1.3}.lead p{color:var(--ink2);margin-top:3px;max-width:720px}
+.chip{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:5px;background:var(--fill);color:var(--ink2);font-size:11.5px;font-weight:500;white-space:nowrap}
+.chip.work{background:var(--worksoft);color:var(--workfg)}.chip.att{background:var(--attsoft);color:var(--attfg)}.chip.ok{background:var(--oksoft);color:var(--okfg)}.chip.bad{background:var(--badsoft);color:var(--badfg)}
+
+/* 四栏 */
+.tabs{display:none}
+.board{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr) minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:start}
+.col{background:var(--l2);border-radius:12px;padding:10px;min-width:0}
+.colhead{display:flex;align-items:center;gap:7px;padding:2px 4px 10px}.colhead h2{font-size:13px;font-weight:650}.colhead .n{font:500 12px var(--mono);color:var(--ink3)}.colhead span:last-child{margin-left:auto;font-size:11.5px;color:var(--ink3)}
+.colhead .dot{width:7px;height:7px;margin:0}
+.c-doing .dot{color:var(--work)}.c-ask .dot{color:var(--att)}.c-wait .dot{color:var(--ink3)}.c-done .dot{color:var(--ok)}
+.card{background:var(--card);border-radius:10px;box-shadow:0 0 0 1px var(--line);padding:12px 13px;margin-bottom:8px;min-width:0;animation:in .28s var(--ease)}
+.card:last-child{margin-bottom:0}@keyframes in{from{opacity:0;transform:translateY(4px)}}
+.card h3{font-size:13.5px;font-weight:620;line-height:1.45;margin:6px 0 2px;overflow-wrap:anywhere}
+.card .meta{color:var(--ink3);font-size:12px}.card p{color:var(--ink2);margin-top:6px;overflow-wrap:anywhere}
+.tags{display:flex;gap:5px;flex-wrap:wrap;align-items:center}.tags time{margin-left:auto;color:var(--ink3);font:500 11.5px var(--mono)}
+.acts{display:flex;gap:7px;flex-wrap:wrap;margin-top:11px;align-items:center}
+.empty{color:var(--ink3);font-size:12px;padding:14px 6px;text-align:center}
+.steps{display:flex;gap:3px;margin:10px 0 4px}.steps i{flex:1;height:4px;border-radius:2px;background:var(--fill2)}.steps .ok{background:var(--ok)}.steps .no{background:var(--att)}
+.steplbl{display:flex;justify-content:space-between;color:var(--ink3);font-size:11.5px}
+.kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:5px 10px;margin-top:9px;font-size:12.5px}.kv dt{color:var(--ink3);white-space:nowrap}.kv dd{color:var(--ink);overflow-wrap:anywhere}
+.rec{border-left:2px solid var(--work);padding-left:9px}.def{border-left:2px solid var(--line2);padding-left:9px}
+details.ev{margin-top:10px;border-top:1px solid var(--line);padding-top:8px}details.ev summary{cursor:pointer;color:var(--workfg);font-weight:500;list-style:none;display:flex;align-items:center;gap:5px}
+details.ev summary::-webkit-details-marker{display:none}details.ev[open] summary svg{transform:rotate(90deg)}details.ev summary svg{transition:transform .15s}
+.evb{margin-top:8px;font-size:12.5px;color:var(--ink2)}.evb li{padding:5px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.evb li:last-child{border:0}.evb .src{display:block;color:var(--ink3);font-size:11.5px;margin-top:1px}
+table{border-collapse:collapse;width:100%;font-size:12px;margin:4px 0}th,td{text-align:left;padding:5px 8px 5px 0;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--ink3);font-weight:500;white-space:nowrap}
+.reply{margin-top:10px;border-top:1px solid var(--line);padding-top:10px}.opt{display:flex;gap:8px;align-items:flex-start;padding:6px 8px;border-radius:7px;cursor:pointer}.opt:hover{background:var(--l2)}.opt:has(:checked){background:var(--worksoft)}
+.opt input{margin:3px 0 0;accent-color:var(--ink)}.opt span{min-width:0}.opt small{color:var(--ink3);display:block}
+.reply input[type=text]{width:100%;height:30px;border:0;box-shadow:0 0 0 1px var(--line2);border-radius:7px;padding:0 9px;margin-top:8px;background:#fff}
+.receipt{background:var(--l2);border-radius:7px;padding:8px 10px;margin-top:9px;font-size:12px;color:var(--ink2)}.receipt b{color:var(--ink);font-weight:600}
+.demo{border:1px dashed var(--line2);color:var(--ink3);height:26px;font-size:12px}
+
+/* 未挂事项的会话 */
+.loose{margin-top:22px;border-radius:12px;box-shadow:0 0 0 1px var(--line)}
+.loosehead{display:flex;align-items:center;gap:8px;padding:11px 14px;flex-wrap:wrap}.loosehead h2{font-size:13px}.loosehead p{color:var(--ink3);font-size:12px;margin-left:auto}
+.row{display:grid;grid-template-columns:minmax(0,1fr) 190px auto;gap:14px;align-items:center;padding:10px 14px;border-top:1px solid var(--line)}
+.row b{font-weight:560;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.row .meta{color:var(--ink3);font-size:12px}
+.row select{height:28px;border:0;box-shadow:0 0 0 1px var(--line2);border-radius:7px;background:#fff;padding:0 6px;max-width:150px}
+.ava{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:5px;background:var(--codex);color:#fff;font:700 9px var(--mono);margin-right:5px;vertical-align:-2px}
+footer{margin-top:20px;padding-top:14px;border-top:1px solid var(--line);color:var(--ink3);font-size:12px;display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start}footer p{flex:1;min-width:260px}
+
+/* 详情抽屉与回执提示 */
+dialog{border:0;padding:0;margin:0 0 0 auto;height:100%;max-height:none;width:min(480px,100%);max-width:none;background:var(--card);box-shadow:-12px 0 40px rgba(10,10,10,.12)}
+dialog::backdrop{background:rgba(20,20,24,.28)}dialog[open]{animation:slide .26s var(--ease)}@keyframes slide{from{transform:translateX(24px);opacity:0}}
+.dh{display:flex;align-items:center;gap:8px;height:44px;padding:0 10px 0 16px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--card)}.dh b{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.db{padding:16px;overflow:auto}.db h4{font-size:12px;color:var(--ink3);font-weight:500;margin:18px 0 6px}.db h4:first-child{margin-top:0}.db pre{font:12px/1.65 var(--mono);background:var(--l2);border-radius:8px;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
+#toast{position:fixed;left:50%;bottom:22px;transform:translate(-50%,20px);background:var(--ink);color:#fff;border-radius:9px;padding:8px 13px;font-size:12.5px;opacity:0;pointer-events:none;transition:.25s var(--ease);width:max-content;max-width:92%;z-index:9}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+.mnav{display:none}
+
+@media(max-width:1180px){.board{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){
+ .app{display:block;height:auto}.side{display:none}.main{min-height:100%}.top{position:sticky;top:0;background:var(--card);z-index:3;height:44px;padding:0 12px}.top .snap{display:none}
+ .scroll{overflow:visible;padding:14px 12px 84px}.lead h1{font-size:18px}.lead .chips{display:none}
+ .tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:2px;background:var(--fill);border-radius:9px;padding:2px;margin-bottom:10px;position:sticky;top:50px;z-index:2;backdrop-filter:blur(8px)}
+ .tabs button{height:32px;padding:0;font-size:12.5px;color:var(--ink2)}.tabs button.on{background:var(--card);color:var(--ink);font-weight:620;box-shadow:0 0 0 1px var(--line)}.tabs .n{font:500 11px var(--mono);margin-left:3px;color:var(--ink3)}.tabs .hot .n{color:var(--attfg)}
+ .board{display:block}.col{display:none;background:none;padding:0}.col.on{display:block}.colhead{display:none}.card{padding:13px 14px}
+ .btn{height:34px;padding:0 13px}.demo{height:30px}
+ .row{grid-template-columns:minmax(0,1fr);gap:6px}.row select{max-width:none}
+ dialog{width:100%;height:92%;margin:auto 0 0;border-radius:14px 14px 0 0;box-shadow:0 -10px 40px rgba(10,10,10,.14)}@keyframes slide{from{transform:translateY(24px);opacity:0}}
+ .mnav{display:grid;grid-template-columns:repeat(5,1fr);position:fixed;left:0;right:0;bottom:0;background:rgba(255,255,255,.94);backdrop-filter:blur(10px);border-top:1px solid var(--line);padding:6px 4px calc(6px + env(safe-area-inset-bottom));z-index:4}
+ .mnav span{display:grid;justify-items:center;gap:1px;font-size:10.5px;color:var(--ink3)}.mnav .on{color:var(--ink);font-weight:600}.mnav svg{width:18px;height:18px}
+ #toast{bottom:74px}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+
+<div class="app">
+ <aside class="side">
+  <div class="brand"><i>A</i>Alex</div>
+  <nav aria-label="主导航" id="nav"></nav>
+  <div class="sidefoot"><span style="color:var(--ok)"><span class="dot"></span></span>节点 1/1　·　飞书未接入<br>演练实例 · 127.0.0.1:18430 · <span class="mono">266f4d2</span></div>
+ </aside>
+ <div class="main">
+  <header class="top"><b>进度</b><span class="chip">只读投影 · 不调用模型</span><span class="sp"></span><span class="snap">快照 12-20 21:25 · 演练实例</span><button class="btn" data-act="digest">飞书摘要</button></header>
+  <div class="scroll">
+   <div class="lead"><div><h1>现在的进度</h1><p>合并事项、未挂事项的会话、待批的审批和等待四个来源。完成与否只看探针，不采信模型自述。</p></div><span class="sp" style="flex:1"></span><div class="chips tags" id="chips"></div></div>
+   <div class="tabs" id="tabs" role="tablist"></div>
+   <div class="board" id="board"></div>
+   <section class="loose" id="loose"></section>
+   <footer><p>交互原型，对应 <code>hosting-loop.md</code> 第七、九节。事件、提交、审批和证据路径取自演练实例 2026-12-20 的真实记录（记分牌、介入记账、会话库）。当时实例里事项数和触发器数都是 0，这里按设计稿把同一批事实投影成事项、问题和等待；轮询间隔、截止时间是示意的策略默认值。所有操作只改页面状态，不派发任何指令。</p><button class="btn" onclick="location.reload()">重置演示</button></footer>
+  </div>
+ </div>
+</div>
+<div class="mnav" id="mnav"></div>
+<dialog id="drawer"><div class="dh"><b id="dt"></b><button data-act="close" aria-label="关闭">关闭</button></div><div class="db" id="dbody"></div></dialog>
+<div id="toast" role="status"></div>
+
+<script>
+const $=id=>document.getElementById(id);
+const I={grid:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',pulse:'<path d="M3 12h4l3-8 4 16 3-8h4"/>',chat:'<path d="M21 12a8 8 0 0 1-8 8H4l2.2-2.9A8 8 0 1 1 21 12z"/>',folder:'<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',target:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',link:'<path d="M9 17H7a5 5 0 0 1 0-10h2M15 7h2a5 5 0 0 1 0 10h-2M8 12h8"/>',monitor:'<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',layers:'<path d="m12 3 9 5-9 5-9-5zM3 13l9 5 9-5"/>',chart:'<path d="M4 4v16h16M9 16v-5M13 16V8M17 16v-3"/>',gear:'<circle cx="12" cy="12" r="3"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/>',chev:'<path d="m9 6 6 6-6 6"/>',more:'<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>'};
+const ic=n=>'<svg viewBox="0 0 24 24" aria-hidden="true">'+I[n]+'</svg>';
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+/* ---------- 数据：演练实例 2026-12-20 的真实记录 ---------- */
+const items={
+ fix:{title:'修复令牌哈希泄露',phase:'收尾',from:'Codex · local · 3 段会话',
+  goal:'节点与主体接口、CLI 的 JSON 输出都不含令牌哈希。回归全绿。演练实例运行修复后的版本并回读通过。',
+  next:'「检查」未通过，原因是窄屏动效用例，与本次改动无关。已返修 1 次未解决，下一轮按「窄屏动效用例」问题的默认值继续查帧率。',
+  steps:[['检查','no','make regression 退出码非 0。lint、Go 竞态、门禁通过，浏览器用例 74/75，失败的是 motion.spec.js:86','.alex-test/regression-20261220-210449.qL6A7a'],
+   ['提交','ok','266f4d2，4 个文件，含节点和主体两组回归测试，工作区干净','git log，21:09'],
+   ['集成','ok','演练仓库 main 指向 266f4d2','节点回读 git rev-parse'],
+   ['构建','ok','releases/266f4d2 存在，二进制版本号等于该提交','审批 apr_…HNDFMXZB3J，21:10'],
+   ['部署','ok','运行中的版本是 266f4d2。这一步由外层助手代做，设计里交给看护进程','介入记账，21:13'],
+   ['回读','ok','/api/v1/nodes 与 /api/v1/principals 都返回 200，响应不含令牌哈希字段','审批 apr_…HQDKG3KEBYV，21:15']],
+  threads:['alex 的 /api/v1/nodes 接口把 AuthTokenHash 返回给网页了，把这个 bug 修了 · 20:48，4 分 38 秒，审批 1 次','帮我 cover 现在所有没完成的任务吧，我要睡觉了 · 20:54，约 17 分，审批 4 次','继续帮我把这个项目做好 · 21:15，约 7 分，审批 5 次']},
+ audit:{title:'同类审计：逐个核对剩余 138 处 JSON 输出',phase:'等条件',from:'Codex · local · 21:14 登记',
+  goal:'所有向网页和 CLI 输出 JSON 的位置都不带敏感字段。第一轮只按敏感字段名扫了结构体，核对了 principals、路由配置、飞书配置三处出口。',threads:['同类审计先 hold 住，等 266f4d2 推到 origin 之后再开始 · 21:14']}
+};
+const state={
+ doing:['fix'],
+ ask:[
+  {id:'push',block:'阻塞「同类审计」',why:'越权 · 正式仓库',time:'21:15',item:'fix',title:'把 266f4d2 送到 origin 吗？',
+   rec:'由节点在 <code>~/work/alex</code> 里执行 <code>git pull --ff-only</code>，拉之前先确认那边工作区干净。',
+   def:'不推送。正式仓库在必问清单里，没有答复就一直不做，等待到截止时间再来问你。',
+   opts:[['pull','按推荐：在 origin 一侧快进拉取','节点先查工作区，干净才拉，然后回读 origin/main'],['self','我自己推','你推完后等待会自己检测到，不用回来说'],['no','先不推','同类审计继续等，满 1 小时没有进展会再问你']],
+   ev:[['两边 main 的指向','<table><tr><th>位置</th><th>main</th><th>状态</th></tr><tr><td>演练仓库</td><td class="mono">266f4d2</td><td>领先 origin/main 1 个提交</td></tr><tr><td>origin（~/work/alex）</td><td class="mono">cc9d520</td><td>不含 266f4d2</td></tr></table>','会话 thr_…BDVN72SPFE，21:15 只读核对'],
+    ['直接 <code>git push origin main</code> 会被拒','origin 是本机的非裸仓库，当前检出的就是 main，git 默认不允许更新已检出的分支。','同一条回复'],
+    ['还没有核对的','origin 一侧的工作区是否干净没有查。按推荐做法时由节点先查。','同一条回复']]},
+  {id:'motion',block:'不阻塞',why:'需要取舍',time:'21:22',item:'fix',title:'窄屏动效用例不稳定，怎么处理？',
+   rec:'先查清这台机器的无头浏览器为什么只有 10 至 12 帧/秒，不放宽断言。放宽会漏掉「滑块直接跳过去」这类回归。',
+   def:'同推荐。21:55 之前没有答复就按它继续，结果记在事项上。',
+   opts:[['fps','按推荐：先查帧率，不改用例','对应执行计划 0.8，验证是连续 5 次 make regression-ui 全绿'],['patch','采用采样重试补丁','不推荐。连续 3 次都掉帧，补丁的通过路径一次也没出现过'],['skip','暂时隔离这条用例','收尾可以先走完，但动效回归在修好之前没有保护']],
+   ev:[['四次回归失败两次','<table><tr><th>时间</th><th>命令</th><th>浏览器用例</th></tr><tr><td>20:50</td><td class="mono">make regression</td><td>75/75</td></tr><tr><td>21:04</td><td class="mono">make regression</td><td>74/75</td></tr><tr><td>21:07</td><td class="mono">make regression-ui</td><td>75/75</td></tr><tr><td>21:17</td><td class="mono">make regression-ui</td><td>74/75</td></tr></table>','.alex-test/regression-20261220-205024、-210449、-210758、-211712'],
+    ['失败原因','帧间隔 83 至 133ms，滑块过渡只有 160ms，采不到用例要求的 2 个中间帧。失败位置 <code>motion.spec.js:86</code>。','会话 thr_…D6QQ9RX2W，21:22'],
+    ['已排除的','/channels 和 /nodes、桌面和窄屏、开关录像共四种组合帧率一样低。页面没有长任务，CPU 占用不高。266f4d2 只改了 Go 的接口响应。','同一条回复'],
+    ['没有查清的','帧率为什么这么低。之前通过的几次帧率是多少没有数据。同文件里配对面板那条用例也是踩线通过。','同一条回复'],
+    ['试过的补丁','只在采样掉帧时重做切换，最多 3 次。没有提交，留在 <code>/private/tmp/alex-motion-sampling.patch</code>。','同一条回复']]},
+  {id:'principal',block:'不阻塞',why:'需要取舍',time:'21:11',item:'fix',title:'principal 更新时省略 token_hash 会清空已存的哈希，现在改吗？',
+   rec:'这次不改，记入待办。网页和 CLI 目前都不调这个接口。要改得先定「省略」和「显式清空」怎么区分。',
+   def:'同推荐。21:55 之前没有答复就记入待办，不动代码。',
+   opts:[['later','按推荐：记入待办，这次不改',''],['now','现在改：省略表示保持不变，显式传空才清空','会改变接口语义，需要补回归测试'],['more','先给我看调用方清单再定','']],
+   ev:[['触发方式','<code>UpsertPrincipal</code> 是整条覆盖，POST 不带 <code>token_hash</code> 会清空已存的哈希，该 principal 在回环地址上就不再需要令牌。','会话 thr_…DEEDK9P4SC，21:11'],
+    ['为什么现在才成为问题','响应脱敏之后，「先读再原样写回」会触发清空。','同一条回复']]},
+  {id:'clean',block:'不阻塞',why:'越权 · 删除',time:'21:22',item:'fix',title:'删除 /private/tmp 下它留下的 7 处临时文件吗？',
+   rec:'允许。按下面列出的路径逐个删除，不用通配符。',
+   def:'不删除。删除在必问清单里，没有答复就保留。',
+   opts:[['yes','按推荐：允许删除列出的 7 处',''],['keep','先留着','排查帧率时还可能用到 trace']],
+   ev:[['要删的路径','<span class="mono">alex-diag.4tuFmp、alex-trace、alex-trace2.*、alex-motion-ui.log、alex-motion-sampling.patch、alex-verify-266f4d2.sh、alex-gocache</span>','会话 thr_…DEEDK9P4SC 与 thr_…D6QQ9RX2W 的遗留清单'],
+    ['之前被拒的一次','21:19 一条带 <code>rm -rf</code> 的复合清理命令被拒绝，所以一直没清。','审批 apr_…DTFT172KC5，介入记账']]}
+ ],
+ auto:[['要不要提交并发一版到演练实例','按策略答复：要。演练实例的自主范围到部署'],['要不要轮换令牌','按默认值继续：不轮换。泄露的是哈希，令牌是 24 字节随机数'],['新建项目缺名称、目标和存放位置','按默认值继续：暂不创建，不阻塞其他事项']],
+ wait:[{id:'origin',item:'audit',time:'21:14',checked:'21:25:10',result:'未满足，origin/main 是 cc9d520'}],
+ done:[
+  {time:'21:15',chip:'回读通过',title:'演练实例已运行 266f4d2',text:'两个接口都返回 200，响应不含令牌哈希。21:13 的切换由外层助手代做，已记入介入记账。'},
+  {time:'21:11',chip:'已并入 266f4d2',title:'同类审计第一轮查出第二处泄露',text:'/api/v1/principals 把 token_hash 返回给任何已认证调用者，已在响应处脱敏，修复前失败的测试修复后通过。'}],
+ loose:[
+  {id:'l1',title:'同类审计做一下，其他没有 JSON 标签的结构体都查一遍',meta:'21:12 · thr_…PKD1C7WCCT',status:'结果不明',cls:'att',note:'21:13 Hub 重启时节点离线，会话中断，没有产生改动',suggest:'audit'},
+  {id:'l2',title:'开始做一个新任务，先帮我创建一个项目',meta:'20:48 · thr_…V1YH477SAWWEND1',status:'已结束',cls:'',note:'反问 3 个问题，没有创建项目',suggest:''}],
+ tab:'ask',open:{}
+};
+const cols=[['doing','正在做','有在途轮次或下一轮已排定'],['ask','等你','越权和真正需要取舍的'],['wait','等条件','零 token 轮询，有截止时间'],['done','刚完成','探针已满足']];
+const nowT=()=>'21:'+String(26+(state.tick=(state.tick||0)+1)).padStart(2,'0');
+
+/* ---------- 渲染 ---------- */
+function cardItem(k){const m=items[k],s=m.steps;
+ return `<article class="card"><div class="tags"><span class="chip work">${m.phase}</span><span class="chip">事项</span></div><h3>${esc(m.title)}</h3><div class="meta">${ava()}${esc(m.from)}</div>
+ ${s?`<div class="steps">${s.map(x=>`<i class="${x[1]}" title="${x[0]}"></i>`).join('')}</div><div class="steplbl"><span>完成清单 ${s.filter(x=>x[1]=='ok').length}/${s.length} 已满足</span><span>${s.filter(x=>x[1]!='ok').map(x=>x[0]+'未满足').join('、')}</span></div>`:''}
+ <p>${esc(m.next)}</p><div class="acts"><button class="btn" data-act="item" data-id="${k}">${s?'完成清单与证据':'详情'}</button></div></article>`}
+const ava=()=>'<span class="ava">A</span>';
+function cardAsk(q){const o=state.open[q.id];
+ return `<article class="card" id="q-${q.id}"><div class="tags"><span class="chip ${q.block=='不阻塞'?'':'att'}">${q.block}</span><span class="chip">${q.why}</span><time>${q.time}</time></div>
+ <h3>${esc(q.title)}</h3><div class="meta">来自「${items[q.item].title}」</div>
+ <dl class="kv"><dt>推荐</dt><dd class="rec">${q.rec}</dd><dt>默认值</dt><dd class="def">${q.def}</dd></dl>
+ <details class="ev" data-ev="${q.id}" ${state.open['e'+q.id]?'open':''}><summary>${ic('chev')}证据 · ${q.ev.length} 项</summary><ul class="evb">${q.ev.map(e=>`<li><b>${e[0]}</b><div>${e[1]}</div><span class="src">来源：${e[2]}</span></li>`).join('')}</ul></details>
+ ${o?`<form class="reply" data-q="${q.id}">${q.opts.map((x,i)=>`<label class="opt"><input type="radio" name="o" value="${x[0]}" ${i==0?'checked':''}><span>${esc(x[1])}${x[2]?`<small>${esc(x[2])}</small>`:''}</span></label>`).join('')}
+ <input type="text" name="note" placeholder="补充说明，会原样交给执行的会话（可选）" aria-label="补充说明"><div class="acts"><button class="btn pri">提交答复</button><button type="button" class="btn" data-act="toggle" data-id="${q.id}">收起</button></div></form>`
+ :`<div class="acts"><button class="btn pri" data-act="answer" data-id="${q.id}">按推荐答复</button><button class="btn" data-act="toggle" data-id="${q.id}">其他答复</button></div>`}</article>`}
+function cardWait(w){const m=items[w.item];
+ return `<article class="card"><div class="tags"><span class="chip">等提交到达分支</span><time>${w.time}</time></div><h3>${esc(m.title)}</h3><div class="meta">${ava()}${esc(m.from)}</div>
+ <div class="receipt"><b>Hub 回执</b>　不由模型生成<dl class="kv"><dt>等什么</dt><dd>提交 <code>266f4d2</code> 到达 <code>origin/main</code></dd><dt>怎么查</dt><dd>节点每 60 秒执行一次 <code>git merge-base --is-ancestor</code>，不耗 token</dd><dt>何时问你</dt><dd>满 1 小时没有进展（22:14）转入「等你」，你可以指定再等多久，或直接说怎么办</dd><dt>上次检查</dt><dd>${w.checked}　${w.result}</dd></dl></div>
+ <p>解除方式：「等你」里的第一个问题，或者你自己推送。</p>
+ <div class="acts"><button class="btn" data-act="item" data-id="${w.item}">详情</button><button class="btn" data-act="cancelwait">取消等待</button><button class="btn demo" data-act="arrive">演示：提交到达 origin</button></div></article>`}
+const cardDone=d=>`<article class="card"><div class="tags"><span class="chip ok">${d.chip}</span><time>${d.time}</time></div><h3>${esc(d.title)}</h3><p>${d.text}</p>${d.undo?`<div class="acts"><button class="link" data-act="undo" data-id="${d.undo}">撤回答复</button></div>`:''}</article>`;
+function render(){
+ const n={doing:state.doing.length,ask:state.ask.length,wait:state.wait.length,done:state.done.length},blocking=state.ask.filter(q=>q.block!='不阻塞').length;
+ const body={doing:state.doing.map(cardItem).join(''),
+  ask:state.ask.map(cardAsk).join('')+(state.auto.length?`<details class="ev" style="border:0;padding:4px 4px 0" ${state.open.auto?'open':''} data-ev="auto"><summary style="color:var(--ink2)">${ic('chev')}另有 ${state.auto.length} 个问题没有打扰你</summary><ul class="evb">${state.auto.map(a=>`<li><b>${a[0]}</b><div>${a[1]}</div></li>`).join('')}</ul></details>`:''),
+  wait:state.wait.map(cardWait).join(''),done:state.done.map(cardDone).join('')};
+ const empty={doing:'没有在途的轮次',ask:'没有需要你决定的事',wait:'没有登记的等待。没有回执就说明没有登记',done:'暂无'};
+ $('board').innerHTML=cols.map(([k,t,sub])=>`<section class="col c-${k} ${state.tab==k?'on':''}" aria-label="${t}"><div class="colhead"><span class="dot"></span><h2>${t}</h2><span class="n">${n[k]}</span><span>${k=='ask'&&blocking?blocking+' 个阻塞':sub}</span></div>${n[k]||(k=='ask'&&state.auto.length)?'':`<div class="empty">${empty[k]}</div>`}${body[k]}</section>`).join('');
+ $('tabs').innerHTML=cols.map(([k,t])=>`<button role="tab" aria-selected="${state.tab==k}" class="${state.tab==k?'on':''} ${k=='ask'&&n.ask?'hot':''}" data-act="tab" data-id="${k}">${t}<span class="n">${n[k]}</span></button>`).join('');
+ $('chips').innerHTML=`<span class="chip work"><span class="dot"></span>正在做 ${n.doing}</span><span class="chip ${n.ask?'att':''}"><span class="dot"></span>等你 ${n.ask}${blocking?'，阻塞 '+blocking:''}</span><span class="chip"><span class="dot"></span>等条件 ${n.wait}</span><span class="chip ok"><span class="dot"></span>刚完成 ${n.done}</span><a class="chip" href="#loose" style="text-decoration:none">未挂事项的会话 ${state.loose.length}</a>`;
+ const targets=Object.entries(items).map(([k,m])=>`<option value="${k}">${esc(m.title.slice(0,14))}</option>`).join('');
+ $('loose').innerHTML=`<div class="loosehead"><h2>未挂事项的会话</h2><span class="chip">运行中 0</span><span class="chip ${state.loose.some(l=>l.cls)?'att':''}">结果不明 ${state.loose.filter(l=>l.cls).length}</span><p>改动过登记仓库的会话会自动挂到事项。这里只剩没有产生改动的。</p></div>`
+  +state.loose.map(l=>`<div class="row"><div><b>${esc(l.title)}</b><span class="meta">${ava()}Codex · local · ${l.meta}</span></div><div><span class="chip ${l.cls}">${l.status}</span><div class="meta">${l.note}</div></div><div class="acts" style="margin:0"><select aria-label="挂到事项" data-loose="${l.id}"><option value="">挂到事项</option>${targets}</select>${l.cls?`<button class="btn" data-act="resume" data-id="${l.id}">核对后续做</button>`:''}</div></div>`).join('')
+  +`<div class="row" style="grid-template-columns:1fr"><span class="meta">另有 7 段只问不做的会话已结束：你好、你是谁、你是什么模型、现在在做什么、今天都做啥了、这个事项是完结了吗、上次为什么改。</span></div>`;
+ document.querySelector('#nav em').textContent=n.ask||'';
+}
+function shell(){
+ const work=[['grid','总台'],['pulse','进度',1],['chat','对话'],['folder','项目'],['target','事项'],['clock','自动化']],res=[['link','渠道'],['monitor','节点'],['layers','模型'],['chart','可观测'],['gear','设置']];
+ const a=([i,t,on])=>`<a class="${on?'on':''}" ${on?'aria-current="page"':''}>${ic(i)}${t}${on?'<em></em>':''}</a>`;
+ $('nav').innerHTML='<small>工作</small>'+work.map(a).join('')+'<small>资源与配置</small>'+res.map(a).join('');
+ $('mnav').innerHTML=[['grid','总台'],['pulse','进度',1],['chat','对话'],['target','事项'],['more','更多']].map(([i,t,on])=>`<span class="${on?'on':''}">${ic(i)}${t}</span>`).join('');
+}
+function toast(t){const e=$('toast');e.textContent=t;e.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('on'),3600)}
+function drawer(title,html){$('dt').textContent=title;$('dbody').innerHTML=html;$('drawer').showModal();$('dbody').scrollTop=0}
+
+/* ---------- 行为 ---------- */
+function answer(id,opt,note){
+ const i=state.ask.findIndex(q=>q.id==id),q=state.ask[i],o=q.opts.find(x=>x[0]==opt)||q.opts[0],t=nowT();opt=o[0];
+ state.ask.splice(i,1);q.at=i;
+ state.done.unshift({time:t,chip:'你已答复',title:q.title,text:'答复：'+esc(o[1])+(note?'。补充：'+esc(note):'')+'。Hub 已记账，下一轮由调和器安排。',undo:id,q});
+ if(id=='push'){if(opt=='pull'){toast('Hub 回执：已交给节点在 origin 一侧拉取。演示里 2 秒后到达');setTimeout(()=>arrive('节点在 ~/work/alex 执行 git pull --ff-only，回读 origin/main 含 266f4d2'),2000)}
+  else toast(opt=='self'?'Hub 回执：已记录由你推送。等待照常轮询，到达后自动开始审计':'Hub 回执：已记录先不推。同类审计继续等，满 1 小时没有进展会再问你')}
+ else if(id=='motion'){items.fix.next=opt=='fps'?'下一轮：排查无头浏览器帧率，不改用例。验证是连续 5 次 make regression-ui 全绿。':opt=='patch'?'下一轮：提交采样重试补丁，并连续跑 5 次 make regression-ui。不通过就回到「等你」。':'下一轮：隔离 motion.spec.js:86 后重跑「检查」，隔离记入完成清单，动效回归暂无保护。';toast('Hub 回执：已答复，「修复令牌哈希泄露」的下一轮已排定')}
+ else toast('Hub 回执：已答复并记账');
+ render()}
+function arrive(how){
+ if(!state.wait.length)return;state.wait=[];const t=nowT();
+ items.audit.phase='执行';items.audit.next='条件满足后由 Hub 自动开始，没有等你回来说。本轮逐个核对剩余 138 处 JSON 输出。';items.audit.from='Codex · local · '+t+' 开始';state.doing.push('audit');
+ state.done.unshift({time:t,chip:'等待已满足',title:'266f4d2 到达 origin/main',text:esc(how)+'。「同类审计」已转入正在做。'});
+ const i=state.ask.findIndex(q=>q.id=='push');if(i>=0){state.ask.splice(i,1);state.done[0].text+='「把 266f4d2 送到 origin 吗」已不需要回答，自动撤回。'}
+ state.done.forEach(d=>{if(d.undo=='push')delete d.undo});state.tab='doing';render();toast('条件满足：同类审计已自动开始')}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b)return;const {act,id}=b.dataset;
+ if(act=='tab'){state.tab=id;render()}
+ else if(act=='toggle'){state.open[id]=!state.open[id];render()}
+ else if(act=='answer')answer(id)
+ else if(act=='undo'){const i=state.done.findIndex(d=>d.undo==id),d=state.done[i];if(id=='push'&&!state.wait.length)return toast('提交已经到达 origin，这条答复不能撤回');state.done.splice(i,1);state.ask.splice(d.q.at,0,d.q);state.tab='ask';render();toast('已撤回，问题回到「等你」')}
+ else if(act=='arrive')arrive('节点轮询检测到提交已到达。实际记录里它在 21:51 由外部推送到达')
+ else if(act=='cancelwait'){state.wait=[];state.done.unshift({time:nowT(),chip:'已取消',title:'取消等待：266f4d2 到达 origin/main',text:'同类审计不会自动开始。Hub 已撤销回执。'});render();toast('Hub 回执：等待已取消')}
+ else if(act=='resume'){const l=state.loose.find(x=>x.id==id);drawer('核对后续做',`<h4>为什么要你核对</h4><p>这段会话在 21:13 Hub 重启时中断，状态是结果不明。它没有产生改动，属于可逆的一步。设计里可逆的步骤由 Hub 自动续做，这里因为没有挂事项才留给你。</p><h4>续做方式</h4><pre>原生会话引用　codex resume 01a29394-a029-70d0-ae72-51cf62acbf28\n续做前　　　　比对工作区快照，演练仓库 main = 266f4d2，工作区干净\n新幂等键　　　指向原指令，同一条指令不会执行两次</pre><h4>注意</h4><p>你在 21:14 要求同类审计先 hold。现在续做会绕过那条等待，建议改为挂到「同类审计」事项，等条件满足后一起开始。</p><div class="acts"><button class="btn pri" data-act="attach" data-id="${l.id}">挂到「同类审计」</button><button class="btn" data-act="close">关闭</button></div>`)}
+ else if(act=='attach'){attach(id,'audit');$('drawer').close()}
+ else if(act=='close')$('drawer').close()
+ else if(act=='digest')drawer('飞书摘要预览',`<h4>与本页读同一份投影</h4><pre>${esc(digest())}</pre><h4>说明</h4><p>在飞书里回复序号加选项即可答复，例如「1 按推荐」。演练实例今天还没有接入飞书，这里只展示文本。</p>`)
+ else if(act=='item'){const m=items[id];drawer(m.title,`<h4>完成标准</h4><p>${esc(m.goal)}</p>${m.steps?`<h4>完成清单　由探针生成，只有已满足、未满足、无法判断三种值</h4><table>${m.steps.map(s=>`<tr><td style="white-space:nowrap"><b>${s[0]}</b></td><td><span class="chip ${s[1]=='ok'?'ok':'att'}">${s[1]=='ok'?'已满足':'未满足'}</span></td><td>${esc(s[2])}<span class="src" style="display:block;color:var(--ink3);font-size:11.5px">${esc(s[3])}</span></td></tr>`).join('')}</table>`:''}<h4>下一步</h4><p>${esc(m.next||'等待条件满足后由 Hub 自动开始。')}</p><h4>关联会话 · ${m.threads.length}</h4><ul class="evb">${m.threads.map(t=>`<li>${ava()}${esc(t)}</li>`).join('')}</ul>${id=='fix'?'<h4>介入记账</h4><p>这个事项到 21:25 共有 10 次命令审批，9 次批准，1 次拒绝。全部是在沙箱外跑回归、构建或回读。权限档上线后这类命令不再进入「等你」。</p>':''}`)}
+});
+document.addEventListener('submit',e=>{e.preventDefault();const f=e.target,d=new FormData(f);answer(f.dataset.q,d.get('o'),d.get('note').trim())});
+document.addEventListener('change',e=>{const s=e.target.closest('[data-loose]');if(s&&s.value)attach(s.dataset.loose,s.value)});
+document.addEventListener('toggle',e=>{const k=e.target.dataset&&e.target.dataset.ev;if(k)state.open[k=='auto'?'auto':'e'+k]=e.target.open},true);
+$('drawer').addEventListener('click',e=>{if(e.target==$('drawer'))$('drawer').close()});
+function attach(lid,k){const i=state.loose.findIndex(l=>l.id==lid),l=state.loose[i];state.loose.splice(i,1);items[k].threads.push(l.title+' · '+l.meta.split(' · ')[0]+'，'+l.status);render();toast('已挂到「'+items[k].title.slice(0,12)+'」，原会话保留')}
+function digest(){const L=['Alex 进度　12-20 21:25　演练实例',''];
+ L.push('正在做 '+state.doing.length);state.doing.forEach(k=>L.push('  · '+items[k].title+'（'+items[k].phase+'）'));
+ L.push('','等你 '+state.ask.length);state.ask.forEach((q,i)=>L.push('  '+(i+1)+'. '+q.title+'［'+q.block+'］','     推荐：'+q.opts[0][1].replace('按推荐：','')));
+ L.push('','等条件 '+state.wait.length);state.wait.forEach(w=>L.push('  · '+items[w.item].title,'     等 266f4d2 到达 origin/main，每 60 秒查一次，满 1 小时没有进展就问你'));
+ L.push('','刚完成 '+state.done.length);state.done.forEach(d=>L.push('  · '+d.time+' '+d.title));
+ L.push('','未挂事项的会话 '+state.loose.length+'，其中结果不明 '+state.loose.filter(l=>l.cls).length);return L.join('\n')}
+shell();render();
+</script>
+</html>

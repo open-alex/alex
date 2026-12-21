@@ -1,3 +1,0 @@
-{"event":"init","conversation_id":"22222222-2222-4222-8222-222222222222","init":{"model":"gemini-4-carbon-low","cwd":"/workspace"}}
-{"event":"step_update","step_update":{"conversation_id":"22222222-2222-4222-8222-222222222222","step_index":3,"state":"DONE","step_type":"agent_response","text_delta":"OK2"}}
-{"event":"result","result":{"conversation_id":"22222222-2222-4222-8222-222222222222","status":"SUCCESS","response":"OK2","usage":{"input_tokens":36657,"output_tokens":112,"thinking_tokens":310,"cache_read_tokens":28313}}}

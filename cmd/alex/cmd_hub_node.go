@@ -1,0 +1,1230 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/open-alex/alex/internal/adapter"
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/history"
+	"github.com/open-alex/alex/internal/hub"
+	"github.com/open-alex/alex/internal/node"
+	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/sag2"
+	"github.com/open-alex/alex/internal/store"
+)
+
+func runHubCmd(ctx context.Context, cfg appConfig, args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("usage: alex hub <init|serve|backup|restore|import-v2>")
+	}
+	switch args[0] {
+	case "help", "-h", "--help":
+		fmt.Println("usage: alex hub <init|serve|backup|restore|import-v2>")
+		return nil
+	case "import-v2":
+		fs := flag.NewFlagSet("hub import-v2", flag.ContinueOnError)
+		from := fs.String("source", "", "root of an offline Alex v2 hub containing db/alex.db and blobs")
+		withAccess := fs.Bool("owner-access", false, "preserve active interactive owner login verifiers outside the portable workspace")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if *from == "" {
+			return fmt.Errorf("provide an offline --source directory")
+		}
+		lock, err := lockHubHome(cfg.Home)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = lock.Close() }()
+		stats, err := history.Import(ctx, *from, cfg.Home)
+		if err != nil {
+			return err
+		}
+		var tokens, sessions int
+		if *withAccess {
+			db, e := history.OpenSource(ctx, *from)
+			if e != nil {
+				return e
+			}
+			defer func() { _ = db.Close() }()
+			tokens, sessions, err = store.ImportWebAccess(ctx, db, cfg.Home)
+			if err != nil {
+				return err
+			}
+		}
+		printJSON(map[string]any{"history": stats, "owner_credentials": tokens, "owner_sessions": sessions})
+		return nil
+	case "init":
+		fs := flag.NewFlagSet("hub init", flag.ContinueOnError)
+		keyPath := fs.String("recovery-key", cfg.recoveryKeyPath(), "path to export AES-256 recovery key")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		st, err := store.Open(ctx, cfg.dbPath())
+		if err != nil {
+			return err
+		}
+		defer func() { _ = st.Close() }()
+
+		if _, err := os.Stat(*keyPath); err != nil {
+			_, encoded, err := store.GenerateRecoveryKey()
+			if err != nil {
+				return err
+			}
+			if err := store.WriteRecoveryKeyFile(*keyPath, encoded); err != nil {
+				return err
+			}
+		}
+		key, err := store.LoadRecoveryKeyFile(*keyPath)
+		if err != nil {
+			return err
+		}
+		vault, err := store.NewVault(st, key)
+		if err != nil {
+			return err
+		}
+		h := hub.New(st, vault, hub.Config{})
+		ag, per, err := h.EnsureDefaults(ctx)
+		if err != nil {
+			return err
+		}
+		if cfg.JSONOut {
+			printJSON(map[string]any{"db_path": cfg.dbPath(), "recovery_key": *keyPath, "agent": ag.Name, "persona": per.Name})
+			return nil
+		}
+		fmt.Printf("Hub initialized.\n  DB: %s\n  Recovery key (0600): %s\n  Default agent/persona: %s / %s\n",
+			cfg.dbPath(), *keyPath, ag.Name, per.Name)
+		return nil
+
+	case "serve":
+		fs := flag.NewFlagSet("hub serve", flag.ContinueOnError)
+		addrs := &addrListFlag{addrs: []string{"127.0.0.1:9740"}}
+		fs.Var(addrs, "addr", "listen address (loopback recommended); repeat the flag or separate with commas to listen on several addresses")
+		keyPath := fs.String("recovery-key", cfg.recoveryKeyPath(), "recovery key path")
+		origin := fs.String("owner-origin", "", "require an existing owner's login outside loopback at this HTTPS origin")
+		proxy := fs.String("trusted-proxy", "", "exact /32 or /128 HTTPS reverse proxy peers, comma-separated")
+		localNode := fs.Bool("local-node", true, "auto-start a local compute node attached to this hub")
+		localNodeName := fs.String("local-node-name", "local", "name of the auto-started local node")
+		localHarnesses := fs.String("local-harnesses", "auto", "harnesses for auto-started local node (auto or comma-separated)")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		lock, err := lockHubHome(cfg.Home)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = lock.Close() }()
+		st, err := store.Open(ctx, cfg.dbPath())
+		if err != nil {
+			return err
+		}
+		defer func() { _ = st.Close() }()
+		var vault *store.Vault
+		if key, err := store.LoadRecoveryKeyFile(*keyPath); err == nil {
+			vault, _ = store.NewVault(st, key)
+		}
+		lns, err := listenAll(addrs.addrs)
+		if err != nil {
+			return err
+		}
+		boundAddrs := make([]string, 0, len(lns))
+		for _, ln := range lns {
+			boundAddrs = append(boundAddrs, ln.Addr().String())
+		}
+		archived, e := history.Load(filepath.Join(cfg.Home, history.Path))
+		if e != nil && !os.IsNotExist(e) {
+			closeListeners(lns)
+			return fmt.Errorf("read historical conversations: %w", e)
+		}
+		var private *hub.PrivateWeb
+		if *origin != "" {
+			access, e := store.OpenWebAccess(ctx, cfg.Home)
+			if e != nil {
+				closeListeners(lns)
+				return e
+			}
+			defer func() { _ = access.Close() }()
+			private, e = hub.NewPrivateWeb(access, *origin, *proxy)
+			if e != nil {
+				closeListeners(lns)
+				return e
+			}
+		} else if *proxy != "" {
+			closeListeners(lns)
+			return fmt.Errorf("trusted-proxy requires owner-origin")
+		} else if _, e := os.Lstat(filepath.Join(cfg.Home, "owner-access.db")); !os.IsNotExist(e) {
+			for _, ln := range lns {
+				if a, ok := ln.Addr().(*net.TCPAddr); !ok || !a.IP.IsLoopback() {
+					closeListeners(lns)
+					return fmt.Errorf("a private Hub must set --owner-origin before listening beyond loopback")
+				}
+			}
+		}
+		h := hub.New(st, vault, hub.Config{
+			History: archived, PrivateWeb: private,
+			ListenAddr:  boundAddrs[0],
+			ListenAddrs: boundAddrs,
+			HomeDir:     cfg.Home,
+		})
+		if _, _, err := h.EnsureDefaults(ctx); err != nil {
+			closeListeners(lns)
+			return err
+		}
+		srv := &http.Server{
+			Addr:              boundAddrs[0],
+			Handler:           h.Handler(),
+			ReadHeaderTimeout: 10 * time.Second,
+		}
+		sigCtx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		if _, err := h.RecoverMissionMailboxes(sigCtx); err != nil {
+			closeListeners(lns)
+			return fmt.Errorf("recover mission mailboxes: %w", err)
+		}
+		h.StartBackground(sigCtx)
+		// A node may still be executing or replaying receipts. Reconcile at registration.
+		_, _ = h.Store().FinalizeOrphanedToolRuns(sigCtx, time.Now().UTC())
+		if started, mode, err := h.AutoStartFeishu(sigCtx); err != nil {
+			fmt.Fprintf(os.Stderr, "alex feishu connector auto-start warning (mode=%s): %v\n", mode, err)
+		} else if started {
+			fmt.Fprintf(os.Stderr, "alex feishu connector auto-started (mode=%s)\n", mode)
+		}
+
+		// One server, one goroutine per listener. The first listener that fails
+		// takes the whole Hub down so it never keeps running half reachable.
+		srvErr := make(chan error, len(lns))
+		for _, ln := range lns {
+			go func(ln net.Listener) {
+				if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+					srvErr <- fmt.Errorf("serve %s: %w", ln.Addr().String(), err)
+				}
+			}(ln)
+		}
+
+		var localDaemon *node.Daemon
+		if *localNode {
+			hsNames := detectLocalHarnesses(*localHarnesses)
+			exe, _ := os.Executable()
+			adapters, nhs := buildAdaptersAndHarnesses(sigCtx, hsNames, exe)
+			if len(adapters) == 0 {
+				fmt.Fprintf(os.Stderr, "alex local node skipped: no supported harnesses detected (install codex/claude or pass --local-harnesses)\n")
+			} else {
+				nodeDir := filepath.Join(cfg.Home, "nodes", *localNodeName)
+				tok, labels, tokErr := ensureLocalNodeToken(sigCtx, st, *localNodeName, nodeDir)
+				if tokErr != nil {
+					fmt.Fprintf(os.Stderr, "alex local node warning: %v\n", tokErr)
+				} else {
+					wsURL := localHubWSURL(pickLocalHubAddr(boundAddrs))
+					d, dErr := node.NewDaemon(sigCtx, node.DaemonConfig{
+						NodeName:    *localNodeName,
+						NodeDir:     nodeDir,
+						HubWSURL:    wsURL,
+						BearerToken: tok,
+						Labels:      labels,
+						Harnesses:   nhs,
+						Adapters:    adapters,
+						RefreshAdapters: func(rctx context.Context) (map[domain.HarnessKind]protocol.HarnessAdapter, []domain.NodeHarness) {
+							return buildAdaptersAndHarnesses(rctx, detectLocalHarnesses(*localHarnesses), exe)
+						},
+					})
+					if dErr != nil {
+						fmt.Fprintf(os.Stderr, "alex local node warning: %v\n", dErr)
+					} else {
+						localDaemon = d
+						go func() {
+							_ = d.Run(sigCtx)
+						}()
+						fmt.Fprintf(os.Stderr, "alex local node %q auto-started (harnesses=%s)\n", *localNodeName, strings.Join(hsNames, ","))
+					}
+				}
+			}
+		}
+
+		for _, a := range boundAddrs {
+			fmt.Fprintf(os.Stderr, "alex hub listening on http://%s (home=%s)\n", a, cfg.Home)
+		}
+		var serveErr error
+		select {
+		case err := <-srvErr:
+			serveErr = err
+		case <-sigCtx.Done():
+		}
+		stop()
+		shCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		h.StopFeishu(shCtx)
+		if localDaemon != nil {
+			_ = localDaemon.Close(shCtx)
+		}
+		_ = srv.Shutdown(shCtx)
+		return serveErr
+
+	case "backup":
+		fs := flag.NewFlagSet("hub backup", flag.ContinueOnError)
+		out := fs.String("out", "", "portable Hub backup path (ZIP, excludes recovery.key)")
+		dbOnly := fs.Bool("db-only", false, "legacy SQLite-only backup without profile, knowledge or files")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if *out == "" {
+			return fmt.Errorf("--out required")
+		}
+		st, err := store.Open(ctx, cfg.dbPath())
+		if err != nil {
+			return err
+		}
+		defer func() { _ = st.Close() }()
+		if err := checkBackupDestination(cfg, *out); err != nil {
+			return err
+		}
+		if *dbOnly {
+			if err := st.Backup(ctx, *out); err != nil {
+				return err
+			}
+			if cfg.JSONOut {
+				printJSON(map[string]string{"backup": *out, "format": "sqlite"})
+			} else {
+				fmt.Printf("SQLite-only snapshot written: %s\n", *out)
+			}
+			return nil
+		}
+		if err := backupHub(ctx, cfg, st, *out); err != nil {
+			return err
+		}
+		if cfg.JSONOut {
+			printJSON(map[string]string{"backup": *out})
+			return nil
+		}
+		fmt.Printf("Private Hub bundle written: %s (SQLite, identity, knowledge Markdown, history, assets; keep recovery.key and login data separately)\n", *out)
+		return nil
+
+	case "restore":
+		fs := flag.NewFlagSet("hub restore", flag.ContinueOnError)
+		from := fs.String("from", "", "backup file path")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if *from == "" {
+			return fmt.Errorf("--from required")
+		}
+		lock, err := lockHubHome(cfg.Home)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = lock.Close() }()
+		rollback, err := restoreHub(ctx, cfg, *from)
+		if err != nil {
+			return err
+		}
+		if cfg.JSONOut {
+			printJSON(map[string]string{"restored_db": cfg.dbPath(), "restore_flag": "1", "rollback_dir": rollback})
+			return nil
+		}
+		if rollback != "" {
+			fmt.Printf("Previous data preserved: %s\n", rollback)
+		}
+		fmt.Printf("Restored %s cleanly: all triggers paused, pending outbox marked needs_review, live sessions marked outcome_unknown.\n", cfg.dbPath())
+		return nil
+
+	default:
+		return fmt.Errorf("unknown hub subcommand %q", args[0])
+	}
+}
+
+func runNodeCmd(ctx context.Context, cfg appConfig, args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("usage: alex node <pair|up|ls|rm>")
+	}
+	switch args[0] {
+	case "pair":
+		fs := flag.NewFlagSet("node pair", flag.ContinueOnError)
+		name := fs.String("name", "", "node name (e.g. host-a)")
+		labels := fs.String("labels", "", "comma-separated labels key=val")
+		tok := fs.String("token", "", "optional explicit token")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if *name == "" {
+			return fmt.Errorf("--name required")
+		}
+		token := *tok
+		if token == "" {
+			b := make([]byte, 24)
+			_, _ = rand.Read(b)
+			token = "alex_node_" + hex.EncodeToString(b)
+		}
+		st, err := store.Open(ctx, cfg.dbPath())
+		if err != nil {
+			return err
+		}
+		defer func() { _ = st.Close() }()
+		lblMap := parseKVLabels(*labels)
+		n := domain.Node{
+			ID:            domain.NodeID(domain.NewID("nod")),
+			Name:          *name,
+			Labels:        lblMap,
+			AuthTokenHash: store.HashToken(token),
+			Status:        domain.NodeOffline,
+		}
+		if err := st.UpsertNode(ctx, n); err != nil {
+			return err
+		}
+		tokPath := filepath.Join(cfg.Home, "nodes", *name, "token")
+		if err := os.MkdirAll(filepath.Dir(tokPath), 0o700); err != nil {
+			return err
+		}
+		if err := os.WriteFile(tokPath, []byte(token+"\n"), 0o600); err != nil {
+			return err
+		}
+		saved, _ := st.GetNodeByName(ctx, *name)
+		_ = st.UpdateNodeAuthTokenHash(ctx, saved.ID, n.AuthTokenHash)
+		if cfg.JSONOut {
+			printJSON(map[string]any{"node": saved, "token_file": tokPath})
+			return nil
+		}
+		fmt.Printf("Paired node %q (id=%s)\n  Token saved (0600): %s\n  Start with: alex node up --name %s\n",
+			saved.Name, saved.ID, tokPath, saved.Name)
+		return nil
+
+	case "ls":
+		var resp struct {
+			Nodes []domain.Node `json:"nodes"`
+		}
+		if err := httpDoJSON(ctx, http.MethodGet, cfg.HubURL+"/api/v1/nodes", nil, &resp); err != nil {
+			// Fallback to direct DB read if hub isn't serving.
+			st, sErr := store.Open(ctx, cfg.dbPath())
+			if sErr != nil {
+				return err
+			}
+			defer func() { _ = st.Close() }()
+			resp.Nodes, err = st.ListNodes(ctx)
+			if err != nil {
+				return err
+			}
+		}
+		if cfg.JSONOut {
+			printJSON(resp)
+			return nil
+		}
+		if len(resp.Nodes) == 0 {
+			fmt.Println("No nodes paired yet. Run: alex node pair --name host-a")
+			return nil
+		}
+		for _, n := range resp.Nodes {
+			var hs []string
+			for _, h := range n.Harnesses {
+				hs = append(hs, string(h.Harness))
+			}
+			fmt.Printf("%-14s %-8s id=%s harnesses=[%s] labels=%v\n",
+				n.Name, n.Status, n.ID, strings.Join(hs, ","), n.Labels)
+		}
+		return nil
+
+	case "up":
+		fs := flag.NewFlagSet("node up", flag.ContinueOnError)
+		nodeIDFlag := fs.String("node-id", "", "stable node ID (defaults to --name)")
+		nameFlag := fs.String("name", "", "human-readable node name")
+		hubURLFlag := fs.String("hub-url", "", "Hub base URL (e.g. http://100.64.0.10:9740)")
+		hubWSFlag := fs.String("hub", "", "Hub WSS endpoint (legacy, overrides --hub-url)")
+		pairTokFlag := fs.String("pair-token", "", "one-time pairing token (alex_pair_...); prefer ALEX_PAIR_TOKEN env var to keep it out of ps")
+		harnesses := fs.String("harnesses", "auto", "enabled harnesses (auto or comma-separated: fake,cc,codex,agy,pi)")
+		labelsFlag := fs.String("labels", "", "extra labels k=v")
+		tokFlag := fs.String("token", "", "bearer token (or read from node token file)")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		hn, _ := os.Hostname()
+		nodeID := strings.TrimSpace(*nodeIDFlag)
+		nodeName := strings.TrimSpace(*nameFlag)
+		if nodeID == "" {
+			nodeID = nodeName
+		}
+		if nodeName == "" {
+			nodeName = nodeID
+		}
+		if nodeName == "" {
+			nodeName = hn
+		}
+		if nodeID == "" {
+			nodeID = nodeName
+		}
+		if nodeID == "" {
+			return fmt.Errorf("--node-id or --name required")
+		}
+		nodeDir := filepath.Join(cfg.Home, "nodes", nodeID)
+		if err := os.MkdirAll(nodeDir, 0o700); err != nil {
+			return err
+		}
+
+		hubBaseURL := strings.TrimRight(strings.TrimSpace(*hubURLFlag), "/")
+		if hubBaseURL == "" {
+			if savedURL, err := os.ReadFile(filepath.Join(nodeDir, "hub_url")); err == nil {
+				hubBaseURL = strings.TrimRight(strings.TrimSpace(string(savedURL)), "/")
+			}
+		}
+		if hubBaseURL == "" {
+			hubBaseURL = strings.TrimRight(cfg.HubURL, "/")
+		}
+		hubWS := strings.TrimSpace(*hubWSFlag)
+		if hubWS == "" {
+			hubWS = httpToWSBase(hubBaseURL) + "/ws/node"
+		}
+
+		tok := strings.TrimSpace(*tokFlag)
+		pairTok := strings.TrimSpace(*pairTokFlag)
+		if pairTok == "" {
+			pairTok = strings.TrimSpace(os.Getenv("ALEX_PAIR_TOKEN"))
+		}
+		if tok == "" && pairTok != "" {
+			exch, err := exchangePairingTokenHTTP(ctx, hubBaseURL, pairTok, nodeID, nodeName)
+			if err != nil {
+				return fmt.Errorf("pair exchange failed: %w", err)
+			}
+			tok = exch.NodeToken
+			if exch.NodeID != "" {
+				nodeID = exch.NodeID
+			}
+			if exch.NodeName != "" {
+				nodeName = exch.NodeName
+			}
+			_ = os.WriteFile(filepath.Join(nodeDir, "token"), []byte(tok+"\n"), 0o600)
+			_ = os.WriteFile(filepath.Join(nodeDir, "hub_url"), []byte(hubBaseURL+"\n"), 0o600)
+			_ = os.WriteFile(filepath.Join(nodeDir, "node_name"), []byte(nodeName+"\n"), 0o600)
+			fmt.Fprintf(os.Stderr, "alex node paired successfully (id=%s name=%s)\n", nodeID, nodeName)
+		} else if tok != "" {
+			_ = os.WriteFile(filepath.Join(nodeDir, "token"), []byte(tok+"\n"), 0o600)
+			if hubBaseURL != "" {
+				_ = os.WriteFile(filepath.Join(nodeDir, "hub_url"), []byte(hubBaseURL+"\n"), 0o600)
+			}
+			if nodeName != "" {
+				_ = os.WriteFile(filepath.Join(nodeDir, "node_name"), []byte(nodeName+"\n"), 0o600)
+			}
+		}
+		if tok == "" {
+			raw, err := os.ReadFile(filepath.Join(nodeDir, "token"))
+			if err != nil {
+				return fmt.Errorf("read node token: %w (pass --pair-token or pair first with `alex node pair --name %s`)", err, nodeID)
+			}
+			tok = strings.TrimSpace(string(raw))
+			if savedName, err := os.ReadFile(filepath.Join(nodeDir, "node_name")); err == nil && strings.TrimSpace(*nameFlag) == "" {
+				if sn := strings.TrimSpace(string(savedName)); sn != "" {
+					nodeName = sn
+				}
+			}
+		}
+
+		exe, _ := os.Executable()
+		hsNames := detectLocalHarnesses(*harnesses)
+		adapters, nhs := buildAdaptersAndHarnesses(ctx, hsNames, exe)
+		if len(adapters) == 0 {
+			fmt.Fprintf(os.Stderr, "alex node warning: no supported CLI harnesses detected (codex/claude/agy); connecting online with 0 harnesses. Install a CLI and click '刷新目录' later.\n")
+		}
+
+		labels := map[string]string{
+			"os":   runtime.GOOS,
+			"arch": runtime.GOARCH,
+		}
+		if hn != "" {
+			labels["host"] = hn
+		}
+		for k, v := range parseKVLabels(*labelsFlag) {
+			labels[k] = v
+		}
+
+		sigCtx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+		defer stop()
+
+		d, err := node.NewDaemon(sigCtx, node.DaemonConfig{
+			NodeID:      nodeID,
+			NodeName:    nodeName,
+			NodeDir:     nodeDir,
+			HubWSURL:    hubWS,
+			BearerToken: tok,
+			Labels:      labels,
+			Harnesses:   nhs,
+			Adapters:    adapters,
+			RefreshAdapters: func(rctx context.Context) (map[domain.HarnessKind]protocol.HarnessAdapter, []domain.NodeHarness) {
+				return buildAdaptersAndHarnesses(rctx, detectLocalHarnesses(*harnesses), exe)
+			},
+		})
+		if err != nil {
+			return err
+		}
+		defer func(closeCtx context.Context) { _ = d.Close(closeCtx) }(context.WithoutCancel(ctx))
+		fmt.Fprintf(os.Stderr, "alex node %q starting (id=%s uds=per-session hub=%s harnesses=%s)\n", nodeName, nodeID, hubWS, strings.Join(hsNames, ","))
+		err = d.Run(sigCtx)
+		if errors.Is(err, context.Canceled) {
+			return nil
+		}
+		return err
+
+	case "rm":
+		fs := flag.NewFlagSet("node rm", flag.ContinueOnError)
+		force := fs.Bool("force", false, "disconnect and remove even if node is online")
+		var rest []string
+		for _, a := range args[1:] {
+			if strings.HasPrefix(a, "-") {
+				rest = append(rest, a)
+			}
+		}
+		var pos []string
+		for _, a := range args[1:] {
+			if !strings.HasPrefix(a, "-") {
+				pos = append(pos, a)
+			}
+		}
+		if err := fs.Parse(rest); err != nil {
+			return err
+		}
+		if len(pos) == 0 || strings.TrimSpace(pos[0]) == "" {
+			return fmt.Errorf("usage: alex node rm <name-or-id> [--force]")
+		}
+		ref := strings.TrimSpace(pos[0])
+		u := fmt.Sprintf("%s/api/v1/nodes/%s", strings.TrimRight(cfg.HubURL, "/"), ref)
+		if *force {
+			u += "?force=true"
+		}
+		var out map[string]any
+		if err := httpDoJSON(ctx, http.MethodDelete, u, nil, &out); err != nil {
+			return err
+		}
+		if cfg.JSONOut {
+			printJSON(out)
+			return nil
+		}
+		fmt.Printf("Removed node %q\n", ref)
+		return nil
+
+	default:
+		return fmt.Errorf("unknown node subcommand %q", args[0])
+	}
+}
+
+type pairExchangeResp struct {
+	NodeID    string `json:"node_id"`
+	NodeName  string `json:"node_name"`
+	NodeToken string `json:"node_token"`
+	HubID     string `json:"hub_id"`
+}
+
+func httpToWSBase(rawURL string) string {
+	u := strings.TrimRight(strings.TrimSpace(rawURL), "/")
+	if after, ok := strings.CutPrefix(u, "https://"); ok {
+		return "wss://" + after
+	}
+	if after, ok := strings.CutPrefix(u, "http://"); ok {
+		return "ws://" + after
+	}
+	return u
+}
+
+func exchangePairingTokenHTTP(ctx context.Context, hubBaseURL, pairToken, nodeID, nodeName string) (pairExchangeResp, error) {
+	body, _ := json.Marshal(map[string]string{
+		"pairing_token": pairToken,
+		"node_id":       nodeID,
+		"node_name":     nodeName,
+	})
+	url := strings.TrimRight(hubBaseURL, "/") + "/api/v1/nodes/pair/exchange"
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	if err != nil {
+		return pairExchangeResp{}, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	client := &http.Client{Timeout: 15 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return pairExchangeResp{}, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
+	if resp.StatusCode >= 300 {
+		return pairExchangeResp{}, fmt.Errorf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+	}
+	var out pairExchangeResp
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return pairExchangeResp{}, err
+	}
+	if out.NodeToken == "" {
+		return pairExchangeResp{}, fmt.Errorf("hub returned empty node_token")
+	}
+	return out, nil
+}
+
+func findBinaryCommon(binName string) string {
+	if p, err := exec.LookPath(binName); err == nil && p != "" {
+		return p
+	}
+	home, _ := os.UserHomeDir()
+	var candidates []string
+	if home != "" {
+		candidates = append(candidates, filepath.Join(home, ".local", "bin", binName))
+	}
+	candidates = append(candidates,
+		filepath.Join("/opt/homebrew/bin", binName),
+		filepath.Join("/usr/local/bin", binName),
+	)
+	for _, c := range candidates {
+		if info, err := os.Stat(c); err == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
+			return c
+		}
+	}
+	return ""
+}
+
+func harnessBinaryName(hk domain.HarnessKind) string {
+	switch hk {
+	case domain.HarnessCC:
+		return "claude"
+	case domain.HarnessCodex:
+		return "codex"
+	case domain.HarnessAgy:
+		return "agy"
+	case adapter.HarnessPi:
+		return "pi"
+	default:
+		return ""
+	}
+}
+
+func detectLocalHarnesses(spec string) []string {
+	s := strings.TrimSpace(spec)
+	if s == "" || s == "auto" {
+		var found []string
+		if findBinaryCommon("codex") != "" {
+			found = append(found, string(domain.HarnessCodex))
+		}
+		if findBinaryCommon("claude") != "" {
+			found = append(found, string(domain.HarnessCC))
+		}
+		if findBinaryCommon("agy") != "" {
+			found = append(found, string(domain.HarnessAgy))
+		}
+		return found
+	}
+	var out []string
+	for _, part := range strings.Split(s, ",") {
+		if trimmed := strings.TrimSpace(part); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
+}
+
+func buildAdaptersAndHarnesses(ctx context.Context, names []string, exe string) (map[domain.HarnessKind]protocol.HarnessAdapter, []domain.NodeHarness) {
+	return buildAdaptersAndHarnessesWithResolver(ctx, names, exe, findBinaryCommon, adapter.ProbeHarnessCatalog)
+}
+
+type catalogProbeFn func(ctx context.Context, kind domain.HarnessKind, binPath string) domain.HarnessCatalog
+
+func classifyHarnessStatus(cat domain.HarnessCatalog) (status string, health *domain.HarnessHealth) {
+	now := time.Now().UTC()
+	if cat.Source == "agy_needs_auth" {
+		return "needs_auth", &domain.HarnessHealth{
+			State:     domain.HealthNeedsAuth,
+			Note:      "sign in required (run agy interactively to authenticate)",
+			UpdatedAt: now,
+		}
+	}
+	if strings.HasSuffix(cat.Source, "_fallback") && len(cat.Models) == 0 {
+		return "degraded", &domain.HarnessHealth{
+			State:     domain.HealthDegraded,
+			Note:      fmt.Sprintf("catalog probe fell back (%s) with 0 models", cat.Source),
+			UpdatedAt: now,
+		}
+	}
+	return "ready", &domain.HarnessHealth{
+		State:     domain.HealthHealthy,
+		UpdatedAt: now,
+	}
+}
+
+func buildAdaptersAndHarnessesWithResolver(
+	ctx context.Context,
+	names []string,
+	exe string,
+	resolve func(string) string,
+	probe catalogProbeFn,
+) (map[domain.HarnessKind]protocol.HarnessAdapter, []domain.NodeHarness) {
+	adapters := make(map[domain.HarnessKind]protocol.HarnessAdapter)
+	var nhs []domain.NodeHarness
+	for _, name := range names {
+		hk := domain.HarnessKind(name)
+		binPath := ""
+		if binName := harnessBinaryName(hk); binName != "" && resolve != nil {
+			binPath = resolve(binName)
+		}
+		cat := probe(ctx, hk, binPath)
+		caps := adapter.CatalogToCapabilities(cat)
+		st, health := classifyHarnessStatus(cat)
+		switch hk {
+		case domain.HarnessFake:
+			adapters[hk] = adapter.NewFakeAdapter(exe)
+			nhs = append(nhs, domain.NodeHarness{
+				Harness: hk, Version: "0.1-fake", Status: "ready", Capabilities: caps,
+				Health: &domain.HarnessHealth{State: domain.HealthHealthy, UpdatedAt: time.Now().UTC()},
+			})
+		case domain.HarnessCC:
+			adapters[hk] = adapter.NewClaudeAdapter(binPath, exe)
+			nhs = append(nhs, domain.NodeHarness{Harness: hk, Version: "claude-cli", Status: st, Capabilities: caps, Health: health})
+		case domain.HarnessCodex:
+			adapters[hk] = adapter.NewCodexAdapter(binPath, exe)
+			nhs = append(nhs, domain.NodeHarness{Harness: hk, Version: "codex-app-server", Status: st, Capabilities: caps, Health: health})
+		case adapter.HarnessPi:
+			// Pi is opt-in. A catalog alone is not proof that the executable exists.
+			if binPath == "" {
+				continue
+			}
+			adapters[hk] = adapter.NewPiAdapter(binPath, exe, adapter.PiProviderConfig{}, nil)
+			nhs = append(nhs, domain.NodeHarness{Harness: hk, Version: "pi-json", Status: st, Capabilities: caps, Health: health})
+		case domain.HarnessAgy:
+			adapters[hk] = adapter.NewAgyAdapter(binPath, exe)
+			nhs = append(nhs, domain.NodeHarness{Harness: hk, Version: "agy-cli", Status: st, Capabilities: caps, Health: health})
+		}
+	}
+	return adapters, nhs
+}
+
+func runWorktreeCmd(ctx context.Context, cfg appConfig, args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("usage: alex worktree <ls|diff|merge|clean> [args]")
+	}
+	switch args[0] {
+	case "help", "-h", "--help":
+		fmt.Println("usage: alex worktree <ls|diff|merge|clean> [args]")
+		return nil
+	case "ls":
+		fs := flag.NewFlagSet("worktree ls", flag.ContinueOnError)
+		nodeFilter := fs.String("node", "", "filter to a single node name")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		records, err := collectWorktrees(ctx, cfg.Home, *nodeFilter)
+		if err != nil {
+			return err
+		}
+		if cfg.JSONOut {
+			if records == nil {
+				records = []node.WorktreeRecord{}
+			}
+			printJSON(map[string]any{"worktrees": records})
+			return nil
+		}
+		if len(records) == 0 {
+			fmt.Println("No active worktrees.")
+			return nil
+		}
+		for _, r := range records {
+			state := "missing"
+			if r.Exists {
+				if r.Dirty {
+					state = "dirty"
+				} else {
+					state = "clean"
+				}
+			}
+			fmt.Printf("%-12s %-18s %-8s ahead=%d repo=%s path=%s\n",
+				r.Node, r.SessionID, state, r.AheadCommits, r.RepoRoot, r.WorktreePath)
+		}
+		return nil
+
+	case "diff":
+		fs := flag.NewFlagSet("worktree diff", flag.ContinueOnError)
+		nodeFilter := fs.String("node", "", "filter to a single node name")
+		rest, pos := splitFlagsAndPositional(args[1:])
+		if err := fs.Parse(rest); err != nil {
+			return err
+		}
+		if len(pos) == 0 {
+			return fmt.Errorf("usage: alex worktree diff <session-id-or-path> [--node name]")
+		}
+		rec, err := findWorktreeRecord(ctx, cfg.Home, *nodeFilter, pos[0])
+		if err != nil {
+			return err
+		}
+		diff, err := node.DiffWorktree(ctx, rec)
+		if err != nil {
+			return err
+		}
+		if cfg.JSONOut {
+			printJSON(diff)
+			return nil
+		}
+		if diff.Diff != "" {
+			fmt.Print(diff.Diff)
+		}
+		for _, u := range diff.Untracked {
+			fmt.Printf("untracked: %s\n", u)
+		}
+		if strings.TrimSpace(diff.Diff) == "" && len(diff.Untracked) == 0 && diff.AheadCommits == 0 {
+			fmt.Printf("Worktree %s is clean (0 ahead commits).\n", rec.SessionID)
+		} else if diff.AheadCommits > 0 && !diff.Dirty {
+			fmt.Printf("(showing %d committed ahead commit(s) vs base %s)\n", diff.AheadCommits, shortRef(diff.BaseRef))
+		}
+		return nil
+
+	case "merge":
+		fs := flag.NewFlagSet("worktree merge", flag.ContinueOnError)
+		nodeFilter := fs.String("node", "", "filter to a single node name")
+		keep := fs.Bool("keep", false, "keep worktree after merging")
+		rest, pos := splitFlagsAndPositional(args[1:])
+		if err := fs.Parse(rest); err != nil {
+			return err
+		}
+		if len(pos) == 0 {
+			return fmt.Errorf("usage: alex worktree merge <session-id-or-path> [--node name] [--keep]")
+		}
+		rec, err := findWorktreeRecord(ctx, cfg.Home, *nodeFilter, pos[0])
+		if err != nil {
+			return err
+		}
+		res, err := node.MergeWorktree(ctx, rec, *keep)
+		if err != nil {
+			return err
+		}
+		if cfg.JSONOut {
+			printJSON(res)
+			return nil
+		}
+		fmt.Printf("Merged worktree %s into %s (commit=%v patch=%v copied=%d cleaned=%v)\n",
+			res.SessionID, res.RepoRoot, res.MergedCommit, res.AppliedPatch, len(res.CopiedFiles), res.Cleaned)
+		return nil
+
+	case "clean":
+		fs := flag.NewFlagSet("worktree clean", flag.ContinueOnError)
+		nodeFilter := fs.String("node", "", "filter to a single node name")
+		all := fs.Bool("all", false, "clean all matching worktrees")
+		force := fs.Bool("force", false, "remove even if worktree has uncommitted changes")
+		rest, pos := splitFlagsAndPositional(args[1:])
+		if err := fs.Parse(rest); err != nil {
+			return err
+		}
+		if !*all && len(pos) == 0 {
+			return fmt.Errorf("usage: alex worktree clean <session-id-or-path|--all> [--node name] [--force]")
+		}
+		var targets []node.WorktreeRecord
+		if *all {
+			list, err := collectWorktrees(ctx, cfg.Home, *nodeFilter)
+			if err != nil {
+				return err
+			}
+			targets = list
+		} else {
+			rec, err := findWorktreeRecord(ctx, cfg.Home, *nodeFilter, pos[0])
+			if err != nil {
+				return err
+			}
+			targets = []node.WorktreeRecord{rec}
+		}
+		removed := []string{}
+		skipped := []map[string]string{}
+		for _, rec := range targets {
+			if err := node.CleanWorktree(ctx, rec, *force); err != nil {
+				if !*all {
+					return err
+				}
+				skipped = append(skipped, map[string]string{"session_id": rec.SessionID, "reason": err.Error()})
+				continue
+			}
+			removed = append(removed, rec.SessionID)
+		}
+		if cfg.JSONOut {
+			printJSON(map[string]any{"removed": removed, "skipped": skipped})
+			return nil
+		}
+		fmt.Printf("Cleaned %d worktree(s)", len(removed))
+		if len(skipped) > 0 {
+			fmt.Printf(" (%d skipped; pass --force to discard dirty worktrees)", len(skipped))
+		}
+		fmt.Println(".")
+		return nil
+
+	default:
+		return fmt.Errorf("unknown worktree subcommand %q (expected ls|diff|merge|clean)", args[0])
+	}
+}
+
+func shortRef(r string) string {
+	if len(r) > 8 {
+		return r[:8]
+	}
+	return r
+}
+
+func runKBCmd(ctx context.Context, cfg appConfig, args []string) error {
+	if len(args) == 0 || args[0] == "help" || args[0] == "-h" || args[0] == "--help" {
+		fmt.Println("usage: alex kb rebuild [--knowledge-dir DIR] [--db PATH]")
+		return nil
+	}
+	switch args[0] {
+	case "rebuild":
+		fs := flag.NewFlagSet("kb rebuild", flag.ContinueOnError)
+		knowledgeDir := fs.String("knowledge-dir", filepath.Join(cfg.Home, "hub", "knowledge"), "path to Markdown knowledge directory")
+		dbPath := fs.String("db", filepath.Join(cfg.Home, "hub", "cache", "sag2.db"), "path to derived SAG2 SQLite cache")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		idx, err := sag2.Open(ctx, *dbPath, *knowledgeDir)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = idx.Close() }()
+		count, err := idx.Rebuild(ctx)
+		if err != nil {
+			return err
+		}
+		if cfg.JSONOut {
+			printJSON(map[string]any{"indexed_docs": count, "knowledge_dir": *knowledgeDir, "db_path": *dbPath})
+			return nil
+		}
+		fmt.Printf("Rebuilt SAG2 index: %d document(s) from %s -> %s\n", count, *knowledgeDir, *dbPath)
+		return nil
+	default:
+		return fmt.Errorf("unknown kb subcommand %q (expected rebuild)", args[0])
+	}
+}
+
+func splitFlagsAndPositional(args []string) (flags []string, pos []string) {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if strings.HasPrefix(a, "-") {
+			flags = append(flags, a)
+			// Preserve value of known value-taking flag `--node` / `-node` if separated.
+			if (a == "--node" || a == "-node") && i+1 < len(args) {
+				i++
+				flags = append(flags, args[i])
+			}
+			continue
+		}
+		pos = append(pos, a)
+	}
+	return flags, pos
+}
+
+func collectWorktrees(ctx context.Context, home, nodeFilter string) ([]node.WorktreeRecord, error) {
+	nodesDir := filepath.Join(home, "nodes")
+	entries, err := os.ReadDir(nodesDir)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out []node.WorktreeRecord
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		if nodeFilter != "" && e.Name() != nodeFilter {
+			continue
+		}
+		jPath := filepath.Join(nodesDir, e.Name(), "journal.db")
+		if _, sErr := os.Stat(jPath); sErr != nil {
+			continue
+		}
+		recs, err := node.ListJournalWorktrees(ctx, jPath, e.Name())
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, recs...)
+	}
+	return out, nil
+}
+
+func findWorktreeRecord(ctx context.Context, home, nodeFilter, ref string) (node.WorktreeRecord, error) {
+	list, err := collectWorktrees(ctx, home, nodeFilter)
+	if err != nil {
+		return node.WorktreeRecord{}, err
+	}
+	refClean := filepath.Clean(ref)
+	for _, rec := range list {
+		if rec.SessionID == ref || filepath.Clean(rec.WorktreePath) == refClean {
+			return rec, nil
+		}
+	}
+	return node.WorktreeRecord{}, fmt.Errorf("worktree %q not found", ref)
+}
+
+func defaultLocalLabels() map[string]string {
+	return map[string]string{
+		"local": "true",
+		"os":    runtime.GOOS,
+		"arch":  runtime.GOARCH,
+	}
+}
+
+func ensureLocalNodeToken(ctx context.Context, st *store.Store, name, nodeDir string) (string, map[string]string, error) {
+	tokPath := filepath.Join(nodeDir, "token")
+	labels := defaultLocalLabels()
+	existing, err := st.GetNodeByName(ctx, name)
+	if err == nil {
+		if len(existing.Labels) > 0 {
+			for k, v := range existing.Labels {
+				labels[k] = v
+			}
+		}
+		if raw, rErr := os.ReadFile(tokPath); rErr == nil {
+			tok := strings.TrimSpace(string(raw))
+			if tok != "" && store.HashToken(tok) == existing.AuthTokenHash {
+				return tok, labels, nil
+			}
+		}
+	}
+	b := make([]byte, 24)
+	if _, rErr := rand.Read(b); rErr != nil {
+		return "", nil, rErr
+	}
+	tok := "alex_node_" + hex.EncodeToString(b)
+	n := domain.Node{
+		ID:            domain.NodeID(domain.NewID("nod")),
+		Name:          name,
+		Labels:        labels,
+		AuthTokenHash: store.HashToken(tok),
+		Status:        domain.NodeOffline,
+	}
+	if err == nil && existing.ID != "" {
+		n.ID = existing.ID
+	}
+	if err := st.UpsertNode(ctx, n); err != nil {
+		return "", nil, err
+	}
+	if err := os.MkdirAll(nodeDir, 0o700); err != nil {
+		return "", nil, err
+	}
+	if err := os.WriteFile(tokPath, []byte(tok+"\n"), 0o600); err != nil {
+		return "", nil, err
+	}
+	return tok, labels, nil
+}
+
+// addrListFlag collects --addr values. The flag may be repeated and each value
+// may hold several comma-separated addresses. The first explicit value replaces
+// the default.
+type addrListFlag struct {
+	addrs []string
+	set   bool
+}
+
+func (f *addrListFlag) String() string {
+	if f == nil {
+		return ""
+	}
+	return strings.Join(f.addrs, ",")
+}
+
+func (f *addrListFlag) Set(v string) error {
+	var parsed []string
+	for _, part := range strings.Split(v, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		if _, _, err := net.SplitHostPort(part); err != nil {
+			return fmt.Errorf("invalid listen address %q: %w", part, err)
+		}
+		parsed = append(parsed, part)
+	}
+	if len(parsed) == 0 {
+		return fmt.Errorf("listen address must not be empty")
+	}
+	if !f.set {
+		f.addrs = nil
+		f.set = true
+	}
+	for _, p := range parsed {
+		dup := false
+		for _, have := range f.addrs {
+			if have == p {
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			f.addrs = append(f.addrs, p)
+		}
+	}
+	return nil
+}
+
+// listenAll binds every address or none: a failure closes the listeners already
+// opened, so the Hub never starts reachable on only part of what was asked.
+func listenAll(addrs []string) ([]net.Listener, error) {
+	if len(addrs) == 0 {
+		return nil, fmt.Errorf("no listen address")
+	}
+	lns := make([]net.Listener, 0, len(addrs))
+	for _, a := range addrs {
+		ln, err := net.Listen("tcp", a)
+		if err != nil {
+			closeListeners(lns)
+			return nil, fmt.Errorf("listen %s: %w", a, err)
+		}
+		lns = append(lns, ln)
+	}
+	return lns, nil
+}
+
+func closeListeners(lns []net.Listener) {
+	for _, ln := range lns {
+		_ = ln.Close()
+	}
+}
+
+// pickLocalHubAddr chooses the address the auto-started local node dials.
+// Loopback comes first because a host cannot always reach its own overlay
+// address; a wildcard bind is next since localHubWSURL maps it to loopback.
+func pickLocalHubAddr(addrs []string) string {
+	if len(addrs) == 0 {
+		return ""
+	}
+	for _, a := range addrs {
+		host, _, err := net.SplitHostPort(a)
+		if err != nil {
+			continue
+		}
+		if ip := net.ParseIP(host); (ip != nil && ip.IsLoopback()) || strings.EqualFold(host, "localhost") {
+			return a
+		}
+	}
+	for _, a := range addrs {
+		host, _, err := net.SplitHostPort(a)
+		if err != nil {
+			continue
+		}
+		if ip := net.ParseIP(host); host == "" || (ip != nil && ip.IsUnspecified()) {
+			return a
+		}
+	}
+	return addrs[0]
+}
+
+func localHubWSURL(listenAddr string) string {
+	host, port, err := net.SplitHostPort(listenAddr)
+	if err != nil {
+		return "ws://" + listenAddr + "/ws/node"
+	}
+	switch host {
+	case "", "0.0.0.0":
+		host = "127.0.0.1"
+	case "::":
+		host = "::1"
+	}
+	return "ws://" + net.JoinHostPort(host, port) + "/ws/node"
+}

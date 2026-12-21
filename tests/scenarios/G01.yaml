@@ -1,0 +1,9 @@
+id: G01
+title: 初始化、恢复密钥与 doctor
+target_version: v0.1
+fidelity: [S]
+timeout: 40s
+steps:
+  - action: init_doctor
+assertions:
+  - 密钥文件权限与密文，双节点在线，CLI 体检通过

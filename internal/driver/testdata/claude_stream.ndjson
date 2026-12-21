@@ -1,4 +1,0 @@
-{"type":"system","subtype":"init","session_id":"claude-ses-001","model":"claude-sonnet-4-5"}
-{"type":"assistant","session_id":"claude-ses-001","message":{"content":[{"type":"tool_use","id":"tu-sub-1","name":"Task","input":{"prompt":"inspect scheduler"}}]}}
-{"type":"assistant","session_id":"claude-ses-001","message":{"content":[{"type":"text","text":"Implemented K8s-lite node scoring fix."}]}}
-{"type":"result","subtype":"success","session_id":"claude-ses-001","is_error":false,"result":"All unit tests passed.","total_cost_usd":0.042,"usage":{"input_tokens":1200,"output_tokens":340}}

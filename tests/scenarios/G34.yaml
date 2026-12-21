@@ -1,0 +1,9 @@
+id: G34
+title: 插件安装和身份
+target_version: v0.3
+fidelity: [S]
+timeout: 40s
+steps:
+  - action: plugins
+assertions:
+  - 隔离目录和身份授权，不代表真实插件运行

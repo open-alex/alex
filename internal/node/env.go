@@ -1,0 +1,98 @@
+package node
+
+import (
+	"slices"
+	"strings"
+)
+
+var forbiddenPrefixes = []string{
+	"ALEX_",
+	"HUB_",
+	"VAULT_",
+	"AWS_SECRET",
+	"AWS_SESSION_TOKEN",
+	"GITHUB_TOKEN",
+	"GH_TOKEN",
+	"FEISHU_",
+	"LARK_",
+}
+
+var allowedExact = map[string]bool{
+	"PATH":          true,
+	"HOME":          true,
+	"USER":          true,
+	"LOGNAME":       true,
+	"SHELL":         true,
+	"TERM":          true,
+	"LANG":          true,
+	"TMPDIR":        true,
+	"HTTP_PROXY":    true,
+	"HTTPS_PROXY":   true,
+	"NO_PROXY":      true,
+	"http_proxy":    true,
+	"https_proxy":   true,
+	"no_proxy":      true,
+	"SSL_CERT_FILE": true,
+	"SSL_CERT_DIR":  true,
+}
+
+var allowedPrefixes = []string{
+	"LC_",
+	"XDG_",
+	"ANTHROPIC_",
+	"CLAUDE_",
+	"OPENAI_",
+	"CODEX_",
+	"GOOGLE_",
+	"GEMINI_",
+}
+
+// BuildCleanEnv creates an allowlisted child process environment that preserves
+// user CLI subscriptions/OAuth helpers while stripping all Alex / Vault / Cloud tokens.
+func BuildCleanEnv(baseEnv []string, extra map[string]string) []string {
+	merged := make(map[string]string)
+	for _, kv := range baseEnv {
+		k, v, ok := strings.Cut(kv, "=")
+		if !ok || !isAllowedKey(k) {
+			continue
+		}
+		merged[k] = v
+	}
+	for k, v := range extra {
+		if isForbiddenKey(k) {
+			continue
+		}
+		merged[k] = v
+	}
+	out := make([]string, 0, len(merged))
+	for k, v := range merged {
+		out = append(out, k+"="+v)
+	}
+	slices.Sort(out)
+	return out
+}
+
+func isForbiddenKey(k string) bool {
+	up := strings.ToUpper(k)
+	for _, bad := range forbiddenPrefixes {
+		if strings.HasPrefix(up, bad) {
+			return true
+		}
+	}
+	return false
+}
+
+func isAllowedKey(k string) bool {
+	if isForbiddenKey(k) {
+		return false
+	}
+	if allowedExact[k] {
+		return true
+	}
+	for _, p := range allowedPrefixes {
+		if strings.HasPrefix(k, p) {
+			return true
+		}
+	}
+	return false
+}

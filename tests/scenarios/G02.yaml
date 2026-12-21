@@ -1,0 +1,9 @@
+id: G02
+title: 路由和历史检索
+target_version: v0.1
+fidelity: [S]
+timeout: 40s
+steps:
+  - action: route_history
+assertions:
+  - 标签与执行器匹配，不可用拒绝，FTS 命中并截断超长报告

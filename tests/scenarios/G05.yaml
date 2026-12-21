@@ -1,0 +1,9 @@
+id: G05
+title: 事项修订只追加
+target_version: v0.1
+fidelity: [S]
+timeout: 40s
+steps:
+  - action: mission_revision
+assertions:
+  - 通过事项指令追加版本，数据库拒绝删除和篡改

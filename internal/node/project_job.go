@@ -1,0 +1,416 @@
+package node
+
+import (
+	"bufio"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
+)
+
+var jobID = regexp.MustCompile(`^job_[0-9A-HJKMNP-TV-Z]{26}$`)
+var gitID = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
+
+func reviewJob(format string, args ...any) protocol.ProjectResult {
+	return protocol.ProjectResult{Status: "review", Summary: fmt.Sprintf(format, args...)}
+}
+
+func (d *Daemon) validateJob(q protocol.ProjectJob) error {
+	c := q.Change
+	g := d.grant
+	if g == nil || g.Checkout == "" || c.Repository != g.Checkout || g.Verification == "" || q.Check != g.Verification {
+		return fmt.Errorf("节点尚未授权本项目的独立检查")
+	}
+	if real, err := filepath.EvalSymlinks(c.Repository); err != nil || real != c.Repository {
+		return fmt.Errorf("项目实际位置已改变")
+	}
+	if !jobID.MatchString(q.ID) || !gitID.MatchString(c.Base) || !gitID.MatchString(c.Before) || !gitID.MatchString(c.After) || c.Conflict != "" {
+		return fmt.Errorf("无法确认本轮工作区快照")
+	}
+	if q.Check != "go-test" && q.Check != "regression" {
+		return fmt.Errorf("未知检查")
+	}
+	if q.Finish != "verify" && q.Finish != "commit" && q.Finish != "staging" {
+		return fmt.Errorf("收尾范围未知")
+	}
+	if q.Finish != "verify" && (g.TargetBranch == "" || g.TargetBranch != c.Branch || strings.HasPrefix(c.Branch, "-")) {
+		return fmt.Errorf("当前分支不在预先授权范围")
+	}
+	if q.Finish == "staging" && (q.Check != "regression" || g.StagingRoot == "" || !validStage(g)) {
+		return fmt.Errorf("只能向预先登记的演练站交付")
+	}
+	if q.Step != "check" && q.Step != "integrate" && q.Step != "release" {
+		return fmt.Errorf("未知交付步骤")
+	}
+	if (q.Step == "integrate" && q.Finish == "verify") || (q.Step == "release" && q.Finish != "staging") {
+		return fmt.Errorf("步骤不在收尾授权范围")
+	}
+	return nil
+}
+
+// Validation results and upgrade intents must stay outside any model-
+// writable directory. Only the staging layout can opt into self-upgrades.
+func validStage(g *protocol.WorkspaceGrant) bool {
+	if !filepath.IsAbs(g.StagingRoot) || filepath.Base(g.StagingRoot) != ".alex-staging" || filepath.Join(g.StagingRoot, "work", "repo") != g.Checkout || g.Work != filepath.Join(g.StagingRoot, "work") || g.Scratch != filepath.Join(g.StagingRoot, "scratch") {
+		return false
+	}
+	dir, err := filepath.EvalSymlinks(g.StagingRoot)
+	return err == nil && dir == g.StagingRoot
+}
+
+// Calls are start-or-query by ID and digest, not a long RPC. Reconnection
+// cannot start another check or repeat branch integration.
+func (d *Daemon) serveJob(ctx context.Context, c *websocket.Conn, msg protocol.WireMessage) {
+	var q protocol.ProjectJob
+	var result protocol.ProjectResult
+	if err := json.Unmarshal(msg.Params, &q); err != nil {
+		result = reviewJob("交付参数无效")
+	} else if err = d.validateJob(q); err != nil {
+		result = reviewJob("%s", err)
+	} else {
+		result = d.startOrPollJob(ctx, q)
+	}
+	body, _ := json.Marshal(result)
+	_ = d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Result: body})
+}
+
+func (d *Daemon) startOrPollJob(ctx context.Context, q protocol.ProjectJob) protocol.ProjectResult {
+	raw, _ := json.Marshal(q)
+	digest := domain.ComputeHash(string(raw))
+	id := q.ID + ":" + q.Step
+	dupe, err := d.journal.TryRecordInboundCommand(ctx, id, digest, protocol.MethodProjectJob)
+	if err != nil {
+		return reviewJob("无法记录检查请求")
+	}
+	if dupe {
+		var stored, state, data string
+		if err = d.journal.db.QueryRowContext(ctx, `SELECT session_id,status,result_json FROM inbound_commands WHERE command_id=? AND kind=?`, id, protocol.MethodProjectJob).Scan(&stored, &state, &data); err != nil || stored != digest {
+			return reviewJob("交付编号与内容不一致")
+		}
+		if state == "accepted" {
+			return protocol.ProjectResult{Status: "running"}
+		}
+		var r protocol.ProjectResult
+		if state == "interrupted" && q.Step == "release" {
+			prior := q
+			prior.Step = "integrate"
+			old, _ := json.Marshal(prior)
+			var saved string
+			if e := d.journal.db.QueryRowContext(ctx, `SELECT result_json FROM inbound_commands WHERE command_id=? AND session_id=? AND status='done'`, q.ID+":integrate", domain.ComputeHash(string(old))).Scan(&saved); e == nil && json.Unmarshal([]byte(saved), &r) == nil && r.Status == "passed" {
+				r.Status = "switching"
+				if _, err := os.Stat(filepath.Join(d.grant.StagingRoot, "upgrades", q.ID, "intent.json")); err == nil {
+					return d.upgradeResult(q, r)
+				}
+			}
+		}
+		if state == "interrupted" && q.Step == "check" {
+			return protocol.ProjectResult{Status: "interrupted", Summary: "节点重启时独立检查尚未完成"}
+		}
+		if state != "done" || json.Unmarshal([]byte(data), &r) != nil {
+			return reviewJob("节点重启时独立检查尚未结束，需核对结果")
+		}
+		if r.Status == "switching" && q.Step == "release" {
+			return d.upgradeResult(q, r)
+		}
+		return r
+	}
+	go func() {
+		report := d.executeProjectJob(ctx, q)
+		b, _ := json.Marshal(report)
+		_, _ = d.journal.db.ExecContext(context.WithoutCancel(ctx), `UPDATE inbound_commands SET status='done',result_json=? WHERE command_id=?`, string(b), id)
+	}()
+	return protocol.ProjectResult{Status: "running"}
+}
+
+func (d *Daemon) jobDir(id string) string { return filepath.Join(d.cfg.NodeDir, "checks", id) }
+func (d *Daemon) executeProjectJob(ctx context.Context, q protocol.ProjectJob) protocol.ProjectResult {
+	if err := d.validateJob(q); err != nil {
+		return reviewJob("%s", err)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 35*time.Minute)
+	defer cancel()
+	if q.Step == "check" {
+		return d.runCheck(ctx, q)
+	}
+	previous := q
+	previous.Step = "check"
+	if q.Step == "release" {
+		previous.Step = "integrate"
+	}
+	raw, _ := json.Marshal(previous)
+	var data string
+	err := d.journal.db.QueryRowContext(ctx, `SELECT result_json FROM inbound_commands WHERE command_id=? AND session_id=? AND status='done' AND kind=?`, q.ID+":"+previous.Step, domain.ComputeHash(string(raw)), protocol.MethodProjectJob).Scan(&data)
+	var passed protocol.ProjectResult
+	if err != nil || json.Unmarshal([]byte(data), &passed) != nil || passed.Status != "passed" || !gitID.MatchString(passed.Commit) {
+		return reviewJob("缺少同一快照的前置成功回执")
+	}
+	if q.Step == "integrate" {
+		return d.integrate(ctx, q, passed)
+	}
+	return d.requestUpgrade(ctx, q, passed)
+}
+
+func (d *Daemon) runCheck(ctx context.Context, q protocol.ProjectJob) protocol.ProjectResult {
+	c := q.Change
+	if err := cleanIndex(ctx, c); err != nil {
+		return reviewJob("%s", err)
+	}
+	if err := reviewPaths(ctx, c); err != nil {
+		return reviewJob("%s", err)
+	}
+	actual, err := captureTree(ctx, c.Repository, q.ID)
+	if err != nil || actual != c.After {
+		return reviewJob("提交检查前发现工作区已变化，保留现有改动")
+	}
+	dir := d.jobDir(q.ID)
+	if err = os.MkdirAll(dir, 0700); err != nil {
+		return reviewJob("无法建立独立检查目录")
+	}
+	home := filepath.Join(dir, "home")
+	if err = os.Mkdir(home, 0700); err != nil {
+		return reviewJob("无法建立隔离的检查环境")
+	}
+	// A detached candidate is tested before the target branch is touched.
+	// Only the exact tested tree can subsequently advance the branch.
+	name := "Alex"
+	msg := "Apply verified project changes (" + q.ID + ")"
+	child := exec.CommandContext(ctx, "git", SafeGitArgs("-C", c.Repository, "commit-tree", c.After, "-p", c.Base, "-m", msg)...)
+	child.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "GIT_AUTHOR_NAME=" + name, "GIT_AUTHOR_EMAIL=alex@local", "GIT_COMMITTER_NAME=" + name, "GIT_COMMITTER_EMAIL=alex@local"}
+	b, err := child.Output()
+	if err != nil {
+		return reviewJob("无法固定候选提交")
+	}
+	commit := strings.TrimSpace(string(b))
+	if !gitID.MatchString(commit) {
+		return reviewJob("候选提交格式异常")
+	}
+	if _, err = gitRun(ctx, c.Repository, "update-ref", "refs/alex/candidates/"+q.ID, commit); err != nil {
+		return reviewJob("无法保留候选快照")
+	}
+	// Both checks need Go. Missing tools require a node fix, not a new
+	// model turn. Keep the candidate so the owner can recheck it in place.
+	if _, err := exec.LookPath("go"); err != nil {
+		return reviewJob("节点找不到 go，请检查 Go 安装及 PATH，恢复后在原对话发送「重新检查」。")
+	}
+	checkout := filepath.Join(dir, "repo")
+	if _, err = gitRun(ctx, dir, "clone", "--quiet", "--local", "--no-hardlinks", "--no-checkout", "--", c.Repository, checkout); err != nil {
+		return reviewJob("无法建立独立仓库")
+	}
+	if _, err = gitRun(ctx, checkout, "checkout", "--quiet", "--detach", commit); err != nil {
+		return reviewJob("无法检出待测提交")
+	}
+	if q.Check == "go-test" && d.grant.AcceptanceTests != "" {
+		if err := d.installAcceptanceTests(checkout); err != nil {
+			return reviewJob("独立验收样本不可用，%s", err)
+		}
+	}
+	logPath := filepath.Join(dir, "check.log")
+	f, err := os.OpenFile(logPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return reviewJob("无法记录检查输出")
+	}
+	var cmd *exec.Cmd
+	switch q.Check {
+	case "go-test":
+		cmd = exec.CommandContext(ctx, "go", "test", "-count=1", "./...")
+	case "regression":
+		cmd = exec.CommandContext(ctx, "make", "regression")
+	default:
+		_ = f.Close()
+		return reviewJob("未知检查类型")
+	}
+	cmd.Dir = checkout
+	cmd.Env = d.checkEnv(home)
+	cmd.Stdout = f
+	cmd.Stderr = f
+	err = cmd.Run()
+	_ = f.Close()
+	if ctx.Err() != nil {
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return protocol.ProjectResult{Status: "interrupted", Summary: "独立检查进程已停止"}
+		}
+		return reviewJob("独立检查超时或进程关闭，已停止继续派发")
+	}
+	if err != nil {
+		if cmd.Process == nil {
+			tool := filepath.Base(cmd.Args[0])
+			return reviewJob("节点无法启动 %s，请检查安装和执行权限，恢复后在原对话发送「重新检查」。", tool)
+		}
+		return protocol.ProjectResult{Status: "failed", Commit: commit, Summary: boundedCheckLog(logPath)}
+	}
+	r := protocol.ProjectResult{Status: "passed", Commit: commit, Summary: q.Check + " 通过 · " + commit[:9]}
+	if q.Check == "regression" {
+		hash, e := verifyGates(checkout, commit, dir)
+		if e != nil {
+			return reviewJob("独立回归回执不完整，%s", e)
+		}
+		r.BinaryHash = hash
+	}
+	return r
+}
+
+func (d *Daemon) checkEnv(home string) []string {
+	// Deliberately omit the native CLI subscription, service tokens and
+	// inherited proxy variables. Tools use their own isolated home.
+	env := []string{"HOME=" + home, "PATH=" + os.Getenv("PATH"), "ALEX_KEEP_TEST_BUILD=1", "GIT_TERMINAL_PROMPT=0", "GIT_ALLOW_PROTOCOL=file", "GOWORK=off", "GOPROXY=off", "npm_config_offline=true"}
+	user, _ := os.UserHomeDir()
+	env = append(env, "GOMODCACHE="+filepath.Join(user, "go/pkg/mod"))
+	scratch := d.grant.Scratch
+	return append(env, "GOCACHE="+filepath.Join(scratch, "go-build"), "TMPDIR="+scratch,
+		"GOLANGCI_LINT_CACHE="+filepath.Join(scratch, "lint"), "PLAYWRIGHT_BROWSERS_PATH="+filepath.Join(scratch, "ms-playwright"), "npm_config_cache="+filepath.Join(scratch, "npm"))
+}
+
+// Go test logs ordinary t.Log and t.Skip messages as file.go:line:.
+// Compiler and lint errors include a column. Test failures have their own header.
+var failureLine = regexp.MustCompile(`(?i)(\.go:\d+:\d+:|\.tsx?\(\d+,\d+\)|^--- fail:|^fail[[:space:]]|^warning: data race|^panic:|^fatal error:|^eval compare: fail|^error:|^[1-9][0-9]* issues?:|^npm error|^gate receipt .* (missing|failed) \[[^\]]|^\d+\) .*\.spec\.[jt]s:\d+)`)
+
+// A complete regression keeps going after lint and unit-test failures. Its
+// tail can consist entirely of successful browser tests. Prioritize the first
+// diagnostic over that tail, within the Hub's 1800-byte repair budget.
+func boundedCheckLog(name string) string {
+	f, err := os.Open(name)
+	if err != nil {
+		return "独立检查未通过，请核对检查记录"
+	}
+	defer func() { _ = f.Close() }()
+	sc := bufio.NewScanner(io.LimitReader(f, 32<<20))
+	sc.Buffer(make([]byte, 4096), 256<<10)
+	var diagnostic strings.Builder
+	var sawContent bool
+	var preview string
+	lines := 0
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" {
+			continue
+		}
+		sawContent = true
+		if lines == 0 {
+			// Playwright prints a short listing before the assertion report.
+			// Save the title for interrupted runs and inline errors.
+			if preview == "" && strings.HasPrefix(line, "✘") {
+				preview = boundNodeField(line, 620)
+			}
+			if !failureLine.MatchString(line) {
+				continue
+			}
+			if preview != "" && strings.HasPrefix(line, "Error:") {
+				diagnostic.WriteString(preview)
+				diagnostic.WriteByte('\n')
+				lines++
+			}
+		}
+		diagnostic.WriteString(boundNodeField(line, 620))
+		diagnostic.WriteByte('\n')
+		lines++
+		if lines == 6 || diagnostic.Len() >= 1500 {
+			break
+		}
+	}
+	if lines > 0 {
+		return boundNodeField(strings.ToValidUTF8(strings.TrimSpace(diagnostic.String()), ""), 1750)
+	}
+	if preview != "" {
+		return preview
+	}
+	if !sawContent && sc.Err() == nil {
+		return "检查未通过，日志没有诊断信息"
+	}
+	if _, err = f.Seek(-1600, io.SeekEnd); err != nil {
+		_, _ = f.Seek(0, io.SeekStart)
+	}
+	b, _ := io.ReadAll(io.LimitReader(f, 1600))
+	return strings.ToValidUTF8(strings.TrimSpace(string(b)), "")
+}
+
+// Check the independent gates as well as the process exit code. Keep a
+// private copy of the exact tested artifact outside the source checkout.
+func verifyGates(checkout, commit, dir string) (string, error) {
+	paths, err := filepath.Glob(filepath.Join(checkout, ".alex-test", "regression-*"))
+	if err != nil || len(paths) != 1 {
+		return "", fmt.Errorf("缺少唯一的回归目录")
+	}
+	root := paths[0]
+	get := func(name string) []byte { b, _ := os.ReadFile(filepath.Join(root, name)); return b }
+	if strings.TrimSpace(string(get("lint.log"))) != "0 issues." || !strings.Contains(string(get("eval.log")), "Eval Compare: PASS") {
+		return "", fmt.Errorf("静态检查或评测未通过")
+	}
+	var gates struct{ Missing, Failed, Skipped []string }
+	var ui struct {
+		Tests           []json.RawMessage
+		Failed, Missing []json.RawMessage
+	}
+	if json.Unmarshal(get("gates.json"), &gates) != nil || len(gates.Missing)+len(gates.Failed) != 0 || len(gates.Skipped) != 1 || gates.Skipped[0] != "TestScenariosLive" {
+		return "", fmt.Errorf("缺少 Go 验收结果")
+	}
+	if json.Unmarshal(get("local/flows.json"), &ui) != nil || len(ui.Tests) == 0 || len(ui.Missing)+len(ui.Failed) != 0 {
+		return "", fmt.Errorf("浏览器验收不完整")
+	}
+	binary := get("alex")
+	hash := sha256.Sum256(binary)
+	hexHash := hex.EncodeToString(hash[:])
+	build := string(get("build.log"))
+	if len(binary) == 0 || !strings.Contains(build, hexHash+"  bin/alex") || !strings.Contains(build, "commit="+commit+")") {
+		return "", fmt.Errorf("二进制与候选提交不符")
+	}
+	if err = os.WriteFile(filepath.Join(dir, "alex"), binary, 0700); err != nil {
+		return "", err
+	}
+	return hexHash, nil
+}
+
+// Acceptance files are installed only in the disposable checkout. They
+// must be operator-supplied regular Go tests, outside all CLI write roots.
+func (d *Daemon) installAcceptanceTests(checkout string) error {
+	path := d.grant.AcceptanceTests
+	dir, err := filepath.EvalSymlinks(path)
+	if err != nil || dir != path || !filepath.IsAbs(path) || withinProjectRoot([]string{d.grant.Work, d.grant.Scratch}, dir) != "" {
+		return fmt.Errorf("验收目录未隔离")
+	}
+	tests, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	count := 0
+	for _, test := range tests {
+		if !strings.HasSuffix(test.Name(), "_test.go") {
+			continue
+		}
+		if !test.Type().IsRegular() {
+			return fmt.Errorf("验收样本不是普通文件")
+		}
+		body, err := os.ReadFile(filepath.Join(dir, test.Name()))
+		if err != nil {
+			return err
+		}
+		f, err := os.OpenFile(filepath.Join(checkout, test.Name()), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		if err != nil {
+			return fmt.Errorf("不能覆盖已有验收文件")
+		}
+		_, err = f.Write(body)
+		if closeErr := f.Close(); err == nil {
+			err = closeErr
+		}
+		if err != nil {
+			return err
+		}
+		count++
+	}
+	if count == 0 {
+		return fmt.Errorf("缺少独立验收测试")
+	}
+	return nil
+}

@@ -1,110 +1,37 @@
-# Local Build & Multi-Node Rolling Upgrade (`alex upgrade`)
+# 从 Alex 2 迁移到 Alex 3
 
-`alex upgrade` provides a single, portable self-hosted workflow to rebuild Alex from source, atomically swap the installed binary, restart local services, verify `/healthz`, and roll out cross-compiled binaries to remote Nodes over SSH.
+Alex 3 使用独立的数据目录、命令和节点协议。旧 Hub 程序、配置、原数据库和更新器需要成套保留。请先在临时目录演练。
 
-## Quick Start
+## 1. 检查和备份
 
-Use `alex upgrade --local-only --dry-run` to preview a local upgrade, then `alex upgrade --local-only` to apply it. This keeps local service and signing settings, skips every configured remote Node, and rejects conflicting `--remote` or `--skip-local` arguments. The default command below also rolls out to all remotes listed in the deployment configuration.
+用旧版命令检查运行情况。等待在途任务落到终态，停止接收新请求，保留每台机器的配置、执行器工作树、配对文件、凭据和启动服务。用旧版支持的 `alex backup --include-history --dest PATH` 制作私有备份，检查摘要，在新的空目录中验证数据库、附件和原有访问能力。确认能回滚后再替换服务。
 
-```bash
-# Build web + Go binary, atomically install to ~/.local/bin/alex,
-# auto-detect & restart local launchd / systemd --user services, and poll /healthz
-alex upgrade
+## 2. 离线导入
 
-# Equivalent Makefile wrapper
-make upgrade
+使用已构建的 v3 程序，在独立的 v3 目录中运行。源目录是已验证的旧 Hub 快照，包含 `db/alex.db` 和 `blobs/artifacts`，不传旧库给 v3 的运行时存储层。
 
-# Preview every step without modifying binaries or restarting services
-alex upgrade --dry-run
-
-# Override local target binary or skip frontend rebuild
-alex upgrade --bin /usr/local/bin/alex --skip-web
+```sh
+export ALEX_HOME="$HOME/.alex/v3"
+./bin/alex hub init
+./bin/alex hub import-v2 --source "$OLD_HUB_SNAPSHOT"
 ```
 
-## macOS Code Signing (Avoiding Repeated Local Network Prompts)
+如需保留原有的本人登录权限，在导入命令上明确添加 `--owner-access`。仅复制仍然有效的、未限制到任务或工具的本人凭据校验信息和关联的浏览器会话。已存在的身份库不会被覆盖。历史只导入一次，相同数据可重复核对，源发生改变时使用新的目标目录。历史附件按内容摘要复核。
 
-Each ad-hoc Go rebuild produces a new CDHash, which causes macOS to repeatedly prompt for Local Network access when restarting `alex hub` or `alex node`.
+## 3. 上线和回读
 
-Create a persistent self-signed **Code Signing** certificate once:
+先用回环端口访问，检查 `/healthz`、页面版本、总台、进度、对话、旧版只读入口及附件。不要把旧定时器、待审批请求、执行队列和机器人配置作为指令重放。旧版 Node 与 v3 不通用，在原服务停下后逐台替换程序和启动参数。旧的自动更新器一同停用。
 
-1. Open **Keychain Access** → **Certificate Assistant** → **Create a Certificate...**
-2. Set **Name** to a stable label (for example `Alex Local Codesign`).
-3. Set **Identity Type** to `Self Signed Root` and **Certificate Type** to `Code Signing`.
-4. Click **Create** and trust the certificate for Code Signing in your login keychain.
+私有站点在受控反向代理后终止 TLS，示例地址使用保留的文档地址。代理须保留 Host，覆盖来源协议为 HTTPS，允许 WebSocket 升级，并停用事件流缓冲。
 
-Then pass the identity via CLI flag, environment variable, or `$ALEX_HOME/deploy.toml`:
-
-```bash
-export ALEX_CODESIGN_IDENTITY="Alex Local Codesign"
-alex upgrade
-
-# Or explicitly on the command line:
-alex upgrade --codesign-identity "Alex Local Codesign"
+```sh
+./bin/alex hub serve --addr 127.0.0.1:9740,192.0.2.20:9740 --local-node=false \
+  --owner-origin https://alex.example.org --trusted-proxy 192.0.2.10/32
+./bin/alex node up --name workstation --hub-url https://alex.example.org
 ```
 
-When set on macOS (`darwin`), `alex upgrade` automatically runs `codesign --force --sign <identity>` on the newly compiled temporary binary **before** atomically renaming it into place.
+最后一条需要该设备已有独立凭据。新设备通过网页「节点」获取一次性配对指令。不要把明文凭据放入脚本、进程参数或 Git。
 
-## Local Service Detection & Restart
+## 4. 失败恢复
 
-By default (`--no-restart=false`), `alex upgrade` detects and restarts local Alex services (Hub before Node):
-
-- **macOS (`launchd`)**: scans `~/Library/LaunchAgents/*alex*.plist` and runs `launchctl kickstart -k gui/<uid>/<label>`.
-- **Linux (`systemd --user`)**: queries `systemctl --user list-unit-files --type=service` for units containing `alex` and runs `systemctl --user restart <unit>`.
-
-Override auto-detection with `--services`:
-
-```bash
-alex upgrade --services com.example.alex-hub,com.example.alex-node
-```
-
-After restarting local services, `alex upgrade` polls `--healthz-url` (default `http://127.0.0.1:9740/healthz`) until `{"status":"ok"}` is returned or `--healthz-timeout` (default `30s`) elapses.
-
-## Multi-Node Rolling Upgrade
-
-Remote nodes are configured via a **local, untracked** TOML file (default `$ALEX_HOME/deploy.toml`, or pass `--config <path>`) and/or repeatable `--remote` CLI flags. Never commit personal hostnames, IPs, paths, or tokens to git.
-
-### Example `$ALEX_HOME/deploy.toml`
-
-```toml
-bin = "~/.local/bin/alex"
-codesign_identity = "Alex Local Codesign"
-healthz_url = "http://127.0.0.1:9740/healthz"
-healthz_timeout = "30s"
-
-# Optional: verify remote nodes reconnect as "online" via Hub API
-# hub_url = "http://127.0.0.1:9740"
-# hub_token = "" # Prefer exporting ALEX_HUB_TOKEN instead of storing in a file
-
-[[remotes]]
-name = "linux-worker-1"
-ssh = "ops@node1.example.com"
-platform = "linux/amd64"
-bin = "/home/ops/.local/bin/alex"
-service = "alex-node.service"
-manager = "systemd-user" # systemd-user | systemd | launchd
-node_id = "linux-worker-1"
-
-[[remotes]]
-name = "mac-worker-1"
-ssh = "ops@node2.example.com"
-platform = "darwin/arm64"
-bin = "$HOME/.local/bin/alex"
-service = "io.example.alex-node"
-manager = "launchd"
-node_id = "mac-worker-1"
-codesign_identity = "Alex Local Codesign"
-```
-
-### Inline `--remote` Flag
-
-```bash
-alex upgrade \
-  --remote ssh=ops@node1.example.com,platform=linux/amd64,service=alex-node.service,node=linux-worker-1 \
-  --remote ssh=ops@node2.example.com,platform=darwin/arm64,service=io.example.alex-node,manager=launchd
-```
-
-### Rolling Upgrade Sequence
-
-1. **Deduplicated cross-compilation**: builds once per unique `(GOOS/GOARCH, codesign_identity)` combination (`CGO_ENABLED=0`) with `-ldflags` injecting `version`, `commit`, and `buildDate`.
-2. **Safe transfer & atomic swap**: uploads each binary via `scp` to a sibling temp file in the remote target directory, sets `0755`, and atomically `mv -f`s it into place before restarting the remote service.
-3. **Post-restart verification**: verifies remote `<bin> version --json` matches the built commit, checks the remote service is active, and (when `node_id` and `ALEX_HUB_TOKEN` / `--token` are provided) polls `GET /api/v1/nodes` until the node reports `state == "online"`.
+如启动、鉴权、节点注册或历史核对失败，停止本次新启动的 Hub 与 Node，保留新数据供核对。恢复备份中的原启动文件、原版本程序、原数据目录与原节点配置，重新检查节点、身份和健康状态。切换后如果已有新操作，先核对这些操作的结果，不自动重放。

@@ -1,0 +1,213 @@
+package hub
+
+import (
+	"bytes"
+	"compress/gzip"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/open-alex/alex/internal/store"
+)
+
+func newTestFeishuHub(t *testing.T) (*Hub, *store.Vault) {
+	t.Helper()
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "alex.db")
+	st, err := store.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	key, _, err := store.GenerateRecoveryKey()
+	if err != nil {
+		t.Fatalf("gen key: %v", err)
+	}
+	vault, err := store.NewVault(st, key)
+	if err != nil {
+		t.Fatalf("new vault: %v", err)
+	}
+	h := New(st, vault, Config{HomeDir: t.TempDir()})
+	t.Cleanup(func() { h.StopFeishu(context.Background()) })
+	return h, vault
+}
+
+func TestFeishuRegistrationAndVaultAndUnbind(t *testing.T) {
+	var pollStep atomic.Int32
+	var larkSwitched atomic.Bool
+
+	feishuMock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != feishuRegEndpointPath {
+			http.NotFound(w, r)
+			return
+		}
+		_ = r.ParseForm()
+		switch r.Form.Get("action") {
+		case "begin":
+			if r.Form.Get("archetype") != "PersonalAgent" {
+				t.Errorf("expected archetype=PersonalAgent, got %q", r.Form.Get("archetype"))
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"device_code":               "dev-code-123",
+				"verification_uri_complete": "https://open.feishu.cn/page/launcher?user_code=ALEX-9X",
+				"user_code":                 "ALEX-9X",
+				"interval":                  5,
+				"expires_in":                600,
+			})
+		case "poll":
+			n := pollStep.Add(1)
+			if n == 1 {
+				w.WriteHeader(http.StatusBadRequest)
+				_ = json.NewEncoder(w).Encode(map[string]any{"error": "authorization_pending"})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"error":     "authorization_pending",
+				"user_info": map[string]any{"tenant_brand": "lark"},
+			})
+		}
+	}))
+	defer feishuMock.Close()
+
+	larkMock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		if r.Form.Get("action") == "poll" && r.Form.Get("device_code") == "dev-code-123" {
+			larkSwitched.Store(true)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"client_id":     "cli_test_app_123",
+				"client_secret": "super-secret-never-leak",
+				"user_info": map[string]any{
+					"open_id":      "ou_owner_abc",
+					"tenant_brand": "lark",
+				},
+			})
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer larkMock.Close()
+
+	h, vault := newTestFeishuHub(t)
+	h.feishuMgr.mu.Lock()
+	h.feishuMgr.regBaseURL = feishuMock.URL
+	h.feishuMgr.regLarkURL = larkMock.URL
+	h.feishuMgr.regHTTPClient = feishuMock.Client()
+	h.feishuMgr.mu.Unlock()
+
+	ctx := context.Background()
+	start, err := h.StartFeishuRegistration(ctx, "Alex Bot", "feishu")
+	if err != nil {
+		t.Fatalf("start registration: %v", err)
+	}
+	if !strings.HasPrefix(start.QRSVG, "<svg") {
+		t.Fatalf("expected SVG QR, got %q", start.QRSVG[:min(40, len(start.QRSVG))])
+	}
+	parsed, err := url.Parse(start.CreateURL)
+	if err != nil {
+		t.Fatalf("parse create_url: %v", err)
+	}
+	addonsB64 := parsed.Query().Get("addons")
+	rawGz, err := base64.RawURLEncoding.DecodeString(addonsB64)
+	if err != nil {
+		t.Fatalf("decode addons: %v", err)
+	}
+	gz, err := gzip.NewReader(bytes.NewReader(rawGz))
+	if err != nil {
+		t.Fatalf("gzip addons: %v", err)
+	}
+	addonsJSON, _ := io.ReadAll(gz)
+	_ = gz.Close()
+	if !strings.Contains(string(addonsJSON), "im.message.receive_v1") {
+		t.Fatalf("addons missing im.message.receive_v1: %s", string(addonsJSON))
+	}
+
+	// Poll 1: pending
+	p1, err := h.PollFeishuRegistration(ctx, start.SessionID)
+	if err != nil || p1.Status != "pending" {
+		t.Fatalf("expected pending, got %+v err=%v", p1, err)
+	}
+	// Poll 2: auto-switches to Lark domain and completes
+	p2, err := h.PollFeishuRegistration(ctx, start.SessionID)
+	if err != nil || p2.Status != "completed" {
+		t.Fatalf("expected completed, got %+v err=%v", p2, err)
+	}
+	if !larkSwitched.Load() {
+		t.Fatalf("expected cross-region switch to lark endpoint")
+	}
+	if p2.AppID != "cli_test_app_123" || p2.OwnerOpenID != "ou_owner_abc" || p2.Brand != "lark" {
+		t.Fatalf("unexpected completed view: %+v", p2)
+	}
+	viewBytes, _ := json.Marshal(p2)
+	if strings.Contains(string(viewBytes), "super-secret-never-leak") {
+		t.Fatalf("AppSecret leaked in poll response JSON!")
+	}
+	sec, _, err := vault.GetSecret(ctx, feishuAppSecretVaultKey)
+	if err != nil || sec != "super-secret-never-leak" {
+		t.Fatalf("expected AppSecret encrypted in Vault, got %q err=%v", sec, err)
+	}
+
+	// Unbind erases secret from Vault
+	if err := h.UnbindFeishu(ctx); err != nil {
+		t.Fatalf("unbind: %v", err)
+	}
+	cfg := h.GetFeishuConfig(ctx)
+	if cfg.HasAppSecret || cfg.AppID != "" {
+		t.Fatalf("expected cleared config & Vault after unbind, got %+v", cfg)
+	}
+}
+
+func TestFeishuTestConnectionAndErrorHint(t *testing.T) {
+	openMock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/open-apis/auth/v3/tenant_access_token/internal":
+			var body map[string]string
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if body["app_secret"] == "bad-scope" {
+				_ = json.NewEncoder(w).Encode(map[string]any{"code": 99991663, "msg": "permission denied"})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"code": 0, "tenant_access_token": "t-ok"})
+		case "/open-apis/bot/v3/info":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"code": 0,
+				"bot":  map[string]any{"app_name": "Alex Test Bot", "open_id": "ou_bot_77"},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer openMock.Close()
+
+	h, _ := newTestFeishuHub(t)
+	h.feishuMgr.mu.Lock()
+	h.feishuMgr.openBaseURL = openMock.URL
+	h.feishuMgr.regHTTPClient = openMock.Client()
+	h.feishuMgr.mu.Unlock()
+
+	ctx := context.Background()
+	okRes := h.TestFeishuConnection(ctx, FeishuTestRequest{
+		Brand:     "feishu",
+		AppID:     "cli_ok",
+		AppSecret: "good-secret",
+	})
+	if !okRes.OK || okRes.BotName != "Alex Test Bot" || okRes.BotOpenID != "ou_bot_77" {
+		t.Fatalf("expected test connection ok, got %+v", okRes)
+	}
+
+	errRes := h.TestFeishuConnection(ctx, FeishuTestRequest{
+		Brand:     "feishu",
+		AppID:     "cli_ok",
+		AppSecret: "bad-scope",
+	})
+	if errRes.OK || errRes.Code != 99991663 || !strings.Contains(errRes.Hint, "发布") {
+		t.Fatalf("expected actionable Chinese hint for 99991663, got %+v", errRes)
+	}
+}

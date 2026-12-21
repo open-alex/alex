@@ -1,0 +1,399 @@
+import { test, expect, capture } from "./fixture.js";
+import { DatabaseSync } from "node:sqlite";
+import { join } from "node:path";
+async function settle(dialog) {
+  await dialog.evaluate(async (el) => {
+    await new Promise(requestAnimationFrame);
+    await Promise.all(
+      el
+        .getAnimations({ subtree: true })
+        .filter((a) => a.effect.getComputedTiming().iterations !== Infinity)
+        .map((a) => a.finished),
+    );
+  });
+}
+const button = (root, name) => root.getByRole("button", { name, exact: true });
+const headers = { "X-Alex-Web": "1" };
+const current = async (request) =>
+  (await request.get("/api/v1/progress", { headers })).json();
+const create = async (request, title) => {
+  const r = await request.post("/api/v1/missions", {
+    headers,
+    data: { title, goal: title },
+  });
+  expect(r.ok()).toBeTruthy();
+  return (await r.json()).mission.ID;
+};
+const askNow = (home, id) => {
+  const db = new DatabaseSync(join(home, "alex.db"));
+  try {
+    const r = db
+      .prepare(
+        "UPDATE mission_workspace SET control_json=json_set(control_json,'$.ask_at',?) WHERE mission_id=?",
+      )
+      .run(new Date(Date.now() - 2000).toISOString(), id);
+    expect(r.changes).toBe(1);
+  } finally {
+    db.close();
+  }
+};
+
+for (const mobile of [false, true]) {
+  test(
+    (mobile ? "手机" : "桌面") +
+      "进度入口、登记等待、满一小时后延长和自然语言干预",
+    async ({ page, request, hubHome }) => {
+      if (mobile) await page.setViewportSize({ width: 390, height: 844 });
+      const a = await create(request, "构建通过后发版");
+      const b = await create(request, "发版后的检查");
+      await page.goto("/missions/" + b);
+      await button(page, "等条件再开始").click();
+      const d = page.getByRole("dialog", { name: "等条件再开始" });
+      await d.getByRole("combobox", { name: "等什么" }).click();
+      await page.getByRole("option", { name: "另一个事项完成" }).click();
+      await d.getByRole("combobox", { name: "前置事项" }).click();
+      await page.getByRole("option", { name: "构建通过后发版" }).click();
+      await d.getByLabel("满足后做什么").fill("验证版本");
+      await button(d, "登记等待").click();
+      await expect(page.getByText(/已登记等待，条件是/)).toBeVisible();
+      expect((await current(request)).waiting[0].mission_id).toBe(b);
+      await page.goto("/");
+      const strip = page.locator("[data-progress-strip]");
+      await expect(strip.getByRole("link", { name: /等条件/ })).toContainText(
+        "发版后的检查",
+      );
+      if (mobile) await button(page, "更多页面").click();
+      await page.getByRole("link", { name: "进度", exact: true }).click();
+      await expect(page).toHaveURL(/\/progress/);
+      if (mobile) await page.getByRole("tab", { name: /等条件/ }).click();
+      const waiting = page.locator("[data-progress-lane=waiting]");
+      await expect(waiting).toContainText("构建通过后发版");
+      await capture(page, "wait");
+      askNow(hubHome, b);
+      await page.reload();
+      if (mobile) await page.getByRole("tab", { name: /等你/ }).click();
+      const card = page
+        .locator("[data-progress-lane=owner] article")
+        .filter({ hasText: "发版后的检查" });
+      await expect(card).toContainText("没有新进展");
+      await button(card, "再等多久").click();
+      const extend = page.getByRole("dialog", { name: "再等多久" });
+      await extend.getByLabel("时长").fill("2");
+      await settle(extend);
+      await capture(page, "extend");
+      await button(extend, "确认延长").click();
+      await expect(page.getByText(/已延长等待/)).toBeVisible();
+      const delayed = await current(request);
+      expect(
+        new Date(delayed.waiting[0].ask_at).getTime() - Date.now(),
+      ).toBeGreaterThan(7190000);
+      expect(delayed.owner.every((i) => i.mission_id !== b)).toBe(true);
+      askNow(hubHome, b);
+      await page.reload();
+      if (mobile) await page.getByRole("tab", { name: /等你/ }).click();
+      await button(card, "直接干预").click();
+      const answer = page.getByRole("dialog", { name: "直接干预" });
+      await answer.getByLabel("你希望怎么做").fill("先核对本地已发布版本");
+      await settle(answer);
+      await capture(page, "intervene");
+      await button(answer, "交给原事项").click();
+      await expect(page.getByText("已把这条指令交给原事项。")).toBeVisible();
+      const detail = async () =>
+        (await request.get("/api/v1/missions/" + b, { headers })).json();
+      await expect
+        .poll(async () => (await detail()).mailbox?.[0]?.status, {
+          timeout: 14000,
+        })
+        .toBe("done");
+      expect((await detail()).mailbox[0].instruction).toBe(
+        "先核对本地已发布版本",
+      );
+      expect((await detail()).mailbox).toHaveLength(1);
+      expect((await current(request)).waiting).toHaveLength(0);
+      expect(
+        await page
+          .locator("main")
+          .evaluate((el) => el.scrollWidth - el.clientWidth),
+      ).toBeLessThanOrEqual(1);
+      const condition = (await current(request)).conditions.find(
+        (w) => w.mission_id === b,
+      );
+      expect(condition).toMatchObject({ state: "intervened", count: 0 });
+      expect(condition.next_at).toBeUndefined();
+      await page.goto("/automations");
+      const history = page.locator("[data-mission-waits]");
+      await history.locator("summary").first().click();
+      await expect(history).toContainText("已人工接管");
+      await expect(history).toContainText("原条件没有触发");
+      await expect(history).not.toContainText(/已唤醒|下次检查/);
+      expect(a).not.toBe(b);
+    },
+  );
+}
+
+test("总台一句话建项目并绑定原会话，查全局进度无需模型", async ({
+  page,
+  request,
+}) => {
+  await page.goto("/");
+  const input = page.locator("main textarea:visible");
+  await input.fill("开始做一个新任务，先帮我创建一个项目");
+  await button(page, "发送").click();
+  await expect(page).toHaveURL(/\/c\/thr_/);
+  await expect(page.getByText(/已创建项目/)).toBeVisible();
+  const thread = page.url().split("/").at(-1);
+  const project = (
+    await (await request.get("/api/v1/projects", { headers })).json()
+  )[0];
+  const detail = await (await request.get("/api/v1/threads/" + thread)).json();
+  expect(detail.thread.MissionID).toBe(project.mission_ids[0]);
+  await page.getByRole("link", { name: "查看关联事项" }).click();
+  await expect(page).toHaveURL(/\/missions\/mis_/);
+  await page.goto("/");
+  const start = Date.now();
+  await input.fill("现在在做什么，哪些做了，哪些还没做");
+  await button(page, "发送").click();
+  await expect(page.locator("[data-route-banner]")).toContainText(project.name);
+  const banner = page.locator("[data-route-banner]");
+  await expect(banner).toContainText("等你 · 0");
+  await expect(
+    banner.getByRole("link", { name: "待开始 · 1" }),
+  ).toHaveAttribute("href", "/progress?show=idle");
+  expect(Date.now() - start).toBeLessThan(10000);
+  expect(
+    (await (await request.get("/api/v1/threads")).json()).threads,
+  ).toHaveLength(1);
+  expect(
+    (await (await request.get("/api/v1/status")).json()).telemetry.event_count,
+  ).toBe(0);
+  await capture(page, "status");
+  await banner.getByRole("link", { name: "待开始 · 1" }).click();
+  const idle = page.locator("[data-progress-state=idle]");
+  await expect(idle.locator("article")).toBeInViewport();
+  await expect(idle.locator("article")).toContainText(project.name);
+});
+test("运行中未挂事项的会话显示在正在做，审批进入等你，结束后折叠", async ({
+  page,
+  request,
+}) => {
+  const started = await request.post("/api/v1/chat/send", {
+    data: { prompt: "独立测试 [FAKE:SLOW]", harness: "fake" },
+  });
+  const id = (await started.json()).thread_id;
+  await request.post("/api/v1/chat/send", {
+    data: { prompt: "需要决策 [FAKE:APPROVAL]", harness: "fake" },
+  });
+  await page.goto("/progress");
+  await expect(page.locator("[data-progress-lane=doing]")).toContainText(
+    "独立测试",
+  );
+  await expect(page.locator("[data-progress-lane=owner]")).toContainText(
+    "需要决策",
+  );
+  await capture(page, "active");
+  await button(page, "飞书摘要").click();
+  await expect(page.getByRole("dialog")).toContainText("独立测试");
+  await page.keyboard.press("Escape");
+  await page.goto("/c/" + id);
+  await button(page, "中断执行").click();
+  await expect(button(page, "中断执行")).toBeHidden();
+  await page.goto("/progress");
+  await expect(
+    page.locator("details summary").filter({ hasText: "已结束的未关联对话" }),
+  ).toBeVisible();
+  await expect(page.getByText(/独立测试/)).toBeHidden();
+  await page
+    .locator("details summary")
+    .filter({ hasText: "已结束的未关联对话" })
+    .click();
+  await expect(page.getByRole("link", { name: /独立测试/ })).toBeVisible();
+});
+test("从对话一句话启动目标并回到执行记录，等待实际有回执", async ({
+  page,
+  request,
+}) => {
+  await page.goto("/c");
+  const input = page.locator("textarea:visible");
+  await input.fill("继续帮我把这个项目做好");
+  await button(page, "发送消息").click();
+  await expect(page.getByText(/ack: .*继续帮我把这个项目做好/)).toBeVisible();
+  const thread = page.url().split("/").at(-1);
+  const m = (await (await request.get("/api/v1/threads/" + thread)).json())
+    .thread.MissionID;
+  expect(m).toBeTruthy();
+  await input.fill("等 2 小时后再检查进度");
+  await button(page, "发送消息").click();
+  await expect(page.getByText(/已登记等待/)).toBeVisible();
+  await page.reload();
+  await expect(page.getByText(/到点自动继续/)).toBeVisible();
+  const state = await current(request);
+  expect(state.waiting[0].mission_id).toBe(m);
+  expect(state.waiting[0].thread_id).toBe(thread);
+});
+
+test("原对话提问可直接回复中文时长，过期后再发自然语言会取消等待并执行一次", async ({
+  page,
+  request,
+  hubHome,
+}) => {
+  await page.goto("/c");
+  const input = page.locator("textarea:visible");
+  const send = async (text) => {
+    await input.fill(text);
+    await button(page, "发送消息").click();
+    await expect(input).toHaveValue("");
+  };
+  await send("等 2 小时后再确认交付物");
+  await expect(page.getByText(/已登记等待/)).toBeVisible();
+  const item = (await current(request)).waiting[0];
+  askNow(hubHome, item.mission_id);
+  await page.reload();
+  await expect(
+    page.getByRole("region", { name: "这件事等你决定" }),
+  ).toBeVisible();
+  await send("再等半小时");
+  await expect(page.getByText(/已延长等待/)).toBeVisible();
+  const delayed = (await current(request)).waiting[0];
+  expect(+new Date(delayed.ask_at) - Date.now()).toBeGreaterThan(1780000);
+  expect(+new Date(delayed.ask_at) - Date.now()).toBeLessThanOrEqual(1800000);
+  askNow(hubHome, item.mission_id);
+  await page.reload();
+  await send("先查本地记录");
+  const last = page.locator("[data-turn-answer]").last();
+  await expect(last).toContainText(/ack: /);
+  await expect(last).toContainText("先查本地记录");
+  await expect(last).not.toContainText("登记的等待条件已满足");
+  expect((await current(request)).waiting).toHaveLength(0);
+  const detail = await (
+    await request.get("/api/v1/missions/" + item.mission_id, { headers })
+  ).json();
+  expect(detail.mailbox).toHaveLength(1);
+  expect(detail.mailbox[0].instruction).toBe("先查本地记录");
+});
+
+test("停滞时的人工指令立即送进正在执行的原会话", async ({
+  page,
+  request,
+  hubHome,
+}) => {
+  await page.goto("/c");
+  const input = page.locator("textarea:visible");
+  await input.fill("持续推进这个工作 [FAKE:SLOW]");
+  await button(page, "发送消息").click();
+  await expect(button(page, "中断执行")).toBeVisible();
+  const ongoing = (await current(request)).doing[0];
+  expect(ongoing.mission_id).toBeTruthy();
+  askNow(hubHome, ongoing.mission_id);
+  await page.reload();
+  await button(page, "直接干预").click();
+  const d = page.getByRole("dialog", { name: "直接干预" });
+  await d.getByLabel("你希望怎么做").fill("先回报现在的情况");
+  await button(d, "交给原事项").click();
+  await expect(page.getByText(/STEER_APPLIED: 先回报现在的情况/)).toBeVisible();
+  expect((await current(request)).owner).toHaveLength(0);
+  await button(page, "中断执行").click();
+});
+
+for (const mobile of [false, true]) {
+  test(
+    (mobile ? "手机" : "桌面") +
+      "进度摘要明确还有几项，同名目标能区分并打开被省略的那条",
+    async ({ page, request }) => {
+      if (mobile) await page.setViewportSize({ width: 390, height: 844 });
+      const oldest = await create(request, "需要核对的最早一项");
+      for (let i = 0; i < 4; i++)
+        await create(request, "继续帮我把这个项目做好");
+      const initial = await current(request);
+      expect(initial.owner).toHaveLength(5);
+      expect(initial.owner.at(-1).mission_id).toBe(oldest);
+      const prompt = "现在在做什么，哪些做了，哪些还没做";
+      await page.goto(mobile ? "/c" : "/");
+      const input = page.locator("main textarea:visible");
+      await input.fill(prompt);
+      const start = Date.now();
+      await button(page, mobile ? "发送消息" : "发送").click();
+      const reply = page
+        .locator(mobile ? "[data-turn-answer]" : "[data-route-banner]")
+        .last();
+      await expect(reply).toContainText("等你 · 5");
+      const more = reply.getByRole("link", { name: "另有 1 项，查看全部" });
+      await expect(more).toHaveAttribute("href", "/progress?show=owner");
+      expect(Date.now() - start).toBeLessThan(10000);
+      const duplicates = reply.getByRole("link", {
+        name: /继续帮我把这个项目做好/,
+      });
+      await expect(duplicates).toHaveCount(4);
+      expect(new Set(await duplicates.allTextContents()).size).toBe(4);
+      for (let i = 0; i < 4; i++) {
+        await expect(duplicates.nth(i)).toHaveAttribute(
+          "href",
+          "/missions/" + initial.owner[i].mission_id,
+        );
+      }
+      await capture(page, "summary");
+      await more.click();
+      await expect(page).toHaveURL(/\/progress\?show=owner$/);
+      const lane = page.locator("[data-progress-lane=owner]");
+      await expect(lane).toBeVisible();
+      await expect(lane.locator("[data-progress-card]")).toHaveCount(5);
+      const hidden = lane
+        .locator("article")
+        .filter({ hasText: "需要核对的最早一项" });
+      await hidden.getByRole("link", { name: "事项详情" }).click();
+      await expect(page).toHaveURL(new RegExp("/missions/" + oldest + "$"));
+      expect(
+        (await (await request.get("/api/v1/status")).json()).telemetry
+          .event_count,
+      ).toBe(0);
+    },
+  );
+}
+
+for (const width of [1440, 390]) {
+  test(
+    width + "px 总台查询后整段进度可见，底部输入框不遮住最后一项",
+    async ({ page, request, baseURL }) => {
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+      for (let i = 0; i < 5; i++)
+        await create(
+          request,
+          "同类审计先 hold 住，等 266f4d2 推到 origin 之后再开始",
+        );
+      for (let i = 1; i <= 3; i++) {
+        const mid = await create(
+          request,
+          "第 " + i + " 个版本已完成交接，继续核对剩余交付清单和当前节点",
+        );
+        const r = await request.post("/api/v1/missions/" + mid + "/workspace", {
+          headers: { ...headers, Origin: baseURL },
+          data: { action: "complete", checked: [], revision: 1 },
+        });
+        expect(r.ok()).toBeTruthy();
+      }
+      await page.goto("/");
+      await page
+        .locator("[data-progress-strip]")
+        .getByRole("link", { name: /等你/ })
+        .waitFor();
+      const input = page.locator("main textarea:visible");
+      await input.fill("现在在做什么，哪些做了，哪些还没做");
+      await button(page, "发送").click();
+      const block = page.locator("[data-route-banner]");
+      await expect(block.locator("strong")).toHaveText([
+        "正在做 · 0",
+        "等你 · 5",
+        "等条件 · 0",
+        "刚完成 · 3",
+      ]);
+      const full = block.locator('a[href="/progress?show=done"]');
+      await expect(full).toContainText("另有 1 项");
+      await expect(block).toBeInViewport({ ratio: 0.995 });
+      await expect(block.locator("li").last()).toBeInViewport({ ratio: 0.99 });
+      await capture(page, "overview-full-answer");
+      await full.click();
+      await expect(
+        page.locator("[data-progress-lane=done] article"),
+      ).toHaveCount(3);
+    },
+  );
+}

@@ -1,750 +1,646 @@
 package domain
 
 import (
+	"crypto/rand"
 	"strings"
+	"sync"
 	"time"
-	"uuid"
+
+	"github.com/oklog/ulid/v2"
 )
 
-// DefaultRunStallTimeout is the maximum quiet period before requesting a decision.
-const DefaultRunStallTimeout = 15 * time.Minute
-
-const (
-	// DefaultTenantID is used in single-tenant mode while keeping multi-tenant schema intact.
-	DefaultTenantID = "default"
-	// DefaultOwnerUserID is the initial owner user ID in single-tenant mode.
-	DefaultOwnerUserID = "owner"
-	// DefaultSpaceID is the legacy fallback isolation space ID kept for compatibility when
-	// callers omit space_id outside a Space lookup (upgraded instances keep personal as default).
-	DefaultSpaceID = "personal"
-	// SeedDefaultSpaceID is the neutral default space ID seeded on brand-new installations.
-	SeedDefaultSpaceID = "default"
-	// SharedSpaceID holds cross-space reusable skills and shared knowledge docs.
-	SharedSpaceID = "shared"
+var (
+	entropyMu sync.Mutex
+	entropy   = ulid.Monotonic(rand.Reader, 0)
 )
 
-// NewID generates a time-ordered RFC 9562 UUIDv7 string for B-tree index locality.
-func NewID() string {
-	return uuid.NewV7().String()
-}
-
-// AuthScope carries tenant and user context through every repository and engine call.
-type AuthScope struct {
-	TenantID string
-	UserID   string
-}
-
-// DefaultAuthScope returns the single-tenant owner scope.
-func DefaultAuthScope() AuthScope {
-	return AuthScope{
-		TenantID: DefaultTenantID,
-		UserID:   DefaultOwnerUserID,
+// NewID generates a time-ordered ULID string with an entity prefix (e.g., "agt_...").
+func NewID(prefix string) string {
+	entropyMu.Lock()
+	defer entropyMu.Unlock()
+	id := ulid.MustNew(ulid.Timestamp(time.Now().UTC()), entropy)
+	if prefix == "" {
+		return id.String()
 	}
+	return prefix + "_" + id.String()
 }
 
-// Visibility controls physical access boundaries across MCP and memory queries.
-type Visibility string
-
-// Visibility levels enforced across MCP and memory queries.
-const (
-	VisibilityPrivate      Visibility = "private"
-	VisibilitySpace        Visibility = "space"
-	VisibilityExternalSafe Visibility = "external_safe"
+type (
+	AgentID    string
+	PersonaID  string
+	OwnerID    string
+	NodeID     string
+	WorkdirID  string
+	ChatID     string
+	ThreadID   string
+	SessionID  string
+	MissionID  string
+	RevisionID string
+	TaskID     string
+	ApprovalID string
+	TriggerID  string
+	MessageID  string
+	OutboxID   string
 )
 
-// AllowedVisibilities returns the hierarchical set of visibility tiers visible to caller.
-func AllowedVisibilities(caller Visibility) []Visibility {
-	switch caller {
-	case VisibilityPrivate:
-		return []Visibility{VisibilityPrivate, VisibilitySpace, VisibilityExternalSafe}
-	case VisibilitySpace:
-		return []Visibility{VisibilitySpace, VisibilityExternalSafe}
-	case VisibilityExternalSafe:
-		return []Visibility{VisibilityExternalSafe}
+type HarnessKind string
+
+const (
+	HarnessCC    HarnessKind = "cc"
+	HarnessCodex HarnessKind = "codex"
+	HarnessAgy   HarnessKind = "agy"
+	HarnessPi    HarnessKind = "pi"
+	HarnessFake  HarnessKind = "fake"
+)
+
+type PermissionMode string
+
+const (
+	PermDefault     PermissionMode = "default"
+	PermAcceptEdits PermissionMode = "accept_edits"
+	PermBypass      PermissionMode = "bypass"
+	PermPlan        PermissionMode = "plan"
+)
+
+// NormalizePermissionMode maps camelCase/alias permission mode strings onto canonical values.
+func NormalizePermissionMode(raw PermissionMode) PermissionMode {
+	switch strings.ToLower(strings.TrimSpace(string(raw))) {
+	case "", "default", "ask", "on-request", "on_request":
+		return PermDefault
+	case "accept_edits", "acceptedits", "accept-edits", "auto_edit", "auto-edit", "edit":
+		return PermAcceptEdits
+	case "plan", "readonly", "read-only", "read_only":
+		return PermPlan
+	case "bypass", "bypasspermissions", "bypass_permissions", "bypass-permissions", "yolo", "full_auto", "full-auto", "danger-full-access":
+		return PermBypass
 	default:
-		return nil
+		return PermDefault
 	}
 }
 
-// VisibilityAllows reports whether a caller with ceiling visibility caller may read or emit target.
-func VisibilityAllows(caller, target Visibility) bool {
-	switch caller {
-	case VisibilityPrivate:
-		return target == VisibilityPrivate || target == VisibilitySpace || target == VisibilityExternalSafe
-	case VisibilitySpace:
-		return target == VisibilitySpace || target == VisibilityExternalSafe
-	case VisibilityExternalSafe:
-		return target == VisibilityExternalSafe
-	default:
-		return false
-	}
-}
+type SessionStatus string
 
-// IdentityMode distinguishes bot actions from owner-delegated self-account signals.
-type IdentityMode string
-
-// IdentityMode values classify event and channel actors.
 const (
-	IdentitySystem IdentityMode = "system"
-	IdentityOwner  IdentityMode = "owner"
-	IdentityBot    IdentityMode = "bot"
-	IdentitySelf   IdentityMode = "self"
+	SessionStarting         SessionStatus = "starting"
+	SessionRunning          SessionStatus = "running"
+	SessionWaitingApproval  SessionStatus = "waiting_approval"
+	SessionPausedQuota      SessionStatus = "paused_quota"
+	SessionCompleted        SessionStatus = "completed"
+	SessionFailed           SessionStatus = "failed"
+	SessionInterrupted      SessionStatus = "interrupted"
+	SessionOutcomeUnknown   SessionStatus = "outcome_unknown"
+	SessionDetachedExternal SessionStatus = "detached_external"
 )
 
-// Space is a generic logical isolation boundary without fixed business semantics.
-type Space struct {
-	ID               string
-	TenantID         string
-	OwnerUserID      string
+type SlotState string
+
+const (
+	SlotIdle            SlotState = "idle"
+	SlotActive          SlotState = "active"
+	SlotWaitingApproval SlotState = "waiting_approval"
+	SlotQueued          SlotState = "queued"
+	SlotReleased        SlotState = "released"
+)
+
+type MissionStatus string
+
+const (
+	MissionDraft     MissionStatus = "draft"
+	MissionActive    MissionStatus = "active"
+	MissionBlocked   MissionStatus = "blocked"
+	MissionCompleted MissionStatus = "completed"
+	MissionArchived  MissionStatus = "archived"
+)
+
+type TaskStatus string
+
+const (
+	TaskPending         TaskStatus = "pending"
+	TaskInProgress      TaskStatus = "in_progress"
+	TaskWaitingApproval TaskStatus = "waiting_approval"
+	TaskDone            TaskStatus = "done"
+	TaskFailed          TaskStatus = "failed"
+	TaskBlocked         TaskStatus = "blocked"
+)
+
+type ApprovalKind string
+
+const (
+	ApprovalToolPerm     ApprovalKind = "tool_perm"
+	ApprovalPlanConfirm  ApprovalKind = "plan_confirm"
+	ApprovalSecretAccess ApprovalKind = "secret_access"
+)
+
+type ApprovalStatus string
+
+const (
+	ApprovalPending  ApprovalStatus = "pending"
+	ApprovalApproved ApprovalStatus = "approved"
+	ApprovalDenied   ApprovalStatus = "denied"
+	ApprovalExpired  ApprovalStatus = "expired"
+)
+
+type ErrorClass string
+
+const (
+	ErrNone          ErrorClass = "none"
+	ErrRateLimit     ErrorClass = "rate_limit"
+	ErrQuotaExhaust  ErrorClass = "quota_exhausted"
+	ErrAuthInvalid   ErrorClass = "auth_invalid"
+	ErrAPI5xx        ErrorClass = "api_5xx"
+	ErrProtocol      ErrorClass = "protocol_error"
+	ErrTimeout       ErrorClass = "timeout"
+	ErrPolicyBlocked ErrorClass = "policy_blocked"
+)
+
+type NodeStatus string
+
+const (
+	NodeOnline  NodeStatus = "online"
+	NodeOffline NodeStatus = "offline"
+)
+
+const (
+	IsolationL0 = "L0"
+	IsolationL1 = "L1"
+)
+
+const (
+	TrustDomainOwner = "owner"
+)
+
+// ExternalTrustDomain returns the immutable trust domain for an external chat.
+func ExternalTrustDomain(chatID string) string {
+	return "ext:" + strings.TrimSpace(chatID)
+}
+
+// IsExternalTrustDomain reports whether td belongs to an external (non-owner) trust domain.
+func IsExternalTrustDomain(td string) bool {
+	return strings.HasPrefix(strings.TrimSpace(td), "ext:")
+}
+
+const (
+	VisibilityExternalSafe = 0
+	VisibilityInternal     = 1
+	VisibilityPrivate      = 2
+)
+
+// NormalizeVisibilityRank clamps unknown/invalid visibility ranks Fail-Closed to VisibilityPrivate.
+func NormalizeVisibilityRank(rank int) int {
+	switch rank {
+	case VisibilityExternalSafe, VisibilityInternal, VisibilityPrivate:
+		return rank
+	default:
+		return VisibilityPrivate
+	}
+}
+
+const (
+	HealthHealthy     = "healthy"
+	HealthDegraded    = "degraded"
+	HealthNeedsAuth   = "needs_auth"
+	HealthRateLimited = "rate_limited"
+	HealthUnavailable = "unavailable"
+	HealthHalfOpen    = "half_open"
+)
+
+type VCSType string
+
+const (
+	VCSGit  VCSType = "git"
+	VCSNone VCSType = "none"
+)
+
+type Agent struct {
+	ID               AgentID
 	Name             string
-	Description      string
-	Tone             string
-	IsDefault        bool
-	NodePolicyMode   NodePolicyMode
-	LockNodeBoundary bool
-	DefaultNodeID    string
-	DefaultRequires  map[string]string
+	SystemPrompt     string
+	DefaultPersonaID PersonaID
+	DefaultModel     string
+	SlotCap          int
 	CreatedAt        time.Time
-	UpdatedAt        time.Time
 }
 
-// Project is an optional long-horizon container (OKR / initiative) inside a Space that aggregates
-// Matters, links Space-scoped Repositories (M:N), and participates in Node policy inheritance.
-type Project struct {
-	ID              string
-	TenantID        string
-	SpaceID         string
-	OwnerUserID     string
-	Slug            string
-	Title           string
-	Description     string
-	BrainPath       string
-	Status          ProjectStatus
-	NodePolicyMode  NodePolicyMode
-	DefaultRequires map[string]string
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
+type Persona struct {
+	ID                   PersonaID
+	AgentID              AgentID
+	Name                 string
+	StylePrompt          string
+	ToolAllow            []string
+	ResponseBudgetTokens int
+	CreatedAt            time.Time
 }
 
-// MatterKind classifies a human work unit.
-type MatterKind string
-
-// MatterKind values classify work units (open-ended; defaults to general).
-const (
-	MatterKindGeneral  MatterKind = "general"
-	MatterKindTodo     MatterKind = "todo"
-	MatterKindCoding   MatterKind = "coding"
-	MatterKindDesign   MatterKind = "design"
-	MatterKindIncident MatterKind = "incident"
-)
-
-// MatterMode distinguishes autonomous execution from interactive Design Mode.
-type MatterMode string
-
-// MatterMode values control execution vs interactive alignment.
-const (
-	MatterModeAuto   MatterMode = "auto"
-	MatterModeDesign MatterMode = "design"
-)
-
-// Directive is a user-pinned requirement or constraint that must never be dropped on handoff.
-type Directive struct {
-	ID        string `json:"id"`
-	Text      string `json:"text"`
-	SourceRef string `json:"source_ref,omitempty"`
-	Pinned    bool   `json:"pinned"`
+type OwnerBinding struct {
+	ID         string
+	OwnerID    OwnerID
+	Channel    string
+	AccountRef string
+	IsVerified bool
+	CreatedAt  time.Time
 }
 
-// Pitfall records a failed attempt or dead end so subsequent harnesses avoid repeating it.
-type Pitfall struct {
-	Tried         string `json:"tried"`
-	FailedBecause string `json:"failed_because"`
-	DoNotRepeat   string `json:"do_not_repeat"`
-}
-
-// ProgressFacts captures deterministic, code-extracted execution state.
-type ProgressFacts struct {
-	Completed    []string `json:"completed,omitempty"`
-	Remaining    []string `json:"remaining,omitempty"`
-	ChangedFiles []string `json:"changed_files,omitempty"`
-	TestStatus   string   `json:"test_status,omitempty"`
-	Artifacts    []string `json:"artifacts,omitempty"`
-}
-
-// ContextPack is the harness-agnostic structured handoff document for a Matter.
-type ContextPack struct {
-	Version            int           `json:"version"`
-	Intent             string        `json:"intent"`
-	Background         string        `json:"background,omitempty"`
-	AcceptanceCriteria []string      `json:"acceptance_criteria,omitempty"`
-	NonGoals           []string      `json:"non_goals,omitempty"`
-	Directives         []Directive   `json:"directives,omitempty"`
-	Pitfalls           []Pitfall     `json:"pitfalls,omitempty"`
-	Progress           ProgressFacts `json:"progress"`
-	Pointers           []string      `json:"pointers,omitempty"`
-}
-
-// Matter is the unified human-facing work unit (from a lightweight todo to multi-stage delivery).
-type Matter struct {
-	ID                     string
-	TenantID               string
-	SpaceID                string
-	ProjectID              string
-	ParentMatterID         string
-	RootMatterID           string
-	ThreadID               string
-	OriginThreadID         string
-	OriginTurnID           string
-	OwnerUserID            string
-	Kind                   MatterKind
-	Mode                   MatterMode
-	State                  MatterState
-	Title                  string
-	SourceChannel          string
-	SourceActor            string
-	SourceRef              string
-	DedupKey               string
-	ContextPack            ContextPack
-	VisibilityCeiling      Visibility
-	Audience               Audience
-	ReadOnlyLocked         bool
-	AllowedToolsRestricted bool
-	AllowedTools           []string
-	MaxBudgetUSD           float64
-	SpentUSD               float64
-	CreatedAt              time.Time
-	UpdatedAt              time.Time
-}
-
-// NodeSelector expresses K8s-lite hard label requirements and soft scheduling preferences.
-type NodeSelector struct {
-	Requires map[string]string `json:"requires,omitempty"`
-	Prefers  map[string]string `json:"prefers,omitempty"`
-}
-
-// Step represents one planned stage inside a Matter's DAG.
-type Step struct {
-	ID                string
-	TenantID          string
-	MatterID          string
-	Name              string
-	State             StepState
-	CapabilityProfile string
-	CapabilityID      string
-	PreferTags        []string
-	PreferredNodeID   string
-	Model             string
-	ReasoningEffort   string
-	Prompt            string
-	Workdir           string
-	RepoDir           string
-	BaseRef           string
-	RepoIDs           []string
-	RepoAccessMode    RepoAccessMode
-	ReadOnly          bool
-	FallbackHarnesses []string
-	NodeSelector      NodeSelector
-	DependsOn         []string
-	MaxHandoffs       int
-	HandoffCount      int
-	MaxAutoFixRounds  int
-	AutoFixCount      int
-	CreatedAt         time.Time
-	UpdatedAt         time.Time
-}
-
-// Run represents a single execution attempt of either a planned Matter Step or a conversational Thread Turn.
-type Run struct {
-	StopRequested     bool
-	ID                string
-	TenantID          string
-	MatterID          string
-	StepID            string
-	ThreadID          string
-	TurnID            string
-	NodeID            string
-	HarnessInstanceID string
-	Model             string
-	ReasoningEffort   string
-	State             RunState
-	ParkedSessionID   string
-	Workdir           string
-	RepoDir           string
-	BaseRef           string
-	WorktreePath      string
-	LastCheckpointRef string
-	ReadOnly          bool
-	FallbackHarnesses []string
-	LastAckedSeq      int64
-	TraceID           string
-	Prompt            string
-	Attachments       []InputAttachment
-	Summary           string
-	ErrorCode         string
-	ErrorMessage      string
-	CacheReadTokens   *int64
-	CacheWriteTokens  *int64
-	ResumeRequested   *bool
-	UsageBasis        string
-	UsageBaseID       string
-	CostSource        string
-	WorktreeScope     string
-	MaskFingerprint   string
-	ToolProfile       string
-	ColdRetry         bool
-	ReportedInput     *int64
-	ReportedOutput    *int64
-	ReportedRead      *int64
-	ReportedWrite     *int64
-	ReportedCost      *float64
-	SessionWorkspace  string
-	TokensIn          int64
-	TokensOut         int64
-	CostUSD           float64
-	StartedAt         *time.Time
-	FinishedAt        *time.Time
-	CreatedAt         time.Time
-	UpdatedAt         time.Time
-}
-
-// IsTurnRun reports whether this Run executes a conversational Thread Turn rather than a Matter DAG Step.
-func (r Run) IsTurnRun() bool { return r.TurnID != "" }
-
-// IsStepRun reports whether this Run executes a planned Matter DAG Step.
-func (r Run) IsStepRun() bool { return r.StepID != "" }
-
-// GateKind categorizes human-in-the-loop approval or confirmation gates.
-type GateKind string
-
-// GateKind values classify human approval and decision prompts.
-const (
-	GateKindMitigation        GateKind = "mitigation_approval"
-	GateKindDesignConfirm     GateKind = "design_confirm"
-	GateKindCodeMerge         GateKind = "code_merge"
-	GateKindOutboundSend      GateKind = "outbound_send"
-	GateKindSecretGrant       GateKind = "secret_grant"
-	GateKindHighRiskTool      GateKind = "high_risk_tool"
-	GateKindPermissionRequest GateKind = "permission_request"
-	GateKindHumanQuestion     GateKind = "human_question"
-	GateKindExternalInquiry   GateKind = "external_inquiry"
-	GateKindBudgetCap         GateKind = "budget_cap"
-)
-
-// GatePriority controls presence-aware notification escalation.
-type GatePriority string
-
-// GatePriority values govern presence-aware escalation.
-const (
-	GatePriorityNormal GatePriority = "normal"
-	GatePriorityUrgent GatePriority = "urgent"
-)
-
-// GateOption defines a single actionable choice shown in Web UI or IM cards.
-type GateOption struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
-	Style string `json:"style,omitempty"`
-}
-
-// Gate is the unified human decision inbox unit.
-type Gate struct {
-	ID             string
-	TenantID       string
-	SpaceID        string
-	ThreadID       string
-	MatterID       string
-	StepID         string
-	RunID          string
-	OwnerUserID    string
-	Kind           GateKind
-	Priority       GatePriority
-	State          GateState
-	Title          string
-	Summary        string
-	EvidenceRefs   []string
-	Options        []GateOption
-	IdempotencyKey string
-	ChosenOption   string
-	DecisionNote   string
-	ActorUserID    string
-	DeferredUntil  *time.Time
-	ExpiresAt      *time.Time
-	ResolvedAt     *time.Time
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
-}
-
-// SharedScope defines whether a Node is personal or team-shared.
-type SharedScope string
-
-// SharedScope values distinguish personal and team-shared Nodes.
-const (
-	SharedScopePersonal SharedScope = "personal"
-	SharedScopeTeam     SharedScope = "team"
-)
-
-// HarnessDescriptor advertises a Node's concrete harness vendor kind, models, and reasoning effort levels.
-type HarnessDescriptor struct {
-	ID               string   `json:"id"`
-	Kind             string   `json:"kind"`
-	DefaultModel     string   `json:"default_model,omitempty"`
-	AvailableModels  []string `json:"available_models,omitempty"`
-	SupportedEfforts []string `json:"supported_efforts,omitempty"`
-	DefaultEffort    string   `json:"default_effort,omitempty"`
-	ModelsProbed     bool     `json:"models_probed,omitempty"`
-	ProbeSource      string   `json:"probe_source,omitempty"`
-}
-
-// ValidateModelName rejects empty-unsafe or CLI-flag-like model identifiers.
-// Empty string is valid and denotes the harness default model.
-func ValidateModelName(model string) error {
-	if model == "" {
-		return nil
-	}
-	if len(model) > 128 || model[0] == '-' {
-		return ErrInvalidInput
-	}
-	for i := range len(model) {
-		c := model[i]
-		isAlpha := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
-		isDigit := c >= '0' && c <= '9'
-		isSafeSym := c == '.' || c == '_' || c == '-' || c == ':' || c == '/' || c == '@'
-		if !isAlpha && !isDigit && !isSafeSym {
-			return ErrInvalidInput
-		}
-	}
-	return nil
-}
-
-// ValidateReasoningEffort validates an optional reasoning/thinking effort level.
-// Empty string is valid and denotes the harness default.
-func ValidateReasoningEffort(effort string) error {
-	switch effort {
-	case "", "low", "medium", "high", "xhigh", "max":
-		return nil
-	default:
-		return ErrInvalidInput
-	}
-}
-
-// ModelHasEffortSuffix reports whether model already embeds a trailing reasoning-effort tier
-// (e.g. "gemini-4-carbon-low", "claude-sonnet-5-5-high") so default effort fallbacks are not
-// injected alongside a self-describing model identifier.
-func ModelHasEffortSuffix(model string) bool {
-	lower := strings.ToLower(strings.TrimSpace(model))
-	for _, suffix := range [5]string{"-low", "-medium", "-high", "-xhigh", "-max"} {
-		if strings.HasSuffix(lower, suffix) && len(lower) > len(suffix) {
-			return true
-		}
-	}
-	return false
-}
-
-// Node represents a local or remote execution host connected via outbound WSS.
 type Node struct {
-	ID                 string
-	TenantID           string
-	OwnerUserID        string
-	SharedScope        SharedScope
-	Name               string
-	State              NodeState
-	Labels             map[string]string
-	HarnessInstances   []string
-	HarnessDescriptors []HarnessDescriptor
-	CachedRepoKeys     []string
-	CapacitySlots      int
-	ActiveSlots        int
-	CPUUsage           float64
-	MemFreeBytes       int64
-	MemTotalBytes      int64
-	DiskFreeBytes      int64
-	DiskTotalBytes     int64
-	Hostname           string
-	OSVersion          string
-	Arch               string
-	CPUCores           int
-	NodeVersion        string
-	NodeCommit         string
-	Capabilities       []string
-	ProtocolVersion    int
-	LastHeartbeatAt    *time.Time
+	ID              NodeID
+	Name            string
+	Labels          map[string]string
+	Isolation       string // "L0" (default) | "L1" (isolated)
+	AuthTokenHash   string `json:"-"` // credential verifier; never serialized to API/CLI output
+	Status          NodeStatus
+	LastSeenAt      time.Time
+	LastHubEventSeq int64
+	Harnesses       []NodeHarness
+	ActiveSlots     int
+	SlotCap         int
+	CreatedAt       time.Time
+}
+
+type ModelOption struct {
+	ID               string   `json:"id"`
+	Label            string   `json:"label"`
+	Description      string   `json:"description,omitempty"`
+	IsDefault        bool     `json:"is_default,omitempty"`
+	DefaultEffort    string   `json:"default_effort,omitempty"`
+	SupportedEfforts []string `json:"supported_efforts,omitempty"`
+}
+
+type HarnessCatalog struct {
+	DefaultModel     string        `json:"default_model,omitempty"`
+	DefaultEffort    string        `json:"default_effort,omitempty"`
+	SupportedEfforts []string      `json:"supported_efforts,omitempty"`
+	Models           []ModelOption `json:"models,omitempty"`
+	Source           string        `json:"source,omitempty"`
+	UpdatedAt        string        `json:"updated_at,omitempty"`
+}
+
+type RuntimeConfig struct {
+	DefaultNode       string `json:"default_node,omitempty"`
+	DefaultHarness    string `json:"default_harness,omitempty"`
+	DefaultModel      string `json:"default_model,omitempty"`
+	DefaultEffort     string `json:"default_effort,omitempty"`
+	DefaultPermission string `json:"default_permission,omitempty"`
+	PublicHubURL      string `json:"public_hub_url,omitempty"`
+}
+
+// PairingTokenRecord stores hashed one-time pairing and optional read-only bootstrap tokens.
+type PairingTokenRecord struct {
+	TokenHash          string
+	BootstrapTokenHash string
+	NodeName           string
+	NodeIDHint         string
+	ExpiresAt          time.Time
+	ConsumedAt         time.Time
+	ConsumedNodeID     string
+	CreatedAt          time.Time
+}
+
+// BootstrapTarget describes a verified local release binary served during node pairing.
+type BootstrapTarget struct {
+	GOOS      string `json:"goos"`
+	GOARCH    string `json:"goarch"`
+	Version   string `json:"version"`
+	Commit    string `json:"commit"`
+	SHA256    string `json:"sha256"`
+	SizeBytes int64  `json:"size_bytes"`
+}
+
+type ModelCandidate struct {
+	Harness        HarnessKind `json:"harness"`
+	Model          string      `json:"model,omitempty"`
+	Effort         string      `json:"effort,omitempty"`
+	AllowedNodeIDs []NodeID    `json:"allowed_node_ids,omitempty"`
+}
+
+type ModelTier struct {
+	ID          string           `json:"id"`
+	Name        string           `json:"name"`
+	Description string           `json:"description"`
+	IsDefault   bool             `json:"is_default"`
+	Candidates  []ModelCandidate `json:"candidates"`
+}
+
+type HarnessHealth struct {
+	State      string     `json:"state"` // "healthy" | "rate_limited" | "unavailable" | "half_open"
+	Note       string     `json:"note,omitempty"`
+	CooldownAt *time.Time `json:"cooldown_at,omitempty"`
+	UpdatedAt  time.Time  `json:"updated_at"`
+}
+
+type HarnessUsage struct {
+	Harness      HarnessKind `json:"harness"`
+	Runs         int64       `json:"runs"`
+	InputTokens  int64       `json:"input_tokens"`
+	CachedTokens int64       `json:"cached_tokens"`
+	OutputTokens int64       `json:"output_tokens"`
+	CostUSD      float64     `json:"cost_usd"`
+}
+
+type NodeHarness struct {
+	NodeID       NodeID
+	Harness      HarnessKind
+	Version      string
+	Capabilities map[string]any
+	Status       string
+	Health       *HarnessHealth
+}
+
+type Workdir struct {
+	ID        WorkdirID
+	NodeID    NodeID
+	AbsPath   string
+	GitRoot   string
+	VCSType   VCSType
+	Label     string
+	CreatedAt time.Time
+}
+
+type Chat struct {
+	ID             ChatID
+	Channel        string
+	ExternalChatID string
+	AgentID        AgentID
+	PersonaID      PersonaID
+	ActiveThreadID ThreadID
+	TrustDomain    string   // "owner" | "ext:<chat_id>" (immutable once ext:*)
+	PersonaTools   []string // optional strict tool ceiling for external chats
+	CreatedAt      time.Time
+}
+
+type KnowledgeItem struct {
+	ID             string    `json:"id"`
+	AgentID        AgentID   `json:"agent_id"`
+	Title          string    `json:"title"`
+	Content        string    `json:"content"`
+	VisibilityRank int       `json:"visibility_rank"` // 0=external_safe | 1=internal | 2=private
+	TrustOrigin    string    `json:"trust_origin"`    // "owner" | "external"
+	SourceRef      string    `json:"source_ref,omitempty"`
+	Status         string    `json:"status"` // "active" | "archived"
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
+}
+
+type Asset struct {
+	ID             string    `json:"id"`
+	SessionID      SessionID `json:"session_id,omitempty"`
+	NodeID         NodeID    `json:"node_id,omitempty"`
+	Name           string    `json:"name"`
+	ContentType    string    `json:"content_type"`
+	SizeBytes      int64     `json:"size_bytes"`
+	SHA256         string    `json:"sha256"`
+	VisibilityRank int       `json:"visibility_rank"` // 0=external_safe | 1=internal | 2=private
+	StoragePath    string    `json:"-"`
+	CreatedAt      time.Time `json:"created_at"`
+}
+
+type Thread struct {
+	ID           ThreadID
+	ChatID       ChatID
+	AgentID      AgentID
+	PersonaID    PersonaID
+	MissionID    MissionID
+	TargetNodeID NodeID
+	WorkdirID    WorkdirID
+	Title        string
+	Status       string
+	SlotState    SlotState
+	QueueRank    int
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+}
+
+type Session struct {
+	ID                   SessionID
+	ThreadID             ThreadID
+	NodeID               NodeID
+	Harness              HarnessKind
+	Model                string
+	Effort               string
+	Tier                 string
+	HandoffFromSessionID SessionID
+	PermissionMode       PermissionMode
+	CWD                  string
+	WorktreePath         string
+	ScopeRoots           []string
+	Status               SessionStatus
+	CLISessionRef        string
+	CLIResumeCmd         string
+	PrefixHash           string
+	ToolsHash            string
+	Ledger               WorkingStateLedger
+	CreatedAt            time.Time
+	UpdatedAt            time.Time
+}
+
+// MessageAttachment describes an immutable Asset attached to a chat message.
+type MessageAttachment struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	ContentType string `json:"content_type"`
+	SizeBytes   int64  `json:"size_bytes"`
+	URL         string `json:"url"`
+}
+
+type Message struct {
+	ID            MessageID
+	ChatID        ChatID
+	ThreadID      ThreadID
+	SessionID     SessionID
+	SenderType    string // "user", "assistant", "system"
+	SenderID      string
+	Direction     string // "inbound", "outbound", "internal"
+	Content       string
+	Attachments   []MessageAttachment
+	ExternalMsgID string
+	Recalled      bool
+	Truncated     bool
+	TranscriptRef string
+	TokenEstimate int
+	CreatedAt     time.Time
+}
+
+type Mission struct {
+	ID                MissionID
+	AgentID           AgentID
+	Title             string
+	Status            MissionStatus
+	CurrentRevisionNo int
+	CurrentRevisionID RevisionID
+	Ledger            WorkingStateLedger
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+}
+
+type MissionRevision struct {
+	ID          RevisionID
+	MissionID   MissionID
+	RevisionNo  int
+	Goal        string
+	Constraints []string
+	Milestones  []string
+	AuthorID    string
+	Reason      string
+	CreatedAt   time.Time
+}
+
+type Task struct {
+	ID                 TaskID
+	MissionID          MissionID
+	ParentTaskID       TaskID
+	ThreadID           ThreadID
+	Title              string
+	AcceptanceCriteria string
+	Status             TaskStatus
+	OwnerNodeID        NodeID
+	ReportSummary      string
+	TranscriptRef      string
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
 }
 
-// HarnessHealth tracks circuit-breaker state for a (node_id, harness_instance_id) or quota pool.
-type HarnessHealth struct {
-	TenantID          string
-	NodeID            string
-	HarnessInstanceID string
-	QuotaPool         string
-	State             CircuitState
-	CooldownUntil     *time.Time
-	LastReason        string
-	UpdatedAt         time.Time
-}
-
-// Event is an immutable normalized signal or internal state transition record.
-type Event struct {
-	ID          string
-	TenantID    string
-	SpaceID     string
-	Visibility  Visibility
-	Admission   EventAdmission
-	Source      string
-	Identity    IdentityMode
-	Kind        string
-	ActorUserID string
-	ThreadID    string
-	MatterID    string
-	StepID      string
-	RunID       string
-	NodeID      string
-	GateID      string
-	TraceID     string
-	DedupKey    string
-	Summary     string
-	PayloadJSON []byte
-	OccurredAt  time.Time
-}
-
-// OutboxTask represents a transactional side effect queued for idempotent EffectWorker dispatch.
-type OutboxTask struct {
-	ID             string
-	TenantID       string
-	Topic          string
-	State          OutboxState
-	PayloadJSON    []byte
-	IdempotencyKey string
-	TraceID        string
-	RunAt          time.Time
-	LeasedUntil    *time.Time
-	Attempts       int
-	MaxAttempts    int
-	LastError      string
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
-}
-
-// Timer is a persistent cancelable timer managed by the Reactor.
-type Timer struct {
-	ID          string
-	TenantID    string
-	Kind        string
-	State       TimerState
-	Key         string
-	CancelOnKey string
-	PayloadJSON []byte
-	TraceID     string
-	FireAt      time.Time
-	LeasedUntil *time.Time
-	Attempts    int
-	MaxAttempts int
-	LastError   string
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
-}
-
-// ExternalMCPServer persists one tenant-scoped upstream external MCP server registration.
-// Upstream bearer tokens are never stored in SQLite; they live encrypted in Vault via BearerSecretRef.
-type ExternalMCPServer struct {
-	ID              string
-	TenantID        string
-	OwnerUserID     string
-	Name            string
-	PolicyKey       string
-	URL             string
-	Command         string
-	Args            []string
-	BearerSecretRef string
-	ToolsSHA256     string
-	ExternalSafe    bool
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
-}
-
-// ApprovedSecretGrant persists one owner-approved one-time Vault secret injection grant for a Matter.
-// Grants are created atomically with Gate resolution, reserved atomically before WebSocket dispatch,
-// and consumed at-most-once on send (released only on pre-send abort or explicit Node rejection).
-type ApprovedSecretGrant struct {
-	ID              string
-	TenantID        string
-	ActorUserID     string
-	MatterID        string
-	SpaceID         string
-	SecretName      string
-	GrantedByGateID string
-	ReservedByRunID string
-	ConsumedByRunID string
-	ConsumedAt      *time.Time
-	CreatedAt       time.Time
-}
-
-// WorktreeLease tracks Node-side git worktree lifecycle for GC and dirty preservation.
-type WorktreeLease struct {
-	ID            string
-	HubRef        string
-	TenantID      string
-	UserID        string
-	RepoHash      string
-	MatterID      string
-	State         WorktreeState
-	Path          string
-	HeadRef       string
-	CheckpointRef string
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
-}
-
-// RunMCPCapability binds an ephemeral per-run MCP access token to immutable provenance
-// and isolation boundaries persisted alongside the hashed token record.
-type RunMCPCapability struct {
-	RunID                  string
-	ThreadID               string
-	TurnID                 string
-	MatterID               string
-	SpaceID                string
-	MaskID                 string
-	Visibility             Visibility
-	AllowedToolsRestricted bool
-	AllowedTools           []string
-}
-
-// AccessTokenRecord stores only the irreversible SHA-256 hash of an access token and,
-// for per-run MCP tokens, its immutable execution capability snapshot.
-type AccessTokenRecord struct {
-	ID            string
-	TenantID      string
-	UserID        string
-	Name          string
-	TokenHash     string
-	Scopes        []string
-	RunCapability *RunMCPCapability
-	ExpiresAt     *time.Time
-	RevokedAt     *time.Time
-	CreatedAt     time.Time
-}
-
-// SessionRecord stores only the SHA-256 hash of a browser session cookie.
-type SessionRecord struct {
-	ID            string
-	TenantID      string
-	UserID        string
-	AccessTokenID string
-	SessionHash   string
-	CSRFToken     string
-	UserAgent     string
-	ClientIP      string
-	ExpiresAt     time.Time
-	RevokedAt     *time.Time
-	CreatedAt     time.Time
-}
-
-// NodeCredential stores a per-node revocable Ed25519 public key or token hash.
-type NodeCredential struct {
-	ID        string
-	TenantID  string
-	NodeID    string
-	PublicKey []byte
-	TokenHash string
-	RevokedAt *time.Time
-	CreatedAt time.Time
-}
-
-// PairingToken is a single-use short-lived token used to enroll a Node.
-type PairingToken struct {
-	ID         string
-	TenantID   string
-	UserID     string
-	TokenHash  string
-	NodeName   string
+type Approval struct {
+	ID         ApprovalID
+	SessionID  SessionID
+	ThreadID   ThreadID
+	NodeID     NodeID
+	Kind       ApprovalKind
+	Payload    string
+	Status     ApprovalStatus
+	Resolver   string
 	ExpiresAt  time.Time
-	ConsumedAt *time.Time
 	CreatedAt  time.Time
+	ResolvedAt *time.Time
 }
 
-// BrainRelation records one typed directed edge declared in a Brain document's YAML frontmatter.
-type BrainRelation struct {
-	Type       string  `json:"type"`                 // belongs_to | depends_on | calls | documents | references
-	Target     string  `json:"target"`               // canonical entity_id (e.g. project:alex, repo:shared-proto)
-	Source     string  `json:"source,omitempty"`     // deterministic | inferred | manual
-	Confidence float64 `json:"confidence,omitempty"` // 0..1 (primarily for inferred edges)
-	Evidence   string  `json:"evidence,omitempty"`   // manifest path, ADR path, or table provenance
+// ToolRun persists a bounded, redacted execution trace entry for command, file,
+// MCP, search, or reasoning steps within a session turn.
+type ToolRun struct {
+	ProgressBefore string     `json:"progress_before,omitempty"` // public assistant text preceding this action
+	LegacyProgress bool       `json:"-"`                         // historical row created before progress capture
+	ID             string     `json:"id"`
+	SessionID      SessionID  `json:"session_id"`
+	ThreadID       ThreadID   `json:"thread_id"`
+	MessageID      MessageID  `json:"message_id,omitempty"`
+	Kind           string     `json:"kind"` // "command" | "file" | "mcp" | "search" | "thinking"
+	Tool           string     `json:"tool"`
+	Target         string     `json:"target,omitempty"`
+	InputPreview   string     `json:"input_preview,omitempty"`
+	OutputPreview  string     `json:"output_preview,omitempty"`
+	Status         string     `json:"status"` // "running" | "ok" | "error" | "denied" | "pending"
+	DurationMS     int64      `json:"duration_ms,omitempty"`
+	StartedAt      time.Time  `json:"started_at"`
+	CompletedAt    *time.Time `json:"completed_at,omitempty"`
 }
 
-// BrainDoc is a transparent Markdown knowledge, ADR, postmortem, project note, or Skill stored under brain/.
-type BrainDoc struct {
-	Path       string
-	SpaceID    string
-	Category   string // knowledge | adrs | postmortems | projects | skills
-	Slug       string
-	Title      string
-	Visibility Visibility
-	EntityID   string
-	EntityType string
-	Revision   string
-	Tags       []string
-	Aliases    []string
-	Relations  []BrainRelation
-	Body       string
-	UpdatedAt  time.Time
+type Trigger struct {
+	ID              TriggerID  `json:"id"`
+	AgentID         AgentID    `json:"agent_id"`
+	MissionID       MissionID  `json:"mission_id,omitempty"`
+	Name            string     `json:"name"`
+	Kind            string     `json:"kind"` // "cron", "once", "event", "interval"
+	ScheduleExpr    string     `json:"schedule_expr"`
+	EventTopic      string     `json:"event_topic,omitempty"`
+	Prompt          string     `json:"prompt"`
+	Tier            string     `json:"tier,omitempty"`
+	TargetNode      string     `json:"target_node,omitempty"`
+	Mode            string     `json:"mode,omitempty"` // "new_session" | "enqueue"
+	CoalesceKey     string     `json:"coalesce_key,omitempty"`
+	Enabled         bool       `json:"enabled"`
+	PausedByRestore bool       `json:"paused_by_restore"`
+	LastError       string     `json:"last_error,omitempty"`
+	RunCount        int        `json:"run_count"`
+	CoalescedCount  int        `json:"coalesced_count"`
+	NextRunAt       time.Time  `json:"next_run_at"`
+	LastRunAt       *time.Time `json:"last_run_at,omitempty"`
 }
 
-// BrainSearchHit represents a matched document snippet from brain/.
-type BrainSearchHit struct {
-	Path       string
-	SpaceID    string
-	Category   string
-	Title      string
-	Visibility Visibility
-	Snippet    string
-	Score      int
-	UpdatedAt  time.Time
+// RouterConfig configures the single-entry Intake Router (heuristic | jev | openai_small).
+// Secret API keys are NEVER stored in RouterConfig; they live in AES Vault.
+type RouterConfig struct {
+	Backend             string  `json:"backend"` // "heuristic" | "jev" | "openai_small"
+	Endpoint            string  `json:"endpoint,omitempty"`
+	Model               string  `json:"model,omitempty"`
+	ConfidenceThreshold float64 `json:"confidence_threshold,omitempty"`
+	TimeoutMS           int     `json:"timeout_ms,omitempty"`
+	HasAPIKey           bool    `json:"has_api_key,omitempty"`
 }
 
-// SecretMetadata exposes non-sensitive Vault secret inventory without ever leaking plaintext.
-type SecretMetadata struct {
-	TenantID    string
-	SpaceID     string
-	Name        string
-	Description string
-	UpdatedAt   time.Time
+// RouteDecision captures how the Intake Router classified a user message.
+type RouteDecision struct {
+	Action     string    `json:"action"` // "new_session" | "append_warm" | "steer_running" | "status_reply"
+	ThreadID   ThreadID  `json:"thread_id,omitempty"`
+	Confidence float64   `json:"confidence"`
+	Backend    string    `json:"backend"`
+	Reason     string    `json:"reason"`
+	StatusText string    `json:"status_text,omitempty"`
+	DecidedAt  time.Time `json:"decided_at"`
 }
 
-// MergeQueueState represents the persistent lifecycle of a serialized (repo, target_branch) merge lease.
-type MergeQueueState string
+// FeishuConfig configures the Feishu IM Connector.
+type FeishuConfig struct {
+	Enabled         bool     `json:"enabled"`
+	Mode            string   `json:"mode"`            // "ws" (default) | "lark_cli" | "http"
+	Brand           string   `json:"brand,omitempty"` // "feishu" | "lark"
+	DisplayName     string   `json:"display_name,omitempty"`
+	AppID           string   `json:"app_id,omitempty"`
+	OwnerOpenID     string   `json:"owner_open_id,omitempty"`
+	BaseURL         string   `json:"base_url,omitempty"`
+	BotOpenID       string   `json:"bot_open_id,omitempty"`
+	ContextWindow   int      `json:"context_window,omitempty"`
+	DefaultTier     string   `json:"default_tier,omitempty"`
+	AllowedChatIDs  []string `json:"allowed_chat_ids,omitempty"`
+	ShowProcess     *bool    `json:"show_process,omitempty"`
+	VerificationTok string   `json:"-"`
+	HasAppSecret    bool     `json:"has_app_secret,omitempty"`
+}
 
-// MergeQueueState values govern persistent FIFO merge serialization.
-const (
-	MergeQueueStateQueued   MergeQueueState = "queued"
-	MergeQueueStateActive   MergeQueueState = "active"
-	MergeQueueStateDone     MergeQueueState = "done"
-	MergeQueueStateCanceled MergeQueueState = "canceled"
-)
+// ShowProcessEnabled reports whether Feishu renders streaming process TurnCards (defaults to false).
+func (c FeishuConfig) ShowProcessEnabled() bool {
+	return c.ShowProcess != nil && *c.ShowProcess
+}
 
-// MergeQueueEntry represents one Matter's persistent position/lease in the per-(repo, branch) MergeQueue.
-type MergeQueueEntry struct {
-	ID             string
-	TenantID       string
-	RepoDir        string
-	TargetBranch   string
-	MatterID       string
-	NodeID         string
-	WorktreePath   string
-	UpstreamIntent string
-	State          MergeQueueState
-	HeadSHA        string
+type OutboxEntry struct {
+	ID             OutboxID
+	Channel        string
+	ChatID         ChatID
+	ThreadID       ThreadID
+	IdempotencyKey string
+	PayloadJSON    string
+	Status         string // "pending", "sent", "failed", "needs_review"
+	RetryCount     int
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
 }
 
-// IsToolStartSummary reports whether a normalized tool_call event summary represents
-// an in-flight start marker rather than a completed tool invocation.
-func IsToolStartSummary(summary string) bool {
-	lower := strings.ToLower(strings.TrimSpace(summary))
-	return strings.Contains(lower, "[start]") ||
-		strings.Contains(lower, "[active]") ||
-		strings.Contains(lower, "[in_progress]") ||
-		strings.Contains(lower, "[running]") ||
-		strings.Contains(lower, "[pending]")
+type UsageEvent struct {
+	ID                string
+	SessionID         SessionID
+	ThreadID          ThreadID
+	MissionID         MissionID
+	NodeID            NodeID
+	Harness           HarnessKind
+	Model             string
+	InputTokens       int64
+	CachedInputTokens int64
+	CacheWriteTokens  int64
+	OutputTokens      int64
+	CostUSD           float64
+	PrefixReused      bool
+	CreatedAt         time.Time
+}
+
+type SecretEntry struct {
+	Name       string
+	Scope      string
+	Ciphertext []byte
+	Nonce      []byte
+	UpdatedAt  time.Time
+}
+
+// PrefixSnapshot locks the static system prompt and sorted MCP tools manifest hash
+// within a session so prompt caches remain byte-identical across turns.
+type PrefixSnapshot struct {
+	SessionID  SessionID `json:"session_id"`
+	SystemText string    `json:"system_text"`
+	ToolsHash  string    `json:"tools_hash"`
+	PrefixHash string    `json:"prefix_hash"`
 }

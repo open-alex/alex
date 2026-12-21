@@ -1,0 +1,314 @@
+package hub
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/open-alex/alex/internal/domain"
+)
+
+const modelTiersKey = "model_tiers"
+
+var validTierIDs = []string{"frontier", "workhorse", "review", "fast"}
+
+// DefaultModelTiers returns the 4 canonical Alex model tiers.
+// Model strings default to "" so each CLI uses its own probed default until customized by the owner.
+func DefaultModelTiers() []domain.ModelTier {
+	return []domain.ModelTier{
+		{
+			ID:          "frontier",
+			Name:        "最强推理",
+			Description: "复杂架构设计、长程 Mission 拆解、疑难问题排查",
+			IsDefault:   false,
+			Candidates: []domain.ModelCandidate{
+				{Harness: domain.HarnessCodex, Model: "", Effort: "high"},
+				{Harness: domain.HarnessCC, Model: "", Effort: "xhigh"},
+			},
+		},
+		{
+			ID:          "workhorse",
+			Name:        "日常主力",
+			Description: "日常对话、代码修改与测试主链路，质量与速度平衡",
+			IsDefault:   true,
+			Candidates: []domain.ModelCandidate{
+				{Harness: domain.HarnessCodex, Model: "", Effort: "medium"},
+				{Harness: domain.HarnessCC, Model: "", Effort: "medium"},
+			},
+		},
+		{
+			ID:          "review",
+			Name:        "独立把关",
+			Description: "换异构模型做代码复核与验收，避免同一模型的盲区",
+			IsDefault:   false,
+			Candidates: []domain.ModelCandidate{
+				{Harness: domain.HarnessCC, Model: "", Effort: "high"},
+				{Harness: domain.HarnessCodex, Model: "", Effort: "high"},
+			},
+		},
+		{
+			ID:          "fast",
+			Name:        "便宜快速",
+			Description: "消息分流、会话标题摘要、WorkingStateLedger 压缩",
+			IsDefault:   false,
+			Candidates: []domain.ModelCandidate{
+				{Harness: domain.HarnessCodex, Model: "", Effort: "low"},
+				{Harness: domain.HarnessCC, Model: "", Effort: "low"},
+			},
+		},
+	}
+}
+
+func (h *Hub) GetModelTiers(ctx context.Context) []domain.ModelTier {
+	defaults := DefaultModelTiers()
+	raw, err := h.store.GetSystemState(ctx, modelTiersKey)
+	if err != nil || strings.TrimSpace(raw) == "" {
+		return defaults
+	}
+	var saved []domain.ModelTier
+	if err := json.Unmarshal([]byte(raw), &saved); err != nil || len(saved) == 0 {
+		return defaults
+	}
+	byID := make(map[string]domain.ModelTier, len(saved))
+	for _, t := range saved {
+		byID[t.ID] = t
+	}
+	out := make([]domain.ModelTier, 0, len(defaults))
+	hasDefault := false
+	for _, def := range defaults {
+		if got, ok := byID[def.ID]; ok && len(got.Candidates) > 0 {
+			if strings.TrimSpace(got.Name) == "" {
+				got.Name = def.Name
+			}
+			if got.IsDefault {
+				hasDefault = true
+			}
+			out = append(out, got)
+		} else {
+			out = append(out, def)
+		}
+	}
+	if !hasDefault {
+		for i := range out {
+			if out[i].ID == "workhorse" {
+				out[i].IsDefault = true
+				break
+			}
+		}
+	}
+	return out
+}
+
+func (h *Hub) UpdateModelTier(ctx context.Context, tierID string, patch domain.ModelTier) ([]domain.ModelTier, error) {
+	if !slices.Contains(validTierIDs, tierID) {
+		return nil, fmt.Errorf("unknown tier id %q (must be one of: %s)", tierID, strings.Join(validTierIDs, ", "))
+	}
+	if len(patch.Candidates) == 0 {
+		return nil, fmt.Errorf("tier %q must have at least one candidate", tierID)
+	}
+	cleanCands := make([]domain.ModelCandidate, 0, len(patch.Candidates))
+	for _, c := range patch.Candidates {
+		hk := domain.HarnessKind(strings.TrimSpace(string(c.Harness)))
+		if hk == "" {
+			return nil, fmt.Errorf("candidate harness required")
+		}
+		model := strings.TrimSpace(c.Model)
+		if strings.EqualFold(model, "default") {
+			model = ""
+		}
+		effort := strings.TrimSpace(c.Effort)
+		if strings.EqualFold(effort, "default") {
+			effort = ""
+		}
+		cleanCands = append(cleanCands, domain.ModelCandidate{
+			Harness:        hk,
+			Model:          model,
+			Effort:         effort,
+			AllowedNodeIDs: c.AllowedNodeIDs,
+		})
+	}
+
+	tiers := h.GetModelTiers(ctx)
+	for i := range tiers {
+		if tiers[i].ID == tierID {
+			if name := strings.TrimSpace(patch.Name); name != "" {
+				tiers[i].Name = name
+			}
+			tiers[i].Description = strings.TrimSpace(patch.Description)
+			tiers[i].Candidates = cleanCands
+			if patch.IsDefault {
+				tiers[i].IsDefault = true
+			}
+		} else if patch.IsDefault {
+			tiers[i].IsDefault = false
+		}
+	}
+	// Guarantee at least one default tier.
+	anyDefault := false
+	for _, t := range tiers {
+		if t.IsDefault {
+			anyDefault = true
+			break
+		}
+	}
+	if !anyDefault {
+		for i := range tiers {
+			if tiers[i].ID == "workhorse" {
+				tiers[i].IsDefault = true
+				break
+			}
+		}
+	}
+
+	b, err := json.Marshal(tiers)
+	if err != nil {
+		return nil, err
+	}
+	if err := h.store.SetSystemState(ctx, modelTiersKey, string(b)); err != nil {
+		return nil, err
+	}
+	h.bus.Publish("tiers.updated", map[string]any{"tier_id": tierID})
+	return tiers, nil
+}
+
+func (h *Hub) resolveTierCandidate(
+	ctx context.Context, tierID, overrideNode string, overrideHarness domain.HarnessKind,
+	reqLabels map[string]string, prefer ...domain.NodeID,
+) (domain.Node, domain.ModelCandidate, bool, error) {
+	var preferred domain.NodeID
+	if len(prefer) > 0 {
+		preferred = prefer[0]
+	}
+	return h.resolveTierCandidateExcluding(ctx, tierID, overrideNode, overrideHarness, reqLabels, "", "", preferred)
+}
+
+func (h *Hub) resolveTierCandidateExcluding(
+	ctx context.Context,
+	tierID string,
+	overrideNode string,
+	overrideHarness domain.HarnessKind,
+	reqLabels map[string]string,
+	excludeNode domain.NodeID,
+	excludeHarness domain.HarnessKind,
+	preferNode domain.NodeID,
+) (domain.Node, domain.ModelCandidate, bool, error) {
+	tiers := h.GetModelTiers(ctx)
+	var tier *domain.ModelTier
+	if tierID == "" || tierID == "default" {
+		for i := range tiers {
+			if tiers[i].IsDefault {
+				tier = &tiers[i]
+				break
+			}
+		}
+	} else {
+		for i := range tiers {
+			if tiers[i].ID == tierID {
+				tier = &tiers[i]
+				break
+			}
+		}
+	}
+	if tier == nil {
+		return domain.Node{}, domain.ModelCandidate{}, false, fmt.Errorf("unknown model tier %q", tierID)
+	}
+
+	nodes, err := h.store.ListNodes(ctx)
+	if err != nil {
+		return domain.Node{}, domain.ModelCandidate{}, false, err
+	}
+
+	// Build effective candidate list. When overrideHarness is set, never reuse another harness's model ID.
+	candidates := tier.Candidates
+	if overrideHarness != "" {
+		matched := make([]domain.ModelCandidate, 0, len(tier.Candidates))
+		for _, cand := range tier.Candidates {
+			if cand.Harness == overrideHarness {
+				matched = append(matched, cand)
+			}
+		}
+		if len(matched) > 0 {
+			candidates = matched
+		} else {
+			firstEffort := ""
+			if len(tier.Candidates) > 0 {
+				firstEffort = tier.Candidates[0].Effort
+			}
+			candidates = []domain.ModelCandidate{
+				{Harness: overrideHarness, Model: "", Effort: firstEffort},
+			}
+		}
+	}
+
+	// Pass 1: healthy / half_open (skip active cooldown circuit-broken pairs).
+	// Pass 2: allow even blocked pairs as last resort so requests don't silently dead-end.
+	for pass := 0; pass < 2; pass++ {
+		for idx, cand := range candidates {
+			wantHarness := cand.Harness
+			eligible := make([]domain.Node, 0, len(nodes))
+			for _, n := range nodes {
+				if len(cand.AllowedNodeIDs) > 0 && !slices.Contains(cand.AllowedNodeIDs, n.ID) && !slices.Contains(cand.AllowedNodeIDs, domain.NodeID(n.Name)) {
+					continue
+				}
+				if excludeNode != "" && n.ID == excludeNode && wantHarness == excludeHarness {
+					continue
+				}
+				if pass == 0 && h.circuit != nil && h.circuit.IsBlocked(n.ID, wantHarness) {
+					continue
+				}
+				if n.ID == preferNode {
+					n.ActiveSlots = -1
+				}
+				eligible = append(eligible, n)
+			}
+			n, err := SelectNodeForTask(eligible, h.nodes.IsOnline, SelectionRequest{PreferredNode: domain.NodeID(overrideNode), Harness: wantHarness, Labels: reqLabels})
+			if err == nil {
+				return n, cand, idx > 0, nil
+			}
+		}
+	}
+	return domain.Node{}, domain.ModelCandidate{}, false, fmt.Errorf("%w no online node available for tier %q", ErrNoCapable, tier.ID)
+}
+
+func (h *Hub) enrichNode(n *domain.Node, slotCap int) {
+	if h.nodes.IsOnline(n.ID) {
+		n.Status = domain.NodeOnline
+	} else {
+		n.Status = domain.NodeOffline
+	}
+	if slotCap <= 0 {
+		slotCap = 2
+	}
+	n.SlotCap = slotCap
+	prefix := string(n.ID) + "|"
+	active := 0
+	h.mu.Lock()
+	for k, set := range h.activeWorkdirs {
+		if strings.HasPrefix(k, prefix) {
+			active += len(set)
+		}
+	}
+	h.mu.Unlock()
+	n.ActiveSlots = active
+	for i := range n.Harnesses {
+		switch n.Harnesses[i].Status {
+		case "needs_auth":
+			n.Harnesses[i].Health = &domain.HarnessHealth{
+				State:     domain.HealthNeedsAuth,
+				Note:      "sign in required on node",
+				UpdatedAt: h.now(),
+			}
+		case "degraded":
+			n.Harnesses[i].Health = &domain.HarnessHealth{
+				State:     domain.HealthDegraded,
+				Note:      "harness probe degraded (fallback catalog)",
+				UpdatedAt: h.now(),
+			}
+		default:
+			st := h.circuit.State(n.ID, n.Harnesses[i].Harness)
+			n.Harnesses[i].Health = &st
+		}
+	}
+}

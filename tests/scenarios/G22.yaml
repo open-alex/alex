@@ -1,0 +1,9 @@
+id: G22
+title: Pi 兜底执行器
+target_version: v0.3
+fidelity: [S, R]
+timeout: 40s
+steps:
+  - action: pi
+assertions:
+  - 回放工具与用量事件，真实进程仅在回环提供方上验证文本模式

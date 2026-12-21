@@ -1,0 +1,9 @@
+id: G12
+title: Host 与 Origin 及审批
+target_version: v0.1
+fidelity: [S]
+timeout: 40s
+steps:
+  - action: origin_approval
+assertions:
+  - 非法来源拒绝，过期审批拒绝，并发审批只有一次成功

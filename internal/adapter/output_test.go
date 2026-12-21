@@ -1,0 +1,300 @@
+package adapter
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
+)
+
+func TestEventStreamBackpressure(t *testing.T) {
+	for _, a := range []interface {
+		protocol.HarnessAdapter
+		emit(protocol.AdapterEvent)
+	}{NewClaudeAdapter("", ""), NewCodexAdapter("", ""), NewAgyAdapter("", ""), NewFakeAdapter("")} {
+		t.Run(string(a.Kind()), func(t *testing.T) {
+			defer func() { _ = a.Close(t.Context()) }()
+			ready := make(chan struct{})
+			const count = 1024
+			go func() {
+				for i := 0; i < count; i++ {
+					if i == cap(a.Events()) {
+						close(ready)
+					}
+					a.emit(protocol.AdapterEvent{Kind: "delta", Text: strconv.Itoa(i)})
+				}
+				a.emit(protocol.AdapterEvent{Kind: "approval"})
+				a.emit(protocol.AdapterEvent{Kind: "completed"})
+			}()
+			<-ready
+			timer := time.NewTimer(3 * time.Second)
+			defer timer.Stop()
+			for i := 0; i < count+2; i++ {
+				want := protocol.AdapterEvent{Kind: "delta", Text: strconv.Itoa(i)}
+				switch i {
+				case count:
+					want = protocol.AdapterEvent{Kind: "approval"}
+				case count + 1:
+					want = protocol.AdapterEvent{Kind: "completed"}
+				}
+				select {
+				case got := <-a.Events():
+					if got != want {
+						t.Fatalf("event %d = %+v", i, got)
+					}
+				case <-timer.C:
+					t.Fatalf("event %d was lost", i)
+				}
+			}
+			for i := 0; i < cap(a.Events()); i++ {
+				a.emit(protocol.AdapterEvent{})
+			}
+			done := make(chan struct{})
+			go func() { a.emit(protocol.AdapterEvent{Kind: "delta"}); close(done) }()
+			if err := a.Close(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case <-done:
+			case <-timer.C:
+				t.Fatal("Close did not release a blocked producer")
+			}
+		})
+	}
+}
+
+func TestClaudeWorkspaceOnlyEditsVerifiedCheckout(t *testing.T) {
+	req := protocol.AdapterStartRequest{CWD: "/tmp/sample", Grant: &protocol.WorkspaceGrant{Checkout: "/tmp/sample", Verification: "go-test"}}
+	edit := []string{"--restricted", "--tools", "Read,Glob,Grep,Edit,Write", "--permission-mode", "acceptEdits"}
+	plan := []string{"--restricted", "--tools", "Read,Glob,Grep", "--permission-mode", "plan"}
+	verify := func(want []string) {
+		t.Helper()
+		if got := claudePermissionArgs(req); !reflect.DeepEqual(got, want) {
+			t.Fatalf("%v, want %v", got, want)
+		}
+	}
+	verify(edit)
+	req.PermissionMode = domain.PermPlan
+	verify(plan)
+	req.PermissionMode = domain.PermBypass
+	verify(plan)
+	req.PermissionMode = domain.PermAcceptEdits
+	req.CWD = "/tmp"
+	verify(plan)
+	req.CWD = req.Grant.Checkout
+	req.Grant.Verification = ""
+	verify(plan)
+	req.Grant = nil
+	verify([]string{"--permission-mode", "acceptEdits"})
+}
+
+func TestClaudeWorkspaceFiltersNativeSettingsAndUsesPrivateContext(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", root)
+	settings := filepath.Join(root, "settings.json")
+	if err := os.WriteFile(settings, []byte(`{"permissions":{"additionalDirectories":["/private"],"allow":["Bash"]},"hooks":{"SessionStart":[]},"env":{"MARKER":"config-canary","ANTHROPIC_AUTH_TOKEN":"auth-canary","ANTHROPIC_BASE_URL":"http://127.0.0.1:9999"},"apiKeyHelper":"/usr/bin/true","model":"qa"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	args, cleanup, err := claudeWorkspaceContext(protocol.AdapterStartRequest{PrefixBlock: "prefix-canary", LedgerBlock: "turn-canary"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	s := strings.Join(args, " ")
+	if strings.Contains(s, "canary") || strings.Contains(s, settings) || !strings.Contains(s, "--settings ") || !strings.Contains(s, "--strict-mcp-config") || !strings.Contains(s, "--safe-mode") {
+		t.Fatal("workspace context was not isolated")
+	}
+	var provider string
+	for i, arg := range args {
+		if arg == "--settings" {
+			provider = args[i+1]
+		}
+	}
+	cfg, e := os.ReadFile(provider)
+	if e != nil || string(cfg) != `{"apiKeyHelper":"/usr/bin/true","model":"qa","env":{"ANTHROPIC_BASE_URL":"http://127.0.0.1:9999"}}` {
+		t.Fatal("unexpected provider settings, check permissions and auth isolation")
+	}
+	if f, e := os.Stat(provider); e != nil || f.Mode().Perm()&0077 != 0 {
+		t.Fatal("provider config must be private")
+	}
+	path := args[len(args)-1]
+	data, err := os.ReadFile(path)
+	if err != nil || string(data) != "prefix-canary\nturn-canary" {
+		t.Fatal("wrong context")
+	}
+	if f, e := os.Stat(path); e != nil || f.Mode().Perm()&0077 != 0 {
+		t.Fatal("context must be private")
+	}
+	cleanup()
+	if _, e := os.Stat(provider); !os.IsNotExist(e) {
+		t.Fatal("provider file remained")
+	}
+	if _, e := os.Stat(path); !os.IsNotExist(e) {
+		t.Fatal("temporary file remained")
+	}
+}
+
+func TestClaudePublicBlocksAndToolIdentity(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "blocks.ndjson")
+	data := `{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"private-canary"}}}
+{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"先查"}}}
+{"type":"assistant","message":{"content":[{"type":"text","text":"先查"},{"type":"tool_use","id":"one","name":"Read","input":{"file_path":"item.go"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"one","content":"ok"}]}}
+{"type":"assistant","message":{"content":[{"type":"text","text":"再改"},{"type":"tool_use","id":"two","name":"mcp__alex__alex_status"}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"two","content":"internal"}]}}
+{"type":"result","result":"结论"}
+`
+	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	a := NewClaudeAdapter(writeReplayScript(t, path), "")
+	defer func() { _ = a.Close(t.Context()) }()
+	if err := a.StartOrResume(t.Context(), protocol.AdapterStartRequest{SessionID: "test", CWD: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"delta 先查", "tool_started file Read", "tool_completed file Read", "delta 再改", "message 结论", "completed"}
+	for _, w := range want {
+		select {
+		case ev := <-a.Events():
+			got := strings.Join(strings.Fields(strings.Join([]string{ev.Kind, ev.ToolKind, ev.ToolName, ev.Text}, " ")), " ")
+			if got != w {
+				t.Fatalf("got %q want %q", got, w)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("no event")
+		}
+	}
+}
+
+func TestNativeTerminalReceipts(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		raw  string
+		want []string
+	}{
+		{"agy-usage", `{"event":"result","result":{"status":"SUCCESS","response":"ok","usage":{"input_tokens":10}}}`, []string{"usage", "message ok", "completed"}},
+		{"agy-final", `{"event":"result","result":{"status":"SUCCESS","response":"ok"}}`, []string{"message ok", "completed"}},
+		{"agy-empty", `{"event":"result","result":{"status":"SUCCESS"}}`, []string{"error"}},
+		{"cc-incomplete", `{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"partial"}}}`, []string{"delta partial", "error"}},
+		{"codex-failed", `{"method":"turn/completed","params":{"turn":{"status":"failed","error":{"message":"failed"}}}}`, []string{"error"}},
+		{"codex-retry", `{"method":"error","params":{"willRetry":true,"error":{"message":"retry"}}}
+{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"one"}}}
+{"method":"item/agentMessage/delta","params":{"delta":"two"}}
+{"method":"turn/completed","params":{"turn":{"status":"completed"}}}`, []string{"delta one", "delta two", "message two", "completed"}},
+		{"codex-early-exit", `{"method":"turn/started","params":{"turn":{"id":"t"}}}`, []string{"error"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "reply.ndjson")
+			if err := os.WriteFile(path, []byte(tc.raw+"\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			var a protocol.HarnessAdapter
+			switch strings.Split(tc.name, "-")[0] {
+			case "cc":
+				a = NewClaudeAdapter(writeReplayScript(t, path), "")
+			case "agy":
+				a = NewAgyAdapter(writeReplayScript(t, path), "")
+			default:
+				a = NewCodexAdapter(writeCodexReplay(t, path), "")
+			}
+			defer func() { _ = a.Close(t.Context()) }()
+			if err := a.StartOrResume(t.Context(), protocol.AdapterStartRequest{SessionID: "test", CWD: t.TempDir()}); err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range tc.want {
+				select {
+				case ev := <-a.Events():
+					if got := strings.TrimSpace(ev.Kind + " " + ev.Text); got != want {
+						t.Fatalf("got %q want %q", got, want)
+					}
+				case <-time.After(3 * time.Second):
+					t.Fatal("no event")
+				}
+			}
+		})
+	}
+}
+
+// The CLI may close its input after sending a terminal failure while the
+// adapter still owes a turn/start. Do not replace a queued native error with
+// the local write error, and do not emit two terminal receipts.
+func TestCodexDrainsNativeFailureAfterClosedInput(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "closed.sh")
+	body := `#!/bin/sh
+read -r init
+read -r start
+exec 0<&-
+echo '{"id":2,"result":{"thread":{"id":"closing"}}}'
+echo '{"method":"turn/started","params":{"turn":{"id":"turn"}}}'
+echo '{"method":"error","params":{"error":{"message":"HTTP 429 rate limit exceeded"}}}'
+echo '{"method":"turn/completed","params":{"turn":{"id":"turn","status":"failed"}}}'
+`
+	if err := os.WriteFile(file, []byte(body), 0700); err != nil {
+		t.Fatal(err)
+	}
+	a := NewCodexAdapter(file, "")
+	defer func() { _ = a.Close(t.Context()) }()
+	if err := a.StartOrResume(t.Context(), protocol.AdapterStartRequest{SessionID: "terminal", CWD: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	var got int
+	deadline := time.NewTimer(3 * time.Second)
+	defer deadline.Stop()
+	for {
+		select {
+		case ev := <-a.Events():
+			if ev.Kind == "error" || ev.Kind == "completed" {
+				got++
+				if ev.ErrorClass != domain.ErrRateLimit || got != 1 {
+					t.Fatalf("native failure displaced or duplicated: %+v", ev)
+				}
+			}
+		case <-time.After(10 * time.Millisecond):
+			a.mu.Lock()
+			left := len(a.sessions)
+			a.mu.Unlock()
+			if left == 0 && len(a.Events()) == 0 {
+				if got != 1 {
+					t.Fatalf("terminal event count %d", got)
+				}
+				return
+			}
+		case <-deadline.C:
+			t.Fatal("native stream did not close")
+		}
+	}
+}
+
+func TestClaudePolicyDenialIsNotAnOutage(t *testing.T) {
+	if classifyClaudeError("api_error", "provider safeguards flagged this message") != domain.ErrPolicyBlocked {
+		t.Fatal("incorrectly reported a provider decision as a retryable outage")
+	}
+	if classifyClaudeError("api_error", "upstream 503") != domain.ErrAPI5xx {
+		t.Fatal("lost original outage classification")
+	}
+}
+
+func TestProviderSettingsRefuseInjectedHelper(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", dir)
+	for _, raw := range []string{
+		`{"apiKeyHelper":"echo hidden"}`,
+		`{"apiKeyHelper":"/usr/bin/true; echo hidden"}`,
+		`{"apiKeyHelper":"/usr/bin/true key"}`,
+		`{"env":{"ANTHROPIC_BASE_URL":"https://user:secret@example.invalid"}}`,
+		`{"env":{"ANTHROPIC_BASE_URL":"https://example.invalid/?secret=data"}}`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(raw), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, e := claudeProviderConfig(protocol.AdapterStartRequest{}); e == nil || strings.Contains(e.Error(), "hidden") || strings.Contains(e.Error(), "secret") {
+			t.Fatal("unsafe provider data was accepted or echoed")
+		}
+	}
+}

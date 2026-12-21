@@ -1,70 +1,47 @@
 name: CI Gate
-
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
-
+permissions:
+  contents: read
 jobs:
   check:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.27"
-
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10
-
+          go-version-file: go.mod
       - uses: actions/setup-node@v4
         with:
-          node-version: "22"
-          cache: "pnpm"
-          cache-dependency-path: web/pnpm-lock.yaml
-
-      - name: Check formatting
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            tests/ux/package-lock.json
+      - name: Source and Web validation
         run: |
-          unformatted=$(gofmt -s -l .)
-          if [ -n "$unformatted" ]; then
-            echo "Unformatted files:"
-            echo "$unformatted"
-            exit 1
-          fi
-
-      - name: Go vet
-        run: go vet ./...
-
-      - name: Install golangci-lint
-        uses: golangci/golangci-lint-action@v7
+          test -z "$(gofmt -s -l cmd internal tests)"
+          npm --prefix web ci --no-audit --no-fund
+          npm --prefix web run build
+          go vet ./...
+      - uses: golangci/golangci-lint-action@v7
         with:
           version: v2.15.0
-
-      - name: Run tests with race detector
+      - name: Tests with race detector
         run: go test -race -count=1 ./...
-
-      - name: Web typecheck and build
+      - name: Check release binary and offline evaluation
         run: |
-          pnpm --dir web install --frozen-lockfile
-          pnpm --dir web run typecheck
-          pnpm --dir web exec node scripts/check-frontdesk.mjs
-          pnpm --dir web run build
-
-      - name: Check OpenAPI & TS contract zero-drift
-        run: |
-          go install github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.9.0
-          export PATH="$(go env GOPATH)/bin:$PATH"
-          make gen-openapi gen-ts
-          git diff --exit-code -- api/gen/openapi web/src/api/schema.gen.ts
-
-      - name: Build binary
-        run: go build -o bin/alex ./cmd/alex
-
-      - name: Check fresh Hub startup and local package integrity
-        run: |
-          bash scripts/smoke-local.sh
-          bash scripts/package-preview_test.sh
-          bash scripts/package-preview.sh
+          go build -ldflags "-X github.com/open-alex/alex/internal/version.Commit=$GITHUB_SHA" -o bin/alex ./cmd/alex
+          bin/alex version
+          bin/alex eval run --suite evals/suite_v1.yaml --out evals/results/candidate.json
+          bin/alex eval compare evals/results/baseline_v0.1.json evals/results/candidate.json
+          export ALEX_HOME="$(mktemp -d)"
+          bin/alex hub init
+          bin/alex hub serve --addr 127.0.0.1:19740 --local-node=false &
+          hub=$!
+          trap 'kill "$hub"' EXIT
+          curl --retry 8 --retry-connrefused --fail http://127.0.0.1:19740/healthz
+          curl -fsS http://127.0.0.1:19740/ | grep -F '<title>Alex</title>'

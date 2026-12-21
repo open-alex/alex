@@ -1,0 +1,560 @@
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  Database,
+  FilePenLine,
+  FileText,
+  History,
+  MessageSquare,
+  Search,
+  Shield,
+  Sparkles,
+  Target,
+  Terminal,
+  Wrench,
+  X,
+} from "lucide-react";
+import { useState } from "react";
+import type { ToolRunSummary } from "@/api/client";
+import { Spinner } from "@/components/affect/spinner-clean";
+import {
+  cleanFileBasename,
+  computeTurnDurationMs,
+  extractCommandText,
+  extractOutputText,
+  formatDurationMs,
+  formatTurnDuration,
+  humanizeToolRun,
+  parseDiffStats,
+  sanitizeDisplayText,
+  type ToolCategory,
+} from "./chatUtils";
+import { FileTypeIcon, isLikelyFilePath } from "./FileTypeIcon";
+import { MarkdownMessage, WrappableCodeBlock } from "./MarkdownMessage";
+
+function isFailedStatus(status?: string): boolean {
+  const s = (status ?? "").toLowerCase();
+  return s === "fail" || s === "failed" || s === "error" || s === "denied";
+}
+
+function isRunningStatus(status?: string): boolean {
+  const s = (status ?? "").toLowerCase();
+  return s === "running" || s === "pending" || s === "started";
+}
+
+function isInterruptedStatus(status?: string): boolean {
+  const s = (status ?? "").toLowerCase();
+  return (
+    s === "interrupted" ||
+    s === "aborted" ||
+    s === "cancelled" ||
+    s === "canceled" ||
+    s === "outcome_unknown"
+  );
+}
+
+function categoryIcon(category: ToolCategory) {
+  switch (category) {
+    case "command":
+      return Terminal;
+    case "file_edit":
+      return FilePenLine;
+    case "file":
+      return FileText;
+    case "search":
+      return Search;
+    case "knowledge":
+      return Database;
+    case "history":
+      return History;
+    case "comms":
+      return MessageSquare;
+    case "security":
+      return Shield;
+    case "mission":
+      return Target;
+    case "thinking":
+      return Sparkles;
+    default:
+      return Wrench;
+  }
+}
+
+/** Codex Shell execution card (follows light/dark theme tokens). */
+export function ShellCard({
+  command,
+  output,
+  durationMs,
+  status,
+  sessionActive = true,
+}: {
+  command: string;
+  output?: string;
+  durationMs?: number;
+  status?: string;
+  sessionActive?: boolean;
+}) {
+  const [copied, setCopied] = useState(false);
+  const failed = isFailedStatus(status);
+  const running = sessionActive && isRunningStatus(status);
+  const interrupted = isInterruptedStatus(status) || (!sessionActive && isRunningStatus(status));
+  const dur = formatDurationMs(durationMs);
+
+  const handleCopy = () => {
+    const text = [command ? `$ ${command}` : "", output ?? ""].filter(Boolean).join("\n");
+    void navigator.clipboard?.writeText(text).then(() => {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1400);
+    });
+  };
+
+  return (
+    <div className="alex-shell-card" data-shell-card>
+      <div className="alex-shell-head">
+        <span className="font-medium text-[var(--shell-ink)]">Shell</span>
+        <div className="flex items-center gap-2">
+          {dur && <span className="tabular-nums">{dur}</span>}
+          <button
+            type="button"
+            onClick={handleCopy}
+            aria-label="复制命令与输出"
+            className="inline-flex size-5 items-center justify-center rounded text-[var(--shell-muted)] transition-colors hover:bg-[var(--shell-hover)] hover:text-[var(--shell-ink)]"
+          >
+            {copied ? (
+              <Check className="size-3 text-[var(--shell-ok)]" strokeWidth={1.75} />
+            ) : (
+              <Copy className="size-3" strokeWidth={1.75} />
+            )}
+          </button>
+        </div>
+      </div>
+
+      <div className="alex-shell-body">
+        {command && (
+          <div className="font-medium text-[var(--shell-ink)]">
+            <span className="mr-1.5 select-none text-[var(--shell-muted)]">$</span>
+            <span>{command}</span>
+          </div>
+        )}
+        {output ? (
+          <div className={`${command ? "mt-2" : ""} text-[var(--shell-output)]`}>{output}</div>
+        ) : running ? (
+          <div className="mt-2 text-[var(--shell-muted)]">正在等待输出…</div>
+        ) : interrupted ? (
+          <div className="mt-2 text-[var(--shell-muted)]">执行已中断，未收到完整输出</div>
+        ) : null}
+      </div>
+
+      <div className="alex-shell-foot">
+        {running ? (
+          <span className="inline-flex items-center gap-1.5 text-[var(--shell-muted)]">
+            <Spinner size={10} />
+            运行中
+          </span>
+        ) : interrupted ? (
+          <span className="inline-flex items-center gap-1 text-[var(--shell-muted)]">
+            已中断
+          </span>
+        ) : failed ? (
+          <span className="inline-flex items-center gap-1 text-[var(--shell-muted)]">
+            <X className="size-3" strokeWidth={1.75} />
+            失败
+          </span>
+        ) : (
+          <span className="inline-flex items-center gap-1 text-[var(--shell-muted)]">
+            <Check className="size-3" strokeWidth={1.75} />
+            成功
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function formatExpandedToolBody(step: ToolRunSummary): { code: string; lang: string } | null {
+  const out = extractOutputText(step);
+  if (out) {
+    const trimmed = out.trim();
+    const isJson = trimmed.startsWith("{") || trimmed.startsWith("[");
+    return { code: trimmed, lang: isJson ? "json" : "text" };
+  }
+  const input = (step.input_preview ?? "").trim();
+  if (input) {
+    const isJson = input.startsWith("{") || input.startsWith("[");
+    return { code: input, lang: isJson ? "json" : "text" };
+  }
+  return null;
+}
+
+export function StepTimelineList({
+  steps,
+  defaultOpenIds,
+  defaultExpandFirstCommand = false,
+  sessionActive = true,
+  onOpenDiff,
+}: {
+  steps: ToolRunSummary[];
+  defaultOpenIds?: string[];
+  defaultExpandFirstCommand?: boolean;
+  sessionActive?: boolean;
+  onOpenDiff?: (path?: string) => void;
+}) {
+  const [openMap, setOpenMap] = useState<Record<string, boolean>>(() => {
+    const init: Record<string, boolean> = {};
+    for (const id of defaultOpenIds ?? []) init[id] = true;
+    if (defaultExpandFirstCommand) {
+      const failedCmd = steps.find(
+        (s) => humanizeToolRun(s).isCommand && isFailedStatus(s.status),
+      );
+      const firstCmd = failedCmd ?? steps.find((s) => humanizeToolRun(s).isCommand);
+      if (firstCmd) {
+        const idx = steps.indexOf(firstCmd);
+        init[firstCmd.id ?? `step-${idx}`] = true;
+      }
+    }
+    return init;
+  });
+
+  if (steps.length === 0) {
+    return <div className="text-[12px] text-[var(--ink-3)]">暂无工具执行记录。</div>;
+  }
+
+  return (
+    <div className="flex flex-col gap-1">
+      {steps.map((step, idx) => {
+        const key = step.id ?? `step-${idx}`;
+        const info = humanizeToolRun(step);
+        const failed = isFailedStatus(step.status);
+        const running = sessionActive && isRunningStatus(step.status);
+        const interrupted =
+          isInterruptedStatus(step.status) || (!sessionActive && isRunningStatus(step.status));
+        const dur = formatDurationMs(step.duration_ms);
+        const open = openMap[key] ?? false;
+
+        if (info.category === "thinking") {
+          const text = sanitizeDisplayText(
+            extractOutputText(step) || step.summary || step.input_preview || info.target,
+          );
+          if (!text) return null;
+          return (
+            <div
+              key={key}
+              data-trace-thinking
+              className={`py-1 text-[13px] leading-relaxed whitespace-pre-wrap break-words text-[var(--ink-2)] ${
+                running ? "max-h-[240px] overflow-y-auto" : ""
+              }`}
+            >
+              {text}
+            </div>
+          );
+        }
+
+        if (info.isCommand) {
+          const cmd = extractCommandText(step) || info.target;
+          const out = extractOutputText(step);
+          const hasDetails = Boolean(cmd || out);
+          const headline = failed
+            ? `命令执行失败${cmd ? ` (${cmd})` : ""}`
+            : interrupted
+              ? `已中断 ${cmd || "命令"}`
+              : running
+                ? `正在运行 ${cmd || "命令"}`
+                : `已运行 ${cmd || "命令"}`;
+
+          return (
+            <div key={key} className="flex min-w-0 flex-col gap-1.5">
+              <button
+                type="button"
+                disabled={!hasDetails}
+                data-trace-cmd
+                aria-expanded={open}
+                data-trace-status={failed ? "failed" : interrupted ? "interrupted" : running ? "running" : "ok"}
+                onClick={() => setOpenMap((prev) => ({ ...prev, [key]: !open }))}
+                className={`group -ml-1.5 inline-flex max-w-full self-start items-center gap-1.5 rounded-[7px] px-1.5 py-1 text-left text-[12.5px] text-[var(--ink-3)] transition-colors ${
+                  hasDetails ? "hover:bg-[var(--fill)] hover:text-[var(--ink-2)]" : "cursor-default"
+                }`}
+              >
+                <span className="inline-flex size-4 shrink-0 items-center justify-center">
+                  <Terminal
+                    className={`size-3.5 ${running ? "animate-pulse text-[var(--ink-2)]" : "text-[var(--ink-3)]"}`}
+                    strokeWidth={1.75}
+                  />
+                </span>
+                <span className="min-w-0 truncate font-mono text-[12px]">{headline}</span>
+                {dur && (
+                  <span className="shrink-0 font-mono text-[11px] tabular-nums opacity-65">
+                    {dur}
+                  </span>
+                )}
+                {hasDetails &&
+                  (open ? (
+                    <ChevronDown className="size-3.5 shrink-0 opacity-60 transition-opacity group-hover:opacity-100" strokeWidth={1.75} />
+                  ) : (
+                    <ChevronRight className="size-3.5 shrink-0 opacity-55 transition-opacity group-hover:opacity-100" strokeWidth={1.75} />
+                  ))}
+              </button>
+
+              {open && hasDetails && (
+                <div
+                  data-trace-branch="l2"
+                  className="ml-[7px] min-w-0 border-l border-[var(--border)] pl-3 sm:pl-4"
+                >
+                  <ShellCard command={cmd} output={out} durationMs={step.duration_ms} status={step.status} sessionActive={sessionActive} />
+                </div>
+              )}
+            </div>
+          );
+        }
+
+        if (info.isFileEdit && info.target) {
+          const stats = parseDiffStats(step.summary || step.output_preview);
+          const body = formatExpandedToolBody(step);
+          const clickableDiff = Boolean(onOpenDiff);
+
+          const hasAction = clickableDiff || Boolean(body);
+          return (
+            <div key={key} className="flex min-w-0 flex-col gap-1">
+              <button
+                type="button"
+                data-trace-edit
+                onClick={() => {
+                  if (clickableDiff) {
+                    onOpenDiff?.(info.target);
+                  } else if (body) {
+                    setOpenMap((prev) => ({ ...prev, [key]: !open }));
+                  }
+                }}
+                className={`group -ml-1.5 inline-flex max-w-full self-start items-center gap-1.5 rounded-[7px] px-1.5 py-1 text-left text-[12.5px] text-[var(--ink-3)] transition-colors hover:bg-[var(--fill)] hover:text-[var(--ink-2)] ${
+                  running ? "animate-pulse" : ""
+                }`}
+                title={clickableDiff ? `${info.target}（点击查看 Diff）` : info.target}
+              >
+                <span className="shrink-0">{info.displayName}</span>
+                <FileTypeIcon path={info.target} size={14} className="shrink-0" />
+                <span
+                  className={`min-w-0 truncate font-mono text-[12px] text-[var(--ink-3)] transition-colors group-hover:text-[var(--ink-2)] ${
+                    clickableDiff ? "border-b border-dotted border-[var(--border-strong)]" : ""
+                  }`}
+                >
+                  {info.shortTarget || info.target}
+                </span>
+                {stats && (
+                  <span className="flex shrink-0 items-center gap-1 font-mono text-[11px] tabular-nums opacity-75">
+                    <span>+{stats.added}</span>
+                    <span>-{stats.removed}</span>
+                  </span>
+                )}
+                {interrupted && (
+                  <span className="shrink-0 text-[11px] opacity-75">已中断</span>
+                )}
+                {!interrupted && failed && (
+                  <span className="shrink-0 text-[11px] opacity-75">未通过</span>
+                )}
+                {dur && (
+                  <span className="shrink-0 font-mono text-[11px] tabular-nums opacity-65">
+                    {dur}
+                  </span>
+                )}
+                {hasAction &&
+                  (!clickableDiff && open ? (
+                    <ChevronDown className="size-3.5 shrink-0 opacity-60 transition-opacity group-hover:opacity-100" strokeWidth={1.75} />
+                  ) : (
+                    <ChevronRight className="size-3.5 shrink-0 opacity-55 transition-opacity group-hover:opacity-100" strokeWidth={1.75} />
+                  ))}
+              </button>
+              {!clickableDiff && body && open && (
+                <div
+                  data-trace-branch="l2"
+                  className="mb-1 ml-[7px] min-w-0 border-l border-[var(--border)] pl-3 sm:pl-4"
+                >
+                  <WrappableCodeBlock
+                    code={body.code}
+                    language={body.lang}
+                    filename={info.shortTarget || info.displayName}
+                    maxHeight={220}
+                    defaultWrap
+                  />
+                </div>
+              )}
+            </div>
+          );
+        }
+
+        const Icon = categoryIcon(info.category);
+        const body = formatExpandedToolBody(step);
+        const cleanSummary = step.summary ? sanitizeDisplayText(step.summary) : "";
+        const targetLabel = info.target || cleanSummary;
+        const showFileIcon = info.category === "file" || isLikelyFilePath(targetLabel);
+        const displayTarget = showFileIcon ? cleanFileBasename(targetLabel) || targetLabel : targetLabel;
+
+        return (
+          <div key={key} className="flex min-w-0 flex-col gap-1">
+            <button
+              type="button"
+              disabled={!body}
+              data-trace-tool
+              aria-expanded={open}
+              title={showFileIcon && targetLabel !== displayTarget ? targetLabel : undefined}
+              onClick={() => setOpenMap((prev) => ({ ...prev, [key]: !open }))}
+              className={`group -ml-1.5 inline-flex max-w-full self-start items-center gap-1.5 rounded-[7px] px-1.5 py-1 text-left text-[12.5px] text-[var(--ink-3)] transition-colors ${
+                body ? "hover:bg-[var(--fill)] hover:text-[var(--ink-2)]" : "cursor-default"
+              } ${open ? "bg-[var(--fill)] text-[var(--ink-2)]" : ""} ${running ? "animate-pulse" : ""}`}
+            >
+              {showFileIcon ? (
+                <>
+                  <span className="shrink-0">{info.displayName}</span>
+                  <FileTypeIcon path={targetLabel} size={14} className="shrink-0" />
+                </>
+              ) : (
+                <>
+                  <span className="inline-flex size-4 shrink-0 items-center justify-center">
+                    <Icon
+                      className={`size-3.5 ${running ? "text-[var(--ink-2)]" : "text-[var(--ink-3)]"}`}
+                      strokeWidth={1.75}
+                    />
+                  </span>
+                  <span className="shrink-0">{info.displayName}</span>
+                </>
+              )}
+
+              {displayTarget && (
+                <span className="min-w-0 truncate font-mono text-[12px] text-[var(--ink-3)] group-hover:text-[var(--ink-2)]">
+                  {displayTarget}
+                </span>
+              )}
+
+              {interrupted && (
+                <span className="shrink-0 text-[11px] opacity-75">已中断</span>
+              )}
+              {!interrupted && failed && (
+                <span className="shrink-0 text-[11px] opacity-75">未通过</span>
+              )}
+              {dur && (
+                <span className="shrink-0 font-mono text-[11px] tabular-nums opacity-65">
+                  {dur}
+                </span>
+              )}
+              {body &&
+                (open ? (
+                  <ChevronDown className="size-3.5 shrink-0 opacity-60 transition-opacity group-hover:opacity-100" strokeWidth={1.75} />
+                ) : (
+                  <ChevronRight className="size-3.5 shrink-0 opacity-55 transition-opacity group-hover:opacity-100" strokeWidth={1.75} />
+                ))}
+            </button>
+
+            {body && open && (
+              <div
+                data-trace-branch="l2"
+                className="mb-1 ml-[7px] min-w-0 border-l border-[var(--border)] pl-3 sm:pl-4"
+              >
+                <WrappableCodeBlock
+                  code={body.code}
+                  language={body.lang}
+                  filename={info.displayName}
+                  maxHeight={220}
+                  defaultWrap
+                />
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+type Group = { id: string; text: string; steps: ToolRunSummary[] };
+
+// Group only adjacent calls. Empty provider reasoning markers are neither
+// commands nor user-visible text and must not split a group.
+function consecutiveCalls(steps: ToolRunSummary[]) {
+  const groups: Group[] = [];
+  for (const step of steps) {
+    if (step.kind === "thinking") continue;
+    const text = step.progress_before?.trim() ?? "";
+    if (text || groups.length === 0) {
+      groups.push({ id: step.id ?? String(groups.length), text, steps: [] });
+    }
+    groups[groups.length - 1].steps.push(step);
+  }
+  return groups;
+}
+
+interface TurnProps {
+  steps: ToolRunSummary[];
+  answer?: string;
+  active?: boolean;
+  note?: string;
+  expanded: Record<string, boolean>;
+  onToggle: (id: string) => void;
+  onOpenDiff?: (path?: string) => void;
+}
+
+function ActionGroup({ group, active, expanded, onToggle, onOpenDiff }: Omit<TurnProps, "steps"> & { group: Group }) {
+  const { id, text, steps } = group;
+  const open = expanded[id] ?? false;
+  const running = active && steps.some((s) => isRunningStatus(s.status));
+  const commands = steps.every((s) => humanizeToolRun(s).isCommand);
+  const failed = steps.filter((s) => isFailedStatus(s.status)).length;
+  const incomplete = steps.some(s => isInterruptedStatus(s.status) || (!active && isRunningStatus(s.status)));
+  const Icon = commands ? Terminal : Wrench;
+  const duration = formatTurnDuration(computeTurnDurationMs(steps));
+  return (
+    <>
+      {text && <div className="min-w-0" data-turn-progress><MarkdownMessage content={text} /></div>}
+      <div className="flex min-w-0 flex-col gap-1.5" data-trace-disclosure>
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => onToggle(id)}
+          className="group/trace -ml-1.5 inline-flex min-h-7 max-w-full items-center gap-2 self-start rounded-md px-1.5 text-left text-[13px] text-[var(--ink-3)] transition-colors hover:bg-[var(--fill)] hover:text-[var(--ink-2)]"
+        >
+          {running ? <Spinner size={14} /> : <Icon className="size-3.5 shrink-0" strokeWidth={1.75} />}
+          <span className="tabular-nums">{running ? "正在执行" : "执行了"} {steps.length} {commands ? "条命令" : "次操作"}</span>
+          {!!failed && <span className="text-[var(--danger-fg)]">{failed} 次失败</span>}
+          {incomplete && <span>已中断</span>}
+          {!running && duration && <span className="text-[11.5px] tabular-nums">{duration}</span>}
+          {open ? <ChevronDown className="size-3.5 shrink-0" /> : <ChevronRight className="size-3.5 shrink-0" />}
+        </button>
+        {open && (
+          <div data-trace-branch="l1" className="ml-[6px] min-w-0 border-l border-[var(--border-strong)] py-0.5 pl-3">
+            <StepTimelineList steps={steps} sessionActive={!!active} onOpenDiff={onOpenDiff} />
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
+export function TurnTimeline({ steps, answer, active, note, ...props }: TurnProps) {
+  const groups = consecutiveCalls(steps);
+  // Some adapters return the entire transcript at completion, others only
+  // return the final answer. Only strip a complete, exact repeated prefix.
+  let final = answer ?? "";
+  const preface = groups.map(g => g.text).filter(Boolean);
+  if (!active && preface.length) {
+    for (const joiner of ["\n\n", "\n", ""]) {
+      const prefix = preface.join(joiner);
+      if (final.startsWith(prefix)) {
+        final = final.slice(prefix.length).trimStart();
+        break;
+      }
+    }
+  }
+  const running = steps.some(s => s.kind !== "thinking" && isRunningStatus(s.status));
+  if (!active && !groups.length && !final) return null;
+  return (
+    <div className="flex min-w-0 flex-col gap-2.5" data-live-activity={active || undefined}>
+      {groups.map(group => <ActionGroup key={group.id} group={group} active={active} {...props} />)}
+      {final && <div data-turn-answer className="min-w-0"><MarkdownMessage content={final} /></div>}
+      {active && !running && !final && (
+        <div data-live-activity-header className="flex min-w-0 items-center gap-2 text-[12.5px] text-[var(--ink-3)]">
+          <Spinner size={12} />
+          <span className="min-w-0 truncate">{sanitizeDisplayText(note || "思考中")}</span>
+        </div>
+      )}
+    </div>
+  );
+}

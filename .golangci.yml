@@ -1,141 +1,20 @@
 version: "2"
-
 run:
-  timeout: 5m
-  tests: true
-
+  timeout: 3m
 linters:
-  default: none
   enable:
-    - bodyclose
-    - depguard
     - errcheck
-    - errorlint
-    - exhaustive
-    - gocritic
     - govet
     - ineffassign
-    - noctx
-    - revive
     - staticcheck
     - unused
-
-  settings:
-    depguard:
-      rules:
-        domain-purity:
-          files:
-            - "**/internal/domain/*.go"
-            - "internal/domain/*.go"
-            - "!**/*_test.go"
-          deny:
-            - pkg: "github.com/open-alex/alex/internal/"
-              desc: "internal/domain must not import any other internal package"
-            - pkg: "database/sql"
-              desc: "internal/domain must remain storage-agnostic"
-            - pkg: "net/http"
-              desc: "internal/domain must remain transport-agnostic"
-            - pkg: "modernc.org/sqlite"
-              desc: "internal/domain must not depend on database drivers"
-            - pkg: "github.com/coder/websocket"
-              desc: "internal/domain must not depend on transport libraries"
-        hub-no-node-or-driver:
-          files:
-            - "**/internal/server/*.go"
-            - "**/internal/engine/*.go"
-            - "**/internal/reactor/*.go"
-            - "**/internal/mcp/*.go"
-            - "**/internal/vault/*.go"
-            - "!**/*_test.go"
-          deny:
-            - pkg: "github.com/open-alex/alex/internal/node"
-              desc: "Hub packages must never import internal/node directly"
-            - pkg: "github.com/open-alex/alex/internal/driver"
-              desc: "Hub packages must never import internal/driver directly"
-        core-no-concrete-store:
-          files:
-            - "**/internal/engine/*.go"
-            - "**/internal/reactor/*.go"
-            - "**/internal/mcp/*.go"
-            - "!**/*_test.go"
-          deny:
-            - pkg: "github.com/open-alex/alex/internal/store/sqlite"
-              desc: "Core packages must depend on internal/domain repository interfaces, not concrete SQLite store"
-            - pkg: "github.com/open-alex/alex/internal/store/postgres"
-              desc: "Core packages must depend on internal/domain repository interfaces, not concrete Postgres store"
-            - pkg: "modernc.org/sqlite"
-              desc: "Core packages must not import database drivers directly"
-            - pkg: "gorm.io/gorm"
-              desc: "Core packages must depend on internal/domain interfaces, not GORM directly"
-        hub-no-bridges:
-          files:
-            - "**/internal/**/*.go"
-            - "internal/**/*.go"
-            - "!**/*_test.go"
-          deny:
-            - pkg: "github.com/open-alex/alex/bridges"
-              desc: "Hub/Node internal packages must never import external channel bridges"
-            - pkg: "github.com/open-alex/alex/pkg/plugin"
-              desc: "Hub/Node internal packages must communicate with plugins over Events/MCP, not Go imports"
-            - pkg: "github.com/larksuite/oapi-sdk-go"
-              desc: "Hub/Node internal packages must never depend on vendor IM SDKs"
-        stdlib-first:
-          files:
-            - "$all"
-          deny:
-            - pkg: "github.com/google/uuid"
-              desc: "Use Go 1.27 standard library uuid package instead"
-            - pkg: "go.uber.org/zap"
-              desc: "Use standard library log/slog instead"
-            - pkg: "github.com/sirupsen/logrus"
-              desc: "Use standard library log/slog instead"
-            - pkg: "github.com/rs/zerolog"
-              desc: "Use standard library log/slog instead"
-    exhaustive:
-      check:
-        - switch
-        - mapliteral
-      default-signifies-exhaustive: false
-    errcheck:
-      check-type-assertions: true
-      check-blank: true
-    revive:
-      rules:
-        - name: blank-imports
-        - name: context-as-argument
-        - name: context-keys-type
-        - name: error-return
-        - name: error-strings
-        - name: error-naming
-        - name: exported
-        - name: if-return
-        - name: increment-decrement
-        - name: var-declaration
-        - name: range
-        - name: receiver-naming
-        - name: time-naming
-        - name: unexported-return
-        - name: indent-error-flow
-        - name: errorf
-        - name: superfluous-else
-        - name: unreachable-code
-
+    - bodyclose
+    - contextcheck
+    - errname
+    - misspell
   exclusions:
-    generated: strict
-    rules:
-      - path: "_test\\.go"
-        linters:
-          - errcheck
-      - path: "api/gen/"
-        linters:
-          - revive
-          - gocritic
-          - staticcheck
-          - exhaustive
-
+    paths:
+      - tests/e2e/fixtures
 formatters:
   enable:
     - gofmt
-  settings:
-    gofmt:
-      simplify: true

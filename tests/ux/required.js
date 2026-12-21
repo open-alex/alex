@@ -1,0 +1,52 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
+
+// A deleted spec or a suite full of skips must not silently turn a gate green.
+export default class RequiredFlows {
+  constructor({ results }) {
+    this.results = results;
+  }
+
+  onBegin(_, suite) {
+    this.tests = suite.allTests();
+  }
+
+  onEnd(result) {
+    const tests = this.tests.map((test) => ({
+      file: basename(test.location.file),
+      title: test.title,
+      attempts: test.results.map((r) => r.status),
+    }));
+    const failed = tests.filter(
+      (t) => t.attempts.length !== 1 || t.attempts[0] !== "passed",
+    );
+    const required = {
+      "motion.spec.js": 6,
+      "conversation.spec.js": 11,
+      "stream.spec.js": 6,
+      "remote-access.spec.js": 4,
+      "mission-recovery.spec.js": 2,
+      "delivery.spec.js": 4,
+      "hosted.spec.js": 3,
+      "audit.spec.js": 5,
+      "activity.spec.js": 5,
+      "archive.spec.js": 2,
+      "progress.spec.js": 11,
+      "mission-autonomy.spec.js": 1,
+      "restart.spec.js": 2,
+      "feishu-chat.spec.js": 3,
+    };
+    const missing = Object.keys(required).filter(
+      (file) => tests.filter((t) => t.file === file).length < required[file],
+    );
+    mkdirSync(this.results, { recursive: true });
+    writeFileSync(
+      join(this.results, "flows.json"),
+      JSON.stringify({ tests, failed, missing }, null, 2),
+    );
+    if (failed.length || missing.length) {
+      console.error("Incomplete UI regression", { failed, missing });
+      if (result.status === "passed") return { status: "failed" };
+    }
+  }
+}

@@ -1,0 +1,136 @@
+export type Access = {
+  remote: boolean;
+  can_write?: boolean;
+  owner_session?: boolean;
+  id?: string;
+  role?: string;
+};
+type Credential = { id: string; token: string };
+
+// A capability for this page only. Keep it out of React Query, URLs, logs,
+// cookies, browser storage, and the public event stream.
+let credential: Credential | undefined;
+let access: Access | undefined;
+let listener: ((mode: Access, prompt?: string) => void) | undefined;
+const guest: Access = { remote: true, can_write: false };
+
+function headersFor(identity: Credential, headers?: HeadersInit) {
+  const next = new Headers(headers);
+  next.set("X-Alex-Principal", identity.id);
+  next.set("Authorization", "Bearer " + identity.token);
+  return next;
+}
+
+async function check(
+  identity?: Credential,
+  signal?: AbortSignal,
+): Promise<Access> {
+  const res = await fetch("/api/v1/web/access", {
+    headers: identity ? headersFor(identity) : undefined,
+    cache: "no-store",
+    redirect: "error",
+    signal,
+  });
+  if (res.status === 401) throw new Error("身份或令牌无效，请核对后重试。");
+  if (!res.ok) throw new Error("暂时无法核对身份，请稍后重试。");
+  return res.json();
+}
+
+export function observeAccess(onChange: NonNullable<typeof listener>) {
+  listener = onChange;
+  const controller = new AbortController();
+  void check(undefined, controller.signal)
+    .then((value) => {
+      if (controller.signal.aborted || credential) return;
+      access = value;
+      onChange(value);
+    })
+    .catch(() => {
+      /* Writes still require server-side authorization. */
+    });
+  window.addEventListener("pagehide", signOut);
+  return () => {
+    controller.abort();
+    window.removeEventListener("pagehide", signOut);
+    listener = undefined;
+    credential = undefined;
+    access = undefined;
+  };
+}
+
+export async function signIn(id: string, token: string, signal: AbortSignal) {
+  const identity = { id: id.trim(), token: token.trim() };
+  if (!/^[!-~]+$/.test(identity.id) || !/^[!-~]+$/.test(identity.token)) {
+    throw new Error("请检查身份 ID 和令牌，去掉空格或特殊字符。");
+  }
+  const value = await check(identity, signal);
+  if (signal.aborted) return;
+  if (!value.remote || value.id !== identity.id)
+    throw new Error("请核对当前实例与登记身份。");
+  if (!value.can_write)
+    throw new Error("这个身份只有查看权限。请使用可操作的身份登录。");
+  credential = identity;
+  access = value;
+  listener?.(value);
+}
+
+export function signOut() {
+  credential = undefined;
+  if (access?.remote) {
+    access = guest;
+    listener?.(guest);
+  }
+}
+
+export async function hubRequest(path: string, init: RequestInit = {}) {
+  const url = new URL(path, window.location.origin);
+  if (
+    url.origin !== window.location.origin ||
+    !url.pathname.startsWith("/api/v1/")
+  ) {
+    throw new Error("仅支持当前实例的接口。");
+  }
+  const write =
+    !["GET", "HEAD", "OPTIONS"].includes(init.method?.toUpperCase() ?? "GET") ||
+    url.pathname.startsWith("/api/v1/channels/feishu/register/");
+  const identity = credential;
+  const needsLogin = (expired: boolean) => {
+    const text = expired
+      ? "登录已失效，操作未执行。请重新登录。"
+      : "当前为远端只读，登录后请重新操作。";
+    if (identity === credential) {
+      credential = undefined;
+      access = guest;
+      listener?.(guest, text);
+    }
+    return new Error("操作未执行。请在登录后重试。");
+  };
+  if (write && access?.remote && !identity && !access.owner_session)
+    throw needsLogin(false);
+  if (write) {
+    const headers = new Headers(init.headers);
+    headers.set("X-Alex-Web", "1");
+    init = { ...init, headers };
+  }
+  const response = await fetch(path, {
+    ...init,
+    ...(identity && {
+      headers: headersFor(identity, init.headers),
+      redirect: "error" as const,
+      cache: "no-store" as const,
+    }),
+  });
+  if (
+    response.status === 403 &&
+    response.headers.get("X-Alex-Access") === "login-required"
+  ) {
+    throw needsLogin(!!identity);
+  }
+  if (
+    response.status === 401 &&
+    response.headers.get("X-Alex-Access") === "session-expired"
+  ) {
+    throw new Error("登录已过期。请刷新页面登录，未重新发送操作。");
+  }
+  return response;
+}

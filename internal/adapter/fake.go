@@ -1,0 +1,343 @@
+package adapter
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net"
+	"os/exec"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
+)
+
+type fakeSessionState struct {
+	req             protocol.AdapterStartRequest
+	turnCount       int
+	prefixHash      string
+	approvalCh      chan bool
+	interruptCancel context.CancelFunc
+}
+
+// FakeAdapter implements protocol.HarnessAdapter deterministically for fast S-tier E2E & eval runs.
+// Prompt directives trigger behaviors:
+//   - [FAKE:APPROVAL]       -> emits approval.requested, waits for ResolveApproval, then completes
+//   - [FAKE:429]            -> emits session.error with ErrRateLimit
+//   - [FAKE:OVERSIZE]       -> emits >4000-token output (tests bounded report truncation)
+//   - [FAKE:SLOW]           -> waits for Steer or Interrupt or short timeout
+//   - [FAKE:ECHO_ENV]       -> returns CleanEnv keys back as output (tests Zero ENV secret isolation)
+//   - [FAKE:MCP:<tool>:<j>] -> calls UDS mcp-shim socket directly if present (or ShimBinPath subprocess)
+type FakeAdapter struct {
+	ShimBinPath string
+
+	mu       sync.Mutex
+	sessions map[domain.SessionID]*fakeSessionState
+	*eventStream
+}
+
+func NewFakeAdapter(shimBinPath string) *FakeAdapter {
+	return &FakeAdapter{
+		ShimBinPath: shimBinPath,
+		sessions:    make(map[domain.SessionID]*fakeSessionState),
+		eventStream: newEventStream(),
+	}
+}
+
+func (f *FakeAdapter) Kind() domain.HarnessKind { return domain.HarnessFake }
+
+func (f *FakeAdapter) StartOrResume(ctx context.Context, req protocol.AdapterStartRequest) error {
+	f.mu.Lock()
+	st, exists := f.sessions[req.SessionID]
+	if !exists {
+		st = &fakeSessionState{
+			req:        req,
+			prefixHash: domain.ComputeHash(req.PrefixBlock),
+			approvalCh: make(chan bool, 1),
+		}
+		f.sessions[req.SessionID] = st
+	}
+	st.turnCount++
+	turnNum := st.turnCount
+	prefixReused := turnNum > 1 || req.ResumeRef != ""
+	turnCtx, cancel := context.WithCancel(ctx)
+	st.interruptCancel = cancel
+	f.mu.Unlock()
+
+	cliRef := req.ResumeRef
+	if cliRef == "" {
+		cliRef = "fake_" + string(req.SessionID)
+	}
+	f.emit(protocol.AdapterEvent{
+		SessionID:    req.SessionID,
+		Kind:         "started",
+		CLISessionID: cliRef,
+		CLIResumeCmd: fmt.Sprintf("alex fake --resume %s", cliRef),
+	})
+
+	go f.runTurn(turnCtx, st, req, turnNum, prefixReused)
+	return nil
+}
+
+func (f *FakeAdapter) runTurn(ctx context.Context, st *fakeSessionState, req protocol.AdapterStartRequest, turnNum int, prefixReused bool) {
+	p := req.UserPrompt
+
+	if strings.Contains(p, "[FAKE:STREAM]") {
+		f.streamExample(ctx, req.SessionID)
+		return
+	}
+	if strings.Contains(p, "[FAKE:429]") {
+		f.emit(protocol.AdapterEvent{
+			SessionID:    req.SessionID,
+			Kind:         "error",
+			ErrorClass:   domain.ErrRateLimit,
+			ErrorMessage: "429 upstream rate limit reached",
+		})
+		return
+	}
+
+	if strings.Contains(p, "[FAKE:APPROVAL]") {
+		aprID := domain.ApprovalID(domain.NewID("apr"))
+		f.emit(protocol.AdapterEvent{
+			SessionID:    req.SessionID,
+			Kind:         "approval",
+			ApprovalID:   aprID,
+			ApprovalKind: domain.ApprovalToolPerm,
+			ApprovalBody: `{"command":"git push origin main"}`,
+		})
+		select {
+		case ok := <-st.approvalCh:
+			if !ok {
+				f.emit(protocol.AdapterEvent{
+					SessionID: req.SessionID,
+					Kind:      "message",
+					Text:      "Action denied by operator.",
+				})
+				f.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "completed"})
+				return
+			}
+		case <-ctx.Done():
+			f.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "error", ErrorClass: domain.ErrTimeout, ErrorMessage: "interrupted"})
+			return
+		}
+	}
+
+	if strings.Contains(p, "[FAKE:SLOW]") {
+		select {
+		case <-time.After(10 * time.Second):
+		case <-ctx.Done():
+			f.emit(protocol.AdapterEvent{
+				SessionID: req.SessionID,
+				Kind:      "message",
+				Text:      "INTERRUPTED_CLEANLY",
+			})
+			f.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "completed"})
+			return
+		}
+	}
+
+	var outText string
+	switch {
+	case strings.Contains(p, "[FAKE:ECHO_ENV]"):
+		outText = "CLEAN_ENV=" + strings.Join(req.CleanEnv, ";")
+
+	case strings.Contains(p, "[FAKE:OVERSIZE]"):
+		outText = strings.Repeat("HEAD_MARKER ", 450) + strings.Repeat("NOISE_BLOCK ", 4500) + strings.Repeat("TAIL_MARKER ", 350)
+
+	case strings.Contains(p, "[FAKE:MCP:"):
+		outText = f.invokeMCPDirective(ctx, req, p)
+
+	default:
+		outText = fmt.Sprintf("[fake turn=%d cwd=%s] ack: %s", turnNum, req.CWD, p)
+	}
+
+	inTok := int64(domain.EstimateTokens(req.PrefixBlock + req.LedgerBlock + p))
+	cachedTok := int64(0)
+	if prefixReused {
+		cachedTok = inTok * 85 / 100
+	}
+	f.emit(protocol.AdapterEvent{
+		SessionID:    req.SessionID,
+		Kind:         "usage",
+		InputTokens:  inTok,
+		CachedTokens: cachedTok,
+		OutputTokens: int64(domain.EstimateTokens(outText)),
+		CostUSD:      0.001,
+		PrefixReused: prefixReused,
+	})
+	f.emit(protocol.AdapterEvent{
+		SessionID: req.SessionID,
+		Kind:      "message",
+		Text:      outText,
+	})
+	f.emit(protocol.AdapterEvent{
+		SessionID: req.SessionID,
+		Kind:      "completed",
+	})
+}
+
+func (f *FakeAdapter) invokeMCPDirective(ctx context.Context, req protocol.AdapterStartRequest, prompt string) string {
+	idx := strings.Index(prompt, "[FAKE:MCP:")
+	rest := prompt[idx+len("[FAKE:MCP:"):]
+	end := strings.Index(rest, "]")
+	if end >= 0 {
+		rest = rest[:end]
+	}
+	parts := strings.SplitN(rest, ":", 2)
+	tool := parts[0]
+	args := "{}"
+	if len(parts) == 2 && parts[1] != "" {
+		args = parts[1]
+	}
+
+	if f.ShimBinPath != "" && req.MCPSocketPath != "" {
+		// Execute real `alex mcp-shim` child process under CleanEnv!
+		cmd := exec.CommandContext(ctx, f.ShimBinPath, "mcp-shim", "--socket", req.MCPSocketPath, "--session", string(req.SessionID))
+		cmd.Env = req.CleanEnv
+		stdin := fmt.Sprintf(
+			"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}\n"+
+				"{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":%q,\"arguments\":%s}}\n",
+			tool, args,
+		)
+		cmd.Stdin = strings.NewReader(stdin)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			return fmt.Sprintf("MCP_SHIM_ERR: %v output=%s", err, string(out))
+		}
+		return "MCP_SHIM_OUT: " + strings.TrimSpace(string(out))
+	}
+
+	if req.MCPSocketPath != "" {
+		conn, err := net.Dial("unix", req.MCPSocketPath)
+		if err != nil {
+			return "UDS_ERR: " + err.Error()
+		}
+		defer func() { _ = conn.Close() }()
+		b, _ := json.Marshal(protocol.MCPProxyRequest{
+			SessionID: req.SessionID,
+			ToolName:  tool,
+			Arguments: json.RawMessage(args),
+		})
+		_, _ = conn.Write(append(b, '\n'))
+		sc := bufio.NewScanner(conn)
+		if sc.Scan() {
+			return "UDS_RESP: " + sc.Text()
+		}
+	}
+	return "MCP_NO_SOCKET"
+}
+
+func (f *FakeAdapter) Steer(_ context.Context, sessionID domain.SessionID, prompt string) error {
+	f.emit(protocol.AdapterEvent{
+		SessionID: sessionID,
+		Kind:      "message",
+		Text:      "STEER_APPLIED: " + prompt,
+	})
+	return nil
+}
+
+func (f *FakeAdapter) Interrupt(_ context.Context, sessionID domain.SessionID) error {
+	f.mu.Lock()
+	st, ok := f.sessions[sessionID]
+	f.mu.Unlock()
+	if ok && st.interruptCancel != nil {
+		st.interruptCancel()
+	}
+	return nil
+}
+
+func (f *FakeAdapter) ResolveApproval(_ context.Context, sessionID domain.SessionID, _ domain.ApprovalID, approved bool) error {
+	f.mu.Lock()
+	st, ok := f.sessions[sessionID]
+	f.mu.Unlock()
+	if !ok {
+		return fmt.Errorf("fake session %q not found", sessionID)
+	}
+	select {
+	case st.approvalCh <- approved:
+	default:
+	}
+	return nil
+}
+
+func (f *FakeAdapter) Close(_ context.Context) error {
+	f.stop()
+
+	return nil
+}
+
+// streamExample separates public assistant progress, tool output and the
+// canonical reply. The first command stays open long enough to inspect live.
+func (f *FakeAdapter) streamExample(ctx context.Context, sid domain.SessionID) {
+	text := func(kind, body string) { f.emit(protocol.AdapterEvent{SessionID: sid, Kind: kind, Text: body}) }
+	wait := func(ms int) bool {
+		select {
+		case <-ctx.Done():
+			f.emit(protocol.AdapterEvent{SessionID: sid, Kind: "error", ErrorClass: domain.ErrTimeout, ErrorMessage: "interrupted"})
+			return false
+		case <-time.After(time.Duration(ms) * time.Millisecond):
+			return true
+		}
+	}
+	call := func(id, kind, name, out, status string) {
+		f.emit(protocol.AdapterEvent{SessionID: sid, Kind: kind, ToolKind: "command", ToolCallID: id, ToolName: "shell", ToolInput: name, ToolTarget: name, ToolOutput: out, ToolStatus: status, Text: out})
+	}
+	if !wait(350) {
+		return
+	}
+	text("delta", "我先检查")
+	if !wait(950) {
+		return
+	}
+	text("delta", "项目目录。")
+	if !wait(320) {
+		return
+	}
+	first := domain.NewID("cmd")
+	call(first, "tool_started", "git status", "", "running")
+	if !wait(420) {
+		return
+	}
+	call(first, "activity", "git status", "正在读取目录", "running")
+	if !wait(1700) {
+		return
+	}
+	call(first, "activity", "git status", "，即将完成", "running")
+	if !wait(480) {
+		return
+	}
+	call(first, "tool_completed", "git status", "工作区干净", "ok")
+	next := domain.NewID("cmd")
+	call(next, "tool_started", "git diff", "", "running")
+	call(next, "tool_completed", "git diff", "没有差异", "ok")
+	if !wait(200) {
+		return
+	}
+	text("delta", "目录已核对。")
+	if !wait(100) {
+		return
+	}
+	text("delta", "接下来跑测试。")
+	if !wait(270) {
+		return
+	}
+	test := domain.NewID("cmd")
+	call(test, "tool_started", "go test ./...", "", "running")
+	if !wait(420) {
+		return
+	}
+	call(test, "tool_completed", "go test ./...", "测试通过", "ok")
+	text("delta", "检查完成，")
+	if !wait(430) {
+		return
+	}
+	text("delta", "可以继续。")
+	if !wait(330) {
+		return
+	}
+	text("message", "检查完成，可以继续。")
+	text("completed", "")
+}

@@ -1,0 +1,9 @@
+id: G35
+title: 节点隔离与知识密级
+target_version: v0.3
+fidelity: [S]
+timeout: 40s
+steps:
+  - action: isolation
+assertions:
+  - 无 L1 时拒派，密级超限不可读

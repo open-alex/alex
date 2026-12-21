@@ -1,0 +1,175 @@
+import { useQuery } from "@tanstack/react-query";
+import { Command, defaultFilter } from "cmdk";
+import { Activity, BarChart3, Clock, FolderKanban, Layers, LayoutGrid, Link2, MessagesSquare, Monitor, Moon, PanelLeft, Search, Settings, Sun, Target } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useLocation } from "wouter";
+import { api } from "@/api/client";
+import { Badge } from "@/components/affect/badge-clean";
+
+interface Props {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onToggleTheme: () => void;
+  onToggleSidebar: () => void;
+  dark: boolean;
+}
+
+export function CommandPalette({ open, onOpenChange, onToggleTheme, onToggleSidebar, dark }: Props) {
+  const [query, setQuery] = useState("");
+  const [, navigate] = useLocation();
+
+  const searchQ = useQuery({
+    queryKey: ["fts", query],
+    queryFn: () => api.search(query.trim()),
+    enabled: open && query.trim().length >= 2,
+  });
+
+  useEffect(() => {
+    if (!open) setQuery("");
+  }, [open]);
+
+  if (!open) return null;
+
+  const go = (path: string) => {
+    onOpenChange(false);
+    navigate(path);
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/35 pt-20"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onOpenChange(false);
+      }}
+    >
+      <Command
+        className="alex-cmdk-root"
+        filter={(value, search, keywords) =>
+          value.startsWith("fts-") ? 1 : defaultFilter(value, search.trim(), keywords)
+        }
+      >
+        <div className="flex items-center border-b border-[var(--border)] px-3">
+          <Search className="size-4 shrink-0 text-[var(--ink-3)]" strokeWidth={1.75} />
+          <Command.Input
+            autoFocus
+            value={query}
+            onValueChange={setQuery}
+            placeholder="搜索历史消息 (FTS5)、跳转页面或执行命令…"
+            className="alex-cmdk-input border-b-0"
+          />
+        </div>
+        <Command.List className="alex-cmdk-list">
+          <Command.Empty className="py-6 text-center text-xs text-[var(--ink-3)]">
+            {searchQ.isFetching ? "搜索中…" : searchQ.isError ? "消息搜索失败，请稍后重试" : "没有匹配项"}
+          </Command.Empty>
+
+          {query.trim().length >= 2 && (searchQ.data?.length ?? 0) > 0 && (
+            <Command.Group heading="FTS5 消息检索" className="alex-cmdk-group">
+              {searchQ.data!.map((hit) => (
+                <Command.Item
+                  key={hit.ID}
+                  value={`fts-${hit.ID}-${hit.Content}`}
+                  onSelect={() => {
+                    const selected = hit.ThreadID.startsWith("history_") ? hit.ID.slice(hit.ThreadID.length + 1) : "";
+                    go("/c/" + hit.ThreadID + (selected ? "?reply="+encodeURIComponent(selected) : ""));
+                  }}
+                  className="alex-cmdk-item"
+                >
+                  <span className="truncate">{hit.Content}</span>
+                  <Badge size="sm">
+                    {hit.SenderType === "user"
+                      ? "我"
+                      : hit.SenderType === "assistant"
+                        ? "助手"
+                        : hit.SenderType === "system"
+                          ? "系统"
+                          : hit.SenderType}
+                  </Badge>
+                </Command.Item>
+              ))}
+            </Command.Group>
+          )}
+
+          <Command.Group heading="导航" className="alex-cmdk-group">
+            <Command.Item onSelect={() => go("/")} className="alex-cmdk-item">
+              <span className="flex items-center gap-2"><LayoutGrid className="size-4" strokeWidth={1.75} /> 总台</span>
+              <Badge size="sm">/</Badge>
+            </Command.Item>
+            <Command.Item keywords={["正在做","等你","等条件","需要我","刚完成"]} onSelect={() => go("/progress")} className="alex-cmdk-item">
+              <span className="flex items-center gap-2"><Activity className="size-4" strokeWidth={1.75} /> 进度</span>
+              <Badge size="sm">/progress</Badge>
+            </Command.Item>
+            <Command.Item onSelect={() => go("/c")} className="alex-cmdk-item">
+              <span className="flex items-center gap-2"><MessagesSquare className="size-4" strokeWidth={1.75} /> 对话</span>
+              <Badge size="sm">/c</Badge>
+            </Command.Item>
+            <Command.Item onSelect={() => go("/projects")} className="alex-cmdk-item">
+              <span className="flex items-center gap-2"><FolderKanban className="size-4" strokeWidth={1.75} /> 项目</span>
+              <Badge size="sm">/projects</Badge>
+            </Command.Item>
+            <Command.Item onSelect={() => go("/missions")} className="alex-cmdk-item">
+              <span className="flex items-center gap-2"><Target className="size-4" strokeWidth={1.75} /> 事项</span>
+              <Badge size="sm">/missions</Badge>
+            </Command.Item>
+            <Command.Item onSelect={() => go("/automations")} className="alex-cmdk-item">
+              <span className="flex items-center gap-2"><Clock className="size-4" strokeWidth={1.75} /> 自动化</span>
+              <Badge size="sm">/automations</Badge>
+            </Command.Item>
+            <Command.Item onSelect={() => go("/channels")} className="alex-cmdk-item">
+              <span className="flex items-center gap-2"><Link2 className="size-4" strokeWidth={1.75} /> 渠道</span>
+              <Badge size="sm">/channels</Badge>
+            </Command.Item>
+            <Command.Item onSelect={() => go("/nodes")} className="alex-cmdk-item">
+              <span className="flex items-center gap-2"><Monitor className="size-4" strokeWidth={1.75} /> 节点</span>
+              <Badge size="sm">/nodes</Badge>
+            </Command.Item>
+            <Command.Item onSelect={() => go("/models")} className="alex-cmdk-item">
+              <span className="flex items-center gap-2"><Layers className="size-4" strokeWidth={1.75} /> 模型与执行器</span>
+              <Badge size="sm">/models</Badge>
+            </Command.Item>
+            <Command.Item onSelect={() => go("/telemetry")} className="alex-cmdk-item">
+              <span className="flex items-center gap-2"><BarChart3 className="size-4" strokeWidth={1.75} /> 可观测</span>
+              <Badge size="sm">/telemetry</Badge>
+            </Command.Item>
+            <Command.Item keywords={["偏好", "人格", "记忆", "称呼"]} onSelect={() => go("/settings")} className="alex-cmdk-item">
+              <span className="flex items-center gap-2"><Settings className="size-4" strokeWidth={1.75} /> 设置</span>
+              <Badge size="sm">/settings</Badge>
+            </Command.Item>
+          </Command.Group>
+
+          <Command.Group heading="操作" className="alex-cmdk-group">
+            <Command.Item
+              onSelect={() => go("/models")}
+              className="alex-cmdk-item"
+            >
+              <span className="flex items-center gap-2"><Layers className="size-4" strokeWidth={1.75} /> 配置多层模型与执行器</span>
+              <Badge size="sm">/models</Badge>
+            </Command.Item>
+            <Command.Item
+              onSelect={() => {
+                onToggleTheme();
+                onOpenChange(false);
+              }}
+              className="alex-cmdk-item"
+            >
+              <span className="flex items-center gap-2">
+                {dark ? <Sun className="size-4" strokeWidth={1.75} /> : <Moon className="size-4" strokeWidth={1.75} />}
+                切换{dark ? "浅色" : "深色"}主题
+              </span>
+            </Command.Item>
+            <Command.Item
+              onSelect={() => {
+                onToggleSidebar();
+                onOpenChange(false);
+              }}
+              className="alex-cmdk-item"
+            >
+              <span className="flex items-center gap-2"><PanelLeft className="size-4" strokeWidth={1.75} /> 折叠/展开侧栏</span>
+              <Badge size="sm">⌘B</Badge>
+            </Command.Item>
+          </Command.Group>
+        </Command.List>
+      </Command>
+    </div>
+  );
+}

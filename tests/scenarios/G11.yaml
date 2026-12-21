@@ -1,0 +1,9 @@
+id: G11
+title: Git 探测与环境剥离
+target_version: v0.1
+fidelity: [S]
+timeout: 40s
+steps:
+  - action: safe_git
+assertions:
+  - 禁用 hooks 和 fsmonitor，不传 SSH agent 或令牌

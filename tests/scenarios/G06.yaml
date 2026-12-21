@@ -1,0 +1,9 @@
+id: G06
+title: 三败暂停与等待审批
+target_version: v0.1
+fidelity: [S]
+timeout: 40s
+steps:
+  - action: mission_pause
+assertions:
+  - 见 G06_mission_three_failure_auto_pause，等待审批和限流时看门狗不超时

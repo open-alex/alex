@@ -1,0 +1,263 @@
+package protocol
+
+import (
+	"encoding/json"
+
+	"github.com/open-alex/alex/internal/domain"
+)
+
+const (
+	// MaxWSFrameBytes caps inbound Hub<->Node WebSocket frames (coder/websocket defaults to 32 KiB).
+	MaxWSFrameBytes int64 = 16 << 20
+	// MaxToolEventFieldBytes bounds node-side tool/activity text previews before journaling & WSS send.
+	MaxToolEventFieldBytes = 16 * 1024
+)
+
+const (
+	MethodNodeRegister       = "node.register"
+	MethodNodeHeartbeat      = "node.heartbeat"
+	MethodDispatchCommand    = "hub.dispatch_command"
+	MethodSteerTurn          = "hub.steer_turn"
+	MethodInterruptTurn      = "hub.interrupt_turn"
+	MethodResolveApproval    = "hub.resolve_approval"
+	MethodAckEvents          = "hub.ack_events"
+	MethodNodeRefreshCatalog = "hub.refresh_catalog"
+	MethodNodeFSRead         = "hub.fs_read"
+	MethodNodeFSWrite        = "hub.fs_write"
+	MethodProjectDir         = "hub.project_dir"
+	MethodNodeWorkdirInfo    = "hub.workdir_info"
+	MethodNodeGitSnapshot    = "hub.git_snapshot"
+	MethodNodeGitUndo        = "hub.git_undo"
+	MethodNodeGitListRefs    = "hub.git_list_refs"
+	MethodNodeEvent          = "node.event"
+	MethodNodeMCPProxy       = "node.mcp_proxy"
+	MethodNodeRegisterAck    = "node.register_ack"
+)
+
+const (
+	EventSessionStarted    = "session.started"
+	EventAssistantDelta    = "assistant.delta"
+	EventAssistantMessage  = "assistant.message"
+	EventToolStarted       = "tool.started"
+	EventToolCompleted     = "tool.completed"
+	EventActivityNote      = "session.activity"
+	EventApprovalRequested = "approval.requested"
+	EventUsageReported     = "usage.reported"
+	EventContextCompacted  = "context.compacted"
+	EventSessionCompleted  = "session.completed"
+	EventSessionError      = "session.error"
+)
+
+// WireMessage is the canonical JSON-RPC envelope over WSS (Hub <-> Node) and UDS.
+type WireMessage struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      string          `json:"id,omitempty"`
+	Method  string          `json:"method,omitempty"`
+	Params  json.RawMessage `json:"params,omitempty"`
+	Result  json.RawMessage `json:"result,omitempty"`
+	Error   *WireError      `json:"error,omitempty"`
+}
+
+type WireError struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+}
+
+type ProjectDirRequest struct {
+	Path        string `json:"path"`
+	InspectOnly bool   `json:"inspect_only,omitempty"`
+	Hidden      bool   `json:"hidden,omitempty"`
+	Filter      string `json:"filter,omitempty"`
+	Offset      int    `json:"offset,omitempty"`
+}
+type ProjectDirEntry struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+}
+type ProjectDirResult struct {
+	Path    string            `json:"path"`
+	Home    string            `json:"home,omitempty"`
+	Roots   []string          `json:"roots"`
+	Parent  string            `json:"parent,omitempty"`
+	VCS     string            `json:"vcs"`
+	GitRoot string            `json:"git_root,omitempty"`
+	Entries []ProjectDirEntry `json:"entries"`
+	Total   int               `json:"total"`
+}
+
+type WorkdirInfo struct {
+	Dir     string `json:"dir"`
+	GitRoot string `json:"git_root,omitempty"`
+}
+
+type NodeRegisterParams struct {
+	ProjectDirs      bool                 `json:"project_dirs,omitempty"`
+	WorkdirProbe     bool                 `json:"workdir_probe,omitempty"`
+	ProtocolVersion  int                  `json:"protocol_version"`
+	NodeName         string               `json:"node_name"`
+	Labels           map[string]string    `json:"labels"`
+	Harnesses        []domain.NodeHarness `json:"harnesses"`
+	LastNodeEventSeq int64                `json:"last_node_event_seq"`
+	ActiveSessionIDs []domain.SessionID   `json:"active_session_ids,omitempty"`
+}
+
+type NodeRegisterResult struct {
+	NodeID          domain.NodeID `json:"node_id"`
+	HubInstanceID   string        `json:"hub_instance_id"`
+	ProtocolVersion int           `json:"protocol_version,omitempty"`
+	LastHubAckedSeq int64         `json:"last_hub_acked_seq"`
+}
+
+type NodeHeartbeatParams struct {
+	NodeID           domain.NodeID      `json:"node_id"`
+	LastNodeEventSeq int64              `json:"last_node_event_seq"`
+	ActiveSessions   int                `json:"active_sessions"`
+	ActiveSessionIDs []domain.SessionID `json:"active_session_ids,omitempty"`
+}
+
+// AttachmentRef carries asset metadata from Hub to Node for staging before a turn starts.
+type AttachmentRef struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	ContentType string `json:"content_type"`
+	SizeBytes   int64  `json:"size_bytes"`
+}
+
+// StagedAttachment describes an asset downloaded onto the target Node filesystem.
+type StagedAttachment struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	ContentType string `json:"content_type"`
+	SizeBytes   int64  `json:"size_bytes"`
+	LocalPath   string `json:"local_path"`
+}
+
+type DispatchCommandParams struct {
+	ObserveRepo    string                `json:"observe_repo,omitempty"`
+	PriorCommandID string                `json:"prior_command_id,omitempty"`
+	CommandID      string                `json:"command_id"`
+	SessionID      domain.SessionID      `json:"session_id"`
+	ThreadID       domain.ThreadID       `json:"thread_id"`
+	Harness        domain.HarnessKind    `json:"harness"`
+	Model          string                `json:"model"`
+	Effort         string                `json:"effort,omitempty"`
+	PermissionMode domain.PermissionMode `json:"permission_mode"`
+	CWD            string                `json:"cwd"`
+	ScopeRoots     []string              `json:"scope_roots"`
+	WorktreeMode   string                `json:"worktree_mode,omitempty"` // "none", "auto"
+	ResumeRef      string                `json:"resume_ref,omitempty"`
+	PrefixBlock    string                `json:"prefix_block"`
+	LedgerBlock    string                `json:"ledger_block"`
+	UserPrompt     string                `json:"user_prompt"`
+	Attachments    []AttachmentRef       `json:"attachments,omitempty"`
+	ToolsHash      string                `json:"tools_hash"`
+	PrefixHash     string                `json:"prefix_hash"`
+}
+
+type SteerTurnParams struct {
+	CommandID string           `json:"command_id"`
+	SessionID domain.SessionID `json:"session_id"`
+	Prompt    string           `json:"prompt"`
+}
+
+type InterruptTurnParams struct {
+	CommandID string           `json:"command_id"`
+	SessionID domain.SessionID `json:"session_id"`
+	Reason    string           `json:"reason,omitempty"`
+}
+
+type ResolveApprovalParams struct {
+	ApprovalID domain.ApprovalID `json:"approval_id"`
+	SessionID  domain.SessionID  `json:"session_id"`
+	Approved   bool              `json:"approved"`
+	Resolver   string            `json:"resolver"`
+	Note       string            `json:"note,omitempty"`
+}
+
+type NodeEventParams struct {
+	NodeID    domain.NodeID    `json:"node_id"`
+	Seq       int64            `json:"seq"`
+	SessionID domain.SessionID `json:"session_id"`
+	EventType string           `json:"event_type"`
+	Payload   json.RawMessage  `json:"payload"`
+}
+
+type AckEventsParams struct {
+	UpToSeq int64 `json:"up_to_seq"`
+}
+
+type RefreshCatalogResult struct {
+	Harnesses []domain.NodeHarness `json:"harnesses"`
+}
+
+type NodeFSReadParams struct {
+	SessionID  domain.SessionID `json:"session_id"`
+	Path       string           `json:"path"`
+	ScopeRoots []string         `json:"scope_roots"`
+	MaxBytes   int              `json:"max_bytes,omitempty"`
+}
+
+type NodeFSReadResult struct {
+	Path      string `json:"path"`
+	Content   string `json:"content"`
+	Truncated bool   `json:"truncated,omitempty"`
+}
+
+type NodeFSWriteParams struct {
+	SessionID  domain.SessionID `json:"session_id"`
+	Path       string           `json:"path"`
+	Content    string           `json:"content"`
+	ScopeRoots []string         `json:"scope_roots"`
+}
+
+type NodeFSWriteResult struct {
+	Path         string `json:"path"`
+	BytesWritten int    `json:"bytes_written"`
+}
+
+type NodeGitSnapshotParams struct {
+	SessionID domain.SessionID `json:"session_id"`
+	Dir       string           `json:"dir"`
+	TurnNo    int              `json:"turn_no,omitempty"`
+}
+
+type NodeGitSnapshotResult struct {
+	Ref    string `json:"ref"`
+	Commit string `json:"commit"`
+}
+
+type NodeGitUndoParams struct {
+	SessionID domain.SessionID `json:"session_id"`
+	Dir       string           `json:"dir"`
+	Ref       string           `json:"ref,omitempty"`
+	Force     bool             `json:"force,omitempty"`
+}
+
+type NodeGitUndoResult struct {
+	RestoredRef string `json:"restored_ref"`
+	TurnIndex   int    `json:"turn_index"`
+	Summary     string `json:"summary,omitempty"`
+}
+
+type NodeGitListRefsParams struct {
+	SessionID domain.SessionID `json:"session_id"`
+	Dir       string           `json:"dir"`
+}
+
+type NodeGitListRefsResult struct {
+	Refs []string `json:"refs"`
+}
+
+type MCPProxyRequest struct {
+	SessionID domain.SessionID `json:"session_id"`
+	NodeID    domain.NodeID    `json:"node_id"`
+	ToolName  string           `json:"tool_name"`
+	Arguments json.RawMessage  `json:"arguments"`
+}
+
+type MCPProxyResponse struct {
+	Allowed  bool            `json:"allowed"`
+	NeedsAsk bool            `json:"needs_ask,omitempty"`
+	Reason   string          `json:"reason,omitempty"`
+	Result   json.RawMessage `json:"result,omitempty"`
+}

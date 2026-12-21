@@ -1,0 +1,9 @@
+id: G32
+title: 群聊权限上限
+target_version: v0.3
+fidelity: [S]
+timeout: 40s
+steps:
+  - action: ceiling
+assertions:
+  - 即使本人发言也不提升群权限

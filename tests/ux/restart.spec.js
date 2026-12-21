@@ -1,0 +1,255 @@
+import { test, expect } from "@playwright/test";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { createServer } from "node:http";
+
+// Use the actual Codex adapter. The local stdio peer only records method names and
+// synthetic IDs. A fresh thread/start always produces a different native identity.
+const peer = `#!${process.execPath}
+const fs = require('node:fs');
+const log = process.env.HOME + "/calls";
+const send = msg => console.log(JSON.stringify({jsonrpc:"2.0",...msg}));
+require("node:readline").createInterface({input: process.stdin}).on("line", line => {
+  const {id,method,params}=JSON.parse(line);
+  if (method==="initialize") send({id,result:{}});
+  if (method==="model/list") send({id,result:{data:[{model:"qa",isDefault:true}]}});
+  if (method==="thread/start" || method==="thread/resume") {
+    if (!params.developerInstructions?.includes("工程参谋")) process.exit(2);
+    const native=method==="thread/start" ? "qa-"+process.pid : params.threadId;
+    fs.appendFileSync(log, JSON.stringify({method,native})+"\\n");
+    send({id,result:{thread:{id:native}}});
+  }
+  if (method==="turn/start") {
+    send({method:"item/completed",params:{item:{type:"agentMessage",text:"回归任务完成"}}});
+    send({method:"turn/completed",params:{turn:{status:"completed"}}});
+  }
+});
+`;
+
+test("飞书私聊跨三次冷启动仍复用同一线程、会话和原生 Codex 引用", async ({ page }, info) => {
+  const binary = resolve(process.env.UX_BIN || "./bin/alex");
+  const home = await mkdtemp(join(tmpdir(), "alex-resume-"));
+  const opts = { cwd: home, env: { PATH: home + ":/usr/bin:/bin", HOME: home, TMPDIR: tmpdir(), ALEX_HOME: home } };
+  const mock = createServer((req, res) => {
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify({ messages: [] }));
+  });
+  mock.listen(0, "127.0.0.1");
+  await once(mock, "listening");
+  let url;
+  const api = async (path, body, method = "POST") => {
+    const r = await fetch(url + "/api/v1/" + path, body ? { method, body: JSON.stringify(body) } : {});
+    if (!r.ok) throw Error(path + " " + r.status + " " + (await r.text()));
+    return r.json();
+  };
+  const rounds = ["hi", "你好", "接着说", "继续"];
+  const ids = [];
+  try {
+    await writeFile(join(home, "codex"), peer, { mode: 0o700 });
+    execFileSync(binary, ["hub", "init"], opts);
+    for (const text of rounds) {
+      let log = "";
+      const hub = spawn(binary, ["hub", "serve", "--addr", "127.0.0.1:0", "--local-harnesses", "codex"], opts);
+      const exit = once(hub, "exit");
+      hub.stderr.on("data", (b) => (log += b));
+      try {
+        const address = () => log.match(/hub listening on (http:\/\/127\.0\.0\.1:\d+)/)?.[1];
+        await expect.poll(address).toBeTruthy();
+        url = address();
+        await expect.poll(async () => (await api("status")).nodes_online).toBe(1);
+        if (ids.length === 0) {
+          await api(
+            "channels/feishu/config",
+            { mode: "http", base_url: "http://127.0.0.1:" + mock.address().port, default_tier: "workhorse" },
+            "PUT",
+          );
+        }
+        const result = await api("channels/feishu/webhook", {
+          chat_id: "oc_resume",
+          chat_type: "p2p",
+          sender_id: "ou_qa",
+          message_id: "om_" + ids.length,
+          msg_type: "text",
+          text,
+        });
+        const detail = () => api("threads/" + result.thread_id);
+        await expect.poll(async () => (await detail()).session.Status).toBe("completed");
+        const session = (await detail()).session;
+        ids.push({
+          thread: result.thread_id,
+          session: session.ID,
+          ref: session.CLISessionRef,
+          route: result.route_action,
+        });
+        if (ids.length === rounds.length) {
+          await page.goto(url + "/c/" + result.thread_id);
+          await expect(page.getByText("回归任务完成", { exact: true }).first()).toBeVisible();
+          await info.attach("conversation", { body: await page.screenshot(), contentType: "image/png" });
+          expect.soft((await api("threads")).threads).toHaveLength(1);
+          expect
+            .soft((await detail()).messages.filter((m) => m.SenderType === "user").map((m) => m.Content))
+            .toEqual(rounds);
+          await page.goto("about:blank");
+        }
+      } finally {
+        hub.kill("SIGTERM");
+        const timer = setTimeout(() => hub.kill("SIGKILL"), 6500);
+        try {
+          await exit;
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+    }
+    const calls = (await readFile(join(home, "calls"), "utf8"))
+      .trim()
+      .split("\n")
+      .map((s) => JSON.parse(s));
+    await info.attach("resume.json", {
+      body: JSON.stringify({ ids, calls }, null, 2),
+      contentType: "application/json",
+    });
+    expect(ids[0].ref).toMatch(/^qa-/);
+    expect.soft(ids).toEqual(rounds.map((_, i) => ({ ...ids[0], route: i ? "append_warm" : "new_session" })));
+    expect(calls).toEqual(
+      rounds.map((_, i) => ({ method: i ? "thread/resume" : "thread/start", native: ids[0].ref })),
+    );
+  } finally {
+    mock.close();
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+// Inspect the last argument received by the real Claude adapter's offline peer.
+// Only synthetic data is used. Do not log prompts or use a live subscription.
+test("从设置启用本机档案，重启后切换到 Claude Code 追问，关闭后不再传入", async ({ page }) => {
+  const binary = resolve(process.env.UX_BIN || "./bin/alex");
+  const home = await mkdtemp(join(tmpdir(), "alex-web-profile-"));
+  const opts = { cwd: home, env: { PATH: home + ":/usr/bin:/bin", HOME: home, TMPDIR: tmpdir(), ALEX_HOME: home } };
+  const claude = `#!${process.execPath}
+ const body=process.argv.at(-1);
+ if(body.includes("alex_delta")||body.includes("林舟")||body.includes("独立判断"))process.exit(3);
+ const flag=process.argv.indexOf("--settings");
+ let prompt="";
+ if(flag>=0){
+   const hook=JSON.parse(process.argv[flag+1]).hooks.UserPromptSubmit[0].hooks[0];
+   if(!hook.command.startsWith("/bin/cat '")||!hook.command.endsWith("'"))process.exit(4);
+   const path=hook.command.slice(10,-1);
+   prompt=JSON.parse(require("node:fs").readFileSync(path,"utf8")).hookSpecificOutput.additionalContext;
+ }
+ const result=["林舟","独立判断","下周二交付"].every(value=>prompt.includes(value))
+   ? (prompt.includes("回归任务完成") ? "档案和记忆齐全，已收到上一轮回答" : "交接丢失上轮回答")
+   : prompt.includes("档案和记忆齐全") ? "错误继承已关闭的个人上下文"
+   :["林舟","独立判断","下周二交付"].some(value=>prompt.includes(value))?"只收到部分档案":"未携带档案";
+ console.log(JSON.stringify({type:"system",subtype:"init",session_id:"qa-"+process.pid}));
+ console.log(JSON.stringify({type:"assistant",message:{content:[{type:"text",text:result}]}}));
+ console.log(JSON.stringify({type:"result",is_error:false,result,usage:{input_tokens:10,output_tokens:2}}));
+ `;
+  let thread;
+  try {
+    await writeFile(join(home, "codex"), peer, { mode: 0o700 });
+    await writeFile(join(home, "claude"), claude, { mode: 0o700 });
+    execFileSync(binary, ["hub", "init"], opts);
+    for (const round of [0, 1]) {
+      let log = "";
+      const hub = spawn(binary, ["hub", "serve", "--addr", "127.0.0.1:0", "--local-harnesses", "codex,cc"], opts);
+      const exit = once(hub, "exit");
+      hub.stderr.on("data", (b) => (log += b));
+      try {
+        const address = () => log.match(/hub listening on (http:\/\/127\.0\.0\.1:\d+)/)?.[1];
+        await expect.poll(address).toBeTruthy();
+        const url = address();
+        await expect.poll(async () => (await (await fetch(url + "/api/v1/status")).json()).nodes_online).toBe(1);
+        const button = (name) => page.getByRole("button", { name, exact: true });
+        const send = async (text) => {
+          await page.locator("main textarea").fill(text);
+          await button("发送消息").click();
+        };
+        if (!round) {
+          const tier = await fetch(url + "/api/v1/tiers/workhorse", {
+            method: "PUT", body: JSON.stringify({ is_default: true, candidates: [
+              { harness: "codex", effort: "high" }, { harness: "cc", effort: "medium" },
+            ] }),
+          });
+          expect(tier.ok).toBeTruthy();
+          await page.goto(url + "/c");
+          await send("我是谁");
+          await expect(page.getByText("回归任务完成", { exact: true })).toBeVisible();
+          thread = new URL(page.url()).pathname;
+        }
+        await page.goto(url + "/settings");
+        if (!round) {
+          await page.getByLabel("我的称呼").fill("林舟");
+          await page.getByLabel("助理风格").fill("独立判断");
+          await button("添加记忆").click();
+          await page.getByLabel("记忆标题").fill("蓝鸟项目");
+          await page.getByLabel("记忆内容").fill("蓝鸟项目下周二交付");
+          await button("保存记忆").click();
+          await expect(page.getByRole("dialog")).toHaveCount(0);
+        } else {
+          await expect(page.getByLabel("我的称呼")).toHaveValue("林舟");
+          await expect(page.getByText("蓝鸟项目", { exact: true })).toBeVisible();
+        }
+        if (!round) {
+          await page.getByText("在本机 Web 共用档案", { exact: true }).click();
+          await button("保存设置").click();
+          await expect(page.getByRole("status")).toContainText("已保存");
+        } else {
+          await page.goto(url + thread);
+          await page.locator("[data-model-node-trigger]").click();
+          await page.getByRole("combobox", { name: "覆盖执行器" }).click();
+          await page.getByRole("option", { name: /Claude Code/ }).click();
+          await page.keyboard.press("Escape");
+          const preview = page.locator("[data-model-node-trigger]");
+          await expect(preview).toContainText("Claude Code");
+          await expect(preview).toContainText("中");
+          await send("你知道我是谁吗？蓝鸟项目何时交付？");
+          await expect(page.getByText("档案和记忆齐全，已收到上一轮回答", { exact: true })).toBeVisible();
+          await expect(preview).toContainText("中");
+          await page.goto(url + "/settings");
+          await page.getByText("在本机 Web 共用档案", { exact: true }).click();
+          await button("保存设置").click();
+          await expect(page.getByRole("status")).toContainText("已保存");
+          await page.goto(url + thread);
+          // The new Claude session may finish over SSE while the detail
+          // query still points to the previous session. Force that ordering.
+          const detail = url + "/api/v1/threads/" + thread.split("/").at(-1);
+          const previous = await (await page.request.get(detail)).json();
+          const { promise, resolve: release } = Promise.withResolvers();
+          await page.route(detail, async route => {
+            if (route.request().method() === "GET") await promise;
+            await route.continue();
+          });
+          try {
+            await send("再确认一次蓝鸟项目");
+            await expect.poll(async () => {
+              const current = await (await page.request.get(detail)).json();
+              return current.session.ID !== previous.session.ID && current.session.Status === "completed";
+            }).toBe(true);
+          } finally {
+            release();
+          }
+          await expect(page.locator('[id^="reply-"] [data-turn-answer]')).toHaveText([
+            "回归任务完成", "档案和记忆齐全，已收到上一轮回答", "未携带档案",
+          ]);
+          await expect(page.getByText("未携带档案", { exact: true })).toBeVisible();
+          await expect(page.locator("main")).not.toContainText(/林舟|下周二交付/);
+        }
+        await page.goto("about:blank");
+      } finally {
+        hub.kill("SIGTERM");
+        const timer = setTimeout(() => hub.kill("SIGKILL"), 6500);
+        try {
+          await exit;
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+    }
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+});

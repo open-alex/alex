@@ -1,0 +1,9 @@
+id: G10
+title: 快照恢复安全落地
+target_version: v0.1
+fidelity: [S]
+timeout: 40s
+steps:
+  - action: restore
+assertions:
+  - 暂停触发器、标记待核对投递和不确定会话

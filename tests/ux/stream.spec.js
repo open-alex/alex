@@ -1,0 +1,236 @@
+import { test, expect, capture } from "./fixture.js";
+
+const group = (page) => page.locator("[data-trace-disclosure]");
+const start = async (page) => {
+  await page.goto("/c");
+  await page.locator("textarea:visible").fill("请检查项目 [FAKE:STREAM]");
+  await page.getByRole("button", { name: "发送消息" }).click();
+  await expect(page).toHaveURL(/\/c\/[^/]+$/);
+};
+const order = async (page) => {
+  const timeline = page.locator(
+    "[data-turn-progress], [data-trace-disclosure], [data-turn-answer]",
+  );
+  await expect(timeline).toHaveCount(5);
+  await expect(timeline.nth(0)).toHaveText("我先检查项目目录。");
+  await expect(timeline.nth(1)).toContainText("执行了 2 条命令");
+  await expect(timeline.nth(2)).toHaveText("目录已核对。接下来跑测试。");
+  await expect(timeline.nth(3)).toContainText("执行了 1 条命令");
+  await expect(timeline.nth(4)).toHaveText("检查完成，可以继续。");
+  await expect(
+    page.getByText("检查完成，可以继续。", { exact: true }),
+  ).toHaveCount(1);
+};
+for (const mobile of [false, true]) {
+  test(
+    (mobile ? "手机" : "桌面") + "文字先于完成到达，工具分组可折叠，刷新不乱序",
+    async ({ page }) => {
+      if (mobile) await page.setViewportSize({ width: 390, height: 844 });
+      await start(page);
+      await expect(page.getByText("我先检查", { exact: true })).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "中断执行" }),
+      ).toBeVisible();
+      await capture(page, "first-delta");
+      const first = group(page).first();
+      const toggle = first.locator("button[aria-expanded]").first();
+      await expect(toggle).toContainText("正在执行");
+      await expect(toggle).toHaveAttribute("aria-expanded", "false");
+      await toggle.click();
+      const cmd = first.locator("[data-trace-cmd]").first();
+      await cmd.click();
+      await expect(first.locator("[data-shell-card]")).toContainText(
+        "正在读取目录",
+      );
+      await capture(page, "running-expanded");
+      await toggle.click();
+      await expect(first.locator("[data-shell-card]")).toBeHidden();
+      await expect(
+        page.getByText("目录已核对。接下来跑测试。", { exact: true }),
+      ).toBeVisible();
+      await expect(toggle).toHaveAttribute("aria-expanded", "false");
+      await expect(
+        page.getByRole("button", { name: "复制回复内容" }),
+      ).toHaveCount(1);
+      await order(page);
+      await capture(page, "completed");
+      await page.reload();
+      await order(page);
+      await toggle.click();
+      await expect(first.locator("[data-trace-cmd]")).toHaveCount(2);
+      await cmd.click();
+      await expect(first.locator("[data-shell-card]")).toContainText(
+        "工作区干净",
+      );
+      await expect(group(page).last().locator("[data-trace-cmd]")).toHaveCount(
+        0,
+      );
+      await expect(page.locator("main")).toHaveJSProperty("scrollLeft", 0);
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      ).toBe(true);
+      await capture(page, "restored");
+    },
+  );
+}
+
+test("增量不依赖反复查询详情，运行中刷新继续输出，其他对话完成不清空当前组", async ({
+  page,
+  request,
+}) => {
+  await start(page);
+  await expect(page.getByText("我先检查", { exact: true })).toBeVisible();
+  const detail = "**/api/v1/threads/thr_*";
+  const pending = [];
+  let held = true;
+  await page.route(detail, async (route) => {
+    if (held && route.request().method() === "GET") {
+      await new Promise((resolve) => pending.push(resolve));
+    }
+    return route.continue();
+  });
+  try {
+    await expect(
+      page.getByText("我先检查项目目录。", { exact: true }),
+    ).toBeVisible();
+    await expect(group(page)).toHaveCount(1);
+  } finally {
+    held = false;
+    for (const resume of pending) resume();
+  }
+  await page.reload();
+  const toggle = group(page).first().locator("button[aria-expanded]").first();
+  await expect(toggle).toContainText("正在执行");
+  await toggle.click();
+  const other = await request.post("/api/v1/chat/send", {
+    data: { prompt: "其他对话", harness: "fake" },
+  });
+  expect(other.ok()).toBeTruthy();
+  await expect(
+    page.getByText("目录已核对。接下来跑测试。", { exact: true }),
+  ).toBeVisible();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByRole("button", { name: "复制回复内容" })).toHaveCount(
+    1,
+  );
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(page.locator("[data-turn-answer]")).toHaveText(
+    "检查完成，可以继续。",
+  );
+  await expect(page.locator("[data-turn-progress]")).toHaveCount(2);
+  await expect(page.locator("[data-trace-cmd]")).toHaveCount(2);
+});
+
+test("流式会话切换不会串内容，中断后保留已完成的文字和工具状态", async ({
+  page,
+}) => {
+  await start(page);
+  await expect(group(page).first()).toContainText("正在执行");
+  const url = page.url();
+  await page.goto("/c");
+  await expect(page.locator("[data-live-activity]")).toHaveCount(0);
+  await expect(page.locator("[data-turn-progress]")).toHaveCount(0);
+  await page.goto(url);
+  await page.getByRole("button", { name: "中断执行" }).click();
+  await expect(page.getByRole("button", { name: "中断执行" })).toBeHidden();
+  await expect(group(page).first()).toContainText(/失败|已中断/);
+  await page.reload();
+  await expect(page.locator("[data-turn-progress]")).toHaveText(
+    "我先检查项目目录。",
+  );
+  await expect(page.locator("[data-live-activity]")).toHaveCount(0);
+});
+
+test("先读到已保存的回答、后收到结束事件时同一段只显示一次", async ({
+  page,
+}) => {
+  // Simulate SSE delivery behind the already committed HTTP read. Only hold
+  // the two terminal events. Every delta and tool transition is real.
+  await page.addInitScript(() => {
+    const listen = EventSource.prototype.addEventListener;
+    const deferred = [];
+    window.releaseTerminal = () => deferred.splice(0).forEach((f) => f());
+    EventSource.prototype.addEventListener = function (name, fn, opts) {
+      if (name !== "assistant.message" && name !== "session.completed")
+        return listen.call(this, name, fn, opts);
+      return listen.call(
+        this,
+        name,
+        (event) => {
+          deferred.push(() => fn.call(this, event));
+          this.dispatchEvent(
+            new MessageEvent("thread.updated", { data: event.data }),
+          );
+        },
+        opts,
+      );
+    };
+  });
+  await start(page);
+  await expect(group(page).first()).toContainText("正在执行");
+  await expect(page.locator("[data-live-activity]")).toHaveCount(1);
+  const answers = page.locator("[data-turn-answer]");
+  await expect(page.getByRole("button", { name: "复制回复内容" })).toHaveCount(
+    1,
+  );
+  await expect(answers).toHaveCount(1);
+  await expect(answers).toHaveText("检查完成，可以继续。");
+  await page.evaluate(() => window.releaseTerminal());
+  await order(page);
+});
+
+test("进入对话时第一个慢快照不能盖过随后到达的结束回执", async ({
+  page,
+  request,
+}) => {
+  const response = await request.post("/api/v1/chat/send", {
+    data: { prompt: "慢速复现 [FAKE:SLOW]", harness: "fake" },
+  });
+  expect(response.ok()).toBeTruthy();
+  const { thread_id: tid, session_id: sid } = await response.json();
+  const url = "/api/v1/threads/" + tid;
+  const { promise, resolve: release } = Promise.withResolvers();
+  const first = Promise.withResolvers();
+  let held = false;
+  await page.addInitScript(() => {
+    const Original = window.EventSource;
+    window.EventSource = class extends Original {
+      constructor(...args) {
+        super(...args);
+        this.addEventListener("ready", () => (window.sseReady = true));
+        this.addEventListener(
+          "session.completed",
+          () => (window.sseDone = true),
+        );
+      }
+    };
+  });
+  await page.route("**" + url, async (route) => {
+    if (held || route.request().method() !== "GET") return route.continue();
+    held = true;
+    const stale = await route.fetch();
+    first.resolve((await stale.json()).thread.Status);
+    await promise;
+    await route.fulfill({ response: stale }).catch(() => {});
+  });
+  try {
+    await page.goto("/c/" + tid);
+    expect(await first.promise).toBe("running");
+    await page.waitForFunction(() => window.sseReady === true);
+    const done = await request.post(url + "/interrupt", {
+      data: { session_id: sid, reason: "test interruption" },
+    });
+    expect(done.ok()).toBeTruthy();
+    await page.waitForFunction(() => window.sseDone === true);
+    await expect(page.locator('aside a[href="/c/' + tid + '"]')).toHaveCount(1);
+    await page.waitForTimeout(450);
+  } finally {
+    release();
+  }
+  await expect(page.locator("[data-turn-answer]")).toHaveText(
+    "INTERRUPTED_CLEANLY",
+  );
+  await expect(page.locator("[data-live-activity]")).toHaveCount(0);
+});

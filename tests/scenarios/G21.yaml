@@ -1,0 +1,9 @@
+id: G21
+title: Antigravity 事件与目录
+target_version: v0.2
+fidelity: [S, L]
+timeout: 40s
+steps:
+  - action: agy
+assertions:
+  - 解析流式增量和能力目录，协议回放验证用量与错误

@@ -1,0 +1,132 @@
+# Alex 场景驱动 E2E 自动化测试设计
+
+> 状态：**rev.4（2026-12-20） · 场景归属与验收范围见 [路线图](roadmap.md)**
+> 配套文档：[philosophy-and-concepts.md](philosophy-and-concepts.md) · [lifecycle.md](lifecycle.md) · [storage-and-knowledge.md](storage-and-knowledge.md) · [runtime-and-permissions.md](runtime-and-permissions.md) · [uml-core-models.md](uml-core-models.md) · [roadmap.md](roadmap.md)
+
+为避免再次陷入"没有真实 Case 回归、研发流程飘、后期反复推翻"的问题，Alex 将**基于场景的确定性 E2E 测试**作为各版本推进的硬门禁。
+
+---
+
+## 一、核心测试原则
+
+1. **禁止依赖模型主观措辞做断言**：E2E 测试不校验模型回复的礼貌程度或自由发挥措辞，而是断言**系统级不变量**：
+   - 数据库状态变化（如 `mission_revisions` 追加写入、`DELETE` 被触发器拒绝、`Outbox` 状态变为 `needs_review`）；
+   - 进程与协议边界（如 CLI 进程 `ENV` 无 Token、Hub HTTP `/mcp` 直连被拒、Git 探测带 `-c core.hooksPath=/dev/null -c core.fsmonitor=false`）；
+   - 并发与幂等性（如同一 `command_id` 重发后 Node 只拉起 1 个 CLI 进程、同 Git 目录第二个写入会话自动开 `git worktree`）。
+2. **多端与多节点真实夹具**：`v0.1` 起默认在测试夹具中启动 **2 个 Node（`host-a`、`devbox`）**，从第一天起覆盖多 Node 配对、选点、补传与中转路径。
+3. **版本门禁绑定**：`roadmap.md` 中每个版本的新增能力必须对应至少一条可执行场景脚本，无测试不合入。
+
+---
+
+## 二、`alex-e2e` 测试夹具与环境规格
+
+现行夹具在 `tests/e2e/harness.go`。Go 场景在临时目录启动 Hub 与两个独立 Node 实例，部分崩溃恢复测试另起进程。下表描述目标拓扑，双机浏览器回归在各自的临时环境执行。
+
+| 组件 | 夹具实现与能力 |
+|---|---|
+| **隔离目录** | 为每个 Case 分配独立临时 `$ALEX_HOME`（独立 `alex.db`、`sag2.db`、恢复密钥文件、UDS 短路径与测试 Git 仓库） |
+| **双 Node 默认拓扑** | `v0.1` 起默认启动 `host-a`（`cc`）与 `devbox`（`codex`）两台独立进程 Node，验证多节点配对、路由与 `Asset` 中转 |
+| **Mock 飞书服务器（`v0.2`）** | 本地 HTTP/WS Mock Server 模拟飞书消息、引用拉取、`@bot` 推送与撤回事件 |
+| **可注入时钟（Clock）** | Hub 与 Node 共用测试态虚拟时钟（`Advance(duration)`），用于验证 `Approval` 过期、`Watchdog` 超时、Cron `Trigger` 与 `coalesce_key` |
+| **故障注入器（FaultInjector）** | 支持断开 WSS、在 Hub `COMMIT` 前/后制造进程崩溃、返回 `HTTP 429` 配额错误、篡改 `Host`/`Origin` 请求头 |
+| **Hub HTTP 直连探针** | 模拟绕过 Node UDS 直接请求 Hub HTTP `/mcp`，验证返回拒绝（`401`/`403`） |
+| **Restore Harness** | 执行快照备份并调用 `alex hub restore`，验证全局 `Trigger` 暂停、未发 `Outbox` 标 `needs_review`、未知会话标 `outcome_unknown` |
+
+---
+
+## 三、三层 Harness 保真度模型（`S / L` 为 `v0.1`，`R` 放 `v0.2`）
+
+| 层级 | 名称 | 驱动方式 | 目标版本与频率 | 定位 |
+|---|---|---|---|---|
+| **`S`** | **Scripted Fake Adapter** | 确定性脚本化的伪 Adapter（走标准 stdio JSON-RPC/ACP+ext 协议） | **`v0.1` · 每次 PR 必跑** | 秒级验证多 Node 路由、双序列号补传、命令行幂等、DB 触发器、`worktree`、故障注入等全量逻辑 |
+| **`L`** | **Live CLI Gate** | 直接在本机调用真实 `cc`、`codex` 二进制跑受控短回合 | **`v0.1` · 发版前 / 手动运行** | 验证真实 CLI 参数挂载、OAuth 不被破坏、真实 UDS shim 通路与 `OD-1` 能力核验（无订阅凭据时可按标志跳过） |
+| **`R`** | **Recorded Replay** | 录制脱敏后的真实 CLI 协议流并经真实 Adapter 回放 | **`v0.2` · Adapter 稳定后补充** | 在不消耗在线配额的前提下捕获 CLI 版本输出格式回归 |
+
+---
+
+## 四、场景脚本规范：`tests/scenarios/<ID>.yaml`
+
+YAML 用于登记场景和版本。Go 的 `TestScenariosS` 校验文件名、标识、归属、动作、保真层与超时格式。0.1 在该用例内执行并核对耗时，其余版本由独立 Go 测试执行。断言文本供审阅，实际通过与否来自测试事件。
+
+```yaml
+id: G04
+title: UDS 与凭据隔离
+target_version: v0.1
+fidelity: [S, L]
+timeout: 40s
+steps:
+  - action: uds_environment
+assertions:
+  - 私有套接字、真实 shim ping，CLI 不继承敏感环境变量
+  - 同节点并发会话使用不同套接字，回合结束关闭旧连接，续聊重新绑定原路径
+```
+
+## 五、核心场景目录（25 项编号场景及 0.4 专项）
+
+下表列验收目标。S 为隔离模拟，R 为协议回放，L 为真实 CLI。每个版本继承前序要求。实际证据边界以 [运行说明](../../tests/scenarios/README.md) 和对应测试代码为准。
+
+### 5.1 `v0.1` 门禁场景（`G01–G12`）
+
+| 编号 | 场景名称 | 关键验证点（Invariants） |
+|---|---|---|
+| **G01** | 安装引导 + 恢复密钥文件导出 + `doctor` | 首次启动导出恢复密钥文件并提示保存；`alex doctor` 探测本地 CLI、Git 与短路径 UDS 目录就绪 |
+| **G02** | 总台多 Node 规则路由与 `alex_history` 热检索 | 验证按目录所在 Node 自动路由至 `host-a`、热检索命中及 CLI ENV 无敏感变量 |
+| **G03** | `cc` / `codex` Adapter 生命周期 | 分别验证两家 Adapter 的 `ready -> running -> waiting -> interrupted -> completed` 状态转换与统一 `usage` 采集 |
+| **G04** | CLI ENV 零 Token + 每会话 UDS；Hub HTTP `/mcp` 直连被拒 | 进程 `ENV` 不含 Token；UDS 放 `/tmp/alex-<uid>/<8位hash>.sock` 且权限 `0600`；绕过 UDS 直连 Hub HTTP `/mcp` 被拒 |
+| **G05** | Mission 只改不删 | 无文件化文档；对 `missions` / `mission_revisions` 执行 `DELETE` 被触发器 `ABORT`；`mission_instruct` 追加新 revision；只能归档或取消 |
+| **G06** | Mission 连续失败 3 次暂停 & 等待 `Approval` 期间 `Watchdog` 不计时 | 连续 3 次失败后 `Mission` 状态置 `paused`；`waiting_approval` 期间推进虚拟时钟不触发 `Watchdog` 超时强杀 |
+| **G07** | 多 `Node` 配对与吊销 | `PairingToken` 仅可消费一次（二次复用被拒）；在 Hub 吊销某个 `NodeCredential` 后对应 Node 连接立即断开 |
+| **G08** | 断线重连对账：`node_event_seq` 补传与命令幂等 | WSS 断连重连后 `node_event_seq` 补传不重不漏（`hub_db` 与 `node_db` 一致）；同一 `command_id` 重发后 `process` 断言 Node 只拉起 1 个 CLI 进程 |
+| **G09** | `Node` 规则路由 + 同目录并发写自动开 `git worktree` | 第二个可写会话写同一 Git `Workdir` 时自动创建 `node/worktrees/<sid>/`（不自动合并）；非 Git 目录改为单写者排队 |
+| **G10** | 简化恢复：`restore` 后 `Trigger` 暂停、`Outbox` 标记与未知会话 | `alex hub restore` 后全局 `Trigger` 暂停、未发出 `Outbox` 标 `needs_review` 绝不自动发；Node 上报 Hub 未知会话标 `outcome_unknown` |
+| **G11** | Git 探测禁用 Hooks + `ENV` 剥离 | Node 探测含恶意 `.git/hooks` 的测试仓库时携带 `-c core.hooksPath=/dev/null -c core.fsmonitor=false`，hook 不被执行；剥离 `SSH_AUTH_SOCK` 等凭据 |
+| **G12** | `Host/Origin` 校验 + 简单 `Approval` | 非法 `Host`/`Origin` 访问本地 Hub 端口被 `403` 拒绝；`Approval` 过 `expires_at` 失效，并发点击仅先点者生效 |
+
+### 5.2 `v0.2` 扩展场景（`G21`、`G23–G28`）
+
+| 编号 | 场景名称 | 关键验证点（Invariants） |
+|---|---|---|
+| **G21** | `agy` Adapter 生命周期 | 验证 `agy` Adapter 的启停、中断与 Usage 采集 |
+| **G23** | `@bot` 拉取引用 + 前 N 条与 `<external_data>` 包裹 | `@bot` 触发拉取被引用消息与前 N 条群聊，整体包裹进随机 `nonce` 的 `<external_data>`，消息中伪造的闭合标签被转义 |
+| **G24** | `im_history` 返回 `coverage` | 实时拉取群历史不落本地库，结果带 `trust_origin: external` 与正确的 `coverage` 字段 |
+| **G25** | 撤回消息在 Web 隐藏 | 收到飞书消息撤回事件后，Web ADE 时间线隐藏对应消息正文 |
+| **G26** | `Trigger` + `coalesce_key` 合并 | 高频触发同一 `coalesce_key` 在队列中合并，不引起重复唤醒风暴 |
+| **G27** | `paused_quota` 跨订阅开新会话并带摘要 | 某家 CLI 报 429 配额耗尽后暂停旧会话，携带摘要开启另一家可用订阅新会话 |
+| **G28** | `cli_resume_cmd` 进入 `detached_external` | 用户在宿主机终端执行逃生恢复命令后，状态切为 `detached_external`，Hub 停止继续写入 |
+
+### 5.3 `v0.3` Pi、隔离与生态场景（`G22`、`G31–G35`）
+
+| 编号 | 场景名称 | 关键验证点（Invariants） |
+|---|---|---|
+| **G22** | `pi` 开源兜底 Harness | 通过 `Provider` 配置拉起 `pi` 完成标准对话与工具调用 |
+| **G31** | 外部群禁用 `session_send` / `kb_write` | 归属 `ext:<chat_id>` 外部群的会话调用 `session_send` 或 `kb_write` 直接被 Hub 网关拒绝 |
+| **G32** | 外部群能力上限 = 群 `Persona` | 即使 `Owner` 本人在外部群发言，会话可用工具与能力上限仍锁定在群 `Persona`，不提权 |
+| **G33** | `/p/{id}` 独立 Origin | 发布资产预览页强制与 Hub 管理面不同 Origin 并附严格 CSP，脚本无法读取 Hub 管理凭据 |
+| **G34** | Node 插件 + 多 `Principal` | 插件仅落盘于 Node 隔离目录；非授权协作者无法触发受限工具 |
+| **G35** | `isolation: L1` 拒派与 `visibility_rank` 过滤 | 要求 `isolation == L1` 的任务在无 `L1` 节点在线时直接 Fail-Closed 拒派；低密级会话检索不到高 `visibility_rank` 文档 |
+
+---
+
+### 5.4 `v0.4` 专项验收
+
+| 证据 | 验收内容 |
+|---|---|
+| `V04_SAG2`、`V04_SAG2Pipeline` | 经网关核对密级与链接可见性，覆盖检索、降级与治理 |
+| `V04_Budget`、`V04_AudioPlaceholder` | 连续缺失用量后的暂停和人工恢复，语音消息按暂缓决策返回占位 |
+| `V04_RSI`、`V04_RSIRestart` | 提案需审批，重启保留巡检周期并处理过期 |
+| `V04_LitestreamConfig`、`V04_PortableBackup` | 复制配置排除派生索引，便携包另验个人数据。真实 WAL 复制恢复用 `make litestream-check` |
+| `V04_Schema`、`V04_WireREST` | schema 1 样例升级到 6 后重开并保留会话入口和节点，核对关键方法名、版本及状态端点 |
+| `local/flows.json`、`mbp/flows.json` | 核对浏览器工作流、缺失、失败、重试与跳过。实际客户端和 72 小时连续运行另验 |
+
+## 六、CI 运行命令与发布门禁
+
+```makefile
+# v0.1 起每次 PR 必跑：S 层全部当前版本场景 + 单元测试（含"工具必须声明 Policy"守卫）
+make e2e
+
+# v0.1 起发版前跑：针对本地 cc / codex 跑 L 层真实短回合验证
+make e2e-live
+
+# v0.2 起补充：针对已录制协议流跑 R 层回放验证
+make e2e-replay
+```

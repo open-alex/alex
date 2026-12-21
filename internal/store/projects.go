@@ -1,0 +1,231 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strings"
+
+	"github.com/open-alex/alex/internal/domain"
+)
+
+// Project folders are references only. No checkout, sync or filesystem write
+// happens when an owner creates or edits a project.
+type ProjectFolder struct {
+	WorkdirID domain.WorkdirID `json:"workdir_id,omitempty"`
+	VCS       string           `json:"vcs,omitempty"`
+	GitRoot   string           `json:"git_root,omitempty"`
+	NodeID    domain.NodeID    `json:"node_id"`
+	Path      string           `json:"path"`
+}
+type Project struct {
+	ID          string             `json:"id"`
+	Name        string             `json:"name"`
+	Description string             `json:"description"`
+	Folders     []ProjectFolder    `json:"folders"`
+	MissionIDs  []domain.MissionID `json:"mission_ids"`
+}
+
+func (s *Store) SaveProject(ctx context.Context, p Project) (string, error) {
+	p.Name = strings.TrimSpace(p.Name)
+	if p.Name == "" || len(p.Name) > 240 || len(p.Folders) > 50 {
+		return "", fmt.Errorf("请填写项目名称，每个项目最多关联 50 个目录")
+	}
+	used := map[[2]string]bool{}
+	for i, f := range p.Folders {
+		f.Path = strings.TrimSpace(f.Path)
+		if f.NodeID == "" || !filepath.IsAbs(f.Path) || strings.ContainsAny(f.Path, "\x00\r\n") {
+			return "", fmt.Errorf("请选择节点，并填写该节点上的绝对路径")
+		}
+		f.Path = filepath.Clean(f.Path)
+		key := [2]string{string(f.NodeID), f.Path}
+		if used[key] {
+			return "", fmt.Errorf("请勿重复添加同一个目录")
+		}
+		used[key] = true
+		p.Folders[i] = f
+		if _, err := s.GetNode(ctx, f.NodeID); err != nil {
+			return "", fmt.Errorf("目录对应的节点已不存在")
+		}
+	}
+	if p.Folders == nil {
+		p.Folders = []ProjectFolder{}
+	}
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for i, f := range p.Folders {
+		if err := tx.QueryRowContext(ctx, `INSERT INTO workdirs(id,node_id,abs_path,git_root,vcs_type,created_at)
+    VALUES(?,?,?,?,?,?) ON CONFLICT(node_id,abs_path) DO UPDATE SET git_root=excluded.git_root,vcs_type=excluded.vcs_type RETURNING id`,
+			domain.NewID("wrk"), f.NodeID, f.Path, f.GitRoot, f.VCS, nowRFC3339()).Scan(&p.Folders[i].WorkdirID); err != nil {
+			return "", err
+		}
+	}
+	raw, _ := json.Marshal(p.Folders)
+	if p.ID == "" {
+		p.ID = domain.NewID("prj")
+		_, err = tx.ExecContext(ctx, `INSERT INTO projects(id,name,description,folders_json) VALUES(?,?,?,?)`, p.ID, p.Name, p.Description, string(raw))
+	} else {
+		var res sql.Result
+		res, err = tx.ExecContext(ctx, `UPDATE projects SET name=?,description=?,folders_json=? WHERE id=?`, p.Name, p.Description, string(raw), p.ID)
+		if err == nil {
+			if n, _ := res.RowsAffected(); n == 0 {
+				return "", fmt.Errorf("项目不存在")
+			}
+		}
+	}
+	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
+		return "", fmt.Errorf("项目名称已存在")
+	}
+	if err != nil {
+		return "", err
+	}
+	return p.ID, tx.Commit()
+}
+func (s *Store) ListProjects(ctx context.Context) ([]Project, error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT p.id,p.name,p.description,p.folders_json,COALESCE(w.mission_id,'')
+ FROM projects p LEFT JOIN mission_workspace w ON w.project_id=p.id ORDER BY p.name COLLATE NOCASE,p.id,w.mission_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := []Project{}
+	for rows.Next() {
+		var p Project
+		var raw string
+		var mid domain.MissionID
+		if err := rows.Scan(&p.ID, &p.Name, &p.Description, &raw, &mid); err != nil {
+			return nil, err
+		}
+		if len(out) == 0 || out[len(out)-1].ID != p.ID {
+			if err := json.Unmarshal([]byte(raw), &p.Folders); err != nil {
+				return nil, err
+			}
+			p.MissionIDs = []domain.MissionID{}
+			out = append(out, p)
+		}
+		if mid != "" {
+			tail := &out[len(out)-1]
+			tail.MissionIDs = append(tail.MissionIDs, mid)
+		}
+	}
+	return out, rows.Err()
+}
+
+type MissionWorkspace struct {
+	ProjectID string `json:"project_id"`
+	Checked   []int  `json:"checked"`
+}
+
+func (s *Store) MissionWorkspace(ctx context.Context, mid domain.MissionID, revision int) (MissionWorkspace, error) {
+	w := MissionWorkspace{Checked: []int{}}
+	var raw string
+	err := s.reader.QueryRowContext(ctx, `SELECT COALESCE(project_id,''),CASE WHEN revision=? THEN checked_json ELSE '[]' END FROM mission_workspace WHERE mission_id=?`, revision, mid).Scan(&w.ProjectID, &raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return w, nil
+	}
+	if err != nil {
+		return w, err
+	}
+	err = json.Unmarshal([]byte(raw), &w.Checked)
+	return w, err
+}
+
+type MissionChange struct {
+	Revision  int     `json:"revision"`
+	ProjectID *string `json:"project_id"`
+	Checked   *[]int  `json:"checked"`
+	Action    string  `json:"action"`
+}
+
+func (s *Store) ChangeMission(ctx context.Context, mid domain.MissionID, c MissionChange) error {
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var rev int
+	var status domain.MissionStatus
+	var milestones string
+	if err := tx.QueryRowContext(ctx, `SELECT m.current_revision_no,m.status,r.milestones_json FROM missions m JOIN mission_revisions r ON m.current_revision_id=r.id WHERE m.id=?`, mid).Scan(&rev, &status, &milestones); err != nil {
+		return err
+	}
+	if rev != c.Revision || status == domain.MissionArchived {
+		return fmt.Errorf("事项已变更，请刷新页面")
+	}
+	if c.ProjectID != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO mission_workspace(mission_id,project_id) VALUES(?,NULLIF(?,'')) ON CONFLICT(mission_id) DO UPDATE SET project_id=excluded.project_id`, mid, *c.ProjectID); err != nil {
+			return fmt.Errorf("无法关联，请确认项目仍存在")
+		}
+	}
+	if c.Checked != nil {
+		if status == domain.MissionCompleted {
+			return fmt.Errorf("请先重新打开事项")
+		}
+		var targets []string
+		if err := json.Unmarshal([]byte(milestones), &targets); err != nil {
+			return err
+		}
+		seen := map[int]bool{}
+		for _, i := range *c.Checked {
+			if i < 0 || i >= len(targets) || seen[i] {
+				return fmt.Errorf("验收条件已变化")
+			}
+			seen[i] = true
+		}
+		if c.Action == "complete" && len(seen) != len(targets) {
+			return fmt.Errorf("请逐项确认验收条件")
+		}
+		raw, _ := json.Marshal(*c.Checked)
+		if _, err := tx.ExecContext(ctx, `INSERT INTO mission_workspace(mission_id,revision,checked_json) VALUES(?,?,?) ON CONFLICT(mission_id) DO UPDATE SET revision=excluded.revision,checked_json=excluded.checked_json`, mid, rev, string(raw)); err != nil {
+			return err
+		}
+	}
+	if c.Action != "" {
+		switch c.Action {
+		case "complete":
+			if c.Checked == nil || status != domain.MissionActive {
+				return fmt.Errorf("请确认当前事项可以验收")
+			}
+			items, err := loadMailboxTx(ctx, tx, mid)
+			if err != nil {
+				return err
+			}
+			for _, it := range items {
+				if it.Status == "needs_review" || it.Status == "in_flight" || it.Status == "pending" {
+					return fmt.Errorf("仍有待执行的指令")
+				}
+			}
+			var busy int
+			if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM threads WHERE mission_id=? AND slot_state NOT IN ('idle','released')`, mid).Scan(&busy); err != nil {
+				return err
+			}
+			if busy > 0 {
+				return fmt.Errorf("有对话正在执行或等待审批")
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE triggers SET enabled=0 WHERE mission_id=? AND kind='condition'`, mid); err != nil {
+				return err
+			}
+			status = domain.MissionCompleted
+		case "reopen":
+			if status != domain.MissionCompleted {
+				return fmt.Errorf("只能重新打开已完成事项")
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE mission_workspace SET control_json='' WHERE mission_id=?`, mid); err != nil {
+				return err
+			}
+			status = domain.MissionActive
+		default:
+			return fmt.Errorf("未知操作")
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE missions SET status=?,updated_at=? WHERE id=?", status, nowRFC3339(), mid); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}

@@ -1,0 +1,9 @@
+id: G07
+title: 节点配对与吊销
+target_version: v0.1
+fidelity: [S]
+timeout: 40s
+steps:
+  - action: pair_revoke
+assertions:
+  - 配对令牌只用一次，吊销后断开且旧凭据不可重连

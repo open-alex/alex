@@ -1,0 +1,572 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Pencil, RefreshCw, Tag, Trash2 } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Link, useLocation, useParams } from "wouter";
+import { api, type HarnessUsage } from "@/api/client";
+import { Badge } from "@/components/affect/badge-clean";
+import { Breadcrumb } from "@/components/affect/breadcrumb-clean";
+import { Button } from "@/components/affect/button-clean";
+import { Card, CardContent, CardHeader } from "@/components/affect/card-clean";
+import { CodeBlock } from "@/components/affect/code-block-clean";
+import { Dialog } from "@/components/affect/dialog-clean";
+import { IconButton } from "@/components/affect/icon-button-clean";
+import { SegmentedControl } from "@/components/affect/segmented-control-clean";
+import { Spinner } from "@/components/affect/spinner-clean";
+import { TextField } from "@/components/affect/text-field-clean";
+import { ExecutorLogo, HARNESS_DISPLAY, stripAlexDelta } from "@/components/brand/ProductLogo";
+import { CatalogDialog } from "@/components/models/CatalogDialog";
+import { ExecSheet } from "@/components/models/ExecSheet";
+import { formatRelativeTime, healthBadgeMeta } from "@/components/models/modelUtils";
+import { DeleteNodeDialog } from "@/components/nodes/DeleteNodeDialog";
+
+function labelsToText(labels: Record<string, string> | null): string {
+  return Object.entries(labels ?? {})
+    .map(([k, v]) => `${k}=${v}`)
+    .join(",");
+}
+
+function parseLabels(raw: string): Record<string, string> | null {
+  if (!raw.trim()) return {};
+  const out: Record<string, string> = Object.create(null);
+  for (const part of raw.split(",")) {
+    const idx = part.indexOf("=");
+    const key = part.slice(0, idx).trim();
+    if (idx < 1 || !key || key in out) return null;
+    out[key] = part.slice(idx + 1).trim();
+  }
+  return out;
+}
+
+function sessionStatusMeta(status?: string): {
+  label: string;
+  tone: "info" | "warning" | "success" | "danger" | "neutral";
+} {
+  switch (status) {
+    case "running":
+      return { label: "运行中", tone: "info" };
+    case "waiting_approval":
+      return { label: "待审批", tone: "warning" };
+    case "paused_quota":
+      return { label: "额度暂停", tone: "warning" };
+    case "completed":
+      return { label: "已完成", tone: "success" };
+    case "failed":
+      return { label: "失败", tone: "danger" };
+    case "outcome_unknown":
+      return { label: "结果未知", tone: "warning" };
+    case "interrupted":
+      return { label: "已中断", tone: "neutral" };
+    case "detached_external":
+      return { label: "已接管", tone: "neutral" };
+    default:
+      return { label: status || "待命", tone: "neutral" };
+  }
+}
+
+export function NodeDetailPage() {
+  const { nodeId } = useParams<{ nodeId: string }>();
+  const [, navigate] = useLocation();
+  const qc = useQueryClient();
+
+  const [tab, setTab] = useState<"overview" | "tech">("overview");
+  const [labelDlgOpen, setLabelDlgOpen] = useState(false);
+  const [renameDlgOpen, setRenameDlgOpen] = useState(false);
+  const [deleteDlgOpen, setDeleteDlgOpen] = useState(false);
+  const [labelsInput, setLabelsInput] = useState("");
+  const parsedLabels = parseLabels(labelsInput);
+  const [nameInput, setNameInput] = useState("");
+  const [actionErr, setActionErr] = useState<string | null>(null);
+  const [execHarness, setExecHarness] = useState<string | null>(null);
+  const [catalogOpen, setCatalogOpen] = useState(false);
+  const [catalogHarness, setCatalogHarness] = useState<string | undefined>(undefined);
+  const [deleted, setDeleted] = useState(false);
+
+  const detailQ = useQuery({
+    queryKey: ["node", nodeId],
+    queryFn: () => api.nodeDetail(nodeId!),
+    enabled: !!nodeId && !deleted,
+  });
+  const allNodesQ = useQuery({ queryKey: ["nodes"], queryFn: api.nodes });
+  const tiersQ = useQuery({ queryKey: ["tiers"], queryFn: api.tiers });
+
+  const node = detailQ.data?.node;
+  const sessions = detailQ.data?.sessions ?? [];
+  const allNodes = allNodesQ.data ?? [];
+
+  const usageByHarness = useMemo(() => {
+    const map = new Map<string, HarnessUsage>();
+    for (const u of tiersQ.data?.harness_usage ?? []) map.set(u.harness, u);
+    return map;
+  }, [tiersQ.data?.harness_usage]);
+
+  const refreshMut = useMutation({
+    mutationFn: () => api.refreshNodeCatalog(node!.ID),
+    onSuccess: () => {
+      setActionErr(null);
+      void qc.invalidateQueries({ queryKey: ["node", nodeId] });
+      void qc.invalidateQueries({ queryKey: ["nodes"] });
+      void qc.invalidateQueries({ queryKey: ["tiers"] });
+    },
+    onError: (e: Error) => setActionErr(e.message),
+  });
+
+  const updateMetaMut = useMutation({
+    mutationFn: (body: { name?: string; labels?: Record<string, string> }) =>
+      api.updateNode(node!.ID, body),
+    onSuccess: () => {
+      setActionErr(null);
+      setLabelDlgOpen(false);
+      setRenameDlgOpen(false);
+      void qc.invalidateQueries({ queryKey: ["node", nodeId] });
+      void qc.invalidateQueries({ queryKey: ["nodes"] });
+    },
+    onError: (e: Error) => setActionErr(e.message),
+  });
+
+  if (detailQ.isLoading) {
+    return (
+      <div className="flex flex-1 items-center justify-center gap-2 text-[var(--ink-3)]">
+        <Spinner size={14} /> 正在加载节点详情…
+      </div>
+    );
+  }
+
+  if (!node) {
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+        <div className="text-[14px] font-semibold">找不到节点 {nodeId}</div>
+        <Button variant="secondary" size="sm" onClick={() => navigate("/nodes")}>返回节点列表</Button>
+      </div>
+    );
+  }
+
+  const online = node.Status === "online";
+  const labels = Object.entries(node.Labels ?? {});
+  const totalModels = (node.Harnesses ?? []).reduce((sum, h) => sum + (h.Capabilities?.catalog?.models?.length ?? 0), 0);
+
+  const diagJSON = JSON.stringify(
+    {
+      id: node.ID,
+      name: node.Name,
+      status: node.Status,
+      labels: node.Labels ?? {},
+      active_slots: node.ActiveSlots ?? 0,
+      slot_cap: node.SlotCap ?? 2,
+      last_seen_at: node.LastSeenAt,
+      last_hub_event_seq: node.LastHubEventSeq,
+      harnesses: (node.Harnesses ?? []).map((h) => ({
+        harness: h.Harness,
+        version: h.Version,
+        status: h.Status,
+        health: h.Health,
+        catalog_source: h.Capabilities?.catalog?.source,
+        catalog_models: h.Capabilities?.catalog?.models?.length ?? 0,
+        catalog_updated_at: h.Capabilities?.catalog?.updated_at,
+      })),
+    },
+    null,
+    2,
+  );
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--hairline)] px-5 max-md:px-4">
+        <div className="flex min-w-0 items-center gap-2">
+          <Breadcrumb
+            separator="chevron"
+            items={[
+              { label: "节点", onClick: () => navigate("/nodes") },
+              { label: node.Name },
+            ]}
+          />
+          <h1 className="sr-only">{node.Name}</h1>
+          <Badge size="sm" tone={online ? "success" : "neutral"} dot className="hidden shrink-0 sm:inline-flex">
+            {online ? "在线" : "离线"}
+          </Badge>
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <Button
+            variant="secondary"
+            size="sm"
+            icon={<Tag className="size-3.5" strokeWidth={1.75} />}
+            onClick={() => {
+              setLabelsInput(labelsToText(node.Labels));
+              setLabelDlgOpen(true);
+            }}
+          >
+            <span className="hidden sm:inline">编辑标签</span>
+            <span className="sm:hidden">标签</span>
+          </Button>
+          <IconButton
+            label="重命名"
+            size="sm"
+            className="sm:hidden"
+            onClick={() => {
+              setNameInput(node.Name);
+              setRenameDlgOpen(true);
+            }}
+            icon={<Pencil className="size-3.5" strokeWidth={1.75} />}
+          />
+          <Button
+            variant="secondary"
+            size="sm"
+            className="hidden sm:inline-flex"
+            icon={<Pencil className="size-3.5" strokeWidth={1.75} />}
+            onClick={() => {
+              setNameInput(node.Name);
+              setRenameDlgOpen(true);
+            }}
+          >
+            重命名
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            icon={<RefreshCw className={`size-3.5 ${refreshMut.isPending ? "animate-spin" : ""}`} strokeWidth={1.75} />}
+            disabled={!online || refreshMut.isPending}
+            onClick={() => refreshMut.mutate()}
+          >
+            <span className="hidden sm:inline">刷新目录</span>
+            <span className="sm:hidden">刷新</span>
+          </Button>
+          <IconButton
+            label="删除节点"
+            size="sm"
+            onClick={() => setDeleteDlgOpen(true)}
+            icon={<Trash2 className="size-3.5" strokeWidth={1.75} />}
+          />
+        </div>
+      </header>
+
+      <div className="flex-1 overflow-y-auto px-6 py-5 max-md:px-4">
+        <div className="mx-auto flex max-w-[1120px] flex-col gap-5">
+          {actionErr && (
+            <div className="rounded-lg border border-[var(--danger)]/35 bg-[var(--danger-soft)] px-3 py-2 text-[12px] text-[var(--danger-fg)]">
+              {actionErr}
+            </div>
+          )}
+
+          {/* 4 Metric Tiles */}
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <Card>
+              <CardContent>
+                <div className="text-[11.5px] text-[var(--ink-3)]">连接状态</div>
+                <div className="mt-1 flex items-center gap-2">
+                  <Badge size="sm" tone={online ? "success" : "neutral"} dot>{online ? "在线" : "离线"}</Badge>
+                </div>
+                <div className="mt-1 text-[11px] text-[var(--ink-3)]">心跳 {formatRelativeTime(node.LastSeenAt)}</div>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent>
+                <div className="text-[11.5px] text-[var(--ink-3)]">活跃槽位</div>
+                <div className="mt-1 font-mono text-[20px] font-semibold tabular-nums">
+                  {node.ActiveSlots ?? 0}<span className="text-[13px] font-normal text-[var(--ink-3)]">/{node.SlotCap ?? 2}</span>
+                </div>
+                <div className="mt-0.5 text-[11px] text-[var(--ink-3)]">当前工作目录并发</div>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent>
+                <div className="text-[11.5px] text-[var(--ink-3)]">已探测执行器</div>
+                <div className="mt-1 font-mono text-[20px] font-semibold tabular-nums">{(node.Harnesses ?? []).length}</div>
+                <div className="mt-0.5 text-[11px] text-[var(--ink-3)]">共 {totalModels} 个模型</div>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent>
+                <div className="text-[11.5px] text-[var(--ink-3)]">能力标签</div>
+                <div className="mt-1 flex flex-wrap gap-1">
+                  {labels.length === 0 ? (
+                    <span className="text-[12px] text-[var(--ink-3)]">无标签</span>
+                  ) : (
+                    labels.map(([k, v]) => (
+                      <span
+                        key={k}
+                        title={`${k}=${v}`}
+                        className="max-w-[160px] truncate rounded bg-[var(--sunken)] px-1.5 py-0.5 font-mono text-[10.5px] text-[var(--ink-2)]"
+                      >
+                        {k}={v}
+                      </span>
+                    ))
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+
+          <div className="flex items-center justify-between gap-2">
+            <SegmentedControl
+              size="sm"
+              kind="tabs"
+              variant="tray"
+              value={tab}
+              onChange={(v) => setTab(v as "overview" | "tech")}
+              options={[
+                { value: "overview", label: "概览" },
+                { value: "tech", label: "技术细节" },
+              ]}
+            />
+          </div>
+
+          {tab === "overview" ? (
+            <>
+              {/* 3-col symmetric harness grid with ExecutorLogo tiles */}
+              <Card>
+                <CardHeader
+                  title="AI 执行器"
+                  description="点击卡片查看熔断状态与完整模型目录。"
+                  action={<Link href="/models" className="text-[12px] text-[var(--working-fg)] no-underline hover:underline">模型配置</Link>}
+                />
+                <CardContent>
+                  {(node.Harnesses ?? []).length === 0 ? (
+                    <div className="text-[12.5px] text-[var(--ink-3)]">尚未探测到任何 CLI 执行器。</div>
+                  ) : (
+                    <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                      {(node.Harnesses ?? []).map((h) => {
+                        const meta = healthBadgeMeta(h.Health, online, h.Status);
+                        const cat = h.Capabilities?.catalog;
+                        const disp = HARNESS_DISPLAY[h.Harness]?.label ?? h.Harness;
+                        const showNote = Boolean(h.Health?.note) && meta.tone !== "success";
+                        return (
+                          <button
+                            key={h.Harness}
+                            type="button"
+                            onClick={() => setExecHarness(h.Harness)}
+                            className={`flex flex-col gap-3 rounded-xl border bg-[var(--surface)] p-4 text-left transition-colors hover:border-[var(--border-strong)] ${
+                              meta.tone === "warning"
+                                ? "border-[var(--attention)]/35"
+                                : meta.tone === "danger"
+                                  ? "border-[var(--danger)]/35"
+                                  : "border-[var(--border)]"
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="flex min-w-0 items-center gap-2.5">
+                                <ExecutorLogo executor={h.Harness} size="md" variant="tile" muted={!online || meta.tone === "danger"} />
+                                <div className="min-w-0">
+                                  <div className="truncate text-[13.5px] font-semibold text-[var(--ink)]">{disp}</div>
+                                  <div className="truncate font-mono text-[11px] text-[var(--ink-3)]">
+                                    {h.Version || "CLI"}
+                                  </div>
+                                </div>
+                              </div>
+                              <Badge size="sm" tone={meta.tone} dot className="shrink-0">{meta.label}</Badge>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-[var(--hairline)] pt-2.5 text-[11.5px] text-[var(--ink-2)]">
+                              <span className="font-mono tabular-nums">{cat?.models?.length ?? 0} 模型</span>
+                              <span className="text-[var(--ink-3)]">·</span>
+                              <span className="min-w-0 truncate font-mono text-[11px] text-[var(--ink-3)]">
+                                {cat?.default_model || "默认模型"}
+                              </span>
+                            </div>
+                            {showNote && (
+                              <div
+                                className={`text-[11.5px] ${
+                                  meta.tone === "danger" ? "text-[var(--danger-fg)]" : "text-[var(--attention-fg)]"
+                                }`}
+                              >
+                                {h.Health?.note}
+                              </div>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+
+              {/* Recent Sessions with human-readable thread titles */}
+              <Card>
+                <CardHeader title="近期会话" action={<Badge size="sm">{sessions.length}</Badge>} />
+                <CardContent>
+                  {sessions.length === 0 ? (
+                    <div className="py-3 text-[12.5px] text-[var(--ink-3)]">此节点暂无历史会话。</div>
+                  ) : (
+                    <div className="divide-y divide-[var(--hairline)]">
+                      {sessions.map((s) => {
+                        const sm = sessionStatusMeta(s.Status);
+                        const humanTitle = stripAlexDelta(s.thread_title || s.title);
+                        const dirLabel = !s.CWD || s.CWD === "." ? "默认工作区" : s.CWD;
+                        const disp = HARNESS_DISPLAY[s.Harness]?.label ?? s.Harness;
+                        return (
+                          <Link
+                            key={s.ID}
+                            href={`/c/${s.ThreadID}`}
+                            className="flex items-center justify-between gap-3 py-2.5 text-[12.5px] text-[var(--ink)] no-underline first:pt-0 last:pb-0 hover:bg-[var(--fill)]/40"
+                          >
+                            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                              <ExecutorLogo executor={s.Harness} size="sm" variant="glyph" />
+                              <div className="min-w-0 flex-1">
+                                <div className="truncate font-medium text-[var(--ink)]">
+                                  {humanTitle || `${disp} 会话`}
+                                </div>
+                                <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--ink-3)]">
+                                  <span>{disp}</span>
+                                  <span>·</span>
+                                  <span className="font-mono">{s.Model || "默认模型"}</span>
+                                  <span>·</span>
+                                  <span className="truncate">{dirLabel}</span>
+                                </div>
+                              </div>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-2">
+                              <Badge size="sm" tone={sm.tone} dot live={s.Status === "running"}>
+                                {sm.label}
+                              </Badge>
+                              <span className="hidden text-[11px] text-[var(--ink-3)] sm:inline">{formatRelativeTime(s.UpdatedAt)}</span>
+                            </div>
+                          </Link>
+                        );
+                      })}
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            </>
+          ) : (
+            <Card>
+              <CardHeader title="技术细节与安全" description="脱敏诊断信息与节点生命周期控制" />
+              <CardContent>
+                <div className="flex flex-col gap-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5 text-[12.5px]">
+                    <div>
+                      <div className="font-medium">能力标签</div>
+                      <div className="mt-0.5 font-mono text-[11.5px] text-[var(--ink-3)]">
+                        {labelsToText(node.Labels) || "未设置"}
+                      </div>
+                    </div>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      icon={<Tag className="size-3.5" strokeWidth={1.75} />}
+                      onClick={() => {
+                        setLabelsInput(labelsToText(node.Labels));
+                        setLabelDlgOpen(true);
+                      }}
+                    >
+                      编辑标签
+                    </Button>
+                  </div>
+
+                  <div>
+                    <div className="mb-1.5 text-[12px] font-medium text-[var(--ink-2)]">脱敏诊断快照（不含 Token / 凭证）</div>
+                    <CodeBlock code={diagJSON} language="json" wrap />
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--danger)]/30 bg-[var(--danger-soft)]/50 px-3.5 py-3">
+                    <div>
+                      <div className="text-[12.5px] font-semibold text-[var(--danger-fg)]">删除节点</div>
+                      <div className="text-[11.5px] text-[var(--ink-2)]">
+                        {online ? "将立即断开该节点 WSS 连接、吊销凭证并移除记录。" : "移除后将清除 Hub 上的节点记录与熔断状态。"}
+                      </div>
+                    </div>
+                    <Button
+                      variant="destructive"
+                      size="sm"
+                      icon={<Trash2 className="size-3.5" strokeWidth={1.75} />}
+                      onClick={() => setDeleteDlgOpen(true)}
+                    >
+                      {online ? "断开并删除" : "删除节点"}
+                    </Button>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+        </div>
+      </div>
+
+      <Dialog
+        open={labelDlgOpen}
+        onOpenChange={setLabelDlgOpen}
+        title="编辑节点能力标签"
+        description="使用 key=value 逗号分隔，路由与候选链可基于标签匹配节点。"
+        footer={
+          <div className="flex items-center gap-2">
+            <Button variant="secondary" size="sm" onClick={() => setLabelDlgOpen(false)}>取消</Button>
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={updateMetaMut.isPending || !parsedLabels}
+              onClick={() => parsedLabels && updateMetaMut.mutate({ labels: parsedLabels })}
+            >
+              保存标签
+            </Button>
+          </div>
+        }
+      >
+        <div className="pt-1">
+          <TextField
+            value={labelsInput}
+            onChange={(e) => setLabelsInput(e.target.value)}
+            placeholder="os=darwin,arch=arm64,gpu=apple-m4"
+            aria-label="节点能力标签"
+            error={!parsedLabels && "请使用逗号分隔的 key=value 格式，键名不能重复"}
+          />
+        </div>
+      </Dialog>
+
+      <Dialog
+        open={renameDlgOpen}
+        onOpenChange={setRenameDlgOpen}
+        title="重命名节点"
+        description="更新节点在总台、拓扑图与模型矩阵中的显示名称。"
+        footer={
+          <div className="flex items-center gap-2">
+            <Button variant="secondary" size="sm" onClick={() => setRenameDlgOpen(false)}>取消</Button>
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={!nameInput.trim() || updateMetaMut.isPending}
+              onClick={() => updateMetaMut.mutate({ name: nameInput.trim() })}
+            >
+              保存名称
+            </Button>
+          </div>
+        }
+      >
+        <div className="pt-1">
+          <TextField
+            value={nameInput}
+            onChange={(e) => setNameInput(e.target.value)}
+            placeholder="输入新节点名"
+            aria-label="新节点名称"
+          />
+        </div>
+      </Dialog>
+
+      <DeleteNodeDialog
+        node={node}
+        open={deleteDlgOpen}
+        onOpenChange={setDeleteDlgOpen}
+        onDeleted={() => {
+          setDeleted(true);
+          qc.removeQueries({ queryKey: ["node", nodeId] });
+          navigate("/nodes");
+        }}
+      />
+
+      <ExecSheet
+        harness={execHarness}
+        onClose={() => setExecHarness(null)}
+        nodes={allNodes}
+        usage={execHarness ? usageByHarness.get(execHarness) : undefined}
+        onRefreshAll={() => refreshMut.mutate()}
+        refreshing={refreshMut.isPending}
+        onOpenCatalog={(h) => {
+          setCatalogHarness(h);
+          setCatalogOpen(true);
+        }}
+      />
+
+      <CatalogDialog
+        open={catalogOpen}
+        onOpenChange={setCatalogOpen}
+        nodes={allNodes}
+        initialHarness={catalogHarness}
+      />
+    </div>
+  );
+}

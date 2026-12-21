@@ -1,0 +1,808 @@
+package hub
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/sag2"
+	"github.com/open-alex/alex/internal/store"
+)
+
+// NodeFSClient executes scoped filesystem read/write RPCs on a target Node.
+type NodeFSClient interface {
+	ReadFile(ctx context.Context, nodeID domain.NodeID, p protocol.NodeFSReadParams) (protocol.NodeFSReadResult, error)
+	WriteFile(ctx context.Context, nodeID domain.NodeID, p protocol.NodeFSWriteParams) (protocol.NodeFSWriteResult, error)
+}
+
+// SessionSender sends a message or follow-up turn to another session via the Hub.
+type SessionSender func(ctx context.Context, from domain.Session, targetSessionID domain.SessionID, message string) (map[string]any, error)
+
+// MCPGateway evaluates every tool call forwarded by a Node's UDS mcp-shim
+// against Policy + Persona Allowlist + Session ScopeRoots before executing.
+type MCPGateway struct {
+	recordTool     func(context.Context, domain.ToolRun)
+	mu             sync.RWMutex
+	store          *store.Store
+	vault          *store.Vault
+	feishuClient   FeishuClient
+	nodeFS         NodeFSClient
+	sessionSender  SessionSender
+	sag2Idx        *sag2.Index
+	consumedGrants map[domain.ApprovalID]bool
+}
+
+func NewMCPGateway(st *store.Store, vault *store.Vault) *MCPGateway {
+	return &MCPGateway{
+		store:          st,
+		vault:          vault,
+		consumedGrants: make(map[domain.ApprovalID]bool),
+	}
+}
+
+func (g *MCPGateway) SetFeishuClient(c FeishuClient) {
+	g.mu.Lock()
+	g.feishuClient = c
+	g.mu.Unlock()
+}
+
+func (g *MCPGateway) SetNodeFS(fs NodeFSClient) {
+	g.mu.Lock()
+	g.nodeFS = fs
+	g.mu.Unlock()
+}
+
+func (g *MCPGateway) SetSessionSender(fn SessionSender) {
+	g.mu.Lock()
+	g.sessionSender = fn
+	g.mu.Unlock()
+}
+
+func (g *MCPGateway) SetSAG2(idx *sag2.Index) {
+	g.mu.Lock()
+	g.sag2Idx = idx
+	g.mu.Unlock()
+}
+
+func (g *MCPGateway) sag2() *sag2.Index {
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+	return g.sag2Idx
+}
+
+func (g *MCPGateway) feishu() FeishuClient {
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+	return g.feishuClient
+}
+
+func (g *MCPGateway) fsClient() NodeFSClient {
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+	return g.nodeFS
+}
+
+func (g *MCPGateway) sender() SessionSender {
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+	return g.sessionSender
+}
+
+func (g *MCPGateway) Handle(ctx context.Context, req protocol.MCPProxyRequest) protocol.MCPProxyResponse {
+	started := time.Now().UTC()
+	sess, err := g.store.GetSession(ctx, req.SessionID)
+	if err != nil {
+		return protocol.MCPProxyResponse{Allowed: false, Reason: fmt.Sprintf("unknown session %q", req.SessionID)}
+	}
+	if sess.NodeID != req.NodeID {
+		return protocol.MCPProxyResponse{Allowed: false, Reason: "session node mismatch"}
+	}
+	th, err := g.store.GetThread(ctx, sess.ThreadID)
+	if err != nil {
+		return protocol.MCPProxyResponse{Allowed: false, Reason: "session thread not found"}
+	}
+	var (
+		allow            []string
+		trustDomain      = domain.TrustDomainOwner
+		chatPersonaAllow []string
+	)
+	if th.ChatID != "" {
+		if ch, cErr := g.store.GetChat(ctx, th.ChatID); cErr == nil {
+			if strings.TrimSpace(ch.TrustDomain) != "" {
+				trustDomain = ch.TrustDomain
+			}
+			chatPersonaAllow = ch.PersonaTools
+		} else {
+			return protocol.MCPProxyResponse{Reason: "session chat unavailable"}
+		}
+	}
+	if th.PersonaID != "" {
+		if per, err := g.store.GetPersona(ctx, th.PersonaID); err == nil {
+			allow = per.ToolAllow
+		}
+	}
+
+	recordRun := func(status, outPreview string) {
+		if g.store == nil {
+			return
+		}
+		done := time.Now().UTC()
+		target := ""
+		var argMap map[string]any
+		if json.Unmarshal(req.Arguments, &argMap) == nil {
+			for _, k := range []string{"path", "doc_id", "session_id", "name", "query", "chat_id"} {
+				if v, ok := argMap[k].(string); ok && v != "" {
+					target = v
+					break
+				}
+			}
+		}
+		input := string(req.Arguments)
+		if req.ToolName == "alex_im_history" || req.ToolName == "alex_im_search" {
+			target, input, outPreview = "", "", ""
+		}
+		run := domain.ToolRun{
+			SessionID:     sess.ID,
+			ThreadID:      th.ID,
+			Kind:          "mcp",
+			Tool:          req.ToolName,
+			Target:        target,
+			InputPreview:  input,
+			OutputPreview: outPreview,
+			Status:        status,
+			DurationMS:    done.Sub(started).Milliseconds(),
+			StartedAt:     started,
+			CompletedAt:   &done,
+		}
+		if g.recordTool != nil {
+			g.recordTool(ctx, run)
+		} else {
+			_, _ = g.store.UpsertToolRun(ctx, run)
+		}
+	}
+
+	decision := protocol.EvaluateToolPolicyWithContext(
+		req.ToolName,
+		req.Arguments,
+		allow,
+		sess.ScopeRoots,
+		protocol.ToolPolicyContext{
+			ReadOnly:         sess.PermissionMode == domain.PermPlan,
+			TrustDomain:      trustDomain,
+			ChatPersonaAllow: chatPersonaAllow,
+		},
+	)
+	if decision.Action == protocol.ActionDeny {
+		recordRun("denied", decision.Reason)
+		return protocol.MCPProxyResponse{Allowed: false, Reason: decision.Reason}
+	}
+	if decision.Action == protocol.ActionAsk {
+		if !g.consumeApprovedGrant(ctx, sess.ID, req.ToolName, req.Arguments) {
+			apr, err := g.store.CreateApproval(ctx, domain.Approval{
+				SessionID: sess.ID,
+				ThreadID:  th.ID,
+				NodeID:    sess.NodeID,
+				Kind:      domain.ApprovalToolPerm,
+				Payload:   fmt.Sprintf(`{"tool":%q,"args":%s}`, req.ToolName, string(req.Arguments)),
+				Status:    domain.ApprovalPending,
+			})
+			if err != nil {
+				recordRun("error", err.Error())
+				return protocol.MCPProxyResponse{Allowed: false, Reason: err.Error()}
+			}
+			resBytes, _ := json.Marshal(map[string]any{"approval_id": apr.ID, "status": "pending_approval"})
+			recordRun("pending", "explicit approval required ("+string(apr.ID)+")")
+			return protocol.MCPProxyResponse{
+				Allowed:  false,
+				NeedsAsk: true,
+				Reason:   "explicit approval required",
+				Result:   resBytes,
+			}
+		}
+	}
+
+	res, err := g.execute(ctx, sess, th, trustDomain, req.ToolName, req.Arguments)
+	if err != nil {
+		recordRun("error", err.Error())
+		return protocol.MCPProxyResponse{Allowed: false, Reason: err.Error()}
+	}
+	raw, _ := json.Marshal(res)
+	recordRun("ok", string(raw))
+	return protocol.MCPProxyResponse{Allowed: true, Result: raw}
+}
+
+// consumeApprovedGrant checks whether an approved, unconsumed one-shot tool_perm
+// approval already exists for the exact (session_id, tool, target resource) tuple.
+func (g *MCPGateway) consumeApprovedGrant(ctx context.Context, sessionID domain.SessionID, toolName string, reqArgs json.RawMessage) bool {
+	if g.store == nil {
+		return false
+	}
+	approved, err := g.store.ListApprovals(ctx, string(domain.ApprovalApproved))
+	if err != nil || len(approved) == 0 {
+		return false
+	}
+	for _, apr := range approved {
+		if apr.SessionID != sessionID || apr.Kind != domain.ApprovalToolPerm || !time.Now().Before(apr.ExpiresAt) {
+			continue
+		}
+		var pl struct {
+			Tool string          `json:"tool"`
+			Args json.RawMessage `json:"args"`
+		}
+		if err := json.Unmarshal([]byte(apr.Payload), &pl); err != nil || pl.Tool != toolName {
+			continue
+		}
+		if !grantArgsMatch(toolName, pl.Args, reqArgs) {
+			continue
+		}
+		consumed, cErr := g.store.TryConsumeGrant(ctx, apr.ID)
+		if cErr != nil {
+			continue
+		}
+		if consumed {
+			g.mu.Lock()
+			if g.consumedGrants == nil {
+				g.consumedGrants = make(map[domain.ApprovalID]bool)
+			}
+			g.consumedGrants[apr.ID] = true
+			g.mu.Unlock()
+			return true
+		}
+	}
+	return false
+}
+
+// Bind every parameter affecting the operation, including the distinction
+// between a recoverable forget and a permanent purge.
+func grantArgsMatch(toolName string, grantedRaw, reqRaw json.RawMessage) bool {
+	var granted, requested struct {
+		Path    string `json:"path"`
+		Content string `json:"content"`
+		Name    string `json:"name"`
+		Purpose string `json:"purpose"`
+		DocID   string `json:"doc_id"`
+		Purge   bool   `json:"purge"`
+	}
+	if json.Unmarshal(grantedRaw, &granted) != nil || json.Unmarshal(reqRaw, &requested) != nil || granted != requested {
+		return false
+	}
+	switch toolName {
+	case "alex_write_file_scoped":
+		return granted.Path != ""
+	case "alex_secret_use":
+		return granted.Name != ""
+	case "alex_kb_forget":
+		return granted.DocID != ""
+	default:
+		return false
+	}
+}
+
+func (g *MCPGateway) execute(ctx context.Context, sess domain.Session, th domain.Thread, trustDomain string, tool string, argsJSON json.RawMessage) (any, error) {
+	switch tool {
+	case "alex_ping":
+		return map[string]any{"pong": "PONG_ALEX", "session_id": sess.ID, "node_id": sess.NodeID}, nil
+
+	case "alex_worktree_info":
+		return map[string]any{
+			"cwd":           sess.CWD,
+			"worktree_path": sess.WorktreePath,
+			"scope_roots":   sess.ScopeRoots,
+			"prefix_hash":   sess.PrefixHash,
+		}, nil
+
+	case "alex_mission_status":
+		var args struct {
+			MissionID domain.MissionID `json:"mission_id"`
+		}
+		_ = json.Unmarshal(argsJSON, &args)
+		mid := args.MissionID
+		if mid == "" {
+			mid = th.MissionID
+		}
+		m, revs, err := g.store.GetMission(ctx, mid)
+		if err != nil {
+			return nil, err
+		}
+		rendered, toks := m.Ledger.RenderBounded()
+		return map[string]any{
+			"mission_id":  m.ID,
+			"title":       m.Title,
+			"status":      m.Status,
+			"revision_no": m.CurrentRevisionNo,
+			"revisions":   len(revs),
+			"ledger":      rendered,
+			"ledger_tok":  toks,
+		}, nil
+
+	case "alex_mission_revise":
+		var args struct {
+			MissionID domain.MissionID `json:"mission_id"`
+			Goal      string           `json:"goal"`
+			Reason    string           `json:"reason"`
+		}
+		if err := json.Unmarshal(argsJSON, &args); err != nil {
+			return nil, err
+		}
+		mid := args.MissionID
+		if mid == "" {
+			mid = th.MissionID
+		}
+		m, rev, err := g.store.ReviseMission(ctx, mid, args.Goal, nil, nil, string(sess.ID), args.Reason)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"mission_id": m.ID, "revision_no": rev.RevisionNo, "revision_id": rev.ID}, nil
+
+	case "alex_task_update":
+		var args struct {
+			TaskID        domain.TaskID     `json:"task_id"`
+			Status        domain.TaskStatus `json:"status"`
+			ReportSummary string            `json:"report_summary"`
+			TranscriptRef string            `json:"transcript_ref"`
+		}
+		if err := json.Unmarshal(argsJSON, &args); err != nil {
+			return nil, err
+		}
+		if err := g.store.UpdateTaskReport(ctx, args.TaskID, args.Status, args.ReportSummary, args.TranscriptRef); err != nil {
+			return nil, err
+		}
+		return map[string]any{"task_id": args.TaskID, "status": args.Status}, nil
+
+	case "alex_thread_list":
+		threads, err := g.store.ListThreads(ctx, 20)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"threads": threads}, nil
+
+	case "alex_thread_search":
+		var args struct {
+			Query string `json:"query"`
+		}
+		if err := json.Unmarshal(argsJSON, &args); err != nil {
+			return nil, err
+		}
+		hits, err := g.store.SearchMessagesFTS(ctx, args.Query, 10)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"hits": hits}, nil
+
+	case "alex_approval_request":
+		var args struct {
+			Kind    domain.ApprovalKind `json:"kind"`
+			Summary string              `json:"summary"`
+		}
+		_ = json.Unmarshal(argsJSON, &args)
+		if args.Kind == "" {
+			args.Kind = domain.ApprovalToolPerm
+		}
+		apr, err := g.store.CreateApproval(ctx, domain.Approval{
+			SessionID: sess.ID,
+			ThreadID:  th.ID,
+			NodeID:    sess.NodeID,
+			Kind:      args.Kind,
+			Payload:   args.Summary,
+		})
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"approval_id": apr.ID, "status": apr.Status}, nil
+
+	case "alex_secret_list":
+		if g.vault == nil {
+			return map[string]any{"secrets": []any{}}, nil
+		}
+		metas, err := g.vault.ListSecrets(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"secrets": metas}, nil
+
+	case "alex_secret_use":
+		var args struct {
+			Name    string `json:"name"`
+			Purpose string `json:"purpose,omitempty"`
+		}
+		if err := json.Unmarshal(argsJSON, &args); err != nil {
+			return nil, err
+		}
+		name := strings.TrimSpace(args.Name)
+		if name == "" {
+			return nil, fmt.Errorf("secret name required")
+		}
+		if g.vault == nil {
+			return nil, fmt.Errorf("vault not configured")
+		}
+		secretVal, scope, err := g.vault.GetSecret(ctx, name)
+		if err != nil {
+			return nil, fmt.Errorf("secret %q unavailable", name)
+		}
+		// Never expose secret plaintext, substrings, length, or reversible digests in output/logs.
+		_ = secretVal
+		handleID := domain.NewID("sec")
+		return map[string]any{
+			"name":      name,
+			"scope":     scope,
+			"verified":  true,
+			"handle_id": handleID,
+			"redacted":  true,
+			"note":      "secret resolved inside Hub vault; plaintext never returned to prompt or logs",
+		}, nil
+
+	case "alex_session_send":
+		if domain.IsExternalTrustDomain(trustDomain) {
+			return nil, fmt.Errorf("alex_session_send disabled in external trust_domain %q", trustDomain)
+		}
+		var args struct {
+			SessionID domain.SessionID `json:"session_id"`
+			Message   string           `json:"message"`
+			Prompt    string           `json:"prompt"`
+		}
+		if err := json.Unmarshal(argsJSON, &args); err != nil {
+			return nil, err
+		}
+		targetID := domain.SessionID(strings.TrimSpace(string(args.SessionID)))
+		msg := strings.TrimSpace(args.Message)
+		if msg == "" {
+			msg = strings.TrimSpace(args.Prompt)
+		}
+		if targetID == "" {
+			return nil, fmt.Errorf("session_id required")
+		}
+		if msg == "" {
+			return nil, fmt.Errorf("message required")
+		}
+		fn := g.sender()
+		if fn == nil {
+			return nil, fmt.Errorf("session_send handler not configured")
+		}
+		return fn(ctx, sess, targetID, msg)
+
+	case "alex_kb_write":
+		if domain.IsExternalTrustDomain(trustDomain) {
+			return nil, fmt.Errorf("alex_kb_write disabled in external trust_domain %q", trustDomain)
+		}
+		var args struct {
+			ID             string         `json:"id"`
+			Title          string         `json:"title"`
+			Content        string         `json:"content"`
+			Kind           string         `json:"kind"`
+			VisibilityRank *int           `json:"visibility_rank"`
+			SourceRef      string         `json:"source_ref"`
+			Links          []sag2.DocLink `json:"links"`
+		}
+		if err := json.Unmarshal(argsJSON, &args); err != nil {
+			return nil, err
+		}
+		if strings.TrimSpace(args.Title) == "" || strings.TrimSpace(args.Content) == "" {
+			return nil, fmt.Errorf("title and content required")
+		}
+		vis := domain.VisibilityPrivate
+		if args.VisibilityRank != nil {
+			vis = domain.NormalizeVisibilityRank(*args.VisibilityRank)
+		}
+		if idx := g.sag2(); idx != nil {
+			doc, supersededID, err := idx.WriteDoc(ctx, sag2.Document{
+				ID:             args.ID,
+				AgentID:        string(th.AgentID),
+				Title:          args.Title,
+				Body:           args.Content,
+				Kind:           args.Kind,
+				VisibilityRank: vis,
+				TrustOrigin:    domain.TrustDomainOwner,
+				SourceRef:      args.SourceRef,
+				Links:          args.Links,
+			}, 0.72)
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{
+				"id":              doc.ID,
+				"path":            doc.Path,
+				"visibility_rank": doc.VisibilityRank,
+				"title":           doc.Title,
+				"superseded_id":   supersededID,
+			}, nil
+		}
+		saved, err := g.store.UpsertKnowledgeItem(ctx, domain.KnowledgeItem{
+			ID:             args.ID,
+			AgentID:        th.AgentID,
+			Title:          args.Title,
+			Content:        args.Content,
+			VisibilityRank: vis,
+			TrustOrigin:    domain.TrustDomainOwner,
+			SourceRef:      args.SourceRef,
+		})
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{
+			"id":              saved.ID,
+			"visibility_rank": saved.VisibilityRank,
+			"title":           saved.Title,
+		}, nil
+
+	case "alex_kb_search":
+		var args struct {
+			Query             string `json:"query"`
+			Limit             int    `json:"limit"`
+			MaxVisibilityRank *int   `json:"max_visibility_rank"`
+		}
+		if err := json.Unmarshal(argsJSON, &args); err != nil {
+			return nil, err
+		}
+		maxAllowed := domain.VisibilityPrivate
+		if domain.IsExternalTrustDomain(trustDomain) {
+			maxAllowed = domain.VisibilityExternalSafe
+		}
+		effectiveMax := maxAllowed
+		if args.MaxVisibilityRank != nil {
+			reqMax := *args.MaxVisibilityRank
+			if reqMax < domain.VisibilityExternalSafe || reqMax > domain.VisibilityPrivate {
+				effectiveMax = domain.VisibilityExternalSafe
+			} else if reqMax < maxAllowed {
+				effectiveMax = reqMax
+			}
+		}
+		if idx := g.sag2(); idx != nil {
+			sr, err := idx.Search(ctx, sag2.SearchRequest{
+				AgentID:           string(th.AgentID),
+				Query:             args.Query,
+				MaxVisibilityRank: effectiveMax,
+				Limit:             args.Limit,
+				MaxHops:           2,
+			})
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{
+				"trust_domain":        trustDomain,
+				"max_visibility_rank": effectiveMax,
+				"degrade_level":       sr.DegradeLevel,
+				"rewritten_terms":     sr.RewrittenTerms,
+				"degrade_fallback":    sr.DegradeFallback,
+				"related_paths":       sr.RelatedPaths,
+				"items":               sr.Hits,
+			}, nil
+		}
+		items, err := g.store.SearchKnowledgeItems(ctx, th.AgentID, args.Query, effectiveMax, args.Limit)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{
+			"trust_domain":        trustDomain,
+			"max_visibility_rank": effectiveMax,
+			"items":               items,
+		}, nil
+
+	case "alex_kb_read":
+		var args struct {
+			DocID string `json:"doc_id"`
+		}
+		if err := json.Unmarshal(argsJSON, &args); err != nil {
+			return nil, err
+		}
+		docID := strings.TrimSpace(args.DocID)
+		if docID == "" {
+			return nil, fmt.Errorf("doc_id required")
+		}
+		maxAllowed := domain.VisibilityPrivate
+		if domain.IsExternalTrustDomain(trustDomain) {
+			maxAllowed = domain.VisibilityExternalSafe
+		}
+		if idx := g.sag2(); idx != nil {
+			doc, err := idx.ReadDoc(ctx, docID, maxAllowed)
+			if err != nil {
+				return nil, err
+			}
+			if doc.AgentID != "shared" && doc.AgentID != string(th.AgentID) {
+				return nil, fmt.Errorf("document unavailable")
+			}
+			return doc, nil
+		}
+		item, err := g.store.GetKnowledgeItem(ctx, docID, maxAllowed)
+		if err != nil {
+			return nil, err
+		}
+		if item.AgentID != "shared" && item.AgentID != th.AgentID {
+			return nil, fmt.Errorf("document unavailable")
+		}
+		return item, nil
+
+	case "alex_kb_links":
+		var args struct {
+			DocID   string `json:"doc_id"`
+			MaxHops int    `json:"max_hops"`
+		}
+		if err := json.Unmarshal(argsJSON, &args); err != nil {
+			return nil, err
+		}
+		docID := strings.TrimSpace(args.DocID)
+		if docID == "" {
+			return nil, fmt.Errorf("doc_id required")
+		}
+		maxAllowed := domain.VisibilityPrivate
+		if domain.IsExternalTrustDomain(trustDomain) {
+			maxAllowed = domain.VisibilityExternalSafe
+		}
+		idx := g.sag2()
+		if idx == nil {
+			return nil, fmt.Errorf("sag2 index not configured")
+		}
+		edges, err := idx.LinksForAgent(ctx, string(th.AgentID), docID, args.MaxHops, maxAllowed)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"doc_id": docID, "max_visibility_rank": maxAllowed, "links": edges}, nil
+
+	case "alex_kb_forget":
+		if domain.IsExternalTrustDomain(trustDomain) {
+			return nil, fmt.Errorf("alex_kb_forget disabled in external trust_domain %q", trustDomain)
+		}
+		var args struct {
+			DocID string `json:"doc_id"`
+			Purge bool   `json:"purge"`
+		}
+		if err := json.Unmarshal(argsJSON, &args); err != nil {
+			return nil, err
+		}
+		docID := strings.TrimSpace(args.DocID)
+		if docID == "" {
+			return nil, fmt.Errorf("doc_id required")
+		}
+		idx := g.sag2()
+		if idx == nil {
+			return nil, fmt.Errorf("sag2 index not configured")
+		}
+		if args.Purge {
+			rep, err := idx.Purge(ctx, docID)
+			if err != nil {
+				return nil, err
+			}
+			return rep, nil
+		}
+		trashPath, err := idx.Forget(ctx, docID)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"doc_id": docID, "trashed_to": trashPath, "recovery_window_hours": 24}, nil
+
+	case "alex_im_history", "alex_im_search":
+		var args struct {
+			ChatID string `json:"chat_id"`
+			Query  string `json:"query"`
+			Limit  int    `json:"limit"`
+		}
+		if err := json.Unmarshal(argsJSON, &args); err != nil {
+			return nil, err
+		}
+		search := tool == "alex_im_search"
+		query := strings.ToLower(strings.TrimSpace(args.Query))
+		if search && query == "" {
+			return nil, fmt.Errorf("query required")
+		}
+		args.ChatID = strings.TrimSpace(args.ChatID)
+		if domain.IsExternalTrustDomain(trustDomain) {
+			own := strings.TrimPrefix(trustDomain, "ext:")
+			if own == "" || (args.ChatID != "" && args.ChatID != own) {
+				return nil, fmt.Errorf("outside session chat")
+			}
+			args.ChatID = own
+		}
+		fc := g.feishu()
+		if fc == nil {
+			return nil, fmt.Errorf("feishu connector not configured")
+		}
+		if args.Limit <= 0 {
+			args.Limit = 10
+		}
+		args.Limit = min(50, args.Limit)
+		var msgs []FeishuMessage
+		var cov string
+		var err error
+		source := "feishu:" + args.ChatID
+		if args.ChatID != "" {
+			window := args.Limit
+			if search {
+				window = 50
+			}
+			msgs, cov, err = fc.ListRecentMessages(ctx, args.ChatID, window)
+			if search {
+				cov = "recent:50:" + cov
+			}
+		} else if search {
+			msgs, cov, err = fc.SearchMessages(ctx, args.Query, args.Limit)
+			source = "feishu:search"
+		} else {
+			return nil, fmt.Errorf("chat_id required")
+		}
+		if err != nil {
+			return nil, err
+		}
+		var sb strings.Builder
+		count := 0
+		for _, m := range msgs {
+			if args.ChatID != "" && m.ChatID != "" && m.ChatID != args.ChatID {
+				continue
+			}
+			if m.Content == "" || m.Content == feishuPlaceholderCardText || (search && args.ChatID != "" && !strings.Contains(strings.ToLower(m.Content), query)) {
+				continue
+			}
+			fmt.Fprintf(&sb, "[%s by %s]: %s\n", m.MessageID, m.SenderID, m.Content)
+			count++
+			if count >= args.Limit {
+				break
+			}
+		}
+		wrapped, nonce := WrapExternalData(source, cov, strings.TrimSpace(sb.String()))
+		return map[string]any{"trust_origin": "external", "coverage": cov, "nonce": nonce, "count": count, "wrapped_content": wrapped}, nil
+
+	case "alex_read_file_scoped":
+		var args struct {
+			Path string `json:"path"`
+		}
+		if err := json.Unmarshal(argsJSON, &args); err != nil {
+			return nil, err
+		}
+		if !protocol.IsWithinScopeRoots(args.Path, sess.ScopeRoots) {
+			return nil, fmt.Errorf("path %q outside session scope_roots", args.Path)
+		}
+		nfs := g.fsClient()
+		if nfs == nil {
+			return nil, fmt.Errorf("node filesystem RPC not configured")
+		}
+		res, err := nfs.ReadFile(ctx, sess.NodeID, protocol.NodeFSReadParams{
+			SessionID:  sess.ID,
+			Path:       args.Path,
+			ScopeRoots: sess.ScopeRoots,
+			MaxBytes:   4096,
+		})
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{
+			"path":      res.Path,
+			"content":   res.Content,
+			"truncated": res.Truncated,
+		}, nil
+
+	case "alex_write_file_scoped":
+		var args struct {
+			Path    string `json:"path"`
+			Content string `json:"content"`
+		}
+		if err := json.Unmarshal(argsJSON, &args); err != nil {
+			return nil, err
+		}
+		if !protocol.IsWithinScopeRoots(args.Path, sess.ScopeRoots) {
+			return nil, fmt.Errorf("path %q outside session scope_roots", args.Path)
+		}
+		nfs := g.fsClient()
+		if nfs == nil {
+			return nil, fmt.Errorf("node filesystem RPC not configured")
+		}
+		res, err := nfs.WriteFile(ctx, sess.NodeID, protocol.NodeFSWriteParams{
+			SessionID:  sess.ID,
+			Path:       args.Path,
+			Content:    args.Content,
+			ScopeRoots: sess.ScopeRoots,
+		})
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{
+			"path":          res.Path,
+			"bytes_written": res.BytesWritten,
+		}, nil
+
+	default:
+		return nil, fmt.Errorf("unhandled tool %q (len=%d)", strings.TrimSpace(tool), len(argsJSON))
+	}
+}

@@ -1,0 +1,9 @@
+id: G23
+title: 飞书引用及近期消息
+target_version: v0.2
+fidelity: [S]
+timeout: 40s
+steps:
+  - action: quote
+assertions:
+  - 伪造闭合标签转义，引用外部上下文不写入用户正文

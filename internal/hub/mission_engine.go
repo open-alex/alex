@@ -1,0 +1,603 @@
+package hub
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/store"
+)
+
+const (
+	// MissionPausedStatus marks a Mission halted automatically after consecutive failures (G06).
+	MissionPausedStatus = domain.MissionStatus("paused")
+	// MissionMaxConsecutiveFailures is the G06 auto-pause threshold.
+	MissionMaxConsecutiveFailures = 3
+)
+
+// ErrMissionPaused is returned when instructing a paused Mission without resume=true.
+var ErrMissionPaused = errors.New("mission is paused after consecutive failures")
+
+// MissionInstructRequest represents POST /api/v1/missions/{id}/instruct.
+type MissionInstructRequest struct {
+	RequestID    string `json:"request_id,omitempty"`
+	fromLocalWeb bool
+	Instruction  string             `json:"instruction"`
+	Goal         string             `json:"goal,omitempty"`
+	Constraints  []string           `json:"constraints,omitempty"`
+	Milestones   []string           `json:"milestones,omitempty"`
+	AuthorID     string             `json:"author_id,omitempty"`
+	Reason       string             `json:"reason,omitempty"`
+	ThreadID     domain.ThreadID    `json:"thread_id,omitempty"`
+	NodeName     string             `json:"node,omitempty"`
+	Tier         string             `json:"tier,omitempty"`
+	Harness      domain.HarnessKind `json:"harness,omitempty"`
+	Model        string             `json:"model,omitempty"`
+	Effort       string             `json:"effort,omitempty"`
+	CWD          string             `json:"cwd,omitempty"`
+	Resume       bool               `json:"resume,omitempty"`
+}
+
+// MissionInstructResult reports the persisted mailbox entry and whether it was dispatched immediately.
+type MissionInstructResult struct {
+	Mission    domain.Mission           `json:"mission"`
+	Revision   *domain.MissionRevision  `json:"revision,omitempty"`
+	Item       store.MissionMailboxItem `json:"item"`
+	Dispatched bool                     `json:"dispatched"`
+	SendResult *SendResult              `json:"send_result,omitempty"`
+	QueueDepth int                      `json:"queue_depth"`
+}
+
+type missionFlightRef struct {
+	MissionID domain.MissionID
+	ItemID    string
+}
+
+// InstructMission is the single-writer entrypoint for advancing a Mission via its FIFO Mailbox.
+// If the Mission is paused after 3 consecutive failures, callers must set Resume=true to reset and continue.
+func (h *Hub) InstructMission(ctx context.Context, missionID domain.MissionID, req MissionInstructRequest) (MissionInstructResult, error) {
+	instruction := strings.TrimSpace(req.Instruction)
+	if instruction == "" {
+		return MissionInstructResult{}, fmt.Errorf("instruction required")
+	}
+
+	h.missionMu.Lock()
+	m, _, err := h.store.GetMission(ctx, missionID)
+	if err != nil {
+		h.missionMu.Unlock()
+		return MissionInstructResult{}, err
+	}
+	if len(req.RequestID) > 128 {
+		h.missionMu.Unlock()
+		return MissionInstructResult{}, fmt.Errorf("request_id 太长")
+	}
+	raw, _ := json.Marshal(req)
+	hash := domain.ComputeHash(string(raw))
+	items, err := h.store.ListMissionMailbox(ctx, missionID)
+	if err != nil {
+		h.missionMu.Unlock()
+		return MissionInstructResult{}, err
+	}
+	// A lost response may concern a later queued item. Return its original
+	// receipt even if an earlier command now requires review.
+	needsReview := false
+	for _, old := range items {
+		if req.RequestID != "" && old.RequestID == req.RequestID {
+			h.missionMu.Unlock()
+			if old.RequestHash != hash {
+				return MissionInstructResult{}, fmt.Errorf("request_id 已用于不同指令")
+			}
+			return MissionInstructResult{Mission: m, Item: old}, nil
+		}
+		needsReview = needsReview || old.Status == "needs_review"
+	}
+	if needsReview {
+		h.missionMu.Unlock()
+		return MissionInstructResult{}, store.ErrMissionReview
+	}
+	// Reject before resuming, revising or enqueueing. A completion on an
+	// unrelated thread cannot close this mission's in-flight instruction.
+	if req.ThreadID != "" {
+		th, err := h.store.GetThread(ctx, req.ThreadID)
+		if err != nil || th.MissionID != m.ID || th.AgentID != m.AgentID || !h.localProfileAllowed(ctx, th) {
+			h.missionMu.Unlock()
+			return MissionInstructResult{}, fmt.Errorf("请先将本人对话关联到当前事项")
+		}
+	}
+	if m.Status == domain.MissionArchived || m.Status == domain.MissionCompleted {
+		h.missionMu.Unlock()
+		return MissionInstructResult{}, fmt.Errorf("事项已结束，请先重新打开")
+	}
+	if m.Status == MissionPausedStatus {
+		if !req.Resume {
+			h.missionMu.Unlock()
+			return MissionInstructResult{}, fmt.Errorf("%w: %s (pass resume=true to continue)", ErrMissionPaused, missionID)
+		}
+		if err := h.store.ResetMissionFailures(ctx, missionID); err != nil {
+			h.missionMu.Unlock()
+			return MissionInstructResult{}, err
+		}
+		if err := h.store.UpdateMissionStatus(ctx, missionID, domain.MissionActive); err != nil {
+			h.missionMu.Unlock()
+			return MissionInstructResult{}, err
+		}
+		m.Status = domain.MissionActive
+		h.bus.Publish("mission.updated", map[string]any{
+			"mission_id": missionID,
+			"status":     m.Status,
+			"resumed":    true,
+		})
+	}
+
+	var revPtr *domain.MissionRevision
+	if strings.TrimSpace(req.Goal) != "" {
+		updated, rev, err := h.store.ReviseMission(ctx, missionID, req.Goal, req.Constraints, req.Milestones, req.AuthorID, req.Reason)
+		if err != nil {
+			h.missionMu.Unlock()
+			return MissionInstructResult{}, err
+		}
+		m = updated
+		revPtr = &rev
+		h.bus.Publish("mission.updated", map[string]any{
+			"mission_id":  m.ID,
+			"revision_no": rev.RevisionNo,
+		})
+	}
+
+	item := store.MissionMailboxItem{
+		ThreadID: req.ThreadID, RequestID: req.RequestID, RequestHash: hash,
+		Instruction: instruction,
+		Goal:        req.Goal,
+		Constraints: req.Constraints,
+		Milestones:  req.Milestones,
+		AuthorID:    req.AuthorID,
+		Reason:      req.Reason,
+		NodeName:    req.NodeName,
+		Tier:        req.Tier,
+		Harness:     string(req.Harness),
+		Model:       req.Model,
+		Effort:      req.Effort,
+		CWD:         req.CWD,
+		Status:      "pending",
+	}
+	var queueDepth int
+	c, err := h.store.Control(ctx, missionID)
+	if err != nil {
+		h.missionMu.Unlock()
+		return MissionInstructResult{}, err
+	}
+	if req.fromLocalWeb && controlHeld(c, h.now()) {
+		// An explicit owner instruction supersedes a wait or a stalled
+		// attempt. Cancel the old condition and queue its replacement in
+		// one transaction, retaining the caller's idempotency key.
+		if c.Revision != m.CurrentRevisionNo {
+			h.missionMu.Unlock()
+			return MissionInstructResult{}, store.ErrStaleControl
+		}
+		if item.ThreadID == "" && item.NodeName == "" && item.CWD == "" {
+			item.ThreadID, item.NodeName, item.CWD = c.Thread, string(c.Node), c.CWD
+		}
+		item.AuthorID = "owner"
+		now := h.now()
+		resumeState(&c, item.ThreadID, now, false)
+		_, err = h.store.ChangeControl(ctx, missionID, store.ControlChange{State: c, FinishWait: c.WaitID, Enqueue: &item, Override: true, Now: now})
+		if err == nil {
+			h.publishControl(missionID)
+			outstanding, _ := h.store.ListMissionMailbox(ctx, missionID)
+			for _, it := range outstanding {
+				if it.Status == "pending" || it.Status == "in_flight" {
+					queueDepth++
+				}
+			}
+		}
+	} else {
+		item, queueDepth, err = h.store.EnqueueMissionMailbox(ctx, missionID, item)
+	}
+	h.missionMu.Unlock()
+	if err != nil {
+		return MissionInstructResult{}, err
+	}
+
+	// Once durable, the intent survives a lost HTTP response.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	res := MissionInstructResult{
+		Mission:    m,
+		Revision:   revPtr,
+		Item:       item,
+		QueueDepth: queueDepth,
+	}
+
+	var webItem string
+	if req.fromLocalWeb {
+		webItem = item.ID
+	}
+	dispatchedItem, sendRes, dispErr := h.dispatchNextMissionItem(ctx, missionID, webItem)
+	if dispErr != nil {
+		// Refresh mission state in case the dispatch error caused an auto-pause (3rd failure).
+		if latest, _, lErr := h.store.GetMission(ctx, missionID); lErr == nil {
+			res.Mission = latest
+		}
+		if dispatchedItem != nil && dispatchedItem.ID == item.ID {
+			res.Item = *dispatchedItem
+		}
+		return res, nil
+	}
+	if dispatchedItem != nil && sendRes != nil {
+		if dispatchedItem.ID == item.ID {
+			res.Item = *dispatchedItem
+			res.Dispatched = true
+			res.SendResult = sendRes
+		}
+	}
+	return res, nil
+}
+
+// DispatchNextMissionItem attempts to claim and dispatch the oldest pending mailbox item
+// if the mission is active and has no item currently in flight.
+// missionMu is released before invoking h.Send so concurrent calls never block behind slow dispatch.
+func (h *Hub) DispatchNextMissionItem(ctx context.Context, missionID domain.MissionID) (*store.MissionMailboxItem, *SendResult, error) {
+	return h.dispatchNextMissionItem(ctx, missionID, "")
+}
+
+// Local profile authority applies only to an immediately dispatched Web request.
+// Queued or recovered instructions never inherit another request's identity.
+func (h *Hub) dispatchNextMissionItem(ctx context.Context, missionID domain.MissionID, webItem string) (*store.MissionMailboxItem, *SendResult, error) {
+	// Budget hard-cap / consecutive usage_unknown auto-pause gate (P1): pause automated mission dispatch.
+	if paused, reason := h.IsBudgetPaused(ctx); paused {
+		return nil, nil, fmt.Errorf("%w: %s", ErrBudgetPaused, reason)
+	}
+
+	h.missionMu.Lock()
+	m, revs, err := h.store.GetMission(ctx, missionID)
+	if err != nil {
+		h.missionMu.Unlock()
+		return nil, nil, err
+	}
+	if h.held(ctx, missionID) || m.Status == MissionPausedStatus || m.Status == domain.MissionArchived || m.Status == domain.MissionCompleted {
+		h.missionMu.Unlock()
+		return nil, nil, nil
+	}
+	// Claiming marks the item 'in_flight' atomically in SQLite, preserving single-flight
+	// even after missionMu is released around h.Send.
+	claimed, err := h.store.ClaimNextMissionMailboxItem(ctx, missionID)
+	if err != nil || claimed == nil {
+		h.missionMu.Unlock()
+		return nil, nil, err
+	}
+	h.mu.Lock()
+	h.missionDispatching[missionID] = claimed.ID
+	h.mu.Unlock()
+	dispatch := h.missionDispatchFn
+	dispatchOverride := dispatch != nil
+	if dispatch == nil {
+		dispatch = h.Send
+	}
+	h.missionMu.Unlock()
+
+	// The claim is durable. Navigating away from a web reply must not
+	// strand it between claiming the FIFO item and recording the dispatch.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	prompt := claimed.Instruction
+	var wakeMode domain.PermissionMode
+	if m.Ledger.Objective != "" {
+		prompt = fmt.Sprintf("[Mission %s rev.%d] %s\n\n%s", m.ID, m.CurrentRevisionNo, m.Title, claimed.Instruction)
+	}
+	if claimed.AuthorID == "condition" && claimed.ControlRevision > 0 {
+		prompt = resumeText(claimed.Instruction)
+		if len(revs) > 0 {
+			rev := revs[len(revs)-1]
+			if rev.RevisionNo == claimed.ControlRevision && inquiryWake(rev.Goal, claimed.Instruction) {
+				// The native permission also prevents this turn from opening
+				// a project delivery job, even on the default hosted repo.
+				wakeMode = domain.PermPlan
+				prompt += "\n本轮只读。核对后回答问题并说明依据，不改文件，不提交或部署。事项目标为「" + plainLabel(rev.Goal, 300) + "」。"
+			}
+		}
+		if claimed.Reason != "" {
+			prompt += "\nHub 已核验以下条件。回执仅供参考，无需去节点私有目录查日志。\n" + claimed.Reason
+		}
+	}
+	sendReq := SendRequest{
+		missionItemID:  claimed.ID,
+		Channel:        "mission",
+		ExternalChatID: "mission-" + string(m.ID),
+		ThreadID:       claimed.ThreadID,
+		MissionID:      m.ID,
+		NodeName:       claimed.NodeName,
+		Tier:           claimed.Tier,
+		Harness:        domain.HarnessKind(claimed.Harness),
+		Model:          claimed.Model,
+		Effort:         claimed.Effort,
+		PermissionMode: wakeMode,
+		CWD:            claimed.CWD,
+		Prompt:         claimed.Instruction,
+		modelPrompt:    prompt,
+	}
+
+	if claimed.ThreadID != "" {
+		if previous, e := h.store.GetLatestSessionByThread(ctx, claimed.ThreadID); e == nil && previous.PermissionMode == domain.PermPlan {
+			sendReq.PermissionMode = domain.PermPlan
+		}
+	}
+	if c, e := h.store.Control(ctx, missionID); e == nil && c.Thread == claimed.ThreadID && c.Revision == m.CurrentRevisionNo && (c.Phase == "repairing" || c.Phase == "queued") {
+		sendReq.coordinator = true
+		sendReq.controlNotice = controlNotice(*claimed)
+	}
+	if webItem == claimed.ID {
+		sendReq.ownerBinding = localWebBinding
+	}
+	var sendRes SendResult
+	var sendErr error
+	if a := claimed.Advance; a != nil {
+		sendReq.PermissionMode = domain.PermPlan
+		if a.Phase == "work" {
+			sendReq.PermissionMode = domain.PermDefault
+		}
+		items, e := h.store.ListMissionMailbox(ctx, missionID)
+		if e != nil {
+			sendErr = e
+		} else if len(revs) == 0 || revs[len(revs)-1].RevisionNo != a.Revision {
+			sendErr = fmt.Errorf("目标已变化，请核对")
+		} else {
+			sendReq.modelPrompt = advancePrompt(revs[len(revs)-1], *claimed, items)
+		}
+	}
+	if sendErr == nil {
+		sendRes, sendErr = dispatch(ctx, sendReq)
+	}
+	if sendErr != nil {
+		h.mu.Lock()
+		delete(h.missionDispatching, missionID)
+		h.mu.Unlock()
+		h.missionMu.Lock()
+		if errors.Is(sendErr, errMissionSendUncertain) {
+			_ = h.store.MarkMissionUnknown(ctx, missionID, claimed.ID)
+			claimed.Status = "needs_review"
+			claimed.Error = sendErr.Error()
+			h.missionMu.Unlock()
+			h.bus.Publish("mission.updated", map[string]any{"mission_id": missionID})
+			return claimed, nil, sendErr
+		}
+		claimed.Status = "failed"
+		claimed.Error = sendErr.Error()
+		consecutive, paused, settleErr := h.store.SettleMissionRun(ctx, missionID, claimed.ID, true, sendErr.Error(), MissionMaxConsecutiveFailures)
+		h.missionMu.Unlock()
+		if settleErr != nil {
+			return claimed, nil, settleErr
+		}
+		h.publishMissionOutcome(missionID, claimed.ID, true, consecutive, paused, sendErr.Error())
+		return claimed, nil, sendErr
+	}
+
+	h.mu.Lock()
+	// Check whether finishMission already claimed & completed this item while dispatch was returning.
+	stillPending := h.missionDispatching[missionID] == claimed.ID
+	if stillPending {
+		delete(h.missionDispatching, missionID)
+		h.missionInFlight[sendRes.SessionID] = missionFlightRef{
+			MissionID: missionID,
+			ItemID:    claimed.ID,
+		}
+	}
+	h.mu.Unlock()
+
+	h.missionMu.Lock()
+	if dispatchOverride {
+		_ = h.store.AttachMissionMailboxSession(ctx, missionID, claimed.ID, sendRes.ThreadID, sendRes.SessionID)
+	}
+	claimed.ThreadID = sendRes.ThreadID
+	claimed.SessionID = sendRes.SessionID
+	h.missionMu.Unlock()
+	h.bus.Publish("mission.mailbox.dispatched", map[string]any{
+		"mission_id": missionID,
+		"item_id":    claimed.ID,
+		"session_id": sendRes.SessionID,
+		"thread_id":  sendRes.ThreadID,
+	})
+	return claimed, &sendRes, nil
+}
+
+// finishMission completes the in-flight mailbox item, tracks consecutive failures
+// (auto-pausing on the 3rd failure per G06), and drains the next queued FIFO item if active.
+// Non-mailbox / manual turns on a mission thread do NOT affect consecutive_failures or auto-pause.
+func (h *Hub) finishMission(ctx context.Context, mid domain.MissionID, sid domain.SessionID, id string, failed bool, reason string) error {
+	if mid == "" {
+		return nil
+	}
+	h.mu.Lock()
+	ref, ok := h.missionInFlight[sid]
+	if ok && ref.MissionID == mid && (id == "" || ref.ItemID == id) {
+		id = ref.ItemID
+		delete(h.missionInFlight, sid)
+		if h.missionDispatching[mid] == id {
+			delete(h.missionDispatching, mid)
+		}
+	}
+	h.mu.Unlock()
+	if id == "" {
+		return nil
+	}
+	h.missionMu.Lock()
+	count, paused, err := h.store.SettleMissionRun(ctx, mid, id, failed, reason, MissionMaxConsecutiveFailures)
+	h.missionMu.Unlock()
+	if err != nil {
+		return err
+	}
+	h.publishMissionOutcome(mid, id, failed, count, paused, reason)
+	if !paused {
+		_, _, _ = h.DispatchNextMissionItem(ctx, mid)
+	}
+	return nil
+}
+
+func (h *Hub) publishMissionOutcome(missionID domain.MissionID, itemID string, failed bool, consecutive int, paused bool, errMsg string) {
+	payload := map[string]any{
+		"mission_id":           missionID,
+		"item_id":              itemID,
+		"failed":               failed,
+		"consecutive_failures": consecutive,
+		"paused":               paused,
+	}
+	if errMsg != "" {
+		payload["error"] = errMsg
+	}
+	if paused {
+		h.bus.Publish("mission.paused", payload)
+	}
+	h.bus.Publish("mission.updated", payload)
+}
+
+var errMissionSendUncertain = errors.New("节点可能已收到指令，请核对执行结果")
+
+// Called before accepting any requests. Pending items are known unsent.
+// An in-flight command may already have produced side effects. Do not replay
+// it. An exact node receipt may still settle it after reconnect.
+func (h *Hub) RecoverMissionMailboxes(ctx context.Context) (int, error) {
+	if err := h.store.RecoverTriggerSlots(ctx); err != nil {
+		return 0, err
+	}
+	known, err := h.prepareDeliveries(ctx)
+	if err != nil {
+		return 0, err
+	}
+	ids, err := h.store.MailboxMissions(ctx)
+	if err != nil {
+		return 0, err
+	}
+	count := 0
+	for _, mid := range ids {
+		items, err := h.store.ListMissionMailbox(ctx, mid)
+		if err != nil {
+			return count, err
+		}
+		for _, it := range items {
+			if it.Status != "in_flight" || known[it.ID] {
+				continue
+			}
+			if err := h.store.MarkMissionUnknown(ctx, mid, it.ID); err != nil {
+				return count, err
+			}
+			count++
+		}
+	}
+	return count, nil
+}
+
+// Scan only unfinished mailboxes. Wait for a capable node instead of charging
+// a missing node during startup against the mission failure limit.
+func (h *Hub) drainPendingMissions(ctx context.Context) {
+	ids, err := h.store.MailboxMissions(ctx)
+	if err != nil {
+		return
+	}
+	for _, mid := range ids {
+		items, err := h.store.ListMissionMailbox(ctx, mid)
+		if err != nil {
+			continue
+		}
+		for _, it := range items {
+			if it.Status == "in_flight" || it.Status == "needs_review" {
+				break
+			}
+			if it.Status != "pending" {
+				continue
+			}
+			if it.Tier != "" {
+				if _, _, _, err := h.resolveTierCandidate(ctx, it.Tier, it.NodeName, domain.HarnessKind(it.Harness), nil, ""); err != nil {
+					break
+				}
+			} else if _, err := h.nodes.SelectNode(ctx, domain.NodeID(it.NodeName), domain.HarnessKind(it.Harness), nil); err != nil {
+				break
+			}
+			_, _, _ = h.DispatchNextMissionItem(ctx, mid)
+			break
+		}
+	}
+}
+
+func (h *Hub) reviewRun(ctx context.Context, mid domain.MissionID, id string) error {
+	items, err := h.store.ListMissionMailbox(ctx, mid)
+	if err != nil {
+		return err
+	}
+	for _, it := range items {
+		if it.ID != id || it.Status != "needs_review" {
+			continue
+		}
+		if !it.Restored && it.NodeID != "" && it.SessionID != "" {
+			if !h.nodes.confirmsIdle(it.NodeID, it.SessionID) {
+				return fmt.Errorf("节点仍在执行或尚未重连，请等待节点对账")
+			}
+			sess, e := h.store.GetSession(ctx, it.SessionID)
+			if e != nil {
+				return e
+			}
+			if sess.Status == domain.SessionRunning || sess.Status == domain.SessionStarting || sess.Status == domain.SessionWaitingApproval {
+				if !h.reconcileSingleOrphan(ctx, sess, "node reconnected without this active session") {
+					return fmt.Errorf("无法释放原会话")
+				}
+			}
+		}
+		return h.store.ReviewMissionRun(ctx, mid, id)
+	}
+	return fmt.Errorf("该执行已处理或不需要核对")
+}
+
+// The user owns the instruction once. Later wakeups and automatic repairs
+// belong to the Hub. Only internally enqueued control items carry a revision.
+func controlNotice(item store.MissionMailboxItem) string {
+	if item.ControlRevision <= 0 {
+		return ""
+	}
+	switch item.AuthorID {
+	case "condition":
+		if item.Reason != "" {
+			return "条件已满足，继续执行。" + plainLabel(item.Reason, 150)
+		}
+		return "条件已满足，继续执行原指令。"
+	case "coordinator":
+		return "独立检查未通过，已将失败证据送回原会话返修。"
+	}
+	return ""
+}
+
+// Older releases stored the control input as another user message. Display
+// the correct origin, without rewriting history or guessing from its text.
+func (h *Hub) labelPriorControlMessages(ctx context.Context, th domain.Thread, messages []domain.Message) {
+	if th.MissionID == "" {
+		return
+	}
+	pending := map[domain.MessageID]int{}
+	for i, msg := range messages {
+		if msg.SenderType == "user" && msg.SenderID == "mission" && !msg.Recalled {
+			pending[msg.ID] = i
+		}
+	}
+	if len(pending) == 0 {
+		return
+	}
+	items, err := h.store.ListMissionMailbox(ctx, th.MissionID)
+	if err != nil {
+		return
+	}
+	for _, it := range items {
+		i, ok := pending[it.InputID]
+		if !ok || it.ThreadID != th.ID {
+			continue
+		}
+		note := controlNotice(it)
+		if note == "" && messages[i].Content == it.Instruction {
+			note = h.legacyWaitNotice(ctx, it)
+		}
+		if note != "" {
+			m := &messages[i]
+			m.SenderType, m.SenderID, m.Direction, m.Content = "system", "hub-control", "internal", note
+		}
+	}
+}

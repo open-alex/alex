@@ -1,3 +1,0 @@
-{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"agy-ses-42","update":{"sessionUpdate":"tool_call","toolCallId":"tc-1","subagentId":"sub-9","title":"read_file architecture.md"}}}
-{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"agy-ses-42","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Drafted RFC design document."}}}}
-{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"agy-ses-42","update":{"sessionUpdate":"usage_update","inputTokens":800,"outputTokens":260}}}

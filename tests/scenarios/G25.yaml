@@ -1,0 +1,9 @@
+id: G25
+title: 飞书撤回
+target_version: v0.2
+fidelity: [S]
+timeout: 40s
+steps:
+  - action: recall
+assertions:
+  - 消息正文隐藏，全文检索不再命中

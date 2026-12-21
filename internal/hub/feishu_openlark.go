@@ -1,0 +1,1557 @@
+package hub
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	lark "github.com/larksuite/oapi-sdk-go/v3"
+	larkcore "github.com/larksuite/oapi-sdk-go/v3/core"
+	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher"
+	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
+	larkcardkit "github.com/larksuite/oapi-sdk-go/v3/service/cardkit/v1"
+	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
+	"github.com/larksuite/oapi-sdk-go/v3/ws"
+	"github.com/open-alex/alex/internal/domain"
+)
+
+// FeishuReplyTarget specifies where a Feishu card or message chain should be delivered.
+type FeishuReplyTarget struct {
+	ChatID          string
+	OriginMessageID string
+	ChainAnchorID   string
+	ChatType        string // "p2p" | "group" | "topic"
+	ThreadID        string // Alex internal thread ID (for WebURL)
+	FeishuThreadID  string // Feishu IM thread ID (for reply_in_thread)
+	Visibility      string
+	WebBaseURL      string
+	LinkOpenMode    string
+	Restricted      bool
+}
+
+// FeishuTurnCardSession abstracts an active streaming turn card (CardKit v1 or IM Patch fallback).
+type FeishuTurnCardSession interface {
+	MessageID() string
+	CardID() string
+	Update(ctx context.Context, snap FeishuTurnCardSnapshot, opts FeishuTurnCardOptions) error
+}
+
+// FeishuRichClient extends FeishuClient with Schema 2.0 cards, CardKit streaming, and emoji reactions.
+type FeishuRichClient interface {
+	FeishuClient
+	Brand() string
+	EnsureLoadingImageKey(ctx context.Context) string
+	OpenTurnCard(ctx context.Context, target FeishuReplyTarget, snap FeishuTurnCardSnapshot, opts FeishuTurnCardOptions) (FeishuTurnCardSession, error)
+	SendReplyCards(ctx context.Context, target FeishuReplyTarget, cards []map[string]any, idemKey string) (lastMsgID string, err error)
+	SendInteractiveCard(ctx context.Context, target FeishuReplyTarget, card map[string]any, idemKey string) (msgID string, err error)
+	PatchCard(ctx context.Context, messageID string, card map[string]any) error
+	AddStatusReaction(ctx context.Context, messageID string, state FeishuReactionState) (reactionID string, err error)
+	RemoveReaction(ctx context.Context, messageID, reactionID string) error
+	ReplyRichText(ctx context.Context, chatID, replyToMsgID, chatType, text, idemKey string) error
+	SendDMCard(ctx context.Context, openID string, card map[string]any, idemKey string) error
+	GetBotOpenID(ctx context.Context) (string, error)
+}
+
+func feishuOpenBaseURL(brand string) string {
+	if normalizeFeishuBrand(brand) == "lark" {
+		return lark.LarkBaseUrl
+	}
+	return lark.FeishuBaseUrl
+}
+
+func derefStrPtr(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+type feishuAPIError struct {
+	Op         string
+	StatusCode int
+	Code       int
+	Msg        string
+	RetryAfter time.Duration
+}
+
+func (e *feishuAPIError) Error() string {
+	if e.Op != "" {
+		return fmt.Sprintf("feishu %s (http=%d code=%d): %s", e.Op, e.StatusCode, e.Code, e.Msg)
+	}
+	return fmt.Sprintf("feishu api (http=%d code=%d): %s", e.StatusCode, e.Code, e.Msg)
+}
+
+func newFeishuAPIError(op string, apiResp *larkcore.ApiResp, code int, msg string) error {
+	status := 0
+	var retryAfter time.Duration
+	if apiResp != nil {
+		status = apiResp.StatusCode
+		retryAfter = parseFeishuRetryAfter(apiResp.Header.Get("Retry-After"))
+	}
+	return &feishuAPIError{
+		Op:         op,
+		StatusCode: status,
+		Code:       code,
+		Msg:        msg,
+		RetryAfter: retryAfter,
+	}
+}
+
+func parseFeishuRetryAfter(raw string) time.Duration {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return 0
+	}
+	if secs, err := strconv.Atoi(raw); err == nil && secs > 0 {
+		return time.Duration(secs) * time.Second
+	}
+	if t, err := http.ParseTime(raw); err == nil {
+		if d := time.Until(t); d > 0 {
+			return d
+		}
+	}
+	return 0
+}
+
+func isFeishuRetryableError(err error) bool {
+	var apiErr *feishuAPIError
+	if errors.As(err, &apiErr) {
+		if apiErr.StatusCode == http.StatusTooManyRequests {
+			return true
+		}
+		if apiErr.Code == 99991400 || apiErr.Code == 230020 {
+			return true
+		}
+	}
+	return false
+}
+
+func isFeishuPermDeniedCode(code int) bool {
+	switch code {
+	case 230002, 230006, 230027, 230035, 230050:
+		return true
+	default:
+		return false
+	}
+}
+
+func isFeishuPermDeniedError(err error) bool {
+	var apiErr *feishuAPIError
+	if errors.As(err, &apiErr) {
+		return isFeishuPermDeniedCode(apiErr.Code)
+	}
+	return false
+}
+
+func withFeishuRetry[T any](ctx context.Context, fn func() (T, error)) (T, error) {
+	var zero T
+	const maxAttempts = 3
+	backoff := 150 * time.Millisecond
+	for attempt := 1; attempt <= maxAttempts; attempt++ {
+		val, err := fn()
+		if err == nil {
+			return val, nil
+		}
+		if attempt == maxAttempts || !isFeishuRetryableError(err) || ctx.Err() != nil {
+			return zero, err
+		}
+		wait := backoff
+		var apiErr *feishuAPIError
+		if errors.As(err, &apiErr) && apiErr.RetryAfter > 0 {
+			wait = apiErr.RetryAfter
+		}
+		if wait < 50*time.Millisecond {
+			wait = 50 * time.Millisecond
+		}
+		if wait > 5*time.Second {
+			wait = 5 * time.Second
+		}
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return zero, ctx.Err()
+		case <-timer.C:
+		}
+		backoff *= 2
+	}
+	return zero, errors.New("feishu retry exhausted")
+}
+
+func normalizeFeishuUUID(key string) string {
+	key = strings.TrimSpace(key)
+	if key == "" {
+		return ""
+	}
+	if len(key) <= 40 {
+		return key
+	}
+	sum := sha256.Sum256([]byte(key))
+	return hex.EncodeToString(sum[:16])
+}
+
+// OpenLarkFeishuClient implements FeishuRichClient using the official OpenLark SDK v3.
+type OpenLarkFeishuClient struct {
+	brand   string
+	baseURL string
+	client  *lark.Client
+	httpCli *http.Client
+
+	mu              sync.Mutex
+	loadingImgKey   string
+	loadingImgTried bool
+	webBaseURL      string
+	botOpenID       string
+	cachedToken     string
+	cachedTokenExp  time.Time
+	appID           string
+	appSecret       string
+}
+
+// NewOpenLarkFeishuClient constructs an OpenLark REST client without any lark-cli dependency.
+func NewOpenLarkFeishuClient(brand, appID, appSecret string) *OpenLarkFeishuClient {
+	return NewOpenLarkFeishuClientWithBaseURL(brand, appID, appSecret, "")
+}
+
+// NewOpenLarkFeishuClientWithBaseURL constructs an OpenLark client targeting an explicit OpenAPI base URL (e.g. httptest).
+func NewOpenLarkFeishuClientWithBaseURL(brand, appID, appSecret, openBaseURL string) *OpenLarkFeishuClient {
+	b := normalizeFeishuBrand(brand)
+	baseURL := strings.TrimRight(strings.TrimSpace(openBaseURL), "/")
+	if baseURL == "" {
+		baseURL = feishuOpenBaseURL(b)
+	}
+	aid := strings.TrimSpace(appID)
+	sec := strings.TrimSpace(appSecret)
+	httpCli := &http.Client{Timeout: 15 * time.Second}
+	cli := lark.NewClient(
+		aid,
+		sec,
+		lark.WithOpenBaseUrl(baseURL),
+		lark.WithHttpClient(httpCli),
+		lark.WithLogLevel(larkcore.LogLevelWarn),
+	)
+	return &OpenLarkFeishuClient{
+		brand:     b,
+		baseURL:   baseURL,
+		client:    cli,
+		httpCli:   httpCli,
+		appID:     aid,
+		appSecret: sec,
+	}
+}
+
+func (c *OpenLarkFeishuClient) Brand() string {
+	return c.brand
+}
+
+func (c *OpenLarkFeishuClient) SetWebBaseURL(u string) {
+	c.mu.Lock()
+	c.webBaseURL = strings.TrimRight(strings.TrimSpace(u), "/")
+	c.mu.Unlock()
+}
+
+func (c *OpenLarkFeishuClient) getWebBaseURL() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.webBaseURL
+}
+
+func (c *OpenLarkFeishuClient) SetBotOpenID(openID string) {
+	c.mu.Lock()
+	c.botOpenID = strings.TrimSpace(openID)
+	c.mu.Unlock()
+}
+
+func (c *OpenLarkFeishuClient) getTenantToken(ctx context.Context) (string, error) {
+	c.mu.Lock()
+	if c.cachedToken != "" && time.Now().Before(c.cachedTokenExp) {
+		tok := c.cachedToken
+		c.mu.Unlock()
+		return tok, nil
+	}
+	c.mu.Unlock()
+
+	body, _ := json.Marshal(map[string]string{
+		"app_id":     c.appID,
+		"app_secret": c.appSecret,
+	})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/open-apis/auth/v3/tenant_access_token/internal", bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.httpCli.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
+	if err != nil {
+		return "", err
+	}
+	var out struct {
+		Code              int    `json:"code"`
+		Msg               string `json:"msg"`
+		TenantAccessToken string `json:"tenant_access_token"`
+		Expire            int    `json:"expire"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return "", err
+	}
+	if resp.StatusCode >= 300 || out.Code != 0 || out.TenantAccessToken == "" {
+		return "", &feishuAPIError{Op: "tenant_token", StatusCode: resp.StatusCode, Code: out.Code, Msg: out.Msg}
+	}
+	ttl := time.Duration(out.Expire)*time.Second - 60*time.Second
+	if ttl < time.Minute {
+		ttl = time.Minute
+	}
+	c.mu.Lock()
+	c.cachedToken = out.TenantAccessToken
+	c.cachedTokenExp = time.Now().Add(ttl)
+	c.mu.Unlock()
+	return out.TenantAccessToken, nil
+}
+
+// GetBotOpenID resolves and caches the bot's open_id from /open-apis/bot/v3/info.
+func (c *OpenLarkFeishuClient) GetBotOpenID(ctx context.Context) (string, error) {
+	c.mu.Lock()
+	if c.botOpenID != "" {
+		id := c.botOpenID
+		c.mu.Unlock()
+		return id, nil
+	}
+	c.mu.Unlock()
+
+	tok, err := c.getTenantToken(ctx)
+	if err != nil {
+		return "", err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/open-apis/bot/v3/info", nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Authorization", "Bearer "+tok)
+	resp, err := c.httpCli.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
+	if err != nil {
+		return "", err
+	}
+	var out struct {
+		Code int    `json:"code"`
+		Msg  string `json:"msg"`
+		Bot  *struct {
+			OpenID string `json:"open_id"`
+		} `json:"bot"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return "", err
+	}
+	if resp.StatusCode >= 300 || out.Code != 0 || out.Bot == nil {
+		return "", &feishuAPIError{Op: "bot_info", StatusCode: resp.StatusCode, Code: out.Code, Msg: out.Msg}
+	}
+	id := strings.TrimSpace(out.Bot.OpenID)
+	if id != "" {
+		c.SetBotOpenID(id)
+	}
+	return id, nil
+}
+
+func convertSDKMessage(m *larkim.Message) FeishuMessage {
+	if m == nil {
+		return FeishuMessage{}
+	}
+	msgType := derefStrPtr(m.MsgType)
+	content := ""
+	if m.Body != nil {
+		content = extractFeishuContentText(msgType, derefStrPtr(m.Body.Content))
+	}
+	senderID := ""
+	if m.Sender != nil {
+		senderID = derefStrPtr(m.Sender.Id)
+	}
+	return FeishuMessage{
+		MessageID: derefStrPtr(m.MessageId),
+		ChatID:    derefStrPtr(m.ChatId),
+		ParentID:  derefStrPtr(m.ParentId),
+		SenderID:  senderID,
+		MsgType:   msgType,
+		Content:   content,
+		CreatedAt: derefStrPtr(m.CreateTime),
+	}
+}
+
+func (c *OpenLarkFeishuClient) GetMessage(ctx context.Context, msgID string) (FeishuMessage, error) {
+	req := larkim.NewGetMessageReqBuilder().MessageId(msgID).Build()
+	resp, err := c.client.Im.Message.Get(ctx, req)
+	if err != nil {
+		return FeishuMessage{}, err
+	}
+	if !resp.Success() {
+		return FeishuMessage{}, newFeishuAPIError("get message", resp.ApiResp, resp.Code, resp.Msg)
+	}
+	if resp.Data == nil || len(resp.Data.Items) == 0 {
+		return FeishuMessage{}, fmt.Errorf("message %s not found", msgID)
+	}
+	return convertSDKMessage(resp.Data.Items[0]), nil
+}
+
+func (c *OpenLarkFeishuClient) ListRecentMessages(ctx context.Context, chatID string, limit int) ([]FeishuMessage, string, error) {
+	if limit <= 0 {
+		limit = 10
+	}
+	if limit > 50 {
+		limit = 50
+	}
+	req := larkim.NewListMessageReqBuilder().
+		ContainerIdType("chat").
+		ContainerId(chatID).
+		SortType("ByCreateTimeDesc").
+		PageSize(limit).
+		Build()
+	resp, err := c.client.Im.Message.List(ctx, req)
+	if err != nil {
+		return nil, "unavailable", err
+	}
+	if !resp.Success() {
+		return nil, "unavailable", newFeishuAPIError("list messages", resp.ApiResp, resp.Code, resp.Msg)
+	}
+	if resp.Data == nil || len(resp.Data.Items) == 0 {
+		return nil, "live_ws:0_messages", nil
+	}
+	out := make([]FeishuMessage, 0, len(resp.Data.Items))
+	for _, it := range resp.Data.Items {
+		out = append(out, convertSDKMessage(it))
+	}
+	return out, fmt.Sprintf("live_ws:%d_messages", len(out)), nil
+}
+
+func (c *OpenLarkFeishuClient) SearchMessages(_ context.Context, _ string, _ int) ([]FeishuMessage, string, error) {
+	// Feishu OpenAPI tenant bots do not expose global cross-chat search without user OAuth;
+	// return an honest coverage marker so the agent can rely on live chat context instead.
+	return nil, "live_search_requires_chat_id", nil
+}
+
+func (c *OpenLarkFeishuClient) ReplyMessage(ctx context.Context, chatID, replyToMsgID, text string) error {
+	return c.ReplyRichText(ctx, chatID, replyToMsgID, "", text, "")
+}
+
+// ReplyRichText renders text as Schema 2.0 reply card(s) with non-p2p fail-closed scrubbing.
+func (c *OpenLarkFeishuClient) ReplyRichText(ctx context.Context, chatID, replyToMsgID, chatType, text, idemKey string) error {
+	ct := strings.ToLower(strings.TrimSpace(chatType))
+	restricted := ct != "p2p"
+	target := FeishuReplyTarget{
+		ChatID:          chatID,
+		OriginMessageID: replyToMsgID,
+		ChatType:        ct,
+		WebBaseURL:      c.getWebBaseURL(),
+		LinkOpenMode:    feishuLinkOpenSidebarSemi,
+		Restricted:      restricted,
+	}
+	cards := BuildFeishuReplyCards(FeishuReplyCardInput{
+		Markdown: text,
+		ChatType: ct,
+	}, FeishuCardLinkOptions{
+		WebBaseURL:   target.WebBaseURL,
+		Brand:        c.brand,
+		LinkOpenMode: target.LinkOpenMode,
+	})
+	_, err := c.SendReplyCards(ctx, target, cards, idemKey)
+	return err
+}
+
+// SendDM sends a direct text message to an open_id.
+func (c *OpenLarkFeishuClient) SendDM(ctx context.Context, openID, text string) error {
+	contentBytes, _ := json.Marshal(map[string]string{"text": text})
+	_, err := c.createMessageWithRetry(ctx, "open_id", openID, "text", string(contentBytes), "")
+	return err
+}
+
+// SendDMCard sends a Schema 2.0 interactive card directly to an open_id.
+func (c *OpenLarkFeishuClient) SendDMCard(ctx context.Context, openID string, card map[string]any, idemKey string) error {
+	cardJSON, err := FeishuCardJSON(card)
+	if err != nil {
+		return err
+	}
+	_, err = c.createMessageWithRetry(ctx, "open_id", openID, "interactive", cardJSON, normalizeFeishuUUID(idemKey))
+	return err
+}
+
+func (c *OpenLarkFeishuClient) replyMessageWithRetry(ctx context.Context, replyToMsgID, msgType, contentJSON, uuid string, replyInThread bool) (string, error) {
+	return withFeishuRetry(ctx, func() (string, error) {
+		bodyBuilder := larkim.NewReplyMessageReqBodyBuilder().
+			MsgType(msgType).
+			Content(contentJSON)
+		if replyInThread {
+			bodyBuilder.ReplyInThread(true)
+		}
+		if uuid != "" {
+			bodyBuilder.Uuid(uuid)
+		}
+		req := larkim.NewReplyMessageReqBuilder().
+			MessageId(replyToMsgID).
+			Body(bodyBuilder.Build()).
+			Build()
+		resp, err := c.client.Im.Message.Reply(ctx, req)
+		if err != nil {
+			return "", err
+		}
+		if !resp.Success() {
+			return "", newFeishuAPIError("reply", resp.ApiResp, resp.Code, resp.Msg)
+		}
+		if resp.Data != nil {
+			return derefStrPtr(resp.Data.MessageId), nil
+		}
+		return "", nil
+	})
+}
+
+func (c *OpenLarkFeishuClient) createMessageWithRetry(ctx context.Context, idType, receiveID, msgType, contentJSON, uuid string) (string, error) {
+	return withFeishuRetry(ctx, func() (string, error) {
+		bodyBuilder := larkim.NewCreateMessageReqBodyBuilder().
+			ReceiveId(receiveID).
+			MsgType(msgType).
+			Content(contentJSON)
+		if uuid != "" {
+			bodyBuilder.Uuid(uuid)
+		}
+		req := larkim.NewCreateMessageReqBuilder().
+			ReceiveIdType(idType).
+			Body(bodyBuilder.Build()).
+			Build()
+		resp, err := c.client.Im.Message.Create(ctx, req)
+		if err != nil {
+			return "", err
+		}
+		if !resp.Success() {
+			return "", newFeishuAPIError("create message", resp.ApiResp, resp.Code, resp.Msg)
+		}
+		if resp.Data != nil {
+			return derefStrPtr(resp.Data.MessageId), nil
+		}
+		return "", nil
+	})
+}
+
+// sendMessageWithChain implements Option A relay delivery:
+// 1. Reply(ChainAnchorID) if distinct from OriginMessageID
+// 2. Fallback Reply(OriginMessageID) on non-permission rejection
+// 3. Fallback Create(chat_id / open_id) on non-permission rejection
+// Permission denied codes (230002, 230006, 230027, 230035, 230050) NEVER degrade to Create.
+func (c *OpenLarkFeishuClient) sendMessageWithChain(ctx context.Context, target FeishuReplyTarget, msgType, contentJSON, idemKey string) (string, error) {
+	baseKey := strings.TrimSpace(idemKey)
+	replyInThread := strings.TrimSpace(target.FeishuThreadID) != ""
+	var lastErr error
+
+	if isValidFeishuMessageID(target.ChainAnchorID) && target.ChainAnchorID != target.OriginMessageID {
+		msgID, err := c.replyMessageWithRetry(ctx, target.ChainAnchorID, msgType, contentJSON, normalizeFeishuUUID(baseKey), replyInThread)
+		if err == nil {
+			return msgID, nil
+		}
+		if isFeishuPermDeniedError(err) {
+			return "", err
+		}
+		lastErr = err
+	}
+
+	if isValidFeishuMessageID(target.OriginMessageID) {
+		origUUID := ""
+		if baseKey != "" {
+			origUUID = normalizeFeishuUUID(baseKey + ":orig")
+		}
+		msgID, err := c.replyMessageWithRetry(ctx, target.OriginMessageID, msgType, contentJSON, origUUID, replyInThread)
+		if err == nil {
+			return msgID, nil
+		}
+		if isFeishuPermDeniedError(err) {
+			return "", err
+		}
+		lastErr = err
+	}
+
+	if strings.TrimSpace(target.ChatID) != "" {
+		idType := "chat_id"
+		receiveID := strings.TrimSpace(target.ChatID)
+		if strings.HasPrefix(receiveID, "open_id:") {
+			idType = "open_id"
+			receiveID = strings.TrimPrefix(receiveID, "open_id:")
+		}
+		createUUID := ""
+		if baseKey != "" {
+			createUUID = normalizeFeishuUUID(baseKey + ":create")
+		}
+		return c.createMessageWithRetry(ctx, idType, receiveID, msgType, contentJSON, createUUID)
+	}
+	if lastErr != nil {
+		return "", lastErr
+	}
+	return "", errors.New("feishu reply target missing chat_id and valid message_id")
+}
+
+// EnsureLoadingImageKey uploads the generated 12-frame spinner GIF once per client lifecycle and caches its image_key.
+func (c *OpenLarkFeishuClient) EnsureLoadingImageKey(ctx context.Context) string {
+	c.mu.Lock()
+	if c.loadingImgTried {
+		k := c.loadingImgKey
+		c.mu.Unlock()
+		return k
+	}
+	c.mu.Unlock()
+
+	gifBytes, err := generateFeishuSpinnerGIF()
+	if err != nil || len(gifBytes) == 0 {
+		c.mu.Lock()
+		c.loadingImgTried = true
+		c.mu.Unlock()
+		return ""
+	}
+
+	req := larkim.NewCreateImageReqBuilder().
+		Body(larkim.NewCreateImageReqBodyBuilder().
+			ImageType("message").
+			Image(bytes.NewReader(gifBytes)).
+			Build()).
+		Build()
+	resp, err := c.client.Im.Image.Create(ctx, req)
+
+	var key string
+	if err == nil && resp != nil && resp.Success() && resp.Data != nil {
+		key = strings.TrimSpace(derefStrPtr(resp.Data.ImageKey))
+	}
+
+	c.mu.Lock()
+	c.loadingImgTried = true
+	if key != "" {
+		c.loadingImgKey = key
+	}
+	c.mu.Unlock()
+	return key
+}
+
+// OpenTurnCard creates a streaming CardKit v1 card and replies with a card ref; if CardKit is unavailable
+// (e.g. missing cardkit:card:write scope), it seamlessly falls back to IM Message Reply + Patch.
+func (c *OpenLarkFeishuClient) OpenTurnCard(ctx context.Context, target FeishuReplyTarget, snap FeishuTurnCardSnapshot, opts FeishuTurnCardOptions) (FeishuTurnCardSession, error) {
+	if opts.LoadingImageKey == "" && snap.State == FeishuTurnStateRunning {
+		opts.LoadingImageKey = c.EnsureLoadingImageKey(ctx)
+	}
+	if opts.Brand == "" {
+		opts.Brand = c.brand
+	}
+	if opts.WebBaseURL == "" {
+		opts.WebBaseURL = target.WebBaseURL
+	}
+	if opts.LinkOpenMode == "" {
+		opts.LinkOpenMode = target.LinkOpenMode
+	}
+
+	card := BuildFeishuTurnCard(snap, opts)
+	cardJSON, err := FeishuCardJSON(card)
+	if err != nil {
+		return nil, err
+	}
+	originOrFreshID := strings.TrimSpace(target.OriginMessageID)
+	if originOrFreshID == "" {
+		originOrFreshID = domain.NewID("trn")
+	}
+	baseSeed := fmt.Sprintf("%s:%s:%s", originOrFreshID, snap.ThreadID, snap.SessionID)
+	ckKey := normalizeFeishuUUID("turn:" + baseSeed)
+	fbKey := normalizeFeishuUUID("turn-fb:" + baseSeed)
+
+	// Prefer CardKit v1 entity streaming path.
+	createReq := larkcardkit.NewCreateCardReqBuilder().
+		Body(larkcardkit.NewCreateCardReqBodyBuilder().
+			Type("card_json").
+			Data(cardJSON).
+			Build()).
+		Build()
+	createResp, createErr := c.client.Cardkit.V1.Card.Create(ctx, createReq)
+	if createErr == nil && createResp != nil && createResp.Success() && createResp.Data != nil {
+		if cardID := strings.TrimSpace(derefStrPtr(createResp.Data.CardId)); cardID != "" {
+			refJSON, _ := json.Marshal(map[string]any{
+				"type": "card",
+				"data": map[string]string{"card_id": cardID},
+			})
+			msgID, replyErr := c.sendMessageWithChain(ctx, target, "interactive", string(refJSON), ckKey)
+			if replyErr == nil {
+				return &cardKitTurnSession{
+					client:        c,
+					cardID:        cardID,
+					messageID:     msgID,
+					lastStructSig: FeishuTurnSnapshotStructSig(snap),
+					lastBodyMD:    BuildFeishuTurnBodyMarkdown(snap, opts),
+				}, nil
+			}
+		}
+	}
+
+	// Seamless fallback to standard IM interactive card + PatchCard updates.
+	msgID, err := c.sendMessageWithChain(ctx, target, "interactive", cardJSON, fbKey)
+	if err != nil {
+		return nil, err
+	}
+	return &patchTurnCardSession{
+		client:    c,
+		messageID: msgID,
+		lastJSON:  cardJSON,
+	}, nil
+}
+
+func (c *OpenLarkFeishuClient) updateCardElementContent(ctx context.Context, cardID, elementID, content string, seq int, uuid string) error {
+	_, err := withFeishuRetry(ctx, func() (struct{}, error) {
+		bodyBuilder := larkcardkit.NewContentCardElementReqBodyBuilder().
+			Content(content).
+			Sequence(seq)
+		if uuid != "" {
+			bodyBuilder.Uuid(uuid)
+		}
+		req := larkcardkit.NewContentCardElementReqBuilder().
+			CardId(cardID).
+			ElementId(elementID).
+			Body(bodyBuilder.Build()).
+			Build()
+		resp, err := c.client.Cardkit.V1.CardElement.Content(ctx, req)
+		if err != nil {
+			return struct{}{}, err
+		}
+		if !resp.Success() {
+			return struct{}{}, newFeishuAPIError("cardkit element content", resp.ApiResp, resp.Code, resp.Msg)
+		}
+		return struct{}{}, nil
+	})
+	return err
+}
+
+func (c *OpenLarkFeishuClient) updateCardFull(ctx context.Context, cardID, cardJSON string, seq int, uuid string) error {
+	_, err := withFeishuRetry(ctx, func() (struct{}, error) {
+		bodyBuilder := larkcardkit.NewUpdateCardReqBodyBuilder().
+			Card(larkcardkit.NewCardBuilder().
+				Type("card_json").
+				Data(cardJSON).
+				Build()).
+			Sequence(seq)
+		if uuid != "" {
+			bodyBuilder.Uuid(uuid)
+		}
+		req := larkcardkit.NewUpdateCardReqBuilder().
+			CardId(cardID).
+			Body(bodyBuilder.Build()).
+			Build()
+		resp, err := c.client.Cardkit.V1.Card.Update(ctx, req)
+		if err != nil {
+			return struct{}{}, err
+		}
+		if !resp.Success() {
+			return struct{}{}, newFeishuAPIError("cardkit update", resp.ApiResp, resp.Code, resp.Msg)
+		}
+		return struct{}{}, nil
+	})
+	return err
+}
+
+type cardKitTurnSession struct {
+	client    *OpenLarkFeishuClient
+	cardID    string
+	messageID string
+
+	mu            sync.Mutex
+	seq           int
+	lastStructSig string
+	lastBodyMD    string
+}
+
+func (s *cardKitTurnSession) MessageID() string { return s.messageID }
+func (s *cardKitTurnSession) CardID() string    { return s.cardID }
+
+func (s *cardKitTurnSession) Update(ctx context.Context, snap FeishuTurnCardSnapshot, opts FeishuTurnCardOptions) error {
+	sig := FeishuTurnSnapshotStructSig(snap)
+	bodyMD := BuildFeishuTurnBodyMarkdown(snap, opts)
+
+	s.mu.Lock()
+	useFastPath := snap.State == FeishuTurnStateRunning && s.lastStructSig != "" && sig == s.lastStructSig
+	if useFastPath && bodyMD == s.lastBodyMD {
+		s.mu.Unlock()
+		return nil
+	}
+	if useFastPath {
+		s.seq++
+		seq := s.seq
+		s.mu.Unlock()
+		uuid := normalizeFeishuUUID(fmt.Sprintf("ck-%s-%d", s.cardID, seq))
+		if err := s.client.updateCardElementContent(ctx, s.cardID, "final_output", bodyMD, seq, uuid); err == nil {
+			s.mu.Lock()
+			s.lastBodyMD = bodyMD
+			s.mu.Unlock()
+			return nil
+		}
+		// Fast-path failure falls through cleanly to full Card.Update.
+	} else {
+		s.mu.Unlock()
+	}
+
+	card := BuildFeishuTurnCard(snap, opts)
+	cardJSON, err := FeishuCardJSON(card)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.seq++
+	seq := s.seq
+	s.mu.Unlock()
+	uuid := normalizeFeishuUUID(fmt.Sprintf("cku-%s-%d", s.cardID, seq))
+	if err := s.client.updateCardFull(ctx, s.cardID, cardJSON, seq, uuid); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.lastStructSig = sig
+	s.lastBodyMD = bodyMD
+	s.mu.Unlock()
+	return nil
+}
+
+type patchTurnCardSession struct {
+	client    *OpenLarkFeishuClient
+	messageID string
+
+	mu       sync.Mutex
+	lastJSON string
+}
+
+func (s *patchTurnCardSession) MessageID() string { return s.messageID }
+func (s *patchTurnCardSession) CardID() string    { return "" }
+
+func (s *patchTurnCardSession) Update(ctx context.Context, snap FeishuTurnCardSnapshot, opts FeishuTurnCardOptions) error {
+	card := BuildFeishuTurnCard(snap, opts)
+	cardJSON, err := FeishuCardJSON(card)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	if cardJSON == s.lastJSON {
+		s.mu.Unlock()
+		return nil
+	}
+	s.mu.Unlock()
+	if err := s.client.patchCardJSON(ctx, s.messageID, cardJSON); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.lastJSON = cardJSON
+	s.mu.Unlock()
+	return nil
+}
+
+// SendReplyCards delivers 1..3 Schema 2.0 reply cards sequentially using Option A relay chaining.
+func (c *OpenLarkFeishuClient) SendReplyCards(ctx context.Context, target FeishuReplyTarget, cards []map[string]any, idemKey string) (string, error) {
+	if len(cards) == 0 {
+		return "", nil
+	}
+	cur := target
+	var lastMsgID string
+	for i, card := range cards {
+		cardJSON, err := FeishuCardJSON(card)
+		if err != nil {
+			return lastMsgID, err
+		}
+		partKey := ""
+		if idemKey != "" {
+			if len(cards) > 1 {
+				partKey = normalizeFeishuUUID(fmt.Sprintf("%s:p%d", idemKey, i+1))
+			} else {
+				partKey = normalizeFeishuUUID(idemKey)
+			}
+		}
+		msgID, err := c.sendMessageWithChain(ctx, cur, "interactive", cardJSON, partKey)
+		if err != nil {
+			return lastMsgID, err
+		}
+		if msgID != "" {
+			lastMsgID = msgID
+			cur.ChainAnchorID = msgID
+		}
+	}
+	return lastMsgID, nil
+}
+
+// SendInteractiveCard sends a single interactive Schema 2.0 card using Option A relay chaining.
+func (c *OpenLarkFeishuClient) SendInteractiveCard(ctx context.Context, target FeishuReplyTarget, card map[string]any, idemKey string) (string, error) {
+	cardJSON, err := FeishuCardJSON(card)
+	if err != nil {
+		return "", err
+	}
+	return c.sendMessageWithChain(ctx, target, "interactive", cardJSON, idemKey)
+}
+
+// PatchCard replaces an existing interactive card message payload in place.
+func (c *OpenLarkFeishuClient) PatchCard(ctx context.Context, messageID string, card map[string]any) error {
+	cardJSON, err := FeishuCardJSON(card)
+	if err != nil {
+		return err
+	}
+	return c.patchCardJSON(ctx, messageID, cardJSON)
+}
+
+func (c *OpenLarkFeishuClient) patchCardJSON(ctx context.Context, messageID, cardJSON string) error {
+	if !isValidFeishuMessageID(messageID) {
+		return fmt.Errorf("invalid feishu message_id %q", messageID)
+	}
+	_, err := withFeishuRetry(ctx, func() (struct{}, error) {
+		req := larkim.NewPatchMessageReqBuilder().
+			MessageId(messageID).
+			Body(larkim.NewPatchMessageReqBodyBuilder().
+				Content(cardJSON).
+				Build()).
+			Build()
+		resp, err := c.client.Im.Message.Patch(ctx, req)
+		if err != nil {
+			return struct{}{}, err
+		}
+		if !resp.Success() {
+			return struct{}{}, newFeishuAPIError("patch message", resp.ApiResp, resp.Code, resp.Msg)
+		}
+		return struct{}{}, nil
+	})
+	return err
+}
+
+// AddStatusReaction attaches a lifecycle emoji reaction to messageID and returns its reaction_id.
+func (c *OpenLarkFeishuClient) AddStatusReaction(ctx context.Context, messageID string, state FeishuReactionState) (string, error) {
+	emoji := feishuStatusEmoji(state)
+	if emoji == "" || !isValidFeishuMessageID(messageID) {
+		return "", nil
+	}
+	return withFeishuRetry(ctx, func() (string, error) {
+		req := larkim.NewCreateMessageReactionReqBuilder().
+			MessageId(messageID).
+			Body(larkim.NewCreateMessageReactionReqBodyBuilder().
+				ReactionType(larkim.NewEmojiBuilder().
+					EmojiType(emoji).
+					Build()).
+				Build()).
+			Build()
+		resp, err := c.client.Im.MessageReaction.Create(ctx, req)
+		if err != nil {
+			return "", err
+		}
+		if !resp.Success() {
+			return "", newFeishuAPIError("create reaction", resp.ApiResp, resp.Code, resp.Msg)
+		}
+		if resp.Data != nil {
+			return derefStrPtr(resp.Data.ReactionId), nil
+		}
+		return "", nil
+	})
+}
+
+// RemoveReaction deletes a bot-owned reaction_id from messageID.
+func (c *OpenLarkFeishuClient) RemoveReaction(ctx context.Context, messageID, reactionID string) error {
+	if !isValidFeishuMessageID(messageID) || strings.TrimSpace(reactionID) == "" {
+		return nil
+	}
+	_, err := withFeishuRetry(ctx, func() (struct{}, error) {
+		req := larkim.NewDeleteMessageReactionReqBuilder().
+			MessageId(messageID).
+			ReactionId(reactionID).
+			Build()
+		resp, err := c.client.Im.MessageReaction.Delete(ctx, req)
+		if err != nil {
+			return struct{}{}, err
+		}
+		if !resp.Success() {
+			return struct{}{}, newFeishuAPIError("delete reaction", resp.ApiResp, resp.Code, resp.Msg)
+		}
+		return struct{}{}, nil
+	})
+	return err
+}
+
+// FeishuTestRequest describes optional override credentials for POST /api/v1/channels/feishu/test.
+type FeishuTestRequest struct {
+	Brand     string `json:"brand,omitempty"`
+	AppID     string `json:"app_id,omitempty"`
+	AppSecret string `json:"app_secret,omitempty"`
+}
+
+// FeishuTestResult is returned by POST /api/v1/channels/feishu/test.
+type FeishuTestResult struct {
+	OK        bool   `json:"ok"`
+	Brand     string `json:"brand"`
+	BotName   string `json:"bot_name,omitempty"`
+	BotOpenID string `json:"bot_open_id,omitempty"`
+	Error     string `json:"error,omitempty"`
+	Hint      string `json:"hint,omitempty"`
+	Code      int    `json:"code,omitempty"`
+}
+
+func mapFeishuErrorHint(code int, msg string) string {
+	low := strings.ToLower(msg)
+	switch {
+	case code == 10003 || code == 10014 || strings.Contains(low, "invalid app_id") || strings.Contains(low, "app secret"):
+		return "请检查 App ID 与 App Secret 是否填写正确且未包含多余空格。"
+	case code == 99991663 || code == 99991672 || strings.Contains(low, "permission") || strings.Contains(low, "scope"):
+		return "请确认已在开放平台导入所需权限、开启「机器人」能力并点击「创建版本并发布」。"
+	case strings.Contains(low, "bot") && strings.Contains(low, "disable"):
+		return "请在开放平台「应用能力」中开启「机器人」并重新发布版本。"
+	default:
+		return "请核对开放平台应用状态、权限发布状态及本机出站网络连通性。"
+	}
+}
+
+// TestFeishuConnection validates tenant token exchange and bot/v3/info against Feishu/Lark OpenAPI.
+func (h *Hub) TestFeishuConnection(ctx context.Context, req FeishuTestRequest) FeishuTestResult {
+	saved := h.GetFeishuConfig(ctx)
+	brand := normalizeFeishuBrand(req.Brand)
+	if strings.TrimSpace(req.Brand) == "" && saved.Brand != "" {
+		brand = normalizeFeishuBrand(saved.Brand)
+	}
+	appID := strings.TrimSpace(req.AppID)
+	if appID == "" {
+		appID = saved.AppID
+	}
+	appSecret := strings.TrimSpace(req.AppSecret)
+	if appSecret == "" && h.vault != nil {
+		if sec, _, err := h.vault.GetSecret(ctx, feishuAppSecretVaultKey); err == nil {
+			appSecret = strings.TrimSpace(sec)
+		}
+	}
+	if appID == "" || appSecret == "" {
+		return FeishuTestResult{
+			OK:    false,
+			Brand: brand,
+			Error: "缺少 App ID 或 App Secret",
+			Hint:  "请先完成一键扫码创建，或在手动模式填写 App ID 和 App Secret。",
+		}
+	}
+
+	h.feishuMgr.mu.Lock()
+	openBase := h.feishuMgr.openBaseURL
+	httpClient := h.feishuMgr.regHTTPClient
+	h.feishuMgr.mu.Unlock()
+	if openBase == "" {
+		openBase = feishuOpenBaseURL(brand)
+	}
+	openBase = strings.TrimRight(openBase, "/")
+	if httpClient == nil {
+		httpClient = &http.Client{Timeout: 10 * time.Second}
+	}
+
+	tokBody, _ := json.Marshal(map[string]string{
+		"app_id":     appID,
+		"app_secret": appSecret,
+	})
+	tokReq, err := http.NewRequestWithContext(ctx, http.MethodPost, openBase+"/open-apis/auth/v3/tenant_access_token/internal", bytes.NewReader(tokBody))
+	if err != nil {
+		return FeishuTestResult{OK: false, Brand: brand, Error: err.Error()}
+	}
+	tokReq.Header.Set("Content-Type", "application/json")
+	tokResp, err := httpClient.Do(tokReq)
+	if err != nil {
+		return FeishuTestResult{OK: false, Brand: brand, Error: err.Error(), Hint: "请检查本机能否访问飞书/Lark 开放平台域名。"}
+	}
+	defer func() { _ = tokResp.Body.Close() }()
+	tokRaw, _ := io.ReadAll(io.LimitReader(tokResp.Body, 256*1024))
+	var tokOut struct {
+		Code              int    `json:"code"`
+		Msg               string `json:"msg"`
+		TenantAccessToken string `json:"tenant_access_token"`
+	}
+	if err := json.Unmarshal(tokRaw, &tokOut); err != nil {
+		return FeishuTestResult{OK: false, Brand: brand, Error: fmt.Sprintf("无效响应: %v", err)}
+	}
+	if tokOut.Code != 0 || tokOut.TenantAccessToken == "" {
+		return FeishuTestResult{
+			OK:    false,
+			Brand: brand,
+			Code:  tokOut.Code,
+			Error: tokOut.Msg,
+			Hint:  mapFeishuErrorHint(tokOut.Code, tokOut.Msg),
+		}
+	}
+
+	botReq, err := http.NewRequestWithContext(ctx, http.MethodGet, openBase+"/open-apis/bot/v3/info", nil)
+	if err != nil {
+		return FeishuTestResult{OK: false, Brand: brand, Error: err.Error()}
+	}
+	botReq.Header.Set("Authorization", "Bearer "+tokOut.TenantAccessToken)
+	botResp, err := httpClient.Do(botReq)
+	if err != nil {
+		return FeishuTestResult{OK: false, Brand: brand, Error: err.Error(), Hint: "获取机器人信息失败，请检查网络连通性。"}
+	}
+	defer func() { _ = botResp.Body.Close() }()
+	botRaw, _ := io.ReadAll(io.LimitReader(botResp.Body, 256*1024))
+	var botOut struct {
+		Code int    `json:"code"`
+		Msg  string `json:"msg"`
+		Bot  *struct {
+			AppName string `json:"app_name"`
+			OpenID  string `json:"open_id"`
+		} `json:"bot"`
+	}
+	if err := json.Unmarshal(botRaw, &botOut); err != nil {
+		return FeishuTestResult{OK: false, Brand: brand, Error: fmt.Sprintf("无效机器人响应: %v", err)}
+	}
+	if botOut.Code != 0 || botOut.Bot == nil {
+		return FeishuTestResult{
+			OK:    false,
+			Brand: brand,
+			Code:  botOut.Code,
+			Error: botOut.Msg,
+			Hint:  mapFeishuErrorHint(botOut.Code, botOut.Msg),
+		}
+	}
+
+	if saved.AppID == appID && botOut.Bot.OpenID != "" && saved.BotOpenID != botOut.Bot.OpenID {
+		saved.BotOpenID = botOut.Bot.OpenID
+		_, _ = h.SaveFeishuConfigWithSecret(ctx, saved, "", false)
+	}
+
+	return FeishuTestResult{
+		OK:        true,
+		Brand:     brand,
+		BotName:   botOut.Bot.AppName,
+		BotOpenID: botOut.Bot.OpenID,
+	}
+}
+
+// SendFeishuTestMessage sends a Schema 2.0 connectivity test card DM to the configured OwnerOpenID.
+func (h *Hub) SendFeishuTestMessage(ctx context.Context) error {
+	cfg := h.GetFeishuConfig(ctx)
+	if cfg.OwnerOpenID == "" {
+		return errors.New("尚未绑定 Owner OpenID，请先配置或通过一键扫码创建")
+	}
+	if cfg.AppID == "" || h.vault == nil {
+		return errors.New("尚未配置飞书 App ID / App Secret")
+	}
+	secret, _, err := h.vault.GetSecret(ctx, feishuAppSecretVaultKey)
+	if err != nil || strings.TrimSpace(secret) == "" {
+		return errors.New("未在 vault 中找到飞书 App Secret")
+	}
+	h.feishuMgr.mu.Lock()
+	openBase := h.feishuMgr.openBaseURL
+	activeCli := h.feishuMgr.activeClient
+	h.feishuMgr.mu.Unlock()
+
+	cli := activeCli
+	if cli == nil {
+		cli = NewOpenLarkFeishuClientWithBaseURL(cfg.Brand, cfg.AppID, secret, openBase)
+	}
+	botName := cfg.DisplayName
+	if botName == "" {
+		botName = "Alex"
+	}
+	card := BuildFeishuTestCard(botName, h.getPublicHubURL(), cfg.Brand)
+	return cli.SendDMCard(ctx, cfg.OwnerOpenID, card, "test-card-"+domain.NewID("fsh"))
+}
+
+func feishuMentionsBot(mentions []*larkim.MentionEvent, botOpenID string) bool {
+	if len(mentions) == 0 {
+		return false
+	}
+	if botOpenID == "" {
+		return true
+	}
+	for _, m := range mentions {
+		if m != nil && m.Id != nil && strings.TrimSpace(derefStrPtr(m.Id.OpenId)) == botOpenID {
+			return true
+		}
+	}
+	return false
+}
+
+const (
+	defaultFeishuCardActionSyncBudget = 2500 * time.Millisecond
+	feishuCardActionAsyncTimeout      = 30 * time.Second
+)
+
+func (h *Hub) handleFeishuCardAction(ctx context.Context, event *callback.CardActionTriggerEvent) (*callback.CardActionTriggerResponse, error) {
+	return h.handleFeishuCardActionWithBudget(ctx, event, defaultFeishuCardActionSyncBudget)
+}
+
+func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callback.CardActionTriggerEvent, syncBudget time.Duration) (*callback.CardActionTriggerResponse, error) {
+	if syncBudget <= 0 {
+		syncBudget = defaultFeishuCardActionSyncBudget
+	}
+	if event == nil || event.Event == nil || event.Event.Action == nil {
+		return &callback.CardActionTriggerResponse{}, nil
+	}
+	cfg := h.GetFeishuConfig(ctx)
+	operatorOpenID := ""
+	if event.Event.Operator != nil {
+		operatorOpenID = strings.TrimSpace(event.Event.Operator.OpenID)
+	}
+	if cfg.OwnerOpenID != "" && operatorOpenID != cfg.OwnerOpenID {
+		return &callback.CardActionTriggerResponse{
+			Toast: &callback.Toast{
+				Type:    "error",
+				Content: "仅应用所有者可执行此操作",
+			},
+		}, nil
+	}
+
+	val := event.Event.Action.Value
+	action, _ := val["action"].(string)
+	action = strings.TrimSpace(action)
+	asyncBase := context.WithoutCancel(ctx)
+
+	switch action {
+	case "interrupt":
+		tidStr, _ := val["thread_id"].(string)
+		sidStr, _ := val["session_id"].(string)
+		tid := domain.ThreadID(strings.TrimSpace(tidStr))
+		sid := domain.SessionID(strings.TrimSpace(sidStr))
+		if tid == "" {
+			return &callback.CardActionTriggerResponse{
+				Toast: &callback.Toast{Type: "warning", Content: "缺少会话标识"},
+			}, nil
+		}
+		errCh := make(chan error, 1)
+		go func() {
+			bgCtx, bgCancel := context.WithTimeout(asyncBase, feishuCardActionAsyncTimeout)
+			defer bgCancel()
+			errCh <- h.InterruptThread(bgCtx, tid, sid, "feishu card interrupt")
+		}()
+		syncTimer := time.NewTimer(syncBudget)
+		defer syncTimer.Stop()
+		select {
+		case err := <-errCh:
+			if err != nil {
+				return &callback.CardActionTriggerResponse{
+					Toast: &callback.Toast{Type: "error", Content: "中断失败：" + err.Error()},
+				}, nil
+			}
+			return &callback.CardActionTriggerResponse{
+				Toast: &callback.Toast{Type: "success", Content: "已发送中断请求"},
+			}, nil
+		case <-syncTimer.C:
+			return &callback.CardActionTriggerResponse{
+				Toast: &callback.Toast{Type: "info", Content: "正在处理中，完成后将自动更新卡片…"},
+			}, nil
+		}
+
+	case "retry":
+		tidStr, _ := val["thread_id"].(string)
+		tid := domain.ThreadID(strings.TrimSpace(tidStr))
+		if tid == "" {
+			return &callback.CardActionTriggerResponse{
+				Toast: &callback.Toast{Type: "warning", Content: "缺少会话标识"},
+			}, nil
+		}
+		errCh := make(chan error, 1)
+		go func() {
+			bgCtx, bgCancel := context.WithTimeout(asyncBase, feishuCardActionAsyncTimeout)
+			defer bgCancel()
+			msgs, err := h.store.ListMessages(bgCtx, tid, 40)
+			if err != nil {
+				errCh <- err
+				return
+			}
+			var lastPrompt string
+			for i := len(msgs) - 1; i >= 0; i-- {
+				if msgs[i].SenderType == "user" && strings.TrimSpace(msgs[i].Content) != "" {
+					lastPrompt = msgs[i].Content
+					break
+				}
+			}
+			if lastPrompt == "" {
+				errCh <- errors.New("未找到可重试的用户指令")
+				return
+			}
+			res, err := h.Send(bgCtx, SendRequest{
+				ThreadID:       tid,
+				Channel:        "feishu",
+				ExternalChatID: "main",
+				Tier:           cfg.DefaultTier,
+				Prompt:         lastPrompt,
+			})
+			if err == nil && h.feishuLive != nil {
+				if richCli, ok := h.getFeishuClient(bgCtx).(FeishuRichClient); ok {
+					// Fail closed to restricted group audience if prior target cannot be determined.
+					target := FeishuReplyTarget{
+						ChatType:     "group",
+						ThreadID:     string(tid),
+						WebBaseURL:   h.getPublicHubURL(),
+						LinkOpenMode: feishuLinkOpenSidebarSemi,
+						Restricted:   true,
+					}
+					if prev, found := h.feishuLive.lookupThreadTarget(bgCtx, tid); found {
+						target = prev
+						if target.WebBaseURL == "" {
+							target.WebBaseURL = h.getPublicHubURL()
+						}
+						if target.LinkOpenMode == "" {
+							target.LinkOpenMode = feishuLinkOpenSidebarSemi
+						}
+					}
+					if event.Event.Context != nil {
+						if event.Event.Context.OpenMessageID != "" {
+							target.OriginMessageID = event.Event.Context.OpenMessageID
+						}
+						if event.Event.Context.OpenChatID != "" {
+							target.ChatID = event.Event.Context.OpenChatID
+						}
+					}
+					h.feishuLive.StartTurn(bgCtx, richCli, res, target, cfg.ShowProcessEnabled(), "")
+				}
+			}
+			errCh <- err
+		}()
+		syncTimer := time.NewTimer(syncBudget)
+		defer syncTimer.Stop()
+		select {
+		case err := <-errCh:
+			if err != nil {
+				return &callback.CardActionTriggerResponse{
+					Toast: &callback.Toast{Type: "error", Content: "重试失败：" + err.Error()},
+				}, nil
+			}
+			return &callback.CardActionTriggerResponse{
+				Toast: &callback.Toast{Type: "success", Content: "已重新派发任务"},
+			}, nil
+		case <-syncTimer.C:
+			return &callback.CardActionTriggerResponse{
+				Toast: &callback.Toast{Type: "info", Content: "正在处理中，完成后将自动更新卡片…"},
+			}, nil
+		}
+
+	case "approval_resolve":
+		aidStr, _ := val["approval_id"].(string)
+		decision, _ := val["decision"].(string)
+		aid := domain.ApprovalID(strings.TrimSpace(aidStr))
+		if aid == "" || (decision != "approve" && decision != "deny") {
+			return &callback.CardActionTriggerResponse{
+				Toast: &callback.Toast{Type: "warning", Content: "无效的审批指令"},
+			}, nil
+		}
+		approved := decision == "approve"
+
+		type aprResult struct {
+			card            map[string]any
+			alreadyResolved bool
+			err             error
+		}
+		resCh := make(chan aprResult, 1)
+		go func() {
+			bgCtx, bgCancel := context.WithTimeout(asyncBase, feishuCardActionAsyncTimeout)
+			defer bgCancel()
+			apr, err := h.lookupApproval(bgCtx, aid)
+			if err != nil {
+				resCh <- aprResult{err: err}
+				return
+			}
+			if apr.Status != domain.ApprovalPending {
+				alreadyApproved := apr.Status == domain.ApprovalApproved
+				resolvedCard := h.buildResolvedApprovalCardForID(bgCtx, apr, alreadyApproved, "feishu", apr.Resolver, "")
+				resCh <- aprResult{card: resolvedCard, alreadyResolved: true}
+				return
+			}
+			if err := h.resolveApprovalWithSource(bgCtx, aid, approved, operatorOpenID, "feishu", "", true); err != nil {
+				resCh <- aprResult{err: err}
+				return
+			}
+			resolvedCard := h.buildResolvedApprovalCardForID(bgCtx, apr, approved, "feishu", operatorOpenID, "")
+			resCh <- aprResult{card: resolvedCard}
+		}()
+
+		syncTimer := time.NewTimer(syncBudget)
+		defer syncTimer.Stop()
+		select {
+		case out := <-resCh:
+			if out.err != nil {
+				return &callback.CardActionTriggerResponse{
+					Toast: &callback.Toast{Type: "error", Content: "审批处理失败：" + out.err.Error()},
+				}, nil
+			}
+			toastType := "success"
+			msg := "已批准该操作"
+			if out.alreadyResolved {
+				toastType = "info"
+				msg = "该审批已处理"
+			} else if !approved {
+				msg = "已拒绝该操作"
+			}
+			resp := &callback.CardActionTriggerResponse{
+				Toast: &callback.Toast{Type: toastType, Content: msg},
+			}
+			if out.card != nil {
+				resp.Card = &callback.Card{Type: "raw", Data: out.card}
+			}
+			return resp, nil
+		case <-syncTimer.C:
+			// Async completion: patch card once background resolve finishes without cancelling it.
+			go func() {
+				out := <-resCh
+				if out.err == nil && out.card != nil && h.feishuLive != nil {
+					pCtx, pCancel := context.WithTimeout(asyncBase, 10*time.Second)
+					defer pCancel()
+					h.feishuLive.patchApprovalCardIfKnown(pCtx, aid, out.card)
+				}
+			}()
+			return &callback.CardActionTriggerResponse{
+				Toast: &callback.Toast{Type: "info", Content: "正在处理中，完成后将自动更新卡片…"},
+			}, nil
+		}
+
+	default:
+		return &callback.CardActionTriggerResponse{}, nil
+	}
+}
+
+func (h *Hub) lookupApproval(ctx context.Context, id domain.ApprovalID) (domain.Approval, error) {
+	aprs, err := h.store.ListApprovals(ctx, "")
+	if err != nil {
+		return domain.Approval{}, err
+	}
+	for _, a := range aprs {
+		if a.ID == id {
+			return a, nil
+		}
+	}
+	return domain.Approval{}, fmt.Errorf("approval %q not found", id)
+}
+
+func (h *Hub) buildResolvedApprovalCardForID(ctx context.Context, apr domain.Approval, approved bool, via, resolver, note string) map[string]any {
+	nodeName := string(apr.NodeID)
+	if n, err := h.store.GetNode(ctx, apr.NodeID); err == nil && n.Name != "" {
+		nodeName = n.Name
+	}
+	thTitle := ""
+	if th, err := h.store.GetThread(ctx, apr.ThreadID); err == nil {
+		thTitle = cleanThreadTitle(th.Title)
+	}
+	restricted := true
+	if h.feishuLive != nil {
+		restricted = h.feishuLive.approvalTargetRestricted(apr.ID)
+	}
+	pubURL := h.getPublicHubURL()
+	webURL := ""
+	if !restricted && pubURL != "" {
+		webURL = strings.TrimRight(pubURL, "/") + "/c/" + string(apr.ThreadID)
+	}
+	cfg := h.GetFeishuConfig(ctx)
+	return BuildFeishuResolvedApprovalCard(FeishuApprovalResolution{
+		Approval:    apr,
+		NodeName:    nodeName,
+		ThreadTitle: thTitle,
+		Approved:    approved,
+		ResolvedVia: via,
+		Resolver:    resolver,
+		Note:        note,
+		ResolvedAt:  h.now(),
+		WebURL:      webURL,
+		Restricted:  restricted,
+	}, FeishuCardLinkOptions{
+		WebBaseURL:   pubURL,
+		Brand:        cfg.Brand,
+		LinkOpenMode: feishuLinkOpenSidebarSemi,
+	})
+}
+
+func (h *Hub) buildOpenLarkEventDispatcher(cfg domain.FeishuConfig, botOpenID string) *dispatcher.EventDispatcher {
+	return dispatcher.NewEventDispatcher("", "").
+		OnP2MessageReceiveV1(func(evCtx context.Context, event *larkim.P2MessageReceiveV1) error {
+			if event == nil || event.Event == nil || event.Event.Message == nil {
+				return nil
+			}
+			senderType := ""
+			senderOpenID := ""
+			if event.Event.Sender != nil {
+				senderType = strings.ToLower(derefStrPtr(event.Event.Sender.SenderType))
+				if event.Event.Sender.SenderId != nil {
+					senderOpenID = strings.TrimSpace(derefStrPtr(event.Event.Sender.SenderId.OpenId))
+				}
+			}
+			if senderType == "app" {
+				return nil
+			}
+			msg := event.Event.Message
+			chatType := strings.ToLower(derefStrPtr(msg.ChatType))
+			isMention := feishuMentionsBot(msg.Mentions, botOpenID)
+			if chatType == "group" && !isMention {
+				return nil
+			}
+			if chatType == "p2p" && cfg.OwnerOpenID != "" && senderOpenID != cfg.OwnerOpenID {
+				return nil
+			}
+			msgType := derefStrPtr(msg.MessageType)
+			text := extractFeishuContentText(msgType, derefStrPtr(msg.Content))
+			_, _ = h.HandleFeishuInbound(evCtx, FeishuInboundEvent{
+				ownerBinding: feishuOwnerBinding(cfg),
+				MessageID:    derefStrPtr(msg.MessageId),
+				ChatID:       derefStrPtr(msg.ChatId),
+				ParentID:     derefStrPtr(msg.ParentId),
+				ChatType:     chatType,
+				ThreadID:     derefStrPtr(msg.ThreadId),
+				SenderID:     senderOpenID,
+				MsgType:      msgType,
+				Text:         text,
+				IsMention:    isMention,
+			})
+			return nil
+		}).
+		OnP2MessageRecalledV1(func(evCtx context.Context, event *larkim.P2MessageRecalledV1) error {
+			if event == nil || event.Event == nil {
+				return nil
+			}
+			if msgID := derefStrPtr(event.Event.MessageId); msgID != "" {
+				_, _ = h.HandleFeishuRecall(evCtx, msgID)
+			}
+			return nil
+		}).
+		OnP2MessageReactionCreatedV1(func(_ context.Context, _ *larkim.P2MessageReactionCreatedV1) error {
+			return nil
+		}).
+		OnP2MessageReactionDeletedV1(func(_ context.Context, _ *larkim.P2MessageReactionDeletedV1) error {
+			return nil
+		}).
+		OnP2ChatMemberBotAddedV1(func(_ context.Context, _ *larkim.P2ChatMemberBotAddedV1) error {
+			return nil
+		}).
+		OnP2ChatMemberBotDeletedV1(func(_ context.Context, _ *larkim.P2ChatMemberBotDeletedV1) error {
+			return nil
+		}).
+		OnP2CardActionTrigger(func(evCtx context.Context, event *callback.CardActionTriggerEvent) (*callback.CardActionTriggerResponse, error) {
+			return h.handleFeishuCardAction(evCtx, event)
+		})
+}
+
+func (h *Hub) runOpenLarkWS(ctx context.Context, cfg domain.FeishuConfig, appSecret string, activeCli *OpenLarkFeishuClient) {
+	h.feishuMgr.mu.Lock()
+	openBase := h.feishuMgr.openBaseURL
+	h.feishuMgr.mu.Unlock()
+	if openBase == "" {
+		openBase = feishuOpenBaseURL(cfg.Brand)
+	}
+
+	botOpenID := strings.TrimSpace(cfg.BotOpenID)
+	if activeCli != nil {
+		if fetched, err := activeCli.GetBotOpenID(ctx); err == nil && fetched != "" {
+			botOpenID = fetched
+		}
+	}
+
+	eventHandler := h.buildOpenLarkEventDispatcher(cfg, botOpenID)
+
+	wsClient := ws.NewClient(
+		strings.TrimSpace(cfg.AppID),
+		strings.TrimSpace(appSecret),
+		ws.WithEventHandler(eventHandler),
+		ws.WithDomain(openBase),
+		ws.WithLogLevel(larkcore.LogLevelWarn),
+	)
+	if err := wsClient.Start(ctx); err != nil && ctx.Err() == nil {
+		h.recordFeishuConsumeError(true, err)
+		h.bus.Publish("feishu.status", h.FeishuStatus(ctx))
+	}
+}

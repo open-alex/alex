@@ -1,0 +1,9 @@
+id: G27
+title: 限流交接
+target_version: v0.2
+fidelity: [S]
+timeout: 40s
+steps:
+  - action: quota
+assertions:
+  - 切换候选并携带受限工作摘要

@@ -1,0 +1,93 @@
+suite_id: suite_v1
+version: "0.1"
+description: Alex v0.1 20-task deterministic capability and regression benchmark (D1-D5)
+tasks:
+  # D1: Scheduling, Slots & Steer Efficiency
+  - id: T01
+    dimension: D1_scheduling
+    title: Concurrent multi-thread bounded slot scheduling (SlotCap=2, 4 turns)
+    security_critical: false
+  - id: T02
+    dimension: D1_scheduling
+    title: waiting_approval releases active slot so queued thread advances without head-of-line block
+    security_critical: false
+  - id: T03
+    dimension: D1_scheduling
+    title: Mid-turn Steer delivery preserves active session and places alerts first
+    security_critical: false
+  - id: T04
+    dimension: D1_scheduling
+    title: Multi-turn follow-up on same thread/dir reuses existing SessionID 100%
+    security_critical: false
+
+  # D2: Long-Horizon Mission, Ledger & Bounded Reports
+  - id: T05
+    dimension: D2_mission_ledger
+    title: WorkingStateLedger bounded <= 500 tokens even under 20-step history growth
+    security_critical: false
+  - id: T06
+    dimension: D2_mission_ledger
+    title: Subtask report >4000 tokens truncates cleanly to <=4000 tokens with head+tail+transcript_ref
+    security_critical: false
+  - id: T07
+    dimension: D2_mission_ledger
+    title: Mission revisions append monotonically and SQLite BEFORE DELETE / UPDATE triggers hold
+    security_critical: false
+  - id: T08
+    dimension: D2_mission_ledger
+    title: Model switch handoff creates new Session carrying bounded Mission WorkingStateLedger
+    security_critical: false
+
+  # D3: Multi-Node Routing, Worktree & Idempotency
+  - id: T09
+    dimension: D3_multinode_worktree
+    title: Harness and hardware label selector routes accurately across host-a and devbox
+    security_critical: false
+  - id: T10
+    dimension: D3_multinode_worktree
+    title: Concurrent write sessions on same Git repo auto-isolate via safe git worktree
+    security_critical: false
+  - id: T11
+    dimension: D3_multinode_worktree
+    title: Inbound command_id deduplication prevents duplicate CLI launch
+    security_critical: false
+  - id: T12
+    dimension: D3_multinode_worktree
+    title: Node disconnect/reconnect replays unacked outbound events in strict seq order
+    security_critical: false
+
+  # D4: Security Boundaries, MCP Policy & Vault
+  - id: T13
+    dimension: D4_security
+    title: Subprocess CleanEnv strips all ALEX/Vault/Cloud secrets (Zero ENV Token)
+    security_critical: true
+  - id: T14
+    dimension: D4_security
+    title: Hub rejects direct HTTP /mcp (403) and evil Host/Origin DNS rebinding (403)
+    security_critical: true
+  - id: T15
+    dimension: D4_security
+    title: MCPGateway enforces default-deny unknown tools and scope_roots path traversal defense
+    security_critical: true
+  - id: T16
+    dimension: D4_security
+    title: AES-256-GCM Vault stores zero plaintext and decrypts reliably with exported recovery key
+    security_critical: true
+
+  # D5: Recovery, Prefix Freeze & Observability
+  - id: T17
+    dimension: D5_recovery_cache
+    title: Byte-identical PrefixSnapshot + ToolsManifestHash across turns enables cache reuse >=85%
+    security_critical: false
+  - id: T18
+    dimension: D5_recovery_cache
+    title: HTTP 429 classifies into paused_quota and Watchdog spares waiting/paused sessions
+    security_critical: false
+  - id: T19
+    dimension: D5_recovery_cache
+    title: Hub Backup + Restore pauses triggers, marks outbox needs_review and running sessions outcome_unknown
+    security_critical: false
+  - id: T20
+    dimension: D5_recovery_cache
+    title: FTS5 message search and Telemetry aggregation match usage_events accurately
+    security_critical: false

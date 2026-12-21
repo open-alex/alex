@@ -1,0 +1,353 @@
+import { execFileSync } from "node:child_process";
+import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test, expect, capture } from "./fixture.js";
+
+const button = (p, name) => p.getByRole("button", { name, exact: true });
+const draft = (p) => p.locator("main textarea:visible");
+const file = { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("release 42") };
+const picture = {
+  name: "photo.png",
+  mimeType: "image/png",
+  buffer: Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aXXsAAAAASUVORK5CYII=",
+    "base64",
+  ),
+};
+
+async function chat(page, text) {
+  await draft(page).fill(text);
+  await button(page, "发送消息").click();
+  await expect(page.getByText("ack: " + text)).toBeVisible();
+}
+
+test("会话搜索、清空、分组、按节点过滤与手机侧栏", async ({ page }) => {
+  await page.goto("/c");
+  await chat(page, "周报摘要");
+  await button(page, "新建对话").click();
+  await chat(page, "架构评审");
+  const first = page.getByRole("link", { name: /周报摘要/ });
+  const second = page.getByRole("link", { name: /架构评审/ });
+  await page.getByLabel("搜索对话").fill("周报");
+  await expect(first).toBeVisible();
+  await expect(second).toBeHidden();
+  await button(page, "清除搜索").click();
+  await expect(second).toBeVisible();
+  await button(page, "按状态").click();
+  await button(page, "时间线").click();
+  await expect(page.getByText("今天", {exact:true})).toBeVisible();
+  await button(page, "时间线").click();
+  await button(page, "按目录分组").click();
+  await button(page, "全部节点").click();
+  await page.locator("[data-rail-node-menu]").getByText("local").click();
+  await first.click();
+  await expect(page.getByText(/ack: 周报摘要/)).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await button(page, "打开会话列表").click();
+  await second.click();
+  await expect(page.getByText(/ack: 架构评审/)).toBeVisible();
+  await expect(button(page, "关闭对话列表")).toBeHidden();
+});
+
+test("切换已有会话时文字与待发送附件均不能串到另一对话", async ({ page }) => {
+  await page.goto("/c");
+  await chat(page, "第一组");
+  await button(page, "新建对话").click();
+  await chat(page, "第二组");
+  await draft(page).fill("仅发到第二组");
+  await page.locator("input[type=file]").setInputFiles(file);
+  await expect(button(page, "移除 notes.txt")).toBeVisible();
+  await page.getByRole("link", { name: /第一组/ }).click();
+  await expect(page.getByText(/ack: 第一组/)).toBeVisible();
+  await expect.soft(draft(page)).toHaveValue("");
+  await expect(page.locator("[data-pending-attachments]")).toHaveCount(0);
+  await page.getByRole("link", { name: /第二组/ }).click();
+  await expect(draft(page)).toHaveValue("仅发到第二组");
+  await expect(button(page, "移除 notes.txt")).toBeVisible();
+});
+
+test("图片与文档移除、上传、无正文发送、预览和原文件下载", async ({ page }) => {
+  await page.goto("/c");
+  const attach = page.locator("input[type=file]");
+  await attach.setInputFiles(file);
+  await button(page, "移除 notes.txt").click();
+  await expect(button(page, "发送消息")).toBeDisabled();
+  await attach.setInputFiles([file, picture]);
+  await button(page, "发送消息").click();
+  await expect(page.locator("[data-message-attachments]").first()).toBeVisible();
+  await page.reload();
+  await page.locator("[data-message-attachments]").getByAltText("photo.png").click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("img")).toHaveJSProperty("naturalWidth", 1);
+  await button(dialog, "关闭").click();
+  const dl = page.waitForEvent("download");
+  await page.getByLabel("下载 notes.txt").click();
+  expect(await readFile(await (await dl).path(), "utf8")).toBe("release 42");
+});
+
+test("有上传失败的附件时阻止静默漏发，主动移除后允许发送", async ({ page }) => {
+  await page.route("**/api/v1/assets", (r) => r.fulfill({ status: 413, body: "附件超过上限" }));
+  await page.goto("/c");
+  await draft(page).fill("检查附件");
+  await page.locator("input[type=file]").setInputFiles(file);
+  await expect(page.getByText("附件超过上限")).toBeVisible();
+  await expect(button(page, "发送消息")).toBeDisabled();
+  await button(page, "移除 notes.txt").click();
+  await chat(page, "检查附件");
+});
+
+test("输入框展开收起、权限切回、模型覆盖、工程详情与用量入口", async ({ page, request }) => {
+  await page.goto("/c");
+  await button(page, "展开输入框高度").click();
+  await button(page, "收起输入框高度").click();
+  for (const mode of ["accept_edits", "plan", "bypass"]) {
+    await page.locator("[data-perm-trigger]").click();
+    await page.locator('[data-perm-option="' + mode + '"]').click();
+  }
+  await expect(page.locator("[data-bypass-banner]")).toBeVisible();
+  await button(page, "切回默认").click();
+  await expect(page.locator("[data-perm-trigger]")).toContainText("默认询问");
+  await page.locator("[data-model-node-trigger]").click();
+  for (const [name, value] of [
+    ["覆盖节点", "local"],
+    ["覆盖执行器", "Fake"],
+    ["覆盖模型", "fake-fast"],
+  ]) {
+    await page.getByRole("combobox", { name }).click();
+    await page.getByRole("option", { name: value, exact: true }).click();
+  }
+  await page.keyboard.press("Escape");
+  await chat(page, "查看模型");
+  const id = page.url().split("/").pop();
+  const res = await (await request.get("/api/v1/threads/" + id)).json();
+  expect(res.session.Model).toBe("fake-fast");
+  await button(page, "辅助信息与工程详情").click();
+  for (const name of ["来源", "更改", "输出内容"]) {
+    const tab = page.getByRole("tab", { name });
+    await tab.click();
+    await expect(tab).toHaveAttribute("aria-selected", "true");
+  }
+  await button(page, "关闭右侧面板").click();
+  await page.locator("[data-context-ring] button").click();
+  await button(page, "查看可观测").click();
+  await expect(page).toHaveURL("/telemetry");
+});
+
+test("终端接管后禁止继续发消息，强制新会话后恢复", async ({ page, request }) => {
+  await page.goto("/c");
+  await chat(page, "交给终端");
+  const id = page.url().split("/").pop();
+  const session = async () => (await (await request.get("/api/v1/threads/" + id)).json()).session.ID;
+  const before = await session();
+  await button(page, "终端接管").click();
+  await expect(draft(page)).toBeDisabled();
+  await button(page, "强制开启新会话").click();
+  await chat(page, "恢复网页操作");
+  expect(await session()).not.toBe(before);
+});
+
+test("已失效的对话链接不允许往未知会话派发", async ({ page }) => {
+  await page.goto("/c/unknown");
+  await expect(page.getByText(/对话加载失败|找不到对话/)).toBeVisible();
+  await expect(draft(page)).toBeDisabled();
+  await button(page, "新建对话").click();
+  await expect(draft(page)).toBeEnabled();
+});
+
+test("首次详情仍在返回时任务完成，无需刷新就能看到唯一回复", async ({ page, request }) => {
+  const started = await request.post("/api/v1/chat/send", {
+    data: { prompt: "并行任务 [FAKE:APPROVAL]", harness: "fake" },
+  });
+  expect(started.ok()).toBeTruthy();
+  const { thread_id } = await started.json();
+  const path = "/api/v1/threads/" + thread_id;
+  await expect.poll(async () => {
+    const detail = await request.get(path);
+    return (await detail.json()).session.Status;
+  }).toBe("waiting_approval");
+  await Promise.all([page.waitForResponse("**/api/v1/events"), page.goto("/c")]);
+
+  // Keep the real pre-completion snapshot in flight while the event stream
+  // reports the answer. A refresh that reuses this GET will never see it.
+  let held;
+  await page.route("**" + path, (route) => { held = route; }, { times: 1 });
+  await page.getByRole("link", { name: /并行任务/ }).click();
+  await expect.poll(() => Boolean(held)).toBe(true);
+  const before = await held.fetch();
+  const { approvals } = await before.json();
+  const answer = page.locator("[data-turn-answer]").filter({ hasText: "ack: 并行任务" });
+  try {
+    expect(approvals).toHaveLength(1);
+    const resolved = await request.post("/api/v1/approvals/" + approvals[0].ID + "/resolve", {
+      data: { approved: true },
+    });
+    expect(resolved.ok()).toBeTruthy();
+    await expect(answer).toBeVisible();
+  } finally {
+    await held.fulfill({ response: before });
+  }
+  const late = await held.request().response();
+  if (late) {
+    await late.finished();
+  } else {
+    // The client can abort the stale HTTP request before it has a response.
+    expect(held.request().failure()?.errorText).toMatch(/abort|cancel/i);
+  }
+  await expect(answer).toHaveCount(1);
+  await expect(page.locator("[data-approval-card]")).toHaveCount(0);
+});
+
+for (const action of ["合并", "清理"]) {
+  test("同目录并行任务隔离，查看 Diff 并" + action + "临时工作树", async ({ page, request }) => {
+    const repo = await mkdtemp(join(tmpdir(), "ux-git-"));
+    const git = (...args) =>
+      execFileSync(
+        "git",
+        [
+          "-C",
+          repo,
+          "-c",
+          "user.name=QA",
+          "-c",
+          "user.email=qa@example.invalid",
+          "-c",
+          "commit.gpgsign=false",
+          ...args,
+        ],
+        { encoding: "utf8" },
+      );
+    try {
+      git("init", "-q", "-b", "main");
+      await writeFile(join(repo, "task.txt"), "original\n");
+      git("add", "task.txt");
+      git("commit", "-qm", "base");
+      const started = await request.post("/api/v1/chat/send", {
+        data: { prompt: "守候 [FAKE:APPROVAL]", cwd: repo, tier: "workhorse" },
+      });
+      expect(started.ok()).toBeTruthy();
+      const guard = await started.json();
+      await page.goto("/c");
+      await page.locator("[data-workdir-trigger]").click();
+      await page.getByLabel(/修改文件时自动/).check();
+      const path = page.getByLabel("自定义 Workdir 路径");
+      await path.fill(repo);
+      await path.press("Enter");
+      await draft(page).fill("并行任务");
+      const sent = page.waitForResponse("**/api/v1/chat/send");
+      await button(page, "发送消息").click();
+      const response = await sent;
+      expect(response.ok(), await response.text()).toBeTruthy();
+      const parallel = await response.json();
+      expect(parallel.thread_id).not.toBe(guard.thread_id);
+      expect(parallel.worktree_mode).toBe("auto");
+      await expect(page).toHaveURL("/c/" + parallel.thread_id);
+      await expect(page.getByText("ack: 并行任务")).toBeVisible();
+      await expect(page.locator("[data-turn-answer]")).toHaveCount(1);
+      await expect(page.locator("[data-tab-diff]")).toBeVisible();
+      const worktree = git("worktree", "list", "--porcelain")
+        .split("\n")
+        .filter((line) => line.startsWith("worktree "))[1]
+        .slice(9);
+      expect(worktree).toContain("/nodes/local/worktrees/");
+      await writeFile(join(worktree, "task.txt"), "after-review\n");
+      if (action === "合并") git("-C", worktree, "commit", "-qam", "reviewed");
+      await page.reload();
+      await page.locator("[data-tab-diff]").click();
+      await expect(page.locator("[data-diff-tab-panel]")).toContainText("after-review");
+      await capture(page, "review-changes");
+      await button(page, "关闭代码改动标签").click();
+      await button(page, "打开代码改动标签").click();
+      if (action === "合并") {
+        await page.getByRole("button", { name: /合并到/ }).click();
+        await button(page, "确认合并").click();
+        await expect.poll(() => readFile(join(repo, "task.txt"), "utf8")).toBe("after-review\n");
+      } else {
+        await button(page, "清理工作树").click();
+        const force = page.getByLabel(/强制清理未提交/);
+        await force.check();
+        await button(page, "取消").click();
+        await button(page, "清理工作树").click();
+        await expect.soft(force).not.toBeChecked({ timeout: 600 });
+        await force.uncheck();
+        await button(page, "确认清理").click();
+        await expect(page.getByText(/清理失败/)).toBeVisible();
+        await button(page, "清理工作树").click();
+        await page.getByLabel(/强制清理未提交/).check();
+        await button(page, "确认清理").click();
+        // Git can remove .git/worktrees between list's directory lookup
+        // and open. Wait for the Hub receipt before checking the real refs.
+        await expect(button(page, "清理工作树")).toHaveCount(0, { timeout: 2000 });
+        expect(git("worktree", "list", "--porcelain")).not.toContain(worktree);
+        expect(await readFile(join(repo, "task.txt"), "utf8")).toBe("original\n");
+      }
+      await expect(button(page, "清理工作树")).toHaveCount(0, { timeout: 2000 });
+      await expect(page.getByRole("button", { name: /合并到/ })).toHaveCount(0);
+    } finally {
+      await rm(repo, { recursive: true, force: true });
+    }
+  });
+}
+
+test("回复、会话编号复制与会话操作新建，剪贴板只写测试页内存", async ({ page }) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        async writeText(text) {
+          window.lastCopied = text;
+        },
+      },
+    }),
+  );
+  await page.goto("/c");
+  await chat(page, "整理计划");
+  await button(page, "复制回复内容").click();
+  expect(await page.evaluate(() => window.lastCopied)).toContain("ack: 整理计划");
+  await page.getByRole("link", { name: /整理计划/ }).hover();
+  await button(page, "对话操作").click();
+  await button(page, "复制会话 ID").click();
+  expect(await page.evaluate(() => window.lastCopied)).toBe(page.url().split("/").pop());
+  await button(page, "新建会话").click();
+  await expect(page).toHaveURL("/c");
+});
+
+test("临时 Git 仓库按快照撤销上一轮", async ({ page, request }) => {
+  const repo = await mkdtemp(join(tmpdir(), "ux-snapshot-"));
+  const git = (...args) =>
+    execFileSync("git", [
+      "-C",
+      repo,
+      "-c",
+      "user.name=QA",
+      "-c",
+      "user.email=qa@example.invalid",
+      "-c",
+      "commit.gpgsign=false",
+      ...args,
+    ]);
+  try {
+    git("init", "-q", "-b", "main");
+    const file = join(repo, "test.txt");
+    await writeFile(file, "before");
+    git("add", "test.txt");
+    git("commit", "-qm", "before");
+    const res = await request.post("/api/v1/chat/send", {
+      data: { prompt: "整理快照", cwd: repo, tier: "workhorse" },
+    });
+    const { thread_id, session_id } = await res.json();
+    await page.goto("/c/" + thread_id);
+    await expect(page.getByText(/ack: 整理快照/)).toBeVisible();
+    expect(git("rev-parse", "refs/alex/turns/" + session_id + "/1^{tree}").toString()).toBe(
+      git("rev-parse", "HEAD^{tree}").toString(),
+    );
+    await writeFile(file, "after");
+    git("commit", "-qam", "after");
+    await page.reload();
+    await button(page, "辅助信息与工程详情").click();
+    await page.getByRole("tab", { name: /输出内容/ }).click();
+    await button(page, "撤销上轮").first().click();
+    await expect.poll(() => readFile(file, "utf8")).toBe("before");
+  } finally {
+    await rm(repo, { recursive: true, force: true });
+  }
+});

@@ -22,3 +22,9 @@ Treat the Hub, paired Nodes and their operating-system accounts as trusted infra
 Protect the entire `$ALEX_HOME` tree on each host. Hub transcripts, artifacts, Brain history and SQLite records may contain sensitive content. Node workspaces, journals and credentials have their own lifecycle. Apply the same access controls to backups and exported diagnostics.
 
 If a device or credential is exposed, isolate the affected host, revoke the relevant Node credential, access token or session, and rotate any exposed provider secrets. Review recent runs and external tool activity before reconnecting. Revocation cannot recall data already copied to another machine or service.
+
+## Alex 3 deployment modes
+
+The default listener is loopback. Explicit non-loopback listeners without an owner origin permit read-only spectators. Restrict such listeners to an isolated network. For the private HTTPS site use `--owner-origin` with exact reverse proxy addresses in `--trusted-proxy`. A proxy can attest to HTTPS transport only. Direct traffic and forged forwarding headers do not establish an identity.
+
+The offline importer copies the active owner's unrestricted token verifiers and active session verifiers only on an explicit `--owner-access` request. Keep `owner-access.db` private. Browser sessions require HTTPS and use HTTP-only cookies. Authenticated writes from a browser require both an exact Origin and an explicit client header. Archived conversations and files are accessible only to the local owner and the authenticated private site. Archive import does not create instructions, grant access to a repository, or start a connector.

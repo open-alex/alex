@@ -1,0 +1,5 @@
+{"type":"system","subtype":"init","session_id":"cc-replay-001","model":"claude-model-replay"}
+{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Replay "}}}
+{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"OK"}}}
+{"type":"assistant","message":{"content":[{"type":"text","text":"Replay OK"}]}}
+{"type":"result","is_error":false,"result":"Replay OK","total_cost_usd":0.0042,"usage":{"input_tokens":120,"cache_creation_input_tokens":16,"cache_read_input_tokens":80,"output_tokens":12}}

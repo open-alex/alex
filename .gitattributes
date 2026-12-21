@@ -1,0 +1,4 @@
+# Vite output is regenerated from the typed source. Keep vendor string
+# literals byte-for-byte intact and review the source changes instead.
+internal/webui/dist/assets/*.js -diff linguist-generated=true
+internal/webui/dist/assets/*.css -diff linguist-generated=true

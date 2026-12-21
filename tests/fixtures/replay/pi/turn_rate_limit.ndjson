@@ -1,0 +1,2 @@
+{"type":"init","session_id":"pi-replay-429","model":"pi-model-replay"}
+{"type":"error","status":429,"message":"HTTP 429 rate limit exceeded (leaked-test-secret-should-redact)"}

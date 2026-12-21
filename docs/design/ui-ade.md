@@ -1,0 +1,53 @@
+# Alex Web ADE 交互与视觉设计规范（继承 Alex 2 与早期工作台的交互经验）
+
+> 状态：**设计评审稿（UI 前置门禁阶段；确认原型前不写正式 `web/` 业务代码）**
+> 交互原型见 [对话、事项与进度](prototypes/progress-context.html)。
+> 配套后端规范：[data-and-api-model.md](data-and-api-model.md) · [benchmark-and-eval.md](benchmark-and-eval.md) · [runtime-and-permissions.md](runtime-and-permissions.md)
+
+本文档基于本地已有的 **`Alex`**与 **`Steve`**两套实战代码库与设计评审产物提炼，明确**继承什么、主动砍掉什么、为什么这样收敛**，避免重演过往概念膨胀与返工。
+
+---
+
+## 一、对 Steve 与 Alex 的批判性取舍
+
+| 维度 | 继承自 **Alex v2（「石墨 + 点彩」）** | 继承自 **Steve** | **主动砍掉（避免历史包袱）** |
+|---|---|---|---|
+| **视觉与色彩系统** | 零彩度石墨中性灰底（浅 `#f2f2f2/#fbfbfb/#ffffff`；深 `#131313/#181818/#1b1b1b`）+ `light-dark()` 单处声明双主题；**全站图标严格扁平化、纯单色线性 SVG（`1.75px` 描边，`lucide-react`），禁止渐变方块、立体高光与 Unicode 符号**；品牌徽标采用 Alex 实际 `EntityTile.tsx` 的静默单色细边 `BrandTile`；状态仅用 1 行高柔底 `Badge`、`7px` 状态点、执行器色点（Claude `#d97757` / Codex `#6d5efc`）与蓝色点阵图表达；主行动与计数胶囊黑白反相 | 极简冷淡的卡片层级与细发丝分割线；桌面侧栏衬托 `inset 8px / radius 14px` 的主内容面板 | 砍掉 Steve 中过度泛滥的插件主题覆盖层与冗长 CSS 变量映射，也**禁止沿用 Alex 早期注释里残留的渐变实体方块（以 `EntityTile.tsx` 实际扁平单色代码为准）** |
+| **导航与信息架构** | 审批优先（`等我处理`）与 `总台` 双栏态势视图；`⌘K` 全局命令/检索面板；默认收起的右侧 `Inspector` 工程抽屉 | 桌面侧栏 **`⌘B` 折叠为图标轨**；手机端隐藏侧栏切换**底部 5 标签栏**；`Hero` 紧凑实时状态头；对话内嵌审批/决策卡 | **严禁照搬 Steve 25 个路由**（18 侧栏 + 7 附加）与 **Alex 9 个重叠一级分区**（同时存在 `runs`/`tasks`/`conversation`/`topics` 造成认知撕裂）；Alex `v0.1` 严格收敛为 **5 个一级分区** |
+| **以人为中心的信息层级** | 工具过程默认折叠成单行计数摘要（如「42 次工具调用」），异常与结论置顶；长输出截断并指向 `transcript_ref` | 会话主视口保持干净的 Markdown 阅读流，ID / `cli_resume_cmd` / 底层事件全部收进次级抽屉 | 禁止在主聊天区平铺原始 JSONRPC 事件、ULID 或无界工具流水 |
+| **工程质量门禁** | 三层令牌规范与 `check-design` 静态守卫理念（组件禁止硬编码色值/字面量） | `verify-steve` 验收口径：**深/浅双主题 × 1440/1066/390 三宽度**截图核对 | `v0.2` 前不引入 `mermaid`/`katex`/Office 解析等重依赖，按需延迟加载 |
+
+---
+
+## 二、5 分区信息架构（1:1 映射 `v0.1` 真实后端能力）
+
+左侧边栏（支持 `⌘B` 折叠为图标轨）固定为：**搜索（`⌘K`）→ 5 个主导航 → 语义实时快捷区（`等我处理` / `进行中` / `最近对话`）→ 底部账户与主题切换**。移动端（`≤ 767px`）收起侧栏，改为底部 5 Tab 栏。
+
+| 路由 | 名称 | 核心职责 | 对应真实 API |
+|---|---|---|---|
+| `/` | **总台** | 问候语 + 脉冲状态条 + `等我处理` 审批卡片（可直接批准/拒绝，实时释放并发槽位）+ `正在推进` 会话进度 + 右侧 360px 态势栏（`节点连接拓扑` / `90天蓝色点阵活动` / `活跃 Mission`）+ 底部全局输入框（自动分派或指定 Node/Harness） | `GET /api/v1/approvals`、`GET /api/v1/threads`、`GET /api/v1/nodes`、`POST /api/v1/chat/send` |
+| `/c/:threadId?` | **对话** | Steve 紧凑 `Hero` 状态头 + 干净的 Markdown 阅读流 + 折叠的工具过程条（如 `42 次工具调用`）+ `≤4000 tok` 截断报告卡 + 内嵌审批卡 + 输入框（运行中自动转为 `Steer` / 支持硬打断）+ 默认收起的右侧 **`Inspector` 工程抽屉**（`SessionID`、`cli_resume_cmd` 复制、`PrefixHash`/`ToolsHash`、UDS Socket、`worktree_path`、`journal.db` ack 游标） | `GET /api/v1/threads/{id}`、`POST /api/v1/threads/{id}/steer`、`POST /api/v1/threads/{id}/interrupt`、`POST /api/v1/approvals/{id}/resolve` |
+| `/missions/:id?` | **事项（Mission）** | 只追加不可删除的长程目标管理：**无删除按钮**；展示 `rev.1 → rev.N` 修订时间线、受限 `WorkingStateLedger`（`≤500 tok`）、关联 Task 列表，以及「追加修订（Revise）」表单 | `POST /api/v1/missions`、`GET /api/v1/missions/{id}`、`POST /api/v1/missions/{id}/revise`（待补 `GET /api/v1/missions` 列表接口） |
+| `/nodes` | **节点** | 双节点/多节点连接拓扑、`host-a`/`devbox` 在线状态、标签（`role`/`os`/`gpu`）、支持 Harness（`cc`/`codex`/`fake`）、并发槽位占用、`journal.db` 同步游标与配对指引（`alex node pair/up`） | `GET /api/v1/nodes`、`POST /api/v1/nodes/pair` |
+| `/telemetry` | **可观测** | Token 分项构成（Input / Cache Read / Cache Write / Output）、`Prefix Cache` 复用率、Totals-Over-Totals 全局效率比（`W/τ`、`W/A`）与 `suite_v1` 基准通过 badge | `GET /api/v1/telemetry`（Eval 基线来自 `evals/results/baseline_v0.1.json`） |
+| `⌘K` | **全局检索** | 实时调用 FTS5 全文搜索历史消息与快捷跳转（线程 / 事项 / 节点 / 主题切换 / 折叠侧栏） | `GET /api/v1/search?q=...` |
+
+> **刻意推迟到 `v0.2+` 的能力**（不在 `v0.1` 正式 UI 中画空壳菜单）：飞书渠道管理、知识库浏览、日程/邮件、插件市场、右侧 Git 文件树与逐行 Diff 审查器（待节点授权文件读取 API 落地后再接入）。
+
+---
+
+## 三、正式编码前的 3 项最小 Hub API 增补
+
+原型确认后启动 `web/` 实现时，仅需在 `internal/hub/server.go` 增补以下 3 个小接口，无需改动核心领域模型：
+
+1. **`GET /api/v1/missions`**：返回 Mission 列表与当前 `current_revision_no`、`ledger` 摘要（支撑 `/missions` 列表页与总台「活跃 Mission」卡片）。
+2. **扩充 `GET /api/v1/threads/{id}` 响应**：附带该 Thread 的最新 `session` 元数据（`id`、`harness`、`model`、`cli_resume_cmd`、`worktree_path`、`prefix_hash`、`tools_hash`、`ledger`、`status`）以及关联的 `approvals`，供右侧 `Inspector` 抽屉展示。
+3. **`GET /api/v1/events`（SSE）**：推送会话状态变更、流式文本增量、新审批与节点上下线事件，替代高频轮询。
+
+---
+
+## 四、正式前端技术栈与构建部署（待原型确认后执行）
+
+- **栈选型**（与 `Alex` 一致，复用你最熟悉的工程体系）：`React 19` + `TypeScript` + `Vite 6` + `Tailwind CSS v4` + `Radix UI` + `wouter` + `@tanstack/react-query`。
+- **单二进制交付**：`web/dist` 通过 Go `embed.FS` 打进 `./bin/alex`，由 `alex hub serve` 在同一端口（默认 `127.0.0.1:9740`）托管静态资源与 `/api/v1/*`，零额外部署依赖。
+- **验收标准**：迁移 `Alex` 的 `tokens.css` 三层约束与 `check-design` 检查脚本，完成后按 `verify-steve` 口径在 **浅色 / 深色 × 1440 / 1066 / 390** 共 6 种视口下截图核验。

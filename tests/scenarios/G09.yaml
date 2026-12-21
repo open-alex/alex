@@ -1,0 +1,9 @@
+id: G09
+title: 同目录写入隔离
+target_version: v0.1
+fidelity: [S, L]
+timeout: 40s
+steps:
+  - action: workdir_concurrency
+assertions:
+  - Git 并发派生工作树，非 Git 写入排队，真实快照可查

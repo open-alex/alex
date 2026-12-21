@@ -1,0 +1,556 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"strings"
+	"time"
+
+	"github.com/open-alex/alex/internal/domain"
+)
+
+func (s *Store) UpsertChat(ctx context.Context, c domain.Chat) (domain.Chat, error) {
+	if c.ID == "" {
+		c.ID = domain.ChatID(domain.NewID("cht"))
+	}
+	if c.CreatedAt.IsZero() {
+		c.CreatedAt = time.Now().UTC()
+	}
+	_, err := s.writer.ExecContext(ctx,
+		`INSERT INTO chats(id, channel, external_chat_id, agent_id, persona_id, active_thread_id, created_at)
+		 VALUES(?, ?, ?, ?, ?, ?, ?)
+		 ON CONFLICT(channel, external_chat_id) DO UPDATE SET agent_id=excluded.agent_id`,
+		string(c.ID), c.Channel, c.ExternalChatID, string(c.AgentID), string(c.PersonaID), string(c.ActiveThreadID), c.CreatedAt.UTC().Format(time.RFC3339Nano),
+	)
+	if err != nil {
+		return c, err
+	}
+	var id, aid, pid, act, ts string
+	err = s.reader.QueryRowContext(ctx,
+		`SELECT id, agent_id, persona_id, active_thread_id, created_at FROM chats WHERE channel=? AND external_chat_id=?`,
+		c.Channel, c.ExternalChatID,
+	).Scan(&id, &aid, &pid, &act, &ts)
+	if err != nil {
+		return c, err
+	}
+	c.ID = domain.ChatID(id)
+	c.AgentID = domain.AgentID(aid)
+	c.PersonaID = domain.PersonaID(pid)
+	c.ActiveThreadID = domain.ThreadID(act)
+	c.CreatedAt = parseTime(ts)
+	return c, nil
+}
+
+func (s *Store) CreateThread(ctx context.Context, th domain.Thread) (domain.Thread, error) {
+	if th.ID == "" {
+		th.ID = domain.ThreadID(domain.NewID("thr"))
+	}
+	now := time.Now().UTC()
+	if th.CreatedAt.IsZero() {
+		th.CreatedAt = now
+	}
+	if th.UpdatedAt.IsZero() {
+		th.UpdatedAt = now
+	}
+	if th.Status == "" {
+		th.Status = "open"
+	}
+	if th.SlotState == "" {
+		th.SlotState = domain.SlotIdle
+	}
+	_, err := s.writer.ExecContext(ctx,
+		`INSERT INTO threads(id, chat_id, agent_id, persona_id, mission_id, target_node_id, workdir_id, title, status, slot_state, queue_rank, created_at, updated_at)
+		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		string(th.ID), string(th.ChatID), string(th.AgentID), string(th.PersonaID), string(th.MissionID),
+		string(th.TargetNodeID), string(th.WorkdirID), th.Title, th.Status, string(th.SlotState), th.QueueRank,
+		th.CreatedAt.UTC().Format(time.RFC3339Nano), th.UpdatedAt.UTC().Format(time.RFC3339Nano),
+	)
+	return th, err
+}
+
+func (s *Store) UpdateThreadState(ctx context.Context, id domain.ThreadID, slotState domain.SlotState, status string) error {
+	_, err := s.writer.ExecContext(ctx,
+		`UPDATE threads SET slot_state=?, status=COALESCE(NULLIF(?, ''), status), updated_at=? WHERE id=?`,
+		string(slotState), status, nowRFC3339(), string(id),
+	)
+	return err
+}
+
+func (s *Store) GetThread(ctx context.Context, id domain.ThreadID) (domain.Thread, error) {
+	var th domain.Thread
+	var tid, cid, aid, pid, mid, nid, wid, ss, cAt, uAt string
+	err := s.reader.QueryRowContext(ctx,
+		`SELECT id, chat_id, agent_id, persona_id, mission_id, target_node_id, workdir_id, title, status, slot_state, queue_rank, created_at, updated_at
+		 FROM threads WHERE id=?`, string(id),
+	).Scan(&tid, &cid, &aid, &pid, &mid, &nid, &wid, &th.Title, &th.Status, &ss, &th.QueueRank, &cAt, &uAt)
+	if err != nil {
+		return th, err
+	}
+	th.Title = legacyFeishuTitle(th.Title)
+	th.ID = domain.ThreadID(tid)
+	th.ChatID = domain.ChatID(cid)
+	th.AgentID = domain.AgentID(aid)
+	th.PersonaID = domain.PersonaID(pid)
+	th.MissionID = domain.MissionID(mid)
+	th.TargetNodeID = domain.NodeID(nid)
+	th.WorkdirID = domain.WorkdirID(wid)
+	th.SlotState = domain.SlotState(ss)
+	th.CreatedAt = parseTime(cAt)
+	th.UpdatedAt = parseTime(uAt)
+	return th, nil
+}
+
+const threadColumns = `id, chat_id, agent_id, persona_id, mission_id, target_node_id, workdir_id, title, status, slot_state, queue_rank, created_at, updated_at`
+
+func (s *Store) ListThreads(ctx context.Context, limit int) ([]domain.Thread, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	return s.queryThreads(ctx, `SELECT `+threadColumns+` FROM threads ORDER BY rtrim(updated_at,'Z') DESC,rowid DESC LIMIT ?`, limit)
+}
+
+// SidebarThreads keeps long-running work and pending decisions reachable
+// even when the recent conversation window is full of finished chats.
+func (s *Store) SidebarThreads(ctx context.Context) ([]domain.Thread, error) {
+	return s.queryThreads(ctx, `SELECT `+threadColumns+` FROM threads
+		WHERE id IN (SELECT id FROM threads ORDER BY rtrim(updated_at,'Z') DESC,rowid DESC LIMIT 50)
+		OR status IN ('running','starting','queued','waiting_approval','outcome_unknown','paused_quota')
+		OR id IN (SELECT thread_id FROM approvals WHERE status='pending')
+		OR id IN (SELECT json_extract(w.control_json,'$.thread_id')
+			FROM mission_workspace w JOIN missions m ON m.id=w.mission_id
+			WHERE w.control_json<>'' AND m.status NOT IN ('completed','archived')
+			AND json_extract(w.control_json,'$.revision')=m.current_revision_no
+			AND (json_extract(w.control_json,'$.wait_id') IS NOT NULL
+				OR json_extract(w.control_json,'$.asked')=1
+				OR json_extract(w.control_json,'$.phase') IN ('working','checking','repairing','closing','queued')))
+		ORDER BY rtrim(updated_at,'Z') DESC,rowid DESC`)
+}
+
+func (s *Store) ProgressThreads(ctx context.Context) ([]domain.Thread, error) {
+	return s.queryThreads(ctx, `SELECT `+threadColumns+` FROM threads
+		WHERE status IN ('running','starting','queued','waiting_approval','outcome_unknown','paused_quota')
+		OR id IN (SELECT thread_id FROM approvals WHERE status='pending')
+		OR id IN (SELECT id FROM threads WHERE mission_id='' AND status IN ('completed','failed','interrupted')
+			ORDER BY rtrim(updated_at,'Z') DESC,rowid DESC LIMIT 15)
+		ORDER BY rtrim(updated_at,'Z') DESC,rowid DESC`)
+}
+
+// ListFeishuThreads uses the original reply destinations, including records from
+// before this release. Filter before limiting: unrelated CLI turns must not evict
+// a warm DM. Don't resume a legacy thread shared between different audiences.
+func (s *Store) ListFeishuThreads(ctx context.Context, chatID, chatType, topicID, ownerScope string, limit int) ([]domain.Thread, error) {
+	if chatID == "" || chatType == "" {
+		return nil, nil
+	}
+	return s.queryThreads(ctx, `SELECT `+threadColumns+` FROM threads
+	WHERE chat_id IN (SELECT id FROM chats WHERE channel='feishu') AND id IN (
+		SELECT thread_id FROM outbox
+		WHERE channel='feishu' AND thread_id <> ''
+		GROUP BY thread_id
+		HAVING MIN(CASE WHEN json_valid(payload_json) THEN
+			CASE WHEN json_extract(payload_json,'$.chat_id')=?
+			 AND json_extract(payload_json,'$.chat_type')=?
+			 AND COALESCE(json_extract(payload_json,'$.feishu_thread_id'),'')=?
+			 AND COALESCE(json_extract(payload_json,'$.owner_scope'),'') IN ('',?)
+			 THEN 1 ELSE 0 END
+			ELSE 0 END)=1
+	) ORDER BY rtrim(updated_at,'Z') DESC, rowid DESC LIMIT ?`, chatID, chatType, topicID, ownerScope, limit)
+}
+
+func (s *Store) queryThreads(ctx context.Context, query string, args ...any) ([]domain.Thread, error) {
+	rows, err := s.reader.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []domain.Thread
+	for rows.Next() {
+		var th domain.Thread
+		var tid, cid, aid, pid, mid, nid, wid, ss, cAt, uAt string
+		if err := rows.Scan(&tid, &cid, &aid, &pid, &mid, &nid, &wid, &th.Title, &th.Status, &ss, &th.QueueRank, &cAt, &uAt); err != nil {
+			return nil, err
+		}
+		th.Title = legacyFeishuTitle(th.Title)
+		th.ID = domain.ThreadID(tid)
+		th.ChatID = domain.ChatID(cid)
+		th.AgentID = domain.AgentID(aid)
+		th.PersonaID = domain.PersonaID(pid)
+		th.MissionID = domain.MissionID(mid)
+		th.TargetNodeID = domain.NodeID(nid)
+		th.WorkdirID = domain.WorkdirID(wid)
+		th.SlotState = domain.SlotState(ss)
+		th.CreatedAt = parseTime(cAt)
+		th.UpdatedAt = parseTime(uAt)
+		out = append(out, th)
+	}
+	return out, rows.Err()
+}
+
+// All stored times are UTC. Drop the trailing Z for ordering only: with
+// RFC3339Nano's variable precision, .12Z otherwise sorts after .123Z.
+// Preserve the exact nanoseconds and break ties by insertion order.
+func (s *Store) GetLatestSessionByThread(ctx context.Context, threadID domain.ThreadID) (domain.Session, error) {
+	var id string
+	err := s.reader.QueryRowContext(ctx,
+		`SELECT id FROM sessions WHERE thread_id=? ORDER BY rtrim(updated_at,'Z') DESC, rtrim(created_at,'Z') DESC, rowid DESC LIMIT 1`,
+		string(threadID),
+	).Scan(&id)
+	if err != nil {
+		return domain.Session{}, err
+	}
+	return s.GetSession(ctx, domain.SessionID(id))
+}
+
+func (s *Store) CreateSession(ctx context.Context, sess domain.Session) (domain.Session, error) {
+	if sess.ID == "" {
+		sess.ID = domain.SessionID(domain.NewID("ses"))
+	}
+	now := time.Now().UTC()
+	if sess.CreatedAt.IsZero() {
+		sess.CreatedAt = now
+	}
+	if sess.UpdatedAt.IsZero() {
+		sess.UpdatedAt = now
+	}
+	if sess.Status == "" {
+		sess.Status = domain.SessionStarting
+	}
+	scopesBytes, _ := json.Marshal(sess.ScopeRoots)
+	ledgerBytes, _ := json.Marshal(sess.Ledger)
+	_, err := s.writer.ExecContext(ctx,
+		`INSERT INTO sessions(id, thread_id, node_id, harness, model, effort, tier, handoff_from_session_id, permission_mode, cwd, worktree_path, scope_roots_json, status, cli_session_ref, cli_resume_cmd, prefix_hash, tools_hash, ledger_json, created_at, updated_at)
+		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		string(sess.ID), string(sess.ThreadID), string(sess.NodeID), string(sess.Harness), sess.Model, sess.Effort,
+		sess.Tier, string(sess.HandoffFromSessionID),
+		string(sess.PermissionMode), sess.CWD, sess.WorktreePath, string(scopesBytes), string(sess.Status),
+		sess.CLISessionRef, sess.CLIResumeCmd, sess.PrefixHash, sess.ToolsHash, string(ledgerBytes),
+		sess.CreatedAt.UTC().Format(time.RFC3339Nano), sess.UpdatedAt.UTC().Format(time.RFC3339Nano),
+	)
+	return sess, err
+}
+
+func (s *Store) UpdateSessionStatusOnly(ctx context.Context, id domain.SessionID, status domain.SessionStatus) error {
+	_, err := s.writer.ExecContext(ctx,
+		`UPDATE sessions SET status=?, updated_at=? WHERE id=?`,
+		string(status), nowRFC3339(), string(id),
+	)
+	return err
+}
+
+func (s *Store) UpdateSessionStatus(ctx context.Context, id domain.SessionID, status domain.SessionStatus, cliRef, resumeCmd, worktreePath string) error {
+	_, err := s.writer.ExecContext(ctx,
+		`UPDATE sessions SET
+			status = ?,
+			cli_session_ref = COALESCE(NULLIF(?, ''), cli_session_ref),
+			cli_resume_cmd = COALESCE(NULLIF(?, ''), cli_resume_cmd),
+			worktree_path = COALESCE(NULLIF(?, ''), worktree_path),
+			updated_at = ?
+		 WHERE id = ?`,
+		string(status), cliRef, resumeCmd, worktreePath, nowRFC3339(), string(id),
+	)
+	return err
+}
+
+func (s *Store) GetSession(ctx context.Context, id domain.SessionID) (domain.Session, error) {
+	var sess domain.Session
+	var sid, tid, nid, hk, hf, pm, scopesJSON, st, ledgerJSON, cAt, uAt string
+	err := s.reader.QueryRowContext(ctx,
+		`SELECT id, thread_id, node_id, harness, model, effort, tier, handoff_from_session_id, permission_mode, cwd, worktree_path, scope_roots_json, status, cli_session_ref, cli_resume_cmd, prefix_hash, tools_hash, ledger_json, created_at, updated_at
+		 FROM sessions WHERE id=?`, string(id),
+	).Scan(&sid, &tid, &nid, &hk, &sess.Model, &sess.Effort, &sess.Tier, &hf, &pm, &sess.CWD, &sess.WorktreePath,
+		&scopesJSON, &st, &sess.CLISessionRef, &sess.CLIResumeCmd, &sess.PrefixHash, &sess.ToolsHash, &ledgerJSON, &cAt, &uAt)
+	if err != nil {
+		return sess, err
+	}
+	sess.ID = domain.SessionID(sid)
+	sess.ThreadID = domain.ThreadID(tid)
+	sess.NodeID = domain.NodeID(nid)
+	sess.Harness = domain.HarnessKind(hk)
+	sess.HandoffFromSessionID = domain.SessionID(hf)
+	sess.PermissionMode = domain.PermissionMode(pm)
+	sess.Status = domain.SessionStatus(st)
+	_ = json.Unmarshal([]byte(scopesJSON), &sess.ScopeRoots)
+	_ = json.Unmarshal([]byte(ledgerJSON), &sess.Ledger)
+	sess.Ledger.ActiveTask = legacyFeishuText(sess.Ledger.ActiveTask)
+	sess.Ledger.Objective = legacyFeishuTitle(sess.Ledger.Objective)
+	sess.CreatedAt = parseTime(cAt)
+	sess.UpdatedAt = parseTime(uAt)
+	return sess, nil
+}
+
+func (s *Store) ListSessionsByNode(ctx context.Context, nodeID domain.NodeID, limit int) ([]domain.Session, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+	rows, err := s.reader.QueryContext(ctx,
+		`SELECT id, thread_id, node_id, harness, model, effort, tier, handoff_from_session_id, permission_mode, cwd, worktree_path, scope_roots_json, status, cli_session_ref, cli_resume_cmd, prefix_hash, tools_hash, ledger_json, created_at, updated_at
+		 FROM sessions WHERE node_id=? ORDER BY rtrim(created_at,'Z') DESC, rowid DESC LIMIT ?`, string(nodeID), limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := make([]domain.Session, 0)
+	for rows.Next() {
+		var sess domain.Session
+		var sid, tid, nid, hk, hf, pm, scopesJSON, st, ledgerJSON, cAt, uAt string
+		if err := rows.Scan(&sid, &tid, &nid, &hk, &sess.Model, &sess.Effort, &sess.Tier, &hf, &pm, &sess.CWD, &sess.WorktreePath,
+			&scopesJSON, &st, &sess.CLISessionRef, &sess.CLIResumeCmd, &sess.PrefixHash, &sess.ToolsHash, &ledgerJSON, &cAt, &uAt); err != nil {
+			return nil, err
+		}
+		sess.ID = domain.SessionID(sid)
+		sess.ThreadID = domain.ThreadID(tid)
+		sess.NodeID = domain.NodeID(nid)
+		sess.Harness = domain.HarnessKind(hk)
+		sess.HandoffFromSessionID = domain.SessionID(hf)
+		sess.PermissionMode = domain.PermissionMode(pm)
+		sess.Status = domain.SessionStatus(st)
+		_ = json.Unmarshal([]byte(scopesJSON), &sess.ScopeRoots)
+		_ = json.Unmarshal([]byte(ledgerJSON), &sess.Ledger)
+		sess.Ledger.ActiveTask = legacyFeishuText(sess.Ledger.ActiveTask)
+		sess.Ledger.Objective = legacyFeishuTitle(sess.Ledger.Objective)
+		sess.CreatedAt = parseTime(cAt)
+		sess.UpdatedAt = parseTime(uAt)
+		out = append(out, sess)
+	}
+	return out, rows.Err()
+}
+
+type messageWriter interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}
+
+func (s *Store) AppendMessage(ctx context.Context, m domain.Message) (domain.Message, error) {
+	return appendMessage(ctx, s.writer, m)
+}
+
+// A receipt must not promise a handover that cannot be read after restart.
+func (s *Store) AppendReceipt(ctx context.Context, th domain.Thread, prompt, text string, coverage json.RawMessage) error {
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, m := range []domain.Message{
+		{ThreadID: th.ID, ChatID: th.ChatID, SenderID: "web", SenderType: "user", Direction: "inbound", Content: prompt},
+		{ThreadID: th.ID, ChatID: th.ChatID, SenderID: "Alex", SenderType: "assistant", Direction: "outbound", Content: text},
+	} {
+		if _, err = appendMessage(ctx, tx, m); err != nil {
+			return err
+		}
+	}
+	if len(coverage) > 0 {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO system_state(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, coverageKey(th.ID), string(coverage)); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func coverageKey(id domain.ThreadID) string { return "owner_coverage:" + string(id) }
+func (s *Store) Coverage(ctx context.Context, id domain.ThreadID) (string, error) {
+	return s.GetSystemState(ctx, coverageKey(id))
+}
+
+func appendMessage(ctx context.Context, db messageWriter, m domain.Message) (domain.Message, error) {
+	if m.ID == "" {
+		m.ID = domain.MessageID(domain.NewID("msg"))
+	}
+	if m.CreatedAt.IsZero() {
+		m.CreatedAt = time.Now().UTC()
+	}
+	bounded, truncated, toks := domain.BoundTaskReport(m.Content, m.TranscriptRef)
+	m.Content = bounded
+	m.Truncated = m.Truncated || truncated
+	if m.TokenEstimate == 0 {
+		m.TokenEstimate = toks
+	}
+	trInt, recInt := 0, 0
+	if m.Truncated {
+		trInt = 1
+	}
+	if m.Recalled {
+		recInt = 1
+	}
+	attBytes := []byte("[]")
+	if len(m.Attachments) > 0 {
+		if b, err := json.Marshal(m.Attachments); err == nil {
+			attBytes = b
+		}
+	}
+	_, err := db.ExecContext(ctx,
+		`INSERT INTO messages(id, chat_id, thread_id, session_id, sender_type, sender_id, direction, content, attachments_json, external_msg_id, recalled, truncated, transcript_ref, token_estimate, created_at)
+		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		string(m.ID), string(m.ChatID), string(m.ThreadID), string(m.SessionID),
+		m.SenderType, m.SenderID, m.Direction, m.Content, string(attBytes), m.ExternalMsgID, recInt, trInt, m.TranscriptRef, m.TokenEstimate,
+		m.CreatedAt.UTC().Format(time.RFC3339Nano),
+	)
+	return m, err
+}
+
+func (s *Store) GetMessageByExternalID(ctx context.Context, externalMsgID string) (domain.Message, error) {
+	var m domain.Message
+	var mid, cid, tid, sid, attJSON, cAt string
+	var trInt, recInt int
+	err := s.reader.QueryRowContext(ctx,
+		`SELECT id, chat_id, thread_id, session_id, sender_type, sender_id, direction, content, COALESCE(attachments_json, '[]'), external_msg_id, recalled, truncated, transcript_ref, token_estimate, created_at
+		 FROM messages WHERE external_msg_id=? LIMIT 1`,
+		externalMsgID,
+	).Scan(&mid, &cid, &tid, &sid, &m.SenderType, &m.SenderID, &m.Direction, &m.Content, &attJSON, &m.ExternalMsgID, &recInt, &trInt, &m.TranscriptRef, &m.TokenEstimate, &cAt)
+	if err != nil {
+		return m, err
+	}
+	m.ID = domain.MessageID(mid)
+	m.ChatID = domain.ChatID(cid)
+	m.ThreadID = domain.ThreadID(tid)
+	m.SessionID = domain.SessionID(sid)
+	if attJSON != "" && attJSON != "[]" {
+		_ = json.Unmarshal([]byte(attJSON), &m.Attachments)
+	}
+	m.Recalled = recInt != 0
+	m.Truncated = trInt != 0
+	if m.Recalled {
+		m.Content = ""
+	}
+	m.CreatedAt = parseTime(cAt)
+	readConversationMessage(&m)
+	return m, nil
+}
+
+// RecallMessageByExternalID hides recalled message content in DB & Web ADE and removes it from FTS5.
+func (s *Store) RecallMessageByExternalID(ctx context.Context, externalMsgID string) (domain.Message, error) {
+	m, err := s.GetMessageByExternalID(ctx, externalMsgID)
+	if err != nil {
+		return m, err
+	}
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return m, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `UPDATE messages SET recalled=1, content='' WHERE id=?`, string(m.ID)); err != nil {
+		return m, err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM messages_fts WHERE message_id=?`, string(m.ID)); err != nil {
+		return m, err
+	}
+	if err := tx.Commit(); err != nil {
+		return m, err
+	}
+	m.Recalled = true
+	m.Content = ""
+	return m, nil
+}
+
+func (s *Store) ListMessages(ctx context.Context, threadID domain.ThreadID, limit int) ([]domain.Message, error) {
+	return s.MessageWindow(ctx, threadID, limit, "")
+}
+
+// Keep long conversations bounded while allowing direct links to older runs.
+func (s *Store) MessageWindow(ctx context.Context, threadID domain.ThreadID, limit int, reply string) ([]domain.Message, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	rows, err := s.reader.QueryContext(ctx,
+		`SELECT id,chat_id,thread_id,session_id,sender_type,sender_id,direction,content,COALESCE(attachments_json,'[]'),external_msg_id,recalled,truncated,transcript_ref,token_estimate,created_at
+  FROM messages WHERE rowid IN (SELECT rowid FROM messages WHERE thread_id=? AND (?='' OR rowid<=COALESCE((SELECT rowid FROM messages WHERE id=? AND thread_id=?),9223372036854775807))
+  ORDER BY rowid DESC LIMIT ?) ORDER BY rtrim(created_at,'Z'),rowid`, threadID, reply, reply, threadID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []domain.Message
+	for rows.Next() {
+		var m domain.Message
+		var mid, cid, tid, sid, attJSON, cAt string
+		var trInt, recInt int
+		if err := rows.Scan(&mid, &cid, &tid, &sid, &m.SenderType, &m.SenderID, &m.Direction, &m.Content, &attJSON, &m.ExternalMsgID, &recInt, &trInt, &m.TranscriptRef, &m.TokenEstimate, &cAt); err != nil {
+			return nil, err
+		}
+		m.ID = domain.MessageID(mid)
+		m.ChatID = domain.ChatID(cid)
+		m.ThreadID = domain.ThreadID(tid)
+		m.SessionID = domain.SessionID(sid)
+		if attJSON != "" && attJSON != "[]" {
+			_ = json.Unmarshal([]byte(attJSON), &m.Attachments)
+		}
+		m.Recalled = recInt != 0
+		m.Truncated = trInt != 0
+		if m.Recalled {
+			m.Content = ""
+		}
+		m.CreatedAt = parseTime(cAt)
+		readConversationMessage(&m)
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) SearchMessagesFTS(ctx context.Context, query string, limit int) ([]domain.Message, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+	rows, err := s.reader.QueryContext(ctx,
+		`SELECT m.id, m.chat_id, m.thread_id, m.session_id, m.sender_type, m.sender_id, m.direction, m.content, m.external_msg_id, m.recalled, m.truncated, m.transcript_ref, m.token_estimate, m.created_at,
+		 CASE WHEN m.sender_type='user' AND m.sender_id IN ('feishu','handoff') AND instr(m.content, '<external_data nonce=') > 0
+		      THEN highlight(messages_fts,2,char(1),char(2)) ELSE '' END
+		 FROM messages_fts f
+		 JOIN messages m ON m.id = f.message_id
+		 WHERE messages_fts MATCH ? AND m.recalled = 0
+		 ORDER BY rtrim(m.created_at,'Z') DESC,m.rowid DESC`,
+		query,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []domain.Message
+	for len(out) < limit && rows.Next() {
+		var m domain.Message
+		var mid, cid, tid, sid, cAt, highlighted string
+		var trInt, recInt int
+		if err := rows.Scan(&mid, &cid, &tid, &sid, &m.SenderType, &m.SenderID, &m.Direction, &m.Content, &m.ExternalMsgID, &recInt, &trInt, &m.TranscriptRef, &m.TokenEstimate, &cAt, &highlighted); err != nil {
+			return nil, err
+		}
+		m.ID = domain.MessageID(mid)
+		m.ChatID = domain.ChatID(cid)
+		m.ThreadID = domain.ThreadID(tid)
+		m.SessionID = domain.SessionID(sid)
+		m.Recalled = recInt != 0
+		m.Truncated = trInt != 0
+		m.CreatedAt = parseTime(cAt)
+		// Discard hits that only matched invisible history, before counting the limit.
+		raw := m.Content
+		readConversationMessage(&m)
+		if raw != m.Content {
+			start := strings.Index(raw, m.Content)
+			if start >= 0 && !hasVisibleMatch(highlighted, start, start+len(m.Content)) {
+				continue
+			}
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// LinkMissionThread changes organization only. Never move a thread between
+// missions or update its recency (Feishu uses that to select a warm thread).
+func (s *Store) LinkMissionThread(ctx context.Context, mid domain.MissionID, tid domain.ThreadID) (bool, error) {
+	return linkMissionThread(ctx, s.writer, mid, tid)
+}
+func linkMissionThread(ctx context.Context, db messageWriter, mid domain.MissionID, tid domain.ThreadID) (bool, error) {
+	r, err := db.ExecContext(ctx, `UPDATE threads SET mission_id=?
+ WHERE id=? AND (mission_id=? OR (mission_id='' AND slot_state IN ('idle','released')))
+ AND EXISTS(SELECT 1 FROM missions WHERE id=? AND agent_id=threads.agent_id AND status NOT IN ('archived','completed'))
+ AND EXISTS(SELECT 1 FROM chats WHERE id=threads.chat_id AND trust_domain='owner')`, mid, tid, mid, mid)
+	if err != nil {
+		return false, err
+	}
+	n, err := r.RowsAffected()
+	return n == 1, err
+}
+
+func (s *Store) ListMissionThreads(ctx context.Context, mid domain.MissionID) ([]domain.Thread, error) {
+	return s.queryThreads(ctx, `SELECT `+threadColumns+` FROM threads WHERE mission_id=? ORDER BY rtrim(updated_at,'Z') DESC,rowid DESC`, mid)
+}

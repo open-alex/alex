@@ -1,0 +1,394 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/open-alex/alex/internal/domain"
+)
+
+func nowRFC3339() string {
+	return time.Now().UTC().Format(time.RFC3339Nano)
+}
+
+func parseTime(s string) time.Time {
+	t, _ := time.Parse(time.RFC3339Nano, s)
+	return t
+}
+
+func (s *Store) GetSystemState(ctx context.Context, key string) (string, error) {
+	var val string
+	err := s.reader.QueryRowContext(ctx, `SELECT value FROM system_state WHERE key=?`, key).Scan(&val)
+	return val, err
+}
+
+func (s *Store) SetSystemState(ctx context.Context, key, value string) error {
+	_, err := s.writer.ExecContext(ctx,
+		`INSERT INTO system_state(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`,
+		key, value,
+	)
+	return err
+}
+
+func (s *Store) CreateAgent(ctx context.Context, a domain.Agent) error {
+	if a.ID == "" {
+		a.ID = domain.AgentID(domain.NewID("agt"))
+	}
+	if a.SlotCap <= 0 {
+		a.SlotCap = 2
+	}
+	if a.CreatedAt.IsZero() {
+		a.CreatedAt = time.Now().UTC()
+	}
+	_, err := s.writer.ExecContext(ctx,
+		`INSERT INTO agents(id, name, system_prompt, default_persona_id, default_model, slot_cap, created_at)
+		 VALUES(?, ?, ?, ?, ?, ?, ?)`,
+		string(a.ID), a.Name, a.SystemPrompt, string(a.DefaultPersonaID), a.DefaultModel, a.SlotCap, a.CreatedAt.UTC().Format(time.RFC3339Nano),
+	)
+	return err
+}
+
+func (s *Store) GetAgentByName(ctx context.Context, name string) (domain.Agent, error) {
+	var a domain.Agent
+	var id, defP, ts string
+	err := s.reader.QueryRowContext(ctx,
+		`SELECT id, name, system_prompt, default_persona_id, default_model, slot_cap, created_at FROM agents WHERE name=?`,
+		name,
+	).Scan(&id, &a.Name, &a.SystemPrompt, &defP, &a.DefaultModel, &a.SlotCap, &ts)
+	if err != nil {
+		return a, err
+	}
+	a.ID = domain.AgentID(id)
+	a.DefaultPersonaID = domain.PersonaID(defP)
+	a.CreatedAt = parseTime(ts)
+	return a, nil
+}
+
+func (s *Store) GetAgent(ctx context.Context, id domain.AgentID) (domain.Agent, error) {
+	var a domain.Agent
+	var aid, defP, ts string
+	err := s.reader.QueryRowContext(ctx,
+		`SELECT id, name, system_prompt, default_persona_id, default_model, slot_cap, created_at FROM agents WHERE id=?`,
+		string(id),
+	).Scan(&aid, &a.Name, &a.SystemPrompt, &defP, &a.DefaultModel, &a.SlotCap, &ts)
+	if err != nil {
+		return a, err
+	}
+	a.ID = domain.AgentID(aid)
+	a.DefaultPersonaID = domain.PersonaID(defP)
+	a.CreatedAt = parseTime(ts)
+	return a, nil
+}
+
+func (s *Store) CreatePersona(ctx context.Context, p domain.Persona) error {
+	if p.ID == "" {
+		p.ID = domain.PersonaID(domain.NewID("per"))
+	}
+	if p.CreatedAt.IsZero() {
+		p.CreatedAt = time.Now().UTC()
+	}
+	allowBytes, _ := json.Marshal(p.ToolAllow)
+	_, err := s.writer.ExecContext(ctx,
+		`INSERT INTO personas(id, agent_id, name, style_prompt, tool_allow_json, response_budget_tokens, created_at)
+		 VALUES(?, ?, ?, ?, ?, ?, ?)`,
+		string(p.ID), string(p.AgentID), p.Name, p.StylePrompt, string(allowBytes), p.ResponseBudgetTokens, p.CreatedAt.UTC().Format(time.RFC3339Nano),
+	)
+	return err
+}
+
+func (s *Store) GetPersona(ctx context.Context, id domain.PersonaID) (domain.Persona, error) {
+	var p domain.Persona
+	var pid, aid, allowJSON, ts string
+	err := s.reader.QueryRowContext(ctx,
+		`SELECT id, agent_id, name, style_prompt, tool_allow_json, response_budget_tokens, created_at FROM personas WHERE id=?`,
+		string(id),
+	).Scan(&pid, &aid, &p.Name, &p.StylePrompt, &allowJSON, &p.ResponseBudgetTokens, &ts)
+	if err != nil {
+		return p, err
+	}
+	p.ID = domain.PersonaID(pid)
+	p.AgentID = domain.AgentID(aid)
+	_ = json.Unmarshal([]byte(allowJSON), &p.ToolAllow)
+	p.CreatedAt = parseTime(ts)
+	return p, nil
+}
+
+func (s *Store) GetPersonaByName(ctx context.Context, agentID domain.AgentID, name string) (domain.Persona, error) {
+	var p domain.Persona
+	var pid, aid, allowJSON, ts string
+	err := s.reader.QueryRowContext(ctx,
+		`SELECT id, agent_id, name, style_prompt, tool_allow_json, response_budget_tokens, created_at FROM personas WHERE agent_id=? AND name=?`,
+		string(agentID), name,
+	).Scan(&pid, &aid, &p.Name, &p.StylePrompt, &allowJSON, &p.ResponseBudgetTokens, &ts)
+	if err != nil {
+		return p, err
+	}
+	p.ID = domain.PersonaID(pid)
+	p.AgentID = domain.AgentID(aid)
+	_ = json.Unmarshal([]byte(allowJSON), &p.ToolAllow)
+	p.CreatedAt = parseTime(ts)
+	return p, nil
+}
+
+func (s *Store) UpsertOwnerBinding(ctx context.Context, ob domain.OwnerBinding) error {
+	if ob.ID == "" {
+		ob.ID = domain.NewID("own")
+	}
+	if ob.CreatedAt.IsZero() {
+		ob.CreatedAt = time.Now().UTC()
+	}
+	verified := 0
+	if ob.IsVerified {
+		verified = 1
+	}
+	_, err := s.writer.ExecContext(ctx,
+		`INSERT INTO owner_bindings(id, owner_id, channel, account_ref, is_verified, created_at)
+		 VALUES(?, ?, ?, ?, ?, ?)
+		 ON CONFLICT(channel, account_ref) DO UPDATE SET owner_id=excluded.owner_id, is_verified=excluded.is_verified`,
+		ob.ID, string(ob.OwnerID), ob.Channel, ob.AccountRef, verified, ob.CreatedAt.UTC().Format(time.RFC3339Nano),
+	)
+	return err
+}
+
+func (s *Store) UpsertNode(ctx context.Context, n domain.Node) error {
+	if n.ID == "" {
+		n.ID = domain.NodeID(domain.NewID("nod"))
+	}
+	if n.CreatedAt.IsZero() {
+		n.CreatedAt = time.Now().UTC()
+	}
+	if n.LastSeenAt.IsZero() {
+		n.LastSeenAt = time.Now().UTC()
+	}
+	iso := normalizeIsolation(n.Isolation)
+	if n.Isolation == "" && n.Labels != nil && n.Labels["isolation"] == domain.IsolationL1 {
+		iso = domain.IsolationL1
+	}
+	labelsBytes, _ := json.Marshal(n.Labels)
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	_, err = tx.ExecContext(ctx,
+		`INSERT INTO nodes(id, name, labels_json, isolation, auth_token_hash, status, last_seen_at, last_hub_event_seq, created_at)
+		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
+		 ON CONFLICT(name) DO UPDATE SET labels_json=excluded.labels_json, isolation=excluded.isolation, status=excluded.status, last_seen_at=excluded.last_seen_at`,
+		string(n.ID), n.Name, string(labelsBytes), iso, n.AuthTokenHash, string(n.Status),
+		n.LastSeenAt.UTC().Format(time.RFC3339Nano), n.LastHubEventSeq, n.CreatedAt.UTC().Format(time.RFC3339Nano),
+	)
+	if err != nil {
+		return fmt.Errorf("upsert node: %w", err)
+	}
+	// Resolve canonical node ID in case name conflicted with an existing row.
+	var canonicalID string
+	if err := tx.QueryRowContext(ctx, `SELECT id FROM nodes WHERE name=?`, n.Name).Scan(&canonicalID); err != nil {
+		return err
+	}
+	if len(n.Harnesses) > 0 {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM node_harnesses WHERE node_id=?`, canonicalID); err != nil {
+			return err
+		}
+		for _, h := range n.Harnesses {
+			capBytes, _ := json.Marshal(h.Capabilities)
+			st := h.Status
+			if st == "" {
+				st = "ready"
+			}
+			if _, err := tx.ExecContext(ctx,
+				`INSERT INTO node_harnesses(node_id, harness, version, capabilities_json, status) VALUES(?, ?, ?, ?, ?)`,
+				canonicalID, string(h.Harness), h.Version, string(capBytes), st,
+			); err != nil {
+				return err
+			}
+		}
+	}
+	return tx.Commit()
+}
+
+func (s *Store) SetNodeStatus(ctx context.Context, nodeID domain.NodeID, status domain.NodeStatus) error {
+	_, err := s.writer.ExecContext(ctx,
+		`UPDATE nodes SET status=?, last_seen_at=? WHERE id=?`,
+		string(status), nowRFC3339(), string(nodeID),
+	)
+	return err
+}
+
+func (s *Store) UpdateNodeAckSeq(ctx context.Context, nodeID domain.NodeID, seq int64) error {
+	_, err := s.writer.ExecContext(ctx,
+		`UPDATE nodes SET last_hub_event_seq=MAX(last_hub_event_seq, ?), last_seen_at=? WHERE id=?`,
+		seq, nowRFC3339(), string(nodeID),
+	)
+	return err
+}
+
+func (s *Store) UpdateNodeAuthTokenHash(ctx context.Context, nodeID domain.NodeID, hash string) error {
+	res, err := s.writer.ExecContext(ctx,
+		`UPDATE nodes SET auth_token_hash=? WHERE id=?`,
+		hash, string(nodeID),
+	)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
+}
+
+func (s *Store) UpdateNodeMeta(ctx context.Context, nodeID domain.NodeID, name string, labels map[string]string) error {
+	if name != "" && labels != nil {
+		labelsBytes, _ := json.Marshal(labels)
+		_, err := s.writer.ExecContext(ctx,
+			`UPDATE nodes SET name=?, labels_json=? WHERE id=?`,
+			name, string(labelsBytes), string(nodeID),
+		)
+		return err
+	}
+	if name != "" {
+		_, err := s.writer.ExecContext(ctx, `UPDATE nodes SET name=? WHERE id=?`, name, string(nodeID))
+		return err
+	}
+	if labels != nil {
+		labelsBytes, _ := json.Marshal(labels)
+		_, err := s.writer.ExecContext(ctx, `UPDATE nodes SET labels_json=? WHERE id=?`, string(labelsBytes), string(nodeID))
+		return err
+	}
+	return nil
+}
+
+func (s *Store) DeleteNode(ctx context.Context, nodeID domain.NodeID) error {
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM node_harnesses WHERE node_id=?`, string(nodeID)); err != nil {
+		return err
+	}
+	res, err := tx.ExecContext(ctx, `DELETE FROM nodes WHERE id=?`, string(nodeID))
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return sql.ErrNoRows
+	}
+	return tx.Commit()
+}
+
+func (s *Store) GetNodeByName(ctx context.Context, name string) (domain.Node, error) {
+	var id string
+	err := s.reader.QueryRowContext(ctx, `SELECT id FROM nodes WHERE name=?`, name).Scan(&id)
+	if err != nil {
+		return domain.Node{}, err
+	}
+	return s.GetNode(ctx, domain.NodeID(id))
+}
+
+func (s *Store) GetNode(ctx context.Context, nodeID domain.NodeID) (domain.Node, error) {
+	var n domain.Node
+	var id, labelsJSON, iso, status, lastSeen, created string
+	err := s.reader.QueryRowContext(ctx,
+		`SELECT id, name, labels_json, isolation, auth_token_hash, status, last_seen_at, last_hub_event_seq, created_at FROM nodes WHERE id=?`,
+		string(nodeID),
+	).Scan(&id, &n.Name, &labelsJSON, &iso, &n.AuthTokenHash, &status, &lastSeen, &n.LastHubEventSeq, &created)
+	if err != nil {
+		return n, err
+	}
+	n.ID = domain.NodeID(id)
+	n.Isolation = normalizeIsolation(iso)
+	n.Status = domain.NodeStatus(status)
+	n.LastSeenAt = parseTime(lastSeen)
+	n.CreatedAt = parseTime(created)
+	_ = json.Unmarshal([]byte(labelsJSON), &n.Labels)
+
+	rows, err := s.reader.QueryContext(ctx,
+		`SELECT harness, version, capabilities_json, status FROM node_harnesses WHERE node_id=? ORDER BY harness`,
+		id,
+	)
+	if err != nil && err != sql.ErrNoRows {
+		return n, err
+	}
+	if rows != nil {
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var h domain.NodeHarness
+			var hk, capJSON string
+			if err := rows.Scan(&hk, &h.Version, &capJSON, &h.Status); err != nil {
+				return n, err
+			}
+			h.NodeID = n.ID
+			h.Harness = domain.HarnessKind(hk)
+			_ = json.Unmarshal([]byte(capJSON), &h.Capabilities)
+			n.Harnesses = append(n.Harnesses, h)
+		}
+		if err := rows.Err(); err != nil {
+			return n, err
+		}
+	}
+	return n, nil
+}
+
+func (s *Store) ListNodes(ctx context.Context) ([]domain.Node, error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT n.id, COUNT(s.id) FROM nodes n
+  LEFT JOIN sessions s ON n.id=s.node_id AND s.status='running'
+  GROUP BY n.id ORDER BY n.name ASC`)
+	if err != nil {
+		return nil, err
+	}
+	var ids []domain.NodeID
+	loads := make(map[domain.NodeID]int)
+	for rows.Next() {
+		var id string
+		var active int
+		if err := rows.Scan(&id, &active); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		ids = append(ids, domain.NodeID(id))
+		loads[domain.NodeID(id)] = active
+	}
+	_ = rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	out := make([]domain.Node, 0, len(ids))
+	for _, id := range ids {
+		n, err := s.GetNode(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		n.ActiveSlots = loads[id]
+		out = append(out, n)
+	}
+	return out, nil
+}
+
+func (s *Store) UpsertWorkdir(ctx context.Context, w domain.Workdir) (domain.Workdir, error) {
+	if w.ID == "" {
+		w.ID = domain.WorkdirID(domain.NewID("wrk"))
+	}
+	if w.CreatedAt.IsZero() {
+		w.CreatedAt = time.Now().UTC()
+	}
+	_, err := s.writer.ExecContext(ctx,
+		`INSERT INTO workdirs(id, node_id, abs_path, git_root, vcs_type, label, created_at)
+		 VALUES(?, ?, ?, ?, ?, ?, ?)
+		 ON CONFLICT(node_id, abs_path) DO UPDATE SET git_root=excluded.git_root, vcs_type=excluded.vcs_type, label=excluded.label`,
+		string(w.ID), string(w.NodeID), w.AbsPath, w.GitRoot, string(w.VCSType), w.Label, w.CreatedAt.UTC().Format(time.RFC3339Nano),
+	)
+	if err != nil {
+		return w, err
+	}
+	var id string
+	if err := s.reader.QueryRowContext(ctx,
+		`SELECT id FROM workdirs WHERE node_id=? AND abs_path=?`, string(w.NodeID), w.AbsPath,
+	).Scan(&id); err == nil {
+		w.ID = domain.WorkdirID(id)
+	}
+	return w, nil
+}

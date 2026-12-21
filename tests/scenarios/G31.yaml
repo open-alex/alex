@@ -1,0 +1,9 @@
+id: G31
+title: 外部群禁止跨会话与写知识
+target_version: v0.3
+fidelity: [S]
+timeout: 40s
+steps:
+  - action: external
+assertions:
+  - 越权调用被拒绝

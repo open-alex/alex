@@ -1,0 +1,1269 @@
+package node
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/version"
+)
+
+type DaemonConfig struct {
+	NodeID           string
+	NodeName         string
+	NodeDir          string
+	HubWSURL         string
+	BearerToken      string
+	Labels           map[string]string
+	Harnesses        []domain.NodeHarness
+	Adapters         map[domain.HarnessKind]protocol.HarnessAdapter
+	RefreshHarnesses func(ctx context.Context) []domain.NodeHarness
+	RefreshAdapters  func(ctx context.Context) (map[domain.HarnessKind]protocol.HarnessAdapter, []domain.NodeHarness)
+	Clock            Clock
+	WatchdogIdle     time.Duration
+	ShimSocketSeed   string
+}
+
+// Daemon runs on a compute Node, connects outbound over WSS to the Hub,
+// enforces local idempotency + crash replay via journal.db, manages UDS MCP,
+// and drives registered HarnessAdapters.
+type Daemon struct {
+	grant          *protocol.WorkspaceGrant
+	eventMu        sync.Mutex // journal order, reconnect replay and live delivery
+	activeCommands map[domain.SessionID]string
+	dirSlots       chan struct{}
+	cfg            DaemonConfig
+	journal        *Journal
+	closed         bool
+	watchdog       *Watchdog
+
+	mu         sync.Mutex
+	runCtx     context.Context
+	conn       *websocket.Conn
+	nodeID     domain.NodeID
+	access     map[domain.SessionID]sessionAccess
+	pendingMCP map[string]chan protocol.MCPProxyResponse
+	lastRegErr error
+}
+
+func NewDaemon(ctx context.Context, cfg DaemonConfig) (*Daemon, error) {
+	if cfg.NodeDir == "" {
+		return nil, fmt.Errorf("NodeDir required")
+	}
+	if err := os.MkdirAll(cfg.NodeDir, 0o700); err != nil {
+		return nil, err
+	}
+	grant, err := readGrant(cfg.NodeDir)
+	if err != nil {
+		return nil, err
+	}
+	j, err := OpenJournal(ctx, filepath.Join(cfg.NodeDir, "journal.db"))
+	if err != nil {
+		return nil, err
+	}
+	if _, err = j.db.ExecContext(ctx, "UPDATE inbound_commands SET status='interrupted' WHERE kind=? AND status='accepted'", protocol.MethodProjectJob); err != nil {
+		_ = j.Close()
+		return nil, err
+	}
+	// Unique across daemon incarnations. A previous process may have
+	// exited without unlinking its sockets.
+	cfg.ShimSocketSeed += "|" + domain.NewID("daemon")
+	if cfg.WatchdogIdle <= 0 {
+		cfg.WatchdogIdle = 5 * time.Minute
+	}
+	d := &Daemon{grant: grant,
+		activeCommands: make(map[domain.SessionID]string),
+		dirSlots:       make(chan struct{}, 4),
+		cfg:            cfg,
+		journal:        j,
+		watchdog:       NewWatchdog(cfg.Clock),
+		access:         make(map[domain.SessionID]sessionAccess),
+		pendingMCP:     make(map[string]chan protocol.MCPProxyResponse),
+	}
+	return d, nil
+}
+
+func (d *Daemon) Journal() *Journal   { return d.journal }
+func (d *Daemon) Watchdog() *Watchdog { return d.watchdog }
+
+// SocketPath returns the active endpoint only. Warm native processes
+// retain their MCP configuration, so each session rebinds its own path.
+func (d *Daemon) SocketPath(sid domain.SessionID) string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if a, ok := d.access[sid]; ok {
+		return a.socket.Path()
+	}
+	return ""
+}
+
+type sessionAccess struct {
+	harness    domain.HarnessKind
+	socket     *UDSServer
+	roots      []string
+	readOnly   bool
+	checkpoint bool
+	change     *protocol.ProjectChange
+}
+
+func (d *Daemon) checkFileAccess(sid domain.SessionID, path string, roots []string, write bool) error {
+	d.mu.Lock()
+	a, ok := d.access[sid]
+	d.mu.Unlock()
+	if !ok {
+		return fmt.Errorf("inactive node session")
+	}
+	if write && a.readOnly {
+		return fmt.Errorf("plan mode forbids file writes")
+	}
+	return IntersectScopeRoots(path, roots, a.roots)
+}
+
+func (d *Daemon) LastRegisterError() error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.lastRegErr
+}
+
+func (d *Daemon) Close(ctx context.Context) error {
+	d.mu.Lock()
+	d.closed = true
+	for id, a := range d.access {
+		_ = a.socket.Close()
+		delete(d.access, id)
+	}
+	ads := make([]protocol.HarnessAdapter, 0, len(d.cfg.Adapters))
+	for _, ad := range d.cfg.Adapters {
+		ads = append(ads, ad)
+	}
+	d.mu.Unlock()
+	for _, ad := range ads {
+		_ = ad.Close(ctx)
+	}
+	d.mu.Lock()
+	if d.conn != nil {
+		_ = d.conn.Close(websocket.StatusNormalClosure, "shutdown")
+		d.conn = nil
+	}
+	d.mu.Unlock()
+	return d.journal.Close()
+}
+
+const (
+	defaultReconnectDelay = 150 * time.Millisecond
+	maxReconnectDelay     = 5 * time.Second
+	stableConnThreshold   = 10 * time.Second
+	protoMismatchMinDelay = 1 * time.Second
+	protoMismatchMaxDelay = 30 * time.Second
+)
+
+// ErrProtocolMismatch indicates the Hub rejected node.register because the
+// Node and Hub run incompatible protocol_version values.
+var ErrProtocolMismatch = errors.New("protocol_version mismatch")
+
+func nextReconnectBackoff(cur time.Duration) time.Duration {
+	if cur < defaultReconnectDelay {
+		return defaultReconnectDelay
+	}
+	next := cur * 2
+	if next > maxReconnectDelay {
+		return maxReconnectDelay
+	}
+	return next
+}
+
+func boundNodeField(s string, maxBytes int) string {
+	if maxBytes <= 0 || len(s) <= maxBytes {
+		return s
+	}
+	var b strings.Builder
+	for _, r := range s {
+		if b.Len()+len(string(r)) > maxBytes {
+			break
+		}
+		b.WriteRune(r)
+	}
+	return b.String() + "\n...[clipped]"
+}
+
+func nextProtoBackoff(cur time.Duration) time.Duration {
+	if cur < protoMismatchMinDelay {
+		return protoMismatchMinDelay
+	}
+	next := cur * 2
+	if next > protoMismatchMaxDelay {
+		return protoMismatchMaxDelay
+	}
+	return next
+}
+
+// Run connects and stays connected (retrying on disconnect) until ctx is canceled.
+func (d *Daemon) Run(ctx context.Context) error {
+	d.mu.Lock()
+	d.runCtx = ctx
+	ads := make([]protocol.HarnessAdapter, 0, len(d.cfg.Adapters))
+	for _, ad := range d.cfg.Adapters {
+		ads = append(ads, ad)
+	}
+	d.mu.Unlock()
+	// Start event pumps for each adapter once.
+	for _, ad := range ads {
+		go d.pumpAdapterEvents(ctx, ad)
+	}
+
+	protoDelay := time.Duration(0)
+	connDelay := defaultReconnectDelay
+	lastErrStr := ""
+	for {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		started := time.Now()
+		err := d.connectOnce(ctx)
+		var delay time.Duration
+		if errors.Is(err, ErrProtocolMismatch) {
+			protoDelay = nextProtoBackoff(protoDelay)
+			delay = protoDelay
+			connDelay = defaultReconnectDelay
+			lastErrStr = ""
+			fmt.Fprintf(os.Stderr, "alex node error: %v (retrying in %s)\n", err, delay)
+		} else {
+			protoDelay = 0
+			if time.Since(started) >= stableConnThreshold {
+				connDelay = defaultReconnectDelay
+				lastErrStr = ""
+				delay = defaultReconnectDelay
+			} else {
+				delay = connDelay
+				connDelay = nextReconnectBackoff(connDelay)
+			}
+			if err != nil && err.Error() != lastErrStr && ctx.Err() == nil {
+				fmt.Fprintf(os.Stderr, "alex node %q disconnected: %v (retrying in %s)\n", d.cfg.NodeName, err, delay)
+				lastErrStr = err.Error()
+			}
+		}
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
+	}
+}
+
+func (d *Daemon) WaitConnected(ctx context.Context) error {
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		d.mu.Lock()
+		ok := d.conn != nil && d.nodeID != ""
+		d.mu.Unlock()
+		if ok {
+			return nil
+		}
+		select {
+		case <-tick.C:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
+func (d *Daemon) connectOnce(ctx context.Context) error {
+	hdr := http.Header{}
+	hdr.Set("Authorization", "Bearer "+d.cfg.BearerToken)
+	hdr.Set("X-Alex-Node-Name", d.cfg.NodeName)
+	if d.cfg.NodeID != "" {
+		hdr.Set("X-Alex-Node-ID", d.cfg.NodeID)
+	}
+	c, resp, err := websocket.Dial(ctx, d.cfg.HubWSURL, &websocket.DialOptions{HTTPHeader: hdr})
+	if resp != nil && resp.Body != nil {
+		_ = resp.Body.Close()
+	}
+	if err != nil {
+		return err
+	}
+	c.SetReadLimit(protocol.MaxWSFrameBytes)
+	d.mu.Lock()
+	d.conn = c
+	d.mu.Unlock()
+
+	defer func() {
+		d.mu.Lock()
+		if d.conn == c {
+			d.conn = nil
+			d.nodeID = ""
+		}
+		d.mu.Unlock()
+		_ = c.Close(websocket.StatusNormalClosure, "disconnect")
+	}()
+
+	d.eventMu.Lock()
+	lastSeq, _ := d.journal.LastSeq(ctx)
+	activeAtRegister := d.snapshotActiveSessions()
+	d.eventMu.Unlock()
+	regID := domain.NewID("reg")
+	regParams, _ := json.Marshal(protocol.NodeRegisterParams{
+		WorkdirProbe:     true,
+		ProjectDirs:      true,
+		ProtocolVersion:  version.ProtocolVersion,
+		NodeName:         d.cfg.NodeName,
+		Labels:           d.cfg.Labels,
+		Harnesses:        d.availableHarnesses(d.cfg.Harnesses),
+		LastNodeEventSeq: lastSeq,
+		ActiveSessionIDs: activeAtRegister,
+	})
+	if err := d.writeWire(ctx, c, protocol.WireMessage{
+		ID:     regID,
+		Method: protocol.MethodNodeRegister,
+		Params: regParams,
+	}); err != nil {
+		return err
+	}
+
+	hbCtx, hbCancel := context.WithCancel(ctx)
+	defer hbCancel()
+	go func() {
+		ticker := time.NewTicker(30 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-hbCtx.Done():
+				return
+			case <-ticker.C:
+				d.mu.Lock()
+				nid := d.nodeID
+				activeConn := d.conn
+				d.mu.Unlock()
+				if nid == "" || activeConn != c {
+					continue
+				}
+				seq, _ := d.journal.LastSeq(hbCtx)
+				activeIDs := d.snapshotActiveSessions()
+				hp, _ := json.Marshal(protocol.NodeHeartbeatParams{
+					NodeID:           nid,
+					LastNodeEventSeq: seq,
+					ActiveSessions:   len(activeIDs),
+					ActiveSessionIDs: activeIDs,
+				})
+				_ = d.writeWire(hbCtx, c, protocol.WireMessage{
+					Method: protocol.MethodNodeHeartbeat,
+					Params: hp,
+				})
+			}
+		}
+	}()
+
+	for {
+		_, data, err := c.Read(ctx)
+		if err != nil {
+			return err
+		}
+		var msg protocol.WireMessage
+		if err := json.Unmarshal(data, &msg); err != nil {
+			continue
+		}
+		if err := d.handleWire(ctx, c, msg, regID); err != nil {
+			return err
+		}
+	}
+}
+
+func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol.WireMessage, regID string) error {
+	if msg.Method == "" && msg.ID != "" {
+		// Check pending MCP proxy response first.
+		d.mu.Lock()
+		ch, isMCP := d.pendingMCP[msg.ID]
+		if isMCP {
+			delete(d.pendingMCP, msg.ID)
+		}
+		d.mu.Unlock()
+		if isMCP {
+			var resp protocol.MCPProxyResponse
+			_ = json.Unmarshal(msg.Result, &resp)
+			ch <- resp
+			return nil
+		}
+		// Handle register error explicitly.
+		if msg.ID == regID && msg.Error != nil {
+			var regErr error
+			if strings.Contains(msg.Error.Message, "protocol_version mismatch") {
+				regErr = fmt.Errorf("%w: %s", ErrProtocolMismatch, msg.Error.Message)
+			} else {
+				regErr = fmt.Errorf("node register rejected (code=%d): %s", msg.Error.Code, msg.Error.Message)
+			}
+			d.mu.Lock()
+			d.lastRegErr = regErr
+			d.mu.Unlock()
+			if !errors.Is(regErr, ErrProtocolMismatch) {
+				fmt.Fprintf(os.Stderr, "alex node error: %v\n", regErr)
+			}
+			return regErr
+		}
+		// Otherwise check register result.
+		var regRes protocol.NodeRegisterResult
+		if err := json.Unmarshal(msg.Result, &regRes); err == nil && regRes.NodeID != "" {
+			d.eventMu.Lock()
+			defer d.eventMu.Unlock()
+			if err := d.journal.MarkHubAcked(ctx, regRes.LastHubAckedSeq); err != nil {
+				return err
+			}
+			unacked, err := d.journal.ListUnackedEvents(ctx, regRes.LastHubAckedSeq)
+			if err != nil {
+				return err
+			}
+			for _, ev := range unacked {
+				if err := d.sendEventFrame(ctx, c, ev.Seq, domain.SessionID(ev.SessionID), ev.EventType, json.RawMessage(ev.Payload)); err != nil {
+					return err
+				}
+			}
+			d.mu.Lock()
+			d.nodeID = regRes.NodeID
+			d.lastRegErr = nil
+			d.mu.Unlock()
+		}
+		return nil
+	}
+
+	switch msg.Method {
+	case protocol.MethodDispatchCommand:
+		var p protocol.DispatchCommandParams
+		if err := json.Unmarshal(msg.Params, &p); err != nil {
+			return nil
+		}
+		if p.SessionID == "" {
+			return fmt.Errorf("missing dispatch session")
+		}
+		// Dispatches are single-flight per session. Never acknowledge another
+		// command as accepted or replace a running turn's listener or receipt.
+		d.mu.Lock()
+		_, running := d.access[p.SessionID]
+		closed := d.closed
+		d.mu.Unlock()
+		if running || closed {
+			return d.writeWire(ctx, c, protocol.WireMessage{
+				ID: msg.ID, Error: &protocol.WireError{Code: -32003, Message: "session busy or node stopping"},
+			})
+		}
+		dup, err := d.journal.TryRecordInboundCommand(ctx, p.CommandID, string(p.SessionID), protocol.MethodDispatchCommand)
+		if err != nil {
+			return err
+		}
+		if dup {
+			return nil
+		}
+		d.mu.Lock()
+		d.activeCommands[p.SessionID] = p.CommandID
+		d.mu.Unlock()
+		d.execDispatch(ctx, p)
+
+	case protocol.MethodSteerTurn:
+		var p protocol.SteerTurnParams
+		if err := json.Unmarshal(msg.Params, &p); err != nil {
+			return nil
+		}
+		dup, err := d.journal.TryRecordInboundCommand(ctx, p.CommandID, string(p.SessionID), protocol.MethodSteerTurn)
+		if err != nil || dup {
+			return nil
+		}
+		if ad := d.adapterForSession(p.SessionID); ad != nil {
+			_ = ad.Steer(ctx, p.SessionID, p.Prompt)
+		}
+
+	case protocol.MethodInterruptTurn:
+		var p protocol.InterruptTurnParams
+		if err := json.Unmarshal(msg.Params, &p); err != nil {
+			return nil
+		}
+		dup, err := d.journal.TryRecordInboundCommand(ctx, p.CommandID, string(p.SessionID), protocol.MethodInterruptTurn)
+		if err != nil || dup {
+			return nil
+		}
+		if ad := d.adapterForSession(p.SessionID); ad != nil {
+			_ = ad.Interrupt(ctx, p.SessionID)
+		}
+
+	case protocol.MethodResolveApproval:
+		var p protocol.ResolveApprovalParams
+		if err := json.Unmarshal(msg.Params, &p); err != nil {
+			return nil
+		}
+		if p.Approved {
+			d.watchdog.SetStatus(p.SessionID, domain.SessionRunning)
+		}
+		if ad := d.adapterForSession(p.SessionID); ad != nil {
+			_ = ad.ResolveApproval(ctx, p.SessionID, p.ApprovalID, p.Approved)
+		}
+
+	case protocol.MethodAckEvents:
+		var p protocol.AckEventsParams
+		if err := json.Unmarshal(msg.Params, &p); err == nil {
+			_ = d.journal.MarkHubAcked(ctx, p.UpToSeq)
+		}
+
+	case protocol.MethodProjectJob:
+		go d.serveJob(ctx, c, msg)
+	case protocol.MethodProjectProbe:
+		go d.serveProbe(ctx, c, msg)
+	case protocol.MethodNodeFSRead:
+		var p protocol.NodeFSReadParams
+		if err := json.Unmarshal(msg.Params, &p); err != nil {
+			_ = d.writeWire(ctx, c, protocol.WireMessage{
+				ID:    msg.ID,
+				Error: &protocol.WireError{Code: -32602, Message: "invalid fs_read params: " + err.Error()},
+			})
+			return nil
+		}
+		if err := d.checkFileAccess(p.SessionID, p.Path, p.ScopeRoots, false); err != nil {
+			_ = d.writeWire(ctx, c, protocol.WireMessage{
+				ID:    msg.ID,
+				Error: &protocol.WireError{Code: -32001, Message: err.Error()},
+			})
+			return nil
+		}
+		res, err := ReadFileScoped(p.Path, p.ScopeRoots, p.MaxBytes)
+		if err != nil {
+			_ = d.writeWire(ctx, c, protocol.WireMessage{
+				ID:    msg.ID,
+				Error: &protocol.WireError{Code: -32002, Message: err.Error()},
+			})
+			return nil
+		}
+		resBytes, _ := json.Marshal(res)
+		_ = d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Result: resBytes})
+
+	case protocol.MethodNodeFSWrite:
+		var p protocol.NodeFSWriteParams
+		if err := json.Unmarshal(msg.Params, &p); err != nil {
+			_ = d.writeWire(ctx, c, protocol.WireMessage{
+				ID:    msg.ID,
+				Error: &protocol.WireError{Code: -32602, Message: "invalid fs_write params: " + err.Error()},
+			})
+			return nil
+		}
+		if err := d.checkFileAccess(p.SessionID, p.Path, p.ScopeRoots, true); err != nil {
+			_ = d.writeWire(ctx, c, protocol.WireMessage{
+				ID:    msg.ID,
+				Error: &protocol.WireError{Code: -32001, Message: err.Error()},
+			})
+			return nil
+		}
+		res, err := WriteFileScoped(p.Path, p.Content, p.ScopeRoots)
+		if err != nil {
+			_ = d.writeWire(ctx, c, protocol.WireMessage{
+				ID:    msg.ID,
+				Error: &protocol.WireError{Code: -32002, Message: err.Error()},
+			})
+			return nil
+		}
+		resBytes, _ := json.Marshal(res)
+		_ = d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Result: resBytes})
+
+	case protocol.MethodNodeGitSnapshot:
+		var p protocol.NodeGitSnapshotParams
+		if err := json.Unmarshal(msg.Params, &p); err != nil {
+			_ = d.writeWire(ctx, c, protocol.WireMessage{
+				ID:    msg.ID,
+				Error: &protocol.WireError{Code: -32602, Message: "invalid git_snapshot params: " + err.Error()},
+			})
+			return nil
+		}
+		ref, commit, err := SnapshotTurnRef(ctx, p.Dir, string(p.SessionID), p.TurnNo)
+		if err != nil {
+			_ = d.writeWire(ctx, c, protocol.WireMessage{
+				ID:    msg.ID,
+				Error: &protocol.WireError{Code: -32003, Message: err.Error()},
+			})
+			return nil
+		}
+		resBytes, _ := json.Marshal(protocol.NodeGitSnapshotResult{Ref: ref, Commit: commit})
+		_ = d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Result: resBytes})
+
+	case protocol.MethodNodeGitUndo:
+		var p protocol.NodeGitUndoParams
+		if err := json.Unmarshal(msg.Params, &p); err != nil {
+			_ = d.writeWire(ctx, c, protocol.WireMessage{
+				ID:    msg.ID,
+				Error: &protocol.WireError{Code: -32602, Message: "invalid git_undo params: " + err.Error()},
+			})
+			return nil
+		}
+		res, err := UndoTurn(ctx, p.Dir, string(p.SessionID), p.Ref, p.Force)
+		if err != nil {
+			code := -32003
+			if errors.Is(err, ErrUndoDirtyWorktree) {
+				code = -32009
+			}
+			_ = d.writeWire(ctx, c, protocol.WireMessage{
+				ID:    msg.ID,
+				Error: &protocol.WireError{Code: code, Message: err.Error()},
+			})
+			return nil
+		}
+		resBytes, _ := json.Marshal(protocol.NodeGitUndoResult{
+			RestoredRef: res.RestoredRef,
+			TurnIndex:   res.TurnIndex,
+			Summary:     res.Summary,
+		})
+		_ = d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Result: resBytes})
+
+	case protocol.MethodProjectDir:
+		select {
+		case d.dirSlots <- struct{}{}:
+			go d.serveProjectDir(ctx, c, msg)
+		default:
+			return d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Error: &protocol.WireError{Code: -32003, Message: "目录查询繁忙，请稍后重试"}})
+		}
+	case protocol.MethodNodeWorkdirInfo:
+		var info protocol.WorkdirInfo
+		if err := json.Unmarshal(msg.Params, &info); err != nil || info.Dir == "" {
+			return d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Error: &protocol.WireError{Code: -32602, Message: "directory required"}})
+		}
+		dir, err := filepath.Abs(info.Dir)
+		if err != nil {
+			return d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Error: &protocol.WireError{Code: -32602, Message: "invalid directory"}})
+		}
+		if canonical, e := filepath.EvalSymlinks(dir); e == nil {
+			dir = canonical
+		}
+		info.Dir = dir
+		info.GitRoot, _ = ProbeGitRoot(ctx, dir)
+		result, _ := json.Marshal(info)
+		return d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Result: result})
+
+	case protocol.MethodNodeGitListRefs:
+		var p protocol.NodeGitListRefsParams
+		if err := json.Unmarshal(msg.Params, &p); err != nil {
+			_ = d.writeWire(ctx, c, protocol.WireMessage{
+				ID:    msg.ID,
+				Error: &protocol.WireError{Code: -32602, Message: "invalid git_list_refs params: " + err.Error()},
+			})
+			return nil
+		}
+		refs, err := ListTurnRefs(ctx, p.Dir, string(p.SessionID))
+		if err != nil {
+			_ = d.writeWire(ctx, c, protocol.WireMessage{
+				ID:    msg.ID,
+				Error: &protocol.WireError{Code: -32003, Message: err.Error()},
+			})
+			return nil
+		}
+		resBytes, _ := json.Marshal(protocol.NodeGitListRefsResult{Refs: refs})
+		_ = d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Result: resBytes})
+
+	case protocol.MethodNodeRefreshCatalog:
+		d.mu.Lock()
+		hs := d.cfg.Harnesses
+		runCtx := d.runCtx
+		d.mu.Unlock()
+		if d.cfg.RefreshAdapters != nil {
+			newAds, refreshed := d.cfg.RefreshAdapters(ctx)
+			var toPump []protocol.HarnessAdapter
+			d.mu.Lock()
+			if d.cfg.Adapters == nil {
+				d.cfg.Adapters = make(map[domain.HarnessKind]protocol.HarnessAdapter)
+			}
+			for hk, ad := range newAds {
+				if _, exists := d.cfg.Adapters[hk]; !exists {
+					d.cfg.Adapters[hk] = ad
+					toPump = append(toPump, ad)
+				}
+			}
+			if len(refreshed) > 0 || len(d.cfg.Adapters) == 0 {
+				hs = refreshed
+				d.cfg.Harnesses = refreshed
+			}
+			d.mu.Unlock()
+			if runCtx != nil {
+				for _, ad := range toPump {
+					go d.pumpAdapterEvents(runCtx, ad) //nolint:contextcheck // runCtx is the daemon lifecycle context captured in Run
+				}
+			}
+		} else if d.cfg.RefreshHarnesses != nil {
+			if refreshed := d.cfg.RefreshHarnesses(ctx); len(refreshed) > 0 {
+				hs = refreshed
+				d.mu.Lock()
+				d.cfg.Harnesses = refreshed
+				d.mu.Unlock()
+			}
+		}
+		resBytes, _ := json.Marshal(protocol.RefreshCatalogResult{Harnesses: d.availableHarnesses(hs)})
+		_ = d.writeWire(ctx, c, protocol.WireMessage{
+			ID:     msg.ID,
+			Result: resBytes,
+		})
+	}
+	return nil
+}
+
+func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandParams) {
+	if d.grant != nil && p.Harness == domain.HarnessAgy {
+		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{
+			"error_class": domain.ErrPolicyBlocked, "message": "当前 agy 不支持节点要求的目录隔离，请使用可限制工作区的执行器。",
+		})
+		return
+	}
+	d.mu.Lock()
+	ad, ok := d.cfg.Adapters[p.Harness]
+	d.mu.Unlock()
+	if !ok {
+		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{
+			"error_class": domain.ErrProtocol,
+			"message":     fmt.Sprintf("unsupported harness %q on node %s", p.Harness, d.cfg.NodeName),
+		})
+		return
+	}
+
+	cwd := p.CWD
+	if cwd == "" || cwd == "." {
+		if wd, err := os.Getwd(); err == nil && wd != "" {
+			cwd = wd
+		} else {
+			cwd = d.cfg.NodeDir
+		}
+	} else if abs, err := filepath.Abs(cwd); err == nil {
+		cwd = abs
+	}
+	scopes := make([]string, 0, len(p.ScopeRoots))
+	for _, sc := range p.ScopeRoots {
+		if sc == "" || sc == "." {
+			scopes = append(scopes, cwd)
+		} else if abs, err := filepath.Abs(sc); err == nil {
+			scopes = append(scopes, abs)
+		} else {
+			scopes = append(scopes, sc)
+		}
+	}
+	var worktreePath string
+	var observed *protocol.ProjectChange
+	fail := func(err error) {
+		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{"error_class": domain.ErrProtocol, "message": err.Error()})
+	}
+	if err := checkWorkspace(d.grant, cwd, scopes, p.PermissionMode); err != nil {
+		fail(err)
+		return
+	}
+	checkpoint := d.checkpoint(ctx, p, cwd)
+	if p.PriorCommandID != "" && !d.journal.matchesCheckpoint(ctx, p, checkpoint) {
+		fail(fmt.Errorf("未能核实中断前的工作区，停止自动续做"))
+		return
+	}
+	if checkpoint != "" && d.journal.recordCheckpoint(ctx, p, checkpoint) != nil {
+		checkpoint = ""
+	}
+	// The Node owns the filesystem. Snapshot the actual checkout, never the
+	// daemon's implicit working directory for an unbound chat.
+	if p.CWD != "" && p.CWD != "." && p.PermissionMode != domain.PermPlan {
+		root, isGit := ProbeGitRoot(ctx, cwd)
+		wt := filepath.Join(d.cfg.NodeDir, "worktrees", string(p.SessionID))
+		if p.ResumeRef != "" {
+			if _, err := os.Stat(wt); err == nil {
+				worktreePath = wt
+			}
+		}
+		if p.WorktreeMode == "auto" && worktreePath == "" {
+			if !isGit {
+				fail(fmt.Errorf("cannot isolate concurrent write outside Git"))
+				return
+			}
+			if err := CreateWorktree(ctx, root, wt); err != nil {
+				fail(err)
+				return
+			}
+			if err := d.journal.RecordWorktree(ctx, wt, root, string(p.SessionID)); err != nil {
+				_ = RemoveWorktree(ctx, root, wt)
+				fail(err)
+				return
+			}
+			worktreePath = wt
+		}
+		if worktreePath != "" {
+			cwd = worktreePath
+			scopes = append(scopes, worktreePath)
+			d.recordAndSend(ctx, p.SessionID, protocol.EventSessionStarted, map[string]any{"worktree_path": worktreePath})
+		}
+		if isGit || worktreePath != "" {
+			_, snapshot, err := SnapshotTurnRef(ctx, cwd, string(p.SessionID), 0)
+			if err != nil {
+				fail(fmt.Errorf("snapshot before dispatch: %w", err))
+				return
+			}
+			if worktreePath == "" && root == p.ObserveRepo && d.observedCheckout(p) {
+				observed, err = beginChange(ctx, root, snapshot)
+				if err != nil {
+					fail(fmt.Errorf("project baseline: %w", err))
+					return
+				}
+			}
+		}
+	}
+
+	var stagedAttachments []protocol.StagedAttachment
+	if len(p.Attachments) > 0 {
+		staged, stageDir, sErr := stageAttachments(ctx, d.cfg.HubWSURL, d.cfg.NodeDir, d.cfg.NodeID, d.cfg.NodeName, d.cfg.BearerToken, p.SessionID, p.Attachments)
+		if sErr != nil {
+			d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{
+				"error_class": domain.ErrProtocol,
+				"message":     "stage attachments failed: " + sErr.Error(),
+			})
+			return
+		}
+		stagedAttachments = staged
+		if stageDir != "" {
+			scopes = appendUniquePath(scopes, stageDir)
+		}
+	}
+
+	path, err := ShortSocketPath(d.cfg.ShimSocketSeed + "|" + string(p.SessionID))
+	if err != nil {
+		fail(err)
+		return
+	}
+	sid := p.SessionID
+	socket, err := StartUDSServer(ctx, path, func(ctx context.Context, r protocol.MCPProxyRequest) protocol.MCPProxyResponse {
+		if r.SessionID != sid {
+			return protocol.MCPProxyResponse{Reason: "socket session mismatch"}
+		}
+		return d.forwardMCP(ctx, r)
+	})
+	if err != nil {
+		fail(err)
+		return
+	}
+	d.mu.Lock()
+	if d.closed {
+		d.mu.Unlock()
+		_ = socket.Close()
+		return
+	}
+	d.access[p.SessionID] = sessionAccess{
+		harness: p.Harness, socket: socket, checkpoint: checkpoint != "", change: observed,
+		roots: append([]string(nil), scopes...), readOnly: p.PermissionMode == domain.PermPlan,
+	}
+	d.mu.Unlock()
+	d.watchdog.Track(p.SessionID, d.cfg.WatchdogIdle)
+
+	cleanEnv := BuildCleanEnv(os.Environ(), nil)
+	err = ad.StartOrResume(ctx, protocol.AdapterStartRequest{Grant: d.grant,
+		SessionID:      p.SessionID,
+		Harness:        p.Harness,
+		Model:          p.Model,
+		Effort:         p.Effort,
+		PermissionMode: p.PermissionMode,
+		CWD:            cwd,
+		ScopeRoots:     scopes,
+		ResumeRef:      p.ResumeRef,
+		PrefixBlock:    p.PrefixBlock,
+		LedgerBlock:    p.LedgerBlock,
+		UserPrompt:     p.UserPrompt,
+		Attachments:    stagedAttachments,
+		MCPSocketPath:  socket.Path(),
+		CleanEnv:       cleanEnv,
+	})
+	if err != nil {
+		d.watchdog.Untrack(p.SessionID)
+		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{
+			"error_class": domain.ErrProtocol,
+			"message":     err.Error(),
+		})
+	}
+}
+
+func (d *Daemon) pumpAdapterEvents(ctx context.Context, ad protocol.HarnessAdapter) {
+	ch := ad.Events()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case ev, ok := <-ch:
+			if !ok {
+				return
+			}
+			d.handleAdapterEvent(ctx, ev)
+		}
+	}
+}
+
+func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEvent) {
+	d.watchdog.Heartbeat(ev.SessionID)
+	switch ev.Kind {
+	case "started":
+		d.recordAndSend(ctx, ev.SessionID, protocol.EventSessionStarted, map[string]any{
+			"cli_session_ref": ev.CLISessionID,
+			"cli_resume_cmd":  ev.CLIResumeCmd,
+		})
+	case "delta":
+		d.recordAndSend(ctx, ev.SessionID, protocol.EventAssistantDelta, map[string]any{"text": ev.Text})
+	case "tool_started":
+		d.recordAndSend(ctx, ev.SessionID, protocol.EventToolStarted, map[string]any{
+			"id":            ev.ToolCallID,
+			"kind":          ev.ToolKind,
+			"tool":          ev.ToolName,
+			"target":        boundNodeField(ev.ToolTarget, 512),
+			"input_preview": boundNodeField(ev.ToolInput, protocol.MaxToolEventFieldBytes),
+			"status":        "running",
+		})
+	case "tool_completed":
+		status := ev.ToolStatus
+		if status == "" {
+			status = "ok"
+		}
+		d.recordAndSend(ctx, ev.SessionID, protocol.EventToolCompleted, map[string]any{
+			"id":             ev.ToolCallID,
+			"kind":           ev.ToolKind,
+			"tool":           ev.ToolName,
+			"target":         boundNodeField(ev.ToolTarget, 512),
+			"input_preview":  boundNodeField(ev.ToolInput, protocol.MaxToolEventFieldBytes),
+			"output_preview": boundNodeField(ev.ToolOutput, protocol.MaxToolEventFieldBytes),
+			"status":         status,
+			"duration_ms":    ev.DurationMS,
+		})
+	case "activity":
+		d.recordAndSend(ctx, ev.SessionID, protocol.EventActivityNote, map[string]any{
+			"id":   ev.ToolCallID,
+			"kind": ev.ToolKind,
+			"text": boundNodeField(ev.Text, protocol.MaxToolEventFieldBytes),
+		})
+	case "message":
+		ref := ""
+		if domain.EstimateTokens(ev.Text) > domain.MaxReportTokens {
+			trDir := filepath.Join(d.cfg.NodeDir, "transcripts")
+			_ = os.MkdirAll(trDir, 0o700)
+			ref = filepath.Join(trDir, string(ev.SessionID)+".log")
+			_ = os.WriteFile(ref, []byte(ev.Text), 0o600)
+		}
+		bounded, truncated, _ := domain.BoundTaskReport(ev.Text, ref)
+		d.recordAndSend(ctx, ev.SessionID, protocol.EventAssistantMessage, map[string]any{
+			"text":           bounded,
+			"truncated":      truncated,
+			"transcript_ref": ref,
+		})
+	case "approval":
+		if d.approveInspection(ctx, ev) {
+			return
+		}
+		d.watchdog.SetStatus(ev.SessionID, domain.SessionWaitingApproval)
+		d.recordAndSend(ctx, ev.SessionID, protocol.EventApprovalRequested, map[string]any{
+			"approval_id": ev.ApprovalID,
+			"kind":        ev.ApprovalKind,
+			"payload":     ev.ApprovalBody,
+		})
+	case "usage":
+		d.recordAndSend(ctx, ev.SessionID, protocol.EventUsageReported, map[string]any{
+			"model":         ev.Model,
+			"input_tokens":  ev.InputTokens,
+			"cached_tokens": ev.CachedTokens,
+			"cache_write":   ev.CacheWrite,
+			"output_tokens": ev.OutputTokens,
+			"cost_usd":      ev.CostUSD,
+			"prefix_reused": ev.PrefixReused,
+		})
+	case "compacted":
+		d.recordAndSend(ctx, ev.SessionID, protocol.EventContextCompacted, map[string]any{})
+	case "completed":
+		d.watchdog.Untrack(ev.SessionID)
+		d.mu.Lock()
+		change := d.access[ev.SessionID].change
+		d.mu.Unlock()
+		d.recordAndSend(ctx, ev.SessionID, protocol.EventSessionCompleted, d.completePayload(ctx, string(ev.SessionID), change))
+	case "error":
+		if ev.ErrorClass == domain.ErrRateLimit || ev.ErrorClass == domain.ErrQuotaExhaust {
+			d.watchdog.SetStatus(ev.SessionID, domain.SessionPausedQuota)
+		} else {
+			d.watchdog.Untrack(ev.SessionID)
+		}
+		d.recordAndSend(ctx, ev.SessionID, protocol.EventSessionError, map[string]any{
+			"error_class": ev.ErrorClass,
+			"message":     ev.ErrorMessage,
+		})
+	}
+}
+
+func (d *Daemon) recordAndSend(ctx context.Context, sessionID domain.SessionID, eventType string, payload any) {
+	d.eventMu.Lock()
+	defer d.eventMu.Unlock()
+	d.mu.Lock()
+	id := d.activeCommands[sessionID]
+	canResume := d.access[sessionID].checkpoint
+	if eventType == protocol.EventSessionCompleted || eventType == protocol.EventSessionError {
+		if a, ok := d.access[sessionID]; ok {
+			_ = a.socket.Close()
+			delete(d.access, sessionID)
+		}
+		delete(d.activeCommands, sessionID)
+	}
+	d.mu.Unlock()
+	if id != "" {
+		if data, ok := payload.(map[string]any); ok {
+			data["command_id"] = id
+			if eventType == protocol.EventSessionStarted && canResume {
+				data["checkpoint_ready"] = true
+			}
+			if strings.HasPrefix(id, "mbx_") {
+				data["mission_item_id"] = id
+			}
+		}
+	}
+	b, _ := json.Marshal(payload)
+	seq, err := d.journal.AppendOutboundEvent(ctx, string(sessionID), eventType, string(b))
+	if err != nil {
+		return
+	}
+	d.mu.Lock()
+	c, registered := d.conn, d.nodeID != ""
+	d.mu.Unlock()
+	if c != nil && registered {
+		if err := d.sendEventFrame(ctx, c, seq, sessionID, eventType, b); err != nil {
+			_ = c.CloseNow()
+		}
+	}
+}
+
+func (d *Daemon) sendEventFrame(ctx context.Context, c *websocket.Conn, seq int64, sid domain.SessionID, evType string, payload json.RawMessage) error {
+	p, _ := json.Marshal(protocol.NodeEventParams{
+		Seq:       seq,
+		SessionID: sid,
+		EventType: evType,
+		Payload:   payload,
+	})
+	return d.writeWire(ctx, c, protocol.WireMessage{
+		Method: protocol.MethodNodeEvent,
+		Params: p,
+	})
+}
+
+func (d *Daemon) forwardMCP(ctx context.Context, req protocol.MCPProxyRequest) protocol.MCPProxyResponse {
+	d.mu.Lock()
+	if _, ok := d.access[req.SessionID]; !ok || ctx.Err() != nil {
+		d.mu.Unlock()
+		return protocol.MCPProxyResponse{Reason: "inactive node session"}
+	}
+	c := d.conn
+	if c == nil {
+		d.mu.Unlock()
+		return protocol.MCPProxyResponse{Allowed: false, Reason: "node disconnected from Hub"}
+	}
+	id := domain.NewID("mcp")
+	ch := make(chan protocol.MCPProxyResponse, 1)
+	d.pendingMCP[id] = ch
+	d.mu.Unlock()
+
+	p, _ := json.Marshal(req)
+	if err := d.writeWire(ctx, c, protocol.WireMessage{
+		ID:     id,
+		Method: protocol.MethodNodeMCPProxy,
+		Params: p,
+	}); err != nil {
+		d.mu.Lock()
+		delete(d.pendingMCP, id)
+		d.mu.Unlock()
+		return protocol.MCPProxyResponse{Allowed: false, Reason: err.Error()}
+	}
+
+	select {
+	case resp := <-ch:
+		return resp
+	case <-time.After(10 * time.Second):
+		d.mu.Lock()
+		delete(d.pendingMCP, id)
+		d.mu.Unlock()
+		return protocol.MCPProxyResponse{Allowed: false, Reason: "MCP proxy timeout"}
+	case <-ctx.Done():
+		d.mu.Lock()
+		delete(d.pendingMCP, id)
+		d.mu.Unlock()
+		return protocol.MCPProxyResponse{Allowed: false, Reason: ctx.Err().Error()}
+	}
+}
+
+func (d *Daemon) snapshotActiveSessions() []domain.SessionID {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if len(d.access) == 0 {
+		return nil
+	}
+	out := make([]domain.SessionID, 0, len(d.access))
+	for sid := range d.access {
+		out = append(out, sid)
+	}
+	return out
+}
+
+func (d *Daemon) adapterForSession(sid domain.SessionID) protocol.HarnessAdapter {
+	d.mu.Lock()
+	hk := d.access[sid].harness
+	ad := d.cfg.Adapters[hk]
+	d.mu.Unlock()
+	return ad
+}
+
+func hubHTTPBaseFromWS(rawWS string) (string, error) {
+	u, err := url.Parse(strings.TrimSpace(rawWS))
+	if err != nil || u.Host == "" {
+		return "", fmt.Errorf("invalid HubWSURL %q", rawWS)
+	}
+	switch u.Scheme {
+	case "wss":
+		u.Scheme = "https"
+	case "ws":
+		u.Scheme = "http"
+	case "http", "https":
+	default:
+		return "", fmt.Errorf("unsupported HubWSURL scheme %q", u.Scheme)
+	}
+	return u.Scheme + "://" + u.Host, nil
+}
+
+func sanitizeAttachmentSegment(name, fallback string) string {
+	base := filepath.Base(strings.TrimSpace(name))
+	base = strings.ReplaceAll(base, "..", "")
+	base = strings.ReplaceAll(base, "/", "_")
+	base = strings.ReplaceAll(base, "\\", "_")
+	base = strings.ReplaceAll(base, "\n", "")
+	base = strings.ReplaceAll(base, "\r", "")
+	if base == "" || base == "." {
+		return fallback
+	}
+	return base
+}
+
+func appendUniquePath(paths []string, p string) []string {
+	cp := filepath.Clean(p)
+	for _, existing := range paths {
+		if filepath.Clean(existing) == cp {
+			return paths
+		}
+	}
+	return append(paths, cp)
+}
+
+const maxStagedAttachmentBytes = 64 << 20 // 64 MiB
+
+func stageAttachments(
+	ctx context.Context,
+	hubWSURL, nodeDir, nodeID, nodeName, bearerToken string,
+	sessionID domain.SessionID,
+	refs []protocol.AttachmentRef,
+) ([]protocol.StagedAttachment, string, error) {
+	if len(refs) == 0 {
+		return nil, "", nil
+	}
+	baseHTTP, err := hubHTTPBaseFromWS(hubWSURL)
+	if err != nil {
+		return nil, "", err
+	}
+	safeSess := sanitizeAttachmentSegment(string(sessionID), "session")
+	stageDir := filepath.Join(nodeDir, "tmp", "assets", safeSess)
+	if absDir, aErr := filepath.Abs(stageDir); aErr == nil {
+		stageDir = absDir
+	}
+	if err := os.MkdirAll(stageDir, 0o700); err != nil {
+		return nil, "", err
+	}
+	client := &http.Client{Timeout: 30 * time.Second}
+	out := make([]protocol.StagedAttachment, 0, len(refs))
+	for _, ref := range refs {
+		if ref.ID == "" || strings.Contains(ref.ID, "/") || strings.Contains(ref.ID, "\\") || strings.Contains(ref.ID, "..") {
+			return nil, stageDir, fmt.Errorf("invalid attachment id %q", ref.ID)
+		}
+		assetURL := baseHTTP + "/api/v1/assets/" + url.PathEscape(ref.ID)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, assetURL, nil)
+		if err != nil {
+			return nil, stageDir, err
+		}
+		if bearerToken != "" {
+			req.Header.Set("Authorization", "Bearer "+bearerToken)
+		}
+		if nodeID != "" {
+			req.Header.Set("X-Alex-Node-ID", nodeID)
+		}
+		if nodeName != "" {
+			req.Header.Set("X-Alex-Node-Name", nodeName)
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			return nil, stageDir, err
+		}
+		if resp.StatusCode >= 300 {
+			_ = resp.Body.Close()
+			return nil, stageDir, fmt.Errorf("download asset %s returned HTTP %d", ref.ID, resp.StatusCode)
+		}
+
+		safeName := sanitizeAttachmentSegment(ref.Name, ref.ID)
+		destPath := filepath.Join(stageDir, safeName)
+		if !protocol.IsWithinScopeRoots(destPath, []string{stageDir}) {
+			_ = resp.Body.Close()
+			return nil, stageDir, fmt.Errorf("attachment path escapes stage dir")
+		}
+		tmp, err := os.CreateTemp(stageDir, ".alex-att-*")
+		if err != nil {
+			_ = resp.Body.Close()
+			return nil, stageDir, err
+		}
+		tmpPath := tmp.Name()
+		written, copyErr := io.Copy(tmp, io.LimitReader(resp.Body, maxStagedAttachmentBytes+1))
+		_ = resp.Body.Close()
+		if copyErr != nil {
+			_ = tmp.Close()
+			_ = os.Remove(tmpPath)
+			return nil, stageDir, copyErr
+		}
+		if written > maxStagedAttachmentBytes {
+			_ = tmp.Close()
+			_ = os.Remove(tmpPath)
+			return nil, stageDir, fmt.Errorf("attachment %s exceeds %d bytes", ref.ID, maxStagedAttachmentBytes)
+		}
+		if err := tmp.Chmod(0o600); err != nil {
+			_ = tmp.Close()
+			_ = os.Remove(tmpPath)
+			return nil, stageDir, err
+		}
+		if err := tmp.Close(); err != nil {
+			_ = os.Remove(tmpPath)
+			return nil, stageDir, err
+		}
+		if err := os.Rename(tmpPath, destPath); err != nil {
+			_ = os.Remove(tmpPath)
+			return nil, stageDir, err
+		}
+		ct := ref.ContentType
+		if ct == "" {
+			ct = resp.Header.Get("Content-Type")
+		}
+		out = append(out, protocol.StagedAttachment{
+			ID:          ref.ID,
+			Name:        safeName,
+			ContentType: ct,
+			SizeBytes:   written,
+			LocalPath:   destPath,
+		})
+	}
+	return out, stageDir, nil
+}
+
+func (d *Daemon) writeWire(ctx context.Context, c *websocket.Conn, msg protocol.WireMessage) error {
+	if msg.JSONRPC == "" {
+		msg.JSONRPC = "2.0"
+	}
+	b, err := json.Marshal(msg)
+	if err != nil {
+		return err
+	}
+	wctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	return c.Write(wctx, websocket.MessageText, b)
+}

@@ -1,0 +1,10 @@
+id: G04
+title: UDS 与凭据隔离
+target_version: v0.1
+fidelity: [S, L]
+timeout: 40s
+steps:
+  - action: uds_environment
+assertions:
+  - 私有套接字、真实 shim ping，CLI 不继承敏感环境变量
+  - 同节点并发会话使用不同套接字，回合结束关闭旧连接，续聊重新绑定原路径
