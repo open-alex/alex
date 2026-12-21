@@ -82,6 +82,21 @@ func TestConnectionScopeAndRevisions(t *testing.T) {
 	if !grantArgsMatch("alex_extension_call", raw, raw) || grantArgsMatch("alex_extension_call", raw, []byte(strings.Replace(string(raw), "news", "other", 1))) {
 		t.Fatal("grant mismatch")
 	}
+	act("pause", "")
+	if len(h.externalSources(ctx, session, "meeting")) != 0 {
+		t.Fatal("paused knowledge recalled")
+	}
+	hidden, e := h.extension(ctx, session, true, nil)
+	if e != nil || len(hidden.(map[string][]connector.Tool)) != 0 {
+		t.Fatal("paused tools exposed")
+	}
+	if _, e = h.extension(ctx, session, false, raw); e == nil {
+		t.Fatal("paused tool invoked")
+	}
+	act("resume", "")
+	if len(h.externalSources(ctx, session, "meeting")) != 1 {
+		t.Fatal("resume lost authorization")
+	}
 	act("revoke", "news")
 	if len(h.externalSources(ctx, session, "meeting")) > 0 {
 		t.Fatal("revoked knowledge recalled")

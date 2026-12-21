@@ -16,6 +16,7 @@ required.update({key: [] for key in (
 )})
 extra = {
     "TestNativeSplitSessionManifest":"V05_SplitSession",
+    "TestConfigurationDiscovery": "V05_ConfigDiscovery",
     "TestVerifiedProfileSynthesis": "V05_ProfileSynthesis",
     "TestSessionResultsUpdatePersonalSettings": "UnifiedProfile",
     "TestRepositoryIdentityWorktreeAndNativeUsage": "RepositoryIdentity",

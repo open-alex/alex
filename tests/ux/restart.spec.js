@@ -1,3 +1,4 @@
+import {settingsSection} from "./fixture.js";
 import { test, expect } from "@playwright/test";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
@@ -177,13 +178,13 @@ test("从设置启用本机档案，重启后切换到 Claude Code 追问，关�
             ] }),
           });
           expect(tier.ok).toBeTruthy();
-          await page.goto(url + "/settings");
+          await page.goto(url + "/settings?section=instructions");
           await page.getByRole("textbox",{name:"Markdown 指令"}).fill("交付时附核验记录");
           await button("预览变更").click();
           await button("发布新版本").click();
           await expect(page.getByText("当前版本 1 · 本人网页")).toBeVisible();
           await page.goto(url + "/knowledge");
-          await button("添加记忆").click();
+          await button("新建页面").click();
           await page.getByRole("textbox",{name:"标题"}).fill("回答风格");
           await page.getByRole("textbox",{name:"知识内容"}).fill("表格列出风险");
           await button("保存记忆").click();
@@ -200,22 +201,26 @@ test("从设置启用本机档案，重启后切换到 Claude Code 追问，关�
         await page.goto(url + "/settings");
         if (!round) {
           await page.getByLabel("我的称呼").fill("林舟");
-          await page.getByLabel("助理风格").fill("独立判断");
-          await button("添加记忆").click();
-          await page.getByLabel("记忆标题").fill("蓝鸟项目");
-          await page.getByLabel("记忆内容").fill("蓝鸟项目下周二交付");
-          await button("保存记忆").click();
-          await expect(page.getByRole("dialog")).toHaveCount(0);
-        } else {
-          await expect(page.getByRole("textbox",{name:"Markdown 指令"})).toHaveValue("交付时附核验记录");
-          await expect(page.getByLabel("我的称呼")).toHaveValue("林舟");
-          await expect(page.getByText("蓝鸟项目", { exact: true })).toBeVisible();
-        }
-        if (!round) {
+          await page.getByLabel("助理风格",{exact:true}).fill("独立判断");
+          await settingsSection(page,"scope","使用范围")
           await page.getByText("在本人网页共用档案", { exact: true }).click();
-          await button("保存设置").click();
-          await expect(page.getByRole("status")).toContainText("已保存");
+          await button("保存设置").click()
+          await expect(page.getByRole("status")).toContainText("已保存")
+          await settingsSection(page,"profile","个人档案")
+          await page.getByRole("link",{name:/长期记忆/}).click()
+          await button("新建页面").click()
+          await page.getByRole("textbox",{name:"标题"}).fill("蓝鸟项目")
+          await page.getByLabel("知识内容").fill("蓝鸟项目下周二交付")
+          await button("保存记忆").click()
+          await expect(page.getByRole("dialog")).toHaveCount(0)
         } else {
+          await expect(page.getByLabel("我的称呼")).toHaveValue("林舟")
+          await settingsSection(page,"instructions","全局指令")
+          await expect(page.getByRole("textbox",{name:"Markdown 指令"})).toHaveValue("交付时附核验记录")
+          await page.goto(url+"/knowledge")
+          await expect(page.getByRole("button",{name:/蓝鸟项目/})).toBeVisible()
+        }
+        if(round){
           await page.goto(url + thread);
           await page.locator("[data-model-node-trigger]").click();
           await page.getByRole("combobox", { name: "覆盖执行器" }).click();
@@ -227,7 +232,7 @@ test("从设置启用本机档案，重启后切换到 Claude Code 追问，关�
           await send("你知道我是谁吗？蓝鸟项目何时交付？");
           await expect(page.getByText("档案和记忆齐全，已收到上一轮回答", { exact: true })).toBeVisible();
           await expect(preview).toContainText("中");
-          await page.goto(url + "/settings");
+          await page.goto(url + "/settings?section=scope");
           await page.getByText("在本人网页共用档案", { exact: true }).click();
           await button("保存设置").click();
           await expect(page.getByRole("status")).toContainText("已保存");

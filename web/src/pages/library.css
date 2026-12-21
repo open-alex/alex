@@ -1,0 +1,615 @@
+.settings-view,
+.wiki-view {
+  max-width: 1220px;
+}
+.settings-layout {
+  display: grid;
+  grid-template-columns: 188px minmax(0, 1fr);
+  gap: clamp(24px, 4vw, 56px);
+  align-items: start;
+}
+.settings-layout nav {
+  position: sticky;
+  top: 18px;
+  padding-right: 16px;
+  border-right: 1px solid var(--hairline);
+}
+.settings-layout nav a,
+.profile-link,
+.tree-entry {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  margin-bottom: 4px;
+  font-size: 14px;
+  text-decoration: none;
+  color: var(--ink-2);
+  border-radius: 8px;
+}
+.settings-layout nav a:nth-child(3) {
+  margin-top: 20px;
+}
+.settings-layout nav a:hover,
+.profile-link:hover,
+.tree-entry:hover {
+  background: var(--fill);
+}
+.settings-layout nav a[aria-current],
+.tree-entry[aria-current] {
+  background: var(--working-soft);
+  font-weight: 550;
+  color: var(--working-fg);
+}
+.settings-layout .ui-crdc {
+  max-width: 860px;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  padding: 0;
+}
+.settings-layout .ui-crdc__title,
+.panel-title {
+  font-size: 21px;
+  font-weight: 610;
+  line-height: 1.45;
+  margin: 0;
+}
+.settings-layout .ui-crdc__desc {
+  margin-top: 6px;
+  line-height: 1.65;
+}
+.settings-layout .ui-crdc__head {
+  align-items: center;
+}
+.settings-layout .ui-crdc__action {
+  height: auto;
+}
+.settings-layout .ui-crdc__body {
+  min-width: 0;
+}
+.profile-field,
+.profile-link {
+  border-top: 1px solid var(--hairline);
+  padding: 18px 0;
+  margin: 0;
+  border-radius: 0;
+}
+.profile-link span {
+  margin-left: auto;
+}
+.profile-link {
+  font-weight: 500;
+  color: var(--ink);
+}
+.owner-name {
+  display: flex;
+  gap: 15px;
+  align-items: center;
+  margin-bottom: 18px;
+}
+.owner-name > span {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: var(--working-soft);
+  color: var(--working-fg);
+  font-weight: 600;
+  font-size: 20px;
+}
+.owner-name label,
+.profile-field button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--working-fg);
+  font-size: 13px;
+  cursor: pointer;
+  padding: 4px 0;
+}
+.owner-name input,
+.profile-field textarea {
+  width: 100%;
+  min-width: 0;
+  display: block;
+  border: 1px solid transparent;
+  background: none;
+  resize: none;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.85;
+  color: var(--ink-2);
+  border-radius: 6px;
+  overflow: hidden;
+  padding: 0;
+}
+.owner-name input {
+  font-size: 20px;
+  font-weight: 620;
+  line-height: 1.5;
+  color: var(--ink);
+}
+.owner-name input:focus,
+.profile-field textarea:focus {
+  outline: 2px solid var(--working-fg);
+  outline-offset: 4px;
+  background: var(--surface);
+}
+.profile-field textarea {
+  margin-top: 8px;
+  max-width: 72ch;
+}
+.profile-field strong {
+  font-size: 15px;
+  font-weight: 600;
+}
+.owner-name + section {
+  margin-bottom: 20px;
+}
+.save-profile:not([hidden]) {
+  position: sticky;
+  bottom: 8px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  box-shadow: 0 3px 18px #0001;
+}
+.cap-list {
+  min-width: 0;
+  line-height: 1.65;
+}
+.cap-list .cap-note {
+  font-size: 13px;
+  line-height: 1.7;
+  border-radius: 9px;
+  background: var(--fill);
+  color: var(--ink-2);
+  padding: 13px;
+  margin-top: 12px;
+}
+.cap-filters {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin: 18px 0 12px;
+}
+.cap-filters input {
+  flex: 1;
+}
+.cap-grid {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(144px, 1.4fr) minmax(132px, 1fr) 88px 98px;
+  gap: 16px;
+  min-height: 78px;
+  padding: 15px 0;
+  border-top: 1px solid var(--hairline);
+  color: var(--ink);
+  font-size: 14px;
+}
+.cap-grid > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cap-grid.cap-head {
+  border: 0;
+  color: var(--ink-3);
+  padding-block: 8px;
+  font-size: 12px;
+  min-height: 0;
+}
+.cap-grid :is(small, .small) {
+  display: block;
+  color: var(--ink-2);
+  font-size: 12px;
+  margin-top: 4px;
+}
+.cap-grid :is(b, strong) {
+  font-weight: 560;
+}
+summary.cap-grid {
+  cursor: pointer;
+  list-style: none;
+}
+summary.cap-grid::-webkit-details-marker {
+  display: none;
+}
+summary.cap-grid:hover {
+  background: var(--fill);
+}
+.cap-origin > span {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  border-radius: 6px;
+  padding: 2px 8px;
+  font-size: 12px;
+  color: var(--ink-2);
+  background: var(--fill);
+  border: 1px solid var(--border);
+}
+.cap-origin > span[data-source="builtin"] {
+  color: var(--working-fg);
+  background: var(--working-soft);
+  border-color: transparent;
+}
+.cap-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 500;
+}
+.cap-state:before {
+  content: "";
+  height: 7px;
+  width: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.cap-state[data-on="true"] {
+  color: var(--success-fg);
+}
+.cap-last {
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.cap-installed {
+  position: relative;
+}
+.cap-toggle {
+  position: absolute;
+  top: 15px;
+  right: 40px;
+}
+.cap-toggle label {
+  min-height: 44px;
+  min-width: 48px;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center;
+}
+.cap-toggle .ui-swc__track {
+  outline: 1px solid var(--border-strong);
+}
+.cap-name {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.cap-name svg {
+  flex: none;
+  color: var(--ink-3);
+}
+details[open] > .cap-grid .cap-name svg {
+  transform: rotate(90deg);
+}
+.cap-body {
+  padding: 6px 15px 18px;
+  background: var(--fill);
+  border-radius: 10px;
+  margin-bottom: 12px;
+}
+.cap-body pre {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.wiki-grid {
+  display: grid;
+  grid-template-columns: 235px minmax(0, 1fr);
+  align-items: start;
+  gap: clamp(25px, 4vw, 58px);
+}
+.wiki-tree {
+  min-width: 0;
+  border-right: 1px solid var(--hairline);
+  padding-right: 16px;
+  position: sticky;
+  top: 16px;
+  max-height: calc(100dvh - 50px);
+  overflow-y: auto;
+}
+.tree-group {
+  margin-top: 15px;
+}
+.tree-group summary {
+  cursor: pointer;
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 550;
+  padding: 5px;
+}
+.tree-entry {
+  width: 100%;
+  padding: 8px 9px;
+  align-items: start;
+  cursor: pointer;
+  text-align: left;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.tree-entry svg {
+  flex: none;
+  margin-top: 3px;
+}
+.wiki-paper {
+  max-width: 740px;
+  min-width: 0;
+}
+.wiki-paper h2 {
+  font-size: clamp(23px, 2.2vw, 30px);
+  letter-spacing: -0.035em;
+  line-height: 1.45;
+  margin: 12px 0;
+  font-weight: 630;
+}
+.wiki-body {
+  padding: 20px 0;
+  line-height: 1.9;
+  color: var(--ink-2);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.wiki-body :is(h1, h2, h3, h4, h5, h6) {
+  margin: 1.2em 0 0.5em;
+  color: var(--ink);
+  font-size: 18px;
+  font-weight: 600;
+}
+.wiki-body > *:first-child {
+  margin-top: 0;
+}
+.wiki-body ul,
+.wiki-body ol {
+  list-style: revert;
+  padding-left: 22px;
+}
+.wiki-body p {
+  margin-bottom: 12px;
+  white-space: pre-wrap;
+}
+.wiki-body pre {
+  padding: 12px 14px;
+  overflow: auto;
+  background: var(--fill);
+  border-radius: 8px;
+}
+.wiki-body blockquote {
+  border-left: 3px solid var(--working-fg);
+  padding: 8px 14px;
+  background: var(--working-soft);
+}
+.wiki-body table {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+.wiki-body th,
+.wiki-body td {
+  border: 1px solid var(--border);
+  padding: 7px 10px;
+}
+.wiki-body a {
+  color: var(--working-fg);
+  text-decoration: underline;
+}
+.wiki-view > details {
+  border-radius: 0;
+  border-width: 0 0 1px;
+  padding: 10px 0 16px;
+}
+@media (max-width: 1130px) {
+  .settings-layout {
+    grid-template-columns: 163px minmax(0, 1fr);
+    gap: 23px;
+  }
+  .workspace.settings-view,
+  .workspace.wiki-view {
+    padding-inline: 23px;
+  }
+  .settings-layout nav {
+    padding-right: 9px;
+  }
+  .cap-grid {
+    gap: 9px;
+    grid-template-columns: minmax(124px, 1.3fr) minmax(108px, 1fr) 75px 88px;
+  }
+  .cap-toggle {
+    right: 28px;
+  }
+  .wiki-grid {
+    grid-template-columns: 194px minmax(0, 1fr);
+    gap: 25px;
+  }
+}
+@media (max-width: 980px) {
+  .cap-grid.cap-head {
+    display: none;
+  }
+  .cap-filters {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .cap-filters input {
+    flex-basis: 100%;
+  }
+  .cap-filters select {
+    flex: 1;
+  }
+  .cap-grid {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 9px 12px;
+    padding: 16px 0;
+  }
+  .cap-grid .cap-origin {
+    grid-row: 2;
+    grid-column: 1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+  }
+  .cap-origin small {
+    margin: 0;
+  }
+  .cap-grid .cap-state {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: end;
+  }
+  .cap-last {
+    grid-row: 1;
+    grid-column: 2;
+    justify-self: end;
+  }
+  .cap-toggle {
+    top: 7px;
+    right: 0;
+  }
+  .cap-installed summary > div:first-child {
+    min-height: 32px;
+  }
+}
+@media (max-width: 767px) {
+  .settings-layout,
+  .wiki-grid {
+    display: block;
+  }
+  .workspace.settings-view,
+  .workspace.wiki-view {
+    padding-inline: 17px;
+  }
+  .wiki-tree {
+    border: 0;
+    padding: 0;
+    max-height: none;
+    position: static;
+  }
+  .tree-entry {
+    padding: 11px 9px;
+  }
+  .settings-layout .ui-crdc__title {
+    font-size: 18px;
+  }
+  .settings-layout .ui-crdc__head {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .settings-layout .ui-crdc__titles {
+    flex-basis: 63%;
+  }
+  .profile-field {
+    padding: 13px 0;
+  }
+  .profile-field button,
+  .tree-group summary {
+    min-height: 36px;
+  }
+  .wiki-body {
+    font-size: 14px;
+  }
+}
+.settings-caption {
+  display: block;
+  padding: 16px 12px 7px;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.settings-caption:first-child {
+  padding-top: 10px;
+}
+.settings-view .ws-title select {
+  background-color: var(--fill);
+  font-weight: 550;
+}
+.cap-state.system {
+  color: var(--working-fg);
+}
+.cap-grid .cap-name > div {
+  min-width: 0;
+}
+.cap-grid .cap-name svg {
+  margin-left: -2px;
+}
+.cap-grid small {
+  font-weight: 400;
+}
+.wiki-body {
+  color: var(--ink);
+}
+.wiki-toast {
+  position: fixed;
+  inset: auto auto 24px 50%;
+  transform: translateX(-50%);
+  background: var(--ink);
+  color: var(--surface);
+  border-radius: 10px;
+  box-shadow: 0 3px 18px #0002;
+  padding: 10px 15px;
+  z-index: 10;
+  width: max-content;
+  max-width: 85vw;
+  font-size: 13px;
+  pointer-events: none;
+}
+.owner-name + section > div:first-child {
+  gap: 8px 16px;
+}
+.owner-name + section > div:first-child :is(a, button:not(.ui-buttonc)) {
+  text-decoration: none;
+  color: var(--working-fg);
+  min-height: 34px;
+}
+.owner-name + section > div:first-child .ui-buttonc__label {
+  animation: none !important;
+  filter: none;
+  opacity: 1;
+}
+.wiki-view > details:not([open]) {
+  padding-block: 3px 12px;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+@media (max-width: 767px) {
+  .wiki-toast {
+    bottom: 86px;
+  }
+  .cap-origin small {
+    flex-basis: 100%;
+  }
+  .cap-grid .cap-name svg {
+    margin-top: 4px;
+  }
+  .settings-layout .ui-crdc__title {
+    font-size: 17px;
+  }
+  .cap-grid .cap-last button,
+  .cap-list > .flex button {
+    min-height: 34px;
+  }
+}
+.owner-name + section > div:first-child > .ui-buttonc {
+  min-width: 106px;
+  min-height: 34px;
+  flex-shrink: 0;
+}
+@media (max-width: 767px) {
+  .owner-name + section > div:first-child {
+    gap: 4px 14px;
+  }
+  .owner-name + section > div:first-child > .ui-buttonc {
+    min-height: 38px;
+  }
+}

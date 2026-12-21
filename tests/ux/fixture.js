@@ -59,3 +59,10 @@ export async function capture(page, name) {
   await page.screenshot({ path });
   await test.info().attach(name, { path, contentType: "image/png" });
 }
+
+export async function settingsSection(page,key,label){
+ const select=page.getByRole("combobox",{name:"设置分类"})
+ if((page.viewportSize()?.width??1280)<768)await select.selectOption(key)
+ else await page.getByRole("navigation",{name:"设置分类"}).getByRole("link",{name:label,exact:true}).click()
+ await expect(page).toHaveURL(new RegExp("settings"+(key==="profile"?"$":"[?]section="+key+"$")))
+}

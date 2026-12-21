@@ -22,6 +22,7 @@ export default class RequiredFlows {
     );
     const required = {
       "workspace-views.spec.js": 2,
+      "library-views.spec.js": 4,
       "managed-preview.spec.js": 4,
       "settings.spec.js": 9,
       "knowledge.spec.js": 4,

@@ -25,7 +25,9 @@ Open [the local demo](http://127.0.0.1:19740/). This example uses an isolated ho
 
 - **Progress** separates ongoing work, decisions, external conditions and deliveries. A reply alone does not verify delivery.
 - **Conversations** group by status and display streaming updates alongside collapsible tools.
-- **Projects and missions** keep goals, revisions, evidence and linked conversations together.
+- **Missions** groups the progress overview and the searchable list. Open an item to check its current status, evidence and linked conversations.
+- **Knowledge** offers a searchable directory, Markdown pages, linked records and revision history.
+- **Settings** separates system-managed capabilities, manual imports and configurations discovered on selected devices. Scanning never enables a tool. Authorize MCP tools individually and test supported hooks before activation.
 - **Personal profile** in Settings combines authorized Codex and Claude Code sessions across devices. Supported findings go directly into the editable profile. Manual edits take precedence. Expand the sources to check evidence, withdraw access, schedule updates, or include new first-person statements in Alex. Sharing is separate. Regeneration bypasses caches. A one-time opt-in sends filtered, de-identified excerpts of your messages to the selected model providers for synthesis by Codex and review by Claude Code. The profile retains summaries. The generation thread records progress and usage. Browse source sessions by project, device, topic or session ID. Scheduled runs use local rules only.
 - **Repository inventory** in Projects groups checkouts and Git worktrees across devices by normalized origin. Confirm which repositories belong to a project. Only node-authorized roots are read.
 - **Scan repositories** in Projects discovers Git working directories under a paired node’s authorized roots. Select existing repositories or opt into hourly discovery of new ones. Imports add references only.

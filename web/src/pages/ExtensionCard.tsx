@@ -1,3 +1,4 @@
+import { CapabilityList } from "./CapabilityList";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/api/client";
@@ -169,93 +170,115 @@ export function ExtensionCard() {
             </Button>
           </>
         )}
-        {data && Object.keys(data.Library.Items).length === 0 && (
-          <p className="text-[var(--ink-3)]">尚未安装扩展。</p>
+        {data && (
+          <CapabilityList
+            kind="hooks"
+            pending={save.isPending}
+            pick={(Node, Pick) =>
+              save.mutate({
+                Action: "import",
+                Node,
+                Pick,
+                Revision: data.Library.Revision,
+              })
+            }
+            rows={Object.values(data.Library.Items).map((x) => {
+              const s = x.Spec;
+              const location =
+                nodes.data?.nodes.find((n) => n.id === x.Node)?.name ||
+                x.Node ||
+                "Hub";
+              return {
+                name: s.Name,
+                source: x.Origin,
+                id: x.ScanID,
+                location,
+                enabled: x.Enabled,
+                disabled: x.Verified ? undefined : "请先试运行",
+                onSwitch: () => act(x.Enabled ? "disable" : "enable", s.Name),
+                title: (
+                  <>
+                    <strong>
+                      {s.Name} · v{(x.History?.length || 0) + 1}
+                    </strong>
+                    <small>
+                      {events[s.Event]} · {s.Event}
+                    </small>
+                  </>
+                ),
+                detail: (
+                  <>
+                    <p>
+                      {events[s.Event]} ·{" "}
+                      {s.Event === "Plugin"
+                        ? nodes.data?.nodes.find((n) => n.id === x.Node)
+                            ?.name || x.Node
+                        : "Hub"}
+                    </p>
+                    <pre className="whitespace-pre-wrap break-all my-2">
+                      {s.Script}
+                    </pre>
+                    <TextArea
+                      label="测试输入"
+                      value={input}
+                      onChange={(e) => setInput(e.target.value)}
+                      minRows={1}
+                    />
+                    <div className="flex flex-wrap gap-2 mt-2">
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        disabled={save.isPending}
+                        onClick={() => act("verify", s.Name)}
+                      >
+                        {s.Event === "Plugin" ? "安装并试运行" : "试运行 Hook"}
+                      </Button>
+                      <Button
+                        size="sm"
+                        disabled={save.isPending || !x.Verified}
+                        onClick={() =>
+                          act(x.Enabled ? "disable" : "enable", s.Name)
+                        }
+                      >
+                        {x.Enabled ? "停用扩展" : "启用扩展"}
+                      </Button>
+                      {!x.Enabled && (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => {
+                            setOpen(true);
+                            setNode(x.Node);
+                            setSpec(s);
+                            setFile({});
+                          }}
+                        >
+                          更新扩展
+                        </Button>
+                      )}
+                      {x.History?.map((_, i) => (
+                        <Button
+                          key={i}
+                          size="sm"
+                          variant="secondary"
+                          disabled={save.isPending}
+                          onClick={() => act("rollback", s.Name, i + 1)}
+                        >
+                          回滚至 v{i + 1} 草稿
+                        </Button>
+                      ))}
+                    </div>
+                    {save.variables?.Name === s.Name && save.data?.Result && (
+                      <p role="status" className="break-all">
+                        进程返回 · {save.data.Result}
+                      </p>
+                    )}
+                  </>
+                ),
+              };
+            })}
+          />
         )}
-        {data &&
-          Object.values(data.Library.Items).map((x) => {
-            const s = x.Spec;
-            return (
-              <details
-                key={s.Name}
-                className="border-t border-[var(--hairline)] py-2"
-              >
-                <summary className="cursor-pointer font-medium break-all">
-                  {s.Name} · v{(x.History?.length || 0) + 1} ·{" "}
-                  {x.Enabled
-                    ? "已启用"
-                    : x.Verified
-                      ? "已验证，未启用"
-                      : "待验证"}
-                </summary>
-                <p>
-                  {events[s.Event]} ·{" "}
-                  {s.Event === "Plugin"
-                    ? nodes.data?.nodes.find((n) => n.id === x.Node)?.name ||
-                      x.Node
-                    : "Hub"}
-                </p>
-                <pre className="whitespace-pre-wrap break-all my-2">
-                  {s.Script}
-                </pre>
-                <TextArea
-                  label="测试输入"
-                  value={input}
-                  onChange={(e) => setInput(e.target.value)}
-                  minRows={1}
-                />
-                <div className="flex flex-wrap gap-2 mt-2">
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    disabled={save.isPending}
-                    onClick={() => act("verify", s.Name)}
-                  >
-                    {s.Event === "Plugin" ? "安装并试运行" : "试运行 Hook"}
-                  </Button>
-                  <Button
-                    size="sm"
-                    disabled={save.isPending || !x.Verified}
-                    onClick={() =>
-                      act(x.Enabled ? "disable" : "enable", s.Name)
-                    }
-                  >
-                    {x.Enabled ? "停用扩展" : "启用扩展"}
-                  </Button>
-                  {!x.Enabled && (
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => {
-                        setOpen(true);
-                        setNode(x.Node);
-                        setSpec(s);
-                        setFile({});
-                      }}
-                    >
-                      更新扩展
-                    </Button>
-                  )}
-                  {x.History?.map((_, i) => (
-                    <Button
-                      key={i}
-                      size="sm"
-                      variant="secondary"
-                      disabled={save.isPending}
-                      onClick={() => act("rollback", s.Name, i + 1)}
-                    >
-                      回滚至 v{i + 1} 草稿
-                    </Button>
-                  ))}
-                </div>
-                {save.variables?.Name === s.Name && save.data?.Result && (
-                  <p role="status" className="break-all">
-                    进程返回 · {save.data.Result}
-                  </p>
-                )}
-              </details>
-            );
-          })}
         {(error || save.error) && (
           <p role="alert">{(error || save.error)?.message}</p>
         )}

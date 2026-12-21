@@ -824,12 +824,12 @@ export interface ManagedSkill {
 }
 export interface ExpressionSpec { Name:string; Script:string; Event:string }
 export interface ExtensionState {
- Library:{ Revision:number; Items:Record<string,{Spec:ExpressionSpec;Enabled:boolean;Verified:boolean;Node:string;History:ExpressionSpec[]|null}> };
+ Library:{ Revision:number; Items:Record<string,{Origin:string;ScanID:string;Spec:ExpressionSpec;Enabled:boolean;Verified:boolean;Node:string;History:ExpressionSpec[]|null}> };
  Result:string; Log:string[]|null;
 }
 export interface Connections {
  Revision:number; History:string[]|null;
- Items: Record<string,{Ref:{Name:string;Kind:string;Pin:string};Node:string;
+ Items: Record<string,{Origin:string;ScanID:string;Paused:boolean;Ref:{Name:string;Kind:string;Pin:string};Node:string;
  Tools:{Name:string;Digest:string;Schema:unknown;ReadOnly:boolean}[]|null;
  Allowed:Record<string,boolean>; Sources:Record<string,{Revision:string}>}>;
 }
@@ -878,7 +878,9 @@ export interface MemoryEntry {
 
 const webHeaders = { "Content-Type": "application/json", "X-Alex-Web": "1" };
 
+export type DiscoveryEntry={ID:string;Name:string;Source:string;File:string;Kind:string;Reason:string};
 export const api = {
+  discover: (Node:string,Kind:"mcp"|"hooks")=>reqJSON<{Items:DiscoveryEntry[]|null;Issues:string[]|null}>("/api/v1/settings/discovery",{method:"POST",headers:webHeaders,body:JSON.stringify({Node,Kind}),cache:"no-store"}),
   instructions: () => reqJSON<InstructionHistory>("/api/v1/settings/instructions", { headers: webHeaders, cache: "no-store" }),
   publishInstructions: (version: InstructionVersion) =>
     reqJSON<InstructionHistory>("/api/v1/settings/instructions", {method:"PUT", headers:webHeaders, body:JSON.stringify(version)}),

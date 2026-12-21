@@ -1,14 +1,10 @@
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import "./library.css";
 import { KnowledgePatrol } from "./KnowledgePatrol";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import {
-  BookOpen,
-  ChevronLeft,
-  ChevronRight,
-  FileText,
-  Plus,
-  Search,
-} from "lucide-react";
+import { BookOpen, ChevronRight, FileText, Plus, Search } from "lucide-react";
 import { api, type KnowledgeEntry } from "@/api/client";
 import { Button } from "@/components/affect/button-clean";
 import { Dialog } from "@/components/affect/dialog-clean";
@@ -16,8 +12,6 @@ import { TextArea } from "@/components/affect/text-area-clean";
 import { TextField } from "@/components/affect/text-field-clean";
 
 const muted = "text-[12px] text-[var(--ink-3)]";
-const box =
-  "min-w-0 rounded-xl border border-[var(--hairline)] bg-[var(--surface)] p-4";
 const filters = ["全部", "待核实", "记忆", "文档", "共享", "归档", "回收区"];
 const category = (d: KnowledgeEntry) =>
   d.status === "forgotten"
@@ -36,7 +30,7 @@ const source = (d: KnowledgeEntry) =>
       ? "本人确认"
       : d.source || "未记录来源";
 const titles = {
-  add: "添加记忆",
+  add: "新建页面",
   correct: "纠正知识",
   forget: "忘记这条记录？",
   restore: "撤销忘记？",
@@ -77,6 +71,7 @@ export function KnowledgePage() {
   const [filter, setFilter] = useState("全部");
   const [text, setText] = useState("");
   const [chosen, choose] = useState("");
+  const [directory, setDirectory] = useState(false);
   const [edit, setEdit] = useState<Edit>("add");
   const [open, setOpen] = useState(false);
   const [until, setUntil] = useState("");
@@ -85,6 +80,11 @@ export function KnowledgePage() {
   const [title, setTitle] = useState("");
   const [target, setTarget] = useState<KnowledgeEntry>();
   const [notice, setNotice] = useState("");
+  useEffect(() => {
+    if (!notice) return;
+    const t = window.setTimeout(() => setNotice(""), 4500);
+    return () => clearTimeout(t);
+  }, [notice]);
   const data = query.data ?? [];
   const list = data.filter(
     (d) =>
@@ -100,9 +100,10 @@ export function KnowledgePage() {
         .includes(text.trim().toLowerCase()),
   );
   const row = list.find((d) => d.id === chosen) ?? list[0];
-  const mobileDetail = !!chosen && !!row;
+  const mobileDetail = !!row && !directory;
   function reset(category = "全部") {
     choose("");
+    setDirectory(false);
     setFilter(category);
     setText("");
     setNotice("");
@@ -133,7 +134,12 @@ export function KnowledgePage() {
       void qc.invalidateQueries({ queryKey: ["ownerMemories"] });
       setOpen(false);
       reset(edit === "forget" ? "回收区" : "全部");
-      if (target) {
+      if (edit === "add") {
+        const added = rows.find(
+          (x) => !data.some((d) => d.id === x.id) && x.title === title.trim(),
+        );
+        if (added) choose(added.id);
+      } else if (target) {
         const id =
           edit === "correct"
             ? rows.find((v) => v.id === target.id)?.replaced_by
@@ -171,38 +177,46 @@ export function KnowledgePage() {
   const editing = edit === "add" || edit === "correct";
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-[var(--hairline)] px-4">
-        <BookOpen className="size-4" />
-        <h1 className="m-0 text-sm font-semibold">知识库</h1>
-        {query.data && (
-          <div className="ml-auto">
-            <Button
-              size="sm"
-              icon={<Plus className="size-4" />}
-              onClick={() => start("add")}
-            >
-              添加记忆
-            </Button>
+      <div className="flex-1 overflow-auto">
+        <div className="workspace wiki-view">
+          <div className="ws-title">
+            <h1>知识库</h1>
+            {query.data && (
+              <div className="flex flex-wrap gap-2">
+                {!!row && (
+                  <span className="md:hidden">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => setDirectory(!directory)}
+                    >
+                      {directory ? "返回正文" : "目录"}
+                    </Button>
+                  </span>
+                )}
+                <Button
+                  size="sm"
+                  icon={<Plus size={15} />}
+                  onClick={() => start("add")}
+                >
+                  新建页面
+                </Button>
+              </div>
+            )}
           </div>
-        )}
-      </header>
-      <div className="flex-1 overflow-auto px-4 py-5">
-        <div className="mx-auto max-w-[1080px]">
-          <p className={muted + " mb-4"}>
-            主助理 · 本人管理。知识按来源和可见范围引用，历史版本仅供追溯。
-          </p>
           {query.data && (
             <KnowledgePatrol
-              onRewrite={(d)=>start("correct",d)}
+              onRewrite={(d) => start("correct", d)}
               entries={data}
               onConflict={(title) => {
                 reset("记忆");
+                setDirectory(true);
                 setText(title);
               }}
             />
           )}
           {notice && (
-            <p role="status" className="mb-3 text-[13px]">
+            <p role="status" className="wiki-toast">
               {notice}
             </p>
           )}
@@ -216,96 +230,151 @@ export function KnowledgePage() {
           ) : !query.data ? (
             <p>正在加载知识库…</p>
           ) : (
-            <div className="grid min-w-0 items-start gap-4 md:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+            <div className="wiki-grid">
               <section
-                className={box + (mobileDetail ? " hidden md:block" : "")}
+                className={
+                  "wiki-tree " + (mobileDetail ? "hidden md:block" : "")
+                }
+                aria-label="知识目录"
               >
-                <label className="flex items-center gap-2 rounded-lg border border-[var(--border)] px-3 py-2">
-                  <Search className="size-4 shrink-0" />
+                <div className="flex gap-2 items-center rounded-lg border border-[var(--border)] py-2 px-3">
+                  <Search size={16} />
                   <input
                     aria-label="搜索知识"
-                    placeholder="搜索标题、内容或来源"
+                    className="min-w-0 w-full text-[13px] bg-transparent"
+                    type="search"
                     value={text}
+                    placeholder="搜索知识库"
                     onChange={(e) => {
                       setText(e.target.value);
                       choose("");
                     }}
-                    className="min-w-0 flex-1 bg-transparent text-sm"
                   />
-                </label>
-                <div className="my-3 flex flex-wrap gap-1">
-                  {filters.map((f) => (
-                    <Button
-                      key={f}
-                      size="sm"
-                      variant={filter === f ? "primary" : "ghost"}
-                      onClick={() => reset(f)}
+                </div>
+                <div className="flex gap-2 py-3 flex-wrap">
+                  {["全部", "待核实", "回收区"].map((k) => (
+                    <button
+                      key={k}
+                      className="px-2 py-1.5 text-[13px] rounded-lg cursor-pointer aria-pressed:bg-[var(--fill-strong)]"
+                      aria-pressed={filter === k}
+                      onClick={() => {
+                        reset(k);
+                        setDirectory(true);
+                      }}
                     >
-                      {f}
-                    </Button>
+                      {k}
+                    </button>
                   ))}
                 </div>
-                {list.length === 0 && (
-                  <div className={muted + " p-5 text-center"}>
+                {filters
+                  .filter((k) => !["全部", "待核实"].includes(k))
+                  .map((k) => {
+                    const rows = list.filter((r) => category(r) === k);
+                    if (!rows.length) return null;
+                    return (
+                      <details open key={k} className="tree-group">
+                        <summary>
+                          {k}　{rows.length}
+                        </summary>
+                        {rows.map((d) => (
+                          <button
+                            key={d.id}
+                            className="tree-entry"
+                            aria-current={d.id === row?.id ? "page" : undefined}
+                            onClick={() => {
+                              choose(d.id);
+                              setDirectory(false);
+                            }}
+                          >
+                            <FileText size={14} />
+                            <span>
+                              {d.title}
+                              {d.status === "expired" && (
+                                <span className="block text-[var(--attention-fg)]">
+                                  已过期
+                                </span>
+                              )}
+                            </span>
+                          </button>
+                        ))}
+                      </details>
+                    );
+                  })}
+                {!list.length && (
+                  <p className="py-5 text-[13px] text-[var(--ink-2)]">
                     {text
-                      ? "没有匹配的记录"
+                      ? "未找到匹配内容"
                       : filter === "回收区"
                         ? "暂无可恢复的记录"
-                        : "这里还没有记录"}
-                  </div>
+                        : filter === "待核实"
+                          ? "没有待核实的记录"
+                          : "目录中暂无页面"}
+                  </p>
                 )}
-                {list.map((d) => (
-                  <button
-                    type="button"
-                    key={d.id}
-                    onClick={() => choose(d.id)}
-                    className={
-                      "flex w-full cursor-pointer items-center gap-3 rounded-lg border-0 px-3 py-4 text-left text-[var(--ink)] hover:bg-[var(--fill)] " +
-                      (row === d ? "bg-[var(--fill)]" : "bg-transparent")
-                    }
-                  >
-                    <FileText className="size-4 shrink-0" />
-                    <div className="min-w-0 flex-1">
-                      <strong className="block truncate text-[14px]">
-                        {d.title}
-                      </strong>
-                      <span className={muted + " block truncate"}>
-                        {d.status === "expired"
-                          ? "有效期已过 · 待核实"
-                          : category(d)}{" "}
-                        ·{" "}
-                        {d.expires
-                          ? "可恢复至 " + new Date(d.expires).toLocaleString()
-                          : source(d)}
-                      </span>
-                    </div>
-                    <ChevronRight className="size-4 shrink-0" />
-                  </button>
-                ))}
               </section>
+              {!row && !text && filter === "全部" && (
+                <div className="text-center py-14 px-3">
+                  <BookOpen
+                    size={42}
+                    className="mx-auto mb-5 text-[var(--working-fg)]"
+                  />
+                  <h2 className="text-xl font-semibold">创建第一篇知识页面</h2>
+                  <p className="text-[var(--ink-2)] my-4">
+                    保存项目约定、日常流程或参考资料。你的称呼和偏好在个人档案中单独管理。
+                  </p>
+                  <Button
+                    onClick={() => {
+                      start("add");
+                      setTitle("发布检查清单");
+                      setBody(
+                        "## 发布前\n\n- 完成回归测试\n- 核对版本\n\n## 发布后\n\n验证服务状态并记录入口。",
+                      );
+                    }}
+                    variant="secondary"
+                  >
+                    用检查清单模板开始
+                  </Button>
+                </div>
+              )}
               {row && (
                 <section
                   className={
-                    box + " break-words " + (!chosen ? "hidden md:block" : "")
+                    "wiki-paper " + (directory ? "hidden md:block" : "")
                   }
+                  data-wiki-article
                 >
-                  <div className="mb-2 md:hidden">
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      icon={<ChevronLeft className="size-4" />}
-                      onClick={() => choose("")}
-                    >
-                      返回列表
-                    </Button>
+                  <div className="flex flex-wrap gap-2 items-center text-[13px] text-[var(--ink-2)]">
+                    知识库 <ChevronRight size={14} />
+                    {category(row)}
                   </div>
-                  <span className={muted}>
-                    {category(row)} ·{" "}
-                    {row.expires
-                      ? "已停止引用"
-                      : (["可对外", "内部", "私密"][row.visibility] ?? "私密")}
-                  </span>
-                  <h2 className="mt-2 text-lg font-semibold">{row.title}</h2>
+                  <h2>{row.title}</h2>
+                  <div className="flex flex-wrap items-center gap-3 pb-4 border-b border-[var(--hairline)]">
+                    <span
+                      className="ws-state"
+                      data-status={
+                        row.status === "active" ? "已完成" : "待核对"
+                      }
+                    >
+                      {row.expires
+                        ? "已停止引用"
+                        : row.status === "expired"
+                          ? "待核实"
+                          : "正在使用"}
+                    </span>
+                    <span className={muted}>
+                      {source(row)} ·{" "}
+                      {new Date(row.updated).toLocaleDateString()}
+                    </span>
+                    <span className={muted}>
+                      版本 {historyOf(row, data).length + 1}
+                    </span>
+                    <span className={muted}>
+                      {row.expires
+                        ? "已停止引用"
+                        : (["可对外", "内部", "私密"][row.visibility] ??
+                          "私密")}
+                    </span>
+                  </div>
                   {row.valid_until && (
                     <p className={muted}>
                       {row.status === "expired"
@@ -332,17 +401,39 @@ export function KnowledgePage() {
                     </>
                   ) : (
                     <>
-                      <p className="my-4 whitespace-pre-wrap text-[14px] leading-7">
-                        {row.content}
-                      </p>
+                      <div className="wiki-body">
+                        <ReactMarkdown
+                          remarkPlugins={[remarkGfm]}
+                          components={{
+                            img: ({ alt }) => <span>{alt}</span>,
+                            a: ({ href, children }) =>
+                              href && /^(https?:\/\/|#|\/(?!\/))/.test(href) ? (
+                                <a href={href} target="_blank" rel="noreferrer">
+                                  {children}
+                                </a>
+                              ) : (
+                                <span>{children}</span>
+                              ),
+                            h1: ({ children }) => <h3>{children}</h3>,
+                            h2: ({ children }) => <h3>{children}</h3>,
+                          }}
+                        >
+                          {row.content}
+                        </ReactMarkdown>
+                      </div>
                       {row.editable && (
                         <div className="flex gap-2">
-                          <Button size="sm" onClick={() => start("correct")}>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => start("correct")}
+                          >
                             纠正
                           </Button>
                           <Button
                             size="sm"
-                            variant="secondary"
+                            variant="ghost"
+                            className="text-[var(--danger-fg)]"
                             onClick={() => start("forget")}
                           >
                             忘记

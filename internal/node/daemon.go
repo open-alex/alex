@@ -16,6 +16,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/open-alex/alex/internal/capability"
 	"github.com/open-alex/alex/internal/collab"
 	"github.com/open-alex/alex/internal/connector"
 	"github.com/open-alex/alex/internal/domain"
@@ -521,6 +522,17 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 
 	case extension.Method:
 		go d.serveExtension(ctx, c, msg)
+	case capability.Method:
+		go func() {
+			var q capability.Query
+			reply := protocol.WireMessage{ID: msg.ID}
+			if json.Unmarshal(msg.Params, &q) != nil {
+				reply.Error = &protocol.WireError{Code: -32602, Message: "invalid scan"}
+			} else {
+				reply.Result, _ = json.Marshal(capability.Discover(q))
+			}
+			_ = d.writeWire(ctx, c, reply)
+		}()
 	case connector.Method:
 		go func() {
 			var q connector.Request

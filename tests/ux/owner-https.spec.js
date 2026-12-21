@@ -1,3 +1,4 @@
+import {settingsSection} from "./fixture.js";
 import { test, expect } from "@playwright/test";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
@@ -135,16 +136,18 @@ for (const width of [390, 1440]) {
         await expect(
           page.getByText("已登录 · 本人", { exact: true }),
         ).toBeVisible();
-        await click("添加记忆");
+        await click("新建页面");
         await page.getByRole("textbox", { name: "标题" }).fill("示例知识");
         await page
           .getByRole("textbox", { name: "知识内容" })
           .fill("周一验证公网访问");
         await click("保存记忆");
+        if(width===390)await click("目录");
         await expect(
           page.getByRole("button", { name: /示例知识/ }),
         ).toBeVisible();
         await page.reload();
+        if(width===390)await click("目录");
         await page.getByRole("button", { name: /示例知识/ }).click();
         await expect(
           page.getByText("周一验证公网访问", { exact: true }),
@@ -162,12 +165,15 @@ for (const width of [390, 1440]) {
         ).toBe(403);
         await page.goto(origin + "/settings");
         await page.getByLabel("我的称呼").fill("测试本人");
+        await settingsSection(page,"scope","使用范围");
         await page.getByText("在本人网页共用档案", { exact: true }).click();
         await click("保存设置");
         await expect(page.getByRole("status")).toContainText("已保存");
+        await settingsSection(page,"instructions","全局指令");
         await expect(
           page.getByRole("textbox", { name: "Markdown 指令" }),
         ).toBeVisible();
+        await settingsSection(page,"skills","技能");
         await expect(
           page.getByRole("button", { name: "导入技能", exact: true }),
         ).toBeEnabled();

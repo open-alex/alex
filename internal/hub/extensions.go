@@ -17,11 +17,25 @@ import (
 
 const extensionsKey = "owner-extensions-v1"
 
+type expressionSource struct {
+	Origin, ScanID string
+	Node           domain.NodeID
+}
 type installedExpression struct {
+	HistorySources    []expressionSource `json:",omitempty"`
+	Origin, ScanID    string
 	Spec              extension.Spec
 	Node              domain.NodeID
 	Verified, Enabled bool
 	History           []extension.Spec
+}
+
+func (item *installedExpression) archiveCurrent() {
+	for len(item.HistorySources) < len(item.History) {
+		item.HistorySources = append(item.HistorySources, expressionSource{Node: item.Node})
+	}
+	item.HistorySources = append(item.HistorySources, expressionSource{Origin: item.Origin, ScanID: item.ScanID, Node: item.Node})
+	item.History = append(item.History, item.Spec)
 }
 
 func pluginPin(item installedExpression, rev int) string {
@@ -33,11 +47,11 @@ type expressions struct {
 	Items    map[string]installedExpression
 }
 type expressionChange struct {
-	Action, Name, Input, Config string
-	Node                        domain.NodeID
-	Spec                        extension.Spec
-	Revision, Version           int
-	Zip                         []byte
+	Action, Name, Input, Config, Pick string
+	Node                              domain.NodeID
+	Spec                              extension.Spec
+	Revision, Version                 int
+	Zip                               []byte
 }
 
 func (h *Hub) expressions(ctx context.Context) (expressions, error) {
@@ -143,7 +157,19 @@ func (h *Hub) editExpression(ctx context.Context, a expressionChange) (expressio
 	if e != nil || a.Revision != v.Revision {
 		return v, "", invalid
 	}
-	if a.Action == "import" {
+	origin := ""
+	if a.Action == "import" && a.Pick != "" {
+		scan, err := h.discoverCapability(ctx, a.Node, "hooks", a.Pick)
+		if err != nil || scan.Spec == nil || scan.Spec.Event == "Plugin" || scan.Spec.Name != scan.Items[0].Name {
+			return v, "", invalid
+		}
+		origin = scan.Items[0].Source + " · " + scan.Items[0].File
+		a.Spec = *scan.Spec
+		a.Name = a.Spec.Name
+		if _, exists := v.Items[a.Name]; exists {
+			return v, "", invalid
+		}
+	} else if a.Action == "import" {
 		a.Spec, e = manifest(a)
 		if e != nil {
 			return v, "", e
@@ -170,11 +196,13 @@ func (h *Hub) editExpression(ctx context.Context, a expressionChange) (expressio
 			return v, "", nil
 		}
 		if ok {
-			item.History = append(item.History, item.Spec)
+			item.archiveCurrent()
 		}
 		if len(item.History) > 30 || !ok && len(v.Items) >= 32 {
 			return v, "", errors.New("扩展或修订数超限")
 		}
+		item.Origin = origin
+		item.ScanID = a.Pick
 		item.Spec = a.Spec
 		item.Node = a.Node
 		item.Verified = false
@@ -198,7 +226,11 @@ func (h *Hub) editExpression(ctx context.Context, a expressionChange) (expressio
 		if a.Version < 1 || a.Version > len(item.History) {
 			return v, "", invalid
 		}
-		item.History = append(item.History, item.Spec)
+		item.archiveCurrent()
+		prior := item.HistorySources[a.Version-1]
+		item.Origin = prior.Origin
+		item.ScanID = prior.ScanID
+		item.Node = prior.Node
 		item.Spec = item.History[a.Version-1]
 		item.Enabled = false
 		item.Verified = false

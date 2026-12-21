@@ -1,3 +1,4 @@
+import { CapabilityList } from "./CapabilityList";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/api/client";
@@ -45,7 +46,7 @@ export function ConnectorCard() {
   return (
     <Card>
       <CardHeader
-        title="MCP 与外部知识源"
+        title="MCP 服务与知识源"
         description="仅本人网页主助理可用。导入后逐项授权，模型调用还需当次审批。"
         action={
           <Button
@@ -102,92 +103,130 @@ export function ConnectorCard() {
             </Button>
           </>
         )}
-        {data && Object.keys(data.Items).length === 0 && (
-          <p className="text-[var(--ink-3)]">还没有连接外部服务。</p>
-        )}
-        {data &&
-          Object.values(data.Items).map((c) => {
-            const n = c.Ref.Name;
-            return (
-              <details
-                key={n}
-                className="border-t border-[var(--hairline)] py-2"
-              >
-                <summary className="cursor-pointer font-medium break-all">
-                  {n} · {c.Ref.Kind} · {Object.keys(c.Allowed).length} 项授权
-                </summary>
-                <p className="my-2 break-all">
-                  {c.Node
-                    ? nodes.data?.nodes.find((x) => x.id === c.Node)?.name ||
-                      c.Node
-                    : "Hub"}{" "}
-                  · {c.Ref.Pin.slice(0, 12)}
-                </p>
-                <div className="flex gap-2 flex-wrap">
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    disabled={save.isPending}
-                    onClick={() => act("inspect", n)}
-                  >
-                    {c.Ref.Kind === "stdio"
-                      ? "启动并检查工具"
-                      : "连接并检查工具"}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    disabled={save.isPending}
-                    onClick={() => {
-                      if (confirm("移除连接并清除该连接的知识快照？"))
-                        act("remove", n);
-                    }}
-                  >
-                    移除连接
-                  </Button>
-                </div>
-                {c.Tools?.map((t) => (
-                  <div key={t.Name} className="mt-3">
-                    <details>
-                      <summary className="cursor-pointer break-all">
-                        {t.Name} · {t.ReadOnly ? "声明只读" : "可能写入"} ·{" "}
-                        {t.Digest.slice(0, 8)}
-                      </summary>
-                      <pre className="whitespace-pre-wrap break-all">
-                        {JSON.stringify(t.Schema, null, 2)}
-                      </pre>
-                    </details>
-                    <div className="flex gap-2 flex-wrap mt-1">
+        {data && (
+          <CapabilityList
+            kind="mcp"
+            pending={save.isPending}
+            pick={(Node, Pick) =>
+              save.mutate({
+                Action: "import",
+                Node,
+                Pick,
+                Revision: data.Revision,
+              })
+            }
+            rows={Object.values(data.Items).map((c) => {
+              const n = c.Ref.Name,
+                count = Object.keys(c.Allowed).length;
+              const location =
+                nodes.data?.nodes.find((x) => x.id === c.Node)?.name ||
+                c.Node ||
+                "Hub";
+              return {
+                name: n,
+                source: c.Origin,
+                id: c.ScanID,
+                location,
+                enabled: !c.Paused && count > 0,
+                partial:
+                  !c.Paused && count > 0 && count < (c.Tools?.length ?? 0),
+                disabled: count
+                  ? undefined
+                  : c.Tools?.length
+                    ? "请先授权工具"
+                    : "待检查工具",
+                onSwitch: () => act(c.Paused ? "resume" : "pause", n),
+                title: (
+                  <>
+                    <strong>{n}</strong>
+                    <small>
+                      {c.Ref.Kind} · {count} 项授权
+                    </small>
+                  </>
+                ),
+                detail: (
+                  <>
+                    <p className="my-2 break-all">
+                      {c.Node
+                        ? nodes.data?.nodes.find((x) => x.id === c.Node)
+                            ?.name || c.Node
+                        : "Hub"}{" "}
+                      · {c.Ref.Pin.slice(0, 12)}
+                    </p>
+                    <div className="flex gap-2 flex-wrap">
                       <Button
                         size="sm"
                         variant="secondary"
                         disabled={save.isPending}
-                        onClick={() =>
-                          act(c.Allowed[t.Name] ? "revoke" : "grant", n, t.Name)
-                        }
+                        onClick={() => act("inspect", n)}
                       >
-                        {c.Allowed[t.Name] ? "撤权并清除知识" : "授权此工具"}
+                        {c.Ref.Kind === "stdio"
+                          ? "启动并检查工具"
+                          : "连接并检查工具"}
                       </Button>
-                      {c.Allowed[t.Name] && t.ReadOnly && (
-                        <Button
-                          size="sm"
-                          disabled={save.isPending}
-                          onClick={() => act("sync", n, t.Name)}
-                        >
-                          调用并同步知识
-                        </Button>
-                      )}
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        disabled={save.isPending}
+                        onClick={() => {
+                          if (confirm("移除连接并清除该连接的知识快照？"))
+                            act("remove", n);
+                        }}
+                      >
+                        移除连接
+                      </Button>
                     </div>
-                    {c.Sources[t.Name] && (
-                      <p>
-                        已同步修订 {c.Sources[t.Name].Revision.slice(0, 12)}
-                      </p>
-                    )}
-                  </div>
-                ))}
-              </details>
-            );
-          })}
+                    {c.Tools?.map((t) => (
+                      <div key={t.Name} className="mt-3">
+                        <details>
+                          <summary className="cursor-pointer break-all">
+                            {t.Name} · {t.ReadOnly ? "声明只读" : "可能写入"} ·{" "}
+                            {t.Digest.slice(0, 8)}
+                          </summary>
+                          <pre className="whitespace-pre-wrap break-all">
+                            {JSON.stringify(t.Schema, null, 2)}
+                          </pre>
+                        </details>
+                        <div className="flex gap-2 flex-wrap mt-1">
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={save.isPending}
+                            onClick={() =>
+                              act(
+                                c.Allowed[t.Name] ? "revoke" : "grant",
+                                n,
+                                t.Name,
+                              )
+                            }
+                          >
+                            {c.Allowed[t.Name]
+                              ? "撤权并清除知识"
+                              : "授权此工具"}
+                          </Button>
+                          {c.Allowed[t.Name] && t.ReadOnly && (
+                            <Button
+                              size="sm"
+                              disabled={save.isPending || c.Paused}
+                              onClick={() => act("sync", n, t.Name)}
+                            >
+                              调用并同步知识
+                            </Button>
+                          )}
+                        </div>
+                        {c.Sources[t.Name] && (
+                          <p>
+                            已同步修订 {c.Sources[t.Name].Revision.slice(0, 12)}
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </>
+                ),
+              };
+            })}
+          />
+        )}
         {(save.error || error) && (
           <p role="alert">{(save.error || error)?.message}</p>
         )}

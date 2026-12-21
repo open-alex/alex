@@ -1850,6 +1850,7 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/settings/knowledge", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/bots", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/extensions", h.settingsHandler)
+	mux.HandleFunc("/api/v1/settings/discovery", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/connectors", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/skills", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/skills/preview", h.settingsHandler)

@@ -18,11 +18,13 @@ import (
 const connectionsKey = "owner-connectors-v1"
 
 type connection struct {
-	Ref     connector.Ref
-	Node    domain.NodeID
-	Tools   []connector.Tool
-	Allowed map[string]bool
-	Sources map[string]sourceSnapshot
+	Origin, ScanID string
+	Paused         bool
+	Ref            connector.Ref
+	Node           domain.NodeID
+	Tools          []connector.Tool
+	Allowed        map[string]bool
+	Sources        map[string]sourceSnapshot
 }
 type sourceSnapshot struct {
 	Revision string
@@ -34,9 +36,9 @@ type connections struct {
 	History  []string
 }
 type connectionAction struct {
-	Action, Config, Name, Tool string
-	Revision                   int
-	Node                       domain.NodeID
+	Action, Config, Name, Tool, Pick string
+	Revision                         int
+	Node                             domain.NodeID
 }
 
 func (h *Hub) connections(ctx context.Context) (connections, error) {
@@ -83,9 +85,21 @@ func (h *Hub) changeConnection(ctx context.Context, a connectionAction) (connect
 	}
 	switch a.Action {
 	case "import":
-		ref, err := connector.Parse(a.Config)
-		if err != nil {
-			return v, err
+		var ref connector.Ref
+		origin := ""
+		if a.Pick != "" {
+			scan, e := h.discoverCapability(ctx, a.Node, "mcp", a.Pick)
+			if e != nil || scan.Ref == nil || scan.Ref.Name != scan.Items[0].Name || a.Config != "" {
+				return v, stale
+			}
+			ref = *scan.Ref
+			origin = scan.Items[0].Source + " · " + scan.Items[0].File
+		} else {
+			var err error
+			ref, err = connector.Parse(a.Config)
+			if err != nil {
+				return v, err
+			}
 		}
 		a.Name = ref.Name
 		a.Tool = ""
@@ -95,7 +109,12 @@ func (h *Hub) changeConnection(ctx context.Context, a connectionAction) (connect
 		if a.Node == "" && ref.Kind != "http" {
 			return v, errors.New("stdio 必须选择执行节点")
 		}
-		c = connection{Ref: ref, Node: a.Node, Allowed: map[string]bool{}, Sources: map[string]sourceSnapshot{}}
+		c = connection{Origin: origin, ScanID: a.Pick, Ref: ref, Node: a.Node, Allowed: map[string]bool{}, Sources: map[string]sourceSnapshot{}}
+	case "pause", "resume":
+		if a.Tool != "" || len(c.Allowed) == 0 {
+			return v, stale
+		}
+		c.Paused = a.Action == "pause"
 	case "inspect":
 		if a.Tool != "" {
 			return v, stale
@@ -125,7 +144,7 @@ func (h *Hub) changeConnection(ctx context.Context, a connectionAction) (connect
 			delete(c.Allowed, a.Tool)
 			delete(c.Sources, a.Tool)
 		default:
-			if !c.Allowed[a.Tool] || !t.ReadOnly {
+			if c.Paused || !c.Allowed[a.Tool] || !t.ReadOnly {
 				return v, errors.New("仅支持已授权且声明只读的无参知识工具")
 			}
 			r := h.runConnector(ctx, c.Node, connector.Request{Ref: c.Ref, Tool: t.Name, Digest: t.Digest})
@@ -218,7 +237,7 @@ func (h *Hub) externalSources(ctx context.Context, s domain.Session, query strin
 	var hits []map[string]string
 	for name, c := range v.Items {
 		for tool, snap := range c.Sources {
-			if c.Allowed[tool] && strings.Contains(strings.ToLower(snap.Text), query) {
+			if !c.Paused && c.Allowed[tool] && strings.Contains(strings.ToLower(snap.Text), query) {
 				hits = append(hits, map[string]string{"source": name, "tool": tool, "revision": snap.Revision, "untrusted_text": store.RedactAndBoundPreview(snap.Text, 2048)})
 				if len(hits) >= 5 {
 					return hits
@@ -251,7 +270,7 @@ func (h *Hub) extension(ctx context.Context, s domain.Session, list bool, raw js
 		out := map[string][]connector.Tool{}
 		for name, c := range v.Items {
 			for _, t := range c.Tools {
-				if c.Allowed[t.Name] {
+				if !c.Paused && c.Allowed[t.Name] {
 					t.Digest = domain.ComputeHash(c.Ref.Pin, string(c.Node), t.Digest, fmt.Sprint(v.Revision))
 					out[name] = append(out[name], t)
 				}
@@ -289,7 +308,7 @@ func (h *Hub) extension(ctx context.Context, s domain.Session, list bool, raw js
 	}
 	c := v.Items[a.Service]
 	t := c.tool(a.Tool)
-	if t == nil || !c.Allowed[a.Tool] || a.Digest != domain.ComputeHash(c.Ref.Pin, string(c.Node), t.Digest, fmt.Sprint(v.Revision)) {
+	if c.Paused || t == nil || !c.Allowed[a.Tool] || a.Digest != domain.ComputeHash(c.Ref.Pin, string(c.Node), t.Digest, fmt.Sprint(v.Revision)) {
 		return nil, denied
 	}
 	key := "connector-run:" + domain.ComputeHash(string(s.ID), a.RequestID)

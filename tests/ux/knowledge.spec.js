@@ -9,13 +9,19 @@ for (const width of [390, 1440]) {
       if (width === 390) await button(page, "更多页面").click();
       await page.getByRole("link", { name: "知识库", exact: true }).click();
       await expect(page).toHaveURL("/knowledge");
-      await button(page, "添加记忆").click();
+      await button(page, "新建页面").click();
       await page.getByRole("textbox", { name: "标题" }).fill("团队例会");
       await page
         .getByRole("textbox", { name: "知识内容" })
         .fill("每周五上午十点");
       await button(page, "保存记忆").click();
       const open = async () => {
+        if(width===390){
+   const directory=button(page,"目录");
+   const item=page.getByRole("button",{name:/团队例会/});
+   await expect(directory.or(item)).toBeVisible()
+   if(await directory.isVisible()) await directory.click()
+  }
         await page.getByRole("button", { name: /团队例会/ }).click();
       };
       await open();
@@ -58,13 +64,14 @@ for (const width of [390, 1440]) {
         page.getByText("每周一上午十点", { exact: true }),
       ).toBeVisible();
       await page.goto("/settings");
-      await page.getByText("团队例会", { exact: true }).click();
+      await page.getByRole("link",{name:/长期记忆/}).click();
+      await expect(page).toHaveURL("/knowledge");await open();
       await expect(
         page.getByText("每周一上午十点", { exact: true }),
       ).toBeVisible();
       await expect(
         page.getByText("每周五上午十点", { exact: true }),
-      ).toHaveCount(0);
+      ).not.toBeVisible();
     },
   );
 }
@@ -88,7 +95,7 @@ test("维护记录支持增量复查与事项归档开关，刷新回读", async
 
 test("知识到期隔离，清理需要明确确认且撤销入口消失", async ({ page }) => {
   await page.goto("/knowledge");
-  await button(page, "添加记忆").click();
+  await button(page, "新建页面").click();
   await page.getByRole("textbox", { name: "标题" }).fill("临时地址");
   await page.getByRole("textbox", { name: "知识内容" }).fill("仅在周五有效");
   await button(page, "保存记忆").click();

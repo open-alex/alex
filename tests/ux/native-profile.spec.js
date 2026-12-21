@@ -1,3 +1,4 @@
+import {settingsSection} from "./fixture.js";
 import { test, expect, capture } from "./fixture.js";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -168,9 +169,11 @@ for (const width of [390, 1440]) {
       await expect(page.getByRole("button", { name: "撤销来源" })).toHaveCount(
         1,
       );
+      await settingsSection(page,"scope","使用范围");
       await expect(
         page.getByRole("switch", { name: "在本人网页共用档案" }),
       ).not.toBeChecked();
+      await settingsSection(page,"profile","个人档案");
       // The first online node failed. Prefer the previously verified pair,
       // while still requiring an explicit per-run confirmation.
       const pair = [

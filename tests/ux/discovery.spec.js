@@ -1,3 +1,4 @@
+import {settingsSection} from "./fixture.js";
 import { test, expect, capture } from "./fixture.js";
 import { mkdir, symlink } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
@@ -41,9 +42,11 @@ for (const width of [390, 1440]) {
       await expect(page.getByRole("status")).toContainText("已保存");
       await page.reload();
       await expect(page.getByLabel("我的称呼")).toHaveValue("小林");
+      await settingsSection(page,"scope","使用范围");
       await expect(
         page.getByRole("switch", { name: "在本人网页共用档案" }),
       ).not.toBeChecked();
+      await settingsSection(page,"profile","个人档案");
       await btn(page, "来源与更新记录").click();
       await page.getByText("同时整理 Alex 本人对话", { exact: true }).click();
       await expect(

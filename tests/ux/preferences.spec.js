@@ -1,3 +1,4 @@
+import {settingsSection} from "./fixture.js";
 import { test, expect, capture } from "./fixture.js";
 for (const width of [390, 1440]) {
   test(
@@ -10,7 +11,7 @@ for (const width of [390, 1440]) {
       await page.goto("/");
       if (width === 390) await click("更多页面");
       await page.getByRole("link", { name: "知识库", exact: true }).click();
-      await click("添加记忆");
+      await click("新建页面");
       await page.getByRole("textbox", { name: "标题" }).fill("沟通偏好");
       await page.getByRole("textbox", { name: "知识内容" }).fill("结论在前");
       await click("保存记忆");
@@ -42,9 +43,11 @@ for (const width of [390, 1440]) {
       await expect(button("撤销画像引用")).toBeVisible();
       await capture(page, "confirmed-preference");
       await page.goto("/settings");
+      await settingsSection(page,"scope","使用范围");
       await expect(
         page.getByRole("switch", { name: "在本人网页共用档案" }),
       ).not.toBeChecked();
+      await settingsSection(page,"profile","个人档案");
       await expect(page.getByLabel("沟通偏好", { exact: true })).toHaveValue(
         "",
       );

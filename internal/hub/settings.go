@@ -199,6 +199,10 @@ func (h *Hub) settingsHandler(w http.ResponseWriter, r *http.Request) {
 		h.expressionSettings(w, r)
 		return
 	}
+	if r.URL.Path == "/api/v1/settings/discovery" {
+		h.discoverySettings(w, r)
+		return
+	}
 	if r.URL.Path == "/api/v1/settings/connectors" {
 		h.connectorSettings(w, r)
 		return
