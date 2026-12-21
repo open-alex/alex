@@ -8,12 +8,12 @@ package version
 const (
 	Major           = 3
 	Minor           = 0
-	Patch           = 0
+	Patch           = 1
 	ProtocolVersion = 1
 )
 
 var (
-	Version    = "3.0.0"
+	Version    = "3.0.1"
 	Prerelease = ""
 	Commit     = "dev"
 	BuildDate  = ""

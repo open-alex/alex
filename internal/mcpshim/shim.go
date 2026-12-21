@@ -4,13 +4,13 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
-	"github.com/open-alex/alex/internal/version"
 	"io"
 	"net"
 	"sync"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/version"
 )
 
 type rpcRequest struct {

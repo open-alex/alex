@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -13,6 +15,33 @@ import (
 )
 
 const codexWorkspace = "alex-workspace"
+
+// On macOS the CLI starts itself as a filesystem helper. When Homebrew
+// installed a symlink, execute and admit the same canonical file. Never allow
+// a parent directory or derive an executable from a conversation payload.
+func codexLaunch(binary, platform string, req protocol.AdapterStartRequest) (string, []string, error) {
+	if platform == "darwin" && req.Grant != nil {
+		file, e := exec.LookPath(binary)
+		if e != nil {
+			return "", nil, e
+		}
+		real, e := filepath.EvalSymlinks(file)
+		if e != nil {
+			return "", nil, e
+		}
+		if !filepath.IsAbs(real) || strings.ContainsAny(real, "*?[]\n\r") {
+			return "", nil, fmt.Errorf("invalid Codex executable path")
+		}
+		if st, err := os.Stat(real); err != nil || !st.Mode().IsRegular() || st.Mode()&0111 == 0 {
+			return "", nil, fmt.Errorf("invalid Codex executable file")
+		}
+		grant := *req.Grant
+		grant.ReadOnly = append(slices.Clone(grant.ReadOnly), real)
+		req.Grant = &grant
+		binary = real
+	}
+	return binary, append([]string{"app-server", "--stdio"}, codexGrantArgs(req)...), nil
+}
 
 // Only opt-in nodes use named profiles. The legacy workspaceWrite network
 // switch cannot restrict hosts. Require the native proxy feature as well as
@@ -49,7 +78,9 @@ func codexGrantArgs(req protocol.AdapterStartRequest) []string {
 		network = `enabled = true, unix_sockets = { ` + string(sock) + ` = "allow" }, allow_local_binding = true, allow_upstream_proxy = false, domains = { "localhost" = "allow", "127.0.0.1" = "allow", "::1" = "allow" }`
 	}
 	profile := fmt.Sprintf("permissions.%s={ filesystem = { %s }, network = { %s } }", codexWorkspace, strings.Join(entries, ", "), network)
-	args = append(args, "-c", profile)
+	// Some CLI versions load the default before they accept thread/start.
+	// Bind it to the identical restricted profile for the lifetime of this process.
+	args = append(args, "-c", profile, "-c", fmt.Sprintf("default_permissions=%q", codexWorkspace))
 	// Set HOME only for commands. The app-server must still use the local
 	// subscription but shell tools should not consult the operator's dotfiles.
 	for _, pair := range buildEnvironment(g) {

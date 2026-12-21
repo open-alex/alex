@@ -15,6 +15,9 @@ required.update({key: [] for key in (
     "ReplayClaude", "ReplayCodex", "ReplayAgy", "ReplayPi",
 )})
 extra = {
+    "TestCodexNamedPermissions": "Alex3_CodexDefault",
+    "TestCodexDarwinLaunchResolvesOnlyTheHelper": "Alex3_CodexHelper",
+    "TestTierRespectsDefaultNodeAndSessionAffinity": "Alex3_TierPlacement",
     "TestPortableHistoryIsReadOnly": "Alex3_Archive",
     "TestAlexCredentialPreviews": "Alex3_Redactions",
     "TestPrivateWebProtectsOwnerAndHistory": "Alex3_PrivateWeb",

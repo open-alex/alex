@@ -327,3 +327,41 @@ func TestNodePairUpdateDeleteLifecycle(t *testing.T) {
 		t.Fatalf("expected 200 deleting offline node, got %d: %s", delOffRec.Code, delOffRec.Body.String())
 	}
 }
+
+func TestTierRespectsDefaultNodeAndSessionAffinity(t *testing.T) {
+	h := newTestHub(t)
+	ctx := t.Context()
+	for _, n := range []domain.Node{{ID: "node-dev", Name: "Dev", Labels: map[string]string{"os": "linux"}}, {ID: "node-mac", Name: "local", Labels: map[string]string{"os": "darwin"}}} {
+		n.Harnesses = []domain.NodeHarness{{NodeID: n.ID, Harness: domain.HarnessCodex, Status: "ready"}}
+		n.Status = domain.NodeOnline
+		if e := h.store.UpsertNode(ctx, n); e != nil {
+			t.Fatal(e)
+		}
+		h.nodes.mu.Lock()
+		h.nodes.conns[n.ID] = &nodeConn{nodeID: n.ID}
+		h.nodes.mu.Unlock()
+	}
+	if _, e := h.UpdateRuntimeConfig(ctx, domain.RuntimeConfig{DefaultNode: "local"}); e != nil {
+		t.Fatal(e)
+	}
+	for _, tc := range []struct {
+		name, requested string
+		labels          map[string]string
+		warm, want      domain.NodeID
+	}{
+		{"feishu default", "", nil, "", "node-mac"},
+		{"warm history", "", nil, "node-dev", "node-dev"},
+		{"explicit device", "Dev", nil, "", "node-dev"},
+		{"required labels", "", map[string]string{"os": "linux"}, "", "node-dev"},
+	} {
+		n, _, _, e := h.resolveTierCandidate(ctx, "workhorse", tc.requested, "", tc.labels, tc.warm)
+		if e != nil || n.ID != tc.want {
+			t.Errorf("%s picked %s, want %s, %v", tc.name, n.ID, tc.want, e)
+		}
+	}
+	h.circuit.RecordFailure("node-mac", domain.HarnessCodex, domain.ErrRateLimit, "test")
+	n, _, _, e := h.resolveTierCandidate(ctx, "workhorse", "", "", nil)
+	if e != nil || n.ID != "node-dev" {
+		t.Fatalf("default device bypassed circuit check: %s %v", n.ID, e)
+	}
+}

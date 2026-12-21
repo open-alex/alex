@@ -181,6 +181,16 @@ func (h *Hub) resolveTierCandidate(
 	if len(prefer) > 0 {
 		preferred = prefer[0]
 	}
+	// A tier selects a model, not a different default workstation. Give
+	// an existing session, explicit target and placement labels priority.
+	if preferred == "" && overrideNode == "" && len(reqLabels) == 0 {
+		if name := h.GetRuntimeConfig(ctx).DefaultNode; name != "" {
+			preferred = domain.NodeID(name)
+			if n, err := h.store.GetNodeByName(ctx, name); err == nil {
+				preferred = n.ID
+			}
+		}
+	}
 	return h.resolveTierCandidateExcluding(ctx, tierID, overrideNode, overrideHarness, reqLabels, "", "", preferred)
 }
 

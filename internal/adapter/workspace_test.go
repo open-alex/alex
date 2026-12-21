@@ -3,6 +3,8 @@ package adapter
 import (
 	"bytes"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -19,6 +21,9 @@ func TestCodexNamedPermissions(t *testing.T) {
 	for _, mode := range []domain.PermissionMode{domain.PermDefault, domain.PermPlan} {
 		req := protocol.AdapterStartRequest{Grant: g, PermissionMode: mode, ScopeRoots: []string{g.Work}, CleanEnv: []string{"TMPDIR=/old", "HOME=/user"}}
 		args := strings.Join(codexGrantArgs(req), " ")
+		if !strings.Contains(args, `-c default_permissions="alex-workspace"`) {
+			t.Errorf("older app-servers reject the named profile without a default")
+		}
 		if !strings.Contains(args, `"/tmp/read only" = "read"`) {
 			t.Errorf("missing read-only path %s", args)
 		}
@@ -52,5 +57,38 @@ func TestCodexNamedPermissions(t *testing.T) {
 				t.Fatal("ordinary node received grant")
 			}
 		}
+	}
+}
+
+func TestCodexDarwinLaunchResolvesOnlyTheHelper(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	real, link := filepath.Join(dir, "codex-bin"), filepath.Join(dir, "codex")
+	if err := os.WriteFile(real, []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	grant := &protocol.WorkspaceGrant{Work: filepath.Join(dir, "work"), Scratch: filepath.Join(dir, "scratch")}
+	for _, mode := range []domain.PermissionMode{domain.PermDefault, domain.PermPlan} {
+		req := protocol.AdapterStartRequest{Grant: grant, PermissionMode: mode}
+		binary, args, e := codexLaunch(link, "darwin", req)
+		joined := strings.Join(args, " ")
+		if e != nil || binary != real || !strings.Contains(joined, `"`+real+`" = "read"`) || strings.Contains(joined, `"`+dir+`" = `) || strings.Contains(joined, `"`+link+`" = `) {
+			t.Fatalf("unexpected helper scope %s %v %v", binary, args, e)
+		}
+		if len(grant.ReadOnly) != 0 || (mode == domain.PermPlan && strings.Contains(joined, `"write"`)) {
+			t.Fatal("mutated shared grant or expanded plan access")
+		}
+		if !strings.Contains(joined, "enabled = false") {
+			t.Fatal("expanded network")
+		}
+	}
+	binary, args, err := codexLaunch(link, "darwin", protocol.AdapterStartRequest{})
+	if err != nil || binary != link || len(args) != 2 {
+		t.Fatal("ordinary launch changed")
 	}
 }

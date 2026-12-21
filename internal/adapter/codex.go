@@ -5,15 +5,16 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/open-alex/alex/internal/version"
 	"io"
 	"os/exec"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/version"
 )
 
 type codexSession struct {
@@ -77,7 +78,10 @@ func (c *CodexAdapter) StartOrResume(ctx context.Context, req protocol.AdapterSt
 		return c.startTurn(cs, req)
 	}
 
-	args := append([]string{"app-server", "--stdio"}, codexGrantArgs(req)...)
+	binary, args, err := codexLaunch(c.BinaryPath, runtime.GOOS, req)
+	if err != nil {
+		return fmt.Errorf("prepare Codex profile: %w", err)
+	}
 	if c.ShimBinPath != "" && req.MCPSocketPath != "" {
 		argsJSON, _ := json.Marshal([]string{"mcp-shim", "--socket", req.MCPSocketPath, "--session", string(req.SessionID)})
 		args = append(args,
@@ -86,7 +90,7 @@ func (c *CodexAdapter) StartOrResume(ctx context.Context, req protocol.AdapterSt
 		)
 	}
 
-	cmd := exec.CommandContext(ctx, c.BinaryPath, args...)
+	cmd := exec.CommandContext(ctx, binary, args...)
 	cmd.Dir = req.CWD
 	if len(req.CleanEnv) > 0 {
 		cmd.Env = req.CleanEnv

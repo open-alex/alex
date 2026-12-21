@@ -480,7 +480,7 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 		// A native CLI reference is local to its node. Prefer that node over
 		// alphabetical order, but retain tier, readiness and circuit checks.
 		var prefer domain.NodeID
-		if req.feishuRoute != nil && priorSess != nil && priorSess.Tier == tierUsed && !req.ForceNewSession {
+		if req.feishuRoute != nil && priorSess != nil && priorSess.Tier == tierUsed && !req.ForceNewSession && (priorSess.Status != domain.SessionFailed || priorSess.CLISessionRef != "") {
 			prefer = priorSess.NodeID
 			if err := h.waitForWarmNode(ctx, prefer); err != nil {
 				return SendResult{}, err
