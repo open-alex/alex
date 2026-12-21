@@ -147,7 +147,9 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, req protocol.AdapterStartR
 		defer cleanup()
 		args = append(args, "--settings", settings)
 	}
-	args = append(args, "--", prompt)
+	if !req.ProfileReview {
+		args = append(args, "--", prompt)
+	}
 
 	cmd := exec.CommandContext(ctx, c.BinaryPath, args...)
 	cmd.Dir = req.CWD
@@ -155,8 +157,10 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, req protocol.AdapterStartR
 		cmd.Env = req.CleanEnv
 	}
 	// Crucial OD-1 fix: pass explicit /dev/null stdin so `-p` never hangs waiting for TTY EOF.
-	devNull, err := os.Open(os.DevNull)
-	if err == nil {
+	// Profile materials must never appear in process arguments.
+	if req.ProfileReview {
+		cmd.Stdin = strings.NewReader(prompt)
+	} else if devNull, err := os.Open(os.DevNull); err == nil {
 		cmd.Stdin = devNull
 		defer func() { _ = devNull.Close() }()
 	}

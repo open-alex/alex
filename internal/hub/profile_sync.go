@@ -68,20 +68,42 @@ func (s nativeJob) included(f collab.Finding, now time.Time) (string, bool) {
 	if f.Conflict || f.Support == 0 || f.Grade != "长期偏好" && f.Grade != "近期关注" {
 		return "", false
 	}
+	if len(s.Summaries) > 0 {
+		return f.Label, s.isSummary(f.Key)
+	}
+	if len(s.Reviewers) > 0 && !s.Reviewed {
+		return "", false
+	}
 	if len(s.Receipts) > 0 && !s.agree(f.Key) {
 		return "", false
 	}
 	return f.Label, true
 }
 func (p *personalSettings) mergeFindings(job nativeJob, chat sessionDraft, now time.Time) bool {
-	if job.Status == "running" || job.Status == "interrupted" {
+	if job.Status == "running" || job.Status == "interrupted" || job.Status == "partial" && len(job.Reviewers) > 0 && !job.Reviewed {
 		return false
 	}
 	desired := map[string]string{}
+	var focus []collab.Finding
 	for _, f := range job.Findings {
+		if f.Kind == "关注" && job.Decisions[f.Key] != "pin" {
+			if _, ok := job.included(f, now); ok {
+				focus = append(focus, f)
+			}
+			continue
+		}
 		if value, ok := job.included(f, now); ok {
 			desired[f.Key] = value
 		}
+	}
+	slices.SortStableFunc(focus, func(a, b collab.Finding) int {
+		if a.Sessions != b.Sessions {
+			return b.Sessions - a.Sessions
+		}
+		return int(b.Last - a.Last)
+	})
+	for _, f := range focus[:min(4, len(focus))] {
+		desired[f.Key] = f.Label
 	}
 	keys := make([]string, 0, len(collab.Topics)+len(chat.Facts))
 	for _, t := range collab.Topics {

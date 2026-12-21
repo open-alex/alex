@@ -22,7 +22,7 @@ var modelLabel = regexp.MustCompile("^[A-Za-z0-9_.:/-]{1,120}$")
 
 func (d *Daemon) serveNative(ctx context.Context, c *websocket.Conn, msg protocol.WireMessage) {
 	defer func() { <-d.dirSlots }()
-	ctx, cancel := context.WithTimeout(ctx, 110*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	reply := protocol.WireMessage{ID: msg.ID}
 	switch msg.Method {
@@ -50,12 +50,12 @@ func (d *Daemon) serveNative(ctx context.Context, c *websocket.Conn, msg protoco
 
 func (d *Daemon) profileVerdict(ctx context.Context, q collab.VerdictRequest) collab.Verdict {
 	fail := func(m string) collab.Verdict { return collab.Verdict{Harness: q.Harness, Problem: m} }
-	if d.grant == nil || !slices.Contains([]string{"codex", "cc"}, q.Harness) || len(q.Stats) == 0 || len(q.Stats) > len(collab.Topics) || len(q.ID) < 8 {
+	if d.grant == nil || !slices.Contains([]string{"codex", "cc"}, q.Harness) || len(q.Materials) == 0 || len(q.Proposals) > len(collab.Topics) || len(q.ID) < 8 {
 		return fail("需要已授权的独立工作区")
 	}
-	for _, s := range q.Stats {
-		if _, ok := collab.Lookup(s.Key); !ok || s.Support < 0 || s.Against < 0 || s.Sessions < 0 || s.Days < 0 {
-			return fail("统计项无效")
+	for i, s := range q.Materials {
+		if s.Ref != i+1 || !collab.SafeMaterial(s.Text) {
+			return fail("材料不符合筛选要求")
 		}
 	}
 	marker := filepath.Join(d.cfg.NodeDir, "review-"+collab.ID(q.ID))
@@ -116,10 +116,10 @@ func (d *Daemon) runProfileModel(ctx context.Context, q collab.VerdictRequest) c
 	if e != nil {
 		return v
 	}
-	ctx, cancel := context.WithTimeout(ctx, 95*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
 	defer cancel()
 	defer func() { _ = ad.Close(context.WithoutCancel(ctx)) }()
-	if ad.StartOrResume(ctx, protocol.AdapterStartRequest{ProfileReview: true, SessionID: p.SessionID, Harness: p.Harness, PermissionMode: domain.PermPlan, Grant: grant, CWD: cwd, CleanEnv: env, UserPrompt: collab.Prompt(q.Stats)}) != nil {
+	if ad.StartOrResume(ctx, protocol.AdapterStartRequest{ProfileReview: true, SessionID: p.SessionID, Harness: p.Harness, PermissionMode: domain.PermPlan, Grant: grant, CWD: cwd, CleanEnv: env, UserPrompt: q.Prompt()}) != nil {
 		return v
 	}
 	var answer string
@@ -146,16 +146,9 @@ func (d *Daemon) runProfileModel(ctx context.Context, q collab.VerdictRequest) c
 				v.Output += ev.OutputTokens
 			case "completed":
 				answer = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(answer), "```json"), "```"))
-				var list []string
-				if v.Model == "" || v.Model == "default" || v.Input+v.Output == 0 || json.Unmarshal([]byte(answer), &list) != nil || list == nil {
+				if v.Model == "" || v.Model == "default" || v.Input+v.Output == 0 || !q.Parse(answer, &v) {
 					return v
 				}
-				for _, key := range list {
-					if !slices.ContainsFunc(q.Stats, func(s collab.Stat) bool { return s.Key == key }) {
-						return v
-					}
-				}
-				v.Accepted = list
 				v.Problem = ""
 				return v
 			}

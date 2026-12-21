@@ -76,6 +76,21 @@ func TestNativeEvidenceBoundaries(t *testing.T) {
 	if strings.Contains(string(raw), "先说结论") || strings.Contains(string(raw), root) {
 		t.Fatal("raw text or paths returned")
 	}
+	q.Fresh = true
+	q.Extract = true
+	full := call(t.Context())
+	if full.Reused != 0 || len(full.Extracts) != 1 || len(full.Records) != 1 || full.Records[0].ID != sid {
+		t.Fatal("full read failed")
+	}
+	cachedBytes, err := os.ReadFile(filepath.Join(cache, "native-"+preview.Account+".json"))
+	if err != nil || strings.Contains(string(cachedBytes), "先说结论") {
+		t.Fatal("extract persisted", err)
+	}
+	q.Extract = false
+	q.Fresh = false
+	if len(call(t.Context()).Extracts) != 0 {
+		t.Fatal("model input returned without authorization")
+	}
 	q.Omit = []string{"frontend"}
 	if len(call(t.Context()).Evidence) != 1 {
 		t.Fatal("withdrawn fact retained")

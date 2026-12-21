@@ -77,10 +77,10 @@ for (const width of [390, 1440]) {
       await page.getByLabel("我的称呼").fill("林舟");
       await click("保存设置");
       await expect(page.getByRole("status")).toContainText("已保存");
-      await click("从会话更新");
+      await click("生成画像");
       await expect(page.getByText(/设备账号/).first()).toBeVisible();
       await expect(
-        page.getByRole("switch", { name: "双模型独立复核" }),
+        page.getByRole("switch", { name: "使用真实模型提炼和复核" }),
       ).not.toBeChecked();
       await click("确认并更新档案");
       await expect(page.getByText("已汇总", { exact: true })).toBeVisible();
@@ -91,6 +91,25 @@ for (const width of [390, 1440]) {
       await page.reload();
       await expect(prefs).toHaveValue("先给结论，再解释依据");
       await expect(page.getByLabel("我的称呼")).toHaveValue("林舟");
+      await expect(
+        page.getByRole("button", { name: "重新生成画像" }),
+      ).toBeEnabled();
+      const receipt = page.getByRole("link", { name: "查看生成会话" });
+      await expect(receipt).toBeVisible();
+      const initialThread = await receipt.getAttribute("href");
+      await click("来源会话");
+      const list = page.getByRole("region", { name: "来源会话" });
+      await expect(list).toContainText("Codex");
+      await expect(list).toContainText("Claude Code");
+      await expect(list).toContainText("先给结论，再解释依据");
+      await expect(list).not.toContainText("qaPrivate");
+      await list.getByRole("searchbox").fill("Claude Code");
+      await expect(list).not.toContainText("Codex");
+      await click("收起会话");
+      await receipt.click();
+      await expect(page.locator("main")).toContainText("已保存到个人档案");
+      await expect(page.locator("main")).toContainText("本地规则");
+      await page.goto("/settings");
       await capture(page, "personal-profile");
       await click("来源与更新记录");
       const row = page
@@ -123,9 +142,17 @@ for (const width of [390, 1440]) {
       await focus.fill("用户自己维护的关注方向");
       await click("保存设置");
       await expect(page.getByRole("status")).toContainText("已保存");
-      await click("从会话更新");
+      await click("重新生成画像");
+      const modelSwitch = page.getByRole("switch", {
+        name: "使用真实模型提炼和复核",
+      });
+      if (await modelSwitch.isChecked()) await modelSwitch.click();
+      await click("仅本地重算");
       await click("来源与更新记录");
-      await expect(page.getByText(/复用 2 个/)).toBeVisible();
+      await expect(page.getByText(/复用 0 个/).first()).toBeVisible();
+      await expect(page.getByText("已汇总", { exact: true })).toBeVisible();
+      await expect(receipt).not.toHaveAttribute("href", initialThread);
+      await expect(prefs).toHaveValue("简短列出结论和依据");
       await row.getByRole("button", { name: "遗忘此项" }).click();
       await expect(row).toHaveCount(0);
       await expect(prefs).toHaveValue("");

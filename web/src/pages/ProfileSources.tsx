@@ -26,6 +26,17 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
     gcTime: 0,
     refetchInterval: (q) => (q.state.data?.Status === "running" ? 1500 : false),
   });
+  const [regenerate, setRegenerate] = useState(false);
+  const [browse, setBrowse] = useState(false);
+  const [filter, setFilter] = useState("");
+  const [limit, setLimit] = useState(12);
+  const sessions = useQuery({
+    queryKey: ["profileSessions", q.data?.Revision],
+    queryFn: () => api.profileSessions(q.data!.Revision),
+    enabled: browse && !!q.data?.ID && q.data.Status !== "running",
+    retry: false,
+    gcTime: 0,
+  });
   const [expanded, setExpanded] = useState(false);
   const statements = useQuery({
     queryKey: ["sessionProfile"],
@@ -76,6 +87,9 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
     mutationFn: api.updateNative,
     onSuccess: (r) => {
       setChoose(null);
+      setRegenerate(false);
+      setBrowse(false);
+      setReview(false);
       setFix(undefined);
       qc.setQueryData(key, r);
     },
@@ -90,11 +104,13 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
     change.mutate({ Action, Key, Revision: job?.Revision ?? 0 });
   const submit = () =>
     change.mutate({
-      Action: "run",
+      Action: regenerate ? "regenerate" : "run",
       Revision: job?.Revision ?? 0,
       Days: days,
       Automatic: automatic,
-      Sources: valid.map((s) => ({ Node: s.Node, Query: s.Query })),
+      Sources: regenerate
+        ? []
+        : valid.map((s) => ({ Node: s.Node, Query: s.Query })),
       Reviewers: review
         ? [
             { Node: a, Harness: "codex" },
@@ -113,6 +129,17 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
       ),
     );
   }
+  const matches = (sessions.data ?? []).filter((r) =>
+    [
+      rowTitle(r.Source),
+      r.ID,
+      r.Project,
+      ...(r.Matches ?? []).map((m) => m.Label),
+    ]
+      .join(" ")
+      .toLowerCase()
+      .includes(filter.trim().toLowerCase()),
+  );
   const verdicts = job?.Receipts || [];
   const findings = job?.Findings || [];
   const active = findings.filter((x) => job?.Decisions?.[x.Key] !== "reject");
@@ -121,25 +148,58 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
       <div className="flex flex-wrap items-center gap-2">
         <Button
           size="sm"
-          variant="secondary"
+          variant="primary"
           disabled={pending || running || !job}
           onClick={() => {
             if (hasSources) {
-              act("refresh");
+              setRegenerate(!regenerate);
+              setChoose(null);
+              setBrowse(false);
+              setExpanded(false);
+              setA(online[0]?.ID || "");
+              setB(online[1]?.ID || "");
+              setReview(online.length >= 2);
             } else {
               setExpanded(true);
               preview.mutate(days);
             }
           }}
         >
-          {running ? "正在更新档案…" : "从会话更新"}
+          {running ? "正在生成…" : hasSources ? "重新生成画像" : "生成画像"}
         </Button>
+        {job?.ThreadID && (
+          <Link
+            className="underline underline-offset-4"
+            href={"/c/" + job.ThreadID}
+          >
+            查看生成会话
+          </Link>
+        )}
+        {hasSources && !running && (
+          <button
+            type="button"
+            className="cursor-pointer underline underline-offset-4"
+            aria-expanded={browse}
+            onClick={() => {
+              setBrowse(!browse);
+              setFilter("");
+              setLimit(12);
+              setExpanded(false);
+              setRegenerate(false);
+              setChoose(null);
+            }}
+          >
+            {browse ? "收起会话" : "来源会话"}
+          </button>
+        )}
         <button
           type="button"
           className="cursor-pointer text-[13px] underline underline-offset-4"
           aria-expanded={expanded}
           onClick={() => {
             setExpanded(!expanded);
+            setBrowse(false);
+            setRegenerate(false);
             setChoose(null);
           }}
         >
@@ -150,11 +210,16 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
         {dirty
           ? "请先保存或撤销手动修改。"
           : running
-            ? "正在汇总各设备的会话，完成后自动更新此档案。"
+            ? "正在读取会话或提炼摘要，完成后自动更新此档案。"
             : hasSources
               ? (job?.Status === "partial" ? "部分来源未完成 · " : "") +
                 count +
                 " 个会话 · " +
+                (job?.Reviewed
+                  ? "双模型提炼 · "
+                  : job?.MaterialCount
+                    ? "复核未完成 · "
+                    : "本地规则 · ") +
                 new Date(job!.At).toLocaleString() +
                 " 更新"
               : "可从已授权的 Codex 和 Claude Code 会话整理偏好、关注方向与工具。"}
@@ -164,165 +229,266 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
           {(change.error || q.error || preview.error || include.error)?.message}
         </p>
       )}
-      {expanded && (
-        <div className="min-w-0 space-y-3 rounded-lg bg-[var(--fill)] p-3">
-          <Link className="text-[13px] underline underline-offset-4" href="/knowledge">管理知识库中的偏好候选</Link>
-          <Switch
-            label="同时整理 Alex 本人对话"
-            checked={!!statements.data?.enabled}
-            disabled={!statements.data || pending || running}
-            description="从开启后的本人网页和已验证私聊中补充明确自述。关闭后移除这部分自动内容，保留手动修改。"
-            onChange={(e) => include.mutate(e.target.checked)}
+      {browse && !running && (
+        <section
+          aria-label="来源会话"
+          className="space-y-2 rounded-lg bg-[var(--fill)] p-3"
+        >
+          <input
+            type="search"
+            aria-label="搜索来源会话"
+            value={filter}
+            placeholder="搜索设备、项目、主题或会话编号"
+            className={field}
+            onChange={(e) => {
+              setFilter(e.target.value);
+              setLimit(12);
+            }}
           />
-          {statements.data?.enabled && !!statements.data.facts.length && (
-            <details>
-              <summary className="cursor-pointer">本人自述来源</summary>
-              {statements.data.facts.map((f, i) => (
-                <p key={i} className="break-all">
-                  {f.text} · <Link href={"/c/" + f.thread}>查看原对话</Link>
-                </p>
-              ))}
-            </details>
+          {sessions.isLoading ? (
+            <p>正在加载会话…</p>
+          ) : sessions.isError ? (
+            <p role="alert">{sessions.error.message}</p>
+          ) : (
+            <>
+              <p className={hint}>
+                列出 {matches.length} 个会话 ·{" "}
+                {matches.filter((r) => r.Matches?.length).length}{" "}
+                个有主题记录。只显示摘要和位置，原文留在设备上。
+              </p>
+              <div className="max-h-80 overflow-y-auto">
+                {matches.slice(0, limit).map((r) => (
+                  <details
+                    key={r.Source + r.ID}
+                    className="break-words border-t border-[var(--hairline)] py-2"
+                  >
+                    <summary className="cursor-pointer">
+                      <strong>{r.Project || "未命名范围"}</strong> ·{" "}
+                      {rowTitle(r.Source)} ·{" "}
+                      {new Date(r.At * 1000).toLocaleDateString()}
+                      <div className={hint}>
+                        {[
+                          ...new Set(
+                            (r.Matches ?? [])
+                              .filter((m) => m.Cited)
+                              .map((m) => m.Label),
+                          ),
+                        ].join(" · ") ||
+                          [
+                            ...new Set((r.Matches ?? []).map((m) => m.Label)),
+                          ].join(" · ") ||
+                          "未采纳主题"}
+                      </div>
+                    </summary>
+                    <p className={hint + " break-all"}>
+                      会话 {r.ID} · {r.Turns} 条有效输入
+                    </p>
+                    {r.Matches?.map((m, i) => (
+                      <p className={hint} key={i}>
+                        {new Date(m.At * 1000).toLocaleString()} · 第 {m.Line}{" "}
+                        行 ·{" "}
+                        {m.Cited ? "摘要依据" : m.Against ? "反对" : "主题命中"}{" "}
+                        · {m.Label}
+                      </p>
+                    ))}
+                  </details>
+                ))}
+                {matches.length > limit && (
+                  <button
+                    type="button"
+                    className="underline"
+                    onClick={() => setLimit(limit + 25)}
+                  >
+                    查看更多会话
+                  </button>
+                )}
+              </div>
+            </>
           )}
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              className={field + " !w-auto"}
-              aria-label="会话时间范围"
-              value={days}
-              disabled={running || pending}
-              onChange={(e) => {
-                setDays(+e.target.value);
-                setChoose(null);
-              }}
-            >
-              {[7, 30, 90, 180, 365].map((n) => (
-                <option key={n} value={n}>
-                  最近 {n} 天
-                </option>
-              ))}
-            </select>
-            <Button
-              size="sm"
-              disabled={!job || pending || running}
-              onClick={() => preview.mutate(days)}
-            >
-              {preview.isPending ? "正在清点…" : "选择会话来源"}
-            </Button>
-          </div>
-          <p className={hint}>
-            只读当前节点系统用户的交互记录。排除脚本、子代理、引用与敏感文本。清点仅返回目录标签与计数，原文保留在来源机器。
-          </p>
-          {job?.ID && !choose && (
-            <div className="flex flex-wrap items-center gap-2">
-              <strong>{status[job.Status] || job.Status}</strong>
-              <span className={hint}>
-                {job.Days} 天 · {job.Automatic ? "每日增量" : "单次任务"} ·{" "}
-                {new Date(job.At).toLocaleString()}
-              </span>
-              {["partial", "interrupted"].includes(job.Status) && (
+        </section>
+      )}
+      {(expanded || regenerate) && (
+        <div className="min-w-0 space-y-3 rounded-lg bg-[var(--fill)] p-3">
+          {regenerate ? (
+            <p className="m-0">
+              重新读取已授权的 {job?.Sources?.length} 个来源，最近 {job?.Days}{" "}
+              天。跳过缓存，保留手填、固定和已排除的内容。
+            </p>
+          ) : (
+            <>
+              <Link
+                className="text-[13px] underline underline-offset-4"
+                href="/knowledge"
+              >
+                管理知识库中的偏好候选
+              </Link>
+              <Switch
+                label="同时整理 Alex 本人对话"
+                checked={!!statements.data?.enabled}
+                disabled={!statements.data || pending || running}
+                description="从开启后的本人网页和已验证私聊中补充明确自述。关闭后移除这部分自动内容，保留手动修改。"
+                onChange={(e) => include.mutate(e.target.checked)}
+              />
+              {statements.data?.enabled && !!statements.data.facts.length && (
+                <details>
+                  <summary className="cursor-pointer">本人自述来源</summary>
+                  {statements.data.facts.map((f, i) => (
+                    <p key={i} className="break-all">
+                      {f.text} · <Link href={"/c/" + f.thread}>查看原对话</Link>
+                    </p>
+                  ))}
+                </details>
+              )}
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  className={field + " !w-auto"}
+                  aria-label="会话时间范围"
+                  value={days}
+                  disabled={running || pending}
+                  onChange={(e) => {
+                    setDays(+e.target.value);
+                    setChoose(null);
+                  }}
+                >
+                  {[7, 30, 90, 180, 365].map((n) => (
+                    <option key={n} value={n}>
+                      最近 {n} 天
+                    </option>
+                  ))}
+                </select>
                 <Button
                   size="sm"
-                  variant="secondary"
-                  disabled={pending}
-                  onClick={() => act("retry")}
+                  disabled={!job || pending || running}
+                  onClick={() => preview.mutate(days)}
                 >
-                  补读缺失来源
+                  {preview.isPending ? "正在清点…" : "选择会话来源"}
                 </Button>
-              )}
-            </div>
-          )}
-          {rows.map((s) => {
-            const inv = s.Inventory;
-            const list = inv.Projects || [];
-            const selected = s.Query.Projects || [];
-            return (
-              <div
-                key={sourceKey(s)}
-                className="border-t border-[var(--hairline)] pt-2"
-              >
-                <div className="flex items-center gap-2 flex-wrap">
-                  {choose && (
-                    <input
-                      type="checkbox"
-                      aria-label={
-                        "选择 " + s.Name + " " + title(s.Query.Source)
-                      }
-                      checked={!!selected.length}
-                      disabled={!list.length || !!inv.Problem}
-                      onChange={(e) =>
-                        select(s, e.target.checked ? list.map((p) => p.ID) : [])
-                      }
-                    />
-                  )}
-                  <strong className="break-all">
-                    {s.Name} · {title(s.Query.Source)}
-                  </strong>
-                  {!choose && (
+              </div>
+              <p className={hint}>
+                只读当前节点系统用户的交互记录。排除脚本、子代理、引用与敏感文本。清点仅返回目录标签与计数，选择真实模型时才会传出筛选脱敏的本人发言。
+              </p>
+              {job?.ID && !choose && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <strong>{status[job.Status] || job.Status}</strong>
+                  <span className={hint}>
+                    {job.Days} 天 · {job.Automatic ? "每日增量" : "单次任务"} ·{" "}
+                    {new Date(job.At).toLocaleString()}
+                  </span>
+                  {["partial", "interrupted"].includes(job.Status) && (
                     <Button
                       size="sm"
-                      variant="ghost"
+                      variant="secondary"
                       disabled={pending}
-                      onClick={() => act("revoke", sourceKey(s))}
+                      onClick={() => act("retry")}
                     >
-                      撤销来源
+                      补读缺失来源
                     </Button>
                   )}
                 </div>
-                <p className={hint}>
-                  {inv.Problem ||
-                    (inv.Files === 0
-                      ? "暂无会话文件"
-                      : inv.Files +
-                        " 个文件 · " +
-                        inv.Sessions +
-                        " 个会话 · 已跳过 " +
-                        inv.Skipped +
-                        " 个" +
-                        (choose ? "" : " · 复用 " + inv.Reused + " 个"))}
-                </p>
-                {list.length > 0 && choose && (
-                  <details>
-                    <summary className="cursor-pointer">
-                      设备账号 {s.Query.Account.slice(0, 8)} · 已选{" "}
-                      {selected.length}/{list.length} 个目录
-                    </summary>
-                    <div className="max-h-48 overflow-auto">
-                      {list.map((p) => (
-                        <label className="flex gap-2 py-1 break-all" key={p.ID}>
-                          <input
-                            type="checkbox"
-                            checked={selected.includes(p.ID)}
-                            onChange={(e) =>
-                              select(
-                                s,
-                                e.target.checked
-                                  ? [...selected, p.ID]
-                                  : selected.filter((k) => k !== p.ID),
-                              )
-                            }
-                          />
-                          {p.Name} · {p.ID.slice(0, 6)} · {p.Sessions} 个会话
-                        </label>
-                      ))}
+              )}
+              {rows.map((s) => {
+                const inv = s.Inventory;
+                const list = inv.Projects || [];
+                const selected = s.Query.Projects || [];
+                return (
+                  <div
+                    key={sourceKey(s)}
+                    className="border-t border-[var(--hairline)] pt-2"
+                  >
+                    <div className="flex items-center gap-2 flex-wrap">
+                      {choose && (
+                        <input
+                          type="checkbox"
+                          aria-label={
+                            "选择 " + s.Name + " " + title(s.Query.Source)
+                          }
+                          checked={!!selected.length}
+                          disabled={!list.length || !!inv.Problem}
+                          onChange={(e) =>
+                            select(
+                              s,
+                              e.target.checked ? list.map((p) => p.ID) : [],
+                            )
+                          }
+                        />
+                      )}
+                      <strong className="break-all">
+                        {s.Name} · {title(s.Query.Source)}
+                      </strong>
+                      {!choose && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          disabled={pending}
+                          onClick={() => act("revoke", sourceKey(s))}
+                        >
+                          撤销来源
+                        </Button>
+                      )}
                     </div>
-                  </details>
-                )}
-              </div>
-            );
-          })}
-          {choose && (
+                    <p className={hint}>
+                      {inv.Problem ||
+                        (inv.Files === 0
+                          ? "暂无会话文件"
+                          : inv.Files +
+                            " 个文件 · " +
+                            inv.Sessions +
+                            " 个会话 · 已跳过 " +
+                            inv.Skipped +
+                            " 个" +
+                            (choose ? "" : " · 复用 " + inv.Reused + " 个"))}
+                    </p>
+                    {list.length > 0 && choose && (
+                      <details>
+                        <summary className="cursor-pointer">
+                          设备账号 {s.Query.Account.slice(0, 8)} · 已选{" "}
+                          {selected.length}/{list.length} 个目录
+                        </summary>
+                        <div className="max-h-48 overflow-auto">
+                          {list.map((p) => (
+                            <label
+                              className="flex gap-2 py-1 break-all"
+                              key={p.ID}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={selected.includes(p.ID)}
+                                onChange={(e) =>
+                                  select(
+                                    s,
+                                    e.target.checked
+                                      ? [...selected, p.ID]
+                                      : selected.filter((k) => k !== p.ID),
+                                  )
+                                }
+                              />
+                              {p.Name} · {p.ID.slice(0, 6)} · {p.Sessions}{" "}
+                              个会话
+                            </label>
+                          ))}
+                        </div>
+                      </details>
+                    )}
+                  </div>
+                );
+              })}
+            </>
+          )}
+          {(choose || regenerate) && (
             <>
+              {!regenerate && (
+                <Switch
+                  label="每天更新个人档案"
+                  checked={automatic}
+                  onChange={(e) => setAutomatic(e.target.checked)}
+                  description="按已选来源在本机增量整理，不自动付费。"
+                />
+              )}
               <Switch
-                label="每天更新个人档案"
-                checked={automatic}
-                onChange={(e) => setAutomatic(e.target.checked)}
-                description="按已选来源在本机增量整理，不自动付费。"
-              />
-              <Switch
-                label="双模型独立复核"
+                label="使用真实模型提炼和复核"
                 checked={review}
                 onChange={(e) => setReview(e.target.checked)}
-                description="两台设备分别调用一次默认模型，最多两次，可能消耗订阅额度。仅提供固定话题编号、次数和时间跨度，不发送对话或路径。"
+                description="本次把筛选脱敏的本人发言发送给两台设备的模型服务商，消耗订阅额度。摘要和证据位置保存到 Alex，不保存发言原文。"
               />
               {review && (
                 <>
@@ -349,32 +515,41 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
                   )}
                 </>
               )}
-              <p className={hint}>
-                本次范围将替换之前的来源。仅选择本人独占的系统账号和可共同分析的目录。模型费用取决于节点当前服务商，未确认复核时调用为零。
-              </p>
+              {!regenerate && (
+                <p className={hint}>
+                  本次范围将替换之前的来源。仅选择本人独占的系统账号和可共同分析的目录。模型费用取决于节点当前服务商，未确认复核时调用为零。
+                </p>
+              )}
               <div className="flex flex-wrap gap-2">
                 <Button
                   size="sm"
                   disabled={
                     pending ||
-                    !valid.length ||
+                    (!regenerate && !valid.length) ||
                     (review && (!a || !b || a === b))
                   }
                   onClick={submit}
                 >
-                  {review ? "复核并更新档案" : "确认并更新档案"}
+                  {review
+                    ? "确认使用模型生成"
+                    : regenerate
+                      ? "仅本地重算"
+                      : "确认并更新档案"}
                 </Button>
                 <Button
                   size="sm"
                   variant="secondary"
-                  onClick={() => setChoose(null)}
+                  onClick={() => {
+                    setChoose(null);
+                    setRegenerate(false);
+                  }}
                 >
                   取消
                 </Button>
               </div>
             </>
           )}
-          {!choose && job?.ID && (
+          {!regenerate && !choose && job?.ID && (
             <>
               {verdicts.length > 0 && (
                 <div className="space-y-2">
@@ -400,7 +575,9 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
               {!running && (
                 <>
                   <p className={hint}>
-                    长期偏好和近期关注自动写入档案。待核对项仅在你固定后写入，有冲突时请先更正。
+                    {job.Summaries?.length
+                      ? "双模型摘要和已固定项优先写入档案。其余主题仅供核对。"
+                      : "仅将有多次支持的长期偏好和最多四项近期关注写入档案。工具提及需本人核对。"}
                     {job.Changed?.length ?? 0} 项变化。
                   </p>
                   {!active.length && <p>暂无符合条件的会话内容。</p>}
@@ -448,6 +625,9 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
                         </div>
                       )}
                       <p className={hint}>
+                        {job.Summaries?.some((m) => m.Key === f.Key)
+                          ? "模型摘要 · "
+                          : ""}
                         {f.Kind} · {f.Grade} · {f.Sessions} 个独立会话 · 支持{" "}
                         {f.Support} / 反对 {f.Against}
                         {job.Reviewed
@@ -471,6 +651,18 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
                             {s.Line} 行
                           </p>
                         ))}
+                        <button
+                          type="button"
+                          className="underline"
+                          onClick={() => {
+                            setFilter(f.Label);
+                            setLimit(12);
+                            setExpanded(false);
+                            setBrowse(true);
+                          }}
+                        >
+                          筛选相关会话
+                        </button>
                       </details>
                       <div className="flex flex-wrap gap-1">
                         <Button

@@ -97,12 +97,13 @@ func ccText(r record) string {
 }
 
 type snapshot struct {
+	Extracts []Extract
 	ID, Cwd  string
 	Evidence []Evidence
 	Turns    int
 }
 
-func parse(ctx context.Context, rd io.Reader, harness string, preview bool) (snapshot, error) {
+func parse(ctx context.Context, rd io.Reader, harness string, preview bool, extract ...bool) (snapshot, error) {
 	var s snapshot
 	scanner := bufio.NewScanner(rd)
 	scanner.Buffer(make([]byte, 65536), 16<<20)
@@ -187,6 +188,9 @@ func parse(ctx context.Context, rd io.Reader, harness string, preview bool) (sna
 		priorTime = stamp.Unix()
 		s.Turns++
 		turn := ID(strings.Join(strings.Fields(text), " "), fmt.Sprint(stamp.Unix()))
+		if len(extract) > 0 && extract[0] && SafeMaterial(text) && len(s.Extracts) < 8000 {
+			s.Extracts = append(s.Extracts, Extract{Session: s.ID, Turn: turn, Line: line, At: stamp.Unix(), Text: text})
+		}
 		signals := classify(text)
 		for _, t := range Topics {
 			neg, ok := signals[t.Key]
@@ -272,7 +276,7 @@ func Read(ctx context.Context, path, cacheDir string, q Query, now time.Time) In
 	digest := sha256.New()
 	old, next := map[string]cached{}, map[string]cached{}
 	cache := filepath.Join(cacheDir, "native-"+out.Account+".json")
-	if !preview && cacheDir != "" {
+	if !preview && !q.Fresh && !q.Extract && cacheDir != "" {
 		if b, e := os.ReadFile(cache); e == nil && len(b) < 24<<20 {
 			_ = json.Unmarshal(b, &old)
 		}
@@ -320,7 +324,7 @@ func Read(ctx context.Context, path, cacheDir string, q Query, now time.Time) In
 			if err != nil || !os.SameFile(info, fi) {
 				return snapshot{}, errors.New("source changed")
 			}
-			return parse(ctx, f, q.Source, head)
+			return parse(ctx, f, q.Source, head, q.Extract)
 		}
 		meta, err := read(true)
 		if err != nil {
@@ -354,7 +358,18 @@ func Read(ctx context.Context, path, cacheDir string, q Query, now time.Time) In
 				return nil
 			}
 			row = cached{stamp, scope, v.Turns, v.Evidence}
+			for _, x := range v.Extracts {
+				if x.At < since.Unix() || x.At > now.Unix() || slices.ContainsFunc(q.Omit, func(k string) bool { _, ok := classify(x.Text)[k]; return ok }) {
+					continue
+				}
+				if len(out.Extracts) >= 3000 {
+					out.Limited = true
+					break
+				}
+				out.Extracts = append(out.Extracts, x)
+			}
 		}
+		out.Records = append(out.Records, SessionRef{ID: meta.ID, Scope: scope, At: info.ModTime().Unix(), Turns: row.Turns})
 		next[key] = row
 		out.Turns += row.Turns
 		for _, x := range row.Evidence {

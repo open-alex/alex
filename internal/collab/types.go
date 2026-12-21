@@ -1,22 +1,19 @@
-// Package collab defines the bounded vocabulary exchanged by native-history
-// workers. No protocol type carries a transcript, credentials or a shell command.
+// Package collab defines native session analysis and one-shot model synthesis.
 package collab
 
 import (
-	"fmt"
 	"sort"
-	"strings"
 	"time"
-
-	"github.com/open-alex/alex/internal/domain"
 )
 
 const Method = "node.native_profile"
 const ModelMethod = "node.profile_verdict"
-const ReaderVersion = "profile-2"
+const ReaderVersion = "profile-3"
 
 type Query struct {
+	Extract       bool `json:",omitempty"`
 	DiscoveryOnce bool
+	Fresh         bool `json:",omitempty"`
 	Source        string
 	Days          int
 	Account       string
@@ -33,7 +30,14 @@ type Evidence struct {
 	Line                        int
 	Against                     bool
 }
+type SessionRef struct {
+	ID, Scope string
+	At        int64
+	Turns     int
+}
 type Inventory struct {
+	Extracts                                            []Extract    `json:",omitempty"`
+	Records                                             []SessionRef `json:",omitempty"`
 	Source, Account, Revision, Problem                  string
 	Files, Sessions, Skipped, Unreadable, Turns, Reused int
 	Limited                                             bool
@@ -46,6 +50,15 @@ type Topic struct {
 }
 
 var Topics = []Topic{
+	{"decisions", "协作", "如何做取舍与确定边界", "", nil},
+	{"iteration", "协作", "处理反馈与迭代方式", "", nil},
+	{"workflow", "协作", "多步骤任务的组织与衔接", "", nil},
+	{"context", "偏好", "工作场景与角色分工", "", nil},
+	{"writing", "偏好", "信息组织和沟通方式", "", nil},
+	{"research", "偏好", "调研与选型方式", "", nil},
+	{"toolchain", "工具", "本人实际反复使用的工作工具", "", nil},
+	{"automation", "工具", "本人使用的自动化工具", "", nil},
+	{"workspace", "关注", "项目与多设备工作环境", "", nil},
 	{"concise", "偏好", "回复简洁，减少铺垫", "detail", []string{"简短", "少废话", "不要废话", "不要啰嗦", "简洁", "简单点", "精简一点", "be concise", "keep it short"}},
 	{"detail", "偏好", "充分展开背景和细节", "concise", []string{"回复详细", "详细展开", "详细一些", "写详细", "in detail"}},
 	{"conclusion", "偏好", "先给结论，再解释依据", "", []string{"先给结论", "结论先行", "结论优先", "先说结论", "先说结果", "先讲结论", "answer first"}},
@@ -89,28 +102,19 @@ type Finding struct {
 	Samples                    []Evidence
 	Conflict                   bool
 }
-type Stat struct {
-	Key                              string
-	Support, Against, Sessions, Days int
-}
 type VerdictRequest struct {
 	Harness, ID string
-	Stats       []Stat
+	Materials   []Material
+	Proposals   []Proposal
+	Excluded    []string
 }
 type Verdict struct {
 	Harness, Model, Problem string
 	Accepted                []string
+	Proposals               []Proposal `json:",omitempty"`
 	Input, Output, Cached   int64
 }
 
-func Stats(findings []Finding) []Stat {
-	var out []Stat
-	for _, f := range findings {
-		out = append(out, Stat{f.Key, f.Support, f.Against, f.Sessions, int((f.Last - f.First) / 86400)})
-	}
-	return out
-}
-func Digest(stats []Stat) string { return domain.ComputeHash(ReaderVersion, fmt.Sprint(stats)) }
 func Aggregate(sources map[string][]Evidence, cutoff time.Time) []Finding {
 	type bucket struct {
 		Finding
@@ -167,7 +171,9 @@ func Aggregate(sources map[string][]Evidence, cutoff time.Time) []Finding {
 		switch {
 		case g.Conflict:
 			g.Grade = "有分歧"
-		case g.Sessions >= 2 && (t.Kind == "关注" || t.Kind == "工具"):
+		case t.Kind == "工具":
+			g.Grade = "待核对"
+		case g.Sessions >= 2 && t.Kind == "关注":
 			g.Grade = "近期关注"
 		case g.Sessions >= 2 && g.Support >= 3 && g.Last-g.First >= 7*86400:
 			g.Grade = "长期偏好"
@@ -177,20 +183,4 @@ func Aggregate(sources map[string][]Evidence, cutoff time.Time) []Finding {
 		out = append(out, g.Finding)
 	}
 	return out
-}
-func Prompt(stats []Stat) string {
-	var b strings.Builder
-	b.WriteString("Independently assess this anonymous profile. Each line is a fixed topic code, supporting turns, opposing turns, distinct sessions and span in days. For focus/tools require >=2 sessions. For preference/collaboration additionally require >=3 supports and >=7 days. Reject any opposition, opposing pairs and weak evidence. Return ONLY a JSON array of accepted codes, e.g. [\"frontend\"]. Never use tools.\n")
-	for _, v := range stats {
-		t, ok := Lookup(v.Key)
-		if !ok {
-			continue
-		}
-		kind := "preference"
-		if t.Kind == "关注" || t.Kind == "工具" {
-			kind = "focus"
-		}
-		fmt.Fprintf(&b, "%s %d %d %d %d (%s, opposite=%s)\n", v.Key, v.Support, v.Against, v.Sessions, v.Days, kind, t.Opposite)
-	}
-	return b.String()
 }

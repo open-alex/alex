@@ -775,7 +775,8 @@ async function reqJSON<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export type NativeSource={Node:string; Name:string; Query:{Source:string;Days:number;Account:string;Projects:string[]|null}; Inventory:{Source:string;Account:string;Problem:string;Files:number;Sessions:number;Skipped:number;Unreadable:number;Reused:number;Turns:number;Projects:{ID:string;Name:string;Sessions:number}[]|null}}
-export type NativeJob={Corrections:Record<string,string>|null;ID:string;Revision:number;Status:string;Days:number;Automatic:boolean;Reviewed:boolean;At:string;Sources:NativeSource[]|null;Receipts:{Node:string;Harness:string;Result:{Model:string;Accepted:string[]|null;Problem:string;Input:number;Output:number;Cached:number};Reused:boolean}[]|null;Findings:{Key:string;Kind:string;Label:string;Grade:string;Sessions:number;Support:number;Against:number;Conflict:boolean;Sources:string[];Samples:{Scope:string;Session:string;Line:number;At:number;Against:boolean}[]}[]|null; Decisions:Record<string,string>|null;Changed:string[]|null}
+export type ProfileSession={ID:string;Source:string;Project:string;At:number;Turns:number;Matches:{Key:string;Label:string;At:number;Line:number;Against:boolean;Cited:boolean}[]|null}
+export type NativeJob={ThreadID:string;MaterialCount:number;Summaries:{Key:string;Label:string}[]|null;Corrections:Record<string,string>|null;ID:string;Revision:number;Status:string;Days:number;Automatic:boolean;Reviewed:boolean;At:string;Sources:NativeSource[]|null;Receipts:{Node:string;Harness:string;Result:{Model:string;Accepted:string[]|null;Problem:string;Input:number;Output:number;Cached:number};Reused:boolean}[]|null;Findings:{Key:string;Kind:string;Label:string;Grade:string;Sessions:number;Support:number;Against:number;Conflict:boolean;Sources:string[];Samples:{Scope:string;Session:string;Line:number;At:number;Against:boolean}[]}[]|null; Decisions:Record<string,string>|null;Changed:string[]|null}
 export interface SessionFacts {
  enabled:boolean; scanned:number;
  facts:{field:"name"|"preferences"|"style";text:string;thread:string;count:number;at:string}[];
@@ -881,6 +882,7 @@ export const api = {
   instructions: () => reqJSON<InstructionHistory>("/api/v1/settings/instructions", { headers: webHeaders, cache: "no-store" }),
   publishInstructions: (version: InstructionVersion) =>
     reqJSON<InstructionHistory>("/api/v1/settings/instructions", {method:"PUT", headers:webHeaders, body:JSON.stringify(version)}),
+  profileSessions: (Revision:number) => reqJSON<ProfileSession[]>("/api/v1/settings/native-profile",{method:"POST",headers:webHeaders,body:JSON.stringify({Action:"sessions",Revision}),cache:"no-store"}),
   nativeProfile: () => reqJSON<NativeJob>("/api/v1/settings/native-profile",{headers:webHeaders,cache:"no-store"}),
   previewNative: (Days:number)=>reqJSON<{Sources:NativeSource[]}>("/api/v1/settings/native-profile",{method:"POST",headers:webHeaders,body:JSON.stringify({Action:"preview",Days})}),
   updateNative: (input:Record<string,unknown>)=>reqJSON<NativeJob>("/api/v1/settings/native-profile",{method:"POST",headers:webHeaders,body:JSON.stringify(input)}),
