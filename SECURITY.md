@@ -36,3 +36,9 @@ The authenticated private web app and direct local owner browser share the knowl
 Ordinary owner chats from the local web app, signed-in private web app and verified Feishu direct messages request network access by default. This permits outbound connections, including to services reachable from the node. Filesystem limits and on-request approvals still apply. Plan mode, external chats, project directories and automated missions do not receive this grant.
 
 A node using `workspace-grant.json` must explicitly set `"chat_network": true` and restart its daemon to allow this access. Omitting the field preserves its existing network policy. The independent `loopback` setting still applies outside authorized chats. Remove the new field before rolling back to a node version that rejects unknown settings.
+
+## Managed skill sources
+
+Only an authenticated owner can preview or import a skill. A node exposes no skill directories until a local administrator supplies `skill-sources.json` beside its pairing file. It maps short source names to absolute parent directories. Use dedicated, non-secret directories. The inventory returns child names and digests. Selecting a child rechecks its digest before reading the bundle.
+
+Upload a single SKILL.md, a directory or a ZIP from a fixed Git revision. Only UTF-8 text in references, assets, templates and scripts is accepted. No automatic installation, build or hook execution occurs. Codex receives the approved resources read-only. Restricted Claude and text-only Pi use the approved text instructions and refuse bundles needing additional files. Replacing or rolling back always produces a disabled revision. Enable it explicitly for the intended owner source. The preparation receipt records the delivered manifest, not a claim that the model invoked a skill.

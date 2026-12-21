@@ -91,6 +91,7 @@ type WorkdirInfo struct {
 }
 
 type NodeRegisterParams struct {
+	ManagedVersion   int                  `json:"managed_version,omitempty"`
 	ManagedCodex     bool                 `json:"managed_codex,omitempty"`
 	ProjectDirs      bool                 `json:"project_dirs,omitempty"`
 	WorkdirProbe     bool                 `json:"workdir_probe,omitempty"`
@@ -135,6 +136,7 @@ type StagedAttachment struct {
 
 type DispatchCommandParams struct {
 	Skills         []Skill               `json:"skills,omitempty"`
+	SkillScope     string                `json:"skill_scope,omitempty"`
 	SkillDigest    string                `json:"skill_digest,omitempty"`
 	ChatNetwork    bool                  `json:"chat_network,omitempty"`
 	ObserveRepo    string                `json:"observe_repo,omitempty"`

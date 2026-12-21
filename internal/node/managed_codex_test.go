@@ -1,6 +1,7 @@
 package node
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -59,5 +60,50 @@ enabled=true
 	p.SkillDigest = protocol.SkillDigest(p.Skills)
 	if _, _, err = d.managedCodex(p, d.grant.Work, nil); err == nil {
 		t.Fatal("invalid folder")
+	}
+}
+
+func TestScopedSkillSourceAndTextHarnesses(t *testing.T) {
+	root := t.TempDir()
+	grant := t.TempDir()
+	folder := filepath.Join(root, "example")
+	if err := os.Mkdir(folder, 0700); err != nil {
+		t.Fatal(err)
+	}
+	put := func(file, text string) {
+		t.Helper()
+		if e := os.WriteFile(file, []byte(text), 0600); e != nil {
+			t.Fatal(e)
+		}
+	}
+	put(filepath.Join(folder, "SKILL.md"), "safe example")
+	if _, e := scanSkills(grant, protocol.SkillSourceQuery{}); e == nil {
+		t.Fatal("unconfigured browse")
+	}
+	data, _ := json.Marshal(map[string]string{"local": root})
+	put(filepath.Join(grant, "skill-sources.json"), string(data))
+	list, e := scanSkills(grant, protocol.SkillSourceQuery{})
+	if e != nil || len(list) != 1 || list[0].Files != nil {
+		t.Fatal(e)
+	}
+	q := protocol.SkillSourceQuery{Source: "local", Skill: "example", Revision: list[0].Revision}
+	if rows, e := scanSkills(grant, q); e != nil || len(rows) != 1 || rows[0].Files["SKILL.md"] != "safe example" {
+		t.Fatal(e)
+	}
+	put(filepath.Join(folder, "SKILL.md"), "changed")
+	if _, e = scanSkills(grant, q); e == nil {
+		t.Fatal("stale source accepted")
+	}
+	t.Setenv("HOME", root)
+	t.Setenv("PI_CODING_AGENT_DIR", "")
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	d := Daemon{cfg: DaemonConfig{NodeDir: grant}, grant: &protocol.WorkspaceGrant{}}
+	for _, h := range []domain.HarnessKind{domain.HarnessCC, domain.HarnessPi} {
+		p := protocol.DispatchCommandParams{SessionID: "one", Harness: h, Skills: []protocol.Skill{{Name: "docs", Description: "sample", Content: "evidence"}}}
+		p.SkillDigest = protocol.SkillDigest(p.Skills)
+		env, e := d.managedText(&p, []string{"HOME=" + root, "XDG_CONFIG_HOME=" + root, "CODEX_HOME=" + root})
+		if e != nil || strings.Contains(strings.Join(env, " "), "HOME="+root) || !strings.Contains(p.PrefixBlock, "evidence") {
+			t.Fatal("wrong context", e)
+		}
 	}
 }

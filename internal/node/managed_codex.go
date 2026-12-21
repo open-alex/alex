@@ -157,8 +157,9 @@ func (d *Daemon) managedCodex(p protocol.DispatchCommandParams, cwd string, env 
 	names := map[string]bool{}
 	size := 0
 	for _, s := range p.Skills {
-		size += len(s.Markdown())
-		if !s.Valid() || names[s.Name] || size > 128<<10 {
+		extra, _ := protocol.CheckSkillFiles(s.Files)
+		size += len(s.Markdown()) + extra
+		if !s.Valid() || names[s.Name] || size > protocol.MaxBundleBytes {
 			return nil, nil, errors.New("技能清单无效或超过上限")
 		}
 		names[s.Name] = true
@@ -175,6 +176,20 @@ func (d *Daemon) managedCodex(p protocol.DispatchCommandParams, cwd string, env 
 			return nil, nil, errors.New("技能文件核对失败")
 		}
 		grant.ReadOnly = append(grant.ReadOnly, file)
+		for rel, value := range s.Files {
+			dest := filepath.Join(dir, filepath.FromSlash(rel))
+			if err = managedDir(filepath.Dir(dest)); err != nil {
+				return nil, nil, err
+			}
+			if err = managedFile(dest, []byte(value)); err != nil {
+				return nil, nil, err
+			}
+			read, e := os.ReadFile(dest)
+			if e != nil || string(read) != value {
+				return nil, nil, errors.New("技能资源核对失败")
+			}
+			grant.ReadOnly = append(grant.ReadOnly, dest)
+		}
 	}
 	entries, err := os.ReadDir(skills)
 	if err != nil {
@@ -195,4 +210,88 @@ func (d *Daemon) managedCodex(p protocol.DispatchCommandParams, cwd string, env 
 	}
 	clean = append(clean, "HOME="+home, "CODEX_HOME="+root, "XDG_CONFIG_HOME="+filepath.Join(home, ".config"), "XDG_DATA_HOME="+filepath.Join(home, ".local/share"), "XDG_CACHE_HOME="+filepath.Join(home, ".cache"))
 	return clean, &grant, nil
+}
+
+// Restricted Claude accepts system context from a private file. Pi's fallback
+// is text-only. Neither adapter should discover the user's skills or hooks.
+func (d *Daemon) managedText(p *protocol.DispatchCommandParams, env []string) ([]string, error) {
+	if d.grant == nil || p.SkillDigest != protocol.SkillDigest(p.Skills) || p.SessionID == "" {
+		return nil, errors.New("托管配置不匹配")
+	}
+	base, err := filepath.EvalSymlinks(d.cfg.NodeDir)
+	if err != nil {
+		return nil, err
+	}
+	base, err = filepath.Abs(base)
+	if err != nil {
+		return nil, err
+	}
+	home := filepath.Join(base, "managed", domain.ComputeHash(string(p.SessionID), p.SkillDigest, string(p.Harness)))
+	state := filepath.Join(home, "state")
+	if err = managedDir(state); err != nil {
+		return nil, err
+	}
+	personal, err := os.UserHomeDir()
+	if err != nil {
+		return nil, err
+	}
+	var from, variable string
+	var login []string
+	switch p.Harness {
+	case domain.HarnessCC:
+		from = os.Getenv("CLAUDE_CONFIG_DIR")
+		if from == "" {
+			from = filepath.Join(personal, ".claude")
+		}
+		variable = "CLAUDE_CONFIG_DIR"
+		login = []string{".credentials.json"}
+	case domain.HarnessPi:
+		from = os.Getenv("PI_CODING_AGENT_DIR")
+		if from == "" {
+			from = filepath.Join(personal, ".pi", "agent")
+		}
+		variable = "PI_CODING_AGENT_DIR"
+		login = []string{"auth.json", "models.json"}
+	default:
+		return nil, errors.New("当前执行器不支持受管能力")
+	}
+	if !filepath.IsAbs(from) {
+		return nil, errors.New("登录来源必须是绝对目录")
+	}
+	for _, f := range login {
+		src, dest := filepath.Join(from, f), filepath.Join(state, f)
+		if st, e := os.Stat(src); e == nil && st.Mode().IsRegular() {
+			if prev, e := os.Readlink(dest); errors.Is(e, os.ErrNotExist) {
+				if err = os.Symlink(src, dest); err != nil {
+					return nil, err
+				}
+			} else if e != nil || prev != src {
+				return nil, errors.New("登录来源不匹配")
+			}
+		}
+	}
+	var clean []string
+	for _, pair := range env {
+		k, _, _ := strings.Cut(pair, "=")
+		if k == "HOME" || strings.HasPrefix(k, "XDG_") || strings.HasPrefix(k, "CODEX_") || strings.HasPrefix(k, "CLAUDE_") || k == "PI_CODING_AGENT_DIR" {
+			continue
+		}
+		clean = append(clean, pair)
+	}
+	clean = append(clean, "HOME="+home, variable+"="+state, "XDG_CONFIG_HOME="+filepath.Join(home, ".config"))
+	if p.Harness == domain.HarnessCC {
+		clean = append(clean, "CLAUDE_SECURESTORAGE_CONFIG_DIR="+from)
+	}
+	var instructions strings.Builder
+	for _, skill := range p.Skills {
+		if !skill.Valid() || len(skill.Files) > 0 {
+			return nil, errors.New("该执行器仅支持纯文字技能，请选用受管 Codex")
+		}
+		instructions.WriteString("\n\n[已授权的操作规程]\n" + skill.Markdown())
+		if instructions.Len() > 128<<10 {
+			return nil, errors.New("操作规程超过执行器上下文限制")
+		}
+	}
+	p.PrefixBlock += instructions.String()
+	return clean, nil
 }

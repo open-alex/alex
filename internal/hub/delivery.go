@@ -61,7 +61,7 @@ func (h *Hub) sendQueued(ctx context.Context, node domain.NodeID, p protocol.Dis
 	}
 	if len(p.Skills) > 0 {
 		v, e := h.skillLibrary(ctx)
-		if e != nil || protocol.SkillDigest(v.active()) != p.SkillDigest {
+		if e != nil || protocol.SkillDigest(v.forScope(p.SkillScope)) != p.SkillDigest {
 			_ = h.store.SettleDelivery(context.WithoutCancel(ctx), p.CommandID, p.SessionID, "needs_review")
 			return fmt.Errorf("排队期间技能授权已更改，请核对后再发送")
 		}
@@ -293,7 +293,7 @@ func (h *Hub) continueInterrupted(ctx context.Context, d store.Delivery, th doma
 	}
 	// Recreate only the empty managed profile. A turn with private skills or
 	// custom instructions cannot be automatically replayed after a crash.
-	_, digest, err := h.selectSkills(ctx, sess.NodeID, sess.Harness, false)
+	_, digest, err := h.selectSkills(ctx, sess.NodeID, sess.Harness, false, "")
 	if err != nil {
 		return false
 	}

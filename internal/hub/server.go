@@ -692,7 +692,7 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 			}
 		}
 	}
-	skills, digest, err := h.selectSkills(ctx, node.ID, harness, !external && ag.Name == h.cfg.DefaultAgent && per.ID == ag.DefaultPersonaID && (ownerDM || (req.Channel == "web" && ownerWebBinding(req.ownerBinding))))
+	skills, digest, err := h.selectSkills(ctx, node.ID, harness, !external && ag.Name == h.cfg.DefaultAgent && per.ID == ag.DefaultPersonaID && (ownerDM || (req.Channel == "web" && ownerWebBinding(req.ownerBinding))), req.Channel)
 	if err != nil {
 		return SendResult{}, err
 	}
@@ -952,7 +952,7 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 		}
 	}
 	dispatch := protocol.DispatchCommandParams{
-		Skills: skills, SkillDigest: digest,
+		Skills: skills, SkillDigest: digest, SkillScope: req.Channel,
 		ChatNetwork:    chatNetwork,
 		CommandID:      domain.NewID("cmd"),
 		SessionID:      sess.ID,
@@ -1164,6 +1164,19 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 	}
 
 	switch ev.EventType {
+	case "session.environment":
+		var info struct {
+			Digest string   `json:"digest"`
+			Names  []string `json:"names"`
+		}
+		if json.Unmarshal(ev.Payload, &info) != nil || len(info.Digest) != 64 {
+			return nil
+		}
+		receipt, _ := json.Marshal(map[string]any{"session": sess.ID, "harness": sess.Harness, "digest": info.Digest, "names": info.Names, "at": h.now(), "command": meta.Command})
+		if err := h.store.SetSystemState(ctx, "environment:"+string(sess.ID), string(receipt)); err != nil {
+			return err
+		}
+		return h.store.SetSystemState(ctx, "node-environment:"+string(sess.NodeID), string(receipt))
 	case protocol.EventSessionStarted:
 		var p struct {
 			CLISessionRef string `json:"cli_session_ref"`
@@ -1794,6 +1807,7 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/settings/instructions", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/knowledge", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/skills", h.settingsHandler)
+	mux.HandleFunc("/api/v1/settings/skills/preview", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/knowledge/patrol", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/memories", h.settingsHandler)
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {

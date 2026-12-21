@@ -20,8 +20,10 @@ const libraryKey = "managed-skills-v1"
 
 type skillItem struct {
 	protocol.Skill
-	Revision int  `json:"revision"`
-	Enabled  bool `json:"enabled"`
+	Revision int              `json:"revision"`
+	History  []protocol.Skill `json:"history,omitempty"`
+	Scope    string           `json:"scope,omitempty"`
+	Enabled  bool             `json:"enabled"`
 }
 type skillLibrary struct {
 	Revision int         `json:"revision"`
@@ -40,10 +42,11 @@ func (h *Hub) skillLibrary(ctx context.Context) (skillLibrary, error) {
 	err = json.Unmarshal([]byte(raw), &v)
 	return v, err
 }
-func (v skillLibrary) active() []protocol.Skill {
+func (v skillLibrary) active() []protocol.Skill { return v.forScope("") }
+func (v skillLibrary) forScope(scope string) []protocol.Skill {
 	var list []protocol.Skill
 	for _, s := range v.Items {
-		if s.Enabled {
+		if s.Enabled && (scope == "" || s.Scope == "" || s.Scope == scope) {
 			list = append(list, s.Skill)
 		}
 	}
@@ -80,9 +83,12 @@ func (h *Hub) skillSettings(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPost:
 		var in struct {
 			Action, Markdown, Name string
+			Files                  map[string]string
+			Scope                  string
+			Version                int
 			Revision               int
 		}
-		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 128<<10))
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2<<20))
 		dec.DisallowUnknownFields()
 		if dec.Decode(&in) != nil {
 			http.Error(w, "技能参数无效", 400)
@@ -92,8 +98,16 @@ func (h *Hub) skillSettings(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "技能库已更新，请刷新后重新确认", http.StatusConflict)
 			return
 		}
+		if in.Scope != "" && in.Scope != "web" && in.Scope != "feishu" {
+			http.Error(w, "无效授权范围", 400)
+			return
+		}
+		if in.Files == nil {
+			in.Files = map[string]string{}
+		}
+		in.Files["SKILL.md"] = in.Markdown
 		if in.Action == "import" {
-			s, e := parseSkill(in.Markdown)
+			s, e := inspectSkill(in.Files)
 			if e != nil {
 				http.Error(w, e.Error(), 400)
 				return
@@ -116,13 +130,20 @@ func (h *Hub) skillSettings(w http.ResponseWriter, r *http.Request) {
 				switch in.Action {
 				case "enable", "disable":
 					v.Items[i].Enabled = in.Action == "enable"
+					v.Items[i].Scope = in.Scope
+				case "rollback":
+					if in.Version < 1 || in.Version > len(s.History) {
+						http.Error(w, "找不到历史版本", 400)
+						return
+					}
+					v.Items[i] = skillItem{Skill: s.History[in.Version-1], Revision: s.Revision + 1, History: append(s.History, s.Skill)}
 				case "replace":
-					next, e := parseSkill(in.Markdown)
+					next, e := inspectSkill(in.Files)
 					if e != nil || next.Name != s.Name {
 						http.Error(w, "替换时请保留原名称并核对内容", 400)
 						return
 					}
-					v.Items[i] = skillItem{Skill: next, Revision: s.Revision + 1}
+					v.Items[i] = skillItem{Skill: next, Revision: s.Revision + 1, History: append(s.History, s.Skill)}
 				default:
 					http.Error(w, "未知操作", 400)
 					return
@@ -136,14 +157,19 @@ func (h *Hub) skillSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		total := 0
 		for _, s := range v.active() {
-			total += len(s.Markdown())
+			extra, _ := protocol.CheckSkillFiles(s.Files)
+			total += len(s.Markdown()) + extra
 		}
-		if total > 128<<10 || len(v.Items) > 100 {
-			http.Error(w, "技能库最多 100 项，启用的技能合计不得超过 128 KiB", 400)
+		if total > protocol.MaxBundleBytes || len(v.Items) > 100 {
+			http.Error(w, "技能库最多 100 项，启用的技能合计不得超过 1 MiB", 400)
 			return
 		}
 		v.Revision++
 		b, e := json.Marshal(v)
+		if len(b) > 16<<20 {
+			http.Error(w, "历史版本总量超过 16 MiB，请导出后整理", http.StatusRequestEntityTooLarge)
+			return
+		}
 		if e != nil || h.store.SetSystemState(ctx, libraryKey, string(b)) != nil {
 			http.Error(w, "未能保存技能库", 500)
 			return
@@ -158,19 +184,22 @@ func (h *Hub) skillSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	type support struct {
-		Name    string `json:"name"`
-		Managed bool   `json:"managed"`
-		Online  bool   `json:"online"`
+		Receipt json.RawMessage `json:"receipt,omitempty"`
+		ID      domain.NodeID   `json:"id"`
+		Name    string          `json:"name"`
+		Managed bool            `json:"managed"`
+		Online  bool            `json:"online"`
 	}
 	states := []support{}
 	for _, n := range nodes {
-		states = append(states, support{n.Name, h.nodes.managedCodex(n.ID), h.nodes.IsOnline(n.ID)})
+		raw, _ := h.store.GetSystemState(ctx, "node-environment:"+string(n.ID))
+		states = append(states, support{json.RawMessage(raw), n.ID, n.Name, h.nodes.managedVersion(n.ID) >= 2, h.nodes.IsOnline(n.ID)})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"library": v, "nodes": states, "digest": protocol.SkillDigest(v.active())})
 }
 
-func (h *Hub) selectSkills(ctx context.Context, n domain.NodeID, harness domain.HarnessKind, owner bool) ([]protocol.Skill, string, error) {
-	if harness != domain.HarnessCodex {
+func (h *Hub) selectSkills(ctx context.Context, n domain.NodeID, harness domain.HarnessKind, owner bool, scope string) ([]protocol.Skill, string, error) {
+	if harness != domain.HarnessCodex && harness != domain.HarnessCC && harness != domain.HarnessPi {
 		return nil, "", nil
 	}
 	var skills []protocol.Skill
@@ -179,13 +208,18 @@ func (h *Hub) selectSkills(ctx context.Context, n domain.NodeID, harness domain.
 		if e != nil {
 			return nil, "", e
 		}
-		skills = library.active()
+		skills = library.forScope(scope)
 	}
-	if !h.nodes.managedCodex(n) {
-		if len(skills) > 0 {
+	if h.nodes.managedVersion(n) < 2 {
+		if len(skills) > 0 || h.nodes.managedCodex(n) {
 			return nil, "", fmt.Errorf("此节点尚未支持受管 Codex 技能，请升级并配置独立工作区")
 		}
 		return nil, "", nil
+	}
+	for _, s := range skills {
+		if len(s.Files) > 0 && harness != domain.HarnessCodex {
+			return nil, "", fmt.Errorf("技能 %s 含资源文件，请切换到受管 Codex", s.Name)
+		}
 	}
 	return skills, protocol.SkillDigest(skills), nil
 }

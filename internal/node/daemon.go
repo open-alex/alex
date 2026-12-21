@@ -318,7 +318,7 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 	d.eventMu.Unlock()
 	regID := domain.NewID("reg")
 	regParams, _ := json.Marshal(protocol.NodeRegisterParams{
-		ManagedCodex:     d.grant != nil,
+		ManagedVersion: 2, ManagedCodex: d.grant != nil,
 		WorkdirProbe:     true,
 		ProjectDirs:      true,
 		ProtocolVersion:  version.ProtocolVersion,
@@ -516,6 +516,8 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 			_ = d.journal.MarkHubAcked(ctx, p.UpToSeq)
 		}
 
+	case protocol.MethodSkillSource:
+		go d.serveSkillSources(ctx, c, msg)
 	case protocol.MethodProjectJob:
 		go d.serveJob(ctx, c, msg)
 	case protocol.MethodProjectProbe:
@@ -862,12 +864,23 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 	grant := d.grant
 	if p.SkillDigest != "" || len(p.Skills) > 0 {
 		var setupErr error
-		cleanEnv, grant, setupErr = d.managedCodex(p, cwd, cleanEnv)
+		if p.Harness == domain.HarnessCodex {
+			cleanEnv, grant, setupErr = d.managedCodex(p, cwd, cleanEnv)
+		} else {
+			cleanEnv, setupErr = d.managedText(&p, cleanEnv)
+		}
 		if setupErr != nil {
 			d.watchdog.Untrack(p.SessionID)
 			fail(setupErr)
 			return
 		}
+	}
+	if p.SkillDigest != "" {
+		names := []string{}
+		for _, s := range p.Skills {
+			names = append(names, s.Name)
+		}
+		d.recordAndSend(ctx, p.SessionID, "session.environment", map[string]any{"digest": p.SkillDigest, "names": names, "harness": p.Harness, "command_id": p.CommandID})
 	}
 	err = ad.StartOrResume(ctx, protocol.AdapterStartRequest{Grant: grant,
 		ChatNetwork:    d.chatNetwork(p),
