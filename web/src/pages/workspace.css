@@ -1,0 +1,314 @@
+.workspace {
+  width: 100%;
+  max-width: 1020px;
+  margin-inline: auto;
+  padding: 36px 42px 84px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.ws-title,
+.ws-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+.ws-title h1 {
+  font-size: 26px;
+  line-height: 1.4;
+  font-weight: 640;
+  letter-spacing: -0.04em;
+  margin: 0;
+}
+.ws-views {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  width: fit-content;
+  max-width: 100%;
+  border-radius: 11px;
+  background: var(--fill);
+  margin-bottom: 25px;
+  border: 1px solid var(--hairline);
+}
+.ws-views a {
+  color: var(--ink-2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 7px 14px;
+  text-decoration: none;
+  font-size: 13px;
+  line-height: 1.5;
+  border-radius: 8px;
+  white-space: nowrap;
+}
+.ws-views a:hover {
+  background: var(--fill-strong);
+}
+.ws-views a[aria-current] {
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: 0 1px 4px #0001;
+}
+.ws-views span,
+.ws-code {
+  font:
+    12px ui-monospace,
+    monospace;
+  color: var(--ink-3);
+}
+.ws-lane {
+  margin-bottom: 26px;
+}
+.ws-lane h2 {
+  font-size: 15px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+.ws-lane article,
+.ws-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  border-bottom: 1px solid var(--hairline);
+  padding: 16px 2px;
+  font-size: 13px;
+}
+.ws-lane[data-progress-lane="owner"] article {
+  padding: 17px 20px;
+  background: color-mix(in srgb, var(--attention-fg) 5%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--attention-fg) 22%, var(--hairline));
+  border-radius: 13px;
+  margin: 10px 0;
+}
+.ws-lane article > *,
+.ws-row > * {
+  min-width: 0;
+}
+.ws-lane article h3 {
+  font-size: 15px;
+  font-weight: 590;
+  line-height: 1.5;
+}
+.ws-lane[data-progress-lane="owner"] article h3 {
+  font-size: 17px;
+}
+.ws-lane article p,
+.ws-row p {
+  line-height: 1.75;
+  color: var(--ink-2);
+  margin-top: 4px;
+}
+.ws-row {
+  color: var(--ink);
+  text-decoration: none;
+  padding: 17px 9px;
+}
+.ws-row:hover {
+  background: var(--fill);
+}
+.ws-form {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.ws-input {
+  font: inherit;
+  font-size: 14px;
+  min-width: 0;
+  padding: 9px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+}
+.ws-detail .ui-crdc {
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--hairline);
+  box-shadow: none;
+  border-radius: 0;
+}
+.ws-detail .ui-crdc > :is(header, div) {
+  padding-inline: 0;
+}
+.ws-detail [data-execution-result] {
+  max-height: 12rem;
+  overflow: auto;
+}
+.ws-subnav {
+  display: flex;
+  gap: 22px;
+  border-bottom: 1px solid var(--hairline);
+  padding-top: 10px;
+  margin-bottom: 2px;
+}
+.ws-subnav button {
+  padding: 10px 0;
+  color: var(--ink-2);
+  font-size: 14px;
+  cursor: pointer;
+}
+.ws-subnav button[aria-pressed="true"] {
+  color: var(--ink);
+  border-bottom: 2px solid var(--working-fg);
+  font-weight: 600;
+}
+.ws-trail {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+  color: var(--ink-3);
+  font-size: 13px;
+  margin-bottom: 18px;
+}
+.ws-trail summary {
+  cursor: pointer;
+}
+.ws-trail > details {
+  width: 100%;
+}
+.ws-foot {
+  border-top: 1px solid var(--hairline);
+  padding-block: 13px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.ws-foot summary {
+  cursor: pointer;
+}
+@media (max-width: 767px) {
+  .workspace {
+    padding: 23px 17px 94px;
+  }
+  .ws-title {
+    margin-bottom: 15px;
+  }
+  .ws-title h1 {
+    font-size: 23px;
+  }
+  .ws-views {
+    width: 100%;
+    margin-bottom: 21px;
+  }
+  .ws-views a {
+    flex: 1;
+    padding: 9px 4px;
+  }
+  .ws-lane[data-progress-lane="owner"] article {
+    padding: 14px;
+  }
+  .ws-row {
+    padding: 14px 0;
+    gap: 9px;
+  }
+  .ws-row time {
+    display: none;
+  }
+  .ws-input {
+    max-width: 100%;
+    font-size: 13px;
+  }
+  .ws-form select {
+    max-width: 38%;
+  }
+  .ws-subnav {
+    gap: 17px;
+  }
+  .ws-subnav button {
+    font-size: 13px;
+  }
+}
+.ws-state {
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  background: var(--fill);
+  color: var(--ink-2);
+}
+.ws-state:before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+  border-radius: 50%;
+  flex: none;
+}
+.ws-state[data-status="等你"] {
+  color: var(--attention-fg);
+  background: var(--attention-soft);
+}
+.ws-state[data-status="正在做"] {
+  color: var(--working-fg);
+  background: var(--working-soft);
+}
+.ws-state[data-status="已完成"] {
+  color: var(--success-fg);
+}
+.ws-state[data-status="失败"] {
+  color: var(--danger-fg);
+}
+.ws-detail .ws-subnav {
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+  z-index: 3;
+}
+.ws-detail .ws-subnav + div div {
+  scroll-margin-top: 58px;
+}
+@media (max-width: 767px) {
+  .ws-row time {
+    display: inline;
+    font-size: 11px;
+  }
+  .ws-row {
+    position: relative;
+    padding-bottom: 26px;
+  }
+  .ws-row time {
+    position: absolute;
+    bottom: 5px;
+    left: 1px;
+  }
+}
+.workspace select:not([multiple]) {
+  appearance: none;
+  padding-right: 31px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--ink-2) 50%),
+    linear-gradient(135deg, var(--ink-2) 50%, transparent 50%);
+  background-position:
+    calc(100% - 16px) 53%,
+    calc(100% - 11px) 53%;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+}
+.ws-state[data-status="待核对"] {
+  color: var(--attention-fg);
+  background: var(--attention-soft);
+}
+.ws-lane[hidden],
+.ws-foot[hidden] {
+  display: none;
+}
+.ws-detail .ws-subnav {
+  background: var(--surface-l1, var(--surface));
+}
+.ws-detail .ws-subnav + div > div:first-child > .ui-crdc:first-child {
+  border-top: none;
+}

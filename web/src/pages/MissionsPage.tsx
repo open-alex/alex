@@ -1,3 +1,6 @@
+import { WorkHeader } from "./WorkHeader";
+import { workCode, workSummary } from "@/lib/workStatus";
+import { ChevronRight, Search } from "lucide-react";
 import { WaitContext } from "@/components/WaitContext";
 import {
   useWorkStatus,
@@ -19,7 +22,7 @@ import {
   FolderKanban,
 } from "lucide-react";
 import { useRef, useState } from "react";
-import { Link, useParams } from "wouter";
+import { Link, useParams, useSearch } from "wouter";
 import { api, type MissionDetail } from "@/api/client";
 import { DeliveryChecklist } from "@/components/DeliveryChecklist";
 import { useDraftById } from "@/lib/useDraftById";
@@ -49,28 +52,125 @@ const line = "flex flex-wrap items-center justify-between gap-2";
 
 export function MissionsPage() {
   const { missionId } = useParams<{ missionId?: string }>();
-  const [create, setCreate] = useState(false);
+  const params = new URLSearchParams(useSearch());
+  const [search, setSearch] = useState(params.get("q") ?? "");
+  const [filter, setFilter] = useState(params.get("status") ?? "");
+  const q = search.trim().toLowerCase();
+  const back = new URLSearchParams();
+  if (q) back.set("q", search);
+  if (filter) back.set("status", filter);
+  const listUrl = "/missions" + (back.size ? "?" + back.toString() : "");
   const list = useQuery({ queryKey: ["missions"], queryFn: api.missions });
   const missions = list.data ?? [];
   const status = useWorkStatus().data;
-  function missionRow(m: (typeof missions)[number]) {
-    const { title, label, wait: w } = missionDisplay(m, status);
-    return (
-      <>
-        <span className="min-w-0">
-          <span className="line-clamp-2 break-words">{title}</span>
-          {w && (
-            <span className={small + " line-clamp-2 break-words"}>
-              {w.last_at && waitTime(w.last_at) + " · "}
-              {w.target}
-            </span>
-          )}
-        </span>
-        <span className={small + " shrink-0"}>{label}</span>
-      </>
-    );
-  }
-  const id = missionId || missions[0]?.ID;
+  const byMission = new Map(
+    [
+      ...(status?.idle ?? []),
+      ...(status?.done ?? []),
+      ...(status?.replied ?? []),
+      ...(status?.waiting ?? []),
+      ...(status?.doing ?? []),
+      ...(status?.owner ?? []),
+    ].map((item) => [item.mission_id, item]),
+  );
+  const entries = missions.map((m) => {
+    const display = missionDisplay(m, status);
+    const r = byMission.get(m.ID);
+    return {
+      m,
+      ...display,
+      summary:
+        display.wait?.state === "waiting"
+          ? display.wait.target
+          : workSummary(r?.detail || m.Ledger?.objective || ""),
+    };
+  });
+  const visible = entries.filter(
+    ({ m, title, label, summary }) =>
+      (!filter ||
+        label === filter ||
+        (filter === "active" && ["正在做", "等条件"].includes(label))) &&
+      [title, summary, workCode(m.ID), m.ID]
+        .join(" ")
+        .toLowerCase()
+        .includes(q),
+  );
+  const missionList = (
+    <div>
+      <div className="ws-form">
+        <label className="relative min-w-0 flex-1">
+          <Search
+            size={16}
+            className="absolute left-3 top-3 text-[var(--ink-3)]"
+          />
+          <input
+            className="ws-input w-full"
+            type="search"
+            aria-label="搜索事项"
+            placeholder="搜索事项或编号"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            style={{ paddingLeft: 36 }}
+          />
+        </label>
+        <select
+          aria-label="筛选事项状态"
+          className="ws-input"
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+        >
+          <option value="">全部状态</option>
+          <option value="active">进行与等待</option>
+          {[
+            ...new Set([
+              ...entries.map((r) => r.label),
+              ...(filter && filter !== "active" ? [filter] : []),
+            ]),
+          ].map((x) => (
+            <option key={x}>{x}</option>
+          ))}
+        </select>
+      </div>
+      {visible.map(({ m, title, label, summary }) => (
+        <Link
+          key={m.ID}
+          data-mission-row
+          href={"/missions/" + m.ID + (back.size ? "?" + back.toString() : "")}
+          className="ws-row"
+        >
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-baseline gap-x-3">
+              <code className="ws-code">{workCode(m.ID)}</code>
+              <strong className="text-[15px]">{title}</strong>
+            </div>
+            {summary && summary !== title && (
+              <p className="line-clamp-2">{summary}</p>
+            )}
+          </div>
+          <span className="ws-state" data-status={label}>
+            {label}
+          </span>
+          <time className={small}>{waitTime(m.UpdatedAt)}</time>
+          <ChevronRight size={15} />
+        </Link>
+      ))}
+      {!visible.length && (
+        <div className="py-12 text-center text-[var(--ink-2)]">
+          没有匹配的事项。{" "}
+          <button
+            className={action + " mx-auto mt-3"}
+            onClick={() => {
+              setSearch("");
+              setFilter("");
+            }}
+          >
+            清空筛选
+          </button>
+        </div>
+      )}
+    </div>
+  );
+  const id = missionId;
   const initialWait = status?.conditions
     ?.filter((w) => w.mission_id === id)
     .at(-1);
@@ -112,21 +212,8 @@ export function MissionsPage() {
   });
   return (
     <div className="min-w-0 flex-1 overflow-y-auto">
-      <header
-        className={
-          line + " min-h-12 border-b border-[var(--hairline)] px-5 py-2"
-        }
-      >
-        <h1 className="font-semibold">事项</h1>
-        <Button
-          size="sm"
-          icon={<Plus size={15} />}
-          onClick={() => setCreate(true)}
-        >
-          新建事项
-        </Button>
-      </header>
-      <div className="mx-auto max-w-[1280px] px-5 py-5 max-md:px-3">
+      <div className="workspace">
+        <WorkHeader view={id ? "detail" : "list"} listUrl={listUrl} />
         {list.isError ? (
           <div role="alert">
             事项列表加载失败。
@@ -146,40 +233,31 @@ export function MissionsPage() {
             <p className="mb-5 text-[var(--ink-2)]">
               写下目标，关联已有对话或发起新对话。每次执行的结果都能回到这里，最后由你验收。
             </p>
-            <Button onClick={() => setCreate(true)}>创建第一个事项</Button>
+
             <Link className={action + " mx-auto mt-4 w-fit"} href="/c">
               从对话中关联 <ArrowUpRight size={14} />
             </Link>
           </div>
+        ) : !id ? (
+          missionList
         ) : (
-          <div className="grid items-start gap-5 lg:grid-cols-[230px_minmax(0,1fr)]">
-            <Card>
-              <CardHeader
-                title="全部事项"
-                action={<Badge>{missions.length}</Badge>}
-              />
-              <CardContent>
-                <div className="max-h-[24vh] overflow-y-auto lg:max-h-[72vh]">
-                  {missions.map((m) => (
-                    <Link
-                      key={m.ID}
-                      href={"/missions/" + m.ID}
-                      className={
-                        row +
-                        (m.ID === id
-                          ? " bg-[var(--fill-strong)] font-medium"
-                          : "")
-                      }
-                    >
-                      {missionRow(m)}
+          <div className="ws-detail">
+            <div className="ws-trail">
+              <code className="ws-code">{workCode(id)}</code>
+              <details key={id} style={{ width: "auto", flex: 1 }}>
+                <summary>切换事项</summary>
+                <div className="max-h-56 overflow-y-auto py-2">
+                  {entries.map(({ m, title }) => (
+                    <Link className={row} key={m.ID} href={"/missions/" + m.ID}>
+                      {title}
                     </Link>
                   ))}
                 </div>
-              </CardContent>
-            </Card>
+              </details>
+            </div>
             {detail.isError ? (
               <div role="alert">
-                事项加载失败，请检查链接或选择其他事项。
+                事项加载失败，请检查链接或选择其他事项。{missionList}
                 <Button size="sm" onClick={() => void detail.refetch()}>
                   重试
                 </Button>
@@ -292,7 +370,6 @@ export function MissionsPage() {
           </div>
         )}
       </div>
-      {create && <NewMission onClose={() => setCreate(false)} />}
     </div>
   );
 }
@@ -389,6 +466,12 @@ function Work({
       ? wait.title
       : t.Title;
   const last = history[0];
+
+  const [section, setSection] = useState(0);
+  const [full, setFull] = useState(false);
+  const repair =
+    last?.instruction.includes("同一事项的独立检查") ||
+    last?.instruction.includes("根据失败证据修复原因");
   const uncertain = history.find((it) => it.status === "needs_review");
   const review = useMutation({
     mutationFn: (item: string) => api.reviewMissionRun(m.ID, item),
@@ -478,19 +561,9 @@ function Work({
             <span className={small}>独立事项</span>
           )}
           <span className={small}>/　第 {m.CurrentRevisionNo} 版</span>
-          <Badge
-            tone={
-              closed ? "neutral" : m.Status === "paused" ? "warning" : "info"
-            }
-          >
-            {uncertain
-              ? "待核对"
-              : label === "等你"
-                ? label
-                : busy
-                  ? "推进中"
-                  : label}
-          </Badge>
+          <span className="ws-state" data-status={uncertain ? "待核对" : label}>
+            {uncertain ? "待核对" : label}
+          </span>
         </div>
         {!closed && (
           <Button variant="secondary" size="sm" onClick={edit}>
@@ -513,7 +586,15 @@ function Work({
               {goal}
             </p>
           )}
-        {wait && <WaitContext wait={wait} />}
+        {wait &&
+          (wait.state === "waiting" ? (
+            <WaitContext wait={wait} />
+          ) : (
+            <details className="mt-3 text-[13px] text-[var(--ink-2)]">
+              <summary className="cursor-pointer">前置条件记录</summary>
+              <WaitContext wait={wait} />
+            </details>
+          ))}
         {m.Ledger.active_task && <p>当前任务　{m.Ledger.active_task}</p>}
         {m.Ledger.next_action && <p>下一步　{m.Ledger.next_action}</p>}
         {m.Ledger.blockers?.map((b, i) => (
@@ -531,6 +612,32 @@ function Work({
           </code>
         ))}
       </div>
+      {repair && !closed && (
+        <div className="rounded-xl bg-[var(--attention-soft)] px-4 py-3 text-[14px] leading-relaxed">
+          {workSummary(last.instruction)}
+          {!busy && !uncertain && (
+            <button
+              className={action + " mt-2"}
+              onClick={() => {
+                setSection(0);
+                setDraft(
+                  draft ||
+                    "请在当前事项的原工作区复验上一次未通过的检查，回报结果和证据。不要提交或部署。",
+                );
+                requestAnimationFrame(() =>
+                  document
+                    .querySelector<HTMLTextAreaElement>(
+                      '[aria-label="下一步指令"]',
+                    )
+                    ?.focus(),
+                );
+              }}
+            >
+              {draft ? "查看当前指令" : "填写复验指令"}
+            </button>
+          )}
+        </div>
+      )}
       <DeliveryStatus data={data} />
       {!closed && (
         <MissionWait
@@ -539,430 +646,467 @@ function Work({
           busy={busy || !!uncertain}
         />
       )}
-      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_280px]">
-        <div className={stack}>
-          <Card>
-            <CardHeader
-              title={closed ? "事项已结束" : "推进事项"}
-              description={
-                closed
-                  ? "历史对话与执行记录会保留。"
-                  : "选择对话，写下这次要做的事。执行后在这里查看结果。"
-              }
-            />
-            <CardContent>
-              <div className={stack}>
-                {uncertain && (
-                  <div
-                    role="alert"
-                    className="space-y-2 rounded-lg bg-[var(--attention-soft)] p-3"
-                  >
-                    <b>执行结果待核对</b>
-                    <p className="break-words">{uncertain.instruction}</p>
-                    <p>
-                      连接中断或由备份恢复，请先检查原对话及实际产出。核对后不重发此指令，后续排队任务可继续执行。
-                    </p>
-                    <div className={line}>
-                      {uncertain.thread_id && (
-                        <Link
-                          href={"/c/" + uncertain.thread_id}
-                          className={action}
-                        >
-                          检查原对话 ↗
-                        </Link>
-                      )}
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        loading={review.isPending}
-                        onClick={() => review.mutate(uncertain.id)}
-                      >
-                        已核对，不重发
-                      </Button>
-                    </div>
-                    <Issue error={review.error} />
-                  </div>
-                )}
-                {last && (
-                  <div className="rounded-lg bg-[var(--sunken)] p-3">
-                    <div className={line}>
-                      <b>
-                        最近执行 ·{" "}
-                        {last.reply_message_id && last.status === "done"
-                          ? "已回复"
-                          : stateName(last.status)}
-                      </b>
-                      {last.thread_id && (
-                        <Link className={action} href={"/c/" + last.thread_id}>
-                          查看原对话 ↗
-                        </Link>
-                      )}
-                    </div>
-                    <small className={small}>
-                      {new Date(last.enqueued_at).toLocaleString()}
-                    </small>
-                    {last.author_id !== "condition" &&
-                      !last.instruction.startsWith(
-                        "登记的等待条件已满足。",
-                      ) && (
-                        <p className={small + " my-1 break-words"}>
-                          {last.instruction}
-                        </p>
-                      )}
-                    {last.error ? (
-                      <p className="whitespace-pre-wrap break-words">
-                        {last.error}
-                      </p>
-                    ) : data.latest_result ? (
-                      <div
-                        data-execution-result
-                        className="mt-2 min-w-0 [overflow-wrap:anywhere]"
-                      >
-                        <MarkdownMessage
-                          evidence
-                          content={data.latest_result}
-                        />
-                      </div>
-                    ) : last.reply_message_id &&
-                      last.thread_id &&
-                      progress?.can_answer === false ? (
-                      <div data-reply-source className={small + " mt-2"}>
-                        本机可在此预览。旁观时请到原对话查看这条回复。
-                        <Link
-                          className={action + " mt-1"}
-                          href={
-                            "/c/" +
-                            last.thread_id +
-                            "?reply=" +
-                            encodeURIComponent(last.reply_message_id)
-                          }
-                        >
-                          定位回复 ↗
-                        </Link>
-                      </div>
-                    ) : busy ? (
-                      <p>等待执行结果，可进入对话查看进度和审批。</p>
-                    ) : null}
-                    <details className="mt-2">
-                      <summary className={small + " cursor-pointer"}>
-                        执行详情
-                      </summary>
-                      <div className={small + " break-all"}>
-                        执行编号 {last.id}
-                        <br />
-                        {originalInstruction(last.instruction)}
-                      </div>
-                    </details>
-                  </div>
-                )}
-                {m.Status === "completed" && (
-                  <Button
-                    variant="secondary"
-                    onClick={() => change.mutate({ action: "reopen" })}
-                    loading={change.isPending}
-                  >
-                    重新打开事项
-                  </Button>
-                )}
-                {!closed && (
-                  <>
-                    <select
-                      className={field}
-                      aria-label="执行对话"
-                      value={selected}
-                      onChange={(e) => setTarget(e.target.value)}
-                      disabled={disabled}
+      <nav className="ws-subnav" aria-label="事项内容">
+        {["概览", "执行记录", "相关对话"].map((label, i) => (
+          <button
+            key={label}
+            aria-pressed={section === i}
+            onClick={() => setSection(i)}
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
+      <div className="grid min-w-0 items-start gap-4">
+        {section === 0 && (
+          <div className={stack}>
+            <Card>
+              <CardHeader
+                title={closed ? "事项已结束" : "推进事项"}
+                description={
+                  closed
+                    ? "历史对话与执行记录会保留。"
+                    : "选择对话，写下这次要做的事。执行后在这里查看结果。"
+                }
+              />
+              <CardContent>
+                <div className={stack}>
+                  {uncertain && (
+                    <div
+                      role="alert"
+                      className="space-y-2 rounded-lg bg-[var(--attention-soft)] p-3"
                     >
-                      <option value="">新对话 · 默认档位</option>
-                      {threads.map((t) => (
-                        <option key={t.ID} value={t.ID}>
-                          {displayTitle(t)}
-                        </option>
-                      ))}
-                    </select>
-                    {!selected && !!project?.folders.length && (
+                      <b>执行结果待核对</b>
+                      <p className="break-words">{uncertain.instruction}</p>
+                      <p>
+                        连接中断或由备份恢复，请先检查原对话及实际产出。核对后不重发此指令，后续排队任务可继续执行。
+                      </p>
+                      <div className={line}>
+                        {uncertain.thread_id && (
+                          <Link
+                            href={"/c/" + uncertain.thread_id}
+                            className={action}
+                          >
+                            检查原对话 ↗
+                          </Link>
+                        )}
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          loading={review.isPending}
+                          onClick={() => review.mutate(uncertain.id)}
+                        >
+                          已核对，不重发
+                        </Button>
+                      </div>
+                      <Issue error={review.error} />
+                    </div>
+                  )}
+                  {last && (
+                    <div className="rounded-lg bg-[var(--sunken)] p-3">
+                      <div className={line}>
+                        <b>
+                          最近执行 ·{" "}
+                          {last.reply_message_id && last.status === "done"
+                            ? "已回复"
+                            : stateName(last.status)}
+                        </b>
+                        {last.thread_id && (
+                          <Link
+                            className={action}
+                            href={"/c/" + last.thread_id}
+                          >
+                            查看原对话 ↗
+                          </Link>
+                        )}
+                      </div>
+                      <small className={small}>
+                        {new Date(last.enqueued_at).toLocaleString()}
+                      </small>
+                      {!repair &&
+                        last.author_id !== "condition" &&
+                        !last.instruction.startsWith(
+                          "登记的等待条件已满足。",
+                        ) && (
+                          <p className={small + " my-1 break-words"}>
+                            {last.instruction}
+                          </p>
+                        )}
+                      {last.error ? (
+                        <p className="whitespace-pre-wrap break-words">
+                          {last.error}
+                        </p>
+                      ) : data.latest_result ? (
+                        <div
+                          data-execution-result
+                          className="mt-2 min-w-0 [overflow-wrap:anywhere]"
+                          style={{ maxHeight: full ? "none" : undefined }}
+                        >
+                          <MarkdownMessage
+                            evidence
+                            content={data.latest_result}
+                          />
+                        </div>
+                      ) : last.reply_message_id &&
+                        last.thread_id &&
+                        progress?.can_answer === false ? (
+                        <div data-reply-source className={small + " mt-2"}>
+                          本机可在此预览。旁观时请到原对话查看这条回复。
+                          <Link
+                            className={action + " mt-1"}
+                            href={
+                              "/c/" +
+                              last.thread_id +
+                              "?reply=" +
+                              encodeURIComponent(last.reply_message_id)
+                            }
+                          >
+                            定位回复 ↗
+                          </Link>
+                        </div>
+                      ) : busy ? (
+                        <p>等待执行结果，可进入对话查看进度和审批。</p>
+                      ) : null}
+                      {data.latest_result &&
+                        data.latest_result.length > 200 && (
+                          <button
+                            className={action + " mt-2"}
+                            onClick={() => setFull(!full)}
+                          >
+                            {full ? "收起结果" : "展开完整结果"}
+                          </button>
+                        )}
+                      <details className="mt-2">
+                        <summary className={small + " cursor-pointer"}>
+                          执行详情
+                        </summary>
+                        <div className={small + " break-all"}>
+                          执行编号 {last.id}
+                          <br />
+                          {originalInstruction(last.instruction)}
+                        </div>
+                      </details>
+                    </div>
+                  )}
+                  {m.Status === "completed" && (
+                    <Button
+                      variant="secondary"
+                      onClick={() => change.mutate({ action: "reopen" })}
+                      loading={change.isPending}
+                    >
+                      重新打开事项
+                    </Button>
+                  )}
+                  {!closed && (
+                    <>
                       <select
                         className={field}
-                        aria-label="执行目录"
-                        value={folder}
-                        onChange={(e) => setFolder(e.target.value)}
+                        aria-label="执行对话"
+                        value={selected}
+                        onChange={(e) => setTarget(e.target.value)}
+                        disabled={disabled}
                       >
-                        <option value="">自动选择节点 · 默认目录</option>
-                        {project.folders.map((f) => (
-                          <option
-                            key={JSON.stringify(f)}
-                            value={JSON.stringify(f)}
-                          >
-                            {nodes.data?.find((n) => n.ID === f.node_id)
-                              ?.Name || "节点不可用"}{" "}
-                            · {f.path}
+                        <option value="">新对话 · 默认档位</option>
+                        {threads.map((t) => (
+                          <option key={t.ID} value={t.ID}>
+                            {displayTitle(t)}
                           </option>
                         ))}
                       </select>
-                    )}
-                    <TextArea
-                      aria-label="下一步指令"
-                      minRows={3}
-                      maxRows={7}
-                      placeholder="例如，复测上次失败的一步，给出结果和证据。"
-                      value={draft}
-                      disabled={instruct.isPending}
-                      onChange={(e) => setDraft(e.target.value)}
-                    />
-                    <div className={line}>
-                      <span className={small}>
-                        {m.Status === "paused"
-                          ? "已暂停，继续时将恢复派发"
-                          : selected
-                            ? "在原对话中执行"
-                            : "执行时创建并关联对话"}
-                      </span>
-                      <Button
-                        icon={<Play size={14} />}
-                        loading={instruct.isPending}
-                        disabled={
-                          !draft.trim() ||
-                          disabled ||
-                          (selected
-                            ? !current ||
-                              !["released", "idle"].includes(current.SlotState)
-                            : !!folder &&
-                              (!directory || node?.Status !== "online"))
-                        }
-                        onClick={() => instruct.mutate()}
-                      >
-                        {m.Status === "paused"
-                          ? "恢复并执行"
-                          : busy
-                            ? "正在推进"
-                            : "开始执行"}
-                      </Button>
-                    </div>
-                    <Issue error={instruct.error} />
-                  </>
-                )}
-              </div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader
-              title="验收条件"
-              action={
-                criteria.length ? (
-                  <Badge>
-                    {checked.length} / {criteria.length}
-                  </Badge>
-                ) : undefined
-              }
-            />
-            <CardContent>
-              <div className={stack}>
-                {criteria.length ? (
-                  <>
-                    <progress
-                      className="h-1 w-full overflow-hidden rounded-full accent-[var(--success)] [&::-webkit-progress-bar]:bg-[var(--fill)] [&::-webkit-progress-value]:bg-[var(--success)]"
-                      max={criteria.length}
-                      value={checked.length}
-                    />
-                    {criteria.map((label, i) => (
-                      <label
-                        key={i}
-                        className="flex items-start gap-2 break-words"
-                      >
-                        <input
-                          type="checkbox"
-                          className="mt-0.5 size-4 shrink-0 accent-[var(--success)]"
-                          checked={checked.includes(i)}
-                          disabled={closed || change.isPending}
-                          onChange={(e) => {
-                            const next = e.target.checked
-                              ? [...checked, i]
-                              : checked.filter((x) => x !== i);
-                            setOptimistic(next);
-                            change.mutate({ checked: next });
-                          }}
-                        />
-                        {label}
-                      </label>
-                    ))}
-                  </>
-                ) : (
-                  <p className={small}>
-                    未单列验收条件，请根据目标核对结果。可在「调整目标」中补充。
-                  </p>
-                )}
-                {m.Status === "active" && (
-                  <div className="flex justify-end">
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      icon={<CheckCircle2 size={15} />}
-                      disabled={
-                        disabled ||
-                        change.isPending ||
-                        checked.length !== criteria.length
-                      }
-                      onClick={() =>
-                        change.mutate({
-                          action: "complete",
-                          checked,
-                        })
-                      }
-                    >
-                      验收并完成
-                    </Button>
-                  </div>
-                )}
-              </div>
-            </CardContent>
-          </Card>
-          {history.length > 1 && (
-            <Card>
-              <CardHeader title="执行记录" />
-              <CardContent>
-                {history.map((it) => (
-                  <div
-                    className="border-t border-[var(--hairline)] py-2"
-                    key={it.id}
-                  >
-                    <div className={line}>
-                      <small>
-                        {it.reply_message_id && it.status === "done"
-                          ? "已回复"
-                          : stateName(it.status)}{" "}
-                        · {new Date(it.enqueued_at).toLocaleString()}
-                      </small>
-                      {it.thread_id && (
-                        <Link
-                          className={action}
-                          href={
-                            "/c/" +
-                            it.thread_id +
-                            (it.reply_message_id
-                              ? "?reply=" +
-                                encodeURIComponent(it.reply_message_id)
-                              : "")
-                          }
+                      {!selected && !!project?.folders.length && (
+                        <select
+                          className={field}
+                          aria-label="执行目录"
+                          value={folder}
+                          onChange={(e) => setFolder(e.target.value)}
                         >
-                          {it.reply_message_id ? "定位回复" : "回到对话"}
-                        </Link>
+                          <option value="">自动选择节点 · 默认目录</option>
+                          {project.folders.map((f) => (
+                            <option
+                              key={JSON.stringify(f)}
+                              value={JSON.stringify(f)}
+                            >
+                              {nodes.data?.find((n) => n.ID === f.node_id)
+                                ?.Name || "节点不可用"}{" "}
+                              · {f.path}
+                            </option>
+                          ))}
+                        </select>
                       )}
-                    </div>
-                    <p className="break-words">
-                      {originalInstruction(it.instruction)}
-                    </p>
-                    {it.result && it.id !== last.id && (
-                      <div
-                        data-execution-result
-                        className="mt-1 min-w-0 [overflow-wrap:anywhere]"
-                      >
-                        <MarkdownMessage evidence content={it.result} />
+                      <TextArea
+                        aria-label="下一步指令"
+                        minRows={3}
+                        maxRows={7}
+                        placeholder="例如，复测上次失败的一步，给出结果和证据。"
+                        value={draft}
+                        disabled={instruct.isPending}
+                        onChange={(e) => setDraft(e.target.value)}
+                      />
+                      <div className={line}>
+                        <span className={small}>
+                          {m.Status === "paused"
+                            ? "已暂停，继续时将恢复派发"
+                            : selected
+                              ? "在原对话中执行"
+                              : "执行时创建并关联对话"}
+                        </span>
+                        <Button
+                          icon={<Play size={14} />}
+                          loading={instruct.isPending}
+                          disabled={
+                            !draft.trim() ||
+                            disabled ||
+                            (selected
+                              ? !current ||
+                                !["released", "idle"].includes(
+                                  current.SlotState,
+                                )
+                              : !!folder &&
+                                (!directory || node?.Status !== "online"))
+                          }
+                          onClick={() => instruct.mutate()}
+                        >
+                          {m.Status === "paused"
+                            ? "恢复并执行"
+                            : busy
+                              ? "正在推进"
+                              : "开始执行"}
+                        </Button>
                       </div>
-                    )}
-                    {it.error && <small>{it.error}</small>}
-                    <details className="mt-1">
-                      <summary className={small + " cursor-pointer"}>
-                        执行详情
-                      </summary>
-                      <small className="break-all">
-                        执行编号 {it.id}
-                        {it.node_id
-                          ? " · " +
-                            (nodes.data?.find((n) => n.ID === it.node_id)
-                              ?.Name || "原节点")
-                          : ""}
-                      </small>
-                    </details>
-                  </div>
-                ))}
+                      <Issue error={instruct.error} />
+                    </>
+                  )}
+                </div>
               </CardContent>
             </Card>
-          )}
-        </div>
-        <div className={stack}>
-          <Card>
-            <CardHeader
-              title={"关联对话 · " + threads.length}
-              icon={<MessagesSquare size={16} />}
-              action={
-                !closed && (
+            <Card>
+              <CardHeader
+                title="验收条件"
+                action={
+                  criteria.length ? (
+                    <Badge>
+                      {checked.length} / {criteria.length}
+                    </Badge>
+                  ) : undefined
+                }
+              />
+              <CardContent>
+                <div className={stack}>
+                  {criteria.length ? (
+                    <>
+                      <progress
+                        className="h-1 w-full overflow-hidden rounded-full accent-[var(--success)] [&::-webkit-progress-bar]:bg-[var(--fill)] [&::-webkit-progress-value]:bg-[var(--success)]"
+                        max={criteria.length}
+                        value={checked.length}
+                      />
+                      {criteria.map((label, i) => (
+                        <label
+                          key={i}
+                          className="flex items-start gap-2 break-words"
+                        >
+                          <input
+                            type="checkbox"
+                            className="mt-0.5 size-4 shrink-0 accent-[var(--success)]"
+                            checked={checked.includes(i)}
+                            disabled={closed || change.isPending}
+                            onChange={(e) => {
+                              const next = e.target.checked
+                                ? [...checked, i]
+                                : checked.filter((x) => x !== i);
+                              setOptimistic(next);
+                              change.mutate({ checked: next });
+                            }}
+                          />
+                          {label}
+                        </label>
+                      ))}
+                    </>
+                  ) : (
+                    <p className={small}>
+                      未单列验收条件，请根据目标核对结果。可在「调整目标」中补充。
+                    </p>
+                  )}
+                  {m.Status === "active" && (
+                    <div className="flex justify-end">
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        icon={<CheckCircle2 size={15} />}
+                        disabled={
+                          disabled ||
+                          change.isPending ||
+                          checked.length !== criteria.length
+                        }
+                        onClick={() =>
+                          change.mutate({
+                            action: "complete",
+                            checked,
+                          })
+                        }
+                      >
+                        验收并完成
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+        )}
+        {section === 1 && (
+          <div>
+            {history.length > 0 ? (
+              <Card>
+                <CardHeader title="执行记录" />
+                <CardContent>
+                  {history.map((it) => (
+                    <div
+                      className="border-t border-[var(--hairline)] py-2"
+                      key={it.id}
+                    >
+                      <div className={line}>
+                        <small>
+                          {it.reply_message_id && it.status === "done"
+                            ? "已回复"
+                            : stateName(it.status)}{" "}
+                          · {new Date(it.enqueued_at).toLocaleString()}
+                        </small>
+                        {it.thread_id && (
+                          <Link
+                            className={action}
+                            href={
+                              "/c/" +
+                              it.thread_id +
+                              (it.reply_message_id
+                                ? "?reply=" +
+                                  encodeURIComponent(it.reply_message_id)
+                                : "")
+                            }
+                          >
+                            {it.reply_message_id ? "定位回复" : "回到对话"}
+                          </Link>
+                        )}
+                      </div>
+                      <p className="break-words">
+                        {workSummary(it.instruction)}
+                      </p>
+                      {it.result && (
+                        <div
+                          data-execution-result
+                          className="mt-1 min-w-0 [overflow-wrap:anywhere]"
+                        >
+                          <MarkdownMessage evidence content={it.result} />
+                        </div>
+                      )}
+                      {it.error && <small>{it.error}</small>}
+                      <details className="mt-1">
+                        <summary className={small + " cursor-pointer"}>
+                          执行详情
+                        </summary>
+                        <small className="break-all">
+                          执行编号 {it.id}
+                          {it.node_id
+                            ? " · " +
+                              (nodes.data?.find((n) => n.ID === it.node_id)
+                                ?.Name || "原节点")
+                            : ""}
+                        </small>
+                      </details>
+                    </div>
+                  ))}
+                </CardContent>
+              </Card>
+            ) : (
+              <p className={small}>尚无执行记录。</p>
+            )}
+          </div>
+        )}
+        {section === 2 && (
+          <div className={stack}>
+            <Card>
+              <CardHeader
+                title={"关联对话 · " + threads.length}
+                icon={<MessagesSquare size={16} />}
+                action={
+                  !closed && (
+                    <button
+                      className={action}
+                      onClick={() => {
+                        setChoice("");
+                        link.reset();
+                        setDialog("link");
+                      }}
+                    >
+                      ＋ 关联对话
+                    </button>
+                  )
+                }
+              />
+              <CardContent>
+                {threads.map((t) => (
+                  <Link key={t.ID} className={row} href={"/c/" + t.ID}>
+                    <div className="min-w-0">
+                      <p className="line-clamp-2 break-words">
+                        {displayTitle(t)}
+                      </p>
+                      <span className={small}>
+                        {stateName(t.Status)} ·{" "}
+                        {new Date(t.UpdatedAt).toLocaleDateString()}
+                      </span>
+                    </div>
+                    <ArrowUpRight size={15} className="shrink-0" />
+                  </Link>
+                ))}
+                {!threads.length && (
+                  <p className={small}>
+                    还没有关联对话。可关联本人已有讨论，也可在推进时新建。
+                  </p>
+                )}
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader
+                title="所属项目"
+                action={
                   <button
                     className={action}
                     onClick={() => {
-                      setChoice("");
-                      link.reset();
-                      setDialog("link");
+                      setChoice(w.project_id);
+                      setDialog("project");
                     }}
                   >
-                    ＋ 关联对话
+                    {project ? "更改项目" : "关联项目"}
                   </button>
-                )
-              }
-            />
-            <CardContent>
-              {threads.map((t) => (
-                <Link key={t.ID} className={row} href={"/c/" + t.ID}>
-                  <div className="min-w-0">
-                    <p className="line-clamp-2 break-words">
-                      {displayTitle(t)}
-                    </p>
-                    <span className={small}>
-                      {stateName(t.Status)} ·{" "}
-                      {new Date(t.UpdatedAt).toLocaleDateString()}
-                    </span>
-                  </div>
-                  <ArrowUpRight size={15} className="shrink-0" />
-                </Link>
-              ))}
-              {!threads.length && (
-                <p className={small}>
-                  还没有关联对话。可关联本人已有讨论，也可在推进时新建。
-                </p>
-              )}
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader
-              title="所属项目"
-              action={
-                <button
-                  className={action}
-                  onClick={() => {
-                    setChoice(w.project_id);
-                    setDialog("project");
-                  }}
-                >
-                  {project ? "更改项目" : "关联项目"}
-                </button>
-              }
-            />
-            <CardContent>
-              {project ? (
-                <Link className={row} href={"/projects/" + project.id}>
-                  {project.name}
-                  <ArrowUpRight size={15} />
-                </Link>
-              ) : (
-                <Link href="/projects" className={action}>
-                  管理项目与目录 ↗
-                </Link>
-              )}
-            </CardContent>
-          </Card>
-          {!!data.tasks?.length && (
-            <Card>
-              <CardHeader title="任务" />
+                }
+              />
               <CardContent>
-                {data.tasks.map((t) => (
-                  <div key={t.ID} className="mb-2">
-                    <b>{t.Title}</b> · {stateName(t.Status)}
-                    <p>{t.ReportSummary}</p>
-                  </div>
-                ))}
+                {project ? (
+                  <Link className={row} href={"/projects/" + project.id}>
+                    {project.name}
+                    <ArrowUpRight size={15} />
+                  </Link>
+                ) : (
+                  <Link href="/projects" className={action}>
+                    管理项目与目录 ↗
+                  </Link>
+                )}
               </CardContent>
             </Card>
-          )}
-        </div>
+            {!!data.tasks?.length && (
+              <Card>
+                <CardHeader title="任务" />
+                <CardContent>
+                  {data.tasks.map((t) => (
+                    <div key={t.ID} className="mb-2">
+                      <b>{t.Title}</b> · {stateName(t.Status)}
+                      <p>{t.ReportSummary}</p>
+                    </div>
+                  ))}
+                </CardContent>
+              </Card>
+            )}
+          </div>
+        )}
       </div>
       {!dialog && <Issue error={change.error} />}
       <Dialog

@@ -63,15 +63,13 @@ for (const mobile of [false, true]) {
         "发版后的检查",
       );
       if (mobile) await button(page, "更多页面").click();
-      await page.getByRole("link", { name: "进度", exact: true }).click();
+      await page.getByRole("link", { name: "事项", exact: true }).click();
       await expect(page).toHaveURL(/\/progress/);
-      if (mobile) await page.getByRole("tab", { name: /等条件/ }).click();
       const waiting = page.locator("[data-progress-lane=waiting]");
       await expect(waiting).toContainText("构建通过后发版");
       await capture(page, "wait");
       askNow(hubHome, b);
       await page.reload();
-      if (mobile) await page.getByRole("tab", { name: /等你/ }).click();
       const card = page
         .locator("[data-progress-lane=owner] article")
         .filter({ hasText: "发版后的检查" });
@@ -90,7 +88,6 @@ for (const mobile of [false, true]) {
       expect(delayed.owner.every((i) => i.mission_id !== b)).toBe(true);
       askNow(hubHome, b);
       await page.reload();
-      if (mobile) await page.getByRole("tab", { name: /等你/ }).click();
       await button(card, "直接干预").click();
       const answer = page.getByRole("dialog", { name: "直接干预" });
       await answer.getByLabel("你希望怎么做").fill("先核对本地已发布版本");
@@ -191,9 +188,8 @@ test("运行中未挂事项的会话显示在正在做，审批进入等你，�
     "需要决策",
   );
   await capture(page, "active");
-  await button(page, "飞书摘要").click();
-  await expect(page.getByRole("dialog")).toContainText("独立测试");
-  await page.keyboard.press("Escape");
+  await expect(button(page,"飞书摘要")).toHaveCount(0);
+  expect((await current(request)).summary).toContain("独立测试");
   await page.goto("/c/" + id);
   await button(page, "中断执行").click();
   await expect(button(page, "中断执行")).toBeHidden();

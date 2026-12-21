@@ -32,10 +32,9 @@ import { CommandPalette } from "./CommandPalette";
 
 const NAV_WORK = [
   { href: "/", label: "总台", icon: LayoutGrid },
-  { href: "/progress", label: "进度", icon: Activity },
+  { href: "/progress", label: "事项", icon: Target },
   { href: "/c", label: "对话", icon: MessagesSquare },
   { href: "/projects", label: "项目", icon: FolderKanban },
-  { href: "/missions", label: "事项", icon: Target },
   { href: "/automations", label: "自动化", icon: Clock },
 ] as const;
 
@@ -57,6 +56,7 @@ const MOBILE_NAV = [
 ] as const;
 
 function isRouteActive(pathname: string, href: string): boolean {
+  if (href === "/progress" && (pathname === "/missions" || pathname.startsWith("/missions/"))) return true;
   if (href === "/") return pathname === "/";
   return pathname === href || pathname.startsWith(`${href}/`);
 }
@@ -341,6 +341,7 @@ export function Shell({ children }: { children: ReactNode }) {
                 />
                 <span className="truncate tabular-nums">节点 {nodesOnline}/{nodesTotal}</span>
               </Link>
+{feishuQ.data?.configured && <>
               <span aria-hidden="true" className="opacity-45">·</span>
               <Link
                 href="/channels"
@@ -351,7 +352,7 @@ export function Shell({ children }: { children: ReactNode }) {
                   style={{ background: feishuDotColor ?? "var(--border-strong)" }}
                 />
                 <span className="truncate">飞书{feishuLabel}</span>
-              </Link>
+              </Link></>}
             </div>
 
             {/* Row 2: Two-line usage button (top: label + 5-bar sparkline, bottom: non-wrapping metric) + 28px theme button */}
@@ -499,8 +500,8 @@ export function Shell({ children }: { children: ReactNode }) {
                     : "text-[var(--ink-2)] hover:bg-[var(--fill)]"
                 }`}
               >
-                <Activity className="size-4 shrink-0" strokeWidth={1.75} />
-                <span>进度</span>
+                <Target className="size-4 shrink-0" strokeWidth={1.75} />
+                <span>事项</span>
               </Link>
               <Link
                 href="/channels"
@@ -525,18 +526,6 @@ export function Shell({ children }: { children: ReactNode }) {
               >
                 <FolderKanban className="size-4 shrink-0" strokeWidth={1.75} />
                 <span>项目</span>
-              </Link>
-              <Link
-                href="/missions"
-                onClick={() => setMoreOpen(false)}
-                className={`flex items-center gap-2 rounded-lg px-2.5 py-2 text-[13px] no-underline ${
-                  isRouteActive(pathname, "/missions")
-                    ? "bg-[var(--fill-strong)] font-medium text-[var(--ink)]"
-                    : "text-[var(--ink-2)] hover:bg-[var(--fill)]"
-                }`}
-              >
-                <Target className="size-4 shrink-0" strokeWidth={1.75} />
-                <span>事项</span>
               </Link>
               <Link
                 href="/telemetry"

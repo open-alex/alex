@@ -137,6 +137,7 @@ test("项目关联旧事项，事项绑定旧对话只归类不派发", async ({
   await field(page, "选择独立事项").selectOption({ label: "现有项目归类" });
   await button(page, "确认关联").click();
   await link(page, /现有项目归类/).click();
+  await button(page,"相关对话").click();
   await page.getByRole("button", { name: /关联对话/ }).click();
   await field(page, "可关联对话").selectOption({ label: "原有讨论" });
   await button(page, "确认关联").click();
@@ -144,6 +145,7 @@ test("项目关联旧事项，事项绑定旧对话只归类不派发", async ({
     page.getByRole("heading", { name: /关联对话 · 1/ }),
   ).toBeVisible();
   await page.reload();
+  await button(page,"相关对话").click();
   await link(page, /原有讨论/).click();
   await expect(page).toHaveURL(chatURL);
   const data = await (
@@ -151,12 +153,14 @@ test("项目关联旧事项，事项绑定旧对话只归类不派发", async ({
   ).json();
   expect(data.messages).toHaveLength(2);
   await link(page, "查看关联事项").click();
+  await button(page,"相关对话").click();
   await button(page, "更改项目").click();
   await field(page, "所属项目").selectOption({ label: "独立事项" });
   await button(page, "保存归属").click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.reload();
   await expect(page.getByText("独立事项", { exact: true })).toBeVisible();
+  await button(page,"相关对话").click();
   await expect(link(page, /原有讨论/)).toBeVisible();
 });
 

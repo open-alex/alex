@@ -76,3 +76,13 @@ export const waitTime = (v?: string) =>
         minute: "2-digit",
       })
     : "";
+
+export const workCode = (id: string) => "#" + id.slice(-7).toUpperCase();
+export const workSummary = (detail: string) => {
+  if (
+    detail.includes("同一事项的独立检查") ||
+    detail.includes("根据失败证据修复原因")
+  )
+    return "上次独立检查未通过。请核对修复结果和最新验收记录。";
+  return originalInstruction(detail);
+};

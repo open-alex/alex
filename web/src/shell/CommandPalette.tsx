@@ -93,7 +93,7 @@ export function CommandPalette({ open, onOpenChange, onToggleTheme, onToggleSide
               <Badge size="sm">/</Badge>
             </Command.Item>
             <Command.Item keywords={["正在做","等你","等条件","需要我","刚完成"]} onSelect={() => go("/progress")} className="alex-cmdk-item">
-              <span className="flex items-center gap-2"><Activity className="size-4" strokeWidth={1.75} /> 进度</span>
+              <span className="flex items-center gap-2"><Activity className="size-4" strokeWidth={1.75} /> 事项 · 进度概览</span>
               <Badge size="sm">/progress</Badge>
             </Command.Item>
             <Command.Item onSelect={() => go("/c")} className="alex-cmdk-item">
@@ -105,7 +105,7 @@ export function CommandPalette({ open, onOpenChange, onToggleTheme, onToggleSide
               <Badge size="sm">/projects</Badge>
             </Command.Item>
             <Command.Item onSelect={() => go("/missions")} className="alex-cmdk-item">
-              <span className="flex items-center gap-2"><Target className="size-4" strokeWidth={1.75} /> 事项</span>
+              <span className="flex items-center gap-2"><Target className="size-4" strokeWidth={1.75} /> 全部事项</span>
               <Badge size="sm">/missions</Badge>
             </Command.Item>
             <Command.Item onSelect={() => go("/automations")} className="alex-cmdk-item">

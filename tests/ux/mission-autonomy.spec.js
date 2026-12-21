@@ -137,12 +137,14 @@ test("事项只交代一次目标，失败后自行纠偏并将两次结果交�
       contentType: "application/json",
     });
     await page.goto(base + "/missions/" + mission.ID);
+    await page.getByRole("button",{name:"执行记录",exact:true}).click();
     await expect(
-      page.getByText("version-test-passed", { exact: false }).first(),
+      page.getByText("version-test-passed", { exact: false }).filter({visible:true}).first(),
     ).toBeVisible();
     await expect(
-      page.getByText("version-test-failed", { exact: false }).first(),
+      page.getByText("version-test-failed", { exact: false }).filter({visible:true}).first(),
     ).toBeVisible();
+    await page.getByRole("button",{name:"概览",exact:true}).click();
     const complete = page.getByRole("button", {
       name: "验收并完成",
       exact: true,
@@ -196,16 +198,16 @@ test("事项只交代一次目标，失败后自行纠偏并将两次结果交�
     await expect(card).toContainText("第 2 版暂无执行指令");
     await expect(card).not.toContainText(/人工补查|版本复验通过/);
     await expect(card.getByRole("link", { name: "打开对话" })).toHaveCount(0);
-    await page.getByRole("button", { name: "飞书摘要" }).click();
-    const digest = page.getByRole("dialog");
-    await expect(digest).toContainText("第 2 版暂无执行指令");
-    await expect(digest).not.toContainText(/人工补查|版本复验通过/);
-    await page.keyboard.press("Escape");
+    await expect(page.getByRole("button",{name:"飞书摘要"})).toHaveCount(0);
+    const digest=(await (await page.request.get(base+"/api/v1/progress",{headers:{"X-Alex-Web":"1"}})).json()).summary;
+    expect(digest).toContain("第 2 版暂无执行指令");
+    expect(digest).not.toMatch(/人工补查|版本复验通过/);
     await card.getByRole("link", { name: "事项详情" }).click();
     await expect(
       page.getByText("核对下一版的输出", { exact: true }).first(),
     ).toBeVisible();
-    await expect(page.getByText(/人工补查执行完毕/).first()).toBeVisible();
+    await page.getByRole("button",{name:"执行记录",exact:true}).click();
+    await expect(page.getByText(/人工补查执行完毕/).filter({visible:true}).first()).toBeVisible();
     await info.attach("progress.json", {
       body: JSON.stringify({ ready, manual, revised }),
       contentType: "application/json",

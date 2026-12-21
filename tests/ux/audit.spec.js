@@ -79,9 +79,8 @@ for (const width of [1440, 390]) {
       await capture(page, "readback");
       if (width === 390)
         await page.getByRole("button", { name: "更多页面" }).click();
-      await page.getByRole("link", { name: "进度", exact: true }).click();
-      if (width === 390)
-        await page.getByRole("tab", { name: /刚完成/ }).click();
+      await page.getByRole("link", { name: "事项", exact: true }).click();
+      await expect(page.getByRole("link",{name:"进度概览"})).toBeVisible();
       const done = page
         .locator("[data-progress-lane=done] article")
         .filter({ hasText: "核对附件" });

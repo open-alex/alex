@@ -163,6 +163,7 @@ test("等待结束后恢复原话，事项最新和历史结果按 Markdown 显�
   await events.getByRole("link", { name: "查看结果" }).click();
   await page.getByLabel("下一步指令").fill("仅确认上次回复可见");
   await button(page, "开始执行").click();
+  await button(page,"执行记录").click();
   await expect(page.locator("[data-execution-result]")).toHaveCount(2, {
     timeout: 14000,
   });
