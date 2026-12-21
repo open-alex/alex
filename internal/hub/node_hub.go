@@ -22,6 +22,7 @@ type nodeConn struct {
 	replayThrough  int64 // read loop only
 	reportedActive []domain.SessionID
 	registered     bool
+	managedCodex   bool
 	projectDirs    bool
 	workdirProbe   bool // protected by NodeHub.mu
 	nodeID         domain.NodeID
@@ -273,6 +274,7 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 			return
 		}
 		nh.mu.Lock()
+		nc.managedCodex = p.ManagedCodex
 		nc.workdirProbe = p.WorkdirProbe
 		nc.projectDirs = p.ProjectDirs
 		nc.registered = true
@@ -387,6 +389,13 @@ func (nh *NodeHub) SelectNode(ctx context.Context, preferred domain.NodeID, harn
 		return domain.Node{}, err
 	}
 	return SelectNodeForTask(nodes, nh.IsOnline, SelectionRequest{PreferredNode: preferred, Harness: harness, Labels: reqLabels})
+}
+
+func (nh *NodeHub) managedCodex(id domain.NodeID) bool {
+	nh.mu.RLock()
+	defer nh.mu.RUnlock()
+	c := nh.conns[id]
+	return c != nil && c.registered && c.managedCodex
 }
 
 func (nh *NodeHub) SendDispatch(ctx context.Context, nodeID domain.NodeID, p protocol.DispatchCommandParams) error {
@@ -559,9 +568,13 @@ func (nh *NodeHub) dropPendingRPC(rpcID string) {
 func (nh *NodeHub) sendMethod(ctx context.Context, nodeID domain.NodeID, method string, payload any) error {
 	nh.mu.RLock()
 	nc, ok := nh.conns[nodeID]
+	managed := ok && nc.managedCodex
 	nh.mu.RUnlock()
 	if !ok {
 		return fmt.Errorf("node %q is offline", nodeID)
+	}
+	if p, isDispatch := payload.(protocol.DispatchCommandParams); isDispatch && p.SkillDigest != "" && !managed {
+		return fmt.Errorf("节点尚未支持隔离环境")
 	}
 	b, err := json.Marshal(payload)
 	if err != nil {

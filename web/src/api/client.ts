@@ -798,6 +798,14 @@ export interface InstructionHistory {
   feishu_available: boolean;
 }
 
+export interface ManagedSkill {
+  name:string; description:string; content:string; revision:number; enabled:boolean;
+}
+export interface ManagedLibrary {
+  library:{revision:number;items:ManagedSkill[]};
+  digest:string;nodes:{name:string;managed:boolean;online:boolean}[];
+}
+
 export interface PatrolReport {
   since: string;
   conflicts: string[] | null;
@@ -850,6 +858,9 @@ export const api = {
   settings: () => reqJSON<PersonalSettings>("/api/v1/settings", { headers: webHeaders }),
   saveSettings: (settings: PersonalSettings) =>
     reqJSON<PersonalSettings>("/api/v1/settings", { method: "PUT", headers: webHeaders, body: JSON.stringify(settings) }),
+  managedSkills: () => reqJSON<ManagedLibrary>("/api/v1/settings/skills",{headers:webHeaders,cache:"no-store"}),
+  changeSkill: (input:{action:string;name?:string;markdown?:string;revision:number}) =>
+    reqJSON<ManagedLibrary>("/api/v1/settings/skills",{method:"POST",headers:webHeaders,body:JSON.stringify(input)}),
   knowledgePatrol: () => reqJSON<PatrolReport>("/api/v1/settings/knowledge/patrol",{headers:webHeaders,cache:"no-store"}),
   runKnowledgePatrol: (enabled:boolean|null) => reqJSON<PatrolReport>("/api/v1/settings/knowledge/patrol",{
     method:enabled===null?"POST":"PUT", headers:webHeaders,body:enabled===null?undefined:JSON.stringify({enabled})

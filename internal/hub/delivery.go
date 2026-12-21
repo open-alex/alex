@@ -59,6 +59,13 @@ func (h *Hub) sendQueued(ctx context.Context, node domain.NodeID, p protocol.Dis
 		_ = h.store.SettleDelivery(context.WithoutCancel(ctx), p.CommandID, p.SessionID, "needs_review")
 		return fmt.Errorf("排队期间知识已变更，请核对后重新发送")
 	}
+	if len(p.Skills) > 0 {
+		v, e := h.skillLibrary(ctx)
+		if e != nil || protocol.SkillDigest(v.active()) != p.SkillDigest {
+			_ = h.store.SettleDelivery(context.WithoutCancel(ctx), p.CommandID, p.SessionID, "needs_review")
+			return fmt.Errorf("排队期间技能授权已更改，请核对后再发送")
+		}
+	}
 	if err := h.store.ClaimDelivery(ctx, p.CommandID); err != nil {
 		return err
 	}
@@ -85,6 +92,9 @@ func (h *Hub) rehydrateQueue(ctx context.Context, d store.Delivery, th domain.Th
 	per, err := h.store.GetPersona(ctx, th.PersonaID)
 	if err != nil {
 		return QueuedTurn{}, err
+	}
+	if p.SkillDigest != "" && p.SkillDigest == protocol.SkillDigest(nil) {
+		ag.SystemPrompt += "\n\n[Alex 托管技能版本] " + p.SkillDigest
 	}
 	prefix := FreezePrefix(sess.ID, ag.SystemPrompt, personaStyle(per))
 	if prefix.PrefixHash != p.PrefixHash || prefix.ToolsHash != p.ToolsHash {
@@ -281,6 +291,15 @@ func (h *Hub) continueInterrupted(ctx context.Context, d store.Delivery, th doma
 	if err != nil {
 		return false
 	}
+	// Recreate only the empty managed profile. A turn with private skills or
+	// custom instructions cannot be automatically replayed after a crash.
+	_, digest, err := h.selectSkills(ctx, sess.NodeID, sess.Harness, false)
+	if err != nil {
+		return false
+	}
+	if digest != "" {
+		ag.SystemPrompt += "\n\n[Alex 托管技能版本] " + digest
+	}
 	prefix := FreezePrefix(sess.ID, ag.SystemPrompt, personaStyle(per))
 	if prefix.PrefixHash != sess.PrefixHash || prefix.ToolsHash != sess.ToolsHash {
 		return false
@@ -290,7 +309,7 @@ func (h *Hub) continueInterrupted(ctx context.Context, d store.Delivery, th doma
 		tag = "mbx"
 	}
 	next := domain.NewID(tag)
-	p := protocol.DispatchCommandParams{CommandID: next, PriorCommandID: d.Item.ID, SessionID: sess.ID, ThreadID: th.ID,
+	p := protocol.DispatchCommandParams{SkillDigest: digest, CommandID: next, PriorCommandID: d.Item.ID, SessionID: sess.ID, ThreadID: th.ID,
 		Harness: sess.Harness, Model: sess.Model, Effort: sess.Effort, PermissionMode: sess.PermissionMode, CWD: sess.CWD,
 		ScopeRoots: sess.ScopeRoots, ResumeRef: sess.CLISessionRef, PrefixBlock: prefix.SystemText, ToolsHash: prefix.ToolsHash, PrefixHash: prefix.PrefixHash,
 		UserPrompt: "执行节点重启，已重新接入原会话。先核对上次进度，只续做同一目标中尚未完成的部分。不得重复已发生的操作，结果不确定就停下说明。"}

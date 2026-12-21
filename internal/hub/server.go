@@ -692,6 +692,13 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 			}
 		}
 	}
+	skills, digest, err := h.selectSkills(ctx, node.ID, harness, !external && ag.Name == h.cfg.DefaultAgent && per.ID == ag.DefaultPersonaID && (ownerDM || (req.Channel == "web" && req.ownerBinding == localWebBinding)))
+	if err != nil {
+		return SendResult{}, err
+	}
+	if digest != "" {
+		ag.SystemPrompt += "\n\n[Alex 托管技能版本] " + digest
+	}
 	if priorSess != nil && !req.ForceNewSession && priorSess.PrefixHash != "" && priorSess.PrefixHash != FreezePrefix(priorSess.ID, ag.SystemPrompt, personaStyle(per)).PrefixHash {
 		if priorSess.Status == domain.SessionRunning {
 			return SendResult{}, fmt.Errorf("指令或角色已变化，请等待当前任务结束再继续")
@@ -945,6 +952,7 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 		}
 	}
 	dispatch := protocol.DispatchCommandParams{
+		Skills: skills, SkillDigest: digest,
 		ChatNetwork:    chatNetwork,
 		CommandID:      domain.NewID("cmd"),
 		SessionID:      sess.ID,
@@ -981,7 +989,7 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 		NodeID:       node.ID,
 		Dispatch:     dispatch,
 	}
-	if err := h.queueTurn(ctx, turn, th.MissionID, inputMsg, req, external || privateContext != "" || rules != ""); err != nil {
+	if err := h.queueTurn(ctx, turn, th.MissionID, inputMsg, req, external || privateContext != "" || rules != "" || len(skills) > 0); err != nil {
 		h.releaseWorkdir(sess.ID)
 		_ = h.store.UpdateSessionStatusOnly(ctx, sess.ID, domain.SessionFailed)
 		_ = h.store.UpdateThreadState(ctx, th.ID, domain.SlotReleased, "failed")
@@ -1785,6 +1793,7 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/settings", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/instructions", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/knowledge", h.settingsHandler)
+	mux.HandleFunc("/api/v1/settings/skills", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/knowledge/patrol", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/memories", h.settingsHandler)
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {

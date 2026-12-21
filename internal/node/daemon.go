@@ -318,6 +318,7 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 	d.eventMu.Unlock()
 	regID := domain.NewID("reg")
 	regParams, _ := json.Marshal(protocol.NodeRegisterParams{
+		ManagedCodex:     d.grant != nil,
 		WorkdirProbe:     true,
 		ProjectDirs:      true,
 		ProtocolVersion:  version.ProtocolVersion,
@@ -858,7 +859,17 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 	d.watchdog.Track(p.SessionID, d.cfg.WatchdogIdle)
 
 	cleanEnv := BuildCleanEnv(os.Environ(), nil)
-	err = ad.StartOrResume(ctx, protocol.AdapterStartRequest{Grant: d.grant,
+	grant := d.grant
+	if p.SkillDigest != "" || len(p.Skills) > 0 {
+		var setupErr error
+		cleanEnv, grant, setupErr = d.managedCodex(p, cwd, cleanEnv)
+		if setupErr != nil {
+			d.watchdog.Untrack(p.SessionID)
+			fail(setupErr)
+			return
+		}
+	}
+	err = ad.StartOrResume(ctx, protocol.AdapterStartRequest{Grant: grant,
 		ChatNetwork:    d.chatNetwork(p),
 		SessionID:      p.SessionID,
 		Harness:        p.Harness,

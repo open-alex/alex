@@ -24,6 +24,7 @@ export default class RequiredFlows {
       "managed-preview.spec.js": 4,
       "settings.spec.js": 9,
       "knowledge.spec.js": 3,
+      "skills.spec.js": 2,
       "motion.spec.js": 6,
       "conversation.spec.js": 11,
       "stream.spec.js": 6,

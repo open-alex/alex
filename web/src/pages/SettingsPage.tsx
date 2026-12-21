@@ -13,6 +13,7 @@ import {
   SlidersHorizontal,
   UserRound,
 } from "lucide-react";
+import { SkillCard } from "./SkillCard";
 import { InstructionCard } from "./InstructionCard";
 import { useState } from "react";
 import { Link } from "wouter";
@@ -348,6 +349,7 @@ export function SettingsPage() {
           )}
           <div className="flex min-w-0 flex-col gap-4">
             {profile.data && <MemoryCard />}
+            {profile.data && <SkillCard />}
             <Card>
               <CardHeader title="其他设置" />
               <CardContent className="flex flex-col">

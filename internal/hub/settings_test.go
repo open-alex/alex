@@ -45,7 +45,7 @@ func TestSettingsOnlyDirectLocalWeb(t *testing.T) {
 		"cross site":             func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "cross-site") },
 	} {
 		t.Run(name, func(t *testing.T) {
-			for _, path := range []string{"/api/v1/settings", "/api/v1/settings/memories", "/api/v1/settings/instructions", "/api/v1/settings/knowledge", "/api/v1/settings/knowledge/patrol"} {
+			for _, path := range []string{"/api/v1/settings", "/api/v1/settings/memories", "/api/v1/settings/instructions", "/api/v1/settings/knowledge", "/api/v1/settings/knowledge/patrol", "/api/v1/settings/skills"} {
 				for _, method := range []string{"GET", "PUT", "POST", "DELETE"} {
 					w := webCall(t, h, method, path, nil, edit)
 					if w.Code != 403 {
