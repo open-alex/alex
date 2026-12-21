@@ -75,6 +75,14 @@ func readGrant(nodeDir string) (*protocol.WorkspaceGrant, error) {
 	return &g, nil
 }
 
+// The Hub identifies the owner. A local grant remains the upper bound.
+func (d *Daemon) chatNetwork(p protocol.DispatchCommandParams) bool {
+	return p.ChatNetwork && p.Harness == domain.HarnessCodex &&
+		(p.PermissionMode == domain.PermDefault || p.PermissionMode == domain.PermAcceptEdits) &&
+		p.CWD == "." && len(p.ScopeRoots) == 1 && p.ScopeRoots[0] == "." && p.ObserveRepo == "" && p.WorktreeMode != "auto" &&
+		(d.grant == nil || d.grant.ChatNetwork)
+}
+
 func checkWorkspace(g *protocol.WorkspaceGrant, cwd string, scopes []string, mode domain.PermissionMode) error {
 	if g == nil {
 		return nil

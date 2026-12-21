@@ -149,3 +149,34 @@ func TestGrantedNodeAdvertisesOnlyContainedTools(t *testing.T) {
 		t.Fatalf("bad filtered list %+v", got)
 	}
 }
+
+func TestChatNetworkBoundaries(t *testing.T) {
+	p := protocol.DispatchCommandParams{ChatNetwork: true, Harness: domain.HarnessCodex, CWD: ".", ScopeRoots: []string{"."}, PermissionMode: domain.PermDefault}
+	d := &Daemon{}
+	if !d.chatNetwork(p) {
+		t.Fatal("ordinary chat offline")
+	}
+	d.grant = &protocol.WorkspaceGrant{Loopback: true}
+	if d.chatNetwork(p) {
+		t.Fatal("expanded loopback grant")
+	}
+	d.grant = &protocol.WorkspaceGrant{ChatNetwork: true}
+	if !d.chatNetwork(p) {
+		t.Fatal("authorized chat offline")
+	}
+	for _, change := range []func(*protocol.DispatchCommandParams){
+		func(x *protocol.DispatchCommandParams) { x.ChatNetwork = false },
+		func(x *protocol.DispatchCommandParams) { x.ObserveRepo = "/project" },
+		func(x *protocol.DispatchCommandParams) { x.CWD = "/project" },
+		func(x *protocol.DispatchCommandParams) { x.ScopeRoots = []string{"/project"} },
+		func(x *protocol.DispatchCommandParams) { x.WorktreeMode = "auto" },
+		func(x *protocol.DispatchCommandParams) { x.PermissionMode = domain.PermPlan },
+		func(x *protocol.DispatchCommandParams) { x.PermissionMode = domain.PermBypass },
+	} {
+		x := p
+		change(&x)
+		if d.chatNetwork(x) {
+			t.Fatalf("unexpected network %+v", x)
+		}
+	}
+}

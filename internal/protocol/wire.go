@@ -133,6 +133,7 @@ type StagedAttachment struct {
 }
 
 type DispatchCommandParams struct {
+	ChatNetwork    bool                  `json:"chat_network,omitempty"`
 	ObserveRepo    string                `json:"observe_repo,omitempty"`
 	PriorCommandID string                `json:"prior_command_id,omitempty"`
 	CommandID      string                `json:"command_id"`

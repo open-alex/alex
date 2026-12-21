@@ -17,10 +17,12 @@ type WorkspaceGrant struct {
 	Work            string              `json:"work_root"`
 	Scratch         string              `json:"scratch_root"`
 	ReadOnly        []string            `json:"read_only,omitempty"`
+	ChatNetwork     bool                `json:"chat_network,omitempty"`
 	Loopback        bool                `json:"loopback,omitempty"`
 }
 
 type AdapterStartRequest struct {
+	ChatNetwork    bool
 	Grant          *WorkspaceGrant
 	SessionID      domain.SessionID
 	Harness        domain.HarnessKind

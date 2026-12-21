@@ -92,3 +92,41 @@ func TestCodexDarwinLaunchResolvesOnlyTheHelper(t *testing.T) {
 		t.Fatal("ordinary launch changed")
 	}
 }
+
+func TestCodexChatNetwork(t *testing.T) {
+	for _, enabled := range []bool{true, false} {
+		req := protocol.AdapterStartRequest{ChatNetwork: enabled, PermissionMode: domain.PermDefault, ScopeRoots: []string{"/work"}}
+		buf := &turnBuffer{}
+		if err := new(CodexAdapter).startTurn(&codexSession{stdin: buf, threadID: "thread"}, req); err != nil {
+			t.Fatal(err)
+		}
+		var msg struct {
+			Params struct {
+				SandboxPolicy struct {
+					Type          string
+					WritableRoots []string
+					NetworkAccess *bool
+				}
+			}
+		}
+		if err := json.Unmarshal(buf.Bytes(), &msg); err != nil {
+			t.Fatal(err)
+		}
+		p := msg.Params.SandboxPolicy
+		if p.NetworkAccess == nil || *p.NetworkAccess != enabled || p.Type != "workspaceWrite" || len(p.WritableRoots) != 1 || p.WritableRoots[0] != "/work" {
+			t.Fatal(buf.String())
+		}
+		for _, local := range []bool{true, false} {
+			req.Grant = &protocol.WorkspaceGrant{Work: "/work", Scratch: "/scratch", ChatNetwork: local}
+			args := strings.Join(codexGrantArgs(req), " ")
+			if strings.Contains(args, "network = { enabled = true }") != (enabled && local) || !strings.Contains(args, `":minimal" = "read"`) || !strings.Contains(args, `"/work" = "write"`) {
+				t.Fatal(args)
+			}
+			req.PermissionMode = domain.PermPlan
+			if args := strings.Join(codexGrantArgs(req), " "); !strings.Contains(args, "enabled = false") || strings.Contains(args, `"write"`) {
+				t.Fatal(args)
+			}
+			req.PermissionMode = domain.PermDefault
+		}
+	}
+}

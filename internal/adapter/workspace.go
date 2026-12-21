@@ -43,9 +43,8 @@ func codexLaunch(binary, platform string, req protocol.AdapterStartRequest) (str
 	return binary, append([]string{"app-server", "--stdio"}, codexGrantArgs(req)...), nil
 }
 
-// Only opt-in nodes use named profiles. The legacy workspaceWrite network
-// switch cannot restrict hosts. Require the native proxy feature as well as
-// the allowlist and never fall back to unfiltered network access.
+// A loopback-only grant still needs the native proxy and its allowlist.
+// Only an explicitly authorized owner chat may select unrestricted networking.
 func codexGrantArgs(req protocol.AdapterStartRequest) []string {
 	g := req.Grant
 	if g == nil {
@@ -72,7 +71,9 @@ func codexGrantArgs(req protocol.AdapterStartRequest) []string {
 	sort.Strings(entries)
 	network := "enabled = false"
 	var args []string
-	if g.Loopback && !plan {
+	if req.ChatNetwork && g.ChatNetwork && !plan {
+		network = "enabled = true"
+	} else if g.Loopback && !plan {
 		args = append(args, "--enable", "network_proxy")
 		sock, _ := json.Marshal(g.Scratch)
 		network = `enabled = true, unix_sockets = { ` + string(sock) + ` = "allow" }, allow_local_binding = true, allow_upstream_proxy = false, domains = { "localhost" = "allow", "127.0.0.1" = "allow", "::1" = "allow" }`

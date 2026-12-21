@@ -859,6 +859,7 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 
 	cleanEnv := BuildCleanEnv(os.Environ(), nil)
 	err = ad.StartOrResume(ctx, protocol.AdapterStartRequest{Grant: d.grant,
+		ChatNetwork:    d.chatNetwork(p),
 		SessionID:      p.SessionID,
 		Harness:        p.Harness,
 		Model:          p.Model,

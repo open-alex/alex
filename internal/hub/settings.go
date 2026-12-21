@@ -267,6 +267,7 @@ func (h *Hub) memoryHandler(ctx context.Context, w http.ResponseWriter, r *http.
 func (h *Hub) identifyWebRequest(r *http.Request, req *SendRequest) {
 	if req.Channel == "" && r.Header.Get("X-Alex-Web") == "1" {
 		req.Channel = "web"
+		req.ownerWeb = localWeb(r) || isWebOwner(r)
 		if localWeb(r) {
 			req.ownerBinding = localWebBinding
 		}

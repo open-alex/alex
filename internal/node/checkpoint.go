@@ -16,7 +16,7 @@ import (
 // can offer a checkpoint. The node rechecks the same path and checkout
 // before handing the CLI its resume reference.
 func (d *Daemon) checkpoint(ctx context.Context, p protocol.DispatchCommandParams, cwd string) string {
-	if p.Harness != domain.HarnessCC && p.Harness != domain.HarnessCodex {
+	if d.chatNetwork(p) || (p.Harness != domain.HarnessCC && p.Harness != domain.HarnessCodex) {
 		return ""
 	}
 	readOnly := p.PermissionMode == domain.PermPlan

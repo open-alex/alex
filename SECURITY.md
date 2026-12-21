@@ -28,3 +28,9 @@ If a device or credential is exposed, isolate the affected host, revoke the rele
 The default listener is loopback. Explicit non-loopback listeners without an owner origin permit read-only spectators. Restrict such listeners to an isolated network. For the private HTTPS site use `--owner-origin` with exact reverse proxy addresses in `--trusted-proxy`. A proxy can attest to HTTPS transport only. Direct traffic and forged forwarding headers do not establish an identity.
 
 The offline importer copies the active owner's unrestricted token verifiers and active session verifiers only on an explicit `--owner-access` request. Keep `owner-access.db` private. Browser sessions require HTTPS and use HTTP-only cookies. Authenticated writes from a browser require both an exact Origin and an explicit client header. Archived conversations and files are accessible only to the local owner and the authenticated private site. Archive import does not create instructions, grant access to a repository, or start a connector.
+
+## Codex chat networking
+
+Ordinary owner chats from the local web app, signed-in private web app and verified Feishu direct messages request network access by default. This permits outbound connections, including to services reachable from the node. Filesystem limits and on-request approvals still apply. Plan mode, external chats, project directories and automated missions do not receive this grant.
+
+A node using `workspace-grant.json` must explicitly set `"chat_network": true` and restart its daemon to allow this access. Omitting the field preserves its existing network policy. The independent `loopback` setting still applies outside authorized chats. Remove the new field before rolling back to a node version that rejects unknown settings.

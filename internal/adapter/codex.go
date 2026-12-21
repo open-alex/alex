@@ -139,8 +139,9 @@ func (c *CodexAdapter) StartOrResume(ctx context.Context, req protocol.AdapterSt
 	}
 
 	if req.ResumeRef != "" {
-		resParams := map[string]any{"threadId": req.ResumeRef}
+		resParams := map[string]any{"threadId": req.ResumeRef, "approvalPolicy": approvalPolicy, "sandbox": sandbox}
 		if req.Grant != nil {
+			delete(resParams, "sandbox")
 			resParams["permissions"] = codexWorkspace
 			resParams["approvalPolicy"] = "on-request"
 			resParams["approvalsReviewer"] = "user"
@@ -230,7 +231,7 @@ func (c *CodexAdapter) startTurn(cs *codexSession, req protocol.AdapterStartRequ
 		params["sandboxPolicy"] = map[string]any{
 			"type":          "workspaceWrite",
 			"writableRoots": req.ScopeRoots,
-			"networkAccess": false,
+			"networkAccess": req.ChatNetwork,
 		}
 	}
 	return cs.sendRPC(map[string]any{

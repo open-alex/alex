@@ -80,6 +80,9 @@ func TestFeishuOwnerIdentityDispatch(t *testing.T) {
 	}
 	deliver("om_a", "oc_owner", "p2p", "ou_owner", "我是谁")
 	first := receive()
+	if !first.ChatNetwork {
+		t.Fatal("verified Feishu DM missing network")
+	}
 	if !strings.Contains(first.PrefixBlock, "工程参谋") || !strings.Contains(first.LedgerBlock, "林舟") || strings.Contains(first.PrefixBlock, "林舟") {
 		t.Fatal("persona and profile not separated")
 	}
@@ -111,6 +114,9 @@ func TestFeishuOwnerIdentityDispatch(t *testing.T) {
 	putTestProfile(t, h.cfg.HomeDir, binding, "称呼：小林。偏好：简短。")
 	deliver("om_b", "oc_owner", "p2p", "ou_owner", "你是谁？")
 	resumed := receive()
+	if !resumed.ChatNetwork {
+		t.Fatal("resumed Feishu DM missing network")
+	}
 	if resumed.ResumeRef != "native-qa" || resumed.SessionID != first.SessionID || resumed.PrefixHash != first.PrefixHash || !strings.Contains(resumed.LedgerBlock, "小林") || strings.Contains(resumed.LedgerBlock, "林舟") {
 		t.Fatal("resume did not refresh the profile independently of prefix")
 	}
@@ -141,6 +147,9 @@ func TestFeishuOwnerIdentityDispatch(t *testing.T) {
 	deliver("om_no_id", "oc_other", "p2p", "", "我是谁")
 	deliver("om_group", "oc_group", "group", "ou_owner", "蓝鸟项目")
 	group := receive()
+	if group.ChatNetwork {
+		t.Fatal("group inherited owner network")
+	}
 	if group.ThreadID == fresh.ThreadID || strings.Contains(group.LedgerBlock, "小林") || strings.Contains(group.LedgerBlock, "周五") {
 		t.Fatal("group received private context")
 	}

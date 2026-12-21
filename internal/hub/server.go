@@ -318,6 +318,7 @@ type turnInput struct {
 }
 
 type SendRequest struct {
+	ownerWeb             bool // authenticated browser, independent of access to the local profile
 	controlNotice        string
 	coordinator          bool
 	observedProject      store.HostedProject
@@ -656,6 +657,24 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 	if req.ownerBinding == localWebBinding && req.ThreadID != "" && !h.localProfileAllowed(ctx, th) {
 		req.ownerBinding = ""
 	}
+	// A channel name, prompt or client-supplied flag cannot opt into networking.
+	ownerDM := req.feishuRoute != nil && req.feishuRoute.ChatType == "p2p" && req.ownerBinding != "" && req.ownerBinding == feishuOwnerBinding(h.GetFeishuConfig(ctx))
+	chatNetwork := (req.ownerWeb || ownerDM) && !external && harness == domain.HarnessCodex &&
+		(req.PermissionMode == domain.PermDefault || req.PermissionMode == domain.PermAcceptEdits) &&
+		th.MissionID == "" && req.missionItemID == "" && !req.coordinator && cwd == "." && len(req.ScopeRoots) == 0
+	// Native processes retain their startup profile across turns and steering.
+	if priorSess != nil && priorSess.Harness == domain.HarnessCodex && priorSess.Harness == harness && !req.ForceNewSession {
+		v, e := h.store.GetSystemState(ctx, "chat-network:"+string(priorSess.ID))
+		if e != nil && !errors.Is(e, sql.ErrNoRows) {
+			return SendResult{}, e
+		}
+		if (v == "1") != chatNetwork {
+			if priorSess.Status == domain.SessionRunning {
+				return SendResult{}, fmt.Errorf("联网权限发生变化，请等待当前任务结束后再试")
+			}
+			req.ForceNewSession = true
+		}
+	}
 	ownerData := h.ownerTurnData(ctx, req.ownerBinding, ag, req.Prompt)
 	privateContext := ownerData.render()
 	// A native session retains its earlier model inputs. A turn without
@@ -874,7 +893,14 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 		}
 	}
 
+	if chatNetwork && !reuseExisting {
+		if err := h.store.SetSystemState(ctx, "chat-network:"+string(sess.ID), "1"); err != nil {
+			h.releaseWorkdir(sess.ID)
+			return SendResult{}, err
+		}
+	}
 	dispatch := protocol.DispatchCommandParams{
+		ChatNetwork:    chatNetwork,
 		CommandID:      domain.NewID("cmd"),
 		SessionID:      sess.ID,
 		ThreadID:       th.ID,
