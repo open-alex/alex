@@ -91,8 +91,8 @@ func (h *Hub) submitWeb(r *http.Request, req SendRequest, route bool) (SendResul
 	h.identifyWebRequest(r, &req)
 	if req.Channel == "web" && len(req.AssetIDs) == 0 && asksIdentity(req.Prompt) {
 		binding := ""
-		if req.ownerBinding == localWebBinding && h.ownerWorkspace(r) {
-			binding = localWebBinding
+		if ownerWebBinding(req.ownerBinding) && h.ownerWorkspace(r) {
+			binding = req.ownerBinding
 		}
 		if req.ThreadID != "" {
 			th, err := h.store.GetThread(r.Context(), req.ThreadID)
@@ -105,7 +105,7 @@ func (h *Hub) submitWeb(r *http.Request, req SendRequest, route bool) (SendResul
 		}
 		answer := h.identityAnswer(binding)
 		if req.remoteWebOwner && binding == "" {
-			answer = "已通过网页登录。个人档案仅在已授权的本机网页和飞书本人私聊中使用。"
+			answer = "此对话未授权使用本人档案。请在本人的新对话中询问。"
 		}
 		return h.receipt(r.Context(), req, "", answer)
 	}

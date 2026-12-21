@@ -29,6 +29,8 @@ The default listener is loopback. Explicit non-loopback listeners without an own
 
 The offline importer copies the active owner's unrestricted token verifiers and active session verifiers only on an explicit `--owner-access` request. Keep `owner-access.db` private. Browser sessions require HTTPS and use HTTP-only cookies. Authenticated writes from a browser require both an exact Origin and an explicit client header. Archived conversations and files are accessible only to the local owner and the authenticated private site. Archive import does not create instructions, grant access to a repository, or start a connector.
 
+The authenticated private web app and direct local owner browser share the knowledge and settings pages. The Web profile and instruction switches cover both owner browser entry points. Spectators and staging collaborators cannot use those management APIs. Project control actions retain their own authorization checks.
+
 ## Codex chat networking
 
 Ordinary owner chats from the local web app, signed-in private web app and verified Feishu direct messages request network access by default. This permits outbound connections, including to services reachable from the node. Filesystem limits and on-request approvals still apply. Plan mode, external chats, project directories and automated missions do not receive this grant.

@@ -3,7 +3,7 @@ import { test, expect, capture } from "./fixture.js";
 const settingsURL = "/api/v1/settings";
 const button = (p, name) => p.getByRole("button", { name, exact: true });
 const entry = (p) => p.getByRole("link", { name: "设置", exact: true });
-const share = (p) => p.getByRole("switch", { name: "在本机 Web 共用档案" });
+const share = (p) => p.getByRole("switch", { name: "在本人网页共用档案" });
 
 test("侧栏进入设置，编辑称呼、沟通偏好、助理风格和本机共用，刷新回读后可关闭", async ({ page }) => {
   await page.goto("/");
@@ -18,7 +18,7 @@ test("侧栏进入设置，编辑称呼、沟通偏好、助理风格和本机�
   await name.fill("林舟");
   await preferences.fill("先说结论，再说明证据。");
   await style.fill("像工程搭档一样，指出风险。");
-  await page.getByText("在本机 Web 共用档案", { exact: true }).click();
+  await page.getByText("在本人网页共用档案", { exact: true }).click();
   await button(page, "保存设置").click();
   await expect(page.getByRole("status")).toContainText("已保存");
   await page.reload();
@@ -30,7 +30,7 @@ test("侧栏进入设置，编辑称呼、沟通偏好、助理风格和本机�
   await name.fill("不应保存");
   await button(page, "撤销更改").click();
   await expect(name).toHaveValue("林舟");
-  await page.getByText("在本机 Web 共用档案", { exact: true }).click();
+  await page.getByText("在本人网页共用档案", { exact: true }).click();
   await button(page, "保存设置").click();
   await expect(page.getByRole("status")).toContainText("已保存");
   await page.reload();
@@ -76,9 +76,9 @@ test("在设置添加长期记忆，刷新可查，取消忘记不会移除", as
 });
 
 test("远程访问受限时不出现可编辑档案或伪成功", async ({ page }) => {
-  await page.route("**" + settingsURL, (r) => r.fulfill({ status: 403, body: "请在 Hub 本机打开设置" }));
+  await page.route("**" + settingsURL, (r) => r.fulfill({ status: 403, body: "请使用本人账号登录 Alex 正式站后访问设置和知识库" }));
   await page.goto("/settings");
-  await expect(page.getByText(/请在 Hub 本机打开设置/)).toBeVisible();
+  await expect(page.getByText(/请使用本人账号登录 Alex 正式站后访问设置和知识库/)).toBeVisible();
   await expect(button(page, "保存设置")).toHaveCount(0);
   await expect(page.getByLabel("我的称呼")).toHaveCount(0);
 });
@@ -142,7 +142,7 @@ for (const width of [390, 1440]) {
       async function publish(version) {
         await button(page, "发布新版本").click();
         await expect(
-          page.getByText("当前版本 " + version + " · 本机网页"),
+          page.getByText("当前版本 " + version + " · 本人网页"),
         ).toBeVisible();
       }
       await button(page, "预览变更").click();
@@ -181,7 +181,7 @@ test("从聊天询问身份不创建执行器会话，启用本人共用后回�
   await expect(page.getByText(/尚未设置个人档案/).first()).toBeVisible();
   await page.goto("/settings");
   await page.getByLabel("我的称呼").fill("小舟");
-  await page.getByText("在本机 Web 共用档案", { exact: true }).click();
+  await page.getByText("在本人网页共用档案", { exact: true }).click();
   await button(page, "保存设置").click();
   await expect(page.getByRole("status")).toContainText("已保存");
   await ask();

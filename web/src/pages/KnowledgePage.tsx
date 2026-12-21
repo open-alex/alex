@@ -164,7 +164,7 @@ export function KnowledgePage() {
       <div className="flex-1 overflow-auto px-4 py-5">
         <div className="mx-auto max-w-[1080px]">
           <p className={muted + " mb-4"}>
-            主助理 · 本机管理。知识按来源和可见范围引用，历史版本仅供追溯。
+            主助理 · 本人管理。知识按来源和可见范围引用，历史版本仅供追溯。
           </p>
           {query.data && <KnowledgePatrol entries={data} onConflict={(title)=>{reset("记忆");setText(title)}}/>}
           {notice && (

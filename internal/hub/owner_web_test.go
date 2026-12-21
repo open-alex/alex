@@ -166,3 +166,74 @@ func TestHistoryNeverExposedToSpectators(t *testing.T) {
 		t.Fatal("archive is writable")
 	}
 }
+
+func TestHTTPSOwnerSettings(t *testing.T) {
+	h := privateTestHub(t)
+	h.cfg.HomeDir = t.TempDir()
+	defer func() {
+		if idx := h.gateway.sag2(); idx != nil {
+			_ = idx.Close()
+		}
+	}()
+	call := func(method, path, body, cookie string, extra func(*http.Request)) *httptest.ResponseRecorder {
+		return peerCall(h, method, path, body, "192.0.2.10:443", func(r *http.Request) {
+			r.Host = "alex.example.org"
+			r.Header.Set("X-Forwarded-Proto", "https")
+			r.Header.Set("X-Forwarded-For", "192.0.2.8")
+			r.Header.Set("X-Alex-Web", "1")
+			if method != "GET" {
+				r.Header.Set("Origin", "https://alex.example.org")
+			}
+			if cookie != "" {
+				r.AddCookie(&http.Cookie{Name: ownerCookieName, Value: cookie})
+			}
+			if extra != nil {
+				extra(r)
+			}
+		})
+	}
+	const owner = "session-primary"
+	for _, suffix := range []string{"", "/knowledge", "/knowledge/patrol", "/memories", "/instructions", "/skills"} {
+		path := "/api/v1/settings" + suffix
+		if w := call("GET", path, "", owner, nil); w.Code != 200 {
+			t.Errorf("owner GET %s: %d %s", path, w.Code, w.Body.String())
+		}
+		for _, cookie := range []string{"", "session-automation", "session-old", "session-off"} {
+			if w := call("GET", path, "", cookie, nil); w.Code != 401 {
+				t.Errorf("invalid session %s: %d", path, w.Code)
+			}
+		}
+		for _, edit := range []func(*http.Request){
+			func(r *http.Request) { r.Header.Del("Origin") },
+			func(r *http.Request) { r.Header.Set("Origin", "https://other.example.org") },
+			func(r *http.Request) { r.Header.Del("X-Alex-Web") },
+		} {
+			if w := call("POST", path, "{}", owner, edit); w.Code != 403 {
+				t.Errorf("unsafe write %s: %d", path, w.Code)
+			}
+		}
+	}
+	if w := call("GET", "/knowledge", "", "", func(r *http.Request) { r.Header.Set("Accept", "text/html") }); w.Code != 200 || !strings.Contains(w.Body.String(), `name="return_to" value="/knowledge"`) {
+		t.Fatal("deep link lost")
+	}
+	if w := call("GET", "/api/v1/settings/knowledge", "", owner, func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "cross-site") }); w.Code != 403 {
+		t.Fatal("cross-site read accepted")
+	}
+	if w := call("POST", "/api/v1/settings/memories", `{"title":"排期","content":"周一发布"}`, owner, nil); w.Code != 200 {
+		t.Errorf("save failed: %d", w.Code)
+	}
+	if w := call("GET", "/api/v1/settings/knowledge", "", owner, nil); w.Code != 200 || !strings.Contains(w.Body.String(), "周一发布") {
+		t.Error("owner cannot see knowledge")
+	}
+	for _, to := range []string{"/knowledge", "/settings", "https://other.example.org/", "//other.example.org", "/api/v1/settings", "/\\other.example.org", "/knowledge?return=https://other.example.org"} {
+		form := url.Values{"access_token": {"test-primary"}, "return_to": {to}}
+		w := call("POST", "/api/v1/auth/login", form.Encode(), "", func(r *http.Request) { r.Header.Set("Content-Type", "application/x-www-form-urlencoded") })
+		want := "/"
+		if to == "/knowledge" || to == "/settings" {
+			want = to
+		}
+		if w.Code != 303 || w.Header().Get("Location") != want {
+			t.Errorf("login for %q returned %d %s", to, w.Code, w.Header().Get("Location"))
+		}
+	}
+}

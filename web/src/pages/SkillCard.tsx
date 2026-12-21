@@ -61,7 +61,7 @@ export function SkillCard() {
       <CardHeader
         icon={<Layers className="size-4" />}
         title="能力管理"
-        description="管理 Codex 的 SKILL.md。仅主助理的本机网页和已验证飞书私聊可用。"
+        description="管理 Codex 的 SKILL.md。仅主助理的本人网页和已验证飞书私聊可用。"
         action={
           <Button
             size="sm"
@@ -219,7 +219,7 @@ export function SkillCard() {
           <>
             <strong>{edit?.item?.name}</strong>
             <p>
-              适用范围 · 主助理，默认人格，本机网页和飞书本人私聊。群聊不可用。
+              适用范围 · 主助理，默认人格，本人网页和飞书本人私聊。群聊不可用。
             </p>
             <p className="whitespace-pre-wrap break-words">
               {edit?.item?.content}

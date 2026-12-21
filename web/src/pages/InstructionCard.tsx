@@ -24,7 +24,7 @@ const empty: InstructionVersion = {
 };
 function scope(v: InstructionVersion) {
   return (
-    [v.web && "本机网页", v.feishu && "飞书本人私聊"]
+    [v.web && "本人网页", v.feishu && "飞书本人私聊"]
       .filter(Boolean)
       .join("、") || "已停用"
   );
@@ -89,7 +89,7 @@ function Editor({ history }: { history: InstructionHistory }) {
       <CardHeader
         title="全局指令"
         icon={<FileText className="size-4" />}
-        description="给主助理的协作规则。群聊、未验证来源和远程网页不自动继承。"
+        description="给主助理的协作规则。适用于本机直连和已登录的正式站。群聊与未验证来源不继承。"
         action={
           <Button
             variant="secondary"
@@ -118,7 +118,7 @@ function Editor({ history }: { history: InstructionHistory }) {
           }}
         />
         <Switch
-          label="应用于本机网页"
+          label="应用于本人网页"
           placement="end"
           checked={draft.web}
           onChange={(e) => setDraft({ ...draft, web: e.target.checked })}

@@ -319,7 +319,7 @@ type turnInput struct {
 }
 
 type SendRequest struct {
-	remoteWebOwner       bool // authenticated browser, independent of access to the local profile
+	remoteWebOwner       bool // authenticated HTTPS owner, separate from direct local project control
 	controlNotice        string
 	coordinator          bool
 	observedProject      store.HostedProject
@@ -655,7 +655,7 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 			return SendResult{}, err
 		}
 	}
-	if req.ownerBinding == localWebBinding && req.ThreadID != "" && !h.localProfileAllowed(ctx, th) {
+	if ownerWebBinding(req.ownerBinding) && req.ThreadID != "" && !h.localProfileAllowed(ctx, th) {
 		req.ownerBinding = ""
 	}
 	// A channel name, prompt or client-supplied flag cannot opt into networking.
@@ -680,7 +680,7 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 	// The prefix is constructed from trusted connector metadata only. Keeping
 	// this separate from the personal profile allows either scope to be revoked.
 	rules := ""
-	if !external && ag.Name == h.cfg.DefaultAgent && (ownerDM || (req.Channel == "web" && req.ownerBinding == localWebBinding)) {
+	if !external && ag.Name == h.cfg.DefaultAgent && (ownerDM || (req.Channel == "web" && ownerWebBinding(req.ownerBinding))) {
 		v, e := h.latestInstructions(ctx)
 		if e != nil {
 			return SendResult{}, fmt.Errorf("读取全局指令失败: %w", e)
@@ -692,7 +692,7 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 			}
 		}
 	}
-	skills, digest, err := h.selectSkills(ctx, node.ID, harness, !external && ag.Name == h.cfg.DefaultAgent && per.ID == ag.DefaultPersonaID && (ownerDM || (req.Channel == "web" && req.ownerBinding == localWebBinding)))
+	skills, digest, err := h.selectSkills(ctx, node.ID, harness, !external && ag.Name == h.cfg.DefaultAgent && per.ID == ag.DefaultPersonaID && (ownerDM || (req.Channel == "web" && ownerWebBinding(req.ownerBinding))))
 	if err != nil {
 		return SendResult{}, err
 	}
@@ -861,7 +861,7 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 	var priorAnswer string
 	if !reuseExisting && !req.ForceNewSession && !external && req.ownerBinding != "" &&
 		priorSess != nil && priorSess.Status == domain.SessionCompleted && th.AgentID == ag.ID && th.PersonaID == per.ID &&
-		(req.ownerBinding == localWebBinding || req.ownerBinding == feishuOwnerBinding(h.GetFeishuConfig(ctx))) {
+		(ownerWebBinding(req.ownerBinding) || req.ownerBinding == feishuOwnerBinding(h.GetFeishuConfig(ctx))) {
 		var answer string
 		var recalled bool
 		err := h.store.Reader().QueryRowContext(ctx, `SELECT content,recalled FROM messages

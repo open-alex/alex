@@ -29,6 +29,7 @@ export default class RequiredFlows {
       "conversation.spec.js": 11,
       "stream.spec.js": 6,
       "remote-access.spec.js": 4,
+      "owner-https.spec.js": 2,
       "mission-recovery.spec.js": 2,
       "delivery.spec.js": 4,
       "hosted.spec.js": 3,

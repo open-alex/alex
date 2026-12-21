@@ -14,7 +14,7 @@ import (
 	"github.com/open-alex/alex/internal/store"
 )
 
-// Only settingsHandler can reach this endpoint, after local browser checks.
+// Only settingsHandler can reach this endpoint, after verified owner browser checks.
 // Never accept an Agent, file path, authority or visibility from the client.
 func (h *Hub) knowledgeHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()

@@ -230,7 +230,7 @@ function PersonalForm({ saved }: { saved: PersonalSettings }) {
           />
           <div className="border-t border-[var(--hairline)] pt-4">
             <Switch
-              label="在本机 Web 共用档案"
+              label="在本人网页共用档案"
               placement="end"
               description="总台和对话会使用你的称呼、偏好和相关记忆。关闭后，新请求不再附带个人资料，已有记录保留。"
               checked={draft.web_enabled}
@@ -256,10 +256,10 @@ function PersonalForm({ saved }: { saved: PersonalSettings }) {
           )}
           <div className="rounded-lg bg-[var(--fill)] p-3 text-[13px]">
             <strong>「我是谁？」回答预览</strong>
-            <p className={hint + " mt-1"}>本机网页 · {draft.web_enabled ? draft.name.trim() ? "你希望我称呼你为「" + draft.name.trim() + "」。" : "尚未填写称呼" : "未开启共用"}</p>
+            <p className={hint + " mt-1"}>本人网页 · {draft.web_enabled ? draft.name.trim() ? "你希望我称呼你为「" + draft.name.trim() + "」。" : "尚未填写称呼" : "未开启共用"}</p>
             <p className={hint}>飞书私聊 · {(draft.bind_feishu ?? saved.feishu_bound) ? draft.name.trim() || "尚未填写称呼" : "未绑定档案"} · 群聊不披露</p>
           </div>
-          <p className={hint + " m-0"}>群聊不自动引用个人档案。只有从 Hub 本机直接打开网页才能管理这些设置。</p>
+          <p className={hint + " m-0"}>本人网页包括本机直连和已登录的正式站。群聊不自动引用个人档案。</p>
         </fieldset>
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--hairline)] pt-4">
           {save.isError ? (

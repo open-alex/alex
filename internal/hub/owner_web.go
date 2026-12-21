@@ -120,7 +120,7 @@ func (g *PrivateWeb) check(w http.ResponseWriter, r *http.Request) (*http.Reques
 	cookie, err := r.Cookie(ownerCookieName)
 	if err != nil || !g.access.Session(r.Context(), cookie.Value, now) {
 		if r.Method == http.MethodGet && (p == "/" || (!strings.HasPrefix(p, "/api/") && strings.Contains(r.Header.Get("Accept"), "text/html"))) {
-			g.loginScreen(w, http.StatusOK, false)
+			g.loginScreen(w, http.StatusOK, false, p)
 		} else {
 			w.Header().Set("X-Alex-Access", "session-expired")
 			http.Error(w, "please sign in", http.StatusUnauthorized)
@@ -147,6 +147,16 @@ func (g *PrivateWeb) check(w http.ResponseWriter, r *http.Request) (*http.Reques
 	return r.WithContext(context.WithValue(r.Context(), webOwnerKey{}, true)), true
 }
 
+// Keep login redirects to known pages. Never echo arbitrary URLs or queries.
+func loginDestination(path string) string {
+	switch path {
+	case "/knowledge", "/settings", "/c", "/projects", "/progress", "/missions", "/automations", "/channels", "/nodes", "/models", "/telemetry":
+		return path
+	default:
+		return "/"
+	}
+}
+
 func (g *PrivateWeb) login(w http.ResponseWriter, r *http.Request, now time.Time) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "POST required", http.StatusMethodNotAllowed)
@@ -165,9 +175,10 @@ func (g *PrivateWeb) login(w http.ResponseWriter, r *http.Request, now time.Time
 		http.Error(w, "invalid form", http.StatusBadRequest)
 		return
 	}
+	destination := loginDestination(r.PostForm.Get("return_to"))
 	id := g.access.Token(r.Context(), strings.TrimSpace(r.PostForm.Get("access_token")), now)
 	if id == "" {
-		g.loginScreen(w, http.StatusUnauthorized, true)
+		g.loginScreen(w, http.StatusUnauthorized, true, destination)
 		return
 	}
 	tok, err := randomPrefixedToken("alex_ses_")
@@ -176,9 +187,10 @@ func (g *PrivateWeb) login(w http.ResponseWriter, r *http.Request, now time.Time
 		return
 	}
 	http.SetCookie(w, &http.Cookie{Name: ownerCookieName, Value: tok, Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode})
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	http.Redirect(w, r, destination, http.StatusSeeOther)
 }
-func (g *PrivateWeb) loginScreen(w http.ResponseWriter, status int, failed bool) {
+
+func (g *PrivateWeb) loginScreen(w http.ResponseWriter, status int, failed bool, destination string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'")
 	w.WriteHeader(status)
@@ -188,5 +200,5 @@ func (g *PrivateWeb) loginScreen(w http.ResponseWriter, status int, failed bool)
 	}
 	_, _ = w.Write([]byte(`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>登录 Alex</title><style>
  :root{color-scheme:light dark}*{box-sizing:border-box}body{margin:0;min-height:100dvh;display:grid;place-items:center;font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:light-dark(#f6f7f8,#17171a);color:light-dark(#18191c,#efeff2)}form{width:min(390px,90%);padding:32px;border:1px solid #9994;border-radius:18px;background:light-dark(white,#202024)}h1{font-size:22px;margin:0}p,label{font-size:14px}p{opacity:.8;margin:6px 0 22px}button,input{border-radius:9px;padding:12px;width:100%;font:inherit}input{border:1px solid #9997;margin:6px 0 16px}button{border:0;cursor:pointer;background:light-dark(#18191c,#efeff2);color:light-dark(white,#151619);font-weight:600}
- </style><form method="post" action="/api/v1/auth/login"><h1>登录 Alex</h1><p>` + hint + `</p><label>访问令牌<input type="password" autocomplete="off" name="access_token" maxlength="4096" required></label><button>登录</button></form></html>`))
+ </style><form method="post" action="/api/v1/auth/login"><input type="hidden" name="return_to" value="` + loginDestination(destination) + `"><h1>登录 Alex</h1><p>` + hint + `</p><label>访问令牌<input type="password" autocomplete="off" name="access_token" maxlength="4096" required></label><button>登录</button></form></html>`))
 }

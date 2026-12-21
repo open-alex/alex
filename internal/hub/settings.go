@@ -50,6 +50,28 @@ func localWeb(r *http.Request) bool {
 }
 
 const localWebBinding = "local-web"
+const privateWebBinding = "private-owner-web"
+
+func ownerWebBinding(binding string) bool {
+	return binding == localWebBinding || binding == privateWebBinding
+}
+
+// The private site signs in the same owner through the HTTPS gate. Neither
+// proxy headers nor a staging operator token can confer this authority.
+func (h *Hub) ownerBrowserRequest(r *http.Request) bool {
+	if localWeb(r) {
+		return h.ownerWorkspace(r)
+	}
+	if !isWebOwner(r) || h.cfg.PrivateWeb == nil || r.Header.Get("X-Alex-Web") != "1" {
+		return false
+	}
+	if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" {
+		return false
+	}
+	origin := r.Header.Get("Origin")
+	return (r.Method == http.MethodGet && origin == "") || origin == h.cfg.PrivateWeb.origin
+}
+
 const maxProfileBytes = 16384
 
 type personalSettings struct {
@@ -157,8 +179,8 @@ func (h *Hub) writeSettings(p personalSettings) error {
 
 func (h *Hub) settingsHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	if !localWeb(r) {
-		http.Error(w, "请在 Hub 本机打开设置", http.StatusForbidden)
+	if !h.ownerBrowserRequest(r) {
+		http.Error(w, "请使用本人账号登录 Alex 正式站后访问设置和知识库", http.StatusForbidden)
 		return
 	}
 	if r.URL.Path == "/api/v1/settings/knowledge/patrol" {
@@ -294,8 +316,11 @@ func (h *Hub) identifyWebRequest(r *http.Request, req *SendRequest) {
 	if req.Channel == "" && r.Header.Get("X-Alex-Web") == "1" {
 		req.Channel = "web"
 		req.remoteWebOwner = isWebOwner(r)
-		if localWeb(r) {
+		if h.ownerBrowserRequest(r) {
 			req.ownerBinding = localWebBinding
+			if req.remoteWebOwner {
+				req.ownerBinding = privateWebBinding
+			}
 		}
 	}
 }

@@ -181,7 +181,7 @@ test("从设置启用本机档案，重启后切换到 Claude Code 追问，关�
           await page.getByRole("textbox",{name:"Markdown 指令"}).fill("交付时附核验记录");
           await button("预览变更").click();
           await button("发布新版本").click();
-          await expect(page.getByText("当前版本 1 · 本机网页")).toBeVisible();
+          await expect(page.getByText("当前版本 1 · 本人网页")).toBeVisible();
           await page.goto(url + "/c");
           await send("整理今天的工作记录");
           await expect(page.getByText("回归任务完成", { exact: true })).toBeVisible();
@@ -202,7 +202,7 @@ test("从设置启用本机档案，重启后切换到 Claude Code 追问，关�
           await expect(page.getByText("蓝鸟项目", { exact: true })).toBeVisible();
         }
         if (!round) {
-          await page.getByText("在本机 Web 共用档案", { exact: true }).click();
+          await page.getByText("在本人网页共用档案", { exact: true }).click();
           await button("保存设置").click();
           await expect(page.getByRole("status")).toContainText("已保存");
         } else {
@@ -218,7 +218,7 @@ test("从设置启用本机档案，重启后切换到 Claude Code 追问，关�
           await expect(page.getByText("档案和记忆齐全，已收到上一轮回答", { exact: true })).toBeVisible();
           await expect(preview).toContainText("中");
           await page.goto(url + "/settings");
-          await page.getByText("在本机 Web 共用档案", { exact: true }).click();
+          await page.getByText("在本人网页共用档案", { exact: true }).click();
           await button("保存设置").click();
           await expect(page.getByRole("status")).toContainText("已保存");
           await page.goto(url + thread);
