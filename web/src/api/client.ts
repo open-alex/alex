@@ -820,7 +820,12 @@ export interface ManagedLibrary {
   digest:string;nodes:{id:string;name:string;managed:boolean;online:boolean;receipt?:{session:string;harness:string;digest:string;names:string[];at:string}}[];
 }
 
+export type PreferenceAction = "accept" | "dismiss" | "later" | "revoke";
 export interface PatrolReport {
+  reviews?: Record<string,{revision:string;action:PreferenceAction;at:string;next?:string}>;
+  review_version:number;
+  classifier?:{endpoint:string;model:string;pin:string};
+  meter:{day:string;limit:number;used:number;input:number;output:number;cached:number;pending:number;issue?:string;pin?:string};
   since: string;
   conflicts: string[] | null;
   suggestions: string[] | null;
@@ -886,6 +891,10 @@ export const api = {
     reqJSON<SkillPreview>("/api/v1/settings/skills/preview",{method:"POST",headers:webHeaders,body:JSON.stringify(input)}),
   changeSkill: (input:{action:string;name?:string;markdown?:string;revision:number;files?:Record<string,string>;scope?:string;version?:number}) =>
     reqJSON<ManagedLibrary>("/api/v1/settings/skills",{method:"POST",headers:webHeaders,body:JSON.stringify(input)}),
+  setPreferenceBudget: (input:{daily_calls:number;pin:string}) =>
+    reqJSON<PatrolReport>("/api/v1/settings/knowledge/patrol",{method:"PUT",headers:webHeaders,body:JSON.stringify(input)}),
+  reviewPreference: (input:{id:string;revision:string;action:PreferenceAction;expected:number}) =>
+    reqJSON<PatrolReport>("/api/v1/settings/knowledge/patrol",{method:"PATCH",headers:webHeaders,body:JSON.stringify(input)}),
   knowledgePatrol: () => reqJSON<PatrolReport>("/api/v1/settings/knowledge/patrol",{headers:webHeaders,cache:"no-store"}),
   runKnowledgePatrol: (enabled:boolean|null) => reqJSON<PatrolReport>("/api/v1/settings/knowledge/patrol",{
     method:enabled===null?"POST":"PUT", headers:webHeaders,body:enabled===null?undefined:JSON.stringify({enabled})

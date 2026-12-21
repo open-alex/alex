@@ -394,3 +394,25 @@ func (idx *Index) CheckRebuild(ctx context.Context, agent string) error {
 	}
 	return nil
 }
+
+// ProfileSource validates the live source even between daily patrols. An
+// expired, conflicting, corrected or withdrawn version cannot supply a profile.
+func (idx *Index) ProfileSource(ctx context.Context, agent, id, version string) (Entry, error) {
+	idx.mutate.Lock()
+	defer idx.mutate.Unlock()
+	invalid := errors.New("画像来源已变化")
+	d, err := idx.ReadDoc(ctx, id, domain.VisibilityPrivate)
+	if err != nil || !owned(d, agent) || d.Status != "active" || d.Kind != "memory" || revision(d) != version {
+		return Entry{}, invalid
+	}
+	var conflict bool
+	err = idx.reader.QueryRowContext(ctx, `SELECT EXISTS(
+ SELECT 1 FROM sag2_docs d JOIN sag2_docs o ON o.agent_id=d.agent_id AND o.kind=d.kind
+ WHERE d.id=? AND o.status='active' AND lower(trim(o.title))=lower(trim(d.title))
+ AND o.body_hash<>d.body_hash AND NOT EXISTS
+ (SELECT 1 FROM sag2_expiry x WHERE x.doc_id=o.id AND x.until_unix<=unixepoch()))`, id).Scan(&conflict)
+	if err != nil || conflict {
+		return Entry{}, invalid
+	}
+	return entry(d, agent), nil
+}

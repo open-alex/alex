@@ -87,6 +87,9 @@ func (h *Hub) ownerTurnData(ctx context.Context, binding string, agent domain.Ag
 	if idx := h.gateway.sag2(); idx != nil {
 		searchCtx, cancel := context.WithTimeout(ctx, 150*time.Millisecond)
 		defer cancel()
+		if confirmed := h.confirmedPreferences(searchCtx, agent.ID, idx); len(confirmed) > 0 {
+			profile += "\n经本人确认的补充偏好（手填档案优先）\n" + strings.Join(confirmed, "\n")
+		}
 		memories, _ = idx.OwnerMemories(searchCtx, string(agent.ID), prompt)
 	}
 	return ownerContext{Profile: profile, Memories: memories}

@@ -151,10 +151,10 @@ export function KnowledgePage() {
       );
     },
   });
-  function start(action: Edit) {
+  function start(action: Edit, selected = row) {
     setEdit(action);
     setConfirmation("");
-    const stamp = row?.valid_until ? new Date(row.valid_until) : null;
+    const stamp = selected?.valid_until ? new Date(selected.valid_until) : null;
     setUntil(
       stamp
         ? new Date(stamp.getTime() - stamp.getTimezoneOffset() * 60000)
@@ -162,8 +162,8 @@ export function KnowledgePage() {
             .slice(0, 10)
         : "",
     );
-    setTarget(action === "add" ? undefined : row);
-    setBody(action === "correct" ? row.content : "");
+    setTarget(action === "add" ? undefined : selected);
+    setBody(action === "correct" ? selected.content : "");
     setTitle("");
     change.reset();
     setOpen(true);
@@ -193,6 +193,7 @@ export function KnowledgePage() {
           </p>
           {query.data && (
             <KnowledgePatrol
+              onRewrite={(d)=>start("correct",d)}
               entries={data}
               onConflict={(title) => {
                 reset("记忆");

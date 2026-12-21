@@ -221,6 +221,7 @@ function PersonalForm({ saved }: { saved: PersonalSettings }) {
             maxLength={2000}
             placeholder="例如，使用中文，先说结论，再给依据。"
           />
+          <Link className="text-[13px] text-[var(--ink-2)] underline underline-offset-4" href="/knowledge">管理画像候选</Link>
           <TextArea
             label="助理风格"
             value={draft.style}

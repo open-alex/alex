@@ -1,0 +1,138 @@
+package hub
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/sag2"
+	"github.com/open-alex/alex/internal/store"
+)
+
+// Reviews reference a single owner-authored revision. Do not copy the body
+// into owner.md, the audit log, or a second store that can survive forgetting.
+type preferenceReview struct {
+	Revision string     `json:"revision"`
+	Action   string     `json:"action"`
+	At       time.Time  `json:"at"`
+	Next     *time.Time `json:"next,omitempty"`
+}
+type reviewRequest struct {
+	ID       string `json:"id"`
+	Revision string `json:"revision"`
+	Action   string `json:"action"`
+	Expected int    `json:"expected"`
+}
+
+func personalMemory(d sag2.Entry) bool {
+	return d.Editable && !d.Shared && d.Kind == "memory" && d.Status == "active" && d.Source == "local-settings" && d.Visibility == domain.VisibilityPrivate
+}
+func candidate(d sag2.Entry) bool {
+	return personalMemory(d) &&
+		(strings.Contains(d.Title, "沟通偏好") || strings.Contains(d.Title, "回答风格") || strings.Contains(d.Title, "协作偏好"))
+}
+
+func (h *Hub) reviewPreference(w http.ResponseWriter, r *http.Request, id domain.AgentID, s patrolState) {
+	var q reviewRequest
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&q) != nil || q.ID == "" || q.Revision == "" || !slices.Contains([]string{"accept", "dismiss", "later", "revoke"}, q.Action) {
+		http.Error(w, "请指定记录、版本与处理方式", http.StatusBadRequest)
+		return
+	}
+	ctx := r.Context()
+	stale := func() { http.Error(w, "候选已变化，请刷新页面并重新巡检", http.StatusConflict) }
+	if q.Expected != s.ReviewVersion || q.Revision != s.Versions[q.ID] || !slices.Contains(s.Suggestions, q.ID) {
+		stale()
+		return
+	}
+	idx := h.gateway.sag2()
+	if idx == nil {
+		stale()
+		return
+	}
+	d, e := idx.ProfileSource(ctx, string(id), q.ID, q.Revision)
+	if e != nil || !personalMemory(d) {
+		stale()
+		return
+	}
+	old := s.Reviews[q.ID]
+	active := old.Revision == d.Version && old.Action == "accept"
+	if q.Action == "revoke" && !active || active && (q.Action == "dismiss" || q.Action == "later") {
+		stale()
+		return
+	}
+	now := h.now().UTC()
+	decision := preferenceReview{Action: q.Action, At: now, Revision: d.Version}
+	if q.Action == "accept" || q.Action == "later" {
+		next := now.Add(7 * 24 * time.Hour)
+		decision.Next = &next
+	}
+	if s.Reviews == nil {
+		s.Reviews = map[string]preferenceReview{}
+	}
+	s.Reviews[q.ID] = decision
+	if q.Action == "accept" {
+		if utf8.RuneCountInString(d.Content) > 500 || store.RedactAndBoundPreview(d.Content, len(d.Content)) != d.Content {
+			http.Error(w, "请先将原记忆改写为 500 字以内的无凭据偏好", http.StatusBadRequest)
+			return
+		}
+		if len(s.approvedIDs()) > 8 {
+			http.Error(w, "画像最多引用 8 条偏好，请先撤销旧引用", http.StatusConflict)
+			return
+		}
+	}
+	s.ReviewVersion++
+	if active != (q.Action == "accept") {
+		s.ProfileVersion = domain.NewID("pref")
+	}
+	if h.savePatrol(ctx, id, s) != nil {
+		http.Error(w, "保存决定失败", http.StatusServiceUnavailable)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.knowledgePatrol)
+}
+
+func (s patrolState) approvedIDs() []string {
+	var ids []string
+	for id, v := range s.Reviews {
+		if v.Action == "accept" && v.Revision == s.Versions[id] && slices.Contains(s.Suggestions, id) {
+			ids = append(ids, id)
+		}
+	}
+	sort.Strings(ids)
+	return ids
+}
+func (h *Hub) confirmedPreferences(ctx context.Context, id domain.AgentID, idx *sag2.Index) []string {
+	s, e := h.patrolState(ctx, id)
+	if e != nil {
+		return nil
+	}
+	var result []string
+	for _, key := range s.approvedIDs() {
+		d, e := idx.ProfileSource(ctx, string(id), key, s.Reviews[key].Revision)
+		if e == nil && personalMemory(d) && !slices.Contains(result, d.Content) {
+			result = append(result, d.Content)
+		}
+	}
+	return result
+}
+func (h *Hub) profileGeneration(ctx context.Context, generation string) (string, error) {
+	var rev string
+	e := h.store.Reader().QueryRowContext(ctx, "SELECT coalesce(json_extract(value,'$.profile_version'),'') FROM system_state WHERE key=?||(SELECT id FROM agents WHERE name=?)", patrolKey, h.cfg.DefaultAgent).Scan(&rev)
+	if errors.Is(e, sql.ErrNoRows) || e == nil && rev == "" {
+		return generation, nil
+	}
+	if e != nil {
+		return "", e
+	}
+	return domain.ComputeHash(generation, rev), nil
+}

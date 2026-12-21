@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -29,19 +30,25 @@ type knowledgeReceipt struct {
 	Monthly   bool      `json:"monthly"`
 }
 type knowledgePatrol struct {
-	Since          time.Time          `json:"since"`
-	LastWeekly     time.Time          `json:"last_weekly"`
-	LastMonthly    time.Time          `json:"last_monthly"`
-	Reports        []knowledgeReceipt `json:"reports"`
-	Suggestions    []string           `json:"suggestions"`
-	Conflicts      []string           `json:"conflicts"`
-	MissingSources int                `json:"missing_sources"`
-	LastError      string             `json:"last_error,omitempty"`
+	Meter          preferenceMeter             `json:"meter"`
+	Classifier     *localClassifier            `json:"classifier,omitempty"`
+	Reviews        map[string]preferenceReview `json:"reviews,omitempty"`
+	ReviewVersion  int                         `json:"review_version"`
+	ProfileVersion string                      `json:"profile_version,omitempty"`
+	Since          time.Time                   `json:"since"`
+	LastWeekly     time.Time                   `json:"last_weekly"`
+	LastMonthly    time.Time                   `json:"last_monthly"`
+	Reports        []knowledgeReceipt          `json:"reports"`
+	Suggestions    []string                    `json:"suggestions"`
+	Conflicts      []string                    `json:"conflicts"`
+	MissingSources int                         `json:"missing_sources"`
+	LastError      string                      `json:"last_error,omitempty"`
 }
 
 type patrolState struct {
 	knowledgePatrol
-	Versions map[string]string
+	Versions   map[string]string
+	Classified map[string]classification
 }
 
 func (h *Hub) patrolState(ctx context.Context, id domain.AgentID) (patrolState, error) {
@@ -59,6 +66,7 @@ func (h *Hub) patrolState(ctx context.Context, id domain.AgentID) (patrolState, 
 }
 
 func (h *Hub) savePatrol(ctx context.Context, id domain.AgentID, s patrolState) error {
+	s.Classifier = nil
 	b, e := json.Marshal(s)
 	if e != nil {
 		return e
@@ -179,9 +187,21 @@ func (h *Hub) inspectKnowledge(ctx context.Context, agent domain.AgentID, idx *s
 	// owner view prevents old summaries from exposing a forgotten preference.
 	state.Suggestions = nil
 	for _, d := range entries {
-		if d.Editable && d.Kind == "memory" && d.Source == "local-settings" && !conflict[strings.ToLower(strings.TrimSpace(d.Title))] &&
-			(strings.Contains(d.Title, "沟通偏好") || strings.Contains(d.Title, "回答风格") || strings.Contains(d.Title, "协作偏好")) {
+		if candidate(d) && !conflict[strings.ToLower(strings.TrimSpace(d.Title))] {
 			state.Suggestions = append(state.Suggestions, d.ID)
+		}
+	}
+	state.Versions = versions
+	if err := h.classifyPreferences(ctx, agent, state, entries, conflict); err != nil {
+		return err
+	}
+	for id, review := range state.Reviews {
+		if versions[id] != review.Revision || !slices.Contains(state.Suggestions, id) {
+			delete(state.Reviews, id)
+			state.ReviewVersion++
+			if review.Action == "accept" {
+				state.ProfileVersion = domain.NewID("pref")
+			}
 		}
 	}
 	state.Conflicts = nil
@@ -191,7 +211,6 @@ func (h *Hub) inspectKnowledge(ctx context.Context, agent domain.AgentID, idx *s
 	sort.Strings(state.Conflicts)
 	r.Conflicts = len(conflict)
 	state.MissingSources = missing
-	state.Versions = versions
 	state.Reports = append([]knowledgeReceipt{r}, state.Reports...)
 	if len(state.Reports) > knowledgeReportLimit {
 		state.Reports = state.Reports[:knowledgeReportLimit]
@@ -200,7 +219,7 @@ func (h *Hub) inspectKnowledge(ctx context.Context, agent domain.AgentID, idx *s
 	return nil
 }
 
-// Use the Hub clock and the same checkpoint discipline as RSI. No model or external calls.
+// Local maintenance continues even when optional classification is paused.
 func (h *Hub) patrolKnowledge(ctx context.Context, manual bool) (knowledgePatrol, error) {
 	h.knowledgeMu.Lock()
 	defer h.knowledgeMu.Unlock()
@@ -240,6 +259,7 @@ func (h *Hub) knowledgePatrolHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "巡检未完成，请检查索引与原文后重试", http.StatusServiceUnavailable)
 			return
 		}
+		result.Classifier = h.classifier(ctx)
 		writeJSON(w, http.StatusOK, result)
 		return
 	}
@@ -250,17 +270,36 @@ func (h *Hub) knowledgePatrolHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "无法读取维护记录", http.StatusServiceUnavailable)
 		return
 	}
+	s.Classifier = h.classifier(ctx)
 	switch r.Method {
 	case http.MethodGet:
+	case http.MethodPatch:
+		h.reviewPreference(w, r, ag.ID, s)
+		return
 	case http.MethodPut:
 		var in struct {
-			Enabled *bool `json:"enabled"`
+			Enabled *bool  `json:"enabled"`
+			Limit   *int   `json:"daily_calls"`
+			Pin     string `json:"pin"`
 		}
-		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&in) != nil || in.Enabled == nil {
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&in) != nil || (in.Enabled == nil) == (in.Limit == nil) {
 			http.Error(w, "需要明确设置归档范围", http.StatusBadRequest)
 			return
 		}
-		if *in.Enabled && s.Since.IsZero() {
+		if in.Limit != nil {
+			if *in.Limit < 0 || *in.Limit > 5 || *in.Limit > 0 && (s.Classifier == nil || in.Pin != s.Classifier.Pin) {
+				http.Error(w, "仅支持已确认的本机模型，每天最多 5 次", http.StatusBadRequest)
+				return
+			}
+			s.Meter.Limit = *in.Limit
+			s.Meter.Pin = ""
+			if *in.Limit > 0 {
+				s.Meter.Pin = s.Classifier.Pin
+			}
+			if s.Meter.Issue == "模型配置已变化，需重新授权" {
+				s.Meter.Issue = ""
+			}
+		} else if *in.Enabled && s.Since.IsZero() {
 			s.Since = h.now().UTC()
 		} else if !*in.Enabled {
 			s.Since = time.Time{}

@@ -80,7 +80,11 @@ func (h *Hub) knowledgeHandler(w http.ResponseWriter, r *http.Request) {
 // longer finds it. Never resume or hand off that transcript after invalidation.
 func (h *Hub) knowledgeGeneration(ctx context.Context) (string, error) {
 	if idx := h.gateway.sag2(); idx != nil {
-		return idx.Generation(ctx)
+		rev, e := idx.Generation(ctx)
+		if e != nil {
+			return "", e
+		}
+		return h.profileGeneration(ctx, rev)
 	}
 	return "", nil
 }

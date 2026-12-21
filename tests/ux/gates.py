@@ -15,6 +15,8 @@ required.update({key: [] for key in (
     "ReplayClaude", "ReplayCodex", "ReplayAgy", "ReplayPi",
 )})
 extra = {
+    "TestPreferenceModelBudget": "PreferenceBudget",
+    "TestPreferenceReviewScopeAndRevocation": "PreferenceReview",
     "TestFeishuTwoBotsBoundaries": "ScopedBotDelivery",
     "TestFeishuAttachmentsUseOriginatingApplication": "BotAttachments",
     "TestBoundedProcess": "ExtensionProcess",

@@ -142,10 +142,10 @@ test("从设置启用本机档案，重启后切换到 Claude Code 追问，关�
    const path=hook.command.slice(10,-1);
    prompt=JSON.parse(require("node:fs").readFileSync(path,"utf8")).hookSpecificOutput.additionalContext;
  }
- const result=["林舟","独立判断","下周二交付"].every(value=>prompt.includes(value))
+ const result=["林舟","独立判断","下周二交付","表格列出风险"].every(value=>prompt.includes(value))
    ? (prompt.includes("回归任务完成") ? "档案和记忆齐全，已收到上一轮回答" : "交接丢失上轮回答")
    : prompt.includes("档案和记忆齐全") ? "错误继承已关闭的个人上下文"
-   :["林舟","独立判断","下周二交付"].some(value=>prompt.includes(value))?"只收到部分档案":"未携带档案";
+   :["林舟","独立判断","下周二交付","表格列出风险"].some(value=>prompt.includes(value))?"只收到部分档案":"未携带档案";
  console.log(JSON.stringify({type:"system",subtype:"init",session_id:"qa-"+process.pid}));
  console.log(JSON.stringify({type:"assistant",message:{content:[{type:"text",text:result}]}}));
  console.log(JSON.stringify({type:"result",is_error:false,result,usage:{input_tokens:10,output_tokens:2}}));
@@ -182,6 +182,16 @@ test("从设置启用本机档案，重启后切换到 Claude Code 追问，关�
           await button("预览变更").click();
           await button("发布新版本").click();
           await expect(page.getByText("当前版本 1 · 本人网页")).toBeVisible();
+          await page.goto(url + "/knowledge");
+          await button("添加记忆").click();
+          await page.getByRole("textbox",{name:"标题"}).fill("回答风格");
+          await page.getByRole("textbox",{name:"知识内容"}).fill("表格列出风险");
+          await button("保存记忆").click();
+          await expect(page.getByRole("dialog")).toHaveCount(0);
+          await page.getByText("维护记录",{exact:true}).click();
+          await button("立即巡检").click();
+          await button("确认加入画像").click();
+          await expect(button("撤销画像引用")).toBeVisible();
           await page.goto(url + "/c");
           await send("整理今天的工作记录");
           await expect(page.getByText("回归任务完成", { exact: true })).toBeVisible();
