@@ -69,14 +69,14 @@ func TestChatNetworkCannotSteerOrResumeAcrossPolicy(t *testing.T) {
 	h, _ := setupFeishuHubWithDispatch(t, newMockFeishuOpenAPI(t), false, commands)
 	defer h.StopFeishu(context.Background())
 	ctx := t.Context()
-	req := SendRequest{Prompt: "查一下今天的公开报价", NodeName: "TestNode", Harness: "codex", Channel: "web", ownerWeb: true}
+	req := SendRequest{Prompt: "查一下今天的公开报价", NodeName: "TestNode", Harness: "codex", Channel: "web", remoteWebOwner: true}
 	first, err := h.Send(ctx, req)
 	if err != nil {
 		t.Fatal(err)
 	}
 	h.handleNodeEvent(ctx, protocol.NodeEventParams{SessionID: first.SessionID, EventType: protocol.EventSessionStarted, Payload: []byte(`{"cli_session_ref":"native-chat"}`)})
 	req.ThreadID = first.ThreadID
-	req.ownerWeb = false
+	req.remoteWebOwner = false
 	if _, err = h.Send(ctx, req); err == nil || !strings.Contains(err.Error(), "联网权限") {
 		t.Fatalf("steering: %v", err)
 	}

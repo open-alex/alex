@@ -115,6 +115,9 @@ func TestDMVerifiedReplayWithStaleTitle(t *testing.T) {
 	h.handleNodeEvent(ctx, protocol.NodeEventParams{SessionID: cmd.SessionID, EventType: protocol.EventAssistantMessage, Payload: json.RawMessage(`{"text":"合成回执"}`)})
 	h.handleNodeEvent(ctx, protocol.NodeEventParams{SessionID: cmd.SessionID, EventType: protocol.EventSessionCompleted, Payload: json.RawMessage("{}")})
 	last := send("qa3", "接着说，刚才网页给的最新回执是什么？只答回执，不调工具，也不要保存长期记忆。")
+	if !cur.ChatNetwork || !cmd.ChatNetwork || !last.ChatNetwork {
+		t.Fatal("Feishu and web must retain the same network policy")
+	}
 	if last.SessionID != cur.SessionID || last.ThreadID != cur.ThreadID || last.ResumeRef != "qa-"+string(cur.SessionID) || last.ResumeRef != cmd.ResumeRef || last.LedgerBlock != "" {
 		t.Fatalf("identity or ledger mismatch")
 	}

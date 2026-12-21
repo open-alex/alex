@@ -318,7 +318,7 @@ type turnInput struct {
 }
 
 type SendRequest struct {
-	ownerWeb             bool // authenticated browser, independent of access to the local profile
+	remoteWebOwner       bool // authenticated browser, independent of access to the local profile
 	controlNotice        string
 	coordinator          bool
 	observedProject      store.HostedProject
@@ -659,7 +659,8 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 	}
 	// A channel name, prompt or client-supplied flag cannot opt into networking.
 	ownerDM := req.feishuRoute != nil && req.feishuRoute.ChatType == "p2p" && req.ownerBinding != "" && req.ownerBinding == feishuOwnerBinding(h.GetFeishuConfig(ctx))
-	chatNetwork := (req.ownerWeb || ownerDM) && !external && harness == domain.HarnessCodex &&
+	ownerBrowser := req.Channel == "web" && (req.remoteWebOwner || req.ownerBinding == localWebBinding)
+	chatNetwork := (ownerBrowser || ownerDM) && !external && harness == domain.HarnessCodex &&
 		(req.PermissionMode == domain.PermDefault || req.PermissionMode == domain.PermAcceptEdits) &&
 		th.MissionID == "" && req.missionItemID == "" && !req.coordinator && cwd == "." && len(req.ScopeRoots) == 0
 	// Native processes retain their startup profile across turns and steering.
