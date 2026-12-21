@@ -51,6 +51,14 @@ func (h *Hub) queueTurn(ctx context.Context, turn QueuedTurn, mid domain.Mission
 }
 
 func (h *Hub) sendQueued(ctx context.Context, node domain.NodeID, p protocol.DispatchCommandParams) error {
+	revision, err := h.knowledgeGeneration(ctx)
+	if err != nil {
+		return err
+	}
+	if stale, e := h.staleKnowledge(ctx, p.SessionID, revision); e != nil || stale {
+		_ = h.store.SettleDelivery(context.WithoutCancel(ctx), p.CommandID, p.SessionID, "needs_review")
+		return fmt.Errorf("排队期间知识已变更，请核对后重新发送")
+	}
 	if err := h.store.ClaimDelivery(ctx, p.CommandID); err != nil {
 		return err
 	}
@@ -250,6 +258,13 @@ func (h *Hub) rememberDisconnect(ctx context.Context, node domain.NodeID) {
 
 func (h *Hub) continueInterrupted(ctx context.Context, d store.Delivery, th domain.Thread, sess domain.Session) bool {
 	if !d.Reversible || d.PriorID != "" || d.Item.ReplyID != "" || sess.CLISessionRef == "" || sess.Status != domain.SessionRunning || sess.PermissionMode == domain.PermBypass {
+		return false
+	}
+	revision, err := h.knowledgeGeneration(ctx)
+	if err != nil {
+		return false
+	}
+	if changed, e := h.staleKnowledge(ctx, sess.ID, revision); e != nil || changed {
 		return false
 	}
 	if paused, _ := h.IsBudgetPaused(ctx); paused {

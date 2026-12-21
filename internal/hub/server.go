@@ -697,6 +697,22 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 		}
 		req.ForceNewSession = true
 	}
+	knowledgeRevision, err := h.knowledgeGeneration(ctx)
+	if err != nil {
+		return SendResult{}, err
+	}
+	if priorSess != nil && !req.ForceNewSession {
+		stale, e := h.staleKnowledge(ctx, priorSess.ID, knowledgeRevision)
+		if e != nil {
+			return SendResult{}, e
+		}
+		if stale {
+			if priorSess.Status == domain.SessionRunning {
+				return SendResult{}, fmt.Errorf("知识已更新，请等当前任务结束再继续")
+			}
+			req.ForceNewSession = true
+		}
+	}
 	ownerData := h.ownerTurnData(ctx, req.ownerBinding, ag, req.Prompt)
 	privateContext := ownerData.render()
 	// A native session retains its earlier model inputs. A turn without
@@ -915,6 +931,12 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 		}
 	}
 
+	if knowledgeRevision != "" && !reuseExisting {
+		if err := h.store.SetSystemState(ctx, "knowledge-generation:"+string(sess.ID), knowledgeRevision); err != nil {
+			h.releaseWorkdir(sess.ID)
+			return SendResult{}, err
+		}
+	}
 	if chatNetwork && !reuseExisting {
 		if err := h.store.SetSystemState(ctx, "chat-network:"+string(sess.ID), "1"); err != nil {
 			h.releaseWorkdir(sess.ID)
@@ -1761,6 +1783,7 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/projects/policy", h.projectPolicy)
 	mux.HandleFunc("/api/v1/settings", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/instructions", h.settingsHandler)
+	mux.HandleFunc("/api/v1/settings/knowledge", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/memories", h.settingsHandler)
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})

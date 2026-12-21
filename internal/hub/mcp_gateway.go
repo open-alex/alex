@@ -602,7 +602,7 @@ func (g *MCPGateway) execute(ctx context.Context, sess domain.Session, th domain
 			if err != nil {
 				return nil, err
 			}
-			if doc.AgentID != "shared" && doc.AgentID != string(th.AgentID) {
+			if doc.Status != "active" || (doc.AgentID != "shared" && doc.AgentID != string(th.AgentID)) {
 				return nil, fmt.Errorf("document unavailable")
 			}
 			return doc, nil
@@ -660,6 +660,10 @@ func (g *MCPGateway) execute(ctx context.Context, sess domain.Session, th domain
 		idx := g.sag2()
 		if idx == nil {
 			return nil, fmt.Errorf("sag2 index not configured")
+		}
+		doc, err := idx.ReadDoc(ctx, docID, domain.VisibilityPrivate)
+		if err != nil || doc.AgentID != string(th.AgentID) {
+			return nil, fmt.Errorf("document unavailable")
 		}
 		if args.Purge {
 			rep, err := idx.Purge(ctx, docID)

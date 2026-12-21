@@ -11,6 +11,7 @@ import { NodeDetailPage } from "@/pages/NodeDetailPage";
 import { NodesPage } from "@/pages/NodesPage";
 import { ProgressPage } from "@/pages/ProgressPage";
 import { OverviewPage } from "@/pages/OverviewPage";
+import { KnowledgePage } from "@/pages/KnowledgePage";
 import { SettingsPage } from "@/pages/SettingsPage";
 import { TelemetryPage } from "@/pages/TelemetryPage";
 
@@ -38,6 +39,7 @@ export function App() {
           <Route path="/nodes" component={NodesPage} />
           <Route path="/nodes/:nodeId" component={NodeDetailPage} />
           <Route path="/models" component={ModelsPage} />
+          <Route path="/knowledge" component={KnowledgePage} />
           <Route path="/settings" component={SettingsPage} />
           <Route path="/telemetry" component={TelemetryPage} />
           <Route component={OverviewPage} />

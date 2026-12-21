@@ -127,3 +127,28 @@ func TestExplicitProfileBindingAndRevocation(t *testing.T) {
 		}
 	}
 }
+
+func TestForgottenKnowledgeStartsCleanSession(t *testing.T) {
+	h, binding, _, send := verifiedDMFixture(t)
+	putTestProfile(t, h.cfg.HomeDir, binding, "称呼：小林")
+	w := webCall(t, h, "POST", "/api/v1/settings/memories", map[string]string{"title": "蓝鸟交付", "content": "蓝鸟交付时间由林舟决定"}, nil)
+	if w.Code != 200 {
+		t.Fatal(w.Code)
+	}
+	a := send("qa_before", "蓝鸟交付时间")
+	if !strings.Contains(a.LedgerBlock, "林舟") {
+		t.Fatal("memory not loaded")
+	}
+	var records []struct{ ID string }
+	if json.Unmarshal(w.Body.Bytes(), &records) != nil || len(records) != 1 {
+		t.Fatal("missing memory")
+	}
+	w = webCall(t, h, "DELETE", "/api/v1/settings/memories?id="+records[0].ID, nil, nil)
+	if w.Code != 200 {
+		t.Fatal(w.Code)
+	}
+	b := send("qa_after", "接着说，蓝鸟交付时间")
+	if a.ThreadID != b.ThreadID || a.SessionID == b.SessionID || b.ResumeRef != "" || strings.Contains(b.LedgerBlock, "林舟") {
+		t.Fatal("forgotten context survived")
+	}
+}

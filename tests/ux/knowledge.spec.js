@@ -1,0 +1,70 @@
+import { test, expect, capture } from "./fixture.js";
+const button = (p, name) => p.getByRole("button", { name, exact: true });
+for (const width of [390, 1440]) {
+  test(
+    width + "px 从入口管理知识，纠正、查看来源、忘记和撤销",
+    async ({ page }) => {
+      await page.setViewportSize({ width, height: 860 });
+      await page.goto("/");
+      if (width === 390) await button(page, "更多页面").click();
+      await page.getByRole("link", { name: "知识库", exact: true }).click();
+      await expect(page).toHaveURL("/knowledge");
+      await button(page, "添加记忆").click();
+      await page.getByRole("textbox", { name: "标题" }).fill("团队例会");
+      await page
+        .getByRole("textbox", { name: "知识内容" })
+        .fill("每周五上午十点");
+      await button(page, "保存记忆").click();
+      const open = async () => {
+        await page.getByRole("button", { name: /团队例会/ }).click();
+      };
+      await open();
+      await button(page, "纠正").click();
+      await page
+        .getByRole("textbox", { name: "知识内容" })
+        .fill("每周一上午十点");
+      await button(page, "保存纠正").click();
+      await expect(page.getByRole("status")).toContainText("已纠正");
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await expect(
+        page.getByText("每周一上午十点", { exact: true }),
+      ).toBeVisible();
+      await page.reload();
+      await open();
+      await expect(
+        page.getByText("每周五上午十点", { exact: true }),
+      ).not.toBeVisible();
+      await page.getByText("查看来源与变更历史").click();
+      await expect(
+        page.getByText("每周五上午十点", { exact: true }),
+      ).toBeVisible();
+      await expect(page.getByText(/已替代 · 本人录入/)).toBeVisible();
+      expect(
+        await page
+          .locator("main")
+          .evaluate((e) => e.scrollWidth - e.clientWidth),
+      ).toBeLessThanOrEqual(1);
+      await capture(page, "correction");
+      await button(page, "忘记").click();
+      await button(page, "确认忘记").click();
+      await expect(button(page, "撤销忘记")).toBeVisible();
+      await page.reload();
+      await expect(page.getByText(/每周一上午十点/)).toHaveCount(0);
+      await button(page, "回收区").click();
+      await open();
+      await button(page, "撤销忘记").click();
+      await button(page, "确认恢复").click();
+      await expect(
+        page.getByText("每周一上午十点", { exact: true }),
+      ).toBeVisible();
+      await page.goto("/settings");
+      await page.getByText("团队例会", { exact: true }).click();
+      await expect(
+        page.getByText("每周一上午十点", { exact: true }),
+      ).toBeVisible();
+      await expect(
+        page.getByText("每周五上午十点", { exact: true }),
+      ).toHaveCount(0);
+    },
+  );
+}

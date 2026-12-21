@@ -1,0 +1,328 @@
+package sag2
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/open-alex/alex/internal/domain"
+)
+
+const undoWindow = 24 * time.Hour
+const pendingChange = ".pending-revision.json"
+
+// Keep both versions in Markdown. The small redo record is private, skipped by
+// indexing and normally exists only while replacing two files. Reopening after
+// an interrupted write finishes the same change before serving queries.
+type replacement struct {
+	OldPath string
+	OldText string
+	NewPath string
+	NewText string
+}
+
+func safeParents(dir, rel string) error {
+	current := dir
+	for _, part := range strings.Split(filepath.ToSlash(filepath.Dir(rel)), "/") {
+		if part == "." {
+			continue
+		}
+		if part == ".." || part == "" {
+			return errors.New("invalid knowledge directory")
+		}
+		current = filepath.Join(current, part)
+		st, err := os.Lstat(current)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		if err != nil || !st.IsDir() {
+			return errors.New("unsafe knowledge directory")
+		}
+	}
+	return nil
+}
+
+func (r replacement) apply(dir string) error {
+	for _, f := range []struct{ path, text string }{{r.OldPath, r.OldText}, {r.NewPath, r.NewText}} {
+		if !fs.ValidPath(f.path) || !strings.HasSuffix(f.path, ".md") || strings.HasPrefix(f.path, ".") {
+			return errors.New("invalid knowledge revision path")
+		}
+		if err := safeParents(dir, f.path); err != nil {
+			return err
+		}
+		if err := atomicWriteFile(filepath.Join(dir, f.path), []byte(f.text), 0600); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (idx *Index) ready() error {
+	if _, err := os.Lstat(filepath.Join(idx.knowledgeDir, pendingChange)); !errors.Is(err, os.ErrNotExist) {
+		return errors.New("knowledge revision pending recovery")
+	}
+	return nil
+}
+
+func removeIndexedDoc(ctx context.Context, tx *sql.Tx, id string) error {
+	for _, stmt := range []string{
+		"DELETE FROM sag2_chunks_fts WHERE doc_id=?1",
+		"DELETE FROM sag2_chunks WHERE doc_id=?1",
+		"DELETE FROM sag2_links WHERE src_doc_id=?1 OR dst_doc_id=?1",
+		"DELETE FROM sag2_docs WHERE id=?1",
+	} {
+		if _, err := tx.ExecContext(ctx, stmt, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (idx *Index) recoverReplacement(ctx context.Context) error {
+	marker := filepath.Join(idx.knowledgeDir, pendingChange)
+	raw, err := os.ReadFile(marker)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var r replacement
+	if err = json.Unmarshal(raw, &r); err != nil {
+		return err
+	}
+	before := ParseMarkdown(r.OldText, "", "")
+	after := ParseMarkdown(r.NewText, "", "")
+	if before.Status != "superseded" || before.SupersededBy != after.ID || before.AgentID != after.AgentID || r.NewPath != docPath(after) || before.ID == after.ID {
+		return errors.New("invalid knowledge recovery record")
+	}
+	if err = r.apply(idx.knowledgeDir); err != nil {
+		return err
+	}
+	if _, err = idx.Rebuild(ctx); err != nil {
+		return err
+	}
+	return os.Remove(marker)
+}
+
+// Never replace unrelated entries just because two snippets share vocabulary.
+func sameSubject(old, next Document) bool {
+	return old.AgentID == next.AgentID && old.Kind == next.Kind && old.TrustOrigin == next.TrustOrigin && old.Status == "active" &&
+		old.VisibilityRank == next.VisibilityRank && strings.TrimSpace(old.Title) == strings.TrimSpace(next.Title) && old.SourceRef == next.SourceRef
+}
+
+func (idx *Index) persistReplacement(previous, next Document) error {
+	if err := safeParents(idx.knowledgeDir, previous.Path); err != nil {
+		return err
+	}
+	raw, err := os.ReadFile(filepath.Join(idx.knowledgeDir, previous.Path))
+	if err != nil {
+		return err
+	}
+	// Edit only lifecycle fields. Preserve custom frontmatter and the original
+	// body, including headings, aliases and links that are not understood here.
+	text := strings.ReplaceAll(string(raw), "\r\n", "\n")
+	front, body, ok := strings.Cut(strings.TrimPrefix(text, "---\n"), "\n---\n")
+	if !ok || !strings.HasPrefix(text, "---\n") {
+		return errors.New("knowledge metadata required for replacement")
+	}
+	fields := []string{"---"}
+	for _, line := range strings.Split(front, "\n") {
+		k, _, _ := strings.Cut(line, ":")
+		if k != "status" && k != "superseded_by" {
+			fields = append(fields, line)
+		}
+	}
+	fields = append(fields, "status: superseded", "superseded_by: "+next.ID, "---", body)
+	change := replacement{previous.Path, strings.Join(fields, "\n"), next.Path, RenderMarkdown(next)}
+	data, err := json.Marshal(change)
+	if err != nil {
+		return err
+	}
+	if err = atomicWriteFile(filepath.Join(idx.knowledgeDir, pendingChange), data, 0600); err != nil {
+		return err
+	}
+	return change.apply(idx.knowledgeDir)
+}
+
+// Correct requires the caller's last observed revision. A concurrent change
+// cannot turn an edit into an unrelated new memory.
+func (idx *Index) Correct(ctx context.Context, agent, id, version, body string) (Document, error) {
+	idx.mutate.Lock()
+	defer idx.mutate.Unlock()
+	doc, err := idx.ReadDoc(ctx, id, domain.VisibilityPrivate)
+	if err != nil || !owned(doc, agent) || revision(doc) != version || doc.Status != "active" || strings.TrimSpace(body) == "" {
+		return Document{}, errors.New("记录已变化，请重新加载")
+	}
+	if strings.TrimSpace(body) == doc.Body {
+		return doc, nil
+	}
+	doc.ID = ""
+	doc.Body = strings.TrimSpace(body)
+	doc.Links = nil
+	next, _, err := idx.writeDoc(ctx, doc, 1, id)
+	return next, err
+}
+
+func owned(doc Document, agent string) bool {
+	return agent != "" && agent != "shared" && doc.AgentID == agent && doc.TrustOrigin == domain.TrustDomainOwner
+}
+
+func revision(d Document) string {
+	return domain.ComputeHash(d.ID, d.AgentID, d.Kind, d.Status, d.Title, d.Body, d.UpdatedAt, d.SourceRef, fmt.Sprint(d.VisibilityRank))
+}
+
+type Entry struct {
+	ID         string `json:"id"`
+	Title      string `json:"title"`
+	Kind       string `json:"kind"`
+	Content    string `json:"content"`
+	Source     string `json:"source"`
+	Updated    string `json:"updated"`
+	Status     string `json:"status"`
+	Version    string `json:"revision"`
+	ReplacedBy string `json:"replaced_by,omitempty"`
+	Expires    string `json:"expires,omitempty"`
+	Visibility int    `json:"visibility"`
+	Editable   bool   `json:"editable"`
+	Shared     bool   `json:"shared"`
+}
+
+func entry(d Document, agent string) Entry {
+	return Entry{ID: d.ID, Title: d.Title, Kind: d.Kind, Content: d.Body, Source: d.SourceRef, Updated: d.UpdatedAt, Status: d.Status, Version: revision(d), ReplacedBy: d.SupersededBy, Visibility: d.VisibilityRank, Editable: owned(d, agent) && d.Status == "active", Shared: d.AgentID == "shared"}
+}
+
+// Inventory is for the direct local owner only. Trash exposes title and expiry
+// but never the old text to the chat, the index, or the normal reading view.
+func (idx *Index) Inventory(ctx context.Context, agent string) ([]Entry, error) {
+	idx.mutate.Lock()
+	defer idx.mutate.Unlock()
+	rows, err := idx.reader.QueryContext(ctx, "SELECT id FROM sag2_docs WHERE agent_id IN (?, 'shared') ORDER BY updated_at DESC,id", agent)
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err = rows.Scan(&id); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	if err = rows.Close(); err != nil {
+		return nil, err
+	}
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	out := []Entry{}
+	for _, id := range ids {
+		d, e := idx.ReadDoc(ctx, id, domain.VisibilityPrivate)
+		if e != nil {
+			return nil, e
+		}
+		if d.AgentID == agent || d.AgentID == "shared" {
+			out = append(out, entry(d, agent))
+		}
+	}
+	files, err := os.ReadDir(filepath.Join(idx.knowledgeDir, ".trash"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	for _, f := range files {
+		if !strings.HasSuffix(f.Name(), ".md") || !f.Type().IsRegular() {
+			continue
+		}
+		d, expires, e := idx.trashed(agent, strings.TrimSuffix(f.Name(), ".md"), time.Now())
+		if e != nil {
+			continue
+		}
+		out = append(out, Entry{ID: d.ID, Title: d.Title, Kind: d.Kind, Status: "forgotten", Expires: expires.UTC().Format(time.RFC3339)})
+	}
+	return out, nil
+}
+func (idx *Index) trashed(agent, id string, now time.Time) (Document, time.Time, error) {
+	var empty Document
+	var zero time.Time
+	invalid := errors.New("记录不可恢复或已超过 24 小时")
+	if id == "" || id != safeFilePart(id) || strings.HasPrefix(id, ".") {
+		return empty, zero, invalid
+	}
+	root, err := os.OpenRoot(idx.knowledgeDir)
+	if err != nil {
+		return empty, zero, err
+	}
+	defer func() { _ = root.Close() }()
+	path := filepath.Join(".trash", id+".md")
+	st, err := root.Lstat(path)
+	if err != nil || !st.Mode().IsRegular() || !now.Before(st.ModTime().Add(undoWindow)) {
+		return empty, zero, invalid
+	}
+	raw, err := root.ReadFile(path)
+	if err != nil {
+		return empty, zero, err
+	}
+	d := ParseMarkdown(string(raw), id, "shared")
+	if !owned(d, agent) || d.ID != id || d.Status != "active" {
+		return empty, zero, invalid
+	}
+	return d, st.ModTime().Add(undoWindow), nil
+}
+func (idx *Index) Restore(ctx context.Context, agent, id string) error {
+	idx.mutate.Lock()
+	defer idx.mutate.Unlock()
+	if err := idx.ready(); err != nil {
+		return err
+	}
+	d, _, err := idx.trashed(agent, id, time.Now())
+	if err != nil {
+		return err
+	}
+	d.Path = docPath(d)
+	if err = safeParents(idx.knowledgeDir, d.Path); err != nil {
+		return err
+	}
+	var found int
+	if e := idx.reader.QueryRowContext(ctx, "SELECT 1 FROM sag2_docs WHERE id=?", id).Scan(&found); !errors.Is(e, sql.ErrNoRows) {
+		return errors.New("同名记录已存在，无法恢复")
+	}
+	if _, err = os.Lstat(filepath.Join(idx.knowledgeDir, d.Path)); !errors.Is(err, os.ErrNotExist) {
+		return errors.New("目标文件已存在")
+	}
+	src := filepath.Join(idx.knowledgeDir, ".trash", id+".md")
+	dst := filepath.Join(idx.knowledgeDir, d.Path)
+	tx, err := idx.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err = indexDocTx(ctx, tx, d); err != nil {
+		return err
+	}
+	if err = os.Rename(src, dst); err != nil {
+		return err
+	}
+	if err = tx.Commit(); err != nil {
+		return errors.Join(err, os.Rename(dst, src))
+	}
+	return nil
+}
+
+func (idx *Index) ForgetOwned(ctx context.Context, agent, id, version string) error {
+	idx.mutate.Lock()
+	defer idx.mutate.Unlock()
+	d, err := idx.ReadDoc(ctx, id, domain.VisibilityPrivate)
+	if err != nil || !owned(d, agent) || revision(d) != version {
+		return errors.New("record changed or unavailable")
+	}
+	_, err = idx.forget(ctx, id)
+	return err
+}

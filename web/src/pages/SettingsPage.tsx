@@ -43,6 +43,7 @@ function MemoryCard() {
       entry ? api.forgetMemory(entry.id) : api.addMemory(title.trim(), content.trim()),
     onSuccess: (items) => {
       qc.setQueryData(memoryKey, items);
+      void qc.invalidateQueries({queryKey:["knowledge"]});
       setAdding(false);
       setForget(null);
       setTitle("");
@@ -120,7 +121,7 @@ function MemoryCard() {
         title={forget ? "忘记这条记忆？" : "添加长期记忆"}
         description={
           forget
-            ? "将移至回收目录，停止在新请求中检索。已有对话和模型上下文会保留原内容。"
+            ? "将移至回收目录，停止在新请求中检索。已有对话记录保留，后续提问将切换执行上下文。可在知识库回收区内撤销。"
             : "仅记录需要长期保留的事实。请勿填写密码、密钥等敏感信息。"
         }
         footer={
@@ -300,6 +301,7 @@ function PersonalForm({ saved }: { saved: PersonalSettings }) {
 }
 
 const links = [
+  { label: "知识库与回收区", href: "/knowledge", icon: BookOpen },
   { label: "模型与执行器", href: "/models", icon: Layers },
   { label: "飞书与消息渠道", href: "/channels", icon: Link2 },
   { label: "节点与设备配对", href: "/nodes", icon: Monitor },

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -20,6 +22,8 @@ import (
 )
 
 const sag2Schema = `
+CREATE TABLE IF NOT EXISTS sag2_generation(id INTEGER PRIMARY KEY,revision TEXT NOT NULL);
+
 CREATE TABLE IF NOT EXISTS sag2_docs (
 	id TEXT PRIMARY KEY,
 	agent_id TEXT NOT NULL,
@@ -62,6 +66,12 @@ CREATE TABLE IF NOT EXISTS sag2_links (
 	PRIMARY KEY(src_doc_id, rel, dst_doc_id)
 );
 
+CREATE TRIGGER IF NOT EXISTS sag2_retire AFTER UPDATE OF status ON sag2_docs WHEN NEW.status<>OLD.status BEGIN
+ INSERT OR REPLACE INTO sag2_generation VALUES (1,hex(randomblob(16)));
+END;
+CREATE TRIGGER IF NOT EXISTS sag2_remove AFTER DELETE ON sag2_docs BEGIN
+ INSERT OR REPLACE INTO sag2_generation VALUES (1,hex(randomblob(16)));
+END;
 CREATE INDEX IF NOT EXISTS idx_sag2_docs_agent_vis ON sag2_docs(agent_id, status, visibility_rank);
 CREATE INDEX IF NOT EXISTS idx_sag2_links_src ON sag2_links(src_doc_id, visibility_rank);
 `
@@ -125,6 +135,7 @@ type PurgeReport struct {
 
 // Index manages the derived, 100%-rebuildable cache/sag2.db SQLite WAL index.
 type Index struct {
+	mutate       sync.Mutex
 	dbPath       string
 	knowledgeDir string
 	writer       *sql.DB
@@ -159,12 +170,29 @@ func Open(ctx context.Context, dbPath, knowledgeDir string) (*Index, error) {
 		_ = writer.Close()
 		return nil, fmt.Errorf("init sag2 schema: %w", err)
 	}
-	return &Index{
+	idx := &Index{
 		dbPath:       dbPath,
 		knowledgeDir: filepath.Clean(knowledgeDir),
 		writer:       writer,
 		reader:       reader,
-	}, nil
+	}
+	if err := idx.recoverReplacement(ctx); err != nil {
+		_ = idx.Close()
+		return nil, err
+	}
+	return idx, nil
+}
+
+// Generation changes when historical model context can no longer be reused.
+func (idx *Index) Generation(ctx context.Context) (string, error) {
+	idx.mutate.Lock()
+	defer idx.mutate.Unlock()
+	if err := idx.ready(); err != nil {
+		return "", err
+	}
+	var token string
+	err := idx.reader.QueryRowContext(ctx, "SELECT COALESCE((SELECT revision FROM sag2_generation WHERE id=1),'')").Scan(&token)
+	return token, err
 }
 
 func (idx *Index) Close() error {
@@ -197,6 +225,8 @@ func clampMaxVisibility(maxRank int) int {
 // Rebuild atomically clears derived tables and re-indexes every Markdown file
 // under idx.knowledgeDir, excluding .git/ and .trash/.
 func (idx *Index) Rebuild(ctx context.Context) (int, error) {
+	idx.mutate.Lock()
+	defer idx.mutate.Unlock()
 	if err := os.MkdirAll(idx.knowledgeDir, 0o700); err != nil {
 		return 0, err
 	}
@@ -250,6 +280,9 @@ func (idx *Index) Rebuild(ctx context.Context) (int, error) {
 		if err := indexDocTx(ctx, tx, doc); err != nil {
 			return 0, err
 		}
+	}
+	if _, err = tx.ExecContext(ctx, "INSERT OR REPLACE INTO sag2_generation VALUES (1,hex(randomblob(16)))"); err != nil {
+		return 0, err
 	}
 	if err := tx.Commit(); err != nil {
 		return 0, err
@@ -339,10 +372,36 @@ func indexDocTx(ctx context.Context, tx *sql.Tx, doc Document) error {
 	return nil
 }
 
+func docPath(doc Document) string {
+	subDir := "docs"
+	switch doc.Kind {
+	case "memory":
+		subDir = "memories"
+	case "archive":
+		subDir = "archive"
+	}
+	var relPath string
+	if doc.AgentID == "shared" {
+		relPath = filepath.Join("shared", doc.ID+".md")
+	} else {
+		relPath = filepath.Join("agents", safeFilePart(doc.AgentID), subDir, doc.ID+".md")
+	}
+	return filepath.ToSlash(relPath)
+}
+
 // WriteDoc writes a Markdown document atomically under knowledgeDir, runs a 0ms
 // BM25 dedupe check (auto-superseding a near-duplicate doc when no explicit ID
 // is supplied), and updates cache/sag2.db incrementally.
 func (idx *Index) WriteDoc(ctx context.Context, doc Document, dedupeThreshold float64) (Document, string, error) {
+	idx.mutate.Lock()
+	defer idx.mutate.Unlock()
+	return idx.writeDoc(ctx, doc, dedupeThreshold, "")
+}
+
+func (idx *Index) writeDoc(ctx context.Context, doc Document, dedupeThreshold float64, replace string) (Document, string, error) {
+	if err := idx.ready(); err != nil {
+		return doc, "", err
+	}
 	if dedupeThreshold <= 0 {
 		dedupeThreshold = 0.72
 	}
@@ -362,9 +421,9 @@ func (idx *Index) WriteDoc(ctx context.Context, doc Document, dedupeThreshold fl
 	doc.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 	extractDeterministicLinks(&doc)
 
-	supersededID := ""
+	supersededID := replace
 	if doc.ID == "" {
-		if dupID, overlap := idx.findDuplicate(ctx, doc.AgentID, doc.Title, doc.Body, dedupeThreshold); dupID != "" && overlap >= dedupeThreshold {
+		if dupID, overlap := idx.findDuplicate(ctx, doc.AgentID, doc.Title, doc.Body, dedupeThreshold); replace == "" && dupID != "" && overlap >= dedupeThreshold {
 			supersededID = dupID
 		}
 		prefix := "doc"
@@ -373,25 +432,46 @@ func (idx *Index) WriteDoc(ctx context.Context, doc Document, dedupeThreshold fl
 		}
 		doc.ID = domain.NewID(prefix)
 	}
+	if doc.Kind != "doc" && doc.Kind != "memory" && doc.Kind != "archive" {
+		return doc, "", errors.New("invalid knowledge kind")
+	}
 	if doc.ID != safeFilePart(doc.ID) || strings.HasPrefix(doc.ID, ".") || strings.ContainsAny(doc.ID, "\n\r") {
 		return doc, "", fmt.Errorf("invalid document ID")
 	}
-	subDir := "docs"
-	switch doc.Kind {
-	case "memory":
-		subDir = "memories"
-	case "archive":
-		subDir = "archive"
+	doc.Path = docPath(doc)
+	if err := safeParents(idx.knowledgeDir, doc.Path); err != nil {
+		return doc, "", err
 	}
-	var relPath string
-	if doc.AgentID == "shared" {
-		relPath = filepath.Join("shared", doc.ID+".md")
-	} else {
-		relPath = filepath.Join("agents", safeFilePart(doc.AgentID), subDir, doc.ID+".md")
+	var previous Document
+	if supersededID != "" {
+		prior, err := idx.ReadDoc(ctx, supersededID, domain.VisibilityPrivate)
+		if err != nil {
+			return doc, "", err
+		}
+		if sameSubject(prior, doc) {
+			previous = prior
+		} else if replace != "" {
+			return doc, "", errors.New("record has changed")
+		} else {
+			supersededID = ""
+		}
 	}
-	doc.Path = filepath.ToSlash(relPath)
-	fullPath := filepath.Join(idx.knowledgeDir, relPath)
-	if err := atomicWriteFile(fullPath, []byte(RenderMarkdown(doc)), 0o600); err != nil {
+	if existing, e := idx.ReadDoc(ctx, doc.ID, domain.VisibilityPrivate); e == nil {
+		if existing.AgentID != doc.AgentID || existing.Path != doc.Path || existing.Status != "active" || existing.TrustOrigin != doc.TrustOrigin {
+			return doc, "", errors.New("document unavailable")
+		}
+	} else if !errors.Is(e, sql.ErrNoRows) {
+		return doc, "", e
+	}
+	if _, err := os.Lstat(filepath.Join(idx.knowledgeDir, ".trash", doc.ID+".md")); !errors.Is(err, os.ErrNotExist) {
+		return doc, "", errors.New("document unavailable")
+	}
+	fullPath := filepath.Join(idx.knowledgeDir, doc.Path)
+	if supersededID != "" {
+		if err := idx.persistReplacement(previous, doc); err != nil {
+			return doc, "", err
+		}
+	} else if err := atomicWriteFile(fullPath, []byte(RenderMarkdown(doc)), 0o600); err != nil {
 		return doc, "", err
 	}
 
@@ -414,11 +494,19 @@ func (idx *Index) WriteDoc(ctx context.Context, doc Document, dedupeThreshold fl
 			return doc, "", err
 		}
 	}
+	if _, err = tx.ExecContext(ctx, "INSERT OR REPLACE INTO sag2_generation SELECT 1,hex(randomblob(16)) WHERE EXISTS (SELECT 1 FROM sag2_docs WHERE id=?)", doc.ID); err != nil {
+		return doc, "", err
+	}
 	if err := indexDocTx(ctx, tx, doc); err != nil {
 		return doc, "", err
 	}
 	if err := tx.Commit(); err != nil {
 		return doc, "", err
+	}
+	if supersededID != "" {
+		if err := os.Remove(filepath.Join(idx.knowledgeDir, pendingChange)); err != nil {
+			return doc, "", err
+		}
 	}
 	return doc, supersededID, nil
 }
@@ -447,6 +535,9 @@ func (idx *Index) findDuplicate(ctx context.Context, agentID, title, body string
 //   - Level 2: BM25 + Query Rewrite + <=2-hop sag2_links
 //   - Level 3: 0ms pure local CJK/ident BM25 + <=2-hop sag2_links
 func (idx *Index) Search(ctx context.Context, req SearchRequest) (SearchResult, error) {
+	if err := idx.ready(); err != nil {
+		return SearchResult{}, err
+	}
 	maxVis := clampMaxVisibility(req.MaxVisibilityRank)
 	limit := req.Limit
 	if limit <= 0 {
@@ -636,6 +727,9 @@ func (idx *Index) searchBM25(ctx context.Context, agentID, query string, maxVis 
 
 // ReadDoc reads a single document with double visibility_rank enforcement (Fail-Closed).
 func (idx *Index) ReadDoc(ctx context.Context, docID string, maxVisibilityRank int) (Document, error) {
+	if err := idx.ready(); err != nil {
+		return Document{}, err
+	}
 	maxVis := clampMaxVisibility(maxVisibilityRank)
 	var doc Document
 	err := idx.reader.QueryRowContext(ctx,
@@ -748,33 +842,56 @@ func (idx *Index) LinksForAgent(ctx context.Context, agentID, docID string, maxH
 // Forget moves a document file to <knowledgeDir>/.trash/ (24h recovery buffer)
 // and removes it from the derived search index.
 func (idx *Index) Forget(ctx context.Context, docID string) (string, error) {
+	idx.mutate.Lock()
+	defer idx.mutate.Unlock()
+	return idx.forget(ctx, docID)
+}
+
+func (idx *Index) forget(ctx context.Context, docID string) (string, error) {
 	doc, err := idx.ReadDoc(ctx, docID, domain.VisibilityPrivate)
 	if err != nil {
 		return "", err
 	}
 	srcPath := filepath.Join(idx.knowledgeDir, filepath.FromSlash(doc.Path))
 	trashDir := filepath.Join(idx.knowledgeDir, ".trash")
+	if info, err := os.Lstat(trashDir); err == nil && !info.IsDir() {
+		return "", errors.New("invalid trash directory")
+	}
 	if err := os.MkdirAll(trashDir, 0o700); err != nil {
 		return "", err
 	}
 	trashPath := filepath.Join(trashDir, safeFilePart(docID)+".md")
-	if _, sErr := os.Stat(srcPath); sErr == nil {
-		if err := os.Rename(srcPath, trashPath); err != nil {
-			return "", err
-		}
+	if doc.Status != "active" || safeFilePart(docID) != docID {
+		return "", errors.New("document unavailable")
 	}
+	if _, e := os.Lstat(trashPath); !errors.Is(e, os.ErrNotExist) {
+		return "", errors.New("trash entry already exists")
+	}
+	now := time.Now()
+	if err = os.Chtimes(srcPath, now, now); err != nil {
+		return "", err
+	}
+	if err = os.Rename(srcPath, trashPath); err != nil {
+		return "", err
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = os.Rename(trashPath, srcPath)
+		}
+	}()
 	tx, err := idx.writer.BeginTx(ctx, nil)
 	if err != nil {
 		return "", err
 	}
 	defer func() { _ = tx.Rollback() }()
-	_, _ = tx.ExecContext(ctx, `DELETE FROM sag2_chunks_fts WHERE doc_id=?`, docID)
-	_, _ = tx.ExecContext(ctx, `DELETE FROM sag2_chunks WHERE doc_id=?`, docID)
-	_, _ = tx.ExecContext(ctx, `DELETE FROM sag2_links WHERE src_doc_id=? OR dst_doc_id=?`, docID, docID)
-	_, _ = tx.ExecContext(ctx, `DELETE FROM sag2_docs WHERE id=?`, docID)
+	if err = removeIndexedDoc(ctx, tx, docID); err != nil {
+		return "", err
+	}
 	if err := tx.Commit(); err != nil {
 		return "", err
 	}
+	committed = true
 	return trashPath, nil
 }
 
@@ -783,6 +900,8 @@ var secretLeakPattern = regexp.MustCompile(`(?i)(sk-[A-Za-z0-9]{16,}|ghp_[A-Za-z
 // Purge permanently deletes a document from live storage and .trash/, runs a
 // secret-pattern check on the removed body, and returns an honest PurgeReport.
 func (idx *Index) Purge(ctx context.Context, docID string) (PurgeReport, error) {
+	idx.mutate.Lock()
+	defer idx.mutate.Unlock()
 	rep := PurgeReport{
 		DocID:  docID,
 		Caveat: "Deleted from live knowledge directory and derived sag2.db; prior git commits or encrypted backup snapshots are NOT rewritten automatically.",
@@ -808,10 +927,9 @@ func (idx *Index) Purge(ctx context.Context, docID string) (PurgeReport, error) 
 		return rep, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	_, _ = tx.ExecContext(ctx, `DELETE FROM sag2_chunks_fts WHERE doc_id=?`, docID)
-	_, _ = tx.ExecContext(ctx, `DELETE FROM sag2_chunks WHERE doc_id=?`, docID)
-	_, _ = tx.ExecContext(ctx, `DELETE FROM sag2_links WHERE src_doc_id=? OR dst_doc_id=?`, docID, docID)
-	_, _ = tx.ExecContext(ctx, `DELETE FROM sag2_docs WHERE id=?`, docID)
+	if err = removeIndexedDoc(ctx, tx, docID); err != nil {
+		return rep, err
+	}
 	if err := tx.Commit(); err != nil {
 		return rep, err
 	}
@@ -902,6 +1020,9 @@ func maxFloat(a, b float64) float64 {
 // OwnerMemories selects only current, owner-sourced memories belonging to this
 // agent. Unlike general KB search, never expand links or consult remote scorers.
 func (idx *Index) OwnerMemories(ctx context.Context, agentID, prompt string) ([]string, error) {
+	if err := idx.ready(); err != nil {
+		return nil, err
+	}
 	query := BuildFTSQuery(truncateRunes(prompt, 128))
 	if query == "" || agentID == "" || agentID == "shared" {
 		return nil, nil

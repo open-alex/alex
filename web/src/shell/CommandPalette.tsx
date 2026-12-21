@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Command, defaultFilter } from "cmdk";
-import { Activity, BarChart3, Clock, FolderKanban, Layers, LayoutGrid, Link2, MessagesSquare, Monitor, Moon, PanelLeft, Search, Settings, Sun, Target } from "lucide-react";
+import { Activity, BookOpen, BarChart3, Clock, FolderKanban, Layers, LayoutGrid, Link2, MessagesSquare, Monitor, Moon, PanelLeft, Search, Settings, Sun, Target } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useLocation } from "wouter";
 import { api } from "@/api/client";
@@ -130,6 +130,10 @@ export function CommandPalette({ open, onOpenChange, onToggleTheme, onToggleSide
             <Command.Item onSelect={() => go("/telemetry")} className="alex-cmdk-item">
               <span className="flex items-center gap-2"><BarChart3 className="size-4" strokeWidth={1.75} /> 可观测</span>
               <Badge size="sm">/telemetry</Badge>
+            </Command.Item>
+            <Command.Item keywords={["长期记忆","文档","归档","回收区"]} onSelect={() => go("/knowledge")} className="alex-cmdk-item">
+              <span className="flex items-center gap-2"><BookOpen className="size-4" strokeWidth={1.75} /> 知识库</span>
+              <Badge size="sm">/knowledge</Badge>
             </Command.Item>
             <Command.Item keywords={["偏好", "人格", "记忆", "称呼"]} onSelect={() => go("/settings")} className="alex-cmdk-item">
               <span className="flex items-center gap-2"><Settings className="size-4" strokeWidth={1.75} /> 设置</span>

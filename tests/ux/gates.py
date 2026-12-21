@@ -15,6 +15,10 @@ required.update({key: [] for key in (
     "ReplayClaude", "ReplayCodex", "ReplayAgy", "ReplayPi",
 )})
 extra = {
+    "TestCorrectedKnowledgeSurvivesRebuild": "KnowledgeRebuild",
+    "TestKnowledgeUndoAndScope": "KnowledgeUndo",
+    "TestForgottenKnowledgeStartsCleanSession": "KnowledgeSession",
+    "TestRestoredKnowledgeUsesCorrectedVersion": "KnowledgeRestore",
     "TestIdentityWithoutExecutor": "IdentityLocalAnswer",
     "TestManagedInstructionsSwitch": "ManagedInstructionVersion",
     "TestInstructionsNotSelectedByClient": "ManagedInstructionScope",

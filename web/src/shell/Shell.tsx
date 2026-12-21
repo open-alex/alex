@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   Activity,
   BarChart3,
+  BookOpen,
   Clock,
   FolderKanban,
   Layers,
@@ -43,6 +44,7 @@ const NAV_RES = [
   { href: "/nodes", label: "节点", icon: Monitor },
   { href: "/models", label: "模型", icon: Layers },
   { href: "/telemetry", label: "可观测", icon: BarChart3 },
+  { href: "/knowledge", label: "知识库", icon: BookOpen },
   { href: "/settings", label: "设置", icon: Settings },
 ] as const;
 
@@ -470,7 +472,7 @@ export function Shell({ children }: { children: ReactNode }) {
             aria-expanded={moreOpen}
             onClick={() => setMoreOpen((v) => !v)}
             className={`flex h-full w-full flex-col items-center justify-center gap-0.5 text-[10.5px] ${
-              isRouteActive(pathname, "/missions") || isRouteActive(pathname, "/projects") || isRouteActive(pathname, "/channels") || isRouteActive(pathname, "/telemetry") || isRouteActive(pathname, "/settings") || isRouteActive(pathname, "/progress") || moreOpen
+              isRouteActive(pathname, "/missions") || isRouteActive(pathname, "/projects") || isRouteActive(pathname, "/channels") || isRouteActive(pathname, "/telemetry") || isRouteActive(pathname, "/settings") || isRouteActive(pathname, "/knowledge") || isRouteActive(pathname, "/progress") || moreOpen
                 ? "font-semibold text-[var(--ink)]"
                 : "text-[var(--ink-3)]"
             }`}
@@ -547,6 +549,18 @@ export function Shell({ children }: { children: ReactNode }) {
               >
                 <BarChart3 className="size-4 shrink-0" strokeWidth={1.75} />
                 <span>可观测</span>
+              </Link>
+              <Link
+                href="/knowledge"
+                onClick={() => setMoreOpen(false)}
+                className={`flex items-center gap-2 rounded-lg px-2.5 py-2 text-[13px] no-underline ${
+                  isRouteActive(pathname, "/knowledge")
+                    ? "bg-[var(--fill-strong)] font-medium text-[var(--ink)]"
+                    : "text-[var(--ink-2)] hover:bg-[var(--fill)]"
+                }`}
+              >
+                <BookOpen className="size-4 shrink-0" strokeWidth={1.75} />
+                <span>知识库</span>
               </Link>
               <Link
                 href="/settings"

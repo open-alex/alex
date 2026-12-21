@@ -167,3 +167,46 @@ func TestBackupDestinationAndEmptyBundle(t *testing.T) {
 		t.Fatal("recovery key changed")
 	}
 }
+
+func TestRestoredKnowledgeUsesCorrectedVersion(t *testing.T) {
+	ctx := t.Context()
+	src, dst := appConfig{Home: t.TempDir()}, appConfig{Home: t.TempDir()}
+	if err := runHubCmd(ctx, src, []string{"init"}); err != nil {
+		t.Fatal(err)
+	}
+	open := func(home string) *sag2.Index {
+		idx, e := sag2.Open(ctx, filepath.Join(home, "hub/cache/sag2.db"), filepath.Join(home, "hub/knowledge"))
+		if e != nil {
+			t.Fatal(e)
+		}
+		return idx
+	}
+	idx := open(src.Home)
+	_, _, err := idx.WriteDoc(ctx, sag2.Document{Title: "例会", Body: "周五开会", AgentID: "a", Kind: "memory", TrustOrigin: "owner", VisibilityRank: 2}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := idx.Inventory(ctx, "a")
+	if err != nil || len(rows) != 1 {
+		t.Fatal(err)
+	}
+	if _, err = idx.Correct(ctx, "a", rows[0].ID, rows[0].Version, "周一开会"); err != nil {
+		t.Fatal(err)
+	}
+	if err = idx.Close(); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "sample.zip")
+	if err = runHubCmd(ctx, src, []string{"backup", "--out", file}); err != nil {
+		t.Fatal(err)
+	}
+	if err = runHubCmd(ctx, dst, []string{"restore", "--from", file}); err != nil {
+		t.Fatal(err)
+	}
+	idx = open(dst.Home)
+	defer func() { _ = idx.Close() }()
+	got, err := idx.OwnerMemories(ctx, "a", "例会")
+	if err != nil || len(got) != 1 || got[0] != "周一开会" {
+		t.Fatalf("invalid restore: %v %v", got, err)
+	}
+}
