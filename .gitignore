@@ -14,3 +14,25 @@ tests/ux/node_modules/
 *.db-journal
 **/.env.local
 web/.vite/
+
+# Operator state, migration material and private design notes
+devdoc/
+.alex/
+.alex-staging/
+.env
+.env.*
+*.local
+*.tsbuildinfo
+deploy.toml
+owner-access.db*
+recovery.key
+workspace-grant.json
+*.test
+coverage.out
+.idea/
+.vscode/
+Thumbs.db
+*.swp
+.pnpm-store/
+web/dist/
+internal/server/webui/dist/
