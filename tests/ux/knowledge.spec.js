@@ -68,3 +68,20 @@ for (const width of [390, 1440]) {
     },
   );
 }
+
+test("维护记录支持增量复查与事项归档开关，刷新回读", async ({ page }) => {
+  await page.goto("/knowledge");
+  await page.getByText("维护记录", { exact: true }).click();
+  const toggle = page.getByRole("switch", { name: "归档新完成事项" });
+  await expect(toggle).not.toBeChecked();
+  await page.getByText("归档新完成事项", { exact: true }).click();
+  await expect(toggle).toBeChecked();
+  await button(page, "立即巡检").click();
+  await expect(page.getByText(/增量检查/).first()).toBeVisible();
+  await page.reload();
+  await page.getByText("维护记录", { exact: true }).click();
+  await expect(toggle).toBeChecked();
+  await expect(page.getByText("模型用量 0 token")).toBeVisible();
+  await expect(page.getByText(/重建核对通过/)).toBeVisible();
+  await capture(page, "patrol");
+});

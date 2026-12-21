@@ -318,6 +318,23 @@ func (h *Hub) drainReadyTriggers(ctx context.Context) {
 
 // StartBackground runs the Trigger ticker loop until ctx is canceled.
 func (h *Hub) StartBackground(ctx context.Context) {
+	// Slow consistency checks must not delay trigger or approval processing.
+	if h.cfg.HomeDir != "" {
+		go func() {
+			tick := time.NewTicker(time.Hour)
+			defer tick.Stop()
+			for {
+				if _, err := h.patrolKnowledge(ctx, false); err != nil && ctx.Err() == nil {
+					h.bus.Publish("knowledge.patrol.failed", map[string]any{"status": "needs_review"})
+				}
+				select {
+				case <-ctx.Done():
+					return
+				case <-tick.C:
+				}
+			}
+		}()
+	}
 	go func() {
 		tick := time.NewTicker(10 * time.Second)
 		defer tick.Stop()

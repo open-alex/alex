@@ -161,6 +161,10 @@ func (h *Hub) settingsHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "请在 Hub 本机打开设置", http.StatusForbidden)
 		return
 	}
+	if r.URL.Path == "/api/v1/settings/knowledge/patrol" {
+		h.knowledgePatrolHandler(w, r)
+		return
+	}
 	h.settingsMu.Lock()
 	defer h.settingsMu.Unlock()
 	ctx := r.Context()

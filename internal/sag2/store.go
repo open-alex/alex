@@ -688,7 +688,11 @@ func (idx *Index) searchBM25(ctx context.Context, agentID, query string, maxVis 
 		   AND (d.agent_id = ? OR d.agent_id = 'shared')
 		   AND d.status = 'active'
 		   AND d.visibility_rank <= ?
-		 ORDER BY rank ASC,d.id,c.id
+     AND (d.kind <> 'memory' OR NOT EXISTS(SELECT 1 FROM sag2_docs other
+      WHERE other.agent_id=d.agent_id AND other.kind='memory' AND other.status='active'
+      AND other.trust_origin=d.trust_origin AND lower(trim(other.title))=lower(trim(d.title))
+      AND other.visibility_rank<=d.visibility_rank AND other.body_hash<>d.body_hash))
+   ORDER BY rank ASC,d.id,c.id
 		 LIMIT ?`,
 		ftsExpr, agentID, maxVis, limit*2,
 	)
@@ -1033,7 +1037,11 @@ func (idx *Index) OwnerMemories(ctx context.Context, agentID, prompt string) ([]
 		JOIN sag2_docs d ON d.id=c.doc_id
 		WHERE sag2_chunks_fts MATCH ? AND d.agent_id=? AND d.kind='memory'
 		AND d.status='active' AND c.status='active' AND d.trust_origin=?
-		ORDER BY bm25(sag2_chunks_fts), d.updated_at DESC LIMIT 12`, query, agentID, domain.TrustDomainOwner)
+  AND NOT EXISTS(SELECT 1 FROM sag2_docs other
+   WHERE other.agent_id=d.agent_id AND other.kind='memory' AND other.status='active'
+   AND other.trust_origin=d.trust_origin AND lower(trim(other.title))=lower(trim(d.title))
+   AND other.body_hash<>d.body_hash)
+  ORDER BY bm25(sag2_chunks_fts), d.updated_at DESC LIMIT 12`, query, agentID, domain.TrustDomainOwner)
 	if err != nil {
 		return nil, err
 	}

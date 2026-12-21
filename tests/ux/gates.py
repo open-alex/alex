@@ -15,6 +15,7 @@ required.update({key: [] for key in (
     "ReplayClaude", "ReplayCodex", "ReplayAgy", "ReplayPi",
 )})
 extra = {
+    "TestIncrementalKnowledgePatrol": "KnowledgePatrol",
     "TestCorrectedKnowledgeSurvivesRebuild": "KnowledgeRebuild",
     "TestKnowledgeUndoAndScope": "KnowledgeUndo",
     "TestForgottenKnowledgeStartsCleanSession": "KnowledgeSession",

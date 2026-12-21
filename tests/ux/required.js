@@ -23,7 +23,7 @@ export default class RequiredFlows {
     const required = {
       "managed-preview.spec.js": 4,
       "settings.spec.js": 9,
-      "knowledge.spec.js": 2,
+      "knowledge.spec.js": 3,
       "motion.spec.js": 6,
       "conversation.spec.js": 11,
       "stream.spec.js": 6,

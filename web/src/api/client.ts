@@ -798,6 +798,15 @@ export interface InstructionHistory {
   feishu_available: boolean;
 }
 
+export interface PatrolReport {
+  since: string;
+  conflicts: string[] | null;
+  suggestions: string[] | null;
+  missing_sources: number;
+  last_error?: string;
+  reports: { at: string;checked: number;changes: number;archived: number;conflicts: number;weekly: boolean;monthly: boolean }[] | null;
+}
+
 export interface KnowledgeEntry {
   id: string;
   title: string;
@@ -841,6 +850,10 @@ export const api = {
   settings: () => reqJSON<PersonalSettings>("/api/v1/settings", { headers: webHeaders }),
   saveSettings: (settings: PersonalSettings) =>
     reqJSON<PersonalSettings>("/api/v1/settings", { method: "PUT", headers: webHeaders, body: JSON.stringify(settings) }),
+  knowledgePatrol: () => reqJSON<PatrolReport>("/api/v1/settings/knowledge/patrol",{headers:webHeaders,cache:"no-store"}),
+  runKnowledgePatrol: (enabled:boolean|null) => reqJSON<PatrolReport>("/api/v1/settings/knowledge/patrol",{
+    method:enabled===null?"POST":"PUT", headers:webHeaders,body:enabled===null?undefined:JSON.stringify({enabled})
+  }),
   knowledge: () => reqJSON<KnowledgeEntry[]>("/api/v1/settings/knowledge", {headers:webHeaders, cache:"no-store"}),
   changeKnowledge: (body: {action:string;id:string;revision:string;content:string}) =>
     reqJSON<KnowledgeEntry[]>("/api/v1/settings/knowledge", {method:"POST",headers:webHeaders,body:JSON.stringify(body)}),

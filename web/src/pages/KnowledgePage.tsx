@@ -1,3 +1,4 @@
+import { KnowledgePatrol } from "./KnowledgePatrol";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -165,6 +166,7 @@ export function KnowledgePage() {
           <p className={muted + " mb-4"}>
             主助理 · 本机管理。知识按来源和可见范围引用，历史版本仅供追溯。
           </p>
+          {query.data && <KnowledgePatrol entries={data} onConflict={(title)=>{reset("记忆");setText(title)}}/>}
           {notice && (
             <p role="status" className="mb-3 text-[13px]">
               {notice}

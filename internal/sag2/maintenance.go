@@ -326,3 +326,55 @@ func (idx *Index) ForgetOwned(ctx context.Context, agent, id, version string) er
 	_, err = idx.forget(ctx, id)
 	return err
 }
+
+// CheckRebuild builds a separate, disposable index over the same read-only
+// Markdown source. Never replace live caches or reset a running conversation.
+func (idx *Index) CheckRebuild(ctx context.Context, agent string) error {
+	idx.mutate.Lock()
+	defer idx.mutate.Unlock()
+	if err := idx.ready(); err != nil {
+		return err
+	}
+	dir, err := os.MkdirTemp("", "alex-kb-check-*")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	probe, err := Open(ctx, filepath.Join(dir, "check.db"), filepath.Join(dir, "knowledge"))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = probe.Close() }()
+	probe.knowledgeDir = idx.knowledgeDir
+	if _, err = probe.Rebuild(ctx); err != nil {
+		return err
+	}
+	digest := func(index *Index) (string, error) {
+		rows, err := index.reader.QueryContext(ctx, `SELECT id,agent_id,title,kind,visibility_rank,trust_origin,status,superseded_by,source_ref,body_hash FROM sag2_docs WHERE agent_id IN (?,'shared') ORDER BY id`, agent)
+		if err != nil {
+			return "", err
+		}
+		defer func() { _ = rows.Close() }()
+		var all []string
+		for rows.Next() {
+			var id, aid, title, kind, vis, origin, status, by, ref, body string
+			if err = rows.Scan(&id, &aid, &title, &kind, &vis, &origin, &status, &by, &ref, &body); err != nil {
+				return "", err
+			}
+			all = append(all, domain.ComputeHash(id, aid, title, kind, vis, origin, status, by, ref, body))
+		}
+		return domain.ComputeHash(all...), rows.Err()
+	}
+	first, err := digest(idx)
+	if err != nil {
+		return err
+	}
+	second, err := digest(probe)
+	if err != nil {
+		return err
+	}
+	if first != second {
+		return errors.New("知识原文与索引不一致")
+	}
+	return nil
+}
