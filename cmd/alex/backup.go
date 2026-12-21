@@ -12,7 +12,6 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/open-alex/alex/internal/history"
 	"github.com/open-alex/alex/internal/sag2"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -31,7 +30,7 @@ func portableFile(name string) bool {
 			return false
 		}
 	}
-	return name == bundleDB || name == history.Path || name == "hub/identity/owner.md" ||
+	return name == bundleDB || name == "hub/identity/owner.md" ||
 		(strings.HasPrefix(name, "hub/knowledge/") && strings.HasSuffix(strings.ToLower(name), ".md")) ||
 		strings.HasPrefix(name, "hub/blobs/assets/")
 }
@@ -54,7 +53,7 @@ func checkBackupDestination(cfg appConfig, out string) error {
 		return err
 	}
 	if dst, err := os.Stat(out); err == nil {
-		for _, path := range []string{cfg.dbPath(), cfg.dbPath() + "-wal", cfg.dbPath() + "-shm", cfg.recoveryKeyPath(), filepath.Join(cfg.Home, ".hub.lock"), filepath.Join(cfg.Home, "owner-access.db"), filepath.Join(cfg.Home, history.Path)} {
+		for _, path := range []string{cfg.dbPath(), cfg.dbPath() + "-wal", cfg.dbPath() + "-shm", cfg.recoveryKeyPath(), filepath.Join(cfg.Home, ".hub.lock"), filepath.Join(cfg.Home, "owner-access.db")} {
 			src, err := os.Stat(path)
 			if err == nil && os.SameFile(src, dst) {
 				return fmt.Errorf("backup target is live Hub data")
@@ -63,7 +62,7 @@ func checkBackupDestination(cfg appConfig, out string) error {
 	}
 	// A backup inside the source tree can overwrite live content or
 	// recursively include a previous archive, even through a directory alias.
-	for _, sub := range []string{"hub/identity", "hub/knowledge", "hub/knowledge.audit", "hub/blobs", "hub/cache", "hub/history", "nodes"} {
+	for _, sub := range []string{"hub/identity", "hub/knowledge", "hub/knowledge.audit", "hub/blobs", "hub/cache", "nodes"} {
 		source, err := os.Stat(filepath.Join(cfg.Home, sub))
 		if os.IsNotExist(err) {
 			continue
@@ -143,7 +142,7 @@ func writeBundle(ctx context.Context, z *zip.Writer, home, snap string) error {
 		return err
 	}
 	defer func() { _ = root.Close() }()
-	for _, prefix := range []string{"hub/identity", "hub/knowledge", "hub/blobs/assets", "hub/history"} {
+	for _, prefix := range []string{"hub/identity", "hub/knowledge", "hub/blobs/assets"} {
 		if _, err := root.Lstat(prefix); os.IsNotExist(err) {
 			continue
 		}
@@ -255,13 +254,13 @@ func restoreHub(ctx context.Context, cfg appConfig, from string) (string, error)
 	}
 	targets := []string{}
 	if full {
-		for _, rel := range []string{"hub/identity/owner.md", "hub/knowledge", "hub/blobs/assets", history.Path} {
+		for _, rel := range []string{"hub/identity/owner.md", "hub/knowledge", "hub/blobs/assets"} {
 			src := filepath.Join(stage, rel)
 			targets = append(targets, rel)
 			if _, err := os.Stat(src); os.IsNotExist(err) {
 				// Missing in a full bundle means empty. Never mix an earlier
 				// owner's identity, index or attachments into the restored Hub.
-				if rel == "hub/identity/owner.md" || rel == history.Path {
+				if rel == "hub/identity/owner.md" {
 					continue
 				}
 				if err := os.MkdirAll(src, 0700); err != nil {
@@ -273,11 +272,6 @@ func restoreHub(ctx context.Context, cfg appConfig, from string) (string, error)
 			}
 			if err := os.Rename(src, filepath.Join(ready, rel)); err != nil {
 				return "", err
-			}
-			if rel == history.Path {
-				if _, err := history.Load(filepath.Join(ready, rel)); err != nil {
-					return "", err
-				}
 			}
 			if rel == "hub/knowledge" {
 				if err := sag2.ValidateRestore(filepath.Join(cfg.Home, rel), filepath.Join(ready, rel)); err != nil {
@@ -337,7 +331,7 @@ func installRestore(home, ready string, targets []string) (rollback string, err 
 		} else if !os.IsNotExist(statErr) {
 			return rollback, statErr
 		}
-		if _, e := os.Stat(src); os.IsNotExist(e) && (rel == "hub/identity/owner.md" || rel == history.Path || strings.HasSuffix(rel, "-wal") || strings.HasSuffix(rel, "-shm")) {
+		if _, e := os.Stat(src); os.IsNotExist(e) && (rel == "hub/identity/owner.md" || strings.HasSuffix(rel, "-wal") || strings.HasSuffix(rel, "-shm")) {
 			continue
 		}
 		if err := os.Rename(src, dst); err != nil {

@@ -383,6 +383,11 @@ func (s *Store) migrate(ctx context.Context) error {
 	if err := s.migrateV6(ctx); err != nil {
 		return err
 	}
+	// Bound manual profile previews to web messages in this workspace.
+	// New messages require an explicit marker from the verified owner connector.
+	if _, err := s.writer.ExecContext(ctx, `INSERT OR IGNORE INTO system_state(key,value) SELECT 'profile-message-boundary',coalesce(max(rowid),0) FROM messages`); err != nil {
+		return err
+	}
 	return s.migrateInstructions(ctx)
 }
 

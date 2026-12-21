@@ -609,7 +609,7 @@ export interface Project {
   id: string;
   name: string;
   description: string;
-  folders: { node_id: string; path: string; workdir_id?:string; vcs?:string }[];
+  folders: { node_id: string; path: string; workdir_id?:string; git_root?:string; vcs?:string }[];
   mission_ids: string[];
 }
 
@@ -774,6 +774,15 @@ async function reqJSON<T>(path: string, init?: RequestInit): Promise<T> {
   return (await res.json()) as T;
 }
 
+export interface SessionFacts {
+ enabled:boolean; scanned:number;
+ facts:{field:"name"|"preferences"|"style";text:string;thread:string;count:number;at:string}[];
+}
+export interface RepositoryScan {
+ scan:{root:string;paths:string[]|null;skipped:number;limited:boolean}
+ added:number;
+ watches:Record<string,{root:string;last:string;added:number;problem?:string}>
+}
 export interface PersonalSettings {
   name: string;
   preferences: string;
@@ -860,22 +869,14 @@ export interface MemoryEntry {
 
 const webHeaders = { "Content-Type": "application/json", "X-Alex-Web": "1" };
 
-export interface ArchiveFile {id:string;name:string;size:number}
-export interface ArchiveRecord {kind:string;title:string;text?:string;state:string;at:string}
-interface ArchiveRow {id:string;title:string;updated_at:string;source:string;count:number;match?:string}
-interface ArchiveThread extends Pick<ArchiveRow,"id"|"title"|"updated_at"|"source"> {
-  state:string;created_at:string;records?:ArchiveRecord[];
-  turns:{id:string;seq:number;user:string;assistant:string;status:string;at:string;files?:string[]}[];
-}
 export const api = {
-  archive: (query: string, signal?:AbortSignal) => reqJSON<{threads:ArchiveRow[];stats:{threads:number;turns:number;files:number}}>(
-    "/api/v1/history?q="+encodeURIComponent(query), {headers:webHeaders,signal,cache:"no-store"}),
-  archivedThread: (id:string,signal?:AbortSignal) => reqJSON<{thread:ArchiveThread;files:ArchiveFile[]}>(
-    "/api/v1/history/threads/"+encodeURIComponent(id), {headers:webHeaders,signal,cache:"no-store"}),
-  archiveFiles: () => reqJSON<{files:ArchiveFile[];records:ArchiveRecord[]}>("/api/v1/history/records",{headers:webHeaders,cache:"no-store"}),
   instructions: () => reqJSON<InstructionHistory>("/api/v1/settings/instructions", { headers: webHeaders, cache: "no-store" }),
   publishInstructions: (version: InstructionVersion) =>
     reqJSON<InstructionHistory>("/api/v1/settings/instructions", {method:"PUT", headers:webHeaders, body:JSON.stringify(version)}),
+  sessionProfile: () => reqJSON<SessionFacts>("/api/v1/settings/session-profile",{headers:webHeaders,cache:"no-store"}),
+  generateProfile: (enabled:boolean|null) => reqJSON<SessionFacts>("/api/v1/settings/session-profile",{headers:webHeaders,method:enabled===null?"POST":"PUT",body:enabled===null?undefined:JSON.stringify({enabled})}),
+  repositories: () => reqJSON<RepositoryScan>("/api/v1/projects/repositories",{headers:webHeaders,cache:"no-store"}),
+  scanRepositories: (input:{action:string;node:string;root:string;paths?:string[]}) => reqJSON<RepositoryScan>("/api/v1/projects/repositories",{headers:webHeaders,method:"POST",body:JSON.stringify(input)}),
   settings: () => reqJSON<PersonalSettings>("/api/v1/settings", { headers: webHeaders }),
   saveSettings: (settings: PersonalSettings) =>
     reqJSON<PersonalSettings>("/api/v1/settings", { method: "PUT", headers: webHeaders, body: JSON.stringify(settings) }),

@@ -1,4 +1,3 @@
-import { ArchivedConversation } from "@/components/chat/Archive";
 import { useWorkStatus } from "@/lib/workStatus";
 import { threadActivity } from "@/components/chat/threadActivity";
 import {ThreadProgress} from "./ProgressPage";
@@ -145,12 +144,6 @@ function AssistantCopyButton({ text }: { text: string }) {
 }
 
 export function ChatPage() {
-  const {threadId}=useParams<{threadId?:string}>();
-  if(threadId?.startsWith("history_")) return <ArchivedConversation id={threadId.slice(8)}/>;
-  return <ActiveChat />;
-}
-
-function ActiveChat() {
   const { threadId } = useParams<{ threadId?: string }>();
   const [, navigate] = useLocation();
   const qc = useQueryClient();

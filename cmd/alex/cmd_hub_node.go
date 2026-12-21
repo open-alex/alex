@@ -23,7 +23,6 @@ import (
 
 	"github.com/open-alex/alex/internal/adapter"
 	"github.com/open-alex/alex/internal/domain"
-	"github.com/open-alex/alex/internal/history"
 	"github.com/open-alex/alex/internal/hub"
 	"github.com/open-alex/alex/internal/node"
 	"github.com/open-alex/alex/internal/protocol"
@@ -33,44 +32,11 @@ import (
 
 func runHubCmd(ctx context.Context, cfg appConfig, args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: alex hub <init|serve|backup|restore|import-v2>")
+		return fmt.Errorf("usage: alex hub <init|serve|backup|restore>")
 	}
 	switch args[0] {
 	case "help", "-h", "--help":
-		fmt.Println("usage: alex hub <init|serve|backup|restore|import-v2>")
-		return nil
-	case "import-v2":
-		fs := flag.NewFlagSet("hub import-v2", flag.ContinueOnError)
-		from := fs.String("source", "", "root of an offline Alex v2 hub containing db/alex.db and blobs")
-		withAccess := fs.Bool("owner-access", false, "preserve active interactive owner login verifiers outside the portable workspace")
-		if err := fs.Parse(args[1:]); err != nil {
-			return err
-		}
-		if *from == "" {
-			return fmt.Errorf("provide an offline --source directory")
-		}
-		lock, err := lockHubHome(cfg.Home)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = lock.Close() }()
-		stats, err := history.Import(ctx, *from, cfg.Home)
-		if err != nil {
-			return err
-		}
-		var tokens, sessions int
-		if *withAccess {
-			db, e := history.OpenSource(ctx, *from)
-			if e != nil {
-				return e
-			}
-			defer func() { _ = db.Close() }()
-			tokens, sessions, err = store.ImportWebAccess(ctx, db, cfg.Home)
-			if err != nil {
-				return err
-			}
-		}
-		printJSON(map[string]any{"history": stats, "owner_credentials": tokens, "owner_sessions": sessions})
+		fmt.Println("usage: alex hub <init|serve|backup|restore>")
 		return nil
 	case "init":
 		fs := flag.NewFlagSet("hub init", flag.ContinueOnError)
@@ -149,11 +115,6 @@ func runHubCmd(ctx context.Context, cfg appConfig, args []string) error {
 		for _, ln := range lns {
 			boundAddrs = append(boundAddrs, ln.Addr().String())
 		}
-		archived, e := history.Load(filepath.Join(cfg.Home, history.Path))
-		if e != nil && !os.IsNotExist(e) {
-			closeListeners(lns)
-			return fmt.Errorf("read historical conversations: %w", e)
-		}
 		var private *hub.PrivateWeb
 		if *origin != "" {
 			access, e := store.OpenWebAccess(ctx, cfg.Home)
@@ -179,7 +140,7 @@ func runHubCmd(ctx context.Context, cfg appConfig, args []string) error {
 			}
 		}
 		h := hub.New(st, vault, hub.Config{
-			History: archived, PrivateWeb: private,
+			PrivateWeb:  private,
 			ListenAddr:  boundAddrs[0],
 			ListenAddrs: boundAddrs,
 			HomeDir:     cfg.Home,
@@ -313,7 +274,7 @@ func runHubCmd(ctx context.Context, cfg appConfig, args []string) error {
 			printJSON(map[string]string{"backup": *out})
 			return nil
 		}
-		fmt.Printf("Private Hub bundle written: %s (SQLite, identity, knowledge Markdown, history, assets; keep recovery.key and login data separately)\n", *out)
+		fmt.Printf("Private Hub bundle written: %s (SQLite, identity, knowledge Markdown, assets; keep recovery.key and login data separately)\n", *out)
 		return nil
 
 	case "restore":

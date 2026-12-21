@@ -1,3 +1,4 @@
+import { RepositoryImport } from "./RepositoryImport";
 import { missionDisplay, useWorkStatus } from "@/lib/workStatus";
 import { threadActivity } from "@/components/chat/threadActivity";
 import {
@@ -208,6 +209,7 @@ function ProjectForm({
 }
 
 export function ProjectsPage() {
+  const [scan,setScan]=useState(false);
   const { projectId } = useParams<{ projectId?: string }>();
   const [dialog, setDialog] = useState<
     "create" | "edit" | "mission" | "link" | null
@@ -254,6 +256,8 @@ export function ProjectsPage() {
     <div className="min-w-0 flex-1 overflow-y-auto">
       <header className="flex h-12 items-center justify-between border-b border-[var(--hairline)] px-5">
         <h1 className="font-semibold">项目</h1>
+        <div className="flex items-center gap-2">
+        <Button size="sm" variant="secondary" onClick={()=>setScan(true)}>扫描仓库</Button>
         <Button
           size="sm"
           icon={<Plus size={15} />}
@@ -261,7 +265,9 @@ export function ProjectsPage() {
         >
           新建项目
         </Button>
+        </div>
       </header>
+      {scan&&<RepositoryImport nodes={nodes.data??[]} projects={list} onClose={()=>setScan(false)}/>}
       <div className="mx-auto max-w-[1150px] px-5 py-6 max-md:px-3">
         <Issue error={projects.error || missions.error || threads.error} />
         {projects.isLoading ? (

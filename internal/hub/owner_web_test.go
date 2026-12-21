@@ -5,12 +5,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/open-alex/alex/internal/history"
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -18,41 +18,31 @@ func privateTestHub(t *testing.T) *Hub {
 	t.Helper()
 	h := stagingHub(t)
 	dir := t.TempDir()
-	d, err := sql.Open("sqlite", filepath.Join(dir, "fixture.db"))
+	path := filepath.Join(dir, "owner-access.db")
+	if err := os.WriteFile(path, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	d, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = d.Close() }()
-	_, err = d.ExecContext(t.Context(), `CREATE TABLE users(id,tenant_id,role);
- INSERT INTO users VALUES('u','local','owner');
- CREATE TABLE access_tokens(id,token_hash,scopes_json,expires_at,revoked_at,run_id,matter_id,thread_id,turn_id,space_id,agent_id,user_id,tenant_id,name);
- CREATE TABLE sessions(session_hash,access_token_id,expires_at,revoked_at,user_id,tenant_id);`)
+	_, err = d.ExecContext(t.Context(), `CREATE TABLE owner_tokens(id TEXT PRIMARY KEY,hash TEXT UNIQUE NOT NULL,expires_at INTEGER NOT NULL);
+ CREATE TABLE owner_sessions(hash TEXT PRIMARY KEY,token_id TEXT NOT NULL REFERENCES owner_tokens(id),expires_at INTEGER NOT NULL);`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, tc := range []struct {
-		id, scope, run   string
-		expires, revoked any
-	}{
-		{"primary", "api:full", "", nil, nil}, {"root", "*", "", nil, nil},
-		{"automation", "channel:bridge", "", nil, nil}, {"run", "api:full", "run1", nil, nil},
-		{"old", "api:full", "", int64(1), nil}, {"off", "*", "", nil, int64(1)},
-	} {
-		_, err = d.ExecContext(t.Context(), `INSERT INTO access_tokens VALUES(?,?,?,?,?,?,'','','','','','u','local','interactive')`, tc.id, store.HashToken("test-"+tc.id), `["`+tc.scope+`"]`, tc.expires, tc.revoked, tc.run)
-		if err != nil {
+	for _, id := range []string{"primary", "root", "old"} {
+		var expiry int64
+		if id == "old" {
+			expiry = 1
+		}
+		if _, err = d.ExecContext(t.Context(), "INSERT INTO owner_tokens VALUES(?,?,?)", id, store.HashToken("test-"+id), expiry); err != nil {
 			t.Fatal(err)
 		}
-		_, err = d.ExecContext(t.Context(), `INSERT INTO sessions VALUES(?,?,?,NULL,'u','local')`, store.HashToken("session-"+tc.id), tc.id, time.Now().Add(time.Hour).UnixNano())
-		if err != nil {
+		if _, err = d.ExecContext(t.Context(), "INSERT INTO owner_sessions VALUES(?,?,?)", store.HashToken("session-"+id), id, time.Now().Add(time.Hour).UnixNano()); err != nil {
 			t.Fatal(err)
 		}
-	}
-	n, s, e := store.ImportWebAccess(t.Context(), d, dir)
-	if e != nil || n != 2 || s != 2 {
-		t.Fatalf("wrong login scope: %d %d %v", n, s, e)
-	}
-	if _, _, e = store.ImportWebAccess(t.Context(), d, dir); e == nil {
-		t.Fatal("overwrote current owner permissions")
 	}
 	a, e := store.OpenWebAccess(t.Context(), dir)
 	if e != nil {
@@ -63,10 +53,9 @@ func privateTestHub(t *testing.T) *Hub {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.cfg.History = &history.Archive{Threads: []history.Thread{{ID: "old", Title: "archived text"}}}
 	return h
 }
-func TestPrivateWebProtectsOwnerAndHistory(t *testing.T) {
+func TestPrivateWebProtectsOwner(t *testing.T) {
 	h := privateTestHub(t)
 	const from = "192.0.2.10:8443"
 	const origin = "https://alex.example.org"
@@ -87,27 +76,27 @@ func TestPrivateWebProtectsOwnerAndHistory(t *testing.T) {
 			}
 		})
 	}
-	for _, path := range []string{"/api/v1/threads", "/api/v1/nodes", "/api/v1/progress", "/api/v1/events", "/api/v1/history", "/api/v1/history/files/one", "/p/opaque", "/api/v1/search?q=archived"} {
+	for _, path := range []string{"/api/v1/threads", "/api/v1/nodes", "/api/v1/progress", "/api/v1/events", "/p/opaque", "/api/v1/search?q=example"} {
 		w := send("GET", path, "", "", nil)
-		if w.Code != 401 || strings.Contains(w.Body.String(), "archived text") {
+		if w.Code != 401 {
 			t.Fatalf("unauthorized %s: %d", path, w.Code)
 		}
 	}
 	if r := send("GET", "/", "", "", nil); r.Code != 200 || !strings.Contains(r.Body.String(), "登录 Alex") || !strings.Contains(r.Header().Get("Content-Security-Policy"), "frame-ancestors 'none'") {
 		t.Fatal("sign in unavailable")
 	}
-	if w := send("GET", "/api/v1/history", "", "session-primary", nil); w.Code != 200 || !strings.Contains(w.Body.String(), "archived text") {
+	if w := send("GET", "/api/v1/threads", "", "session-primary", nil); w.Code != 200 {
 		t.Fatal("existing session missing", w.Code)
 	}
-	if w := send("GET", "/api/v1/history", "", "", func(r *http.Request) { r.Header.Set("Authorization", "Bearer test-root") }); w.Code != 200 {
+	if w := send("GET", "/api/v1/threads", "", "", func(r *http.Request) { r.Header.Set("Authorization", "Bearer test-root") }); w.Code != 200 {
 		t.Fatal("owner token missing")
 	}
 	for _, name := range []string{"automation", "run", "old", "off"} {
-		w := send("GET", "/api/v1/history", "", "session-"+name, nil)
+		w := send("GET", "/api/v1/threads", "", "session-"+name, nil)
 		if w.Code != 401 {
 			t.Fatal("invalid old session", name, w.Code)
 		}
-		w = send("GET", "/api/v1/history", "", "", func(r *http.Request) { r.Header.Set("Authorization", "Bearer test-"+name) })
+		w = send("GET", "/api/v1/threads", "", "", func(r *http.Request) { r.Header.Set("Authorization", "Bearer test-"+name) })
 		if w.Code != 401 {
 			t.Fatal("invalid scope", name, w.Code)
 		}
@@ -150,20 +139,6 @@ func TestPrivateWebProtectsOwnerAndHistory(t *testing.T) {
 	}
 	if w = peerCall(h, "GET", "/api/v1/threads", "", loopbackPeer, func(r *http.Request) { r.Header.Set("X-Forwarded-For", "192.0.2.11") }); w.Code != 401 {
 		t.Fatal("forwarded request treated as local")
-	}
-}
-
-func TestHistoryNeverExposedToSpectators(t *testing.T) {
-	h := stagingHub(t)
-	h.cfg.History = &history.Archive{Threads: []history.Thread{{ID: "old", Title: "archived text"}}}
-	for _, p := range []string{"/api/v1/history", "/api/v1/history/records", "/api/v1/search?q=archived"} {
-		w := peerCall(h, "GET", p, "", remotePeer, func(r *http.Request) { r.Header.Set("X-Alex-Web", "1") })
-		if strings.Contains(w.Body.String(), "archived text") {
-			t.Error("archive exposed", p)
-		}
-	}
-	if w := peerCall(h, "POST", "/api/v1/history/threads/old", "", loopbackPeer, nil); w.Code != 405 {
-		t.Fatal("archive is writable")
 	}
 }
 

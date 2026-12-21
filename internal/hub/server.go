@@ -23,7 +23,6 @@ import (
 
 	"github.com/open-alex/alex/internal/adapter"
 	"github.com/open-alex/alex/internal/domain"
-	"github.com/open-alex/alex/internal/history"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/sag2"
 	"github.com/open-alex/alex/internal/store"
@@ -32,7 +31,6 @@ import (
 )
 
 type Config struct {
-	History      *history.Archive
 	PrivateWeb   *PrivateWeb
 	AllowedHosts []string
 	DefaultAgent string
@@ -48,6 +46,7 @@ type Config struct {
 // Hub coordinates routing, slot scheduling, sessions, approvals, mission revisions,
 // MCPGateway enforcement, and WSS control plane for registered Nodes.
 type Hub struct {
+	scanMu  sync.Mutex
 	store   *store.Store
 	vault   *store.Vault
 	slots   *SlotManager
@@ -808,6 +807,17 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 		return SendResult{}, err
 	}
 
+	if inputMsg.SenderType == "user" && !external && ag.Name == h.cfg.DefaultAgent && per.ID == ag.DefaultPersonaID && req.missionItemID == "" && req.HandoffFromSessionID == "" && !req.feishuQuoted {
+		proof := ""
+		if extensionOwner {
+			proof = "web"
+		} else if ownerDM {
+			proof = req.ownerBinding
+		}
+		if proof != "" {
+			_ = h.store.SetSystemState(ctx, profileSourceKey+string(inputMsg.ID), proof)
+		}
+	}
 	if priorSess != nil {
 		// Mid-turn steer when an active session matches this thread's node, harness, model, and effort.
 		if !req.ForceNewSession && priorSess.Status == domain.SessionRunning && priorSess.NodeID == node.ID &&
@@ -1826,8 +1836,6 @@ func (h *Hub) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/v1/web/access", h.webAccess)
 	mux.HandleFunc("/api/v1/progress", h.progressHTTP)
-	mux.HandleFunc("/api/v1/history", h.historyHTTP)
-	mux.HandleFunc("/api/v1/history/", h.historyHTTP)
 	mux.HandleFunc("/api/v1/projects/policy", h.projectPolicy)
 	mux.HandleFunc("/api/v1/settings", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/instructions", h.settingsHandler)
@@ -1837,6 +1845,7 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/settings/connectors", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/skills", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/skills/preview", h.settingsHandler)
+	mux.HandleFunc("/api/v1/settings/session-profile", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/knowledge/patrol", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/memories", h.settingsHandler)
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
@@ -2706,6 +2715,7 @@ func (h *Hub) Handler() http.Handler {
 	})
 
 	mux.HandleFunc("/api/v1/projects", h.projectsHandler)
+	mux.HandleFunc("/api/v1/projects/repositories", h.repositoryHandler)
 	mux.HandleFunc("/api/v1/projects/browse", h.browseProject)
 	mux.HandleFunc("/api/v1/missions", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
@@ -3061,12 +3071,6 @@ func (h *Hub) Handler() http.Handler {
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
-		}
-		if h.cfg.History != nil && h.historyOwner(r) && len(q) <= 512 {
-			rows := h.cfg.History.Rows(q)
-			for _, x := range rows[:min(len(rows), 10)] {
-				hits = append(hits, domain.Message{ID: domain.MessageID("history_" + x.ID + "_" + x.Match), ThreadID: domain.ThreadID("history_" + x.ID), SenderType: "旧版", Content: historyLabel(x), CreatedAt: x.Updated})
-			}
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"hits": hits})
 	})

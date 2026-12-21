@@ -130,7 +130,6 @@ Usage:
 
 Commands:
   version                          Show 3-part SemVer and protocol version
-  hub import-v2 --source DIR       Import conversations into a separate read-only archive
   hub init|serve|backup|restore    Initialize, run, backup, or restore Hub DB & AES Vault
   node pair|up|ls                  Pair compute nodes, run Node daemon, or list nodes
   doctor [--hub-url URL]           Check config, git, UDS dir, CLIs, Hub reachability & protocol

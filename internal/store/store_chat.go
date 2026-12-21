@@ -87,7 +87,7 @@ func (s *Store) GetThread(ctx context.Context, id domain.ThreadID) (domain.Threa
 	if err != nil {
 		return th, err
 	}
-	th.Title = legacyFeishuTitle(th.Title)
+	th.Title = publicMessageText(th.Title)
 	th.ID = domain.ThreadID(tid)
 	th.ChatID = domain.ChatID(cid)
 	th.AgentID = domain.AgentID(aid)
@@ -174,7 +174,7 @@ func (s *Store) queryThreads(ctx context.Context, query string, args ...any) ([]
 		if err := rows.Scan(&tid, &cid, &aid, &pid, &mid, &nid, &wid, &th.Title, &th.Status, &ss, &th.QueueRank, &cAt, &uAt); err != nil {
 			return nil, err
 		}
-		th.Title = legacyFeishuTitle(th.Title)
+		th.Title = publicMessageText(th.Title)
 		th.ID = domain.ThreadID(tid)
 		th.ChatID = domain.ChatID(cid)
 		th.AgentID = domain.AgentID(aid)
@@ -275,8 +275,8 @@ func (s *Store) GetSession(ctx context.Context, id domain.SessionID) (domain.Ses
 	sess.Status = domain.SessionStatus(st)
 	_ = json.Unmarshal([]byte(scopesJSON), &sess.ScopeRoots)
 	_ = json.Unmarshal([]byte(ledgerJSON), &sess.Ledger)
-	sess.Ledger.ActiveTask = legacyFeishuText(sess.Ledger.ActiveTask)
-	sess.Ledger.Objective = legacyFeishuTitle(sess.Ledger.Objective)
+	sess.Ledger.ActiveTask = publicMessageText(sess.Ledger.ActiveTask)
+	sess.Ledger.Objective = publicMessageText(sess.Ledger.Objective)
 	sess.CreatedAt = parseTime(cAt)
 	sess.UpdatedAt = parseTime(uAt)
 	return sess, nil
@@ -311,8 +311,8 @@ func (s *Store) ListSessionsByNode(ctx context.Context, nodeID domain.NodeID, li
 		sess.Status = domain.SessionStatus(st)
 		_ = json.Unmarshal([]byte(scopesJSON), &sess.ScopeRoots)
 		_ = json.Unmarshal([]byte(ledgerJSON), &sess.Ledger)
-		sess.Ledger.ActiveTask = legacyFeishuText(sess.Ledger.ActiveTask)
-		sess.Ledger.Objective = legacyFeishuTitle(sess.Ledger.Objective)
+		sess.Ledger.ActiveTask = publicMessageText(sess.Ledger.ActiveTask)
+		sess.Ledger.Objective = publicMessageText(sess.Ledger.Objective)
 		sess.CreatedAt = parseTime(cAt)
 		sess.UpdatedAt = parseTime(uAt)
 		out = append(out, sess)
@@ -392,6 +392,13 @@ func appendMessage(ctx context.Context, db messageWriter, m domain.Message) (dom
 	return m, err
 }
 
+// Never render connector-only model context as conversation content.
+func publicMessageText(s string) string {
+	if strings.Contains(s, "<external_data nonce=") {
+		return "[外部上下文已隐藏]"
+	}
+	return s
+}
 func (s *Store) GetMessageByExternalID(ctx context.Context, externalMsgID string) (domain.Message, error) {
 	var m domain.Message
 	var mid, cid, tid, sid, attJSON, cAt string
@@ -417,7 +424,9 @@ func (s *Store) GetMessageByExternalID(ctx context.Context, externalMsgID string
 		m.Content = ""
 	}
 	m.CreatedAt = parseTime(cAt)
-	readConversationMessage(&m)
+	if m.SenderType == "user" && (m.SenderID == "feishu" || m.SenderID == "handoff") {
+		m.Content = publicMessageText(m.Content)
+	}
 	return m, nil
 }
 
@@ -484,7 +493,9 @@ func (s *Store) MessageWindow(ctx context.Context, threadID domain.ThreadID, lim
 			m.Content = ""
 		}
 		m.CreatedAt = parseTime(cAt)
-		readConversationMessage(&m)
+		if m.SenderType == "user" && (m.SenderID == "feishu" || m.SenderID == "handoff") {
+			m.Content = publicMessageText(m.Content)
+		}
 		out = append(out, m)
 	}
 	return out, rows.Err()
@@ -495,12 +506,11 @@ func (s *Store) SearchMessagesFTS(ctx context.Context, query string, limit int) 
 		limit = 20
 	}
 	rows, err := s.reader.QueryContext(ctx,
-		`SELECT m.id, m.chat_id, m.thread_id, m.session_id, m.sender_type, m.sender_id, m.direction, m.content, m.external_msg_id, m.recalled, m.truncated, m.transcript_ref, m.token_estimate, m.created_at,
-		 CASE WHEN m.sender_type='user' AND m.sender_id IN ('feishu','handoff') AND instr(m.content, '<external_data nonce=') > 0
-		      THEN highlight(messages_fts,2,char(1),char(2)) ELSE '' END
+		`SELECT m.id, m.chat_id, m.thread_id, m.session_id, m.sender_type, m.sender_id, m.direction, m.content, m.external_msg_id, m.recalled, m.truncated, m.transcript_ref, m.token_estimate, m.created_at
 		 FROM messages_fts f
 		 JOIN messages m ON m.id = f.message_id
 		 WHERE messages_fts MATCH ? AND m.recalled = 0
+ AND NOT (m.sender_type='user' AND m.sender_id IN ('feishu','handoff') AND instr(m.content,'<external_data nonce=')>0)
 		 ORDER BY rtrim(m.created_at,'Z') DESC,m.rowid DESC`,
 		query,
 	)
@@ -511,9 +521,9 @@ func (s *Store) SearchMessagesFTS(ctx context.Context, query string, limit int) 
 	var out []domain.Message
 	for len(out) < limit && rows.Next() {
 		var m domain.Message
-		var mid, cid, tid, sid, cAt, highlighted string
+		var mid, cid, tid, sid, cAt string
 		var trInt, recInt int
-		if err := rows.Scan(&mid, &cid, &tid, &sid, &m.SenderType, &m.SenderID, &m.Direction, &m.Content, &m.ExternalMsgID, &recInt, &trInt, &m.TranscriptRef, &m.TokenEstimate, &cAt, &highlighted); err != nil {
+		if err := rows.Scan(&mid, &cid, &tid, &sid, &m.SenderType, &m.SenderID, &m.Direction, &m.Content, &m.ExternalMsgID, &recInt, &trInt, &m.TranscriptRef, &m.TokenEstimate, &cAt); err != nil {
 			return nil, err
 		}
 		m.ID = domain.MessageID(mid)
@@ -523,15 +533,6 @@ func (s *Store) SearchMessagesFTS(ctx context.Context, query string, limit int) 
 		m.Recalled = recInt != 0
 		m.Truncated = trInt != 0
 		m.CreatedAt = parseTime(cAt)
-		// Discard hits that only matched invisible history, before counting the limit.
-		raw := m.Content
-		readConversationMessage(&m)
-		if raw != m.Content {
-			start := strings.Index(raw, m.Content)
-			if start >= 0 && !hasVisibleMatch(highlighted, start, start+len(m.Content)) {
-				continue
-			}
-		}
 		out = append(out, m)
 	}
 	return out, rows.Err()

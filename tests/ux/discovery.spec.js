@@ -1,0 +1,112 @@
+import { test, expect, capture } from "./fixture.js";
+import { mkdir, symlink } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { join } from "node:path";
+const btn = (page, name) => page.getByRole("button", { name, exact: true });
+for (const width of [390, 1440]) {
+  test(
+    width + "px 从本人对话生成画像并检查来源，保存不扩大共用范围",
+    async ({ page }) => {
+      await page.setViewportSize({ width, height: 860 });
+      await page.goto("/settings");
+      await page.getByText("自动生成画像草稿", { exact: true }).click();
+      await expect(
+        page.getByRole("switch", { name: "自动生成画像草稿" }),
+      ).toBeChecked();
+      await page.goto("/c");
+      await page
+        .getByPlaceholder(/描述任务/)
+        .fill("以后叫我小林。我负责客户端开发。我习惯先听结论再看数据。");
+      await btn(page, "发送消息").click();
+      await expect(page.getByText(/ack: 以后叫我小林/)).toBeVisible();
+      const origin = page.url();
+      await page.goto("/settings");
+      await expect(page.getByText("小林", { exact: true })).toBeVisible();
+      await expect(page.getByLabel("我的称呼")).toHaveValue("");
+      await expect(
+        page.getByRole("link", { name: "查看原对话" }).first(),
+      ).toHaveAttribute("href", new URL(origin).pathname);
+      await btn(page, "采用所选内容").click();
+      await expect(page.getByLabel("我的称呼")).toHaveValue("小林");
+      await expect(page.getByLabel("沟通偏好", { exact: true })).toHaveValue(
+        /客户端开发/,
+      );
+      await expect(page.getByLabel("沟通偏好", { exact: true })).toHaveValue(
+        /先听结论/,
+      );
+      await btn(page, "保存设置").click();
+      await expect(page.getByRole("status")).toContainText("已保存");
+      await page.reload();
+      await expect(page.getByLabel("我的称呼")).toHaveValue("小林");
+      await expect(
+        page.getByRole("switch", { name: "在本人网页共用档案" }),
+      ).not.toBeChecked();
+      await page.getByText("自动生成画像草稿", { exact: true }).click();
+      await expect(
+        page.getByRole("switch", { name: "自动生成画像草稿" }),
+      ).not.toBeChecked();
+      await btn(page, "从会话生成").click();
+      await expect(page.getByText("小林", { exact: true })).toBeVisible();
+      await capture(page, "session-profile");
+    },
+  );
+  test(
+    width + "px 扫描授权根目录并批量导入仓库，重复扫描不新增项目",
+    async ({ page, hubHome, request }) => {
+      await page.setViewportSize({ width, height: 860 });
+      for (const name of [
+        "work/alpha",
+        "work/beta",
+        "node_modules/excluded",
+        ".hidden/excluded",
+      ]) {
+        const path = join(hubHome, name);
+        await mkdir(path, { recursive: true });
+        execFileSync("git", ["init", "-q", path]);
+      }
+      await symlink(join(hubHome, "work"), join(hubHome, "alias"));
+      await page.goto("/projects");
+      await btn(page, "扫描仓库").click();
+      await btn(page, "开始扫描").click();
+      await expect(page.getByText("alpha", { exact: true })).toBeVisible();
+      await expect(page.getByText("beta", { exact: true })).toBeVisible();
+      await expect(page.getByText("excluded", { exact: true })).toHaveCount(0);
+      await capture(page, "repository-scan");
+      await btn(page, "导入所选 2 个仓库").click();
+      await expect(page.getByText(/已导入 2 个/)).toBeVisible();
+      await btn(page, "开始扫描").click();
+      await expect(page.getByText("已关联", { exact: true })).toHaveCount(2);
+      await page.getByText("自动导入新仓库", { exact: true }).click();
+      await expect(
+        page.getByRole("switch", { name: "自动导入新仓库" }),
+      ).toBeChecked();
+      await page.reload();
+      await btn(page, "扫描仓库").click();
+      await expect(
+        page.getByRole("switch", { name: "自动导入新仓库" }),
+      ).toBeChecked();
+      await page.getByText("自动导入新仓库", { exact: true }).click();
+      await expect(page.getByText(/已停止自动导入/)).toBeVisible();
+      await page.reload();
+      await btn(page, "扫描仓库").click();
+      await btn(page, "开始扫描").click();
+      await expect(
+        page.getByRole("switch", { name: "自动导入新仓库" }),
+      ).not.toBeChecked();
+      const list = await (
+        await request.get("/api/v1/projects", {
+          headers: { "X-Alex-Web": "1" },
+        })
+      ).json();
+      expect(list.map((p) => p.name)).toEqual(["alpha", "beta"]);
+      expect(
+        list.every(
+          (p) =>
+            p.folders.length === 1 &&
+            p.folders[0].vcs === "git" &&
+            p.mission_ids.length === 0,
+        ),
+      ).toBeTruthy();
+    },
+  );
+}

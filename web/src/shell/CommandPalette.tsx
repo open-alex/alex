@@ -69,10 +69,7 @@ export function CommandPalette({ open, onOpenChange, onToggleTheme, onToggleSide
                 <Command.Item
                   key={hit.ID}
                   value={`fts-${hit.ID}-${hit.Content}`}
-                  onSelect={() => {
-                    const selected = hit.ThreadID.startsWith("history_") ? hit.ID.slice(hit.ThreadID.length + 1) : "";
-                    go("/c/" + hit.ThreadID + (selected ? "?reply="+encodeURIComponent(selected) : ""));
-                  }}
+                  onSelect={() => go("/c/" + hit.ThreadID)}
                   className="alex-cmdk-item"
                 >
                   <span className="truncate">{hit.Content}</span>

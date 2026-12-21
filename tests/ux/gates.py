@@ -15,6 +15,11 @@ required.update({key: [] for key in (
     "ReplayClaude", "ReplayCodex", "ReplayAgy", "ReplayPi",
 )})
 extra = {
+    "TestRepositoryWatchAcrossNode": "RepositoryWatch",
+    "TestGeneratedProfileSources": "ProfileSources",
+    "TestRepositoryScanScope": "RepositoryScan",
+    "TestRepositoryImportIdempotence": "RepositoryImport",
+    "TestPrivateConnectorContextNeverShown": "PrivateContext",
     "TestPreferenceModelBudget": "PreferenceBudget",
     "TestPreferenceReviewScopeAndRevocation": "PreferenceReview",
     "TestFeishuTwoBotsBoundaries": "ScopedBotDelivery",
@@ -41,10 +46,8 @@ extra = {
     "TestCodexNamedPermissions": "Alex3_CodexDefault",
     "TestCodexDarwinLaunchResolvesOnlyTheHelper": "Alex3_CodexHelper",
     "TestTierRespectsDefaultNodeAndSessionAffinity": "Alex3_TierPlacement",
-    "TestPortableHistoryIsReadOnly": "Alex3_Archive",
     "TestAlexCredentialPreviews": "Alex3_Redactions",
-    "TestPrivateWebProtectsOwnerAndHistory": "Alex3_PrivateWeb",
-    "TestHistoryNeverExposedToSpectators": "Alex3_HistoryScope",
+    "TestPrivateWebProtectsOwner": "Alex3_PrivateWeb",
     "TestMCPGatewayRemoteFSAndDaemonEndToEnd": "RemoteFS",
     "TestDMVerifiedReplayWithStaleTitle": "VerifiedDM",
     "TestScenariosV02/IntakeRouter_heuristic_jev_and_openai_small": "IntakeRouter",

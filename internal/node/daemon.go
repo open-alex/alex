@@ -639,10 +639,14 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		})
 		_ = d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Result: resBytes})
 
-	case protocol.MethodProjectDir:
+	case protocol.MethodProjectDir, protocol.MethodRepoScan:
 		select {
 		case d.dirSlots <- struct{}{}:
-			go d.serveProjectDir(ctx, c, msg)
+			if msg.Method == protocol.MethodRepoScan {
+				go d.serveRepoScan(ctx, c, msg)
+			} else {
+				go d.serveProjectDir(ctx, c, msg)
+			}
 		default:
 			return d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Error: &protocol.WireError{Code: -32003, Message: "目录查询繁忙，请稍后重试"}})
 		}

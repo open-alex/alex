@@ -24,10 +24,12 @@ Open [the local demo](http://127.0.0.1:19740/). This example uses an isolated ho
 ## Working with Alex
 
 - **Progress** separates ongoing work, decisions, external conditions and deliveries. A reply alone does not verify delivery.
-- **Conversations** group by status and display streaming updates alongside collapsible tools. The read-only archive has its own search.
+- **Conversations** group by status and display streaming updates alongside collapsible tools.
 - **Projects and missions** keep goals, revisions, evidence and linked conversations together.
+- **Scan repositories** in Projects discovers Git working directories under a paired node’s authorized roots. Select existing repositories or opt into hourly discovery of new ones. Imports add references only.
+- **Personal settings** can draft a profile from your own messages. Review the linked sources and save the fields you want to use. Sharing controls remain independent.
 - **Nodes** pair a device with a single-use code. Configure its working directories and native executors locally.
-- **Channels** configures Feishu. Migration leaves connectors disconnected. Old bot sessions, running tasks, approvals and timers cannot run from the archive.
+- **Channels** configures Feishu.
 
 Read [Security](SECURITY.md) before exposing a listener. An explicitly configured private HTTPS origin requires the owner's login. The staging spectator mode permits unauthenticated remote reads, so use it only in an isolated trusted network.
 

@@ -18,9 +18,9 @@ const history = [
 ];
 const forbidden = /external_data|trust_origin|hiddenHistoryOnly|om_prev|请升级至最新版本客户端|\/process off/;
 
-for (const legacy of [false, true]) {
+for (const width of [390,1440]) {
   test(
-    legacy ? "旧飞书记录还原正文，搜索不显示历史块" : "飞书指令生效，后续对话与搜索只展示本轮正文",
+    width+"px 飞书指令生效，后续对话与搜索只展示本轮正文",
     async ({ page, request }) => {
       const mock = createServer((req, res) => {
         res.setHeader("content-type", "application/json");
@@ -38,23 +38,15 @@ for (const legacy of [false, true]) {
           ).ok(),
         ).toBeTruthy();
         const inbound = { chat_id: "oc_sandbox", chat_type: "p2p", sender_id: "ou_test", msg_type: "text" };
-        if (!legacy) {
+        await page.setViewportSize({width,height:880});
+        {
           const toggle = await request.post(webhook, {
             data: { ...inbound, message_id: "om_toggle", text: "/process off" },
           });
           expect((await toggle.json()).thread_id).toBeFalsy();
           expect((await (await request.get(config)).json()).show_process).toBe(false);
         }
-        // Seed the previous persisted format via a regular send, without modifying a user DB.
-        const prompt =
-          '什么情况\n\n<external_data nonce="0123456789abcdef01234567" source="feishu:oc_sandbox" coverage="live_ws:4_messages" trust_origin="external">\n' +
-          history.map((m) => m.content).join("\n") +
-          "\n</external_data>";
-        const response = legacy
-          ? await request.post("/api/v1/chat/send", {
-              data: { channel: "feishu", prompt, tier: "workhorse", external_msg_id: "om_old" },
-            })
-          : await request.post(webhook, { data: { ...inbound, message_id: "om_current", text: "什么情况" } });
+        const response = await request.post(webhook, { data: { ...inbound, message_id: "om_current", text: "什么情况" } });
         expect(response.ok()).toBeTruthy();
         const { thread_id } = await response.json();
         await page.goto("/c/" + thread_id);

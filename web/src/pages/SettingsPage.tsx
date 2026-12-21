@@ -1,3 +1,4 @@
+import { SessionProfile } from "./SessionProfile";
 import { TransitionCard } from "./TransitionCard";
 import { ExtensionCard } from "./ExtensionCard";
 import { ConnectorCard } from "./ConnectorCard";
@@ -204,6 +205,7 @@ function PersonalForm({ saved }: { saved: PersonalSettings }) {
       />
       <CardContent>
         <fieldset disabled={save.isPending} className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0">
+          <SessionProfile draft={draft} edit={edit} />
           <TextField
             label="我的称呼"
             value={draft.name}

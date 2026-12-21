@@ -9,18 +9,16 @@ export { expect };
 
 // Never reuse an existing Hub or the operator's ALEX_HOME, even on retries.
 export const test = base.extend({
-  archiveSource: [false, {option:true}],
   hubHome: async ({}, use) => {
     const home = await realpath(await mkdtemp(join(tmpdir(), "alex-ux-")));
     try { await use(home); } finally { await rm(home, { recursive: true, force: true }); }
   },
-  baseURL: async ({hubHome: home,archiveSource}, use, info) => {
+  baseURL: async ({hubHome: home}, use, info) => {
     const binary = resolve(process.env.UX_BIN || "./bin/alex");
     const options = { cwd: home, env: { PATH: process.env.PATH, HOME: home, TMPDIR: tmpdir(), ALEX_HOME: home } };
     let child, log = "";
     try {
       execFileSync(binary, ["hub", "init"], options);
-      if(archiveSource)await (await import("./archive-fixture.js")).importArchive(home,binary,options);
       await mkdir(join(home,"nodes","local"),{recursive:true});
       await writeFile(join(home,"nodes","local","project-roots.json"),JSON.stringify([home]));
       child = spawn(binary, ["hub", "serve", "--addr", "127.0.0.1:0", "--local-harnesses", "fake"], options);

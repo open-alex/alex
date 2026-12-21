@@ -206,6 +206,10 @@ func (h *Hub) settingsHandler(w http.ResponseWriter, r *http.Request) {
 	h.settingsMu.Lock()
 	defer h.settingsMu.Unlock()
 	ctx := r.Context()
+	if r.URL.Path == "/api/v1/settings/session-profile" {
+		h.sessionProfileHandler(w, r)
+		return
+	}
 	if r.URL.Path == "/api/v1/settings/skills" {
 		h.skillSettings(w, r)
 		return
