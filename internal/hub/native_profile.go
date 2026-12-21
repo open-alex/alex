@@ -40,6 +40,7 @@ type modelReceipt struct {
 	Reused bool
 }
 type nativeJob struct {
+	LastVerified       []nativeReviewer
 	Summaries          []collab.Finding
 	MaterialCount      int
 	ThreadID           domain.ThreadID
@@ -511,6 +512,7 @@ func (h *Hub) runNative(ctx context.Context, s nativeJob, retry bool) {
 			return
 		}
 		if s.Reviewed {
+			s.LastVerified = slices.Clone(s.Reviewers)
 			s.rebuild(h.now(), true)
 		}
 	} else {

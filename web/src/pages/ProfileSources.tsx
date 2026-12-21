@@ -73,14 +73,42 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
   const nodes = useQuery({ queryKey: ["nodes"], queryFn: api.nodes });
   const online = (nodes.data || []).filter((n) => n.Status === "online");
   const names = new Map((nodes.data || []).map((n) => [n.ID, n.Name]));
+  const available = (k: string) =>
+    online.filter((n) =>
+      n.Harnesses?.some((h) => h.Harness === k && h.Status === "ready"),
+    );
+  const choices = (k: string, except = "") => {
+    const failed = job?.Receipts?.find(
+      (r) => r.Harness === k && r.Result.Problem,
+    )?.Node;
+    const proven = job?.LastVerified?.find((r) => r.Harness === k)?.Node;
+    const priority = (n: (typeof online)[number]) =>
+      n.ID === failed ? 3 : n.ID === proven ? 0 : n.Name === "local" ? 1 : 2;
+    return available(k)
+      .filter((n) => n.ID !== except)
+      .sort((x, y) => priority(x) - priority(y));
+  };
+  function selectModels() {
+    const primary = choices("codex").find((n) => choices("cc", n.ID).length);
+    const verifier = choices("cc", primary?.ID)[0];
+    setA(primary?.ID || "");
+    setB(verifier?.ID || "");
+    return !!primary && !!verifier;
+  }
+  const validModels =
+    !!a &&
+    !!b &&
+    a !== b &&
+    available("codex").some((n) => n.ID === a) &&
+    available("cc").some((n) => n.ID === b);
+  const failedModel = job?.Receipts?.find((r) => r.Result.Problem);
   const preview = useMutation({
     mutationFn: api.previewNative,
     onSuccess: (r) => {
       setChoose(r.Sources || []);
       setReview(false);
       setAutomatic(false);
-      setA(online[0]?.ID || "");
-      setB(online[1]?.ID || "");
+      selectModels();
     },
   });
   const change = useMutation({
@@ -156,9 +184,7 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
               setChoose(null);
               setBrowse(false);
               setExpanded(false);
-              setA(online[0]?.ID || "");
-              setB(online[1]?.ID || "");
-              setReview(online.length >= 2);
+              setReview(selectModels());
             } else {
               setExpanded(true);
               preview.mutate(days);
@@ -212,7 +238,7 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
           : running
             ? "正在读取会话或提炼摘要，完成后自动更新此档案。"
             : hasSources
-              ? (job?.Status === "partial" ? "部分来源未完成 · " : "") +
+              ? (job?.Status === "partial" ? "部分完成 · " : "") +
                 count +
                 " 个会话 · " +
                 (job?.Reviewed
@@ -224,8 +250,36 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
                 " 更新"
               : "可从已授权的 Codex 和 Claude Code 会话整理偏好、关注方向与工具。"}
       </p>
+      {job?.Status === "partial" &&
+        !!job.Reviewers?.length &&
+        !job.Reviewed && (
+          <p role="alert" className="text-[13px] text-[var(--ink-2)]">
+            {failedModel
+              ? (names.get(failedModel.Node) || failedModel.Node) +
+                " · " +
+                title(failedModel.Harness) +
+                " · " +
+                failedModel.Result.Problem
+              : "未取得两种不同模型认可且证据充分的摘要"}
+            。未写入本次推断。请检查来源或更换节点后重新生成。
+          </p>
+        )}
       {(change.error || q.error || preview.error || include.error) && (
         <p role="alert">
+          {job?.Status === "partial" &&
+            !!job.Reviewers?.length &&
+            !job.Reviewed && (
+              <p role="alert" className="text-[13px] text-[var(--ink-2)]">
+                {failedModel
+                  ? (names.get(failedModel.Node) || failedModel.Node) +
+                    " · " +
+                    title(failedModel.Harness) +
+                    " · " +
+                    failedModel.Result.Problem
+                  : "未取得两种不同模型认可且证据充分的摘要"}
+                。未写入本次推断。请检查来源或更换节点后重新生成。
+              </p>
+            )}
           {(change.error || q.error || preview.error || include.error)?.message}
         </p>
       )}
@@ -502,16 +556,25 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
                           i ? setB(e.target.value) : setA(e.target.value)
                         }
                       >
-                        {online.map((n) => (
+                        <option value="">选择可用节点</option>
+                        {available(k).map((n) => (
                           <option value={n.ID} key={n.ID}>
-                            {n.Name}
+                            {n.Name} ·{" "}
+                            {n.Harnesses?.find((h) => h.Harness === k)
+                              ?.Capabilities?.catalog?.default_model ||
+                              "默认模型"}
+                            {job?.LastVerified?.some(
+                              (r) => r.Node === n.ID && r.Harness === k,
+                            )
+                              ? " · 上次成功"
+                              : ""}
                           </option>
                         ))}
                       </select>
                     </label>
                   ))}
-                  {(!a || !b || a === b) && (
-                    <p role="alert">需要两台不同的在线节点</p>
+                  {!validModels && (
+                    <p role="alert">需要两台不同且执行器可用的在线节点</p>
                   )}
                 </>
               )}
@@ -526,7 +589,7 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
                   disabled={
                     pending ||
                     (!regenerate && !valid.length) ||
-                    (review && (!a || !b || a === b))
+                    (review && !validModels)
                   }
                   onClick={submit}
                 >

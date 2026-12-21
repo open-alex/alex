@@ -131,7 +131,7 @@ func (h *Hub) finishProfileReceipt(ctx context.Context, s nativeJob, saveErr err
 	}
 	for _, r := range s.Receipts {
 		if r.Result.Problem != "" {
-			parts = append(parts, "模型处理未完成，请在个人档案查看原因。")
+			parts = append(parts, fmt.Sprintf("%s 未完成，%s。请在个人档案中选择其他在线节点后重新生成。", r.Harness, r.Result.Problem))
 			continue
 		}
 		parts = append(parts, fmt.Sprintf("%s · %s · 输入 %d，输出 %d，采纳 %d 项。", r.Harness, r.Result.Model, r.Result.Input, r.Result.Output, len(r.Result.Accepted)))

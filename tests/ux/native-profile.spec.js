@@ -171,6 +171,63 @@ for (const width of [390, 1440]) {
       await expect(
         page.getByRole("switch", { name: "在本人网页共用档案" }),
       ).not.toBeChecked();
+      // The first online node failed. Prefer the previously verified pair,
+      // while still requiring an explicit per-run confirmation.
+      const pair = [
+        { Node: "primary", Harness: "codex" },
+        { Node: "verifier", Harness: "cc" },
+      ];
+      await page.route("**/api/v1/nodes", (route) =>
+        route.fulfill({
+          json: {
+            nodes: ["failed", "other", "verifier", "primary"].map((ID) => ({
+              ID,
+              Name: ID,
+              Status: "online",
+              Harnesses: ["codex", "cc"].map((Harness) => ({
+                Harness,
+                Status: "ready",
+                Capabilities: { catalog: { default_model: "demo-" + ID } },
+              })),
+            })),
+          },
+        }),
+      );
+      await page.route("**/api/v1/settings/native-profile", async (route) => {
+        const res = await route.fetch();
+        const job = await res.json();
+        await route.fulfill({
+          json: {
+            ...job,
+            Status: "partial",
+            LastVerified: pair,
+            Reviewers: pair,
+            Reviewed: false,
+            Receipts: [
+              {
+                Node: "failed",
+                Harness: "codex",
+                Result: { Model: "", Problem: "测试模型未响应" },
+              },
+            ],
+          },
+        });
+      });
+      await page.reload();
+      await expect(
+        page.getByRole("alert").filter({ hasText: "测试模型未响应" }),
+      ).toBeVisible();
+      await click("重新生成画像");
+      await expect(page.getByRole("combobox", { name: /Codex/ })).toHaveValue(
+        "primary",
+      );
+      await expect(
+        page.getByRole("combobox", { name: /Claude Code/ }),
+      ).toHaveValue("verifier");
+      await expect(
+        page.getByRole("button", { name: "确认使用模型生成" }),
+      ).toBeEnabled();
+      await click("取消");
     },
   );
 }
