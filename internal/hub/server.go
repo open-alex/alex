@@ -1544,6 +1544,13 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 		delete(h.turnPrompt, sess.ID)
 		depth := h.handoffDepth[sess.ID]
 		h.mu.Unlock()
+		if st == domain.SessionCompleted && savedPrompt.ownerBinding != "" && len(extractProfile(savedPrompt.text)) > 0 {
+			if since, _ := h.store.GetSystemState(ctx, profileAutoKey); since != "" {
+				if err := h.syncProfile(ctx); err != nil {
+					h.bus.Publish("profile.update.failed", map[string]string{"status": "needs_review"})
+				}
+			}
+		}
 		if savedPrompt.extensionOwner {
 			_ = h.hooks(ctx, "Stop", toolFinal)
 		}

@@ -26,10 +26,9 @@ Open [the local demo](http://127.0.0.1:19740/). This example uses an isolated ho
 - **Progress** separates ongoing work, decisions, external conditions and deliveries. A reply alone does not verify delivery.
 - **Conversations** group by status and display streaming updates alongside collapsible tools.
 - **Projects and missions** keep goals, revisions, evidence and linked conversations together.
-- **Cross-node profiles** in Settings read interactive Codex and Claude Code records on selected devices. Only fixed topic signals and source references leave the node. Optional independent review sends anonymous counts to two providers. Each review requires explicit selection. No model spending is scheduled.
+- **Personal profile** in Settings combines authorized Codex and Claude Code sessions across devices. Supported findings go directly into the editable profile. Manual edits take precedence. Expand the sources to check evidence, withdraw access, schedule updates, or include new first-person statements in Alex. Sharing is separate. Optional dual-model reviews require confirmation for each run and receive only anonymous counts.
 - **Repository inventory** in Projects groups checkouts and Git worktrees across devices by normalized origin. Confirm which repositories belong to a project. Only node-authorized roots are read.
 - **Scan repositories** in Projects discovers Git working directories under a paired node’s authorized roots. Select existing repositories or opt into hourly discovery of new ones. Imports add references only.
-- **Personal settings** can draft a profile from your own messages. Review the linked sources and save the fields you want to use. Sharing controls remain independent.
 - **Nodes** pair a device with a single-use code. Configure its working directories and native executors locally.
 - **Channels** configures Feishu.
 

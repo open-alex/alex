@@ -126,10 +126,10 @@ func (h *Hub) confirmedPreferences(ctx context.Context, id domain.AgentID, idx *
 	return result
 }
 func (h *Hub) profileGeneration(ctx context.Context, generation string) (string, error) {
-	if n, err := h.nativeState(ctx); err != nil {
+	var err error
+	generation, err = h.personalGeneration(generation)
+	if err != nil {
 		return "", err
-	} else if facts := n.effective(h.now()); len(facts) > 0 {
-		generation = domain.ComputeHash(generation, strings.Join(facts, "\n"))
 	}
 	var rev string
 	e := h.store.Reader().QueryRowContext(ctx, "SELECT coalesce(json_extract(value,'$.profile_version'),'') FROM system_state WHERE key=?||(SELECT id FROM agents WHERE name=?)", patrolKey, h.cfg.DefaultAgent).Scan(&rev)

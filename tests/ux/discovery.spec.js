@@ -9,9 +9,10 @@ for (const width of [390, 1440]) {
     async ({ page }) => {
       await page.setViewportSize({ width, height: 860 });
       await page.goto("/settings");
-      await page.getByText("自动生成画像草稿", { exact: true }).click();
+      await btn(page, "来源与更新记录").click();
+      await page.getByText("同时整理 Alex 本人对话", { exact: true }).click();
       await expect(
-        page.getByRole("switch", { name: "自动生成画像草稿" }),
+        page.getByRole("switch", { name: "同时整理 Alex 本人对话" }),
       ).toBeChecked();
       await page.goto("/c");
       await page
@@ -21,12 +22,13 @@ for (const width of [390, 1440]) {
       await expect(page.getByText(/ack: 以后叫我小林/)).toBeVisible();
       const origin = page.url();
       await page.goto("/settings");
-      await expect(page.getByText("小林", { exact: true })).toBeVisible();
-      await expect(page.getByLabel("我的称呼")).toHaveValue("");
+      await expect(page.getByLabel("我的称呼")).toHaveValue("小林");
+      await btn(page, "来源与更新记录").click();
+      await page.getByText("本人自述来源").click();
       await expect(
         page.getByRole("link", { name: "查看原对话" }).first(),
       ).toHaveAttribute("href", new URL(origin).pathname);
-      await btn(page, "采用所选内容").click();
+
       await expect(page.getByLabel("我的称呼")).toHaveValue("小林");
       await expect(page.getByLabel("沟通偏好", { exact: true })).toHaveValue(
         /客户端开发/,
@@ -34,6 +36,7 @@ for (const width of [390, 1440]) {
       await expect(page.getByLabel("沟通偏好", { exact: true })).toHaveValue(
         /先听结论/,
       );
+      await page.getByLabel("沟通偏好", { exact: true }).fill("本人手填的偏好");
       await btn(page, "保存设置").click();
       await expect(page.getByRole("status")).toContainText("已保存");
       await page.reload();
@@ -41,12 +44,15 @@ for (const width of [390, 1440]) {
       await expect(
         page.getByRole("switch", { name: "在本人网页共用档案" }),
       ).not.toBeChecked();
-      await page.getByText("自动生成画像草稿", { exact: true }).click();
+      await btn(page, "来源与更新记录").click();
+      await page.getByText("同时整理 Alex 本人对话", { exact: true }).click();
       await expect(
-        page.getByRole("switch", { name: "自动生成画像草稿" }),
+        page.getByRole("switch", { name: "同时整理 Alex 本人对话" }),
       ).not.toBeChecked();
-      await btn(page, "从会话生成").click();
-      await expect(page.getByText("小林", { exact: true })).toBeVisible();
+      await expect(page.getByLabel("我的称呼")).toHaveValue("");
+      await expect(page.getByLabel("沟通偏好", { exact: true })).toHaveValue(
+        "本人手填的偏好",
+      );
       await capture(page, "session-profile");
     },
   );

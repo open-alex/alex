@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 
 for (const width of [390, 1440]) {
   test(
-    width + "px 跨节点画像清点、合并、复用、撤权与遗忘",
+    width + "px 个人档案自动汇总所有授权会话，直接回读并保护手动修改",
     async ({ page, hubHome }) => {
       await page.setViewportSize({ width, height: 870 });
       const cwd = join(hubHome, "example");
@@ -68,13 +68,31 @@ for (const width of [390, 1440]) {
       await page.goto("/");
       if (width === 390) await click("更多页面");
       await page.getByRole("link", { name: "设置", exact: true }).click();
-      await click("清点各节点");
-      await expect(page.getByText(/本机用户/).first()).toBeVisible();
+      await expect(
+        page.getByRole("heading", { name: "个人档案", exact: true }),
+      ).toHaveCount(1);
+      await expect(page.getByText("跨节点画像", { exact: true })).toHaveCount(
+        0,
+      );
+      await page.getByLabel("我的称呼").fill("林舟");
+      await click("保存设置");
+      await expect(page.getByRole("status")).toContainText("已保存");
+      await click("从会话更新");
+      await expect(page.getByText(/设备账号/).first()).toBeVisible();
       await expect(
         page.getByRole("switch", { name: "双模型独立复核" }),
       ).not.toBeChecked();
-      await click("授权本机分析");
+      await click("确认并更新档案");
       await expect(page.getByText("已汇总", { exact: true })).toBeVisible();
+      const prefs = page.getByLabel("沟通偏好", { exact: true });
+      const focus = page.getByLabel("近期关注", { exact: true });
+      await expect(prefs).toHaveValue("先给结论，再解释依据");
+      await expect(focus).toHaveValue("界面设计与交互体验");
+      await page.reload();
+      await expect(prefs).toHaveValue("先给结论，再解释依据");
+      await expect(page.getByLabel("我的称呼")).toHaveValue("林舟");
+      await capture(page, "personal-profile");
+      await click("来源与更新记录");
       const row = page
         .locator("article")
         .filter({ hasText: "先给结论，再解释依据" });
@@ -85,14 +103,16 @@ for (const width of [390, 1440]) {
       await expect(row).toContainText("Codex");
       await expect(page.locator("main")).not.toContainText("qaPrivate");
       await expect(page.locator("main")).not.toContainText("数据库与存储");
-      await row.getByRole("button", { name: "固定到画像" }).click();
+      await row.getByRole("button", { name: "固定到档案" }).click();
       await expect(row).toContainText("取消固定");
       await row.getByRole("button", { name: "更正", exact: true }).click();
-      await page.getByLabel("更正画像内容").fill("简短列出结论和依据");
+      await page.getByLabel("更正档案内容").fill("简短列出结论和依据");
       await click("确认更正并固定");
       await expect(row).toContainText("简短列出结论和依据");
+      await expect(prefs).toHaveValue("简短列出结论和依据");
       await capture(page, "profile-sources");
       await page.reload();
+      await click("来源与更新记录");
       await expect(row).toContainText("取消固定");
       await expect(row).toContainText("简短列出结论和依据");
       await page.goto("/c");
@@ -100,10 +120,16 @@ for (const width of [390, 1440]) {
       await click("发送消息");
       await expect(page.getByText(/2\/2 个来源已完成/)).toBeVisible();
       await page.goto("/settings");
-      await click("增量更新");
+      await focus.fill("用户自己维护的关注方向");
+      await click("保存设置");
+      await expect(page.getByRole("status")).toContainText("已保存");
+      await click("从会话更新");
+      await click("来源与更新记录");
       await expect(page.getByText(/复用 2 个/)).toBeVisible();
       await row.getByRole("button", { name: "遗忘此项" }).click();
       await expect(row).toHaveCount(0);
+      await expect(prefs).toHaveValue("");
+      await expect(focus).toHaveValue("用户自己维护的关注方向");
       await page.getByRole("button", { name: "撤销来源" }).first().click();
       await expect(page.getByRole("button", { name: "撤销来源" })).toHaveCount(
         1,

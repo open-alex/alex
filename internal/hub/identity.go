@@ -56,6 +56,12 @@ func (h *Hub) ownerProfile(binding string) string {
 	if p.Style != "" {
 		lines = append(lines, "助理风格："+p.Style)
 	}
+	if p.Focus != "" {
+		lines = append(lines, "近期关注："+p.Focus)
+	}
+	if p.Tools != "" {
+		lines = append(lines, "常用工具："+p.Tools)
+	}
 	if len(lines) == 0 && p.Web {
 		return "未填写称呼，不要猜测。"
 	}
@@ -82,9 +88,6 @@ func (h *Hub) ownerTurnData(ctx context.Context, binding string, agent domain.Ag
 	profile := h.ownerProfile(binding)
 	if profile == "" {
 		return ownerContext{}
-	}
-	if native := h.nativeContext(ctx); len(native) > 0 {
-		profile += "\n原生会话画像（仅作背景，优先遵守本人手填档案）：" + strings.Join(native, "、")
 	}
 	var memories []string
 	if idx := h.gateway.sag2(); idx != nil {

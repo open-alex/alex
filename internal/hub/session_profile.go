@@ -17,7 +17,7 @@ import (
 // Save provenance, never a second copy of conversation text. Drafts are
 // derived from active, unrecalled owner messages and never used by dispatch.
 const profileSourceKey = "profile-source:"
-const profileAutoKey = "profile-auto-start"
+const profileAutoKey = "profile-authorized-statements-since"
 
 type profileFact struct {
 	Field  string `json:"field"`
@@ -155,6 +155,10 @@ func (h *Hub) sessionProfileHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		if h.store.SetSystemState(ctx, profileAutoKey, value) != nil {
 			http.Error(w, "无法保存画像选项", 500)
+			return
+		}
+		if _, err := h.syncProfileLocked(ctx); err != nil {
+			http.Error(w, "更新个人档案失败", 500)
 			return
 		}
 	default:

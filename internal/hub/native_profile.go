@@ -88,7 +88,13 @@ func (h *Hub) saveNative(ctx context.Context, s nativeJob) error {
 	if len(b) > 40<<20 {
 		return errors.New("画像证据超出上限，请缩短时间范围")
 	}
-	return h.store.SetSystemState(ctx, nativeKey, string(b))
+	if e := h.store.SetSystemState(ctx, nativeKey, string(b)); e != nil {
+		return e
+	}
+	if s.Status != "running" {
+		return h.syncProfile(ctx)
+	}
+	return nil
 }
 func publicNative(s nativeJob) nativeJob {
 	s.Sources = slices.Clone(s.Sources)
@@ -216,7 +222,7 @@ func (h *Hub) nativeHandler(w http.ResponseWriter, r *http.Request) {
 			s.Reviewers = nil
 			s.Digest = ""
 			s.Automatic = false
-			s.rebuild(h.now())
+			s.rebuild(h.now(), false)
 		}
 		s.Status = "stopped"
 	} else if h.native.active != "" {
@@ -316,7 +322,7 @@ func (h *Hub) nativeHandler(w http.ResponseWriter, r *http.Request) {
 				s.Reviewed = false
 				s.Receipts = nil
 				s.Digest = ""
-				s.rebuild(h.now())
+				s.rebuild(h.now(), false)
 			}
 		default:
 			http.Error(w, "操作无效", 400)
@@ -331,24 +337,40 @@ func (h *Hub) nativeHandler(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, publicNative(s))
 }
 
-func (s *nativeJob) rebuild(now time.Time) {
+func (s *nativeJob) rebuild(now time.Time, refreshing bool) {
 	all := map[string][]collab.Evidence{}
+	unavailable := map[string]bool{}
 	for _, row := range s.Sources {
 		if row.Inventory.Problem == "" {
 			all[row.key()] = row.Inventory.Evidence
+		} else if refreshing {
+			unavailable[row.key()] = true
 		}
 	}
 	old := map[string]int{}
 	for _, f := range s.Findings {
 		old[f.Key] = f.Support + f.Against
 	}
-	s.Findings = collab.Aggregate(all, now.Add(-time.Duration(s.Days)*24*time.Hour))
+	prior := s.Findings
+	cutoff := now.Add(-time.Duration(s.Days) * 24 * time.Hour)
+	s.Findings = collab.Aggregate(all, cutoff)
 	s.Changed = nil
 	for _, f := range s.Findings {
 		if old[f.Key] != f.Support+f.Against {
 			s.Changed = append(s.Changed, f.Key)
 		}
 		delete(old, f.Key)
+	}
+	// An offline device does not revoke an owner-confirmed preference.
+	// Never restore findings when a source was removed or its scope changed.
+	for _, f := range prior {
+		if _, missing := old[f.Key]; !missing || s.Decisions[f.Key] != "pin" || f.Last < cutoff.Unix() {
+			continue
+		}
+		if slices.ContainsFunc(f.Sources, func(source string) bool { return unavailable[source] }) {
+			s.Findings = append(s.Findings, f)
+			delete(old, f.Key)
+		}
 	}
 	for k := range old {
 		if s.Decisions[k] == "pin" {
@@ -424,7 +446,7 @@ func (h *Hub) runNative(ctx context.Context, s nativeJob, retry bool) {
 	if ctx.Err() != nil {
 		return
 	}
-	s.rebuild(h.now())
+	s.rebuild(h.now(), true)
 	stats := collab.Stats(s.Findings)
 	sig := collab.Digest(stats)
 	previous := s.Receipts
@@ -476,7 +498,9 @@ func (h *Hub) runNative(ctx context.Context, s nativeJob, retry bool) {
 	h.native.Lock()
 	defer h.native.Unlock()
 	if h.native.active == s.ID {
-		_ = h.saveNative(ctx, s)
+		if err := h.saveNative(ctx, s); err != nil && ctx.Err() == nil {
+			h.bus.Publish("profile.update.failed", map[string]string{"status": "needs_review"})
+		}
 	}
 }
 func (h *Hub) judgeNative(ctx context.Context, id string, r nativeReviewer, stats []collab.Stat) modelReceipt {
@@ -521,39 +545,8 @@ func (h *Hub) refreshNative(ctx context.Context) {
 	}
 }
 
-// Effective preferences are resolved from current evidence every time. A
-// manual setting always wins. Scope changes can therefore withdraw a claim.
-func (s nativeJob) effective(now time.Time) []string {
-	if s.Status == "running" || s.Status == "interrupted" {
-		return nil
-	}
-	var result []string
-	for _, f := range s.Findings {
-		decision := s.Decisions[f.Key]
-		if corrected := s.Corrections[f.Key]; decision == "pin" && corrected != "" && f.Last >= now.Add(-time.Duration(s.Days)*24*time.Hour).Unix() {
-			result = append(result, corrected)
-			continue
-		}
-		if decision == "reject" || decision == "forget" || f.Conflict || f.Support == 0 || f.Last < now.Add(-time.Duration(s.Days)*24*time.Hour).Unix() {
-			continue
-		}
-		auto := s.Automatic && s.Status == "done" && f.Grade == "近期关注" && s.agree(f.Key)
-		if decision == "pin" || auto {
-			result = append(result, f.Label)
-		}
-	}
-	return result
-}
 func (s nativeJob) agree(key string) bool {
 	return s.Reviewed && len(s.Receipts) == 2 && slices.Contains(s.Receipts[0].Result.Accepted, key) && slices.Contains(s.Receipts[1].Result.Accepted, key)
-}
-
-func (h *Hub) nativeContext(ctx context.Context) []string {
-	s, err := h.nativeState(ctx)
-	if err != nil {
-		return nil
-	}
-	return s.effective(h.now())
 }
 
 // Conversation shortcuts never broaden the last approved scope or authorize
@@ -564,7 +557,7 @@ func (h *Hub) nativeShortcut(ctx context.Context, q SendRequest) (string, bool) 
 	}
 	text := strings.TrimRight(strings.TrimSpace(q.Prompt), "！!。？?")
 	switch text {
-	case "更新我的画像", "更新我的用户画像", "更新跨节点画像", "扫描所有设备的会话并更新我的画像", "画像分析进度", "查看画像进度":
+	case "更新我的画像", "更新我的用户画像", "更新个人档案", "扫描所有设备的会话并更新我的画像", "画像分析进度", "查看画像进度":
 	default:
 		return "", false
 	}
@@ -577,9 +570,9 @@ func (h *Hub) nativeShortcut(ctx context.Context, q SendRequest) (string, bool) 
 	h.native.Lock()
 	defer h.native.Unlock()
 	s, e := h.nativeState(ctx)
-	const link = "[查看跨节点画像](/settings)"
+	const link = "[查看个人档案](/settings)"
 	if e != nil || len(s.Sources) == 0 {
-		return "请先在个人档案里清点节点并选择会话范围。" + link, true
+		return "请先在个人档案中选择会话来源。" + link, true
 	}
 	if strings.Contains(text, "进度") || h.native.active != "" {
 		done := 0
@@ -603,5 +596,5 @@ func (h *Hub) nativeShortcut(ctx context.Context, q SendRequest) (string, bool) 
 	if h.startNative(ctx, &s, false) != nil {
 		return "未能登记分析，请稍后重试。" + link, true
 	}
-	return "已按上次授权范围启动增量分析，本次不调用外部模型。" + link, true
+	return "正在按已授权的会话更新个人档案，完成后自动保存。本次不调用外部模型。" + link, true
 }

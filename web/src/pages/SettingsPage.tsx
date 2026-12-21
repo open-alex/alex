@@ -1,5 +1,4 @@
-import { NativeProfile } from "./NativeProfile";
-import { SessionProfile } from "./SessionProfile";
+import { ProfileSources } from "./ProfileSources";
 import { TransitionCard } from "./TransitionCard";
 import { ExtensionCard } from "./ExtensionCard";
 import { ConnectorCard } from "./ConnectorCard";
@@ -20,7 +19,7 @@ import {
 } from "lucide-react";
 import { SkillCard } from "./SkillCard";
 import { InstructionCard } from "./InstructionCard";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "wouter";
 import { api, type MemoryEntry, type PersonalSettings } from "@/api/client";
 import { Badge } from "@/components/affect/badge-clean";
@@ -179,34 +178,40 @@ function MemoryCard() {
 
 function PersonalForm({ saved }: { saved: PersonalSettings }) {
   const qc = useQueryClient();
-  const [draft, setDraft] = useState(saved);
+  const [edits, setDraft] = useState<PersonalSettings | null>(null);
+  const draft = edits ?? saved;
   const dirty =
     draft.name !== saved.name ||
     draft.preferences !== saved.preferences ||
     draft.style !== saved.style ||
+    draft.focus !== saved.focus ||
+    draft.tools !== saved.tools ||
     draft.web_enabled !== saved.web_enabled ||
     (draft.bind_feishu ?? saved.feishu_bound) !== saved.feishu_bound;
+  useEffect(() => {
+    if (!dirty) setDraft(null);
+  }, [dirty, edits]);
   const save = useMutation({
     mutationFn: api.saveSettings,
     onSuccess: (result) => {
-      setDraft(result);
+      setDraft(null);
       qc.setQueryData(profileKey, result);
     },
   });
   function edit(changes: Partial<PersonalSettings>) {
     save.reset();
-    setDraft((prev) => ({ ...prev, ...changes }));
+    setDraft((prev) => ({ ...(prev ?? saved), ...changes }));
   }
   return (
     <Card>
       <CardHeader
         title="个人档案"
         icon={<UserRound className={icon} />}
-        description="设置 Alex 如何称呼你、与你协作。"
+        description="根据已授权的会话自动整理，手动修改优先。"
       />
       <CardContent>
         <fieldset disabled={save.isPending} className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0">
-          <SessionProfile draft={draft} edit={edit} />
+          <ProfileSources dirty={dirty} />
           <TextField
             label="我的称呼"
             value={draft.name}
@@ -224,7 +229,6 @@ function PersonalForm({ saved }: { saved: PersonalSettings }) {
             maxLength={2000}
             placeholder="例如，使用中文，先说结论，再给依据。"
           />
-          <Link className="text-[13px] text-[var(--ink-2)] underline underline-offset-4" href="/knowledge">管理画像候选</Link>
           <TextArea
             label="助理风格"
             value={draft.style}
@@ -235,6 +239,10 @@ function PersonalForm({ saved }: { saved: PersonalSettings }) {
             placeholder="默认是工程参谋，保持独立判断，给出验证结果。"
             hint="补充你希望的协作方式。留空时沿用默认人格。"
           />
+          <TextArea label="近期关注" value={draft.focus ?? ""} onChange={(e) => edit({focus:e.target.value})}
+            minRows={2} maxRows={6} maxLength={1000} placeholder="近期重点推进的方向" />
+          <TextArea label="常用工具" value={draft.tools ?? ""} onChange={(e) => edit({tools:e.target.value})}
+            minRows={2} maxRows={5} maxLength={1000} placeholder="常用工具与技术栈" />
           <div className="border-t border-[var(--hairline)] pt-4">
             <Switch
               label="在本人网页共用档案"
@@ -275,7 +283,7 @@ function PersonalForm({ saved }: { saved: PersonalSettings }) {
             </span>
           ) : (
             <span role="status" className={hint}>
-              {dirty ? "有未保存的更改" : save.isSuccess ? "已保存，下轮生效" : "保存后从下一轮生效"}
+              {dirty ? "有未保存的更改" : save.isSuccess ? "已保存，下轮生效" : "会话更新自动保存，手动编辑后请保存设置"}
             </span>
           )}
           <div className="ml-auto flex items-center gap-2">
@@ -286,7 +294,7 @@ function PersonalForm({ saved }: { saved: PersonalSettings }) {
                 disabled={save.isPending}
                 onClick={() => {
                   save.reset();
-                  setDraft(saved);
+                  setDraft(null);
                 }}
               >
                 撤销更改
@@ -348,7 +356,6 @@ export function SettingsPage() {
             </Card>
           ) : profile.data ? (
             <div className="flex min-w-0 flex-col gap-4">
-              <NativeProfile />
               <PersonalForm saved={profile.data} />
               <InstructionCard />
             </div>

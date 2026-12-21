@@ -790,6 +790,8 @@ export interface RepositoryScan {
  watches:Record<string,{root:string;last:string;added:number;problem?:string}>
 }
 export interface PersonalSettings {
+  focus: string;
+  tools: string;
   name: string;
   preferences: string;
   style: string;

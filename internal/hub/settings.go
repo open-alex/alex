@@ -75,14 +75,18 @@ func (h *Hub) ownerBrowserRequest(r *http.Request) bool {
 const maxProfileBytes = 16384
 
 type personalSettings struct {
-	Name            string `json:"name" yaml:"name"`
-	Preferences     string `json:"preferences" yaml:"-"`
-	Style           string `json:"style" yaml:"style"`
-	Web             bool   `json:"web_enabled" yaml:"web_enabled"`
-	Revision        string `json:"revision" yaml:"-"`
-	Feishu          bool   `json:"feishu_bound" yaml:"-"`
-	FeishuAvailable bool   `json:"feishu_available" yaml:"-"`
-	BindFeishu      *bool  `json:"bind_feishu,omitempty" yaml:"-"`
+	Focus           string            `json:"focus" yaml:"focus,omitempty"`
+	Tools           string            `json:"tools" yaml:"tools,omitempty"`
+	Generated       map[string]string `json:"-" yaml:"generated,omitempty"`
+	Excluded        []string          `json:"-" yaml:"excluded,omitempty"`
+	Name            string            `json:"name" yaml:"name"`
+	Preferences     string            `json:"preferences" yaml:"-"`
+	Style           string            `json:"style" yaml:"style"`
+	Web             bool              `json:"web_enabled" yaml:"web_enabled"`
+	Revision        string            `json:"revision" yaml:"-"`
+	Feishu          bool              `json:"feishu_bound" yaml:"-"`
+	FeishuAvailable bool              `json:"feishu_available" yaml:"-"`
+	BindFeishu      *bool             `json:"bind_feishu,omitempty" yaml:"-"`
 	binding         string
 }
 
@@ -230,7 +234,7 @@ func (h *Hub) settingsHandler(w http.ResponseWriter, r *http.Request) {
 		h.memoryHandler(ctx, w, r)
 		return
 	}
-	current, err := h.readSettings()
+	current, err := h.syncProfileLocked(ctx)
 	if err != nil {
 		http.Error(w, errProfile.Error(), http.StatusInternalServerError)
 		return
@@ -251,7 +255,10 @@ func (h *Hub) settingsHandler(w http.ResponseWriter, r *http.Request) {
 		p.Name = strings.TrimSpace(p.Name)
 		p.Preferences = strings.TrimSpace(p.Preferences)
 		p.Style = strings.TrimSpace(p.Style)
-		if strings.ContainsAny(p.Name, "\r\n") || utf8.RuneCountInString(p.Name) > 64 || utf8.RuneCountInString(p.Preferences) > 2000 || utf8.RuneCountInString(p.Style) > 1000 {
+		p.Focus = strings.TrimSpace(p.Focus)
+		p.Tools = strings.TrimSpace(p.Tools)
+		p.retainManualEdits(current)
+		if strings.ContainsAny(p.Name, "\r\n") || utf8.RuneCountInString(p.Name) > 64 || utf8.RuneCountInString(p.Preferences) > 2000 || utf8.RuneCountInString(p.Style) > 1000 || utf8.RuneCountInString(p.Focus) > 1000 || utf8.RuneCountInString(p.Tools) > 1000 {
 			http.Error(w, "称呼、偏好或助理风格超出长度限制", http.StatusBadRequest)
 			return
 		}
