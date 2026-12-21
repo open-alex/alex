@@ -147,6 +147,8 @@ const HUMAN_TOOL_MAP: Record<string, LocalToolMeta> = {
   alex_history_search: { displayName: "检索对话历史", category: "history", isInternal: true },
   alex_thread_list: { displayName: "查看对话列表", category: "history", isInternal: true },
   alex_thread_search: { displayName: "检索历史消息", category: "history", isInternal: true },
+  alex_extension_list: { displayName: "查看授权工具", category: "tool", isInternal: true },
+  alex_extension_call: { displayName: "调用授权工具", category: "tool", isInternal: true },
   alex_kb_search: { displayName: "检索知识库", category: "knowledge", isInternal: true },
   alex_kb_read: { displayName: "读取知识文档", category: "knowledge", isInternal: true },
   alex_kb_write: { displayName: "写入知识库", category: "knowledge", isInternal: true },

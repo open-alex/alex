@@ -17,6 +17,8 @@ var internalToolLabels = map[string]ToolLabel{
 	"alex_history_search":    {DisplayName: "检索对话历史", Category: "history", IsInternal: true},
 	"alex_thread_list":       {DisplayName: "查看对话列表", Category: "history", IsInternal: true},
 	"alex_thread_search":     {DisplayName: "检索历史消息", Category: "history", IsInternal: true},
+	"alex_extension_list":    {DisplayName: "查看授权工具", Category: "tool", IsInternal: true},
+	"alex_extension_call":    {DisplayName: "调用授权工具", Category: "tool", IsInternal: true},
 	"alex_kb_search":         {DisplayName: "检索知识库", Category: "knowledge", IsInternal: true},
 	"alex_kb_read":           {DisplayName: "读取知识文档", Category: "knowledge", IsInternal: true},
 	"alex_kb_write":          {DisplayName: "写入知识库", Category: "knowledge", IsInternal: true},
