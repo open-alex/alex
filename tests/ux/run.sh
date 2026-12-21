@@ -17,6 +17,7 @@ trap 'rm -rf -- "$scratch"' EXIT
 cp tests/ux/mbp.sh tests/ux/gates.py "$scratch/"
 mkdir "$scratch/ux"
 cp tests/ux/{*.js,package*.json} "$scratch/ux/"
+cp docs/design/prototypes/managed.html "$scratch/ux/"
 bash tests/ux/build.sh "$scratch" 2>&1 | tee "$out/build.log"
 cd "$scratch"
 # Preserve the exact candidate for a separately authorized deployment.

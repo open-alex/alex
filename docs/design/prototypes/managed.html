@@ -1,0 +1,1779 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <title>Alex · 记忆与能力 | 交互预览</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        --ink: #1c2728;
+        --muted: #647374;
+        --line: #e1e7e5;
+        --green: #086754;
+        --mint: #e5f4ee;
+        --bg: #f6f8f7;
+        --soft: #f1f4f3;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font:
+          14px/1.65 -apple-system,
+          BlinkMacSystemFont,
+          "PingFang SC",
+          "Microsoft Yahei",
+          sans-serif;
+      }
+      button,
+      input,
+      select,
+      textarea {
+        font: inherit;
+        color: inherit;
+      }
+      button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        border: 1px solid var(--line);
+        border-radius: 9px;
+        padding: 8px 13px;
+        background: white;
+        cursor: pointer;
+        font-weight: 540;
+        line-height: 1.45;
+      }
+      button:hover {
+        background: var(--soft);
+      }
+      button:focus-visible,
+      input:focus-visible,
+      textarea:focus-visible,
+      select:focus-visible {
+        outline: 3px solid #78c6b4;
+        outline-offset: 2px;
+      }
+      button:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+      svg {
+        flex: none;
+        width: 17px;
+        height: 17px;
+        stroke: currentColor;
+        fill: none;
+        stroke-width: 1.65;
+        stroke-linejoin: round;
+        stroke-linecap: round;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-size: 27px;
+        letter-spacing: -0.8px;
+      }
+      h2 {
+        font-size: 19px;
+        letter-spacing: -0.4px;
+      }
+      h3 {
+        font-size: 15px;
+      }
+      p {
+        color: var(--muted);
+        margin-top: 5px;
+      }
+      small,
+      .small {
+        font-size: 12px;
+        color: var(--muted);
+      }
+      strong {
+        font-weight: 620;
+      }
+      .primary {
+        background: var(--green);
+        border-color: transparent;
+        color: white;
+      }
+      .primary:hover {
+        background: #054d40;
+      }
+      .quiet {
+        border: 0;
+        background: transparent;
+        color: var(--muted);
+        padding: 7px 9px;
+      }
+      .link {
+        border: 0;
+        color: var(--green);
+        padding: 5px 0;
+        background: transparent;
+      }
+      .link:hover {
+        background: transparent;
+        text-decoration: underline;
+      }
+      .danger {
+        color: #ae3939;
+      }
+      .row,
+      .spread,
+      .brand,
+      .bar,
+      .actions,
+      .navitem {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .spread,
+      .bar {
+        justify-content: space-between;
+      }
+      .row,
+      .spread,
+      .actions {
+        flex-wrap: wrap;
+      }
+      .actions {
+        margin-top: 22px;
+      }
+      aside {
+        position: fixed;
+        inset: 0 auto 0 0;
+        width: 220px;
+        padding: 26px 15px;
+        background: #fff;
+        border-right: 1px solid var(--line);
+        display: flex;
+        flex-direction: column;
+        overflow: auto;
+        z-index: 2;
+      }
+      .brand {
+        font-weight: 700;
+        font-size: 22px;
+        letter-spacing: -0.7px;
+        margin: 0 11px 12px;
+      }
+      .logo {
+        height: 32px;
+        width: 32px;
+        background: #103d36;
+        border-radius: 10px;
+        display: grid;
+        place-items: center;
+        color: #fff;
+      }
+      .logo svg {
+        width: 24px;
+        height: 24px;
+      }
+      nav small {
+        display: block;
+        margin: 27px 12px 8px;
+        font-weight: 550;
+      }
+      .navitem {
+        border: 0;
+        background: transparent;
+        width: 100%;
+        padding: 11px 13px;
+        text-align: left;
+        justify-content: flex-start;
+        color: #4b5959;
+        margin-bottom: 3px;
+        gap: 12px;
+      }
+      .navitem.selected {
+        color: var(--green);
+        background: var(--mint);
+        font-weight: 640;
+      }
+      .navitem span {
+        margin-left: auto;
+        font-size: 12px;
+      }
+      .bottom {
+        margin-top: auto;
+        padding: 26px 10px 0;
+      }
+      .bottom .row {
+        border-top: 1px solid var(--line);
+        padding: 17px 0 0;
+        flex-wrap: nowrap;
+      }
+      .avatar {
+        display: grid;
+        place-items: center;
+        color: #30544e;
+        background: #dfece7;
+        border-radius: 50%;
+        width: 34px;
+        height: 34px;
+        font-weight: 630;
+      }
+      main {
+        margin-left: 220px;
+        min-width: 0;
+      }
+      .bar {
+        height: 66px;
+        padding: 0 4%;
+        border-bottom: 1px solid var(--line);
+        font-size: 13px;
+        background: #fff;
+      }
+      .bar .row {
+        gap: 8px;
+      }
+      #page {
+        max-width: 1200px;
+        margin: 0 auto;
+        padding: 32px 4% 65px;
+      }
+      .intro {
+        margin-bottom: 25px;
+      }
+      .intro p {
+        margin: 2px 0 0;
+      }
+      .panel {
+        padding: 23px;
+        background: #fff;
+        border: 1px solid var(--line);
+        border-radius: 15px;
+        min-width: 0;
+        box-shadow: 0 2px 5px #1b493405;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1.45fr) minmax(285px, 1fr);
+        gap: 20px;
+        align-items: start;
+      }
+      .stack {
+        display: grid;
+        gap: 16px;
+        min-width: 0;
+      }
+      .stack > * {
+        min-width: 0;
+      }
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        color: var(--green);
+        background: var(--mint);
+        border-radius: 6px;
+        padding: 3px 8px;
+        font-size: 12px;
+        font-weight: 560;
+      }
+      .pill.warn {
+        background: #fff3df;
+        color: #915a13;
+      }
+      .pill.grey {
+        background: var(--soft);
+        color: var(--muted);
+      }
+      .pill svg {
+        height: 13px;
+        width: 13px;
+      }
+      .dot {
+        width: 7px;
+        height: 7px;
+        background: #25a883;
+        border-radius: 50%;
+        display: inline-block;
+      }
+      .tabs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin: 15px 0 10px;
+      }
+      .tabs button {
+        font-size: 13px;
+        padding: 7px 11px;
+      }
+      .tabs .active {
+        background: #243c38;
+        color: white;
+        border-color: transparent;
+      }
+      .item {
+        display: flex;
+        gap: 13px;
+        align-items: center;
+        border: 0;
+        background: transparent;
+        width: 100%;
+        padding: 17px 0;
+        text-align: left;
+        border-radius: 0;
+        border-bottom: 1px solid var(--line);
+        justify-content: flex-start;
+        line-height: 1.55;
+      }
+      .item:last-child {
+        border-bottom: 0;
+      }
+      .item.selected,
+      .item:hover {
+        background: #f3f9f6;
+      }
+      .item.selected {
+        box-shadow: inset 3px 0 var(--green);
+      }
+      .item.selected,
+      .item:hover {
+        border-radius: 9px;
+      }
+      .item .glyph {
+        margin-left: 9px;
+      }
+      .item > svg {
+        margin-right: 7px;
+        color: #788986;
+      }
+      .flex {
+        min-width: 0;
+        flex: 1;
+        overflow-wrap: anywhere;
+      }
+      .item small,
+      .item strong {
+        display: block;
+      }
+      .item small {
+        margin-top: 4px;
+      }
+      .glyph {
+        display: inline-grid;
+        place-items: center;
+        width: 35px;
+        height: 35px;
+        border-radius: 10px;
+        color: #19705b;
+        background: #e9f5ef;
+        flex: none;
+      }
+      .glyph.blue {
+        color: #4765a2;
+        background: #edf1fd;
+      }
+      .glyph.amber {
+        color: #9a6719;
+        background: #fcf1df;
+      }
+      .glyph.grey {
+        color: #667474;
+        background: var(--soft);
+      }
+      .box {
+        background: var(--bg);
+        padding: 16px;
+        border-radius: 10px;
+        margin-top: 16px;
+        overflow-wrap: anywhere;
+      }
+      .box p {
+        color: var(--ink);
+        white-space: pre-wrap;
+      }
+      .rule {
+        padding: 15px 0;
+        border-bottom: 1px solid var(--line);
+        overflow-wrap: anywhere;
+      }
+      .rule:last-child {
+        border: 0;
+      }
+      .rule small {
+        display: block;
+      }
+      .rule strong {
+        display: block;
+        margin-top: 3px;
+      }
+      .field {
+        display: grid;
+        gap: 7px;
+        font-weight: 550;
+        margin-top: 18px;
+      }
+      input:not([type="checkbox"]),
+      textarea,
+      select {
+        background: #fff;
+        border: 1px solid #d4ddda;
+        padding: 10px 12px;
+        width: 100%;
+        min-width: 0;
+        border-radius: 9px;
+        font-weight: 400;
+      }
+      textarea {
+        resize: vertical;
+        min-height: 100px;
+      }
+      input[type="checkbox"] {
+        width: 17px;
+        height: 17px;
+        accent-color: var(--green);
+        flex: none;
+        margin: 2px 0;
+      }
+      .check {
+        cursor: pointer;
+        display: flex;
+        gap: 11px;
+        align-items: flex-start;
+        padding: 16px 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .check small {
+        display: block;
+      }
+      .search {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        border: 1px solid #d5dddb;
+        border-radius: 9px;
+        color: var(--muted);
+        padding: 0 12px;
+        margin-bottom: 16px;
+      }
+      .search input:not([type="checkbox"]) {
+        border: none;
+        padding: 9px 0;
+        color: var(--ink);
+      }
+      #list {
+        min-width: 0;
+      }
+      #detail {
+        position: sticky;
+        top: 16px;
+      }
+      .bodytext {
+        font-size: 17px;
+        line-height: 1.8;
+        margin: 15px 0 21px;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      .note {
+        background: #eef5f2;
+        border: 1px solid #d9eae3;
+        color: #365c4f;
+        border-radius: 11px;
+        display: flex;
+        align-items: flex-start;
+        gap: 11px;
+        padding: 14px 16px;
+        margin: 16px 0;
+      }
+      .note svg {
+        margin-top: 3px;
+      }
+      .timeline {
+        padding-left: 14px;
+        margin: 12px 0 0 5px;
+        border-left: 1px solid #d3dfda;
+      }
+      .timeline div {
+        position: relative;
+        padding: 0 0 14px;
+        overflow-wrap: anywhere;
+      }
+      .timeline div:before {
+        content: "";
+        position: absolute;
+        left: -19px;
+        top: 6px;
+        border-radius: 50%;
+        width: 9px;
+        height: 9px;
+        background: #9eb7ae;
+        box-shadow: 0 0 0 3px white;
+      }
+      .timeline div:first-child:before {
+        background: var(--green);
+      }
+      .timeline small {
+        display: block;
+        margin-bottom: 3px;
+      }
+      .timeline div:last-child {
+        padding-bottom: 0;
+      }
+      dialog {
+        margin: auto;
+        border: 0;
+        border-radius: 17px;
+        padding: 24px;
+        width: min(490px, 93vw);
+        max-height: 88dvh;
+        color: var(--ink);
+        box-shadow: 0 24px 70px #0f30252e;
+        overflow-wrap: anywhere;
+      }
+      dialog::backdrop,
+      #shade {
+        background: #162d2947;
+        backdrop-filter: blur(2px);
+      }
+      #shade {
+        display: none;
+        position: fixed;
+        inset: 0;
+        z-index: 1;
+      }
+      #toast {
+        position: fixed;
+        bottom: 26px;
+        left: 50%;
+        transform: translateX(-50%);
+        width: max-content;
+        max-width: 90%;
+        color: white;
+        background: #203934;
+        font-weight: 520;
+        padding: 11px 19px;
+        border-radius: 10px;
+        z-index: 5;
+        pointer-events: none;
+      }
+      #toast:empty,
+      .mobile {
+        display: none;
+      }
+      .faint {
+        color: var(--muted);
+      }
+      .empty {
+        padding: 35px 0;
+        text-align: center;
+        color: var(--muted);
+      }
+      @media (max-width: 1050px) {
+        aside {
+          width: 184px;
+          padding-inline: 10px;
+        }
+        main {
+          margin-left: 184px;
+        }
+        .grid {
+          gap: 14px;
+        }
+        .panel {
+          padding: 17px;
+        }
+        .item {
+          gap: 8px;
+        }
+      }
+      @media (max-width: 900px) {
+        main {
+          margin: 0;
+        }
+        aside {
+          width: 242px;
+          display: none;
+        }
+        body.menu aside {
+          display: flex;
+        }
+        body.menu #shade {
+          display: block;
+        }
+        .mobile {
+          display: inline-flex;
+        }
+        .desktop {
+          display: none;
+        }
+        .bar {
+          padding: 0 14px;
+          height: 56px;
+        }
+        .bar .row {
+          gap: 4px;
+        }
+        .grid {
+          grid-template-columns: 1fr;
+        }
+        #detail {
+          position: static;
+        }
+        #page {
+          padding: 20px 16px 48px;
+        }
+        h1 {
+          font-size: 23px;
+        }
+        .intro {
+          margin-bottom: 19px;
+        }
+        .intro p {
+          font-size: 13px;
+        }
+        .panel {
+          padding: 16px;
+        }
+        .item .glyph {
+          margin-left: 6px;
+        }
+        .item {
+          padding: 15px 0;
+        }
+        .item > svg {
+          margin-right: 2px;
+        }
+        .tabs {
+          gap: 4px;
+        }
+        .tabs button {
+          padding: 7px 9px;
+        }
+        .row,
+        .spread,
+        .actions {
+          gap: 8px;
+        }
+        .primary,
+        button {
+          min-height: 39px;
+        }
+        .link {
+          min-height: 34px;
+        }
+        input,
+        select,
+        textarea {
+          font-size: 16px;
+        }
+        .bar .quiet {
+          font-size: 12px;
+        }
+        .actions button {
+          flex: auto;
+        }
+        #toast {
+          bottom: 14px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="shade" data-action="menu"></div>
+    <aside>
+      <div class="spread">
+        <div class="brand">
+          <span class="logo"
+            ><svg viewBox="0 0 24 24">
+              <path d="M4 19 12 4l8 15M8 14h8M12 17v4" /></svg></span
+          >Alex
+        </div>
+        <button class="mobile quiet" data-action="menu" aria-label="收起导航">
+          ×
+        </button>
+      </div>
+      <nav aria-label="管理导航"></nav>
+      <div class="bottom">
+        <div class="row">
+          <span class="avatar">A</span>
+          <div><strong>主助理</strong><br /><small>本人空间 · 演示</small></div>
+        </div>
+      </div>
+    </aside>
+    <main>
+      <header class="bar">
+        <div class="row" id="crumb"></div>
+        <div class="row">
+          <span class="pill warn">交互原型</span
+          ><button data-action="reset" class="quiet">重置演示</button>
+        </div>
+      </header>
+      <div id="page"></div>
+    </main>
+    <dialog aria-labelledby="modalTitle"></dialog>
+    <div id="toast" role="status"></div>
+    <script>
+      const paths = {
+        book: "M12 6Q8 3 3 5v14q5-2 9 1 4-3 9-1V5q-5-2-9 1v14",
+        user: "M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21v-2c0-7 16-7 16 0v2",
+        clock: "M3 12a9 9 0 1 0 2-6L3 8m0-5v5h5m4-1v5l3 2",
+        rule: "M5 3h14v18H5zM9 8h6m-6 4h6m-6 4h3",
+        skills: "M12 2l10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5",
+        node: "M3 4h18v12H3zM8 21h8m-4-5v5",
+        run: "M3 12h4l3-8 4 16 3-8h4",
+        shield: "M12 2l8 3v6c0 5-3 8-8 11-5-3-8-6-8-11V5zM8 11l3 3 5-5",
+        search: "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6",
+        menu: "M4 6h16M4 12h16M4 18h16",
+        right: "M9 6l6 6-6 6",
+        back: "M15 6l-6 6 6 6",
+        edit: "M4 16 16 4l4 4L8 20H4zM13 7l4 4",
+        add: "M5 12h14M12 5v14",
+        check: "M4 12l5 5L20 6",
+        import: "M12 3v12M7 10l5 5 5-5M4 16v4h16v-4",
+        close: "M6 6l12 12M6 18 18 6",
+        link: "M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2",
+      };
+      const $ = (s) => document.querySelector(s),
+        icon = (k) =>
+          '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="' +
+          paths[k] +
+          '"/></svg>';
+      const esc = (v) =>
+        String(v)
+          .replaceAll("&", "&amp;")
+          .replaceAll("<", "&lt;")
+          .replaceAll(">", "&gt;")
+          .replaceAll('"', "&quot;");
+      const btn = (action, label, cls = "", ico = "") =>
+        '<button data-action="' +
+        action +
+        '" class="' +
+        cls +
+        '">' +
+        (ico ? icon(ico) : "") +
+        label +
+        "</button>";
+      const pill = (label, tone = "") =>
+        '<span class="pill ' + tone + '">' + label + "</span>";
+      const rule = (label, body) =>
+        '<div class="rule"><small>' +
+        label +
+        "</small><strong>" +
+        esc(body) +
+        "</strong></div>";
+      const field = (label, id, value, multi = false) =>
+        '<label class="field">' +
+        label +
+        (multi
+          ? '<textarea id="' +
+            id +
+            '" maxlength="2000">' +
+            esc(value) +
+            "</textarea>"
+          : '<input id="' +
+            id +
+            '" maxlength="64" value="' +
+            esc(value) +
+            '">') +
+        "</label>";
+      const check = (id, label, hint, on) =>
+        '<label class="check"><input type="checkbox" id="' +
+        id +
+        '" ' +
+        (on ? "checked" : "") +
+        '><span class="flex"><strong>' +
+        label +
+        "</strong><small>" +
+        hint +
+        "</small></span></label>";
+      const intro = (title, sub, action = "") =>
+        '<div class="spread intro"><div><h1>' +
+        title +
+        "</h1><p>" +
+        sub +
+        "</p></div>" +
+        action +
+        "</div>";
+      const note = (t) =>
+        '<div class="note">' + icon("shield") + "<div>" + t + "</div></div>";
+      const pair = (a, b) =>
+        '<div class="grid"><section class="panel">' +
+        a +
+        '</section><section class="panel">' +
+        b +
+        "</section></div>";
+      const item = (
+        action,
+        title,
+        sub,
+        ic,
+        tone = "",
+        tag = "",
+        selected = false,
+      ) =>
+        '<button class="item ' +
+        (selected ? "selected" : "") +
+        '" data-action="' +
+        action +
+        '"><span class="glyph ' +
+        tone +
+        '">' +
+        icon(ic) +
+        '</span><span class="flex"><strong>' +
+        esc(title) +
+        "</strong><small>" +
+        esc(sub) +
+        "</small></span>" +
+        tag +
+        icon("right") +
+        "</button>";
+      const pages = {
+        book: "知识库",
+        clock: "维护记录",
+        user: "个人档案",
+        rule: "全局指令",
+        skills: "能力管理",
+        shield: "身份与授权",
+        node: "节点环境",
+        run: "执行详情",
+      };
+      const channels = ["飞书本人私聊", "本机网页", "飞书群聊"];
+      const nodes = [
+        "工作站 · macOS",
+        "笔记本 · macOS",
+        "开发机 · Linux",
+        "计算节点 · Linux",
+      ];
+      const compact = matchMedia("(max-width:900px)");
+      let page = "book",
+        selected = 0,
+        group = "全部",
+        query = "",
+        detail = false,
+        channel = 0,
+        node = 0;
+      let records = [
+        [
+          "团队例会时间",
+          "记忆",
+          "例会安排在每周五 10:00。",
+          "飞书本人私聊",
+          "12 月 18 日 · 你说「每周五上午十点开例会」。",
+          "book",
+          "",
+        ],
+        [
+          "交付前的检查清单",
+          "文档",
+          "提交前核对变更范围、测试结果与回滚入口，发布后回读线上版本。",
+          "项目 · 星河",
+          "项目约定 · 评审通过的第 3 版。",
+          "rule",
+          "blue",
+        ],
+        [
+          "开发环境地址",
+          "记忆",
+          "两份部署记录指向不同环境，确认前不用于回答。",
+          "节点回执",
+          "旧地址已过期。最近一次部署记录尚未确认。",
+          "node",
+          "amber",
+        ],
+        [
+          "资料如何对外引用",
+          "共享",
+          "对外引用只提供已公开的标题和链接，隐藏内部记录与个人信息。",
+          "公开答疑",
+          "知识管理员批准共享的第 2 版。",
+          "link",
+          "blue",
+        ],
+        [
+          "搜索改版复盘",
+          "归档",
+          "统一了搜索入口，保留了旧版筛选条件的迁移记录。",
+          "事项归档",
+          "项目 · 星河 / 搜索改版验收。",
+          "clock",
+          "grey",
+        ],
+      ].map(([title, kind, text, source, evidence, ic, tone], i) => ({
+        title,
+        kind,
+        text,
+        source,
+        evidence,
+        ic,
+        tone,
+        state: i === 2 ? "待核实" : i === 4 ? "已归档" : "有效",
+        history: [],
+      }));
+      let owner = "",
+        web = false,
+        dm = false,
+        versions = ["使用中文交流，结论优先。\n修改后说明验证结果与未完成项。"],
+        activity = [
+          "检查完成 · 一条开发环境记录待核实",
+          "已归档搜索改版复盘 · 来源为已完成事项",
+        ];
+      let caps = [
+        {
+          name: "项目复盘",
+          type: "Skill",
+          sub: "梳理项目交付和遗留问题",
+          stage: "已启用",
+        },
+        {
+          name: "文档搜索",
+          type: "MCP",
+          sub: "仅可搜索与阅读已授权文档",
+          stage: "已启用",
+        },
+        {
+          name: "发布前检查",
+          type: "Hook",
+          sub: "检查变更范围，无权代批",
+          stage: "未启用",
+        },
+        {
+          name: "报告导出",
+          type: "插件",
+          sub: "生成报告，禁止自动外发",
+          stage: "未启用",
+        },
+      ];
+      let selectedCap = 0,
+        sourceNode = 0,
+        botScope = "本人助理",
+        blocked = false;
+      const allowed = () => (channel === 0 ? dm : channel === 1 ? web : false);
+      const answer = () =>
+        channel === 2
+          ? "这是群聊，不会披露个人档案。"
+          : !owner
+            ? "尚未设置个人档案，请先填写希望我如何称呼你。"
+            : !allowed()
+              ? channel === 0
+                ? "当前私聊未绑定个人档案。"
+                : "已关闭本机网页共用。"
+              : "你希望我称呼你为「" + owner + "」。";
+      const tabButtons = (values, value, prefix) =>
+        '<div class="tabs">' +
+        values
+          .map((name, i) =>
+            btn(prefix + ":" + i, name, name === value ? "active" : "quiet"),
+          )
+          .join("") +
+        "</div>";
+      const groups = ["全部", "记忆", "文档", "共享", "归档", "回收区"];
+      function visible() {
+        return records
+          .map((r, i) => ({ ...r, i }))
+          .filter(
+            (r) =>
+              (group === "回收区"
+                ? r.deleted
+                : !r.deleted && (group === "全部" || group === r.kind)) &&
+              [r.title, r.text, r.source]
+                .join(" ")
+                .toLowerCase()
+                .includes(query.toLowerCase()),
+          );
+      }
+      function library() {
+        return (
+          intro(
+            "知识库",
+            "管理主助理可引用的记忆、项目文档和归档。",
+            btn("new", "添加记忆", "primary", "add"),
+          ) +
+          '<div class="grid"><section class="panel" id="catalog"><label class="search">' +
+          icon("search") +
+          '<input aria-label="搜索知识" placeholder="搜索标题、内容或来源" value="' +
+          esc(query) +
+          '"></label>' +
+          tabButtons(groups, group, "group") +
+          '<div id="list"></div></section><section id="detail" class="panel"></section></div>'
+        );
+      }
+      function list() {
+        const rows = visible();
+        if (!rows.some((r) => r.i === selected)) selected = rows[0]?.i ?? -1;
+        $("#list").innerHTML =
+          rows
+            .map((r) =>
+              item(
+                "record:" + r.i,
+                r.title,
+                r.kind + " · " + r.source,
+                r.ic,
+                r.tone,
+                r.deleted
+                  ? pill("已忘记", "grey")
+                  : r.state === "待核实"
+                    ? pill(r.state, "warn")
+                    : "",
+                r.i === selected,
+              ),
+            )
+            .join("") || '<div class="empty">没有匹配的记录</div>';
+        $("#catalog").hidden = compact.matches && detail;
+        $("#detail").hidden = compact.matches && !detail;
+        const r = records[selected];
+        $("#detail").innerHTML = !r
+          ? '<div class="empty">选择一条记录查看详情</div>'
+          : (compact.matches ? btn("back", "返回知识库", "link", "back") : "") +
+            '<div class="spread"><small>' +
+            r.kind +
+            " · " +
+            (r.kind === "共享" ? "可对外" : "仅本人") +
+            "</small>" +
+            pill(
+              r.deleted ? "已忘记" : r.state,
+              r.deleted || r.state === "已归档"
+                ? "grey"
+                : r.state === "待核实"
+                  ? "warn"
+                  : "",
+            ) +
+            "</div>" +
+            '<h2 style="margin-top:20px">' +
+            esc(r.title) +
+            '</h2><div class="bodytext">' +
+            esc(r.text) +
+            "</div>" +
+            (r.deleted
+              ? note("已移出检索和自动引用。可在 24 小时内撤销。") +
+                btn("undo", "撤销忘记", "primary")
+              : '<div class="row">' +
+                btn(
+                  "edit",
+                  r.state === "待核实" ? "核实并纠正" : "纠正",
+                  "primary",
+                  "edit",
+                ) +
+                btn("source", "查看来源", "", "link") +
+                btn("forget", "忘记", "quiet danger") +
+                "</div>") +
+            '<div class="rule"></div><h3 style="margin:18px 0 13px">变更历史</h3><div class="timeline">' +
+            [r.text, ...r.history]
+              .map(
+                (v, i) =>
+                  "<div><small>" +
+                  (i
+                    ? "已替代"
+                    : r.deleted
+                      ? "已停止引用"
+                      : r.state === "有效"
+                        ? "当前版本"
+                        : r.state) +
+                  " · " +
+                  (i === r.history.length ? esc(r.source) : "本人更正") +
+                  "</small>" +
+                  (i
+                    ? esc(v)
+                    : r.history.length
+                      ? "本次更正已保存"
+                      : esc(r.evidence)) +
+                  "</div>",
+              )
+              .join("") +
+            "</div>" +
+            (!r.deleted && r.kind === "记忆"
+              ? '<div class="box"><strong>回答预览</strong><p>' +
+                (r.state === "有效"
+                  ? esc(r.text)
+                  : "信息有冲突，需要先核实。") +
+                "</p>" +
+                btn("rebuild", "模拟重建索引", "link", "clock") +
+                "</div>"
+              : "");
+      }
+      function profile() {
+        return (
+          intro("个人档案", "档案仅在已授权的本人入口中使用。") +
+          pair(
+            "<h2>本人资料</h2>" +
+              field("我的称呼", "name", owner) +
+              check("dm", "绑定飞书本人私聊", "仅限已验证的本人身份", dm) +
+              check("web", "在本机网页共用", "不影响群聊或其他身份", web) +
+              '<div class="actions">' +
+              btn("saveProfile", "保存档案", "primary") +
+              btn("to:book", "管理长期记忆", "link") +
+              "</div>",
+            "<h2>身份回答预览</h2>" +
+              tabButtons(channels, channels[channel], "channel") +
+              '<div class="box"><small>我是谁？</small><p>' +
+              esc(answer()) +
+              "</p></div>" +
+              note("由 Hub 直接回答，无外部查询、无技能审批。") +
+              btn("to:run", "查看执行详情", "link", "run"),
+          )
+        );
+      }
+      function instructions() {
+        return (
+          intro(
+            "全局指令",
+            "主助理 · 本人范围。示例变更仅在此页面生效。",
+            btn("importRule", "从 Markdown 导入", "", "import"),
+          ) +
+          pair(
+            '<div class="spread"><h2>协作规则</h2>' +
+              pill("版本 " + versions.length) +
+              "</div>" +
+              field("Markdown 原文", "prompt", versions.at(-1), true) +
+              '<div class="actions">' +
+              btn("reviewRule", "预览变更", "primary") +
+              btn("to:shield", "检查适用范围", "link") +
+              "</div>",
+            "<h2>版本历史</h2>" +
+              versions
+                .map(
+                  (v, i) =>
+                    '<div class="rule"><small>版本 ' +
+                    (i + 1) +
+                    (i === versions.length - 1 ? " · 当前" : "") +
+                    "</small><p>" +
+                    esc(v) +
+                    "</p>" +
+                    (i < versions.length - 1
+                      ? btn("rollback:" + i, "回滚到此版本", "link")
+                      : "") +
+                    "</div>",
+                )
+                .reverse()
+                .join(""),
+          )
+        );
+      }
+      function capabilities() {
+        const c = caps[selectedCap];
+        return (
+          intro(
+            "能力管理",
+            "统一选择技能、工具与扩展，节点按授权加载。",
+            btn("import", "从已有环境导入", "primary", "import"),
+          ) +
+          pair(
+            caps
+              .map((v, i) =>
+                item(
+                  "cap:" + i,
+                  v.name,
+                  v.type,
+                  v.type === "Skill" ? "skills" : "link",
+                  i % 2 ? "blue" : "",
+                  pill(v.stage, v.stage === "已启用" ? "" : "grey"),
+                  i === selectedCap,
+                ),
+              )
+              .join(""),
+            '<div class="spread"><h2>' +
+              esc(c.name) +
+              "</h2>" +
+              pill(c.type, "grey") +
+              "</div><p>" +
+              esc(c.sub) +
+              "</p>" +
+              rule("来源", c.from || "Hub 能力库") +
+              rule(
+                "使用范围",
+                c.stage === "已启用"
+                  ? "本人助理 · 已验证私聊与本机网页"
+                  : "尚未分配",
+              ) +
+              rule(
+                "权限",
+                c.type === "Hook" ? "可阻止操作，不可批准" : "仅限已授权资料",
+              ) +
+              '<div class="actions">' +
+              btn(
+                "toggle",
+                c.stage === "已启用" ? "撤销授权" : "审核并启用",
+                c.stage === "已启用" ? "danger" : "primary",
+              ) +
+              btn("to:node", "查看节点环境", "link") +
+              "</div>",
+          )
+        );
+      }
+      function render() {
+        const nav = Object.keys(pages);
+        $("nav").innerHTML = nav
+          .map(
+            (key, i) =>
+              (i === 0
+                ? "<small>记忆与知识</small>"
+                : i === 2
+                  ? "<small>助理设置</small>"
+                  : i === 6
+                    ? "<small>运行与核验</small>"
+                    : "") +
+              btn(
+                "to:" + key,
+                pages[key],
+                "navitem " + (key === page ? "selected" : ""),
+                key,
+              ),
+          )
+          .join("");
+        $("#crumb").innerHTML =
+          btn("menu", "菜单", "quiet mobile", "menu") +
+          '<span class="desktop faint">主助理</span>' +
+          icon("right") +
+          "<strong>" +
+          pages[page] +
+          "</strong>";
+        let html;
+        if (page === "book") html = library();
+        if (page === "user") html = profile();
+        if (page === "rule") html = instructions();
+        if (page === "skills") html = capabilities();
+        if (page === "clock")
+          html =
+            intro("维护记录", "最近一次增量检查 · 仅处理变化的内容。") +
+            pair(
+              "<h2>最近变化</h2>" +
+                activity
+                  .map(
+                    (s, i) =>
+                      '<div class="rule"><small>' +
+                      (i === 0 ? "最近" : "较早") +
+                      "</small>" +
+                      esc(s) +
+                      "</div>",
+                  )
+                  .join(""),
+              "<h2>需要核实</h2>" +
+                (records[2].state === "待核实" && !records[2].deleted
+                  ? item(
+                      "record:2",
+                      "开发环境地址",
+                      "来源有冲突，已暂停引用",
+                      "node",
+                      "amber",
+                    )
+                  : "<p>没有待核实的记录。</p>") +
+                rule("巡检计划", "每天查增量 · 每周查冲突 · 每月演练恢复") +
+                rule("本轮模型用量", "0 token") +
+                btn("patrol", "模拟再次巡检", "link", "clock"),
+            );
+        if (page === "shield")
+          html =
+            intro(
+              "身份与授权",
+              "同一主助理，根据已验证来源收窄知识与工具范围。",
+            ) +
+            pair(
+              "<h2>身份组合</h2>" +
+                tabButtons(["本人助理", "群聊助理"], botScope, "bot") +
+                rule("Agent", "主助理") +
+                rule(
+                  "Persona",
+                  botScope === "本人助理" ? "工程参谋" : "公开答疑",
+                ) +
+                rule(
+                  "可见知识",
+                  botScope === "本人助理"
+                    ? "本人授权的知识与共享文档"
+                    : "仅可对外的共享文档",
+                ),
+              "<h2>有效能力</h2>" +
+                (botScope === "本人助理"
+                  ? caps
+                      .filter((c) => c.stage === "已启用")
+                      .map((c) => rule(c.type, c.name))
+                      .join("") || "<p>没有已启用能力</p>"
+                  : note("群聊不继承本人技能、档案和原生会话。")) +
+                btn("to:skills", "调整能力", "link"),
+            );
+        if (page === "node")
+          html =
+            intro(
+              "节点环境",
+              "核对每台设备实际加载的能力。个人终端配置保持不变。",
+            ) +
+            pair(
+              nodes
+                .map((n, i) =>
+                  item(
+                    "node:" + i,
+                    n,
+                    "Codex · 托管环境",
+                    "node",
+                    "blue",
+                    blocked && i === 2 ? pill("待同步", "warn") : pill("一致"),
+                    i === node,
+                  ),
+                )
+                .join(""),
+              "<h2>" +
+                nodes[node] +
+                "</h2>" +
+                rule("个人全局指令与 Skills", "已隔离") +
+                rule("业务指令", "版本 " + versions.length) +
+                rule(
+                  "实际加载",
+                  blocked && node === 2
+                    ? "版本不符，停止派发"
+                    : caps
+                        .filter((c) => c.stage === "已启用")
+                        .map((c) => c.name)
+                        .join("、") || "无",
+                ) +
+                note("登录由本机保管。会话不自动继承个人工具与脚本。") +
+                btn(
+                  "sync",
+                  blocked ? "重新同步开发机" : "模拟开发机版本不符",
+                  "link",
+                  "node",
+                ),
+            );
+        if (page === "run")
+          html =
+            intro("执行详情", "模拟本轮的身份识别、资料来源和工具调用。") +
+            pair(
+              "<h2>我是谁？</h2>" +
+                tabButtons(channels, channels[channel], "channel") +
+                '<div class="box"><p>' +
+                esc(answer()) +
+                "</p></div>" +
+                btn("to:user", "检查个人档案", "link"),
+              "<h2>本轮配置</h2>" +
+                rule("回答路径", "Hub 本地处理 · 未启动执行器") +
+                rule(
+                  "实际引用",
+                  allowed() && owner ? "本人已确认的称呼" : "未读取私人资料",
+                ) +
+                rule("外部查询 / 工具调用 / 审批", "0 / 0 / 0") +
+                rule("跳过的来源", "宿主机技能、共享知识检索、设备用户名"),
+            );
+        $("#page").innerHTML =
+          html +
+          '<p class="small" style="margin-top:20px">仅使用演示数据，刷新后复原。请勿输入真实凭据。</p>';
+        if (page === "book") {
+          list();
+          $(".search input").oninput = (e) => {
+            query = e.target.value;
+            list();
+          };
+        }
+      }
+      const modal = $("dialog");
+      let timer;
+      function notify(text) {
+        clearTimeout(timer);
+        $("#toast").textContent = text;
+        timer = setTimeout(() => ($("#toast").textContent = ""), 2700);
+      }
+      function show(title, body, action = "", label = "确定", danger = false) {
+        modal.innerHTML =
+          '<div class="spread"><h2 id="modalTitle">' +
+          title +
+          "</h2>" +
+          btn("close", "关闭", "quiet", "close") +
+          "</div>" +
+          body +
+          '<p id="error" class="danger" role="alert"></p>' +
+          (action
+            ? '<div class="actions">' +
+              btn(action, label, danger ? "danger" : "primary") +
+              btn("close", "取消") +
+              "</div>"
+            : "");
+        if (!modal.open) modal.showModal();
+        modal.scrollTop = 0;
+      }
+      function goto(key) {
+        if (key === "book") {
+          group = "全部";
+          query = "";
+        }
+        page = key;
+        detail = false;
+        document.body.classList.remove("menu");
+        render();
+        scrollTo(0, 0);
+      }
+      function done(text) {
+        if (modal.open) modal.close();
+        activity.unshift(text);
+        render();
+        notify(text);
+      }
+      function error(t) {
+        $("#error").textContent = t;
+      }
+      let pendingRule = "",
+        effectiveImport = [];
+      const imports = [
+        {
+          name: "知识检索",
+          type: "Skill",
+          sub: "提供资料检索步骤，依赖文档搜索 MCP",
+        },
+        {
+          name: "团队事项",
+          type: "MCP",
+          sub: "仅提供查询权限，使用本地登录引用",
+        },
+        {
+          name: "提交检查",
+          type: "Hook",
+          sub: "提交前执行检查脚本，需独立授权",
+        },
+        { name: "周报整理", type: "插件", sub: "包含技能与模板，跳过私有脚本" },
+      ];
+      function importPreview() {
+        show(
+          "从已有环境导入",
+          '<p>先选来源，再预览权限。这里使用模拟清单，不会扫描真实设备。</p><label class="field">来源节点<select id="origin">' +
+            nodes
+              .map(
+                (n, i) =>
+                  '<option value="' +
+                  i +
+                  '" ' +
+                  (sourceNode === i ? "selected" : "") +
+                  ">" +
+                  n +
+                  "</option>",
+              )
+              .join("") +
+            "</select></label>" +
+            imports
+              .map((x, i) =>
+                check("import" + i, x.name + " · " + x.type, x.sub, i === 0),
+              )
+              .join("") +
+            '<p class="small">个人指令可从「全局指令」单独导入。</p>',
+          "diff",
+          "预览差异",
+        );
+      }
+      function reviewRule(value) {
+        if (!value.trim()) {
+          notify("请填写指令内容");
+          return;
+        }
+        pendingRule = value.trim();
+        show(
+          "预览指令变更",
+          '<div class="box"><small>当前版本</small><p>' +
+            esc(versions.at(-1)) +
+            '</p></div><div class="box"><small>新版本 · 仅本人</small><p>' +
+            esc(pendingRule) +
+            "</p></div><p>下一轮使用新版本。历史内容保留，可随时回滚。</p>",
+          "publish",
+          "发布新版本",
+        );
+      }
+      function handle(action) {
+        const [op, arg] = action.split(":"),
+          index = Number(arg),
+          r = records[selected],
+          c = caps[selectedCap];
+        switch (op) {
+          case "to":
+            goto(arg);
+            break;
+          case "menu":
+            document.body.classList.toggle("menu");
+            break;
+          case "close":
+            modal.close();
+            break;
+          case "reset":
+            location.reload();
+            break;
+          case "group":
+            query = "";
+            group = groups[index];
+            detail = false;
+            render();
+            break;
+          case "record":
+            if (page !== "book") {
+              group = "全部";
+              query = "";
+              page = "book";
+            }
+            selected = index;
+            detail = true;
+            render();
+            if (compact.matches) scrollTo(0, 0);
+            break;
+          case "back":
+            detail = false;
+            render();
+            break;
+          case "edit":
+          case "new":
+            show(
+              op === "new" ? "添加记忆" : "纠正知识",
+              (op === "new"
+                ? field("标题", "title", "")
+                : "<p>" + esc(r.title) + "</p>") +
+                field("内容", "content", op === "new" ? "" : r.text, true) +
+                note(
+                  op === "new"
+                    ? "新记忆默认仅本人可见。"
+                    : "旧版本将移入历史，不再作为当前事实引用。共享内容改动后需重新审核。",
+                ),
+              op === "new" ? "create" : "correct",
+              op === "new" ? "保存记忆" : "保存纠正",
+            );
+            break;
+          case "correct":
+          case "create": {
+            const text = $("#content").value.trim();
+            if (!text) return error("请填写内容");
+            if (op === "correct") {
+              if (text === r.text) return error("请先修改内容");
+              r.history.unshift(r.text);
+              r.text = text;
+              r.state = r.kind === "归档" ? "已归档" : "有效";
+              if (r.kind === "共享") r.kind = "文档";
+            } else {
+              const title = $("#title").value.trim();
+              if (!title) return error("请填写标题");
+              selected =
+                records.push({
+                  title,
+                  text,
+                  kind: "记忆",
+                  evidence: "你在知识库中主动添加。",
+                  source: "本人录入",
+                  ic: "book",
+                  tone: "",
+                  state: "有效",
+                  history: [],
+                }) - 1;
+            }
+            query = "";
+            group = "全部";
+            detail = true;
+            done(op === "create" ? "记忆已保存" : "已纠正，旧版本已停止引用");
+            break;
+          }
+          case "source":
+            show(
+              "来源与证据",
+              rule("原始来源", r.source) +
+                rule("原始记录", r.evidence) +
+                (r.history.length
+                  ? rule("当前依据", "本人明确纠正 · " + r.text)
+                  : "") +
+                rule("可见范围", r.kind === "共享" ? "可对外" : "仅本人"),
+            );
+            break;
+          case "forget":
+            show(
+              "忘记这条记录？",
+              "<p>" +
+                esc(r.title) +
+                "</p>" +
+                note("立即停止检索与引用。24 小时内可从回收区撤销。"),
+              "remove",
+              "确认忘记",
+              true,
+            );
+            break;
+          case "remove":
+            r.deleted = true;
+            group = "回收区";
+            query = "";
+            done("已移入回收区，停止引用");
+            break;
+          case "undo":
+            r.deleted = false;
+            group = "全部";
+            query = "";
+            done("已撤销忘记");
+            break;
+          case "rebuild":
+            show(
+              "模拟索引重建",
+              rule("重建前", r.state === "有效" ? r.text : "暂停引用") +
+                rule("重建后", r.state === "有效" ? r.text : "暂停引用") +
+                note(
+                  "按原文的生效状态重建。已排除 " +
+                    r.history.length +
+                    " 个被替代版本。本演示不操作真实索引。",
+                ),
+            );
+            break;
+          case "patrol":
+            done("无新增来源 · 未重复写入 · 0 token");
+            break;
+          case "channel":
+            channel = index;
+            if (page === "user") {
+              const inputs = [
+                $("#name").value,
+                $("#dm").checked,
+                $("#web").checked,
+              ];
+              render();
+              $("#name").value = inputs[0];
+              $("#dm").checked = inputs[1];
+              $("#web").checked = inputs[2];
+            } else render();
+            break;
+          case "saveProfile":
+            owner = $("#name").value.trim();
+            web = $("#web").checked;
+            dm = $("#dm").checked;
+            done("已保存档案与共用范围");
+            break;
+          case "importRule":
+            show(
+              "导入个人指令",
+              field("来源文件名", "filename", "AGENTS.md") +
+                field(
+                  "选择要保留的段落",
+                  "incoming",
+                  "先写结论，附验证证据。",
+                  true,
+                ) +
+                note("仅复制所选文字，不更改原文件。请勿粘贴密钥。"),
+              "append",
+              "加入编辑区",
+            );
+            break;
+          case "append":
+            if (!$("#incoming").value.trim())
+              return error("请选择需要保留的文字");
+            $("#prompt").value += "\n" + $("#incoming").value.trim();
+            modal.close();
+            notify("已加入编辑区，尚未发布");
+            break;
+          case "reviewRule":
+            reviewRule($("#prompt").value);
+            break;
+          case "rollback":
+            reviewRule(versions[index]);
+            break;
+          case "publish":
+            versions.push(pendingRule);
+            done("已发布版本 " + versions.length);
+            break;
+          case "bot":
+            botScope = ["本人助理", "群聊助理"][index];
+            render();
+            break;
+          case "node":
+            node = index;
+            render();
+            break;
+          case "sync":
+            blocked = !blocked;
+            node = 2;
+            done(blocked ? "开发机已暂停接单" : "开发机已恢复一致");
+            break;
+          case "cap":
+            selectedCap = index;
+            render();
+            if (compact.matches)
+              $("#page .grid section:last-child").scrollIntoView();
+            break;
+          case "import":
+            importPreview();
+            break;
+          case "diff":
+            effectiveImport = imports.filter(
+              (x, i) => $("#import" + i).checked,
+            );
+            if (!effectiveImport.length) return error("请至少选择一项能力。");
+            sourceNode = Number($("#origin").value);
+            show(
+              "导入差异",
+              rule("来源", nodes[sourceNode]) +
+                effectiveImport
+                  .map((x) =>
+                    rule(
+                      x.name,
+                      caps.some((c) => c.name === x.name)
+                        ? "同名条目 · 保留已有版本，跳过导入"
+                        : "新增草稿 · " + x.sub,
+                    ),
+                  )
+                  .join("") +
+                note("不会运行脚本、传输凭据或自动授权。"),
+              "draft",
+              "保存草稿",
+            );
+            break;
+          case "draft": {
+            let count = 0;
+            for (const x of effectiveImport) {
+              if (caps.some((c) => c.name === x.name)) continue;
+              selectedCap =
+                caps.push({ ...x, stage: "草稿", from: nodes[sourceNode] }) - 1;
+              count++;
+            }
+            done(
+              count ? "已导入 " + count + " 项，尚未启用" : "已跳过同名条目",
+            );
+            break;
+          }
+          case "toggle": {
+            const active = c.stage === "已启用";
+            show(
+              active ? "撤销授权？" : "审核能力",
+              rule("能力", c.name + " · " + c.type) +
+                rule("使用范围", "本人助理 · 已验证私聊与本机网页") +
+                rule("依赖与权限", c.sub) +
+                note(
+                  active
+                    ? "停止新的调用并作废未执行审批。"
+                    : "只在符合授权要求的节点生效。此处仅演示，不运行脚本。",
+                ),
+              "apply",
+              active ? "确认撤销" : "确认启用",
+              active,
+            );
+            break;
+          }
+          case "apply":
+            if (
+              c.name === "知识检索" &&
+              c.stage !== "已启用" &&
+              caps[1].stage !== "已启用"
+            )
+              return error("需要先启用文档搜索。");
+            c.stage = c.stage === "已启用" ? "未启用" : "已启用";
+            if (c.name === "文档搜索" && c.stage === "未启用")
+              caps
+                .filter((v) => v.name === "知识检索" && v.stage === "已启用")
+                .forEach((v) => (v.stage = "未启用"));
+            done(c.name + (c.stage === "已启用" ? "已启用" : "已撤销授权"));
+            break;
+        }
+      }
+      document.addEventListener("click", (e) => {
+        const target = e.target.closest("[data-action]");
+        if (target) handle(target.dataset.action);
+      });
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") document.body.classList.remove("menu");
+      });
+      compact.addEventListener("change", () => {
+        document.body.classList.remove("menu");
+        if (page === "book") list();
+      });
+      render();
+    </script>
+  </body>
+</html>

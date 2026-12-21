@@ -21,6 +21,7 @@ export default class RequiredFlows {
       (t) => t.attempts.length !== 1 || t.attempts[0] !== "passed",
     );
     const required = {
+      "managed-preview.spec.js": 4,
       "motion.spec.js": 6,
       "conversation.spec.js": 11,
       "stream.spec.js": 6,
