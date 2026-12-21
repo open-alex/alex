@@ -325,6 +325,7 @@ func (h *Hub) StartBackground(ctx context.Context) {
 			tick := time.NewTicker(time.Hour)
 			defer tick.Stop()
 			for {
+				h.refreshNative(ctx)
 				if _, err := h.patrolKnowledge(ctx, false); err != nil && ctx.Err() == nil {
 					h.bus.Publish("knowledge.patrol.failed", map[string]any{"status": "needs_review"})
 				}

@@ -1,3 +1,4 @@
+import { NativeProfile } from "./NativeProfile";
 import { SessionProfile } from "./SessionProfile";
 import { TransitionCard } from "./TransitionCard";
 import { ExtensionCard } from "./ExtensionCard";
@@ -347,6 +348,7 @@ export function SettingsPage() {
             </Card>
           ) : profile.data ? (
             <div className="flex min-w-0 flex-col gap-4">
+              <NativeProfile />
               <PersonalForm saved={profile.data} />
               <InstructionCard />
             </div>

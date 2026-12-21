@@ -77,6 +77,9 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, req protocol.AdapterStartR
 			args = append(args, "--append-system-prompt", req.PrefixBlock)
 		}
 	}
+	if req.ProfileReview {
+		args = append(args, "--tools", "", "--no-session-persistence")
+	}
 	if req.Model != "" && req.Model != "default" {
 		args = append(args, "--model", req.Model)
 	}

@@ -254,3 +254,15 @@ func (m *SlotManager) restore(agentID domain.AgentID, cap int, sid domain.Sessio
 		m.writers[sid] = key
 	}
 }
+
+// Reviews yield to user work rather than entering the chat dispatch queue.
+func (m *SlotManager) reserveReview(agent domain.AgentID, cap int, sid domain.SessionID) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	a := m.ensure(agent, cap)
+	if len(a.queue) > 0 || len(a.active) >= a.cap {
+		return false
+	}
+	a.active[sid] = ""
+	return true
+}

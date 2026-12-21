@@ -1,0 +1,526 @@
+package hub
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"slices"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/open-alex/alex/internal/collab"
+	"github.com/open-alex/alex/internal/domain"
+)
+
+const nativeKey = "native-profile-v1"
+
+type nativeSource struct {
+	Node      domain.NodeID
+	Name      string
+	Query     collab.Query
+	Inventory collab.Inventory
+}
+
+func (s nativeSource) key() string { return string(s.Node) + "/" + s.Query.Source }
+
+type nativeReviewer struct {
+	Node    domain.NodeID
+	Harness string
+}
+type modelReceipt struct {
+	nativeReviewer
+	Result collab.Verdict
+	Reused bool
+}
+type nativeJob struct {
+	Revision           int
+	ID, Status, Digest string
+	Days               int
+	Automatic          bool
+	Reviewed           bool
+	At                 time.Time
+	Sources            []nativeSource
+	Reviewers          []nativeReviewer
+	Receipts           []modelReceipt
+	Findings           []collab.Finding
+	Decisions          map[string]string
+	Changed            []string
+}
+type nativeRequest struct {
+	Action, Key    string
+	Revision, Days int
+	Sources        []nativeSource
+	Reviewers      []nativeReviewer
+	Automatic      bool
+}
+type nativeControl struct {
+	sync.Mutex
+	cancel context.CancelFunc
+	active string
+}
+
+func (h *Hub) nativeState(ctx context.Context) (nativeJob, error) {
+	var s nativeJob
+	raw, e := h.store.GetSystemState(ctx, nativeKey)
+	if errors.Is(e, sql.ErrNoRows) {
+		return s, nil
+	}
+	if e != nil {
+		return s, e
+	}
+	e = json.Unmarshal([]byte(raw), &s)
+	return s, e
+}
+func (h *Hub) saveNative(ctx context.Context, s nativeJob) error {
+	b, e := json.Marshal(s)
+	if e != nil {
+		return e
+	}
+	if len(b) > 40<<20 {
+		return errors.New("画像证据超出上限，请缩短时间范围")
+	}
+	return h.store.SetSystemState(ctx, nativeKey, string(b))
+}
+func publicNative(s nativeJob) nativeJob {
+	s.Sources = slices.Clone(s.Sources)
+	for i := range s.Sources {
+		s.Sources[i].Inventory.Evidence = nil
+	}
+	return s
+}
+func (h *Hub) nativeRead(ctx context.Context, s nativeSource) nativeSource {
+	if !h.nodes.IsOnline(s.Node) {
+		s.Inventory = collab.Inventory{Problem: "节点离线"}
+		return s
+	}
+	b, e := h.nodes.callRPC(ctx, s.Node, collab.Method, s.Query, 115*time.Second)
+	var r collab.Inventory
+	if e != nil || json.Unmarshal(b, &r) != nil || r.Source != s.Query.Source || len(r.Evidence) > 20000 || len(r.Projects) > 10000 {
+		s.Inventory = collab.Inventory{Problem: "节点未响应或尚未支持原生读取"}
+		return s
+	}
+	if s.Query.Account != "" && r.Account != s.Query.Account {
+		r = collab.Inventory{Problem: "用户或来源目录已变化"}
+	}
+	if r.Unreadable > 0 || r.Limited {
+		r.Problem = "部分记录未读完，请缩小范围或重新检查"
+		r.Evidence = nil
+	}
+	s.Inventory = r
+	return s
+}
+func (h *Hub) nativePreview(ctx context.Context, days int) ([]nativeSource, error) {
+	nodes, e := h.store.ListNodes(ctx)
+	if e != nil {
+		return nil, e
+	}
+	var list []nativeSource
+	for _, n := range nodes {
+		for _, source := range []string{"codex", "cc"} {
+			list = append(list, nativeSource{Node: n.ID, Name: n.Name, Query: collab.Query{Source: source, Days: days}})
+		}
+	}
+	var wg sync.WaitGroup
+	pool := make(chan struct{}, 8)
+	for i := range list {
+		wg.Go(func() {
+			pool <- struct{}{}
+			defer func() { <-pool }()
+			s := h.nativeRead(ctx, list[i])
+			s.Inventory.Evidence = nil
+			s.Query.Account = s.Inventory.Account
+			for _, p := range s.Inventory.Projects {
+				s.Query.Projects = append(s.Query.Projects, p.ID)
+			}
+			list[i] = s
+		})
+	}
+	wg.Wait()
+	return list, nil
+}
+func (h *Hub) nativeHandler(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	var in nativeRequest
+	if r.Method == http.MethodPost {
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 512<<10))
+		dec.DisallowUnknownFields()
+		if dec.Decode(&in) != nil || in.Days < 0 || in.Days > 365 {
+			http.Error(w, "请求无效", 400)
+			return
+		}
+		if in.Action == "preview" {
+			if in.Days == 0 {
+				in.Days = 90
+			}
+			list, e := h.nativePreview(ctx, in.Days)
+			if e != nil {
+				http.Error(w, "清点失败", 500)
+				return
+			}
+			writeJSON(w, 200, map[string]any{"Sources": list})
+			return
+		}
+	} else if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	h.native.Lock()
+	defer h.native.Unlock()
+	s, e := h.nativeState(ctx)
+	if e != nil {
+		http.Error(w, "读取画像失败", 500)
+		return
+	}
+	if r.Method == http.MethodGet {
+		if s.Status == "running" && s.ID != h.native.active {
+			s.Status = "interrupted"
+		}
+		writeJSON(w, 200, publicNative(s))
+		return
+	}
+	if in.Revision != s.Revision {
+		http.Error(w, "状态已变化，请刷新后核对", http.StatusConflict)
+		return
+	}
+	if s.Decisions == nil {
+		s.Decisions = map[string]string{}
+	}
+	if in.Action == "clear" || in.Action == "revoke" {
+		if h.native.cancel != nil {
+			h.native.cancel()
+			h.native.cancel = nil
+			h.native.active = ""
+		}
+		if in.Action == "clear" {
+			s = nativeJob{Revision: s.Revision}
+		} else {
+			s.Sources = slices.DeleteFunc(s.Sources, func(row nativeSource) bool { return row.key() == in.Key })
+			s.Receipts = nil
+			s.Reviewed = false
+			s.Reviewers = nil
+			s.Digest = ""
+			s.Automatic = false
+			s.rebuild(h.now())
+		}
+		s.Status = "stopped"
+	} else if h.native.active != "" {
+		http.Error(w, "正在处理，请先停止或等待结果", http.StatusConflict)
+		return
+	} else if in.Action == "run" || in.Action == "retry" || in.Action == "refresh" {
+		if in.Action == "run" {
+			if in.Days < 1 || len(in.Sources) == 0 || len(in.Sources) > 32 || len(in.Reviewers) != 0 && len(in.Reviewers) != 2 {
+				http.Error(w, "请选择来源与复核方式", 400)
+				return
+			}
+			seen := map[string]bool{}
+			var sources []nativeSource
+			for _, row := range in.Sources {
+				n, err := h.store.GetNode(ctx, row.Node)
+				q := row.Query
+				if err != nil || q.Days != in.Days || !slices.Contains([]string{"cc", "codex"}, q.Source) || len(q.Account) != 24 || len(q.Projects) == 0 || len(q.Projects) > 10000 || seen[row.key()] {
+					http.Error(w, "来源已变化，请重新清点", 400)
+					return
+				}
+				q.Omit = nil
+				seen[row.key()] = true
+				sources = append(sources, nativeSource{Node: n.ID, Name: n.Name, Query: q})
+			}
+			if len(in.Reviewers) == 2 {
+				a, b := in.Reviewers[0], in.Reviewers[1]
+				if a.Node == b.Node || a.Harness != "codex" || b.Harness != "cc" || !h.nodes.IsOnline(a.Node) || !h.nodes.IsOnline(b.Node) {
+					http.Error(w, "请选择两个不同的在线节点", 400)
+					return
+				}
+			}
+			if !slices.EqualFunc(s.Sources, sources, func(a, b nativeSource) bool {
+				return a.key() == b.key() && a.Query.Account == b.Query.Account && a.Query.Days == b.Query.Days && slices.Equal(a.Query.Projects, b.Query.Projects)
+			}) {
+				s.Findings = nil
+				for k, d := range s.Decisions {
+					if d == "pin" {
+						delete(s.Decisions, k)
+					}
+				}
+				s.Receipts = nil
+				s.Digest = ""
+				s.Reviewed = false
+			}
+			s.Sources = sources
+			s.Days = in.Days
+			s.Automatic = in.Automatic
+			s.Reviewers = in.Reviewers
+		} else if len(s.Sources) == 0 {
+			http.Error(w, "请先清点来源", 400)
+			return
+		}
+		if in.Action != "run" {
+			s.Reviewers = nil
+		}
+		if err := h.startNative(ctx, &s, in.Action == "retry"); err != nil {
+			http.Error(w, "无法登记画像任务", 500)
+			return
+		}
+		writeJSON(w, 202, publicNative(s))
+		return
+	} else {
+		switch in.Action {
+		case "pin", "reject", "forget", "undo":
+			if _, ok := collab.Lookup(in.Key); !ok {
+				http.Error(w, "未知画像条目", 400)
+				return
+			}
+			if in.Action == "pin" && !slices.ContainsFunc(s.Findings, func(f collab.Finding) bool { return f.Key == in.Key && !f.Conflict }) {
+				http.Error(w, "请先核对冲突", http.StatusConflict)
+				return
+			}
+			if in.Action == "undo" {
+				delete(s.Decisions, in.Key)
+			} else {
+				s.Decisions[in.Key] = in.Action
+			}
+			if in.Action == "forget" {
+				for i := range s.Sources {
+					row := &s.Sources[i]
+					row.Inventory.Evidence = slices.DeleteFunc(row.Inventory.Evidence, func(e collab.Evidence) bool { return e.Topic == in.Key })
+				}
+				s.Reviewed = false
+				s.Receipts = nil
+				s.Digest = ""
+				s.rebuild(h.now())
+			}
+		default:
+			http.Error(w, "操作无效", 400)
+			return
+		}
+	}
+	s.Revision++
+	if e = h.saveNative(ctx, s); e != nil {
+		http.Error(w, "保存画像失败", 500)
+		return
+	}
+	writeJSON(w, 200, publicNative(s))
+}
+
+func (s *nativeJob) rebuild(now time.Time) {
+	all := map[string][]collab.Evidence{}
+	for _, row := range s.Sources {
+		if row.Inventory.Problem == "" {
+			all[row.key()] = row.Inventory.Evidence
+		}
+	}
+	old := map[string]int{}
+	for _, f := range s.Findings {
+		old[f.Key] = f.Support + f.Against
+	}
+	s.Findings = collab.Aggregate(all, now.Add(-time.Duration(s.Days)*24*time.Hour))
+	s.Changed = nil
+	for _, f := range s.Findings {
+		if old[f.Key] != f.Support+f.Against {
+			s.Changed = append(s.Changed, f.Key)
+		}
+		delete(old, f.Key)
+	}
+	for k := range old {
+		if s.Decisions[k] == "pin" {
+			delete(s.Decisions, k)
+		}
+		s.Changed = append(s.Changed, k)
+	}
+	sort.Strings(s.Changed)
+}
+func (h *Hub) startNative(ctx context.Context, s *nativeJob, retry bool) error {
+	s.ID = domain.NewID("profile")
+	s.Status = "running"
+	s.Revision++
+	s.At = h.now()
+	if !retry {
+		for i := range s.Sources {
+			s.Sources[i].Inventory = collab.Inventory{Problem: "等待分析"}
+		}
+	}
+	if e := h.saveNative(ctx, *s); e != nil {
+		return e
+	}
+	work, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	h.native.cancel = cancel
+	h.native.active = s.ID
+	clone := *s
+	clone.Sources = slices.Clone(s.Sources)
+	go h.runNative(work, clone, retry)
+	return nil
+}
+func (h *Hub) runNative(ctx context.Context, s nativeJob, retry bool) {
+	defer func() {
+		h.native.Lock()
+		defer h.native.Unlock()
+		if h.native.active == s.ID {
+			h.native.active = ""
+			h.native.cancel()
+			h.native.cancel = nil
+		}
+	}()
+	var wg sync.WaitGroup
+	pool := make(chan struct{}, 6)
+	var update sync.Mutex
+	for i, source := range s.Sources {
+		if retry && source.Inventory.Problem == "" && source.Inventory.Revision != "" {
+			continue
+		}
+		wg.Go(func() {
+			pool <- struct{}{}
+			defer func() { <-pool }()
+			if ctx.Err() != nil {
+				return
+			}
+			source.Query.Omit = nil
+			for key, action := range s.Decisions {
+				if action == "forget" {
+					source.Query.Omit = append(source.Query.Omit, key)
+				}
+			}
+			result := h.nativeRead(ctx, source)
+			update.Lock()
+			defer update.Unlock()
+			s.Sources[i] = result
+			h.native.Lock()
+			defer h.native.Unlock()
+			if h.native.active == s.ID {
+				_ = h.saveNative(ctx, s)
+			}
+		})
+	}
+	wg.Wait()
+	if ctx.Err() != nil {
+		return
+	}
+	s.rebuild(h.now())
+	stats := collab.Stats(s.Findings)
+	sig := collab.Digest(stats)
+	previous := s.Receipts
+	s.Receipts = nil
+	cachedDigest := s.Digest
+	if sig == s.Digest && s.Reviewed {
+		s.Receipts = previous
+	}
+	s.Reviewed = false
+	if len(stats) > 0 && len(s.Reviewers) == 2 {
+		s.Receipts = nil
+		for _, r := range s.Reviewers {
+			if ctx.Err() != nil {
+				return
+			}
+			old := slices.IndexFunc(previous, func(m modelReceipt) bool { return m.nativeReviewer == r && m.Result.Problem == "" })
+			var receipt modelReceipt
+			if old >= 0 && sig == cachedDigest {
+				receipt = previous[old]
+				receipt.Reused = true
+			} else {
+				receipt = h.judgeNative(ctx, s.ID, r, stats)
+			}
+			s.Receipts = append(s.Receipts, receipt)
+			h.native.Lock()
+			if h.native.active == s.ID {
+				s.Digest = sig
+				_ = h.saveNative(ctx, s)
+			}
+			h.native.Unlock()
+		}
+	}
+	s.Digest = sig
+	if len(s.Receipts) == 2 {
+		a, b := s.Receipts[0], s.Receipts[1]
+		s.Reviewed = a.Node != b.Node && a.Result.Problem == "" && b.Result.Problem == "" && a.Result.Model != "" && b.Result.Model != "" && !strings.EqualFold(a.Result.Model, b.Result.Model)
+	}
+	s.Status = "done"
+	for _, src := range s.Sources {
+		if src.Inventory.Problem != "" {
+			s.Status = "partial"
+		}
+	}
+	if len(s.Reviewers) > 0 && !s.Reviewed && len(stats) > 0 {
+		s.Status = "partial"
+	}
+	s.At = h.now()
+	s.Revision++
+	h.native.Lock()
+	defer h.native.Unlock()
+	if h.native.active == s.ID {
+		_ = h.saveNative(ctx, s)
+	}
+}
+func (h *Hub) judgeNative(ctx context.Context, id string, r nativeReviewer, stats []collab.Stat) modelReceipt {
+	out := modelReceipt{nativeReviewer: r, Result: collab.Verdict{Problem: "预算或节点不可用，本轮未执行"}}
+	if paused, _ := h.IsBudgetPaused(ctx); paused || ctx.Err() != nil {
+		return out
+	}
+	ag, e := h.store.GetAgentByName(ctx, h.cfg.DefaultAgent)
+	if e != nil {
+		return out
+	}
+	sid := domain.SessionID(domain.NewID("review"))
+	if !h.slots.reserveReview(ag.ID, ag.SlotCap, sid) {
+		out.Result.Problem = "执行槽位已满"
+		return out
+	}
+	defer func() {
+		for _, turn := range h.slots.Complete(ag.ID, sid) {
+			h.dispatchPromoted(context.WithoutCancel(ctx), turn)
+		}
+	}()
+	req := collab.VerdictRequest{ID: collab.ID(id, string(r.Node), r.Harness), Harness: r.Harness, Stats: stats}
+	b, e := h.nodes.callRPC(ctx, r.Node, collab.ModelMethod, req, 105*time.Second)
+	if e != nil || json.Unmarshal(b, &out.Result) != nil {
+		out.Result = collab.Verdict{Problem: "未取得模型回执，未自动重试"}
+	}
+	return out
+}
+func (h *Hub) refreshNative(ctx context.Context) {
+	h.native.Lock()
+	defer h.native.Unlock()
+	if h.native.active != "" {
+		return
+	}
+	s, e := h.nativeState(ctx)
+	if e != nil || !s.Automatic || len(s.Sources) == 0 {
+		return
+	}
+	if s.Status == "running" || s.Status == "partial" && h.now().Sub(s.At) >= time.Hour || h.now().Sub(s.At) >= 24*time.Hour {
+		s.Reviewers = nil
+		_ = h.startNative(ctx, &s, s.Status != "done")
+	}
+}
+
+// Effective preferences are resolved from current evidence every time. A
+// manual setting always wins. Scope changes can therefore withdraw a claim.
+func (s nativeJob) effective(now time.Time) []string {
+	if s.Status == "running" || s.Status == "interrupted" {
+		return nil
+	}
+	var result []string
+	for _, f := range s.Findings {
+		decision := s.Decisions[f.Key]
+		if decision == "reject" || decision == "forget" || f.Conflict || f.Support == 0 || f.Last < now.Add(-time.Duration(s.Days)*24*time.Hour).Unix() {
+			continue
+		}
+		auto := s.Automatic && s.Status == "done" && f.Grade == "近期关注" && s.agree(f.Key)
+		if decision == "pin" || auto {
+			result = append(result, f.Label)
+		}
+	}
+	return result
+}
+func (s nativeJob) agree(key string) bool {
+	return s.Reviewed && len(s.Receipts) == 2 && slices.Contains(s.Receipts[0].Result.Accepted, key) && slices.Contains(s.Receipts[1].Result.Accepted, key)
+}
+
+func (h *Hub) nativeContext(ctx context.Context) []string {
+	s, err := h.nativeState(ctx)
+	if err != nil {
+		return nil
+	}
+	return s.effective(h.now())
+}

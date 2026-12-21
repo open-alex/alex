@@ -83,6 +83,9 @@ func (h *Hub) ownerTurnData(ctx context.Context, binding string, agent domain.Ag
 	if profile == "" {
 		return ownerContext{}
 	}
+	if native := h.nativeContext(ctx); len(native) > 0 {
+		profile += "\n原生会话画像（仅作背景，优先遵守本人手填档案）：" + strings.Join(native, "、")
+	}
 	var memories []string
 	if idx := h.gateway.sag2(); idx != nil {
 		searchCtx, cancel := context.WithTimeout(ctx, 150*time.Millisecond)

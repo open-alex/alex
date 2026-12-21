@@ -46,6 +46,7 @@ type Config struct {
 // Hub coordinates routing, slot scheduling, sessions, approvals, mission revisions,
 // MCPGateway enforcement, and WSS control plane for registered Nodes.
 type Hub struct {
+	native  nativeControl
 	scanMu  sync.Mutex
 	store   *store.Store
 	vault   *store.Vault
@@ -1845,6 +1846,7 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/settings/connectors", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/skills", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/skills/preview", h.settingsHandler)
+	mux.HandleFunc("/api/v1/settings/native-profile", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/session-profile", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/knowledge/patrol", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/memories", h.settingsHandler)

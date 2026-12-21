@@ -22,6 +22,7 @@ type WorkspaceGrant struct {
 }
 
 type AdapterStartRequest struct {
+	ProfileReview  bool
 	ChatNetwork    bool
 	Grant          *WorkspaceGrant
 	SessionID      domain.SessionID

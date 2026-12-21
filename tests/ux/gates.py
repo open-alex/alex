@@ -15,6 +15,9 @@ required.update({key: [] for key in (
     "ReplayClaude", "ReplayCodex", "ReplayAgy", "ReplayPi",
 )})
 extra = {
+    "TestNativeProfileRevoke": "NativeRevoke",
+    "TestNativeEvidenceBoundaries": "NativeReader",
+    "TestIndependentSessionEvidence": "NativeDedup",
     "TestRepositoryWatchAcrossNode": "RepositoryWatch",
     "TestGeneratedProfileSources": "ProfileSources",
     "TestRepositoryScanScope": "RepositoryScan",

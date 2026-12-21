@@ -82,6 +82,9 @@ func (c *CodexAdapter) StartOrResume(ctx context.Context, req protocol.AdapterSt
 	if err != nil {
 		return fmt.Errorf("prepare Codex profile: %w", err)
 	}
+	if req.ProfileReview {
+		args = append(args, "-c", "features.shell_tool=false", "-c", "web_search=\"disabled\"")
+	}
 	if c.ShimBinPath != "" && req.MCPSocketPath != "" {
 		argsJSON, _ := json.Marshal([]string{"mcp-shim", "--socket", req.MCPSocketPath, "--session", string(req.SessionID)})
 		args = append(args,
