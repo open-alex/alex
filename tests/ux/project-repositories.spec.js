@@ -81,7 +81,8 @@ for (const width of [390, 1440])
       const requestBody = (await sent).postDataJSON();
       expect(requestBody.permission_mode).toBe("plan");
       expect(requestBody.harness).toBe("cc");
-      expect(requestBody.prompt).toContain("alex_prepare_project");
+      expect(requestBody.project_recognition.automatic).toBe(true);
+      expect(requestBody.project_recognition.repository_ids).toHaveLength(2);
       expect(requestBody.prompt).not.toContain(hubHome);
       await expect(
         dialog.getByRole("link", { name: /查看归纳会话/ }),

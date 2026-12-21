@@ -31,6 +31,9 @@ func (h *Hub) projectsHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
+		if inv, err := h.repoState(r.Context()); err == nil {
+			resolveRegisteredRepositories(inv, projects)
+		}
 		writeJSON(w, 200, projects)
 	case http.MethodPost:
 		var in struct {

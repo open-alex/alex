@@ -728,6 +728,7 @@ export interface TaskInfo {
 }
 
 export interface SendChatPayload {
+  project_recognition?:{automatic:boolean;project_id?:string;project_revision?:string;revision:number;name:string;description:string;repository_ids:string[]};
   thread_id?: string;
   mission_id?: string;
   tier?: string;

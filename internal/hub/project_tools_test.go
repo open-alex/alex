@@ -2,6 +2,7 @@ package hub
 
 import (
 	"encoding/json"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -143,5 +144,63 @@ func TestMetadataOnlyProjectLinks(t *testing.T) {
 	forged := store.Project{Name: "forged", Repositories: []store.RepositoryLink{{ID: "untrusted", Name: "forged", MetadataOnly: true}}}
 	if w := webCall(t, h, "POST", "/api/v1/projects", forged, nil); w.Code == 200 {
 		t.Fatal("forged identity")
+	}
+}
+
+func TestProjectProofBoundary(t *testing.T) {
+	q := projectRecognition{Name: "Atlas"}
+	cards := []repoCard{
+		{ID: "front", Name: "atlas", Related: []repoEdge{{ID: "kit", File: "package.json", Package: "npm:kit"}, {ID: "unrelated", UsedBy: true}}},
+		{ID: "kit", Name: "kit", Related: []repoEdge{{ID: "other", File: "go.mod", Package: "go:other"}}},
+		{ID: "other", Name: "other"}, {ID: "unrelated", Name: "atlas-docs"},
+	}
+	ids := []string{"front", "kit", "other", "unrelated"}
+	got := provenLinks(q, store.Project{}, cards, ids)
+	if len(got) != 2 || got["front"] == "" || got["kit"] == "" {
+		t.Fatal("wrong direct links", got)
+	}
+	dup := append(cards, repoCard{ID: "alias", Name: "Atlas"})
+	if got = provenLinks(q, store.Project{}, dup, ids); len(got) != 0 {
+		t.Fatal("ambiguous name selected", got)
+	}
+	q.Seeds = []string{"front"}
+	if got = provenLinks(q, store.Project{}, dup, ids); len(got) != 2 || got["front"] == "" || got["kit"] == "" {
+		t.Fatal("explicit seed ignored", got)
+	}
+	q.Seeds = nil
+	cards[0].MetadataOnly = true
+	if got = provenLinks(q, store.Project{}, cards, ids); len(got) > 0 {
+		t.Fatal("one-time discovery granted automatic membership", got)
+	}
+	cards[0].MetadataOnly = false
+	if got = provenLinks(q, store.Project{}, cards, []string{"kit"}); got["kit"] != "" {
+		t.Fatal("model omitted anchor")
+	}
+}
+
+func TestRecognitionOwnerScope(t *testing.T) {
+	h := newTestHub(t)
+	ctx := t.Context()
+	inv := repositoryState{Nodes: []repositoryNode{{Node: "node", Name: "test"}}}
+	if err := h.saveRepoState(ctx, &inv); err != nil {
+		t.Fatal(err)
+	}
+	q := projectRecognition{Auto: true, Name: "Atlas", Revision: inv.Revision}
+	in := map[string]any{"prompt": "仅用于测试", "permission_mode": "plan", "harness": "codex", "project_recognition": q}
+	w := webCall(t, h, "POST", "/api/v1/chat/send", in, func(r *http.Request) { r.Header.Del("X-Alex-Web") })
+	if w.Code == 200 {
+		t.Fatal("unverified request")
+	}
+	in["permission_mode"] = "default"
+	if w = webCall(t, h, "POST", "/api/v1/chat/send", in, nil); w.Code == 200 {
+		t.Fatal("non-plan recognition request")
+	}
+	in["permission_mode"] = "plan"
+	in["thread_id"] = "prior"
+	if w = webCall(t, h, "POST", "/api/v1/chat/send", in, nil); w.Code == 200 {
+		t.Fatal("existing conversation was repurposed")
+	}
+	if list, e := h.store.ListProjects(ctx); e != nil || len(list) > 0 {
+		t.Fatal("rejected recognition changed a project")
 	}
 }

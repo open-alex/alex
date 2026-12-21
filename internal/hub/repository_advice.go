@@ -168,3 +168,33 @@ func suggestRepositories(cards []repoCard, project, name, description string, ch
 	}
 	return out
 }
+
+// Older projects contain checkout references only. Match their exact,
+// authorized Git root to the current catalog without rewriting a project on read.
+func resolveRegisteredRepositories(inv repositoryState, projects []store.Project) {
+	byPath := map[[2]string]repoLocation{}
+	for _, g := range inv.groups() {
+		for _, l := range g.Locations {
+			if !l.DiscoveryOnly {
+				byPath[[2]string{string(l.Node), l.Path}] = l
+			}
+		}
+	}
+	for i, p := range projects {
+		p.Folders = slices.Clone(p.Folders)
+		changed := false
+		for j, f := range p.Folders {
+			if f.RepositoryID != "" || f.VCS != "git" || f.GitRoot != f.Path {
+				continue
+			}
+			if l, ok := byPath[[2]string{string(f.NodeID), f.Path}]; ok {
+				p.Folders[j].RepositoryID = repoIdentity(l.Node, l.RepositoryIdentity)
+				p.Folders[j].Remote = l.Remote
+				changed = true
+			}
+		}
+		if changed && p.GroupRepositories() == nil {
+			projects[i] = p
+		}
+	}
+}

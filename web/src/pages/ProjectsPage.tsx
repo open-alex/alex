@@ -99,7 +99,12 @@ function ProjectForm({
       setSelected((old) => old.filter((r) => r.id !== id));
     setFolders(next);
   };
-  const added = selected.filter((r) => !existing.some((v) => v.id === r.id));
+  const added = selected.filter(
+    (r) =>
+      !existing.some(
+        (v) => v.id === r.id && (!v.metadata_only || r.metadata_only),
+      ),
+  );
   const changed =
     !!proposal && inventory.data?.State.Revision !== proposal.revision;
 

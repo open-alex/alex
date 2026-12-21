@@ -314,6 +314,8 @@ func (h *Hub) UpdateRuntimeConfig(ctx context.Context, cfg domain.RuntimeConfig)
 
 // Keep transient model context out of the conversation, routing, ledger and FTS.
 type turnInput struct {
+	recognition    *projectRecognition
+	proposalKey    string
 	extensionOwner bool
 	contextStamp   string
 	labels         map[string]string
@@ -323,7 +325,8 @@ type turnInput struct {
 }
 
 type SendRequest struct {
-	remoteWebOwner       bool // authenticated HTTPS owner, separate from direct local project control
+	Recognition          *projectRecognition `json:"project_recognition,omitempty"`
+	remoteWebOwner       bool                // authenticated HTTPS owner, separate from direct local project control
 	controlNotice        string
 	coordinator          bool
 	observedProject      store.HostedProject
@@ -1036,7 +1039,7 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 	if req.missionItemID != "" {
 		h.missionInFlight[sess.ID] = missionFlightRef{MissionID: th.MissionID, ItemID: req.missionItemID}
 	}
-	h.turnPrompt[sess.ID] = turnInput{extensionOwner: extensionOwner, contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: req.modelPrompt, ownerBinding: req.ownerBinding}
+	h.turnPrompt[sess.ID] = turnInput{recognition: req.Recognition, extensionOwner: extensionOwner, contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: req.modelPrompt, ownerBinding: req.ownerBinding}
 	h.mu.Unlock()
 	acquired, qPos := h.slots.TryAcquire(ag.ID, ag.SlotCap, turn)
 	if !acquired {
@@ -1229,6 +1232,12 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 		}
 
 	case protocol.EventAssistantDelta:
+		h.mu.Lock()
+		structured := sess.Harness == domain.HarnessCC && h.turnPrompt[sess.ID].recognition != nil
+		h.mu.Unlock()
+		if structured {
+			break
+		}
 		var p struct {
 			Text string `json:"text"`
 		}
@@ -1342,6 +1351,14 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 			TranscriptRef string `json:"transcript_ref"`
 		}
 		_ = json.Unmarshal(ev.Payload, &p)
+		if sess.Harness == domain.HarnessCC {
+			h.mu.Lock()
+			turn := h.turnPrompt[sess.ID]
+			h.mu.Unlock()
+			if turn.extensionOwner && turn.recognition != nil && !p.Truncated {
+				p.Text = h.collectProjectAnswer(ctx, th.ID, sess.ID, *turn.recognition, p.Text)
+			}
+		}
 		h.draftMu.Lock()
 		delete(h.liveDraft, th.ID)
 		h.draftMu.Unlock()
@@ -1544,6 +1561,9 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 		delete(h.turnPrompt, sess.ID)
 		depth := h.handoffDepth[sess.ID]
 		h.mu.Unlock()
+		if st == domain.SessionCompleted && savedPrompt.extensionOwner && savedPrompt.recognition != nil {
+			go h.finishRecognition(context.WithoutCancel(ctx), th, *savedPrompt.recognition, savedPrompt.proposalKey)
+		}
 		if st == domain.SessionCompleted && savedPrompt.ownerBinding != "" && len(extractProfile(savedPrompt.text)) > 0 {
 			if since, _ := h.store.GetSystemState(ctx, profileAutoKey); since != "" {
 				if err := h.syncProfile(ctx); err != nil {

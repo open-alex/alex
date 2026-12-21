@@ -47,6 +47,11 @@ func (h *Hub) projectTool(ctx context.Context, session domain.Session, tool stri
 	if e != nil {
 		return nil, e
 	}
+	inv, e := h.repoState(ctx)
+	if e != nil {
+		return nil, e
+	}
+	resolveRegisteredRepositories(inv, projects)
 	var brief []projectBrief
 	for _, p := range projects {
 		if in.Project != "" && p.ID != in.Project {
@@ -65,10 +70,6 @@ func (h *Hub) projectTool(ctx context.Context, session domain.Session, tool stri
 	}
 	if tool == "alex_list_projects" {
 		return brief, nil
-	}
-	inv, e := h.repoState(ctx)
-	if e != nil {
-		return nil, e
 	}
 	if tool == "alex_scan_repositories" && len(inv.Nodes) == 0 {
 		nodes, err := h.store.ListNodes(ctx)
@@ -102,33 +103,25 @@ func (h *Hub) projectTool(ctx context.Context, session domain.Session, tool stri
 	if tool == "alex_suggest_project_repositories" {
 		return map[string]any{"revision": inv.Revision, "candidates": suggestRepositories(cards, in.Project, in.Name, in.Description, in.Repos), "instructions": "按依赖证据核对候选。调用 alex_prepare_project 生成待确认草稿，不自动写入。"}, nil
 	}
-	if tool != "alex_prepare_project" || in.Revision != inv.Revision || len(in.Repos) == 0 || strings.TrimSpace(in.Name) == "" || in.Primary != "" && !slices.Contains(in.Repos, in.Primary) {
-		return nil, errors.New("请核对项目名称、仓库和当前清单版本")
+	if tool != "alex_prepare_project" {
+		return nil, errors.New("未知仓库工具")
 	}
-	for i, id := range in.Repos {
-		if slices.Contains(in.Repos[:i], id) || !slices.ContainsFunc(cards, func(c repoCard) bool { return c.ID == id }) {
-			return nil, errors.New("只能选择当前清单中已授权的独立仓库")
-		}
-		why := strings.TrimSpace(in.Reasons[id])
-		if why == "" || utf8.RuneCountInString(why) > 240 || strings.ContainsAny(why, "\n\r\x00") {
-			return nil, errors.New("每个仓库需给出简短的可核对依据")
-		}
-	}
-	if len(in.Reasons) != len(in.Repos) {
-		return nil, errors.New("依据与仓库不匹配")
-	}
-	// Store an expiring preview, never an execution request. Applying it still
-	// requires the owner to save the project through the normal verified path.
-	draft := projectDraft{in, h.now().UTC()}
-	raw, err := json.Marshal(draft)
-	if err != nil || len(raw) > 32<<10 {
-		return nil, errors.New("建议过长")
-	}
-	key := domain.ComputeHash(string(session.ThreadID), projectToolDigest(in))[:24]
-	if err = h.store.SetSystemState(ctx, "project-draft:"+key, string(raw)); err != nil {
+	key, err := h.saveProjectDraft(ctx, session.ThreadID, inv, cards, in)
+	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"status": "needs_owner_confirmation", "review_url": "/projects?draft=" + key, "repository_count": len(in.Repos)}, nil
+	h.mu.Lock()
+	turn, ok := h.turnPrompt[session.ID]
+	if ok && turn.recognition != nil {
+		turn.proposalKey = key
+		h.turnPrompt[session.ID] = turn
+	}
+	h.mu.Unlock()
+	status := "needs_owner_confirmation"
+	if ok && turn.recognition != nil && turn.recognition.Auto {
+		status = "awaiting_hub_verification"
+	}
+	return map[string]any{"status": status, "review_url": "/projects?draft=" + key, "repository_count": len(in.Repos)}, nil
 }
 func (h *Hub) projectDraftHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
@@ -154,4 +147,36 @@ func (h *Hub) projectDraftHandler(w http.ResponseWriter, r *http.Request) {
 func projectToolDigest(in projectToolInput) string {
 	raw, _ := json.Marshal(in)
 	return domain.ComputeHash(string(raw))
+}
+
+func (h *Hub) saveProjectDraft(ctx context.Context, thread domain.ThreadID, inv repositoryState, cards []repoCard, in projectToolInput) (string, error) {
+	if len(in.Repos) > 50 {
+		return "", errors.New("候选项过多")
+	}
+	if in.Revision != inv.Revision || len(in.Repos) == 0 || strings.TrimSpace(in.Name) == "" || in.Primary != "" && !slices.Contains(in.Repos, in.Primary) {
+		return "", errors.New("请核对项目名称、仓库和当前清单版本")
+	}
+	for i, id := range in.Repos {
+		if slices.Contains(in.Repos[:i], id) || !slices.ContainsFunc(cards, func(c repoCard) bool { return c.ID == id }) {
+			return "", errors.New("只能选择当前清单中已授权的独立仓库")
+		}
+		why := strings.TrimSpace(in.Reasons[id])
+		if why == "" || utf8.RuneCountInString(why) > 240 || strings.ContainsAny(why, "\n\r\x00") {
+			return "", errors.New("每个仓库需给出简短的可核对依据")
+		}
+	}
+	if len(in.Reasons) != len(in.Repos) {
+		return "", errors.New("依据与仓库不匹配")
+	}
+	// A preview never grants permission to work in any of its directories.
+	draft := projectDraft{in, h.now().UTC()}
+	raw, err := json.Marshal(draft)
+	if err != nil || len(raw) > 32<<10 {
+		return "", errors.New("建议过长")
+	}
+	key := domain.ComputeHash(string(thread), projectToolDigest(in))[:24]
+	if err = h.store.SetSystemState(ctx, "project-draft:"+key, string(raw)); err != nil {
+		return "", err
+	}
+	return key, nil
 }
