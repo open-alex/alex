@@ -78,17 +78,28 @@ func (s *Store) LinkRepositoryFolders(ctx context.Context, id, name string, fold
 	}
 	defer func() { _ = tx.Rollback() }()
 	var current []ProjectFolder
+	var project Project
 	if id != "" {
 		var raw, policy string
 		if e = tx.QueryRowContext(ctx, "SELECT folders_json,policy_json FROM projects WHERE id=?", id).Scan(&raw, &policy); e != nil || json.Unmarshal([]byte(raw), &current) != nil {
 			return "", errors.New("项目已变化")
+		}
+		project.ID = id
+		project.Folders = current
+		if e = readLinks(ctx, tx, &project); e != nil {
+			return "", e
 		}
 		if policy != "" {
 			return "", errors.New("已托管项目需先核对托管范围，不能批量扩权")
 		}
 	}
 	for _, f := range folders {
-		if slices.ContainsFunc(current, func(v ProjectFolder) bool { return f.NodeID == v.NodeID && f.Path == v.Path }) {
+		if idx := slices.IndexFunc(current, func(v ProjectFolder) bool { return f.NodeID == v.NodeID && f.Path == v.Path }); idx >= 0 {
+			if current[idx].RepositoryID != "" && f.RepositoryID != current[idx].RepositoryID {
+				return "", errors.New("原目录对应的仓库已变化")
+			}
+			current[idx].RepositoryID = f.RepositoryID
+			current[idx].Remote = f.Remote
 			continue
 		}
 		if len(current) >= 50 || !filepath.IsAbs(f.Path) || filepath.Clean(f.Path) != f.Path || strings.ContainsAny(f.Path, "\r\n\x00") || f.VCS != "git" || f.GitRoot != f.Path {
@@ -113,6 +124,14 @@ func (s *Store) LinkRepositoryFolders(ctx context.Context, id, name string, fold
 	}
 	if e != nil {
 		return "", errors.New("项目未保存，请检查重名或刷新后重试")
+	}
+	project.ID = id
+	project.Folders = current
+	if e = project.GroupRepositories(); e != nil {
+		return "", e
+	}
+	if e = writeLinks(ctx, tx, project); e != nil {
+		return "", e
 	}
 	return id, tx.Commit()
 }

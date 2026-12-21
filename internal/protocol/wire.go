@@ -75,14 +75,15 @@ type ProjectDirEntry struct {
 	Path string `json:"path"`
 }
 type ProjectDirResult struct {
-	Path    string            `json:"path"`
-	Home    string            `json:"home,omitempty"`
-	Roots   []string          `json:"roots"`
-	Parent  string            `json:"parent,omitempty"`
-	VCS     string            `json:"vcs"`
-	GitRoot string            `json:"git_root,omitempty"`
-	Entries []ProjectDirEntry `json:"entries"`
-	Total   int               `json:"total"`
+	Identity *RepositoryIdentity `json:"identity,omitempty"`
+	Path     string              `json:"path"`
+	Home     string              `json:"home,omitempty"`
+	Roots    []string            `json:"roots"`
+	Parent   string              `json:"parent,omitempty"`
+	VCS      string              `json:"vcs"`
+	GitRoot  string              `json:"git_root,omitempty"`
+	Entries  []ProjectDirEntry   `json:"entries"`
+	Total    int                 `json:"total"`
 }
 
 type WorkdirInfo struct {

@@ -241,6 +241,10 @@ func repositoryMap(ctx context.Context, dir string, queries []collab.Query) prot
 				out.Skipped++
 				continue
 			}
+			rel, err := filepath.Rel(base, path)
+			if err == nil && filepath.IsLocal(rel) {
+				collectManifestFacts(root, rel, &info)
+			}
 			visited[path] = true
 			for cwd, n := range refs {
 				if withinProjectRoot([]string{path}, cwd) != "" {

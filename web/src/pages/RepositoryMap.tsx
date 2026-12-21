@@ -255,7 +255,7 @@ export function RepositoryMap({
                         <p className={hint}>{c.Path}</p>
                         {projects
                           .filter((p) =>
-                            p.folders?.some(
+                            p.repositories?.some(r=>r.id===g.ID)||p.folders?.some(
                               (f) => f.node_id === c.Node && f.path === c.Path,
                             ),
                           )

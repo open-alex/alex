@@ -170,6 +170,11 @@ func browseProjectDir(ctx context.Context, nodeDir string, q protocol.ProjectDir
 			if gitRoot, ok := ProbeGitRoot(ctx, path); ok && withinProjectRoot(roots, gitRoot) != "" {
 				out.VCS = "git"
 				out.GitRoot = gitRoot
+				if q.InspectOnly && gitRoot == path {
+					if info, ok := repoInfo(base, root, path); ok {
+						out.Identity = &info
+					}
+				}
 			}
 			break
 		}

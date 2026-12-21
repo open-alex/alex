@@ -124,3 +124,52 @@ func TestRestoredMissionQueueRequiresReview(t *testing.T) {
 		t.Fatal("review repeated work")
 	}
 }
+
+func TestProjectSharedRepositories(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "work.db")
+	s, e := Open(ctx, path)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = s.UpsertNode(ctx, domain.Node{ID: "n", Name: "local"}); e != nil {
+		t.Fatal(e)
+	}
+	for _, name := range []string{"Atlas", "Travel"} {
+		p := Project{Name: name, Folders: []ProjectFolder{{NodeID: "n", Path: "/ui", VCS: "git", GitRoot: "/ui", RepositoryID: "ui"}, {NodeID: "n", Path: "/shared", VCS: "git", GitRoot: "/shared", RepositoryID: "kit"}}, Repositories: []RepositoryLink{{ID: "kit", Alias: "shared-" + name, Primary: true, Reason: "manifest"}, {ID: "ui", Alias: "front"}}}
+		if _, e = s.SaveProject(ctx, p); e != nil {
+			t.Fatal(e)
+		}
+	}
+	if e = s.Close(); e != nil {
+		t.Fatal(e)
+	}
+	s, e = Open(ctx, path)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer func() { _ = s.Close() }()
+	projects, e := s.ListProjects(ctx)
+	if e != nil || len(projects) != 2 {
+		t.Fatal("project read", e)
+	}
+	for _, p := range projects {
+		if len(p.Repositories) != 2 || !p.Repositories[0].Primary || p.Repositories[0].Alias != "shared-"+p.Name || p.Repositories[0].Reason != "manifest" {
+			t.Fatal("lost alias", p.Repositories)
+		}
+	}
+	p := projects[0]
+	p.Repositories[0].Alias = "FRONT"
+	if _, e = s.SaveProject(ctx, p); e == nil {
+		t.Fatal("duplicate alias")
+	}
+	p.Repositories = p.Repositories[1:]
+	p.Folders = p.Folders[:1]
+	if _, e = s.SaveProject(ctx, p); e != nil {
+		t.Fatal(e)
+	}
+	projects, e = s.ListProjects(ctx)
+	if e != nil || len(projects[0].Repositories) != 1 || len(projects[1].Repositories) != 2 {
+		t.Fatal("unlink changed shared project")
+	}
+}

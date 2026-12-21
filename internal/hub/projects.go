@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -32,10 +33,63 @@ func (h *Hub) projectsHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, 200, projects)
 	case http.MethodPost:
-		var p store.Project
-		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 128<<10)).Decode(&p) != nil {
+		var in struct {
+			store.Project
+			RepoIDs     []string `json:"repository_ids"`
+			MapRevision int      `json:"map_revision"`
+		}
+		p := &in.Project
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(&in) != nil {
 			http.Error(w, "请检查项目内容", http.StatusBadRequest)
 			return
+		}
+		// Metadata-only links carry no directory grant. Only accept identities from
+		// the current owner inventory or an unchanged reference on this project.
+		allowed := map[string]store.RepositoryLink{}
+		if p.ID != "" {
+			projects, err := h.store.ListProjects(r.Context())
+			if err != nil {
+				http.Error(w, "项目读取失败", http.StatusInternalServerError)
+				return
+			}
+			for _, prior := range projects {
+				if prior.ID == p.ID {
+					for _, v := range prior.Repositories {
+						if v.MetadataOnly {
+							allowed[v.ID] = v
+						}
+					}
+				}
+			}
+		}
+		if len(in.RepoIDs) > 0 {
+			h.scanMu.Lock()
+			defer h.scanMu.Unlock()
+			inv, e := h.repoState(r.Context())
+			if e != nil || inv.Revision != in.MapRevision {
+				http.Error(w, "仓库清单已变化，请刷新后再选择", http.StatusConflict)
+				return
+			}
+			for _, g := range inv.groups() {
+				if slices.Contains(in.RepoIDs, g.ID) && !slices.ContainsFunc(g.Locations, func(loc repoLocation) bool { return !loc.DiscoveryOnly }) {
+					allowed[g.ID] = store.RepositoryLink{ID: g.ID, Name: g.Name, Remote: g.Remote, MetadataOnly: true}
+				}
+			}
+			expanded, e := expandSelection(inv, in.RepoIDs, p.Folders)
+			if e != nil {
+				http.Error(w, e.Error(), http.StatusBadRequest)
+				return
+			}
+			p.Folders = expanded
+		}
+		for i, v := range p.Repositories {
+			original := allowed[v.ID]
+			p.Repositories[i] = store.RepositoryLink{ID: v.ID, Alias: v.Alias, Primary: v.Primary, Reason: v.Reason, Name: original.Name, Remote: original.Remote, MetadataOnly: original.MetadataOnly}
+		}
+		for _, id := range in.RepoIDs {
+			if v, ok := allowed[id]; ok && !slices.ContainsFunc(p.Repositories, func(r store.RepositoryLink) bool { return r.ID == id }) {
+				p.Repositories = append(p.Repositories, v)
+			}
 		}
 		if len(p.Folders) > 50 {
 			http.Error(w, "每个项目最多关联 50 个目录", http.StatusBadRequest)
@@ -48,9 +102,18 @@ func (h *Hub) projectsHandler(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, fmt.Sprintf("第 %d 个目录：%v", i+1, e), http.StatusBadRequest)
 				return
 			}
-			p.Folders[i] = store.ProjectFolder{NodeID: f.NodeID, Path: dir.Path, VCS: dir.VCS, GitRoot: dir.GitRoot}
+			verified := store.ProjectFolder{NodeID: f.NodeID, Path: dir.Path, VCS: dir.VCS, GitRoot: dir.GitRoot}
+			if dir.Identity != nil && dir.VCS == "git" && dir.GitRoot == dir.Path && dir.Identity.Path == dir.Path && !dir.Identity.DiscoveryOnly {
+				verified.RepositoryID = repoIdentity(f.NodeID, *dir.Identity)
+				verified.Remote = dir.Identity.Remote
+			}
+			if f.RepositoryID != "" && verified.RepositoryID != f.RepositoryID {
+				http.Error(w, "目录与选中仓库不再一致，请重新扫描", http.StatusConflict)
+				return
+			}
+			p.Folders[i] = verified
 		}
-		id, err := h.store.SaveProject(r.Context(), p)
+		id, err := h.store.SaveProject(r.Context(), *p)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
@@ -107,4 +170,45 @@ func (h *Hub) browseProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
+}
+
+// A choice is a logical repository ID. Resolve physical locations from the
+// owner's inventory and then inspect every selected path at save time.
+func expandSelection(inv repositoryState, ids []string, manual []store.ProjectFolder) ([]store.ProjectFolder, error) {
+	if len(ids) > 50 {
+		return nil, fmt.Errorf("一次最多选择 50 个仓库")
+	}
+	groups := inv.groups()
+	out := append([]store.ProjectFolder(nil), manual...)
+	for i, id := range ids {
+		if slices.Contains(ids[:i], id) {
+			return nil, fmt.Errorf("请勿重复选择仓库")
+		}
+		count := 0
+		for _, g := range groups {
+			if g.ID != id {
+				continue
+			}
+			for _, loc := range g.Locations {
+				if loc.DiscoveryOnly {
+					count++
+					continue
+				}
+				count++
+				idx := slices.IndexFunc(out, func(f store.ProjectFolder) bool { return f.NodeID == loc.Node && f.Path == loc.Path })
+				if idx >= 0 {
+					out[idx].RepositoryID = id
+					continue
+				}
+				out = append(out, store.ProjectFolder{RepositoryID: id, NodeID: loc.Node, Path: loc.Path})
+				if len(out) > 50 {
+					return nil, fmt.Errorf("所选副本超过 50 个工作目录")
+				}
+			}
+		}
+		if count == 0 {
+			return nil, fmt.Errorf("仓库已移除或仅可查看，请核对节点目录授权")
+		}
+	}
+	return out, nil
 }

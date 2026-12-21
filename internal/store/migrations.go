@@ -174,6 +174,20 @@ CREATE TABLE IF NOT EXISTS projects (
  description TEXT NOT NULL DEFAULT '',
  folders_json TEXT NOT NULL DEFAULT '[]'
 );
+CREATE TABLE IF NOT EXISTS project_repositories (
+ project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+ repository_id TEXT NOT NULL,
+ name TEXT NOT NULL,
+ remote TEXT NOT NULL DEFAULT '',
+ metadata_only INTEGER NOT NULL DEFAULT 0,
+ reason TEXT NOT NULL DEFAULT '',
+ alias TEXT NOT NULL COLLATE NOCASE,
+ is_primary INTEGER NOT NULL DEFAULT 0,
+ PRIMARY KEY(project_id,repository_id),
+ UNIQUE(project_id,alias)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS project_one_primary ON project_repositories(project_id) WHERE is_primary=1;
+CREATE INDEX IF NOT EXISTS project_repo_reverse ON project_repositories(repository_id);
 CREATE TABLE IF NOT EXISTS mission_workspace (
  mission_id TEXT PRIMARY KEY REFERENCES missions(id),
  project_id TEXT REFERENCES projects(id),

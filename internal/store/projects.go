@@ -15,18 +15,22 @@ import (
 // Project folders are references only. No checkout, sync or filesystem write
 // happens when an owner creates or edits a project.
 type ProjectFolder struct {
-	WorkdirID domain.WorkdirID `json:"workdir_id,omitempty"`
-	VCS       string           `json:"vcs,omitempty"`
-	GitRoot   string           `json:"git_root,omitempty"`
-	NodeID    domain.NodeID    `json:"node_id"`
-	Path      string           `json:"path"`
+	RepositoryID string           `json:"repository_id,omitempty"`
+	Remote       string           `json:"remote,omitempty"`
+	WorkdirID    domain.WorkdirID `json:"workdir_id,omitempty"`
+	VCS          string           `json:"vcs,omitempty"`
+	GitRoot      string           `json:"git_root,omitempty"`
+	NodeID       domain.NodeID    `json:"node_id"`
+	Path         string           `json:"path"`
 }
 type Project struct {
-	ID          string             `json:"id"`
-	Name        string             `json:"name"`
-	Description string             `json:"description"`
-	Folders     []ProjectFolder    `json:"folders"`
-	MissionIDs  []domain.MissionID `json:"mission_ids"`
+	Repositories []RepositoryLink   `json:"repositories,omitempty"`
+	Revision     string             `json:"revision,omitempty"`
+	ID           string             `json:"id"`
+	Name         string             `json:"name"`
+	Description  string             `json:"description"`
+	Folders      []ProjectFolder    `json:"folders"`
+	MissionIDs   []domain.MissionID `json:"mission_ids"`
 }
 
 func (s *Store) SaveProject(ctx context.Context, p Project) (string, error) {
@@ -54,11 +58,45 @@ func (s *Store) SaveProject(ctx context.Context, p Project) (string, error) {
 	if p.Folders == nil {
 		p.Folders = []ProjectFolder{}
 	}
+	if err := p.GroupRepositories(); err != nil {
+		return "", err
+	}
 	tx, err := s.writer.BeginTx(ctx, nil)
 	if err != nil {
 		return "", err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if p.ID != "" {
+		var raw, policy string
+		var old Project
+		old.ID = p.ID
+		if err = tx.QueryRowContext(ctx, "SELECT name,description,folders_json,policy_json FROM projects WHERE id=?", p.ID).Scan(&old.Name, &old.Description, &raw, &policy); err != nil || json.Unmarshal([]byte(raw), &old.Folders) != nil {
+			return "", errors.New("无法核对原项目")
+		}
+		if err = readLinks(ctx, tx, &old); err != nil {
+			return "", err
+		}
+		if p.Revision != "" && p.Revision != old.RevisionID() {
+			return "", errors.New("项目已在其他位置更新，请刷新后重试")
+		}
+		if policy != "" {
+			var hosted ProjectPolicy
+			if json.Unmarshal([]byte(policy), &hosted) != nil {
+				return "", errors.New("无法核对托管策略")
+			}
+			stillBound := false
+			for _, f := range p.Folders {
+				if f.NodeID == hosted.NodeID && f.Path == hosted.Repository && f.VCS == "git" {
+					stillBound = true
+				}
+			}
+			if !stillBound {
+				if _, err = tx.ExecContext(ctx, "UPDATE projects SET policy_json='' WHERE id=?", p.ID); err != nil {
+					return "", err
+				}
+			}
+		}
+	}
 	for i, f := range p.Folders {
 		if err := tx.QueryRowContext(ctx, `INSERT INTO workdirs(id,node_id,abs_path,git_root,vcs_type,created_at)
     VALUES(?,?,?,?,?,?) ON CONFLICT(node_id,abs_path) DO UPDATE SET git_root=excluded.git_root,vcs_type=excluded.vcs_type RETURNING id`,
@@ -85,10 +123,18 @@ func (s *Store) SaveProject(ctx context.Context, p Project) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if err = writeLinks(ctx, tx, p); err != nil {
+		return "", err
+	}
 	return p.ID, tx.Commit()
 }
 func (s *Store) ListProjects(ctx context.Context) ([]Project, error) {
-	rows, err := s.reader.QueryContext(ctx, `SELECT p.id,p.name,p.description,p.folders_json,COALESCE(w.mission_id,'')
+	tx, err := s.reader.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	rows, err := tx.QueryContext(ctx, `SELECT p.id,p.name,p.description,p.folders_json,COALESCE(w.mission_id,'')
  FROM projects p LEFT JOIN mission_workspace w ON w.project_id=p.id ORDER BY p.name COLLATE NOCASE,p.id,w.mission_id`)
 	if err != nil {
 		return nil, err
@@ -114,7 +160,34 @@ func (s *Store) ListProjects(ctx context.Context) ([]Project, error) {
 			tail.MissionIDs = append(tail.MissionIDs, mid)
 		}
 	}
-	return out, rows.Err()
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	links, err := tx.QueryContext(ctx, "SELECT project_id,repository_id,alias,is_primary,name,remote,metadata_only,reason FROM project_repositories")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = links.Close() }()
+	byProject := map[string][]RepositoryLink{}
+	for links.Next() {
+		var id string
+		var r RepositoryLink
+		if err = links.Scan(&id, &r.ID, &r.Alias, &r.Primary, &r.Name, &r.Remote, &r.MetadataOnly, &r.Reason); err != nil {
+			return nil, err
+		}
+		byProject[id] = append(byProject[id], r)
+	}
+	if err = links.Err(); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i].Repositories = byProject[out[i].ID]
+		if err = out[i].GroupRepositories(); err != nil {
+			return nil, err
+		}
+		out[i].Revision = out[i].RevisionID()
+	}
+	return out, nil
 }
 
 type MissionWorkspace struct {

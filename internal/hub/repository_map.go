@@ -44,13 +44,13 @@ type repositoryState struct {
 	Nodes                  []repositoryNode
 }
 type mapRequest struct {
-	DiscoveryOnce          bool
-	Action                 string
-	Revision               int
-	Nodes                  []domain.NodeID
-	Repos                  []string
-	Project, Name          string
-	Automatic, UseSessions bool
+	DiscoveryOnce              bool
+	Action                     string
+	Revision                   int
+	Nodes                      []domain.NodeID
+	Repos                      []string
+	Project, Name, Description string
+	Automatic, UseSessions     bool
 }
 
 func (h *Hub) repoState(ctx context.Context) (repositoryState, error) {
@@ -247,7 +247,7 @@ func (h *Hub) linkRepositories(ctx context.Context, s repositoryState, in mapReq
 			}) {
 				return "", invalid
 			}
-			folders = append(folders, store.ProjectFolder{NodeID: n, Path: v.Path, VCS: "git", GitRoot: v.Path})
+			folders = append(folders, store.ProjectFolder{NodeID: n, Path: v.Path, VCS: "git", GitRoot: v.Path, RepositoryID: repoIdentity(n, v.RepositoryIdentity), Remote: v.Remote})
 		}
 	}
 	sort.Slice(folders, func(i, j int) bool {
@@ -302,6 +302,15 @@ func (h *Hub) repositoryMapHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		switch in.Action {
+		case "suggest":
+			projects, err := h.store.ListProjects(ctx)
+			if err != nil {
+				http.Error(w, "项目读取失败", 500)
+				return
+			}
+			cards := repositoryCards(s, projects)
+			writeJSON(w, 200, map[string]any{"Cards": cards, "Candidates": suggestRepositories(cards, in.Project, in.Name, in.Description, in.Repos)})
+			return
 		case "scan":
 			s.Automatic = in.Automatic
 			s.UseSessions = in.UseSessions
@@ -334,6 +343,11 @@ func (h *Hub) repositoryMapHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	groups := s.groups()
+	for i := range groups {
+		for j := range groups[i].Locations {
+			groups[i].Locations[j].Manifests = nil
+		}
+	}
 	for i := range s.Nodes {
 		s.Nodes[i].Data.Copies = nil
 	}

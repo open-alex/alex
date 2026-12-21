@@ -1,0 +1,147 @@
+package hub
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/store"
+)
+
+func TestProjectAgentProposal(t *testing.T) {
+	h := newTestHub(t)
+	ctx := t.Context()
+	ag, per, e := h.EnsureDefaults(ctx)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = h.store.UpsertNode(ctx, domain.Node{ID: "n", Name: "local"}); e != nil {
+		t.Fatal(e)
+	}
+	chat, e := h.store.UpsertChat(ctx, domain.Chat{AgentID: ag.ID, PersonaID: per.ID, Channel: "web", ExternalChatID: "main"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	th, e := h.store.CreateThread(ctx, domain.Thread{ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID})
+	if e != nil {
+		t.Fatal(e)
+	}
+	sess, e := h.store.CreateSession(ctx, domain.Session{ThreadID: th.ID, NodeID: "n", Harness: domain.HarnessCodex, PermissionMode: domain.PermPlan, Status: domain.SessionRunning})
+	if e != nil {
+		t.Fatal(e)
+	}
+	inv := repositoryState{Nodes: []repositoryNode{{Node: "n", Name: "local", Data: protocol.RepositoryInventory{Copies: []protocol.RepositoryIdentity{
+		{Path: "/private/atlas-ui", Main: "/private/atlas-ui", Remote: "example.invalid/org/atlas-ui", Manifests: []protocol.ManifestFact{{File: "package.json", Package: "npm:atlas", Requires: []string{"npm:shared"}}}},
+		{Path: "/private/kit", Main: "/private/kit", Remote: "example.invalid/org/kit", Manifests: []protocol.ManifestFact{{File: "package.json", Package: "npm:shared"}}},
+		{Path: "/private/extra", Main: "/private/extra", Remote: "example.invalid/other/docs", DiscoveryOnly: true},
+	}}}}}
+	if e = h.saveRepoState(ctx, &inv); e != nil {
+		t.Fatal(e)
+	}
+	call := func(tool string, args any) protocol.MCPProxyResponse {
+		b, _ := json.Marshal(args)
+		return h.gateway.Handle(ctx, protocol.MCPProxyRequest{SessionID: sess.ID, NodeID: sess.NodeID, ToolName: tool, Arguments: b})
+	}
+	for _, name := range projectTools {
+		if call(name, map[string]any{}).Allowed {
+			t.Fatal("unbound session allowed", name)
+		}
+	}
+	h.turnPrompt[sess.ID] = turnInput{extensionOwner: true}
+	for _, name := range []string{"alex_get_project_meta", "alex_list_repositories", "alex_list_projects"} {
+		r := call(name, map[string]any{})
+		if !r.Allowed || strings.Contains(string(r.Result), "/private/") {
+			t.Fatalf("%s denied or exposed paths: %s", name, r.Reason)
+		}
+	}
+	r := call("alex_suggest_project_repositories", projectToolInput{Name: "Atlas"})
+	var data struct {
+		Candidates []repoSuggestion `json:"candidates"`
+	}
+	if !r.Allowed || json.Unmarshal(r.Result, &data) != nil || len(data.Candidates) != 2 || !strings.Contains(string(r.Result), "package.json") {
+		t.Fatalf("no evidence %s %s", r.Reason, r.Result)
+	}
+	in := projectToolInput{Name: "Atlas", Revision: inv.Revision, Reasons: map[string]string{}}
+	for _, c := range data.Candidates {
+		in.Repos = append(in.Repos, c.ID)
+		in.Reasons[c.ID] = c.Reasons[0]
+	}
+	in.Primary = in.Repos[0]
+	r = call("alex_prepare_project", in)
+	var draft struct {
+		URL string `json:"review_url"`
+	}
+	if !r.Allowed || json.Unmarshal(r.Result, &draft) != nil || !strings.HasPrefix(draft.URL, "/projects?draft=") {
+		t.Fatal(r.Reason, string(r.Result))
+	}
+	fetch := func() int {
+		return webCall(t, h, "GET", strings.Replace(draft.URL, "/projects?draft=", "/api/v1/projects/draft?id=", 1), nil, nil).Code
+	}
+	if fetch() != 200 {
+		t.Fatal("owner cannot read proposal")
+	}
+	if p, e := h.store.ListProjects(ctx); e != nil || len(p) != 0 {
+		t.Fatal("proposal changed a project")
+	}
+	in.Revision++
+	if call("alex_prepare_project", in).Allowed {
+		t.Fatal("stale revision")
+	}
+	now := time.Now().Add(25 * time.Hour)
+	h.SetClock(func() time.Time { return now })
+	if fetch() != 409 {
+		t.Fatal("expired proposal accepted")
+	}
+	inv.Nodes[0].Data.Copies = append(inv.Nodes[0].Data.Copies, protocol.RepositoryIdentity{Main: "/private/fork", Path: "/private/fork", Manifests: []protocol.ManifestFact{{File: "package.json", Package: "npm:shared"}}})
+	if got := suggestRepositories(repositoryCards(inv, nil), "", "Atlas", "", nil); len(got) != 1 {
+		t.Fatal("ambiguous matches", got)
+	}
+}
+
+func TestMetadataOnlyProjectLinks(t *testing.T) {
+	h := newTestHub(t)
+	ctx := t.Context()
+	inv := repositoryState{Nodes: []repositoryNode{{Node: "a", Data: protocol.RepositoryInventory{Copies: []protocol.RepositoryIdentity{
+		{Path: "/demo/first", Main: "/demo/first", Remote: "example.invalid/org/first", DiscoveryOnly: true},
+		{Path: "/demo/second", Main: "/demo/second", Remote: "example.invalid/org/second", DiscoveryOnly: true},
+	}}}}}
+	if e := h.saveRepoState(ctx, &inv); e != nil {
+		t.Fatal(e)
+	}
+	groups := inv.groups()
+	ids := []string{groups[0].ID, groups[1].ID}
+	for _, name := range []string{"Team", "Docs"} {
+		w := webCall(t, h, "POST", "/api/v1/projects", map[string]any{"name": name, "map_revision": inv.Revision, "repository_ids": ids}, nil)
+		if w.Code != 200 {
+			t.Fatal(w.Body.String())
+		}
+	}
+	projects, e := h.store.ListProjects(ctx)
+	if e != nil || len(projects) != 2 {
+		t.Fatal("projects", e)
+	}
+	for _, p := range projects {
+		if len(p.Folders) != 0 || len(p.Repositories) != 2 || !p.Repositories[0].MetadataOnly {
+			t.Fatal("derived execution grant", p)
+		}
+	}
+	p := projects[0]
+	old := p
+	p.Repositories = p.Repositories[:1]
+	if w := webCall(t, h, "POST", "/api/v1/projects", p, nil); w.Code != 200 {
+		t.Fatal(w.Body.String())
+	}
+	if w := webCall(t, h, "POST", "/api/v1/projects", old, nil); w.Code == 200 {
+		t.Fatal("stale editor overwrote update")
+	}
+	if e := h.store.SetProjectPolicy(ctx, p.ID, &store.ProjectPolicy{NodeID: "a", Repository: "/demo/first", Check: "regression", Finish: "verify"}); e == nil {
+		t.Fatal("metadata granted hosting")
+	}
+	forged := store.Project{Name: "forged", Repositories: []store.RepositoryLink{{ID: "untrusted", Name: "forged", MetadataOnly: true}}}
+	if w := webCall(t, h, "POST", "/api/v1/projects", forged, nil); w.Code == 200 {
+		t.Fatal("forged identity")
+	}
+}

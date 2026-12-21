@@ -10,6 +10,13 @@ type ToolLabel struct {
 }
 
 var internalToolLabels = map[string]ToolLabel{
+	"alex_scan_repositories":            {DisplayName: "扫描已授权仓库", Category: "file", IsInternal: true},
+	"alex_list_projects":                {DisplayName: "列出项目", Category: "file", IsInternal: true},
+	"alex_list_repositories":            {DisplayName: "查看仓库清单", Category: "file", IsInternal: true},
+	"alex_get_project_meta":             {DisplayName: "查看项目仓库关系", Category: "file", IsInternal: true},
+	"alex_suggest_project_repositories": {DisplayName: "识别相关仓库", Category: "file", IsInternal: true},
+	"alex_prepare_project":              {DisplayName: "准备项目关联建议", Category: "file", IsInternal: true},
+
 	"alex_read_file_scoped":  {DisplayName: "读取文件", Category: "file", IsInternal: true},
 	"alex_write_file_scoped": {DisplayName: "写入文件", Category: "file", IsInternal: true},
 	"alex_worktree_info":     {DisplayName: "查看工作区", Category: "file", IsInternal: true},

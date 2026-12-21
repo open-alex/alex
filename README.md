@@ -25,6 +25,7 @@ Open [the local demo](http://127.0.0.1:19740/). This example uses an isolated ho
 
 - **Progress** separates ongoing work, decisions, external conditions and deliveries. A reply alone does not verify delivery.
 - **Conversations** group by status and display streaming updates alongside collapsible tools.
+- **Projects** can link multiple repositories, select a primary repository, and keep separate aliases for the same repository in different projects. The editor suggests candidates using names and dependency manifests. The owner’s web assistant can prepare a review link. Saving the project verifies executable folders again. A metadata-only reference never grants access to the checkout.
 - **Missions** groups the progress overview and the searchable list. Open an item to check its current status, evidence and linked conversations.
 - **Knowledge** offers a searchable directory, Markdown pages, linked records and revision history.
 - **Settings** separates system-managed capabilities, manual imports and configurations discovered on selected devices. Scanning never enables a tool. Authorize MCP tools individually and test supported hooks before activation.

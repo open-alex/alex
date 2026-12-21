@@ -15,7 +15,12 @@ type RepoScan struct {
 
 const MethodRepositoryMap = "hub.repository_map"
 
+type ManifestFact struct {
+	File, Package string
+	Requires      []string `json:",omitempty"`
+}
 type RepositoryIdentity struct {
+	Manifests                  []ManifestFact `json:",omitempty"`
 	DiscoveryOnly              bool
 	Path, Main, Remote, Branch string
 	Tools                      []string

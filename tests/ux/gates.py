@@ -15,6 +15,8 @@ required.update({key: [] for key in (
     "ReplayClaude", "ReplayCodex", "ReplayAgy", "ReplayPi",
 )})
 extra = {
+    "TestProjectAgentProposal":"ProjectRepositoryAgent",
+    "TestMetadataOnlyProjectLinks":"ProjectMetadataOnly",
     "TestNativeSplitSessionManifest":"V05_SplitSession",
     "TestConfigurationDiscovery": "V05_ConfigDiscovery",
     "TestVerifiedProfileSynthesis": "V05_ProfileSynthesis",

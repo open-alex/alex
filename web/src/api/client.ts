@@ -605,11 +605,15 @@ export interface DirectoryListing {
   total: number;
 }
 
+export type RepoSelection={reason?:string;metadata_only?:boolean;id:string;alias:string;primary:boolean;name?:string;remote?:string}
+export type ProjectDraft={project_id:string;name:string;description:string;repository_ids:string[];revision:number;primary_id:string;reasons:Record<string,string>}
 export interface Project {
+  repositories?:RepoSelection[];
+  revision?:string;
   id: string;
   name: string;
   description: string;
-  folders: { node_id: string; path: string; workdir_id?:string; git_root?:string; vcs?:string }[];
+  folders: { node_id: string; path: string; repository_id?:string;remote?:string;workdir_id?:string; git_root?:string; vcs?:string }[];
   mission_ids: string[];
 }
 
@@ -890,6 +894,8 @@ export const api = {
   updateNative: (input:Record<string,unknown>)=>reqJSON<NativeJob>("/api/v1/settings/native-profile",{method:"POST",headers:webHeaders,body:JSON.stringify(input)}),
   sessionProfile: () => reqJSON<SessionFacts>("/api/v1/settings/session-profile",{headers:webHeaders,cache:"no-store"}),
   generateProfile: (enabled:boolean|null) => reqJSON<SessionFacts>("/api/v1/settings/session-profile",{headers:webHeaders,method:enabled===null?"POST":"PUT",body:enabled===null?undefined:JSON.stringify({enabled})}),
+  projectDraft:(id:string)=>reqJSON<ProjectDraft>("/api/v1/projects/draft?id="+encodeURIComponent(id),{headers:webHeaders,cache:"no-store"}),
+  suggestRepositories:(input:Record<string,unknown>)=>reqJSON<{Candidates:{ID:string;Alias:string;Reasons:string[];Primary:boolean}[]|null}>("/api/v1/projects/map",{method:"POST",headers:webHeaders,body:JSON.stringify(input)}),
   repositoryMap: () => reqJSON<RepositoryMapData>("/api/v1/projects/map",{headers:webHeaders,cache:"no-store"}),
   changeRepositoryMap: (input:Record<string,unknown>) => reqJSON<RepositoryMapData>("/api/v1/projects/map",{method:"POST",headers:webHeaders,body:JSON.stringify(input)}),
   repositories: () => reqJSON<RepositoryScan>("/api/v1/projects/repositories",{headers:webHeaders,cache:"no-store"}),
@@ -1065,7 +1071,7 @@ export const api = {
       body: JSON.stringify({node_id,path,filter,hidden,offset}),
     }),
   projects: () => reqJSON<Project[]>("/api/v1/projects", { headers: webHeaders }),
-  saveProject: (p: Omit<Project,"mission_ids">) =>
+  saveProject: (p: Omit<Project,"mission_ids">&{repository_ids?:string[];map_revision?:number}) =>
     reqJSON<{ id: string }>("/api/v1/projects", { method: "POST", headers: webHeaders, body: JSON.stringify(p) }),
   missionDetail: (id: string) => reqJSON<MissionDetail>(`/api/v1/missions/${encodeURIComponent(id)}`, { headers: webHeaders }),
   createMission: (title: string, goal: string, milestones: string[]=[], project_id="", thread_id="") =>

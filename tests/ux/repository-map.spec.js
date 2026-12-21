@@ -136,6 +136,21 @@ test("会话仓库只读识别需逐次授权，不能直接转为项目执行�
   expect(
     await (await request.get("/api/v1/projects", { headers })).json(),
   ).toEqual([]);
+  await click("新建项目")
+  const editor=page.getByRole("dialog")
+  await editor.getByLabel("项目名称").fill("资料归档")
+  const metadata=editor.locator("[data-project-repository]").filter({hasText:"personal-checkout"})
+  await expect(metadata).toContainText("仅资料关联")
+  await metadata.getByRole("checkbox").check()
+  await editor.getByRole("button",{name:"保存项目"}).click()
+  await expect(editor).toHaveCount(0)
+  const linked=await (await request.get("/api/v1/projects",{headers})).json()
+  expect(linked).toHaveLength(1)
+  expect(linked[0].folders).toEqual([])
+  expect(linked[0].repositories[0].metadata_only).toBe(true)
+  expect(JSON.stringify(linked)).not.toContain(repo)
+  await page.goto("/projects")
+  await click("查看仓库清单")
   await click("汇总所选节点");
   await expect(row).toHaveCount(0);
 });

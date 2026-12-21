@@ -330,6 +330,7 @@ func RegisteredMCPTools() []ToolPolicy {
 			},
 		},
 	}
+	tools = append(tools, repositoryTools()...)
 	sort.Slice(tools, func(i, j int) bool { return tools[i].Name < tools[j].Name })
 	return tools
 }

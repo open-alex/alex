@@ -145,7 +145,7 @@ func (g *MCPGateway) Handle(ctx context.Context, req protocol.MCPProxyRequest) p
 			}
 		}
 		input := string(req.Arguments)
-		if strings.HasPrefix(req.ToolName, "alex_extension_") || req.ToolName == "alex_kb_search" || req.ToolName == "alex_im_history" || req.ToolName == "alex_im_search" {
+		if isProjectTool(req.ToolName) || strings.HasPrefix(req.ToolName, "alex_extension_") || req.ToolName == "alex_kb_search" || req.ToolName == "alex_im_history" || req.ToolName == "alex_im_search" {
 			target, input, outPreview = "", "", ""
 		}
 		run := domain.ToolRun{
@@ -179,7 +179,7 @@ func (g *MCPGateway) Handle(ctx context.Context, req protocol.MCPProxyRequest) p
 			ChatPersonaAllow: chatPersonaAllow,
 		},
 	)
-	if strings.HasPrefix(req.ToolName, "alex_extension_") && (!g.hub.extensionOwner(sess) || len(req.Arguments) > 32768 || store.RedactAndBoundPreview(string(req.Arguments), 32768) != string(req.Arguments)) {
+	if (isProjectTool(req.ToolName) || strings.HasPrefix(req.ToolName, "alex_extension_")) && (!g.hub.extensionOwner(sess) || len(req.Arguments) > 32768 || store.RedactAndBoundPreview(string(req.Arguments), 32768) != string(req.Arguments)) {
 		decision.Action = protocol.ActionDeny
 		decision.Reason = "仅限本人网页主助理，禁止传入凭据"
 	}
@@ -308,6 +308,12 @@ func grantArgsMatch(toolName string, grantedRaw, reqRaw json.RawMessage) bool {
 }
 
 func (g *MCPGateway) execute(ctx context.Context, sess domain.Session, th domain.Thread, trustDomain string, tool string, argsJSON json.RawMessage) (any, error) {
+	if isProjectTool(tool) {
+		if g.hub == nil || trustDomain != domain.TrustDomainOwner {
+			return nil, fmt.Errorf("仅限本人主助理")
+		}
+		return g.hub.projectTool(ctx, sess, tool, argsJSON)
+	}
 	switch tool {
 	case "alex_extension_list", "alex_extension_call":
 		return g.hub.extension(ctx, sess, tool == "alex_extension_list", argsJSON)

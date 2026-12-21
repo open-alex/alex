@@ -826,6 +826,12 @@ function Work({
                               key={JSON.stringify(f)}
                               value={JSON.stringify(f)}
                             >
+                              {project.repositories?.find(
+                                (r) => r.id === f.repository_id,
+                              )?.alias &&
+                                project.repositories.find(
+                                  (r) => r.id === f.repository_id,
+                                )?.alias + " · "}
                               {nodes.data?.find((n) => n.ID === f.node_id)
                                 ?.Name || "节点不可用"}{" "}
                               · {f.path}

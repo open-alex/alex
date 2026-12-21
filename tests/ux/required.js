@@ -29,6 +29,7 @@ export default class RequiredFlows {
       "preferences.spec.js": 2,
       "native-profile.spec.js": 2,
       "repository-map.spec.js": 3,
+      "project-repositories.spec.js": 3,
       "skills.spec.js": 3,
       "connectors.spec.js": 2,
       "extensions.spec.js": 3,
