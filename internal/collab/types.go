@@ -16,11 +16,12 @@ const ModelMethod = "node.profile_verdict"
 const ReaderVersion = "profile-2"
 
 type Query struct {
-	Source   string
-	Days     int
-	Account  string
-	Projects []string
-	Omit     []string
+	DiscoveryOnce bool
+	Source        string
+	Days          int
+	Account       string
+	Projects      []string
+	Omit          []string
 }
 type Scope struct {
 	ID, Name string

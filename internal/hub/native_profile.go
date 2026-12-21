@@ -238,6 +238,7 @@ func (h *Hub) nativeHandler(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 				q.Omit = nil
+				q.DiscoveryOnce = false
 				seen[row.key()] = true
 				sources = append(sources, nativeSource{Node: n.ID, Name: n.Name, Query: q})
 			}

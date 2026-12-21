@@ -32,6 +32,7 @@ export function RepositoryMap({
   const [name, setName] = useState("");
   const [automatic, setAuto] = useState<boolean>();
   const [sessions, setSessions] = useState<boolean>();
+  const [once, setOnce] = useState(false);
   const [notice, setNotice] = useState("");
   const [filter, setFilter] = useState("");
   const [open, setOpen] = useState(false);
@@ -46,6 +47,7 @@ export function RepositoryMap({
     mutationFn: api.changeRepositoryMap,
     onSuccess: async (result, args) => {
       qc.setQueryData(key, result);
+      setOnce(false);
       setRepos([]);
       setFilter("");
       setProject("");
@@ -71,6 +73,7 @@ export function RepositoryMap({
       Revision: state?.Revision ?? 0,
       Nodes: chosen,
       UseSessions: usage,
+      DiscoveryOnce: Action === "scan" && usage && once && !auto,
       Automatic: auto,
       Repos: repos,
       Name: name.trim(),
@@ -132,17 +135,32 @@ export function RepositoryMap({
               label="参考原生会话工作目录"
               checked={usage}
               disabled={busy}
-              onChange={(e) => setSessions(e.target.checked)}
-              description="仅统计已授权画像范围内的工作目录，不读取正文。超出项目目录授权的路径会跳过。"
+              onChange={(e) => {
+                setSessions(e.target.checked);
+                setOnce(false);
+              }}
+              description="统计已选会话工作目录。默认仅检查已获项目授权的范围。"
             />
             <Switch
               label="每小时更新清单"
               checked={auto}
               disabled={busy}
-              onChange={(e) => setAuto(e.target.checked)}
+              onChange={(e) => {
+                setAuto(e.target.checked);
+                setOnce(false);
+              }}
               description="点击汇总后生效。只更新仓库信息，不自动创建或修改项目。"
             />
           </div>
+          {usage && (
+            <Switch
+              label="本次只读识别其他会话仓库"
+              checked={once}
+              disabled={busy || auto}
+              onChange={(e) => setOnce(e.target.checked)}
+              description="仅限已选会话在本人主目录内使用过的路径。仅查看仓库和分支等元数据，不读取文件正文、不开放目录执行。开启定时更新时不可用。"
+            />
+          )}
           <div className="flex flex-wrap gap-2">
             <Button
               size="sm"
@@ -204,7 +222,9 @@ export function RepositoryMap({
                       <input
                         type="checkbox"
                         checked={repos.includes(g.ID)}
-                        disabled={busy}
+                        disabled={
+                          busy || g.Locations.every((c) => c.DiscoveryOnly)
+                        }
                         onChange={(e) =>
                           setRepos(
                             e.target.checked
@@ -228,6 +248,7 @@ export function RepositoryMap({
                       >
                         <p>
                           {c.Name} · {c.Branch}
+                          {c.DiscoveryOnly ? " · 仅发现，未授权执行" : ""}
                           {c.Path !== c.Main ? " · 附加工作树" : ""} ·{" "}
                           {c.Tools?.join(" / ") || "Git"}
                         </p>
@@ -281,7 +302,7 @@ export function RepositoryMap({
                 )}
               </div>
               <p className={hint}>
-                所选仓库的全部目录都会关联到该项目。已有关联保留，关联前会重新核验节点和远端。
+                仅关联具备项目授权的目录。标为「仅发现」的目录需先在对应节点授权。已有关联保留，关联前会重新核验节点和远端。
               </p>
               <Button
                 size="sm"

@@ -62,3 +62,80 @@ for (const width of [390, 1440]) {
     },
   );
 }
+test("会话仓库只读识别需逐次授权，不能直接转为项目执行目录", async ({
+  page,
+  hubHome,
+  request,
+}) => {
+  const { mkdir } = await import("node:fs/promises");
+  const { randomUUID } = await import("node:crypto");
+  const repo = join(hubHome, "personal-checkout");
+  const granted = join(hubHome, "approved");
+  await mkdir(granted);
+  await writeFile(
+    join(hubHome, "nodes", "local", "project-roots.json"),
+    JSON.stringify([granted]),
+  );
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  const sessions = join(hubHome, ".claude", "projects", "sample");
+  await mkdir(sessions, { recursive: true });
+  const sid = randomUUID();
+  await writeFile(
+    join(sessions, sid + ".jsonl"),
+    JSON.stringify({
+      type: "user",
+      entrypoint: "cli",
+      sessionId: sid,
+      cwd: repo,
+      timestamp: new Date().toISOString(),
+      message: { role: "user", content: "核对前端界面" },
+    }) + "\n",
+  );
+  const click = (name) =>
+    page.getByRole("button", { name, exact: true }).click();
+  await page.goto("/settings");
+  await click("清点各节点");
+  await click("授权本机分析");
+  await expect(page.getByText("已汇总", { exact: true })).toBeVisible();
+  await page.goto("/projects");
+  await click("查看仓库清单");
+  await page.getByText("参考原生会话工作目录", { exact: true }).click();
+  await click("汇总所选节点");
+  await expect(page.getByText(/范围外会话 1/)).toBeVisible();
+  await expect(
+    page.getByText("personal-checkout", { exact: true }),
+  ).toHaveCount(0);
+  await page.getByText("本次只读识别其他会话仓库", { exact: true }).click();
+  await click("汇总所选节点");
+  const row = page.locator("article").filter({ hasText: "personal-checkout" });
+  await expect(row).toContainText("仅发现，未授权执行");
+  await expect(row.getByRole("checkbox")).toBeDisabled();
+  await expect(
+    page.getByRole("switch", { name: "本次只读识别其他会话仓库" }),
+  ).not.toBeChecked();
+  const endpoint = "/api/v1/projects/map",
+    headers = { "X-Alex-Web": "1" };
+  const data = await (await request.get(endpoint, { headers })).json();
+  const res = await page.evaluate(
+    async (data) =>
+      (
+        await fetch("/api/v1/projects/map", {
+          method: "POST",
+          headers: { "X-Alex-Web": "1", "Content-Type": "application/json" },
+          body: JSON.stringify({
+            Action: "link",
+            Revision: data.State.Revision,
+            Repos: [data.Groups[0].ID],
+            Name: "不能导入",
+          }),
+        })
+      ).status,
+    data,
+  );
+  expect(res).toBe(409);
+  expect(
+    await (await request.get("/api/v1/projects", { headers })).json(),
+  ).toEqual([]);
+  await click("汇总所选节点");
+  await expect(row).toHaveCount(0);
+});

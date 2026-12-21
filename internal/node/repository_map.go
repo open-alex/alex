@@ -175,10 +175,17 @@ func repositoryMap(ctx context.Context, dir string, queries []collab.Query) prot
 		return out
 	}
 	refs := map[string]int{}
+	extras := map[string]protocol.RepositoryIdentity{}
 	for _, q := range queries {
 		for cwd, n := range collab.WorkingDirs(ctx, q, time.Now()) {
 			if withinProjectRoot(roots, cwd) == "" {
 				out.Outside += n
+				if q.DiscoveryOnce && len(extras) < 500 && ctx.Err() == nil {
+					if info, ok := sessionRepoMetadata(cwd); ok {
+						info.Sessions = extras[info.Path].Sessions + n
+						extras[info.Path] = info
+					}
+				}
 				continue
 			}
 			refs[cwd] += n
@@ -244,6 +251,16 @@ func repositoryMap(ctx context.Context, dir string, queries []collab.Query) prot
 		}
 		_ = root.Close()
 	}
+	for path, c := range extras {
+		if visited[path] {
+			continue
+		}
+		if len(out.Copies) >= 500 {
+			out.Limited = true
+			break
+		}
+		out.Copies = append(out.Copies, c)
+	}
 	sort.Slice(out.Copies, func(i, j int) bool { return out.Copies[i].Path < out.Copies[j].Path })
 	if ctx.Err() != nil {
 		out.Problem = "扫描超时"
@@ -262,4 +279,61 @@ func (d *Daemon) serveRepositoryMap(ctx context.Context, c *websocket.Conn, msg 
 		reply.Result, _ = json.Marshal(repositoryMap(ctx, d.cfg.NodeDir, q))
 	}
 	_ = d.writeWire(ctx, c, reply)
+}
+
+// A one-off inventory may only follow an already selected native session to
+// the nearest Git root in this user's home. It never walks siblings, accepts
+// paths from the Hub, changes project grants, or registers a workdir.
+func sessionRepoMetadata(cwd string) (protocol.RepositoryIdentity, bool) {
+	var empty protocol.RepositoryIdentity
+	home, e := os.UserHomeDir()
+	if e != nil || !filepath.IsAbs(cwd) || filepath.Clean(cwd) != cwd {
+		return empty, false
+	}
+	base, e := filepath.EvalSymlinks(home)
+	if e != nil || base == "/" {
+		return empty, false
+	}
+	if rel, e := filepath.Rel(home, cwd); e == nil && filepath.IsLocal(rel) {
+		cwd = filepath.Join(base, rel)
+	}
+	rel, e := filepath.Rel(base, cwd)
+	if e != nil || !filepath.IsLocal(rel) || rel == "." {
+		return empty, false
+	}
+	root, e := os.OpenRoot(base)
+	if e != nil {
+		return empty, false
+	}
+	defer func() { _ = root.Close() }()
+	cur := "."
+	for _, segment := range strings.Split(rel, string(filepath.Separator)) {
+		if strings.HasPrefix(segment, ".") || strings.ContainsAny(segment, "\r\n") {
+			return empty, false
+		}
+		cur = filepath.Join(cur, segment)
+		st, err := root.Lstat(cur)
+		if err != nil || !st.IsDir() {
+			return empty, false
+		}
+	}
+	for cur != "." {
+		st, e := root.Lstat(filepath.Join(cur, ".git"))
+		if e == nil {
+			if st.Mode()&os.ModeSymlink != 0 {
+				return empty, false
+			}
+			info, ok := repoInfo(root, base, filepath.Join(base, cur))
+			if !ok {
+				return empty, false
+			}
+			info.DiscoveryOnly = true
+			return info, true
+		}
+		if !os.IsNotExist(e) {
+			return empty, false
+		}
+		cur = filepath.Dir(cur)
+	}
+	return empty, false
 }

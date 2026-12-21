@@ -782,7 +782,7 @@ export interface SessionFacts {
 }
 export interface RepositoryMapData {
  State:{Revision:number;At:string;Automatic:boolean;UseSessions:boolean;Nodes:{Node:string;Name:string;Data:{Problem:string;Roots:number;Skipped:number;Outside:number;Limited:boolean}}[]|null}
- Groups:{ID:string;Name:string;Remote:string;Sessions:number;Locations:{Node:string;Name:string;Path:string;Main:string;Remote:string;Branch:string;Tools:string[]|null;Sessions:number}[]}[]|null
+ Groups:{ID:string;Name:string;Remote:string;Sessions:number;Locations:{DiscoveryOnly:boolean;Node:string;Name:string;Path:string;Main:string;Remote:string;Branch:string;Tools:string[]|null;Sessions:number}[]}[]|null
 }
 export interface RepositoryScan {
  scan:{root:string;paths:string[]|null;skipped:number;limited:boolean}

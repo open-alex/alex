@@ -44,6 +44,7 @@ type repositoryState struct {
 	Nodes                  []repositoryNode
 }
 type mapRequest struct {
+	DiscoveryOnce          bool
 	Action                 string
 	Revision               int
 	Nodes                  []domain.NodeID
@@ -146,7 +147,7 @@ func mapScope(profile nativeJob) string {
 	}
 	return domain.ComputeHash(parts...)
 }
-func (h *Hub) discover(ctx context.Context, s repositoryState, nodes []domain.NodeID) (repositoryState, error) {
+func (h *Hub) discover(ctx context.Context, s repositoryState, nodes []domain.NodeID, once bool) (repositoryState, error) {
 	if len(nodes) == 0 || len(nodes) > 32 {
 		return s, errors.New("请选择 1 至 32 个节点")
 	}
@@ -172,7 +173,9 @@ func (h *Hub) discover(ctx context.Context, s repositoryState, nodes []domain.No
 			var queries []collab.Query
 			for _, src := range profile.Sources {
 				if src.Node == id && src.Inventory.Problem == "" {
-					queries = append(queries, src.Query)
+					q := src.Query
+					q.DiscoveryOnce = once
+					queries = append(queries, q)
 				}
 			}
 			list[i] = h.loadRepositoryNode(ctx, id, queries)
@@ -204,8 +207,14 @@ func (h *Hub) linkRepositories(ctx context.Context, s repositoryState, in mapReq
 		if !slices.Contains(in.Repos, g.ID) {
 			continue
 		}
+		if !slices.ContainsFunc(g.Locations, func(c repoLocation) bool { return !c.DiscoveryOnly }) {
+			return "", errors.New("仅发现的仓库需要节点项目目录授权才能关联")
+		}
 		found++
 		for _, c := range g.Locations {
+			if c.DiscoveryOnly {
+				continue
+			}
 			need[c.Node] = append(need[c.Node], c)
 		}
 	}
@@ -234,7 +243,7 @@ func (h *Hub) linkRepositories(ctx context.Context, s repositoryState, in mapReq
 		}
 		for _, v := range repos {
 			if !slices.ContainsFunc(row.Data.Copies, func(c protocol.RepositoryIdentity) bool {
-				return c.Path == v.Path && c.Remote == v.Remote && c.Main == v.Main
+				return !c.DiscoveryOnly && c.Path == v.Path && c.Remote == v.Remote && c.Main == v.Main
 			}) {
 				return "", invalid
 			}
@@ -296,7 +305,11 @@ func (h *Hub) repositoryMapHandler(w http.ResponseWriter, r *http.Request) {
 		case "scan":
 			s.Automatic = in.Automatic
 			s.UseSessions = in.UseSessions
-			s, e = h.discover(ctx, s, in.Nodes)
+			if in.DiscoveryOnce && (!s.UseSessions || s.Automatic) {
+				http.Error(w, "只读识别仅限一次，不能定时执行", 400)
+				return
+			}
+			s, e = h.discover(ctx, s, in.Nodes, in.DiscoveryOnce)
 		case "clear":
 			s = repositoryState{Revision: s.Revision}
 		case "link":
@@ -335,7 +348,7 @@ func (h *Hub) refreshMap(ctx context.Context) {
 	for _, row := range s.Nodes {
 		ids = append(ids, row.Node)
 	}
-	if next, e := h.discover(ctx, s, ids); e == nil {
+	if next, e := h.discover(ctx, s, ids, false); e == nil {
 		_ = h.saveRepoState(ctx, &next)
 	}
 }

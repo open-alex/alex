@@ -16,6 +16,7 @@ type RepoScan struct {
 const MethodRepositoryMap = "hub.repository_map"
 
 type RepositoryIdentity struct {
+	DiscoveryOnly              bool
 	Path, Main, Remote, Branch string
 	Tools                      []string
 	Sessions                   int
