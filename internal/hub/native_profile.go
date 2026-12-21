@@ -112,6 +112,13 @@ func publicNative(s nativeJob) nativeJob {
 		s.Receipts[i].Result.Proposals = nil
 	}
 	for i := range s.Sources {
+		if len(s.Sources[i].Inventory.Records) > 0 {
+			counts := map[string]bool{}
+			for _, r := range s.Sources[i].Inventory.Records {
+				counts[r.ID] = true
+			}
+			s.Sources[i].Inventory.Sessions = len(counts)
+		}
 		s.Sources[i].Inventory.Evidence = nil
 		s.Sources[i].Inventory.Records = nil
 		s.Sources[i].Inventory.Extracts = nil

@@ -40,6 +40,8 @@ func (s nativeJob) sessions() []sourceSession {
 		ids := map[string]int{}
 		add := func(id, scope string, at int64, turns int) int {
 			if i, ok := ids[id]; ok {
+				out[i].Turns += turns
+				out[i].At = max(out[i].At, at)
 				return i
 			}
 			ids[id] = len(out)

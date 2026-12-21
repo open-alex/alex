@@ -122,3 +122,36 @@ func TestIndependentSessionEvidence(t *testing.T) {
 		t.Fatal("expired votes")
 	}
 }
+
+func TestNativeSplitSessionManifest(t *testing.T) {
+	root, _ := filepath.EvalSymlinks(t.TempDir())
+	dir := filepath.Join(root, "2026", "12", "01")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	const meta = `{"type":"session_meta","payload":{"id":"00000000-0111-0111-0000-111111111111","cwd":"/example","source":"cli"}}`
+	const msg = `{"type":"event_msg","timestamp":"2026-12-01T00:00:00Z","payload":{"type":"user_message","message":"核对本次的界面交互细节"}}`
+	now := time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC)
+	for i, name := range []string{"one", "two", "three"} {
+		file := filepath.Join(dir, "rollout-"+name+".jsonl")
+		line := strings.Replace(msg, "00:00:00", "00:00:0"+string(rune('1'+i)), 1)
+		if err := os.WriteFile(file, []byte(meta+"\n"+line+"\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(file, now, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	q := Query{Source: "codex", Days: 90}
+	preview := Read(t.Context(), root, "", q, now)
+	if preview.Files != 3 || preview.Sessions != 1 || preview.Projects[0].Sessions != 1 {
+		t.Fatalf("split session counted as separate sessions: %d", preview.Sessions)
+	}
+	q.Projects = []string{preview.Projects[0].ID}
+	q.Account = preview.Account
+	q.Extract = true
+	full := Read(t.Context(), root, "", q, now)
+	if full.Sessions != 1 || len(full.Records) != 1 || full.Records[0].Turns != 3 || len(full.Extracts) != 3 {
+		t.Fatal("lost session fragments")
+	}
+}

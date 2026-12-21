@@ -15,6 +15,7 @@ required.update({key: [] for key in (
     "ReplayClaude", "ReplayCodex", "ReplayAgy", "ReplayPi",
 )})
 extra = {
+    "TestNativeSplitSessionManifest":"V05_SplitSession",
     "TestVerifiedProfileSynthesis": "V05_ProfileSynthesis",
     "TestSessionResultsUpdatePersonalSettings": "UnifiedProfile",
     "TestRepositoryIdentityWorktreeAndNativeUsage": "RepositoryIdentity",

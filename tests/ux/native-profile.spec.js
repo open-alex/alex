@@ -9,9 +9,9 @@ for (const width of [390, 1440]) {
     async ({ page, hubHome }) => {
       await page.setViewportSize({ width, height: 870 });
       const cwd = join(hubHome, "example");
-      const records = async (kind, age) => {
+      const records = async (kind, age, id = randomUUID()) => {
         const timestamp = new Date(Date.now() - age * 86400000).toISOString();
-        const id = randomUUID();
+
         const dir =
           kind === "cc"
             ? join(hubHome, ".claude", "projects", "demo")
@@ -62,7 +62,10 @@ for (const width of [390, 1440]) {
       };
       await records("cc", 10);
       await records("codex", 2);
-      await records("codex", 1);
+      const split = randomUUID();
+      await records("codex", 1, split);
+      await records("codex", 3, split);
+      await records("codex", 5, split);
       const click = (name) =>
         page.getByRole("button", { name, exact: true }).click();
       await page.goto("/");
@@ -99,6 +102,7 @@ for (const width of [390, 1440]) {
       const initialThread = await receipt.getAttribute("href");
       await click("来源会话");
       const list = page.getByRole("region", { name: "来源会话" });
+      await expect(list).toContainText("列出 3 个会话");
       await expect(list).toContainText("Codex");
       await expect(list).toContainText("Claude Code");
       await expect(list).toContainText("先给结论，再解释依据");
@@ -109,6 +113,9 @@ for (const width of [390, 1440]) {
       await receipt.click();
       await expect(page.locator("main")).toContainText("已保存到个人档案");
       await expect(page.locator("main")).toContainText("本地规则");
+      await expect(page.locator("main")).toContainText(
+        "共 3 个会话、5 条有效输入",
+      );
       await page.goto("/settings");
       await capture(page, "personal-profile");
       await click("来源与更新记录");

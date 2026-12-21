@@ -273,6 +273,8 @@ func Read(ctx context.Context, path, cacheDir string, q Query, now time.Time) In
 	}
 	since := now.Add(-time.Duration(q.Days) * 24 * time.Hour)
 	scopes := map[string]*Scope{}
+	scopeSessions := map[[2]string]bool{}
+	sessions := map[string]int{}
 	digest := sha256.New()
 	old, next := map[string]cached{}, map[string]cached{}
 	cache := filepath.Join(cacheDir, "native-"+out.Account+".json")
@@ -339,11 +341,23 @@ func Read(ctx context.Context, path, cacheDir string, q Query, now time.Time) In
 		if scopes[scope] == nil {
 			scopes[scope] = &Scope{ID: scope, Name: projectName(meta.Cwd)}
 		}
-		scopes[scope].Sessions++
+		pair := [2]string{scope, meta.ID}
+		if !scopeSessions[pair] {
+			scopeSessions[pair] = true
+			scopes[scope].Sessions++
+		}
 		if !preview && !slices.Contains(q.Projects, scope) {
 			return nil
 		}
-		out.Sessions++
+		idx, seen := sessions[meta.ID]
+		if !seen {
+			idx = out.Sessions
+			sessions[meta.ID] = idx
+			out.Sessions++
+			if !preview {
+				out.Records = append(out.Records, SessionRef{ID: meta.ID, Scope: scope})
+			}
+		}
 		_, _ = io.WriteString(digest, key+stamp)
 		if preview {
 			return nil
@@ -369,7 +383,8 @@ func Read(ctx context.Context, path, cacheDir string, q Query, now time.Time) In
 				out.Extracts = append(out.Extracts, x)
 			}
 		}
-		out.Records = append(out.Records, SessionRef{ID: meta.ID, Scope: scope, At: info.ModTime().Unix(), Turns: row.Turns})
+		out.Records[idx].At = max(out.Records[idx].At, info.ModTime().Unix())
+		out.Records[idx].Turns += row.Turns
 		next[key] = row
 		out.Turns += row.Turns
 		for _, x := range row.Evidence {

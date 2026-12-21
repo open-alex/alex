@@ -27,6 +27,7 @@ func TestVerifiedProfileSynthesis(t *testing.T) {
 	}
 	proposal := collab.Proposal{Key: "decisions", Summary: "推进项目时，先确定验收办法并用线上结果核对交付", Refs: []int{1, 2, 3}}
 	bad := []collab.Proposal{
+		{Key: "workflow", Summary: "开发任务超过三小时就重新安排", Refs: []int{1, 2, 3}},
 		{Key: "decisions", Summary: input[0][0].Text, Refs: []int{1, 2, 3}},
 		{Key: "decisions", Summary: proposal.Summary, Refs: []int{1, 3, 999}},
 		{Key: "decisions", Summary: proposal.Summary, Refs: []int{1, 1, 3}},
