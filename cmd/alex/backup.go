@@ -63,7 +63,7 @@ func checkBackupDestination(cfg appConfig, out string) error {
 	}
 	// A backup inside the source tree can overwrite live content or
 	// recursively include a previous archive, even through a directory alias.
-	for _, sub := range []string{"hub/identity", "hub/knowledge", "hub/blobs", "hub/cache", "hub/history", "nodes"} {
+	for _, sub := range []string{"hub/identity", "hub/knowledge", "hub/knowledge.audit", "hub/blobs", "hub/cache", "hub/history", "nodes"} {
 		source, err := os.Stat(filepath.Join(cfg.Home, sub))
 		if os.IsNotExist(err) {
 			continue
@@ -280,6 +280,9 @@ func restoreHub(ctx context.Context, cfg appConfig, from string) (string, error)
 				}
 			}
 			if rel == "hub/knowledge" {
+				if err := sag2.ValidateRestore(filepath.Join(cfg.Home, rel), filepath.Join(ready, rel)); err != nil {
+					return "", err
+				}
 				idx, err := sag2.Open(ctx, filepath.Join(ready, "hub/cache/sag2.db"), filepath.Join(ready, rel))
 				if err != nil {
 					return "", err

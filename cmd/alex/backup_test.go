@@ -210,3 +210,32 @@ func TestRestoredKnowledgeUsesCorrectedVersion(t *testing.T) {
 		t.Fatalf("invalid restore: %v %v", got, err)
 	}
 }
+
+func TestRefuseRestoreAfterForget(t *testing.T) {
+	ctx := t.Context()
+	cfg := appConfig{Home: t.TempDir()}
+	if e := runHubCmd(ctx, cfg, []string{"init"}); e != nil {
+		t.Fatal(e)
+	}
+	idx, e := sag2.Open(ctx, filepath.Join(cfg.Home, "hub/cache/sag2.db"), filepath.Join(cfg.Home, "hub/knowledge"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	d, _, e := idx.WriteDoc(ctx, sag2.Document{AgentID: "a", Title: "sample", Body: "outdated", Kind: "memory", VisibilityRank: 2}, 1)
+	if e != nil {
+		t.Fatal(e)
+	}
+	file := filepath.Join(t.TempDir(), "before.zip")
+	if e = runHubCmd(ctx, cfg, []string{"backup", "--out", file}); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = idx.Forget(ctx, d.ID); e != nil {
+		t.Fatal(e)
+	}
+	if e = idx.Close(); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = restoreHub(ctx, cfg, file); e == nil || !strings.Contains(e.Error(), "阻止覆盖") {
+		t.Fatal("stale recovery not blocked", e)
+	}
+}

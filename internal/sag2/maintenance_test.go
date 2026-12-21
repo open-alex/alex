@@ -2,6 +2,7 @@ package sag2
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -161,5 +162,72 @@ func TestRecoverInterruptedCorrection(t *testing.T) {
 		if err = idx.Close(); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestGovernanceExpirationAndRestore(t *testing.T) {
+	ctx := t.Context()
+	dir := filepath.Join(t.TempDir(), "knowledge")
+	idx, err := Open(ctx, filepath.Join(t.TempDir(), "cache.db"), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = idx.Close() }()
+	d, _, err := idx.WriteDoc(ctx, Document{Title: "访问入口", Body: "地址A", Kind: "memory", AgentID: "a", VisibilityRank: 2}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot := t.TempDir()
+	raw, err := os.ReadFile(filepath.Join(dir, d.Path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = atomicWriteFile(filepath.Join(snapshot, d.Path), raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err = ValidateRestore(dir, snapshot); err != nil {
+		t.Fatal("current snapshot rejected", err)
+	}
+	past := time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)
+	next, err := idx.Revise(ctx, "a", d.ID, revision(d), d.Body, &past)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = ValidateRestore(dir, snapshot); err == nil {
+		t.Fatal("old snapshot allowed to overwrite correction")
+	}
+	if _, err = idx.Rebuild(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if hit, e := idx.OwnerMemories(ctx, "a", "访问入口"); e != nil || len(hit) > 0 {
+		t.Fatal(hit, e)
+	}
+	if hit, e := idx.Search(ctx, SearchRequest{AgentID: "a", Query: "访问入口", MaxVisibilityRank: 2}); e != nil || len(hit.Hits) > 0 {
+		t.Fatal(hit, e)
+	}
+	expired, err := idx.ReadDoc(ctx, next.ID, 2)
+	if err != nil || expired.Status != "expired" {
+		t.Fatal(err, expired.Status)
+	}
+	future := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	valid, err := idx.Revise(ctx, "a", expired.ID, revision(expired), "地址B", &future)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = idx.Forget(ctx, valid.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err = idx.PurgeForgotten(ctx, "other", valid.ID, revision(valid)); err == nil {
+		t.Fatal("wrong owner")
+	}
+	if err = idx.PurgeForgotten(ctx, "a", valid.ID, revision(valid)); err != nil {
+		t.Fatal(err)
+	}
+	if err = idx.Restore(ctx, "a", valid.ID); err == nil {
+		t.Fatal("purged record restored")
+	}
+	log, err := exec.Command("git", "-C", ledgerPath(dir), "log", "-p", "--format=%s").Output()
+	if err != nil || !strings.Contains(string(log), "knowledge: purge") || strings.Contains(string(log), "地址B") {
+		t.Fatal("audit history missed or retained plaintext", err)
 	}
 }

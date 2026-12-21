@@ -77,6 +77,7 @@ func removeIndexedDoc(ctx context.Context, tx *sql.Tx, id string) error {
 		"DELETE FROM sag2_chunks WHERE doc_id=?1",
 		"DELETE FROM sag2_links WHERE src_doc_id=?1 OR dst_doc_id=?1",
 		"DELETE FROM sag2_docs WHERE id=?1",
+		"DELETE FROM sag2_expiry WHERE doc_id=?1",
 	} {
 		if _, err := tx.ExecContext(ctx, stmt, id); err != nil {
 			return err
@@ -109,12 +110,18 @@ func (idx *Index) recoverReplacement(ctx context.Context) error {
 	if _, err = idx.Rebuild(ctx); err != nil {
 		return err
 	}
+	if err = idx.record(ctx, before.ID, "supersede", revision(before)); err != nil {
+		return err
+	}
+	if err = idx.record(ctx, after.ID, "write", revision(after)); err != nil {
+		return err
+	}
 	return os.Remove(marker)
 }
 
 // Never replace unrelated entries just because two snippets share vocabulary.
 func sameSubject(old, next Document) bool {
-	return old.AgentID == next.AgentID && old.Kind == next.Kind && old.TrustOrigin == next.TrustOrigin && old.Status == "active" &&
+	return old.AgentID == next.AgentID && old.Kind == next.Kind && old.TrustOrigin == next.TrustOrigin && (old.Status == "active" || old.Status == "expired") &&
 		old.VisibilityRank == next.VisibilityRank && strings.TrimSpace(old.Title) == strings.TrimSpace(next.Title) && old.SourceRef == next.SourceRef
 }
 
@@ -155,15 +162,22 @@ func (idx *Index) persistReplacement(previous, next Document) error {
 // Correct requires the caller's last observed revision. A concurrent change
 // cannot turn an edit into an unrelated new memory.
 func (idx *Index) Correct(ctx context.Context, agent, id, version, body string) (Document, error) {
+	return idx.Revise(ctx, agent, id, version, body, nil)
+}
+func (idx *Index) Revise(ctx context.Context, agent, id, version, body string, until *string) (Document, error) {
 	idx.mutate.Lock()
 	defer idx.mutate.Unlock()
 	doc, err := idx.ReadDoc(ctx, id, domain.VisibilityPrivate)
-	if err != nil || !owned(doc, agent) || revision(doc) != version || doc.Status != "active" || strings.TrimSpace(body) == "" {
+	if err != nil || !owned(doc, agent) || revision(doc) != version || (doc.Status != "active" && doc.Status != "expired") || strings.TrimSpace(body) == "" {
 		return Document{}, errors.New("记录已变化，请重新加载")
 	}
-	if strings.TrimSpace(body) == doc.Body {
+	if strings.TrimSpace(body) == doc.Body && (until == nil || doc.ValidUntil == *until) {
 		return doc, nil
 	}
+	if until != nil {
+		doc.ValidUntil = *until
+	}
+	doc.Status = "active"
 	doc.ID = ""
 	doc.Body = strings.TrimSpace(body)
 	doc.Links = nil
@@ -176,27 +190,29 @@ func owned(doc Document, agent string) bool {
 }
 
 func revision(d Document) string {
-	return domain.ComputeHash(d.ID, d.AgentID, d.Kind, d.Status, d.Title, d.Body, d.UpdatedAt, d.SourceRef, fmt.Sprint(d.VisibilityRank))
+	return domain.ComputeHash(d.ID, d.AgentID, d.Kind, d.Status, d.Title, d.Body, d.UpdatedAt, d.ValidUntil, d.SourceRef, fmt.Sprint(d.VisibilityRank))
 }
 
 type Entry struct {
-	ID         string `json:"id"`
-	Title      string `json:"title"`
-	Kind       string `json:"kind"`
-	Content    string `json:"content"`
-	Source     string `json:"source"`
-	Updated    string `json:"updated"`
-	Status     string `json:"status"`
-	Version    string `json:"revision"`
-	ReplacedBy string `json:"replaced_by,omitempty"`
-	Expires    string `json:"expires,omitempty"`
-	Visibility int    `json:"visibility"`
-	Editable   bool   `json:"editable"`
-	Shared     bool   `json:"shared"`
+	ID         string    `json:"id"`
+	Title      string    `json:"title"`
+	Kind       string    `json:"kind"`
+	Content    string    `json:"content"`
+	Source     string    `json:"source"`
+	Updated    string    `json:"updated"`
+	Status     string    `json:"status"`
+	ValidUntil string    `json:"valid_until,omitempty"`
+	Version    string    `json:"revision"`
+	ReplacedBy string    `json:"replaced_by,omitempty"`
+	Expires    string    `json:"expires,omitempty"`
+	Visibility int       `json:"visibility"`
+	Links      []DocLink `json:"links,omitempty"`
+	Editable   bool      `json:"editable"`
+	Shared     bool      `json:"shared"`
 }
 
 func entry(d Document, agent string) Entry {
-	return Entry{ID: d.ID, Title: d.Title, Kind: d.Kind, Content: d.Body, Source: d.SourceRef, Updated: d.UpdatedAt, Status: d.Status, Version: revision(d), ReplacedBy: d.SupersededBy, Visibility: d.VisibilityRank, Editable: owned(d, agent) && d.Status == "active", Shared: d.AgentID == "shared"}
+	return Entry{ValidUntil: d.ValidUntil, Links: d.Links, ID: d.ID, Title: d.Title, Kind: d.Kind, Content: d.Body, Source: d.SourceRef, Updated: d.UpdatedAt, Status: d.Status, Version: revision(d), ReplacedBy: d.SupersededBy, Visibility: d.VisibilityRank, Editable: owned(d, agent) && (d.Status == "active" || d.Status == "expired"), Shared: d.AgentID == "shared"}
 }
 
 // Inventory is for the direct local owner only. Trash exposes title and expiry
@@ -245,7 +261,7 @@ func (idx *Index) Inventory(ctx context.Context, agent string) ([]Entry, error) 
 		if e != nil {
 			continue
 		}
-		out = append(out, Entry{ID: d.ID, Title: d.Title, Kind: d.Kind, Status: "forgotten", Expires: expires.UTC().Format(time.RFC3339)})
+		out = append(out, Entry{ID: d.ID, Title: d.Title, Kind: d.Kind, Version: revision(d), Status: "forgotten", Expires: expires.UTC().Format(time.RFC3339)})
 	}
 	return out, nil
 }
@@ -313,7 +329,7 @@ func (idx *Index) Restore(ctx context.Context, agent, id string) error {
 	if err = tx.Commit(); err != nil {
 		return errors.Join(err, os.Rename(dst, src))
 	}
-	return nil
+	return idx.record(ctx, d.ID, "restore", revision(d))
 }
 
 func (idx *Index) ForgetOwned(ctx context.Context, agent, id, version string) error {

@@ -36,6 +36,7 @@ type Document struct {
 	Aliases        []string  `json:"aliases,omitempty"`
 	Tags           []string  `json:"tags,omitempty"`
 	Links          []DocLink `json:"links,omitempty"`
+	ValidUntil     string    `json:"valid_until,omitempty"`
 	UpdatedAt      string    `json:"updated_at"`
 	Body           string    `json:"body"`
 }
@@ -203,6 +204,8 @@ func parseFrontmatter(doc *Document, fm string) {
 			doc.Aliases = parseInlineList(val)
 		case "tags":
 			doc.Tags = parseInlineList(val)
+		case "valid_until":
+			doc.ValidUntil = unquoteYAML(val)
 		case "updated_at":
 			doc.UpdatedAt = unquoteYAML(val)
 		case "links":
@@ -296,6 +299,9 @@ func RenderMarkdown(doc Document) string {
 			}
 			fmt.Fprintf(&sb, "  - target: %s\n    rel: %s\n", lk.Target, rel)
 		}
+	}
+	if doc.ValidUntil != "" {
+		fmt.Fprintf(&sb, "valid_until: %s\n", doc.ValidUntil)
 	}
 	fmt.Fprintf(&sb, "updated_at: %s\n", doc.UpdatedAt)
 	sb.WriteString("---\n\n")

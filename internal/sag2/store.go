@@ -22,6 +22,7 @@ import (
 )
 
 const sag2Schema = `
+CREATE TABLE IF NOT EXISTS sag2_expiry(doc_id TEXT PRIMARY KEY,until_unix INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS sag2_generation(id INTEGER PRIMARY KEY,revision TEXT NOT NULL);
 
 CREATE TABLE IF NOT EXISTS sag2_docs (
@@ -192,7 +193,17 @@ func (idx *Index) Generation(ctx context.Context) (string, error) {
 	}
 	var token string
 	err := idx.reader.QueryRowContext(ctx, "SELECT COALESCE((SELECT revision FROM sag2_generation WHERE id=1),'')").Scan(&token)
-	return token, err
+	if err != nil {
+		return "", err
+	}
+	var elapsed int64
+	if err = idx.reader.QueryRowContext(ctx, "SELECT COALESCE(max(until_unix),0) FROM sag2_expiry WHERE until_unix<=unixepoch()").Scan(&elapsed); err != nil {
+		return "", err
+	}
+	if elapsed > 0 {
+		token = domain.ComputeHash(token, fmt.Sprint(elapsed))
+	}
+	return token, nil
 }
 
 func (idx *Index) Close() error {
@@ -271,6 +282,7 @@ func (idx *Index) Rebuild(ctx context.Context) (int, error) {
 		`DELETE FROM sag2_chunks`,
 		`DELETE FROM sag2_links`,
 		`DELETE FROM sag2_docs`,
+		`DELETE FROM sag2_expiry`,
 	} {
 		if _, err := tx.ExecContext(ctx, stmt); err != nil {
 			return 0, err
@@ -320,6 +332,18 @@ func indexDocTx(ctx context.Context, tx *sql.Tx, doc Document) error {
 	)
 	if err != nil {
 		return err
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM sag2_expiry WHERE doc_id=?", doc.ID); err != nil {
+		return err
+	}
+	if doc.ValidUntil != "" {
+		until, e := time.Parse(time.RFC3339, doc.ValidUntil)
+		if e != nil {
+			return errors.New("知识有效期格式错误")
+		}
+		if _, e = tx.ExecContext(ctx, "INSERT INTO sag2_expiry VALUES(?,?)", doc.ID, until.Unix()); e != nil {
+			return e
+		}
 	}
 	// Clear prior chunks & links for doc.
 	if _, err := tx.ExecContext(ctx, `DELETE FROM sag2_chunks_fts WHERE doc_id = ?`, doc.ID); err != nil {
@@ -418,7 +442,13 @@ func (idx *Index) writeDoc(ctx context.Context, doc Document, dedupeThreshold fl
 	if doc.TrustOrigin == "" {
 		doc.TrustOrigin = domain.TrustDomainOwner
 	}
-	doc.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+	if doc.ValidUntil != "" {
+		if _, err := time.Parse(time.RFC3339, doc.ValidUntil); err != nil {
+			return doc, "", errors.New("知识有效期格式错误")
+		}
+	}
+	doc.UpdatedAt = time.Now().UTC().Format(time.RFC3339Nano)
+	doc.Body = strings.TrimSpace(doc.Body)
 	extractDeterministicLinks(&doc)
 
 	supersededID := replace
@@ -504,11 +534,16 @@ func (idx *Index) writeDoc(ctx context.Context, doc Document, dedupeThreshold fl
 		return doc, "", err
 	}
 	if supersededID != "" {
+		previous.Status = "superseded"
+		previous.SupersededBy = doc.ID
+		if err := idx.record(ctx, previous.ID, "supersede", revision(previous)); err != nil {
+			return doc, "", err
+		}
 		if err := os.Remove(filepath.Join(idx.knowledgeDir, pendingChange)); err != nil {
 			return doc, "", err
 		}
 	}
-	return doc, supersededID, nil
+	return doc, supersededID, idx.record(ctx, doc.ID, "write", revision(doc))
 }
 
 func (idx *Index) findDuplicate(ctx context.Context, agentID, title, body string, threshold float64) (string, float64) {
@@ -688,10 +723,11 @@ func (idx *Index) searchBM25(ctx context.Context, agentID, query string, maxVis 
 		   AND (d.agent_id = ? OR d.agent_id = 'shared')
 		   AND d.status = 'active'
 		   AND d.visibility_rank <= ?
+     AND NOT EXISTS(SELECT 1 FROM sag2_expiry x WHERE x.doc_id=d.id AND x.until_unix<=unixepoch())
      AND (d.kind <> 'memory' OR NOT EXISTS(SELECT 1 FROM sag2_docs other
       WHERE other.agent_id=d.agent_id AND other.kind='memory' AND other.status='active'
       AND other.trust_origin=d.trust_origin AND lower(trim(other.title))=lower(trim(d.title))
-      AND other.visibility_rank<=d.visibility_rank AND other.body_hash<>d.body_hash))
+      AND other.visibility_rank<=d.visibility_rank AND NOT EXISTS(SELECT 1 FROM sag2_expiry x WHERE x.doc_id=other.id AND x.until_unix<=unixepoch()) AND other.body_hash<>d.body_hash))
    ORDER BY rank ASC,d.id,c.id
 		 LIMIT ?`,
 		ftsExpr, agentID, maxVis, limit*2,
@@ -764,6 +800,12 @@ func (idx *Index) ReadDoc(ctx context.Context, docID string, maxVisibilityRank i
 	}
 	parsed.Path = doc.Path
 	parsed.Status = doc.Status
+	if parsed.Status == "active" && parsed.ValidUntil != "" {
+		until, e := time.Parse(time.RFC3339, parsed.ValidUntil)
+		if e != nil || until.Unix() <= time.Now().Unix() {
+			parsed.Status = "expired"
+		}
+	}
 	parsed.SupersededBy = doc.SupersededBy
 	return parsed, nil
 }
@@ -803,6 +845,7 @@ func (idx *Index) LinksForAgent(ctx context.Context, agentID, docID string, maxH
 				   AND l.visibility_rank <= ?
 				   AND d.visibility_rank <= ?
 				   AND d.status = 'active' AND origin.status='active' AND origin.visibility_rank<=?
+ AND NOT EXISTS(SELECT 1 FROM sag2_expiry x WHERE x.doc_id IN (d.id,origin.id) AND x.until_unix<=unixepoch())
 				   AND (?='' OR (origin.agent_id IN (?,'shared') AND d.agent_id IN (?,'shared')))
 				 ORDER BY l.dst_doc_id, l.rel`,
 				src, maxVis, maxVis, maxVis, agentID, agentID, agentID,
@@ -865,7 +908,7 @@ func (idx *Index) forget(ctx context.Context, docID string) (string, error) {
 		return "", err
 	}
 	trashPath := filepath.Join(trashDir, safeFilePart(docID)+".md")
-	if doc.Status != "active" || safeFilePart(docID) != docID {
+	if (doc.Status != "active" && doc.Status != "expired") || safeFilePart(docID) != docID {
 		return "", errors.New("document unavailable")
 	}
 	if _, e := os.Lstat(trashPath); !errors.Is(e, os.ErrNotExist) {
@@ -896,7 +939,7 @@ func (idx *Index) forget(ctx context.Context, docID string) (string, error) {
 		return "", err
 	}
 	committed = true
-	return trashPath, nil
+	return trashPath, idx.record(ctx, doc.ID, "forget", "")
 }
 
 var secretLeakPattern = regexp.MustCompile(`(?i)(sk-[A-Za-z0-9]{16,}|ghp_[A-Za-z0-9]{20,}|(?:alex_(?:node|boot|pair|tok|ses)|c3[pbn])_[A-Za-z0-9_-]{16,})`)
@@ -906,6 +949,12 @@ var secretLeakPattern = regexp.MustCompile(`(?i)(sk-[A-Za-z0-9]{16,}|ghp_[A-Za-z
 func (idx *Index) Purge(ctx context.Context, docID string) (PurgeReport, error) {
 	idx.mutate.Lock()
 	defer idx.mutate.Unlock()
+	return idx.purge(ctx, docID)
+}
+func (idx *Index) purge(ctx context.Context, docID string) (PurgeReport, error) {
+	if docID != safeFilePart(docID) || strings.HasPrefix(docID, ".") {
+		return PurgeReport{}, errors.New("invalid document ID")
+	}
 	rep := PurgeReport{
 		DocID:  docID,
 		Caveat: "Deleted from live knowledge directory and derived sag2.db; prior git commits or encrypted backup snapshots are NOT rewritten automatically.",
@@ -922,9 +971,10 @@ func (idx *Index) Purge(ctx context.Context, docID string) (PurgeReport, error) 
 			continue
 		}
 		rep.SecretsDetected += len(secretLeakPattern.FindAllString(string(raw), -1))
-		if err := os.Remove(p); err == nil {
-			rep.RemovedFiles = append(rep.RemovedFiles, p)
+		if err := os.Remove(p); err != nil {
+			return rep, err
 		}
+		rep.RemovedFiles = append(rep.RemovedFiles, p)
 	}
 	tx, err := idx.writer.BeginTx(ctx, nil)
 	if err != nil {
@@ -937,7 +987,7 @@ func (idx *Index) Purge(ctx context.Context, docID string) (PurgeReport, error) 
 	if err := tx.Commit(); err != nil {
 		return rep, err
 	}
-	return rep, nil
+	return rep, idx.record(ctx, docID, "purge", "")
 }
 
 func mergeHits(a, b []SearchHit) []SearchHit {
@@ -1037,10 +1087,11 @@ func (idx *Index) OwnerMemories(ctx context.Context, agentID, prompt string) ([]
 		JOIN sag2_docs d ON d.id=c.doc_id
 		WHERE sag2_chunks_fts MATCH ? AND d.agent_id=? AND d.kind='memory'
 		AND d.status='active' AND c.status='active' AND d.trust_origin=?
+  AND NOT EXISTS(SELECT 1 FROM sag2_expiry x WHERE x.doc_id=d.id AND x.until_unix<=unixepoch())
   AND NOT EXISTS(SELECT 1 FROM sag2_docs other
    WHERE other.agent_id=d.agent_id AND other.kind='memory' AND other.status='active'
    AND other.trust_origin=d.trust_origin AND lower(trim(other.title))=lower(trim(d.title))
-   AND other.body_hash<>d.body_hash)
+   AND NOT EXISTS(SELECT 1 FROM sag2_expiry x WHERE x.doc_id=other.id AND x.until_unix<=unixepoch()) AND other.body_hash<>d.body_hash)
   ORDER BY bm25(sag2_chunks_fts), d.updated_at DESC LIMIT 12`, query, agentID, domain.TrustDomainOwner)
 	if err != nil {
 		return nil, err
@@ -1075,7 +1126,8 @@ func (idx *Index) ListOwnerMemories(ctx context.Context, agentID string) ([]Memo
 	rows, err := idx.reader.QueryContext(ctx, `SELECT d.id,d.title,c.content
  FROM sag2_docs d JOIN sag2_chunks c ON c.doc_id=d.id
  WHERE d.agent_id=? AND d.kind='memory' AND d.trust_origin=? AND d.status='active' AND c.status='active'
- ORDER BY d.updated_at DESC,d.id,c.rowid`, agentID, domain.TrustDomainOwner)
+  AND NOT EXISTS(SELECT 1 FROM sag2_expiry x WHERE x.doc_id=d.id AND x.until_unix<=unixepoch())
+  ORDER BY d.updated_at DESC,d.id,c.rowid`, agentID, domain.TrustDomainOwner)
 	if err != nil {
 		return nil, err
 	}

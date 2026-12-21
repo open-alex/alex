@@ -1,0 +1,150 @@
+package sag2
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/open-alex/alex/internal/domain"
+)
+
+// The ledger is outside both the derived cache and the tree replaced by an
+// offline restore. Git versions only opaque IDs and digests. It never retains
+// plaintext knowledge, titles, account identifiers or personal messages.
+type changeRecord struct {
+	Action   string    `json:"action"`
+	Digest   string    `json:"digest"`
+	Recorded time.Time `json:"recorded"`
+}
+
+func ledgerPath(dir string) string { return filepath.Clean(dir) + ".audit" }
+func ledgerName(id string) string  { return domain.ComputeHash("knowledge", id) + ".json" }
+func recordChange(ctx context.Context, dir, id, action, digest string) error {
+	ledger := ledgerPath(dir)
+	if info, err := os.Lstat(ledger); err == nil && !info.IsDir() {
+		return errors.New("invalid knowledge ledger")
+	}
+	if err := os.MkdirAll(ledger, 0700); err != nil {
+		return err
+	}
+	file := ledgerName(id)
+	raw, err := json.Marshal(changeRecord{action, digest, time.Now().UTC()})
+	if err != nil {
+		return err
+	}
+	if err = atomicWriteFile(filepath.Join(ledger, file), raw, 0600); err != nil {
+		return err
+	}
+	// No user configuration, templates, external filters, hooks or remotes.
+	if st, e := os.Lstat(filepath.Join(ledger, ".git")); e == nil && !st.IsDir() {
+		return errors.New("invalid local history")
+	}
+	run := func(args ...string) error {
+		cmd := exec.CommandContext(ctx, "git", append([]string{"-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "commit.gpgSign=false"}, args...)...)
+		cmd.Dir = ledger
+		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + ledger, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_TERMINAL_PROMPT=0", "GIT_AUTHOR_NAME=Alex", "GIT_AUTHOR_EMAIL=knowledge@example.invalid", "GIT_COMMITTER_NAME=Alex", "GIT_COMMITTER_EMAIL=knowledge@example.invalid"}
+		return cmd.Run()
+	}
+	if _, e := os.Stat(filepath.Join(ledger, ".git", "HEAD")); errors.Is(e, os.ErrNotExist) {
+		if err = run("init", "-q", "--template="); err != nil {
+			return err
+		}
+	}
+	if err = run("add", "--", file); err != nil {
+		return err
+	}
+	return run("commit", "-qm", "knowledge: "+action, "--", file)
+}
+
+func (idx *Index) record(ctx context.Context, id, action, digest string) error {
+	if err := recordChange(ctx, idx.knowledgeDir, id, action, digest); err != nil {
+		return fmt.Errorf("知识已变更，无法写入本地审计记录，请先核对: %w", err)
+	}
+	return nil
+}
+
+// ValidateRestore compares each incoming active document to the latest local
+// receipt. A fresh destination has no local authority over other machines'
+// changes. An earlier snapshot must never resurrect a superseded or forgotten fact.
+func ValidateRestore(existing, incoming string) error {
+	ledger := ledgerPath(existing)
+	if st, err := os.Lstat(ledger); err == nil && !st.IsDir() {
+		return errors.New("invalid knowledge ledger")
+	}
+	return filepath.WalkDir(incoming, func(path string, f fs.DirEntry, e error) error {
+		if e != nil {
+			return e
+		}
+		if f.IsDir() || !strings.HasSuffix(f.Name(), ".md") {
+			return nil
+		}
+		if !f.Type().IsRegular() {
+			return errors.New("unexpected knowledge file")
+		}
+		rel, err := filepath.Rel(incoming, path)
+		if err != nil {
+			return err
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		doc := ParseMarkdown(string(b), strings.TrimSuffix(f.Name(), ".md"), inferAgentFromRel(rel))
+		if doc.ID != safeFilePart(doc.ID) || strings.HasPrefix(doc.ID, ".") {
+			return errors.New("invalid knowledge ID")
+		}
+		raw, err := os.ReadFile(filepath.Join(ledger, ledgerName(doc.ID)))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		if err == nil {
+			var r changeRecord
+			if json.Unmarshal(raw, &r) != nil || r.Action == "purge" || r.Action == "forget" || r.Digest != revision(doc) {
+				return errors.New("备份包含已撤销或版本不一致的知识，已阻止覆盖；请在独立目录核对差异")
+			}
+		}
+		if doc.Status != "active" {
+			return nil
+		}
+		if _, e := os.Lstat(filepath.Join(existing, ".trash", doc.ID+".md")); !errors.Is(e, os.ErrNotExist) {
+			return errors.New("备份包含已忘记的记录，请在独立目录核对")
+		}
+		if old, e := os.ReadFile(filepath.Join(existing, rel)); e == nil {
+			prev := ParseMarkdown(string(old), doc.ID, doc.AgentID)
+			if prev.ID == doc.ID && (prev.Status != "active" || prev.VisibilityRank > doc.VisibilityRank) {
+				return errors.New("恢复会重新启用旧知识或扩大可见范围，已阻止覆盖")
+			}
+		} else if !errors.Is(e, os.ErrNotExist) {
+			return e
+		}
+		return nil
+	})
+}
+
+func (idx *Index) PurgeForgotten(ctx context.Context, agent, id, version string) error {
+	idx.mutate.Lock()
+	defer idx.mutate.Unlock()
+	d, _, err := idx.trashed(agent, id, time.Now())
+	if err != nil || revision(d) != version {
+		return errors.New("记录不属于本人或已发生变化")
+	}
+	var active int
+	if err = idx.reader.QueryRowContext(ctx, "SELECT count(*) FROM sag2_docs WHERE id=?", id).Scan(&active); err != nil || active != 0 {
+		return errors.New("请先核对原文状态")
+	}
+	report, err := idx.purge(ctx, id)
+	if err != nil {
+		return err
+	}
+	if len(report.RemovedFiles) != 1 {
+		return errors.New("未能核实清理结果")
+	}
+	return nil
+}

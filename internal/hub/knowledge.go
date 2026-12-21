@@ -28,7 +28,10 @@ func (h *Hub) knowledgeHandler(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 	case http.MethodPost:
-		var in struct{ Action, ID, Revision, Content string }
+		var in struct {
+			Action, ID, Revision, Content, Confirm string
+			ValidUntil                             *string `json:"valid_until"`
+		}
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
 		dec.DisallowUnknownFields()
 		if dec.Decode(&in) != nil || in.ID == "" {
@@ -42,7 +45,13 @@ func (h *Hub) knowledgeHandler(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "请移除凭据，正文需在 1 至 12000 字之间", http.StatusBadRequest)
 				return
 			}
-			_, err = idx.Correct(ctx, agent, in.ID, in.Revision, in.Content)
+			_, err = idx.Revise(ctx, agent, in.ID, in.Revision, in.Content, in.ValidUntil)
+		case "purge":
+			if in.Confirm != "彻底清理" {
+				http.Error(w, "请输入确认文字", http.StatusBadRequest)
+				return
+			}
+			err = idx.PurgeForgotten(ctx, agent, in.ID, in.Revision)
 		case "forget":
 			err = idx.ForgetOwned(ctx, agent, in.ID, in.Revision)
 		case "restore":

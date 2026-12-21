@@ -825,6 +825,8 @@ export interface KnowledgeEntry {
   status: string;
   revision: string;
   replaced_by?: string;
+  links?: {target:string;rel:string}[];
+  valid_until?:string;
   expires?: string;
   visibility: number;
   editable: boolean;
@@ -866,7 +868,7 @@ export const api = {
     method:enabled===null?"POST":"PUT", headers:webHeaders,body:enabled===null?undefined:JSON.stringify({enabled})
   }),
   knowledge: () => reqJSON<KnowledgeEntry[]>("/api/v1/settings/knowledge", {headers:webHeaders, cache:"no-store"}),
-  changeKnowledge: (body: {action:string;id:string;revision:string;content:string}) =>
+  changeKnowledge: (body: {action:string;id:string;revision:string;content:string;confirm?:string;valid_until?:string}) =>
     reqJSON<KnowledgeEntry[]>("/api/v1/settings/knowledge", {method:"POST",headers:webHeaders,body:JSON.stringify(body)}),
   memories: () => reqJSON<MemoryEntry[]>("/api/v1/settings/memories", { headers: webHeaders }),
   addMemory: (title: string, content: string) =>
