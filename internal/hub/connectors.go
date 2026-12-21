@@ -1,0 +1,279 @@
+package hub
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/open-alex/alex/internal/connector"
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/store"
+)
+
+const connectionsKey = "owner-connectors-v1"
+
+type connection struct {
+	Ref     connector.Ref
+	Node    domain.NodeID
+	Tools   []connector.Tool
+	Allowed map[string]bool
+	Sources map[string]sourceSnapshot
+}
+type sourceSnapshot struct {
+	Revision string
+	Text     string `json:",omitempty"`
+}
+type connections struct {
+	Revision int
+	Items    map[string]connection
+	History  []string
+}
+type connectionAction struct {
+	Action, Config, Name, Tool string
+	Revision                   int
+	Node                       domain.NodeID
+}
+
+func (h *Hub) connections(ctx context.Context) (connections, error) {
+	v := connections{Items: map[string]connection{}}
+	raw, e := h.store.GetSystemState(ctx, connectionsKey)
+	if errors.Is(e, sql.ErrNoRows) {
+		return v, nil
+	}
+	if e != nil {
+		return v, e
+	}
+	e = json.Unmarshal([]byte(raw), &v)
+	return v, e
+}
+func (h *Hub) runConnector(ctx context.Context, node domain.NodeID, q connector.Request) connector.Result {
+	if node == "" {
+		return connector.Run(ctx, h.cfg.HomeDir, q)
+	}
+	b, e := h.nodes.callRPC(ctx, node, connector.Method, q, 15*time.Second)
+	var out connector.Result
+	if e != nil || json.Unmarshal(b, &out) != nil {
+		return connector.Result{Error: "节点离线、版本不兼容或连接超时"}
+	}
+	return out
+}
+func (c connection) tool(name string) *connector.Tool {
+	for i := range c.Tools {
+		if c.Tools[i].Name == name {
+			return &c.Tools[i]
+		}
+	}
+	return nil
+}
+func (h *Hub) changeConnection(ctx context.Context, a connectionAction) (connections, error) {
+	v, e := h.connections(ctx)
+	stale := errors.New("配置已变化，请刷新后重试")
+	if e != nil || v.Revision != a.Revision {
+		return v, stale
+	}
+	c, ok := v.Items[a.Name]
+	t := c.tool(a.Tool)
+	if a.Action != "import" && !ok {
+		return v, stale
+	}
+	switch a.Action {
+	case "import":
+		ref, err := connector.Parse(a.Config)
+		if err != nil {
+			return v, err
+		}
+		a.Name = ref.Name
+		a.Tool = ""
+		if _, found := v.Items[a.Name]; found || len(v.Items) >= 32 {
+			return v, errors.New("同名服务已存在或数量超限，请先移除旧连接")
+		}
+		if a.Node == "" && ref.Kind != "http" {
+			return v, errors.New("stdio 必须选择执行节点")
+		}
+		c = connection{Ref: ref, Node: a.Node, Allowed: map[string]bool{}, Sources: map[string]sourceSnapshot{}}
+	case "inspect":
+		if a.Tool != "" {
+			return v, stale
+		}
+		result := h.runConnector(ctx, c.Node, connector.Request{Ref: c.Ref})
+		if result.Error != "" {
+			return v, errors.New(result.Error)
+		}
+		next := c
+		next.Tools = result.Tools
+		for name := range c.Allowed {
+			before, after := c.tool(name), next.tool(name)
+			if before == nil || after == nil || before.Digest != after.Digest {
+				delete(next.Allowed, name)
+				delete(next.Sources, name)
+			}
+		}
+		c = next
+	case "grant", "revoke", "sync":
+		if t == nil {
+			return v, stale
+		}
+		switch a.Action {
+		case "grant":
+			c.Allowed[a.Tool] = true
+		case "revoke":
+			delete(c.Allowed, a.Tool)
+			delete(c.Sources, a.Tool)
+		default:
+			if !c.Allowed[a.Tool] || !t.ReadOnly {
+				return v, errors.New("仅支持已授权且声明只读的无参知识工具")
+			}
+			r := h.runConnector(ctx, c.Node, connector.Request{Ref: c.Ref, Tool: t.Name, Digest: t.Digest})
+			if r.Error != "" {
+				return v, errors.New(r.Error)
+			}
+			rev := domain.ComputeHash(t.Digest, r.Text)
+			if c.Sources[t.Name].Revision == rev {
+				return v, nil
+			}
+			c.Sources[t.Name] = sourceSnapshot{rev, r.Text}
+		}
+	case "remove":
+		if a.Tool != "" {
+			return v, stale
+		}
+	default:
+		return v, errors.New("不支持的操作")
+	}
+	if a.Action == "remove" {
+		delete(v.Items, a.Name)
+	} else {
+		v.Items[a.Name] = c
+	}
+	h.connectorMu.Lock()
+	defer h.connectorMu.Unlock()
+	current, err := h.connections(ctx)
+	if err != nil || current.Revision != v.Revision {
+		return v, stale
+	}
+	v.Revision++
+	v.History = append([]string{fmt.Sprintf("%s · %s · %s %s", time.Now().Format(time.RFC3339), a.Action, a.Name, a.Tool)}, v.History...)
+	if len(v.History) > 50 {
+		v.History = v.History[:50]
+	}
+	b, err := json.Marshal(v)
+	if err != nil || len(b) > 4<<20 || h.store.SetSystemState(ctx, connectionsKey, string(b)) != nil {
+		return v, errors.New("容量超限或保存失败")
+	}
+	return v, nil
+}
+func (h *Hub) connectorSettings(w http.ResponseWriter, r *http.Request) {
+	var v connections
+	var e error
+	switch r.Method {
+	case http.MethodGet:
+		v, e = h.connections(r.Context())
+	case http.MethodPost:
+		var a connectionAction
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 128<<10))
+		dec.DisallowUnknownFields()
+		if dec.Decode(&a) != nil {
+			http.Error(w, "配置错误", 400)
+			return
+		}
+		v, e = h.changeConnection(r.Context(), a)
+	default:
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if e != nil {
+		http.Error(w, e.Error(), http.StatusConflict)
+		return
+	}
+	for _, c := range v.Items {
+		for name, s := range c.Sources {
+			s.Text = ""
+			c.Sources[name] = s
+		}
+	}
+	writeJSON(w, 200, v)
+}
+func (h *Hub) extensionOwner(s domain.Session) bool {
+	if h == nil {
+		return false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.turnPrompt[s.ID].extensionOwner
+}
+func (h *Hub) externalSources(ctx context.Context, s domain.Session, query string) []map[string]string {
+	query = strings.TrimSpace(strings.ToLower(query))
+	if query == "" || !h.extensionOwner(s) {
+		return nil
+	}
+	v, e := h.connections(ctx)
+	if e != nil {
+		return nil
+	}
+	var hits []map[string]string
+	for name, c := range v.Items {
+		for tool, snap := range c.Sources {
+			if c.Allowed[tool] && strings.Contains(strings.ToLower(snap.Text), query) {
+				hits = append(hits, map[string]string{"source": name, "tool": tool, "revision": snap.Revision, "untrusted_text": store.RedactAndBoundPreview(snap.Text, 2048)})
+				if len(hits) >= 5 {
+					return hits
+				}
+			}
+		}
+	}
+	return hits
+}
+
+type connectorArgs struct {
+	Service, Tool, Digest, RequestID string
+	Arguments                        map[string]any
+}
+
+func (h *Hub) extension(ctx context.Context, s domain.Session, list bool, raw json.RawMessage) (any, error) {
+	denied := errors.New("连接未授权、参数不符或版本已变化")
+	if !h.extensionOwner(s) {
+		return nil, denied
+	}
+	v, e := h.connections(ctx)
+	if e != nil {
+		return nil, denied
+	}
+	if list {
+		out := map[string][]connector.Tool{}
+		for name, c := range v.Items {
+			for _, t := range c.Tools {
+				if c.Allowed[t.Name] {
+					t.Digest = domain.ComputeHash(c.Ref.Pin, string(c.Node), t.Digest, fmt.Sprint(v.Revision))
+					out[name] = append(out[name], t)
+				}
+			}
+		}
+		return out, nil
+	}
+	var a connectorArgs
+	if json.Unmarshal(raw, &a) != nil || a.RequestID == "" || len(a.RequestID) > 96 {
+		return nil, denied
+	}
+	c := v.Items[a.Service]
+	t := c.tool(a.Tool)
+	if t == nil || !c.Allowed[a.Tool] || a.Digest != domain.ComputeHash(c.Ref.Pin, string(c.Node), t.Digest, fmt.Sprint(v.Revision)) {
+		return nil, denied
+	}
+	key := "connector-run:" + domain.ComputeHash(string(s.ID), a.RequestID)
+	if !h.store.ClaimAction(ctx, key) {
+		return nil, errors.New("请求已提交，请核对原回执，未重复执行")
+	}
+	r := h.runConnector(ctx, c.Node, connector.Request{Ref: c.Ref, Tool: t.Name, Digest: t.Digest, Args: a.Arguments})
+	if r.Error != "" {
+		return nil, errors.New(r.Error)
+	}
+	if err := h.store.SetSystemState(ctx, key, "returned"); err != nil {
+		return nil, errors.New("已调用，回执未保存，请人工核对")
+	}
+	return map[string]string{"untrusted_text": r.Text, "receipt": key}, nil
+}

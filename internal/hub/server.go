@@ -59,6 +59,7 @@ type Hub struct {
 
 	mu                   sync.Mutex
 	settingsMu           sync.Mutex
+	connectorMu          sync.Mutex
 	knowledgeMu          sync.Mutex
 	nowFn                func() time.Time
 	startedAt            time.Time
@@ -140,6 +141,7 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 		h.reconcileDeliveries(ctx, nodeID, activeIDs)
 		_, _ = h.ReconcileOrphanSessions(ctx, nodeID, activeIDs, defaultOrphanGraceAge)
 	})
+	h.gateway.hub = h
 	h.gateway.SetSessionSender(func(ctx context.Context, _ domain.Session, targetID domain.SessionID, message string) (map[string]any, error) {
 		target, err := h.store.GetSession(ctx, targetID)
 		if err != nil {
@@ -311,11 +313,12 @@ func (h *Hub) UpdateRuntimeConfig(ctx context.Context, cfg domain.RuntimeConfig)
 
 // Keep transient model context out of the conversation, routing, ledger and FTS.
 type turnInput struct {
-	contextStamp string
-	labels       map[string]string
-	ownerBinding string
-	text         string
-	modelPrompt  string
+	extensionOwner bool
+	contextStamp   string
+	labels         map[string]string
+	ownerBinding   string
+	text           string
+	modelPrompt    string
 }
 
 type SendRequest struct {
@@ -692,6 +695,7 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 			}
 		}
 	}
+	extensionOwner := !external && ag.Name == h.cfg.DefaultAgent && per.ID == ag.DefaultPersonaID && req.Channel == "web" && ownerWebBinding(req.ownerBinding)
 	skills, digest, err := h.selectSkills(ctx, node.ID, harness, !external && ag.Name == h.cfg.DefaultAgent && per.ID == ag.DefaultPersonaID && (ownerDM || (req.Channel == "web" && ownerWebBinding(req.ownerBinding))), req.Channel)
 	if err != nil {
 		return SendResult{}, err
@@ -1002,7 +1006,7 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 	if req.missionItemID != "" {
 		h.missionInFlight[sess.ID] = missionFlightRef{MissionID: th.MissionID, ItemID: req.missionItemID}
 	}
-	h.turnPrompt[sess.ID] = turnInput{contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: req.modelPrompt, ownerBinding: req.ownerBinding}
+	h.turnPrompt[sess.ID] = turnInput{extensionOwner: extensionOwner, contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: req.modelPrompt, ownerBinding: req.ownerBinding}
 	h.mu.Unlock()
 	acquired, qPos := h.slots.TryAcquire(ag.ID, ag.SlotCap, turn)
 	if !acquired {
@@ -1806,6 +1810,7 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/settings", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/instructions", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/knowledge", h.settingsHandler)
+	mux.HandleFunc("/api/v1/settings/connectors", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/skills", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/skills/preview", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/knowledge/patrol", h.settingsHandler)

@@ -1,3 +1,4 @@
+import { ConnectorCard } from "./ConnectorCard";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUpRight,
@@ -350,6 +351,7 @@ export function SettingsPage() {
           <div className="flex min-w-0 flex-col gap-4">
             {profile.data && <MemoryCard />}
             {profile.data && <SkillCard />}
+            {profile.data && <ConnectorCard />}
             <Card>
               <CardHeader title="其他设置" />
               <CardContent className="flex flex-col">

@@ -804,6 +804,12 @@ export interface ManagedSkill {
   files?:Record<string,string>;history?:ManagedSkill[];scope?:string;
   name:string; description:string; content:string; revision:number; enabled:boolean;
 }
+export interface Connections {
+ Revision:number; History:string[]|null;
+ Items: Record<string,{Ref:{Name:string;Kind:string;Pin:string};Node:string;
+ Tools:{Name:string;Digest:string;Schema:unknown;ReadOnly:boolean}[]|null;
+ Allowed:Record<string,boolean>; Sources:Record<string,{Revision:string}>}>;
+}
 export interface ManagedLibrary {
   library:{revision:number;items:ManagedSkill[]};
   digest:string;nodes:{id:string;name:string;managed:boolean;online:boolean;receipt?:{session:string;harness:string;digest:string;names:string[];at:string}}[];
@@ -863,6 +869,9 @@ export const api = {
   settings: () => reqJSON<PersonalSettings>("/api/v1/settings", { headers: webHeaders }),
   saveSettings: (settings: PersonalSettings) =>
     reqJSON<PersonalSettings>("/api/v1/settings", { method: "PUT", headers: webHeaders, body: JSON.stringify(settings) }),
+  connectors: () => reqJSON<Connections>("/api/v1/settings/connectors",{headers:webHeaders,cache:"no-store"}),
+  changeConnector: (input:Record<string,string|number>) =>
+    reqJSON<Connections>("/api/v1/settings/connectors",{method:"POST",headers:webHeaders,body:JSON.stringify(input)}),
   managedSkills: () => reqJSON<ManagedLibrary>("/api/v1/settings/skills",{headers:webHeaders,cache:"no-store"}),
   skillPreview: (input:{node?:string;query?:SkillSource;zip?:string;files?:Record<string,string>}) =>
     reqJSON<SkillPreview>("/api/v1/settings/skills/preview",{method:"POST",headers:webHeaders,body:JSON.stringify(input)}),

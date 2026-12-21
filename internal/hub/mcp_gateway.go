@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -26,6 +27,7 @@ type SessionSender func(ctx context.Context, from domain.Session, targetSessionI
 // MCPGateway evaluates every tool call forwarded by a Node's UDS mcp-shim
 // against Policy + Persona Allowlist + Session ScopeRoots before executing.
 type MCPGateway struct {
+	hub            *Hub
 	recordTool     func(context.Context, domain.ToolRun)
 	mu             sync.RWMutex
 	store          *store.Store
@@ -143,7 +145,7 @@ func (g *MCPGateway) Handle(ctx context.Context, req protocol.MCPProxyRequest) p
 			}
 		}
 		input := string(req.Arguments)
-		if req.ToolName == "alex_im_history" || req.ToolName == "alex_im_search" {
+		if strings.HasPrefix(req.ToolName, "alex_extension_") || req.ToolName == "alex_kb_search" || req.ToolName == "alex_im_history" || req.ToolName == "alex_im_search" {
 			target, input, outPreview = "", "", ""
 		}
 		run := domain.ToolRun{
@@ -177,6 +179,10 @@ func (g *MCPGateway) Handle(ctx context.Context, req protocol.MCPProxyRequest) p
 			ChatPersonaAllow: chatPersonaAllow,
 		},
 	)
+	if strings.HasPrefix(req.ToolName, "alex_extension_") && (!g.hub.extensionOwner(sess) || len(req.Arguments) > 32768 || store.RedactAndBoundPreview(string(req.Arguments), 32768) != string(req.Arguments)) {
+		decision.Action = protocol.ActionDeny
+		decision.Reason = "仅限本人网页主助理，禁止传入凭据"
+	}
 	if decision.Action == protocol.ActionDeny {
 		recordRun("denied", decision.Reason)
 		return protocol.MCPProxyResponse{Allowed: false, Reason: decision.Reason}
@@ -260,6 +266,14 @@ func (g *MCPGateway) consumeApprovedGrant(ctx context.Context, sessionID domain.
 // Bind every parameter affecting the operation, including the distinction
 // between a recoverable forget and a permanent purge.
 func grantArgsMatch(toolName string, grantedRaw, reqRaw json.RawMessage) bool {
+	if toolName == "alex_extension_call" {
+		var a, b connectorArgs
+		if json.Unmarshal(grantedRaw, &a) != nil || json.Unmarshal(reqRaw, &b) != nil || a.RequestID == "" {
+			return false
+		}
+		var ga, gb bytes.Buffer
+		return json.Compact(&ga, grantedRaw) == nil && json.Compact(&gb, reqRaw) == nil && bytes.Equal(ga.Bytes(), gb.Bytes())
+	}
 	var granted, requested struct {
 		Path    string `json:"path"`
 		Content string `json:"content"`
@@ -285,6 +299,8 @@ func grantArgsMatch(toolName string, grantedRaw, reqRaw json.RawMessage) bool {
 
 func (g *MCPGateway) execute(ctx context.Context, sess domain.Session, th domain.Thread, trustDomain string, tool string, argsJSON json.RawMessage) (any, error) {
 	switch tool {
+	case "alex_extension_list", "alex_extension_call":
+		return g.hub.extension(ctx, sess, tool == "alex_extension_list", argsJSON)
 	case "alex_ping":
 		return map[string]any{"pong": "PONG_ALEX", "session_id": sess.ID, "node_id": sess.NodeID}, nil
 
@@ -551,6 +567,10 @@ func (g *MCPGateway) execute(ctx context.Context, sess domain.Session, th domain
 				effectiveMax = reqMax
 			}
 		}
+		var sources []map[string]string
+		if effectiveMax == domain.VisibilityPrivate {
+			sources = g.hub.externalSources(ctx, sess, args.Query)
+		}
 		if idx := g.sag2(); idx != nil {
 			sr, err := idx.Search(ctx, sag2.SearchRequest{
 				AgentID:           string(th.AgentID),
@@ -569,7 +589,7 @@ func (g *MCPGateway) execute(ctx context.Context, sess domain.Session, th domain
 				"rewritten_terms":     sr.RewrittenTerms,
 				"degrade_fallback":    sr.DegradeFallback,
 				"related_paths":       sr.RelatedPaths,
-				"items":               sr.Hits,
+				"items":               sr.Hits, "external_sources": sources,
 			}, nil
 		}
 		items, err := g.store.SearchKnowledgeItems(ctx, th.AgentID, args.Query, effectiveMax, args.Limit)
@@ -579,7 +599,7 @@ func (g *MCPGateway) execute(ctx context.Context, sess domain.Session, th domain
 		return map[string]any{
 			"trust_domain":        trustDomain,
 			"max_visibility_rank": effectiveMax,
-			"items":               items,
+			"items":               items, "external_sources": sources,
 		}, nil
 
 	case "alex_kb_read":

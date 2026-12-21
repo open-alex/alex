@@ -16,6 +16,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/open-alex/alex/internal/connector"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/version"
@@ -516,6 +517,17 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 			_ = d.journal.MarkHubAcked(ctx, p.UpToSeq)
 		}
 
+	case connector.Method:
+		go func() {
+			var q connector.Request
+			reply := protocol.WireMessage{ID: msg.ID}
+			if json.Unmarshal(msg.Params, &q) != nil {
+				reply.Error = &protocol.WireError{Code: -32001, Message: "invalid connector request"}
+			} else {
+				reply.Result, _ = json.Marshal(connector.Run(ctx, d.cfg.NodeDir, q))
+			}
+			_ = d.writeWire(ctx, c, reply)
+		}()
 	case protocol.MethodSkillSource:
 		go d.serveSkillSources(ctx, c, msg)
 	case protocol.MethodProjectJob:

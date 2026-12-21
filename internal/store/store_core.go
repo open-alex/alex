@@ -392,3 +392,13 @@ func (s *Store) UpsertWorkdir(ctx context.Context, w domain.Workdir) (domain.Wor
 	}
 	return w, nil
 }
+
+// ClaimAction persists intent before dispatch. An unknown outcome must not be retried.
+func (s *Store) ClaimAction(ctx context.Context, key string) bool {
+	res, err := s.writer.ExecContext(ctx, "INSERT OR IGNORE INTO system_state(key,value) VALUES(?, 'pending')", key)
+	if err != nil {
+		return false
+	}
+	n, err := res.RowsAffected()
+	return err == nil && n == 1
+}
