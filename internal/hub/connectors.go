@@ -243,6 +243,10 @@ func (h *Hub) extension(ctx context.Context, s domain.Session, list bool, raw js
 	if e != nil {
 		return nil, denied
 	}
+	ex, err := h.expressions(ctx)
+	if err != nil {
+		return nil, denied
+	}
 	if list {
 		out := map[string][]connector.Tool{}
 		for name, c := range v.Items {
@@ -253,11 +257,35 @@ func (h *Hub) extension(ctx context.Context, s domain.Session, list bool, raw js
 				}
 			}
 		}
+		for name, item := range ex.Items {
+			if item.Enabled && item.Spec.Event == "Plugin" {
+				out["plugin:"+name] = []connector.Tool{{Name: "run", ReadOnly: true, Digest: pluginPin(item, ex.Revision), Schema: json.RawMessage(`{"type":"object","required":["text"],"properties":{"text":{"type":"string","maxLength":8192}},"additionalProperties":false}`)}}
+			}
+		}
 		return out, nil
 	}
 	var a connectorArgs
 	if json.Unmarshal(raw, &a) != nil || a.RequestID == "" || len(a.RequestID) > 96 {
 		return nil, denied
+	}
+	if name, ok := strings.CutPrefix(a.Service, "plugin:"); ok {
+		item := ex.Items[name]
+		input, hasText := a.Arguments["text"].(string)
+		if !item.Enabled || item.Spec.Event != "Plugin" || a.Tool != "run" || pluginPin(item, ex.Revision) != a.Digest || !hasText || len(a.Arguments) != 1 || len(input) > 8192 {
+			return nil, denied
+		}
+		key := "connector-run:" + domain.ComputeHash(string(s.ID), a.RequestID)
+		if !h.store.ClaimAction(ctx, key) {
+			return nil, errors.New("已提交，请查看执行记录")
+		}
+		result, err := h.runExpression(ctx, item, input)
+		if err != nil {
+			return nil, err
+		}
+		if err = h.store.SetSystemState(ctx, key, "returned"); err != nil {
+			return nil, err
+		}
+		return map[string]string{"untrusted_text": result, "receipt": key}, nil
 	}
 	c := v.Items[a.Service]
 	t := c.tool(a.Tool)

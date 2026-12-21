@@ -18,6 +18,7 @@ import (
 
 	"github.com/open-alex/alex/internal/connector"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/extension"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/version"
 )
@@ -517,6 +518,8 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 			_ = d.journal.MarkHubAcked(ctx, p.UpToSeq)
 		}
 
+	case extension.Method:
+		go d.serveExtension(ctx, c, msg)
 	case connector.Method:
 		go func() {
 			var q connector.Request

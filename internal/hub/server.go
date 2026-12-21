@@ -60,6 +60,7 @@ type Hub struct {
 	mu                   sync.Mutex
 	settingsMu           sync.Mutex
 	connectorMu          sync.Mutex
+	expressionMu         sync.Mutex
 	knowledgeMu          sync.Mutex
 	nowFn                func() time.Time
 	startedAt            time.Time
@@ -700,6 +701,19 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 	if err != nil {
 		return SendResult{}, err
 	}
+	if extensionOwner {
+		links, e := h.connections(ctx)
+		if e != nil {
+			return SendResult{}, e
+		}
+		expr, e := h.expressions(ctx)
+		if e != nil {
+			return SendResult{}, e
+		}
+		if links.Revision != 0 || expr.Revision != 0 {
+			ag.SystemPrompt += fmt.Sprintf("\n[Alex 本人扩展修订] %d/%d", links.Revision, expr.Revision)
+		}
+	}
 	if digest != "" {
 		ag.SystemPrompt += "\n\n[Alex 托管技能版本] " + digest
 	}
@@ -723,6 +737,11 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 				return SendResult{}, fmt.Errorf("知识已更新，请等当前任务结束再继续")
 			}
 			req.ForceNewSession = true
+		}
+	}
+	if extensionOwner && (priorSess == nil || req.ForceNewSession) {
+		if err := h.hooks(ctx, "SessionStart", string(harness)); err != nil {
+			return SendResult{}, err
 		}
 	}
 	ownerData := h.ownerTurnData(ctx, req.ownerBinding, ag, req.Prompt)
@@ -1514,6 +1533,9 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 		delete(h.turnPrompt, sess.ID)
 		depth := h.handoffDepth[sess.ID]
 		h.mu.Unlock()
+		if savedPrompt.extensionOwner {
+			_ = h.hooks(ctx, "Stop", toolFinal)
+		}
 		for _, next := range h.slots.Complete(th.AgentID, sess.ID) {
 			h.dispatchPromoted(ctx, next)
 		}
@@ -1810,6 +1832,7 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/settings", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/instructions", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/knowledge", h.settingsHandler)
+	mux.HandleFunc("/api/v1/settings/extensions", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/connectors", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/skills", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/skills/preview", h.settingsHandler)

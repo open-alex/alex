@@ -23,6 +23,9 @@ import (
 // Browser uploads and pinned Git archives use the same non-executing parser.
 // Reject extra top-level programs, aliases, symlinks and duplicate file names.
 func skillArchive(data []byte) (map[string]string, error) {
+	return textArchive(data, "SKILL.md")
+}
+func textArchive(data []byte, entry string) (map[string]string, error) {
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil || len(zr.File) > 100 {
 		return nil, errors.New("无效 ZIP 或文件过多")
@@ -30,16 +33,16 @@ func skillArchive(data []byte) (map[string]string, error) {
 	prefix := ""
 	found := false
 	for _, f := range zr.File {
-		if path.Base(f.Name) == "SKILL.md" && !f.FileInfo().IsDir() {
+		if path.Base(f.Name) == entry && !f.FileInfo().IsDir() {
 			if found {
 				return nil, errors.New("每个 ZIP 只能包含一个技能")
 			}
 			found = true
-			prefix = strings.TrimSuffix(f.Name, "SKILL.md")
+			prefix = strings.TrimSuffix(f.Name, entry)
 		}
 	}
 	if !found {
-		return nil, errors.New("缺少 SKILL.md")
+		return nil, errors.New("缺少 " + entry)
 	}
 	files := map[string]string{}
 	remaining := int64(protocol.MaxSkillBytes + 36000)

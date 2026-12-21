@@ -183,6 +183,10 @@ func (h *Hub) settingsHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "请使用本人账号登录 Alex 正式站后访问设置和知识库", http.StatusForbidden)
 		return
 	}
+	if r.URL.Path == "/api/v1/settings/extensions" {
+		h.expressionSettings(w, r)
+		return
+	}
 	if r.URL.Path == "/api/v1/settings/connectors" {
 		h.connectorSettings(w, r)
 		return

@@ -26,6 +26,7 @@ export default class RequiredFlows {
       "knowledge.spec.js": 4,
       "skills.spec.js": 3,
       "connectors.spec.js": 2,
+      "extensions.spec.js": 3,
       "motion.spec.js": 6,
       "conversation.spec.js": 11,
       "stream.spec.js": 6,

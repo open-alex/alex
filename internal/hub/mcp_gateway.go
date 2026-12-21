@@ -187,6 +187,13 @@ func (g *MCPGateway) Handle(ctx context.Context, req protocol.MCPProxyRequest) p
 		recordRun("denied", decision.Reason)
 		return protocol.MCPProxyResponse{Allowed: false, Reason: decision.Reason}
 	}
+	owner := g.hub.extensionOwner(sess)
+	if owner {
+		if e := g.hub.hooks(ctx, "PreToolUse", req.ToolName); e != nil {
+			recordRun("denied", e.Error())
+			return protocol.MCPProxyResponse{Reason: e.Error()}
+		}
+	}
 	if decision.Action == protocol.ActionAsk {
 		if !g.consumeApprovedGrant(ctx, sess.ID, req.ToolName, req.Arguments) {
 			apr, err := g.store.CreateApproval(ctx, domain.Approval{
@@ -213,6 +220,9 @@ func (g *MCPGateway) Handle(ctx context.Context, req protocol.MCPProxyRequest) p
 	}
 
 	res, err := g.execute(ctx, sess, th, trustDomain, req.ToolName, req.Arguments)
+	if owner {
+		_ = g.hub.hooks(ctx, "PostToolUse", req.ToolName)
+	}
 	if err != nil {
 		recordRun("error", err.Error())
 		return protocol.MCPProxyResponse{Allowed: false, Reason: err.Error()}

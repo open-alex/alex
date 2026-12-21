@@ -57,6 +57,17 @@ test("从页面配对第二个节点，指定节点执行，断开后显示离�
     const result = await (await request.get("/api/v1/threads/" + id)).json();
     expect(result.session.NodeID).toBe("quality-runner");
     await capture(page, "dispatch");
+    await page.goto("/settings");
+    const click = name=>page.getByRole("button",{name,exact:true}).click();
+    await click("导入扩展");
+    await page.getByLabel("扩展名",{exact:true}).fill("remote-process");
+    await page.getByRole("combobox",{name:"安装位置"}).selectOption({label:"Quality Runner"});
+    await click("保存扩展草稿");
+    await page.getByText("remote-process · v1 · 待验证").click();
+    await click("安装并试运行");
+    await expect(page.getByText("进程返回 · ALEX_PING")).toBeVisible();
+    await expect.poll(async()=>await realpath(join(dir,"nodes","quality-runner","plugins"))).toContain("quality-runner");
+
     await page.goto("/projects");
     await page.getByRole("button",{name:"新建项目"}).click();
     await page.getByLabel("项目名称").fill("远端路径验收");

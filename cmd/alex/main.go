@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/open-alex/alex/internal/extension"
 	"github.com/open-alex/alex/internal/version"
 )
 
@@ -41,6 +42,12 @@ func defaultConfig() appConfig {
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "extension-worker" {
+		if extension.Worker(os.Stdin, os.Stdout) != nil {
+			os.Exit(1)
+		}
+		return
+	}
 	cfg := defaultConfig()
 	args := os.Args[1:]
 	var filtered []string

@@ -1,3 +1,4 @@
+import { ExtensionCard } from "./ExtensionCard";
 import { ConnectorCard } from "./ConnectorCard";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -352,6 +353,7 @@ export function SettingsPage() {
             {profile.data && <MemoryCard />}
             {profile.data && <SkillCard />}
             {profile.data && <ConnectorCard />}
+            {profile.data && <ExtensionCard />}
             <Card>
               <CardHeader title="其他设置" />
               <CardContent className="flex flex-col">

@@ -804,6 +804,11 @@ export interface ManagedSkill {
   files?:Record<string,string>;history?:ManagedSkill[];scope?:string;
   name:string; description:string; content:string; revision:number; enabled:boolean;
 }
+export interface ExpressionSpec { Name:string; Script:string; Event:string }
+export interface ExtensionState {
+ Library:{ Revision:number; Items:Record<string,{Spec:ExpressionSpec;Enabled:boolean;Verified:boolean;Node:string;History:ExpressionSpec[]|null}> };
+ Result:string; Log:string[]|null;
+}
 export interface Connections {
  Revision:number; History:string[]|null;
  Items: Record<string,{Ref:{Name:string;Kind:string;Pin:string};Node:string;
@@ -869,6 +874,9 @@ export const api = {
   settings: () => reqJSON<PersonalSettings>("/api/v1/settings", { headers: webHeaders }),
   saveSettings: (settings: PersonalSettings) =>
     reqJSON<PersonalSettings>("/api/v1/settings", { method: "PUT", headers: webHeaders, body: JSON.stringify(settings) }),
+  extensions: () => reqJSON<ExtensionState>("/api/v1/settings/extensions",{headers:webHeaders,cache:"no-store"}),
+  changeExtension: (input:Record<string,unknown>) =>
+    reqJSON<ExtensionState>("/api/v1/settings/extensions",{method:"POST",headers:webHeaders,body:JSON.stringify(input)}),
   connectors: () => reqJSON<Connections>("/api/v1/settings/connectors",{headers:webHeaders,cache:"no-store"}),
   changeConnector: (input:Record<string,string|number>) =>
     reqJSON<Connections>("/api/v1/settings/connectors",{method:"POST",headers:webHeaders,body:JSON.stringify(input)}),
