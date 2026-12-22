@@ -30,7 +30,7 @@
 | `/missions/:id?` | **事项（Mission）** | 只追加不可删除的长程目标管理：**无删除按钮**；展示 `rev.1 → rev.N` 修订时间线、受限 `WorkingStateLedger`（`≤500 tok`）、关联 Task 列表，以及「追加修订（Revise）」表单 | `POST /api/v1/missions`、`GET /api/v1/missions/{id}`、`POST /api/v1/missions/{id}/revise`（待补 `GET /api/v1/missions` 列表接口） |
 | `/nodes` | **节点** | 双节点/多节点连接拓扑、`host-a`/`devbox` 在线状态、标签（`role`/`os`/`gpu`）、支持 Harness（`cc`/`codex`/`fake`）、并发槽位占用、`journal.db` 同步游标与配对指引（`alex node pair/up`） | `GET /api/v1/nodes`、`POST /api/v1/nodes/pair` |
 | `/telemetry` | **可观测** | Token 分项构成（Input / Cache Read / Cache Write / Output）、`Prefix Cache` 复用率、Totals-Over-Totals 全局效率比（`W/τ`、`W/A`）与 `suite_v1` 基准通过 badge | `GET /api/v1/telemetry`（Eval 基线来自 `evals/results/baseline_v0.1.json`） |
-| `⌘K` | **全局检索** | 按原文包含匹配历史消息，点结果跳到那一句（`/c/{thread}?reply={message}`，前后各约 50 条）；页面跳转与操作（主题切换 / 折叠侧栏）排在消息前面。手机从「更多 → 搜索」进入 | `GET /api/v1/search?q=...` |
+| `⌘K` | **全局检索** | 按原文包含匹配历史消息，点结果停在那句话上（`/c/{thread}?reply={message}`，前后各约 50 条，末尾可返回最新对话）；页面跳转与操作（主题切换 / 折叠侧栏）排在消息前面。手机从「更多 → 搜索」进入 | `GET /api/v1/search?q=...` |
 
 > **刻意推迟到 `v0.2+` 的能力**（不在 `v0.1` 正式 UI 中画空壳菜单）：飞书渠道管理、知识库浏览、日程/邮件、插件市场、右侧 Git 文件树与逐行 Diff 审查器（待节点授权文件读取 API 落地后再接入）。
 
