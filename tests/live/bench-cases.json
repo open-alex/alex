@@ -1,0 +1,48 @@
+{
+ "repo": "https://github.com/Aider-AI/polyglot-benchmark",
+ "commit": "7e0611e77b54e2dea774cdc0aa00cf9f7ed6144f",
+ "rule": "按题名 SHA-256 升序取前 4；标准答案过不了或空实现也能过就顺延",
+ "cases": [
+  {
+   "lang": "go",
+   "name": "two-bucket",
+   "sha": "041fdb8e7b926cdc"
+  },
+  {
+   "lang": "go",
+   "name": "dnd-character",
+   "sha": "05dda08e5a692bc3"
+  },
+  {
+   "lang": "go",
+   "name": "scale-generator",
+   "sha": "09b1b4389a9e224e"
+  },
+  {
+   "lang": "go",
+   "name": "beer-song",
+   "sha": "09bc7c8f65e290b0"
+  },
+  {
+   "lang": "python",
+   "name": "two-bucket",
+   "sha": "041fdb8e7b926cdc"
+  },
+  {
+   "lang": "python",
+   "name": "scale-generator",
+   "sha": "09b1b4389a9e224e"
+  },
+  {
+   "lang": "python",
+   "name": "beer-song",
+   "sha": "09bc7c8f65e290b0"
+  },
+  {
+   "lang": "python",
+   "name": "pov",
+   "sha": "0db56faac9b0e1d3"
+  }
+ ],
+ "skipped": []
+}
