@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -47,7 +48,12 @@ func (h *Hub) queueTurn(ctx context.Context, turn QueuedTurn, mid domain.Mission
 	if err := h.store.QueueDelivery(ctx, d); err != nil {
 		return err
 	}
-	return nil
+	// From here on a stop finds this turn. One that came earlier did not.
+	err := stoppedBefore(ctx, h, req.switchedFrom)
+	if errors.Is(err, store.ErrStopped) {
+		_, _ = stopTurn(ctx, h, d, "stopped before")
+	}
+	return err
 }
 
 func (h *Hub) sendQueued(ctx context.Context, node domain.NodeID, p protocol.DispatchCommandParams) error {
@@ -232,6 +238,10 @@ func recoverTurn(ctx context.Context, h *Hub, d store.Delivery) {
 		}
 	}
 	if d.State == "sent" && h.continueInterrupted(ctx, d, th, sess) {
+		return
+	}
+	if errors.Is(stoppedBefore(ctx, h, it.SessionID), store.ErrStopped) {
+		_ = endStopped(ctx, h, d, false)
 		return
 	}
 	if d.Source == "mission" {

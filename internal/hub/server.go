@@ -368,6 +368,7 @@ type SendRequest struct {
 	ForceNewSession      bool                  `json:"force_new_session,omitempty"`
 	ExternalMsgID        string                `json:"external_msg_id,omitempty"`
 	executorSwitchReason string                // set when Alex hands a turn to another executor by itself
+	switchedFrom         domain.SessionID      // whose turn that was
 }
 
 type SendResult struct {
@@ -643,7 +644,7 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 	workdir := cwd
 	if cwd != "." && req.PermissionMode != domain.PermPlan {
 		info, err := h.nodes.workdirInfo(ctx, node.ID, cwd)
-		if err != nil {
+		if err = cmp.Or(err, stoppedBefore(ctx, h, req.switchedFrom)); err != nil { // the look may have taken seconds
 			return SendResult{}, fmt.Errorf("inspect workdir: %w", err)
 		}
 		if info.GitRoot == "" {
@@ -1034,9 +1035,7 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 		Dispatch:     dispatch,
 	}
 	if err := h.queueTurn(ctx, turn, th.MissionID, inputMsg, req, external || privateContext != "" || note != "" || rules != "" || len(skills) > 0); err != nil {
-		h.releaseWorkdir(sess.ID)
-		_ = h.store.UpdateSessionStatusOnly(ctx, sess.ID, domain.SessionFailed)
-		_ = h.store.UpdateThreadState(ctx, sess.ID, domain.SlotReleased, "failed")
+		closeUnsent(ctx, h, turn, err)
 		return SendResult{}, err
 	}
 	letGo(ctx, h, priorSess, sess.ID)

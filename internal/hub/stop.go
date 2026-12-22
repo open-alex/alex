@@ -31,24 +31,28 @@ func (h *Hub) InterruptThread(ctx context.Context, tid domain.ThreadID, reason s
 	if _, err := h.store.GetThread(ctx, tid); err != nil {
 		return "", err
 	}
-	turns, err := h.store.LiveTurns(ctx, tid)
-	if err != nil {
-		return "", err
-	}
-	stopped := false
-	for _, d := range turns {
-		reached, err := stopTurn(ctx, h, d, reason)
+	stopped, asked := false, map[string]bool{}
+	for {
+		turns, err := h.store.LiveTurns(ctx, tid)
+		if err != nil {
+			return "", err
+		}
+		// Another executor may have taken the turn over since the last look.
+		next := slices.IndexFunc(turns, func(d store.Delivery) bool { return !asked[d.Item.ID] })
+		if next < 0 && !stopped {
+			return "这条对话现在没有在跑的任务。", nil
+		}
+		if next < 0 {
+			h.bus.Publish("thread.updated", map[string]any{"thread_id": tid})
+			return cmp.Or(stopStands(ctx, h, turns), "已停止。"), nil
+		}
+		asked[turns[next].Item.ID] = true
+		reached, err := stopTurn(ctx, h, turns[next], reason)
 		if err != nil {
 			return "", err
 		}
 		stopped = stopped || reached
 	}
-	if !stopped {
-		return "这条对话现在没有在跑的任务。", nil
-	}
-	h.bus.Publish("thread.updated", map[string]any{"thread_id": tid})
-	turns, err = h.store.LiveTurns(ctx, tid)
-	return cmp.Or(stopStands(ctx, h, turns), "已停止。"), err
 }
 
 // stopTurn reports false when the turn had ended by itself.
@@ -350,6 +354,35 @@ func settleStop(ctx context.Context, h *Hub, sess domain.Session, meta turnMeta,
 		return "上面这条回答来自" + old + "，它已经做完。", false, nil
 	}
 	return old + notice, false, nil
+}
+
+// stoppedBefore returns store.ErrStopped if the owner stopped a session's turn
+// that Alex is about to carry on, itself or with another executor.
+func stoppedBefore(ctx context.Context, h *Hub, from domain.SessionID) error {
+	if from == "" {
+		return nil
+	}
+	requested, _, err := h.store.StopState(ctx, from, "")
+	if err == nil && requested {
+		return store.ErrStopped
+	}
+	return err
+}
+
+// stoppedAtLimit ends a turn the owner stopped after it hit its limit and before
+// another executor had it.
+func stoppedAtLimit(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session) (bool, error) {
+	requested, _, err := h.store.StopState(ctx, sess.ID, "")
+	if err != nil || !requested {
+		return false, err
+	}
+	_ = h.store.UpdateSessionStatus(ctx, sess.ID, domain.SessionInterrupted, "", "", "")
+	_ = h.store.UpdateThreadState(ctx, sess.ID, domain.SlotReleased, "interrupted")
+	if last, err := h.store.GetLatestSessionByThread(ctx, th.ID); err != nil || last.ID != sess.ID {
+		return true, err // the one that was to take over has said so
+	}
+	_, err = h.store.AppendMessage(ctx, domain.Message{ChatID: th.ChatID, ThreadID: th.ID, SessionID: sess.ID, SenderType: "system", SenderID: "hub", Direction: "internal", Content: "已停止。"})
+	return true, err
 }
 
 // holdAfterStop keeps the rest of a mission's queue from starting by itself.

@@ -123,8 +123,14 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 		h.dispatchPromoted(ctx, next)
 	}
 	// G27: automatic cross-candidate handoff when a tiered session hits rate limit / quota exhaustion.
-	if st == domain.SessionPausedQuota && depth == 0 && sess.Tier != "" && meta.ID == "" {
-		h.attemptQuotaHandoff(ctx, th, sess, savedPrompt)
+	if st == domain.SessionPausedQuota && depth == 0 && sess.Tier != "" && meta.ID == "" && !h.attemptQuotaHandoff(ctx, th, sess, savedPrompt) {
+		stopped, err := stoppedAtLimit(ctx, h, th, sess)
+		if err != nil {
+			return err
+		}
+		if stopped {
+			outcome, missionErrMsg, cardState = "interrupted", "", FeishuTurnStateCanceled
+		}
 	}
 	sawUsage, turnCost := h.consumeTurnUsage(string(sess.ID))
 	if ev.EventType == protocol.EventSessionCompleted {
@@ -156,13 +162,14 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	return nil
 }
 
-func (h *Hub) attemptQuotaHandoff(ctx context.Context, th domain.Thread, oldSess domain.Session, input turnInput) {
+// attemptQuotaHandoff tells whether another executor has the turn now.
+func (h *Hub) attemptQuotaHandoff(ctx context.Context, th domain.Thread, oldSess domain.Session, input turnInput) bool {
 	if input.text == "" {
-		return // the Hub restarted since, and nobody can say what to ask the other one
+		return false // the Hub restarted since, and nobody can say what to ask the other one
 	}
 	node, cand, _, err := h.resolveTierCandidateExcluding(ctx, oldSess.Tier, "", "", input.labels, oldSess.NodeID, oldSess.Harness, domain.Session{})
 	if err != nil {
-		return
+		return false
 	}
 	scopes := oldSess.ScopeRoots
 	if slices.Equal(scopes, []string{oldSess.CWD}) {
@@ -188,9 +195,10 @@ func (h *Hub) attemptQuotaHandoff(ctx context.Context, th domain.Thread, oldSess
 		remoteWebOwner:       input.remoteWebOwner,
 		saidAt:               input.saidAt,
 		executorSwitchReason: limitReason(ctx, h, oldSess, node, cand.Harness),
+		switchedFrom:         oldSess.ID,
 	})
 	if sendErr != nil {
-		return
+		return false
 	}
 	h.mu.Lock()
 	h.handoffDepth[res.SessionID] = 1
@@ -203,6 +211,7 @@ func (h *Hub) attemptQuotaHandoff(ctx context.Context, th domain.Thread, oldSess
 		"to_harness":      res.Harness,
 		"tier":            oldSess.Tier,
 	})
+	return true
 }
 
 // DetachSession marks a session as detached_external (owner took over CLI locally)
