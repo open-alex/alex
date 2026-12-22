@@ -141,14 +141,19 @@ func TestMessageWindowKeepsBothSides(t *testing.T) {
 		say(t, s, domain.Message{ThreadID: "thr_2", Content: "别的对话"})
 	}
 	for _, c := range []struct {
-		target      domain.MessageID
-		first, last string
+		target       domain.MessageID
+		first, last  string
+		older, newer bool
 	}{
-		{ids[120], "70", "169"}, {ids[248], "150", "249"}, {ids[3], "0", "99"}, {"", "150", "249"}, {"msg_gone", "150", "249"},
+		{ids[120], "70", "169", true, true}, {ids[248], "150", "249", true, false}, {ids[3], "0", "99", false, true},
+		{"", "150", "249", true, false}, {"msg_gone", "150", "249", true, false},
 	} {
-		got, err := s.MessageWindow(t.Context(), "thr_1", 100, string(c.target))
-		if err != nil || len(got) != 100 || got[0].Content != c.first || got[99].Content != c.last {
-			t.Errorf("window at %q: got %d messages, want %s to %s, err=%v", c.target, len(got), c.first, c.last, err)
+		got, older, newer, err := s.MessageWindow(t.Context(), "thr_1", 100, string(c.target))
+		if err != nil || len(got) != 100 || got[0].Content != c.first || got[99].Content != c.last || older != c.older || newer != c.newer {
+			t.Errorf("window at %q: got %d messages, older=%v newer=%v, want %+v, err=%v", c.target, len(got), older, newer, c, err)
 		}
+	}
+	if got, older, newer, err := s.MessageWindow(t.Context(), "thr_1", 250, string(ids[9])); err != nil || len(got) != 250 || older || newer {
+		t.Errorf("whole conversation: got %d messages, older=%v newer=%v, err=%v", len(got), older, newer, err)
 	}
 }

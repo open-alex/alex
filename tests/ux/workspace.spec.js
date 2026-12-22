@@ -214,6 +214,58 @@ for (const width of [390, 1440])
     await expect(page.getByText("回滚方案放在最前面说")).toBeInViewport();
   });
 
+for (const width of [390, 1440])
+  test(width + "px 跳到早先的消息，只看到当时的内容，末尾能回到现在", async ({ page, hubHome }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const steps = page.locator("[data-trace-disclosure]");
+    const live = page.locator("[data-live-activity]");
+    // This turn runs a command and is stopped before it replies.
+    const stopped = async (text) => {
+      await ask(page, text + " [FAKE:STREAM]");
+      await expect(steps.filter({ hasText: "正在执行" })).toBeVisible();
+      await button(page, "中断执行").click();
+      await expect(live).toHaveCount(0);
+      await expect(page.locator("[data-system-notice]").last()).toBeVisible();
+    };
+    await page.goto("/c");
+    await stopped("先检查一遍");
+    const thread = addTalk(page, hubHome, Array.from({ length: 240 }, (_, i) => "第 " + i + " 句。" + "这里多说几行。".repeat(8)));
+    await page.reload();
+    await expect(page.getByText(/^第 239 句/)).toBeInViewport();
+    // The stopped turn is older than anything on the page.
+    await expect(steps).toHaveCount(0);
+    await stopped("再检查一遍");
+    await expect(steps).toHaveCount(1);
+    await ask(page, "现在做这件事 [FAKE:SLOW]");
+    await expect(live).toBeVisible();
+
+    await searchFor(page, "70");
+    await page.getByRole("option").filter({ hasText: "第 70 句" }).click();
+    await expect(page.locator("#reply-msg_long70")).toBeInViewport();
+    const more = button(page, "后面还有更新的消息，返回最新对话");
+    await more.scrollIntoViewIfNeeded();
+    await expect(more).toBeInViewport();
+    await capture(page, "earlier-end");
+    await expect(live).toHaveCount(0);
+    await expect(steps).toHaveCount(0);
+    await more.click();
+    await expect(page).toHaveURL("/c/" + thread);
+    await expect(live).toBeInViewport();
+    await expect(steps).toHaveCount(1);
+    await expect(more).toHaveCount(0);
+    await capture(page, "back-to-now");
+
+    // Neither does a request of today wait for an answer under an old message.
+    await button(page, "中断执行").click();
+    await expect(live).toHaveCount(0);
+    await ask(page, "推送上线 [FAKE:APPROVAL]");
+    const request = page.locator("[data-approval-card]");
+    await expect(request).toBeVisible();
+    await page.goto("/c/" + thread + "?reply=msg_long70");
+    await expect(more).toBeVisible();
+    await expect(request).toHaveCount(0);
+  });
+
 test("390px 底栏与更多菜单可达全部页面，主题切换生效", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");

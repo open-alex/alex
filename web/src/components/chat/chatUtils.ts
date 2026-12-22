@@ -456,10 +456,12 @@ export function harnessShortFromSender(senderId?: string, fallback?: string): st
  * tool runs unattached. Place each one before the first message that came
  * after it, so the feed stays in time order. Runs newer than every message
  * belong to the current turn at the tail. Hub writes both timestamps.
+ * With older messages left out, runs before the first one here belong to those.
  */
 export function placeLooseRuns<T extends { started_at?: string }>(
   runs: T[],
   messages: { ID: string; CreatedAt: string }[],
+  older = false,
 ): { before: Map<string, T[]>; tail: T[] } {
   const times = messages.map((m) => Date.parse(m.CreatedAt));
   const before = new Map<string, T[]>();
@@ -471,6 +473,7 @@ export function placeLooseRuns<T extends { started_at?: string }>(
       tail.push(run);
       continue;
     }
+    if (i === 0 && older) continue;
     const id = messages[i].ID;
     before.set(id, [...(before.get(id) ?? []), run]);
   }

@@ -516,7 +516,9 @@ export function ChatPage() {
     return ()=>cancelAnimationFrame(id);
   },[replyLoaded,replyID,jump,mainTab]);
   const {liveDraft, liveTools, activityNote} = useChatStream(activeId, detailQ.data);
-  const aprs = (detailQ.data?.approvals ?? []).filter((a) => a.Status === "pending");
+  // The page stops before the latest message, so what is going on now has no place at its end.
+  const past = detailQ.data?.newer_messages;
+  const aprs = past ? [] : (detailQ.data?.approvals ?? []).filter((a) => a.Status === "pending");
   const isRunning = sess?.Status === "running" || detailQ.data?.thread.Status === "running";
   const isOrphan =
     sess?.Status === "outcome_unknown" || detailQ.data?.thread.Status === "outcome_unknown";
@@ -554,8 +556,8 @@ export function ChatPage() {
   }, [persistedToolRuns]);
 
   const looseRuns = useMemo(
-    () => placeLooseRuns(unattachedPersistedRuns, msgs),
-    [unattachedPersistedRuns, msgs],
+    () => placeLooseRuns(unattachedPersistedRuns, msgs, detailQ.data?.older_messages),
+    [unattachedPersistedRuns, msgs, detailQ.data?.older_messages],
   );
 
   const activeLiveSteps = useMemo(() => {
@@ -1092,19 +1094,24 @@ export function ChatPage() {
                     </Fragment>
                   ))}
 
-                  {(isRunning || liveDraft || activeLiveSteps.length > 0) && (
+                  {past && (
+                    <button type="button" className="self-center py-2 text-[12px] text-[var(--working-fg)]" onClick={() => navigate("/c/" + activeId)}>
+                      后面还有更新的消息，返回最新对话
+                    </button>
+                  )}
+                  {!past && (isRunning || liveDraft || activeLiveSteps.length > 0) && (
                     <TurnTimeline steps={activeLiveSteps} answer={liveDraft} expanded={expandedGroups}
                       onToggle={toggleGroup} active={isRunning || sess?.Status === "waiting_approval"}
                       note={activityNote} onOpenDiff={handleOpenDiff} />
                   )}
 
-                  {coverage && !coverageInReply && (
+                  {!past && coverage && !coverageInReply && (
                     <Card className="min-w-0 p-3 [&_a]:underline [&_a]:underline-offset-2" data-coverage>
                       <h3 className="mb-2 text-[13px] font-semibold">交接清单 · 最新进度</h3>
                       <MarkdownMessage content={coverage} />
                     </Card>
                   )}
-                  <ThreadProgress key={activeId} id={detailQ.data?.thread.MissionID} thread={activeId} />
+                  {!past && <ThreadProgress key={activeId} id={detailQ.data?.thread.MissionID} thread={activeId} />}
                   {aprs.map((a) => {
                     const info = presentApproval(a, { nodeName: sessNodeName });
                     return (

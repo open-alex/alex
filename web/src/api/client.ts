@@ -978,6 +978,9 @@ export const api = {
     reqJSON<{
       thread: ThreadInfo;
       messages: MessageInfo[] | null;
+      /** Messages left out before and after the ones above. */
+      older_messages?: boolean;
+      newer_messages?: boolean;
       session: SessionInfo | null;
       approvals: ApprovalInfo[] | null;
       live_draft?: string;
