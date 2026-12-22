@@ -172,6 +172,23 @@ func (c *HTTPFeishuClient) ReplyMessage(ctx context.Context, chatID, replyToMsgI
 	return nil
 }
 
+func (c *HTTPFeishuClient) GroupNames(ctx context.Context) (map[string]string, error) {
+	var resp struct {
+		Items []struct {
+			ChatID string `json:"chat_id"`
+			Name   string `json:"name"`
+		} `json:"items"`
+	}
+	if err := c.getJSON(ctx, "/im/v1/chats", &resp); err != nil {
+		return nil, err
+	}
+	names := map[string]string{}
+	for _, chat := range resp.Items {
+		names[chat.ChatID] = chat.Name
+	}
+	return names, nil
+}
+
 // LarkCLIClient delegates live Feishu API calls to the authenticated local `lark-cli` binary.
 type LarkCLIClient struct {
 	BinaryPath string

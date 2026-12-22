@@ -73,7 +73,8 @@ func noteRefusedDM(h *Hub, cfg domain.FeishuConfig, ev FeishuInboundEvent) {
 	h.feishuMgr.mu.Unlock()
 }
 
-// noteClosedGroup remembers the group and tells the owner about it once. A reminder that did not get through is sent again next time.
+// noteClosedGroup keeps the group for the channel page and tells the owner
+// about it once. A reminder that did not get through is sent again next time.
 func noteClosedGroup(ctx context.Context, h *Hub, cfg domain.FeishuConfig, chatID string) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -108,6 +109,36 @@ func noteClosedGroup(ctx context.Context, h *Hub, cfg domain.FeishuConfig, chatI
 		return err
 	}
 	return h.store.SetSystemState(ctx, key, "told")
+}
+
+type feishuGroup struct {
+	ChatID string `json:"chat_id"`
+	Name   string `json:"name,omitempty"`
+	Open   bool   `json:"open"`
+}
+
+// feishuGroups lists what the owner can switch: every group that mentioned the
+// bot, plus any that were written into the settings by hand.
+func feishuGroups(ctx context.Context, h *Hub) ([]feishuGroup, error) {
+	ids, err := h.store.ListFeishuGroups(ctx)
+	if err != nil {
+		return nil, err
+	}
+	open := h.GetFeishuConfig(ctx).AllowedChatIDs
+	for _, id := range open {
+		if !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	groups := make([]feishuGroup, 0, len(ids))
+	if len(ids) == 0 {
+		return groups, nil
+	}
+	names := feishuGroupNames(ctx, h, time.Minute)
+	for _, id := range ids {
+		groups = append(groups, feishuGroup{ChatID: id, Name: names[id], Open: slices.Contains(open, id)})
+	}
+	return groups, nil
 }
 
 // feishuGroupNames keeps the last answer when Feishu cannot be asked; a group

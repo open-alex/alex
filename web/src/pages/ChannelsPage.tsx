@@ -28,7 +28,7 @@ import { Select } from "@/components/affect/select-clean";
 import { Spinner } from "@/components/affect/spinner-clean";
 import { TextField } from "@/components/affect/text-field-clean";
 import { ChannelLogo } from "@/components/brand/ProductLogo";
-import { OwnerMissing, maskSecretId } from "./FeishuAccess";
+import { FeishuGroups, OwnerMissing, maskSecretId } from "./FeishuAccess";
 
 type ChannelsView = "auto" | "empty" | "qr-form" | "qr-wait" | "qr-done" | "qr-expired" | "manual" | "connected";
 
@@ -1057,15 +1057,9 @@ export function ChannelsPage() {
                       <div className="text-[11px] text-[var(--ink-3)]">Owner OpenID</div>
                       <div className="mt-0.5 font-mono text-[12.5px] font-medium">{maskSecretId(status.owner_open_id)}</div>
                     </div>
-                    <div className="rounded-lg border border-[var(--hairline)] bg-[var(--surface)] px-3.5 py-2.5">
-                      <div className="text-[11px] text-[var(--ink-3)]">私聊边界</div>
-                      <div className="mt-0.5 text-[12.5px] font-medium">仅 Owner · 绑定总台主会话</div>
-                    </div>
-                    <div className="rounded-lg border border-[var(--hairline)] bg-[var(--surface)] px-3.5 py-2.5">
-                      <div className="text-[11px] text-[var(--ink-3)]">外域群边界</div>
-                      <div className="mt-0.5 text-[12.5px] font-medium">禁写知识库 · 禁跨会话发送 · @bot 触发</div>
-                    </div>
                   </div>
+
+                  <FeishuGroups />
 
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div className="flex flex-col gap-1">

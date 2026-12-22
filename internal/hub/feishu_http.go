@@ -40,6 +40,19 @@ func feishuRoutes(h *Hub, mux *http.ServeMux) {
 		}
 	})
 
+	mux.HandleFunc("/api/v1/channels/feishu/groups", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		groups, err := feishuGroups(r.Context(), h)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"groups": groups})
+	})
+
 	mux.HandleFunc("/api/v1/channels/feishu/register/start", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)

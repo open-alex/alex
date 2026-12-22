@@ -313,6 +313,50 @@ func TestFeishuOwnerClaimsTheAccountThatWasRefused(t *testing.T) {
 	}
 }
 
+func TestFeishuGroupListShowsWhatCanBeSwitched(t *testing.T) {
+	ctx := t.Context()
+	mock := newMockFeishuOpenAPI(t)
+	mock.groups = []map[string]any{{"chat_id": "oc_used", "name": "升级前就在用的群"}, {"chat_id": "oc_other", "name": "没人 @ 过的群"}}
+	h, _ := setupFeishuHubWithDispatch(t, mock, false, nil)
+	defer h.StopFeishu(context.Background())
+	list := func() string {
+		t.Helper()
+		w := webCall(t, h, "GET", "/api/v1/channels/feishu/groups", nil, nil)
+		if w.Code != http.StatusOK {
+			t.Fatal(w.Code, w.Body.String())
+		}
+		return strings.TrimSpace(w.Body.String())
+	}
+	if got := list(); got != `{"groups":[]}` {
+		t.Fatal(got)
+	}
+	// Before the upgrade every group and every private chat was answered.
+	for _, was := range []struct{ id, kind string }{{"oc_used", "group"}, {"oc_stranger", "p2p"}} {
+		if _, err := h.IntakeSend(ctx, SendRequest{Channel: "feishu", ExternalChatID: domain.ExternalTrustDomain(was.id), Tier: "workhorse", Prompt: "你好", ExternalMsgID: "om_" + was.id, feishuRoute: &OutboxPayload{ChatID: was.id, ChatType: was.kind}}); err != nil {
+			t.Fatal(err)
+		}
+		msg, err := h.store.GetMessageByExternalID(ctx, "om_"+was.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.store.CreateOutbox(ctx, domain.OutboxEntry{Channel: "feishu", ThreadID: msg.ThreadID, IdempotencyKey: was.id, Status: "sent", PayloadJSON: fmt.Sprintf(`{"chat_id":%q,"chat_type":%q}`, was.id, was.kind)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Other bots take their groups from their own file, so no switch here.
+	if _, err := h.store.UpsertChat(ctx, domain.Chat{Channel: "feishu", ExternalChatID: domain.ExternalTrustDomain("bot:scope:oc_bot")}); err != nil {
+		t.Fatal(err)
+	}
+	openFeishuGroup(t, h, "oc_by_hand")
+	if got := list(); got != `{"groups":[{"chat_id":"oc_used","name":"升级前就在用的群","open":false},{"chat_id":"oc_by_hand","open":true}]}` {
+		t.Fatal(got)
+	}
+	openFeishuGroup(t, h, "oc_used")
+	if got := list(); !strings.Contains(got, `"升级前就在用的群","open":true`) {
+		t.Fatal(got)
+	}
+}
+
 func TestFeishuOpenedChatOfUnknownTypeIsStillOutside(t *testing.T) {
 	ctx := t.Context()
 	h, _ := setupFeishuHubWithDispatch(t, newMockFeishuOpenAPI(t), false, nil)
