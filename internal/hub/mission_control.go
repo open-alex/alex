@@ -500,6 +500,11 @@ var durationPhrase = regexp.MustCompile(durationSpec)
 var durationReply = regexp.MustCompile(`^(?:(?:请|那就|继续|再|就)\s*)*` + durationSpec + `[。！! ]*$`)
 var commitWait = regexp.MustCompile(`(?i)(?:等|等待)\s*([a-f0-9]{7,40})\s*(?:推到|进入|合入|到达|合并到)\s*([a-zA-Z0-9_./-]+)`)
 
+// "等" also closes a list, as in "告警、慢查询等事项". It asks for a wait at the
+// start of a clause, after a few short words, or right before CI or the item.
+var waitAsked = regexp.MustCompile(`(?i)(?:^|[，,。；;：:先请就要得再还都那我你后住来在完好])\s*等|等(?:待|到|着)?\s*(?:ci\b|前一件)|推迟|延后`)
+var ciName = regexp.MustCompile(`(?i)\bci\b`)
+
 func requestedWait(text string) time.Duration {
 	m := durationPhrase.FindStringSubmatch(text)
 	if m == nil {
@@ -598,7 +603,7 @@ func (h *Hub) waitIntent(ctx context.Context, req SendRequest, th domain.Thread,
 			return SendResult{ChatID: th.ChatID, ThreadID: th.ID, Queued: true, StatusText: answer}, true, nil
 		}
 	}
-	if !strings.Contains(text, "等") && !strings.Contains(text, "推迟") && !strings.Contains(text, "延后") {
+	if !waitAsked.MatchString(text) && !commitWait.MatchString(text) && !durationPhrase.MatchString(text) {
 		return none, false, nil
 	}
 	if strings.ContainsAny(text, "?？\n「」“”`") || strings.Contains(text, "不用等") || strings.Contains(text, "不要等") || strings.Contains(text, "别等") || strings.Contains(text, "不等") {
@@ -623,7 +628,7 @@ func (h *Hub) waitIntent(ctx context.Context, req SendRequest, th domain.Thread,
 		q.Kind = "git"
 		q.Commit = data[1]
 		q.Branch = branch
-	case strings.Contains(lower, "ci") && strings.Contains(lower, "等") && (strings.Contains(text, "接着") || strings.Contains(text, "继续") || strings.Contains(text, "再")):
+	case ciName.MatchString(text) && strings.Contains(text, "等") && (strings.Contains(text, "接着") || strings.Contains(text, "继续") || strings.Contains(text, "再")):
 		q.Kind = "check"
 		q.Check = "ci"
 		if project.CIProbe != "" {
@@ -632,7 +637,7 @@ func (h *Hub) waitIntent(ctx context.Context, req SendRequest, th domain.Thread,
 	case durationPhrase.MatchString(text) && (strings.Contains(text, "后") || strings.Contains(text, "再") || strings.Contains(lower, "hold") || strings.Contains(text, "等到")):
 		d := requestedWait(text)
 		if d <= 0 {
-			return none, true, fmt.Errorf("请给出正数时长")
+			return none, false, nil
 		}
 		q.Kind = "time"
 		q.At = h.now().Add(d)
@@ -644,6 +649,7 @@ func (h *Hub) waitIntent(ctx context.Context, req SendRequest, th domain.Thread,
 		if e != nil {
 			return none, true, e
 		}
+		var found []string
 		for _, m := range list {
 			if m.ID == mid || m.Status == domain.MissionArchived {
 				continue
@@ -657,22 +663,25 @@ func (h *Hub) waitIntent(ctx context.Context, req SendRequest, th domain.Thread,
 				predecessor = w.ProjectID == project.ID
 			}
 			if strings.Contains(text, string(m.ID)) || strings.Contains(text, m.Title) || predecessor {
-				if q.Mission != "" {
-					return none, true, fmt.Errorf("有多个可能的前置事项，请指定事项名称")
-				}
+				found = append(found, fmt.Sprintf("- [%s](/missions/%s)", plainLabel(m.Title, 48), m.ID))
 				q.Kind = "mission"
 				q.Mission = m.ID
 				q.Released = strings.Contains(text, "发完版") || strings.Contains(text, "发布完成") || strings.Contains(text, "部署成功")
 			}
 		}
-		if q.Mission == "" {
-			return none, true, fmt.Errorf("还没有登记等待，请指定要等哪个事项完成")
+		if len(found) == 0 {
+			return none, false, nil
+		}
+		if len(found) > 1 {
+			// It says to wait, so do not start. Ask instead of losing the words.
+			res, e := h.receipt(ctx, req, mid, "还没开始等，因为有几件事项都对得上。请写明等哪一件的名称。\n\n"+strings.Join(found, "\n"))
+			return res, true, e
 		}
 	default:
 		return none, false, nil
 	}
 	if (q.Kind == "git" || q.Kind == "check") && project.ID == "" {
-		return none, true, fmt.Errorf("还没有登记等待，请先在项目里绑定检查来源")
+		return none, false, nil
 	}
 	q.Instruction = text
 	if mid == "" {

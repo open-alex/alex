@@ -349,6 +349,78 @@ func TestDomainOwnerIsAnsweredLikeLocalOwner(t *testing.T) {
 	}
 }
 
+// finishReply lets the model answer, so the next sentence has a free slot.
+func finishReply(t *testing.T, h *Hub, cmd protocol.DispatchCommandParams) {
+	t.Helper()
+	for _, ev := range []protocol.NodeEventParams{
+		{EventType: protocol.EventSessionStarted, Payload: json.RawMessage(`{"cli_session_ref":"native-` + string(cmd.SessionID) + `"}`)},
+		{EventType: protocol.EventAssistantMessage, Payload: json.RawMessage(`{"text":"好的"}`)},
+		{EventType: protocol.EventSessionCompleted, Payload: json.RawMessage("{}")},
+	} {
+		ev.SessionID = cmd.SessionID
+		h.handleNodeEvent(t.Context(), ev)
+	}
+}
+
+func messagesIn(t *testing.T, h *Hub, id domain.ThreadID) []domain.Message {
+	t.Helper()
+	msgs, err := h.store.ListMessages(t.Context(), id, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return msgs
+}
+
+func addMission(t *testing.T, h *Hub, title string) {
+	t.Helper()
+	ag, _, err := h.EnsureDefaults(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = h.store.CreateMission(t.Context(), domain.Mission{Title: title, AgentID: ag.ID}, title, nil, nil, "owner"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Without anything to tie the sentence to, answering "no linked mission" or
+// refusing the wait only loses it.
+func TestSentencesAlexCannotPlaceGoToTheModel(t *testing.T) {
+	for name, via := range map[string]func(*http.Request){"本机": viaLocal, "域名": viaDomain} {
+		t.Run(name, func(t *testing.T) {
+			cmds := make(chan protocol.DispatchCommandParams, 8)
+			h, _ := setupFeishuHubWithDispatch(t, newMockFeishuOpenAPI(t), false, cmds)
+			t.Cleanup(func() { h.StopFeishu(context.Background()) })
+			h.cfg.PrivateWeb = privateTestHub(t).cfg.PrivateWeb
+			for _, text := range []string{"任务做完了吗", "等 CI 过了接着做", "等前一件发完版再开始", "等 0 分钟后再开始"} {
+				res := say(t, h, "/api/v1/intake/send", map[string]string{"prompt": text}, via)
+				if res.SessionID == "" {
+					t.Fatalf("%q: %+v", text, res)
+				}
+				finishReply(t, h, nextDispatch(t, cmds))
+			}
+		})
+	}
+	t.Run("一件事项加一条无关的对话", func(t *testing.T) {
+		h, cmds := ownerSite(t)
+		say(t, h, "/api/v1/intake/send", map[string]string{"prompt": "整理值班手册"}, viaLocal)
+		nextDispatch(t, cmds)
+		if res := say(t, h, "/api/v1/intake/send", map[string]string{"prompt": "任务做完了吗"}, viaLocal); res.SessionID == "" {
+			t.Fatalf("answered about an unrelated mission: %s", res.StatusText)
+		}
+	})
+	t.Run("前一件有好几件", func(t *testing.T) {
+		h, _ := ownerSite(t)
+		addMission(t, h, "支付改造")
+		addMission(t, h, "登录改造")
+		text := "等支付改造和登录改造这两个事项完成后再发版"
+		res := say(t, h, "/api/v1/intake/send", map[string]string{"prompt": text}, viaLocal)
+		msgs := messagesIn(t, h, res.ThreadID)
+		if res.SessionID != "" || len(msgs) != 2 || msgs[0].Content != text || !strings.Contains(msgs[1].Content, "支付改造") || !strings.Contains(msgs[1].Content, "登录改造") {
+			t.Fatalf("a sentence that says to wait must not start: %+v %+v", res, msgs)
+		}
+	})
+}
+
 func TestDomainOwnerLinksConversationToMission(t *testing.T) {
 	h, _ := ownerSite(t)
 	missions, err := h.store.ListMissions(t.Context(), 1)

@@ -239,7 +239,7 @@ func TestOwnerReceiptUsesRevisionAfterClockAdvance(t *testing.T) {
 		}
 	}
 	ambiguous, err := after.auditAnswer(ctx, "", false)
-	if err != nil || !strings.Contains(ambiguous, "当前对话还没关联") || strings.Count(ambiguous, "/missions/") != 2 {
+	if err != nil || ambiguous != "" { // nothing said, so the sentence goes to the model
 		t.Fatalf("guessed mission %q %v", ambiguous, err)
 	}
 }

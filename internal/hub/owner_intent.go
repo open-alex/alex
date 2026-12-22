@@ -135,8 +135,10 @@ func (h *Hub) ownerIntent(ctx context.Context, req *SendRequest, route bool) (Se
 		if err != nil {
 			return none, true, err
 		}
-		res, err := h.receipt(ctx, *req, existing.MissionID, body)
-		return res, true, err
+		if body != "" {
+			res, err := h.receipt(ctx, *req, existing.MissionID, body)
+			return res, true, err
+		}
 	}
 	if len(req.AssetIDs) == 0 && progressInquiry(text) {
 		summary, err := h.coverageReport(ctx, req.ThreadID)
