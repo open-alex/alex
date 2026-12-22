@@ -642,6 +642,8 @@ export interface ProgressItem {
   next_check?: string;
   evidence?: DeliveryCheck[];
   unassigned?: boolean;
+  /** Whether Feishu has it too. Only for what waits for the owner, and only with Feishu set up. */
+  notice?: { text: string; at?: string; failed?: boolean };
 }
 
 export interface WaitInfo {

@@ -1,6 +1,7 @@
 import { missionDisplay, useWorkStatus } from "@/lib/workStatus";
 import { threadActivity, type Activity } from "@/components/chat/threadActivity";
 import { ProgressStrip } from "./ProgressPage";
+import { OwnerNotice } from "@/components/OwnerNotice";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUp, CheckCircle2, Compass, Monitor, ServerOff, Stamp, Target, X } from "lucide-react";
@@ -253,6 +254,7 @@ export function OverviewPage() {
                         const nodeName = nodes.find((n) => n.ID === a.NodeID)?.Name;
                         const th = threads.find((t) => t.ID === a.ThreadID);
                         const thTitle = th && threadActivity(th, progress).title;
+                        const notice = progress?.owner.find((i) => i.approval_id === a.ID)?.notice;
                         const info = presentApproval(a, { nodeName, threadTitle: thTitle });
                         const subMeta = [
                           info.detail,
@@ -294,8 +296,9 @@ export function OverviewPage() {
                                   {info.command ? `$ ${info.command}` : info.target}
                                 </div>
                               )}
-                              <div className="text-[11.5px] text-[var(--ink-3)]" data-approval-deadline>
-                                {approvalDeadline(a)}
+                              <div className="flex flex-wrap gap-x-3 text-[11.5px] text-[var(--ink-3)]">
+                                <span data-approval-deadline>{approvalDeadline(a)}</span>
+                                {notice && <OwnerNotice notice={notice} />}
                               </div>
                               {subMeta && (
                                 <div className="truncate text-[11.5px] text-[var(--ink-3)]" title={subMeta}>

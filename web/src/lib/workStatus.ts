@@ -77,6 +77,11 @@ export const waitTime = (v?: string) =>
       })
     : "";
 
+export const clockTime = (v: string) =>
+  new Date(v).toDateString() === new Date().toDateString()
+    ? new Date(v).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })
+    : waitTime(v);
+
 export const workCode = (id: string) => "#" + id.slice(-7).toUpperCase();
 export const workSummary = (detail: string) => {
   if (

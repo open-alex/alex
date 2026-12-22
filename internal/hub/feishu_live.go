@@ -661,7 +661,7 @@ func (m *feishuLiveManager) OnApprovalRequested(ctx context.Context, apr domain.
 
 		m.reactions.SetState(bgCtx, client, target.OriginMessageID, FeishuReactionWaitingHuman)
 		if m.sendApprovalCard(bgCtx, ref, th.Title) == nil {
-			recordNotice(bgCtx, m.hub, string(apr.ID), "sent")
+			recordNotice(bgCtx, m.hub, string(apr.ID), "sent", "")
 		}
 	}()
 }
