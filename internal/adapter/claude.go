@@ -6,10 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
@@ -20,10 +18,7 @@ import (
 type ClaudeAdapter struct {
 	BinaryPath  string
 	ShimBinPath string
-
-	mu    sync.Mutex
-	procs map[domain.SessionID]context.CancelFunc
-	*eventStream
+	*turns
 }
 
 func NewClaudeAdapter(binPath, shimBinPath string) *ClaudeAdapter {
@@ -33,30 +28,17 @@ func NewClaudeAdapter(binPath, shimBinPath string) *ClaudeAdapter {
 	return &ClaudeAdapter{
 		BinaryPath:  binPath,
 		ShimBinPath: shimBinPath,
-		procs:       make(map[domain.SessionID]context.CancelFunc),
-		eventStream: newEventStream(),
+		turns:       newTurns(),
 	}
 }
 
 func (c *ClaudeAdapter) Kind() domain.HarnessKind { return domain.HarnessCC }
 
 func (c *ClaudeAdapter) StartOrResume(ctx context.Context, req protocol.AdapterStartRequest) error {
-	runCtx, cancel := context.WithCancel(ctx)
-	c.mu.Lock()
-	c.procs[req.SessionID] = cancel
-	c.mu.Unlock()
-
-	go c.execTurn(runCtx, req)
-	return nil
+	return c.start(ctx, req.SessionID, func(ctx context.Context, r *process) { c.execTurn(ctx, r, req) })
 }
 
-func (c *ClaudeAdapter) execTurn(ctx context.Context, req protocol.AdapterStartRequest) {
-	defer func() {
-		c.mu.Lock()
-		delete(c.procs, req.SessionID)
-		c.mu.Unlock()
-	}()
-
+func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.AdapterStartRequest) {
 	args := []string{
 		"-p",
 		"--output-format=stream-json",
@@ -106,7 +88,6 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, req protocol.AdapterStartR
 		}
 	}
 
-	var tmpMCP string
 	if c.ShimBinPath != "" && req.MCPSocketPath != "" {
 		cfg := map[string]any{
 			"mcpServers": map[string]any{
@@ -117,13 +98,16 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, req protocol.AdapterStartR
 			},
 		}
 		if b, err := json.Marshal(cfg); err == nil {
-			tmpMCP = filepath.Join(os.TempDir(), fmt.Sprintf("alex-mcp-%s.json", req.SessionID))
-			if err := os.WriteFile(tmpMCP, b, 0o600); err == nil {
-				if req.Grant == nil {
-					args = append(args, "--strict-mcp-config")
+			// One file per turn: the turn before may still be removing its own.
+			if f, err := os.CreateTemp("", "alex-mcp-*.json"); err == nil {
+				defer func() { _ = os.Remove(f.Name()) }()
+				_, err = f.Write(b)
+				if closeErr := f.Close(); err == nil && closeErr == nil {
+					if req.Grant == nil {
+						args = append(args, "--strict-mcp-config")
+					}
+					args = append(args, "--mcp-config", f.Name(), "--allowedTools", "mcp__alex__*")
 				}
-				args = append(args, "--mcp-config", tmpMCP, "--allowedTools", "mcp__alex__*")
-				defer func() { _ = os.Remove(tmpMCP) }()
 			}
 		}
 	}
@@ -151,7 +135,11 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, req protocol.AdapterStartR
 		args = append(args, "--", prompt)
 	}
 
-	cmd := exec.CommandContext(ctx, c.BinaryPath, args...)
+	cmd, stdout, err := r.command(ctx, stopSteps, c.BinaryPath, args...)
+	if err != nil {
+		c.emitError(req.SessionID, domain.ErrProtocol, err.Error())
+		return
+	}
 	cmd.Dir = req.CWD
 	if len(req.CleanEnv) > 0 {
 		cmd.Env = req.CleanEnv
@@ -165,11 +153,6 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, req protocol.AdapterStartR
 		defer func() { _ = devNull.Close() }()
 	}
 
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		c.emitError(req.SessionID, domain.ErrProtocol, err.Error())
-		return
-	}
 	var stderrBuf strings.Builder
 	cmd.Stderr = &stderrBuf
 
@@ -346,20 +329,23 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, req protocol.AdapterStartR
 			}
 			if isErr {
 				errClass := classifyClaudeError(reason, lastText)
-				c.emitError(req.SessionID, errClass, lastText)
 				_ = cmd.Wait()
+				c.emitError(req.SessionID, errClass, lastText)
 				return
 			}
 		}
 	}
 
-	if err := sc.Err(); err != nil {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-		c.emitError(req.SessionID, domain.ErrProtocol, "read claude stream: "+err.Error())
+	readErr := sc.Err()
+	if readErr != nil {
+		r.stop()
+	}
+	err = cmd.Wait()
+	if readErr != nil && !gotResult {
+		c.emitError(req.SessionID, domain.ErrProtocol, "read claude stream: "+readErr.Error())
 		return
 	}
-	if err := cmd.Wait(); err != nil && !gotResult {
+	if err != nil && !gotResult {
 		errMsg := strings.TrimSpace(stderrBuf.String())
 		if errMsg == "" {
 			errMsg = err.Error()
@@ -382,27 +368,7 @@ func (c *ClaudeAdapter) Steer(_ context.Context, sessionID domain.SessionID, pro
 	return fmt.Errorf("claude -p mid-turn steer queued for next turn (%s: %s)", sessionID, prompt)
 }
 
-func (c *ClaudeAdapter) Interrupt(_ context.Context, sessionID domain.SessionID) error {
-	c.mu.Lock()
-	cancel, ok := c.procs[sessionID]
-	c.mu.Unlock()
-	if ok && cancel != nil {
-		cancel()
-	}
-	return nil
-}
-
 func (c *ClaudeAdapter) ResolveApproval(_ context.Context, _ domain.SessionID, _ domain.ApprovalID, _ bool) error {
-	return nil
-}
-
-func (c *ClaudeAdapter) Close(_ context.Context) error {
-	c.stop()
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	for _, cancel := range c.procs {
-		cancel()
-	}
 	return nil
 }
 

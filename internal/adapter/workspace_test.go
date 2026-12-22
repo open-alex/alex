@@ -42,7 +42,7 @@ func TestCodexNamedPermissions(t *testing.T) {
 				req.Grant = nil
 			}
 			buf := &turnBuffer{}
-			if e := new(CodexAdapter).startTurn(&codexSession{stdin: buf, threadID: "thread"}, req); e != nil {
+			if e := NewCodexAdapter("", "").startTurn(&codexSession{stdin: buf, threadID: "thread"}, req); e != nil {
 				t.Fatal(e)
 			}
 			var msg struct{ Params map[string]any }
@@ -97,7 +97,7 @@ func TestCodexChatNetwork(t *testing.T) {
 	for _, enabled := range []bool{true, false} {
 		req := protocol.AdapterStartRequest{ChatNetwork: enabled, PermissionMode: domain.PermDefault, ScopeRoots: []string{"/work"}}
 		buf := &turnBuffer{}
-		if err := new(CodexAdapter).startTurn(&codexSession{stdin: buf, threadID: "thread"}, req); err != nil {
+		if err := NewCodexAdapter("", "").startTurn(&codexSession{stdin: buf, threadID: "thread"}, req); err != nil {
 			t.Fatal(err)
 		}
 		var msg struct {

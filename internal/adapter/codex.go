@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
@@ -18,11 +19,14 @@ import (
 )
 
 type codexSession struct {
+	run                 *process
 	cmd                 *exec.Cmd
 	stdin               io.WriteCloser
 	wmu                 sync.Mutex
 	threadID            string
 	turnID              string
+	requested           int64 // turn/start that Codex has not picked up yet
+	stopping            bool
 	resolvedModel       string
 	pendingReq          map[domain.ApprovalID]json.RawMessage // request ID awaiting decision
 	hasTotalUsage       bool
@@ -49,9 +53,8 @@ type CodexAdapter struct {
 	ShimBinPath string
 
 	seq      atomic.Int64
-	mu       sync.Mutex
 	sessions map[domain.SessionID]*codexSession
-	*eventStream
+	*processes
 }
 
 func NewCodexAdapter(binPath, shimBinPath string) *CodexAdapter {
@@ -62,7 +65,7 @@ func NewCodexAdapter(binPath, shimBinPath string) *CodexAdapter {
 		BinaryPath:  binPath,
 		ShimBinPath: shimBinPath,
 		sessions:    make(map[domain.SessionID]*codexSession),
-		eventStream: newEventStream(),
+		processes:   newProcesses(),
 	}
 }
 
@@ -70,12 +73,22 @@ func (c *CodexAdapter) Kind() domain.HarnessKind { return domain.HarnessCodex }
 
 func (c *CodexAdapter) StartOrResume(ctx context.Context, req protocol.AdapterStartRequest) error {
 	c.mu.Lock()
-	cs, existing := c.sessions[req.SessionID]
-	ready := existing && cs.threadID != ""
+	cs := c.sessions[req.SessionID]
+	ready := cs != nil && cs.threadID != "" && !cs.stopping
+	if ready {
+		c.request(cs)
+	}
 	c.mu.Unlock()
 
 	if ready {
-		return c.startTurn(cs, req)
+		// From here on only the reader reports how the turn ends.
+		if c.startTurn(cs, req) != nil {
+			cs.run.stop()
+		}
+		return nil
+	}
+	if cs != nil {
+		cs.run.stop()
 	}
 
 	binary, args, err := codexLaunch(c.BinaryPath, runtime.GOOS, req)
@@ -93,24 +106,32 @@ func (c *CodexAdapter) StartOrResume(ctx context.Context, req protocol.AdapterSt
 		)
 	}
 
-	cmd := exec.CommandContext(ctx, binary, args...)
+	ctx, run, err := c.begin(ctx)
+	if err != nil {
+		return err
+	}
+	// The app-server is asked to end the turn before it is ended itself.
+	cmd, stdout, err := run.command(ctx, stopSteps[1:], binary, args...)
+	if err != nil {
+		run.done()
+		return err
+	}
 	cmd.Dir = req.CWD
 	if len(req.CleanEnv) > 0 {
 		cmd.Env = req.CleanEnv
 	}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
-		return err
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
+		run.done()
 		return err
 	}
 	if err := cmd.Start(); err != nil {
+		run.done()
 		return fmt.Errorf("start codex app-server: %w", err)
 	}
 
 	cs = &codexSession{
+		run:           run,
 		cmd:           cmd,
 		stdin:         stdin,
 		resolvedModel: req.Model,
@@ -121,7 +142,13 @@ func (c *CodexAdapter) StartOrResume(ctx context.Context, req protocol.AdapterSt
 	c.mu.Unlock()
 
 	go c.readLoop(req, cs, stdout)
+	if c.openThread(cs, req) != nil {
+		run.stop()
+	}
+	return nil
+}
 
+func (c *CodexAdapter) openThread(cs *codexSession, req protocol.AdapterStartRequest) error {
 	if err := cs.sendRPC(map[string]any{
 		"jsonrpc": "2.0",
 		"id":      c.seq.Add(1),
@@ -207,13 +234,19 @@ func buildCodexTurnInput(prompt string, attachments []protocol.StagedAttachment)
 	return append([]map[string]any{{"type": "text", "text": prompt}}, input...)
 }
 
+// request notes that a turn is about to be asked for. The caller holds c.mu.
+func (c *CodexAdapter) request(cs *codexSession) {
+	cs.turnID = ""
+	cs.requested = c.seq.Add(1)
+}
+
 func (c *CodexAdapter) startTurn(cs *codexSession, req protocol.AdapterStartRequest) error {
 	prompt := req.UserPrompt
 	if req.LedgerBlock != "" {
 		prompt = req.UserPrompt + "\n\n" + req.LedgerBlock
 	}
 	c.mu.Lock()
-	threadID := cs.threadID
+	threadID, id := cs.threadID, cs.requested
 	c.mu.Unlock()
 	params := map[string]any{
 		"threadId": threadID,
@@ -239,33 +272,42 @@ func (c *CodexAdapter) startTurn(cs *codexSession, req protocol.AdapterStartRequ
 	}
 	return cs.sendRPC(map[string]any{
 		"jsonrpc": "2.0",
-		"id":      c.seq.Add(1),
+		"id":      id,
 		"method":  "turn/start",
 		"params":  params,
 	})
 }
 
 func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSession, stdout io.ReadCloser) {
-	defer func() {
-		_ = cs.stdin.Close()
-		_ = cs.cmd.Wait()
-		c.mu.Lock()
-		if c.sessions[req.SessionID] == cs {
-			delete(c.sessions, req.SessionID)
-		}
-		c.mu.Unlock()
-	}()
+	defer cs.run.done()
 
 	// Only this goroutine assembles the public text. A new native turn must
 	// not inherit an earlier answer when the next turn fails to produce one.
 	var lastText strings.Builder
 	var terminal, partial bool
 	var writeErr error
-	fail := func(class domain.ErrorClass, message string) {
-		if !terminal {
-			terminal = true
-			c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "error", ErrorClass: class, ErrorMessage: message})
+	var end []protocol.AdapterEvent
+	finish := func(events ...protocol.AdapterEvent) {
+		if terminal {
+			return
 		}
+		terminal = true
+		c.mu.Lock()
+		stopping := cs.stopping
+		c.mu.Unlock()
+		if stopping {
+			// Codex ended the turn, but not the background commands it left
+			// running. Report the end only once they are gone as well.
+			end = events
+			cs.run.stop()
+			return
+		}
+		for _, ev := range events {
+			c.emit(ev)
+		}
+	}
+	fail := func(class domain.ErrorClass, message string) {
+		finish(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "error", ErrorClass: class, ErrorMessage: message})
 	}
 	sc := bufio.NewScanner(stdout)
 	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
@@ -283,6 +325,16 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 		// Handle response to thread/start or thread/resume.
 		if method == "" {
 			if rpcErr, ok := msg["error"].(map[string]any); ok {
+				c.mu.Lock()
+				stopping := cs.stopping
+				if cs.requested != 0 && int64FromAny(msg["id"]) == cs.requested {
+					cs.requested, terminal = 0, false
+				}
+				c.mu.Unlock()
+				if stopping {
+					cs.run.stop()
+					continue
+				}
 				fail(domain.ErrProtocol, fmt.Sprint(rpcErr["message"]))
 				continue
 			}
@@ -294,6 +346,7 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 					if tid, _ := th["id"].(string); tid != "" {
 						c.mu.Lock()
 						cs.threadID = tid
+						c.request(cs)
 						c.mu.Unlock()
 						c.emit(protocol.AdapterEvent{
 							SessionID:    req.SessionID,
@@ -346,6 +399,7 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 			if turn, ok := params["turn"].(map[string]any); ok {
 				c.mu.Lock()
 				cs.turnID, _ = turn["id"].(string)
+				cs.requested = 0
 				c.mu.Unlock()
 			}
 		case "item/started":
@@ -437,14 +491,13 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 				fail(domain.ErrProtocol, strings.TrimSpace("Codex "+status+" "+msg))
 				continue
 			}
-			if txt := lastText.String(); txt != "" {
-				c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "message", Text: txt})
-			} else {
+			txt := lastText.String()
+			if txt == "" {
 				fail(domain.ErrProtocol, "Codex returned no assistant response")
 				continue
 			}
-			terminal = true
-			c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "completed"})
+			finish(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "message", Text: txt},
+				protocol.AdapterEvent{SessionID: req.SessionID, Kind: "completed"})
 		case "error":
 			if retry, _ := params["willRetry"].(bool); retry {
 				continue
@@ -460,13 +513,26 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 			fail(cls, msgTxt)
 		}
 	}
+	reason := "Codex stream ended before the turn completed"
 	if err := sc.Err(); err != nil {
-		_ = cs.cmd.Process.Kill()
-		fail(domain.ErrProtocol, "read Codex stream: "+err.Error())
+		reason = "read Codex stream: " + err.Error()
 	} else if writeErr != nil {
-		fail(domain.ErrProtocol, writeErr.Error())
-	} else {
-		fail(domain.ErrProtocol, "Codex stream ended before the turn completed")
+		reason = writeErr.Error()
+	}
+	// Without its output the app-server is of no use to anyone.
+	cs.run.stop()
+	_ = cs.stdin.Close()
+	_ = cs.cmd.Wait()
+	c.mu.Lock()
+	if !terminal || cs.requested != 0 {
+		end = []protocol.AdapterEvent{{SessionID: req.SessionID, Kind: "error", ErrorClass: domain.ErrProtocol, ErrorMessage: reason}}
+	}
+	if c.sessions[req.SessionID] == cs {
+		delete(c.sessions, req.SessionID)
+	}
+	c.mu.Unlock()
+	for _, ev := range end {
+		c.emit(ev)
 	}
 }
 
@@ -496,12 +562,19 @@ func (c *CodexAdapter) Steer(_ context.Context, sessionID domain.SessionID, prom
 	})
 }
 
+// Interrupt asks Codex to end the turn, so that its session records why, and
+// then ends the app-server. The next turn resumes the same thread in a new one.
 func (c *CodexAdapter) Interrupt(_ context.Context, sessionID domain.SessionID) error {
-	cs, thread, turn := c.activeTurn(sessionID)
-	if cs == nil {
-		return fmt.Errorf("codex active turn not found for %s", sessionID)
+	c.mu.Lock()
+	cs := c.sessions[sessionID]
+	if cs == nil || cs.stopping || (cs.threadID != "" && cs.turnID == "" && cs.requested == 0) {
+		c.mu.Unlock()
+		return nil
 	}
-	return cs.sendRPC(map[string]any{
+	cs.stopping = true
+	thread, turn := cs.threadID, cs.turnID
+	c.mu.Unlock()
+	if turn == "" || cs.sendRPC(map[string]any{
 		"jsonrpc": "2.0",
 		"id":      c.seq.Add(1),
 		"method":  "turn/interrupt",
@@ -509,7 +582,12 @@ func (c *CodexAdapter) Interrupt(_ context.Context, sessionID domain.SessionID) 
 			"threadId": thread,
 			"turnId":   turn,
 		},
-	})
+	}) != nil {
+		cs.run.stop()
+		return nil
+	}
+	time.AfterFunc(stopSteps[0].wait, cs.run.stop)
+	return nil
 }
 
 func (c *CodexAdapter) ResolveApproval(_ context.Context, sessionID domain.SessionID, approvalID domain.ApprovalID, approved bool) error {
@@ -535,20 +613,6 @@ func (c *CodexAdapter) ResolveApproval(_ context.Context, sessionID domain.Sessi
 		"id":      idVal,
 		"result":  map[string]any{"decision": dec},
 	})
-}
-
-func (c *CodexAdapter) Close(_ context.Context) error {
-	c.stop()
-
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	for _, cs := range c.sessions {
-		_ = cs.stdin.Close()
-		if cs.cmd.Process != nil {
-			_ = cs.cmd.Process.Kill()
-		}
-	}
-	return nil
 }
 
 func codexItemEvent(sid domain.SessionID, item map[string]any, started bool) *protocol.AdapterEvent {
