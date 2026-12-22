@@ -494,10 +494,16 @@ func (h *Hub) answerControl(ctx context.Context, mid domain.MissionID, q ownerAn
 	return "已把这条指令交给原事项。", nil
 }
 
-const durationSpec = `(?:等待|等|延长|推迟|延后)\s*([0-9]+|[一二三四五六七八九十两半]+)\s*个?\s*(秒钟?|分钟?|小时|天)`
+const durationAmount = `\s*([0-9]+|[一二三四五六七八九十两半]+)\s*个?\s*(秒钟?|分钟?|小时|天)`
 
-var durationPhrase = regexp.MustCompile(durationSpec)
-var durationReply = regexp.MustCompile(`^(?:(?:请|那就|继续|再|就)\s*)*` + durationSpec + `[。！! ]*$`)
+// "延长" only prolongs a wait that is already there. Anywhere else it is about
+// the code, as in "把有效期延长 7 天".
+var durationPhrase = regexp.MustCompile(`(?:等待|等|推迟|延后)` + durationAmount)
+var durationReply = regexp.MustCompile(`^(?:(?:请|那就|继续|再|就)\s*)*(?:等待|等|延长|推迟|延后)` + durationAmount + `[。！! ]*$`)
+
+// The code is to do the waiting: "重试间隔改成等 3 秒", "实现订单超时：等 30 分钟".
+var durationInCode = regexp.MustCompile(`(?:间隔|重试|超时|过期|有效期|延迟|轮询)[^，,。；;：:]*(?:成|为|到)\s*等|(?:间隔|超时|过期|有效期)(?:时间|时长)?\s*(?:推迟|延后)|` +
+	`(?:^|[，,。；;])\s*(?:(?:请|帮我|给我|麻烦|先|再|你)\s*)*(?:实现|支持|新增|增加|添加|加|开发|写|改)[^，,。；;：:了完好]*[：:]\s*(?:等|推迟|延后)`)
 var commitWait = regexp.MustCompile(`(?i)(?:等|等待)\s*([a-f0-9]{7,40})\s*(?:推到|进入|合入|到达|合并到)\s*([a-zA-Z0-9_./-]+)`)
 
 // "等" also closes a list, as in "告警、慢查询等事项". It asks for a wait at the
@@ -507,6 +513,9 @@ var ciName = regexp.MustCompile(`(?i)\bci\b`)
 
 func requestedWait(text string) time.Duration {
 	m := durationPhrase.FindStringSubmatch(text)
+	if m == nil {
+		m = durationReply.FindStringSubmatch(text)
+	}
 	if m == nil {
 		return 0
 	}
@@ -634,7 +643,7 @@ func (h *Hub) waitIntent(ctx context.Context, req SendRequest, th domain.Thread,
 		if project.CIProbe != "" {
 			q.Check = project.CIProbe
 		}
-	case durationPhrase.MatchString(text) && (strings.Contains(text, "后") || strings.Contains(text, "再") || strings.Contains(lower, "hold") || strings.Contains(text, "等到")):
+	case durationPhrase.MatchString(text) && !durationInCode.MatchString(text) && (strings.Contains(text, "后") || strings.Contains(text, "再") || strings.Contains(lower, "hold") || strings.Contains(text, "等到")):
 		d := requestedWait(text)
 		if d <= 0 {
 			return none, false, nil

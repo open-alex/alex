@@ -444,6 +444,11 @@ func TestWorkIsNotMistakenForAQuestionAboutProgress(t *testing.T) {
 				"等一下再弄",
 				"任务做完了吗",
 				"上次为什么改",
+				"把会话有效期延长 7 天，再补个测试",
+				"把 token 过期时间延长 30 天，之后再补测试",
+				"把会话过期时间延长 2 小时，再加个提示",
+				"把重试间隔改成等 3 秒后再试",
+				"实现订单超时：等 30 分钟后自动取消",
 			} {
 				heard("", text)
 			}
@@ -452,6 +457,19 @@ func TestWorkIsNotMistakenForAQuestionAboutProgress(t *testing.T) {
 				heard(last, "把哪些还没完成的接口补上文档")
 			}
 		})
+	}
+}
+
+// The code may be told to wait, and so may Alex. The latter still parks the work.
+func TestAskingAlexToWaitStillParksTheWork(t *testing.T) {
+	for _, text := range []string{
+		"等一小时后再整理日志", "接口超时，等 10 分钟后再试", "实现登录页，等 1 小时后再部署", "改好了：等 2 小时后再发布",
+		"推迟 2 小时再发布", "发布改成等一小时后再做", "发布等一小时后再做", "有效期延长 7 天的改动，等两小时后再合并",
+	} {
+		h, _ := ownerSite(t)
+		if res := say(t, h, "/api/v1/intake/send", map[string]string{"prompt": text}, viaLocal); res.SessionID != "" || !strings.HasPrefix(res.StatusText, "已登记等待") {
+			t.Errorf("%s was started at once: %+v", text, res)
+		}
 	}
 }
 
