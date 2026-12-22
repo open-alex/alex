@@ -24,17 +24,24 @@ cd "$scratch"
 if [[ ${ALEX_KEEP_TEST_BUILD:-0} == 1 ]]; then
   cp bin/alex "$out/alex"
 fi
-status=0
-if [[ $mode != ui ]]; then
-  golangci-lint run ./... 2>&1 | tee "$out/lint.log" || status=1
-  go test -race -count=1 -json ./... | python3 gates.py "$out" | tee "$out/go.log" || status=1
-  (
+# The Go checks and the browser share nothing but the program, so they run side by side.
+checks() {
+  local failed=0
+  golangci-lint run ./... >"$out/lint.log" 2>&1 || failed=1
+  go test -race -count=1 -json ./... | python3 gates.py "$out" >"$out/go.log" 2>&1 || failed=1
+  {
     bin/alex eval run --suite evals/suite_v1.yaml --out "$out/candidate.json" &&
     bin/alex eval compare evals/results/baseline_v0.1.json "$out/candidate.json"
-  ) 2>&1 | tee "$out/eval.log" || status=1
-fi
-if [[ $mode == live ]]; then
-  ALEX_LIVE_CLI=1 go test -count=1 -v ./tests/e2e -run '^TestScenariosLive$' 2>&1 | tee "$out/live.log" || status=1
+  } >"$out/eval.log" 2>&1 || failed=1
+  if [[ $mode == live ]]; then
+    ALEX_LIVE_CLI=1 go test -count=1 -v ./tests/e2e -run '^TestScenariosLive$' >"$out/live.log" 2>&1 || failed=1
+  fi
+  return "$failed"
+}
+status=0
+if [[ $mode != ui ]]; then
+  checks &
+  go=$!
 fi
 npm --prefix ux ci --prefer-offline --no-audit --no-fund
 (
@@ -42,6 +49,12 @@ npm --prefix ux ci --prefer-offline --no-audit --no-fund
   PLAYWRIGHT_SKIP_BROWSER_GC=1 ./node_modules/.bin/playwright install --only-shell chromium &&
   ALEX_UX_STRICT=1 UX_BIN=../bin/alex UX_RESULTS="$out/local" ./node_modules/.bin/playwright test
 ) 2>&1 | tee "$out/local.log" || status=1
+if [[ $mode != ui ]]; then
+  wait "$go" || status=1
+  for log in lint go eval live; do
+    if [[ -f "$out/$log.log" ]]; then echo "== $log"; cat "$out/$log.log"; fi
+  done
+fi
 if [[ $mode == mbp ]]; then
   bash mbp.sh "$out/mbp" 2>&1 | tee "$out/mbp.log" || status=1
 fi

@@ -12,7 +12,7 @@ export default defineConfig({
   ],
   timeout: 25000,
   expect: { timeout: 7000 },
-  workers: 2,
+  workers: "33%", // each one also runs its own Hub and device
   projects: [
     { name: "本机" },
     // Specs join this list once they pass for an owner signed in through HTTPS.
