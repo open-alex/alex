@@ -142,7 +142,7 @@ func (p *PiAdapter) execTurn(ctx context.Context, r *process, req protocol.Adapt
 
 	cmd, stdout, err := r.command(ctx, stopSteps, p.BinaryPath, args...)
 	if err != nil {
-		p.emitError(req.SessionID, domain.ErrProtocol, redactSecret(err.Error(), secretToRedact))
+		p.emitError(req.SessionID, domain.ErrNotRun, redactSecret(err.Error(), secretToRedact))
 		return
 	}
 	if req.CWD != "" {
@@ -155,7 +155,7 @@ func (p *PiAdapter) execTurn(ctx context.Context, r *process, req protocol.Adapt
 	cmd.Stderr = &stderrBuf
 
 	if err := cmd.Start(); err != nil {
-		p.emitError(req.SessionID, domain.ErrProtocol, redactSecret(fmt.Sprintf("start pi: %v", err), secretToRedact))
+		p.emitError(req.SessionID, domain.ErrNotRun, redactSecret(fmt.Sprintf("start pi: %v", err), secretToRedact))
 		return
 	}
 
@@ -215,7 +215,7 @@ func (p *PiAdapter) execTurn(ctx context.Context, r *process, req protocol.Adapt
 		if msg == "" {
 			msg = waitErr.Error()
 		}
-		p.emitError(req.SessionID, classifyPiError(0, msg), msg)
+		p.emitError(req.SessionID, classifyPiError(0, strings.ReplaceAll(msg, req.ResumeRef, "")), msg)
 		return
 	}
 	if finalText == "" {

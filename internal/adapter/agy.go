@@ -87,7 +87,7 @@ func (a *AgyAdapter) execTurn(ctx context.Context, r *process, req protocol.Adap
 
 	cmd, stdout, err := r.command(ctx, stopSteps, a.BinaryPath, args...)
 	if err != nil {
-		a.emitError(req.SessionID, domain.ErrProtocol, err.Error())
+		a.emitError(req.SessionID, domain.ErrNotRun, err.Error())
 		return
 	}
 	if req.CWD != "" {
@@ -105,7 +105,7 @@ func (a *AgyAdapter) execTurn(ctx context.Context, r *process, req protocol.Adap
 	cmd.Stderr = &stderrBuf
 
 	if err := cmd.Start(); err != nil {
-		a.emitError(req.SessionID, domain.ErrProtocol, fmt.Sprintf("start agy: %v", err))
+		a.emitError(req.SessionID, domain.ErrNotRun, fmt.Sprintf("start agy: %v", err))
 		return
 	}
 
@@ -160,7 +160,7 @@ func (a *AgyAdapter) execTurn(ctx context.Context, r *process, req protocol.Adap
 		if errMsg == "" {
 			errMsg = waitErr.Error()
 		}
-		a.emitError(req.SessionID, classifyAgyError(errMsg), errMsg)
+		a.emitError(req.SessionID, classifyAgyError(strings.ReplaceAll(errMsg, req.ResumeRef, "")), errMsg)
 		return
 	}
 	if finalText == "" {

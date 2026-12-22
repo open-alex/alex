@@ -48,7 +48,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	if req.Grant != nil {
 		managed, cleanup, err := claudeWorkspaceContext(req)
 		if err != nil {
-			c.emitError(req.SessionID, domain.ErrProtocol, "cannot stage Claude workspace context")
+			c.emitError(req.SessionID, domain.ErrNotRun, "cannot stage Claude workspace context")
 			return
 		}
 		defer cleanup()
@@ -125,7 +125,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 		// text and argv. The settings override exists only for this invocation.
 		settings, cleanup, err := claudeTurnContext(req.LedgerBlock)
 		if err != nil {
-			c.emitError(req.SessionID, domain.ErrProtocol, "cannot stage Claude context")
+			c.emitError(req.SessionID, domain.ErrNotRun, "cannot stage Claude context")
 			return
 		}
 		defer cleanup()
@@ -137,7 +137,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 
 	cmd, stdout, err := r.command(ctx, stopSteps, c.BinaryPath, args...)
 	if err != nil {
-		c.emitError(req.SessionID, domain.ErrProtocol, err.Error())
+		c.emitError(req.SessionID, domain.ErrNotRun, err.Error())
 		return
 	}
 	cmd.Dir = req.CWD
@@ -157,7 +157,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	cmd.Stderr = &stderrBuf
 
 	if err := cmd.Start(); err != nil {
-		c.emitError(req.SessionID, domain.ErrProtocol, fmt.Sprintf("start claude: %v", err))
+		c.emitError(req.SessionID, domain.ErrNotRun, fmt.Sprintf("start claude: %v", err))
 		return
 	}
 

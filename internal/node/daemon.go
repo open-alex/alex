@@ -799,7 +799,7 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 	d.mu.Unlock()
 	if !ok {
 		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{
-			"error_class": domain.ErrProtocol,
+			"error_class": domain.ErrNotRun,
 			"message":     fmt.Sprintf("unsupported harness %q on node %s", p.Harness, d.cfg.NodeName),
 		})
 		return
@@ -828,7 +828,7 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 	var worktreePath string
 	var observed *protocol.ProjectChange
 	fail := func(err error) {
-		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{"error_class": domain.ErrProtocol, "message": err.Error()})
+		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{"error_class": domain.ErrNotRun, "message": err.Error()})
 	}
 	if err := checkWorkspace(d.grant, cwd, scopes, p.PermissionMode); err != nil {
 		fail(err)
@@ -894,7 +894,7 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 		staged, stageDir, sErr := stageAttachments(ctx, d.cfg.HubWSURL, d.cfg.NodeDir, d.cfg.NodeID, d.cfg.NodeName, d.cfg.BearerToken, p.SessionID, p.Attachments)
 		if sErr != nil {
 			d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{
-				"error_class": domain.ErrProtocol,
+				"error_class": domain.ErrNotRun,
 				"message":     "stage attachments failed: " + sErr.Error(),
 			})
 			return
@@ -976,7 +976,7 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 	if err != nil {
 		d.watchdog.Untrack(p.SessionID)
 		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{
-			"error_class": domain.ErrProtocol,
+			"error_class": domain.ErrNotRun,
 			"message":     err.Error(),
 		})
 	}
