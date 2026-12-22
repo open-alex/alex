@@ -209,17 +209,22 @@ def wait_for(site, commit, seconds, devices=(), feishu=False):
         time.sleep(0.5)
 
 
-def inside_station(site):
-    """从正式站自己的对话里发起时，停设备服务会把这个脚本一起停掉。"""
+def outside_station(site):
+    """从正式站自己的对话里发起时，停设备服务会把这个脚本一起停掉，正式站就停在半路。"""
     pid = os.getppid()
     while pid > 1:
-        found = subprocess.run(["ps", "-ww", "-o", "ppid=,comm=", "-p", str(pid)], stdout=subprocess.PIPE, text=True).stdout.split(None, 1)
+        found = subprocess.run(["ps", "-ww", "-o", "ppid=,args=", "-p", str(pid)], stdout=subprocess.PIPE, text=True).stdout.split(None, 1)
         if len(found) != 2:
-            return False
-        if found[1].strip() == str(site.program):
-            return True
+            return
+        require(not found[1].startswith(f"{site.program} "), "不能从正式站自己的对话里运行：停服务时会把这个脚本一起停掉。请在别处的终端里运行，正式站没有动")
         pid = int(found[0])
-    return False
+
+
+def free_to_switch(site, now):
+    outside_station(site)
+    require(not now.busy, "还有事情在跑、排队或等审批，正式站没有动")
+    absent = [name for name in site.devices if name not in now.online]
+    require(not absent, f"设备 {'、'.join(absent)} 现在就不在线，换完没法确认它连得回来，正式站没有动")
 
 
 # ---- 检查和试装 ----
@@ -301,12 +306,12 @@ def try_serving(program, commit, env):
 def rehearse(site, new, commit, running, trial):
     """拿正式站数据的副本，把候选版本真的装一遍。"""
     bundle = trial / "before.zip"
-    # 备份只用正在运行的旧程序：它最清楚自己的数据库。
-    run(site.program, "hub", "backup", "--out", bundle, env={**os.environ, "ALEX_HOME": str(site.home)})
+    # 用新程序备份：它只读。44bb23c5 和更早的旧程序一打开正式库就会重写库版本。
+    run(new, "hub", "backup", "--out", bundle, env={**os.environ, "ALEX_HOME": str(site.home)})
     with zipfile.ZipFile(bundle) as archive:
         require(archive.testzip() is None, "备份包损坏")
         archive.extract("alex.db", trial)
-    before, rows = layout(trial / "alex.db"), count_rows(trial / "alex.db")
+    before, counts = layout(trial / "alex.db"), count_rows(trial / "alex.db")
 
     env = {"PATH": os.environ["PATH"], "HOME": str(trial), "ALEX_HOME": str(trial / "home")}
     started = time.monotonic()
@@ -314,19 +319,22 @@ def rehearse(site, new, commit, running, trial):
     migrate = round(time.monotonic() - started, 1)
     start = try_serving(new, commit, env)
     copy = trial / "home/alex.db"
-    after, rows_after = layout(copy), count_rows(copy)
-    lost = [name for name in rows if rows_after.get(name, 0) < rows[name]]
+    after, counts_after = layout(copy), count_rows(copy)
+    lost = [name for name in counts if counts_after.get(name, 0) < counts[name]]
     require(not lost, f"新版打开后 {'、'.join(lost)} 的记录变少了")
     changes = sorted(name for name in {**before, **after} if name != "version" and before.get(name) != after.get(name))
+    # 从试装目录里启动，中途被杀后才认得出它是试装留下的。
+    old = trial / "alex"
+    shutil.copy2(site.program, old)
     try:
-        try_serving(site.program, running, env)
+        try_serving(old, running, env)
         reopens = True
     except Stop:
         reopens = False
     require(reopens or before != after, "表结构没有变，旧版却打不开新版用过的数据库，坏了退不回来")
     limit = max(site.wait_seconds, 4 * (migrate + start))
     return {
-        "schema": [before["version"], after["version"]], "changes": changes, "rows": rows,
+        "schema": [before["version"], after["version"]], "changes": changes, "rows": counts,
         "migrate_seconds": migrate, "start_seconds": start, "limit_seconds": round(limit),
         "old_version_reopens": reopens,
         # 退回旧数据会让这段时间里跑过的定时再跑一次。
@@ -349,6 +357,8 @@ def check(site, evidence, keep):
         return None
     ancestor = subprocess.run(["git", "-C", str(REPO), "merge-base", "--is-ancestor", now.commit, commit], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     require(ancestor.returncode == 0, f"候选提交 {commit[:8]} 不包含正式站现在的提交 {now.commit[:8]}，换过去会丢掉已经上线的改动")
+    if keep:
+        free_to_switch(site, now)
 
     folder = Path(tempfile.mkdtemp(prefix=f"{time.strftime('%Y%m%d-%H%M%S')}-{commit[:8]}-", dir=site.records))
     new, trial = folder / "alex.new", folder / "trial"
@@ -394,15 +404,17 @@ def check(site, evidence, keep):
 
 
 def switch(site, folder, record):
-    require(not record["trial"]["due_soon"], "有定时马上要跑，这次又会改数据库，等它跑完再切换")
-    now = look(site)
-    require(not now.busy, "还有事情在跑、排队或等审批，正式站没有动")
-    absent = [name for name in site.devices if name not in now.online]
-    require(not absent, f"设备 {'、'.join(absent)} 现在就不在线，换完没法确认它连得回来，正式站没有动")
-    require(not inside_station(site), "不能从正式站自己的对话里切换：停服务时会把这个脚本一起停掉")
-    size = sum((site.home / name).stat().st_size for name in DATABASE if (site.home / name).exists())
-    require(shutil.disk_usage(site.records).free > 3 * size + (1 << 30), "磁盘剩余空间不够再留一份数据库，正式站没有动")
-    place(site.program, folder / "alex.previous")
+    try:
+        require(not record["trial"]["due_soon"], "有定时马上要跑，这次又会改数据库，等它跑完再切换")
+        free_to_switch(site, look(site))
+        size = sum((site.home / name).stat().st_size for name in DATABASE if (site.home / name).exists())
+        require(shutil.disk_usage(site.records).free > 3 * size + (1 << 30), "磁盘剩余空间不够再留一份数据库，正式站没有动")
+        place(site.program, folder / "alex.previous")
+    except BaseException:
+        for path in folder.iterdir():
+            if path.name != "record.json":
+                path.unlink()
+        raise
     note(folder, record, phase="stopping", stopped_at=clock())
     try:
         stop_all(site)
@@ -518,7 +530,7 @@ def main():
         records = [(path.parent, json.loads(path.read_text())) for path in sorted(site.records.glob("*/record.json"))]
         for folder, record in records:
             if record["phase"] == "checking":  # 试装时被强杀，留下了私人数据的副本和开着它的 Hub
-                subprocess.run(["pkill", "-f", re.escape(str(folder / "alex.new"))])
+                subprocess.run(["pkill", "-KILL", "-f", re.escape(f"{folder}/") + r"(alex\.new|trial/alex) hub "])
                 shutil.rmtree(folder)
         folder, record = next((entry for entry in reversed(records) if entry[1]["phase"] in (*UNFINISHED, "done", "rolled_back")), (None, {"phase": ""}))
         unfinished = record["phase"] in UNFINISHED

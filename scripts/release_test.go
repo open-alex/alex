@@ -4,8 +4,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io/fs"
 	"net"
 	"net/http"
 	"os"
@@ -28,7 +28,9 @@ var built struct {
 	dir                string
 	repo               string
 	old, next, foreign string // commits
-	hub, update, newer string // programs: running now, same database, next database version
+	// Programs: running now, same database, next database version. The backup
+	// command of the first one still upgrades what it opens, as in 44bb23c5.
+	hub, update, newer string
 }
 
 const label = "test.alex.release."
@@ -92,50 +94,58 @@ func buildPrograms() error {
 		return err
 	}
 
+	upgrading, err := overlay("../cmd/alex/cmd_hub_node.go", "st, err := store.OpenReadOnly(ctx, cfg.dbPath())", "st, err := store.Open(ctx, cfg.dbPath())")
+	if err != nil {
+		return err
+	}
 	// The next database version does not exist yet, so overlay one on the real migrations.
-	migrations, err := filepath.Abs("../internal/store/migrations.go")
-	if err != nil {
-		return err
-	}
-	source, err := os.ReadFile(migrations)
-	if err != nil {
-		return err
-	}
-	version := fmt.Sprintf("const SchemaVersion = %d", store.SchemaVersion)
-	end := "return s.migrateInstructions(ctx)\n}"
-	if strings.Count(string(source), version) != 1 || strings.Count(string(source), end) != 1 {
-		return fmt.Errorf("migrations.go changed: update the overlay in this test")
-	}
-	edited := strings.Replace(string(source), version, fmt.Sprintf("const SchemaVersion = %d", store.SchemaVersion+1), 1)
-	edited = strings.Replace(edited, end, fmt.Sprintf(`if err := s.migrateInstructions(ctx); err != nil {
+	migrating, err := overlay("../internal/store/migrations.go",
+		fmt.Sprintf("const SchemaVersion = %d", store.SchemaVersion), fmt.Sprintf("const SchemaVersion = %d", store.SchemaVersion+1),
+		"return s.migrateInstructions(ctx)\n}", fmt.Sprintf(`if err := s.migrateInstructions(ctx); err != nil {
 		return err
 	}
 	_, err := s.writer.ExecContext(ctx, "CREATE TABLE IF NOT EXISTS release_trial(id TEXT); INSERT OR REPLACE INTO system_state VALUES('schema_version','%d')")
 	return err
-}`, store.SchemaVersion+1), 1)
-	overlay, _ := json.Marshal(map[string]any{"Replace": map[string]string{migrations: filepath.Join(built.dir, "migrations.go")}})
-	if err := os.WriteFile(filepath.Join(built.dir, "migrations.go"), []byte(edited), 0o600); err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(built.dir, "overlay.json"), overlay, 0o600); err != nil {
+}`, store.SchemaVersion+1))
+	if err != nil {
 		return err
 	}
 	for _, b := range []struct {
-		path         *string
-		name, commit string
-		extra        []string
+		path                  *string
+		name, commit, overlay string
 	}{
-		{&built.hub, "hub", built.old, nil},
-		{&built.update, "update", built.next, nil},
-		{&built.newer, "newer", built.next, []string{"-overlay", filepath.Join(built.dir, "overlay.json")}},
+		{&built.hub, "hub", built.old, upgrading},
+		{&built.update, "update", built.next, ""},
+		{&built.newer, "newer", built.next, migrating},
 	} {
 		*b.path = filepath.Join(built.dir, b.name)
-		args := append([]string{"build", "-o", *b.path, "-ldflags", "-X github.com/open-alex/alex/internal/version.Commit=" + b.commit}, b.extra...)
-		if out, err := exec.Command("go", append(args, "../cmd/alex")...).CombinedOutput(); err != nil {
+		if out, err := exec.Command("go", "build", "-o", *b.path, "-ldflags", "-X github.com/open-alex/alex/internal/version.Commit="+b.commit, "-overlay", b.overlay, "../cmd/alex").CombinedOutput(); err != nil {
 			return fmt.Errorf("build %s: %w\n%s", b.name, err, out)
 		}
 	}
 	return nil
+}
+
+// overlay changes one source file for a single build. Pairs are old and new text.
+func overlay(file string, pairs ...string) (string, error) {
+	path, err := filepath.Abs(file)
+	if err != nil {
+		return "", err
+	}
+	source, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	edited := string(source)
+	for i := 0; i < len(pairs); i += 2 {
+		if strings.Count(edited, pairs[i]) != 1 {
+			return "", fmt.Errorf("%s changed: update the overlay in this test", file)
+		}
+		edited = strings.Replace(edited, pairs[i], pairs[i+1], 1)
+	}
+	name := filepath.Join(built.dir, filepath.Base(file))
+	replace, _ := json.Marshal(map[string]any{"Replace": map[string]string{path: name}})
+	return name + ".json", errors.Join(os.WriteFile(name, []byte(edited), 0o600), os.WriteFile(name+".json", replace, 0o600))
 }
 
 // station is a running Hub and Node in a private directory, with one
@@ -231,6 +241,7 @@ name=${2##*/}
 [ "$1" = bootstrap ] && name=$(basename "$3" .plist)
 if [ "$1" != print ]; then
 	echo "$1 ${name##*.}" >>calls
+	call="$1 ${name##*.} $(grep -c "^$1 ${name##*.}\$" calls)"
 fi
 case $1 in
 print) [ -e "$name.pid" ] || exit 113 ;;
@@ -251,7 +262,7 @@ bootout)
 	) >/dev/null 2>&1 &
 	;;
 esac
-if [ "$1" != print ] && [ "$1 ${name##*.} $(grep -c "^$1 ${name##*.}\$" calls)" = "$KILL_AT" ]; then
+if [ -n "$call" ] && [ "$call" = "$KILL_AT" ]; then
 	kill -9 $PPID
 fi
 exit 0
@@ -288,16 +299,34 @@ func (s *station) must(name string, args ...string) {
 // release runs the script the way the publishing agent does. kill is a KILL_AT value.
 func (s *station) release(kill string, wait int, args ...string) (string, error) {
 	s.Helper()
+	command := append([]string{s.python}, s.script(wait, args...)...)
+	return s.run(kill, command...)
+}
+
+// releaseFromInside runs it as a tool of a conversation on this device does: as
+// a descendant of the registered program.
+func (s *station) releaseFromInside(args ...string) (string, error) {
+	s.Helper()
+	return s.run("", append([]string{"bash", "-c", `exec -a "$0" bash -c '"$@"; exit $?' tool "$@"`, s.program, s.python}, s.script(30, args...)...)...)
+}
+
+func (s *station) script(wait int, args ...string) []string {
+	s.Helper()
 	site, _ := json.Marshal(map[string]any{
 		"program": s.program, "home": s.home, "url": s.url, "records": s.records,
 		"launch_agents": filepath.Join(s.dir, "agents"),
 		"services":      []string{label + "hub", label + "node"}, "devices": []string{"workstation"}, "wait_seconds": wait,
 	})
 	s.write("site.json", string(site))
-	cmd := s.command(s.python, append([]string{filepath.Join(built.repo, "scripts", "release.py"), "--site", filepath.Join(s.dir, "site.json")}, args...)...)
+	return append([]string{filepath.Join(built.repo, "scripts", "release.py"), "--site", filepath.Join(s.dir, "site.json")}, args...)
+}
+
+func (s *station) run(kill string, command ...string) (string, error) {
+	s.Helper()
+	cmd := s.command(command[0], command[1:]...)
 	cmd.Env = append(cmd.Env, "KILL_AT="+kill)
 	out, err := cmd.CombinedOutput()
-	s.Logf("release %v (kill %q): %v\n%s", args, kill, err, out)
+	s.Logf("%v (kill %q): %v\n%s", command, kill, err, out)
 	return string(out), err
 }
 
@@ -407,6 +436,31 @@ func (s *station) hasLateDevice() bool {
 	return err == nil
 }
 
+// databaseBytes is what is on disk once nothing has been written for a while.
+func (s *station) databaseBytes() string {
+	read := func() string {
+		db, _ := os.ReadFile(filepath.Join(s.home, "alex.db"))
+		wal, _ := os.ReadFile(filepath.Join(s.home, "alex.db-wal"))
+		return fmt.Sprintf("%x %x", sha256.Sum256(db), sha256.Sum256(wal))
+	}
+	last := read()
+	for time.Sleep(2 * time.Second); read() != last; time.Sleep(2 * time.Second) {
+		last = read()
+	}
+	return last
+}
+
+// copies lists private files that a refused or finished check left in the records.
+func (s *station) copies() (left []string) {
+	files, _ := filepath.Glob(filepath.Join(s.records, "[0-9]*", "*"))
+	for _, file := range files {
+		if filepath.Base(file) != "record.json" {
+			left = append(left, file)
+		}
+	}
+	return left
+}
+
 func (s *station) calls() string {
 	raw, _ := os.ReadFile(filepath.Join(s.services, "calls"))
 	return string(raw)
@@ -441,24 +495,24 @@ func (s *station) expect(text string, parts ...string) {
 
 func TestReleaseChecksWithoutTouchingTheStation(t *testing.T) {
 	s := newStation(t)
-	before := s.live()
+	before, onDisk := s.live(), s.databaseBytes()
 	out, err := s.release("", 30, "--evidence", s.evidence(built.newer, built.next))
 	if err != nil {
 		t.Fatal(err)
 	}
+	if s.databaseBytes() != onDisk {
+		t.Error("the check wrote to the database of the running Hub")
+	}
 	s.expect(out, built.old[:8], built.next[:8], "第 6 版 → 第 7 版", "release_trial", "正式站没有动")
-	folder, record := s.record()
+	_, record := s.record()
 	trial, _ := record["trial"].(map[string]any)
 	rows, _ := trial["rows"].(map[string]any)
 	if record["phase"] != "checked" || trial["start_seconds"] == nil || rows["messages"] != 3.0 || fmt.Sprint(trial["schema"]) != "[6 7]" {
 		t.Errorf("trial record: %v", record)
 	}
-	_ = filepath.WalkDir(folder, func(path string, d fs.DirEntry, _ error) error {
-		if !d.IsDir() && d.Name() != "record.json" {
-			t.Errorf("private copy left behind: %s", path)
-		}
-		return nil
-	})
+	if left := s.copies(); len(left) != 0 {
+		t.Errorf("private copy left behind: %v", left)
+	}
 
 	unrelated := filepath.Join(s.dir, "unrelated")
 	if out, err := exec.Command("go", "build", "-o", unrelated, "-ldflags", "-X github.com/open-alex/alex/internal/version.Commit="+built.foreign, "../cmd/alex").CombinedOutput(); err != nil {
@@ -586,6 +640,14 @@ func TestReleaseWaitsForWorkAndSchedules(t *testing.T) {
 		t.Error("switched while an approval was waiting")
 	}
 	s.expect(out, "等审批")
+	// Its own conversation counts as work, and waiting for that would never end.
+	if out, err = s.releaseFromInside("--evidence", evidence, "apply"); err == nil {
+		t.Error("switched from a conversation of the station itself")
+	}
+	s.expect(out, "自己的对话")
+	if left := s.copies(); len(left) != 0 {
+		t.Errorf("private copies of refused releases left behind: %v", left)
+	}
 	if calls := s.calls(); calls != "" {
 		t.Errorf("services were touched:\n%s", calls)
 	}
@@ -641,32 +703,54 @@ func TestReleaseRecoversAfterBeingKilled(t *testing.T) {
 // The trial opens a copy of private data. A killed check must not leave that
 // copy, or a Hub serving it, behind for good.
 func TestReleaseCleansUpAKilledTrial(t *testing.T) {
-	s := newStation(t)
-	pidFile := filepath.Join(s.dir, "trial.pid")
-	s.write("kills-the-check", fmt.Sprintf("#!/bin/bash\n[ \"$1 $2\" = 'hub serve' ] && echo $$ >'%s' && kill -9 $PPID\nexec -a \"$0\" '%s' \"$@\"\n", pidFile, built.update))
-	if _, err := s.release("", 30, "--evidence", s.evidence(filepath.Join(s.dir, "kills-the-check"), built.next)); err == nil {
-		t.Fatal("the check was not killed")
+	for _, tc := range []struct {
+		name       string
+		oldVersion bool
+	}{{"while the new version serves the copy", false}, {"while the old version reopens the copy", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newStation(t)
+			pidFile := filepath.Join(s.dir, "trial.pid")
+			program := built.update
+			if tc.oldVersion {
+				program = built.hub
+			}
+			s.write("kills-the-check", fmt.Sprintf("#!/bin/bash\n[ \"$1 $2\" = 'hub serve' ] && echo $$ >'%s' && kill -9 $PPID\nexec -a \"$0\" '%s' \"$@\"\n", pidFile, program))
+			killer := filepath.Join(s.dir, "kills-the-check")
+			if tc.oldVersion {
+				if err := os.Rename(killer, s.program); err != nil {
+					t.Fatal(err)
+				}
+				killer = built.update
+			}
+			if _, err := s.release("", 30, "--evidence", s.evidence(killer, built.next)); err == nil {
+				t.Fatal("the check was not killed")
+			}
+			raw, err := os.ReadFile(pidFile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+			if copies, _ := filepath.Glob(filepath.Join(s.records, "*", "trial", "home", "alex.db")); len(copies) != 1 || syscall.Kill(pid, 0) != nil {
+				t.Fatalf("nothing was left to clean up: %v", copies)
+			}
+			if _, err := s.release("", 30, "recover"); err != nil {
+				t.Fatal(err)
+			}
+			if left, _ := filepath.Glob(filepath.Join(s.records, "[0-9]*")); len(left) != 0 {
+				t.Errorf("private copy left behind: %v", left)
+			}
+			for deadline := time.Now().Add(10 * time.Second); syscall.Kill(pid, 0) == nil; time.Sleep(100 * time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatal("the trial Hub is still running")
+				}
+			}
+			s.expectLive(built.old)
+		})
 	}
-	raw, err := os.ReadFile(pidFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pid, _ := strconv.Atoi(strings.TrimSpace(string(raw)))
-	if copies, _ := filepath.Glob(filepath.Join(s.records, "*", "trial", "home", "alex.db")); len(copies) != 1 || syscall.Kill(pid, 0) != nil {
-		t.Fatalf("nothing was left to clean up: %v", copies)
-	}
-	if _, err := s.release("", 30, "recover"); err != nil {
-		t.Fatal(err)
-	}
-	if left, _ := filepath.Glob(filepath.Join(s.records, "[0-9]*")); len(left) != 0 {
-		t.Errorf("private copy left behind: %v", left)
-	}
-	for deadline := time.Now().Add(10 * time.Second); syscall.Kill(pid, 0) == nil; time.Sleep(100 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("the trial Hub is still running")
-		}
-	}
-	s.expectLive(built.old)
 }
 
 func TestNewProgramBacksUpAnOlderRunningDatabase(t *testing.T) {
