@@ -162,3 +162,56 @@ test("飞书里问完进度再说“继续”，回到原来那件事，问答�
     mock.close();
   }
 });
+
+test("飞书里派不出去时，原消息下写明原因和下一步，弄好再发一次就做", async ({ page, request }) => {
+  const sent = [];
+  const mock = createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    if (req.url.endsWith("/messages/reply")) sent.push(JSON.parse(body));
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify({ messages: [] }));
+  });
+  mock.listen(0, "127.0.0.1");
+  await once(mock, "listening");
+  try {
+    const base_url = "http://127.0.0.1:" + mock.address().port;
+    const saved = await request.put(config, {
+      data: { mode: "http", base_url, default_tier: "workhorse", allowed_chat_ids: ["oc_ops"] },
+    });
+    expect(saved.ok()).toBeTruthy();
+    expect((await request.post("/api/v1/channels/feishu/start")).ok()).toBeTruthy();
+    const assistant = async (harness) => {
+      const res = await request.put("/api/v1/tiers/workhorse", { data: { candidates: [{ harness }], is_default: true } });
+      expect(res.ok()).toBeTruthy();
+    };
+    const inbound = async (message_id, text, group) => {
+      const from = group ? { chat_id: "oc_ops", chat_type: "group", is_mention: true } : { chat_id: "oc_dm", chat_type: "p2p" };
+      const res = await request.post(webhook, { data: { ...from, sender_id: "ou_qa", msg_type: "text", message_id, text } });
+      expect(res.ok()).toBeTruthy();
+      return res.json();
+    };
+    const replies = (id) => sent.filter((m) => m.reply_to_msg_id === id).map((m) => m.text);
+
+    await assistant("codex"); // the only device has no Codex
+    const task = "帮我看下线上告警";
+    expect((await inbound("om_lost", task)).thread_id).toBeFalsy();
+    expect(replies("om_lost")).toEqual([
+      "没发出去：现在没有在线的设备能做这件事。请到网页看看设备上的助手装好、登录了没有，弄好后再发一次。",
+    ]);
+    await inbound("om_group", "发布到哪一步了", true);
+    expect(replies("om_group")).toEqual(["这条没有处理成功，请稍后再试。"]);
+
+    await assistant("fake");
+    await inbound("om_lost", task); // Feishu brings the same message again
+    const done = await inbound("om_again", task);
+    expect(done.thread_id).toBeTruthy();
+    await expect.poll(() => replies("om_again").join()).toContain(task);
+    expect(replies("om_lost")).toHaveLength(1);
+    expect((await (await request.get("/api/v1/threads")).json()).threads).toHaveLength(1);
+    await page.goto("/c/" + done.thread_id);
+    await expect(page.locator("main").getByText(task, { exact: true })).toBeVisible();
+  } finally {
+    mock.close();
+  }
+});

@@ -58,7 +58,7 @@ export default class RequiredFlows {
       "progress.spec.js": 11,
       "mission-autonomy.spec.js": 1,
       "restart.spec.js": 2,
-      "feishu-chat.spec.js": 4,
+      "feishu-chat.spec.js": 5,
       "feishu-access.spec.js": 4,
       "chat.spec.js": 5,
       "channels.spec.js": 7,
