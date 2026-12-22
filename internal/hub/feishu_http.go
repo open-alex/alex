@@ -8,8 +8,24 @@ import (
 	"github.com/open-alex/alex/internal/domain"
 )
 
+// feishuRoutes belong to the owner: naming another account here hands Alex over,
+// and the rest shows private messages and groups. Others see how it is set up
+// and whether it is connected.
 func feishuRoutes(h *Hub, mux *http.ServeMux) {
-	mux.HandleFunc("/api/v1/channels/feishu/config", func(w http.ResponseWriter, r *http.Request) {
+	isOwner := func(r *http.Request) bool {
+		who, err := h.ResolveRequestPrincipal(r.Context(), r)
+		return err == nil && who.Role == RoleOwner
+	}
+	handle := func(path string, next http.HandlerFunc) {
+		mux.HandleFunc("/api/v1/channels/feishu/"+path, func(w http.ResponseWriter, r *http.Request) {
+			if public := r.Method == http.MethodGet && (path == "config" || path == "status"); !public && !isOwner(r) {
+				http.Error(w, "飞书渠道只有本人能管理", http.StatusForbidden)
+				return
+			}
+			next(w, r)
+		})
+	}
+	handle("config", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:
 			writeJSON(w, http.StatusOK, h.GetFeishuConfig(r.Context()))
@@ -40,7 +56,7 @@ func feishuRoutes(h *Hub, mux *http.ServeMux) {
 		}
 	})
 
-	mux.HandleFunc("/api/v1/channels/feishu/groups", func(w http.ResponseWriter, r *http.Request) {
+	handle("groups", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
@@ -53,7 +69,7 @@ func feishuRoutes(h *Hub, mux *http.ServeMux) {
 		writeJSON(w, http.StatusOK, map[string]any{"groups": groups})
 	})
 
-	mux.HandleFunc("/api/v1/channels/feishu/register/start", func(w http.ResponseWriter, r *http.Request) {
+	handle("register/start", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
@@ -71,7 +87,7 @@ func feishuRoutes(h *Hub, mux *http.ServeMux) {
 		writeJSON(w, http.StatusOK, view)
 	})
 
-	mux.HandleFunc("/api/v1/channels/feishu/register/", func(w http.ResponseWriter, r *http.Request) {
+	handle("register/", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
@@ -89,7 +105,7 @@ func feishuRoutes(h *Hub, mux *http.ServeMux) {
 		writeJSON(w, http.StatusOK, view)
 	})
 
-	mux.HandleFunc("/api/v1/channels/feishu/test", func(w http.ResponseWriter, r *http.Request) {
+	handle("test", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
@@ -99,7 +115,7 @@ func feishuRoutes(h *Hub, mux *http.ServeMux) {
 		writeJSON(w, http.StatusOK, h.TestFeishuConnection(r.Context(), req))
 	})
 
-	mux.HandleFunc("/api/v1/channels/feishu/test-message", func(w http.ResponseWriter, r *http.Request) {
+	handle("test-message", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
@@ -111,17 +127,19 @@ func feishuRoutes(h *Hub, mux *http.ServeMux) {
 		writeJSON(w, http.StatusOK, map[string]any{"sent": true})
 	})
 
-	mux.HandleFunc("/api/v1/channels/feishu/status", func(w http.ResponseWriter, r *http.Request) {
+	handle("status", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
 		st := h.FeishuStatus(r.Context())
-		st.RefusedDM = refusedFeishuDM(h, h.GetFeishuConfig(r.Context()))
+		if isOwner(r) {
+			st.RefusedDM = refusedFeishuDM(h, h.GetFeishuConfig(r.Context()))
+		}
 		writeJSON(w, http.StatusOK, st)
 	})
 
-	mux.HandleFunc("/api/v1/channels/feishu/start", func(w http.ResponseWriter, r *http.Request) {
+	handle("start", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
@@ -133,7 +151,7 @@ func feishuRoutes(h *Hub, mux *http.ServeMux) {
 		writeJSON(w, http.StatusOK, h.FeishuStatus(r.Context()))
 	})
 
-	mux.HandleFunc("/api/v1/channels/feishu/stop", func(w http.ResponseWriter, r *http.Request) {
+	handle("stop", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
@@ -142,7 +160,7 @@ func feishuRoutes(h *Hub, mux *http.ServeMux) {
 		writeJSON(w, http.StatusOK, h.FeishuStatus(r.Context()))
 	})
 
-	mux.HandleFunc("/api/v1/channels/feishu/webhook", func(w http.ResponseWriter, r *http.Request) {
+	handle("webhook", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
@@ -165,7 +183,7 @@ func feishuRoutes(h *Hub, mux *http.ServeMux) {
 		writeJSON(w, http.StatusOK, res)
 	})
 
-	mux.HandleFunc("/api/v1/channels/feishu/recall", func(w http.ResponseWriter, r *http.Request) {
+	handle("recall", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return

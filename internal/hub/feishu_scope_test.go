@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -345,6 +346,88 @@ func TestFeishuOwnerWithAnOldNumberCanClaimTheNewOne(t *testing.T) {
 				t.Fatalf("offers the owner's place to a stranger: %+v", st.RefusedDM)
 			}
 		})
+	}
+}
+
+// A refused message and the names of the groups are private, and whoever can
+// name the owner's account can become the owner.
+func TestFeishuSettingsAreForTheOwnerAlone(t *testing.T) {
+	const words = "今天的口令是青柠"
+	mock := newMockFeishuOpenAPI(t)
+	h, _ := setupFeishuHubWithDispatch(t, mock, false, nil)
+	defer h.StopFeishu(context.Background())
+	// If a gate is missing, the call goes to a stand-in and not to the real thing.
+	larkCLI(t, "")
+	h.feishuMgr.regBaseURL, h.feishuMgr.regLarkURL, h.feishuMgr.openBaseURL = mock.srv.URL, mock.srv.URL, mock.srv.URL
+	addTestCollaborator(t, h)
+	h.cfg.ListenAddr, h.cfg.ListenAddrs = "127.0.0.1:18430", []string{"127.0.0.1:18430", "100.64.0.10:18430"}
+	cfg := h.GetFeishuConfig(t.Context())
+	cfg.Mode, cfg.OwnerOpenID = "lark_cli", ""
+	if _, err := h.UpdateFeishuConfig(t.Context(), cfg); err != nil {
+		t.Fatal(err)
+	}
+	events, stop := h.bus.Subscribe()
+	defer stop()
+	if _, err := h.HandleFeishuInbound(t.Context(), FeishuInboundEvent{MessageID: "om_1", ChatID: "oc_dm", ChatType: "p2p", SenderID: "ou_me", MsgType: "text", Text: words}); err != nil {
+		t.Fatal(err)
+	}
+	if st := feishuPageStatus(t, h, nil); st.RefusedDM == nil || st.RefusedDM.Text != words {
+		t.Fatalf("the owner cannot see it either: %+v", st)
+	}
+	remote := func(edit func(*http.Request)) func(*http.Request) {
+		return func(r *http.Request) {
+			r.RemoteAddr = remotePeer
+			if edit != nil {
+				edit(r)
+			}
+		}
+	}
+	for name, who := range map[string]func(*http.Request){
+		"远程没有登录":  remote(nil),
+		"只读远程":    remote(asPrincipal("watcher", "watch-token")),
+		"远程协作者":   remote(asPrincipal("ops", "ops-token")),
+		"本机上的协作者": asPrincipal("ops", "ops-token"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			for _, call := range []struct{ method, path, body string }{
+				{"PUT", "config", `{"mode":"http","owner_open_id":"ou_colleague"}`},
+				{"PATCH", "config", `{"allowed_chat_ids":["oc_ops"]}`},
+				{"DELETE", "config", ""},
+				{"GET", "groups", ""},
+				{"POST", "start", ""},
+				{"POST", "stop", ""},
+				{"POST", "register/start", "{}"},
+				{"GET", "register/sess_x", ""},
+				{"POST", "test", "{}"},
+				{"POST", "test-message", ""},
+				{"POST", "webhook", `{"message_id":"om_x","chat_id":"oc_dm","chat_type":"p2p","sender_id":"ou_me","msg_type":"text","text":"/process on"}`},
+				{"POST", "recall", `{"message_id":"om_1"}`},
+			} {
+				if w := webCall(t, h, call.method, "/api/v1/channels/feishu/"+call.path, json.RawMessage(cmp.Or(call.body, "null")), who); w.Code != http.StatusForbidden {
+					t.Errorf("%s %s: %d %s", call.method, call.path, w.Code, w.Body)
+				}
+			}
+			if got := h.GetFeishuConfig(t.Context()); got.Mode != "lark_cli" || got.OwnerOpenID != "" || len(got.AllowedChatIDs) != 0 {
+				t.Fatalf("changed: %+v", got)
+			}
+			w := webCall(t, h, "GET", "/api/v1/channels/feishu/status", nil, who)
+			if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"needs_owner":true`) || strings.Contains(w.Body.String(), "青柠") || strings.Contains(w.Body.String(), "ou_me") {
+				t.Fatalf("%d %s", w.Code, w.Body)
+			}
+		})
+	}
+	// Every open page hears the bus, a colleague's too.
+	h.StopFeishu(t.Context())
+	for {
+		select {
+		case ev := <-events:
+			if raw, _ := json.Marshal(ev); strings.Contains(string(raw), "青柠") {
+				t.Fatalf("broadcast: %s", raw)
+			}
+			continue
+		default:
+		}
+		break
 	}
 }
 
