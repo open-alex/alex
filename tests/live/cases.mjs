@@ -9,7 +9,7 @@ const pass = (ok, detail) => ({ state: ok ? "通过" : "没过", detail });
 const short = text => String(text ?? "").replace(/\s+/g, " ").trim().slice(0, 160);
 
 const thread = (t, id) => t.api("threads/" + id);
-const running = d => ["running", "starting", "queued", "waiting_approval"].includes(d.session?.Status) || ["running", "queued"].includes(d.thread.Status);
+export const running = d => ["running", "starting", "queued", "waiting_approval"].includes(d.session?.Status) || ["running", "queued"].includes(d.thread.Status);
 const settled = (t, id) => until("这一轮结束", TURN, async () => { const d = await thread(t, id); return !running(d) && d; });
 // 只看最后一句话之后说的，更早的回答不算数。这一轮没正常结束就没有回答，留下报错。
 function outcome(d) {
