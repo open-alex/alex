@@ -1,5 +1,6 @@
 import { WorkHeader } from "./WorkHeader";
 import { workCode, workSummary } from "@/lib/workStatus";
+import { OwnerNotice } from "@/components/OwnerNotice";
 import { WaitContext } from "@/components/WaitContext";
 import {
   waitForMission,
@@ -491,6 +492,11 @@ function ProgressCard({
         ) : (
           <p className="leading-relaxed text-[var(--ink-2)] [overflow-wrap:anywhere]">
             {item.detail}
+          </p>
+        )}
+        {item.notice && (
+          <p className={small}>
+            <OwnerNotice notice={item.notice} />
           </p>
         )}
         <DeliveryChecklist checks={item.evidence} />

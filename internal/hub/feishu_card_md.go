@@ -713,7 +713,11 @@ func tryRewriteFeishuInlineImage(line string, bangIdx int, opts feishuCardMDOpti
 	lower := strings.ToLower(dest)
 	if !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") {
 		// Preserve Feishu native img_key references (e.g. img_v3_...) untouched.
-		return line[bangIdx:endIdx], endIdx, true
+		if strings.HasPrefix(lower, "img_") && !strings.ContainsAny(dest, "./") {
+			return line[bangIdx:endIdx], endIdx, true
+		}
+		// Feishu refuses the whole card for a picture it does not host.
+		return "图片：" + strings.TrimSpace(alt) + " `" + feishuSanitizeInlineCode(feishuTruncatePlain(dest, 160)) + "`", endIdx, true
 	}
 	cleanAlt := strings.TrimSpace(alt)
 	linkLabel := "查看图片"

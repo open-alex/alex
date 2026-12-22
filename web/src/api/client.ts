@@ -81,6 +81,8 @@ export interface FeishuConfig {
   context_window?: number;
   default_tier?: string;
   show_process?: boolean;
+  /** Missing means on. */
+  private_notices?: boolean;
   allowed_chat_ids?: string[] | null;
   has_app_secret?: boolean;
 }
@@ -601,6 +603,7 @@ export interface ApprovalInfo {
   Resolver: string;
   ExpiresAt: string;
   CreatedAt: string;
+  Behind?: number;
 }
 
 export interface DirectoryListing {
@@ -649,6 +652,8 @@ export interface ProgressItem {
   next_check?: string;
   evidence?: DeliveryCheck[];
   unassigned?: boolean;
+  /** Whether Feishu has it too. Only for what waits for the owner, and only with Feishu set up. */
+  notice?: { text: string; at?: string; failed?: boolean };
 }
 
 export interface WaitInfo {
@@ -1113,7 +1118,7 @@ export const api = {
   approvals: (status = "pending") =>
     reqJSON<{ approvals: ApprovalInfo[] | null }>(`/api/v1/approvals?status=${encodeURIComponent(status)}`).then((r) => r.approvals ?? []),
   resolveApproval: (id: string, approved: boolean) =>
-    reqJSON<{ approval_id: string; approved: boolean }>(`/api/v1/approvals/${encodeURIComponent(id)}/resolve`, {
+    reqJSON<{ approval_id: string; approved: boolean; saved: string }>(`/api/v1/approvals/${encodeURIComponent(id)}/resolve`, {
       method: "POST",
       body: JSON.stringify({ approved, resolver: "owner-web" }),
     }),

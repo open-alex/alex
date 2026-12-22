@@ -1,5 +1,6 @@
 import type { ApprovalInfo } from "@/api/client";
 import { stripAlexDelta } from "@/components/brand/ProductLogo";
+import { waitTime } from "@/lib/workStatus";
 
 export interface PresentedApproval {
   kindLabel: string;
@@ -227,4 +228,14 @@ export function presentApproval(
     threadTitle,
     rawJson,
   };
+}
+
+/** 到几点作废，以及它挡着几件事。 */
+export function approvalDeadline(a: ApprovalInfo): string {
+  const at = new Date(a.ExpiresAt);
+  const sameDay = (offset: number) => at.toDateString() === new Date(Date.now() + offset).toDateString();
+  const day = sameDay(0) ? "今天" : sameDay(86_400_000) ? "明天" : "";
+  const time = at.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
+  const deadline = "有效到" + (day ? `${day} ${time}` : ` ${waitTime(a.ExpiresAt)}`);
+  return a.Behind ? `${deadline} · 同一目录还有 ${a.Behind} 件任务在等它` : deadline;
 }

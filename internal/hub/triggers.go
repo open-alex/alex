@@ -365,6 +365,7 @@ func (h *Hub) StartBackground(ctx context.Context) {
 		fmt.Fprintf(os.Stderr, "alex triggers: could not move saved schedules to local time: %v\n", err)
 	}
 	go h.watchRepositories(ctx)
+	go (&ownerNotices{hub: h}).run(ctx)
 	// Slow consistency checks must not delay trigger or approval processing.
 	if h.cfg.HomeDir != "" {
 		go func() {

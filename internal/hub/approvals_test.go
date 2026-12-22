@@ -1,0 +1,410 @@
+package hub
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/store"
+	"github.com/open-alex/alex/internal/version"
+)
+
+const deviceToken = "tok-laptop"
+
+// One conversation on one device, with a clock the test moves by hand.
+type approvalRig struct {
+	*testing.T
+	h    *Hub
+	srv  *httptest.Server
+	now  time.Time
+	th   domain.Thread
+	sess domain.Session
+	seq  int64
+	late *protocol.NodeEventParams // journaled while cut off, replayed by the next connect
+}
+
+func newApprovalRig(t *testing.T) *approvalRig {
+	t.Helper()
+	r := &approvalRig{T: t, h: newTestHub(t), now: time.Now().UTC()}
+	r.h.SetClock(func() time.Time { return r.now })
+	r.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) { r.h.nodes.ServeWS(w, req) }))
+	t.Cleanup(r.srv.Close)
+	ctx := t.Context()
+	if err := r.h.store.UpsertNode(ctx, domain.Node{ID: "nod_laptop", Name: "笔记本", AuthTokenHash: store.HashToken(deviceToken), Status: domain.NodeOffline}); err != nil {
+		t.Fatal(err)
+	}
+	ag, per, err := r.h.EnsureDefaults(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chat, err := r.h.store.UpsertChat(ctx, domain.Chat{Channel: "web", ExternalChatID: "approvals", AgentID: ag.ID, PersonaID: per.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.th, err = r.h.store.CreateThread(ctx, domain.Thread{ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, TargetNodeID: "nod_laptop", Title: "推送发布分支", Status: "running", SlotState: domain.SlotActive})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.sess, err = r.h.store.CreateSession(ctx, domain.Session{ThreadID: r.th.ID, NodeID: "nod_laptop", Harness: domain.HarnessCodex, Status: domain.SessionRunning})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.h.slots.restore(ag.ID, 2, r.sess.ID, r.th.ID, "", false)
+	in, err := r.h.store.AppendMessage(ctx, domain.Message{ChatID: chat.ID, ThreadID: r.th.ID, SenderType: "user", SenderID: "web", Content: "推送发布分支"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.h.store.QueueDelivery(ctx, store.Delivery{Source: "chat", Item: store.MissionMailboxItem{ID: "cmd_push", ThreadID: r.th.ID, SessionID: r.sess.ID, NodeID: "nod_laptop", InputID: in.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.h.store.ClaimDelivery(ctx, "cmd_push"); err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func (r *approvalRig) event(kind string, payload any) {
+	r.Helper()
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		r.Fatal(err)
+	}
+	r.seq++
+	if err := r.h.processNodeEvent(r.Context(), protocol.NodeEventParams{NodeID: "nod_laptop", Seq: r.seq, SessionID: r.sess.ID, EventType: kind, Payload: raw}); err != nil {
+		r.Fatal(err)
+	}
+}
+
+// ask plays the executor stopping for permission.
+func (r *approvalRig) ask(id string) domain.ApprovalID {
+	r.Helper()
+	r.event(protocol.EventApprovalRequested, map[string]any{"approval_id": id, "payload": `{"command":"git push origin main"}`})
+	if got := r.session().Status; got != domain.SessionWaitingApproval {
+		r.Fatalf("session after asking: %s", got)
+	}
+	return domain.ApprovalID(id)
+}
+
+// click is the owner pressing 批准 or 拒绝 on the page.
+func (r *approvalRig) click(id domain.ApprovalID, approve bool) (int, string) {
+	r.Helper()
+	body, _ := json.Marshal(map[string]any{"approved": approve})
+	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1/api/v1/approvals/"+string(id)+"/resolve", strings.NewReader(string(body)))
+	req.RemoteAddr = "127.0.0.1:9000"
+	w := httptest.NewRecorder()
+	r.h.Handler().ServeHTTP(w, req)
+	return w.Code, w.Body.String()
+}
+
+func (r *approvalRig) session() domain.Session {
+	r.Helper()
+	s, err := r.h.store.GetSession(r.Context(), r.sess.ID)
+	if err != nil {
+		r.Fatal(err)
+	}
+	return s
+}
+
+func (r *approvalRig) approval(id domain.ApprovalID) domain.Approval {
+	r.Helper()
+	a, err := r.h.lookupApproval(r.Context(), id)
+	if err != nil {
+		r.Fatal(err)
+	}
+	return a
+}
+
+// said returns what the conversation tells the owner outside the replies.
+func (r *approvalRig) said() string {
+	r.Helper()
+	msgs, err := r.h.store.ListMessages(r.Context(), r.th.ID, 50)
+	if err != nil {
+		r.Fatal(err)
+	}
+	var out []string
+	for _, m := range msgs {
+		if m.SenderType == "system" {
+			out = append(out, m.Content)
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
+func (r *approvalRig) wantSaid(parts ...string) {
+	r.Helper()
+	got := r.said()
+	for _, p := range parts {
+		if !strings.Contains(got, p) {
+			r.Errorf("the conversation does not say %q:\n%s", p, got)
+		}
+	}
+}
+
+func (r *approvalRig) waiting() int {
+	r.Helper()
+	list, err := r.h.store.ListApprovals(r.Context(), "pending")
+	if err != nil {
+		r.Fatal(err)
+	}
+	return len(list)
+}
+
+// device is a bare connection, so a test counts exactly what the Hub wrote to it.
+type device struct {
+	r    *approvalRig
+	conn *websocket.Conn
+	got  chan protocol.ResolveApprovalParams
+	pong chan struct{}
+}
+
+func (r *approvalRig) connect(active ...domain.SessionID) *device {
+	r.Helper()
+	hdr := http.Header{"Authorization": {"Bearer " + deviceToken}, "X-Alex-Node-Id": {"nod_laptop"}}
+	c, resp, err := websocket.Dial(r.Context(), "ws"+strings.TrimPrefix(r.srv.URL, "http"), &websocket.DialOptions{HTTPHeader: hdr})
+	if resp != nil && resp.Body != nil {
+		_ = resp.Body.Close()
+	}
+	if err != nil {
+		r.Fatal(err)
+	}
+	d := &device{r: r, conn: c, got: make(chan protocol.ResolveApprovalParams, 16), pong: make(chan struct{}, 16)}
+	r.Cleanup(func() { _ = c.CloseNow() })
+	go func() {
+		for {
+			_, raw, err := c.Read(r.Context())
+			if err != nil {
+				return
+			}
+			var msg protocol.WireMessage
+			if json.Unmarshal(raw, &msg) != nil {
+				continue
+			}
+			if msg.Method == protocol.MethodResolveApproval {
+				var p protocol.ResolveApprovalParams
+				if json.Unmarshal(msg.Params, &p) == nil {
+					d.got <- p
+				}
+			}
+			if msg.Method == "" {
+				d.pong <- struct{}{}
+			}
+		}
+	}()
+	reg := protocol.NodeRegisterParams{NodeName: "笔记本", ProtocolVersion: version.ProtocolVersion, ActiveSessionIDs: active}
+	if r.late != nil {
+		reg.LastNodeEventSeq = r.late.Seq
+	}
+	d.send(protocol.MethodNodeRegister, reg)
+	if r.late != nil {
+		d.write(protocol.MethodNodeEvent, *r.late)
+	}
+	d.beat(active...)
+	return d
+}
+
+func (d *device) write(method string, params any) {
+	d.r.Helper()
+	raw, err := json.Marshal(params)
+	if err != nil {
+		d.r.Fatal(err)
+	}
+	frame, _ := json.Marshal(protocol.WireMessage{JSONRPC: "2.0", ID: domain.NewID("rpc"), Method: method, Params: raw})
+	if err := d.conn.Write(d.r.Context(), websocket.MessageText, frame); err != nil {
+		d.r.Fatal(err)
+	}
+}
+
+func (d *device) send(method string, params any) {
+	d.r.Helper()
+	d.write(method, params)
+	select {
+	case <-d.pong:
+	case <-time.After(5 * time.Second):
+		d.r.Fatalf("no answer to %s", method)
+	}
+}
+
+// beat returns after the Hub has finished reconciling this device.
+func (d *device) beat(active ...domain.SessionID) {
+	d.r.Helper()
+	d.send(protocol.MethodNodeHeartbeat, protocol.NodeHeartbeatParams{NodeID: "nod_laptop", ActiveSessionIDs: active})
+}
+
+func (d *device) decisions() []protocol.ResolveApprovalParams {
+	d.r.Helper()
+	d.beat(d.r.sess.ID)
+	var out []protocol.ResolveApprovalParams
+	for {
+		select {
+		case p := <-d.got:
+			out = append(out, p)
+		default:
+			return out
+		}
+	}
+}
+
+func TestApprovalLastsHalfADay(t *testing.T) {
+	r := newApprovalRig(t)
+	d := r.connect(r.sess.ID)
+	id := r.ask("apr_meeting")
+
+	r.now = r.now.Add(3 * time.Hour) // a long meeting
+	r.h.expireApprovals(r.Context())
+	if code, body := r.click(id, true); code != http.StatusOK {
+		t.Fatalf("approve after three hours: %d %s", code, body)
+	}
+	if got := d.decisions(); len(got) != 1 || !got[0].Approved {
+		t.Fatalf("executor heard %+v", got)
+	}
+
+	id = r.ask("apr_overnight")
+	r.now = r.now.Add(12*time.Hour - time.Minute)
+	r.h.expireApprovals(r.Context())
+	if r.waiting() != 1 {
+		t.Fatal("expired before its deadline")
+	}
+	r.now = r.now.Add(time.Minute)
+	r.h.expireApprovals(r.Context())
+	if r.waiting() != 0 || r.approval(id).Status != domain.ApprovalExpired {
+		t.Fatalf("still open after 12 hours: %+v", r.approval(id))
+	}
+	if got := d.decisions(); len(got) != 1 || got[0].Approved {
+		t.Fatalf("executor must be released with a refusal, heard %+v", got)
+	}
+	r.wantSaid("git push origin main", "没有执行", "要继续就直接说")
+	if code, body := r.click(id, true); code != http.StatusGone || !strings.Contains(body, "没有执行") {
+		t.Fatalf("late click: %d %s", code, body)
+	}
+}
+
+func TestStoppedTurnRetiresItsApproval(t *testing.T) {
+	stop := map[string]func(*approvalRig){
+		"stopped or failed": func(r *approvalRig) {
+			r.event(protocol.EventSessionError, map[string]string{"error_class": "protocol", "message": "interrupted"})
+		},
+		"rate limited": func(r *approvalRig) {
+			r.event(protocol.EventSessionError, map[string]string{"error_class": string(domain.ErrRateLimit), "message": "429"})
+		},
+		"device came back without it": func(r *approvalRig) {
+			r.connect(r.sess.ID).leave()
+			r.connect()
+		},
+		"device was back before the Hub missed it": func(r *approvalRig) {
+			r.connect(r.sess.ID)
+			r.connect()
+		},
+		"taken over in a terminal": func(r *approvalRig) {
+			if _, err := r.h.DetachSession(r.Context(), r.sess.ID, ""); err != nil {
+				r.Fatal(err)
+			}
+		},
+		"ended by code that never heard of approvals": func(r *approvalRig) {
+			if err := r.h.store.UpdateSessionStatus(r.Context(), r.sess.ID, domain.SessionInterrupted, "", "", ""); err != nil {
+				r.Fatal(err)
+			}
+			r.h.expireApprovals(r.Context())
+		},
+	}
+	for name, end := range stop {
+		t.Run(name, func(t *testing.T) {
+			r := newApprovalRig(t)
+			id := r.ask("apr_stop")
+			end(r)
+			if n := r.waiting(); n != 0 {
+				t.Errorf("%d request still waiting for the owner", n)
+			}
+			if got := r.approval(id).Status; got != domain.ApprovalExpired {
+				t.Errorf("approval is %s", got)
+			}
+			r.wantSaid("git push origin main", "没有执行")
+			if code, body := r.click(id, true); code == http.StatusOK || !strings.Contains(body, "没有执行") {
+				t.Errorf("approving a dead request: %d %s", code, body)
+			}
+		})
+	}
+}
+
+// Built-in tools ask and end their turn; the owner answers afterwards.
+func TestFinishedTurnKeepsItsRequest(t *testing.T) {
+	r := newApprovalRig(t)
+	_, err := r.h.store.CreateApproval(t.Context(), domain.Approval{SessionID: r.sess.ID, ThreadID: r.th.ID, NodeID: "nod_laptop", Kind: domain.ApprovalPlanConfirm, Payload: "要不要现在合并", CreatedAt: r.now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.event(protocol.EventSessionCompleted, map[string]any{})
+	r.h.expireApprovals(t.Context())
+	if r.waiting() != 1 {
+		t.Fatal("a finished turn lost its request")
+	}
+}
+
+func TestApprovalSaysWhatItHoldsUp(t *testing.T) {
+	r := newApprovalRig(t)
+	r.h.slots.restore(r.th.AgentID, 2, r.sess.ID, r.th.ID, "nod_laptop:/repo", false)
+	r.ask("apr_blocking")
+	for i, key := range []string{"nod_laptop:/repo", "nod_laptop:/repo", "nod_laptop:/other"} {
+		r.h.slots.TryAcquire(r.th.AgentID, 1, QueuedTurn{SessionID: domain.SessionID(rune('a' + i)), ThreadID: "thr_x", ExclusiveKey: key})
+	}
+	for _, path := range []string{"/api/v1/approvals?status=pending", "/api/v1/threads/" + string(r.th.ID)} {
+		req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1"+path, nil)
+		req.RemoteAddr = "127.0.0.1:9000"
+		w := httptest.NewRecorder()
+		r.h.Handler().ServeHTTP(w, req)
+		var body struct {
+			Approvals []struct{ Behind int } `json:"approvals"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || len(body.Approvals) != 1 || body.Approvals[0].Behind != 2 {
+			t.Errorf("%s: %s %v", path, w.Body.String(), err)
+		}
+	}
+}
+
+func TestFeishuCardOfDeadApproval(t *testing.T) {
+	ctx := t.Context()
+	mock := newMockFeishuOpenAPI(t)
+	h, _ := setupFeishuLiveHub(t, mock, true)
+	defer h.StopFeishu(ctx)
+	res, err := h.HandleFeishuInbound(ctx, FeishuInboundEvent{MessageID: "om_dead", ChatID: "oc_dead", ChatType: "p2p", SenderID: "ou_owner", MsgType: "text", Text: "推送发布分支"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ask, _ := json.Marshal(map[string]any{"approval_id": "apr_dead", "payload": `{"command":"git push origin main"}`})
+	h.handleNodeEvent(ctx, protocol.NodeEventParams{SessionID: res.SessionID, EventType: protocol.EventApprovalRequested, Payload: ask})
+	waitForCondition(t, 3*time.Second, func() bool {
+		h.feishuLive.mu.Lock()
+		ref := h.feishuLive.approvals["apr_dead"]
+		h.feishuLive.mu.Unlock()
+		if ref == nil {
+			return false
+		}
+		ref.mu.Lock()
+		defer ref.mu.Unlock()
+		return ref.messageID != ""
+	}, "approval card sent")
+
+	h.handleNodeEvent(ctx, protocol.NodeEventParams{SessionID: res.SessionID, EventType: protocol.EventSessionError, Payload: json.RawMessage(`{"message":"interrupted"}`)})
+	waitForCondition(t, 3*time.Second, func() bool {
+		return mock.countPathContains("/im/v1/messages/", http.MethodPatch) >= 1
+	}, "card of the stopped task updated")
+
+	resp, err := h.handleFeishuCardAction(ctx, &callback.CardActionTriggerEvent{Event: &callback.CardActionTriggerRequest{
+		Operator: &callback.Operator{OpenID: "ou_owner"},
+		Action:   &callback.CallBackAction{Value: map[string]any{"action": "approval_resolve", "approval_id": "apr_dead", "decision": "approve"}},
+	}})
+	if err != nil || resp.Toast == nil || resp.Toast.Type == "success" || !strings.Contains(resp.Toast.Content, "没有执行") {
+		t.Fatalf("clicking the old card: %+v %v", resp, err)
+	}
+	card, _ := json.Marshal(resp.Card)
+	if !strings.Contains(string(card), "已失效") || strings.Contains(string(card), "已拒绝") {
+		t.Fatalf("old card: %s", card)
+	}
+}

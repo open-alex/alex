@@ -1,0 +1,604 @@
+package hub
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"slices"
+	"strings"
+	"time"
+
+	larkcore "github.com/larksuite/oapi-sdk-go/v3/core"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/store"
+)
+
+const (
+	noticeDelay    = 45 * time.Second // long enough to settle it on the page first
+	noticeMaxRetry = 5 * time.Minute
+	noticeSinceKey = "owner_notices_since"
+	noticePrefix   = "notice-"
+	voidPrefix     = "void-" // before the approval, in the ID of the news that an approved step never ran
+)
+
+// ownerNotices sends the owner a private Feishu card about work that waits for
+// an approval or has stopped, unless a Feishu conversation already shows it, and
+// about an approval that came to nothing.
+//
+// Each case is one outbox row, so a restart neither forgets nor repeats it. A
+// row has no text, which makes a Hub from before notices skip it, and names no
+// thread, because rows decide which Feishu chat a thread belongs to.
+//
+// When nothing can get through, all cases wait together. A case that Feishu
+// turned down for what it says waits by itself.
+type ownerNotices struct {
+	hub     *Hub
+	misses  int // attempts in a row that nothing could have got through
+	why     string
+	retryAt time.Time
+}
+
+// noticeState is the payload of a row.
+type noticeState struct {
+	Why   string    `json:"why,omitempty"`  // tells the page what kept the card back
+	Card  string    `json:"card,omitempty"` // the card it went out on, while nobody knows whether that arrived
+	Retry time.Time `json:"retry,omitzero"` // Feishu turned it down and gets it again then
+}
+
+func (s noticeState) String() string {
+	b, _ := json.Marshal(s)
+	return string(b)
+}
+
+// noticeGroup is one message. Its ID makes Feishu recognise a repeat.
+type noticeGroup struct {
+	id    string
+	cases []notice
+}
+
+type notice struct {
+	id       string // the approval, or the message whose turn stopped
+	label    string // what happened, in a word or two
+	thread   domain.ThreadID
+	title    string
+	node     string
+	why      string
+	next     string
+	detail   string
+	approval *domain.Approval
+	old      bool   // was already waiting when notices were first switched on
+	known    string // why the owner needs no card
+	recorded bool
+	row      domain.OutboxEntry
+	state    noticeState
+}
+
+func (c notice) save(ctx context.Context, h *Hub) {
+	_, _ = h.store.UpdateOutboxPayload(ctx, c.row.ID, c.state.String())
+}
+
+func (n *ownerNotices) run(ctx context.Context) {
+	tick := time.NewTicker(10 * time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			n.tick(ctx)
+		}
+	}
+}
+
+func (n *ownerNotices) tick(ctx context.Context) {
+	h := n.hub
+	saved, err := h.store.GetSystemState(ctx, noticeSinceKey)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return
+	}
+	cfg := h.GetFeishuConfig(ctx)
+	if !noticesOn(cfg) {
+		if saved != "" {
+			_ = h.store.SetSystemState(ctx, noticeSinceKey, "")
+		}
+		return
+	}
+	since, err := time.Parse(time.RFC3339Nano, saved)
+	if err != nil {
+		since = h.now().UTC()
+		if h.store.SetSystemState(ctx, noticeSinceKey, since.Format(time.RFC3339Nano)) != nil {
+			return
+		}
+	}
+	waiting, err := waitingApprovals(ctx, h, since)
+	if err != nil {
+		return // a case that could not be read must not look settled
+	}
+	stopped, err := stoppedTurns(ctx, h, since)
+	if err != nil {
+		return
+	}
+	voided, err := voidedApprovals(ctx, h, since)
+	if err != nil {
+		return
+	}
+	cases := make(map[string]notice)
+	for _, c := range slices.Concat(waiting, stopped, voided) {
+		cases[c.id] = c
+		if c.recorded {
+			continue
+		}
+		status := "pending"
+		if c.known != "" {
+			status = "canceled"
+		}
+		recordNotice(ctx, h, c.id, status, c.known)
+	}
+	rows, err := h.store.ListOutbox(ctx, "pending")
+	if err != nil {
+		return
+	}
+	var due []notice
+	for _, row := range rows {
+		id, ours := strings.CutPrefix(row.IdempotencyKey, noticePrefix)
+		if !ours {
+			continue
+		}
+		if c, ok := cases[id]; ok && c.known == "" {
+			c.row = row
+			_ = json.Unmarshal([]byte(row.PayloadJSON), &c.state)
+			if !h.now().Before(c.state.Retry) {
+				due = append(due, c)
+			}
+		} else {
+			_, _ = h.store.UpdateOutboxPayload(ctx, row.ID, noticeState{Why: c.known}.String())
+			_, _ = h.store.UpdateOutboxStatus(ctx, row.ID, "canceled", row.RetryCount)
+		}
+	}
+	h.feishuMgr.mu.Lock()
+	client := h.feishuMgr.activeClient
+	h.feishuMgr.mu.Unlock()
+	if client == nil {
+		return
+	}
+	if !h.now().Before(n.retryAt) {
+		n.send(ctx, client, cfg.OwnerOpenID, due)
+		return
+	}
+	for _, c := range due { // the next attempt can be minutes away
+		if c.state.Why != n.why {
+			c.state.Why = n.why
+			c.save(ctx, h)
+		}
+	}
+}
+
+func noticesOn(cfg domain.FeishuConfig) bool {
+	return feishuOwnerBinding(cfg) != "" && cfg.PrivateNoticesOn()
+}
+
+func (n *ownerNotices) send(ctx context.Context, client *OpenLarkFeishuClient, owner string, due []notice) {
+	h := n.hub
+	target := FeishuReplyTarget{ChatID: "open_id:" + owner, ChatType: "p2p", WebBaseURL: webBase(h), LinkOpenMode: feishuLinkOpenSidebarSemi}
+	for queue := groupNotices(due); len(queue) > 0; {
+		card := queue[0]
+		queue = queue[1:]
+		for _, c := range card.cases { // even a crash must not send it as something new
+			c.state.Card = card.id
+			c.save(ctx, h)
+		}
+		err := sendNotice(ctx, h, client, target, card)
+		ctx := context.WithoutCancel(ctx)
+		refused := turnedDown(err)
+		if err == nil || refused {
+			n.misses = 0
+		}
+		if err == nil {
+			for _, c := range card.cases {
+				_, _ = h.store.UpdateOutboxStatus(ctx, c.row.ID, "sent", c.row.RetryCount)
+			}
+			continue
+		}
+		if refused && len(card.cases) > 1 { // one of them is to blame, the others can still go
+			for _, c := range card.cases {
+				queue = append(queue, noticeGroup{c.id, []notice{c}})
+			}
+			continue
+		}
+		why := sendProblem(err)
+		for _, c := range card.cases {
+			c.state.Why = why
+			switch {
+			case refused:
+				c.state.Card, c.state.Retry = "", h.now().Add(noticePause(c.row.RetryCount))
+				_, _ = h.store.UpdateOutboxStatus(ctx, c.row.ID, "pending", c.row.RetryCount+1)
+			case mayHaveArrived(err):
+				c.state.Card = card.id
+			}
+			c.save(ctx, h)
+		}
+		if !refused {
+			n.why, n.retryAt = why, h.now().Add(noticePause(n.misses))
+			n.misses++
+			return
+		}
+	}
+}
+
+func noticePause(misses int) time.Duration {
+	return min(noticeMaxRetry, 10*time.Second<<min(misses, 5))
+}
+
+// groupNotices spreads cases over cards. A case stays on the card that may have
+// arrived, and one that was turned down goes alone.
+func groupNotices(due []notice) (out []noticeGroup) {
+	var fresh, held []noticeGroup
+	var all noticeGroup
+	merge := false
+	for _, c := range due {
+		single := noticeGroup{c.id, []notice{c}}
+		if i := slices.IndexFunc(held, func(g noticeGroup) bool { return g.id == c.state.Card }); i >= 0 {
+			held[i].cases = append(held[i].cases, c)
+		} else if c.state.Card != "" {
+			held = append(held, noticeGroup{c.state.Card, single.cases})
+		} else if !c.state.Retry.IsZero() {
+			held = append(held, single)
+		} else {
+			fresh = append(fresh, single)
+			all.id, all.cases = domain.ComputeHash(all.id, c.id), append(all.cases, c)
+			merge = merge || c.old
+		}
+	}
+	if len(fresh) > 3 || merge && len(fresh) > 1 {
+		fresh = []noticeGroup{all}
+	}
+	return append(fresh, held...)
+}
+
+func sendNotice(ctx context.Context, h *Hub, client *OpenLarkFeishuClient, target FeishuReplyTarget, card noticeGroup) error {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	if c := card.cases[0]; card.id == c.id && c.approval != nil {
+		return h.feishuLive.sendApprovalCard(ctx, h.feishuLive.trackApproval(*c.approval, client, target), c.title)
+	}
+	link := func(c notice, label string) string {
+		if target.WebBaseURL == "" {
+			return ""
+		}
+		url := strings.TrimRight(target.WebBaseURL, "/") + "/c/" + string(c.thread)
+		return fmt.Sprintf("[%s](%s)", label, wrapFeishuAppLink(url, target.WebBaseURL, client.Brand(), target.LinkOpenMode))
+	}
+	_, err := client.SendInteractiveCard(ctx, target, noticeCard(card, link), noticePrefix+card.id)
+	return err
+}
+
+func noticeCard(card noticeGroup, link func(c notice, label string) string) map[string]any {
+	cases := card.cases
+	var elements []map[string]any
+	add := func(size, text string) {
+		elements = append(elements, map[string]any{"tag": "markdown", "content": text, "text_size": size, "margin": "2px 0px 2px 0px"})
+	}
+	summary := cases[0].label + "：" + feishuTruncatePlain(cases[0].title, 64)
+	if c := cases[0]; card.id == c.id {
+		next := c.next
+		if to := link(c, "打开对话"); to != "" {
+			next = strings.Replace(next, "打开对话", to, 1)
+		} else {
+			next = strings.Replace(next, "打开对话", "在 Alex 里打开这条对话", 1)
+		}
+		add("normal_v2", fmt.Sprintf("**%s**  <text_tag color='neutral'>%s</text_tag>", feishuEscapeInlineMD(feishuTruncatePlain(c.title, 72)), c.label))
+		add("normal_v2", "原因："+c.why+"\n下一步："+next)
+		foot := c.node
+		if c.detail != "" {
+			foot += " · " + c.detail
+		}
+		add("x-small", "<font color='grey'>"+feishuEscapeInlineMD(foot)+"</font>")
+	} else {
+		summary = fmt.Sprintf("有 %d 件事在等你", len(cases))
+		add("normal_v2", "**"+summary+"**")
+		for i, c := range cases {
+			if i == 10 {
+				add("normal_v2", fmt.Sprintf("还有 %d 件，在 Alex 里看。", len(cases)-i))
+				break
+			}
+			title, about := c.title, c.node+" · "+c.why
+			if c.approval != nil {
+				title, about = approvalStep(*c.approval), about+" · "+feishuTruncatePlain(c.title, 40)
+			}
+			add("normal_v2", fmt.Sprintf("**%s**\n%s  %s", feishuEscapeInlineMD(feishuTruncatePlain(title, 72)), feishuEscapeInlineMD(about), link(c, "打开对话")))
+		}
+		add("x-small", "<font color='grey'>要批准的，在对话里点批准。停下的，在对话里说「继续」。</font>")
+	}
+	return map[string]any{
+		"schema": "2.0",
+		"config": map[string]any{"update_multi": true, "width_mode": "default", "summary": map[string]any{"content": summary}},
+		"body": map[string]any{
+			"direction": "vertical", "vertical_spacing": feishuCompactBodySpacing, "padding": feishuTraceBodyPadding, "elements": elements,
+		},
+	}
+}
+
+// waitingApprovals lists requests that hold up a turn on a device. The turn may
+// be running again when it asked for several things and got one answer. Nothing
+// happens yet after answering Alex's own tools or a patrol suggestion.
+func waitingApprovals(ctx context.Context, h *Hub, since time.Time) (out []notice, err error) {
+	rows, err := h.store.Reader().QueryContext(ctx, `
+SELECT a.id, a.session_id, a.thread_id, a.node_id, a.kind, a.payload_json, a.created_at, a.expires_at, t.title, COALESCE(n.name, a.node_id), o.id IS NOT NULL
+FROM approvals a
+JOIN sessions s ON s.id=a.session_id AND s.status IN ('waiting_approval', 'running')
+JOIN threads t ON t.id=a.thread_id
+JOIN chats c ON c.id=t.chat_id AND c.trust_domain NOT LIKE 'ext:%'
+LEFT JOIN nodes n ON n.id=a.node_id
+LEFT JOIN outbox o ON o.idempotency_key='notice-'||a.id
+WHERE a.status='pending' AND a.kind<>? AND COALESCE(o.status,'pending')='pending'
+ORDER BY a.created_at`, ApprovalKindRSIProposal)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		c, a := notice{why: "等你批准"}, domain.Approval{Status: domain.ApprovalPending}
+		var asked, until string
+		if err := rows.Scan(&a.ID, &a.SessionID, &a.ThreadID, &a.NodeID, &a.Kind, &a.Payload, &asked, &until, &c.title, &c.node, &c.recorded); err != nil {
+			return nil, err
+		}
+		a.CreatedAt, _ = time.Parse(time.RFC3339Nano, asked)
+		a.ExpiresAt, _ = time.Parse(time.RFC3339Nano, until)
+		if isToolAsk(a.ID) || h.now().Sub(a.CreatedAt) < noticeDelay || !h.now().Before(a.ExpiresAt) {
+			continue
+		}
+		c.id, c.thread, c.title, c.approval, c.old = string(a.ID), a.ThreadID, cleanThreadTitle(c.title), &a, a.CreatedAt.Before(since)
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// voidedApprovals lists steps the owner approved that no device took up in time.
+func voidedApprovals(ctx context.Context, h *Hub, since time.Time) (out []notice, err error) {
+	rows, err := h.store.Reader().QueryContext(ctx, `
+SELECT a.id, a.thread_id, a.kind, a.payload_json, a.resolved_at, t.title, COALESCE(n.name, a.node_id)
+FROM outbox o
+JOIN approvals a ON o.idempotency_key='notice-'||?||a.id
+JOIN threads t ON t.id=a.thread_id
+JOIN chats c ON c.id=t.chat_id AND c.trust_domain NOT LIKE 'ext:%'
+LEFT JOIN nodes n ON n.id=a.node_id
+WHERE o.status='pending'`, voidPrefix)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		c, a := notice{label: "没有执行", why: "你批准后，设备没在有效期内确认收到", next: "要继续就打开对话直接说", recorded: true}, domain.Approval{}
+		var voided string
+		if err := rows.Scan(&a.ID, &c.thread, &a.Kind, &a.Payload, &voided, &c.detail, &c.node); err != nil {
+			return nil, err
+		}
+		if at, _ := time.Parse(time.RFC3339Nano, voided); at.Before(since) {
+			continue
+		}
+		c.id, c.title, c.detail = voidPrefix+string(a.ID), approvalStep(a), feishuTruncatePlain(cleanThreadTitle(c.detail), 44)
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// stoppedTurns lists conversations whose last request ended without a result.
+// Steps a mission runs on its own are left out; so is every turn already dealt with.
+func stoppedTurns(ctx context.Context, h *Hub, since time.Time) (out []notice, err error) {
+	rows, err := h.store.Reader().QueryContext(ctx, `
+SELECT m.id, t.id, t.status, t.updated_at, t.title, COALESCE(n.name, i.node_id), COALESCE(j.name, ''), o.id IS NOT NULL,
+  COALESCE((SELECT e.content FROM messages e WHERE e.thread_id=t.id AND e.rowid>m.rowid AND e.sender_type='system' AND e.content LIKE '[error%' ORDER BY e.rowid DESC LIMIT 1), ''),
+  CASE WHEN home.channel='feishu' AND m.sender_id IN ('feishu', 'handoff') THEN COALESCE((
+    SELECT CASE WHEN json_extract(r.payload_json, '$.text')<>'' THEN 'text ' ELSE '' END || r.status FROM outbox r WHERE r.idempotency_key='feishu-reply-'||(
+      SELECT f.external_msg_id FROM messages f WHERE f.thread_id=t.id AND f.sender_id='feishu' AND f.rowid<=m.rowid ORDER BY f.rowid DESC LIMIT 1)
+  ), '') ELSE '' END
+FROM threads t
+JOIN chats home ON home.id=t.chat_id AND home.trust_domain NOT LIKE 'ext:%'
+JOIN instructions i ON i.rowid=(SELECT MAX(x.rowid) FROM sessions s JOIN instructions x ON x.session_id=s.id WHERE s.thread_id=t.id) AND i.source='chat'
+JOIN messages m ON m.id=json_extract(i.item, '$.input_message_id')
+JOIN chats c ON c.id=m.chat_id
+LEFT JOIN triggers j ON m.sender_id='trigger' AND c.external_chat_id='trigger:'||j.id
+LEFT JOIN nodes n ON n.id=i.node_id
+LEFT JOIN outbox o ON o.idempotency_key='notice-'||m.id
+WHERE t.status IN ('failed', 'paused_quota', 'outcome_unknown') AND rtrim(t.updated_at, 'Z')>=? AND COALESCE(o.status, 'pending')='pending'
+ORDER BY t.updated_at`, strings.TrimSuffix(since.Format(time.RFC3339Nano), "Z"))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		c := notice{label: "已停下"}
+		var status, at, job, message, shown string
+		if err := rows.Scan(&c.id, &c.thread, &status, &at, &c.title, &c.node, &job, &c.recorded, &message, &shown); err != nil {
+			return nil, err
+		}
+		stopped, _ := time.Parse(time.RFC3339Nano, at)
+		if h.now().Sub(stopped) < noticeDelay || shown == "text pending" {
+			continue // may still be picked up again, or the reply worker is about to say it
+		}
+		if strings.HasSuffix(shown, "sent") {
+			c.known = "飞书原对话里已经说过"
+		} else if old, err := oldNews(ctx, h, c.id); err != nil {
+			return nil, err
+		} else if old {
+			c.known = "同一件事，没有再发飞书"
+		}
+		c.title = cleanThreadTitle(c.title)
+		c.why, c.next, c.detail = stopWords(status, message)
+		if job != "" {
+			c.title = "定时任务「" + job + "」"
+			c.next += "。这个任务跑成功之前，再失败不再重复提醒"
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// oldNews reports a stop that must not ring: a scheduled task that has worked
+// again since, or a repeat of what the owner was told about and has not seen
+// succeed. A repeat is the same scheduled task, or the same words said again in
+// the same conversation.
+func oldNews(ctx context.Context, h *Hub, id string) (known bool, err error) {
+	err = h.store.Reader().QueryRowContext(ctx, `
+WITH me AS (SELECT rowid AS n, chat_id, thread_id, content, sender_id='trigger' AS job FROM messages WHERE id=?),
+worked AS (SELECT COALESCE(MAX(x.rowid), 0) AS n FROM me, instructions i JOIN messages x ON x.id=json_extract(i.item, '$.input_message_id')
+  WHERE i.status='done' AND CASE WHEN me.job THEN x.chat_id=me.chat_id ELSE x.thread_id=me.thread_id END)
+SELECT me.job AND worked.n>me.n OR EXISTS(SELECT 1 FROM messages x JOIN outbox o ON o.idempotency_key='notice-'||x.id
+  WHERE x.rowid>worked.n AND x.rowid<me.n AND o.status IN ('pending', 'sent')
+  AND CASE WHEN me.job THEN x.chat_id=me.chat_id ELSE x.thread_id=me.thread_id AND x.content=me.content END)
+FROM me, worked`, id).Scan(&known)
+	return known, err
+}
+
+func stopWords(status, message string) (why, next, detail string) {
+	if status == string(domain.SessionOutcomeUnknown) {
+		return "设备中途断开，原来的执行已经不在了", "打开对话核对做到了哪一步，再说「继续」", ""
+	}
+	if message == "" {
+		return "没能交给设备执行", "确认设备在线，再打开对话重新说一遍", ""
+	}
+	class, detail, _ := strings.Cut(message, "] ")
+	why, next = "执行程序中途退出", "打开对话说「继续」"
+	switch domain.ErrorClass(strings.TrimPrefix(class, "[error: ")) {
+	case domain.ErrRateLimit, domain.ErrQuotaExhaust:
+		why, next = "模型限流，或额度用完了", "等额度恢复后打开对话说「继续」，或者换个模型"
+	case domain.ErrAuthInvalid:
+		why, next = "模型账号的登录失效了", "在这台设备上重新登录，再打开对话说「继续」"
+	case domain.ErrAPI5xx:
+		why, next = "模型服务出错", "过一会儿打开对话说「继续」"
+	case domain.ErrTimeout:
+		why = "太久没有回应，已经停下"
+	case domain.ErrPolicyBlocked:
+		why, next = "这一步没有得到允许", "打开对话看看要不要换个做法"
+	}
+	return why, next, feishuTruncatePlain(store.RedactAndBoundPreview(detail, 400), 160)
+}
+
+func recordNotice(ctx context.Context, h *Hub, id, status, why string) {
+	_, _ = h.store.CreateOutbox(ctx, domain.OutboxEntry{Channel: "feishu", IdempotencyKey: noticePrefix + id, PayloadJSON: noticeState{Why: why}.String(), Status: status})
+}
+
+// turnedDown reports whether Feishu would not take this one card. The other
+// errors would meet any card: no connection, a limit, a fault on Feishu's side,
+// or an owner the bot may not write to.
+func turnedDown(err error) bool {
+	var api *feishuAPIError
+	if !errors.As(err, &api) || api.StatusCode >= 500 || isFeishuRetryableError(err) || isFeishuPermDeniedError(err) || api.Code/1000 == 99991 {
+		return false // 99991xxx is about the app: its token, scopes or address
+	}
+	switch api.Code {
+	case 230013, 230029, 230034, 230036, 230038, 230049, 230053:
+		return false
+	}
+	return true
+}
+
+// mayHaveArrived reports whether a failed send can have reached the owner all the same.
+func mayHaveArrived(err error) bool {
+	var api *feishuAPIError
+	var token larkcore.CodeError
+	var dial *larkcore.DialFailedError
+	if errors.As(err, &api) {
+		return api.StatusCode >= 500 || api.Code == 230049 // "the message is being sent"
+	}
+	return !errors.As(err, &token) && !errors.As(err, &dial)
+}
+
+func sendProblem(err error) string {
+	var api *feishuAPIError
+	var token larkcore.CodeError
+	var dial *larkcore.DialFailedError
+	var late *larkcore.ClientTimeoutError
+	var gateway *larkcore.ServerTimeoutError
+	var network net.Error
+	quote := func(s string) string { return feishuTruncatePlain(store.RedactAndBoundPreview(s, 400), 80) }
+	switch {
+	case errors.As(err, &api):
+		return fmt.Sprintf("飞书返回「%s」（%d）", quote(api.Msg), api.Code)
+	case errors.As(err, &token):
+		return fmt.Sprintf("飞书返回「%s」（%d）", quote(token.Msg), token.Code)
+	case errors.As(err, &dial), errors.As(err, &late), errors.As(err, &gateway), errors.As(err, &network), errors.Is(err, context.DeadlineExceeded):
+		return "飞书没连上"
+	}
+	return "发送出错，" + quote(err.Error())
+}
+
+// PageNotice tells the browser whether Feishu has an item that waits for the owner.
+type PageNotice struct {
+	Text   string     `json:"text"`
+	At     *time.Time `json:"at,omitempty"`
+	Failed bool       `json:"failed,omitempty"`
+}
+
+func showNotices(ctx context.Context, h *Hub, items []ProgressItem) {
+	if !h.FeishuStatus(ctx).Configured {
+		return
+	}
+	cfg := h.GetFeishuConfig(ctx)
+	h.feishuMgr.mu.Lock()
+	online := h.feishuMgr.activeClient != nil
+	h.feishuMgr.mu.Unlock()
+	for i := range items {
+		items[i].Notice = pageNotice(ctx, h, cfg, online, items[i])
+	}
+}
+
+func pageNotice(ctx context.Context, h *Hub, cfg domain.FeishuConfig, online bool, it ProgressItem) *PageNotice {
+	id := string(it.Approval)
+	if id == "" && (it.Phase == string(domain.SessionPausedQuota) || it.Phase == string(domain.SessionOutcomeUnknown)) {
+		id = lastInput(ctx, h, it.Thread)
+	}
+	var status, why, at string
+	_ = h.store.Reader().QueryRowContext(ctx, `SELECT status, COALESCE(json_extract(payload_json, '$.why'), ''), updated_at FROM outbox WHERE idempotency_key=?`,
+		noticePrefix+id).Scan(&status, &why, &at)
+	switch {
+	case status == "sent":
+		when, _ := time.Parse(time.RFC3339Nano, at)
+		return &PageNotice{Text: "已发到飞书", At: &when}
+	case status == "canceled" && why != "":
+		return &PageNotice{Text: why}
+	case !cfg.PrivateNoticesOn():
+		return nil
+	case cfg.Mode != "ws":
+		why = "这种接入方式发不了私聊"
+	case cfg.OwnerOpenID == "":
+		why = "没绑定你的飞书账号"
+	case status != "pending":
+		if h.now().Sub(it.Since) < noticeDelay+20*time.Second {
+			return nil // may still be sent
+		}
+		return &PageNotice{Text: "只在网页提醒"}
+	case !online:
+		why = "飞书没连上"
+	case why == "":
+		return nil // about to be sent
+	}
+	return &PageNotice{Text: "没送到：" + why, Failed: true}
+}
+
+// stoppedByOwner settles the running turn's notice before its error arrives.
+func stoppedByOwner(ctx context.Context, h *Hub, tid domain.ThreadID) {
+	if id := lastInput(ctx, h, tid); id != "" {
+		recordNotice(ctx, h, id, "canceled", "")
+	}
+}
+
+// lastInput returns the message behind a conversation's latest turn.
+func lastInput(ctx context.Context, h *Hub, tid domain.ThreadID) (id string) {
+	_ = h.store.Reader().QueryRowContext(ctx, `SELECT json_extract(x.item, '$.input_message_id') FROM sessions s JOIN instructions x ON x.session_id=s.id
+ WHERE s.thread_id=? ORDER BY x.rowid DESC LIMIT 1`, tid).Scan(&id)
+	return id
+}
+
+// webBase is the address for links the owner opens. The login domain is known
+// even when no public address is set.
+func webBase(h *Hub) string {
+	if u := h.getPublicHubURL(); u != "" || h.cfg.PrivateWeb == nil {
+		return u
+	}
+	return h.cfg.PrivateWeb.origin
+}

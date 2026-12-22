@@ -69,6 +69,8 @@ export default class RequiredFlows {
       "resources.spec.js": 8,
       "workspace.spec.js": 18,
       "owner-words.spec.js": 7,
+      "approval-away.spec.js": 3,
+      "owner-notice.spec.js": 4,
       "域名 chat.spec.js": 5,
       "域名 conversation.spec.js": 12,
       "域名 owner-words.spec.js": 7,

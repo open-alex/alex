@@ -45,3 +45,15 @@ func TestApprovalSingleWinnerAndExpiry(t *testing.T) {
 		t.Errorf("missing expired decision: %+v %v", expired, err)
 	}
 }
+
+func TestApprovalDefaultLifetime(t *testing.T) {
+	s, _ := openTestStore(t)
+	asked := time.Date(2026, 12, 22, 21, 0, 0, 0, time.UTC)
+	a, err := s.CreateApproval(t.Context(), domain.Approval{Kind: domain.ApprovalToolPerm, CreatedAt: asked})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := asked.Add(12 * time.Hour); !a.ExpiresAt.Equal(want) {
+		t.Errorf("a request made at 21:00 expires at %s, want %s", a.ExpiresAt, want)
+	}
+}

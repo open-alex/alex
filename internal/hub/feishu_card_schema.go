@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -844,8 +845,11 @@ func BuildFeishuResolvedApprovalCard(res FeishuApprovalResolution, linkOpts Feis
 }
 
 func assembleFeishuResolvedApprovalCard(res FeishuApprovalResolution, p feishuPresentedApproval, linkOpts FeishuCardLinkOptions, detailLimit int) map[string]any {
-	statusLabel := "已拒绝"
-	if res.Approved {
+	statusLabel, via, note := "已拒绝", feishuResolvedViaLabel(res.ResolvedVia, res.Resolver), strings.TrimSpace(res.Note)
+	if res.Approval.Status == domain.ApprovalExpired {
+		// Nobody decided this one, so naming a person or a channel would mislead.
+		statusLabel, via, note = "已失效", "", cmp.Or(note, "没有执行，要继续就直接说")
+	} else if res.Approved {
 		statusLabel = "已批准"
 	}
 	titleText := feishuEscapeInlineMD(feishuTruncatePlain(feishuFallbackTitle(p.Title, "操作确认"), 72))
@@ -875,10 +879,10 @@ func assembleFeishuResolvedApprovalCard(res FeishuApprovalResolution, p feishuPr
 	}
 
 	parts := []string{statusLabel}
-	if via := feishuResolvedViaLabel(res.ResolvedVia, res.Resolver); via != "" {
+	if via != "" {
 		parts = append(parts, via)
 	}
-	if note := strings.TrimSpace(res.Note); note != "" {
+	if note != "" {
 		parts = append(parts, feishuTruncatePlain(note, 60))
 	}
 	if !res.ResolvedAt.IsZero() {
@@ -966,7 +970,8 @@ func buildFeishuApprovalPreviewMD(p feishuPresentedApproval, maxRunes int, restr
 		if restricted {
 			detail = scrubFeishuInternalLinks(detail, webBaseURL)
 		}
-		blocks = append(blocks, closeMarkdownFences(feishuTruncatePlainPreserveLines(detail, maxRunes)))
+		detail = transformFeishuMDLinesOutsideFences(feishuTruncatePlainPreserveLines(detail, maxRunes), feishuCardMDOptions{})
+		blocks = append(blocks, closeMarkdownFences(detail))
 	}
 	return strings.Join(blocks, "\n")
 }
@@ -1485,8 +1490,10 @@ func feishuTruncatePlainPreserveLines(s string, maxRunes int) string {
 	return string(r[:maxRunes]) + "…"
 }
 
+// feishuEscapeInlineMD keeps plain text plain. A picture in it would do more
+// than look odd: Feishu refuses the whole card unless it hosts the picture.
 func feishuEscapeInlineMD(s string) string {
-	replacer := strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
+	replacer := strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", "![", "&#33;&#91;")
 	return replacer.Replace(s)
 }
 

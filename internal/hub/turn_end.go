@@ -74,6 +74,7 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 		_ = h.store.SetSystemState(ctx, contextKey(sess), stamp)
 	}
 	_ = h.store.UpdateSessionStatus(ctx, sess.ID, st, "", "", "")
+	retireApprovals(ctx, h, sess, st)
 	toolFinal := "ok"
 	if ev.EventType == protocol.EventSessionError {
 		toolFinal = "failed"
@@ -157,6 +158,7 @@ func (h *Hub) InterruptThread(ctx context.Context, tid domain.ThreadID, sid doma
 	}); err != nil {
 		return err
 	}
+	stoppedByOwner(ctx, h, tid)
 	if h.feishuLive != nil {
 		h.feishuLive.OnSessionTerminal(tid, sid, FeishuTurnStateCanceled, "")
 	}
@@ -250,6 +252,7 @@ func (h *Hub) DetachSession(ctx context.Context, sessionID domain.SessionID, rea
 		Direction:  "outbound",
 		Content:    msg,
 	})
+	retireApprovals(ctx, h, sess, domain.SessionDetachedExternal)
 	sess.Status = domain.SessionDetachedExternal
 	h.bus.Publish("session.detached", map[string]any{
 		"session_id": sess.ID,
@@ -260,15 +263,13 @@ func (h *Hub) DetachSession(ctx context.Context, sessionID domain.SessionID, rea
 }
 
 func (h *Hub) dispatchPromoted(ctx context.Context, next QueuedTurn) {
+	if next.Approval != nil {
+		resumeTurn(ctx, h, next)
+		return
+	}
 	_ = h.store.UpdateThreadState(ctx, next.ThreadID, domain.SlotActive, "running")
 	_ = h.store.UpdateSessionStatus(ctx, next.SessionID, domain.SessionRunning, "", "", "")
-	var dispatchErr error
-	if next.Approval != nil {
-		dispatchErr = h.nodes.SendResolveApproval(ctx, next.NodeID, *next.Approval)
-	} else {
-		dispatchErr = h.sendQueued(ctx, next.NodeID, next.Dispatch)
-	}
-	if dispatchErr != nil {
+	if err := h.sendQueued(ctx, next.NodeID, next.Dispatch); err != nil {
 		_ = h.store.UpdateSessionStatus(ctx, next.SessionID, domain.SessionFailed, "", "", "")
 		_, _ = h.store.FinalizeRunningToolRuns(ctx, next.SessionID, "failed", h.now())
 		_ = h.store.UpdateThreadState(ctx, next.ThreadID, domain.SlotReleased, "failed")

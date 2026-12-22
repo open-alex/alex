@@ -27,6 +27,7 @@ type ProgressItem struct {
 	NextCheck  *time.Time          `json:"next_check,omitempty"`
 	Evidence   []store.CheckResult `json:"evidence,omitempty"`
 	Unassigned bool                `json:"unassigned,omitempty"`
+	Notice     *PageNotice         `json:"notice,omitempty"`
 }
 type Progress struct {
 	Conditions  []WaitInfo     `json:"conditions"`
@@ -294,6 +295,7 @@ func (h *Hub) progressHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	p.Summary = p.summaryText(false) // Preview of the owner DM, without browser-relative links.
 	p.CanAnswer = h.ownerWorkspace(r)
+	showNotices(r.Context(), h, p.Owner)
 	writeJSON(w, 200, p)
 }
 

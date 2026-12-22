@@ -226,6 +226,7 @@ func Restore(ctx context.Context, backupPath, targetDBPath string) (*Store, erro
 		{q: `UPDATE projects SET policy_json=''`},
 		{q: `UPDATE mission_workspace SET control_json=json_set(control_json,'$.phase','review','$.asked',json('true'),'$.detail','从备份恢复，请核对工作位置与执行结果','$.wait_id','') WHERE control_json<>''`},
 		{q: `UPDATE outbox SET status = 'needs_review' WHERE status = 'pending'`},
+		{q: `DELETE FROM system_state WHERE key='owner_notices_since'`}, // what the backup left behind is not news
 		{q: `UPDATE sessions SET status = 'outcome_unknown' WHERE status IN ('starting', 'running', 'waiting_approval')`},
 		{q: `UPDATE threads SET status='outcome_unknown',slot_state='released',queue_rank=0 WHERE status IN ('running','starting','waiting_approval','queued')`},
 		{q: `UPDATE approvals SET status='expired',resolver='restore',resolved_at=? WHERE status='pending'`, args: []any{doneAt}},

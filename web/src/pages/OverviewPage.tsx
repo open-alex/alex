@@ -1,6 +1,7 @@
 import { missionDisplay, useWorkStatus } from "@/lib/workStatus";
 import { threadActivity, type Activity } from "@/components/chat/threadActivity";
 import { ProgressStrip } from "./ProgressPage";
+import { OwnerNotice } from "@/components/OwnerNotice";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUp, CheckCircle2, Compass, Monitor, ServerOff, Stamp, Target, X } from "lucide-react";
@@ -15,7 +16,7 @@ import { IconButton } from "@/components/affect/icon-button-clean";
 import { Spinner } from "@/components/affect/spinner-clean";
 import { TextArea } from "@/components/affect/text-area-clean";
 import { BypassRiskBanner, PermissionModePicker } from "@/components/chat/PermissionModePicker";
-import { presentApproval } from "@/components/approvals/approvalPresenter";
+import { approvalDeadline, presentApproval } from "@/components/approvals/approvalPresenter";
 import { ChannelLogo, ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
 import { harnessDisplayName, healthBadgeMeta } from "@/components/models/modelUtils";
 import { SendHint, sendDraft, sendOnEnter, useTextDraft } from "@/lib/composer";
@@ -246,6 +247,11 @@ export function OverviewPage() {
                   action={<Badge tone={pending.length > 0 ? "warning" : "success"}>{pending.length}</Badge>}
                 />
                 <CardContent>
+                  {(resolveMut.error || resolveMut.data?.saved) && (
+                    <div role="status" className="pb-2 text-[13px] text-[var(--ink)]">
+                      {resolveMut.error?.message ?? resolveMut.data?.saved}
+                    </div>
+                  )}
                   {approvalsQ.isLoading ? (
                     <div className="flex items-center gap-2 py-2 text-[var(--ink-3)]"><Spinner size={14} /> 加载中…</div>
                   ) : pending.length === 0 ? (
@@ -259,6 +265,7 @@ export function OverviewPage() {
                         const nodeName = nodes.find((n) => n.ID === a.NodeID)?.Name;
                         const th = threads.find((t) => t.ID === a.ThreadID);
                         const thTitle = th && threadActivity(th, progress).title;
+                        const notice = progress?.owner.find((i) => i.approval_id === a.ID)?.notice;
                         const info = presentApproval(a, { nodeName, threadTitle: thTitle });
                         const subMeta = [
                           info.detail,
@@ -300,6 +307,10 @@ export function OverviewPage() {
                                   {info.command ? `$ ${info.command}` : info.target}
                                 </div>
                               )}
+                              <div className="flex flex-wrap gap-x-3 text-[11.5px] text-[var(--ink-3)]">
+                                <span data-approval-deadline>{approvalDeadline(a)}</span>
+                                {notice && <OwnerNotice notice={notice} />}
+                              </div>
                               {subMeta && (
                                 <div className="truncate text-[11.5px] text-[var(--ink-3)]" title={subMeta}>
                                   {subMeta}

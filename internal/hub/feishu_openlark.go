@@ -2,6 +2,7 @@ package hub
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -23,6 +24,7 @@ import (
 	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
 	"github.com/larksuite/oapi-sdk-go/v3/ws"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/store"
 )
 
 // FeishuReplyTarget specifies where a Feishu card or message chain should be delivered.
@@ -58,7 +60,6 @@ type FeishuRichClient interface {
 	AddStatusReaction(ctx context.Context, messageID string, state FeishuReactionState) (reactionID string, err error)
 	RemoveReaction(ctx context.Context, messageID, reactionID string) error
 	ReplyRichText(ctx context.Context, chatID, replyToMsgID, chatType, text, idemKey string) error
-	SendDMCard(ctx context.Context, openID string, card map[string]any, idemKey string) error
 	GetBotOpenID(ctx context.Context) (string, error)
 }
 
@@ -470,23 +471,6 @@ func (c *OpenLarkFeishuClient) ReplyRichText(ctx context.Context, chatID, replyT
 		LinkOpenMode: target.LinkOpenMode,
 	})
 	_, err := c.SendReplyCards(ctx, target, cards, idemKey)
-	return err
-}
-
-// SendDM sends a direct text message to an open_id.
-func (c *OpenLarkFeishuClient) SendDM(ctx context.Context, openID, text string) error {
-	contentBytes, _ := json.Marshal(map[string]string{"text": text})
-	_, err := c.createMessageWithRetry(ctx, "open_id", openID, "text", string(contentBytes), "")
-	return err
-}
-
-// SendDMCard sends a Schema 2.0 interactive card directly to an open_id.
-func (c *OpenLarkFeishuClient) SendDMCard(ctx context.Context, openID string, card map[string]any, idemKey string) error {
-	cardJSON, err := FeishuCardJSON(card)
-	if err != nil {
-		return err
-	}
-	_, err = c.createMessageWithRetry(ctx, "open_id", openID, "interactive", cardJSON, normalizeFeishuUUID(idemKey))
 	return err
 }
 
@@ -1151,8 +1135,9 @@ func (h *Hub) SendFeishuTestMessage(ctx context.Context) error {
 	if botName == "" {
 		botName = "Alex"
 	}
-	card := BuildFeishuTestCard(botName, h.getPublicHubURL(), cfg.Brand)
-	return cli.SendDMCard(ctx, cfg.OwnerOpenID, card, "test-card-"+domain.NewID("fsh"))
+	card := BuildFeishuTestCard(botName, webBase(h), cfg.Brand)
+	_, err = cli.SendInteractiveCard(ctx, FeishuReplyTarget{ChatID: "open_id:" + cfg.OwnerOpenID, ChatType: "p2p"}, card, "test-card-"+domain.NewID("fsh"))
+	return err
 }
 
 func feishuMentionsBot(mentions []*larkim.MentionEvent, botOpenID string) bool {
@@ -1276,13 +1261,26 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 				errCh <- errors.New("未找到可重试的用户指令")
 				return
 			}
+			route, routed := feishuRoute(bgCtx, h, tid)
+			retryID := domain.NewID("retry")
 			res, err := h.Send(bgCtx, SendRequest{
 				ThreadID:       tid,
 				Channel:        "feishu",
 				ExternalChatID: "main",
+				ExternalMsgID:  retryID,
 				Tier:           cfg.DefaultTier,
 				Prompt:         lastPrompt,
 			})
+			var reply domain.OutboxEntry
+			if err == nil && routed {
+				// As for a message, so that a restart does not lose the answer.
+				route.Text = ""
+				if event.Event.Context != nil && event.Event.Context.OpenMessageID != "" {
+					route.ReplyTo = event.Event.Context.OpenMessageID
+				}
+				payload, _ := json.Marshal(route)
+				reply, _ = h.store.CreateOutbox(bgCtx, domain.OutboxEntry{Channel: "feishu", ChatID: res.ChatID, ThreadID: tid, IdempotencyKey: "feishu-reply-" + retryID, PayloadJSON: string(payload)})
+			}
 			if err == nil && h.feishuLive != nil {
 				if richCli, ok := h.getFeishuClient(bgCtx).(FeishuRichClient); ok {
 					// Fail closed to restricted group audience if prior target cannot be determined.
@@ -1310,7 +1308,7 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 							target.ChatID = event.Event.Context.OpenChatID
 						}
 					}
-					h.feishuLive.StartTurn(bgCtx, richCli, res, target, cfg.ShowProcessEnabled(), "")
+					h.feishuLive.StartTurn(bgCtx, richCli, res, target, cfg.ShowProcessEnabled(), reply.ID)
 				}
 			}
 			errCh <- err
@@ -1347,6 +1345,8 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 		type aprResult struct {
 			card            map[string]any
 			alreadyResolved bool
+			expired         bool
+			saved           string
 			err             error
 		}
 		resCh := make(chan aprResult, 1)
@@ -1361,15 +1361,16 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 			if apr.Status != domain.ApprovalPending {
 				alreadyApproved := apr.Status == domain.ApprovalApproved
 				resolvedCard := h.buildResolvedApprovalCardForID(bgCtx, apr, alreadyApproved, "feishu", apr.Resolver, "")
-				resCh <- aprResult{card: resolvedCard, alreadyResolved: true}
+				resCh <- aprResult{card: resolvedCard, alreadyResolved: true, expired: apr.Status == domain.ApprovalExpired}
 				return
 			}
-			if err := h.resolveApprovalWithSource(bgCtx, aid, approved, operatorOpenID, "feishu", "", true); err != nil {
+			saved, err := h.resolveApprovalWithSource(bgCtx, aid, approved, operatorOpenID, "feishu", "", true)
+			if err != nil {
 				resCh <- aprResult{err: err}
 				return
 			}
-			resolvedCard := h.buildResolvedApprovalCardForID(bgCtx, apr, approved, "feishu", operatorOpenID, "")
-			resCh <- aprResult{card: resolvedCard}
+			resolvedCard := h.buildResolvedApprovalCardForID(bgCtx, apr, approved, "feishu", operatorOpenID, saved)
+			resCh <- aprResult{card: resolvedCard, saved: saved}
 		}()
 
 		syncTimer := time.NewTimer(syncBudget)
@@ -1386,9 +1387,13 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 			if out.alreadyResolved {
 				toastType = "info"
 				msg = "该审批已处理"
+				if out.expired {
+					msg = store.ErrApprovalExpired.Error()
+				}
 			} else if !approved {
 				msg = "已拒绝该操作"
 			}
+			msg = cmp.Or(out.saved, msg)
 			resp := &callback.CardActionTriggerResponse{
 				Toast: &callback.Toast{Type: toastType, Content: msg},
 			}
@@ -1430,10 +1435,6 @@ func (h *Hub) lookupApproval(ctx context.Context, id domain.ApprovalID) (domain.
 }
 
 func (h *Hub) buildResolvedApprovalCardForID(ctx context.Context, apr domain.Approval, approved bool, via, resolver, note string) map[string]any {
-	nodeName := string(apr.NodeID)
-	if n, err := h.store.GetNode(ctx, apr.NodeID); err == nil && n.Name != "" {
-		nodeName = n.Name
-	}
 	thTitle := ""
 	if th, err := h.store.GetThread(ctx, apr.ThreadID); err == nil {
 		thTitle = cleanThreadTitle(th.Title)
@@ -1442,7 +1443,7 @@ func (h *Hub) buildResolvedApprovalCardForID(ctx context.Context, apr domain.App
 	if h.feishuLive != nil {
 		restricted = h.feishuLive.approvalTargetRestricted(apr.ID)
 	}
-	pubURL := h.getPublicHubURL()
+	pubURL := webBase(h)
 	webURL := ""
 	if !restricted && pubURL != "" {
 		webURL = strings.TrimRight(pubURL, "/") + "/c/" + string(apr.ThreadID)
@@ -1450,7 +1451,7 @@ func (h *Hub) buildResolvedApprovalCardForID(ctx context.Context, apr domain.App
 	cfg := h.GetFeishuConfig(ctx)
 	return BuildFeishuResolvedApprovalCard(FeishuApprovalResolution{
 		Approval:    apr,
-		NodeName:    nodeName,
+		NodeName:    nodeLabel(ctx, h, apr.NodeID),
 		ThreadTitle: thTitle,
 		Approved:    approved,
 		ResolvedVia: via,

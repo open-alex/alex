@@ -46,6 +46,35 @@ for (const decision of ["批准", "拒绝"]) {
   });
 }
 
+for (const width of [1440, 390]) {
+  test("审批写明有效到几点，任务停下后收走并说明没有执行 " + width, async ({ page, request }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await send(page, "推送发布分支 [FAKE:APPROVAL]");
+    const thread = page.url().split("/").pop();
+    const card = page.locator("[data-approval-card]");
+    await expect(card.locator("[data-approval-deadline]")).toHaveText(/^有效到(今天|明天) \d{2}:\d{2}$/);
+    const [approval] = (await (await request.get("/api/v1/approvals?status=pending")).json()).approvals;
+    expect(new Date(approval.ExpiresAt) - new Date(approval.CreatedAt)).toBe(12 * 3600 * 1000);
+    await capture(page, "deadline");
+    await page.goto("/");
+    await expect(page.locator("[data-approval-row] [data-approval-deadline]")).toHaveText(/^有效到/);
+    await capture(page, "deadline-overview");
+
+    await page.goto("/c/" + thread);
+    await expect(card).toBeVisible();
+    const { session } = await (await request.get("/api/v1/threads/" + thread)).json();
+    expect((await request.post("/api/v1/threads/" + thread + "/interrupt", { data: { session_id: session.ID } })).ok()).toBeTruthy();
+    await expect(card).toHaveCount(0);
+    const notice = page.locator("[data-system-notice]").filter({ hasText: "没有执行" });
+    await expect(notice).toHaveText("任务已停下，等你批准的「git push origin main」没有执行。要继续就直接说。");
+    await capture(page, "retired");
+    await expect.poll(async () => (await (await request.get("/api/v1/status")).json()).pending_approvals).toBe(0);
+    const late = await request.post("/api/v1/approvals/" + approval.ID + "/resolve", { data: { approved: true } });
+    expect(late.status()).toBe(410);
+    expect(await late.text()).toContain("没有执行");
+  });
+}
+
 test("中断长任务后停止运行提示，并能继续对话", async ({ page }) => {
   await send(page, "分析日志 [FAKE:SLOW]");
   const stop = page.getByRole("button", { name: "中断执行" });
