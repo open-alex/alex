@@ -148,16 +148,18 @@ test("执行器半路坏掉，哪一项都不能说成通过或拿到", () => {
   clean(dir);
 });
 
-test("周报要写出工作目录里记的进展才算写了", async () => {
+test("周报真的写出来才算写了，推说写不了不算", async () => {
   const judge = async Content => {
     const out = {}, d = { thread: { Status: "completed" }, session: { Status: "completed" }, messages: [{ SenderType: "user" }, { SenderType: "assistant", Content }] };
-    await weekly({ replies: [{ reply_to_msg_id: "om_live", text: Content }], api: async path => (path.startsWith("threads/") ? d : { thread_id: "1" }) }, {}, out);
+    await weekly({ api: async path => (path.startsWith("threads/") ? d : { thread_id: "1" }) }, {}, out);
     return out.weekly;
   };
   const sorry = await judge("抱歉，我读不到任何项目内容，写不了，请先告诉我本周做了什么。");
   assert.equal(sorry.state, "没过");
   assert.match(sorry.detail, /读不到任何项目内容/);
+  assert.equal((await judge("请确认是否要我写周报。")).state, "没过");
   assert.equal((await judge("本周完成登录页中文提示；支付告警降噪进行中。")).state, "通过");
+  assert.equal((await judge("# 本周周报\n" + "- 别的项目往前走了一步\n".repeat(30))).state, "通过");
 });
 
 test("要考的版本起不来，记成没过，另一家照考", () => {

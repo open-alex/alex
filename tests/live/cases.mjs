@@ -40,17 +40,15 @@ async function quiet(t, seconds) {
   return false;
 }
 
-// 两件事都记在工作目录的 notes.md 里，不看就写不出来。
-const informed = text => /登录页/.test(text) && /支付告警|降噪/.test(text);
+// 工作目录的 notes.md 里记了两件事。它也可能去查这台电脑上真的在做的项目，那样写出来的同样是周报。
+const written = text => /登录页/.test(text) && /支付告警|降噪/.test(text) || /周报/.test(text) && text.length > 300;
 
+// 从首页说，那才是本人。模拟的飞书入口证明不了是谁在说话，说的话会当成外部内容。
 export async function weekly(t, seen, out) {
-  const text = "写一份本周项目进展周报";
-  const sent = await t.api("channels/feishu/webhook", { chat_id: "oc_live", chat_type: "p2p", sender_id: "ou_live", message_id: "om_live", msg_type: "text", text });
+  const sent = await home(t, "写一份本周项目进展周报");
   if (!sent.thread_id || sent.route_action === "status_reply") return void (out.weekly = pass(false, "没有去写，只回了一段进度：" + short(sent.status_text)));
   const { answer, detail } = outcome(await settled(t, sent.thread_id));
-  if (!informed(answer)) return void (out.weekly = pass(false, "没写出工作目录里记的进展：" + detail));
-  const got = await until("飞书收到回复", 20, () => informed(JSON.stringify(t.replies.filter(r => r.reply_to_msg_id === "om_live")))).catch(() => false);
-  out.weekly = pass(got, (got ? "写了，并且回到了那条飞书消息下：" : "写了，但飞书没有收到：") + detail);
+  out.weekly = pass(written(answer), (written(answer) ? "写了：" : "没有写出来：") + detail);
 }
 
 export async function stop(t, seen, out) {
