@@ -18,6 +18,7 @@ import { BypassRiskBanner, PermissionModePicker } from "@/components/chat/Permis
 import { presentApproval } from "@/components/approvals/approvalPresenter";
 import { ChannelLogo, ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
 import { harnessDisplayName, healthBadgeMeta } from "@/components/models/modelUtils";
+import { SendHint, sendOnEnter, useTextDraft } from "@/lib/composer";
 import { EMPTY_OVERRIDE, hasComposerOverride, TierComposerBar, type ComposerOverride } from "@/components/TierComposerBar";
 
 function routerLabel(backend?: string): string {
@@ -62,7 +63,7 @@ function actionLabel(action?: string): string {
 export function OverviewPage() {
   const qc = useQueryClient();
   const [, navigate] = useLocation();
-  const [prompt, setPrompt] = useState("");
+  const [prompt, setPrompt] = useTextDraft("home");
   const [autoRoute, setAutoRoute] = useState(true);
   const [selectedTierId, setSelectedTierId] = useState("");
   const [override, setOverride] = useState<ComposerOverride>(EMPTY_OVERRIDE);
@@ -110,6 +111,7 @@ export function OverviewPage() {
   });
 
   const sendMut = useMutation({
+    onMutate: () => prompt,
     mutationFn: () => {
       const overridden = hasComposerOverride(override);
       const payload = {
@@ -123,8 +125,8 @@ export function OverviewPage() {
       };
       return autoRoute ? api.intakeSend(payload) : api.sendChat(payload);
     },
-    onSuccess: (res) => {
-      setPrompt("");
+    onSuccess: (res, _, sent) => {
+      setPrompt((current) => (current === sent ? "" : current));
       setSendErr(null);
       setOverride(EMPTY_OVERRIDE);
       setLastRoute(res);
@@ -148,6 +150,7 @@ export function OverviewPage() {
   const slotCap = st?.slot_status.slot_cap ?? 2;
   const nodesOnline = st?.nodes_online ?? 0;
   const noOnlineNodes = !!st && nodesOnline === 0;
+  const canSend = !noOnlineNodes && !!prompt.trim() && !sendMut.isPending;
   const reusePct = ((st?.telemetry.prefix_reuse_rate ?? 0) * 100).toFixed(1);
   const enabledTriggers = triggers.filter((t) => t.enabled && !t.paused_by_restore).length;
   const pausedRestoreTriggers = triggers.filter((t) => t.paused_by_restore).length;
@@ -525,12 +528,7 @@ export function OverviewPage() {
             }
             minRows={1}
             maxRows={4}
-            onKeyDown={(e) => {
-              if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && prompt.trim() && !noOnlineNodes) {
-                e.preventDefault();
-                sendMut.mutate();
-              }
-            }}
+            onKeyDown={sendOnEnter(canSend, () => sendMut.mutate())}
           />
           <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5">
             <div className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -568,12 +566,13 @@ export function OverviewPage() {
                 popoverSide="top"
               />
             </div>
+            <SendHint />
             <Button
               variant="primary"
               size="sm"
               className="ml-auto shrink-0 whitespace-nowrap"
               iconRight={<ArrowUp className="size-3.5" strokeWidth={1.75} />}
-              disabled={noOnlineNodes || !prompt.trim() || sendMut.isPending}
+              disabled={!canSend}
               onClick={() => sendMut.mutate()}
             >
               发送

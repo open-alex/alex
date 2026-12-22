@@ -38,6 +38,7 @@ import {
   type ClipboardEvent,
   type DragEvent,
 } from "react";
+import { SendHint, sendOnEnter, useTextDraft } from "@/lib/composer";
 import { useDraftById } from "@/lib/useDraftById";
 import { useLocation, useParams, useSearch } from "wouter";
 import {
@@ -162,7 +163,7 @@ export function ChatPage() {
   const [bypassDismissed, setBypassDismissed] = useState(false);
   const [mobileRailOpen, setMobileRailOpen] = useState(false);
   const [expandedTrunc, setExpandedTrunc] = useState<Record<string, boolean>>({});
-  const [draft, setDraft] = useDraftById(threadId, "");
+  const [draft, setDraft] = useTextDraft(threadId ?? "new");
   const [selectedTierId, setSelectedTierId] = useState("");
   const [tierDirty, setTierDirty] = useState(false);
   const [override, setOverride] = useState<ComposerOverride>(EMPTY_OVERRIDE);
@@ -1231,12 +1232,7 @@ export function ChatPage() {
                     }
                     minRows={composerExpanded ? 5 : 1}
                     maxRows={composerExpanded ? 12 : 5}
-                    onKeyDown={(e) => {
-                      if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && canSend) {
-                        e.preventDefault();
-                        sendMut.mutate();
-                      }
-                    }}
+                    onKeyDown={sendOnEnter(canSend, () => sendMut.mutate())}
                   />
                 </div>
                 <Tooltip content={composerExpanded ? "收起输入框高度" : "展开输入框高度"} side="left">
@@ -1321,6 +1317,7 @@ export function ChatPage() {
                     popoverSide="top"
                     onOpenChange={trackPopOpen}
                   />
+                  <SendHint />
                 </div>
 
                 <div className="flex shrink-0 items-center gap-1.5">

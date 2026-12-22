@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Eye, ShieldCheck } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { observeAccess, signIn, signOut, type Access } from "@/api/webAccess";
+import { forgetTextDrafts } from "@/lib/composer";
 import { Button } from "@/components/affect/button-clean";
 import { Dialog } from "@/components/affect/dialog-clean";
 import { TextField } from "@/components/affect/text-field-clean";
@@ -75,6 +76,7 @@ export function RemoteAccess() {
               redirect: "error",
             });
             if (!r.ok) throw new Error("退出失败");
+            forgetTextDrafts();
             window.location.replace("/");
           } catch {
             setProblem("退出失败，请重试。");

@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState, type SetStateAction } from "react";
 
-// Keep drafts in memory only. Async callbacks (e.g. an upload that finishes after
-// navigation) retain the setter for the record where the action originated.
+// Keep attachment drafts in memory only (text: composer.ts). Async callbacks (e.g. an upload
+// that finishes after navigation) retain the setter for the record where the action originated.
 export function useDraftById<T>(id: string | undefined, initial: T) {
   const empty = useRef(initial);
   const [drafts, setDrafts] = useState(() => new Map<string | undefined, T>());

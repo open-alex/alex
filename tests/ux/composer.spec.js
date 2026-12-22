@@ -1,0 +1,184 @@
+import { test, expect, capture } from "./fixture.js";
+
+// 首页和对话页的输入框是同一套规则，同一组动作各走一遍。
+const boxes = [
+  { name: "首页", path: "/", sendName: "发送" },
+  { name: "对话页", path: "/c", sendName: "发送消息" },
+];
+const HINT = "回车发送，Shift+回车换行";
+const SEND = /\/api\/v1\/(chat|intake)\/send$/;
+const box = (page) => page.locator("main textarea:visible");
+const button = (page, name) => page.getByRole("button", { name, exact: true });
+const answer = (page, text) => page.locator("[data-turn-answer]").filter({ hasText: "ack: " + text });
+
+function sends(page) {
+  const prompts = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST" && SEND.test(r.url())) prompts.push(r.postDataJSON().prompt);
+  });
+  return prompts;
+}
+
+// 从左侧导航走，不整页刷新。
+const go = async (page, path) => {
+  await page.locator(`aside a[href="${path}"]`).first().click();
+  await expect(page).toHaveURL(path);
+};
+
+async function start(request, prompt) {
+  const res = await request.post("/api/v1/chat/send", { data: { prompt, tier: "workhorse" } });
+  expect(res.ok(), await res.text()).toBeTruthy();
+  return (await res.json()).thread_id;
+}
+
+for (const { name, path, sendName } of boxes) {
+  test(name + "按回车就发出，Shift+回车换行，输入法选字的回车不发", async ({ page }) => {
+    const prompts = sends(page);
+    await page.goto(path);
+    await expect(box(page)).toBeEnabled();
+    await box(page).focus();
+    await page.evaluate(() => {
+      window.enters = [];
+      addEventListener("keydown", (e) => {
+        if (e.key === "Enter") window.enters.push([e.isComposing, e.keyCode]);
+      }, true);
+    });
+    const ime = await page.context().newCDPSession(page);
+    const enter = (code) =>
+      ime.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: code });
+
+    // Chrome 选字：回车还在组字过程里。
+    await ime.send("Input.imeSetComposition", { text: "ni hao", selectionStart: 6, selectionEnd: 6 });
+    await expect(box(page)).toHaveValue("ni hao");
+    await enter(13);
+    await ime.send("Input.insertText", { text: "你好" });
+    await expect(box(page)).toHaveValue("你好");
+    // Safari 选字：组字先结束，回车随后才到，只剩 229 这个键码能认出来。
+    await enter(229);
+    expect(await page.evaluate(() => window.enters)).toEqual([[true, 13], [false, 229]]);
+    await page.keyboard.press("Shift+Enter");
+    await page.keyboard.type("第二行");
+    await expect(box(page)).toHaveValue("你好\n第二行");
+    expect(prompts).toEqual([]);
+
+    await page.keyboard.press("Enter");
+    await expect(answer(page, "你好")).toBeVisible();
+    expect(prompts).toEqual(["你好\n第二行"]);
+    await go(page, path);
+    await expect(page.getByText(HINT)).toBeVisible();
+    await capture(page, "composer-1440");
+  });
+
+  test(name + "写一半离开、刷新都还在，发出后才清掉，手动删空就不再回来", async ({ page }) => {
+    await page.goto(path);
+    await box(page).fill("写到一半");
+    await go(page, "/nodes");
+    await go(page, path);
+    await expect(box(page)).toHaveValue("写到一半");
+    await page.reload();
+    await expect(box(page)).toHaveValue("写到一半");
+    await box(page).fill("");
+    await page.reload();
+    await expect(box(page)).toHaveValue("");
+
+    await box(page).fill("写完了");
+    await box(page).press("Enter");
+    await expect(answer(page, "写完了")).toBeVisible();
+    await expect(box(page)).toHaveValue("");
+    await go(page, path);
+    await expect(box(page)).toHaveValue("");
+    await page.reload();
+    await expect(box(page)).toHaveValue("");
+  });
+
+  test(name + "发送失败字还在，刷新后还能再发，连按回车只发一次", async ({ page }) => {
+    const prompts = sends(page);
+    await page.route(SEND, (r) => r.fulfill({ status: 503, body: "设备都不在线" }));
+    await page.goto(path);
+    await box(page).fill("别弄丢我");
+    await box(page).press("Enter");
+    await expect(page.getByText("设备都不在线")).toBeVisible();
+    await expect(box(page)).toHaveValue("别弄丢我");
+    await page.reload();
+    await expect(box(page)).toHaveValue("别弄丢我");
+    expect(prompts).toHaveLength(1);
+
+    await page.unroute(SEND);
+    let held;
+    await page.route(SEND, (r) => { held = r; }, { times: 1 });
+    await box(page).press("Enter");
+    await expect.poll(() => Boolean(held)).toBe(true);
+    await expect(button(page, sendName)).toBeDisabled();
+    await box(page).press("Enter");
+    await held.continue();
+    await expect(answer(page, "别弄丢我")).toBeVisible();
+    expect(prompts).toEqual(["别弄丢我", "别弄丢我"]);
+  });
+
+  test(name + "手机触屏上回车换行，靠按钮发送", async ({ browser, baseURL }) => {
+    const phone = await browser.newContext({ baseURL, locale: "zh-CN", viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    try {
+      const page = await phone.newPage();
+      const prompts = sends(page);
+      await page.goto(path);
+      expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
+      await expect(page.getByText(HINT)).toBeHidden();
+      await box(page).tap();
+      await page.keyboard.type("第一行");
+      await page.keyboard.press("Enter");
+      await page.keyboard.type("第二行");
+      await expect(box(page)).toHaveValue("第一行\n第二行");
+      expect(prompts).toEqual([]);
+      await capture(page, "composer-390");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+      await button(page, sendName).tap();
+      await expect(answer(page, "第一行")).toBeVisible();
+      expect(prompts).toEqual(["第一行\n第二行"]);
+    } finally {
+      await phone.close();
+    }
+  });
+}
+
+test("草稿按对话分开，互不串也互不清", async ({ page, request }) => {
+  const [first, second] = [await start(request, "第一组"), await start(request, "第二组")];
+  const drafts = { "/": "首页的草稿", "/c": "新对话的草稿", ["/c/" + first]: "第一组的草稿", ["/c/" + second]: "第二组的草稿" };
+  for (const [path, text] of Object.entries(drafts)) {
+    await page.goto(path);
+    await expect(box(page)).toBeEnabled();
+    await expect(box(page)).toHaveValue("");
+    await box(page).fill(text);
+  }
+  for (const [path, text] of Object.entries(drafts)) {
+    await page.goto(path);
+    await expect(box(page)).toHaveValue(text);
+  }
+  await page.goto("/c/" + first);
+  await expect(box(page)).toBeEnabled();
+  await box(page).press("Enter");
+  await expect(answer(page, "第一组的草稿")).toBeVisible();
+  drafts["/c/" + first] = "";
+  for (const [path, text] of Object.entries(drafts)) {
+    await page.goto(path);
+    await expect(box(page)).toHaveValue(text);
+  }
+});
+
+test("发送还没返回就离开这一页，回来不会再看到已经发出的字", async ({ page, request }) => {
+  const id = await start(request, "第一组");
+  await page.goto("/c/" + id);
+  let held;
+  await page.route(SEND, (r) => { held = r; }, { times: 1 });
+  await box(page).fill("已经发出");
+  await box(page).press("Enter");
+  await expect.poll(() => Boolean(held)).toBe(true);
+  await go(page, "/nodes");
+  const done = page.waitForResponse(SEND);
+  await held.continue();
+  await (await done).finished();
+  await page.goBack();
+  await expect(answer(page, "已经发出")).toBeVisible();
+  await expect(box(page)).toHaveValue("");
+  await page.reload();
+  await expect(box(page)).toHaveValue("");
+});

@@ -36,6 +36,7 @@ export default class RequiredFlows {
       "transition.spec.js": 2,
       "motion.spec.js": 6,
       "conversation.spec.js": 11,
+      "composer.spec.js": 10,
       "stream.spec.js": 6,
       "remote-access.spec.js": 4,
       "owner-https.spec.js": 2,
