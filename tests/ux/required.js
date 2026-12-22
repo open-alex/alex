@@ -17,7 +17,11 @@ export default class RequiredFlows {
       file: (test.parent.project().name === "域名" ? "域名 " : "") + basename(test.location.file),
       title: test.title,
       attempts: test.results.map((r) => r.status),
+      known: test.results.flatMap((r) => r.annotations).filter((a) => a.type === "known").map((a) => a.description),
     }));
+    const known = tests
+      .flatMap((t) => t.known.map((pkg) => pkg + " " + t.file + " " + t.title))
+      .sort(new Intl.Collator("zh", { numeric: true }).compare);
     const failed = tests.filter(
       (t) => t.attempts.length !== 1 || t.attempts[0] !== "passed",
     );
@@ -57,8 +61,10 @@ export default class RequiredFlows {
       "projects.spec.js": 5,
       "resources.spec.js": 8,
       "workspace.spec.js": 18,
+      "owner-words.spec.js": 7,
       "域名 chat.spec.js": 5,
       "域名 conversation.spec.js": 12,
+      "域名 owner-words.spec.js": 7,
     };
     const missing = Object.keys(required).filter(
       (file) => tests.filter((t) => t.file === file).length < required[file],
@@ -66,8 +72,9 @@ export default class RequiredFlows {
     mkdirSync(this.results, { recursive: true });
     writeFileSync(
       join(this.results, "flows.json"),
-      JSON.stringify({ tests, failed, missing }, null, 2),
+      JSON.stringify({ tests, failed, missing, known }, null, 2),
     );
+    if (known.length) console.log(["已知未修 " + known.length + " 条", ...known].join("\n  "));
     if (failed.length || missing.length) {
       console.error("Incomplete UI regression", { failed, missing });
       if (result.status === "passed") return { status: "failed" };
