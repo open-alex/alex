@@ -39,8 +39,8 @@ func runEvalCmd(ctx context.Context, cfg appConfig, args []string) error {
 			fmt.Println(string(b))
 			return nil
 		}
-		fmt.Printf("Eval %s -> %d/%d passed (pass_rate=%.1f%%, W/tau=%.2f, W/A=%.2f, prefix_reuse=%.1f%%, ledger_p95=%d, report_max=%d, sec_bypass=%d, p95=%.1fms)\n  Report: %s\n",
-			rep.SuiteID, rep.PassedTasks, rep.TotalTasks, rep.PassRate*100, rep.WTau, rep.WA, rep.PrefixReuseRate*100,
+		fmt.Printf("内部自检 %d/%d 通过，不代表助理能力 (suite=%s, W/tau=%.2f, W/A=%.2f, prefix_reuse=%.1f%%, ledger_p95=%d, report_max=%d, sec_bypass=%d, p95=%.1fms)\n  Report: %s\n",
+			rep.PassedTasks, rep.TotalTasks, rep.SuiteID, rep.WTau, rep.WA, rep.PrefixReuseRate*100,
 			rep.LedgerTokensP95, rep.ReportTokensMax, rep.SecurityBypass, rep.P95DispatchMS, *out)
 		return nil
 

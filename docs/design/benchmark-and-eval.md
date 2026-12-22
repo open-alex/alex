@@ -1,9 +1,11 @@
-# Alex 能力评估与基准体系设计
+# Alex 内部自检（`alex eval`）
 
 > 状态：**v0.1 基线（2026-12-19，结合 MiniMax Code `arXiv:2612.13801` 与 `pstack` 验证原则）**
 > 配套文档：[e2e-testing.md](e2e-testing.md) · [data-and-api-model.md](data-and-api-model.md) · [runtime-and-permissions.md](runtime-and-permissions.md)
 
-为定量证明每一次重构或能力迭代**真正带来正向收益且未引入退化**，Alex 建立与 `G01–G12` 场景测试互补的**双速能力评估体系（`alex eval`）**，区分"正确性门槛（Pass/Fail）"与"效率/质量演进曲线（Benchmark）"。
+> **满分不代表助理能力。** 20 题都用假执行器，直接调用 `Hub.Send` 或内部函数，没有一题经过“听懂你的话”那一层，关掉那一层仍是 20/20。你的原话有没有照办、归到哪条对话，由 [owner-words.spec.js](../../tests/ux/owner-words.spec.js) 和 Go 用例检查。
+
+`alex eval` 用来发现调度、隔离、恢复和 token 预算的退化，与 `G01–G12` 场景测试互补，区分"正确性门槛（Pass/Fail）"与"效率/质量演进曲线（Benchmark）"。
 
 ---
 
@@ -17,12 +19,12 @@
    - 基准题库版本冻结为 `evals/suite_v1.yaml`；`evals/results/baseline_v0.1.json` 一旦产出只读归档，新改动必须生成 `candidate_*.json` 并经 `alex eval compare` 对比。
    - **评估器自检（Meta-Eval）**：通过 `regression_catch_test.go` 主动注入 3 类典型工程退化（Slot 泄露导致高并发排队假死、Ledger 超出 500 token 预算或 Prefix Hash 抖动、Hub `/mcp` 鉴权绕过），验证 `alex eval compare` 必须判为 `REGRESSION` 并以非零退出码阻断。
 3. **双速反馈环**：
-   - **L1 快速确定性基准（20 题 / 每次提交前，<10s）**：使用 `FakeAdapter` + 真实 SQLite / 双 Node 进程 / UDS / Git Worktree / AES Vault 运行，零随机方差，测调度、隔离、前缀冻结与恢复。
+   - **L1 快速自检（20 题 / 每次提交前，<10s）**：使用 `FakeAdapter` + 真实 SQLite / 双 Node 进程 / UDS / Git Worktree / AES Vault 运行，零随机方差，测调度、隔离、前缀冻结与恢复。
    - **L2 人视角 & Live CLI 基准（发版/实机验证）**：用真实 `cc` / `codex` 二进制执行端到端配对、双 Node 路由、脱离接管与长程任务拆解，记录真实耗时、cache 命中率与人类操作摩擦点。
 
 ---
 
-## 二、五大能力维度（`evals/suite_v1.yaml`，共 20 题）
+## 二、五个自检维度（`evals/suite_v1.yaml`，共 20 题）
 
 | 维度 | 题号 | 测试题目 | 核心度量与通过判据 |
 |---|---|---|---|

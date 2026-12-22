@@ -5,6 +5,9 @@
 - 动效检查要看过程帧和终态。浏览器报告在本次目录的 `local/report/index.html` 和 `mbp/report/index.html`。飞书模拟端收到的卡片时间线和 GIF 在 `feishu/`。明确区分协议检查和真实客户端验收。
 - 常规回归使用 fake 执行器和本地飞书模拟端。不要为跑回归读取生产密钥、连接生产实例或向真实会话发消息。
 - 页面验收先从用户要完成的任务列出应有入口，再核对路由、桌面和移动导航。用例要能在入口缺失时失败。个人设置验收包含从界面保存、刷新和重启后回读、执行器实际收到的输入、关闭共用与跨来源隔离，见 `tests/ux/settings.spec.js` 和 `tests/ux/restart.spec.js`。
+- 还没修的问题先写成用例，断言外面套 `knownGap("包号", …)`，见 `tests/ux/known.js`。回归会列出这份名单，汇报时一起念。
+- 说一个包做完之前，它名下的 `knownGap` 必须清零，断言留下。
+- 用户看得见的改动，至少一条断言走域名入口，即 `test.use({ entry: "domain" })` 或 `playwright.config.js` 的“域名”项目。
 - 完整回归同时运行 golangci-lint、Go 竞态测试与 eval 基线对比。逐项回读 lint.log、go.log、eval.log 和 candidate.json。build.log 和 mbp.log 记录构建提交与二进制 SHA-256，双机验收应一致。Pi 协议回放始终运行，本机安装 Pi 时另用临时 HOME 与回环模拟服务核验原生进程续聊，不连接真实模型。
 - 换机演练仅用临时目录。默认 hub backup 生成含数据库、个人档案、知识 Markdown 和附件的私密 ZIP，不含恢复密钥和缓存。--db-only 保留旧 SQLite 路径。恢复验证需覆盖空包、旧库、损坏输入与目标已有数据。
 

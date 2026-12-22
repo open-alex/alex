@@ -1,6 +1,6 @@
 suite_id: suite_v1
 version: "0.1"
-description: Alex v0.1 20-task deterministic capability and regression benchmark (D1-D5)
+description: Internal self-check on the fake executor (D1-D5). No task goes through intent routing, so a full score says nothing about how well the assistant understands you.
 tasks:
   # D1: Scheduling, Slots & Steer Efficiency
   - id: T01

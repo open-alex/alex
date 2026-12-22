@@ -147,7 +147,7 @@ Commands:
   search <query>                   Full-text search messages via FTS5
   telemetry                        Show token usage, cost, and prompt-cache reuse rate
   mcp-shim --socket S --session I  Run stateless stdio MCP <-> UDS bridge
-  eval run|compare                 Run 20-task benchmark suite or check regression gates
+  eval run|compare                 Run 20 internal self-checks (not a score of the assistant) or compare reports
 `, version.Current().Label())
 }
 
