@@ -64,7 +64,7 @@ export function RepositoryGroup({
           className={
             project
               ? "text-[var(--working-fg)]"
-              : device
+              : device?.Status === "online"
                 ? "text-teal-500"
                 : "text-[var(--ink-3)]"
           }
@@ -83,98 +83,91 @@ export function RepositoryGroup({
         </span>
       </button>
       {shown && (
-        <div className="rt-children">
+        <>
           {project && (
-            <div className="rt-row text-[var(--ink-2)]">
-              <Link
-                className="flex-1 hover:underline"
-                href={"/projects/" + project.id}
-              >
-                查看项目
-              </Link>
-              <button
-                className="inline-flex gap-1 items-center text-[var(--working-fg)]"
-                onClick={() => edit(project)}
-              >
-                <Plus size={14} />
-                管理关联
-              </button>
+            <div className="rt-actions">
+              <Link href={"/projects/" + project.id}>查看项目</Link>
+              <button onClick={() => edit(project)}>管理关联</button>
             </div>
           )}
-          {repos.map((repo) => {
-            const locations = device
-              ? repo.Locations.filter((l) => l.Node === device.ID)
-              : repo.Locations;
-            const authorized = locations.filter((l) => !l.DiscoveryOnly).length;
-            const link = project?.repositories?.find((r) => r.id === repo.ID);
-            const title = link?.alias || repo.Name;
-            return (
-              <article key={repo.ID} className="flex items-center gap-2">
-                {select && (
-                  <input
-                    type="checkbox"
-                    aria-label={"选择 " + title}
-                    disabled={!repo.Locations.length}
-                    checked={selected.has(repo.ID)}
-                    onChange={() => select(repo.ID)}
-                  />
-                )}
-                <button
-                  type="button"
-                  className="rt-row"
-                  onClick={() => open(repo.ID)}
-                >
-                  <BookMarked size={16} className="text-[var(--ink-3)]" />
-                  <span className="flex-1 min-w-0 text-left">
-                    <span className="flex items-center gap-2">
-                      <span className="truncate font-medium">{title}</span>
-                      {link?.primary && (
-                        <span className="shrink-0 text-xs text-[var(--working-fg)]">
-                          主仓
-                        </span>
+          <div className="rt-children">
+            {repos.map((repo) => {
+              const locations = device
+                ? repo.Locations.filter((l) => l.Node === device.ID)
+                : repo.Locations;
+              const authorized = locations.filter(
+                (l) => !l.DiscoveryOnly,
+              ).length;
+              const link = project?.repositories?.find((r) => r.id === repo.ID);
+              const title = link?.alias || repo.Name;
+              return (
+                <article key={repo.ID} className="flex items-center gap-2">
+                  {select && (
+                    <input
+                      type="checkbox"
+                      aria-label={"选择 " + title}
+                      disabled={!repo.Locations.length}
+                      checked={selected.has(repo.ID)}
+                      onChange={() => select(repo.ID)}
+                    />
+                  )}
+                  <button
+                    type="button"
+                    className="rt-row"
+                    onClick={() => open(repo.ID)}
+                  >
+                    <BookMarked size={16} className="text-[var(--ink-3)]" />
+                    <span className="flex-1 min-w-0 text-left">
+                      <span className="flex items-center gap-2">
+                        <span className="truncate font-medium">{title}</span>
+                        {link?.primary && (
+                          <span className="shrink-0 text-xs text-[var(--working-fg)]">
+                            主仓
+                          </span>
+                        )}
+                      </span>
+                      <span
+                        className="block truncate text-xs text-[var(--ink-2)]"
+                        title={repo.Remote}
+                      >
+                        {repo.Remote ||
+                          [
+                            title === repo.Name ? "本地仓库" : repo.Name,
+                            locations[0]?.Name,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                      </span>
+                    </span>
+                    <span className="rt-meta">
+                      {repo.projects.length > 1 && (
+                        <span>{repo.projects.length} 个项目共享</span>
                       )}
+                      {locations.length > 0 && (
+                        <span>{locations.length} 个目录</span>
+                      )}
+                      <span
+                        className="rt-access"
+                        data-granted={authorized > 0 && !link?.metadata_only}
+                      >
+                        {!locations.length
+                          ? "未扫描到"
+                          : link?.metadata_only
+                            ? "仅资料关联"
+                            : !authorized
+                              ? "仅发现"
+                              : authorized === locations.length
+                                ? "已授权"
+                                : authorized + " 个已授权"}
+                      </span>
                     </span>
-                    <span
-                      className="block truncate text-xs text-[var(--ink-2)]"
-                      title={repo.Remote}
-                    >
-                      {repo.Remote ||
-                        [
-                          title === repo.Name ? "本地仓库" : repo.Name,
-                          locations[0]?.Name,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                    </span>
-                  </span>
-                  <span className="rt-meta">
-                    {locations.length > 0 && (
-                      <span>{locations.length} 个目录</span>
-                    )}
-                    <span
-                      className={
-                        authorized > 0 && !link?.metadata_only
-                          ? "text-[var(--working-fg)]"
-                          : ""
-                      }
-                    >
-                      {!locations.length
-                        ? "未扫描到"
-                        : link?.metadata_only
-                          ? "仅资料关联"
-                          : !authorized
-                            ? "仅发现"
-                            : authorized === locations.length
-                              ? "已授权"
-                              : authorized + " 个已授权"}
-                    </span>
-                  </span>
-                  <ChevronRight size={15} />
-                </button>
-              </article>
-            );
-          })}
-        </div>
+                    <ChevronRight size={15} />
+                  </button>
+                </article>
+              );
+            })}
+          </div>
+        </>
       )}
     </section>
   );
@@ -296,7 +289,10 @@ export function RepositoryDetail({
                   <code className="block break-all text-xs my-1.5 text-[var(--ink-2)]">
                     {c.Path}
                   </code>
-                  <p className="text-xs text-[var(--ink-2)]">
+                  <p
+                    className="rt-access text-xs text-[var(--ink-2)]"
+                    data-granted={!c.DiscoveryOnly}
+                  >
                     {c.DiscoveryOnly ? "仅发现，未授权执行" : "已授权执行"}
                     {c.Sessions > 0 ? " · " + c.Sessions + " 个会话" : ""}
                   </p>

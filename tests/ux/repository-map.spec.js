@@ -289,6 +289,8 @@ for (const width of [390, 1440]) {
         .filter({ hasText: "design-system" });
       await expect(shared).toHaveCount(2);
       await expect(shared.first()).toContainText("1 个已授权");
+      await expect(shared.first()).toContainText("2 个项目共享");
+      expect(await page.locator("main").evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
       await expect(page.getByText(/5 个仓库 · 9 个工作目录/)).toBeVisible();
       await expect(page.locator("main")).not.toContainText("/work/");
       await capture(page, "shared");

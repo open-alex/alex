@@ -1,7 +1,14 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation, useSearch } from "wouter";
-import { BookMarked, ChevronRight, Plus, ScanLine, Search } from "lucide-react";
+import {
+  BookMarked,
+  ChevronRight,
+  Plus,
+  ScanLine,
+  Search,
+  Settings2,
+} from "lucide-react";
 import { api, type Project, type RepoSelection } from "@/api/client";
 import { Button } from "@/components/affect/button-clean";
 import { Dialog } from "@/components/affect/dialog-clean";
@@ -239,9 +246,10 @@ export function RepositoriesPage() {
             </div>
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
               <button
-                className={small + " hover:underline text-left"}
+                className="flex items-center gap-1 text-[13px] text-[var(--ink-2)] hover:underline text-left"
                 onClick={() => show("scan")}
               >
+                <Settings2 size={14} />
                 {state.Nodes?.length
                   ? (state.Automatic ? "每小时更新" : "手动更新") +
                     " · 上次扫描 " +
