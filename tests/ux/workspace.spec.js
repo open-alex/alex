@@ -42,7 +42,7 @@ test("总台查询进度只留一条问答，不开任务也不调用模型，�
   await page.goto("/");
   await input(page).fill("当前任务进度");
   await button(page, "发送").click();
-  await expect(page.getByText(/最近分流/)).toBeVisible();
+  await expect(page.getByText("Alex 的回答", { exact: true })).toBeVisible();
   await button(page, "关闭分流提示").click();
   const kept = (await (await request.get("/api/v1/threads")).json()).threads ?? [];
   expect(kept).toHaveLength(1);

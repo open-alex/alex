@@ -54,8 +54,6 @@ function actionLabel(action?: string): string {
       return "追加至运行中会话";
     case "append_warm":
       return "接续热会话";
-    case "status_reply":
-      return "仅状态快照";
     default:
       return "新建会话";
   }
@@ -136,7 +134,7 @@ export function OverviewPage() {
       setLastRoute(res);
       void qc.invalidateQueries({ queryKey: ["threads"] });
       void qc.invalidateQueries({ queryKey: ["status"] });
-      if (res.route_action !== "status_reply" && res.thread_id) {
+      if (!["status_reply", "stopped"].includes(res.route_action ?? "") && res.thread_id) {
         navigate(`/c/${res.thread_id}`);
       }
     },
@@ -201,7 +199,7 @@ export function OverviewPage() {
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-semibold text-[var(--working-fg)]">
-                    最近分流：{actionLabel(lastRoute.route_action)}
+                    {lastRoute.status_text ? "Alex 的回答" : `最近分流：${actionLabel(lastRoute.route_action)}`}
                   </span>
                   {lastRoute.route_backend && (
                     <Badge size="sm" tone="info">

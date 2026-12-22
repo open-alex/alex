@@ -1080,36 +1080,8 @@ func (h *Hub) tryHandleFeishuSlashCommand(ctx context.Context, ev FeishuInboundE
 			}
 		}
 
-	case "/stop":
-		if !isP2P {
-			replyMD = "请在本人私聊中控制任务。"
-			break
-		}
-		var activeTID domain.ThreadID
-		if h.feishuLive != nil {
-			h.feishuLive.mu.Lock()
-			for tid, t := range h.feishuLive.byThread {
-				if t.target.ChatID != ev.ChatID || t.target.ChatType != chatType || t.target.FeishuThreadID != strings.TrimSpace(ev.ThreadID) {
-					continue
-				}
-				if activeTID != "" {
-					replyMD = "有多个任务正在执行，请在网页中选择要停止的任务。"
-					break
-				}
-				activeTID = tid
-			}
-			h.feishuLive.mu.Unlock()
-		}
-		if replyMD != "" {
-			break
-		}
-		if activeTID == "" {
-			replyMD = "当前没有正在执行的任务。"
-		} else if note, err := h.InterruptThread(ctx, activeTID, "feishu /stop command"); err != nil {
-			replyMD, failure = failureReason(ctx, h, err), err
-		} else {
-			replyMD = note
-		}
+	case "/stop": // the owner's own goes to stopByWords
+		replyMD = "请在本人私聊中控制任务。"
 
 	case "/status":
 		if !isP2P {
@@ -1201,9 +1173,12 @@ func (h *Hub) HandleFeishuInbound(ctx context.Context, ev FeishuInboundEvent) (S
 	switch {
 	case err != nil:
 		res = reply.fail(ctx, cfg, ev, res, err)
+	case res.RouteAction == "stopped":
+		// "继续" picks its conversation from these rows, and what was just
+		// stopped is one. An answer about progress is not.
+		reply.link(ctx, res)
+		fallthrough
 	case res.RouteAction == "status_reply":
-		// "继续" picks its conversation from these rows. A question about
-		// progress is not one, so the row stays without a conversation.
 		reply.say(ctx, FeishuTurnStateCompleted, res.ThreadID, res.StatusText)
 	default:
 		reply.follow(ctx, cfg, res)
@@ -1233,8 +1208,15 @@ func (h *Hub) startFromFeishu(ctx context.Context, cfg domain.FeishuConfig, ev F
 		if _, p, e := h.resolveAgentAndPersona(ctx, "", persona); e != nil || p.Name != persona || domain.ComputeHash(feishuOwnerBinding(bot.cfg), string(p.ID)) != bot.scope {
 			return SendResult{}, errors.New("这个机器人用的角色改过或不在了，请到网页核对后再发一次")
 		}
-	} else if text, err := h.tryHandleFeishuSlashCommand(ctx, ev, cfg); text != "" {
-		return SendResult{RouteAction: "status_reply", RouteReason: "feishu slash command handled", StatusText: text}, err
+	} else if ev.ChatType == "p2p" && ev.MsgType == "text" {
+		if res, handled, err := stopByWords(ctx, h, SendRequest{Channel: "feishu", Prompt: ev.Text, ExternalMsgID: ev.MessageID, ownerBinding: binding, feishuRoute: &reply.route}); handled {
+			return res, err
+		}
+	}
+	if bot == nil {
+		if text, err := h.tryHandleFeishuSlashCommand(ctx, ev, cfg); text != "" {
+			return SendResult{RouteAction: "status_reply", RouteReason: "feishu slash command handled", StatusText: text}, err
+		}
 	}
 
 	userText := strings.TrimSpace(ev.Text)

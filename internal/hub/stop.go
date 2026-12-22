@@ -7,8 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"slices"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
@@ -140,6 +143,120 @@ func offline(ctx context.Context, h *Hub, node domain.NodeID) string {
 		name = n.Name
 	}
 	return "设备 " + name + " 不在线"
+}
+
+// A clause that says stop and nothing else. "停掉 nginx" is work. The softer
+// ways to say it, in the group, may also answer something Alex asked.
+var stopClause = regexp.MustCompile(`^(?:alex|你|先|快|请|都|全部?|赶紧|马上|立刻|麻烦|帮我|把(?:它|任务|[这那]个(?:任务)?))*` +
+	`(?:(?:停|暂停)(?:[一1]?下|一停|下来|止|掉|手)?|中断|stop|((?:别|不要|不用|不必)(?:再)?(?:做|跑|干|弄|搞|继续)了?))(?:(?:现在|当前|手头|[这那]个)?的?(?:任务|执行))?(?:吧|啊|哦|了)?$`)
+
+func asksToStop(text string) (yes, soft bool) {
+	for _, clause := range strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return unicode.IsPunct(r) || unicode.IsSymbol(r) }) {
+		clause = strings.Join(strings.Fields(clause), "")
+		if clause == "alex" {
+			continue
+		}
+		m := stopClause.FindStringSubmatch(clause)
+		if m == nil {
+			return false, false
+		}
+		yes, soft = true, soft || m[1] != ""
+	}
+	return yes, soft
+}
+
+// stopByWords carries out a sentence that only says stop. Said in a
+// conversation it means that one. Said elsewhere it means the one task that is
+// running; if there are more, none is stopped and the owner picks. It leaves the
+// sentence alone if nothing runs that it could mean.
+func stopByWords(ctx context.Context, h *Hub, req SendRequest) (res SendResult, handled bool, err error) {
+	yes, soft := asksToStop(req.Prompt)
+	if !yes || len(req.AssetIDs) != 0 {
+		return res, false, nil
+	}
+	running, err := h.store.LiveTurns(ctx, req.ThreadID)
+	if err != nil {
+		return res, true, err
+	}
+	var threads []domain.ThreadID
+	for _, d := range running {
+		if !slices.Contains(threads, d.Item.ThreadID) {
+			threads = append(threads, d.Item.ThreadID)
+		}
+	}
+	others := 0
+	if route := req.feishuRoute; route != nil {
+		here, err := h.store.ListFeishuBotThreads(ctx, route.ChatID, route.ChatType, route.FeishuThreadID, route.OwnerScope, route.BotScope, 20)
+		if err != nil {
+			return res, true, err
+		}
+		local := slices.DeleteFunc(slices.Clone(threads), func(id domain.ThreadID) bool {
+			return !slices.ContainsFunc(here, func(th domain.Thread) bool { return th.ID == id })
+		})
+		// The owner's sentence in this chat is about what was started here, if anything was.
+		if len(local) == 1 || !h.verifiedOwner(ctx, req.ownerBinding) {
+			others = len(threads) - len(local)
+			threads = local
+		}
+	}
+	switch {
+	case len(threads) == 1:
+		res, err = stopNamed(ctx, h, req, threads[0], others)
+		return res, true, err
+	case len(threads) == 0 && (soft || req.ThreadID != ""):
+		return res, false, nil
+	}
+	answer := "现在没有在跑的任务。"
+	if len(threads) > 1 {
+		if answer, err = askWhichToStop(ctx, h, threads); err != nil {
+			return res, true, err
+		}
+	}
+	if req.feishuRoute != nil { // the chat itself keeps both sentences
+		return SendResult{RouteAction: "status_reply", StatusText: answer}, true, nil
+	}
+	if req.ThreadID, err = dailyThread(ctx, h, req, h.verifiedOwner(ctx, req.ownerBinding)); err == nil {
+		res, err = h.receipt(ctx, req, "", answer)
+	}
+	res.RouteAction = "status_reply"
+	return res, true, err
+}
+
+// stopNamed keeps the sentence in the conversation it stops.
+func stopNamed(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID, others int) (SendResult, error) {
+	th, err := h.store.GetThread(ctx, tid)
+	if err != nil {
+		return SendResult{}, err
+	}
+	if _, err = h.store.AppendMessage(ctx, domain.Message{ChatID: th.ChatID, ThreadID: tid, SenderType: "user", SenderID: req.Channel, Direction: "inbound", Content: req.Prompt, ExternalMsgID: req.ExternalMsgID}); err != nil {
+		return SendResult{}, err
+	}
+	res := SendResult{ChatID: th.ChatID, ThreadID: tid, RouteAction: "stopped"}
+	res.StatusText, err = h.InterruptThread(ctx, tid, "said")
+	if err != nil {
+		res.StatusText = ""
+		return res, err
+	}
+	if req.ThreadID == "" {
+		res.StatusText = "停的是「" + plainLabel(cleanThreadTitle(th.Title), 48) + "」。" + res.StatusText
+	}
+	if others > 0 {
+		res.StatusText += fmt.Sprintf("另外还有 %d 件在跑，没有动。", others)
+	}
+	return res, nil
+}
+
+func askWhichToStop(ctx context.Context, h *Hub, threads []domain.ThreadID) (string, error) {
+	var text strings.Builder
+	fmt.Fprintf(&text, "有 %d 件在跑，不确定你说的是哪一件，都没有停。点开要停的那件，再点停止：\n", len(threads))
+	for _, id := range threads {
+		th, err := h.store.GetThread(ctx, id)
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(&text, "\n- [%s](%s/c/%s)", plainLabel(cleanThreadTitle(th.Title), 48), webBase(h), id)
+	}
+	return text.String(), nil
 }
 
 // settleStop reads whether the owner stopped the turn that is ending, and

@@ -612,7 +612,7 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 	for i, th := range threads {
 		recent := i == 0 && req.feishuRoute != nil && req.feishuRoute.ChatType == "p2p" && h.now().Sub(th.UpdatedAt) <= feishuWarmWindow
 		if recent {
-			cut = afterCut(ctx, h, th.ID)
+			cut = afterStop(ctx, h, th.ID) // "停一下" may be a moment ago
 		}
 		sess, err := h.store.GetLatestSessionByThread(ctx, th.ID)
 		if err == nil && sess.Status == domain.SessionDetachedExternal {
@@ -623,7 +623,7 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 			if err != nil {
 				return SendResult{}, err
 			}
-			if ch.ExternalChatID != req.ExternalChatID || (domain.IsExternalTrustDomain(req.ExternalChatID) && ch.TrustDomain != req.ExternalChatID) {
+			if !pageConversation(ctx, h, req, th) && (ch.ExternalChatID != req.ExternalChatID || (domain.IsExternalTrustDomain(req.ExternalChatID) && ch.TrustDomain != req.ExternalChatID)) {
 				continue
 			}
 			// Explicit and topical matches can steer a running turn as before.
@@ -694,6 +694,9 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 			}
 		}
 		req.ThreadID = score.ThreadID
+		if err := asOnPage(ctx, h, &req); err != nil {
+			return SendResult{}, err
+		}
 	}
 	res, err := h.Send(ctx, req)
 	if err != nil {

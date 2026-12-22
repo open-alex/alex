@@ -210,11 +210,12 @@ func (s *Store) ClearStop(ctx context.Context, id string) error {
 	return err
 }
 
-// LiveTurns lists what a conversation still has queued or running. A lost
-// dispatch can stay "sent" for good, so its session has the last word.
+// LiveTurns lists what a conversation still has queued or running, or every
+// conversation if tid is empty. A lost dispatch can stay "sent" for good, so
+// its session has the last word.
 func (s *Store) LiveTurns(ctx context.Context, tid domain.ThreadID) ([]Delivery, error) {
 	rows, err := s.reader.QueryContext(ctx, `SELECT i.item,i.source,i.delivery FROM sessions s JOIN instructions i ON i.session_id=s.id
- WHERE s.thread_id=? AND i.delivery IN ('queued','sent') AND i.status='in_flight'
+ WHERE (?1='' OR s.thread_id=?1) AND i.delivery IN ('queued','sent') AND i.status='in_flight'
  AND (i.delivery='queued' OR s.status IN ('starting','running','waiting_approval') OR json_extract(i.item,'$.stop_requested_at') IS NOT NULL)
  AND NOT EXISTS (SELECT 1 FROM instructions n WHERE n.session_id=s.id AND n.delivery='sent' AND n.status='in_flight' AND n.rowid>i.rowid)
  ORDER BY i.rowid`, tid)

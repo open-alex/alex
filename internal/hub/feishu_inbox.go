@@ -52,11 +52,15 @@ func takeFeishuReply(ctx context.Context, h *Hub, cfg domain.FeishuConfig, ev Fe
 	return r, err
 }
 
-// follow shows the work that was started and answers when it ends.
-func (r *feishuReply) follow(ctx context.Context, cfg domain.FeishuConfig, res SendResult) {
+func (r *feishuReply) link(ctx context.Context, res SendResult) {
 	if err := r.h.store.LinkOutbox(context.WithoutCancel(ctx), r.id, res.ChatID, res.ThreadID); err != nil {
 		feishuLog("消息 %s 没有关联到对话 %s: %v", r.route.ReplyTo, res.ThreadID, err)
 	}
+}
+
+// follow shows the work that was started and answers when it ends.
+func (r *feishuReply) follow(ctx context.Context, cfg domain.FeishuConfig, res SendResult) {
+	r.link(ctx, res)
 	if rich, ok := r.client.(FeishuRichClient); ok {
 		r.target.ThreadID = string(res.ThreadID)
 		r.h.feishuLive.StartTurn(ctx, rich, res, r.target, cfg.ShowProcessEnabled() && !r.target.Restricted, r.id)
@@ -142,6 +146,7 @@ func closeFeishuTurn(ctx context.Context, h *Hub, thread domain.ThreadID, sessio
 }
 
 const (
+	feishuNeverStarted       = "Alex 刚才重启，这条没处理完。请再发一次。"
 	feishuResultUnknown      = "没做完就断了，执行结果未确认，不会自动重做。先核对做到了哪一步，要接着做就说「继续」。"
 	feishuGroupResultUnknown = "没做完就断了，执行结果未确认，不会自动重做。要接着做，请再 @ 我说一次。"
 )
@@ -173,7 +178,7 @@ func answerCutOff(ctx context.Context, h *Hub) {
 func cutOffAnswer(ctx context.Context, h *Hub, row domain.OutboxEntry, group bool) (string, error) {
 	msg, err := h.store.GetMessageByExternalID(ctx, strings.TrimPrefix(row.IdempotencyKey, "feishu-reply-"))
 	if errors.Is(err, sql.ErrNoRows) {
-		return "Alex 刚才重启，这条没处理完。请再发一次。", nil
+		return feishuNeverStarted, nil
 	}
 	if err != nil {
 		return "", err
@@ -191,6 +196,13 @@ func cutOffAnswer(ctx context.Context, h *Hub, row domain.OutboxEntry, group boo
 	open, err := h.store.OpenDeliveries(ctx)
 	if err != nil || slices.ContainsFunc(open, func(d store.Delivery) bool { return d.Item.ThreadID == msg.ThreadID }) {
 		return "", err
+	}
+	var handedOver bool
+	if err := h.store.Reader().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM instructions WHERE json_extract(item,'$.input_message_id')=?)`, msg.ID).Scan(&handedOver); err != nil {
+		return "", err
+	}
+	if !handedOver {
+		return feishuNeverStarted, nil
 	}
 	if group {
 		return feishuGroupResultUnknown, nil

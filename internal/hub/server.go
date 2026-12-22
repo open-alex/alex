@@ -665,7 +665,7 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 		}
 	}
 
-	if req.feishuRoute != nil && th.ChatID != chat.ID {
+	if req.feishuRoute != nil && th.ChatID != chat.ID && !pageConversation(ctx, h, req, th) {
 		return SendResult{}, fmt.Errorf("feishu thread outside chat")
 	}
 	if iso == domain.IsolationL1 {

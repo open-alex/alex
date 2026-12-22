@@ -178,18 +178,18 @@ func (s *Store) ListFeishuBotThreads(ctx context.Context, chatID, chatType, topi
 		return nil, nil
 	}
 	return s.queryThreads(ctx, `SELECT `+threadColumns+` FROM threads
-	WHERE chat_id IN (SELECT id FROM chats WHERE channel='feishu') AND id IN (
+	WHERE (?4<>'' OR chat_id IN (SELECT id FROM chats WHERE channel='feishu')) AND id IN (
 		SELECT thread_id FROM outbox
 		WHERE channel='feishu' AND thread_id <> ''
 		GROUP BY thread_id
 		HAVING MIN(CASE WHEN json_valid(payload_json) THEN
-			CASE WHEN json_extract(payload_json,'$.chat_id')=?
-			 AND json_extract(payload_json,'$.chat_type')=?
-			 AND COALESCE(json_extract(payload_json,'$.feishu_thread_id'),'')=?
-			 AND COALESCE(json_extract(payload_json,'$.owner_scope'),'') IN ('',?) AND COALESCE(json_extract(payload_json,'$.bot_scope'),'')=?
+			CASE WHEN json_extract(payload_json,'$.chat_id')=?1
+			 AND json_extract(payload_json,'$.chat_type')=?2
+			 AND COALESCE(json_extract(payload_json,'$.feishu_thread_id'),'')=?3
+			 AND COALESCE(json_extract(payload_json,'$.owner_scope'),'') IN ('',?4) AND COALESCE(json_extract(payload_json,'$.bot_scope'),'')=?5
 			 THEN 1 ELSE 0 END
 			ELSE 0 END)=1
-	) ORDER BY rtrim(updated_at,'Z') DESC, rowid DESC LIMIT ?`, chatID, chatType, topicID, ownerScope, botScope, limit)
+	) ORDER BY rtrim(updated_at,'Z') DESC, rowid DESC LIMIT ?6`, chatID, chatType, topicID, ownerScope, botScope, limit)
 }
 
 // ListFeishuGroups returns the groups the main bot was mentioned in, latest

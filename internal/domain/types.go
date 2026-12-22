@@ -569,7 +569,7 @@ type RouterConfig struct {
 
 // RouteDecision captures how the Intake Router classified a user message.
 type RouteDecision struct {
-	Action     string    `json:"action"` // "new_session" | "append_warm" | "steer_running" | "status_reply"
+	Action     string    `json:"action"` // "new_session" | "append_warm" | "steer_running" | "status_reply" | "stopped"
 	ThreadID   ThreadID  `json:"thread_id,omitempty"`
 	Confidence float64   `json:"confidence"`
 	Backend    string    `json:"backend"`

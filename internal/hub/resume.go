@@ -136,3 +136,31 @@ func cutOn(ctx context.Context, h *Hub, tid domain.ThreadID) (domain.NodeID, err
 	}
 	return "", err
 }
+
+// pageConversation tells whether a conversation the owner began on the page is
+// going on in the owner's private chat. Stopping it there brought it along.
+func pageConversation(ctx context.Context, h *Hub, req SendRequest, th domain.Thread) bool {
+	if req.feishuRoute == nil || req.feishuRoute.ChatType != "p2p" || !h.verifiedOwner(ctx, req.ownerBinding) || !h.localProfileAllowed(ctx, th) {
+		return false
+	}
+	chat, err := h.store.GetChat(ctx, th.ChatID)
+	return err == nil && chat.Channel != "feishu"
+}
+
+// asOnPage goes on with the device, program and permission the conversation has
+// on the page. The Feishu defaults would start a new session without its memory.
+func asOnPage(ctx context.Context, h *Hub, req *SendRequest) error {
+	th, err := h.store.GetThread(ctx, req.ThreadID)
+	if err != nil || !pageConversation(ctx, h, *req, th) {
+		return err
+	}
+	last, err := h.store.GetLatestSessionByThread(ctx, th.ID)
+	if err != nil {
+		return err
+	}
+	if last.PermissionMode == domain.PermBypass {
+		return refusal("这条对话设成了不用审批，请到网页上接着说")
+	}
+	req.Tier, req.PermissionMode = "", last.PermissionMode
+	return nil
+}

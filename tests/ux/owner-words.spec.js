@@ -71,9 +71,16 @@ test("长任务在跑时回首页说“停一下”，停下的是那件任务",
   await say(page, "整理值班手册 [FAKE:SLOW]");
   await expect(button(page, "中断执行")).toBeVisible();
   await say(page, "停一下");
+  await expect(page.locator("[data-route-banner]")).toContainText("停的是「整理值班手册");
+  await capture(page, "stopped");
   const list = await threads(request);
-  if (list.length === 1) await cutShort(request, list[0].ID);
-  await knownGap("A2", () => expect(list).toHaveLength(1));
+  expect(list).toHaveLength(1);
+  await expect.poll(async () => (await threads(request))[0].Status).toBe("interrupted");
+  await page.goto("/c/" + list[0].ID);
+  await expect(page.locator("main").getByText("停一下", { exact: true })).toBeVisible();
+  await expect(button(page, "中断执行")).toHaveCount(0);
+  await say(page, "停一下");
+  await expect(page.locator("[data-route-banner]")).toContainText("现在没有在跑的任务。");
 });
 
 test("登录页和支付页是两件事，分在两条对话里", async ({ page }) => {

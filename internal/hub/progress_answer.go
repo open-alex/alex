@@ -89,29 +89,35 @@ func answerProgress(ctx context.Context, h *Hub, req SendRequest, mid domain.Mis
 		kept = "截至 " + now.Format("01-02 15:04") + "\n\n" + answer
 	}
 	if req.ThreadID == "" {
-		ag, per, err := h.EnsureDefaults(ctx)
-		if err != nil {
-			return SendResult{}, err
-		}
-		chat := domain.Chat{Channel: cmp.Or(req.Channel, "cli"), ExternalChatID: progressChat, AgentID: ag.ID, PersonaID: per.ID}
-		if !owner {
-			chat.ExternalChatID += ":unverified"
-		}
-		if chat, err = h.store.UpsertChat(ctx, chat); err != nil {
-			return SendResult{}, err
-		}
-		day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
-		req.ThreadID, err = h.store.DailyThread(ctx, domain.Thread{
-			ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, Title: "问进度 · " + now.Format("01-02"),
-			Status: "completed", SlotState: domain.SlotReleased, CreatedAt: now, UpdatedAt: now,
-		}, day)
-		if err != nil {
+		var err error
+		if req.ThreadID, err = dailyThread(ctx, h, req, owner); err != nil {
 			return SendResult{}, err
 		}
 	}
 	res, err := h.receipt(ctx, req, mid, kept)
 	res.RouteAction, res.StatusText = "status_reply", answer
 	return res, err
+}
+
+// dailyThread keeps a day's questions that belong to no conversation.
+func dailyThread(ctx context.Context, h *Hub, req SendRequest, owner bool) (domain.ThreadID, error) {
+	now := h.now().Local()
+	ag, per, err := h.EnsureDefaults(ctx)
+	if err != nil {
+		return "", err
+	}
+	chat := domain.Chat{Channel: cmp.Or(req.Channel, "cli"), ExternalChatID: progressChat, AgentID: ag.ID, PersonaID: per.ID}
+	if !owner {
+		chat.ExternalChatID += ":unverified"
+	}
+	if chat, err = h.store.UpsertChat(ctx, chat); err != nil {
+		return "", err
+	}
+	day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	return h.store.DailyThread(ctx, domain.Thread{
+		ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, Title: "问进度 · " + now.Format("01-02"),
+		Status: "completed", SlotState: domain.SlotReleased, CreatedAt: now, UpdatedAt: now,
+	}, day)
 }
 
 func conversationsSummary(threads []domain.Thread) string {
