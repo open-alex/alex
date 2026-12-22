@@ -119,6 +119,7 @@ type sessionAccess struct {
 	socket     *UDSServer
 	roots      []string
 	readOnly   bool
+	stopped    bool // the owner asked for this turn to end
 	checkpoint bool
 	change     *protocol.ProjectChange
 }
@@ -495,12 +496,14 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 			return nil
 		}
 		dup, err := d.journal.TryRecordInboundCommand(ctx, p.CommandID, string(p.SessionID), protocol.MethodInterruptTurn)
-		if err != nil || dup {
-			return nil
+		if err == nil && !dup {
+			err = d.interrupt(ctx, p.SessionID)
 		}
-		if ad := d.adapterForSession(p.SessionID); ad != nil {
-			_ = ad.Interrupt(ctx, p.SessionID)
+		reply := protocol.WireMessage{ID: msg.ID, Result: json.RawMessage(`{"ok":true}`)}
+		if err != nil {
+			reply = protocol.WireMessage{ID: msg.ID, Error: &protocol.WireError{Code: -32003, Message: err.Error()}}
 		}
+		return d.writeWire(ctx, c, reply)
 
 	case protocol.MethodResolveApproval:
 		var p protocol.ResolveApprovalParams
@@ -753,6 +756,21 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		})
 	}
 	return nil
+}
+
+func (d *Daemon) interrupt(ctx context.Context, sid domain.SessionID) error {
+	d.mu.Lock()
+	a, running := d.access[sid]
+	if running {
+		a.stopped = true
+		d.access[sid] = a
+	}
+	ad := d.cfg.Adapters[a.harness]
+	d.mu.Unlock()
+	if !running || ad == nil {
+		return errors.New("这轮任务没有在这台设备上运行")
+	}
+	return ad.Interrupt(ctx, sid)
 }
 
 func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandParams) {
@@ -1066,8 +1084,10 @@ func (d *Daemon) recordAndSend(ctx context.Context, sessionID domain.SessionID, 
 	d.mu.Lock()
 	id := d.activeCommands[sessionID]
 	canResume := d.access[sessionID].checkpoint
+	stopped := false
 	if eventType == protocol.EventSessionCompleted || eventType == protocol.EventSessionError {
 		if a, ok := d.access[sessionID]; ok {
+			stopped = a.stopped
 			_ = a.socket.Close()
 			delete(d.access, sessionID)
 		}
@@ -1082,6 +1102,9 @@ func (d *Daemon) recordAndSend(ctx context.Context, sessionID domain.SessionID, 
 			}
 			if strings.HasPrefix(id, "mbx_") {
 				data["mission_item_id"] = id
+			}
+			if stopped {
+				data["stopped"] = true
 			}
 		}
 	}
