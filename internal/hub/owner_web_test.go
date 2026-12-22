@@ -942,7 +942,11 @@ func TestOtherSendersInFeishuAndDeliveryScope(t *testing.T) {
 		{"别的机器人的私聊", FeishuInboundEvent{ChatID: "oc_bot", ChatType: "p2p", SenderID: "ou_owner", ownerBinding: feishuOwnerBinding(botCfg), bot: bot}, false},
 		{"别的机器人的群", FeishuInboundEvent{ChatID: "oc_group", ChatType: "group", SenderID: "ou_owner", ownerBinding: dm, IsMention: true, bot: bot}, false},
 	} {
-		tc.ev.MessageID, tc.ev.MsgType, tc.ev.Text = "om_"+tc.name, "text", "怎么样了"
+		at := ""
+		if tc.ev.IsMention {
+			at = "@_user_1 " // what Feishu puts where a group mentions the bot
+		}
+		tc.ev.MessageID, tc.ev.MsgType, tc.ev.Text = "om_"+tc.name, "text", at+"怎么样了"
 		res, e := h.HandleFeishuInbound(ctx, tc.ev)
 		if tc.ev.SenderID != "ou_owner" {
 			if e != nil || res.StatusText != "" || res.ThreadID != "" {
@@ -953,7 +957,7 @@ func TestOtherSendersInFeishuAndDeliveryScope(t *testing.T) {
 		if e != nil || res.StatusText == "" || strings.Contains(res.StatusText, privateGoal) != tc.want {
 			t.Errorf("%s: %+v %v", tc.name, res, e)
 		}
-		tc.ev.MessageID, tc.ev.Text = tc.ev.MessageID+"2", "新任务，整理一下日志"
+		tc.ev.MessageID, tc.ev.Text = tc.ev.MessageID+"2", at+"新任务，整理一下日志"
 		if _, e = h.HandleFeishuInbound(ctx, tc.ev); e != nil {
 			t.Fatal(tc.name, e)
 		}

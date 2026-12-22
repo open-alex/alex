@@ -1151,6 +1151,11 @@ func (h *Hub) startFromFeishu(ctx context.Context, cfg domain.FeishuConfig, ev F
 	}
 
 	userText := strings.TrimSpace(ev.Text)
+	// A group mentions the bot in front of the sentence. An @ and nothing else
+	// points at the messages before it, so that one stays.
+	if said := feishuMentionPrefixRe.ReplaceAllString(userText, ""); said != "" {
+		userText = said
+	}
 	if ev.MsgType == "audio" || ev.MsgType == "media" {
 		userText = "[飞书语音消息暂未启用 ASR 转写，请发送文字]"
 	}
