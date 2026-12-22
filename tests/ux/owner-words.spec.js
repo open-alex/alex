@@ -108,5 +108,5 @@ test("说过的话，用里面的词能搜回来", async ({ page }) => {
   expect(await finds("请先回滚再部署"), "整段原话要能搜到").toBe(true);
   const missed = [];
   for (const word of ["回滚", "部署", "v0.2", "foo-bar"]) if (!(await finds(word))) missed.push(word);
-  await knownGap("A10", () => expect(missed).toEqual([]));
+  expect(missed).toEqual([]);
 });

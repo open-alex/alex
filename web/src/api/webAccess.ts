@@ -143,6 +143,10 @@ export async function hubRequest(path: string, init: RequestInit = {}) {
       redirect: "error" as const,
       cache: "no-store" as const,
     }),
+  }).catch((error: unknown) => {
+    // 主动取消的照原样抛出；连不上时浏览器只给一句英文。
+    if (error instanceof TypeError) throw new Error("没有连上 Alex，请检查网络后再试");
+    throw error;
   });
   if (
     response.status === 403 &&

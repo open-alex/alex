@@ -19,6 +19,8 @@ import { TelemetryPage } from "@/pages/TelemetryPage";
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: { staleTime: 2000, retry: 1 },
+    // 断网时马上报错。默认会先攒着，等网络恢复再执行，那时页面上已经是别的对话。
+    mutations: { networkMode: "always" },
   },
 });
 

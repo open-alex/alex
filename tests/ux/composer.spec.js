@@ -8,6 +8,7 @@ const boxes = [
   { name: "对话页", path: "/c", sendName: "发送消息" },
 ];
 const HINT = "回车发送，Shift+回车换行";
+const FAILED = "没有连上 Alex，请检查网络后再试";
 const SEND = /\/api\/v1\/(chat|intake)\/send$/;
 const box = (page) => page.locator("main textarea:visible");
 const button = (page, name) => page.getByRole("button", { name, exact: true });
@@ -144,13 +145,15 @@ for (const { name, path, sendName } of boxes) {
     const prompts = sends(page);
     await page.goto(path);
     await box(page).fill("别弄丢我");
-    // 只告诉页面断网了，这样还能刷新。断网时按下的发送先攒着，没有真的发出去。
+    // 只断发送这一个请求，这样还能刷新。
+    await page.route(SEND, (r) => r.abort("internetdisconnected"), { times: 1 });
     await page.evaluate(() => window.dispatchEvent(new Event("offline")));
     await box(page).press("Enter");
-    await expect(button(page, sendName)).toBeDisabled();
+    await expect(page.getByText(FAILED)).toBeVisible();
+    await expect(button(page, sendName)).toBeEnabled();
     await page.reload();
     await expect(box(page)).toHaveValue("别弄丢我");
-    expect(prompts).toEqual([]);
+    prompts.length = 0;
 
     let arrived;
     await page.route(SEND, (r) => { arrived = r.fetch(); }, { times: 1 });
@@ -279,4 +282,32 @@ test("发送还没返回就离开又回来，按钮是灰的，再按回车也�
   await expect(answer(page, "只要一次")).toBeVisible();
   await expect(box(page)).toHaveValue("");
   expect(prompts).toEqual(["只要一次"]);
+});
+
+test("断网时按了发送再换到别的对话，恢复网络后不会把那边写到一半的话发出去", async ({ page, request }) => {
+  const [first, second] = [await start(request, "第一组"), await start(request, "第二组")];
+  const open = async (text) => {
+    await page.getByRole("link", { name: text }).first().click();
+    await expect(answer(page, text)).toBeVisible();
+  };
+  // 两条都打开过，断网时才都能写。
+  await page.goto("/c");
+  await open("第二组");
+  await open("第一组");
+  await page.route(SEND, (r) => r.abort("internetdisconnected"));
+  await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+  await box(page).fill("给第一组的话");
+  await box(page).press("Enter");
+  await expect(page.getByText(FAILED)).toBeVisible();
+  await open("第二组");
+  await expect(page).toHaveURL("/c/" + second);
+  await box(page).fill("第二组写到一半");
+  await page.unroute(SEND);
+  const prompts = sends(page);
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await page.waitForTimeout(1000);
+  expect(prompts).toEqual([]);
+  await expect(box(page)).toHaveValue("第二组写到一半");
+  await page.goto("/c/" + first);
+  await expect(box(page)).toHaveValue("给第一组的话");
 });
