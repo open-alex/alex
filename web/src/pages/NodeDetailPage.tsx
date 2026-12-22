@@ -55,7 +55,7 @@ function sessionStatusMeta(status?: string): {
     case "outcome_unknown":
       return { label: "结果未知", tone: "warning" };
     case "interrupted":
-      return { label: "已中断", tone: "neutral" };
+      return { label: "已停止", tone: "neutral" };
     case "detached_external":
       return { label: "已接管", tone: "neutral" };
     default:

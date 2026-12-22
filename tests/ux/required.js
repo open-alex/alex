@@ -56,6 +56,7 @@ export default class RequiredFlows {
       "restart.spec.js": 2,
       "feishu-chat.spec.js": 3,
       "chat.spec.js": 5,
+      "stop.spec.js": 9,
       "channels.spec.js": 7,
       "pairing.spec.js": 1,
       "projects.spec.js": 5,

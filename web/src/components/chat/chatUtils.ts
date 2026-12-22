@@ -430,6 +430,8 @@ export function statusLabelZh(status?: string): string {
       return "已完成";
     case "failed":
       return "失败";
+    case "interrupted":
+      return "已停止";
     case "outcome_unknown":
       return "已中断";
     case "detached_external":
