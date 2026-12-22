@@ -1,6 +1,6 @@
 import { WrapText } from "lucide-react";
 import { useState, type ComponentPropsWithoutRef } from "react";
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { CodeBlock } from "@/components/affect/code-block-clean";
 
@@ -99,6 +99,45 @@ function ResultLink({ href, children, title }: ComponentPropsWithoutRef<"a">) {
   );
 }
 
+// Defined once: a component created while rendering is a new one every time, and code
+// blocks would lose their scroll position and line wrap whenever the page updates.
+const components: Components = {
+  a: ResultLink,
+  pre({ children }) {
+    return <>{children}</>;
+  },
+  code({ className, children, ...rest }: ComponentPropsWithoutRef<"code">) {
+    const raw = String(children ?? "").replace(/\n$/, "");
+    const match = /language-([\w-]+)/.exec(className ?? "");
+    const isBlock = Boolean(match) || raw.includes("\n") || raw.length > 100;
+    if (!isBlock) {
+      return (
+        <code className={className} {...rest}>
+          {children}
+        </code>
+      );
+    }
+    const lang =
+      match?.[1] ??
+      (raw.trim().startsWith("{") || raw.trim().startsWith("[")
+        ? "json"
+        : undefined);
+    return <WrappableCodeBlock code={raw} language={lang} />;
+  },
+  table({ children }) {
+    return (
+      <div className="my-2 w-full overflow-x-auto rounded-lg border border-[var(--border)] bg-[var(--card)]">
+        <table>{children}</table>
+      </div>
+    );
+  },
+};
+// A saved report should never pull in remote tracking pixels.
+const evidenceComponents: Components = {
+  ...components,
+  img: ({ alt }) => <span>{alt || "图片"}</span>,
+};
+
 export function MarkdownMessage({
   content,
   evidence = false,
@@ -110,50 +149,7 @@ export function MarkdownMessage({
     <div className="alex-codex-prose min-w-0 max-w-full">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
-        components={{
-          a: ResultLink,
-          // A saved report should never pull in remote tracking pixels.
-          ...(evidence
-            ? {
-                img: ({ alt }: { alt?: string }) => (
-                  <span>{alt || "图片"}</span>
-                ),
-              }
-            : {}),
-          pre({ children }) {
-            return <>{children}</>;
-          },
-          code({
-            className,
-            children,
-            ...rest
-          }: ComponentPropsWithoutRef<"code">) {
-            const raw = String(children ?? "").replace(/\n$/, "");
-            const match = /language-([\w-]+)/.exec(className ?? "");
-            const isBlock =
-              Boolean(match) || raw.includes("\n") || raw.length > 100;
-            if (!isBlock) {
-              return (
-                <code className={className} {...rest}>
-                  {children}
-                </code>
-              );
-            }
-            const lang =
-              match?.[1] ??
-              (raw.trim().startsWith("{") || raw.trim().startsWith("[")
-                ? "json"
-                : undefined);
-            return <WrappableCodeBlock code={raw} language={lang} />;
-          },
-          table({ children }) {
-            return (
-              <div className="my-2 w-full overflow-x-auto rounded-lg border border-[var(--border)] bg-[var(--card)]">
-                <table>{children}</table>
-              </div>
-            );
-          },
-        }}
+        components={evidence ? evidenceComponents : components}
       >
         {content}
       </ReactMarkdown>

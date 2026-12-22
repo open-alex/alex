@@ -10,6 +10,33 @@ async function select(page, name, option) {
   await page.getByRole("combobox", { name }).click();
   await page.getByRole("option", { name: option }).click();
 }
+async function ask(page, text) {
+  await input(page).fill(text);
+  await button(page, "发送消息").click();
+}
+// Writes the lines into the open conversation, mine and the assistant's in turn.
+function addTalk(page, hubHome, lines) {
+  const thread = new URL(page.url()).pathname.split("/").pop();
+  const db = new DatabaseSync(join(hubHome, "alex.db"));
+  try {
+    const add = db.prepare("INSERT INTO messages(id,thread_id,sender_type,sender_id,direction,content,created_at) VALUES(?,?,?,?,?,?,?)");
+    lines.forEach((text, i) => {
+      const mine = i % 2 === 0;
+      add.run("msg_long" + i, thread, mine ? "user" : "assistant", mine ? "web" : "fake", mine ? "inbound" : "outbound",
+        text, new Date(Date.now() + i).toISOString());
+    });
+  } finally {
+    db.close();
+  }
+  return thread;
+}
+async function searchFor(page, words) {
+  if (page.viewportSize().width === 390) {
+    await button(page, "更多页面").click();
+    await button(page, "搜索").click();
+  } else await page.keyboard.press("Control+k");
+  await page.getByPlaceholder(/搜索历史消息/).fill(words);
+}
 
 test("总台查询进度不建对话，直派任务后可在总台处理审批", async ({ page, request }) => {
   await page.goto("/");
@@ -106,28 +133,12 @@ for (const width of [390, 1440])
   test(width + "px 点开长对话中间的一句，停在那句，前后都能翻", async ({ page, hubHome }) => {
     await page.setViewportSize({ width, height: 844 });
     await page.goto("/c");
-    await input(page).fill("开个长对话");
-    await button(page, "发送消息").click();
+    await ask(page, "开个长对话");
     await expect(page.getByText(/ack: 开个长对话/)).toBeVisible();
-    const thread = new URL(page.url()).pathname.split("/").pop();
-    const db = new DatabaseSync(join(hubHome, "alex.db"));
-    try {
-      const add = db.prepare("INSERT INTO messages(id,thread_id,sender_type,sender_id,direction,content,created_at) VALUES(?,?,?,?,?,?,?)");
-      for (let i = 0; i < 240; i++) {
-        const mine = i % 2 === 0;
-        add.run("msg_long" + i, thread, mine ? "user" : "assistant", mine ? "web" : "fake", mine ? "inbound" : "outbound",
-          "第 " + i + " 句。" + (i === 120 || i === 121 ? "支付页的加载动画卡住了。" : "") + "这里多说几行，让每条都占一点高度。".repeat(4),
-          new Date(Date.now() + i).toISOString());
-      }
-    } finally {
-      db.close();
-    }
+    const thread = addTalk(page, hubHome, Array.from({ length: 240 }, (_, i) =>
+      "第 " + i + " 句。" + (i === 120 || i === 121 ? "支付页的加载动画卡住了。" : "") + "这里多说几行，让每条都占一点高度。".repeat(4)));
     const open = async (words, i) => {
-      if (width === 390) {
-        await button(page, "更多页面").click();
-        await button(page, "搜索").click();
-      } else await page.keyboard.press("Control+k");
-      await page.getByPlaceholder(/搜索历史消息/).fill(words);
+      await searchFor(page, words);
       const hit = page.getByRole("option").filter({ hasText: "第 " + i + " 句" });
       await expect(hit).toBeInViewport();
       await capture(page, "hits-" + i);
@@ -154,6 +165,53 @@ for (const width of [390, 1440])
     await button(page, "返回最新对话").click();
     await expect(page.getByText(/^第 239 句/)).toBeInViewport();
     expect(await page.locator("main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  });
+
+for (const width of [390, 1440])
+  test(width + "px 点开一条很长的消息，停在搜的那句话上", async ({ page, hubHome }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/c");
+    await ask(page, "开个长对话");
+    await expect(page.getByText(/ack: 开个长对话/)).toBeVisible();
+    const step = (_, i) => "第 " + (i + 1) + " 步，照着做完再看下一步。";
+    const thread = addTalk(page, hubHome, [
+      Array.from({ length: 90 }, (_, i) => (i === 60 ? "14:02 磁盘写满，任务停住" : "14:02 第 " + i + " 行正常")).join("\n"),
+      ["回滚方案放在最前面说。", ...Array.from({ length: 38 }, step),
+        "```bash\n" + Array.from({ length: 60 }, (_, i) => (i === 50 ? "cp $HOME/alex.db /mnt/nas" : "echo " + i)).join("\n") + "\n```",
+        ...Array.from({ length: 10 }, step), "**切换口令**写在最后一句。"].join("\n\n"),
+    ]);
+    await page.goto("/");
+    for (const [name, words, i, line] of [
+      ["start", "回滚方案", 1, "回滚方案放在最前面说"],
+      ["end", "切换口令", 1, "写在最后一句"],
+      ["code", "$HOME/alex.db", 1, "/alex.db /mnt/nas"],
+      ["pasted-log", "磁盘写满", 0, "14:02 磁盘写满"],
+      ["start-again", "回滚方案", 1, "回滚方案放在最前面说"],
+    ]) {
+      await searchFor(page, words);
+      await page.getByRole("option").filter({ hasText: "开个长对话" }).click();
+      await expect(page).toHaveURL("/c/" + thread + "?reply=msg_long" + i);
+      // Nothing may cover or clip the middle of that line.
+      await expect.poll(() => page.locator("#reply-msg_long" + i).evaluate((found, line) => {
+        const walk = document.createTreeWalker(found, NodeFilter.SHOW_TEXT);
+        while (walk.nextNode()) {
+          const at = walk.currentNode.data.indexOf(line);
+          if (at < 0) continue;
+          const range = document.createRange();
+          range.setStart(walk.currentNode, at);
+          range.setEnd(walk.currentNode, at + line.length);
+          const box = range.getClientRects()[0];
+          return found.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+        }
+      }, line), words).toBe(true);
+      await capture(page, "line-" + name);
+      if (name.startsWith("start")) await expect(page.getByText("找到的这条")).toBeInViewport();
+    }
+    // A link from a mission carries no words. It opens at the beginning of the reply.
+    await page.goto("/");
+    await page.goto("/c/" + thread + "?reply=msg_long1");
+    await expect(page.getByText("找到的这条")).toBeInViewport();
+    await expect(page.getByText("回滚方案放在最前面说")).toBeInViewport();
   });
 
 test("390px 底栏与更多菜单可达全部页面，主题切换生效", async ({ page }) => {

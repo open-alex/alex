@@ -51,9 +51,9 @@ export function CommandPalette({ open, onOpenChange, onToggleTheme, onToggleSide
   };
 
   const openHit = (hit: MessageHit) => {
-    go(`/c/${hit.ThreadID}?reply=${encodeURIComponent(hit.ID)}`);
-    // Already on this very message: the page does not move by itself.
-    document.getElementById("reply-" + hit.ID)?.scrollIntoView({ block: "center" });
+    onOpenChange(false);
+    // A new state object each time, so choosing the message already open goes back to it.
+    navigate(`/c/${hit.ThreadID}?reply=${encodeURIComponent(hit.ID)}`, { state: { words: words.split(/\s+/) } });
   };
 
   return (

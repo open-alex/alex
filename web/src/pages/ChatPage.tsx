@@ -40,6 +40,7 @@ import {
 } from "react";
 import { useDraftById } from "@/lib/useDraftById";
 import { useLocation, useParams, useSearch } from "wouter";
+import { useHistoryState } from "wouter/use-browser-location";
 import {
   api,
   normalizePermissionMode,
@@ -63,6 +64,7 @@ import {
   sanitizeDisplayText,
 } from "@/components/chat/chatUtils";
 import { TurnTimeline } from "@/components/chat/LiveExecutionTimeline";
+import { scrollToMessage } from "@/components/chat/scrollToMessage";
 import { useChatStream } from "@/components/chat/useChatStream";
 import { MarkdownMessage, WrappableCodeBlock } from "@/components/chat/MarkdownMessage";
 import {
@@ -503,12 +505,16 @@ export function ChatPage() {
   const coverageInReply = coverage && lastMessage?.SenderType === "assistant" &&
     lastMessage.Content.endsWith(coverage.slice(coverage.indexOf("\n\n")));
   const replyLoaded=!!replyID&&msgs.some(m=>m.ID===replyID);
-  useEffect(()=>setMainTab("chat"),[replyID]);
+  const jump=useHistoryState<{words?:string[]}|null>();
+  useEffect(()=>setMainTab("chat"),[replyID,jump]);
   useEffect(()=>{
     if(!replyLoaded||mainTab!=="chat")return;
-    const id=requestAnimationFrame(()=>document.getElementById("reply-"+replyID)?.scrollIntoView({block:"center"}));
+    const id=requestAnimationFrame(()=>{
+      const found=document.getElementById("reply-"+replyID);
+      if(found&&streamRef.current)scrollToMessage(streamRef.current,found,jump?.words??[]);
+    });
     return ()=>cancelAnimationFrame(id);
-  },[replyLoaded,replyID,mainTab]);
+  },[replyLoaded,replyID,jump,mainTab]);
   const {liveDraft, liveTools, activityNote} = useChatStream(activeId, detailQ.data);
   const aprs = (detailQ.data?.approvals ?? []).filter((a) => a.Status === "pending");
   const isRunning = sess?.Status === "running" || detailQ.data?.thread.Status === "running";
