@@ -67,20 +67,31 @@ for (const width of [390, 1440]) {
   });
 }
 
-test("长任务在跑时回首页说“停一下”，停下的是那件任务", async ({ page, request }) => {
+test("长任务在跑时回首页发 /stop，停下的是那件任务", async ({ page, request }) => {
   await say(page, "整理值班手册 [FAKE:SLOW]");
   await expect(button(page, "中断执行")).toBeVisible();
-  await say(page, "停一下");
+  await say(page, "/stop");
   await expect(page.locator("[data-route-banner]")).toContainText("停的是「整理值班手册");
   await capture(page, "stopped");
   const list = await threads(request);
   expect(list).toHaveLength(1);
   await expect.poll(async () => (await threads(request))[0].Status).toBe("interrupted");
   await page.goto("/c/" + list[0].ID);
-  await expect(page.locator("main").getByText("停一下", { exact: true })).toBeVisible();
+  await expect(page.locator("main").getByText("/stop", { exact: true })).toBeVisible();
   await expect(button(page, "中断执行")).toHaveCount(0);
-  await say(page, "停一下");
+  await say(page, "/stop");
   await expect(page.locator("[data-route-banner]")).toContainText("现在没有在跑的任务。");
+});
+
+test("长任务在跑时回首页说“停一下”，停下的是那件任务", async ({ page, request }) => {
+  await say(page, "整理值班手册 [FAKE:SLOW]");
+  await expect(button(page, "中断执行")).toBeVisible();
+  const [work] = await threads(request);
+  await say(page, "停一下");
+  // 听懂一句话要靠分类器，不靠词表。它启用之前这句会当成普通的话。
+  await page.waitForTimeout(1500);
+  const { Status } = (await threads(request)).find((one) => one.ID === work.ID);
+  await knownGap("分类器", () => expect(Status).toBe("interrupted"));
 });
 
 test("登录页和支付页是两件事，分在两条对话里", async ({ page }) => {

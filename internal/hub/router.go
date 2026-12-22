@@ -612,7 +612,7 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 	for i, th := range threads {
 		recent := i == 0 && req.feishuRoute != nil && req.feishuRoute.ChatType == "p2p" && h.now().Sub(th.UpdatedAt) <= feishuWarmWindow
 		if recent {
-			cut = afterStop(ctx, h, th.ID) // "停一下" may be a moment ago
+			cut = afterStop(ctx, h, th.ID) // it may have been stopped a moment ago
 		}
 		sess, err := h.store.GetLatestSessionByThread(ctx, th.ID)
 		if err == nil && sess.Status == domain.SessionDetachedExternal {

@@ -772,17 +772,17 @@ func TestFeishuWordsMidTurnAreAnswered(t *testing.T) {
 	}
 }
 
-func TestOnlyASentenceThatSaysStopStops(t *testing.T) {
-	for text, want := range map[string][2]bool{
-		"停": {true, false}, "停一下": {true, false}, "停一下。": {true, false}, "先停一下吧": {true, false}, "快停下！": {true, false}, "停停停": {false, false},
-		"stop": {true, false}, "/stop": {true, false}, "Stop!": {true, false}, "Alex，停一下": {true, false}, "停，停一下": {true, false},
-		"把这个任务停掉": {true, false}, "停止当前任务": {true, false}, "暂停一下": {true, false}, "全部停下": {true, false},
-		"别做了": {true, true}, "不用做了": {true, true}, "先别跑了": {true, true}, "停，别做了": {true, true},
-		"停掉 nginx 服务": {false, false}, "先停一下，我想想端口用哪个": {false, false}, "停止任务的按钮在哪": {false, false}, "别做了那一版，换一个": {false, false},
-		"怎么停": {false, false}, "stop the server": {false, false}, "不用": {false, false}, "Alex": {false, false}, "": {false, false}, "。": {false, false},
-	} {
-		if yes, soft := asksToStop(text); yes != want[0] || soft != want[1] {
-			t.Errorf("%q: %v %v, want %v", text, yes, soft, want)
+// What a sentence means is not decided by the words in it. Until something
+// that understands them does, these reach the executor like any other.
+func TestNoSentenceIsTakenForAStop(t *testing.T) {
+	for _, text := range []string{"停一下", "stop", "全部停下", "不用做了", "停了？", "先别停", "停掉 nginx 服务", "/stop 是做什么的"} {
+		h, mac := ownerDesk(t)
+		chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
+		mac.dispatched(1)
+		chat(t, h, text, map[string]string{"harness": "cc"})
+		mac.dispatched(2)
+		if n := mac.count(protocol.MethodInterruptTurn); n != 0 {
+			t.Errorf("%q stopped the work", text)
 		}
 	}
 }
@@ -811,19 +811,17 @@ func threadCount(t *testing.T, h *Hub) int {
 	return len(list)
 }
 
-// "停一下" used to become a task of its own while the work went on.
-func TestSayingStopStopsTheWork(t *testing.T) {
+func TestStopCommandStopsTheWork(t *testing.T) {
 	for name, tell := range ownerEntries {
 		t.Run(name, func(t *testing.T) {
 			h, mac := ownerDesk(t)
-			if res := tell(t, h, "", "停一下"); res.SessionID != "" || res.StatusText != "现在没有在跑的任务。" {
+			if res := tell(t, h, "", "/stop"); res.SessionID != "" || res.StatusText != "现在没有在跑的任务。" {
 				t.Fatalf("with nothing running: %+v", res)
 			}
-			// A sentence with an object is work, even if the object can be stopped.
 			work := tell(t, h, "", "停掉 nginx 服务")
 			cmd := mac.dispatched(1)
 			before := threadCount(t, h)
-			res := tell(t, h, "", "停一下")
+			res := tell(t, h, "", "/stop")
 			if res.ThreadID != work.ThreadID || res.SessionID != "" || !strings.Contains(res.StatusText, "停掉 nginx 服务") || !strings.Contains(res.StatusText, "正在停止") {
 				t.Fatalf("%+v", res)
 			}
@@ -831,7 +829,7 @@ func TestSayingStopStopsTheWork(t *testing.T) {
 				t.Fatalf("stopped %s, running is %s", p.SessionID, cmd.SessionID)
 			}
 			mac.killed(cmd)
-			if v := openThread(t, h, work.ThreadID); v.Thread.Status != "interrupted" || !strings.Contains(v.said(), "user: 停一下") {
+			if v := openThread(t, h, work.ThreadID); v.Thread.Status != "interrupted" || !strings.Contains(v.said(), "user: /stop") {
 				t.Fatalf("%s\n%s", v.Thread.Status, v.said())
 			}
 			if n := threadCount(t, h); n != before {
@@ -846,7 +844,7 @@ func TestSayingStopStopsTheWork(t *testing.T) {
 
 // With two at work Alex cannot know which one is meant, and stopping the wrong
 // one costs more than a click.
-func TestSayingStopWithTwoAtWorkAsksWhich(t *testing.T) {
+func TestStopCommandWithTwoAtWorkAsksWhich(t *testing.T) {
 	for name, tell := range ownerEntries {
 		t.Run(name, func(t *testing.T) {
 			h, mac := ownerDesk(t)
@@ -856,7 +854,7 @@ func TestSayingStopWithTwoAtWorkAsksWhich(t *testing.T) {
 			if a.ThreadID == b.ThreadID {
 				t.Fatal("one conversation")
 			}
-			res := tell(t, h, "", "停一下")
+			res := tell(t, h, "", "/stop")
 			for _, want := range []string{"2 件在跑", "都没有停", "整理值班手册", "核对发布清单", "/c/" + string(a.ThreadID), "/c/" + string(b.ThreadID)} {
 				if !strings.Contains(res.StatusText, want) {
 					t.Errorf("no %q in %s", want, res.StatusText)
@@ -870,9 +868,8 @@ func TestSayingStopWithTwoAtWorkAsksWhich(t *testing.T) {
 	}
 }
 
-// In a conversation "停一下" means that one, whatever else runs. If it is at
-// rest the sentence is part of the talk.
-func TestSayingStopInAConversationMeansThatOne(t *testing.T) {
+// In a conversation the command means that one, whatever else runs.
+func TestStopCommandInAConversationMeansThatOne(t *testing.T) {
 	for _, name := range []string{"本机", "域名"} {
 		t.Run(name, func(t *testing.T) {
 			tell := ownerEntries[name]
@@ -881,7 +878,7 @@ func TestSayingStopInAConversationMeansThatOne(t *testing.T) {
 			first := mac.dispatched(1)
 			b := chat(t, h, "核对发布清单", map[string]string{"harness": "cc"})
 			second := mac.dispatched(2)
-			if res := tell(t, h, b.ThreadID, "先停一下"); res.ThreadID != b.ThreadID || res.StatusText == "" || strings.Contains(res.StatusText, "停的是") {
+			if res := tell(t, h, b.ThreadID, "/stop"); res.ThreadID != b.ThreadID || res.StatusText == "" || strings.Contains(res.StatusText, "停的是") {
 				t.Fatalf("%+v", res)
 			}
 			if p := mac.stopped(1); p.SessionID != second.SessionID {
@@ -889,9 +886,11 @@ func TestSayingStopInAConversationMeansThatOne(t *testing.T) {
 			}
 			mac.killed(second)
 			mac.event(first.SessionID, protocol.EventSessionCompleted, ending(first, map[string]any{}))
-			tell(t, h, a.ThreadID, "停一下")
-			if next := mac.dispatched(3); next.SessionID != first.SessionID || !strings.Contains(next.UserPrompt, "停一下") {
-				t.Fatalf("%s heard %q", next.SessionID, next.UserPrompt)
+			if res := tell(t, h, a.ThreadID, "/stop"); res.ThreadID != a.ThreadID || res.StatusText != "现在没有在跑的任务。" {
+				t.Fatalf("at rest: %+v", res)
+			}
+			if n := mac.count(protocol.MethodDispatchCommand); n != 2 {
+				t.Fatalf("the model was asked %d times", n)
 			}
 		})
 	}

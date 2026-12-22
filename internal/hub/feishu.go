@@ -1080,7 +1080,7 @@ func (h *Hub) tryHandleFeishuSlashCommand(ctx context.Context, ev FeishuInboundE
 			}
 		}
 
-	case "/stop": // the owner's own goes to stopByWords
+	case "/stop": // the owner's own goes to stopCommand
 		replyMD = "请在本人私聊中控制任务。"
 
 	case "/status":
@@ -1209,7 +1209,7 @@ func (h *Hub) startFromFeishu(ctx context.Context, cfg domain.FeishuConfig, ev F
 			return SendResult{}, errors.New("这个机器人用的角色改过或不在了，请到网页核对后再发一次")
 		}
 	} else if ev.ChatType == "p2p" && ev.MsgType == "text" {
-		if res, handled, err := stopByWords(ctx, h, SendRequest{Channel: "feishu", Prompt: ev.Text, ExternalMsgID: ev.MessageID, ownerBinding: binding, feishuRoute: &reply.route}); handled {
+		if res, handled, err := stopCommand(ctx, h, SendRequest{Channel: "feishu", Prompt: ev.Text, ExternalMsgID: ev.MessageID, ownerBinding: binding, feishuRoute: &reply.route}); handled {
 			return res, err
 		}
 	}

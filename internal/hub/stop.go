@@ -7,11 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
@@ -145,33 +143,11 @@ func offline(ctx context.Context, h *Hub, node domain.NodeID) string {
 	return "设备 " + name + " 不在线"
 }
 
-// A clause that says stop and nothing else. "停掉 nginx" is work. The softer
-// ways to say it, in the group, may also answer something Alex asked.
-var stopClause = regexp.MustCompile(`^(?:alex|你|先|快|请|都|全部?|赶紧|马上|立刻|麻烦|帮我|把(?:它|任务|[这那]个(?:任务)?))*` +
-	`(?:(?:停|暂停)(?:[一1]?下|一停|下来|止|掉|手)?|中断|stop|((?:别|不要|不用|不必)(?:再)?(?:做|跑|干|弄|搞|继续)了?))(?:(?:现在|当前|手头|[这那]个)?的?(?:任务|执行))?(?:吧|啊|哦|了)?$`)
-
-func asksToStop(text string) (yes, soft bool) {
-	for _, clause := range strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return unicode.IsPunct(r) || unicode.IsSymbol(r) }) {
-		clause = strings.Join(strings.Fields(clause), "")
-		if clause == "alex" {
-			continue
-		}
-		m := stopClause.FindStringSubmatch(clause)
-		if m == nil {
-			return false, false
-		}
-		yes, soft = true, soft || m[1] != ""
-	}
-	return yes, soft
-}
-
-// stopByWords carries out a sentence that only says stop. Said in a
-// conversation it means that one. Said elsewhere it means the one task that is
-// running; if there are more, none is stopped and the owner picks. It leaves the
-// sentence alone if nothing runs that it could mean.
-func stopByWords(ctx context.Context, h *Hub, req SendRequest) (res SendResult, handled bool, err error) {
-	yes, soft := asksToStop(req.Prompt)
-	if !yes || len(req.AssetIDs) != 0 {
+// stopCommand carries out "/stop". In a conversation it means that one.
+// Elsewhere it means the one task that is running; if there are more, none is
+// stopped and the owner picks. What a sentence means is not for this to guess.
+func stopCommand(ctx context.Context, h *Hub, req SendRequest) (res SendResult, handled bool, err error) {
+	if !strings.EqualFold(strings.TrimSpace(req.Prompt), "/stop") || len(req.AssetIDs) != 0 {
 		return res, false, nil
 	}
 	running, err := h.store.LiveTurns(ctx, req.ThreadID)
@@ -193,20 +169,22 @@ func stopByWords(ctx context.Context, h *Hub, req SendRequest) (res SendResult, 
 		local := slices.DeleteFunc(slices.Clone(threads), func(id domain.ThreadID) bool {
 			return !slices.ContainsFunc(here, func(th domain.Thread) bool { return th.ID == id })
 		})
-		// The owner's sentence in this chat is about what was started here, if anything was.
+		// In a chat it is about what was started there, if anything was.
 		if len(local) == 1 || !h.verifiedOwner(ctx, req.ownerBinding) {
 			others = len(threads) - len(local)
 			threads = local
 		}
 	}
-	switch {
-	case len(threads) == 1:
+	if len(threads) == 1 {
 		res, err = stopNamed(ctx, h, req, threads[0], others)
 		return res, true, err
-	case len(threads) == 0 && (soft || req.ThreadID != ""):
-		return res, false, nil
 	}
 	answer := "现在没有在跑的任务。"
+	if req.ThreadID != "" {
+		res, err = h.receipt(ctx, req, "", answer)
+		res.RouteAction = "status_reply"
+		return res, true, err
+	}
 	if len(threads) > 1 {
 		if answer, err = askWhichToStop(ctx, h, threads); err != nil {
 			return res, true, err
@@ -222,7 +200,7 @@ func stopByWords(ctx context.Context, h *Hub, req SendRequest) (res SendResult, 
 	return res, true, err
 }
 
-// stopNamed keeps the sentence in the conversation it stops.
+// stopNamed keeps the command in the conversation it stops.
 func stopNamed(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID, others int) (SendResult, error) {
 	th, err := h.store.GetThread(ctx, tid)
 	if err != nil {
@@ -248,7 +226,7 @@ func stopNamed(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID
 
 func askWhichToStop(ctx context.Context, h *Hub, threads []domain.ThreadID) (string, error) {
 	var text strings.Builder
-	fmt.Fprintf(&text, "有 %d 件在跑，不确定你说的是哪一件，都没有停。点开要停的那件，再点停止：\n", len(threads))
+	fmt.Fprintf(&text, "有 %d 件在跑，不知道要停哪一件，都没有停。点开要停的那件，再点停止：\n", len(threads))
 	for _, id := range threads {
 		th, err := h.store.GetThread(ctx, id)
 		if err != nil {
