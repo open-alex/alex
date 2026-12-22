@@ -322,6 +322,7 @@ type turnInput struct {
 	labels         map[string]string
 	ownerBinding   string
 	remoteWebOwner bool
+	saidAt         string
 	text           string
 	modelPrompt    string
 	unopened       bool // handed a native conversation that has not opened yet
@@ -330,6 +331,7 @@ type turnInput struct {
 type SendRequest struct {
 	Recognition          *projectRecognition `json:"project_recognition,omitempty"`
 	remoteWebOwner       bool                // webOwner came through the private site. Only narrows what starts, never proves identity
+	saidAt               string              // where the owner said what is now handed to another executor
 	controlNotice        string
 	coordinator          bool
 	observedProject      store.HostedProject
@@ -673,8 +675,9 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 	}
 	// A channel name, prompt or client-supplied flag cannot opt into networking.
 	owner := !external && h.verifiedOwner(ctx, req.ownerBinding)
-	ownerDM := owner && req.feishuRoute != nil && req.feishuRoute.ChatType == "p2p"
-	ownerBrowser := owner && req.Channel == "web"
+	said := saidAt(req)
+	ownerDM := owner && said == "feishu"
+	ownerBrowser := owner && said == "web"
 	chatNetwork := (ownerBrowser || ownerDM) && harness == domain.HarnessCodex &&
 		(req.PermissionMode == domain.PermDefault || req.PermissionMode == domain.PermAcceptEdits) &&
 		th.MissionID == "" && req.missionItemID == "" && !req.coordinator && cwd == "." && len(req.ScopeRoots) == 0
@@ -707,7 +710,7 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 	}
 	mainAssistant := ag.Name == h.cfg.DefaultAgent && per.ID == ag.DefaultPersonaID
 	extensionOwner := mainAssistant && ownerBrowser
-	skills, digest, err := h.selectSkills(ctx, node.ID, harness, mainAssistant && (ownerDM || ownerBrowser), req.Channel)
+	skills, digest, err := h.selectSkills(ctx, node.ID, harness, mainAssistant && (ownerDM || ownerBrowser), said)
 	if err != nil {
 		return SendResult{}, err
 	}
@@ -983,7 +986,7 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 		}
 	}
 	dispatch := protocol.DispatchCommandParams{
-		Skills: skills, SkillDigest: digest, SkillScope: req.Channel,
+		Skills: skills, SkillDigest: digest, SkillScope: said,
 		ChatNetwork:    chatNetwork,
 		CommandID:      domain.NewID("cmd"),
 		SessionID:      sess.ID,
@@ -1033,7 +1036,10 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 	if req.missionItemID != "" {
 		h.missionInFlight[sess.ID] = missionFlightRef{MissionID: th.MissionID, ItemID: req.missionItemID}
 	}
-	h.turnPrompt[sess.ID] = turnInput{recognition: req.Recognition, extensionOwner: extensionOwner, contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: req.modelPrompt, ownerBinding: req.ownerBinding, remoteWebOwner: req.remoteWebOwner, unopened: dispatch.ResumeRef != ""}
+	h.turnPrompt[sess.ID] = turnInput{recognition: req.Recognition, extensionOwner: extensionOwner, contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: req.modelPrompt, ownerBinding: req.ownerBinding, remoteWebOwner: req.remoteWebOwner, saidAt: said, unopened: dispatch.ResumeRef != ""}
+	if req.HandoffFromSessionID == "" {
+		delete(h.handoffDepth, sess.ID) // every sentence may switch executors once
+	}
 	h.mu.Unlock()
 	acquired, qPos := h.slots.TryAcquire(ag.ID, ag.SlotCap, turn)
 	if !acquired {

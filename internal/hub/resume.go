@@ -32,6 +32,16 @@ func canResume(h *Hub, last *domain.Session, next domain.Session) bool {
 		last.PermissionMode == next.PermissionMode && last.CWD == next.CWD
 }
 
+// saidAt names the entry whose owner rights a turn has. They shape what a session
+// starts with, so a turn handed to another executor needs the ones it was said
+// with, or the owner's next word there would have to start yet another session.
+func saidAt(req SendRequest) string {
+	if req.saidAt == "" && (req.Channel == "web" || req.feishuRoute != nil && req.feishuRoute.ChatType == "p2p") {
+		return req.Channel
+	}
+	return req.saidAt
+}
+
 // openedNot marks a session whose program did not get as far as opening the
 // conversation it was handed. Any other value under the key is the reason why
 // the session is never used again.

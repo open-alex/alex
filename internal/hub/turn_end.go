@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -176,6 +177,10 @@ func (h *Hub) attemptQuotaHandoff(ctx context.Context, th domain.Thread, oldSess
 		Direction:  "outbound",
 		Content:    notice,
 	})
+	scopes := oldSess.ScopeRoots
+	if slices.Equal(scopes, []string{oldSess.CWD}) {
+		scopes = nil // what Send adds by itself; given explicitly it means a narrower task
+	}
 	res, sendErr := h.Send(ctx, SendRequest{
 		Channel:              "handoff",
 		ExternalChatID:       "main",
@@ -188,12 +193,13 @@ func (h *Hub) attemptQuotaHandoff(ctx context.Context, th domain.Thread, oldSess
 		Effort:               cand.Effort,
 		PermissionMode:       oldSess.PermissionMode,
 		CWD:                  oldSess.CWD,
-		ScopeRoots:           oldSess.ScopeRoots,
+		ScopeRoots:           scopes,
 		Prompt:               input.text,
 		Labels:               input.labels,
 		modelPrompt:          input.modelPrompt,
 		ownerBinding:         input.ownerBinding,
 		remoteWebOwner:       input.remoteWebOwner,
+		saidAt:               input.saidAt,
 		ForceNewSession:      true,
 		HandoffFromSessionID: oldSess.ID,
 	})

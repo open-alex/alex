@@ -447,6 +447,40 @@ func TestFeishuStaysWithTheExecutorThatKnows(t *testing.T) {
 	}
 }
 
+// A limit makes Alex move the work to the tier's other executor by itself. From
+// then on that one knows, and "继续" has to stay with it like with any other.
+func TestContinueAfterAlexSwitchedExecutors(t *testing.T) {
+	for _, entry := range []string{"本机", "域名", "飞书"} {
+		t.Run(entry, func(t *testing.T) {
+			t.Parallel()
+			s := newResumeSite(t, entry, domain.HarnessCC)
+			rules := map[string]any{"revision": 0, "markdown": "回答要短", "web": true, "feishu": true}
+			if w := webCall(t, s.hub.Load(), "PUT", "/api/v1/settings/instructions", rules, nil); w.Code != 200 {
+				t.Fatalf("%d %s", w.Code, w.Body)
+			}
+			first, _ := s.settled()
+			s.tier(domain.HarnessCC, domain.HarnessCodex)
+			switched := func(limited string, turns int, now domain.HarnessKind) SendResult {
+				s.mood("429", limited)
+				s.say(first.ThreadID, "继续")
+				s.busyWith(turns)
+				moved := s.ends(first.ThreadID, domain.SessionCompleted).Session
+				if moved.Harness != now {
+					t.Fatalf("the limit left it on %s", moved.Harness)
+				}
+				s.mood("fine", limited)
+				s.hub.Load().circuit.ResetNode("nod_mac")
+				return SendResult{ThreadID: first.ThreadID, SessionID: moved.ID, Harness: now}
+			}
+			s.goesOn(switched("claude", 3, domain.HarnessCodex), domain.SessionCompleted)
+			s.goesOn(switched("codex", 6, domain.HarnessCC), domain.SessionCompleted)
+			if got := s.turns(); len(got) != 7 || got[3] != got[2] || got[4] != got[2] || got[6] != got[5] {
+				t.Fatalf("sentences went to %v", got)
+			}
+		})
+	}
+}
+
 // The device is still away, so nobody knows how far the turn got.
 func TestContinueWhileTheDeviceIsAway(t *testing.T) {
 	const why = "设备 mac 不在线，还不知道上一轮做到哪了，等设备回来再发。"
