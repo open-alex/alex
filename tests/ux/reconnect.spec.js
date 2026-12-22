@@ -349,3 +349,29 @@ test("事项开着时断开过，接上后没读到列表或详情，页面不�
     await expect(chats).toHaveAttribute("aria-pressed", "true");
   }
 });
+
+test("连接总是刚接上就断，重连越来越慢；稳定一阵后再断，又马上接上", async ({ page, site }) => {
+  test.setTimeout(60000);
+  await chat(page, site, "先记一句");
+  await waitLive(site);
+  site.asked.length = 0;
+  const opened = () => site.asked.filter((r) => r.path === LIVE && r.status === 200).length;
+  const seen = new Set();
+  const cutter = setInterval(() => {
+    for (const stream of site.live) {
+      if (seen.has(stream)) continue;
+      seen.add(stream);
+      setTimeout(() => stream.res.destroy(), 300);
+    }
+  }, 20);
+  await page.waitForTimeout(7000);
+  clearInterval(cutter);
+  expect(opened()).toBeLessThanOrEqual(3);
+
+  // Hub 每 15 秒报一次平安，收到过一次才算稳定。
+  await expect.poll(() => [...site.live].some((s) => !seen.has(s)), { timeout: 10000 }).toBe(true);
+  await page.waitForTimeout(15_500);
+  site.cut();
+  await expect.poll(() => site.live.size).toBe(0);
+  await expect.poll(() => site.live.size, { timeout: 3000 }).toBe(1);
+});

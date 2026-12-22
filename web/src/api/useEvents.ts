@@ -75,10 +75,11 @@ export function useHubEvents(): void {
       const name = event.type;
       heard();
       if (name === "ready") {
-        delay = RETRY_MIN_MS;
         if (missed) void qc.invalidateQueries();
         missed = false;
       }
+      // 刚接上就断的不算恢复，撑到第一次 ping 才把间隔调回最短，不然会一直每秒重读一遍。
+      if (name === "ping") delay = RETRY_MIN_MS;
       const keys = EVENT_QUERY_KEYS[name];
       for (const k of keys ?? []) scheduleKey(k);
       if (keys?.some(k => ["missions", "threads", "approvals", "triggers"].includes(k))) scheduleKey("progress");
