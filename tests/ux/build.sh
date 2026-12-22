@@ -6,7 +6,7 @@ dest=${1:?pass an empty scratch directory}
 mkdir -p "$dest/web" "$dest/bin"
 revision=$(git rev-parse --verify HEAD 2>/dev/null || echo dev)
 if [[ -n "$(git status --porcelain --untracked-files=normal 2>/dev/null)" ]]; then revision="$revision-dirty"; fi
-cp -R cmd internal go.mod go.sum .golangci.yml "$dest/"
+cp -R cmd internal scripts go.mod go.sum .golangci.yml "$dest/"
 mkdir -p "$dest/tests"
 cp -R tests/e2e tests/scenarios tests/fixtures "$dest/tests/"
 cp -R evals "$dest/"
