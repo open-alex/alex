@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/store"
 )
 
 const (
@@ -19,7 +20,7 @@ const (
 )
 
 // ownerNotices sends the owner a private Feishu card about work that waits for
-// an approval, unless a Feishu conversation already shows it.
+// an approval or has stopped, unless a Feishu conversation already shows it.
 //
 // Each case is one outbox row, so a restart neither forgets nor repeats it. A
 // row has no text, which makes a Hub from before notices skip it, and names no
@@ -31,13 +32,16 @@ type ownerNotices struct {
 }
 
 type notice struct {
-	id       string // the approval
+	id       string // the approval, or the message whose turn stopped
 	thread   domain.ThreadID
 	title    string
 	node     string
 	why      string
+	next     string
+	detail   string
 	approval *domain.Approval
 	old      bool // was already waiting when notices were first switched on
+	known    bool // the owner has seen it elsewhere, or it is no longer news
 	recorded bool
 	row      domain.OutboxEntry
 }
@@ -79,11 +83,18 @@ func (n *ownerNotices) tick(ctx context.Context) {
 	if err != nil {
 		return // a case that could not be read must not look settled
 	}
+	stopped, err := stoppedTurns(ctx, h, since)
+	if err != nil {
+		return
+	}
 	open := make(map[string]notice)
-	for _, c := range waiting {
-		open[c.id] = c
+	for _, c := range append(waiting, stopped...) {
+		status := "canceled"
+		if !c.known {
+			open[c.id], status = c, "pending"
+		}
 		if !c.recorded {
-			recordNotice(ctx, h, c.id, "pending")
+			recordNotice(ctx, h, c.id, status)
 		}
 	}
 	rows, err := h.store.ListOutbox(ctx, "pending")
@@ -149,7 +160,7 @@ func (n *ownerNotices) send(ctx context.Context, client *OpenLarkFeishuClient, o
 func sendNotice(ctx context.Context, h *Hub, client *OpenLarkFeishuClient, target FeishuReplyTarget, cases []notice) error {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	if c := cases[0]; len(cases) == 1 {
+	if c := cases[0]; len(cases) == 1 && c.approval != nil {
 		return h.feishuLive.sendApprovalCard(ctx, h.feishuLive.trackApproval(*c.approval, client, target), c.title)
 	}
 	key := noticePrefix
@@ -172,14 +183,37 @@ func noticeCard(cases []notice, link func(c notice, label string) string) map[st
 	add := func(size, text string) {
 		elements = append(elements, map[string]any{"tag": "markdown", "content": text, "text_size": size, "margin": "2px 0px 2px 0px"})
 	}
-	summary := fmt.Sprintf("有 %d 件事在等你", len(cases))
-	add("normal_v2", "**"+summary+"**")
-	for i, c := range cases {
-		if i == 10 {
-			add("normal_v2", fmt.Sprintf("还有 %d 件，在 Alex 里看。", len(cases)-i))
-			break
+	summary := "已停下：" + feishuTruncatePlain(cases[0].title, 64)
+	if len(cases) == 1 {
+		c := cases[0]
+		next := c.next
+		if to := link(c, "打开对话"); to != "" {
+			next = strings.Replace(next, "打开对话", to, 1)
+		} else {
+			next = strings.Replace(next, "打开对话", "在 Alex 里打开这条对话", 1)
 		}
-		add("normal_v2", fmt.Sprintf("**%s**\n%s  %s", feishuEscapeInlineMD(feishuTruncatePlain(approvalStep(*c.approval), 72)), feishuEscapeInlineMD(c.node+" · "+c.why+" · "+feishuTruncatePlain(c.title, 40)), link(c, "打开对话")))
+		add("normal_v2", fmt.Sprintf("**%s**  <text_tag color='neutral'>已停下</text_tag>", feishuEscapeInlineMD(feishuTruncatePlain(c.title, 72))))
+		add("normal_v2", "原因："+c.why+"\n下一步："+next)
+		foot := c.node
+		if c.detail != "" {
+			foot += " · " + c.detail
+		}
+		add("x-small", "<font color='grey'>"+feishuEscapeInlineMD(foot)+"</font>")
+	} else {
+		summary = fmt.Sprintf("有 %d 件事在等你", len(cases))
+		add("normal_v2", "**"+summary+"**")
+		for i, c := range cases {
+			if i == 10 {
+				add("normal_v2", fmt.Sprintf("还有 %d 件，在 Alex 里看。", len(cases)-i))
+				break
+			}
+			title, about := c.title, c.node+" · "+c.why
+			if c.approval != nil {
+				title, about = approvalStep(*c.approval), about+" · "+feishuTruncatePlain(c.title, 40)
+			}
+			add("normal_v2", fmt.Sprintf("**%s**\n%s  %s", feishuEscapeInlineMD(feishuTruncatePlain(title, 72)), feishuEscapeInlineMD(about), link(c, "打开对话")))
+		}
+		add("x-small", "<font color='grey'>要批准的，在对话里点批准。停下的，在对话里说「继续」。</font>")
 	}
 	return map[string]any{
 		"schema": "2.0",
@@ -224,8 +258,111 @@ ORDER BY a.created_at`, ApprovalKindRSIProposal)
 	return out, rows.Err()
 }
 
+// stoppedTurns lists conversations whose last request ended without a result.
+// Steps a mission runs on its own are left out; so is every turn already dealt with.
+func stoppedTurns(ctx context.Context, h *Hub, since time.Time) (out []notice, err error) {
+	rows, err := h.store.Reader().QueryContext(ctx, `
+SELECT m.id, t.id, t.status, t.updated_at, t.title, COALESCE(n.name, i.node_id), COALESCE(j.name, ''), o.id IS NOT NULL,
+  COALESCE((SELECT e.content FROM messages e WHERE e.thread_id=t.id AND e.rowid>m.rowid AND e.sender_type='system' AND e.content LIKE '[error%' ORDER BY e.rowid DESC LIMIT 1), ''),
+  CASE WHEN home.channel='feishu' AND m.sender_id IN ('feishu', 'handoff') THEN COALESCE((
+    SELECT CASE WHEN json_extract(r.payload_json, '$.text')<>'' THEN 'text ' ELSE '' END || r.status FROM outbox r WHERE r.idempotency_key='feishu-reply-'||m.external_msg_id
+  ), 'sent') ELSE '' END
+FROM threads t
+JOIN chats home ON home.id=t.chat_id AND home.trust_domain NOT LIKE 'ext:%'
+JOIN instructions i ON i.rowid=(SELECT MAX(x.rowid) FROM sessions s JOIN instructions x ON x.session_id=s.id WHERE s.thread_id=t.id) AND i.source='chat'
+JOIN messages m ON m.id=json_extract(i.item, '$.input_message_id')
+JOIN chats c ON c.id=m.chat_id
+LEFT JOIN triggers j ON m.sender_id='trigger' AND c.external_chat_id='trigger:'||j.id
+LEFT JOIN nodes n ON n.id=i.node_id
+LEFT JOIN outbox o ON o.idempotency_key='notice-'||m.id
+WHERE t.status IN ('failed', 'paused_quota', 'outcome_unknown') AND rtrim(t.updated_at, 'Z')>=? AND COALESCE(o.status, 'pending')='pending'
+ORDER BY t.updated_at`, strings.TrimSuffix(since.Format(time.RFC3339Nano), "Z"))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var c notice
+		var status, at, job, message, shown string
+		if err := rows.Scan(&c.id, &c.thread, &status, &at, &c.title, &c.node, &job, &c.recorded, &message, &shown); err != nil {
+			return nil, err
+		}
+		stopped, _ := time.Parse(time.RFC3339Nano, at)
+		if h.now().Sub(stopped) < noticeDelay || shown == "text pending" {
+			continue // may still be picked up again, or the reply worker is about to say it
+		}
+		if c.known = strings.HasSuffix(shown, "sent"); !c.known {
+			if c.known, err = oldNews(ctx, h, c.id); err != nil {
+				return nil, err
+			}
+		}
+		c.title = cleanThreadTitle(c.title)
+		c.why, c.next, c.detail = stopWords(status, message)
+		if job != "" {
+			c.title = "定时任务「" + job + "」"
+			c.next += "。这个任务跑成功之前，再失败不再重复提醒"
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// oldNews reports a stop that must not ring: a scheduled task that has worked
+// again since, or a repeat of what the owner was told about and has not seen
+// succeed. A repeat is the same scheduled task, or the same words said again in
+// the same conversation.
+func oldNews(ctx context.Context, h *Hub, id string) (known bool, err error) {
+	err = h.store.Reader().QueryRowContext(ctx, `
+WITH me AS (SELECT rowid AS n, chat_id, thread_id, content, sender_id='trigger' AS job FROM messages WHERE id=?),
+worked AS (SELECT COALESCE(MAX(x.rowid), 0) AS n FROM me, instructions i JOIN messages x ON x.id=json_extract(i.item, '$.input_message_id')
+  WHERE i.status='done' AND CASE WHEN me.job THEN x.chat_id=me.chat_id ELSE x.thread_id=me.thread_id END)
+SELECT me.job AND worked.n>me.n OR EXISTS(SELECT 1 FROM messages x JOIN outbox o ON o.idempotency_key='notice-'||x.id
+  WHERE x.rowid>worked.n AND x.rowid<me.n AND o.status IN ('pending', 'sent')
+  AND CASE WHEN me.job THEN x.chat_id=me.chat_id ELSE x.thread_id=me.thread_id AND x.content=me.content END)
+FROM me, worked`, id).Scan(&known)
+	return known, err
+}
+
+func stopWords(status, message string) (why, next, detail string) {
+	if status == string(domain.SessionOutcomeUnknown) {
+		return "设备中途断开，原来的执行已经不在了", "打开对话核对做到了哪一步，再说「继续」", ""
+	}
+	if message == "" {
+		return "没能交给设备执行", "确认设备在线，再打开对话重新说一遍", ""
+	}
+	class, detail, _ := strings.Cut(message, "] ")
+	why, next = "执行程序中途退出", "打开对话说「继续」"
+	switch domain.ErrorClass(strings.TrimPrefix(class, "[error: ")) {
+	case domain.ErrRateLimit, domain.ErrQuotaExhaust:
+		why, next = "模型限流，或额度用完了", "等额度恢复后打开对话说「继续」，或者换个模型"
+	case domain.ErrAuthInvalid:
+		why, next = "模型账号的登录失效了", "在这台设备上重新登录，再打开对话说「继续」"
+	case domain.ErrAPI5xx:
+		why, next = "模型服务出错", "过一会儿打开对话说「继续」"
+	case domain.ErrTimeout:
+		why = "太久没有回应，已经停下"
+	case domain.ErrPolicyBlocked:
+		why, next = "这一步没有得到允许", "打开对话看看要不要换个做法"
+	}
+	return why, next, feishuTruncatePlain(store.RedactAndBoundPreview(detail, 400), 160)
+}
+
 func recordNotice(ctx context.Context, h *Hub, id, status string) {
 	_, _ = h.store.CreateOutbox(ctx, domain.OutboxEntry{Channel: "feishu", IdempotencyKey: noticePrefix + id, PayloadJSON: "{}", Status: status})
+}
+
+// stoppedByOwner settles the running turn's notice before its error arrives.
+func stoppedByOwner(ctx context.Context, h *Hub, tid domain.ThreadID) {
+	if id := lastInput(ctx, h, tid); id != "" {
+		recordNotice(ctx, h, id, "canceled")
+	}
+}
+
+// lastInput returns the message behind a conversation's latest turn.
+func lastInput(ctx context.Context, h *Hub, tid domain.ThreadID) (id string) {
+	_ = h.store.Reader().QueryRowContext(ctx, `SELECT json_extract(x.item, '$.input_message_id') FROM sessions s JOIN instructions x ON x.session_id=s.id
+ WHERE s.thread_id=? ORDER BY x.rowid DESC LIMIT 1`, tid).Scan(&id)
+	return id
 }
 
 // webBase is the address for links the owner opens. The login domain is known

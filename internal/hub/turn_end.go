@@ -158,6 +158,7 @@ func (h *Hub) InterruptThread(ctx context.Context, tid domain.ThreadID, sid doma
 	}); err != nil {
 		return err
 	}
+	stoppedByOwner(ctx, h, tid)
 	if h.feishuLive != nil {
 		h.feishuLive.OnSessionTerminal(tid, sid, FeishuTurnStateCanceled, "")
 	}

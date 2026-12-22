@@ -3,8 +3,10 @@ package hub
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -14,6 +16,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/store"
 )
 
 // The owner with a phone browser, a Feishu chat with Alex, and one device at
@@ -136,6 +139,11 @@ func (r *awayRig) ask(res SendResult, id, command string) {
 func (r *awayRig) fail(res SendResult, class domain.ErrorClass, message string) {
 	r.Helper()
 	r.device(res, protocol.EventSessionError, map[string]any{"error_class": class, "message": message})
+}
+
+func (r *awayRig) finish(res SendResult) {
+	r.Helper()
+	r.device(res, protocol.EventSessionCompleted, map[string]any{})
 }
 
 func (r *awayRig) tap(id, decision string) *callback.CardActionTriggerResponse {
@@ -290,6 +298,265 @@ func TestFeishuNoCardForRequestsWithoutConsequence(t *testing.T) {
 	r.want(1, "git push origin main")
 }
 
+func TestFeishuTellsOwnerWhyWorkStopped(t *testing.T) {
+	quota := "模型限流，或额度用完了"
+	for _, tc := range []struct {
+		class     domain.ErrorClass
+		why, next string
+	}{
+		{domain.ErrRateLimit, quota, "换个模型"},
+		{domain.ErrQuotaExhaust, quota, "换个模型"},
+		{domain.ErrAuthInvalid, "登录失效", "重新登录"},
+		{domain.ErrAPI5xx, "模型服务出错", "说「继续」"},
+		{domain.ErrTimeout, "太久没有回应", "说「继续」"},
+		{domain.ErrProtocol, "执行程序中途退出", "说「继续」"},
+		{"device lost", "设备中途断开", "核对"},
+	} {
+		t.Run(string(tc.class), func(t *testing.T) {
+			r := started(t)
+			res := r.say("", "整理这周的账单")
+			if tc.class == "device lost" {
+				sess, _ := r.h.store.GetSession(t.Context(), res.SessionID)
+				r.h.reconcileSingleOrphan(t.Context(), sess, "node reconnected without this active session")
+			} else {
+				r.fail(res, tc.class, "upstream said no, key sk-proj-abcdefghijklmnopqrstuvwxyz0123456789")
+			}
+			r.wait(30 * time.Second)
+			r.want(0)
+			r.wait(20 * time.Second)
+			r.want(1, "整理这周的账单", tc.why, "下一步", tc.next, "TestNode", linkTo(res))
+			if card := r.cards()[0]; strings.Contains(card, string(tc.class)) || strings.Contains(card, "abcdefghijklmnopqrstuvwxyz") {
+				t.Errorf("internal words or a key on the card: %s", card)
+			}
+			r.wait(10 * time.Minute)
+			r.restart()
+			r.wait(24 * time.Hour)
+			r.want(1)
+		})
+	}
+}
+
+func TestFeishuNoCardWhenOwnerStopsTheWork(t *testing.T) {
+	for _, reboot := range []bool{false, true} {
+		r := started(t)
+		res := r.say("", "整理这周的账单")
+		if w := r.web("POST", "/api/v1/threads/"+string(res.ThreadID)+"/interrupt", map[string]any{"session_id": res.SessionID}); w.Code != http.StatusOK {
+			t.Fatalf("stop: %d %s", w.Code, w.Body.String())
+		}
+		if reboot {
+			r.restart()
+		}
+		r.fail(res, domain.ErrProtocol, "interrupted")
+		r.wait(5 * time.Minute)
+		r.want(0)
+	}
+}
+
+func TestFeishuConversationIsNotRepeatedInPrivate(t *testing.T) {
+	r := started(t)
+	res := r.dm("om_bill", "整理这周的账单")
+	r.ask(res, "apr_here", "git push origin main")
+	waitForCondition(t, 3*time.Second, func() bool {
+		rows := r.rows()
+		return len(rows) == 1 && rows[0].Status == "sent"
+	}, "the request is shown in the conversation")
+	r.wait(2 * time.Minute)
+	r.want(0)
+	r.tap("apr_here", "approve")
+
+	r.fail(res, domain.ErrAPI5xx, "503")
+	waitForCondition(t, 3*time.Second, func() bool {
+		for _, o := range must(r.h.store.ListOutbox(t.Context(), "sent")) {
+			if o.IdempotencyKey == "feishu-reply-om_bill" {
+				return true
+			}
+		}
+		return false
+	}, "the failure is shown in the conversation")
+	r.wait(2 * time.Minute)
+	r.want(0)
+}
+
+// A restart loses the reply card that would have shown what happened next.
+func TestFeishuConversationCutOffByRestart(t *testing.T) {
+	r := started(t)
+	res := r.dm("om_cut", "整理这周的账单")
+	r.restart()
+	r.ask(res, "apr_cut", "git push origin main")
+	r.wait(50 * time.Second)
+	r.want(1, "git push origin main", linkTo(res))
+	r.tap("apr_cut", "approve")
+	r.fail(res, domain.ErrAPI5xx, "503")
+	r.wait(50 * time.Second)
+	r.want(2, "整理这周的账单", "模型服务出错")
+}
+
+func TestFeishuGroupsAndStrangersStayOutOfPrivateChat(t *testing.T) {
+	r := started(t)
+	for i, ev := range []FeishuInboundEvent{
+		{ChatType: "group", ChatID: "oc_team", SenderID: "ou_owner", IsMention: true},
+		{ChatType: "p2p", ChatID: "oc_stranger", SenderID: "ou_stranger"},
+	} {
+		ev.MessageID, ev.MsgType, ev.Text = fmt.Sprintf("om_ext_%d", i), "text", "帮我推一下"
+		res, err := r.h.HandleFeishuInbound(t.Context(), ev)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.restart() // nothing left in the original chat to show it
+		r.ask(res, fmt.Sprintf("apr_ext_%d", i), "git push origin main")
+		r.wait(2 * time.Minute)
+		r.web("POST", fmt.Sprintf("/api/v1/approvals/apr_ext_%d/resolve", i), map[string]any{"approved": true})
+		r.fail(res, domain.ErrAPI5xx, "503")
+		r.wait(2 * time.Minute)
+	}
+	r.want(0)
+}
+
+func TestFeishuScheduledTaskReportsItsFirstFailureOnly(t *testing.T) {
+	r := started(t)
+	w := r.web("POST", "/api/v1/triggers", map[string]any{"name": "晨报", "kind": "interval", "schedule_expr": "1h", "prompt": "写一份晨报", "target_node": "TestNode", "enabled": true})
+	var tr domain.Trigger
+	if err := json.Unmarshal(w.Body.Bytes(), &tr); w.Code != http.StatusOK || err != nil {
+		t.Fatalf("create the task: %d %s", w.Code, w.Body.String())
+	}
+	run := func() SendResult {
+		t.Helper()
+		r.forward(time.Hour)
+		if n := r.h.TickTriggers(t.Context()); n != 1 {
+			got, _ := r.h.store.GetTrigger(t.Context(), tr.ID)
+			t.Fatalf("%d tasks started: %s", n, got.LastError)
+		}
+		list, err := r.h.store.ListSessionsByStatus(t.Context(), domain.SessionRunning)
+		if err != nil || len(list) != 1 {
+			t.Fatalf("running: %+v %v", list, err)
+		}
+		return SendResult{SessionID: list[0].ID, ThreadID: list[0].ThreadID}
+	}
+	first := run()
+	r.fail(first, domain.ErrQuotaExhaust, "usage limit reached")
+	r.wait(time.Minute)
+	r.want(1, "晨报", "额度", "不再重复提醒", linkTo(first))
+	for range 5 {
+		r.fail(run(), domain.ErrQuotaExhaust, "usage limit reached")
+		r.wait(time.Minute)
+	}
+	r.restart()
+	r.wait(time.Minute)
+	r.want(1)
+	r.finish(run())
+	r.wait(time.Minute)
+	r.want(1)
+	r.fail(run(), domain.ErrAPI5xx, "503")
+	r.wait(time.Minute)
+	r.want(2, "晨报", "模型服务出错")
+	r.finish(run())
+	r.online(false)
+	r.fail(run(), domain.ErrAPI5xx, "503")
+	r.wait(time.Minute)
+	r.finish(run()) // works again before Feishu is back
+	r.online(true)
+	r.wait(time.Minute)
+	r.want(2)
+}
+
+func TestFeishuRetriesDoNotBuzzAgain(t *testing.T) {
+	r := started(t)
+	res := r.say("", "整理这周的账单")
+	r.fail(res, domain.ErrAPI5xx, "503")
+	r.wait(20 * time.Second)
+	res = r.say(res.ThreadID, "整理这周的账单") // the owner is still there and tries again
+	r.wait(time.Minute)
+	r.want(0)
+	r.fail(res, domain.ErrAPI5xx, "503")
+	r.wait(time.Minute)
+	r.want(1)
+	for range 3 {
+		res = r.say(res.ThreadID, "整理这周的账单")
+		r.fail(res, domain.ErrAPI5xx, "503")
+		r.wait(time.Minute)
+	}
+	r.want(1)
+	res = r.say(res.ThreadID, "那先整理上周的") // another request, another answer
+	r.fail(res, domain.ErrAPI5xx, "503")
+	r.wait(time.Minute)
+	r.want(2)
+	r.finish(r.say(res.ThreadID, "继续"))
+	res = r.say(res.ThreadID, "整理这周的账单")
+	r.fail(res, domain.ErrAPI5xx, "503")
+	r.wait(time.Minute)
+	r.want(3)
+}
+
+// Alex moves a rate-limited task to another model by itself.
+func TestFeishuNoCardWhileAnotherModelTakesOver(t *testing.T) {
+	r := started(t)
+	if err := r.h.store.UpsertNode(t.Context(), domain.Node{ID: "nod_test", Name: "TestNode", Status: domain.NodeOnline, Harnesses: []domain.NodeHarness{
+		{Harness: domain.HarnessCodex, Status: "ready"}, {Harness: domain.HarnessCC, Status: "ready"},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	var res SendResult
+	w := r.web("POST", "/api/v1/chat/send", map[string]any{"prompt": "整理这周的账单", "tier": "workhorse"})
+	if err := json.Unmarshal(w.Body.Bytes(), &res); err != nil {
+		t.Fatalf("send: %d %s", w.Code, w.Body.String())
+	}
+	r.fail(res, domain.ErrRateLimit, "429")
+	next, err := r.h.store.GetLatestSessionByThread(t.Context(), res.ThreadID)
+	if err != nil || next.ID == res.SessionID || next.Status != domain.SessionRunning {
+		t.Fatalf("setup, nothing took over: %+v %v", next, err)
+	}
+	r.wait(time.Hour)
+	r.want(0)
+	r.fail(SendResult{SessionID: next.ID}, domain.ErrRateLimit, "429")
+	r.wait(time.Minute)
+	r.want(1, "整理这周的账单", "额度")
+}
+
+func TestFeishuRestoredBackupStaysQuiet(t *testing.T) {
+	r := started(t)
+	r.say("", "备份时还在跑的事")
+	dir := t.TempDir()
+	if err := r.h.store.Backup(t.Context(), filepath.Join(dir, "backup.db")); err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Restore(t.Context(), filepath.Join(dir, "backup.db"), filepath.Join(dir, "new", "alex.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	r.h.store = st
+	r.forward(24 * time.Hour) // the new computer comes up a day later
+	r.restart()
+	r.wait(time.Hour)
+	r.want(0)
+}
+
+func TestFeishuManyAtOnceShareOneCard(t *testing.T) {
+	for _, n := range []int{3, 4} {
+		r := started(t)
+		var all []string
+		for i := range n {
+			res := r.say("", fmt.Sprintf("第%d件事", i+1))
+			if i == 0 {
+				r.ask(res, "apr_many", "git push origin main")
+				all = append(all, "git push origin main")
+			} else {
+				r.fail(res, domain.ErrAPI5xx, "503")
+				all = append(all, fmt.Sprintf("第%d件事", i+1))
+			}
+			all = append(all, linkTo(res))
+		}
+		r.wait(time.Minute)
+		if n == 3 {
+			r.want(3)
+			continue
+		}
+		r.want(1, append(all, "4 件事")...)
+		r.wait(time.Hour)
+		r.want(1)
+	}
+}
+
 func TestFeishuFirstUseLeavesThePastAlone(t *testing.T) {
 	r := newAwayRig(t)
 	r.fail(r.say("", "上周失败的事"), domain.ErrAPI5xx, "503")
@@ -302,6 +569,62 @@ func TestFeishuFirstUseLeavesThePastAlone(t *testing.T) {
 	}
 	r.wait(time.Hour)
 	r.want(1)
+}
+
+func TestFeishuCatchesUpOnceAfterAnOutage(t *testing.T) {
+	r := started(t)
+	r.online(false)
+	r.ask(r.say("", "推发布分支"), "apr_gone", "git push origin main")
+	again := r.say("", "清理缓存")
+	r.fail(again, domain.ErrAPI5xx, "503")
+	stays := r.say("", "整理这周的账单")
+	r.fail(stays, domain.ErrRateLimit, "429")
+	r.wait(time.Hour)
+	r.want(0)
+	if rows := r.rows(); len(rows) != 3 {
+		t.Fatalf("remembered %+v", rows)
+	}
+	r.web("POST", "/api/v1/approvals/apr_gone/resolve", map[string]any{"approved": true})
+	r.finish(r.say(again.ThreadID, "继续"))
+	r.restart()
+	r.online(true)
+	r.wait(10 * time.Second)
+	r.want(1, "整理这周的账单", "额度")
+	r.restart()
+	r.wait(time.Hour)
+	r.want(1)
+	for _, o := range r.rows() {
+		if want := map[bool]string{true: "sent", false: "canceled"}[strings.Contains(o.IdempotencyKey, lastInput(t.Context(), r.h, stays.ThreadID))]; o.Status != want {
+			t.Errorf("%s is %s, want %s", o.IdempotencyKey, o.Status, want)
+		}
+	}
+}
+
+func TestFeishuKeepsTryingUntilTheCardArrives(t *testing.T) {
+	r := started(t)
+	refuse := func(on bool) {
+		r.mock.mu.Lock()
+		defer r.mock.mu.Unlock()
+		r.mock.createFail = on
+	}
+	refuse(true)
+	r.fail(r.say("", "整理这周的账单"), domain.ErrAPI5xx, "503")
+	r.wait(50 * time.Second)
+	if len(r.cards()) == 0 {
+		t.Fatal("never tried")
+	}
+	for range 6 * 60 { // an hour, one look every ten seconds
+		r.wait(10 * time.Second)
+	}
+	tries := len(r.cards())
+	if tries < 12 || tries > 20 {
+		t.Fatalf("%d attempts in an hour", tries)
+	}
+	refuse(false)
+	r.wait(5 * time.Minute)
+	r.want(tries+1, "整理这周的账单")
+	r.wait(time.Hour)
+	r.want(tries + 1)
 }
 
 func TestFeishuTestMessageArrivesInPrivateChat(t *testing.T) {
