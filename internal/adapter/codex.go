@@ -574,19 +574,25 @@ func (c *CodexAdapter) Interrupt(_ context.Context, sessionID domain.SessionID) 
 	cs.stopping = true
 	thread, turn := cs.threadID, cs.turnID
 	c.mu.Unlock()
-	if turn == "" || cs.sendRPC(map[string]any{
-		"jsonrpc": "2.0",
-		"id":      c.seq.Add(1),
-		"method":  "turn/interrupt",
-		"params": map[string]any{
-			"threadId": thread,
-			"turnId":   turn,
-		},
-	}) != nil {
+	if turn == "" {
 		cs.run.stop()
 		return nil
 	}
 	time.AfterFunc(stopSteps[0].wait, cs.run.stop)
+	// A hung app-server does not read its input, and the caller cannot wait.
+	go func() {
+		if cs.sendRPC(map[string]any{
+			"jsonrpc": "2.0",
+			"id":      c.seq.Add(1),
+			"method":  "turn/interrupt",
+			"params": map[string]any{
+				"threadId": thread,
+				"turnId":   turn,
+			},
+		}) != nil {
+			cs.run.stop()
+		}
+	}()
 	return nil
 }
 

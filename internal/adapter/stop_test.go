@@ -447,6 +447,31 @@ fi`
 	}
 }
 
+// A hung app-server no longer reads what it is sent. Stop has to return at once
+// all the same, the device program handles everything else on that goroutine.
+func TestStopCodexThatNoLongerListens(t *testing.T) {
+	t.Parallel()
+	a := NewCodexAdapter(script(t, `read -r init; read -r thread; echo '{"id":2,"result":{"thread":{"id":"native"}}}'
+read -r turn; echo '{"method":"turn/started","params":{"turn":{"id":"tu"}}}'
+while :; do sleep 0.05; done`), "")
+	t.Cleanup(func() { _ = a.Close(context.Background()) })
+	startTurn(t, t.Context(), a, "")
+	time.Sleep(300 * time.Millisecond)
+	go func() { _ = a.Steer(t.Context(), "ses", strings.Repeat("长", 100_000)) }()
+	time.Sleep(300 * time.Millisecond)
+	returned := make(chan struct{})
+	go func() { stop(t, a); close(returned) }()
+	select {
+	case <-returned:
+	case <-time.After(time.Second):
+		t.Fatal("stop holds up the whole device program")
+	}
+	if _, ev := turnEnd(t, a); ev.Kind != "error" {
+		t.Fatalf("a stopped turn claims to be done: %+v", ev)
+	}
+	expectNoMore(t, a)
+}
+
 // The device program exits in the middle of a turn. It has only a few seconds
 // before the system kills it, and nobody can stop what it leaves behind.
 func TestLeavingDeviceProgramTakesItsProcessesAlong(t *testing.T) {
