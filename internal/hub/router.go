@@ -642,8 +642,13 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 		return SendResult{}, loadErr
 	}
 	var warm domain.ThreadID
+	var cut error
 	candidates := make([]IntakeCandidate, 0, len(threads))
 	for i, th := range threads {
+		recent := i == 0 && req.feishuRoute != nil && req.feishuRoute.ChatType == "p2p" && h.now().Sub(th.UpdatedAt) <= feishuWarmWindow
+		if recent {
+			cut = afterCut(ctx, h, th.ID)
+		}
 		sess, err := h.store.GetLatestSessionByThread(ctx, th.ID)
 		if err == nil && sess.Status == domain.SessionDetachedExternal {
 			continue
@@ -656,18 +661,15 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 			if ch.ExternalChatID != req.ExternalChatID || (domain.IsExternalTrustDomain(req.ExternalChatID) && ch.TrustDomain != req.ExternalChatID) {
 				continue
 			}
-			switch sess.Status {
-			case domain.SessionCompleted, domain.SessionInterrupted:
-				// Only the most recent conversation can supply an implicit continuation.
-				// Never jump back past a detached or unresolved turn.
-				if i == 0 && req.feishuRoute.ChatType == "p2p" && sess.CLISessionRef != "" &&
-					h.now().Sub(th.UpdatedAt) <= feishuWarmWindow {
-					warm = th.ID
-				}
-			case domain.SessionRunning:
-				// Explicit and topical matches can steer a running turn as before.
-			default:
+			// Explicit and topical matches can steer a running turn as before.
+			rest := atRest(h, sess)
+			if !rest && sess.Status != domain.SessionRunning {
 				continue
+			}
+			// Only the most recent conversation can supply an implicit continuation.
+			// Never jump back past a detached or unresolved turn.
+			if rest && recent && sess.CLISessionRef != "" {
+				warm = th.ID
 			}
 		}
 		candidates = append(candidates, IntakeCandidate{
@@ -689,6 +691,9 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 		req.feishuRoute.ChatType == "p2p" && req.ThreadID == "" && !isStatusInquiry(req.Prompt):
 		// warm is populated only from the newest eligible conversation in
 		// this chat, topic and owner scope. Never fall back to a stale title.
+		if cut != nil {
+			return SendResult{}, cut
+		}
 		score = IntakeScore{Action: "new_session", Backend: "heuristic", Reason: "no resumable latest DM"}
 		if warm != "" {
 			score = IntakeScore{Action: "append_warm", ThreadID: warm, Backend: "heuristic", Reason: "explicit continuation of latest Feishu DM", Confidence: 1}

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/open-alex/alex/internal/adapter"
 	"github.com/open-alex/alex/internal/domain"
 )
 
@@ -175,23 +176,19 @@ func (h *Hub) UpdateModelTier(ctx context.Context, tierID string, patch domain.M
 
 func (h *Hub) resolveTierCandidate(
 	ctx context.Context, tierID, overrideNode string, overrideHarness domain.HarnessKind,
-	reqLabels map[string]string, prefer ...domain.NodeID,
+	reqLabels map[string]string, stay domain.Session,
 ) (domain.Node, domain.ModelCandidate, bool, error) {
-	var preferred domain.NodeID
-	if len(prefer) > 0 {
-		preferred = prefer[0]
-	}
 	// A tier selects a model, not a different default workstation. Give
 	// an existing session, explicit target and placement labels priority.
-	if preferred == "" && overrideNode == "" && len(reqLabels) == 0 {
+	if stay.NodeID == "" && overrideNode == "" && len(reqLabels) == 0 {
 		if name := h.GetRuntimeConfig(ctx).DefaultNode; name != "" {
-			preferred = domain.NodeID(name)
+			stay.NodeID = domain.NodeID(name)
 			if n, err := h.store.GetNodeByName(ctx, name); err == nil {
-				preferred = n.ID
+				stay.NodeID = n.ID
 			}
 		}
 	}
-	return h.resolveTierCandidateExcluding(ctx, tierID, overrideNode, overrideHarness, reqLabels, "", "", preferred)
+	return h.resolveTierCandidateExcluding(ctx, tierID, overrideNode, overrideHarness, reqLabels, "", "", stay)
 }
 
 func (h *Hub) resolveTierCandidateExcluding(
@@ -202,7 +199,7 @@ func (h *Hub) resolveTierCandidateExcluding(
 	reqLabels map[string]string,
 	excludeNode domain.NodeID,
 	excludeHarness domain.HarnessKind,
-	preferNode domain.NodeID,
+	stay domain.Session,
 ) (domain.Node, domain.ModelCandidate, bool, error) {
 	tiers := h.GetModelTiers(ctx)
 	var tier *domain.ModelTier
@@ -252,11 +249,15 @@ func (h *Hub) resolveTierCandidateExcluding(
 		}
 	}
 
+	// Pass 0: the executor a conversation is on, even in cooldown. No other knows what was said there.
 	// Pass 1: healthy / half_open (skip active cooldown circuit-broken pairs).
 	// Pass 2: allow even blocked pairs as last resort so requests don't silently dead-end.
-	for pass := 0; pass < 2; pass++ {
+	for pass := range 3 {
 		for idx, cand := range candidates {
 			wantHarness := cand.Harness
+			if pass == 0 && (wantHarness != stay.Harness || cand.Model != stay.Model || canonicalEffort(cand.Effort) != stay.Effort) {
+				continue
+			}
 			eligible := make([]domain.Node, 0, len(nodes))
 			for _, n := range nodes {
 				if len(cand.AllowedNodeIDs) > 0 && !slices.Contains(cand.AllowedNodeIDs, n.ID) && !slices.Contains(cand.AllowedNodeIDs, domain.NodeID(n.Name)) {
@@ -265,10 +266,10 @@ func (h *Hub) resolveTierCandidateExcluding(
 				if excludeNode != "" && n.ID == excludeNode && wantHarness == excludeHarness {
 					continue
 				}
-				if pass == 0 && h.circuit != nil && h.circuit.IsBlocked(n.ID, wantHarness) {
+				if pass == 0 && n.ID != stay.NodeID || pass == 1 && h.circuit != nil && h.circuit.IsBlocked(n.ID, wantHarness) {
 					continue
 				}
-				if n.ID == preferNode {
+				if n.ID == stay.NodeID {
 					n.ActiveSlots = -1
 				}
 				eligible = append(eligible, n)
@@ -280,6 +281,13 @@ func (h *Hub) resolveTierCandidateExcluding(
 		}
 	}
 	return domain.Node{}, domain.ModelCandidate{}, false, fmt.Errorf("%w no online node available for tier %q", ErrNoCapable, tier.ID)
+}
+
+func canonicalEffort(raw string) string {
+	if norm := adapter.NormalizeCanonicalEffort(raw); norm != "default" {
+		return norm
+	}
+	return ""
 }
 
 func (h *Hub) enrichNode(n *domain.Node, slotCap int) {

@@ -123,16 +123,23 @@ func stopNote(ctx context.Context, h *Hub, tid domain.ThreadID) string {
 		if d.Item.StopAt == nil {
 			continue
 		}
-		if !h.nodes.IsOnline(d.Item.NodeID) {
-			name := string(d.Item.NodeID)
-			if n, e := h.store.GetNode(ctx, d.Item.NodeID); e == nil && n.Name != "" {
-				name = n.Name
-			}
-			return "设备 " + name + " 不在线，等设备回来再停。"
+		if away := offline(ctx, h, d.Item.NodeID); away != "" {
+			return away + "，等设备回来再停。"
 		}
 		note = "正在停止。"
 	}
 	return note
+}
+
+func offline(ctx context.Context, h *Hub, node domain.NodeID) string {
+	if h.nodes.IsOnline(node) {
+		return ""
+	}
+	name := string(node)
+	if n, err := h.store.GetNode(ctx, node); err == nil && n.Name != "" {
+		name = n.Name
+	}
+	return "设备 " + name + " 不在线"
 }
 
 // settleStop reads whether the owner stopped the turn that is ending, and
@@ -201,7 +208,7 @@ func afterStop(ctx context.Context, h *Hub, tid domain.ThreadID) error {
 	var note string
 	for range 20 {
 		if note = stopNote(ctx, h, tid); note == "" {
-			return nil
+			return afterCut(ctx, h, tid)
 		}
 		if ctx.Value(nodeReadLoopKey{}) != nil {
 			break // the end we wait for arrives on this very loop

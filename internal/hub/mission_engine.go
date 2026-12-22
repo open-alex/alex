@@ -522,7 +522,7 @@ func (h *Hub) drainPendingMissions(ctx context.Context) {
 				continue
 			}
 			if it.Tier != "" {
-				if _, _, _, err := h.resolveTierCandidate(ctx, it.Tier, it.NodeName, domain.HarnessKind(it.Harness), nil, ""); err != nil {
+				if _, _, _, err := h.resolveTierCandidate(ctx, it.Tier, it.NodeName, domain.HarnessKind(it.Harness), nil, domain.Session{}); err != nil {
 					break
 				}
 			} else if _, err := h.nodes.SelectNode(ctx, domain.NodeID(it.NodeName), domain.HarnessKind(it.Harness), nil); err != nil {

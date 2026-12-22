@@ -30,6 +30,7 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	thStatus := "completed"
 	outcome, toolFinal, cardState := "done", "ok", FeishuTurnStateCompleted
 	var missionErrMsg string
+	var class domain.ErrorClass
 	h.draftMu.Lock()
 	delete(h.liveDraft, th.ID)
 	h.draftMu.Unlock()
@@ -52,10 +53,10 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 			Message    string `json:"message"`
 		}
 		_ = json.Unmarshal(ev.Payload, &p)
-		missionErrMsg = p.Message
-		h.circuit.RecordFailure(sess.NodeID, sess.Harness, domain.ErrorClass(p.ErrorClass), p.Message)
+		missionErrMsg, class = p.Message, domain.ErrorClass(p.ErrorClass)
+		h.circuit.RecordFailure(sess.NodeID, sess.Harness, class, p.Message)
 		h.bus.Publish("node.updated", map[string]any{"node_id": sess.NodeID})
-		if p.ErrorClass == string(domain.ErrRateLimit) || p.ErrorClass == string(domain.ErrQuotaExhaust) {
+		if class == domain.ErrRateLimit || class == domain.ErrQuotaExhaust {
 			st = domain.SessionPausedQuota
 			thStatus = "paused_quota"
 		} else {
@@ -89,10 +90,13 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	// Checkpoint only successful deliveries, before a subsequent Send
 	// can see this session as reusable. Never persist the prompt body here.
 	h.mu.Lock()
-	stamp := h.turnPrompt[sess.ID].contextStamp
+	turn := h.turnPrompt[sess.ID]
 	h.mu.Unlock()
-	if st == domain.SessionCompleted && stamp != "" && sess.CLISessionRef != "" {
-		_ = h.store.SetSystemState(ctx, contextKey(sess), stamp)
+	if st == domain.SessionCompleted && turn.contextStamp != "" && sess.CLISessionRef != "" {
+		_ = h.store.SetSystemState(ctx, contextKey(sess), turn.contextStamp)
+	}
+	if err := noteOpening(ctx, h, sess.ID, !turn.unopened || st == domain.SessionCompleted, class); err != nil {
+		return err
 	}
 	_ = h.store.UpdateSessionStatus(ctx, sess.ID, st, "", "", "")
 	_, _ = h.store.FinalizeRunningToolRuns(ctx, sess.ID, toolFinal, h.now())
@@ -154,7 +158,7 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 }
 
 func (h *Hub) attemptQuotaHandoff(ctx context.Context, th domain.Thread, oldSess domain.Session, input turnInput) {
-	node, cand, _, err := h.resolveTierCandidateExcluding(ctx, oldSess.Tier, "", "", input.labels, oldSess.NodeID, oldSess.Harness, "")
+	node, cand, _, err := h.resolveTierCandidateExcluding(ctx, oldSess.Tier, "", "", input.labels, oldSess.NodeID, oldSess.Harness, domain.Session{})
 	if err != nil {
 		return
 	}

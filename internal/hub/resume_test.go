@@ -1,0 +1,468 @@
+package hub
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/open-alex/alex/internal/adapter"
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/node"
+	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/store"
+)
+
+// standInCLI answers as claude, codex, agy or pi, by the name it is started
+// under. Like the real ones it keeps each conversation under a number of its
+// own, adds a sentence only to the conversation it was handed, and refuses a
+// number it does not know. The numbers contain a 429, as any of them may.
+// "opens" lists the number it was started with every time, "turns" the number
+// every sentence arrived with, and "mood" is how the model service behaves right
+// now, for all of them or for one.
+const standInCLI = `#!/bin/sh
+cd 'DIR' || exit 9
+name=$(basename "$0")
+open() {
+	ref=$1
+	echo "${1:-new}" >>opens
+	if [ -z "$ref" ]; then ref=$name-429-$$; : >"said-$ref"; fi
+	[ -f "said-$ref" ]
+}
+heard() { printf '%s\n' "$1" | tail -n 1 | tr -d '"\\' >>"said-$ref"; echo "$ref" >>turns; }
+field() { printf '%s' "$line" | sed -n 's/.*"'$1'":"\([^"]*\)".*/\1/p'; }
+answer() { printf '听到过：'; tr '\n' ' ' <"said-$ref"; }
+feel() { mood=$(cat "mood-$name" 2>/dev/null || cat mood); }
+feel
+case $name in
+codex)
+	while read -r line; do
+		feel
+		case $line in
+		*'"thread/start"'*|*'"thread/resume"'*)
+			given=$(field threadId)
+			if open "$given"; then echo '{"id":2,"result":{"thread":{"id":"'$ref'"}}}'
+			else echo '{"id":2,"error":{"message":"no rollout found for thread id '$given'"}}'; fi ;;
+		*'"turn/start"'*)
+			ref=$(field threadId)
+			heard "$(field text)"
+			echo '{"method":"turn/started","params":{"turn":{"id":"tu"}}}'
+			case $mood in
+			busy) sleep 60 </dev/null >/dev/null 2>&1 & ;;
+			fine)
+				echo '{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"'$(answer)'"}}}'
+				echo '{"method":"turn/completed","params":{"turn":{"id":"tu","status":"completed"}}}' ;;
+			*) echo '{"method":"error","params":{"error":{"message":"'$mood' upstream"},"willRetry":false}}' ;;
+			esac ;;
+		*'"turn/interrupt"'*) echo '{"method":"turn/completed","params":{"turn":{"id":"tu","status":"interrupted"}}}' ;;
+		esac
+	done ;;
+*)
+	for word; do
+		case $last in --resume|--session) given=$word ;; esac
+		last=$word
+	done
+	[ "$name" = pi ] && last=$(cat)
+	open "$given" || { echo "No conversation found with session ID: $given" >&2; exit 1; }
+	case $name in
+	claude) echo '{"type":"system","subtype":"init","session_id":"'$ref'"}' ;;
+	agy) echo '{"event":"init","conversation_id":"'$ref'"}' ;;
+	pi) echo '{"type":"session","id":"'$ref'"}' ;;
+	esac
+	heard "$last"
+	[ "$mood" = busy ] && sleep 60
+	case $name-$mood in
+	claude-fine) echo '{"type":"result","is_error":false,"result":"'$(answer)'"}' ;;
+	claude-*) echo '{"type":"result","is_error":true,"terminal_reason":"api_error","result":"API Error: '$mood' upstream"}'; exit 1 ;;
+	agy-fine) echo '{"event":"result","result":{"status":"SUCCESS","response":"'$(answer)'"}}' ;;
+	agy-*) echo '{"event":"result","result":{"status":"ERROR","error":"'$mood' upstream"}}'; exit 1 ;;
+	pi-fine) echo '{"type":"result","text":"'$(answer)'"}' ;;
+	pi-*) echo '{"type":"error","status":'$mood',"message":"'$mood' upstream"}'; exit 1 ;;
+	esac ;;
+esac
+`
+
+// resumeSite is one owner's Alex with one device: a real Hub, a real device
+// program and the real adapters. Only the executors' programs are stand-ins.
+type resumeSite struct {
+	*testing.T
+	hub     atomic.Pointer[Hub]
+	dir     string
+	url     string
+	entry   string
+	harness domain.HarnessKind
+	feishu  FeishuClient
+	leave   func()
+	sent    int
+}
+
+func newResumeSite(t *testing.T, entry string, harness domain.HarnessKind) *resumeSite {
+	t.Helper()
+	s := &resumeSite{T: t, dir: t.TempDir(), entry: entry, harness: harness}
+	for _, name := range []string{"claude", "codex", "agy", "pi"} {
+		if err := os.WriteFile(filepath.Join(s.dir, name), []byte(strings.Replace(standInCLI, "DIR", s.dir, 1)), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.mood("fine")
+	h, cli := setupFeishuLiveHub(t, newMockFeishuOpenAPI(t), false)
+	h.nodes.DisconnectNode("nod_test")
+	h.cfg.PrivateWeb = privateTestHub(t).cfg.PrivateWeb
+	s.feishu = cli
+	s.hub.Store(h)
+	if err := h.store.UpsertNode(t.Context(), domain.Node{ID: "nod_mac", Name: "mac", AuthTokenHash: store.HashToken("token-mac"), Status: domain.NodeOffline}); err != nil {
+		t.Fatal(err)
+	}
+	s.tier(harness)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { s.hub.Load().nodes.ServeWS(w, r) }))
+	t.Cleanup(srv.Close)
+	s.url = "ws" + strings.TrimPrefix(srv.URL, "http")
+	t.Cleanup(func() { s.leave(); s.hub.Load().StopFeishu(context.Background()) })
+	s.arrive()
+	return s
+}
+
+func (s *resumeSite) tier(harnesses ...domain.HarnessKind) {
+	s.Helper()
+	list := []map[string]string{}
+	for _, h := range harnesses {
+		list = append(list, map[string]string{"harness": string(h)})
+	}
+	if w := webCall(s.T, s.hub.Load(), "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": list, "is_default": true}, nil); w.Code != 200 {
+		s.Fatalf("%d %s", w.Code, w.Body)
+	}
+}
+
+func (s *resumeSite) arrive() {
+	s.Helper()
+	if err := s.launch().WaitConnected(s.Context()); err != nil {
+		s.Fatal(err)
+	}
+}
+
+// launch starts the device program, as the service manager does after a restart.
+func (s *resumeSite) launch() *node.Daemon {
+	s.Helper()
+	bin := func(name string) string { return filepath.Join(s.dir, name) }
+	ads := map[domain.HarnessKind]protocol.HarnessAdapter{
+		domain.HarnessCC:    adapter.NewClaudeAdapter(bin("claude"), ""),
+		domain.HarnessCodex: adapter.NewCodexAdapter(bin("codex"), ""),
+		domain.HarnessAgy:   adapter.NewAgyAdapter(bin("agy"), ""),
+		domain.HarnessPi:    adapter.NewPiAdapter(bin("pi"), "", adapter.PiProviderConfig{}, nil),
+	}
+	var ready []domain.NodeHarness
+	for kind := range ads {
+		ready = append(ready, domain.NodeHarness{Harness: kind, Status: "ready"})
+	}
+	ctx, cancel := context.WithCancel(s.Context())
+	d, err := node.NewDaemon(ctx, node.DaemonConfig{NodeID: "nod_mac", NodeName: "mac", NodeDir: filepath.Join(s.dir, "node"), HubWSURL: s.url,
+		BearerToken: "token-mac", Harnesses: ready, Adapters: ads, ShimSocketSeed: s.dir})
+	if err != nil {
+		cancel()
+		s.Fatal(err)
+	}
+	go func() { _ = d.Run(ctx) }()
+	s.leave = func() {
+		cancel()
+		_ = d.Close(context.Background())
+		// The service manager starts the next one only after this one is gone.
+		waitForCondition(s.T, 5*time.Second, func() bool { return !s.hub.Load().nodes.IsOnline("nod_mac") }, "device to leave")
+	}
+	return d
+}
+
+// restart replaces the Hub over the same database.
+func (s *resumeSite) restart() {
+	s.Helper()
+	old := s.hub.Load()
+	old.StopFeishu(context.Background())
+	h := New(old.store, old.vault, old.cfg)
+	h.SetFeishuClient(s.feishu)
+	if _, err := h.RecoverMissionMailboxes(s.Context()); err != nil {
+		s.Fatal(err)
+	}
+	s.hub.Store(h)
+}
+
+func (s *resumeSite) mood(what string, only ...string) {
+	s.Helper()
+	name := strings.Join(append([]string{"mood"}, only...), "-")
+	if err := os.WriteFile(filepath.Join(s.dir, name), []byte(what), 0o600); err != nil {
+		s.Fatal(err)
+	}
+}
+
+func (s *resumeSite) move(from, to string) {
+	s.Helper()
+	if err := os.Rename(filepath.Join(s.dir, from), filepath.Join(s.dir, to)); err != nil {
+		s.Fatal(err)
+	}
+}
+
+// turns lists the executor's own conversation number for every sentence it got.
+func (s *resumeSite) turns() []string { return s.read("turns") }
+
+func (s *resumeSite) read(name string) []string {
+	raw, _ := os.ReadFile(filepath.Join(s.dir, name))
+	return strings.Fields(string(raw))
+}
+
+// say is the owner typing a sentence at this entry. The page names the
+// conversation it has open, Feishu only knows the chat.
+func (s *resumeSite) say(tid domain.ThreadID, text string) SendResult {
+	s.Helper()
+	h := s.hub.Load()
+	s.sent++
+	if s.entry == "飞书" {
+		res, err := h.HandleFeishuInbound(s.Context(), FeishuInboundEvent{MessageID: "om_" + string(rune('a'+s.sent)), ChatID: "oc_dm", ChatType: "p2p", SenderID: "ou_owner",
+			MsgType: "text", Text: text, ownerBinding: feishuOwnerBinding(h.GetFeishuConfig(s.Context()))})
+		if err != nil || res.ThreadID == "" {
+			s.Fatalf("%s: %+v %v", text, res, err)
+		}
+		return res
+	}
+	body := map[string]string{"prompt": text, "cwd": ".", "permission_mode": "default", "tier": "workhorse"}
+	if tid != "" {
+		sess := openThread(s.T, h, tid).Session
+		delete(body, "tier")
+		body["thread_id"], body["node"], body["harness"], body["model"], body["effort"] = string(tid), "mac", string(sess.Harness), "default", "default"
+	}
+	via := viaLocal
+	if s.entry == "域名" {
+		via = viaDomain
+	}
+	return say(s.T, h, "/api/v1/chat/send", body, via)
+}
+
+func (s *resumeSite) ends(tid domain.ThreadID, want ...domain.SessionStatus) stopView {
+	s.Helper()
+	var v stopView
+	waitForCondition(s.T, 15*time.Second, func() bool {
+		v = openThread(s.T, s.hub.Load(), tid)
+		return slices.Contains(want, v.Session.Status)
+	}, "the turn to end as "+string(want[0]))
+	return v
+}
+
+// settled has the owner agree on something with an executor that then leaves
+// its memory, so that the next sentence has to open the conversation again.
+func (s *resumeSite) settled() (SendResult, string) {
+	s.Helper()
+	first := s.say("", "先定下端口用 8080")
+	s.ends(first.ThreadID, domain.SessionCompleted)
+	s.leave()
+	s.arrive()
+	return first, s.turns()[0]
+}
+
+// goesOn says "继续" and expects the same session to end its turn like that.
+func (s *resumeSite) goesOn(first SendResult, want domain.SessionStatus) {
+	s.Helper()
+	next := s.say(first.ThreadID, "继续")
+	if next.ThreadID != first.ThreadID || next.SessionID != first.SessionID || next.Harness != first.Harness {
+		s.Fatalf("went on in %s %s on %s, want %s %s on %s", next.ThreadID, next.SessionID, next.Harness, first.ThreadID, first.SessionID, first.Harness)
+	}
+	s.ends(first.ThreadID, want)
+}
+
+func (s *resumeSite) busyWith(n int) {
+	s.Helper()
+	waitForCondition(s.T, 10*time.Second, func() bool { return len(s.turns()) == n }, "the executor to start working")
+}
+
+// The owner settles something, asks for the work, and the work is cut short.
+// "继续" has to reach the same conversation inside the executor, whatever cut it
+// and wherever the owner says it.
+func TestContinueReachesTheSameNativeSession(t *testing.T) {
+	cuts := []struct {
+		name, mood string
+		cut        func(*resumeSite, domain.ThreadID)
+	}{
+		{"点停止", "busy", func(s *resumeSite, tid domain.ThreadID) {
+			mustStop(s.T, s.hub.Load(), tid, "停止")
+			s.ends(tid, domain.SessionInterrupted)
+		}},
+		{"报错", "503", func(s *resumeSite, tid domain.ThreadID) { s.ends(tid, domain.SessionFailed) }},
+		{"限流", "429", func(s *resumeSite, tid domain.ThreadID) { s.ends(tid, domain.SessionPausedQuota) }},
+		// The device lives in the same program, so both go. The owner does not
+		// wait for it to be back.
+		{"服务重启", "busy", func(s *resumeSite, _ domain.ThreadID) {
+			s.leave()
+			s.restart()
+			s.launch()
+		}},
+		{"设备重启", "busy", func(s *resumeSite, tid domain.ThreadID) {
+			s.leave()
+			s.arrive()
+			s.ends(tid, domain.SessionOutcomeUnknown)
+		}},
+	}
+	run := func(entry string, harness domain.HarnessKind) {
+		t.Run(entry+"/"+string(harness), func(t *testing.T) {
+			for _, c := range cuts {
+				t.Run(c.name, func(t *testing.T) {
+					t.Parallel()
+					s := newResumeSite(t, entry, harness)
+					first := s.say("", "先定下端口用 8080")
+					s.ends(first.ThreadID, domain.SessionCompleted)
+					s.mood(c.mood)
+					if work := s.say(first.ThreadID, "开始改配置"); work.ThreadID != first.ThreadID || work.SessionID != first.SessionID {
+						t.Fatalf("the work itself moved: %+v", work)
+					}
+					s.busyWith(2)
+					c.cut(s, first.ThreadID)
+					s.mood("fine")
+					next := s.say(first.ThreadID, "继续")
+					if next.ThreadID != first.ThreadID {
+						t.Fatalf("another conversation took over (%s)", next.RouteReason)
+					}
+					v := s.ends(first.ThreadID, domain.SessionCompleted)
+					if got := s.turns(); len(got) != 3 || got[1] != got[0] || got[2] != got[0] {
+						t.Errorf("the executor was handed %v, want the same one three times", got)
+					}
+					if answer := v.Messages[len(v.Messages)-1].Content; !strings.Contains(answer, "端口用 8080 开始改配置 继续") {
+						t.Errorf("it only remembers: %s", answer)
+					}
+					if next.SessionID != first.SessionID || next.Harness != harness {
+						t.Errorf("went on in %s on %s, want %s on %s", next.SessionID, next.Harness, first.SessionID, harness)
+					}
+				})
+			}
+		})
+	}
+	for _, entry := range []string{"本机", "域名", "飞书"} {
+		run(entry, domain.HarnessCC)
+		run(entry, domain.HarnessCodex)
+	}
+	run("本机", domain.HarnessAgy)
+	run("本机", domain.HarnessPi)
+}
+
+var allExecutors = map[domain.HarnessKind]string{domain.HarnessCC: "claude", domain.HarnessCodex: "codex", domain.HarnessAgy: "agy", domain.HarnessPi: "pi"}
+
+func forEachExecutor(t *testing.T, run func(s *resumeSite, name string)) {
+	for harness, name := range allExecutors {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			run(newResumeSite(t, "本机", harness), name)
+		})
+	}
+}
+
+// The executor's own record of the conversation is gone for good. The owner
+// must not be stuck with it, and must not lose it over a single failure either.
+func TestLostConversationIsGivenUpAfterTwoTries(t *testing.T) {
+	check := func(s *resumeSite, _ string) {
+		first, old := s.settled()
+		s.move("said-"+old, "lost")
+		s.goesOn(first, domain.SessionFailed)
+		s.goesOn(first, domain.SessionFailed)
+		third := s.say(first.ThreadID, "继续")
+		if third.ThreadID != first.ThreadID || third.SessionID == first.SessionID || third.Harness != first.Harness {
+			s.Fatalf("the third try went to %+v", third)
+		}
+		s.ends(first.ThreadID, domain.SessionCompleted)
+		s.goesOn(third, domain.SessionCompleted)
+		if got := s.read("opens"); len(got) < 4 || !slices.Equal(got[:4], []string{"new", old, old, "new"}) {
+			s.Fatalf("opened %v, want %s twice and then a new one", got, old)
+		}
+		if got := s.turns(); len(got) != 3 || got[1] == old || got[2] != got[1] {
+			s.Fatalf("sentences went to %v", got)
+		}
+	}
+	forEachExecutor(t, check)
+	t.Run("飞书", func(t *testing.T) {
+		t.Parallel()
+		check(newResumeSite(t, "飞书", domain.HarnessCC), "claude")
+	})
+}
+
+func TestOneFailedOpeningKeepsTheConversation(t *testing.T) {
+	forEachExecutor(t, func(s *resumeSite, _ string) {
+		first, old := s.settled()
+		for range 2 {
+			s.move("said-"+old, "away")
+			s.goesOn(first, domain.SessionFailed)
+			s.move("away", "said-"+old)
+			s.goesOn(first, domain.SessionCompleted)
+			s.leave()
+			s.arrive()
+		}
+		if got := s.turns(); !slices.Equal(got, []string{old, old, old}) {
+			s.Fatalf("sentences went to %v, want %s", got, old)
+		}
+	})
+}
+
+// None of these says anything about the conversation, however often it happens.
+func TestTroubleElsewhereNeverCostsTheConversation(t *testing.T) {
+	forEachExecutor(t, func(s *resumeSite, name string) {
+		first, old := s.settled()
+		s.mood("429")
+		for range 4 {
+			s.goesOn(first, domain.SessionPausedQuota)
+		}
+		s.mood("503")
+		for range 4 {
+			s.goesOn(first, domain.SessionFailed)
+		}
+		s.leave()
+		s.arrive()
+		s.move(name, "not-installed")
+		for range 3 {
+			s.goesOn(first, domain.SessionFailed)
+		}
+		s.move("not-installed", name)
+		s.mood("fine")
+		s.goesOn(first, domain.SessionCompleted)
+		if got := s.turns(); len(got) != 10 || slices.ContainsFunc(got, func(ref string) bool { return ref != old }) {
+			s.Fatalf("sentences went to %v, want %s ten times", got, old)
+		}
+	})
+}
+
+// Feishu names a tier with every sentence. The other executor of that tier is
+// there for new work, not to take over a conversation it knows nothing about.
+func TestFeishuStaysWithTheExecutorThatKnows(t *testing.T) {
+	for mood, end := range map[string]domain.SessionStatus{"503": domain.SessionFailed, "429": domain.SessionPausedQuota} {
+		t.Run(mood, func(t *testing.T) {
+			t.Parallel()
+			s := newResumeSite(t, "飞书", domain.HarnessCC)
+			first, old := s.settled()
+			s.mood(mood)
+			s.goesOn(first, end)
+			s.tier(domain.HarnessCodex, domain.HarnessCC)
+			s.mood("fine")
+			s.goesOn(first, domain.SessionCompleted)
+			if got := s.turns(); !slices.Equal(got, []string{old, old, old}) {
+				t.Fatalf("sentences went to %v, want %s", got, old)
+			}
+		})
+	}
+}
+
+// The device is still away, so nobody knows how far the turn got.
+func TestContinueWhileTheDeviceIsAway(t *testing.T) {
+	const why = "设备 mac 不在线，还不知道上一轮做到哪了，等设备回来再发。"
+	s := newResumeSite(t, "本机", domain.HarnessCC)
+	first := s.say("", "先定下端口用 8080")
+	s.ends(first.ThreadID, domain.SessionCompleted)
+	s.mood("busy")
+	s.say(first.ThreadID, "开始改配置")
+	s.busyWith(2)
+	s.leave()
+	s.hub.Load().startedAt = time.Now().Add(-time.Minute)
+	w := webCall(t, s.hub.Load(), "POST", "/api/v1/chat/send", map[string]string{"prompt": "继续", "thread_id": string(first.ThreadID)}, viaLocal)
+	if w.Code == 200 || !strings.Contains(w.Body.String(), why) {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	s.mood("fine")
+	s.arrive()
+	s.goesOn(first, domain.SessionCompleted)
+}

@@ -324,6 +324,7 @@ type turnInput struct {
 	remoteWebOwner bool
 	text           string
 	modelPrompt    string
+	unopened       bool // handed a native conversation that has not opened yet
 }
 
 type SendRequest struct {
@@ -418,6 +419,11 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 				return SendResult{}, fmt.Errorf("session %s is detached_external (owner took over CLI); pass force_new_session=true to start a fresh session", latest.ID)
 			}
 			priorSess = &latest
+			if gone, err := givenUp(ctx, h, latest.ID); err != nil {
+				return SendResult{}, err
+			} else if gone {
+				req.ForceNewSession = true
+			}
 		}
 	}
 
@@ -493,16 +499,15 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 	if tierUsed != "" {
 		// Multi-tier candidate chain routing with circuit breaker fallback.
 		var cand domain.ModelCandidate
-		// A native CLI reference is local to its node. Prefer that node over
-		// alphabetical order, but retain tier, readiness and circuit checks.
-		var prefer domain.NodeID
+		// A native CLI reference is local to its node.
+		var stay domain.Session
 		if req.feishuRoute != nil && priorSess != nil && priorSess.Tier == tierUsed && !req.ForceNewSession && (priorSess.Status != domain.SessionFailed || priorSess.CLISessionRef != "") {
-			prefer = priorSess.NodeID
-			if err := h.waitForWarmNode(ctx, prefer); err != nil {
+			stay = *priorSess
+			if err := h.waitForWarmNode(ctx, stay.NodeID); err != nil {
 				return SendResult{}, err
 			}
 		}
-		node, cand, fallbackUsed, err = h.resolveTierCandidate(ctx, tierUsed, reqNodeName, reqHarness, req.Labels, prefer)
+		node, cand, fallbackUsed, err = h.resolveTierCandidate(ctx, tierUsed, reqNodeName, reqHarness, req.Labels, stay)
 		if err != nil {
 			return SendResult{}, err
 		}
@@ -572,13 +577,7 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 			effort = rtCfg.DefaultEffort
 		}
 	}
-	if effort != "" {
-		if norm := adapter.NormalizeCanonicalEffort(effort); norm != "default" {
-			effort = norm
-		} else {
-			effort = ""
-		}
-	}
+	effort = canonicalEffort(effort)
 
 	var th domain.Thread
 	if req.ThreadID != "" {
@@ -886,17 +885,8 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 		ledger = domain.WorkingStateLedger{Objective: th.Title, ActiveTask: req.Prompt}
 	}
 
-	// Reuse completed/interrupted session when node/harness/model/effort/permission/cwd match (T04 & prefix reuse T17).
-	// Never resume a detached_external session.
-	reuseExisting := !req.ForceNewSession &&
-		priorSess != nil &&
-		(priorSess.Status == domain.SessionCompleted || priorSess.Status == domain.SessionInterrupted) &&
-		priorSess.NodeID == node.ID &&
-		priorSess.Harness == harness &&
-		priorSess.Model == model &&
-		priorSess.Effort == effort &&
-		priorSess.PermissionMode == req.PermissionMode &&
-		priorSess.CWD == cwd
+	reuseExisting := !req.ForceNewSession && canResume(h, priorSess, domain.Session{
+		NodeID: node.ID, Harness: harness, Model: model, Effort: effort, PermissionMode: req.PermissionMode, CWD: cwd})
 
 	// Native CLIs do not share transcripts. Transfer only the last public
 	// answer for an authorized continuation, never on a forced fresh start.
@@ -1043,7 +1033,7 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 	if req.missionItemID != "" {
 		h.missionInFlight[sess.ID] = missionFlightRef{MissionID: th.MissionID, ItemID: req.missionItemID}
 	}
-	h.turnPrompt[sess.ID] = turnInput{recognition: req.Recognition, extensionOwner: extensionOwner, contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: req.modelPrompt, ownerBinding: req.ownerBinding, remoteWebOwner: req.remoteWebOwner}
+	h.turnPrompt[sess.ID] = turnInput{recognition: req.Recognition, extensionOwner: extensionOwner, contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: req.modelPrompt, ownerBinding: req.ownerBinding, remoteWebOwner: req.remoteWebOwner, unopened: dispatch.ResumeRef != ""}
 	h.mu.Unlock()
 	acquired, qPos := h.slots.TryAcquire(ag.ID, ag.SlotCap, turn)
 	if !acquired {
@@ -1215,6 +1205,9 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 		_ = json.Unmarshal(ev.Payload, &p)
 		if err := h.store.UpdateSessionStatus(ctx, sess.ID, domain.SessionRunning, p.CLISessionRef, p.CLIResumeCmd, p.WorktreePath); err != nil {
 			return err
+		}
+		if p.CLISessionRef != "" {
+			noteOpened(h, sess.ID)
 		}
 		if p.Checkpoint && p.CLISessionRef != "" && meta.Command != "" {
 			if err := h.store.EnableContinuation(ctx, meta.Command, sess.ID); err != nil {

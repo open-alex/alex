@@ -1,0 +1,128 @@
+package hub
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"time"
+
+	"github.com/open-alex/alex/internal/domain"
+)
+
+// atRest reports whether a session's last turn is over, so that the next one
+// can go on in the executor's own conversation. How it ended does not matter,
+// only that its program is gone: two of them must never write one conversation.
+func atRest(h *Hub, last domain.Session) bool {
+	switch last.Status {
+	case domain.SessionCompleted, domain.SessionInterrupted, domain.SessionFailed, domain.SessionPausedQuota:
+		return true
+	case domain.SessionOutcomeUnknown:
+		return h.nodes.confirmsIdle(last.NodeID, last.ID)
+	}
+	return false
+}
+
+// canResume decides whether the next turn goes on in the session a conversation
+// used last. An executor cannot carry a session over to another device, program,
+// permission or directory, and changing the model midway is not proven yet.
+func canResume(h *Hub, last *domain.Session, next domain.Session) bool {
+	return last != nil && atRest(h, *last) &&
+		last.NodeID == next.NodeID && last.Harness == next.Harness &&
+		last.Model == next.Model && last.Effort == next.Effort &&
+		last.PermissionMode == next.PermissionMode && last.CWD == next.CWD
+}
+
+// openedNot marks a session whose program did not get as far as opening the
+// conversation it was handed. Any other value under the key is the reason why
+// the session is never used again.
+const openedNot = "1"
+
+func noResumeKey(id domain.SessionID) string { return "no-resume:" + string(id) }
+
+func givenUp(ctx context.Context, h *Hub, id domain.SessionID) (bool, error) {
+	why, err := h.store.GetSystemState(ctx, noResumeKey(id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return why != "" && why != openedNot, err
+}
+
+func noteOpened(h *Hub, id domain.SessionID) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if turn := h.turnPrompt[id]; turn.unopened {
+		turn.unopened = false
+		h.turnPrompt[id] = turn
+	}
+}
+
+// noteOpening gives a session up once it failed to open twice in a row, so that
+// the next sentence starts a new one. Otherwise a lost or damaged conversation
+// file would fail every "continue" for good. A limit, a refused login, a program
+// that is not installed or the owner's stop say nothing about the file.
+func noteOpening(ctx context.Context, h *Hub, id domain.SessionID, opened bool, class domain.ErrorClass) error {
+	was, err := h.store.GetSystemState(ctx, noResumeKey(id))
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	now := openedNot
+	switch {
+	case opened:
+		now = ""
+	case class != domain.ErrProtocol:
+		return nil
+	case was != "":
+		now = "原会话连着两次打不开"
+	}
+	if now == was {
+		return nil
+	}
+	return h.store.SetSystemState(ctx, noResumeKey(id), now)
+}
+
+// afterCut waits for the device to say how far a turn got that a restart or a
+// lost connection cut off. Until then the turn only looks as if it were still
+// running, and words meant for it would go nowhere.
+func afterCut(ctx context.Context, h *Hub, tid domain.ThreadID) error {
+	if ctx.Value(nodeReadLoopKey{}) != nil {
+		return nil // the report we wait for arrives on this very loop
+	}
+	// A device needs a moment longer when the whole service has just started.
+	limit := h.startedAt.Add(10 * time.Second)
+	if soon := time.Now().Add(2 * time.Second); soon.After(limit) {
+		limit = soon
+	}
+	for {
+		device, err := cutOn(ctx, h, tid)
+		if err != nil {
+			return err
+		}
+		if device == "" {
+			return nil
+		}
+		if time.Now().After(limit) {
+			if away := offline(ctx, h, device); away != "" {
+				return refusal(away + "，还不知道上一轮做到哪了，等设备回来再发。")
+			}
+			return refusal("正在和设备核对上一轮做到哪了，过几秒再发。")
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+}
+
+// cutOn names the device a conversation's running turn lost contact with.
+func cutOn(ctx context.Context, h *Hub, tid domain.ThreadID) (domain.NodeID, error) {
+	turns, err := h.store.LiveTurns(ctx, tid)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, d := range turns {
+		if _, cut := h.recoveries[d.Item.ID]; cut && d.State == "sent" {
+			return d.Item.NodeID, nil
+		}
+	}
+	return "", err
+}
