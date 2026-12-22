@@ -1337,7 +1337,7 @@ func feishuTurnStatePresentation(state FeishuTurnState) (title, tagColor, dotCol
 func feishuFriendlyHarnessName(raw string) string {
 	trimmed := strings.TrimSpace(raw)
 	switch strings.ToLower(trimmed) {
-	case "claude", "claude-code", "claudecode":
+	case "cc", "claude", "claude-code", "claudecode":
 		return "Claude Code"
 	case "codex":
 		return "Codex"

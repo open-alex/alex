@@ -85,13 +85,17 @@ func TestPreferenceReviewScopeAndRevocation(t *testing.T) {
 	}
 	q.Action = "revoke"
 	q.Expected = saved.ReviewVersion
-	act(q, 200)
+	if !forgets(t, h, func() { act(q, 200) }) {
+		t.Fatal("old sessions may still pass it on")
+	}
 	if strings.Contains(profile(webOwner), value) {
 		t.Fatal("withdrawn preference used")
 	}
 	q.Action = "accept"
 	q.Expected++
-	act(q, 200)
+	if forgets(t, h, func() { act(q, 200) }) {
+		t.Fatal("confirming it took something away")
+	}
 	next, e := idx.Correct(ctx, string(agent.ID), current.ID, current.Version, "新偏好")
 	if e != nil || strings.Contains(profile(webOwner), value) || strings.Contains(profile(webOwner), "新偏好") {
 		t.Fatal("correction inherited confirmation", e)
