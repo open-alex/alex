@@ -13,7 +13,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -21,7 +20,6 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
-	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -158,6 +156,7 @@ type station struct {
 	dir, home, program, records, services, url string
 	python                                     string
 	interrupt                                  string // INTERRUPT_AT for the next runs
+	remotes                                    []map[string]string
 }
 
 func newStation(t *testing.T) *station {
@@ -186,6 +185,9 @@ func newStation(t *testing.T) *station {
 	}
 	s.write("bin/alex", string(program))
 	s.write("fake/launchctl", fakeLaunchctl)
+	// The second Mac is another directory here: same commands, no network.
+	s.write("fake/ssh", "#!/bin/sh\nwhile [ $# -gt 1 ]; do shift; done\nexec sh -c \"$1\"\n")
+	s.write("fake/scp", "#!/bin/sh\nwhile [ $# -gt 2 ]; do shift; done\nexec cp \"$1\" \"${2#*:}\"\n")
 	s.write("agents/"+label+"hub.plist", fmt.Sprintf("#!/bin/sh\nexec '%s' hub serve --addr %s --local-node=false\n", s.program, address))
 	s.write("agents/"+label+"node.plist", fmt.Sprintf("#!/bin/sh\nexec '%s' node up --name workstation --harnesses fake --hub-url %s\n", s.program, s.url))
 
@@ -244,6 +246,7 @@ const fakeLaunchctl = `#!/bin/sh
 cd "$FAKE_SERVICES" || exit 1
 name=${2##*/}
 [ "$1" = bootstrap ] && name=$(basename "$3" .plist)
+[ "$1" = kickstart ] && name=${3##*/}
 if [ "$1" != print ]; then
 	echo "$1 ${name##*.}" >>calls
 	call="$1 ${name##*.} $(grep -c "^$1 ${name##*.}\$" calls)"
@@ -257,6 +260,13 @@ print) [ -e "$name.pid" ] || exit 113 ;;
 bootstrap)
 	[ ! -e "$name.pid" ] || exit 5
 	"$3" >>"$name.log" 2>&1 &
+	echo $! >"$name.pid"
+	;;
+kickstart)
+	pid=$(cat "$name.pid")
+	kill "$pid"
+	while kill -0 "$pid" 2>/dev/null; do sleep 0.1; done
+	"../agents/$name.plist" >>"$name.log" 2>&1 &
 	echo $! >"$name.pid"
 	;;
 bootout)
@@ -305,15 +315,10 @@ func (s *station) must(name string, args ...string) {
 	}
 }
 
-// release runs the script the way the publishing agent does. kill is a KILL_AT
-// value, or "record key=value" to kill it right after it has noted that.
+// release runs the script the way the publishing agent does. kill is a KILL_AT value.
 func (s *station) release(kill string, wait int, args ...string) (string, error) {
 	s.Helper()
 	command := append([]string{s.python}, s.script(wait, args...)...)
-	if noted, ok := strings.CutPrefix(kill, "record "); ok {
-		s.write("killed-after-note.py", killedAfterNote)
-		command = append([]string{s.python, filepath.Join(s.dir, "killed-after-note.py"), noted}, command[1:]...)
-	}
 	return s.run(kill, command...)
 }
 
@@ -330,6 +335,7 @@ func (s *station) script(wait int, args ...string) []string {
 		"program": s.program, "home": s.home, "url": s.url, "records": s.records,
 		"launch_agents": filepath.Join(s.dir, "agents"),
 		"services":      []string{label + "hub", label + "node"}, "devices": []string{"workstation"}, "wait_seconds": wait,
+		"remotes": s.remotes,
 	})
 	s.write("site.json", string(site))
 	return append([]string{filepath.Join(built.repo, "scripts", "release.py"), "--site", filepath.Join(s.dir, "site.json")}, args...)
@@ -343,40 +349,6 @@ func (s *station) run(kill string, command ...string) (string, error) {
 	out, err := cmd.CombinedOutput()
 	s.Logf("%v (kill %q): %v\n%s", command, kill, err, out)
 	return string(out), err
-}
-
-const killedAfterNote = `import importlib.util, os, sys
-key, value = sys.argv[1].split("=")
-spec = importlib.util.spec_from_file_location("release", sys.argv[2])
-release = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(release)
-write = release.note
-def note(folder, record, **changes):
-    write(folder, record, **changes)
-    if changes.get(key) == value:
-        os.kill(os.getpid(), 9)
-release.note = note
-sys.argv = sys.argv[2:]
-release.main()
-`
-
-// signIn starts the services that are not loaded, as macOS does after a
-// restart, and waits until the Hub has either answered or given up.
-func (s *station) signIn() {
-	s.Helper()
-	for _, name := range []string{"hub", "node"} {
-		if s.command("launchctl", "print", "gui/0/"+label+name).Run() != nil {
-			s.must("launchctl", "bootstrap", "gui/0", filepath.Join(s.dir, "agents", label+name+".plist"))
-		}
-	}
-	raw, _ := os.ReadFile(filepath.Join(s.services, label+"hub.pid"))
-	pid, _ := strconv.Atoi(strings.TrimSpace(string(raw)))
-	for end := time.Now().Add(20 * time.Second); time.Now().Before(end) && syscall.Kill(pid, 0) == nil; time.Sleep(100 * time.Millisecond) {
-		if res, err := http.Get(s.url + "/api/v1/status"); err == nil {
-			_ = res.Body.Close()
-			return
-		}
-	}
 }
 
 // evidence is what a passing regression leaves behind for this program.
@@ -443,7 +415,7 @@ func (s *station) expectLive(commit string) {
 		} else {
 			err = json.NewDecoder(res.Body).Decode(&got)
 			_ = res.Body.Close()
-			if err == nil && got.Version.Commit == commit && got.Online == 1 {
+			if err == nil && got.Version.Commit == commit && got.Online >= 1 {
 				return
 			}
 			last = fmt.Sprintf("%+v %v", got, err)
@@ -473,17 +445,6 @@ func (s *station) databaseState(path string) string {
 }
 
 func (s *station) live() string { return s.databaseState(filepath.Join(s.home, "alex.db")) }
-
-func (s *station) hasLateDevice() bool {
-	s.Helper()
-	db, err := store.OpenReadOnly(s.Context(), filepath.Join(s.home, "alex.db"))
-	if err != nil {
-		s.Fatal(err)
-	}
-	defer func() { _ = db.Close() }()
-	_, err = db.GetNodeByName(s.Context(), "late")
-	return err == nil
-}
 
 // change edits a database that a newer program may already have upgraded.
 func (s *station) change(path, query string, args ...any) {
@@ -627,105 +588,86 @@ func TestReleaseChecksWithoutTouchingTheStation(t *testing.T) {
 	s.expectLive(built.old)
 }
 
-func TestReleaseBadVersionIsRolledBack(t *testing.T) {
-	s := newStation(t)
-	before := s.live()
-	out, err := s.release("", 5, "--evidence", s.evidence(s.breaksInPlace(built.update), built.next), "apply")
-	if err == nil {
-		t.Fatal("broken release reported as done")
-	}
-	s.expect(out, "已退回 "+built.old[:8], "数据库没有变化")
-	s.expectLive(built.old)
-	if s.live() != before {
-		t.Error("database changed")
-	}
-	if !s.hasLateDevice() {
-		t.Error("what was written during the attempt is lost although the old program can read it")
-	}
-
-	// The same station takes a good version afterwards.
-	out, err = s.release("", 30, "--evidence", s.evidence(built.update, built.next), "apply")
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.expect(out, "已换到 "+built.next[:8])
-	s.expectLive(built.next)
-	if s.live() != before {
-		t.Error("database changed")
-	}
-	if out, err = s.release("", 30, "recover"); err != nil || !strings.Contains(out, "没有中断的切换") {
-		t.Errorf("recover after a finished release: %v %s", err, out)
-	}
-
-	// A fix for it does not start. That one is undone, the good version stays.
-	if out, err = s.release("", 5, "--evidence", s.evidence(s.breaksInPlace(built.newer), built.next), "apply"); err == nil {
-		t.Fatal("broken release reported as done")
-	}
-	s.expect(out, "已退回 "+built.next[:8])
-	s.expectLive(built.next)
-
-	// It runs, but the owner finds it wrong and asks for the old one.
-	if out, err = s.release("", 30, "rollback"); err != nil {
-		t.Fatal(err)
-	}
-	s.expect(out, "已退回 "+built.old[:8])
-	s.expectLive(built.old)
-	if out, err = s.release("", 30, "rollback"); err == nil {
-		t.Errorf("rolled back twice: %s", out)
-	}
-}
-
-func TestReleaseRollsBackDataWithTheProgram(t *testing.T) {
+func TestReleaseBadVersionStaysAndTheFixFollows(t *testing.T) {
 	s := newStation(t)
 	// The SQLite that macOS ships opens databases differently from the one in Homebrew's Python.
 	if system := "/usr/bin/python3"; runtime.GOOS == "darwin" {
 		s.python = system
 	}
 	before := s.live()
-	out, err := s.release("", 5, "--evidence", s.evidence(s.breaksInPlace(built.newer), built.next), "apply")
+	out, err := s.release("", 5, "--evidence", s.evidence(s.breaksInPlace(built.update), built.next), "apply")
 	if err == nil {
 		t.Fatal("broken release reported as done")
 	}
-	s.expect(out, "已退回 "+built.old[:8], "数据库换回停站时的原样", "set-aside")
-	s.expectLive(built.old)
-	if s.live() != before || s.hasLateDevice() {
-		t.Error("database is not the one from before the release")
+	s.expect(out, "没有换成", "没有退回旧版", "正式站停着也能换")
+	folder, record := s.record()
+	if record["phase"] != "failed" || s.databaseState(filepath.Join(folder, "original", "alex.db")) != before {
+		t.Errorf("the database from before the release was not kept: %v", record)
 	}
-	folder, _ := s.record()
-	aside, _ := filepath.Glob(filepath.Join(folder, "set-aside-*", "alex.db"))
-	if len(aside) != 1 {
-		t.Fatalf("what the new version wrote was not kept: %v", aside)
+	if installed, _ := exec.Command("cmp", s.program, filepath.Join(folder, "alex.new")).CombinedOutput(); len(installed) != 0 {
+		t.Errorf("the program was put back: %s", installed)
 	}
-	if _, err := store.OpenReadOnly(t.Context(), aside[0]); err == nil || !strings.Contains(err.Error(), "第 7 版") {
-		t.Errorf("kept database: %v", err)
+
+	// The station is down. The fix goes on top and keeps what was written meanwhile.
+	if out, err = s.release("", 30, "--evidence", s.evidence(built.newer, built.next), "apply"); err != nil {
+		t.Fatal(err)
+	}
+	s.expect(out, "正式站现在没有响应", "已换到 "+built.next[:8])
+	s.expectLive(built.next)
+	if late := s.value(filepath.Join(s.home, "alex.db"), "SELECT count(*) FROM nodes WHERE name = 'late'"); late != "1" {
+		t.Error("what the broken version wrote is lost")
+	}
+	calls := s.calls()
+	if out, err = s.release("", 30, "--evidence", s.evidence(built.newer, built.next), "apply"); err != nil || s.calls() != calls {
+		t.Errorf("the same version restarted the station: %v", err)
+	}
+	s.expect(out, "不用换")
+}
+
+// Whatever kills the script, running the same command again finishes the job.
+func TestReleaseFinishesAfterBeingKilled(t *testing.T) {
+	for _, kill := range []string{"bootout node 1", "bootout hub 1", "bootstrap hub 1", "bootstrap node 1"} {
+		t.Run(kill, func(t *testing.T) {
+			s := newStation(t)
+			evidence := s.evidence(built.newer, built.next)
+			if _, err := s.release(kill, 30, "--evidence", evidence, "apply"); err == nil {
+				t.Fatal("the script was not killed")
+			}
+			if _, err := s.release("", 30, "--evidence", evidence, "apply"); err != nil {
+				t.Fatal(err)
+			}
+			s.expectLive(built.next)
+			if messages := s.value(filepath.Join(s.home, "alex.db"), "SELECT count(*) FROM messages"); messages != "3" {
+				t.Errorf("%s messages left", messages)
+			}
+		})
 	}
 }
 
-func TestReleaseWaitsForWorkAndSchedules(t *testing.T) {
+// Ctrl-C reaches the whole process group. The station must not stay down.
+func TestReleaseInterruptedLeavesTheStationUp(t *testing.T) {
 	s := newStation(t)
-	evidence := s.evidence(built.newer, built.next)
-	db := s.open(filepath.Join(s.home, "alex.db"))
-	defer func() { _ = db.Close() }()
-	change := func(query string) {
-		t.Helper()
-		if _, err := db.Writer().ExecContext(t.Context(), query, time.Now().Add(20*time.Second).UTC().Format(time.RFC3339Nano)); err != nil {
-			t.Fatal(err)
-		}
+	s.interrupt = "bootout hub 1"
+	if _, err := s.release("", 30, "--evidence", s.evidence(built.update, built.next), "apply"); err == nil {
+		t.Fatal("the script was not interrupted")
 	}
-	// Rolling the data back would run this schedule a second time.
-	change("UPDATE triggers SET next_run_at=?")
+	s.expectLive(built.old)
+	s.interrupt = ""
+	if _, err := s.release("", 30, "--evidence", s.evidence(built.update, built.next), "apply"); err != nil {
+		t.Fatal(err)
+	}
+	s.expectLive(built.next)
+}
+
+func TestReleaseWaitsForWork(t *testing.T) {
+	s := newStation(t)
+	evidence := s.evidence(built.update, built.next)
+	s.change(filepath.Join(s.home, "alex.db"), "INSERT INTO approvals(id,session_id,thread_id,node_id,kind,expires_at,created_at) VALUES('apr_1','s','t','n','command','2999-01-01T00:00:00Z',?)", time.Now().UTC().Format(time.RFC3339Nano))
 	out, err := s.release("", 30, "--evidence", evidence, "apply")
-	if err == nil {
-		t.Error("switched right before a schedule although the database changes")
-	}
-	s.expect(out, "晨报")
-	change("UPDATE triggers SET enabled=0, last_run_at=?")
-	change("INSERT INTO approvals(id,session_id,thread_id,node_id,kind,expires_at,created_at) VALUES('apr_1','s','t','n','command','2999-01-01T00:00:00Z',?)")
-	out, err = s.release("", 30, "--evidence", evidence, "apply")
 	if err == nil {
 		t.Error("switched while an approval was waiting")
 	}
-	s.expect(out, "等审批")
+	s.expect(out, "还有 1 件事", "--interrupt")
 	// Its own conversation counts as work, and waiting for that would never end.
 	if out, err = s.releaseFromInside("--evidence", evidence, "apply"); err == nil {
 		t.Error("switched from a conversation of the station itself")
@@ -738,303 +680,117 @@ func TestReleaseWaitsForWorkAndSchedules(t *testing.T) {
 		t.Errorf("services were touched:\n%s", calls)
 	}
 	s.expectLive(built.old)
+	if _, err = s.release("", 30, "--evidence", evidence, "--interrupt", "apply"); err != nil {
+		t.Fatal(err)
+	}
+	s.expectLive(built.next)
 }
 
-func TestReleaseRecoversAfterBeingKilled(t *testing.T) {
-	for _, tc := range []struct {
-		name, kill string
-		broken     bool
-		live       *string
-	}{
-		{"stopping the old version", "bootout hub 1", false, &built.old},
-		{"starting the new version", "bootstrap hub 1", false, &built.next},
-		{"starting a broken version", "bootstrap hub 1", true, &built.old},
-		{"stopping the broken version", "bootout hub 2", true, &built.old},
-		{"starting the old version again", "bootstrap hub 2", true, &built.old},
-		{"about to put the database back", "record data=restoring", true, &built.old},
-		{"with the database back in place", "record data=restored", true, &built.old},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			s := newStation(t)
-			before := s.live()
-			program := built.newer
-			if tc.broken {
-				program = s.breaksInPlace(program)
-			}
-			evidence := s.evidence(program, built.next)
-			if _, err := s.release(tc.kill, 5, "--evidence", evidence, "apply"); err == nil {
-				t.Fatal("the script was not killed")
-			}
-			out, err := s.release("", 30, "--evidence", evidence, "apply")
-			if err == nil {
-				t.Fatal("a second release started on top of an interrupted one")
-			}
-			s.expect(out, "recover")
-
-			// The computer restarts and starts whatever is in place, before anyone runs recover.
-			s.signIn()
-			calls := s.calls()
-			if out, err = s.releaseFromInside("recover"); err == nil || s.calls() != calls {
-				t.Fatal("recover would have stopped the conversation it runs in")
-			}
-			s.expect(out, "自己的对话")
-
-			out, _ = s.release("", 5, "recover")
-			s.expectLive(*tc.live)
-			if tc.live == &built.old {
-				s.expect(out, "已退回")
-				if s.live() != before || s.hasLateDevice() {
-					t.Error("database is not the one from before the release")
-				}
-				_, places, _ := strings.Cut(out, "留在 ")
-				places, _, _ = strings.Cut(places, "。")
-				if tc.broken && !slices.ContainsFunc(strings.Split(places, "、"), func(dir string) bool {
-					_, err := os.Stat(filepath.Join(dir, "alex.db"))
-					return err == nil && s.value(filepath.Join(dir, "alex.db"), "SELECT count(*) FROM nodes WHERE name='late'") == "1"
-				}) {
-					t.Errorf("what the new version wrote is not in %q", places)
-				}
-			} else {
-				s.expect(out, "已换到")
-			}
-			if out, err = s.release("", 5, "recover"); err != nil || !strings.Contains(out, "没有中断的切换") {
-				t.Errorf("second recover: %v %s", err, out)
-			}
-		})
+func TestReleaseUpdatesTheOtherDevice(t *testing.T) {
+	s := newStation(t)
+	program, service := filepath.Join(s.dir, "laptop", "alex"), label+"laptop"
+	old, err := os.ReadFile(built.hub)
+	if err != nil {
+		t.Fatal(err)
 	}
+	s.write("laptop/alex", string(old))
+	s.write("agents/"+service+".plist", fmt.Sprintf("#!/bin/sh\nexec '%s' node up --name laptop --harnesses fake --hub-url %s\n", program, s.url))
+	s.must(s.program, "node", "pair", "--name", "laptop")
+	s.must("launchctl", "bootstrap", "gui/0", filepath.Join(s.dir, "agents", service+".plist"))
+	s.eventually("the laptop connects", func() bool { return s.programs()["laptop"] == built.old })
+	s.remotes = []map[string]string{{"name": "laptop", "ssh": "laptop", "program": program, "service": service}}
+	evidence := s.evidence(built.update, built.next)
+
+	// A closed laptop does not hold up the station. The next run updates only the laptop.
+	online := s.read("fake/ssh")
+	s.write("fake/ssh", "#!/bin/sh\necho 'Operation timed out' >&2\nexit 255\n")
+	out, err := s.release("", 30, "--evidence", evidence, "apply")
+	if err == nil {
+		t.Error("a device that was not updated is reported as done")
+	}
+	s.expect(out, "已换到 "+built.next[:8], "laptop 没有更新", "Operation timed out")
+	s.expectLive(built.next)
+	s.write("fake/ssh", online)
+	calls := strings.Count(s.calls(), "bootout hub")
+	if out, err = s.release("", 30, "--evidence", evidence, "apply"); err != nil {
+		t.Fatal(err)
+	}
+	s.expect(out, "laptop：已更新到 "+built.next[:8])
+	if strings.Count(s.calls(), "bootout hub") != calls {
+		t.Error("the station restarted again")
+	}
+	if got := s.programs()["laptop"]; got != built.next {
+		t.Errorf("laptop runs %s", got)
+	}
+	if out, err = s.release("", 30, "--evidence", evidence, "apply"); err != nil {
+		t.Fatal(err)
+	}
+	s.expect(out, "laptop：已经是 "+built.next[:8])
+}
+
+func (s *station) read(name string) string {
+	s.Helper()
+	raw, err := os.ReadFile(filepath.Join(s.dir, name))
+	if err != nil {
+		s.Fatal(err)
+	}
+	return string(raw)
+}
+
+func (s *station) eventually(what string, done func() bool) {
+	s.Helper()
+	for end := time.Now().Add(20 * time.Second); !done(); time.Sleep(100 * time.Millisecond) {
+		if time.Now().After(end) {
+			s.Fatalf("waited too long until %s", what)
+		}
+	}
+}
+
+// programs is the commit every connected device runs.
+func (s *station) programs() map[string]string {
+	found := map[string]string{}
+	res, err := http.Get(s.url + "/api/v1/nodes")
+	if err != nil {
+		return found
+	}
+	defer func() { _ = res.Body.Close() }()
+	var got struct {
+		Nodes []struct{ Name, Status, Commit string }
+	}
+	_ = json.NewDecoder(res.Body).Decode(&got)
+	for _, node := range got.Nodes {
+		if node.Status == "online" {
+			found[node.Name] = node.Commit
+		}
+	}
+	return found
 }
 
 // The trial opens a copy of private data. A killed check must not leave that
 // copy, or a Hub serving it, behind for good.
 func TestReleaseCleansUpAKilledTrial(t *testing.T) {
-	for _, tc := range []struct {
-		name       string
-		oldVersion bool
-	}{{"while the new version serves the copy", false}, {"while the old version reopens the copy", true}} {
-		t.Run(tc.name, func(t *testing.T) {
-			s := newStation(t)
-			pidFile := filepath.Join(s.dir, "trial.pid")
-			program := built.update
-			if tc.oldVersion {
-				program = built.hub
-			}
-			s.write("kills-the-check", fmt.Sprintf("#!/bin/bash\n[ \"$1 $2\" = 'hub serve' ] && echo $$ >'%s' && kill -9 $PPID\nexec -a \"$0\" '%s' \"$@\"\n", pidFile, program))
-			killer := filepath.Join(s.dir, "kills-the-check")
-			if tc.oldVersion {
-				if err := os.Rename(killer, s.program); err != nil {
-					t.Fatal(err)
-				}
-				killer = built.update
-			}
-			if _, err := s.release("", 30, "--evidence", s.evidence(killer, built.next)); err == nil {
-				t.Fatal("the check was not killed")
-			}
-			raw, err := os.ReadFile(pidFile)
-			if err != nil {
-				t.Fatal(err)
-			}
-			pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
-			if copies, _ := filepath.Glob(filepath.Join(s.records, "*", "trial", "home", "alex.db")); len(copies) != 1 || syscall.Kill(pid, 0) != nil {
-				t.Fatalf("nothing was left to clean up: %v", copies)
-			}
-			if _, err := s.release("", 30, "recover"); err != nil {
-				t.Fatal(err)
-			}
-			if left, _ := filepath.Glob(filepath.Join(s.records, "[0-9]*")); len(left) != 0 {
-				t.Errorf("private copy left behind: %v", left)
-			}
-			for deadline := time.Now().Add(10 * time.Second); syscall.Kill(pid, 0) == nil; time.Sleep(100 * time.Millisecond) {
-				if time.Now().After(deadline) {
-					t.Fatal("the trial Hub is still running")
-				}
-			}
-			s.expectLive(built.old)
-		})
-	}
-}
-
-func TestRollbackAsksBeforeItStopsTheStation(t *testing.T) {
 	s := newStation(t)
-	if _, err := s.release("", 30, "--evidence", s.evidence(built.newer, built.next), "apply"); err != nil {
-		t.Fatal(err)
+	pidFile := filepath.Join(s.dir, "trial.pid")
+	s.write("kills-the-check", fmt.Sprintf("#!/bin/bash\n[ \"$1 $2\" = 'hub serve' ] && echo $$ >'%s' && kill -9 $PPID\nexec -a \"$0\" '%s' \"$@\"\n", pidFile, built.update))
+	if _, err := s.release("", 30, "--evidence", s.evidence(filepath.Join(s.dir, "kills-the-check"), built.next)); err == nil {
+		t.Fatal("the check was not killed")
 	}
-	folder, _ := s.record()
-	calls := s.calls()
-	refused := func(out string, err error, parts ...string) {
-		t.Helper()
-		if err == nil || s.calls() != calls {
-			t.Fatalf("the station was touched: %v", err)
-		}
-		s.expect(out, append(parts, "没有动")...)
-	}
-
-	// Stopping the device service would stop the script as well, half way.
-	out, err := s.releaseFromInside("rollback")
-	refused(out, err, "自己的对话")
-
-	// The folder is large, so someone tidied up part of it.
-	original, away := filepath.Join(folder, "original"), filepath.Join(s.dir, "tidied")
-	if err := os.Rename(original, away); err != nil {
-		t.Fatal(err)
-	}
-	out, err = s.release("", 30, "rollback")
-	refused(out, err, "original/alex.db")
-	if err := os.Rename(away, original); err != nil {
-		t.Fatal(err)
-	}
-
-	s.change(filepath.Join(s.home, "alex.db"), "INSERT INTO approvals(id,session_id,thread_id,node_id,kind,expires_at,created_at) VALUES('apr_1','s','t','n','command','2999-01-01T00:00:00Z','2026-01-01T00:00:00Z')")
-	out, err = s.release("", 30, "rollback")
-	refused(out, err, "1 件", "--interrupt")
-	s.expectLive(built.next)
-
-	// Told to go on, it does, even when Ctrl-C arrives half way.
-	s.interrupt = "bootstrap hub 2"
-	out, err = s.release("", 30, "rollback", "--interrupt")
+	pid, err := strconv.Atoi(strings.TrimSpace(s.read("trial.pid")))
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.expect(out, "打断 1 件", "已退回 "+built.old[:8])
+	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+	if copies, _ := filepath.Glob(filepath.Join(s.records, "*", "trial", "home", "alex.db")); len(copies) != 1 || syscall.Kill(pid, 0) != nil {
+		t.Fatalf("nothing was left to clean up: %v", copies)
+	}
+	if _, err := s.release("", 30, "--evidence", s.evidence(built.update, built.next)); err != nil {
+		t.Fatal(err)
+	}
+	if left := s.copies(); len(left) != 0 {
+		t.Errorf("private copy left behind: %v", left)
+	}
+	s.eventually("the trial Hub is gone", func() bool { return syscall.Kill(pid, 0) != nil })
 	s.expectLive(built.old)
-}
-
-// turns counts what the device was really asked to run, by either version.
-func (s *station) turns() string {
-	return s.value(filepath.Join(s.home, "nodes", "workstation", "journal.db"), "SELECT count(*) FROM inbound_commands WHERE kind=?", protocol.MethodDispatchCommand)
-}
-
-func (s *station) eventually(what string, done func() bool) {
-	s.Helper()
-	for end := time.Now().Add(time.Minute); !done(); time.Sleep(200 * time.Millisecond) {
-		if time.Now().After(end) {
-			s.Fatalf("still waiting until %s", what)
-		}
-	}
-}
-
-func TestRollbackDoesNotRepeatWhatTheNewVersionDid(t *testing.T) {
-	s := newStation(t)
-	live, ctx := filepath.Join(s.home, "alex.db"), t.Context()
-	db := s.open(live)
-	mission := func(title string) domain.MissionID {
-		t.Helper()
-		m, _, err := db.CreateMission(ctx, domain.Mission{Title: title}, title, nil, nil, "owner")
-		if err != nil {
-			t.Fatal(err)
-		}
-		return m.ID
-	}
-	tiers, _ := json.Marshal([]domain.ModelTier{{ID: "fast", Name: "fast", Candidates: []domain.ModelCandidate{{Harness: "fake"}}}})
-	if err := db.SetSystemState(ctx, "model_tiers", string(tiers)); err != nil {
-		t.Fatal(err)
-	}
-	later := time.Now().Add(time.Hour)
-	for _, tr := range []domain.Trigger{
-		{Name: "付款提醒", Kind: "once", ScheduleExpr: "+1h"},
-		{Name: "周报", Kind: "cron", ScheduleExpr: "0 9 * * 1"},
-	} {
-		tr.AgentID, tr.Enabled, tr.NextRunAt = "a", true, later
-		if _, err := db.CreateTrigger(ctx, tr); err != nil {
-			t.Fatal(err)
-		}
-	}
-	waiting, parked := mission("检查灰度结果"), mission("整理素材")
-	if _, err := db.ChangeControl(ctx, waiting, store.ControlChange{Now: time.Now(), State: store.MissionControl{Revision: 1, Phase: "waiting"}, Wait: &domain.Trigger{
-		ID: "trg_wait", AgentID: "a", MissionID: waiting, Name: "等两小时", Kind: "condition", Prompt: "检查灰度结果", Enabled: true,
-		ScheduleExpr: `{"kind":"time","at":"2026-01-01T00:00:00Z","instruction":"检查灰度结果"}`, NextRunAt: later}}); err != nil {
-		t.Fatal(err)
-	}
-	for _, id := range []domain.OutboxID{"obx_sent", "obx_waiting"} {
-		if _, err := db.CreateOutbox(ctx, domain.OutboxEntry{ID: id, Channel: "feishu", IdempotencyKey: string(id), PayloadJSON: `{"chat_id":"c","text":"好了"}`}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	_ = db.Close()
-	if _, err := s.release("", 30, "--evidence", s.evidence(built.newer, built.next), "apply"); err != nil {
-		t.Fatal(err)
-	}
-	folder, _ := s.record()
-	original := filepath.Join(folder, "original", "alex.db")
-
-	// Hours pass. The new version runs what is due, sends a reply that was
-	// waiting, and does an instruction that had been waiting for its device.
-	db = s.open(original)
-	item, _, err := db.EnqueueMissionMailbox(ctx, parked, store.MissionMailboxItem{Instruction: "整理素材", AuthorID: "owner"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = db.Close()
-	item.Status = "done"
-	done, _ := json.Marshal(item)
-	s.change(live, "INSERT INTO instructions(id,source,mission_id,item,updated_at) VALUES(?,'mission',?,?,'2026-01-01T00:00:00Z')", item.ID, parked, string(done))
-	s.change(live, "UPDATE outbox SET status='sent' WHERE id='obx_sent'")
-	past := time.Now().Add(-time.Minute).UTC().Format(time.RFC3339Nano)
-	s.change(original, "UPDATE triggers SET next_run_at=?", past)
-	s.change(live, "UPDATE triggers SET next_run_at=? WHERE name<>'周报'", past)
-	s.eventually("the new version has run two schedules and a wait", func() bool { return s.turns() == "3" })
-	s.eventually("nothing is running", func() bool {
-		return s.value(live, "SELECT (SELECT count(*) FROM sessions WHERE status<>'completed')+(SELECT count(*) FROM instructions WHERE status IN ('pending','in_flight'))") == "0"
-	})
-
-	out, err := s.release("", 30, "rollback")
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.expect(out, "「付款提醒」", "「晨报」", "待核对")
-	if strings.Contains(out, "周报") {
-		t.Error("a schedule that has not run yet is reported as done")
-	}
-	s.expectLive(built.old)
-	// Only the schedule that nobody has run yet is left to do.
-	s.eventually("the old version runs what was missed", func() bool { return s.turns() != "3" })
-	time.Sleep(3 * time.Second)
-	if got := s.turns(); got != "4" {
-		t.Errorf("the device was asked %s times, want 4", got)
-	}
-	for name, want := range map[string]string{"付款提醒": "0 1", "晨报": "1 1", "周报": "1 1", "等两小时": "0 1"} {
-		if got := s.value(live, "SELECT enabled||' '||run_count FROM triggers WHERE name=?", name); got != want {
-			t.Errorf("%s is %q, want %q", name, got, want)
-		}
-	}
-	if next := s.value(live, "SELECT next_run_at FROM triggers WHERE name='晨报'"); next < time.Now().UTC().Format(time.RFC3339) {
-		t.Errorf("晨报 is due again at %s", next)
-	}
-	if got := s.value(live, "SELECT group_concat(status) FROM (SELECT status FROM outbox ORDER BY id)"); got != "sent,pending" {
-		t.Errorf("replies: %s", got)
-	}
-	db = s.open(live)
-	defer func() { _ = db.Close() }()
-	if c, err := db.Control(ctx, waiting); err != nil || c.Phase != "review" || !c.Asked || c.WaitID != "" {
-		t.Errorf("the owner is not asked about the wait: %+v %v", c, err)
-	}
-	if items, err := db.ListMissionMailbox(ctx, parked); err != nil || len(items) != 1 || items[0].Status != "needs_review" || !items[0].Restored {
-		t.Errorf("the owner is not asked about the instruction: %+v %v", items, err)
-	}
-}
-
-// A version that reorganizes these tables can no longer be compared.
-func TestRollbackPausesSchedulesItCannotCompare(t *testing.T) {
-	s := newStation(t)
-	if _, err := s.release("", 30, "--evidence", s.evidence(built.newer, built.next), "apply"); err != nil {
-		t.Fatal(err)
-	}
-	folder, _ := s.record()
-	live := filepath.Join(s.home, "alex.db")
-	s.change(filepath.Join(folder, "original", "alex.db"), "UPDATE triggers SET next_run_at='2026-01-01T00:00:00Z'")
-	s.change(live, "ALTER TABLE triggers RENAME COLUMN run_count TO times")
-	out, err := s.release("", 30, "rollback")
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.expect(out, "「晨报」", "停用")
-	s.expectLive(built.old)
-	if got := s.value(live, "SELECT enabled FROM triggers WHERE name='晨报'"); got != "0" {
-		t.Error("a schedule that may have run already runs again")
-	}
 }
 
 func TestNewProgramBacksUpAnOlderRunningDatabase(t *testing.T) {

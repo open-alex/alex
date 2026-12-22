@@ -6,5 +6,13 @@
   "launch_agents": "~/Library/LaunchAgents",
   "services": ["org.example.alex.hub", "org.example.alex.node"],
   "devices": ["workstation"],
+  "remotes": [
+    {
+      "name": "laptop",
+      "ssh": "laptop.example",
+      "program": "/Users/me/.local/bin/alex",
+      "service": "org.example.alex.node.laptop"
+    }
+  ],
   "wait_seconds": 75
 }

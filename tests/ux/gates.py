@@ -160,9 +160,10 @@ extra = {
     "TestProjectReleaseEvidence": "V05_ReleaseEvidence",
     "TestUpgradeAndRollbackOfNewerDatabase": "V05_Rollback",
     "TestUpgradeRejectsDifferentBinaryAndPaths": "V05_ReleaseBoundary",
-    "TestReleaseBadVersionIsRolledBack": "ReleaseRollback",
-    "TestReleaseRollsBackDataWithTheProgram": "ReleaseDataRollback",
-    "TestReleaseRecoversAfterBeingKilled": "ReleaseRecovery",
+    "TestReleaseBadVersionStaysAndTheFixFollows": "ReleaseHotfix",
+    "TestReleaseFinishesAfterBeingKilled": "ReleaseResume",
+    "TestReleaseInterruptedLeavesTheStationUp": "ReleaseInterrupt",
+    "TestReleaseUpdatesTheOtherDevice": "ReleaseOtherDevice",
     "TestNewProgramBacksUpAnOlderRunningDatabase": "ReleaseReadOnlyBackup",
 }
 required.update({key: [] for key in extra.values()})
