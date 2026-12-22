@@ -6,7 +6,7 @@ import (
 	"sync"
 )
 
-// FeishuReactionState represents the 5 lifecycle emoji reactions on a user's origin message.
+// FeishuReactionState represents the lifecycle emoji reactions on a user's origin message.
 type FeishuReactionState string
 
 const (
@@ -15,6 +15,7 @@ const (
 	FeishuReactionWaitingHuman FeishuReactionState = "waiting_human"
 	FeishuReactionFailed       FeishuReactionState = "failed"
 	FeishuReactionDone         FeishuReactionState = "done"
+	FeishuReactionStopped      FeishuReactionState = "stopped" // neither done nor failed, so it only takes the last one off
 )
 
 func feishuStatusEmoji(state FeishuReactionState) string {
@@ -88,7 +89,7 @@ func (t *feishuReactionTracker) SetState(ctx context.Context, client FeishuRichC
 		return
 	}
 	emoji := feishuStatusEmoji(state)
-	if emoji == "" {
+	if emoji == "" && state != FeishuReactionStopped {
 		return
 	}
 	s := t.slot(originMessageID)
@@ -111,7 +112,11 @@ func (t *feishuReactionTracker) SetState(ctx context.Context, client FeishuRichC
 	if prevID != "" {
 		_ = client.RemoveReaction(ctx, originMessageID, prevID)
 	}
-	newID, err := client.AddStatusReaction(ctx, originMessageID, state)
+	var newID string
+	var err error
+	if emoji != "" {
+		newID, err = client.AddStatusReaction(ctx, originMessageID, state)
+	}
 
 	t.mu.Lock()
 	if err == nil {

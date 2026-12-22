@@ -125,7 +125,7 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	// G27: automatic cross-candidate handoff when a tiered session hits rate limit / quota exhaustion.
 	takenOver := st == domain.SessionPausedQuota && depth == 0 && sess.Tier != "" && meta.ID == "" && h.attemptQuotaHandoff(ctx, th, sess, savedPrompt)
 	if st == domain.SessionPausedQuota && !takenOver {
-		if stopNotice, err = stoppedAtLimit(ctx, h, th, sess); err != nil {
+		if stopNotice, err = stoppedAtLimit(ctx, h, th, sess, ev); err != nil {
 			return err
 		}
 		if stopNotice != "" {
@@ -156,12 +156,16 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 			h.settleIdleTurn(ctx, th.MissionID, c)
 		}
 	}
+	words := missionErrMsg
+	if stopNotice != "" {
+		words = howItStopped(ev)
+	}
 	switch {
 	case h.feishuLive == nil || takenOver:
 	case st == domain.SessionCompleted || h.feishuLive.findTurn(th.ID, sess.ID) != nil:
-		h.feishuLive.OnSessionTerminal(th.ID, sess.ID, cardState, missionErrMsg)
+		h.feishuLive.OnSessionTerminal(th.ID, sess.ID, cardState, words)
 	case stopNotice != "":
-		closeFeishuTurn(ctx, h, th.ID, sess.ID, commandID(meta.ID, meta.Command), stopNotice, stopNotice)
+		closeFeishuTurn(ctx, h, th.ID, sess.ID, commandID(meta.ID, meta.Command), words, words)
 	default:
 		why, next, _ := stopWords(thStatus, fmt.Sprintf("[error: %s] %s", class, missionErrMsg))
 		closeFeishuTurn(ctx, h, th.ID, sess.ID, commandID(meta.ID, meta.Command), "没做完："+why+"。"+next+"。", "这条没有做完，请稍后再试。")

@@ -329,31 +329,37 @@ func askWhichToStop(ctx context.Context, h *Hub, threads []domain.ThreadID) (str
 func settleStop(ctx context.Context, h *Hub, sess domain.Session, meta turnMeta, ev protocol.NodeEventParams) (notice string, settled bool, err error) {
 	var p struct {
 		Stopped bool `json:"stopped"`
-		Unsent  bool `json:"unsent"`
 	}
 	_ = json.Unmarshal(ev.Payload, &p)
 	requested, settled, err := h.store.StopState(ctx, sess.ID, commandID(meta.ID, meta.Command))
 	if err != nil || settled || !p.Stopped && !requested {
 		return "", settled, err
 	}
-	done := ev.EventType == protocol.EventSessionCompleted
-	switch {
-	case done:
-		notice = "点停止时这一轮已经做完，结果在上面。"
-	case p.Unsent:
-		notice = "已停止，还没开始做。"
-	default:
-		notice = "已停止。"
-	}
+	notice = howItStopped(ev)
 	if last, err := h.store.GetLatestSessionByThread(ctx, sess.ThreadID); err != nil || last.ID == sess.ID {
 		return notice, false, err
 	}
 	// The conversation is at something else by now.
 	old := "之前在 " + nameOfDevice(ctx, h, sess.NodeID) + " 上的那一轮"
-	if done {
+	if ev.EventType == protocol.EventSessionCompleted {
 		return "上面这条回答来自" + old + "，它已经做完。", false, nil
 	}
 	return old + notice, false, nil
+}
+
+// howItStopped is what to say of a stopped turn right under its own work.
+func howItStopped(ev protocol.NodeEventParams) string {
+	var p struct {
+		Unsent bool `json:"unsent"`
+	}
+	_ = json.Unmarshal(ev.Payload, &p)
+	switch {
+	case ev.EventType == protocol.EventSessionCompleted:
+		return "点停止时这一轮已经做完，结果在上面。"
+	case p.Unsent:
+		return "已停止，还没开始做。"
+	}
+	return "已停止。"
 }
 
 // stoppedBefore returns store.ErrStopped if the owner stopped a session's turn
@@ -371,12 +377,12 @@ func stoppedBefore(ctx context.Context, h *Hub, from domain.SessionID) error {
 
 // stoppedAtLimit ends a turn the owner stopped after it hit its limit and before
 // another executor had it. It returns what to say about it.
-func stoppedAtLimit(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session) (string, error) {
+func stoppedAtLimit(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session, ev protocol.NodeEventParams) (string, error) {
 	err := stoppedBefore(ctx, h, sess.ID)
 	if !errors.Is(err, store.ErrStopped) {
 		return "", err
 	}
-	const notice = "已停止。"
+	notice := howItStopped(ev)
 	_ = h.store.UpdateSessionStatus(ctx, sess.ID, domain.SessionInterrupted, "", "", "")
 	_ = h.store.UpdateThreadState(ctx, sess.ID, domain.SlotReleased, "interrupted")
 	if last, err := h.store.GetLatestSessionByThread(ctx, th.ID); err != nil || last.ID != sess.ID {
