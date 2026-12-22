@@ -387,11 +387,7 @@ func (g *MCPGateway) execute(ctx context.Context, sess domain.Session, th domain
 		return map[string]any{"task_id": args.TaskID, "status": args.Status}, nil
 
 	case "alex_thread_list":
-		threads, err := g.store.ListThreads(ctx, 20)
-		if err != nil {
-			return nil, err
-		}
-		return map[string]any{"threads": threads}, nil
+		return threadList(ctx, g.store)
 
 	case "alex_thread_search":
 		var args struct {

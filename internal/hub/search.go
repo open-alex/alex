@@ -2,6 +2,8 @@ package hub
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"strings"
 	"unicode/utf8"
 
@@ -47,11 +49,13 @@ func threadSearch(ctx context.Context, st *store.Store, query string, asking dom
 	}
 	hits := []map[string]any{}
 	for _, h := range found {
-		text := h.Content
+		title, text := h.ThreadTitle, h.Content
 		if h.External {
+			// The title is the first thing said in the group.
+			title, _ = WrapExternalData("history", "title", title)
 			text, _ = WrapExternalData("history", "excerpt", text)
 		}
-		hits = append(hits, map[string]any{"thread_id": h.ThreadID, "message_id": h.ID, "title": h.ThreadTitle,
+		hits = append(hits, map[string]any{"thread_id": h.ThreadID, "message_id": h.ID, "title": title,
 			"date": h.CreatedAt.Local().Format("2006-01-02 15:04"), "from": h.SenderType, "text": text})
 	}
 	res := map[string]any{"hits": hits}
@@ -59,4 +63,21 @@ func threadSearch(ctx context.Context, st *store.Store, query string, asking dom
 		res["hint"] = "没有找到。只匹配原文里出现过的字，请换成两三个字的关键词再搜，多个词用空格隔开。"
 	}
 	return res, nil
+}
+
+func threadList(ctx context.Context, st *store.Store) (map[string]any, error) {
+	threads, err := st.ListThreads(ctx, 20)
+	if err != nil {
+		return nil, err
+	}
+	for i, th := range threads {
+		chat, err := st.GetChat(ctx, th.ChatID)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+		if domain.IsExternalTrustDomain(chat.TrustDomain) {
+			threads[i].Title, _ = WrapExternalData("history", "title", cleanThreadTitle(th.Title))
+		}
+	}
+	return map[string]any{"threads": threads}, nil
 }
