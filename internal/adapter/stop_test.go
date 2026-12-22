@@ -237,6 +237,30 @@ while :; do sleep 0.05; done`), "")
 	waitWriting(t, service)
 }
 
+// Codex ends the tool itself once it is asked to end the turn, but not what the
+// tool had started in a process group of its own. That has no parent left to be
+// found by, and still belongs to the stopped turn.
+func TestStopEndsWhatCodexLeavesOfATool(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	file, tool, pid := filepath.Join(dir, "out"), filepath.Join(dir, "tool"), filepath.Join(dir, "pid")
+	a := standIn(t, "codex", inOwnGroup(t, `echo $$ >"`+tool+`"
+`+inOwnGroup(t, `echo $$ >"`+pid+`"; `+writing(file))+`
+sleep 1`), `kill -9 -"$(cat "`+tool+`")"; `+codexInterrupted)
+	killLater(t, pid)
+	startTurn(t, t.Context(), a, "")
+	waitWriting(t, file)
+	stop(t, a)
+	if _, ev := turnEnd(t, a); ev.Kind != "error" {
+		t.Fatalf("a stopped turn claims to be done: %+v", ev)
+	}
+	if grows(file) {
+		t.Fatal("something the tool had started is still writing after the turn was reported as stopped")
+	}
+	expectNoMore(t, a)
+	expectAnswer(t, a)
+}
+
 // killLater ends a service a test left running on purpose.
 func killLater(t *testing.T, pidFile string) {
 	t.Cleanup(func() {

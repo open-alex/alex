@@ -50,6 +50,7 @@ type process struct {
 	stop    context.CancelFunc
 	leaving func() bool
 	done    func()
+	tree    family
 }
 
 // begin admits one more CLI. Canceling the returned context stops it.
@@ -91,7 +92,7 @@ func (r *process) command(ctx context.Context, steps []stopStep, name string, ar
 	stdout, err := cmd.StdoutPipe()
 	cmd.WaitDelay = pipeWait
 	cmd.Cancel = func() error {
-		found := stopTree(context.WithoutCancel(ctx), cmd.Process.Pid, steps, r.leaving)
+		found := r.tree.end(context.WithoutCancel(ctx), cmd.Process.Pid, steps, r.leaving)
 		time.AfterFunc(pipeWait, func() { _ = stdout.Close() })
 		if !found {
 			return os.ErrProcessDone
@@ -106,7 +107,7 @@ func (r *process) command(ctx context.Context, steps []stopStep, name string, ar
 func StopWithTree(ctx context.Context, cmd *exec.Cmd) {
 	cmd.WaitDelay = pipeWait
 	cmd.Cancel = func() error {
-		stopTree(context.WithoutCancel(ctx), cmd.Process.Pid, stopSteps[1:], func() bool { return true })
+		new(family).end(context.WithoutCancel(ctx), cmd.Process.Pid, stopSteps[1:], func() bool { return true })
 		return nil
 	}
 }
@@ -151,18 +152,19 @@ func (t *turns) Interrupt(_ context.Context, sid domain.SessionID) error {
 	return nil
 }
 
-// stopTree ends root and everything it started, and reports whether there was
-// anything to end. It looks again after every signal: tools start new processes
+// end stops root and everything it started, and reports whether there was
+// anything to stop. It looks again after every signal: tools start new processes
 // while they leave, and a child whose parent is gone no longer hangs under root.
-func stopTree(ctx context.Context, root int, steps []stopStep, leaving func() bool) bool {
-	f := family{pids: []int{root}}
-	f.look(ctx)
+func (f *family) end(ctx context.Context, root int, steps []stopStep, leaving func() bool) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.look(ctx, root)
 	found := len(f.pids) > 0
 	for _, step := range steps {
 		f.signal(step.signal)
 		for began := time.Now(); len(f.pids) > 0; {
 			time.Sleep(100 * time.Millisecond)
-			f.look(ctx)
+			f.look(ctx, root)
 			if step.signal == syscall.SIGKILL {
 				f.signal(step.signal)
 			}
@@ -180,6 +182,7 @@ func stopTree(ctx context.Context, root int, steps []stopStep, leaving func() bo
 
 // family is a CLI's process tree as last seen, parents first.
 type family struct {
+	mu   sync.Mutex
 	pids []int
 	// Tools run in process groups of their own, which is how a process started
 	// at the last moment is recognized after its parent is gone.
@@ -194,7 +197,19 @@ func (f *family) signal(s syscall.Signal) {
 	}
 }
 
-func (f *family) look(ctx context.Context) {
+// note is for a CLI that ends its tools by itself when it is asked to. What
+// those had started has no parent left afterwards, so it has to be known before.
+func (f *family) note(ctx context.Context, root int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.look(ctx, root)
+}
+
+func (f *family) look(ctx context.Context, root int) {
+	first := f.groups == nil
+	if first {
+		f.pids = []int{root}
+	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, "ps", "-axo", "pid=,ppid=,pgid=,stat=").Output()
@@ -231,7 +246,6 @@ func (f *family) look(ctx context.Context) {
 		}
 		return pids
 	}
-	first := f.groups == nil
 	f.apart = tree(f.apart)
 	f.pids = tree(append(f.pids, strays(f.apart)...))
 	if first {
