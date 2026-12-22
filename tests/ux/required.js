@@ -13,7 +13,8 @@ export default class RequiredFlows {
 
   onEnd(result) {
     const tests = this.tests.map((test) => ({
-      file: basename(test.location.file),
+      // Count the domain run apart, or it would hide a deleted local case.
+      file: (test.parent.project().name === "域名" ? "域名 " : "") + basename(test.location.file),
       title: test.title,
       attempts: test.results.map((r) => r.status),
     }));
@@ -35,8 +36,8 @@ export default class RequiredFlows {
       "extensions.spec.js": 3,
       "transition.spec.js": 2,
       "motion.spec.js": 6,
-      "conversation.spec.js": 11,
-      "stream.spec.js": 6,
+      "conversation.spec.js": 12,
+      "stream.spec.js": 7,
       "remote-access.spec.js": 4,
       "owner-https.spec.js": 2,
       "mission-recovery.spec.js": 2,
@@ -50,6 +51,14 @@ export default class RequiredFlows {
       "mission-autonomy.spec.js": 1,
       "restart.spec.js": 2,
       "feishu-chat.spec.js": 3,
+      "chat.spec.js": 5,
+      "channels.spec.js": 7,
+      "pairing.spec.js": 1,
+      "projects.spec.js": 5,
+      "resources.spec.js": 8,
+      "workspace.spec.js": 18,
+      "域名 chat.spec.js": 5,
+      "域名 conversation.spec.js": 12,
     };
     const missing = Object.keys(required).filter(
       (file) => tests.filter((t) => t.file === file).length < required[file],

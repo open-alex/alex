@@ -1,27 +1,76 @@
 import { test as base, expect } from "@playwright/test";
 import { execFileSync, spawn } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile, realpath } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile, realpath } from "node:fs/promises";
+import http from "node:http";
+import https from "node:https";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { once } from "node:events";
+import { DatabaseSync } from "node:sqlite";
 
 export { expect };
 
+// Use a real HTTPS hop. A direct loopback request would bypass the production
+// browser identity gate, even with a synthetic cookie.
+async function ownerHTTPS(home, options) {
+  const token = randomUUID();
+  const file = join(home, "owner-access.db");
+  const db = new DatabaseSync(file);
+  try {
+    await chmod(file, 0o600);
+    db.exec(
+      "CREATE TABLE owner_tokens(id TEXT PRIMARY KEY,hash TEXT UNIQUE NOT NULL,expires_at INTEGER NOT NULL);CREATE TABLE owner_sessions(hash TEXT PRIMARY KEY,token_id TEXT NOT NULL REFERENCES owner_tokens(id),expires_at INTEGER NOT NULL)",
+    );
+    db.prepare("INSERT INTO owner_tokens VALUES('fixture',?,0)").run(createHash("sha256").update(token).digest("hex"));
+  } finally { db.close(); }
+  execFileSync("openssl", ["req", "-new", "-x509", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=localhost",
+    "-days", "1", "-keyout", "test.key", "-out", "test.crt"], { ...options, stdio: "ignore" });
+  const hop = { token };
+  const proxy = https.createServer(
+    { key: await readFile(join(home, "test.key")), cert: await readFile(join(home, "test.crt")) },
+    (req, res) => {
+      const forward = http.request(hop.hub + req.url, {
+        method: req.method,
+        headers: { ...req.headers, "x-forwarded-proto": "https", "x-forwarded-for": "192.0.2.5" },
+      }, reply => {
+        res.writeHead(reply.statusCode, reply.headers);
+        reply.pipe(res);
+      });
+      forward.on("error", () => {
+        if (!res.headersSent) res.writeHead(502);
+        res.end();
+      });
+      res.on("close", () => forward.destroy());
+      req.pipe(forward);
+    },
+  );
+  proxy.listen(0, "127.0.0.1");
+  await once(proxy, "listening");
+  hop.origin = "https://127.0.0.1:" + proxy.address().port;
+  hop.close = () => { proxy.closeAllConnections(); proxy.close(); };
+  return hop;
+}
+
 // Never reuse an existing Hub or the operator's ALEX_HOME, even on retries.
 export const test = base.extend({
+  // "domain" reaches the same Hub the way the owner does every day: HTTPS, then sign in.
+  entry: ["local", { option: true }],
   hubHome: async ({}, use) => {
     const home = await realpath(await mkdtemp(join(tmpdir(), "alex-ux-")));
     try { await use(home); } finally { await rm(home, { recursive: true, force: true }); }
   },
-  baseURL: async ({hubHome: home}, use, info) => {
+  site: async ({ hubHome: home, entry }, use, info) => {
     const binary = resolve(process.env.UX_BIN || "./bin/alex");
     const options = { cwd: home, env: { PATH: process.env.PATH, HOME: home, TMPDIR: tmpdir(), ALEX_HOME: home } };
-    let child, log = "";
+    let child, hop, log = "";
     try {
       execFileSync(binary, ["hub", "init"], options);
       await mkdir(join(home,"nodes","local"),{recursive:true});
       await writeFile(join(home,"nodes","local","project-roots.json"),JSON.stringify([home]));
-      child = spawn(binary, ["hub", "serve", "--addr", "127.0.0.1:0", "--local-harnesses", "fake"], options);
+      if (entry === "domain") hop = await ownerHTTPS(home, options);
+      child = spawn(binary, ["hub", "serve", "--addr", "127.0.0.1:0", "--local-harnesses", "fake",
+        ...(hop ? ["--owner-origin", hop.origin, "--trusted-proxy", "127.0.0.1/32"] : [])], options);
       child.stderr.on("data", chunk => { log += chunk; });
       const address = () => log.match(/hub listening on (http:\/\/127\.0\.0\.1:\d+)/)?.[1];
       await expect.poll(address).toBeTruthy();
@@ -31,8 +80,10 @@ export const test = base.extend({
         method: "PUT", body: JSON.stringify({ candidates: [{ harness: "fake" }], is_default: true }),
       });
       expect(setup.ok).toBeTruthy();
-      await use(url);
+      if (hop) hop.hub = url;
+      await use({ url: hop?.origin ?? url, token: hop?.token });
     } finally {
+      hop?.close();
       if (child && child.exitCode === null && child.signalCode === null) {
         const exit = once(child, "exit");
         child.kill("SIGTERM");
@@ -41,6 +92,28 @@ export const test = base.extend({
       }
       await info.attach("hub.log", { body: log, contentType: "text/plain" });
     }
+  },
+  baseURL: async ({ site }, use) => use(site.url),
+  ignoreHTTPSErrors: async ({ entry }, use) => use(entry === "domain"),
+  storageState: async ({ site, playwright }, use) => {
+    if (!site.token) return use(undefined);
+    const visitor = await playwright.request.newContext({ baseURL: site.url, ignoreHTTPSErrors: true });
+    const login = await visitor.post("/api/v1/auth/login", {
+      headers: { Origin: site.url }, form: { access_token: site.token },
+    });
+    expect(login.ok()).toBeTruthy();
+    const state = await visitor.storageState();
+    await visitor.dispose();
+    await use(state);
+  },
+  // Stands in for the signed-in page, so it sends what the page sends. Locally
+  // it stays bare: specs rely on that to prove a plain caller is not the owner.
+  request: async ({ playwright, site }, use) => {
+    const request = await playwright.request.newContext(
+      site.token ? { extraHTTPHeaders: { Origin: site.url, "X-Alex-Web": "1" } } : {},
+    );
+    await use(request);
+    await request.dispose();
   },
   page: async ({ page, baseURL }, use) => {
     const errors = [];
