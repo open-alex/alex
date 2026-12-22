@@ -62,6 +62,24 @@ export function useTextDraft(id: string) {
   return [text, setText] as const;
 }
 
+/**
+ * 把一个输入框里的话发出去，request 是已经发出的请求。没等到结果就刷新的，话多半已经送到，
+ * 不再留着，免得又发一遍；没发成的、发送之后又改过的，照旧留着。
+ * 用 beforeunload，因为浏览器会在 pagehide 之前掐断请求，看着像发送失败。手机 Safari 没有这个事件，刷新后字还在。
+ */
+export async function sendDraft<T>(id: string, request: Promise<T>) {
+  const sent = readDraft(id);
+  const leave = () => {
+    if (sessionStorage.getItem(PREFIX + id) === sent) sessionStorage.removeItem(PREFIX + id);
+  };
+  window.addEventListener("beforeunload", leave);
+  try {
+    return await request;
+  } finally {
+    window.removeEventListener("beforeunload", leave);
+  }
+}
+
 /** 退出登录时用，之后页面会整页重载。 */
 export function forgetTextDrafts() {
   for (const key of Object.keys(sessionStorage)) if (key.startsWith(PREFIX)) sessionStorage.removeItem(key);

@@ -1,3 +1,5 @@
+import { once } from "node:events";
+import http from "node:http";
 import { test, expect, capture } from "./fixture.js";
 
 // 首页和对话页的输入框是同一套规则，同一组动作各走一遍。
@@ -138,6 +140,31 @@ for (const { name, path, sendName } of boxes) {
     expect(prompts).toEqual(["只说一次", "双击也一样"]);
   });
 
+  test(name + "断网时按了发送再刷新，字还在；已经送到的，刷新后不再留在输入框里", async ({ page }) => {
+    const prompts = sends(page);
+    await page.goto(path);
+    await box(page).fill("别弄丢我");
+    // 只告诉页面断网了，这样还能刷新。断网时按下的发送先攒着，没有真的发出去。
+    await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+    await box(page).press("Enter");
+    await expect(button(page, sendName)).toBeDisabled();
+    await page.reload();
+    await expect(box(page)).toHaveValue("别弄丢我");
+    expect(prompts).toEqual([]);
+
+    let arrived;
+    await page.route(SEND, (r) => { arrived = r.fetch(); }, { times: 1 });
+    await expect(button(page, sendName)).toBeEnabled();
+    await box(page).press("Enter");
+    await expect.poll(() => Boolean(arrived)).toBe(true);
+    expect((await arrived).ok()).toBe(true);
+    await expect(box(page)).toHaveValue("别弄丢我");
+    await page.reload();
+    await expect(box(page)).toBeEnabled();
+    await expect(box(page)).toHaveValue("");
+    expect(prompts).toEqual(["别弄丢我"]);
+  });
+
   test(name + "手机触屏上回车换行，靠按钮发送", async ({ browser, baseURL }) => {
     const phone = await browser.newContext({ baseURL, locale: "zh-CN", viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
     try {
@@ -204,6 +231,34 @@ test("发送还没返回就离开这一页，回来不会再看到已经发出�
   await expect(box(page)).toHaveValue("");
   await page.reload();
   await expect(box(page)).toHaveValue("");
+});
+
+test("首页还在挑哪条对话接着做，就刷新了页面，话照样送到，只做一次", async ({ page, request }) => {
+  let asked = 0;
+  const slow = http.createServer((_, res) => {
+    asked++;
+    setTimeout(() => res.end(JSON.stringify({ choices: [{ message: { content: '{"choice":"__new_session__","confidence":1}' } }] })), 1500);
+  }).listen(0, "127.0.0.1");
+  try {
+    await once(slow, "listening");
+    const set = await request.put("/api/v1/router/config", {
+      data: { backend: "openai_small", endpoint: `http://127.0.0.1:${slow.address().port}/v1`, timeout_ms: 5000 },
+    });
+    expect(set.ok(), await set.text()).toBe(true);
+    await page.goto("/");
+    await box(page).fill("刚发就刷新");
+    await box(page).press("Enter");
+    await expect.poll(() => asked).toBe(1);
+    await page.reload();
+    await expect(box(page)).toBeEnabled();
+    await expect(box(page)).toHaveValue("");
+    await expect.poll(() => titles(request)).toEqual(["刚发就刷新"]);
+    await page.getByRole("link", { name: /刚发就刷新/ }).first().click();
+    await expect(answer(page, "刚发就刷新")).toBeVisible();
+  } finally {
+    slow.closeAllConnections();
+    slow.close();
+  }
 });
 
 test("发送还没返回就离开又回来，按钮是灰的，再按回车也不会多发一次", async ({ page, request }) => {

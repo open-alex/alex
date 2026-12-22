@@ -18,7 +18,7 @@ import { BypassRiskBanner, PermissionModePicker } from "@/components/chat/Permis
 import { presentApproval } from "@/components/approvals/approvalPresenter";
 import { ChannelLogo, ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
 import { harnessDisplayName, healthBadgeMeta } from "@/components/models/modelUtils";
-import { SendHint, sendOnEnter, useTextDraft } from "@/lib/composer";
+import { SendHint, sendDraft, sendOnEnter, useTextDraft } from "@/lib/composer";
 import { EMPTY_OVERRIDE, hasComposerOverride, TierComposerBar, type ComposerOverride } from "@/components/TierComposerBar";
 
 function routerLabel(backend?: string): string {
@@ -126,7 +126,7 @@ export function OverviewPage() {
         effort: overridden && override.effort ? override.effort : undefined,
         permission_mode: permissionMode,
       };
-      return autoRoute ? api.intakeSend(payload) : api.sendChat(payload);
+      return sendDraft("home", autoRoute ? api.intakeSend(payload) : api.sendChat(payload));
     },
     onSuccess: (res, _, sent) => {
       setPrompt((current) => (current === sent ? "" : current));

@@ -38,7 +38,7 @@ import {
   type ClipboardEvent,
   type DragEvent,
 } from "react";
-import { SendHint, sendOnEnter, useTextDraft } from "@/lib/composer";
+import { SendHint, sendDraft, sendOnEnter, useTextDraft } from "@/lib/composer";
 import { useDraftById } from "@/lib/useDraftById";
 import { useLocation, useParams, useSearch } from "wouter";
 import {
@@ -165,7 +165,8 @@ export function ChatPage() {
   const [bypassDismissed, setBypassDismissed] = useState(false);
   const [mobileRailOpen, setMobileRailOpen] = useState(false);
   const [expandedTrunc, setExpandedTrunc] = useState<Record<string, boolean>>({});
-  const [draft, setDraft] = useTextDraft(threadId ?? "new");
+  const draftId = threadId ?? "new";
+  const [draft, setDraft] = useTextDraft(draftId);
   const [selectedTierId, setSelectedTierId] = useState("");
   const [tierDirty, setTierDirty] = useState(false);
   const [override, setOverride] = useState<ComposerOverride>(EMPTY_OVERRIDE);
@@ -432,7 +433,7 @@ export function ChatPage() {
       const basePrompt = draft.trim() || (assetIds ? "请查看附件内容并给出分析。" : "");
 
       if (activeId && sess && !overridden && !tierDirty && !forceNewOnDetached) {
-        return api.sendChat({
+        return sendDraft(draftId, api.sendChat({
           thread_id: activeId,
           prompt: basePrompt,
           asset_ids: assetIds,
@@ -443,9 +444,9 @@ export function ChatPage() {
           cwd: effectiveCwd,
           permission_mode: permissionMode,
           write_intent: writeIntent || undefined,
-        });
+        }));
       }
-      return api.sendChat({
+      return sendDraft(draftId, api.sendChat({
         thread_id: activeId,
         prompt: basePrompt,
         asset_ids: assetIds,
@@ -458,7 +459,7 @@ export function ChatPage() {
         permission_mode: permissionMode,
         write_intent: writeIntent || undefined,
         force_new_session: forceNewOnDetached || undefined,
-      });
+      }));
     },
     onSuccess: (res, _, sent) => {
       void qc.invalidateQueries({ queryKey: ["thread", res.thread_id] });
