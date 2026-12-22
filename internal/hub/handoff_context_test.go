@@ -231,6 +231,90 @@ func TestScrubTakesSecretsAndLeavesTheRest(t *testing.T) {
 	}
 }
 
+// People write a secret down in many ways, and so do programs. In each of these
+// KEY stands for one, and what is around it still says what the line is about.
+func TestScrubKnowsHowSecretsAreWritten(t *testing.T) {
+	const long = "A1b2C3d4E5f6G7h8I9j0K1l2"
+	for _, tc := range []struct{ text, want string }{
+		{"密码是：KEY", "密码是：[REDACTED]"},
+		{"密码改成 KEY，记得同步", "密码改成 [REDACTED]，记得同步"},
+		{"密码设为KEY", "密码设为[REDACTED]"},
+		{"密码就用 KEY 吧", "密码就用 [REDACTED] 吧"},
+		{"密码现在是 KEY", "密码现在是 [REDACTED]"},
+		{"新密码是「KEY prod」", "新密码是「[REDACTED]」"},
+		{"数据库密码（测试环境）：KEY", "数据库密码（测试环境）：[REDACTED]"},
+		{"账号密码：admin / KEY", "账号密码：[REDACTED]"},
+		{"密码从 KEY 改成 KEY 了", "密码从 [REDACTED] 改成 [REDACTED] 了"},
+		{"API Key: KEY", "API Key: [REDACTED]"},
+		{"API key 是 KEY", "API key 是 [REDACTED]"},
+		{"token 是 KEY", "token 是 [REDACTED]"},
+		{"token 用 KEY", "token 用 [REDACTED]"},
+		{"the password is KEY, keep it", "the password is [REDACTED] keep it"},
+		{"I set the password to KEY", "I set the password to [REDACTED]"},
+		{"the token is `KEY`", "the token is `[REDACTED]`"},
+		{"passphrase: KEY", "passphrase: [REDACTED]"},
+		{"DB_PASS=KEY", "DB_PASS=[REDACTED]"},
+		{"user=ops pass=KEY host=db", "user=ops pass=[REDACTED] host=db"},
+		{`auth: { user: "ops", pass: "KEY" }`, `auth: { user: "ops", pass: "[REDACTED]" }`},
+		{"MYSQL_PWD=KEY mysql", "MYSQL_PWD=[REDACTED] mysql"},
+		{`password := "KEY prod"`, `password := "[REDACTED]"`},
+		{`smtpPass: "KEY"`, `smtpPass: "[REDACTED]"`},
+		{"PASS=KEY make", "PASS=[REDACTED] make"},
+		{"AccountKey=KEY", "AccountKey=[REDACTED]"},
+		{"<password>KEY</password>", "<password>[REDACTED]</password>"},
+		{`"password": "KEY prod it's long", "user": "lin"`, `"password": "[REDACTED]", "user": "lin"`},
+		{`{\"password\": \"KEY prod long\", \"user\": \"lin\"}`, `{\"password\": \"[REDACTED]\", \"user\": \"lin\"}`},
+		{"PASSWORD='KEY prod \"long\"' make", "PASSWORD='[REDACTED]' make"},
+		{"postgres://ops:p@KEY@db.example/app", "postgres://ops:[REDACTED]@db.example/app"},
+		{"postgres://ops:p/KEY@db.example/app", "postgres://ops:[REDACTED]@db.example/app"},
+		{"redis://:KEY@cache:6379/0", "redis://:[REDACTED]@cache:6379/0"},
+		{"curl -u ops:KEY https://a.example", "curl -u [REDACTED] https://a.example"},
+		{`curl -sS -X POST --user "ops:KEY x" https://a.example`, "curl -sS -X POST --user \"[REDACTED]\" https://a.example"},
+		{"curl \\\n  -fsSu ops:KEY https://a.example", "curl \\\n  -fsSu [REDACTED] https://a.example"},
+		{"curl -b 'sid=KEY; theme=dark' https://a.example", "curl -b '[REDACTED]' https://a.example"},
+		{"curl -u ops:'KEY x' https://a.example", "curl -u [REDACTED] https://a.example"},
+		{"mysql -h db -u root -pKEY app", "mysql -h db -u root -p[REDACTED] app"},
+		{"mysqldump -p'KEY x' app", "mysqldump -p'[REDACTED]' app"},
+		{"sshpass -p KEY ssh ops@db", "sshpass -p [REDACTED] ssh ops@db"},
+		{"redis-cli -h cache -a KEY ping", "redis-cli -h cache -a [REDACTED] ping"},
+		{"docker login -u ops -p KEY registry.example", "docker login -u ops -p [REDACTED] registry.example"},
+		{"deploy --passphrase 'KEY x' --dry-run", "deploy --passphrase '[REDACTED]' --dry-run"},
+		{"machine git.example login ops password KEY", "machine git.example login ops password [REDACTED]"},
+		{"machine git.example\n  login ops\n  password KEY\n", "machine git.example\n  login ops\n  password [REDACTED]\n"},
+		{"Cookie: session=KEY; theme=dark", "Cookie: [REDACTED]"},
+		{"curl -H 'Cookie: session=KEY' https://a.example", "curl -H 'Cookie: [REDACTED]' https://a.example"},
+		{"https://a.example/f?se=1&sig=KEY&x=1", "https://a.example/f?se=1&sig=[REDACTED]&x=1"},
+		{"https://b.example/o?X-Amz-Signature=KEY", "https://b.example/o?X-Amz-Signature=[REDACTED]"},
+		{"https://hooks.slack.com/services/T01/B02/KEY", "https://hooks.slack.com/services/[REDACTED]"},
+		{"https://open.feishu.cn/open-apis/bot/v2/hook/KEY 发到群里", "https://open.feishu.cn/open-apis/bot/v2/hook/[REDACTED] 发到群里"},
+		{"https://open.larksuite.com/open-apis/bot/hook/KEY", "https://open.larksuite.com/open-apis/bot/hook/[REDACTED]"},
+		{"https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=KEY", "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=[REDACTED]"},
+		{"用 npm_" + long + " 发布", "用 [REDACTED] 发布"},
+		{"用 hf_" + long + " 下载", "用 [REDACTED] 下载"},
+		{"sk_live_" + long, "[REDACTED]"},
+	} {
+		for _, key := range []string{"blue-whale-77", "Tr0ub4dor$3"} {
+			if got := scrub(strings.ReplaceAll(tc.text, "KEY", key)); got != tc.want {
+				t.Errorf("%s\nbecame %s\nwant   %s", tc.text, got, tc.want)
+			}
+		}
+	}
+	if got := scrub("AGE-SECRET-KEY-1" + strings.ToUpper(long)); got != "[REDACTED]" {
+		t.Errorf("an age key became %s", got)
+	}
+	for _, text := range []string{
+		"the password is required", "the token is expired, log in again", "password must not be empty", "密码改成八位以上", "密码用 bcrypt 存", "token 用 Redis 存",
+		"token 是 undefined", "cookie 过期要重新登录", "cookie: httpOnly", "--- PASS: TestStopRacingTheNaturalEnd (0.01s)", `password: "请输入密码"`, "bypass=never",
+		"mkdir -p internal/hub", "ssh -p 2222 ops@db", "docker run -u 1000:1000 -p 8080:80 app", "mysql -h db -P 3306 -p app", "npm_config_registry=https://r.example", "hf_hub_download(repo)",
+		"http://localhost:5173/@vite/client", "max_tokens: 4096", "https://a.example/webhook/settings",
+		`["end", "切换口令", 1, "写在最后一句"]`, "a low-token patrol every day", "missing-secret case first", `return { pass: false, out: "" }`, "pass --pair-token or pair first",
+	} {
+		if got := scrub(text); got != text {
+			t.Errorf("%s\nbecame %s", text, got)
+		}
+	}
+}
+
 func (k *talk) recall(text string) {
 	k.Helper()
 	for _, m := range k.page() {

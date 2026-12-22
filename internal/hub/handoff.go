@@ -13,7 +13,6 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
-	"github.com/open-alex/alex/internal/store"
 )
 
 // handoff is one turn that starts in a session whose program has not seen the
@@ -201,7 +200,7 @@ func handoffNote(ctx context.Context, h *Hub, m handoff) (string, error) {
 		if run.Kind != "command" && !failed {
 			continue
 		}
-		step := noteStep{Did: scrub(cmp.Or(run.Target, run.InputPreview)), Ended: cmp.Or(stepEnds[run.Status], "没有结束"), Output: scrub(run.OutputPreview)}
+		step := noteStep{Did: cmp.Or(run.Target, run.InputPreview), Ended: cmp.Or(stepEnds[run.Status], "没有结束"), Output: run.OutputPreview}
 		if run.Kind != "command" {
 			step.Did = strings.TrimSpace(label.DisplayName + " " + step.Did)
 		}
@@ -226,6 +225,7 @@ func handoffNote(ctx context.Context, h *Hub, m handoff) (string, error) {
 		}
 	}
 	body.Commands, body.Failures = steps[recent:], body.Failures[max(0, len(body.Failures)-noteFailures):]
+	body.scrub()
 	body.Where = whereabouts(ctx, h, m.from)
 	if now := whereabouts(ctx, h, m.to); now != body.Where {
 		body.Where = "之前在 " + body.Where + "，现在在 " + now
@@ -240,6 +240,22 @@ func handoffNote(ctx context.Context, h *Hub, m handoff) (string, error) {
 		note := head + body.render(size)
 		if utf8.RuneCountInString(note) <= limit || size < 16 {
 			return note, nil
+		}
+	}
+}
+
+// scrub runs before render shortens anything, or half of a secret would get through.
+func (b *noteBody) scrub() {
+	b.Goal = scrub(b.Goal)
+	for i := range b.Rounds {
+		b.Rounds[i].Asked, b.Rounds[i].Answered = scrub(b.Rounds[i].Asked), scrub(b.Rounds[i].Answered)
+	}
+	for i := range b.Files {
+		b.Files[i] = scrub(b.Files[i])
+	}
+	for _, list := range [][]noteStep{b.Commands, b.Failures} {
+		for i := range list {
+			list[i].Did, list[i].Output = scrub(list[i].Did), scrub(list[i].Output)
 		}
 	}
 }
@@ -325,7 +341,7 @@ func knownRounds(ctx context.Context, h *Hub, m handoff, known map[domain.Sessio
 		}
 		// What was said into a running turn has no session of its own.
 		sid = cmp.Or(msg.SessionID, heardBy[msg.ID], sid)
-		text := scrub(msg.Content)
+		text := msg.Content
 		switch {
 		case msg.SenderType == "assistant":
 			if n := len(rounds); n > 0 && known[sid] {
@@ -333,7 +349,7 @@ func knownRounds(ctx context.Context, h *Hub, m handoff, known map[domain.Sessio
 			}
 		case msg.SenderID != "handoff": // that one only repeats the sentence before it
 			for _, a := range msg.Attachments {
-				text += "（附件 " + scrub(a.Name) + "）"
+				text += "（附件 " + a.Name + "）"
 			}
 			rounds = append(rounds, noteRound{Asked: text, from: msg.CreatedAt.UnixNano(), dropped: msg.Recalled || !known[sid]})
 		}
@@ -366,10 +382,10 @@ var changedPath = regexp.MustCompile(`"path":"((?:[^"\\]|\\.)+)"`)
 
 func changedFiles(run domain.ToolRun) (paths []string) {
 	for _, found := range changedPath.FindAllStringSubmatch(run.InputPreview, -1) {
-		paths = append(paths, scrub(found[1]))
+		paths = append(paths, found[1])
 	}
 	if len(paths) == 0 && run.Target != "" {
-		paths = append(paths, scrub(run.Target))
+		paths = append(paths, run.Target)
 	}
 	return paths
 }
@@ -398,28 +414,6 @@ var turnEnds = map[domain.SessionStatus]string{
 	domain.SessionOutcomeUnknown: "不确定做到哪里，先核对再动手",
 	domain.SessionStarting:       "还在原来的会话里进行，不要重复做",
 	domain.SessionRunning:        "还在原来的会话里进行，不要重复做",
-}
-
-var secrets = []struct {
-	is   *regexp.Regexp
-	with string
-}{
-	{regexp.MustCompile(`(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\z)`), "[REDACTED]"},
-	{regexp.MustCompile(`\b(?:gh[oprsu]_|github_pat_|glpat-|xox[a-z]-|xapp-|AKIA|ASIA|AIza)[\w-]{10,}|\beyJ[\w-]{8,}\.[\w-]{8,}(?:\.[\w-]*)?`), "[REDACTED]"},
-	{regexp.MustCompile(`(://[^\s/:@]*:)[^\s/@]+@`), "${1}[REDACTED]@"},
-	{regexp.MustCompile(`(?i)(authorization["']?\s*[:=]\s*["']?(?:basic|bearer|token)?\s*)[^\s"']{6,}`), "${1}[REDACTED]"},
-	{regexp.MustCompile("(?i)((?:password|passwd|pwd|secret|token|credentials?|(?:api|access|private|secret)[_-]?key|密码|口令|密钥|令牌|验证码)\\\\?[\"'`]?\\s*[:=：]\\s*\\\\?[\"'`]?)[!#-&(-_a-~]{4,}"), "${1}[REDACTED]"},
-	{regexp.MustCompile(`(?i)(--?(?:password|passwd|secret|token|api-?key)\s+["']?)[^\s"']{4,}`), "${1}[REDACTED]"},
-	{regexp.MustCompile("((?:密码|口令|密钥|令牌|验证码)\\s*[是为]?\\s*[\"'`]?)[!#-&(-_a-~]{4,}"), "${1}[REDACTED]"},
-}
-
-// scrub runs before anything is cut, or half of a secret would get through.
-func scrub(s string) string {
-	s = store.RedactAndBoundPreview(s, len(s))
-	for _, secret := range secrets {
-		s = secret.is.ReplaceAllString(s, secret.with)
-	}
-	return s
 }
 
 func limitReason(ctx context.Context, h *Hub, from domain.Session, to domain.Node, harness domain.HarnessKind) string {
