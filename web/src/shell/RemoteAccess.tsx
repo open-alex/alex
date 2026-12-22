@@ -69,6 +69,8 @@ export function RemoteAccess() {
         data-remote-access
         onSubmit={async (e) => {
           e.preventDefault();
+          // 刷新会先到登录页，登录后回到这一页，写到一半的字还在。
+          if (access.expired) return window.location.reload();
           try {
             const r = await fetch("/api/v1/auth/logout", {
               method: "POST",
@@ -84,10 +86,16 @@ export function RemoteAccess() {
         }}
       >
         <ShieldCheck size={14} />
-        <span className="flex-1">已登录 · 本人</span>
+        {access.expired ? (
+          <span role="alert" className="flex-1">
+            登录已过期，这一页不再更新
+          </span>
+        ) : (
+          <span className="flex-1">已登录 · 本人</span>
+        )}
         {problem && <span role="alert">{problem}</span>}
         <button type="submit" className="px-2 py-1 underline">
-          退出登录
+          {access.expired ? "重新登录" : "退出登录"}
         </button>
       </form>
     );
