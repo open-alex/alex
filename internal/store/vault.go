@@ -174,7 +174,7 @@ func (s *Store) Backup(ctx context.Context, destPath string) error {
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
 	snap := filepath.Join(tmp, "snapshot.db")
-	if _, err = s.writer.ExecContext(ctx, fmt.Sprintf(`VACUUM INTO '%s'`, strings.ReplaceAll(snap, "'", "''"))); err != nil {
+	if _, err = s.reader.ExecContext(ctx, "VACUUM INTO ?", snap); err != nil {
 		return err
 	}
 	if err = os.Chmod(snap, 0600); err != nil {
@@ -264,12 +264,5 @@ func ValidateSnapshot(ctx context.Context, path string) error {
 	if result != "ok" {
 		return fmt.Errorf("snapshot integrity check failed")
 	}
-	var version int
-	if err := db.QueryRowContext(ctx, "SELECT value FROM system_state WHERE key='schema_version'").Scan(&version); err != nil {
-		return fmt.Errorf("not a Hub snapshot: %w", err)
-	}
-	if version < 1 || version > SchemaVersion {
-		return fmt.Errorf("unsupported database schema %d", version)
-	}
-	return nil
+	return checkSchemaVersion(ctx, db)
 }

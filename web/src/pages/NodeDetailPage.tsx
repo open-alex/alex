@@ -18,6 +18,7 @@ import { CatalogDialog } from "@/components/models/CatalogDialog";
 import { ExecSheet } from "@/components/models/ExecSheet";
 import { formatRelativeTime, healthBadgeMeta } from "@/components/models/modelUtils";
 import { DeleteNodeDialog } from "@/components/nodes/DeleteNodeDialog";
+import { NodeVersion } from "@/components/nodes/NodeVersion";
 
 function labelsToText(labels: Record<string, string> | null): string {
   return Object.entries(labels ?? {})
@@ -87,6 +88,7 @@ export function NodeDetailPage() {
     enabled: !!nodeId && !deleted,
   });
   const allNodesQ = useQuery({ queryKey: ["nodes"], queryFn: api.nodes });
+  const statusQ = useQuery({ queryKey: ["status"], queryFn: api.status });
   const tiersQ = useQuery({ queryKey: ["tiers"], queryFn: api.tiers });
 
   const node = detailQ.data?.node;
@@ -149,6 +151,8 @@ export function NodeDetailPage() {
       id: node.ID,
       name: node.Name,
       status: node.Status,
+      alex_version: node.Version,
+      alex_commit: node.Commit,
       labels: node.Labels ?? {},
       active_slots: node.ActiveSlots ?? 0,
       slot_cap: node.SlotCap ?? 2,
@@ -255,6 +259,7 @@ export function NodeDetailPage() {
                   <Badge size="sm" tone={online ? "success" : "neutral"} dot>{online ? "在线" : "离线"}</Badge>
                 </div>
                 <div className="mt-1 text-[11px] text-[var(--ink-3)]">心跳 {formatRelativeTime(node.LastSeenAt)}</div>
+                <NodeVersion node={node} alex={statusQ.data?.version} />
               </CardContent>
             </Card>
             <Card>

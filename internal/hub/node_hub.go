@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -26,6 +27,7 @@ type nodeConn struct {
 	managedCodex   bool
 	projectDirs    bool
 	workdirProbe   bool // protected by NodeHub.mu
+	version        string
 	nodeID         domain.NodeID
 	conn           *websocket.Conn
 	wmu            sync.Mutex
@@ -280,6 +282,7 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 		nc.managedCodex = p.ManagedCodex
 		nc.workdirProbe = p.WorkdirProbe
 		nc.projectDirs = p.ProjectDirs
+		nc.version = p.Version
 		nc.registered = true
 		nc.reportedActive = p.ActiveSessionIDs
 		nh.mu.Unlock()
@@ -306,6 +309,7 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 			cur.Status = domain.NodeOnline
 			cur.LastSeenAt = time.Now().UTC()
 			_ = nh.store.UpsertNode(ctx, cur)
+			_ = nh.store.SetNodeProgram(ctx, nodeID, p.Version, p.Commit)
 		}
 		hubID, _ := nh.store.GetSystemState(ctx, "hub_instance_id")
 		resBytes, _ := json.Marshal(protocol.NodeRegisterResult{
@@ -523,6 +527,11 @@ func (nh *NodeHub) callRPC(ctx context.Context, nodeID domain.NodeID, method str
 		nh.mu.Unlock()
 		return nil, fmt.Errorf("node %q is offline", nodeID)
 	}
+	mayNotKnow := nc.registered && nc.version == "" && slices.Contains(addedLater, method)
+	if mayNotKnow && nc.managedVersion == 0 {
+		nh.mu.Unlock()
+		return nil, errOldDevice
+	}
 	rpcID := domain.NewID("rpc")
 	ch := make(chan rpcReply, 1)
 	nh.pendingRPC[rpcID] = rpcWaiter{nodeID: nodeID, ch: ch}
@@ -556,11 +565,17 @@ func (nh *NodeHub) callRPC(ctx context.Context, nodeID domain.NodeID, method str
 			return nil, fmt.Errorf("node %q disconnected during %s", nodeID, method)
 		}
 		if reply.err != nil {
+			if reply.err.Code == protocol.CodeUnknownRequest {
+				return nil, errOldDevice
+			}
 			return nil, fmt.Errorf("node %q %s error (%d): %s", nodeID, method, reply.err.Code, reply.err.Message)
 		}
 		return reply.result, nil
 	case <-timer.C:
 		nh.dropPendingRPC(rpcID)
+		if mayNotKnow {
+			return nil, fmt.Errorf("设备没有回应，可能是%w", errOldDevice)
+		}
 		return nil, fmt.Errorf("%s timeout for node %q", method, nodeID)
 	case <-ctx.Done():
 		nh.dropPendingRPC(rpcID)

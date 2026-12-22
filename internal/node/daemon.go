@@ -326,6 +326,8 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 		WorkdirProbe:     true,
 		ProjectDirs:      true,
 		ProtocolVersion:  version.ProtocolVersion,
+		Version:          version.Version,
+		Commit:           version.Commit,
 		NodeName:         d.cfg.NodeName,
 		Labels:           d.cfg.Labels,
 		Harnesses:        d.availableHarnesses(d.cfg.Harnesses),
@@ -751,6 +753,12 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 			ID:     msg.ID,
 			Result: resBytes,
 		})
+
+	default:
+		// Without an answer the Hub waits until its timeout.
+		if msg.ID != "" {
+			return d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Error: &protocol.WireError{Code: protocol.CodeUnknownRequest, Message: "这台设备的版本不支持"}})
+		}
 	}
 	return nil
 }

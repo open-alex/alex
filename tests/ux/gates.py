@@ -160,6 +160,10 @@ extra = {
     "TestProjectReleaseEvidence": "V05_ReleaseEvidence",
     "TestUpgradeAndRollbackOfNewerDatabase": "V05_Rollback",
     "TestUpgradeRejectsDifferentBinaryAndPaths": "V05_ReleaseBoundary",
+    "TestReleaseBadVersionIsRolledBack": "ReleaseRollback",
+    "TestReleaseRollsBackDataWithTheProgram": "ReleaseDataRollback",
+    "TestReleaseRecoversAfterBeingKilled": "ReleaseRecovery",
+    "TestNewProgramBacksUpAnOlderRunningDatabase": "ReleaseReadOnlyBackup",
 }
 required.update({key: [] for key in extra.values()})
 milestones["v0.4"] = [key for key in extra.values() if key.startswith("V04_")]

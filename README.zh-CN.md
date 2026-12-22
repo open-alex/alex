@@ -1,6 +1,6 @@
 # Alex 3
 
-[English](README.md) · [升级和回滚](docs/upgrade.md) · [备份与恢复](docs/backup.md) · [开发说明](CONTRIBUTING.md)
+[English](README.md) · [升级和回滚](docs/upgrade.md) · [备份与恢复](docs/backup.md) · [发布新版本](docs/release.md) · [开发说明](CONTRIBUTING.md)
 
 Alex 是自托管的个人工作中枢。Hub 保存对话、项目、事项和交付记录，已配对的 Node 在各自的工作目录运行工具。你可以在一台电脑交代任务，在另一台设备检查结果。
 

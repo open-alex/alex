@@ -473,6 +473,8 @@ export interface NodeHarness {
 export interface NodeInfo {
   ID: string;
   Name: string;
+  Version?: string;
+  Commit?: string;
   Labels: Record<string, string> | null;
   Status: string;
   LastSeenAt: string;

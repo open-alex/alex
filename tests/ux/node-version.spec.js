@@ -1,0 +1,81 @@
+import { test, expect, capture } from "./fixture.js";
+
+// Speaks the device protocol. Without a version it behaves like 3.0.0 did: it
+// registers and says nothing about requests it does not know.
+async function connect(baseURL, name, token, program = {}) {
+  const socket = new WebSocket(baseURL.replace("http", "ws") + "/ws/node", {
+    headers: { Authorization: "Bearer " + token, "X-Alex-Node-Name": name },
+  });
+  const send = (message) => socket.send(JSON.stringify({ jsonrpc: "2.0", ...message }));
+  await new Promise((resolve, reject) => {
+    socket.onerror = () => reject(new Error(name + " could not connect"));
+    socket.onopen = () =>
+      send({
+        id: "reg",
+        method: "node.register",
+        params: { protocol_version: 1, node_name: name, labels: {}, harnesses: [], last_node_event_seq: 0, project_dirs: true, ...program },
+      });
+    socket.onmessage = ({ data }) => {
+      const message = JSON.parse(data);
+      if (message.id === "reg") resolve();
+      else if (message.id && program.version)
+        send({ id: message.id, error: { code: -32601, message: "这台设备的版本不支持" } });
+    };
+  });
+  return () => socket.close();
+}
+
+for (const width of [390, 1440]) {
+  test(width + "px 设备页写明每台的版本，旧程序提示更新，扫描仓库不再白等", async ({ page, request, baseURL }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const alex = (await (await request.get("/api/v1/status")).json()).version;
+    const label = alex.commit === "dev" ? alex.version : `${alex.version} · ${alex.commit.slice(0, 8)}${alex.commit.endsWith("-dirty") ? "（有改动）" : ""}`;
+    const tokens = {};
+    for (const name of ["studio", "laptop", "builder", "spare"])
+      tokens[name] = (await (await request.post("/api/v1/nodes/pair", { data: { name } })).json()).token;
+    const close = [
+      await connect(baseURL, "studio", tokens.studio),
+      await connect(baseURL, "laptop", tokens.laptop, { version: alex.version, commit: "1".repeat(40) }),
+      await connect(baseURL, "builder", tokens.builder, { version: "3.0.0", commit: "2".repeat(40) }),
+    ];
+    const open = async (name) => {
+      if (width === 390) await page.getByRole("button", { name: "更多页面" }).click();
+      await page.getByRole("link", { name: new RegExp("^" + name) }).first().click();
+    };
+    const version = (name) => page.locator(`[data-node-version="${name}"]:visible`);
+
+    await page.goto("/");
+    await open("节点");
+    await expect(page.getByText(`Alex 自己的版本是 ${label}`)).toBeVisible();
+    await expect(version("local")).toHaveText(label);
+    await expect(version("studio")).toHaveText("版本未知，这台设备要更新");
+    await expect(version("laptop")).toHaveText(`${alex.version} · 11111111，和 Alex 不是同一版`);
+    await expect(version("builder")).toHaveText("3.0.0 · 22222222，比 Alex 旧，要更新");
+    await expect(version("spare")).toHaveText("版本未知，连上后才知道");
+    expect(await page.locator("main").evaluate((m) => m.scrollWidth - m.clientWidth)).toBeLessThanOrEqual(1);
+    await version("spare").scrollIntoViewIfNeeded();
+    await capture(page, "versions");
+
+    await open("仓库");
+    await page.getByRole("button", { name: "扫描设备", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: "扫描并更新清单" }).click();
+    await expect(page.getByText(/清单已更新/)).toBeVisible();
+    await page.getByRole("button", { name: "扫描设备", exact: true }).click();
+    await expect(dialog.locator("label").filter({ hasText: "studio" })).toContainText("这台设备上的 Alex 版本太旧，更新后再试");
+    await dialog.evaluate((e) => Promise.all(e.getAnimations({ subtree: true }).map((a) => a.finished)));
+    await capture(page, "scan");
+    await dialog.getByRole("button", { name: "取消" }).click();
+
+    await open("节点");
+    await expect(version("studio")).toContainText("要更新");
+    close.push(await connect(baseURL, "studio", tokens.studio, { version: alex.version, commit: alex.commit }));
+    await expect(version("studio")).toHaveText(label);
+    if (width === 390) await version("laptop").click();
+    else await page.locator('[data-node-row="laptop"]').click();
+    await expect(page).toHaveURL(/\/nodes\/nod_/);
+    await expect(version("laptop")).toContainText("和 Alex 不是同一版");
+    await capture(page, "detail");
+    for (const leave of close) leave();
+  });
+}

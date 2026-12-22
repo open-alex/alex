@@ -1,0 +1,10 @@
+{
+  "program": "~/.local/bin/alex",
+  "home": "~/path/to/alex-home",
+  "url": "http://127.0.0.1:9740",
+  "records": "~/path/to/private-release-records",
+  "launch_agents": "~/Library/LaunchAgents",
+  "services": ["org.example.alex.hub", "org.example.alex.node"],
+  "devices": ["workstation"],
+  "wait_seconds": 75
+}

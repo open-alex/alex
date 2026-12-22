@@ -58,6 +58,9 @@ type WireMessage struct {
 	Error   *WireError      `json:"error,omitempty"`
 }
 
+// CodeUnknownRequest answers a method the receiving program does not have.
+const CodeUnknownRequest = -32601
+
 type WireError struct {
 	Code    int    `json:"code"`
 	Message string `json:"message"`
@@ -92,6 +95,8 @@ type WorkdirInfo struct {
 }
 
 type NodeRegisterParams struct {
+	Version          string               `json:"version,omitempty"`
+	Commit           string               `json:"commit,omitempty"`
 	ManagedVersion   int                  `json:"managed_version,omitempty"`
 	ManagedCodex     bool                 `json:"managed_codex,omitempty"`
 	ProjectDirs      bool                 `json:"project_dirs,omitempty"`

@@ -248,7 +248,7 @@ func runHubCmd(ctx context.Context, cfg appConfig, args []string) error {
 		if *out == "" {
 			return fmt.Errorf("--out required")
 		}
-		st, err := store.Open(ctx, cfg.dbPath())
+		st, err := store.OpenReadOnly(ctx, cfg.dbPath())
 		if err != nil {
 			return err
 		}
@@ -371,7 +371,7 @@ func runNodeCmd(ctx context.Context, cfg appConfig, args []string) error {
 		}
 		if err := httpDoJSON(ctx, http.MethodGet, cfg.HubURL+"/api/v1/nodes", nil, &resp); err != nil {
 			// Fallback to direct DB read if hub isn't serving.
-			st, sErr := store.Open(ctx, cfg.dbPath())
+			st, sErr := store.OpenReadOnly(ctx, cfg.dbPath())
 			if sErr != nil {
 				return err
 			}

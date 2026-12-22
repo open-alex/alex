@@ -13,6 +13,7 @@ import { Spinner } from "@/components/affect/spinner-clean";
 import { ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
 import { formatRelativeTime, healthBadgeMeta } from "@/components/models/modelUtils";
 import { DeleteNodeDialog } from "@/components/nodes/DeleteNodeDialog";
+import { NodeVersion, buildLabel } from "@/components/nodes/NodeVersion";
 import { PairNodeDialog } from "@/components/nodes/PairNodeDialog";
 import { PendingPairLine } from "@/components/nodes/PendingPairLine";
 import { TopologyStage } from "@/components/nodes/TopologyStage";
@@ -60,6 +61,7 @@ export function NodesPage() {
   const slotActive = statusQ.data?.slot_status.active ?? 0;
   const slotCap = statusQ.data?.slot_status.slot_cap ?? 2;
   const feishuRunning = feishuStQ.data?.running ?? false;
+  const alex = statusQ.data?.version;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -127,7 +129,12 @@ export function NodesPage() {
           <Card>
             <CardHeader
               title="节点健康"
-              description="点击任意节点进入详情页，管理能力标签、查看近期会话与诊断信息。"
+              description={
+                <>
+                  {alex && <span data-alex-version>Alex 自己的版本是 {buildLabel(alex.version, alex.commit)}。</span>}
+                  点击任意节点进入详情页，管理能力标签、查看近期会话与诊断信息。
+                </>
+              }
               action={
                 <div className="hidden sm:block">
                   <SegmentedControl
@@ -201,6 +208,7 @@ export function NodesPage() {
                                   />
                                   <div className="min-w-0">
                                     <div className="font-medium text-[var(--ink)]">{n.Name}</div>
+                                    <NodeVersion node={n} alex={alex} />
                                     <div className="hidden max-w-[120px] truncate font-mono text-[10.5px] text-[var(--ink-3)]/70 xl:block" title={n.ID}>
                                       {n.ID}
                                     </div>
@@ -315,6 +323,7 @@ export function NodesPage() {
                               <div className="font-mono text-[11px] text-[var(--ink-3)]">
                                 槽位 {n.ActiveSlots ?? 0}/{n.SlotCap ?? slotCap} · {formatRelativeTime(n.LastSeenAt)}
                               </div>
+                              <NodeVersion node={n} alex={alex} />
                             </div>
                             <Badge size="sm" tone={online ? "success" : "neutral"} dot>
                               {online ? "在线" : "离线"}

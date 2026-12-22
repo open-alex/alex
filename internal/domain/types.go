@@ -245,6 +245,8 @@ type Node struct {
 	Name            string
 	Labels          map[string]string
 	Isolation       string // "L0" (default) | "L1" (isolated)
+	Version         string // last reported by the device; empty when it runs a program that does not report one
+	Commit          string
 	AuthTokenHash   string `json:"-"` // credential verifier; never serialized to API/CLI output
 	Status          NodeStatus
 	LastSeenAt      time.Time

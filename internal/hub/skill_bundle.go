@@ -116,7 +116,7 @@ func (h *Hub) skillPreview(w http.ResponseWriter, r *http.Request) {
 		var list []protocol.SkillSource
 		list, err = h.sources(r.Context(), in.Node, in.Query)
 		if err != nil {
-			http.Error(w, "节点未授权扫描该目录，或来源已变化", http.StatusConflict)
+			http.Error(w, reasonOr(err, "节点未授权扫描该目录，或来源已变化"), http.StatusConflict)
 			return
 		}
 		if in.Query.Skill == "" {

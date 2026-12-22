@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"database/sql"
 	"os"
 	"path/filepath"
 	"strings"
@@ -237,5 +239,76 @@ func TestRefuseRestoreAfterForget(t *testing.T) {
 	}
 	if _, e = restoreHub(ctx, cfg, file); e == nil || !strings.Contains(e.Error(), "阻止覆盖") {
 		t.Fatal("stale recovery not blocked", e)
+	}
+}
+
+// A Hub keeps running on the schema it started with. A newer program that
+// backs it up must not upgrade the database underneath it.
+func TestBackupLeavesTheRunningDatabaseAlone(t *testing.T) {
+	ctx := t.Context()
+	cfg := appConfig{Home: t.TempDir()}
+	if err := runHubCmd(ctx, cfg, []string{"init"}); err != nil {
+		t.Fatal(err)
+	}
+	live, err := sql.Open("sqlite", "file:"+cfg.dbPath()+"?_pragma=journal_mode(WAL)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = live.Close() }()
+	live.SetMaxOpenConns(1)
+	set := func(version string) {
+		t.Helper()
+		if _, err := live.ExecContext(ctx, "UPDATE system_state SET value=? WHERE key='schema_version'", version); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := live.ExecContext(ctx, "DROP TABLE project_repositories"); err != nil {
+		t.Fatal(err)
+	}
+	set("5")
+	files := func() (all []byte) {
+		t.Helper()
+		for _, suffix := range []string{"", "-wal"} {
+			data, err := os.ReadFile(cfg.dbPath() + suffix)
+			if err != nil {
+				t.Fatal(err)
+			}
+			all = append(all, data...)
+		}
+		return all
+	}
+	before := files()
+	for _, mode := range []string{"--db-only=true", "--db-only=false"} {
+		out := filepath.Join(t.TempDir(), "backup")
+		if err := runHubCmd(ctx, cfg, []string{"backup", mode, "--out", out}); err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(before, files()) {
+			t.Fatalf("backup %s changed the running database", mode)
+		}
+		if err := runHubCmd(ctx, appConfig{Home: t.TempDir()}, []string{"restore", "--from", out}); err != nil {
+			t.Fatalf("backup %s of an older database cannot be restored: %v", mode, err)
+		}
+	}
+
+	set("999")
+	out := filepath.Join(t.TempDir(), "backup")
+	err = runHubCmd(ctx, cfg, []string{"backup", "--out", out})
+	if err == nil || !strings.Contains(err.Error(), "数据库是第 999 版，这个程序只认识到第 6 版") {
+		t.Fatalf("newer database: %v", err)
+	}
+	if _, err := os.Stat(out); !os.IsNotExist(err) {
+		t.Fatal("refused backup left a file")
+	}
+}
+
+func TestBackupDoesNotCreateAMissingDatabase(t *testing.T) {
+	cfg := appConfig{Home: t.TempDir()}
+	err := runHubCmd(t.Context(), cfg, []string{"backup", "--out", filepath.Join(t.TempDir(), "backup")})
+	if err == nil || !strings.Contains(err.Error(), "没有找到数据库") {
+		t.Fatalf("missing database: %v", err)
+	}
+	if _, err := os.Stat(cfg.dbPath()); !os.IsNotExist(err) {
+		t.Fatal("backup created an empty database")
 	}
 }

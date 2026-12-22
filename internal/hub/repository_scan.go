@@ -58,7 +58,7 @@ func (h *Hub) scanRepos(ctx context.Context, node domain.NodeID, root string) (p
 		if _, reason, ok := strings.Cut(e.Error(), "): "); ok {
 			return out, errors.New(reason)
 		}
-		return out, errors.New("节点离线或不支持扫描，请检查连接和 project-roots.json")
+		return out, errors.New(reasonOr(e, "节点离线或不支持扫描，请检查连接和 project-roots.json"))
 	}
 	invalid := errors.New("仓库扫描结果无效，请重新选择目录")
 	if json.Unmarshal(raw, &out) != nil || !filepath.IsAbs(out.Root) || root != "" && root != out.Root || len(out.Paths) > 250 {
@@ -174,7 +174,7 @@ func (h *Hub) refreshRepositories(ctx context.Context) {
 		watch.Added = 0
 		watch.Problem = ""
 		if err != nil || scan.Limited || scan.Skipped > 0 {
-			watch.Problem = "未完整扫描，保留上次记录，下次自动重试"
+			watch.Problem = reasonOr(err, "未完整扫描，保留上次记录，下次自动重试")
 		} else {
 			var incoming []string
 			for _, p := range scan.Paths {
