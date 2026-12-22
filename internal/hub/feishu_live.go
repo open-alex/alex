@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"strings"
 	"sync"
 	"time"
@@ -216,10 +217,34 @@ func (m *feishuLiveManager) removeTurn(t *feishuLiveTurn) {
 	if m.byThread[t.threadID] == t {
 		delete(m.byThread, t.threadID)
 	}
-	if t.sessionID != "" && m.bySession[t.sessionID] == t {
-		delete(m.bySession, t.sessionID)
+	maps.DeleteFunc(m.bySession, func(_ domain.SessionID, other *feishuLiveTurn) bool { return other == t })
+	m.mu.Unlock()
+}
+
+// owns tells whether the card of this turn is the one shown for the session.
+func (m *feishuLiveManager) owns(session domain.SessionID) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.bySession[session] != nil
+}
+
+// carryOn keeps the card open for the executor that takes over at a limit.
+func (m *feishuLiveManager) carryOn(from domain.SessionID, res SendResult) {
+	m.mu.Lock()
+	t := m.bySession[from]
+	if t != nil {
+		delete(m.bySession, from)
+		m.bySession[res.SessionID] = t
 	}
 	m.mu.Unlock()
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	t.snap.SessionID, t.snap.NodeName, t.snap.Harness, t.snap.Model = string(res.SessionID), res.NodeName, string(res.Harness), res.Model
+	t.snap.Notice, t.snap.Markdown, t.finalText = res.Notice, "", ""
+	t.mu.Unlock()
+	t.wake(true)
 }
 
 func (m *feishuLiveManager) runTurn(t *feishuLiveTurn) {
@@ -462,7 +487,7 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 			fallback = snap.ErrorMessage
 		}
 		if fallback != "" {
-			m.hub.attachPendingFeishuReply(bgCtx, t.threadID, fallback)
+			fillFeishuReply(bgCtx, m.hub, fallback, func(row domain.OutboxEntry) bool { return row.ID == outboxID })
 		}
 	}
 	m.reactions.Forget(target.OriginMessageID)

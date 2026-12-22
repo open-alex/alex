@@ -126,9 +126,7 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 		h.dispatchPromoted(ctx, next)
 	}
 	// G27: automatic cross-candidate handoff when a tiered session hits rate limit / quota exhaustion.
-	if st == domain.SessionPausedQuota && depth == 0 && sess.Tier != "" && meta.ID == "" {
-		h.attemptQuotaHandoff(ctx, th, sess, savedPrompt)
-	}
+	takenOver := st == domain.SessionPausedQuota && depth == 0 && sess.Tier != "" && meta.ID == "" && h.attemptQuotaHandoff(ctx, th, sess, savedPrompt)
 	sawUsage, turnCost := h.consumeTurnUsage(string(sess.ID))
 	if ev.EventType == protocol.EventSessionCompleted {
 		h.RecordTurnUsageAccounting(ctx, sawUsage, turnCost)
@@ -153,19 +151,27 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 			h.settleIdleTurn(ctx, th.MissionID, c)
 		}
 	}
-	if h.feishuLive != nil {
+	switch {
+	case h.feishuLive == nil || takenOver:
+	case st == domain.SessionCompleted || h.feishuLive.findTurn(th.ID, sess.ID) != nil:
 		h.feishuLive.OnSessionTerminal(th.ID, sess.ID, cardState, missionErrMsg)
+	case stopNotice != "":
+		closeFeishuTurn(ctx, h, th.ID, sess.ID, commandID(meta.ID, meta.Command), stopNotice, stopNotice)
+	default:
+		why, next, _ := stopWords(thStatus, fmt.Sprintf("[error: %s] %s", class, missionErrMsg))
+		closeFeishuTurn(ctx, h, th.ID, sess.ID, commandID(meta.ID, meta.Command), "没做完："+why+"。"+next+"。", "这条没有做完，请稍后再试。")
 	}
 	return nil
 }
 
-func (h *Hub) attemptQuotaHandoff(ctx context.Context, th domain.Thread, oldSess domain.Session, input turnInput) {
+// attemptQuotaHandoff reports whether another executor goes on with the turn.
+func (h *Hub) attemptQuotaHandoff(ctx context.Context, th domain.Thread, oldSess domain.Session, input turnInput) bool {
 	if input.text == "" {
-		return // the Hub restarted since, and nobody can say what to ask the other one
+		return false // the Hub restarted since, and nobody can say what to ask the other one
 	}
 	node, cand, _, err := h.resolveTierCandidateExcluding(ctx, oldSess.Tier, "", "", input.labels, oldSess.NodeID, oldSess.Harness, domain.Session{})
 	if err != nil {
-		return
+		return false
 	}
 	scopes := oldSess.ScopeRoots
 	if slices.Equal(scopes, []string{oldSess.CWD}) {
@@ -193,11 +199,14 @@ func (h *Hub) attemptQuotaHandoff(ctx context.Context, th domain.Thread, oldSess
 		executorSwitchReason: limitReason(ctx, h, oldSess, node, cand.Harness),
 	})
 	if sendErr != nil {
-		return
+		return false
 	}
 	h.mu.Lock()
 	h.handoffDepth[res.SessionID] = 1
 	h.mu.Unlock()
+	if h.feishuLive != nil {
+		h.feishuLive.carryOn(oldSess.ID, res)
+	}
 	h.bus.Publish("session.handoff", map[string]any{
 		"thread_id":       th.ID,
 		"from_session_id": oldSess.ID,
@@ -206,6 +215,7 @@ func (h *Hub) attemptQuotaHandoff(ctx context.Context, th domain.Thread, oldSess
 		"to_harness":      res.Harness,
 		"tier":            oldSess.Tier,
 	})
+	return true
 }
 
 // DetachSession marks a session as detached_external (owner took over CLI locally)
@@ -259,7 +269,7 @@ func (h *Hub) dispatchPromoted(ctx context.Context, next QueuedTurn) {
 	_ = h.store.UpdateSessionStatus(ctx, next.SessionID, domain.SessionRunning, "", "", "")
 	if err := h.sendQueued(ctx, next.NodeID, next.Dispatch); err != nil {
 		if !errors.Is(err, store.ErrStopped) {
-			closeFeishuTurn(ctx, h, next.ThreadID, next.SessionID, "没发出去："+failureReason(ctx, h, err), "这条没有处理成功，请稍后再试。")
+			closeFeishuTurn(ctx, h, next.ThreadID, next.SessionID, next.Dispatch.CommandID, "没发出去："+failureReason(ctx, h, err), "这条没有处理成功，请稍后再试。")
 		}
 		closeUnsent(ctx, h, next, err)
 	}

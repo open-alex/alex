@@ -2,7 +2,9 @@ package hub
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -342,34 +344,48 @@ func (h *Hub) ensureOutboxWorker() *OutboxWorker {
 	return h.outboxWorker
 }
 
-// attachPendingFeishuReply fills assistant reply text onto the oldest pending Feishu outbox
-// entry for threadID that does not yet have text. Never modifies needs_review or sent rows.
-func (h *Hub) attachPendingFeishuReply(ctx context.Context, threadID domain.ThreadID, text string) {
-	text = strings.TrimSpace(text)
-	if threadID == "" || text == "" {
+// feishuReplyKey names the row that answers m, the sentence a turn was asked
+// with. What was said on the page has none.
+const feishuReplyKey = `'feishu-reply-'||(SELECT CASE WHEN f.sender_id='feishu' THEN f.external_msg_id END FROM messages f
+  WHERE f.thread_id=m.thread_id AND f.sender_type='user' AND f.sender_id<>'handoff' AND f.rowid<=m.rowid ORDER BY f.rowid DESC LIMIT 1)`
+
+// attachPendingFeishuReply puts the words that end a turn into the row of the
+// message that asked for it. A turn nothing is known about gets the oldest row
+// of its conversation that has none.
+func (h *Hub) attachPendingFeishuReply(ctx context.Context, threadID domain.ThreadID, session domain.SessionID, command, text string) {
+	if threadID == "" {
 		return
 	}
-	entries, err := h.store.ListOutbox(ctx, "pending")
+	var key sql.NullString
+	err := h.store.Reader().QueryRowContext(ctx, `SELECT `+feishuReplyKey+` FROM instructions i JOIN messages m ON m.id=json_extract(i.item,'$.input_message_id')
+  WHERE i.id=?1 OR ?1='' AND i.session_id=?2 AND i.delivery<>'queued' ORDER BY i.rowid DESC LIMIT 1`, command, session).Scan(&key)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		feishuLog("没查到对话 %s 的回答属于哪条消息: %v", threadID, err)
+		return
+	}
+	fillFeishuReply(ctx, h, text, func(row domain.OutboxEntry) bool {
+		return row.ThreadID == threadID && (err != nil || row.IdempotencyKey == key.String)
+	})
+}
+
+// fillFeishuReply leaves words for the worker in the first row that matches and
+// waits for some. Rows that were sent, or need a look, stay as they are.
+func fillFeishuReply(ctx context.Context, h *Hub, text string, match func(domain.OutboxEntry) bool) {
+	if text = strings.TrimSpace(text); text == "" {
+		return
+	}
+	rows, err := h.store.ListOutbox(ctx, "pending")
 	if err != nil {
-		return
+		feishuLog("没能记下要回的话: %v", err)
 	}
-	for _, entry := range entries {
-		if entry.Status != "pending" || entry.Channel != "feishu" || entry.ThreadID != threadID {
-			continue
-		}
+	for _, row := range rows {
 		var payload OutboxPayload
-		if err := json.Unmarshal([]byte(entry.PayloadJSON), &payload); err != nil {
-			continue
-		}
-		if strings.TrimSpace(payload.Text) != "" {
+		if row.Channel != "feishu" || !match(row) || json.Unmarshal([]byte(row.PayloadJSON), &payload) != nil || strings.TrimSpace(payload.Text) != "" {
 			continue
 		}
 		payload.Text = text
-		b, err := json.Marshal(payload)
-		if err != nil {
-			return
-		}
-		if updated, _ := h.store.UpdateOutboxPayload(ctx, entry.ID, string(b)); updated {
+		raw, _ := json.Marshal(payload)
+		if updated, _ := h.store.UpdateOutboxPayload(ctx, row.ID, string(raw)); updated {
 			return
 		}
 	}

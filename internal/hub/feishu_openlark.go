@@ -1277,14 +1277,23 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 			}
 			route, routed := feishuRoute(bgCtx, h, tid)
 			retryID := domain.NewID("retry")
-			res, err := h.Send(bgCtx, SendRequest{
+			again := SendRequest{
 				ThreadID:       tid,
 				Channel:        "feishu",
 				ExternalChatID: "main",
 				ExternalMsgID:  retryID,
 				Tier:           cfg.DefaultTier,
 				Prompt:         lastPrompt,
-			})
+			}
+			if routed && route.ChatType == "p2p" {
+				from := route
+				again.feishuRoute, again.ownerBinding = &from, from.OwnerScope
+				if err := asOnPage(bgCtx, h, &again); err != nil {
+					errCh <- err
+					return
+				}
+			}
+			res, err := h.Send(bgCtx, again)
 			var reply domain.OutboxEntry
 			if err == nil && routed {
 				// As for a message, so that a restart does not lose the answer.

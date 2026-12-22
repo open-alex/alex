@@ -103,7 +103,7 @@ func (h *Hub) reconcileSingleOrphan(ctx context.Context, sess domain.Session, re
 			Direction:  "internal",
 			Content:    fmt.Sprintf("会话因%s中断，槽位已释放；可直接继续追问或新建会话。", humanizeReconcileReason(reason)),
 		})
-		closeFeishuTurn(ctx, h, th.ID, sess.ID, feishuResultUnknown, feishuGroupResultUnknown)
+		closeFeishuTurn(ctx, h, th.ID, sess.ID, "", feishuResultUnknown, feishuGroupResultUnknown)
 	}
 	retireApprovals(ctx, h, sess, domain.SessionOutcomeUnknown)
 	h.bus.Publish("session.reconciled", map[string]any{

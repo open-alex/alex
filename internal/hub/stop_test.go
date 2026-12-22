@@ -939,3 +939,133 @@ func TestStopFromFeishuAfterARestart(t *testing.T) {
 		t.Fatalf("stopped %s, running is %s", p.SessionID, cmd.SessionID)
 	}
 }
+
+// feishuDesk is ownerDesk with what Feishu was sent.
+func feishuDesk(t *testing.T) (*Hub, *stopDevice, *mockFeishuOpenAPI) {
+	t.Helper()
+	mock := newMockFeishuOpenAPI(t)
+	h, _ := setupFeishuLiveHub(t, mock, true)
+	t.Cleanup(func() { h.StopFeishu(context.Background()) })
+	h.nodes.DisconnectNode("nod_test")
+	return h, newStopDevice(t, h, "mac"), mock
+}
+
+func tellFeishu(t *testing.T, h *Hub, id, text string) SendResult {
+	t.Helper()
+	res, err := h.HandleFeishuInbound(t.Context(), FeishuInboundEvent{MessageID: id, ChatID: "oc_dm", ChatType: "p2p", SenderID: "ou_owner", MsgType: "text", Text: text,
+		ownerBinding: feishuOwnerBinding(h.GetFeishuConfig(t.Context()))})
+	if err != nil {
+		t.Fatal(text, err)
+	}
+	return res
+}
+
+func rebootHub(t *testing.T, h *Hub, mac *stopDevice, active ...domain.SessionID) *Hub {
+	t.Helper()
+	h.StopFeishu(context.Background())
+	mac.drop()
+	next := New(h.store, h.vault, h.cfg)
+	next.SetFeishuClient(h.getFeishuClient(t.Context()))
+	t.Cleanup(func() { next.StopFeishu(context.Background()) })
+	if _, err := next.RecoverMissionMailboxes(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	mac.serve(next)
+	mac.connect(active...)
+	return next
+}
+
+// The first executor is out of quota and the second does the work. Its answer
+// used to stay on the page, under a card in Feishu that says it failed.
+func TestFeishuGetsTheAnswerOfWhoeverTookOver(t *testing.T) {
+	h, mac, mock := feishuDesk(t)
+	if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}, {"harness": "agy"}}, "is_default": true}, nil); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	tellFeishu(t, h, "om_work", "统计支付服务的慢查询")
+	first := mac.dispatched(1)
+	mac.event(first.SessionID, protocol.EventSessionError, ending(first, map[string]any{"error_class": domain.ErrRateLimit, "message": "429"}))
+	second := mac.dispatched(2)
+	if second.Harness == first.Harness {
+		t.Fatalf("nobody took over: %+v", second)
+	}
+	mac.event(second.SessionID, protocol.EventAssistantMessage, ending(second, map[string]any{"text": "慢查询有三条"}))
+	mac.event(second.SessionID, protocol.EventSessionCompleted, ending(second, map[string]any{}))
+	all := func() string {
+		var b strings.Builder
+		for _, c := range mock.snapshotCalls() {
+			b.WriteString(c.Body)
+		}
+		return b.String()
+	}
+	waitForCondition(t, 5*time.Second, func() bool { return strings.Contains(all(), "慢查询有三条") }, "the answer to reach Feishu")
+	if strings.Contains(all(), "ERROR") {
+		t.Error("the message was marked as failed on the way")
+	}
+}
+
+// Each answer belongs under the message that asked for it, however often the
+// Hub started again in between.
+func TestFeishuAnswersTheRightMessageAfterRestarts(t *testing.T) {
+	h, mac, mock := feishuDesk(t)
+	res := tellFeishu(t, h, "om_a", "统计支付服务的慢查询")
+	first := mac.dispatched(1)
+	mac.event(first.SessionID, protocol.EventSessionStarted, map[string]any{"command_id": first.CommandID, "cli_session_ref": "cli-1"})
+	h = rebootHub(t, h, mac, first.SessionID)
+	mustStop(t, h, res.ThreadID, "正在停止")
+	mac.stopped(1)
+	mac.killed(first)
+	tellFeishu(t, h, "om_b", "继续")
+	second := mac.dispatched(2)
+	h = rebootHub(t, h, mac, second.SessionID)
+	mac.event(second.SessionID, protocol.EventAssistantMessage, ending(second, map[string]any{"text": "慢查询有三条"}))
+	mac.event(second.SessionID, protocol.EventSessionCompleted, ending(second, map[string]any{}))
+	if _, err := h.DrainOutboxOnce(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]string{"om_a": "已停止", "om_b": "慢查询有三条"} {
+		// A card shown while the turn ran comes first; the Hub that knew it is gone.
+		if cards, _ := mock.repliesTo(id); len(cards) == 0 || !strings.Contains(cards[len(cards)-1], want) {
+			t.Errorf("under %s: %q, want %q", id, cards, want)
+		}
+	}
+	if rows, err := h.store.ListOutbox(t.Context(), "pending"); err != nil || len(rows) != 0 {
+		t.Errorf("still unanswered: %+v %v", rows, err)
+	}
+}
+
+// "重试" on a failed card is the same work once more: same program, model and
+// permission, and what was said before.
+func TestRetryFromFeishuKeepsThePageSettings(t *testing.T) {
+	h, mac, _ := feishuDesk(t)
+	res := chat(t, h, "看看支付服务的慢查询", map[string]string{"harness": "cc", "model": "opus", "permission_mode": "plan"})
+	first := mac.dispatched(1)
+	mac.event(first.SessionID, protocol.EventSessionStarted, map[string]any{"command_id": first.CommandID, "cli_session_ref": "cli-1"})
+	if got := tellFeishu(t, h, "om_stop", "/stop"); got.ThreadID != res.ThreadID {
+		t.Fatalf("%+v", got)
+	}
+	mac.stopped(1)
+	mac.killed(first)
+	tellFeishu(t, h, "om_go", "继续")
+	second := mac.dispatched(2)
+	mac.event(second.SessionID, protocol.EventSessionError, ending(second, map[string]any{"error_class": domain.ErrAPI5xx, "message": "503"}))
+	resp, err := h.handleFeishuCardAction(t.Context(), &callback.CardActionTriggerEvent{Event: &callback.CardActionTriggerRequest{
+		Operator: &callback.Operator{OpenID: "ou_owner"},
+		Action:   &callback.CallBackAction{Value: map[string]any{"action": "retry", "thread_id": string(res.ThreadID)}},
+		Context:  &callback.Context{OpenMessageID: "om_card", OpenChatID: "oc_dm"},
+	}})
+	if err != nil || resp.Toast == nil || resp.Toast.Type != "success" {
+		t.Fatalf("%+v %v", resp, err)
+	}
+	if third := mac.dispatched(3); third.SessionID != first.SessionID || third.ResumeRef != "cli-1" || third.PermissionMode != domain.PermPlan || third.Model != "opus" {
+		t.Fatalf("tried again as %s with %q, %s, %s", third.SessionID, third.ResumeRef, third.PermissionMode, third.Model)
+	}
+	// Said under the message in Feishu, so no second card about the same failure.
+	mac.event(first.SessionID, protocol.EventSessionError, ending(mac.dispatched(3), map[string]any{"error_class": domain.ErrAPI5xx, "message": "503"}))
+	waitForCondition(t, 5*time.Second, func() bool { return len(must(h.store.ListOutbox(t.Context(), "sent"))) >= 3 }, "all replies to go out")
+	setTestNow(h, time.Now().Add(2*time.Minute))
+	list, err := stoppedTurns(t.Context(), h, time.Time{})
+	if err != nil || len(list) != 1 || list[0].known == "" {
+		t.Fatalf("would tell the owner twice: %+v %v", list, err)
+	}
+}

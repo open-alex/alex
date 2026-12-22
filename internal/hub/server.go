@@ -1394,7 +1394,7 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 			_ = h.store.AttachToolRunsToMessage(ctx, sess.ID, msg.ID)
 		}
 		if h.feishuLive == nil || !h.feishuLive.OnAssistantMessage(th.ID, sess.ID, p.Text) {
-			h.attachPendingFeishuReply(ctx, th.ID, p.Text)
+			h.attachPendingFeishuReply(ctx, th.ID, sess.ID, commandID(meta.ID, meta.Command), p.Text)
 		}
 
 	case protocol.EventApprovalRequested:
