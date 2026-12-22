@@ -53,7 +53,7 @@ exec ${target} "$@" > >(trap '' INT TERM; exec tee "$log.out")
     res.setHeader("Content-Type", "application/json");
     res.end('{"messages":[]}');
   });
-  let hub, url, log = "";
+  let hub, url, down, log = "";
   const used = () => readdirSync(ledger).filter(name => name !== "over").length;
   const api = async (path, body, method = "POST") => {
     const res = await fetch(url + "/api/v1/" + path, body ? { method, headers: { "Content-Type": "application/json", "X-Alex-Web": "1", Origin: url }, body: JSON.stringify(body) } : {});
@@ -69,6 +69,11 @@ exec ${target} "$@" > >(trap '' INT TERM; exec tee "$log.out")
   const self = {
     cli, env, home, work, slow, replies, api, used, records,
     over: () => existsSync(ledger + "/over"),
+    // 崩溃时原因写在头几行，后面都是调用栈。
+    tail() {
+      const rows = log.trim().split("\n"), at = rows.findLastIndex(row => row.startsWith("panic: "));
+      return (at < 0 ? rows.slice(-5) : rows.slice(at, at + 5)).join(" / ") || "没有日志";
+    },
     beats: () => (existsSync(beat) ? readFileSync(beat, "utf8").split("\n").length - 1 : 0),
     // 只认真正在跑 slow.sh 的 shell，命令行自己的参数里也会有这个路径。
     leftovers: () => processes().filter(p => p.command.includes(slow) && /^(\/\S+\/)?(ba|da|z)?sh /.test(p.command)).map(p => p.pid),
@@ -81,8 +86,13 @@ exec ${target} "$@" > >(trap '' INT TERM; exec tee "$log.out")
       const harness = cli === "claude" ? "cc" : cli;
       hub = spawn(binary, ["hub", "serve", "--addr", "127.0.0.1:0", "--local-harnesses", harness], { cwd: work, env, stdio: ["ignore", "ignore", "pipe"] });
       hub.stderr.on("data", chunk => (log += chunk));
-      url = await until("Hub 启动", 20, () => log.match(/hub listening on (http:\/\/127\.0\.0\.1:\d+)/)?.[1]);
-      await until("本机设备上线", 20, async () => (await api("status")).nodes_online === 1);
+      hub.on("close", (code, signal) => (down = signal ?? "退出码 " + code));
+      const up = (what, check) => until(what, 20, () => {
+        if (down) throw Error("Hub 自己退出了，" + down);
+        return check();
+      });
+      url = await up("Hub 启动", () => log.match(/hub listening on (http:\/\/127\.0\.0\.1:\d+)/)?.[1]);
+      await up("本机设备上线", async () => (await api("status")).nodes_online === 1);
       await api("tiers/workhorse", { candidates: [{ harness, effort: "low" }], is_default: true }, "PUT");
       // Claude 的默认档不能运行命令，长任务要用完全放行；工作目录是空的临时目录。
       if (cli === "claude") await api("config", { default_permission: "bypass" }, "PATCH");
@@ -90,6 +100,7 @@ exec ${target} "$@" > >(trap '' INT TERM; exec tee "$log.out")
       await api("channels/feishu/start", {}); // 不连上就只收不回
     },
     async stop() {
+      lark.close();
       if (!hub) return;
       const tree = children(hub.pid);
       if (hub.exitCode === null && hub.signalCode === null) {
@@ -101,7 +112,6 @@ exec ${target} "$@" > >(trap '' INT TERM; exec tee "$log.out")
       }
       kill(tree);
       self.sweep();
-      lark.close();
       hub = undefined;
       await writeFile(join(records, "hub-" + cli + ".log"), log);
     },

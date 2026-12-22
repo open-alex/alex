@@ -160,6 +160,27 @@ test("周报要写出工作目录里记的进展才算写了", async () => {
   assert.equal((await judge("本周完成登录页中文提示；支付告警降噪进行中。")).state, "通过");
 });
 
+test("要考的版本起不来，记成没过，另一家照考", () => {
+  const dir = home("dead", () => "exit 9\n");
+  writeFileSync(join(dir, "alex"), `#!/bin/sh
+[ "$1" = version ] && echo 'alex 9.9.9 (protocol=1, commit=bad)'
+[ "$2" = serve ] && { echo 'panic: 数据库打不开' >&2; exit 2; }
+exit 0
+`, { mode: 0o700 });
+  const from = Date.now();
+  const run = live(dir, ["--stand-in"], { UX_BIN: dir + "/alex" });
+  assert.equal(run.code, 1, run.text);
+  assert.ok(Date.now() - from < 15000, "它已经退出了，不该再等");
+  const [score] = results(dir);
+  assert.equal(score.items.length, 24, "两家的每一项都要有下落");
+  for (const it of score.items.filter(i => i.state !== "不适用")) {
+    assert.equal(it.state, it.sample ? "没跑" : "没过", it.id);
+    assert.match(it.detail, /panic: 数据库打不开/);
+  }
+  assert.match(live(dir, ["last"]).text, /9\.9\.9/);
+  clean(dir);
+});
+
 test("和上一次并排比，替身和真实分开比", () => {
   const dir = home("last", () => "exit 9\n");
   const put = (name, at, standin, state) => {

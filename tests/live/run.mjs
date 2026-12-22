@@ -36,14 +36,16 @@ function scrub(lines, home) {
 async function exam(cli, options, done) {
   const t = live = Object.assign(await open({ ...options, cli, cap }), { hold: options.hold });
   const seen = {};
+  let dead;
   try {
-    await t.start();
+    await t.start().catch(e => (dead = `Alex 没起来：${e.message}。日志最后写着：${t.tail()}`));
     for (const { run, turns, items, sample, only, needs = [] } of plan) {
       if (sample) await t.stop();
       const left = cap - t.used(), had = t.over(), out = {};
       let state = "没跑", why;
       if (only && only !== cli) [state, why] = ["不适用", "一轮一个进程，这种用法没有插话的口子"];
       else if (cap < 0) why = "手动停了";
+      else if (dead) [state, why] = [sample ? "没跑" : "没过", dead];
       else if (needs.some(key => !seen[key])) why = "前面的场景没跑完，没有会话可以接";
       else if (turns > left) why = `要 ${turns} 轮，只剩 ${left} 轮`;
       else {
