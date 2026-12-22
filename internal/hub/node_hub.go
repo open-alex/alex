@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -26,6 +27,7 @@ type nodeConn struct {
 	managedCodex   bool
 	projectDirs    bool
 	workdirProbe   bool // protected by NodeHub.mu
+	version        string
 	nodeID         domain.NodeID
 	conn           *websocket.Conn
 	wmu            sync.Mutex
@@ -279,6 +281,7 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 		nc.managedCodex = p.ManagedCodex
 		nc.workdirProbe = p.WorkdirProbe
 		nc.projectDirs = p.ProjectDirs
+		nc.version = p.Version
 		nc.registered = true
 		nc.reportedActive = p.ActiveSessionIDs
 		nh.mu.Unlock()
@@ -305,6 +308,7 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 			cur.Status = domain.NodeOnline
 			cur.LastSeenAt = time.Now().UTC()
 			_ = nh.store.UpsertNode(ctx, cur)
+			_ = nh.store.SetNodeProgram(ctx, nodeID, p.Version, p.Commit)
 		}
 		hubID, _ := nh.store.GetSystemState(ctx, "hub_instance_id")
 		resBytes, _ := json.Marshal(protocol.NodeRegisterResult{
@@ -516,6 +520,9 @@ func (nh *NodeHub) ListTurnRefs(ctx context.Context, nodeID domain.NodeID, p pro
 }
 
 func (nh *NodeHub) callRPC(ctx context.Context, nodeID domain.NodeID, method string, params any, timeout time.Duration) (json.RawMessage, error) {
+	if slices.Contains(refusedForOldDevice, method) && nh.outdated(nodeID) {
+		return nil, errOldDevice
+	}
 	nh.mu.Lock()
 	nc, ok := nh.conns[nodeID]
 	if !ok {
@@ -555,6 +562,9 @@ func (nh *NodeHub) callRPC(ctx context.Context, nodeID domain.NodeID, method str
 			return nil, fmt.Errorf("node %q disconnected during %s", nodeID, method)
 		}
 		if reply.err != nil {
+			if reply.err.Code == protocol.CodeUnknownRequest {
+				return nil, errOldDevice
+			}
 			return nil, fmt.Errorf("node %q %s error (%d): %s", nodeID, method, reply.err.Code, reply.err.Message)
 		}
 		return reply.result, nil

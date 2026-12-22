@@ -18,6 +18,9 @@ func (h *Hub) discoverCapability(ctx context.Context, node domain.NodeID, kind, 
 		return result, invalid
 	}
 	b, e := h.nodes.callRPC(ctx, node, capability.Method, capability.Query{Kind: kind, Pick: pick}, 10*time.Second)
+	if errors.Is(e, errOldDevice) {
+		return result, e
+	}
 	if e != nil || json.Unmarshal(b, &result) != nil || len(result.Items) > 128 {
 		return result, invalid
 	}

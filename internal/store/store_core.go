@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -210,6 +211,14 @@ func (s *Store) UpsertNode(ctx context.Context, n domain.Node) error {
 	return tx.Commit()
 }
 
+const nodeProgramKey = "node-program:"
+
+// SetNodeProgram records which build a device runs. It is not a column, because
+// a release that changes the schema can only be undone together with the data.
+func (s *Store) SetNodeProgram(ctx context.Context, nodeID domain.NodeID, version, commit string) error {
+	return s.SetSystemState(ctx, nodeProgramKey+string(nodeID), version+" "+commit)
+}
+
 func (s *Store) SetNodeStatus(ctx context.Context, nodeID domain.NodeID, status domain.NodeStatus) error {
 	_, err := s.writer.ExecContext(ctx,
 		`UPDATE nodes SET status=?, last_seen_at=? WHERE id=?`,
@@ -270,6 +279,9 @@ func (s *Store) DeleteNode(ctx context.Context, nodeID domain.NodeID) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM node_harnesses WHERE node_id=?`, string(nodeID)); err != nil {
 		return err
 	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM system_state WHERE key=?`, nodeProgramKey+string(nodeID)); err != nil {
+		return err
+	}
 	res, err := tx.ExecContext(ctx, `DELETE FROM nodes WHERE id=?`, string(nodeID))
 	if err != nil {
 		return err
@@ -291,17 +303,19 @@ func (s *Store) GetNodeByName(ctx context.Context, name string) (domain.Node, er
 
 func (s *Store) GetNode(ctx context.Context, nodeID domain.NodeID) (domain.Node, error) {
 	var n domain.Node
-	var id, labelsJSON, iso, status, lastSeen, created string
+	var id, labelsJSON, iso, status, lastSeen, created, program string
 	err := s.reader.QueryRowContext(ctx,
-		`SELECT id, name, labels_json, isolation, auth_token_hash, status, last_seen_at, last_hub_event_seq, created_at FROM nodes WHERE id=?`,
-		string(nodeID),
-	).Scan(&id, &n.Name, &labelsJSON, &iso, &n.AuthTokenHash, &status, &lastSeen, &n.LastHubEventSeq, &created)
+		`SELECT id, name, labels_json, isolation, auth_token_hash, status, last_seen_at, last_hub_event_seq, created_at,
+		  COALESCE((SELECT value FROM system_state WHERE key=?||nodes.id), '') FROM nodes WHERE id=?`,
+		nodeProgramKey, string(nodeID),
+	).Scan(&id, &n.Name, &labelsJSON, &iso, &n.AuthTokenHash, &status, &lastSeen, &n.LastHubEventSeq, &created, &program)
 	if err != nil {
 		return n, err
 	}
 	n.ID = domain.NodeID(id)
 	n.Isolation = normalizeIsolation(iso)
 	n.Status = domain.NodeStatus(status)
+	n.Version, n.Commit, _ = strings.Cut(program, " ")
 	n.LastSeenAt = parseTime(lastSeen)
 	n.CreatedAt = parseTime(created)
 	_ = json.Unmarshal([]byte(labelsJSON), &n.Labels)

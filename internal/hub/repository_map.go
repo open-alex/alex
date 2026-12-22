@@ -126,7 +126,7 @@ func (h *Hub) loadRepositoryNode(ctx context.Context, id domain.NodeID, queries 
 	}
 	raw, e := h.nodes.callRPC(ctx, id, protocol.MethodRepositoryMap, queries, 45*time.Second)
 	if e != nil || json.Unmarshal(raw, &row.Data) != nil || len(row.Data.Copies) > 500 {
-		row.Data = protocol.RepositoryInventory{Problem: "未获得节点回执"}
+		row.Data = protocol.RepositoryInventory{Problem: reasonOr(e, "未获得节点回执")}
 		return row
 	}
 	for _, v := range row.Data.Copies {
@@ -179,6 +179,10 @@ func (h *Hub) discover(ctx context.Context, s repositoryState, nodes []domain.No
 				}
 			}
 			list[i] = h.loadRepositoryNode(ctx, id, queries)
+			// Nothing was read, so the last list still stands.
+			if k := slices.IndexFunc(s.Nodes, func(r repositoryNode) bool { return r.Node == id }); k >= 0 && list[i].Data.Problem == errOldDevice.Error() {
+				list[i].Data.Copies = s.Nodes[k].Data.Copies
+			}
 		})
 	}
 	wg.Wait()
@@ -239,7 +243,7 @@ func (h *Hub) linkRepositories(ctx context.Context, s repositoryState, in mapReq
 		}
 		row := h.loadRepositoryNode(ctx, n, queries)
 		if row.Data.Problem != "" {
-			return "", invalid
+			return "", errors.New(row.Data.Problem)
 		}
 		for _, v := range repos {
 			if !slices.ContainsFunc(row.Data.Copies, func(c protocol.RepositoryIdentity) bool {

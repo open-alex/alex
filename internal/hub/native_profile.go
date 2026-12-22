@@ -134,7 +134,7 @@ func (h *Hub) nativeRead(ctx context.Context, s nativeSource) nativeSource {
 	b, e := h.nodes.callRPC(ctx, s.Node, collab.Method, s.Query, 115*time.Second)
 	var r collab.Inventory
 	if e != nil || json.Unmarshal(b, &r) != nil || r.Source != s.Query.Source || len(r.Evidence) > 20000 || len(r.Projects) > 10000 {
-		s.Inventory = collab.Inventory{Problem: "节点未响应或尚未支持原生读取"}
+		s.Inventory = collab.Inventory{Problem: reasonOr(e, "节点未响应或尚未支持原生读取")}
 		return s
 	}
 	if s.Query.Account != "" && r.Account != s.Query.Account {
@@ -162,6 +162,11 @@ func (h *Hub) nativePreview(ctx context.Context, days int) ([]nativeSource, erro
 	pool := make(chan struct{}, 8)
 	for i := range list {
 		wg.Go(func() {
+			// Scheduled updates still ask such a device: a saved source has answered before.
+			if h.nodes.outdated(list[i].Node) {
+				list[i].Inventory.Problem = errOldDevice.Error()
+				return
+			}
 			pool <- struct{}{}
 			defer func() { <-pool }()
 			s := h.nativeRead(ctx, list[i])
@@ -563,7 +568,7 @@ func (h *Hub) judgeNative(ctx context.Context, id string, r nativeReviewer, req 
 	req.ID = collab.ID(id, string(r.Node), r.Harness)
 	b, e := h.nodes.callRPC(ctx, r.Node, collab.ModelMethod, req, 280*time.Second)
 	if e != nil || json.Unmarshal(b, &out.Result) != nil {
-		out.Result = collab.Verdict{Problem: "未取得模型回执，未自动重试"}
+		out.Result = collab.Verdict{Problem: reasonOr(e, "未取得模型回执，未自动重试")}
 	}
 	return out
 }
