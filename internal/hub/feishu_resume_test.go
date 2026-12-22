@@ -194,7 +194,7 @@ func TestFeishuContinueSkipsQuestionsAlexAnswered(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = h.store.UpdateThreadState(ctx, th.ID, domain.SlotReleased, "completed"); err != nil {
+	if _, err = h.store.Writer().ExecContext(ctx, "UPDATE threads SET status='completed',updated_at=? WHERE id=?", time.Now().UTC().Format(time.RFC3339Nano), th.ID); err != nil {
 		t.Fatal(err)
 	}
 	payload, _ := json.Marshal(OutboxPayload{ChatID: "oc_dm", ChatType: "p2p", OwnerScope: feishuOwnerBinding(h.GetFeishuConfig(ctx))})

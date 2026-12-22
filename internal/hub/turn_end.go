@@ -20,7 +20,7 @@ type turnMeta struct {
 
 // finishTurn settles everything a terminal event touches.
 func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th domain.Thread, sess domain.Session, meta turnMeta) error {
-	stopNotice, settled, err := settleStop(ctx, h, sess, meta, ev.Payload)
+	stopNotice, settled, err := settleStop(ctx, h, sess, meta, ev)
 	if err != nil {
 		return err
 	}
@@ -40,9 +40,6 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 		// The owner's own stop is no fault of the executor or the goal.
 		st, thStatus = domain.SessionInterrupted, "interrupted"
 		outcome, toolFinal, cardState = "interrupted", "interrupted", FeishuTurnStateCanceled
-		if ev.EventType == protocol.EventSessionCompleted {
-			stopNotice = "点停止时这一轮已经做完，结果在上面。"
-		}
 		_, _ = h.store.AppendMessage(ctx, domain.Message{
 			ChatID: th.ChatID, ThreadID: th.ID, SessionID: sess.ID,
 			SenderType: "system", SenderID: "hub", Direction: "internal", Content: stopNotice,
@@ -102,7 +99,7 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	_ = h.store.UpdateSessionStatus(ctx, sess.ID, st, "", "", "")
 	retireApprovals(ctx, h, sess, st)
 	_, _ = h.store.FinalizeRunningToolRuns(ctx, sess.ID, toolFinal, h.now())
-	_ = h.store.UpdateThreadState(ctx, th.ID, domain.SlotReleased, thStatus)
+	_ = h.store.UpdateThreadState(ctx, sess.ID, domain.SlotReleased, thStatus)
 	h.releaseWorkdir(sess.ID)
 	h.mu.Lock()
 	savedPrompt := h.turnPrompt[sess.ID]
@@ -127,6 +124,14 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	}
 	// G27: automatic cross-candidate handoff when a tiered session hits rate limit / quota exhaustion.
 	takenOver := st == domain.SessionPausedQuota && depth == 0 && sess.Tier != "" && meta.ID == "" && h.attemptQuotaHandoff(ctx, th, sess, savedPrompt)
+	if st == domain.SessionPausedQuota && !takenOver {
+		if stopNotice, err = stoppedAtLimit(ctx, h, th, sess); err != nil {
+			return err
+		}
+		if stopNotice != "" {
+			outcome, missionErrMsg, cardState = "interrupted", "", FeishuTurnStateCanceled
+		}
+	}
 	sawUsage, turnCost := h.consumeTurnUsage(string(sess.ID))
 	if ev.EventType == protocol.EventSessionCompleted {
 		h.RecordTurnUsageAccounting(ctx, sawUsage, turnCost)
@@ -197,6 +202,7 @@ func (h *Hub) attemptQuotaHandoff(ctx context.Context, th domain.Thread, oldSess
 		remoteWebOwner:       input.remoteWebOwner,
 		saidAt:               input.saidAt,
 		executorSwitchReason: limitReason(ctx, h, oldSess, node, cand.Harness),
+		switchedFrom:         oldSess.ID,
 	})
 	if sendErr != nil {
 		return false
@@ -232,7 +238,7 @@ func (h *Hub) DetachSession(ctx context.Context, sessionID domain.SessionID, rea
 	if err := h.store.UpdateSessionStatusOnly(ctx, sess.ID, domain.SessionDetachedExternal); err != nil {
 		return domain.Session{}, err
 	}
-	_ = h.store.UpdateThreadState(ctx, th.ID, domain.SlotReleased, "detached_external")
+	_ = h.store.UpdateThreadState(ctx, sess.ID, domain.SlotReleased, "detached_external")
 	h.releaseWorkdir(sess.ID)
 	for _, next := range h.slots.Complete(th.AgentID, sess.ID) {
 		h.dispatchPromoted(ctx, next)
@@ -265,7 +271,7 @@ func (h *Hub) dispatchPromoted(ctx context.Context, next QueuedTurn) {
 		resumeTurn(ctx, h, next)
 		return
 	}
-	_ = h.store.UpdateThreadState(ctx, next.ThreadID, domain.SlotActive, "running")
+	_ = h.store.UpdateThreadState(ctx, next.SessionID, domain.SlotActive, "running")
 	_ = h.store.UpdateSessionStatus(ctx, next.SessionID, domain.SessionRunning, "", "", "")
 	if err := h.sendQueued(ctx, next.NodeID, next.Dispatch); err != nil {
 		if !errors.Is(err, store.ErrStopped) {
@@ -283,7 +289,7 @@ func closeUnsent(ctx context.Context, h *Hub, turn QueuedTurn, cause error) {
 	}
 	_ = h.store.UpdateSessionStatus(ctx, turn.SessionID, st, "", "", "")
 	_, _ = h.store.FinalizeRunningToolRuns(ctx, turn.SessionID, thStatus, h.now())
-	_ = h.store.UpdateThreadState(ctx, turn.ThreadID, domain.SlotReleased, thStatus)
+	_ = h.store.UpdateThreadState(ctx, turn.SessionID, domain.SlotReleased, thStatus)
 	h.releaseWorkdir(turn.SessionID)
 	h.mu.Lock()
 	ref := h.missionInFlight[turn.SessionID]

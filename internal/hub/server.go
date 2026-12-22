@@ -368,6 +368,7 @@ type SendRequest struct {
 	ForceNewSession      bool                  `json:"force_new_session,omitempty"`
 	ExternalMsgID        string                `json:"external_msg_id,omitempty"`
 	executorSwitchReason string                // set when Alex hands a turn to another executor by itself
+	switchedFrom         domain.SessionID      // whose turn that was
 }
 
 type SendResult struct {
@@ -422,10 +423,9 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 	}
 	var priorSess *domain.Session
 	if req.ThreadID != "" {
-		if fresh == "" {
-			if err := afterStop(ctx, h, req.ThreadID); err != nil {
-				return SendResult{}, err
-			}
+		var err error
+		if fresh, err = clearTheWay(ctx, h, req, fresh); err != nil {
+			return SendResult{}, err
 		}
 		if latest, lErr := h.store.GetLatestSessionByThread(ctx, req.ThreadID); lErr == nil {
 			if latest.Status == domain.SessionDetachedExternal && !clean {
@@ -644,7 +644,7 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 	workdir := cwd
 	if cwd != "." && req.PermissionMode != domain.PermPlan {
 		info, err := h.nodes.workdirInfo(ctx, node.ID, cwd)
-		if err != nil {
+		if err = cmp.Or(err, stoppedBefore(ctx, h, req.switchedFrom)); err != nil { // the look may have taken seconds
 			return SendResult{}, fmt.Errorf("inspect workdir: %w", err)
 		}
 		if info.GitRoot == "" {
@@ -778,7 +778,7 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 			return SendResult{}, err
 		}
 		if wasPrivate {
-			if priorSess.Status == domain.SessionRunning {
+			if fresh == "" && priorSess.Status == domain.SessionRunning {
 				return SendResult{}, fmt.Errorf("当前任务正在使用个人档案，请等待任务结束后再试")
 			}
 			if !clean {
@@ -1035,14 +1035,13 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 		Dispatch:     dispatch,
 	}
 	if err := h.queueTurn(ctx, turn, th.MissionID, inputMsg, req, external || privateContext != "" || note != "" || rules != "" || len(skills) > 0); err != nil {
-		h.releaseWorkdir(sess.ID)
-		_ = h.store.UpdateSessionStatusOnly(ctx, sess.ID, domain.SessionFailed)
-		_ = h.store.UpdateThreadState(ctx, th.ID, domain.SlotReleased, "failed")
+		closeUnsent(ctx, h, turn, err)
 		return SendResult{}, err
 	}
+	letGo(ctx, h, priorSess, sess.ID)
 	h.trackMissionTurn(ctx, th, sess)
 	// Publish before enqueue so a fast promotion cannot be overwritten.
-	_ = h.store.UpdateThreadState(ctx, th.ID, domain.SlotQueued, "queued")
+	_ = h.store.UpdateThreadState(ctx, sess.ID, domain.SlotQueued, "queued")
 	h.mu.Lock()
 	if req.missionItemID != "" {
 		h.missionInFlight[sess.ID] = missionFlightRef{MissionID: th.MissionID, ItemID: req.missionItemID}
@@ -1074,7 +1073,7 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 	}
 
 	_ = h.store.UpdateSessionStatus(ctx, sess.ID, domain.SessionRunning, "", "", "")
-	_ = h.store.UpdateThreadState(ctx, th.ID, domain.SlotActive, "running")
+	_ = h.store.UpdateThreadState(ctx, sess.ID, domain.SlotActive, "running")
 	if err := h.sendQueued(ctx, node.ID, dispatch); err != nil {
 		closeUnsent(ctx, h, turn, err)
 		if req.missionItemID != "" && !errors.Is(err, store.ErrStopped) {
@@ -1420,7 +1419,7 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 			return nil
 		}
 		_ = h.store.UpdateSessionStatus(ctx, sess.ID, domain.SessionWaitingApproval, "", "", "")
-		_ = h.store.UpdateThreadState(ctx, th.ID, domain.SlotWaitingApproval, "waiting_approval")
+		_ = h.store.UpdateThreadState(ctx, sess.ID, domain.SlotWaitingApproval, "waiting_approval")
 		if next := h.slots.ReleaseForApproval(th.AgentID, sess.ID); next != nil {
 			h.dispatchPromoted(ctx, *next)
 		}

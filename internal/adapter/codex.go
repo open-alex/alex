@@ -565,7 +565,7 @@ func (c *CodexAdapter) Steer(_ context.Context, sessionID domain.SessionID, prom
 
 // Interrupt asks Codex to end the turn, so that its session records why, and
 // then ends the app-server. The next turn resumes the same thread in a new one.
-func (c *CodexAdapter) Interrupt(_ context.Context, sessionID domain.SessionID) error {
+func (c *CodexAdapter) Interrupt(ctx context.Context, sessionID domain.SessionID) error {
 	c.mu.Lock()
 	cs := c.sessions[sessionID]
 	if cs == nil || cs.stopping || (cs.threadID != "" && cs.turnID == "" && cs.requested == 0) {
@@ -582,6 +582,7 @@ func (c *CodexAdapter) Interrupt(_ context.Context, sessionID domain.SessionID) 
 	time.AfterFunc(stopSteps[0].wait, cs.run.stop)
 	// A hung app-server does not read its input, and the caller cannot wait.
 	go func() {
+		cs.run.tree.note(context.WithoutCancel(ctx), cs.cmd.Process.Pid)
 		if cs.sendRPC(map[string]any{
 			"jsonrpc": "2.0",
 			"id":      c.seq.Add(1),

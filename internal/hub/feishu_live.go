@@ -650,6 +650,12 @@ func (m *feishuLiveManager) OnSessionTerminal(threadID domain.ThreadID, sessionI
 	if t == nil {
 		return
 	}
+	if t.sessionID != "" && !m.owns(sessionID) {
+		// A device that was away may still end what the conversation has moved on from.
+		if last, err := m.hub.store.GetLatestSessionByThread(t.ctx, threadID); err != nil || last.ID != sessionID {
+			return
+		}
+	}
 	t.mu.Lock()
 	if t.finished {
 		t.mu.Unlock()

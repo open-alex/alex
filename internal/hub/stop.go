@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -28,26 +29,28 @@ func (h *Hub) InterruptThread(ctx context.Context, tid domain.ThreadID, reason s
 	if _, err := h.store.GetThread(ctx, tid); err != nil {
 		return "", err
 	}
-	turns, err := h.store.LiveTurns(ctx, tid)
-	if err != nil {
-		return "", err
-	}
-	stopped := false
-	for _, d := range turns {
-		reached, err := stopTurn(ctx, h, d, reason)
+	stopped, asked := false, map[string]bool{}
+	for {
+		turns, err := h.store.LiveTurns(ctx, tid)
+		if err != nil {
+			return "", err
+		}
+		// Another executor may have taken the turn over since the last look.
+		next := slices.IndexFunc(turns, func(d store.Delivery) bool { return !asked[d.Item.ID] })
+		if next < 0 && !stopped {
+			return "这条对话现在没有在跑的任务。", nil
+		}
+		if next < 0 {
+			h.bus.Publish("thread.updated", map[string]any{"thread_id": tid})
+			return cmp.Or(stopStands(ctx, h, turns), "已停止。"), nil
+		}
+		asked[turns[next].Item.ID] = true
+		reached, err := stopTurn(ctx, h, turns[next], reason)
 		if err != nil {
 			return "", err
 		}
 		stopped = stopped || reached
 	}
-	if !stopped {
-		return "这条对话现在没有在跑的任务。", nil
-	}
-	h.bus.Publish("thread.updated", map[string]any{"thread_id": tid})
-	if note := stopNote(ctx, h, tid); note != "" {
-		return note, nil
-	}
-	return "已停止。", nil
 }
 
 // stopTurn reports false when the turn had ended by itself.
@@ -113,23 +116,85 @@ func reconcileStops(ctx context.Context, h *Hub, node domain.NodeID, active []do
 	}
 }
 
-// stopNote says how a requested stop stands, or nothing if there is none.
-func stopNote(ctx context.Context, h *Hub, tid domain.ThreadID) string {
-	turns, err := h.store.LiveTurns(ctx, tid)
-	if err != nil {
-		return ""
-	}
+// stopStands says how the latest requested stop stands, or nothing if there is none.
+func stopStands(ctx context.Context, h *Hub, turns []store.Delivery) string {
 	note := ""
 	for _, d := range turns {
 		if d.Item.StopAt == nil {
 			continue
 		}
-		if away := offline(ctx, h, d.Item.NodeID); away != "" {
-			return away + "，等设备回来再停。"
-		}
 		note = "正在停止。"
+		if away := offline(ctx, h, d.Item.NodeID); away != "" {
+			note = away + "，等设备回来再停。"
+		}
 	}
 	return note
+}
+
+func stopNote(ctx context.Context, h *Hub, tid domain.ThreadID) string {
+	turns, _ := currentTurns(ctx, h, tid)
+	return stopStands(ctx, h, turns)
+}
+
+// currentTurns leaves out what the owner has moved on from. That still gets
+// stopped, but it neither holds up the next sentence nor speaks for the
+// conversation.
+func currentTurns(ctx context.Context, h *Hub, tid domain.ThreadID) ([]store.Delivery, error) {
+	turns, err := h.store.LiveTurns(ctx, tid)
+	if err != nil || len(turns) == 0 {
+		return nil, err
+	}
+	last, err := h.store.GetLatestSessionByThread(ctx, tid)
+	return slices.DeleteFunc(turns, func(d store.Delivery) bool { return d.Item.SessionID != last.ID }), err
+}
+
+// leavesBehind tells whether a sentence names another device while the one its
+// conversation is on is away with a turn. Nobody knows when it comes back, so
+// the conversation goes on without it.
+func leavesBehind(ctx context.Context, h *Hub, last domain.Session, name string) bool {
+	if name == "" || strings.EqualFold(name, "auto") || atRest(h, last) || h.nodes.IsOnline(last.NodeID) {
+		return false
+	}
+	if n, err := h.store.GetNodeByName(ctx, name); err == nil {
+		name = string(n.ID)
+	}
+	return name != string(last.NodeID)
+}
+
+// clearTheWay waits until a conversation can take the next sentence, unless that
+// one starts a new session anyway. It returns why it does.
+func clearTheWay(ctx context.Context, h *Hub, req SendRequest, fresh string) (string, error) {
+	if fresh != "" {
+		return fresh, nil
+	}
+	if last, err := h.store.GetLatestSessionByThread(ctx, req.ThreadID); err == nil && leavesBehind(ctx, h, last, req.NodeName) {
+		return "换了设备", nil
+	}
+	return "", afterStop(ctx, h, req.ThreadID)
+}
+
+// letGo has a device that is away end its turn once it is back. The
+// conversation went on without it, and two of them would do the same work.
+func letGo(ctx context.Context, h *Hub, old *domain.Session, now domain.SessionID) {
+	if old == nil || old.ID == now || h.nodes.IsOnline(old.NodeID) {
+		return
+	}
+	turns, _ := h.store.LiveTurns(ctx, old.ThreadID)
+	for _, d := range turns {
+		if d.Item.SessionID == old.ID && d.Item.StopAt == nil {
+			_, _ = stopTurn(ctx, h, d, "moved on")
+		}
+	}
+}
+
+// wayOut is for who cannot wait until a device is back.
+func wayOut(ctx context.Context, h *Hub, tid domain.ThreadID) string {
+	last, err := h.store.GetLatestSessionByThread(ctx, tid)
+	nodes, e := h.store.ListNodes(ctx)
+	if err != nil || e != nil || h.nodes.IsOnline(last.NodeID) || !slices.ContainsFunc(nodes, func(n domain.Node) bool { return h.nodes.IsOnline(n.ID) }) {
+		return ""
+	}
+	return "急用的话，在网页上换一台在线的设备再发。"
 }
 
 func offline(ctx context.Context, h *Hub, node domain.NodeID) string {
@@ -237,22 +302,66 @@ func askWhichToStop(ctx context.Context, h *Hub, threads []domain.ThreadID) (str
 	return text.String(), nil
 }
 
-// settleStop reads whether the owner stopped the turn that is ending, and
-// whether this ending was handled before.
-func settleStop(ctx context.Context, h *Hub, sess domain.Session, meta turnMeta, payload json.RawMessage) (notice string, settled bool, err error) {
+// settleStop reads whether the owner stopped the turn that is ending, what to
+// say about it, and whether this ending was handled before.
+func settleStop(ctx context.Context, h *Hub, sess domain.Session, meta turnMeta, ev protocol.NodeEventParams) (notice string, settled bool, err error) {
 	var p struct {
 		Stopped bool `json:"stopped"`
 		Unsent  bool `json:"unsent"`
 	}
-	_ = json.Unmarshal(payload, &p)
+	_ = json.Unmarshal(ev.Payload, &p)
 	requested, settled, err := h.store.StopState(ctx, sess.ID, commandID(meta.ID, meta.Command))
+	if err != nil || settled || !p.Stopped && !requested {
+		return "", settled, err
+	}
+	done := ev.EventType == protocol.EventSessionCompleted
 	switch {
+	case done:
+		notice = "点停止时这一轮已经做完，结果在上面。"
 	case p.Unsent:
 		notice = "已停止，还没开始做。"
-	case p.Stopped || requested:
+	default:
 		notice = "已停止。"
 	}
-	return notice, settled, err
+	if last, err := h.store.GetLatestSessionByThread(ctx, sess.ThreadID); err != nil || last.ID == sess.ID {
+		return notice, false, err
+	}
+	// The conversation is at something else by now.
+	old := "之前在 " + nameOfDevice(ctx, h, sess.NodeID) + " 上的那一轮"
+	if done {
+		return "上面这条回答来自" + old + "，它已经做完。", false, nil
+	}
+	return old + notice, false, nil
+}
+
+// stoppedBefore returns store.ErrStopped if the owner stopped a session's turn
+// that Alex is about to carry on, itself or with another executor.
+func stoppedBefore(ctx context.Context, h *Hub, from domain.SessionID) error {
+	if from == "" {
+		return nil
+	}
+	requested, _, err := h.store.StopState(ctx, from, "")
+	if err == nil && requested {
+		return store.ErrStopped
+	}
+	return err
+}
+
+// stoppedAtLimit ends a turn the owner stopped after it hit its limit and before
+// another executor had it. It returns what to say about it.
+func stoppedAtLimit(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session) (string, error) {
+	err := stoppedBefore(ctx, h, sess.ID)
+	if !errors.Is(err, store.ErrStopped) {
+		return "", err
+	}
+	const notice = "已停止。"
+	_ = h.store.UpdateSessionStatus(ctx, sess.ID, domain.SessionInterrupted, "", "", "")
+	_ = h.store.UpdateThreadState(ctx, sess.ID, domain.SlotReleased, "interrupted")
+	if last, err := h.store.GetLatestSessionByThread(ctx, th.ID); err != nil || last.ID != sess.ID {
+		return notice, err // the one that was to take over has said so
+	}
+	_, err = h.store.AppendMessage(ctx, domain.Message{ChatID: th.ChatID, ThreadID: th.ID, SessionID: sess.ID, SenderType: "system", SenderID: "hub", Direction: "internal", Content: notice})
+	return notice, err
 }
 
 // holdAfterStop keeps the rest of a mission's queue from starting by itself.
@@ -310,14 +419,18 @@ func afterStop(ctx context.Context, h *Hub, tid domain.ThreadID) error {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	return refusal("上一轮还没停下，停好后再发。" + note)
+	return refusal("上一轮还没停下，停好后再发。" + note + wayOut(ctx, h, tid))
 }
 
 // takesGoal refuses a new goal for a conversation whose running turn cannot
 // hear it. A mission's own turn is fine, its queue keeps the goal.
-func takesGoal(ctx context.Context, h *Hub, tid domain.ThreadID) error {
+func takesGoal(ctx context.Context, h *Hub, tid domain.ThreadID, node string) error {
 	if tid == "" {
 		return nil
+	}
+	if last, err := h.store.GetLatestSessionByThread(ctx, tid); err == nil && leavesBehind(ctx, h, last, node) {
+		// Only a conversation that is free can take on a goal.
+		return h.store.UpdateThreadState(ctx, last.ID, domain.SlotReleased, "")
 	}
 	if err := afterStop(ctx, h, tid); err != nil {
 		return err
