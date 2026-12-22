@@ -90,7 +90,7 @@ func (h *Hub) reconcileSingleOrphan(ctx context.Context, sess domain.Session, re
 	h.releaseWorkdir(sess.ID)
 	th, err := h.store.GetThread(ctx, sess.ThreadID)
 	if err == nil {
-		_ = h.store.UpdateThreadState(ctx, th.ID, domain.SlotReleased, "outcome_unknown")
+		_ = h.store.UpdateThreadState(ctx, sess.ID, domain.SlotReleased, "outcome_unknown")
 		for _, next := range h.slots.Complete(th.AgentID, sess.ID) {
 			h.dispatchPromoted(ctx, next)
 		}

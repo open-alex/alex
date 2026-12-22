@@ -102,7 +102,7 @@ func afterCut(ctx context.Context, h *Hub, tid domain.ThreadID) error {
 		}
 		if time.Now().After(limit) {
 			if away := offline(ctx, h, device); away != "" {
-				return refusal(away + "，还不知道上一轮做到哪了，等设备回来再发。")
+				return refusal(away + "，还不知道上一轮做到哪了，等设备回来再发。" + wayOut(ctx, h, tid))
 			}
 			return refusal("正在和设备核对上一轮做到哪了，过几秒再发。")
 		}
@@ -116,7 +116,7 @@ func afterCut(ctx context.Context, h *Hub, tid domain.ThreadID) error {
 
 // cutOn names the device a conversation's running turn lost contact with.
 func cutOn(ctx context.Context, h *Hub, tid domain.ThreadID) (domain.NodeID, error) {
-	turns, err := h.store.LiveTurns(ctx, tid)
+	turns, err := currentTurns(ctx, h, tid)
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for _, d := range turns {

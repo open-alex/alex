@@ -215,6 +215,9 @@ func handoffNote(ctx context.Context, h *Hub, m handoff) (string, error) {
 		body.Goal, rounds = rounds[0].Asked, rounds[len(rounds)-noteRounds:]
 	}
 	body.Rounds, body.Ended = rounds, turnEnds[m.from.Status]
+	if !atRest(h, m.from) && !h.nodes.IsOnline(m.from.NodeID) {
+		body.Ended = "设备断开了，" + turnEnds[domain.SessionOutcomeUnknown]
+	}
 	body.Files = body.Files[max(0, len(body.Files)-noteFiles):]
 	recent := max(0, len(steps)-noteCommands)
 	for _, step := range steps[:recent] {

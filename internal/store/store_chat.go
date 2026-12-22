@@ -97,9 +97,12 @@ func (s *Store) DailyThread(ctx context.Context, th domain.Thread, day time.Time
 	return domain.ThreadID(id), tx.Commit()
 }
 
-func (s *Store) UpdateThreadState(ctx context.Context, id domain.ThreadID, slotState domain.SlotState, status string) error {
+// UpdateThreadState shows how a session stands on its conversation. Once that
+// has gone on in a newer session, the older one has no say in it any more.
+func (s *Store) UpdateThreadState(ctx context.Context, id domain.SessionID, slotState domain.SlotState, status string) error {
 	_, err := s.writer.ExecContext(ctx,
-		`UPDATE threads SET slot_state=?, status=COALESCE(NULLIF(?, ''), status), updated_at=? WHERE id=?`,
+		`UPDATE threads SET slot_state=?, status=COALESCE(NULLIF(?, ''), status), updated_at=?
+		 WHERE id=(SELECT thread_id FROM sessions WHERE id=?4) AND ?4=(SELECT id FROM sessions WHERE thread_id=threads.id`+lastBegun+`)`,
 		string(slotState), status, nowRFC3339(), string(id),
 	)
 	return err
@@ -247,10 +250,15 @@ func (s *Store) queryThreads(ctx context.Context, query string, args ...any) ([]
 // All stored times are UTC. Drop the trailing Z for ordering only: with
 // RFC3339Nano's variable precision, .12Z otherwise sorts after .123Z.
 // Preserve the exact nanoseconds and break ties by insertion order.
+const lastBegun = ` ORDER BY rtrim(created_at,'Z') DESC, rowid DESC LIMIT 1`
+
+// GetLatestSessionByThread returns the session a conversation goes on in, which
+// is the one begun last. An older one may still report from a device that was
+// away, so when it was last updated says nothing.
 func (s *Store) GetLatestSessionByThread(ctx context.Context, threadID domain.ThreadID) (domain.Session, error) {
 	var id string
 	err := s.reader.QueryRowContext(ctx,
-		`SELECT id FROM sessions WHERE thread_id=? ORDER BY rtrim(updated_at,'Z') DESC, rtrim(created_at,'Z') DESC, rowid DESC LIMIT 1`,
+		`SELECT id FROM sessions WHERE thread_id=?`+lastBegun,
 		string(threadID),
 	).Scan(&id)
 	if err != nil {

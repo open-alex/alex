@@ -100,7 +100,7 @@ func deliverDecision(ctx context.Context, h *Hub, a domain.Approval) bool {
 	turn := QueuedTurn{AgentID: ag.ID, ThreadID: th.ID, SessionID: sess.ID, NodeID: sess.NodeID, Approval: &a}
 	if sess.Status == domain.SessionWaitingApproval && h.nodes.IsOnline(sess.NodeID) {
 		// Publish the queued state before making the turn eligible for promotion.
-		_ = h.store.UpdateThreadState(ctx, th.ID, domain.SlotQueued, "queued")
+		_ = h.store.UpdateThreadState(ctx, sess.ID, domain.SlotQueued, "queued")
 		if acquired, _ := h.slots.ResumeAfterApproval(ag.ID, ag.SlotCap, turn); !acquired {
 			return true
 		}
@@ -132,7 +132,7 @@ func sendDecision(ctx context.Context, h *Hub, turn QueuedTurn) bool {
 	if conn := h.nodes.conn(turn.NodeID); conn != nil {
 		// Written before the send: a quick executor may finish the turn first.
 		_ = h.store.UpdateSessionStatus(ctx, turn.SessionID, domain.SessionRunning, "", "", "")
-		_ = h.store.UpdateThreadState(ctx, turn.ThreadID, domain.SlotActive, "running")
+		_ = h.store.UpdateThreadState(ctx, turn.SessionID, domain.SlotActive, "running")
 		h.decisions.unheard.Store(turn.SessionID, conn)
 		if h.nodes.SendResolveApproval(ctx, turn.NodeID, protocol.ResolveApprovalParams{
 			ApprovalID: a.ID, SessionID: turn.SessionID, Resolver: a.Resolver,
@@ -150,7 +150,7 @@ func sendDecision(ctx context.Context, h *Hub, turn QueuedTurn) bool {
 // the device. The conversation shows as queued: the owner has nothing left to do.
 func parkDecision(ctx context.Context, h *Hub, turn QueuedTurn) {
 	_ = h.store.UpdateSessionStatus(ctx, turn.SessionID, domain.SessionWaitingApproval, "", "", "")
-	_ = h.store.UpdateThreadState(ctx, turn.ThreadID, domain.SlotWaitingApproval, "queued")
+	_ = h.store.UpdateThreadState(ctx, turn.SessionID, domain.SlotWaitingApproval, "queued")
 	if next := h.slots.ReleaseForApproval(turn.AgentID, turn.SessionID); next != nil {
 		h.dispatchPromoted(ctx, *next)
 	}
