@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"slices"
 	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -23,7 +24,11 @@ func (s *Store) SearchMessages(ctx context.Context, query string, limit int, ask
 	if len(words) == 0 {
 		return nil, nil
 	}
-	words = words[:min(len(words), 8)]
+	if len(words) > 8 {
+		// Longer words say more about what is wanted than "what" or "the".
+		slices.SortStableFunc(words, func(a, b string) int { return len(b) - len(a) })
+		words = words[:8]
+	}
 	args := []any{}
 	for _, w := range words {
 		args = append(args, "%"+strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(w)+"%")

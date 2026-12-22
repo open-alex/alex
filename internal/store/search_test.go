@@ -121,6 +121,18 @@ func TestSearchSkipsTheQuestionBeingAsked(t *testing.T) {
 	check("added a line while the assistant works")
 }
 
+func TestSearchKeepsTheTellingWordsOfALongQuestion(t *testing.T) {
+	s, _ := openTestStore(t)
+	say(t, s, domain.Message{ThreadID: "thr_1", Content: "retention: 30 days, no more"})
+	for i := range 3 {
+		say(t, s, domain.Message{ThreadID: domain.ThreadID(fmt.Sprint("thr_weather_", i)), Content: "what is the weather"})
+	}
+	hits, err := s.SearchMessages(t.Context(), "what did we decide about the nightly backup retention", 10, "")
+	if err != nil || len(hits) != 4 || hits[3].ThreadID != "thr_1" {
+		t.Fatalf("got %+v err=%v", hits, err)
+	}
+}
+
 func TestMessageWindowKeepsBothSides(t *testing.T) {
 	s, _ := openTestStore(t)
 	var ids []domain.MessageID
