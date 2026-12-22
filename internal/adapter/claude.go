@@ -59,8 +59,8 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 			args = append(args, "--append-system-prompt", req.PrefixBlock)
 		}
 	}
-	if req.ProfileReview {
-		args = append(args, "--tools", "", "--no-session-persistence")
+	if req.OneShot {
+		args = append(args, "--no-session-persistence")
 	}
 	if req.Model != "" && req.Model != "default" {
 		args = append(args, "--model", req.Model)
@@ -131,7 +131,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 		defer cleanup()
 		args = append(args, "--settings", settings)
 	}
-	if !req.ProfileReview {
+	if !req.OneShot {
 		args = append(args, "--", prompt)
 	}
 
@@ -146,7 +146,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	}
 	// Crucial OD-1 fix: pass explicit /dev/null stdin so `-p` never hangs waiting for TTY EOF.
 	// Profile materials must never appear in process arguments.
-	if req.ProfileReview {
+	if req.OneShot {
 		cmd.Stdin = strings.NewReader(prompt)
 	} else if devNull, err := os.Open(os.DevNull); err == nil {
 		cmd.Stdin = devNull

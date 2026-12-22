@@ -96,7 +96,7 @@ func (c *CodexAdapter) StartOrResume(ctx context.Context, req protocol.AdapterSt
 	if err != nil {
 		return fmt.Errorf("prepare Codex profile: %w", err)
 	}
-	if req.ProfileReview {
+	if req.OneShot {
 		args = append(args, "-c", "features.shell_tool=false", "-c", "web_search=\"disabled\"")
 	}
 	if c.ShimBinPath != "" && req.MCPSocketPath != "" {

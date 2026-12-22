@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/open-alex/alex/internal/adapter"
 	"github.com/open-alex/alex/internal/collab"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
@@ -81,77 +80,20 @@ func (d *Daemon) profileVerdict(ctx context.Context, q collab.VerdictRequest) co
 
 func (d *Daemon) runProfileModel(ctx context.Context, q collab.VerdictRequest) collab.Verdict {
 	v := collab.Verdict{Harness: q.Harness, Problem: "模型不可用或未返回可核对结果"}
-	if d.grant == nil {
-		return v
-	}
-	tmp, e := os.MkdirTemp("", "alex-review-")
-	if e != nil {
-		return v
-	}
-	defer func() { _ = os.RemoveAll(tmp) }()
-	tmp, e = filepath.EvalSymlinks(tmp)
-	if e != nil {
-		return v
-	}
-	cwd := filepath.Join(tmp, "work")
-	scratch := filepath.Join(tmp, "scratch")
-	if os.Mkdir(cwd, 0700) != nil || os.Mkdir(scratch, 0700) != nil {
-		return v
-	}
-	worker := Daemon{cfg: DaemonConfig{NodeDir: tmp}, grant: &protocol.WorkspaceGrant{Work: cwd, Scratch: scratch}}
-	p := protocol.DispatchCommandParams{SessionID: domain.SessionID(domain.NewID("ses")), SkillDigest: protocol.SkillDigest(nil), Harness: domain.HarnessKind(q.Harness)}
-	env := BuildCleanEnv(os.Environ(), nil)
-	var ad protocol.HarnessAdapter
-	grant := worker.grant
-	switch q.Harness {
-	case "cc":
-		env, e = worker.managedText(&p, env)
-		ad = adapter.NewClaudeAdapter("", "")
-	case "codex":
-		env, grant, e = worker.managedCodex(p, cwd, env)
-		ad = adapter.NewCodexAdapter("", "")
-	default:
-		return v
-	}
-	if e != nil {
-		return v
-	}
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
 	defer cancel()
-	defer func() { _ = ad.Close(context.WithoutCancel(ctx)) }()
-	if ad.StartOrResume(ctx, protocol.AdapterStartRequest{ProfileReview: true, SessionID: p.SessionID, Harness: p.Harness, PermissionMode: domain.PermPlan, Grant: grant, CWD: cwd, CleanEnv: env, UserPrompt: q.Prompt()}) != nil {
+	got, err := d.askOnce(ctx, protocol.AskOnceParams{Harness: domain.HarnessKind(q.Harness), Prompt: q.Prompt()})
+	if modelLabel.MatchString(got.Model) {
+		v.Model = got.Model
+	}
+	v.Input, v.Cached, v.Output = got.Input, got.Cached, got.Output
+	if ctx.Err() != nil {
+		v.Problem = "模型超时，结果待核对"
 		return v
 	}
-	var answer string
-	for {
-		select {
-		case <-ctx.Done():
-			v.Problem = "模型超时，结果待核对"
-			return v
-		case ev, ok := <-ad.Events():
-			if !ok {
-				return v
-			}
-			switch ev.Kind {
-			case "error", "tool_started", "approval":
-				return v
-			case "message":
-				answer = ev.Text
-			case "usage":
-				if modelLabel.MatchString(ev.Model) {
-					v.Model = ev.Model
-				}
-				v.Input += ev.InputTokens
-				v.Cached += ev.CachedTokens
-				v.Output += ev.OutputTokens
-			case "completed":
-				answer = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(answer), "```json"), "```"))
-				if v.Model == "" || v.Model == "default" || v.Input+v.Output == 0 || !q.Parse(answer, &v) {
-					return v
-				}
-				v.Problem = ""
-				return v
-			}
-		}
+	answer := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(got.Text, "```json"), "```"))
+	if err == nil && v.Model != "" && v.Model != "default" && v.Input+v.Output != 0 && q.Parse(answer, &v) {
+		v.Problem = ""
 	}
+	return v
 }
