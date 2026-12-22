@@ -25,8 +25,10 @@ function useFeishuChange(change: (cfg: FeishuConfig, open: boolean) => Partial<F
   });
 }
 
+// Shown while no account is filled in, and when the one that is may be out of date.
 export function OwnerMissing({ status, groupsOpen, onEdit }: { status: FeishuRuntimeStatus; groupsOpen: boolean; onEdit: () => void }) {
   const dm = status.refused_dm;
+  const filled = !status.needs_owner;
   const claim = useFeishuChange(() => ({ owner_open_id: dm?.sender_id }));
   return (
     <div
@@ -36,9 +38,21 @@ export function OwnerMissing({ status, groupsOpen, onEdit }: { status: FeishuRun
       <AlertTriangle className="mt-0.5 size-4 shrink-0 text-[var(--attention)]" strokeWidth={1.75} />
       <div className="flex min-w-0 flex-1 flex-col gap-1.5 text-[var(--ink-2)]">
         <div className="text-[13.5px] font-semibold text-[var(--attention-fg)]">
-          {groupsOpen ? "没填你的飞书账号，机器人现在不理任何私聊" : "没填你的飞书账号，机器人现在谁都不理"}
+          {filled
+            ? "有人私聊机器人，它没有回答"
+            : groupsOpen
+              ? "没填你的飞书账号，机器人现在不理任何私聊"
+              : "没填你的飞书账号，机器人现在谁都不理"}
         </div>
-        <div>它认不出哪个是你，所以私聊、指令和卡片按钮都没有反应，你自己发的也一样。</div>
+        <div>
+          {filled ? (
+            <>
+              对方的账号和填着的 <span className="font-mono">{maskSecretId(status.owner_open_id)}</span> 对不上。换过机器人或接法以后，你的账号编号也会变。
+            </>
+          ) : (
+            "它认不出哪个是你，所以私聊、指令和卡片按钮都没有反应，你自己发的也一样。"
+          )}
+        </div>
         {dm ? (
           <div className="rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2">
             <div className="break-words text-[13px] text-[var(--ink)]">「{dm.text}」</div>
@@ -46,7 +60,9 @@ export function OwnerMissing({ status, groupsOpen, onEdit }: { status: FeishuRun
               {new Date(dm.at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })} 私聊机器人，账号{" "}
               <span className="font-mono">{maskSecretId(dm.sender_id)}</span>
             </div>
-            <div className="mt-1.5">这句是你说的就点「这是我」，以后只听这个账号的。不是你说的别点，自己再私聊一句，这里会换成新的。</div>
+            <div className="mt-1.5">
+              这句是你说的就点「这是我」，以后只听这个账号的。不是你说的别点，自己再私聊一句，{filled ? "它答了你，这条提示就会消失。" : "这里会换成新的。"}
+            </div>
           </div>
         ) : (
           <div>

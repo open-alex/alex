@@ -29,14 +29,15 @@ func feishuLog(format string, args ...any) {
 func refuseFeishu(ctx context.Context, h *Hub, cfg domain.FeishuConfig, ev FeishuInboundEvent) string {
 	if ev.ChatType == "p2p" {
 		if feishuFromOwner(cfg, ev.SenderID) {
+			noteOwnerHeard(ctx, h, cfg, ev)
 			return ""
 		}
 		if feishuKnowsOwner(cfg) {
 			feishuLog("没有回答一条私聊，发送人 %s 不是填写的本人账号", ev.SenderID)
 		} else {
 			feishuLog("没有回答一条私聊，因为没填本人的飞书账号。请到网页「渠道」页填写。")
-			noteRefusedDM(h, cfg, ev)
 		}
+		noteRefusedDM(ctx, h, cfg, ev)
 		return "private message not from the owner"
 	}
 	// Topic groups, and any chat type Feishu adds later, follow the group rule.
@@ -60,16 +61,51 @@ type FeishuRefusedDM struct {
 	SenderID string    `json:"sender_id"`
 	Text     string    `json:"text"`
 	At       time.Time `json:"at"`
-	appID    string
+	via      string
 }
 
-func noteRefusedDM(h *Hub, cfg domain.FeishuConfig, ev FeishuInboundEvent) {
-	if ev.SenderID == "" {
+// feishuVia names the app behind the settings. It numbers accounts its own way,
+// and lark-cli brings an app of its own.
+func feishuVia(cfg domain.FeishuConfig) string { return cfg.Mode + " " + cfg.AppID }
+
+const feishuOwnerHeardKey = "feishu_owner_heard"
+
+// noteOwnerHeard remembers that the number filled in really is the owner's.
+// Every other private message is a stranger's from then on.
+func noteOwnerHeard(ctx context.Context, h *Hub, cfg domain.FeishuConfig, ev FeishuInboundEvent) {
+	if ev.bot != nil || cfg.OwnerOpenID == "" {
 		return
 	}
 	h.feishuMgr.mu.Lock()
-	h.feishuMgr.refusedDM = &FeishuRefusedDM{SenderID: ev.SenderID, Text: ev.preview(), At: h.now(), appID: cfg.AppID}
+	h.feishuMgr.refusedDM = nil
 	h.feishuMgr.mu.Unlock()
+	now := feishuVia(cfg) + " " + cfg.OwnerOpenID
+	if heard, _ := h.store.GetSystemState(ctx, feishuOwnerHeardKey); heard != now {
+		if err := h.store.SetSystemState(ctx, feishuOwnerHeardKey, now); err != nil {
+			feishuLog("没记下本人的账号已经对上: %v", err)
+		}
+	}
+}
+
+func noteRefusedDM(ctx context.Context, h *Hub, cfg domain.FeishuConfig, ev FeishuInboundEvent) {
+	if heard, _ := h.store.GetSystemState(ctx, feishuOwnerHeardKey); ev.SenderID == "" || heard == feishuVia(cfg)+" "+cfg.OwnerOpenID {
+		return
+	}
+	h.feishuMgr.mu.Lock()
+	h.feishuMgr.refusedDM = &FeishuRefusedDM{SenderID: ev.SenderID, Text: ev.preview(), At: h.now(), via: feishuVia(cfg)}
+	h.feishuMgr.mu.Unlock()
+}
+
+// refusedFeishuDM is for the owner alone. It must not get into FeishuStatus,
+// which every open page hears.
+func refusedFeishuDM(h *Hub, cfg domain.FeishuConfig) *FeishuRefusedDM {
+	h.feishuMgr.mu.Lock()
+	defer h.feishuMgr.mu.Unlock()
+	dm := h.feishuMgr.refusedDM
+	if dm == nil || dm.via != feishuVia(cfg) || feishuFromOwner(cfg, dm.SenderID) {
+		return nil
+	}
+	return dm
 }
 
 // preview is enough of a message to recognize it by.

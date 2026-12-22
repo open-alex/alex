@@ -230,8 +230,13 @@ export function ChannelsPage() {
 
   const saveManualMut = useMutation({
     mutationFn: () => {
-      // Feishu numbers the same person differently in every app.
-      const staleOwner = !!savedCfg?.app_id && manualAppID.trim() !== savedCfg.app_id && manualOwner.trim() === savedCfg.owner_open_id;
+      // Feishu numbers the same person differently in every app, and lark-cli
+      // brings its own. The sandbox has no accounts, but without one filled in
+      // it answers everybody.
+      const staleOwner =
+        manualMode !== "http" &&
+        (manualAppID.trim() !== (savedCfg?.app_id ?? "") || manualMode !== savedCfg?.mode) &&
+        manualOwner.trim() === savedCfg?.owner_open_id;
       const payload: FeishuConfig & { app_secret?: string; start_now?: boolean } = {
         allowed_chat_ids: savedCfg?.allowed_chat_ids,
         bot_open_id: manualAppID.trim() === savedCfg?.app_id ? savedCfg.bot_open_id : undefined,
@@ -895,6 +900,7 @@ export function ChannelsPage() {
                           <label className="text-[11.5px] text-[var(--ink-3)]">运行模式</label>
                           <Select
                             size="sm"
+                            aria-label="运行模式"
                             value={manualMode}
                             onChange={(v) => setManualMode(v as "ws" | "lark_cli" | "http")}
                             options={[
@@ -988,7 +994,7 @@ export function ChannelsPage() {
           {/* 7. Connected Management + Fault Banner */}
           {!statusQ.isLoading && effectiveView === "connected" && status && (
             <>
-              {status.needs_owner && (
+              {(status.needs_owner || status.refused_dm) && (
                 <OwnerMissing status={status} groupsOpen={!!savedCfg?.allowed_chat_ids?.length} onEdit={openManualWithSaved} />
               )}
               {status.last_error && (

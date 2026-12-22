@@ -363,8 +363,9 @@ type FeishuRuntimeStatus struct {
 	StartedAt    string `json:"started_at,omitempty"`
 	ScopesJSON   string `json:"scopes_json,omitempty"`
 	// Without the owner's account nobody gets a private answer, the owner included.
-	NeedsOwner bool             `json:"needs_owner,omitempty"`
-	RefusedDM  *FeishuRefusedDM `json:"refused_dm,omitempty"`
+	NeedsOwner bool `json:"needs_owner,omitempty"`
+	// RefusedDM is filled in only for the owner's own page.
+	RefusedDM *FeishuRefusedDM `json:"refused_dm,omitempty"`
 }
 
 type feishuManager struct {
@@ -584,10 +585,6 @@ func (h *Hub) FeishuStatus(ctx context.Context) FeishuRuntimeStatus {
 	needsOwner := configured && !feishuKnowsOwner(cfg)
 	h.feishuMgr.mu.Lock()
 	defer h.feishuMgr.mu.Unlock()
-	refused := h.feishuMgr.refusedDM
-	if refused != nil && (!needsOwner || refused.appID != cfg.AppID) {
-		refused = nil
-	}
 	return FeishuRuntimeStatus{
 		Running:      h.feishuMgr.running,
 		Configured:   configured,
@@ -602,7 +599,6 @@ func (h *Hub) FeishuStatus(ctx context.Context) FeishuRuntimeStatus {
 		StartedAt:    h.feishuMgr.startedAt,
 		ScopesJSON:   RecommendedFeishuScopesJSON(),
 		NeedsOwner:   needsOwner,
-		RefusedDM:    refused,
 	}
 }
 

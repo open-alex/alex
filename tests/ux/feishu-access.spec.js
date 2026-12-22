@@ -107,4 +107,57 @@ for (const width of [390, 1440]) {
     await page.getByRole("button", { name: /保存并启动/ }).click();
     await expect(warning).toBeVisible();
   });
+
+  test(width + "px 换过机器人后本人也被拒，渠道页说清并能改成新账号，再换接法会重新问", async ({ page, request }) => {
+    const mock = createServer((_, res) => {
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ messages: [] }));
+    });
+    mock.listen(0, "127.0.0.1");
+    await once(mock, "listening");
+    try {
+      const base_url = "http://127.0.0.1:" + mock.address().port;
+      const saved = await request.put(feishu + "config", {
+        data: { enabled: true, mode: "http", base_url, default_tier: "workhorse", owner_open_id: "ou_last_app_00000001" },
+      });
+      expect(saved.ok()).toBeTruthy();
+      let asked = 0;
+      const iSay = async (text) => {
+        const res = await request.post(feishu + "webhook", {
+          data: { chat_id: "oc_dm", chat_type: "p2p", sender_id: "ou_0123456789abcdef", msg_type: "text", message_id: "om_" + ++asked, text },
+        });
+        expect(res.ok()).toBeTruthy();
+        return (await res.json()).thread_id;
+      };
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto("/channels");
+      const refused = page.getByRole("alert").filter({ hasText: "有人私聊机器人，它没有回答" });
+      await expect(page.getByText("ou_last_••••0001")).toBeVisible();
+      await expect(refused).toHaveCount(0);
+
+      expect(await iSay("今天的口令是青柠")).toBeFalsy();
+      await expect(refused).toContainText("今天的口令是青柠", { timeout: 12000 });
+      await expect(refused).toContainText("不是你说的别点");
+      await capture(page, "owner-changed");
+      await refused.getByRole("button", { name: "这是我" }).click();
+      await expect(refused).toBeHidden();
+      expect(await (await request.get(feishu + "config")).json()).toMatchObject({ owner_open_id: "ou_0123456789abcdef", mode: "http", base_url });
+      expect(await iSay("列一下仓库")).toBeTruthy();
+
+      // lark-cli brings its own app, where the same person has another number.
+      await page.route("**" + feishu + "config", (route) => {
+        const sent = route.request().method() === "PUT" && { ...route.request().postDataJSON(), start_now: false };
+        return route.continue(sent ? { postData: JSON.stringify(sent) } : {});
+      });
+      await page.getByRole("button", { name: "编辑配置" }).click();
+      await page.getByText(/高级：接入模式/).click();
+      await page.getByRole("combobox", { name: "运行模式" }).click();
+      await page.getByRole("option", { name: /lark_cli/ }).click();
+      await page.getByRole("button", { name: /保存并启动/ }).click();
+      await expect(page.getByText("没填你的飞书账号，机器人现在谁都不理")).toBeVisible();
+      expect((await (await request.get(feishu + "config")).json()).owner_open_id ?? "").toBe("");
+    } finally {
+      mock.close();
+    }
+  });
 }

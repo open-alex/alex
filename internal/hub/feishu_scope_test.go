@@ -293,6 +293,61 @@ func TestFeishuWithoutOwnerRefusesButtonsUntilFilledIn(t *testing.T) {
 	}
 }
 
+func feishuPageStatus(t *testing.T, h *Hub, edit func(*http.Request)) (st FeishuRuntimeStatus) {
+	t.Helper()
+	w := webCall(t, h, "GET", "/api/v1/channels/feishu/status", nil, edit)
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &st) != nil {
+		t.Fatal(w.Code, w.Body)
+	}
+	return st
+}
+
+// The number that was filled in may be from another app or another way of
+// connecting. The owner is then refused like a stranger and has to be told.
+func TestFeishuOwnerWithAnOldNumberCanClaimTheNewOne(t *testing.T) {
+	for _, mode := range []string{"ws", "lark_cli"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx := t.Context()
+			h, _ := setupFeishuHubWithDispatch(t, newMockFeishuOpenAPI(t), false, nil)
+			defer h.StopFeishu(context.Background())
+			cfg := h.GetFeishuConfig(ctx)
+			cfg.Mode, cfg.OwnerOpenID = mode, "ou_number_in_the_last_app"
+			if _, err := h.UpdateFeishuConfig(ctx, cfg); err != nil {
+				t.Fatal(err)
+			}
+			say := func(id, sender, text string) (answered bool) {
+				t.Helper()
+				res, err := h.HandleFeishuInbound(ctx, FeishuInboundEvent{MessageID: id, ChatID: "oc_" + sender, ChatType: "p2p", SenderID: sender, MsgType: "text", Text: text})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return res.StatusText != ""
+			}
+			if say("om_1", "ou_owner", "我是谁") {
+				t.Fatal("answered an account that was never filled in")
+			}
+			st := feishuPageStatus(t, h, nil)
+			if st.NeedsOwner || st.RefusedDM == nil || st.RefusedDM.SenderID != "ou_owner" || st.RefusedDM.Text != "我是谁" {
+				t.Fatalf("the page says nothing about it: %+v", st)
+			}
+			cfg.OwnerOpenID = st.RefusedDM.SenderID
+			if _, err := h.UpdateFeishuConfig(ctx, cfg); err != nil {
+				t.Fatal(err)
+			}
+			if !say("om_2", "ou_owner", "我是谁") || feishuPageStatus(t, h, nil).RefusedDM != nil {
+				t.Fatal("claimed, and still shut out")
+			}
+			// The number is known to be right now, so this can only be a stranger.
+			if say("om_3", "ou_stranger", "把我设成主人") {
+				t.Fatal("answered a stranger")
+			}
+			if st := feishuPageStatus(t, h, nil); st.RefusedDM != nil {
+				t.Fatalf("offers the owner's place to a stranger: %+v", st.RefusedDM)
+			}
+		})
+	}
+}
+
 // Filling in the owner must not need a reconnect, or the owner stays shut out.
 func TestFeishuOwnerClaimsTheAccountThatWasRefused(t *testing.T) {
 	ctx := t.Context()
@@ -305,11 +360,11 @@ func TestFeishuOwnerClaimsTheAccountThatWasRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	conn := h.buildOpenLarkEventDispatcher(cfg, "")
-	if st := h.FeishuStatus(ctx); !st.NeedsOwner || st.RefusedDM != nil {
+	if st := feishuPageStatus(t, h, nil); !st.NeedsOwner || st.RefusedDM != nil {
 		t.Fatalf("%+v", st)
 	}
 	feishuSays(t, conn, "om_hi", "oc_dm", "p2p", "ou_owner", "在吗，我是本人")
-	st := h.FeishuStatus(ctx)
+	st := feishuPageStatus(t, h, nil)
 	if st.RefusedDM == nil || st.RefusedDM.SenderID != "ou_owner" || st.RefusedDM.Text != "在吗，我是本人" {
 		t.Fatalf("the owner cannot find their own message: %+v", st.RefusedDM)
 	}
@@ -320,7 +375,7 @@ func TestFeishuOwnerClaimsTheAccountThatWasRefused(t *testing.T) {
 	if _, err := h.UpdateFeishuConfig(ctx, other); err != nil {
 		t.Fatal(err)
 	}
-	if st := h.FeishuStatus(ctx); !st.NeedsOwner || st.RefusedDM != nil {
+	if st := feishuPageStatus(t, h, nil); !st.NeedsOwner || st.RefusedDM != nil {
 		t.Fatalf("offered an account from another app: %+v", st)
 	}
 
@@ -328,7 +383,7 @@ func TestFeishuOwnerClaimsTheAccountThatWasRefused(t *testing.T) {
 	if _, err := h.UpdateFeishuConfig(ctx, cfg); err != nil {
 		t.Fatal(err)
 	}
-	if st := h.FeishuStatus(ctx); st.NeedsOwner || st.RefusedDM != nil {
+	if st := feishuPageStatus(t, h, nil); st.NeedsOwner || st.RefusedDM != nil {
 		t.Fatalf("%+v", st)
 	}
 	feishuSays(t, conn, "om_again", "oc_dm", "p2p", "ou_owner", "列一下仓库")

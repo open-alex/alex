@@ -116,7 +116,9 @@ func feishuRoutes(h *Hub, mux *http.ServeMux) {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		writeJSON(w, http.StatusOK, h.FeishuStatus(r.Context()))
+		st := h.FeishuStatus(r.Context())
+		st.RefusedDM = refusedFeishuDM(h, h.GetFeishuConfig(r.Context()))
+		writeJSON(w, http.StatusOK, st)
 	})
 
 	mux.HandleFunc("/api/v1/channels/feishu/start", func(w http.ResponseWriter, r *http.Request) {
