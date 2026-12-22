@@ -13,10 +13,15 @@ export default class RequiredFlows {
 
   onEnd(result) {
     const tests = this.tests.map((test) => ({
-      file: basename(test.location.file),
+      // Count the domain run apart, or it would hide a deleted local case.
+      file: (test.parent.project().name === "域名" ? "域名 " : "") + basename(test.location.file),
       title: test.title,
       attempts: test.results.map((r) => r.status),
+      known: test.results.flatMap((r) => r.annotations).filter((a) => a.type === "known").map((a) => a.description),
     }));
+    const known = tests
+      .flatMap((t) => t.known.map((pkg) => pkg + " " + t.file + " " + t.title))
+      .sort(new Intl.Collator("zh", { numeric: true }).compare);
     const failed = tests.filter(
       (t) => t.attempts.length !== 1 || t.attempts[0] !== "passed",
     );
@@ -35,8 +40,8 @@ export default class RequiredFlows {
       "extensions.spec.js": 3,
       "transition.spec.js": 2,
       "motion.spec.js": 6,
-      "conversation.spec.js": 11,
-      "stream.spec.js": 6,
+      "conversation.spec.js": 12,
+      "stream.spec.js": 7,
       "remote-access.spec.js": 4,
       "owner-https.spec.js": 2,
       "mission-recovery.spec.js": 2,
@@ -50,6 +55,16 @@ export default class RequiredFlows {
       "mission-autonomy.spec.js": 1,
       "restart.spec.js": 2,
       "feishu-chat.spec.js": 3,
+      "chat.spec.js": 5,
+      "channels.spec.js": 7,
+      "pairing.spec.js": 1,
+      "projects.spec.js": 5,
+      "resources.spec.js": 8,
+      "workspace.spec.js": 18,
+      "owner-words.spec.js": 9,
+      "域名 chat.spec.js": 5,
+      "域名 conversation.spec.js": 12,
+      "域名 owner-words.spec.js": 9,
     };
     const missing = Object.keys(required).filter(
       (file) => tests.filter((t) => t.file === file).length < required[file],
@@ -57,8 +72,9 @@ export default class RequiredFlows {
     mkdirSync(this.results, { recursive: true });
     writeFileSync(
       join(this.results, "flows.json"),
-      JSON.stringify({ tests, failed, missing }, null, 2),
+      JSON.stringify({ tests, failed, missing, known }, null, 2),
     );
+    if (known.length) console.log(["已知未修 " + known.length + " 条", ...known].join("\n  "));
     if (failed.length || missing.length) {
       console.error("Incomplete UI regression", { failed, missing });
       if (result.status === "passed") return { status: "failed" };

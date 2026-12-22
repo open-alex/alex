@@ -287,3 +287,51 @@ func TestNodeHubHandlesLargeFrameOver32KiB(t *testing.T) {
 		t.Fatal("timed out waiting for hub ack on >128KiB frame")
 	}
 }
+
+// A page that moves on abandons its request, for example the refresh right
+// after Stop. That must not take the whole device offline.
+func TestAbandonedWebRequestKeepsDeviceOnline(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	h := newTestHub(t)
+	const tok = "test-abandoned-request-token"
+	n := domain.Node{ID: "nod_steady", Name: "steady", AuthTokenHash: store.HashToken(tok), Status: domain.NodeOffline}
+	if err := h.store.UpsertNode(ctx, n); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(h.nodes.ServeWS))
+	defer srv.Close()
+	hdr := http.Header{}
+	hdr.Set("Authorization", "Bearer "+tok)
+	hdr.Set("X-Alex-Node-ID", string(n.ID))
+	c, resp, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), &websocket.DialOptions{HTTPHeader: hdr})
+	if resp != nil && resp.Body != nil {
+		_ = resp.Body.Close()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.CloseNow() }()
+	for !h.nodes.IsOnline(n.ID) && ctx.Err() == nil {
+		time.Sleep(time.Millisecond)
+	}
+
+	gone, leave := context.WithCancel(ctx)
+	leave()
+	for range 20 {
+		_, _ = h.nodes.ListTurnRefs(gone, n.ID, protocol.NodeGitListRefsParams{})
+	}
+	if err := h.nodes.SendInterrupt(ctx, n.ID, protocol.InterruptTurnParams{CommandID: "cmd_next"}); err != nil {
+		t.Fatalf("device dropped with the page: %v", err)
+	}
+	for {
+		_, data, err := c.Read(ctx)
+		if err != nil {
+			t.Fatalf("device connection closed with the page: %v", err)
+		}
+		var msg protocol.WireMessage
+		if json.Unmarshal(data, &msg) == nil && msg.Method == protocol.MethodInterruptTurn {
+			return
+		}
+	}
+}

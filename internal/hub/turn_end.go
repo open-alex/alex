@@ -199,6 +199,7 @@ func (h *Hub) attemptQuotaHandoff(ctx context.Context, th domain.Thread, oldSess
 		Labels:               input.labels,
 		modelPrompt:          input.modelPrompt,
 		ownerBinding:         input.ownerBinding,
+		remoteWebOwner:       input.remoteWebOwner,
 		ForceNewSession:      true,
 		HandoffFromSessionID: oldSess.ID,
 	})

@@ -108,7 +108,7 @@ func TestSettingsFeishuToLocalWeb(t *testing.T) {
 	}
 	send := func(path string, thread domain.ThreadID, edit func(*http.Request)) protocol.DispatchCommandParams {
 		t.Helper()
-		r := webCall(t, h, "POST", path, map[string]any{"prompt": "你知道我是谁吗，蓝鸟项目什么时候交付？", "thread_id": thread, "node": n.Name, "harness": "cc", "ownerBinding": "local-web"}, edit)
+		r := webCall(t, h, "POST", path, map[string]any{"prompt": "你知道我是谁吗，蓝鸟项目什么时候交付？", "thread_id": thread, "node": n.Name, "harness": "cc", "ownerBinding": webOwner}, edit)
 		if r.Code != 200 {
 			t.Fatalf("send: %d %s", r.Code, r.Body.String())
 		}

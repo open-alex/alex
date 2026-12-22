@@ -25,7 +25,7 @@ var ErrMissionPaused = errors.New("mission is paused after consecutive failures"
 // MissionInstructRequest represents POST /api/v1/missions/{id}/instruct.
 type MissionInstructRequest struct {
 	RequestID    string `json:"request_id,omitempty"`
-	fromLocalWeb bool
+	fromOwnerWeb bool
 	Instruction  string             `json:"instruction"`
 	Goal         string             `json:"goal,omitempty"`
 	Constraints  []string           `json:"constraints,omitempty"`
@@ -170,7 +170,7 @@ func (h *Hub) InstructMission(ctx context.Context, missionID domain.MissionID, r
 		h.missionMu.Unlock()
 		return MissionInstructResult{}, err
 	}
-	if req.fromLocalWeb && controlHeld(c, h.now()) {
+	if req.fromOwnerWeb && controlHeld(c, h.now()) {
 		// An explicit owner instruction supersedes a wait or a stalled
 		// attempt. Cancel the old condition and queue its replacement in
 		// one transaction, retaining the caller's idempotency key.
@@ -213,7 +213,7 @@ func (h *Hub) InstructMission(ctx context.Context, missionID domain.MissionID, r
 	}
 
 	var webItem string
-	if req.fromLocalWeb {
+	if req.fromOwnerWeb {
 		webItem = item.ID
 	}
 	// Keep enqueue and claim under the same lock. Otherwise a finishing
@@ -331,11 +331,13 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 		}
 	}
 	if c, e := h.store.Control(ctx, missionID); e == nil && c.Thread == claimed.ThreadID && c.Revision == m.CurrentRevisionNo && (c.Phase == "repairing" || c.Phase == "queued") {
-		sendReq.coordinator = true
+		// A wait asked for on the private site resumes the conversation, but
+		// its changes stay out of delivery like the rest of that chat.
+		sendReq.coordinator = claimed.AuthorID != "condition" || !c.RemoteWait
 		sendReq.controlNotice = controlNotice(*claimed)
 	}
 	if webItem == claimed.ID {
-		sendReq.ownerBinding = localWebBinding
+		sendReq.ownerBinding = webOwner
 	}
 	var sendRes SendResult
 	var sendErr error

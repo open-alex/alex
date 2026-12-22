@@ -26,7 +26,7 @@ func TestNativeProfileRevoke(t *testing.T) {
 	b.Turn = "b"
 	s := nativeJob{ID: "test", Status: "done", Days: 90, Automatic: true, Reviewed: true, Sources: []nativeSource{{Node: "a", Query: collab.Query{Source: "cc"}, Inventory: collab.Inventory{Evidence: []collab.Evidence{a}}}, {Node: "b", Query: collab.Query{Source: "codex"}, Inventory: collab.Inventory{Evidence: []collab.Evidence{b}}}}, Receipts: []modelReceipt{{Result: collab.Verdict{Accepted: []string{"frontend"}}}, {Result: collab.Verdict{Accepted: []string{"frontend"}}}}}
 	s.rebuild(now, false)
-	if err = h.saveNative(ctx, s); err != nil || !strings.Contains(h.ownerProfile(localWebBinding), "界面设计与交互体验") {
+	if err = h.saveNative(ctx, s); err != nil || !strings.Contains(h.ownerProfile(webOwner), "界面设计与交互体验") {
 		t.Fatal(err)
 	}
 	if h.ownerTurnData(ctx, "unbound", ag, "").Profile != "" {
@@ -45,16 +45,16 @@ func TestNativeProfileRevoke(t *testing.T) {
 		return result
 	}
 	removed := post("revoke", "b/codex", 0, 200)
-	if strings.Contains(h.ownerProfile(localWebBinding), "界面设计与交互体验") || len(removed.Sources) != 1 || removed.Findings[0].Support != 1 || removed.Reviewed {
+	if strings.Contains(h.ownerProfile(webOwner), "界面设计与交互体验") || len(removed.Sources) != 1 || removed.Findings[0].Support != 1 || removed.Reviewed {
 		t.Fatal("not withdrawn")
 	}
 	post("pin", "frontend", 0, 409)
 	post("pin", "frontend", 1, 200)
-	if !strings.Contains(h.ownerProfile(localWebBinding), "界面设计与交互体验") {
+	if !strings.Contains(h.ownerProfile(webOwner), "界面设计与交互体验") {
 		t.Fatal("pin")
 	}
 	cleared := post("forget", "frontend", 2, 200)
-	if len(cleared.Findings) != 0 || strings.Contains(h.ownerProfile(localWebBinding), "界面设计与交互体验") {
+	if len(cleared.Findings) != 0 || strings.Contains(h.ownerProfile(webOwner), "界面设计与交互体验") {
 		t.Fatal("forget")
 	}
 }

@@ -1,0 +1,137 @@
+import { test, expect, capture } from "./fixture.js";
+import { knownGap } from "./known.js";
+
+// The owner's own sentences, said the way the owner says them. Every case runs
+// on localhost and again through the signed-in HTTPS entry.
+const button = (page, name) => page.getByRole("button", { name, exact: true });
+const box = (page) => page.locator("main textarea:visible");
+const reply = (page, text) => page.getByText("ack: " + text);
+
+async function say(page, text) {
+  await page.goto("/");
+  await box(page).fill(text);
+  const sent = page.waitForResponse("**/api/v1/intake/send");
+  await button(page, "发送").click();
+  expect((await sent).ok()).toBeTruthy();
+}
+
+async function follow(page, text) {
+  await box(page).fill(text);
+  const sent = page.waitForResponse("**/api/v1/chat/send");
+  await button(page, "发送消息").click();
+  expect((await sent).ok()).toBeTruthy();
+}
+
+async function read(request, path) {
+  const res = await request.get("/api/v1/" + path, { headers: { "X-Alex-Web": "1" } });
+  if (!res.ok()) throw new Error(path + " " + res.status() + " " + (await res.text()));
+  return res.json();
+}
+
+const threads = async (request) => (await read(request, "threads")).threads ?? [];
+// "completed" would mean the turn ran to its natural end instead.
+const cutShort = (request, id) =>
+  expect.poll(async () => (await read(request, "threads/" + id)).session.Status).toMatch(/^(failed|interrupted)$/);
+
+test("说“写一份本周项目进展周报”，就开一条对话去写", async ({ page, request }) => {
+  await say(page, "写一份本周项目进展周报");
+  await knownGap("A2", async () => {
+    expect(await threads(request)).toHaveLength(1);
+    await expect(reply(page, "写一份本周项目进展周报")).toBeVisible();
+  });
+});
+
+test("长任务在跑时回首页说“停一下”，停下的是那件任务", async ({ page, request }) => {
+  await say(page, "整理值班手册 [FAKE:SLOW]");
+  await expect(button(page, "中断执行")).toBeVisible();
+  await say(page, "停一下");
+  await knownGap("A2", async () => {
+    const list = await threads(request);
+    expect(list).toHaveLength(1);
+    await cutShort(request, list[0].ID);
+  });
+});
+
+test("登录页和支付页是两件事，分在两条对话里", async ({ page }) => {
+  await say(page, "把登录页的超时错误改成中文提示");
+  await expect(reply(page, "把登录页的超时错误改成中文提示")).toBeVisible();
+  const first = page.url();
+  await say(page, "给支付页的超时错误改成英文提示");
+  await expect(reply(page, "给支付页的超时错误改成英文提示")).toBeVisible();
+  await knownGap("A2", () => expect(page.url()).not.toBe(first));
+});
+
+test("说“负责到底”“等 2 小时后”“新建一个项目”，三句都照办", async ({ page, request, entry }) => {
+  await say(page, "帮我跟进支付告警降噪，负责到底");
+  await say(page, "等 2 小时后再检查灰度结果");
+  await say(page, "新建一个项目叫 蓝鲸");
+  const missions = ((await read(request, "missions")).missions ?? []).length;
+  expect({
+    waiting: ((await read(request, "progress")).waiting ?? []).length,
+    projects: ((await read(request, "projects")) ?? []).map((project) => project.name),
+  }).toEqual({ waiting: 1, projects: ["蓝鲸"] });
+  const heard = () => expect(missions).toBe(3);
+  if (entry === "domain") await knownGap("A1", heard);
+  else heard();
+});
+
+for (const width of [390, 1440]) {
+  test(width + "px 在对话页问进度、新建项目、等一会儿，当场办好", async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const ask = async (text) => {
+      await page.goto("/c");
+      await follow(page, text);
+    };
+    await ask("现在在做什么");
+    await expect(page.getByText(/正在做 · 0/)).toBeVisible();
+    await expect(page.getByText(/槽位|^ack:/)).toHaveCount(0);
+    await capture(page, "progress");
+
+    await ask("新建项目，名为支付改造");
+    await expect(page.getByText(/已创建项目/)).toBeVisible();
+    await capture(page, "project");
+    await page.getByRole("link", { name: "支付改造", exact: true }).last().click();
+    await expect(page.getByRole("heading", { name: "支付改造" })).toBeVisible();
+
+    await ask("等一小时后再继续整理日志");
+    await expect(page.getByText(/已登记等待，条件是/)).toBeVisible();
+    await capture(page, "wait");
+    await page.goto("/progress?show=waiting");
+    await expect(page.locator("[data-progress-lane=waiting]")).toContainText("整理日志");
+    await capture(page, "waiting");
+  });
+}
+
+for (const [what, second] of [
+  ["点了停止", "开始写代码 [FAKE:SLOW]"],
+  ["报了 503", "开始写代码 [FAKE:503]"],
+]) {
+  test("定好方案后第二轮" + what + "，再问还记得方案", async ({ page, request }) => {
+    await say(page, "数据库密码轮换方案定为 A");
+    await expect(reply(page, "数据库密码轮换方案定为 A")).toBeVisible();
+    await follow(page, second);
+    if (what === "点了停止") await button(page, "中断执行").click();
+    await cutShort(request, page.url().split("/").pop());
+    await follow(page, "刚才定的方案是哪个？[FAKE:RECALL]");
+    const answer = page.getByText(/^听到过：/);
+    await expect(answer).toBeVisible();
+    const heard = await answer.innerText();
+    await knownGap("A4", () => expect(heard).toContain("方案定为 A"));
+  });
+}
+
+test("说过的话，用里面的词能搜回来", async ({ page }) => {
+  await say(page, "请先回滚再部署 v0.2 的 foo-bar");
+  await expect(reply(page, "请先回滚再部署 v0.2 的 foo-bar")).toBeVisible();
+  await page.goto("/");
+  await page.keyboard.press("Control+k");
+  const missed = [];
+  for (const word of ["回滚", "部署", "v0.2", "foo-bar"]) {
+    const answered = page.waitForResponse((res) => new URL(res.url()).searchParams.get("q") === word);
+    await page.getByPlaceholder(/搜索历史消息/).fill(word);
+    await answered;
+    const hit = page.getByRole("option", { name: /请先回滚再部署/ }).first();
+    await hit.waitFor({ timeout: 2000 }).catch(() => missed.push(word));
+  }
+  await knownGap("A10", () => expect(missed).toEqual([]));
+});

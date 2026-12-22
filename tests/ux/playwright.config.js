@@ -13,6 +13,11 @@ export default defineConfig({
   timeout: 25000,
   expect: { timeout: 7000 },
   workers: 2,
+  projects: [
+    { name: "本机" },
+    // Specs join this list once they pass for an owner signed in through HTTPS.
+    { name: "域名", use: { entry: "domain" }, testMatch: /\/(chat|conversation|owner-words)\.spec/ },
+  ],
   use: {
     viewport: { width: 1440, height: 900 },
     locale: "zh-CN",

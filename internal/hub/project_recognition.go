@@ -59,7 +59,7 @@ func (h *Hub) authorizeRecognition(r *http.Request, req *SendRequest) error {
 	if req.Recognition == nil {
 		return nil
 	}
-	if r.URL.Path != "/api/v1/chat/send" || !h.ownerWorkspace(r) || !h.ownerBrowserRequest(r) || !ownerWebBinding(req.ownerBinding) || req.Channel != "web" || req.ThreadID != "" || req.MissionID != "" || req.AgentName != "" || req.PersonaName != "" || req.PermissionMode != domain.PermPlan || req.AutoRoute || len(req.AssetIDs) != 0 {
+	if r.URL.Path != "/api/v1/chat/send" || req.ownerBinding != webOwner || req.ThreadID != "" || req.MissionID != "" || req.AgentName != "" || req.PersonaName != "" || req.PermissionMode != domain.PermPlan || req.AutoRoute || len(req.AssetIDs) != 0 {
 		return errors.New("请在本人项目页发起只读归纳")
 	}
 	q := *req.Recognition

@@ -102,7 +102,7 @@ func TestDMVerifiedReplayWithStaleTitle(t *testing.T) {
 	if cur.ThreadID == stale.ThreadID {
 		t.Fatal("new topic lost")
 	}
-	web, err := h.Send(ctx, SendRequest{Channel: "web", ThreadID: cur.ThreadID, Prompt: "仅本轮使用合成回执，不调工具。", Tier: "workhorse", ownerBinding: localWebBinding})
+	web, err := h.Send(ctx, SendRequest{Channel: "web", ThreadID: cur.ThreadID, Prompt: "仅本轮使用合成回执，不调工具。", Tier: "workhorse", ownerBinding: webOwner})
 	if err != nil || web.SessionID != cur.SessionID {
 		t.Fatalf("web lost session %v", err)
 	}

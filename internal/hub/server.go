@@ -320,13 +320,14 @@ type turnInput struct {
 	contextStamp   string
 	labels         map[string]string
 	ownerBinding   string
+	remoteWebOwner bool
 	text           string
 	modelPrompt    string
 }
 
 type SendRequest struct {
 	Recognition          *projectRecognition `json:"project_recognition,omitempty"`
-	remoteWebOwner       bool                // authenticated HTTPS owner, separate from direct local project control
+	remoteWebOwner       bool                // webOwner came through the private site. Only narrows what starts, never proves identity
 	controlNotice        string
 	coordinator          bool
 	observedProject      store.HostedProject
@@ -662,13 +663,14 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 			return SendResult{}, err
 		}
 	}
-	if ownerWebBinding(req.ownerBinding) && req.ThreadID != "" && !h.localProfileAllowed(ctx, th) {
+	if req.ownerBinding == webOwner && req.ThreadID != "" && !h.localProfileAllowed(ctx, th) {
 		req.ownerBinding = ""
 	}
 	// A channel name, prompt or client-supplied flag cannot opt into networking.
-	ownerDM := req.feishuRoute != nil && req.feishuRoute.ChatType == "p2p" && req.ownerBinding != "" && req.ownerBinding == feishuOwnerBinding(h.GetFeishuConfig(ctx))
-	ownerBrowser := req.Channel == "web" && (req.remoteWebOwner || req.ownerBinding == localWebBinding)
-	chatNetwork := (ownerBrowser || ownerDM) && !external && harness == domain.HarnessCodex &&
+	owner := !external && h.verifiedOwner(ctx, req.ownerBinding)
+	ownerDM := owner && req.feishuRoute != nil && req.feishuRoute.ChatType == "p2p"
+	ownerBrowser := owner && req.Channel == "web"
+	chatNetwork := (ownerBrowser || ownerDM) && harness == domain.HarnessCodex &&
 		(req.PermissionMode == domain.PermDefault || req.PermissionMode == domain.PermAcceptEdits) &&
 		th.MissionID == "" && req.missionItemID == "" && !req.coordinator && cwd == "." && len(req.ScopeRoots) == 0
 	// Native processes retain their startup profile across turns and steering.
@@ -687,20 +689,20 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 	// The prefix is constructed from trusted connector metadata only. Keeping
 	// this separate from the personal profile allows either scope to be revoked.
 	rules := ""
-	if !external && ag.Name == h.cfg.DefaultAgent && (ownerDM || (req.Channel == "web" && ownerWebBinding(req.ownerBinding))) {
+	if ag.Name == h.cfg.DefaultAgent && (ownerDM || ownerBrowser) {
 		v, e := h.latestInstructions(ctx)
 		if e != nil {
 			return SendResult{}, fmt.Errorf("读取全局指令失败: %w", e)
 		}
-		if (ownerDM && v.Feishu && v.OwnerScope == req.ownerBinding) || (req.Channel == "web" && v.Web) {
-			rules = v.Markdown
-			if rules != "" {
+		if (ownerDM && v.Feishu && v.OwnerScope == req.ownerBinding) || (ownerBrowser && v.Web) {
+			if rules = v.Markdown; rules != "" {
 				ag.SystemPrompt += "\n\n[本人全局指令]\n" + rules
 			}
 		}
 	}
-	extensionOwner := !external && ag.Name == h.cfg.DefaultAgent && per.ID == ag.DefaultPersonaID && req.Channel == "web" && ownerWebBinding(req.ownerBinding)
-	skills, digest, err := h.selectSkills(ctx, node.ID, harness, !external && ag.Name == h.cfg.DefaultAgent && per.ID == ag.DefaultPersonaID && (ownerDM || (req.Channel == "web" && ownerWebBinding(req.ownerBinding))), req.Channel)
+	mainAssistant := ag.Name == h.cfg.DefaultAgent && per.ID == ag.DefaultPersonaID
+	extensionOwner := mainAssistant && ownerBrowser
+	skills, digest, err := h.selectSkills(ctx, node.ID, harness, mainAssistant && (ownerDM || ownerBrowser), req.Channel)
 	if err != nil {
 		return SendResult{}, err
 	}
@@ -811,7 +813,7 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 		return SendResult{}, err
 	}
 
-	if inputMsg.SenderType == "user" && !external && ag.Name == h.cfg.DefaultAgent && per.ID == ag.DefaultPersonaID && req.missionItemID == "" && req.HandoffFromSessionID == "" && !req.feishuQuoted {
+	if inputMsg.SenderType == "user" && mainAssistant && req.missionItemID == "" && req.HandoffFromSessionID == "" && !req.feishuQuoted {
 		proof := ""
 		if extensionOwner {
 			proof = "web"
@@ -896,9 +898,8 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 	// Native CLIs do not share transcripts. Transfer only the last public
 	// answer for an authorized continuation, never on a forced fresh start.
 	var priorAnswer string
-	if !reuseExisting && !req.ForceNewSession && !external && req.ownerBinding != "" &&
-		priorSess != nil && priorSess.Status == domain.SessionCompleted && th.AgentID == ag.ID && th.PersonaID == per.ID &&
-		(ownerWebBinding(req.ownerBinding) || req.ownerBinding == feishuOwnerBinding(h.GetFeishuConfig(ctx))) {
+	if owner && !reuseExisting && !req.ForceNewSession &&
+		priorSess != nil && priorSess.Status == domain.SessionCompleted && th.AgentID == ag.ID && th.PersonaID == per.ID {
 		var answer string
 		var recalled bool
 		err := h.store.Reader().QueryRowContext(ctx, `SELECT content,recalled FROM messages
@@ -1039,7 +1040,7 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 	if req.missionItemID != "" {
 		h.missionInFlight[sess.ID] = missionFlightRef{MissionID: th.MissionID, ItemID: req.missionItemID}
 	}
-	h.turnPrompt[sess.ID] = turnInput{recognition: req.Recognition, extensionOwner: extensionOwner, contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: req.modelPrompt, ownerBinding: req.ownerBinding}
+	h.turnPrompt[sess.ID] = turnInput{recognition: req.Recognition, extensionOwner: extensionOwner, contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: req.modelPrompt, ownerBinding: req.ownerBinding, remoteWebOwner: req.remoteWebOwner}
 	h.mu.Unlock()
 	acquired, qPos := h.slots.TryAcquire(ag.ID, ag.SlotCap, turn)
 	if !acquired {
@@ -2267,7 +2268,7 @@ func (h *Hub) Handler() http.Handler {
 			return
 		}
 		if (req.ThreadID != "" || req.ProjectID != "") && !h.ownerWorkspace(r) {
-			http.Error(w, "请在本机网页关联", http.StatusForbidden)
+			http.Error(w, "请在本人网页关联", http.StatusForbidden)
 			return
 		}
 		if req.ThreadID != "" {
@@ -2384,9 +2385,8 @@ func (h *Hub) Handler() http.Handler {
 			return
 		}
 		if len(parts) == 2 && parts[1] == "threads" && r.Method == http.MethodPost {
-			actor, err := h.ResolveRequestPrincipal(r.Context(), r)
-			if err != nil || actor.Role != RoleOwner || !localWeb(r) {
-				http.Error(w, "只能从本机网页关联对话", http.StatusForbidden)
+			if !h.ownerWorkspace(r) {
+				http.Error(w, "请在本人网页关联对话", http.StatusForbidden)
 				return
 			}
 			var req struct {
@@ -2422,7 +2422,7 @@ func (h *Hub) Handler() http.Handler {
 		}
 		if len(parts) == 3 && parts[1] == "review" && r.Method == http.MethodPost {
 			if !h.ownerWorkspace(r) {
-				http.Error(w, "请在 Hub 本机核对执行记录", http.StatusForbidden)
+				http.Error(w, "请在本人网页核对执行记录", http.StatusForbidden)
 				return
 			}
 			h.missionMu.Lock()
@@ -2448,7 +2448,7 @@ func (h *Hub) Handler() http.Handler {
 					http.Error(w, "预算保护已暂停执行，请先在可观测页检查预算", http.StatusConflict)
 					return
 				}
-				req.fromLocalWeb = true
+				req.fromOwnerWeb = true
 			}
 			res, err := h.InstructMission(r.Context(), mid, req)
 			if err != nil {
