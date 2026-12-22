@@ -306,11 +306,11 @@ func checkLiveUsage(t *testing.T, sb *Sandbox, turn hub.SendResult, worker *node
 
 func verifySessionSockets(t *testing.T, sb *Sandbox) {
 	t.Helper()
-	start := func(thread domain.ThreadID, dir string) (hub.SendResult, string) {
+	start := func(thread domain.ThreadID, dir, prompt string) (hub.SendResult, string) {
 		t.Helper()
 		r, err := sb.Hub.Send(sb.Ctx, hub.SendRequest{
 			ThreadID: thread, NodeName: "devbox", Harness: domain.HarnessFake,
-			CWD: dir, ScopeRoots: []string{dir}, Prompt: "[FAKE:SLOW]",
+			CWD: dir, ScopeRoots: []string{dir}, Prompt: prompt,
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -327,15 +327,19 @@ func verifySessionSockets(t *testing.T, sb *Sandbox) {
 		t.Fatalf("session socket not ready for %s", r.SessionID)
 		return r, ""
 	}
+	retired := func(r hub.SendResult, path, status string) {
+		t.Helper()
+		sb.WaitThreadStatus(r.ThreadID, status)
+		if _, err := os.Stat(path); !os.IsNotExist(err) || sb.Devbox.SocketPath(r.SessionID) != "" {
+			t.Fatal("socket not retired")
+		}
+	}
 	stop := func(r hub.SendResult, path string) {
 		t.Helper()
 		if err := sb.Hub.InterruptThread(sb.Ctx, r.ThreadID, r.SessionID, "G04"); err != nil {
 			t.Fatal(err)
 		}
-		sb.WaitThreadStatus(r.ThreadID, "completed")
-		if _, err := os.Stat(path); !os.IsNotExist(err) || sb.Devbox.SocketPath(r.SessionID) != "" {
-			t.Fatal("socket not retired")
-		}
+		retired(r, path, "failed")
 	}
 	open := func(path string) net.Conn {
 		t.Helper()
@@ -360,8 +364,8 @@ func verifySessionSockets(t *testing.T, sb *Sandbox) {
 		}
 	}
 	dir := t.TempDir()
-	a, pa := start("", dir)
-	b, pb := start("", t.TempDir())
+	a, pa := start("", dir, "[FAKE:APPROVAL]")
+	b, pb := start("", t.TempDir(), "[FAKE:SLOW]")
 	if pa == pb {
 		t.Fatal("two sessions shared a socket")
 	}
@@ -369,9 +373,17 @@ func verifySessionSockets(t *testing.T, sb *Sandbox) {
 	ping(ca, a.SessionID, true)
 	ping(ca, b.SessionID, false)
 	ping(cb, b.SessionID, true)
-	stop(a, pa)
+	sb.WaitThreadStatus(a.ThreadID, "waiting_approval")
+	pending, err := sb.Store.ListApprovals(sb.Ctx, "pending")
+	if err != nil || len(pending) != 1 {
+		t.Fatalf("pending approvals: %d %v", len(pending), err)
+	}
+	if err := sb.Hub.ResolveApproval(sb.Ctx, pending[0].ID, true, "G04", ""); err != nil {
+		t.Fatal(err)
+	}
+	retired(a, pa, "completed")
 	ping(cb, b.SessionID, true)
-	next, path := start(a.ThreadID, dir)
+	next, path := start(a.ThreadID, dir, "[FAKE:SLOW]")
 	if next.SessionID != a.SessionID || path != pa {
 		t.Fatal("warm resume lost its MCP endpoint")
 	}

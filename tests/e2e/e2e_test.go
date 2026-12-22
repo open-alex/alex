@@ -710,14 +710,14 @@ func testSteerAndInterrupt(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	sb.WaitThreadStatus(r.ThreadID, "completed")
+	sb.WaitThreadStatus(r.ThreadID, "failed")
 	msgs, _ := sb.Store.ListMessages(sb.Ctx, r.ThreadID, 20)
 	var sawSteer, sawInt bool
 	for _, m := range msgs {
 		if strings.Contains(m.Content, "STEER_APPLIED: focus on tests") {
 			sawSteer = true
 		}
-		if strings.Contains(m.Content, "INTERRUPTED_CLEANLY") {
+		if m.SenderType == "system" && strings.Contains(m.Content, "interrupted") {
 			sawInt = true
 		}
 	}

@@ -85,16 +85,26 @@ func TestFakeAdapterScriptedModes(t *testing.T) {
 	if err := fa.Interrupt(ctx, "ses_sl"); err != nil {
 		t.Fatal(err)
 	}
-	var interruptedMsg bool
-	for range 5 {
-		ev := <-fa.Events()
-		if ev.SessionID == "ses_sl" && ev.Kind == "message" && strings.Contains(ev.Text, "INTERRUPTED_CLEANLY") {
-			interruptedMsg = true
-			break
+	if ev := <-fa.Events(); ev.Kind != "error" || ev.ErrorClass != domain.ErrProtocol {
+		t.Fatalf("expected an error after Interrupt, got %+v", ev)
+	}
+
+	// 4. A native session remembers earlier prompts only when it is resumed
+	recall := func(sid domain.SessionID, resume string) string {
+		if err := fa.StartOrResume(ctx, protocol.AdapterStartRequest{SessionID: sid, ResumeRef: resume, UserPrompt: "问 [FAKE:RECALL]"}); err != nil {
+			t.Fatal(err)
+		}
+		for {
+			if ev := <-fa.Events(); ev.SessionID == sid && ev.Kind == "message" {
+				return ev.Text
+			}
 		}
 	}
-	if !interruptedMsg {
-		t.Fatal("expected INTERRUPTED_CLEANLY after Interrupt")
+	if got := recall("ses_again", "fake_ses_sl"); !strings.Contains(got, "slow") {
+		t.Fatalf("resumed session forgot: %s", got)
+	}
+	if got := recall("ses_fresh", ""); strings.Contains(got, "slow") {
+		t.Fatalf("fresh session remembered: %s", got)
 	}
 }
 

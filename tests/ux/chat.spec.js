@@ -52,7 +52,8 @@ test("中断长任务后停止运行提示，并能继续对话", async ({ page 
   await expect(stop).toBeVisible();
   await capture(page, "running");
   await stop.click();
-  await expect(page.getByText(/INTERRUPTED_CLEANLY/)).toBeVisible();
+  await expect(page.locator("[data-system-notice]")).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "复制回复内容" })).toHaveCount(0);
   await expect(stop).toBeHidden();
   await send(page, "改查最后一行");
   await expect(page.getByText(/ack: 改查最后一行/)).toBeVisible();

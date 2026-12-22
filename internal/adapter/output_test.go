@@ -221,6 +221,66 @@ func TestNativeTerminalReceipts(t *testing.T) {
 	}
 }
 
+// Every executor ends an interrupted turn the same way: exactly one error, no
+// reply and no completion. The fake must agree, or stop bugs become untestable.
+func TestInterruptedTurnContract(t *testing.T) {
+	script := func(body string) string {
+		file := filepath.Join(t.TempDir(), "cli.sh")
+		if err := os.WriteFile(file, []byte("#!/bin/sh\n"+body), 0700); err != nil {
+			t.Fatal(err)
+		}
+		return file
+	}
+	codex := `read -r init
+echo '{"id":2,"result":{"thread":{"id":"th"}}}'
+while read -r line; do case "$line" in
+*turn/start*) echo '{"method":"turn/started","params":{"turn":{"id":"tu"}}}'
+	echo '{"method":"item/agentMessage/delta","params":{"delta":"partial"}}' ;;
+*turn/interrupt*) echo '{"method":"turn/completed","params":{"turn":{"id":"tu","status":"interrupted"}}}'; exit ;;
+esac; done
+`
+	for name, a := range map[string]protocol.HarnessAdapter{
+		"fake":  NewFakeAdapter(""),
+		"cc":    NewClaudeAdapter(script(`echo '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"partial"}}}'`+"\nexec sleep 30\n"), ""),
+		"agy":   NewAgyAdapter(script(`echo '{"event":"step_update","step_update":{"step_type":"agent_response","text_delta":"partial"}}'`+"\nexec sleep 30\n"), ""),
+		"codex": NewCodexAdapter(script(codex), ""),
+	} {
+		t.Run(name, func(t *testing.T) {
+			defer func() { _ = a.Close(t.Context()) }()
+			if err := a.StartOrResume(t.Context(), protocol.AdapterStartRequest{SessionID: "s", CWD: t.TempDir(), UserPrompt: "[FAKE:STREAM]"}); err != nil {
+				t.Fatal(err)
+			}
+			limit := time.After(15 * time.Second)
+			errors, settled := 0, (<-chan time.Time)(nil)
+			for {
+				select {
+				case ev := <-a.Events():
+					switch ev.Kind {
+					case "delta":
+						if err := a.Interrupt(t.Context(), "s"); err != nil {
+							t.Fatal(err)
+						}
+					case "error":
+						if errors++; ev.ErrorClass != domain.ErrProtocol {
+							t.Fatalf("unexpected class %+v", ev)
+						}
+						settled = time.After(300 * time.Millisecond)
+					case "message", "completed":
+						t.Fatalf("a stopped turn must not claim a reply: %+v", ev)
+					}
+				case <-settled:
+					if errors != 1 {
+						t.Fatalf("terminal events: %d", errors)
+					}
+					return
+				case <-limit:
+					t.Fatal("the stopped turn never ended")
+				}
+			}
+		})
+	}
+}
+
 // The CLI may close its input after sending a terminal failure while the
 // adapter still owes a turn/start. Do not replace a queued native error with
 // the local write error, and do not emit two terminal receipts.

@@ -238,7 +238,7 @@ test("进入对话时第一个慢快照不能盖过随后到达的结束回执",
         super(...args);
         this.addEventListener("ready", () => (window.sseReady = true));
         this.addEventListener(
-          "session.completed",
+          "session.error",
           () => (window.sseDone = true),
         );
       }
@@ -266,8 +266,7 @@ test("进入对话时第一个慢快照不能盖过随后到达的结束回执",
   } finally {
     release();
   }
-  await expect(page.locator("[data-turn-answer]")).toHaveText(
-    "INTERRUPTED_CLEANLY",
-  );
+  await expect(page.locator("[data-system-notice]")).toHaveCount(1);
+  await expect(page.locator("[data-turn-answer]")).toHaveCount(0);
   await expect(page.locator("[data-live-activity]")).toHaveCount(0);
 });

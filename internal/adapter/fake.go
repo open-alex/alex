@@ -27,6 +27,8 @@ type fakeSessionState struct {
 // Prompt directives trigger behaviors:
 //   - [FAKE:APPROVAL]       -> emits approval.requested, waits for ResolveApproval, then completes
 //   - [FAKE:429]            -> emits session.error with ErrRateLimit
+//   - [FAKE:503]            -> streams half a reply, then emits session.error with ErrAPI5xx
+//   - [FAKE:RECALL]         -> repeats every prompt this native session has heard
 //   - [FAKE:OVERSIZE]       -> emits >4000-token output (tests bounded report truncation)
 //   - [FAKE:SLOW]           -> waits for Steer or Interrupt or short timeout
 //   - [FAKE:ECHO_ENV]       -> returns CleanEnv keys back as output (tests Zero ENV secret isolation)
@@ -36,6 +38,7 @@ type FakeAdapter struct {
 
 	mu       sync.Mutex
 	sessions map[domain.SessionID]*fakeSessionState
+	heard    map[string][]string // native session -> prompts, so tests can tell a resume from a fresh start
 	*eventStream
 }
 
@@ -43,6 +46,7 @@ func NewFakeAdapter(shimBinPath string) *FakeAdapter {
 	return &FakeAdapter{
 		ShimBinPath: shimBinPath,
 		sessions:    make(map[domain.SessionID]*fakeSessionState),
+		heard:       make(map[string][]string),
 		eventStream: newEventStream(),
 	}
 }
@@ -65,12 +69,14 @@ func (f *FakeAdapter) StartOrResume(ctx context.Context, req protocol.AdapterSta
 	prefixReused := turnNum > 1 || req.ResumeRef != ""
 	turnCtx, cancel := context.WithCancel(ctx)
 	st.interruptCancel = cancel
-	f.mu.Unlock()
-
 	cliRef := req.ResumeRef
 	if cliRef == "" {
 		cliRef = "fake_" + string(req.SessionID)
 	}
+	f.heard[cliRef] = append(f.heard[cliRef], req.UserPrompt)
+	heard := strings.Join(f.heard[cliRef], "；")
+	f.mu.Unlock()
+
 	f.emit(protocol.AdapterEvent{
 		SessionID:    req.SessionID,
 		Kind:         "started",
@@ -78,11 +84,16 @@ func (f *FakeAdapter) StartOrResume(ctx context.Context, req protocol.AdapterSta
 		CLIResumeCmd: fmt.Sprintf("alex fake --resume %s", cliRef),
 	})
 
-	go f.runTurn(turnCtx, st, req, turnNum, prefixReused)
+	go f.runTurn(turnCtx, st, req, turnNum, prefixReused, heard)
 	return nil
 }
 
-func (f *FakeAdapter) runTurn(ctx context.Context, st *fakeSessionState, req protocol.AdapterStartRequest, turnNum int, prefixReused bool) {
+// fail ends a turn the way every native CLI does: one error, no reply, no completion.
+func (f *FakeAdapter) fail(sid domain.SessionID, class domain.ErrorClass, msg string) {
+	f.emit(protocol.AdapterEvent{SessionID: sid, Kind: "error", ErrorClass: class, ErrorMessage: msg})
+}
+
+func (f *FakeAdapter) runTurn(ctx context.Context, st *fakeSessionState, req protocol.AdapterStartRequest, turnNum int, prefixReused bool, heard string) {
 	p := req.UserPrompt
 
 	if strings.Contains(p, "[FAKE:STREAM]") {
@@ -90,12 +101,12 @@ func (f *FakeAdapter) runTurn(ctx context.Context, st *fakeSessionState, req pro
 		return
 	}
 	if strings.Contains(p, "[FAKE:429]") {
-		f.emit(protocol.AdapterEvent{
-			SessionID:    req.SessionID,
-			Kind:         "error",
-			ErrorClass:   domain.ErrRateLimit,
-			ErrorMessage: "429 upstream rate limit reached",
-		})
+		f.fail(req.SessionID, domain.ErrRateLimit, "429 upstream rate limit reached")
+		return
+	}
+	if strings.Contains(p, "[FAKE:503]") {
+		f.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "delta", Text: "我先看一下"})
+		f.fail(req.SessionID, domain.ErrAPI5xx, "503 upstream unavailable")
 		return
 	}
 
@@ -120,7 +131,7 @@ func (f *FakeAdapter) runTurn(ctx context.Context, st *fakeSessionState, req pro
 				return
 			}
 		case <-ctx.Done():
-			f.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "error", ErrorClass: domain.ErrTimeout, ErrorMessage: "interrupted"})
+			f.fail(req.SessionID, domain.ErrProtocol, "interrupted")
 			return
 		}
 	}
@@ -129,18 +140,16 @@ func (f *FakeAdapter) runTurn(ctx context.Context, st *fakeSessionState, req pro
 		select {
 		case <-time.After(10 * time.Second):
 		case <-ctx.Done():
-			f.emit(protocol.AdapterEvent{
-				SessionID: req.SessionID,
-				Kind:      "message",
-				Text:      "INTERRUPTED_CLEANLY",
-			})
-			f.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "completed"})
+			f.fail(req.SessionID, domain.ErrProtocol, "interrupted")
 			return
 		}
 	}
 
 	var outText string
 	switch {
+	case strings.Contains(p, "[FAKE:RECALL]"):
+		outText = "听到过：" + heard
+
 	case strings.Contains(p, "[FAKE:ECHO_ENV]"):
 		outText = "CLEAN_ENV=" + strings.Join(req.CleanEnv, ";")
 
@@ -276,7 +285,7 @@ func (f *FakeAdapter) streamExample(ctx context.Context, sid domain.SessionID) {
 	wait := func(ms int) bool {
 		select {
 		case <-ctx.Done():
-			f.emit(protocol.AdapterEvent{SessionID: sid, Kind: "error", ErrorClass: domain.ErrTimeout, ErrorMessage: "interrupted"})
+			f.fail(sid, domain.ErrProtocol, "interrupted")
 			return false
 		case <-time.After(time.Duration(ms) * time.Millisecond):
 			return true

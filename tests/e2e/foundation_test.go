@@ -38,7 +38,7 @@ func TestApprovalWaitsForFreeSlot(t *testing.T) {
 	if err := sb.Hub.InterruptThread(sb.Ctx, b.ThreadID, b.SessionID, "test"); err != nil {
 		t.Fatal(err)
 	}
-	sb.WaitThreadStatus(b.ThreadID, "completed")
+	sb.WaitThreadStatus(b.ThreadID, "failed")
 	sb.WaitThreadStatus(a.ThreadID, "completed")
 	msgs, err := sb.Store.ListMessages(sb.Ctx, a.ThreadID, 10)
 	if err != nil || len(msgs) != 2 {
