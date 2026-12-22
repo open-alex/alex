@@ -2,11 +2,15 @@ package hub
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/store"
 )
 
 // feishuReply is the one row that answers a Feishu message. Taking it comes
@@ -25,7 +29,7 @@ func takeFeishuReply(ctx context.Context, h *Hub, cfg domain.FeishuConfig, ev Fe
 		return nil, errors.New("飞书消息没有编号")
 	}
 	r := &feishuReply{h: h, client: h.botClient(ctx, ev.bot.scopeID()), key: "feishu-reply-" + ev.bot.key(ev.MessageID),
-		route: OutboxPayload{BotScope: ev.bot.scopeID(), ChatID: ev.ChatID, ChatType: ev.ChatType, FeishuThreadID: ev.ThreadID, ReplyTo: ev.MessageID},
+		route: OutboxPayload{Inbound: true, BotScope: ev.bot.scopeID(), ChatID: ev.ChatID, ChatType: ev.ChatType, FeishuThreadID: ev.ThreadID, ReplyTo: ev.MessageID},
 		target: FeishuReplyTarget{
 			ChatID:          ev.ChatID,
 			OriginMessageID: ev.MessageID,
@@ -117,8 +121,33 @@ func (r *feishuReply) tellOwner(ctx context.Context, cfg domain.FeishuConfig, te
 	return err
 }
 
-// answerCutOff answers what the last run took in but never got to. Feishu takes
-// those messages for delivered.
+// closeFeishuTurn answers a message whose work ended without an answer. A live
+// turn does not outlast a restart, and lark-cli and the sandbox never have one.
+// The words then go into the row for the outbox worker.
+func closeFeishuTurn(ctx context.Context, h *Hub, thread domain.ThreadID, session domain.SessionID, private, group string) {
+	ctx = context.WithoutCancel(ctx)
+	text := group
+	if th, err := h.store.GetThread(ctx, thread); err == nil {
+		if chat, err := h.store.GetChat(ctx, th.ChatID); err == nil && !domain.IsExternalTrustDomain(chat.ExternalChatID) {
+			text = private
+		}
+	}
+	turn := h.feishuLive.findTurn(thread, session)
+	switch {
+	case turn == nil:
+		h.attachPendingFeishuReply(ctx, thread, text)
+	case turn.sessionID == session:
+		h.feishuLive.OnSessionTerminal(thread, session, FeishuTurnStateFailed, text)
+	}
+}
+
+const (
+	feishuResultUnknown      = "没做完就断了，执行结果未确认，不会自动重做。先核对做到了哪一步，要接着做就说「继续」。"
+	feishuGroupResultUnknown = "没做完就断了，执行结果未确认，不会自动重做。要接着做，请再 @ 我说一次。"
+)
+
+// answerCutOff answers what the last run took in and did not finish. Feishu
+// takes those messages for delivered.
 func answerCutOff(ctx context.Context, h *Hub) {
 	rows, err := h.store.ListOutbox(ctx, "pending")
 	if err != nil {
@@ -127,13 +156,44 @@ func answerCutOff(ctx context.Context, h *Hub) {
 	for _, row := range rows {
 		age := h.startedAt.Sub(row.CreatedAt)
 		var route OutboxPayload
-		if row.Channel != "feishu" || row.ThreadID != "" || age <= 0 || age > 24*time.Hour || json.Unmarshal([]byte(row.PayloadJSON), &route) != nil || route.ReplyTo == "" || route.Text != "" {
+		if row.Channel != "feishu" || row.ThreadID != "" || age <= 0 || age > 24*time.Hour || json.Unmarshal([]byte(row.PayloadJSON), &route) != nil || !route.Inbound || route.Text != "" {
 			continue
 		}
-		route.Text = "Alex 刚才重启，这条没处理完。请再发一次。"
-		payload, _ := json.Marshal(route)
-		if _, err := h.store.UpdateOutboxPayload(ctx, row.ID, string(payload)); err != nil {
+		if route.Text, err = cutOffAnswer(ctx, h, row, route.ChatType != "p2p"); err == nil && route.Text != "" {
+			payload, _ := json.Marshal(route)
+			_, err = h.store.UpdateOutboxPayload(ctx, row.ID, string(payload))
+		}
+		if err != nil {
 			feishuLog("消息 %s 没处理完，也没能说明: %v", route.ReplyTo, err)
 		}
 	}
+}
+
+// cutOffAnswer is empty while the answer is still on its way.
+func cutOffAnswer(ctx context.Context, h *Hub, row domain.OutboxEntry, group bool) (string, error) {
+	msg, err := h.store.GetMessageByExternalID(ctx, strings.TrimPrefix(row.IdempotencyKey, "feishu-reply-"))
+	if errors.Is(err, sql.ErrNoRows) {
+		return "Alex 刚才重启，这条没处理完。请再发一次。", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	// Linked before looking for the answer, so one that arrives in between finds the row.
+	if err := h.store.LinkOutbox(ctx, row.ID, msg.ChatID, msg.ThreadID); err != nil {
+		return "", err
+	}
+	var answer string
+	err = h.store.Reader().QueryRowContext(ctx, `SELECT content FROM messages WHERE thread_id=? AND sender_type='assistant' AND recalled=0
+ AND rowid>(SELECT rowid FROM messages WHERE id=?) ORDER BY rowid LIMIT 1`, msg.ThreadID, msg.ID).Scan(&answer)
+	if !errors.Is(err, sql.ErrNoRows) {
+		return answer, err
+	}
+	open, err := h.store.OpenDeliveries(ctx)
+	if err != nil || slices.ContainsFunc(open, func(d store.Delivery) bool { return d.Item.ThreadID == msg.ThreadID }) {
+		return "", err
+	}
+	if group {
+		return feishuGroupResultUnknown, nil
+	}
+	return feishuResultUnknown, nil
 }

@@ -14,6 +14,7 @@ import (
 
 // OutboxPayload matches the JSON structure persisted in outbox.payload_json for Feishu replies.
 type OutboxPayload struct {
+	Inbound        bool   `json:"inbound,omitempty"` // taken in before the work; earlier versions wrote the row after it
 	BotScope       string `json:"bot_scope,omitempty"`
 	OwnerScope     string `json:"owner_scope,omitempty"`
 	FeishuThreadID string `json:"feishu_thread_id,omitempty"`

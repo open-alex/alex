@@ -270,6 +270,9 @@ func (h *Hub) dispatchPromoted(ctx context.Context, next QueuedTurn) {
 	_ = h.store.UpdateThreadState(ctx, next.ThreadID, domain.SlotActive, "running")
 	_ = h.store.UpdateSessionStatus(ctx, next.SessionID, domain.SessionRunning, "", "", "")
 	if err := h.sendQueued(ctx, next.NodeID, next.Dispatch); err != nil {
+		if !errors.Is(err, store.ErrStopped) {
+			closeFeishuTurn(ctx, h, next.ThreadID, next.SessionID, "没发出去："+failureReason(ctx, h, err), "这条没有处理成功，请稍后再试。")
+		}
 		closeUnsent(ctx, h, next, err)
 	}
 }
