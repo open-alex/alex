@@ -569,7 +569,7 @@ func (h *Hub) StartFeishu(ctx context.Context) error {
 		}
 
 		h.StartOutboxWorker(subCtx)
-		go h.runOpenLarkWS(subCtx, cfg, secret, activeCli)
+		go h.runBotWS(subCtx, cfg, secret, activeCli, nil)
 		h.startExtraBots(subCtx, cfg)
 		h.bus.Publish("feishu.status", h.FeishuStatus(ctx))
 		return nil

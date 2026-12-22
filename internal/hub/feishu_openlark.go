@@ -1554,9 +1554,6 @@ func (h *Hub) botDispatcher(cfg domain.FeishuConfig, botOpenID string, bot *botC
 		})
 }
 
-func (h *Hub) runOpenLarkWS(ctx context.Context, cfg domain.FeishuConfig, appSecret string, activeCli *OpenLarkFeishuClient) {
-	h.runBotWS(ctx, cfg, appSecret, activeCli, nil)
-}
 func (h *Hub) runBotWS(ctx context.Context, cfg domain.FeishuConfig, appSecret string, activeCli *OpenLarkFeishuClient, bot *botConnection) {
 	h.feishuMgr.mu.Lock()
 	openBase := h.feishuMgr.openBaseURL
