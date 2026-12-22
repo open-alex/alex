@@ -15,7 +15,7 @@ import { IconButton } from "@/components/affect/icon-button-clean";
 import { Spinner } from "@/components/affect/spinner-clean";
 import { TextArea } from "@/components/affect/text-area-clean";
 import { BypassRiskBanner, PermissionModePicker } from "@/components/chat/PermissionModePicker";
-import { presentApproval } from "@/components/approvals/approvalPresenter";
+import { approvalDeadline, presentApproval } from "@/components/approvals/approvalPresenter";
 import { ChannelLogo, ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
 import { harnessDisplayName, healthBadgeMeta } from "@/components/models/modelUtils";
 import { EMPTY_OVERRIDE, hasComposerOverride, TierComposerBar, type ComposerOverride } from "@/components/TierComposerBar";
@@ -289,6 +289,9 @@ export function OverviewPage() {
                                   {info.command ? `$ ${info.command}` : info.target}
                                 </div>
                               )}
+                              <div className="text-[11.5px] text-[var(--ink-3)]" data-approval-deadline>
+                                {approvalDeadline(a)}
+                              </div>
                               {subMeta && (
                                 <div className="truncate text-[11.5px] text-[var(--ink-3)]" title={subMeta}>
                                   {subMeta}

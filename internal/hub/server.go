@@ -1439,16 +1439,6 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 			if n, nErr := h.store.GetNode(ctx, sess.NodeID); nErr == nil && n.Name != "" {
 				nodeName = n.Name
 			}
-			if createdApr.ID == "" {
-				createdApr = domain.Approval{
-					ID:        p.ApprovalID,
-					SessionID: sess.ID,
-					ThreadID:  th.ID,
-					NodeID:    sess.NodeID,
-					Kind:      p.Kind,
-					Payload:   p.Payload,
-				}
-			}
 			h.feishuLive.OnApprovalRequested(ctx, createdApr, th, nodeName)
 		}
 
@@ -2122,12 +2112,6 @@ func (h *Hub) Handler() http.Handler {
 				latestSess = &s
 			}
 			allAprs, _ := h.store.ListApprovals(r.Context(), "")
-			var thAprs []domain.Approval
-			for _, a := range allAprs {
-				if a.ThreadID == tid {
-					thAprs = append(thAprs, a)
-				}
-			}
 			h.draftMu.Lock()
 			draft := h.liveDraft[tid]
 			h.draftMu.Unlock()
@@ -2135,7 +2119,7 @@ func (h *Hub) Handler() http.Handler {
 				"thread":              th,
 				"messages":            msgs,
 				"session":             latestSess,
-				"approvals":           thAprs,
+				"approvals":           approvalViews(h, allAprs, tid),
 				"live_draft":          draft.Text,
 				"live_draft_id":       draft.ID,
 				"live_draft_revision": draft.Revision,
@@ -2497,7 +2481,7 @@ func (h *Hub) Handler() http.Handler {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"approvals": list})
+		writeJSON(w, http.StatusOK, map[string]any{"approvals": approvalViews(h, list, "")})
 	})
 
 	mux.HandleFunc("/api/v1/approvals/", func(w http.ResponseWriter, r *http.Request) {

@@ -75,7 +75,7 @@ import { ContextUsageRing } from "@/components/chat/ContextUsageRing";
 import { ModelNodePopover } from "@/components/chat/ModelNodePopover";
 import { BypassRiskBanner, PermissionModePicker } from "@/components/chat/PermissionModePicker";
 import { ThreadListRail } from "@/components/chat/ThreadListRail";
-import { presentApproval } from "@/components/approvals/approvalPresenter";
+import { approvalDeadline, presentApproval } from "@/components/approvals/approvalPresenter";
 import { WorkdirPicker } from "@/components/chat/WorkdirPicker";
 import { WorktreeDrawer, type PaneTab } from "@/components/chat/WorktreeDrawer";
 import { computeTierAvailability, formatTokens } from "@/components/models/modelUtils";
@@ -1144,8 +1144,11 @@ export function ChatPage() {
                             </div>
                           </details>
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="inline-flex items-center gap-1.5 text-[11.5px] text-[var(--ink-3)]">
-                              快捷键 <Kbd keys={["mod", "enter"]} />
+                            <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-[var(--ink-3)]">
+                              <span data-approval-deadline>{approvalDeadline(a)}</span>
+                              <span className="inline-flex items-center gap-1.5">
+                                快捷键 <Kbd keys={["mod", "enter"]} />
+                              </span>
                             </span>
                             <div className="flex gap-2">
                               <Button

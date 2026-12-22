@@ -617,7 +617,8 @@ func (s *Store) CreateApproval(ctx context.Context, a domain.Approval) (domain.A
 		a.CreatedAt = time.Now().UTC()
 	}
 	if a.ExpiresAt.IsZero() {
-		a.ExpiresAt = a.CreatedAt.Add(15 * time.Minute)
+		// Long enough to answer in the morning what was asked at night.
+		a.ExpiresAt = a.CreatedAt.Add(12 * time.Hour)
 	}
 	if a.Status == "" {
 		a.Status = domain.ApprovalPending
@@ -633,8 +634,8 @@ func (s *Store) CreateApproval(ctx context.Context, a domain.Approval) (domain.A
 }
 
 var (
-	ErrApprovalClosed  = errors.New("approval already resolved")
-	ErrApprovalExpired = errors.New("approval expired")
+	ErrApprovalClosed  = errors.New("审批已经处理过了")
+	ErrApprovalExpired = errors.New("审批已失效，没有执行；要继续就在对话里直接说")
 )
 
 func (s *Store) ResolveApproval(ctx context.Context, id domain.ApprovalID, status domain.ApprovalStatus, resolver string) error {
@@ -674,15 +675,30 @@ func (s *Store) ResolveApprovalAt(ctx context.Context, id domain.ApprovalID, sta
 	return nil
 }
 
-func (s *Store) ListApprovals(ctx context.Context, status string) ([]domain.Approval, error) {
-	q := `SELECT id, session_id, thread_id, node_id, kind, payload_json, status, resolver, expires_at, created_at, COALESCE(resolved_at, '') FROM approvals`
-	var args []any
-	if status != "" {
-		q += ` WHERE status=?`
-		args = append(args, status)
+// ExpireApproval voids a request nobody can answer any more. It reports false
+// when the row has moved on from the state the caller saw.
+func (s *Store) ExpireApproval(ctx context.Context, id domain.ApprovalID, seen domain.ApprovalStatus, resolver string, now time.Time) (bool, error) {
+	res, err := s.writer.ExecContext(ctx,
+		`UPDATE approvals SET status='expired',resolver=?,resolved_at=? WHERE id=? AND status=?`,
+		resolver, now.UTC().Format(time.RFC3339Nano), id, seen)
+	if err != nil {
+		return false, err
 	}
-	q += ` ORDER BY created_at DESC`
-	rows, err := s.reader.QueryContext(ctx, q, args...)
+	n, err := res.RowsAffected()
+	return n == 1, err
+}
+
+func (s *Store) ListApprovals(ctx context.Context, status string) ([]domain.Approval, error) {
+	return s.approvals(ctx, `?1='' OR status=?1`, status)
+}
+
+func (s *Store) SessionApprovals(ctx context.Context, sid domain.SessionID) ([]domain.Approval, error) {
+	return s.approvals(ctx, `session_id=?`, string(sid))
+}
+
+func (s *Store) approvals(ctx context.Context, where, arg string) ([]domain.Approval, error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT id, session_id, thread_id, node_id, kind, payload_json, status, resolver, expires_at, created_at, COALESCE(resolved_at, '')
+		FROM approvals WHERE `+where+` ORDER BY created_at DESC`, arg)
 	if err != nil {
 		return nil, err
 	}

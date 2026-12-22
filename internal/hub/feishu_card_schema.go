@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -844,8 +845,11 @@ func BuildFeishuResolvedApprovalCard(res FeishuApprovalResolution, linkOpts Feis
 }
 
 func assembleFeishuResolvedApprovalCard(res FeishuApprovalResolution, p feishuPresentedApproval, linkOpts FeishuCardLinkOptions, detailLimit int) map[string]any {
-	statusLabel := "已拒绝"
-	if res.Approved {
+	statusLabel, via, note := "已拒绝", feishuResolvedViaLabel(res.ResolvedVia, res.Resolver), strings.TrimSpace(res.Note)
+	if res.Approval.Status == domain.ApprovalExpired {
+		// Nobody decided this one, so naming a person or a channel would mislead.
+		statusLabel, via, note = "已失效", "", cmp.Or(note, "没有执行，要继续就直接说")
+	} else if res.Approved {
 		statusLabel = "已批准"
 	}
 	titleText := feishuEscapeInlineMD(feishuTruncatePlain(feishuFallbackTitle(p.Title, "操作确认"), 72))
@@ -875,10 +879,10 @@ func assembleFeishuResolvedApprovalCard(res FeishuApprovalResolution, p feishuPr
 	}
 
 	parts := []string{statusLabel}
-	if via := feishuResolvedViaLabel(res.ResolvedVia, res.Resolver); via != "" {
+	if via != "" {
 		parts = append(parts, via)
 	}
-	if note := strings.TrimSpace(res.Note); note != "" {
+	if note != "" {
 		parts = append(parts, feishuTruncatePlain(note, 60))
 	}
 	if !res.ResolvedAt.IsZero() {

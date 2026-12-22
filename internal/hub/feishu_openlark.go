@@ -23,6 +23,7 @@ import (
 	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
 	"github.com/larksuite/oapi-sdk-go/v3/ws"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/store"
 )
 
 // FeishuReplyTarget specifies where a Feishu card or message chain should be delivered.
@@ -1347,6 +1348,7 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 		type aprResult struct {
 			card            map[string]any
 			alreadyResolved bool
+			expired         bool
 			err             error
 		}
 		resCh := make(chan aprResult, 1)
@@ -1361,7 +1363,7 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 			if apr.Status != domain.ApprovalPending {
 				alreadyApproved := apr.Status == domain.ApprovalApproved
 				resolvedCard := h.buildResolvedApprovalCardForID(bgCtx, apr, alreadyApproved, "feishu", apr.Resolver, "")
-				resCh <- aprResult{card: resolvedCard, alreadyResolved: true}
+				resCh <- aprResult{card: resolvedCard, alreadyResolved: true, expired: apr.Status == domain.ApprovalExpired}
 				return
 			}
 			if err := h.resolveApprovalWithSource(bgCtx, aid, approved, operatorOpenID, "feishu", "", true); err != nil {
@@ -1386,6 +1388,9 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 			if out.alreadyResolved {
 				toastType = "info"
 				msg = "该审批已处理"
+				if out.expired {
+					msg = store.ErrApprovalExpired.Error()
+				}
 			} else if !approved {
 				msg = "已拒绝该操作"
 			}

@@ -593,6 +593,7 @@ export interface ApprovalInfo {
   Resolver: string;
   ExpiresAt: string;
   CreatedAt: string;
+  Behind?: number;
 }
 
 export interface DirectoryListing {

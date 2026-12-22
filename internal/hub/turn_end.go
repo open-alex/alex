@@ -74,6 +74,7 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 		_ = h.store.SetSystemState(ctx, contextKey(sess), stamp)
 	}
 	_ = h.store.UpdateSessionStatus(ctx, sess.ID, st, "", "", "")
+	retireApprovals(ctx, h, sess, st)
 	toolFinal := "ok"
 	if ev.EventType == protocol.EventSessionError {
 		toolFinal = "failed"
@@ -250,6 +251,7 @@ func (h *Hub) DetachSession(ctx context.Context, sessionID domain.SessionID, rea
 		Direction:  "outbound",
 		Content:    msg,
 	})
+	retireApprovals(ctx, h, sess, domain.SessionDetachedExternal)
 	sess.Status = domain.SessionDetachedExternal
 	h.bus.Publish("session.detached", map[string]any{
 		"session_id": sess.ID,

@@ -167,6 +167,24 @@ func (m *SlotManager) Status(agentID domain.AgentID, slotCap int) SlotStatus {
 	}
 }
 
+// behind counts the tasks that cannot start because sid still owns their directory.
+func (m *SlotManager) behind(sid domain.SessionID) (n int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	key := m.writers[sid]
+	if key == "" {
+		return 0
+	}
+	for _, as := range m.agents {
+		for _, turn := range as.queue {
+			if turn.ExclusiveKey == key && turn.SessionID != sid {
+				n++
+			}
+		}
+	}
+	return n
+}
+
 // Reserve a directory and an execution slot together. Approval frees only
 // the slot; another writer must not modify the directory while approval waits.
 func (m *SlotManager) canStart(as *agentSlots, turn QueuedTurn) bool {
