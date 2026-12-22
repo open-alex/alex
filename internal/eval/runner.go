@@ -450,9 +450,9 @@ func runSingleTask(ctx context.Context, ts TaskSpec, faults FaultInjection) (out
 		out.Passed = len(obs) == 1 && len(trigs) == 1 && trigs[0].PausedByRestore && sRest.Status == domain.SessionOutcomeUnknown
 
 	case "T20":
-		r, _ := env.h.Send(taskCtx, hub.SendRequest{NodeName: "host-a", Harness: domain.HarnessFake, CWD: env.dir, Prompt: "unique_fts_token_zeta"})
+		r, _ := env.h.Send(taskCtx, hub.SendRequest{NodeName: "host-a", Harness: domain.HarnessFake, CWD: env.dir, Prompt: "先回滚再部署"})
 		env.waitThread(taskCtx, r.ThreadID, "completed")
-		hits, _ := env.st.SearchMessagesFTS(taskCtx, "unique_fts_token_zeta", 5)
+		hits, _ := env.st.SearchMessages(taskCtx, "回滚", 5, "")
 		sum, _ := env.st.GetTelemetrySummary(taskCtx)
 		out.Tokens = sum.InputTokens + sum.OutputTokens
 		out.Passed = len(hits) >= 1 && sum.EventCount >= 1

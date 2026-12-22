@@ -17,6 +17,10 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
+			// Carry the Hub's UTC offset: the page shows this clock time whatever the browser's zone is.
+			for i := range list {
+				list[i].NextRunAt = list[i].NextRunAt.Local()
+			}
 			writeJSON(w, http.StatusOK, map[string]any{"triggers": list})
 		case http.MethodPost:
 			var req domain.Trigger

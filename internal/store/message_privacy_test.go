@@ -17,7 +17,7 @@ func TestPrivateConnectorContextNeverShown(t *testing.T) {
 	if e != nil || len(rows) != 1 || strings.Contains(rows[0].Content, "privatecontext") {
 		t.Fatal("context exposed")
 	}
-	hits, e := st.SearchMessagesFTS(ctx, "privatecontext", 10)
+	hits, e := st.SearchMessages(ctx, "privatecontext", 10, "")
 	if e != nil || len(hits) > 0 {
 		t.Fatal("context in search")
 	}

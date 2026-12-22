@@ -2099,8 +2099,6 @@ func (h *Hub) Handler() http.Handler {
 	})
 
 	mux.HandleFunc("/api/v1/threads/", func(w http.ResponseWriter, r *http.Request) {
-		rest := strings.TrimPrefix(r.PathValue(""), "")
-		_ = rest
 		path := strings.TrimPrefix(r.URL.Path, "/api/v1/threads/")
 		parts := strings.Split(strings.Trim(path, "/"), "/")
 		if len(parts) == 0 || parts[0] == "" {
@@ -2115,7 +2113,7 @@ func (h *Hub) Handler() http.Handler {
 				return
 			}
 			th.Title = cleanThreadTitle(th.Title)
-			msgs, _ := h.store.MessageWindow(r.Context(), tid, 100, r.URL.Query().Get("reply"))
+			msgs, older, newer, _ := h.store.MessageWindow(r.Context(), tid, 100, r.URL.Query().Get("reply"))
 			h.labelPriorControlMessages(r.Context(), th, msgs)
 			var latestSess *domain.Session
 			if s, sErr := h.store.GetLatestSessionByThread(r.Context(), tid); sErr == nil {
@@ -2134,6 +2132,8 @@ func (h *Hub) Handler() http.Handler {
 			payload := map[string]any{
 				"thread":              th,
 				"messages":            msgs,
+				"older_messages":      older,
+				"newer_messages":      newer,
 				"session":             latestSess,
 				"approvals":           thAprs,
 				"live_draft":          draft.Text,
@@ -2581,7 +2581,7 @@ func (h *Hub) Handler() http.Handler {
 			http.Error(w, "q required", http.StatusBadRequest)
 			return
 		}
-		hits, err := h.store.SearchMessagesFTS(r.Context(), q, 20)
+		hits, err := searchHistory(r.Context(), h.store, q, 20, 30, "") // two lines on a phone still show the match
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return

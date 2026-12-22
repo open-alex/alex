@@ -56,13 +56,15 @@ async function ownerHTTPS(home, options) {
 export const test = base.extend({
   // "domain" reaches the same Hub the way the owner does every day: HTTPS, then sign in.
   entry: ["local", { option: true }],
+  // The Hub's own time zone, for specs where it differs from the browser's.
+  hubZone: [undefined, { option: true }],
   hubHome: async ({}, use) => {
     const home = await realpath(await mkdtemp(join(tmpdir(), "alex-ux-")));
     try { await use(home); } finally { await rm(home, { recursive: true, force: true }); }
   },
-  site: async ({ hubHome: home, entry }, use, info) => {
+  site: async ({ hubHome: home, entry, hubZone }, use, info) => {
     const binary = resolve(process.env.UX_BIN || "./bin/alex");
-    const options = { cwd: home, env: { PATH: process.env.PATH, HOME: home, TMPDIR: tmpdir(), ALEX_HOME: home } };
+    const options = { cwd: home, env: { PATH: process.env.PATH, HOME: home, TMPDIR: tmpdir(), ALEX_HOME: home, ...(hubZone && { TZ: hubZone }) } };
     let child, hop, log = "";
     try {
       execFileSync(binary, ["hub", "init"], options);

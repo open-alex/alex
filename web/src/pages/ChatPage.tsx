@@ -40,6 +40,7 @@ import {
 } from "react";
 import { useDraftById } from "@/lib/useDraftById";
 import { useLocation, useParams, useSearch } from "wouter";
+import { useHistoryState } from "wouter/use-browser-location";
 import {
   api,
   normalizePermissionMode,
@@ -63,6 +64,7 @@ import {
   sanitizeDisplayText,
 } from "@/components/chat/chatUtils";
 import { TurnTimeline } from "@/components/chat/LiveExecutionTimeline";
+import { scrollToMessage } from "@/components/chat/scrollToMessage";
 import { useChatStream } from "@/components/chat/useChatStream";
 import { MarkdownMessage, WrappableCodeBlock } from "@/components/chat/MarkdownMessage";
 import {
@@ -503,13 +505,20 @@ export function ChatPage() {
   const coverageInReply = coverage && lastMessage?.SenderType === "assistant" &&
     lastMessage.Content.endsWith(coverage.slice(coverage.indexOf("\n\n")));
   const replyLoaded=!!replyID&&msgs.some(m=>m.ID===replyID);
+  const jump=useHistoryState<{words?:string[]}|null>();
+  useEffect(()=>setMainTab("chat"),[replyID,jump]);
   useEffect(()=>{
-    if(!replyLoaded)return;
-    const id=requestAnimationFrame(()=>document.getElementById("reply-"+replyID)?.scrollIntoView({block:"center"}));
+    if(!replyLoaded||mainTab!=="chat")return;
+    const id=requestAnimationFrame(()=>{
+      const found=document.getElementById("reply-"+replyID);
+      if(found&&streamRef.current)scrollToMessage(streamRef.current,found,jump?.words??[]);
+    });
     return ()=>cancelAnimationFrame(id);
-  },[replyLoaded,replyID]);
+  },[replyLoaded,replyID,jump,mainTab]);
   const {liveDraft, liveTools, activityNote} = useChatStream(activeId, detailQ.data);
-  const aprs = (detailQ.data?.approvals ?? []).filter((a) => a.Status === "pending");
+  // The page stops before the latest message, so what is going on now has no place at its end.
+  const past = detailQ.data?.newer_messages;
+  const aprs = past ? [] : (detailQ.data?.approvals ?? []).filter((a) => a.Status === "pending");
   const isRunning = sess?.Status === "running" || detailQ.data?.thread.Status === "running";
   const isOrphan =
     sess?.Status === "outcome_unknown" || detailQ.data?.thread.Status === "outcome_unknown";
@@ -547,8 +556,8 @@ export function ChatPage() {
   }, [persistedToolRuns]);
 
   const looseRuns = useMemo(
-    () => placeLooseRuns(unattachedPersistedRuns, msgs),
-    [unattachedPersistedRuns, msgs],
+    () => placeLooseRuns(unattachedPersistedRuns, msgs, detailQ.data?.older_messages),
+    [unattachedPersistedRuns, msgs, detailQ.data?.older_messages],
   );
 
   const activeLiveSteps = useMemo(() => {
@@ -686,8 +695,7 @@ export function ChatPage() {
     const stepRuns = toolRunsByMsgId.get(m.ID) ?? [];
 
     return (
-      <div key={m.ID} id={"reply-"+m.ID} className={"group flex min-w-0 flex-col gap-2"+(m.ID===replyID?" rounded-lg bg-[var(--working-soft)] p-3":"")}>
-        {m.ID===replyID&&<span className="text-[12px] text-[var(--working-fg)]">本次执行结果</span>}
+      <div key={m.ID} className="group flex min-w-0 flex-col gap-2">
         <div className="flex items-center gap-2 text-[12px] text-[var(--ink-3)]">
           <ExecutorLogo executor={senderHarness} size="xs" variant="glyph" />
           <span className="font-medium text-[var(--ink-2)]">{senderLabel}</span>
@@ -879,7 +887,7 @@ export function ChatPage() {
         </header>
 
         {replyID && <div className="flex items-center justify-between gap-2 bg-[var(--working-soft)] px-4 py-2 text-[12px]">
-          <span>{replyLoaded?"正在查看历史执行结果":"未找到本次回复"}</span>
+          <span>{replyLoaded?"正在看这条消息前后的对话":detailQ.isLoading?"正在打开这条消息…":"没有找到这条消息"}</span>
           <button className="text-[var(--working-fg)]" onClick={()=>navigate("/c/"+activeId)}>返回最新对话</button>
         </div>}
         {/* On-demand Main Area Tab Bar (only Chat + optional Diff, zero telemetry report tab) */}
@@ -1079,23 +1087,31 @@ export function ChatPage() {
                         <TurnTimeline steps={looseRuns.before.get(m.ID)!} answer="" expanded={expandedGroups}
                           onToggle={toggleGroup} onOpenDiff={handleOpenDiff} />
                       )}
-                      {renderMessage(m)}
+                      <div id={"reply-"+m.ID} className={m.ID===replyID?"flex flex-col gap-2 rounded-lg bg-[var(--working-soft)] p-3":"contents"}>
+                        {m.ID===replyID&&<span className="text-[12px] text-[var(--working-fg)]">找到的这条</span>}
+                        {renderMessage(m)}
+                      </div>
                     </Fragment>
                   ))}
 
-                  {(isRunning || liveDraft || activeLiveSteps.length > 0) && (
+                  {past && (
+                    <button type="button" className="self-center py-2 text-[12px] text-[var(--working-fg)]" onClick={() => navigate("/c/" + activeId)}>
+                      后面还有更新的消息，返回最新对话
+                    </button>
+                  )}
+                  {!past && (isRunning || liveDraft || activeLiveSteps.length > 0) && (
                     <TurnTimeline steps={activeLiveSteps} answer={liveDraft} expanded={expandedGroups}
                       onToggle={toggleGroup} active={isRunning || sess?.Status === "waiting_approval"}
                       note={activityNote} onOpenDiff={handleOpenDiff} />
                   )}
 
-                  {coverage && !coverageInReply && (
+                  {!past && coverage && !coverageInReply && (
                     <Card className="min-w-0 p-3 [&_a]:underline [&_a]:underline-offset-2" data-coverage>
                       <h3 className="mb-2 text-[13px] font-semibold">交接清单 · 最新进度</h3>
                       <MarkdownMessage content={coverage} />
                     </Card>
                   )}
-                  <ThreadProgress key={activeId} id={detailQ.data?.thread.MissionID} thread={activeId} />
+                  {!past && <ThreadProgress key={activeId} id={detailQ.data?.thread.MissionID} thread={activeId} />}
                   {aprs.map((a) => {
                     const info = presentApproval(a, { nodeName: sessNodeName });
                     return (

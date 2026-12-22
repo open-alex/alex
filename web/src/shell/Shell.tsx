@@ -493,6 +493,17 @@ export function Shell({ children }: { children: ReactNode }) {
             className="p-1.5"
           >
             <div className="flex flex-col gap-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setMoreOpen(false);
+                  setPaletteOpen(true);
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] text-[var(--ink-2)] hover:bg-[var(--fill)]"
+              >
+                <Search className="size-4 shrink-0" strokeWidth={1.75} />
+                <span>搜索</span>
+              </button>
               <Link
                 href="/progress"
                 onClick={() => setMoreOpen(false)}

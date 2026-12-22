@@ -2,7 +2,7 @@ import { test, expect, settingsSection } from "./fixture.js";
 
 // Start signed out. The access token is typed into the page, so keep it out of
 // recordings.
-test.use({ entry: "domain", storageState: { cookies: [], origins: [] }, trace: "off", video: "off" });
+test.use({ entry: "domain", hubZone: "Asia/Shanghai", timezoneId: "America/New_York", storageState: { cookies: [], origins: [] }, trace: "off", video: "off" });
 for (const width of [390, 1440]) {
   test(width + "px HTTPS 本人从知识库直达登录，恢复原页并管理本人资料", async ({ page, site: { url: origin, token } }, info) => {
     await page.setViewportSize({ width, height: 844 });
@@ -64,6 +64,34 @@ for (const width of [390, 1440]) {
     await expect(
       page.getByText(/根据你确认的个人档案，你希望我称呼你为「测试本人」/),
     ).toBeVisible();
+    await page.locator("main textarea").fill("请先回滚再部署");
+    await click("发送消息");
+    await expect(page.getByText(/ack: /)).toBeVisible();
+    const chat = page.url();
+    await page.goto(origin + "/settings");
+    if (width === 390) {
+      await click("更多页面");
+      await click("搜索");
+    } else await click("搜索 (⌘K)");
+    await page.getByPlaceholder(/搜索历史消息/).fill("回滚");
+    const hit = page.getByRole("option").filter({ hasText: "请先回滚再部署", hasNotText: "助手" });
+    await expect(hit).toContainText(/我是谁？.*月.*日 \d\d:\d\d/);
+    await page.screenshot({ path: info.outputPath("private-search.png") });
+    await hit.click();
+    await expect(page).toHaveURL(/[?]reply=msg_/);
+    expect(page.url().startsWith(chat + "?reply=")).toBeTruthy();
+    const found = page.locator("#reply-" + new URL(page.url()).searchParams.get("reply"));
+    await expect(found.getByText("请先回滚再部署", { exact: true })).toBeInViewport();
+    await page.screenshot({ path: info.outputPath("private-found.png") });
+    // The Hub runs in Shanghai and the browser in New York. Nine o'clock means the Hub's.
+    await page.goto(origin + "/automations");
+    await click("新建触发器");
+    await page.getByLabel("触发器名称").fill("晨报");
+    await page.getByPlaceholder(/触发后自动/).fill("写今天的晨报");
+    await click("创建触发器");
+    const day = new Date(Date.now() + 8 * 3600e3).getUTCHours() < 9 ? "今天" : "明天";
+    await expect(page.locator('[data-trigger-row="晨报"]')).toContainText("下次 " + day + " 09:00（北京时间）");
+    await page.screenshot({ path: info.outputPath("private-schedule.png") });
     await page.context().clearCookies();
     expect((await page.request.get(endpoint)).status()).toBe(401);
     await page.goto(origin + "/repositories");

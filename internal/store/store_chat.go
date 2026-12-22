@@ -456,29 +456,33 @@ func (s *Store) RecallMessageByExternalID(ctx context.Context, externalMsgID str
 }
 
 func (s *Store) ListMessages(ctx context.Context, threadID domain.ThreadID, limit int) ([]domain.Message, error) {
-	return s.MessageWindow(ctx, threadID, limit, "")
+	msgs, _, _, err := s.MessageWindow(ctx, threadID, limit, "")
+	return msgs, err
 }
 
-// Keep long conversations bounded while allowing direct links to older runs.
-func (s *Store) MessageWindow(ctx context.Context, threadID domain.ThreadID, limit int, reply string) ([]domain.Message, error) {
+// MessageWindow keeps long conversations bounded: the messages nearest to target, or the latest ones without it.
+// older and newer report messages left out on either side.
+func (s *Store) MessageWindow(ctx context.Context, threadID domain.ThreadID, limit int, target string) (out []domain.Message, older, newer bool, err error) {
 	if limit <= 0 {
 		limit = 100
 	}
 	rows, err := s.reader.QueryContext(ctx,
-		`SELECT id,chat_id,thread_id,session_id,sender_type,sender_id,direction,content,COALESCE(attachments_json,'[]'),external_msg_id,recalled,truncated,transcript_ref,token_estimate,created_at
-  FROM messages WHERE rowid IN (SELECT rowid FROM messages WHERE thread_id=? AND (?='' OR rowid<=COALESCE((SELECT rowid FROM messages WHERE id=? AND thread_id=?),9223372036854775807))
-  ORDER BY rowid DESC LIMIT ?) ORDER BY rtrim(created_at,'Z'),rowid`, threadID, reply, reply, threadID, limit)
+		`WITH t AS (SELECT rowid AS rid,row_number() OVER (ORDER BY rowid) AS n,count(*) OVER () AS total FROM messages WHERE thread_id=?),
+ w AS (SELECT * FROM t ORDER BY abs(n-COALESCE((SELECT n FROM t WHERE rid=(SELECT rowid FROM messages WHERE id=?)),total)) LIMIT ?)
+ SELECT id,chat_id,thread_id,session_id,sender_type,sender_id,direction,content,COALESCE(attachments_json,'[]'),external_msg_id,recalled,truncated,transcript_ref,token_estimate,created_at,
+  (SELECT min(n)>1 FROM w),(SELECT max(n)<total FROM w)
+  FROM messages WHERE rowid IN (SELECT rid FROM w)
+  ORDER BY rtrim(created_at,'Z'),rowid`, threadID, target, limit)
 	if err != nil {
-		return nil, err
+		return nil, false, false, err
 	}
 	defer func() { _ = rows.Close() }()
-	var out []domain.Message
 	for rows.Next() {
 		var m domain.Message
 		var mid, cid, tid, sid, attJSON, cAt string
 		var trInt, recInt int
-		if err := rows.Scan(&mid, &cid, &tid, &sid, &m.SenderType, &m.SenderID, &m.Direction, &m.Content, &attJSON, &m.ExternalMsgID, &recInt, &trInt, &m.TranscriptRef, &m.TokenEstimate, &cAt); err != nil {
-			return nil, err
+		if err := rows.Scan(&mid, &cid, &tid, &sid, &m.SenderType, &m.SenderID, &m.Direction, &m.Content, &attJSON, &m.ExternalMsgID, &recInt, &trInt, &m.TranscriptRef, &m.TokenEstimate, &cAt, &older, &newer); err != nil {
+			return nil, false, false, err
 		}
 		m.ID = domain.MessageID(mid)
 		m.ChatID = domain.ChatID(cid)
@@ -498,44 +502,7 @@ func (s *Store) MessageWindow(ctx context.Context, threadID domain.ThreadID, lim
 		}
 		out = append(out, m)
 	}
-	return out, rows.Err()
-}
-
-func (s *Store) SearchMessagesFTS(ctx context.Context, query string, limit int) ([]domain.Message, error) {
-	if limit <= 0 {
-		limit = 20
-	}
-	rows, err := s.reader.QueryContext(ctx,
-		`SELECT m.id, m.chat_id, m.thread_id, m.session_id, m.sender_type, m.sender_id, m.direction, m.content, m.external_msg_id, m.recalled, m.truncated, m.transcript_ref, m.token_estimate, m.created_at
-		 FROM messages_fts f
-		 JOIN messages m ON m.id = f.message_id
-		 WHERE messages_fts MATCH ? AND m.recalled = 0
- AND NOT (m.sender_type='user' AND m.sender_id IN ('feishu','handoff') AND instr(m.content,'<external_data nonce=')>0)
-		 ORDER BY rtrim(m.created_at,'Z') DESC,m.rowid DESC`,
-		query,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	var out []domain.Message
-	for len(out) < limit && rows.Next() {
-		var m domain.Message
-		var mid, cid, tid, sid, cAt string
-		var trInt, recInt int
-		if err := rows.Scan(&mid, &cid, &tid, &sid, &m.SenderType, &m.SenderID, &m.Direction, &m.Content, &m.ExternalMsgID, &recInt, &trInt, &m.TranscriptRef, &m.TokenEstimate, &cAt); err != nil {
-			return nil, err
-		}
-		m.ID = domain.MessageID(mid)
-		m.ChatID = domain.ChatID(cid)
-		m.ThreadID = domain.ThreadID(tid)
-		m.SessionID = domain.SessionID(sid)
-		m.Recalled = recInt != 0
-		m.Truncated = trInt != 0
-		m.CreatedAt = parseTime(cAt)
-		out = append(out, m)
-	}
-	return out, rows.Err()
+	return out, older, newer, rows.Err()
 }
 
 // LinkMissionThread changes organization only. Never move a thread between

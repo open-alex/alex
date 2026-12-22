@@ -15,7 +15,7 @@ import { Spinner } from "@/components/affect/spinner-clean";
 import { TextArea } from "@/components/affect/text-area-clean";
 import { TextField } from "@/components/affect/text-field-clean";
 import { ChannelLogo } from "@/components/brand/ProductLogo";
-import { formatRelativeTime } from "@/components/models/modelUtils";
+import { formatRunTime } from "@/components/models/modelUtils";
 
 function routerBackendLabel(b?: string): string {
   switch (b) {
@@ -72,7 +72,8 @@ export function AutomationsPage() {
   const [routerDirty, setRouterDirty] = useState(false);
   const [routerSaved, setRouterSaved] = useState(false);
 
-  const triggersQ = useQuery({ queryKey: ["triggers"], queryFn: api.triggers });
+  // Refetching also moves "today" and "tomorrow" on while the page stays open.
+  const triggersQ = useQuery({ queryKey: ["triggers"], queryFn: api.triggers, refetchInterval: 60_000 });
   const tiersQ = useQuery({ queryKey: ["tiers"], queryFn: api.tiers });
   const feishuCfgQ = useQuery({ queryKey: ["feishu"], queryFn: api.feishuConfig });
   const feishuStQ = useQuery({ queryKey: ["feishuStatus"], queryFn: api.feishuStatus });
@@ -353,7 +354,7 @@ export function AutomationsPage() {
                               {tr.enabled && !tr.paused_by_restore && tr.kind !== "event" && tr.next_run_at && new Date(tr.next_run_at).getTime() > Date.now() && (
                                 <>
                                   <span>·</span>
-                                  <span>下次 {formatRelativeTime(tr.next_run_at)}</span>
+                                  <span>下次 {formatRunTime(tr.next_run_at, triggersQ.dataUpdatedAt)}</span>
                                 </>
                               )}
                               {tr.coalesce_key && (
@@ -661,7 +662,7 @@ export function AutomationsPage() {
               ) : (
                 <div className="flex flex-col gap-1">
                   <label className="text-[12px] font-medium text-[var(--ink-2)]">调度表达式</label>
-                  <TextField value={trExpr} onChange={(e) => setTrExpr(e.target.value)} placeholder="0 9 * * * / @every 5m / +10m" aria-label="调度表达式" />
+                  <TextField value={trExpr} onChange={(e) => setTrExpr(e.target.value)} placeholder={trKind === "once" ? "2026-12-23 20:00 / +10m" : "0 9 * * * / @every 5m"} aria-label="调度表达式" />
                 </div>
               )}
 

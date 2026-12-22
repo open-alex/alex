@@ -33,7 +33,7 @@
   - 触发器：`BEFORE DELETE` 与 `BEFORE UPDATE` 均 `RAISE(ABORT, ...)`，保证修订史只追加不可篡改。
 - `tasks(id TEXT PRIMARY KEY, mission_id TEXT, parent_task_id TEXT, thread_id TEXT, title TEXT, acceptance_criteria TEXT, status TEXT, owner_node_id TEXT, report_summary TEXT, transcript_ref TEXT, created_at TEXT, updated_at TEXT)`
 - `approvals(id TEXT PRIMARY KEY, session_id TEXT, thread_id TEXT, node_id TEXT, kind TEXT, payload_json TEXT, status TEXT, resolver TEXT, expires_at TEXT, created_at TEXT, resolved_at TEXT)`
-- `triggers(id TEXT PRIMARY KEY, agent_id TEXT, mission_id TEXT, kind TEXT, schedule_expr TEXT, coalesce_key TEXT, enabled INTEGER, paused_by_restore INTEGER, next_run_at TEXT, last_run_at TEXT)`
+- `triggers(id TEXT PRIMARY KEY, agent_id TEXT, mission_id TEXT, kind TEXT, schedule_expr TEXT, coalesce_key TEXT, enabled INTEGER, paused_by_restore INTEGER, next_run_at TEXT, last_run_at TEXT)`。`schedule_expr` 的钟点按 Hub 本机时区理解，两个时间存 UTC
 - `outbox(id TEXT PRIMARY KEY, channel TEXT, chat_id TEXT, thread_id TEXT, idempotency_key TEXT UNIQUE, payload_json TEXT, status TEXT, retry_count INTEGER, created_at TEXT, updated_at TEXT)`
 - `usage_events(id TEXT PRIMARY KEY, session_id TEXT, thread_id TEXT, mission_id TEXT, node_id TEXT, harness TEXT, model TEXT, input_tokens INTEGER, cached_input_tokens INTEGER, cache_write_tokens INTEGER, output_tokens INTEGER, cost_usd REAL, prefix_reused INTEGER, created_at TEXT)`
 - `vault_secrets(name TEXT PRIMARY KEY, scope TEXT, ciphertext BLOB, nonce BLOB, updated_at TEXT)` — 使用启动/导出的 256-bit 主密钥执行 **AES-256-GCM** 加解密；`alex hub init` 将恢复密钥（Base64/Hex 文本文件 `0600`）导出到用户指定安全位置。

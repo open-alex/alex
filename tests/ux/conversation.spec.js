@@ -256,6 +256,12 @@ for (const action of ["合并", "清理"]) {
       await page.locator("[data-tab-diff]").click();
       await expect(page.locator("[data-diff-tab-panel]")).toContainText("after-review");
       await capture(page, "review-changes");
+      // A search result in this very conversation brings the talk back to the front.
+      await page.keyboard.press("Control+k");
+      await page.getByPlaceholder(/搜索历史消息/).fill("并行任务");
+      await page.getByRole("option").filter({ hasNotText: "助手" }).click();
+      await expect(page.locator('[id^="reply-"]').filter({ hasText: "找到的这条" })).toBeInViewport();
+      await page.locator("[data-tab-diff]").click();
       await button(page, "关闭代码改动标签").click();
       await button(page, "打开代码改动标签").click();
       if (action === "合并") {

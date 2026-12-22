@@ -135,6 +135,7 @@ func runScenarioS(t *testing.T, id string) {
 		}
 
 		t.Run("bounded_history", testBoundedHistory)
+		t.Run("assistant_finds_history", testAssistantFindsHistory)
 	case "adapter_lifecycle":
 		sb := NewSandbox(t, 2, false)
 		r1, err := sb.Hub.Send(sb.Ctx, hub.SendRequest{
@@ -753,6 +754,58 @@ func testQuotaWatchdog(t *testing.T) {
 
 }
 
+func testAssistantFindsHistory(t *testing.T) {
+	sb := NewSandbox(t, 2, false)
+	// ask returns the reply, which carries the raw answer of the real mcp-shim process.
+	ask := func(prompt string) (domain.ThreadID, string) {
+		r, err := sb.Hub.Send(sb.Ctx, hub.SendRequest{NodeName: "devbox", Harness: domain.HarnessFake, Prompt: prompt})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sb.WaitThreadStatus(r.ThreadID, "completed")
+		msgs, err := sb.Store.ListMessages(sb.Ctx, r.ThreadID, 10)
+		if err != nil || len(msgs) == 0 {
+			t.Fatalf("no reply: %v", err)
+		}
+		return r.ThreadID, strings.ReplaceAll(msgs[len(msgs)-1].Content, `\"`, `"`)
+	}
+	said, _ := ask("帮我把日志整理成表格")
+	_, got := ask(`帮我找一下我们之前说的日志那件事 [FAKE:MCP:alex_thread_search:{"query":"日志"}]`)
+	for _, want := range []string{
+		`"text":"帮我把日志整理成表格"`, `"title":"帮我把日志整理成表格"`, `"from":"user"`,
+		`"thread_id":"` + string(said) + `"`, `"date":"` + time.Now().Format("2006-01-02 "),
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %s in %s", want, got)
+		}
+	}
+	if strings.Contains(got, "那件事") {
+		t.Errorf("found the question itself: %s", got)
+	}
+	if _, got = ask(`[FAKE:MCP:alex_thread_search:{"query":"上次说的日志是怎么定的"}]`); !strings.Contains(got, `"hits":[]`) || !strings.Contains(got, "换成两三个字的关键词") {
+		t.Errorf("no advice to use shorter words: %s", got)
+	}
+
+	// A schedule opens a conversation per run. All of them together must not hide what the owner said.
+	ask("备份要保留三十天")
+	if _, err := sb.Hub.UpdateModelTier(sb.Ctx, "fast", domain.ModelTier{ID: "fast", Name: "fast", Candidates: []domain.ModelCandidate{{Harness: domain.HarnessFake}}}); err != nil {
+		t.Fatal(err)
+	}
+	createTrigger(sb, "检查备份有没有报错", "interval", "15m")
+	schedules, err := sb.Store.ListTriggers(sb.Ctx)
+	if err != nil || len(schedules) != 1 {
+		t.Fatalf("schedules: %+v err=%v", schedules, err)
+	}
+	for range 16 {
+		if _, _, err := sb.Hub.FireTriggerByID(sb.Ctx, schedules[0].ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, got = ask(`[FAKE:MCP:alex_thread_search:{"query":"备份"}]`); !strings.Contains(got, `"text":"备份要保留三十天"`) {
+		t.Errorf("scheduled runs hide what was said: %s", got)
+	}
+}
+
 func testBoundedHistory(t *testing.T) {
 	sb := NewSandbox(t, 2, false)
 	r, err := sb.Hub.Send(sb.Ctx, hub.SendRequest{
@@ -777,9 +830,9 @@ func testBoundedHistory(t *testing.T) {
 	if domain.EstimateTokens(outMsg.Content) > domain.MaxReportTokens {
 		t.Fatalf("oversize report exceeded 4000 tokens: %d", domain.EstimateTokens(outMsg.Content))
 	}
-	hits, err := sb.Store.SearchMessagesFTS(sb.Ctx, "TAIL_MARKER", 10)
+	hits, err := sb.Store.SearchMessages(sb.Ctx, "TAIL_MARKER", 10, "")
 	if err != nil || len(hits) == 0 {
-		t.Fatalf("expected FTS5 hit for TAIL_MARKER, got %d err=%v", len(hits), err)
+		t.Fatalf("expected a hit for TAIL_MARKER, got %d err=%v", len(hits), err)
 	}
 	sum, _ := sb.Store.GetTelemetrySummary(sb.Ctx)
 	if sum.EventCount < 1 {
