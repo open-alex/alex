@@ -13,6 +13,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { PrivateNoticesSwitch } from "./PrivateNoticesSwitch";
 import {
   api,
   type FeishuConfig,
@@ -1115,6 +1116,8 @@ export function ChannelsPage() {
                       </div>
                     </div>
                   </div>
+
+                  <PrivateNoticesSwitch />
 
                   <div className="flex flex-col gap-2 border-t border-[var(--hairline)] pt-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">

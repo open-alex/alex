@@ -81,6 +81,8 @@ export interface FeishuConfig {
   context_window?: number;
   default_tier?: string;
   show_process?: boolean;
+  /** Missing means on. */
+  private_notices?: boolean;
   allowed_chat_ids?: string[] | null;
   has_app_secret?: boolean;
 }

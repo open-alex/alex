@@ -72,7 +72,7 @@ func (n *ownerNotices) tick(ctx context.Context) {
 		return
 	}
 	cfg := h.GetFeishuConfig(ctx)
-	if feishuOwnerBinding(cfg) == "" {
+	if feishuOwnerBinding(cfg) == "" || !cfg.PrivateNoticesOn() {
 		if saved != "" {
 			_ = h.store.SetSystemState(ctx, noticeSinceKey, "")
 		}
@@ -431,6 +431,8 @@ func pageNotice(ctx context.Context, h *Hub, cfg domain.FeishuConfig, online boo
 		return &PageNotice{Text: "已发到飞书", At: &when}
 	case status == "canceled" && why != "":
 		return &PageNotice{Text: why}
+	case !cfg.PrivateNoticesOn():
+		return nil
 	case cfg.Mode != "ws":
 		why = "这种接入方式发不了私聊"
 	case cfg.OwnerOpenID == "":

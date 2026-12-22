@@ -589,6 +589,7 @@ type FeishuConfig struct {
 	DefaultTier     string   `json:"default_tier,omitempty"`
 	AllowedChatIDs  []string `json:"allowed_chat_ids,omitempty"`
 	ShowProcess     *bool    `json:"show_process,omitempty"`
+	PrivateNotices  *bool    `json:"private_notices,omitempty"` // nil means on
 	VerificationTok string   `json:"-"`
 	HasAppSecret    bool     `json:"has_app_secret,omitempty"`
 }
@@ -596,6 +597,11 @@ type FeishuConfig struct {
 // ShowProcessEnabled reports whether Feishu renders streaming process TurnCards (defaults to false).
 func (c FeishuConfig) ShowProcessEnabled() bool {
 	return c.ShowProcess != nil && *c.ShowProcess
+}
+
+// PrivateNoticesOn reports whether the owner wants a private card when something needs them.
+func (c FeishuConfig) PrivateNoticesOn() bool {
+	return c.PrivateNotices == nil || *c.PrivateNotices
 }
 
 type OutboxEntry struct {

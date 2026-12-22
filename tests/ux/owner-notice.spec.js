@@ -92,4 +92,45 @@ for (const width of [390, 1440]) {
     await capture(page, "sent-overview");
     await fits(page);
   });
+
+  test("需要我时发私聊默认打开，关掉后不再新增，重新打开后接着提醒 " + width, async ({ page, request, hubHome }) => {
+    test.setTimeout(45_000);
+    await page.setViewportSize({ width, height: 844 });
+    const saved = async () => (await request.get(config)).json();
+    await page.goto("/channels");
+    await expect(page.getByRole("switch", { name: "需要我时发私聊" })).toHaveCount(0);
+    await setUpFeishu(request);
+    await page.reload();
+    const notify = page.getByRole("switch", { name: "需要我时发私聊" });
+    await expect(notify).toBeChecked();
+    await notify.scrollIntoViewIfNeeded();
+    await capture(page, "switch-on");
+
+    await notify.click();
+    await expect(notify).not.toBeChecked();
+    await expect.poll(async () => (await saved()).private_notices).toBe(false);
+    await page.reload();
+    await expect(notify).not.toBeChecked();
+    await notify.scrollIntoViewIfNeeded();
+    await capture(page, "switch-off");
+    await fits(page);
+    await page.getByLabel("上下文拉取窗口").fill("12");
+    await page.getByRole("button", { name: "保存设置" }).click();
+    await expect.poll(async () => (await saved()).context_window).toBe(12);
+    expect((await saved()).private_notices).toBe(false);
+
+    await askForApproval(request);
+    letItWait(hubHome);
+    await page.goto("/progress");
+    const card = page.locator("[data-progress-lane=owner] article");
+    await expect(card).toContainText("推送发布分支");
+    await expect(card.locator("[data-owner-notice]")).toHaveCount(0);
+
+    await page.goto("/channels");
+    await notify.click();
+    await expect.poll(async () => (await saved()).private_notices).toBe(true);
+    await heldBack(request);
+    await page.goto("/progress");
+    await expect(card.locator("[data-owner-notice]")).toHaveText(offline);
+  });
 }

@@ -366,6 +366,7 @@ func (h *Hub) GetFeishuConfig(ctx context.Context) domain.FeishuConfig {
 			}
 			cfg.AllowedChatIDs = saved.AllowedChatIDs
 			cfg.ShowProcess = saved.ShowProcess
+			cfg.PrivateNotices = saved.PrivateNotices
 		}
 	}
 	if h.vault != nil {
@@ -397,6 +398,9 @@ func (h *Hub) SaveFeishuConfigWithSecret(ctx context.Context, cfg domain.FeishuC
 	}
 	if cfg.DefaultTier == "" {
 		cfg.DefaultTier = "workhorse"
+	}
+	if cfg.PrivateNotices == nil { // saved by something that does not know the switch
+		cfg.PrivateNotices = prev.PrivateNotices
 	}
 	secretChanged := false
 	if sec := strings.TrimSpace(appSecret); sec != "" {

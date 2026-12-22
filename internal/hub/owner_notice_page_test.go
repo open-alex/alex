@@ -219,3 +219,42 @@ func TestFeishuPageSaysWhyThereIsNoCard(t *testing.T) {
 	r.sees("整理这周的账单", "飞书原对话里已经说过", false)
 	r.sees("备份照片", "同一件事，没有再发飞书", false)
 }
+
+func TestFeishuSwitchTurnsPrivateCardsOff(t *testing.T) {
+	r := started(t)
+	r.online(false)
+	r.ask(r.say("", "关之前就在等"), "apr_before", "git push origin main")
+	r.wait(time.Minute)
+	if len(r.rows()) != 1 {
+		t.Fatalf("rows %+v", r.rows())
+	}
+	if saved := r.settings(map[string]any{"private_notices": false}); saved["private_notices"] != false {
+		t.Fatalf("the switch did not stay off: %v", saved)
+	}
+	r.online(true)
+	r.ask(r.say("", "关之后才来"), "apr_after", "rm -rf build")
+	r.fail(r.say("", "关着的时候停下"), domain.ErrAPI5xx, "503")
+	r.wait(2 * time.Minute)
+	r.want(0)
+	if len(r.rows()) != 1 {
+		t.Fatalf("new rows while off: %+v", r.rows())
+	}
+	r.sees("关之前就在等", "", false)
+	r.sees("关之后才来", "", false)
+
+	// A page from before the switch, or a script, saves without knowing about it.
+	if saved := r.settings(map[string]any{"private_notices": nil, "context_window": 12}); saved["private_notices"] != false {
+		t.Fatalf("saving something else turned it back on: %v", saved)
+	}
+	r.restart()
+	r.wait(2 * time.Minute)
+	r.want(0)
+
+	r.settings(map[string]any{"private_notices": true})
+	r.wait(10 * time.Second)
+	r.want(1, "2 件事", "git push origin main", "rm -rf build")
+	if strings.Contains(r.cards()[0], "关着的时候停下") {
+		t.Fatalf("an old failure came up: %s", r.cards()[0])
+	}
+	r.sees("关之后才来", "已发到飞书", false)
+}
