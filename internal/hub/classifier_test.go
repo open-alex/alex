@@ -23,7 +23,7 @@ type decider struct {
 	url string
 
 	mu    sync.Mutex
-	pick  func(means map[string]string) (string, float64)
+	pick  func(means map[string]string, said string) (string, float64)
 	down  bool
 	hang  chan struct{}
 	asked []map[string]string // the options of each question
@@ -66,7 +66,11 @@ func newDecider(t *testing.T) *decider {
 		}
 		choice, sure := right[q.State], 0.99
 		if pick != nil {
-			choice, sure = pick(means)
+			var world struct {
+				Said string `json:"new_message"`
+			}
+			_ = json.Unmarshal([]byte(q.State), &world)
+			choice, sure = pick(means, world.Said)
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"answers": map[string]any{"act": map[string]any{
 			"choice": choice, "confidence": sure, "probabilities": map[string]float64{choice: sure}}}, "usage": map[string]int{"input_tokens": 700}})
@@ -81,14 +85,41 @@ func newDecider(t *testing.T) *decider {
 func (d *decider) says(verb, about string, sure float64) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.pick = func(means map[string]string) (string, float64) {
-		for id, m := range means {
-			if about != "" && strings.HasPrefix(id, verb+"_T") && strings.HasSuffix(m, about) {
-				return id, sure
-			}
+	d.pick = func(means map[string]string, _ string) (string, float64) { return option(means, verb, about), sure }
+}
+
+func option(means map[string]string, verb, about string) string {
+	for id, m := range means {
+		if about != "" && strings.HasPrefix(id, verb+"_T") && strings.HasSuffix(m, about) {
+			return id
 		}
-		return verb, sure
 	}
+	return verb
+}
+
+// knows gives each sentence its own meaning, a verb and perhaps the title of a
+// conversation. Any other sentence is something new.
+func (d *decider) knows(meant map[string][2]string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.pick = func(means map[string]string, said string) (string, float64) {
+		m, ok := meant[said]
+		if !ok {
+			return decide.New, 1
+		}
+		return option(means, m[0], m[1]), 1
+	}
+}
+
+// progressAsked turns on a classifier that takes these sentences for a
+// question about all of the work.
+func progressAsked(t *testing.T, h *Hub, sentences ...string) {
+	t.Helper()
+	meant := map[string][2]string{}
+	for _, s := range sentences {
+		meant[s] = [2]string{decide.Overall}
+	}
+	sorted(t, h).knows(meant)
 }
 
 func (d *decider) questions() []map[string]string {
@@ -286,7 +317,7 @@ func TestClassifierMayStopOnlyAfterItsTrial(t *testing.T) {
 	}
 	// It takes everything for a stop.
 	d.mu.Lock()
-	d.pick = func(means map[string]string) (string, float64) {
+	d.pick = func(means map[string]string, _ string) (string, float64) {
 		for id := range means {
 			if strings.HasPrefix(id, decide.Stop+"_T") {
 				return id, 1

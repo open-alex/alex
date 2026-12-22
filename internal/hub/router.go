@@ -193,7 +193,7 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 		// Only the owner's own words are sorted. What others say in a group is
 		// neither theirs to send elsewhere nor a reason to stop the owner's work.
 		mine := h.verifiedOwner(ctx, req.ownerBinding) && (req.feishuRoute == nil || req.feishuRoute.ChatType == "p2p")
-		if c.On && mine && len(places) > 0 {
+		if c.On && mine {
 			near := places[:min(len(places), 8)]
 			said := talks(ctx, h, near)
 			v, err := choose(ctx, h, c, func(stops bool) decide.Question {

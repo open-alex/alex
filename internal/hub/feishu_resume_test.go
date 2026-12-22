@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
 )
 
@@ -159,6 +160,7 @@ func TestFeishuContinueSkipsQuestionsAlexAnswered(t *testing.T) {
 	work := sayInFeishu(t, h, "", "统计支付服务的慢查询")
 	first := nextDispatch(t, cmds)
 	finishReply(t, h, first)
+	sorted(t, h).knows(map[string][2]string{"现在在做什么": {decide.Overall}, "继续": {decide.Say, "统计支付服务的慢查询"}})
 	asked := sayInFeishu(t, h, "", "现在在做什么")
 	if asked.SessionID != "" || len(messagesIn(t, h, asked.ThreadID)) != 2 {
 		t.Fatalf("not answered and kept: %+v", asked)
@@ -212,6 +214,7 @@ func TestFeishuProgressAnswerIsSentAgain(t *testing.T) {
 	mock := newMockFeishuOpenAPI(t)
 	h, _ := setupFeishuLiveHub(t, mock, false)
 	defer h.StopFeishu(context.Background())
+	progressAsked(t, h, "现在在做什么")
 	fail := func(code int) {
 		mock.mu.Lock()
 		defer mock.mu.Unlock()

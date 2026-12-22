@@ -431,27 +431,31 @@ func TestVerifiedDMProgressMatchesWebWithoutModel(t *testing.T) {
 	if !strings.Contains(expect, marker) {
 		t.Fatalf("web missing goal: %s", expect)
 	}
+	const asked = "现在在做什么，哪些做了，哪些还没做"
+	progressAsked(t, h, asked)
 	for _, tc := range []struct {
 		id, key, kind string
 		allow         bool
 	}{
 		{"owner", binding, "p2p", true}, {"unsigned", "", "p2p", false}, {"other", "old-binding", "p2p", false}, {"group", binding, "group", false},
 	} {
-		res, e := h.HandleFeishuInbound(ctx, FeishuInboundEvent{MessageID: "msg_" + tc.id, ChatID: "oc_qa", ChatType: tc.kind, SenderID: "ou_owner", MsgType: "text", Text: "现在在做什么，哪些做了，哪些还没做", ownerBinding: tc.key})
+		res, e := h.HandleFeishuInbound(ctx, FeishuInboundEvent{MessageID: "msg_" + tc.id, ChatID: "oc_qa", ChatType: tc.kind, SenderID: "ou_owner", MsgType: "text", Text: asked, ownerBinding: tc.key})
 		if e != nil {
 			t.Fatal(e)
 		}
 		if tc.allow && (res.RouteAction != "status_reply" || res.StatusText != expect) {
 			t.Fatalf("verified reply %+v", res)
 		}
-		if !tc.allow && strings.Contains(res.StatusText, marker) {
+		if !tc.allow && (res.RouteAction == "status_reply" || strings.Contains(res.StatusText, marker)) {
 			t.Fatal("private owner progress disclosed")
 		}
-	}
-	select {
-	case cmd := <-calls:
-		t.Fatalf("progress sent to %s", cmd.Harness)
-	default:
+		if tc.allow {
+			select {
+			case cmd := <-calls:
+				t.Fatalf("progress sent to %s", cmd.Harness)
+			case <-time.After(100 * time.Millisecond):
+			}
+		}
 	}
 }
 
