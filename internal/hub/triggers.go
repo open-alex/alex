@@ -360,17 +360,3 @@ func (h *Hub) StartBackground(ctx context.Context) {
 		}
 	}()
 }
-
-// Expiry also releases adapters waiting for a decision when no UI is open.
-func (h *Hub) expireApprovals(ctx context.Context) {
-	pending, err := h.store.ListApprovals(ctx, string(domain.ApprovalPending))
-	if err != nil {
-		return
-	}
-	now := h.now()
-	for _, a := range pending {
-		if !now.Before(a.ExpiresAt) {
-			_ = h.resolveApprovalWithSource(ctx, a.ID, false, "timeout", "timeout", "审批已过期", false)
-		}
-	}
-}
