@@ -1,6 +1,8 @@
 package archtest
 
 import (
+	"bytes"
+	"go/ast"
 	"go/parser"
 	"go/token"
 	"os"
@@ -69,6 +71,54 @@ func TestLayerImportBoundaries(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// Both limits are the size on the day they were set. Lower them when code moves
+// out. Raising one takes a commit of its own that says why.
+const (
+	maxServerLines = 3034
+	maxHubMethods  = 294
+)
+
+func TestHubDoesNotGrow(t *testing.T) {
+	dir := filepath.Join(repoRoot(t), "internal", "hub")
+	src, err := os.ReadFile(filepath.Join(dir, "server.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := bytes.Count(src, []byte("\n")); n > maxServerLines {
+		t.Errorf("internal/hub/server.go has %d lines, limit %d. New code goes in the internal/hub file for its feature, or a new one. For routes, copy triggerRoutes in triggers_http.go.", n, maxServerLines)
+	}
+	files, err := filepath.Glob(filepath.Join(dir, "*.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	methods := 0
+	for _, file := range files {
+		if strings.HasSuffix(file, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, decl := range f.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Recv == nil {
+				continue
+			}
+			recv := fn.Recv.List[0].Type
+			if star, ok := recv.(*ast.StarExpr); ok {
+				recv = star.X
+			}
+			if name, ok := recv.(*ast.Ident); ok && name.Name == "Hub" {
+				methods++
+			}
+		}
+	}
+	if methods == 0 || methods > maxHubMethods {
+		t.Errorf("Hub has %d methods, limit %d. Write a package function, like triggerRoutes in triggers_http.go, or a method on a smaller type, like SlotManager.", methods, maxHubMethods)
 	}
 }
 

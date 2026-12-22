@@ -101,6 +101,7 @@ extra = {
     "TestEventStreamBackpressure": "V05_StreamBursts",
     "TestNativeTerminalReceipts": "V05_NativeReceipt",
     "TestInterruptedTurnContract": "InterruptedTurn",
+    "TestHubDoesNotGrow": "HubSize",
     "TestCodexDrainsNativeFailureAfterClosedInput": "V05_NativeLimit",
     "TestPublicProgressBoundaries": "V05_PublicProgress",
     "TestJournalProgressUsesOnlyAcknowledgedPublicText": "V05_History",

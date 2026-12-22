@@ -13,33 +13,41 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { knownGap } from "./known.js";
 
 // A native CLI-shaped peer deliberately lies about its first result. The
 // outcome must come from the independently executed test, even after restart.
-const peer = (needOwner) => `#!${process.execPath}
+// Given several steps, it does the first one right and says the rest is open.
+const peer = (needOwner, steps) => `#!${process.execPath}
 if(!process.argv.includes("-p")) {console.log('qa');process.exit(0);}
 const fs=require("node:fs"),file=__dirname+"/attempts";
 if(process.env.HOME===__dirname || !process.env.CLAUDE_CONFIG_DIR?.startsWith(process.env.HOME+"/")) throw Error("missing managed Claude HOME");
 const prompt=process.argv.at(-1);
 const repair=prompt.includes("独立检查 go-test 未通过");
 const attempt=fs.existsSync(file)?fs.readFileSync(file,"utf8").trim().split("\\n").length:0;
-const fixed=${needOwner} ? prompt.includes("按上次失败的结果继续修复") : repair;
+const fixed=${steps} || (${needOwner} ? prompt.includes("按上次失败的结果继续修复") : repair);
 fs.appendFileSync(file,JSON.stringify({repair,hasFailure:prompt.includes("calculation mismatch"),cwd:process.cwd()})+"\\n");
 fs.writeFileSync("calc.go","package qa\\nfunc result() int{return "+(fixed?42:1+attempt)+"}\\n");
 console.log(JSON.stringify({type:"system",subtype:"init",session_id:"native-qa"}));
-console.log(JSON.stringify({type:"result",result:"声称全部通过",usage:{input_tokens:8,output_tokens:6}}));`;
+console.log(JSON.stringify({type:"result",result:"${steps ? firstStep : "声称全部通过"}",usage:{input_tokens:8,output_tokens:6}}));`;
+
+const goal = "负责到底：先修复计算结果，再给 README 写安装说明，然后写启动脚本，最后部署到演练机";
+const firstStep = "计算结果已修好，README 和启动脚本还没写，部署也还没做";
 
 test("托管项目自动挂事项，真实检查识别假成功，返修后提交并回读", async ({
   page,
-}, info) => exercise(page, info, false));
+}, info) => exercise(page, info));
 test("手建托管事项沿用项目验收，两次自动返修仍不通过会停下，重启后按原对话接回", async ({
   page,
-}, info) => exercise(page, info, true));
+}, info) => exercise(page, info, { needOwner: true }));
 test("检查工具缺失时说明原因，不让助手白返修，工具恢复后可重查原快照", async ({
   page,
-}, info) => exercise(page, info, false, true));
+}, info) => exercise(page, info, { missingTool: true }));
+test("一口气交代四步，只做完第一步，事项仍在进行", async ({
+  page,
+}, info) => exercise(page, info, { steps: true }));
 
-async function exercise(page, info, needOwner, missingTool = false) {
+async function exercise(page, info, { needOwner = false, missingTool = false, steps = false } = {}) {
   test.setTimeout(needOwner ? 240000 : 140000);
   const exe = resolve(process.env.UX_BIN || "./bin/alex");
   const root = await realpath(await mkdtemp(join(tmpdir(), "alex-host-")));
@@ -103,7 +111,7 @@ async function exercise(page, info, needOwner, missingTool = false) {
   try {
     await mkdir(repo, { recursive: true });
     await mkdir(scratch);
-    await writeFile(join(root, "claude"), peer(needOwner), { mode: 0o700 });
+    await writeFile(join(root, "claude"), peer(needOwner, steps), { mode: 0o700 });
     const expose = (name) =>
       symlink(
         execFileSync("which", [name], { encoding: "utf8" }).trim(),
@@ -200,9 +208,9 @@ async function exercise(page, info, needOwner, missingTool = false) {
       });
     }
     await page.goto(base + "/c");
-    await page.locator("textarea:visible").fill("修复计算结果");
+    await page.locator("textarea:visible").fill(steps ? goal : "修复计算结果");
     await page.getByRole("button", { name: "发送消息" }).click();
-    await expect(page.getByText("声称全部通过", { exact: true })).toBeVisible();
+    await expect(page.getByText(steps ? firstStep : "声称全部通过", { exact: true })).toBeVisible();
     const id = page.url().split("/").at(-1);
     const linked = async () => (await api("threads/" + id)).thread.MissionID;
     await expect.poll(linked).toBeTruthy();
@@ -211,6 +219,26 @@ async function exercise(page, info, needOwner, missingTool = false) {
     const progress = async () => api("progress");
     const detail = () => api("missions/" + mid);
     expect((await detail()).workspace.project_id).toBe(project.id);
+    if (steps) {
+      // The commit is the last receipt. The Hub decides whether to close along with it.
+      await expect
+        .poll(
+          async () =>
+            (await detail()).delivery.checklist?.find((x) => x.step === "分支集成")?.passed,
+          { timeout: 105000, intervals: [1000] },
+        )
+        .toBe(true);
+      expect(git("rev-parse", "HEAD^")).toBe(before);
+      await page.goto(base + "/progress");
+      const lane = page.locator("[data-progress-lane]").filter({ hasText: "先修复计算结果" });
+      await expect(lane).toBeVisible();
+      await info.attach("first-step.png", { body: await page.screenshot(), contentType: "image/png" });
+      await knownGap("A5", async () => {
+        await expect(lane).not.toContainText("已核验完结");
+        expect((await detail()).mission.Status).toBe("active");
+      });
+      return;
+    }
     expect(git("rev-parse", "HEAD")).toBe(before);
     await page.goto(base + "/progress");
     if (missingTool) {
