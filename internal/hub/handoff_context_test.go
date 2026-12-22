@@ -3,75 +3,592 @@ package hub
 import (
 	"context"
 	"encoding/json"
+	"maps"
+	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 )
 
-func TestOwnerWebHandoffIncludesOnlyLastVisibleAnswer(t *testing.T) {
+// talk is one conversation of the owner. The test speaks for the device.
+type talk struct {
+	*testing.T
+	h     *Hub
+	cmds  <-chan protocol.DispatchCommandParams
+	tid   domain.ThreadID
+	tools int
+}
+
+func newTalk(t *testing.T) *talk {
+	t.Helper()
+	cmds := make(chan protocol.DispatchCommandParams, 8)
+	h, _ := setupFeishuHubWithDispatch(t, newMockFeishuOpenAPI(t), false, cmds)
+	t.Cleanup(func() { h.StopFeishu(context.Background()) })
+	h.cfg.HomeDir = t.TempDir()
+	node, err := h.store.GetNode(t.Context(), "nod_test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	node.Harnesses = append(node.Harnesses, domain.NodeHarness{Harness: domain.HarnessCC, Status: "ready"})
+	if err = h.store.UpsertNode(t.Context(), node); err != nil {
+		t.Fatal(err)
+	}
+	k := &talk{T: t, h: h, cmds: cmds}
+	k.call("PUT", "/api/v1/settings", map[string]any{"revision": "new", "name": "林舟", "style": "先给结论\n少用术语", "web_enabled": true})
+	return k
+}
+
+func (k *talk) call(method, path string, body any) []byte {
+	k.Helper()
+	w := webCall(k.T, k.h, method, path, body, nil)
+	if w.Code != 200 {
+		k.Fatalf("%s %s: %d %s", method, path, w.Code, w.Body)
+	}
+	return w.Body.Bytes()
+}
+
+// send is one sentence typed on the page, with what else the page sends along.
+func (k *talk) send(text string, more map[string]any, via func(*http.Request)) protocol.DispatchCommandParams {
+	k.Helper()
+	body := map[string]any{"prompt": text, "node": "TestNode", "harness": "codex", "thread_id": k.tid}
+	for key, v := range more {
+		body[key] = v
+	}
+	if w := webCall(k.T, k.h, "POST", "/api/v1/chat/send", body, via); w.Code != 200 {
+		k.Fatalf("%s: %d %s", text, w.Code, w.Body)
+	}
+	return k.heard()
+}
+
+func (k *talk) heard() protocol.DispatchCommandParams {
+	k.Helper()
+	cmd := nextDispatch(k.T, k.cmds)
+	if k.tid != "" && cmd.ThreadID != k.tid {
+		k.Fatalf("moved to another conversation: %s", cmd.ThreadID)
+	}
+	k.tid = cmd.ThreadID
+	return cmd
+}
+
+func (k *talk) event(cmd protocol.DispatchCommandParams, kind string, payload map[string]any) {
+	payload["command_id"] = cmd.CommandID
+	raw, _ := json.Marshal(payload)
+	k.h.handleNodeEvent(k.Context(), protocol.NodeEventParams{SessionID: cmd.SessionID, EventType: kind, Payload: raw})
+}
+
+func (k *talk) starts(cmd protocol.DispatchCommandParams) {
+	k.event(cmd, protocol.EventSessionStarted, map[string]any{"cli_session_ref": "native-" + string(cmd.SessionID)})
+}
+
+func (k *talk) runs(cmd protocol.DispatchCommandParams, kind, tool, target, input, output, status string) {
+	k.tools++
+	k.event(cmd, protocol.EventToolCompleted, map[string]any{"id": "call_" + strings.Repeat("i", k.tools), "kind": kind, "tool": tool, "target": target,
+		"input_preview": input, "output_preview": output, "status": status})
+}
+
+func (k *talk) answers(cmd protocol.DispatchCommandParams, text string) {
+	k.starts(cmd)
+	k.event(cmd, protocol.EventAssistantMessage, map[string]any{"text": text})
+	k.event(cmd, protocol.EventSessionCompleted, map[string]any{})
+}
+
+func (k *talk) fails(cmd protocol.DispatchCommandParams, class, message string) {
+	k.starts(cmd)
+	k.event(cmd, protocol.EventSessionError, map[string]any{"error_class": class, "message": message})
+}
+
+func (k *talk) page() []domain.Message {
+	k.Helper()
+	list, err := k.h.store.ListMessages(k.Context(), k.tid, 0)
+	if err != nil {
+		k.Fatal(err)
+	}
+	return list
+}
+
+// told lists what the conversation says about new sessions.
+func (k *talk) told() []string {
+	k.Helper()
+	var lines []string
+	for _, m := range k.page() {
+		if m.SenderType == "system" && strings.Contains(m.Content, "新会话") {
+			lines = append(lines, m.Content)
+		}
+	}
+	return lines
+}
+
+func (k *talk) wantTold(want ...string) {
+	k.Helper()
+	if got := k.told(); !slices.Equal(got, want) {
+		k.Fatalf("the conversation says\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func (k *talk) wantIn(text string, want ...string) {
+	k.Helper()
+	for _, w := range want {
+		if !strings.Contains(text, w) {
+			k.Errorf("missing %q in\n%s", w, text)
+		}
+	}
+}
+
+func (k *talk) wantOut(text string, bad ...string) {
+	k.Helper()
+	for _, b := range bad {
+		if strings.Contains(text, b) {
+			k.Errorf("%q got into\n%s", b, text)
+		}
+	}
+}
+
+const (
+	carried    = "。最初的要求、改过的文件和最近几轮对话已经带过去。"
+	notCarried = "。之前的内容没有带过去。"
+)
+
+// The owner has Codex change a file, one attempt fails, and Claude takes over.
+// Claude has to know the goal, the file, the failure and the last three rounds,
+// but no secret, nothing the owner withdrew and nothing Alex said for itself.
+func TestSwitchingExecutorsHandsOverTheWork(t *testing.T) {
+	k := newTalk(t)
+	const goal = "给导出加上重试，端口用 8080，先别动登录页"
+	k.answers(k.send(goal, nil, nil), "明白，只改导出")
+	k.answers(k.send("现状怎么样", nil, nil), "older answer，现在没有重试")
+
+	work := k.send("加上重试", nil, nil)
+	if work.ResumeRef == "" || work.LedgerBlock != "" {
+		t.Fatalf("an ordinary follow-up was handed something: %+v", work)
+	}
+	k.runs(work, "file", "Read", "docs/only-read.md", "", "", "ok")
+	k.runs(work, "file", "file_change", "export/a.go", `[{"path":"export/a.go","kind":"update"},{"path":"export/b.go","kind":"add"}]`, "", "ok")
+	k.runs(work, "command", "shell", "go test ./export", "go test ./export", "want 3 retries, got 1\nexit status 1", "error")
+	k.runs(work, "command", "shell", "deploy --check", "deploy --check", "DB_PASSWORD=hunter2hunter2 used https://ops:pa55word@db.example", "ok")
+	k.answers(work, "改了 a.go，测试还没过。密钥 sk-exampleexampleexample，登录口令是 correct-horse")
+
+	taken := k.send("顺便告诉你我的门牌号", nil, nil)
+	k.runs(taken, "command", "shell", "grep 1207 address.txt", "", "", "error")
+	k.answers(taken, "门牌号 1207 记住了")
+	k.recall("顺便告诉你我的门牌号")
+	k.answers(k.send("换成指数退避", nil, nil), "已改成指数退避")
+	k.fails(k.send("再跑一次测试", nil, nil), "api_5xx", "503 upstream unavailable")
+
+	taken = k.send("继续改", map[string]any{"harness": "cc"}, nil)
+	if taken.Harness != domain.HarnessCC || taken.ResumeRef != "" {
+		t.Fatalf("not a new Claude session: %+v", taken)
+	}
+	note := taken.LedgerBlock
+	k.wantIn(note, goal, "export/a.go", "export/b.go", "go test ./export", "want 3 retries, got 1", "加上重试", "改了 a.go，测试还没过", "换成指数退避", "已改成指数退避", "再跑一次测试", "中途报错", "执行器从 Codex 换成了 Claude Code")
+	k.wantOut(note, "older answer", "only-read", "sk-example", "correct-horse", "hunter2", "pa55word", "门牌号", "1207", "503 upstream", "继续改", "ses_")
+	k.wantOut(taken.PrefixBlock+taken.UserPrompt, "指数退避")
+	k.wantTold("已换新会话，原因是执行器从 Codex 换成了 Claude Code" + carried)
+	sess, err := k.h.store.GetSession(t.Context(), taken.SessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ledger, _ := json.Marshal(sess.Ledger)
+	k.wantOut(string(ledger), "指数退避")
+	k.answers(taken, "接着改完了，测试过了")
+
+	next := k.send("再加一条日志", map[string]any{"harness": "cc"}, nil)
+	if next.SessionID != taken.SessionID || next.ResumeRef == "" || strings.Contains(next.LedgerBlock, "指数退避") {
+		t.Fatalf("handed over twice: %+v", next)
+	}
+	k.answers(next, "日志加好了")
+
+	where := k.send("现在到哪了", map[string]any{"harness": "cc", "permission_mode": "plan"}, nil)
+	k.wantIn(where.LedgerBlock, goal, "export/a.go", "再跑一次测试", "接着改完了，测试过了", "日志加好了")
+	k.wantOut(where.LedgerBlock, "1207", "hunter2")
+	k.wantTold("已换新会话，原因是执行器从 Codex 换成了 Claude Code"+carried, "已换新会话，原因是换了权限"+carried)
+}
+
+func TestScrubTakesSecretsAndLeavesTheRest(t *testing.T) {
+	const key = "blue-whale-77"
+	for _, text := range []string{
+		"密码是 " + key, "口令：" + key, "登录密钥 `" + key + "`", "验证码为" + key, "password: " + key + "，别外传", "DB_PASSWORD='" + key + "'",
+		`{"api_key":"` + key + `","user":"lin"}`, `{\"token\": \"` + key + `\"}`, "deploy --token " + key + " --dry-run", "curl -H 'Authorization: Basic " + key + "' https://a.example",
+		"postgres://ops:" + key + "@db.example/app", "-----BEGIN RSA PRIVATE KEY-----\n" + key + "\n-----END RSA PRIVATE KEY-----", "-----BEGIN PRIVATE KEY-----\n" + key,
+	} {
+		if got := scrub(text); strings.Contains(got, key) || !strings.Contains(got, "[REDACTED]") {
+			t.Errorf("%s\nbecame %s", text, got)
+		}
+	}
+	for _, token := range []string{"ghp_", "gho_", "github_pat_", "glpat-", "xoxb-", "AKIA", "AIza", "sk-", "Bearer "} {
+		if got := scrub("用这个 " + token + "A1B2C3D4E5F6G7H8I9J0 试试"); strings.Contains(got, "E5F6") || !strings.HasSuffix(got, " 试试") {
+			t.Errorf("%s got through: %s", token, got)
+		}
+	}
+	for _, text := range []string{"密码为空时要报错", "密码：首次登录后再改", "忘记密码的入口放哪", "password reset flow", "token usage is high", `if password == "" {`, "token := next()", "端口用 8080，见 https://a.example:8443/x"} {
+		if got := scrub(text); got != text {
+			t.Errorf("%s\nbecame %s", text, got)
+		}
+	}
+}
+
+func (k *talk) recall(text string) {
+	k.Helper()
+	for _, m := range k.page() {
+		if m.Content != text {
+			continue
+		}
+		if _, err := k.h.store.Writer().ExecContext(k.Context(), "UPDATE messages SET external_msg_id='om_back' WHERE id=?", m.ID); err != nil {
+			k.Fatal(err)
+		}
+		if _, err := k.h.HandleFeishuRecall(k.Context(), "om_back"); err != nil {
+			k.Fatal(err)
+		}
+		return
+	}
+	k.Fatalf("%q was never said", text)
+}
+
+// Whoever may not see what was said before gets nothing of it, and neither does
+// a session that was started to leave something behind. The page says so.
+func TestNothingIsHandedOverWithoutTheRightToSeeIt(t *testing.T) {
+	stranger := func(r *http.Request) { r.RemoteAddr = "192.0.2.3:2345" }
+	settings := func(k *talk, change func(map[string]any)) {
+		k.Helper()
+		var now map[string]any
+		if err := json.Unmarshal(k.call("GET", "/api/v1/settings", nil), &now); err != nil {
+			k.Fatal(err)
+		}
+		change(now)
+		k.call("PUT", "/api/v1/settings", now)
+	}
+	const (
+		noProfile = "原会话里有你的个人档案，这一轮不能用"
+		forgot    = "你改过记忆或个人档案，旧会话里可能还留着删掉的内容"
+	)
 	for _, tc := range []struct {
-		name                          string
-		force, remote, recalled, want bool
+		name string
+		cut  func(*talk)
+		more map[string]any
+		via  func(*http.Request)
+		why  string
+		back func(*talk)
+		// whether the owner's next new session may know the beginning again
+		later bool
 	}{
-		{name: "model switch", want: true}, {name: "start fresh", force: true}, {name: "not a local owner", remote: true}, {name: "withdrawn", recalled: true},
+		{name: "不是本人", via: stranger, why: noProfile, later: true},
+		{name: "关掉了档案共用", why: noProfile, later: true,
+			cut:  func(k *talk) { settings(k, func(s map[string]any) { s["web_enabled"] = false }) },
+			back: func(k *talk) { settings(k, func(s map[string]any) { s["web_enabled"] = true }) }},
+		{name: "点了重新开始", more: map[string]any{"force_new_session": true}, why: "你选了重新开始"},
+		{name: "忘掉一条记忆", why: forgot, cut: func(k *talk) {
+			var saved []struct{ ID string }
+			if err := json.Unmarshal(k.call("GET", "/api/v1/settings/memories", nil), &saved); err != nil || len(saved) != 1 {
+				k.Fatal(saved, err)
+			}
+			k.call("DELETE", "/api/v1/settings/memories?id="+saved[0].ID, nil)
+		}},
+		{name: "忘掉记忆的同时换了执行器", why: forgot, more: map[string]any{"harness": "cc"}, cut: func(k *talk) {
+			var saved []struct{ ID string }
+			if err := json.Unmarshal(k.call("GET", "/api/v1/settings/memories", nil), &saved); err != nil || len(saved) != 1 {
+				k.Fatal(saved, err)
+			}
+			k.call("DELETE", "/api/v1/settings/memories?id="+saved[0].ID, nil)
+		}},
+		{name: "删掉档案里的一行", why: forgot, cut: func(k *talk) {
+			settings(k, func(s map[string]any) { s["style"] = "先给结论" })
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx := t.Context()
-			commands := make(chan protocol.DispatchCommandParams, 3)
-			h, _ := setupFeishuHubWithDispatch(t, newMockFeishuOpenAPI(t), false, commands)
-			defer h.StopFeishu(context.Background())
-			send := func(req SendRequest) protocol.DispatchCommandParams {
-				req.Channel = "web"
-				req.NodeName = "TestNode"
-				req.Harness = domain.HarnessCodex
-				if !tc.remote {
-					req.ownerBinding = webOwner
-				}
-				if _, err := h.Send(ctx, req); err != nil {
-					t.Fatal(err)
-				}
-				select {
-				case cmd := <-commands:
-					return cmd
-				case <-time.After(2 * time.Second):
-					t.Fatal("dispatch timeout")
-				}
-				return protocol.DispatchCommandParams{}
+			k := newTalk(t)
+			k.call("POST", "/api/v1/settings/memories", map[string]string{"title": "蓝鸟", "content": "蓝鸟周五交付"})
+			watched(k)
+			k.answers(k.send("先定下端口用 8080", nil, nil), "端口 8080 记下了")
+			if tc.cut != nil {
+				tc.cut(k)
 			}
-			first := send(SendRequest{Prompt: "生成一个代号", Model: "model-one"})
-			for _, m := range []domain.Message{
-				{SenderType: "assistant", Content: "older response must not travel"},
-				{SenderType: "assistant", Content: "72 星河52 sk-exampleexampleexample", Recalled: tc.recalled},
-				{SenderType: "system", Content: "private system data"},
-			} {
-				m.ThreadID = first.ThreadID
-				m.SessionID = first.SessionID
-				m.Direction = "outbound"
-				if _, err := h.store.AppendMessage(ctx, m); err != nil {
-					t.Fatal(err)
-				}
+			cmd := k.send("接着刚才的", tc.more, tc.via)
+			if cmd.ResumeRef != "" {
+				t.Fatal("went on in the old session")
 			}
-			h.handleNodeEvent(ctx, protocol.NodeEventParams{SessionID: first.SessionID, EventType: protocol.EventSessionCompleted, Payload: json.RawMessage("{}")})
-			second := send(SendRequest{ThreadID: first.ThreadID, Prompt: "把上一条回答中的数字翻倍", Model: "model-two", ForceNewSession: tc.force})
-			if strings.Contains(second.LedgerBlock, "72 星河52") != tc.want {
-				t.Fatal("wrong previous answer at handoff")
+			k.wantOut(cmd.LedgerBlock+cmd.UserPrompt+cmd.PrefixBlock, "8080")
+			k.wantTold("已换新会话，原因是" + tc.why + notCarried)
+			k.answers(cmd, "好的，从头来")
+			if tc.back != nil {
+				tc.back(k)
 			}
-			for _, bad := range []string{"older response", "private system data", "sk-example"} {
-				if strings.Contains(second.LedgerBlock, bad) {
-					t.Fatalf("unexpected data %s", bad)
-				}
+			other := "cc"
+			if cmd.Harness == domain.HarnessCC {
+				other = "codex"
 			}
-			session, err := h.store.GetSession(ctx, second.SessionID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			data, _ := json.Marshal([]any{session.Ledger, second.PrefixBlock, second.UserPrompt})
-			if strings.Contains(string(data), "星河52") {
-				t.Fatal("previous reply leaked outside transient delta")
+			again := k.send("换一个来做", map[string]any{"harness": other}, nil).LedgerBlock
+			k.wantIn(again, "接着刚才的", "好的，从头来")
+			if strings.Contains(again, "8080") != tc.later {
+				t.Errorf("the beginning came back = %v, want %v in\n%s", !tc.later, tc.later, again)
 			}
 		})
 	}
+}
+
+// None of this has to do with the profile. A conversation is the owner's own.
+func TestTheNoteIsOnlyForTheOwner(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		more map[string]any
+		via  func(*http.Request)
+		want string
+		out  string
+	}{
+		{name: "本人", want: "端口 8080 记下了"},
+		{name: "不是本人", via: func(r *http.Request) { r.RemoteAddr = "192.0.2.3:2345" }, out: "8080"},
+		{name: "交给另一个角色", more: map[string]any{"persona": "审稿"}, out: "8080"},
+		{name: "回答撤回了", want: "先定下端口用 8080", out: "记下了"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			k := newTalk(t)
+			k.call("PUT", "/api/v1/settings", map[string]any{"revision": k.revision(), "web_enabled": false})
+			first := k.send("先定下端口用 8080", nil, nil)
+			k.answers(first, "端口 8080 记下了")
+			th, err := k.h.store.GetThread(t.Context(), first.ThreadID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := k.h.store.CreatePersona(t.Context(), domain.Persona{ID: "per_other", AgentID: th.AgentID, Name: "审稿"}); err != nil {
+				t.Fatal(err)
+			}
+			if tc.out == "记下了" {
+				if _, err := k.h.store.Writer().ExecContext(t.Context(), "UPDATE messages SET recalled=1 WHERE sender_type='assistant'"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			more := map[string]any{"harness": "cc"}
+			maps.Copy(more, tc.more)
+			note := k.send("接着刚才的", more, tc.via).LedgerBlock
+			if !strings.Contains(note, tc.want) || tc.out != "" && strings.Contains(note, tc.out) {
+				t.Fatalf("handed over %q", note)
+			}
+		})
+	}
+}
+
+// watched is a profile Alex keeps up to date itself. Any change of such a
+// profile starts new sessions.
+func watched(k *talk) {
+	k.Helper()
+	p, err := k.h.readSettings()
+	if err != nil {
+		k.Fatal(err)
+	}
+	p.Excluded = []string{"visual"}
+	if err = k.h.writeSettings(p); err != nil {
+		k.Fatal(err)
+	}
+}
+
+// Learning something new about the owner, or correcting it, takes nothing away.
+func TestLearningSomethingNewKeepsTheContext(t *testing.T) {
+	for name, learn := range map[string]func(*talk){
+		"档案加了一行": func(k *talk) {
+			p, err := k.h.readSettings()
+			if err != nil {
+				k.Fatal(err)
+			}
+			p.Style += "\n多用表格"
+			k.call("PUT", "/api/v1/settings", p)
+		},
+		"改写了一行": func(k *talk) {
+			p, err := k.h.readSettings()
+			if err != nil {
+				k.Fatal(err)
+			}
+			p.Name = "林小舟"
+			k.call("PUT", "/api/v1/settings", p)
+		},
+		"更正了一条记忆": func(k *talk) {
+			var list []struct{ ID, Revision string }
+			if err := json.Unmarshal(k.call("GET", "/api/v1/settings/knowledge", nil), &list); err != nil || len(list) != 1 {
+				k.Fatal(list, err)
+			}
+			k.call("POST", "/api/v1/settings/knowledge", map[string]string{"action": "correct", "id": list[0].ID, "revision": list[0].Revision, "content": "蓝鸟周四交付"})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			k := newTalk(t)
+			k.call("POST", "/api/v1/settings/memories", map[string]string{"title": "蓝鸟", "content": "蓝鸟周五交付"})
+			watched(k)
+			k.answers(k.send("先定下端口用 8080", nil, nil), "端口 8080 记下了")
+			learn(k)
+			cmd := k.send("接着刚才的", nil, nil)
+			if cmd.ResumeRef != "" {
+				return // nothing was lost in the first place
+			}
+			k.wantIn(cmd.LedgerBlock, "先定下端口用 8080", "端口 8080 记下了")
+			k.wantTold("已换新会话，原因是记忆或个人档案有更新" + carried)
+		})
+	}
+}
+
+func TestEveryMoveHasAReason(t *testing.T) {
+	h := newTestHub(t)
+	last := domain.Session{ID: "ses_1", NodeID: "nod_1", Harness: domain.HarnessCodex, PermissionMode: domain.PermDefault, CWD: ".", Status: domain.SessionCompleted}
+	for want, change := range map[string]func(last, next *domain.Session){
+		"":             func(_, _ *domain.Session) {},
+		"换了设备":         func(_, next *domain.Session) { next.NodeID = "nod_2" },
+		"换了模型或思考强度":    func(_, next *domain.Session) { next.Effort = "high" },
+		"换了权限":         func(_, next *domain.Session) { next.PermissionMode = domain.PermPlan },
+		"换了目录":         func(_, next *domain.Session) { next.CWD = "/srv/app" },
+		"上一轮还没有结束":     func(last, _ *domain.Session) { last.Status = domain.SessionWaitingApproval },
+		"还不能确定上一轮已经停下": func(last, _ *domain.Session) { last.Status = domain.SessionOutcomeUnknown },
+		"执行器从 Codex 换成了 Antigravity": func(_, next *domain.Session) { next.Harness = domain.HarnessAgy },
+	} {
+		from, to := last, last
+		change(&from, &to)
+		if got := whyMoved(h, &from, to); got != want {
+			t.Errorf("says %q, want %q", got, want)
+		}
+	}
+}
+
+// However long the conversation was, the note stays short and keeps the end.
+func TestHandoffNoteStaysShort(t *testing.T) {
+	k := newTalk(t)
+	for range 5 {
+		cmd := k.send("请看这段日志。"+strings.Repeat("\"<日志>\"\n", 900)+"问题在最后一行", nil, nil)
+		for range 12 {
+			k.runs(cmd, "command", "shell", "grep -n "+strings.Repeat("x", 300), "", strings.Repeat("\"<行>\"\n", 400)+"FAIL at the end", "error")
+			k.runs(cmd, "file", "Edit", "src/"+strings.Repeat("深/", 60)+"a.go", "", "", "ok")
+		}
+		k.answers(cmd, "开头。"+strings.Repeat("分析", 1500)+"结论是重试次数不对")
+	}
+	cmd := k.send("继续", map[string]any{"harness": "cc"}, nil)
+	k.wantIn(cmd.LedgerBlock, "请看这段日志", "问题在最后一行", "结论是重试次数不对", "FAIL at the end", "a.go")
+	if n := utf8.RuneCountInString(cmd.LedgerBlock); n > 8200 {
+		t.Fatalf("the note has %d characters", n)
+	}
+}
+
+// A limit moves the work to the other executor by itself. That one gets the
+// same note, and the page says it in one plain line without internal numbers.
+func TestSwitchAtALimitHandsOverTheWork(t *testing.T) {
+	k := newTalk(t)
+	k.call("PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "codex"}, {"harness": "cc"}}, "is_default": true})
+	tier := map[string]any{"tier": "workhorse", "node": nil, "harness": nil}
+	k.answers(k.send("先定下端口用 8080", tier, nil), "端口 8080 记下了")
+	work := k.send("开始改配置", nil, nil)
+	k.runs(work, "file", "file_change", "deploy/app.yaml", `[{"path":"deploy/app.yaml"}]`, "", "ok")
+	k.fails(work, "rate_limit", "429 slow down")
+	moved := k.heard()
+	if moved.Harness != domain.HarnessCC || moved.UserPrompt != "开始改配置" {
+		t.Fatalf("not switched: %+v", moved)
+	}
+	k.wantIn(moved.LedgerBlock, "先定下端口用 8080", "端口 8080 记下了", "deploy/app.yaml", "碰到限流")
+	k.wantTold("已换新会话，原因是 Codex（TestNode）被限流或额度用完了，改由 Claude Code（TestNode）接着做" + carried)
+	var page strings.Builder
+	for _, m := range k.page() {
+		if m.SenderType == "system" {
+			page.WriteString(m.Content)
+		}
+	}
+	k.wantOut(page.String(), "ses_", "nod_", "Ledger")
+
+	// The sentence it repeated for the other executor was said once.
+	k.answers(moved, "配置改好了")
+	later := k.send("接着说", map[string]any{"harness": "cc", "permission_mode": "plan"}, nil).LedgerBlock
+	if strings.Count(later, "开始改配置") != 1 || !strings.Contains(later, "配置改好了") {
+		t.Fatalf("handed over %s", later)
+	}
+}
+
+// The program never got to open the conversation, so it knows nothing of what
+// the owner said there. The next sentence has to bring it along.
+func TestSentenceThatNeverArrivedIsNotLost(t *testing.T) {
+	k := newTalk(t)
+	first := k.send("先定下端口用 8080", nil, nil)
+	k.event(first, protocol.EventSessionError, map[string]any{"error_class": "not_run", "message": "codex is not installed"})
+	next := k.send("继续", nil, nil)
+	if next.SessionID != first.SessionID {
+		t.Fatalf("started another session: %+v", next)
+	}
+	k.wantIn(next.LedgerBlock, "先定下端口用 8080")
+	k.wantTold()
+}
+
+// What is handed over may be private, so a waiting turn does not keep a copy.
+func TestHandoffNoteIsNotKept(t *testing.T) {
+	k := newTalk(t)
+	k.call("PUT", "/api/v1/settings", map[string]any{"revision": k.revision(), "web_enabled": false})
+	k.answers(k.send("先定下端口用 8080", nil, nil), "端口 8080 记下了")
+	oneAtATime(t, k.h)
+	busy := &talk{T: t, h: k.h, cmds: k.cmds}
+	busy.send("另一件事", nil, nil)
+	w := webCall(t, k.h, "POST", "/api/v1/chat/send", map[string]any{"prompt": "继续", "node": "TestNode", "harness": "cc", "thread_id": k.tid}, nil)
+	var res SendResult
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &res) != nil || !res.Queued {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	var kept string
+	if err := k.h.store.Reader().QueryRowContext(t.Context(), "SELECT queue_json FROM instructions WHERE session_id=?", res.SessionID).Scan(&kept); err != nil {
+		t.Fatal(err)
+	}
+	if kept != "" {
+		t.Fatalf("a restart would send this turn without what it was handed: %s", kept)
+	}
+}
+
+// Feishu has no page with system lines, so the reply itself says it, and only
+// where the owner is alone.
+func TestFeishuReplySaysWhyThereIsANewSession(t *testing.T) {
+	for _, tc := range []struct {
+		name, kind string
+		live       bool
+		want       bool
+	}{{"私聊", "p2p", false, true}, {"私聊看过程", "p2p", true, true}, {"群聊", "group", false, false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			mock := newMockFeishuOpenAPI(t)
+			h, client := setupFeishuLiveHub(t, mock, tc.live)
+			defer h.StopFeishu(context.Background())
+			th, sess := seedWarmDM(t, h, domain.SessionCompleted, time.Minute)
+			target := FeishuReplyTarget{ChatID: "oc_dm", OriginMessageID: "om_1", ChatType: tc.kind, Restricted: tc.kind != "p2p"}
+			h.feishuLive.StartTurn(t.Context(), client, SendResult{ThreadID: th.ID, SessionID: sess.ID, Harness: domain.HarnessCC, Notice: "已换新会话，原因是换了权限" + carried}, target, tc.live, "")
+			h.feishuLive.OnAssistantMessage(th.ID, sess.ID, "接着改完了")
+			h.feishuLive.OnSessionTerminal(th.ID, sess.ID, FeishuTurnStateCompleted, "")
+			waitForCondition(t, 5*time.Second, func() bool { return h.feishuLive.findTurn(th.ID, sess.ID) == nil }, "the reply")
+			var last string
+			for _, call := range mock.snapshotCalls() {
+				if strings.Contains(call.Body, "接着改完了") {
+					last = call.Body
+				}
+			}
+			if last == "" || strings.Contains(last, "原因是换了权限") != tc.want {
+				t.Fatalf("says why = %v, want %v: %s", !tc.want, tc.want, last)
+			}
+			if !strings.Contains(strings.ReplaceAll(last, `\`, ""), `"summary":{"content":"接着改完了`) {
+				t.Fatalf("the phone does not show the answer first: %s", last)
+			}
+		})
+	}
+}
+
+// forgets reports whether what happens counts as the owner taking something back.
+func forgets(t *testing.T, h *Hub, do func()) bool {
+	t.Helper()
+	at := func() time.Time {
+		last, err := h.gateway.sag2().ForgottenAt(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return last
+	}
+	before := at()
+	time.Sleep(2 * time.Millisecond)
+	do()
+	return at().After(before)
+}
+
+func (k *talk) revision() string {
+	k.Helper()
+	p, err := k.h.readSettings()
+	if err != nil {
+		k.Fatal(err)
+	}
+	return p.Revision
 }

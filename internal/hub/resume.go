@@ -22,16 +22,6 @@ func atRest(h *Hub, last domain.Session) bool {
 	return false
 }
 
-// canResume decides whether the next turn goes on in the session a conversation
-// used last. An executor cannot carry a session over to another device, program,
-// permission or directory, and changing the model midway is not proven yet.
-func canResume(h *Hub, last *domain.Session, next domain.Session) bool {
-	return last != nil && atRest(h, *last) &&
-		last.NodeID == next.NodeID && last.Harness == next.Harness &&
-		last.Model == next.Model && last.Effort == next.Effort &&
-		last.PermissionMode == next.PermissionMode && last.CWD == next.CWD
-}
-
 // saidAt names the entry whose owner rights a turn has. They shape what a session
 // starts with, so a turn handed to another executor needs the ones it was said
 // with, or the owner's next word there would have to start yet another session.
@@ -49,12 +39,12 @@ const openedNot = "1"
 
 func noResumeKey(id domain.SessionID) string { return "no-resume:" + string(id) }
 
-func givenUp(ctx context.Context, h *Hub, id domain.SessionID) (bool, error) {
+func givenUp(ctx context.Context, h *Hub, id domain.SessionID) (string, error) {
 	why, err := h.store.GetSystemState(ctx, noResumeKey(id))
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
+	if errors.Is(err, sql.ErrNoRows) || why == openedNot {
+		return "", nil
 	}
-	return why != "" && why != openedNot, err
+	return why, err
 }
 
 func noteOpened(h *Hub, id domain.SessionID) {

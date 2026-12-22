@@ -106,7 +106,7 @@ func (h *Hub) rehydrateQueue(ctx context.Context, d store.Delivery, th domain.Th
 		if err != nil || m.Status != domain.MissionActive || it.Advance != nil && (it.Advance.State == "paused" || m.CurrentRevisionNo != it.Advance.Revision) {
 			return QueuedTurn{}, fmt.Errorf("目标已暂停或更改")
 		}
-		p.LedgerBlock, _ = h.turnDelta(ctx, sess, p.ResumeRef != "", ownerContext{}, m.Ledger, "", false)
+		p.LedgerBlock, _ = h.turnDelta(ctx, sess, p.ResumeRef != "", ownerContext{}, m.Ledger, "")
 	}
 	if !h.restoreObservation(ctx, d, th, &p) {
 		return QueuedTurn{}, fmt.Errorf("排队期间项目范围已变化，请核对")

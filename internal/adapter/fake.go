@@ -30,6 +30,7 @@ type fakeSessionState struct {
 //   - [FAKE:429]            -> emits session.error with ErrRateLimit
 //   - [FAKE:503]            -> streams half a reply, then emits session.error with ErrAPI5xx
 //   - [FAKE:RECALL]         -> repeats every prompt this native session has heard
+//   - [FAKE:NOTE]           -> repeats what the Hub handed over along with this prompt
 //   - [FAKE:OVERSIZE]       -> emits >4000-token output (tests bounded report truncation)
 //   - [FAKE:SLOW]           -> waits for Steer or Interrupt or short timeout
 //   - [FAKE:ECHO_ENV]       -> returns CleanEnv keys back as output (tests Zero ENV secret isolation)
@@ -152,6 +153,9 @@ func (f *FakeAdapter) runTurn(ctx context.Context, st *fakeSessionState, req pro
 	switch {
 	case strings.Contains(p, "[FAKE:RECALL]"):
 		outText = "听到过：" + heard
+
+	case strings.Contains(p, "[FAKE:NOTE]"):
+		outText = "带来的记录：" + req.LedgerBlock
 
 	case strings.Contains(p, "[FAKE:ECHO_ENV]"):
 		outText = "CLEAN_ENV=" + strings.Join(req.CleanEnv, ";")

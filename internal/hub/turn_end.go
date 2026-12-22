@@ -160,24 +160,13 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 }
 
 func (h *Hub) attemptQuotaHandoff(ctx context.Context, th domain.Thread, oldSess domain.Session, input turnInput) {
+	if input.text == "" {
+		return // the Hub restarted since, and nobody can say what to ask the other one
+	}
 	node, cand, _, err := h.resolveTierCandidateExcluding(ctx, oldSess.Tier, "", "", input.labels, oldSess.NodeID, oldSess.Harness, domain.Session{})
 	if err != nil {
 		return
 	}
-	if input.text == "" {
-		input.text = "Continue from the previous session WorkingStateLedger after quota exhaustion."
-	}
-	notice := fmt.Sprintf("检测到 %s (%s) 触发配额/限流保护，已暂停旧会话 %s，自动切换至 %s (%s · %s) 并交接 WorkingStateLedger 续跑。",
-		oldSess.Harness, oldSess.NodeID, oldSess.ID, cand.Harness, node.Name, cand.Model)
-	_, _ = h.store.AppendMessage(ctx, domain.Message{
-		ChatID:     th.ChatID,
-		ThreadID:   th.ID,
-		SessionID:  oldSess.ID,
-		SenderType: "system",
-		SenderID:   "hub",
-		Direction:  "outbound",
-		Content:    notice,
-	})
 	scopes := oldSess.ScopeRoots
 	if slices.Equal(scopes, []string{oldSess.CWD}) {
 		scopes = nil // what Send adds by itself; given explicitly it means a narrower task
@@ -201,8 +190,7 @@ func (h *Hub) attemptQuotaHandoff(ctx context.Context, th domain.Thread, oldSess
 		ownerBinding:         input.ownerBinding,
 		remoteWebOwner:       input.remoteWebOwner,
 		saidAt:               input.saidAt,
-		ForceNewSession:      true,
-		HandoffFromSessionID: oldSess.ID,
+		executorSwitchReason: limitReason(ctx, h, oldSess, node, cand.Harness),
 	})
 	if sendErr != nil {
 		return

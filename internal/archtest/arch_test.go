@@ -77,7 +77,7 @@ func TestLayerImportBoundaries(t *testing.T) {
 // Both limits are the size on the day they were set. Lower them when code moves
 // out. Raising one takes a commit of its own that says why.
 const (
-	maxServerLines = 2812
+	maxServerLines = 2805
 	maxHubMethods  = 293
 )
 

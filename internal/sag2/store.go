@@ -73,6 +73,12 @@ END;
 CREATE TRIGGER IF NOT EXISTS sag2_remove AFTER DELETE ON sag2_docs BEGIN
  INSERT OR REPLACE INTO sag2_generation VALUES (1,hex(randomblob(16)));
 END;
+-- When something was last taken out. A database from before this was kept cannot
+-- tell, so what it knows until now counts as forgotten.
+INSERT OR IGNORE INTO sag2_generation VALUES (2,strftime('%Y-%m-%dT%H:%M:%fZ','now'));
+CREATE TRIGGER IF NOT EXISTS sag2_forgotten AFTER DELETE ON sag2_docs BEGIN
+ INSERT OR REPLACE INTO sag2_generation VALUES (2,strftime('%Y-%m-%dT%H:%M:%fZ','now'));
+END;
 CREATE INDEX IF NOT EXISTS idx_sag2_docs_agent_vis ON sag2_docs(agent_id, status, visibility_rank);
 CREATE INDEX IF NOT EXISTS idx_sag2_links_src ON sag2_links(src_doc_id, visibility_rank);
 `
@@ -204,6 +210,21 @@ func (idx *Index) Generation(ctx context.Context) (string, error) {
 		token = domain.ComputeHash(token, fmt.Sprint(elapsed))
 	}
 	return token, nil
+}
+
+// ForgottenAt is when a document was last removed, not replaced or corrected.
+func (idx *Index) ForgottenAt(ctx context.Context) (time.Time, error) {
+	var at string
+	if err := idx.reader.QueryRowContext(ctx, "SELECT revision FROM sag2_generation WHERE id=2").Scan(&at); err != nil {
+		return time.Time{}, err
+	}
+	return time.Parse(time.RFC3339Nano, at)
+}
+
+// NoteForgotten counts what was removed elsewhere as forgotten here too.
+func (idx *Index) NoteForgotten(ctx context.Context) error {
+	_, err := idx.writer.ExecContext(ctx, "INSERT OR REPLACE INTO sag2_generation VALUES (2,strftime('%Y-%m-%dT%H:%M:%fZ','now'))")
+	return err
 }
 
 func (idx *Index) Close() error {

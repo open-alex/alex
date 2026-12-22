@@ -24,8 +24,8 @@ import (
 // own, adds a sentence only to the conversation it was handed, and refuses a
 // number it does not know. The numbers contain a 429, as any of them may.
 // "opens" lists the number it was started with every time, "turns" the number
-// every sentence arrived with, and "mood" is how the model service behaves right
-// now, for all of them or for one.
+// every sentence arrived with, "told" is all it was handed along with them, and
+// "mood" is how the model service behaves right now, for all of them or for one.
 const standInCLI = `#!/bin/sh
 cd 'DIR' || exit 9
 name=$(basename "$0")
@@ -50,6 +50,7 @@ codex)
 			if open "$given"; then echo '{"id":2,"result":{"thread":{"id":"'$ref'"}}}'
 			else echo '{"id":2,"error":{"message":"no rollout found for thread id '$given'"}}'; fi ;;
 		*'"turn/start"'*)
+			printf '%s\n' "$line" >>told
 			ref=$(field threadId)
 			heard "$(field text)"
 			echo '{"method":"turn/started","params":{"turn":{"id":"tu"}}}'
@@ -65,10 +66,12 @@ codex)
 	done ;;
 *)
 	for word; do
+		case $word in *alex-context-*) cat "$(printf '%s' "$word" | sed "s/.*cat '\([^']*\)'.*/\1/")" >>told ;; esac
 		case $last in --resume|--session) given=$word ;; esac
 		last=$word
 	done
 	[ "$name" = pi ] && last=$(cat)
+	printf '%s\n' "$last" >>told
 	open "$given" || { echo "No conversation found with session ID: $given" >&2; exit 1; }
 	case $name in
 	claude) echo '{"type":"system","subtype":"init","session_id":"'$ref'"}' ;;
@@ -374,6 +377,20 @@ func TestLostConversationIsGivenUpAfterTwoTries(t *testing.T) {
 		}
 		if got := s.turns(); len(got) != 3 || got[1] == old || got[2] != got[1] {
 			s.Fatalf("sentences went to %v", got)
+		}
+		// The new one has only the hand-over note to know the port from.
+		told := strings.ReplaceAll(strings.Join(s.read("told"), " "), `\`, "")
+		if strings.Count(told, `"用户":"先定下端口用 8080"`) != 1 {
+			s.Fatalf("the new conversation was told %s", told)
+		}
+		why := 0
+		for _, m := range openThread(s.T, s.hub.Load(), first.ThreadID).Messages {
+			if m.SenderType == "system" && m.Content == "已换新会话，原因是原会话连着两次打不开"+carried {
+				why++
+			}
+		}
+		if why != 1 || third.Notice == "" {
+			s.Fatalf("the reason is given %d times, %q in the reply", why, third.Notice)
 		}
 	}
 	forEachExecutor(t, check)

@@ -145,6 +145,7 @@ test("终端接管后禁止继续发消息，强制新会话后恢复", async ({
   await button(page, "强制开启新会话").click();
   await chat(page, "恢复网页操作");
   expect(await session()).not.toBe(before);
+  await expect(page.locator("[data-system-notice]").last()).toHaveText("已换新会话，原因是你选了重新开始。之前的内容没有带过去。");
 });
 
 test("已失效的对话链接不允许往未知会话派发", async ({ page }) => {

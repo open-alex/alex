@@ -70,12 +70,12 @@ export default class RequiredFlows {
       "projects.spec.js": 5,
       "resources.spec.js": 8,
       "workspace.spec.js": 18,
-      "owner-words.spec.js": 10,
+      "owner-words.spec.js": 11,
       "approval-away.spec.js": 3,
       "owner-notice.spec.js": 4,
       "域名 chat.spec.js": 5,
       "域名 conversation.spec.js": 12,
-      "域名 owner-words.spec.js": 10,
+      "域名 owner-words.spec.js": 11,
       "域名 feishu-access.spec.js": 6,
     };
     const missing = Object.keys(required).filter(

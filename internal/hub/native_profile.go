@@ -369,7 +369,10 @@ func (h *Hub) nativeHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.Revision++
-	if e = h.saveNative(ctx, s); e != nil {
+	if slices.Contains([]string{"clear", "revoke", "reject", "forget"}, in.Action) {
+		e = noteForgotten(ctx, h)
+	}
+	if e = errors.Join(e, h.saveNative(ctx, s)); e != nil {
 		http.Error(w, "保存画像失败", 500)
 		return
 	}

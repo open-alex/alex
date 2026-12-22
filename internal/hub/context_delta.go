@@ -20,7 +20,7 @@ func contextKey(sess domain.Session) string {
 	return "turn_context:" + string(sess.ID) + ":" + domain.ComputeHash(sess.CLISessionRef)
 }
 
-func (h *Hub) turnDelta(ctx context.Context, sess domain.Session, resume bool, owner ownerContext, ledger domain.WorkingStateLedger, answer string, handoff bool) (string, string) {
+func (h *Hub) turnDelta(ctx context.Context, sess domain.Session, resume bool, owner ownerContext, ledger domain.WorkingStateLedger, note string) (string, string) {
 	var previous contextStamp
 	if resume && (sess.Status == domain.SessionCompleted || sess.Status == domain.SessionRunning) && sess.CLISessionRef != "" {
 		if raw, err := h.store.GetSystemState(ctx, contextKey(sess)); err == nil {
@@ -29,21 +29,14 @@ func (h *Hub) turnDelta(ctx context.Context, sess domain.Session, resume bool, o
 	}
 	next := previous
 	var parts []string
-	if ledger.MissionID != "" || handoff || answer != "" {
-		// ActiveTask for a normal handoff is already the current user message.
-		if ledger.MissionID == "" {
-			ledger.ActiveTask = ""
-		}
+	if ledger.MissionID != "" {
 		rendered, _ := ledger.RenderBounded()
-		if ledger.MissionID != "" {
-			next.Mission = domain.ComputeHash(rendered)
-		}
-		if handoff || answer != "" || next.Mission != previous.Mission {
+		if next.Mission = domain.ComputeHash(rendered); next.Mission != previous.Mission {
 			parts = append(parts, "[LEDGER] "+rendered)
 		}
 	}
-	if answer != "" {
-		parts = append(parts, answer)
+	if note != "" {
+		parts = append(parts, note)
 	}
 	if owner.Profile != "" {
 		next.Profile = domain.ComputeHash(string(sess.ID), owner.Profile)

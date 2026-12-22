@@ -94,7 +94,10 @@ func (h *Hub) reviewPreference(w http.ResponseWriter, r *http.Request, id domain
 	if active != (q.Action == "accept") {
 		s.ProfileVersion = domain.NewID("pref")
 	}
-	if h.savePatrol(ctx, id, s) != nil {
+	if q.Action == "revoke" {
+		e = noteForgotten(ctx, h)
+	}
+	if e != nil || h.savePatrol(ctx, id, s) != nil {
 		http.Error(w, "保存决定失败", http.StatusServiceUnavailable)
 		return
 	}

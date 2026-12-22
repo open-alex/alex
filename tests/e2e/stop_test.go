@@ -40,7 +40,7 @@ func TestStopFollowsTheConversationToItsDevice(t *testing.T) {
 	}
 	sb.WaitThreadStatus(first.ThreadID, "completed")
 	msgs, err := sb.Store.ListMessages(sb.Ctx, first.ThreadID, 20)
-	if err != nil || len(msgs) != 6 || msgs[3].Content != "已停止。" || !strings.Contains(msgs[5].Content, "换个做法") {
+	if err != nil || len(msgs) != 7 || !strings.HasPrefix(msgs[3].Content, "已换新会话，原因是换了设备。") || msgs[4].Content != "已停止。" || !strings.Contains(msgs[6].Content, "换个做法") {
 		t.Fatalf("%+v %v", msgs, err)
 	}
 }

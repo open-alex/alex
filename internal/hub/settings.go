@@ -281,7 +281,10 @@ func (h *Hub) settingsHandler(w http.ResponseWriter, r *http.Request) {
 				p.binding = binding
 			}
 		}
-		if err := h.writeSettings(p); err != nil {
+		if profileLoses(current, p) {
+			err = noteForgotten(ctx, h)
+		}
+		if err = errors.Join(err, h.writeSettings(p)); err != nil {
 			http.Error(w, "保存失败，请检查档案目录", http.StatusInternalServerError)
 			return
 		}

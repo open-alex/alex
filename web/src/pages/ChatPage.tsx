@@ -1038,23 +1038,6 @@ export function ChatPage() {
                 </div>
               ) : (
                 <>
-                  {sess?.HandoffFromSessionID && (
-                    <Card className="p-3">
-                      <div className="flex items-start gap-2.5 text-[12.5px]">
-                        <Info
-                          className="mt-0.5 size-4 shrink-0 text-[var(--working-fg)]"
-                          strokeWidth={1.75}
-                        />
-                        <div className="min-w-0 flex-1">
-                          <div className="font-medium text-[var(--ink)]">已切换到新会话</div>
-                          <div className="mt-0.5 text-[12px] text-[var(--ink-2)]">
-                            来源 <code className="font-mono text-[11px]">{sess.HandoffFromSessionID}</code>（保留任务摘要，完整历史可在上方查看）。
-                          </div>
-                        </div>
-                      </div>
-                    </Card>
-                  )}
-
                   {isOrphan && (
                     <Card className="p-3.5" data-orphan-banner>
                       <div className="flex flex-wrap items-start justify-between gap-3">

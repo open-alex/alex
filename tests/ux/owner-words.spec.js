@@ -151,6 +151,29 @@ for (const [what, second] of [
   });
 }
 
+test("定好方案后改成只读再问，新会话接得上，对话里写明为什么换", async ({ page }) => {
+  await say(page, "数据库密码轮换方案定为 A，登录密钥是 blue-whale-77");
+  await expect(page.getByText(/^\[fake.*方案定为 A/)).toBeVisible();
+  const notice = page.locator("[data-system-notice]");
+  await expect(notice).toHaveCount(0);
+  await page.locator("[data-perm-trigger]").click();
+  await page.locator('[data-perm-option="plan"]').click();
+  await follow(page, "现在到哪了 [FAKE:NOTE]");
+  const answer = page.getByText(/^带来的记录：/);
+  await expect(answer).toContainText("方案定为 A");
+  await expect(answer).not.toContainText("blue-whale");
+  await expect(notice).toHaveText("已换新会话，原因是换了权限。最初的要求、改过的文件和最近几轮对话已经带过去。");
+  await expect(page.locator("main").getByText(/ses_\w/)).toHaveCount(0);
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(notice).toBeInViewport();
+    await capture(page, "moved-" + width);
+  }
+  await follow(page, "接着说 [FAKE:NOTE]");
+  await expect(page.getByText(/^带来的记录：/).last()).not.toContainText("方案定为 A");
+  await expect(notice).toHaveCount(1);
+});
+
 test("说过的话，用里面的词能搜回来", async ({ page }) => {
   await say(page, "请先回滚再部署 v0.2 的 foo-bar");
   await expect(reply(page, "请先回滚再部署 v0.2 的 foo-bar")).toBeVisible();

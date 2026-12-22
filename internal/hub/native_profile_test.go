@@ -10,12 +10,13 @@ import (
 
 func TestNativeProfileRevoke(t *testing.T) {
 	h := newTestHub(t)
+	h.cfg.HomeDir = t.TempDir()
 	ctx := t.Context()
 	ag, _, err := h.EnsureDefaults(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.cfg.HomeDir = t.TempDir()
+	defer func() { _ = h.gateway.sag2().Close() }()
 	if err = h.writeSettings(personalSettings{Web: true, Name: "owner"}); err != nil {
 		t.Fatal(err)
 	}
@@ -44,16 +45,23 @@ func TestNativeProfileRevoke(t *testing.T) {
 		}
 		return result
 	}
-	removed := post("revoke", "b/codex", 0, 200)
+	var removed, cleared nativeJob
+	if !forgets(t, h, func() { removed = post("revoke", "b/codex", 0, 200) }) {
+		t.Fatal("old sessions may still pass it on")
+	}
 	if strings.Contains(h.ownerProfile(webOwner), "界面设计与交互体验") || len(removed.Sources) != 1 || removed.Findings[0].Support != 1 || removed.Reviewed {
 		t.Fatal("not withdrawn")
 	}
 	post("pin", "frontend", 0, 409)
-	post("pin", "frontend", 1, 200)
+	if forgets(t, h, func() { post("pin", "frontend", 1, 200) }) {
+		t.Fatal("confirming it took something away")
+	}
 	if !strings.Contains(h.ownerProfile(webOwner), "界面设计与交互体验") {
 		t.Fatal("pin")
 	}
-	cleared := post("forget", "frontend", 2, 200)
+	if !forgets(t, h, func() { cleared = post("forget", "frontend", 2, 200) }) {
+		t.Fatal("old sessions may still pass it on")
+	}
 	if len(cleared.Findings) != 0 || strings.Contains(h.ownerProfile(webOwner), "界面设计与交互体验") {
 		t.Fatal("forget")
 	}
