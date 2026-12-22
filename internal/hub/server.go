@@ -1808,7 +1808,7 @@ func (h *Hub) Handler() http.Handler {
 			http.Error(w, "prompt required", http.StatusBadRequest)
 			return
 		}
-		res, err := h.submitWeb(r, req, req.AutoRoute && req.ThreadID == "")
+		res, err := h.submitWeb(r.WithContext(context.WithoutCancel(r.Context())), req, req.AutoRoute && req.ThreadID == "") // refreshing the page must not drop what it sent
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
@@ -1829,7 +1829,7 @@ func (h *Hub) Handler() http.Handler {
 			http.Error(w, "prompt required", http.StatusBadRequest)
 			return
 		}
-		res, err := h.submitWeb(r, req, true)
+		res, err := h.submitWeb(r.WithContext(context.WithoutCancel(r.Context())), req, true)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return

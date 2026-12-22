@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -120,6 +121,9 @@ func (g *PrivateWeb) check(w http.ResponseWriter, r *http.Request) (*http.Reques
 	cookie, err := r.Cookie(ownerCookieName)
 	if err != nil || !g.access.Session(r.Context(), cookie.Value, now) {
 		if r.Method == http.MethodGet && (p == "/" || (!strings.HasPrefix(p, "/api/") && strings.Contains(r.Header.Get("Accept"), "text/html"))) {
+			if loginView.MatchString(r.URL.RawQuery) {
+				p += "?" + r.URL.RawQuery
+			}
 			g.loginScreen(w, http.StatusOK, false, p)
 		} else {
 			w.Header().Set("X-Alex-Access", "session-expired")
@@ -147,14 +151,28 @@ func (g *PrivateWeb) check(w http.ResponseWriter, r *http.Request) (*http.Reques
 	return r.WithContext(context.WithValue(r.Context(), webOwnerKey{}, true)), true
 }
 
+// One record on a page that has them. Without dots, slashes, percent signs or
+// colons in the ID, the match can neither leave this origin nor climb a path.
+var loginRecord = regexp.MustCompile(`^/(c|missions|projects|nodes)/[A-Za-z0-9_-]+$`)
+
+// What the page was showing, under the same rule for the value: a settings section,
+// a proposal to confirm, one reply, one repository or one kind of progress.
+var loginView = regexp.MustCompile(`^(section|draft|reply|repo|show)=[A-Za-z0-9_-]+$`)
+
 // Keep login redirects to known pages. Never echo arbitrary URLs or queries.
-func loginDestination(path string) string {
-	switch path {
-	case "/knowledge", "/settings", "/c", "/projects", "/repositories", "/progress", "/missions", "/automations", "/channels", "/nodes", "/models", "/telemetry":
-		return path
-	default:
+func loginDestination(to string) string {
+	path, view, ok := strings.Cut(to, "?")
+	if ok && !loginView.MatchString(view) {
 		return "/"
 	}
+	switch path {
+	case "/knowledge", "/settings", "/c", "/projects", "/repositories", "/progress", "/missions", "/automations", "/channels", "/nodes", "/models", "/telemetry":
+		return to
+	}
+	if loginRecord.MatchString(path) {
+		return to
+	}
+	return "/"
 }
 
 func (g *PrivateWeb) login(w http.ResponseWriter, r *http.Request, now time.Time) {

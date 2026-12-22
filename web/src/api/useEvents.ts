@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { checkLogin } from "./webAccess";
 
 const EVENT_QUERY_KEYS: Record<string, string[]> = {
   "node.updated": ["nodes", "node", "status", "tiers"],
@@ -32,7 +33,7 @@ const EVENT_QUERY_KEYS: Record<string, string[]> = {
 };
 
 const STREAM_EVENTS = new Set(["ready", "assistant.delta", "tool.started", "tool.completed", "session.activity", "assistant.message", "session.completed", "session.error"]);
-const EVENT_NAMES = new Set([...Object.keys(EVENT_QUERY_KEYS), ...STREAM_EVENTS]);
+const EVENT_NAMES = new Set([...Object.keys(EVENT_QUERY_KEYS), ...STREAM_EVENTS, "ping"]);
 type StreamHandler = (type: string, payload: Record<string, unknown>) => void;
 const subscribers = new Set<StreamHandler>();
 
@@ -41,49 +42,103 @@ export function subscribeToStream(handler: StreamHandler) {
   return () => { subscribers.delete(handler); };
 }
 const INVALIDATE_DEBOUNCE_MS = 180;
+const RETRY_MIN_MS = 1000;
+const RETRY_MAX_MS = 30_000;
+// Hub 每 15 秒发一次 ping。手机切后台、换网络时连接会断得没有任何信号，只能靠太久没动静来发现。
+const QUIET_MS = 35_000;
 
-/** Subscribes to Hub SSE `/api/v1/events` and coalesces scoped query invalidations. */
+/**
+ * Subscribes to Hub SSE `/api/v1/events` and coalesces scoped query invalidations.
+ * 断线后自己重连：浏览器收到 502 会永久关掉连接，所以不靠它自带的重连。
+ */
 export function useHubEvents(): void {
   const qc = useQueryClient();
   useEffect(() => {
-    const es = new EventSource("/api/v1/events");
-    const timers = new Map<string, number>();
+    let es: EventSource | undefined;
+    let timer = 0; // 连着时等太久没动静，断开后等下一次重连
+    let round = 0; // 核对登录要等一会儿，期间又重连过的旧一轮作废
+    let delay = RETRY_MIN_MS;
+    let hiddenAt = 0;
+    let missed = false;
+    const refreshes = new Map<string, number>();
 
     const scheduleKey = (key: string) => {
-      if (timers.has(key)) return;
+      if (refreshes.has(key)) return;
       const tid = window.setTimeout(() => {
-        timers.delete(key);
+        refreshes.delete(key);
         void qc.invalidateQueries({ queryKey: [key] });
       }, INVALIDATE_DEBOUNCE_MS);
-      timers.set(key, tid);
+      refreshes.set(key, tid);
     };
 
-    const listeners: Array<[string, (event: Event) => void]> = [];
-    for (const name of EVENT_NAMES) {
+    const onEvent = (event: Event) => {
+      const name = event.type;
+      heard();
+      if (name === "ready") {
+        if (missed) void qc.invalidateQueries();
+        missed = false;
+      }
+      // 刚接上就断的不算恢复，撑到第一次 ping 才把间隔调回最短，不然会一直每秒重读一遍。
+      if (name === "ping") delay = RETRY_MIN_MS;
       const keys = EVENT_QUERY_KEYS[name];
-      const handler = (event: Event) => {
-        for (const k of keys ?? []) scheduleKey(k);
-        if (keys?.some(k => ["missions", "threads", "approvals", "triggers"].includes(k))) scheduleKey("progress");
-        if (!STREAM_EVENTS.has(name) || !subscribers.size) return;
-        let payload;
-        try { payload = JSON.parse((event as MessageEvent<string>).data); }
-        catch { return; }
-        if (payload && typeof payload === "object") {
-          for (const fn of subscribers) fn(name, payload);
-        }
-      };
-      es.addEventListener(name, handler);
-      listeners.push([name, handler]);
-    }
+      for (const k of keys ?? []) scheduleKey(k);
+      if (keys?.some(k => ["missions", "threads", "approvals", "triggers"].includes(k))) scheduleKey("progress");
+      if (!STREAM_EVENTS.has(name) || !subscribers.size) return;
+      let payload;
+      try { payload = JSON.parse((event as MessageEvent<string>).data); }
+      catch { return; }
+      if (payload && typeof payload === "object") {
+        for (const fn of subscribers) fn(name, payload);
+      }
+    };
+
+    const heard = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(lost, QUIET_MS);
+    };
+    const close = () => {
+      round++;
+      window.clearTimeout(timer);
+      es?.close();
+    };
+    const lost = () => {
+      close();
+      missed = true;
+      timer = window.setTimeout(connect, delay);
+      delay = Math.min(delay * 2, RETRY_MAX_MS);
+    };
+    const connect = async () => {
+      close();
+      if (missed) {
+        const mine = round;
+        const login = await checkLogin();
+        if (mine !== round || login === "expired") return;
+        if (login === "down") return lost();
+      }
+      es = new EventSource("/api/v1/events");
+      for (const name of EVENT_NAMES) es.addEventListener(name, onEvent);
+      es.onerror = lost;
+      heard();
+    };
+    const reconnect = () => {
+      missed = true;
+      delay = RETRY_MIN_MS;
+      void connect();
+    };
+    // 按切走多久来判断，不按多久没收到消息：积压的消息醒来那一刻才送到，看着像连接还活着。
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") hiddenAt = Date.now();
+      else if (es?.readyState !== EventSource.OPEN || Date.now() - hiddenAt > QUIET_MS) reconnect();
+    };
+
+    void connect();
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("online", reconnect);
     return () => {
-      for (const [name, handler] of listeners) {
-        es.removeEventListener(name, handler);
-      }
-      for (const tid of timers.values()) {
-        window.clearTimeout(tid);
-      }
-      timers.clear();
-      es.close();
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("online", reconnect);
+      close();
+      for (const tid of refreshes.values()) window.clearTimeout(tid);
     };
   }, [qc]);
 }

@@ -2,6 +2,7 @@ export type Access = {
   remote: boolean;
   can_write?: boolean;
   owner_session?: boolean;
+  expired?: boolean;
   id?: string;
   role?: string;
 };
@@ -21,16 +22,20 @@ function headersFor(identity: Credential, headers?: HeadersInit) {
   return next;
 }
 
-async function check(
-  identity?: Credential,
-  signal?: AbortSignal,
-): Promise<Access> {
-  const res = await fetch("/api/v1/web/access", {
+function ask(identity?: Credential, signal?: AbortSignal) {
+  return fetch("/api/v1/web/access", {
     headers: identity ? headersFor(identity) : undefined,
     cache: "no-store",
     redirect: "error",
     signal,
   });
+}
+
+async function check(
+  identity?: Credential,
+  signal?: AbortSignal,
+): Promise<Access> {
+  const res = await ask(identity, signal);
   if (res.status === 401) throw new Error("身份或令牌无效，请核对后重试。");
   if (!res.ok) throw new Error("暂时无法核对身份，请稍后重试。");
   return res.json();
@@ -56,6 +61,25 @@ export function observeAccess(onChange: NonNullable<typeof listener>) {
     credential = undefined;
     access = undefined;
   };
+}
+
+/** 实时更新重连前先问一次。登录过期时顶部会写明，调用方就别再连了。 */
+export async function checkLogin(): Promise<"ok" | "expired" | "down"> {
+  let value: Access;
+  try {
+    const res = await ask(undefined, AbortSignal.timeout(10_000));
+    if (res.status === 401)
+      value = { remote: true, owner_session: true, expired: true };
+    else if (res.ok) value = await res.json();
+    else return "down";
+  } catch {
+    return "down";
+  }
+  if (!credential) {
+    access = value;
+    listener?.(value);
+  }
+  return value.expired ? "expired" : "ok";
 }
 
 export async function signIn(id: string, token: string, signal: AbortSignal) {

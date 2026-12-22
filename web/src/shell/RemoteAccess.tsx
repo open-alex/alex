@@ -2,9 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { Eye, ShieldCheck } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { observeAccess, signIn, signOut, type Access } from "@/api/webAccess";
+import { forgetTextDrafts } from "@/lib/composer";
 import { Button } from "@/components/affect/button-clean";
 import { Dialog } from "@/components/affect/dialog-clean";
 import { TextField } from "@/components/affect/text-field-clean";
+
+const signedOut = new BroadcastChannel("alex.signed-out");
 
 export function RemoteAccess() {
   const [access, setAccess] = useState<Access>();
@@ -28,6 +31,15 @@ export function RemoteAccess() {
     [],
   );
   useEffect(() => () => verifying.current?.abort(), []);
+  useEffect(() => {
+    signedOut.onmessage = () => {
+      forgetTextDrafts();
+      window.location.reload();
+    };
+    return () => {
+      signedOut.onmessage = null;
+    };
+  }, []);
 
   if (!access?.remote) return null;
   const close = () => {
@@ -68,13 +80,18 @@ export function RemoteAccess() {
         data-remote-access
         onSubmit={async (e) => {
           e.preventDefault();
+          // 刷新会先到登录页，登录后回到这一页，输入框里写到一半的话还在。搜索和筛选条件不带回来。
+          if (access.expired) return window.location.reload();
           try {
             const r = await fetch("/api/v1/auth/logout", {
               method: "POST",
               headers: { "X-Alex-Web": "1" },
               redirect: "error",
             });
-            if (!r.ok) throw new Error("退出失败");
+            // 401 是登录早已过期，和退出了一样。
+            if (!r.ok && r.status !== 401) throw new Error("退出失败");
+            forgetTextDrafts();
+            signedOut.postMessage("");
             window.location.replace("/");
           } catch {
             setProblem("退出失败，请重试。");
@@ -82,10 +99,16 @@ export function RemoteAccess() {
         }}
       >
         <ShieldCheck size={14} />
-        <span className="flex-1">已登录 · 本人</span>
+        {access.expired ? (
+          <span role="alert" className="flex-1">
+            登录已过期，这一页不再更新
+          </span>
+        ) : (
+          <span className="flex-1">已登录 · 本人</span>
+        )}
         {problem && <span role="alert">{problem}</span>}
         <button type="submit" className="px-2 py-1 underline">
-          退出登录
+          {access.expired ? "重新登录" : "退出登录"}
         </button>
       </form>
     );

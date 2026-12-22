@@ -367,7 +367,7 @@ export function SettingsPage() {
             ))}
           </nav>
           <div className="min-w-0">
-            {profile.isError ? (
+            {profile.isError && !profile.data ? (
               <Card>
                 <CardHeader
                   icon={<LockKeyhole className={icon} />}

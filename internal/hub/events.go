@@ -79,7 +79,8 @@ func (b *EventBus) ServeSSE(w http.ResponseWriter, r *http.Request) {
 		case <-r.Context().Done():
 			return
 		case <-ping.C:
-			_, _ = fmt.Fprintf(w, ": ping\n\n")
+			// A named event, not a comment: the page has to see it to notice a silently dead connection.
+			_, _ = fmt.Fprintf(w, "event: ping\ndata: {}\n\n")
 			flusher.Flush()
 		case ev, open := <-ch:
 			if !open {
