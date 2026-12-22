@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/open-alex/alex/internal/adapter"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/release"
 )
@@ -76,6 +77,7 @@ func (d *Daemon) projectProbe(ctx context.Context, q protocol.ProjectProbe) (pro
 			return out, fmt.Errorf("节点尚未登记这项检查")
 		}
 		cmd := exec.CommandContext(ctx, args[0], args[1:]...)
+		adapter.StopWithTree(ctx, cmd)
 		cmd.Dir = root
 		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + d.grant.Scratch, "TMPDIR=" + d.grant.Scratch}
 		err = cmd.Run()

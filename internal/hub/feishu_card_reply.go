@@ -186,7 +186,7 @@ func defaultFeishuReplyBody(rc feishuReplyCardContext) string {
 		return "执行失败，请稍后重试。"
 	}
 	if rc.in.State == FeishuTurnStateCanceled {
-		return "任务已中断。"
+		return "已停止。"
 	}
 	return "已完成。"
 }

@@ -83,7 +83,7 @@ func (s *Store) MissionReply(ctx context.Context, it MissionMailboxItem) string 
 
 // Settlement and the three-failure guard share a commit. A duplicate
 // terminal event cannot increment the counter twice.
-func (s *Store) SettleMissionRun(ctx context.Context, mid domain.MissionID, id string, failed bool, reason string, limit int) (int, bool, error) {
+func (s *Store) SettleMissionRun(ctx context.Context, mid domain.MissionID, id, status, reason string, limit int) (int, bool, error) {
 	tx, err := s.writer.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, false, err
@@ -104,9 +104,19 @@ func (s *Store) SettleMissionRun(ctx context.Context, mid domain.MissionID, id s
 		now := time.Now().UTC()
 		uncertain := it.Status == "needs_review"
 		it.ProcessedAt = &now
-		it.Status = "done"
-		if failed {
-			it.Status = "failed"
+		it.Status = status
+		if status == "interrupted" {
+			// The owner's own stop says nothing about the goal or the executor.
+			if it.Advance != nil {
+				it.Advance.State, it.Advance.Summary = "paused", "你停止了这一步"
+				if err = blockAdvanceTask(ctx, tx, *it, it.Advance.Summary); err != nil {
+					return 0, false, err
+				}
+			}
+			if err = saveMailboxTx(ctx, tx, mid, items); err != nil {
+				return 0, false, err
+			}
+			return 0, false, tx.Commit()
 		}
 		it.Error = reason
 		if it.Advance != nil {
@@ -118,7 +128,7 @@ func (s *Store) SettleMissionRun(ctx context.Context, mid domain.MissionID, id s
 		if err = saveMailboxTx(ctx, tx, mid, items); err != nil {
 			return 0, false, err
 		}
-		n, paused, err := recordMissionOutcomeTx(ctx, tx, mid, failed, limit)
+		n, paused, err := recordMissionOutcomeTx(ctx, tx, mid, status == "failed", limit)
 		if err != nil {
 			return 0, false, err
 		}

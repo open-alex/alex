@@ -6,9 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"strings"
-	"sync"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
@@ -26,10 +24,7 @@ import (
 type AgyAdapter struct {
 	BinaryPath  string
 	ShimBinPath string
-
-	mu    sync.Mutex
-	procs map[domain.SessionID]context.CancelFunc
-	*eventStream
+	*turns
 }
 
 func NewAgyAdapter(binPath, shimBinPath string) *AgyAdapter {
@@ -39,30 +34,17 @@ func NewAgyAdapter(binPath, shimBinPath string) *AgyAdapter {
 	return &AgyAdapter{
 		BinaryPath:  binPath,
 		ShimBinPath: shimBinPath,
-		procs:       make(map[domain.SessionID]context.CancelFunc),
-		eventStream: newEventStream(),
+		turns:       newTurns(),
 	}
 }
 
 func (a *AgyAdapter) Kind() domain.HarnessKind { return domain.HarnessAgy }
 
 func (a *AgyAdapter) StartOrResume(ctx context.Context, req protocol.AdapterStartRequest) error {
-	runCtx, cancel := context.WithCancel(ctx)
-	a.mu.Lock()
-	a.procs[req.SessionID] = cancel
-	a.mu.Unlock()
-
-	go a.execTurn(runCtx, req)
-	return nil
+	return a.start(ctx, req.SessionID, func(ctx context.Context, r *process) { a.execTurn(ctx, r, req) })
 }
 
-func (a *AgyAdapter) execTurn(ctx context.Context, req protocol.AdapterStartRequest) {
-	defer func() {
-		a.mu.Lock()
-		delete(a.procs, req.SessionID)
-		a.mu.Unlock()
-	}()
-
+func (a *AgyAdapter) execTurn(ctx context.Context, r *process, req protocol.AdapterStartRequest) {
 	// All flags MUST precede `-p` because agy's `-p` consumes the immediately following arg as prompt.
 	args := []string{
 		"--output-format", "stream-json",
@@ -103,7 +85,11 @@ func (a *AgyAdapter) execTurn(ctx context.Context, req protocol.AdapterStartRequ
 	prompt := strings.Join(promptParts, "\n\n")
 	args = append(args, "-p", prompt)
 
-	cmd := exec.CommandContext(ctx, a.BinaryPath, args...)
+	cmd, stdout, err := r.command(ctx, stopSteps, a.BinaryPath, args...)
+	if err != nil {
+		a.emitError(req.SessionID, domain.ErrNotRun, err.Error())
+		return
+	}
 	if req.CWD != "" {
 		cmd.Dir = req.CWD
 	}
@@ -115,16 +101,11 @@ func (a *AgyAdapter) execTurn(ctx context.Context, req protocol.AdapterStartRequ
 		defer func() { _ = devNull.Close() }()
 	}
 
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		a.emitError(req.SessionID, domain.ErrProtocol, err.Error())
-		return
-	}
 	var stderrBuf strings.Builder
 	cmd.Stderr = &stderrBuf
 
 	if err := cmd.Start(); err != nil {
-		a.emitError(req.SessionID, domain.ErrProtocol, fmt.Sprintf("start agy: %v", err))
+		a.emitError(req.SessionID, domain.ErrNotRun, fmt.Sprintf("start agy: %v", err))
 		return
 	}
 
@@ -133,7 +114,8 @@ func (a *AgyAdapter) execTurn(ctx context.Context, req protocol.AdapterStartRequ
 	var streamed strings.Builder
 	var finalText string
 	var gotResult bool
-	var failedErr error
+	var failedClass domain.ErrorClass
+	var failedMsg string
 
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
@@ -155,20 +137,22 @@ func (a *AgyAdapter) execTurn(ctx context.Context, req protocol.AdapterStartRequ
 		if isDone {
 			gotResult = true
 			if isErr {
-				failedErr = fmt.Errorf("%s: %s", errClass, errMsg)
-				a.emitError(req.SessionID, errClass, errMsg)
+				failedClass, failedMsg = errClass, errMsg
 			}
 		}
 	}
 
-	if err := sc.Err(); err != nil {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-		a.emitError(req.SessionID, domain.ErrProtocol, "read agy stream: "+err.Error())
-		return
+	readErr := sc.Err()
+	if readErr != nil {
+		r.stop()
 	}
 	waitErr := cmd.Wait()
-	if failedErr != nil {
+	if readErr != nil && !gotResult {
+		a.emitError(req.SessionID, domain.ErrProtocol, "read agy stream: "+readErr.Error())
+		return
+	}
+	if failedClass != "" {
+		a.emitError(req.SessionID, failedClass, failedMsg)
 		return
 	}
 	if waitErr != nil && !gotResult {
@@ -176,7 +160,7 @@ func (a *AgyAdapter) execTurn(ctx context.Context, req protocol.AdapterStartRequ
 		if errMsg == "" {
 			errMsg = waitErr.Error()
 		}
-		a.emitError(req.SessionID, classifyAgyError(errMsg), errMsg)
+		a.emitError(req.SessionID, classifyAgyError(strings.ReplaceAll(errMsg, req.ResumeRef, "")), errMsg)
 		return
 	}
 	if finalText == "" {
@@ -321,30 +305,10 @@ func (a *AgyAdapter) Steer(_ context.Context, sessionID domain.SessionID, prompt
 	return fmt.Errorf("agy -p mid-turn steer queued for next turn (%s: %s)", sessionID, prompt)
 }
 
-func (a *AgyAdapter) Interrupt(_ context.Context, sessionID domain.SessionID) error {
-	a.mu.Lock()
-	cancel, ok := a.procs[sessionID]
-	a.mu.Unlock()
-	if ok && cancel != nil {
-		cancel()
-	}
-	return nil
-}
-
 // ResolveApproval is currently a no-op because `agy -p --output-format stream-json`
 // runs in non-interactive print mode without bidirectional tool-approval callbacks
 // (unlike `codex app-server`). Interactive approval bridging is not supported on this transport.
 func (a *AgyAdapter) ResolveApproval(_ context.Context, _ domain.SessionID, _ domain.ApprovalID, _ bool) error {
-	return nil
-}
-
-func (a *AgyAdapter) Close(_ context.Context) error {
-	a.stop()
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	for _, cancel := range a.procs {
-		cancel()
-	}
 	return nil
 }
 

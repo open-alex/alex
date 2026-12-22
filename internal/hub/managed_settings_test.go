@@ -88,7 +88,7 @@ func TestInstructionsNotSelectedByClient(t *testing.T) {
 		req := map[string]string{"prompt": "整理一下本月交付", "node": "TestNode", "harness": "codex"}
 		if !web {
 			req["channel"] = "web"
-			req["ownerBinding"] = "local-web"
+			req["ownerBinding"] = webOwner
 		}
 		w := webCall(t, h, "POST", "/api/v1/chat/send", req, nil)
 		if w.Code != 200 {
@@ -122,7 +122,7 @@ func TestExplicitProfileBindingAndRevocation(t *testing.T) {
 	}
 	for _, enabled := range []bool{true, false} {
 		s = settings("PUT", map[string]any{"revision": s.Revision, "name": "本人甲", "web_enabled": true, "bind_feishu": enabled})
-		if s.Feishu != enabled || strings.Contains(h.identityAnswer(binding), "本人甲") != enabled || !strings.Contains(h.identityAnswer(localWebBinding), "本人甲") {
+		if s.Feishu != enabled || strings.Contains(h.identityAnswer(binding), "本人甲") != enabled || !strings.Contains(h.identityAnswer(webOwner), "本人甲") {
 			t.Fatal("scope change lost or crossed sources")
 		}
 	}

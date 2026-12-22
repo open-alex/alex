@@ -66,6 +66,12 @@ type WireError struct {
 	Message string `json:"message"`
 }
 
+func (e *WireError) Error() string { return e.Message }
+
+// CodeNotRunning answers a stop for a turn the device does not have. Its end
+// is on the way, or the device lost it and the next report will show that.
+const CodeNotRunning = -32004
+
 type ProjectDirRequest struct {
 	Path        string `json:"path"`
 	InspectOnly bool   `json:"inspect_only,omitempty"`

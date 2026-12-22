@@ -355,7 +355,7 @@ func buildFeishuTurnActionButtons(snap FeishuTurnCardSnapshot) []map[string]any 
 		return []map[string]any{{
 			"tag":        "button",
 			"element_id": "interrupt",
-			"text":       map[string]any{"tag": "plain_text", "content": "中断"},
+			"text":       map[string]any{"tag": "plain_text", "content": "停止"},
 			"type":       "danger",
 			"size":       "small",
 			"margin":     "0px",
@@ -588,7 +588,7 @@ func BuildFeishuTurnBodyMarkdown(snap FeishuTurnCardSnapshot, opts FeishuTurnCar
 		case FeishuTurnStateCompleted:
 			return "<font color='grey'>任务已完成。</font>"
 		case FeishuTurnStateCanceled:
-			return "<font color='grey'>任务已中断。</font>"
+			return "<font color='grey'>已停止。</font>"
 		case FeishuTurnStateFailed:
 			return "<font color='grey'>任务执行失败，请查看下方错误或点击右上角重试。</font>"
 		default:
@@ -1333,7 +1333,7 @@ func feishuTurnStatePresentation(state FeishuTurnState) (title, tagColor, dotCol
 	case FeishuTurnStateFailed:
 		return "执行失败", "yellow", "trace_failure"
 	case FeishuTurnStateCanceled:
-		return "已中断", "grey", "grey"
+		return "已停止", "grey", "grey"
 	default:
 		return "处理中", "wathet", "trace_running"
 	}

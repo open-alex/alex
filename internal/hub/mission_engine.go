@@ -25,7 +25,7 @@ var ErrMissionPaused = errors.New("mission is paused after consecutive failures"
 // MissionInstructRequest represents POST /api/v1/missions/{id}/instruct.
 type MissionInstructRequest struct {
 	RequestID    string `json:"request_id,omitempty"`
-	fromLocalWeb bool
+	fromOwnerWeb bool
 	Instruction  string             `json:"instruction"`
 	Goal         string             `json:"goal,omitempty"`
 	Constraints  []string           `json:"constraints,omitempty"`
@@ -170,7 +170,7 @@ func (h *Hub) InstructMission(ctx context.Context, missionID domain.MissionID, r
 		h.missionMu.Unlock()
 		return MissionInstructResult{}, err
 	}
-	if req.fromLocalWeb && controlHeld(c, h.now()) {
+	if req.fromOwnerWeb && controlHeld(c, h.now()) {
 		// An explicit owner instruction supersedes a wait or a stalled
 		// attempt. Cancel the old condition and queue its replacement in
 		// one transaction, retaining the caller's idempotency key.
@@ -213,7 +213,7 @@ func (h *Hub) InstructMission(ctx context.Context, missionID domain.MissionID, r
 	}
 
 	var webItem string
-	if req.fromLocalWeb {
+	if req.fromOwnerWeb {
 		webItem = item.ID
 	}
 	// Keep enqueue and claim under the same lock. Otherwise a finishing
@@ -331,11 +331,13 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 		}
 	}
 	if c, e := h.store.Control(ctx, missionID); e == nil && c.Thread == claimed.ThreadID && c.Revision == m.CurrentRevisionNo && (c.Phase == "repairing" || c.Phase == "queued") {
-		sendReq.coordinator = true
+		// A wait asked for on the private site resumes the conversation, but
+		// its changes stay out of delivery like the rest of that chat.
+		sendReq.coordinator = claimed.AuthorID != "condition" || !c.RemoteWait
 		sendReq.controlNotice = controlNotice(*claimed)
 	}
 	if webItem == claimed.ID {
-		sendReq.ownerBinding = localWebBinding
+		sendReq.ownerBinding = webOwner
 	}
 	var sendRes SendResult
 	var sendErr error
@@ -371,7 +373,7 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 		}
 		claimed.Status = "failed"
 		claimed.Error = sendErr.Error()
-		consecutive, paused, settleErr := h.store.SettleMissionRun(ctx, missionID, claimed.ID, true, sendErr.Error(), MissionMaxConsecutiveFailures)
+		consecutive, paused, settleErr := h.store.SettleMissionRun(ctx, missionID, claimed.ID, "failed", sendErr.Error(), MissionMaxConsecutiveFailures)
 		h.missionMu.Unlock()
 		if settleErr != nil {
 			return claimed, nil, settleErr
@@ -411,7 +413,7 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 // finishMission completes the in-flight mailbox item, tracks consecutive failures
 // (auto-pausing on the 3rd failure per G06), and drains the next queued FIFO item if active.
 // Non-mailbox / manual turns on a mission thread do NOT affect consecutive_failures or auto-pause.
-func (h *Hub) finishMission(ctx context.Context, mid domain.MissionID, sid domain.SessionID, id string, failed bool, reason string) error {
+func (h *Hub) finishMission(ctx context.Context, mid domain.MissionID, sid domain.SessionID, id, status, reason string) error {
 	if mid == "" {
 		return nil
 	}
@@ -428,14 +430,20 @@ func (h *Hub) finishMission(ctx context.Context, mid domain.MissionID, sid domai
 	if id == "" {
 		return nil
 	}
+	stopped := status == "interrupted"
+	if stopped {
+		if err := holdAfterStop(ctx, h, mid); err != nil {
+			return err
+		}
+	}
 	h.missionMu.Lock()
-	count, paused, err := h.store.SettleMissionRun(ctx, mid, id, failed, reason, MissionMaxConsecutiveFailures)
+	count, paused, err := h.store.SettleMissionRun(ctx, mid, id, status, reason, MissionMaxConsecutiveFailures)
 	h.missionMu.Unlock()
 	if err != nil {
 		return err
 	}
-	h.publishMissionOutcome(mid, id, failed, count, paused, reason)
-	if !paused {
+	h.publishMissionOutcome(mid, id, status == "failed", count, paused, reason)
+	if !paused && !stopped {
 		_, _, _ = h.DispatchNextMissionItem(ctx, mid)
 	}
 	return nil
@@ -514,7 +522,7 @@ func (h *Hub) drainPendingMissions(ctx context.Context) {
 				continue
 			}
 			if it.Tier != "" {
-				if _, _, _, err := h.resolveTierCandidate(ctx, it.Tier, it.NodeName, domain.HarnessKind(it.Harness), nil, ""); err != nil {
+				if _, _, _, err := h.resolveTierCandidate(ctx, it.Tier, it.NodeName, domain.HarnessKind(it.Harness), nil, domain.Session{}); err != nil {
 					break
 				}
 			} else if _, err := h.nodes.SelectNode(ctx, domain.NodeID(it.NodeName), domain.HarnessKind(it.Harness), nil); err != nil {

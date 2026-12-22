@@ -1,4 +1,4 @@
-import { test, expect } from "./fixture.js";
+import { test, expect, capture } from "./fixture.js";
 import { knownGap } from "./known.js";
 
 // The owner's own sentences, said the way the owner says them. Every case runs
@@ -31,7 +31,7 @@ async function read(request, path) {
 const threads = async (request) => (await read(request, "threads")).threads ?? [];
 // "completed" would mean the turn ran to its natural end instead.
 const cutShort = (request, id) =>
-  expect.poll(async () => (await read(request, "threads/" + id)).session.Status).toMatch(/^(failed|interrupted)$/);
+  expect.poll(async () => (await read(request, "threads/" + id)).session.Status).toMatch(/^(failed|interrupted|paused_quota)$/);
 
 test("说“写一份本周项目进展周报”，就开一条对话去写", async ({ page, request }) => {
   await say(page, "写一份本周项目进展周报");
@@ -62,19 +62,47 @@ test("说“负责到底”“等 2 小时后”“新建一个项目”，三�
   await say(page, "帮我跟进支付告警降噪，负责到底");
   await say(page, "等 2 小时后再检查灰度结果");
   await say(page, "新建一个项目叫 蓝鲸");
-  const done = {
-    missions: ((await read(request, "missions")).missions ?? []).length,
+  const missions = ((await read(request, "missions")).missions ?? []).length;
+  expect({
     waiting: ((await read(request, "progress")).waiting ?? []).length,
     projects: ((await read(request, "projects")) ?? []).map((project) => project.name),
-  };
-  const heard = () => expect(done).toEqual({ missions: 3, waiting: 1, projects: ["蓝鲸"] });
+  }).toEqual({ waiting: 1, projects: ["蓝鲸"] });
+  const heard = () => expect(missions).toBe(3);
   if (entry === "domain") await knownGap("A1", heard);
   else heard();
 });
 
+for (const width of [390, 1440]) {
+  test(width + "px 在对话页问进度、新建项目、等一会儿，当场办好", async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const ask = async (text) => {
+      await page.goto("/c");
+      await follow(page, text);
+    };
+    await ask("现在在做什么");
+    await expect(page.getByText(/正在做 · 0/)).toBeVisible();
+    await expect(page.getByText(/槽位|^ack:/)).toHaveCount(0);
+    await capture(page, "progress");
+
+    await ask("新建项目，名为支付改造");
+    await expect(page.getByText(/已创建项目/)).toBeVisible();
+    await capture(page, "project");
+    await page.getByRole("link", { name: "支付改造", exact: true }).last().click();
+    await expect(page.getByRole("heading", { name: "支付改造" })).toBeVisible();
+
+    await ask("等一小时后再继续整理日志");
+    await expect(page.getByText(/已登记等待，条件是/)).toBeVisible();
+    await capture(page, "wait");
+    await page.goto("/progress?show=waiting");
+    await expect(page.locator("[data-progress-lane=waiting]")).toContainText("整理日志");
+    await capture(page, "waiting");
+  });
+}
+
 for (const [what, second] of [
   ["点了停止", "开始写代码 [FAKE:SLOW]"],
   ["报了 503", "开始写代码 [FAKE:503]"],
+  ["碰到限流", "开始写代码 [FAKE:429]"],
 ]) {
   test("定好方案后第二轮" + what + "，再问还记得方案", async ({ page, request }) => {
     await say(page, "数据库密码轮换方案定为 A");
@@ -85,8 +113,7 @@ for (const [what, second] of [
     await follow(page, "刚才定的方案是哪个？[FAKE:RECALL]");
     const answer = page.getByText(/^听到过：/);
     await expect(answer).toBeVisible();
-    const heard = await answer.innerText();
-    await knownGap("A4", () => expect(heard).toContain("方案定为 A"));
+    await expect(answer).toContainText("方案定为 A");
   });
 }
 

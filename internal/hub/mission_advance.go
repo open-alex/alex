@@ -26,7 +26,7 @@ type AdvanceRequest struct {
 
 func (h *Hub) advanceMission(w http.ResponseWriter, r *http.Request, mid domain.MissionID, action string) {
 	if !h.ownerWorkspace(r) {
-		http.Error(w, "只能由 Hub 本机本人管理持续推进", http.StatusForbidden)
+		http.Error(w, "请在本人网页管理持续推进", http.StatusForbidden)
 		return
 	}
 	ctx := r.Context()

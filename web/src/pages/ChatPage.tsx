@@ -488,9 +488,18 @@ export function ChatPage() {
   });
 
   const interruptMut = useMutation({
-    mutationFn: () => api.interruptThread(activeId!, detailQ.data!.session!.ID),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ["thread", activeId] }),
+    mutationFn: api.interruptThread,
+    onMutate: () => setErrMsg(null),
+    onError: (e: Error, id) => id === activeId && setErrMsg(e.message),
+    onSettled: (_res, _err, id) => qc.invalidateQueries({ queryKey: ["thread", id] }),
   });
+  const canStop = ["starting", "queued", "running", "waiting_approval"].includes(
+    detailQ.data?.thread.Status ?? "",
+  );
+  const stopNote =
+    interruptMut.isPending && interruptMut.variables === activeId
+      ? "正在停止。"
+      : detailQ.data?.stop_note;
 
   const resolveMut = useMutation({
     mutationFn: ({ id, approved }: { id: string; approved: boolean }) =>
@@ -871,12 +880,13 @@ export function ChatPage() {
                 icon={<Plus className="size-4" strokeWidth={1.75} />}
               />
             </Tooltip>
-            {isRunning && sess && (
+            {canStop && (
               <Tooltip content="中断执行" side="bottom">
                 <IconButton
                   label="中断执行"
                   size="sm"
-                  onClick={() => interruptMut.mutate()}
+                  disabled={!!stopNote}
+                  onClick={() => interruptMut.mutate(activeId!)}
                   icon={<Square className="size-3.5" strokeWidth={1.75} />}
                 />
               </Tooltip>
@@ -1356,16 +1366,18 @@ export function ChatPage() {
                     onOpenChange={trackPopOpen}
                   />
 
-                  {isRunning && sess && !draft.trim() && uploadedAssetIds.length === 0 ? (
+                  {canStop && (
                     <button
                       type="button"
                       aria-label="停止执行"
-                      onClick={() => interruptMut.mutate()}
-                      className="inline-flex size-[30px] shrink-0 items-center justify-center rounded-full bg-[var(--primary)] text-[var(--on-primary)] transition-transform hover:opacity-90 active:scale-95"
+                      disabled={!!stopNote}
+                      onClick={() => interruptMut.mutate(activeId!)}
+                      className="inline-flex size-[30px] shrink-0 items-center justify-center rounded-full bg-[var(--primary)] text-[var(--on-primary)] transition-transform hover:opacity-90 active:scale-95 disabled:opacity-35"
                     >
                       <Square className="size-3" strokeWidth={1.75} fill="currentColor" />
                     </button>
-                  ) : (
+                  )}
+                  {(!canStop || draft.trim() || uploadedAssetIds.length > 0) && (
                     <button
                       type="button"
                       aria-label="发送消息"
@@ -1379,6 +1391,7 @@ export function ChatPage() {
                 </div>
               </div>
 
+              {stopNote && <div role="status" className="text-[12px] text-[var(--ink-2)]">{stopNote}</div>}
               {errMsg && <div className="text-[12px] text-[var(--danger-fg)]">{errMsg}</div>}
             </div>
 

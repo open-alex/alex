@@ -49,11 +49,15 @@ func localWeb(r *http.Request) bool {
 	return (origin == "" && r.Method == "GET") || origin == scheme+"://"+r.Host
 }
 
-const localWebBinding = "local-web"
-const privateWebBinding = "private-owner-web"
+// webOwner marks a request that ownerBrowserRequest accepted, either on this
+// machine or after signing in to the private site.
+const webOwner = "web-owner"
 
-func ownerWebBinding(binding string) bool {
-	return binding == localWebBinding || binding == privateWebBinding
+// verifiedOwner is the only test for "is this the owner". Reject an empty
+// binding first. Without a bound Feishu account feishuOwnerBinding is empty
+// too, so the CLI, triggers and strangers would otherwise match it.
+func (h *Hub) verifiedOwner(ctx context.Context, binding string) bool {
+	return binding != "" && (binding == webOwner || binding == feishuOwnerBinding(h.GetFeishuConfig(ctx)))
 }
 
 // The private site signs in the same owner through the HTTPS gate. Neither
@@ -350,12 +354,9 @@ func (h *Hub) memoryHandler(ctx context.Context, w http.ResponseWriter, r *http.
 func (h *Hub) identifyWebRequest(r *http.Request, req *SendRequest) {
 	if req.Channel == "" && r.Header.Get("X-Alex-Web") == "1" {
 		req.Channel = "web"
-		req.remoteWebOwner = isWebOwner(r)
 		if h.ownerBrowserRequest(r) {
-			req.ownerBinding = localWebBinding
-			if req.remoteWebOwner {
-				req.ownerBinding = privateWebBinding
-			}
+			req.ownerBinding = webOwner
+			req.remoteWebOwner = isWebOwner(r)
 		}
 	}
 }

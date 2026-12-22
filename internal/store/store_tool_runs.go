@@ -130,13 +130,16 @@ func (s *Store) UpsertToolRun(ctx context.Context, tr domain.ToolRun) (domain.To
 	return tr, err
 }
 
-// AttachToolRunsToMessage binds all unattached tool runs for sessionID to messageID.
+// AttachToolRunsToMessage binds the current turn's tool runs to its reply. Runs
+// before a notice belong to a turn that ended there, not to this reply.
 func (s *Store) AttachToolRunsToMessage(ctx context.Context, sessionID domain.SessionID, messageID domain.MessageID) error {
 	if sessionID == "" || messageID == "" {
 		return nil
 	}
 	_, err := s.writer.ExecContext(ctx,
-		`UPDATE tool_runs SET message_id=? WHERE session_id=? AND message_id=''`,
+		`UPDATE tool_runs SET message_id=?1 WHERE session_id=?2 AND message_id='' AND started_at > coalesce((
+			SELECT max(created_at) FROM messages
+			WHERE thread_id=tool_runs.thread_id AND session_id=?2 AND sender_type='system'),'')`,
 		string(messageID), string(sessionID),
 	)
 	return err

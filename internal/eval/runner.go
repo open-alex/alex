@@ -250,7 +250,7 @@ func runSingleTask(ctx context.Context, ts TaskSpec, faults FaultInjection) (out
 		delta := hub.BuildDeltaBlock([]string{"err1"}, hub.SlotStatus{SlotCap: 2, Active: 1}, domain.WorkingStateLedger{Objective: "obj"})
 		time.Sleep(30 * time.Millisecond)
 		_ = env.h.Nodes().SendInterrupt(taskCtx, r.NodeID, protocol.InterruptTurnParams{CommandID: domain.NewID("c"), SessionID: r.SessionID})
-		env.waitThread(taskCtx, r.ThreadID, "failed")
+		env.waitThread(taskCtx, r.ThreadID, "interrupted")
 		msgs, _ := env.st.ListMessages(taskCtx, r.ThreadID, 10)
 		var sawSteer bool
 		for _, m := range msgs {

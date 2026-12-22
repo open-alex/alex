@@ -172,6 +172,7 @@ type MissionControl struct {
 	AskAt      time.Time            `json:"ask_at"`
 	Asked      bool                 `json:"asked,omitempty"`
 	WaitID     domain.TriggerID     `json:"wait_id,omitempty"`
+	RemoteWait bool                 `json:"remote_wait,omitempty"` // latest wait was asked for in chat on the private site
 	Attempt    int                  `json:"attempt,omitempty"`
 	Rechecks   int                  `json:"rechecks,omitempty"`
 	Evidence   []CheckResult        `json:"evidence,omitempty"`

@@ -994,6 +994,7 @@ export const api = {
       live_draft_id?: string;
       live_draft_revision?: number;
       coverage?: string;
+      stop_note?: string;
       tool_runs?: ToolRunSummary[] | null;
       worktree?: WorktreeStatus | null;
       undo_refs?: string[] | null;
@@ -1066,15 +1067,10 @@ export const api = {
     }),
   sendFeishuTestMessage: () =>
     reqJSON<{ sent: boolean }>("/api/v1/channels/feishu/test-message", { method: "POST" }),
-  steerThread: (threadId: string, sessionId: string, prompt: string) =>
-    reqJSON<{ status: string }>(`/api/v1/threads/${encodeURIComponent(threadId)}/steer`, {
+  interruptThread: (threadId: string) =>
+    reqJSON<{ message: string }>(`/api/v1/threads/${encodeURIComponent(threadId)}/interrupt`, {
       method: "POST",
-      body: JSON.stringify({ session_id: sessionId, prompt }),
-    }),
-  interruptThread: (threadId: string, sessionId: string) =>
-    reqJSON<{ status: string }>(`/api/v1/threads/${encodeURIComponent(threadId)}/interrupt`, {
-      method: "POST",
-      body: JSON.stringify({ session_id: sessionId, reason: "web operator interrupt" }),
+      body: JSON.stringify({ reason: "web operator interrupt" }),
     }),
   progress: () => reqJSON<ProgressSnapshot>("/api/v1/progress", {headers:webHeaders, cache:"no-store"}),
   controlMission: (id:string,action:"wait"|"answer"|"cancel-wait",body: Record<string, unknown>) =>

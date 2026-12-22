@@ -704,21 +704,17 @@ func testSteerAndInterrupt(t *testing.T) {
 		t.Fatal(err)
 	}
 	time.Sleep(50 * time.Millisecond)
-	if err := sb.Hub.Nodes().SendInterrupt(sb.Ctx, r.NodeID, protocol.InterruptTurnParams{
-		CommandID: domain.NewID("cmd"),
-		SessionID: r.SessionID,
-		Reason:    "e2e cancel",
-	}); err != nil {
+	if _, err := sb.Hub.InterruptThread(sb.Ctx, r.ThreadID, "e2e cancel"); err != nil {
 		t.Fatal(err)
 	}
-	sb.WaitThreadStatus(r.ThreadID, "failed")
+	sb.WaitThreadStatus(r.ThreadID, "interrupted")
 	msgs, _ := sb.Store.ListMessages(sb.Ctx, r.ThreadID, 20)
 	var sawSteer, sawInt bool
 	for _, m := range msgs {
 		if strings.Contains(m.Content, "STEER_APPLIED: focus on tests") {
 			sawSteer = true
 		}
-		if m.SenderType == "system" && strings.Contains(m.Content, "interrupted") {
+		if m.SenderType == "system" && m.Content == "已停止。" {
 			sawInt = true
 		}
 	}

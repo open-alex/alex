@@ -263,7 +263,7 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 			p.Owner = append(p.Owner, r)
 		case "completed", "failed", "interrupted":
 			if len(p.Recent) < 15 {
-				r.Detail = map[string]string{"completed": "已结束", "failed": "失败", "interrupted": "已中断"}[t.Status]
+				r.Detail = map[string]string{"completed": "已结束", "failed": "失败", "interrupted": "已停止"}[t.Status]
 				p.Recent = append(p.Recent, r)
 			}
 		}

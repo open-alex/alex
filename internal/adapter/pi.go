@@ -4,11 +4,11 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os/exec"
 	"regexp"
 	"strings"
-	"sync"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
@@ -39,11 +39,7 @@ type PiAdapter struct {
 	ShimBinPath    string
 	Config         PiProviderConfig
 	SecretResolver SecretResolver
-
-	mu     sync.Mutex
-	procs  map[domain.SessionID]*piTurn
-	closed chan struct{}
-	events chan protocol.AdapterEvent
+	*turns
 }
 
 // NewPiAdapter creates a new `pi` fallback harness adapter.
@@ -56,8 +52,7 @@ func NewPiAdapter(binPath, shimBinPath string, cfg PiProviderConfig, resolver Se
 		ShimBinPath:    shimBinPath,
 		Config:         cfg,
 		SecretResolver: resolver,
-		procs:          make(map[domain.SessionID]*piTurn), closed: make(chan struct{}),
-		events: make(chan protocol.AdapterEvent, 256),
+		turns:          newTurns(),
 	}
 }
 
@@ -81,41 +76,14 @@ func ProbePiCatalog() domain.HarnessCatalog {
 	}
 }
 
-func (p *PiAdapter) Kind() domain.HarnessKind             { return HarnessPi }
-func (p *PiAdapter) Events() <-chan protocol.AdapterEvent { return p.events }
+func (p *PiAdapter) Kind() domain.HarnessKind { return HarnessPi }
 
-type piTurn struct{ cancel context.CancelFunc }
-
-func (p *PiAdapter) Close(_ context.Context) error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	select {
-	case <-p.closed:
-		return nil
-	default:
-		close(p.closed)
-	}
-	for _, turn := range p.procs {
-		turn.cancel()
-	}
-	return nil
-}
 func (p *PiAdapter) ResolveApproval(_ context.Context, _ domain.SessionID, _ domain.ApprovalID, _ bool) error {
 	return nil
 }
 
 func (p *PiAdapter) Steer(_ context.Context, sessionID domain.SessionID, prompt string) error {
 	return fmt.Errorf("pi mid-turn steer queued for next turn (%s: %s)", sessionID, prompt)
-}
-
-func (p *PiAdapter) Interrupt(_ context.Context, sessionID domain.SessionID) error {
-	p.mu.Lock()
-	turn, ok := p.procs[sessionID]
-	p.mu.Unlock()
-	if ok {
-		turn.cancel()
-	}
-	return nil
 }
 
 var piSessionID = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$`)
@@ -127,24 +95,10 @@ func (p *PiAdapter) StartOrResume(ctx context.Context, req protocol.AdapterStart
 	if len(req.Attachments) > 0 {
 		return fmt.Errorf("pi text fallback does not support attachments")
 	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	select {
-	case <-p.closed:
-		return fmt.Errorf("pi adapter closed")
-	default:
-	}
-	if p.procs[req.SessionID] != nil {
-		return fmt.Errorf("pi session busy")
-	}
-	runCtx, cancel := context.WithCancel(ctx)
-	turn := &piTurn{cancel: cancel}
-	p.procs[req.SessionID] = turn
-	go func() { defer cancel(); p.execTurn(runCtx, req) }()
-	return nil
+	return p.start(ctx, req.SessionID, func(ctx context.Context, r *process) { p.execTurn(ctx, r, req) })
 }
 
-func (p *PiAdapter) execTurn(ctx context.Context, req protocol.AdapterStartRequest) {
+func (p *PiAdapter) execTurn(ctx context.Context, r *process, req protocol.AdapterStartRequest) {
 	// Verify Vault secret existence in-memory if referenced, but NEVER inject plaintext into ENV/args/logs.
 	var secretToRedact string
 	if ref := strings.TrimSpace(p.Config.APIKeyVaultRef); ref != "" && p.SecretResolver != nil {
@@ -186,23 +140,22 @@ func (p *PiAdapter) execTurn(ctx context.Context, req protocol.AdapterStartReque
 		parts = append(parts, req.LedgerBlock)
 	}
 
-	cmd := exec.CommandContext(ctx, p.BinaryPath, args...)
+	cmd, stdout, err := r.command(ctx, stopSteps, p.BinaryPath, args...)
+	if err != nil {
+		p.emitError(req.SessionID, domain.ErrNotRun, redactSecret(err.Error(), secretToRedact))
+		return
+	}
 	if req.CWD != "" {
 		cmd.Dir = req.CWD
 	}
 	// Strictly scrub any API key variables from child ENV so secrets never leak to CLI subprocesses.
 	cmd.Env = stripSecretEnv(req.CleanEnv)
 	cmd.Stdin = strings.NewReader(strings.Join(parts, "\n\n"))
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		p.emitError(req.SessionID, domain.ErrProtocol, redactSecret(err.Error(), secretToRedact))
-		return
-	}
 	var stderrBuf strings.Builder
 	cmd.Stderr = &stderrBuf
 
 	if err := cmd.Start(); err != nil {
-		p.emitError(req.SessionID, domain.ErrProtocol, redactSecret(fmt.Sprintf("start pi: %v", err), secretToRedact))
+		p.emitError(req.SessionID, domain.ErrNotRun, redactSecret(fmt.Sprintf("start pi: %v", err), secretToRedact))
 		return
 	}
 
@@ -245,23 +198,24 @@ func (p *PiAdapter) execTurn(ctx context.Context, req protocol.AdapterStartReque
 		gotDone = gotDone || done
 	}
 	if sc.Err() != nil {
-		_ = stdout.Close()
+		r.stop()
 	}
 	waitErr := cmd.Wait()
 	if failedClass != "" {
 		p.emitError(req.SessionID, failedClass, failedMsg)
 		return
 	}
-	if sc.Err() != nil {
+	if sc.Err() != nil && !gotDone {
 		p.emitError(req.SessionID, domain.ErrProtocol, sc.Err().Error())
 		return
 	}
-	if waitErr != nil {
+	// A service the task left running may hold stderr; the turn itself is fine.
+	if waitErr != nil && !errors.Is(waitErr, exec.ErrWaitDelay) {
 		msg := redactSecret(strings.TrimSpace(stderrBuf.String()), secretToRedact)
 		if msg == "" {
 			msg = waitErr.Error()
 		}
-		p.emitError(req.SessionID, classifyPiError(0, msg), msg)
+		p.emitError(req.SessionID, classifyPiError(0, strings.ReplaceAll(msg, req.ResumeRef, "")), msg)
 		return
 	}
 	if finalText == "" {
@@ -450,18 +404,6 @@ func redactSecret(s, secret string) string {
 		return s
 	}
 	return strings.ReplaceAll(s, secret, "[REDACTED]")
-}
-
-func (p *PiAdapter) emit(ev protocol.AdapterEvent) {
-	if ev.Kind == "completed" || ev.Kind == "error" {
-		p.mu.Lock()
-		delete(p.procs, ev.SessionID)
-		p.mu.Unlock()
-	}
-	select {
-	case p.events <- ev:
-	case <-p.closed:
-	}
 }
 
 func (p *PiAdapter) emitError(sid domain.SessionID, cls domain.ErrorClass, msg string) {

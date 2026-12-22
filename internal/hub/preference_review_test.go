@@ -53,7 +53,7 @@ func TestPreferenceReviewScopeAndRevocation(t *testing.T) {
 	}
 	profile := func(binding string) string { return h.ownerTurnData(ctx, binding, agent, "其他话题").Profile }
 	before, e := h.knowledgeGeneration(ctx)
-	if e != nil || strings.Contains(profile(localWebBinding), value) {
+	if e != nil || strings.Contains(profile(webOwner), value) {
 		t.Fatal("draft applied", e)
 	}
 	q := reviewRequest{ID: current.ID, Revision: current.Version, Action: "accept"}
@@ -69,7 +69,7 @@ func TestPreferenceReviewScopeAndRevocation(t *testing.T) {
 	if e != nil || before == after {
 		t.Fatal("stale session could be resumed", e)
 	}
-	if !strings.Contains(profile(privateWebBinding), value) || !strings.Contains(profile(localWebBinding), "手填偏好") || profile("wrong") != "" || profile("") != "" {
+	if !strings.Contains(profile(webOwner), value) || !strings.Contains(profile(webOwner), "手填偏好") || profile("wrong") != "" || profile("") != "" {
 		t.Fatal("bad profile scope")
 	}
 	raw, _ := h.store.GetSystemState(ctx, patrolKey+string(agent.ID))
@@ -77,7 +77,7 @@ func TestPreferenceReviewScopeAndRevocation(t *testing.T) {
 	if strings.Contains(raw, value) || p.Preferences != "手填偏好" {
 		t.Fatal("copied memory body")
 	}
-	if e = h.writeSettings(personalSettings{}); e != nil || profile(localWebBinding) != "" {
+	if e = h.writeSettings(personalSettings{}); e != nil || profile(webOwner) != "" {
 		t.Fatal("disabled profile used", e)
 	}
 	if e = h.writeSettings(p); e != nil {
@@ -86,14 +86,14 @@ func TestPreferenceReviewScopeAndRevocation(t *testing.T) {
 	q.Action = "revoke"
 	q.Expected = saved.ReviewVersion
 	act(q, 200)
-	if strings.Contains(profile(localWebBinding), value) {
+	if strings.Contains(profile(webOwner), value) {
 		t.Fatal("withdrawn preference used")
 	}
 	q.Action = "accept"
 	q.Expected++
 	act(q, 200)
 	next, e := idx.Correct(ctx, string(agent.ID), current.ID, current.Version, "新偏好")
-	if e != nil || strings.Contains(profile(localWebBinding), value) || strings.Contains(profile(localWebBinding), "新偏好") {
+	if e != nil || strings.Contains(profile(webOwner), value) || strings.Contains(profile(webOwner), "新偏好") {
 		t.Fatal("correction inherited confirmation", e)
 	}
 	state, e = h.patrolKnowledge(ctx, true)
@@ -114,7 +114,7 @@ func TestPreferenceReviewScopeAndRevocation(t *testing.T) {
 	}
 	act(q, 200)
 	add("冲突偏好")
-	if strings.Contains(profile(localWebBinding), "新偏好") {
+	if strings.Contains(profile(webOwner), "新偏好") {
 		t.Fatal("conflict remained effective")
 	}
 	q.Expected++
@@ -122,7 +122,7 @@ func TestPreferenceReviewScopeAndRevocation(t *testing.T) {
 	if e = idx.ForgetOwned(ctx, string(agent.ID), q.ID, q.Revision); e != nil {
 		t.Fatal(e)
 	}
-	if strings.Contains(profile(localWebBinding), "新偏好") {
+	if strings.Contains(profile(webOwner), "新偏好") {
 		t.Fatal("forgotten source still in profile")
 	}
 }

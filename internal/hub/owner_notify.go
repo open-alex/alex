@@ -580,13 +580,6 @@ func pageNotice(ctx context.Context, h *Hub, cfg domain.FeishuConfig, online boo
 	return &PageNotice{Text: "没送到：" + why, Failed: true}
 }
 
-// stoppedByOwner settles the running turn's notice before its error arrives.
-func stoppedByOwner(ctx context.Context, h *Hub, tid domain.ThreadID) {
-	if id := lastInput(ctx, h, tid); id != "" {
-		recordNotice(ctx, h, id, "canceled", "")
-	}
-}
-
 // lastInput returns the message behind a conversation's latest turn.
 func lastInput(ctx context.Context, h *Hub, tid domain.ThreadID) (id string) {
 	_ = h.store.Reader().QueryRowContext(ctx, `SELECT json_extract(x.item, '$.input_message_id') FROM sessions s JOIN instructions x ON x.session_id=s.id

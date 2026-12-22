@@ -13,7 +13,7 @@ export const stateName = (status: string) =>
       queued: "排队中",
       running: "执行中",
       waiting_approval: "等待审批",
-      interrupted: "已中断",
+      interrupted: "已停止",
       pending: "待执行",
       in_flight: "执行中",
       needs_review: "待核对",

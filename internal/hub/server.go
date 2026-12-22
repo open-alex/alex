@@ -141,6 +141,7 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 		})
 	})
 	h.nodes.SetOnReconcile(func(ctx context.Context, nodeID domain.NodeID, activeIDs []domain.SessionID) {
+		reconcileStops(ctx, h, nodeID, activeIDs)
 		h.reconcileDeliveries(ctx, nodeID, activeIDs)
 		_, _ = h.ReconcileOrphanSessions(ctx, nodeID, activeIDs, defaultOrphanGraceAge)
 		resendDecisions(ctx, h, nodeID, activeIDs)
@@ -323,13 +324,17 @@ type turnInput struct {
 	contextStamp   string
 	labels         map[string]string
 	ownerBinding   string
+	remoteWebOwner bool
+	saidAt         string
 	text           string
 	modelPrompt    string
+	unopened       bool // handed a native conversation that has not opened yet
 }
 
 type SendRequest struct {
 	Recognition          *projectRecognition `json:"project_recognition,omitempty"`
-	remoteWebOwner       bool                // authenticated HTTPS owner, separate from direct local project control
+	remoteWebOwner       bool                // webOwner came through the private site. Only narrows what starts, never proves identity
+	saidAt               string              // where the owner said what is now handed to another executor
 	controlNotice        string
 	coordinator          bool
 	observedProject      store.HostedProject
@@ -409,11 +414,21 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 
 	var priorSess *domain.Session
 	if req.ThreadID != "" {
+		if !req.ForceNewSession {
+			if err := afterStop(ctx, h, req.ThreadID); err != nil {
+				return SendResult{}, err
+			}
+		}
 		if latest, lErr := h.store.GetLatestSessionByThread(ctx, req.ThreadID); lErr == nil {
 			if latest.Status == domain.SessionDetachedExternal && !req.ForceNewSession {
 				return SendResult{}, fmt.Errorf("session %s is detached_external (owner took over CLI); pass force_new_session=true to start a fresh session", latest.ID)
 			}
 			priorSess = &latest
+			if gone, err := givenUp(ctx, h, latest.ID); err != nil {
+				return SendResult{}, err
+			} else if gone {
+				req.ForceNewSession = true
+			}
 		}
 	}
 
@@ -489,16 +504,15 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 	if tierUsed != "" {
 		// Multi-tier candidate chain routing with circuit breaker fallback.
 		var cand domain.ModelCandidate
-		// A native CLI reference is local to its node. Prefer that node over
-		// alphabetical order, but retain tier, readiness and circuit checks.
-		var prefer domain.NodeID
+		// A native CLI reference is local to its node.
+		var stay domain.Session
 		if req.feishuRoute != nil && priorSess != nil && priorSess.Tier == tierUsed && !req.ForceNewSession && (priorSess.Status != domain.SessionFailed || priorSess.CLISessionRef != "") {
-			prefer = priorSess.NodeID
-			if err := h.waitForWarmNode(ctx, prefer); err != nil {
+			stay = *priorSess
+			if err := h.waitForWarmNode(ctx, stay.NodeID); err != nil {
 				return SendResult{}, err
 			}
 		}
-		node, cand, fallbackUsed, err = h.resolveTierCandidate(ctx, tierUsed, reqNodeName, reqHarness, req.Labels, prefer)
+		node, cand, fallbackUsed, err = h.resolveTierCandidate(ctx, tierUsed, reqNodeName, reqHarness, req.Labels, stay)
 		if err != nil {
 			return SendResult{}, err
 		}
@@ -568,13 +582,7 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 			effort = rtCfg.DefaultEffort
 		}
 	}
-	if effort != "" {
-		if norm := adapter.NormalizeCanonicalEffort(effort); norm != "default" {
-			effort = norm
-		} else {
-			effort = ""
-		}
-	}
+	effort = canonicalEffort(effort)
 
 	var th domain.Thread
 	if req.ThreadID != "" {
@@ -665,13 +673,15 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 			return SendResult{}, err
 		}
 	}
-	if ownerWebBinding(req.ownerBinding) && req.ThreadID != "" && !h.localProfileAllowed(ctx, th) {
+	if req.ownerBinding == webOwner && req.ThreadID != "" && !h.localProfileAllowed(ctx, th) {
 		req.ownerBinding = ""
 	}
 	// A channel name, prompt or client-supplied flag cannot opt into networking.
-	ownerDM := req.feishuRoute != nil && req.feishuRoute.ChatType == "p2p" && req.ownerBinding != "" && req.ownerBinding == feishuOwnerBinding(h.GetFeishuConfig(ctx))
-	ownerBrowser := req.Channel == "web" && (req.remoteWebOwner || req.ownerBinding == localWebBinding)
-	chatNetwork := (ownerBrowser || ownerDM) && !external && harness == domain.HarnessCodex &&
+	owner := !external && h.verifiedOwner(ctx, req.ownerBinding)
+	said := saidAt(req)
+	ownerDM := owner && said == "feishu"
+	ownerBrowser := owner && said == "web"
+	chatNetwork := (ownerBrowser || ownerDM) && harness == domain.HarnessCodex &&
 		(req.PermissionMode == domain.PermDefault || req.PermissionMode == domain.PermAcceptEdits) &&
 		th.MissionID == "" && req.missionItemID == "" && !req.coordinator && cwd == "." && len(req.ScopeRoots) == 0
 	// Native processes retain their startup profile across turns and steering.
@@ -690,20 +700,20 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 	// The prefix is constructed from trusted connector metadata only. Keeping
 	// this separate from the personal profile allows either scope to be revoked.
 	rules := ""
-	if !external && ag.Name == h.cfg.DefaultAgent && (ownerDM || (req.Channel == "web" && ownerWebBinding(req.ownerBinding))) {
+	if ag.Name == h.cfg.DefaultAgent && (ownerDM || ownerBrowser) {
 		v, e := h.latestInstructions(ctx)
 		if e != nil {
 			return SendResult{}, fmt.Errorf("读取全局指令失败: %w", e)
 		}
-		if (ownerDM && v.Feishu && v.OwnerScope == req.ownerBinding) || (req.Channel == "web" && v.Web) {
-			rules = v.Markdown
-			if rules != "" {
+		if (ownerDM && v.Feishu && v.OwnerScope == req.ownerBinding) || (ownerBrowser && v.Web) {
+			if rules = v.Markdown; rules != "" {
 				ag.SystemPrompt += "\n\n[本人全局指令]\n" + rules
 			}
 		}
 	}
-	extensionOwner := !external && ag.Name == h.cfg.DefaultAgent && per.ID == ag.DefaultPersonaID && req.Channel == "web" && ownerWebBinding(req.ownerBinding)
-	skills, digest, err := h.selectSkills(ctx, node.ID, harness, !external && ag.Name == h.cfg.DefaultAgent && per.ID == ag.DefaultPersonaID && (ownerDM || (req.Channel == "web" && ownerWebBinding(req.ownerBinding))), req.Channel)
+	mainAssistant := ag.Name == h.cfg.DefaultAgent && per.ID == ag.DefaultPersonaID
+	extensionOwner := mainAssistant && ownerBrowser
+	skills, digest, err := h.selectSkills(ctx, node.ID, harness, mainAssistant && (ownerDM || ownerBrowser), said)
 	if err != nil {
 		return SendResult{}, err
 	}
@@ -796,6 +806,11 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 		}
 	}
 
+	steer := priorSess != nil && !req.ForceNewSession && priorSess.Status == domain.SessionRunning &&
+		priorSess.NodeID == node.ID && priorSess.Harness == harness && priorSess.Model == model && priorSess.Effort == effort
+	if steer && !hearsMidTurn(harness) {
+		return SendResult{}, errCannotHear
+	}
 	input := domain.Message{
 		ChatID:        chat.ID,
 		ThreadID:      th.ID,
@@ -814,7 +829,7 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 		return SendResult{}, err
 	}
 
-	if inputMsg.SenderType == "user" && !external && ag.Name == h.cfg.DefaultAgent && per.ID == ag.DefaultPersonaID && req.missionItemID == "" && req.HandoffFromSessionID == "" && !req.feishuQuoted {
+	if inputMsg.SenderType == "user" && mainAssistant && req.missionItemID == "" && req.HandoffFromSessionID == "" && !req.feishuQuoted {
 		proof := ""
 		if extensionOwner {
 			proof = "web"
@@ -825,47 +840,39 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 			_ = h.store.SetSystemState(ctx, profileSourceKey+string(inputMsg.ID), proof)
 		}
 	}
-	if priorSess != nil {
-		// Mid-turn steer when an active session matches this thread's node, harness, model, and effort.
-		if !req.ForceNewSession && priorSess.Status == domain.SessionRunning && priorSess.NodeID == node.ID &&
-			priorSess.Harness == harness &&
-			priorSess.Model == model &&
-			priorSess.Effort == effort {
-			if privateContext != "" {
-				if err := h.store.SetSystemState(ctx, "personalized:"+string(priorSess.ID), "1"); err != nil {
-					return SendResult{}, err
-				}
-			}
-			steerPrompt := req.modelPrompt
-			if privateContext != "" {
-				extra, _ := h.turnDelta(ctx, *priorSess, true, ownerData, domain.WorkingStateLedger{}, "", false)
-				if extra != "" {
-					steerPrompt += "\n\n" + extra
-				}
-			}
-			if err := h.nodes.SendSteer(ctx, node.ID, protocol.SteerTurnParams{
-				CommandID: domain.NewID("cmd"),
-				SessionID: priorSess.ID,
-				Prompt:    steerPrompt,
-			}); err != nil {
+	if steer {
+		steerPrompt := req.modelPrompt
+		if privateContext != "" {
+			if err := h.store.SetSystemState(ctx, "personalized:"+string(priorSess.ID), "1"); err != nil {
 				return SendResult{}, err
 			}
-			return SendResult{
-				ChatID:       chat.ID,
-				ThreadID:     th.ID,
-				SessionID:    priorSess.ID,
-				NodeID:       node.ID,
-				NodeName:     node.Name,
-				Tier:         tierUsed,
-				Harness:      harness,
-				Model:        model,
-				Effort:       effort,
-				FallbackUsed: fallbackUsed,
-				Steered:      true,
-				WorktreeMode: "none",
-				PrefixHash:   priorSess.PrefixHash,
-			}, nil
+			extra, _ := h.turnDelta(ctx, *priorSess, true, ownerData, domain.WorkingStateLedger{}, "", false)
+			if extra != "" {
+				steerPrompt += "\n\n" + extra
+			}
 		}
+		if err := h.nodes.SendSteer(ctx, node.ID, protocol.SteerTurnParams{
+			CommandID: domain.NewID("cmd"),
+			SessionID: priorSess.ID,
+			Prompt:    steerPrompt,
+		}); err != nil {
+			return SendResult{}, err
+		}
+		return SendResult{
+			ChatID:       chat.ID,
+			ThreadID:     th.ID,
+			SessionID:    priorSess.ID,
+			NodeID:       node.ID,
+			NodeName:     node.Name,
+			Tier:         tierUsed,
+			Harness:      harness,
+			Model:        model,
+			Effort:       effort,
+			FallbackUsed: fallbackUsed,
+			Steered:      true,
+			WorktreeMode: "none",
+			PrefixHash:   priorSess.PrefixHash,
+		}, nil
 	}
 	scopes := req.ScopeRoots
 	if len(scopes) == 0 && cwd != "" {
@@ -884,24 +891,14 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 		ledger = domain.WorkingStateLedger{Objective: th.Title, ActiveTask: req.Prompt}
 	}
 
-	// Reuse completed/interrupted session when node/harness/model/effort/permission/cwd match (T04 & prefix reuse T17).
-	// Never resume a detached_external session.
-	reuseExisting := !req.ForceNewSession &&
-		priorSess != nil &&
-		(priorSess.Status == domain.SessionCompleted || priorSess.Status == domain.SessionInterrupted) &&
-		priorSess.NodeID == node.ID &&
-		priorSess.Harness == harness &&
-		priorSess.Model == model &&
-		priorSess.Effort == effort &&
-		priorSess.PermissionMode == req.PermissionMode &&
-		priorSess.CWD == cwd
+	reuseExisting := !req.ForceNewSession && canResume(h, priorSess, domain.Session{
+		NodeID: node.ID, Harness: harness, Model: model, Effort: effort, PermissionMode: req.PermissionMode, CWD: cwd})
 
 	// Native CLIs do not share transcripts. Transfer only the last public
 	// answer for an authorized continuation, never on a forced fresh start.
 	var priorAnswer string
-	if !reuseExisting && !req.ForceNewSession && !external && req.ownerBinding != "" &&
-		priorSess != nil && priorSess.Status == domain.SessionCompleted && th.AgentID == ag.ID && th.PersonaID == per.ID &&
-		(ownerWebBinding(req.ownerBinding) || req.ownerBinding == feishuOwnerBinding(h.GetFeishuConfig(ctx))) {
+	if owner && !reuseExisting && !req.ForceNewSession &&
+		priorSess != nil && priorSess.Status == domain.SessionCompleted && th.AgentID == ag.ID && th.PersonaID == per.ID {
 		var answer string
 		var recalled bool
 		err := h.store.Reader().QueryRowContext(ctx, `SELECT content,recalled FROM messages
@@ -992,7 +989,7 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 		}
 	}
 	dispatch := protocol.DispatchCommandParams{
-		Skills: skills, SkillDigest: digest, SkillScope: req.Channel,
+		Skills: skills, SkillDigest: digest, SkillScope: said,
 		ChatNetwork:    chatNetwork,
 		CommandID:      domain.NewID("cmd"),
 		SessionID:      sess.ID,
@@ -1042,7 +1039,10 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 	if req.missionItemID != "" {
 		h.missionInFlight[sess.ID] = missionFlightRef{MissionID: th.MissionID, ItemID: req.missionItemID}
 	}
-	h.turnPrompt[sess.ID] = turnInput{recognition: req.Recognition, extensionOwner: extensionOwner, contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: req.modelPrompt, ownerBinding: req.ownerBinding}
+	h.turnPrompt[sess.ID] = turnInput{recognition: req.Recognition, extensionOwner: extensionOwner, contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: req.modelPrompt, ownerBinding: req.ownerBinding, remoteWebOwner: req.remoteWebOwner, saidAt: said, unopened: dispatch.ResumeRef != ""}
+	if req.HandoffFromSessionID == "" {
+		delete(h.handoffDepth, sess.ID) // every sentence may switch executors once
+	}
 	h.mu.Unlock()
 	acquired, qPos := h.slots.TryAcquire(ag.ID, ag.SlotCap, turn)
 	if !acquired {
@@ -1067,18 +1067,8 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 	_ = h.store.UpdateSessionStatus(ctx, sess.ID, domain.SessionRunning, "", "", "")
 	_ = h.store.UpdateThreadState(ctx, th.ID, domain.SlotActive, "running")
 	if err := h.sendQueued(ctx, node.ID, dispatch); err != nil {
-		h.mu.Lock()
-		delete(h.missionInFlight, sess.ID)
-		delete(h.turnPrompt, sess.ID)
-		h.mu.Unlock()
-		h.releaseWorkdir(sess.ID)
-		_ = h.store.UpdateThreadState(ctx, th.ID, domain.SlotReleased, "failed")
-		for _, next := range h.slots.Complete(ag.ID, sess.ID) {
-			h.dispatchPromoted(ctx, next)
-		}
-		_ = h.store.UpdateSessionStatus(ctx, sess.ID, domain.SessionFailed, "", "", "")
-		_, _ = h.store.FinalizeRunningToolRuns(ctx, sess.ID, "failed", h.now())
-		if req.missionItemID != "" {
+		closeUnsent(ctx, h, turn, err)
+		if req.missionItemID != "" && !errors.Is(err, store.ErrStopped) {
 			return SendResult{}, errMissionSendUncertain
 		}
 		return SendResult{}, err
@@ -1225,6 +1215,9 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 		_ = json.Unmarshal(ev.Payload, &p)
 		if err := h.store.UpdateSessionStatus(ctx, sess.ID, domain.SessionRunning, p.CLISessionRef, p.CLIResumeCmd, p.WorktreePath); err != nil {
 			return err
+		}
+		if p.CLISessionRef != "" {
+			noteOpened(h, sess.ID)
 		}
 		if p.Checkpoint && p.CLISessionRef != "" && meta.Command != "" {
 			if err := h.store.EnableContinuation(ctx, meta.Command, sess.ID); err != nil {
@@ -2123,6 +2116,7 @@ func (h *Hub) Handler() http.Handler {
 				"live_draft":          draft.Text,
 				"live_draft_id":       draft.ID,
 				"live_draft_revision": draft.Revision,
+				"stop_note":           stopNote(r.Context(), h, tid),
 			}
 			if h.ownerWorkspace(r) && h.localProfileAllowed(r.Context(), th) {
 				if report, err := h.coverageReport(r.Context(), tid); err == nil && report != "" {
@@ -2142,34 +2136,7 @@ func (h *Hub) Handler() http.Handler {
 			return
 		}
 		if len(parts) == 2 && parts[1] == "steer" && r.Method == http.MethodPost {
-			var body struct {
-				SessionID domain.SessionID `json:"session_id"`
-				Prompt    string           `json:"prompt"`
-			}
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Prompt == "" {
-				http.Error(w, "prompt required", http.StatusBadRequest)
-				return
-			}
-			th, err := h.store.GetThread(r.Context(), tid)
-			if err != nil {
-				http.Error(w, err.Error(), http.StatusNotFound)
-				return
-			}
-			if body.SessionID != "" {
-				if sess, sErr := h.store.GetSession(r.Context(), body.SessionID); sErr == nil && sess.Status == domain.SessionDetachedExternal {
-					http.Error(w, "cannot steer a detached_external session", http.StatusConflict)
-					return
-				}
-			}
-			if err := h.nodes.SendSteer(r.Context(), th.TargetNodeID, protocol.SteerTurnParams{
-				CommandID: domain.NewID("cmd"),
-				SessionID: body.SessionID,
-				Prompt:    body.Prompt,
-			}); err != nil {
-				http.Error(w, err.Error(), http.StatusBadRequest)
-				return
-			}
-			writeJSON(w, http.StatusOK, map[string]string{"status": "steered"})
+			steerThread(h, w, r, tid)
 			return
 		}
 		if len(parts) == 2 && parts[1] == "detach" && r.Method == http.MethodPost {
@@ -2191,20 +2158,7 @@ func (h *Hub) Handler() http.Handler {
 			return
 		}
 		if len(parts) == 2 && parts[1] == "interrupt" && r.Method == http.MethodPost {
-			var body struct {
-				SessionID domain.SessionID `json:"session_id"`
-				Reason    string           `json:"reason"`
-			}
-			_ = json.NewDecoder(r.Body).Decode(&body)
-			if _, err := h.store.GetThread(r.Context(), tid); err != nil {
-				http.Error(w, err.Error(), http.StatusNotFound)
-				return
-			}
-			if err := h.InterruptThread(r.Context(), tid, body.SessionID, body.Reason); err != nil {
-				http.Error(w, err.Error(), http.StatusBadRequest)
-				return
-			}
-			writeJSON(w, http.StatusOK, map[string]string{"status": "interrupted"})
+			interruptThread(h, w, r, tid)
 			return
 		}
 		http.NotFound(w, r)
@@ -2251,7 +2205,7 @@ func (h *Hub) Handler() http.Handler {
 			return
 		}
 		if (req.ThreadID != "" || req.ProjectID != "") && !h.ownerWorkspace(r) {
-			http.Error(w, "请在本机网页关联", http.StatusForbidden)
+			http.Error(w, "请在本人网页关联", http.StatusForbidden)
 			return
 		}
 		if req.ThreadID != "" {
@@ -2368,9 +2322,8 @@ func (h *Hub) Handler() http.Handler {
 			return
 		}
 		if len(parts) == 2 && parts[1] == "threads" && r.Method == http.MethodPost {
-			actor, err := h.ResolveRequestPrincipal(r.Context(), r)
-			if err != nil || actor.Role != RoleOwner || !localWeb(r) {
-				http.Error(w, "只能从本机网页关联对话", http.StatusForbidden)
+			if !h.ownerWorkspace(r) {
+				http.Error(w, "请在本人网页关联对话", http.StatusForbidden)
 				return
 			}
 			var req struct {
@@ -2406,7 +2359,7 @@ func (h *Hub) Handler() http.Handler {
 		}
 		if len(parts) == 3 && parts[1] == "review" && r.Method == http.MethodPost {
 			if !h.ownerWorkspace(r) {
-				http.Error(w, "请在 Hub 本机核对执行记录", http.StatusForbidden)
+				http.Error(w, "请在本人网页核对执行记录", http.StatusForbidden)
 				return
 			}
 			h.missionMu.Lock()
@@ -2432,7 +2385,7 @@ func (h *Hub) Handler() http.Handler {
 					http.Error(w, "预算保护已暂停执行，请先在可观测页检查预算", http.StatusConflict)
 					return
 				}
-				req.fromLocalWeb = true
+				req.fromOwnerWeb = true
 			}
 			res, err := h.InstructMission(r.Context(), mid, req)
 			if err != nil {

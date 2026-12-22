@@ -194,43 +194,51 @@ func (h *Hub) reconcileDeliveries(ctx context.Context, nodeID domain.NodeID, act
 		}
 		h.mu.Lock()
 		_, recovering := h.recoveries[it.ID]
-		if recovering {
-			delete(h.recoveries, it.ID)
-		}
 		h.mu.Unlock()
-		if !recovering || alive[it.SessionID] {
+		if !recovering {
 			continue
 		}
-		th, err := h.store.GetThread(ctx, it.ThreadID)
-		if err != nil {
-			continue
+		if !alive[it.SessionID] {
+			recoverTurn(ctx, h, d)
 		}
-		sess, err := h.store.GetSession(ctx, it.SessionID)
-		if err != nil {
-			continue
-		}
-		if d.State == "queued" {
-			ag, err := h.store.GetAgent(ctx, th.AgentID)
-			paused, _ := h.IsBudgetPaused(ctx)
-			if err == nil && !paused {
-				turn, err := h.rehydrateQueue(ctx, d, th, ag, sess)
-				if err == nil {
-					if ok, _ := h.slots.TryAcquire(th.AgentID, ag.SlotCap, turn); ok {
-						h.dispatchPromoted(ctx, turn)
-					}
-					continue
+		// Last, because afterCut goes by what became of the turn once this is gone.
+		h.mu.Lock()
+		delete(h.recoveries, it.ID)
+		h.mu.Unlock()
+	}
+}
+
+func recoverTurn(ctx context.Context, h *Hub, d store.Delivery) {
+	it := d.Item
+	th, err := h.store.GetThread(ctx, it.ThreadID)
+	if err != nil {
+		return
+	}
+	sess, err := h.store.GetSession(ctx, it.SessionID)
+	if err != nil {
+		return
+	}
+	if d.State == "queued" {
+		ag, err := h.store.GetAgent(ctx, th.AgentID)
+		paused, _ := h.IsBudgetPaused(ctx)
+		if err == nil && !paused {
+			turn, err := h.rehydrateQueue(ctx, d, th, ag, sess)
+			if err == nil {
+				if ok, _ := h.slots.TryAcquire(th.AgentID, ag.SlotCap, turn); ok {
+					h.dispatchPromoted(ctx, turn)
 				}
+				return
 			}
 		}
-		if d.State == "sent" && h.continueInterrupted(ctx, d, th, sess) {
-			continue
-		}
-		if d.Source == "mission" {
-			_ = h.store.MarkMissionUnknown(ctx, it.MissionID, it.ID)
-		}
-		_ = h.store.SettleDelivery(ctx, it.ID, it.SessionID, "needs_review")
-		h.reconcileSingleOrphan(ctx, sess, "node reconnected without this active session")
 	}
+	if d.State == "sent" && h.continueInterrupted(ctx, d, th, sess) {
+		return
+	}
+	if d.Source == "mission" {
+		_ = h.store.MarkMissionUnknown(ctx, it.MissionID, it.ID)
+	}
+	h.reconcileSingleOrphan(ctx, sess, "node reconnected without this active session")
+	_ = h.store.SettleDelivery(ctx, it.ID, it.SessionID, "needs_review")
 }
 
 func (h *Hub) finishDelivery(ctx context.Context, sid domain.SessionID, id, status string) error {

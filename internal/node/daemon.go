@@ -49,6 +49,7 @@ type Daemon struct {
 	eventMu        sync.Mutex // journal order, reconnect replay and live delivery
 	activeCommands map[domain.SessionID]string
 	dirSlots       chan struct{}
+	jobs           sync.WaitGroup
 	cfg            DaemonConfig
 	journal        *Journal
 	closed         bool
@@ -119,6 +120,7 @@ type sessionAccess struct {
 	socket     *UDSServer
 	roots      []string
 	readOnly   bool
+	stopped    bool // the owner asked for this turn to end
 	checkpoint bool
 	change     *protocol.ProjectChange
 }
@@ -156,6 +158,13 @@ func (d *Daemon) Close(ctx context.Context) error {
 	d.mu.Unlock()
 	for _, ad := range ads {
 		_ = ad.Close(ctx)
+	}
+	idle := make(chan struct{})
+	go func() { d.jobs.Wait(); close(idle) }()
+	select {
+	case <-idle:
+	case <-ctx.Done():
+	case <-time.After(3 * time.Second): // a check whose context nobody canceled
 	}
 	d.mu.Lock()
 	if d.conn != nil {
@@ -497,12 +506,18 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 			return nil
 		}
 		dup, err := d.journal.TryRecordInboundCommand(ctx, p.CommandID, string(p.SessionID), protocol.MethodInterruptTurn)
-		if err != nil || dup {
-			return nil
+		if err == nil && !dup {
+			err = d.interrupt(ctx, p.SessionID)
 		}
-		if ad := d.adapterForSession(p.SessionID); ad != nil {
-			_ = ad.Interrupt(ctx, p.SessionID)
+		reply := protocol.WireMessage{ID: msg.ID, Result: json.RawMessage(`{"ok":true}`)}
+		if err != nil {
+			code := -32003
+			if errors.Is(err, errNotRunning) {
+				code = protocol.CodeNotRunning
+			}
+			reply = protocol.WireMessage{ID: msg.ID, Error: &protocol.WireError{Code: code, Message: err.Error()}}
 		}
+		return d.writeWire(ctx, c, reply)
 
 	case protocol.MethodResolveApproval:
 		var p protocol.ResolveApprovalParams
@@ -763,6 +778,23 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 	return nil
 }
 
+var errNotRunning = errors.New("这轮任务没有在这台设备上运行")
+
+func (d *Daemon) interrupt(ctx context.Context, sid domain.SessionID) error {
+	d.mu.Lock()
+	a, running := d.access[sid]
+	if running {
+		a.stopped = true
+		d.access[sid] = a
+	}
+	ad := d.cfg.Adapters[a.harness]
+	d.mu.Unlock()
+	if !running || ad == nil {
+		return errNotRunning
+	}
+	return ad.Interrupt(ctx, sid)
+}
+
 func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandParams) {
 	if d.grant != nil && p.Harness == domain.HarnessAgy {
 		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{
@@ -775,7 +807,7 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 	d.mu.Unlock()
 	if !ok {
 		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{
-			"error_class": domain.ErrProtocol,
+			"error_class": domain.ErrNotRun,
 			"message":     fmt.Sprintf("unsupported harness %q on node %s", p.Harness, d.cfg.NodeName),
 		})
 		return
@@ -804,7 +836,7 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 	var worktreePath string
 	var observed *protocol.ProjectChange
 	fail := func(err error) {
-		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{"error_class": domain.ErrProtocol, "message": err.Error()})
+		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{"error_class": domain.ErrNotRun, "message": err.Error()})
 	}
 	if err := checkWorkspace(d.grant, cwd, scopes, p.PermissionMode); err != nil {
 		fail(err)
@@ -870,7 +902,7 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 		staged, stageDir, sErr := stageAttachments(ctx, d.cfg.HubWSURL, d.cfg.NodeDir, d.cfg.NodeID, d.cfg.NodeName, d.cfg.BearerToken, p.SessionID, p.Attachments)
 		if sErr != nil {
 			d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{
-				"error_class": domain.ErrProtocol,
+				"error_class": domain.ErrNotRun,
 				"message":     "stage attachments failed: " + sErr.Error(),
 			})
 			return
@@ -952,7 +984,7 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 	if err != nil {
 		d.watchdog.Untrack(p.SessionID)
 		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{
-			"error_class": domain.ErrProtocol,
+			"error_class": domain.ErrNotRun,
 			"message":     err.Error(),
 		})
 	}
@@ -1074,8 +1106,10 @@ func (d *Daemon) recordAndSend(ctx context.Context, sessionID domain.SessionID, 
 	d.mu.Lock()
 	id := d.activeCommands[sessionID]
 	canResume := d.access[sessionID].checkpoint
+	stopped := false
 	if eventType == protocol.EventSessionCompleted || eventType == protocol.EventSessionError {
 		if a, ok := d.access[sessionID]; ok {
+			stopped = a.stopped
 			_ = a.socket.Close()
 			delete(d.access, sessionID)
 		}
@@ -1090,6 +1124,9 @@ func (d *Daemon) recordAndSend(ctx context.Context, sessionID domain.SessionID, 
 			}
 			if strings.HasPrefix(id, "mbx_") {
 				data["mission_item_id"] = id
+			}
+			if stopped {
+				data["stopped"] = true
 			}
 		}
 	}

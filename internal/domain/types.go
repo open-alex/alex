@@ -149,6 +149,7 @@ const (
 	ErrAuthInvalid   ErrorClass = "auth_invalid"
 	ErrAPI5xx        ErrorClass = "api_5xx"
 	ErrProtocol      ErrorClass = "protocol_error"
+	ErrNotRun        ErrorClass = "not_run" // the executor's program never got to run
 	ErrTimeout       ErrorClass = "timeout"
 	ErrPolicyBlocked ErrorClass = "policy_blocked"
 )

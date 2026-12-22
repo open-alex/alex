@@ -147,19 +147,12 @@ func runThreadCmd(ctx context.Context, cfg appConfig, args []string) error {
 		return nil
 
 	case "steer":
-		fs := flag.NewFlagSet("thread steer", flag.ContinueOnError)
-		sid := fs.String("session", "", "active session id")
-		if err := fs.Parse(args[1:]); err != nil {
-			return err
-		}
-		rem := fs.Args()
-		if len(rem) < 2 || *sid == "" {
-			return fmt.Errorf("usage: alex thread steer --session <sid> <thread_id> <prompt>")
+		if len(args) < 3 {
+			return fmt.Errorf("usage: alex thread steer <thread_id> <prompt>")
 		}
 		var out map[string]any
-		err := httpDoJSON(ctx, http.MethodPost, cfg.HubURL+"/api/v1/threads/"+rem[0]+"/steer", map[string]string{
-			"session_id": *sid,
-			"prompt":     strings.Join(rem[1:], " "),
+		err := httpDoJSON(ctx, http.MethodPost, cfg.HubURL+"/api/v1/threads/"+args[1]+"/steer", map[string]string{
+			"prompt": strings.Join(args[2:], " "),
 		}, &out)
 		if err != nil {
 			return err
@@ -173,19 +166,16 @@ func runThreadCmd(ctx context.Context, cfg appConfig, args []string) error {
 
 	case "interrupt":
 		fs := flag.NewFlagSet("thread interrupt", flag.ContinueOnError)
-		sid := fs.String("session", "", "active session id")
 		reason := fs.String("reason", "operator interrupt", "reason")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
-		rem := fs.Args()
-		if len(rem) < 1 || *sid == "" {
-			return fmt.Errorf("usage: alex thread interrupt --session <sid> <thread_id>")
+		if fs.NArg() < 1 {
+			return fmt.Errorf("usage: alex thread interrupt <thread_id>")
 		}
-		var out map[string]any
-		err := httpDoJSON(ctx, http.MethodPost, cfg.HubURL+"/api/v1/threads/"+rem[0]+"/interrupt", map[string]string{
-			"session_id": *sid,
-			"reason":     *reason,
+		var out map[string]string
+		err := httpDoJSON(ctx, http.MethodPost, cfg.HubURL+"/api/v1/threads/"+fs.Arg(0)+"/interrupt", map[string]string{
+			"reason": *reason,
 		}, &out)
 		if err != nil {
 			return err
@@ -194,7 +184,7 @@ func runThreadCmd(ctx context.Context, cfg appConfig, args []string) error {
 			printJSON(out)
 			return nil
 		}
-		fmt.Println("Interrupt sent.")
+		fmt.Println(out["message"])
 		return nil
 	case "detach":
 		fs := flag.NewFlagSet("thread detach", flag.ContinueOnError)

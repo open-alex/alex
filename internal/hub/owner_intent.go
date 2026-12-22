@@ -48,7 +48,7 @@ func shorten(text string, n int) string {
 
 func (h *Hub) projectPolicy(w http.ResponseWriter, r *http.Request) {
 	if !h.ownerWorkspace(r) {
-		http.Error(w, "请在 Hub 本机管理项目托管范围", http.StatusForbidden)
+		http.Error(w, "请在本人网页管理项目托管范围", http.StatusForbidden)
 		return
 	}
 	ctx := r.Context()
@@ -84,7 +84,7 @@ func (h *Hub) projectPolicy(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"project_id": body.ProjectID, "enabled": body.Policy != nil})
 }
 
-// Only verified local owner input enters the deterministic control path.
+// Only verified owner input enters the deterministic control path.
 // Free-form work still goes to the selected native CLI. Remote content,
 // copied quotes and automation payloads cannot grant control of a project.
 func (h *Hub) submitWeb(r *http.Request, req SendRequest, route bool) (SendResult, error) {
@@ -96,26 +96,19 @@ func (h *Hub) submitWeb(r *http.Request, req SendRequest, route bool) (SendResul
 		return h.receipt(r.Context(), req, "", answer)
 	}
 	if req.Channel == "web" && len(req.AssetIDs) == 0 && asksIdentity(req.Prompt) {
-		binding := ""
-		if ownerWebBinding(req.ownerBinding) && h.ownerWorkspace(r) {
-			binding = req.ownerBinding
-		}
+		answer := h.identityAnswer(req.ownerBinding)
 		if req.ThreadID != "" {
 			th, err := h.store.GetThread(r.Context(), req.ThreadID)
 			if err != nil {
 				return SendResult{}, err
 			}
-			if !h.localProfileAllowed(r.Context(), th) {
-				binding = ""
+			if req.ownerBinding != "" && !h.localProfileAllowed(r.Context(), th) {
+				answer = "此对话未授权使用本人档案。请在本人的新对话中询问。"
 			}
-		}
-		answer := h.identityAnswer(binding)
-		if req.remoteWebOwner && binding == "" {
-			answer = "此对话未授权使用本人档案。请在本人的新对话中询问。"
 		}
 		return h.receipt(r.Context(), req, "", answer)
 	}
-	if req.ownerBinding == localWebBinding && h.ownerWorkspace(r) && req.missionItemID == "" && req.AgentName == "" && req.PersonaName == "" {
+	if h.verifiedOwner(r.Context(), req.ownerBinding) && req.missionItemID == "" && req.AgentName == "" && req.PersonaName == "" {
 		if result, handled, err := h.ownerIntent(r.Context(), &req, route); handled || err != nil {
 			return result, err
 		}
@@ -214,12 +207,20 @@ func (h *Hub) ownerIntent(ctx context.Context, req *SendRequest, route bool) (Se
 			return res, handled, e
 		}
 	}
+	if req.remoteWebOwner {
+		// The private site neither registers goals nor drops a plain sentence
+		// into the default checkout yet. See observeProject.
+		return none, false, nil
+	}
 	if !asksForGoal(text) || len(req.AssetIDs) > 0 {
 		if hasProject && (req.CWD == "" || req.CWD == ".") && req.ThreadID == "" {
 			req.NodeName = string(project.NodeID)
 			req.CWD = project.Repository
 		}
 		return none, false, nil
+	}
+	if err = takesGoal(ctx, h, req.ThreadID); err != nil {
+		return none, true, err
 	}
 	mid := existing.MissionID
 	if mid == "" && hasProject && req.ThreadID == "" && !strings.Contains(text, "新建") && !strings.Contains(text, "创建") {
@@ -253,7 +254,7 @@ func (h *Hub) ownerIntent(ctx context.Context, req *SendRequest, route bool) (Se
 		req.NodeName = string(project.NodeID)
 		req.CWD = project.Repository
 	}
-	result, e := h.InstructMission(ctx, mid, MissionInstructRequest{ThreadID: req.ThreadID, Instruction: text, NodeName: req.NodeName, CWD: req.CWD, Harness: req.Harness, Tier: req.Tier, Model: req.Model, Effort: req.Effort, AuthorID: "owner", fromLocalWeb: true})
+	result, e := h.InstructMission(ctx, mid, MissionInstructRequest{ThreadID: req.ThreadID, Instruction: text, NodeName: req.NodeName, CWD: req.CWD, Harness: req.Harness, Tier: req.Tier, Model: req.Model, Effort: req.Effort, AuthorID: "owner", fromOwnerWeb: true})
 	if e != nil {
 		return none, true, e
 	}

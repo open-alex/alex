@@ -56,10 +56,10 @@ func finishAdvanceTest(t *testing.T, s *Store, mid domain.MissionID, text string
 			t.Fatal(err)
 		}
 	}
-	if _, _, err := s.SettleMissionRun(ctx, mid, item.ID, false, "", 3); err != nil {
+	if _, _, err := s.SettleMissionRun(ctx, mid, item.ID, "done", "", 3); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.SettleMissionRun(ctx, mid, item.ID, false, "", 3); err == nil {
+	if _, _, err := s.SettleMissionRun(ctx, mid, item.ID, "done", "", 3); err == nil {
 		t.Fatal("settled twice")
 	}
 	history, err := s.ListMissionMailbox(ctx, mid)

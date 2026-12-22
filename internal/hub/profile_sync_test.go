@@ -67,11 +67,9 @@ func TestSessionResultsUpdatePersonalSettings(t *testing.T) {
 	if w := webCall(t, h, "PUT", "/api/v1/settings", prior, nil); w.Code != 409 {
 		t.Fatal("stale form overwrote profile")
 	}
-	for _, origin := range []string{localWebBinding, privateWebBinding} {
-		actual := h.ownerTurnData(ctx, origin, ag, "新的工作").Profile
-		if strings.Count(actual, "先给结论，再解释依据") != 1 || !strings.Contains(actual, p.Tools) || !strings.Contains(actual, p.Focus) {
-			t.Fatal("missing or duplicated dispatch context", actual)
-		}
+	actual := h.ownerTurnData(ctx, webOwner, ag, "新的工作").Profile
+	if strings.Count(actual, "先给结论，再解释依据") != 1 || !strings.Contains(actual, p.Tools) || !strings.Contains(actual, p.Focus) {
+		t.Fatal("missing or duplicated dispatch context", actual)
 	}
 	if h.ownerProfile("other") != "" || h.ownerProfile("") != "" {
 		t.Fatal("unauthorized profile")
@@ -86,7 +84,7 @@ func TestSessionResultsUpdatePersonalSettings(t *testing.T) {
 		t.Fatal(e)
 	}
 	updated, _ := h.readSettings()
-	if updated.Preferences != p.Preferences || updated.Style != "" || h.ownerProfile(localWebBinding) != "" || updated.binding != binding {
+	if updated.Preferences != p.Preferences || updated.Style != "" || h.ownerProfile(webOwner) != "" || updated.binding != binding {
 		t.Fatal("manual changes overwritten", updated)
 	}
 	now = now.Add(91 * 24 * time.Hour)

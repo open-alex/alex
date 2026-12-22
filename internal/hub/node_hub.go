@@ -577,7 +577,7 @@ func (nh *NodeHub) callRPC(ctx context.Context, nodeID domain.NodeID, method str
 			if reply.err.Code == protocol.CodeUnknownRequest {
 				return nil, errOldDevice
 			}
-			return nil, fmt.Errorf("node %q %s error (%d): %s", nodeID, method, reply.err.Code, reply.err.Message)
+			return nil, fmt.Errorf("node %q %s error (%d): %w", nodeID, method, reply.err.Code, reply.err)
 		}
 		return reply.result, nil
 	case <-timer.C:

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -19,22 +20,44 @@ type turnMeta struct {
 
 // finishTurn settles everything a terminal event touches.
 func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th domain.Thread, sess domain.Session, meta turnMeta) error {
+	stopNotice, settled, err := settleStop(ctx, h, sess, meta, ev.Payload)
+	if err != nil {
+		return err
+	}
+	if settled {
+		return nil
+	}
 	st := domain.SessionCompleted
 	thStatus := "completed"
+	outcome, toolFinal, cardState := "done", "ok", FeishuTurnStateCompleted
 	var missionErrMsg string
+	var class domain.ErrorClass
 	h.draftMu.Lock()
 	delete(h.liveDraft, th.ID)
 	h.draftMu.Unlock()
-	if ev.EventType == protocol.EventSessionError {
+	switch {
+	case stopNotice != "":
+		// The owner's own stop is no fault of the executor or the goal.
+		st, thStatus = domain.SessionInterrupted, "interrupted"
+		outcome, toolFinal, cardState = "interrupted", "interrupted", FeishuTurnStateCanceled
+		if ev.EventType == protocol.EventSessionCompleted {
+			stopNotice = "点停止时这一轮已经做完，结果在上面。"
+		}
+		_, _ = h.store.AppendMessage(ctx, domain.Message{
+			ChatID: th.ChatID, ThreadID: th.ID, SessionID: sess.ID,
+			SenderType: "system", SenderID: "hub", Direction: "internal", Content: stopNotice,
+		})
+	case ev.EventType == protocol.EventSessionError:
+		outcome, toolFinal, cardState = "failed", "failed", FeishuTurnStateFailed
 		var p struct {
 			ErrorClass string `json:"error_class"`
 			Message    string `json:"message"`
 		}
 		_ = json.Unmarshal(ev.Payload, &p)
-		missionErrMsg = p.Message
-		h.circuit.RecordFailure(sess.NodeID, sess.Harness, domain.ErrorClass(p.ErrorClass), p.Message)
+		missionErrMsg, class = p.Message, domain.ErrorClass(p.ErrorClass)
+		h.circuit.RecordFailure(sess.NodeID, sess.Harness, class, p.Message)
 		h.bus.Publish("node.updated", map[string]any{"node_id": sess.NodeID})
-		if p.ErrorClass == string(domain.ErrRateLimit) || p.ErrorClass == string(domain.ErrQuotaExhaust) {
+		if class == domain.ErrRateLimit || class == domain.ErrQuotaExhaust {
 			st = domain.SessionPausedQuota
 			thStatus = "paused_quota"
 		} else {
@@ -60,7 +83,7 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 			h.alerts = h.alerts[len(h.alerts)-5:]
 		}
 		h.mu.Unlock()
-	} else {
+	default:
 		if h.circuit.RecordSuccess(sess.NodeID, sess.Harness) {
 			h.bus.Publish("node.updated", map[string]any{"node_id": sess.NodeID})
 		}
@@ -68,17 +91,16 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	// Checkpoint only successful deliveries, before a subsequent Send
 	// can see this session as reusable. Never persist the prompt body here.
 	h.mu.Lock()
-	stamp := h.turnPrompt[sess.ID].contextStamp
+	turn := h.turnPrompt[sess.ID]
 	h.mu.Unlock()
-	if st == domain.SessionCompleted && stamp != "" && sess.CLISessionRef != "" {
-		_ = h.store.SetSystemState(ctx, contextKey(sess), stamp)
+	if st == domain.SessionCompleted && turn.contextStamp != "" && sess.CLISessionRef != "" {
+		_ = h.store.SetSystemState(ctx, contextKey(sess), turn.contextStamp)
+	}
+	if err := noteOpening(ctx, h, sess.ID, !turn.unopened || st == domain.SessionCompleted, class); err != nil {
+		return err
 	}
 	_ = h.store.UpdateSessionStatus(ctx, sess.ID, st, "", "", "")
 	retireApprovals(ctx, h, sess, st)
-	toolFinal := "ok"
-	if ev.EventType == protocol.EventSessionError {
-		toolFinal = "failed"
-	}
 	_, _ = h.store.FinalizeRunningToolRuns(ctx, sess.ID, toolFinal, h.now())
 	_ = h.store.UpdateThreadState(ctx, th.ID, domain.SlotReleased, thStatus)
 	h.releaseWorkdir(sess.ID)
@@ -114,20 +136,16 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 		h.RecordTurnUsageAccounting(ctx, true, turnCost)
 	}
 	if th.MissionID != "" {
-		if err := h.finishMission(ctx, th.MissionID, sess.ID, meta.ID, ev.EventType == protocol.EventSessionError, missionErrMsg); err != nil {
+		if err := h.finishMission(ctx, th.MissionID, sess.ID, meta.ID, outcome, missionErrMsg); err != nil {
 			return err
 		}
 	}
-	if ev.EventType == protocol.EventSessionCompleted {
+	if outcome == "done" {
 		if err := h.acceptChange(ctx, th, sess, meta.Command, ev.Payload); err != nil && !errors.Is(err, store.ErrStaleControl) {
 			return err
 		}
 	}
-	finishState := "done"
-	if ev.EventType == protocol.EventSessionError {
-		finishState = "failed"
-	}
-	if err := h.finishDelivery(ctx, sess.ID, commandID(meta.ID, meta.Command), finishState); err != nil {
+	if err := h.finishDelivery(ctx, sess.ID, commandID(meta.ID, meta.Command), outcome); err != nil {
 		return err
 	}
 	if th.MissionID != "" {
@@ -136,37 +154,13 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 		}
 	}
 	if h.feishuLive != nil {
-		finalState := FeishuTurnStateCompleted
-		if ev.EventType == protocol.EventSessionError {
-			finalState = FeishuTurnStateFailed
-		}
-		h.feishuLive.OnSessionTerminal(th.ID, sess.ID, finalState, missionErrMsg)
-	}
-	return nil
-}
-
-// InterruptThread sends an interrupt command for the active session on a thread (shared by HTTP and Feishu).
-func (h *Hub) InterruptThread(ctx context.Context, tid domain.ThreadID, sid domain.SessionID, reason string) error {
-	th, err := h.store.GetThread(ctx, tid)
-	if err != nil {
-		return err
-	}
-	if err := h.nodes.SendInterrupt(ctx, th.TargetNodeID, protocol.InterruptTurnParams{
-		CommandID: domain.NewID("cmd"),
-		SessionID: sid,
-		Reason:    reason,
-	}); err != nil {
-		return err
-	}
-	stoppedByOwner(ctx, h, tid)
-	if h.feishuLive != nil {
-		h.feishuLive.OnSessionTerminal(tid, sid, FeishuTurnStateCanceled, "")
+		h.feishuLive.OnSessionTerminal(th.ID, sess.ID, cardState, missionErrMsg)
 	}
 	return nil
 }
 
 func (h *Hub) attemptQuotaHandoff(ctx context.Context, th domain.Thread, oldSess domain.Session, input turnInput) {
-	node, cand, _, err := h.resolveTierCandidateExcluding(ctx, oldSess.Tier, "", "", input.labels, oldSess.NodeID, oldSess.Harness, "")
+	node, cand, _, err := h.resolveTierCandidateExcluding(ctx, oldSess.Tier, "", "", input.labels, oldSess.NodeID, oldSess.Harness, domain.Session{})
 	if err != nil {
 		return
 	}
@@ -184,6 +178,10 @@ func (h *Hub) attemptQuotaHandoff(ctx context.Context, th domain.Thread, oldSess
 		Direction:  "outbound",
 		Content:    notice,
 	})
+	scopes := oldSess.ScopeRoots
+	if slices.Equal(scopes, []string{oldSess.CWD}) {
+		scopes = nil // what Send adds by itself; given explicitly it means a narrower task
+	}
 	res, sendErr := h.Send(ctx, SendRequest{
 		Channel:              "handoff",
 		ExternalChatID:       "main",
@@ -196,11 +194,13 @@ func (h *Hub) attemptQuotaHandoff(ctx context.Context, th domain.Thread, oldSess
 		Effort:               cand.Effort,
 		PermissionMode:       oldSess.PermissionMode,
 		CWD:                  oldSess.CWD,
-		ScopeRoots:           oldSess.ScopeRoots,
+		ScopeRoots:           scopes,
 		Prompt:               input.text,
 		Labels:               input.labels,
 		modelPrompt:          input.modelPrompt,
 		ownerBinding:         input.ownerBinding,
+		remoteWebOwner:       input.remoteWebOwner,
+		saidAt:               input.saidAt,
 		ForceNewSession:      true,
 		HandoffFromSessionID: oldSess.ID,
 	})
@@ -270,21 +270,30 @@ func (h *Hub) dispatchPromoted(ctx context.Context, next QueuedTurn) {
 	_ = h.store.UpdateThreadState(ctx, next.ThreadID, domain.SlotActive, "running")
 	_ = h.store.UpdateSessionStatus(ctx, next.SessionID, domain.SessionRunning, "", "", "")
 	if err := h.sendQueued(ctx, next.NodeID, next.Dispatch); err != nil {
-		_ = h.store.UpdateSessionStatus(ctx, next.SessionID, domain.SessionFailed, "", "", "")
-		_, _ = h.store.FinalizeRunningToolRuns(ctx, next.SessionID, "failed", h.now())
-		_ = h.store.UpdateThreadState(ctx, next.ThreadID, domain.SlotReleased, "failed")
-		h.releaseWorkdir(next.SessionID)
-		h.mu.Lock()
-		ref := h.missionInFlight[next.SessionID]
-		delete(h.missionInFlight, next.SessionID)
-		delete(h.turnPrompt, next.SessionID)
-		h.mu.Unlock()
-		if ref.ItemID != "" {
-			_ = h.store.MarkMissionUnknown(ctx, ref.MissionID, ref.ItemID)
-		}
-		for _, promoted := range h.slots.Complete(next.AgentID, next.SessionID) {
-			h.dispatchPromoted(ctx, promoted)
-		}
+		closeUnsent(ctx, h, next, err)
+	}
+}
+
+// closeUnsent releases what a turn held after its dispatch did not go out.
+func closeUnsent(ctx context.Context, h *Hub, turn QueuedTurn, cause error) {
+	st, thStatus := domain.SessionFailed, "failed"
+	if errors.Is(cause, store.ErrStopped) {
+		st, thStatus = domain.SessionInterrupted, "interrupted"
+	}
+	_ = h.store.UpdateSessionStatus(ctx, turn.SessionID, st, "", "", "")
+	_, _ = h.store.FinalizeRunningToolRuns(ctx, turn.SessionID, thStatus, h.now())
+	_ = h.store.UpdateThreadState(ctx, turn.ThreadID, domain.SlotReleased, thStatus)
+	h.releaseWorkdir(turn.SessionID)
+	h.mu.Lock()
+	ref := h.missionInFlight[turn.SessionID]
+	delete(h.missionInFlight, turn.SessionID)
+	delete(h.turnPrompt, turn.SessionID)
+	h.mu.Unlock()
+	if ref.ItemID != "" && st == domain.SessionFailed {
+		_ = h.store.MarkMissionUnknown(ctx, ref.MissionID, ref.ItemID)
+	}
+	for _, next := range h.slots.Complete(turn.AgentID, turn.SessionID) {
+		h.dispatchPromoted(ctx, next)
 	}
 }
 

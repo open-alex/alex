@@ -751,7 +751,7 @@ function Work({
                         last.thread_id &&
                         progress?.can_answer === false ? (
                         <div data-reply-source className={small + " mt-2"}>
-                          本机可在此预览。旁观时请到原对话查看这条回复。
+                          本人可在此预览。旁观时请到原对话查看这条回复。
                           <Link
                             className={action + " mt-1"}
                             href={

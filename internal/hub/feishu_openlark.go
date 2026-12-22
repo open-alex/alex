@@ -1155,6 +1155,15 @@ func feishuMentionsBot(mentions []*larkim.MentionEvent, botOpenID string) bool {
 	return false
 }
 
+func stopFromCard(ctx context.Context, h *Hub, tid domain.ThreadID) *callback.CardActionTriggerResponse {
+	note, err := h.InterruptThread(ctx, tid, "feishu card interrupt")
+	toast := &callback.Toast{Type: "info", Content: note}
+	if err != nil {
+		toast = &callback.Toast{Type: "error", Content: err.Error()}
+	}
+	return &callback.CardActionTriggerResponse{Toast: toast}
+}
+
 const (
 	defaultFeishuCardActionSyncBudget = 2500 * time.Millisecond
 	feishuCardActionAsyncTimeout      = 30 * time.Second
@@ -1201,37 +1210,13 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 	switch action {
 	case "interrupt":
 		tidStr, _ := val["thread_id"].(string)
-		sidStr, _ := val["session_id"].(string)
 		tid := domain.ThreadID(strings.TrimSpace(tidStr))
-		sid := domain.SessionID(strings.TrimSpace(sidStr))
 		if tid == "" {
 			return &callback.CardActionTriggerResponse{
 				Toast: &callback.Toast{Type: "warning", Content: "缺少会话标识"},
 			}, nil
 		}
-		errCh := make(chan error, 1)
-		go func() {
-			bgCtx, bgCancel := context.WithTimeout(asyncBase, feishuCardActionAsyncTimeout)
-			defer bgCancel()
-			errCh <- h.InterruptThread(bgCtx, tid, sid, "feishu card interrupt")
-		}()
-		syncTimer := time.NewTimer(syncBudget)
-		defer syncTimer.Stop()
-		select {
-		case err := <-errCh:
-			if err != nil {
-				return &callback.CardActionTriggerResponse{
-					Toast: &callback.Toast{Type: "error", Content: "中断失败：" + err.Error()},
-				}, nil
-			}
-			return &callback.CardActionTriggerResponse{
-				Toast: &callback.Toast{Type: "success", Content: "已发送中断请求"},
-			}, nil
-		case <-syncTimer.C:
-			return &callback.CardActionTriggerResponse{
-				Toast: &callback.Toast{Type: "info", Content: "正在处理中，完成后将自动更新卡片…"},
-			}, nil
-		}
+		return stopFromCard(ctx, h, tid), nil
 
 	case "retry":
 		tidStr, _ := val["thread_id"].(string)
@@ -1546,10 +1531,7 @@ func (h *Hub) botDispatcher(cfg domain.FeishuConfig, botOpenID string, bot *botC
 				if action["action"] != "interrupt" || !h.botOwnsThread(evCtx, bot, domain.ThreadID(tid)) {
 					return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "warning", Content: "请在本人网页核对该操作"}}, nil
 				}
-				if err := h.InterruptThread(evCtx, domain.ThreadID(tid), "", "feishu bot interrupt"); err != nil {
-					return &callback.CardActionTriggerResponse{}, err
-				}
-				return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "success", Content: "已请求中断"}}, nil
+				return stopFromCard(evCtx, h, domain.ThreadID(tid)), nil
 			}
 			return h.handleFeishuCardAction(evCtx, event)
 		})

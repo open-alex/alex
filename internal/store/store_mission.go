@@ -337,11 +337,12 @@ type MissionMailboxItem struct {
 	Model       string           `json:"model,omitempty"`
 	Effort      string           `json:"effort,omitempty"`
 	CWD         string           `json:"cwd,omitempty"`
-	Status      string           `json:"status"` // "pending" | "in_flight" | "done" | "failed"
+	Status      string           `json:"status"` // "pending" | "in_flight" | "done" | "failed" | "interrupted"
 	Error       string           `json:"error,omitempty"`
 	EnqueuedAt  time.Time        `json:"enqueued_at"`
 	StartedAt   *time.Time       `json:"started_at,omitempty"`
 	ProcessedAt *time.Time       `json:"processed_at,omitempty"`
+	StopAt      *time.Time       `json:"stop_requested_at,omitempty"`
 }
 
 func missionFailuresKey(missionID domain.MissionID) string {

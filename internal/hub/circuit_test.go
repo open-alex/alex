@@ -161,7 +161,7 @@ func TestResolveTierCandidateSkipsCircuitBrokenPrimary(t *testing.T) {
 	h.nodes.mu.Unlock()
 
 	// Healthy primary -> codex chosen, fallbackUsed=false.
-	n, cand, fallback, err := h.resolveTierCandidate(ctx, "workhorse", "", "", nil)
+	n, cand, fallback, err := h.resolveTierCandidate(ctx, "workhorse", "", "", nil, domain.Session{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +171,7 @@ func TestResolveTierCandidateSkipsCircuitBrokenPrimary(t *testing.T) {
 
 	// Circuit-break codex -> fallback to cc with fallbackUsed=true.
 	h.circuit.RecordFailure(node.ID, domain.HarnessCodex, domain.ErrRateLimit, "quota hit")
-	_, cand, fallback, err = h.resolveTierCandidate(ctx, "workhorse", "", "", nil)
+	_, cand, fallback, err = h.resolveTierCandidate(ctx, "workhorse", "", "", nil, domain.Session{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +181,7 @@ func TestResolveTierCandidateSkipsCircuitBrokenPrimary(t *testing.T) {
 
 	// Break both -> pass 2 still returns candidate as last resort rather than dead-ending.
 	h.circuit.RecordFailure(node.ID, domain.HarnessCC, domain.ErrAPI5xx, "down")
-	_, cand, _, err = h.resolveTierCandidate(ctx, "workhorse", "", "", nil)
+	_, cand, _, err = h.resolveTierCandidate(ctx, "workhorse", "", "", nil, domain.Session{})
 	if err != nil {
 		t.Fatalf("expected pass-2 fallback candidate, got err=%v", err)
 	}
@@ -224,7 +224,7 @@ func TestResolveTierCandidateOverrideHarnessNoCrossModelLeak(t *testing.T) {
 	}
 
 	// Overriding harness to cc MUST NOT leak codex's "gpt-6.3-astra".
-	_, cand, _, err := h.resolveTierCandidate(ctx, "workhorse", "", domain.HarnessCC, nil)
+	_, cand, _, err := h.resolveTierCandidate(ctx, "workhorse", "", domain.HarnessCC, nil, domain.Session{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -250,7 +250,7 @@ func TestResolveTierCandidateOverrideHarnessNoCrossModelLeak(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	_, cand, _, err = h.resolveTierCandidate(ctx, "workhorse", "", domain.HarnessCC, nil)
+	_, cand, _, err = h.resolveTierCandidate(ctx, "workhorse", "", domain.HarnessCC, nil, domain.Session{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -354,13 +354,13 @@ func TestTierRespectsDefaultNodeAndSessionAffinity(t *testing.T) {
 		{"explicit device", "Dev", nil, "", "node-dev"},
 		{"required labels", "", map[string]string{"os": "linux"}, "", "node-dev"},
 	} {
-		n, _, _, e := h.resolveTierCandidate(ctx, "workhorse", tc.requested, "", tc.labels, tc.warm)
+		n, _, _, e := h.resolveTierCandidate(ctx, "workhorse", tc.requested, "", tc.labels, domain.Session{NodeID: tc.warm})
 		if e != nil || n.ID != tc.want {
 			t.Errorf("%s picked %s, want %s, %v", tc.name, n.ID, tc.want, e)
 		}
 	}
 	h.circuit.RecordFailure("node-mac", domain.HarnessCodex, domain.ErrRateLimit, "test")
-	n, _, _, e := h.resolveTierCandidate(ctx, "workhorse", "", "", nil)
+	n, _, _, e := h.resolveTierCandidate(ctx, "workhorse", "", "", nil, domain.Session{})
 	if e != nil || n.ID != "node-dev" {
 		t.Fatalf("default device bypassed circuit check: %s %v", n.ID, e)
 	}
