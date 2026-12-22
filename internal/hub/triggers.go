@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -12,21 +13,20 @@ import (
 
 // ParseCronNext parses a minimal 5-field cron expression ("min hour dom month dow")
 // or "@hourly" / "@daily" / "@every <duration>" and returns the next firing time strictly after `after`.
+// Hours and days are read in the time zone carried by `after`.
 func ParseCronNext(expr string, after time.Time) (time.Time, error) {
 	s := strings.TrimSpace(expr)
-	base := after.UTC()
 	switch {
 	case s == "@hourly":
-		return base.Truncate(time.Hour).Add(time.Hour), nil
+		s = "0 * * * *"
 	case s == "@daily":
-		y, m, d := base.Date()
-		return time.Date(y, m, d+1, 0, 0, 0, 0, time.UTC), nil
+		s = "0 0 * * *"
 	case strings.HasPrefix(s, "@every "):
 		dur, err := time.ParseDuration(strings.TrimSpace(strings.TrimPrefix(s, "@every ")))
 		if err != nil || dur <= 0 {
 			return time.Time{}, fmt.Errorf("invalid @every duration %q", s)
 		}
-		return base.Add(dur), nil
+		return after.Add(dur), nil
 	}
 
 	fields := strings.Fields(s)
@@ -54,26 +54,41 @@ func ParseCronNext(expr string, after time.Time) (time.Time, error) {
 		return time.Time{}, fmt.Errorf("cron dow: %w", err)
 	}
 
-	t := base.Truncate(time.Minute).Add(time.Minute)
-	limit := base.Add(366 * 24 * time.Hour)
-	for !t.After(limit) {
-		if !mons[int(t.Month())] {
-			t = time.Date(t.Year(), t.Month()+1, 1, 0, 0, 0, 0, time.UTC)
-			continue
-		}
-		if !doms[t.Day()] || !dows[int(t.Weekday())] {
-			t = time.Date(t.Year(), t.Month(), t.Day()+1, 0, 0, 0, 0, time.UTC)
-			continue
-		}
-		if !hrs[t.Hour()] {
-			t = t.Truncate(time.Hour).Add(time.Hour)
-			continue
-		}
-		if !mins[t.Minute()] {
+	dayMatches := func(t time.Time) bool {
+		return mons[int(t.Month())] && doms[t.Day()] && dows[int(t.Weekday())]
+	}
+	// Hourly schedules follow elapsed time, so the hour repeated when DST ends still runs.
+	if len(hrs) == 24 {
+		t := after.Truncate(time.Minute)
+		for range 60 {
 			t = t.Add(time.Minute)
+			if mins[t.Minute()] && dayMatches(t) {
+				return t, nil
+			}
+		}
+	}
+	// Others go by the calendar, once per listed clock time: a time skipped by DST
+	// moves one hour later, and a repeated one runs only once.
+	y, m, d := after.Date()
+	local := func(day, minute int) time.Time {
+		return time.Date(y, m, d+day, 0, minute, 0, 0, after.Location())
+	}
+	for day := range 367 {
+		if !dayMatches(local(day, 12*60)) {
 			continue
 		}
-		return t, nil
+		for minute := range 24 * 60 {
+			if !hrs[minute/60] || !mins[minute%60] {
+				continue
+			}
+			t := local(day, minute)
+			if t.Hour() != minute/60 {
+				t = local(day, minute+60)
+			}
+			if t.After(after) {
+				return t, nil
+			}
+		}
 	}
 	return time.Time{}, fmt.Errorf("no matching time within 1 year for cron %q", expr)
 }
@@ -135,14 +150,17 @@ func parseOnceTime(expr string, now time.Time) (time.Time, error) {
 		}
 		return now.Add(d), nil
 	}
-	t, err := time.Parse(time.RFC3339, s)
-	if err != nil {
-		return time.Time{}, fmt.Errorf("once schedule must be RFC3339 or +duration: %w", err)
+	for _, layout := range []string{"2006-01-02 15:04", time.RFC3339} {
+		if t, err := time.ParseInLocation(layout, s, now.Location()); err == nil {
+			return t, nil
+		}
 	}
-	return t.UTC(), nil
+	return time.Time{}, fmt.Errorf("单次时间要写成 2026-12-23 20:00，或 +10m（10 分钟后），现在是 %q", expr)
 }
 
+// computeInitialNextRun reads clock times in the Hub's own time zone. h.now() is UTC, so convert here.
 func computeInitialNextRun(kind, expr string, now time.Time) (time.Time, error) {
+	now = now.Local()
 	switch kind {
 	case "cron", "interval":
 		if kind == "interval" && !strings.HasPrefix(expr, "@") {
@@ -232,11 +250,7 @@ func (h *Hub) fireTrigger(ctx context.Context, tr domain.Trigger, reason string)
 	nextRun := tr.NextRunAt
 	switch tr.Kind {
 	case "cron", "interval":
-		expr := tr.ScheduleExpr
-		if tr.Kind == "interval" && !strings.HasPrefix(expr, "@") {
-			expr = "@every " + strings.TrimSpace(expr)
-		}
-		if nr, pErr := ParseCronNext(expr, now); pErr == nil {
+		if nr, pErr := computeInitialNextRun(tr.Kind, tr.ScheduleExpr, now); pErr == nil {
 			nextRun = nr
 		} else {
 			nextRun = now.Add(time.Hour)
@@ -316,8 +330,37 @@ func (h *Hub) drainReadyTriggers(ctx context.Context) {
 	_, _ = h.fireTrigger(ctx, tr, "coalesced_trailing")
 }
 
+// rescheduleCron moves saved runs that are not due yet to local clock time. Older
+// versions computed them in UTC, and the machine may have changed time zone since.
+// Overdue runs stay put so the next tick catches up. @every counts from now, so
+// recomputing it on each restart could postpone it forever.
+func rescheduleCron(ctx context.Context, h *Hub) error {
+	list, err := h.store.ListTriggers(ctx)
+	if err != nil {
+		return err
+	}
+	now := h.now()
+	for _, tr := range list {
+		if tr.Kind != "cron" || strings.HasPrefix(strings.TrimSpace(tr.ScheduleExpr), "@every ") || !tr.NextRunAt.After(now) {
+			continue
+		}
+		next, err := computeInitialNextRun(tr.Kind, tr.ScheduleExpr, now)
+		if err != nil || next.Equal(tr.NextRunAt) {
+			continue
+		}
+		tr.NextRunAt = next
+		if err := h.store.UpdateTrigger(ctx, tr); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // StartBackground runs the Trigger ticker loop until ctx is canceled.
 func (h *Hub) StartBackground(ctx context.Context) {
+	if err := rescheduleCron(ctx, h); err != nil {
+		fmt.Fprintf(os.Stderr, "alex triggers: could not move saved schedules to local time: %v\n", err)
+	}
 	go h.watchRepositories(ctx)
 	// Slow consistency checks must not delay trigger or approval processing.
 	if h.cfg.HomeDir != "" {

@@ -560,7 +560,7 @@ func runTriggerCmd(ctx context.Context, cfg appConfig, args []string) error {
 		fs := flag.NewFlagSet("trigger create", flag.ContinueOnError)
 		name := fs.String("name", "", "trigger name")
 		kind := fs.String("kind", "cron", "cron|once|event|interval")
-		expr := fs.String("expr", "", "schedule expr (cron, @every 5m, +10m, RFC3339)")
+		expr := fs.String("expr", "", "schedule in the Hub's local time (\"0 9 * * *\", @every 5m, +10m, \"2026-12-23 20:00\", RFC3339)")
 		topic := fs.String("topic", "", "event topic (for kind=event)")
 		prompt := fs.String("prompt", "", "prompt to execute")
 		tier := fs.String("tier", "fast", "model tier")
