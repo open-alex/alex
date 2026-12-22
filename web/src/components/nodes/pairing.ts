@@ -115,7 +115,7 @@ export function copyHostInstallCommand(platformHint?: string): string {
 }
 
 export function cleanupNodeCommand(nodeId: string): string {
-  return `rm -rf ~/.alex/v3/nodes/${shellQuote(nodeId)}`;
+  return `rm -rf ~/.alex/nodes/${shellQuote(nodeId)}`;
 }
 
 export function detectBrowserPlatform(): BootstrapPlatformKey {

@@ -8,4 +8,4 @@ Use Go 1.27.4, Node.js 24 or later, npm, Bash, Python 3 and golangci-lint 2.15. 
 
 For quick checks run `go vet ./...`, `go test -race ./...` and `npm --prefix web run check`. Use `make regression` for the release gate. It builds an independent snapshot, runs the race detector and static checks, verifies the evaluation baseline and exercises the UI with a temporary Hub. Review each failed, skipped or missing case. Never run a live migration or contact real chat recipients as part of the test suite.
 
-Use [the upgrade guide](docs/upgrade.md) for a deployment. Do not put a live database in a checkout, even if it is ignored.
+Use [the deployment guide](docs/deploy.md) for a deployment. Do not put a live database in a checkout, even if it is ignored.

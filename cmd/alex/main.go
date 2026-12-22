@@ -32,7 +32,7 @@ func defaultConfig() appConfig {
 		if err != nil {
 			uHome = "."
 		}
-		home = filepath.Join(uHome, ".alex", "v3")
+		home = filepath.Join(uHome, ".alex")
 	}
 	hubURL := os.Getenv("ALEX_HUB")
 	if hubURL == "" {

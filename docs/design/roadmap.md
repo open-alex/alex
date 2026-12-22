@@ -1,6 +1,6 @@
 # Alex 3 工程设计索引与内核演进记录
 
-> Alex 3.0 的当前计划见 [执行计划](execution-plan.md)。以下早期里程碑作为设计背景和回归编号保留，部署使用 [升级与回滚](../upgrade.md) 的 v3 流程。
+> Alex 3.0 的当前计划见 [执行计划](execution-plan.md)。以下早期里程碑作为设计背景和回归编号保留，部署见 [部署 Alex](../deploy.md)。
 > 配套文档：[philosophy-and-concepts.md](philosophy-and-concepts.md) · [lifecycle.md](lifecycle.md) · [storage-and-knowledge.md](storage-and-knowledge.md) · [runtime-and-permissions.md](runtime-and-permissions.md) · [uml-core-models.md](uml-core-models.md) · [e2e-testing.md](e2e-testing.md)
 
 本文定义 Alex 的版本号语义、各阶段发布边界、能力矩阵、验收退出门禁（Exit Gate），以及已确定的 `P1` 取舍。原则是**从 Day 0 起支持多 Node 注册与原生双主力 CLI 对等，先把最小闭环跑通并用 E2E 固化，再渐进解锁飞书、小模型打分、外域群与 SAG2**。

@@ -1,4 +1,4 @@
-# Alex 3 回归
+# Alex 回归
 
 - 修改用户可见行为时，用用户操作复现问题，补充对应断言。完成后由执行改动的 Agent 运行 `make regression`，报告失败场景和本次证据目录。并行编辑时只提交自己的文件。
 - 调试可先跑 `make regression-ui` 或 `make regression-feishu`。需要本机与 MBP 同构建复验时用 `make regression-mbp`。命令会创建独立快照，不改在用的服务、数据库和 `internal/webui/dist`。
@@ -11,4 +11,4 @@
 - 完整回归同时运行 golangci-lint、Go 竞态测试与 eval 基线对比。逐项回读 lint.log、go.log、eval.log 和 candidate.json。build.log 和 mbp.log 记录构建提交与二进制 SHA-256，双机验收应一致。Pi 协议回放始终运行，本机安装 Pi 时另用临时 HOME 与回环模拟服务核验原生进程续聊，不连接真实模型。
 - 换机演练仅用临时目录。默认 hub backup 生成含数据库、个人档案、知识 Markdown 和附件的私密 ZIP，不含恢复密钥和缓存。--db-only 保留旧 SQLite 路径。恢复验证需覆盖空包、旧库、损坏输入与目标已有数据。
 
-- 在独立目录验证升级。旧版会话和文件只能通过历史读取接口访问，禁止把历史导入活动指令、会话执行、审批或定时器。仓库不保存真实访问凭据、私人验收日志、内部主机名或部署环境的绝对路径。
+- 仓库不保存真实访问凭据、私人验收日志、内部主机名或部署环境的绝对路径。

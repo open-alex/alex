@@ -1,6 +1,6 @@
 # Alex 3
 
-[简体中文](README.zh-CN.md) · [Upgrade from Alex 2](docs/upgrade.md) · [Backup](docs/backup.md) · [Release](docs/release.md) · [Contributing](CONTRIBUTING.md)
+[简体中文](README.zh-CN.md) · [Deploy](docs/deploy.md) · [Backup](docs/backup.md) · [Release](docs/release.md) · [Contributing](CONTRIBUTING.md)
 
 Alex is a self-hosted workspace for conversations, projects and goals. The Hub stores the work history. Paired Nodes run local tools. Independent checks and delivery receipts show whether a change has reached its destination.
 
@@ -19,7 +19,7 @@ export ALEX_HOME="$(mktemp -d)"
 ./bin/alex hub serve --addr 127.0.0.1:19740 --local-harnesses fake
 ```
 
-Open [the local demo](http://127.0.0.1:19740/). This example uses an isolated home and a simulated executor. Normal installations use `~/.alex/v3` and the loopback port `9740`. Set `ALEX_HOME` to choose a different data directory, or `ALEX_HUB` to target a specific Hub from the CLI.
+Open [the local demo](http://127.0.0.1:19740/). This example uses an isolated home and a simulated executor. Normal installations use `~/.alex` and the loopback port `9740`. Set `ALEX_HOME` to choose a different data directory, or `ALEX_HUB` to target a specific Hub from the CLI.
 
 ## Working with Alex
 
