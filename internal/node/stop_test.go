@@ -208,3 +208,56 @@ func TestDeviceProgramLeavesNothingRunning(t *testing.T) {
 		t.Fatalf("the task outlived the device program that started it, after %s", took)
 	}
 }
+
+// The independent check of a change is a build of its own, with children the
+// device program never sees. It ends with the device program too, and the
+// next start finds it recorded as interrupted rather than as still running.
+func TestDeviceProgramTakesTheCheckAlong(t *testing.T) {
+	d, repo := testCheckRepo(t)
+	d.grant.AcceptanceTests = ""
+	out := filepath.Join(t.TempDir(), "out")
+	body := `package check
+import ("os/exec"; "testing")
+func TestSlow(t *testing.T) { _ = exec.Command("sh", "-c", ` + "`while :; do echo x >>\"" + out + "\"; sleep 0.05; done`" + `).Run() }
+`
+	if err := os.WriteFile(filepath.Join(repo, "slow_test.go"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, leave := context.WithCancel(t.Context())
+	defer leave()
+	_, commit, err := SnapshotTurnRef(ctx, repo, "agent", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	change, err := beginChange(ctx, repo, commit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if change.After, err = captureTree(ctx, repo, "agent"); err != nil {
+		t.Fatal(err)
+	}
+	job := protocol.ProjectJob{ID: domain.NewID("job"), Step: "check", Check: "go-test", Finish: "commit", Change: *change}
+	if r := d.startOrPollJob(ctx, job); r.Status != "running" {
+		t.Fatal(r)
+	}
+	for limit := time.Now().Add(60 * time.Second); fileSize(out) == 0; time.Sleep(20 * time.Millisecond) {
+		if r := d.startOrPollJob(ctx, job); r.Status != "running" || time.Now().After(limit) {
+			t.Fatalf("the check never got to work: %+v", r)
+		}
+	}
+	leave()
+	limit, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = d.Close(limit)
+	if stillWriting(out) {
+		t.Fatal("the check outlived the device program")
+	}
+	again, err := NewDaemon(t.Context(), DaemonConfig{NodeDir: d.cfg.NodeDir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = again.Close(context.Background()) })
+	if r := again.startOrPollJob(t.Context(), job); r.Status != "interrupted" {
+		t.Fatalf("the interrupted check reads as %+v", r)
+	}
+}

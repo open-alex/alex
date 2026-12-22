@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/open-alex/alex/internal/adapter"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 )
@@ -127,11 +128,19 @@ func (d *Daemon) startOrPollJob(ctx context.Context, q protocol.ProjectJob) prot
 		}
 		return r
 	}
-	go func() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.closed {
+		return protocol.ProjectResult{Status: "running"}
+	}
+	d.jobs.Go(func() {
 		report := d.executeProjectJob(ctx, q)
+		if ctx.Err() != nil && report.Status != "passed" && report.Status != "switching" {
+			return // cut short by the exit, the next start reports it as interrupted
+		}
 		b, _ := json.Marshal(report)
 		_, _ = d.journal.db.ExecContext(context.WithoutCancel(ctx), `UPDATE inbound_commands SET status='done',result_json=? WHERE command_id=?`, string(b), id)
-	}()
+	})
 	return protocol.ProjectResult{Status: "running"}
 }
 
@@ -232,6 +241,7 @@ func (d *Daemon) runCheck(ctx context.Context, q protocol.ProjectJob) protocol.P
 		_ = f.Close()
 		return reviewJob("未知检查类型")
 	}
+	adapter.StopWithTree(ctx, cmd)
 	cmd.Dir = checkout
 	cmd.Env = d.checkEnv(home)
 	cmd.Stdout = f

@@ -49,6 +49,7 @@ type Daemon struct {
 	eventMu        sync.Mutex // journal order, reconnect replay and live delivery
 	activeCommands map[domain.SessionID]string
 	dirSlots       chan struct{}
+	jobs           sync.WaitGroup
 	cfg            DaemonConfig
 	journal        *Journal
 	closed         bool
@@ -157,6 +158,13 @@ func (d *Daemon) Close(ctx context.Context) error {
 	d.mu.Unlock()
 	for _, ad := range ads {
 		_ = ad.Close(ctx)
+	}
+	idle := make(chan struct{})
+	go func() { d.jobs.Wait(); close(idle) }()
+	select {
+	case <-idle:
+	case <-ctx.Done():
+	case <-time.After(3 * time.Second): // a check whose context nobody canceled
 	}
 	d.mu.Lock()
 	if d.conn != nil {

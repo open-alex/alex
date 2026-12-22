@@ -101,6 +101,16 @@ func (r *process) command(ctx context.Context, steps []stopStep, name string, ar
 	return cmd, stdout, err
 }
 
+// StopWithTree is for programs with no session to save: canceling ctx ends cmd
+// and everything it started, in little more than two seconds at most.
+func StopWithTree(ctx context.Context, cmd *exec.Cmd) {
+	cmd.WaitDelay = pipeWait
+	cmd.Cancel = func() error {
+		stopTree(context.WithoutCancel(ctx), cmd.Process.Pid, stopSteps[1:], func() bool { return true })
+		return nil
+	}
+}
+
 // turns runs the CLIs that start one process per turn.
 type turns struct {
 	*processes
