@@ -131,3 +131,22 @@ ALEX_LIVE_CLI=1 LIVE_TURNS=40 BENCH_MODEL=codex=<模型>,claude=<模型> BENCH_E
 - `raw/`：命令行的原始报文，不要提交。
 
 改了这套脚本，跑 `UX_BIN=<alex 程序> node --test tests/live/`，全程用替身。
+
+# 两台设备验收
+
+一个 Hub 接两台设备，考派到哪台、停不停得住、断电断网合盖之后怎么说。活是真的脚本，谁跑了、跑了几次，看它在那台机器上留下的记录和进程。
+
+```
+node tests/live/devices.mjs                      # 两台都在本机，用替身，约 12 分钟
+node tests/live/devices.mjs mbp                  # 第二台换成 MacBook Pro
+node tests/live/devices.mjs mbp stop power       # 只跑几步，名字写错会列出全部
+ALEX_LIVE_CLI=1 LIVE_TURNS=4 node tests/live/devices.mjs mbp real
+```
+
+- 第二台用 `ssh macbook` 连，换名字加 `ALEX_MBP_HOST=<名字>`。那边要有 node。程序放在它的 `/tmp/alex-devices.*`，经 SSH 隧道连回来，跑完就删，不碰它正在用的 Alex。
+- `real` 是真实的 Codex 和 Claude 在两台各跑 1 轮，共 4 轮，花你本人的订阅额度。
+- `UX_BIN` 换要考的程序，`UX_PEER_BIN` 给第二台另一个版本，用来考 `versions`。
+- 断电是强杀第二台上的设备程序和它跑的活，断网是掐掉连接，合盖是把进程冻住。前两种 Hub 当场就知道连接没了。真的断电、拔网线和合盖时对面只是没声音，发现得更晚，这里试不出来，看「合盖睡眠」那一项最接近。
+- 飞书模拟端只收得到最后的文字，收不到卡片，审批卡片这里不考。
+
+成绩在 `.alex-test/devices/<版本>-<提交>-<时间>/`，会和上一次同样跑法的结果比。写着【不对】的就是没过的原因。`raw/` 里是两台的原始日志，不要提交。

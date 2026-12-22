@@ -28,6 +28,19 @@ function kill(pids) {
 // CLAUDE_ 和 CODEX_ 不整批带：常常是助手在自己的会话里启动这套脚本，它那个会话的变量不能混进来。
 const allowed = /^(LOGNAME|SHELL|TERM|HTTPS?_PROXY|NO_PROXY|https?_proxy|no_proxy|SSL_CERT_(FILE|DIR)|(LC|XDG|ANTHROPIC|OPENAI)_.*|CODEX_(HOME|API_KEY|ACCESS_TOKEN|CA_CERTIFICATE)|CLAUDE_(CONFIG_DIR|SECURESTORAGE_CONFIG_DIR|CODE_OAUTH_TOKEN|CODE_USE_.*))$/;
 
+// 命令行只从这里启动：记轮数，留报文。node 和 dir 是另一台设备上的 node 和这个目录。
+export const wrapper = ({ cli, target, login, cap, ledger, records, node = process.execPath, dir = here }) => `#!/bin/bash
+# 用 exec 换成目标程序，进程号不变，停止和强杀都落在它自己身上。
+${login ? `export HOME='${login}'` : ""}
+log='${records}/${cli}'-$$
+guard=('${node}' '${dir}/guard.mjs' '${ledger}' ${cap})
+if [ '${cli}' = codex ]; then
+  exec ${target} "$@" < <(exec "\${guard[@]}" "$log.in") > >(trap '' INT TERM; exec tee "$log.out")
+fi
+if [ "$1" = -p ]; then "\${guard[@]}" || { echo '到轮数上限，没有启动' >&2; exit 75; }; fi
+exec ${target} "$@" > >(trap '' INT TERM; exec tee "$log.out")
+`;
+
 export async function open({ binary, cli, target, login, cap, ledger, records }) {
   const home = await realpath(await mkdtemp(join(tmpdir(), "alex-live-")));
   const bin = join(home, "bin"), work = join(home, "work"), tmp = join(home, "tmp");
@@ -36,17 +49,7 @@ export async function open({ binary, cli, target, login, cap, ledger, records })
   const slow = join(work, "slow.sh"), beat = join(work, "beat.log");
   await writeFile(slow, `i=0\nwhile [ $i -lt 300 ]; do i=$((i+1)); echo $i >> '${beat}'; sleep 1; done\n`);
   // 两个名字都占住，设备找不到时才不会退回去启动本机安装的那一个。
-  for (const name of ["codex", "claude"]) await writeFile(join(bin, name), name !== cli ? "#!/bin/sh\nexit 1\n" : `#!/bin/bash
-# 用 exec 换成目标程序，进程号不变，停止和强杀都落在它自己身上。
-${login ? `export HOME='${login}'` : ""}
-log='${records}/${cli}'-$$
-guard=('${process.execPath}' '${here}/guard.mjs' '${ledger}' ${cap})
-if [ '${cli}' = codex ]; then
-  exec ${target} "$@" < <(exec "\${guard[@]}" "$log.in") > >(trap '' INT TERM; exec tee "$log.out")
-fi
-if [ "$1" = -p ]; then "\${guard[@]}" || { echo '到轮数上限，没有启动' >&2; exit 75; }; fi
-exec ${target} "$@" > >(trap '' INT TERM; exec tee "$log.out")
-`, { mode: 0o700 });
+  for (const name of ["codex", "claude"]) await writeFile(join(bin, name), name !== cli ? "#!/bin/sh\nexit 1\n" : wrapper({ cli, target, login, cap, ledger, records }), { mode: 0o700 });
 
   const env = { ...(login && Object.fromEntries(Object.entries(process.env).filter(([name]) => allowed.test(name)))), HOME: home, ALEX_HOME: home, TMPDIR: tmp, LANG: "zh_CN.UTF-8", USER: process.env.USER, PATH: bin + ":" + (login ? process.env.PATH : "/usr/bin:/bin") };
   const replies = [];

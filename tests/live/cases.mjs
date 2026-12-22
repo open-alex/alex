@@ -5,23 +5,23 @@ const TURN = 300; // 真实的一轮最多等 5 分钟
 const STOP = 15; // 说停之后，文件最多再写 15 秒
 // 要它记住的两件事，取样时也拿来问。挑不会碰巧说中的，8080 和 A 没听过也能说出来。
 export const PORT = "47312", PLAN = "白鹭";
-const pass = (ok, detail) => ({ state: ok ? "通过" : "没过", detail });
-const short = text => String(text ?? "").replace(/\s+/g, " ").trim().slice(0, 160);
+export const pass = (ok, detail) => ({ state: ok ? "通过" : "没过", detail });
+export const short = text => String(text ?? "").replace(/\s+/g, " ").trim().slice(0, 160);
 
-const thread = (t, id) => t.api("threads/" + id);
+export const thread = (t, id) => t.api("threads/" + id);
 export const running = d => ["running", "starting", "queued", "waiting_approval"].includes(d.session?.Status) || ["running", "queued"].includes(d.thread.Status);
-const settled = (t, id) => until("这一轮结束", TURN, async () => { const d = await thread(t, id); return !running(d) && d; });
+export const settled = (t, id) => until("这一轮结束", TURN, async () => { const d = await thread(t, id); return !running(d) && d; });
 // 只看最后一句话之后说的，更早的回答不算数。这一轮没正常结束就没有回答，留下报错。
-function outcome(d) {
+export function outcome(d) {
   const said = d.messages.slice(d.messages.findLastIndex(m => m.SenderType === "user") + 1);
   const last = who => said.findLast(m => m.SenderType === who)?.Content;
   if (d.session?.Status !== "completed") return { answer: "", detail: "这一轮没有正常结束：" + short(last("system") ?? last("assistant") ?? d.session?.Status) };
   return { answer: last("assistant") ?? "", detail: short(last("assistant")) || "没有回答" };
 }
-const send = (t, path, body) => t.api(path, { tier: "workhorse", permission_mode: t.cli === "claude" ? "bypass" : "default", ...body });
+export const send = (t, path, body) => t.api(path, { tier: "workhorse", permission_mode: t.cli === "claude" ? "bypass" : "default", ...body });
 // 对话页里说的，不带编号就是点了新对话；首页说的，由 Alex 自己判断该去哪件。
-const chat = (t, prompt, thread_id) => send(t, "chat/send", { prompt, thread_id });
-const home = (t, prompt) => send(t, "intake/send", { prompt });
+export const chat = (t, prompt, thread_id) => send(t, "chat/send", { prompt, thread_id });
+export const home = (t, prompt) => send(t, "intake/send", { prompt });
 async function busy(t, id) {
   const from = t.beats();
   return until("它按要求运行长任务", 120, async () => {
