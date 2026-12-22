@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher"
+	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 )
@@ -237,6 +238,42 @@ func TestFeishuBringsBackWhatCouldNotBeRegistered(t *testing.T) {
 		t.Fatal(err)
 	}
 	if cmd := nextDispatch(t, cmds); cmd.UserPrompt != "帮我看下线上告警" {
+		t.Fatalf("%+v", cmd)
+	}
+}
+
+// Settings that cannot be read say nothing about who the owner is.
+func TestFeishuWaitsForSettingsItCannotRead(t *testing.T) {
+	h, mock, conn, cmds := feishuInbox(t)
+	rename := func(from, to string) {
+		t.Helper()
+		if _, err := h.store.Writer().Exec("ALTER TABLE " + from + " RENAME TO " + to); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const chat, kind, who, text = "oc_dm", "p2p", "ou_owner", "帮我看下线上告警"
+	deliver := func() error {
+		return feishuDelivers(t, conn, "om_ask", chat, kind, who, "text", `{"text":"`+text+`"}`)
+	}
+	rename("system_state", "gone")
+	if err := deliver(); err == nil {
+		t.Error("told Feishu that the owner's message was handled")
+	}
+	if res, err := h.HandleFeishuInbound(t.Context(), FeishuInboundEvent{MessageID: "om_ask", ChatID: chat, ChatType: kind, SenderID: who, MsgType: "text", Text: text}); err == nil {
+		t.Errorf("took the owner for a stranger: %+v", res)
+	}
+	click := &callback.CardActionTriggerEvent{Event: &callback.CardActionTriggerRequest{
+		Operator: &callback.Operator{OpenID: who}, Action: &callback.CallBackAction{Value: map[string]any{"action": "interrupt", "thread_id": "thr_1"}},
+	}}
+	if resp, err := h.handleFeishuCardAction(t.Context(), click); err != nil || !strings.Contains(resp.Toast.Content, "再点一次") {
+		t.Errorf("a button took the owner for a stranger: %+v %v", resp, err)
+	}
+	rename("gone", "system_state")
+	startedNothing(t, h, mock)
+	if err := deliver(); err != nil {
+		t.Fatal(err)
+	}
+	if cmd := nextDispatch(t, cmds); cmd.UserPrompt != text {
 		t.Fatalf("%+v", cmd)
 	}
 }

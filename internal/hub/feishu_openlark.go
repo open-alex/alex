@@ -1213,7 +1213,10 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 	if event == nil || event.Event == nil || event.Event.Action == nil {
 		return &callback.CardActionTriggerResponse{}, nil
 	}
-	cfg := h.GetFeishuConfig(ctx)
+	cfg, err := readFeishuConfig(ctx, h)
+	if err != nil {
+		return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "error", Content: "没读到设置，这次没有处理，请再点一次"}}, nil
+	}
 	operatorOpenID := ""
 	if event.Event.Operator != nil {
 		operatorOpenID = strings.TrimSpace(event.Event.Operator.OpenID)
@@ -1524,7 +1527,11 @@ func (h *Hub) botDispatcher(cfg domain.FeishuConfig, botOpenID string, bot *botC
 			owned := cfg
 			if bot == nil {
 				// The owner may be filled in while this connection stays open.
-				owned.OwnerOpenID = h.GetFeishuConfig(evCtx).OwnerOpenID
+				now, err := readFeishuConfig(evCtx, h)
+				if err != nil {
+					return err
+				}
+				owned.OwnerOpenID = now.OwnerOpenID
 			}
 			msgType := derefStrPtr(msg.MessageType)
 			text := extractFeishuContentText(msgType, derefStrPtr(msg.Content))

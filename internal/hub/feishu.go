@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -362,15 +363,26 @@ func (h *Hub) getFeishuClient(ctx context.Context) FeishuClient {
 }
 
 func (h *Hub) GetFeishuConfig(ctx context.Context) domain.FeishuConfig {
+	cfg, _ := readFeishuConfig(ctx, h)
+	return cfg
+}
+
+// readFeishuConfig returns the defaults along with an error. Those name no
+// owner, so telling who sent a message has to wait until the read succeeds.
+func readFeishuConfig(ctx context.Context, h *Hub) (domain.FeishuConfig, error) {
 	cfg := domain.FeishuConfig{
 		Mode:          "ws",
 		Brand:         "feishu",
 		ContextWindow: 10,
 		DefaultTier:   "workhorse",
 	}
-	if raw, err := h.store.GetSystemState(ctx, feishuConfigKey); err == nil && strings.TrimSpace(raw) != "" {
+	raw, err := h.store.GetSystemState(ctx, feishuConfigKey)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	if err == nil && strings.TrimSpace(raw) != "" {
 		var saved domain.FeishuConfig
-		if json.Unmarshal([]byte(raw), &saved) == nil {
+		if err = json.Unmarshal([]byte(raw), &saved); err == nil {
 			cfg.Enabled = saved.Enabled
 			if saved.Mode != "" {
 				cfg.Mode = saved.Mode
@@ -396,7 +408,7 @@ func (h *Hub) GetFeishuConfig(ctx context.Context) domain.FeishuConfig {
 	if h.vault != nil {
 		cfg.HasAppSecret = h.vault.HasSecret(ctx, feishuAppSecretVaultKey)
 	}
-	return cfg
+	return cfg, err
 }
 
 func (h *Hub) UpdateFeishuConfig(ctx context.Context, cfg domain.FeishuConfig) (domain.FeishuConfig, error) {
@@ -1092,9 +1104,13 @@ func (h *Hub) HandleFeishuInbound(ctx context.Context, ev FeishuInboundEvent) (S
 	if bot != nil && (!h.checkBot(bot.scope, bot) || ev.MessageID == "" || ev.ChatID == "" || ev.SenderID == "" || ev.ChatType != "p2p" && ev.ChatType != "group" || ev.ChatType == "p2p" && bot.cfg.OwnerOpenID != ev.SenderID || ev.ChatType == "group" && (!ev.IsMention || !slices.Contains(bot.cfg.AllowedChatIDs, ev.ChatID))) {
 		return SendResult{RouteReason: "bot scope mismatch"}, nil
 	}
-	cfg := h.GetFeishuConfig(ctx)
+	cfg, err := readFeishuConfig(ctx, h)
 	if bot != nil {
-		cfg = bot.cfg
+		cfg, err = bot.cfg, nil
+	}
+	if err != nil {
+		feishuLog("没读到飞书配置，消息 %s 没有处理: %v", ev.MessageID, err)
+		return SendResult{}, err
 	}
 	ev.ChatType = strings.ToLower(strings.TrimSpace(ev.ChatType))
 	ev.ChatID = strings.TrimSpace(ev.ChatID)
