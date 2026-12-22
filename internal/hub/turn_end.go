@@ -19,7 +19,7 @@ type turnMeta struct {
 
 // finishTurn settles everything a terminal event touches.
 func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th domain.Thread, sess domain.Session, meta turnMeta) error {
-	stopNotice, settled, err := h.settleStop(ctx, sess, meta, ev.Payload)
+	stopNotice, settled, err := settleStop(ctx, h, sess, meta, ev.Payload)
 	if err != nil {
 		return err
 	}
@@ -260,12 +260,12 @@ func (h *Hub) dispatchPromoted(ctx context.Context, next QueuedTurn) {
 		dispatchErr = h.sendQueued(ctx, next.NodeID, next.Dispatch)
 	}
 	if dispatchErr != nil {
-		h.closeUnsent(ctx, next, dispatchErr)
+		closeUnsent(ctx, h, next, dispatchErr)
 	}
 }
 
 // closeUnsent releases what a turn held after its dispatch did not go out.
-func (h *Hub) closeUnsent(ctx context.Context, turn QueuedTurn, cause error) {
+func closeUnsent(ctx context.Context, h *Hub, turn QueuedTurn, cause error) {
 	st, thStatus := domain.SessionFailed, "failed"
 	if errors.Is(cause, store.ErrStopped) {
 		st, thStatus = domain.SessionInterrupted, "interrupted"

@@ -784,7 +784,7 @@ func (h *Hub) interveneRunning(ctx context.Context, mid domain.MissionID, c stor
 		return false, nil
 	}
 	sess, err := h.store.GetLatestSessionByThread(ctx, c.Thread)
-	if err != nil || sess.Status != domain.SessionRunning || !hearsMidTurn(sess.Harness) || h.stopNote(ctx, c.Thread) != "" {
+	if err != nil || sess.Status != domain.SessionRunning || !hearsMidTurn(sess.Harness) || stopNote(ctx, h, c.Thread) != "" {
 		return false, nil
 	}
 	if !h.nodes.IsOnline(sess.NodeID) {

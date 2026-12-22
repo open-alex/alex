@@ -1170,7 +1170,7 @@ func feishuMentionsBot(mentions []*larkim.MentionEvent, botOpenID string) bool {
 	return false
 }
 
-func (h *Hub) stopFromCard(ctx context.Context, tid domain.ThreadID) *callback.CardActionTriggerResponse {
+func stopFromCard(ctx context.Context, h *Hub, tid domain.ThreadID) *callback.CardActionTriggerResponse {
 	note, err := h.InterruptThread(ctx, tid, "feishu card interrupt")
 	toast := &callback.Toast{Type: "info", Content: note}
 	if err != nil {
@@ -1231,7 +1231,7 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 				Toast: &callback.Toast{Type: "warning", Content: "缺少会话标识"},
 			}, nil
 		}
-		return h.stopFromCard(ctx, tid), nil
+		return stopFromCard(ctx, h, tid), nil
 
 	case "retry":
 		tidStr, _ := val["thread_id"].(string)
@@ -1530,7 +1530,7 @@ func (h *Hub) botDispatcher(cfg domain.FeishuConfig, botOpenID string, bot *botC
 				if action["action"] != "interrupt" || !h.botOwnsThread(evCtx, bot, domain.ThreadID(tid)) {
 					return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "warning", Content: "请在本人网页核对该操作"}}, nil
 				}
-				return h.stopFromCard(evCtx, domain.ThreadID(tid)), nil
+				return stopFromCard(evCtx, h, domain.ThreadID(tid)), nil
 			}
 			return h.handleFeishuCardAction(evCtx, event)
 		})

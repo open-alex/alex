@@ -33,7 +33,7 @@ func (h *Hub) InterruptThread(ctx context.Context, tid domain.ThreadID, reason s
 	}
 	stopped := false
 	for _, d := range turns {
-		reached, err := h.stopTurn(ctx, d, reason)
+		reached, err := stopTurn(ctx, h, d, reason)
 		if err != nil {
 			return "", err
 		}
@@ -43,14 +43,14 @@ func (h *Hub) InterruptThread(ctx context.Context, tid domain.ThreadID, reason s
 		return "这条对话现在没有在跑的任务。", nil
 	}
 	h.bus.Publish("thread.updated", map[string]any{"thread_id": tid})
-	if note := h.stopNote(ctx, tid); note != "" {
+	if note := stopNote(ctx, h, tid); note != "" {
 		return note, nil
 	}
 	return "已停止。", nil
 }
 
 // stopTurn reports false when the turn had ended by itself.
-func (h *Hub) stopTurn(ctx context.Context, d store.Delivery, reason string) (bool, error) {
+func stopTurn(ctx context.Context, h *Hub, d store.Delivery, reason string) (bool, error) {
 	it := d.Item
 	unsent, err := h.store.RequestStop(ctx, it.ID, h.now())
 	switch {
@@ -59,7 +59,7 @@ func (h *Hub) stopTurn(ctx context.Context, d store.Delivery, reason string) (bo
 	case err != nil:
 		return false, err
 	case unsent:
-		return true, h.endStopped(ctx, d, true)
+		return true, endStopped(ctx, h, d, true)
 	}
 	_, err = h.nodes.callRPC(ctx, it.NodeID, protocol.MethodInterruptTurn, protocol.InterruptTurnParams{
 		CommandID: domain.NewID("cmd"), SessionID: it.SessionID, Reason: reason,
@@ -77,7 +77,7 @@ func (h *Hub) stopTurn(ctx context.Context, d store.Delivery, reason string) (bo
 }
 
 // endStopped closes a turn no device will report on.
-func (h *Hub) endStopped(ctx context.Context, d store.Delivery, unsent bool) error {
+func endStopped(ctx context.Context, h *Hub, d store.Delivery, unsent bool) error {
 	p := map[string]any{"command_id": d.Item.ID, "stopped": true, "unsent": unsent}
 	if d.Source == "mission" {
 		p["mission_item_id"] = d.Item.ID
@@ -88,7 +88,7 @@ func (h *Hub) endStopped(ctx context.Context, d store.Delivery, unsent bool) err
 
 // reconcileStops runs on every device report, before anything else decides
 // about its turns: what the owner stopped is neither continued nor unknown.
-func (h *Hub) reconcileStops(ctx context.Context, node domain.NodeID, active []domain.SessionID) {
+func reconcileStops(ctx context.Context, h *Hub, node domain.NodeID, active []domain.SessionID) {
 	list, err := h.store.OpenDeliveries(ctx)
 	if err != nil {
 		return
@@ -107,13 +107,13 @@ func (h *Hub) reconcileStops(ctx context.Context, node domain.NodeID, active []d
 		h.mu.Unlock()
 		// Without a broken connection its end may be a moment behind this report.
 		if cut || h.now().Sub(*it.StopAt) > defaultOrphanGraceAge {
-			_ = h.endStopped(ctx, d, false)
+			_ = endStopped(ctx, h, d, false)
 		}
 	}
 }
 
 // stopNote says how a requested stop stands, or nothing if there is none.
-func (h *Hub) stopNote(ctx context.Context, tid domain.ThreadID) string {
+func stopNote(ctx context.Context, h *Hub, tid domain.ThreadID) string {
 	turns, err := h.store.LiveTurns(ctx, tid)
 	if err != nil {
 		return ""
@@ -137,7 +137,7 @@ func (h *Hub) stopNote(ctx context.Context, tid domain.ThreadID) string {
 
 // settleStop reads whether the owner stopped the turn that is ending, and
 // whether this ending was handled before.
-func (h *Hub) settleStop(ctx context.Context, sess domain.Session, meta turnMeta, payload json.RawMessage) (notice string, settled bool, err error) {
+func settleStop(ctx context.Context, h *Hub, sess domain.Session, meta turnMeta, payload json.RawMessage) (notice string, settled bool, err error) {
 	var p struct {
 		Stopped bool `json:"stopped"`
 		Unsent  bool `json:"unsent"`
@@ -155,7 +155,7 @@ func (h *Hub) settleStop(ctx context.Context, sess domain.Session, meta turnMeta
 
 // holdAfterStop keeps the rest of a mission's queue from starting by itself.
 // The next sentence in the conversation releases it.
-func (h *Hub) holdAfterStop(ctx context.Context, mid domain.MissionID) error {
+func holdAfterStop(ctx context.Context, h *Hub, mid domain.MissionID) error {
 	items, err := h.store.ListMissionMailbox(ctx, mid)
 	if err != nil {
 		return err
@@ -197,10 +197,10 @@ const errCannotHear = refusal("它正在干活，中途听不到补充；等它�
 
 // afterStop holds the words that follow the stop button until the stopped turn
 // is gone. Handed over any earlier they would be lost with it.
-func (h *Hub) afterStop(ctx context.Context, tid domain.ThreadID) error {
+func afterStop(ctx context.Context, h *Hub, tid domain.ThreadID) error {
 	var note string
 	for range 20 {
-		if note = h.stopNote(ctx, tid); note == "" {
+		if note = stopNote(ctx, h, tid); note == "" {
 			return nil
 		}
 		if ctx.Value(nodeReadLoopKey{}) != nil {
@@ -213,11 +213,11 @@ func (h *Hub) afterStop(ctx context.Context, tid domain.ThreadID) error {
 
 // takesGoal refuses a new goal for a conversation whose running turn cannot
 // hear it. A mission's own turn is fine, its queue keeps the goal.
-func (h *Hub) takesGoal(ctx context.Context, tid domain.ThreadID) error {
+func takesGoal(ctx context.Context, h *Hub, tid domain.ThreadID) error {
 	if tid == "" {
 		return nil
 	}
-	if err := h.afterStop(ctx, tid); err != nil {
+	if err := afterStop(ctx, h, tid); err != nil {
 		return err
 	}
 	sess, err := h.store.GetLatestSessionByThread(ctx, tid)
@@ -233,7 +233,7 @@ func (h *Hub) takesGoal(ctx context.Context, tid domain.ThreadID) error {
 	return errCannotHear
 }
 
-func (h *Hub) steerThread(w http.ResponseWriter, r *http.Request, tid domain.ThreadID) {
+func steerThread(h *Hub, w http.ResponseWriter, r *http.Request, tid domain.ThreadID) {
 	var body struct {
 		Prompt string `json:"prompt"`
 	}
@@ -246,7 +246,7 @@ func (h *Hub) steerThread(w http.ResponseWriter, r *http.Request, tid domain.Thr
 		http.Error(w, err.Error(), http.StatusNotFound)
 		return
 	}
-	err = h.afterStop(r.Context(), tid)
+	err = afterStop(r.Context(), h, tid)
 	switch {
 	case err != nil:
 		http.Error(w, err.Error(), http.StatusConflict)
@@ -263,7 +263,7 @@ func (h *Hub) steerThread(w http.ResponseWriter, r *http.Request, tid domain.Thr
 	}
 }
 
-func (h *Hub) interruptThread(w http.ResponseWriter, r *http.Request, tid domain.ThreadID) {
+func interruptThread(h *Hub, w http.ResponseWriter, r *http.Request, tid domain.ThreadID) {
 	var body struct {
 		Reason string `json:"reason"`
 	}

@@ -219,7 +219,7 @@ func (h *Hub) ownerIntent(ctx context.Context, req *SendRequest, route bool) (Se
 		}
 		return none, false, nil
 	}
-	if err = h.takesGoal(ctx, req.ThreadID); err != nil {
+	if err = takesGoal(ctx, h, req.ThreadID); err != nil {
 		return none, true, err
 	}
 	mid := existing.MissionID

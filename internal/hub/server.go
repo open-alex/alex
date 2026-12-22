@@ -139,7 +139,7 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 		})
 	})
 	h.nodes.SetOnReconcile(func(ctx context.Context, nodeID domain.NodeID, activeIDs []domain.SessionID) {
-		h.reconcileStops(ctx, nodeID, activeIDs)
+		reconcileStops(ctx, h, nodeID, activeIDs)
 		h.reconcileDeliveries(ctx, nodeID, activeIDs)
 		_, _ = h.ReconcileOrphanSessions(ctx, nodeID, activeIDs, defaultOrphanGraceAge)
 	})
@@ -409,7 +409,7 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 	var priorSess *domain.Session
 	if req.ThreadID != "" {
 		if !req.ForceNewSession {
-			if err := h.afterStop(ctx, req.ThreadID); err != nil {
+			if err := afterStop(ctx, h, req.ThreadID); err != nil {
 				return SendResult{}, err
 			}
 		}
@@ -1068,7 +1068,7 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 	_ = h.store.UpdateSessionStatus(ctx, sess.ID, domain.SessionRunning, "", "", "")
 	_ = h.store.UpdateThreadState(ctx, th.ID, domain.SlotActive, "running")
 	if err := h.sendQueued(ctx, node.ID, dispatch); err != nil {
-		h.closeUnsent(ctx, turn, err)
+		closeUnsent(ctx, h, turn, err)
 		if req.missionItemID != "" && !errors.Is(err, store.ErrStopped) {
 			return SendResult{}, errMissionSendUncertain
 		}
@@ -2133,7 +2133,7 @@ func (h *Hub) Handler() http.Handler {
 				"live_draft":          draft.Text,
 				"live_draft_id":       draft.ID,
 				"live_draft_revision": draft.Revision,
-				"stop_note":           h.stopNote(r.Context(), tid),
+				"stop_note":           stopNote(r.Context(), h, tid),
 			}
 			if h.ownerWorkspace(r) && h.localProfileAllowed(r.Context(), th) {
 				if report, err := h.coverageReport(r.Context(), tid); err == nil && report != "" {
@@ -2153,7 +2153,7 @@ func (h *Hub) Handler() http.Handler {
 			return
 		}
 		if len(parts) == 2 && parts[1] == "steer" && r.Method == http.MethodPost {
-			h.steerThread(w, r, tid)
+			steerThread(h, w, r, tid)
 			return
 		}
 		if len(parts) == 2 && parts[1] == "detach" && r.Method == http.MethodPost {
@@ -2175,7 +2175,7 @@ func (h *Hub) Handler() http.Handler {
 			return
 		}
 		if len(parts) == 2 && parts[1] == "interrupt" && r.Method == http.MethodPost {
-			h.interruptThread(w, r, tid)
+			interruptThread(h, w, r, tid)
 			return
 		}
 		http.NotFound(w, r)
