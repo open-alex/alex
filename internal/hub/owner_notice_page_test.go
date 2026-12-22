@@ -154,6 +154,12 @@ func TestFeishuPageSaysFeishuIsOutOfReach(t *testing.T) {
 	r.wait(50 * time.Second)
 	r.sees("把发布分支推上去", "没送到：飞书没连上", true)
 
+	stuck := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusGatewayTimeout) }))
+	t.Cleanup(stuck.Close)
+	r.h.feishuMgr.activeClient = NewOpenLarkFeishuClientWithBaseURL("feishu", "cli_stuck", "sec_stuck", stuck.URL)
+	r.wait(noticeMaxRetry)
+	r.sees("把发布分支推上去", "没送到：飞书没连上", true)
+
 	// The network is back, but the secret was changed on Feishu's side.
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

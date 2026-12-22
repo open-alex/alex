@@ -2,6 +2,7 @@ package hub
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -786,6 +787,66 @@ func (r *awayRig) phone(text string) (n int) {
 	return n
 }
 
+// Feishu turns one card down for what it says. Everything else must still come within a minute.
+func TestFeishuOneRefusedCardHoldsUpNothing(t *testing.T) {
+	r := started(t)
+	r.tamper(func(m *mockFeishuOpenAPI) { m.refuseText = "毒" })
+	r.fail(r.say("", "毒账单"), domain.ErrAPI5xx, "503")
+	for i := range 8 {
+		for range 7 * (i + 1) { // further and further into the pauses between attempts
+			r.wait(10 * time.Second)
+		}
+		command := fmt.Sprintf("git push origin v%d", i)
+		r.ask(r.say("", fmt.Sprintf("推第%d版", i)), fmt.Sprintf("apr_v%d", i), command)
+		for range 6 {
+			r.wait(10 * time.Second)
+		}
+		if n := r.phone(command); n != 1 {
+			t.Fatalf("approval %d arrived %d times within a minute", i, n)
+		}
+	}
+	if n := r.phone("毒账单"); n != 0 {
+		t.Fatal("setup: it was not turned down")
+	}
+	for _, o := range r.rows() {
+		if o.Status == "pending" && !strings.Contains(o.PayloadJSON, "230099") {
+			t.Errorf("the page cannot say why: %s", o.PayloadJSON)
+		}
+	}
+}
+
+func TestFeishuOneRefusedCaseInASharedCard(t *testing.T) {
+	r := started(t)
+	r.tamper(func(m *mockFeishuOpenAPI) { m.refuseText = "毒" })
+	for i, title := range []string{"推甲", "推毒", "推乙", "推丙"} {
+		r.ask(r.say("", title), fmt.Sprintf("apr_mix_%d", i), "git push origin "+title)
+	}
+	r.wait(time.Minute)
+	for _, title := range []string{"推甲", "推乙", "推丙"} {
+		if n := r.phone("git push origin " + title); n != 1 {
+			t.Fatalf("%s arrived %d times", title, n)
+		}
+		r.sees(title, "已发到飞书", false)
+	}
+	if got := r.page("推毒"); !got.Failed || !strings.Contains(got.Text, "230099") {
+		t.Fatalf("the page about the refused one: %+v", got)
+	}
+	calls := len(r.cards())
+	for range 6 * 60 {
+		r.wait(10 * time.Second)
+	}
+	if tries := len(r.cards()) - calls; tries < 10 || tries > 20 {
+		t.Errorf("%d attempts in an hour", tries)
+	}
+	r.tamper(func(m *mockFeishuOpenAPI) { m.refuseText = "" })
+	r.wait(noticeMaxRetry)
+	for _, title := range []string{"推甲", "推毒", "推乙", "推丙"} {
+		if n := r.phone("git push origin " + title); n != 1 {
+			t.Errorf("%s arrived %d times in the end", title, n)
+		}
+	}
+}
+
 // The owner's own words end up on cards, and Feishu takes no pictures it does not host.
 func TestFeishuPicturesInTextDoNotCostTheCard(t *testing.T) {
 	const words = "![截图](shot.png) 看看这个报错"
@@ -819,6 +880,71 @@ func TestFeishuPicturesInTextDoNotCostTheCard(t *testing.T) {
 		}
 		return false
 	}, "reply with a picture in it")
+}
+
+// The message got through, the confirmation did not. Alex must not send it again as something new.
+func TestFeishuLostConfirmationsBringNoDuplicates(t *testing.T) {
+	for _, n := range []int{3, 4} { // one card each, and one card for all
+		for _, reboot := range []bool{false, true} {
+			r := started(t)
+			r.tamper(func(m *mockFeishuOpenAPI) { m.loseAnswers = true })
+			for i := range n {
+				r.ask(r.say("", fmt.Sprintf("推第%d版", i)), fmt.Sprintf("apr_lost_%d", i), fmt.Sprintf("git push origin v%d", i))
+			}
+			for range 12 {
+				r.wait(10 * time.Second)
+			}
+			if reboot {
+				r.restart()
+			}
+			r.sees("推第0版", "没送到：飞书没连上", true)
+			if n == 4 {
+				r.web("POST", "/api/v1/approvals/apr_lost_1/resolve", map[string]any{"approved": false})
+			}
+			r.ask(r.say("", "推新版"), "apr_new", "git push origin next")
+			r.wait(time.Minute)
+			r.tamper(func(m *mockFeishuOpenAPI) { m.loseAnswers = false })
+			for range 6 * 10 {
+				r.wait(10 * time.Second)
+			}
+			for _, command := range []string{"origin v0", "origin v2", "origin next"} {
+				if got := r.phone(command); got != 1 {
+					t.Errorf("%d at first, restart %v: %q arrived %d times", n, reboot, command, got)
+				}
+			}
+			if got := r.phone("origin v1"); got != 1 {
+				t.Errorf("%d at first, restart %v: the second one arrived %d times", n, reboot, got)
+			}
+			for _, o := range r.rows() {
+				if o.Status == "pending" {
+					t.Errorf("still being sent: %+v", o)
+				}
+			}
+		}
+	}
+}
+
+// Alex is shut down while Feishu is taking the first of three cards.
+func TestFeishuShutdownWhileSendingBringsNoDuplicates(t *testing.T) {
+	r := started(t)
+	for i := range 3 {
+		r.ask(r.say("", fmt.Sprintf("推第%d版", i)), fmt.Sprintf("apr_cut_%d", i), fmt.Sprintf("git push origin v%d", i))
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	r.tamper(func(m *mockFeishuOpenAPI) { m.loseAnswers, m.onSendInteractive = true, func(string) { stop() } })
+	r.forward(time.Minute)
+	r.n.tick(ctx)
+	r.want(1)
+	r.tamper(func(m *mockFeishuOpenAPI) { m.loseAnswers, m.onSendInteractive = false, nil })
+	r.ask(r.say("", "推新版"), "apr_cut_new", "git push origin next")
+	r.forward(time.Minute)
+	r.restart()
+	for _, command := range []string{"origin v0", "origin v1", "origin v2", "origin next"} {
+		if n := r.phone(command); n != 1 {
+			t.Errorf("%q arrived %d times", command, n)
+		}
+	}
 }
 
 func TestFeishuTestMessageArrivesInPrivateChat(t *testing.T) {

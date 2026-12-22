@@ -31,13 +31,33 @@ const (
 //
 // Each case is one outbox row, so a restart neither forgets nor repeats it. A
 // row has no text, which makes a Hub from before notices skip it, and names no
-// thread, because rows decide which Feishu chat a thread belongs to. Its "why"
-// tells the page what kept the card back.
+// thread, because rows decide which Feishu chat a thread belongs to.
+//
+// When nothing can get through, all cases wait together. A case that Feishu
+// turned down for what it says waits by itself.
 type ownerNotices struct {
 	hub     *Hub
-	misses  int // rounds with a failed send, in a row
+	misses  int // attempts in a row that nothing could have got through
 	why     string
 	retryAt time.Time
+}
+
+// noticeState is the payload of a row.
+type noticeState struct {
+	Why   string    `json:"why,omitempty"`  // tells the page what kept the card back
+	Card  string    `json:"card,omitempty"` // the card it went out on, while nobody knows whether that arrived
+	Retry time.Time `json:"retry,omitzero"` // Feishu turned it down and gets it again then
+}
+
+func (s noticeState) String() string {
+	b, _ := json.Marshal(s)
+	return string(b)
+}
+
+// noticeGroup is one message. Its ID makes Feishu recognise a repeat.
+type noticeGroup struct {
+	id    string
+	cases []notice
 }
 
 type notice struct {
@@ -54,6 +74,11 @@ type notice struct {
 	known    string // why the owner needs no card
 	recorded bool
 	row      domain.OutboxEntry
+	state    noticeState
+}
+
+func (c notice) save(ctx context.Context, h *Hub) {
+	_, _ = h.store.UpdateOutboxPayload(ctx, c.row.ID, c.state.String())
 }
 
 func (n *ownerNotices) run(ctx context.Context) {
@@ -125,16 +150,19 @@ func (n *ownerNotices) tick(ctx context.Context) {
 		}
 		if c, ok := cases[id]; ok && c.known == "" {
 			c.row = row
-			due = append(due, c)
+			_ = json.Unmarshal([]byte(row.PayloadJSON), &c.state)
+			if !h.now().Before(c.state.Retry) {
+				due = append(due, c)
+			}
 		} else {
-			_, _ = h.store.UpdateOutboxPayload(ctx, row.ID, noticePayload(c.known))
+			_, _ = h.store.UpdateOutboxPayload(ctx, row.ID, noticeState{Why: c.known}.String())
 			_, _ = h.store.UpdateOutboxStatus(ctx, row.ID, "canceled", row.RetryCount)
 		}
 	}
 	h.feishuMgr.mu.Lock()
 	client := h.feishuMgr.activeClient
 	h.feishuMgr.mu.Unlock()
-	if client == nil || len(due) == 0 {
+	if client == nil {
 		return
 	}
 	if !h.now().Before(n.retryAt) {
@@ -142,8 +170,9 @@ func (n *ownerNotices) tick(ctx context.Context) {
 		return
 	}
 	for _, c := range due { // the next attempt can be minutes away
-		if c.row.PayloadJSON != n.why {
-			_, _ = h.store.UpdateOutboxPayload(ctx, c.row.ID, n.why)
+		if c.state.Why != n.why {
+			c.state.Why = n.why
+			c.save(ctx, h)
 		}
 	}
 }
@@ -154,50 +183,87 @@ func noticesOn(cfg domain.FeishuConfig) bool {
 
 func (n *ownerNotices) send(ctx context.Context, client *OpenLarkFeishuClient, owner string, due []notice) {
 	h := n.hub
-	merge := len(due) > 3
-	for _, c := range due {
-		merge = merge || c.old && len(due) > 1
-	}
-	cards := [][]notice{due}
-	if !merge {
-		cards = nil
-		for _, c := range due {
-			cards = append(cards, []notice{c})
-		}
-	}
 	target := FeishuReplyTarget{ChatID: "open_id:" + owner, ChatType: "p2p", WebBaseURL: webBase(h), LinkOpenMode: feishuLinkOpenSidebarSemi}
-	missed := false
-	for _, cases := range cards {
-		if err := sendNotice(ctx, h, client, target, cases); err != nil {
-			missed = true
-			n.why = noticePayload(sendProblem(err))
-			for _, c := range cases {
-				_, _ = h.store.UpdateOutboxPayload(ctx, c.row.ID, n.why)
-				_, _ = h.store.UpdateOutboxStatus(ctx, c.row.ID, "pending", c.row.RetryCount+1)
+	for queue := groupNotices(due); len(queue) > 0; {
+		card := queue[0]
+		queue = queue[1:]
+		for _, c := range card.cases { // even a crash must not send it as something new
+			c.state.Card = card.id
+			c.save(ctx, h)
+		}
+		err := sendNotice(ctx, h, client, target, card)
+		ctx := context.WithoutCancel(ctx)
+		refused := turnedDown(err)
+		if err == nil || refused {
+			n.misses = 0
+		}
+		if err == nil {
+			for _, c := range card.cases {
+				_, _ = h.store.UpdateOutboxStatus(ctx, c.row.ID, "sent", c.row.RetryCount)
 			}
 			continue
 		}
-		for _, c := range cases {
-			_, _ = h.store.UpdateOutboxStatus(context.WithoutCancel(ctx), c.row.ID, "sent", c.row.RetryCount)
+		if refused && len(card.cases) > 1 { // one of them is to blame, the others can still go
+			for _, c := range card.cases {
+				queue = append(queue, noticeGroup{c.id, []notice{c}})
+			}
+			continue
+		}
+		why := sendProblem(err)
+		for _, c := range card.cases {
+			c.state.Why = why
+			switch {
+			case refused:
+				c.state.Card, c.state.Retry = "", h.now().Add(noticePause(c.row.RetryCount))
+				_, _ = h.store.UpdateOutboxStatus(ctx, c.row.ID, "pending", c.row.RetryCount+1)
+			case mayHaveArrived(err):
+				c.state.Card = card.id
+			}
+			c.save(ctx, h)
+		}
+		if !refused {
+			n.why, n.retryAt = why, h.now().Add(noticePause(n.misses))
+			n.misses++
+			return
 		}
 	}
-	if !missed {
-		n.misses, n.retryAt = 0, time.Time{}
-		return
-	}
-	n.retryAt = h.now().Add(min(noticeMaxRetry, 10*time.Second<<min(n.misses, 5)))
-	n.misses++
 }
 
-func sendNotice(ctx context.Context, h *Hub, client *OpenLarkFeishuClient, target FeishuReplyTarget, cases []notice) error {
+func noticePause(misses int) time.Duration {
+	return min(noticeMaxRetry, 10*time.Second<<min(misses, 5))
+}
+
+// groupNotices spreads cases over cards. A case stays on the card that may have
+// arrived, and one that was turned down goes alone.
+func groupNotices(due []notice) (out []noticeGroup) {
+	var fresh, held []noticeGroup
+	var all noticeGroup
+	merge := false
+	for _, c := range due {
+		single := noticeGroup{c.id, []notice{c}}
+		if i := slices.IndexFunc(held, func(g noticeGroup) bool { return g.id == c.state.Card }); i >= 0 {
+			held[i].cases = append(held[i].cases, c)
+		} else if c.state.Card != "" {
+			held = append(held, noticeGroup{c.state.Card, single.cases})
+		} else if !c.state.Retry.IsZero() {
+			held = append(held, single)
+		} else {
+			fresh = append(fresh, single)
+			all.id, all.cases = domain.ComputeHash(all.id, c.id), append(all.cases, c)
+			merge = merge || c.old
+		}
+	}
+	if len(fresh) > 3 || merge && len(fresh) > 1 {
+		fresh = []noticeGroup{all}
+	}
+	return append(fresh, held...)
+}
+
+func sendNotice(ctx context.Context, h *Hub, client *OpenLarkFeishuClient, target FeishuReplyTarget, card noticeGroup) error {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	if c := cases[0]; len(cases) == 1 && c.approval != nil {
+	if c := card.cases[0]; card.id == c.id && c.approval != nil {
 		return h.feishuLive.sendApprovalCard(ctx, h.feishuLive.trackApproval(*c.approval, client, target), c.title)
-	}
-	key := noticePrefix
-	for _, c := range cases {
-		key += c.id
 	}
 	link := func(c notice, label string) string {
 		if target.WebBaseURL == "" {
@@ -206,18 +272,18 @@ func sendNotice(ctx context.Context, h *Hub, client *OpenLarkFeishuClient, targe
 		url := strings.TrimRight(target.WebBaseURL, "/") + "/c/" + string(c.thread)
 		return fmt.Sprintf("[%s](%s)", label, wrapFeishuAppLink(url, target.WebBaseURL, client.Brand(), target.LinkOpenMode))
 	}
-	_, err := client.SendInteractiveCard(ctx, target, noticeCard(cases, link), key)
+	_, err := client.SendInteractiveCard(ctx, target, noticeCard(card, link), noticePrefix+card.id)
 	return err
 }
 
-func noticeCard(cases []notice, link func(c notice, label string) string) map[string]any {
+func noticeCard(card noticeGroup, link func(c notice, label string) string) map[string]any {
+	cases := card.cases
 	var elements []map[string]any
 	add := func(size, text string) {
 		elements = append(elements, map[string]any{"tag": "markdown", "content": text, "text_size": size, "margin": "2px 0px 2px 0px"})
 	}
 	summary := cases[0].label + "：" + feishuTruncatePlain(cases[0].title, 64)
-	if len(cases) == 1 {
-		c := cases[0]
+	if c := cases[0]; card.id == c.id {
 		next := c.next
 		if to := link(c, "打开对话"); to != "" {
 			next = strings.Replace(next, "打开对话", to, 1)
@@ -413,20 +479,41 @@ func stopWords(status, message string) (why, next, detail string) {
 }
 
 func recordNotice(ctx context.Context, h *Hub, id, status, why string) {
-	_, _ = h.store.CreateOutbox(ctx, domain.OutboxEntry{Channel: "feishu", IdempotencyKey: noticePrefix + id, PayloadJSON: noticePayload(why), Status: status})
+	_, _ = h.store.CreateOutbox(ctx, domain.OutboxEntry{Channel: "feishu", IdempotencyKey: noticePrefix + id, PayloadJSON: noticeState{Why: why}.String(), Status: status})
 }
 
-func noticePayload(why string) string {
-	b, _ := json.Marshal(struct {
-		Why string `json:"why,omitempty"`
-	}{why})
-	return string(b)
+// turnedDown reports whether Feishu would not take this one card. The other
+// errors would meet any card: no connection, a limit, a fault on Feishu's side,
+// or an owner the bot may not write to.
+func turnedDown(err error) bool {
+	var api *feishuAPIError
+	if !errors.As(err, &api) || api.StatusCode >= 500 || isFeishuRetryableError(err) || isFeishuPermDeniedError(err) || api.Code/1000 == 99991 {
+		return false // 99991xxx is about the app: its token, scopes or address
+	}
+	switch api.Code {
+	case 230013, 230029, 230034, 230036, 230038, 230049, 230053:
+		return false
+	}
+	return true
+}
+
+// mayHaveArrived reports whether a failed send can have reached the owner all the same.
+func mayHaveArrived(err error) bool {
+	var api *feishuAPIError
+	var token larkcore.CodeError
+	var dial *larkcore.DialFailedError
+	if errors.As(err, &api) {
+		return api.StatusCode >= 500 || api.Code == 230049 // "the message is being sent"
+	}
+	return !errors.As(err, &token) && !errors.As(err, &dial)
 }
 
 func sendProblem(err error) string {
 	var api *feishuAPIError
 	var token larkcore.CodeError
 	var dial *larkcore.DialFailedError
+	var late *larkcore.ClientTimeoutError
+	var gateway *larkcore.ServerTimeoutError
 	var network net.Error
 	quote := func(s string) string { return feishuTruncatePlain(store.RedactAndBoundPreview(s, 400), 80) }
 	switch {
@@ -434,7 +521,7 @@ func sendProblem(err error) string {
 		return fmt.Sprintf("飞书返回「%s」（%d）", quote(api.Msg), api.Code)
 	case errors.As(err, &token):
 		return fmt.Sprintf("飞书返回「%s」（%d）", quote(token.Msg), token.Code)
-	case errors.As(err, &dial), errors.As(err, &network), errors.Is(err, context.DeadlineExceeded):
+	case errors.As(err, &dial), errors.As(err, &late), errors.As(err, &gateway), errors.As(err, &network), errors.Is(err, context.DeadlineExceeded):
 		return "飞书没连上"
 	}
 	return "发送出错，" + quote(err.Error())
