@@ -99,12 +99,26 @@ func TestSearchOrder(t *testing.T) {
 
 func TestSearchSkipsTheQuestionBeingAsked(t *testing.T) {
 	s, _ := openTestStore(t)
-	say(t, s, domain.Message{ThreadID: "thr_1", Content: "日志放哪"})
-	say(t, s, domain.Message{ThreadID: "thr_1", Content: "帮我找一下说过的日志"})
-	hits, err := s.SearchMessages(context.Background(), "日志", 10, "thr_1")
-	if err != nil || len(hits) != 1 || hits[0].Content != "日志放哪" {
-		t.Fatalf("got %+v err=%v", hits, err)
+	for _, m := range []domain.Message{
+		{Content: "日志要保留三十天"},
+		{Content: "[error: rate_limit] 429", SenderType: "system", SenderID: "claude", Direction: "outbound"},
+		{Content: "日志放哪"},
+		{Content: "放在 /store/ 下面", SenderType: "assistant", SenderID: "claude", Direction: "outbound"},
+		{Content: "帮我找一下说过的日志"},
+	} {
+		m.ThreadID = "thr_1"
+		say(t, s, m)
 	}
+	check := func(when string) {
+		t.Helper()
+		hits, err := s.SearchMessages(context.Background(), "日志", 10, "thr_1")
+		if err != nil || len(hits) != 2 || hits[0].Content != "日志放哪" || hits[1].Content != "日志要保留三十天" {
+			t.Errorf("%s: got %+v err=%v", when, hits, err)
+		}
+	}
+	check("asked")
+	say(t, s, domain.Message{ThreadID: "thr_1", Content: "顺便也看看备份日志"})
+	check("added a line while the assistant works")
 }
 
 func TestMessageWindowKeepsBothSides(t *testing.T) {
