@@ -1,14 +1,14 @@
 import { useCallback, useSyncExternalStore, type KeyboardEvent, type SetStateAction } from "react";
 
 /** 首页和对话页共用：回车发送；Shift+回车，或触屏上的回车换行；⌘/Ctrl+回车总是发送。 */
-export function sendOnEnter(canSend: boolean, send: () => void) {
+export function sendOnEnter(send: () => void) {
   return (e: KeyboardEvent<HTMLTextAreaElement>) => {
     // 选字的回车不是发送。Safari 先结束组字才发出这个键，isComposing 已经是 false，只剩键码 229。
     if (e.key !== "Enter" || e.nativeEvent.isComposing || e.keyCode === 229) return;
     const newline = e.shiftKey || e.altKey || window.matchMedia("(pointer: coarse)").matches;
     if (newline && !e.metaKey && !e.ctrlKey) return;
     e.preventDefault();
-    if (canSend) send();
+    send();
   };
 }
 

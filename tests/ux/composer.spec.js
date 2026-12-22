@@ -31,6 +31,9 @@ async function start(request, prompt) {
   return (await res.json()).thread_id;
 }
 
+const titles = async (request) =>
+  ((await (await request.get("/api/v1/threads")).json()).threads ?? []).map((t) => t.Title);
+
 for (const { name, path, sendName } of boxes) {
   test(name + "按回车就发出，Shift+回车换行，输入法选字的回车不发", async ({ page }) => {
     const prompts = sends(page);
@@ -115,6 +118,26 @@ for (const { name, path, sendName } of boxes) {
     expect(prompts).toEqual(["别弄丢我", "别弄丢我"]);
   });
 
+  test(name + "很快连按两下回车、双击发送按钮，都只发一次", async ({ page, request }) => {
+    const prompts = sends(page);
+    await page.goto(path);
+    await box(page).fill("只说一次");
+    // 两下之间不等页面反应，和键盘连击、页面正卡着时一样。
+    const keys = await page.context().newCDPSession(page);
+    const enter = () =>
+      keys.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+    await Promise.all([enter(), enter()]);
+    await expect(answer(page, "只说一次")).toBeVisible();
+    expect(prompts).toEqual(["只说一次"]);
+    expect(await titles(request)).toEqual(["只说一次"]);
+
+    await go(page, path);
+    await box(page).fill("双击也一样");
+    await button(page, sendName).dblclick();
+    await expect(answer(page, "双击也一样")).toBeVisible();
+    expect(prompts).toEqual(["只说一次", "双击也一样"]);
+  });
+
   test(name + "手机触屏上回车换行，靠按钮发送", async ({ browser, baseURL }) => {
     const phone = await browser.newContext({ baseURL, locale: "zh-CN", viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
     try {
@@ -181,4 +204,24 @@ test("发送还没返回就离开这一页，回来不会再看到已经发出�
   await expect(box(page)).toHaveValue("");
   await page.reload();
   await expect(box(page)).toHaveValue("");
+});
+
+test("发送还没返回就离开又回来，按钮是灰的，再按回车也不会多发一次", async ({ page, request }) => {
+  const prompts = sends(page);
+  const id = await start(request, "第一组");
+  await page.goto("/c/" + id);
+  let held;
+  await page.route(SEND, (r) => { held = r; }, { times: 1 });
+  await box(page).fill("只要一次");
+  await box(page).press("Enter");
+  await expect.poll(() => Boolean(held)).toBe(true);
+  await go(page, "/nodes");
+  await page.goBack();
+  await expect(box(page)).toHaveValue("只要一次");
+  await expect(button(page, "发送消息")).toBeDisabled();
+  await box(page).press("Enter");
+  await held.continue();
+  await expect(answer(page, "只要一次")).toBeVisible();
+  await expect(box(page)).toHaveValue("");
+  expect(prompts).toEqual(["只要一次"]);
 });

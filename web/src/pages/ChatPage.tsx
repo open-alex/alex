@@ -2,7 +2,7 @@ import { useWorkStatus } from "@/lib/workStatus";
 import { threadActivity } from "@/components/chat/threadActivity";
 import {ThreadProgress} from "./ProgressPage";
 import { ThreadMission } from "@/components/MissionActions";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
   ArrowDown,
@@ -146,6 +146,8 @@ function AssistantCopyButton({ text }: { text: string }) {
     </button>
   );
 }
+
+const SENDING = { mutationKey: ["send", "chat"] };
 
 export function ChatPage() {
   const { threadId } = useParams<{ threadId?: string }>();
@@ -421,6 +423,7 @@ export function ChatPage() {
   const threadUnavailable = !!activeId && !detailQ.data;
 
   const sendMut = useMutation({
+    ...SENDING,
     onMutate: () => ({ threadId, draft, pendingFiles, setDraft, setPendingFiles }),
     mutationFn: () => {
       const overridden = hasComposerOverride(override);
@@ -593,13 +596,18 @@ export function ChatPage() {
     ? (detailQ.data?.thread ? threadActivity(detailQ.data.thread, workStatus).title : "对话")
     : "新对话";
 
+  const sending = useIsMutating(SENDING) > 0;
   const canSend =
     !noOnlineNodes &&
     !composerBlockedByDetach &&
     !threadUnavailable &&
     attachmentsReady &&
-    !sendMut.isPending &&
+    !sending &&
     (draft.trim().length > 0 || uploadedAssetIds.length > 0);
+  // 连按两下时，第二下赶在页面重画之前，canSend 还是旧的，所以发的那一刻再查一次。
+  const send = () => {
+    if (canSend && !qc.isMutating(SENDING)) sendMut.mutate();
+  };
 
   const trackPopOpen = (open: boolean) =>
     setPopoverOpenCount((c) => Math.max(0, c + (open ? 1 : -1)));
@@ -1232,7 +1240,7 @@ export function ChatPage() {
                     }
                     minRows={composerExpanded ? 5 : 1}
                     maxRows={composerExpanded ? 12 : 5}
-                    onKeyDown={sendOnEnter(canSend, () => sendMut.mutate())}
+                    onKeyDown={sendOnEnter(send)}
                   />
                 </div>
                 <Tooltip content={composerExpanded ? "收起输入框高度" : "展开输入框高度"} side="left">
@@ -1341,7 +1349,7 @@ export function ChatPage() {
                       type="button"
                       aria-label="发送消息"
                       disabled={!canSend}
-                      onClick={() => sendMut.mutate()}
+                      onClick={send}
                       className="inline-flex size-[30px] shrink-0 items-center justify-center rounded-full bg-[var(--primary)] text-[var(--on-primary)] transition-transform hover:opacity-90 active:scale-95 disabled:opacity-35"
                     >
                       <ArrowUp className="size-4" strokeWidth={1.75} />

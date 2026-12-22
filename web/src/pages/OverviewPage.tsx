@@ -2,7 +2,7 @@ import { missionDisplay, useWorkStatus } from "@/lib/workStatus";
 import { threadActivity, type Activity } from "@/components/chat/threadActivity";
 import { ProgressStrip } from "./ProgressPage";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUp, CheckCircle2, Compass, Monitor, ServerOff, Stamp, Target, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
@@ -60,6 +60,8 @@ function actionLabel(action?: string): string {
   }
 }
 
+const SENDING = { mutationKey: ["send", "home"] };
+
 export function OverviewPage() {
   const qc = useQueryClient();
   const [, navigate] = useLocation();
@@ -111,6 +113,7 @@ export function OverviewPage() {
   });
 
   const sendMut = useMutation({
+    ...SENDING,
     onMutate: () => prompt,
     mutationFn: () => {
       const overridden = hasComposerOverride(override);
@@ -150,7 +153,12 @@ export function OverviewPage() {
   const slotCap = st?.slot_status.slot_cap ?? 2;
   const nodesOnline = st?.nodes_online ?? 0;
   const noOnlineNodes = !!st && nodesOnline === 0;
-  const canSend = !noOnlineNodes && !!prompt.trim() && !sendMut.isPending;
+  const sending = useIsMutating(SENDING) > 0;
+  const canSend = !noOnlineNodes && !!prompt.trim() && !sending;
+  // 连按两下时，第二下赶在页面重画之前，canSend 还是旧的，所以发的那一刻再查一次。
+  const send = () => {
+    if (canSend && !qc.isMutating(SENDING)) sendMut.mutate();
+  };
   const reusePct = ((st?.telemetry.prefix_reuse_rate ?? 0) * 100).toFixed(1);
   const enabledTriggers = triggers.filter((t) => t.enabled && !t.paused_by_restore).length;
   const pausedRestoreTriggers = triggers.filter((t) => t.paused_by_restore).length;
@@ -528,7 +536,7 @@ export function OverviewPage() {
             }
             minRows={1}
             maxRows={4}
-            onKeyDown={sendOnEnter(canSend, () => sendMut.mutate())}
+            onKeyDown={sendOnEnter(send)}
           />
           <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5">
             <div className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -573,7 +581,7 @@ export function OverviewPage() {
               className="ml-auto shrink-0 whitespace-nowrap"
               iconRight={<ArrowUp className="size-3.5" strokeWidth={1.75} />}
               disabled={!canSend}
-              onClick={() => sendMut.mutate()}
+              onClick={send}
             >
               发送
             </Button>
