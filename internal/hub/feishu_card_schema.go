@@ -970,7 +970,8 @@ func buildFeishuApprovalPreviewMD(p feishuPresentedApproval, maxRunes int, restr
 		if restricted {
 			detail = scrubFeishuInternalLinks(detail, webBaseURL)
 		}
-		blocks = append(blocks, closeMarkdownFences(feishuTruncatePlainPreserveLines(detail, maxRunes)))
+		detail = transformFeishuMDLinesOutsideFences(feishuTruncatePlainPreserveLines(detail, maxRunes), feishuCardMDOptions{})
+		blocks = append(blocks, closeMarkdownFences(detail))
 	}
 	return strings.Join(blocks, "\n")
 }
@@ -1489,8 +1490,10 @@ func feishuTruncatePlainPreserveLines(s string, maxRunes int) string {
 	return string(r[:maxRunes]) + "…"
 }
 
+// feishuEscapeInlineMD keeps plain text plain. A picture in it would do more
+// than look odd: Feishu refuses the whole card unless it hosts the picture.
 func feishuEscapeInlineMD(s string) string {
-	replacer := strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
+	replacer := strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", "![", "&#33;&#91;")
 	return replacer.Replace(s)
 }
 

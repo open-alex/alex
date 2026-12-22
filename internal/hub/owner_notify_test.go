@@ -767,6 +767,60 @@ func TestFeishuKeepsTryingUntilTheCardArrives(t *testing.T) {
 	r.want(tries + 1)
 }
 
+// tamper changes how Feishu behaves from now on.
+func (r *awayRig) tamper(change func(*mockFeishuOpenAPI)) {
+	r.mock.mu.Lock()
+	defer r.mock.mu.Unlock()
+	change(r.mock)
+}
+
+// phone counts the messages in the private chat that say text.
+func (r *awayRig) phone(text string) (n int) {
+	r.mock.mu.Lock()
+	defer r.mock.mu.Unlock()
+	for _, body := range r.mock.inbox {
+		if strings.Contains(readable(body), text) {
+			n++
+		}
+	}
+	return n
+}
+
+// The owner's own words end up on cards, and Feishu takes no pictures it does not host.
+func TestFeishuPicturesInTextDoNotCostTheCard(t *testing.T) {
+	const words = "![截图](shot.png) 看看这个报错"
+	command := "echo '![标志](logo.png)' >> README.md"
+	for _, many := range []bool{false, true} {
+		r := started(t)
+		r.ask(r.say("", words), "apr_pic", command)
+		r.fail(r.say("", words), domain.ErrAPI5xx, "bad input "+words)
+		if many {
+			r.fail(r.say("", "整理这周的账单"), domain.ErrAPI5xx, "503")
+			r.fail(r.say("", "备份照片"), domain.ErrAPI5xx, "503")
+		}
+		r.wait(time.Minute)
+		if want := map[bool]int{false: 2, true: 1}[many]; r.phone("") != want {
+			t.Fatalf("%d cards arrived, want %d", r.phone(""), want)
+		}
+		if r.phone("看看这个报错") == 0 || r.phone("README.md") != 1 {
+			t.Errorf("cards: %v", r.cards())
+		}
+	}
+	// The same in the conversation itself, where the reply would be lost.
+	r := started(t)
+	res := r.dm("om_pic", words)
+	r.device(res, protocol.EventAssistantMessage, map[string]any{"text": "改好了，效果见 ![效果图](./out/after.png)"})
+	r.finish(res)
+	waitForCondition(t, 3*time.Second, func() bool {
+		for _, o := range must(r.h.store.ListOutbox(t.Context(), "sent")) {
+			if o.IdempotencyKey == "feishu-reply-om_pic" {
+				return true
+			}
+		}
+		return false
+	}, "reply with a picture in it")
+}
+
 func TestFeishuTestMessageArrivesInPrivateChat(t *testing.T) {
 	r := started(t)
 	if w := r.web("POST", "/api/v1/channels/feishu/test-message", map[string]any{}); w.Code != http.StatusOK {

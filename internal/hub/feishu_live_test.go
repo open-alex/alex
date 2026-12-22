@@ -1,12 +1,15 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -36,6 +39,8 @@ type mockFeishuOpenAPI struct {
 	cardKitCreateCode int
 	imageFail         bool
 	createFail        bool
+	refuseText        string // cards that say this are turned down for their content
+	loseAnswers       bool   // takes messages in, then the connection breaks
 	replyErrByMsgID   map[string]int
 	replyFail429Once  map[string]bool
 	reply429Fired     map[string]bool
@@ -44,6 +49,50 @@ type mockFeishuOpenAPI struct {
 	cardSeqs          []int
 	elementSeqs       []int
 	listMessagesItems []map[string]any
+	inbox             []string // new messages that arrived, whether or not Alex knows
+}
+
+var (
+	mockCodeRe  = regexp.MustCompile("(?s)```.*?```|`[^`]*`")
+	mockImageRe = regexp.MustCompile(`!\[[^\]]*\]\(([^)]*)\)`)
+)
+
+// refuses mimics Feishu, which turns down a whole card for one picture it does not host.
+func (m *mockFeishuOpenAPI) refuses(body string) bool {
+	m.mu.Lock()
+	word := m.refuseText
+	m.mu.Unlock()
+	var req struct {
+		Content, Data string
+		Card          struct{ Data string }
+	}
+	_ = json.Unmarshal([]byte(body), &req)
+	var texts func(v any) bool
+	texts = func(v any) bool {
+		switch v := v.(type) {
+		case map[string]any:
+			for key, inner := range v {
+				if text, ok := inner.(string); ok && key == "content" && v["tag"] == "markdown" {
+					for _, img := range mockImageRe.FindAllStringSubmatch(mockCodeRe.ReplaceAllString(text, ""), -1) {
+						if !strings.HasPrefix(img[1], "img_") || strings.Contains(img[1], ".") {
+							return true
+						}
+					}
+				}
+				if texts(inner) {
+					return true
+				}
+			}
+		case []any:
+			return slices.ContainsFunc(v, texts)
+		case string:
+			return word != "" && strings.Contains(v, word)
+		}
+		return false
+	}
+	var card any
+	_ = json.Unmarshal([]byte(cmp.Or(req.Content, req.Data, req.Card.Data)), &card)
+	return texts(card)
 }
 
 func newMockFeishuOpenAPI(t *testing.T) *mockFeishuOpenAPI {
@@ -67,6 +116,11 @@ func newMockFeishuOpenAPI(t *testing.T) *mockFeishuOpenAPI {
 		m.mu.Unlock()
 
 		w.Header().Set("Content-Type", "application/json")
+		if isMsg := strings.HasPrefix(r.URL.Path, "/open-apis/im/v1/messages") || strings.HasPrefix(r.URL.Path, "/open-apis/cardkit/v1/cards"); isMsg && m.refuses(bodyStr) {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"code":230099,"msg":"Failed to create card content, ext=ErrCode: 200570; ErrMsg: create card failed"}`))
+			return
+		}
 		switch {
 		case r.URL.Path == "/open-apis/auth/v3/tenant_access_token/internal":
 			_, _ = w.Write([]byte(`{"code":0,"msg":"ok","tenant_access_token":"t_mock_tok","expire":7200}`))
@@ -183,17 +237,29 @@ func newMockFeishuOpenAPI(t *testing.T) *mockFeishuOpenAPI {
 			}
 			if reqBody.UUID != "" {
 				if existingID := m.sentByUUID[reqBody.UUID]; existingID != "" {
+					lose := m.loseAnswers
 					m.mu.Unlock()
+					if lose {
+						panic(http.ErrAbortHandler)
+					}
 					_, _ = fmt.Fprintf(w, `{"code":0,"msg":"ok","data":{"message_id":%q}}`, existingID)
 					return
 				}
 			}
 			m.mu.Unlock()
 			id := fmt.Sprintf("om_crt_%d", atomic.AddInt64(&m.msgSeq, 1))
+			m.mu.Lock()
 			if reqBody.UUID != "" {
-				m.mu.Lock()
 				m.sentByUUID[reqBody.UUID] = id
-				m.mu.Unlock()
+			}
+			m.inbox = append(m.inbox, bodyStr)
+			lose, hook := m.loseAnswers, m.onSendInteractive
+			m.mu.Unlock()
+			if hook != nil && strings.Contains(bodyStr, `"interactive"`) {
+				hook(id)
+			}
+			if lose {
+				panic(http.ErrAbortHandler)
 			}
 			_, _ = fmt.Fprintf(w, `{"code":0,"msg":"ok","data":{"message_id":%q}}`, id)
 
