@@ -82,5 +82,6 @@ export async function sendDraft<T>(id: string, request: Promise<T>) {
 
 /** 退出登录时用，之后页面会整页重载。 */
 export function forgetTextDrafts() {
+  drafts.clear();
   for (const key of Object.keys(sessionStorage)) if (key.startsWith(PREFIX)) sessionStorage.removeItem(key);
 }

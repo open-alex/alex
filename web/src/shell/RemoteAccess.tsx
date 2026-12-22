@@ -7,6 +7,8 @@ import { Button } from "@/components/affect/button-clean";
 import { Dialog } from "@/components/affect/dialog-clean";
 import { TextField } from "@/components/affect/text-field-clean";
 
+const signedOut = new BroadcastChannel("alex.signed-out");
+
 export function RemoteAccess() {
   const [access, setAccess] = useState<Access>();
   const [open, setOpen] = useState(false);
@@ -29,6 +31,15 @@ export function RemoteAccess() {
     [],
   );
   useEffect(() => () => verifying.current?.abort(), []);
+  useEffect(() => {
+    signedOut.onmessage = () => {
+      forgetTextDrafts();
+      window.location.reload();
+    };
+    return () => {
+      signedOut.onmessage = null;
+    };
+  }, []);
 
   if (!access?.remote) return null;
   const close = () => {
@@ -77,8 +88,10 @@ export function RemoteAccess() {
               headers: { "X-Alex-Web": "1" },
               redirect: "error",
             });
-            if (!r.ok) throw new Error("退出失败");
+            // 401 是登录早已过期，和退出了一样。
+            if (!r.ok && r.status !== 401) throw new Error("退出失败");
             forgetTextDrafts();
+            signedOut.postMessage("");
             window.location.replace("/");
           } catch {
             setProblem("退出失败，请重试。");

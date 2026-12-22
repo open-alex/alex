@@ -375,3 +375,32 @@ test("连接总是刚接上就断，重连越来越慢；稳定一阵后再断�
   await expect.poll(() => site.live.size).toBe(0);
   await expect.poll(() => site.live.size, { timeout: 3000 }).toBe(1);
 });
+
+const savedDrafts = (page) => page.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith("alex.draft.")));
+
+test("登录其实已经过期，点退出登录也能回到登录页，没发的字清掉", async ({ page, site }) => {
+  await chat(page, site, "退出前的一句");
+  await box(page).fill("还没发的私密草稿");
+  site.expire();
+  await button(page, "退出登录").click();
+  await expect(page.getByLabel("访问令牌")).toBeVisible();
+  expect(await savedDrafts(page)).toEqual([]);
+});
+
+test("一个标签页退出登录，另一个也回到登录页，两边没发的字都清掉", async ({ page, site, context }) => {
+  const thread = await chat(page, site, "两个标签页都开着");
+  const other = await context.newPage();
+  await other.goto(site.origin + "/c/" + thread);
+  await expect(answer(other, "两个标签页都开着")).toBeVisible();
+  await box(page).fill("第一页的私密草稿");
+  await box(other).fill("第二页的私密草稿");
+  await button(page, "退出登录").click();
+  for (const tab of [page, other]) {
+    await expect(tab.getByLabel("访问令牌")).toBeVisible();
+    expect(await savedDrafts(tab)).toEqual([]);
+  }
+  await login(other, site);
+  await expect(other).toHaveURL(site.origin + "/c/" + thread);
+  await expect(box(other)).toBeEnabled();
+  await expect(box(other)).toHaveValue("");
+});
