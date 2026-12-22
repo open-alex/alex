@@ -3,8 +3,9 @@ import { Command, defaultFilter } from "cmdk";
 import { Activity, BookOpen, BarChart3, Clock, FolderKanban, BookMarked, Layers, LayoutGrid, Link2, MessagesSquare, Monitor, Moon, PanelLeft, Search, Settings, Sun, Target } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useLocation } from "wouter";
-import { api } from "@/api/client";
+import { api, type MessageHit } from "@/api/client";
 import { Badge } from "@/components/affect/badge-clean";
+import { stripTitleMarkdown } from "@/components/chat/chatUtils";
 
 interface Props {
   open: boolean;
@@ -14,14 +15,28 @@ interface Props {
   dark: boolean;
 }
 
+const SENDERS: Record<string, string> = { user: "我", assistant: "助手", system: "系统" };
+
+function hitDate(iso: string): string {
+  const at = new Date(iso);
+  return at.toLocaleString("zh-CN", {
+    year: at.getFullYear() === new Date().getFullYear() ? undefined : "numeric",
+    month: "long",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
 export function CommandPalette({ open, onOpenChange, onToggleTheme, onToggleSidebar, dark }: Props) {
   const [query, setQuery] = useState("");
   const [, navigate] = useLocation();
 
+  const words = query.trim();
   const searchQ = useQuery({
-    queryKey: ["fts", query],
-    queryFn: () => api.search(query.trim()),
-    enabled: open && query.trim().length >= 2,
+    queryKey: ["search", words],
+    queryFn: ({ signal }) => api.search(words, signal),
+    enabled: open && words.length >= 2,
   });
 
   useEffect(() => {
@@ -35,6 +50,12 @@ export function CommandPalette({ open, onOpenChange, onToggleTheme, onToggleSide
     navigate(path);
   };
 
+  const openHit = (hit: MessageHit) => {
+    go(`/c/${hit.ThreadID}?reply=${encodeURIComponent(hit.ID)}`);
+    // Already on this very message: the page does not move by itself.
+    document.getElementById("reply-" + hit.ID)?.scrollIntoView({ block: "center" });
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-start justify-center bg-black/35 pt-20"
@@ -45,7 +66,7 @@ export function CommandPalette({ open, onOpenChange, onToggleTheme, onToggleSide
       <Command
         className="alex-cmdk-root"
         filter={(value, search, keywords) =>
-          value.startsWith("fts-") ? 1 : defaultFilter(value, search.trim(), keywords)
+          value.startsWith("msg-") ? 1 : defaultFilter(value, search.trim(), keywords)
         }
       >
         <div className="flex items-center border-b border-[var(--border)] px-3">
@@ -54,7 +75,7 @@ export function CommandPalette({ open, onOpenChange, onToggleTheme, onToggleSide
             autoFocus
             value={query}
             onValueChange={setQuery}
-            placeholder="搜索历史消息 (FTS5)、跳转页面或执行命令…"
+            placeholder="搜索历史消息、跳转页面或执行命令…"
             className="alex-cmdk-input border-b-0"
           />
         </div>
@@ -62,30 +83,6 @@ export function CommandPalette({ open, onOpenChange, onToggleTheme, onToggleSide
           <Command.Empty className="py-6 text-center text-xs text-[var(--ink-3)]">
             {searchQ.isFetching ? "搜索中…" : searchQ.isError ? "消息搜索失败，请稍后重试" : "没有匹配项"}
           </Command.Empty>
-
-          {query.trim().length >= 2 && (searchQ.data?.length ?? 0) > 0 && (
-            <Command.Group heading="FTS5 消息检索" className="alex-cmdk-group">
-              {searchQ.data!.map((hit) => (
-                <Command.Item
-                  key={hit.ID}
-                  value={`fts-${hit.ID}-${hit.Content}`}
-                  onSelect={() => go("/c/" + hit.ThreadID)}
-                  className="alex-cmdk-item"
-                >
-                  <span className="truncate">{hit.Content}</span>
-                  <Badge size="sm">
-                    {hit.SenderType === "user"
-                      ? "我"
-                      : hit.SenderType === "assistant"
-                        ? "助手"
-                        : hit.SenderType === "system"
-                          ? "系统"
-                          : hit.SenderType}
-                  </Badge>
-                </Command.Item>
-              ))}
-            </Command.Group>
-          )}
 
           <Command.Group heading="导航" className="alex-cmdk-group">
             <Command.Item onSelect={() => go("/")} className="alex-cmdk-item">
@@ -173,6 +170,29 @@ export function CommandPalette({ open, onOpenChange, onToggleTheme, onToggleSide
               <Badge size="sm">⌘B</Badge>
             </Command.Item>
           </Command.Group>
+
+          {/* Last, because cmdk keeps the order of groups and Enter must still open the page named in the query. */}
+          {words.length >= 2 && (searchQ.data?.length ?? 0) > 0 && (
+            <Command.Group heading="消息" className="alex-cmdk-group">
+              {searchQ.data!.map((hit) => (
+                <Command.Item
+                  key={hit.ID}
+                  value={`msg-${hit.ID}`}
+                  onSelect={() => openHit(hit)}
+                  className="alex-cmdk-item"
+                >
+                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <div className="flex items-center gap-2 text-[11.5px] text-[var(--ink-3)]">
+                      <span className="min-w-0 flex-1 truncate">{stripTitleMarkdown(hit.ThreadTitle)}</span>
+                      <span className="shrink-0 tabular-nums">{hitDate(hit.CreatedAt)}</span>
+                      <Badge size="sm">{hit.External && hit.SenderType === "user" ? "外部群" : (SENDERS[hit.SenderType] ?? hit.SenderType)}</Badge>
+                    </div>
+                    <div className="line-clamp-2 [overflow-wrap:anywhere]">{hit.Content}</div>
+                  </div>
+                </Command.Item>
+              ))}
+            </Command.Group>
+          )}
         </Command.List>
       </Command>
     </div>

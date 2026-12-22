@@ -582,6 +582,12 @@ export interface MessageInfo {
   CreatedAt: string;
 }
 
+/** Content holds only the part around the match. */
+export interface MessageHit extends MessageInfo {
+  ThreadTitle: string;
+  External: boolean;
+}
+
 export interface ApprovalInfo {
   ID: string;
   SessionID: string;
@@ -1144,6 +1150,6 @@ export const api = {
     }
     return (await res.json()) as AssetMeta;
   },
-  search: (q: string) =>
-    reqJSON<{ hits: MessageInfo[] | null }>(`/api/v1/search?q=${encodeURIComponent(q)}`,{headers:webHeaders,cache:"no-store"}).then((r) => r.hits ?? []),
+  search: (q: string, signal?: AbortSignal) =>
+    reqJSON<{ hits: MessageHit[] | null }>(`/api/v1/search?q=${encodeURIComponent(q)}`,{headers:webHeaders,cache:"no-store",signal}).then((r) => r.hits ?? []),
 };

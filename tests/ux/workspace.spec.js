@@ -1,4 +1,6 @@
 import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { test, expect, capture } from "./fixture.js";
 
 const button = (p, name) => p.getByRole("button", { name, exact: true });
@@ -43,29 +45,116 @@ test("主题持久化、收放侧栏、通过命令面板按名称回车跳转",
   await expect(page).toHaveURL(/\/automations$/);
 });
 
-test("全局搜索历史消息后回到原对话，查无结果时不误跳转", async ({ page }) => {
+test("搜中文和版本号都能跳到那一句，查无结果时不误跳转", async ({ page }) => {
   await page.goto("/c");
-  await input(page).fill("BluePlanetRegression");
-  await button(page, "发送消息").click();
-  await expect(page.getByText(/ack: BluePlanetRegression/)).toBeVisible();
+  const send = async (text) => {
+    await input(page).fill(text);
+    await button(page, "发送消息").click();
+    await expect(page.getByText("ack: " + text)).toBeVisible();
+  };
+  await send("请先回滚再部署");
+  await send("README.md 改到 v0.2，BluePlanetRegression");
   const url = page.url();
-  await page.goto("/");
-  await page.keyboard.press("Control+k");
   const search = page.getByPlaceholder(/搜索历史消息/);
-  await search.fill("BluePlanetRegression");
-  await page
-    .getByRole("option", { name: /BluePlanetRegression/ })
-    .first()
-    .click();
-  await expect(page).toHaveURL(url);
+  for (const [words, text] of Object.entries({
+    回滚: "请先回滚再部署", "v0.2": "BluePlanetRegression", "README.md": "BluePlanetRegression", BluePlanetRegression: "BluePlanetRegression",
+  })) {
+    await page.goto("/");
+    await page.keyboard.press("Control+k");
+    await search.fill(words);
+    const hits = page.getByRole("option").filter({ hasText: text });
+    await expect(hits).toHaveCount(2);
+    await expect(hits.first()).toContainText(/请先回滚再部署.*月.*日 \d\d:\d\d/);
+    await hits.filter({ hasNotText: "助手" }).click();
+    await expect(page).toHaveURL(/[?]reply=msg_/);
+    expect(page.url().startsWith(url)).toBeTruthy();
+    const found = page.locator("#reply-" + new URL(page.url()).searchParams.get("reply"));
+    await expect(found).toContainText(text);
+    await expect(found).not.toContainText("ack:");
+    await expect(found).toBeInViewport();
+  }
+  const last = page.url();
   await page.keyboard.press("Control+k");
   await search.fill("nohit987xyz");
   await expect(page.getByText("没有匹配项")).toBeVisible();
   await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(url);
+  await expect(page).toHaveURL(last);
   await page.keyboard.press("Escape");
   await expect(search).toBeHidden();
 });
+
+test("聊过「设置」之后，搜设置回车仍打开设置页，那句消息排在下面", async ({ page }) => {
+  await page.goto("/c");
+  await input(page).fill("帮我设置一下代理");
+  await button(page, "发送消息").click();
+  await expect(page.getByText(/ack: 帮我设置一下代理/)).toBeVisible();
+  const search = page.getByPlaceholder(/搜索历史消息/);
+  await page.keyboard.press("Control+k");
+  await search.fill("设置");
+  await expect(page.getByRole("option")).toHaveCount(3);
+  await expect(page.getByRole("option").first()).toContainText("/settings");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/settings$/);
+  await page.keyboard.press("Control+k");
+  await search.fill("代理");
+  await expect(page.getByRole("option")).toHaveCount(2);
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/[?]reply=msg_/);
+});
+
+for (const width of [390, 1440])
+  test(width + "px 点开长对话中间的一句，停在那句，前后都能翻", async ({ page, hubHome }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/c");
+    await input(page).fill("开个长对话");
+    await button(page, "发送消息").click();
+    await expect(page.getByText(/ack: 开个长对话/)).toBeVisible();
+    const thread = new URL(page.url()).pathname.split("/").pop();
+    const db = new DatabaseSync(join(hubHome, "alex.db"));
+    try {
+      const add = db.prepare("INSERT INTO messages(id,thread_id,sender_type,sender_id,direction,content,created_at) VALUES(?,?,?,?,?,?,?)");
+      for (let i = 0; i < 240; i++) {
+        const mine = i % 2 === 0;
+        add.run("msg_long" + i, thread, mine ? "user" : "assistant", mine ? "web" : "fake", mine ? "inbound" : "outbound",
+          "第 " + i + " 句。" + (i === 120 || i === 121 ? "支付页的加载动画卡住了。" : "") + "这里多说几行，让每条都占一点高度。".repeat(4),
+          new Date(Date.now() + i).toISOString());
+      }
+    } finally {
+      db.close();
+    }
+    const open = async (words, i) => {
+      if (width === 390) {
+        await button(page, "更多页面").click();
+        await button(page, "搜索").click();
+      } else await page.keyboard.press("Control+k");
+      await page.getByPlaceholder(/搜索历史消息/).fill(words);
+      const hit = page.getByRole("option").filter({ hasText: "第 " + i + " 句" });
+      await expect(hit).toBeInViewport();
+      await capture(page, "hits-" + i);
+      await hit.click();
+      await expect(page).toHaveURL("/c/" + thread + "?reply=msg_long" + i);
+      const found = page.locator("#reply-msg_long" + i);
+      await expect(found).toContainText("找到的这条");
+      await expect(found).toBeInViewport();
+      await capture(page, "found-" + i);
+      return found;
+    };
+    await page.goto("/");
+    // Mine first, then the assistant's in the conversation that is already open.
+    const mine = await open("加载动画 支付", 120);
+    await expect(page.getByText("正在看这条消息前后的对话")).toBeVisible();
+    await page.getByText(/^第 160 句/).scrollIntoViewIfNeeded();
+    await expect(page.getByText(/^第 160 句/)).toBeInViewport();
+    await page.getByText(/^第 80 句/).scrollIntoViewIfNeeded();
+    await expect(page.getByText(/^第 80 句/)).toBeInViewport();
+    await expect(mine).not.toBeInViewport();
+    // Choosing the same result again still goes there.
+    await open("加载动画 支付", 120);
+    await open("加载动画 支付", 121);
+    await button(page, "返回最新对话").click();
+    await expect(page.getByText(/^第 239 句/)).toBeInViewport();
+    expect(await page.locator("main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  });
 
 test("390px 底栏与更多菜单可达全部页面，主题切换生效", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });

@@ -459,15 +459,16 @@ func (s *Store) ListMessages(ctx context.Context, threadID domain.ThreadID, limi
 	return s.MessageWindow(ctx, threadID, limit, "")
 }
 
-// Keep long conversations bounded while allowing direct links to older runs.
-func (s *Store) MessageWindow(ctx context.Context, threadID domain.ThreadID, limit int, reply string) ([]domain.Message, error) {
+// MessageWindow keeps long conversations bounded: the messages nearest to target, or the latest ones without it.
+func (s *Store) MessageWindow(ctx context.Context, threadID domain.ThreadID, limit int, target string) ([]domain.Message, error) {
 	if limit <= 0 {
 		limit = 100
 	}
 	rows, err := s.reader.QueryContext(ctx,
-		`SELECT id,chat_id,thread_id,session_id,sender_type,sender_id,direction,content,COALESCE(attachments_json,'[]'),external_msg_id,recalled,truncated,transcript_ref,token_estimate,created_at
-  FROM messages WHERE rowid IN (SELECT rowid FROM messages WHERE thread_id=? AND (?='' OR rowid<=COALESCE((SELECT rowid FROM messages WHERE id=? AND thread_id=?),9223372036854775807))
-  ORDER BY rowid DESC LIMIT ?) ORDER BY rtrim(created_at,'Z'),rowid`, threadID, reply, reply, threadID, limit)
+		`WITH t AS (SELECT rowid AS rid,row_number() OVER (ORDER BY rowid) AS n FROM messages WHERE thread_id=?)
+ SELECT id,chat_id,thread_id,session_id,sender_type,sender_id,direction,content,COALESCE(attachments_json,'[]'),external_msg_id,recalled,truncated,transcript_ref,token_estimate,created_at
+  FROM messages WHERE rowid IN (SELECT rid FROM t ORDER BY abs(n-COALESCE((SELECT n FROM t WHERE rid=(SELECT rowid FROM messages WHERE id=?)),(SELECT max(n) FROM t))) LIMIT ?)
+  ORDER BY rtrim(created_at,'Z'),rowid`, threadID, target, limit)
 	if err != nil {
 		return nil, err
 	}

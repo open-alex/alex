@@ -503,11 +503,12 @@ export function ChatPage() {
   const coverageInReply = coverage && lastMessage?.SenderType === "assistant" &&
     lastMessage.Content.endsWith(coverage.slice(coverage.indexOf("\n\n")));
   const replyLoaded=!!replyID&&msgs.some(m=>m.ID===replyID);
+  useEffect(()=>setMainTab("chat"),[replyID]);
   useEffect(()=>{
-    if(!replyLoaded)return;
+    if(!replyLoaded||mainTab!=="chat")return;
     const id=requestAnimationFrame(()=>document.getElementById("reply-"+replyID)?.scrollIntoView({block:"center"}));
     return ()=>cancelAnimationFrame(id);
-  },[replyLoaded,replyID]);
+  },[replyLoaded,replyID,mainTab]);
   const {liveDraft, liveTools, activityNote} = useChatStream(activeId, detailQ.data);
   const aprs = (detailQ.data?.approvals ?? []).filter((a) => a.Status === "pending");
   const isRunning = sess?.Status === "running" || detailQ.data?.thread.Status === "running";
@@ -686,8 +687,7 @@ export function ChatPage() {
     const stepRuns = toolRunsByMsgId.get(m.ID) ?? [];
 
     return (
-      <div key={m.ID} id={"reply-"+m.ID} className={"group flex min-w-0 flex-col gap-2"+(m.ID===replyID?" rounded-lg bg-[var(--working-soft)] p-3":"")}>
-        {m.ID===replyID&&<span className="text-[12px] text-[var(--working-fg)]">本次执行结果</span>}
+      <div key={m.ID} className="group flex min-w-0 flex-col gap-2">
         <div className="flex items-center gap-2 text-[12px] text-[var(--ink-3)]">
           <ExecutorLogo executor={senderHarness} size="xs" variant="glyph" />
           <span className="font-medium text-[var(--ink-2)]">{senderLabel}</span>
@@ -879,7 +879,7 @@ export function ChatPage() {
         </header>
 
         {replyID && <div className="flex items-center justify-between gap-2 bg-[var(--working-soft)] px-4 py-2 text-[12px]">
-          <span>{replyLoaded?"正在查看历史执行结果":"未找到本次回复"}</span>
+          <span>{replyLoaded?"正在看这条消息前后的对话":detailQ.isLoading?"正在打开这条消息…":"没有找到这条消息"}</span>
           <button className="text-[var(--working-fg)]" onClick={()=>navigate("/c/"+activeId)}>返回最新对话</button>
         </div>}
         {/* On-demand Main Area Tab Bar (only Chat + optional Diff, zero telemetry report tab) */}
@@ -1079,7 +1079,10 @@ export function ChatPage() {
                         <TurnTimeline steps={looseRuns.before.get(m.ID)!} answer="" expanded={expandedGroups}
                           onToggle={toggleGroup} onOpenDiff={handleOpenDiff} />
                       )}
-                      {renderMessage(m)}
+                      <div id={"reply-"+m.ID} className={m.ID===replyID?"flex flex-col gap-2 rounded-lg bg-[var(--working-soft)] p-3":"contents"}>
+                        {m.ID===replyID&&<span className="text-[12px] text-[var(--working-fg)]">找到的这条</span>}
+                        {renderMessage(m)}
+                      </div>
                     </Fragment>
                   ))}
 

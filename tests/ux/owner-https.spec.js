@@ -125,6 +125,14 @@ for (const width of [390, 1440]) {
           )
           .toBeTruthy();
         base = log.match(/hub listening on (http:\/\/127\.0\.0\.1:\d+)/)[1];
+        expect(
+          (
+            await fetch(base + "/api/v1/tiers/workhorse", {
+              method: "PUT",
+              body: JSON.stringify({ candidates: [{ harness: "fake" }], is_default: true }),
+            })
+          ).ok,
+        ).toBeTruthy();
         await page.setViewportSize({ width, height: 844 });
         const click = (name) =>
           page.getByRole("button", { name, exact: true }).click();
@@ -184,6 +192,25 @@ for (const width of [390, 1440]) {
         await expect(
           page.getByText(/根据你确认的个人档案，你希望我称呼你为「测试本人」/),
         ).toBeVisible();
+        await page.locator("main textarea").fill("请先回滚再部署");
+        await click("发送消息");
+        await expect(page.getByText(/ack: /)).toBeVisible();
+        const chat = page.url();
+        await page.goto(origin + "/settings");
+        if (width === 390) {
+          await click("更多页面");
+          await click("搜索");
+        } else await click("搜索 (⌘K)");
+        await page.getByPlaceholder(/搜索历史消息/).fill("回滚");
+        const hit = page.getByRole("option").filter({ hasText: "请先回滚再部署", hasNotText: "助手" });
+        await expect(hit).toContainText(/我是谁？.*月.*日 \d\d:\d\d/);
+        await page.screenshot({ path: info.outputPath("private-search.png") });
+        await hit.click();
+        await expect(page).toHaveURL(/[?]reply=msg_/);
+        expect(page.url().startsWith(chat + "?reply=")).toBeTruthy();
+        const found = page.locator("#reply-" + new URL(page.url()).searchParams.get("reply"));
+        await expect(found.getByText("请先回滚再部署", { exact: true })).toBeInViewport();
+        await page.screenshot({ path: info.outputPath("private-found.png") });
         // The Hub runs in Shanghai and the browser in New York. Nine o'clock means the Hub's.
         await page.goto(origin + "/automations");
         await click("新建触发器");

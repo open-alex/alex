@@ -106,3 +106,23 @@ func TestSearchSkipsTheQuestionBeingAsked(t *testing.T) {
 		t.Fatalf("got %+v err=%v", hits, err)
 	}
 }
+
+func TestMessageWindowKeepsBothSides(t *testing.T) {
+	s, _ := openTestStore(t)
+	var ids []domain.MessageID
+	for i := range 250 {
+		ids = append(ids, say(t, s, domain.Message{ThreadID: "thr_1", Content: fmt.Sprint(i)}).ID)
+		say(t, s, domain.Message{ThreadID: "thr_2", Content: "别的对话"})
+	}
+	for _, c := range []struct {
+		target      domain.MessageID
+		first, last string
+	}{
+		{ids[120], "70", "169"}, {ids[248], "150", "249"}, {ids[3], "0", "99"}, {"", "150", "249"}, {"msg_gone", "150", "249"},
+	} {
+		got, err := s.MessageWindow(t.Context(), "thr_1", 100, string(c.target))
+		if err != nil || len(got) != 100 || got[0].Content != c.first || got[99].Content != c.last {
+			t.Errorf("window at %q: got %d messages, want %s to %s, err=%v", c.target, len(got), c.first, c.last, err)
+		}
+	}
+}
