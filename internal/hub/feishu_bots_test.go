@@ -60,8 +60,8 @@ func TestFeishuTwoBotsBoundaries(t *testing.T) {
 			}
 		}
 	}
-	h.attachPendingFeishuReply(ctx, a.ThreadID, "primary")
-	h.attachPendingFeishuReply(ctx, c.ThreadID, "secondary")
+	h.attachPendingFeishuReply(ctx, a.ThreadID, "", "", "primary")
+	h.attachPendingFeishuReply(ctx, c.ThreadID, "", "", "secondary")
 	if st, e := h.DrainOutboxOnce(ctx); e != nil || st.Sent != 2 {
 		t.Fatal(st, e)
 	}

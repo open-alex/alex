@@ -60,7 +60,7 @@ def load_site(path):
     raw = json.loads(path.read_text())
     absent = [key for key in ("program", "home", "url", "records", "launch_agents", "services", "devices", "wait_seconds") if key not in raw]
     require(not absent, f"登记文件缺 {'、'.join(absent)}")
-    site = SimpleNamespace(url=raw["url"].rstrip("/"), services=raw["services"], devices=raw["devices"], wait_seconds=raw["wait_seconds"], remotes=raw.get("remotes") or [])
+    site = SimpleNamespace(url=raw["url"].rstrip("/"), services=raw["services"], devices=raw["devices"], wait_seconds=raw["wait_seconds"], remotes=raw.get("remotes") or [], ssh_seconds=raw.get("ssh_seconds", 60))
     for key in ("program", "home", "records", "launch_agents"):
         value = Path(raw[key]).expanduser()
         require(value.is_absolute(), f"登记文件里的 {key} 要写完整路径")
@@ -153,6 +153,12 @@ def plist(site, name):
     return site.launch_agents / f"{name}.plist"
 
 
+def data_home(site, name):
+    """服务起来后用哪个数据目录。没写就是跟着程序的默认走，换个程序就可能打开一个空库。"""
+    found = plistlib.loads(plist(site, name).read_bytes()).get("EnvironmentVariables", {}).get("ALEX_HOME")
+    return Path(found).expanduser() if found else None
+
+
 def service(site, name, up):
     if registered(name) == up:
         return
@@ -178,11 +184,13 @@ def look(site):
     status = fetch(site.url, "/api/v1/status")
     nodes = fetch(site.url, "/api/v1/nodes")["nodes"] or []
     feishu = fetch(site.url, "/api/v1/channels/feishu/status")
+    # 没挂在对话上的审批（巡检建议）重启后照样在，不算在跑的事。
+    asking = sum(bool(one["SessionID"]) for one in fetch(site.url, "/api/v1/approvals?status=pending")["approvals"] or [])
     slots = status["slot_status"]
     return SimpleNamespace(
         commit=status["version"]["commit"],
         # 三处说的是同一批事，相加会重复算。
-        busy=max(slots["active"] + slots["waiting_approval"] + slots["queued"], status["pending_approvals"], sum(node["ActiveSlots"] for node in nodes)),
+        busy=max(slots["active"] + slots["waiting_approval"] + slots["queued"], asking, sum(node["ActiveSlots"] for node in nodes)),
         online=sorted(node["Name"] for node in nodes if node["Status"] == "online"),
         programs={node["Name"]: node.get("Commit", "") for node in nodes if node["Status"] == "online"},
         feishu=bool(feishu["running"] and not feishu.get("last_error")),
@@ -344,6 +352,7 @@ def check(site, evidence, last, keep, interrupt):
     require(not site.program.is_symlink(), "登记的程序是个链接，请登记真实文件")
     for name in site.services:
         require(plist(site, name).is_file() and (broken or registered(name)), f"服务 {name} 没有在运行，或者找不到它的 plist，先核对登记文件")
+        require(data_home(site, name) == site.home, f"服务 {name} 的 plist 里 ALEX_HOME 是 {data_home(site, name) or '空的'}，登记的数据目录是 {site.home}，换上去会打开另一个库。先改成一样的，正式站没有动")
     installed = commit_of(site.program)
     require(broken or installed == now.commit, "正式站运行的版本和磁盘上的程序不一样，先查清楚再发布")
     if digest(program) == digest(site.program) and not (broken and shortfall(site, commit, site.devices, last.get("feishu"))[1]):
@@ -413,11 +422,15 @@ def switch(site, folder, record):
         start_all(site)
         now = wait_for(site, record["to"], record["trial"]["limit_seconds"], site.devices, record["feishu"])
     except BaseException as error:
-        reason = str(error) or type(error).__name__
-        note(folder, record, phase="failed", reason=reason, finished_at=clock())
-        # 哪怕换到一半，也让站点带着手上的程序起来，别停在那里等人。
+        # 哪怕换到一半，也先让站点带着手上的程序起来，别停在那里等人。
+        # 再按一次 Ctrl-C、磁盘写满记不了账，都不能挡在它前面。
+        for number in INTERRUPTS:
+            signal.signal(number, lambda *_: None)
         with contextlib.suppress(Exception):
             start_all(site)
+        reason = str(error) or type(error).__name__
+        with contextlib.suppress(OSError):
+            note(folder, record, phase="failed", reason=reason, finished_at=clock())
         raise Stop(f"没有换成：{reason}。没有退回旧版。\n{log_tail(site)}查清原因、修好并跑过回归后，再运行一次 apply，正式站停着也能换。\n切换前的数据库在 {folder / 'original'}，只在新版写坏数据时用。")
     note(folder, record, phase="done", finished_at=clock())
     (folder / "alex.new").unlink()
@@ -442,16 +455,28 @@ def update_device(site, device, program, commit, interrupt):
         return False
     require(interrupt or not node["ActiveSlots"], "上面还有事在跑，等它结束再跑一次 apply")
 
-    def remote(script):
-        done = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", host, script], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    def over(command, *rest, seconds):
+        # 对方合上盖子时连接不会断，只是再也没有回音。
+        options = [part for one in ("BatchMode=yes", "ConnectTimeout=8", "ServerAliveInterval=5", "ServerAliveCountMax=3") for part in ("-o", one)]
+        try:
+            done = subprocess.run([command, *options, *rest], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=seconds)
+        except subprocess.TimeoutExpired:
+            raise Stop(f"{seconds} 秒没有回音，可能休眠了")
         require(done.returncode == 0, done.stdout.strip()[-300:] or "SSH 连不上")
         return done.stdout.strip()
 
+    def remote(script):
+        return over("ssh", host, script, seconds=site.ssh_seconds)
+
     require(remote("uname -sm") == " ".join(os.uname()[i] for i in (0, 4)), "系统或芯片不同，不能用同一个程序")
+    service = f"gui/$(id -u)/{shlex.quote(device['service'])}"
+    home = remote(f"launchctl print {service} | sed -n 's/^[[:space:]]*ALEX_HOME => //p'")
+    require(home, "上面的服务没有在运行，或者它的 plist 没写 ALEX_HOME，换上去会找不到这台设备的登记信息")
+    remote(f"test -d {shlex.quote(home)} || {{ echo {shlex.quote('服务写的数据目录 ' + home + ' 不存在')}; exit 1; }}")
     draft = f"{target}.release"
-    subprocess.run(["scp", "-q", "-o", "BatchMode=yes", str(program), f"{host}:{draft}"], check=True)
+    over("scp", "-q", str(program), f"{host}:{draft}", seconds=10 * site.ssh_seconds)
     require(remote(f"shasum -a 256 {shlex.quote(draft)}").split()[0] == digest(program), "送过去的程序不完整")
-    remote(f"chmod 700 {shlex.quote(draft)} && mv {shlex.quote(draft)} {shlex.quote(target)} && launchctl kickstart -k gui/$(id -u)/{shlex.quote(device['service'])}")
+    remote(f"chmod 700 {shlex.quote(draft)} && mv {shlex.quote(draft)} {shlex.quote(target)} && launchctl kickstart -k {service}")
     deadline = time.monotonic() + 60
     while look(site).programs.get(name) != commit:
         require(time.monotonic() < deadline, "换完 60 秒还没有带着新版连回来")
@@ -465,7 +490,7 @@ def update_devices(site, program, commit, interrupt):
         try:
             changed = update_device(site, device, program, commit, interrupt)
             say(f"{device['name']}：{'已更新到' if changed else '已经是'} {commit[:8]}。")
-        except (Stop, subprocess.CalledProcessError, *NO_ANSWER) as error:
+        except (Stop, *NO_ANSWER) as error:
             left.append(f"{device['name']} 没有更新：{error}")
     require(not left, "；".join(left) + "。正式站不受影响，再跑一次 apply 只补没更新的设备。")
 

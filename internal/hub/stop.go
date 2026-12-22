@@ -370,19 +370,20 @@ func stoppedBefore(ctx context.Context, h *Hub, from domain.SessionID) error {
 }
 
 // stoppedAtLimit ends a turn the owner stopped after it hit its limit and before
-// another executor had it.
-func stoppedAtLimit(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session) (bool, error) {
-	requested, _, err := h.store.StopState(ctx, sess.ID, "")
-	if err != nil || !requested {
-		return false, err
+// another executor had it. It returns what to say about it.
+func stoppedAtLimit(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session) (string, error) {
+	err := stoppedBefore(ctx, h, sess.ID)
+	if !errors.Is(err, store.ErrStopped) {
+		return "", err
 	}
+	const notice = "已停止。"
 	_ = h.store.UpdateSessionStatus(ctx, sess.ID, domain.SessionInterrupted, "", "", "")
 	_ = h.store.UpdateThreadState(ctx, sess.ID, domain.SlotReleased, "interrupted")
 	if last, err := h.store.GetLatestSessionByThread(ctx, th.ID); err != nil || last.ID != sess.ID {
-		return true, err // the one that was to take over has said so
+		return notice, err // the one that was to take over has said so
 	}
-	_, err = h.store.AppendMessage(ctx, domain.Message{ChatID: th.ChatID, ThreadID: th.ID, SessionID: sess.ID, SenderType: "system", SenderID: "hub", Direction: "internal", Content: "已停止。"})
-	return true, err
+	_, err = h.store.AppendMessage(ctx, domain.Message{ChatID: th.ChatID, ThreadID: th.ID, SessionID: sess.ID, SenderType: "system", SenderID: "hub", Direction: "internal", Content: notice})
+	return notice, err
 }
 
 // holdAfterStop keeps the rest of a mission's queue from starting by itself.

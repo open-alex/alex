@@ -296,7 +296,7 @@ func TestAttachPendingFeishuReplyIgnoresNeedsReview(t *testing.T) {
 		Status:         "pending",
 	})
 
-	h.attachPendingFeishuReply(ctx, "thr_feishu", "final assistant answer")
+	h.attachPendingFeishuReply(ctx, "thr_feishu", "", "", "final assistant answer")
 
 	rows, _ := h.Store().ListOutbox(ctx, "")
 	for _, r := range rows {

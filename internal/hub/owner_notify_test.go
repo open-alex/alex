@@ -481,8 +481,14 @@ func TestFeishuConversationCutOffByRestart(t *testing.T) {
 	r.want(1, "git push origin main", linkTo(res))
 	r.tap("apr_cut", "approve")
 	r.fail(res, domain.ErrAPI5xx, "503")
-	r.wait(50 * time.Second)
-	r.want(2, "整理这周的账单", "模型服务出错")
+	if _, err := r.h.DrainOutboxOnce(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if cards, _ := r.mock.repliesTo("om_cut"); len(cards) == 0 || !strings.Contains(cards[len(cards)-1], "没做完：模型服务出错") {
+		t.Errorf("the failure is not told under the message: %q", cards)
+	}
+	r.wait(5 * time.Minute)
+	r.want(1, "git push origin main") // the approval, and no second word about the failure
 }
 
 // The owner taps 重试 on the failed answer. A restart then loses the card that shows the new attempt.
@@ -526,8 +532,14 @@ func TestFeishuRetryCutOffByRestart(t *testing.T) {
 			r.want(0)
 		} else {
 			r.fail(again, domain.ErrAPI5xx, "503")
+			if _, err := r.h.DrainOutboxOnce(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if cards, _ := r.mock.repliesTo("om_failed_card"); len(cards) == 0 || !strings.Contains(cards[len(cards)-1], "模型服务出错") {
+				t.Errorf("the second failure is not told where it was tried again: %q", cards)
+			}
 			r.wait(5 * time.Minute)
-			r.want(1, "整理这周的账单", "模型服务出错")
+			r.want(0) // said once is enough
 		}
 		binding := feishuOwnerBinding(r.h.GetFeishuConfig(t.Context()))
 		if list, err := r.h.store.ListFeishuThreads(t.Context(), "oc_owner", "p2p", "", binding, 5); err != nil || len(list) != 1 {

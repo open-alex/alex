@@ -188,8 +188,9 @@ func newStation(t *testing.T) *station {
 	// The second Mac is another directory here: same commands, no network.
 	s.write("fake/ssh", "#!/bin/sh\nwhile [ $# -gt 1 ]; do shift; done\nexec sh -c \"$1\"\n")
 	s.write("fake/scp", "#!/bin/sh\nwhile [ $# -gt 2 ]; do shift; done\nexec cp \"$1\" \"${2#*:}\"\n")
-	s.write("agents/"+label+"hub.plist", fmt.Sprintf("#!/bin/sh\nexec '%s' hub serve --addr %s --local-node=false\n", s.program, address))
-	s.write("agents/"+label+"node.plist", fmt.Sprintf("#!/bin/sh\nexec '%s' node up --name workstation --harnesses fake --hub-url %s\n", s.program, s.url))
+	s.write("fake/launch", fakeLaunch)
+	s.agent("hub", s.home, s.program, "hub", "serve", "--addr", address, "--local-node=false")
+	s.agent("node", s.home, s.program, "node", "up", "--name", "workstation", "--harnesses", "fake", "--hub-url", s.url)
 
 	s.must(s.program, "hub", "init")
 	s.must(s.program, "node", "pair", "--name", "workstation")
@@ -256,17 +257,20 @@ if [ -n "$call" ] && [ "$call" = "$INTERRUPT_AT" ]; then
 	sleep 0.5
 fi
 case $1 in
-print) [ -e "$name.pid" ] || exit 113 ;;
+print)
+	[ -e "$name.pid" ] || exit 113
+	"$FAKE_LAUNCH" print "../agents/$name.plist"
+	;;
 bootstrap)
 	[ ! -e "$name.pid" ] || exit 5
-	"$3" >>"$name.log" 2>&1 &
+	"$FAKE_LAUNCH" run "$3" >>"$name.log" 2>&1 &
 	echo $! >"$name.pid"
 	;;
 kickstart)
 	pid=$(cat "$name.pid")
 	kill "$pid"
 	while kill -0 "$pid" 2>/dev/null; do sleep 0.1; done
-	"../agents/$name.plist" >>"$name.log" 2>&1 &
+	"$FAKE_LAUNCH" run "../agents/$name.plist" >>"$name.log" 2>&1 &
 	echo $! >"$name.pid"
 	;;
 bootout)
@@ -287,6 +291,30 @@ fi
 exit 0
 `
 
+// What launchd reads from a plist: which program, with which environment.
+const fakeLaunch = `#!/usr/bin/env python3
+import os, plistlib, sys
+with open(sys.argv[2], "rb") as source:
+    job = plistlib.load(source)
+env = job.get("EnvironmentVariables", {})
+if sys.argv[1] == "print":
+    print("\tenvironment = {", *("\t\t%s => %s" % pair for pair in env.items()), "\t}", sep="\n")
+else:
+    base = {name: value for name, value in os.environ.items() if name != "ALEX_HOME"}
+    os.execve(job["ProgramArguments"][0], job["ProgramArguments"], {**base, **env})
+`
+
+// agent writes the plist of one service. An empty home is one that never said where its data is.
+func (s *station) agent(name, home string, args ...string) {
+	s.Helper()
+	env := ""
+	if home != "" {
+		env = "<key>EnvironmentVariables</key><dict><key>ALEX_HOME</key><string>" + home + "</string></dict>"
+	}
+	s.write("agents/"+label+name+".plist", `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict>`+env+
+		"<key>ProgramArguments</key><array><string>"+strings.Join(args, "</string><string>")+"</string></array></dict></plist>")
+}
+
 func (s *station) write(name, body string) {
 	s.Helper()
 	path := filepath.Join(s.dir, name)
@@ -304,7 +332,7 @@ func (s *station) command(name string, args ...string) *exec.Cmd {
 		name = filepath.Join(s.dir, "fake", name)
 	}
 	cmd := exec.Command(name, args...)
-	cmd.Env = []string{"PATH=" + path, "HOME=" + filepath.Join(s.dir, "user"), "ALEX_HOME=" + s.home, "FAKE_SERVICES=" + s.services}
+	cmd.Env = []string{"PATH=" + path, "HOME=" + filepath.Join(s.dir, "user"), "ALEX_HOME=" + s.home, "FAKE_SERVICES=" + s.services, "FAKE_RECORDS=" + s.records, "FAKE_LAUNCH=" + filepath.Join(s.dir, "fake", "launch")}
 	return cmd
 }
 
@@ -335,7 +363,7 @@ func (s *station) script(wait int, args ...string) []string {
 		"program": s.program, "home": s.home, "url": s.url, "records": s.records,
 		"launch_agents": filepath.Join(s.dir, "agents"),
 		"services":      []string{label + "hub", label + "node"}, "devices": []string{"workstation"}, "wait_seconds": wait,
-		"remotes": s.remotes,
+		"remotes": s.remotes, "ssh_seconds": 3,
 	})
 	s.write("site.json", string(site))
 	return append([]string{filepath.Join(built.repo, "scripts", "release.py"), "--site", filepath.Join(s.dir, "site.json")}, args...)
@@ -686,6 +714,53 @@ func TestReleaseWaitsForWork(t *testing.T) {
 	s.expectLive(built.next)
 }
 
+// A suggestion of the nightly check waits for days and outlives a restart.
+func TestReleaseIsNotHeldUpByASuggestion(t *testing.T) {
+	s := newStation(t)
+	s.change(filepath.Join(s.home, "alex.db"), "INSERT INTO approvals(id,session_id,thread_id,node_id,kind,expires_at,created_at) VALUES('apr_1','','','','rsi_proposal','2999-01-01T00:00:00Z',?)", time.Now().UTC().Format(time.RFC3339Nano))
+	if _, err := s.release("", 30, "--evidence", s.evidence(built.update, built.next), "apply"); err != nil {
+		t.Fatal(err)
+	}
+	s.expectLive(built.next)
+}
+
+// A service that does not say where its data is follows the default of the
+// program, and a new program would open an empty database there.
+func TestReleaseRefusesAServiceWithAnotherHome(t *testing.T) {
+	s := newStation(t)
+	s.agent("node", "", s.program, "node", "up", "--name", "workstation", "--harnesses", "fake", "--hub-url", s.url)
+	out, err := s.release("", 30, "--evidence", s.evidence(built.update, built.next), "apply")
+	if err == nil {
+		t.Error("switched to a program that would look for its data elsewhere")
+	}
+	s.expect(out, label+"node", "ALEX_HOME", s.home, "正式站没有动")
+	if calls := s.calls(); calls != "" {
+		t.Errorf("services were touched:\n%s", calls)
+	}
+	s.expectLive(built.old)
+}
+
+// Neither a full disk nor a second Ctrl-C may keep the station down.
+func TestReleaseBringsTheStationUpBeforeAnythingElse(t *testing.T) {
+	s := newStation(t)
+	// The database copy cannot be made, and neither can the note about it.
+	s.write("fake/launchctl", strings.Replace(fakeLaunchctl, "case $1 in", `[ "$1 ${name##*.}" = "bootout hub" ] && chmod 500 "$FAKE_RECORDS"/*/
+[ "$1 ${name##*.}" = "bootstrap hub" ] && { kill -s INT $PPID; sleep 0.3; }
+case $1 in`, 1))
+	t.Cleanup(func() {
+		folders, _ := filepath.Glob(filepath.Join(s.records, "[0-9]*"))
+		for _, folder := range folders {
+			_ = os.Chmod(folder, 0o700)
+		}
+	})
+	out, err := s.release("", 30, "--evidence", s.evidence(built.update, built.next), "apply")
+	if err == nil {
+		t.Fatal("reported as done")
+	}
+	s.expect(out, "没有换成")
+	s.expectLive(built.old)
+}
+
 func TestReleaseUpdatesTheOtherDevice(t *testing.T) {
 	s := newStation(t)
 	program, service := filepath.Join(s.dir, "laptop", "alex"), label+"laptop"
@@ -694,7 +769,7 @@ func TestReleaseUpdatesTheOtherDevice(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.write("laptop/alex", string(old))
-	s.write("agents/"+service+".plist", fmt.Sprintf("#!/bin/sh\nexec '%s' node up --name laptop --harnesses fake --hub-url %s\n", program, s.url))
+	s.agent("laptop", s.home, program, "node", "up", "--name", "laptop", "--harnesses", "fake", "--hub-url", s.url)
 	s.must(s.program, "node", "pair", "--name", "laptop")
 	s.must("launchctl", "bootstrap", "gui/0", filepath.Join(s.dir, "agents", service+".plist"))
 	s.eventually("the laptop connects", func() bool { return s.programs()["laptop"] == built.old })
@@ -710,7 +785,21 @@ func TestReleaseUpdatesTheOtherDevice(t *testing.T) {
 	}
 	s.expect(out, "已换到 "+built.next[:8], "laptop 没有更新", "Operation timed out")
 	s.expectLive(built.next)
+	// One that went to sleep keeps the connection and never answers.
+	s.write("fake/ssh", "#!/bin/sh\nexec sleep 60\n")
+	if out, err = s.release("", 30, "--evidence", evidence, "apply"); err == nil {
+		t.Error("a sleeping device is reported as done")
+	}
+	s.expect(out, "laptop 没有更新", "没有回音")
 	s.write("fake/ssh", online)
+	// Without this line the new program would not find who this device is.
+	agent := s.read("agents/" + service + ".plist")
+	s.agent("laptop", "", program)
+	if out, err = s.release("", 30, "--evidence", evidence, "apply"); err == nil || s.programs()["laptop"] != built.old {
+		t.Error("the laptop got a program that looks for its data elsewhere")
+	}
+	s.expect(out, "laptop 没有更新", "ALEX_HOME")
+	s.write("agents/"+service+".plist", agent)
 	calls := strings.Count(s.calls(), "bootout hub")
 	if out, err = s.release("", 30, "--evidence", evidence, "apply"); err != nil {
 		t.Fatal(err)
