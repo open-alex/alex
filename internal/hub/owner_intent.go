@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -20,18 +21,6 @@ func asksForGoal(text string) bool {
 	}
 	for _, intent := range []string{"设为目标", "新建目标", "创建目标", "新建事项", "托管这个", "持续推进", "推进到", "推进至", "推进这个", "负责到底", "做到收尾", "完成这一期", "把这个项目做好", "做完这个项目", "替我跟进", "帮我跟进", "完成这个项目", "继续推进"} {
 		if strings.Contains(text, intent) {
-			return true
-		}
-	}
-	return false
-}
-
-func progressInquiry(text string) bool {
-	if len([]rune(text)) > 80 || hasWorkInstruction(text) {
-		return false
-	}
-	for _, phrase := range []string{"现在在做什么", "正在做什么", "哪些做了", "哪些还没做", "哪些还没完成", "整体进度", "进展如何", "哪些在跑", "有没有需要我", "有哪些等我", "还有哪些任务", "当前任务进度", "现在的进度", "目前的进度"} {
-		if strings.Contains(text, phrase) {
 			return true
 		}
 	}
@@ -109,7 +98,7 @@ func (h *Hub) submitWeb(r *http.Request, req SendRequest, route bool) (SendResul
 		return h.receipt(r.Context(), req, "", answer)
 	}
 	if h.verifiedOwner(r.Context(), req.ownerBinding) && req.missionItemID == "" && req.AgentName == "" && req.PersonaName == "" {
-		if result, handled, err := h.ownerIntent(r.Context(), &req, route); handled || err != nil {
+		if result, handled, err := h.ownerIntent(r.Context(), &req); handled || err != nil {
 			return result, err
 		}
 	}
@@ -119,7 +108,7 @@ func (h *Hub) submitWeb(r *http.Request, req SendRequest, route bool) (SendResul
 	return h.Send(r.Context(), req)
 }
 
-func (h *Hub) ownerIntent(ctx context.Context, req *SendRequest, route bool) (SendResult, bool, error) {
+func (h *Hub) ownerIntent(ctx context.Context, req *SendRequest) (SendResult, bool, error) {
 	text := strings.TrimSpace(req.Prompt)
 	none := SendResult{}
 	var existing domain.Thread
@@ -140,18 +129,8 @@ func (h *Hub) ownerIntent(ctx context.Context, req *SendRequest, route bool) (Se
 			return res, true, err
 		}
 	}
-	if len(req.AssetIDs) == 0 && progressInquiry(text) {
-		summary, err := h.coverageReport(ctx, req.ThreadID)
-		if err != nil {
-			return none, true, err
-		}
-		if summary == "" {
-			summary = h.progressSummary(ctx, true)
-		}
-		if route {
-			return SendResult{RouteAction: "status_reply", RouteBackend: "heuristic", RouteConfidence: 1, StatusText: summary}, true, nil
-		}
-		res, err := h.receipt(ctx, *req, existing.MissionID, summary)
+	if len(req.AssetIDs) == 0 && asksProgress(text) {
+		res, err := answerProgress(ctx, h, *req, existing.MissionID, nil)
 		return res, true, err
 	}
 	if req.PermissionMode == domain.PermPlan || req.PermissionMode == domain.PermBypass {
@@ -320,7 +299,8 @@ func (h *Hub) receiptWithCoverage(ctx context.Context, req SendRequest, mid doma
 	if err != nil {
 		return out, err
 	}
-	if err = h.store.AppendReceipt(ctx, th, req.Prompt, text, coverage); err != nil {
+	question := domain.Message{ThreadID: th.ID, ChatID: th.ChatID, SenderID: cmp.Or(req.Channel, "web"), Content: req.Prompt, ExternalMsgID: req.ExternalMsgID}
+	if err = h.store.AppendReceipt(ctx, question, text, coverage); err != nil {
 		return out, err
 	}
 	h.bus.Publish("mission.updated", map[string]any{"mission_id": mid, "thread_id": th.ID})

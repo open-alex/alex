@@ -2,6 +2,8 @@ package hub
 
 import (
 	"context"
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -146,5 +148,104 @@ func TestFeishuWarmRejectMixedDestinations(t *testing.T) {
 		if err != nil || len(threads) != 0 {
 			t.Fatalf("mixed history was routed: %d, %v", len(threads), err)
 		}
+	}
+}
+
+// Asking for progress in between must not steal the next "继续" from the work.
+func TestFeishuContinueSkipsQuestionsAlexAnswered(t *testing.T) {
+	ctx := t.Context()
+	h, _, cmds, _ := verifiedDMFixture(t)
+	work := sayInFeishu(t, h, "", "统计支付服务的慢查询")
+	first := nextDispatch(t, cmds)
+	finishReply(t, h, first)
+	asked := sayInFeishu(t, h, "", "现在在做什么")
+	if asked.SessionID != "" || len(messagesIn(t, h, asked.ThreadID)) != 2 {
+		t.Fatalf("not answered and kept: %+v", asked)
+	}
+	// The version before this one picks the conversation by these rows alone.
+	// If the answer had one, "继续" would go wrong again after a rollback.
+	rows, err := h.store.ListOutbox(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range rows {
+		if row.ThreadID == asked.ThreadID {
+			t.Fatal("the answer became a conversation to continue")
+		}
+	}
+	again := func() {
+		t.Helper()
+		if res := sayInFeishu(t, h, "", "继续"); res.ThreadID != work.ThreadID || res.SessionID != work.SessionID {
+			t.Fatalf("continued %s, want %s", res.ThreadID, work.ThreadID)
+		}
+		cmd := nextDispatch(t, cmds)
+		if cmd.ResumeRef != "native-"+string(first.SessionID) {
+			t.Fatalf("lost the CLI session: %q", cmd.ResumeRef)
+		}
+		finishReply(t, h, cmd)
+	}
+	again()
+
+	// Nor may a conversation without a CLI session, even one Feishu knows.
+	th, err := h.store.GetThread(ctx, asked.ThreadID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = h.store.UpdateThreadState(ctx, th.ID, domain.SlotReleased, "completed"); err != nil {
+		t.Fatal(err)
+	}
+	payload, _ := json.Marshal(OutboxPayload{ChatID: "oc_dm", ChatType: "p2p", OwnerScope: feishuOwnerBinding(h.GetFeishuConfig(ctx))})
+	if _, err = h.store.CreateOutbox(ctx, domain.OutboxEntry{Channel: "feishu", ChatID: th.ChatID, ThreadID: th.ID, IdempotencyKey: "feishu-reply-om_bound", PayloadJSON: string(payload), Status: "sent"}); err != nil {
+		t.Fatal(err)
+	}
+	if list, e := h.store.ListFeishuThreads(ctx, "oc_dm", "p2p", "", feishuOwnerBinding(h.GetFeishuConfig(ctx)), 5); e != nil || len(list) != 2 || list[0].ID != th.ID {
+		t.Fatalf("fixture: %+v %v", list, e)
+	}
+	again()
+}
+
+// A refused card is sent again later, with the answer in it. A client without
+// cards, such as lark-cli, sends the same text.
+func TestFeishuProgressAnswerIsSentAgain(t *testing.T) {
+	ctx := t.Context()
+	mock := newMockFeishuOpenAPI(t)
+	h, _ := setupFeishuLiveHub(t, mock, false)
+	defer h.StopFeishu(context.Background())
+	fail := func(code int) {
+		mock.mu.Lock()
+		defer mock.mu.Unlock()
+		mock.replyErrByMsgID["om_ask"] = code
+	}
+	ask := func(id string) SendResult {
+		t.Helper()
+		res, err := h.HandleFeishuInbound(ctx, FeishuInboundEvent{MessageID: id, ChatID: "oc_dm", ChatType: "p2p", SenderID: "ou_owner", MsgType: "text", Text: "现在在做什么", ownerBinding: feishuOwnerBinding(h.GetFeishuConfig(ctx))})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	fail(230002)
+	res := ask("om_ask")
+	fail(0)
+	if stats, err := h.DrainOutboxOnce(ctx); err != nil || stats.Sent != 1 {
+		t.Fatalf("the answer was dropped: %+v %v", stats, err)
+	}
+	calls := mock.snapshotCalls()
+	if last := calls[len(calls)-1]; !strings.Contains(last.Body, "没有在等你的") {
+		t.Fatalf("sent something else: %s", last.Body)
+	}
+	// Feishu may deliver the same message twice.
+	if again := ask("om_ask"); again.StatusText != "" || len(messagesIn(t, h, res.ThreadID)) != 2 {
+		t.Fatalf("answered twice: %+v", again)
+	}
+
+	plain := &fakeFeishuSender{}
+	h.SetFeishuClient(plain)
+	ask("om_plain")
+	if _, err := h.DrainOutboxOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if sent := plain.getCalls(); len(sent) != 1 || sent[0].ReplyTo != "om_plain" || !strings.Contains(sent[0].Text, "没有在等你的") {
+		t.Fatalf("no answer without cards: %+v", sent)
 	}
 }

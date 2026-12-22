@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 
@@ -43,6 +44,10 @@ func (s *Store) UpsertChat(ctx context.Context, c domain.Chat) (domain.Chat, err
 }
 
 func (s *Store) CreateThread(ctx context.Context, th domain.Thread) (domain.Thread, error) {
+	return createThread(ctx, s.writer, th)
+}
+
+func createThread(ctx context.Context, db messageWriter, th domain.Thread) (domain.Thread, error) {
 	if th.ID == "" {
 		th.ID = domain.ThreadID(domain.NewID("thr"))
 	}
@@ -59,7 +64,7 @@ func (s *Store) CreateThread(ctx context.Context, th domain.Thread) (domain.Thre
 	if th.SlotState == "" {
 		th.SlotState = domain.SlotIdle
 	}
-	_, err := s.writer.ExecContext(ctx,
+	_, err := db.ExecContext(ctx,
 		`INSERT INTO threads(id, chat_id, agent_id, persona_id, mission_id, target_node_id, workdir_id, title, status, slot_state, queue_rank, created_at, updated_at)
 		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		string(th.ID), string(th.ChatID), string(th.AgentID), string(th.PersonaID), string(th.MissionID),
@@ -67,6 +72,29 @@ func (s *Store) CreateThread(ctx context.Context, th domain.Thread) (domain.Thre
 		th.CreatedAt.UTC().Format(time.RFC3339Nano), th.UpdatedAt.UTC().Format(time.RFC3339Nano),
 	)
 	return th, err
+}
+
+// DailyThread reuses the thread its chat has kept since day began, or creates
+// th. One that has since run a task or joined a mission is left to that work.
+func (s *Store) DailyThread(ctx context.Context, th domain.Thread, day time.Time) (domain.ThreadID, error) {
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var id string
+	err = tx.QueryRowContext(ctx, `UPDATE threads SET updated_at=? WHERE id=(
+		SELECT id FROM threads t WHERE chat_id=? AND mission_id='' AND rtrim(created_at,'Z')>=?
+		AND NOT EXISTS(SELECT 1 FROM sessions WHERE thread_id=t.id) ORDER BY rowid DESC LIMIT 1) RETURNING id`,
+		th.UpdatedAt.UTC().Format(time.RFC3339Nano), th.ChatID, strings.TrimSuffix(day.UTC().Format(time.RFC3339Nano), "Z")).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		th, err = createThread(ctx, tx, th)
+		id = string(th.ID)
+	}
+	if err != nil {
+		return "", err
+	}
+	return domain.ThreadID(id), tx.Commit()
 }
 
 func (s *Store) UpdateThreadState(ctx context.Context, id domain.ThreadID, slotState domain.SlotState, status string) error {
@@ -127,11 +155,14 @@ func (s *Store) SidebarThreads(ctx context.Context) ([]domain.Thread, error) {
 		ORDER BY rtrim(updated_at,'Z') DESC,rowid DESC`)
 }
 
+// ProgressThreads leaves out finished threads that never ran anything. Those
+// hold questions Alex answered itself, not work.
 func (s *Store) ProgressThreads(ctx context.Context) ([]domain.Thread, error) {
 	return s.queryThreads(ctx, `SELECT `+threadColumns+` FROM threads
 		WHERE status IN ('running','starting','queued','waiting_approval','outcome_unknown','paused_quota')
 		OR id IN (SELECT thread_id FROM approvals WHERE status='pending')
-		OR id IN (SELECT id FROM threads WHERE mission_id='' AND status IN ('completed','failed','interrupted')
+		OR id IN (SELECT id FROM threads t WHERE mission_id='' AND status IN ('completed','failed','interrupted')
+			AND (status<>'completed' OR EXISTS(SELECT 1 FROM sessions WHERE thread_id=t.id))
 			ORDER BY rtrim(updated_at,'Z') DESC,rowid DESC LIMIT 15)
 		ORDER BY rtrim(updated_at,'Z') DESC,rowid DESC`)
 }
@@ -352,22 +383,23 @@ func (s *Store) AppendMessage(ctx context.Context, m domain.Message) (domain.Mes
 }
 
 // A receipt must not promise a handover that cannot be read after restart.
-func (s *Store) AppendReceipt(ctx context.Context, th domain.Thread, prompt, text string, coverage json.RawMessage) error {
+func (s *Store) AppendReceipt(ctx context.Context, question domain.Message, answer string, coverage json.RawMessage) error {
 	tx, err := s.writer.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	question.SenderType, question.Direction = "user", "inbound"
 	for _, m := range []domain.Message{
-		{ThreadID: th.ID, ChatID: th.ChatID, SenderID: "web", SenderType: "user", Direction: "inbound", Content: prompt},
-		{ThreadID: th.ID, ChatID: th.ChatID, SenderID: "Alex", SenderType: "assistant", Direction: "outbound", Content: text},
+		question,
+		{ThreadID: question.ThreadID, ChatID: question.ChatID, SenderID: "Alex", SenderType: "assistant", Direction: "outbound", Content: answer},
 	} {
 		if _, err = appendMessage(ctx, tx, m); err != nil {
 			return err
 		}
 	}
 	if len(coverage) > 0 {
-		if _, err = tx.ExecContext(ctx, `INSERT INTO system_state(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, coverageKey(th.ID), string(coverage)); err != nil {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO system_state(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, coverageKey(question.ThreadID), string(coverage)); err != nil {
 			return err
 		}
 	}

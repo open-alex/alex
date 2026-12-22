@@ -733,13 +733,47 @@ func resumeText(text string) string {
 var continueAfterWait = regexp.MustCompile(`(?:再开始|继续|接着|接续)(?:做|执行|推进|处理|工作)?(?:原来的?|原)?(?:任务|工作)?[吧。！! ]*$`)
 var auditAction = regexp.MustCompile(`修复|修正|整改|修改|补齐|补上|提交|部署|发版|变更|写入|落地|执行|处理|解决|更新`)
 
+// mentionsProgress is looser than asksProgress on purpose. Here a wrong yes only
+// makes a woken turn read-only; a wrong no hands a question write access.
+func mentionsProgress(text string) bool {
+	text = strings.ToLower(strings.TrimSpace(text))
+	size := len([]rune(text))
+	if size > 80 || hasWorkInstruction(text) {
+		return false
+	}
+	for _, phrase := range []string{"现在在做什么", "正在做什么", "哪些做了", "哪些还没做", "哪些还没完成", "整体进度", "进展如何", "哪些在跑", "有没有需要我", "有哪些等我", "还有哪些任务", "当前任务进度", "现在的进度", "目前的进度"} {
+		if strings.Contains(text, phrase) {
+			return true
+		}
+	}
+	for _, word := range []string{"status", "进度", "进展", "跑完", "还在跑", "怎么样了", "好了吗", "当前状态", "任务状态"} {
+		if size <= 64 && strings.Contains(text, word) {
+			return true
+		}
+	}
+	return false
+}
+
+// A mention of "进度" or "跑完" does not turn a work request into a question.
+func hasWorkInstruction(text string) bool {
+	if strings.ContainsAny(text, "「」“”`\n") {
+		return true
+	}
+	for _, action := range []string{"等到", "之后", "再开始", "帮我改", "帮我修", "继续执行", "先不要", "先别", "修复", "调整", "增加", "实现", "接着做", "再继续", "再检查", "改一下", "git status", "进度页", "进度条"} {
+		if strings.Contains(text, action) {
+			return true
+		}
+	}
+	return strings.Contains(text, "等") && (strings.Contains(text, "跑完") || strings.Contains(strings.ToLower(text), "ci"))
+}
+
 func inquiryWake(goal, instruction string) bool {
 	inquiry := func(s string) bool {
 		s = strings.TrimSpace(s)
 		if strings.Contains(s, "审计") && !hasWorkInstruction(s) && !asksForGoal(s) && !auditAction.MatchString(s) {
 			return true
 		}
-		return progressInquiry(s) || isStatusInquiry(s) || completionQuestion.MatchString(s) || reasonQuestion.MatchString(s)
+		return mentionsProgress(s) || completionQuestion.MatchString(s) || reasonQuestion.MatchString(s)
 	}
 	return inquiry(instruction) || (inquiry(goal) && continueAfterWait.MatchString(instruction))
 }

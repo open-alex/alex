@@ -9,13 +9,19 @@ async function select(page, name, option) {
   await page.getByRole("option", { name: option }).click();
 }
 
-test("总台查询进度不建对话，直派任务后可在总台处理审批", async ({ page, request }) => {
+test("总台查询进度只留一条问答，不开任务也不调用模型，直派任务后可在总台处理审批", async ({ page, request }) => {
   await page.goto("/");
   await input(page).fill("当前任务进度");
   await button(page, "发送").click();
   await expect(page.getByText(/最近分流/)).toBeVisible();
   await button(page, "关闭分流提示").click();
-  expect((await (await request.get("/api/v1/threads")).json()).threads ?? []).toHaveLength(0);
+  const kept = (await (await request.get("/api/v1/threads")).json()).threads ?? [];
+  expect(kept).toHaveLength(1);
+  const record = await (await request.get("/api/v1/threads/" + kept[0].ID)).json();
+  expect(record.messages.map((m) => m.SenderType)).toEqual(["user", "assistant"]);
+  expect(record.session ?? null).toBeNull();
+  expect((await (await request.get("/api/v1/missions")).json()).missions ?? []).toHaveLength(0);
+  expect((await (await request.get("/api/v1/status")).json()).telemetry.event_count).toBe(0);
   await button(page, "自动分流").click();
   await input(page).fill("验证权限 [FAKE:APPROVAL]");
   await button(page, "发送").click();

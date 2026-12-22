@@ -90,7 +90,7 @@ func runChatCmd(ctx context.Context, cfg appConfig, args []string) error {
 		return nil
 	}
 	if res.StatusText != "" && !cfg.JSONOut {
-		fmt.Printf("[status_reply · %s conf=%.2f] %s\n", res.RouteBackend, res.RouteConfidence, res.StatusText)
+		fmt.Println(res.StatusText)
 		return nil
 	}
 	fmt.Printf("Dispatched -> thread=%s session=%s node=%s harness=%s model=%s effort=%s queued=%v steered=%v worktree=%s\n",

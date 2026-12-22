@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -349,6 +350,33 @@ func TestDomainOwnerIsAnsweredLikeLocalOwner(t *testing.T) {
 	}
 }
 
+type sayFunc func(t *testing.T, h *Hub, thread domain.ThreadID, text string) SendResult
+
+func sayOnWeb(via func(*http.Request)) sayFunc {
+	return func(t *testing.T, h *Hub, thread domain.ThreadID, text string) SendResult {
+		t.Helper()
+		path := "/api/v1/intake/send"
+		if thread != "" {
+			path = "/api/v1/chat/send"
+		}
+		return say(t, h, path, map[string]string{"prompt": text, "thread_id": string(thread)}, via)
+	}
+}
+
+func sayInFeishu(t *testing.T, h *Hub, _ domain.ThreadID, text string) SendResult {
+	t.Helper()
+	res, err := h.HandleFeishuInbound(t.Context(), FeishuInboundEvent{
+		MessageID: domain.NewID("om"), ChatID: "oc_dm", ChatType: "p2p", SenderID: "ou_owner", MsgType: "text", Text: text,
+		ownerBinding: feishuOwnerBinding(h.GetFeishuConfig(t.Context())),
+	})
+	if err != nil {
+		t.Fatal(text, err)
+	}
+	return res
+}
+
+var ownerEntries = map[string]sayFunc{"本机": sayOnWeb(viaLocal), "域名": sayOnWeb(viaDomain), "飞书": sayInFeishu}
+
 // finishReply lets the model answer, so the next sentence has a free slot.
 func finishReply(t *testing.T, h *Hub, cmd protocol.DispatchCommandParams) {
 	t.Helper()
@@ -379,6 +407,51 @@ func addMission(t *testing.T, h *Hub, title string) {
 	}
 	if _, _, err = h.store.CreateMission(t.Context(), domain.Mission{Title: title, AgentID: ag.ID}, title, nil, nil, "owner"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Work that happens to mention progress, waiting or being done is still work.
+// It reaches the model in the owner's words and stays in the conversation.
+func TestWorkIsNotMistakenForAQuestionAboutProgress(t *testing.T) {
+	for name, tell := range ownerEntries {
+		t.Run(name, func(t *testing.T) {
+			h, cmds := ownerSite(t)
+			addMission(t, h, "登录页")
+			addMission(t, h, "支付改造")
+			var last domain.ThreadID
+			heard := func(thread domain.ThreadID, text string) {
+				t.Run(text, func(t *testing.T) {
+					res := tell(t, h, thread, text)
+					if res.SessionID == "" {
+						t.Fatalf("never reached the model: %s", res.StatusText)
+					}
+					cmd := nextDispatch(t, cmds)
+					if msgs := messagesIn(t, h, res.ThreadID); cmd.UserPrompt != text || msgs[len(msgs)-1].Content != text {
+						t.Errorf("model got %q", cmd.UserPrompt)
+					}
+					finishReply(t, h, cmd)
+					last = res.ThreadID
+				})
+			}
+			for _, text := range []string{
+				"写一份本周项目进展周报",
+				"看一下 status 接口为什么返回 500",
+				"登录页修好了吗？另外看下支付页的报错",
+				"从哪能看到任务整体进度",
+				"把告警、慢查询等事项整理成一份清单",
+				"给登录页等三个事项各写一句说明",
+				"把 circle 图标等素材整理好，再写一份说明",
+				"等一下再弄",
+				"任务做完了吗",
+				"上次为什么改",
+			} {
+				heard("", text)
+			}
+			if name != "飞书" {
+				heard(last, "看看哪些还没做，按优先级排一下")
+				heard(last, "把哪些还没完成的接口补上文档")
+			}
+		})
 	}
 }
 
@@ -419,6 +492,100 @@ func TestSentencesAlexCannotPlaceGoToTheModel(t *testing.T) {
 			t.Fatalf("a sentence that says to wait must not start: %+v %+v", res, msgs)
 		}
 	})
+}
+
+// The question and the answer can be found again, in one conversation per day
+// for the web and one for Feishu, and neither turns into work.
+func TestProgressQuestionsAreKeptOnePerDay(t *testing.T) {
+	h, cmds := ownerSite(t)
+	ask := ownerEntries
+	first := ask["本机"](t, h, "", "现在在做什么")
+	msgs := messagesIn(t, h, first.ThreadID)
+	if len(msgs) != 2 || msgs[0].Content != "现在在做什么" || msgs[0].SenderID != "web" || !strings.Contains(msgs[1].Content, first.StatusText) || !strings.HasPrefix(msgs[1].Content, "截至 "+h.now().Local().Format("01-02 15:04")) {
+		t.Fatalf("not kept: %+v", msgs)
+	}
+	if again := ask["域名"](t, h, "", "进度怎么样了？"); again.ThreadID != first.ThreadID || len(messagesIn(t, h, first.ThreadID)) != 4 {
+		t.Fatalf("a second question opened another conversation: %+v", again)
+	}
+	dm := ask["飞书"](t, h, "", "现在在做什么")
+	if msgs := messagesIn(t, h, dm.ThreadID); dm.ThreadID == first.ThreadID || len(msgs) != 2 || msgs[0].SenderID != "feishu" || msgs[0].ExternalMsgID == "" {
+		t.Fatalf("Feishu: %+v %+v", dm, msgs)
+	}
+	if again := ask["飞书"](t, h, "", "进展如何"); again.ThreadID != dm.ThreadID {
+		t.Fatal("Feishu opened another conversation")
+	}
+	threads, err := h.store.ListThreads(t.Context(), 10)
+	if err != nil || len(threads) != 2 || threads[0].ID != dm.ThreadID {
+		t.Fatalf("%+v %v", threads, err)
+	}
+	// The one from Feishu opens on the web with the owner's own access.
+	if !h.localProfileAllowed(t.Context(), threads[0]) {
+		t.Fatal("the owner is a stranger in their own Feishu conversation")
+	}
+
+	// Work started in that conversation takes it over.
+	ask["本机"](t, h, first.ThreadID, "把日志采样率调低")
+	finishReply(t, h, nextDispatch(t, cmds))
+	second := ask["本机"](t, h, "", "现在在做什么")
+	if second.ThreadID == first.ThreadID {
+		t.Fatal("a question was filed under a task")
+	}
+	setTestNow(h, h.now().Add(24*time.Hour))
+	if next := ask["本机"](t, h, "", "现在在做什么"); next.ThreadID == second.ThreadID {
+		t.Fatal("yesterday's conversation is still growing")
+	}
+	select {
+	case cmd := <-cmds:
+		t.Fatalf("a question woke the model: %q", cmd.UserPrompt)
+	default:
+	}
+}
+
+// With nothing running, the answer still says so in plain words, names what
+// finished last, and never lists its own earlier answers as work.
+func TestProgressAnswerWhenNothingRuns(t *testing.T) {
+	entries := maps.Clone(ownerEntries)
+	entries["命令行"] = func(t *testing.T, h *Hub, _ domain.ThreadID, text string) SendResult {
+		t.Helper()
+		return say(t, h, "/api/v1/intake/send", map[string]string{"prompt": text, "channel": "cli"}, func(r *http.Request) {
+			r.Header.Del("X-Alex-Web")
+			r.Header.Del("Origin")
+		})
+	}
+	entries["飞书 lark-cli"] = func(t *testing.T, h *Hub, _ domain.ThreadID, text string) SendResult {
+		t.Helper()
+		cfg := h.GetFeishuConfig(t.Context())
+		cfg.Mode = "lark_cli"
+		if _, err := h.UpdateFeishuConfig(t.Context(), cfg); err != nil {
+			t.Fatal(err)
+		}
+		res, err := h.HandleFeishuInbound(t.Context(), FeishuInboundEvent{MessageID: domain.NewID("om"), ChatID: "oc_dm", ChatType: "p2p", SenderID: "ou_owner", MsgType: "text", Text: text})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	for name, ask := range entries {
+		t.Run(name, func(t *testing.T) {
+			cmds := make(chan protocol.DispatchCommandParams, 8)
+			h, _ := setupFeishuHubWithDispatch(t, newMockFeishuOpenAPI(t), false, cmds)
+			t.Cleanup(func() { h.StopFeishu(context.Background()) })
+			h.cfg.PrivateWeb = privateTestHub(t).cfg.PrivateWeb
+			ask(t, h, "", "整理值班手册")
+			finishReply(t, h, nextDispatch(t, cmds))
+			ask(t, h, "", "现在在做什么")
+			res := ask(t, h, "", "现在在做什么")
+			if res.SessionID != "" || !strings.Contains(res.StatusText, "现在没有在") || !strings.Contains(res.StatusText, "整理值班手册 · 已结束") || strings.Contains(res.StatusText, "槽位") || strings.Contains(res.StatusText, "问进度") {
+				t.Fatalf("%+v", res)
+			}
+			if owner := !strings.Contains(name, "行") && !strings.Contains(name, "cli"); owner != strings.Contains(res.StatusText, "也没有在等你的") {
+				t.Fatalf("only the owner's answer covers what waits for the owner: %s", res.StatusText)
+			}
+			if len(messagesIn(t, h, res.ThreadID)) != 4 {
+				t.Fatal("not kept")
+			}
+		})
+	}
 }
 
 func TestDomainOwnerLinksConversationToMission(t *testing.T) {

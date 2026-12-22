@@ -31,7 +31,7 @@ func TestOwnerIntentDisambiguation(t *testing.T) {
 		}
 	}
 	for _, q := range []string{"不要帮我 cover 所有没完成的任务", "解释一下“接手所有任务”", "这个事项是完结了吗，没完成就接着做", "上次为什么改？帮我再改回去", "请等 CI 跑完再继续", "正在修复进度展示的错误"} {
-		if coverageRequest.MatchString(q) || completionQuestion.MatchString(q) || reasonQuestion.MatchString(q) || progressInquiry(q) || isStatusInquiry(q) {
+		if coverageRequest.MatchString(q) || completionQuestion.MatchString(q) || reasonQuestion.MatchString(q) || asksProgress(q) || mentionsProgress(q) {
 			t.Errorf("swallowed action or quote: %s", q)
 		}
 	}
@@ -474,5 +474,26 @@ func TestOnlyRealControlInputsReceiveAttribution(t *testing.T) {
 	h.labelPriorControlMessages(ctx, domain.Thread{ID: tid, MissionID: mid}, msgs)
 	if msgs[0].SenderType != "system" || !strings.Contains(msgs[0].Content, next.Reason) || msgs[1].SenderType != "user" {
 		t.Fatal("wrong attribution", msgs)
+	}
+}
+
+func TestProgressQuestionIsTheWholeSentence(t *testing.T) {
+	for _, q := range []string{
+		"现在在做什么", "现在在做什么，哪些做了，哪些还没做", "你在忙什么？", "当前进度", "当前任务进度", "当前进度怎么样了？",
+		"进展如何", "怎么样了", "hi，进度怎么样了", "麻烦看一下进度，谢谢", "有没有需要我处理的", "有哪些等我", "还有哪些任务",
+		"跑完了吗", "还在跑吗", "好了吗", "status", "Status?",
+	} {
+		if !asksProgress(q) {
+			t.Errorf("not answered: %s", q)
+		}
+	}
+	for _, q := range []string{
+		"", "？", "你好", "好的", "谢谢", "什么情况", "等我", "做完了吗", "任务做完了吗", "没有进展", "进度条", "git status", "status 500",
+		"写一份本周项目进展周报", "CI 跑完了吗", "登录页修好了吗", "登录页修好了吗？另外把支付页也看一下", "现在在做什么，顺便把登录页改了",
+		"看看哪些还没做，按优先级排一下", "为什么没有进度", "从哪能看到任务状态",
+	} {
+		if asksProgress(q) {
+			t.Errorf("swallowed: %q", q)
+		}
 	}
 }

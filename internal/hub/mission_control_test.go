@@ -51,7 +51,7 @@ func TestCIWaitResumesOriginalThreadOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	const prompt = "提交之后等 CI 跑完接着做"
-	res, handled, err := h.ownerIntent(ctx, &SendRequest{Prompt: prompt}, false)
+	res, handled, err := h.ownerIntent(ctx, &SendRequest{Prompt: prompt})
 	if err != nil || !handled || res.RouteAction != "receipt" || !strings.Contains(res.StatusText, "当前提交的本机完整回归通过") {
 		t.Fatalf("CI receipt: %+v %v", res, err)
 	}

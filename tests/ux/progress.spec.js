@@ -157,9 +157,10 @@ test("总台一句话建项目并绑定原会话，查全局进度无需模型",
     banner.getByRole("link", { name: "待开始 · 1" }),
   ).toHaveAttribute("href", "/progress?show=idle");
   expect(Date.now() - start).toBeLessThan(10000);
+  // The project's own conversation, and the one that keeps this answer.
   expect(
     (await (await request.get("/api/v1/threads")).json()).threads,
-  ).toHaveLength(1);
+  ).toHaveLength(2);
   expect(
     (await (await request.get("/api/v1/status")).json()).telemetry.event_count,
   ).toBe(0);

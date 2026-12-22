@@ -1256,12 +1256,19 @@ func (h *Hub) HandleFeishuInbound(ctx context.Context, ev FeishuInboundEvent) (S
 		return SendResult{}, err
 	}
 	var outboxEntry domain.OutboxEntry
+	instant, sent := res.RouteAction == "status_reply", false
 	if ev.MessageID != "" {
 		plBytes, _ := json.Marshal(route)
+		thread := res.ThreadID
+		if instant {
+			// "继续" picks its conversation from these rows. A question about
+			// progress is not one.
+			thread = ""
+		}
 		outboxEntry, _ = h.store.CreateOutbox(ctx, domain.OutboxEntry{
 			Channel:        "feishu",
 			ChatID:         res.ChatID,
-			ThreadID:       res.ThreadID,
+			ThreadID:       thread,
 			IdempotencyKey: "feishu-reply-" + ev.bot.key(ev.MessageID),
 			PayloadJSON:    string(plBytes),
 			Status:         "pending",
@@ -1279,14 +1286,18 @@ func (h *Hub) HandleFeishuInbound(ctx context.Context, ev FeishuInboundEvent) (S
 			LinkOpenMode:    feishuLinkOpenSidebarSemi,
 			Restricted:      bot != nil || chatType != "p2p",
 		}
-		if res.RouteAction == "status_reply" {
-			if err := h.feishuLive.DeliverInstantReply(ctx, richCli, target, res.StatusText, outboxEntry.ID, "feishu-status-"+externalID); err != nil && outboxEntry.ID != "" {
-				h.attachPendingFeishuReply(ctx, res.ThreadID, res.StatusText)
-			}
+		if instant {
+			sent = h.feishuLive.DeliverInstantReply(ctx, richCli, target, res.StatusText, outboxEntry.ID, outboxEntry.IdempotencyKey) == nil
 		} else {
 			showProcess := cfg.ShowProcessEnabled() && !target.Restricted
 			h.feishuLive.StartTurn(ctx, richCli, res, target, showProcess, outboxEntry.ID)
 		}
+	}
+	if instant && !sent && outboxEntry.ID != "" {
+		// The outbox worker sends it.
+		route.Text = res.StatusText
+		b, _ := json.Marshal(route)
+		_, _ = h.store.UpdateOutboxPayload(ctx, outboxEntry.ID, string(b))
 	}
 	h.bus.Publish("feishu.inbound", map[string]any{
 		"message_id": ev.MessageID,

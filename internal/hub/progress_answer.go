@@ -1,0 +1,118 @@
+package hub
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/open-alex/alex/internal/domain"
+)
+
+// One clause that asks how things stand and says nothing else. The group is
+// the question itself; the rest is how people lead into it.
+var progressClause = regexp.MustCompile(`^(?:你好|您好|hi|hello|嗨|alex|在吗|辛苦了?|谢谢|请问?|麻烦|帮我|给我|那么?|再|先|(?:看|说|查|问|讲|汇报|同步|告诉我)(?:一?下|看|说)?)*` +
+	`((?:你|现在|目前|当前|今天|整体|总体|全部|所有|手头|任务|事项|工作|项目|的|都)*(?:` + strings.Join([]string{
+	`(?:有没有|有)?(?:什么|啥|新)*(?:进度|进展|状态|status)(?:是|都)?(?:怎么样|怎样|如何|什么|到哪)?`,
+	`怎么样了`,
+	`(?:跑完|好)了(?:吗|么|没有?)|跑完没有?|还在跑`,
+	`正?在(?:做|干|忙|跑)(?:些)?(?:什么|啥)(?:任务|事项|事情?)?`,
+	`(?:还有|有)?哪些(?:任务|事项|工作|事情?)?(?:已经|还|是|正)*(?:做完?了|完成了|没做完?|没完成|没跑完|在做|在跑)`,
+	`还有哪些(?:任务|事项|工作|事情?)`,
+	`(?:有没有|有?哪些|有?什么)(?:在|需要|要)*等?我(?:来)?(?:处理|批准|审批|确认|决定|拍板|看|做)?的?(?:任务|事项|事情?)?`,
+}, "|") + `))?(?:了|的|吗|么|呢|啊|呀|吧|嘛|没|没有)*$`)
+
+// asksProgress is true only if every clause asks for progress. Anything else in
+// the sentence makes it work for the model.
+func asksProgress(text string) bool {
+	asked := false
+	for _, clause := range strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return unicode.IsPunct(r) || unicode.IsSymbol(r) }) {
+		m := progressClause.FindStringSubmatch(strings.Join(strings.Fields(clause), ""))
+		if m == nil {
+			return false
+		}
+		asked = asked || m[1] != ""
+	}
+	return asked
+}
+
+// progressChat holds the questions Alex answers by itself. Only a verified
+// owner is filed here; see localProfileAllowed.
+const progressChat = "progress"
+
+// answerProgress replies without a model and keeps the question and the answer.
+// Asked outside a conversation, they join the day's list for that channel.
+// Anyone but the verified owner hears only about seen, not about missions.
+func answerProgress(ctx context.Context, h *Hub, req SendRequest, mid domain.MissionID, seen []domain.Thread) (SendResult, error) {
+	owner := h.verifiedOwner(ctx, req.ownerBinding)
+	now := h.now().Local()
+	var answer string
+	if owner {
+		var err error
+		if answer, err = h.coverageReport(ctx, req.ThreadID); err != nil {
+			return SendResult{}, err
+		}
+	}
+	kept := answer
+	if answer == "" {
+		if owner {
+			answer = h.progressSummary(ctx, req.feishuRoute == nil)
+		} else {
+			answer = conversationsSummary(seen)
+		}
+		// The page shows no message times, and an old answer reads like news.
+		kept = "截至 " + now.Format("01-02 15:04") + "\n\n" + answer
+	}
+	if req.ThreadID == "" {
+		ag, per, err := h.EnsureDefaults(ctx)
+		if err != nil {
+			return SendResult{}, err
+		}
+		chat := domain.Chat{Channel: cmp.Or(req.Channel, "cli"), ExternalChatID: progressChat, AgentID: ag.ID, PersonaID: per.ID}
+		if !owner {
+			chat.ExternalChatID += ":unverified"
+		}
+		if chat, err = h.store.UpsertChat(ctx, chat); err != nil {
+			return SendResult{}, err
+		}
+		day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+		req.ThreadID, err = h.store.DailyThread(ctx, domain.Thread{
+			ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, Title: "问进度 · " + now.Format("01-02"),
+			Status: "completed", SlotState: domain.SlotReleased, CreatedAt: now, UpdatedAt: now,
+		}, day)
+		if err != nil {
+			return SendResult{}, err
+		}
+	}
+	res, err := h.receipt(ctx, req, mid, kept)
+	res.RouteAction, res.StatusText = "status_reply", answer
+	return res, err
+}
+
+func conversationsSummary(threads []domain.Thread) string {
+	lanes := []struct {
+		label    string
+		statuses map[string]string
+	}{
+		{"正在做", map[string]string{"running": "正在执行", "starting": "正在执行", "queued": "排队中", "waiting_approval": "等审批"}},
+		{"最近的对话", map[string]string{"completed": "已结束", "failed": "失败", "interrupted": "已停止"}},
+	}
+	var parts []string
+	for i, lane := range lanes {
+		rows := []string{lane.label}
+		for _, th := range threads {
+			if state := lane.statuses[th.Status]; state != "" && len(rows) < 5 {
+				rows = append(rows, fmt.Sprintf("- %s · %s", plainLabel(cleanThreadTitle(th.Title), 32), state))
+			}
+		}
+		if len(rows) > 1 {
+			parts = append(parts, strings.Join(rows, "\n"))
+		} else if i == 0 {
+			parts = append(parts, "现在没有在跑的对话。")
+		}
+	}
+	return strings.Join(append(parts, "这里只看得到对话，事项的进度请到网页的进度页查看。"), "\n\n")
+}
