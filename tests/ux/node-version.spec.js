@@ -1,6 +1,6 @@
 import { test, expect, capture } from "./fixture.js";
 
-// Speaks the device protocol. Without a version it behaves like 3.0.1 did: it
+// Speaks the device protocol. Without a version it behaves like 3.0.0 did: it
 // registers and says nothing about requests it does not know.
 async function connect(baseURL, name, token, program = {}) {
   const socket = new WebSocket(baseURL.replace("http", "ws") + "/ws/node", {

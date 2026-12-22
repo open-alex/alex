@@ -180,7 +180,7 @@ func (h *Hub) discover(ctx context.Context, s repositoryState, nodes []domain.No
 			}
 			list[i] = h.loadRepositoryNode(ctx, id, queries)
 			// Nothing was read, so the last list still stands.
-			if k := slices.IndexFunc(s.Nodes, func(r repositoryNode) bool { return r.Node == id }); k >= 0 && list[i].Data.Problem == errOldDevice.Error() {
+			if k := slices.IndexFunc(s.Nodes, func(r repositoryNode) bool { return r.Node == id }); k >= 0 && strings.HasSuffix(list[i].Data.Problem, errOldDevice.Error()) {
 				list[i].Data.Copies = s.Nodes[k].Data.Copies
 			}
 		})

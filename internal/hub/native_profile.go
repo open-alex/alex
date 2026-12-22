@@ -162,11 +162,6 @@ func (h *Hub) nativePreview(ctx context.Context, days int) ([]nativeSource, erro
 	pool := make(chan struct{}, 8)
 	for i := range list {
 		wg.Go(func() {
-			// Scheduled updates still ask such a device: a saved source has answered before.
-			if h.nodes.outdated(list[i].Node) {
-				list[i].Inventory.Problem = errOldDevice.Error()
-				return
-			}
 			pool <- struct{}{}
 			defer func() { <-pool }()
 			s := h.nativeRead(ctx, list[i])

@@ -520,14 +520,16 @@ func (nh *NodeHub) ListTurnRefs(ctx context.Context, nodeID domain.NodeID, p pro
 }
 
 func (nh *NodeHub) callRPC(ctx context.Context, nodeID domain.NodeID, method string, params any, timeout time.Duration) (json.RawMessage, error) {
-	if slices.Contains(refusedForOldDevice, method) && nh.outdated(nodeID) {
-		return nil, errOldDevice
-	}
 	nh.mu.Lock()
 	nc, ok := nh.conns[nodeID]
 	if !ok {
 		nh.mu.Unlock()
 		return nil, fmt.Errorf("node %q is offline", nodeID)
+	}
+	mayNotKnow := nc.registered && nc.version == "" && slices.Contains(addedLater, method)
+	if mayNotKnow && nc.managedVersion == 0 {
+		nh.mu.Unlock()
+		return nil, errOldDevice
 	}
 	rpcID := domain.NewID("rpc")
 	ch := make(chan rpcReply, 1)
@@ -570,6 +572,9 @@ func (nh *NodeHub) callRPC(ctx context.Context, nodeID domain.NodeID, method str
 		return reply.result, nil
 	case <-timer.C:
 		nh.dropPendingRPC(rpcID)
+		if mayNotKnow {
+			return nil, fmt.Errorf("设备没有回应，可能是%w", errOldDevice)
+		}
 		return nil, fmt.Errorf("%s timeout for node %q", method, nodeID)
 	case <-ctx.Done():
 		nh.dropPendingRPC(rpcID)

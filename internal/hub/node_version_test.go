@@ -12,6 +12,8 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/open-alex/alex/internal/capability"
+	"github.com/open-alex/alex/internal/collab"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/node"
 	"github.com/open-alex/alex/internal/protocol"
@@ -42,10 +44,15 @@ func deviceInList(t *testing.T, h *Hub, id domain.NodeID) deviceRow {
 	return deviceRow{}
 }
 
-// oldDevice speaks as 3.0.1 did before it reported its version. It answers a
-// catalog refresh and stays silent on requests it does not know.
-func oldDevice(t *testing.T, url, id, token string) (heard func() []string, leave func()) {
+// oldDevice speaks as a program that does not report its version. Without
+// answers it is 3.0.0, which refreshes its catalog and stays silent on requests
+// it does not know. With answers it is a later 3.0.1, such as 44bb23c5.
+func oldDevice(t *testing.T, url, id, token string, answers map[string]string) (heard func() []string, leave func()) {
 	t.Helper()
+	program := ""
+	if answers != nil {
+		program = `"managed_version":2,"managed_codex":true,`
+	}
 	ctx := t.Context()
 	c, resp, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPHeader: http.Header{
 		"Authorization": {"Bearer " + token}, "X-Alex-Node-ID": {id},
@@ -59,8 +66,8 @@ func oldDevice(t *testing.T, url, id, token string) (heard func() []string, leav
 	var mu sync.Mutex
 	var methods []string
 	registered := make(chan struct{})
-	if err := c.Write(ctx, websocket.MessageText, []byte(`{"jsonrpc":"2.0","id":"reg","method":"node.register","params":{
-		"managed_version":2,"managed_codex":true,"project_dirs":true,"workdir_probe":true,"protocol_version":1,
+	if err := c.Write(ctx, websocket.MessageText, []byte(`{"jsonrpc":"2.0","id":"reg","method":"node.register","params":{`+program+`
+		"project_dirs":true,"workdir_probe":true,"protocol_version":1,
 		"node_name":"Studio","labels":{"os":"darwin"},"harnesses":[{"Harness":"fake","Status":"ready"}],"last_node_event_seq":0}}`)); err != nil {
 		t.Fatal(err)
 	}
@@ -81,6 +88,8 @@ func oldDevice(t *testing.T, url, id, token string) (heard func() []string, leav
 			mu.Unlock()
 			if msg.Method == protocol.MethodNodeRefreshCatalog {
 				_ = c.Write(ctx, websocket.MessageText, []byte(`{"jsonrpc":"2.0","id":"`+msg.ID+`","result":{"harnesses":[{"Harness":"fake","Status":"ready"}]}}`))
+			} else if answer := answers[msg.Method]; answer != "" {
+				_ = c.Write(ctx, websocket.MessageText, []byte(`{"jsonrpc":"2.0","id":"`+msg.ID+`","result":`+answer+`}`))
 			}
 		}
 	}()
@@ -113,7 +122,7 @@ func TestNewHubTellsOwnerToUpdateAnOldDevice(t *testing.T) {
 	h := newTestHub(t)
 	const id = domain.NodeID("studio")
 	url, token := addDevice(t, h, id)
-	heard, _ := oldDevice(t, url, string(id), token)
+	heard, _ := oldDevice(t, url, string(id), token, nil)
 
 	if row := deviceInList(t, h, id); row.Status != "online" || row.Version != "" || row.Commit != "" {
 		t.Fatalf("unexpected version for an old device: %+v", row)
@@ -158,6 +167,51 @@ func TestNewHubTellsOwnerToUpdateAnOldDevice(t *testing.T) {
 	}
 	if got := heard(); len(got) != 1 || got[0] != protocol.MethodNodeRefreshCatalog {
 		t.Fatalf("sent %v to an old device", got)
+	}
+}
+
+func TestDeviceWithoutAVersionStillDoesWhatItKnows(t *testing.T) {
+	h := newTestHub(t)
+	const id = domain.NodeID("studio")
+	url, token := addDevice(t, h, id)
+	oldDevice(t, url, string(id), token, map[string]string{
+		capability.Method:            `{"Items":[{"ID":"calendar","Name":"calendar"}]}`,
+		protocol.MethodRepoScan:      `{"root":"/work","paths":["/work/app"]}`,
+		protocol.MethodRepositoryMap: `{"Copies":[{"Path":"/work/app","Main":"/work/app"}]}`,
+		protocol.MethodSkillSource:   `[{"Skill":"weekly"}]`,
+		collab.ModelMethod:           `{"Model":"sonnet","Problem":"","Accepted":["tests"]}`,
+	})
+	if row := deviceInList(t, h, id); row.Status != "online" || row.Version != "" {
+		t.Fatalf("this device reports a version: %+v", row)
+	}
+
+	for _, tc := range []struct {
+		name, path, want string
+		body             any
+	}{
+		{"find connections", "/api/v1/settings/discovery", "calendar", map[string]any{"Node": id, "Kind": "mcp"}},
+		{"import repositories", "/api/v1/projects/repositories", "/work/app", map[string]any{"action": "scan", "node": id}},
+		{"scan repositories", "/api/v1/projects/map", "/work/app", map[string]any{"Action": "scan", "Nodes": []string{string(id)}}},
+		{"find skills", "/api/v1/settings/skills/preview", "weekly", map[string]any{"Node": id}},
+	} {
+		if w := webCall(t, h, http.MethodPost, tc.path, tc.body, nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), tc.want) {
+			t.Errorf("%s: %d %s", tc.name, w.Code, w.Body)
+		}
+	}
+	// The daily profile needs a second device to review what the first one wrote.
+	if _, _, err := h.EnsureDefaults(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.judgeNative(t.Context(), "profile", nativeReviewer{Node: id, Harness: "cc"}, collab.VerdictRequest{}); got.Result.Problem != "" || got.Result.Model != "sonnet" {
+		t.Errorf("review for the profile: %+v", got.Result)
+	}
+
+	// Only silence makes its version the likely reason.
+	if _, err := h.nodes.callRPC(t.Context(), id, collab.Method, nil, 50*time.Millisecond); err == nil || !strings.Contains(err.Error(), "没有回应") || !strings.Contains(err.Error(), "版本太旧，更新后再试") {
+		t.Errorf("no answer to a later request: %v", err)
+	}
+	if _, err := h.nodes.callRPC(t.Context(), id, protocol.MethodNodeFSRead, nil, 50*time.Millisecond); err == nil || strings.Contains(err.Error(), "版本") {
+		t.Errorf("no answer to a request every device knows: %v", err)
 	}
 }
 
@@ -207,7 +261,7 @@ func TestDeviceVersionIsKeptWhileOfflineAndClearedByAnOldProgram(t *testing.T) {
 		t.Fatalf("an offline device lost its last known version: %+v", gone)
 	}
 
-	oldDevice(t, url, string(id), token)
+	oldDevice(t, url, string(id), token, nil)
 	if back := deviceInList(t, h, id); back.Version != "" || back.Commit != "" {
 		t.Fatalf("an old program still shows the newer version: %+v", back)
 	}
