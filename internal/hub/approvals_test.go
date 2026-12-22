@@ -58,6 +58,16 @@ func newApprovalRig(t *testing.T) *approvalRig {
 		t.Fatal(err)
 	}
 	r.h.slots.restore(ag.ID, 2, r.sess.ID, r.th.ID, "", false)
+	in, err := r.h.store.AppendMessage(ctx, domain.Message{ChatID: chat.ID, ThreadID: r.th.ID, SenderType: "user", SenderID: "web", Content: "推送发布分支"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.h.store.QueueDelivery(ctx, store.Delivery{Source: "chat", Item: store.MissionMailboxItem{ID: "cmd_push", ThreadID: r.th.ID, SessionID: r.sess.ID, NodeID: "nod_laptop", InputID: in.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.h.store.ClaimDelivery(ctx, "cmd_push"); err != nil {
+		t.Fatal(err)
+	}
 	return r
 }
 
@@ -285,7 +295,12 @@ func TestStoppedTurnRetiresItsApproval(t *testing.T) {
 			r.event(protocol.EventSessionError, map[string]string{"error_class": string(domain.ErrRateLimit), "message": "429"})
 		},
 		"device came back without it": func(r *approvalRig) {
-			r.h.reconcileSingleOrphan(r.Context(), r.session(), "node reconnected without this active session")
+			r.connect(r.sess.ID).leave()
+			r.connect()
+		},
+		"device was back before the Hub missed it": func(r *approvalRig) {
+			r.connect(r.sess.ID)
+			r.connect()
 		},
 		"taken over in a terminal": func(r *approvalRig) {
 			if _, err := r.h.DetachSession(r.Context(), r.sess.ID, ""); err != nil {

@@ -148,11 +148,15 @@ func (nh *NodeHub) ServeWS(w http.ResponseWriter, r *http.Request) {
 	}
 	c.SetReadLimit(protocol.MaxWSFrameBytes)
 	nc := &nodeConn{nodeID: node.ID, conn: c}
-	wasOnline := nh.attachConn(node.ID, nc)
-	_ = nh.store.SetNodeStatus(r.Context(), node.ID, domain.NodeOnline)
-	if !wasOnline {
-		nh.notifyNodeChange(r.Context(), node.ID, true)
+	// A computer that lost power can be back long before its old connection
+	// times out. End that one first, so that work it no longer runs is settled.
+	if old := nh.conn(node.ID); old != nil && nh.detachConn(node.ID, old) {
+		_ = old.conn.CloseNow()
+		nh.notifyNodeChange(r.Context(), node.ID, false)
 	}
+	nh.attachConn(node.ID, nc)
+	_ = nh.store.SetNodeStatus(r.Context(), node.ID, domain.NodeOnline)
+	nh.notifyNodeChange(r.Context(), node.ID, true)
 
 	defer func(offCtx context.Context) {
 		detached := nh.detachConn(node.ID, nc)
@@ -180,15 +184,13 @@ func (nh *NodeHub) ServeWS(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (nh *NodeHub) attachConn(nodeID domain.NodeID, nc *nodeConn) bool {
+func (nh *NodeHub) attachConn(nodeID domain.NodeID, nc *nodeConn) {
 	nh.mu.Lock()
 	defer nh.mu.Unlock()
-	old, wasOnline := nh.conns[nodeID]
-	if wasOnline && old != nc {
-		_ = old.conn.Close(websocket.StatusGoingAway, "replaced by reconnect")
+	if old := nh.conns[nodeID]; old != nil && old != nc {
+		_ = old.conn.CloseNow()
 	}
 	nh.conns[nodeID] = nc
-	return wasOnline
 }
 
 func (nh *NodeHub) detachConn(nodeID domain.NodeID, nc *nodeConn) bool {

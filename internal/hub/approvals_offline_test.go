@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -132,18 +133,45 @@ func TestDecisionExpiresBeforeDeviceReturns(t *testing.T) {
 
 // The laptop rebooted: nobody can say whether the step ran.
 func TestDecisionOutlivesItsExecutor(t *testing.T) {
-	r := newApprovalRig(t)
-	d := r.connect(r.sess.ID)
-	id := r.ask("apr_reboot")
-	d.leave()
-	r.click(id, true)
-	r.h.reconcileSingleOrphan(t.Context(), r.session(), "node reconnected without this active session")
-	r.wantSaid("没有确认收到你的批准", "请先核对")
-	if got := r.approval(id).Status; got != domain.ApprovalExpired {
-		t.Errorf("approval is %s", got)
+	for _, noticed := range []bool{true, false} {
+		r := newApprovalRig(t)
+		d := r.connect(r.sess.ID)
+		id := r.ask("apr_reboot")
+		if noticed {
+			d.leave()
+		}
+		r.click(id, true)
+		d = r.connect()
+		r.wantSaid("没有确认收到你的批准", "请先核对")
+		if got := r.approval(id).Status; got != domain.ApprovalExpired {
+			t.Errorf("approval is %s", got)
+		}
+		if got := r.session().Status; got != domain.SessionOutcomeUnknown {
+			t.Errorf("session is %s", got)
+		}
+		if got := d.decisions(); len(got) != 0 {
+			t.Fatalf("sent to a dead session: %+v", got)
+		}
 	}
-	if got := r.connect().decisions(); len(got) != 0 {
-		t.Fatalf("sent to a dead session: %+v", got)
+}
+
+// A computer that lost power never answers on its old connection. The Hub must not wait for it.
+func TestReconnectDoesNotWaitForTheOldConnection(t *testing.T) {
+	r := newApprovalRig(t)
+	hdr := http.Header{"Authorization": {"Bearer " + deviceToken}, "X-Alex-Node-Id": {"nod_laptop"}}
+	dead, resp, err := websocket.Dial(t.Context(), "ws"+strings.TrimPrefix(r.srv.URL, "http"), &websocket.DialOptions{HTTPHeader: hdr})
+	if resp != nil && resp.Body != nil {
+		_ = resp.Body.Close()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = dead.CloseNow() }()
+	waitForCondition(t, 3*time.Second, func() bool { return r.h.nodes.IsOnline("nod_laptop") }, "device online")
+	began := time.Now()
+	r.connect(r.sess.ID)
+	if took := time.Since(began); took > 2*time.Second {
+		t.Fatalf("every device was out of reach for %v", took)
 	}
 }
 
