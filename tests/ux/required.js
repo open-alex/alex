@@ -53,7 +53,7 @@ export default class RequiredFlows {
       "current-chat.spec.js": 2,
       "progress.spec.js": 11,
       "mission-autonomy.spec.js": 1,
-      "restart.spec.js": 2,
+      "restart.spec.js": 3,
       "feishu-chat.spec.js": 3,
       "chat.spec.js": 5,
       "stop.spec.js": 9,
@@ -62,10 +62,10 @@ export default class RequiredFlows {
       "projects.spec.js": 5,
       "resources.spec.js": 8,
       "workspace.spec.js": 18,
-      "owner-words.spec.js": 9,
+      "owner-words.spec.js": 10,
       "域名 chat.spec.js": 5,
       "域名 conversation.spec.js": 12,
-      "域名 owner-words.spec.js": 9,
+      "域名 owner-words.spec.js": 10,
     };
     const missing = Object.keys(required).filter(
       (file) => tests.filter((t) => t.file === file).length < required[file],

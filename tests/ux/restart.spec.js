@@ -276,3 +276,80 @@ test("从设置启用本机档案，重启后切换到 Claude Code 追问，关�
     await rm(home, { recursive: true, force: true });
   }
 });
+
+// Keeps each conversation on disk and tells what it heard there. It never gets
+// done with the work, so only the restart ends that turn.
+const remembers = `#!${process.execPath}
+const fs = require("node:fs");
+const send = msg => console.log(JSON.stringify({jsonrpc:"2.0",...msg}));
+let ref;
+require("node:readline").createInterface({input: process.stdin}).on("line", line => {
+  const {id,method,params}=JSON.parse(line);
+  if (method==="initialize") send({id,result:{}});
+  if (method==="model/list") send({id,result:{data:[{model:"qa",isDefault:true}]}});
+  if (method==="thread/start" || method==="thread/resume") {
+    ref=params.threadId || "qa-"+process.pid;
+    fs.appendFileSync(process.env.HOME+"/calls", method+" "+ref+"\\n");
+    send({id,result:{thread:{id:ref}}});
+  }
+  if (method==="turn/start") {
+    const text=params.input[0].text.split("\\n")[0];
+    fs.appendFileSync(process.env.HOME+"/"+ref, text+"；");
+    send({method:"turn/started",params:{turn:{id:"tu"}}});
+    if (text==="开始改配置") return;
+    send({method:"item/completed",params:{item:{type:"agentMessage",text:"听到过："+fs.readFileSync(process.env.HOME+"/"+ref,"utf8")}}});
+    send({method:"turn/completed",params:{turn:{id:"tu",status:"completed"}}});
+  }
+});
+`;
+
+test("干到一半 Alex 重启，在开着的页面上说“继续”，接的是原来那段对话", async ({ page }, info) => {
+  const binary = resolve(process.env.UX_BIN || "./bin/alex");
+  const home = await mkdtemp(join(tmpdir(), "alex-continue-"));
+  const opts = { cwd: home, env: { PATH: home + ":/usr/bin:/bin", HOME: home, TMPDIR: tmpdir(), ALEX_HOME: home } };
+  const calls = async () => (await readFile(join(home, "calls"), "utf8")).trim().split("\n");
+  let hub, port = 0;
+  const start = async () => {
+    let log = "";
+    hub = spawn(binary, ["hub", "serve", "--addr", "127.0.0.1:" + port, "--local-harnesses", "codex"], opts);
+    hub.stderr.on("data", (b) => (log += b));
+    const address = () => log.match(/hub listening on http:\/\/127\.0\.0\.1:(\d+)/)?.[1];
+    await expect.poll(address).toBeTruthy();
+    port = address();
+  };
+  const stop = async () => {
+    const exit = once(hub, "exit");
+    hub.kill("SIGTERM");
+    const timer = setTimeout(() => hub.kill("SIGKILL"), 6500);
+    await exit;
+    clearTimeout(timer);
+  };
+  const say = async (text) => {
+    await page.locator("main textarea").fill(text);
+    await page.getByRole("button", { name: "发送消息", exact: true }).click();
+  };
+  try {
+    await writeFile(join(home, "codex"), remembers, { mode: 0o700 });
+    execFileSync(binary, ["hub", "init"], opts);
+    await start();
+    await expect.poll(async () => (await (await page.request.get(`http://127.0.0.1:${port}/api/v1/status`)).json()).nodes_online).toBe(1);
+    await page.goto(`http://127.0.0.1:${port}/c`);
+    await say("先定下端口用 8080");
+    await expect(page.getByText("听到过：先定下端口用 8080；")).toBeVisible();
+    const thread = page.url();
+    await say("开始改配置");
+    await expect(page.getByRole("button", { name: "中断执行", exact: true })).toBeVisible();
+    await stop();
+    await start();
+    await say("继续");
+    await expect(page.getByText("听到过：先定下端口用 8080；开始改配置；继续；")).toBeVisible();
+    await info.attach("conversation", { body: await page.screenshot(), contentType: "image/png" });
+    expect(page.url()).toBe(thread);
+    const [first, second, ...more] = await calls();
+    expect([second, ...more]).toEqual([first.replace("thread/start", "thread/resume")]);
+    await page.goto("about:blank");
+  } finally {
+    await stop();
+    await rm(home, { recursive: true, force: true });
+  }
+});

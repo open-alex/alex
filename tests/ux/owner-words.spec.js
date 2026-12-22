@@ -31,7 +31,7 @@ async function read(request, path) {
 const threads = async (request) => (await read(request, "threads")).threads ?? [];
 // "completed" would mean the turn ran to its natural end instead.
 const cutShort = (request, id) =>
-  expect.poll(async () => (await read(request, "threads/" + id)).session.Status).toMatch(/^(failed|interrupted)$/);
+  expect.poll(async () => (await read(request, "threads/" + id)).session.Status).toMatch(/^(failed|interrupted|paused_quota)$/);
 
 test("说“写一份本周项目进展周报”，就开一条对话去写", async ({ page, request }) => {
   await say(page, "写一份本周项目进展周报");
@@ -105,6 +105,7 @@ for (const width of [390, 1440]) {
 for (const [what, second] of [
   ["点了停止", "开始写代码 [FAKE:SLOW]"],
   ["报了 503", "开始写代码 [FAKE:503]"],
+  ["碰到限流", "开始写代码 [FAKE:429]"],
 ]) {
   test("定好方案后第二轮" + what + "，再问还记得方案", async ({ page, request }) => {
     await say(page, "数据库密码轮换方案定为 A");
@@ -115,10 +116,7 @@ for (const [what, second] of [
     await follow(page, "刚才定的方案是哪个？[FAKE:RECALL]");
     const answer = page.getByText(/^听到过：/);
     await expect(answer).toBeVisible();
-    const heard = await answer.innerText();
-    const kept = () => expect(heard).toContain("方案定为 A");
-    if (what === "点了停止") kept();
-    else await knownGap("A4", kept);
+    await expect(answer).toContainText("方案定为 A");
   });
 }
 
