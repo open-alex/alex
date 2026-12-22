@@ -61,7 +61,7 @@ ALEX_LIVE_CLI=1 LIVE_TURNS=26 node tests/live/run.mjs
 
 [Aider-AI/polyglot-benchmark](https://github.com/Aider-AI/polyglot-benchmark) 固定在 `7e0611e77b54e2dea774cdc0aa00cf9f7ed6144f`，下到 `~/.cache/alex-bench/polyglot-<提交>/`，不进 Git，每次都核对提交号。题目来自 Exercism 的各语言仓库（Go 和 Python 两个上游仓库是 MIT），polyglot 这个仓库自己没写许可证文件，只在 README 里说按 Exercism 的开源许可使用，并要求署名 Exercism。目录是 `<语言>/exercises/practice/<题名>/`，里面有 `.docs`（题面）、`.meta`（例子答案和配置）、`<题名>.<后缀>`（要改的文件）和 `<题名>_test.<后缀>`（测试）。
 
-下下来的内容按不可信数据对待：单独目录，只读它的文本，只跑它的测试（`go test ./...` 或 `python3 -m unittest`），读它的 Python 一律 `python3 -I`。
+下下来的内容按不可信数据对待：放在单独的缓存目录，脚本只读它的文本，不在里面跑它自带的任何程序；唯一会执行的就是它的测试（`go test ./...` 或 `python3 -m unittest`），而且在断网的沙箱里跑。测试用 `python3 -s -E` 而不是 `-I`：`-I` 会把题目所在目录从 `sys.path` 里拿掉，测试就 import 不到答案了，所以只去掉用户站点目录和环境变量这两样。
 
 选 Go 和 Python 各 4 题，两种语言的测试都不用额外装包。规则写死、可复查：按题名的 SHA-256 升序取前 4；某题「标准答案能过、空实现不能过」核不过就顺延，换掉谁、为什么，都写在 `bench-cases.json` 里。重算一次（会覆盖那个文件）：
 
