@@ -92,6 +92,14 @@ test("390px 底栏与更多菜单可达全部页面，主题切换生效", async
     expect(await page.locator("main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   }
   await button(page, "更多页面").click();
+  await capture(page, "mobile-more");
+  await button(page, "搜索").click();
+  await expect(page.getByPlaceholder(/搜索历史消息/)).toBeFocused();
+  await capture(page, "mobile-search");
+  await page.getByPlaceholder(/搜索历史消息/).fill("渠道");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL("/channels");
+  await button(page, "更多页面").click();
   await button(page, "深色模式").click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await capture(page, "mobile-dark");
