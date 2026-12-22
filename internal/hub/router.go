@@ -600,7 +600,7 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 		_, err := h.store.GetLatestSessionByThread(ctx, th.ID)
 		return errors.Is(err, sql.ErrNoRows) && th.Status == "completed" && th.MissionID == ""
 	})
-	if len(req.AssetIDs) == 0 && asksProgress(req.Prompt) {
+	if asksOverallProgress(ctx, h, req) {
 		if domain.IsExternalTrustDomain(req.ExternalChatID) {
 			return SendResult{RouteAction: "status_reply", StatusText: "Alex 在线。"}, nil
 		}

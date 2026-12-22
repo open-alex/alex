@@ -742,6 +742,9 @@ func resumeText(text string) string {
 var continueAfterWait = regexp.MustCompile(`(?:再开始|继续|接着|接续)(?:做|执行|推进|处理|工作)?(?:原来的?|原)?(?:任务|工作)?[吧。！! ]*$`)
 var auditAction = regexp.MustCompile(`修复|修正|整改|修改|补齐|补上|提交|部署|发版|变更|写入|落地|执行|处理|解决|更新`)
 
+// These name the whole, not one piece of work.
+var overallProgress = []string{"现在在做什么", "正在做什么", "哪些做了", "哪些还没做", "哪些还没完成", "整体进度", "进展如何", "哪些在跑", "有没有需要我", "有哪些等我", "还有哪些任务", "当前任务进度", "现在的进度", "目前的进度"}
+
 // mentionsProgress is looser than asksProgress on purpose. Here a wrong yes only
 // makes a woken turn read-only; a wrong no hands a question write access.
 func mentionsProgress(text string) bool {
@@ -750,7 +753,7 @@ func mentionsProgress(text string) bool {
 	if size > 80 || hasWorkInstruction(text) {
 		return false
 	}
-	for _, phrase := range []string{"现在在做什么", "正在做什么", "哪些做了", "哪些还没做", "哪些还没完成", "整体进度", "进展如何", "哪些在跑", "有没有需要我", "有哪些等我", "还有哪些任务", "当前任务进度", "现在的进度", "目前的进度"} {
+	for _, phrase := range overallProgress {
 		if strings.Contains(text, phrase) {
 			return true
 		}

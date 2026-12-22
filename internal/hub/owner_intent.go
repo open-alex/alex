@@ -129,7 +129,7 @@ func (h *Hub) ownerIntent(ctx context.Context, req *SendRequest) (SendResult, bo
 			return res, true, err
 		}
 	}
-	if len(req.AssetIDs) == 0 && asksProgress(text) {
+	if asksOverallProgress(ctx, h, *req) {
 		res, err := answerProgress(ctx, h, *req, existing.MissionID, nil)
 		return res, true, err
 	}

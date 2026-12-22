@@ -473,6 +473,42 @@ func TestAskingAlexToWaitStillParksTheWork(t *testing.T) {
 	}
 }
 
+// Inside a conversation a short question is about the work there, which Alex
+// cannot describe. Only a question that names the whole is answered in place.
+func TestShortQuestionsStayInTheirConversation(t *testing.T) {
+	for name, tell := range map[string]sayFunc{"本机": ownerEntries["本机"], "域名": ownerEntries["域名"]} {
+		t.Run(name, func(t *testing.T) {
+			h, cmds := ownerSite(t)
+			id := tell(t, h, "", "把日志采样率调低").ThreadID
+			finishReply(t, h, nextDispatch(t, cmds))
+			for _, text := range []string{"好了吗", "怎么样了", "跑完了吗？", "跑完没", "还在跑吗", "状态", "status", "有什么要我确认的吗"} {
+				if res := tell(t, h, id, text); res.ThreadID != id || res.SessionID == "" {
+					t.Fatalf("%s was answered over the conversation's head: %s", text, res.StatusText)
+				}
+				if cmd := nextDispatch(t, cmds); cmd.ThreadID != id || cmd.UserPrompt != text {
+					t.Fatalf("%s: %+v", text, cmd)
+				} else {
+					finishReply(t, h, cmd)
+				}
+			}
+			for _, text := range []string{"现在在做什么，哪些做了，哪些还没做", "整体进度", "有没有需要我处理的"} {
+				if res := tell(t, h, id, text); res.ThreadID != id || res.SessionID != "" || !strings.Contains(res.StatusText, privateGoal) {
+					t.Fatalf("%s: %+v", text, res)
+				}
+			}
+			// Nothing ran in these two, so there is no work of their own to ask about.
+			day := tell(t, h, "", "进展如何").ThreadID
+			if res := tell(t, h, day, "怎么样了"); res.ThreadID != day || res.SessionID != "" || !strings.Contains(res.StatusText, privateGoal) {
+				t.Fatalf("the day's answers: %+v", res)
+			}
+			wait := tell(t, h, "", "等一小时后再继续整理日志").ThreadID
+			if res := tell(t, h, wait, "怎么样了"); res.ThreadID != wait || res.SessionID != "" {
+				t.Fatalf("asking about a wait started the work: %+v", res)
+			}
+		})
+	}
+}
+
 // Without anything to tie the sentence to, answering "no linked mission" or
 // refusing the wait only loses it.
 func TestSentencesAlexCannotPlaceGoToTheModel(t *testing.T) {

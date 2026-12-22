@@ -3,8 +3,11 @@ package hub
 import (
 	"cmp"
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -38,6 +41,24 @@ func asksProgress(text string) bool {
 		asked = asked || m[1] != ""
 	}
 	return asked
+}
+
+// asksOverallProgress leaves "好了吗" to the conversation it is said in, whose
+// model knows. Alex answers there only if the question names the whole, if no
+// model ever worked in it, or if all work was handed over in it.
+func asksOverallProgress(ctx context.Context, h *Hub, req SendRequest) bool {
+	text := strings.TrimSpace(req.Prompt)
+	if len(req.AssetIDs) != 0 || !asksProgress(text) {
+		return false
+	}
+	if req.ThreadID == "" || slices.ContainsFunc(overallProgress, func(phrase string) bool { return strings.Contains(text, phrase) }) {
+		return true
+	}
+	if _, err := h.store.GetLatestSessionByThread(ctx, req.ThreadID); errors.Is(err, sql.ErrNoRows) {
+		return true
+	}
+	covered, err := h.coverageReport(ctx, req.ThreadID)
+	return err == nil && covered != ""
 }
 
 // progressChat holds the questions Alex answers by itself. Only a verified
