@@ -1,0 +1,267 @@
+package hub
+
+import (
+	"context"
+	"net/http"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher"
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
+)
+
+func feishuInbox(t *testing.T) (*Hub, *mockFeishuOpenAPI, *dispatcher.EventDispatcher, <-chan protocol.DispatchCommandParams) {
+	t.Helper()
+	mock := newMockFeishuOpenAPI(t)
+	mock.groups = []map[string]any{{"chat_id": "oc_ops", "name": "发布值班"}}
+	cmds := make(chan protocol.DispatchCommandParams, 20)
+	h, _ := setupFeishuHubWithDispatch(t, mock, false, cmds)
+	t.Cleanup(func() { h.StopFeishu(context.Background()) })
+	h.cfg.HomeDir = t.TempDir()
+	t.Cleanup(func() {
+		if idx := h.gateway.sag2(); idx != nil {
+			_ = idx.Close()
+		}
+	})
+	h.assets = NewAssetStore(h.store, t.TempDir(), 1024)
+	openFeishuGroup(t, h, "oc_ops")
+	return h, mock, h.buildOpenLarkEventDispatcher(h.GetFeishuConfig(t.Context()), ""), cmds
+}
+
+func turnOffDevices(h *Hub) {
+	h.nodes.mu.Lock()
+	defer h.nodes.mu.Unlock()
+	clear(h.nodes.conns)
+}
+
+// repliesTo returns what appeared under one Feishu message, reactions included.
+func (m *mockFeishuOpenAPI) repliesTo(id string) (cards, reactions []string) {
+	for _, c := range m.snapshotCalls() {
+		if c.Method != http.MethodPost || !strings.Contains(c.Path, "/messages/"+id+"/") {
+			continue
+		}
+		if strings.HasSuffix(c.Path, "/reply") {
+			cards = append(cards, c.Body)
+		} else {
+			reactions = append(reactions, c.Body)
+		}
+	}
+	return cards, reactions
+}
+
+func (m *mockFeishuOpenAPI) toldOwner() (cards []string) {
+	for _, c := range m.snapshotCalls() {
+		if c.Method == http.MethodPost && c.Path == "/open-apis/im/v1/messages" && strings.Contains(c.Body, `"receive_id":"ou_owner"`) {
+			cards = append(cards, c.Body)
+		}
+	}
+	return cards
+}
+
+func TestFeishuSaysWhyNothingWasDone(t *testing.T) {
+	type said struct{ msgType, content string }
+	text := func(s string) said { return said{"text", `{"text":"` + s + `"}`} }
+	task := text("帮我看下线上告警")
+	noSave := func(t *testing.T, h *Hub, _ *mockFeishuOpenAPI) {
+		if _, err := h.store.Writer().Exec(`CREATE TRIGGER full BEFORE INSERT ON system_state WHEN NEW.key='feishu_config' BEGIN SELECT RAISE(ABORT,'disk full'); END`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		name  string
+		spoil func(*testing.T, *Hub, *mockFeishuOpenAPI)
+		said
+		want []string
+	}{
+		{"设备全关着", func(_ *testing.T, h *Hub, _ *mockFeishuOpenAPI) { turnOffDevices(h) }, task,
+			[]string{"没发出去", "没有在线的设备能做这件事", "打开一台设备"}},
+		{"设备在线但助手没登录", func(t *testing.T, h *Hub, _ *mockFeishuOpenAPI) {
+			if err := h.store.UpsertNode(t.Context(), domain.Node{ID: "nod_test", Name: "TestNode", Status: domain.NodeOnline,
+				Harnesses: []domain.NodeHarness{{Harness: domain.HarnessCodex, Status: "unauthenticated"}}}); err != nil {
+				t.Fatal(err)
+			}
+		}, task, []string{"没发出去", "没有在线的设备能做这件事", "登录"}},
+		{"设备刚好断开", func(_ *testing.T, h *Hub, _ *mockFeishuOpenAPI) {
+			h.nodes.mu.Lock()
+			defer h.nodes.mu.Unlock()
+			_ = h.nodes.conns["nod_test"].conn.CloseNow()
+		}, task, []string{"没发出去", "设备刚刚断开", "再发一次"}},
+		{"飞书不给读附件", func(_ *testing.T, _ *Hub, m *mockFeishuOpenAPI) { m.resourceStatus = 403 }, said{"image", `{"image_key":"img_a"}`},
+			[]string{"没发出去", "图片没读到", "飞书没有让我读", "网页上传"}},
+		{"附件格式不支持", nil, said{"file", `{"file_key":"file_a","file_name":"清单.csv"}`},
+			[]string{"没发出去", "清单.csv", "格式", "网页上传"}},
+		{"一次发了太多图", nil, said{"post", `{"content":[[` + strings.Repeat(`{"tag":"img","image_key":"img_a"},`, 6) + `{"tag":"img","image_key":"img_b"}]]}`},
+			[]string{"没发出去", "六个", "分几次"}},
+		{"停不下来", func(_ *testing.T, h *Hub, _ *mockFeishuOpenAPI) { turnOffDevices(h) }, text("/stop"),
+			[]string{"没停下来", "设备", "再发一次"}},
+		{"开关没保存成", noSave, text("/process on"), []string{"没保存成", "再发一次"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, mock, conn, cmds := feishuInbox(t)
+			running := domain.ThreadID("")
+			if strings.Contains(tc.content, "/stop") {
+				feishuSays(t, conn, "om_work", "oc_dm", "p2p", "ou_owner", "统计支付服务的慢查询")
+				running = nextDispatch(t, cmds).ThreadID
+			}
+			if tc.spoil != nil {
+				tc.spoil(t, h, mock)
+			}
+			if err := feishuDelivers(t, conn, "om_ask", "oc_dm", "p2p", "ou_owner", tc.msgType, tc.content); err != nil {
+				t.Fatalf("Feishu would deliver it again and again: %v", err)
+			}
+			cards, reactions := mock.repliesTo("om_ask")
+			if len(cards) != 1 {
+				t.Fatalf("want one answer under the message, got %d", len(cards))
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(cards[0], want) {
+					t.Errorf("no %q in %s", want, cards[0])
+				}
+			}
+			for _, raw := range []string{"NO_CAPABLE", "nod_test", "offline", "tier"} {
+				if strings.Contains(cards[0], raw) {
+					t.Errorf("shows %q: %s", raw, cards[0])
+				}
+			}
+			if len(reactions) != 1 || !strings.Contains(reactions[0], "ERROR") {
+				t.Errorf("reactions %q", reactions)
+			}
+			select {
+			case cmd := <-cmds:
+				t.Fatalf("started anyway: %+v", cmd)
+			default:
+			}
+			if running != "" && h.feishuLive.findTurn(running, "") == nil {
+				t.Fatal("called stopped while it still runs")
+			}
+			if stats, err := h.DrainOutboxOnce(t.Context()); err != nil || stats.Sent+stats.Retried != 0 {
+				t.Fatalf("answered again: %+v %v", stats, err)
+			}
+		})
+	}
+}
+
+// People in a group learn that nothing happened, and only the owner learns why.
+func TestFeishuGroupFailureStaysNeutral(t *testing.T) {
+	h, mock, conn, _ := feishuInbox(t)
+	turnOffDevices(h)
+	mock.resourceStatus = 403
+	feishuSays(t, conn, "om_1", "oc_ops", "group", "ou_colleague", "发布到哪一步了")
+	if err := feishuDelivers(t, conn, "om_2", "oc_ops", "group", "ou_colleague", "file", `{"file_key":"file_a","file_name":"清单.csv"}`); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"om_1", "om_2"} {
+		cards, reactions := mock.repliesTo(id)
+		if len(cards) != 1 || !strings.Contains(cards[0], "没有处理成功") || !strings.Contains(cards[0], "已转告本人") {
+			t.Fatalf("%s: %q", id, cards)
+		}
+		for _, private := range []string{"设备", "没发出去", "附件", "清单", "alex.example.com"} {
+			if strings.Contains(cards[0], private) {
+				t.Errorf("%s shows %q to the group: %s", id, private, cards[0])
+			}
+		}
+		if len(reactions) != 1 || !strings.Contains(reactions[0], "ERROR") {
+			t.Errorf("%s: reactions %q", id, reactions)
+		}
+	}
+	told := mock.toldOwner()
+	if len(told) != 2 || !strings.Contains(told[0], "发布值班") || !strings.Contains(told[0], "发布到哪一步了") || !strings.Contains(told[0], "没有在线的设备能做这件事") || !strings.Contains(told[1], "附件") {
+		t.Fatalf("the owner was told %q", told)
+	}
+
+	// Do not claim to have passed it on when that failed too.
+	mock.mu.Lock()
+	mock.createFailures = 1
+	mock.mu.Unlock()
+	feishuSays(t, conn, "om_3", "oc_ops", "group", "ou_colleague", "再看一眼")
+	if cards, _ := mock.repliesTo("om_3"); len(cards) != 1 || !strings.Contains(cards[0], "没有处理成功") || strings.Contains(cards[0], "转告") {
+		t.Fatalf("%q", cards)
+	}
+}
+
+// Feishu delivers a message again when no answer comes within three seconds,
+// so a second copy arrives while the first is still being worked on.
+func TestFeishuSameMessageIsHandledOnce(t *testing.T) {
+	h, mock, conn, cmds := feishuInbox(t)
+	var all sync.WaitGroup
+	for range 8 {
+		all.Go(func() {
+			if err := feishuDelivers(t, conn, "om_same", "oc_dm", "p2p", "ou_owner", "text", `{"text":"把发布说明写好并提交到仓库里"}`); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	all.Wait()
+	cmd := nextDispatch(t, cmds)
+	select {
+	case again := <-cmds:
+		t.Errorf("worked on twice: %s and %s", cmd.ThreadID, again.ThreadID)
+	case <-time.After(200 * time.Millisecond):
+	}
+	if list, err := h.store.ListThreads(t.Context(), 10); err != nil || len(list) != 1 || len(messagesIn(t, h, cmd.ThreadID)) != 1 {
+		t.Errorf("stored %d conversations: %v", len(list), err)
+	}
+
+	for _, text := range []string{"/process on", "我是谁", "现在在做什么"} {
+		id := "om_" + domain.NewID("x")
+		feishuSays(t, conn, id, "oc_dm", "p2p", "ou_owner", text)
+		feishuSays(t, conn, id, "oc_dm", "p2p", "ou_owner", text)
+		if cards, _ := mock.repliesTo(id); len(cards) != 1 {
+			t.Errorf("%s: answered %d times", text, len(cards))
+		}
+	}
+}
+
+// Without its row a message can neither be kept from running twice nor be
+// answered, so Feishu has to bring it again.
+func TestFeishuBringsBackWhatCouldNotBeRegistered(t *testing.T) {
+	h, mock, conn, cmds := feishuInbox(t)
+	if _, err := h.store.Writer().Exec(`CREATE TRIGGER full BEFORE INSERT ON outbox BEGIN SELECT RAISE(ABORT,'disk full'); END`); err != nil {
+		t.Fatal(err)
+	}
+	deliver := func() error {
+		return feishuDelivers(t, conn, "om_ask", "oc_dm", "p2p", "ou_owner", "text", `{"text":"帮我看下线上告警"}`)
+	}
+	if err := deliver(); err == nil {
+		t.Fatal("told Feishu that the message arrived")
+	}
+	startedNothing(t, h, mock)
+	if _, err := h.store.Writer().Exec(`DROP TRIGGER full`); err != nil {
+		t.Fatal(err)
+	}
+	if err := deliver(); err != nil {
+		t.Fatal(err)
+	}
+	if cmd := nextDispatch(t, cmds); cmd.UserPrompt != "帮我看下线上告警" {
+		t.Fatalf("%+v", cmd)
+	}
+}
+
+func TestFeishuAnswerThatDidNotArriveIsSentAgain(t *testing.T) {
+	h, mock, conn, _ := feishuInbox(t)
+	turnOffDevices(h)
+	for text, want := range map[string]string{
+		"帮我看下线上告警": "没有在线的设备能做这件事",
+		"/help":    "可用指令",
+		"我是谁":      "个人档案",
+	} {
+		id := "om_" + domain.NewID("x")
+		mock.mu.Lock()
+		mock.replyErrByMsgID[id] = 230002
+		mock.mu.Unlock()
+		feishuSays(t, conn, id, "oc_dm", "p2p", "ou_owner", text)
+		mock.mu.Lock()
+		delete(mock.replyErrByMsgID, id)
+		mock.mu.Unlock()
+		if stats, err := h.DrainOutboxOnce(t.Context()); err != nil || stats.Sent != 1 {
+			t.Errorf("%s: dropped: %+v %v", text, stats, err)
+			continue
+		}
+		if cards, _ := mock.repliesTo(id); len(cards) != 2 || !strings.Contains(cards[1], want) {
+			t.Errorf("%s: %q", text, cards)
+		}
+	}
+}

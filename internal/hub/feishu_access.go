@@ -64,13 +64,17 @@ func noteRefusedDM(h *Hub, cfg domain.FeishuConfig, ev FeishuInboundEvent) {
 	if ev.SenderID == "" {
 		return
 	}
-	text := "[不是文字消息]"
-	if ev.MsgType == "text" || ev.MsgType == "post" {
-		text = feishuTruncatePlain(ev.Text, 40)
-	}
 	h.feishuMgr.mu.Lock()
-	h.feishuMgr.refusedDM = &FeishuRefusedDM{SenderID: ev.SenderID, Text: text, At: h.now(), appID: cfg.AppID}
+	h.feishuMgr.refusedDM = &FeishuRefusedDM{SenderID: ev.SenderID, Text: ev.preview(), At: h.now(), appID: cfg.AppID}
 	h.feishuMgr.mu.Unlock()
+}
+
+// preview is enough of a message to recognize it by.
+func (ev FeishuInboundEvent) preview() string {
+	if ev.MsgType != "text" && ev.MsgType != "post" {
+		return "[不是文字消息]"
+	}
+	return feishuTruncatePlain(feishuMentionPrefixRe.ReplaceAllString(ev.Text, ""), 40)
 }
 
 // noteClosedGroup keeps the group for the channel page and tells the owner
@@ -96,11 +100,7 @@ func noteClosedGroup(ctx context.Context, h *Hub, cfg domain.FeishuConfig, chatI
 	if told, _ := h.store.GetSystemState(ctx, key); told != "" || !ok || cfg.OwnerOpenID == "" {
 		return nil
 	}
-	name := "一个群"
-	if n := feishuGroupNames(ctx, h, 0)[chatID]; n != "" {
-		name = "群「" + feishuEscapeInlineMD(stripFeishuInlineMarkdown(feishuTruncatePlain(n, 40))) + "」"
-	}
-	in := FeishuReplyCardInput{ChatType: "p2p", Markdown: name + "里有人 @ 我。这个群没打开，我没有回答。\n\n要我在这个群里回答，请到网页「渠道」页打开它。同一个群只提醒这一次。"}
+	in := FeishuReplyCardInput{ChatType: "p2p", Markdown: feishuGroupLabel(ctx, h, chatID, 0) + "里有人 @ 我。这个群没打开，我没有回答。\n\n要我在这个群里回答，请到网页「渠道」页打开它。同一个群只提醒这一次。"}
 	link := FeishuCardLinkOptions{WebBaseURL: h.getPublicHubURL(), Brand: cfg.Brand, LinkOpenMode: feishuLinkOpenSidebarSemi}
 	if link.WebBaseURL != "" {
 		in.WebURL = link.WebBaseURL + "/channels"
@@ -139,6 +139,20 @@ func feishuGroups(ctx context.Context, h *Hub) ([]feishuGroup, error) {
 		groups = append(groups, feishuGroup{ChatID: id, Name: names[id], Open: slices.Contains(open, id)})
 	}
 	return groups, nil
+}
+
+func feishuGroupLabel(ctx context.Context, h *Hub, chatID string, maxAge time.Duration) string {
+	name := feishuGroupNames(ctx, h, maxAge)[chatID]
+	if name == "" {
+		return "一个群"
+	}
+	return "群「" + feishuPlainInMD(name) + "」"
+}
+
+// feishuPlainInMD keeps words written by other people from styling a card or
+// putting links in it.
+func feishuPlainInMD(s string) string {
+	return feishuEscapeInlineMD(stripFeishuInlineMarkdown(feishuTruncatePlain(s, 40)))
 }
 
 // feishuGroupNames keeps the last answer when Feishu cannot be asked; a group

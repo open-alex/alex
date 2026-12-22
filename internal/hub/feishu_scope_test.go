@@ -103,10 +103,16 @@ func TestFeishuScopedGroupDispatch(t *testing.T) {
 func feishuSays(t *testing.T, conn *dispatcher.EventDispatcher, id, chat, kind, sender, text string) {
 	t.Helper()
 	content, _ := json.Marshal(map[string]string{"text": text})
-	msg := fmt.Sprintf(`{"schema":"2.0","header":{"event_id":"evt_%s","event_type":"im.message.receive_v1","create_time":"1766130000000","app_id":"cli_test","tenant_key":"tk"},"event":{"sender":{"sender_type":"user","sender_id":{"open_id":%q}},"message":{"message_id":%q,"chat_id":%q,"chat_type":%q,"message_type":"text","content":%q,"mentions":[{"key":"@_user_1"}]}}}`, id, sender, id, chat, kind, content)
-	if _, err := conn.Do(t.Context(), []byte(msg)); err != nil {
+	if err := feishuDelivers(t, conn, id, chat, kind, sender, "text", string(content)); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// An error makes Feishu deliver the message again.
+func feishuDelivers(t *testing.T, conn *dispatcher.EventDispatcher, id, chat, kind, sender, msgType, content string) error {
+	msg := fmt.Sprintf(`{"schema":"2.0","header":{"event_id":"evt_%s","event_type":"im.message.receive_v1","create_time":"1766130000000","app_id":"cli_test","tenant_key":"tk"},"event":{"sender":{"sender_type":"user","sender_id":{"open_id":%q}},"message":{"message_id":%q,"chat_id":%q,"chat_type":%q,"message_type":%q,"content":%q,"mentions":[{"key":"@_user_1"}]}}}`, id, sender, id, chat, kind, msgType, content)
+	_, err := conn.Do(t.Context(), []byte(msg))
+	return err
 }
 
 func startedNothing(t *testing.T, h *Hub, mock *mockFeishuOpenAPI) {

@@ -1528,7 +1528,8 @@ func (h *Hub) botDispatcher(cfg domain.FeishuConfig, botOpenID string, bot *botC
 			}
 			msgType := derefStrPtr(msg.MessageType)
 			text := extractFeishuContentText(msgType, derefStrPtr(msg.Content))
-			_, _ = h.HandleFeishuInbound(evCtx, FeishuInboundEvent{bot: bot, resources: messageResources(msgType, derefStrPtr(msg.Content)),
+			// An error here makes Feishu deliver the message again.
+			_, err := h.HandleFeishuInbound(evCtx, FeishuInboundEvent{bot: bot, resources: messageResources(msgType, derefStrPtr(msg.Content)),
 				ownerBinding: feishuOwnerBinding(owned),
 				MessageID:    derefStrPtr(msg.MessageId),
 				ChatID:       derefStrPtr(msg.ChatId),
@@ -1540,7 +1541,7 @@ func (h *Hub) botDispatcher(cfg domain.FeishuConfig, botOpenID string, bot *botC
 				Text:         text,
 				IsMention:    isMention,
 			})
-			return nil
+			return err
 		}).
 		OnP2MessageRecalledV1(func(evCtx context.Context, event *larkim.P2MessageRecalledV1) error {
 			if event == nil || event.Event == nil {

@@ -45,6 +45,7 @@ type mockFeishuOpenAPI struct {
 	listMessagesItems []map[string]any
 	groups            []map[string]any // what the bot sees under im/v1/chats
 	createFailures    int              // refuse this many direct messages first
+	resourceStatus    int              // answer to downloading an attachment
 }
 
 func newMockFeishuOpenAPI(t *testing.T) *mockFeishuOpenAPI {
@@ -165,6 +166,9 @@ func newMockFeishuOpenAPI(t *testing.T) *mockFeishuOpenAPI {
 				hook(id)
 			}
 			_, _ = fmt.Fprintf(w, `{"code":0,"msg":"ok","data":{"message_id":%q}}`, id)
+
+		case strings.Contains(r.URL.Path, "/resources/") && m.resourceStatus != 0:
+			w.WriteHeader(m.resourceStatus)
 
 		case r.URL.Path == "/open-apis/im/v1/chats":
 			respBytes, _ := json.Marshal(map[string]any{"code": 0, "msg": "ok", "data": map[string]any{"items": m.groups}})

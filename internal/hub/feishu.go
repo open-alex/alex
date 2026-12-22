@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/store"
 )
 
 const (
@@ -946,10 +948,11 @@ func feishuCommandFields(msgType, text string) []string {
 	return nil
 }
 
-func (h *Hub) tryHandleFeishuSlashCommand(ctx context.Context, ev FeishuInboundEvent, cfg domain.FeishuConfig, client FeishuClient) bool {
+// tryHandleFeishuSlashCommand returns what to answer, or "" if ev is no command.
+func (h *Hub) tryHandleFeishuSlashCommand(ctx context.Context, ev FeishuInboundEvent, cfg domain.FeishuConfig) (replyMD string, failure error) {
 	fields := feishuCommandFields(ev.MsgType, ev.Text)
 	if len(fields) == 0 {
-		return false
+		return "", nil
 	}
 	cmd := fields[0]
 	arg := ""
@@ -959,7 +962,6 @@ func (h *Hub) tryHandleFeishuSlashCommand(ctx context.Context, ev FeishuInboundE
 	chatType := strings.ToLower(strings.TrimSpace(ev.ChatType))
 	isP2P := chatType == "p2p" && feishuFromOwner(cfg, ev.SenderID)
 
-	var replyMD string
 	switch cmd {
 	case "/process", "/thinking":
 		if !isP2P {
@@ -976,7 +978,7 @@ func (h *Hub) tryHandleFeishuSlashCommand(ctx context.Context, ev FeishuInboundE
 				on := true
 				cfg.ShowProcess = &on
 				if _, err := h.SaveFeishuConfigWithSecret(ctx, cfg, "", false); err != nil {
-					replyMD = "保存过程显示开关失败：" + err.Error()
+					replyMD, failure = "没保存成："+failureReason(ctx, h, err), err
 				} else {
 					replyMD = "已**开启**过程显示：从你的下一条消息开始生效，正在进行的任务保持原来的显示方式。"
 				}
@@ -984,7 +986,7 @@ func (h *Hub) tryHandleFeishuSlashCommand(ctx context.Context, ev FeishuInboundE
 				off := false
 				cfg.ShowProcess = &off
 				if _, err := h.SaveFeishuConfigWithSecret(ctx, cfg, "", false); err != nil {
-					replyMD = "保存过程显示开关失败：" + err.Error()
+					replyMD, failure = "没保存成："+failureReason(ctx, h, err), err
 				} else {
 					replyMD = "已**关闭**过程显示：从你的下一条消息开始生效，正在进行的任务保持原来的显示方式。"
 				}
@@ -1021,7 +1023,7 @@ func (h *Hub) tryHandleFeishuSlashCommand(ctx context.Context, ev FeishuInboundE
 		if activeTID == "" {
 			replyMD = "当前没有正在执行的任务。"
 		} else if err := h.InterruptThread(ctx, activeTID, activeSID, "feishu /stop command"); err != nil {
-			replyMD = "中断任务失败：" + err.Error()
+			replyMD, failure = "没停下来："+failureReason(ctx, h, err), err
 		} else {
 			replyMD = "已发送中断指令。"
 		}
@@ -1055,26 +1057,8 @@ func (h *Hub) tryHandleFeishuSlashCommand(ctx context.Context, ev FeishuInboundE
 			break
 		}
 		replyMD = "**可用指令**\n- `/process [on|off]`：查看或切换过程卡片显示\n- `/status`：查看连接、节点与默认档位状态\n- `/stop`：中断当前正在执行的任务\n- `/help`：显示本帮助信息"
-
-	default:
-		return false
 	}
-
-	if richCli, ok := client.(FeishuRichClient); ok && h.feishuLive != nil {
-		target := FeishuReplyTarget{
-			ChatID:          ev.ChatID,
-			OriginMessageID: ev.MessageID,
-			ChatType:        chatType,
-			FeishuThreadID:  strings.TrimSpace(ev.ThreadID),
-			WebBaseURL:      h.getPublicHubURL(),
-			LinkOpenMode:    feishuLinkOpenSidebarSemi,
-			Restricted:      !isP2P,
-		}
-		_ = h.feishuLive.DeliverInstantReply(ctx, richCli, target, replyMD, "", "slash-"+ev.MessageID)
-	} else {
-		_ = client.ReplyMessage(ctx, ev.ChatID, ev.MessageID, replyMD)
-	}
-	return true
+	return replyMD, failure
 }
 
 func collectPostText(node any) []string {
@@ -1100,31 +1084,13 @@ func collectPostText(node any) []string {
 	return out
 }
 
-// HandleFeishuInbound processes an inbound @bot or DM Feishu message:
-// - deduplicates by external_msg_id
-// - fetches quoted parent + recent N messages LIVE (never stored in SQLite!)
-// - wraps external context inside random-nonce <external_data> tags
-// - routes into the unified main chat via IntakeSend and records Outbox entry
+// HandleFeishuInbound takes a message in and answers under it, whatever comes of
+// it. It fails only when the message could not be taken in, so that Feishu
+// delivers it again.
 func (h *Hub) HandleFeishuInbound(ctx context.Context, ev FeishuInboundEvent) (SendResult, error) {
 	bot := ev.bot
-	externalID := bot.key(ev.MessageID)
-	persona := ""
-	if bot != nil {
-		if !h.checkBot(bot.scope, bot) || ev.MessageID == "" || ev.ChatID == "" || ev.SenderID == "" || ev.ChatType != "p2p" && ev.ChatType != "group" || ev.ChatType == "p2p" && bot.cfg.OwnerOpenID != ev.SenderID || ev.ChatType == "group" && (!ev.IsMention || !slices.Contains(bot.cfg.AllowedChatIDs, ev.ChatID)) {
-			return SendResult{RouteReason: "bot scope mismatch"}, nil
-		}
-		persona = bot.spec.Persona
-		if _, p, e := h.resolveAgentAndPersona(ctx, "", persona); e != nil || p.Name != persona || domain.ComputeHash(feishuOwnerBinding(bot.cfg), string(p.ID)) != bot.scope {
-			return SendResult{}, fmt.Errorf("bot persona unavailable")
-		}
-		if !h.store.ClaimAction(ctx, "bot-inbound:"+domain.ComputeHash(externalID)) {
-			return SendResult{RouteReason: "duplicate external_msg_id ignored"}, nil
-		}
-	}
-	if ev.MessageID != "" {
-		if _, err := h.store.GetMessageByExternalID(ctx, externalID); err == nil {
-			return SendResult{RouteReason: "duplicate external_msg_id ignored"}, nil
-		}
+	if bot != nil && (!h.checkBot(bot.scope, bot) || ev.MessageID == "" || ev.ChatID == "" || ev.SenderID == "" || ev.ChatType != "p2p" && ev.ChatType != "group" || ev.ChatType == "p2p" && bot.cfg.OwnerOpenID != ev.SenderID || ev.ChatType == "group" && (!ev.IsMention || !slices.Contains(bot.cfg.AllowedChatIDs, ev.ChatID))) {
+		return SendResult{RouteReason: "bot scope mismatch"}, nil
 	}
 	cfg := h.GetFeishuConfig(ctx)
 	if bot != nil {
@@ -1132,46 +1098,75 @@ func (h *Hub) HandleFeishuInbound(ctx context.Context, ev FeishuInboundEvent) (S
 	}
 	ev.ChatType = strings.ToLower(strings.TrimSpace(ev.ChatType))
 	ev.ChatID = strings.TrimSpace(ev.ChatID)
+	ev.ThreadID = strings.TrimSpace(ev.ThreadID)
 	if reason := refuseFeishu(ctx, h, cfg, ev); reason != "" {
 		return SendResult{RouteReason: reason}, nil
 	}
-	client := h.botClient(ctx, bot.scopeID())
-	if client == nil {
-		return SendResult{}, fmt.Errorf("bot unavailable")
+	reply, err := takeFeishuReply(ctx, h, cfg, ev)
+	if errors.Is(err, store.ErrOutboxTaken) {
+		return SendResult{RouteReason: "duplicate external_msg_id ignored"}, nil
 	}
+	if err != nil {
+		feishuLog("消息 %s 没登记上，没有处理: %v", ev.MessageID, err)
+		return SendResult{}, err
+	}
+	res, err := h.startFromFeishu(ctx, cfg, ev, reply)
+	switch {
+	case err != nil:
+		res = reply.fail(ctx, cfg, ev, res, err)
+	case res.RouteAction == "status_reply":
+		// "继续" picks its conversation from these rows. A question about
+		// progress is not one, so the row stays without a conversation.
+		reply.say(ctx, FeishuTurnStateCompleted, res.ThreadID, res.StatusText)
+	default:
+		reply.follow(ctx, cfg, res)
+	}
+	h.bus.Publish("feishu.inbound", map[string]any{
+		"message_id": ev.MessageID,
+		"chat_id":    ev.ChatID,
+		"thread_id":  res.ThreadID,
+	})
+	return res, nil
+}
 
-	if bot == nil && h.tryHandleFeishuSlashCommand(ctx, ev, cfg, client) {
-		return SendResult{RouteReason: "feishu slash command handled"}, nil
+// startFromFeishu does what the message asks for, with everything around it that
+// the model needs to see:
+// - fetches quoted parent + recent N messages LIVE (never stored in SQLite!)
+// - wraps external context inside random-nonce <external_data> tags
+// - routes into the unified main chat via IntakeSend
+// An error means nothing was started. The result may already say so in its own words.
+func (h *Hub) startFromFeishu(ctx context.Context, cfg domain.FeishuConfig, ev FeishuInboundEvent, reply *feishuReply) (SendResult, error) {
+	bot, client, binding := ev.bot, reply.client, reply.route.OwnerScope
+	if client == nil {
+		return SendResult{}, errors.New("机器人正在重新连接，请稍后再发一次")
+	}
+	persona := ""
+	if bot != nil {
+		persona = bot.spec.Persona
+		if _, p, e := h.resolveAgentAndPersona(ctx, "", persona); e != nil || p.Name != persona || domain.ComputeHash(feishuOwnerBinding(bot.cfg), string(p.ID)) != bot.scope {
+			return SendResult{}, errors.New("这个机器人用的角色改过或不在了，请到网页核对后再发一次")
+		}
+	} else if text, err := h.tryHandleFeishuSlashCommand(ctx, ev, cfg); text != "" {
+		return SendResult{RouteAction: "status_reply", RouteReason: "feishu slash command handled", StatusText: text}, err
 	}
 
 	userText := strings.TrimSpace(ev.Text)
 	if ev.MsgType == "audio" || ev.MsgType == "media" {
 		userText = "[飞书语音消息暂未启用 ASR 转写，请发送文字]"
 	}
-
-	binding := ""
-	if bot == nil && ev.ChatType == "p2p" && ev.ChatID != "" && ev.SenderID != "" && ev.SenderID == cfg.OwnerOpenID && ev.ownerBinding == feishuOwnerBinding(cfg) {
-		binding = ev.ownerBinding
-	}
 	if ev.MsgType == "text" && asksIdentity(userText) {
+		// This answer never enters a conversation, so no model gets to read it.
 		answer := "这是群聊，不会披露个人档案。"
 		if ev.ChatType == "p2p" {
 			answer = h.identityAnswer(binding)
 		}
-		return h.replyIdentity(ctx, client, ev, binding, answer)
+		return SendResult{RouteAction: "status_reply", StatusText: answer}, nil
 	}
 	var assets []string
-	if len(ev.resources) > 0 {
-		cli, ok := client.(*OpenLarkFeishuClient)
-		if !ok || len(ev.resources) > 6 || ev.ownerBinding == "" || ev.ownerBinding != feishuOwnerBinding(cfg) {
-			return h.replyIdentity(ctx, client, ev, binding, "无法读取附件，请在本人网页上传，单条最多六个文件。")
-		}
-		for _, part := range ev.resources {
-			id, e := cli.download(ctx, h.assets, ev.MessageID, part)
-			if e != nil {
-				return h.replyIdentity(ctx, client, ev, binding, "附件未全部读取，未派发本次任务。请检查飞书文件权限或从网页重新上传。")
-			}
-			assets = append(assets, id)
+	if len(ev.resources) > 0 || ev.MsgType == "image" || ev.MsgType == "file" {
+		var err error
+		if assets, err = readFeishuAttachments(ctx, h, client, cfg, ev); err != nil {
+			return SendResult{}, err
 		}
 		if userText == "" || ev.MsgType == "image" || ev.MsgType == "file" {
 			userText = "请查看随消息提交的附件。"
@@ -1228,116 +1223,24 @@ func (h *Hub) HandleFeishuInbound(ctx context.Context, ev FeishuInboundEvent) (S
 		prompt += "\n\n" + quoted
 	}
 
-	route := OutboxPayload{BotScope: ev.bot.scopeID(),
-		ChatID: ev.ChatID, ChatType: strings.ToLower(strings.TrimSpace(ev.ChatType)),
-		FeishuThreadID: strings.TrimSpace(ev.ThreadID), ReplyTo: ev.MessageID,
-	}
-	// An unverified event cannot resume a CLI that has seen a private profile.
-	route.OwnerScope = binding
 	chatKey := "main"
-	if route.ChatType != "p2p" || (cfg.Mode == "ws" && binding == "") {
+	if ev.ChatType != "p2p" || (cfg.Mode == "ws" && binding == "") {
 		chatKey = domain.ExternalTrustDomain(ev.ChatID)
 	}
 	if bot != nil {
 		chatKey = domain.ExternalTrustDomain(bot.key(ev.ChatID))
 	}
-	res, err := h.IntakeSend(ctx, SendRequest{PersonaName: persona, AssetIDs: assets,
+	return h.IntakeSend(ctx, SendRequest{PersonaName: persona, AssetIDs: assets,
 		ownerBinding:   binding,
-		feishuRoute:    &route,
+		feishuRoute:    &reply.route,
 		feishuQuoted:   ev.ParentID != "",
 		Channel:        "feishu",
 		ExternalChatID: chatKey,
 		Tier:           cfg.DefaultTier,
 		Prompt:         userText,
 		modelPrompt:    prompt,
-		ExternalMsgID:  externalID,
+		ExternalMsgID:  bot.key(ev.MessageID),
 	})
-	if err != nil {
-		return SendResult{}, err
-	}
-	var outboxEntry domain.OutboxEntry
-	instant, sent := res.RouteAction == "status_reply", false
-	if ev.MessageID != "" {
-		plBytes, _ := json.Marshal(route)
-		thread := res.ThreadID
-		if instant {
-			// "继续" picks its conversation from these rows. A question about
-			// progress is not one.
-			thread = ""
-		}
-		outboxEntry, _ = h.store.CreateOutbox(ctx, domain.OutboxEntry{
-			Channel:        "feishu",
-			ChatID:         res.ChatID,
-			ThreadID:       thread,
-			IdempotencyKey: "feishu-reply-" + ev.bot.key(ev.MessageID),
-			PayloadJSON:    string(plBytes),
-			Status:         "pending",
-		})
-	}
-	if richCli, ok := client.(FeishuRichClient); ok && h.feishuLive != nil {
-		chatType := strings.ToLower(strings.TrimSpace(ev.ChatType))
-		target := FeishuReplyTarget{
-			ChatID:          ev.ChatID,
-			OriginMessageID: ev.MessageID,
-			ChatType:        chatType,
-			ThreadID:        string(res.ThreadID),
-			FeishuThreadID:  strings.TrimSpace(ev.ThreadID),
-			WebBaseURL:      h.getPublicHubURL(),
-			LinkOpenMode:    feishuLinkOpenSidebarSemi,
-			Restricted:      bot != nil || chatType != "p2p",
-		}
-		if instant {
-			sent = h.feishuLive.DeliverInstantReply(ctx, richCli, target, res.StatusText, outboxEntry.ID, outboxEntry.IdempotencyKey) == nil
-		} else {
-			showProcess := cfg.ShowProcessEnabled() && !target.Restricted
-			h.feishuLive.StartTurn(ctx, richCli, res, target, showProcess, outboxEntry.ID)
-		}
-	}
-	if instant && !sent && outboxEntry.ID != "" {
-		// The outbox worker sends it.
-		route.Text = res.StatusText
-		b, _ := json.Marshal(route)
-		_, _ = h.store.UpdateOutboxPayload(ctx, outboxEntry.ID, string(b))
-	}
-	h.bus.Publish("feishu.inbound", map[string]any{
-		"message_id": ev.MessageID,
-		"chat_id":    ev.ChatID,
-		"thread_id":  res.ThreadID,
-	})
-	return res, nil
-}
-
-// Identity answers never enter a native transcript or get attached to an
-// unrelated empty-thread outbox row. Reserve the message ID before sending.
-func (h *Hub) replyIdentity(ctx context.Context, client FeishuClient, ev FeishuInboundEvent, binding, answer string) (SendResult, error) {
-	if ev.ChatID == "" || ev.MessageID == "" {
-		return SendResult{}, fmt.Errorf("missing identity reply destination")
-	}
-	route := OutboxPayload{BotScope: ev.bot.scopeID(), ChatID: ev.ChatID, ChatType: ev.ChatType, ReplyTo: ev.MessageID, OwnerScope: binding, FeishuThreadID: ev.ThreadID}
-	payload, _ := json.Marshal(route)
-	key := "feishu-reply-" + ev.bot.key(ev.MessageID)
-	row, err := h.store.CreateOutbox(ctx, domain.OutboxEntry{Channel: "feishu", IdempotencyKey: key, PayloadJSON: string(payload)})
-	if err != nil {
-		var exists bool
-		if e := h.store.Reader().QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM outbox WHERE idempotency_key=?)", key).Scan(&exists); e == nil && exists {
-			return SendResult{RouteReason: "duplicate external_msg_id ignored"}, nil
-		}
-		return SendResult{}, err
-	}
-	if rich, ok := client.(FeishuRichClient); ok && h.feishuLive != nil {
-		tgt := FeishuReplyTarget{ChatID: ev.ChatID, ChatType: ev.ChatType, OriginMessageID: ev.MessageID, FeishuThreadID: ev.ThreadID, Restricted: ev.bot != nil || ev.ChatType != "p2p"}
-		err = h.feishuLive.DeliverInstantReply(ctx, rich, tgt, answer, row.ID, key)
-	} else {
-		err = client.ReplyMessage(ctx, ev.ChatID, ev.MessageID, answer)
-		if err == nil {
-			_, err = h.store.UpdateOutboxStatus(ctx, row.ID, "sent", 0)
-		}
-	}
-	if err != nil {
-		_, _ = h.store.UpdateOutboxStatus(context.WithoutCancel(ctx), row.ID, "needs_review", 0)
-		return SendResult{}, err
-	}
-	return SendResult{RouteAction: "status_reply", StatusText: answer}, nil
 }
 
 // HandleFeishuRecall masks recalled message text in SQLite & FTS5 and broadcasts "message.recalled".

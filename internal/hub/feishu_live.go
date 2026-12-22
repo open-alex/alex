@@ -112,18 +112,16 @@ func (m *feishuLiveManager) Stop() {
 }
 
 // DeliverInstantReply sends a static Schema 2.0 reply card immediately (e.g. status_reply)
-// and sets the DONE emoji reaction. Returns nil only when confirmed delivered.
-func (m *feishuLiveManager) DeliverInstantReply(ctx context.Context, client FeishuRichClient, target FeishuReplyTarget, markdown string, outboxID domain.OutboxID, idemKey string) error {
-	if client == nil {
-		return nil
-	}
+// and marks the original message as done or failed. Returns nil only when confirmed delivered.
+func (m *feishuLiveManager) DeliverInstantReply(ctx context.Context, client FeishuRichClient, target FeishuReplyTarget, state FeishuTurnState, markdown, idemKey string) error {
+	defer m.reactions.Forget(target.OriginMessageID)
 	webURL := ""
 	if !target.Restricted && target.WebBaseURL != "" && target.ThreadID != "" {
 		webURL = strings.TrimRight(target.WebBaseURL, "/") + "/c/" + target.ThreadID
 	}
 	cards := BuildFeishuReplyCards(FeishuReplyCardInput{
 		Markdown:   markdown,
-		State:      FeishuTurnStateCompleted,
+		State:      state,
 		WebURL:     webURL,
 		ChatType:   target.ChatType,
 		Visibility: target.Visibility,
@@ -133,15 +131,12 @@ func (m *feishuLiveManager) DeliverInstantReply(ctx context.Context, client Feis
 		LinkOpenMode: target.LinkOpenMode,
 	})
 	_, err := client.SendReplyCards(ctx, target, cards, idemKey)
-	if err != nil {
-		m.reactions.SetState(ctx, client, target.OriginMessageID, FeishuReactionFailed)
-		return err
+	reaction := FeishuReactionDone
+	if err != nil || state == FeishuTurnStateFailed {
+		reaction = FeishuReactionFailed
 	}
-	m.reactions.SetState(ctx, client, target.OriginMessageID, FeishuReactionDone)
-	if outboxID != "" {
-		_, _ = m.hub.store.UpdateOutboxStatus(ctx, outboxID, "sent", 0)
-	}
-	return nil
+	m.reactions.SetState(ctx, client, target.OriginMessageID, reaction)
+	return err
 }
 
 // StartTurn registers an active Feishu live turn and launches its background lifecycle goroutine.

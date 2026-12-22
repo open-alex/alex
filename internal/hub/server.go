@@ -692,7 +692,7 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 	if ag.Name == h.cfg.DefaultAgent && (ownerDM || ownerBrowser) {
 		v, e := h.latestInstructions(ctx)
 		if e != nil {
-			return SendResult{}, fmt.Errorf("读取全局指令失败: %w", e)
+			return SendResult{}, fmt.Errorf("没读到你的全局指令，请到网页设置里看一眼（%w）", e)
 		}
 		if (ownerDM && v.Feishu && v.OwnerScope == req.ownerBinding) || (ownerBrowser && v.Web) {
 			if rules = v.Markdown; rules != "" {

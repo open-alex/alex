@@ -811,6 +811,10 @@ func (s *Store) RecordTriggerExecution(ctx context.Context, id domain.TriggerID,
 	return err
 }
 
+var ErrOutboxTaken = errors.New("outbox key already has a row")
+
+// CreateOutbox returns ErrOutboxTaken when the key was used before, so of two
+// callers with the same key only one goes on.
 func (s *Store) CreateOutbox(ctx context.Context, o domain.OutboxEntry) (domain.OutboxEntry, error) {
 	if o.ID == "" {
 		o.ID = domain.OutboxID(domain.NewID("obx"))
@@ -825,13 +829,25 @@ func (s *Store) CreateOutbox(ctx context.Context, o domain.OutboxEntry) (domain.
 	if o.Status == "" {
 		o.Status = "pending"
 	}
-	_, err := s.writer.ExecContext(ctx,
+	res, err := s.writer.ExecContext(ctx,
 		`INSERT INTO outbox(id, channel, chat_id, thread_id, idempotency_key, payload_json, status, retry_count, created_at, updated_at)
-		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(idempotency_key) DO NOTHING`,
 		string(o.ID), o.Channel, string(o.ChatID), string(o.ThreadID), o.IdempotencyKey, o.PayloadJSON,
 		o.Status, o.RetryCount, o.CreatedAt.UTC().Format(time.RFC3339Nano), o.UpdatedAt.UTC().Format(time.RFC3339Nano),
 	)
-	return o, err
+	if err != nil {
+		return o, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return o, ErrOutboxTaken
+	}
+	return o, nil
+}
+
+// LinkOutbox ties the row that answers a message to the conversation it started.
+func (s *Store) LinkOutbox(ctx context.Context, id domain.OutboxID, chat domain.ChatID, thread domain.ThreadID) error {
+	_, err := s.writer.ExecContext(ctx, `UPDATE outbox SET chat_id=?, thread_id=? WHERE id=?`, string(chat), string(thread), string(id))
+	return err
 }
 
 // UpdateOutboxStatus updates status and retry_count ONLY when the row is currently 'pending'.

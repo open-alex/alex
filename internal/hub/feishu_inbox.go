@@ -1,0 +1,118 @@
+package hub
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"github.com/open-alex/alex/internal/domain"
+)
+
+// feishuReply is the one row that answers a Feishu message. Taking it comes
+// before all other work, so another copy of the message finds it taken.
+type feishuReply struct {
+	h      *Hub
+	client FeishuClient // nil while an extra bot reconnects
+	id     domain.OutboxID
+	key    string
+	route  OutboxPayload
+	target FeishuReplyTarget
+}
+
+func takeFeishuReply(ctx context.Context, h *Hub, cfg domain.FeishuConfig, ev FeishuInboundEvent) (*feishuReply, error) {
+	if ev.MessageID == "" || ev.ChatID == "" {
+		return nil, errors.New("飞书消息没有编号")
+	}
+	r := &feishuReply{h: h, client: h.botClient(ctx, ev.bot.scopeID()), key: "feishu-reply-" + ev.bot.key(ev.MessageID),
+		route: OutboxPayload{BotScope: ev.bot.scopeID(), ChatID: ev.ChatID, ChatType: ev.ChatType, FeishuThreadID: ev.ThreadID, ReplyTo: ev.MessageID},
+		target: FeishuReplyTarget{
+			ChatID:          ev.ChatID,
+			OriginMessageID: ev.MessageID,
+			ChatType:        ev.ChatType,
+			FeishuThreadID:  ev.ThreadID,
+			WebBaseURL:      h.getPublicHubURL(),
+			LinkOpenMode:    feishuLinkOpenSidebarSemi,
+			Restricted:      ev.bot != nil || ev.ChatType != "p2p",
+		}}
+	// An unverified event cannot resume a CLI that has seen a private profile.
+	if ev.bot == nil && ev.ChatType == "p2p" && ev.SenderID != "" && ev.SenderID == cfg.OwnerOpenID && ev.ownerBinding == feishuOwnerBinding(cfg) {
+		r.route.OwnerScope = ev.ownerBinding
+	}
+	payload, err := json.Marshal(r.route)
+	if err != nil {
+		return nil, err
+	}
+	row, err := h.store.CreateOutbox(ctx, domain.OutboxEntry{Channel: "feishu", IdempotencyKey: r.key, PayloadJSON: string(payload)})
+	r.id = row.ID
+	return r, err
+}
+
+// follow shows the work that was started and answers when it ends.
+func (r *feishuReply) follow(ctx context.Context, cfg domain.FeishuConfig, res SendResult) {
+	if err := r.h.store.LinkOutbox(context.WithoutCancel(ctx), r.id, res.ChatID, res.ThreadID); err != nil {
+		feishuLog("消息 %s 没有关联到对话 %s: %v", r.route.ReplyTo, res.ThreadID, err)
+	}
+	if rich, ok := r.client.(FeishuRichClient); ok {
+		r.target.ThreadID = string(res.ThreadID)
+		r.h.feishuLive.StartTurn(ctx, rich, res, r.target, cfg.ShowProcessEnabled() && !r.target.Restricted, r.id)
+	}
+}
+
+// say answers right away. What does not get through stays in the row for the
+// outbox worker to send again.
+func (r *feishuReply) say(ctx context.Context, state FeishuTurnState, thread domain.ThreadID, text string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
+	defer cancel()
+	err := errors.New("机器人没有连上")
+	if rich, ok := r.client.(FeishuRichClient); ok {
+		r.target.ThreadID = string(thread)
+		err = r.h.feishuLive.DeliverInstantReply(ctx, rich, r.target, state, text, r.key)
+	} else if r.client != nil {
+		err = r.client.ReplyMessage(ctx, r.route.ChatID, r.route.ReplyTo, text)
+	}
+	if err == nil {
+		_, err = r.h.store.UpdateOutboxStatus(ctx, r.id, "sent", 0)
+	} else {
+		feishuLog("消息 %s 的回复没有送到，稍后再送: %v", r.route.ReplyTo, err)
+		r.route.Text = text
+		payload, _ := json.Marshal(r.route)
+		_, err = r.h.store.UpdateOutboxPayload(ctx, r.id, string(payload))
+	}
+	if err != nil {
+		feishuLog("消息 %s 的回复没记下来: %v", r.route.ReplyTo, err)
+	}
+}
+
+// fail answers a message that started nothing. A group only learns that; the
+// reason goes to the owner in private.
+func (r *feishuReply) fail(ctx context.Context, cfg domain.FeishuConfig, ev FeishuInboundEvent, res SendResult, cause error) SendResult {
+	feishuLog("消息 %s 没有处理成功: %v", ev.MessageID, cause)
+	if res.StatusText == "" {
+		res.StatusText = "没发出去：" + failureReason(ctx, r.h, cause)
+	}
+	if ev.ChatType != "p2p" {
+		reason := feishuGroupLabel(ctx, r.h, ev.ChatID, time.Minute) + "里 @ 我的一条消息没有处理成功：「" + feishuPlainInMD(ev.preview()) + "」\n\n" + res.StatusText
+		res.StatusText = "这条没有处理成功，请稍后再试。"
+		if err := r.tellOwner(ctx, cfg, reason); err == nil {
+			res.StatusText = "这条没有处理成功，已转告本人。"
+		} else {
+			feishuLog("没能转告本人: %v", err)
+		}
+	}
+	res.RouteAction = "not_started"
+	r.say(ctx, FeishuTurnStateFailed, res.ThreadID, res.StatusText)
+	return res
+}
+
+func (r *feishuReply) tellOwner(ctx context.Context, cfg domain.FeishuConfig, text string) error {
+	rich, ok := r.client.(FeishuRichClient)
+	if !ok || cfg.OwnerOpenID == "" {
+		return errors.New("没有能私聊本人的机器人")
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	card := BuildFeishuReplyCards(FeishuReplyCardInput{ChatType: "p2p", Markdown: text}, FeishuCardLinkOptions{WebBaseURL: r.target.WebBaseURL, Brand: cfg.Brand})[0]
+	_, err := rich.SendInteractiveCard(ctx, FeishuReplyTarget{ChatID: "open_id:" + cfg.OwnerOpenID, ChatType: "p2p"}, card, r.key+":owner")
+	return err
+}

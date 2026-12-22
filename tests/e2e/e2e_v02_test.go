@@ -70,7 +70,7 @@ func TestScenariosV02(t *testing.T) {
 		}
 
 		// G23: inbound @bot message pulls parent + recent N live, wraps with nonce & escapes forged closing tag.
-		res, err := sb.Hub.HandleFeishuInbound(sb.Ctx, hub.FeishuInboundEvent{
+		said := hub.FeishuInboundEvent{
 			MessageID: "om_in_1",
 			ChatID:    "oc_group1",
 			ChatType:  "p2p",
@@ -79,7 +79,8 @@ func TestScenariosV02(t *testing.T) {
 			MsgType:   "text",
 			Text:      "Summarize recall_secret_token_777",
 			IsMention: true,
-		})
+		}
+		res, err := sb.Hub.HandleFeishuInbound(sb.Ctx, said)
 		if err != nil {
 			t.Fatalf("HandleFeishuInbound: %v", err)
 		}
@@ -107,11 +108,7 @@ func TestScenariosV02(t *testing.T) {
 		}
 
 		// Duplicate external_msg_id must be ignored.
-		dup, err := sb.Hub.HandleFeishuInbound(sb.Ctx, hub.FeishuInboundEvent{
-			MessageID: "om_in_1",
-			ChatID:    "oc_group1",
-			Text:      "duplicate",
-		})
+		dup, err := sb.Hub.HandleFeishuInbound(sb.Ctx, said)
 		if err != nil || !strings.Contains(dup.RouteReason, "duplicate") {
 			t.Fatalf("expected duplicate ignored, got %+v err=%v", dup, err)
 		}
