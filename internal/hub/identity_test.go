@@ -37,6 +37,7 @@ func TestFeishuOwnerIdentityDispatch(t *testing.T) {
 	h, _ := setupFeishuHubWithDispatch(t, mock, false, commands)
 	defer h.StopFeishu(context.Background())
 	h.cfg.HomeDir = t.TempDir()
+	openFeishuGroup(t, h, "oc_group")
 	cfg := h.GetFeishuConfig(ctx)
 	binding := feishuOwnerBinding(cfg)
 	putTestProfile(t, h.cfg.HomeDir, binding, "称呼：林舟。偏好：结论先行。")

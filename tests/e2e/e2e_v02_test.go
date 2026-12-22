@@ -65,11 +65,15 @@ func TestScenariosV02(t *testing.T) {
 		}))
 		defer mockFeishu.Close()
 		sb.Hub.SetFeishuClient(&hub.HTTPFeishuClient{BaseURL: mockFeishu.URL})
+		if _, err := sb.Hub.UpdateFeishuConfig(sb.Ctx, domain.FeishuConfig{Mode: "lark_cli", OwnerOpenID: "ou_owner"}); err != nil {
+			t.Fatal(err)
+		}
 
 		// G23: inbound @bot message pulls parent + recent N live, wraps with nonce & escapes forged closing tag.
 		res, err := sb.Hub.HandleFeishuInbound(sb.Ctx, hub.FeishuInboundEvent{
 			MessageID: "om_in_1",
 			ChatID:    "oc_group1",
+			ChatType:  "p2p",
 			ParentID:  "om_parent",
 			SenderID:  "ou_owner",
 			MsgType:   "text",

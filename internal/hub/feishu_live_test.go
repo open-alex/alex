@@ -43,6 +43,8 @@ type mockFeishuOpenAPI struct {
 	cardSeqs          []int
 	elementSeqs       []int
 	listMessagesItems []map[string]any
+	groups            []map[string]any // what the bot sees under im/v1/chats
+	createFailures    int              // refuse this many direct messages first
 }
 
 func newMockFeishuOpenAPI(t *testing.T) *mockFeishuOpenAPI {
@@ -164,11 +166,25 @@ func newMockFeishuOpenAPI(t *testing.T) *mockFeishuOpenAPI {
 			}
 			_, _ = fmt.Fprintf(w, `{"code":0,"msg":"ok","data":{"message_id":%q}}`, id)
 
+		case r.URL.Path == "/open-apis/im/v1/chats":
+			respBytes, _ := json.Marshal(map[string]any{"code": 0, "msg": "ok", "data": map[string]any{"items": m.groups}})
+			_, _ = w.Write(respBytes)
+
 		case r.URL.Path == "/open-apis/im/v1/messages" && r.Method == http.MethodPost:
 			var reqBody struct {
 				UUID string `json:"uuid"`
 			}
 			_ = json.Unmarshal(raw, &reqBody)
+			m.mu.Lock()
+			refuse := m.createFailures > 0
+			if refuse {
+				m.createFailures--
+			}
+			m.mu.Unlock()
+			if refuse {
+				_, _ = w.Write([]byte(`{"code":230013,"msg":"bot not available to this user"}`))
+				return
+			}
 			if len(reqBody.UUID) > 50 {
 				w.WriteHeader(http.StatusBadRequest)
 				_, _ = fmt.Fprintf(w, `{"code":99992402,"msg":"uuid length %d exceeds 50"}`, len(reqBody.UUID))
@@ -237,6 +253,16 @@ func waitForCondition(t *testing.T, timeout time.Duration, fn func() bool, msg s
 		time.Sleep(15 * time.Millisecond)
 	}
 	t.Fatalf("timeout waiting for %s", msg)
+}
+
+// openFeishuGroup is what the owner's switch on the channel page saves.
+func openFeishuGroup(t *testing.T, h *Hub, chatID string) {
+	t.Helper()
+	cfg := h.GetFeishuConfig(t.Context())
+	cfg.AllowedChatIDs = append(cfg.AllowedChatIDs, chatID)
+	if _, err := h.UpdateFeishuConfig(t.Context(), cfg); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func setupFeishuLiveHub(t *testing.T, mock *mockFeishuOpenAPI, showProcess bool) (*Hub, *OpenLarkFeishuClient) {
@@ -668,6 +694,7 @@ func TestFeishuLiveDeliveryFailureFallsBackToOutbox(t *testing.T) {
 	mock.replyErrByMsgID["om_origin_outbox"] = 230002 // fail initial reply (and perm denied prevents create fallback)
 	h, _ := setupFeishuLiveHub(t, mock, false)
 	defer h.StopFeishu(ctx)
+	openFeishuGroup(t, h, "oc_chat_ob")
 
 	res, err := h.HandleFeishuInbound(ctx, FeishuInboundEvent{
 		MessageID: "om_origin_outbox",
@@ -833,6 +860,7 @@ func TestFeishuLiveGroupApprovalCallbackScrubsWebURL(t *testing.T) {
 	mock := newMockFeishuOpenAPI(t)
 	h, _ := setupFeishuLiveHub(t, mock, true)
 	defer h.StopFeishu(ctx)
+	openFeishuGroup(t, h, "oc_chat_grp")
 
 	res, err := h.HandleFeishuInbound(ctx, FeishuInboundEvent{
 		MessageID: "om_origin_grp",
@@ -1032,6 +1060,7 @@ func TestFeishuSlashCommandsProcessToggle(t *testing.T) {
 	mock := newMockFeishuOpenAPI(t)
 	h, cli := setupFeishuLiveHub(t, mock, false)
 	defer h.StopFeishu(ctx)
+	openFeishuGroup(t, h, "oc_slash")
 
 	// Default ShowProcessEnabled() must be false when ShowProcess is nil.
 	var nilCfg domain.FeishuConfig

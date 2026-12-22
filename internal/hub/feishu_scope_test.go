@@ -3,10 +3,14 @@ package hub
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher"
+	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 )
@@ -92,5 +96,192 @@ func TestFeishuScopedGroupDispatch(t *testing.T) {
 	}
 	if got := call("alex_im_search", `{"query":"release"}`); got.Allowed {
 		t.Fatal("new turn reset narrower ceiling")
+	}
+}
+
+// feishuSays delivers a message the way the long connection does.
+func feishuSays(t *testing.T, conn *dispatcher.EventDispatcher, id, chat, kind, sender, text string) {
+	t.Helper()
+	content, _ := json.Marshal(map[string]string{"text": text})
+	msg := fmt.Sprintf(`{"schema":"2.0","header":{"event_id":"evt_%s","event_type":"im.message.receive_v1","create_time":"1766130000000","app_id":"cli_test","tenant_key":"tk"},"event":{"sender":{"sender_type":"user","sender_id":{"open_id":%q}},"message":{"message_id":%q,"chat_id":%q,"chat_type":%q,"message_type":"text","content":%q,"mentions":[{"key":"@_user_1"}]}}}`, id, sender, id, chat, kind, content)
+	if _, err := conn.Do(t.Context(), []byte(msg)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func startedNothing(t *testing.T, h *Hub, mock *mockFeishuOpenAPI) {
+	t.Helper()
+	if list, err := h.store.ListThreads(t.Context(), 10); err != nil || len(list) != 0 {
+		t.Fatalf("started %d conversations: %v", len(list), err)
+	}
+	for _, c := range mock.snapshotCalls() {
+		if strings.HasSuffix(c.Path, "/reply") || strings.HasSuffix(c.Path, "/reactions") {
+			t.Fatalf("answered in the chat: %s %s", c.Path, c.Body)
+		}
+	}
+}
+
+func TestFeishuClosedGroupTellsOnlyTheOwnerOnce(t *testing.T) {
+	mock := newMockFeishuOpenAPI(t)
+	mock.groups = []map[string]any{{"chat_id": "oc_ops", "name": "发布值班"}, {"chat_id": "oc_new", "name": "新来的群"}}
+	mock.createFailures = 1
+	h, _ := setupFeishuHubWithDispatch(t, mock, false, nil)
+	defer h.StopFeishu(context.Background())
+	conn := h.buildOpenLarkEventDispatcher(h.GetFeishuConfig(t.Context()), "")
+
+	told := func() (sent []string) {
+		for _, c := range mock.snapshotCalls() {
+			if c.Method == http.MethodPost && c.Path == "/open-apis/im/v1/messages" {
+				if !strings.Contains(c.Body, `"receive_id":"ou_owner"`) {
+					t.Fatalf("told someone else: %s", c.Body)
+				}
+				sent = append(sent, c.Body)
+			}
+		}
+		return sent
+	}
+	// The first reminder does not get through, so the next mention tries again.
+	for i := range 4 {
+		feishuSays(t, conn, fmt.Sprintf("om_ops_%d", i), "oc_ops", "group", "ou_colleague", "帮我把发布分支推一下")
+	}
+	startedNothing(t, h, mock)
+	if sent := told(); len(sent) != 2 || !strings.Contains(sent[1], "发布值班") || !strings.Contains(sent[1], "alex.example.com%2Fchannels") {
+		t.Fatalf("want one failed and one delivered reminder naming the group and linking the switch, got %q", sent)
+	}
+	feishuSays(t, conn, "om_new", "oc_new", "group", "ou_colleague", "你好")
+	startedNothing(t, h, mock)
+	if sent := told(); len(sent) != 3 || !strings.Contains(sent[2], "新来的群") {
+		t.Fatalf("another group needs its own reminder, got %q", sent)
+	}
+
+	cfg := h.GetFeishuConfig(t.Context())
+	cfg.AllowedChatIDs = []string{"oc_ops"}
+	if _, err := h.UpdateFeishuConfig(t.Context(), cfg); err != nil {
+		t.Fatal(err)
+	}
+	feishuSays(t, conn, "om_open", "oc_ops", "group", "ou_colleague", "发布到哪一步了")
+	list, err := h.store.ListThreads(t.Context(), 10)
+	if err != nil || len(list) != 1 {
+		t.Fatalf("an open group must be answered, got %d: %v", len(list), err)
+	}
+	if chat, err := h.store.GetChat(t.Context(), list[0].ChatID); err != nil || chat.TrustDomain != "ext:oc_ops" {
+		t.Fatalf("an open group is still an outside chat: %+v %v", chat, err)
+	}
+}
+
+func TestFeishuAnswersOnlyTheOwnerPrivately(t *testing.T) {
+	for name, tc := range map[string]struct {
+		mode, owner, kind, sender string
+		answered                  bool
+	}{
+		"本人私聊":             {"ws", "ou_owner", "p2p", "ou_owner", true},
+		"陌生人私聊":            {"ws", "ou_owner", "p2p", "ou_stranger", false},
+		"没有发送人":            {"ws", "ou_owner", "p2p", "", false},
+		"lark-cli 本人私聊":    {"lark_cli", "ou_owner", "p2p", "ou_owner", true},
+		"lark-cli 陌生人私聊":   {"lark_cli", "ou_owner", "p2p", "ou_stranger", false},
+		"没填本人编号":           {"ws", "", "p2p", "ou_owner", false},
+		"没填本人编号也没有发送人":     {"ws", "", "p2p", "", false},
+		"lark-cli 没填本人编号":  {"lark_cli", "", "p2p", "ou_owner", false},
+		"沙箱不核对本人":          {"http", "", "p2p", "ou_anyone", true},
+		"沙箱填了本人就核对":        {"http", "ou_owner", "p2p", "ou_stranger", false},
+		"没写聊天类型":           {"ws", "ou_owner", "", "ou_owner", false},
+		"飞书以后新增的聊天类型":      {"ws", "ou_owner", "topic_group", "ou_owner", false},
+		"lark-cli 新增的聊天类型": {"lark_cli", "ou_owner", "topic_group", "ou_owner", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := t.Context()
+			mock := newMockFeishuOpenAPI(t)
+			h, _ := setupFeishuHubWithDispatch(t, mock, false, nil)
+			defer h.StopFeishu(context.Background())
+			cfg := h.GetFeishuConfig(ctx)
+			cfg.Mode, cfg.OwnerOpenID, cfg.BaseURL = tc.mode, tc.owner, mock.srv.URL
+			if _, err := h.UpdateFeishuConfig(ctx, cfg); err != nil {
+				t.Fatal(err)
+			}
+			say := func(id, text string) SendResult {
+				res, err := h.HandleFeishuInbound(ctx, FeishuInboundEvent{MessageID: id, ChatID: "oc_dm", ChatType: tc.kind, SenderID: tc.sender, MsgType: "text", Text: text})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return res
+			}
+			say("om_cmd", "/process on")
+			if got := h.GetFeishuConfig(ctx).ShowProcessEnabled(); got != tc.answered {
+				t.Fatalf("/process on changed the setting: %v", got)
+			}
+			if res := say("om_ask", "列一下仓库"); (res.ThreadID != "") != tc.answered {
+				t.Fatalf("dispatched %q", res.ThreadID)
+			}
+			if !tc.answered {
+				startedNothing(t, h, mock)
+			}
+		})
+	}
+}
+
+func TestFeishuWithoutOwnerRefusesButtonsUntilFilledIn(t *testing.T) {
+	ctx := t.Context()
+	mock := newMockFeishuOpenAPI(t)
+	h, _ := setupFeishuHubWithDispatch(t, mock, false, nil)
+	defer h.StopFeishu(context.Background())
+	res, err := h.HandleFeishuInbound(ctx, FeishuInboundEvent{MessageID: "om_apr", ChatID: "oc_dm", ChatType: "p2p", SenderID: "ou_owner", MsgType: "text", Text: "清理一下目录"})
+	if err != nil || res.SessionID == "" {
+		t.Fatal(res, err)
+	}
+	h.handleNodeEvent(ctx, protocol.NodeEventParams{SessionID: res.SessionID, EventType: protocol.EventApprovalRequested, Payload: json.RawMessage(`{"approval_id":"apr_1","kind":"tool_permission","payload":"{\"command\":\"rm -rf build\"}"}`)})
+	click := func(operator string) string {
+		t.Helper()
+		resp, err := h.handleFeishuCardAction(ctx, &callback.CardActionTriggerEvent{Event: &callback.CardActionTriggerRequest{
+			Operator: &callback.Operator{OpenID: operator},
+			Action:   &callback.CallBackAction{Value: map[string]any{"action": "approval_resolve", "approval_id": "apr_1", "decision": "approve"}},
+		}})
+		if err != nil || resp.Toast == nil {
+			t.Fatal(resp, err)
+		}
+		apr, err := h.lookupApproval(ctx, "apr_1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp.Toast.Type + " " + string(apr.Status)
+	}
+	setOwner := func(id string) {
+		t.Helper()
+		cfg := h.GetFeishuConfig(ctx)
+		cfg.OwnerOpenID = id
+		if _, err := h.UpdateFeishuConfig(ctx, cfg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setOwner("")
+	for _, who := range []string{"ou_stranger", "ou_owner", ""} {
+		if got := click(who); got != "error pending" {
+			t.Fatalf("%q approved without a known owner: %s", who, got)
+		}
+	}
+	setOwner("ou_owner")
+	if got := click("ou_owner"); got != "success approved" {
+		t.Fatal(got)
+	}
+}
+
+func TestFeishuOpenedChatOfUnknownTypeIsStillOutside(t *testing.T) {
+	ctx := t.Context()
+	h, _ := setupFeishuHubWithDispatch(t, newMockFeishuOpenAPI(t), false, nil)
+	defer h.StopFeishu(context.Background())
+	cfg := h.GetFeishuConfig(ctx)
+	cfg.Mode, cfg.AllowedChatIDs = "lark_cli", []string{"oc_topic"}
+	if _, err := h.UpdateFeishuConfig(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	res, err := h.HandleFeishuInbound(ctx, FeishuInboundEvent{MessageID: "om_topic", ChatID: "oc_topic", ChatType: "topic_group", SenderID: "ou_colleague", MsgType: "text", Text: "列一下仓库", IsMention: true})
+	if err != nil || res.ThreadID == "" {
+		t.Fatal(res, err)
+	}
+	chat, err := h.store.GetChat(ctx, res.ChatID)
+	if err != nil || chat.TrustDomain != "ext:oc_topic" {
+		t.Fatalf("treated as the owner's own chat: %+v %v", chat, err)
+	}
+	if sess, err := h.store.GetSession(ctx, res.SessionID); err != nil || sess.PermissionMode != domain.PermPlan {
+		t.Fatalf("got the owner's permissions: %s %v", sess.PermissionMode, err)
 	}
 }

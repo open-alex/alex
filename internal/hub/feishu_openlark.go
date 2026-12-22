@@ -490,6 +490,33 @@ func (c *OpenLarkFeishuClient) SendDMCard(ctx context.Context, openID string, ca
 	return err
 }
 
+// GroupNames lists the groups the bot is in. Feishu never includes private chats.
+func (c *OpenLarkFeishuClient) GroupNames(ctx context.Context) (map[string]string, error) {
+	names := map[string]string{}
+	for page := ""; ; {
+		req := larkim.NewListChatReqBuilder().PageSize(100)
+		if page != "" {
+			req.PageToken(page)
+		}
+		resp, err := c.client.Im.Chat.List(ctx, req.Build())
+		if err != nil {
+			return nil, err
+		}
+		if !resp.Success() {
+			return nil, newFeishuAPIError("list chats", resp.ApiResp, resp.Code, resp.Msg)
+		}
+		if resp.Data == nil {
+			return names, nil
+		}
+		for _, chat := range resp.Data.Items {
+			names[derefStrPtr(chat.ChatId)] = derefStrPtr(chat.Name)
+		}
+		if page = derefStrPtr(resp.Data.PageToken); page == "" || resp.Data.HasMore == nil || !*resp.Data.HasMore {
+			return names, nil
+		}
+	}
+}
+
 func (c *OpenLarkFeishuClient) replyMessageWithRetry(ctx context.Context, replyToMsgID, msgType, contentJSON, uuid string, replyInThread bool) (string, error) {
 	return withFeishuRetry(ctx, func() (string, error) {
 		bodyBuilder := larkim.NewReplyMessageReqBodyBuilder().
@@ -1191,13 +1218,12 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 	if event.Event.Operator != nil {
 		operatorOpenID = strings.TrimSpace(event.Event.Operator.OpenID)
 	}
-	if cfg.OwnerOpenID != "" && operatorOpenID != cfg.OwnerOpenID {
-		return &callback.CardActionTriggerResponse{
-			Toast: &callback.Toast{
-				Type:    "error",
-				Content: "仅应用所有者可执行此操作",
-			},
-		}, nil
+	if !feishuFromOwner(cfg, operatorOpenID) {
+		why := "仅应用所有者可执行此操作"
+		if cfg.OwnerOpenID == "" {
+			why = "还没填本人的飞书账号，请到网页「渠道」页填写"
+		}
+		return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "error", Content: why}}, nil
 	}
 
 	val := event.Event.Action.Value
@@ -1492,10 +1518,7 @@ func (h *Hub) botDispatcher(cfg domain.FeishuConfig, botOpenID string, bot *botC
 			msg := event.Event.Message
 			chatType := strings.ToLower(derefStrPtr(msg.ChatType))
 			isMention := feishuMentionsBot(msg.Mentions, botOpenID)
-			if chatType == "group" && !isMention {
-				return nil
-			}
-			if chatType == "p2p" && cfg.OwnerOpenID != "" && senderOpenID != cfg.OwnerOpenID {
+			if chatType != "p2p" && !isMention {
 				return nil
 			}
 			msgType := derefStrPtr(msg.MessageType)

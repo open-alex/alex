@@ -614,6 +614,7 @@ func TestVerifiedOwnerBinding(t *testing.T) {
 func TestOtherSendersInFeishuAndDeliveryScope(t *testing.T) {
 	h, cmds := ownerSite(t)
 	ctx := t.Context()
+	openFeishuGroup(t, h, "oc_group")
 	cfg := h.GetFeishuConfig(ctx)
 	dm := feishuOwnerBinding(cfg)
 	_, per, err := h.EnsureDefaults(ctx)
@@ -638,6 +639,12 @@ func TestOtherSendersInFeishuAndDeliveryScope(t *testing.T) {
 	} {
 		tc.ev.MessageID, tc.ev.MsgType, tc.ev.Text = "om_"+tc.name, "text", "怎么样了"
 		res, e := h.HandleFeishuInbound(ctx, tc.ev)
+		if tc.ev.SenderID != "ou_owner" {
+			if e != nil || res.StatusText != "" || res.ThreadID != "" {
+				t.Errorf("%s: %+v %v", tc.name, res, e)
+			}
+			continue
+		}
 		if e != nil || res.StatusText == "" || strings.Contains(res.StatusText, privateGoal) != tc.want {
 			t.Errorf("%s: %+v %v", tc.name, res, e)
 		}

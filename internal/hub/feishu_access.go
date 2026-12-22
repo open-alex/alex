@@ -1,0 +1,113 @@
+package hub
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"slices"
+	"time"
+
+	"github.com/open-alex/alex/internal/domain"
+)
+
+// feishuKnowsOwner is false until the owner's account is filled in. The HTTP
+// sandbox has no real senders, so it goes without one.
+func feishuKnowsOwner(cfg domain.FeishuConfig) bool {
+	return cfg.OwnerOpenID != "" || cfg.Mode == "http"
+}
+
+func feishuFromOwner(cfg domain.FeishuConfig, sender string) bool {
+	return feishuKnowsOwner(cfg) && (cfg.OwnerOpenID == "" || sender == cfg.OwnerOpenID)
+}
+
+func feishuLog(format string, args ...any) {
+	fmt.Fprintf(os.Stderr, "alex feishu: "+format+"\n", args...)
+}
+
+// refuseFeishu is the gate for every message, whichever way it came in. It
+// returns why the bot stays silent, or "" to go on.
+func refuseFeishu(ctx context.Context, h *Hub, cfg domain.FeishuConfig, ev FeishuInboundEvent) string {
+	if ev.ChatType == "p2p" {
+		if feishuFromOwner(cfg, ev.SenderID) {
+			return ""
+		}
+		if feishuKnowsOwner(cfg) {
+			feishuLog("没有回答一条私聊，发送人 %s 不是填写的本人账号", ev.SenderID)
+		} else {
+			feishuLog("没有回答一条私聊，因为没填本人的飞书账号。请到网页「渠道」页填写。")
+		}
+		return "private message not from the owner"
+	}
+	// Topic groups, and any chat type Feishu adds later, follow the group rule.
+	if ev.ChatID != "" && slices.Contains(cfg.AllowedChatIDs, ev.ChatID) {
+		return ""
+	}
+	if ev.ChatID != "" && ev.IsMention {
+		if err := noteClosedGroup(ctx, h, cfg, ev.ChatID); err != nil {
+			feishuLog("群 %s 有人 @ 机器人，没能提醒本人: %v", ev.ChatID, err)
+		}
+	}
+	return "group outside Feishu allowlist"
+}
+
+// noteClosedGroup remembers the group and tells the owner about it once. A reminder that did not get through is sent again next time.
+func noteClosedGroup(ctx context.Context, h *Hub, cfg domain.FeishuConfig, chatID string) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	feishuLog("群 %s 没打开，没有回答里面的 @", chatID)
+	ag, per, err := h.resolveAgentAndPersona(ctx, "", "")
+	if err != nil {
+		return err
+	}
+	scope := domain.ExternalTrustDomain(chatID)
+	chat, err := h.store.UpsertChat(ctx, domain.Chat{Channel: "feishu", ExternalChatID: scope, AgentID: ag.ID, PersonaID: per.ID})
+	if err != nil {
+		return err
+	}
+	if err := h.store.SetChatTrustDomain(ctx, chat.ID, scope, nil); err != nil {
+		return err
+	}
+	key := "feishu-closed-group:" + chatID
+	client, ok := h.getFeishuClient(ctx).(FeishuRichClient)
+	if told, _ := h.store.GetSystemState(ctx, key); told != "" || !ok || cfg.OwnerOpenID == "" {
+		return nil
+	}
+	name := "一个群"
+	if n := feishuGroupNames(ctx, h, 0)[chatID]; n != "" {
+		name = "群「" + feishuEscapeInlineMD(stripFeishuInlineMarkdown(feishuTruncatePlain(n, 40))) + "」"
+	}
+	in := FeishuReplyCardInput{ChatType: "p2p", Markdown: name + "里有人 @ 我。这个群没打开，我没有回答。\n\n要我在这个群里回答，请到网页「渠道」页打开它。同一个群只提醒这一次。"}
+	link := FeishuCardLinkOptions{WebBaseURL: h.getPublicHubURL(), Brand: cfg.Brand, LinkOpenMode: feishuLinkOpenSidebarSemi}
+	if link.WebBaseURL != "" {
+		in.WebURL = link.WebBaseURL + "/channels"
+	}
+	if err := client.SendDMCard(ctx, cfg.OwnerOpenID, BuildFeishuReplyCards(in, link)[0], key); err != nil {
+		return err
+	}
+	return h.store.SetSystemState(ctx, key, "told")
+}
+
+// feishuGroupNames keeps the last answer when Feishu cannot be asked; a group
+// the bot has left simply has no name.
+func feishuGroupNames(ctx context.Context, h *Hub, maxAge time.Duration) map[string]string {
+	h.feishuMgr.mu.Lock()
+	names, at := h.feishuMgr.groupNames, h.feishuMgr.groupNamesAt
+	h.feishuMgr.mu.Unlock()
+	client, ok := h.getFeishuClient(ctx).(interface {
+		GroupNames(context.Context) (map[string]string, error)
+	})
+	if !ok || h.now().Sub(at) < maxAge {
+		return names
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	if fetched, err := client.GroupNames(ctx); err == nil {
+		names = fetched
+	} else {
+		feishuLog("没取到群名: %v", err)
+	}
+	h.feishuMgr.mu.Lock()
+	h.feishuMgr.groupNames, h.feishuMgr.groupNamesAt = names, h.now()
+	h.feishuMgr.mu.Unlock()
+	return names
+}

@@ -294,6 +294,8 @@ type feishuManager struct {
 	regHTTPClient *http.Client
 	regSessions   map[string]*feishuRegSession
 	activeClient  *OpenLarkFeishuClient
+	groupNames    map[string]string
+	groupNamesAt  time.Time
 }
 
 func (h *Hub) SetFeishuClient(c FeishuClient) {
@@ -528,6 +530,9 @@ func (h *Hub) AutoStartFeishu(ctx context.Context) (started bool, mode string, e
 
 func (h *Hub) StartFeishu(ctx context.Context) error {
 	cfg := h.GetFeishuConfig(ctx)
+	if !feishuKnowsOwner(cfg) {
+		feishuLog("没填本人的飞书账号，所有私聊、指令和卡片按钮都不会响应。请到网页「渠道」页填写。")
+	}
 	if cfg.Mode == "ws" {
 		if cfg.AppID == "" {
 			err := fmt.Errorf("尚未配置飞书 App ID，请先扫码一键创建或手动填写")
@@ -924,7 +929,7 @@ func (h *Hub) tryHandleFeishuSlashCommand(ctx context.Context, ev FeishuInboundE
 		arg = strings.ToLower(strings.TrimSpace(fields[1]))
 	}
 	chatType := strings.ToLower(strings.TrimSpace(ev.ChatType))
-	isP2P := chatType == "p2p" && (cfg.OwnerOpenID == "" || ev.SenderID == cfg.OwnerOpenID)
+	isP2P := chatType == "p2p" && feishuFromOwner(cfg, ev.SenderID)
 
 	var replyMD string
 	switch cmd {
@@ -1099,10 +1104,8 @@ func (h *Hub) HandleFeishuInbound(ctx context.Context, ev FeishuInboundEvent) (S
 	}
 	ev.ChatType = strings.ToLower(strings.TrimSpace(ev.ChatType))
 	ev.ChatID = strings.TrimSpace(ev.ChatID)
-	if ev.ChatType == "group" || ev.ChatType == "topic" {
-		if ev.ChatID == "" || (len(cfg.AllowedChatIDs) > 0 && !slices.Contains(cfg.AllowedChatIDs, ev.ChatID)) {
-			return SendResult{RouteReason: "group outside Feishu allowlist"}, nil
-		}
+	if reason := refuseFeishu(ctx, h, cfg, ev); reason != "" {
+		return SendResult{RouteReason: reason}, nil
 	}
 	client := h.botClient(ctx, bot.scopeID())
 	if client == nil {
@@ -1204,7 +1207,7 @@ func (h *Hub) HandleFeishuInbound(ctx context.Context, ev FeishuInboundEvent) (S
 	// An unverified event cannot resume a CLI that has seen a private profile.
 	route.OwnerScope = binding
 	chatKey := "main"
-	if route.ChatType == "group" || route.ChatType == "topic" || (cfg.Mode == "ws" && route.ChatType == "p2p" && binding == "") {
+	if route.ChatType != "p2p" || (cfg.Mode == "ws" && binding == "") {
 		chatKey = domain.ExternalTrustDomain(ev.ChatID)
 	}
 	if bot != nil {
