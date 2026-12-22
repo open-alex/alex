@@ -296,7 +296,7 @@ test("旁观事项明确预览范围，从原对话定位回复，仓库文件�
   await page.reload();
   await expect(page.locator("[data-execution-result]")).toHaveCount(0);
   const hint = page.locator("[data-reply-source]");
-  await expect(hint).toContainText("本机");
+  await expect(hint).toContainText("本人可在此预览");
   await expect(hint).toContainText("原对话");
   await capture(page, "observer");
   await hint.getByRole("link", { name: /定位回复/ }).click();
