@@ -90,6 +90,7 @@ type Hub struct {
 	pairExchangeLimiter  *rateLimiter
 	pairBootLimiter      *rateLimiter
 	artifactCache        map[string]cachedArtifact
+	decisions            decisions
 }
 
 func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
@@ -132,6 +133,7 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 			h.circuit.ResetNode(nodeID)
 		} else {
 			h.rememberDisconnect(ctx, nodeID)
+			resendDecisions(ctx, h, nodeID, nil)
 		}
 		h.bus.Publish("node.updated", map[string]any{
 			"node_id": nodeID,
@@ -141,6 +143,7 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 	h.nodes.SetOnReconcile(func(ctx context.Context, nodeID domain.NodeID, activeIDs []domain.SessionID) {
 		h.reconcileDeliveries(ctx, nodeID, activeIDs)
 		_, _ = h.ReconcileOrphanSessions(ctx, nodeID, activeIDs, defaultOrphanGraceAge)
+		resendDecisions(ctx, h, nodeID, activeIDs)
 	})
 	h.gateway.hub = h
 	h.gateway.SetSessionSender(func(ctx context.Context, _ domain.Session, targetID domain.SessionID, message string) (map[string]any, error) {
@@ -1173,6 +1176,7 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 	if ev.NodeID != "" && ev.NodeID != sess.NodeID {
 		return nil
 	}
+	h.decisions.unheard.CompareAndDelete(sess.ID, h.nodes.conn(sess.NodeID))
 	var meta turnMeta
 	_ = json.Unmarshal(ev.Payload, &meta)
 	if meta.ID != "" {
@@ -2511,7 +2515,8 @@ func (h *Hub) Handler() http.Handler {
 		} else if body.Resolver == "" {
 			body.Resolver = "owner"
 		}
-		if err := h.ResolveApproval(r.Context(), domain.ApprovalID(parts[0]), body.Approved, body.Resolver, body.Note); err != nil {
+		saved, err := h.resolveApprovalWithSource(r.Context(), domain.ApprovalID(parts[0]), body.Approved, body.Resolver, "web", body.Note, false)
+		if err != nil {
 			code := http.StatusBadRequest
 			if errors.Is(err, store.ErrApprovalClosed) {
 				code = http.StatusConflict
@@ -2522,7 +2527,7 @@ func (h *Hub) Handler() http.Handler {
 			http.Error(w, err.Error(), code)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"approval_id": parts[0], "approved": body.Approved})
+		writeJSON(w, http.StatusOK, map[string]any{"approval_id": parts[0], "approved": body.Approved, "saved": saved})
 	})
 
 	mux.HandleFunc("/api/v1/capabilities", func(w http.ResponseWriter, r *http.Request) {

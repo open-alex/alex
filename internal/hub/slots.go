@@ -2,6 +2,7 @@ package hub
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 
@@ -16,7 +17,7 @@ type QueuedTurn struct {
 	SessionID    domain.SessionID
 	NodeID       domain.NodeID
 	Dispatch     protocol.DispatchCommandParams
-	Approval     *protocol.ResolveApprovalParams
+	Approval     *domain.Approval // an answer waiting for a slot instead of a dispatch
 }
 
 type SlotStatus struct {
@@ -103,6 +104,14 @@ func (m *SlotManager) ResumeAfterApproval(agentID domain.AgentID, slotCap int, t
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	as := m.ensure(agentID, slotCap)
+	if _, already := as.active[turn.SessionID]; already {
+		return true, 0
+	}
+	for i, queued := range as.queue {
+		if queued.Approval != nil && queued.Approval.ID == turn.Approval.ID {
+			return false, i + 1
+		}
+	}
 	delete(as.waitingApproval, turn.SessionID)
 	if len(as.active) < as.cap {
 		as.active[turn.SessionID] = turn.ThreadID
@@ -124,12 +133,7 @@ func (m *SlotManager) Complete(agentID domain.AgentID, sessionID domain.SessionI
 	}
 	delete(as.active, sessionID)
 	delete(as.waitingApproval, sessionID)
-	for i, turn := range as.queue {
-		if turn.SessionID == sessionID {
-			as.queue = append(as.queue[:i], as.queue[i+1:]...)
-			break
-		}
-	}
+	as.queue = slices.DeleteFunc(as.queue, func(turn QueuedTurn) bool { return turn.SessionID == sessionID })
 	released := m.writers[sessionID]
 	delete(m.writers, sessionID)
 	var ready []QueuedTurn

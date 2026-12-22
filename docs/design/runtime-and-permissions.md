@@ -168,5 +168,5 @@
 - **Prefix-Window Byte-Identical Freeze**：同一 `Session` 内，系统规则与排序后的 `tools/list` 冻结为不可变前缀；`ClaudeAdapter` 默认启用 `--system-prompt-snapshot=on`；每轮变化状态（队列长度、`WorkingStateLedger` 摘要）统一放在消息尾部的 `<alex_delta>`，严禁修改前置系统提示词导致 Cache Miss。
 - **External Working-State Ledger（`<= 500 tokens`）**：跨轮次、跨会话切换只携带精炼的 `WorkingStateLedger`（目标、里程碑状态、阻塞/异常、下一步、关键文件），超过预算强制裁剪旧步骤细节，防止上下文膨胀。
 - **Bounded Subtask Reports（`<= 4000 tokens`）**：超长输出全量写入 `transcript_ref` 落盘文件，仅将首尾各 `~800 tokens` 关键片段与引用路径写回主会话。
-- **`waiting_approval` 槽位释放**：一旦会话进入人工审批等待态，立即释放所属 `Agent` 并发槽位；待批复回传后按优先级重新排队恢复。
+- **`waiting_approval` 槽位释放**：一旦会话进入人工审批等待态，立即释放所属 `Agent` 并发槽位；待批复回传后按优先级重新排队恢复。批复先记在 Hub：设备离线或连接半断时保留，重连后补发；超过有效期（默认 12 小时）或任务已停下就作废，并在对话里写明没有执行。
 - **异常前置与 Turn 边界合并（Batching）**：多条排队触发与 Steer 在 Turn 边界合并为单条 `<alex_delta>`（异常/超限状态永远置顶），减少主会话注意力碎片化。

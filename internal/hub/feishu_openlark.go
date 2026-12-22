@@ -2,6 +2,7 @@ package hub
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -1349,6 +1350,7 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 			card            map[string]any
 			alreadyResolved bool
 			expired         bool
+			saved           string
 			err             error
 		}
 		resCh := make(chan aprResult, 1)
@@ -1366,12 +1368,13 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 				resCh <- aprResult{card: resolvedCard, alreadyResolved: true, expired: apr.Status == domain.ApprovalExpired}
 				return
 			}
-			if err := h.resolveApprovalWithSource(bgCtx, aid, approved, operatorOpenID, "feishu", "", true); err != nil {
+			saved, err := h.resolveApprovalWithSource(bgCtx, aid, approved, operatorOpenID, "feishu", "", true)
+			if err != nil {
 				resCh <- aprResult{err: err}
 				return
 			}
-			resolvedCard := h.buildResolvedApprovalCardForID(bgCtx, apr, approved, "feishu", operatorOpenID, "")
-			resCh <- aprResult{card: resolvedCard}
+			resolvedCard := h.buildResolvedApprovalCardForID(bgCtx, apr, approved, "feishu", operatorOpenID, saved)
+			resCh <- aprResult{card: resolvedCard, saved: saved}
 		}()
 
 		syncTimer := time.NewTimer(syncBudget)
@@ -1394,6 +1397,7 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 			} else if !approved {
 				msg = "已拒绝该操作"
 			}
+			msg = cmp.Or(out.saved, msg)
 			resp := &callback.CardActionTriggerResponse{
 				Toast: &callback.Toast{Type: toastType, Content: msg},
 			}

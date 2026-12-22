@@ -262,15 +262,13 @@ func (h *Hub) DetachSession(ctx context.Context, sessionID domain.SessionID, rea
 }
 
 func (h *Hub) dispatchPromoted(ctx context.Context, next QueuedTurn) {
+	if next.Approval != nil {
+		sendDecision(ctx, h, next)
+		return
+	}
 	_ = h.store.UpdateThreadState(ctx, next.ThreadID, domain.SlotActive, "running")
 	_ = h.store.UpdateSessionStatus(ctx, next.SessionID, domain.SessionRunning, "", "", "")
-	var dispatchErr error
-	if next.Approval != nil {
-		dispatchErr = h.nodes.SendResolveApproval(ctx, next.NodeID, *next.Approval)
-	} else {
-		dispatchErr = h.sendQueued(ctx, next.NodeID, next.Dispatch)
-	}
-	if dispatchErr != nil {
+	if err := h.sendQueued(ctx, next.NodeID, next.Dispatch); err != nil {
 		_ = h.store.UpdateSessionStatus(ctx, next.SessionID, domain.SessionFailed, "", "", "")
 		_, _ = h.store.FinalizeRunningToolRuns(ctx, next.SessionID, "failed", h.now())
 		_ = h.store.UpdateThreadState(ctx, next.ThreadID, domain.SlotReleased, "failed")

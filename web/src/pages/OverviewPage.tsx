@@ -235,6 +235,11 @@ export function OverviewPage() {
                   action={<Badge tone={pending.length > 0 ? "warning" : "success"}>{pending.length}</Badge>}
                 />
                 <CardContent>
+                  {(resolveMut.error || resolveMut.data?.saved) && (
+                    <div role="status" className="pb-2 text-[13px] text-[var(--ink)]">
+                      {resolveMut.error?.message ?? resolveMut.data?.saved}
+                    </div>
+                  )}
                   {approvalsQ.isLoading ? (
                     <div className="flex items-center gap-2 py-2 text-[var(--ink-3)]"><Spinner size={14} /> 加载中…</div>
                   ) : pending.length === 0 ? (

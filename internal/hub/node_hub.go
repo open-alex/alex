@@ -207,6 +207,13 @@ func (nh *NodeHub) detachConn(nodeID domain.NodeID, nc *nodeConn) bool {
 	return false
 }
 
+// conn is the live connection of a device, or nil while it is away.
+func (nh *NodeHub) conn(nodeID domain.NodeID) *nodeConn {
+	nh.mu.RLock()
+	defer nh.mu.RUnlock()
+	return nh.conns[nodeID]
+}
+
 func (nh *NodeHub) IsOnline(nodeID domain.NodeID) bool {
 	nh.mu.RLock()
 	defer nh.mu.RUnlock()

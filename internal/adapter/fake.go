@@ -19,7 +19,8 @@ type fakeSessionState struct {
 	req             protocol.AdapterStartRequest
 	turnCount       int
 	prefixHash      string
-	approvalCh      chan bool
+	answer          chan bool
+	asked           domain.ApprovalID // the request being waited on; answered once, like the real CLIs
 	interruptCancel context.CancelFunc
 }
 
@@ -60,7 +61,6 @@ func (f *FakeAdapter) StartOrResume(ctx context.Context, req protocol.AdapterSta
 		st = &fakeSessionState{
 			req:        req,
 			prefixHash: domain.ComputeHash(req.PrefixBlock),
-			approvalCh: make(chan bool, 1),
 		}
 		f.sessions[req.SessionID] = st
 	}
@@ -111,7 +111,10 @@ func (f *FakeAdapter) runTurn(ctx context.Context, st *fakeSessionState, req pro
 	}
 
 	if strings.Contains(p, "[FAKE:APPROVAL]") {
-		aprID := domain.ApprovalID(domain.NewID("apr"))
+		aprID, answer := domain.ApprovalID(domain.NewID("apr")), make(chan bool, 1)
+		f.mu.Lock()
+		st.asked, st.answer = aprID, answer
+		f.mu.Unlock()
 		f.emit(protocol.AdapterEvent{
 			SessionID:    req.SessionID,
 			Kind:         "approval",
@@ -120,7 +123,7 @@ func (f *FakeAdapter) runTurn(ctx context.Context, st *fakeSessionState, req pro
 			ApprovalBody: `{"command":"git push origin main"}`,
 		})
 		select {
-		case ok := <-st.approvalCh:
+		case ok := <-answer:
 			if !ok {
 				f.emit(protocol.AdapterEvent{
 					SessionID: req.SessionID,
@@ -258,17 +261,18 @@ func (f *FakeAdapter) Interrupt(_ context.Context, sessionID domain.SessionID) e
 	return nil
 }
 
-func (f *FakeAdapter) ResolveApproval(_ context.Context, sessionID domain.SessionID, _ domain.ApprovalID, approved bool) error {
+func (f *FakeAdapter) ResolveApproval(_ context.Context, sessionID domain.SessionID, id domain.ApprovalID, approved bool) error {
 	f.mu.Lock()
+	defer f.mu.Unlock()
 	st, ok := f.sessions[sessionID]
-	f.mu.Unlock()
 	if !ok {
 		return fmt.Errorf("fake session %q not found", sessionID)
 	}
-	select {
-	case st.approvalCh <- approved:
-	default:
+	if id == "" || id != st.asked {
+		return fmt.Errorf("fake session %q is not waiting for approval %q", sessionID, id)
 	}
+	st.asked = ""
+	st.answer <- approved
 	return nil
 }
 

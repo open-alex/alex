@@ -1103,7 +1103,7 @@ export const api = {
   approvals: (status = "pending") =>
     reqJSON<{ approvals: ApprovalInfo[] | null }>(`/api/v1/approvals?status=${encodeURIComponent(status)}`).then((r) => r.approvals ?? []),
   resolveApproval: (id: string, approved: boolean) =>
-    reqJSON<{ approval_id: string; approved: boolean }>(`/api/v1/approvals/${encodeURIComponent(id)}/resolve`, {
+    reqJSON<{ approval_id: string; approved: boolean; saved: string }>(`/api/v1/approvals/${encodeURIComponent(id)}/resolve`, {
       method: "POST",
       body: JSON.stringify({ approved, resolver: "owner-web" }),
     }),

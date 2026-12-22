@@ -493,6 +493,7 @@ export function ChatPage() {
       void qc.invalidateQueries({ queryKey: ["approvals"] });
       void qc.invalidateQueries({ queryKey: ["status"] });
     },
+    onError: (e: Error) => setErrMsg(e.message),
   });
 
   const msgs = detailQ.data?.messages ?? [];

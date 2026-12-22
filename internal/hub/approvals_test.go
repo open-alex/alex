@@ -28,6 +28,7 @@ type approvalRig struct {
 	th   domain.Thread
 	sess domain.Session
 	seq  int64
+	late *protocol.NodeEventParams // journaled while cut off, replayed by the next connect
 }
 
 func newApprovalRig(t *testing.T) *approvalRig {
@@ -187,12 +188,19 @@ func (r *approvalRig) connect(active ...domain.SessionID) *device {
 			}
 		}
 	}()
-	d.send(protocol.MethodNodeRegister, protocol.NodeRegisterParams{NodeName: "笔记本", ProtocolVersion: version.ProtocolVersion, ActiveSessionIDs: active})
+	reg := protocol.NodeRegisterParams{NodeName: "笔记本", ProtocolVersion: version.ProtocolVersion, ActiveSessionIDs: active}
+	if r.late != nil {
+		reg.LastNodeEventSeq = r.late.Seq
+	}
+	d.send(protocol.MethodNodeRegister, reg)
+	if r.late != nil {
+		d.write(protocol.MethodNodeEvent, *r.late)
+	}
 	d.beat(active...)
 	return d
 }
 
-func (d *device) send(method string, params any) {
+func (d *device) write(method string, params any) {
 	d.r.Helper()
 	raw, err := json.Marshal(params)
 	if err != nil {
@@ -202,6 +210,11 @@ func (d *device) send(method string, params any) {
 	if err := d.conn.Write(d.r.Context(), websocket.MessageText, frame); err != nil {
 		d.r.Fatal(err)
 	}
+}
+
+func (d *device) send(method string, params any) {
+	d.r.Helper()
+	d.write(method, params)
 	select {
 	case <-d.pong:
 	case <-time.After(5 * time.Second):
