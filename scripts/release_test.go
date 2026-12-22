@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -899,6 +900,141 @@ func TestRollbackAsksBeforeItStopsTheStation(t *testing.T) {
 	}
 	s.expect(out, "打断 1 件", "已退回 "+built.old[:8])
 	s.expectLive(built.old)
+}
+
+// turns counts what the device was really asked to run, by either version.
+func (s *station) turns() string {
+	return s.value(filepath.Join(s.home, "nodes", "workstation", "journal.db"), "SELECT count(*) FROM inbound_commands WHERE kind=?", protocol.MethodDispatchCommand)
+}
+
+func (s *station) eventually(what string, done func() bool) {
+	s.Helper()
+	for end := time.Now().Add(time.Minute); !done(); time.Sleep(200 * time.Millisecond) {
+		if time.Now().After(end) {
+			s.Fatalf("still waiting until %s", what)
+		}
+	}
+}
+
+func TestRollbackDoesNotRepeatWhatTheNewVersionDid(t *testing.T) {
+	s := newStation(t)
+	live, ctx := filepath.Join(s.home, "alex.db"), t.Context()
+	db := s.open(live)
+	mission := func(title string) domain.MissionID {
+		t.Helper()
+		m, _, err := db.CreateMission(ctx, domain.Mission{Title: title}, title, nil, nil, "owner")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m.ID
+	}
+	tiers, _ := json.Marshal([]domain.ModelTier{{ID: "fast", Name: "fast", Candidates: []domain.ModelCandidate{{Harness: "fake"}}}})
+	if err := db.SetSystemState(ctx, "model_tiers", string(tiers)); err != nil {
+		t.Fatal(err)
+	}
+	later := time.Now().Add(time.Hour)
+	for _, tr := range []domain.Trigger{
+		{Name: "付款提醒", Kind: "once", ScheduleExpr: "+1h"},
+		{Name: "周报", Kind: "cron", ScheduleExpr: "0 9 * * 1"},
+	} {
+		tr.AgentID, tr.Enabled, tr.NextRunAt = "a", true, later
+		if _, err := db.CreateTrigger(ctx, tr); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waiting, parked := mission("检查灰度结果"), mission("整理素材")
+	if _, err := db.ChangeControl(ctx, waiting, store.ControlChange{Now: time.Now(), State: store.MissionControl{Revision: 1, Phase: "waiting"}, Wait: &domain.Trigger{
+		ID: "trg_wait", AgentID: "a", MissionID: waiting, Name: "等两小时", Kind: "condition", Prompt: "检查灰度结果", Enabled: true,
+		ScheduleExpr: `{"kind":"time","at":"2026-01-01T00:00:00Z","instruction":"检查灰度结果"}`, NextRunAt: later}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []domain.OutboxID{"obx_sent", "obx_waiting"} {
+		if _, err := db.CreateOutbox(ctx, domain.OutboxEntry{ID: id, Channel: "feishu", IdempotencyKey: string(id), PayloadJSON: `{"chat_id":"c","text":"好了"}`}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = db.Close()
+	if _, err := s.release("", 30, "--evidence", s.evidence(built.newer, built.next), "apply"); err != nil {
+		t.Fatal(err)
+	}
+	folder, _ := s.record()
+	original := filepath.Join(folder, "original", "alex.db")
+
+	// Hours pass. The new version runs what is due, sends a reply that was
+	// waiting, and does an instruction that had been waiting for its device.
+	db = s.open(original)
+	item, _, err := db.EnqueueMissionMailbox(ctx, parked, store.MissionMailboxItem{Instruction: "整理素材", AuthorID: "owner"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+	item.Status = "done"
+	done, _ := json.Marshal(item)
+	s.change(live, "INSERT INTO instructions(id,source,mission_id,item,updated_at) VALUES(?,'mission',?,?,'2026-01-01T00:00:00Z')", item.ID, parked, string(done))
+	s.change(live, "UPDATE outbox SET status='sent' WHERE id='obx_sent'")
+	past := time.Now().Add(-time.Minute).UTC().Format(time.RFC3339Nano)
+	s.change(original, "UPDATE triggers SET next_run_at=?", past)
+	s.change(live, "UPDATE triggers SET next_run_at=? WHERE name<>'周报'", past)
+	s.eventually("the new version has run two schedules and a wait", func() bool { return s.turns() == "3" })
+	s.eventually("nothing is running", func() bool {
+		return s.value(live, "SELECT (SELECT count(*) FROM sessions WHERE status<>'completed')+(SELECT count(*) FROM instructions WHERE status IN ('pending','in_flight'))") == "0"
+	})
+
+	out, err := s.release("", 30, "rollback")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.expect(out, "「付款提醒」", "「晨报」", "待核对")
+	if strings.Contains(out, "周报") {
+		t.Error("a schedule that has not run yet is reported as done")
+	}
+	s.expectLive(built.old)
+	// Only the schedule that nobody has run yet is left to do.
+	s.eventually("the old version runs what was missed", func() bool { return s.turns() != "3" })
+	time.Sleep(3 * time.Second)
+	if got := s.turns(); got != "4" {
+		t.Errorf("the device was asked %s times, want 4", got)
+	}
+	for name, want := range map[string]string{"付款提醒": "0 1", "晨报": "1 1", "周报": "1 1", "等两小时": "0 1"} {
+		if got := s.value(live, "SELECT enabled||' '||run_count FROM triggers WHERE name=?", name); got != want {
+			t.Errorf("%s is %q, want %q", name, got, want)
+		}
+	}
+	if next := s.value(live, "SELECT next_run_at FROM triggers WHERE name='晨报'"); next < time.Now().UTC().Format(time.RFC3339) {
+		t.Errorf("晨报 is due again at %s", next)
+	}
+	if got := s.value(live, "SELECT group_concat(status) FROM (SELECT status FROM outbox ORDER BY id)"); got != "sent,pending" {
+		t.Errorf("replies: %s", got)
+	}
+	db = s.open(live)
+	defer func() { _ = db.Close() }()
+	if c, err := db.Control(ctx, waiting); err != nil || c.Phase != "review" || !c.Asked || c.WaitID != "" {
+		t.Errorf("the owner is not asked about the wait: %+v %v", c, err)
+	}
+	if items, err := db.ListMissionMailbox(ctx, parked); err != nil || len(items) != 1 || items[0].Status != "needs_review" || !items[0].Restored {
+		t.Errorf("the owner is not asked about the instruction: %+v %v", items, err)
+	}
+}
+
+// A version that reorganizes these tables can no longer be compared.
+func TestRollbackPausesSchedulesItCannotCompare(t *testing.T) {
+	s := newStation(t)
+	if _, err := s.release("", 30, "--evidence", s.evidence(built.newer, built.next), "apply"); err != nil {
+		t.Fatal(err)
+	}
+	folder, _ := s.record()
+	live := filepath.Join(s.home, "alex.db")
+	s.change(filepath.Join(folder, "original", "alex.db"), "UPDATE triggers SET next_run_at='2026-01-01T00:00:00Z'")
+	s.change(live, "ALTER TABLE triggers RENAME COLUMN run_count TO times")
+	out, err := s.release("", 30, "rollback")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.expect(out, "「晨报」", "停用")
+	s.expectLive(built.old)
+	if got := s.value(live, "SELECT enabled FROM triggers WHERE name='晨报'"); got != "0" {
+		t.Error("a schedule that may have run already runs again")
+	}
 }
 
 func TestNewProgramBacksUpAnOlderRunningDatabase(t *testing.T) {

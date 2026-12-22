@@ -35,6 +35,7 @@ UNFINISHED = ("stopping", "switching", "rolling_back")
 DATABASE = ("alex.db-wal", "alex.db")
 INTERRUPTS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 NO_ANSWER = (OSError, ValueError, KeyError, http.client.HTTPException)
+TAKEN_OVER = "退回前的版本已经接手过，请核对结果"
 DOMAIN = f"gui/{os.getuid()}"
 DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -278,6 +279,12 @@ def database(path):
     return contextlib.closing(sqlite3.connect(f"file:{urllib.parse.quote(str(path))}?mode=rw", uri=True))
 
 
+def rows(db, query, *values):
+    found = db.execute(query, values)
+    names = [column[0] for column in found.description]
+    return [dict(zip(names, row)) for row in found]
+
+
 def layout(path):
     """库版本和表结构。只看版本号不够：以前加过表，版本号没有变。"""
     with database(path) as db:
@@ -292,12 +299,11 @@ def count_rows(path):
         return {name: db.execute(f"SELECT count(*) FROM {name}").fetchone()[0] for name in TABLES if name in present}
 
 
-def due_soon(path, seconds):
+def due(path, seconds):
     limit = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(time.time() + seconds))
     with database(path) as db:
-        return [name for name, in db.execute(
-            "SELECT name FROM triggers WHERE enabled=1 AND paused_by_restore=0 AND kind NOT IN ('condition','event','webhook')"
-            " AND next_run_at NOT LIKE '0001-%' AND substr(next_run_at,1,19)<=?", (limit,))]
+        return rows(db, "SELECT * FROM triggers WHERE enabled=1 AND paused_by_restore=0 AND kind NOT IN ('event','webhook')"
+                    " AND next_run_at NOT LIKE '0001-%' AND substr(next_run_at,1,19)<=? ORDER BY name", limit)
 
 
 def try_serving(program, commit, env):
@@ -359,8 +365,8 @@ def rehearse(site, new, commit, running, trial):
         "schema": [before["version"], after["version"]], "changes": changes, "rows": counts,
         "migrate_seconds": migrate, "start_seconds": start, "limit_seconds": round(limit),
         "old_version_reopens": reopens,
-        # 退回旧数据会让这段时间里跑过的定时再跑一次。
-        "due_soon": due_soon(trial / "alex.db", 2 * limit + 60) if before != after else [],
+        # 切换时跑起来的定时，遇上连数据一起退，这次的结果就只剩在搁置的库里。
+        "due_soon": [row["name"] for row in due(trial / "alex.db", 2 * limit + 60) if row["kind"] != "condition"] if before != after else [],
     }
 
 
@@ -496,6 +502,8 @@ def roll_back(site, folder, record, reason):
     say(f"已退回 {record['from'][:8]}。")
     if record.get("data"):
         say(f"数据库换回停站时的原样。{record['stopped_at']} 到 {record['finished_at']} 之间写入的内容没有自动放回，留在 {'、'.join(str(folder / name) for name in record['set_aside'])}。")
+        for line in record["settled"]:
+            say(line)
     else:
         say("数据库没有变化，期间写入的内容都在。")
     absent = [name for name in site.devices if name not in now.online]
@@ -513,19 +521,77 @@ def database_changed(site, folder, record):
 
 
 def put_back_database(site, folder, record):
-    # 先记下再动手：中途被杀后重来，接着往同一个目录放；里面已经有同名的，才换一个。
+    # 中途被杀会整个重来，新版的库可能已经挪走了。
+    moved, ready = folder / "set-aside-1/alex.db", folder / "ready"
+    shutil.rmtree(ready, ignore_errors=True)
+    ready.mkdir()
+    settled = settle(folder / "original/alex.db", moved if moved.exists() else site.home / "alex.db", ready / "alex.db")
     asides = record.get("set_aside") or ["set-aside-1"]
     moving = [name for name in ("alex.db-shm", *DATABASE) if (site.home / name).exists()]
     if any((folder / asides[-1] / name).exists() for name in moving):
         asides = [*asides, f"set-aside-{len(asides) + 1}"]
-    note(folder, record, data="restoring", set_aside=asides)
+    note(folder, record, data="restoring", set_aside=asides, settled=settled)
     (folder / asides[-1]).mkdir(exist_ok=True)
     for name in moving:
         shutil.move(str(site.home / name), str(folder / asides[-1] / name))
-    for name in DATABASE:
-        if (folder / "original" / name).exists():
-            place(folder / "original" / name, site.home / name)
+    place(ready / "alex.db", site.home / "alex.db")
     note(folder, record, data="restored")
+    shutil.rmtree(ready, ignore_errors=True)
+
+
+def settle(original, later, ready):
+    """复制一份原始库。里面还写着“要做”、新版其实已经做过的事，照新版的结果标好，旧版启动后才不会再做一遍。"""
+    with database(original) as old, contextlib.closing(sqlite3.connect(ready)) as copy:
+        old.backup(copy)
+    try:
+        runs, replies, orders = done_by_new_version(ready, later)
+        sure = True
+    except sqlite3.Error:
+        # 新版改动了这几张表，或者把库写坏了。对不上时宁可停下来问，不冒重做的险。
+        runs = [{**row, "enabled": 0} for row in due(ready, 0)]
+        with database(ready) as db:
+            replies = rows(db, "SELECT id,'needs_review' AS status FROM outbox WHERE status='pending'")
+            orders = rows(db, "SELECT id FROM instructions WHERE status='pending'")
+        sure = False
+    waits = [{**row, "reason": TAKEN_OVER} for row in runs if row["kind"] == "condition"]
+    orders = [{**row, "reason": TAKEN_OVER} for row in orders]
+    with database(ready) as db:
+        with db:
+            db.executemany("UPDATE triggers SET enabled=:enabled,next_run_at=:next_run_at,last_run_at=:last_run_at,run_count=:run_count WHERE id=:id", runs)
+            db.executemany("DELETE FROM trigger_runs WHERE trigger_id=:id", runs)
+            db.executemany("UPDATE outbox SET status=:status WHERE id=:id", replies)
+            db.executemany(
+                "UPDATE mission_workspace SET control_json=json_set(control_json,'$.phase','review','$.asked',json('true'),'$.detail',:reason,'$.wait_id','')"
+                " WHERE json_extract(nullif(control_json,''),'$.wait_id')=:id", waits)
+            db.executemany("UPDATE tasks SET status='blocked',report_summary=:reason WHERE id=(SELECT json_extract(item,'$.advance.task_id') FROM instructions WHERE id=:id)", orders)
+            db.executemany(
+                "UPDATE instructions SET item=json_replace(json_set(item,'$.status','needs_review','$.restored',json('true'),'$.error',:reason),'$.advance.state','needs_review')"
+                " WHERE id=:id", orders)
+        db.execute("PRAGMA journal_mode=DELETE")  # 收成一个文件，换上去才是一步
+    lines = []
+    names = "".join(f"「{row['name']}」" for row in runs if row["kind"] != "condition")
+    if names:
+        lines.append(f"定时{names}" + ("在新版里已经跑过、停用或删掉了，旧版不会补跑。" if sure else "到过点，查不出新版跑没跑过，先停用了，核对后再打开。"))
+    if waits or orders:
+        lines.append(f"事项里有 {len(waits) + len(orders)} 个等待或指令，{'新版已经接手' if sure else '查不出新版接手没有'}，标成了待核对，不会自动再做。")
+    unsure = sum(row["status"] == "needs_review" for row in replies)
+    if unsure:
+        lines.append(f"有 {unsure} 条飞书回复查不出发没发出，标成了待核对，不会自动补发。")
+    return lines
+
+
+def done_by_new_version(ready, later):
+    with database(ready) as db:
+        db.execute("ATTACH ? AS later", (f"file:{urllib.parse.quote(str(later))}?mode=rw",))
+        return (
+            rows(db, "SELECT t.id,t.name,t.kind,ifnull(n.enabled,0) AS enabled,ifnull(n.next_run_at,t.next_run_at) AS next_run_at,"
+                 "ifnull(n.last_run_at,t.last_run_at) AS last_run_at,ifnull(n.run_count,t.run_count) AS run_count"
+                 " FROM main.triggers t LEFT JOIN later.triggers n ON n.id=t.id"
+                 " WHERE t.enabled=1 AND t.paused_by_restore=0 AND t.kind NOT IN ('event','webhook')"
+                 " AND (n.id IS NULL OR n.enabled=0 OR n.run_count>t.run_count OR n.coalesced_count>t.coalesced_count) ORDER BY t.name"),
+            rows(db, "SELECT t.id,ifnull(n.status,'needs_review') AS status FROM main.outbox t LEFT JOIN later.outbox n ON n.id=t.id WHERE t.status='pending'"),
+            rows(db, "SELECT t.id FROM main.instructions t LEFT JOIN later.instructions n ON n.id=t.id WHERE t.status='pending' AND ifnull(n.status,'')<>'pending'"),
+        )
 
 
 def recover(site, folder, record, interrupt):
