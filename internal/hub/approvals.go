@@ -216,6 +216,9 @@ func undelivered(ctx context.Context, h *Hub, sess domain.Session) (out []domain
 			}
 			a.Status = domain.ApprovalExpired
 			announceRetired(ctx, h, a, "你批准的「%s」没等到设备确认就过期了，已作废。要继续就直接说。", "没等到设备确认就过期了")
+			if noticesOn(h.GetFeishuConfig(ctx)) { // the owner believes it ran
+				recordNotice(ctx, h, voidPrefix+string(a.ID), "pending", "")
+			}
 		}
 		out = append(out, a)
 	}

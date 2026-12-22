@@ -23,10 +23,9 @@ type feishuApprovalCardRef struct {
 	approval        domain.Approval
 	originMessageID string
 	messageID       string
-	opening         bool
-	resolved        bool
-	patched         bool
-	pendingRes      *FeishuApprovalResolution
+	busy            bool                      // being sent or updated; whoever does that also shows next
+	settled         bool                      // shows an answer
+	next            *FeishuApprovalResolution // what the card has to show from now on
 	client          FeishuRichClient
 	target          FeishuReplyTarget
 }
@@ -671,7 +670,7 @@ func (m *feishuLiveManager) trackApproval(apr domain.Approval, client FeishuRich
 	ref := &feishuApprovalCardRef{
 		approval:        apr,
 		originMessageID: target.OriginMessageID,
-		opening:         true,
+		busy:            true,
 		client:          client,
 		target:          target,
 	}
@@ -702,22 +701,30 @@ func (m *feishuLiveManager) sendApprovalCard(ctx context.Context, ref *feishuApp
 	msgID, err := client.SendInteractiveCard(ctx, target, card, "feishu-apr-"+string(apr.ID))
 
 	ref.mu.Lock()
-	ref.opening = false
-	if err == nil {
-		ref.messageID = msgID
-	}
-	pendingRes := ref.pendingRes
-	alreadyPatched := ref.patched
-	if pendingRes != nil && !alreadyPatched && msgID != "" {
-		ref.patched = true
-	}
+	ref.messageID = msgID
 	ref.mu.Unlock()
-
-	// Race guard: Web resolved approval while SendInteractiveCard was still in flight.
-	if pendingRes != nil && !alreadyPatched && msgID != "" {
-		_ = client.PatchCard(ctx, msgID, BuildFeishuResolvedApprovalCard(*pendingRes, opts))
-	}
+	ref.showNext(ctx) // it may have been answered while it was on its way
 	return err
+}
+
+// showNext updates a card until it shows the newest state. The caller has set busy.
+func (ref *feishuApprovalCardRef) showNext(ctx context.Context) {
+	for {
+		ref.mu.Lock()
+		res := ref.next
+		ref.next = nil
+		if res == nil || ref.messageID == "" {
+			ref.busy = false
+			ref.mu.Unlock()
+			return
+		}
+		ref.mu.Unlock()
+		_ = ref.client.PatchCard(ctx, ref.messageID, BuildFeishuResolvedApprovalCard(*res, FeishuCardLinkOptions{
+			WebBaseURL:   ref.target.WebBaseURL,
+			Brand:        ref.client.Brand(),
+			LinkOpenMode: ref.target.LinkOpenMode,
+		}))
+	}
 }
 
 func nodeLabel(ctx context.Context, h *Hub, id domain.NodeID) string {
@@ -727,7 +734,8 @@ func nodeLabel(ctx context.Context, h *Hub, id domain.NodeID) string {
 	return string(id)
 }
 
-// OnApprovalResolved idempotently locks the approval card and switches reaction back to OnIt when approved.
+// OnApprovalResolved shows the answer on the approval card and switches reaction back to OnIt when approved.
+// The first answer stays, unless it was an approval that became void before the device heard of it.
 func (m *feishuLiveManager) OnApprovalResolved(ctx context.Context, apr domain.Approval, approved bool, via, resolver, note string, skipPatch bool) {
 	m.mu.Lock()
 	ref := m.approvals[apr.ID]
@@ -757,73 +765,30 @@ func (m *feishuLiveManager) OnApprovalResolved(ctx context.Context, apr domain.A
 		Restricted:  ref.target.Restricted,
 	}
 
-	resBase := context.WithoutCancel(ctx)
 	ref.mu.Lock()
-	ref.resolved = true
-	if skipPatch || ref.patched {
-		ref.patched = true
-		originID := ref.originMessageID
-		cli := ref.client
-		ref.mu.Unlock()
-		if approved && originID != "" && cli != nil {
-			m.wg.Add(1)
-			go func() {
-				defer m.wg.Done()
-				bgCtx, cancel := context.WithTimeout(resBase, 10*time.Second)
-				defer cancel()
-				m.reactions.SetState(bgCtx, cli, originID, FeishuReactionProcessing)
-			}()
-		}
-		return
+	if !skipPatch && (!ref.settled || apr.Status == domain.ApprovalExpired) {
+		ref.next = &res
 	}
-	if ref.opening {
-		ref.pendingRes = &res
-		originID := ref.originMessageID
-		cli := ref.client
-		ref.mu.Unlock()
-		if approved && originID != "" && cli != nil {
-			m.wg.Add(1)
-			go func() {
-				defer m.wg.Done()
-				bgCtx, cancel := context.WithTimeout(resBase, 10*time.Second)
-				defer cancel()
-				m.reactions.SetState(bgCtx, cli, originID, FeishuReactionProcessing)
-			}()
-		}
-		return
-	}
-	msgID := ref.messageID
-	client := ref.client
-	target := ref.target
-	originID := ref.originMessageID
-	ref.patched = true
+	ref.settled = true
+	patch := ref.next != nil && !ref.busy && ref.messageID != ""
+	ref.busy = ref.busy || patch
 	ref.mu.Unlock()
 
-	if msgID != "" && client != nil {
-		m.wg.Add(1)
-		go func() {
-			defer m.wg.Done()
-			bgCtx, cancel := context.WithTimeout(resBase, 10*time.Second)
-			defer cancel()
-			resCard := BuildFeishuResolvedApprovalCard(res, FeishuCardLinkOptions{
-				WebBaseURL:   target.WebBaseURL,
-				Brand:        client.Brand(),
-				LinkOpenMode: target.LinkOpenMode,
-			})
-			_ = client.PatchCard(bgCtx, msgID, resCard)
-			if approved && originID != "" {
-				m.reactions.SetState(bgCtx, client, originID, FeishuReactionProcessing)
-			}
-		}()
-	} else if approved && originID != "" && client != nil {
-		m.wg.Add(1)
-		go func() {
-			defer m.wg.Done()
-			bgCtx, cancel := context.WithTimeout(resBase, 10*time.Second)
-			defer cancel()
-			m.reactions.SetState(bgCtx, client, originID, FeishuReactionProcessing)
-		}()
+	react := approved && ref.originMessageID != ""
+	if ref.client == nil || !patch && !react {
+		return
 	}
+	resBase := context.WithoutCancel(ctx)
+	m.wg.Go(func() {
+		bgCtx, cancel := context.WithTimeout(resBase, 10*time.Second)
+		defer cancel()
+		if patch {
+			ref.showNext(bgCtx)
+		}
+		if react {
+			m.reactions.SetState(bgCtx, ref.client, ref.originMessageID, FeishuReactionProcessing)
+		}
+	})
 }
 
 func (m *feishuLiveManager) patchApprovalCardIfKnown(ctx context.Context, id domain.ApprovalID, card map[string]any) {
@@ -836,7 +801,7 @@ func (m *feishuLiveManager) patchApprovalCardIfKnown(ctx context.Context, id dom
 	ref.mu.Lock()
 	msgID := ref.messageID
 	client := ref.client
-	ref.patched = true
+	ref.settled = true
 	ref.mu.Unlock()
 	if msgID != "" && client != nil {
 		_ = client.PatchCard(ctx, msgID, card)

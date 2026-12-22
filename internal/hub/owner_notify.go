@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,10 +22,12 @@ const (
 	noticeMaxRetry = 5 * time.Minute
 	noticeSinceKey = "owner_notices_since"
 	noticePrefix   = "notice-"
+	voidPrefix     = "void-" // before the approval, in the ID of the news that an approved step never ran
 )
 
 // ownerNotices sends the owner a private Feishu card about work that waits for
-// an approval or has stopped, unless a Feishu conversation already shows it.
+// an approval or has stopped, unless a Feishu conversation already shows it, and
+// about an approval that came to nothing.
 //
 // Each case is one outbox row, so a restart neither forgets nor repeats it. A
 // row has no text, which makes a Hub from before notices skip it, and names no
@@ -39,6 +42,7 @@ type ownerNotices struct {
 
 type notice struct {
 	id       string // the approval, or the message whose turn stopped
+	label    string // what happened, in a word or two
 	thread   domain.ThreadID
 	title    string
 	node     string
@@ -72,7 +76,7 @@ func (n *ownerNotices) tick(ctx context.Context) {
 		return
 	}
 	cfg := h.GetFeishuConfig(ctx)
-	if feishuOwnerBinding(cfg) == "" || !cfg.PrivateNoticesOn() {
+	if !noticesOn(cfg) {
 		if saved != "" {
 			_ = h.store.SetSystemState(ctx, noticeSinceKey, "")
 		}
@@ -93,8 +97,12 @@ func (n *ownerNotices) tick(ctx context.Context) {
 	if err != nil {
 		return
 	}
+	voided, err := voidedApprovals(ctx, h, since)
+	if err != nil {
+		return
+	}
 	cases := make(map[string]notice)
-	for _, c := range append(waiting, stopped...) {
+	for _, c := range slices.Concat(waiting, stopped, voided) {
 		cases[c.id] = c
 		if c.recorded {
 			continue
@@ -138,6 +146,10 @@ func (n *ownerNotices) tick(ctx context.Context) {
 			_, _ = h.store.UpdateOutboxPayload(ctx, c.row.ID, n.why)
 		}
 	}
+}
+
+func noticesOn(cfg domain.FeishuConfig) bool {
+	return feishuOwnerBinding(cfg) != "" && cfg.PrivateNoticesOn()
 }
 
 func (n *ownerNotices) send(ctx context.Context, client *OpenLarkFeishuClient, owner string, due []notice) {
@@ -203,7 +215,7 @@ func noticeCard(cases []notice, link func(c notice, label string) string) map[st
 	add := func(size, text string) {
 		elements = append(elements, map[string]any{"tag": "markdown", "content": text, "text_size": size, "margin": "2px 0px 2px 0px"})
 	}
-	summary := "已停下：" + feishuTruncatePlain(cases[0].title, 64)
+	summary := cases[0].label + "：" + feishuTruncatePlain(cases[0].title, 64)
 	if len(cases) == 1 {
 		c := cases[0]
 		next := c.next
@@ -212,7 +224,7 @@ func noticeCard(cases []notice, link func(c notice, label string) string) map[st
 		} else {
 			next = strings.Replace(next, "打开对话", "在 Alex 里打开这条对话", 1)
 		}
-		add("normal_v2", fmt.Sprintf("**%s**  <text_tag color='neutral'>已停下</text_tag>", feishuEscapeInlineMD(feishuTruncatePlain(c.title, 72))))
+		add("normal_v2", fmt.Sprintf("**%s**  <text_tag color='neutral'>%s</text_tag>", feishuEscapeInlineMD(feishuTruncatePlain(c.title, 72)), c.label))
 		add("normal_v2", "原因："+c.why+"\n下一步："+next)
 		foot := c.node
 		if c.detail != "" {
@@ -279,6 +291,35 @@ ORDER BY a.created_at`, ApprovalKindRSIProposal)
 	return out, rows.Err()
 }
 
+// voidedApprovals lists steps the owner approved that no device took up in time.
+func voidedApprovals(ctx context.Context, h *Hub, since time.Time) (out []notice, err error) {
+	rows, err := h.store.Reader().QueryContext(ctx, `
+SELECT a.id, a.thread_id, a.kind, a.payload_json, a.resolved_at, t.title, COALESCE(n.name, a.node_id)
+FROM outbox o
+JOIN approvals a ON o.idempotency_key='notice-'||?||a.id
+JOIN threads t ON t.id=a.thread_id
+JOIN chats c ON c.id=t.chat_id AND c.trust_domain NOT LIKE 'ext:%'
+LEFT JOIN nodes n ON n.id=a.node_id
+WHERE o.status='pending'`, voidPrefix)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		c, a := notice{label: "没有执行", why: "你批准后，设备没在有效期内确认收到", next: "要继续就打开对话直接说", recorded: true}, domain.Approval{}
+		var voided string
+		if err := rows.Scan(&a.ID, &c.thread, &a.Kind, &a.Payload, &voided, &c.detail, &c.node); err != nil {
+			return nil, err
+		}
+		if at, _ := time.Parse(time.RFC3339Nano, voided); at.Before(since) {
+			continue
+		}
+		c.id, c.title, c.detail = voidPrefix+string(a.ID), approvalStep(a), feishuTruncatePlain(cleanThreadTitle(c.detail), 44)
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
 // stoppedTurns lists conversations whose last request ended without a result.
 // Steps a mission runs on its own are left out; so is every turn already dealt with.
 func stoppedTurns(ctx context.Context, h *Hub, since time.Time) (out []notice, err error) {
@@ -303,7 +344,7 @@ ORDER BY t.updated_at`, strings.TrimSuffix(since.Format(time.RFC3339Nano), "Z"))
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
-		var c notice
+		c := notice{label: "已停下"}
 		var status, at, job, message, shown string
 		if err := rows.Scan(&c.id, &c.thread, &status, &at, &c.title, &c.node, &job, &c.recorded, &message, &shown); err != nil {
 			return nil, err

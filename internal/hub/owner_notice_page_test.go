@@ -258,3 +258,20 @@ func TestFeishuSwitchTurnsPrivateCardsOff(t *testing.T) {
 	}
 	r.sees("关之后才来", "已发到飞书", false)
 }
+
+// Switching it on later must not bring up a step that went void long ago.
+func TestFeishuSwitchedOffKeepsNoVoidSteps(t *testing.T) {
+	r := started(t)
+	r.settings(map[string]any{"private_notices": false})
+	r.ask(r.say("", "把发布分支推上去"), "apr_off", "git push origin main")
+	r.h.nodes.detachConn("nod_test", r.h.nodes.conn("nod_test"))
+	r.web("POST", "/api/v1/approvals/apr_off/resolve", map[string]any{"approved": true})
+	r.forward(13 * time.Hour)
+	r.h.expireApprovals(t.Context())
+	if a, err := r.h.lookupApproval(t.Context(), "apr_off"); err != nil || a.Status != domain.ApprovalExpired {
+		t.Fatalf("setup: %+v %v", a, err)
+	}
+	r.settings(map[string]any{"private_notices": true})
+	r.wait(time.Minute)
+	r.want(0)
+}

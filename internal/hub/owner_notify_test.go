@@ -65,7 +65,9 @@ func (r *awayRig) restart() {
 	r.Helper()
 	h := New(r.h.store, r.h.vault, r.h.cfg)
 	h.SetClock(r.now)
-	h.nodes.attachConn("nod_test", r.h.nodes.conn("nod_test"))
+	if device := r.h.nodes.conn("nod_test"); device != nil {
+		h.nodes.attachConn("nod_test", device)
+	}
 	h.feishuMgr.activeClient, h.feishuClient = r.h.feishuMgr.activeClient, r.h.feishuClient
 	r.h, r.n = h, &ownerNotices{hub: h}
 	r.wait(0)
@@ -248,18 +250,77 @@ func TestFeishuPrivateCardFollowsAnswerOnThePage(t *testing.T) {
 	if w := r.web("POST", "/api/v1/approvals/apr_page/resolve", map[string]any{"approved": true}); w.Code != http.StatusOK {
 		t.Fatalf("approve on the page: %d %s", w.Code, w.Body.String())
 	}
-	var card string
-	waitForCondition(t, 3*time.Second, func() bool {
-		for _, c := range r.mock.snapshotCalls() {
-			if c.Method == http.MethodPatch && strings.Contains(c.Path, "/im/v1/messages/") {
-				card = readable(c.Body)
-			}
-		}
-		return card != ""
-	}, "private card updated")
-	if !strings.Contains(card, "已批准") || strings.Contains(card, "approval_resolve") {
+	waitForCondition(t, 3*time.Second, func() bool { return r.lastPatch() != "" }, "private card updated")
+	if card := r.lastPatch(); !strings.Contains(card, "已批准") || strings.Contains(card, "approval_resolve") {
 		t.Fatalf("private card after the answer: %s", card)
 	}
+}
+
+// lastPatch is what the card that was sent before shows now.
+func (r *awayRig) lastPatch() (card string) {
+	for _, c := range r.mock.snapshotCalls() {
+		if c.Method == http.MethodPatch && strings.Contains(c.Path, "/im/v1/messages/") {
+			card = readable(c.Body)
+		}
+	}
+	return card
+}
+
+// The owner approved and put the phone away. The device never came back for it.
+func TestFeishuSaysAnApprovedStepNeverRan(t *testing.T) {
+	const page, feishu = "on the page", "in Feishu"
+	for _, by := range []string{page, feishu} {
+		t.Run(by, func(t *testing.T) {
+			r := started(t)
+			res := r.say("", "把发布分支推上去")
+			r.ask(res, "apr_late", "git push origin main")
+			r.wait(50 * time.Second)
+			r.want(1)
+			away := r.h.nodes.conn("nod_test")
+			r.h.nodes.detachConn("nod_test", away)
+			if by == page {
+				r.web("POST", "/api/v1/approvals/apr_late/resolve", map[string]any{"approved": true})
+				waitForCondition(t, 3*time.Second, func() bool { return strings.Contains(r.lastPatch(), "设备回来后执行") }, "card shows the approval")
+			} else if resp := r.tap("apr_late", "approve"); resp.Toast == nil || !strings.Contains(resp.Toast.Content, "设备回来后执行") {
+				t.Fatalf("approve in Feishu: %+v", resp)
+			}
+			r.wait(time.Hour)
+			r.want(1)
+
+			r.forward(12 * time.Hour)
+			r.h.expireApprovals(t.Context())
+			waitForCondition(t, 3*time.Second, func() bool { return strings.Contains(r.lastPatch(), "已失效") }, "card says it is void")
+			if card := r.lastPatch(); !strings.Contains(card, "没等到设备确认就过期了") || strings.Contains(card, "已批准") {
+				t.Fatalf("the old card: %s", card)
+			}
+			r.wait(10 * time.Second)
+			r.want(2, "没有执行", "git push origin main", "把发布分支推上去", "TestNode", linkTo(res))
+			r.restart()
+			r.wait(time.Hour)
+			r.want(2)
+		})
+	}
+}
+
+// The answer was on its way when the computer restarted. A card for the stop itself follows, so one is enough.
+func TestFeishuCardOfAnAnswerLostInARestart(t *testing.T) {
+	r := started(t)
+	res := r.say("", "把发布分支推上去")
+	r.ask(res, "apr_lost", "git push origin main")
+	r.wait(50 * time.Second)
+	r.h.nodes.detachConn("nod_test", r.h.nodes.conn("nod_test"))
+	r.tap("apr_lost", "approve")
+	sess, err := r.h.store.GetSession(t.Context(), res.SessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.h.reconcileSingleOrphan(t.Context(), sess, "node reconnected without this active session")
+	waitForCondition(t, 3*time.Second, func() bool { return strings.Contains(r.lastPatch(), "已失效") }, "card says it is void")
+	if card := r.lastPatch(); !strings.Contains(card, "请先核对") {
+		t.Fatalf("the old card: %s", card)
+	}
+	r.wait(time.Hour)
+	r.want(2, "已停下", "核对")
 }
 
 func TestFeishuNoCardWhenAnsweredInTime(t *testing.T) {
