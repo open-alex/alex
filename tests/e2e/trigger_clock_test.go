@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/hub"
 )
 
 // The local time zone is read once at process start, so every zone runs these cases in its own process.
@@ -122,6 +123,24 @@ func TestTriggersFollowHostClock(t *testing.T) {
 		}
 		if n := sb.Hub.TickTriggers(sb.Ctx); n != 1 {
 			t.Errorf("caught up %d runs after restart, want only the overdue one", n)
+		}
+	})
+
+	t.Run("daily cost resets at local midnight", func(t *testing.T) {
+		sb := setup(t, "2026-12-22 00:10")
+		if _, err := sb.Hub.UpdateBudgetConfig(sb.Ctx, hub.BudgetConfig{DailyCostLimitUSD: 1}); err != nil {
+			t.Fatal(err)
+		}
+		if st, _ := sb.Hub.RecordTurnUsageAccounting(sb.Ctx, true, 2); !st.Paused {
+			t.Fatalf("over the limit but not paused: %+v", st)
+		}
+		setHostClock(sb, at("2026-12-22 23:50"))
+		if st := sb.Hub.GetBudgetStatus(sb.Ctx); !st.Paused || st.DailySpendUSD != 2 {
+			t.Fatalf("daily cost reset before the local day ended: %+v", st)
+		}
+		setHostClock(sb, at("2026-12-23 00:10"))
+		if st := sb.Hub.GetBudgetStatus(sb.Ctx); st.Paused || st.DailySpendUSD != 0 {
+			t.Fatalf("daily cost kept after local midnight: %+v", st)
 		}
 	})
 }

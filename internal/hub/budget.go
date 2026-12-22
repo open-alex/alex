@@ -61,7 +61,7 @@ func (h *Hub) ensureBudget() *budgetManager {
 }
 
 func (h *Hub) todayDateStr() string {
-	return h.now().UTC().Format("2006-01-02")
+	return h.now().Local().Format("2006-01-02")
 }
 
 // GetBudgetConfig returns persisted budget policy with safe defaults.
