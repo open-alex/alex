@@ -785,6 +785,25 @@ func testAssistantFindsHistory(t *testing.T) {
 	if _, got = ask(`[FAKE:MCP:alex_thread_search:{"query":"上次说的日志是怎么定的"}]`); !strings.Contains(got, `"hits":[]`) || !strings.Contains(got, "换成两三个字的关键词") {
 		t.Errorf("no advice to use shorter words: %s", got)
 	}
+
+	// A schedule opens a conversation per run. All of them together must not hide what the owner said.
+	ask("备份要保留三十天")
+	if _, err := sb.Hub.UpdateModelTier(sb.Ctx, "fast", domain.ModelTier{ID: "fast", Name: "fast", Candidates: []domain.ModelCandidate{{Harness: domain.HarnessFake}}}); err != nil {
+		t.Fatal(err)
+	}
+	createTrigger(sb, "检查备份有没有报错", "interval", "15m")
+	schedules, err := sb.Store.ListTriggers(sb.Ctx)
+	if err != nil || len(schedules) != 1 {
+		t.Fatalf("schedules: %+v err=%v", schedules, err)
+	}
+	for range 16 {
+		if _, _, err := sb.Hub.FireTriggerByID(sb.Ctx, schedules[0].ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, got = ask(`[FAKE:MCP:alex_thread_search:{"query":"备份"}]`); !strings.Contains(got, `"text":"备份要保留三十天"`) {
+		t.Errorf("scheduled runs hide what was said: %s", got)
+	}
 }
 
 func testBoundedHistory(t *testing.T) {
