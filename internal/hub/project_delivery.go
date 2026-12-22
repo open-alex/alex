@@ -14,7 +14,10 @@ import (
 )
 
 func (h *Hub) observeProject(ctx context.Context, req SendRequest, th domain.Thread, p *protocol.DispatchCommandParams, node domain.NodeID) store.HostedProject {
-	if (req.ownerBinding != localWebBinding && !req.coordinator) || p.WorktreeMode == "auto" || p.PermissionMode == domain.PermPlan || p.PermissionMode == domain.PermBypass || !h.localProfileAllowed(ctx, th) {
+	// Chat on the private site and in Feishu stays out of delivery for now. A
+	// goal still closes after its first passing step.
+	local := req.ownerBinding == webOwner && !req.remoteWebOwner
+	if (!local && !req.coordinator) || p.WorktreeMode == "auto" || p.PermissionMode == domain.PermPlan || p.PermissionMode == domain.PermBypass || !h.localProfileAllowed(ctx, th) {
 		return store.HostedProject{}
 	}
 	projects, err := h.store.HostedProjects(ctx)

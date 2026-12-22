@@ -710,7 +710,7 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 		summary := "Alex 在线。"
 		if !domain.IsExternalTrustDomain(req.ExternalChatID) {
 			summary = h.buildStatusSnapshot(ctx, candidates)
-			if req.ownerBinding != "" && (req.ownerBinding == localWebBinding || (req.feishuRoute != nil && req.feishuRoute.ChatType == "p2p" && req.ownerBinding == feishuOwnerBinding(h.GetFeishuConfig(ctx)))) {
+			if h.verifiedOwner(ctx, req.ownerBinding) {
 				summary = h.progressSummary(ctx, req.feishuRoute == nil)
 			}
 		}

@@ -31,6 +31,7 @@ type waitRequest struct {
 	Instruction string           `json:"instruction"`
 	Deadline    time.Time        `json:"deadline,omitempty"`
 	Thread      domain.ThreadID  `json:"thread_id,omitempty"`
+	remote      bool
 }
 type ownerAnswer struct {
 	Generation  string `json:"generation"`
@@ -44,7 +45,7 @@ func (h *Hub) controlMission(w http.ResponseWriter, r *http.Request, mid domain.
 		return
 	}
 	if !h.ownerWorkspace(r) {
-		http.Error(w, "请在本机总台处理事项", http.StatusForbidden)
+		http.Error(w, "请在本人网页处理事项", http.StatusForbidden)
 		return
 	}
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384))
@@ -102,6 +103,7 @@ func (h *Hub) registerWait(ctx context.Context, mid domain.MissionID, q waitRequ
 		return "", fmt.Errorf("正在核对本次交付，暂时不能替换为等待条件")
 	}
 	c.Job, c.Evidence, c.Command = nil, nil, ""
+	c.RemoteWait = q.remote
 	if q.Thread != "" {
 		th, e := h.store.GetThread(ctx, q.Thread)
 		if e != nil || th.MissionID != mid || !h.localProfileAllowed(ctx, th) {
@@ -564,9 +566,21 @@ func (h *Hub) waitIntent(ctx context.Context, req SendRequest, th domain.Thread,
 			return none, true, err
 		}
 		cancel := strings.TrimRight(text, "。！!") == "取消等待" && c.WaitID != ""
-		if cancel || (c.Asked || (!c.AskAt.IsZero() && !h.now().Before(c.AskAt))) && c.Thread == th.ID {
+		extend := durationReply.MatchString(text)
+		asked := (c.Asked || (!c.AskAt.IsZero() && !h.now().Before(c.AskAt))) && c.Thread == th.ID
+		if asked && req.remoteWebOwner && !cancel && !extend {
+			// An answer would send the next turn into delivery. End the wait, so
+			// the work cannot run twice, and treat the reply as ordinary chat.
+			if c.WaitID != "" {
+				if _, err = h.answerControl(ctx, mid, ownerAnswer{Generation: c.Generation}, true); err != nil {
+					return none, true, err
+				}
+			}
+			asked = false
+		}
+		if cancel || asked {
 			q := ownerAnswer{Generation: c.Generation, Instruction: text}
-			if durationReply.MatchString(text) {
+			if extend {
 				d := requestedWait(text)
 				if d <= 0 {
 					return none, true, fmt.Errorf("请给出正数时长")
@@ -692,6 +706,7 @@ func (h *Hub) waitIntent(ctx context.Context, req SendRequest, th domain.Thread,
 		req.ThreadID = th.ID
 	}
 	q.Thread = th.ID
+	q.remote = req.remoteWebOwner
 	receipt, err := h.registerWait(ctx, mid, q)
 	if err != nil {
 		return none, true, err

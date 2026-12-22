@@ -590,7 +590,7 @@ func (s nativeJob) agree(key string) bool {
 // Conversation shortcuts never broaden the last approved scope or authorize
 // model spending. New scopes are confirmed on the owner's settings page.
 func (h *Hub) nativeShortcut(ctx context.Context, q SendRequest) (string, bool) {
-	if !ownerWebBinding(q.ownerBinding) || q.Channel != "web" || q.AgentName != "" || q.PersonaName != "" || q.missionItemID != "" || len(q.AssetIDs) != 0 {
+	if q.ownerBinding != webOwner || q.Channel != "web" || q.AgentName != "" || q.PersonaName != "" || q.missionItemID != "" || len(q.AssetIDs) != 0 {
 		return "", false
 	}
 	text := strings.TrimRight(strings.TrimSpace(q.Prompt), "！!。？?")

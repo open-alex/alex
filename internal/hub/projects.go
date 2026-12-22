@@ -21,7 +21,7 @@ func (h *Hub) ownerWorkspace(r *http.Request) bool {
 }
 func (h *Hub) projectsHandler(w http.ResponseWriter, r *http.Request) {
 	if !h.ownerWorkspace(r) {
-		http.Error(w, "请在 Hub 本机打开项目", http.StatusForbidden)
+		http.Error(w, "请在本人网页打开项目", http.StatusForbidden)
 		return
 	}
 	switch r.Method {
@@ -129,7 +129,7 @@ func (h *Hub) projectsHandler(w http.ResponseWriter, r *http.Request) {
 }
 func (h *Hub) changeMission(w http.ResponseWriter, r *http.Request, mid domain.MissionID) {
 	if !h.ownerWorkspace(r) {
-		http.Error(w, "请在 Hub 本机管理事项", http.StatusForbidden)
+		http.Error(w, "请在本人网页管理事项", http.StatusForbidden)
 		return
 	}
 	var change store.MissionChange
@@ -152,7 +152,7 @@ func (h *Hub) changeMission(w http.ResponseWriter, r *http.Request, mid domain.M
 func (h *Hub) browseProject(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if !h.ownerWorkspace(r) {
-		http.Error(w, "请在 Hub 本机打开目录浏览", http.StatusForbidden)
+		http.Error(w, "请在本人网页浏览目录", http.StatusForbidden)
 		return
 	}
 	if r.Method != http.MethodPost {

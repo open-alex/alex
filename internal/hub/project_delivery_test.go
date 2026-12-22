@@ -246,7 +246,7 @@ func TestResumeRequiresTheSamePolicyAndGoal(t *testing.T) {
 		t.Fatal(err)
 	}
 	params := protocol.DispatchCommandParams{CWD: folder.Path}
-	project := h.observeProject(ctx, SendRequest{ownerBinding: localWebBinding}, th, &params, folder.NodeID)
+	project := h.observeProject(ctx, SendRequest{ownerBinding: webOwner}, th, &params, folder.NodeID)
 	saved := store.Delivery{ProjectID: project.ID, Item: store.MissionMailboxItem{MissionID: m.ID, NodeID: folder.NodeID, ProjectScope: h.projectScope(ctx, project, m.ID)}}
 	restore := func(want bool) {
 		t.Helper()

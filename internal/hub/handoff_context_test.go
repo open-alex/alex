@@ -28,7 +28,7 @@ func TestOwnerWebHandoffIncludesOnlyLastVisibleAnswer(t *testing.T) {
 				req.NodeName = "TestNode"
 				req.Harness = domain.HarnessCodex
 				if !tc.remote {
-					req.ownerBinding = localWebBinding
+					req.ownerBinding = webOwner
 				}
 				if _, err := h.Send(ctx, req); err != nil {
 					t.Fatal(err)
