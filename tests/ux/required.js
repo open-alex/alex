@@ -34,6 +34,7 @@ export default class RequiredFlows {
       "managed-preview.spec.js": 4,
       "settings.spec.js": 9,
       "knowledge.spec.js": 4,
+      "known.spec.js": 1,
       "preferences.spec.js": 2,
       "native-profile.spec.js": 2,
       "repository-map.spec.js": 5,

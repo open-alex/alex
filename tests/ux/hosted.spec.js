@@ -233,9 +233,11 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
       const lane = page.locator("[data-progress-lane]").filter({ hasText: "先修复计算结果" });
       await expect(lane).toBeVisible();
       await info.attach("first-step.png", { body: await page.screenshot(), contentType: "image/png" });
-      await knownGap("A5", async () => {
-        await expect(lane).not.toContainText("已核验完结");
-        expect((await detail()).mission.Status).toBe("active");
+      const shown = await lane.innerText();
+      const status = (await detail()).mission.Status;
+      await knownGap("A5", () => {
+        expect(shown).not.toContain("已核验完结");
+        expect(status).toBe("active");
       });
       return;
     }

@@ -35,21 +35,18 @@ const cutShort = (request, id) =>
 
 test("说“写一份本周项目进展周报”，就开一条对话去写", async ({ page, request }) => {
   await say(page, "写一份本周项目进展周报");
-  await knownGap("A2", async () => {
-    expect(await threads(request)).toHaveLength(1);
-    await expect(reply(page, "写一份本周项目进展周报")).toBeVisible();
-  });
+  const list = await threads(request);
+  if (list.length === 1) await expect(reply(page, "写一份本周项目进展周报")).toBeVisible();
+  await knownGap("A2", () => expect(list).toHaveLength(1));
 });
 
 test("长任务在跑时回首页说“停一下”，停下的是那件任务", async ({ page, request }) => {
   await say(page, "整理值班手册 [FAKE:SLOW]");
   await expect(button(page, "中断执行")).toBeVisible();
   await say(page, "停一下");
-  await knownGap("A2", async () => {
-    const list = await threads(request);
-    expect(list).toHaveLength(1);
-    await cutShort(request, list[0].ID);
-  });
+  const list = await threads(request);
+  if (list.length === 1) await cutShort(request, list[0].ID);
+  await knownGap("A2", () => expect(list).toHaveLength(1));
 });
 
 test("登录页和支付页是两件事，分在两条对话里", async ({ page }) => {
