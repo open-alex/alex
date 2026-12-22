@@ -4,7 +4,9 @@
   release.py --site 登记文件 --evidence 回归证据目录          只检查和试装
   release.py --site 登记文件 --evidence 回归证据目录 apply    试装通过后切换
   release.py --site 登记文件 recover                         收拾中断的切换：能换完就换完，不能就退回
-  release.py --site 登记文件 rollback                        退回最近一次切换
+  release.py --site 登记文件 rollback                        退回最近一次还在用的切换
+
+退回要停站。还有事在跑时，recover 和 rollback 会先说明再停下，加 --interrupt 才打断它们。
 """
 import argparse
 import contextlib
@@ -32,6 +34,7 @@ TABLES = ("chats", "threads", "sessions", "messages", "instructions", "missions"
 UNFINISHED = ("stopping", "switching", "rolling_back")
 DATABASE = ("alex.db-wal", "alex.db")
 INTERRUPTS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+NO_ANSWER = (OSError, ValueError, KeyError, http.client.HTTPException)
 DOMAIN = f"gui/{os.getuid()}"
 DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -135,8 +138,13 @@ def hub_stopped(site):
 # ---- 正式站 ----
 
 
+def launchctl(*command):
+    # 终端按 Ctrl-C 会发给整个进程组。它在退回途中被打断，服务就停在那里，所以另开一组。
+    return subprocess.run(["launchctl", *command], start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+
+
 def registered(name):
-    found = subprocess.run(["launchctl", "print", f"{DOMAIN}/{name}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode
+    found = launchctl("print", f"{DOMAIN}/{name}").returncode
     require(found in (0, 113), f"查不到服务 {name} 的状态")
     return found == 0
 
@@ -148,8 +156,7 @@ def plist(site, name):
 def service(site, name, up):
     if registered(name) == up:
         return
-    command = ["bootstrap", DOMAIN, str(plist(site, name))] if up else ["bootout", f"{DOMAIN}/{name}"]
-    done = subprocess.run(["launchctl", *command], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    done = launchctl("bootstrap", DOMAIN, str(plist(site, name))) if up else launchctl("bootout", f"{DOMAIN}/{name}")
     # bootout 只是受理，名字要过几秒才消失；没消失就 bootstrap 会失败。所以看结果，不看返回码。
     deadline = time.monotonic() + 30
     while registered(name) != up:
@@ -174,7 +181,8 @@ def look(site):
     slots = status["slot_status"]
     return SimpleNamespace(
         commit=status["version"]["commit"],
-        busy=slots["active"] + slots["waiting_approval"] + slots["queued"] + status["pending_approvals"] + sum(node["ActiveSlots"] for node in nodes),
+        # 三处说的是同一批事，相加会重复算。
+        busy=max(slots["active"] + slots["waiting_approval"] + slots["queued"], status["pending_approvals"], sum(node["ActiveSlots"] for node in nodes)),
         online=sorted(node["Name"] for node in nodes if node["Status"] == "online"),
         feishu=bool(feishu["running"] and not feishu.get("last_error")),
     )
@@ -184,7 +192,7 @@ def shortfall(site, commit, devices, feishu):
     """离“换好了”还差什么；不差就返回空。"""
     try:
         now = look(site)
-    except (OSError, ValueError, KeyError, http.client.HTTPException):
+    except NO_ANSWER:
         return None, "Hub 没有响应"
     missing = [name for name in devices if name not in now.online]
     if now.commit != commit:
@@ -225,6 +233,20 @@ def free_to_switch(site, now):
     require(not now.busy, "还有事情在跑、排队或等审批，正式站没有动")
     absent = [name for name in site.devices if name not in now.online]
     require(not absent, f"设备 {'、'.join(absent)} 现在就不在线，换完没法确认它连得回来，正式站没有动")
+
+
+def free_to_roll_back(site, folder, record, interrupt):
+    """停了站才发现退不成就晚了，所以先看清楚。"""
+    needed = ["alex.previous"] + (["original/alex.db"] if record.get("original") and record.get("data") != "restored" else [])
+    absent = [name for name in needed if not (folder / name).is_file()]
+    require(not absent, f"{folder} 里的 {'、'.join(absent)} 不在了，没有它退不回去，正式站没有动")
+    try:
+        busy = look(site).busy
+    except NO_ANSWER:
+        return
+    require(interrupt or not busy, f"还有 {busy} 件事在跑、排队或等审批，退回会打断它们，正式站没有动。可以等它们结束，或者加 --interrupt 确认打断")
+    if busy:
+        say(f"会打断 {busy} 件在跑、排队或等审批的事。")
 
 
 # ---- 检查和试装 ----
@@ -459,11 +481,12 @@ def roll_back(site, folder, record, reason):
         note(folder, record, phase="rolling_back", reason=reason)
         stop_all(site)
         with hub_stopped(site):
+            # 先换程序，再换数据库。旧程序打不开新库，停在两步之间时电脑重启也不要紧；反过来，新版会把刚换回的旧库又升一次级。
+            if digest(site.program) != digest(folder / "alex.previous"):
+                place(folder / "alex.previous", site.program)
             # 没留下原始库，说明新版还没有启动过，数据没人动过。
             if record.get("original") and record.get("data") != "restored" and database_changed(site, folder, record):
                 put_back_database(site, folder, record)
-            if digest(site.program) != digest(folder / "alex.previous"):
-                place(folder / "alex.previous", site.program)
         start_all(site)
         # 旧版是最后的退路，多等一会儿；设备没回来不算退回失败，再停一次站也叫不回它。
         now = wait_for(site, record["from"], max(60, record["trial"]["limit_seconds"]))
@@ -472,7 +495,7 @@ def roll_back(site, folder, record, reason):
     note(folder, record, phase="rolled_back", finished_at=clock())
     say(f"已退回 {record['from'][:8]}。")
     if record.get("data"):
-        say(f"数据库换回停站时的原样。{record['stopped_at']} 到 {record['finished_at']} 之间写入的内容没有自动放回，留在 {folder / record['set_aside']}。")
+        say(f"数据库换回停站时的原样。{record['stopped_at']} 到 {record['finished_at']} 之间写入的内容没有自动放回，留在 {'、'.join(str(folder / name) for name in record['set_aside'])}。")
     else:
         say("数据库没有变化，期间写入的内容都在。")
     absent = [name for name in site.devices if name not in now.online]
@@ -490,22 +513,27 @@ def database_changed(site, folder, record):
 
 
 def put_back_database(site, folder, record):
-    # 先记下再动手：中途被杀后重来，会把半成品再挪开一次，从原始库重放。
-    aside = Path(tempfile.mkdtemp(prefix="set-aside-", dir=folder))
-    note(folder, record, data="restoring", set_aside=record.get("set_aside") or aside.name)
-    for name in ("alex.db-shm", *DATABASE):
-        if (site.home / name).exists():
-            shutil.move(str(site.home / name), str(aside / name))
+    # 先记下再动手：中途被杀后重来，接着往同一个目录放；里面已经有同名的，才换一个。
+    asides = record.get("set_aside") or ["set-aside-1"]
+    moving = [name for name in ("alex.db-shm", *DATABASE) if (site.home / name).exists()]
+    if any((folder / asides[-1] / name).exists() for name in moving):
+        asides = [*asides, f"set-aside-{len(asides) + 1}"]
+    note(folder, record, data="restoring", set_aside=asides)
+    (folder / asides[-1]).mkdir(exist_ok=True)
+    for name in moving:
+        shutil.move(str(site.home / name), str(folder / asides[-1] / name))
     for name in DATABASE:
         if (folder / "original" / name).exists():
             place(folder / "original" / name, site.home / name)
     note(folder, record, data="restored")
 
 
-def recover(site, folder, record):
+def recover(site, folder, record, interrupt):
+    outside_station(site)
     if record["phase"] == "switching" and digest(site.program) == record["new_sha256"]:
         finish(site, folder, record, in_use=not shortfall(site, record["to"], (), False)[1])
     else:
+        free_to_roll_back(site, folder, record, interrupt)
         roll_back(site, folder, record, record.get("reason") or "上次切换中断了")
 
 
@@ -513,6 +541,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--site", required=True, help="本机登记文件，放在仓库外；格式见 scripts/release.example.json")
     parser.add_argument("--evidence", type=Path, help="make regression 的证据目录")
+    parser.add_argument("--interrupt", action="store_true", help="退回时打断还在跑的事")
     parser.add_argument("action", nargs="?", choices=("check", "apply", "recover", "rollback"), default="check")
     args = parser.parse_args()
     if args.action in ("check", "apply") and not args.evidence:
@@ -532,17 +561,19 @@ def main():
             if record["phase"] == "checking":  # 试装时被强杀，留下了私人数据的副本和开着它的 Hub
                 subprocess.run(["pkill", "-KILL", "-f", re.escape(f"{folder}/") + r"(alex\.new|trial/alex) hub "])
                 shutil.rmtree(folder)
-        folder, record = next((entry for entry in reversed(records) if entry[1]["phase"] in (*UNFINISHED, "done", "rolled_back")), (None, {"phase": ""}))
+        folder, record = next((entry for entry in reversed(records) if entry[1]["phase"] in (*UNFINISHED, "done")), (None, {"phase": ""}))
         unfinished = record["phase"] in UNFINISHED
         if args.action == "recover":
             if unfinished:
-                recover(site, folder, record)
+                recover(site, folder, record, args.interrupt)
             else:
                 say("没有中断的切换。")
             return
         if args.action == "rollback":
-            require(unfinished or record["phase"] == "done", "没有可以退回的切换")
+            require(folder, "没有可以退回的切换")
             require(unfinished or digest(site.program) == record["new_sha256"], "正式站现在的程序不是最近那次换上的，不能照那份记录退回")
+            outside_station(site)
+            free_to_roll_back(site, folder, record, args.interrupt)
             roll_back(site, folder, record, "手动退回")
             return
         require(not unfinished, "上次切换停在半路，先运行 recover 收拾好")

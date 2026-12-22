@@ -44,11 +44,13 @@ python3 scripts/release.py --site SITE.json --evidence EVIDENCE_DIR apply
 
 ## 坏了怎么退
 
-新版起不来或设备没有连回来时，脚本自动退回。换完以后才发现不对，用 `rollback` 退回最近一次切换：
+新版起不来或设备没有连回来时，脚本自动退回。换完以后才发现不对，用 `rollback` 退回最近一次还在用的切换，已经退掉的会跳过：
 
 ```sh
 python3 scripts/release.py --site SITE.json rollback
 ```
+
+`rollback` 和 `recover` 会停站，所以也不能从正式站自己的对话里运行。还有事情在跑、排队或等审批时，它们先说有几件，加 `--interrupt` 才打断。
 
 数据库结构没变就只换回程序，期间的新内容都在。结构变了就连同停站时的原始数据库一起换回，期间写入的内容留在记录目录的 `set-aside-*`，不自动放回。所以改过库的版本要尽早决定退不退。
 
@@ -60,4 +62,4 @@ python3 scripts/release.py --site SITE.json recover
 
 不要用 `alex hub restore` 退回版本，它会停掉全部定时。退回只涉及程序和 `alex.db`，知识文件、个人档案和设备端的执行记录不会倒回去；切换前的知识和档案在记录目录的 `before.zip` 里。
 
-确认新版没问题后，记录目录里那一次的文件夹可以整个删除，里面有私人数据。
+确认新版没问题后，记录目录里那一次的文件夹可以整个删除，里面有私人数据。不要只删一部分：缺了旧程序或原始数据库就退不回去，脚本会拒绝。
