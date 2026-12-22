@@ -1135,7 +1135,7 @@ func (h *Hub) SendFeishuTestMessage(ctx context.Context) error {
 	if botName == "" {
 		botName = "Alex"
 	}
-	card := BuildFeishuTestCard(botName, h.getPublicHubURL(), cfg.Brand)
+	card := BuildFeishuTestCard(botName, webBase(h), cfg.Brand)
 	_, err = cli.SendInteractiveCard(ctx, FeishuReplyTarget{ChatID: "open_id:" + cfg.OwnerOpenID, ChatType: "p2p"}, card, "test-card-"+domain.NewID("fsh"))
 	return err
 }
@@ -1422,10 +1422,6 @@ func (h *Hub) lookupApproval(ctx context.Context, id domain.ApprovalID) (domain.
 }
 
 func (h *Hub) buildResolvedApprovalCardForID(ctx context.Context, apr domain.Approval, approved bool, via, resolver, note string) map[string]any {
-	nodeName := string(apr.NodeID)
-	if n, err := h.store.GetNode(ctx, apr.NodeID); err == nil && n.Name != "" {
-		nodeName = n.Name
-	}
 	thTitle := ""
 	if th, err := h.store.GetThread(ctx, apr.ThreadID); err == nil {
 		thTitle = cleanThreadTitle(th.Title)
@@ -1434,7 +1430,7 @@ func (h *Hub) buildResolvedApprovalCardForID(ctx context.Context, apr domain.App
 	if h.feishuLive != nil {
 		restricted = h.feishuLive.approvalTargetRestricted(apr.ID)
 	}
-	pubURL := h.getPublicHubURL()
+	pubURL := webBase(h)
 	webURL := ""
 	if !restricted && pubURL != "" {
 		webURL = strings.TrimRight(pubURL, "/") + "/c/" + string(apr.ThreadID)
@@ -1442,7 +1438,7 @@ func (h *Hub) buildResolvedApprovalCardForID(ctx context.Context, apr domain.App
 	cfg := h.GetFeishuConfig(ctx)
 	return BuildFeishuResolvedApprovalCard(FeishuApprovalResolution{
 		Approval:    apr,
-		NodeName:    nodeName,
+		NodeName:    nodeLabel(ctx, h, apr.NodeID),
 		ThreadTitle: thTitle,
 		Approved:    approved,
 		ResolvedVia: via,

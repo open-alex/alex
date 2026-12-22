@@ -35,6 +35,7 @@ type mockFeishuOpenAPI struct {
 
 	cardKitCreateCode int
 	imageFail         bool
+	createFail        bool
 	replyErrByMsgID   map[string]int
 	replyFail429Once  map[string]bool
 	reply429Fired     map[string]bool
@@ -175,6 +176,11 @@ func newMockFeishuOpenAPI(t *testing.T) *mockFeishuOpenAPI {
 				return
 			}
 			m.mu.Lock()
+			if m.createFail {
+				m.mu.Unlock()
+				_, _ = w.Write([]byte(`{"code":230013,"msg":"bot has no availability to this user"}`))
+				return
+			}
 			if reqBody.UUID != "" {
 				if existingID := m.sentByUUID[reqBody.UUID]; existingID != "" {
 					m.mu.Unlock()

@@ -641,59 +641,33 @@ func (m *feishuLiveManager) OnSessionTerminal(threadID domain.ThreadID, sessionI
 	t.wake(true)
 }
 
-// OnApprovalRequested sends an interactive GateCard to Feishu and transitions the origin reaction to Alarm.
-func (m *feishuLiveManager) OnApprovalRequested(ctx context.Context, apr domain.Approval, th domain.Thread, nodeName string) {
+// OnApprovalRequested sends an interactive GateCard to the conversation the turn came from and
+// transitions the origin reaction to Alarm. Anything else reaches the owner through ownerNotices.
+func (m *feishuLiveManager) OnApprovalRequested(ctx context.Context, apr domain.Approval, th domain.Thread) {
 	t := m.findTurn(th.ID, apr.SessionID)
-	var (
-		client FeishuRichClient
-		target FeishuReplyTarget
-	)
-	if t != nil {
-		t.mu.Lock()
-		client = t.client
-		target = t.target
-		t.mu.Unlock()
-	} else {
-		// Fallback: only send if this thread has a Feishu outbox origin and an active rich client.
-		cli, ok := m.hub.getFeishuClient(ctx).(FeishuRichClient)
-		if !ok {
-			return
-		}
-		entries, err := m.hub.store.ListOutbox(ctx, "pending")
-		if err != nil {
-			return
-		}
-		var found *OutboxPayload
-		for _, e := range entries {
-			if e.Channel == "feishu" && e.ThreadID == th.ID {
-				var p OutboxPayload
-				if json.Unmarshal([]byte(e.PayloadJSON), &p) == nil && (p.ChatID != "" || p.ReplyTo != "") {
-					found = &p
-					break
-				}
-			}
-		}
-		if found == nil {
-			return
-		}
-		if found.BotScope != "" {
-			cli, ok = m.hub.botClient(ctx, found.BotScope).(FeishuRichClient)
-			if !ok {
-				return
-			}
-		}
-		client = cli
-		pubURL := m.hub.getPublicHubURL()
-		target = FeishuReplyTarget{
-			ChatID:          found.ChatID,
-			OriginMessageID: found.ReplyTo,
-			ChatType:        found.ChatType,
-			WebBaseURL:      pubURL,
-			LinkOpenMode:    feishuLinkOpenSidebarSemi,
-			Restricted:      found.BotScope != "" || !strings.EqualFold(found.ChatType, "p2p"),
-		}
+	if t == nil {
+		return
 	}
+	t.mu.Lock()
+	client, target := t.client, t.target
+	t.mu.Unlock()
+	ref := m.trackApproval(apr, client, target)
+	reqBase := context.WithoutCancel(ctx)
+	m.wg.Add(1)
+	go func() {
+		defer m.wg.Done()
+		bgCtx, cancel := context.WithTimeout(reqBase, 15*time.Second)
+		defer cancel()
 
+		m.reactions.SetState(bgCtx, client, target.OriginMessageID, FeishuReactionWaitingHuman)
+		if m.sendApprovalCard(bgCtx, ref, th.Title) == nil {
+			recordNotice(bgCtx, m.hub, string(apr.ID), "sent")
+		}
+	}()
+}
+
+// trackApproval must run before the card is sent, so an answer given meanwhile still reaches it.
+func (m *feishuLiveManager) trackApproval(apr domain.Approval, client FeishuRichClient, target FeishuReplyTarget) *feishuApprovalCardRef {
 	ref := &feishuApprovalCardRef{
 		approval:        apr,
 		originMessageID: target.OriginMessageID,
@@ -704,55 +678,53 @@ func (m *feishuLiveManager) OnApprovalRequested(ctx context.Context, apr domain.
 	m.mu.Lock()
 	m.approvals[apr.ID] = ref
 	m.mu.Unlock()
+	return ref
+}
 
+func (m *feishuLiveManager) sendApprovalCard(ctx context.Context, ref *feishuApprovalCardRef, title string) error {
+	apr, client, target := ref.approval, ref.client, ref.target
 	webURL := ""
 	if !target.Restricted && target.WebBaseURL != "" {
-		webURL = strings.TrimRight(target.WebBaseURL, "/") + "/c/" + string(th.ID)
+		webURL = strings.TrimRight(target.WebBaseURL, "/") + "/c/" + string(apr.ThreadID)
 	}
-	card := BuildFeishuApprovalCard(FeishuApprovalCardInput{
-		Approval:    apr,
-		NodeName:    nodeName,
-		ThreadTitle: cleanThreadTitle(th.Title),
-		WebURL:      webURL,
-		Restricted:  target.Restricted,
-	}, FeishuCardLinkOptions{
+	opts := FeishuCardLinkOptions{
 		WebBaseURL:   target.WebBaseURL,
 		Brand:        client.Brand(),
 		LinkOpenMode: target.LinkOpenMode,
-	})
+	}
+	card := BuildFeishuApprovalCard(FeishuApprovalCardInput{
+		Approval:    apr,
+		NodeName:    nodeLabel(ctx, m.hub, apr.NodeID),
+		ThreadTitle: cleanThreadTitle(title),
+		WebURL:      webURL,
+		Restricted:  target.Restricted,
+	}, opts)
+	msgID, err := client.SendInteractiveCard(ctx, target, card, "feishu-apr-"+string(apr.ID))
 
-	reqBase := context.WithoutCancel(ctx)
-	m.wg.Add(1)
-	go func() {
-		defer m.wg.Done()
-		bgCtx, cancel := context.WithTimeout(reqBase, 15*time.Second)
-		defer cancel()
+	ref.mu.Lock()
+	ref.opening = false
+	if err == nil {
+		ref.messageID = msgID
+	}
+	pendingRes := ref.pendingRes
+	alreadyPatched := ref.patched
+	if pendingRes != nil && !alreadyPatched && msgID != "" {
+		ref.patched = true
+	}
+	ref.mu.Unlock()
 
-		m.reactions.SetState(bgCtx, client, target.OriginMessageID, FeishuReactionWaitingHuman)
-		msgID, err := client.SendInteractiveCard(bgCtx, target, card, "feishu-apr-"+string(apr.ID))
+	// Race guard: Web resolved approval while SendInteractiveCard was still in flight.
+	if pendingRes != nil && !alreadyPatched && msgID != "" {
+		_ = client.PatchCard(ctx, msgID, BuildFeishuResolvedApprovalCard(*pendingRes, opts))
+	}
+	return err
+}
 
-		ref.mu.Lock()
-		ref.opening = false
-		if err == nil {
-			ref.messageID = msgID
-		}
-		pendingRes := ref.pendingRes
-		alreadyPatched := ref.patched
-		if pendingRes != nil && !alreadyPatched && msgID != "" {
-			ref.patched = true
-		}
-		ref.mu.Unlock()
-
-		// Race guard: Web resolved approval while SendInteractiveCard was still in flight.
-		if pendingRes != nil && !alreadyPatched && msgID != "" {
-			resCard := BuildFeishuResolvedApprovalCard(*pendingRes, FeishuCardLinkOptions{
-				WebBaseURL:   target.WebBaseURL,
-				Brand:        client.Brand(),
-				LinkOpenMode: target.LinkOpenMode,
-			})
-			_ = client.PatchCard(bgCtx, msgID, resCard)
-		}
-	}()
+func nodeLabel(ctx context.Context, h *Hub, id domain.NodeID) string {
+	if n, err := h.store.GetNode(ctx, id); err == nil && n.Name != "" {
+		return n.Name
+	}
+	return string(id)
 }
 
 // OnApprovalResolved idempotently locks the approval card and switches reaction back to OnIt when approved.
@@ -764,10 +736,6 @@ func (m *feishuLiveManager) OnApprovalResolved(ctx context.Context, apr domain.A
 		return
 	}
 
-	nodeName := string(apr.NodeID)
-	if n, err := m.hub.store.GetNode(ctx, apr.NodeID); err == nil && n.Name != "" {
-		nodeName = n.Name
-	}
 	thTitle := ""
 	if th, err := m.hub.store.GetThread(ctx, apr.ThreadID); err == nil {
 		thTitle = cleanThreadTitle(th.Title)
@@ -778,7 +746,7 @@ func (m *feishuLiveManager) OnApprovalResolved(ctx context.Context, apr domain.A
 	}
 	res := FeishuApprovalResolution{
 		Approval:    apr,
-		NodeName:    nodeName,
+		NodeName:    nodeLabel(ctx, m.hub, apr.NodeID),
 		ThreadTitle: thTitle,
 		Approved:    approved,
 		ResolvedVia: via,

@@ -605,7 +605,7 @@ type OutboxEntry struct {
 	ThreadID       ThreadID
 	IdempotencyKey string
 	PayloadJSON    string
-	Status         string // "pending", "sent", "failed", "needs_review"
+	Status         string // "pending", "sent", "failed", "needs_review", "canceled"
 	RetryCount     int
 	CreatedAt      time.Time
 	UpdatedAt      time.Time

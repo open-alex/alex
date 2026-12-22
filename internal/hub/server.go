@@ -1439,11 +1439,7 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 			h.dispatchPromoted(ctx, *next)
 		}
 		if h.feishuLive != nil {
-			nodeName := string(sess.NodeID)
-			if n, nErr := h.store.GetNode(ctx, sess.NodeID); nErr == nil && n.Name != "" {
-				nodeName = n.Name
-			}
-			h.feishuLive.OnApprovalRequested(ctx, createdApr, th, nodeName)
+			h.feishuLive.OnApprovalRequested(ctx, createdApr, th)
 		}
 
 	case protocol.EventUsageReported:

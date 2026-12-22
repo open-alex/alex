@@ -24,6 +24,12 @@ type decisions struct {
 	unheard sync.Map
 }
 
+// toolAsk numbers requests by Alex's own tools apart from a device's: the tool
+// has already returned, so no turn waits for the answer.
+const toolAsk = "ask"
+
+func isToolAsk(id domain.ApprovalID) bool { return strings.HasPrefix(string(id), toolAsk+"_") }
+
 func (h *Hub) ResolveApproval(ctx context.Context, id domain.ApprovalID, approved bool, resolver, note string) error {
 	_, err := h.resolveApprovalWithSource(ctx, id, approved, resolver, "web", note, false)
 	return err
@@ -80,7 +86,7 @@ func (h *Hub) resolveApprovalWithSource(ctx context.Context, id domain.ApprovalI
 // reports false when it has to wait for the device.
 func deliverDecision(ctx context.Context, h *Hub, a domain.Approval) bool {
 	sess, err := h.store.GetSession(ctx, a.SessionID)
-	if err != nil || sess.Status != domain.SessionWaitingApproval && sess.Status != domain.SessionRunning {
+	if err != nil || isToolAsk(a.ID) || sess.Status != domain.SessionWaitingApproval && sess.Status != domain.SessionRunning {
 		return true // nothing is blocked on it; built-in tools read the answer from the store
 	}
 	th, err := h.store.GetThread(ctx, sess.ThreadID)
@@ -273,10 +279,13 @@ func noteApproval(ctx context.Context, h *Hub, a domain.Approval, text string) {
 	if err != nil {
 		return
 	}
-	p := humanizeFeishuApproval(a, "", "")
-	step := strings.Join(strings.Fields(store.RedactAndBoundPreview(cmp.Or(p.Command, p.Title), 1200)), " ")
 	_, _ = h.store.AppendMessage(ctx, domain.Message{ChatID: th.ChatID, ThreadID: th.ID, SessionID: a.SessionID, SenderType: "system", SenderID: "hub", Direction: "internal",
-		Content: fmt.Sprintf(text, shorten(step, 80))})
+		Content: fmt.Sprintf(text, shorten(approvalStep(a), 80))})
+}
+
+func approvalStep(a domain.Approval) string {
+	p := humanizeFeishuApproval(a, "", "")
+	return strings.Join(strings.Fields(store.RedactAndBoundPreview(cmp.Or(p.Command, p.Title), 1200)), " ")
 }
 
 type approvalView struct {

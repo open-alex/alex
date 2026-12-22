@@ -197,6 +197,7 @@ func (g *MCPGateway) Handle(ctx context.Context, req protocol.MCPProxyRequest) p
 	if decision.Action == protocol.ActionAsk {
 		if !g.consumeApprovedGrant(ctx, sess.ID, req.ToolName, req.Arguments) {
 			apr, err := g.store.CreateApproval(ctx, domain.Approval{
+				ID:        domain.ApprovalID(domain.NewID(toolAsk)),
 				SessionID: sess.ID,
 				ThreadID:  th.ID,
 				NodeID:    sess.NodeID,
@@ -416,6 +417,7 @@ func (g *MCPGateway) execute(ctx context.Context, sess domain.Session, th domain
 			args.Kind = domain.ApprovalToolPerm
 		}
 		apr, err := g.store.CreateApproval(ctx, domain.Approval{
+			ID:        domain.ApprovalID(domain.NewID(toolAsk)),
 			SessionID: sess.ID,
 			ThreadID:  th.ID,
 			NodeID:    sess.NodeID,

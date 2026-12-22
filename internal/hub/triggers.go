@@ -319,6 +319,7 @@ func (h *Hub) drainReadyTriggers(ctx context.Context) {
 // StartBackground runs the Trigger ticker loop until ctx is canceled.
 func (h *Hub) StartBackground(ctx context.Context) {
 	go h.watchRepositories(ctx)
+	go (&ownerNotices{hub: h}).run(ctx)
 	// Slow consistency checks must not delay trigger or approval processing.
 	if h.cfg.HomeDir != "" {
 		go func() {
