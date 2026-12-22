@@ -320,7 +320,7 @@ test.describe("浏览器在纽约", () => {
   for (const width of [390, 1440])
     test(width + "px 下次运行按 Hub 的时区写明哪天几点", async ({ page }) => {
       // 01:00 on the 23rd in Shanghai, still the 22nd everywhere else in the table.
-      await page.clock.setFixedTime("2026-12-22T17:00:00Z");
+      await page.clock.install({ time: "2026-12-22T17:00:00Z" });
       const rows = {
         "2026-12-23T09:00:00+08:00": "今天 09:00（北京时间）",
         "2026-12-24T09:00:00+08:00": "明天 09:00（北京时间）",
@@ -340,9 +340,8 @@ test.describe("浏览器在纽约", () => {
       for (const [next, text] of Object.entries(rows))
         await expect(page.locator('[data-trigger-row="' + next + '"]')).toContainText("下次 " + text);
       await capture(page, "schedule-" + width);
-      // The tab stays open overnight. Coming back to it must not still say "tomorrow".
-      await page.clock.setFixedTime("2026-12-23T17:00:00Z");
-      await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+      // The page stays in front overnight. Untouched, it must not still say "tomorrow".
+      await page.clock.fastForward("24:00:00");
       await expect(page.locator('[data-trigger-row="2026-12-24T09:00:00+08:00"]')).toContainText("下次 今天 09:00（北京时间）");
     });
 });

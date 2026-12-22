@@ -72,7 +72,8 @@ export function AutomationsPage() {
   const [routerDirty, setRouterDirty] = useState(false);
   const [routerSaved, setRouterSaved] = useState(false);
 
-  const triggersQ = useQuery({ queryKey: ["triggers"], queryFn: api.triggers });
+  // Refetching also moves "today" and "tomorrow" on while the page stays open.
+  const triggersQ = useQuery({ queryKey: ["triggers"], queryFn: api.triggers, refetchInterval: 60_000 });
   const tiersQ = useQuery({ queryKey: ["tiers"], queryFn: api.tiers });
   const feishuCfgQ = useQuery({ queryKey: ["feishu"], queryFn: api.feishuConfig });
   const feishuStQ = useQuery({ queryKey: ["feishuStatus"], queryFn: api.feishuStatus });
