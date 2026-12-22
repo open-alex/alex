@@ -246,23 +246,28 @@ def candidate(evidence):
     return program, commit
 
 
+def database(path):
+    """只用来打开副本，或停站后没人在用的库。macOS 自带的 SQLite 不能只读打开刚关好的 WAL 库，所以用读写方式。"""
+    return contextlib.closing(sqlite3.connect(f"file:{urllib.parse.quote(str(path))}?mode=rw", uri=True))
+
+
 def layout(path):
     """库版本和表结构。只看版本号不够：以前加过表，版本号没有变。"""
-    with contextlib.closing(sqlite3.connect(f"file:{urllib.parse.quote(str(path))}?mode=ro", uri=True)) as db:
+    with database(path) as db:
         found = dict(db.execute("SELECT type||' '||name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'"))
         found["version"] = int(db.execute("SELECT value FROM system_state WHERE key='schema_version'").fetchone()[0])
         return found
 
 
 def count_rows(path):
-    with contextlib.closing(sqlite3.connect(f"file:{urllib.parse.quote(str(path))}?mode=ro", uri=True)) as db:
+    with database(path) as db:
         present = {name for name, in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         return {name: db.execute(f"SELECT count(*) FROM {name}").fetchone()[0] for name in TABLES if name in present}
 
 
 def due_soon(path, seconds):
     limit = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(time.time() + seconds))
-    with contextlib.closing(sqlite3.connect(f"file:{urllib.parse.quote(str(path))}?mode=ro", uri=True)) as db:
+    with database(path) as db:
         return [name for name, in db.execute(
             "SELECT name FROM triggers WHERE enabled=1 AND paused_by_restore=0 AND kind NOT IN ('condition','event','webhook')"
             " AND next_run_at NOT LIKE '0001-%' AND substr(next_run_at,1,19)<=?", (limit,))]

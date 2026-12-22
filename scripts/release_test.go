@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -142,6 +143,7 @@ func buildPrograms() error {
 type station struct {
 	*testing.T
 	dir, home, program, records, services, url string
+	python                                     string
 }
 
 func newStation(t *testing.T) *station {
@@ -157,7 +159,7 @@ func newStation(t *testing.T) *station {
 	}
 	address := listener.Addr().String()
 	_ = listener.Close()
-	s := &station{T: t, dir: dir, home: filepath.Join(dir, "home"), program: filepath.Join(dir, "bin", "alex"),
+	s := &station{T: t, python: "python3", dir: dir, home: filepath.Join(dir, "home"), program: filepath.Join(dir, "bin", "alex"),
 		records: filepath.Join(dir, "records"), services: filepath.Join(dir, "services"), url: "http://" + address}
 	for _, sub := range []string{"bin", "fake", "services", "agents", "user"} {
 		if err := os.Mkdir(filepath.Join(dir, sub), 0o700); err != nil {
@@ -292,7 +294,7 @@ func (s *station) release(kill string, wait int, args ...string) (string, error)
 		"services":      []string{label + "hub", label + "node"}, "devices": []string{"workstation"}, "wait_seconds": wait,
 	})
 	s.write("site.json", string(site))
-	cmd := s.command("python3", append([]string{filepath.Join(built.repo, "scripts", "release.py"), "--site", filepath.Join(s.dir, "site.json")}, args...)...)
+	cmd := s.command(s.python, append([]string{filepath.Join(built.repo, "scripts", "release.py"), "--site", filepath.Join(s.dir, "site.json")}, args...)...)
 	cmd.Env = append(cmd.Env, "KILL_AT="+kill)
 	out, err := cmd.CombinedOutput()
 	s.Logf("release %v (kill %q): %v\n%s", args, kill, err, out)
@@ -535,6 +537,10 @@ func TestReleaseBadVersionIsRolledBack(t *testing.T) {
 
 func TestReleaseRollsBackDataWithTheProgram(t *testing.T) {
 	s := newStation(t)
+	// The SQLite that macOS ships opens databases differently from the one in Homebrew's Python.
+	if system := "/usr/bin/python3"; runtime.GOOS == "darwin" {
+		s.python = system
+	}
 	before := s.live()
 	out, err := s.release("", 5, "--evidence", s.evidence(s.breaksInPlace(built.newer), built.next), "apply")
 	if err == nil {
