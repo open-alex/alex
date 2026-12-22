@@ -169,3 +169,36 @@ func freeLoopbackAddr(t *testing.T) string {
 	_ = ln.Close()
 	return addr
 }
+
+// An open page keeps its event stream forever. Stopping must not wait for it.
+func TestHubStopsWithAPageOpen(t *testing.T) {
+	addr := freeLoopbackAddr(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- runHubCmd(ctx, appConfig{Home: t.TempDir()}, []string{"serve", "--addr", addr, "--local-node=false"})
+	}()
+	var page *http.Response
+	for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		var err error
+		if page, err = http.Get("http://" + addr + "/api/v1/events"); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal(err)
+		}
+	}
+	defer func() { _ = page.Body.Close() }()
+	if _, err := page.Body.Read(make([]byte, 64)); err != nil || page.StatusCode != http.StatusOK {
+		t.Fatalf("no event stream: %d %v", page.StatusCode, err)
+	}
+	stopped := time.Now()
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(stopped); took > 3*time.Second {
+		t.Errorf("stopping took %s with a page open", took)
+	}
+}

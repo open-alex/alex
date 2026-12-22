@@ -15,8 +15,9 @@ type SSEEvent struct {
 
 // EventBus broadcasts Hub state transitions to connected Web ADE SSE subscribers.
 type EventBus struct {
-	mu   sync.RWMutex
-	subs map[chan SSEEvent]struct{}
+	mu     sync.RWMutex
+	subs   map[chan SSEEvent]struct{}
+	closed bool
 }
 
 func NewEventBus() *EventBus {
@@ -26,7 +27,11 @@ func NewEventBus() *EventBus {
 func (b *EventBus) Subscribe() (chan SSEEvent, func()) {
 	ch := make(chan SSEEvent, 64)
 	b.mu.Lock()
-	b.subs[ch] = struct{}{}
+	if b.closed {
+		close(ch)
+	} else {
+		b.subs[ch] = struct{}{}
+	}
 	b.mu.Unlock()
 	return ch, func() {
 		b.mu.Lock()
@@ -35,6 +40,17 @@ func (b *EventBus) Subscribe() (chan SSEEvent, func()) {
 			close(ch)
 		}
 		b.mu.Unlock()
+	}
+}
+
+// Close ends every open page's event stream, so stopping the Hub does not wait for them.
+func (b *EventBus) Close() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.closed = true
+	for ch := range b.subs {
+		delete(b.subs, ch)
+		close(ch)
 	}
 }
 

@@ -154,6 +154,7 @@ func runHubCmd(ctx context.Context, cfg appConfig, args []string) error {
 			Handler:           h.Handler(),
 			ReadHeaderTimeout: 10 * time.Second,
 		}
+		srv.RegisterOnShutdown(h.Bus().Close)
 		sigCtx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		if _, err := h.RecoverMissionMailboxes(sigCtx); err != nil {
