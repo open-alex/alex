@@ -46,7 +46,7 @@ export default class RequiredFlows {
       "owner-https.spec.js": 2,
       "mission-recovery.spec.js": 2,
       "delivery.spec.js": 4,
-      "hosted.spec.js": 3,
+      "hosted.spec.js": 4,
       "audit.spec.js": 5,
       "activity.spec.js": 5,
       "discovery.spec.js": 4,
