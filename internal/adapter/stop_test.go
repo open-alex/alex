@@ -472,6 +472,27 @@ while :; do sleep 0.05; done`), "")
 	expectNoMore(t, a)
 }
 
+// An app-server that could not open the conversation serves no later turn.
+func TestCodexThatCannotResumeDoesNotLinger(t *testing.T) {
+	t.Parallel()
+	alive := filepath.Join(t.TempDir(), "alive")
+	a := NewCodexAdapter(script(t, `(`+writing(alive)+`) </dev/null >/dev/null 2>&1 &
+while read -r line; do case "$line" in
+*thread/resume*) echo '{"id":2,"error":{"message":"no rollout found"}}' ;;
+esac; done`), "")
+	t.Cleanup(func() { _ = a.Close(context.Background()) })
+	startTurn(t, t.Context(), a, "gone")
+	if _, end := turnEnd(t, a); end.ErrorMessage != "no rollout found" {
+		t.Fatalf("ended with %+v", end)
+	}
+	for deadline := time.Now().Add(stopLimit); grows(alive); {
+		if time.Now().After(deadline) {
+			t.Fatal("it is still running")
+		}
+	}
+	expectNoMore(t, a)
+}
+
 // The device program exits in the middle of a turn. It has only a few seconds
 // before the system kills it, and nobody can stop what it leaves behind.
 func TestLeavingDeviceProgramTakesItsProcessesAlong(t *testing.T) {

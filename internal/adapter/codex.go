@@ -81,6 +81,7 @@ func (c *CodexAdapter) StartOrResume(ctx context.Context, req protocol.AdapterSt
 	c.mu.Unlock()
 
 	if ready {
+		c.emitStarted(req.SessionID, cs.threadID)
 		// From here on only the reader reports how the turn ends.
 		if c.startTurn(cs, req) != nil {
 			cs.run.stop()
@@ -146,6 +147,10 @@ func (c *CodexAdapter) StartOrResume(ctx context.Context, req protocol.AdapterSt
 		run.stop()
 	}
 	return nil
+}
+
+func (c *CodexAdapter) emitStarted(sid domain.SessionID, thread string) {
+	c.emit(protocol.AdapterEvent{SessionID: sid, Kind: "started", CLISessionID: thread, CLIResumeCmd: "codex resume " + thread})
 }
 
 func (c *CodexAdapter) openThread(cs *codexSession, req protocol.AdapterStartRequest) error {
@@ -326,16 +331,17 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 		if method == "" {
 			if rpcErr, ok := msg["error"].(map[string]any); ok {
 				c.mu.Lock()
-				stopping := cs.stopping
+				stopping, opened := cs.stopping, cs.threadID != ""
 				if cs.requested != 0 && int64FromAny(msg["id"]) == cs.requested {
 					cs.requested, terminal = 0, false
 				}
 				c.mu.Unlock()
-				if stopping {
-					cs.run.stop()
-					continue
+				if !stopping {
+					fail(domain.ErrProtocol, fmt.Sprint(rpcErr["message"]))
 				}
-				fail(domain.ErrProtocol, fmt.Sprint(rpcErr["message"]))
+				if stopping || !opened {
+					cs.run.stop()
+				}
 				continue
 			}
 			if res, ok := msg["result"].(map[string]any); ok {
@@ -348,12 +354,7 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 						cs.threadID = tid
 						c.request(cs)
 						c.mu.Unlock()
-						c.emit(protocol.AdapterEvent{
-							SessionID:    req.SessionID,
-							Kind:         "started",
-							CLISessionID: tid,
-							CLIResumeCmd: fmt.Sprintf("codex resume %s", tid),
-						})
+						c.emitStarted(req.SessionID, tid)
 						// A native error can already be queued on stdout when
 						// the peer stops reading. Drain it before classifying EOF.
 						writeErr = c.startTurn(cs, req)
