@@ -68,17 +68,7 @@ export function formatRelativeTime(iso?: string): string {
   if (!iso) return "—";
   const ts = Date.parse(iso);
   if (Number.isNaN(ts)) return "—";
-  const deltaSec = Math.round((ts - Date.now()) / 1000);
-  if (deltaSec > 0) {
-    if (deltaSec < 10) return "即将执行";
-    if (deltaSec < 60) return `${deltaSec}s 后`;
-    const min = Math.round(deltaSec / 60);
-    if (min < 60) return `${min}m 后`;
-    const hr = Math.round(min / 60);
-    if (hr < 24) return `${hr}h 后`;
-    return `${Math.round(hr / 24)}d 后`;
-  }
-  const diffSec = Math.abs(deltaSec);
+  const diffSec = Math.max(0, Math.round((Date.now() - ts) / 1000));
   if (diffSec < 10) return "刚刚";
   if (diffSec < 60) return `${diffSec}s 前`;
   const diffMin = Math.round(diffSec / 60);
@@ -86,6 +76,22 @@ export function formatRelativeTime(iso?: string): string {
   const diffHr = Math.round(diffMin / 60);
   if (diffHr < 24) return `${diffHr}h 前`;
   return `${Math.round(diffHr / 24)}d 前`;
+}
+
+/** Names the day and clock time in the offset the Hub sent, which may differ from the browser's zone. */
+export function formatRunTime(iso: string, now: number): string {
+  const clock = new Date(iso.slice(0, 19) + "Z");
+  const today = new Date(now + clock.getTime() - Date.parse(iso));
+  const days = Math.floor(clock.getTime() / 864e5) - Math.floor(today.getTime() / 864e5);
+  const day = ["今天", "明天", "后天"][days] ?? clock.toLocaleDateString("zh-CN", {
+    timeZone: "UTC",
+    year: clock.getUTCFullYear() === today.getUTCFullYear() ? undefined : "numeric",
+    month: "long",
+    day: "numeric",
+    weekday: "short",
+  });
+  const zone = iso.endsWith("+08:00") ? "北京时间" : iso.endsWith("Z") ? "UTC" : `UTC${iso.slice(-6)}`;
+  return `${day} ${iso.slice(11, 16)}（${zone}）`;
 }
 
 export function healthBadgeMeta(

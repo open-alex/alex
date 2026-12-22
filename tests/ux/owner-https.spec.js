@@ -12,7 +12,7 @@ import { DatabaseSync } from "node:sqlite";
 
 // Use a real HTTPS hop. A direct loopback request would bypass the production
 // browser identity gate, even with a synthetic cookie.
-test.use({ ignoreHTTPSErrors: true, trace: "off", video: "off" });
+test.use({ ignoreHTTPSErrors: true, trace: "off", video: "off", timezoneId: "America/New_York" });
 for (const width of [390, 1440]) {
   test(
     width + "px HTTPS 本人从知识库直达登录，恢复原页并管理本人资料",
@@ -26,6 +26,7 @@ for (const width of [390, 1440]) {
           ALEX_HOME: home,
           TMPDIR: tmpdir(),
           PATH: process.env.PATH,
+          TZ: "Asia/Shanghai",
         },
       };
       let hub,
@@ -183,6 +184,15 @@ for (const width of [390, 1440]) {
         await expect(
           page.getByText(/根据你确认的个人档案，你希望我称呼你为「测试本人」/),
         ).toBeVisible();
+        // The Hub runs in Shanghai and the browser in New York. Nine o'clock means the Hub's.
+        await page.goto(origin + "/automations");
+        await click("新建触发器");
+        await page.getByLabel("触发器名称").fill("晨报");
+        await page.getByPlaceholder(/触发后自动/).fill("写今天的晨报");
+        await click("创建触发器");
+        const day = new Date(Date.now() + 8 * 3600e3).getUTCHours() < 9 ? "今天" : "明天";
+        await expect(page.locator('[data-trigger-row="晨报"]')).toContainText("下次 " + day + " 09:00（北京时间）");
+        await page.screenshot({ path: info.outputPath("private-schedule.png") });
         await page.context().clearCookies();
         expect((await page.request.get(endpoint)).status()).toBe(401);
         await page.goto(origin + "/repositories");

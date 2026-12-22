@@ -203,6 +203,52 @@ test("输入非法定时表达式时提示，修正后可创建", async ({ page 
   await expect(page.getByLabel("触发器名称")).toBeHidden();
 });
 
+test("单次提醒可以填日期和钟点，写错时给出例子", async ({ page }) => {
+  await page.goto("/automations");
+  await button(page, "新建触发器").click();
+  await page.getByLabel("触发器名称").fill("交周报");
+  await select(page, "触发器类型", /once/);
+  await page.getByPlaceholder(/触发后自动/).fill("提醒我交周报");
+  await page.getByLabel("调度表达式").fill("明晚八点");
+  await button(page, "创建触发器").click();
+  await expect(page.getByText(/单次时间要写成 2026-12-23 20:00/)).toBeVisible();
+  await page.getByLabel("调度表达式").fill("2037-01-02 20:00");
+  await button(page, "创建触发器").click();
+  await expect(page.locator('[data-trigger-row="交周报"]')).toContainText("下次 2037年1月2日周五 20:00");
+});
+
+test.describe("浏览器在纽约", () => {
+  test.use({ timezoneId: "America/New_York" });
+  for (const width of [390, 1440])
+    test(width + "px 下次运行按 Hub 的时区写明哪天几点", async ({ page }) => {
+      // 01:00 on the 23rd in Shanghai, still the 22nd everywhere else in the table.
+      await page.clock.setFixedTime("2026-12-22T17:00:00Z");
+      const rows = {
+        "2026-12-23T09:00:00+08:00": "今天 09:00（北京时间）",
+        "2026-12-24T09:00:00+08:00": "明天 09:00（北京时间）",
+        "2026-12-28T09:30:00+08:00": "12月28日周一 09:30（北京时间）",
+        "2027-01-01T09:00:00+08:00": "2027年1月1日周五 09:00（北京时间）",
+        "2026-12-23T09:00:00+05:30": "明天 09:00（UTC+05:30）",
+        "2026-12-24T09:00:00-05:00": "后天 09:00（UTC-05:00）",
+        "2026-12-23T09:00:00Z": "明天 09:00（UTC）",
+      };
+      await page.route("**/api/v1/triggers", (route) => route.fulfill({
+        json: { triggers: Object.keys(rows).map((next_run_at) => ({
+          id: next_run_at, name: next_run_at, kind: "cron", schedule_expr: "0 9 * * *", enabled: true, run_count: 0, next_run_at,
+        })) },
+      }));
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto("/automations");
+      for (const [next, text] of Object.entries(rows))
+        await expect(page.locator('[data-trigger-row="' + next + '"]')).toContainText("下次 " + text);
+      await capture(page, "schedule-" + width);
+      // The tab stays open overnight. Coming back to it must not still say "tomorrow".
+      await page.clock.setFixedTime("2026-12-23T17:00:00Z");
+      await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+      await expect(page.locator('[data-trigger-row="2026-12-24T09:00:00+08:00"]')).toContainText("下次 今天 09:00（北京时间）");
+    });
+});
+
 test("逐键输入路由小数与超时，保存后回读，再跳转渠道", async ({ page }) => {
   await page.goto("/automations");
   await tab(page, "飞书与路由").click();
