@@ -179,17 +179,6 @@ func (w *OutboxWorker) DrainOnce(ctx context.Context) (OutboxDrainStats, error) 
 		return stats, nil
 	}
 
-	// Preload already-sent idempotency keys from DB so restarts remain idempotent.
-	if sentRows, err := w.store.ListOutbox(ctx, "sent"); err == nil {
-		w.mu.Lock()
-		for _, sr := range sentRows {
-			if sr.IdempotencyKey != "" {
-				w.sentKeys[sr.IdempotencyKey] = true
-			}
-		}
-		w.mu.Unlock()
-	}
-
 	for _, entry := range entries {
 		if ctx.Err() != nil {
 			return stats, ctx.Err()

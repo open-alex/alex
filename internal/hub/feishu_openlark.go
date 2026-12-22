@@ -60,7 +60,6 @@ type FeishuRichClient interface {
 	AddStatusReaction(ctx context.Context, messageID string, state FeishuReactionState) (reactionID string, err error)
 	RemoveReaction(ctx context.Context, messageID, reactionID string) error
 	ReplyRichText(ctx context.Context, chatID, replyToMsgID, chatType, text, idemKey string) error
-	SendDMCard(ctx context.Context, openID string, card map[string]any, idemKey string) error
 	GetBotOpenID(ctx context.Context) (string, error)
 }
 
@@ -472,23 +471,6 @@ func (c *OpenLarkFeishuClient) ReplyRichText(ctx context.Context, chatID, replyT
 		LinkOpenMode: target.LinkOpenMode,
 	})
 	_, err := c.SendReplyCards(ctx, target, cards, idemKey)
-	return err
-}
-
-// SendDM sends a direct text message to an open_id.
-func (c *OpenLarkFeishuClient) SendDM(ctx context.Context, openID, text string) error {
-	contentBytes, _ := json.Marshal(map[string]string{"text": text})
-	_, err := c.createMessageWithRetry(ctx, "open_id", openID, "text", string(contentBytes), "")
-	return err
-}
-
-// SendDMCard sends a Schema 2.0 interactive card directly to an open_id.
-func (c *OpenLarkFeishuClient) SendDMCard(ctx context.Context, openID string, card map[string]any, idemKey string) error {
-	cardJSON, err := FeishuCardJSON(card)
-	if err != nil {
-		return err
-	}
-	_, err = c.createMessageWithRetry(ctx, "open_id", openID, "interactive", cardJSON, normalizeFeishuUUID(idemKey))
 	return err
 }
 
@@ -1154,7 +1136,8 @@ func (h *Hub) SendFeishuTestMessage(ctx context.Context) error {
 		botName = "Alex"
 	}
 	card := BuildFeishuTestCard(botName, h.getPublicHubURL(), cfg.Brand)
-	return cli.SendDMCard(ctx, cfg.OwnerOpenID, card, "test-card-"+domain.NewID("fsh"))
+	_, err = cli.SendInteractiveCard(ctx, FeishuReplyTarget{ChatID: "open_id:" + cfg.OwnerOpenID, ChatType: "p2p"}, card, "test-card-"+domain.NewID("fsh"))
+	return err
 }
 
 func feishuMentionsBot(mentions []*larkim.MentionEvent, botOpenID string) bool {
