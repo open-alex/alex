@@ -1,6 +1,6 @@
 # Alex 3
 
-[简体中文](README.zh-CN.md) · [Upgrade from Alex 2](docs/upgrade.md) · [Backup](docs/backup.md) · [Contributing](CONTRIBUTING.md)
+[简体中文](README.zh-CN.md) · [Upgrade from Alex 2](docs/upgrade.md) · [Backup](docs/backup.md) · [Release](docs/release.md) · [Contributing](CONTRIBUTING.md)
 
 Alex is a self-hosted workspace for conversations, projects and goals. The Hub stores the work history. Paired Nodes run local tools. Independent checks and delivery receipts show whether a change has reached its destination.
 
