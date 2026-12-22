@@ -108,6 +108,25 @@ func deliverDecision(ctx context.Context, h *Hub, a domain.Approval) bool {
 	return sendDecision(ctx, h, turn)
 }
 
+// resumeTurn runs once a slot is free. The turn may have stopped at several
+// steps, and it needs every answer that came in meanwhile to get anywhere.
+func resumeTurn(ctx context.Context, h *Hub, turn QueuedTurn) {
+	first := *turn.Approval
+	sess, err := h.store.GetSession(ctx, turn.SessionID)
+	if err != nil {
+		return
+	}
+	rest := undelivered(ctx, h, sess)
+	if !sendDecision(ctx, h, turn) {
+		return
+	}
+	for _, a := range rest {
+		if turn.Approval = &a; a.ID != first.ID && !sendDecision(ctx, h, turn) {
+			return
+		}
+	}
+}
+
 func sendDecision(ctx context.Context, h *Hub, turn QueuedTurn) bool {
 	a := turn.Approval
 	if conn := h.nodes.conn(turn.NodeID); conn != nil {

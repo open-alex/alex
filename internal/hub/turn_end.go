@@ -264,7 +264,7 @@ func (h *Hub) DetachSession(ctx context.Context, sessionID domain.SessionID, rea
 
 func (h *Hub) dispatchPromoted(ctx context.Context, next QueuedTurn) {
 	if next.Approval != nil {
-		sendDecision(ctx, h, next)
+		resumeTurn(ctx, h, next)
 		return
 	}
 	_ = h.store.UpdateThreadState(ctx, next.ThreadID, domain.SlotActive, "running")

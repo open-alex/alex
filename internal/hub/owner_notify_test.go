@@ -271,6 +271,34 @@ func TestFeishuNoCardWhenAnsweredInTime(t *testing.T) {
 	r.want(0)
 }
 
+// One turn can stop at two steps at once. Answering one leaves the other waiting.
+func TestFeishuTellsOwnerAboutTheOtherApproval(t *testing.T) {
+	for _, outage := range []bool{false, true} {
+		r := started(t)
+		res := r.say("", "把发布分支推上去")
+		r.ask(res, "apr_one", "git push origin main")
+		r.ask(res, "apr_two", "rm -rf build")
+		r.online(!outage)
+		r.wait(20 * time.Second)
+		if outage {
+			r.wait(time.Minute)
+		}
+		if w := r.web("POST", "/api/v1/approvals/apr_one/resolve", map[string]any{"approved": true}); w.Code != http.StatusOK {
+			t.Fatalf("approve: %d %s", w.Code, w.Body.String())
+		}
+		r.wait(10 * time.Second)
+		r.online(true)
+		r.wait(30 * time.Second)
+		r.want(1, "rm -rf build", "批准")
+		r.sees("把发布分支推上去", "已发到飞书", false)
+		if resp := r.tap("apr_two", "approve"); resp.Toast == nil || resp.Toast.Type != "success" {
+			t.Fatalf("approving the other one: %+v", resp)
+		}
+		r.wait(time.Minute)
+		r.want(1)
+	}
+}
+
 // Approving these changes nothing yet, so they must not buzz the phone.
 func TestFeishuNoCardForRequestsWithoutConsequence(t *testing.T) {
 	r := started(t)

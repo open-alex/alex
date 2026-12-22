@@ -17,7 +17,7 @@ type QueuedTurn struct {
 	SessionID    domain.SessionID
 	NodeID       domain.NodeID
 	Dispatch     protocol.DispatchCommandParams
-	Approval     *domain.Approval // an answer waiting for a slot instead of a dispatch
+	Approval     *domain.Approval // set when a turn waits for a slot to go on after an answer
 }
 
 type SlotStatus struct {
@@ -108,7 +108,7 @@ func (m *SlotManager) ResumeAfterApproval(agentID domain.AgentID, slotCap int, t
 		return true, 0
 	}
 	for i, queued := range as.queue {
-		if queued.Approval != nil && queued.Approval.ID == turn.Approval.ID {
+		if queued.Approval != nil && queued.SessionID == turn.SessionID {
 			return false, i + 1
 		}
 	}

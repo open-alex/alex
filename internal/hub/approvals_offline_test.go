@@ -219,6 +219,39 @@ func TestQueuedDecisionSurvivesDisconnect(t *testing.T) {
 	}
 }
 
+// Two answers wait for one free slot. Whoever gets it must hear both, or the turn never ends.
+func TestBothAnswersArriveOnceASlotIsFree(t *testing.T) {
+	r := newApprovalRig(t)
+	d := r.connect(r.sess.ID)
+	one, two := r.ask("apr_one"), r.ask("apr_two")
+	for _, other := range []domain.SessionID{"ses_a", "ses_b"} {
+		if ok, _ := r.h.slots.TryAcquire(r.th.AgentID, 2, QueuedTurn{SessionID: other, ThreadID: "thr_other"}); !ok {
+			t.Fatal("slot not free")
+		}
+	}
+	r.click(one, true)
+	r.click(two, false)
+	if got := d.decisions(); len(got) != 0 {
+		t.Fatalf("ran without a slot: %+v", got)
+	}
+	for _, next := range r.h.slots.Complete(r.th.AgentID, "ses_a") {
+		r.h.dispatchPromoted(t.Context(), next)
+	}
+	heard := map[domain.ApprovalID]bool{}
+	for _, p := range d.decisions() {
+		if _, twice := heard[p.ApprovalID]; twice {
+			t.Errorf("%s was sent twice", p.ApprovalID)
+		}
+		heard[p.ApprovalID] = p.Approved
+	}
+	if len(heard) != 2 || !heard[one] || heard[two] {
+		t.Fatalf("device heard %v", heard)
+	}
+	if st := r.h.slots.Status(r.th.AgentID, 2); st.Queued != 0 || st.Active != 2 {
+		t.Fatalf("slots %+v", st)
+	}
+}
+
 // Built-in tools read the answer later; a closed laptop must not hold it back.
 func TestAnswerToFinishedTurnNeedsNoDevice(t *testing.T) {
 	r := newApprovalRig(t)
