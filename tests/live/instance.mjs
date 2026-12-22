@@ -1,0 +1,130 @@
+// 一次性实例：临时目录、回环端口、本地飞书模拟端。命令行只能从 bin/ 里的包装启动，由它记轮数、留报文。
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const here = import.meta.dirname;
+export const sleep = ms => new Promise(done => setTimeout(done, ms));
+export async function until(what, seconds, check) {
+  for (const end = Date.now() + seconds * 1000; Date.now() < end; await sleep(200)) {
+    const got = await check();
+    if (got) return got;
+  }
+  throw Error(`${seconds} 秒没等到：${what}`);
+}
+
+const processes = () => execFileSync("ps", ["-axo", "pid=,ppid=,command="], { encoding: "utf8", maxBuffer: 1 << 26 })
+  .trim().split("\n").map(row => row.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/)).filter(Boolean)
+  .map(([, pid, parent, command]) => ({ pid: Number(pid), parent: Number(parent), command }));
+function kill(pids) {
+  for (const pid of pids) try { process.kill(pid, "SIGKILL"); } catch (e) { if (e.code !== "ESRCH") throw e; }
+}
+
+// 联网和登录要用的变量，都在 internal/node/env.go 放行的范围里。
+// CLAUDE_ 和 CODEX_ 不整批带：常常是助手在自己的会话里启动这套脚本，它那个会话的变量不能混进来。
+const allowed = /^(LOGNAME|SHELL|TERM|HTTPS?_PROXY|NO_PROXY|https?_proxy|no_proxy|SSL_CERT_(FILE|DIR)|(LC|XDG|ANTHROPIC|OPENAI)_.*|CODEX_(HOME|API_KEY|ACCESS_TOKEN|CA_CERTIFICATE)|CLAUDE_(CONFIG_DIR|SECURESTORAGE_CONFIG_DIR|CODE_OAUTH_TOKEN|CODE_USE_.*))$/;
+
+export async function open({ binary, cli, target, login, cap, ledger, records }) {
+  const home = await realpath(await mkdtemp(join(tmpdir(), "alex-live-")));
+  const bin = join(home, "bin"), work = join(home, "work"), tmp = join(home, "tmp");
+  for (const dir of [bin, work, tmp, join(home, "outside")]) await mkdir(dir);
+  await writeFile(join(work, "notes.md"), "本周完成登录页中文提示，支付告警降噪还在做。\n");
+  const slow = join(work, "slow.sh"), beat = join(work, "beat.log");
+  await writeFile(slow, `i=0\nwhile [ $i -lt 300 ]; do i=$((i+1)); echo $i >> '${beat}'; sleep 1; done\n`);
+  // 两个名字都占住，设备找不到时才不会退回去启动本机安装的那一个。
+  for (const name of ["codex", "claude"]) await writeFile(join(bin, name), name !== cli ? "#!/bin/sh\nexit 1\n" : `#!/bin/bash
+# 用 exec 换成目标程序，进程号不变，停止和强杀都落在它自己身上。
+${login ? `export HOME='${login}'` : ""}
+log='${records}/${cli}'-$$
+guard=('${process.execPath}' '${here}/guard.mjs' '${ledger}' ${cap})
+if [ '${cli}' = codex ]; then
+  exec ${target} "$@" < <(exec "\${guard[@]}" "$log.in") > >(trap '' INT TERM; exec tee "$log.out")
+fi
+if [ "$1" = -p ]; then "\${guard[@]}" || { echo '到轮数上限，没有启动' >&2; exit 75; }; fi
+exec ${target} "$@" > >(trap '' INT TERM; exec tee "$log.out")
+`, { mode: 0o700 });
+
+  const env = { ...(login && Object.fromEntries(Object.entries(process.env).filter(([name]) => allowed.test(name)))), HOME: home, ALEX_HOME: home, TMPDIR: tmp, LANG: "zh_CN.UTF-8", USER: process.env.USER, PATH: bin + ":" + (login ? process.env.PATH : "/usr/bin:/bin") };
+  const replies = [];
+  const lark = createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    if (req.method === "POST") replies.push(JSON.parse(body));
+    res.setHeader("Content-Type", "application/json");
+    res.end('{"messages":[]}');
+  });
+  let hub, url, down, log = "";
+  const used = () => readdirSync(ledger).filter(name => name !== "over").length;
+  const api = async (path, body, method = "POST") => {
+    const res = await fetch(url + "/api/v1/" + path, body ? { method, headers: { "Content-Type": "application/json", "X-Alex-Web": "1", Origin: url }, body: JSON.stringify(body) } : {});
+    if (!res.ok) throw Error(`${path} 返回 ${res.status} ${await res.text()}`);
+    return res.json();
+  };
+  const children = root => {
+    const all = processes(), found = [root];
+    for (const pid of found) found.push(...all.filter(p => p.parent === pid).map(p => p.pid));
+    return found.slice(1);
+  };
+
+  const self = {
+    cli, env, home, work, slow, replies, api, used, records,
+    over: () => existsSync(ledger + "/over"),
+    // 崩溃时原因写在头几行，后面都是调用栈。
+    tail() {
+      const rows = log.trim().split("\n"), at = rows.findLastIndex(row => row.startsWith("panic: "));
+      return (at < 0 ? rows.slice(-5) : rows.slice(at, at + 5)).join(" / ") || "没有日志";
+    },
+    beats: () => (existsSync(beat) ? readFileSync(beat, "utf8").split("\n").length - 1 : 0),
+    // 只认真正在跑 slow.sh 的 shell，命令行自己的参数里也会有这个路径。
+    leftovers: () => processes().filter(p => p.command.includes(slow) && /^(\/\S+\/)?(ba|da|z)?sh /.test(p.command)).map(p => p.pid),
+    sweep: () => kill(self.leftovers()),
+    crash: () => kill(children(hub.pid)),
+    async start() {
+      lark.listen(0, "127.0.0.1");
+      await once(lark, "listening");
+      execFileSync(binary, ["hub", "init"], { cwd: work, env });
+      const harness = cli === "claude" ? "cc" : cli;
+      hub = spawn(binary, ["hub", "serve", "--addr", "127.0.0.1:0", "--local-harnesses", harness], { cwd: work, env, stdio: ["ignore", "ignore", "pipe"] });
+      hub.stderr.on("data", chunk => (log += chunk));
+      hub.on("close", (code, signal) => (down = signal ?? "退出码 " + code));
+      const up = (what, check) => until(what, 20, () => {
+        if (down) throw Error("Hub 自己退出了，" + down);
+        return check();
+      });
+      url = await up("Hub 启动", () => log.match(/hub listening on (http:\/\/127\.0\.0\.1:\d+)/)?.[1]);
+      await up("本机设备上线", async () => (await api("status")).nodes_online === 1);
+      await api("tiers/workhorse", { candidates: [{ harness, effort: "low" }], is_default: true }, "PUT");
+      // Claude 的默认档不能运行命令，长任务要用完全放行；工作目录是空的临时目录。
+      if (cli === "claude") await api("config", { default_permission: "bypass" }, "PATCH");
+      await api("channels/feishu/config", { mode: "http", base_url: "http://127.0.0.1:" + lark.address().port, default_tier: "workhorse" }, "PUT");
+      await api("channels/feishu/start", {}); // 不连上就只收不回
+    },
+    async stop() {
+      lark.close();
+      if (!hub) return;
+      const tree = children(hub.pid);
+      if (hub.exitCode === null && hub.signalCode === null) {
+        const exit = once(hub, "exit");
+        hub.kill("SIGTERM");
+        const timer = setTimeout(() => hub.kill("SIGKILL"), 6500);
+        await exit;
+        clearTimeout(timer);
+      }
+      kill(tree);
+      self.sweep();
+      hub = undefined;
+      await writeFile(join(records, "hub-" + cli + ".log"), log);
+    },
+    async close() {
+      await self.stop();
+      // 取样时直接启动的命令行，参数里不一定有临时目录，按父进程找。
+      kill([...children(process.pid), ...processes().filter(p => p.command.includes(home) && p.pid !== process.pid).map(p => p.pid)]);
+      await rm(home, { recursive: true, force: true });
+    },
+  };
+  return self;
+}
