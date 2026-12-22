@@ -58,7 +58,7 @@ export default class RequiredFlows {
       "progress.spec.js": 11,
       "mission-autonomy.spec.js": 1,
       "restart.spec.js": 2,
-      "feishu-chat.spec.js": 3,
+      "feishu-chat.spec.js": 4,
       "feishu-access.spec.js": 4,
       "chat.spec.js": 5,
       "channels.spec.js": 7,
@@ -66,10 +66,10 @@ export default class RequiredFlows {
       "projects.spec.js": 5,
       "resources.spec.js": 8,
       "workspace.spec.js": 18,
-      "owner-words.spec.js": 9,
+      "owner-words.spec.js": 10,
       "域名 chat.spec.js": 5,
       "域名 conversation.spec.js": 12,
-      "域名 owner-words.spec.js": 9,
+      "域名 owner-words.spec.js": 10,
       "域名 feishu-access.spec.js": 4,
     };
     const missing = Object.keys(required).filter(
