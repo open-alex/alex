@@ -22,13 +22,15 @@ const ask = async (page, text) => {
   await expect(page).toHaveURL(/\/c\/[^/]+$/);
 };
 
-// Answers a turn once the file "go" exists, and is deaf until then like the real one.
+// Answers a turn once the file "go" exists, and is deaf until then like the real
+// one. It ends with the case that wrote it, even when its device was killed.
 const claude = `#!${process.execPath}
 const fs = require("node:fs");
 const line = (v) => console.log(JSON.stringify(v));
 line({ type: "system", subtype: "init", session_id: "native" });
 const text = "办好了：" + process.argv.at(-1).trim().split("\\n").at(-1);
 (function finish() {
+  if (!fs.existsSync(__filename)) return;
   if (!fs.existsSync(process.env.HOME + "/go")) return setTimeout(finish, 30);
   line({ type: "assistant", message: { content: [{ type: "text", text }] } });
   line({ type: "result", is_error: false, result: text, usage: { input_tokens: 1, output_tokens: 1 } });
