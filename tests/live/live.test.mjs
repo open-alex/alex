@@ -181,6 +181,19 @@ exit 0
   clean(dir);
 });
 
+test("真跑时带上代理和登录目录，不带正式站和外层会话的变量", () => {
+  const dir = home("env", () => 'env > "$(dirname "$0")/../env-$$"\nexit 9\n');
+  live(dir, ["claude"], { ...real, HTTPS_PROXY: "http://127.0.0.1:9", CLAUDE_CONFIG_DIR: dir + "/cfg", ALEX_HUB: "http://127.0.0.1:9", CLAUDE_CODE_SESSION_ID: "outer" });
+  const seen = readdirSync(dir).filter(f => f.startsWith("env-")).map(f => readFileSync(join(dir, f), "utf8"));
+  assert.ok(seen.length > 1, "Alex 启动的和取样直接启动的都要看到");
+  for (const env of seen) {
+    assert.match(env, /^HTTPS_PROXY=http:\/\/127\.0\.0\.1:9$/m);
+    assert.match(env, /^CLAUDE_CONFIG_DIR=/m);
+    assert.doesNotMatch(env, /ALEX_HUB=|CLAUDE_CODE_SESSION_ID=/, "正式站的地址、外层会话的编号都不能带进来");
+  }
+  clean(dir);
+});
+
 test("和上一次并排比，替身和真实分开比", () => {
   const dir = home("last", () => "exit 9\n");
   const put = (name, at, standin, state) => {

@@ -24,6 +24,10 @@ function kill(pids) {
   for (const pid of pids) try { process.kill(pid, "SIGKILL"); } catch (e) { if (e.code !== "ESRCH") throw e; }
 }
 
+// 联网和登录要用的变量，都在 internal/node/env.go 放行的范围里。
+// CLAUDE_ 和 CODEX_ 不整批带：常常是助手在自己的会话里启动这套脚本，它那个会话的变量不能混进来。
+const allowed = /^(LOGNAME|SHELL|TERM|HTTPS?_PROXY|NO_PROXY|https?_proxy|no_proxy|SSL_CERT_(FILE|DIR)|(LC|XDG|ANTHROPIC|OPENAI)_.*|CODEX_(HOME|API_KEY|ACCESS_TOKEN|CA_CERTIFICATE)|CLAUDE_(CONFIG_DIR|SECURESTORAGE_CONFIG_DIR|CODE_OAUTH_TOKEN|CODE_USE_.*))$/;
+
 export async function open({ binary, cli, target, login, cap, ledger, records }) {
   const home = await realpath(await mkdtemp(join(tmpdir(), "alex-live-")));
   const bin = join(home, "bin"), work = join(home, "work"), tmp = join(home, "tmp");
@@ -44,7 +48,7 @@ if [ "$1" = -p ]; then "\${guard[@]}" || { echo '到轮数上限，没有启动'
 exec ${target} "$@" > >(trap '' INT TERM; exec tee "$log.out")
 `, { mode: 0o700 });
 
-  const env = { HOME: home, ALEX_HOME: home, TMPDIR: tmp, LANG: "zh_CN.UTF-8", USER: process.env.USER, PATH: bin + ":" + (login ? process.env.PATH : "/usr/bin:/bin") };
+  const env = { ...(login && Object.fromEntries(Object.entries(process.env).filter(([name]) => allowed.test(name)))), HOME: home, ALEX_HOME: home, TMPDIR: tmp, LANG: "zh_CN.UTF-8", USER: process.env.USER, PATH: bin + ":" + (login ? process.env.PATH : "/usr/bin:/bin") };
   const replies = [];
   const lark = createServer(async (req, res) => {
     let body = "";
