@@ -103,6 +103,8 @@ func (h *Hub) reconcileSingleOrphan(ctx context.Context, sess domain.Session, re
 			Direction:  "internal",
 			Content:    fmt.Sprintf("会话因%s中断，槽位已释放；可直接继续追问或新建会话。", humanizeReconcileReason(reason)),
 		})
+		const unknown = "没做完就断了，执行结果未确认，不会自动重做。先核对做到了哪一步，要接着做就再发一次。"
+		closeFeishuTurn(ctx, h, th.ID, sess.ID, unknown, unknown)
 	}
 	h.bus.Publish("session.reconciled", map[string]any{
 		"session_id": sess.ID,

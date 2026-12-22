@@ -304,6 +304,145 @@ func TestFeishuAnswerThatDidNotArriveIsSentAgain(t *testing.T) {
 	}
 }
 
+// feishuEntry sends messages in one of the ways a bot can be connected and reads
+// back what appeared under them.
+type feishuEntry struct {
+	name, mode, chat, kind string
+	restarted              bool
+}
+
+var feishuEntries = []feishuEntry{
+	{name: "长连接", mode: "ws", chat: "oc_dm", kind: "p2p"},
+	{name: "长连接，服务重启过", mode: "ws", chat: "oc_dm", kind: "p2p", restarted: true},
+	{name: "长连接的群", mode: "ws", chat: "oc_ops", kind: "group"},
+	{name: "长连接的群，服务重启过", mode: "ws", chat: "oc_ops", kind: "group", restarted: true},
+	{name: "lark-cli", mode: "lark_cli", chat: "oc_dm", kind: "p2p"},
+	{name: "lark-cli，服务重启过", mode: "lark_cli", chat: "oc_dm", kind: "p2p", restarted: true},
+	{name: "沙箱的群", mode: "http", chat: "oc_ops", kind: "group"},
+}
+
+func (e feishuEntry) open(t *testing.T) (h *Hub, cmds <-chan protocol.DispatchCommandParams, say func(id, text string) SendResult, under func(id string) []string) {
+	t.Helper()
+	h, mock, _, cmds := feishuInbox(t)
+	plain := &fakeFeishuSender{}
+	if e.mode != "ws" {
+		cfg := h.GetFeishuConfig(t.Context())
+		cfg.Mode = e.mode
+		if _, err := h.UpdateFeishuConfig(t.Context(), cfg); err != nil {
+			t.Fatal(err)
+		}
+		h.SetFeishuClient(plain)
+	}
+	say = func(id, text string) SendResult {
+		t.Helper()
+		res, err := h.HandleFeishuInbound(t.Context(), FeishuInboundEvent{MessageID: id, ChatID: e.chat, ChatType: e.kind, SenderID: "ou_owner", MsgType: "text", Text: text, IsMention: e.kind == "group",
+			ownerBinding: feishuOwnerBinding(h.GetFeishuConfig(t.Context()))})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	under = func(id string) (texts []string) {
+		if e.mode == "ws" {
+			texts, _ = mock.repliesTo(id)
+		}
+		for _, call := range plain.getCalls() {
+			if call.ReplyTo == id {
+				texts = append(texts, call.Text)
+			}
+		}
+		return texts
+	}
+	return h, cmds, say, under
+}
+
+// restart forgets what a new process would not know.
+func (e feishuEntry) restart(t *testing.T, h *Hub) {
+	t.Helper()
+	if !e.restarted {
+		return
+	}
+	h.feishuLive.Stop()
+	h.feishuLive = newFeishuLiveManager(h)
+	if _, err := h.prepareDeliveries(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// oneAnswer waits for the only answer a message gets.
+func oneAnswer(t *testing.T, h *Hub, under func(string) []string, id string) string {
+	t.Helper()
+	waitForCondition(t, 3*time.Second, func() bool {
+		if _, err := h.DrainOutboxOnce(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		return len(under(id)) > 0
+	}, "an answer under "+id)
+	waitForCondition(t, 3*time.Second, func() bool {
+		rows, err := h.store.ListOutbox(t.Context(), "sent")
+		return err == nil && slices.ContainsFunc(rows, func(r domain.OutboxEntry) bool { return r.IdempotencyKey == "feishu-reply-"+id })
+	}, "the row under "+id+" being settled")
+	if _, err := h.DrainOutboxOnce(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := under(id); len(got) != 1 {
+		t.Fatalf("answered %d times: %q", len(got), got)
+	}
+	return under(id)[0]
+}
+
+// A device that comes back without the work cannot say how far it got.
+func TestFeishuSaysWhenTheResultIsUnknown(t *testing.T) {
+	for _, entry := range feishuEntries {
+		t.Run(entry.name, func(t *testing.T) {
+			h, cmds, say, under := entry.open(t)
+			say("om_work", "把发布说明写好并提交到仓库里")
+			nextDispatch(t, cmds)
+			h.rememberDisconnect(t.Context(), "nod_test")
+			entry.restart(t, h)
+			h.reconcileDeliveries(t.Context(), "nod_test", nil)
+			got := oneAnswer(t, h, under, "om_work")
+			if !strings.Contains(got, "执行结果未确认") || !strings.Contains(got, "不会自动重做") || entry.kind == "group" && strings.Contains(got, "设备") {
+				t.Fatal(got)
+			}
+		})
+	}
+}
+
+// Work that waited its turn may find the device gone when the turn comes.
+func TestFeishuSaysWhenQueuedWorkCouldNotStart(t *testing.T) {
+	for _, entry := range feishuEntries {
+		t.Run(entry.name, func(t *testing.T) {
+			h, cmds, say, under := entry.open(t)
+			if _, _, err := h.EnsureDefaults(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.store.Writer().Exec(`UPDATE agents SET slot_cap=1`); err != nil {
+				t.Fatal(err)
+			}
+			say("om_first", "整理值班手册")
+			first := nextDispatch(t, cmds)
+			if res := say("om_queued", "新任务，把发布说明写好"); !res.Queued {
+				t.Fatalf("wrong fixture: %+v", res)
+			}
+			if entry.restarted {
+				h.feishuLive.Stop()
+				h.feishuLive = newFeishuLiveManager(h)
+			}
+			turnOffDevices(h)
+			finishReply(t, h, first)
+			got := oneAnswer(t, h, under, "om_queued")
+			if entry.kind == "group" {
+				if !strings.Contains(got, "没有处理成功") || strings.Contains(got, "设备") {
+					t.Fatal(got)
+				}
+			} else if !strings.Contains(got, "没发出去") || !strings.Contains(got, "设备刚刚断开") || !strings.Contains(got, "再发一次") {
+				t.Fatal(got)
+			}
+		})
+	}
+}
+
 // A crash between taking a message in and starting it would lose the message:
 // a second copy counts as handled.
 func TestFeishuMessageCutOffByRestartIsReturned(t *testing.T) {

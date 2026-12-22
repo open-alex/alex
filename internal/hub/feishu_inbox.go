@@ -117,6 +117,26 @@ func (r *feishuReply) tellOwner(ctx context.Context, cfg domain.FeishuConfig, te
 	return err
 }
 
+// closeFeishuTurn answers a message whose work ended without an answer. A live
+// turn does not outlast a restart, and lark-cli and the sandbox never have one.
+// The words then go into the row for the outbox worker.
+func closeFeishuTurn(ctx context.Context, h *Hub, thread domain.ThreadID, session domain.SessionID, private, group string) {
+	ctx = context.WithoutCancel(ctx)
+	text := group
+	if th, err := h.store.GetThread(ctx, thread); err == nil {
+		if chat, err := h.store.GetChat(ctx, th.ChatID); err == nil && !domain.IsExternalTrustDomain(chat.ExternalChatID) {
+			text = private
+		}
+	}
+	turn := h.feishuLive.findTurn(thread, session)
+	switch {
+	case turn == nil:
+		h.attachPendingFeishuReply(ctx, thread, text)
+	case turn.sessionID == session:
+		h.feishuLive.OnSessionTerminal(thread, session, FeishuTurnStateFailed, text)
+	}
+}
+
 // answerCutOff answers what the last run took in but never got to. Feishu takes
 // those messages for delivered.
 func answerCutOff(ctx context.Context, h *Hub) {
