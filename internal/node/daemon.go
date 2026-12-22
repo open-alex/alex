@@ -1330,7 +1330,8 @@ func (d *Daemon) writeWire(ctx context.Context, c *websocket.Conn, msg protocol.
 	if err != nil {
 		return err
 	}
-	wctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	// A context that ends during a write makes the library close the connection.
+	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	return c.Write(wctx, websocket.MessageText, b)
 }

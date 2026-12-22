@@ -48,7 +48,7 @@ func scanRepositories(ctx context.Context, nodeDir, chosen string) (protocol.Rep
 	examined := 0
 	for len(queue) > 0 {
 		if err := ctx.Err(); err != nil {
-			return out, err
+			return out, directoryError(err)
 		}
 		current := queue[0]
 		queue = queue[1:]
@@ -117,7 +117,10 @@ func scanRepositories(ctx context.Context, nodeDir, chosen string) (protocol.Rep
 		_ = dir.Close()
 	}
 	sort.Strings(out.Paths)
-	return out, ctx.Err()
+	if err := ctx.Err(); err != nil {
+		return out, directoryError(err)
+	}
+	return out, nil
 }
 func (d *Daemon) serveRepoScan(ctx context.Context, c *websocket.Conn, msg protocol.WireMessage) {
 	defer func() { <-d.dirSlots }()

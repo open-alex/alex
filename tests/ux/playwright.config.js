@@ -8,7 +8,7 @@ export default defineConfig({
   reporter: [
     ["list"],
     ["html", { outputFolder: results + "/report", open: "never" }],
-    ...(process.env.ALEX_UX_STRICT ? [["./required.js", { results }]] : []),
+    ["./required.js", { results, strict: !!process.env.ALEX_UX_STRICT }],
   ],
   timeout: 25000,
   expect: { timeout: 7000 },

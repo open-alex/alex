@@ -35,21 +35,18 @@ const cutShort = (request, id) =>
 
 test("说“写一份本周项目进展周报”，就开一条对话去写", async ({ page, request }) => {
   await say(page, "写一份本周项目进展周报");
-  await knownGap("A2", async () => {
-    expect(await threads(request)).toHaveLength(1);
-    await expect(reply(page, "写一份本周项目进展周报")).toBeVisible();
-  });
+  const list = await threads(request);
+  if (list.length === 1) await expect(reply(page, "写一份本周项目进展周报")).toBeVisible();
+  await knownGap("A2", () => expect(list).toHaveLength(1));
 });
 
 test("长任务在跑时回首页说“停一下”，停下的是那件任务", async ({ page, request }) => {
   await say(page, "整理值班手册 [FAKE:SLOW]");
   await expect(button(page, "中断执行")).toBeVisible();
   await say(page, "停一下");
-  await knownGap("A2", async () => {
-    const list = await threads(request);
-    expect(list).toHaveLength(1);
-    await cutShort(request, list[0].ID);
-  });
+  const list = await threads(request);
+  if (list.length === 1) await cutShort(request, list[0].ID);
+  await knownGap("A2", () => expect(list).toHaveLength(1));
 });
 
 test("登录页和支付页是两件事，分在两条对话里", async ({ page }) => {
@@ -125,13 +122,18 @@ test("说过的话，用里面的词能搜回来", async ({ page }) => {
   await expect(reply(page, "请先回滚再部署 v0.2 的 foo-bar")).toBeVisible();
   await page.goto("/");
   await page.keyboard.press("Control+k");
-  const missed = [];
-  for (const word of ["回滚", "部署", "v0.2", "foo-bar"]) {
-    const answered = page.waitForResponse((res) => new URL(res.url()).searchParams.get("q") === word);
-    await page.getByPlaceholder(/搜索历史消息/).fill(word);
+  const hit = page.getByRole("option", { name: /请先回滚再部署/ }).first();
+  const miss = page.getByText(/没有匹配项|消息搜索失败/);
+  const finds = async (words) => {
+    const answered = page.waitForResponse((res) => new URL(res.url()).searchParams.get("q") === words);
+    await page.getByPlaceholder(/搜索历史消息/).fill(words);
     await answered;
-    const hit = page.getByRole("option", { name: /请先回滚再部署/ }).first();
-    await hit.waitFor({ timeout: 2000 }).catch(() => missed.push(word));
-  }
+    await expect(hit.or(miss)).toBeVisible();
+    return hit.isVisible();
+  };
+  // Search itself must work, or an outage would be listed as the known gap.
+  expect(await finds("请先回滚再部署"), "整段原话要能搜到").toBe(true);
+  const missed = [];
+  for (const word of ["回滚", "部署", "v0.2", "foo-bar"]) if (!(await finds(word))) missed.push(word);
   await knownGap("A10", () => expect(missed).toEqual([]));
 });

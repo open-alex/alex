@@ -51,6 +51,8 @@ func directoryError(err error) error {
 		return fmt.Errorf("目录不存在，请检查所选节点和路径")
 	case errors.Is(err, os.ErrPermission):
 		return fmt.Errorf("节点没有权限读取该目录")
+	case errors.Is(err, context.DeadlineExceeded):
+		return fmt.Errorf("目录太大，没来得及读完，请选小一点的目录")
 	default:
 		return fmt.Errorf("无法读取该目录，请检查路径或磁盘状态")
 	}
@@ -129,7 +131,7 @@ func browseProjectDir(ctx context.Context, nodeDir string, q protocol.ProjectDir
 		filter := strings.ToLower(q.Filter)
 		for {
 			if err := ctx.Err(); err != nil {
-				return out, err
+				return out, directoryError(err)
 			}
 			entries, e := dir.ReadDir(256)
 			if e != nil && !errors.Is(e, io.EOF) {
