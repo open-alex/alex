@@ -71,6 +71,10 @@ func (r *awayRig) restart() {
 	}
 	h.feishuMgr.activeClient, h.feishuClient = r.h.feishuMgr.activeClient, r.h.feishuClient
 	r.h, r.n = h, &ownerNotices{hub: h}
+	answerCutOff(r.Context(), h)
+	if _, err := h.DrainOutboxOnce(r.Context()); err != nil {
+		r.Fatal(err)
+	}
 	r.wait(0)
 }
 
@@ -532,13 +536,15 @@ func TestFeishuRetryCutOffByRestart(t *testing.T) {
 	}
 }
 
-func TestFeishuGroupsAndStrangersStayOutOfPrivateChat(t *testing.T) {
+func TestFeishuGroupsStayOutOfPrivateChat(t *testing.T) {
 	r := started(t)
-	for i, ev := range []FeishuInboundEvent{
-		{ChatType: "group", ChatID: "oc_team", SenderID: "ou_owner", IsMention: true},
-		{ChatType: "p2p", ChatID: "oc_stranger", SenderID: "ou_stranger"},
-	} {
-		ev.MessageID, ev.MsgType, ev.Text = fmt.Sprintf("om_ext_%d", i), "text", "帮我推一下"
+	cfg := r.h.GetFeishuConfig(t.Context())
+	cfg.AllowedChatIDs = []string{"oc_team"}
+	if _, err := r.h.UpdateFeishuConfig(t.Context(), cfg); err != nil {
+		t.Fatal(err)
+	}
+	for i, sender := range []string{"ou_owner", "ou_colleague"} {
+		ev := FeishuInboundEvent{ChatType: "group", ChatID: "oc_team", SenderID: sender, IsMention: true, MessageID: fmt.Sprintf("om_ext_%d", i), MsgType: "text", Text: "帮我推一下"}
 		res, err := r.h.HandleFeishuInbound(t.Context(), ev)
 		if err != nil {
 			t.Fatal(err)

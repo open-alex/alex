@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -529,12 +530,14 @@ func (nh *NodeHub) ListTurnRefs(ctx context.Context, nodeID domain.NodeID, p pro
 	return res.Refs, nil
 }
 
+var errNodeOffline = errors.New("is offline")
+
 func (nh *NodeHub) callRPC(ctx context.Context, nodeID domain.NodeID, method string, params any, timeout time.Duration) (json.RawMessage, error) {
 	nh.mu.Lock()
 	nc, ok := nh.conns[nodeID]
 	if !ok {
 		nh.mu.Unlock()
-		return nil, fmt.Errorf("node %q is offline", nodeID)
+		return nil, fmt.Errorf("node %q %w", nodeID, errNodeOffline)
 	}
 	mayNotKnow := nc.registered && nc.version == "" && slices.Contains(addedLater, method)
 	if mayNotKnow && nc.managedVersion == 0 {
@@ -608,20 +611,23 @@ func (nh *NodeHub) sendMethod(ctx context.Context, nodeID domain.NodeID, method 
 	extended := managed && nc.managedVersion >= 2
 	nh.mu.RUnlock()
 	if !ok {
-		return fmt.Errorf("node %q is offline", nodeID)
+		return fmt.Errorf("node %q %w", nodeID, errNodeOffline)
 	}
 	if p, isDispatch := payload.(protocol.DispatchCommandParams); isDispatch && p.SkillDigest != "" && (!managed || !extended) {
-		return fmt.Errorf("节点尚未支持隔离环境")
+		return fmt.Errorf("这台设备还不能隔离运行助手，请更新设备上的 Alex 后再发一次")
 	}
 	b, err := json.Marshal(payload)
 	if err != nil {
 		return err
 	}
-	return nc.send(ctx, protocol.WireMessage{
+	if err := nc.send(ctx, protocol.WireMessage{
 		ID:     domain.NewID("rpc"),
 		Method: method,
 		Params: b,
-	})
+	}); err != nil {
+		return fmt.Errorf("node %q %w: %w", nodeID, errNodeOffline, err)
+	}
+	return nil
 }
 
 func labelsMatch(have, want map[string]string) bool {

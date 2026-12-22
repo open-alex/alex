@@ -3,6 +3,7 @@ package hub
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,8 +25,7 @@ const (
 	secretNameJevKey      = "JEV_API_KEY"
 	secretNameLocalLLMKey = "LOCAL_LLM_API_KEY"
 
-	choiceNewSession  = "__new_session__"
-	choiceStatusReply = "__status_reply__"
+	choiceNewSession = "__new_session__"
 )
 
 var threadIDRe = regexp.MustCompile(`thr_[0-9A-Za-z]+`)
@@ -40,7 +40,7 @@ type IntakeCandidate struct {
 }
 
 type IntakeScore struct {
-	Action     string          // "new_session" | "append_warm" | "steer_running" | "status_reply"
+	Action     string          // "new_session" | "append_warm" | "steer_running"
 	ThreadID   domain.ThreadID // set for append_warm / steer_running
 	Confidence float64
 	Backend    string
@@ -88,16 +88,6 @@ func (s *HeuristicScorer) Score(_ context.Context, prompt string, candidates []I
 		}
 	}
 
-	// 2. Concise status inquiry without disturbing active worker sessions.
-	if isStatusInquiry(prompt) || progressInquiry(prompt) {
-		return IntakeScore{
-			Action:     "status_reply",
-			Confidence: 0.90,
-			Backend:    "heuristic",
-			Reason:     "detected status/progress inquiry",
-		}, nil
-	}
-
 	if len(candidates) == 0 {
 		return IntakeScore{
 			Action:     "new_session",
@@ -107,7 +97,7 @@ func (s *HeuristicScorer) Score(_ context.Context, prompt string, candidates []I
 		}, nil
 	}
 
-	// 3. Lexical / identifier / CJK-bigram + recency overlap.
+	// 2. Lexical / identifier / CJK-bigram + recency overlap.
 	promptTokens := tokenizeForRouting(prompt)
 	var best IntakeCandidate
 	bestScore := 0.0
@@ -146,36 +136,6 @@ func (s *HeuristicScorer) Score(_ context.Context, prompt string, candidates []I
 		Backend:    "heuristic",
 		Reason:     fmt.Sprintf("no thread exceeded threshold %.2f (best=%.2f)", threshold, bestScore),
 	}, nil
-}
-
-func isStatusInquiry(prompt string) bool {
-	p := strings.ToLower(strings.TrimSpace(prompt))
-	if len([]rune(p)) > 64 || hasWorkInstruction(p) {
-		return false
-	}
-	keywords := []string{
-		"status", "进度", "进展", "跑完", "还在跑", "怎么样了", "好了吗", "当前状态", "任务状态", "哪些在跑",
-	}
-	for _, kw := range keywords {
-		if strings.Contains(p, kw) {
-			return true
-		}
-	}
-	return false
-}
-
-// A mention of "进度" or "跑完" in a work request must not short-circuit
-// the original instruction with a status-only answer.
-func hasWorkInstruction(text string) bool {
-	if strings.ContainsAny(text, "「」“”`\n") {
-		return true
-	}
-	for _, action := range []string{"等到", "之后", "再开始", "帮我改", "帮我修", "继续执行", "先不要", "先别", "修复", "调整", "增加", "实现", "接着做", "再继续", "再检查", "改一下", "git status", "进度页", "进度条"} {
-		if strings.Contains(text, action) {
-			return true
-		}
-	}
-	return strings.Contains(text, "等") && (strings.Contains(text, "跑完") || strings.Contains(strings.ToLower(text), "ci"))
 }
 
 func tokenizeForRouting(s string) map[string]struct{} {
@@ -277,7 +237,6 @@ func (s *JevSystemOneScorer) Score(ctx context.Context, prompt string, candidate
 		fmt.Fprintf(&stateBuf, "- %s | %s | status=%s\n", id, c.Title, c.Status)
 	}
 	criteria[choiceNewSession] = "Unrelated or new task requiring a fresh session"
-	criteria[choiceStatusReply] = "Short read-only status/progress inquiry that should not disturb workers"
 	fmt.Fprintf(&stateBuf, "\nUser Message:\n%s\n", prompt)
 
 	payload := map[string]any{
@@ -326,9 +285,6 @@ func (s *JevSystemOneScorer) Score(ctx context.Context, prompt string, candidate
 	if !ok {
 		return IntakeScore{}, errors.New("jev response missing route_target")
 	}
-	if ans.Choice == choiceStatusReply && ans.Confidence >= threshold {
-		return IntakeScore{Action: "status_reply", Confidence: ans.Confidence, Backend: "jev", Reason: "jev classified as status inquiry"}, nil
-	}
 	if c, exists := validIDs[ans.Choice]; exists && ans.Confidence >= threshold {
 		act := "append_warm"
 		if c.SessionStatus == domain.SessionRunning || c.Status == "running" {
@@ -375,7 +331,7 @@ func (s *OpenAISmallModelScorer) Score(ctx context.Context, prompt string, candi
 		validIDs[string(c.ThreadID)] = c
 		fmt.Fprintf(&list, "- %s: %s (status=%s)\n", c.ThreadID, c.Title, c.Status)
 	}
-	sys := "You are a strict session router. Reply ONLY with compact JSON: {\"choice\":\"<thread_id>|__new_session__|__status_reply__\",\"confidence\":0.0-1.0,\"reason\":\"short\"}."
+	sys := "You are a strict session router. Reply ONLY with compact JSON: {\"choice\":\"<thread_id>|__new_session__\",\"confidence\":0.0-1.0,\"reason\":\"short\"}."
 	usr := fmt.Sprintf("Candidates:\n%s\nMessage: %s", list.String(), prompt)
 	payload := map[string]any{
 		"model":       model,
@@ -431,9 +387,6 @@ func (s *OpenAISmallModelScorer) Score(ctx context.Context, prompt string, candi
 	}
 	if err := json.Unmarshal([]byte(content), &decision); err != nil {
 		return IntakeScore{}, fmt.Errorf("parse router json: %w", err)
-	}
-	if decision.Choice == choiceStatusReply && decision.Confidence >= threshold {
-		return IntakeScore{Action: "status_reply", Confidence: decision.Confidence, Backend: "openai_small", Reason: decision.Reason}, nil
 	}
 	if c, exists := validIDs[decision.Choice]; exists && decision.Confidence >= threshold {
 		act := "append_warm"
@@ -623,7 +576,7 @@ func (h *Hub) waitForWarmNode(ctx context.Context, id domain.NodeID) error {
 }
 
 // IntakeSend routes a prompt from the single-entry Intake console (or Feishu) to an active/warm thread,
-// a live status snapshot, or a brand-new Session.
+// the day's progress answers, or a brand-new Session.
 func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, error) {
 	var threads []domain.Thread
 	var loadErr error
@@ -640,6 +593,18 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 	}
 	if loadErr != nil {
 		return SendResult{}, loadErr
+	}
+	// Answers Alex gave by itself never reached a CLI, so there is nothing in
+	// them to continue.
+	threads = slices.DeleteFunc(threads, func(th domain.Thread) bool {
+		_, err := h.store.GetLatestSessionByThread(ctx, th.ID)
+		return errors.Is(err, sql.ErrNoRows) && th.Status == "completed" && th.MissionID == ""
+	})
+	if asksOverallProgress(ctx, h, req) {
+		if domain.IsExternalTrustDomain(req.ExternalChatID) {
+			return SendResult{RouteAction: "status_reply", StatusText: "Alex 在线。"}, nil
+		}
+		return answerProgress(ctx, h, req, "", threads)
 	}
 	var warm domain.ThreadID
 	var cut error
@@ -688,7 +653,7 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 	case req.feishuRoute != nil && startsNewTopic(req.Prompt):
 		score = IntakeScore{Action: "new_session", Backend: "heuristic", Reason: "explicit new topic", Confidence: 1}
 	case explicit && !req.feishuQuoted && !req.ForceNewSession && req.feishuRoute != nil &&
-		req.feishuRoute.ChatType == "p2p" && req.ThreadID == "" && !isStatusInquiry(req.Prompt):
+		req.feishuRoute.ChatType == "p2p" && req.ThreadID == "":
 		// warm is populated only from the newest eligible conversation in
 		// this chat, topic and owner scope. Never fall back to a stale title.
 		if cut != nil {
@@ -711,29 +676,6 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 			score.Reason = "fallback(" + err.Error() + "): " + score.Reason
 		}
 	}
-	if score.Action == "status_reply" {
-		summary := "Alex 在线。"
-		if !domain.IsExternalTrustDomain(req.ExternalChatID) {
-			summary = h.buildStatusSnapshot(ctx, candidates)
-			if h.verifiedOwner(ctx, req.ownerBinding) {
-				summary = h.progressSummary(ctx, req.feishuRoute == nil)
-			}
-		}
-		h.bus.Publish("intake.routed", map[string]any{
-			"action":     score.Action,
-			"backend":    score.Backend,
-			"confidence": score.Confidence,
-			"reason":     score.Reason,
-		})
-		return SendResult{
-			RouteAction:     score.Action,
-			RouteReason:     score.Reason,
-			RouteBackend:    score.Backend,
-			RouteConfidence: score.Confidence,
-			StatusText:      summary,
-		}, nil
-	}
-
 	if warm != "" && score.Action == "new_session" && score.Backend == "heuristic" &&
 		!req.ForceNewSession && !startsNewTopic(req.Prompt) && (brief || (explicit && req.feishuQuoted)) {
 		score = IntakeScore{Action: "append_warm", ThreadID: warm, Backend: "heuristic",
@@ -769,22 +711,4 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 		"reason":     res.RouteReason,
 	})
 	return res, nil
-}
-
-func (h *Hub) buildStatusSnapshot(ctx context.Context, candidates []IntakeCandidate) string {
-	ag, _, _ := h.EnsureDefaults(ctx)
-	st := h.slots.Status(ag.ID, ag.SlotCap)
-	var b strings.Builder
-	fmt.Fprintf(&b, "当前槽位 %d/%d（等待审批 %d，排队 %d）", st.Active, st.SlotCap, st.WaitingApproval, st.Queued)
-	running := 0
-	for _, c := range candidates {
-		if c.Status == "running" || c.SessionStatus == domain.SessionRunning {
-			running++
-			fmt.Fprintf(&b, "\n- [运行中] %s (%s · %s)", c.Title, c.ThreadID, c.Harness)
-		}
-	}
-	if running == 0 {
-		b.WriteString("，当前无运行中会话。")
-	}
-	return b.String()
 }

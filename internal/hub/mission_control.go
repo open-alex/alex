@@ -495,14 +495,28 @@ func (h *Hub) answerControl(ctx context.Context, mid domain.MissionID, q ownerAn
 	return "已把这条指令交给原事项。", nil
 }
 
-const durationSpec = `(?:等待|等|延长|推迟|延后)\s*([0-9]+|[一二三四五六七八九十两半]+)\s*个?\s*(秒钟?|分钟?|小时|天)`
+const durationAmount = `\s*([0-9]+|[一二三四五六七八九十两半]+)\s*个?\s*(秒钟?|分钟?|小时|天)`
 
-var durationPhrase = regexp.MustCompile(durationSpec)
-var durationReply = regexp.MustCompile(`^(?:(?:请|那就|继续|再|就)\s*)*` + durationSpec + `[。！! ]*$`)
+// "延长" only prolongs a wait that is already there. Anywhere else it is about
+// the code, as in "把有效期延长 7 天".
+var durationPhrase = regexp.MustCompile(`(?:等待|等|推迟|延后)` + durationAmount)
+var durationReply = regexp.MustCompile(`^(?:(?:请|那就|继续|再|就)\s*)*(?:等待|等|延长|推迟|延后)` + durationAmount + `[。！! ]*$`)
+
+// The code is to do the waiting: "重试间隔改成等 3 秒", "实现订单超时：等 30 分钟".
+var durationInCode = regexp.MustCompile(`(?:间隔|重试|超时|过期|有效期|延迟|轮询)[^，,。；;：:]*(?:成|为|到)\s*等|(?:间隔|超时|过期|有效期)(?:时间|时长)?\s*(?:推迟|延后)|` +
+	`(?:^|[，,。；;])\s*(?:(?:请|帮我|给我|麻烦|先|再|你)\s*)*(?:实现|支持|新增|增加|添加|加|开发|写|改)[^，,。；;：:了完好]*[：:]\s*(?:等|推迟|延后)`)
 var commitWait = regexp.MustCompile(`(?i)(?:等|等待)\s*([a-f0-9]{7,40})\s*(?:推到|进入|合入|到达|合并到)\s*([a-zA-Z0-9_./-]+)`)
+
+// "等" also closes a list, as in "告警、慢查询等事项". It asks for a wait at the
+// start of a clause, after a few short words, or right before CI or the item.
+var waitAsked = regexp.MustCompile(`(?i)(?:^|[，,。；;：:先请就要得再还都那我你后住来在完好])\s*等|等(?:待|到|着)?\s*(?:ci\b|前一件)|推迟|延后`)
+var ciName = regexp.MustCompile(`(?i)\bci\b`)
 
 func requestedWait(text string) time.Duration {
 	m := durationPhrase.FindStringSubmatch(text)
+	if m == nil {
+		m = durationReply.FindStringSubmatch(text)
+	}
 	if m == nil {
 		return 0
 	}
@@ -599,7 +613,7 @@ func (h *Hub) waitIntent(ctx context.Context, req SendRequest, th domain.Thread,
 			return SendResult{ChatID: th.ChatID, ThreadID: th.ID, Queued: true, StatusText: answer}, true, nil
 		}
 	}
-	if !strings.Contains(text, "等") && !strings.Contains(text, "推迟") && !strings.Contains(text, "延后") {
+	if !waitAsked.MatchString(text) && !commitWait.MatchString(text) && !durationPhrase.MatchString(text) {
 		return none, false, nil
 	}
 	if strings.ContainsAny(text, "?？\n「」“”`") || strings.Contains(text, "不用等") || strings.Contains(text, "不要等") || strings.Contains(text, "别等") || strings.Contains(text, "不等") {
@@ -624,16 +638,16 @@ func (h *Hub) waitIntent(ctx context.Context, req SendRequest, th domain.Thread,
 		q.Kind = "git"
 		q.Commit = data[1]
 		q.Branch = branch
-	case strings.Contains(lower, "ci") && strings.Contains(lower, "等") && (strings.Contains(text, "接着") || strings.Contains(text, "继续") || strings.Contains(text, "再")):
+	case ciName.MatchString(text) && strings.Contains(text, "等") && (strings.Contains(text, "接着") || strings.Contains(text, "继续") || strings.Contains(text, "再")):
 		q.Kind = "check"
 		q.Check = "ci"
 		if project.CIProbe != "" {
 			q.Check = project.CIProbe
 		}
-	case durationPhrase.MatchString(text) && (strings.Contains(text, "后") || strings.Contains(text, "再") || strings.Contains(lower, "hold") || strings.Contains(text, "等到")):
+	case durationPhrase.MatchString(text) && !durationInCode.MatchString(text) && (strings.Contains(text, "后") || strings.Contains(text, "再") || strings.Contains(lower, "hold") || strings.Contains(text, "等到")):
 		d := requestedWait(text)
 		if d <= 0 {
-			return none, true, fmt.Errorf("请给出正数时长")
+			return none, false, nil
 		}
 		q.Kind = "time"
 		q.At = h.now().Add(d)
@@ -645,6 +659,7 @@ func (h *Hub) waitIntent(ctx context.Context, req SendRequest, th domain.Thread,
 		if e != nil {
 			return none, true, e
 		}
+		var found []string
 		for _, m := range list {
 			if m.ID == mid || m.Status == domain.MissionArchived {
 				continue
@@ -658,22 +673,25 @@ func (h *Hub) waitIntent(ctx context.Context, req SendRequest, th domain.Thread,
 				predecessor = w.ProjectID == project.ID
 			}
 			if strings.Contains(text, string(m.ID)) || strings.Contains(text, m.Title) || predecessor {
-				if q.Mission != "" {
-					return none, true, fmt.Errorf("有多个可能的前置事项，请指定事项名称")
-				}
+				found = append(found, fmt.Sprintf("- [%s](/missions/%s)", plainLabel(m.Title, 48), m.ID))
 				q.Kind = "mission"
 				q.Mission = m.ID
 				q.Released = strings.Contains(text, "发完版") || strings.Contains(text, "发布完成") || strings.Contains(text, "部署成功")
 			}
 		}
-		if q.Mission == "" {
-			return none, true, fmt.Errorf("还没有登记等待，请指定要等哪个事项完成")
+		if len(found) == 0 {
+			return none, false, nil
+		}
+		if len(found) > 1 {
+			// It says to wait, so do not start. Ask instead of losing the words.
+			res, e := h.receipt(ctx, req, mid, "还没开始等，因为有几件事项都对得上。请写明等哪一件的名称。\n\n"+strings.Join(found, "\n"))
+			return res, true, e
 		}
 	default:
 		return none, false, nil
 	}
 	if (q.Kind == "git" || q.Kind == "check") && project.ID == "" {
-		return none, true, fmt.Errorf("还没有登记等待，请先在项目里绑定检查来源")
+		return none, false, nil
 	}
 	q.Instruction = text
 	if mid == "" {
@@ -725,13 +743,50 @@ func resumeText(text string) string {
 var continueAfterWait = regexp.MustCompile(`(?:再开始|继续|接着|接续)(?:做|执行|推进|处理|工作)?(?:原来的?|原)?(?:任务|工作)?[吧。！! ]*$`)
 var auditAction = regexp.MustCompile(`修复|修正|整改|修改|补齐|补上|提交|部署|发版|变更|写入|落地|执行|处理|解决|更新`)
 
+// These name the whole, not one piece of work.
+var overallProgress = []string{"现在在做什么", "正在做什么", "哪些做了", "哪些还没做", "哪些还没完成", "整体进度", "进展如何", "哪些在跑", "有没有需要我", "有哪些等我", "还有哪些任务", "当前任务进度", "现在的进度", "目前的进度"}
+
+// mentionsProgress is looser than asksProgress on purpose. Here a wrong yes only
+// makes a woken turn read-only; a wrong no hands a question write access.
+func mentionsProgress(text string) bool {
+	text = strings.ToLower(strings.TrimSpace(text))
+	size := len([]rune(text))
+	if size > 80 || hasWorkInstruction(text) {
+		return false
+	}
+	for _, phrase := range overallProgress {
+		if strings.Contains(text, phrase) {
+			return true
+		}
+	}
+	for _, word := range []string{"status", "进度", "进展", "跑完", "还在跑", "怎么样了", "好了吗", "当前状态", "任务状态"} {
+		if size <= 64 && strings.Contains(text, word) {
+			return true
+		}
+	}
+	return false
+}
+
+// A mention of "进度" or "跑完" does not turn a work request into a question.
+func hasWorkInstruction(text string) bool {
+	if strings.ContainsAny(text, "「」“”`\n") {
+		return true
+	}
+	for _, action := range []string{"等到", "之后", "再开始", "帮我改", "帮我修", "继续执行", "先不要", "先别", "修复", "调整", "增加", "实现", "接着做", "再继续", "再检查", "改一下", "git status", "进度页", "进度条"} {
+		if strings.Contains(text, action) {
+			return true
+		}
+	}
+	return strings.Contains(text, "等") && (strings.Contains(text, "跑完") || strings.Contains(strings.ToLower(text), "ci"))
+}
+
 func inquiryWake(goal, instruction string) bool {
 	inquiry := func(s string) bool {
 		s = strings.TrimSpace(s)
 		if strings.Contains(s, "审计") && !hasWorkInstruction(s) && !asksForGoal(s) && !auditAction.MatchString(s) {
 			return true
 		}
-		return progressInquiry(s) || isStatusInquiry(s) || completionQuestion.MatchString(s) || reasonQuestion.MatchString(s)
+		return mentionsProgress(s) || completionQuestion.MatchString(s) || reasonQuestion.MatchString(s)
 	}
 	return inquiry(instruction) || (inquiry(goal) && continueAfterWait.MatchString(instruction))
 }

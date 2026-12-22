@@ -19,6 +19,7 @@ func TestFeishuTwoBotsBoundaries(t *testing.T) {
 	defer h.StopFeishu(context.Background())
 	first, second := &fakeFeishuSender{}, &fakeFeishuSender{}
 	h.SetFeishuClient(first)
+	openFeishuGroup(t, h, "same")
 	_, p, e := h.EnsureDefaults(ctx)
 	if e != nil {
 		t.Fatal(e)

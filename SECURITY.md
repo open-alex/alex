@@ -31,6 +31,14 @@ The offline importer copies the active owner's unrestricted token verifiers and 
 
 The authenticated private web app and direct local owner browser share the knowledge and settings pages. The Web profile and instruction switches cover both owner browser entry points. Spectators and staging collaborators cannot use those management APIs. Project control actions retain their own authorization checks.
 
+## Who the Feishu bot answers
+
+The bot answers direct messages, commands and card buttons only from the owner's Feishu account. While that account is not filled in, it answers nobody in private. The Channels page shows this and lets the owner claim the account from a message they just sent.
+
+Groups are closed until the owner opens them on the Channels page. A group that was already in `allowed_chat_ids` stays open. Questions in an open group run in the owner's own CLI environment without isolation, so do not open a group that has outsiders in it.
+
+An earlier version treats an empty `allowed_chat_ids` as every group. Before going back to one, put a group in the list or remove the bot from its groups.
+
 ## Codex chat networking
 
 Ordinary owner chats from the local web app, signed-in private web app and verified Feishu direct messages request network access by default. This permits outbound connections, including to services reachable from the node. Filesystem limits and on-request approvals still apply. Plan mode, external chats, project directories and automated missions do not receive this grant.

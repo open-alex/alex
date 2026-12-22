@@ -328,6 +328,14 @@ func (p Progress) summaryText(web bool) string {
 		}
 	}
 	var text strings.Builder
+	if len(p.Doing) == 0 {
+		text.WriteString("现在没有在做的事，")
+		if n := len(p.Owner); n > 0 {
+			fmt.Fprintf(&text, "有 %d 件在等你。\n\n", n)
+		} else {
+			text.WriteString("也没有在等你的。\n\n")
+		}
+	}
 	for lane, v := range lanes {
 		fmt.Fprintf(&text, "**%s · %d**", v.label, len(v.items))
 		if more := len(v.items) - shown[lane]; more > 0 {

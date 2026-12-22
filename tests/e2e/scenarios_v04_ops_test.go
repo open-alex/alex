@@ -14,6 +14,7 @@ import (
 
 	_ "modernc.org/sqlite"
 
+	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/hub"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/store"
@@ -173,9 +174,13 @@ INSERT INTO nodes(id, name, auth_token_hash, last_seen_at, created_at) VALUES ('
 
 	t.Run("P1_FeishuAudioDeferredPlaceholder", func(t *testing.T) {
 		sb := NewSandbox(t, 2, false)
+		if _, err := sb.Hub.UpdateFeishuConfig(sb.Ctx, domain.FeishuConfig{Mode: "lark_cli", OwnerOpenID: "ou_owner"}); err != nil {
+			t.Fatal(err)
+		}
 		res, err := sb.Hub.HandleFeishuInbound(sb.Ctx, hub.FeishuInboundEvent{
 			MessageID: "om_audio_defer_1",
 			ChatID:    "oc_audio",
+			ChatType:  "p2p",
 			SenderID:  "ou_owner",
 			MsgType:   "audio",
 		})

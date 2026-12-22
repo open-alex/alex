@@ -100,7 +100,10 @@ func (n *ownerNotices) tick(ctx context.Context) {
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return
 	}
-	cfg := h.GetFeishuConfig(ctx)
+	cfg, err := readFeishuConfig(ctx, h)
+	if err != nil {
+		return // unread settings must not pass for a switch turned off
+	}
 	if !noticesOn(cfg) {
 		if saved != "" {
 			_ = h.store.SetSystemState(ctx, noticeSinceKey, "")

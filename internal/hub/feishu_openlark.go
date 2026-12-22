@@ -474,6 +474,33 @@ func (c *OpenLarkFeishuClient) ReplyRichText(ctx context.Context, chatID, replyT
 	return err
 }
 
+// GroupNames lists the groups the bot is in. Feishu never includes private chats.
+func (c *OpenLarkFeishuClient) GroupNames(ctx context.Context) (map[string]string, error) {
+	names := map[string]string{}
+	for page := ""; ; {
+		req := larkim.NewListChatReqBuilder().PageSize(100)
+		if page != "" {
+			req.PageToken(page)
+		}
+		resp, err := c.client.Im.Chat.List(ctx, req.Build())
+		if err != nil {
+			return nil, err
+		}
+		if !resp.Success() {
+			return nil, newFeishuAPIError("list chats", resp.ApiResp, resp.Code, resp.Msg)
+		}
+		if resp.Data == nil {
+			return names, nil
+		}
+		for _, chat := range resp.Data.Items {
+			names[derefStrPtr(chat.ChatId)] = derefStrPtr(chat.Name)
+		}
+		if page = derefStrPtr(resp.Data.PageToken); page == "" || resp.Data.HasMore == nil || !*resp.Data.HasMore {
+			return names, nil
+		}
+	}
+}
+
 func (c *OpenLarkFeishuClient) replyMessageWithRetry(ctx context.Context, replyToMsgID, msgType, contentJSON, uuid string, replyInThread bool) (string, error) {
 	return withFeishuRetry(ctx, func() (string, error) {
 		bodyBuilder := larkim.NewReplyMessageReqBodyBuilder().
@@ -1180,18 +1207,20 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 	if event == nil || event.Event == nil || event.Event.Action == nil {
 		return &callback.CardActionTriggerResponse{}, nil
 	}
-	cfg := h.GetFeishuConfig(ctx)
+	cfg, err := readFeishuConfig(ctx, h)
+	if err != nil {
+		return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "error", Content: "没读到设置，这次没有处理，请再点一次"}}, nil
+	}
 	operatorOpenID := ""
 	if event.Event.Operator != nil {
 		operatorOpenID = strings.TrimSpace(event.Event.Operator.OpenID)
 	}
-	if cfg.OwnerOpenID != "" && operatorOpenID != cfg.OwnerOpenID {
-		return &callback.CardActionTriggerResponse{
-			Toast: &callback.Toast{
-				Type:    "error",
-				Content: "仅应用所有者可执行此操作",
-			},
-		}, nil
+	if !feishuFromOwner(cfg, operatorOpenID) {
+		why := "仅应用所有者可执行此操作"
+		if cfg.OwnerOpenID == "" {
+			why = "还没填本人的飞书账号，请到网页「渠道」页填写"
+		}
+		return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "error", Content: why}}, nil
 	}
 
 	val := event.Event.Action.Value
@@ -1477,17 +1506,33 @@ func (h *Hub) botDispatcher(cfg domain.FeishuConfig, botOpenID string, bot *botC
 			}
 			msg := event.Event.Message
 			chatType := strings.ToLower(derefStrPtr(msg.ChatType))
-			isMention := feishuMentionsBot(msg.Mentions, botOpenID)
-			if chatType == "group" && !isMention {
+			botID := botOpenID
+			if botID == "" && chatType != "p2p" {
+				// Feishu could not be asked when the connection opened.
+				if client, ok := h.botClient(evCtx, bot.scopeID()).(interface {
+					GetBotOpenID(context.Context) (string, error)
+				}); ok {
+					botID, _ = client.GetBotOpenID(evCtx)
+				}
+			}
+			isMention := feishuMentionsBot(msg.Mentions, botID)
+			if chatType != "p2p" && !isMention {
 				return nil
 			}
-			if chatType == "p2p" && cfg.OwnerOpenID != "" && senderOpenID != cfg.OwnerOpenID {
-				return nil
+			owned := cfg
+			if bot == nil {
+				// The owner may be filled in while this connection stays open.
+				now, err := readFeishuConfig(evCtx, h)
+				if err != nil {
+					return err
+				}
+				owned.OwnerOpenID = now.OwnerOpenID
 			}
 			msgType := derefStrPtr(msg.MessageType)
 			text := extractFeishuContentText(msgType, derefStrPtr(msg.Content))
-			_, _ = h.HandleFeishuInbound(evCtx, FeishuInboundEvent{bot: bot, resources: messageResources(msgType, derefStrPtr(msg.Content)),
-				ownerBinding: feishuOwnerBinding(cfg),
+			// An error here makes Feishu deliver the message again.
+			_, err := h.HandleFeishuInbound(evCtx, FeishuInboundEvent{bot: bot, resources: messageResources(msgType, derefStrPtr(msg.Content)),
+				ownerBinding: feishuOwnerBinding(owned),
 				MessageID:    derefStrPtr(msg.MessageId),
 				ChatID:       derefStrPtr(msg.ChatId),
 				ParentID:     derefStrPtr(msg.ParentId),
@@ -1497,8 +1542,10 @@ func (h *Hub) botDispatcher(cfg domain.FeishuConfig, botOpenID string, bot *botC
 				MsgType:      msgType,
 				Text:         text,
 				IsMention:    isMention,
+
+				mentionGuessed: botID == "",
 			})
-			return nil
+			return err
 		}).
 		OnP2MessageRecalledV1(func(evCtx context.Context, event *larkim.P2MessageRecalledV1) error {
 			if event == nil || event.Event == nil {
@@ -1537,9 +1584,6 @@ func (h *Hub) botDispatcher(cfg domain.FeishuConfig, botOpenID string, bot *botC
 		})
 }
 
-func (h *Hub) runOpenLarkWS(ctx context.Context, cfg domain.FeishuConfig, appSecret string, activeCli *OpenLarkFeishuClient) {
-	h.runBotWS(ctx, cfg, appSecret, activeCli, nil)
-}
 func (h *Hub) runBotWS(ctx context.Context, cfg domain.FeishuConfig, appSecret string, activeCli *OpenLarkFeishuClient, bot *botConnection) {
 	h.feishuMgr.mu.Lock()
 	openBase := h.feishuMgr.openBaseURL

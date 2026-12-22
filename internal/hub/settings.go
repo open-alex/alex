@@ -366,7 +366,7 @@ func (h *Hub) localProfileAllowed(ctx context.Context, th domain.Thread) bool {
 	if err != nil || domain.IsExternalTrustDomain(chat.TrustDomain) {
 		return false
 	}
-	if chat.Channel != "feishu" {
+	if chat.Channel != "feishu" || chat.ExternalChatID == progressChat {
 		return true
 	}
 	// Older versions stored all Lark chats under the same local chat ID.

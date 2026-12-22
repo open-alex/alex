@@ -24,34 +24,24 @@ func plainLabel(text string, size int) string {
 	return strings.NewReplacer("[", "［", "]", "］", "<", "＜", ">", "＞", "|", "｜", "*", "＊", "`", "｀").Replace(shorten(text, size))
 }
 
+// auditAnswer returns nothing if it cannot tell which mission is meant. Outside
+// a linked conversation that takes exactly one candidate.
 func (h *Hub) auditAnswer(ctx context.Context, mid domain.MissionID, why bool) (string, error) {
 	p, err := h.progress(ctx)
 	if err != nil {
 		return "", err
 	}
 	if mid == "" {
-		var choices []string
-		seen := map[domain.MissionID]bool{}
-		for _, lane := range []struct {
-			name string
-			list []ProgressItem
-		}{{"等你", p.Owner}, {"正在做", p.Doing}, {"等条件", p.Waiting}, {"刚完成", p.Done}, {"已回复", p.Replied}, {"待开始", p.Idle}} {
-			for _, row := range lane.list {
-				if row.Mission == "" || seen[row.Mission] {
-					continue
+		for _, lane := range [][]ProgressItem{p.Owner, p.Doing, p.Waiting, p.Done, p.Replied, p.Idle, p.Interrupted, p.Recent} {
+			for _, row := range lane {
+				if row.Mission == "" || mid != "" && row.Mission != mid {
+					return "", nil
 				}
-				seen[row.Mission] = true
 				mid = row.Mission
-				if len(choices) < 8 {
-					choices = append(choices, fmt.Sprintf("- %s · [%s](/missions/%s) · %s", lane.name, plainLabel(row.Title, 48), row.Mission, plainLabel(row.Detail, 80)))
-				}
 			}
 		}
-		if len(choices) == 0 {
-			return "当前对话没有关联事项，也没有可核对的交付记录。可以从[进度页](/progress)查看未关联的对话。", nil
-		}
-		if len(choices) > 1 {
-			return "当前对话还没关联具体事项。请从对应的原对话追问，或打开事项逐项核对。\n\n" + strings.Join(choices, "\n") + "\n\n[查看全部进度](/progress)", nil
+		if mid == "" {
+			return "", nil
 		}
 	}
 	m, revs, err := h.store.GetMission(ctx, mid)

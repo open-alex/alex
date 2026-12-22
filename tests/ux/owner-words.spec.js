@@ -33,12 +33,39 @@ const threads = async (request) => (await read(request, "threads")).threads ?? [
 const cutShort = (request, id) =>
   expect.poll(async () => (await read(request, "threads/" + id)).session.Status).toMatch(/^(failed|interrupted|paused_quota)$/);
 
-test("说“写一份本周项目进展周报”，就开一条对话去写", async ({ page, request }) => {
-  await say(page, "写一份本周项目进展周报");
-  const list = await threads(request);
-  if (list.length === 1) await expect(reply(page, "写一份本周项目进展周报")).toBeVisible();
-  await knownGap("A2", () => expect(list).toHaveLength(1));
-});
+for (const width of [390, 1440]) {
+  test(width + "px 带着“进展”“好了吗”的活都去做，只有问进度才当场回，问答还能找回来", async ({ page, request }) => {
+    await page.setViewportSize({ width, height: 844 });
+    for (const text of [
+      "写一份本周项目进展周报",
+      "看一下 status 接口为什么返回 500",
+      "登录页修好了吗？另外看下支付页的报错",
+    ]) {
+      await say(page, text);
+      await expect(reply(page, text)).toBeVisible();
+    }
+    const here = page.url();
+    await follow(page, "看看哪些还没做，按优先级排一下");
+    await expect(reply(page, "看看哪些还没做，按优先级排一下")).toBeVisible();
+    expect(page.url()).toBe(here);
+    expect(await threads(request)).toHaveLength(3);
+
+    await say(page, "现在在做什么");
+    const banner = page.locator("[data-route-banner]");
+    await expect(banner).toContainText("现在没有在做的事，也没有在等你的。");
+    for (const lane of ["正在做", "等你", "等条件", "刚完成"]) await expect(banner).toContainText(lane + " · 0");
+    await capture(page, "answer");
+    await banner.getByRole("link", { name: "查看记录" }).click();
+    await page.reload();
+    await expect(page.locator("main").getByText("现在在做什么", { exact: true })).toBeVisible();
+    await expect(page.getByText(/^截至 \d\d-\d\d \d\d:\d\d$/)).toBeVisible();
+    await expect(page.getByText("现在没有在做的事，也没有在等你的。")).toBeVisible();
+    await capture(page, "record");
+    await say(page, "进度怎么样了？");
+    await expect(banner).toBeVisible();
+    expect(await threads(request), "一天的问答放在一条对话里").toHaveLength(4);
+  });
+}
 
 test("长任务在跑时回首页说“停一下”，停下的是那件任务", async ({ page, request }) => {
   await say(page, "整理值班手册 [FAKE:SLOW]");

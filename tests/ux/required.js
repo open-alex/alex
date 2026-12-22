@@ -61,7 +61,8 @@ export default class RequiredFlows {
       "progress.spec.js": 11,
       "mission-autonomy.spec.js": 1,
       "restart.spec.js": 3,
-      "feishu-chat.spec.js": 3,
+      "feishu-chat.spec.js": 5,
+      "feishu-access.spec.js": 6,
       "chat.spec.js": 5,
       "stop.spec.js": 9,
       "channels.spec.js": 7,
@@ -75,6 +76,7 @@ export default class RequiredFlows {
       "域名 chat.spec.js": 5,
       "域名 conversation.spec.js": 12,
       "域名 owner-words.spec.js": 10,
+      "域名 feishu-access.spec.js": 6,
     };
     const missing = Object.keys(required).filter(
       (file) => tests.filter((t) => t.file === file).length < required[file],

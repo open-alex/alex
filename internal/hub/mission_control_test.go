@@ -51,7 +51,7 @@ func TestCIWaitResumesOriginalThreadOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	const prompt = "提交之后等 CI 跑完接着做"
-	res, handled, err := h.ownerIntent(ctx, &SendRequest{Prompt: prompt}, false)
+	res, handled, err := h.ownerIntent(ctx, &SendRequest{Prompt: prompt})
 	if err != nil || !handled || res.RouteAction != "receipt" || !strings.Contains(res.StatusText, "当前提交的本机完整回归通过") {
 		t.Fatalf("CI receipt: %+v %v", res, err)
 	}
@@ -365,7 +365,7 @@ func TestWaitOwnerReplyAndDeadline(t *testing.T) {
 	if len(items) != 1 || items[0].Instruction != "按本机已经装好的版本验证，不用等了" {
 		t.Fatalf("incorrect reply %+v", items)
 	}
-	for in, want := range map[string]time.Duration{"再等 2 小时": 2 * time.Hour, "再等两个小时": 2 * time.Hour, "等半小时": 30 * time.Minute, "等十五分钟": 15 * time.Minute, "继续等30分钟": 30 * time.Minute, "等 1 天": 24 * time.Hour, "等一下": 0, "等-1分钟": 0} {
+	for in, want := range map[string]time.Duration{"再等 2 小时": 2 * time.Hour, "再等两个小时": 2 * time.Hour, "等半小时": 30 * time.Minute, "等十五分钟": 15 * time.Minute, "继续等30分钟": 30 * time.Minute, "等 1 天": 24 * time.Hour, "延长 2 小时": 2 * time.Hour, "把有效期延长 7 天，等 2 小时后再部署": 2 * time.Hour, "等一下": 0, "等-1分钟": 0} {
 		if got := requestedWait(in); got != want {
 			t.Errorf("%q: %v", in, got)
 		}

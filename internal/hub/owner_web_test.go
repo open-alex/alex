@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -409,6 +410,310 @@ func TestDomainOwnerIsAnsweredLikeLocalOwner(t *testing.T) {
 	}
 }
 
+type sayFunc func(t *testing.T, h *Hub, thread domain.ThreadID, text string) SendResult
+
+func sayOnWeb(via func(*http.Request)) sayFunc {
+	return func(t *testing.T, h *Hub, thread domain.ThreadID, text string) SendResult {
+		t.Helper()
+		path := "/api/v1/intake/send"
+		if thread != "" {
+			path = "/api/v1/chat/send"
+		}
+		return say(t, h, path, map[string]string{"prompt": text, "thread_id": string(thread)}, via)
+	}
+}
+
+func sayInFeishu(t *testing.T, h *Hub, _ domain.ThreadID, text string) SendResult {
+	t.Helper()
+	res, err := h.HandleFeishuInbound(t.Context(), FeishuInboundEvent{
+		MessageID: domain.NewID("om"), ChatID: "oc_dm", ChatType: "p2p", SenderID: "ou_owner", MsgType: "text", Text: text,
+		ownerBinding: feishuOwnerBinding(h.GetFeishuConfig(t.Context())),
+	})
+	if err != nil {
+		t.Fatal(text, err)
+	}
+	return res
+}
+
+var ownerEntries = map[string]sayFunc{"本机": sayOnWeb(viaLocal), "域名": sayOnWeb(viaDomain), "飞书": sayInFeishu}
+
+// finishReply lets the model answer, so the next sentence has a free slot.
+func finishReply(t *testing.T, h *Hub, cmd protocol.DispatchCommandParams) {
+	t.Helper()
+	for _, ev := range []protocol.NodeEventParams{
+		{EventType: protocol.EventSessionStarted, Payload: json.RawMessage(`{"cli_session_ref":"native-` + string(cmd.SessionID) + `"}`)},
+		{EventType: protocol.EventAssistantMessage, Payload: json.RawMessage(`{"text":"好的"}`)},
+		{EventType: protocol.EventSessionCompleted, Payload: json.RawMessage("{}")},
+	} {
+		ev.SessionID = cmd.SessionID
+		h.handleNodeEvent(t.Context(), ev)
+	}
+}
+
+func messagesIn(t *testing.T, h *Hub, id domain.ThreadID) []domain.Message {
+	t.Helper()
+	msgs, err := h.store.ListMessages(t.Context(), id, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return msgs
+}
+
+func addMission(t *testing.T, h *Hub, title string) {
+	t.Helper()
+	ag, _, err := h.EnsureDefaults(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = h.store.CreateMission(t.Context(), domain.Mission{Title: title, AgentID: ag.ID}, title, nil, nil, "owner"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Work that happens to mention progress, waiting or being done is still work.
+// It reaches the model in the owner's words and stays in the conversation.
+func TestWorkIsNotMistakenForAQuestionAboutProgress(t *testing.T) {
+	for name, tell := range ownerEntries {
+		t.Run(name, func(t *testing.T) {
+			h, cmds := ownerSite(t)
+			addMission(t, h, "登录页")
+			addMission(t, h, "支付改造")
+			var last domain.ThreadID
+			heard := func(thread domain.ThreadID, text string) {
+				t.Run(text, func(t *testing.T) {
+					res := tell(t, h, thread, text)
+					if res.SessionID == "" {
+						t.Fatalf("never reached the model: %s", res.StatusText)
+					}
+					cmd := nextDispatch(t, cmds)
+					if msgs := messagesIn(t, h, res.ThreadID); cmd.UserPrompt != text || msgs[len(msgs)-1].Content != text {
+						t.Errorf("model got %q", cmd.UserPrompt)
+					}
+					finishReply(t, h, cmd)
+					last = res.ThreadID
+				})
+			}
+			for _, text := range []string{
+				"写一份本周项目进展周报",
+				"看一下 status 接口为什么返回 500",
+				"登录页修好了吗？另外看下支付页的报错",
+				"从哪能看到任务整体进度",
+				"把告警、慢查询等事项整理成一份清单",
+				"给登录页等三个事项各写一句说明",
+				"把 circle 图标等素材整理好，再写一份说明",
+				"等一下再弄",
+				"任务做完了吗",
+				"上次为什么改",
+				"把会话有效期延长 7 天，再补个测试",
+				"把 token 过期时间延长 30 天，之后再补测试",
+				"把会话过期时间延长 2 小时，再加个提示",
+				"把重试间隔改成等 3 秒后再试",
+				"实现订单超时：等 30 分钟后自动取消",
+			} {
+				heard("", text)
+			}
+			if name != "飞书" {
+				heard(last, "看看哪些还没做，按优先级排一下")
+				heard(last, "把哪些还没完成的接口补上文档")
+			}
+		})
+	}
+}
+
+// The code may be told to wait, and so may Alex. The latter still parks the work.
+func TestAskingAlexToWaitStillParksTheWork(t *testing.T) {
+	for _, text := range []string{
+		"等一小时后再整理日志", "接口超时，等 10 分钟后再试", "实现登录页，等 1 小时后再部署", "改好了：等 2 小时后再发布",
+		"推迟 2 小时再发布", "发布改成等一小时后再做", "发布等一小时后再做", "有效期延长 7 天的改动，等两小时后再合并",
+	} {
+		h, _ := ownerSite(t)
+		if res := say(t, h, "/api/v1/intake/send", map[string]string{"prompt": text}, viaLocal); res.SessionID != "" || !strings.HasPrefix(res.StatusText, "已登记等待") {
+			t.Errorf("%s was started at once: %+v", text, res)
+		}
+	}
+}
+
+// Inside a conversation a short question is about the work there, which Alex
+// cannot describe. Only a question that names the whole is answered in place.
+func TestShortQuestionsStayInTheirConversation(t *testing.T) {
+	for name, tell := range map[string]sayFunc{"本机": ownerEntries["本机"], "域名": ownerEntries["域名"]} {
+		t.Run(name, func(t *testing.T) {
+			h, cmds := ownerSite(t)
+			id := tell(t, h, "", "把日志采样率调低").ThreadID
+			finishReply(t, h, nextDispatch(t, cmds))
+			for _, text := range []string{"好了吗", "怎么样了", "跑完了吗？", "跑完没", "还在跑吗", "状态", "status", "有什么要我确认的吗", "这个任务做完了吗", "任务完成了吗", "上次为什么改"} {
+				if res := tell(t, h, id, text); res.ThreadID != id || res.SessionID == "" {
+					t.Fatalf("%s was answered over the conversation's head: %s", text, res.StatusText)
+				}
+				if cmd := nextDispatch(t, cmds); cmd.ThreadID != id || cmd.UserPrompt != text {
+					t.Fatalf("%s: %+v", text, cmd)
+				} else {
+					finishReply(t, h, cmd)
+				}
+			}
+			for _, text := range []string{"现在在做什么，哪些做了，哪些还没做", "整体进度", "有没有需要我处理的"} {
+				if res := tell(t, h, id, text); res.ThreadID != id || res.SessionID != "" || !strings.Contains(res.StatusText, privateGoal) {
+					t.Fatalf("%s: %+v", text, res)
+				}
+			}
+			// Nothing ran in these two, so there is no work of their own to ask about.
+			day := tell(t, h, "", "进展如何").ThreadID
+			if res := tell(t, h, day, "怎么样了"); res.ThreadID != day || res.SessionID != "" || !strings.Contains(res.StatusText, privateGoal) {
+				t.Fatalf("the day's answers: %+v", res)
+			}
+			wait := tell(t, h, "", "等一小时后再继续整理日志").ThreadID
+			if res := tell(t, h, wait, "怎么样了"); res.ThreadID != wait || res.SessionID != "" {
+				t.Fatalf("asking about a wait started the work: %+v", res)
+			}
+		})
+	}
+}
+
+// Without anything to tie the sentence to, answering "no linked mission" or
+// refusing the wait only loses it.
+func TestSentencesAlexCannotPlaceGoToTheModel(t *testing.T) {
+	for name, via := range map[string]func(*http.Request){"本机": viaLocal, "域名": viaDomain} {
+		t.Run(name, func(t *testing.T) {
+			cmds := make(chan protocol.DispatchCommandParams, 8)
+			h, _ := setupFeishuHubWithDispatch(t, newMockFeishuOpenAPI(t), false, cmds)
+			t.Cleanup(func() { h.StopFeishu(context.Background()) })
+			h.cfg.PrivateWeb = privateTestHub(t).cfg.PrivateWeb
+			for _, text := range []string{"任务做完了吗", "等 CI 过了接着做", "等前一件发完版再开始", "等 0 分钟后再开始"} {
+				res := say(t, h, "/api/v1/intake/send", map[string]string{"prompt": text}, via)
+				if res.SessionID == "" {
+					t.Fatalf("%q: %+v", text, res)
+				}
+				finishReply(t, h, nextDispatch(t, cmds))
+			}
+		})
+	}
+	t.Run("一件事项加一条无关的对话", func(t *testing.T) {
+		h, cmds := ownerSite(t)
+		say(t, h, "/api/v1/intake/send", map[string]string{"prompt": "整理值班手册"}, viaLocal)
+		nextDispatch(t, cmds)
+		if res := say(t, h, "/api/v1/intake/send", map[string]string{"prompt": "任务做完了吗"}, viaLocal); res.SessionID == "" {
+			t.Fatalf("answered about an unrelated mission: %s", res.StatusText)
+		}
+	})
+	t.Run("那条无关的对话已经结束", func(t *testing.T) {
+		h, cmds := ownerSite(t)
+		say(t, h, "/api/v1/intake/send", map[string]string{"prompt": "整理值班手册"}, viaLocal)
+		finishReply(t, h, nextDispatch(t, cmds))
+		for _, text := range []string{"这个任务做完了吗", "任务完成了吗", "上次为什么改"} {
+			res := say(t, h, "/api/v1/intake/send", map[string]string{"prompt": text}, viaLocal)
+			if res.SessionID == "" {
+				t.Fatalf("%s was answered about an unrelated mission: %s", text, res.StatusText)
+			}
+			finishReply(t, h, nextDispatch(t, cmds))
+		}
+	})
+	t.Run("前一件有好几件", func(t *testing.T) {
+		h, _ := ownerSite(t)
+		addMission(t, h, "支付改造")
+		addMission(t, h, "登录改造")
+		text := "等支付改造和登录改造这两个事项完成后再发版"
+		res := say(t, h, "/api/v1/intake/send", map[string]string{"prompt": text}, viaLocal)
+		msgs := messagesIn(t, h, res.ThreadID)
+		if res.SessionID != "" || len(msgs) != 2 || msgs[0].Content != text || !strings.Contains(msgs[1].Content, "支付改造") || !strings.Contains(msgs[1].Content, "登录改造") {
+			t.Fatalf("a sentence that says to wait must not start: %+v %+v", res, msgs)
+		}
+	})
+}
+
+// The question and the answer can be found again, in one conversation per day
+// for the web and one for Feishu, and neither turns into work.
+func TestProgressQuestionsAreKeptOnePerDay(t *testing.T) {
+	h, cmds := ownerSite(t)
+	ask := ownerEntries
+	first := ask["本机"](t, h, "", "现在在做什么")
+	msgs := messagesIn(t, h, first.ThreadID)
+	if len(msgs) != 2 || msgs[0].Content != "现在在做什么" || msgs[0].SenderID != "web" || !strings.Contains(msgs[1].Content, first.StatusText) || !strings.HasPrefix(msgs[1].Content, "截至 "+h.now().Local().Format("01-02 15:04")) {
+		t.Fatalf("not kept: %+v", msgs)
+	}
+	if again := ask["域名"](t, h, "", "进度怎么样了？"); again.ThreadID != first.ThreadID || len(messagesIn(t, h, first.ThreadID)) != 4 {
+		t.Fatalf("a second question opened another conversation: %+v", again)
+	}
+	dm := ask["飞书"](t, h, "", "现在在做什么")
+	if msgs := messagesIn(t, h, dm.ThreadID); dm.ThreadID == first.ThreadID || len(msgs) != 2 || msgs[0].SenderID != "feishu" || msgs[0].ExternalMsgID == "" {
+		t.Fatalf("Feishu: %+v %+v", dm, msgs)
+	}
+	if again := ask["飞书"](t, h, "", "进展如何"); again.ThreadID != dm.ThreadID {
+		t.Fatal("Feishu opened another conversation")
+	}
+	threads, err := h.store.ListThreads(t.Context(), 10)
+	if err != nil || len(threads) != 2 || threads[0].ID != dm.ThreadID {
+		t.Fatalf("%+v %v", threads, err)
+	}
+	// The one from Feishu opens on the web with the owner's own access.
+	if !h.localProfileAllowed(t.Context(), threads[0]) {
+		t.Fatal("the owner is a stranger in their own Feishu conversation")
+	}
+
+	// Work started in that conversation takes it over.
+	ask["本机"](t, h, first.ThreadID, "把日志采样率调低")
+	finishReply(t, h, nextDispatch(t, cmds))
+	second := ask["本机"](t, h, "", "现在在做什么")
+	if second.ThreadID == first.ThreadID {
+		t.Fatal("a question was filed under a task")
+	}
+	setTestNow(h, h.now().Add(24*time.Hour))
+	if next := ask["本机"](t, h, "", "现在在做什么"); next.ThreadID == second.ThreadID {
+		t.Fatal("yesterday's conversation is still growing")
+	}
+	select {
+	case cmd := <-cmds:
+		t.Fatalf("a question woke the model: %q", cmd.UserPrompt)
+	default:
+	}
+}
+
+// With nothing running, the answer still says so in plain words, names what
+// finished last, and never lists its own earlier answers as work.
+func TestProgressAnswerWhenNothingRuns(t *testing.T) {
+	entries := maps.Clone(ownerEntries)
+	entries["命令行"] = func(t *testing.T, h *Hub, _ domain.ThreadID, text string) SendResult {
+		t.Helper()
+		return say(t, h, "/api/v1/intake/send", map[string]string{"prompt": text, "channel": "cli"}, func(r *http.Request) {
+			r.Header.Del("X-Alex-Web")
+			r.Header.Del("Origin")
+		})
+	}
+	entries["飞书 lark-cli"] = func(t *testing.T, h *Hub, _ domain.ThreadID, text string) SendResult {
+		t.Helper()
+		cfg := h.GetFeishuConfig(t.Context())
+		cfg.Mode = "lark_cli"
+		if _, err := h.UpdateFeishuConfig(t.Context(), cfg); err != nil {
+			t.Fatal(err)
+		}
+		res, err := h.HandleFeishuInbound(t.Context(), FeishuInboundEvent{MessageID: domain.NewID("om"), ChatID: "oc_dm", ChatType: "p2p", SenderID: "ou_owner", MsgType: "text", Text: text})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	for name, ask := range entries {
+		t.Run(name, func(t *testing.T) {
+			cmds := make(chan protocol.DispatchCommandParams, 8)
+			h, _ := setupFeishuHubWithDispatch(t, newMockFeishuOpenAPI(t), false, cmds)
+			t.Cleanup(func() { h.StopFeishu(context.Background()) })
+			h.cfg.PrivateWeb = privateTestHub(t).cfg.PrivateWeb
+			ask(t, h, "", "整理值班手册")
+			finishReply(t, h, nextDispatch(t, cmds))
+			ask(t, h, "", "现在在做什么")
+			res := ask(t, h, "", "现在在做什么")
+			if res.SessionID != "" || !strings.Contains(res.StatusText, "现在没有在") || !strings.Contains(res.StatusText, "整理值班手册 · 已结束") || strings.Contains(res.StatusText, "槽位") || strings.Contains(res.StatusText, "问进度") {
+				t.Fatalf("%+v", res)
+			}
+			if owner := !strings.Contains(name, "行") && !strings.Contains(name, "cli"); owner != strings.Contains(res.StatusText, "也没有在等你的") {
+				t.Fatalf("only the owner's answer covers what waits for the owner: %s", res.StatusText)
+			}
+			if len(messagesIn(t, h, res.ThreadID)) != 4 {
+				t.Fatal("not kept")
+			}
+		})
+	}
+}
+
 func TestDomainOwnerLinksConversationToMission(t *testing.T) {
 	h, _ := ownerSite(t)
 	missions, err := h.store.ListMissions(t.Context(), 1)
@@ -674,6 +979,7 @@ func TestVerifiedOwnerBinding(t *testing.T) {
 func TestOtherSendersInFeishuAndDeliveryScope(t *testing.T) {
 	h, cmds := ownerSite(t)
 	ctx := t.Context()
+	openFeishuGroup(t, h, "oc_group")
 	cfg := h.GetFeishuConfig(ctx)
 	dm := feishuOwnerBinding(cfg)
 	_, per, err := h.EnsureDefaults(ctx)
@@ -696,12 +1002,22 @@ func TestOtherSendersInFeishuAndDeliveryScope(t *testing.T) {
 		{"别的机器人的私聊", FeishuInboundEvent{ChatID: "oc_bot", ChatType: "p2p", SenderID: "ou_owner", ownerBinding: feishuOwnerBinding(botCfg), bot: bot}, false},
 		{"别的机器人的群", FeishuInboundEvent{ChatID: "oc_group", ChatType: "group", SenderID: "ou_owner", ownerBinding: dm, IsMention: true, bot: bot}, false},
 	} {
-		tc.ev.MessageID, tc.ev.MsgType, tc.ev.Text = "om_"+tc.name, "text", "怎么样了"
+		at := ""
+		if tc.ev.IsMention {
+			at = "@_user_1 " // what Feishu puts where a group mentions the bot
+		}
+		tc.ev.MessageID, tc.ev.MsgType, tc.ev.Text = "om_"+tc.name, "text", at+"怎么样了"
 		res, e := h.HandleFeishuInbound(ctx, tc.ev)
+		if tc.ev.SenderID != "ou_owner" {
+			if e != nil || res.StatusText != "" || res.ThreadID != "" {
+				t.Errorf("%s: %+v %v", tc.name, res, e)
+			}
+			continue
+		}
 		if e != nil || res.StatusText == "" || strings.Contains(res.StatusText, privateGoal) != tc.want {
 			t.Errorf("%s: %+v %v", tc.name, res, e)
 		}
-		tc.ev.MessageID, tc.ev.Text = tc.ev.MessageID+"2", "新任务，整理一下日志"
+		tc.ev.MessageID, tc.ev.Text = tc.ev.MessageID+"2", at+"新任务，整理一下日志"
 		if _, e = h.HandleFeishuInbound(ctx, tc.ev); e != nil {
 			t.Fatal(tc.name, e)
 		}

@@ -16,7 +16,7 @@ export default defineConfig({
   projects: [
     { name: "本机" },
     // Specs join this list once they pass for an owner signed in through HTTPS.
-    { name: "域名", use: { entry: "domain" }, testMatch: /\/(chat|conversation|owner-words)\.spec/ },
+    { name: "域名", use: { entry: "domain" }, testMatch: /\/(chat|conversation|owner-words|feishu-access)\.spec/ },
   ],
   use: {
     viewport: { width: 1440, height: 900 },

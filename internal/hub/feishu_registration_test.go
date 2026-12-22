@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -103,6 +104,10 @@ func TestFeishuRegistrationAndVaultAndUnbind(t *testing.T) {
 	h.feishuMgr.mu.Unlock()
 
 	ctx := context.Background()
+	// The bot before this one had another number.
+	if _, err := h.UpdateFeishuConfig(ctx, domain.FeishuConfig{AppID: "cli_before", BotOpenID: "ou_bot_before"}); err != nil {
+		t.Fatal(err)
+	}
 	start, err := h.StartFeishuRegistration(ctx, "Alex Bot", "feishu")
 	if err != nil {
 		t.Fatalf("start registration: %v", err)
@@ -144,6 +149,9 @@ func TestFeishuRegistrationAndVaultAndUnbind(t *testing.T) {
 	}
 	if p2.AppID != "cli_test_app_123" || p2.OwnerOpenID != "ou_owner_abc" || p2.Brand != "lark" {
 		t.Fatalf("unexpected completed view: %+v", p2)
+	}
+	if got := h.GetFeishuConfig(ctx).BotOpenID; got == "ou_bot_before" {
+		t.Fatal("the new bot would miss every mention in a group")
 	}
 	viewBytes, _ := json.Marshal(p2)
 	if strings.Contains(string(viewBytes), "super-secret-never-leak") {

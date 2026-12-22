@@ -408,6 +408,9 @@ func (h *Hub) PollFeishuRegistration(ctx context.Context, sessionID string) (Fei
 			cur.Mode = "ws"
 			cur.Brand = brand
 			cur.DisplayName = s.botName
+			if cur.AppID != strings.TrimSpace(res.ClientID) {
+				cur.BotOpenID = "" // every app numbers its bot differently
+			}
 			cur.AppID = strings.TrimSpace(res.ClientID)
 			cur.OwnerOpenID = ownerOpenID
 			if _, err := h.SaveFeishuConfigWithSecret(ctx, cur, res.ClientSecret, true); err != nil {

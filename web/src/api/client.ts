@@ -100,6 +100,15 @@ export interface FeishuRuntimeStatus {
   last_error?: string;
   started_at?: string;
   scopes_json?: string;
+  /** Private messages, commands and card buttons get no answer, not even the owner's. */
+  needs_owner?: boolean;
+  refused_dm?: { sender_id: string; text: string; at: string };
+}
+
+export interface FeishuGroup {
+  chat_id: string;
+  name?: string;
+  open: boolean;
 }
 
 export interface FeishuRegisterStartResponse {
@@ -1051,6 +1060,7 @@ export const api = {
   unbindFeishu: () =>
     reqJSON<FeishuRuntimeStatus>("/api/v1/channels/feishu/config", { method: "DELETE" }),
   feishuStatus: () => reqJSON<FeishuRuntimeStatus>("/api/v1/channels/feishu/status"),
+  feishuGroups: () => reqJSON<{ groups: FeishuGroup[] }>("/api/v1/channels/feishu/groups").then((r) => r.groups),
   startFeishu: () => reqJSON<FeishuRuntimeStatus>("/api/v1/channels/feishu/start", { method: "POST" }),
   stopFeishu: () => reqJSON<FeishuRuntimeStatus>("/api/v1/channels/feishu/stop", { method: "POST" }),
   startFeishuRegister: (body: { bot_name: string; brand: "feishu" | "lark" }) =>

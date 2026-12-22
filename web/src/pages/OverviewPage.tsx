@@ -215,6 +215,9 @@ export function OverviewPage() {
                     <span className="whitespace-pre-wrap">{lastRoute.route_reason}</span>
                   )}
                 </div>
+                {lastRoute.status_text && lastRoute.thread_id && (
+                  <Link href={`/c/${lastRoute.thread_id}`} className="mt-1 inline-block text-[12px] text-[var(--working-fg)] no-underline hover:underline">查看记录</Link>
+                )}
               </div>
               <IconButton
                 label="关闭分流提示"

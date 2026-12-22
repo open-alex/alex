@@ -13,6 +13,7 @@ import (
 func TestIdentityWithoutExecutor(t *testing.T) {
 	h, binding, cmds, _ := verifiedDMFixture(t)
 	ctx := t.Context()
+	openFeishuGroup(t, h, "oc_identity")
 	dm := func(id, kind, key, want string) {
 		t.Helper()
 		r, err := h.HandleFeishuInbound(ctx, FeishuInboundEvent{ChatID: "oc_identity", MessageID: id, SenderID: "ou_owner", ChatType: kind, ownerBinding: key, MsgType: "text", Text: "我是谁？", IsMention: true})
