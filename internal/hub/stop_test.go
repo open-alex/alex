@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -1073,5 +1074,92 @@ func TestRetryFromFeishuKeepsThePageSettings(t *testing.T) {
 	list, err := stoppedTurns(t.Context(), h, time.Time{})
 	if err != nil || len(list) != 1 || list[0].known == "" {
 		t.Fatalf("would tell the owner twice: %+v %v", list, err)
+	}
+}
+
+// cardWords reads the texts of a card, which a request carries as JSON in a string.
+func cardWords(v any) string {
+	var out []string
+	switch v := v.(type) {
+	case string:
+		var inner any
+		if json.Unmarshal([]byte(v), &inner) != nil {
+			return v
+		}
+		return cardWords(inner)
+	case []any:
+		for _, item := range v {
+			out = append(out, cardWords(item))
+		}
+	case map[string]any:
+		for _, key := range slices.Sorted(maps.Keys(v)) {
+			out = append(out, cardWords(v[key]))
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
+// Half an answer looks like a whole one unless something says that the owner
+// stopped it. Feishu says it in the words of the page, with the process shown
+// or not, and does not tick the message off as done.
+func TestFeishuSaysThatAnAnswerWasStopped(t *testing.T) {
+	const half, late = "已停止。", "点停止时这一轮已经做完，结果在上面。"
+	for _, shows := range []bool{false, true} {
+		for _, tc := range []struct {
+			name, chat, want string
+			end              func(mac *stopDevice, cmd protocol.DispatchCommandParams)
+		}{
+			{"停在代码里", "p2p", "```\n\n> " + half, func(mac *stopDevice, cmd protocol.DispatchCommandParams) {
+				mac.event(cmd.SessionID, protocol.EventAssistantDelta, map[string]any{"command_id": cmd.CommandID, "text": "章这样查：\n```sh\ncat rota"})
+				mac.killed(cmd)
+			}},
+			{"停在半截", "p2p", half, func(mac *stopDevice, cmd protocol.DispatchCommandParams) { mac.killed(cmd) }},
+			{"群里停在半截", "group", half, func(mac *stopDevice, cmd protocol.DispatchCommandParams) { mac.killed(cmd) }},
+			{"停止撞上做完", "p2p", late, func(mac *stopDevice, cmd protocol.DispatchCommandParams) {
+				mac.answers(cmd, "手册分三章，第二章是值班表")
+			}},
+		} {
+			t.Run(tc.name+map[bool]string{true: "，显示过程", false: "，只回结果"}[shows], func(t *testing.T) {
+				mock := newMockFeishuOpenAPI(t)
+				h, _ := setupFeishuLiveHub(t, mock, shows)
+				h.nodes.DisconnectNode("nod_test")
+				if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}}, "is_default": true}, nil); w.Code != 200 {
+					t.Fatalf("%d %s", w.Code, w.Body)
+				}
+				cfg := h.GetFeishuConfig(t.Context())
+				cfg.AllowedChatIDs = []string{"oc_group"}
+				if _, err := h.UpdateFeishuConfig(t.Context(), cfg); err != nil {
+					t.Fatal(err)
+				}
+				mac := newStopDevice(t, h, "mac")
+				res, err := h.HandleFeishuInbound(t.Context(), FeishuInboundEvent{MessageID: "om_ask", ChatID: "oc_" + tc.chat, ChatType: tc.chat, SenderID: "ou_owner", MsgType: "text",
+					Text: "新任务，整理值班手册", IsMention: true, ownerBinding: feishuOwnerBinding(h.GetFeishuConfig(t.Context()))})
+				if err != nil {
+					t.Fatal(err)
+				}
+				cmd := mac.dispatched(1)
+				mac.works(cmd, "cli-mac")
+				mac.event(cmd.SessionID, protocol.EventAssistantDelta, map[string]any{"command_id": cmd.CommandID, "text": "手册分三章，第二"})
+				mustStop(t, h, res.ThreadID, "正在停止")
+				tc.end(mac, cmd)
+				shown := func() (last string) {
+					for _, c := range mock.snapshotCalls() {
+						if words := cardWords(c.Body); strings.Contains(words, "手册分三章，第二") {
+							last = words
+						}
+					}
+					return last
+				}
+				waitForCondition(t, 3*time.Second, func() bool { return strings.Contains(shown(), tc.want) }, "the reply to say so, not "+shown())
+				h.StopFeishu(context.Background()) // waits for the last reaction
+				_, marks := mock.repliesTo("om_ask")
+				if len(marks) == 0 || strings.Contains(strings.Join(marks, ""), "DONE") || mock.countPathContains("/om_ask/reactions/", http.MethodDelete) != len(marks) {
+					t.Fatalf("marked with %q, %d taken off", marks, mock.countPathContains("/om_ask/reactions/", http.MethodDelete))
+				}
+				if v := openThread(t, h, res.ThreadID); !strings.HasSuffix(v.said(), "system: "+strings.TrimPrefix(tc.want, "```\n\n> ")) {
+					t.Fatalf("the page says\n%s", v.said())
+				}
+			})
+		}
 	}
 }

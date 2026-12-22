@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -472,11 +473,14 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 	}
 
 	if deliveryErr == nil {
-		if snap.State == FeishuTurnStateFailed {
-			m.reactions.SetState(bgCtx, t.client, target.OriginMessageID, FeishuReactionFailed)
-		} else {
-			m.reactions.SetState(bgCtx, t.client, target.OriginMessageID, FeishuReactionDone)
+		reaction := FeishuReactionDone
+		switch snap.State {
+		case FeishuTurnStateFailed:
+			reaction = FeishuReactionFailed
+		case FeishuTurnStateCanceled:
+			reaction = FeishuReactionStopped
 		}
+		m.reactions.SetState(bgCtx, t.client, target.OriginMessageID, reaction)
 		if outboxID != "" {
 			_, _ = m.hub.store.UpdateOutboxStatus(bgCtx, outboxID, "sent", 0)
 		}
@@ -645,7 +649,8 @@ func (m *feishuLiveManager) OnAssistantMessage(threadID domain.ThreadID, session
 }
 
 // OnSessionTerminal marks the active turn completed/failed/canceled and wakes finalization.
-func (m *feishuLiveManager) OnSessionTerminal(threadID domain.ThreadID, sessionID domain.SessionID, state FeishuTurnState, errMsg string) {
+// words say why it failed, or how a turn the owner stopped came to its end.
+func (m *feishuLiveManager) OnSessionTerminal(threadID domain.ThreadID, sessionID domain.SessionID, state FeishuTurnState, words string) {
 	t := m.findTurn(threadID, sessionID)
 	if t == nil {
 		return
@@ -662,8 +667,15 @@ func (m *feishuLiveManager) OnSessionTerminal(threadID domain.ThreadID, sessionI
 		return
 	}
 	t.snap.State = state
-	if errMsg != "" {
-		t.snap.ErrorMessage = errMsg
+	switch {
+	case state == FeishuTurnStateCanceled:
+		// Without them half an answer looks like a whole one.
+		if text := cmp.Or(strings.TrimSpace(t.finalText), strings.TrimSpace(t.snap.Markdown)); text != "" {
+			words = closeMarkdownFences(text) + "\n\n> " + words
+		}
+		t.finalText = words
+	case words != "":
+		t.snap.ErrorMessage = words
 	}
 	t.finished = true
 	t.mu.Unlock()
