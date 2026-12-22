@@ -437,7 +437,7 @@ func runSearchCmd(ctx context.Context, cfg appConfig, args []string) error {
 	}
 	q := strings.Join(args, " ")
 	var resp struct {
-		Hits []domain.Message `json:"hits"`
+		Hits []store.MessageHit `json:"hits"`
 	}
 	if err := httpDoJSON(ctx, http.MethodGet, cfg.HubURL+"/api/v1/search?q="+url.QueryEscape(q), nil, &resp); err != nil {
 		return err

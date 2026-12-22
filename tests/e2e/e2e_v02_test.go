@@ -132,25 +132,25 @@ func TestScenariosV02(t *testing.T) {
 		if !searchResp.Allowed || !strings.Contains(string(searchResp.Result), `"trust_origin":"external"`) || !strings.Contains(string(searchResp.Result), `search_only_token_xyz`) {
 			t.Fatalf("alex_im_search failed: allowed=%v reason=%s res=%s", searchResp.Allowed, searchResp.Reason, string(searchResp.Result))
 		}
-		// Ensure group history returned via alex_im_search was NEVER stored in local SQLite FTS5.
-		searchHits, _ := sb.Store.SearchMessagesFTS(sb.Ctx, "search_only_token_xyz", 5)
+		// Ensure group history returned via alex_im_search was NEVER stored in the local database.
+		searchHits, _ := sb.Store.SearchMessages(sb.Ctx, "search_only_token_xyz", 5, "")
 		if len(searchHits) != 0 {
-			t.Fatalf("live IM search result leaked into Hub DB FTS5: %+v", searchHits)
+			t.Fatalf("live IM search result leaked into Hub DB: %+v", searchHits)
 		}
 
-		// G25: Recall masks message text and removes the recalled user message from FTS5.
-		before, _ := sb.Store.SearchMessagesFTS(sb.Ctx, "recall_secret_token_777", 5)
+		// G25: Recall masks message text and hides the recalled user message from search.
+		before, _ := sb.Store.SearchMessages(sb.Ctx, "recall_secret_token_777", 5, "")
 		if len(before) < 1 {
-			t.Fatalf("expected FTS hit before recall, got %d", len(before))
+			t.Fatalf("expected a hit before recall, got %d", len(before))
 		}
 		recalled, err := sb.Hub.HandleFeishuRecall(sb.Ctx, "om_in_1")
 		if err != nil || !recalled.Recalled || recalled.Content != "" {
 			t.Fatalf("recall failed: %+v err=%v", recalled, err)
 		}
-		after, _ := sb.Store.SearchMessagesFTS(sb.Ctx, "recall_secret_token_777", 5)
+		after, _ := sb.Store.SearchMessages(sb.Ctx, "recall_secret_token_777", 5, "")
 		for _, h := range after {
 			if h.ID == recalled.ID {
-				t.Fatalf("recalled message %s still present in FTS5 hits", recalled.ID)
+				t.Fatalf("recalled message %s still found by search", recalled.ID)
 			}
 		}
 	})

@@ -144,7 +144,7 @@ Commands:
   mission create|show|revise       Manage append-only Missions & Revisions
   mission advance|progress|pause  Run, inspect or pause bounded work
   approval ls|approve|deny         Review and resolve pending approvals
-  search <query>                   Full-text search messages via FTS5
+  search <query>                   Find past messages containing these words
   telemetry                        Show token usage, cost, and prompt-cache reuse rate
   mcp-shim --socket S --session I  Run stateless stdio MCP <-> UDS bridge
   eval run|compare                 Run 20-task benchmark suite or check regression gates

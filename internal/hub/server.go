@@ -2581,7 +2581,7 @@ func (h *Hub) Handler() http.Handler {
 			http.Error(w, "q required", http.StatusBadRequest)
 			return
 		}
-		hits, err := h.store.SearchMessagesFTS(r.Context(), q, 20)
+		hits, err := searchHistory(r.Context(), h.store, q, 20, 30, "") // two lines on a phone still show the match
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return

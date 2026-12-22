@@ -30,11 +30,14 @@ for (const width of [390, 1440]) {
       await page.reload();
       await send("CurrentFollowup");
       expect(page.url()).toBe(url);
-      const search = await (
-        await request.get("/api/v1/search?q=CurrentMemo")
-      ).json();
-      expect(search.hits.length).toBeGreaterThan(0);
-      expect(search.hits.every((h) => url.endsWith(h.ThreadID))).toBeTruthy();
+      await send("把示例日志整理成表格");
+      for (const words of ["CurrentMemo", "日志"]) {
+        const search = await (
+          await request.get("/api/v1/search?q=" + encodeURIComponent(words))
+        ).json();
+        expect(search.hits.length).toBeGreaterThan(0);
+        expect(search.hits.every((h) => url.endsWith(h.ThreadID))).toBeTruthy();
+      }
       expect(old).toHaveLength(0);
       for (const path of [
         "/api/v1/history",

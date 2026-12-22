@@ -400,11 +400,7 @@ func (g *MCPGateway) execute(ctx context.Context, sess domain.Session, th domain
 		if err := json.Unmarshal(argsJSON, &args); err != nil {
 			return nil, err
 		}
-		hits, err := g.store.SearchMessagesFTS(ctx, args.Query, 10)
-		if err != nil {
-			return nil, err
-		}
-		return map[string]any{"hits": hits}, nil
+		return threadSearch(ctx, g.store, args.Query, th.ID)
 
 	case "alex_approval_request":
 		var args struct {

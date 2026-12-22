@@ -6,4 +6,4 @@ timeout: 40s
 steps:
   - action: route_history
 assertions:
-  - 标签与执行器匹配，不可用拒绝，FTS 命中并截断超长报告
+  - 标签与执行器匹配，不可用拒绝，截断超长报告，助手按中文关键词查到原话和日期，不返回正在问的那句

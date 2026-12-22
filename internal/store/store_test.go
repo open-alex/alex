@@ -65,7 +65,7 @@ func TestMissionAppendOnlyAndTriggers(t *testing.T) {
 	}
 }
 
-func TestFTS5MessageSearchAndBoundedInsert(t *testing.T) {
+func TestMessageSearchAcrossThreads(t *testing.T) {
 	ctx := context.Background()
 	s, _ := openTestStore(t)
 
@@ -86,12 +86,12 @@ func TestFTS5MessageSearchAndBoundedInsert(t *testing.T) {
 		t.Fatalf("AppendMessage: %v", err)
 	}
 
-	hits, err := s.SearchMessagesFTS(ctx, "wireguard", 10)
+	hits, err := s.SearchMessages(ctx, "wireguard", 10, "")
 	if err != nil {
-		t.Fatalf("SearchMessagesFTS: %v", err)
+		t.Fatalf("SearchMessages: %v", err)
 	}
 	if len(hits) != 1 || hits[0].ThreadID != "thr_1" {
-		t.Fatalf("unexpected FTS hits: %+v", hits)
+		t.Fatalf("unexpected hits: %+v", hits)
 	}
 }
 
@@ -220,28 +220,28 @@ func TestV2MigrationRecallAndTriggerCRUD(t *testing.T) {
 		t.Fatalf("unexpected v2 session fields: %+v", gotS)
 	}
 
-	// External message dedup + recall clears content & removes from FTS5.
+	// External message dedup + recall clears content & hides it from search.
 	if _, err := s.AppendMessage(ctx, domain.Message{
 		ThreadID:      "thr_v2",
 		SenderType:    "user",
 		SenderID:      "feishu",
 		Direction:     "inbound",
-		Content:       "sensitive feishu recalltoken123",
+		Content:       "sensitive feishu recalltoken123 临时口令",
 		ExternalMsgID: "om_abc123",
 	}); err != nil {
 		t.Fatal(err)
 	}
-	hits, err := s.SearchMessagesFTS(ctx, "recalltoken123", 5)
+	hits, err := s.SearchMessages(ctx, "recalltoken123", 5, "")
 	if err != nil || len(hits) != 1 {
-		t.Fatalf("expected FTS hit before recall, got %v err=%v", hits, err)
+		t.Fatalf("expected a hit before recall, got %v err=%v", hits, err)
 	}
 	recalled, err := s.RecallMessageByExternalID(ctx, "om_abc123")
 	if err != nil || !recalled.Recalled || recalled.Content != "" {
 		t.Fatalf("unexpected recalled message: %+v err=%v", recalled, err)
 	}
-	hits, err = s.SearchMessagesFTS(ctx, "recalltoken123", 5)
+	hits, err = s.SearchMessages(ctx, "recalltoken123 口令", 5, "")
 	if err != nil || len(hits) != 0 {
-		t.Fatalf("expected 0 FTS hits after recall, got %v err=%v", hits, err)
+		t.Fatalf("expected no hits after recall, got %v err=%v", hits, err)
 	}
 	msgs, err := s.ListMessages(ctx, "thr_v2", 10)
 	if err != nil || len(msgs) != 1 || !msgs[0].Recalled || msgs[0].Content != "" {

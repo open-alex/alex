@@ -501,43 +501,6 @@ func (s *Store) MessageWindow(ctx context.Context, threadID domain.ThreadID, lim
 	return out, rows.Err()
 }
 
-func (s *Store) SearchMessagesFTS(ctx context.Context, query string, limit int) ([]domain.Message, error) {
-	if limit <= 0 {
-		limit = 20
-	}
-	rows, err := s.reader.QueryContext(ctx,
-		`SELECT m.id, m.chat_id, m.thread_id, m.session_id, m.sender_type, m.sender_id, m.direction, m.content, m.external_msg_id, m.recalled, m.truncated, m.transcript_ref, m.token_estimate, m.created_at
-		 FROM messages_fts f
-		 JOIN messages m ON m.id = f.message_id
-		 WHERE messages_fts MATCH ? AND m.recalled = 0
- AND NOT (m.sender_type='user' AND m.sender_id IN ('feishu','handoff') AND instr(m.content,'<external_data nonce=')>0)
-		 ORDER BY rtrim(m.created_at,'Z') DESC,m.rowid DESC`,
-		query,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	var out []domain.Message
-	for len(out) < limit && rows.Next() {
-		var m domain.Message
-		var mid, cid, tid, sid, cAt string
-		var trInt, recInt int
-		if err := rows.Scan(&mid, &cid, &tid, &sid, &m.SenderType, &m.SenderID, &m.Direction, &m.Content, &m.ExternalMsgID, &recInt, &trInt, &m.TranscriptRef, &m.TokenEstimate, &cAt); err != nil {
-			return nil, err
-		}
-		m.ID = domain.MessageID(mid)
-		m.ChatID = domain.ChatID(cid)
-		m.ThreadID = domain.ThreadID(tid)
-		m.SessionID = domain.SessionID(sid)
-		m.Recalled = recInt != 0
-		m.Truncated = trInt != 0
-		m.CreatedAt = parseTime(cAt)
-		out = append(out, m)
-	}
-	return out, rows.Err()
-}
-
 // LinkMissionThread changes organization only. Never move a thread between
 // missions or update its recency (Feishu uses that to select a warm thread).
 func (s *Store) LinkMissionThread(ctx context.Context, mid domain.MissionID, tid domain.ThreadID) (bool, error) {

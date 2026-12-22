@@ -1168,7 +1168,7 @@ func TestFeishuCardKitReadbackSanitizedAndCleanThreadTitle(t *testing.T) {
 			t.Errorf("unexpected %q in model input", unwanted)
 		}
 	}
-	hits, err := h.store.SearchMessagesFTS(ctx, "真实历史消息", 10)
+	hits, err := h.store.SearchMessages(ctx, "真实历史消息", 10, "")
 	if err != nil || len(hits) > 0 {
 		t.Fatalf("history indexed, hits=%d err=%v", len(hits), err)
 	}

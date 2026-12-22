@@ -1,0 +1,56 @@
+package store
+
+import (
+	"context"
+	"strings"
+
+	"github.com/open-alex/alex/internal/domain"
+)
+
+// MessageHit is one message found by its own words.
+type MessageHit struct {
+	domain.Message
+	ThreadTitle string
+	External    bool // said in an external group
+}
+
+// SearchMessages looks for the words as written. Reading the text itself keeps two-character
+// Chinese words, versions, paths and file names findable, which a word index splits or joins.
+// asking is the conversation whose latest question must not find itself.
+func (s *Store) SearchMessages(ctx context.Context, query string, limit int, asking domain.ThreadID) ([]MessageHit, error) {
+	words := strings.Fields(query)
+	if len(words) == 0 {
+		return nil, nil
+	}
+	words = words[:min(len(words), 8)]
+	args := []any{}
+	for _, w := range words {
+		args = append(args, "%"+strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(w)+"%")
+	}
+	// Two lines per conversation come first, so one long conversation cannot hide the others.
+	rows, err := s.reader.QueryContext(ctx, `WITH hit AS (
+  SELECT rowid AS id,thread_id,rtrim(created_at,'Z') AS at,`+strings.Repeat(`(content LIKE ? ESCAPE '\')+`, len(words))+`0 AS score FROM messages
+  WHERE score>0 AND recalled=0 AND NOT (sender_type='user' AND sender_id IN ('feishu','handoff') AND instr(content,'<external_data nonce=')>0)
+  AND rowid IS NOT (SELECT max(rowid) FROM messages WHERE thread_id=? AND sender_type='user')
+ ), ranked AS (SELECT *,row_number() OVER (PARTITION BY thread_id ORDER BY score DESC,at DESC,id DESC)>2 AS more FROM hit)
+ SELECT m.id,m.chat_id,m.thread_id,m.session_id,m.sender_type,m.sender_id,m.direction,m.content,m.external_msg_id,m.truncated,m.transcript_ref,m.token_estimate,m.created_at,
+  COALESCE(t.title,''),COALESCE(c.trust_domain,'') LIKE 'ext:%'
+ FROM ranked r JOIN messages m ON m.rowid=r.id LEFT JOIN threads t ON t.id=m.thread_id LEFT JOIN chats c ON c.id=t.chat_id
+ ORDER BY r.score DESC,r.more,r.at DESC,r.id DESC LIMIT ?`, append(args, asking, limit)...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []MessageHit
+	for rows.Next() {
+		var h MessageHit
+		var at string
+		if err := rows.Scan(&h.ID, &h.ChatID, &h.ThreadID, &h.SessionID, &h.SenderType, &h.SenderID, &h.Direction, &h.Content, &h.ExternalMsgID,
+			&h.Truncated, &h.TranscriptRef, &h.TokenEstimate, &at, &h.ThreadTitle, &h.External); err != nil {
+			return nil, err
+		}
+		h.CreatedAt = parseTime(at)
+		out = append(out, h)
+	}
+	return out, rows.Err()
+}
