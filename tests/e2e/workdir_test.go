@@ -28,7 +28,7 @@ func TestBoundDirectoryConcurrencyAndSnapshots(t *testing.T) {
 		t.Error("blocked writer consumed a slot")
 	}
 	sb.WaitThreadStatus(c.ThreadID, "completed")
-	if err := sb.Hub.InterruptThread(sb.Ctx, a.ThreadID, a.SessionID, "test"); err != nil {
+	if _, err := sb.Hub.InterruptThread(sb.Ctx, a.ThreadID, "test"); err != nil {
 		t.Fatal(err)
 	}
 	sb.WaitThreadStatus(b.ThreadID, "completed")

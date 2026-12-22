@@ -336,10 +336,10 @@ func verifySessionSockets(t *testing.T, sb *Sandbox) {
 	}
 	stop := func(r hub.SendResult, path string) {
 		t.Helper()
-		if err := sb.Hub.InterruptThread(sb.Ctx, r.ThreadID, r.SessionID, "G04"); err != nil {
+		if _, err := sb.Hub.InterruptThread(sb.Ctx, r.ThreadID, "G04"); err != nil {
 			t.Fatal(err)
 		}
-		retired(r, path, "failed")
+		retired(r, path, "interrupted")
 	}
 	open := func(path string) net.Conn {
 		t.Helper()

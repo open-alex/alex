@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -175,9 +176,73 @@ func (s *Store) ClaimDelivery(ctx context.Context, id string) error {
 		return err
 	}
 	if n, _ := r.RowsAffected(); n != 1 {
+		var stopped bool
+		if err = s.reader.QueryRowContext(ctx, `SELECT json_extract(item,'$.stop_requested_at') IS NOT NULL FROM instructions WHERE id=?`, id).Scan(&stopped); err == nil && stopped {
+			return ErrStopped
+		}
 		return fmt.Errorf("delivery %s is no longer queued", id)
 	}
 	return nil
+}
+
+// ErrStopped means the owner's stop reached a queued turn before its dispatch.
+var ErrStopped = errors.New("已停止，这一轮没有开始")
+
+// RequestStop leaves the owner's stop on a turn until that turn ends, across
+// restarts. The same write claims a queued turn, so it can no longer be sent.
+// It returns sql.ErrNoRows when the turn has ended already.
+func (s *Store) RequestStop(ctx context.Context, id string, at time.Time) (unsent bool, err error) {
+	for _, state := range []string{"queued", "sent"} {
+		res, err := s.writer.ExecContext(ctx, `UPDATE instructions SET delivery='sent',queue_json='',updated_at=?,item=json_set(item,'$.stop_requested_at',?)
+ WHERE id=? AND delivery=? AND status='in_flight'`, nowRFC3339(), at.UTC().Format(time.RFC3339Nano), id, state)
+		if err != nil {
+			return false, err
+		}
+		if n, _ := res.RowsAffected(); n == 1 {
+			return state == "queued", nil
+		}
+	}
+	return false, sql.ErrNoRows
+}
+
+func (s *Store) ClearStop(ctx context.Context, id string) error {
+	_, err := s.writer.ExecContext(ctx, `UPDATE instructions SET item=json_remove(item,'$.stop_requested_at'),updated_at=? WHERE id=? AND status='in_flight'`, nowRFC3339(), id)
+	return err
+}
+
+// LiveTurns lists what a conversation still has queued or running. A lost
+// dispatch can stay "sent" for good, so its session has the last word.
+func (s *Store) LiveTurns(ctx context.Context, tid domain.ThreadID) ([]Delivery, error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT i.item,i.source,i.delivery FROM sessions s JOIN instructions i ON i.session_id=s.id
+ WHERE s.thread_id=? AND i.delivery IN ('queued','sent') AND i.status='in_flight'
+ AND (i.delivery='queued' OR s.status IN ('starting','running','waiting_approval') OR json_extract(i.item,'$.stop_requested_at') IS NOT NULL)
+ AND NOT EXISTS (SELECT 1 FROM instructions n WHERE n.session_id=s.id AND n.delivery='sent' AND n.status='in_flight' AND n.rowid>i.rowid)
+ ORDER BY i.rowid`, tid)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var list []Delivery
+	for rows.Next() {
+		var raw string
+		var d Delivery
+		if err = rows.Scan(&raw, &d.Source, &d.State); err != nil {
+			return nil, err
+		}
+		if err = json.Unmarshal([]byte(raw), &d.Item); err != nil {
+			return nil, err
+		}
+		list = append(list, d)
+	}
+	return list, rows.Err()
+}
+
+// StopState reports whether the owner stopped the turn a session is ending,
+// and whether that ending was settled before.
+func (s *Store) StopState(ctx context.Context, sid domain.SessionID, id string) (requested, settled bool, err error) {
+	err = s.reader.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM instructions WHERE session_id=? AND delivery='sent' AND json_extract(item,'$.stop_requested_at') IS NOT NULL),
+ EXISTS(SELECT 1 FROM instructions WHERE id=? AND delivery='interrupted')`, sid, id).Scan(&requested, &settled)
+	return requested, settled, err
 }
 
 func (s *Store) SettleDelivery(ctx context.Context, id string, sid domain.SessionID, status string) error {
@@ -191,11 +256,11 @@ func (s *Store) SettleDelivery(ctx context.Context, id string, sid domain.Sessio
 	defer func() { _ = tx.Rollback() }()
 	res, err := tx.ExecContext(ctx, `UPDATE instructions SET delivery=?,queue_json='',updated_at=?,
 	item=CASE WHEN source='chat' THEN json_set(item,'$.status',?,'$.processed_at',?) ELSE item END
-	WHERE id=? AND session_id=? AND delivery IN ('queued','sent','needs_review')`, status, nowRFC3339(), status, nowRFC3339(), id, sid)
+	WHERE session_id=? AND delivery IN ('queued','sent','needs_review') AND (id=? OR json_extract(item,'$.stop_requested_at') IS NOT NULL)`, status, nowRFC3339(), status, nowRFC3339(), sid, id)
 	if err != nil {
 		return err
 	}
-	if n, _ := res.RowsAffected(); n > 0 && (status == "done" || status == "failed") {
+	if n, _ := res.RowsAffected(); n > 0 && status != "needs_review" {
 		if err = releaseTriggerTx(ctx, tx, "", sid); err != nil {
 			return err
 		}

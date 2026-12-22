@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -966,7 +967,6 @@ func (h *Hub) tryHandleFeishuSlashCommand(ctx context.Context, ev FeishuInboundE
 			break
 		}
 		var activeTID domain.ThreadID
-		var activeSID domain.SessionID
 		if h.feishuLive != nil {
 			h.feishuLive.mu.Lock()
 			for tid, t := range h.feishuLive.byThread {
@@ -974,11 +974,10 @@ func (h *Hub) tryHandleFeishuSlashCommand(ctx context.Context, ev FeishuInboundE
 					continue
 				}
 				if activeTID != "" {
-					replyMD = "有多个任务正在执行，请在网页中选择要中断的任务。"
+					replyMD = "有多个任务正在执行，请在网页中选择要停止的任务。"
 					break
 				}
 				activeTID = tid
-				activeSID = t.sessionID
 			}
 			h.feishuLive.mu.Unlock()
 		}
@@ -987,10 +986,10 @@ func (h *Hub) tryHandleFeishuSlashCommand(ctx context.Context, ev FeishuInboundE
 		}
 		if activeTID == "" {
 			replyMD = "当前没有正在执行的任务。"
-		} else if err := h.InterruptThread(ctx, activeTID, activeSID, "feishu /stop command"); err != nil {
-			replyMD = "中断任务失败：" + err.Error()
+		} else if note, err := h.InterruptThread(ctx, activeTID, "feishu /stop command"); err != nil {
+			replyMD = err.Error()
 		} else {
-			replyMD = "已发送中断指令。"
+			replyMD = note
 		}
 
 	case "/status":
@@ -1021,7 +1020,7 @@ func (h *Hub) tryHandleFeishuSlashCommand(ctx context.Context, ev FeishuInboundE
 			replyMD = "可用指令：/status、/help。管理指令请在本人私聊中使用。"
 			break
 		}
-		replyMD = "**可用指令**\n- `/process [on|off]`：查看或切换过程卡片显示\n- `/status`：查看连接、节点与默认档位状态\n- `/stop`：中断当前正在执行的任务\n- `/help`：显示本帮助信息"
+		replyMD = "**可用指令**\n- `/process [on|off]`：查看或切换过程卡片显示\n- `/status`：查看连接、节点与默认档位状态\n- `/stop`：停止当前正在执行的任务\n- `/help`：显示本帮助信息"
 
 	default:
 		return false
@@ -1221,6 +1220,10 @@ func (h *Hub) HandleFeishuInbound(ctx context.Context, ev FeishuInboundEvent) (S
 		modelPrompt:    prompt,
 		ExternalMsgID:  externalID,
 	})
+	var why refusal
+	if errors.As(err, &why) {
+		return h.replyIdentity(ctx, client, ev, binding, why.Error())
+	}
 	if err != nil {
 		return SendResult{}, err
 	}

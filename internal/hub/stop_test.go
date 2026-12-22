@@ -1,0 +1,700 @@
+package hub
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/store"
+	"github.com/open-alex/alex/internal/version"
+)
+
+// stopDevice speaks the device side of the wire, so a test decides what the
+// device answers, when it drops off and which turns it still runs.
+type stopDevice struct {
+	t       *testing.T
+	h       *Hub
+	id      domain.NodeID
+	url     string
+	refuse  string // the device's own reason for not stopping
+	ignores bool   // an older device program never answers a stop
+
+	mu   sync.Mutex
+	conn *websocket.Conn
+	seq  int64
+	got  []protocol.WireMessage
+}
+
+func deviceName(id domain.NodeID) string { return strings.TrimPrefix(string(id), "nod_") }
+
+func newStopDevice(t *testing.T, h *Hub, name string) *stopDevice {
+	t.Helper()
+	d := &stopDevice{t: t, h: h, id: domain.NodeID("nod_" + name)}
+	err := h.store.UpsertNode(t.Context(), domain.Node{ID: d.id, Name: name, AuthTokenHash: store.HashToken("token-" + name), Status: domain.NodeOffline})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.serve(h)
+	d.connect()
+	return d
+}
+
+func (d *stopDevice) serve(h *Hub) {
+	srv := httptest.NewServer(http.HandlerFunc(h.nodes.ServeWS))
+	d.t.Cleanup(srv.Close)
+	d.h, d.url = h, "ws"+strings.TrimPrefix(srv.URL, "http")
+}
+
+func (d *stopDevice) connect(active ...domain.SessionID) {
+	d.t.Helper()
+	hdr := http.Header{"Authorization": {"Bearer token-" + deviceName(d.id)}, "X-Alex-Node-Id": {string(d.id)}}
+	c, resp, err := websocket.Dial(d.t.Context(), d.url, &websocket.DialOptions{HTTPHeader: hdr})
+	if resp != nil && resp.Body != nil {
+		_ = resp.Body.Close()
+	}
+	if err != nil {
+		d.t.Fatal(err)
+	}
+	d.t.Cleanup(func() { _ = c.CloseNow() })
+	d.mu.Lock()
+	d.conn = c
+	d.mu.Unlock()
+	ready := make(chan struct{})
+	go d.read(c, ready)
+	d.send(protocol.WireMessage{ID: "register", Method: protocol.MethodNodeRegister}, protocol.NodeRegisterParams{
+		ProtocolVersion: version.ProtocolVersion, NodeName: deviceName(d.id), LastNodeEventSeq: d.seq, ActiveSessionIDs: active,
+		Harnesses: []domain.NodeHarness{{Harness: domain.HarnessFake, Status: "ready"}, {Harness: domain.HarnessCC, Status: "ready"},
+			{Harness: domain.HarnessAgy, Status: "ready"}, {Harness: domain.HarnessPi, Status: "ready"}},
+	})
+	<-ready
+}
+
+func (d *stopDevice) read(c *websocket.Conn, ready chan struct{}) {
+	for {
+		_, raw, err := c.Read(d.t.Context())
+		if err != nil {
+			return
+		}
+		var msg protocol.WireMessage
+		if json.Unmarshal(raw, &msg) != nil {
+			continue
+		}
+		if msg.ID == "register" {
+			close(ready)
+			continue
+		}
+		d.mu.Lock()
+		d.got = append(d.got, msg)
+		d.mu.Unlock()
+		reply := protocol.WireMessage{ID: msg.ID, Result: json.RawMessage(`{"ok":true}`)}
+		switch {
+		case msg.Method != protocol.MethodInterruptTurn:
+			reply = protocol.WireMessage{ID: msg.ID, Error: &protocol.WireError{Code: -32601, Message: "not here"}}
+		case d.ignores:
+			continue
+		case d.refuse != "":
+			reply = protocol.WireMessage{ID: msg.ID, Error: &protocol.WireError{Code: -32003, Message: d.refuse}}
+		}
+		d.send(reply, nil)
+	}
+}
+
+func (d *stopDevice) send(msg protocol.WireMessage, params any) {
+	msg.JSONRPC = "2.0"
+	if params != nil {
+		msg.Params, _ = json.Marshal(params)
+	}
+	raw, _ := json.Marshal(msg)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	_ = d.conn.Write(d.t.Context(), websocket.MessageText, raw)
+}
+
+func (d *stopDevice) drop() {
+	d.t.Helper()
+	d.mu.Lock()
+	_ = d.conn.CloseNow()
+	d.mu.Unlock()
+	waitForCondition(d.t, 3*time.Second, func() bool { return !d.h.nodes.IsOnline(d.id) }, "device offline")
+}
+
+func (d *stopDevice) heartbeat(active ...domain.SessionID) {
+	d.send(protocol.WireMessage{ID: "beat", Method: protocol.MethodNodeHeartbeat}, protocol.NodeHeartbeatParams{ActiveSessionIDs: active})
+}
+
+func (d *stopDevice) emit(sid domain.SessionID, kind string, payload map[string]any) int64 {
+	raw, _ := json.Marshal(payload)
+	d.seq++
+	d.send(protocol.WireMessage{Method: protocol.MethodNodeEvent}, protocol.NodeEventParams{Seq: d.seq, SessionID: sid, EventType: kind, Payload: raw})
+	return d.seq
+}
+
+func (d *stopDevice) event(sid domain.SessionID, kind string, payload map[string]any) {
+	d.t.Helper()
+	seq := d.emit(sid, kind, payload)
+	waitForCondition(d.t, 3*time.Second, func() bool {
+		n, err := d.h.store.GetNode(d.t.Context(), d.id)
+		return err == nil && n.LastHubEventSeq >= seq
+	}, "Hub to take the event")
+}
+
+// killed is how a stopped CLI ends: its own words are only a signal number.
+func (d *stopDevice) killed(cmd protocol.DispatchCommandParams) {
+	d.t.Helper()
+	d.event(cmd.SessionID, protocol.EventSessionError, killedBy(cmd))
+}
+
+func killedBy(cmd protocol.DispatchCommandParams) map[string]any {
+	return ending(cmd, map[string]any{"error_class": domain.ErrProtocol, "message": "signal: killed", "stopped": true})
+}
+
+func ending(cmd protocol.DispatchCommandParams, extra map[string]any) map[string]any {
+	extra["command_id"] = cmd.CommandID
+	if strings.HasPrefix(cmd.CommandID, "mbx_") {
+		extra["mission_item_id"] = cmd.CommandID
+	}
+	return extra
+}
+
+func (d *stopDevice) count(method string) int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	n := 0
+	for _, m := range d.got {
+		if m.Method == method {
+			n++
+		}
+	}
+	return n
+}
+
+// wait returns the nth message of a method the Hub sent to this device.
+func (d *stopDevice) wait(method string, n int, into any) {
+	d.t.Helper()
+	waitForCondition(d.t, 3*time.Second, func() bool { return d.count(method) >= n }, fmt.Sprintf("%s #%d on %s", method, n, d.id))
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, m := range d.got {
+		if m.Method != method {
+			continue
+		}
+		if n--; n == 0 {
+			if err := json.Unmarshal(m.Params, into); err != nil {
+				d.t.Fatal(err)
+			}
+			return
+		}
+	}
+}
+
+func (d *stopDevice) dispatched(n int) protocol.DispatchCommandParams {
+	d.t.Helper()
+	var p protocol.DispatchCommandParams
+	d.wait(protocol.MethodDispatchCommand, n, &p)
+	return p
+}
+
+func (d *stopDevice) stopped(n int) protocol.InterruptTurnParams {
+	d.t.Helper()
+	var p protocol.InterruptTurnParams
+	d.wait(protocol.MethodInterruptTurn, n, &p)
+	return p
+}
+
+type stopView struct {
+	Thread   domain.Thread    `json:"thread"`
+	Session  domain.Session   `json:"session"`
+	Messages []domain.Message `json:"messages"`
+	Stop     string           `json:"stop_note"`
+}
+
+func openThread(t *testing.T, h *Hub, tid domain.ThreadID) stopView {
+	t.Helper()
+	w := webCall(t, h, "GET", "/api/v1/threads/"+string(tid), nil, nil)
+	var v stopView
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &v) != nil {
+		t.Fatalf("read conversation: %d %s", w.Code, w.Body)
+	}
+	return v
+}
+
+func (v stopView) said() string {
+	var out []string
+	for _, m := range v.Messages {
+		out = append(out, m.SenderType+": "+m.Content)
+	}
+	return strings.Join(out, "\n")
+}
+
+// pressStop is the stop button. The page only knows the conversation.
+func pressStop(t *testing.T, h *Hub, tid domain.ThreadID) (int, string) {
+	t.Helper()
+	w := webCall(t, h, "POST", "/api/v1/threads/"+string(tid)+"/interrupt", map[string]string{}, nil)
+	return w.Code, w.Body.String()
+}
+
+func mustStop(t *testing.T, h *Hub, tid domain.ThreadID, want string) {
+	t.Helper()
+	if code, body := pressStop(t, h, tid); code != 200 || !strings.Contains(body, want) {
+		t.Fatalf("stop said %d %q, want %q", code, body, want)
+	}
+}
+
+func chat(t *testing.T, h *Hub, prompt string, more map[string]string) SendResult {
+	t.Helper()
+	body := map[string]string{"prompt": prompt, "harness": "fake"}
+	for k, v := range more {
+		body[k] = v
+	}
+	return say(t, h, "/api/v1/chat/send", body, viaLocal)
+}
+
+func oneAtATime(t *testing.T, h *Hub) {
+	t.Helper()
+	ag, _, err := h.EnsureDefaults(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = h.store.Writer().ExecContext(t.Context(), "UPDATE agents SET slot_cap=1 WHERE id=?", ag.ID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStopTakesQueuedTurnOutOfTheQueue(t *testing.T) {
+	h := newTestHub(t)
+	oneAtATime(t, h)
+	mac := newStopDevice(t, h, "mac")
+	first := chat(t, h, "先跑这个", nil)
+	busy := mac.dispatched(1)
+	waiting := chat(t, h, "排着的这个不要了", nil)
+	if !waiting.Queued {
+		t.Fatalf("not queued: %+v", waiting)
+	}
+	mustStop(t, h, waiting.ThreadID, "已停止")
+	v := openThread(t, h, waiting.ThreadID)
+	if v.Thread.Status != "interrupted" || v.Session.Status != domain.SessionInterrupted || !strings.Contains(v.said(), "还没开始") {
+		t.Fatalf("status %s/%s\n%s", v.Thread.Status, v.Session.Status, v.said())
+	}
+	if running := openThread(t, h, first.ThreadID); running.Thread.Status != "running" || mac.count(protocol.MethodInterruptTurn) != 0 {
+		t.Fatalf("the other turn was touched: %s, %d stops sent", running.Thread.Status, mac.count(protocol.MethodInterruptTurn))
+	}
+	third := chat(t, h, "再排一个", nil)
+	mac.event(busy.SessionID, protocol.EventSessionCompleted, ending(busy, map[string]any{}))
+	if next := mac.dispatched(2); next.ThreadID != third.ThreadID {
+		t.Fatalf("the slot went to %s, want the turn still wanted", next.UserPrompt)
+	}
+	if v = openThread(t, h, waiting.ThreadID); v.Thread.Status != "interrupted" {
+		t.Fatalf("came back as %s", v.Thread.Status)
+	}
+}
+
+// A stop and a freed slot can meet on the same queued turn. Exactly one wins,
+// and a turn shown as stopped must never reach a device.
+func TestStopRacingWithPromotion(t *testing.T) {
+	for range 20 {
+		h := newTestHub(t)
+		oneAtATime(t, h)
+		mac := newStopDevice(t, h, "mac")
+		chat(t, h, "先跑这个", nil)
+		busy := mac.dispatched(1)
+		waiting := chat(t, h, "排着的", nil)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			mac.emit(busy.SessionID, protocol.EventSessionCompleted, ending(busy, map[string]any{}))
+		}()
+		mustStop(t, h, waiting.ThreadID, "停止")
+		<-done
+		if mac.count(protocol.MethodInterruptTurn) == 1 {
+			mac.killed(mac.dispatched(2))
+		} else if n := mac.count(protocol.MethodDispatchCommand); n != 1 {
+			t.Fatalf("stopped before it left, yet %d turns reached the device", n)
+		}
+		waitForCondition(t, 3*time.Second, func() bool {
+			v := openThread(t, h, waiting.ThreadID)
+			return v.Thread.Status == "interrupted" && v.Session.Status == domain.SessionInterrupted && v.Stop == ""
+		}, "stopped either way")
+		if st := h.slots.Status(mustThread(t, h, waiting.ThreadID).AgentID, 1); st.Active+st.Queued != 0 {
+			t.Fatalf("slot leaked: %+v", st)
+		}
+	}
+}
+
+func mustThread(t *testing.T, h *Hub, id domain.ThreadID) domain.Thread {
+	t.Helper()
+	th, err := h.store.GetThread(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return th
+}
+
+func TestStopReachesTheDeviceDoingTheWork(t *testing.T) {
+	h := newTestHub(t)
+	studio, laptop := newStopDevice(t, h, "studio"), newStopDevice(t, h, "laptop")
+	res := chat(t, h, "先在这台看看", map[string]string{"node": "studio"})
+	first := studio.dispatched(1)
+	studio.event(first.SessionID, protocol.EventSessionCompleted, ending(first, map[string]any{}))
+	chat(t, h, "换到笔记本上做", map[string]string{"node": "laptop", "thread_id": string(res.ThreadID)})
+	moved := laptop.dispatched(1)
+	mustStop(t, h, res.ThreadID, "正在停止")
+	if p := laptop.stopped(1); p.SessionID != moved.SessionID {
+		t.Fatalf("stopped %s, the running session is %s", p.SessionID, moved.SessionID)
+	}
+	if studio.count(protocol.MethodInterruptTurn) != 0 {
+		t.Fatal("the first device was asked to stop work it no longer has")
+	}
+	if v := openThread(t, h, res.ThreadID); v.Thread.Status != "running" || !strings.Contains(v.Stop, "正在停止") {
+		t.Fatalf("before the device confirms: %s %q", v.Thread.Status, v.Stop)
+	}
+	laptop.killed(moved)
+	if v := openThread(t, h, res.ThreadID); v.Thread.Status != "interrupted" || v.Stop != "" {
+		t.Fatalf("after the device confirms: %s %q", v.Thread.Status, v.Stop)
+	}
+}
+
+func TestStoppingIsNotAFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		end  func(*stopDevice, protocol.DispatchCommandParams)
+	}{
+		{"设备回报已停", func(d *stopDevice, c protocol.DispatchCommandParams) { d.killed(c) }},
+		{"旧设备只报错", func(d *stopDevice, c protocol.DispatchCommandParams) {
+			d.event(c.SessionID, protocol.EventSessionError, ending(c, map[string]any{"error_class": domain.ErrRateLimit, "message": "signal: killed"}))
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newTestHub(t)
+			mac := newStopDevice(t, h, "mac")
+			res := chat(t, h, "跑一个长任务", nil)
+			cmd := mac.dispatched(1)
+			mac.event(cmd.SessionID, protocol.EventSessionStarted, map[string]any{"command_id": cmd.CommandID, "cli_session_ref": "cli-1"})
+			mac.event(cmd.SessionID, protocol.EventToolStarted, map[string]any{"id": "trn_1", "tool": "shell", "status": "running"})
+			mustStop(t, h, res.ThreadID, "正在停止")
+			tc.end(mac, cmd)
+
+			ctx := t.Context()
+			v := openThread(t, h, res.ThreadID)
+			if v.Thread.Status != "interrupted" || v.Session.Status != domain.SessionInterrupted {
+				t.Errorf("status %s/%s", v.Thread.Status, v.Session.Status)
+			}
+			if said := v.said(); !strings.Contains(said, "已停止") || strings.Contains(said, "[error") || strings.Contains(said, "signal") {
+				t.Errorf("conversation shows\n%s", said)
+			}
+			if st := h.circuit.State(mac.id, domain.HarnessFake); st.State != "healthy" {
+				t.Errorf("executor taken out of service: %+v", st)
+			}
+			if len(h.alerts) != 0 {
+				t.Errorf("alerts: %v", h.alerts)
+			}
+			if list, err := h.RunRSIPatrol(ctx); err != nil || len(list) != 0 {
+				t.Errorf("patrol suggests %+v %v", list, err)
+			}
+			if use, err := h.store.GetTelemetryUsage(ctx, "24h", time.Now().UTC().Add(time.Minute)); err != nil || use.Totals.FailedRuns != 0 || use.Totals.SucceededRuns != 0 {
+				t.Errorf("usage counts it: %+v %v", use.Totals, err)
+			}
+			if runs, _ := h.store.ListToolRunsBySession(ctx, cmd.SessionID, 5); len(runs) != 1 || runs[0].Status != "interrupted" {
+				t.Errorf("tool steps: %+v", runs)
+			}
+			chat(t, h, "换个做法继续", map[string]string{"thread_id": string(res.ThreadID)})
+			if next := mac.dispatched(2); next.SessionID != cmd.SessionID || next.ResumeRef != "cli-1" {
+				t.Errorf("continued in %s with %q, want %s with its history", next.SessionID, next.ResumeRef, cmd.SessionID)
+			}
+		})
+	}
+}
+
+// The reply can land in the moment between the button and the device. Say so
+// instead of pretending the work was cut short.
+func TestStopAfterTheWorkIsDone(t *testing.T) {
+	h := newTestHub(t)
+	mac := newStopDevice(t, h, "mac")
+	res := chat(t, h, "很快就好", nil)
+	cmd := mac.dispatched(1)
+	mustStop(t, h, res.ThreadID, "正在停止")
+	mac.event(cmd.SessionID, protocol.EventAssistantMessage, ending(cmd, map[string]any{"text": "做完了"}))
+	mac.event(cmd.SessionID, protocol.EventSessionCompleted, ending(cmd, map[string]any{}))
+	if v := openThread(t, h, res.ThreadID); v.Thread.Status != "interrupted" || !strings.Contains(v.said(), "已经做完") {
+		t.Fatalf("%s\n%s", v.Thread.Status, v.said())
+	}
+	mustStop(t, h, res.ThreadID, "没有在跑的任务")
+}
+
+func TestStopWaitsForOfflineDevice(t *testing.T) {
+	setup := func(t *testing.T) (*Hub, *stopDevice, SendResult, protocol.DispatchCommandParams) {
+		h := newTestHub(t)
+		mac := newStopDevice(t, h, "mac")
+		res := chat(t, h, "跑一个长任务", map[string]string{"harness": "cc"})
+		cmd := mac.dispatched(1)
+		mac.event(cmd.SessionID, protocol.EventSessionStarted, map[string]any{"command_id": cmd.CommandID, "cli_session_ref": "cli-1", "checkpoint_ready": true})
+		mac.drop()
+		mustStop(t, h, res.ThreadID, "等设备回来再停")
+		v := openThread(t, h, res.ThreadID)
+		if v.Thread.Status == "interrupted" || strings.Contains(v.said(), "已停止") || !strings.Contains(v.Stop, "等设备回来再停") {
+			t.Fatalf("claims more than it knows: %s %q\n%s", v.Thread.Status, v.Stop, v.said())
+		}
+		return h, mac, res, cmd
+	}
+	t.Run("设备回来还在跑，补发停止", func(t *testing.T) {
+		h, mac, res, cmd := setup(t)
+		mac.connect(cmd.SessionID)
+		if p := mac.stopped(1); p.SessionID != cmd.SessionID {
+			t.Fatalf("stopped %s", p.SessionID)
+		}
+		if v := openThread(t, h, res.ThreadID); !strings.Contains(v.Stop, "正在停止") {
+			t.Fatalf("still says %q", v.Stop)
+		}
+		mac.killed(cmd)
+		if v := openThread(t, h, res.ThreadID); v.Thread.Status != "interrupted" {
+			t.Fatalf("ended as %s", v.Thread.Status)
+		}
+	})
+	t.Run("服务重启过也不忘", func(t *testing.T) {
+		h, mac, res, cmd := setup(t)
+		again := New(h.store, h.vault, Config{})
+		if _, err := again.RecoverMissionMailboxes(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if v := openThread(t, again, res.ThreadID); !strings.Contains(v.Stop, "等设备回来再停") {
+			t.Fatalf("after restart: %q", v.Stop)
+		}
+		mac.serve(again)
+		mac.connect(cmd.SessionID)
+		mac.stopped(1)
+	})
+	t.Run("设备回来已经不在跑，不许自动接着做", func(t *testing.T) {
+		h, mac, res, _ := setup(t)
+		mac.connect()
+		waitForCondition(t, 3*time.Second, func() bool { return openThread(t, h, res.ThreadID).Thread.Status == "interrupted" }, "stopped")
+		mac.heartbeat()
+		mac.heartbeat()
+		time.Sleep(50 * time.Millisecond)
+		v := openThread(t, h, res.ThreadID)
+		if mac.count(protocol.MethodDispatchCommand) != 1 || strings.Count(v.said(), "已停止") != 1 || strings.Contains(v.said(), "槽位") {
+			t.Fatalf("%d turns sent\n%s", mac.count(protocol.MethodDispatchCommand), v.said())
+		}
+	})
+	t.Run("等停的时候说话，留在输入框并说明", func(t *testing.T) {
+		h, _, res, _ := setup(t)
+		w := webCall(t, h, "POST", "/api/v1/chat/send", map[string]string{"prompt": "换个做法", "thread_id": string(res.ThreadID)}, nil)
+		if w.Code == 200 || !strings.Contains(w.Body.String(), "还没停下") {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+		if v := openThread(t, h, res.ThreadID); strings.Contains(v.said(), "换个做法") {
+			t.Fatalf("kept a sentence it refused:\n%s", v.said())
+		}
+	})
+}
+
+func TestStopThatCannotWorkSaysWhy(t *testing.T) {
+	h := newTestHub(t)
+	mac := newStopDevice(t, h, "mac")
+	mac.refuse = "进程没有响应"
+	res := chat(t, h, "跑一个长任务", nil)
+	cmd := mac.dispatched(1)
+	code, body := pressStop(t, h, res.ThreadID)
+	if code == 200 || !strings.Contains(body, "没停下来") || !strings.Contains(body, "进程没有响应") || strings.Contains(body, "nod_") {
+		t.Fatalf("%d %s", code, body)
+	}
+	if v := openThread(t, h, res.ThreadID); v.Thread.Status != "running" || v.Stop != "" {
+		t.Fatalf("a failed stop left %s %q", v.Thread.Status, v.Stop)
+	}
+	mac.refuse = ""
+	mustStop(t, h, res.ThreadID, "正在停止")
+	mac.killed(cmd)
+	if v := openThread(t, h, res.ThreadID); v.Thread.Status != "interrupted" {
+		t.Fatalf("retry ended as %s", v.Thread.Status)
+	}
+}
+
+// An older device program never answers a stop, but it does end the turn.
+func TestStopOnDeviceThatNeverAnswers(t *testing.T) {
+	h := newTestHub(t)
+	mac := newStopDevice(t, h, "mac")
+	mac.ignores = true
+	res := chat(t, h, "跑一个长任务", nil)
+	cmd := mac.dispatched(1)
+	mustStop(t, h, res.ThreadID, "正在停止")
+	mac.heartbeat(cmd.SessionID)
+	mac.stopped(2)
+	mac.killed(cmd)
+	if v := openThread(t, h, res.ThreadID); v.Thread.Status != "interrupted" || strings.Count(v.said(), "已停止") != 1 {
+		t.Fatalf("%s\n%s", v.Thread.Status, v.said())
+	}
+}
+
+// A word right after the button belongs to the next turn, not to the one dying.
+func TestWordsRightAfterStopStartTheNextTurn(t *testing.T) {
+	h := newTestHub(t)
+	mac := newStopDevice(t, h, "mac")
+	res := chat(t, h, "跑一个长任务", nil)
+	cmd := mac.dispatched(1)
+	mustStop(t, h, res.ThreadID, "正在停止")
+	go func() {
+		time.Sleep(200 * time.Millisecond)
+		mac.emit(cmd.SessionID, protocol.EventSessionError, killedBy(cmd))
+	}()
+	next := chat(t, h, "改查最后一行", map[string]string{"thread_id": string(res.ThreadID)})
+	if next.Steered || next.SessionID != cmd.SessionID || mac.dispatched(2).UserPrompt != "改查最后一行" {
+		t.Fatalf("%+v", next)
+	}
+}
+
+func TestStoppedMissionStepIsNotAFailure(t *testing.T) {
+	ctx := t.Context()
+	h := newTestHub(t)
+	mac := newStopDevice(t, h, "mac")
+	ag, _, err := h.EnsureDefaults(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, _, err := h.store.CreateMission(ctx, domain.Mission{Title: "整理手册", AgentID: ag.ID}, "整理手册", nil, nil, "owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	order := func(text string, tid domain.ThreadID) MissionInstructResult {
+		t.Helper()
+		r, e := h.InstructMission(ctx, m.ID, MissionInstructRequest{Instruction: text, Harness: domain.HarnessFake, ThreadID: tid})
+		if e != nil {
+			t.Fatal(e)
+		}
+		return r
+	}
+	first := order("先写目录", "")
+	order("再写正文", first.SendResult.ThreadID)
+	tid := first.SendResult.ThreadID
+	mustStop(t, h, tid, "正在停止")
+	mac.killed(mac.dispatched(1))
+
+	box, err := h.store.ListMissionMailbox(ctx, m.ID)
+	if err != nil || len(box) != 2 || box[0].Status != "interrupted" || box[0].Error != "" || box[1].Status != "pending" {
+		t.Fatalf("%+v %v", box, err)
+	}
+	if n, _ := h.store.GetMissionFailureCount(ctx, m.ID); n != 0 {
+		t.Errorf("counted %d failures", n)
+	}
+	h.drainPendingMissions(ctx)
+	h.tickControls(ctx)
+	h.drainPendingMissions(ctx)
+	if n := mac.count(protocol.MethodDispatchCommand); n != 1 {
+		t.Fatalf("the next step started by itself after a stop: %d", n)
+	}
+	c, err := h.store.Control(ctx, m.ID)
+	if err != nil || !strings.Contains(c.Detail, "停止") || strings.Contains(c.Detail, "失败") {
+		t.Errorf("mission says %q %v", c.Detail, err)
+	}
+	p, err := h.progress(ctx)
+	if err != nil || slices.ContainsFunc(p.Doing, func(i ProgressItem) bool { return i.Mission == m.ID }) {
+		t.Errorf("still shown as being worked on: %+v %v", p.Doing, err)
+	}
+	chat(t, h, "继续", map[string]string{"thread_id": string(tid)})
+	if next := mac.dispatched(2); !strings.Contains(next.UserPrompt, "再写正文") && !strings.Contains(next.UserPrompt, "继续") {
+		t.Fatalf("resumed with %q", next.UserPrompt)
+	}
+}
+
+func TestStopFromFeishu(t *testing.T) {
+	mock := newMockFeishuOpenAPI(t)
+	h, _ := setupFeishuLiveHub(t, mock, true)
+	defer h.StopFeishu(context.Background())
+	mac := newStopDevice(t, h, "mac")
+	h.nodes.DisconnectNode("nod_test")
+	if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}}, "is_default": true}, nil); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	cards := func() string {
+		var b strings.Builder
+		for _, c := range mock.snapshotCalls() {
+			b.WriteString(c.Body)
+		}
+		return b.String()
+	}
+	dm := func(id, text string) SendResult {
+		t.Helper()
+		r, err := h.HandleFeishuInbound(t.Context(), FeishuInboundEvent{MessageID: id, ChatID: "oc_dm", ChatType: "p2p", SenderID: "ou_owner",
+			MsgType: "text", Text: text, ownerBinding: feishuOwnerBinding(h.GetFeishuConfig(t.Context()))})
+		if err != nil {
+			t.Fatalf("%s: %v", text, err)
+		}
+		return r
+	}
+	ends := func(n int) {
+		t.Helper()
+		mac.stopped(n)
+		time.Sleep(100 * time.Millisecond)
+		if strings.Contains(cards(), "已停止") {
+			t.Fatal("card says stopped before the device does")
+		}
+		mac.killed(mac.dispatched(n))
+		waitForCondition(t, 3*time.Second, func() bool { return strings.Contains(cards(), "已停止") }, "card to say stopped")
+		if strings.Contains(cards(), "signal: killed") {
+			t.Fatal("card shows the signal")
+		}
+		mock.mu.Lock()
+		mock.calls = nil
+		mock.mu.Unlock()
+	}
+	tapped := func(tid domain.ThreadID) []byte {
+		raw, _ := json.Marshal(map[string]any{"schema": "2.0", "header": map[string]any{"event_type": "card.action.trigger"},
+			"event": map[string]any{"operator": map[string]any{"open_id": "ou_owner"}, "action": map[string]any{"value": map[string]any{"action": "interrupt", "thread_id": tid}}}})
+		return raw
+	}
+	toast := func(d interface {
+		Do(context.Context, []byte) (interface{}, error)
+	}, tid domain.ThreadID) string {
+		t.Helper()
+		out, err := d.Do(t.Context(), tapped(tid))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, _ := out.(*callback.CardActionTriggerResponse)
+		if resp == nil || resp.Toast == nil {
+			t.Fatalf("no toast: %+v", out)
+		}
+		return resp.Toast.Content
+	}
+
+	dm("om_1", "新任务，整理值班手册")
+	mac.dispatched(1)
+	dm("om_stop", "/stop")
+	ends(1)
+
+	tid := dm("om_2", "新任务，核对发布清单").ThreadID
+	mac.dispatched(2)
+	if got := toast(h.buildOpenLarkEventDispatcher(h.GetFeishuConfig(t.Context()), "ou_bot"), tid); !strings.Contains(got, "正在停止") {
+		t.Fatalf("toast %q", got)
+	}
+	ends(2)
+
+	_, per, err := h.EnsureDefaults(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := h.GetFeishuConfig(t.Context())
+	cfg.AppID = "second_bot"
+	bot := &botConnection{spec: botSpec{Persona: per.Name}, scope: domain.ComputeHash(feishuOwnerBinding(cfg), string(per.ID)), cfg: cfg, client: &fakeFeishuSender{}}
+	h.feishuMgr.bots = map[string]*botConnection{bot.scope: bot}
+	r, err := h.HandleFeishuInbound(t.Context(), FeishuInboundEvent{bot: bot, MessageID: "om_3", ChatID: "oc_bot", ChatType: "p2p", SenderID: "ou_owner", MsgType: "text", Text: "整理一下日志"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	third := mac.dispatched(3)
+	if got := toast(h.botDispatcher(cfg, "ou_bot2", bot), r.ThreadID); !strings.Contains(got, "正在停止") {
+		t.Fatalf("bot toast %q", got)
+	}
+	if p := mac.stopped(3); p.SessionID != third.SessionID {
+		t.Fatalf("bot card stopped %q, running is %q", p.SessionID, third.SessionID)
+	}
+}

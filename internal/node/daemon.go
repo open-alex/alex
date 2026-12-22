@@ -509,7 +509,11 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		}
 		reply := protocol.WireMessage{ID: msg.ID, Result: json.RawMessage(`{"ok":true}`)}
 		if err != nil {
-			reply = protocol.WireMessage{ID: msg.ID, Error: &protocol.WireError{Code: -32003, Message: err.Error()}}
+			code := -32003
+			if errors.Is(err, errNotRunning) {
+				code = protocol.CodeNotRunning
+			}
+			reply = protocol.WireMessage{ID: msg.ID, Error: &protocol.WireError{Code: code, Message: err.Error()}}
 		}
 		return d.writeWire(ctx, c, reply)
 
@@ -766,6 +770,8 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 	return nil
 }
 
+var errNotRunning = errors.New("这轮任务没有在这台设备上运行")
+
 func (d *Daemon) interrupt(ctx context.Context, sid domain.SessionID) error {
 	d.mu.Lock()
 	a, running := d.access[sid]
@@ -776,7 +782,7 @@ func (d *Daemon) interrupt(ctx context.Context, sid domain.SessionID) error {
 	ad := d.cfg.Adapters[a.harness]
 	d.mu.Unlock()
 	if !running || ad == nil {
-		return errors.New("这轮任务没有在这台设备上运行")
+		return errNotRunning
 	}
 	return ad.Interrupt(ctx, sid)
 }

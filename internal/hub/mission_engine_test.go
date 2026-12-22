@@ -240,5 +240,9 @@ func TestRecoverMissionMailboxes(t *testing.T) {
 }
 
 func (h *Hub) onMissionTurnFinished(ctx context.Context, mid domain.MissionID, sid domain.SessionID, failed bool, reason string) {
-	_ = h.finishMission(ctx, mid, sid, "", failed, reason)
+	status := "done"
+	if failed {
+		status = "failed"
+	}
+	_ = h.finishMission(ctx, mid, sid, "", status, reason)
 }

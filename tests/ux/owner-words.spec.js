@@ -116,7 +116,9 @@ for (const [what, second] of [
     const answer = page.getByText(/^听到过：/);
     await expect(answer).toBeVisible();
     const heard = await answer.innerText();
-    await knownGap("A4", () => expect(heard).toContain("方案定为 A"));
+    const kept = () => expect(heard).toContain("方案定为 A");
+    if (what === "点了停止") kept();
+    else await knownGap("A4", kept);
   });
 }
 

@@ -149,7 +149,7 @@ func (s *Store) GetTelemetryUsage(ctx context.Context, rangeStr string, now time
 				switch st {
 				case "completed":
 					rep.Totals.SucceededRuns += cnt
-				case "failed", "outcome_unknown", "interrupted":
+				case "failed", "outcome_unknown":
 					rep.Totals.FailedRuns += cnt
 				}
 			}

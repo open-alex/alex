@@ -48,7 +48,7 @@ func TestDispatchLeastBusy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = sb.Hub.InterruptThread(sb.Ctx, first.ThreadID, first.SessionID, "test") }()
+	defer func() { _, _ = sb.Hub.InterruptThread(sb.Ctx, first.ThreadID, "test") }()
 	for _, tier := range []string{"", "workhorse"} {
 		r, err := sb.Hub.Send(sb.Ctx, hub.SendRequest{Tier: tier, Harness: domain.HarnessFake, Prompt: "least busy"})
 		if err != nil || r.NodeName != "host-a" {

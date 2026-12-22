@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -783,7 +784,7 @@ func (h *Hub) interveneRunning(ctx context.Context, mid domain.MissionID, c stor
 		return false, nil
 	}
 	sess, err := h.store.GetLatestSessionByThread(ctx, c.Thread)
-	if err != nil || sess.Status != domain.SessionRunning || (sess.Harness != domain.HarnessCodex && sess.Harness != domain.HarnessFake) {
+	if err != nil || sess.Status != domain.SessionRunning || (sess.Harness != domain.HarnessCodex && sess.Harness != domain.HarnessFake) || h.stopNote(ctx, c.Thread) != "" {
 		return false, nil
 	}
 	if !h.nodes.IsOnline(sess.NodeID) {
@@ -830,7 +831,8 @@ func (h *Hub) settleIdleTurn(ctx context.Context, mid domain.MissionID, c store.
 		AND NOT EXISTS(SELECT 1 FROM instructions WHERE mission_id=? AND (status IN ('pending','in_flight','needs_review') OR delivery IN ('queued','sent','needs_review')))
 		AND NOT EXISTS(SELECT 1 FROM threads WHERE mission_id=? AND status IN ('starting','running','queued','waiting_approval','outcome_unknown'))
 		ORDER BY i.rowid DESC LIMIT 1`, mid, c.Thread, mid, mid).Scan(&status, &delivery, &author, &reply)
-	if err != nil || (status != "done" && status != "failed") || (delivery != "done" && delivery != "failed" && delivery != "") {
+	over := []string{"done", "failed", "interrupted"}
+	if err != nil || !slices.Contains(over, status) || (delivery != "" && !slices.Contains(over, delivery)) {
 		return false
 	}
 	// A settled turn may require review, but that alone must not lock
@@ -839,6 +841,8 @@ func (h *Hub) settleIdleTurn(ctx context.Context, mid domain.MissionID, c store.
 	c.Asked = false
 	c.Phase = "review"
 	switch {
+	case status == "interrupted":
+		c.Detail = "你停止了这一轮。想接着做，在原对话里说一声。"
 	case status == "failed" || delivery == "failed":
 		c.Detail = "本轮执行失败，请查看原对话后给出处理意见。"
 	case reply == "":

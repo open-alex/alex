@@ -139,6 +139,7 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 		})
 	})
 	h.nodes.SetOnReconcile(func(ctx context.Context, nodeID domain.NodeID, activeIDs []domain.SessionID) {
+		h.reconcileStops(ctx, nodeID, activeIDs)
 		h.reconcileDeliveries(ctx, nodeID, activeIDs)
 		_, _ = h.ReconcileOrphanSessions(ctx, nodeID, activeIDs, defaultOrphanGraceAge)
 	})
@@ -407,6 +408,11 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 
 	var priorSess *domain.Session
 	if req.ThreadID != "" {
+		if !req.ForceNewSession {
+			if err := h.afterStop(ctx, req.ThreadID); err != nil {
+				return SendResult{}, err
+			}
+		}
 		if latest, lErr := h.store.GetLatestSessionByThread(ctx, req.ThreadID); lErr == nil {
 			if latest.Status == domain.SessionDetachedExternal && !req.ForceNewSession {
 				return SendResult{}, fmt.Errorf("session %s is detached_external (owner took over CLI); pass force_new_session=true to start a fresh session", latest.ID)
@@ -795,6 +801,8 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 		}
 	}
 
+	steer := priorSess != nil && !req.ForceNewSession && priorSess.Status == domain.SessionRunning &&
+		priorSess.NodeID == node.ID && priorSess.Harness == harness && priorSess.Model == model && priorSess.Effort == effort
 	input := domain.Message{
 		ChatID:        chat.ID,
 		ThreadID:      th.ID,
@@ -824,47 +832,39 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 			_ = h.store.SetSystemState(ctx, profileSourceKey+string(inputMsg.ID), proof)
 		}
 	}
-	if priorSess != nil {
-		// Mid-turn steer when an active session matches this thread's node, harness, model, and effort.
-		if !req.ForceNewSession && priorSess.Status == domain.SessionRunning && priorSess.NodeID == node.ID &&
-			priorSess.Harness == harness &&
-			priorSess.Model == model &&
-			priorSess.Effort == effort {
-			if privateContext != "" {
-				if err := h.store.SetSystemState(ctx, "personalized:"+string(priorSess.ID), "1"); err != nil {
-					return SendResult{}, err
-				}
-			}
-			steerPrompt := req.modelPrompt
-			if privateContext != "" {
-				extra, _ := h.turnDelta(ctx, *priorSess, true, ownerData, domain.WorkingStateLedger{}, "", false)
-				if extra != "" {
-					steerPrompt += "\n\n" + extra
-				}
-			}
-			if err := h.nodes.SendSteer(ctx, node.ID, protocol.SteerTurnParams{
-				CommandID: domain.NewID("cmd"),
-				SessionID: priorSess.ID,
-				Prompt:    steerPrompt,
-			}); err != nil {
+	if steer {
+		steerPrompt := req.modelPrompt
+		if privateContext != "" {
+			if err := h.store.SetSystemState(ctx, "personalized:"+string(priorSess.ID), "1"); err != nil {
 				return SendResult{}, err
 			}
-			return SendResult{
-				ChatID:       chat.ID,
-				ThreadID:     th.ID,
-				SessionID:    priorSess.ID,
-				NodeID:       node.ID,
-				NodeName:     node.Name,
-				Tier:         tierUsed,
-				Harness:      harness,
-				Model:        model,
-				Effort:       effort,
-				FallbackUsed: fallbackUsed,
-				Steered:      true,
-				WorktreeMode: "none",
-				PrefixHash:   priorSess.PrefixHash,
-			}, nil
+			extra, _ := h.turnDelta(ctx, *priorSess, true, ownerData, domain.WorkingStateLedger{}, "", false)
+			if extra != "" {
+				steerPrompt += "\n\n" + extra
+			}
 		}
+		if err := h.nodes.SendSteer(ctx, node.ID, protocol.SteerTurnParams{
+			CommandID: domain.NewID("cmd"),
+			SessionID: priorSess.ID,
+			Prompt:    steerPrompt,
+		}); err != nil {
+			return SendResult{}, err
+		}
+		return SendResult{
+			ChatID:       chat.ID,
+			ThreadID:     th.ID,
+			SessionID:    priorSess.ID,
+			NodeID:       node.ID,
+			NodeName:     node.Name,
+			Tier:         tierUsed,
+			Harness:      harness,
+			Model:        model,
+			Effort:       effort,
+			FallbackUsed: fallbackUsed,
+			Steered:      true,
+			WorktreeMode: "none",
+			PrefixHash:   priorSess.PrefixHash,
+		}, nil
 	}
 	scopes := req.ScopeRoots
 	if len(scopes) == 0 && cwd != "" {
@@ -1065,18 +1065,8 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 	_ = h.store.UpdateSessionStatus(ctx, sess.ID, domain.SessionRunning, "", "", "")
 	_ = h.store.UpdateThreadState(ctx, th.ID, domain.SlotActive, "running")
 	if err := h.sendQueued(ctx, node.ID, dispatch); err != nil {
-		h.mu.Lock()
-		delete(h.missionInFlight, sess.ID)
-		delete(h.turnPrompt, sess.ID)
-		h.mu.Unlock()
-		h.releaseWorkdir(sess.ID)
-		_ = h.store.UpdateThreadState(ctx, th.ID, domain.SlotReleased, "failed")
-		for _, next := range h.slots.Complete(ag.ID, sess.ID) {
-			h.dispatchPromoted(ctx, next)
-		}
-		_ = h.store.UpdateSessionStatus(ctx, sess.ID, domain.SessionFailed, "", "", "")
-		_, _ = h.store.FinalizeRunningToolRuns(ctx, sess.ID, "failed", h.now())
-		if req.missionItemID != "" {
+		h.closeUnsent(ctx, turn, err)
+		if req.missionItemID != "" && !errors.Is(err, store.ErrStopped) {
 			return SendResult{}, errMissionSendUncertain
 		}
 		return SendResult{}, err
@@ -2140,6 +2130,7 @@ func (h *Hub) Handler() http.Handler {
 				"live_draft":          draft.Text,
 				"live_draft_id":       draft.ID,
 				"live_draft_revision": draft.Revision,
+				"stop_note":           h.stopNote(r.Context(), tid),
 			}
 			if h.ownerWorkspace(r) && h.localProfileAllowed(r.Context(), th) {
 				if report, err := h.coverageReport(r.Context(), tid); err == nil && report != "" {
@@ -2159,34 +2150,7 @@ func (h *Hub) Handler() http.Handler {
 			return
 		}
 		if len(parts) == 2 && parts[1] == "steer" && r.Method == http.MethodPost {
-			var body struct {
-				SessionID domain.SessionID `json:"session_id"`
-				Prompt    string           `json:"prompt"`
-			}
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Prompt == "" {
-				http.Error(w, "prompt required", http.StatusBadRequest)
-				return
-			}
-			th, err := h.store.GetThread(r.Context(), tid)
-			if err != nil {
-				http.Error(w, err.Error(), http.StatusNotFound)
-				return
-			}
-			if body.SessionID != "" {
-				if sess, sErr := h.store.GetSession(r.Context(), body.SessionID); sErr == nil && sess.Status == domain.SessionDetachedExternal {
-					http.Error(w, "cannot steer a detached_external session", http.StatusConflict)
-					return
-				}
-			}
-			if err := h.nodes.SendSteer(r.Context(), th.TargetNodeID, protocol.SteerTurnParams{
-				CommandID: domain.NewID("cmd"),
-				SessionID: body.SessionID,
-				Prompt:    body.Prompt,
-			}); err != nil {
-				http.Error(w, err.Error(), http.StatusBadRequest)
-				return
-			}
-			writeJSON(w, http.StatusOK, map[string]string{"status": "steered"})
+			h.steerThread(w, r, tid)
 			return
 		}
 		if len(parts) == 2 && parts[1] == "detach" && r.Method == http.MethodPost {
@@ -2208,20 +2172,7 @@ func (h *Hub) Handler() http.Handler {
 			return
 		}
 		if len(parts) == 2 && parts[1] == "interrupt" && r.Method == http.MethodPost {
-			var body struct {
-				SessionID domain.SessionID `json:"session_id"`
-				Reason    string           `json:"reason"`
-			}
-			_ = json.NewDecoder(r.Body).Decode(&body)
-			if _, err := h.store.GetThread(r.Context(), tid); err != nil {
-				http.Error(w, err.Error(), http.StatusNotFound)
-				return
-			}
-			if err := h.InterruptThread(r.Context(), tid, body.SessionID, body.Reason); err != nil {
-				http.Error(w, err.Error(), http.StatusBadRequest)
-				return
-			}
-			writeJSON(w, http.StatusOK, map[string]string{"status": "interrupted"})
+			h.interruptThread(w, r, tid)
 			return
 		}
 		http.NotFound(w, r)

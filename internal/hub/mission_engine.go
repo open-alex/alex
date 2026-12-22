@@ -373,7 +373,7 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 		}
 		claimed.Status = "failed"
 		claimed.Error = sendErr.Error()
-		consecutive, paused, settleErr := h.store.SettleMissionRun(ctx, missionID, claimed.ID, true, sendErr.Error(), MissionMaxConsecutiveFailures)
+		consecutive, paused, settleErr := h.store.SettleMissionRun(ctx, missionID, claimed.ID, "failed", sendErr.Error(), MissionMaxConsecutiveFailures)
 		h.missionMu.Unlock()
 		if settleErr != nil {
 			return claimed, nil, settleErr
@@ -413,7 +413,7 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 // finishMission completes the in-flight mailbox item, tracks consecutive failures
 // (auto-pausing on the 3rd failure per G06), and drains the next queued FIFO item if active.
 // Non-mailbox / manual turns on a mission thread do NOT affect consecutive_failures or auto-pause.
-func (h *Hub) finishMission(ctx context.Context, mid domain.MissionID, sid domain.SessionID, id string, failed bool, reason string) error {
+func (h *Hub) finishMission(ctx context.Context, mid domain.MissionID, sid domain.SessionID, id, status, reason string) error {
 	if mid == "" {
 		return nil
 	}
@@ -430,14 +430,20 @@ func (h *Hub) finishMission(ctx context.Context, mid domain.MissionID, sid domai
 	if id == "" {
 		return nil
 	}
+	stopped := status == "interrupted"
+	if stopped {
+		if err := h.holdAfterStop(ctx, mid); err != nil {
+			return err
+		}
+	}
 	h.missionMu.Lock()
-	count, paused, err := h.store.SettleMissionRun(ctx, mid, id, failed, reason, MissionMaxConsecutiveFailures)
+	count, paused, err := h.store.SettleMissionRun(ctx, mid, id, status, reason, MissionMaxConsecutiveFailures)
 	h.missionMu.Unlock()
 	if err != nil {
 		return err
 	}
-	h.publishMissionOutcome(mid, id, failed, count, paused, reason)
-	if !paused {
+	h.publishMissionOutcome(mid, id, status == "failed", count, paused, reason)
+	if !paused && !stopped {
 		_, _, _ = h.DispatchNextMissionItem(ctx, mid)
 	}
 	return nil

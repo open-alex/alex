@@ -72,7 +72,7 @@ func SummarizeMailbox(items []MissionMailboxItem, revision int, start time.Time)
 			}
 			continue
 		}
-		if a != nil || it.Status == "done" || it.Status == "failed" || it.Status == "reviewed" {
+		if a != nil || it.Status == "done" || it.Status == "failed" || it.Status == "interrupted" || it.Status == "reviewed" {
 			p.Latest = it
 		}
 		if a != nil && a.State == "paused" {

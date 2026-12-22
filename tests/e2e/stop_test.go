@@ -1,0 +1,46 @@
+package e2e
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/hub"
+)
+
+// Two real devices. The conversation starts on one and moves to the other
+// before the owner stops it.
+func TestStopFollowsTheConversationToItsDevice(t *testing.T) {
+	sb := NewSandbox(t, 2, false)
+	send := func(node, prompt string, tid domain.ThreadID) hub.SendResult {
+		t.Helper()
+		r, err := sb.Hub.Send(sb.Ctx, hub.SendRequest{NodeName: node, Harness: domain.HarnessFake, ThreadID: tid, Prompt: prompt})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	first := send("host-a", "先在这台看看", "")
+	sb.WaitThreadStatus(first.ThreadID, "completed")
+	long := send("devbox", "[FAKE:SLOW] 整理日志", first.ThreadID)
+	sb.WaitThreadStatus(first.ThreadID, "running")
+	began := time.Now()
+	note, err := sb.Hub.InterruptThread(sb.Ctx, first.ThreadID, "test")
+	if err != nil || !strings.Contains(note, "停止") {
+		t.Fatalf("%q %v", note, err)
+	}
+	// Words said while it is still stopping open the next turn.
+	next := send("devbox", "换个做法", first.ThreadID)
+	if took := time.Since(began); took > 5*time.Second || next.Steered {
+		t.Fatalf("after %s: %+v", took, next)
+	}
+	if next.SessionID != long.SessionID {
+		t.Errorf("a new session took over: %s, want %s", next.SessionID, long.SessionID)
+	}
+	sb.WaitThreadStatus(first.ThreadID, "completed")
+	msgs, err := sb.Store.ListMessages(sb.Ctx, first.ThreadID, 20)
+	if err != nil || len(msgs) != 6 || msgs[3].Content != "已停止。" || !strings.Contains(msgs[5].Content, "换个做法") {
+		t.Fatalf("%+v %v", msgs, err)
+	}
+}

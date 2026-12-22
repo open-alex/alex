@@ -124,7 +124,7 @@ func (h *Hub) coverageReport(ctx context.Context, id domain.ThreadID) (string, e
 			case "failed":
 				status = "对话执行失败"
 			case "interrupted":
-				status = "对话已中断"
+				status = "对话已停止"
 			default:
 				status = "执行结果待核对"
 			}

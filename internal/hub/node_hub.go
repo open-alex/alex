@@ -556,7 +556,7 @@ func (nh *NodeHub) callRPC(ctx context.Context, nodeID domain.NodeID, method str
 			return nil, fmt.Errorf("node %q disconnected during %s", nodeID, method)
 		}
 		if reply.err != nil {
-			return nil, fmt.Errorf("node %q %s error (%d): %s", nodeID, method, reply.err.Code, reply.err.Message)
+			return nil, fmt.Errorf("node %q %s error (%d): %w", nodeID, method, reply.err.Code, reply.err)
 		}
 		return reply.result, nil
 	case <-timer.C:
