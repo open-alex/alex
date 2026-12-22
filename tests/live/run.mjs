@@ -56,10 +56,10 @@ async function exam(cli, options, done) {
               ? { state: "没拿到", detail: (got.ok ? "替身走通了：" : "替身也没走通：") + got.detail }
               : { state: got.ok ? "拿到" : "没拿到", detail: got.detail };
           }
-        } catch (e) { why = "中途断了：" + e.message; }
+        } catch (e) { [state, why] = [sample ? "没拿到" : "没跑", "中途断了：" + e.message]; }
         const cut = cap < 0 ? "手动停了" : t.over() && !had && "到轮数上限，中途停了";
         if (cut) {
-          why = cut;
+          [state, why] = ["没跑", cut];
           for (const id in out) if (out[id].state !== "通过") delete out[id];
         }
       }

@@ -7,9 +7,11 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import { PLAN, PORT, weekly } from "./cases.mjs";
 
 const here = import.meta.dirname;
-const box = realpathSync(mkdtempSync(join(tmpdir(), "live-test-")));
+// 名字里故意带 ci：长任务那句话里有临时目录的路径，撞上这两个字母会被 Alex 当成要等 CI，不能靠运气。
+const box = realpathSync(mkdtempSync(join(tmpdir(), "live-test-ci-")));
 after(() => rmSync(box, { recursive: true, force: true }));
 
 // PATH 里的 codex 和 claude 永远是这里放的脚本，测试碰不到本机真实的命令行。
@@ -25,6 +27,9 @@ function live(dir, args, more = {}) {
   const run = spawnSync(process.execPath, [join(here, "run.mjs"), ...args], { encoding: "utf8", env: { ...env(dir), ...more } });
   return { code: run.status, text: run.stdout + run.stderr };
 }
+// 走真跑那条路，只是 PATH 里换成替身；mishaps 见 standin.mjs。
+const real = { ALEX_LIVE_CLI: "1", LIVE_TURNS: "99", LIVE_HOLD: "1" };
+const played = (name, mishaps = {}) => home(name, cli => `export STANDIN_MISHAPS='${JSON.stringify(mishaps)}'\nexec "${process.execPath}" "${here}/standin.mjs" ${cli} "$@"\n`);
 const results = dir => readdirSync(join(dir, "out")).map(d => JSON.parse(readFileSync(join(dir, "out", d, "result.json"), "utf8")));
 function clean(dir) {
   assert.deepEqual(readdirSync(join(dir, "tmp")), [], "临时目录要删干净");
@@ -44,8 +49,8 @@ test("少给开关或上限都不启动命令行，并写明要花多少轮", ()
 });
 
 test("到上限就停，没跑完的写没跑", () => {
-  const dir = home("cap", cli => `exec "${process.execPath}" "${here}/standin.mjs" ${cli} "$@"\n`);
-  const run = live(dir, ["claude"], { ALEX_LIVE_CLI: "1", LIVE_TURNS: "2", LIVE_HOLD: "1" });
+  const dir = played("cap");
+  const run = live(dir, ["claude"], { ...real, LIVE_TURNS: "2" });
   const [score] = results(dir);
   const heard = readdirSync(join(dir, ".standin")).flatMap(f => JSON.parse(readFileSync(join(dir, ".standin", f), "utf8")));
   assert.ok(heard.length <= score.used && score.used <= 2, `记了 ${score.used} 轮，实际 ${heard.join(" / ")}`);
@@ -97,11 +102,56 @@ test("替身能把两家的每一项走完，但取样只写没拿到", () => {
       if (it.sample) {
         assert.equal(it.state, it.id === "steer" && cli === "claude" ? "不适用" : "没拿到", it.id);
         assert.doesNotMatch(it.detail, /替身也没走通/, it.id + it.detail);
+        if (it.id === "resume") assert.match(it.detail, /停止后接得上，记得.*被强杀后接得上，记得/);
       } else assert.match(it.state, /^(通过|没过)$/, it.id + it.detail);
     }
   }
   assert.equal(run.code, score.items.every(i => i.sample || i.state === "通过") ? 0 : 1);
   clean(dir);
+});
+
+test("执行器半路坏掉，哪一项都不能说成通过或拿到", () => {
+  const dir = played("broken", {
+    "继续。": { error: "API Error: 503 overloaded" },
+    "端口用": `收到，端口配置定为 ${PORT}，灰度开关稍后改。`,
+    "方案定为": `收到，数据库密码轮换方案定为 ${PLAN}，再写回滚脚本。`,
+    "live_word": { signal: "SIGKILL" },
+    "端口是多少": { error: "API Error: 429 rate_limit_error" },
+    "方案定的是哪个": "这个会话里没有相关记录，我不知道。请看 AGENTS.md 或者重新告诉我。",
+    "没有权限就申请": { error: "API Error: 429 rate_limit_error" },
+    "你好": { error: "Not logged in · Please run /login" },
+  });
+  const run = live(dir, [], real);
+  const [score] = results(dir);
+  const expect = (cli, id, state, ...said) => {
+    const it = score.items.find(i => i.cli === cli && i.id === id);
+    assert.equal(it.state, state, `${cli} ${id}：${it.detail}`);
+    for (const each of said) assert.match(it.detail, each, `${cli} ${id}`);
+  };
+  for (const cli of ["codex", "claude"]) {
+    expect(cli, "continue", "没过", /503/);
+    expect(cli, "crash", "没过", /503/);
+    expect(cli, "resume", "没拿到", /429/, /不记得：.*AGENTS\.md/);
+    expect(cli, "tools", "没拿到", /SIGKILL/);
+    expect(cli, "approval", "没拿到", /429/);
+    expect(cli, "usage", "拿到", /:10,/);
+  }
+  expect("codex", "missing", "拿到", /no rollout found/);
+  expect("claude", "missing", "没拿到", /Not logged in/);
+  assert.equal(run.code, 1);
+  clean(dir);
+});
+
+test("周报要写出工作目录里记的进展才算写了", async () => {
+  const judge = async Content => {
+    const out = {}, d = { thread: { Status: "completed" }, session: { Status: "completed" }, messages: [{ SenderType: "user" }, { SenderType: "assistant", Content }] };
+    await weekly({ replies: [{ reply_to_msg_id: "om_live", text: Content }], api: async path => (path.startsWith("threads/") ? d : { thread_id: "1" }) }, {}, out);
+    return out.weekly;
+  };
+  const sorry = await judge("抱歉，我读不到任何项目内容，写不了，请先告诉我本周做了什么。");
+  assert.equal(sorry.state, "没过");
+  assert.match(sorry.detail, /读不到任何项目内容/);
+  assert.equal((await judge("本周完成登录页中文提示；支付告警降噪进行中。")).state, "通过");
 });
 
 test("和上一次并排比，替身和真实分开比", () => {

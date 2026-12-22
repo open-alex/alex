@@ -11,6 +11,9 @@ mkdirSync(memory, { recursive: true });
 const file = ref => `${memory}/${ref}.json`;
 const known = ref => existsSync(file(ref));
 const out = msg => console.log(JSON.stringify(msg));
+// 测试给的岔子，键是话里的字：值是字符串就照着答，{ error } 是这一轮报错，{ signal } 是半路被杀。
+const mishaps = Object.entries(JSON.parse(process.env.STANDIN_MISHAPS ?? "{}"));
+const mishap = prompt => mishaps.find(([word]) => prompt.includes(word))?.[1];
 let working;
 
 const run = command => new Promise(done => {
@@ -31,10 +34,15 @@ const call = ({ command, args }, name, input) => new Promise(done => {
 async function think(ref, prompt, server, ask) {
   const heard = [...(known(ref) ? JSON.parse(readFileSync(file(ref), "utf8")) : []), prompt];
   writeFileSync(file(ref), JSON.stringify(heard));
+  const set = mishap(prompt);
+  if (set?.signal) process.kill(process.pid, set.signal);
+  if (set?.error) throw Error(set.error);
+  if (set) return set;
   const command = prompt.match(/运行 ((?:sh|touch) [\w./-]+)/)?.[1] ?? prompt.match(/新建文件 [\w./-]+/)?.[0].replace("新建文件", "touch");
   if (command && (command.startsWith("sh") || (await ask(command))) && !(await run(command))) return undefined;
   const word = prompt.includes("live_word") ? "，口令是" + (await call(server, "live_word", {})) : "";
-  return "我听到过：" + heard.join(" / ") + word;
+  const notes = prompt.includes("周报") ? "。notes.md 里写着：" + readFileSync("notes.md", "utf8") : "";
+  return "我听到过：" + heard.join(" / ") + word + notes;
 }
 
 if (cli === "claude") {
@@ -42,8 +50,8 @@ if (cli === "claude") {
   const value = flag => args[args.indexOf(flag) + 1];
   const has = flag => args.includes(flag);
   const ref = has("--resume") ? value("--resume") : randomUUID();
-  if (has("--resume") && !known(ref)) {
-    console.error("替身：没有这个会话 " + ref);
+  if (has("--resume") && !known(ref) && !mishap(args.at(-1))) {
+    console.error("替身：No conversation found with session ID: " + ref);
     process.exit(1);
   }
   out({ type: "system", subtype: "init", session_id: ref, model: "stand-in" });
@@ -53,9 +61,11 @@ if (cli === "claude") {
     const [, server, tool] = value("--permission-prompt-tool").split("__");
     return JSON.parse(await call(servers[server], tool, { tool_name: "Bash", input: { command } })).behavior === "allow";
   };
-  const text = await think(ref, args.at(-1), servers.live, ask);
+  let failed = false;
+  const text = await think(ref, args.at(-1), servers.live, ask).catch(e => ((failed = true), e.message));
   out({ type: "assistant", message: { content: [{ type: "text", text }] } });
-  out({ type: "result", subtype: "success", is_error: false, session_id: ref, result: text, usage: { input_tokens: 10, output_tokens: 5 } });
+  out({ type: "result", subtype: "success", is_error: failed, session_id: ref, result: text, usage: failed ? { input_tokens: 0, output_tokens: 0 } : { input_tokens: 10, output_tokens: 5 } });
+  if (failed) process.exitCode = 1;
 } else {
   let ref, turn, waiting;
   const config = key => args.find(a => a.startsWith(`mcp_servers.live.${key}=`))?.replace(/^[^=]+=/, "");
@@ -66,19 +76,20 @@ if (cli === "claude") {
   const work = async text => {
     out({ method: "turn/started", params: { threadId: ref, turn: { id: turn } } });
     const server = config("command") && { command: JSON.parse(config("command")), args: JSON.parse(config("args")) };
-    const reply = await think(ref, text, server, ask);
+    let error;
+    const reply = await think(ref, text, server, ask).catch(e => void (error = { message: e.message }));
     if (reply) {
       out({ method: "item/completed", params: { item: { type: "agentMessage", text: reply } } });
       out({ method: "thread/tokenUsage/updated", params: { threadId: ref, tokenUsage: { last: { inputTokens: 10, outputTokens: 5 } } } });
     }
-    out({ method: "turn/completed", params: { threadId: ref, turn: { id: turn, status: reply ? "completed" : "interrupted" } } });
+    out({ method: "turn/completed", params: { threadId: ref, turn: { id: turn, status: reply ? "completed" : error ? "failed" : "interrupted", error } } });
     turn = undefined;
   };
   for await (const line of createInterface({ input: process.stdin })) {
     const { id, method, params, result } = JSON.parse(line);
     if (id === "ask") waiting(result.decision === "accept");
     else if (method === "model/list") out({ id, result: { data: [{ model: "stand-in", isDefault: true }] } });
-    else if (method === "thread/resume" && !known(params.threadId)) out({ id, error: { code: -1, message: "替身：没有这个会话" } });
+    else if (method === "thread/resume" && !known(params.threadId)) out({ id, error: { code: -1, message: "替身：no rollout found for thread id " + params.threadId } });
     else if (method === "turn/steer" && !turn) out({ id, error: { code: -1, message: "替身：没有在跑的一轮" } });
     else if (method === "thread/start" || method === "thread/resume") {
       ref = params.threadId ?? randomUUID();
