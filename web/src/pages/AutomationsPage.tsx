@@ -20,7 +20,7 @@ import { formatRunTime } from "@/components/models/modelUtils";
 function routerBackendLabel(b?: string): string {
   switch (b) {
     case "jev":
-      return "本地小模型评分器";
+      return "Jev";
     case "openai_small":
       return "Qwen-0.6B";
     default:
@@ -499,7 +499,7 @@ export function AutomationsPage() {
                         aria-label="路由分类器后端"
                         options={[
                           { value: "heuristic", label: "规则启发式（零网络默认）" },
-                          { value: "jev", label: "本地小模型评分器（SystemOne 兼容）" },
+                          { value: "jev", label: "Jev（外部服务）" },
                           { value: "openai_small", label: "本地小模型 Qwen-0.6B（OpenAI 兼容）" },
                         ]}
                         onChange={(val) => {
@@ -508,6 +508,10 @@ export function AutomationsPage() {
                         }}
                       />
                     </div>
+
+                    {routerDraft.backend === "jev" && (
+                      <p className="m-0 text-[12px] text-[var(--ink-2)]">启用后，你在首页和飞书说的话，连同近期对话的标题，会发到下面的地址。</p>
+                    )}
 
                     {routerDraft.backend !== "heuristic" && (
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

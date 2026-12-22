@@ -23,7 +23,7 @@ import { SendHint, sendDraft, sendOnEnter, useTextDraft } from "@/lib/composer";
 import { EMPTY_OVERRIDE, hasComposerOverride, TierComposerBar, type ComposerOverride } from "@/components/TierComposerBar";
 
 function routerLabel(backend?: string): string {
-  if (backend === "jev") return "本地小模型评分器";
+  if (backend === "jev") return "Jev";
   if (backend === "openai_small") return "Qwen-0.6B";
   return "规则";
 }

@@ -203,3 +203,26 @@ test("从聊天询问身份不创建执行器会话，启用本人共用后回�
   );
   expect((await result.json()).session).toBeFalsy();
 });
+
+test("分类器选 Jev 时写明是外部服务、会发出什么，保存后刷新还在", async ({ page }) => {
+  const backend = page.getByRole("combobox", { name: "路由分类器后端" });
+  const open = async () => {
+    await page.goto("/automations");
+    await page.getByRole("tab", { name: "飞书与路由" }).click();
+    await expect(backend).toBeVisible();
+  };
+  const sent = page.getByText("启用后，你在首页和飞书说的话，连同近期对话的标题，会发到下面的地址。");
+  await open();
+  await expect(sent).toHaveCount(0);
+  await backend.click();
+  await page.getByRole("option", { name: "Jev（外部服务）", exact: true }).click();
+  await expect(sent).toBeVisible();
+  // 端口 9 没有程序在听，这条用例不会真的往外发。
+  await page.getByLabel("路由器 Endpoint").fill("http://127.0.0.1:9/v1/systemone");
+  await capture(page, "router-jev");
+  await button(page, "保存路由配置").click();
+  await expect(page.getByText("已保存", { exact: true })).toBeVisible();
+  await open();
+  await expect(backend).toContainText("Jev（外部服务）");
+  await expect(sent).toBeVisible();
+});
