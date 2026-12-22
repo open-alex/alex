@@ -214,7 +214,7 @@ export function MissionsPage() {
     <div className="min-w-0 flex-1 overflow-y-auto">
       <div className="workspace">
         <WorkHeader view={id ? "detail" : "list"} listUrl={listUrl} />
-        {list.isError ? (
+        {list.isError && !list.data ? (
           <div role="alert">
             事项列表加载失败。
             <Button onClick={() => void list.refetch()}>重试</Button>
@@ -255,7 +255,7 @@ export function MissionsPage() {
                 </div>
               </details>
             </div>
-            {detail.isError ? (
+            {detail.isError && !detail.data ? (
               <div role="alert">
                 事项加载失败，请检查链接或选择其他事项。{missionList}
                 <Button size="sm" onClick={() => void detail.refetch()}>

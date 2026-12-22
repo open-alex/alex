@@ -8,6 +8,7 @@ import https from "node:https";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { settingsSection } from "./fixture.js";
 
 const LIVE = "/api/v1/events";
 const ACCESS = "/api/v1/web/access";
@@ -304,4 +305,47 @@ test("反复断网、切走又回来，始终只留一条连接，一句话只�
   await expect(answer(page, "网络稳定后说的")).toHaveCount(1);
   await expect(said(page, "网络稳定后说的")).toHaveCount(1);
   expect(await page.evaluate(() => window.untouched)).toBe(true);
+});
+
+// 断开一次，接上以后这个接口再失败几次，和代理还没恢复好时一样。
+async function cutAndFail(page, site, path, times) {
+  let failed = 0;
+  await page.route(site.origin + path, (r) => {
+    failed++;
+    return r.fulfill({ status: 502, body: "代理还没恢复" });
+  }, { times });
+  await waitLive(site);
+  site.cut();
+  await expect.poll(() => failed, { timeout: 15000 }).toBe(times);
+  await page.waitForTimeout(500); // 页面若会因此换掉内容，这时已经换了
+}
+
+test("设置写到一半断开过，接上后有一次没读到，写好的字都还在，也能保存", async ({ page, site }) => {
+  await page.goto(site.origin + "/settings");
+  await login(page, site);
+  const preferences = page.getByRole("textbox", { name: "沟通偏好", exact: true });
+  const instructions = page.getByRole("textbox", { name: "Markdown 指令" });
+  await preferences.fill("写到一半的偏好");
+  await settingsSection(page, "instructions", "全局指令");
+  await instructions.fill("写到一半的指令");
+  await cutAndFail(page, site, "/api/v1/settings", 1);
+  await shot(page, "settings-after-failed-read");
+  await expect(instructions).toHaveValue("写到一半的指令");
+  await settingsSection(page, "profile", "个人档案");
+  await expect(preferences).toHaveValue("写到一半的偏好");
+  await button(page, "保存设置").click();
+  await expect(page.getByRole("status")).toContainText("已保存");
+});
+
+test("事项开着时断开过，接上后没读到列表或详情，页面不会被换掉", async ({ page, site }) => {
+  test.setTimeout(60000);
+  const { mission } = await site.post("/api/v1/missions", { title: "核对发布清单", goal: "核对发布清单" });
+  await page.goto(site.origin + "/missions/" + mission.ID);
+  await login(page, site);
+  const chats = button(page, "相关对话");
+  await chats.click();
+  for (const path of ["/api/v1/missions", "/api/v1/missions/" + mission.ID]) {
+    await cutAndFail(page, site, path, 2);
+    await expect(chats).toHaveAttribute("aria-pressed", "true");
+  }
 });
