@@ -450,3 +450,29 @@ export function harnessShortFromSender(senderId?: string, fallback?: string): st
   if (s.includes("pi")) return "pi";
   return fallback || "";
 }
+
+/**
+ * A turn that ends without a reply (an error or an interruption) leaves its
+ * tool runs unattached. Place each one before the first message that came
+ * after it, so the feed stays in time order. Runs newer than every message
+ * belong to the current turn at the tail. Hub writes both timestamps.
+ */
+export function placeLooseRuns<T extends { started_at?: string }>(
+  runs: T[],
+  messages: { ID: string; CreatedAt: string }[],
+): { before: Map<string, T[]>; tail: T[] } {
+  const times = messages.map((m) => Date.parse(m.CreatedAt));
+  const before = new Map<string, T[]>();
+  const tail: T[] = [];
+  for (const run of runs) {
+    const t = Date.parse(run.started_at ?? "");
+    const i = Number.isNaN(t) ? -1 : times.findIndex((at) => at > t);
+    if (i < 0) {
+      tail.push(run);
+      continue;
+    }
+    const id = messages[i].ID;
+    before.set(id, [...(before.get(id) ?? []), run]);
+  }
+  return { before, tail };
+}

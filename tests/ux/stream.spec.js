@@ -143,6 +143,43 @@ test("流式会话切换不会串内容，中断后保留已完成的文字和�
   await expect(page.locator("[data-live-activity]")).toHaveCount(0);
 });
 
+// A turn that ends without a reply keeps its tool runs where they happened.
+// Later turns on the same session must not pull them below newer messages.
+test("中断的一轮留在原位，之后的继续按时间往下排", async ({ page }) => {
+  await start(page);
+  await expect(group(page).first()).toContainText("正在执行");
+  await page.getByRole("button", { name: "中断执行" }).click();
+  const notice = page.locator("[data-system-notice]");
+  await expect(notice).toHaveCount(1);
+  await expect(page.locator("[data-live-activity]")).toHaveCount(0);
+  for (const prompt of ["继续", "再继续"]) {
+    await page.locator("textarea:visible").fill(prompt);
+    await page.getByRole("button", { name: "发送消息" }).click();
+    await expect(page.locator("[data-turn-answer]").last()).toContainText(
+      "ack: " + prompt,
+    );
+  }
+  const feed = async () => {
+    const items = page.locator(
+      "[data-user-message], [data-turn-progress], [data-trace-disclosure], [data-system-notice], [data-turn-answer]",
+    );
+    await expect(items).toHaveCount(8);
+    await expect(items.nth(0)).toContainText("请检查项目");
+    await expect(items.nth(1)).toHaveText("我先检查项目目录。");
+    await expect(items.nth(2)).toContainText(/失败|已中断/);
+    await expect(items.nth(3)).toHaveAttribute("data-system-notice");
+    await expect(items.nth(4)).toHaveText("继续");
+    await expect(items.nth(5)).toContainText("ack: 继续");
+    await expect(items.nth(6)).toHaveText("再继续");
+    await expect(items.nth(7)).toContainText("ack: 再继续");
+    await expect(page.locator("[data-live-activity]")).toHaveCount(0);
+  };
+  await feed();
+  await capture(page, "interrupted-then-continued");
+  await page.reload();
+  await feed();
+});
+
 test("先读到已保存的回答、后收到结束事件时同一段只显示一次", async ({
   page,
 }) => {

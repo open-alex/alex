@@ -28,6 +28,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  Fragment,
   useCallback,
   useEffect,
   useMemo,
@@ -42,6 +43,7 @@ import { useLocation, useParams, useSearch } from "wouter";
 import {
   api,
   normalizePermissionMode,
+  type MessageInfo,
   type PermissionMode,
   type ToolRunSummary,
 } from "@/api/client";
@@ -57,6 +59,7 @@ import { ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
 import {
   extractDeltaBlock,
   harnessShortFromSender,
+  placeLooseRuns,
   sanitizeDisplayText,
 } from "@/components/chat/chatUtils";
 import { TurnTimeline } from "@/components/chat/LiveExecutionTimeline";
@@ -543,16 +546,22 @@ export function ChatPage() {
     return { toolRunsByMsgId: byMsg, unattachedPersistedRuns: loose };
   }, [persistedToolRuns]);
 
+  const looseRuns = useMemo(
+    () => placeLooseRuns(unattachedPersistedRuns, msgs),
+    [unattachedPersistedRuns, msgs],
+  );
+
   const activeLiveSteps = useMemo(() => {
+    const placed = new Set([...looseRuns.before.values()].flat().map((r) => r.id));
     const merged = new Map<string, ToolRunSummary>();
-    for (const r of unattachedPersistedRuns) {
+    for (const r of looseRuns.tail) {
       merged.set(r.id ?? `${r.tool}-${r.started_at}`, r);
     }
     for (const [k, v] of Object.entries(liveTools)) {
-      if (!persistedToolRuns.some(t => t.id === k && t.message_id)) merged.set(k, v);
+      if (!placed.has(k) && !persistedToolRuns.some(t => t.id === k && t.message_id)) merged.set(k, v);
     }
     return Array.from(merged.values());
-  }, [unattachedPersistedRuns, liveTools, persistedToolRuns]);
+  }, [looseRuns, liveTools, persistedToolRuns]);
 
   useLayoutEffect(() => {
     followTail.current = !replyID;
@@ -613,6 +622,125 @@ export function ChatPage() {
     },
     [detachMut],
   );
+
+  const renderMessage = (m: MessageInfo) => {
+    if (m.Recalled) {
+      return (
+        <div
+          key={m.ID}
+          className="inline-flex items-center gap-2 self-start rounded-lg border border-dashed border-[var(--border-strong)] px-3 py-1.5 text-[12px] italic text-[var(--ink-3)]"
+        >
+          <Ban className="size-3.5 shrink-0" strokeWidth={1.75} />
+          <span>该飞书消息已撤回 · 正文已隐藏</span>
+        </div>
+      );
+    }
+
+    if (m.SenderType === "user") {
+      return (
+        <div key={m.ID} className="flex flex-col items-end gap-2">
+          {m.Attachments && m.Attachments.length > 0 && (
+            <MessageAttachments attachments={m.Attachments} align="end" />
+          )}
+          {m.Content && <UserMessageBubble content={m.Content} />}
+        </div>
+      );
+    }
+
+    if (m.SenderType === "system") {
+      const isOrphanMsg =
+        m.SenderID === "hub" &&
+        /会话因.*中断|outcome_unknown|槽位已释放/.test(m.Content);
+      if (isOrphanMsg) {
+        if (isOrphan) return null;
+        return (
+          <div
+            key={m.ID}
+            data-historical-interrupt
+            className="flex items-center gap-3 py-1 text-[11.5px] text-[var(--ink-3)]"
+          >
+            <span className="h-px flex-1 bg-[var(--hairline)]" />
+            <span>上一轮执行因服务重启或断连中断</span>
+            <span className="h-px flex-1 bg-[var(--hairline)]" />
+          </div>
+        );
+      }
+      return (
+        <Card key={m.ID} className="p-3" data-system-notice>
+          <div className="flex items-start gap-2.5 text-[13px]">
+            <AlertCircle
+              className="mt-0.5 size-4 shrink-0 text-[var(--ink-3)]"
+              strokeWidth={1.75}
+            />
+            <div className="min-w-0 flex-1 break-words text-[12.5px] text-[var(--ink-2)]">
+              {sanitizeDisplayText(m.Content)}
+            </div>
+          </div>
+        </Card>
+      );
+    }
+
+    const senderHarness = harnessShortFromSender(m.SenderID, sess?.Harness);
+    const senderLabel =
+      HARNESS_DISPLAY[senderHarness]?.label || m.SenderID || m.SenderType;
+    const stepRuns = toolRunsByMsgId.get(m.ID) ?? [];
+
+    return (
+      <div key={m.ID} id={"reply-"+m.ID} className={"group flex min-w-0 flex-col gap-2"+(m.ID===replyID?" rounded-lg bg-[var(--working-soft)] p-3":"")}>
+        {m.ID===replyID&&<span className="text-[12px] text-[var(--working-fg)]">本次执行结果</span>}
+        <div className="flex items-center gap-2 text-[12px] text-[var(--ink-3)]">
+          <ExecutorLogo executor={senderHarness} size="xs" variant="glyph" />
+          <span className="font-medium text-[var(--ink-2)]">{senderLabel}</span>
+          {m.Truncated && (
+            <Badge size="sm" tone="warning">
+              报告已截断 ≤4000 tok
+            </Badge>
+          )}
+          {m.Content && (
+            <div className="ml-auto opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 max-md:opacity-100">
+              <AssistantCopyButton text={m.Content} />
+            </div>
+          )}
+        </div>
+
+        <TurnTimeline steps={stepRuns} answer={m.Content} expanded={expandedGroups}
+          onToggle={toggleGroup} onOpenDiff={handleOpenDiff} />
+
+        {m.Attachments && m.Attachments.length > 0 && (
+          <MessageAttachments attachments={m.Attachments} align="start" />
+        )}
+
+        {m.Truncated && m.TranscriptRef && (
+          <div>
+            <button
+              type="button"
+              onClick={() =>
+                setExpandedTrunc((prev) => ({ ...prev, [m.ID]: !prev[m.ID] }))
+              }
+              className="flex w-full items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-[12px] text-[var(--ink-2)] hover:bg-[var(--fill)]"
+            >
+              <span className="truncate font-mono text-[11px]">
+                完整记录引用: {m.TranscriptRef}
+              </span>
+              {expandedTrunc[m.ID] ? (
+                <ChevronUp className="size-3.5" strokeWidth={1.75} />
+              ) : (
+                <ChevronDown className="size-3.5" strokeWidth={1.75} />
+              )}
+            </button>
+            {expandedTrunc[m.ID] && (
+              <WrappableCodeBlock
+                code={m.TranscriptRef}
+                language="bash"
+                filename="transcript_ref"
+                defaultWrap
+              />
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div
@@ -945,124 +1073,15 @@ export function ChatPage() {
                     </Card>
                   )}
 
-                  {msgs.map((m) => {
-                    if (m.Recalled) {
-                      return (
-                        <div
-                          key={m.ID}
-                          className="inline-flex items-center gap-2 self-start rounded-lg border border-dashed border-[var(--border-strong)] px-3 py-1.5 text-[12px] italic text-[var(--ink-3)]"
-                        >
-                          <Ban className="size-3.5 shrink-0" strokeWidth={1.75} />
-                          <span>该飞书消息已撤回 · 正文已隐藏</span>
-                        </div>
-                      );
-                    }
-
-                    if (m.SenderType === "user") {
-                      return (
-                        <div key={m.ID} className="flex flex-col items-end gap-2">
-                          {m.Attachments && m.Attachments.length > 0 && (
-                            <MessageAttachments attachments={m.Attachments} align="end" />
-                          )}
-                          {m.Content && <UserMessageBubble content={m.Content} />}
-                        </div>
-                      );
-                    }
-
-                    if (m.SenderType === "system") {
-                      const isOrphanMsg =
-                        m.SenderID === "hub" &&
-                        /会话因.*中断|outcome_unknown|槽位已释放/.test(m.Content);
-                      if (isOrphanMsg) {
-                        if (isOrphan) return null;
-                        return (
-                          <div
-                            key={m.ID}
-                            data-historical-interrupt
-                            className="flex items-center gap-3 py-1 text-[11.5px] text-[var(--ink-3)]"
-                          >
-                            <span className="h-px flex-1 bg-[var(--hairline)]" />
-                            <span>上一轮执行因服务重启或断连中断</span>
-                            <span className="h-px flex-1 bg-[var(--hairline)]" />
-                          </div>
-                        );
-                      }
-                      return (
-                        <Card key={m.ID} className="p-3">
-                          <div className="flex items-start gap-2.5 text-[13px]">
-                            <AlertCircle
-                              className="mt-0.5 size-4 shrink-0 text-[var(--ink-3)]"
-                              strokeWidth={1.75}
-                            />
-                            <div className="min-w-0 flex-1 break-words text-[12.5px] text-[var(--ink-2)]">
-                              {sanitizeDisplayText(m.Content)}
-                            </div>
-                          </div>
-                        </Card>
-                      );
-                    }
-
-                    const senderHarness = harnessShortFromSender(m.SenderID, sess?.Harness);
-                    const senderLabel =
-                      HARNESS_DISPLAY[senderHarness]?.label || m.SenderID || m.SenderType;
-                    const stepRuns = toolRunsByMsgId.get(m.ID) ?? [];
-
-                    return (
-                      <div key={m.ID} id={"reply-"+m.ID} className={"group flex min-w-0 flex-col gap-2"+(m.ID===replyID?" rounded-lg bg-[var(--working-soft)] p-3":"")}>
-                        {m.ID===replyID&&<span className="text-[12px] text-[var(--working-fg)]">本次执行结果</span>}
-                        <div className="flex items-center gap-2 text-[12px] text-[var(--ink-3)]">
-                          <ExecutorLogo executor={senderHarness} size="xs" variant="glyph" />
-                          <span className="font-medium text-[var(--ink-2)]">{senderLabel}</span>
-                          {m.Truncated && (
-                            <Badge size="sm" tone="warning">
-                              报告已截断 ≤4000 tok
-                            </Badge>
-                          )}
-                          {m.Content && (
-                            <div className="ml-auto opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 max-md:opacity-100">
-                              <AssistantCopyButton text={m.Content} />
-                            </div>
-                          )}
-                        </div>
-
-                        <TurnTimeline steps={stepRuns} answer={m.Content} expanded={expandedGroups}
+                  {msgs.map((m) => (
+                    <Fragment key={m.ID}>
+                      {looseRuns.before.has(m.ID) && (
+                        <TurnTimeline steps={looseRuns.before.get(m.ID)!} answer="" expanded={expandedGroups}
                           onToggle={toggleGroup} onOpenDiff={handleOpenDiff} />
-
-                        {m.Attachments && m.Attachments.length > 0 && (
-                          <MessageAttachments attachments={m.Attachments} align="start" />
-                        )}
-
-                        {m.Truncated && m.TranscriptRef && (
-                          <div>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setExpandedTrunc((prev) => ({ ...prev, [m.ID]: !prev[m.ID] }))
-                              }
-                              className="flex w-full items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-[12px] text-[var(--ink-2)] hover:bg-[var(--fill)]"
-                            >
-                              <span className="truncate font-mono text-[11px]">
-                                完整记录引用: {m.TranscriptRef}
-                              </span>
-                              {expandedTrunc[m.ID] ? (
-                                <ChevronUp className="size-3.5" strokeWidth={1.75} />
-                              ) : (
-                                <ChevronDown className="size-3.5" strokeWidth={1.75} />
-                              )}
-                            </button>
-                            {expandedTrunc[m.ID] && (
-                              <WrappableCodeBlock
-                                code={m.TranscriptRef}
-                                language="bash"
-                                filename="transcript_ref"
-                                defaultWrap
-                              />
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
+                      )}
+                      {renderMessage(m)}
+                    </Fragment>
+                  ))}
 
                   {(isRunning || liveDraft || activeLiveSteps.length > 0) && (
                     <TurnTimeline steps={activeLiveSteps} answer={liveDraft} expanded={expandedGroups}
