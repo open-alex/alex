@@ -47,16 +47,17 @@ type Config struct {
 // Hub coordinates routing, slot scheduling, sessions, approvals, mission revisions,
 // MCPGateway enforcement, and WSS control plane for registered Nodes.
 type Hub struct {
-	native  nativeControl
-	scanMu  sync.Mutex
-	store   *store.Store
-	vault   *store.Vault
-	slots   *SlotManager
-	gateway *MCPGateway
-	nodes   *NodeHub
-	circuit *CircuitBreaker
-	bus     *EventBus
-	cfg     Config
+	native     nativeControl
+	classifier classifierState
+	scanMu     sync.Mutex
+	store      *store.Store
+	vault      *store.Vault
+	slots      *SlotManager
+	gateway    *MCPGateway
+	nodes      *NodeHub
+	circuit    *CircuitBreaker
+	bus        *EventBus
+	cfg        Config
 
 	mu                   sync.Mutex
 	settingsMu           sync.Mutex
@@ -340,7 +341,8 @@ type SendRequest struct {
 	coordinator          bool
 	observedProject      store.HostedProject
 	coalesceKey          string
-	feishuQuoted         bool                  // an explicit parent takes precedence over implicit DM continuity
+	quoted               []string              // messages the owner replied to, nearest first, by external id
+	newTopic             bool                  // "/new"
 	missionItemID        string                // only assigned by the serialized mission dispatcher
 	Isolation            string                `json:"isolation,omitempty"`
 	ownerBinding         string                // trusted connector metadata, not a request field
@@ -393,6 +395,7 @@ type SendResult struct {
 	RouteConfidence float64            `json:"route_confidence,omitempty"`
 	StatusText      string             `json:"status_text,omitempty"`
 	Notice          string             `json:"notice,omitempty"` // why the turn runs in a new session
+	Asking          *RouteQuestion     `json:"asking,omitempty"` // Alex does not know what is meant and has done nothing yet
 }
 
 func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
@@ -839,7 +842,7 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 		return SendResult{}, err
 	}
 
-	if inputMsg.SenderType == "user" && mainAssistant && req.missionItemID == "" && req.executorSwitchReason == "" && !req.feishuQuoted {
+	if inputMsg.SenderType == "user" && mainAssistant && req.missionItemID == "" && req.executorSwitchReason == "" && len(req.quoted) == 0 {
 		proof := ""
 		if extensionOwner {
 			proof = "web"
@@ -1815,29 +1818,7 @@ func (h *Hub) Handler() http.Handler {
 		writeJSON(w, http.StatusOK, res)
 	})
 
-	mux.HandleFunc("/api/v1/router/config", func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method {
-		case http.MethodGet:
-			writeJSON(w, http.StatusOK, h.GetRouterConfig(r.Context()))
-		case http.MethodPatch, http.MethodPut:
-			var body struct {
-				domain.RouterConfig
-				APIKey string `json:"api_key"`
-			}
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-				http.Error(w, "invalid json", http.StatusBadRequest)
-				return
-			}
-			saved, err := h.UpdateRouterConfig(r.Context(), body.RouterConfig, body.APIKey)
-			if err != nil {
-				http.Error(w, err.Error(), http.StatusBadRequest)
-				return
-			}
-			writeJSON(w, http.StatusOK, saved)
-		default:
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		}
-	})
+	routeHandlers(h, mux)
 
 	mux.HandleFunc("/api/v1/sessions/", func(w http.ResponseWriter, r *http.Request) {
 		path := strings.TrimPrefix(r.URL.Path, "/api/v1/sessions/")
@@ -1949,6 +1930,7 @@ func (h *Hub) Handler() http.Handler {
 				"live_draft_id":       draft.ID,
 				"live_draft_revision": draft.Revision,
 				"stop_note":           stopNote(r.Context(), h, tid),
+				"routes":              routesIn(r.Context(), h, tid),
 			}
 			if h.ownerWorkspace(r) && h.localProfileAllowed(r.Context(), th) {
 				if report, err := h.coverageReport(r.Context(), tid); err == nil && report != "" {

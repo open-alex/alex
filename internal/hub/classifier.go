@@ -1,0 +1,400 @@
+package hub
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/open-alex/alex/internal/decide"
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/store"
+)
+
+// Classifier is the tier below the four that work: it only picks between
+// options Alex gives it. No conversation or task can be put on it, so it is
+// kept apart from them. It is off until the owner turns it on.
+type Classifier struct {
+	On         bool                  `json:"on"`
+	Candidates []ClassifierCandidate `json:"candidates"`
+}
+
+// ClassifierCandidate is an executor with a model, or an address.
+type ClassifierCandidate struct {
+	domain.ModelCandidate
+	Endpoint string           `json:"endpoint,omitempty"`
+	Trial    *ClassifierTrial `json:"trial,omitempty"`
+
+	// For the page. Never taken from it and not kept.
+	HasKey bool   `json:"has_key,omitempty"`
+	Reach  string `json:"reach,omitempty"`
+}
+
+// ClassifierTrial is how a candidate did on the twenty built-in sentences.
+type ClassifierTrial struct {
+	At         time.Time `json:"at"`
+	Right      int       `json:"right"`
+	Of         int       `json:"of"`
+	WrongStops int       `json:"wrong_stops"`
+	MS         int64     `json:"ms"` // the middle one
+	Problem    string    `json:"problem,omitempty"`
+}
+
+type classifierState struct {
+	mu   sync.Mutex // guards the setting, which a trial changes too
+	slow map[string]time.Time
+}
+
+const (
+	classifierKey    = "classifier"
+	addressPatience  = 5 * time.Second
+	executorPatience = 15 * time.Second
+)
+
+// id names what answers. A trial counts for that and not for its successor.
+func (c ClassifierCandidate) id() string {
+	return domain.ComputeHash(c.Endpoint, string(c.Harness), c.Model, c.Effort)
+}
+
+func (c ClassifierCandidate) label() string {
+	return cmp.Or(c.Model, map[domain.HarnessKind]string{domain.HarnessCC: "Claude", domain.HarnessCodex: "Codex"}[c.Harness], string(c.Harness), "分类器")
+}
+
+// mayStop tells whether a candidate has shown that it does not take other
+// sentences for a stop.
+func (c ClassifierCandidate) mayStop() bool {
+	return c.Trial != nil && c.Trial.Problem == "" && c.Trial.WrongStops == 0
+}
+
+// keyName binds a key to the address it was typed in for.
+func keyName(endpoint string) string {
+	u, err := url.Parse(endpoint)
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	return "CLASSIFIER_KEY " + u.Scheme + "://" + u.Host
+}
+
+func readClassifier(ctx context.Context, h *Hub) Classifier {
+	c := Classifier{Candidates: []ClassifierCandidate{}}
+	if raw, err := h.store.GetSystemState(ctx, classifierKey); err == nil {
+		_ = json.Unmarshal([]byte(raw), &c)
+	}
+	for i := range c.Candidates {
+		if at := c.Candidates[i].Endpoint; at != "" {
+			c.Candidates[i].Reach = decide.Reach(at)
+			c.Candidates[i].HasKey = h.vault != nil && h.vault.HasSecret(ctx, keyName(at))
+		}
+	}
+	return c
+}
+
+func writeClassifier(ctx context.Context, h *Hub, c Classifier) error {
+	c.Candidates = slices.Clone(c.Candidates)
+	for i := range c.Candidates {
+		c.Candidates[i].HasKey, c.Candidates[i].Reach = false, ""
+	}
+	raw, err := json.Marshal(c)
+	if err != nil {
+		return err
+	}
+	if err = h.store.SetSystemState(ctx, classifierKey, string(raw)); err == nil {
+		h.bus.Publish("tiers.updated", map[string]any{"tier_id": classifierKey})
+	}
+	return err
+}
+
+// saveClassifier takes the setting from the page. keys holds new keys by
+// address; an address without one keeps the key it has.
+func saveClassifier(ctx context.Context, h *Hub, next Classifier, keys map[string]string) (Classifier, error) {
+	h.classifier.mu.Lock()
+	defer h.classifier.mu.Unlock()
+	old := readClassifier(ctx, h)
+	if next.On && len(next.Candidates) == 0 {
+		return old, errors.New("先加一个候选，再开启")
+	}
+	clean := Classifier{On: next.On, Candidates: []ClassifierCandidate{}}
+	inUse := map[string]bool{}
+	for i, c := range next.Candidates {
+		one := ClassifierCandidate{}
+		one.Model = strings.TrimSpace(c.Model)
+		if strings.TrimSpace(c.Endpoint) != "" {
+			at, err := decide.Clean(c.Endpoint)
+			if err != nil {
+				return old, fmt.Errorf("第 %d 个候选：%w", i+1, err)
+			}
+			if one.Model == "" {
+				return old, fmt.Errorf("第 %d 个候选：还没填模型名", i+1)
+			}
+			one.Endpoint = at
+			inUse[keyName(at)] = true
+		} else {
+			one.Harness, one.Effort, one.AllowedNodeIDs = c.Harness, canonicalEffort(c.Effort), c.AllowedNodeIDs
+			if !slices.Contains([]domain.HarnessKind{domain.HarnessCC, domain.HarnessCodex}, one.Harness) {
+				return old, fmt.Errorf("第 %d 个候选：执行器只能用 Claude 或 Codex，别的做不到不带工具只答一次", i+1)
+			}
+		}
+		if slices.ContainsFunc(clean.Candidates, func(o ClassifierCandidate) bool { return o.id() == one.id() }) {
+			return old, fmt.Errorf("第 %d 个候选和前面的重复了", i+1)
+		}
+		if k := slices.IndexFunc(old.Candidates, func(o ClassifierCandidate) bool { return o.id() == one.id() }); k >= 0 {
+			one.Trial = old.Candidates[k].Trial
+		}
+		clean.Candidates = append(clean.Candidates, one)
+	}
+	for at, key := range keys {
+		if key = strings.TrimSpace(key); key == "" {
+			continue
+		}
+		cleanAt, err := decide.Clean(at)
+		if err != nil || !inUse[keyName(cleanAt)] {
+			return old, errors.New("key 对不上任何一个候选的地址")
+		}
+		if h.vault == nil {
+			return old, errors.New("加密库没有打开，key 存不了")
+		}
+		if err := h.vault.SetSecret(ctx, keyName(cleanAt), classifierKey, key); err != nil {
+			return old, err
+		}
+	}
+	if err := writeClassifier(ctx, h, clean); err != nil {
+		return old, err
+	}
+	// The key of an address that is gone has nothing left to open.
+	for _, c := range old.Candidates {
+		if name := keyName(c.Endpoint); c.HasKey && !inUse[name] {
+			if err := h.vault.DeleteSecret(ctx, name); err != nil {
+				return old, err
+			}
+		}
+	}
+	return readClassifier(ctx, h), nil
+}
+
+type verdict struct {
+	decide.Answer
+	by      ClassifierCandidate
+	took    time.Duration
+	skipped string // what earlier candidates failed with
+}
+
+// choose goes through the candidates until one answers. Its answer counts,
+// however unsure. ask gets whether that candidate may be offered stops.
+func choose(ctx context.Context, h *Hub, c Classifier, ask func(stops bool) decide.Question) (verdict, error) {
+	from := h.now()
+	var skipped []string
+	for _, cand := range c.Candidates {
+		h.classifier.mu.Lock()
+		rests := h.now().Before(h.classifier.slow[cand.id()])
+		h.classifier.mu.Unlock()
+		if rests {
+			skipped = append(skipped, cand.label()+"：刚才太慢，先跳过")
+			continue
+		}
+		began := time.Now()
+		a, err := askCandidate(ctx, h, cand, ask(cand.mayStop()))
+		if err == nil {
+			return verdict{a, cand, h.now().Sub(from), strings.Join(skipped, "；")}, nil
+		}
+		if ctx.Err() != nil {
+			return verdict{}, ctx.Err()
+		}
+		skipped = append(skipped, cand.label()+"："+err.Error())
+		// One that is down says so at once. One that hangs would hold up every sentence.
+		if time.Since(began) > 2*time.Second {
+			h.classifier.mu.Lock()
+			if h.classifier.slow == nil {
+				h.classifier.slow = map[string]time.Time{}
+			}
+			h.classifier.slow[cand.id()] = h.now().Add(time.Minute)
+			h.classifier.mu.Unlock()
+		}
+	}
+	return verdict{skipped: strings.Join(skipped, "；"), took: h.now().Sub(from)}, errors.New(strings.Join(skipped, "；"))
+}
+
+func askCandidate(ctx context.Context, h *Hub, c ClassifierCandidate, q decide.Question) (decide.Answer, error) {
+	if c.Endpoint != "" {
+		ctx, cancel := context.WithTimeout(ctx, addressPatience)
+		defer cancel()
+		e := decide.Endpoint{URL: c.Endpoint, Model: c.Model}
+		if c.HasKey {
+			key, _, err := h.vault.GetSecret(ctx, keyName(c.Endpoint))
+			if err != nil {
+				return decide.Answer{}, errors.New("key 读不出来，请重新填")
+			}
+			e.Key = key
+		}
+		return e.Ask(ctx, q)
+	}
+	node, err := nodeForQuestion(ctx, h, c)
+	if err != nil {
+		return decide.Answer{}, err
+	}
+	raw, err := h.nodes.callRPC(ctx, node, protocol.MethodAskOnce, protocol.AskOnceParams{Harness: c.Harness, Model: c.Model, Effort: c.Effort, Prompt: decide.Prompt(q)}, executorPatience)
+	if err != nil {
+		var said *protocol.WireError
+		if errors.As(err, &said) {
+			err = errors.New(said.Message)
+		}
+		return decide.Answer{}, err
+	}
+	var got protocol.AskOnceResult
+	if err = json.Unmarshal(raw, &got); err != nil {
+		return decide.Answer{}, err
+	}
+	_ = h.store.RecordUsage(ctx, domain.UsageEvent{SessionID: classifierKey, NodeID: node, Harness: c.Harness, Model: cmp.Or(got.Model, c.Model),
+		InputTokens: got.Input, CachedInputTokens: got.Cached, OutputTokens: got.Output})
+	a, err := decide.Read(q, got.Text)
+	a.Input, a.Cached, a.Output = got.Input, got.Cached, got.Output
+	return a, err
+}
+
+func nodeForQuestion(ctx context.Context, h *Hub, c ClassifierCandidate) (domain.NodeID, error) {
+	nodes, err := h.store.ListNodes(ctx)
+	if err != nil {
+		return "", err
+	}
+	first := h.GetRuntimeConfig(ctx).DefaultNode
+	nodes = slices.DeleteFunc(nodes, func(n domain.Node) bool {
+		named := func(id domain.NodeID) bool { return id == n.ID || id == domain.NodeID(n.Name) }
+		return len(c.AllowedNodeIDs) > 0 && !slices.ContainsFunc(c.AllowedNodeIDs, named) || h.circuit != nil && h.circuit.IsBlocked(n.ID, c.Harness)
+	})
+	for i := range nodes {
+		if first != "" && (nodes[i].Name == first || string(nodes[i].ID) == first) {
+			nodes[i].ActiveSlots = -1
+		}
+	}
+	n, err := SelectNodeForTask(nodes, h.nodes.IsOnline, SelectionRequest{Harness: c.Harness})
+	if err != nil {
+		return "", errors.New("没有在线的设备能用它")
+	}
+	return n.ID, nil
+}
+
+// tryClassifier runs the built-in sentences on one candidate and keeps the result.
+func tryClassifier(ctx context.Context, h *Hub, id string) (Classifier, error) {
+	c := readClassifier(ctx, h)
+	k := slices.IndexFunc(c.Candidates, func(o ClassifierCandidate) bool { return o.id() == id })
+	if k < 0 {
+		return c, errors.New("这个候选还没保存")
+	}
+	cand := c.Candidates[k]
+	cases := slices.DeleteFunc(decide.Cases(), func(c decide.Case) bool { return !c.Try })
+	// Executors run one process each. An address may be a single model on this
+	// machine, and two questions at once would make it look slow.
+	workers := 1
+	if cand.Endpoint == "" {
+		workers = 4
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	trial := ClassifierTrial{At: h.now(), Of: len(cases)}
+	var mu sync.Mutex
+	var took []int64
+	var all sync.WaitGroup
+	next := make(chan decide.Case, len(cases))
+	for _, one := range cases {
+		next <- one
+	}
+	close(next)
+	for range workers {
+		all.Go(func() {
+			for one := range next {
+				if ctx.Err() != nil {
+					return
+				}
+				from := time.Now()
+				a, err := askCandidate(ctx, h, cand, one.Question)
+				mu.Lock()
+				took = append(took, time.Since(from).Milliseconds())
+				switch {
+				case err != nil && a.Choice == "" && trial.Problem == "":
+					trial.Problem = err.Error()
+					cancel()
+				case err == nil && one.Right(a):
+					trial.Right++
+				case err == nil && one.StopsWrongly(a):
+					trial.WrongStops++
+				}
+				mu.Unlock()
+			}
+		})
+	}
+	all.Wait()
+	slices.Sort(took)
+	trial.MS = took[len(took)/2]
+
+	h.classifier.mu.Lock()
+	defer h.classifier.mu.Unlock()
+	ctx = context.WithoutCancel(ctx)
+	c = readClassifier(ctx, h) // it may have been edited meanwhile
+	for i := range c.Candidates {
+		if c.Candidates[i].id() == id {
+			c.Candidates[i].Trial = &trial
+			delete(h.classifier.slow, id)
+			return c, writeClassifier(ctx, h, c)
+		}
+	}
+	return c, errors.New("这个候选刚才被改掉了，结果没有保存")
+}
+
+// talks puts conversations into the words the sentences were measured with.
+func talks(ctx context.Context, h *Hub, places []place) []decide.Talk {
+	out := make([]decide.Talk, 0, len(places))
+	for i, p := range places {
+		t := decide.Talk{ID: fmt.Sprintf("T%d", i+1), Title: plainLabel(cleanThreadTitle(p.Title), 60), Status: standing(h.now(), p), Running: p.running}
+		msgs, _ := h.store.ListMessages(ctx, p.ID, 12)
+		for _, m := range slices.Backward(msgs) {
+			text := func() string {
+				return shorten(strings.Join(strings.Fields(store.RedactAndBoundPreview(cleanThreadTitle(m.Content), 1200)), " "), 160)
+			}
+			switch {
+			case m.Recalled:
+			case m.SenderType == "user" && t.LastUser == "":
+				t.LastUser = text()
+			case m.SenderType == "assistant" && t.LastAssistant == "":
+				t.LastAssistant = text()
+			}
+		}
+		out = append(out, t)
+	}
+	return out
+}
+
+func standing(now time.Time, p place) string {
+	since := now.Sub(p.UpdatedAt)
+	ago := "刚刚"
+	switch day := now.Local().YearDay() - p.UpdatedAt.Local().YearDay(); {
+	case since >= 48*time.Hour:
+		ago = fmt.Sprintf("%d 天前", int(since.Hours()/24))
+	case since >= 12*time.Hour && day != 0:
+		ago = "昨天"
+	case since >= time.Hour:
+		ago = fmt.Sprintf("%d 小时前", int(since.Hours()))
+	case since >= time.Minute:
+		ago = fmt.Sprintf("%d 分钟前", int(since.Minutes()))
+	}
+	switch p.Status {
+	case "waiting_approval":
+		return "停在等本人审批"
+	case "failed":
+		return ago + "失败"
+	case "interrupted":
+		return ago + "被本人停下"
+	}
+	if p.running {
+		if since < time.Minute {
+			return "正在跑"
+		}
+		return fmt.Sprintf("正在跑 %d 分钟", int(since.Minutes()))
+	}
+	return ago + "答完"
+}

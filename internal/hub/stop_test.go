@@ -31,6 +31,7 @@ type stopDevice struct {
 	url     string
 	refuse  string        // the device's own reason for not stopping
 	ignores bool          // an older device program never answers a stop
+	hears   bool          // takes words for a turn that runs
 	looksUp chan struct{} // holds back what it finds in a directory
 
 	mu   sync.Mutex
@@ -108,6 +109,7 @@ func (d *stopDevice) read(c *websocket.Conn, ready chan struct{}) {
 				d.send(protocol.WireMessage{ID: msg.ID, Result: msg.Params}, nil)
 			}()
 			continue
+		case msg.Method == protocol.MethodSteerTurn && d.hears:
 		case msg.Method != protocol.MethodInterruptTurn:
 			reply = protocol.WireMessage{ID: msg.ID, Error: &protocol.WireError{Code: -32601, Message: "not here"}}
 		case d.ignores:

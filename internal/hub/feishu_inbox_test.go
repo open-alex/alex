@@ -426,7 +426,7 @@ func TestFeishuSaysWhenQueuedWorkCouldNotStart(t *testing.T) {
 			}
 			say("om_first", "整理值班手册")
 			first := nextDispatch(t, cmds)
-			if res := say("om_queued", "新任务，把发布说明写好"); !res.Queued {
+			if res := say("om_queued", "/new 把发布说明写好"); !res.Queued {
 				t.Fatalf("wrong fixture: %+v", res)
 			}
 			if entry.restarted {

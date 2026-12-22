@@ -259,7 +259,7 @@ func (h *Hub) knowledgePatrolHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "巡检未完成，请检查索引与原文后重试", http.StatusServiceUnavailable)
 			return
 		}
-		result.Classifier = h.classifier(ctx)
+		result.Classifier = onThisMachine(ctx, h)
 		writeJSON(w, http.StatusOK, result)
 		return
 	}
@@ -270,7 +270,7 @@ func (h *Hub) knowledgePatrolHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "无法读取维护记录", http.StatusServiceUnavailable)
 		return
 	}
-	s.Classifier = h.classifier(ctx)
+	s.Classifier = onThisMachine(ctx, h)
 	switch r.Method {
 	case http.MethodGet:
 	case http.MethodPatch:

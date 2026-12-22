@@ -556,28 +556,6 @@ type Trigger struct {
 	LastRunAt       *time.Time `json:"last_run_at,omitempty"`
 }
 
-// RouterConfig configures the single-entry Intake Router (heuristic | jev | openai_small).
-// Secret API keys are NEVER stored in RouterConfig; they live in AES Vault.
-type RouterConfig struct {
-	Backend             string  `json:"backend"` // "heuristic" | "jev" | "openai_small"
-	Endpoint            string  `json:"endpoint,omitempty"`
-	Model               string  `json:"model,omitempty"`
-	ConfidenceThreshold float64 `json:"confidence_threshold,omitempty"`
-	TimeoutMS           int     `json:"timeout_ms,omitempty"`
-	HasAPIKey           bool    `json:"has_api_key,omitempty"`
-}
-
-// RouteDecision captures how the Intake Router classified a user message.
-type RouteDecision struct {
-	Action     string    `json:"action"` // "new_session" | "append_warm" | "steer_running" | "status_reply" | "stopped"
-	ThreadID   ThreadID  `json:"thread_id,omitempty"`
-	Confidence float64   `json:"confidence"`
-	Backend    string    `json:"backend"`
-	Reason     string    `json:"reason"`
-	StatusText string    `json:"status_text,omitempty"`
-	DecidedAt  time.Time `json:"decided_at"`
-}
-
 // FeishuConfig configures the Feishu IM Connector.
 type FeishuConfig struct {
 	Enabled         bool     `json:"enabled"`

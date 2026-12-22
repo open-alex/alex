@@ -95,7 +95,7 @@ func TestFeishuScopedGroupDispatch(t *testing.T) {
 	if err := h.store.SetChatTrustDomain(ctx, r.ChatID, "ext:oc_public", []string{"alex_ping"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.HandleFeishuInbound(ctx, FeishuInboundEvent{MessageID: "om_2", ChatType: "group", ChatID: "oc_public", MsgType: "text", SenderID: "ou_owner", Text: "新任务：新话题", IsMention: true}); err != nil {
+	if _, err := h.HandleFeishuInbound(ctx, FeishuInboundEvent{MessageID: "om_2", ChatType: "group", ChatID: "oc_public", MsgType: "text", SenderID: "ou_owner", Text: "/new 新话题", IsMention: true}); err != nil {
 		t.Fatal(err)
 	}
 	if got := call("alex_im_search", `{"query":"release"}`); got.Allowed {

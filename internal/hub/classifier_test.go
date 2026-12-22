@@ -1,0 +1,838 @@
+package hub
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
+
+	"github.com/open-alex/alex/internal/decide"
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
+)
+
+// decider is a decision service that answers what a test tells it to. Until
+// then it knows the right answers to the built-in sentences.
+type decider struct {
+	url string
+
+	mu    sync.Mutex
+	pick  func(means map[string]string) (string, float64)
+	down  bool
+	hang  chan struct{}
+	asked []map[string]string // the options of each question
+	state []string
+	keys  []string
+}
+
+func newDecider(t *testing.T) *decider {
+	t.Helper()
+	d := &decider{}
+	right := map[string]string{}
+	for _, c := range decide.Cases() {
+		state, _ := json.MarshalIndent(c.State, "", " ")
+		right[string(state)] = c.Want[0]
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var q struct {
+			State     string `json:"state"`
+			Questions map[string]struct {
+				Criteria map[string]string `json:"criteria"`
+			} `json:"questions"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&q); err != nil {
+			t.Error(err)
+		}
+		means := q.Questions["act"].Criteria
+		d.mu.Lock()
+		d.asked, d.state, d.keys = append(d.asked, means), append(d.state, q.State), append(d.keys, r.Header.Get("Authorization"))
+		pick, down, hang := d.pick, d.down, d.hang
+		d.mu.Unlock()
+		if hang != nil {
+			select {
+			case <-hang:
+			case <-r.Context().Done():
+			}
+		}
+		if down {
+			http.Error(w, q.State, http.StatusBadGateway)
+			return
+		}
+		choice, sure := right[q.State], 0.99
+		if pick != nil {
+			choice, sure = pick(means)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"answers": map[string]any{"act": map[string]any{
+			"choice": choice, "confidence": sure, "probabilities": map[string]float64{choice: sure}}}, "usage": map[string]int{"input_tokens": 700}})
+	}))
+	t.Cleanup(srv.Close)
+	d.url = srv.URL + "/v1/systemone"
+	return d
+}
+
+// says makes every following question come out the same. about narrows the
+// option to the conversation with that title.
+func (d *decider) says(verb, about string, sure float64) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.pick = func(means map[string]string) (string, float64) {
+		for id, m := range means {
+			if about != "" && strings.HasPrefix(id, verb+"_T") && strings.HasSuffix(m, about) {
+				return id, sure
+			}
+		}
+		return verb, sure
+	}
+}
+
+func (d *decider) questions() []map[string]string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return slices.Clone(d.asked)
+}
+
+func (d *decider) candidate() map[string]any {
+	return map[string]any{"endpoint": d.url, "model": "test-model"}
+}
+
+// rest lets the nth turn come to its end.
+func (d *stopDevice) rest(n int) protocol.DispatchCommandParams {
+	d.t.Helper()
+	cmd := d.dispatched(n)
+	d.event(cmd.SessionID, protocol.EventSessionCompleted, ending(cmd, map[string]any{}))
+	return cmd
+}
+
+func setClassifier(t *testing.T, h *Hub, on bool, keys map[string]string, candidates ...map[string]any) classifierView {
+	t.Helper()
+	w := webCall(t, h, "PUT", "/api/v1/classifier", map[string]any{"on": on, "candidates": candidates, "keys": keys}, nil)
+	var v classifierView
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &v) != nil {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	return v
+}
+
+func tried(t *testing.T, h *Hub, id string) classifierView {
+	t.Helper()
+	w := webCall(t, h, "POST", "/api/v1/classifier/"+id+"/try", nil, nil)
+	var v classifierView
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &v) != nil {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	return v
+}
+
+// sorted turns the classifier on with a candidate that passed its trial.
+func sorted(t *testing.T, h *Hub) *decider {
+	t.Helper()
+	d := newDecider(t)
+	v := setClassifier(t, h, true, nil, d.candidate())
+	v = tried(t, h, v.Candidates[0].ID)
+	if got := v.Candidates[0].Trial; got == nil || got.Right != 20 || got.Of != 20 || got.WrongStops != 0 || got.Problem != "" {
+		t.Fatalf("trial: %+v", got)
+	}
+	d.mu.Lock()
+	d.asked, d.state, d.keys = nil, nil, nil
+	d.mu.Unlock()
+	return d
+}
+
+func recentRoute(t *testing.T, h *Hub) routeView {
+	t.Helper()
+	v := viewClassifier(t.Context(), h, readClassifier(t.Context(), h))
+	if len(v.Recent) == 0 {
+		t.Fatal("no record of the choice")
+	}
+	return v.Recent[0]
+}
+
+func TestClassifierStartsOff(t *testing.T) {
+	h, mac := ownerDesk(t)
+	w := webCall(t, h, "GET", "/api/v1/classifier", nil, nil)
+	if got := strings.TrimSpace(w.Body.String()); got != `{"on":false,"candidates":[],"recent":[]}` {
+		t.Fatal(got)
+	}
+	d := newDecider(t)
+	setClassifier(t, h, false, nil, d.candidate())
+	chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
+	mac.dispatched(1)
+	if res := sayOnWeb(viaLocal)(t, h, "", "再加一节交接"); res.RouteAction != "new_session" || res.RouteBackend != byRule {
+		t.Fatalf("%+v", res)
+	}
+	if n := len(d.questions()); n != 0 {
+		t.Fatalf("asked %d times while off", n)
+	}
+	if v := setClassifierErr(t, h, map[string]any{"on": true}); !strings.Contains(v, "先加一个候选") {
+		t.Fatal(v)
+	}
+}
+
+func setClassifierErr(t *testing.T, h *Hub, body map[string]any) string {
+	t.Helper()
+	w := webCall(t, h, "PUT", "/api/v1/classifier", body, nil)
+	if w.Code != 400 {
+		t.Fatalf("accepted: %d %s", w.Code, w.Body)
+	}
+	return w.Body.String()
+}
+
+// No tier takes the classifier and the classifier takes no work, so nothing the
+// owner asks for can end up on a model that only picks options.
+func TestClassifierDoesNoWork(t *testing.T) {
+	h, _ := ownerDesk(t)
+	sorted(t, h)
+	if tiers := h.GetModelTiers(t.Context()); slices.ContainsFunc(tiers, func(m domain.ModelTier) bool { return m.ID == classifierKey }) {
+		t.Fatalf("%+v", tiers)
+	}
+	for name, one := range map[string]map[string]any{
+		"没有模型名":       {"endpoint": "http://127.0.0.1:1/v1/systemone"},
+		"不能只答一次的执行器":  {"harness": "pi", "model": "x"},
+		"没有加密的外部地址":   {"endpoint": "http://example.org/v1/systemone", "model": "x"},
+		"地址没有写到接口":    {"endpoint": "https://example.org", "model": "x"},
+		"地址里带着用户名和密码": {"endpoint": "https://a:b@example.org/v1/systemone", "model": "x"},
+	} {
+		if got := setClassifierErr(t, h, map[string]any{"on": true, "candidates": []any{one}}); !strings.Contains(got, "第 1 个候选") {
+			t.Errorf("%s: %s", name, got)
+		}
+	}
+	if c := readClassifier(t.Context(), h); !c.On || len(c.Candidates) != 1 {
+		t.Fatalf("a refused change was kept: %+v", c)
+	}
+}
+
+func TestClassifierDecidesWhereASentenceGoes(t *testing.T) {
+	for name, tell := range ownerEntries {
+		t.Run(name, func(t *testing.T) {
+			h, mac := ownerDesk(t)
+			d := sorted(t, h)
+			a := chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
+			mac.rest(1)
+			b := chat(t, h, "核对发布清单", map[string]string{"harness": "cc"})
+			running := mac.dispatched(2)
+
+			// Not to the one used last.
+			d.says(decide.Say, "整理值班手册", 0.9)
+			if res := tell(t, h, "", "再加一节交接"); res.ThreadID != a.ThreadID || res.RouteBackend != "test-model" || res.RouteConfidence != 0.9 {
+				t.Fatalf("%+v", res)
+			}
+			mac.rest(3)
+			if got := recentRoute(t, h); got.Choice != decide.Say || got.Title != "整理值班手册" || got.By != "test-model" || got.Asked {
+				t.Fatalf("%+v", got)
+			}
+			if raw, _ := json.Marshal(recentRoute(t, h)); strings.Contains(string(raw), "再加一节交接") {
+				t.Fatal("the record repeats what was said")
+			}
+			d.says(decide.New, "", 0.9)
+			c := tell(t, h, "", "翻译一段话")
+			if c.ThreadID == a.ThreadID || c.ThreadID == b.ThreadID || c.RouteAction != "new_session" {
+				t.Fatalf("%+v", c)
+			}
+			if n := mac.count(protocol.MethodInterruptTurn); n != 0 {
+				t.Fatalf("%d were stopped", n)
+			}
+			d.says(decide.Stop, "核对发布清单", 0.97)
+			if res := tell(t, h, "", "清单那个别弄了"); res.ThreadID != b.ThreadID || res.RouteAction != "stopped" || !strings.Contains(res.StatusText, "核对发布清单") {
+				t.Fatalf("%+v", res)
+			}
+			if p := mac.stopped(1); p.SessionID != running.SessionID {
+				t.Fatalf("stopped %s, want %s", p.SessionID, running.SessionID)
+			}
+		})
+	}
+}
+
+func TestClassifierStopsEverythingWhenTold(t *testing.T) {
+	h, mac := ownerDesk(t)
+	d := sorted(t, h)
+	a := chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
+	b := chat(t, h, "核对发布清单", map[string]string{"harness": "cc"})
+	mac.dispatched(2)
+	d.says(decide.StopAll, "", 0.99)
+	res := sayInFeishu(t, h, "", "都先停了吧")
+	if res.RouteAction != "stopped" || !strings.Contains(res.StatusText, "整理值班手册") || !strings.Contains(res.StatusText, "核对发布清单") {
+		t.Fatalf("%+v", res)
+	}
+	mac.stopped(2)
+	for _, id := range []domain.ThreadID{a.ThreadID, b.ThreadID} {
+		if v := openThread(t, h, id); !strings.Contains(v.said(), "都先停了吧") {
+			t.Errorf("%s does not say why it stopped", v.Thread.Title)
+		}
+	}
+}
+
+// Ending work by mistake costs more than a tap, so a model has to show first
+// that it does not take other sentences for a stop.
+func TestClassifierMayStopOnlyAfterItsTrial(t *testing.T) {
+	h, mac := ownerDesk(t)
+	d := newDecider(t)
+	v := setClassifier(t, h, true, nil, d.candidate())
+	chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
+	mac.dispatched(1)
+	stops := func() bool {
+		d.says(decide.New, "", 0.9)
+		sayOnWeb(viaLocal)(t, h, "", "翻译一段话")
+		asked := d.questions()
+		return slices.ContainsFunc(slices.Sorted(mapKeys(asked[len(asked)-1])), func(id string) bool { return strings.HasPrefix(id, decide.Stop+"_") })
+	}
+	if stops() {
+		t.Fatal("offered a stop to a model nobody tried")
+	}
+	// It takes everything for a stop.
+	d.mu.Lock()
+	d.pick = func(means map[string]string) (string, float64) {
+		for id := range means {
+			if strings.HasPrefix(id, decide.Stop+"_T") {
+				return id, 1
+			}
+		}
+		return decide.New, 1
+	}
+	d.mu.Unlock()
+	if got := tried(t, h, v.Candidates[0].ID).Candidates[0].Trial; got.WrongStops == 0 {
+		t.Fatalf("%+v", got)
+	}
+	if stops() {
+		t.Fatal("offered a stop to a model that stops wrongly")
+	}
+	d.mu.Lock()
+	d.pick = nil
+	d.mu.Unlock()
+	tried(t, h, v.Candidates[0].ID)
+	if !stops() {
+		t.Fatal("never offers a stop")
+	}
+	// The result is that model's own.
+	other := d.candidate()
+	other["model"] = "another"
+	if v = setClassifier(t, h, true, nil, other); v.Candidates[0].Trial != nil {
+		t.Fatal("another model inherited the trial")
+	}
+}
+
+func mapKeys(m map[string]string) func(func(string) bool) {
+	return func(yield func(string) bool) {
+		for k := range m {
+			if !yield(k) {
+				return
+			}
+		}
+	}
+}
+
+// Whatever is wrong with the classifier, a sentence still arrives.
+func TestClassifierDownMeansTheFixedRule(t *testing.T) {
+	h, mac := ownerDesk(t)
+	bad, good := newDecider(t), newDecider(t)
+	second := good.candidate()
+	second["model"] = "second"
+	setClassifier(t, h, true, nil, bad.candidate(), second)
+	a := sayInFeishu(t, h, "", "整理值班手册")
+	mac.rest(1)
+	b := chat(t, h, "核对发布清单", map[string]string{"harness": "cc"})
+	mac.rest(2)
+	turns := 2
+	tell := func(want domain.ThreadID, by string) routeView {
+		t.Helper()
+		if res := sayInFeishu(t, h, "", "再加一节交接"); res.ThreadID != want || res.RouteBackend != by {
+			t.Fatalf("%+v", res)
+		}
+		turns++
+		mac.rest(turns)
+		return recentRoute(t, h)
+	}
+	good.says(decide.Say, "整理值班手册", 0.9)
+	bad.says("say_T99", "", 1)
+	if got := tell(a.ThreadID, "second"); !strings.Contains(got.Skipped, "选了没给的选项") {
+		t.Fatalf("%+v", got)
+	}
+	bad.mu.Lock()
+	bad.down = true
+	bad.mu.Unlock()
+	got := tell(a.ThreadID, "second")
+	if !strings.Contains(got.Skipped, "502") || strings.Contains(got.Skipped, "交接") {
+		t.Fatalf("%+v", got)
+	}
+	good.mu.Lock()
+	good.down = true
+	good.mu.Unlock()
+	// Then the chat goes on where it was, not in what was used last on the page.
+	chat(t, h, "再看一眼清单", map[string]string{"harness": "cc", "thread_id": string(b.ThreadID)})
+	turns++
+	mac.rest(turns)
+	if got = tell(a.ThreadID, byRule); !strings.Contains(got.Skipped, "second") {
+		t.Fatalf("%+v", got)
+	}
+	if res := sayOnWeb(viaLocal)(t, h, "", "再加一节交接"); res.RouteAction != "new_session" || res.RouteBackend != byRule {
+		t.Fatalf("%+v", res)
+	}
+}
+
+// A service that hangs holds up one sentence and not every one after it.
+func TestClassifierThatHangsIsLeftAloneForAWhile(t *testing.T) {
+	h, mac := ownerDesk(t)
+	now := time.Now()
+	h.SetClock(func() time.Time { return now })
+	d := newDecider(t)
+	stuck := make(chan struct{})
+	t.Cleanup(func() { close(stuck) })
+	d.hang = stuck
+	setClassifier(t, h, true, nil, d.candidate())
+	chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
+	mac.dispatched(1)
+	tell := func(want int) {
+		t.Helper()
+		if res := sayOnWeb(viaLocal)(t, h, "", "翻译一段话"); res.RouteBackend != byRule {
+			t.Fatalf("%+v", res)
+		}
+		if n := len(d.questions()); n != want {
+			t.Fatalf("asked %d times, want %d", n, want)
+		}
+	}
+	tell(1)
+	if got := recentRoute(t, h); !strings.Contains(got.Skipped, "没有在时限内回答") {
+		t.Fatalf("%+v", got)
+	}
+	tell(1)
+	now = now.Add(2 * time.Minute)
+	d.mu.Lock()
+	d.down, d.hang = true, nil
+	d.mu.Unlock()
+	tell(2)
+}
+
+func waitingOnPage(t *testing.T, h *Hub, via func(*http.Request)) []RouteQuestion {
+	t.Helper()
+	var list []RouteQuestion
+	w := webCall(t, h, "GET", "/api/v1/routes/waiting", nil, via)
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &list) != nil {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	return list
+}
+
+func labelled(t *testing.T, q *RouteQuestion, label string) string {
+	t.Helper()
+	for _, o := range q.Options {
+		if o.Label == label {
+			return o.Choice
+		}
+	}
+	t.Fatalf("no %q in %+v", label, q.Options)
+	return ""
+}
+
+func pick(t *testing.T, h *Hub, id, choice string, via func(*http.Request)) (int, string) {
+	t.Helper()
+	w := webCall(t, h, "POST", "/api/v1/routes/"+id+"/pick", map[string]string{"choice": choice}, via)
+	return w.Code, w.Body.String()
+}
+
+// Unsure, Alex does nothing and asks. The sentence is not lost meanwhile.
+func TestUnsureClassifierAsksTheOwner(t *testing.T) {
+	for name, via := range map[string]func(*http.Request){"本机": viaLocal, "域名": viaDomain} {
+		t.Run(name, func(t *testing.T) {
+			h, mac := ownerDesk(t)
+			d := sorted(t, h)
+			chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
+			chat(t, h, "核对发布清单", map[string]string{"harness": "cc"})
+			mac.dispatched(2)
+			// Sure enough for anything but a stop.
+			d.says(decide.Stop, "整理值班手册", 0.9)
+			res := sayOnWeb(via)(t, h, "", "别弄了")
+			if res.RouteAction != "ask" || res.Asking == nil || res.ThreadID != "" || !strings.Contains(res.StatusText, "都没有停") {
+				t.Fatalf("%+v", res)
+			}
+			stop := labelled(t, res.Asking, "停掉「整理值班手册」")
+			labelled(t, res.Asking, "停掉「核对发布清单」")
+			labelled(t, res.Asking, "2 件全部停下")
+			labelled(t, res.Asking, "接着说「整理值班手册」")
+			labelled(t, res.Asking, "当成一件新的事")
+			if list := waitingOnPage(t, h, via); len(list) != 1 || list[0].ID != res.Asking.ID || list[0].Said != "别弄了" {
+				t.Fatalf("after a reload: %+v", list)
+			}
+			if n := mac.count(protocol.MethodInterruptTurn) + mac.count(protocol.MethodDispatchCommand); n != 2 {
+				t.Fatalf("did something before the owner chose: %d", n)
+			}
+			if code, body := pick(t, h, res.Asking.ID, decide.StopAll+"x", via); code != 409 || !strings.Contains(body, "没有这个选项") {
+				t.Fatalf("%d %s", code, body)
+			}
+			// Two taps, one stop.
+			var all sync.WaitGroup
+			codes := make([]int, 2)
+			for i := range codes {
+				all.Go(func() { codes[i], _ = pick(t, h, res.Asking.ID, stop, via) })
+			}
+			all.Wait()
+			slices.Sort(codes)
+			if !slices.Equal(codes, []int{200, 409}) {
+				t.Fatal(codes)
+			}
+			mac.stopped(1)
+			if list := waitingOnPage(t, h, via); len(list) != 0 {
+				t.Fatalf("still asks: %+v", list)
+			}
+			if got := recentRoute(t, h); got.Choice != decide.Stop || got.Picked != decide.Stop || got.Asked {
+				t.Fatalf("%+v", got)
+			}
+			time.Sleep(50 * time.Millisecond)
+			if n := mac.count(protocol.MethodInterruptTurn); n != 1 {
+				t.Fatalf("stopped %d", n)
+			}
+		})
+	}
+}
+
+func TestOnlyTheOwnerPicks(t *testing.T) {
+	h, mac := ownerDesk(t)
+	d := sorted(t, h)
+	chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
+	mac.dispatched(1)
+	d.says(decide.Say, "整理值班手册", 0.4)
+	q := sayOnWeb(viaLocal)(t, h, "", "再加一节交接").Asking
+	other := func(r *http.Request) {
+		r.RemoteAddr = remotePeer
+		r.Header.Set("Authorization", "Bearer ops-token")
+	}
+	if _, err := h.UpsertPrincipal(t.Context(), Principal{ID: "owner", Role: RoleOwner}, Principal{ID: "ops", Role: RoleCollaborator, TokenHash: HashPrincipalToken("ops-token")}); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := pick(t, h, q.ID, decide.New, other); code == 200 {
+		t.Fatal("somebody else chose")
+	}
+	if w := webCall(t, h, "GET", "/api/v1/routes/waiting", nil, other); strings.Contains(w.Body.String(), "交接") {
+		t.Fatal("somebody else reads what waits")
+	}
+	// The owner drops it.
+	if code, body := pick(t, h, q.ID, "", viaLocal); code != 200 || !strings.Contains(body, "dropped") {
+		t.Fatalf("%d %s", code, body)
+	}
+	if len(waitingOnPage(t, h, viaLocal)) != 0 || mac.count(protocol.MethodDispatchCommand) != 1 {
+		t.Fatal("dropped words went on")
+	}
+}
+
+// A choice that cannot be carried out leaves the question where it was.
+func TestPickThatFailsCanBeRepeated(t *testing.T) {
+	h, mac := ownerDesk(t)
+	d := sorted(t, h)
+	res := chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
+	mac.rest(1)
+	d.says(decide.Say, "整理值班手册", 0.4)
+	q := sayOnWeb(viaLocal)(t, h, "", "再加一节交接").Asking
+	mac.drop()
+	say := labelled(t, q, "接着说「整理值班手册」")
+	if code, body := pick(t, h, q.ID, say, viaLocal); code != 409 {
+		t.Fatalf("%d %s", code, body)
+	}
+	if list := waitingOnPage(t, h, viaLocal); len(list) != 1 {
+		t.Fatalf("%+v", list)
+	}
+	mac.connect()
+	if code, body := pick(t, h, q.ID, say, viaLocal); code != 200 {
+		t.Fatalf("%d %s", code, body)
+	}
+	if next := mac.dispatched(2); next.ThreadID != res.ThreadID || next.UserPrompt != "再加一节交接" {
+		t.Fatalf("%+v", next)
+	}
+}
+
+func tapRoute(t *testing.T, h *Hub, who, id, choice string) *callback.CardActionTriggerResponse {
+	t.Helper()
+	resp, err := h.handleFeishuCardAction(t.Context(), &callback.CardActionTriggerEvent{Event: &callback.CardActionTriggerRequest{
+		Operator: &callback.Operator{OpenID: who},
+		Action:   &callback.CallBackAction{Value: map[string]any{"action": "route", "route": id, "choice": choice}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp
+}
+
+func TestUnsureClassifierAsksInFeishu(t *testing.T) {
+	h, mac, mock := feishuDesk(t)
+	if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}}, "is_default": true}, nil); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	d := sorted(t, h)
+	work := tellFeishu(t, h, "om_work", "整理值班手册")
+	cmd := mac.dispatched(1)
+	mac.event(cmd.SessionID, protocol.EventSessionStarted, map[string]any{"command_id": cmd.CommandID, "cli_session_ref": "cli-1"})
+	mac.event(cmd.SessionID, protocol.EventSessionCompleted, ending(cmd, map[string]any{}))
+	d.says(decide.Say, "整理值班手册", 0.5)
+	res := tellFeishu(t, h, "om_vague", "再加一节交接")
+	say := labelled(t, res.Asking, "接着说「整理值班手册」")
+	cards, _ := mock.repliesTo("om_vague")
+	if len(cards) != 1 || !strings.Contains(cards[0], "接着说「整理值班手册」") || !strings.Contains(cards[0], res.Asking.ID) {
+		t.Fatalf("%q", cards)
+	}
+	if again := tellFeishu(t, h, "om_vague", "再加一节交接"); again.Asking != nil {
+		t.Fatalf("asked twice about one message: %+v", again)
+	}
+	if resp := tapRoute(t, h, "ou_intruder", res.Asking.ID, say); resp.Toast == nil || resp.Toast.Type != "error" {
+		t.Fatalf("somebody else chose: %+v", resp)
+	}
+	if n := mac.count(protocol.MethodDispatchCommand); n != 1 {
+		t.Fatalf("began before the owner chose: %d", n)
+	}
+	resp := tapRoute(t, h, "ou_owner", res.Asking.ID, say)
+	if raw, _ := json.Marshal(resp.Card); !strings.Contains(string(raw), "你选了：接着说「整理值班手册」") {
+		t.Fatalf("%s %+v", raw, resp.Toast)
+	}
+	next := mac.dispatched(2)
+	if next.ThreadID != work.ThreadID || next.ResumeRef != "cli-1" || next.UserPrompt != "再加一节交接" {
+		t.Fatalf("%+v", next)
+	}
+	if resp = tapRoute(t, h, "ou_owner", res.Asking.ID, say); resp.Toast == nil || !strings.Contains(resp.Toast.Content, "已经处理过") {
+		t.Fatalf("%+v", resp)
+	}
+	// Its answer appears under the message, next to the question.
+	mac.event(next.SessionID, protocol.EventAssistantMessage, map[string]any{"text": "交接一节写好了"})
+	mac.event(next.SessionID, protocol.EventSessionCompleted, ending(next, map[string]any{}))
+	waitForCondition(t, 5*time.Second, func() bool {
+		for _, c := range mock.snapshotCalls() {
+			if strings.Contains(c.Body, "交接一节写好了") {
+				return true
+			}
+		}
+		return false
+	}, "the answer in Feishu")
+	if n := mac.count(protocol.MethodDispatchCommand); n != 2 {
+		t.Fatalf("%d turns", n)
+	}
+}
+
+// Others in a group neither get their words sorted nor can they stop anything.
+func TestClassifierHearsOnlyTheOwner(t *testing.T) {
+	h, mac := ownerDesk(t)
+	d := sorted(t, h)
+	openFeishuGroup(t, h, "oc_ops")
+	chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
+	mac.dispatched(1)
+	d.says(decide.StopAll, "", 1)
+	for i, ev := range []FeishuInboundEvent{
+		{ChatID: "oc_ops", ChatType: "group", SenderID: "ou_colleague", Text: "都停了吧", IsMention: true},
+		{ChatID: "oc_ops", ChatType: "group", SenderID: "ou_owner", Text: "都停了吧", IsMention: true, ownerBinding: feishuOwnerBinding(h.GetFeishuConfig(t.Context()))},
+		{ChatID: "oc_dm", ChatType: "p2p", SenderID: "ou_owner", Text: "都停了吧"}, // not proven to be the owner
+	} {
+		ev.MessageID, ev.MsgType = string(rune('a'+i)), "text"
+		if _, err := h.HandleFeishuInbound(t.Context(), ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := h.IntakeSend(t.Context(), SendRequest{Channel: "trigger", ExternalChatID: "trigger:x", Prompt: "都停了吧", Tier: "workhorse"}); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(d.questions()); n != 0 || mac.count(protocol.MethodInterruptTurn) != 0 {
+		t.Fatalf("asked %d times", n)
+	}
+}
+
+// What the owner points at needs no guess, so no model hears it.
+func TestPointingBeatsTheClassifier(t *testing.T) {
+	h, mac, mock := feishuDesk(t)
+	if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}}, "is_default": true}, nil); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	d := sorted(t, h)
+	d.says(decide.New, "", 1)
+	a := tellFeishu(t, h, "om_a", "/new 整理值班手册")
+	mac.rest(1)
+	b := tellFeishu(t, h, "om_b", "/new 核对发布清单")
+	mac.rest(2)
+	if a.ThreadID == b.ThreadID {
+		t.Fatal("/new went on in the old conversation")
+	}
+	if v := openThread(t, h, b.ThreadID); strings.Contains(v.said(), "/new") {
+		t.Fatalf("the command reached the model: %s", v.said())
+	}
+	// A reply to Alex's card about the older one. Feishu names the card, and the
+	// card names the message it answers.
+	mock.mu.Lock()
+	mock.byID = map[string]map[string]any{"om_card": {"message_id": "om_card", "parent_id": "om_a", "chat_id": "oc_dm", "msg_type": "interactive", "body": map[string]any{"content": `{"text":"写好了"}`}}}
+	mock.mu.Unlock()
+	res, err := h.HandleFeishuInbound(t.Context(), FeishuInboundEvent{MessageID: "om_q", ParentID: "om_card", ChatID: "oc_dm", ChatType: "p2p", SenderID: "ou_owner", MsgType: "text", Text: "再加一节交接",
+		ownerBinding: feishuOwnerBinding(h.GetFeishuConfig(t.Context()))})
+	if err != nil || res.ThreadID != a.ThreadID || res.RouteBackend != byOwner {
+		t.Fatalf("%+v %v", res, err)
+	}
+	mac.rest(3)
+	if res = sayOnWeb(viaLocal)(t, h, "", "看下 "+string(b.ThreadID)+" 写完没有"); res.ThreadID != b.ThreadID {
+		t.Fatalf("%+v", res)
+	}
+	mac.rest(4)
+	if n := len(d.questions()); n != 0 {
+		t.Fatalf("asked %d times", n)
+	}
+	// Alone, it counts for one message.
+	if res = tellFeishu(t, h, "om_new", "/new"); res.SessionID != "" || !strings.Contains(res.StatusText, "下一句话会新开") {
+		t.Fatalf("%+v", res)
+	}
+	setClassifier(t, h, false, nil)
+	c := tellFeishu(t, h, "om_c", "翻译一段话")
+	mac.rest(5)
+	if c.ThreadID == a.ThreadID || c.ThreadID == b.ThreadID {
+		t.Fatal("/new was forgotten")
+	}
+	if res = tellFeishu(t, h, "om_d", "再短一点"); res.ThreadID != c.ThreadID {
+		t.Fatalf("%+v", res)
+	}
+}
+
+func move(t *testing.T, h *Hub, id string, to domain.ThreadID) (int, SendResult, string) {
+	t.Helper()
+	w := webCall(t, h, "POST", "/api/v1/routes/"+id+"/move", map[string]any{"thread_id": to}, viaLocal)
+	var res SendResult
+	_ = json.Unmarshal(w.Body.Bytes(), &res)
+	return w.Code, res, w.Body.String()
+}
+
+type routedView struct {
+	Routes map[domain.MessageID]struct {
+		ID      string          `json:"id"`
+		By      string          `json:"by"`
+		MovedTo domain.ThreadID `json:"moved_to"`
+	} `json:"routes"`
+}
+
+func routeOf(t *testing.T, h *Hub, tid domain.ThreadID, text string) string {
+	t.Helper()
+	w := webCall(t, h, "GET", "/api/v1/threads/"+string(tid), nil, nil)
+	var v routedView
+	if err := json.Unmarshal(w.Body.Bytes(), &v); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range messagesIn(t, h, tid) {
+		if m.Content == text {
+			return v.Routes[m.ID].ID
+		}
+	}
+	t.Fatalf("%q is not in the conversation", text)
+	return ""
+}
+
+func TestWronglySortedSentenceIsMoved(t *testing.T) {
+	h, mac := ownerDesk(t)
+	d := sorted(t, h)
+	a := chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
+	mac.rest(1)
+	b := chat(t, h, "核对发布清单", map[string]string{"harness": "cc"})
+	mac.rest(2)
+	d.says(decide.Say, "整理值班手册", 0.9)
+	sayOnWeb(viaLocal)(t, h, "", "把日期补全")
+	wrong := mac.dispatched(3)
+	id := routeOf(t, h, a.ThreadID, "把日期补全")
+	if code, _, body := move(t, h, id, a.ThreadID); code != 409 || !strings.Contains(body, "就在这条对话里") {
+		t.Fatalf("%d %s", code, body)
+	}
+	code, res, body := move(t, h, id, b.ThreadID)
+	if code != 200 || res.ThreadID != b.ThreadID {
+		t.Fatalf("%d %s", code, body)
+	}
+	if cmd := mac.dispatched(4); cmd.ThreadID != b.ThreadID || cmd.UserPrompt != "把日期补全" {
+		t.Fatalf("%+v", cmd)
+	}
+	// The turn it began in the wrong place ends, and that place says why.
+	if p := mac.stopped(1); p.SessionID != wrong.SessionID {
+		t.Fatalf("stopped %s", p.SessionID)
+	}
+	if v := openThread(t, h, a.ThreadID); !strings.Contains(v.said(), "这句话改到了[核对发布清单](/c/"+string(b.ThreadID)+")") {
+		t.Fatal(v.said())
+	}
+	if code, _, body = move(t, h, id, ""); code != 409 || !strings.Contains(body, "已经改过一次") {
+		t.Fatalf("%d %s", code, body)
+	}
+	if code, res, body = move(t, h, routeOf(t, h, b.ThreadID, "把日期补全"), ""); code != 200 || res.ThreadID == a.ThreadID || res.ThreadID == b.ThreadID {
+		t.Fatalf("%d %s", code, body)
+	}
+}
+
+// Moving a word out of work that began before it must not end that work.
+func TestMovingASentenceLeavesEarlierWorkAlone(t *testing.T) {
+	h, mac := ownerDesk(t)
+	mac.hears = true
+	d := sorted(t, h)
+	a := chat(t, h, "整理值班手册", nil)
+	mac.dispatched(1)
+	d.says(decide.Say, "整理值班手册", 0.9)
+	sayOnWeb(viaLocal)(t, h, "", "把日期补全")
+	if code, _, body := move(t, h, routeOf(t, h, a.ThreadID, "把日期补全"), ""); code != 200 {
+		t.Fatalf("%d %s", code, body)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if n := mac.count(protocol.MethodInterruptTurn); n != 0 {
+		t.Fatalf("stopped %d", n)
+	}
+	if v := openThread(t, h, a.ThreadID); !strings.Contains(v.said(), "仍在继续") {
+		t.Fatal(v.said())
+	}
+}
+
+// A key goes to the address it was typed in for, and never back to the page.
+func TestClassifierKeyStaysWithItsAddress(t *testing.T) {
+	h, mac := ownerDesk(t)
+	d, other := newDecider(t), newDecider(t)
+	const key = "sk-secret-value"
+	v := setClassifier(t, h, true, map[string]string{d.url: key}, d.candidate())
+	if !v.Candidates[0].HasKey {
+		t.Fatal("key not kept")
+	}
+	page := webCall(t, h, "GET", "/api/v1/classifier", nil, nil).Body.String()
+	raw, _ := h.store.GetSystemState(t.Context(), classifierKey)
+	if strings.Contains(page+raw, key) {
+		t.Fatal("the key left the vault")
+	}
+	chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
+	mac.dispatched(1)
+	used := func(d *decider) string {
+		d.says(decide.New, "", 0.9)
+		sayOnWeb(viaLocal)(t, h, "", "翻译一段话")
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		return d.keys[len(d.keys)-1]
+	}
+	if got := used(d); got != "Bearer "+key {
+		t.Fatalf("%q", got)
+	}
+	if v = setClassifier(t, h, true, nil, d.candidate(), other.candidate()); !v.Candidates[0].HasKey || v.Candidates[1].HasKey {
+		t.Fatalf("%+v", v.Candidates)
+	}
+	setClassifier(t, h, true, nil, other.candidate())
+	if got := used(other); got != "" {
+		t.Fatalf("the key went to another address: %q", got)
+	}
+	if v = setClassifier(t, h, true, nil, d.candidate()); v.Candidates[0].HasKey {
+		t.Fatal("a removed address kept its key")
+	}
+	if got := setClassifierErr(t, h, map[string]any{"on": true, "candidates": []any{d.candidate()}, "keys": map[string]string{other.url: key}}); strings.Contains(got, key) || !strings.Contains(got, "对不上") {
+		t.Fatal(got)
+	}
+}
+
+// A trigger goes on in its own conversation, whatever else sounds like it.
+func TestTriggerGoesOnWithItsOwnConversation(t *testing.T) {
+	h, mac := ownerDesk(t)
+	fire := func(id string) SendResult {
+		t.Helper()
+		res, err := h.IntakeSend(t.Context(), SendRequest{Channel: "trigger", ExternalChatID: id, Prompt: "巡检服务", Tier: "workhorse"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	a := fire("trigger:a")
+	mac.rest(1)
+	b := fire("trigger:b")
+	mac.rest(2)
+	chat(t, h, "巡检服务", map[string]string{"harness": "cc"})
+	mac.dispatched(3)
+	if again := fire("trigger:a"); a.ThreadID == b.ThreadID || again.ThreadID != a.ThreadID {
+		t.Fatalf("%s %s %s", a.ThreadID, b.ThreadID, again.ThreadID)
+	}
+}

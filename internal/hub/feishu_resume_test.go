@@ -48,34 +48,32 @@ func seedWarmDM(t *testing.T, h *Hub, status domain.SessionStatus, age time.Dura
 	return th, sess
 }
 
+// Without a classifier nobody guesses from the words. A private chat goes on
+// with its latest conversation for a day, and everything else starts anew.
 func TestFeishuWarmDMContinuity(t *testing.T) {
+	const here = "oc_previous"
 	for _, tc := range []struct {
-		name                              string
-		status                            domain.SessionStatus
-		age                               time.Duration
-		chat, kind, topic, prompt, action string
+		name              string
+		status            domain.SessionStatus
+		age               time.Duration
+		chat, kind, topic string
+		prompt, action    string
 	}{
-		{"prior_release_after_85_minutes", domain.SessionCompleted, 85 * time.Minute, "oc_previous", "p2p", "", "你好", "append_warm"},
-		{"web_to_feishu_long_follow_up", domain.SessionCompleted, time.Minute, "oc_previous", "p2p", "", "接着说，刚才网页给的新回执是什么？只答回执，不调工具。", "append_warm"},
-		{"reference_to_previous", domain.SessionCompleted, time.Minute, "oc_previous", "p2p", "", "刚才那份清单里，第二项应该怎么执行？", "append_warm"},
-		{"explicit_new_topic", domain.SessionCompleted, time.Minute, "oc_previous", "p2p", "", "新话题：接着说我们的部署安排", "new_session"},
-		{"long_follow_up_another_chat", domain.SessionCompleted, time.Minute, "oc_other", "p2p", "", "接着说，刚才网页给的新回执是什么？只答回执，不调工具。", "new_session"},
-		{"unrelated_long", domain.SessionCompleted, time.Minute, "oc_previous", "p2p", "", "继续教育平台的招生简章请整理成一份正式摘要。", "new_session"},
-		{"follow_up", domain.SessionInterrupted, time.Minute, "oc_previous", "p2p", "", "那接下来呢？", "append_warm"},
-		{"continue_after_error", domain.SessionFailed, time.Minute, "oc_previous", "p2p", "", "继续", "append_warm"},
-		{"continue_after_limit", domain.SessionPausedQuota, time.Minute, "oc_previous", "p2p", "", "继续", "append_warm"},
+		{"after_85_minutes", domain.SessionCompleted, 85 * time.Minute, here, "p2p", "", "你好", "append_warm"},
+		{"words_do_not_matter", domain.SessionCompleted, time.Minute, here, "p2p", "", "新任务：继续教育平台的招生简章请整理成一份正式摘要", "append_warm"},
+		{"after_a_stop", domain.SessionInterrupted, time.Minute, here, "p2p", "", "那接下来呢？", "append_warm"},
+		{"after_an_error", domain.SessionFailed, time.Minute, here, "p2p", "", "继续", "append_warm"},
+		{"after_a_limit", domain.SessionPausedQuota, time.Minute, here, "p2p", "", "继续", "append_warm"},
+		{"another_chat", domain.SessionCompleted, time.Minute, "oc_other", "p2p", "", "接着说，刚才网页给的新回执是什么？", "new_session"},
 		{"error_in_another_chat", domain.SessionFailed, time.Minute, "oc_other", "p2p", "", "继续", "new_session"},
-		{"same_title_different_chat", domain.SessionCompleted, time.Minute, "oc_other", "p2p", "", "hi", "new_session"},
-		{"group", domain.SessionCompleted, time.Minute, "oc_previous", "group", "", "hi", "new_session"},
-		{"other_topic", domain.SessionCompleted, time.Minute, "oc_previous", "p2p", "omt_2", "hi", "new_session"},
-		{"expired_title_exact_match", domain.SessionCompleted, 25 * time.Hour, "oc_previous", "p2p", "", "hi", "new_session"},
-		{"expired", domain.SessionCompleted, 25 * time.Hour, "oc_previous", "p2p", "", "你好", "new_session"},
-		{"detached", domain.SessionDetachedExternal, time.Minute, "oc_previous", "p2p", "", "hi", "new_session"},
-		{"uncertain", domain.SessionOutcomeUnknown, time.Minute, "oc_previous", "p2p", "", "hi", "new_session"},
-		{"approval", domain.SessionWaitingApproval, time.Minute, "oc_previous", "p2p", "", "你好", "new_session"},
-		{"status", domain.SessionCompleted, time.Minute, "oc_previous", "p2p", "", "当前进度", "status_reply"},
-		{"new_topic", domain.SessionCompleted, time.Minute, "oc_previous", "p2p", "", "新任务：hi", "new_session"},
-		{"separate_task", domain.SessionCompleted, time.Minute, "oc_previous", "p2p", "", "请把这个新项目的部署清单按环境分别列出来", "new_session"},
+		{"same_title_another_chat", domain.SessionCompleted, time.Minute, "oc_other", "p2p", "", "hi", "new_session"},
+		{"group", domain.SessionCompleted, time.Minute, here, "group", "", "hi", "new_session"},
+		{"another_topic", domain.SessionCompleted, time.Minute, here, "p2p", "omt_2", "hi", "new_session"},
+		{"expired_same_title", domain.SessionCompleted, 25 * time.Hour, here, "p2p", "", "hi", "new_session"},
+		{"expired", domain.SessionCompleted, 25 * time.Hour, here, "p2p", "", "你好", "new_session"},
+		{"detached", domain.SessionDetachedExternal, time.Minute, here, "p2p", "", "hi", "new_session"},
+		{"uncertain", domain.SessionOutcomeUnknown, time.Minute, here, "p2p", "", "hi", "new_session"},
+		{"approval", domain.SessionWaitingApproval, time.Minute, here, "p2p", "", "你好", "new_session"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h, _ := setupFeishuLiveHub(t, newMockFeishuOpenAPI(t), false)

@@ -22,6 +22,7 @@ type FeishuReplyCardInput struct {
 	WebURL       string
 	ChatType     string // "p2p" | "group" | "topic"
 	Visibility   string // "" | "owner_dm" | "shared_group" | "external_safe"
+	Buttons      []map[string]any
 }
 
 type feishuReplyCardContext struct {
@@ -316,6 +317,10 @@ func assembleFeishuReplyCard(rc feishuReplyCardContext, sections []feishuPlanned
 			"text_size": "x-small",
 			"margin":    "6px 0px 0px 0px",
 		})
+	}
+
+	if isLast && !rc.restricted {
+		elements = append(elements, rc.in.Buttons...)
 	}
 
 	if isLast && !rc.restricted && rc.footerURL != "" {

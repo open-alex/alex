@@ -1,0 +1,222 @@
+package hub
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"slices"
+
+	"github.com/open-alex/alex/internal/decide"
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/store"
+)
+
+type classifierView struct {
+	On         bool            `json:"on"`
+	Candidates []candidateView `json:"candidates"`
+	Recent     []routeView     `json:"recent"`
+}
+
+type candidateView struct {
+	ClassifierCandidate
+	ID string `json:"id"`
+}
+
+type routeView struct {
+	store.Route
+	Title string `json:"title,omitempty"`
+	Asked bool   `json:"asked,omitempty"` // still waits for the owner
+}
+
+func viewClassifier(ctx context.Context, h *Hub, c Classifier) classifierView {
+	v := classifierView{On: c.On, Candidates: []candidateView{}, Recent: []routeView{}}
+	for _, one := range c.Candidates {
+		v.Candidates = append(v.Candidates, candidateView{one, one.id()})
+	}
+	recent, _ := h.store.RecentRoutes(ctx, 20)
+	for _, r := range recent {
+		// The choice names the conversation by id, which says nothing to a reader.
+		verb, id := decide.Target(r.Choice)
+		one := routeView{Route: r, Asked: r.Waiting != ""}
+		one.Choice = verb
+		if th, err := h.store.GetThread(ctx, domain.ThreadID(id)); id != "" && err == nil {
+			one.Title = plainLabel(cleanThreadTitle(th.Title), 40)
+		}
+		one.Picked, _ = decide.Target(r.Picked)
+		v.Recent = append(v.Recent, one)
+	}
+	return v
+}
+
+// routesIn tells the page which messages of a conversation were put there by
+// Alex, and by whom, so that the owner can move a wrong one.
+func routesIn(ctx context.Context, h *Hub, tid domain.ThreadID) map[domain.MessageID]store.Route {
+	list, err := h.store.RoutesInThread(ctx, tid)
+	if err != nil {
+		return map[domain.MessageID]store.Route{}
+	}
+	return list
+}
+
+func routeHandlers(h *Hub, mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/v1/classifier", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, viewClassifier(r.Context(), h, readClassifier(r.Context(), h)))
+	})
+	mux.HandleFunc("PUT /api/v1/classifier", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Classifier
+			Keys map[string]string `json:"keys"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body); err != nil {
+			http.Error(w, "invalid json", http.StatusBadRequest)
+			return
+		}
+		saved, err := saveClassifier(r.Context(), h, body.Classifier, body.Keys)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		writeJSON(w, http.StatusOK, viewClassifier(r.Context(), h, saved))
+	})
+	mux.HandleFunc("POST /api/v1/classifier/{id}/try", func(w http.ResponseWriter, r *http.Request) {
+		// It costs a while and perhaps money, so a closed page does not waste it.
+		c, err := tryClassifier(context.WithoutCancel(r.Context()), h, r.PathValue("id"))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		writeJSON(w, http.StatusOK, viewClassifier(r.Context(), h, c))
+	})
+	mux.HandleFunc("GET /api/v1/routes/waiting", func(w http.ResponseWriter, r *http.Request) {
+		out := []RouteQuestion{}
+		if h.ownerWorkspace(r) {
+			list, err := h.store.WaitingRoutes(r.Context())
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			for _, one := range list {
+				var kept waiting
+				if json.Unmarshal([]byte(one.Waiting), &kept) == nil {
+					out = append(out, kept.Question)
+				}
+			}
+		}
+		writeJSON(w, http.StatusOK, out)
+	})
+	mux.HandleFunc("POST /api/v1/routes/{id}/pick", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Choice string `json:"choice"`
+		}
+		answerRoute(h, w, r, &body, func(ctx context.Context, binding string) (SendResult, error) {
+			res, req, err := pickRoute(ctx, h, r.PathValue("id"), body.Choice, binding)
+			if err == nil && req.feishuRoute != nil {
+				followPicked(ctx, h, req, res)
+			}
+			return res, err
+		})
+	})
+	mux.HandleFunc("POST /api/v1/routes/{id}/move", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			ThreadID domain.ThreadID `json:"thread_id"`
+		}
+		answerRoute(h, w, r, &body, func(ctx context.Context, binding string) (SendResult, error) {
+			return moveRoute(ctx, h, r.PathValue("id"), body.ThreadID, binding)
+		})
+	})
+}
+
+func answerRoute(h *Hub, w http.ResponseWriter, r *http.Request, body any, do func(context.Context, string) (SendResult, error)) {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(body); err != nil {
+		http.Error(w, "invalid json", http.StatusBadRequest)
+		return
+	}
+	var who SendRequest
+	h.identifyWebRequest(r, &who)
+	res, err := do(context.WithoutCancel(r.Context()), who.ownerBinding)
+	if err != nil {
+		http.Error(w, failureReason(r.Context(), h, err), http.StatusConflict)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+// moveRoute sends a sentence that went to the wrong conversation to another one,
+// or to a new one. What the wrong one began because of it is stopped.
+func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, binding string) (SendResult, error) {
+	if !h.verifiedOwner(ctx, binding) {
+		return SendResult{}, refusal("只有本人能改")
+	}
+	log, err := h.store.RouteByID(ctx, id)
+	if err != nil {
+		return SendResult{}, err
+	}
+	if log.MovedTo != "" {
+		return SendResult{}, refusal("这句已经改过一次了，请到新的那条对话里再改")
+	}
+	msg, err := h.store.GetMessageByExternalID(ctx, log.Message)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && (msg.Recalled || msg.SenderType != "user" || msg.ThreadID != log.ThreadID) {
+		return SendResult{}, refusal("这句话已经不在原来的对话里了")
+	}
+	if err != nil {
+		return SendResult{}, err
+	}
+	if to == msg.ThreadID {
+		return SendResult{}, refusal("它就在这条对话里")
+	}
+	was, err := h.store.GetLatestSessionByThread(ctx, msg.ThreadID)
+	if err != nil {
+		return SendResult{}, err
+	}
+	req := SendRequest{Channel: "web", ThreadID: to, Prompt: msg.Content, ownerBinding: binding, Tier: was.Tier, PermissionMode: was.PermissionMode}
+	title := "新对话"
+	if to != "" {
+		th, err := h.store.GetThread(ctx, to)
+		if err != nil {
+			return SendResult{}, err
+		}
+		last, err := h.store.GetLatestSessionByThread(ctx, to)
+		if err != nil {
+			return SendResult{}, err
+		}
+		title = plainLabel(cleanThreadTitle(th.Title), 48)
+		req.Tier, req.PermissionMode = "", last.PermissionMode
+	}
+	for _, a := range msg.Attachments {
+		req.AssetIDs = append(req.AssetIDs, a.ID)
+	}
+	next := store.Route{ID: domain.NewID("rte"), At: h.now(), Channel: "web", By: byOwner, Choice: decide.New, Sure: 1}
+	next.Message, req.ExternalMsgID = next.ID, next.ID
+	if to != "" {
+		next.Choice = decide.Say + "_" + string(to)
+	}
+	// First where it belongs. If that fails, nothing has changed.
+	res, err := h.Send(ctx, req)
+	if err != nil {
+		return res, err
+	}
+	next.ThreadID, log.MovedTo = res.ThreadID, res.ThreadID
+	if err = errors.Join(h.store.SaveRoute(ctx, next), h.store.SaveRoute(ctx, log)); err != nil {
+		return res, err
+	}
+	note := "这句话改到了[" + title + "](/c/" + string(res.ThreadID) + ")。"
+	live, err := h.store.LiveTurns(ctx, msg.ThreadID)
+	if err != nil {
+		return res, err
+	}
+	if slices.ContainsFunc(live, func(d store.Delivery) bool { return d.Item.InputID == msg.ID }) {
+		said, err := h.InterruptThread(ctx, msg.ThreadID, "moved")
+		if err != nil {
+			said = failureReason(ctx, h, err)
+		}
+		note += "因为它开始的这一轮：" + said
+	} else if len(live) > 0 {
+		note += "原来在做的事听到过这句，仍在继续；不要它了就点停止。"
+	}
+	_, err = h.store.AppendMessage(ctx, domain.Message{ChatID: msg.ChatID, ThreadID: msg.ThreadID, SenderType: "system", SenderID: "hub", Direction: "internal", Content: note})
+	h.bus.Publish("thread.updated", map[string]any{"thread_id": msg.ThreadID})
+	res.RouteAction = "moved"
+	return res, err
+}

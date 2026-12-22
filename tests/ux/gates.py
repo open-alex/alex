@@ -63,7 +63,7 @@ extra = {
     "TestPrivateWebProtectsOwner": "Alex3_PrivateWeb",
     "TestMCPGatewayRemoteFSAndDaemonEndToEnd": "RemoteFS",
     "TestDMVerifiedReplayWithStaleTitle": "VerifiedDM",
-    "TestScenariosV02/IntakeRouter_heuristic_jev_and_openai_small": "IntakeRouter",
+    "TestScenariosV02/IntakeRouter": "IntakeRouter",
     "TestGitTurnSnapshotAndUndoRef": "GitUndo",
     "TestScenariosV04Ops/SchemaV1ToV6Idempotent": "V04_Schema",
     "TestScenariosV04Ops/WireAndRESTStability": "V04_WireREST",

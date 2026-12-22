@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -42,6 +43,7 @@ type mockFeishuOpenAPI struct {
 	refuseText        string // cards that say this are turned down for their content
 	loseAnswers       bool   // takes messages in, then the connection breaks
 	botInfoFail       bool
+	byID              map[string]map[string]any // single messages that can be looked up
 	replyErrByMsgID   map[string]int
 	replyFail429Once  map[string]bool
 	reply429Fired     map[string]bool
@@ -176,6 +178,9 @@ func newMockFeishuOpenAPI(t *testing.T) *mockFeishuOpenAPI {
 			respBytes, _ := json.Marshal(map[string]any{"code": 0, "msg": "ok", "data": map[string]any{"items": items}})
 			_, _ = w.Write(respBytes)
 
+		case r.Method == http.MethodGet && m.lookUp(path.Base(r.URL.Path)) != nil:
+			_ = json.NewEncoder(w).Encode(map[string]any{"code": 0, "msg": "ok", "data": map[string]any{"items": []any{m.lookUp(path.Base(r.URL.Path))}}})
+
 		case strings.HasPrefix(r.URL.Path, "/open-apis/im/v1/messages/") && strings.HasSuffix(r.URL.Path, "/reply"):
 			parts := strings.Split(r.URL.Path, "/")
 			targetID := parts[len(parts)-2]
@@ -303,6 +308,12 @@ func newMockFeishuOpenAPI(t *testing.T) *mockFeishuOpenAPI {
 	}))
 	t.Cleanup(m.srv.Close)
 	return m
+}
+
+func (m *mockFeishuOpenAPI) lookUp(id string) map[string]any {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.byID[id]
 }
 
 func (m *mockFeishuOpenAPI) snapshotCalls() []mockFeishuCall {

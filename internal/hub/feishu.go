@@ -1111,7 +1111,7 @@ func (h *Hub) tryHandleFeishuSlashCommand(ctx context.Context, ev FeishuInboundE
 			replyMD = "可用指令：/status、/help。管理指令请在本人私聊中使用。"
 			break
 		}
-		replyMD = "**可用指令**\n- `/process [on|off]`：查看或切换过程卡片显示\n- `/status`：查看连接、节点与默认档位状态\n- `/stop`：停止当前正在执行的任务\n- `/help`：显示本帮助信息"
+		replyMD = "**可用指令**\n- `/process [on|off]`：查看或切换过程卡片显示\n- `/status`：查看连接、节点与默认档位状态\n- `/stop`：停止当前正在执行的任务\n- `/new`：新开一条对话，后面可以直接写要做的事\n- `/help`：显示本帮助信息"
 	}
 	return replyMD, failure
 }
@@ -1170,18 +1170,10 @@ func (h *Hub) HandleFeishuInbound(ctx context.Context, ev FeishuInboundEvent) (S
 		return SendResult{}, err
 	}
 	res, err := h.startFromFeishu(ctx, cfg, ev, reply)
-	switch {
-	case err != nil:
+	if err != nil {
 		res = reply.fail(ctx, cfg, ev, res, err)
-	case res.RouteAction == "stopped":
-		// "继续" picks its conversation from these rows, and what was just
-		// stopped is one. An answer about progress is not.
-		reply.link(ctx, res)
-		fallthrough
-	case res.RouteAction == "status_reply":
-		reply.say(ctx, FeishuTurnStateCompleted, res.ThreadID, res.StatusText)
-	default:
-		reply.follow(ctx, cfg, res)
+	} else {
+		reply.answer(ctx, cfg, res)
 	}
 	h.bus.Publish("feishu.inbound", map[string]any{
 		"message_id": ev.MessageID,
@@ -1225,6 +1217,17 @@ func (h *Hub) startFromFeishu(ctx context.Context, cfg domain.FeishuConfig, ev F
 	if said := feishuMentionPrefixRe.ReplaceAllString(userText, ""); said != "" {
 		userText = said
 	}
+	fresh := false
+	if ev.MsgType == "text" {
+		var alone bool
+		var err error
+		if userText, fresh, alone, err = newTopicCommand(ctx, h, ev.bot.key(ev.ChatID), userText); err != nil {
+			return SendResult{}, err
+		}
+		if alone {
+			return SendResult{RouteAction: "status_reply", StatusText: "好，你的下一句话会新开一条对话。"}, nil
+		}
+	}
 	if ev.MsgType == "audio" || ev.MsgType == "media" {
 		userText = "[飞书语音消息暂未启用 ASR 转写，请发送文字]"
 	}
@@ -1264,8 +1267,10 @@ func (h *Hub) startFromFeishu(ctx context.Context, cfg domain.FeishuConfig, ev F
 		seen[m.MessageID] = true
 		extParts = append(extParts, fmt.Sprintf("[%s%s by %s]: %s", prefix, m.MessageID, m.SenderID, text))
 	}
+	quoted := quotedKeys(ev, FeishuMessage{})
 	if ev.ParentID != "" {
 		if parent, err := client.GetMessage(ctx, ev.ParentID); err == nil {
+			quoted = quotedKeys(ev, parent)
 			addHistory(parent, "quoted ")
 			if len(extParts) > 0 {
 				coverage = "quoted_parent"
@@ -1307,7 +1312,8 @@ func (h *Hub) startFromFeishu(ctx context.Context, cfg domain.FeishuConfig, ev F
 	return h.IntakeSend(ctx, SendRequest{PersonaName: persona, AssetIDs: assets,
 		ownerBinding:   binding,
 		feishuRoute:    &reply.route,
-		feishuQuoted:   ev.ParentID != "",
+		quoted:         quoted,
+		newTopic:       fresh,
 		Channel:        "feishu",
 		ExternalChatID: chatKey,
 		Tier:           cfg.DefaultTier,

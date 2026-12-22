@@ -97,7 +97,7 @@ test("飞书转网页再回飞书，明确追问不被另一条同名旧对话�
     const older = async () => (await request.get("/api/v1/threads/" + stale.thread_id)).json();
     await expect.poll(async () => (await older()).session.Status).toBe("completed");
     const before = (await older()).messages.map((m) => m.ID);
-    const first = await inbound("om_first", "新话题：网页发布清单");
+    const first = await inbound("om_first", "/new 网页发布清单");
     expect(first.thread_id).not.toBe(stale.thread_id);
     const detail = async () => (await request.get("/api/v1/threads/" + first.thread_id)).json();
     await expect.poll(async () => (await detail()).session.Status).toBe("completed");

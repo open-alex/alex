@@ -1017,7 +1017,7 @@ func TestOtherSendersInFeishuAndDeliveryScope(t *testing.T) {
 		if e != nil || res.StatusText == "" || strings.Contains(res.StatusText, privateGoal) != tc.want {
 			t.Errorf("%s: %+v %v", tc.name, res, e)
 		}
-		tc.ev.MessageID, tc.ev.Text = tc.ev.MessageID+"2", at+"新任务，整理一下日志"
+		tc.ev.MessageID, tc.ev.Text = tc.ev.MessageID+"2", at+"/new 整理一下日志"
 		if _, e = h.HandleFeishuInbound(ctx, tc.ev); e != nil {
 			t.Fatal(tc.name, e)
 		}

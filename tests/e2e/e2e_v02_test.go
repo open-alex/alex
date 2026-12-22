@@ -1,7 +1,6 @@
 package e2e
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -301,52 +300,28 @@ func TestScenariosV02(t *testing.T) {
 		}
 	})
 
-	t.Run("IntakeRouter_heuristic_jev_and_openai_small", func(t *testing.T) {
+	t.Run("IntakeRouter", func(t *testing.T) {
 		sb := NewSandbox(t, 2, false)
 		_, _ = sb.Hub.UpdateModelTier(sb.Ctx, "workhorse", domain.ModelTier{
 			ID: "workhorse", Name: "日常主力", IsDefault: true,
 			Candidates: []domain.ModelCandidate{{Harness: domain.HarnessFake, Effort: "low"}},
 		})
-		// Create initial thread and test heuristic status reply + explicit #thr_ match.
-		r1, err := sb.Hub.IntakeSend(sb.Ctx, hub.SendRequest{Tier: "workhorse", Prompt: "Fix auth middleware timeout bug"})
-		if err != nil || r1.RouteAction != "new_session" {
-			t.Fatalf("expected new_session, got %+v err=%v", r1, err)
+		first, err := sb.Hub.IntakeSend(sb.Ctx, hub.SendRequest{Tier: "workhorse", Prompt: "Fix auth middleware timeout bug"})
+		if err != nil || first.RouteAction != "new_session" {
+			t.Fatalf("expected new_session, got %+v err=%v", first, err)
 		}
-		sb.WaitThreadStatus(r1.ThreadID, "completed")
-		stRes, err := sb.Hub.IntakeSend(sb.Ctx, hub.SendRequest{Prompt: "当前进度怎么样了？"})
-		if err != nil || stRes.RouteAction != "status_reply" || stRes.StatusText == "" {
-			t.Fatalf("expected status_reply, got %+v err=%v", stRes, err)
-		}
-		// Mock Jev System-1 endpoint.
-		mockJev := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"answers": map[string]any{
-					"route_target": map[string]any{
-						"choice":     string(r1.ThreadID),
-						"confidence": 0.91,
-					},
-				},
-			})
-		}))
-		defer mockJev.Close()
-		jevScorer := &hub.JevSystemOneScorer{Endpoint: mockJev.URL, APIKey: "k", Threshold: 0.62}
-		sc, err := jevScorer.Score(context.Background(), "also add retry", []hub.IntakeCandidate{{ThreadID: r1.ThreadID, Title: "Fix auth"}})
-		if err != nil || sc.Backend != "jev" || sc.ThreadID != r1.ThreadID || sc.Confidence < 0.9 {
-			t.Fatalf("unexpected Jev score: %+v err=%v", sc, err)
-		}
-		// Mock OpenAI-compatible small model (Qwen-0.6B).
-		mockLLM := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"choices": []map[string]any{
-					{"message": map[string]any{"content": `{"choice":"` + string(r1.ThreadID) + `","confidence":0.88,"reason":"same topic"}`}},
-				},
-			})
-		}))
-		defer mockLLM.Close()
-		llmScorer := &hub.OpenAISmallModelScorer{Endpoint: mockLLM.URL, Model: "qwen2.5-0.5b", Threshold: 0.62}
-		sc2, err := llmScorer.Score(context.Background(), "follow up", []hub.IntakeCandidate{{ThreadID: r1.ThreadID, Title: "Fix auth"}})
-		if err != nil || sc2.Backend != "openai_small" || sc2.ThreadID != r1.ThreadID {
-			t.Fatalf("unexpected OpenAI small model score: %+v err=%v", sc2, err)
+		sb.WaitThreadStatus(first.ThreadID, "completed")
+		// Without a classifier nobody guesses from the words, however alike they are.
+		for prompt, want := range map[string]string{
+			"Fix auth middleware timeout bug":                          "new_session",
+			"also add a retry in " + string(first.ThreadID) + ", thanks": "append_warm",
+		} {
+			res, err := sb.Hub.IntakeSend(sb.Ctx, hub.SendRequest{Tier: "workhorse", Prompt: prompt})
+			if err != nil || res.RouteAction != want || (res.ThreadID == first.ThreadID) != (want == "append_warm") {
+				t.Fatalf("%s: %+v err=%v", prompt, res, err)
+			}
+			sb.WaitThreadStatus(res.ThreadID, "completed")
 		}
 	})
+
 }

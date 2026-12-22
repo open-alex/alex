@@ -24,21 +24,41 @@ type feishuReply struct {
 	target FeishuReplyTarget
 }
 
+func replyTo(ctx context.Context, h *Hub, route OutboxPayload) *feishuReply {
+	return &feishuReply{h: h, client: h.botClient(ctx, route.BotScope), route: route, target: FeishuReplyTarget{
+		ChatID:          route.ChatID,
+		OriginMessageID: route.ReplyTo,
+		ChatType:        route.ChatType,
+		FeishuThreadID:  route.FeishuThreadID,
+		WebBaseURL:      h.getPublicHubURL(),
+		LinkOpenMode:    feishuLinkOpenSidebarSemi,
+		Restricted:      route.BotScope != "" || route.ChatType != "p2p",
+	}}
+}
+
+// answer replies with what came of a message.
+func (r *feishuReply) answer(ctx context.Context, cfg domain.FeishuConfig, res SendResult) {
+	switch res.RouteAction {
+	case "ask":
+		r.ask(ctx, res.Asking)
+	case "stopped":
+		// "继续" picks its conversation from these rows, and what was just
+		// stopped is one. An answer about progress is not.
+		r.link(ctx, res)
+		fallthrough
+	case "status_reply":
+		r.say(ctx, FeishuTurnStateCompleted, res.ThreadID, res.StatusText)
+	default:
+		r.follow(ctx, cfg, res)
+	}
+}
+
 func takeFeishuReply(ctx context.Context, h *Hub, cfg domain.FeishuConfig, ev FeishuInboundEvent) (*feishuReply, error) {
 	if ev.MessageID == "" || ev.ChatID == "" {
 		return nil, errors.New("飞书消息没有编号")
 	}
-	r := &feishuReply{h: h, client: h.botClient(ctx, ev.bot.scopeID()), key: "feishu-reply-" + ev.bot.key(ev.MessageID),
-		route: OutboxPayload{Inbound: true, BotScope: ev.bot.scopeID(), ChatID: ev.ChatID, ChatType: ev.ChatType, FeishuThreadID: ev.ThreadID, ReplyTo: ev.MessageID},
-		target: FeishuReplyTarget{
-			ChatID:          ev.ChatID,
-			OriginMessageID: ev.MessageID,
-			ChatType:        ev.ChatType,
-			FeishuThreadID:  ev.ThreadID,
-			WebBaseURL:      h.getPublicHubURL(),
-			LinkOpenMode:    feishuLinkOpenSidebarSemi,
-			Restricted:      ev.bot != nil || ev.ChatType != "p2p",
-		}}
+	r := replyTo(ctx, h, OutboxPayload{Inbound: true, BotScope: ev.bot.scopeID(), ChatID: ev.ChatID, ChatType: ev.ChatType, FeishuThreadID: ev.ThreadID, ReplyTo: ev.MessageID})
+	r.key = "feishu-reply-" + ev.bot.key(ev.MessageID)
 	// An unverified event cannot resume a CLI that has seen a private profile.
 	if ev.bot == nil && ev.ChatType == "p2p" && ev.SenderID != "" && ev.SenderID == cfg.OwnerOpenID && ev.ownerBinding == feishuOwnerBinding(cfg) {
 		r.route.OwnerScope = ev.ownerBinding
@@ -69,13 +89,13 @@ func (r *feishuReply) follow(ctx context.Context, cfg domain.FeishuConfig, res S
 
 // say answers right away. What does not get through stays in the row for the
 // outbox worker to send again.
-func (r *feishuReply) say(ctx context.Context, state FeishuTurnState, thread domain.ThreadID, text string) {
+func (r *feishuReply) say(ctx context.Context, state FeishuTurnState, thread domain.ThreadID, text string, buttons ...map[string]any) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
 	defer cancel()
 	err := errors.New("机器人没有连上")
 	if rich, ok := r.client.(FeishuRichClient); ok {
 		r.target.ThreadID = string(thread)
-		err = r.h.feishuLive.DeliverInstantReply(ctx, rich, r.target, state, text, r.key)
+		err = r.h.feishuLive.DeliverInstantReply(ctx, rich, r.target, state, text, r.key, buttons...)
 	} else if r.client != nil {
 		err = r.client.ReplyMessage(ctx, r.route.ChatID, r.route.ReplyTo, text)
 	}
@@ -83,6 +103,9 @@ func (r *feishuReply) say(ctx context.Context, state FeishuTurnState, thread dom
 		_, err = r.h.store.UpdateOutboxStatus(ctx, r.id, "sent", 0)
 	} else {
 		feishuLog("消息 %s 的回复没有送到，稍后再送: %v", r.route.ReplyTo, err)
+		if len(buttons) > 0 { // what is sent later is plain text
+			text += "\n\n到网页首页点选：" + webBase(r.h)
+		}
 		r.route.Text = text
 		payload, _ := json.Marshal(r.route)
 		_, err = r.h.store.UpdateOutboxPayload(ctx, r.id, string(payload))
