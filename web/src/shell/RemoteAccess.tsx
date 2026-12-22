@@ -80,7 +80,7 @@ export function RemoteAccess() {
         data-remote-access
         onSubmit={async (e) => {
           e.preventDefault();
-          // 刷新会先到登录页，登录后回到这一页，写到一半的字还在。
+          // 刷新会先到登录页，登录后回到这一页，输入框里写到一半的话还在。搜索和筛选条件不带回来。
           if (access.expired) return window.location.reload();
           try {
             const r = await fetch("/api/v1/auth/logout", {

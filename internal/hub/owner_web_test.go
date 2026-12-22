@@ -230,7 +230,8 @@ func TestLoginReturnsToTheOpenedRecord(t *testing.T) {
 		to, _, _ := strings.Cut(rest, `"`)
 		return to
 	}
-	for _, to := range []string{"/c/thr_01KXYZ", "/missions/mis_01KXYZ", "/projects/prj_01KXYZ", "/nodes/nod_01KXYZ", "/c/3f1c-legacy_7"} {
+	for _, to := range []string{"/c/thr_01KXYZ", "/missions/mis_01KXYZ", "/projects/prj_01KXYZ", "/nodes/nod_01KXYZ", "/c/3f1c-legacy_7",
+		"/settings?section=skills", "/projects?draft=5f0c-draft_1", "/c/thr_01KXYZ?reply=msg_01KXYZ", "/repositories?repo=repo_1", "/progress?show=owner"} {
 		if got := loginDestination(to); got != to {
 			t.Errorf("%s returned to %s", to, got)
 		}
@@ -245,12 +246,23 @@ func TestLoginReturnsToTheOpenedRecord(t *testing.T) {
 		"/%2Fother.example.org", "/c/%2F%2Fother.example.org", "/c/%5Cother.example.org", "/c/thr_1%0d%0aLocation:x",
 		"/c/..", "/c/../api/v1/settings", "/c/./thr_1", "/c/other.example.org", "/c/a@other.example.org",
 		"/c/thr_1?next=https://other.example.org", "/c/thr_1#x", "/c/thr_1;x",
+		"//other.example.org?section=skills", "/api/v1/settings?section=skills", "/settings?section=", "/settings?section=skills&section=mcp",
+		"/settings?section=//other.example.org", "/settings?section=%2F%2Fother.example.org", "/settings?section=skills#x", "/settings?section=skills\n", `/settings?section="><script>`, "/settings??section=skills", "/settings?SECTION=skills",
 		"/c/thr_1\n", "/c/thr_1\r\nSet-Cookie: x=1", "\t/c/thr_1", " /c/thr_1", "/c/thr_1 ", "/c/thr_1\x00",
 		"/c/", "/c/thr_1/", "/c/thr_1/x", "/C/thr_1", "/x/c/thr_1", "/api/v1/threads/thr_1", "/repositories/x", "/settings/x",
 		`/c/"><script>`, "/c/对话", "/c/ｔｈｒ",
 	} {
 		if got := loginDestination(to); got != "/" {
 			t.Errorf("unsafe or unknown %q returned to %q", to, got)
+		}
+	}
+	// A page still opens without the parts of its address that are not kept.
+	for path, want := range map[string]string{
+		"/settings?section=skills&token=secret": "/settings", "/missions?q=%E5%8F%91%E5%B8%83": "/missions",
+		"/c/thr_1?next=https://other.example.org": "/c/thr_1", "/settings?section=%22%3E%3Cscript%3E": "/settings",
+	} {
+		if got := screen(path); got != want {
+			t.Errorf("login screen for %q returns to %q, want %q", path, got, want)
 		}
 	}
 	// The Hub sees decoded paths, so encoded separators must be refused after decoding.

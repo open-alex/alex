@@ -404,3 +404,18 @@ test("一个标签页退出登录，另一个也回到登录页，两边没发�
   await expect(box(other)).toBeEnabled();
   await expect(box(other)).toHaveValue("");
 });
+
+test("在设置的技能一栏登录过期，重新登录后还在这一栏", async ({ page, site }) => {
+  const skills = site.origin + "/settings?section=skills";
+  await page.goto(skills);
+  await login(page, site);
+  await expect(page).toHaveURL(skills);
+  await expect(button(page, "导入技能")).toBeVisible();
+  await waitLive(site);
+  site.expire();
+  site.cut();
+  await button(page, "重新登录").click();
+  await login(page, site);
+  await expect(page).toHaveURL(skills);
+  await expect(button(page, "导入技能")).toBeVisible();
+});
