@@ -203,3 +203,39 @@ for (const width of [390, 1440]) {
     await calm(page, request);
   });
 }
+
+for (const width of [390, 1440]) {
+  laptop(width + "px 设备掉线后换一台在线的接着说，之后一直在新的那台，旧的回来也不打岔", async ({ page, device }) => {
+    laptop.setTimeout(50000);
+    await page.setViewportSize({ width, height: 844 });
+    await ask(page, "整理值班手册");
+    await expect(button(page, "停止执行")).toBeVisible();
+    await device.leave();
+    await button(page, "停止执行").click();
+    const wait = page.getByText("设备 笔记本 不在线，等设备回来再停。");
+    await expect(wait).toBeVisible();
+
+    await page.locator("[data-model-node-trigger]").click();
+    for (const [name, value] of [
+      ["覆盖节点", "local"],
+      ["覆盖执行器", "Fake"],
+    ]) {
+      await page.getByRole("combobox", { name }).click();
+      await page.getByRole("option", { name: value, exact: true }).click();
+    }
+    await page.keyboard.press("Escape");
+    await say(page, "先整理第一章");
+    await expect(page.getByText("ack: 先整理第一章")).toBeVisible();
+    await expect(wait).toHaveCount(0);
+    await say(page, "再整理第二章");
+    await expect(page.getByText("ack: 再整理第二章")).toBeVisible();
+    await capture(page, "went-on-elsewhere");
+
+    await device.start();
+    await expect(notice(page).last()).toHaveText("之前在 笔记本 上的那一轮已停止。", { timeout: 15000 });
+    await say(page, "最后整理附录");
+    // Its third turn there, so it is still the same session.
+    await expect(page.getByText(/fake turn=3 .*ack: 最后整理附录/)).toBeVisible();
+    await capture(page, "the-first-device-is-back");
+  });
+}
