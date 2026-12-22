@@ -154,18 +154,22 @@ export function Shell({ children }: { children: ReactNode }) {
   const pendingCount = approvalsQ.data?.length ?? statusQ.data?.pending_approvals ?? 0;
   const feishuDotColor = feishuQ.data?.last_error
     ? "var(--danger)"
-    : feishuQ.data?.running
-      ? "var(--success)"
-      : feishuQ.data?.configured
-        ? "var(--ink-3)"
-        : null;
+    : feishuQ.data?.needs_owner
+      ? "var(--attention)"
+      : feishuQ.data?.running
+        ? "var(--success)"
+        : feishuQ.data?.configured
+          ? "var(--ink-3)"
+          : null;
   const feishuLabel = feishuQ.data?.last_error
     ? "异常"
-    : feishuQ.data?.running
-      ? "运行中"
-      : feishuQ.data?.configured
-        ? "已停止"
-        : "未接入";
+    : feishuQ.data?.needs_owner
+      ? "没填账号"
+      : feishuQ.data?.running
+        ? "运行中"
+        : feishuQ.data?.configured
+          ? "已停止"
+          : "未接入";
   const nodesOnline = statusQ.data?.nodes_online ?? 0;
   const nodesTotal = statusQ.data?.nodes_total ?? 0;
   const usageTotals = usageQ.data?.totals;
@@ -287,7 +291,7 @@ export function Shell({ children }: { children: ReactNode }) {
                     <span
                       className="size-1.5 shrink-0 rounded-full"
                       style={{ background: feishuDotColor }}
-                      title={feishuQ.data?.running ? "飞书长连接运行中" : feishuQ.data?.last_error ? "飞书连接异常" : "飞书已停止"}
+                      title={"飞书" + feishuLabel}
                     />
                   )}
                   {!collapsed && href === "/nodes" && statusQ.data && (

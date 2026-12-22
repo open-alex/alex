@@ -1521,10 +1521,15 @@ func (h *Hub) botDispatcher(cfg domain.FeishuConfig, botOpenID string, bot *botC
 			if chatType != "p2p" && !isMention {
 				return nil
 			}
+			owned := cfg
+			if bot == nil {
+				// The owner may be filled in while this connection stays open.
+				owned.OwnerOpenID = h.GetFeishuConfig(evCtx).OwnerOpenID
+			}
 			msgType := derefStrPtr(msg.MessageType)
 			text := extractFeishuContentText(msgType, derefStrPtr(msg.Content))
 			_, _ = h.HandleFeishuInbound(evCtx, FeishuInboundEvent{bot: bot, resources: messageResources(msgType, derefStrPtr(msg.Content)),
-				ownerBinding: feishuOwnerBinding(cfg),
+				ownerBinding: feishuOwnerBinding(owned),
 				MessageID:    derefStrPtr(msg.MessageId),
 				ChatID:       derefStrPtr(msg.ChatId),
 				ParentID:     derefStrPtr(msg.ParentId),

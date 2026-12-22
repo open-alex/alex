@@ -98,6 +98,9 @@ export interface FeishuRuntimeStatus {
   last_error?: string;
   started_at?: string;
   scopes_json?: string;
+  /** Private messages, commands and card buttons get no answer, not even the owner's. */
+  needs_owner?: boolean;
+  refused_dm?: { sender_id: string; text: string; at: string };
 }
 
 export interface FeishuRegisterStartResponse {

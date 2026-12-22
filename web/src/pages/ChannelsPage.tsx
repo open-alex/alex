@@ -28,6 +28,7 @@ import { Select } from "@/components/affect/select-clean";
 import { Spinner } from "@/components/affect/spinner-clean";
 import { TextField } from "@/components/affect/text-field-clean";
 import { ChannelLogo } from "@/components/brand/ProductLogo";
+import { OwnerMissing, maskSecretId } from "./FeishuAccess";
 
 type ChannelsView = "auto" | "empty" | "qr-form" | "qr-wait" | "qr-done" | "qr-expired" | "manual" | "connected";
 
@@ -47,13 +48,6 @@ const RECOMMENDED_EVENTS = [
   "im.message.recalled_v1",
   "card.action.trigger",
 ];
-
-function maskSecretId(id?: string): string {
-  const s = (id ?? "").trim();
-  if (!s) return "未绑定";
-  if (s.length <= 12) return s;
-  return `${s.slice(0, 8)}••••${s.slice(-4)}`;
-}
 
 function formatCountdown(expiresAtIso: string, nowMs: number): string {
   const diffSec = Math.max(0, Math.floor((Date.parse(expiresAtIso) - nowMs) / 1000));
@@ -236,6 +230,8 @@ export function ChannelsPage() {
 
   const saveManualMut = useMutation({
     mutationFn: () => {
+      // Feishu numbers the same person differently in every app.
+      const staleOwner = !!savedCfg?.app_id && manualAppID.trim() !== savedCfg.app_id && manualOwner.trim() === savedCfg.owner_open_id;
       const payload: FeishuConfig & { app_secret?: string; start_now?: boolean } = {
         allowed_chat_ids: savedCfg?.allowed_chat_ids,
         bot_open_id: manualAppID.trim() === savedCfg?.app_id ? savedCfg.bot_open_id : undefined,
@@ -244,7 +240,7 @@ export function ChannelsPage() {
         brand: manualBrand,
         display_name: manualName.trim() || "Alex 助理",
         app_id: manualAppID.trim(),
-        owner_open_id: manualOwner.trim(),
+        owner_open_id: staleOwner ? "" : manualOwner.trim(),
         base_url: manualMode === "http" ? manualBaseURL.trim() : "",
         context_window: Number(manualWindow),
         default_tier: manualTier || "workhorse",
@@ -316,11 +312,13 @@ export function ChannelsPage() {
 
   const topBadge = status?.last_error
     ? { tone: "danger" as const, label: "连接异常" }
-    : status?.running
-      ? { tone: "success" as const, label: "运行中" }
-      : configured
-        ? { tone: "warning" as const, label: "已停止" }
-        : { tone: "neutral" as const, label: "未接入" };
+    : status?.needs_owner
+      ? { tone: "warning" as const, label: "没填你的账号" }
+      : status?.running
+        ? { tone: "success" as const, label: "运行中" }
+        : configured
+          ? { tone: "warning" as const, label: "已停止" }
+          : { tone: "neutral" as const, label: "未接入" };
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -682,7 +680,7 @@ export function ChannelsPage() {
                   <div>
                     <div className="font-semibold text-[var(--success-fg)]">下一步：发第一条消息验证</div>
                     <div className="mt-0.5 text-[var(--ink-2)]">
-                      打开飞书搜索机器人发一句「你好」，或拉进群里 <code className="font-mono">@机器人</code> 测试。私聊直连 Owner，外域群自动隔离（禁写知识库 / 禁跨会话发送）。
+                      打开飞书搜索机器人发一句「你好」，它只回答你本人。拉进群后默认不回答：先在群里 <code className="font-mono">@机器人</code> 一次，再到渠道管理里打开那个群。
                     </div>
                   </div>
                 </div>
@@ -842,14 +840,19 @@ export function ChannelsPage() {
 
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <div className="flex flex-col gap-1">
-                        <label className="text-[12px] font-medium text-[var(--ink-2)]">Owner OpenID（可选）</label>
+                        <label className="text-[12px] font-medium text-[var(--ink-2)]">你的飞书账号（Owner OpenID）</label>
                         <TextField
                           className="font-mono"
                           value={manualOwner}
                           onChange={(e) => setManualOwner(e.target.value)}
-                          placeholder="ou_xxx（仅此账号拥有私聊主控权）"
+                          placeholder="ou_xxx（只听这个账号的）"
                           aria-label="Owner OpenID"
                         />
+                        {!manualOwner.trim() && manualMode !== "http" && (
+                          <span className="text-[11.5px] text-[var(--attention-fg)]">
+                            不填的话机器人谁都不理。不知道编号就先保存，再私聊机器人一句，回渠道页点「这是我」。
+                          </span>
+                        )}
                       </div>
                       <div className="flex flex-col gap-1">
                         <label className="text-[12px] font-medium text-[var(--ink-2)]">默认执行档位</label>
@@ -985,6 +988,9 @@ export function ChannelsPage() {
           {/* 7. Connected Management + Fault Banner */}
           {!statusQ.isLoading && effectiveView === "connected" && status && (
             <>
+              {status.needs_owner && (
+                <OwnerMissing status={status} groupsOpen={!!savedCfg?.allowed_chat_ids?.length} onEdit={openManualWithSaved} />
+              )}
               {status.last_error && (
                 <div className="flex flex-col gap-3 rounded-xl border border-[var(--danger)]/35 bg-[var(--danger-soft)] px-4 py-3 text-[12.5px] sm:flex-row sm:items-start">
                   <div className="flex min-w-0 flex-1 items-start gap-3">

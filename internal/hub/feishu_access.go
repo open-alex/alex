@@ -35,6 +35,7 @@ func refuseFeishu(ctx context.Context, h *Hub, cfg domain.FeishuConfig, ev Feish
 			feishuLog("没有回答一条私聊，发送人 %s 不是填写的本人账号", ev.SenderID)
 		} else {
 			feishuLog("没有回答一条私聊，因为没填本人的飞书账号。请到网页「渠道」页填写。")
+			noteRefusedDM(h, cfg, ev)
 		}
 		return "private message not from the owner"
 	}
@@ -48,6 +49,28 @@ func refuseFeishu(ctx context.Context, h *Hub, cfg domain.FeishuConfig, ev Feish
 		}
 	}
 	return "group outside Feishu allowlist"
+}
+
+// FeishuRefusedDM lets the owner recognize their own message on the channel
+// page and claim the account it came from, instead of hunting for an open_id.
+type FeishuRefusedDM struct {
+	SenderID string    `json:"sender_id"`
+	Text     string    `json:"text"`
+	At       time.Time `json:"at"`
+	appID    string
+}
+
+func noteRefusedDM(h *Hub, cfg domain.FeishuConfig, ev FeishuInboundEvent) {
+	if ev.SenderID == "" {
+		return
+	}
+	text := "[不是文字消息]"
+	if ev.MsgType == "text" || ev.MsgType == "post" {
+		text = feishuTruncatePlain(ev.Text, 40)
+	}
+	h.feishuMgr.mu.Lock()
+	h.feishuMgr.refusedDM = &FeishuRefusedDM{SenderID: ev.SenderID, Text: text, At: h.now(), appID: cfg.AppID}
+	h.feishuMgr.mu.Unlock()
 }
 
 // noteClosedGroup remembers the group and tells the owner about it once. A reminder that did not get through is sent again next time.

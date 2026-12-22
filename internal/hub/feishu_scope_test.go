@@ -264,6 +264,55 @@ func TestFeishuWithoutOwnerRefusesButtonsUntilFilledIn(t *testing.T) {
 	}
 }
 
+// Filling in the owner must not need a reconnect, or the owner stays shut out.
+func TestFeishuOwnerClaimsTheAccountThatWasRefused(t *testing.T) {
+	ctx := t.Context()
+	commands := make(chan protocol.DispatchCommandParams, 1)
+	h, _ := setupFeishuHubWithDispatch(t, newMockFeishuOpenAPI(t), false, commands)
+	defer h.StopFeishu(context.Background())
+	cfg := h.GetFeishuConfig(ctx)
+	cfg.OwnerOpenID = ""
+	if _, err := h.UpdateFeishuConfig(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	conn := h.buildOpenLarkEventDispatcher(cfg, "")
+	if st := h.FeishuStatus(ctx); !st.NeedsOwner || st.RefusedDM != nil {
+		t.Fatalf("%+v", st)
+	}
+	feishuSays(t, conn, "om_hi", "oc_dm", "p2p", "ou_owner", "在吗，我是本人")
+	st := h.FeishuStatus(ctx)
+	if st.RefusedDM == nil || st.RefusedDM.SenderID != "ou_owner" || st.RefusedDM.Text != "在吗，我是本人" {
+		t.Fatalf("the owner cannot find their own message: %+v", st.RefusedDM)
+	}
+
+	// Account numbers differ per app, so one seen by another bot is useless.
+	other := cfg
+	other.AppID = "cli_other"
+	if _, err := h.UpdateFeishuConfig(ctx, other); err != nil {
+		t.Fatal(err)
+	}
+	if st := h.FeishuStatus(ctx); !st.NeedsOwner || st.RefusedDM != nil {
+		t.Fatalf("offered an account from another app: %+v", st)
+	}
+
+	cfg.OwnerOpenID = st.RefusedDM.SenderID
+	if _, err := h.UpdateFeishuConfig(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if st := h.FeishuStatus(ctx); st.NeedsOwner || st.RefusedDM != nil {
+		t.Fatalf("%+v", st)
+	}
+	feishuSays(t, conn, "om_again", "oc_dm", "p2p", "ou_owner", "列一下仓库")
+	select {
+	case cmd := <-commands:
+		if !cmd.ChatNetwork || cmd.PermissionMode == domain.PermPlan {
+			t.Fatalf("answered, but not as the owner: network=%v mode=%s", cmd.ChatNetwork, cmd.PermissionMode)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("the owner is still shut out")
+	}
+}
+
 func TestFeishuOpenedChatOfUnknownTypeIsStillOutside(t *testing.T) {
 	ctx := t.Context()
 	h, _ := setupFeishuHubWithDispatch(t, newMockFeishuOpenAPI(t), false, nil)
