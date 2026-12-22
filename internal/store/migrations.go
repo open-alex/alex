@@ -311,6 +311,24 @@ CREATE INDEX IF NOT EXISTS idx_approvals_status ON approvals(status, expires_at)
 CREATE INDEX IF NOT EXISTS idx_usage_session ON usage_events(session_id, created_at);
 `
 
+func newerSchemaError(version int) error {
+	return fmt.Errorf("数据库是第 %d 版，这个程序只认识到第 %d 版，没有改动它。请换用新版程序", version, SchemaVersion)
+}
+
+func checkSchemaVersion(ctx context.Context, db *sql.DB) error {
+	var version int
+	if err := db.QueryRowContext(ctx, "SELECT value FROM system_state WHERE key='schema_version'").Scan(&version); err != nil {
+		return fmt.Errorf("not a Hub database: %w", err)
+	}
+	if version < 1 {
+		return fmt.Errorf("unsupported database schema %d", version)
+	}
+	if version > SchemaVersion {
+		return newerSchemaError(version)
+	}
+	return nil
+}
+
 func (s *Store) migrate(ctx context.Context) error {
 	var existing int
 	if err := s.writer.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='system_state'").Scan(&existing); err != nil {
@@ -323,7 +341,7 @@ func (s *Store) migrate(ctx context.Context) error {
 			return err
 		}
 		if version > SchemaVersion {
-			return fmt.Errorf("database schema %d is newer than supported version %d", version, SchemaVersion)
+			return newerSchemaError(version)
 		}
 	}
 	if _, err := s.writer.ExecContext(ctx, schemaSQL); err != nil {

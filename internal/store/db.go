@@ -48,6 +48,23 @@ func Open(ctx context.Context, dbPath string) (*Store, error) {
 	return s, nil
 }
 
+// OpenReadOnly opens an existing database without migrating it, so a newer
+// program can read the files of a Hub that still runs on an older schema.
+func OpenReadOnly(ctx context.Context, dbPath string) (*Store, error) {
+	if _, err := os.Stat(dbPath); os.IsNotExist(err) {
+		return nil, fmt.Errorf("没有找到数据库 %s", dbPath)
+	}
+	db, err := sql.Open("sqlite", fmt.Sprintf("file:%s?mode=ro&_pragma=busy_timeout(5000)", dbPath))
+	if err != nil {
+		return nil, fmt.Errorf("open reader: %w", err)
+	}
+	if err := checkSchemaVersion(ctx, db); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	return &Store{path: dbPath, writer: db, reader: db}, nil
+}
+
 func (s *Store) Close() error {
 	var firstErr error
 	if s.reader != nil {
