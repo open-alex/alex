@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -110,7 +113,7 @@ func feishuSays(t *testing.T, conn *dispatcher.EventDispatcher, id, chat, kind, 
 
 // An error makes Feishu deliver the message again.
 func feishuDelivers(t *testing.T, conn *dispatcher.EventDispatcher, id, chat, kind, sender, msgType, content string) error {
-	msg := fmt.Sprintf(`{"schema":"2.0","header":{"event_id":"evt_%s","event_type":"im.message.receive_v1","create_time":"1766130000000","app_id":"cli_test","tenant_key":"tk"},"event":{"sender":{"sender_type":"user","sender_id":{"open_id":%q}},"message":{"message_id":%q,"chat_id":%q,"chat_type":%q,"message_type":%q,"content":%q,"mentions":[{"key":"@_user_1"}]}}}`, id, sender, id, chat, kind, msgType, content)
+	msg := fmt.Sprintf(`{"schema":"2.0","header":{"event_id":"evt_%s","event_type":"im.message.receive_v1","create_time":"1766130000000","app_id":"cli_test","tenant_key":"tk"},"event":{"sender":{"sender_type":"user","sender_id":{"open_id":%q}},"message":{"message_id":%q,"chat_id":%q,"chat_type":%q,"message_type":%q,"content":%q,"mentions":[{"key":"@_user_1","id":{"open_id":"ou_bot_1"}}]}}}`, id, sender, id, chat, kind, msgType, content)
 	_, err := conn.Do(t.Context(), []byte(msg))
 	return err
 }
@@ -172,6 +175,26 @@ func TestFeishuClosedGroupTellsOnlyTheOwnerOnce(t *testing.T) {
 	}
 	if chat, err := h.store.GetChat(t.Context(), list[0].ChatID); err != nil || chat.TrustDomain != "ext:oc_ops" {
 		t.Fatalf("an open group is still an outside chat: %+v %v", chat, err)
+	}
+}
+
+// The long connection may open before Feishu can say which number the bot has.
+func TestFeishuDoesNotGuessInAReminder(t *testing.T) {
+	mock := newMockFeishuOpenAPI(t)
+	mock.botInfoFail = true
+	h, _ := setupFeishuHubWithDispatch(t, mock, false, nil)
+	defer h.StopFeishu(context.Background())
+	conn := h.buildOpenLarkEventDispatcher(h.GetFeishuConfig(t.Context()), "")
+	feishuSays(t, conn, "om_1", "oc_ops", "group", "ou_colleague", "你好")
+	if told := mock.toldOwner(); len(told) != 0 {
+		t.Fatalf("told the owner about a guess: %q", told)
+	}
+	mock.mu.Lock()
+	mock.botInfoFail = false
+	mock.mu.Unlock()
+	feishuSays(t, conn, "om_2", "oc_ops", "group", "ou_colleague", "在吗")
+	if told := mock.toldOwner(); len(told) != 1 {
+		t.Fatalf("the number came back, but the owner was told %q", told)
 	}
 }
 
@@ -316,6 +339,121 @@ func TestFeishuOwnerClaimsTheAccountThatWasRefused(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("the owner is still shut out")
+	}
+}
+
+// larkCLI stands in for the real command: it prints the events and knows who
+// the bot is, unless bot is empty.
+func larkCLI(t *testing.T, bot string, events ...string) {
+	t.Helper()
+	dir := t.TempDir()
+	info := "exit 1"
+	if bot != "" {
+		info = `echo '{"ok":true,"data":{"open_id":"` + bot + `"}}'`
+	}
+	script := "#!/bin/sh\ncase \"$*\" in\n" +
+		"'event consume im.message.receive_v1') cat <<'EVENTS'\n" + strings.Join(events, "\n") + "\nEVENTS\ncat >/dev/null ;;\n" +
+		"'event consume '*) cat >/dev/null ;;\n" +
+		"*/open-apis/bot/v3/info*) " + info + " ;;\n*) exit 1 ;;\nesac\n"
+	if err := os.WriteFile(filepath.Join(dir, "lark-cli"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+func larkEvent(id, chat, kind, sender, text, mentioned, name string) string {
+	ev := map[string]any{"type": "im.message.receive_v1", "message_id": id, "chat_id": chat, "chat_type": kind, "sender_id": sender, "sender_type": "user", "message_type": "text", "content": text}
+	if mentioned != "" {
+		ev["mentions"] = []map[string]string{{"id": mentioned, "key": "@_user_1", "name": name}}
+	}
+	line, _ := json.Marshal(ev)
+	return string(line)
+}
+
+// In an open group people also talk to each other. lark-cli hands all of that
+// over and only lists who was mentioned.
+func TestFeishuGroupAnswersOnlyWhenItIsMentioned(t *testing.T) {
+	started := func(t *testing.T, h *Hub) (prompts []string) {
+		t.Helper()
+		threads, err := h.store.ListThreads(t.Context(), 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, th := range threads {
+			for _, m := range messagesIn(t, h, th.ID) {
+				if m.SenderType == "user" {
+					prompts = append(prompts, m.Content)
+				}
+			}
+		}
+		slices.Sort(prompts)
+		return prompts
+	}
+	for _, mode := range []string{"ws", "lark_cli", "http"} {
+		t.Run(mode+" 没有 @", func(t *testing.T) {
+			h, _ := setupFeishuHubWithDispatch(t, newMockFeishuOpenAPI(t), false, nil)
+			defer h.StopFeishu(context.Background())
+			cfg := h.GetFeishuConfig(t.Context())
+			cfg.Mode, cfg.AllowedChatIDs = mode, []string{"oc_ops"}
+			if _, err := h.UpdateFeishuConfig(t.Context(), cfg); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.HandleFeishuInbound(t.Context(), FeishuInboundEvent{MessageID: "om_1", ChatID: "oc_ops", ChatType: "group", SenderID: "ou_colleague", MsgType: "text", Text: "明天几点开会"}); err != nil {
+				t.Fatal(err)
+			}
+			if got := started(t, h); len(got) != 0 {
+				t.Fatalf("broke into a conversation: %q", got)
+			}
+		})
+	}
+	for name, tc := range map[string]struct {
+		bot    string
+		want   []string
+		listed []string
+		told   int
+	}{
+		"知道自己的编号": {"ou_bot", []string{"列一下仓库", "帮我看下告警"}, []string{"oc_new", "oc_ops"}, 1},
+		// Nobody is bothered over a guess, but the owner can still open the group.
+		"查不到自己的编号": {"", []string{"@Alex 列一下仓库", "@张三 明天几点开会", "帮我看下告警"}, []string{"oc_closed", "oc_new", "oc_ops"}, 0},
+	} {
+		t.Run("lark-cli "+name, func(t *testing.T) {
+			larkCLI(t, tc.bot,
+				larkEvent("om_1", "oc_ops", "group", "ou_colleague", "@张三 明天几点开会", "ou_zhang", "张三"),
+				larkEvent("om_2", "oc_ops", "group", "ou_colleague", "@Alex 列一下仓库", "ou_bot", "Alex"),
+				larkEvent("om_3", "oc_closed", "group", "ou_colleague", "@张三 发布到哪一步了", "ou_zhang", "张三"),
+				larkEvent("om_4", "oc_new", "group", "ou_colleague", "@Alex 在吗", "ou_bot", "Alex"),
+				larkEvent("om_5", "oc_dm", "p2p", "ou_owner", "帮我看下告警", "", ""),
+			)
+			mock := newMockFeishuOpenAPI(t)
+			h, _ := setupFeishuHubWithDispatch(t, mock, false, nil)
+			defer h.StopFeishu(context.Background())
+			cfg := h.GetFeishuConfig(t.Context())
+			cfg.Mode, cfg.AllowedChatIDs = "lark_cli", []string{"oc_ops"}
+			// Another app gave the bot this number, so it means nothing here.
+			cfg.BotOpenID = "ou_bot_in_ws"
+			if _, err := h.UpdateFeishuConfig(t.Context(), cfg); err != nil {
+				t.Fatal(err)
+			}
+			if err := h.StartFeishu(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			waitForCondition(t, 10*time.Second, func() bool { return slices.Contains(started(t, h), "帮我看下告警") }, "the last event")
+			if got := started(t, h); !slices.Equal(got, tc.want) {
+				t.Errorf("answered %q, want %q", got, tc.want)
+			}
+			groups, err := feishuGroups(t.Context(), h)
+			var listed []string
+			for _, g := range groups {
+				listed = append(listed, g.ChatID)
+			}
+			slices.Sort(listed)
+			if err != nil || !slices.Equal(listed, tc.listed) {
+				t.Errorf("offers %q %v, want %q", listed, err, tc.listed)
+			}
+			if told := mock.toldOwner(); len(told) != tc.told {
+				t.Errorf("told the owner %q", told)
+			}
+		})
 	}
 }
 

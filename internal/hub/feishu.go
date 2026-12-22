@@ -3,6 +3,7 @@ package hub
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -54,6 +55,47 @@ type FeishuInboundEvent struct {
 	MsgType      string `json:"msg_type"`
 	Text         string `json:"text"`
 	IsMention    bool   `json:"is_mention"`
+
+	// mentions is everyone a connector says was mentioned. Whether that includes
+	// the bot is only a guess until its own number is known.
+	mentions       []feishuMention
+	mentionGuessed bool
+}
+
+type feishuMention struct {
+	ID   json.RawMessage `json:"id"` // lark-cli gives the open_id itself, Feishu wraps it
+	Name string          `json:"name"`
+}
+
+func (m feishuMention) openID() string {
+	var id string
+	if json.Unmarshal(m.ID, &id) != nil {
+		var wrapped struct {
+			OpenID string `json:"open_id"`
+		}
+		_ = json.Unmarshal(m.ID, &wrapped)
+		id = wrapped.OpenID
+	}
+	return id
+}
+
+// settleMention tells a mention of the bot from a mention of anybody else.
+// lark-cli has already put the bot's name in front of the text.
+func (ev *FeishuInboundEvent) settleMention(bot string) {
+	if len(ev.mentions) == 0 {
+		return
+	}
+	ev.mentionGuessed = bot == ""
+	if ev.mentionGuessed {
+		return
+	}
+	i := slices.IndexFunc(ev.mentions, func(m feishuMention) bool { return m.openID() == bot })
+	ev.IsMention = i >= 0
+	if i >= 0 {
+		if said, ok := strings.CutPrefix(strings.TrimSpace(ev.Text), "@"+ev.mentions[i].Name+" "); ok {
+			ev.Text = said
+		}
+	}
 }
 
 // FeishuClient abstracts live IM API calls (never cached into Hub SQLite).
@@ -283,6 +325,28 @@ func (c *LarkCLIClient) ReplyMessage(ctx context.Context, chatID, replyToMsgID, 
 		return fmt.Errorf("lark-cli reply: %w (%s)", err, strings.TrimSpace(string(out)))
 	}
 	return nil
+}
+
+// GetBotOpenID asks lark-cli and not the settings: the same bot has another
+// number in every app, and the saved one may come from another connection.
+func (c *LarkCLIClient) GetBotOpenID(ctx context.Context) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, c.bin(), "api", "GET", "/open-apis/bot/v3/info", "--as", "bot").Output()
+	if err != nil {
+		return "", fmt.Errorf("lark-cli bot info: %w", err)
+	}
+	type bot struct {
+		OpenID string `json:"open_id"`
+	}
+	var info struct {
+		Data bot `json:"data"`
+		Bot  bot `json:"bot"` // as Feishu itself answers
+	}
+	if err := json.Unmarshal(out, &info); err != nil {
+		return "", fmt.Errorf("lark-cli bot info: %w", err)
+	}
+	return cmp.Or(info.Data.OpenID, info.Bot.OpenID), nil
 }
 
 type FeishuRuntimeStatus struct {
@@ -702,6 +766,7 @@ func (h *Hub) consumeLarkEvents(ctx context.Context, eventKey string) {
 	}
 	sc := bufio.NewScanner(stdout)
 	sc.Buffer(make([]byte, 0, 64*1024), 2*1024*1024)
+	botID := ""
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
 		if line == "" {
@@ -714,6 +779,12 @@ func (h *Hub) consumeLarkEvents(ctx context.Context, eventKey string) {
 			continue
 		}
 		if ev, ok := ParseFeishuInboundLine(line); ok {
+			if len(ev.mentions) > 0 && botID == "" {
+				if botID, err = (&LarkCLIClient{}).GetBotOpenID(ctx); err != nil {
+					feishuLog("没查到机器人自己的编号，分不清 @ 的是不是它: %v", err)
+				}
+			}
+			ev.settleMention(botID)
 			_, _ = h.HandleFeishuInbound(ctx, ev)
 		}
 	}
@@ -760,36 +831,36 @@ func ParseFeishuInboundLine(line string) (FeishuInboundEvent, bool) {
 				} `json:"sender_id"`
 			} `json:"sender"`
 			Message struct {
-				MessageID   string `json:"message_id"`
-				ChatID      string `json:"chat_id"`
-				ChatType    string `json:"chat_type"`
-				ThreadID    string `json:"thread_id"`
-				ParentID    string `json:"parent_id"`
-				RootID      string `json:"root_id"`
-				MessageType string `json:"message_type"`
-				MsgType     string `json:"msg_type"`
-				Content     string `json:"content"`
-				Mentions    []any  `json:"mentions"`
+				MessageID   string          `json:"message_id"`
+				ChatID      string          `json:"chat_id"`
+				ChatType    string          `json:"chat_type"`
+				ThreadID    string          `json:"thread_id"`
+				ParentID    string          `json:"parent_id"`
+				RootID      string          `json:"root_id"`
+				MessageType string          `json:"message_type"`
+				MsgType     string          `json:"msg_type"`
+				Content     string          `json:"content"`
+				Mentions    []feishuMention `json:"mentions"`
 			} `json:"message"`
 		} `json:"event"`
 
 		// Flattened lark-cli / legacy flat fields
-		MessageID   string `json:"message_id"`
-		ID          string `json:"id"`
-		ChatID      string `json:"chat_id"`
-		ChatType    string `json:"chat_type"`
-		ThreadID    string `json:"thread_id"`
-		ParentID    string `json:"parent_id"`
-		ReplyTo     string `json:"reply_to"`
-		RootID      string `json:"root_id"`
-		SenderID    string `json:"sender_id"`
-		SenderType  string `json:"sender_type"`
-		MsgType     string `json:"msg_type"`
-		MessageType string `json:"message_type"`
-		Content     string `json:"content"`
-		Text        string `json:"text"`
-		IsMention   bool   `json:"is_mention"`
-		Mentions    []any  `json:"mentions"`
+		MessageID   string          `json:"message_id"`
+		ID          string          `json:"id"`
+		ChatID      string          `json:"chat_id"`
+		ChatType    string          `json:"chat_type"`
+		ThreadID    string          `json:"thread_id"`
+		ParentID    string          `json:"parent_id"`
+		ReplyTo     string          `json:"reply_to"`
+		RootID      string          `json:"root_id"`
+		SenderID    string          `json:"sender_id"`
+		SenderType  string          `json:"sender_type"`
+		MsgType     string          `json:"msg_type"`
+		MessageType string          `json:"message_type"`
+		Content     string          `json:"content"`
+		Text        string          `json:"text"`
+		IsMention   bool            `json:"is_mention"`
+		Mentions    []feishuMention `json:"mentions"`
 	}
 	if err := json.Unmarshal([]byte(line), &raw); err != nil {
 		return FeishuInboundEvent{}, false
@@ -825,6 +896,7 @@ func ParseFeishuInboundLine(line string) (FeishuInboundEvent, bool) {
 			MsgType:   msgType,
 			Text:      extractFeishuContentText(msgType, m.Content),
 			IsMention: len(m.Mentions) > 0,
+			mentions:  m.Mentions,
 		}, true
 	}
 
@@ -861,6 +933,7 @@ func ParseFeishuInboundLine(line string) (FeishuInboundEvent, bool) {
 		MsgType:   msgType,
 		Text:      text,
 		IsMention: isMention,
+		mentions:  raw.Mentions,
 	}, true
 }
 

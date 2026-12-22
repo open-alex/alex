@@ -35,6 +35,7 @@ type mockFeishuOpenAPI struct {
 
 	cardKitCreateCode int
 	imageFail         bool
+	botInfoFail       bool
 	replyErrByMsgID   map[string]int
 	replyFail429Once  map[string]bool
 	reply429Fired     map[string]bool
@@ -72,6 +73,9 @@ func newMockFeishuOpenAPI(t *testing.T) *mockFeishuOpenAPI {
 		switch {
 		case r.URL.Path == "/open-apis/auth/v3/tenant_access_token/internal":
 			_, _ = w.Write([]byte(`{"code":0,"msg":"ok","tenant_access_token":"t_mock_tok","expire":7200}`))
+
+		case r.URL.Path == "/open-apis/bot/v3/info" && m.botInfoFail:
+			w.WriteHeader(http.StatusBadGateway)
 
 		case r.URL.Path == "/open-apis/bot/v3/info":
 			_, _ = w.Write([]byte(`{"code":0,"msg":"ok","bot":{"app_name":"Alex Mock","open_id":"ou_bot_1"}}`))

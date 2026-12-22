@@ -1520,7 +1520,16 @@ func (h *Hub) botDispatcher(cfg domain.FeishuConfig, botOpenID string, bot *botC
 			}
 			msg := event.Event.Message
 			chatType := strings.ToLower(derefStrPtr(msg.ChatType))
-			isMention := feishuMentionsBot(msg.Mentions, botOpenID)
+			botID := botOpenID
+			if botID == "" && chatType != "p2p" {
+				// Feishu could not be asked when the connection opened.
+				if client, ok := h.botClient(evCtx, bot.scopeID()).(interface {
+					GetBotOpenID(context.Context) (string, error)
+				}); ok {
+					botID, _ = client.GetBotOpenID(evCtx)
+				}
+			}
+			isMention := feishuMentionsBot(msg.Mentions, botID)
 			if chatType != "p2p" && !isMention {
 				return nil
 			}
@@ -1547,6 +1556,8 @@ func (h *Hub) botDispatcher(cfg domain.FeishuConfig, botOpenID string, bot *botC
 				MsgType:      msgType,
 				Text:         text,
 				IsMention:    isMention,
+
+				mentionGuessed: botID == "",
 			})
 			return err
 		}).

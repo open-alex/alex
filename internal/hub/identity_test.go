@@ -53,7 +53,7 @@ func TestFeishuOwnerIdentityDispatch(t *testing.T) {
 	dispatcher := h.buildOpenLarkEventDispatcher(cfg, "")
 	deliver := func(id, chat, kind, sender, text string) {
 		t.Helper()
-		msg := fmt.Sprintf(`{"schema":"2.0","header":{"event_id":"evt_%s","event_type":"im.message.receive_v1","create_time":"1766130000000","app_id":"cli_test","tenant_key":"tk"},"event":{"sender":{"sender_type":"user","sender_id":{"open_id":%q}},"message":{"message_id":%q,"chat_id":%q,"chat_type":%q,"message_type":"text","content":%q,"mentions":[{"key":"@_user_1"}]}}}`, id, sender, id, chat, kind, `{"text":"`+text+`"}`)
+		msg := fmt.Sprintf(`{"schema":"2.0","header":{"event_id":"evt_%s","event_type":"im.message.receive_v1","create_time":"1766130000000","app_id":"cli_test","tenant_key":"tk"},"event":{"sender":{"sender_type":"user","sender_id":{"open_id":%q}},"message":{"message_id":%q,"chat_id":%q,"chat_type":%q,"message_type":"text","content":%q,"mentions":[{"key":"@_user_1","id":{"open_id":"ou_bot_1"}}]}}}`, id, sender, id, chat, kind, `{"text":"`+text+`"}`)
 		if _, err := dispatcher.Do(ctx, []byte(msg)); err != nil {
 			t.Fatal(err)
 		}
