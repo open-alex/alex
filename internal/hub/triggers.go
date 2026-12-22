@@ -341,7 +341,10 @@ func rescheduleCron(ctx context.Context, h *Hub) error {
 	}
 	now := h.now()
 	for _, tr := range list {
-		if tr.Kind != "cron" || strings.HasPrefix(strings.TrimSpace(tr.ScheduleExpr), "@every ") || !tr.NextRunAt.After(now) {
+		expr := strings.TrimSpace(tr.ScheduleExpr)
+		// An interval may be written "@daily". Without the "@" it is a bare duration, short for @every.
+		byClock := tr.Kind == "cron" || tr.Kind == "interval" && strings.HasPrefix(expr, "@")
+		if !byClock || strings.HasPrefix(expr, "@every ") || !tr.NextRunAt.After(now) {
 			continue
 		}
 		next, err := computeInitialNextRun(tr.Kind, tr.ScheduleExpr, now)

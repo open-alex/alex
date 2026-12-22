@@ -102,6 +102,8 @@ func TestTriggersFollowHostClock(t *testing.T) {
 			{name: "overdue", kind: "cron", expr: "0 9 * * *", next: missed, want: missed},
 			{name: "every", kind: "cron", expr: "@every 24h", next: ahead, want: ahead},
 			{name: "interval", kind: "interval", expr: "24h", next: ahead, want: ahead},
+			{name: "interval every", kind: "interval", expr: "@every 24h", next: ahead, want: ahead},
+			{name: "interval midnight", kind: "interval", expr: "@daily", next: ahead, want: at("2026-12-23 00:00")},
 			{name: "once", kind: "once", expr: ahead.Format(time.RFC3339), next: ahead, want: ahead},
 		}
 		for i, tc := range saved {
