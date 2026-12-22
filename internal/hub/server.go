@@ -1900,7 +1900,7 @@ func (h *Hub) Handler() http.Handler {
 		http.NotFound(w, r)
 	})
 
-	h.triggerRoutes(mux)
+	triggerRoutes(h, mux)
 
 	mux.HandleFunc("/api/v1/channels/feishu/config", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {

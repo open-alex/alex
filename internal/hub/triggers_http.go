@@ -8,7 +8,7 @@ import (
 	"github.com/open-alex/alex/internal/domain"
 )
 
-func (h *Hub) triggerRoutes(mux *http.ServeMux) {
+func triggerRoutes(h *Hub, mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/triggers", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:
