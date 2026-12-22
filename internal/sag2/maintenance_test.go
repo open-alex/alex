@@ -60,6 +60,76 @@ func TestCorrectedKnowledgeSurvivesRebuild(t *testing.T) {
 	}
 }
 
+// Whoever still knows a forgotten entry must not pass it on. A correction takes
+// nothing away, and a database from before this was kept cannot tell.
+func TestForgettingIsNotCorrecting(t *testing.T) {
+	ctx, root := t.Context(), t.TempDir()
+	open := func() *Index {
+		idx, err := Open(ctx, filepath.Join(root, "cache.db"), filepath.Join(root, "knowledge"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return idx
+	}
+	idx := open()
+	defer func() { _ = idx.Close() }()
+	moved := func(do func()) bool {
+		t.Helper()
+		before, err := idx.ForgottenAt(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(2 * time.Millisecond)
+		do()
+		after, err := idx.ForgottenAt(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return after.After(before)
+	}
+	var d Document
+	if moved(func() {
+		var err error
+		d, _, err = idx.WriteDoc(ctx, Document{ID: "mem_a", AgentID: "sample", Kind: "memory", TrustOrigin: domain.TrustDomainOwner, Title: "交付", Body: "周五交付", VisibilityRank: domain.VisibilityPrivate}, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e, err := idx.Correct(ctx, "sample", d.ID, revision(d), "周四交付")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d, err = idx.ReadDoc(ctx, e.ID, domain.VisibilityPrivate); err != nil {
+			t.Fatal(err)
+		}
+	}) {
+		t.Fatal("a correction counts as forgetting")
+	}
+	if !moved(func() {
+		if err := idx.ForgetOwned(ctx, "sample", d.ID, revision(d)); err != nil {
+			t.Fatal(err)
+		}
+	}) {
+		t.Fatal("nobody can tell that it was forgotten")
+	}
+	reopen := func() {
+		if err := idx.Close(); err != nil {
+			t.Fatal(err)
+		}
+		idx = open()
+	}
+	if moved(reopen) {
+		t.Fatal("a restart counts as forgetting")
+	}
+	if !moved(func() {
+		if _, err := idx.writer.ExecContext(ctx, "DELETE FROM sag2_generation WHERE id=2"); err != nil {
+			t.Fatal(err)
+		}
+		reopen()
+	}) {
+		t.Fatal("an upgraded database claims that nothing was forgotten before")
+	}
+}
+
 func TestKnowledgeUndoAndScope(t *testing.T) {
 	ctx := t.Context()
 	dir := t.TempDir()
