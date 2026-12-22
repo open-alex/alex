@@ -44,6 +44,12 @@ test("少给开关或上限都不启动命令行，并写明要花多少轮", ()
     assert.match(run.text, /Codex 最多 \d+ 轮/);
     assert.match(run.text, /Claude 最多 \d+ 轮/);
   }
+  assert.doesNotMatch(live(dir, ["Claude"]).text, /Codex 最多/, "照着报价里的大写抄，也只算点名的那家");
+  for (const [args, env, said] of [[["claud"], real, /不认识 claud/], [[], { ...real, LIVE_HOLD: "2m" }, /LIVE_HOLD/], [[], { ...real, LIVE_HOLD: "1e9" }, /LIVE_HOLD/]]) {
+    const run = live(dir, args, env);
+    assert.equal(run.code, 2, run.text);
+    assert.match(run.text, said);
+  }
   assert.ok(!existsSync(join(box, "started")), "命令行被启动了");
   assert.ok(!existsSync(join(dir, "out")), "没跑就不该有成绩");
 });

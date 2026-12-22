@@ -92,14 +92,24 @@ function show(now, all) {
 const history = () => (existsSync(store) ? readdirSync(store) : []).map(name => join(store, name, "result.json")).filter(existsSync)
   .map(file => JSON.parse(readFileSync(file, "utf8"))).sort((a, b) => (a.at < b.at ? -1 : 1));
 
-const args = process.argv.slice(2);
-if (args[0] === "last") {
+const args = process.argv.slice(2).map(arg => arg.toLowerCase());
+const unknown = args.filter(arg => !["last", "--stand-in", ...Object.keys(names)].includes(arg));
+if (unknown.length) {
+  console.log(`不认识 ${unknown.join(" ")}，什么都没有启动。能写的只有 codex、claude、--stand-in 和 last，用法见 tests/live/README.md`);
+  process.exit(2);
+}
+if (args.includes("last")) {
   const all = history(), now = all.filter(s => !s.standin).at(-1) ?? all.at(-1);
   if (!now) console.log("还没有成绩");
   else show(now, all);
   process.exit(0);
 }
 const standin = args.includes("--stand-in");
+const hold = standin ? 1 : Number(process.env.LIVE_HOLD || 120);
+if (!(hold > 0 && hold <= 86400)) {
+  console.log(`LIVE_HOLD=${process.env.LIVE_HOLD} 用不了，什么都没有启动。写秒数，不带单位，最多 86400，比如 LIVE_HOLD=120`);
+  process.exit(2);
+}
 const picked = Object.keys(names).filter(cli => args.includes(cli));
 const clis = picked.length ? picked : Object.keys(names);
 let cap = standin ? 99 : Number(process.env.LIVE_TURNS);
@@ -144,8 +154,7 @@ for (const cli of clis) {
   await exam(cli, {
     binary, ledger, records, dir, standin,
     target: standin ? `'${process.execPath}' '${here}/standin.mjs' ${cli}` : `'${real}'`,
-    login: standin ? "" : process.env.HOME,
-    hold: standin ? 1 : Number(process.env.LIVE_HOLD || 120),
+    login: standin ? "" : process.env.HOME, hold,
   }, item => {
     console.log(`  ${item.title}：${item.state}`);
     score.items.push(item);

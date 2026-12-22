@@ -21,7 +21,7 @@ ALEX_LIVE_CLI=1 LIVE_TURNS=26 node tests/live/run.mjs
 - 只跑一家：末尾加 `codex` 或 `claude`，上限写 13。
 - 只看成绩：`node tests/live/run.mjs last`。
 - 默认从当前提交现编一份。要考已有的程序，加 `UX_BIN=<alex 程序>`。
-- 权限询问默认挂 120 秒再同意，用 `LIVE_HOLD=<秒>` 改。
+- 权限询问默认挂 120 秒再同意，用 `LIVE_HOLD=<秒>` 改，只写数字。
 - 中途按 Ctrl+C 会收掉实例和命令行，已有的成绩照样保存。
 
 改了这套脚本，跑 `UX_BIN=<alex 程序> node --test tests/live/`，全程用替身。
@@ -41,7 +41,7 @@ ALEX_LIVE_CLI=1 LIVE_TURNS=26 node tests/live/run.mjs
 | 没跑 | 到了上限、手动停了、前面的场景没跑完，或这台设备没装 |
 | 不适用 | 这家没有这种用法 |
 
-六句话全部通过，退出码是 0，否则是 1。没给开关或上限是 2，手动停是 130。
+六句话全部通过，退出码是 0，否则是 1。没给开关或上限、参数写错是 2，手动停是 130。
 
 「报错后继续」用强杀命令行来模拟出错，真实的服务端 503 没法随时造出来。
 
