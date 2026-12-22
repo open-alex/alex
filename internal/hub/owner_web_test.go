@@ -481,7 +481,7 @@ func TestShortQuestionsStayInTheirConversation(t *testing.T) {
 			h, cmds := ownerSite(t)
 			id := tell(t, h, "", "把日志采样率调低").ThreadID
 			finishReply(t, h, nextDispatch(t, cmds))
-			for _, text := range []string{"好了吗", "怎么样了", "跑完了吗？", "跑完没", "还在跑吗", "状态", "status", "有什么要我确认的吗"} {
+			for _, text := range []string{"好了吗", "怎么样了", "跑完了吗？", "跑完没", "还在跑吗", "状态", "status", "有什么要我确认的吗", "这个任务做完了吗", "任务完成了吗", "上次为什么改"} {
 				if res := tell(t, h, id, text); res.ThreadID != id || res.SessionID == "" {
 					t.Fatalf("%s was answered over the conversation's head: %s", text, res.StatusText)
 				}
@@ -533,6 +533,18 @@ func TestSentencesAlexCannotPlaceGoToTheModel(t *testing.T) {
 		nextDispatch(t, cmds)
 		if res := say(t, h, "/api/v1/intake/send", map[string]string{"prompt": "任务做完了吗"}, viaLocal); res.SessionID == "" {
 			t.Fatalf("answered about an unrelated mission: %s", res.StatusText)
+		}
+	})
+	t.Run("那条无关的对话已经结束", func(t *testing.T) {
+		h, cmds := ownerSite(t)
+		say(t, h, "/api/v1/intake/send", map[string]string{"prompt": "整理值班手册"}, viaLocal)
+		finishReply(t, h, nextDispatch(t, cmds))
+		for _, text := range []string{"这个任务做完了吗", "任务完成了吗", "上次为什么改"} {
+			res := say(t, h, "/api/v1/intake/send", map[string]string{"prompt": text}, viaLocal)
+			if res.SessionID == "" {
+				t.Fatalf("%s was answered about an unrelated mission: %s", text, res.StatusText)
+			}
+			finishReply(t, h, nextDispatch(t, cmds))
 		}
 	})
 	t.Run("前一件有好几件", func(t *testing.T) {

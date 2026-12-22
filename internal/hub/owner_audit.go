@@ -32,7 +32,7 @@ func (h *Hub) auditAnswer(ctx context.Context, mid domain.MissionID, why bool) (
 		return "", err
 	}
 	if mid == "" {
-		for _, lane := range [][]ProgressItem{p.Owner, p.Doing, p.Waiting, p.Done, p.Replied, p.Idle, p.Interrupted} {
+		for _, lane := range [][]ProgressItem{p.Owner, p.Doing, p.Waiting, p.Done, p.Replied, p.Idle, p.Interrupted, p.Recent} {
 			for _, row := range lane {
 				if row.Mission == "" || mid != "" && row.Mission != mid {
 					return "", nil

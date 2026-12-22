@@ -119,7 +119,8 @@ func (h *Hub) ownerIntent(ctx context.Context, req *SendRequest) (SendResult, bo
 			return none, false, nil
 		}
 	}
-	if len(req.AssetIDs) == 0 && (completionQuestion.MatchString(text) || reasonQuestion.MatchString(text)) {
+	// Inside a conversation that belongs to no mission, "这个任务" is that work.
+	if len(req.AssetIDs) == 0 && (req.ThreadID == "" || existing.MissionID != "") && (completionQuestion.MatchString(text) || reasonQuestion.MatchString(text)) {
 		body, err := h.auditAnswer(ctx, existing.MissionID, reasonQuestion.MatchString(text))
 		if err != nil {
 			return none, true, err
