@@ -79,12 +79,13 @@ test("390px 底栏与更多菜单可达全部页面，主题切换生效", async
     渠道: "/channels",
     事项: "/progress",
     项目: "/projects",
+    仓库: "/repositories",
     可观测: "/telemetry",
     知识库: "/knowledge",
     设置: "/settings",
   };
   for (const [label, path] of Object.entries(routes)) {
-    if (["渠道", "事项", "项目", "可观测", "设置", "知识库", "进度"].includes(label)) await button(page, "更多页面").click();
+    if (["渠道", "事项", "项目", "仓库", "可观测", "设置", "知识库", "进度"].includes(label)) await button(page, "更多页面").click();
     await page.getByRole("link", { name: label, exact: true }).click();
     await expect(page).toHaveURL(path);
     await expect(page.locator("main h1")).toBeVisible();

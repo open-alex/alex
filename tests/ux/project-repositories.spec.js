@@ -122,8 +122,9 @@ test("Agent 草稿需本人确认，远端变化不落半个项目", async ({
   for (const dir of dirs) execFileSync("git", ["init", "-q", dir]);
   await page.goto("/projects");
   const button = (n) => page.getByRole("button", { name: n, exact: true });
-  await button("查看仓库清单").click();
-  await button("汇总所选节点").click();
+  await page.getByRole("link",{name:"管理仓库"}).click();
+  await button("扫描设备").click();
+  await button("扫描并更新清单").click();
   await expect(page.getByText(/2 个仓库 · 2 个工作目录/)).toBeVisible();
   const opts = { headers: { "X-Alex-Web": "1" } };
   const inv = await (await request.get("/api/v1/projects/map", opts)).json();

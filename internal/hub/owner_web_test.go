@@ -200,11 +200,11 @@ func TestHTTPSOwnerSettings(t *testing.T) {
 	if w := call("GET", "/api/v1/settings/knowledge", "", owner, nil); w.Code != 200 || !strings.Contains(w.Body.String(), "周一发布") {
 		t.Error("owner cannot see knowledge")
 	}
-	for _, to := range []string{"/knowledge", "/settings", "https://other.example.org/", "//other.example.org", "/api/v1/settings", "/\\other.example.org", "/knowledge?return=https://other.example.org"} {
+	for _, to := range []string{"/knowledge", "/settings", "/repositories", "https://other.example.org/", "//other.example.org", "/api/v1/settings", "/\\other.example.org", "/knowledge?return=https://other.example.org"} {
 		form := url.Values{"access_token": {"test-primary"}, "return_to": {to}}
 		w := call("POST", "/api/v1/auth/login", form.Encode(), "", func(r *http.Request) { r.Header.Set("Content-Type", "application/x-www-form-urlencoded") })
 		want := "/"
-		if to == "/knowledge" || to == "/settings" {
+		if to == "/knowledge" || to == "/settings" || to == "/repositories" {
 			want = to
 		}
 		if w.Code != 303 || w.Header().Get("Location") != want {

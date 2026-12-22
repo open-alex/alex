@@ -30,8 +30,8 @@ Open [the local demo](http://127.0.0.1:19740/). This example uses an isolated ho
 - **Knowledge** offers a searchable directory, Markdown pages, linked records and revision history.
 - **Settings** separates system-managed capabilities, manual imports and configurations discovered on selected devices. Scanning never enables a tool. Authorize MCP tools individually and test supported hooks before activation.
 - **Personal profile** in Settings combines authorized Codex and Claude Code sessions across devices. Supported findings go directly into the editable profile. Manual edits take precedence. Expand the sources to check evidence, withdraw access, schedule updates, or include new first-person statements in Alex. Sharing is separate. Regeneration bypasses caches. A one-time opt-in sends filtered, de-identified excerpts of your messages to the selected model providers for synthesis by Codex and review by Claude Code. The profile retains summaries. The generation thread records progress and usage. Browse source sessions by project, device, topic or session ID. Scheduled runs use local rules only.
-- **Repository inventory** in Projects groups checkouts and Git worktrees across devices by normalized origin. Confirm which repositories belong to a project. Only node-authorized roots are read.
-- **Scan repositories** in Projects discovers Git working directories under a paired node’s authorized roots. Select existing repositories or opt into hourly discovery of new ones. Imports add references only.
+- **Repositories** groups Git checkouts by normalized origin. Browse by project or device, then open a repository to see its projects, branches, worktrees and directory permissions. Use **Scan devices** to refresh the inventory or schedule hourly updates. A scan by itself leaves projects unchanged.
+- **Import projects by directory** in Repositories creates a project for each selected checkout under a paired node’s authorized roots. Hourly import of newly discovered checkouts is optional.
 - **Nodes** pair a device with a single-use code. Configure its working directories and native executors locally.
 - **Channels** configures Feishu.
 

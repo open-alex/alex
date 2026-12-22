@@ -1,6 +1,4 @@
 import { ProjectRepositories } from "./ProjectRepositories";
-import { RepositoryMap } from "./RepositoryMap";
-import { RepositoryImport } from "./RepositoryImport";
 import { missionDisplay, useWorkStatus } from "@/lib/workStatus";
 import { threadActivity } from "@/components/chat/threadActivity";
 import {
@@ -36,11 +34,13 @@ import {
   useRefreshWork,
 } from "@/components/MissionActions";
 
-function ProjectForm({
+export function ProjectForm({
+  initial,
   value,
   proposal,
   onClose,
 }: {
+  initial?: RepoSelection[];
   value?: Project;
   proposal?: ProjectDraft;
   onClose: () => void;
@@ -60,7 +60,7 @@ function ProjectForm({
   });
   const [selected, setSelected] = useState<RepoSelection[]>(() => {
     const existing = value?.repositories ?? [];
-    if (!proposal) return existing;
+    if (!proposal) return initial ? [...existing, ...initial] : existing;
     const out = existing.slice();
     for (const id of proposal.repository_ids) {
       if (out.some((r) => r.id === id)) continue;
@@ -292,7 +292,6 @@ function ProjectForm({
 }
 
 export function ProjectsPage() {
-  const [scan, setScan] = useState(false);
   const [, navigate] = useLocation();
   const draftId = new URLSearchParams(useSearch()).get("draft") ?? "";
   const draft = useQuery({
@@ -369,9 +368,9 @@ export function ProjectsPage() {
       <header className="flex h-12 items-center justify-between border-b border-[var(--hairline)] px-5">
         <h1 className="font-semibold">项目</h1>
         <div className="flex items-center gap-2">
-          <Button size="sm" variant="secondary" onClick={() => setScan(true)}>
-            扫描仓库
-          </Button>
+          <Link href="/repositories" className="rounded-lg px-2.5 py-1 text-[13px] text-[var(--ink-2)] hover:bg-[var(--fill)]">
+            管理仓库
+          </Link>
           <Button
             size="sm"
             icon={<Plus size={15} />}
@@ -381,17 +380,7 @@ export function ProjectsPage() {
           </Button>
         </div>
       </header>
-      {scan && (
-        <RepositoryImport
-          nodes={nodes.data ?? []}
-          projects={list}
-          onClose={() => setScan(false)}
-        />
-      )}
       <div className="mx-auto max-w-[1150px] px-5 py-6 max-md:px-3">
-        {!projectId && projects.data && (
-          <RepositoryMap nodes={nodes.data ?? []} projects={list} />
-        )}
         <Issue
           error={
             draft.error || projects.error || missions.error || threads.error
@@ -474,6 +463,9 @@ export function ProjectsPage() {
                           · {r.remote || "本地仓库"}
                           {r.metadata_only && " · 仅资料关联，未授权执行"}
                         </summary>
+                        <Link href={"/repositories?repo=" + encodeURIComponent(r.id)} className="inline-block py-2 text-[var(--working-fg)]">
+                          查看仓库详情
+                        </Link>
                         {r.reason && (
                           <p className="py-2">关联依据 · {r.reason}</p>
                         )}

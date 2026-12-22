@@ -150,7 +150,7 @@ func (g *PrivateWeb) check(w http.ResponseWriter, r *http.Request) (*http.Reques
 // Keep login redirects to known pages. Never echo arbitrary URLs or queries.
 func loginDestination(path string) string {
 	switch path {
-	case "/knowledge", "/settings", "/c", "/projects", "/progress", "/missions", "/automations", "/channels", "/nodes", "/models", "/telemetry":
+	case "/knowledge", "/settings", "/c", "/projects", "/repositories", "/progress", "/missions", "/automations", "/channels", "/nodes", "/models", "/telemetry":
 		return path
 	default:
 		return "/"

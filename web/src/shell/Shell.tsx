@@ -5,6 +5,7 @@ import {
   BookOpen,
   Clock,
   FolderKanban,
+  BookMarked,
   Layers,
   LayoutGrid,
   Link2,
@@ -39,6 +40,7 @@ const NAV_WORK = [
 ] as const;
 
 const NAV_RES = [
+  { href: "/repositories", label: "仓库", icon: BookMarked },
   { href: "/channels", label: "渠道", icon: Link2 },
   { href: "/nodes", label: "节点", icon: Monitor },
   { href: "/models", label: "模型", icon: Layers },
@@ -473,7 +475,7 @@ export function Shell({ children }: { children: ReactNode }) {
             aria-expanded={moreOpen}
             onClick={() => setMoreOpen((v) => !v)}
             className={`flex h-full w-full flex-col items-center justify-center gap-0.5 text-[10.5px] ${
-              isRouteActive(pathname, "/missions") || isRouteActive(pathname, "/projects") || isRouteActive(pathname, "/channels") || isRouteActive(pathname, "/telemetry") || isRouteActive(pathname, "/settings") || isRouteActive(pathname, "/knowledge") || isRouteActive(pathname, "/progress") || moreOpen
+              isRouteActive(pathname, "/missions") || isRouteActive(pathname, "/projects") || isRouteActive(pathname, "/repositories") || isRouteActive(pathname, "/channels") || isRouteActive(pathname, "/telemetry") || isRouteActive(pathname, "/settings") || isRouteActive(pathname, "/knowledge") || isRouteActive(pathname, "/progress") || moreOpen
                 ? "font-semibold text-[var(--ink)]"
                 : "text-[var(--ink-3)]"
             }`}
@@ -526,6 +528,18 @@ export function Shell({ children }: { children: ReactNode }) {
               >
                 <FolderKanban className="size-4 shrink-0" strokeWidth={1.75} />
                 <span>项目</span>
+              </Link>
+              <Link
+                href="/repositories"
+                onClick={() => setMoreOpen(false)}
+                className={`flex items-center gap-2 rounded-lg px-2.5 py-2 text-[13px] no-underline ${
+                  isRouteActive(pathname, "/repositories")
+                    ? "bg-[var(--fill-strong)] font-medium text-[var(--ink)]"
+                    : "text-[var(--ink-2)] hover:bg-[var(--fill)]"
+                }`}
+              >
+                <BookMarked className="size-4 shrink-0" strokeWidth={1.75} />
+                <span>仓库</span>
               </Link>
               <Link
                 href="/telemetry"

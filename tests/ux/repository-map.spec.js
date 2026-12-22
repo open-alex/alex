@@ -25,25 +25,53 @@ for (const width of [390, 1440]) {
       await page.getByRole("link", { name: "项目", exact: true }).click();
       const click = (name) =>
         page.getByRole("button", { name, exact: true }).click();
-      await click("查看仓库清单");
-      await click("汇总所选节点");
+      await expect(page.getByText("跨节点仓库")).toHaveCount(0);
+      await expect(page.getByLabel("搜索仓库")).toHaveCount(0);
+      await page.getByRole("link", { name: "管理仓库" }).click();
+      await expect(page).toHaveURL("/repositories");
+      await click("扫描设备");
+      await click("扫描并更新清单");
       await expect(page.getByText(/3 个仓库 · 4 个工作目录/)).toBeVisible();
       const a = page
         .locator("article")
         .filter({ hasText: "github.com/acme/ui" });
       await expect(a).toContainText("2 个目录");
-      await expect(a).toContainText("main");
-      await expect(a).toContainText("Go");
+      await expect(page.getByText("参考原生会话工作目录")).toHaveCount(0);
+      await expect(a).not.toContainText(hubHome);
+      await expect(page.getByRole("checkbox")).toHaveCount(0);
+      await capture(page, "map");
+      await a.getByRole("button").click();
+      const sheet = page.getByRole("dialog");
+      await expect(sheet).toContainText("main");
+      await expect(sheet).toContainText("Go");
+      await expect(sheet.locator("code")).toHaveCount(2);
+      await expect(page).toHaveURL(/repositories[?]repo=/);
+      await page.reload();
+      await expect(sheet).toContainText("github.com/acme/ui");
+      await sheet.evaluate((e) =>
+        Promise.all(e.getAnimations({ subtree: true }).map((a) => a.finished)),
+      );
+      await capture(page, "detail");
+      await click("关闭详情");
+      await click("批量关联");
       await a.getByRole("checkbox").check();
       await page
         .locator("article")
         .filter({ hasText: "github.com/other/ui" })
         .getByRole("checkbox")
         .check();
-      await page.getByLabel("新项目名称", { exact: true }).fill("研发工作");
-      await capture(page, "map");
-      await click("关联 2 个仓库");
-      await expect(page.getByText("已关联到项目，未开启托管。")).toBeVisible();
+      await expect(page.getByText("已选 2 个仓库")).toBeVisible();
+      await click("加入项目");
+      await sheet.getByRole("button", { name: "新建项目" }).click();
+      await sheet.getByLabel("项目名称").fill("研发工作");
+      await expect(
+        sheet.locator("[data-project-repository] input:checked[type=checkbox]"),
+      ).toHaveCount(2);
+      await click("保存项目");
+      await expect(page).toHaveURL(/\/projects\/prj_/);
+      await expect(
+        page.getByRole("heading", { name: "关联仓库 · 2" }),
+      ).toBeVisible();
       const list = await (
         await request.get("/api/v1/projects", {
           headers: { "X-Alex-Web": "1" },
@@ -51,8 +79,19 @@ for (const width of [390, 1440]) {
       ).json();
       expect(list).toHaveLength(1);
       expect(list[0].folders).toHaveLength(3);
-      await page.goto("/projects");
-      await click("查看仓库清单");
+      await page.getByRole("link", { name: "管理仓库" }).click();
+      await page.getByRole("button", { name: /研发工作.*2 个仓库/ }).click();
+      await expect(
+        page.locator("article").filter({ hasText: "主仓" }),
+      ).toHaveCount(1);
+      await capture(page, "by-project");
+      await click("按设备");
+      await expect(
+        page.getByRole("button", { name: /local.*3 个仓库.*在线/ }),
+      ).toBeVisible();
+      await page.getByLabel("搜索仓库").fill("acme");
+      await expect(page.locator("article")).toHaveCount(1);
+      await expect(a).toBeVisible();
       await expect(page.getByText(/3 个仓库 · 4 个工作目录/)).toBeVisible();
       await expect(
         await page
@@ -97,22 +136,24 @@ test("会话仓库只读识别需逐次授权，不能直接转为项目执行�
   await click("生成画像");
   await click("确认并更新档案");
   await expect(page.getByText("已汇总", { exact: true })).toBeVisible();
-  await page.goto("/projects");
-  await click("查看仓库清单");
+  await page.goto("/repositories");
+  await click("扫描设备");
   await page.getByText("参考原生会话工作目录", { exact: true }).click();
-  await click("汇总所选节点");
+  await click("扫描并更新清单");
+  await click("扫描设备");
   await expect(page.getByText(/范围外会话 1/)).toBeVisible();
   await expect(
     page.getByText("personal-checkout", { exact: true }),
   ).toHaveCount(0);
   await page.getByText("本次只读识别其他会话仓库", { exact: true }).click();
-  await click("汇总所选节点");
+  await click("扫描并更新清单");
   const row = page.locator("article").filter({ hasText: "personal-checkout" });
-  await expect(row).toContainText("仅发现，未授权执行");
-  await expect(row.getByRole("checkbox")).toBeDisabled();
+  await expect(row).toContainText("仅发现");
+  await click("扫描设备");
   await expect(
     page.getByRole("switch", { name: "本次只读识别其他会话仓库" }),
   ).not.toBeChecked();
+  await click("取消");
   const endpoint = "/api/v1/projects/map",
     headers = { "X-Alex-Web": "1" };
   const data = await (await request.get(endpoint, { headers })).json();
@@ -136,21 +177,146 @@ test("会话仓库只读识别需逐次授权，不能直接转为项目执行�
   expect(
     await (await request.get("/api/v1/projects", { headers })).json(),
   ).toEqual([]);
-  await click("新建项目")
-  const editor=page.getByRole("dialog")
-  await editor.getByLabel("项目名称").fill("资料归档")
-  const metadata=editor.locator("[data-project-repository]").filter({hasText:"personal-checkout"})
-  await expect(metadata).toContainText("仅资料关联")
-  await metadata.getByRole("checkbox").check()
-  await editor.getByRole("button",{name:"保存项目"}).click()
-  await expect(editor).toHaveCount(0)
-  const linked=await (await request.get("/api/v1/projects",{headers})).json()
-  expect(linked).toHaveLength(1)
-  expect(linked[0].folders).toEqual([])
-  expect(linked[0].repositories[0].metadata_only).toBe(true)
-  expect(JSON.stringify(linked)).not.toContain(repo)
-  await page.goto("/projects")
-  await click("查看仓库清单")
-  await click("汇总所选节点");
-  await expect(row).toHaveCount(0);
+  await row.getByRole("button").click();
+  const editor = page.getByRole("dialog");
+  await expect(editor).toContainText("仅发现，未授权执行");
+  await click("加入项目");
+  await editor.getByRole("button", { name: "新建项目" }).click();
+  await editor.getByLabel("项目名称").fill("资料归档");
+  const metadata = editor
+    .locator("[data-project-repository]")
+    .filter({ hasText: "personal-checkout" });
+  await expect(metadata).toContainText("仅资料关联");
+  await expect(metadata.getByRole("checkbox")).toBeChecked();
+  await editor.getByRole("button", { name: "保存项目" }).click();
+  await expect(editor).toHaveCount(0);
+  const linked = await (
+    await request.get("/api/v1/projects", { headers })
+  ).json();
+  expect(linked).toHaveLength(1);
+  expect(linked[0].folders).toEqual([]);
+  expect(linked[0].repositories[0].metadata_only).toBe(true);
+  expect(JSON.stringify(linked)).not.toContain(repo);
+  await page.goto("/repositories");
+  await click("扫描设备");
+  await click("扫描并更新清单");
+  await expect(page.getByText(/清单已更新/)).toBeVisible();
+  await page.getByLabel("搜索仓库").fill("personal-checkout");
+  await expect(row).toContainText("未扫描到");
+  await row.getByRole("button").click();
+  await expect(editor.locator("code")).toHaveCount(0);
+  await expect(editor.getByRole("button", { name: "加入项目" })).toBeDisabled();
 });
+
+for (const width of [390, 1440]) {
+  test(
+    width + "px 仓库入口、跨项目共享、按设备核对副本和目录权限",
+    async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      const nodes = ["Studio", "Notebook", "Build"].map((Name, i) => ({
+        ID: "dev" + i,
+        Name,
+        Status: i === 2 ? "offline" : "online",
+        Harnesses: [],
+      }));
+      const Groups = [
+        "portal",
+        "service",
+        "design-system",
+        "metrics",
+        "cli",
+      ].map((Name, i) => ({
+        ID: Name,
+        Name,
+        Remote: "git.example.org/atlas/" + Name,
+        Sessions: 12 - i,
+        Locations: (i === 2 ? [0, 1, 1, 2] : i === 1 ? [0, 2] : [0]).map(
+          (n, j) => ({
+            Node: nodes[n].ID,
+            Name: nodes[n].Name,
+            Path: "/work/" + Name + j,
+            Main: "/work/" + Name + (j === 2 ? 1 : j),
+            Branch: j === 2 ? "feature/reports" : "main",
+            DiscoveryOnly: n !== 0 || i === 4,
+            Tools: ["TypeScript"],
+            Sessions: 1,
+          }),
+        ),
+      }));
+      const projects = ["商家工作台", "数据服务", "发布工具"].map(
+        (name, i) => ({
+          id: "project" + i,
+          name,
+          folders: [],
+          mission_ids: [],
+          repositories: [[0, 2], [1, 2, 3], []][i].map((j, k) => ({
+            id: Groups[j].ID,
+            primary: k === 0,
+            alias: Groups[j].Name,
+          })),
+        }),
+      );
+      await page.goto("/");
+      await page.route("**/api/v1/projects", (r) =>
+        r.fulfill({ json: projects }),
+      );
+      await page.route("**/api/v1/nodes", (r) =>
+        r.fulfill({ json: { nodes } }),
+      );
+      await page.route("**/api/v1/projects/map", (r) =>
+        r.fulfill({
+          json: {
+            State: {
+              Revision: 1,
+              Nodes: [],
+              Automatic: false,
+              UseSessions: false,
+            },
+            Groups,
+          },
+        }),
+      );
+      if (width === 390)
+        await page.getByRole("button", { name: "更多页面" }).click();
+      else await page.getByRole("button", { name: "切换主题" }).click();
+      await page.getByRole("link", { name: "仓库", exact: true }).click();
+      await expect(page).toHaveURL("/repositories");
+      const button = (name) => page.getByRole("button", { name });
+      await button(/商家工作台.*2 个仓库/).click();
+      await button(/数据服务.*3 个仓库/).click();
+      const shared = page
+        .locator("article")
+        .filter({ hasText: "design-system" });
+      await expect(shared).toHaveCount(2);
+      await expect(shared.first()).toContainText("1 个已授权");
+      await expect(page.getByText(/5 个仓库 · 9 个工作目录/)).toBeVisible();
+      await expect(page.locator("main")).not.toContainText("/work/");
+      await capture(page, "shared");
+      await button("按设备").click();
+      await expect(button(/Build.*离线/)).toBeVisible();
+      await page.getByLabel("搜索仓库").fill("design-system");
+      await expect(shared).toHaveCount(3);
+      await expect(shared.nth(1)).toContainText("2 个目录");
+      await expect(shared.nth(1)).toContainText("仅发现");
+      await expect(shared.first()).toContainText("已授权");
+      await capture(page, "devices");
+      await shared.nth(1).getByRole("button").click();
+      const dialog = page.getByRole("dialog");
+      await expect(dialog.locator("code")).toHaveCount(4);
+      await expect(dialog).toContainText("附加工作树");
+      await expect(dialog.getByRole("link")).toHaveCount(2);
+      await dialog.evaluate((e) =>
+        Promise.all(e.getAnimations({ subtree: true }).map((a) => a.finished)),
+      );
+      await capture(page, "multi-detail");
+      await page.goBack();
+      await expect(dialog).toHaveCount(0);
+      await expect(page.getByLabel("搜索仓库")).toHaveValue("design-system");
+      await page.getByLabel("搜索仓库").fill("Notebook");
+      await expect(shared).toHaveCount(1);
+      await expect(shared).toContainText("2 个目录");
+      await page.getByLabel("搜索仓库").fill("absent");
+      await expect(page.getByText("没有匹配的仓库")).toBeVisible();
+    },
+  );
+}

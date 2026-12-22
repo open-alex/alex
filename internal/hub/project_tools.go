@@ -95,7 +95,7 @@ func (h *Hub) projectTool(ctx context.Context, session domain.Session, tool stri
 	}
 	cards := repositoryCards(inv, projects)
 	if tool == "alex_list_repositories" || tool == "alex_scan_repositories" {
-		return map[string]any{"revision": inv.Revision, "repositories": cards, "scan_entry": "/projects"}, nil
+		return map[string]any{"revision": inv.Revision, "repositories": cards, "scan_entry": "/repositories"}, nil
 	}
 	if tool == "alex_get_project_meta" {
 		return map[string]any{"revision": inv.Revision, "projects": brief, "repositories": cards}, nil

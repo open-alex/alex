@@ -74,8 +74,8 @@ for (const width of [390, 1440]) {
         execFileSync("git", ["init", "-q", path]);
       }
       await symlink(join(hubHome, "work"), join(hubHome, "alias"));
-      await page.goto("/projects");
-      await btn(page, "扫描仓库").click();
+      await page.goto("/repositories");
+      await btn(page, "按目录导入项目").click();
       await btn(page, "开始扫描").click();
       await expect(page.getByText("alpha", { exact: true })).toBeVisible();
       await expect(page.getByText("beta", { exact: true })).toBeVisible();
@@ -90,14 +90,14 @@ for (const width of [390, 1440]) {
         page.getByRole("switch", { name: "自动导入新仓库" }),
       ).toBeChecked();
       await page.reload();
-      await btn(page, "扫描仓库").click();
+      await btn(page, "按目录导入项目").click();
       await expect(
         page.getByRole("switch", { name: "自动导入新仓库" }),
       ).toBeChecked();
       await page.getByText("自动导入新仓库", { exact: true }).click();
       await expect(page.getByText(/已停止自动导入/)).toBeVisible();
       await page.reload();
-      await btn(page, "扫描仓库").click();
+      await btn(page, "按目录导入项目").click();
       await btn(page, "开始扫描").click();
       await expect(
         page.getByRole("switch", { name: "自动导入新仓库" }),

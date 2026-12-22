@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Command, defaultFilter } from "cmdk";
-import { Activity, BookOpen, BarChart3, Clock, FolderKanban, Layers, LayoutGrid, Link2, MessagesSquare, Monitor, Moon, PanelLeft, Search, Settings, Sun, Target } from "lucide-react";
+import { Activity, BookOpen, BarChart3, Clock, FolderKanban, BookMarked, Layers, LayoutGrid, Link2, MessagesSquare, Monitor, Moon, PanelLeft, Search, Settings, Sun, Target } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useLocation } from "wouter";
 import { api } from "@/api/client";
@@ -103,6 +103,10 @@ export function CommandPalette({ open, onOpenChange, onToggleTheme, onToggleSide
             <Command.Item onSelect={() => go("/projects")} className="alex-cmdk-item">
               <span className="flex items-center gap-2"><FolderKanban className="size-4" strokeWidth={1.75} /> 项目</span>
               <Badge size="sm">/projects</Badge>
+            </Command.Item>
+            <Command.Item onSelect={() => go("/repositories")} className="alex-cmdk-item">
+              <span className="flex items-center gap-2"><BookMarked className="size-4" strokeWidth={1.75} /> 仓库</span>
+              <Badge size="sm">/repositories</Badge>
             </Command.Item>
             <Command.Item onSelect={() => go("/missions")} className="alex-cmdk-item">
               <span className="flex items-center gap-2"><Target className="size-4" strokeWidth={1.75} /> 全部事项</span>

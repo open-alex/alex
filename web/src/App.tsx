@@ -4,6 +4,7 @@ import { Shell } from "@/shell/Shell";
 import { AutomationsPage } from "@/pages/AutomationsPage";
 import { ChannelsPage } from "@/pages/ChannelsPage";
 import { ChatPage } from "@/pages/ChatPage";
+import { RepositoriesPage } from "@/pages/RepositoriesPage";
 import { ProjectsPage } from "@/pages/ProjectsPage";
 import { MissionsPage } from "@/pages/MissionsPage";
 import { ModelsPage } from "@/pages/ModelsPage";
@@ -30,6 +31,7 @@ export function App() {
           <Route path="/progress" component={ProgressPage} />
           <Route path="/c" component={ChatPage} />
           <Route path="/c/:threadId" component={ChatPage} />
+          <Route path="/repositories" component={RepositoriesPage} />
           <Route path="/projects" component={ProjectsPage} />
           <Route path="/projects/:projectId" component={ProjectsPage} />
           <Route path="/missions" component={MissionsPage} />

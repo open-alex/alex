@@ -89,7 +89,7 @@ export function RepositoryImport({
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      title="扫描仓库"
+      title="按目录导入项目"
       description="扫描已授权目录下五层以内的 Git 工作目录。每个仓库创建一个项目，不下载代码或开启托管。"
       footer={
         <div className="flex gap-2">

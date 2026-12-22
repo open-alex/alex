@@ -185,6 +185,13 @@ for (const width of [390, 1440]) {
         ).toBeVisible();
         await page.context().clearCookies();
         expect((await page.request.get(endpoint)).status()).toBe(401);
+        await page.goto(origin + "/repositories");
+        expect((await page.request.get(origin + "/api/v1/projects/map")).status()).toBe(401);
+        await page.getByLabel("访问令牌").fill(token);
+        await click("登录");
+        await expect(page).toHaveURL(origin + "/repositories");
+        await expect(page.getByLabel("搜索仓库")).toBeVisible();
+        await expect(page.getByRole("button", {name:"扫描设备",exact:true})).toBeEnabled();
       } finally {
         await page.goto("about:blank");
         if (hub && hub.exitCode === null && hub.signalCode === null) {
