@@ -183,6 +183,20 @@ for (const width of [390, 1440]) {
         await expect(
           page.getByText(/根据你确认的个人档案，你希望我称呼你为「测试本人」/),
         ).toBeVisible();
+        // The card in Feishu links to one conversation, not to a list page.
+        const chat = page.url();
+        expect(chat).toMatch(/\/c\/thr_\w+$/);
+        await page.context().clearCookies();
+        await page.goto(chat);
+        await page.getByLabel("访问令牌").fill("mistyped");
+        await click("登录");
+        await expect(page.getByText("令牌无效或已经过期，请核对后重试。")).toBeVisible();
+        await page.getByLabel("访问令牌").fill(token);
+        await click("登录");
+        await expect(page).toHaveURL(chat);
+        await expect(
+          page.getByText(/根据你确认的个人档案，你希望我称呼你为「测试本人」/),
+        ).toBeVisible();
         await page.context().clearCookies();
         expect((await page.request.get(endpoint)).status()).toBe(401);
         await page.goto(origin + "/repositories");

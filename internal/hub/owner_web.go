@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -147,14 +148,20 @@ func (g *PrivateWeb) check(w http.ResponseWriter, r *http.Request) (*http.Reques
 	return r.WithContext(context.WithValue(r.Context(), webOwnerKey{}, true)), true
 }
 
+// One record on a page that has them. Without dots, slashes, percent signs or
+// colons in the ID, the match can neither leave this origin nor climb a path.
+var loginRecord = regexp.MustCompile(`^/(c|missions|projects|nodes)/[A-Za-z0-9_-]+$`)
+
 // Keep login redirects to known pages. Never echo arbitrary URLs or queries.
 func loginDestination(path string) string {
 	switch path {
 	case "/knowledge", "/settings", "/c", "/projects", "/repositories", "/progress", "/missions", "/automations", "/channels", "/nodes", "/models", "/telemetry":
 		return path
-	default:
-		return "/"
 	}
+	if loginRecord.MatchString(path) {
+		return path
+	}
+	return "/"
 }
 
 func (g *PrivateWeb) login(w http.ResponseWriter, r *http.Request, now time.Time) {
