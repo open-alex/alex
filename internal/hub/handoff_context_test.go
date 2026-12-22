@@ -534,6 +534,40 @@ func TestHandoffNoteIsNotKept(t *testing.T) {
 	}
 }
 
+// Feishu has no page with system lines, so the reply itself says it, and only
+// where the owner is alone.
+func TestFeishuReplySaysWhyThereIsANewSession(t *testing.T) {
+	for _, tc := range []struct {
+		name, kind string
+		live       bool
+		want       bool
+	}{{"私聊", "p2p", false, true}, {"私聊看过程", "p2p", true, true}, {"群聊", "group", false, false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			mock := newMockFeishuOpenAPI(t)
+			h, client := setupFeishuLiveHub(t, mock, tc.live)
+			defer h.StopFeishu(context.Background())
+			th, sess := seedWarmDM(t, h, domain.SessionCompleted, time.Minute)
+			target := FeishuReplyTarget{ChatID: "oc_dm", OriginMessageID: "om_1", ChatType: tc.kind, Restricted: tc.kind != "p2p"}
+			h.feishuLive.StartTurn(t.Context(), client, SendResult{ThreadID: th.ID, SessionID: sess.ID, Harness: domain.HarnessCC, Notice: "已换新会话，原因是换了权限" + carried}, target, tc.live, "")
+			h.feishuLive.OnAssistantMessage(th.ID, sess.ID, "接着改完了")
+			h.feishuLive.OnSessionTerminal(th.ID, sess.ID, FeishuTurnStateCompleted, "")
+			waitForCondition(t, 5*time.Second, func() bool { return h.feishuLive.findTurn(th.ID, sess.ID) == nil }, "the reply")
+			var last string
+			for _, call := range mock.snapshotCalls() {
+				if strings.Contains(call.Body, "接着改完了") {
+					last = call.Body
+				}
+			}
+			if last == "" || strings.Contains(last, "原因是换了权限") != tc.want {
+				t.Fatalf("says why = %v, want %v: %s", !tc.want, tc.want, last)
+			}
+			if !strings.Contains(strings.ReplaceAll(last, `\`, ""), `"summary":{"content":"接着改完了`) {
+				t.Fatalf("the phone does not show the answer first: %s", last)
+			}
+		})
+	}
+}
+
 // forgets reports whether what happens counts as the owner taking something back.
 func forgets(t *testing.T, h *Hub, do func()) bool {
 	t.Helper()

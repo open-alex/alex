@@ -61,6 +61,7 @@ type FeishuTurnCardSnapshot struct {
 	Model        string
 	State        FeishuTurnState
 	Phase        string
+	Notice       string // why this turn runs in a new session
 	Markdown     string
 	ErrorMessage string
 	Elapsed      time.Duration
@@ -575,6 +576,11 @@ func humanizeFeishuToolStep(t FeishuToolStep) (displayName, category string) {
 // BuildFeishuTurnBodyMarkdown produces the adapted Markdown content for a TurnCard's final_output element.
 // It is exported so the CardKit streaming transport can send incremental element-content updates.
 func BuildFeishuTurnBodyMarkdown(snap FeishuTurnCardSnapshot, opts FeishuTurnCardOptions) string {
+	if snap.Notice != "" && !snap.Restricted {
+		line := feishuFormatFontLines(snap.Notice, "grey")
+		snap.Notice = ""
+		return line + "\n\n" + BuildFeishuTurnBodyMarkdown(snap, opts)
+	}
 	md := strings.TrimSpace(snap.Markdown)
 	if md == "" {
 		switch snap.State {

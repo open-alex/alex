@@ -177,6 +177,7 @@ func (m *feishuLiveManager) StartTurn(ctx context.Context, client FeishuRichClie
 			Model:      model,
 			State:      FeishuTurnStateRunning,
 			Phase:      "正在处理…",
+			Notice:     res.Notice,
 			WebURL:     webURL,
 			Restricted: target.Restricted,
 		},
@@ -422,6 +423,9 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 		// Quiet mode (show_process=false) or OpenTurnCard failed: deliver via static Schema 2.0 reply card(s).
 		if finalText == "" && snap.State == FeishuTurnStateFailed {
 			finalText = snap.ErrorMessage
+		}
+		if snap.Notice != "" && !target.Restricted {
+			finalText = strings.TrimSpace(finalText + "\n\n> " + snap.Notice) // the phone previews the beginning
 		}
 		replyWebURL := snap.WebURL
 		if snap.State == FeishuTurnStateCompleted && utf8.RuneCountInString(finalText) <= replyFlatThresholdRunes {
