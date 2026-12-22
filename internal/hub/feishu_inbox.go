@@ -116,3 +116,24 @@ func (r *feishuReply) tellOwner(ctx context.Context, cfg domain.FeishuConfig, te
 	_, err := rich.SendInteractiveCard(ctx, FeishuReplyTarget{ChatID: "open_id:" + cfg.OwnerOpenID, ChatType: "p2p"}, card, r.key+":owner")
 	return err
 }
+
+// answerCutOff answers what the last run took in but never got to. Feishu takes
+// those messages for delivered.
+func answerCutOff(ctx context.Context, h *Hub) {
+	rows, err := h.store.ListOutbox(ctx, "pending")
+	if err != nil {
+		feishuLog("没能检查上次没处理完的消息: %v", err)
+	}
+	for _, row := range rows {
+		age := h.startedAt.Sub(row.CreatedAt)
+		var route OutboxPayload
+		if row.Channel != "feishu" || row.ThreadID != "" || age <= 0 || age > 24*time.Hour || json.Unmarshal([]byte(row.PayloadJSON), &route) != nil || route.Text != "" {
+			continue
+		}
+		route.Text = "Alex 刚才重启，这条没处理完。请再发一次。"
+		payload, _ := json.Marshal(route)
+		if _, err := h.store.UpdateOutboxPayload(ctx, row.ID, string(payload)); err != nil {
+			feishuLog("消息 %s 没处理完，也没能说明: %v", route.ReplyTo, err)
+		}
+	}
+}

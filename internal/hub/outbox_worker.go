@@ -319,6 +319,7 @@ func (w *OutboxWorker) LastError() string {
 
 // StartOutboxWorker starts the Hub's Feishu outbox reply worker bound to ctx.
 func (h *Hub) StartOutboxWorker(ctx context.Context) {
+	answerCutOff(ctx, h)
 	h.ensureOutboxWorker().Start(ctx)
 }
 

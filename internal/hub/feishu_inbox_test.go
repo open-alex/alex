@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -263,5 +264,44 @@ func TestFeishuAnswerThatDidNotArriveIsSentAgain(t *testing.T) {
 		if cards, _ := mock.repliesTo(id); len(cards) != 2 || !strings.Contains(cards[1], want) {
 			t.Errorf("%s: %q", text, cards)
 		}
+	}
+}
+
+// A crash between taking a message in and starting it would lose the message:
+// a second copy counts as handled.
+func TestFeishuMessageCutOffByRestartIsReturned(t *testing.T) {
+	h, _, _, _ := feishuInbox(t)
+	ctx := t.Context()
+	plain := &fakeFeishuSender{}
+	h.SetFeishuClient(plain)
+	for id, row := range map[string]struct {
+		age    time.Duration
+		thread domain.ThreadID
+		status string
+	}{
+		"om_cut":     {time.Minute, "", "pending"},
+		"om_working": {time.Minute, "thr_1", "pending"},
+		"om_old":     {72 * time.Hour, "", "pending"},
+		"om_review":  {time.Minute, "", "needs_review"},
+		"om_now":     {-time.Minute, "", "pending"},
+	} {
+		if _, err := h.store.CreateOutbox(ctx, domain.OutboxEntry{Channel: "feishu", IdempotencyKey: id, ThreadID: row.thread, Status: row.status,
+			CreatedAt: h.startedAt.Add(-row.age), PayloadJSON: `{"chat_id":"oc_dm","chat_type":"p2p","reply_to":"` + id + `"}`}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.StartOutboxWorker(ctx)
+	waitForCondition(t, 3*time.Second, func() bool { return len(plain.getCalls()) > 0 }, "the answer about the restart")
+	h.StopOutboxWorker()
+	if _, err := h.DrainOutboxOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	sent := plain.getCalls()
+	if len(sent) != 1 || sent[0].ReplyTo != "om_cut" || !strings.Contains(sent[0].Text, "重启") || !strings.Contains(sent[0].Text, "再发一次") {
+		t.Fatalf("%+v", sent)
+	}
+	rows, err := h.store.ListOutbox(ctx, "sent")
+	if err != nil || !slices.ContainsFunc(rows, func(r domain.OutboxEntry) bool { return r.IdempotencyKey == "om_cut" }) {
+		t.Fatalf("%+v %v", rows, err)
 	}
 }
