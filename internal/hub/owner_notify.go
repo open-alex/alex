@@ -327,8 +327,9 @@ func stoppedTurns(ctx context.Context, h *Hub, since time.Time) (out []notice, e
 SELECT m.id, t.id, t.status, t.updated_at, t.title, COALESCE(n.name, i.node_id), COALESCE(j.name, ''), o.id IS NOT NULL,
   COALESCE((SELECT e.content FROM messages e WHERE e.thread_id=t.id AND e.rowid>m.rowid AND e.sender_type='system' AND e.content LIKE '[error%' ORDER BY e.rowid DESC LIMIT 1), ''),
   CASE WHEN home.channel='feishu' AND m.sender_id IN ('feishu', 'handoff') THEN COALESCE((
-    SELECT CASE WHEN json_extract(r.payload_json, '$.text')<>'' THEN 'text ' ELSE '' END || r.status FROM outbox r WHERE r.idempotency_key='feishu-reply-'||m.external_msg_id
-  ), 'sent') ELSE '' END
+    SELECT CASE WHEN json_extract(r.payload_json, '$.text')<>'' THEN 'text ' ELSE '' END || r.status FROM outbox r WHERE r.idempotency_key='feishu-reply-'||(
+      SELECT f.external_msg_id FROM messages f WHERE f.thread_id=t.id AND f.sender_id='feishu' AND f.rowid<=m.rowid ORDER BY f.rowid DESC LIMIT 1)
+  ), '') ELSE '' END
 FROM threads t
 JOIN chats home ON home.id=t.chat_id AND home.trust_domain NOT LIKE 'ext:%'
 JOIN instructions i ON i.rowid=(SELECT MAX(x.rowid) FROM sessions s JOIN instructions x ON x.session_id=s.id WHERE s.thread_id=t.id) AND i.source='chat'

@@ -1261,13 +1261,26 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 				errCh <- errors.New("未找到可重试的用户指令")
 				return
 			}
+			route, routed := feishuRoute(bgCtx, h, tid)
+			retryID := domain.NewID("retry")
 			res, err := h.Send(bgCtx, SendRequest{
 				ThreadID:       tid,
 				Channel:        "feishu",
 				ExternalChatID: "main",
+				ExternalMsgID:  retryID,
 				Tier:           cfg.DefaultTier,
 				Prompt:         lastPrompt,
 			})
+			var reply domain.OutboxEntry
+			if err == nil && routed {
+				// As for a message, so that a restart does not lose the answer.
+				route.Text = ""
+				if event.Event.Context != nil && event.Event.Context.OpenMessageID != "" {
+					route.ReplyTo = event.Event.Context.OpenMessageID
+				}
+				payload, _ := json.Marshal(route)
+				reply, _ = h.store.CreateOutbox(bgCtx, domain.OutboxEntry{Channel: "feishu", ChatID: res.ChatID, ThreadID: tid, IdempotencyKey: "feishu-reply-" + retryID, PayloadJSON: string(payload)})
+			}
 			if err == nil && h.feishuLive != nil {
 				if richCli, ok := h.getFeishuClient(bgCtx).(FeishuRichClient); ok {
 					// Fail closed to restricted group audience if prior target cannot be determined.
@@ -1295,7 +1308,7 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 							target.ChatID = event.Event.Context.OpenChatID
 						}
 					}
-					h.feishuLive.StartTurn(bgCtx, richCli, res, target, cfg.ShowProcessEnabled(), "")
+					h.feishuLive.StartTurn(bgCtx, richCli, res, target, cfg.ShowProcessEnabled(), reply.ID)
 				}
 			}
 			errCh <- err

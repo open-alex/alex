@@ -835,8 +835,26 @@ func (m *feishuLiveManager) lookupThreadTarget(ctx context.Context, tid domain.T
 		t.mu.Unlock()
 		return target, true
 	}
+	p, ok := feishuRoute(ctx, m.hub, tid)
+	if !ok {
+		return FeishuReplyTarget{}, false
+	}
+	ct := strings.ToLower(strings.TrimSpace(p.ChatType))
+	return FeishuReplyTarget{
+		ChatID:          p.ChatID,
+		OriginMessageID: p.ReplyTo,
+		ChatType:        ct,
+		ThreadID:        string(tid),
+		WebBaseURL:      m.hub.getPublicHubURL(),
+		LinkOpenMode:    feishuLinkOpenSidebarSemi,
+		Restricted:      ct != "p2p",
+	}, true
+}
+
+// feishuRoute finds where the latest reply in a conversation went.
+func feishuRoute(ctx context.Context, h *Hub, tid domain.ThreadID) (OutboxPayload, bool) {
 	for _, status := range []string{"pending", "sent"} {
-		entries, err := m.hub.store.ListOutbox(ctx, status)
+		entries, err := h.store.ListOutbox(ctx, status)
 		if err != nil {
 			continue
 		}
@@ -847,18 +865,9 @@ func (m *feishuLiveManager) lookupThreadTarget(ctx context.Context, tid domain.T
 			}
 			var p OutboxPayload
 			if json.Unmarshal([]byte(e.PayloadJSON), &p) == nil && (p.ChatID != "" || p.ReplyTo != "" || p.ChatType != "") {
-				ct := strings.ToLower(strings.TrimSpace(p.ChatType))
-				return FeishuReplyTarget{
-					ChatID:          p.ChatID,
-					OriginMessageID: p.ReplyTo,
-					ChatType:        ct,
-					ThreadID:        string(tid),
-					WebBaseURL:      m.hub.getPublicHubURL(),
-					LinkOpenMode:    feishuLinkOpenSidebarSemi,
-					Restricted:      ct != "p2p",
-				}, true
+				return p, true
 			}
 		}
 	}
-	return FeishuReplyTarget{}, false
+	return OutboxPayload{}, false
 }

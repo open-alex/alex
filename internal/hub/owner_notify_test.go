@@ -480,6 +480,57 @@ func TestFeishuConversationCutOffByRestart(t *testing.T) {
 	r.want(2, "整理这周的账单", "模型服务出错")
 }
 
+// The owner taps 重试 on the failed answer. A restart then loses the card that shows the new attempt.
+func TestFeishuRetryCutOffByRestart(t *testing.T) {
+	for _, works := range []bool{true, false} {
+		r := started(t)
+		first := r.dm("om_again", "整理这周的账单")
+		r.fail(first, domain.ErrAPI5xx, "503")
+		shown := func() bool {
+			return len(must(r.h.store.ListOutbox(t.Context(), "sent"))) == 1
+		}
+		waitForCondition(t, 3*time.Second, shown, "the failure is shown in the conversation")
+		r.wait(time.Minute)
+		r.want(0)
+		resp, err := r.h.handleFeishuCardAction(t.Context(), &callback.CardActionTriggerEvent{Event: &callback.CardActionTriggerRequest{
+			Operator: &callback.Operator{OpenID: "ou_owner"},
+			Action:   &callback.CallBackAction{Value: map[string]any{"action": "retry", "thread_id": string(first.ThreadID)}},
+			Context:  &callback.Context{OpenMessageID: "om_failed_card", OpenChatID: "oc_owner"},
+		}})
+		if err != nil || resp.Toast == nil || resp.Toast.Type != "success" {
+			t.Fatalf("retry: %+v %v", resp, err)
+		}
+		again := SendResult{ThreadID: first.ThreadID, SessionID: must(r.h.store.GetLatestSessionByThread(t.Context(), first.ThreadID)).ID}
+		r.restart()
+		if works {
+			r.device(again, protocol.EventAssistantMessage, map[string]any{"text": "账单整理好了"})
+			r.finish(again)
+			if _, err := r.h.DrainOutboxOnce(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			var answer string
+			for _, c := range r.mock.snapshotCalls() {
+				if c.Path == "/open-apis/im/v1/messages/om_failed_card/reply" {
+					answer += c.Body
+				}
+			}
+			if !strings.Contains(answer, "账单整理好了") {
+				t.Errorf("the answer never reached the conversation: %q", answer)
+			}
+			r.wait(5 * time.Minute)
+			r.want(0)
+		} else {
+			r.fail(again, domain.ErrAPI5xx, "503")
+			r.wait(5 * time.Minute)
+			r.want(1, "整理这周的账单", "模型服务出错")
+		}
+		binding := feishuOwnerBinding(r.h.GetFeishuConfig(t.Context()))
+		if list, err := r.h.store.ListFeishuThreads(t.Context(), "oc_owner", "p2p", "", binding, 5); err != nil || len(list) != 1 {
+			t.Errorf("「继续」 no longer finds the conversation: %+v %v", list, err)
+		}
+	}
+}
+
 func TestFeishuGroupsAndStrangersStayOutOfPrivateChat(t *testing.T) {
 	r := started(t)
 	for i, ev := range []FeishuInboundEvent{
