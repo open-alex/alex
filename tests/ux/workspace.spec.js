@@ -181,6 +181,7 @@ test("390px 底栏与更多菜单可达全部页面，主题切换生效", async
     expect(await page.locator("main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   }
   await button(page, "更多页面").click();
+  await page.locator(".ui-popc").evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   await capture(page, "mobile-more");
   await button(page, "搜索").click();
   await expect(page.getByPlaceholder(/搜索历史消息/)).toBeFocused();
