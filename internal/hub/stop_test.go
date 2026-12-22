@@ -552,6 +552,44 @@ func TestWordsRightAfterStopStartTheNextTurn(t *testing.T) {
 	}
 }
 
+func TestWordsMidTurnAreRefusedWhenNobodyHears(t *testing.T) {
+	const why = "它正在干活，中途听不到补充；等它做完再说，或先点停止"
+	h := newTestHub(t)
+	mac := newStopDevice(t, h, "mac")
+	for _, kind := range []string{"cc", "agy", "pi"} {
+		res := chat(t, h, "跑一个长任务", map[string]string{"harness": kind})
+		more := map[string]string{"thread_id": string(res.ThreadID)}
+		for _, text := range []string{"帮我把 README 改好，负责到底", "别动 README"} {
+			more["prompt"] = text
+			w := webCall(t, h, "POST", "/api/v1/chat/send", more, nil)
+			if w.Code == 200 || !strings.Contains(w.Body.String(), why) {
+				t.Errorf("%s %s: %d %s", kind, text, w.Code, w.Body)
+			}
+		}
+		w := webCall(t, h, "POST", "/api/v1/threads/"+string(res.ThreadID)+"/steer", more, nil)
+		if w.Code == 200 || !strings.Contains(w.Body.String(), why) {
+			t.Errorf("%s steer: %d %s", kind, w.Code, w.Body)
+		}
+		if said := openThread(t, h, res.ThreadID).said(); strings.Contains(said, "README") {
+			t.Errorf("%s: shown as said although it was refused\n%s", kind, said)
+		}
+		mustStop(t, h, res.ThreadID, "正在停止")
+		mac.killed(protocol.DispatchCommandParams{SessionID: res.SessionID, CommandID: mac.dispatched(mac.count(protocol.MethodDispatchCommand)).CommandID})
+	}
+	if n := mac.count(protocol.MethodSteerTurn); n != 0 {
+		t.Errorf("%d sentences sent to somebody who cannot hear", n)
+	}
+	res := chat(t, h, "跑一个长任务", nil)
+	if more := chat(t, h, "别动 README", map[string]string{"thread_id": string(res.ThreadID)}); !more.Steered {
+		t.Errorf("an executor that listens was not told: %+v", more)
+	}
+	var p protocol.SteerTurnParams
+	mac.wait(protocol.MethodSteerTurn, 1, &p)
+	if p.SessionID != res.SessionID || p.Prompt != "别动 README" {
+		t.Errorf("%+v", p)
+	}
+}
+
 func TestStoppedMissionStepIsNotAFailure(t *testing.T) {
 	ctx := t.Context()
 	h := newTestHub(t)
@@ -696,5 +734,40 @@ func TestStopFromFeishu(t *testing.T) {
 	}
 	if p := mac.stopped(3); p.SessionID != third.SessionID {
 		t.Fatalf("bot card stopped %q, running is %q", p.SessionID, third.SessionID)
+	}
+}
+
+func TestFeishuWordsMidTurnAreAnswered(t *testing.T) {
+	mock := newMockFeishuOpenAPI(t)
+	h, _ := setupFeishuLiveHub(t, mock, false)
+	defer h.StopFeishu(context.Background())
+	mac := newStopDevice(t, h, "mac")
+	h.nodes.DisconnectNode("nod_test")
+	if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}}, "is_default": true}, nil); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	binding := feishuOwnerBinding(h.GetFeishuConfig(t.Context()))
+	ev := FeishuInboundEvent{MessageID: "om_1", ChatID: "oc_dm", ChatType: "p2p", SenderID: "ou_owner", MsgType: "text", ownerBinding: binding, Text: "新任务，整理值班手册里的联系人清单"}
+	res, err := h.HandleFeishuInbound(t.Context(), ev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mac.dispatched(1)
+	ev.MessageID, ev.Text = "om_2", "值班手册里的联系人清单先不要动排版"
+	again, err := h.HandleFeishuInbound(t.Context(), ev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body string
+	for _, c := range mock.snapshotCalls() {
+		if strings.Contains(c.Path, "om_2") {
+			body += c.Body
+		}
+	}
+	if again.ThreadID != "" || !strings.Contains(body, "它正在干活，中途听不到补充；等它做完再说，或先点停止") {
+		t.Fatalf("%+v (first %s)\n%s", again, res.ThreadID, body)
+	}
+	if n := mac.count(protocol.MethodSteerTurn) + mac.count(protocol.MethodDispatchCommand); n != 1 {
+		t.Fatalf("%d messages reached the device", n)
 	}
 }

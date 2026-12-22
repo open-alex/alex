@@ -803,6 +803,9 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 
 	steer := priorSess != nil && !req.ForceNewSession && priorSess.Status == domain.SessionRunning &&
 		priorSess.NodeID == node.ID && priorSess.Harness == harness && priorSess.Model == model && priorSess.Effort == effort
+	if steer && !hearsMidTurn(harness) {
+		return SendResult{}, errCannotHear
+	}
 	input := domain.Message{
 		ChatID:        chat.ID,
 		ThreadID:      th.ID,

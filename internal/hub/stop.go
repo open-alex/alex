@@ -182,10 +182,18 @@ func (h *Hub) holdAfterStop(ctx context.Context, mid domain.MissionID) error {
 	return err
 }
 
+// hearsMidTurn tells whether an executor takes words while it works. The
+// others run one process per turn and read nothing after it has started.
+func hearsMidTurn(kind domain.HarnessKind) bool {
+	return kind == domain.HarnessCodex || kind == domain.HarnessFake
+}
+
 // refusal is a sentence that was not taken in, in words meant for the owner.
 type refusal string
 
 func (r refusal) Error() string { return string(r) }
+
+const errCannotHear = refusal("它正在干活，中途听不到补充；等它做完再说，或先点停止")
 
 // afterStop holds the words that follow the stop button until the stopped turn
 // is gone. Handed over any earlier they would be lost with it.
@@ -201,6 +209,28 @@ func (h *Hub) afterStop(ctx context.Context, tid domain.ThreadID) error {
 		time.Sleep(100 * time.Millisecond)
 	}
 	return refusal("上一轮还没停下，停好后再发。" + note)
+}
+
+// takesGoal refuses a new goal for a conversation whose running turn cannot
+// hear it. A mission's own turn is fine, its queue keeps the goal.
+func (h *Hub) takesGoal(ctx context.Context, tid domain.ThreadID) error {
+	if tid == "" {
+		return nil
+	}
+	if err := h.afterStop(ctx, tid); err != nil {
+		return err
+	}
+	sess, err := h.store.GetLatestSessionByThread(ctx, tid)
+	if err != nil || sess.Status != domain.SessionRunning || hearsMidTurn(sess.Harness) {
+		return nil
+	}
+	h.mu.Lock()
+	_, queues := h.missionInFlight[sess.ID]
+	h.mu.Unlock()
+	if queues {
+		return nil
+	}
+	return errCannotHear
 }
 
 func (h *Hub) steerThread(w http.ResponseWriter, r *http.Request, tid domain.ThreadID) {
@@ -222,6 +252,8 @@ func (h *Hub) steerThread(w http.ResponseWriter, r *http.Request, tid domain.Thr
 		http.Error(w, err.Error(), http.StatusConflict)
 	case sess.Status != domain.SessionRunning:
 		http.Error(w, "这条对话现在没有在跑的任务", http.StatusConflict)
+	case !hearsMidTurn(sess.Harness):
+		http.Error(w, errCannotHear.Error(), http.StatusConflict)
 	default:
 		if err = h.nodes.SendSteer(r.Context(), sess.NodeID, protocol.SteerTurnParams{CommandID: domain.NewID("cmd"), SessionID: sess.ID, Prompt: body.Prompt}); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
