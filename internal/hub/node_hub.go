@@ -41,7 +41,8 @@ func (nc *nodeConn) send(ctx context.Context, msg protocol.WireMessage) error {
 	}
 	nc.wmu.Lock()
 	defer nc.wmu.Unlock()
-	wctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	// A context cancelled during a write makes the library close the connection.
+	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	return nc.conn.Write(wctx, websocket.MessageText, b)
 }
