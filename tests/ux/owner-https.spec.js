@@ -109,10 +109,10 @@ for (const width of [390, 1440]) {
     await page.screenshot({ path: info.outputPath("private-found.png") });
     // The Hub runs in Shanghai and the browser in New York. Nine o'clock means the Hub's.
     await page.goto(origin + "/automations");
-    await click("新建触发器");
-    await page.getByLabel("触发器名称").fill("晨报");
-    await page.getByPlaceholder(/触发后自动/).fill("写今天的晨报");
-    await click("创建触发器");
+    await click("新建定时任务");
+    await page.getByLabel("任务名称").fill("晨报");
+    await page.getByPlaceholder(/到点后交给 Alex/).fill("写今天的晨报");
+    await click("创建");
     const day = new Date(Date.now() + 8 * 3600e3).getUTCHours() < 9 ? "今天" : "明天";
     await expect(page.locator('[data-trigger-row="晨报"]')).toContainText("下次 " + day + " 09:00（北京时间）");
     await page.screenshot({ path: info.outputPath("private-schedule.png") });

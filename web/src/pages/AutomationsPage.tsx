@@ -1,14 +1,15 @@
 import { t } from "@lingui/core/macro";
-import { Trans } from "@lingui/react/macro";
 import { useWorkStatus } from "@/lib/workStatus";
 import { WaitHistory } from "@/components/WaitContext";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Clock, Pencil, Play, Plus, Trash2, X } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
-import { api, type FeishuConfig, type TriggerInfo } from "@/api/client";
+import { useCallback, useState } from "react";
+import { Link } from "wouter";
+import { api, type TriggerInfo } from "@/api/client";
 import { Badge } from "@/components/affect/badge-clean";
 import { Button } from "@/components/affect/button-clean";
 import { Card, CardContent, CardHeader } from "@/components/affect/card-clean";
+import { AlertDialog } from "@/components/affect/dialog-clean";
 import { EmptyState } from "@/components/affect/empty-state-clean";
 import { IconButton } from "@/components/affect/icon-button-clean";
 import { SegmentedControl } from "@/components/affect/segmented-control-clean";
@@ -16,10 +17,29 @@ import { Spinner } from "@/components/affect/spinner-clean";
 import { BudgetNotice } from "@/components/BudgetNotice";
 import { TriggerDrawer, type TriggerEdit } from "@/components/TriggerDrawer";
 import { ChannelLogo } from "@/components/brand/ProductLogo";
-import { formatRunTime } from "@/components/models/modelUtils";
+import { formatDayTime, formatRunTime } from "@/components/models/modelUtils";
+import { readPlan, sayPlan } from "@/lib/schedule";
 
-// 早先能建“事件”类型，但从来没有东西会触发它，只留下手动触发和删除。
+// 早先能建“事件”类型，但从来没有东西会触发它，只留下手动运行和删除。
 const byHand = (tr: TriggerInfo) => !["cron", "once", "interval"].includes(tr.kind);
+
+const UNDER_WAY = ["running", "queued", "offline"];
+
+function LastRun({ tr, now }: { tr: TriggerInfo; now: number }) {
+  const last = tr.last_run;
+  if (!last) return null;
+  const tone = last.status === "failed" || last.status === "unknown" ? "text-[var(--danger-fg)]" : UNDER_WAY.includes(last.status) ? "text-[var(--working-fg)]" : "";
+  return (
+    <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-1.5 text-[12px] text-[var(--ink-3)]" data-last-run={last.status}>
+      <span className="tabular-nums">{t`上次 ${formatDayTime(last.at, now)}`}</span>
+      <span className={tone}>{last.status === "failed" ? t`没做成：${last.words}` : last.words}</span>
+      <span aria-hidden>·</span>
+      <Link href={`/c/${last.thread_id}`} className="text-[var(--ink-2)] underline decoration-[var(--border-strong)] underline-offset-2 hover:text-[var(--ink)]">
+        {last.status === "done" ? t`看结果` : t`看对话`}
+      </Link>
+    </div>
+  );
+}
 
 export function AutomationsPage() {
   const qc = useQueryClient();
@@ -27,27 +47,14 @@ export function AutomationsPage() {
   const [drawer, setDrawer] = useState<TriggerEdit | null>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
 
-  // Feishu form state
-  const [feishuDraft, setFeishuDraft] = useState<FeishuConfig>({
-    enabled: false,
-    mode: "lark_cli",
-    base_url: "",
-    context_window: 10,
-    default_tier: "workhorse",
-  });
-  const [feishuDirty, setFeishuDirty] = useState(false);
-  const [feishuSaved, setFeishuSaved] = useState(false);
+  const [deleting, setDeleting] = useState<TriggerInfo | null>(null);
+  const [asked, setAsked] = useState(false);
 
   // Refetching also moves "today" and "tomorrow" on while the page stays open.
   const triggersQ = useQuery({ queryKey: ["triggers"], queryFn: api.triggers, refetchInterval: 60_000 });
   const tiersQ = useQuery({ queryKey: ["tiers"], queryFn: api.tiers });
-  const feishuCfgQ = useQuery({ queryKey: ["feishu"], queryFn: api.feishuConfig });
+  const projectsQ = useQuery({ queryKey: ["projects"], queryFn: api.projects });
   const feishuStQ = useQuery({ queryKey: ["feishuStatus"], queryFn: api.feishuStatus });
-
-  useEffect(() => {
-    if (!feishuCfgQ.data || feishuDirty) return;
-    setFeishuDraft(feishuCfgQ.data);
-  }, [feishuCfgQ.data, feishuDirty]);
 
   const closeDrawer = useCallback(() => setDrawer(null), []);
 
@@ -60,9 +67,9 @@ export function AutomationsPage() {
     mutationFn: (id: string) => api.fireTrigger(id),
     onSuccess: (res) => {
       void qc.invalidateQueries({ queryKey: ["triggers"] });
-      flash(res.coalesced ? t`已按 coalesce_key 合并本次触发` : t`触发器已执行`);
+      flash(!res.coalesced ? t`开始运行「${res.trigger.name}」` : res.trigger.coalesce_key ? t`上一轮还没跑完，等它做完再跑一次` : t`上一轮还没跑完，没有再开一轮`);
     },
-    onError: (e: Error) => setActionMsg(t`触发失败: ${e.message}`),
+    onError: (e: Error) => setActionMsg(t`没跑成：${e.message}`),
   });
 
   const toggleMut = useMutation({
@@ -80,29 +87,23 @@ export function AutomationsPage() {
     mutationFn: (tr: TriggerInfo) => api.resumeTrigger(tr.id),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["triggers"] });
-      flash(t`已恢复触发器`);
+      flash(t`已恢复`);
     },
     onError: (e: Error, tr) => setDrawer({ trigger: tr, then: "resume", problem: e.message }),
   });
 
   const deleteMut = useMutation({
-    mutationFn: (id: string) => api.deleteTrigger(id),
-    onSuccess: () => {
+    mutationFn: (tr: TriggerInfo) => api.deleteTrigger(tr.id),
+    onSuccess: (_, tr) => {
       void qc.invalidateQueries({ queryKey: ["triggers"] });
-      flash(t`已删除触发器`);
+      flash(t`已删掉「${tr.name}」`);
     },
   });
-
-  const saveFeishuMut = useMutation({
-    mutationFn: () => api.updateFeishuConfig(feishuDraft),
-    onSuccess: () => {
-      setFeishuDirty(false);
-      setFeishuSaved(true);
-      void qc.invalidateQueries({ queryKey: ["feishu"] });
-      void qc.invalidateQueries({ queryKey: ["feishuStatus"] });
-      window.setTimeout(() => setFeishuSaved(false), 1800);
-    },
-  });
+  const askToDelete = (tr: TriggerInfo) => {
+    deleteMut.reset();
+    setDeleting(tr);
+    setAsked(true);
+  };
 
   const toggleFeishuRunMut = useMutation({
     mutationFn: (running: boolean) => (running ? api.stopFeishu() : api.startFeishu()),
@@ -133,7 +134,7 @@ export function AutomationsPage() {
         <div className="flex min-w-0 items-center gap-2">
           <Clock className="size-4 shrink-0 text-[var(--ink-2)]" strokeWidth={1.75} />
           <h1 className="m-0 truncate text-[13.5px] font-semibold">{t`自动化与渠道`}</h1>
-          <Badge size="sm" className="hidden shrink-0 sm:inline-flex">{t`${triggers.length} 触发器`}</Badge>
+          <Badge size="sm" className="hidden shrink-0 sm:inline-flex">{t`${triggers.length} 个定时任务`}</Badge>
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <div className="hidden sm:block">
@@ -144,7 +145,7 @@ export function AutomationsPage() {
               value={tab}
               onChange={(v) => setTab(v as "triggers" | "feishu")}
               options={[
-                { value: "triggers", label: t`定时与触发器` },
+                { value: "triggers", label: t`定时任务` },
                 { value: "feishu", label: t`飞书` },
               ]}
             />
@@ -156,7 +157,7 @@ export function AutomationsPage() {
               icon={<Plus className="size-3.5" strokeWidth={1.75} />}
               onClick={() => setDrawer({})}
             >
-              <span className="hidden sm:inline">{t`新建触发器`}</span>
+              <span className="hidden sm:inline">{t`新建定时任务`}</span>
               <span className="sm:hidden">{t`新建`}</span>
             </Button>
           )}
@@ -175,7 +176,7 @@ export function AutomationsPage() {
               value={tab}
               onChange={(v) => setTab(v as "triggers" | "feishu")}
               options={[
-                { value: "triggers", label: t`定时与触发器`, count: triggers.length },
+                { value: "triggers", label: t`定时任务`, count: triggers.length },
                 { value: "feishu", label: t`飞书` },
               ]}
             />
@@ -196,8 +197,8 @@ export function AutomationsPage() {
                   <AlertTriangle className="mt-0.5 size-4 shrink-0 text-[var(--attention-fg)]" strokeWidth={1.75} />
                   <div className="min-w-0 flex-1">
                     <div className="font-semibold text-[var(--attention-fg)]">
-                      {t`${pausedRestoreCount} 个触发器因备份恢复处于暂停态（paused_by_restore）`}</div>
-                    <div className="mt-0.5 text-[12px] text-[var(--ink-2)]">{t`确认目标环境安全后，请手动点击「恢复」才会重新按时间运行。`}</div>
+                      {t`${pausedRestoreCount} 个定时任务是从备份恢复的，先停着`}</div>
+                    <div className="mt-0.5 text-[12px] text-[var(--ink-2)]">{t`确认原来那台电脑不再运行它们，再逐个点「恢复」，免得同一件事做两遍。`}</div>
                   </div>
                 </div>
               )}
@@ -210,19 +211,19 @@ export function AutomationsPage() {
                 />
                 <CardContent>
                   {triggersQ.isLoading ? (
-                    <div className="flex items-center gap-2 py-4 text-[var(--ink-3)]"><Spinner size={14} />{" "}{t`加载触发器…`}</div>
+                    <div className="flex items-center gap-2 py-4 text-[var(--ink-3)]"><Spinner size={14} />{" "}{t`正在加载…`}</div>
                   ) : triggers.length === 0 ? (
                     <EmptyState
                       bare
-                      title={t`暂无触发器`}
-                      text={t`点击下方按钮配置定时巡检或单次任务。`}
+                      title={t`还没有定时任务`}
+                      text={t`让 Alex 每天早上写份晨报，或者到点提醒你一次。`}
                       action={
                         <Button
                           variant="primary"
                           size="sm"
                           icon={<Plus className="size-3.5" strokeWidth={1.75} />}
                           onClick={() => setDrawer({})}
-                        >{t`新建触发器`}</Button>
+                        >{t`新建定时任务`}</Button>
                       }
                     />
                   ) : (
@@ -236,9 +237,8 @@ export function AutomationsPage() {
                           <div className="min-w-0 flex-1 max-md:basis-full">
                             <div className="flex flex-wrap items-center gap-2">
                               <span className="text-[13.5px] font-semibold text-[var(--ink)]">{tr.name}</span>
-                              <Badge size="sm" tone={tr.kind === "cron" ? "info" : "neutral"}>{tr.kind}</Badge>
-                              <span className="font-mono text-[11.5px] text-[var(--ink-3)]">
-                                {byHand(tr) ? tr.event_topic : tr.schedule_expr || "—"}
+                              <span className={`text-[12px] text-[var(--ink-2)] ${byHand(tr) || readPlan(tr).every === "own" ? "font-mono" : "tabular-nums"}`}>
+                                {byHand(tr) ? tr.event_topic : sayPlan(tr)}
                               </span>
                               {byHand(tr) ? (
                                 <Badge size="sm" tone="neutral" dot>{t`不会自动运行`}</Badge>
@@ -246,12 +246,21 @@ export function AutomationsPage() {
                                 <Badge size="sm" tone="warning" dot>{t`已暂停`}</Badge>
                               ) : tr.enabled ? (
                                 <Badge size="sm" tone="success" dot>{t`启用`}</Badge>
+                              ) : tr.kind === "once" && tr.last_run ? (
+                                <Badge size="sm" tone="neutral" dot>{t`已跑完`}</Badge>
                               ) : (
                                 <Badge size="sm" tone="neutral" dot>{t`未启用`}</Badge>
                               )}
                             </div>
-                            <div className="mt-1 flex flex-wrap items-center gap-2 text-[12px] text-[var(--ink-3)]">
-                              <span className="font-mono tabular-nums">{t`档位 ${tr.tier || "fast"}`}</span>
+                            {tr.prompt && <p className="m-0 mt-1 truncate text-[12px] text-[var(--ink-2)]" title={tr.prompt}>{tr.prompt}</p>}
+                            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] text-[var(--ink-3)]">
+                              {tr.project_id && (
+                                <>
+                                  <span>{projectsQ.data?.find((p) => p.id === tr.project_id)?.name ?? t`项目`}</span>
+                                  <span>·</span>
+                                </>
+                              )}
+                              <span>{t`档位 ${tiers.find((x) => x.id === (tr.tier || "fast"))?.name ?? (tr.tier || "fast")}`}</span>
                               <span>·</span>
                               <span className="tabular-nums">{t`已运行 ${tr.run_count} 次`}</span>
                               {tr.enabled && !tr.paused_by_restore && tr.next_run_at && new Date(tr.next_run_at).getTime() > Date.now() && (
@@ -260,22 +269,22 @@ export function AutomationsPage() {
                                   <span>{t`下次 ${formatRunTime(tr.next_run_at, triggersQ.dataUpdatedAt)}`}</span>
                                 </>
                               )}
-                              {tr.coalesce_key && (
+                              {tr.report === "feishu" && (
                                 <>
                                   <span>·</span>
-                                  <span
-                                    className={`font-mono text-[11px] ${tr.coalesced_count > 0 ? "text-[var(--attention-fg)]" : "text-[var(--ink-3)]"}`}
-                                  >{t`合并键 ${tr.coalesce_key}${tr.coalesced_count > 0 ? t`（已合并 ${tr.coalesced_count}）` : ""}`}
-                                  </span>
+                                  <span>{t`做完发到飞书私聊`}</span>
                                 </>
                               )}
-                              {tr.last_error && (
+                              {tr.coalesced_count > 0 && (
                                 <>
                                   <span>·</span>
-                                  <span className="min-w-0 break-words text-[var(--danger-fg)]">{tr.last_error}</span>
+                                  <span className="tabular-nums">{t`上一轮没跑完，跳过 ${tr.coalesced_count} 次`}</span>
                                 </>
                               )}
                             </div>
+                            <LastRun tr={tr} now={triggersQ.dataUpdatedAt} />
+                            {tr.waiting && <p className="m-0 mt-1 break-words text-[12px] text-[var(--attention-fg)]">{tr.waiting}</p>}
+                            {tr.last_error && <p className="m-0 mt-1 break-words text-[12px] text-[var(--danger-fg)]">{tr.last_error}</p>}
                           </div>
 
                           <div className="flex shrink-0 items-center gap-1.5">
@@ -283,6 +292,7 @@ export function AutomationsPage() {
                               <Button
                                 variant="primary"
                                 size="sm"
+                                className="whitespace-nowrap"
                                 disabled={resumeMut.isPending}
                                 onClick={() => resumeMut.mutate(tr)}
                               >{t`恢复`}</Button>
@@ -291,12 +301,13 @@ export function AutomationsPage() {
                                 <Button
                                   variant="secondary"
                                   size="sm"
+                                  className="whitespace-nowrap"
                                   icon={<Play className="size-3" strokeWidth={1.75} />}
                                   disabled={fireMut.isPending}
                                   onClick={() => fireMut.mutate(tr.id)}
-                                >{t`触发`}</Button>
+                                >{t`立即运行`}</Button>
                                 {!byHand(tr) && (
-                                  <Button variant="ghost" size="sm" disabled={toggleMut.isPending} onClick={() => toggleMut.mutate(tr)}>
+                                  <Button variant="ghost" size="sm" className="whitespace-nowrap" disabled={toggleMut.isPending} onClick={() => toggleMut.mutate(tr)}>
                                     {tr.enabled ? t({ message: "停用", context: "按钮" }) : t({ message: "启用", context: "按钮" })}
                                   </Button>
                                 )}
@@ -313,8 +324,7 @@ export function AutomationsPage() {
                             <IconButton
                               label={t`删除 ${tr.name}`}
                               size="sm"
-                              disabled={deleteMut.isPending}
-                              onClick={() => deleteMut.mutate(tr.id)}
+                              onClick={() => askToDelete(tr)}
                               icon={<Trash2 className="size-3.5" strokeWidth={1.75} />}
                             />
                           </div>
@@ -334,7 +344,7 @@ export function AutomationsPage() {
                 <CardHeader
                   icon={<ChannelLogo channel="feishu" size="md" variant="tile" />}
                   title={t`飞书 / Lark 渠道`}
-                  description={t`扫码一键创建、OpenLark WebSocket 长连接与 Vault 凭证管理已收口至独立「渠道」页面。`}
+                  description={t`在「渠道」页连接和管理飞书。`}
                   action={
                     <Badge
                       size="sm"
@@ -347,10 +357,6 @@ export function AutomationsPage() {
                 />
                 <CardContent className="flex flex-1 flex-col justify-between gap-4">
                   <div className="flex flex-col gap-3 text-[12.5px] text-[var(--ink-2)]">
-                    <div className="rounded-lg border border-[var(--border)] bg-[var(--sunken)]/70 px-3.5 py-2.5">
-                      <div><Trans>当前模式：<span className="font-mono">{feishuStQ.data?.mode || "ws"}</span></Trans></div>
-                      <div className="mt-1 text-[var(--ink-3)]">{t`支持手机扫码一键建应用、手动 3 步引导及连通性测试；外部文本自动以随机 nonce 包裹防注入。`}</div>
-                    </div>
                     {feishuStQ.data?.last_error && (
                       <div className="rounded-lg border border-[var(--danger)]/35 bg-[var(--danger-soft)] px-3 py-2 text-[12px] text-[var(--danger-fg)]">
                         {feishuStQ.data.last_error}
@@ -371,7 +377,7 @@ export function AutomationsPage() {
                     <a
                       href="/channels"
                       className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[var(--primary)] px-3 text-[12.5px] font-medium text-[var(--on-primary)] no-underline hover:bg-[var(--primary-hover)]"
-                    >{t`前往渠道接入与管理`}</a>
+                    >{t`去「渠道」页`}</a>
                   </div>
                 </CardContent>
               </Card>
@@ -379,6 +385,21 @@ export function AutomationsPage() {
           )}
         </div>
       </div>
+
+      <AlertDialog
+        open={asked}
+        onOpenChange={setAsked}
+        title={t`删掉「${deleting?.name ?? ""}」？`}
+        description={t`以后不再运行。它跑过的对话都还在。`}
+        cancelLabel={t`取消`}
+        confirmLabel={t`删掉`}
+        danger
+        onConfirm={async () => {
+          if (deleting) await deleteMut.mutateAsync(deleting);
+        }}
+      >
+        {deleteMut.isError && <p role="alert" className="m-0 text-[12.5px] text-[var(--danger-fg)]">{t`没删掉：${deleteMut.error.message}`}</p>}
+      </AlertDialog>
 
       {drawer && <TriggerDrawer {...drawer} tiers={tierOptions} onClose={closeDrawer} onSaved={flash} />}
     </div>

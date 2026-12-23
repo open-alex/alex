@@ -60,6 +60,13 @@ export interface TriggerInfo {
   coalesced_count: number;
   next_run_at: string;
   last_run_at?: string | null;
+  /** 在哪个项目里跑，空为不指定。 */
+  project_id?: string;
+  /** 做完后发到哪：web 只在网页看，feishu 发到飞书私聊。 */
+  report?: string;
+  /** 到点了还没跑，写明在等什么。 */
+  waiting?: string;
+  last_run?: { thread_id: string; status: "running" | "queued" | "offline" | "done" | "failed" | "interrupted" | "unknown"; words: string; at: string };
 }
 
 /** 分类器只在 Alex 给的选项里挑一个，不派活。候选要么是地址，要么是执行器加模型。 */
@@ -1125,6 +1132,9 @@ export const api = {
       body: JSON.stringify({ reason: reason ?? "owner took over CLI" }),
     }),
   triggers: () => reqJSON<{ triggers: TriggerInfo[] | null }>("/api/v1/triggers").then((r) => r.triggers ?? []),
+  /** 照这个时间，下一次是什么时候。由 Hub 算，页面不另算一遍。 */
+  nextRun: (kind: string, expr: string) =>
+    reqJSON<{ next_run_at: string }>(`/api/v1/triggers/next?${new URLSearchParams({ kind, expr })}`).then((r) => r.next_run_at),
   createTrigger: (body: Partial<TriggerInfo>) =>
     reqJSON<TriggerInfo>("/api/v1/triggers", { method: "POST", body: JSON.stringify(body) }),
   updateTrigger: (id: string, body: Partial<TriggerInfo>) =>

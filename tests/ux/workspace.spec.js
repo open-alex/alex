@@ -372,64 +372,66 @@ test("失效的事项链接需要显示错误，仍能切回有效事项", async
   await expect(page.getByRole("heading", { name: "现有事项" })).toBeVisible();
 });
 
-test("触发器三种调度、选档、派发、启停、删除及刷新", async ({ page }) => {
+test("定时任务几种时间、选档、运行、启停、删除及刷新", async ({ page }) => {
   await page.goto("/automations");
-  for (const kind of ["interval", "once", "cron"]) {
-    const name = "回归-" + kind;
-    await button(page, "新建触发器").click();
-    await page.getByLabel("触发器名称").fill(name);
-    await select(page, "触发器类型", new RegExp(kind));
-    await expect(page.getByLabel("调度表达式")).toHaveValue(
-      { cron: "0 9 * * *", once: "+10m", interval: "15m" }[kind],
-    );
-    await select(page, "触发器档位", /日常主力/);
-    await page.getByLabel("合并键").fill(kind);
-    await page.getByPlaceholder(/触发后自动/).fill("自动检查");
-    await button(page, "创建触发器").click();
+  for (const [every, shown] of [["每隔多久", "每隔 30 分钟"], ["只跑一次", "只跑一次"], ["每天", "每天 09:00"]]) {
+    const name = "回归-" + every;
+    await button(page, "新建定时任务").click();
+    await page.getByLabel("任务名称").fill(name);
+    await select(page, "什么时候跑", every);
+    await select(page, "执行档位", /日常主力/);
+    await page.getByPlaceholder(/到点后交给 Alex/).fill("自动检查");
+    await button(page, "创建").click();
     const row = page.locator('[data-trigger-row="' + name + '"]');
-    await expect(row).toContainText("workhorse");
+    await expect(row).toContainText(shown);
+    await expect(row).toContainText("档位 日常主力");
     await button(row, "停用").click();
     await button(row, "启用").click();
     await expect(button(row, "停用")).toBeVisible();
-    if (kind === "cron") {
-      await button(row, "触发").click();
+    if (every === "每天") {
+      await button(row, "立即运行").click();
       await expect(row).toContainText("已运行 1 次");
       await capture(page, "trigger");
     }
     await button(row, "删除 " + name).click();
+    await button(page.getByRole("alertdialog"), "删掉").click();
     await expect(row).toHaveCount(0);
   }
   await page.reload();
-  await expect(page.getByText("暂无触发器")).toBeVisible();
+  await expect(page.getByText("还没有定时任务")).toBeVisible();
 });
 
 test("输入非法定时表达式时提示，修正后可创建", async ({ page }) => {
   await page.goto("/automations");
-  await button(page, "新建触发器").click();
-  await page.getByLabel("触发器名称").fill("定时复查");
+  await button(page, "新建定时任务").click();
+  await page.getByLabel("任务名称").fill("定时复查");
+  await select(page, "什么时候跑", "自己写表达式");
   await page.getByLabel("调度表达式").fill("bad");
-  await page.getByPlaceholder(/触发后自动/).fill("复查");
-  await button(page, "创建触发器").click();
-  await expect(page.getByText(/看不懂时间 "bad"/)).toBeVisible();
-  await page.getByLabel("调度表达式").fill("30 9 * * *");
-  await button(page, "创建触发器").click();
-  await expect(page.locator("[data-trigger-row]")).toContainText("30 9 * * *");
-  await button(page, "新建触发器").click();
+  await page.getByPlaceholder(/到点后交给 Alex/).fill("复查");
+  await expect(page.locator("[data-next-run]")).toContainText(/看不懂时间 "bad"/);
+  await button(page, "创建").click();
+  await expect(page.getByRole("alert")).toContainText(/看不懂时间 "bad"/);
+  await page.getByLabel("调度表达式").fill("*/30 9 * * *");
+  await button(page, "创建").click();
+  await expect(page.locator("[data-trigger-row]")).toContainText("*/30 9 * * *");
+  await button(page, "新建定时任务").click();
   await page.keyboard.press("Escape");
-  await expect(page.getByLabel("触发器名称")).toBeHidden();
+  await expect(page.getByLabel("任务名称")).toBeHidden();
 });
 
-test("单次提醒可以填日期和钟点，写错时给出例子", async ({ page }) => {
+test("单次提醒选日期和钟点，过去的时间当场说明", async ({ page }) => {
   await page.goto("/automations");
-  await button(page, "新建触发器").click();
-  await page.getByLabel("触发器名称").fill("交周报");
-  await select(page, "触发器类型", /once/);
-  await page.getByPlaceholder(/触发后自动/).fill("提醒我交周报");
-  await page.getByLabel("调度表达式").fill("明晚八点");
-  await button(page, "创建触发器").click();
-  await expect(page.getByText(/单次时间要写成 2026-12-23 20:00/)).toBeVisible();
-  await page.getByLabel("调度表达式").fill("2037-01-02 20:00");
-  await button(page, "创建触发器").click();
+  await button(page, "新建定时任务").click();
+  await page.getByLabel("任务名称").fill("交周报");
+  await select(page, "什么时候跑", "只跑一次");
+  await page.getByPlaceholder(/到点后交给 Alex/).fill("提醒我交周报");
+  await page.getByLabel("哪一天").fill("2026-01-02");
+  await page.getByLabel("几点").fill("20:00");
+  await expect(page.locator("[data-next-run]")).toContainText("2026-01-02 20:00 已经过了");
+  await button(page, "创建").click();
+  await expect(page.getByRole("alert")).toContainText("2026-01-02 20:00 已经过了");
+  await page.getByLabel("哪一天").fill("2037-01-02");
+  await button(page, "创建").click();
   await expect(page.locator('[data-trigger-row="交周报"]')).toContainText("下次 2037年1月2日周五 20:00");
 });
 
@@ -467,7 +469,7 @@ test.describe("浏览器在纽约", () => {
 test("自动化页的飞书一栏能跳到渠道管理", async ({ page }) => {
   await page.goto("/automations");
   await tab(page, "飞书").click();
-  await page.getByRole("link", { name: /前往渠道/ }).click();
+  await page.getByRole("link", { name: "去「渠道」页" }).click();
   await expect(page).toHaveURL("/channels");
 });
 
@@ -574,16 +576,17 @@ for (const decision of ["批准", "拒绝"]) {
   });
 }
 
-test("调度时间格式随类型切换，重复创建时不串用 cron 默认值", async ({ page }) => {
+test("建完一个再建，时间从默认的每天九点开始", async ({ page }) => {
   await page.goto("/automations");
-  await button(page, "新建触发器").click();
-  await select(page, "触发器类型", /interval/);
-  await page.getByPlaceholder(/触发后自动/).fill("间隔检查");
-  await button(page, "创建触发器").click();
-  await expect(page.locator("[data-trigger-row]")).toContainText("15m");
-  await button(page, "新建触发器").click();
-  const kind = await page.getByRole("combobox", { name: "触发器类型" }).innerText();
-  await expect(page.getByLabel("调度表达式")).toHaveValue(kind.includes("interval") ? "15m" : "0 9 * * *");
+  await button(page, "新建定时任务").click();
+  await select(page, "什么时候跑", "每隔多久");
+  await page.getByLabel("隔多久").fill("15");
+  await page.getByPlaceholder(/到点后交给 Alex/).fill("间隔检查");
+  await button(page, "创建").click();
+  await expect(page.locator("[data-trigger-row]")).toContainText("每隔 15 分钟");
+  await button(page, "新建定时任务").click();
+  await expect(page.getByRole("combobox", { name: "什么时候跑" })).toHaveText("每天");
+  await expect(page.getByLabel("几点")).toHaveValue("09:00");
 });
 
 test("过期巡检提案显示已过期且不能再批准", async ({ page }) => {
