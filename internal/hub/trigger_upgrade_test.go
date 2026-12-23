@@ -42,11 +42,14 @@ func TestTasksOfAnOlderAlexGoOn(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	r := newAwayRig(t)
-	r.start = time.Date(2026, 12, 27, 1, 10, 0, 0, time.UTC) // it was closed at 1:04
+	r.forward(time.Date(2026, 12, 27, 1, 10, 0, 0, time.UTC).Sub(r.now())) // it was closed at 1:04
 	device, was := r.h.nodes.conn("nod_test"), r.h
 	h := New(st, was.vault, was.cfg)
 	h.SetClock(r.now)
 	h.nodes.attachConn("nod_test", device)
+	if err := st.UpsertNode(t.Context(), must(was.store.GetNode(t.Context(), "nod_test"))); err != nil { // it says what it can do now
+		t.Fatal(err)
+	}
 	h.feishuMgr.activeClient, h.feishuClient = was.feishuMgr.activeClient, was.feishuClient
 	r.h, r.n = h, &ownerNotices{hub: h}
 	if err := rescheduleCron(t.Context(), h); err != nil {
