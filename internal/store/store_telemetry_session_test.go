@@ -14,21 +14,21 @@ func TestGetThreadUsageSummaryMultiTurnAndWindows(t *testing.T) {
 	s, _ := openTestStore(t)
 	base := time.Date(2026, 12, 20, 1, 0, 0, 0, time.UTC)
 
-	// Empty session returns zeroed totals with inferred context window.
-	empty, err := s.GetThreadUsageSummary(ctx, "thr_empty", "ses_empty", "gemini-2.5-pro")
+	// Nothing used yet, so nothing is known about the context either.
+	empty, err := s.GetThreadUsageSummary(ctx, "thr_empty", "ses_empty")
 	if err != nil {
 		t.Fatalf("empty GetThreadUsageSummary: %v", err)
 	}
-	if empty.Turns != 0 || empty.TotalTokens != 0 || empty.ContextWindow != 1_000_000 || empty.ContextRatio != 0 || empty.CacheHitRate != 0 {
+	if empty != (SessionUsageSummary{}) {
 		t.Fatalf("unexpected empty summary: %+v", empty)
 	}
 
 	// Both empty IDs return immediately without querying.
-	blank, err := s.GetThreadUsageSummary(ctx, "", "", "gpt-5.4")
+	blank, err := s.GetThreadUsageSummary(ctx, "", "")
 	if err != nil {
 		t.Fatalf("blank GetThreadUsageSummary: %v", err)
 	}
-	if blank.Turns != 0 || blank.ContextWindow != 256_000 {
+	if blank != (SessionUsageSummary{}) {
 		t.Fatalf("unexpected blank summary: %+v", blank)
 	}
 
@@ -55,10 +55,12 @@ func TestGetThreadUsageSummaryMultiTurnAndWindows(t *testing.T) {
 			CachedInputTokens: 53_000,
 			OutputTokens:      8_000,
 			CostUSD:           0.35,
+			ContextTokens:     64_000,
+			ContextWindow:     256_000,
 			CreatedAt:         base.Add(5 * time.Minute),
 		},
 		{
-			// Different session in same thread; included only on thread fallback.
+			// Another executor in the same conversation. Its context is its own.
 			SessionID:         "ses_b",
 			ThreadID:          "thr_a",
 			NodeID:            "nod_1",
@@ -77,7 +79,7 @@ func TestGetThreadUsageSummaryMultiTurnAndWindows(t *testing.T) {
 		}
 	}
 
-	got, err := s.GetThreadUsageSummary(ctx, "thr_a", "ses_a", "gpt-5.4")
+	got, err := s.GetThreadUsageSummary(ctx, "", "ses_a")
 	if err != nil {
 		t.Fatalf("GetThreadUsageSummary ses_a: %v", err)
 	}
@@ -97,34 +99,19 @@ func TestGetThreadUsageSummaryMultiTurnAndWindows(t *testing.T) {
 		t.Fatalf("expected cost_usd=0.50, got %v", got.CostUSD)
 	}
 
-	// Thread fallback + ratio/cache clamping + claude window.
-	fb, err := s.GetThreadUsageSummary(ctx, "thr_a", "", "claude-sonnet-4")
+	// The conversation: both sessions add up, the context is the one asked for.
+	fb, err := s.GetThreadUsageSummary(ctx, "thr_a", "ses_a")
 	if err != nil {
-		t.Fatalf("GetThreadUsageSummary fallback: %v", err)
+		t.Fatalf("GetThreadUsageSummary conversation: %v", err)
 	}
-	if fb.Turns != 3 || fb.LatestInputTokens != 650_000 || fb.ContextWindow != 200_000 {
-		t.Fatalf("unexpected fallback summary: %+v", fb)
+	if fb.Turns != 3 || fb.LatestInputTokens != 64_000 || fb.ContextWindow != 256_000 || fb.ContextRatio != 0.25 || math.Abs(fb.CostUSD-1) > 1e-9 {
+		t.Fatalf("unexpected conversation summary: %+v", fb)
 	}
-	if fb.ContextRatio != 1 {
-		t.Fatalf("expected clamped context_ratio=1, got %v", fb.ContextRatio)
+	if b, err := s.GetThreadUsageSummary(ctx, "thr_a", "ses_b"); err != nil || b.Turns != 3 || b.ContextWindow != 0 || b.LatestInputTokens != 0 {
+		t.Fatalf("650,000 tokens of a turn were taken for its context: %+v %v", b, err)
 	}
 	if math.Abs(fb.CacheHitRate-413000.0/734000.0) > 1e-9 {
 		t.Fatalf("expected read tokens / inclusive input, got %v", fb.CacheHitRate)
-	}
-
-	// Verify remaining window inference branches.
-	for model, want := range map[string]int64{
-		"gemini-2.5-flash": 1_000_000,
-		"gpt-6-preview":    256_000,
-		"o3-mini":          256_000,
-		"codex-mini":       256_000,
-		"claude-opus-4":    200_000,
-		"unknown-model":    200_000,
-		"":                 200_000,
-	} {
-		if win := inferContextWindow(model); win != want {
-			t.Errorf("inferContextWindow(%q) = %d, want %d", model, win, want)
-		}
 	}
 }
 

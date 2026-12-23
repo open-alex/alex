@@ -294,6 +294,8 @@ CREATE TABLE IF NOT EXISTS usage_events (
 	output_tokens INTEGER NOT NULL DEFAULT 0,
 	cost_usd REAL NOT NULL DEFAULT 0,
 	prefix_reused INTEGER NOT NULL DEFAULT 0,
+	context_tokens INTEGER NOT NULL DEFAULT 0,
+	context_window INTEGER NOT NULL DEFAULT 0,
 	created_at TEXT NOT NULL
 );
 
@@ -327,6 +329,7 @@ CREATE INDEX IF NOT EXISTS idx_sessions_thread ON sessions(thread_id, updated_at
 CREATE INDEX IF NOT EXISTS idx_messages_thread ON messages(thread_id, created_at ASC);
 CREATE INDEX IF NOT EXISTS idx_approvals_status ON approvals(status, expires_at);
 CREATE INDEX IF NOT EXISTS idx_usage_session ON usage_events(session_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_usage_thread ON usage_events(thread_id, created_at);
 `
 
 func newerSchemaError(version int) error {
@@ -395,6 +398,8 @@ func (s *Store) migrate(ctx context.Context) error {
 		{"triggers", "last_error", `ALTER TABLE triggers ADD COLUMN last_error TEXT NOT NULL DEFAULT ''`},
 		{"triggers", "run_count", `ALTER TABLE triggers ADD COLUMN run_count INTEGER NOT NULL DEFAULT 0`},
 		{"triggers", "coalesced_count", `ALTER TABLE triggers ADD COLUMN coalesced_count INTEGER NOT NULL DEFAULT 0`},
+		{"usage_events", "context_tokens", `ALTER TABLE usage_events ADD COLUMN context_tokens INTEGER NOT NULL DEFAULT 0`},
+		{"usage_events", "context_window", `ALTER TABLE usage_events ADD COLUMN context_window INTEGER NOT NULL DEFAULT 0`},
 		// Nobody noted what a device had heard before. Only what a session still
 		// waits for goes out once more: its answers since it last asked.
 		{"approvals", "heard_at", `ALTER TABLE approvals ADD COLUMN heard_at TEXT NOT NULL DEFAULT '';

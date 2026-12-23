@@ -153,13 +153,16 @@ func takeUsage(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th doma
 		OutputTokens int64   `json:"output_tokens"`
 		CostUSD      float64 `json:"cost_usd"`
 		PrefixReused bool    `json:"prefix_reused"`
+		Context      int64   `json:"context_tokens"`
+		Window       int64   `json:"context_window"`
 	}
 	_ = json.Unmarshal(ev.Payload, &p)
 	if p.Model == "" {
 		p.Model = sess.Model
 	}
+	id := recordID("usg_", commandID(meta.ID, meta.Command), ev)
 	err := h.store.RecordUsage(ctx, domain.UsageEvent{
-		ID:                recordID("usg_", commandID(meta.ID, meta.Command), ev),
+		ID:                id,
 		SessionID:         sess.ID,
 		ThreadID:          th.ID,
 		MissionID:         th.MissionID,
@@ -172,17 +175,19 @@ func takeUsage(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th doma
 		OutputTokens:      p.OutputTokens,
 		CostUSD:           p.CostUSD,
 		PrefixReused:      p.PrefixReused,
+		ContextTokens:     p.Context,
+		ContextWindow:     p.Window,
 	})
 	if err != nil && !store.Refused(err) { // refused: counted already
 		return err
 	}
-	h.noteTurnUsage(string(sess.ID), p.CostUSD)
+	used, err := h.store.TurnUsage(ctx, id)
+	if err != nil {
+		return err
+	}
+	h.noteTurnUsage(string(sess.ID), id, used.CostUSD)
 	if h.feishuLive != nil {
-		input := p.InputTokens
-		if sess.Harness == domain.HarnessCC {
-			input += p.CachedTokens + p.CacheWrite
-		}
-		h.feishuLive.OnUsageReported(th.ID, sess.ID, p.Model, input, p.OutputTokens, p.CostUSD)
+		h.feishuLive.OnUsageReported(th.ID, sess.ID, p.Model, used.InputTokens, used.OutputTokens, used.CostUSD)
 	}
 	return nil
 }

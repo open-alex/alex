@@ -298,7 +298,7 @@ func checkLiveUsage(t *testing.T, sb *Sandbox, turn hub.SendResult, worker *node
 			t.Fatal(err)
 		}
 		if len(pending) == 0 {
-			s, err := sb.Store.GetThreadUsageSummary(sb.Ctx, turn.ThreadID, turn.SessionID, turn.Model)
+			s, err := sb.Store.GetThreadUsageSummary(sb.Ctx, turn.ThreadID, turn.SessionID)
 			if err != nil || s.Turns < 2 || s.InputTokens == 0 {
 				t.Fatalf("G03 %s usage incomplete: %+v err=%v", turn.Harness, s, err)
 			}

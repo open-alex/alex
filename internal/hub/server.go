@@ -129,10 +129,7 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 		recoveries:          map[string]store.Delivery{},
 		missionDispatching:  make(map[domain.MissionID]string),
 		previews:            newPreviewStore(),
-		budget: &budgetManager{
-			turnSawUsage: make(map[string]bool),
-			turnCostUSD:  make(map[string]float64),
-		},
+		budget:              &budgetManager{turns: map[string]map[string]float64{}},
 	}
 	h.gateway.recordTool = h.recordGatewayTool
 	h.feishuLive = newFeishuLiveManager(h)

@@ -67,19 +67,15 @@ func errBudgetPaused(reason string) error {
 }
 
 type budgetManager struct {
-	mu           sync.Mutex
-	turnSawUsage map[string]bool
-	turnCostUSD  map[string]float64
+	mu    sync.Mutex
+	turns map[string]map[string]float64 // what each report added, by session of the running turn
 }
 
 func (h *Hub) ensureBudget() *budgetManager {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.budget == nil {
-		h.budget = &budgetManager{
-			turnSawUsage: make(map[string]bool),
-			turnCostUSD:  make(map[string]float64),
-		}
+		h.budget = &budgetManager{turns: map[string]map[string]float64{}}
 	}
 	return h.budget
 }
@@ -174,25 +170,27 @@ func (h *Hub) ResumeBudget(ctx context.Context) (BudgetStatus, error) {
 	return h.GetBudgetStatus(ctx), nil
 }
 
-// noteTurnUsage records usage reported during an active session turn.
-func (h *Hub) noteTurnUsage(sessionID string, costUSD float64) {
+// noteTurnUsage keeps what a report added to the running turn. A device may send
+// the same report again.
+func (h *Hub) noteTurnUsage(sessionID, report string, costUSD float64) {
 	bm := h.ensureBudget()
 	bm.mu.Lock()
-	bm.turnSawUsage[sessionID] = true
-	if costUSD > 0 {
-		bm.turnCostUSD[sessionID] = costUSD
+	defer bm.mu.Unlock()
+	if bm.turns[sessionID] == nil {
+		bm.turns[sessionID] = map[string]float64{}
 	}
-	bm.mu.Unlock()
+	bm.turns[sessionID][report] = costUSD
 }
 
 func (h *Hub) consumeTurnUsage(sessionID string) (sawUsage bool, costUSD float64) {
 	bm := h.ensureBudget()
 	bm.mu.Lock()
-	sawUsage = bm.turnSawUsage[sessionID]
-	costUSD = bm.turnCostUSD[sessionID]
-	delete(bm.turnSawUsage, sessionID)
-	delete(bm.turnCostUSD, sessionID)
-	bm.mu.Unlock()
+	defer bm.mu.Unlock()
+	for _, usd := range bm.turns[sessionID] {
+		sawUsage = true
+		costUSD += usd
+	}
+	delete(bm.turns, sessionID)
 	return sawUsage, costUSD
 }
 
