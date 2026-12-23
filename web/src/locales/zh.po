@@ -744,6 +744,10 @@ msgstr "Alex 助理"
 msgid "Alex 放在这里"
 msgstr "Alex 放在这里"
 
+#: src/api/client.ts
+msgid "Alex 没有正常回应（{status}），请稍后再试"
+msgstr "Alex 没有正常回应（{status}），请稍后再试"
+
 #: src/pages/OverviewPage.tsx
 msgid "Alex 的回答"
 msgstr "Alex 的回答"
@@ -2378,6 +2382,7 @@ msgstr "加入编辑区"
 msgid "加入项目"
 msgstr "加入项目"
 
+#: src/components/Unread.tsx
 #: src/pages/OverviewPage.tsx
 msgid "加载中…"
 msgstr "加载中…"
@@ -3598,10 +3603,6 @@ msgstr "已启用 {count}"
 #: src/pages/MissionsPage.tsx
 msgid "已回复"
 msgstr "已回复"
-
-#: src/pages/ProgressPage.tsx
-msgid "已回复 · 未核实交付"
-msgstr "已回复 · 未核实交付"
 
 #. placeholder {0}: res.restored_ref
 #. placeholder {1}: res.turn_index !== undefined ? ` (turn ${res.turn_index})` : ""
@@ -5566,6 +5567,10 @@ msgstr "有未发布的更改"
 msgid "有独立工作区授权的设备使用受管环境。个人全局指令、技能和 MCP 不再按目录继承。未授权设备请先核对执行环境。"
 msgstr "有独立工作区授权的设备使用受管环境。个人全局指令、技能和 MCP 不再按目录继承。未授权设备请先核对执行环境。"
 
+#: src/pages/ProgressPage.tsx
+msgid "有结果，等你看"
+msgstr "有结果，等你看"
+
 #. placeholder {0}: st?.telemetry.event_count ? reusePct+"%" : "—"
 #: src/pages/OverviewPage.tsx
 msgid "有缓存读取的记录 {0}"
@@ -6511,6 +6516,10 @@ msgstr "没填账号"
 msgid "没打开，@ 它没有反应"
 msgstr "没打开，@ 它没有反应"
 
+#: src/api/webAccess.ts
+msgid "没收到回音，不知道办成没有。先看一眼现在的样子，再决定要不要重来"
+msgstr "没收到回音，不知道办成没有。先看一眼现在的样子，再决定要不要重来"
+
 #: src/pages/MissionsPage.tsx
 msgid "没有匹配的事项。"
 msgstr "没有匹配的事项。"
@@ -6595,6 +6604,10 @@ msgstr "没有足够依据，请指定一个已知仓库再识别。"
 msgid "没有连上 Alex，请检查网络后再试"
 msgstr "没有连上 Alex，请检查网络后再试"
 
+#: src/api/client.ts
+msgid "没有连上 Alex，请稍后再试"
+msgstr "没有连上 Alex，请稍后再试"
+
 #: src/pages/ProgressPage.tsx
 msgid "没有需要你决定的事"
 msgstr "没有需要你决定的事"
@@ -6611,6 +6624,10 @@ msgstr "没试成：{0}"
 #: src/components/models/ClassifierPanel.tsx
 msgid "没说是哪件"
 msgstr "没说是哪件"
+
+#: src/components/Unread.tsx
+msgid "没读到"
+msgstr "没读到"
 
 #. placeholder {0}: groups.error.message
 #: src/pages/FeishuAccess.tsx
@@ -7810,6 +7827,10 @@ msgctxt "导航"
 msgid "设备"
 msgstr "设备"
 
+#: src/shell/Shell.tsx
+msgid "设备 —"
+msgstr "设备 —"
+
 #. placeholder {0}: i + 1
 #: src/pages/ProjectsPage.tsx
 msgid "设备 {0}"
@@ -8060,10 +8081,6 @@ msgstr "读取了文件"
 #: src/pages/CapabilityList.tsx
 msgid "读取失败"
 msgstr "读取失败"
-
-#: src/pages/ProgressPage.tsx
-msgid "读取失败，可重试"
-msgstr "读取失败，可重试"
 
 #: src/components/chat/chatUtils.ts
 msgid "读取文件"
@@ -8445,6 +8462,14 @@ msgstr "这里会换成新的。"
 msgid "进度概览"
 msgstr "进度概览"
 
+#: src/shell/RemoteAccess.tsx
+msgid "进度没读到，不知道有没有事在等你"
+msgstr "进度没读到，不知道有没有事在等你"
+
+#: src/shell/RemoteAccess.tsx
+msgid "进度没读到，等你的事停在 {at}"
+msgstr "进度没读到，等你的事停在 {at}"
+
 #: src/pages/ProgressPage.tsx
 msgid "进度读取失败。"
 msgstr "进度读取失败。"
@@ -8470,6 +8495,14 @@ msgstr "远端只读 · 登录后可发消息和处理审批"
 #: src/components/nodes/NodeVersion.tsx
 msgid "连上后才知道"
 msgstr "连上后才知道"
+
+#: src/shell/RemoteAccess.tsx
+msgid "连不上 Alex，下面是 {at} 的内容，正在重连"
+msgstr "连不上 Alex，下面是 {at} 的内容，正在重连"
+
+#: src/shell/RemoteAccess.tsx
+msgid "连不上 Alex，正在重连"
+msgstr "连不上 Alex，正在重连"
 
 #: src/pages/MissionsPage.tsx
 msgid "连接中断或由备份恢复，请先检查原对话及实际产出。核对后不重发此指令，后续排队任务可继续执行。"
@@ -8765,6 +8798,7 @@ msgstr "重置为档位默认"
 
 #: src/components/telemetry/BudgetCard.tsx
 #: src/components/telemetry/OpsCards.tsx
+#: src/components/Unread.tsx
 #: src/pages/ChatPage.tsx
 #: src/pages/KnowledgePage.tsx
 #: src/pages/MissionsPage.tsx

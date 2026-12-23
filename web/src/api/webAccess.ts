@@ -64,8 +64,22 @@ export function observeAccess(onChange: NonNullable<typeof listener>) {
   };
 }
 
-/** 实时更新重连前先问一次。登录过期时顶部会写明，调用方就别再连了。 */
-export async function checkLogin(): Promise<"ok" | "expired" | "down"> {
+let asking: ReturnType<typeof askLogin> | undefined;
+const loggedIn = new Set<() => void>();
+
+/** 登录过期以后又登录了，不管是在哪个窗口。 */
+export function onLoggedIn(fn: () => void) {
+  loggedIn.add(fn);
+  return () => { loggedIn.delete(fn); };
+}
+
+/** 实时更新重连前先问一次。登录过期时顶部会写明，调用方就别再连了。同时来问的只问一次。 */
+export const checkLogin = () => (asking ??= askLogin().finally(() => (asking = undefined)));
+
+/** 已经知道登录过期了。 */
+export const loginExpired = () => !!access?.expired;
+
+async function askLogin(): Promise<"ok" | "expired" | "down"> {
   let value: Access;
   try {
     const res = await ask(undefined, AbortSignal.timeout(10_000));
@@ -76,10 +90,12 @@ export async function checkLogin(): Promise<"ok" | "expired" | "down"> {
   } catch {
     return "down";
   }
+  const back = loginExpired() && !value.expired;
   if (!credential) {
     access = value;
     listener?.(value);
   }
+  if (back) for (const fn of loggedIn) fn();
   return value.expired ? "expired" : "ok";
 }
 
@@ -106,6 +122,18 @@ export function signOut() {
     listener?.(guest);
   }
 }
+
+/** status 是 0 时，请求发出去了，没有收到回音，办没办成不知道。 */
+export class HubError extends Error {
+  constructor(text: string, readonly status: number) {
+    super(text);
+  }
+}
+
+export const noReply = (e: unknown) => e instanceof HubError && e.status === 0;
+
+/** 根本没连上，或者只有中间的代理回了话。 */
+export const unreached = (e: unknown) => e instanceof HubError && (e.status <= 0 || [502, 503, 504].includes(e.status));
 
 export async function hubRequest(path: string, init: RequestInit = {}) {
   const url = new URL(path, window.location.origin);
@@ -137,8 +165,11 @@ export async function hubRequest(path: string, init: RequestInit = {}) {
     headers.set("X-Alex-Web", "1");
     init = { ...init, headers };
   }
+  const expired = loginExpired();
   const response = await fetch(path, {
     ...init,
+    // 换过网络以后，有的读取永远等不到回音，还一直占着连接，后面的都排不上。
+    signal: init.signal ?? (write ? undefined : AbortSignal.timeout(60_000)),
     ...(identity && {
       headers: headersFor(identity, init.headers),
       redirect: "error" as const,
@@ -146,7 +177,9 @@ export async function hubRequest(path: string, init: RequestInit = {}) {
     }),
   }).catch((error: unknown) => {
     // 主动取消的照原样抛出；连不上时浏览器只给一句英文。
-    if (error instanceof TypeError) throw new Error(t`没有连上 Alex，请检查网络后再试`);
+    const late = (error as Error).name === "TimeoutError";
+    if (late && write) throw new HubError(t`没收到回音，不知道办成没有。先看一眼现在的样子，再决定要不要重来`, 0);
+    if (error instanceof TypeError || (late && !init.signal)) throw new HubError(t`没有连上 Alex，请检查网络后再试`, navigator.onLine ? 0 : -1);
     throw error;
   });
   if (
@@ -155,10 +188,13 @@ export async function hubRequest(path: string, init: RequestInit = {}) {
   ) {
     throw needsLogin(!!identity);
   }
+  // 实时更新还连着时，过期是在这里先发现的。别处重新登录过，下一次读到就收回。
+  if (response.ok && expired) void checkLogin();
   if (
     response.status === 401 &&
     response.headers.get("X-Alex-Access") === "session-expired"
   ) {
+    if (access?.owner_session && !loginExpired()) void checkLogin();
     throw new Error(t`登录已过期。请刷新页面登录，未重新发送操作。`);
   }
   return response;

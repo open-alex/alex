@@ -744,6 +744,10 @@ msgstr "Alex assistant"
 msgid "Alex 放在这里"
 msgstr "Alex put it here"
 
+#: src/api/client.ts
+msgid "Alex 没有正常回应（{status}），请稍后再试"
+msgstr "Alex did not answer properly ({status}). Try again later"
+
 #: src/pages/OverviewPage.tsx
 msgid "Alex 的回答"
 msgstr "Alex’s answer"
@@ -2378,6 +2382,7 @@ msgstr "Add to editor"
 msgid "加入项目"
 msgstr "Add to project"
 
+#: src/components/Unread.tsx
 #: src/pages/OverviewPage.tsx
 msgid "加载中…"
 msgstr "Loading…"
@@ -3598,10 +3603,6 @@ msgstr "{count} on"
 #: src/pages/MissionsPage.tsx
 msgid "已回复"
 msgstr "Replied"
-
-#: src/pages/ProgressPage.tsx
-msgid "已回复 · 未核实交付"
-msgstr "Replied · delivery not verified"
 
 #. placeholder {0}: res.restored_ref
 #. placeholder {1}: res.turn_index !== undefined ? ` (turn ${res.turn_index})` : ""
@@ -5566,6 +5567,10 @@ msgstr "Unpublished changes"
 msgid "有独立工作区授权的设备使用受管环境。个人全局指令、技能和 MCP 不再按目录继承。未授权设备请先核对执行环境。"
 msgstr "Devices with their own workspace authorization use a managed environment. Your global instructions, skills and MCP are no longer inherited by directory. For unauthorized devices, check the execution environment first."
 
+#: src/pages/ProgressPage.tsx
+msgid "有结果，等你看"
+msgstr "Has a result for you"
+
 #. placeholder {0}: st?.telemetry.event_count ? reusePct+"%" : "—"
 #: src/pages/OverviewPage.tsx
 msgid "有缓存读取的记录 {0}"
@@ -6511,6 +6516,10 @@ msgstr "No account entered"
 msgid "没打开，@ 它没有反应"
 msgstr "Off: it does nothing when @mentioned"
 
+#: src/api/webAccess.ts
+msgid "没收到回音，不知道办成没有。先看一眼现在的样子，再决定要不要重来"
+msgstr "No answer came back, so it is not known whether this was done. Look at how things are now before you try again"
+
 #: src/pages/MissionsPage.tsx
 msgid "没有匹配的事项。"
 msgstr "No matching missions."
@@ -6595,6 +6604,10 @@ msgstr "Not enough evidence. Name a known repository and identify again."
 msgid "没有连上 Alex，请检查网络后再试"
 msgstr "Can’t reach Alex. Check your network and try again"
 
+#: src/api/client.ts
+msgid "没有连上 Alex，请稍后再试"
+msgstr "Could not reach Alex. Try again later"
+
 #: src/pages/ProgressPage.tsx
 msgid "没有需要你决定的事"
 msgstr "Nothing needs your decision"
@@ -6611,6 +6624,10 @@ msgstr "Trial failed: {0}"
 #: src/components/models/ClassifierPanel.tsx
 msgid "没说是哪件"
 msgstr "Did not say which one"
+
+#: src/components/Unread.tsx
+msgid "没读到"
+msgstr "Could not load"
 
 #. placeholder {0}: groups.error.message
 #: src/pages/FeishuAccess.tsx
@@ -7810,6 +7827,10 @@ msgctxt "导航"
 msgid "设备"
 msgstr "Devices"
 
+#: src/shell/Shell.tsx
+msgid "设备 —"
+msgstr "Devices —"
+
 #. placeholder {0}: i + 1
 #: src/pages/ProjectsPage.tsx
 msgid "设备 {0}"
@@ -8060,10 +8081,6 @@ msgstr "Read files"
 #: src/pages/CapabilityList.tsx
 msgid "读取失败"
 msgstr "Could not read"
-
-#: src/pages/ProgressPage.tsx
-msgid "读取失败，可重试"
-msgstr "Could not read, you can retry"
 
 #: src/components/chat/chatUtils.ts
 msgid "读取文件"
@@ -8445,6 +8462,14 @@ msgstr "this will be replaced with the new one."
 msgid "进度概览"
 msgstr "Progress overview"
 
+#: src/shell/RemoteAccess.tsx
+msgid "进度没读到，不知道有没有事在等你"
+msgstr "Progress could not be read, so what waits for you is not known"
+
+#: src/shell/RemoteAccess.tsx
+msgid "进度没读到，等你的事停在 {at}"
+msgstr "Progress could not be read. What waits for you is as of {at}"
+
 #: src/pages/ProgressPage.tsx
 msgid "进度读取失败。"
 msgstr "Could not read progress."
@@ -8470,6 +8495,14 @@ msgstr "Remote is read-only · sign in to send messages and handle approvals"
 #: src/components/nodes/NodeVersion.tsx
 msgid "连上后才知道"
 msgstr "Known once it connects"
+
+#: src/shell/RemoteAccess.tsx
+msgid "连不上 Alex，下面是 {at} 的内容，正在重连"
+msgstr "Alex is out of reach. Below is what was here at {at}. Reconnecting"
+
+#: src/shell/RemoteAccess.tsx
+msgid "连不上 Alex，正在重连"
+msgstr "Alex is out of reach. Reconnecting"
 
 #: src/pages/MissionsPage.tsx
 msgid "连接中断或由备份恢复，请先检查原对话及实际产出。核对后不重发此指令，后续排队任务可继续执行。"
@@ -8765,6 +8798,7 @@ msgstr "Reset to tier default"
 
 #: src/components/telemetry/BudgetCard.tsx
 #: src/components/telemetry/OpsCards.tsx
+#: src/components/Unread.tsx
 #: src/pages/ChatPage.tsx
 #: src/pages/KnowledgePage.tsx
 #: src/pages/MissionsPage.tsx

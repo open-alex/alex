@@ -1,4 +1,5 @@
-import { hubRequest } from "./webAccess";
+import { t } from "@lingui/core/macro";
+import { HubError, hubRequest } from "./webAccess";
 
 export interface SlotStatus {
   slot_cap: number;
@@ -858,11 +859,19 @@ async function reqJSON<T>(path: string, init?: RequestInit): Promise<T> {
     headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
     ...init,
   });
-  if (!res.ok) {
-    const txt = (await res.text()).trim();
-    throw new Error(txt || `HTTP ${res.status}`);
-  }
-  return (await res.json()) as T;
+  if (!res.ok) throw await refused(res);
+  return res.json().catch((e: unknown) => {
+    throw e instanceof SyntaxError ? unclear(res.status) : e;
+  });
+}
+
+const unclear = (status: number) =>
+  new HubError([502, 503, 504].includes(status) ? t`没有连上 Alex，请稍后再试` : t`Alex 没有正常回应（${status}），请稍后再试`, status);
+
+/** Hub 说的话照写。代理的出错页不是写给本人看的。 */
+async function refused(res: Response) {
+  const text = (await res.text()).trim();
+  return !text || text.startsWith("<") ? unclear(res.status) : new HubError(text, res.status);
 }
 
 export type NativeSource={Node:string; Name:string; Query:{Source:string;Days:number;Account:string;Projects:string[]|null}; Inventory:{Source:string;Account:string;Problem:string;Files:number;Sessions:number;Skipped:number;Unreadable:number;Reused:number;Turns:number;Projects:{ID:string;Name:string;Sessions:number}[]|null}}
@@ -1018,7 +1027,8 @@ export const api = {
     reqJSON<MemoryEntry[]>("/api/v1/settings/memories", { method: "POST", headers: webHeaders, body: JSON.stringify({ title, content }) }),
   forgetMemory: (id: string) =>
     reqJSON<MemoryEntry[]>("/api/v1/settings/memories?id=" + encodeURIComponent(id), { method: "DELETE", headers: webHeaders }),
-  status: () => reqJSON<HubStatus>("/api/v1/status"),
+  /** 有没有连上就看它。八秒没有回音就算没连上。 */
+  status: () => reqJSON<HubStatus>("/api/v1/status", { signal: AbortSignal.timeout(8_000) }),
   config: () => reqJSON<RuntimeConfig>("/api/v1/config"),
   updateConfig: (body: RuntimeConfig) =>
     reqJSON<RuntimeConfig>("/api/v1/config", { method: "PATCH", body: JSON.stringify(body) }),
@@ -1241,10 +1251,7 @@ export const api = {
     const fd = new FormData();
     fd.append("file", file);
     const res = await hubRequest("/api/v1/assets", { method: "POST", body: fd });
-    if (!res.ok) {
-      const txt = (await res.text()).trim();
-      throw new Error(txt || `HTTP ${res.status}`);
-    }
+    if (!res.ok) throw await refused(res);
     return (await res.json()) as AssetMeta;
   },
   search: (q: string, signal?: AbortSignal) =>

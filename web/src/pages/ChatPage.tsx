@@ -41,6 +41,7 @@ import {
 } from "react";
 import { SendHint, sendDraft, sendOnEnter, useTextDraft } from "@/lib/composer";
 import { useDraftById } from "@/lib/useDraftById";
+import { useFailure } from "@/lib/useFailure";
 import { useLocation, useParams, useSearch } from "wouter";
 import { useHistoryState } from "wouter/use-browser-location";
 import {
@@ -185,7 +186,7 @@ export function ChatPage() {
   const [permDirty, setPermDirty] = useState(false);
   const [popoverOpenCount, setPopoverOpenCount] = useState(0);
   const [forceNewOnDetached, setForceNewOnDetached] = useState(false);
-  const [errMsg, setErrMsg] = useState<string | null>(null);
+  const [errMsg, setErrMsg] = useFailure();
   const [recentDirs, setRecentDirs] = useState<string[]>([]);
   const [showScrollDown, setShowScrollDown] = useState(false);
 
@@ -438,7 +439,7 @@ export function ChatPage() {
       void qc.invalidateQueries({ queryKey: ["threads"] });
       void qc.invalidateQueries({ queryKey: ["status"] });
     },
-    onError: (e: Error) => setErrMsg(e.message),
+    onError: (e: Error) => setErrMsg(e),
   });
 
   const uploadedAssetIds = useMemo(
@@ -509,13 +510,13 @@ export function ChatPage() {
       }
       if (replyID || !threadId || threadId !== res.thread_id) navigate(`/c/${res.thread_id}`);
     },
-    onError: (e: Error) => setErrMsg(e.message),
+    onError: (e: Error) => setErrMsg(e),
   });
 
   const interruptMut = useMutation({
     mutationFn: api.interruptThread,
     onMutate: () => setErrMsg(null),
-    onError: (e: Error, id) => id === activeId && setErrMsg(e.message),
+    onError: (e: Error, id) => id === activeId && setErrMsg(e),
     onSettled: (_res, _err, id) => qc.invalidateQueries({ queryKey: ["thread", id] }),
   });
   const canStop = ["starting", "queued", "running", "waiting_approval"].includes(
@@ -536,7 +537,7 @@ export function ChatPage() {
       void qc.invalidateQueries({ queryKey: ["approvals"] });
       void qc.invalidateQueries({ queryKey: ["status"] });
     },
-    onError: (e: Error) => setErrMsg(e.message),
+    onError: (e: Error) => setErrMsg(e),
   });
 
   const msgs = detailQ.data?.messages ?? [];

@@ -1,16 +1,32 @@
 import { t } from "@lingui/core/macro";
 import { useEffect, useRef, useState } from "react";
-import { Eye, ShieldCheck } from "lucide-react";
+import { CloudOff, Eye, ShieldCheck } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { observeAccess, signIn, signOut, type Access } from "@/api/webAccess";
 import { forgetTextDrafts } from "@/lib/composer";
+import { clockTime } from "@/lib/workStatus";
 import { Button } from "@/components/affect/button-clean";
 import { Dialog } from "@/components/affect/dialog-clean";
 import { TextField } from "@/components/affect/text-field-clean";
 
 const signedOut = new BroadcastChannel("alex.signed-out");
 
-export function RemoteAccess() {
+/** lost 是连不上，不然就只有进度没读到。readAt 是最后一次读到的时间，还没读到过是 0。 */
+type Trouble = { lost: boolean; readAt: number };
+
+function Cut({ lost, readAt }: Trouble) {
+  const at = clockTime(new Date(readAt).toISOString());
+  return (
+    <span role="status" {...{ [lost ? "data-connection-lost" : "data-progress-stale"]: true }} className="alex-fade-in flex min-w-0 flex-1 items-center gap-2 text-[var(--ink)]">
+      <CloudOff className="size-3.5 shrink-0 text-[var(--attention)]" strokeWidth={1.75} />
+      {lost
+        ? readAt ? t`连不上 Alex，下面是 ${at} 的内容，正在重连` : t`连不上 Alex，正在重连`
+        : readAt ? t`进度没读到，等你的事停在 ${at}` : t`进度没读到，不知道有没有事在等你`}
+    </span>
+  );
+}
+
+export function RemoteAccess({ trouble }: { trouble?: Trouble }) {
   const [access, setAccess] = useState<Access>();
   const [open, setOpen] = useState(false);
   const [identity, setIdentity] = useState("");
@@ -42,7 +58,16 @@ export function RemoteAccess() {
     };
   }, []);
 
-  if (!access?.remote) return null;
+  const cut = trouble && !access?.expired && <Cut {...trouble} />;
+  // 本机打开时平时没有这一条。慢慢推开和收起，不让下面的内容猛地一跳。
+  if (!access?.remote)
+    return (
+      <div className={"grid shrink-0 transition-[grid-template-rows,visibility] duration-200 ease-[var(--aui-ease)] motion-reduce:transition-none " + (cut ? "grid-rows-[1fr]" : "invisible grid-rows-[0fr]")}>
+        <div className="min-h-0 overflow-hidden">
+          <div className="flex h-8 items-center border-b border-[var(--border)] bg-[var(--surface-l2)] px-4 text-xs">{cut}</div>
+        </div>
+      </div>
+    );
   const close = () => {
     verifying.current?.abort();
     setPending(false);
@@ -99,14 +124,18 @@ export function RemoteAccess() {
           }
         }}
       >
-        <ShieldCheck size={14} />
-        {access.expired ? (
-          <span role="alert" className="flex-1">{t`登录已过期，这一页不再更新`}</span>
-        ) : (
-          <span className="flex-1">{t`已登录 · 本人`}</span>
+        {cut || (
+          <>
+            <ShieldCheck size={14} />
+            {access.expired ? (
+              <span role="alert" className="flex-1">{t`登录已过期，这一页不再更新`}</span>
+            ) : (
+              <span className="flex-1">{t`已登录 · 本人`}</span>
+            )}
+          </>
         )}
         {problem && <span role="alert">{problem}</span>}
-        <button type="submit" className="px-2 py-1 underline">
+        <button type="submit" className={"px-2 py-1 underline" + (cut ? " invisible" : "")}>
           {access.expired ? t`重新登录` : t`退出登录`}
         </button>
       </form>
@@ -117,15 +146,20 @@ export function RemoteAccess() {
       className="flex min-w-0 shrink-0 items-center gap-2 border-b border-[var(--border)] bg-[var(--working-soft)] px-3 py-1.5 text-[12px] text-[var(--working-fg)] md:px-5"
       data-remote-access
     >
-      <Icon className="size-3.5 shrink-0" />
-      <span className="min-w-0 flex-1 truncate">
-        {access.can_write
-          ? t`已登录 · ${access.id ?? ""} · 可操作`
-          : t`远端只读 · 登录后可发消息和处理审批`}
-      </span>
+      {cut || (
+        <>
+          <Icon className="size-3.5 shrink-0" />
+          <span className="min-w-0 flex-1 truncate">
+            {access.can_write
+              ? t`已登录 · ${access.id ?? ""} · 可操作`
+              : t`远端只读 · 登录后可发消息和处理审批`}
+          </span>
+        </>
+      )}
       <Button
         variant="secondary"
         size="sm"
+        className={cut ? "invisible" : undefined}
         onClick={() => {
           if (access.can_write) {
             signOut();
