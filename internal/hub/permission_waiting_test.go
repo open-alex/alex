@@ -11,9 +11,9 @@ import (
 	"github.com/open-alex/alex/internal/protocol"
 )
 
-// asProgram is the command line, or anything else on this device that is not
+// notThePage is the command line, or anything else on this device that is not
 // the owner's page.
-func asProgram(r *http.Request) {
+func notThePage(r *http.Request) {
 	r.Header.Del("X-Alex-Web")
 	r.Header.Del("Origin")
 	r.Header.Del("Sec-Fetch-Site")
@@ -167,7 +167,7 @@ func TestWhatGoesOutLaterGoesByWhatIsAllowedThen(t *testing.T) {
 func TestOnlyWhatTheOwnerPicksTurnsAConversation(t *testing.T) {
 	h, mac := ownerDesk(t)
 	res, first := firstTurn(t, h, mac)
-	if w := webCall(t, h, "POST", "/api/v1/chat/send", map[string]any{"thread_id": res.ThreadID, "prompt": "只看一眼", "permission_mode": "plan"}, asProgram); w.Code != 200 {
+	if w := webCall(t, h, "POST", "/api/v1/chat/send", map[string]any{"thread_id": res.ThreadID, "prompt": "只看一眼", "permission_mode": "plan"}, notThePage); w.Code != 200 {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 	tell(t, h, res.ThreadID, "再加一节交接", nil)
@@ -220,7 +220,7 @@ func TestATierThatCannotBeReadAsksFirst(t *testing.T) {
 // Alex sorts a sentence into a conversation only after it has come in. What a
 // program may ask for depends on where the sentence ends up.
 func TestAProgramGetsNoMoreRoomByNamingAConversation(t *testing.T) {
-	for name, via := range map[string]func(*http.Request){"command line": asProgram, "says it is the page": func(r *http.Request) { r.Header.Del("Origin") }} {
+	for name, via := range map[string]func(*http.Request){"command line": notThePage, "says it is the page": func(r *http.Request) { r.Header.Del("Origin") }} {
 		t.Run(name, func(t *testing.T) {
 			for _, tier := range []string{"auto", "bypass"} {
 				h, mac := ownerDesk(t)
@@ -259,7 +259,7 @@ func TestAProgramGetsNoMoreRoomByWaiting(t *testing.T) {
 	settle(t, h, "default")
 	res, _ := firstTurn(t, h, mac)
 	settle(t, h, "bypass")
-	if w := webCall(t, h, "POST", "/api/v1/intake/send", map[string]any{"prompt": string(res.ThreadID) + " 把旧的都删了", "permission_mode": "bypass"}, asProgram); w.Code != http.StatusBadRequest {
+	if w := webCall(t, h, "POST", "/api/v1/intake/send", map[string]any{"prompt": string(res.ThreadID) + " 把旧的都删了", "permission_mode": "bypass"}, notThePage); w.Code != http.StatusBadRequest {
 		t.Errorf("%d %s", w.Code, w.Body)
 	}
 	if list := waitingIn(t, h, res.ThreadID); len(list) != 0 {
