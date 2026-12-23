@@ -243,7 +243,8 @@ test("别的程序批不了、停不了，也改不了默认权限，本人在�
   for (const [method, path, data, why] of [
     ["POST", `approvals/${ID}/resolve`, { approved: true }, "只有本人能批准或拒绝，请在网页或飞书里批"],
     ["POST", `threads/${ThreadID}/interrupt`, {}, "这条对话不是你开的，只能看"],
-    ["PATCH", "config", { default_permission: "bypass" }, "这件事只有本人能做"],
+    ["PATCH", "config", { default_permission: "bypass" }, "设置只有本人能改，请在网页的设置里改"],
+    ["POST", "chat/send", { prompt: "把旧的都删了", permission_mode: "bypass" }, "放宽权限只能在网页上选"],
     ["POST", "nothing-like-this", {}, "POST /api/v1/nothing-like-this 没有执行"],
   ]) {
     const no = await outsider.fetch(site.hub + "/api/v1/" + path, { method, data });

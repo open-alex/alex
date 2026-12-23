@@ -174,7 +174,7 @@ test("从设置启用本机档案，重启后切换到 Claude Code 追问，关�
         };
         if (!round) {
           const tier = await fetch(url + "/api/v1/tiers/workhorse", {
-            method: "PUT", headers: asOwner(), body: JSON.stringify({ is_default: true, candidates: [
+            method: "PUT", headers: { Origin: url, "X-Alex-Web": "1" }, body: JSON.stringify({ is_default: true, candidates: [
               { harness: "codex", effort: "high" }, { harness: "cc", effort: "medium" },
             ] }),
           });
