@@ -31,7 +31,7 @@ func runChatCmd(ctx context.Context, cfg appConfig, args []string) error {
 	threadID := fs.String("thread", "", "existing thread id")
 	missionID := fs.String("mission", "", "mission id")
 	cwd := fs.String("cwd", "", "working directory")
-	perm := fs.String("perm", "", "permission for this conversation: ask|auto|full_access (default: what the settings say)")
+	perm := fs.String("perm", "", "less room than the settings give: read-only|ask|auto (more is chosen on the web page)")
 	writeIntent := fs.Bool("write", false, "write intent (triggers concurrent git worktree)")
 	wait := fs.Bool("wait", false, "wait for assistant reply before exiting")
 	if err := fs.Parse(args[1:]); err != nil {
@@ -489,7 +489,7 @@ func runConfigCmd(ctx context.Context, cfg appConfig, args []string) error {
 		return nil
 	}
 	if args[0] != "set" {
-		return fmt.Errorf("usage: alex config <get|set> [--node ...] [--harness ...] [--model ...] [--effort ...] [--perm ask|auto|full_access [--confirm]]")
+		return fmt.Errorf("usage: alex config <get|set> [--node ...] [--harness ...] [--model ...] [--effort ...]")
 	}
 	var cur domain.RuntimeConfig
 	if err := httpDoJSON(ctx, http.MethodGet, cfg.HubURL+"/api/v1/config", nil, &cur); err != nil {
@@ -500,8 +500,7 @@ func runConfigCmd(ctx context.Context, cfg appConfig, args []string) error {
 	harness := fs.String("harness", "\x00", "default harness: cc|codex|fake (empty/auto clears)")
 	model := fs.String("model", "\x00", "default model id (empty/default clears)")
 	effort := fs.String("effort", "\x00", "default effort: low|medium|high|xhigh|max|ultra (empty/default clears)")
-	perm := fs.String("perm", "\x00", "how far new conversations may go by themselves: ask|auto|full_access")
-	confirm := fs.Bool("confirm", false, "with --perm full_access: you accept that nothing is asked or checked any more")
+	perm := fs.String("perm", "", "not settable here: change it in the settings on the web page")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -517,15 +516,11 @@ func runConfigCmd(ctx context.Context, cfg appConfig, args []string) error {
 	if *effort != "\x00" {
 		cur.DefaultEffort = *effort
 	}
-	if *perm != "\x00" {
+	if *perm != "" { // the Hub says no, in the owner's language
 		cur.DefaultPermission = *perm
 	}
 	var saved domain.RuntimeConfig
-	change := struct {
-		domain.RuntimeConfig
-		Confirmed bool `json:"confirmed,omitempty"`
-	}{cur, *confirm}
-	if err := httpDoJSON(ctx, http.MethodPatch, cfg.HubURL+"/api/v1/config", change, &saved); err != nil {
+	if err := httpDoJSON(ctx, http.MethodPatch, cfg.HubURL+"/api/v1/config", cur, &saved); err != nil {
 		return err
 	}
 	if cfg.JSONOut {
@@ -630,7 +625,7 @@ func runTriggerCmd(ctx context.Context, cfg appConfig, args []string) error {
 	}
 }
 
-// tierName names a tier the way --perm takes it.
+// tierName names the tier from the settings.
 func tierName(s string) string {
 	switch domain.NormalizePermissionMode(domain.PermissionMode(s)) {
 	case domain.PermBypass:

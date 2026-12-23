@@ -105,7 +105,13 @@ func configHandlers(h *Hub, mux *http.ServeMux) {
 				http.Error(w, "invalid json", http.StatusBadRequest)
 				return
 			}
-			if tier, _ := chosenTier(req.DefaultPermission); tier == string(domain.PermBypass) && !req.Confirmed && h.defaultTier(r.Context()) != domain.PermBypass {
+			tier, _ := chosenTier(req.DefaultPermission)
+			// A program can send this in its own turn, and would give itself more room.
+			if req.DefaultPermission != "" && tier != h.GetRuntimeConfig(r.Context()).DefaultPermission && !h.ownerBrowserRequest(r) {
+				http.Error(w, say.T("请在网页的设置里改"), http.StatusForbidden)
+				return
+			}
+			if tier == string(domain.PermBypass) && !req.Confirmed && h.defaultTier(r.Context()) != domain.PermBypass {
 				http.Error(w, say.T("换到「完全放开」之前要先确认"), http.StatusConflict)
 				return
 			}

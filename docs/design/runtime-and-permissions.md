@@ -114,6 +114,7 @@
 | 完全放开 | `bypassPermissions` | `danger-full-access` + `never` | `--dangerously-skip-permissions` | 只聊天 |
 
 - **一轮用哪档**（`internal/hub/permission.go` 的 `tierOf`）：这一句自己带的，其次这条对话记下的（`system_state` 的 `permission:<对话>`），再次设置里的，都没有就是「自动」。网页、域名、飞书私聊、命令行、事项里动手的一轮、定时任务都走这一处。改设置不动已有的对话。读不出来按「询问」。
+- **只有本人的网页能放宽**。执行器在自己那一轮里也能敲 `alex` 或直接请求 Hub，不能让它给自己放权。`PATCH /api/v1/config` 改默认档要过 `ownerBrowserRequest`，否则 403「请在网页的设置里改」，命令行只能看。发一句话时带的档比原来宽，不是从网页来的就拒绝（`widens`）；更窄的可以，只管这一句，不改对话记下的档。这一层挡不住同一台机器上伪造网页请求头的程序，和其他本机接口一样。
 - **显示实际生效的档**：设备在 `session.started` 里带 `permission_mode`。Claude 看 `init.permissionMode`，Codex 看 `thread/start` 的回答。和要的不一样就记在 `permission-actual:<会话>`，对话里写明现在按哪档、为什么。空字符串表示设备只按自己的授权干活。旧设备不带这一项，它把 `auto` 当成 `default`：Claude 每一步来问；Codex 在当前目录里直接动手，只是没有自己的检查；agy 本来就直接做。对话里照这个写明，并提示更新。**旧设备上的 Codex 做不到「询问」**（它在当前目录里照写不误），所以这一档在建对话之前就拒绝，提示先更新或换一档（`codex_limits.go` 的 `asksThere`）；没改过设置的走「自动」，不受影响。
 - **进不了自动就按询问做，不会变宽**。Claude 有的模型没有自动模式（实测 `claude-haiku-4-5`），它自己退回 `default`，每一步照常来问本人。Codex 没有确认 `auto_review` 时改用「询问」的参数再开这一轮。
 - **自动拦下的步骤状态是 `blocked`**，不和「失败」「本人没同意」混在一起。Claude 从 `tool_result_meta.non_execution_kind` 读，Codex 从 `item/autoApprovalReview/completed` 读。对话和飞书卡直接写「自动模式拦下了什么、为什么」。Claude 连着拦几次之后会改成来问，走的就是 Alex 的审批。

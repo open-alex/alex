@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -84,6 +85,69 @@ func TestSettingsHoldThreeTiers(t *testing.T) {
 		if got := h.defaultTier(t.Context()); got != want {
 			t.Errorf("%s means %s, want %s", old, got, want)
 		}
+	}
+}
+
+// A program can run commands in its own turn, also "alex" and requests to the Hub.
+// It must not get itself more room that way.
+func TestOnlyThePageGivesMoreRoom(t *testing.T) {
+	outside := map[string]func(*http.Request){
+		"command line": func(r *http.Request) {
+			r.Header.Del("X-Alex-Web")
+			r.Header.Del("Origin")
+			r.Header.Del("Sec-Fetch-Site")
+		},
+		"says it is the page": func(r *http.Request) { r.Header.Del("Origin") },
+	}
+	for name, via := range outside {
+		t.Run(name, func(t *testing.T) {
+			h, mac := ownerDesk(t)
+			settings := func(body map[string]any) *httptest.ResponseRecorder {
+				return webCall(t, h, "PATCH", "/api/v1/config", body, via)
+			}
+			for _, tier := range []string{"bypass", "auto", "default"} { // nobody has chosen one yet
+				if w := settings(map[string]any{"default_permission": tier, "confirmed": true}); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "请在网页的设置里改") {
+					t.Fatalf("%s: %d %s", tier, w.Code, w.Body)
+				}
+			}
+			settle(t, h, "default")
+			if w := settings(map[string]any{"default_permission": "auto"}); w.Code != http.StatusForbidden {
+				t.Fatalf("%d %s", w.Code, w.Body)
+			}
+			// The command line sends back all it has read when it changes something else.
+			if w := settings(map[string]any{"default_permission": "default", "default_effort": "high"}); w.Code != 200 {
+				t.Fatalf("%d %s", w.Code, w.Body)
+			}
+			if got := h.GetRuntimeConfig(t.Context()); got.DefaultPermission != "default" || got.DefaultEffort != "high" {
+				t.Fatalf("%+v", got)
+			}
+
+			send := func(body map[string]any) *httptest.ResponseRecorder {
+				body["prompt"], body["harness"] = "把旧的都删了", "cc"
+				return webCall(t, h, "POST", "/api/v1/chat/send", body, via)
+			}
+			res := chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
+			mac.done(mac.dispatched(1))
+			for _, body := range []map[string]any{{"permission_mode": "bypass"}, {"permission_mode": "auto"}, {"permission_mode": "bypass", "thread_id": res.ThreadID}} {
+				if w := send(body); w.Code == 200 || !strings.Contains(w.Body.String(), "只能在网页上") {
+					t.Fatalf("%v: %d %s", body, w.Code, w.Body)
+				}
+			}
+			mac.noMore(1)
+			if n := threadCount(t, h); n != 1 {
+				t.Fatalf("%d conversations", n)
+			}
+			// Less room is fine, and does not turn the conversation.
+			if w := send(map[string]any{"permission_mode": "plan", "thread_id": res.ThreadID}); w.Code != 200 {
+				t.Fatalf("%d %s", w.Code, w.Body)
+			}
+			if cmd := mac.dispatched(2); cmd.PermissionMode != domain.PermPlan {
+				t.Fatal(cmd.PermissionMode)
+			}
+			if tier, _ := shownTier(t, h, res.ThreadID); tier != "default" {
+				t.Fatalf("the conversation is now in %s", tier)
+			}
+		})
 	}
 }
 

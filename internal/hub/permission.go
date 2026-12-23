@@ -72,14 +72,26 @@ func startedInFeishu(ctx context.Context, h *Hub, id domain.ThreadID) bool {
 	return err == nil && chat.Channel == "feishu" && h.localProfileAllowed(ctx, th)
 }
 
+// widens refuses a sentence that brings a wider tier than it would get without,
+// unless it comes from the owner's page. A program can send one too, in the
+// middle of its own turn.
+func widens(ctx context.Context, h *Hub, req SendRequest) error {
+	asked := req.PermissionMode
+	req.PermissionMode = ""
+	if asked == "" || req.ownerBinding == webOwner || !narrower(tierOf(ctx, h, req), asked) {
+		return nil
+	}
+	return refusal(say.T("放宽权限只能在网页上选：新对话看设置，已有的对话看它的输入框旁边"))
+}
+
 // keepTier has a conversation go on with its tier when the settings change.
 // What Alex does by itself in between, only reading or on another program, and
-// what another conversation says there, leaves it alone.
+// what comes from anywhere but the owner's page, leaves it alone.
 func keepTier(ctx context.Context, h *Hub, req SendRequest, id domain.ThreadID) error {
 	if req.missionItemID != "" || req.switchedFrom != "" || req.Channel == "session_send" {
 		return nil
 	}
-	if kept, err := keptTier(ctx, h, id); err == nil && kept == req.PermissionMode {
+	if kept, err := keptTier(ctx, h, id); err == nil && (kept == req.PermissionMode || kept != "" && req.ownerBinding != webOwner) {
 		return nil
 	}
 	return h.store.SetSystemState(ctx, tierKey(id), string(req.PermissionMode))
