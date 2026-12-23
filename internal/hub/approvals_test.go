@@ -528,7 +528,7 @@ func TestQuestionOutlivesALateStart(t *testing.T) {
 	if s := openThread(t, h, res.ThreadID).Session; s.Status != domain.SessionWaitingApproval || s.CLISessionRef != "native" {
 		t.Fatalf("while the question is open the turn is %s in %q", s.Status, s.CLISessionRef)
 	}
-	if w := webCall(t, h, "POST", "/api/v1/approvals/apr_1/resolve", map[string]any{"decision": "approve"}, nil); w.Code != 200 {
+	if w := webCall(t, h, "POST", "/api/v1/approvals/apr_1/resolve", map[string]any{"approved": true}, nil); w.Code != 200 {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 	if s := openThread(t, h, res.ThreadID).Session; s.Status != domain.SessionRunning {
