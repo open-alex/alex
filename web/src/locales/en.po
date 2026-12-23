@@ -480,6 +480,10 @@ msgstr "Skills · {0} · {1}"
 msgid "{0}放在这里"
 msgstr "Placed here · {0}"
 
+#: src/components/models/modelUtils.ts
+msgid "{at}（{zone}）"
+msgstr "{at} ({zone})"
+
 #: src/pages/RepositoryTreeView.tsx
 msgid "{authorized} 个已授权"
 msgstr "{authorized} authorized"
@@ -981,7 +985,7 @@ msgstr "Upload failed"
 #. placeholder {0}: formatDayTime(last.at, now)
 #: src/pages/AutomationsPage.tsx
 msgid "上次 {0}"
-msgstr "Last run {0}"
+msgstr "Last run: {0}"
 
 #. placeholder {0}: w.note
 #: src/components/WaitContext.tsx

@@ -97,7 +97,8 @@ export function formatDayTime(iso: string, now: number): string {
 
 export function formatRunTime(iso: string, now: number): string {
   const zone = iso.endsWith("+08:00") ? t`北京时间` : iso.endsWith("Z") ? "UTC" : `UTC${iso.slice(-6)}`;
-  return `${formatDayTime(iso, now)}（${zone}）`;
+  const at = formatDayTime(iso, now);
+  return t`${at}（${zone}）`;
 }
 
 export function healthBadgeMeta(

@@ -34,7 +34,7 @@ export default class RequiredFlows {
       "library-views.spec.js": 4,
       "managed-preview.spec.js": 4,
       "settings.spec.js": 9,
-      "language.spec.js": 7,
+      "language.spec.js": 8,
       "knowledge.spec.js": 4,
       "known.spec.js": 1,
       "preferences.spec.js": 2,

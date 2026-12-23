@@ -480,6 +480,10 @@ msgstr "{0}技能 · {1}"
 msgid "{0}放在这里"
 msgstr "{0}放在这里"
 
+#: src/components/models/modelUtils.ts
+msgid "{at}（{zone}）"
+msgstr "{at}（{zone}）"
+
 #: src/pages/RepositoryTreeView.tsx
 msgid "{authorized} 个已授权"
 msgstr "{authorized} 个已授权"

@@ -83,6 +83,40 @@ const switchTo = async (request, language) => {
   expect((await request.patch("/api/v1/config", { data: { ...config, language } })).ok()).toBeTruthy();
 };
 
+test("英文下定时任务的每一种时间、上次结果、表单和删除确认都是英文", async ({ page, request }) => {
+  await switchTo(request, "en");
+  const plans = { Digest: ["cron", "0 9 * * 1-5"], Backup: ["cron", "30 18 * * 5"], Report: ["cron", "0 9 1 * *"], Alerts: ["interval", "2h"], Passport: ["once", "2037-01-02T09:00:00+08:00"], Odd: ["cron", "*/7 3 * * *"] };
+  for (const [name, [kind, schedule_expr]] of Object.entries(plans))
+    expect((await request.post("/api/v1/triggers", { data: { name, kind, schedule_expr, prompt: "Look at it", tier: "workhorse", enabled: true } })).ok()).toBeTruthy();
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const drawer = page.getByRole("dialog", { name: /scheduled task$/i });
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/automations");
+    const row = page.locator('[data-trigger-row="Digest"]');
+    await row.getByRole("button", { name: "Run now" }).click();
+    await expect(row).toContainText(/Last run: Today \d\d:\d\d/);
+    expect.soft(await chinese(page), "rows " + width).toEqual([]);
+    await capture(page, "tasks-" + width);
+    for (const name of Object.keys(plans)) {
+      await button("Edit " + name).click();
+      await expect(drawer).toBeVisible();
+      expect.soft(await chinese(page), name + " " + width).toEqual([]);
+      if (name === "Backup") {
+        await expect(drawer.getByText(/^Next: .* 18:30 \(/)).toBeVisible();
+        await drawer.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+        await capture(page, "form-" + width);
+      }
+      await drawer.getByRole("button", { name: "Cancel" }).click();
+      await expect(drawer).toHaveCount(0);
+    }
+    await button("Delete Digest").click();
+    await expect(page.getByRole("alertdialog")).toContainText("Digest");
+    expect.soft(await chinese(page), "delete " + width).toEqual([]);
+    await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
+  }
+});
+
 for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
   test.describe(entry === "domain" ? "域名入口" : "本机入口", () => {
     test.use({ entry });
