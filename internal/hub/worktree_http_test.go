@@ -149,4 +149,32 @@ func TestWorktreeHTTPContract(t *testing.T) {
 	if rec := force(shown.Key); rec.Code != http.StatusOK {
 		t.Fatalf("expected 200 cleaning with force, got %d %s", rec.Code, rec.Body)
 	}
+
+	// What a filter keeps out of Git stays with the directory, and that is said.
+	runGit(repo, "config", "filter.strip.clean", "sed /^out:/d")
+	_ = os.WriteFile(filepath.Join(repo, ".gitattributes"), []byte("*.ipynb filter=strip\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(repo, "a.ipynb"), []byte("code\n"), 0o644)
+	runGit(repo, "add", ".")
+	runGit(repo, "commit", "-m", "notebook")
+	if err := node.CreateWorktree(ctx, repo, wtPath); err != nil {
+		t.Fatal(err)
+	}
+	if j, err = node.OpenJournal(ctx, filepath.Join(nodeDir, "journal.db")); err != nil {
+		t.Fatal(err)
+	}
+	_ = j.RecordWorktree(ctx, wtPath, repo, "ses_wthttp")
+	_ = j.Close()
+	for text, says := range map[string]string{
+		"code\nout: 1\n":       "没有需要合并的改动。目录留着，因为这个仓库的过滤器去掉了 a.ipynb 里的一些内容",
+		"code\nmore\nout: 1\n": "改动已经合进去了。目录留着，因为这个仓库的过滤器去掉了 a.ipynb 里的一些内容",
+	} {
+		runGit(repo, "reset", "-q", "--hard")
+		_ = os.WriteFile(filepath.Join(wtPath, "a.ipynb"), []byte(text), 0o644)
+		runGit(wtPath, "add", ".")
+		mRec := httptest.NewRecorder()
+		h.HandleSessionWorktreeMerge(mRec, httptest.NewRequest(http.MethodPost, "/api/v1/sessions/ses_wthttp/worktree/merge", strings.NewReader(`{}`)), sess.ID)
+		if got, _ := os.ReadFile(filepath.Join(wtPath, "a.ipynb")); mRec.Code != http.StatusOK || !strings.Contains(mRec.Body.String(), says) || string(got) != text {
+			t.Fatalf("%d %s, holds %q", mRec.Code, mRec.Body, got)
+		}
+	}
 }

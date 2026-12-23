@@ -1,6 +1,8 @@
 package node
 
 import (
+	"cmp"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -118,6 +120,99 @@ ln -s long.txt link; ln -s nowhere dangling; echo key > key; chmod 600 key; echo
 			got := look(t, o.RepoRoot)
 			delete(got, "more.txt")
 			wantOnly(t, nil, want, got, nil)
+		})
+	}
+}
+
+// A filter may keep something from Git, such as what a notebook has printed. It
+// comes along with no merge.
+const strips = `git config filter.strip.clean 'sed /^out:/d'; git config filter.strip.smudge cat; `
+
+func TestMergeKeepsWhatAFilterTakesOut(t *testing.T) {
+	t.Parallel()
+	const tracked = strips + "echo '*.ipynb filter=strip' > .gitattributes; echo code > a.ipynb; "
+	for name, c := range map[string]struct{ first, own, file, merged string }{
+		"nothing else has changed": {own: "echo out: 1 >> a.ipynb", merged: "code\n"},
+		"and Git has seen it":      {own: "echo out: 1 >> a.ipynb; git add a.ipynb", merged: "code\n"},
+		"the code has changed too": {own: "printf 'more\nout: 1\n' >> a.ipynb", merged: "code\nmore\n"},
+		"it is committed":          {own: "printf 'more\nout: 1\n' >> a.ipynb; git commit -qam more", merged: "code\nmore\n"},
+		"the file is new":          {own: "mkdir 'a b'; printf 'new\nout: 1\n' > 'a b/新.ipynb'", file: "a b/新.ipynb", merged: "new\n"},
+		"the rule is not in a commit": {first: strips + "echo '*.ipynb filter=strip' > .git/info/attributes; echo code > a.ipynb; ",
+			own: "echo out: 1 >> a.ipynb; git add a.ipynb", merged: "code\n"},
+		"in a repository inside": {first: withSub, own: "git -c protocol.file.allow=always submodule --quiet update --init; cd lib; " + strips +
+			"echo 'lib filter=strip' > $(git rev-parse --git-path info/attributes); echo out: 1 >> lib; git add lib", file: "lib/lib", merged: "lib\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			o, file := newOwnDir(t, cmp.Or(c.first, tracked)), cmp.Or(c.file, "a.ipynb")
+			o.own(c.own)
+			own := look(t, o.WorktreePath)
+			res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, "")
+			if err != nil || res.Cleaned || !strings.Contains(res.Problem, file) {
+				t.Errorf("%+v, %v", res, err)
+			}
+			if got, _ := os.ReadFile(filepath.Join(o.RepoRoot, file)); string(got) != c.merged {
+				t.Errorf("the repository has %q", got)
+			}
+			err = CleanWorktree(t.Context(), o.WorktreeRecord, false, "")
+			if err == nil || !strings.Contains(err.Error(), file) {
+				t.Errorf("a clean-up says %q", said(err))
+			}
+			if !isDir(o.WorktreePath) {
+				t.Fatal("the directory is gone")
+			}
+			wantOnly(t, nil, own, look(t, o.WorktreePath), nil)
+			var diff WorktreeDiff
+			diff.WorktreePath, diff.RepoRoot = o.WorktreePath, o.RepoRoot
+			if err := diff.AddLosses(t.Context()); err != nil || !strings.Contains(strings.Join(diff.Losses, "\n"), file) {
+				t.Errorf("lists %q, %v", diff.Losses, err)
+			}
+			at := filepath.Join(o.WorktreePath, file)
+			sh(t, filepath.Dir(at), "echo out: 2 >> "+filepath.Base(at)+"; git add "+filepath.Base(at))
+			if err := CleanWorktree(t.Context(), o.WorktreeRecord, true, diff.LossesKey); err == nil || !isDir(o.WorktreePath) {
+				t.Error("more has come since he was shown the list, and went with it")
+			}
+			if err := errors.Join(diff.AddLosses(t.Context()), CleanWorktree(t.Context(), o.WorktreeRecord, true, diff.LossesKey)); err != nil || isDir(o.WorktreePath) {
+				t.Errorf("by force: %v", err)
+			}
+		})
+	}
+}
+
+// Others give it all back, as Git LFS does, or have nothing to take out.
+func TestMergeLetsGoOfWhatAFilterGivesBack(t *testing.T) {
+	t.Parallel()
+	const lfs = `mkdir ../store; at=$(cd ../store; pwd)
+cat > ../clean <<END
+#!/bin/sh
+cat > "$at/new.\$\$"
+if [ "\$(head -c 8 "$at/new.\$\$")" = "pointer " ]; then cat "$at/new.\$\$"; exit; fi
+h=\$(git hash-object --no-filters "$at/new.\$\$"); mv "$at/new.\$\$" "$at/\$h"; echo pointer \$h
+END
+printf '#!/bin/sh\nread -r _ h; cat "%s/$h"\n' "$at" > ../smudge; chmod +x ../clean ../smudge
+git config filter.lfs.clean "$at/../clean"; git config filter.lfs.smudge "$at/../smudge"; git config filter.lfs.required true
+echo '*.bin filter=lfs -text' > .gitattributes; printf 'a\0b' > a.bin; printf 'b\0b' > b.bin; `
+	for name, c := range map[string]struct{ first, own, repo string }{
+		"stored elsewhere":                     {first: lfs, own: "printf 'a\\0c' > a.bin; git commit -qam more; printf 'b\\0c' > b.bin; printf 'c\\0c' > 'c c.bin'; ln -s a.bin l.bin"},
+		"and the owner has another one by now": {first: lfs, own: "echo more > main.txt", repo: "printf 'a\\0d' > a.bin; git commit -qam mine"},
+		"and only the pointer was fetched":     {first: lfs, own: "git config filter.lfs.smudge false; git show :a.bin > a.bin; git add a.bin; echo more > main.txt", repo: "printf 'a\\0d' > a.bin; git commit -qam mine"},
+		"nothing to take out":                  {first: strips + "echo '*.ipynb filter=strip' > .gitattributes; echo code > a.ipynb; echo code > gone.ipynb; ", own: "echo more >> a.ipynb; echo code > b.ipynb; rm gone.ipynb"},
+		"the owner has the same":               {first: strips + "echo '*.ipynb filter=strip' > .gitattributes; echo code > a.ipynb; ", own: "echo out: 1 >> a.ipynb; git add a.ipynb; echo more > main.txt", repo: "echo out: 1 >> a.ipynb; git add a.ipynb"},
+		"a filter nobody has set up":           {first: "echo '*.ipynb filter=other' > .gitattributes; echo code > a.ipynb; ", own: "echo out: 1 >> a.ipynb"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			o := newOwnDir(t, c.first)
+			o.own(c.own)
+			o.repo(c.repo)
+			want := look(t, o.WorktreePath)
+			res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, "")
+			if err != nil || !res.Cleaned || res.Problem != "" || isDir(o.WorktreePath) {
+				t.Fatalf("%+v, %v", res, err)
+			}
+			if got := look(t, o.RepoRoot); c.repo == "" {
+				wantOnly(t, nil, want, got, nil)
+			}
 		})
 	}
 }

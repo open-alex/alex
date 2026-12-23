@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"io/fs"
 	"maps"
@@ -568,14 +569,20 @@ func at(name, like string) (e entry, mode fs.FileMode, info fs.FileInfo, err err
 	default:
 		return entry{Mode: "other", Blob: "other"}, 0, info, nil
 	}
+	h := naming(like, size)
+	_, err = io.Copy(h, text)
+	e.Blob = hex.EncodeToString(h.Sum(nil))
+	return e, mode, info, err
+}
+
+// naming makes the name of a blob from what is written to it.
+func naming(like string, size int64) hash.Hash {
 	h := sha1.New()
 	if len(like)%64 == 0 {
 		h = sha256.New()
 	}
 	_, _ = fmt.Fprintf(h, "blob %d\x00", size)
-	_, err = io.Copy(h, text)
-	e.Blob = hex.EncodeToString(h.Sum(nil))
-	return e, mode, info, err
+	return h
 }
 
 // directories finds the ones the turn removed, and those it made.
