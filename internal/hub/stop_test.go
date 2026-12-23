@@ -1040,9 +1040,8 @@ func TestFeishuAnswersTheRightMessageAfterRestarts(t *testing.T) {
 		t.Fatal(err)
 	}
 	for id, want := range map[string]string{"om_a": "已停止", "om_b": "慢查询有三条"} {
-		// A card shown while the turn ran comes first; the Hub that knew it is gone.
-		if cards, _ := mock.repliesTo(id); len(cards) == 0 || !strings.Contains(cards[len(cards)-1], want) {
-			t.Errorf("under %s: %q, want %q", id, cards, want)
+		if got := mock.under(id); !strings.Contains(got, want) {
+			t.Errorf("under %s: %q, want %q", id, got, want)
 		}
 	}
 	if rows, err := h.store.ListOutbox(t.Context(), "pending"); err != nil || len(rows) != 0 {

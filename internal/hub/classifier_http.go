@@ -173,7 +173,7 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, who S
 	if to == msg.ThreadID {
 		return SendResult{}, refusal(say.T("它就在这条对话里"))
 	}
-	if msg.Truncated {
+	if msg.Truncated { // saved before Alex kept long words whole
 		return SendResult{}, refusal(say.T("这句太长，Alex 只留了开头和结尾，搬过去会缺中间。请把原文复制到那条对话里再发一次"))
 	}
 	// What Alex answered by itself has no session.
@@ -181,7 +181,8 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, who S
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return SendResult{}, err
 	}
-	req := SendRequest{Channel: "web", ThreadID: to, Prompt: msg.Content, ownerBinding: who.ownerBinding, remoteWebOwner: saidAway(log, who), Tier: was.Tier, PermissionMode: was.PermissionMode}
+	q := quote{Message: log.Quoted, text: quoteForModel(ctx, h, log.Quoted)}
+	req := SendRequest{Channel: "web", ThreadID: to, Prompt: msg.Content, modelPrompt: msg.Content + q.text, quoted: &q, ownerBinding: who.ownerBinding, remoteWebOwner: saidAway(log, who), Tier: was.Tier, PermissionMode: was.PermissionMode}
 	title := say.T("新对话")
 	if to != "" {
 		th, err := h.store.GetThread(ctx, to)
@@ -203,7 +204,7 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, who S
 	for _, a := range msg.Attachments {
 		req.AssetIDs = append(req.AssetIDs, a.ID)
 	}
-	next := store.Route{ID: domain.NewID("rte"), At: h.now(), Channel: "web", By: byOwner, Choice: decide.New, Sure: 1}
+	next := store.Route{ID: domain.NewID("rte"), At: h.now(), Channel: "web", By: byOwner, Choice: decide.New, Sure: 1, Quoted: log.Quoted}
 	if req.remoteWebOwner {
 		next.Channel = entryRemote
 	}

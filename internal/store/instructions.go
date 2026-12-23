@@ -561,7 +561,6 @@ func (s *Store) SayMessage(ctx context.Context, m domain.Message) (domain.Messag
 			return m, err
 		}
 		if n, _ := res.RowsAffected(); n == 1 {
-			m.Content, m.Truncated, _ = domain.BoundTaskReport(m.Content, m.TranscriptRef)
 			return m, nil
 		}
 	}

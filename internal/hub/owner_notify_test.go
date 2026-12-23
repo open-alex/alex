@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -71,7 +72,7 @@ func (r *awayRig) restart() {
 	}
 	h.feishuMgr.activeClient, h.feishuClient = r.h.feishuMgr.activeClient, r.h.feishuClient
 	r.h, r.n = h, &ownerNotices{hub: h}
-	answerCutOff(r.Context(), h)
+	takeUpReplies(r.Context(), h)
 	if _, err := h.DrainOutboxOnce(r.Context()); err != nil {
 		r.Fatal(err)
 	}
@@ -151,6 +152,16 @@ func (r *awayRig) fail(res SendResult, class domain.ErrorClass, message string) 
 func (r *awayRig) finish(res SendResult) {
 	r.Helper()
 	r.device(res, protocol.EventSessionCompleted, map[string]any{})
+}
+
+// settled waits until nothing in Feishu is left to answer, and checks what the
+// owner reads below a message then.
+func (r *awayRig) settled(id, want string) {
+	r.Helper()
+	waitForCondition(r.T, 3*time.Second, func() bool { return len(pendingRows(r.T, r.h)) == 0 }, "every message to be answered")
+	if got := r.mock.under(id); !strings.Contains(got, want) {
+		r.Errorf("under %s: %q, want %q", id, got, want)
+	}
 }
 
 func (r *awayRig) tap(id, decision string) *callback.CardActionTriggerResponse {
@@ -471,24 +482,24 @@ func TestFeishuConversationIsNotRepeatedInPrivate(t *testing.T) {
 	r.want(0)
 }
 
-// A restart loses the reply card that would have shown what happened next.
+// After a restart the conversation still shows what happens next.
 func TestFeishuConversationCutOffByRestart(t *testing.T) {
 	r := started(t)
 	res := r.dm("om_cut", "整理这周的账单")
 	r.restart()
 	r.ask(res, "apr_cut", "git push origin main")
+	waitForCondition(t, 3*time.Second, func() bool {
+		rows := r.rows()
+		return len(rows) == 1 && rows[0].Status == "sent" && slices.ContainsFunc(r.mock.snapshotCalls(), func(c mockFeishuCall) bool {
+			return strings.HasSuffix(c.Path, "/reply") && strings.Contains(c.Body, "git push origin main")
+		})
+	}, "the request in the conversation")
 	r.wait(50 * time.Second)
-	r.want(1, "git push origin main", linkTo(res))
 	r.tap("apr_cut", "approve")
 	r.fail(res, domain.ErrAPI5xx, "503")
-	if _, err := r.h.DrainOutboxOnce(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if cards, _ := r.mock.repliesTo("om_cut"); len(cards) == 0 || !strings.Contains(cards[len(cards)-1], "没做完：模型服务出错") {
-		t.Errorf("the failure is not told under the message: %q", cards)
-	}
+	r.settled("om_cut", "503")
 	r.wait(5 * time.Minute)
-	r.want(1, "git push origin main") // the approval, and no second word about the failure
+	r.want(0) // all of it was told in the conversation
 }
 
 // The owner taps 重试 on the failed answer. A restart then loses the card that shows the new attempt.
@@ -516,28 +527,12 @@ func TestFeishuRetryCutOffByRestart(t *testing.T) {
 		if works {
 			r.device(again, protocol.EventAssistantMessage, map[string]any{"text": "账单整理好了"})
 			r.finish(again)
-			if _, err := r.h.DrainOutboxOnce(t.Context()); err != nil {
-				t.Fatal(err)
-			}
-			var answer string
-			for _, c := range r.mock.snapshotCalls() {
-				if c.Path == "/open-apis/im/v1/messages/om_failed_card/reply" {
-					answer += c.Body
-				}
-			}
-			if !strings.Contains(answer, "账单整理好了") {
-				t.Errorf("the answer never reached the conversation: %q", answer)
-			}
+			r.settled("om_failed_card", "账单整理好了")
 			r.wait(5 * time.Minute)
 			r.want(0)
 		} else {
 			r.fail(again, domain.ErrAPI5xx, "503")
-			if _, err := r.h.DrainOutboxOnce(t.Context()); err != nil {
-				t.Fatal(err)
-			}
-			if cards, _ := r.mock.repliesTo("om_failed_card"); len(cards) == 0 || !strings.Contains(cards[len(cards)-1], "模型服务出错") {
-				t.Errorf("the second failure is not told where it was tried again: %q", cards)
-			}
+			r.settled("om_failed_card", "503")
 			r.wait(5 * time.Minute)
 			r.want(0) // said once is enough
 		}
@@ -561,7 +556,7 @@ func TestFeishuGroupsStayOutOfPrivateChat(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		r.restart() // nothing left in the original chat to show it
+		r.restart()
 		r.ask(res, fmt.Sprintf("apr_ext_%d", i), "git push origin main")
 		r.wait(2 * time.Minute)
 		r.web("POST", fmt.Sprintf("/api/v1/approvals/apr_ext_%d/resolve", i), map[string]any{"approved": true})
@@ -977,9 +972,11 @@ func TestFeishuTestMessageArrivesInPrivateChat(t *testing.T) {
 func TestFeishuNoticesDoNotDisturbReplies(t *testing.T) {
 	r := started(t)
 	res := r.dm("om_own", "整理这周的账单")
+	r.finish(res)
+	r.settled("om_own", "已完成")
 	r.online(false)
 	r.restart()
-	r.ask(res, "apr_row", "git push origin main")
+	r.ask(r.say(res.ThreadID, "把发布分支推上去"), "apr_row", "git push origin main")
 	r.wait(time.Minute)
 	r.want(0)
 	rows := r.rows()

@@ -134,6 +134,49 @@ test("输入框展开收起、权限切回、模型覆盖、工程详情与用�
   await expect(page).toHaveURL("/telemetry");
 });
 
+test("很长的原话整段留在对话里，折起后能展开看全，搜索能跳到中间那句", async ({ page, request }) => {
+  await page.goto("/c");
+  const lines = Array.from({ length: 700 }, (_, i) => "第 " + (i + 1) + " 条要求，按清单逐项核对后再往下做。");
+  lines[350] = "中间的暗号是青石板，请记住。";
+  const words = lines.join("\n");
+  await draft(page).fill(words);
+  await button(page, "发送消息").click();
+  await expect(page.locator("[data-turn-answer]")).toBeVisible();
+  const saved = async () => {
+    const detail = await (await request.get("/api/v1/threads/" + page.url().split("/").pop())).json();
+    return detail.messages.find((m) => m.SenderType === "user").Content;
+  };
+  expect(await saved()).toBe(words);
+
+  const said = page.locator('[id^="reply-"]').filter({ hasText: "第 1 条要求" }).first();
+  const folded = said.locator("[data-folded]");
+  const open = said.getByRole("button", { name: /^展开全文，共 .+ 字$/ });
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.reload();
+    await expect(open).toBeVisible();
+    expect((await folded.boundingBox()).height).toBeLessThanOrEqual(320);
+    await open.scrollIntoViewIfNeeded();
+    await capture(page, "long-words-folded-" + width);
+    await open.click();
+    await expect(folded).toHaveCount(0);
+    const middle = said.getByText("中间的暗号是青石板");
+    await expect(middle).toContainText("第 700 条要求");
+    const less = button(said, "收起");
+    await less.scrollIntoViewIfNeeded();
+    await capture(page, "long-words-open-" + width);
+    await less.click();
+    await expect(open).toBeInViewport();
+  }
+
+  await page.keyboard.press("Control+k");
+  await page.getByPlaceholder(/搜索历史消息/).fill("青石板");
+  await page.getByRole("option").filter({ hasNotText: "助手" }).click();
+  await expect(said).toContainText("找到的这条");
+  await expect(button(said, "收起")).toBeVisible();
+  await expect(folded).toHaveCount(0);
+});
+
 test("终端接管后禁止继续发消息，强制新会话后恢复", async ({ page, request }) => {
   await page.goto("/c");
   await chat(page, "交给终端");

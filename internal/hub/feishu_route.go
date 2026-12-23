@@ -13,6 +13,7 @@ import (
 
 	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
 
+	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/say"
 )
@@ -43,16 +44,97 @@ func newTopicCommand(ctx context.Context, h *Hub, chat, text string) (rest strin
 	return text, h.now().Sub(at) < feishuWarmWindow, false, h.store.SetSystemState(ctx, newTopicKey+chat, "")
 }
 
-// quotedKeys names the messages a reply points at. A card of Alex answers one
-// of the owner's messages, and that one is in the conversation.
-func quotedKeys(ev FeishuInboundEvent, parent FeishuMessage) []string {
-	var keys []string
-	for _, id := range []string{ev.ParentID, parent.ParentID} {
-		if id != "" {
-			keys = append(keys, ev.bot.key(id))
+// quote is what a reply points at, as far as Alex can tell.
+type quote struct {
+	Thread  domain.ThreadID  `json:"thread,omitempty"`
+	Message domain.MessageID `json:"message,omitempty"` // whose words were quoted: an answer of Alex, or the owner's own
+	text    string           // those words, as the model got them
+}
+
+func (q *quote) words() string {
+	if q == nil {
+		return ""
+	}
+	return q.text
+}
+
+func (q *quote) thread() domain.ThreadID {
+	if q == nil {
+		return ""
+	}
+	return q.Thread
+}
+
+// findQuote goes from a message in Feishu to the conversation it belongs to. A
+// card of Alex answers one of the owner's messages, or was sent because of one.
+func findQuote(ctx context.Context, h *Hub, ev FeishuInboundEvent, parent FeishuMessage) *quote {
+	if m, err := h.store.GetMessageByExternalID(ctx, ev.bot.key(ev.ParentID)); err == nil {
+		return &quote{Thread: m.ThreadID, Message: m.ID}
+	}
+	roots := []string{parent.ParentID}
+	if ev.ChatType == "p2p" { // in a topic all messages share one root
+		roots = append(roots, parent.RootID, ev.RootID)
+	}
+	for _, id := range roots {
+		if m, err := h.store.GetMessageByExternalID(ctx, ev.bot.key(id)); id != "" && err == nil {
+			answer, _, _ := answerTo(ctx, h, m)
+			return &quote{Thread: m.ThreadID, Message: answer}
 		}
 	}
-	return keys
+	thread, _ := h.store.ThreadOfNotice(ctx, ev.ParentID)
+	return &quote{Thread: thread}
+}
+
+// answerTo finds what was answered to a message: the last words before the next
+// message or, if that one joined the same turn, the first ones after it.
+func answerTo(ctx context.Context, h *Hub, m domain.Message) (id domain.MessageID, text string, err error) {
+	err = h.store.Reader().QueryRowContext(ctx, `WITH me AS (SELECT rowid AS n FROM messages WHERE id=?1),
+ next AS (SELECT min(rowid) AS n FROM messages, me WHERE thread_id=?2 AND sender_type='user' AND sender_id<>'handoff' AND rowid>me.n)
+ SELECT r.id, r.content FROM messages r, me, next WHERE r.thread_id=?2 AND r.sender_type='assistant' AND r.recalled=0 AND r.rowid>me.n
+ ORDER BY r.rowid<coalesce(next.n, r.rowid+1) DESC, CASE WHEN r.rowid<coalesce(next.n, r.rowid+1) THEN -r.rowid ELSE r.rowid END LIMIT 1`, m.ID, m.ThreadID).Scan(&id, &text)
+	return id, text, err
+}
+
+// quoteForModel repeats the quoted words. Even the conversation they come from
+// cannot tell by itself that these are the ones the owner means.
+func quoteForModel(ctx context.Context, h *Hub, id domain.MessageID) string {
+	var who, text string
+	err := h.store.Reader().QueryRowContext(ctx, `SELECT sender_type, content FROM messages WHERE id=? AND recalled=0`, id).Scan(&who, &text)
+	if err != nil || text == "" {
+		return ""
+	}
+	block, _ := WrapExternalData("conversation", "quoted_message", "[quoted "+who+"]: "+clip(scrub(text), 1200))
+	return "\n\n" + block
+}
+
+// quotedWith repeats what was quoted with a message that is sent again after a
+// restart.
+func quotedWith(ctx context.Context, h *Hub, message domain.MessageID) string {
+	var id domain.MessageID
+	_ = h.store.Reader().QueryRowContext(ctx, `SELECT r.quoted FROM messages m JOIN routes r ON r.message_key=m.external_msg_id WHERE m.id=? AND m.external_msg_id<>''`, message).Scan(&id)
+	return quoteForModel(ctx, h, id)
+}
+
+// whichQuoted asks what a sentence is about that quotes something Alex cannot
+// place. Sending it anywhere else would go against what the owner pointed at.
+func whichQuoted(req SendRequest, near []place) *RouteQuestion {
+	if req.quoted == nil || req.feishuRoute == nil || req.feishuRoute.FeishuThreadID != "" {
+		return nil
+	}
+	q := RouteQuestion{Text: say.T("没认出你引用的是哪件事，这句还没发出去。点一下它该去哪：")}
+	if req.quoted.Thread != "" {
+		q.Text = say.T("你引用的那条对话在飞书里接不上，这句还没发出去。点一下它该去哪：")
+	}
+	for _, p := range near {
+		if !p.aside && len(q.Options) < 4 {
+			q.Options = append(q.Options, RouteOption{decide.Say + "_" + string(p.ID), say.T("接着说「%s」", plainLabel(cleanThreadTitle(p.Title), 24))})
+		}
+	}
+	if len(q.Options) == 0 {
+		return nil
+	}
+	q.Options = append(q.Options, RouteOption{decide.New, say.T("当成一件新的事")})
+	return &q
 }
 
 // ask puts the choice under the message, one button for each option.

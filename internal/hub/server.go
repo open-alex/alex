@@ -327,7 +327,7 @@ type SendRequest struct {
 	title                string // for a conversation this begins, when its first sentence says little about it
 	observedProject      store.HostedProject
 	coalesceKey          string
-	quoted               []string              // messages the owner replied to, nearest first, by external id
+	quoted               *quote                // what the owner replied to in Feishu
 	newTopic             bool                  // "/new"
 	missionItemID        string                // only assigned by the serialized mission dispatcher
 	Isolation            string                `json:"isolation,omitempty"`

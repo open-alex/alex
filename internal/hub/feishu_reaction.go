@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"sync"
+
+	"github.com/open-alex/alex/internal/domain"
 )
 
 // FeishuReactionState represents the lifecycle emoji reactions on a user's origin message.
@@ -50,6 +52,7 @@ func isValidFeishuMessageID(id string) bool {
 
 type feishuReactionSlot struct {
 	gate       chan struct{}
+	row        domain.OutboxID // answers the message, and keeps the number for the next process
 	reactionID string
 	emoji      string
 	state      FeishuReactionState
@@ -61,11 +64,23 @@ type feishuReactionSlot struct {
 type feishuReactionTracker struct {
 	mu       sync.Mutex
 	byOrigin map[string]*feishuReactionSlot
+	save     func(ctx context.Context, row domain.OutboxID, reactionID string)
 }
 
-func newFeishuReactionTracker() *feishuReactionTracker {
+func newFeishuReactionTracker(save func(ctx context.Context, row domain.OutboxID, reactionID string)) *feishuReactionTracker {
 	return &feishuReactionTracker{
 		byOrigin: make(map[string]*feishuReactionSlot),
+		save:     save,
+	}
+}
+
+// keep names the row of a message, and the reaction another process left on it.
+func (t *feishuReactionTracker) keep(originMessageID string, row domain.OutboxID, reactionID string) {
+	s := t.slot(originMessageID)
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if s.row = row; reactionID != "" {
+		s.reactionID = reactionID
 	}
 }
 
@@ -128,7 +143,11 @@ func (t *feishuReactionTracker) SetState(ctx context.Context, client FeishuRichC
 		s.emoji = ""
 		s.state = ""
 	}
+	row, saved := s.row, s.reactionID
 	t.mu.Unlock()
+	if row != "" {
+		t.save(ctx, row, saved)
+	}
 }
 
 // Forget removes cached reaction state for originMessageID once no further updates are expected.

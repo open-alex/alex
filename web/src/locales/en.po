@@ -3362,6 +3362,11 @@ msgstr "Expand"
 msgid "展开侧栏 (⌘B)"
 msgstr "Expand sidebar (⌘B)"
 
+#. placeholder {0}: [...text].length.toLocaleString(locale)
+#: src/components/chat/FoldedText.tsx
+msgid "展开全文，共 {0} 字"
+msgstr "Show all {0} characters"
+
 #. placeholder {0}: models.length - 12
 #: src/components/models/ExecSheet.tsx
 msgid "展开其余 {0} 个模型"
@@ -5080,6 +5085,7 @@ msgid "支持的推理强度 (Effort)"
 msgstr "Supported effort levels (Effort)"
 
 #: src/components/approvals/ApprovalContent.tsx
+#: src/components/chat/FoldedText.tsx
 #: src/components/models/TierSheet.tsx
 #: src/components/nodes/PairNodeDialog.tsx
 #: src/components/nodes/TopologyStage.tsx
@@ -6558,6 +6564,10 @@ msgstr "Can’t reach Alex. Check your network and try again"
 #: src/pages/ProgressPage.tsx
 msgid "没有需要你决定的事"
 msgstr "Nothing needs your decision"
+
+#: src/components/models/ClassifierPanel.tsx
+msgid "没认出引用的是哪件"
+msgstr "Couldn’t tell what was quoted"
 
 #. placeholder {0}: trial.problem
 #: src/components/models/ClassifierPanel.tsx

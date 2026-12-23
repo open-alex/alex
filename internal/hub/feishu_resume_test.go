@@ -73,8 +73,8 @@ func TestFeishuWarmDMContinuity(t *testing.T) {
 		{"expired_same_title", domain.SessionCompleted, 25 * time.Hour, here, "p2p", "", "hi", "new_session"},
 		{"expired", domain.SessionCompleted, 25 * time.Hour, here, "p2p", "", "你好", "new_session"},
 		{"detached", domain.SessionDetachedExternal, time.Minute, here, "p2p", "", "hi", "new_session"},
-		{"uncertain", domain.SessionOutcomeUnknown, time.Minute, here, "p2p", "", "hi", "new_session"},
-		{"approval", domain.SessionWaitingApproval, time.Minute, here, "p2p", "", "你好", "new_session"},
+		{"uncertain", domain.SessionOutcomeUnknown, time.Minute, here, "p2p", "", "hi", "append_warm"},
+		{"approval", domain.SessionWaitingApproval, time.Minute, here, "p2p", "", "你好", "append_warm"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h, _ := setupFeishuLiveHub(t, newMockFeishuOpenAPI(t), false)
@@ -93,7 +93,9 @@ func TestFeishuWarmDMContinuity(t *testing.T) {
 			if res.RouteAction != tc.action {
 				t.Fatalf("got %s (%s), want %s", res.RouteAction, res.RouteReason, tc.action)
 			}
-			if tc.action == "append_warm" && (res.ThreadID != prev.ID || res.SessionID != sess.ID) {
+			// Its program may still be alive, so the conversation goes on in a new session.
+			waits := tc.status == domain.SessionOutcomeUnknown || tc.status == domain.SessionWaitingApproval
+			if tc.action == "append_warm" && (res.ThreadID != prev.ID || (res.SessionID != sess.ID) != waits) {
 				t.Fatal("lost thread or session identity")
 			}
 			if tc.action == "new_session" && (res.ThreadID == prev.ID || res.SessionID == sess.ID) {

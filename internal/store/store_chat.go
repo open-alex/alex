@@ -142,6 +142,26 @@ func (s *Store) ListThreads(ctx context.Context, limit int) ([]domain.Thread, er
 	return s.queryThreads(ctx, `SELECT `+threadColumns+` FROM threads ORDER BY rtrim(updated_at,'Z') DESC,rowid DESC LIMIT ?`, limit)
 }
 
+// ListPageThreads returns what the owner began outside Feishu, latest first.
+// Nobody goes on talking to a step of a goal or to a scheduled task.
+func (s *Store) ListPageThreads(ctx context.Context, limit int) ([]domain.Thread, error) {
+	return s.queryThreads(ctx, `SELECT `+threadColumns+` FROM threads
+		WHERE mission_id='' AND chat_id IN (SELECT id FROM chats WHERE channel NOT IN ('feishu','trigger','mission') AND trust_domain NOT LIKE 'ext:%')
+		AND id IN (SELECT thread_id FROM sessions)
+		ORDER BY rtrim(updated_at,'Z') DESC,rowid DESC LIMIT ?`, limit)
+}
+
+// LastSpokenTo picks the conversation the owner said something in last.
+func (s *Store) LastSpokenTo(ctx context.Context, threads []domain.ThreadID) (id domain.ThreadID, err error) {
+	raw, err := json.Marshal(threads)
+	if err != nil {
+		return "", err
+	}
+	err = s.reader.QueryRowContext(ctx, `SELECT id FROM threads WHERE id IN (SELECT value FROM json_each(?))
+		ORDER BY (SELECT max(m.rowid) FROM messages m WHERE m.thread_id=threads.id AND m.sender_id IN ('web','feishu','cli')) DESC, rtrim(updated_at,'Z') DESC, rowid DESC LIMIT 1`, string(raw)).Scan(&id)
+	return id, err
+}
+
 // SidebarThreads keeps long-running work and pending decisions reachable
 // even when the recent conversation window is full of finished chats.
 func (s *Store) SidebarThreads(ctx context.Context) ([]domain.Thread, error) {
@@ -422,9 +442,12 @@ func appendMessage(ctx context.Context, db messageWriter, m domain.Message) (dom
 	if m.CreatedAt.IsZero() {
 		m.CreatedAt = time.Now().UTC()
 	}
-	bounded, truncated, toks := domain.BoundTaskReport(m.Content, m.TranscriptRef)
-	m.Content = bounded
-	m.Truncated = m.Truncated || truncated
+	toks := domain.EstimateTokens(m.Content)
+	if m.SenderType != "user" { // what a person said is kept whole, however long
+		var cut bool
+		m.Content, cut, toks = domain.BoundTaskReport(m.Content, m.TranscriptRef)
+		m.Truncated = m.Truncated || cut
+	}
 	if m.TokenEstimate == 0 {
 		m.TokenEstimate = toks
 	}

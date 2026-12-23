@@ -38,7 +38,7 @@ func (h *Hub) queueTurn(ctx context.Context, turn QueuedTurn, mid domain.Mission
 	p.PrefixBlock = ""
 	if d.Source == "chat" {
 		// A translated external prompt must not silently become raw user text.
-		if p.UserPrompt != input.Content {
+		if p.UserPrompt != input.Content+req.quoted.words() {
 			hasPrivate = true
 		}
 		p.UserPrompt = ""
@@ -98,7 +98,7 @@ func (h *Hub) rehydrateQueue(ctx context.Context, d store.Delivery, th domain.Th
 		return QueuedTurn{}, err
 	}
 	if d.Source == "chat" {
-		p.UserPrompt = content
+		p.UserPrompt = content + quotedWith(ctx, h, it.InputID)
 	}
 	per, err := h.store.GetPersona(ctx, th.PersonaID)
 	if err != nil {

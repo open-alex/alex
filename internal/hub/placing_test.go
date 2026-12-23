@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -159,12 +160,64 @@ func TestMoveNeverSendsHalfASentence(t *testing.T) {
 	a := chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
 	mac.rest(1)
 	d.says(decide.Say, "整理值班手册", 0.95)
-	atHome(t, h, "对照这份记录补全："+strings.Repeat("九点交接。", 1500), nil)
-	mac.rest(2)
-	msgs := messagesIn(t, h, a.ThreadID)
-	id := routeOf(t, h, a.ThreadID, msgs[len(msgs)-1].Content)
+	long := longWords()
+	atHome(t, h, long, nil)
+	if cmd := mac.rest(2); !strings.HasPrefix(cmd.UserPrompt, long) {
+		t.Fatalf("sent %d of %d bytes", len(cmd.UserPrompt), len(long))
+	}
+	id := routeOf(t, h, a.ThreadID, long)
+	// Earlier versions kept only the beginning and the end.
+	if _, err := h.store.Writer().Exec(`UPDATE messages SET truncated=1 WHERE thread_id=? AND content=?`, a.ThreadID, long); err != nil {
+		t.Fatal(err)
+	}
 	if code, _, body := move(t, h, id, ""); code != 409 || !strings.Contains(body, "只留了开头和结尾") || mac.count(protocol.MethodDispatchCommand) != 2 {
 		t.Fatalf("%d %s", code, body)
+	}
+	if _, err := h.store.Writer().Exec(`UPDATE messages SET truncated=0`); err != nil {
+		t.Fatal(err)
+	}
+	code, res, body := move(t, h, id, "")
+	if cmd := mac.dispatched(3); code != 200 || cmd.ThreadID != res.ThreadID || !strings.HasPrefix(cmd.UserPrompt, long) {
+		t.Fatalf("%d %s, sent %d of %d bytes", code, body, len(cmd.UserPrompt), len(long))
+	}
+}
+
+// longWords is what someone pastes, over twice as long as a report may be. Each
+// line is different, so a missing one shows.
+func longWords() string {
+	var b strings.Builder
+	b.WriteString("对照这份记录补全：")
+	for i := range 1200 {
+		fmt.Fprintf(&b, "\n第%d天九点交接。", i+1)
+	}
+	return b.String()
+}
+
+// Words that waited in line go out in full after a restart, and the
+// conversation shows them in full. An answer is still bounded.
+func TestLongWordsStayWhole(t *testing.T) {
+	h, mac := ownerDesk(t)
+	if err := setDeviceTurns(t.Context(), h, mac.id, 1); err != nil {
+		t.Fatal(err)
+	}
+	long := longWords()
+	chat(t, h, "别的事占着", map[string]string{"harness": "cc"})
+	busy := mac.dispatched(1)
+	a := chat(t, h, long, map[string]string{"harness": "cc"})
+	h = rebootHub(t, h, mac, busy.SessionID)
+	mac.rest(1)
+	cmd := mac.dispatched(2)
+	if cmd.ThreadID != a.ThreadID || cmd.UserPrompt != long {
+		t.Fatalf("sent %d of %d bytes", len(cmd.UserPrompt), len(long))
+	}
+	mac.answers(cmd, long)
+	said, answered := false, false
+	for _, m := range messagesIn(t, h, a.ThreadID) {
+		said = said || m.SenderType == "user" && m.Content == long && !m.Truncated
+		answered = answered || m.SenderType == "assistant" && m.Truncated && len(m.Content) < len(long)
+	}
+	if !said || !answered {
+		t.Fatalf("the owner's words are whole: %v, the answer is bounded: %v", said, answered)
 	}
 }
 

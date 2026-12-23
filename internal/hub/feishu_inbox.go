@@ -2,17 +2,11 @@ package hub
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
-	"errors"
-	"slices"
-	"strings"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/say"
-
-	"github.com/open-alex/alex/internal/store"
 )
 
 // feishuReply is the one row that answers a Feishu message. Taking it comes
@@ -83,6 +77,7 @@ func (r *feishuReply) link(ctx context.Context, res SendResult) {
 // follow shows the work that was started and answers when it ends.
 func (r *feishuReply) follow(ctx context.Context, cfg domain.FeishuConfig, res SendResult) {
 	r.link(ctx, res)
+	joinTurn(ctx, r.h, r.id, res)
 	if rich, ok := r.client.(FeishuRichClient); ok {
 		r.target.ThreadID = string(res.ThreadID)
 		r.h.feishuLive.StartTurn(ctx, rich, res, r.target, cfg.ShowProcessEnabled() && !r.target.Restricted, r.id)
@@ -97,6 +92,7 @@ func (r *feishuReply) say(ctx context.Context, state FeishuTurnState, thread dom
 	err := say.Errorf("机器人没有连上")
 	if rich, ok := r.client.(FeishuRichClient); ok {
 		r.target.ThreadID = string(thread)
+		r.h.feishuLive.reactions.keep(r.route.ReplyTo, r.id, "")
 		err = r.h.feishuLive.DeliverInstantReply(ctx, rich, r.target, state, text, r.key, buttons...)
 	} else if r.client != nil {
 		err = r.client.ReplyMessage(ctx, r.route.ChatID, r.route.ReplyTo, text)
@@ -161,11 +157,15 @@ func closeFeishuTurn(ctx context.Context, h *Hub, thread domain.ThreadID, sessio
 			text = private
 		}
 	}
-	if h.feishuLive.owns(session) {
-		h.feishuLive.OnSessionTerminal(thread, session, FeishuTurnStateFailed, text)
-	} else {
-		h.attachPendingFeishuReply(ctx, thread, session, command, text)
+	if h.feishuLive.running(session) != nil {
+		h.feishuLive.OnSessionTerminal(ctx, thread, session, FeishuTurnStateFailed, text)
+		return
 	}
+	state := FeishuTurnStateFailed
+	if sess, err := h.store.GetSession(ctx, session); err == nil && sess.Status == domain.SessionInterrupted {
+		state = FeishuTurnStateCanceled // the owner's own stop
+	}
+	fillFeishuReply(ctx, h, thread, session, command, text, state)
 }
 
 var (
@@ -173,62 +173,3 @@ var (
 	feishuResultUnknown      = say.Later("没做完就断了，执行结果未确认，不会自动重做。先核对做到了哪一步，要接着做就说「继续」。")
 	feishuGroupResultUnknown = say.Later("没做完就断了，执行结果未确认，不会自动重做。要接着做，请再 @ 我说一次。")
 )
-
-// answerCutOff answers what the last run took in and did not finish. Feishu
-// takes those messages for delivered.
-func answerCutOff(ctx context.Context, h *Hub) {
-	rows, err := h.store.ListOutbox(ctx, "pending")
-	if err != nil {
-		feishuLog("没能检查上次没处理完的消息: %v", err)
-	}
-	for _, row := range rows {
-		age := h.startedAt.Sub(row.CreatedAt)
-		var route OutboxPayload
-		if row.Channel != "feishu" || row.ThreadID != "" || age <= 0 || age > 24*time.Hour || json.Unmarshal([]byte(row.PayloadJSON), &route) != nil || !route.Inbound || route.Text != "" {
-			continue
-		}
-		if route.Text, err = cutOffAnswer(ctx, h, row, route.ChatType != "p2p"); err == nil && route.Text != "" {
-			payload, _ := json.Marshal(route)
-			_, err = h.store.UpdateOutboxPayload(ctx, row.ID, string(payload))
-		}
-		if err != nil {
-			feishuLog("消息 %s 没处理完，也没能说明: %v", route.ReplyTo, err)
-		}
-	}
-}
-
-// cutOffAnswer is empty while the answer is still on its way.
-func cutOffAnswer(ctx context.Context, h *Hub, row domain.OutboxEntry, group bool) (string, error) {
-	msg, err := h.store.GetMessageByExternalID(ctx, strings.TrimPrefix(row.IdempotencyKey, "feishu-reply-"))
-	if errors.Is(err, sql.ErrNoRows) {
-		return say.T(feishuNeverStarted), nil
-	}
-	if err != nil {
-		return "", err
-	}
-	// Linked before looking for the answer, so one that arrives in between finds the row.
-	if err := h.store.LinkOutbox(ctx, row.ID, msg.ChatID, msg.ThreadID); err != nil {
-		return "", err
-	}
-	var answer string
-	err = h.store.Reader().QueryRowContext(ctx, `SELECT content FROM messages WHERE thread_id=? AND sender_type='assistant' AND recalled=0
- AND rowid>(SELECT rowid FROM messages WHERE id=?) ORDER BY rowid LIMIT 1`, msg.ThreadID, msg.ID).Scan(&answer)
-	if !errors.Is(err, sql.ErrNoRows) {
-		return answer, err
-	}
-	open, err := h.store.OpenDeliveries(ctx)
-	if err != nil || slices.ContainsFunc(open, func(d store.Delivery) bool { return d.Item.ThreadID == msg.ThreadID }) {
-		return "", err
-	}
-	var handedOver bool
-	if err := h.store.Reader().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM instructions WHERE json_extract(item,'$.input_message_id')=?)`, msg.ID).Scan(&handedOver); err != nil {
-		return "", err
-	}
-	if !handedOver {
-		return say.T(feishuNeverStarted), nil
-	}
-	if group {
-		return say.T(feishuGroupResultUnknown), nil
-	}
-	return say.T(feishuResultUnknown), nil
-}

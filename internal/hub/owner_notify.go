@@ -50,6 +50,8 @@ type noticeState struct {
 	Why   string    `json:"why,omitempty"`  // tells the page what kept the card back
 	Card  string    `json:"card,omitempty"` // the card it went out on, while nobody knows whether that arrived
 	Retry time.Time `json:"retry,omitzero"` // Feishu turned it down and gets it again then
+
+	Message string `json:"message_id,omitempty"` // the card in Feishu, for an owner who replies to it
 }
 
 func (s noticeState) String() string {
@@ -197,7 +199,7 @@ func (n *ownerNotices) send(ctx context.Context, client *OpenLarkFeishuClient, o
 			c.state.Card = card.id
 			c.save(ctx, h)
 		}
-		err := sendNotice(ctx, h, client, target, card)
+		sent, err := sendNotice(ctx, h, client, target, card)
 		ctx := context.WithoutCancel(ctx)
 		refused := turnedDown(err)
 		if err == nil || refused {
@@ -205,6 +207,8 @@ func (n *ownerNotices) send(ctx context.Context, client *OpenLarkFeishuClient, o
 		}
 		if err == nil {
 			for _, c := range card.cases {
+				c.state.Message = sent
+				c.save(ctx, h)
 				_, _ = h.store.UpdateOutboxStatus(ctx, c.row.ID, "sent", c.row.RetryCount)
 			}
 			continue
@@ -265,7 +269,7 @@ func groupNotices(due []notice) (out []noticeGroup) {
 	return append(fresh, held...)
 }
 
-func sendNotice(ctx context.Context, h *Hub, client *OpenLarkFeishuClient, target FeishuReplyTarget, card noticeGroup) error {
+func sendNotice(ctx context.Context, h *Hub, client *OpenLarkFeishuClient, target FeishuReplyTarget, card noticeGroup) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	if c := card.cases[0]; card.id == c.id && c.approval != nil {
@@ -278,8 +282,7 @@ func sendNotice(ctx context.Context, h *Hub, client *OpenLarkFeishuClient, targe
 		url := strings.TrimRight(target.WebBaseURL, "/") + "/c/" + string(c.thread)
 		return fmt.Sprintf("[%s](%s)", label, wrapFeishuAppLink(url, target.WebBaseURL, client.Brand(), target.LinkOpenMode))
 	}
-	_, err := client.SendInteractiveCard(ctx, target, noticeCard(card, link), noticePrefix+card.id)
-	return err
+	return client.SendInteractiveCard(ctx, target, noticeCard(card, link), noticePrefix+card.id)
 }
 
 func noticeCard(card noticeGroup, link func(c notice, label string) string) map[string]any {
@@ -396,7 +399,8 @@ func stoppedTurns(ctx context.Context, h *Hub, since time.Time) (out []notice, e
 	rows, err := h.store.Reader().QueryContext(ctx, `
 SELECT m.id, t.id, t.status, t.updated_at, t.title, COALESCE(n.name, i.node_id), COALESCE(j.name, ''), o.id IS NOT NULL,
   COALESCE((SELECT e.content FROM messages e WHERE e.thread_id=t.id AND e.rowid>m.rowid AND e.sender_type='system' AND e.content LIKE '[error%' ORDER BY e.rowid DESC LIMIT 1), ''),
-  COALESCE((SELECT CASE WHEN json_extract(r.payload_json, '$.text')<>'' THEN 'text ' ELSE '' END || r.status FROM outbox r WHERE r.idempotency_key=`+feishuReplyKey+`), '')
+  COALESCE((SELECT CASE WHEN json_extract(r.payload_json, '$.text')<>'' THEN 'text ' ELSE '' END || r.status FROM outbox r
+    WHERE r.idempotency_key=`+feishuReplyKey+` OR r.thread_id=t.id AND r.channel='feishu' AND json_extract(r.payload_json, '$.shown.turn')=m.id ORDER BY r.created_at DESC LIMIT 1), '')
 FROM threads t
 JOIN chats home ON home.id=t.chat_id AND home.trust_domain NOT LIKE 'ext:%'
 JOIN instructions i ON i.rowid=(SELECT MAX(x.rowid) FROM sessions s JOIN instructions x ON x.session_id=s.id WHERE s.thread_id=t.id) AND i.source='chat'

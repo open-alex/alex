@@ -279,7 +279,7 @@ sequenceDiagram
 
 ### 系统触发流转
 - **双序列域增量同步与幂等去重**：严格分离 **`node_event_seq`**（Node 上报流水）与 **`hub_stream_seq`**（Hub 面向 Client 的全局订阅流），任意 `Client` 断网重连只需带 `after_seq` 补帧；`Node` 本地持久化有限窗口 `inbound_commands(command_id)` 去重表防止 WSS 闪断重发引起重复执行；
-- **诚实投递与不盲目重放**：`Hub` 下发给 `Node` 与飞书的关键指令经持久化 **`Outbox`** 与 `delivery_key` 去重；执行恢复后未发出 `Outbox` 标为 `needs_review` 等 Owner 确认后再发；
+- **诚实投递与不盲目重放**：`Hub` 下发给 `Node` 与飞书的关键指令经持久化 **`Outbox`** 与 `delivery_key` 去重；执行恢复后未发出 `Outbox` 标为 `needs_review` 等 Owner 确认后再发；`Hub` 只是重启时，飞书上没答完的卡片和表情接着更新或收尾；
 - **跨网域 L7 受控转发（`[v0.3]`）**：归属特定 `Node` 的外部 MCP 与插件拉取复用既有认证 WSS 完成，所属节点离线时维持冻结 `/mcp tools/list` 并在调用时返回 `node_offline` 错误；
 - **跨端 `Approval` 互斥**：多端同时看到同一审批（`v0.1` 只有 Owner 登录），在未过期（`expires_at`）前提下先点者生效，其余端及飞书卡片立刻收起按钮；
 - **`Asset` 经 `Hub` 中转**：上传端 → `Hub` 存储并鉴权 → 目标 `Node` 按需拉取到本次 `Session` 只读临时区，绝不要求两台 `Node` 直接互通内网。
