@@ -571,22 +571,25 @@ func inHand(ctx context.Context, h *Hub, running []domain.ThreadID) []domain.Thr
 	return append(out, at)
 }
 
-// withHandover adds the conversation he handed the work over in to what is going
-// on, also between two steps, when nothing runs in it.
-func withHandover(ctx context.Context, h *Hub, doing []ProgressItem) []ProgressItem {
+// withHandover has the conversation he handed the work over in go on in what he is
+// told, also between two steps, when nothing runs in it and it looks answered.
+func withHandover(ctx context.Context, h *Hub, p Progress) Progress {
 	at, c, on := goingOn(ctx, h)
-	if !on || slices.ContainsFunc(doing, func(it ProgressItem) bool { return it.Thread == at }) {
-		return doing
+	there := func(it ProgressItem) bool { return it.Unassigned && it.Thread == at }
+	if !on || slices.ContainsFunc(p.Doing, there) {
+		return p
 	}
 	th, err := h.store.GetThread(ctx, at)
 	if err != nil {
-		return doing
+		return p
 	}
+	p.Done = slices.DeleteFunc(p.Done, there)
 	detail := say.T("正在接着做没完成的，名单 %d 件", len(c.Run.Items))
 	if c.Run.Why != "" {
 		detail = say.T("%s，等在跑的停下", c.Run.Why)
 	}
-	return append([]ProgressItem{{Thread: at, Title: cleanThreadTitle(th.Title), Detail: detail, Phase: "handover", Since: c.At, Unassigned: true}}, doing...)
+	p.Doing = append([]ProgressItem{{Thread: at, Title: cleanThreadTitle(th.Title), Detail: detail, Phase: "handover", Since: c.At, Unassigned: true}}, p.Doing...)
+	return p
 }
 
 func receiptID(run string) domain.MessageID { return domain.MessageID("msg_" + run) }

@@ -454,11 +454,10 @@ func (h *Hub) progressHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	p.Summary = summaryFor(r.Context(), h, p, false) // preview of the owner DM
-	p.CanAnswer = h.ownerWorkspace(r)
-	if p.CanAnswer {
-		p.Doing = withHandover(r.Context(), h, p.Doing)
+	if p.CanAnswer = h.ownerWorkspace(r); p.CanAnswer {
+		p = withHandover(r.Context(), h, p)
 	}
+	p.Summary = summaryFor(r.Context(), h, p, false) // preview of the owner DM
 	writeJSON(w, 200, p)
 }
 
@@ -467,7 +466,7 @@ func (h *Hub) progressSummary(ctx context.Context, web bool) string {
 	if err != nil {
 		return say.T("暂时无法读取任务进度，请稍后再试。")
 	}
-	return summaryFor(ctx, h, p, web)
+	return summaryFor(ctx, h, withHandover(ctx, h, p), web)
 }
 
 // summaryFor writes the summary for a page of ours or for Feishu, where links

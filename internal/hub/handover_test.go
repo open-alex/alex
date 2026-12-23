@@ -207,12 +207,21 @@ func (d *openDesk) goesOnIn() domain.ThreadID {
 	if w := webCall(d.t, d.h, "GET", "/api/v1/progress", nil, viaDomain); w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &p) != nil {
 		d.t.Fatal(w.Code, w.Body)
 	}
+	at := domain.ThreadID("")
 	for _, it := range p.Doing {
 		if it.Phase == "handover" {
-			return it.Thread
+			at = it.Thread
 		}
 	}
-	return ""
+	if slices.ContainsFunc(p.Done, func(it ProgressItem) bool { return it.Thread == at }) {
+		d.t.Fatalf("what goes on is also listed as done: %+v", p.Done)
+	}
+	for _, text := range []string{p.Summary, d.h.progressSummary(d.t.Context(), true)} {
+		if strings.Contains(text, "正在接着做没完成的") != (at != "") {
+			d.t.Fatalf("asked how things stand, Alex says\n%s", text)
+		}
+	}
+	return at
 }
 
 func (d *openDesk) over(id domain.ThreadID) string {

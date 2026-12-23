@@ -733,6 +733,7 @@ func missionReport(ctx context.Context, h *Hub, th domain.Thread, mid domain.Mis
 	}
 	// The conversation that asks is running because it asks.
 	p.Doing = slices.DeleteFunc(p.Doing, func(it ProgressItem) bool { return it.Unassigned && it.Thread == th.ID })
+	p = withHandover(ctx, h, p)
 	chat, err := h.store.GetChat(ctx, th.ChatID)
 	out["report"] = summaryFor(ctx, h, p, err == nil && chat.Channel != "feishu")
 	out["list"] = p.rows(40)
