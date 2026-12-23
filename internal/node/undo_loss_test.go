@@ -2,6 +2,7 @@ package node
 
 import (
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -185,6 +186,35 @@ func TestUndoKeepsWhatIsWrittenToAnOpenFile(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// He has opened the file as it was before the turn, in the moment it was there.
+func TestUndoKeepsWhatItTakesBack(t *testing.T) {
+	t.Parallel()
+	r, _ := newChangesRig(t)
+	r.turn("echo one more > mine.txt; echo 口径二 > 账单.md")
+	since := look(t, r.repo)
+	var open *os.File
+	r.d.onUndo = func(step string, i int) (err error) {
+		if step == "move" && i == 1 {
+			if open, err = os.OpenFile(filepath.Join(r.repo, "mine.txt"), os.O_APPEND|os.O_WRONLY, 0); err == nil {
+				err = errors.New("no more")
+			}
+		}
+		return err
+	}
+	plan, _ := r.askUndo("")
+	if _, err := r.d.undoTurn(t.Context(), protocol.TurnUndoRequest{SessionID: "ses", Turn: plan.Turn}); err == nil || !strings.Contains(err.Error(), "no more。一个文件都没有动") {
+		t.Fatalf("says %v", err)
+	}
+	if _, err := fmt.Fprintln(open, "late"); err != nil {
+		t.Fatal(err)
+	}
+	_ = open.Close()
+	wantOnly(t, nil, since, look(t, r.repo), nil)
+	if _, ok := held(t, r.repo)["one\nlate\n"]; !ok {
+		t.Fatal("what he wrote is nowhere")
 	}
 }
 
