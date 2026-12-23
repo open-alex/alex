@@ -203,37 +203,36 @@ func TestPrincipalBearerTokenAndStrictMode(t *testing.T) {
 	owner := Principal{ID: "owner", Role: RoleOwner}
 
 	if _, err := h.UpsertPrincipal(ctx, owner, Principal{
-		ID:             "remote_collab",
-		Role:           RoleCollaborator,
-		TokenHash:      HashPrincipalToken("secret-tok-123"),
-		AllowedPlugins: []string{"safe-pl"},
+		ID:        "remote_collab",
+		Role:      RoleCollaborator,
+		TokenHash: HashPrincipalToken("secret-tok-123"),
 	}); err != nil {
 		t.Fatal(err)
 	}
 
 	// Valid loopback owner with no header remains seamless by default.
-	reqLoop := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:9740/api/v1/plugins", nil)
+	reqLoop := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:9740/api/v1/principals", nil)
 	reqLoop.RemoteAddr = "127.0.0.1:54321"
 	if p, err := h.ResolveRequestPrincipal(ctx, reqLoop); err != nil || p.Role != RoleOwner {
 		t.Fatalf("expected seamless loopback owner, got %+v err=%v", p, err)
 	}
 
 	// Non-loopback caller without token MUST fail closed.
-	reqExt := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:9740/api/v1/plugins", nil)
+	reqExt := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:9740/api/v1/principals", nil)
 	reqExt.RemoteAddr = "10.20.30.40:54321"
 	if _, err := h.ResolveRequestPrincipal(ctx, reqExt); err == nil {
 		t.Fatal("expected non-loopback unauthenticated request rejected")
 	}
 
 	// Token-protected principal without token or wrong token MUST fail closed.
-	reqNoTok := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:9740/api/v1/plugins", nil)
+	reqNoTok := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:9740/api/v1/principals", nil)
 	reqNoTok.RemoteAddr = "127.0.0.1:54321"
 	reqNoTok.Header.Set("X-Alex-Principal", "remote_collab")
 	if _, err := h.ResolveRequestPrincipal(ctx, reqNoTok); err == nil {
 		t.Fatal("expected missing bearer token rejected")
 	}
 
-	reqBadTok := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:9740/api/v1/plugins", nil)
+	reqBadTok := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:9740/api/v1/principals", nil)
 	reqBadTok.RemoteAddr = "127.0.0.1:54321"
 	reqBadTok.Header.Set("X-Alex-Principal", "remote_collab")
 	reqBadTok.Header.Set("Authorization", "Bearer wrong")
@@ -241,7 +240,7 @@ func TestPrincipalBearerTokenAndStrictMode(t *testing.T) {
 		t.Fatal("expected wrong bearer token rejected")
 	}
 
-	reqGoodTok := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:9740/api/v1/plugins", nil)
+	reqGoodTok := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:9740/api/v1/principals", nil)
 	reqGoodTok.RemoteAddr = "10.20.30.40:54321"
 	reqGoodTok.Header.Set("X-Alex-Principal", "remote_collab")
 	reqGoodTok.Header.Set("Authorization", "Bearer secret-tok-123")

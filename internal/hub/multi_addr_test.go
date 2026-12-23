@@ -21,13 +21,13 @@ func TestMultiAddrRemotePeerStillNeedsToken(t *testing.T) {
 		t.Fatal("a loopback+overlay Hub must count as a non-loopback listener")
 	}
 
-	local := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:18430/api/v1/plugins", nil)
+	local := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:18430/api/v1/principals", nil)
 	local.RemoteAddr = "127.0.0.1:54321"
 	if p, err := h.ResolveRequestPrincipal(ctx, local); err != nil || p.Role != RoleOwner {
 		t.Fatalf("loopback owner should stay seamless, got %+v err=%v", p, err)
 	}
 
-	remote := httptest.NewRequest(http.MethodGet, "http://100.64.0.10:18430/api/v1/plugins", nil)
+	remote := httptest.NewRequest(http.MethodGet, "http://100.64.0.10:18430/api/v1/principals", nil)
 	remote.RemoteAddr = "100.64.0.12:40000"
 	if _, err := h.ResolveRequestPrincipal(ctx, remote); !errors.Is(err, ErrPrincipalForbidden) {
 		t.Fatalf("remote peer without a token must be refused, got err=%v", err)

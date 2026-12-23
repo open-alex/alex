@@ -9,13 +9,13 @@
 
 ## 发布判断
 
-以下是各阶段的增量范围。发布时累积检查历史门禁，区分规划、离线覆盖和实际交付。编号按场景目录计算，合计 25 项。构建号只标示开发阶段。
+以下是各阶段的增量范围。发布时累积检查历史门禁，区分规划、离线覆盖和实际交付。编号按场景目录计算，合计 24 项。`G33`（网页预览）已删，编号不再用。构建号只标示开发阶段。
 
 | 阶段 | 新增验收 | 仍需核实或完成 |
 |---|---|---|
 | 0.1 | 12 项 G01–G12。G04 检查同一节点并发会话、终态回收和续聊重建。远程文件访问同时检查 Hub 与 Node | 同一发布候选须用真实 cc、codex 复验 G03、G04、G08。旧构建的结果只作历史参考 |
 | 0.2 | 7 项 G21、G23–G28。另查小模型路由、已验证私聊与网页续聊、协议回放 | 飞书真实沙箱联调单列。触发器合并状态仍在内存，需证明重启后尾随任务不丢、不重复派发 |
-| 0.3 | 6 项 G22、G31–G35。另查 Git Undo 与多主体授权 | Pi 已有协议回放与本机回环文本续聊，仍缺真实工具调用。插件登记、落盘与授权预检已覆盖，需验证 Node 实际执行、返回结果及跨节点转发 |
+| 0.3 | 5 项 G22、G31、G32、G34、G35。另查 Git Undo 与登录身份 | Pi 已有协议回放与本机回环文本续聊，仍缺真实工具调用。插件只有设置里导入的受限脚本一种，旧的插件登记和网页预览没有入口用过，已删。复用 Claude Code、Codex 的插件市场还没做 |
 | 0.4 | SAG2、预算、RSI 审批与重启、Litestream 配置、便携备份、迁移和协议检查 | 本地 WAL 恢复已用 Litestream 0.3.13 演练。仍需核对实际备份目标、工作台多胶囊操作和交付追踪。配置存在不能证明复制运行，SQLite 副本不含个人档案、知识 Markdown 和附件 |
 | 1.0 | 用冻结候选验证 SQLite 主表与升级、Wire、Adapter 和 MCP 兼容性，完成连续 72 小时混合负载 | 未冻结。现有 `make soak-quick` 使用模拟时钟，只能用于快速回归 |
 
@@ -44,7 +44,7 @@ flowchart LR
 |---|---|---|
 | `0.1.x` | 单 Owner + 多 Node 闭环骨架（`G01–G12`） | 范围包括 `cc` + `codex` 双主力、UDS `mcp-shim`、DB Mission、仿 Alex 节点与多层模型 ADE |
 | `0.2.x` | **双主线体验与触达（`G21`、`G23–G28`）** | 本轮包含：`cc` token 级流式输出、总台分类器档（固定规则 + 可选的 `Jev` / 本机模型 / Claude / Codex）、`agy` Adapter、`paused_quota` 自动降级续跑、`detached_external` 接管、`Trigger` 引擎、飞书 Connector + `<external_data>` 包裹 + `im_history`/`im_search`；**`pi`（`G22`）后置至 `0.3.x`** |
-| `0.3.x` | 外域群隔离、插件、跨节点转发与 `pi`（`G22`、`G31–G35`） | 收紧 Fail-Closed 与外域隔离策略，补齐开源兜底 Harness `pi` |
+| `0.3.x` | 外域群隔离、插件、跨节点转发与 `pi`（`G22`、`G31`、`G32`、`G34`、`G35`） | 收紧 Fail-Closed 与外域隔离策略，补齐开源兜底 Harness `pi` |
 | `0.4.x` | SAG2 完整管道、RSI 与 Litestream | 独立演进 `sag2.db` 与巡检提案流程，不影响主会话稳定性 |
 | `1.0.0` | 兼容性冻结基线 | 冻结 SQLite 主表、Wire 协议、Adapter 与 MCP 契约，通过 72h Soak Test |
 | Pre-release | `-alpha.N` / `-beta.N` / `-rc.N` | `rc` 阶段禁止非修复类 Schema/API 改动，必须通过对应层级门禁 |
@@ -90,8 +90,8 @@ flowchart LR
   - **开源兜底执行器**（`G22`）：通过 `Provider` 配置拉起 `pi`，验证原生续聊、用量和工具调用。
   - **外部群与信任域**：`Chat` 启用 `trust_domain`（`owner | ext:<chat_id>`）；外部群禁用 `session_send` 和 `kb_write`，能力上限严格等于群 `Persona` 上限（Owner 在群内发言也不提权）。
   - **密级与隔离分级**：上线 `visibility_rank`（`0=external_safe | 1=internal | 2=private`）与 `Node.isolation`（`L0/L1`）Fail-Closed 调度。
-  - **发布、生态与跨节点工具**：`/p/{id}` 独立 Origin CSP 沙箱预览；Node 侧插件落盘与运行；跨 Node MCP 转发；多 `Principal` 权限矩阵；回合级 Git Undo（临时索引和快照 ref）。
-- **Exit Gate**：保留 0.2 门禁，新增 `G22`、`G31–G35`，累计 25 项。Pi 工具调用和插件实际执行需单独留证。
+  - **发布、生态与跨节点工具**：`/p/{id}` 独立 Origin CSP 沙箱预览（早先的接口没有入口用过，已删，要做时重做）；Node 侧插件落盘与运行；跨 Node MCP 转发；多 `Principal` 权限矩阵；回合级 Git Undo（临时索引和快照 ref）。
+- **Exit Gate**：保留 0.2 门禁，新增 `G22`、`G31`、`G32`、`G34`、`G35`，累计 24 项。Pi 工具调用和插件实际执行需单独留证。
 
 ### 2.4 `v0.4` · SAG2 完整管道、RSI 与 Litestream
 
@@ -99,7 +99,7 @@ flowchart LR
 
 - **新增范围**：SAG2 完整管道（2-hop 确定性链接、Query Rewrite、`EvidenceSelector`、沉淀与遗忘机制）；周期性低 Token RSI 巡检（`Approval(rsi_proposal)`）；`Litestream` 增量 WAL 备份；多胶囊总台 ADE 与可观测看板（**先出交互式 HTML 原型并经用户确认**）。
 
-- **Exit Gate**：累计 25 项、四家 Adapter 回放、`gates.json` 中全部 `V04_*` 检查和浏览器工作流通过。另跑 `make litestream-check`，核对初始快照和后续提交两次恢复的内容与完整性，保留结果。确认多胶囊、巡检和可观测页面的用户操作与终态。
+- **Exit Gate**：累计 24 项、四家 Adapter 回放、`gates.json` 中全部 `V04_*` 检查和浏览器工作流通过。另跑 `make litestream-check`，核对初始快照和后续提交两次恢复的内容与完整性，保留结果。确认多胶囊、巡检和可观测页面的用户操作与终态。
 
 ### 2.5 `v1.0` · 兼容性冻结与长期运行认证
 

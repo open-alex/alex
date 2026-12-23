@@ -87,12 +87,11 @@ type Hub struct {
 	recoveries           map[string]store.Delivery
 	missionDispatching   map[domain.MissionID]string
 	missionDispatchFn    func(ctx context.Context, req SendRequest) (SendResult, error)
-	previews             *previewStore
 	assets               *AssetStore
 	sag2Ready            bool
 	budget               *budgetManager
 	rsiMu                sync.Mutex
-	pluginMu             sync.Mutex
+	principalMu          sync.Mutex
 	requirePrincipalAuth bool
 	publicHubURL         string
 	pairExchangeLimiter  *rateLimiter
@@ -128,7 +127,6 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 		missionInFlight:     make(map[domain.SessionID]missionFlightRef),
 		recoveries:          map[string]store.Delivery{},
 		missionDispatching:  make(map[domain.MissionID]string),
-		previews:            newPreviewStore(),
 		budget: &budgetManager{
 			turnSawUsage: make(map[string]bool),
 			turnCostUSD:  make(map[string]float64),
@@ -2234,33 +2232,6 @@ func (h *Hub) Handler() http.Handler {
 		writeJSON(w, http.StatusOK, map[string]any{"hits": hits})
 	})
 
-	// G33: isolated /p/{id} preview endpoint with strict CSP sandbox (opaque null origin).
-	mux.HandleFunc("/p/", func(w http.ResponseWriter, r *http.Request) {
-		h.servePreview(w, r, true)
-	})
-	mux.HandleFunc("/api/v1/previews", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-		var req struct {
-			Title       string `json:"title"`
-			ContentType string `json:"content_type"`
-			Body        string `json:"body"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			http.Error(w, "invalid json", http.StatusBadRequest)
-			return
-		}
-		asset := h.RegisterPreview(req.Title, req.ContentType, []byte(req.Body))
-		writeJSON(w, http.StatusCreated, map[string]any{
-			"id":           asset.ID,
-			"title":        asset.Title,
-			"content_type": asset.ContentType,
-			"size_bytes":   asset.SizeBytes,
-			"url":          h.PreviewURL(asset.ID),
-		})
-	})
 	if h.assets != nil {
 		mux.HandleFunc("/api/v1/assets", h.assets.HandleUpload)
 		mux.HandleFunc("/api/v1/assets/", func(w http.ResponseWriter, r *http.Request) {
@@ -2272,7 +2243,7 @@ func (h *Hub) Handler() http.Handler {
 		})
 	}
 
-	// G34: Multi-Principal authorization & Node-isolated plugin registry routes.
+	// Who may sign in from another machine. Registered by the owner on this one.
 	mux.HandleFunc("/api/v1/principals", func(w http.ResponseWriter, r *http.Request) {
 		actor, err := h.ResolveRequestPrincipal(r.Context(), r)
 		if err != nil {
@@ -2312,82 +2283,6 @@ func (h *Hub) Handler() http.Handler {
 		default:
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		}
-	})
-
-	mux.HandleFunc("/api/v1/plugins", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-		if _, err := h.ResolveRequestPrincipal(r.Context(), r); err != nil {
-			http.Error(w, err.Error(), http.StatusForbidden)
-			return
-		}
-		list, err := h.ListPlugins(r.Context())
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"plugins": list})
-	})
-
-	mux.HandleFunc("/api/v1/plugins/install", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-		actor, err := h.ResolveRequestPrincipal(r.Context(), r)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusForbidden)
-			return
-		}
-		var req InstalledPlugin
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			http.Error(w, "invalid json", http.StatusBadRequest)
-			return
-		}
-		saved, err := h.RegisterPlugin(r.Context(), actor, req)
-		if err != nil {
-			code := http.StatusBadRequest
-			if strings.Contains(err.Error(), ErrPrincipalForbidden.Error()) {
-				code = http.StatusForbidden
-			}
-			http.Error(w, err.Error(), code)
-			return
-		}
-		writeJSON(w, http.StatusOK, saved)
-	})
-
-	mux.HandleFunc("/api/v1/plugins/", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-		path := strings.TrimPrefix(r.URL.Path, "/api/v1/plugins/")
-		parts := strings.Split(strings.Trim(path, "/"), "/")
-		if len(parts) != 2 || parts[1] != "invoke" {
-			http.NotFound(w, r)
-			return
-		}
-		actor, err := h.ResolveRequestPrincipal(r.Context(), r)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusForbidden)
-			return
-		}
-		var req struct {
-			ToolName string `json:"tool_name"`
-		}
-		_ = json.NewDecoder(r.Body).Decode(&req)
-		pl, err := h.InvokePlugin(r.Context(), actor, parts[0], req.ToolName)
-		if err != nil {
-			code := http.StatusNotFound
-			if strings.Contains(err.Error(), ErrPrincipalForbidden.Error()) {
-				code = http.StatusForbidden
-			}
-			http.Error(w, err.Error(), code)
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"status": "authorized", "plugin": pl, "tool_name": req.ToolName})
 	})
 
 	// P1: Budget hard cap & consecutive usage_unknown auto-pause routes.

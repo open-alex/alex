@@ -1,9 +1,0 @@
-id: G33
-title: 独立来源预览
-target_version: v0.3
-fidelity: [S]
-timeout: 40s
-steps:
-  - action: preview
-assertions:
-  - 管理端与预览端分离，响应含 CSP

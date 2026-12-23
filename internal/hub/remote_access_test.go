@@ -102,10 +102,8 @@ func TestRemotePeerReadsButCannotWriteWithoutToken(t *testing.T) {
 		{"POST", "/api/v1/missions/mis_x/advance"},
 		{"POST", "/api/v1/missions/mis_x/instruct"},
 		{"POST", "/api/v1/approvals/apr_x/approve"},
-		{"POST", "/api/v1/previews"},
 		{"POST", "/api/v1/assets"},
 		{"POST", "/api/v1/principals"},
-		{"POST", "/api/v1/plugins/install"},
 		{"PATCH", "/api/v1/budget"},
 		{"POST", "/api/v1/budget/resume"},
 		{"POST", "/api/v1/rsi/patrol"},
@@ -332,7 +330,7 @@ func TestRemoteWebIdentityAndRevocation(t *testing.T) {
 	access := func(token string) int {
 		return peerCall(h, "GET", route, "", remotePeer, asPrincipal("ops", token)).Code
 	}
-	alter(`{"id":"ops","role":"collaborator","allowed_tools":["sample"]}`)
+	alter(`{"id":"ops","role":"collaborator"}`)
 	if access("ops-token") != 200 {
 		t.Fatal("metadata-only update revoked token")
 	}

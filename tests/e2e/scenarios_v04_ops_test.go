@@ -104,7 +104,6 @@ INSERT INTO nodes(id, name, auth_token_hash, last_seen_at, created_at) VALUES ('
 			"/api/v1/budget",
 			"/api/v1/rsi/proposals",
 			"/api/v1/backup/litestream/status",
-			"/api/v1/plugins",
 			"/api/v1/missions",
 		} {
 			req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:9740"+ep, nil)
