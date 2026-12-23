@@ -62,8 +62,13 @@ func newStopDevice(t *testing.T, h *Hub, name string, with ...func(*stopDevice, 
 }
 
 func (d *stopDevice) serve(h *Hub) {
-	srv := httptest.NewServer(http.HandlerFunc(h.nodes.ServeWS))
-	d.t.Cleanup(srv.Close)
+	var online sync.WaitGroup // the Hub still writes down that a device has left when its files are to go
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		online.Add(1)
+		defer online.Done()
+		h.nodes.ServeWS(w, r)
+	}))
+	d.t.Cleanup(func() { srv.Close(); online.Wait() })
 	d.h, d.url = h, "ws"+strings.TrimPrefix(srv.URL, "http")
 }
 
