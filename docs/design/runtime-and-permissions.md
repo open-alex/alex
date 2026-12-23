@@ -136,7 +136,7 @@
    - **统一关进三项治理笼子**：① 子 Agent/Phase 进度映射为折叠树展示；② 共享当前 `Session` 隔离上下文、Node 每会话 UDS、进程组急停与 `Watchdog` 硬停；③ 汇总子进程用量（若 CLI 未吐子进程用量则诚实标 `usage_known = partial`）。
 2. **层 2 · 跨 `Node`、跨 `Harness` 的长程推进**：
    - 全部由 **`Skill`（SOP）+ 纯 DB `Mission`（`mission_instruct` + `Mailbox`）+ `Task` 派发**承接；
-   - **明确不做跨会话代码编排（不做 `Code-as-Workflow` / `ChildSession`）**：单任务内的多子代理编排直接依赖原生 CLI 自带 Subagent，等未来出现真实刚需再议。
+   - **明确不做跨会话代码编排（不做 `Code-as-Workflow` / `ChildSession`）**：单任务内的多子代理编排直接依赖原生 CLI 自带 Subagent，等未来出现真实刚需再议。跨对话只有「没完成的都做掉」这一个队列，没有依赖图。
 
 ---
 
