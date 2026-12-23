@@ -117,18 +117,18 @@ test("等着的时候删掉就不会再做，附件跟着自己那句话走", as
   await expect(page.locator("[data-message-attachments]")).toHaveCount(1);
 });
 
-test("改成只读再说一句，先停下在做的，再只读接着", async ({ page, hubHome }) => {
+test("改成询问再说一句，先停下在做的，再按询问接着", async ({ page, hubHome }) => {
   await page.goto("/");
   await busy(page, hubHome);
   await page.locator("[data-perm-trigger]").click();
-  await page.locator('[data-perm-option="plan"]').click();
+  await page.locator('[data-perm-option="default"]').click();
   await say(page, "先别动文件，只看看");
-  await expect(notice(page).first()).toHaveText("已停下，改成只读继续。");
+  await expect(notice(page).first()).toHaveText("已停下，按新的权限继续。");
   await expect.poll(() => turns(hubHome).length).toBe(2);
-  expect(turns(hubHome)[1]).toMatchObject({ words: "先别动文件，只看看", mode: "plan" });
+  expect(turns(hubHome)[1]).toMatchObject({ words: "先别动文件，只看看", mode: "default" });
   await finish(hubHome);
   await expect(page.getByText("办好了：先别动文件，只看看")).toBeVisible();
-  await capture(page, "read-only");
+  await capture(page, "asks-first");
 });
 
 test("发出去了但没等到回音，刷新后再按一次发送，还是同一句，只做一次", async ({ page, hubHome }) => {

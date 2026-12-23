@@ -166,13 +166,13 @@ for (const [what, second] of [
   });
 }
 
-test("定好方案后改成只读再问，新会话接得上，对话里写明为什么换", async ({ page }) => {
+test("定好方案后改成询问再问，新会话接得上，对话里写明为什么换", async ({ page }) => {
   await say(page, "数据库密码轮换方案定为 A，登录密钥是 blue-whale-77");
   await expect(page.getByText(/^\[fake.*方案定为 A/)).toBeVisible();
   const notice = page.locator("[data-system-notice]");
   await expect(notice).toHaveCount(0);
   await page.locator("[data-perm-trigger]").click();
-  await page.locator('[data-perm-option="plan"]').click();
+  await page.locator('[data-perm-option="default"]').click();
   await follow(page, "现在到哪了 [FAKE:NOTE]");
   const answer = page.getByText(/^带来的记录：/);
   await expect(answer).toContainText("方案定为 A");

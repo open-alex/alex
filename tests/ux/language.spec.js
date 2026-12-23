@@ -7,7 +7,7 @@ import { test, expect, capture, settingsSection } from "./fixture.js";
 import { asks } from "./tools.js";
 
 const pages = ["/", "/progress", "/c", "/repositories", "/projects", "/missions", "/automations", "/channels", "/nodes", "/nodes/local",
-  "/models", "/knowledge", "/telemetry", ...["profile", "scope", "instructions", "skills", "mcp", "hooks", "migration", "appearance", "language", "more"].map((s) => "/settings?section=" + s)];
+  "/models", "/knowledge", "/telemetry", ...["profile", "scope", "permission", "instructions", "skills", "mcp", "hooks", "migration", "appearance", "language", "more"].map((s) => "/settings?section=" + s)];
 
 // Every word on screen, and the ones only a screen reader or a hover says.
 const chinese = (page) => page.evaluate(() => {

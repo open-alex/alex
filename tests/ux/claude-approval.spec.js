@@ -229,7 +229,7 @@ for (const width of [390, 1440]) {
       await page.goto("/c");
       await page.locator("[data-perm-trigger]:visible").click();
       const option = page.locator('[data-perm-option="default"]');
-      await expect(option).toContainText("它不能中途问你");
+      await expect(option).toContainText("它没法中途问你，改文件、跑命令都会直接做");
       await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))));
       await expect(option).toBeInViewport({ ratio: 1 });
       await capture(page, "picker");
