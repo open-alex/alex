@@ -175,7 +175,8 @@ func here(next string) string {
 
 // explainStops puts the failures among these messages into words for the page.
 // Advice comes only with the one the conversation still stands at. "more" says
-// that newer messages were left out.
+// that this is not the end of it: newer messages were left out, or it is still
+// at work, for instance looking for an executor that can go on.
 func explainStops(msgs []domain.Message, more bool) map[domain.MessageID]stopping {
 	stops := map[domain.MessageID]stopping{}
 	for i, m := range msgs {

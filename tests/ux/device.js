@@ -16,12 +16,12 @@ export async function connect(hub, name, token, { answers = {}, seq = 0, ...prog
         method: "node.register",
         params: { protocol_version: 1, node_name: name, labels: {}, harnesses: [{ Harness: "fake", Status: "ready" }], last_node_event_seq: seq, version: "3.0.1", ...program },
       });
-    socket.onmessage = ({ data }) => {
+    socket.onmessage = async ({ data }) => {
       const message = JSON.parse(data);
       if (message.id === "reg") return resolve();
       if (message.method === "hub.dispatch_command") return (waiting.shift() ?? ((p) => turns.push(p)))(message.params);
       if (!message.method || !message.id) return;
-      const answer = answers[message.method]?.(message.params);
+      const answer = await answers[message.method]?.(message.params); // which may take its time
       send(answer ? { id: message.id, result: answer } : { id: message.id, error: { code: -32601, message: "这台设备的版本不支持" } });
     };
   });

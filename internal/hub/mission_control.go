@@ -413,7 +413,11 @@ func midTurn(ctx context.Context, h *Hub, tid domain.ThreadID) bool {
 		return false
 	}
 	th, err := h.store.GetThread(ctx, tid)
-	return err == nil && slices.Contains([]string{"starting", "running", "queued", "waiting_approval"}, th.Status)
+	return err == nil && atWork(th)
+}
+
+func atWork(th domain.Thread) bool {
+	return slices.Contains([]string{"starting", "running", "queued", "waiting_approval"}, th.Status)
 }
 
 func controlItem(c store.MissionControl, body string) store.MissionMailboxItem {

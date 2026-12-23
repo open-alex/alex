@@ -1,14 +1,16 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { connect, pair } from "./device.js";
 import { test, expect, capture } from "./fixture.js";
 
-// Looks around, and then its account is at the limit.
+// Looks around, and then its account is at the limit, if need be after a while.
 const claude = `#!${process.execPath}
 if (process.argv[2] !== "-p") process.exit(0);
 const line = (v) => console.log(JSON.stringify(v));
 line({ type: "system", subtype: "init", session_id: require("node:crypto").randomUUID() });
 line({ type: "assistant", message: { content: [{ type: "tool_use", id: "toolu_1", name: "Bash", input: { command: "ls", description: "看看有什么" } }] } });
 line({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "toolu_1", is_error: false, content: "" }] } });
+while (require("node:fs").existsSync(__dirname + "/wait")) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
 line({ type: "assistant", error: "rate_limit", message: { content: [{ type: "text", text: "You have reached your limit" }] } });
 line({ type: "result", subtype: "success", is_error: true, api_error_status: 429, result: "You have reached your limit" });
 `;
@@ -77,7 +79,7 @@ function asksFirst(entry, width) {
     expect(readFileSync(note, "utf8")).toBe("日期：周三\n");
     await capture(page, "takeover-done");
 
-    // Nobody chose Codex for the next sentence either.
+    // The permission is still the one where the owner is asked first.
     await say("再加一行");
     await expect(card).toContainText("日期：周三");
     await page.goto("/");
@@ -93,9 +95,54 @@ function asksFirst(entry, width) {
   });
 }
 
+// Finding the next executor can take a while, here because another device is slow
+// to tell whether it has the directory. Until then the turn is not over, and what
+// to do once it is must not show up on the page for a moment.
+function noAdvice(entry, width) {
+  test(`换家的一两秒里，页面不叫本人等额度或重说 ${entry} ${width}`, async ({ page, request, hubHome, site }) => {
+    await page.setViewportSize({ width, height: 880 });
+    const tier = await request.put("/api/v1/tiers/workhorse", { data: { candidates: [{ harness: "cc" }, { harness: "codex" }], is_default: true } });
+    expect(tier.ok()).toBeTruthy();
+    const slow = { "hub.workdir_info": ({ dir }) => new Promise((tell) => setTimeout(tell, 1500, { dir, exists: false })) };
+    const laptop = await connect(site.hub, "laptop", await pair(request, "laptop"), { workdir_probe: true, answers: slow });
+    const wait = join(hubHome, "wait");
+    writeFileSync(wait, "");
+    const sent = await request.post("/api/v1/chat/send", { data: { prompt: "在 note.md 里加上日期", cwd: hubHome, node: "local", tier: "workhorse", permission_mode: "default" } });
+    expect(sent.ok(), await sent.text()).toBeTruthy();
+    await page.addInitScript(() => {
+      window.__frames = [];
+      const look = () => {
+        const text = document.body?.innerText ?? "";
+        if (text !== window.__frames.at(-1)?.text) window.__frames.push({ at: performance.now(), text });
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
+    await page.goto("/c/" + (await sent.json()).thread_id);
+    await expect(page.getByRole("button", { name: "执行了 1 条命令" })).toBeVisible();
+    rmSync(wait);
+
+    const notice = page.locator("[data-stopped]");
+    await expect(notice).toContainText("额度用完了");
+    await capture(page, "takeover-meanwhile");
+    await expect(page.locator("[data-approval-card]")).toContainText("请求编辑文件：note.md");
+    const frames = await page.evaluate(() => window.__frames);
+    const first = (part) => frames.find(({ text }) => text.includes(part))?.at;
+    expect(first("改由 Codex") - first("额度用完了"), "the switch took long enough to be seen").toBeGreaterThan(1000);
+    for (const part of ["放回输入框", "说「继续」", "换个模型"]) {
+      expect(frames.filter(({ text }) => text.includes(part)).map(({ at }) => at), part).toEqual([]);
+    }
+    await expect(notice).toHaveCount(1);
+    laptop.leave();
+  });
+}
+
 asksFirst("本机", 390);
 asksFirst("本机", 1440);
+noAdvice("本机", 390);
+noAdvice("本机", 1440);
 test.describe(() => {
   test.use({ entry: "domain" });
   asksFirst("域名", 1066);
+  noAdvice("域名", 1066);
 });
