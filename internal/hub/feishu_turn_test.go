@@ -186,12 +186,21 @@ func TestFeishuCardTakesOnlyItsOwnTurn(t *testing.T) {
 	}
 }
 
+// oftenShown is ownerPhone with cards that are brought up to date without the
+// usual pause of a few seconds, which these tests would only sit out.
+func oftenShown(t *testing.T) (*Hub, *stopDevice, *mockFeishuOpenAPI) {
+	t.Helper()
+	h, mac, mock, _ := ownerPhone(t)
+	h.feishuLive.tick = 50 * time.Millisecond
+	return h, mac, mock
+}
+
 // The card says why nothing happens yet, and the mark on the message changes
 // once it does.
 func TestFeishuSaysWhatATaskWaitsFor(t *testing.T) {
 	t.Run("排队", func(t *testing.T) {
 		for _, shows := range []bool{true, false} {
-			h, mac, mock, _ := ownerPhone(t)
+			h, mac, mock := oftenShown(t)
 			showProcess(t, h, shows)
 			oneAtATime(t, h)
 			chat(t, h, "别的事占着", map[string]string{"harness": "cc"})
@@ -218,7 +227,7 @@ func TestFeishuSaysWhatATaskWaitsFor(t *testing.T) {
 		}
 	})
 	t.Run("等同一目录", func(t *testing.T) {
-		h, mac, mock, _ := ownerPhone(t)
+		h, mac, mock := oftenShown(t)
 		dir := t.TempDir()
 		begun := chat(t, h, "整理值班手册", map[string]string{"harness": "cc", "cwd": dir})
 		mac.rest(1)
@@ -235,7 +244,7 @@ func TestFeishuSaysWhatATaskWaitsFor(t *testing.T) {
 		waitForCondition(t, 5*time.Second, func() bool { return mock.mark("om_a") == "DONE" }, "the answer")
 	})
 	t.Run("设备离线", func(t *testing.T) {
-		h, mac, mock, _ := ownerPhone(t)
+		h, mac, mock := oftenShown(t)
 		tellFeishu(t, h, "om_a", "整理值班手册")
 		mac.dispatched(1)
 		waitForCondition(t, 3*time.Second, func() bool { return mock.mark("om_a") == "OnIt" }, "the work to begin")
@@ -245,7 +254,7 @@ func TestFeishuSaysWhatATaskWaitsFor(t *testing.T) {
 		}, "the card to say so")
 	})
 	t.Run("服务重启后还在排队", func(t *testing.T) {
-		h, mac, mock, _ := ownerPhone(t)
+		h, mac, mock := oftenShown(t)
 		if err := setDeviceTurns(t.Context(), h, mac.id, 1); err != nil {
 			t.Fatal(err)
 		}
@@ -355,7 +364,7 @@ func TestFeishuAnswersAnewWhenTheOldCardIsLost(t *testing.T) {
 // Work that waits for the owner across a restart goes on being shown once he
 // has answered.
 func TestFeishuGoesOnAfterAnApprovalAcrossARestart(t *testing.T) {
-	h, mac, mock, _ := ownerPhone(t)
+	h, mac, mock := oftenShown(t)
 	tellFeishu(t, h, "om_a", "整理值班手册")
 	cmd := mac.dispatched(1)
 	mac.works(cmd, "cli-1")

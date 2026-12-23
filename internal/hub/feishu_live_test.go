@@ -384,8 +384,8 @@ func setupFeishuHubWithDispatch(t *testing.T, mock *mockFeishuOpenAPI, showProce
 			}
 			var msg protocol.WireMessage
 			known := json.Unmarshal(raw, &msg) == nil
-			if known && msg.Method == protocol.MethodSteerTurn {
-				reply, _ := json.Marshal(protocol.WireMessage{JSONRPC: "2.0", ID: msg.ID, Result: json.RawMessage(`{"ok":true}`)})
+			if answer := map[string]string{protocol.MethodSteerTurn: `{"ok":true}`, protocol.MethodNodeGitListRefs: `{"refs":[]}`}[msg.Method]; known && answer != "" {
+				reply, _ := json.Marshal(protocol.WireMessage{JSONRPC: "2.0", ID: msg.ID, Result: json.RawMessage(answer)})
 				_ = c.Write(r.Context(), websocket.MessageText, reply)
 			}
 			if dispatch != nil {

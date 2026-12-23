@@ -379,6 +379,7 @@ func TestDeleteNodeOnlineRequiresForce(t *testing.T) {
 	}
 	defer func() { _ = conn.Close(websocket.StatusNormalClosure, "done") }()
 	register(t, conn, `{"protocol_version":1}`)
+	conn.CloseRead(t.Context()) // a device keeps reading, and so learns that it was removed
 
 	// Wait briefly until Hub marks it online.
 	deadline := time.Now().Add(2 * time.Second)

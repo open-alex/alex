@@ -53,6 +53,15 @@ func newHostedSite(t *testing.T) *hostedSite {
 			t.Fatal(err)
 		}
 	}
+	// A device builds with a cache of its own. Filling a new one compiles much of
+	// the standard library, for every site again.
+	cache, err := exec.Command("go", "env", "GOCACHE").Output()
+	if err == nil {
+		err = os.Symlink(strings.TrimSpace(string(cache)), filepath.Join(root, "scratch", "go-build"))
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
 	grant, _ := json.Marshal(protocol.WorkspaceGrant{Work: filepath.Join(root, "work"), Scratch: filepath.Join(root, "scratch"), Checkout: s.repo, Verification: "go-test", TargetBranch: "main"})
 	for name, text := range map[string]string{
 		filepath.Join(s.dir, "claude"):                       builder,
