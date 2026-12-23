@@ -574,7 +574,6 @@ type TriggerState struct {
 	Waits   string        `json:"waits,omitempty"`   // why it has not begun yet although it is time
 	Skipped int           `json:"skipped,omitempty"` // times in a row that it was due while its last run went on
 	Fault   *TriggerFault `json:"fault,omitempty"`
-	Guest   bool          `json:"guest,omitempty"` // somebody else wrote it, so nothing of it goes to the owner's private chat
 }
 
 // TriggerFault is a time a task came due for and did not run. There is no

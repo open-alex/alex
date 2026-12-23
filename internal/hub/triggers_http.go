@@ -143,12 +143,16 @@ func startOver(ctx context.Context, h *Hub, was, tr domain.Trigger) (domain.Trig
 	return tr, err
 }
 
-// ownersOnly tells whether only the owner may deal with a task: it writes to him
-// or works in his projects.
-func ownersOnly(tr domain.Trigger) bool { return tr.Report == "feishu" || tr.ProjectID != "" }
-
-func refuseGuest(w http.ResponseWriter) {
-	http.Error(w, say.T("结果发到飞书的、在项目里跑的定时任务，请在本人网页里设置和运行"), http.StatusForbidden)
+// onlyOwner keeps tasks to the owner: they write to his private chat and work with
+// what is his. Others may look.
+func onlyOwner(h *Hub, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && !h.ownerWorkspace(r) {
+			http.Error(w, say.T("定时任务只有本人能管理。请用本人网页，或在运行 Hub 的设备上用 alex trigger"), http.StatusForbidden)
+			return
+		}
+		next(w, r)
+	}
 }
 
 func triggerRoutes(h *Hub, mux *http.ServeMux) {
@@ -180,7 +184,7 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 		show(w, r, tr)
 	}
 
-	mux.HandleFunc("/api/v1/triggers", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/v1/triggers", onlyOwner(h, func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:
 			list, err := h.store.ListTriggers(r.Context())
@@ -196,11 +200,6 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 		case http.MethodPost:
 			var req domain.Trigger
 			err := readTrigger(r.Body, &req)
-			req.State.Guest = !h.ownerWorkspace(r)
-			if err == nil && req.State.Guest && ownersOnly(req) {
-				refuseGuest(w)
-				return
-			}
 			if err == nil && strings.TrimSpace(req.Kind) == "" {
 				err = errors.New("kind required")
 			}
@@ -216,7 +215,7 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 			}
 			if req.Report == "" {
 				req.Report = "web"
-				if req.Kind == "once" && !req.State.Guest { // a reminder is no good on a page nobody looks at
+				if req.Kind == "once" { // a reminder is no good on a page nobody looks at
 					req.Report = "feishu"
 				}
 			}
@@ -239,7 +238,7 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 		default:
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		}
-	})
+	}))
 
 	// The page has no clock of the Hub's own and shows what it would do.
 	mux.HandleFunc("GET /api/v1/triggers/next", func(w http.ResponseWriter, r *http.Request) {
@@ -251,7 +250,7 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 		writeJSON(w, http.StatusOK, map[string]any{"next_run_at": next.Local()})
 	})
 
-	mux.HandleFunc("/api/v1/triggers/", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/v1/triggers/", onlyOwner(h, func(w http.ResponseWriter, r *http.Request) {
 		id, action, _ := strings.Cut(strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/v1/triggers/"), "/"), "/")
 		tid := domain.TriggerID(id)
 		if tid == "" || !slices.Contains([]string{"", "fire", "resume"}, action) || action != "" && r.Method != http.MethodPost {
@@ -272,11 +271,7 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 			http.Error(w, say.T("请在事项进度里处理该等待"), http.StatusConflict)
 			return
 		}
-		was, guest := tr, r.Method != http.MethodGet && !h.ownerWorkspace(r)
-		if guest && ownersOnly(tr) {
-			refuseGuest(w)
-			return
-		}
+		was := tr
 		switch {
 		case action == "fire":
 			tr, skipped, err := h.FireTriggerByID(r.Context(), tid)
@@ -301,11 +296,6 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 			show(w, r, tr)
 		case r.Method == http.MethodPatch || r.Method == http.MethodPut:
 			err := readTrigger(r.Body, &tr)
-			if err == nil && guest && ownersOnly(tr) {
-				refuseGuest(w)
-				return
-			}
-			tr.State.Guest = guest
 			if err == nil && (tr.Enabled || tr.Tier != was.Tier || tr.TargetNode != was.TargetNode || tr.ProjectID != was.ProjectID || tr.Report != was.Report) {
 				err = checkTrigger(r.Context(), h, tr)
 			}
@@ -331,5 +321,5 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 		default:
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		}
-	})
+	}))
 }

@@ -151,15 +151,8 @@ func (n *ownerNotices) tick(ctx context.Context) {
 	if err != nil {
 		return
 	}
-	foreign, err := foreignRuns(ctx, h)
-	if err != nil {
-		return
-	}
 	cases := make(map[string]notice)
 	for _, c := range slices.Concat(waiting, stopped, voided, missed, answers) {
-		if foreign[c.thread] {
-			continue
-		}
 		cases[c.id] = c
 		if c.recorded {
 			continue

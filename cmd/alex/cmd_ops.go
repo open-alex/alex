@@ -533,6 +533,9 @@ func runConfigCmd(ctx context.Context, cfg appConfig, args []string) error {
 }
 
 func runTriggerCmd(ctx context.Context, cfg appConfig, args []string) error {
+	ownTasks := func(method, path string, body, out any) error { // the Hub takes this from nobody else
+		return requestJSON(ctx, method, cfg.HubURL+"/api/v1/triggers"+path, body, out, true)
+	}
 	if len(args) == 0 || args[0] == "ls" {
 		var resp struct {
 			Triggers []domain.Trigger `json:"triggers"`
@@ -568,7 +571,7 @@ func runTriggerCmd(ctx context.Context, cfg appConfig, args []string) error {
 			return fmt.Errorf("--prompt required")
 		}
 		var created domain.Trigger
-		if err := httpDoJSON(ctx, http.MethodPost, cfg.HubURL+"/api/v1/triggers", domain.Trigger{
+		if err := ownTasks(http.MethodPost, "", domain.Trigger{
 			Name:         *name,
 			Kind:         *kind,
 			ScheduleExpr: *expr,
@@ -588,7 +591,7 @@ func runTriggerCmd(ctx context.Context, cfg appConfig, args []string) error {
 			return fmt.Errorf("usage: alex trigger fire <trigger_id>")
 		}
 		var out map[string]any
-		if err := httpDoJSON(ctx, http.MethodPost, cfg.HubURL+"/api/v1/triggers/"+args[1]+"/fire", nil, &out); err != nil {
+		if err := ownTasks(http.MethodPost, "/"+args[1]+"/fire", nil, &out); err != nil {
 			return err
 		}
 		printJSON(out)
@@ -599,7 +602,7 @@ func runTriggerCmd(ctx context.Context, cfg appConfig, args []string) error {
 		}
 		enabled := false
 		var out domain.Trigger
-		if err := httpDoJSON(ctx, http.MethodPatch, cfg.HubURL+"/api/v1/triggers/"+args[1], map[string]any{"enabled": enabled}, &out); err != nil {
+		if err := ownTasks(http.MethodPatch, "/"+args[1], map[string]any{"enabled": enabled}, &out); err != nil {
 			return err
 		}
 		printJSON(out)
@@ -609,7 +612,7 @@ func runTriggerCmd(ctx context.Context, cfg appConfig, args []string) error {
 			return fmt.Errorf("usage: alex trigger resume <trigger_id>")
 		}
 		var out domain.Trigger
-		if err := httpDoJSON(ctx, http.MethodPost, cfg.HubURL+"/api/v1/triggers/"+args[1]+"/resume", nil, &out); err != nil {
+		if err := ownTasks(http.MethodPost, "/"+args[1]+"/resume", nil, &out); err != nil {
 			return err
 		}
 		printJSON(out)
@@ -619,7 +622,7 @@ func runTriggerCmd(ctx context.Context, cfg appConfig, args []string) error {
 			return fmt.Errorf("usage: alex trigger rm <trigger_id>")
 		}
 		var out map[string]any
-		if err := httpDoJSON(ctx, http.MethodDelete, cfg.HubURL+"/api/v1/triggers/"+args[1], nil, &out); err != nil {
+		if err := ownTasks(http.MethodDelete, "/"+args[1], nil, &out); err != nil {
 			return err
 		}
 		printJSON(out)
