@@ -191,6 +191,9 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, who S
 			return SendResult{}, err
 		}
 		title = plainLabel(cleanThreadTitle(th.Title), 48)
+		if !h.localProfileAllowed(ctx, th) {
+			return SendResult{}, refusal("「" + title + "」是群里的对话，别人也看得到，不能直接挪过去。真要在那里说，打开它自己发")
+		}
 		req.Tier, req.PermissionMode = "", last.PermissionMode
 	} else if err = inDefaultProject(ctx, h, &req); err != nil {
 		return SendResult{}, err

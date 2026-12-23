@@ -111,7 +111,10 @@ func TestClassifierNeverHearsOfGroups(t *testing.T) {
 	mac.dispatched(1)
 	chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
 	d.says(decide.Say, "工资条里的税怎么算", 0.99)
-	atHome(t, h, "我的底薪是三万，帮我算税", nil)
+	mine := atHome(t, h, "我的底薪是三万，帮我算税", nil)
+	if code, _, body := move(t, h, routeOf(t, h, mine.ThreadID, "我的底薪是三万，帮我算税"), group.ThreadID); code != 409 || !strings.Contains(body, "别人也看得到") {
+		t.Errorf("%d %s", code, body)
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if len(d.state) != 1 || strings.Contains(d.state[0], "工资条") || !strings.Contains(d.state[0], "整理值班手册") {
