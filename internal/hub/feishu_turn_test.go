@@ -214,6 +214,23 @@ func TestFeishuSaysWhatATaskWaitsFor(t *testing.T) {
 			waitForCondition(t, 5*time.Second, func() bool { return mock.mark("om_a") == "DONE" }, "the answer")
 		}
 	})
+	t.Run("等同一目录", func(t *testing.T) {
+		h, mac, mock, _ := ownerPhone(t)
+		dir := t.TempDir()
+		begun := chat(t, h, "整理值班手册", map[string]string{"harness": "cc", "cwd": dir})
+		mac.rest(1)
+		chat(t, h, "检查同一批文件", map[string]string{"harness": "cc", "cwd": dir})
+		busy := mac.dispatched(2)
+		tellFeishu(t, h, "om_a", "接着写第二章 #"+string(begun.ThreadID))
+		waitForCondition(t, 3*time.Second, func() bool {
+			return mock.mark("om_a") == "OneSecond" && strings.Contains(cardOpened(mock), "等同一目录里的另一件做完")
+		}, "the card to say so")
+		mac.answers(busy, "都在")
+		next := mac.dispatched(3)
+		waitForCondition(t, 8*time.Second, func() bool { return mock.mark("om_a") == "OnIt" }, "its turn")
+		mac.answers(next, "第二章是值班表")
+		waitForCondition(t, 5*time.Second, func() bool { return mock.mark("om_a") == "DONE" }, "the answer")
+	})
 	t.Run("设备离线", func(t *testing.T) {
 		h, mac, mock, _ := ownerPhone(t)
 		tellFeishu(t, h, "om_a", "整理值班手册")
