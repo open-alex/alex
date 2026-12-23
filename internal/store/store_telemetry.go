@@ -10,9 +10,10 @@ import (
 )
 
 // usage_events preserves native counters. Claude supplies fresh input, cache
-// creation and cache reads separately. Codex reports an inclusive input total.
+// creation and cache reads separately, agy its cache reads. Codex reports an
+// inclusive input total.
 // Apply once, before grouping, including historical rows from older nodes.
-const inclusiveInputSQL = `(input_tokens + CASE WHEN harness='cc' THEN cached_input_tokens+cache_write_tokens ELSE 0 END)`
+const inclusiveInputSQL = `(input_tokens + CASE harness WHEN 'cc' THEN cached_input_tokens+cache_write_tokens WHEN 'agy' THEN cached_input_tokens ELSE 0 END)`
 
 type CacheSample struct {
 	Records int64 `json:"records"`
@@ -159,7 +160,8 @@ func (s *Store) GetTelemetryUsage(ctx context.Context, rangeStr string, now time
 
 	// Pre-populate daily buckets so charts & heatmaps have contiguous dates.
 	dailyMap := make(map[string]*UsageDailyPoint, numDays)
-	startDay := now.UTC().Truncate(24*time.Hour).AddDate(0, 0, -(numDays - 1))
+	y, m, d := now.Local().Date()
+	startDay := time.Date(y, m, d-(numDays-1), 0, 0, 0, 0, time.Local)
 	for i := 0; i < numDays; i++ {
 		d := startDay.AddDate(0, 0, i).Format("2006-01-02")
 		dailyMap[d] = &UsageDailyPoint{Day: d, ByHarness: make(map[string]int64)}
@@ -224,7 +226,7 @@ func (s *Store) GetTelemetryUsage(ctx context.Context, rangeStr string, now time
 		if t := parseTime(createdAt); !t.IsZero() {
 			evTime = t.UTC()
 		}
-		day := evTime.Format("2006-01-02")
+		day := evTime.Local().Format("2006-01-02")
 		bucket := 4
 		if totalDur > 0 {
 			idx := int(float64(evTime.Sub(since.UTC())) / float64(totalDur) * 5)
