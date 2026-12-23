@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
 )
 
 func (s *Store) UpsertChat(ctx context.Context, c domain.Chat) (domain.Chat, error) {
@@ -453,7 +454,7 @@ func appendMessage(ctx context.Context, db messageWriter, m domain.Message) (dom
 // Never render connector-only model context as conversation content.
 func publicMessageText(s string) string {
 	if strings.Contains(s, "<external_data nonce=") {
-		return "[外部上下文已隐藏]"
+		return say.T("[外部上下文已隐藏]")
 	}
 	return s
 }

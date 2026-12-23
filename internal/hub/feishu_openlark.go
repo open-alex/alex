@@ -24,6 +24,8 @@ import (
 	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
 	"github.com/larksuite/oapi-sdk-go/v3/ws"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
+
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -1010,13 +1012,13 @@ func mapFeishuErrorHint(code int, msg string) string {
 	low := strings.ToLower(msg)
 	switch {
 	case code == 10003 || code == 10014 || strings.Contains(low, "invalid app_id") || strings.Contains(low, "app secret"):
-		return "请检查 App ID 与 App Secret 是否填写正确且未包含多余空格。"
+		return say.T("请检查 App ID 与 App Secret 是否填写正确且未包含多余空格。")
 	case code == 99991663 || code == 99991672 || strings.Contains(low, "permission") || strings.Contains(low, "scope"):
-		return "请确认已在开放平台导入所需权限、开启「机器人」能力并点击「创建版本并发布」。"
+		return say.T("请确认已在开放平台导入所需权限、开启「机器人」能力并点击「创建版本并发布」。")
 	case strings.Contains(low, "bot") && strings.Contains(low, "disable"):
-		return "请在开放平台「应用能力」中开启「机器人」并重新发布版本。"
+		return say.T("请在开放平台「应用能力」中开启「机器人」并重新发布版本。")
 	default:
-		return "请核对开放平台应用状态、权限发布状态及本机出站网络连通性。"
+		return say.T("请核对开放平台应用状态、权限发布状态及本机出站网络连通性。")
 	}
 }
 
@@ -1041,8 +1043,8 @@ func (h *Hub) TestFeishuConnection(ctx context.Context, req FeishuTestRequest) F
 		return FeishuTestResult{
 			OK:    false,
 			Brand: brand,
-			Error: "缺少 App ID 或 App Secret",
-			Hint:  "请先完成一键扫码创建，或在手动模式填写 App ID 和 App Secret。",
+			Error: say.T("缺少 App ID 或 App Secret"),
+			Hint:  say.T("请先完成一键扫码创建，或在手动模式填写 App ID 和 App Secret。"),
 		}
 	}
 
@@ -1069,7 +1071,7 @@ func (h *Hub) TestFeishuConnection(ctx context.Context, req FeishuTestRequest) F
 	tokReq.Header.Set("Content-Type", "application/json")
 	tokResp, err := httpClient.Do(tokReq)
 	if err != nil {
-		return FeishuTestResult{OK: false, Brand: brand, Error: err.Error(), Hint: "请检查本机能否访问飞书/Lark 开放平台域名。"}
+		return FeishuTestResult{OK: false, Brand: brand, Error: err.Error(), Hint: say.T("请检查本机能否访问飞书/Lark 开放平台域名。")}
 	}
 	defer func() { _ = tokResp.Body.Close() }()
 	tokRaw, _ := io.ReadAll(io.LimitReader(tokResp.Body, 256*1024))
@@ -1079,7 +1081,7 @@ func (h *Hub) TestFeishuConnection(ctx context.Context, req FeishuTestRequest) F
 		TenantAccessToken string `json:"tenant_access_token"`
 	}
 	if err := json.Unmarshal(tokRaw, &tokOut); err != nil {
-		return FeishuTestResult{OK: false, Brand: brand, Error: fmt.Sprintf("无效响应: %v", err)}
+		return FeishuTestResult{OK: false, Brand: brand, Error: say.T("无效响应: %v", err)}
 	}
 	if tokOut.Code != 0 || tokOut.TenantAccessToken == "" {
 		return FeishuTestResult{
@@ -1098,7 +1100,7 @@ func (h *Hub) TestFeishuConnection(ctx context.Context, req FeishuTestRequest) F
 	botReq.Header.Set("Authorization", "Bearer "+tokOut.TenantAccessToken)
 	botResp, err := httpClient.Do(botReq)
 	if err != nil {
-		return FeishuTestResult{OK: false, Brand: brand, Error: err.Error(), Hint: "获取机器人信息失败，请检查网络连通性。"}
+		return FeishuTestResult{OK: false, Brand: brand, Error: err.Error(), Hint: say.T("获取机器人信息失败，请检查网络连通性。")}
 	}
 	defer func() { _ = botResp.Body.Close() }()
 	botRaw, _ := io.ReadAll(io.LimitReader(botResp.Body, 256*1024))
@@ -1111,7 +1113,7 @@ func (h *Hub) TestFeishuConnection(ctx context.Context, req FeishuTestRequest) F
 		} `json:"bot"`
 	}
 	if err := json.Unmarshal(botRaw, &botOut); err != nil {
-		return FeishuTestResult{OK: false, Brand: brand, Error: fmt.Sprintf("无效机器人响应: %v", err)}
+		return FeishuTestResult{OK: false, Brand: brand, Error: say.T("无效机器人响应: %v", err)}
 	}
 	if botOut.Code != 0 || botOut.Bot == nil {
 		return FeishuTestResult{
@@ -1140,14 +1142,14 @@ func (h *Hub) TestFeishuConnection(ctx context.Context, req FeishuTestRequest) F
 func (h *Hub) SendFeishuTestMessage(ctx context.Context) error {
 	cfg := h.GetFeishuConfig(ctx)
 	if cfg.OwnerOpenID == "" {
-		return errors.New("尚未绑定 Owner OpenID，请先配置或通过一键扫码创建")
+		return say.Errorf("尚未绑定 Owner OpenID，请先配置或通过一键扫码创建")
 	}
 	if cfg.AppID == "" || h.vault == nil {
-		return errors.New("尚未配置飞书 App ID / App Secret")
+		return say.Errorf("尚未配置飞书 App ID / App Secret")
 	}
 	secret, _, err := h.vault.GetSecret(ctx, feishuAppSecretVaultKey)
 	if err != nil || strings.TrimSpace(secret) == "" {
-		return errors.New("未在 vault 中找到飞书 App Secret")
+		return say.Errorf("未在 vault 中找到飞书 App Secret")
 	}
 	h.feishuMgr.mu.Lock()
 	openBase := h.feishuMgr.openBaseURL
@@ -1209,16 +1211,16 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 	}
 	cfg, err := readFeishuConfig(ctx, h)
 	if err != nil {
-		return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "error", Content: "没读到设置，这次没有处理，请再点一次"}}, nil
+		return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "error", Content: say.T("没读到设置，这次没有处理，请再点一次")}}, nil
 	}
 	operatorOpenID := ""
 	if event.Event.Operator != nil {
 		operatorOpenID = strings.TrimSpace(event.Event.Operator.OpenID)
 	}
 	if !feishuFromOwner(cfg, operatorOpenID) {
-		why := "仅应用所有者可执行此操作"
+		why := say.T("仅应用所有者可执行此操作")
 		if cfg.OwnerOpenID == "" {
-			why = "还没填本人的飞书账号，请到网页「渠道」页填写"
+			why = say.T("还没填本人的飞书账号，请到网页「渠道」页填写")
 		}
 		return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "error", Content: why}}, nil
 	}
@@ -1227,11 +1229,11 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 	action, _ := val["action"].(string)
 	action = strings.TrimSpace(action)
 	if tid, _ := val["thread_id"].(string); tid != "" && !h.botOwnsThread(ctx, nil, domain.ThreadID(tid)) {
-		return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "error", Content: "会话不属于此应用"}}, nil
+		return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "error", Content: say.T("会话不属于此应用")}}, nil
 	}
 	if aid, _ := val["approval_id"].(string); aid != "" {
 		if apr, err := h.lookupApproval(ctx, domain.ApprovalID(aid)); err == nil && !h.botOwnsThread(ctx, nil, apr.ThreadID) {
-			return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "error", Content: "审批不属于此应用"}}, nil
+			return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "error", Content: say.T("审批不属于此应用")}}, nil
 		}
 	}
 	asyncBase := context.WithoutCancel(ctx)
@@ -1242,7 +1244,7 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 		tid := domain.ThreadID(strings.TrimSpace(tidStr))
 		if tid == "" {
 			return &callback.CardActionTriggerResponse{
-				Toast: &callback.Toast{Type: "warning", Content: "缺少会话标识"},
+				Toast: &callback.Toast{Type: "warning", Content: say.T("缺少会话标识")},
 			}, nil
 		}
 		return stopFromCard(ctx, h, tid), nil
@@ -1255,7 +1257,7 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 		tid := domain.ThreadID(strings.TrimSpace(tidStr))
 		if tid == "" {
 			return &callback.CardActionTriggerResponse{
-				Toast: &callback.Toast{Type: "warning", Content: "缺少会话标识"},
+				Toast: &callback.Toast{Type: "warning", Content: say.T("缺少会话标识")},
 			}, nil
 		}
 		errCh := make(chan error, 1)
@@ -1275,7 +1277,7 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 				}
 			}
 			if lastPrompt == "" {
-				errCh <- errors.New("未找到可重试的用户指令")
+				errCh <- say.Errorf("未找到可重试的用户指令")
 				return
 			}
 			route, routed := feishuRoute(bgCtx, h, tid)
@@ -1345,15 +1347,15 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 		case err := <-errCh:
 			if err != nil {
 				return &callback.CardActionTriggerResponse{
-					Toast: &callback.Toast{Type: "error", Content: "重试失败：" + err.Error()},
+					Toast: &callback.Toast{Type: "error", Content: say.T("重试失败：%s", err.Error())},
 				}, nil
 			}
 			return &callback.CardActionTriggerResponse{
-				Toast: &callback.Toast{Type: "success", Content: "已重新派发任务"},
+				Toast: &callback.Toast{Type: "success", Content: say.T("已重新派发任务")},
 			}, nil
 		case <-syncTimer.C:
 			return &callback.CardActionTriggerResponse{
-				Toast: &callback.Toast{Type: "info", Content: "正在处理中，完成后将自动更新卡片…"},
+				Toast: &callback.Toast{Type: "info", Content: say.T("正在处理中，完成后将自动更新卡片…")},
 			}, nil
 		}
 
@@ -1363,7 +1365,7 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 		aid := domain.ApprovalID(strings.TrimSpace(aidStr))
 		if aid == "" || (decision != "approve" && decision != "deny") {
 			return &callback.CardActionTriggerResponse{
-				Toast: &callback.Toast{Type: "warning", Content: "无效的审批指令"},
+				Toast: &callback.Toast{Type: "warning", Content: say.T("无效的审批指令")},
 			}, nil
 		}
 		approved := decision == "approve"
@@ -1405,19 +1407,19 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 		case out := <-resCh:
 			if out.err != nil {
 				return &callback.CardActionTriggerResponse{
-					Toast: &callback.Toast{Type: "error", Content: "审批处理失败：" + out.err.Error()},
+					Toast: &callback.Toast{Type: "error", Content: say.T("审批处理失败：%s", out.err.Error())},
 				}, nil
 			}
 			toastType := "success"
-			msg := "已批准该操作"
+			msg := say.T("已批准该操作")
 			if out.alreadyResolved {
 				toastType = "info"
-				msg = "该审批已处理"
+				msg = say.T("该审批已处理")
 				if out.expired {
 					msg = store.ErrApprovalExpired.Error()
 				}
 			} else if !approved {
-				msg = "已拒绝该操作"
+				msg = say.T("已拒绝该操作")
 			}
 			msg = cmp.Or(out.saved, msg)
 			resp := &callback.CardActionTriggerResponse{
@@ -1438,7 +1440,7 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 				}
 			}()
 			return &callback.CardActionTriggerResponse{
-				Toast: &callback.Toast{Type: "info", Content: "正在处理中，完成后将自动更新卡片…"},
+				Toast: &callback.Toast{Type: "info", Content: say.T("正在处理中，完成后将自动更新卡片…")},
 			}, nil
 		}
 
@@ -1588,7 +1590,7 @@ func (h *Hub) botDispatcher(cfg domain.FeishuConfig, botOpenID string, bot *botC
 				action := event.Event.Action.Value
 				tid, _ := action["thread_id"].(string)
 				if action["action"] != "interrupt" || !h.botOwnsThread(evCtx, bot, domain.ThreadID(tid)) {
-					return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "warning", Content: "请在本人网页核对该操作"}}, nil
+					return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "warning", Content: say.T("请在本人网页核对该操作")}}, nil
 				}
 				return stopFromCard(evCtx, h, domain.ThreadID(tid)), nil
 			}
@@ -1625,7 +1627,7 @@ func (h *Hub) runBotWS(ctx context.Context, cfg domain.FeishuConfig, appSecret s
 			h.feishuMgr.mu.Lock()
 			if h.feishuMgr.bots[bot.scope] == bot {
 				delete(h.feishuMgr.bots, bot.scope)
-				h.feishuMgr.botProblem = "附加机器人连接失败"
+				h.feishuMgr.botProblem = say.T("附加机器人连接失败")
 			}
 			h.feishuMgr.mu.Unlock()
 			return

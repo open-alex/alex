@@ -293,36 +293,6 @@ func (h *Hub) getPublicHubURL() string {
 	return u
 }
 
-func (h *Hub) UpdateRuntimeConfig(ctx context.Context, cfg domain.RuntimeConfig) (domain.RuntimeConfig, error) {
-	pubURL, err := sanitizePublicHubURL(cfg.PublicHubURL)
-	if err != nil {
-		return domain.RuntimeConfig{}, err
-	}
-	clean := domain.RuntimeConfig{
-		DefaultNode:       normalizeConfigValue(cfg.DefaultNode),
-		DefaultHarness:    normalizeConfigValue(cfg.DefaultHarness),
-		DefaultModel:      normalizeConfigValue(cfg.DefaultModel),
-		DefaultEffort:     normalizeConfigValue(cfg.DefaultEffort),
-		DefaultPermission: normalizeConfigValue(cfg.DefaultPermission),
-		PublicHubURL:      pubURL,
-	}
-	if cfg.Language == "en" {
-		clean.Language = "en"
-	}
-	b, err := json.Marshal(clean)
-	if err != nil {
-		return domain.RuntimeConfig{}, err
-	}
-	if err := h.store.SetSystemState(ctx, runtimeConfigKey, string(b)); err != nil {
-		return domain.RuntimeConfig{}, err
-	}
-	h.mu.Lock()
-	h.publicHubURL = pubURL
-	h.mu.Unlock()
-	h.bus.Publish("config.updated", clean)
-	return clean, nil
-}
-
 // Keep transient model context out of the conversation, routing, ledger and FTS.
 type turnInput struct {
 	recognition    *projectRecognition

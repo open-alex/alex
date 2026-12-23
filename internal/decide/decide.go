@@ -14,6 +14,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/open-alex/alex/internal/say"
 )
 
 type Option struct{ ID, Means string }
@@ -48,13 +50,13 @@ const (
 func Clean(raw string) (string, error) {
 	u, err := url.Parse(strings.TrimRight(strings.TrimSpace(raw), "/"))
 	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return "", errors.New("地址不对，要像 http://127.0.0.1:9746/v1/systemone 这样写全")
+		return "", say.Errorf("地址不对，要像 http://127.0.0.1:9746/v1/systemone 这样写全")
 	}
 	if !strings.HasSuffix(u.Path, systemOne) && !strings.HasSuffix(u.Path, chat) {
-		return "", errors.New("地址要写到接口为止，以 /v1/systemone 或 /v1/chat/completions 结尾")
+		return "", say.Errorf("地址要写到接口为止，以 /v1/systemone 或 /v1/chat/completions 结尾")
 	}
 	if u.Scheme != "https" && (u.Scheme != "http" || Reach(raw) == "outside") {
-		return "", errors.New("发到外部的地址要用 https")
+		return "", say.Errorf("发到外部的地址要用 https")
 	}
 	return u.String(), nil
 }
@@ -107,22 +109,22 @@ func (e Endpoint) post(ctx context.Context, body, into any) error {
 			err = u.Err
 		}
 		if errors.Is(err, context.DeadlineExceeded) {
-			return errors.New("没有在时限内回答")
+			return say.Errorf("没有在时限内回答")
 		}
-		return fmt.Errorf("连不上：%w", err)
+		return say.Errorf("连不上：%w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 256<<10))
 	switch {
 	case err != nil:
-		return errors.New("回答没有传完")
+		return say.Errorf("回答没有传完")
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
-		return fmt.Errorf("key 不对或没有权限（%d）", resp.StatusCode)
+		return say.Errorf("key 不对或没有权限（%d）", resp.StatusCode)
 	case resp.StatusCode != http.StatusOK:
 		return &refused{resp.StatusCode, string(raw)}
 	}
 	if err = json.Unmarshal(raw, into); err != nil {
-		return errors.New("回答的格式不认识，检查地址和接口是否对应")
+		return say.Errorf("回答的格式不认识，检查地址和接口是否对应")
 	}
 	return nil
 }
@@ -133,7 +135,7 @@ type refused struct {
 }
 
 // Error leaves the body out, it may repeat the owner's words.
-func (r *refused) Error() string { return fmt.Sprintf("对方报错（%d）", r.status) }
+func (r *refused) Error() string { return say.T("对方报错（%d）", r.status) }
 
 func (e Endpoint) askSystemOne(ctx context.Context, q Question) (Answer, error) {
 	state, err := json.MarshalIndent(q.State, "", " ")
@@ -214,7 +216,7 @@ func (e Endpoint) askChat(ctx context.Context, q Question) (Answer, error) {
 		return Answer{}, err
 	}
 	if len(out.Choices) == 0 {
-		return Answer{}, errors.New("没有回答")
+		return Answer{}, say.Errorf("没有回答")
 	}
 	a, err := Read(q, out.Choices[0].Message.Content)
 	a.Input, a.Output, a.Cached = out.Usage.Input, out.Usage.Output, out.Usage.Details.Cached
@@ -244,7 +246,7 @@ func Read(q Question, reply string) (Answer, error) {
 		Sure   *float64 `json:"sure"`
 	}
 	if from < 0 || to < from || json.Unmarshal([]byte(reply[from:to+1]), &got) != nil {
-		return Answer{}, errors.New("没有按要求回答")
+		return Answer{}, say.Errorf("没有按要求回答")
 	}
 	a := Answer{Choice: got.Choice}
 	if got.Sure != nil {
@@ -255,15 +257,15 @@ func Read(q Question, reply string) (Answer, error) {
 
 func offered(q Question, a Answer) error {
 	if a.Choice == "" {
-		return errors.New("没有选")
+		return say.Errorf("没有选")
 	}
 	for _, o := range q.Options {
 		if o.ID == a.Choice {
 			if a.Sure < 0 || a.Sure > 1 {
-				return errors.New("把握不是 0 到 1 之间的数")
+				return say.Errorf("把握不是 0 到 1 之间的数")
 			}
 			return nil
 		}
 	}
-	return errors.New("选了没给的选项")
+	return say.Errorf("选了没给的选项")
 }

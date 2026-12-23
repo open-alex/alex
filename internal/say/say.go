@@ -30,6 +30,14 @@ var (
 // Use switches the language: "en", or anything else for Chinese.
 func Use(language string) { inEnglish.Store(language == "en") }
 
+// Language is what Use was given: "en", or empty for Chinese.
+func Language() string {
+	if inEnglish.Load() {
+		return "en"
+	}
+	return ""
+}
+
 func in(zh string) string {
 	if inEnglish.Load() {
 		if en := english()[zh]; en != "" {

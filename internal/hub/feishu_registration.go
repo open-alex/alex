@@ -6,7 +6,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
+
 	"fmt"
 	"io"
 	"net/http"
@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
+
 	"rsc.io/qr"
 )
 
@@ -120,7 +122,7 @@ func RenderQRSVG(content string) (string, error) {
 	n := code.Size
 	total := n + quiet*2
 	var b strings.Builder
-	fmt.Fprintf(&b, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" role="img" aria-label="飞书一键创建二维码" shape-rendering="crispEdges">`, total, total)
+	b.WriteString(say.T(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" role="img" aria-label="飞书一键创建二维码" shape-rendering="crispEdges">`, total, total))
 	fmt.Fprintf(&b, `<rect width="%d" height="%d" fill="#ffffff"/>`, total, total)
 	b.WriteString(`<path fill="#171717" d="`)
 	for y := range n {
@@ -261,7 +263,7 @@ func (h *Hub) StartFeishuRegistration(ctx context.Context, botName, brand string
 	brand = normalizeFeishuBrand(brand)
 	botName = strings.TrimSpace(botName)
 	if botName == "" {
-		botName = "Alex 助理"
+		botName = say.T("Alex 助理")
 	}
 	baseURL, larkURL, client := h.feishuRegBases(brand)
 
@@ -272,18 +274,18 @@ func (h *Hub) StartFeishuRegistration(ctx context.Context, botName, brand string
 		"auth_method":       {"client_secret"},
 		"request_user_info": {"open_id"},
 	}, &beginRes); err != nil {
-		return FeishuRegistrationStartView{}, fmt.Errorf("飞书一键创建初始化失败: %w", err)
+		return FeishuRegistrationStartView{}, say.Errorf("飞书一键创建初始化失败: %w", err)
 	}
 	if beginRes.Error != "" {
-		return FeishuRegistrationStartView{}, fmt.Errorf("飞书一键创建返回错误: %s (%s)", beginRes.Error, beginRes.ErrorDescription)
+		return FeishuRegistrationStartView{}, say.Errorf("飞书一键创建返回错误: %s (%s)", beginRes.Error, beginRes.ErrorDescription)
 	}
 	if beginRes.DeviceCode == "" || beginRes.VerificationURIComplete == "" {
-		return FeishuRegistrationStartView{}, errors.New("飞书一键创建返回缺少 device_code 或确认链接")
+		return FeishuRegistrationStartView{}, say.Errorf("飞书一键创建返回缺少 device_code 或确认链接")
 	}
 
 	u, err := url.Parse(beginRes.VerificationURIComplete)
 	if err != nil {
-		return FeishuRegistrationStartView{}, fmt.Errorf("解析确认链接失败: %w", err)
+		return FeishuRegistrationStartView{}, say.Errorf("解析确认链接失败: %w", err)
 	}
 	q := u.Query()
 	q.Set("from", "sdk")
@@ -365,7 +367,7 @@ func (h *Hub) PollFeishuRegistration(ctx context.Context, sessionID string) (Fei
 	h.feishuMgr.mu.Unlock()
 
 	if s == nil {
-		return FeishuRegistrationPollView{Status: "expired", Error: "注册会话不存在或已过期"}, nil
+		return FeishuRegistrationPollView{Status: "expired", Error: say.T("注册会话不存在或已过期")}, nil
 	}
 	if h.now().After(s.expiresAt) {
 		h.feishuMgr.mu.Lock()
@@ -384,7 +386,7 @@ func (h *Hub) PollFeishuRegistration(ctx context.Context, sessionID string) (Fei
 			"action":      {"poll"},
 			"device_code": {s.deviceCode},
 		}, &res); err != nil {
-			return FeishuRegistrationPollView{}, fmt.Errorf("查询飞书创建状态失败: %w", err)
+			return FeishuRegistrationPollView{}, say.Errorf("查询飞书创建状态失败: %w", err)
 		}
 		if res.UserInfo != nil && res.UserInfo.TenantBrand == "lark" && baseURL != s.larkURL && attempt == 0 {
 			baseURL = s.larkURL
@@ -458,7 +460,7 @@ func (h *Hub) PollFeishuRegistration(ctx context.Context, sessionID string) (Fei
 			h.feishuMgr.mu.Unlock()
 			return FeishuRegistrationPollView{Status: "expired"}, nil
 		default:
-			return FeishuRegistrationPollView{}, fmt.Errorf("飞书创建失败: %s (%s)", res.Error, res.ErrorDescription)
+			return FeishuRegistrationPollView{}, say.Errorf("飞书创建失败: %s (%s)", res.Error, res.ErrorDescription)
 		}
 	}
 	return FeishuRegistrationPollView{Status: "pending", IntervalSec: int(s.interval / time.Second)}, nil

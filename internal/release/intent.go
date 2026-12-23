@@ -14,6 +14,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/open-alex/alex/internal/say"
 )
 
 type Intent struct {
@@ -21,6 +23,8 @@ type Intent struct {
 	Commit  string    `json:"commit"`
 	SHA256  string    `json:"sha256"`
 	Created time.Time `json:"created_at"`
+	// The supervisor is a program of its own and speaks as the device did here.
+	Language string `json:"language,omitempty"`
 }
 type Result struct {
 	Intent
@@ -42,7 +46,7 @@ func (r Intent) valid() bool {
 func rootPath(root string) error {
 	real, err := filepath.EvalSymlinks(root)
 	if err != nil || real != root || !filepath.IsAbs(root) || filepath.Base(root) != ".alex-staging" {
-		return fmt.Errorf("仅允许独立演练实例")
+		return say.Errorf("仅允许独立演练实例")
 	}
 	return nil
 }
@@ -110,11 +114,11 @@ func Submit(root, source string, r Intent) error {
 		return err
 	}
 	if !r.valid() {
-		return fmt.Errorf("无效的交付标识")
+		return say.Errorf("无效的交付标识")
 	}
 	actual, err := FileHash(source)
 	if err != nil || actual != r.SHA256 {
-		return fmt.Errorf("交付文件校验失败")
+		return say.Errorf("交付文件校验失败")
 	}
 	dir, err := privateDir(root, "releases", r.Commit, "bin")
 	if err != nil {
@@ -148,7 +152,7 @@ func Submit(root, source string, r Intent) error {
 		}
 	}
 	if got, e := FileHash(target); e != nil || got != r.SHA256 {
-		return fmt.Errorf("目标版本已存在且内容不同")
+		return say.Errorf("目标版本已存在且内容不同")
 	}
 	queue, err := privateDir(root, "upgrades", r.Job)
 	if err != nil {
@@ -158,13 +162,13 @@ func Submit(root, source string, r Intent) error {
 	if prev, e := os.ReadFile(path); e == nil {
 		var old Intent
 		if json.Unmarshal(prev, &old) != nil || old.Job != r.Job || old.Commit != r.Commit || old.SHA256 != r.SHA256 {
-			return fmt.Errorf("重复的交付编号对应不同构建")
+			return say.Errorf("重复的交付编号对应不同构建")
 		}
 		return nil
 	} else if !errors.Is(e, os.ErrNotExist) {
 		return e
 	}
-	r.Created = time.Now().UTC()
+	r.Created, r.Language = time.Now().UTC(), say.Language()
 	return writeJSON(path, r)
 }
 

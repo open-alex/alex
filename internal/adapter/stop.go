@@ -2,7 +2,7 @@ package adapter
 
 import (
 	"context"
-	"errors"
+
 	"fmt"
 	"io"
 	"os"
@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
 )
 
 type stopStep struct {
@@ -59,7 +60,7 @@ func (p *processes) begin(device context.Context) (context.Context, *process, er
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.life.Err() != nil {
-		return nil, nil, errors.New("设备程序正在退出，请稍后再发")
+		return nil, nil, say.Errorf("设备程序正在退出，请稍后再发")
 	}
 	p.running.Add(1)
 	ctx, stop := context.WithCancel(device)

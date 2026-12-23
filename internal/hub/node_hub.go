@@ -40,6 +40,7 @@ func (nc *nodeConn) send(ctx context.Context, msg protocol.WireMessage) error {
 	if msg.JSONRPC == "" {
 		msg.JSONRPC = "2.0"
 	}
+	msg.Language = say.Language()
 	b, err := json.Marshal(msg)
 	if err != nil {
 		return err

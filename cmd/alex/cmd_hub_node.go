@@ -145,6 +145,7 @@ func runHubCmd(ctx context.Context, cfg appConfig, args []string) error {
 			ListenAddrs: boundAddrs,
 			HomeDir:     cfg.Home,
 		})
+		h.Speak(ctx)
 		if _, _, err := h.EnsureDefaults(ctx); err != nil {
 			closeListeners(lns)
 			return err
@@ -203,6 +204,7 @@ func runHubCmd(ctx context.Context, cfg appConfig, args []string) error {
 						Labels:      labels,
 						Harnesses:   nhs,
 						Adapters:    adapters,
+						InHub:       true,
 						RefreshAdapters: func(rctx context.Context) (map[domain.HarnessKind]protocol.HarnessAdapter, []domain.NodeHarness) {
 							return buildAdaptersAndHarnesses(rctx, detectLocalHarnesses(*localHarnesses), exe)
 						},

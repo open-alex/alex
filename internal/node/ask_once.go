@@ -3,8 +3,7 @@ package node
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
+
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +13,7 @@ import (
 	"github.com/open-alex/alex/internal/adapter"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
 )
 
 // Nobody waits longer than this for a sentence to be sorted.
@@ -32,7 +32,7 @@ func (d *Daemon) serveAskOnce(ctx context.Context, c *websocket.Conn, msg protoc
 		cancel()
 	}
 	if err != nil {
-		reply.Error = &protocol.WireError{Code: -32003, Message: err.Error()}
+		reply.Error = wireError(-32003, err)
 	}
 	_ = d.writeWire(ctx, c, reply)
 }
@@ -69,7 +69,7 @@ func (d *Daemon) askOnce(ctx context.Context, q protocol.AskOnceParams) (out pro
 			env, grant, err = alone.managedCodex(p, grant.Work, env)
 			ad = adapter.NewCodexAdapter("", "")
 		default:
-			err = errors.New("这种执行器不能只回答一次，请用 Claude 或 Codex")
+			err = say.Errorf("这种执行器不能只回答一次，请用 Claude 或 Codex")
 		}
 	}
 	if err != nil {
@@ -86,15 +86,15 @@ func (d *Daemon) askOnce(ctx context.Context, q protocol.AskOnceParams) (out pro
 	for {
 		select {
 		case <-ctx.Done():
-			return out, errors.New("没有在时限内回答")
+			return out, say.Errorf("没有在时限内回答")
 		case ev, ok := <-ad.Events():
 			switch {
 			case !ok:
-				return out, errors.New("没回答就退出了")
+				return out, say.Errorf("没回答就退出了")
 			case ev.Kind == "error":
-				return out, fmt.Errorf("执行器报错：%.200s", ev.ErrorMessage)
+				return out, say.Errorf("执行器报错：%.200s", ev.ErrorMessage)
 			case ev.Kind == "tool_started" || ev.Kind == "approval":
-				return out, errors.New("没有直接回答，想用工具")
+				return out, say.Errorf("没有直接回答，想用工具")
 			case ev.Kind == "message":
 				out.Text = strings.TrimSpace(ev.Text)
 			case ev.Kind == "usage":

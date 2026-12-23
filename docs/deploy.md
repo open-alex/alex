@@ -20,7 +20,7 @@
 
 ## 接入设备
 
-在网页「节点」获取一次性配对指令，拿到这台设备自己的凭据后启动：
+在网页「设备」获取一次性配对指令，拿到这台设备自己的凭据后启动：
 
 ```sh
 ./bin/alex node up --name workstation --hub-url https://alex.example.org

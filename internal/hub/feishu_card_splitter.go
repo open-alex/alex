@@ -2,12 +2,14 @@ package hub
 
 import (
 	"encoding/json"
-	"fmt"
+
 	"strings"
 	"unicode/utf8"
 
 	gast "github.com/yuin/goldmark/ast"
 	extast "github.com/yuin/goldmark/extension/ast"
+
+	"github.com/open-alex/alex/internal/say"
 )
 
 type feishuMarkdownBlockKind string
@@ -949,5 +951,5 @@ func buildFeishuMarkdownChunkTitle(baseTitle string, partNumber int) string {
 	if baseTitle == "" || partNumber <= 1 {
 		return baseTitle
 	}
-	return fmt.Sprintf("%s（续 %d）", baseTitle, partNumber)
+	return say.T("%s（续 %d）", baseTitle, partNumber)
 }

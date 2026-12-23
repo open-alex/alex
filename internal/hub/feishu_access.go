@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
 )
 
 // feishuKnowsOwner is false until the owner's account is filled in. The HTTP
@@ -111,7 +112,7 @@ func refusedFeishuDM(h *Hub, cfg domain.FeishuConfig) *FeishuRefusedDM {
 // preview is enough of a message to recognize it by.
 func (ev FeishuInboundEvent) preview() string {
 	if ev.MsgType != "text" && ev.MsgType != "post" {
-		return "[不是文字消息]"
+		return say.T("[不是文字消息]")
 	}
 	return feishuTruncatePlain(feishuMentionPrefixRe.ReplaceAllString(ev.Text, ""), 40)
 }
@@ -139,7 +140,7 @@ func noteClosedGroup(ctx context.Context, h *Hub, cfg domain.FeishuConfig, chatI
 	if told, _ := h.store.GetSystemState(ctx, key); !remind || told != "" || !ok || cfg.OwnerOpenID == "" {
 		return nil
 	}
-	in := FeishuReplyCardInput{ChatType: "p2p", Markdown: feishuGroupLabel(ctx, h, chatID, 0) + "里有人 @ 我。这个群没打开，我没有回答。\n\n要我在这个群里回答，请到网页「渠道」页打开它。同一个群只提醒这一次。"}
+	in := FeishuReplyCardInput{ChatType: "p2p", Markdown: say.T("%s里有人 @ 我。这个群没打开，我没有回答。\n\n要我在这个群里回答，请到网页「渠道」页打开它。同一个群只提醒这一次。", feishuGroupLabel(ctx, h, chatID, 0))}
 	link := FeishuCardLinkOptions{WebBaseURL: h.getPublicHubURL(), Brand: cfg.Brand, LinkOpenMode: feishuLinkOpenSidebarSemi}
 	if link.WebBaseURL != "" {
 		in.WebURL = link.WebBaseURL + "/channels"
@@ -183,9 +184,9 @@ func feishuGroups(ctx context.Context, h *Hub) ([]feishuGroup, error) {
 func feishuGroupLabel(ctx context.Context, h *Hub, chatID string, maxAge time.Duration) string {
 	name := feishuGroupNames(ctx, h, maxAge)[chatID]
 	if name == "" {
-		return "一个群"
+		return say.T("一个群")
 	}
-	return "群「" + feishuPlainInMD(name) + "」"
+	return say.T("群「%s」", feishuPlainInMD(name))
 }
 
 // feishuPlainInMD keeps words written by other people from styling a card or

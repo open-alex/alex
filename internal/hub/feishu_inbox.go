@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
+
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -55,7 +57,7 @@ func (r *feishuReply) answer(ctx context.Context, cfg domain.FeishuConfig, res S
 
 func takeFeishuReply(ctx context.Context, h *Hub, cfg domain.FeishuConfig, ev FeishuInboundEvent) (*feishuReply, error) {
 	if ev.MessageID == "" || ev.ChatID == "" {
-		return nil, errors.New("飞书消息没有编号")
+		return nil, say.Errorf("飞书消息没有编号")
 	}
 	r := replyTo(ctx, h, OutboxPayload{Inbound: true, BotScope: ev.bot.scopeID(), ChatID: ev.ChatID, ChatType: ev.ChatType, FeishuThreadID: ev.ThreadID, ReplyTo: ev.MessageID})
 	r.key = "feishu-reply-" + ev.bot.key(ev.MessageID)
@@ -92,7 +94,7 @@ func (r *feishuReply) follow(ctx context.Context, cfg domain.FeishuConfig, res S
 func (r *feishuReply) say(ctx context.Context, state FeishuTurnState, thread domain.ThreadID, text string, buttons ...map[string]any) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
 	defer cancel()
-	err := errors.New("机器人没有连上")
+	err := say.Errorf("机器人没有连上")
 	if rich, ok := r.client.(FeishuRichClient); ok {
 		r.target.ThreadID = string(thread)
 		err = r.h.feishuLive.DeliverInstantReply(ctx, rich, r.target, state, text, r.key, buttons...)
@@ -104,7 +106,7 @@ func (r *feishuReply) say(ctx context.Context, state FeishuTurnState, thread dom
 	} else {
 		feishuLog("消息 %s 的回复没有送到，稍后再送: %v", r.route.ReplyTo, err)
 		if len(buttons) > 0 { // what is sent later is plain text
-			text += "\n\n到网页首页点选：" + webBase(r.h)
+			text += say.T("\n\n到网页首页点选：%s", webBase(r.h))
 		}
 		r.route.Text = text
 		payload, _ := json.Marshal(r.route)
@@ -120,13 +122,13 @@ func (r *feishuReply) say(ctx context.Context, state FeishuTurnState, thread dom
 func (r *feishuReply) fail(ctx context.Context, cfg domain.FeishuConfig, ev FeishuInboundEvent, res SendResult, cause error) SendResult {
 	feishuLog("消息 %s 没有处理成功: %v", ev.MessageID, cause)
 	if res.StatusText == "" {
-		res.StatusText = "没发出去：" + failureReason(ctx, r.h, cause)
+		res.StatusText = say.T("没发出去：%s", failureReason(ctx, r.h, cause))
 	}
 	if ev.ChatType != "p2p" {
-		reason := feishuGroupLabel(ctx, r.h, ev.ChatID, time.Minute) + "里 @ 我的一条消息没有处理成功：「" + feishuPlainInMD(ev.preview()) + "」\n\n" + res.StatusText
-		res.StatusText = "这条没有处理成功，请稍后再试。"
+		reason := say.T("%s里 @ 我的一条消息没有处理成功：「%s」\n\n%s", feishuGroupLabel(ctx, r.h, ev.ChatID, time.Minute), feishuPlainInMD(ev.preview()), res.StatusText)
+		res.StatusText = say.T("这条没有处理成功，请稍后再试。")
 		if err := r.tellOwner(ctx, cfg, reason); err == nil {
-			res.StatusText = "这条没有处理成功，已转告本人。"
+			res.StatusText = say.T("这条没有处理成功，已转告本人。")
 		} else {
 			feishuLog("没能转告本人: %v", err)
 		}
@@ -139,7 +141,7 @@ func (r *feishuReply) fail(ctx context.Context, cfg domain.FeishuConfig, ev Feis
 func (r *feishuReply) tellOwner(ctx context.Context, cfg domain.FeishuConfig, text string) error {
 	rich, ok := r.client.(FeishuRichClient)
 	if !ok || cfg.OwnerOpenID == "" {
-		return errors.New("没有能私聊本人的机器人")
+		return say.Errorf("没有能私聊本人的机器人")
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
@@ -166,10 +168,10 @@ func closeFeishuTurn(ctx context.Context, h *Hub, thread domain.ThreadID, sessio
 	}
 }
 
-const (
-	feishuNeverStarted       = "Alex 刚才重启，这条没处理完。请再发一次。"
-	feishuResultUnknown      = "没做完就断了，执行结果未确认，不会自动重做。先核对做到了哪一步，要接着做就说「继续」。"
-	feishuGroupResultUnknown = "没做完就断了，执行结果未确认，不会自动重做。要接着做，请再 @ 我说一次。"
+var (
+	feishuNeverStarted       = say.Later("Alex 刚才重启，这条没处理完。请再发一次。")
+	feishuResultUnknown      = say.Later("没做完就断了，执行结果未确认，不会自动重做。先核对做到了哪一步，要接着做就说「继续」。")
+	feishuGroupResultUnknown = say.Later("没做完就断了，执行结果未确认，不会自动重做。要接着做，请再 @ 我说一次。")
 )
 
 // answerCutOff answers what the last run took in and did not finish. Feishu
@@ -199,7 +201,7 @@ func answerCutOff(ctx context.Context, h *Hub) {
 func cutOffAnswer(ctx context.Context, h *Hub, row domain.OutboxEntry, group bool) (string, error) {
 	msg, err := h.store.GetMessageByExternalID(ctx, strings.TrimPrefix(row.IdempotencyKey, "feishu-reply-"))
 	if errors.Is(err, sql.ErrNoRows) {
-		return feishuNeverStarted, nil
+		return say.T(feishuNeverStarted), nil
 	}
 	if err != nil {
 		return "", err
@@ -223,10 +225,10 @@ func cutOffAnswer(ctx context.Context, h *Hub, row domain.OutboxEntry, group boo
 		return "", err
 	}
 	if !handedOver {
-		return feishuNeverStarted, nil
+		return say.T(feishuNeverStarted), nil
 	}
 	if group {
-		return feishuGroupResultUnknown, nil
+		return say.T(feishuGroupResultUnknown), nil
 	}
-	return feishuResultUnknown, nil
+	return say.T(feishuResultUnknown), nil
 }

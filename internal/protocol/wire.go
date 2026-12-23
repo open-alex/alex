@@ -56,6 +56,9 @@ type WireMessage struct {
 	Params  json.RawMessage `json:"params,omitempty"`
 	Result  json.RawMessage `json:"result,omitempty"`
 	Error   *WireError      `json:"error,omitempty"`
+	// Language is the Hub telling the device what to speak to the owner: "en",
+	// or absent for Chinese. An older device does not look at it.
+	Language string `json:"language,omitempty"`
 }
 
 // CodeUnknownRequest answers a method the receiving program does not have.

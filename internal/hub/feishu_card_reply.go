@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/open-alex/alex/internal/say"
 )
 
 // FeishuReplyCardInput configures Schema 2.0 static reply card rendering, AppLink wrapping,
@@ -14,7 +16,6 @@ import (
 type FeishuReplyCardInput struct {
 	Title        string
 	Markdown     string
-	StatusTag    string
 	State        FeishuTurnState
 	ErrorMessage string
 	ThreadID     string
@@ -31,7 +32,6 @@ type feishuReplyCardContext struct {
 	restricted  bool
 	isFailed    bool
 	title       string
-	statusTag   string
 	footerURL   string
 	errorNotice string
 	allowRetry  bool
@@ -123,17 +123,9 @@ func prepareFeishuReplyCardContext(in FeishuReplyCardInput, linkOpts FeishuCardL
 	restricted := isFeishuRestrictedReplyAudience(in)
 	isFailed := in.State == FeishuTurnStateFailed
 	title := strings.TrimSpace(in.Title)
-	statusTag := strings.TrimSpace(in.StatusTag)
 
-	if title != "" && statusTag != "" {
-		suffix := " · " + statusTag
-		if before, ok := strings.CutSuffix(title, suffix); ok {
-			title = strings.TrimSpace(before)
-		}
-	}
 	if restricted {
 		title = scrubFeishuInternalLinks(title, linkOpts.WebBaseURL)
-		statusTag = ""
 	}
 	if title != "" {
 		title = feishuTruncatePlain(stripFeishuInlineMarkdown(title), maxFeishuReplyTitleRunes)
@@ -160,7 +152,6 @@ func prepareFeishuReplyCardContext(in FeishuReplyCardInput, linkOpts FeishuCardL
 		restricted:  restricted,
 		isFailed:    isFailed,
 		title:       title,
-		statusTag:   statusTag,
 		footerURL:   footerURL,
 		errorNotice: errorNotice,
 		allowRetry:  allowRetry,
@@ -179,17 +170,17 @@ func isFeishuRestrictedReplyAudience(in FeishuReplyCardInput) bool {
 func defaultFeishuReplyBody(rc feishuReplyCardContext) string {
 	if rc.isFailed {
 		if rc.restricted {
-			return "当前服务响应异常中断，请稍后重试或联系负责人确认。"
+			return say.T("当前服务响应异常中断，请稍后重试或联系负责人确认。")
 		}
 		if errMsg := strings.TrimSpace(rc.in.ErrorMessage); errMsg != "" {
 			return feishuTruncatePlain(errMsg, 320)
 		}
-		return "执行失败，请稍后重试。"
+		return say.T("执行失败，请稍后重试。")
 	}
 	if rc.in.State == FeishuTurnStateCanceled {
-		return "已停止。"
+		return say.T("已停止。")
 	}
-	return "已完成。"
+	return say.T("已完成。")
 }
 
 func packFeishuSectionsIntoCardsAST(rc feishuReplyCardContext, sections []feishuPlannedSection) (pages [][]feishuPlannedSection, truncated bool) {
@@ -294,12 +285,12 @@ func assembleFeishuReplyCard(rc feishuReplyCardContext, sections []feishuPlanned
 	}
 
 	if truncated {
-		notice := "<font color='grey'>…（内容过长，已节选展示核心部分）</font>"
+		notice := say.T("<font color='grey'>…（内容过长，已节选展示核心部分）</font>")
 		if !rc.restricted {
 			if rc.footerURL != "" {
-				notice = fmt.Sprintf("<font color='grey'>…（内容超过飞书卡片容量上限，已拆分为 %d 张卡片展示前段，完整内容请点击下方查看详情）</font>", pageTotal)
+				notice = say.T("<font color='grey'>…（内容超过飞书卡片容量上限，已拆分为 %d 张卡片展示前段，完整内容请点击下方查看详情）</font>", pageTotal)
 			} else {
-				notice = fmt.Sprintf("<font color='grey'>…（内容超过飞书卡片容量上限，已拆分为 %d 张卡片展示前段）</font>", pageTotal)
+				notice = say.T("<font color='grey'>…（内容超过飞书卡片容量上限，已拆分为 %d 张卡片展示前段）</font>", pageTotal)
 			}
 		}
 		elements = append(elements, map[string]any{
@@ -313,7 +304,7 @@ func assembleFeishuReplyCard(rc feishuReplyCardContext, sections []feishuPlanned
 	if isLast && !rc.restricted && rc.errorNotice != "" {
 		elements = append(elements, map[string]any{
 			"tag":       "markdown",
-			"content":   fmt.Sprintf("<text_tag color='yellow'>错误</text_tag>　%s", feishuEscapeInlineMD(rc.errorNotice)),
+			"content":   say.T("<text_tag color='yellow'>错误</text_tag>\u3000%s", feishuEscapeInlineMD(rc.errorNotice)),
 			"text_size": "x-small",
 			"margin":    "6px 0px 0px 0px",
 		})
@@ -327,7 +318,7 @@ func assembleFeishuReplyCard(rc feishuReplyCardContext, sections []feishuPlanned
 		elements = append(elements, map[string]any{
 			"tag":        "markdown",
 			"element_id": "reply_footer",
-			"content":    fmt.Sprintf("<font color='grey'>[查看详情](%s)</font>", rc.footerURL),
+			"content":    say.T("<font color='grey'>[查看详情](%s)</font>", rc.footerURL),
 			"text_align": "right",
 			"text_size":  "x-small",
 			"margin":     "6px 0px 0px 0px",
@@ -361,9 +352,9 @@ func buildFeishuReplyHeaderElement(rc feishuReplyCardContext, pageNum, pageTotal
 	}
 
 	if rc.isFailed && isFirst {
-		tagText := "执行失败"
+		tagText := say.T("执行失败")
 		if rc.restricted {
-			tagText = "暂未完成"
+			tagText = say.T("暂未完成")
 		}
 		headerParts := []string{fmt.Sprintf("<text_tag color='yellow'>%s</text_tag>", tagText)}
 		if rc.title != "" {
@@ -382,7 +373,7 @@ func buildFeishuReplyHeaderElement(rc feishuReplyCardContext, pageNum, pageTotal
 			retryBtn := map[string]any{
 				"tag":        "button",
 				"element_id": "reply_retry",
-				"text":       map[string]any{"tag": "plain_text", "content": "重试"},
+				"text":       map[string]any{"tag": "plain_text", "content": say.T("重试")},
 				"type":       "primary",
 				"size":       "small",
 				"margin":     "0px",
@@ -421,7 +412,7 @@ func buildFeishuReplyHeaderElement(rc feishuReplyCardContext, pageNum, pageTotal
 		return headerMD
 	}
 
-	if rc.title == "" && (rc.statusTag == "" || !isFirst) && pageTotal <= 1 {
+	if rc.title == "" && pageTotal <= 1 {
 		return nil
 	}
 
@@ -429,14 +420,11 @@ func buildFeishuReplyHeaderElement(rc feishuReplyCardContext, pageNum, pageTotal
 	if rc.title != "" {
 		parts = append(parts, fmt.Sprintf("**%s**", feishuEscapeInlineMD(feishuTruncatePlain(rc.title, 72))))
 	}
-	if isFirst && rc.statusTag != "" {
-		parts = append(parts, fmt.Sprintf("<text_tag color='%s'>%s</text_tag>", feishuReplyStatusTagColor(rc.statusTag), feishuEscapeInlineMD(feishuTruncatePlain(rc.statusTag, 20))))
-	}
 	if pageSuffix != "" {
 		parts = append(parts, pageSuffix)
 	}
 	textSize := "normal_v2"
-	if rc.title == "" && rc.statusTag == "" {
+	if rc.title == "" {
 		textSize = "x-small"
 	}
 	return map[string]any{
@@ -447,28 +435,15 @@ func buildFeishuReplyHeaderElement(rc feishuReplyCardContext, pageNum, pageTotal
 	}
 }
 
-func feishuReplyStatusTagColor(label string) string {
-	switch strings.TrimSpace(label) {
-	case "已完成":
-		return "green"
-	case "待确认", "待决策":
-		return "wathet"
-	case "执行失败", "暂未完成":
-		return "yellow"
-	default:
-		return "neutral"
-	}
-}
-
 func buildFeishuReplyCardSummary(rc feishuReplyCardContext, sections []feishuPlannedSection, pageNum, pageTotal int, isFirst bool) string {
 	prefix := ""
 	if rc.title != "" {
 		prefix = rc.title
 	} else if rc.isFailed && isFirst {
 		if rc.restricted {
-			prefix = "暂未完成"
+			prefix = say.T("暂未完成")
 		} else {
-			prefix = "执行失败"
+			prefix = say.T("执行失败")
 		}
 	}
 	snippet := ""
@@ -478,13 +453,13 @@ func buildFeishuReplyCardSummary(rc feishuReplyCardContext, sections []feishuPla
 	var base string
 	switch {
 	case prefix != "" && snippet != "":
-		base = prefix + "：" + snippet
+		base = say.T("%s：%s", prefix, snippet)
 	case prefix != "":
 		base = prefix
 	case snippet != "":
 		base = snippet
 	default:
-		base = "Alex 回复"
+		base = say.T("Alex 回复")
 	}
 	if pageTotal > 1 {
 		return feishuTruncatePlain(fmt.Sprintf("(%d/%d) %s", pageNum, pageTotal, base), 96)
@@ -499,13 +474,13 @@ func BuildFeishuTestCard(botName, webURL, brand string) map[string]any {
 	elements := []map[string]any{
 		{
 			"tag":       "markdown",
-			"content":   fmt.Sprintf("**%s**  <text_tag color='green'>已连接</text_tag>", feishuEscapeInlineMD(displayBot)),
+			"content":   say.T("**%s**  <text_tag color='green'>已连接</text_tag>", feishuEscapeInlineMD(displayBot)),
 			"text_size": "normal_v2",
 			"margin":    "0px",
 		},
 		{
 			"tag":       "markdown",
-			"content":   "流式过程卡片与交互审批已就绪。现在可以直接发送消息开始协作。",
+			"content":   say.T("流式过程卡片与交互审批已就绪。现在可以直接发送消息开始协作。"),
 			"text_size": "normal_v2",
 			"margin":    "6px 0px 0px 0px",
 		},
@@ -515,7 +490,7 @@ func BuildFeishuTestCard(botName, webURL, brand string) map[string]any {
 	if trimmed := strings.TrimSpace(webURL); trimmed != "" {
 		wrappedURL = wrapFeishuAppLink(trimmed, trimmed, brand, feishuLinkOpenSidebarSemi)
 	}
-	elements = append(elements, buildFeishuCompactFooter("Schema 2.0 测试卡片", wrappedURL))
+	elements = append(elements, buildFeishuCompactFooter(say.T("Schema 2.0 测试卡片"), wrappedURL))
 
 	return map[string]any{
 		"schema": "2.0",
@@ -523,7 +498,7 @@ func BuildFeishuTestCard(botName, webURL, brand string) map[string]any {
 			"update_multi": true,
 			"width_mode":   "default",
 			"summary": map[string]any{
-				"content": displayBot + " · 连接测试成功",
+				"content": say.T("%s · 连接测试成功", displayBot),
 			},
 		},
 		"body": map[string]any{

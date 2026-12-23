@@ -9,12 +9,16 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
 )
 
 // Vault manages AES-256-GCM encrypted secrets stored inside SQLite `vault_secrets`,
@@ -218,13 +222,18 @@ func Restore(ctx context.Context, backupPath, targetDBPath string) (*Store, erro
 	defer func() { _ = tx.Rollback() }()
 
 	doneAt := time.Now().UTC().Format(time.RFC3339Nano)
+	var config string // no row before the owner chose anything
+	_ = tx.QueryRowContext(ctx, `SELECT value FROM system_state WHERE key='runtime_config'`).Scan(&config)
+	var chosen domain.RuntimeConfig
+	_ = json.Unmarshal([]byte(config), &chosen)
+	say.Use(chosen.Language)
 	stmts := []struct {
 		q    string
 		args []any
 	}{
 		{q: `UPDATE triggers SET paused_by_restore = 1, enabled = 0`},
 		{q: `UPDATE projects SET policy_json=''`},
-		{q: `UPDATE mission_workspace SET control_json=json_set(control_json,'$.phase','review','$.asked',json('true'),'$.detail','从备份恢复，请核对工作位置与执行结果','$.wait_id','') WHERE control_json<>''`},
+		{q: `UPDATE mission_workspace SET control_json=json_set(control_json,'$.phase','review','$.asked',json('true'),'$.detail',?,'$.wait_id','') WHERE control_json<>''`, args: []any{say.T("从备份恢复，请核对工作位置与执行结果")}},
 		{q: `UPDATE outbox SET status = 'needs_review' WHERE status = 'pending'`},
 		{q: `DELETE FROM system_state WHERE key='owner_notices_since'`}, // what the backup left behind is not news
 		{q: `UPDATE sessions SET status = 'outcome_unknown' WHERE status IN ('starting', 'running', 'waiting_approval')`},

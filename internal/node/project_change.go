@@ -2,11 +2,12 @@ package node
 
 import (
 	"context"
-	"fmt"
+
 	"path/filepath"
 	"strings"
 
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
 )
 
 func rev(ctx context.Context, repo, ref string) (string, error) {
@@ -67,7 +68,7 @@ func (d *Daemon) completePayload(ctx context.Context, sid string, change *protoc
 	updated.After = after
 	head, e := rev(ctx, change.Repository, "HEAD")
 	if err != nil || e != nil || head != change.Base || currentBranch(ctx, change.Repository) != change.Branch {
-		updated.Conflict = "执行期间分支或提交已变化，请先核对实际产出"
+		updated.Conflict = say.T("执行期间分支或提交已变化，请先核对实际产出")
 	}
 	out["project_change"] = updated
 	return out
@@ -76,7 +77,7 @@ func (d *Daemon) completePayload(ctx context.Context, sid string, change *protoc
 func cleanIndex(ctx context.Context, c protocol.ProjectChange) error {
 	current, err := rev(ctx, c.Repository, "HEAD")
 	if err != nil || current != c.Base || currentBranch(ctx, c.Repository) != c.Branch {
-		return fmt.Errorf("项目分支或 HEAD 已变化")
+		return say.Errorf("项目分支或 HEAD 已变化")
 	}
 	base, err := rev(ctx, c.Repository, c.Base+"^{tree}")
 	if err != nil {
@@ -84,7 +85,7 @@ func cleanIndex(ctx context.Context, c protocol.ProjectChange) error {
 	}
 	tree, err := gitRun(ctx, c.Repository, "write-tree")
 	if err != nil || strings.TrimSpace(tree) != base {
-		return fmt.Errorf("暂存区已有改动，不自动纳入")
+		return say.Errorf("暂存区已有改动，不自动纳入")
 	}
 	return nil
 }
@@ -100,14 +101,14 @@ func reviewPaths(ctx context.Context, change protocol.ProjectChange) error {
 	for i := 0; i+1 < len(fields); i += 2 {
 		meta, path := strings.Fields(fields[i]), fields[i+1]
 		if len(meta) < 5 {
-			return fmt.Errorf("无法核对改动类型")
+			return say.Errorf("无法核对改动类型")
 		}
 		if meta[4] == "D" || meta[4] == "T" || meta[1] == "120000" || meta[1] == "160000" {
-			return fmt.Errorf("删除或特殊文件改动需先确认")
+			return say.Errorf("删除或特殊文件改动需先确认")
 		}
 		file := strings.ToLower(filepath.Base(path))
 		if strings.HasPrefix(file, ".env") || strings.HasSuffix(file, ".pem") || strings.HasSuffix(file, ".key") || file == "credentials" || file == "id_rsa" || file == "id_ed25519" || file == ".gitmodules" || strings.HasPrefix(path, ".codex/") || strings.HasPrefix(path, ".claude/") {
-			return fmt.Errorf("改动涉及敏感文件，请人工核对")
+			return say.Errorf("改动涉及敏感文件，请人工核对")
 		}
 	}
 	return nil

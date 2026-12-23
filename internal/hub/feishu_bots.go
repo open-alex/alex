@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
 )
 
 // Additional applications are opt-in at the operator's home. A persona name
@@ -79,7 +80,7 @@ func (h *Hub) startExtraBots(ctx context.Context, primary domain.FeishuConfig) {
 		h.feishuMgr.mu.Lock()
 		defer h.feishuMgr.mu.Unlock()
 		if ctx.Err() == nil {
-			h.feishuMgr.botProblem = "部分机器人未启动，请核对本机应用、角色和保险库引用"
+			h.feishuMgr.botProblem = say.T("部分机器人未启动，请核对本机应用、角色和保险库引用")
 		}
 	}
 	if e != nil || len(data) > 65536 || !json.Valid(data) || dec.Decode(&defs) != nil || len(defs) > 8 {

@@ -14,6 +14,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
 )
 
 // Stay inside an authorized root. No hooks, config parsing, remotes or Git
@@ -28,11 +29,11 @@ func scanRepositories(ctx context.Context, nodeDir, chosen string) (protocol.Rep
 		chosen = roots[0]
 	}
 	if !filepath.IsAbs(chosen) || filepath.Clean(chosen) != chosen || chosen == string(filepath.Separator) {
-		return out, errors.New("请选择已授权的子目录")
+		return out, say.Errorf("请选择已授权的子目录")
 	}
 	resolved, e := filepath.EvalSymlinks(chosen)
 	if e != nil || resolved != chosen || withinProjectRoot(roots, resolved) == "" {
-		return out, errors.New("目录不可用或不在授权范围内")
+		return out, say.Errorf("目录不可用或不在授权范围内")
 	}
 	out.Root = resolved
 	base, e := os.OpenRoot(resolved)
@@ -129,9 +130,9 @@ func (d *Daemon) serveRepoScan(ctx context.Context, c *websocket.Conn, msg proto
 	var q protocol.RepoScanRequest
 	reply := protocol.WireMessage{ID: msg.ID}
 	if json.Unmarshal(msg.Params, &q) != nil {
-		reply.Error = &protocol.WireError{Code: -32602, Message: "扫描请求无效"}
+		reply.Error = wireError(-32602, say.Errorf("扫描请求无效"))
 	} else if result, err := scanRepositories(ctx, d.cfg.NodeDir, q.Root); err != nil {
-		reply.Error = &protocol.WireError{Code: -32003, Message: err.Error()}
+		reply.Error = wireError(-32003, err)
 	} else {
 		reply.Result, _ = json.Marshal(result)
 	}

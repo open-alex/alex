@@ -13,6 +13,8 @@ import (
 	"time"
 
 	_ "modernc.org/sqlite"
+
+	"github.com/open-alex/alex/internal/say"
 )
 
 // Driver belongs to the supervisor process. It is never called by a model
@@ -66,6 +68,7 @@ func (s Supervisor) Tick(ctx context.Context) error {
 		if e != nil || json.Unmarshal(data, &req) != nil || !req.valid() || req.Job != entry.Name() {
 			return fmt.Errorf("invalid intent in %s", entry.Name())
 		}
+		say.Use(req.Language)
 		return s.process(ctx, folder, req)
 	}
 	return nil
@@ -94,7 +97,7 @@ func (s Supervisor) point(target string) error {
 
 func validateDB(ctx context.Context, path string, snapshot string) error {
 	if real, err := filepath.EvalSymlinks(path); err != nil || real != path {
-		return fmt.Errorf("数据库不在已登记的位置")
+		return say.Errorf("数据库不在已登记的位置")
 	}
 	u := url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro"}
 	db, err := sql.Open("sqlite", u.String())
@@ -104,7 +107,7 @@ func validateDB(ctx context.Context, path string, snapshot string) error {
 	defer func() { _ = db.Close() }()
 	var result string
 	if err = db.QueryRowContext(ctx, "PRAGMA quick_check").Scan(&result); err != nil || result != "ok" {
-		return fmt.Errorf("数据库完整性检查失败")
+		return say.Errorf("数据库完整性检查失败")
 	}
 	if snapshot != "" {
 		if _, err = db.ExecContext(ctx, "VACUUM INTO ?", snapshot); err != nil {
@@ -140,7 +143,7 @@ func (s Supervisor) process(ctx context.Context, folder string, req Intent) erro
 	installed := filepath.Join(s.Root, next, "bin", "alex")
 	current, err := os.Readlink(filepath.Join(s.Root, "current"))
 	if err != nil || !oldTargetPattern.MatchString(current) {
-		return fmt.Errorf("无法核实当前演练版本")
+		return say.Errorf("无法核实当前演练版本")
 	}
 	mark := func(phase string) error { state.Phase = phase; return writeJSON(marker, state) }
 	restore := func(reason string) error {
@@ -185,29 +188,29 @@ func (s Supervisor) process(ctx context.Context, folder string, req Intent) erro
 			return err
 		}
 		if err := s.health(recovery, strings.TrimPrefix(state.Previous, "releases/")); err != nil {
-			return fmt.Errorf("旧版回读失败: %w", err)
+			return say.Errorf("旧版回读失败: %w", err)
 		}
-		return done(false, true, reason+"。已恢复并回读旧版，切换期间未确认的数据保留在升级记录旁。")
+		return done(false, true, say.T("%s。已恢复并回读旧版，切换期间未确认的数据保留在升级记录旁。", reason))
 	}
 	if b, e := os.ReadFile(marker); e == nil {
 		if json.Unmarshal(b, &state) != nil || !oldTargetPattern.MatchString(state.Previous) {
-			return fmt.Errorf("切换日志无效")
+			return say.Errorf("切换日志无效")
 		}
 		if state.Phase == "switching" && current == next && s.health(ctx, req.Commit) == nil {
-			return done(true, false, "看护进程恢复后已核对目标提交和在线节点")
+			return done(true, false, say.T("看护进程恢复后已核对目标提交和在线设备"))
 		}
-		return restore("上次切换没有完整回执")
+		return restore(say.T("上次切换没有完整回执"))
 	} else if !errors.Is(e, os.ErrNotExist) {
 		return e
 	}
 	if got, e := FileHash(installed); e != nil || got != req.SHA256 {
-		return done(false, false, "候选构建校验失败，未切换")
+		return done(false, false, say.T("候选构建校验失败，未切换"))
 	}
 	if current == next {
 		if err = s.health(ctx, req.Commit); err != nil {
 			return err
 		}
-		return done(true, false, "目标版本已在线，回读通过")
+		return done(true, false, say.T("目标版本已在线，回读通过"))
 	}
 	available, err := s.Services.Idle(ctx)
 	if err != nil || !available {
@@ -219,22 +222,22 @@ func (s Supervisor) process(ctx context.Context, folder string, req Intent) erro
 		return err
 	}
 	if err = s.Services.Stop(ctx); err != nil {
-		return restore("服务未正常停止")
+		return restore(say.T("服务未正常停止"))
 	}
 	if err = validateDB(ctx, db, snapshot); err != nil {
-		return restore("无法取得一致的数据库快照")
+		return restore(say.T("无法取得一致的数据库快照"))
 	}
 	if err = mark("switching"); err != nil {
-		return restore("写切换记录失败")
+		return restore(say.T("写切换记录失败"))
 	}
 	if err = s.point(next); err != nil {
-		return restore("切换版本失败")
+		return restore(say.T("切换版本失败"))
 	}
 	if err = s.Services.Start(ctx); err != nil {
-		return restore("新版启动失败")
+		return restore(say.T("新版启动失败"))
 	}
 	if err = s.health(ctx, req.Commit); err != nil {
-		return restore("新版健康检查未通过")
+		return restore(say.T("新版健康检查未通过"))
 	}
-	return done(true, false, "演练站已切换到 "+req.Commit[:9]+"，健康、运行提交和在线节点回读通过")
+	return done(true, false, say.T("演练站已切换到 %s，健康、运行提交和在线设备回读通过", req.Commit[:9]))
 }

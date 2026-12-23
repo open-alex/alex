@@ -2,7 +2,7 @@ package node
 
 import (
 	"errors"
-	"fmt"
+
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,6 +10,8 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
+
 	"github.com/pelletier/go-toml/v2"
 )
 
@@ -25,7 +27,7 @@ func codexConnection(source string) ([]byte, error) {
 	}
 	var config map[string]any
 	if toml.Unmarshal(raw, &config) != nil {
-		return nil, fmt.Errorf("无法解析本机 Codex 连接配置")
+		return nil, say.Errorf("无法解析本机 Codex 连接配置")
 	}
 	out := map[string]any{"check_for_update_on_startup": false}
 	for _, k := range []string{"model", "model_provider", "forced_login_method", "forced_chatgpt_workspace_id", "chatgpt_base_url", "openai_base_url", "cli_auth_credentials_store"} {
@@ -53,11 +55,11 @@ func managedDir(path string) error {
 	}
 	actual, err := filepath.EvalSymlinks(path)
 	if err != nil || actual != path || strings.ContainsAny(path, "*?[]\r\n") {
-		return errors.New("托管目录无效")
+		return say.Errorf("托管目录无效")
 	}
 	st, err := os.Stat(path)
 	if err != nil || st.Mode().Perm()&0077 != 0 {
-		return errors.New("托管目录权限过宽")
+		return say.Errorf("托管目录权限过宽")
 	}
 	return nil
 }
@@ -77,7 +79,7 @@ func managedFile(name string, content []byte) error {
 
 func (d *Daemon) managedCodex(p protocol.DispatchCommandParams, cwd string, env []string) ([]string, *protocol.WorkspaceGrant, error) {
 	if d.grant == nil || p.Harness != domain.HarnessCodex || p.SessionID == "" || p.SkillDigest != protocol.SkillDigest(p.Skills) {
-		return nil, nil, errors.New("节点无法核对托管能力版本")
+		return nil, nil, say.Errorf("设备无法核对托管能力版本")
 	}
 	base, err := filepath.EvalSymlinks(d.cfg.NodeDir)
 	if err != nil {
@@ -96,7 +98,7 @@ func (d *Daemon) managedCodex(p protocol.DispatchCommandParams, cwd string, env 
 		for _, name := range []string{"AGENTS.md", "AGENTS.override.md", ".agents", "hooks.json", "plugins"} {
 			file := filepath.Join(dir, name)
 			if _, e := os.Lstat(file); !errors.Is(e, os.ErrNotExist) {
-				return nil, nil, errors.New("托管环境包含未授权的配置")
+				return nil, nil, say.Errorf("托管环境包含未授权的配置")
 			}
 		}
 	}
@@ -108,7 +110,7 @@ func (d *Daemon) managedCodex(p protocol.DispatchCommandParams, cwd string, env 
 		}
 		for _, name := range blocked {
 			if _, e := os.Lstat(filepath.Join(cwd, name)); !errors.Is(e, os.ErrNotExist) {
-				return nil, nil, fmt.Errorf("目录存在未纳管的配置 %s，请先核对项目范围", name)
+				return nil, nil, say.Errorf("目录存在未纳管的配置 %s，请先核对项目范围", name)
 			}
 		}
 	}
@@ -121,7 +123,7 @@ func (d *Daemon) managedCodex(p protocol.DispatchCommandParams, cwd string, env 
 		source = filepath.Join(host, ".codex")
 	}
 	if !filepath.IsAbs(source) {
-		return nil, nil, errors.New("本机 Codex 登录目录无效")
+		return nil, nil, say.Errorf("本机 Codex 登录目录无效")
 	}
 	config, err := codexConnection(source)
 	if err != nil {
@@ -140,12 +142,12 @@ func (d *Daemon) managedCodex(p protocol.DispatchCommandParams, cwd string, env 
 				return nil, nil, e
 			}
 		} else if e != nil || old != auth {
-			return nil, nil, errors.New("托管登录来源已变化，请重新建立会话")
+			return nil, nil, say.Errorf("托管登录来源已变化，请重新建立会话")
 		}
 	}
 	if _, e := os.Stat(auth); e != nil {
 		if _, existsErr := os.Lstat(target); existsErr == nil {
-			return nil, nil, errors.New("本机登录已失效，请重新登录")
+			return nil, nil, say.Errorf("本机登录已失效，请重新登录")
 		}
 	}
 	grant := *d.grant
@@ -160,7 +162,7 @@ func (d *Daemon) managedCodex(p protocol.DispatchCommandParams, cwd string, env 
 		extra, _ := protocol.CheckSkillFiles(s.Files)
 		size += len(s.Markdown()) + extra
 		if !s.Valid() || names[s.Name] || size > protocol.MaxBundleBytes {
-			return nil, nil, errors.New("技能清单无效或超过上限")
+			return nil, nil, say.Errorf("技能清单无效或超过上限")
 		}
 		names[s.Name] = true
 		dir := filepath.Join(skills, s.Name)
@@ -173,7 +175,7 @@ func (d *Daemon) managedCodex(p protocol.DispatchCommandParams, cwd string, env 
 		}
 		raw, e := os.ReadFile(file)
 		if e != nil || string(raw) != s.Markdown() {
-			return nil, nil, errors.New("技能文件核对失败")
+			return nil, nil, say.Errorf("技能文件核对失败")
 		}
 		grant.ReadOnly = append(grant.ReadOnly, file)
 		for rel, value := range s.Files {
@@ -186,7 +188,7 @@ func (d *Daemon) managedCodex(p protocol.DispatchCommandParams, cwd string, env 
 			}
 			read, e := os.ReadFile(dest)
 			if e != nil || string(read) != value {
-				return nil, nil, errors.New("技能资源核对失败")
+				return nil, nil, say.Errorf("技能资源核对失败")
 			}
 			grant.ReadOnly = append(grant.ReadOnly, dest)
 		}
@@ -197,7 +199,7 @@ func (d *Daemon) managedCodex(p protocol.DispatchCommandParams, cwd string, env 
 	}
 	for _, entry := range entries {
 		if entry.Name() != ".system" && !names[entry.Name()] {
-			return nil, nil, errors.New("托管环境含未登记技能")
+			return nil, nil, say.Errorf("托管环境含未登记技能")
 		}
 	}
 	clean := make([]string, 0, len(env))
@@ -216,7 +218,7 @@ func (d *Daemon) managedCodex(p protocol.DispatchCommandParams, cwd string, env 
 // is text-only. Neither adapter should discover the user's skills or hooks.
 func (d *Daemon) managedText(p *protocol.DispatchCommandParams, env []string) ([]string, error) {
 	if d.grant == nil || p.SkillDigest != protocol.SkillDigest(p.Skills) || p.SessionID == "" {
-		return nil, errors.New("托管配置不匹配")
+		return nil, say.Errorf("托管配置不匹配")
 	}
 	base, err := filepath.EvalSymlinks(d.cfg.NodeDir)
 	if err != nil {
@@ -253,10 +255,10 @@ func (d *Daemon) managedText(p *protocol.DispatchCommandParams, env []string) ([
 		variable = "PI_CODING_AGENT_DIR"
 		login = []string{"auth.json", "models.json"}
 	default:
-		return nil, errors.New("当前执行器不支持受管能力")
+		return nil, say.Errorf("当前执行器不支持受管能力")
 	}
 	if !filepath.IsAbs(from) {
-		return nil, errors.New("登录来源必须是绝对目录")
+		return nil, say.Errorf("登录来源必须是绝对目录")
 	}
 	for _, f := range login {
 		src, dest := filepath.Join(from, f), filepath.Join(state, f)
@@ -266,7 +268,7 @@ func (d *Daemon) managedText(p *protocol.DispatchCommandParams, env []string) ([
 					return nil, err
 				}
 			} else if e != nil || prev != src {
-				return nil, errors.New("登录来源不匹配")
+				return nil, say.Errorf("登录来源不匹配")
 			}
 		}
 	}
@@ -285,11 +287,11 @@ func (d *Daemon) managedText(p *protocol.DispatchCommandParams, env []string) ([
 	var instructions strings.Builder
 	for _, skill := range p.Skills {
 		if !skill.Valid() || len(skill.Files) > 0 {
-			return nil, errors.New("该执行器仅支持纯文字技能，请选用受管 Codex")
+			return nil, say.Errorf("该执行器仅支持纯文字技能，请选用受管 Codex")
 		}
 		instructions.WriteString("\n\n[已授权的操作规程]\n" + skill.Markdown())
 		if instructions.Len() > 128<<10 {
-			return nil, errors.New("操作规程超过执行器上下文限制")
+			return nil, say.Errorf("操作规程超过执行器上下文限制")
 		}
 	}
 	p.PrefixBlock += instructions.String()

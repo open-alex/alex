@@ -3,7 +3,7 @@ package hub
 import (
 	"cmp"
 	"context"
-	"fmt"
+
 	"strings"
 	"time"
 	"unicode"
@@ -14,6 +14,7 @@ import (
 	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
 )
 
 const newTopicKey = "feishu-new-topic:"
@@ -65,7 +66,7 @@ func (r *feishuReply) ask(ctx context.Context, q *RouteQuestion) {
 	}
 	text := q.Text
 	if _, rich := r.client.(FeishuRichClient); !rich {
-		text += "\n\n到网页首页点选：" + webBase(r.h)
+		text += say.T("\n\n到网页首页点选：%s", webBase(r.h))
 	}
 	r.say(ctx, FeishuTurnStateCompleted, "", text, buttons...)
 }
@@ -106,9 +107,9 @@ func routeFromCard(ctx context.Context, h *Hub, event *callback.CardActionTrigge
 		}
 	}
 	if label == "" || w.Feishu == nil {
-		return toast("error", "没有这个选项")
+		return toast("error", say.T("没有这个选项"))
 	}
-	card := BuildFeishuReplyCards(FeishuReplyCardInput{ChatType: "p2p", Markdown: "你选了：" + label}, FeishuCardLinkOptions{WebBaseURL: webBase(h), Brand: cfg.Brand})[0]
+	card := BuildFeishuReplyCards(FeishuReplyCardInput{ChatType: "p2p", Markdown: say.T("你选了：%s", label)}, FeishuCardLinkOptions{WebBaseURL: webBase(h), Brand: cfg.Brand})[0]
 	ctx = context.WithoutCancel(ctx)
 	done := make(chan error, 1)
 	go func() {
@@ -135,12 +136,12 @@ func routeFromCard(ctx context.Context, h *Hub, event *callback.CardActionTrigge
 		defer cancel()
 		text := ""
 		if err := <-done; err != nil {
-			text = fmt.Sprintf("「%s」没办成：%s", label, failureReason(ctx, h, err))
+			text = say.T("「%s」没办成：%s", label, failureReason(ctx, h, err))
 			card = BuildFeishuReplyCards(FeishuReplyCardInput{ChatType: "p2p", Markdown: text}, FeishuCardLinkOptions{WebBaseURL: webBase(h), Brand: cfg.Brand})[0]
 		}
 		if rich, ok := h.getFeishuClient(ctx).(FeishuRichClient); ok && event.Event.Context != nil {
 			_ = rich.PatchCard(ctx, event.Event.Context.OpenMessageID, card)
 		}
 	}()
-	return toast("info", "正在处理，稍等")
+	return toast("info", say.T("正在处理，稍等"))
 }

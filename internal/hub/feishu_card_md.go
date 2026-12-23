@@ -13,6 +13,8 @@ import (
 	"github.com/yuin/goldmark/extension"
 	extast "github.com/yuin/goldmark/extension/ast"
 	"github.com/yuin/goldmark/text"
+
+	"github.com/open-alex/alex/internal/say"
 )
 
 const (
@@ -26,8 +28,6 @@ const (
 
 	feishuDefaultAppLinkWindowWidth  = 1180
 	feishuDefaultAppLinkWindowHeight = 800
-
-	feishuDefaultMarkdownTruncationNotice = "\n\n<font color='grey'>…（内容较长，完整结果请点击下方查看详情）</font>"
 )
 
 var (
@@ -195,12 +195,12 @@ func scrubFeishuURLText(textVal, webBaseURL string) string {
 			}
 		}
 		if isFeishuInternalLink(raw, webBaseURL) {
-			return "〔内部链接〕"
+			return say.T("〔内部链接〕")
 		}
 		return raw
 	})
 	for {
-		next := feishuBareRoutePattern.ReplaceAllString(scrubbed, "${1}〔内部链接〕${3}")
+		next := feishuBareRoutePattern.ReplaceAllString(scrubbed, say.T("${1}〔内部链接〕${3}"))
 		if next == scrubbed {
 			return scrubbed
 		}
@@ -444,7 +444,7 @@ func renderFeishuDegradedTable(src []byte, tbl *extast.Table, linePrefix string)
 		if len(row) == 1 {
 			val := row[0]
 			if len(headers) > 0 && headers[0] != "" {
-				fmt.Fprintf(&b, "**%s**：%s", stripFeishuBoldDelimiters(headers[0]), val)
+				b.WriteString(say.T("**%s**：%s", stripFeishuBoldDelimiters(headers[0]), val))
 			} else {
 				b.WriteString(val)
 			}
@@ -453,7 +453,7 @@ func renderFeishuDegradedTable(src []byte, tbl *extast.Table, linePrefix string)
 
 		lead := row[0]
 		if lead == "" {
-			lead = fmt.Sprintf("第 %d 项", rowIdx+1)
+			lead = say.T("第 %d 项", rowIdx+1)
 		}
 		if strings.HasPrefix(lead, "**") && strings.HasSuffix(lead, "**") && len(lead) > 4 {
 			b.WriteString(lead)
@@ -478,8 +478,8 @@ func renderFeishuDegradedTable(src []byte, tbl *extast.Table, linePrefix string)
 			}
 		}
 		if len(kvParts) > 0 {
-			b.WriteString("：")
-			b.WriteString(strings.Join(kvParts, "；"))
+			b.WriteString(say.T("："))
+			b.WriteString(strings.Join(kvParts, say.T("；")))
 		}
 	}
 	return b.String()
@@ -717,12 +717,12 @@ func tryRewriteFeishuInlineImage(line string, bangIdx int, opts feishuCardMDOpti
 			return line[bangIdx:endIdx], endIdx, true
 		}
 		// Feishu refuses the whole card for a picture it does not host.
-		return "图片：" + strings.TrimSpace(alt) + " `" + feishuSanitizeInlineCode(feishuTruncatePlain(dest, 160)) + "`", endIdx, true
+		return say.T("图片：%s `%s`", strings.TrimSpace(alt), feishuSanitizeInlineCode(feishuTruncatePlain(dest, 160))), endIdx, true
 	}
 	cleanAlt := strings.TrimSpace(alt)
-	linkLabel := "查看图片"
+	linkLabel := say.T("查看图片")
 	if cleanAlt != "" {
-		linkLabel = "查看图片：" + cleanAlt
+		linkLabel = say.T("查看图片：%s", cleanAlt)
 	}
 	targetURL := dest
 	if opts.WrapLink != nil {
@@ -784,7 +784,7 @@ func truncateFeishuMarkdown(md string, maxRunes int, notice string) (string, boo
 	prefix := strings.TrimRight(string(runes[:cut]), " \t\n")
 	prefix = closeMarkdownFences(prefix)
 	if notice == "" {
-		notice = feishuDefaultMarkdownTruncationNotice
+		notice = say.T("\n\n<font color='grey'>…（内容较长，完整结果请点击下方查看详情）</font>")
 	}
 	return prefix + notice, true
 }

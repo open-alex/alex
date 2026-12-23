@@ -42,7 +42,7 @@ python3 scripts/release.py --site SITE.json --evidence EVIDENCE_DIR apply
 - 某个服务的 plist 没写 `ALEX_HOME`，或者和登记的 `home` 不同。换上去会打开另一个库。
 - 命令是从正式站自己的对话里发起的。停服务会把它一起停掉。
 
-正式站换好后更新 `remotes`。某台设备关机、休眠、还有事在跑，或者它的服务没写 `ALEX_HOME`，只会说明它没有更新，不影响正式站；之后再跑一次同一条命令，只补没更新的设备。换完打开「节点」页核对：Alex 和每台设备都写着版本和提交号，不同的会标出来。不在 `remotes` 里的设备要各自更新，程序用 `make build-releases` 生成。
+正式站换好后更新 `remotes`。某台设备关机、休眠、还有事在跑，或者它的服务没写 `ALEX_HOME`，只会说明它没有更新，不影响正式站；之后再跑一次同一条命令，只补没更新的设备。换完打开「设备」页核对：Alex 和每台设备都写着版本和提交号，不同的会标出来。不在 `remotes` 里的设备要各自更新，程序用 `make build-releases` 生成。
 
 ## 没有换成怎么办
 

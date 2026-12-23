@@ -1,8 +1,12 @@
 package protocol
 
-import "strings"
+import (
+	"strings"
 
-// ToolLabel describes the human-friendly Chinese label and category for any tool name.
+	"github.com/open-alex/alex/internal/say"
+)
+
+// ToolLabel describes the human-friendly label and category for any tool name.
 type ToolLabel struct {
 	DisplayName string `json:"display_name"`
 	Category    string `json:"category"` // "file" | "command" | "knowledge" | "history" | "comms" | "security" | "search" | "thinking" | "mission" | "tool"
@@ -10,60 +14,60 @@ type ToolLabel struct {
 }
 
 var internalToolLabels = map[string]ToolLabel{
-	"alex_scan_repositories":            {DisplayName: "扫描已授权仓库", Category: "file", IsInternal: true},
-	"alex_list_projects":                {DisplayName: "列出项目", Category: "file", IsInternal: true},
-	"alex_list_repositories":            {DisplayName: "查看仓库清单", Category: "file", IsInternal: true},
-	"alex_get_project_meta":             {DisplayName: "查看项目仓库关系", Category: "file", IsInternal: true},
-	"alex_suggest_project_repositories": {DisplayName: "识别相关仓库", Category: "file", IsInternal: true},
-	"alex_prepare_project":              {DisplayName: "准备项目关联建议", Category: "file", IsInternal: true},
+	"alex_scan_repositories":            {DisplayName: say.Later("扫描已授权仓库"), Category: "file", IsInternal: true},
+	"alex_list_projects":                {DisplayName: say.Later("列出项目"), Category: "file", IsInternal: true},
+	"alex_list_repositories":            {DisplayName: say.Later("查看仓库清单"), Category: "file", IsInternal: true},
+	"alex_get_project_meta":             {DisplayName: say.Later("查看项目仓库关系"), Category: "file", IsInternal: true},
+	"alex_suggest_project_repositories": {DisplayName: say.Later("识别相关仓库"), Category: "file", IsInternal: true},
+	"alex_prepare_project":              {DisplayName: say.Later("准备项目关联建议"), Category: "file", IsInternal: true},
 
-	"alex_read_file_scoped":  {DisplayName: "读取文件", Category: "file", IsInternal: true},
-	"alex_write_file_scoped": {DisplayName: "写入文件", Category: "file", IsInternal: true},
-	"alex_worktree_info":     {DisplayName: "查看工作区", Category: "file", IsInternal: true},
-	"alex_history_recent":    {DisplayName: "查看近期对话", Category: "history", IsInternal: true},
-	"alex_history_search":    {DisplayName: "检索对话历史", Category: "history", IsInternal: true},
-	"alex_thread_list":       {DisplayName: "查看对话列表", Category: "history", IsInternal: true},
-	"alex_thread_search":     {DisplayName: "检索历史消息", Category: "history", IsInternal: true},
-	"alex_extension_list":    {DisplayName: "查看授权工具", Category: "tool", IsInternal: true},
-	"alex_extension_call":    {DisplayName: "调用授权工具", Category: "tool", IsInternal: true},
-	"alex_kb_search":         {DisplayName: "检索知识库", Category: "knowledge", IsInternal: true},
-	"alex_kb_read":           {DisplayName: "读取知识文档", Category: "knowledge", IsInternal: true},
-	"alex_kb_write":          {DisplayName: "写入知识库", Category: "knowledge", IsInternal: true},
-	"alex_kb_links":          {DisplayName: "查看知识关联", Category: "knowledge", IsInternal: true},
-	"alex_kb_forget":         {DisplayName: "遗忘知识文档", Category: "knowledge", IsInternal: true},
-	"alex_session_send":      {DisplayName: "跨会话发送", Category: "comms", IsInternal: true},
-	"alex_im_history":        {DisplayName: "读取飞书历史", Category: "comms", IsInternal: true},
-	"alex_im_search":         {DisplayName: "搜索飞书消息", Category: "comms", IsInternal: true},
-	"alex_secret_list":       {DisplayName: "查看凭据清单", Category: "security", IsInternal: true},
-	"alex_secret_use":        {DisplayName: "调用受控凭据", Category: "security", IsInternal: true},
-	"alex_approval_request":  {DisplayName: "发起审批请求", Category: "security", IsInternal: true},
-	"alex_mission_status":    {DisplayName: "查看事项状态", Category: "mission", IsInternal: true},
-	"alex_owner_request":     {DisplayName: "按你的要求登记", Category: "mission", IsInternal: true},
-	"alex_mission_revise":    {DisplayName: "修订事项记录", Category: "mission", IsInternal: true},
-	"alex_mission_instruct":  {DisplayName: "下发事项指令", Category: "mission", IsInternal: true},
-	"alex_task_update":       {DisplayName: "更新任务进展", Category: "mission", IsInternal: true},
-	"alex_ping":              {DisplayName: "连通性探测", Category: "tool", IsInternal: true},
+	"alex_read_file_scoped":  {DisplayName: say.Later("读取文件"), Category: "file", IsInternal: true},
+	"alex_write_file_scoped": {DisplayName: say.Later("写入文件"), Category: "file", IsInternal: true},
+	"alex_worktree_info":     {DisplayName: say.Later("查看工作区"), Category: "file", IsInternal: true},
+	"alex_history_recent":    {DisplayName: say.Later("查看近期对话"), Category: "history", IsInternal: true},
+	"alex_history_search":    {DisplayName: say.Later("检索对话历史"), Category: "history", IsInternal: true},
+	"alex_thread_list":       {DisplayName: say.Later("查看对话列表"), Category: "history", IsInternal: true},
+	"alex_thread_search":     {DisplayName: say.Later("检索历史消息"), Category: "history", IsInternal: true},
+	"alex_extension_list":    {DisplayName: say.Later("查看授权工具"), Category: "tool", IsInternal: true},
+	"alex_extension_call":    {DisplayName: say.Later("调用授权工具"), Category: "tool", IsInternal: true},
+	"alex_kb_search":         {DisplayName: say.Later("检索知识库"), Category: "knowledge", IsInternal: true},
+	"alex_kb_read":           {DisplayName: say.Later("读取知识文档"), Category: "knowledge", IsInternal: true},
+	"alex_kb_write":          {DisplayName: say.Later("写入知识库"), Category: "knowledge", IsInternal: true},
+	"alex_kb_links":          {DisplayName: say.Later("查看知识关联"), Category: "knowledge", IsInternal: true},
+	"alex_kb_forget":         {DisplayName: say.Later("遗忘知识文档"), Category: "knowledge", IsInternal: true},
+	"alex_session_send":      {DisplayName: say.Later("跨会话发送"), Category: "comms", IsInternal: true},
+	"alex_im_history":        {DisplayName: say.Later("读取飞书历史"), Category: "comms", IsInternal: true},
+	"alex_im_search":         {DisplayName: say.Later("搜索飞书消息"), Category: "comms", IsInternal: true},
+	"alex_secret_list":       {DisplayName: say.Later("查看凭据清单"), Category: "security", IsInternal: true},
+	"alex_secret_use":        {DisplayName: say.Later("调用受控凭据"), Category: "security", IsInternal: true},
+	"alex_approval_request":  {DisplayName: say.Later("发起审批请求"), Category: "security", IsInternal: true},
+	"alex_mission_status":    {DisplayName: say.Later("查看事项状态"), Category: "mission", IsInternal: true},
+	"alex_owner_request":     {DisplayName: say.Later("按你的要求登记"), Category: "mission", IsInternal: true},
+	"alex_mission_revise":    {DisplayName: say.Later("修订事项记录"), Category: "mission", IsInternal: true},
+	"alex_mission_instruct":  {DisplayName: say.Later("下发事项指令"), Category: "mission", IsInternal: true},
+	"alex_task_update":       {DisplayName: say.Later("更新任务进展"), Category: "mission", IsInternal: true},
+	"alex_ping":              {DisplayName: say.Later("连通性探测"), Category: "tool", IsInternal: true},
 }
 
 var nativeToolLabels = map[string]ToolLabel{
-	"commandexecution": {DisplayName: "运行命令", Category: "command"},
-	"shell":            {DisplayName: "运行命令", Category: "command"},
-	"bash":             {DisplayName: "运行命令", Category: "command"},
-	"filechange":       {DisplayName: "编辑文件", Category: "file"},
-	"file_change":      {DisplayName: "编辑文件", Category: "file"},
-	"edit":             {DisplayName: "编辑文件", Category: "file"},
-	"write":            {DisplayName: "写入文件", Category: "file"},
-	"read":             {DisplayName: "读取文件", Category: "file"},
-	"read_file":        {DisplayName: "读取文件", Category: "file"},
-	"glob":             {DisplayName: "查找文件", Category: "file"},
-	"grep":             {DisplayName: "搜索代码", Category: "search"},
-	"websearch":        {DisplayName: "网络检索", Category: "search"},
-	"web_search":       {DisplayName: "网络检索", Category: "search"},
-	"webfetch":         {DisplayName: "打开网页", Category: "search"},
-	"reasoning":        {DisplayName: "思考过程", Category: "thinking"},
+	"commandexecution": {DisplayName: say.Later("运行命令"), Category: "command"},
+	"shell":            {DisplayName: say.Later("运行命令"), Category: "command"},
+	"bash":             {DisplayName: say.Later("运行命令"), Category: "command"},
+	"filechange":       {DisplayName: say.Later("编辑文件"), Category: "file"},
+	"file_change":      {DisplayName: say.Later("编辑文件"), Category: "file"},
+	"edit":             {DisplayName: say.Later("编辑文件"), Category: "file"},
+	"write":            {DisplayName: say.Later("写入文件"), Category: "file"},
+	"read":             {DisplayName: say.Later("读取文件"), Category: "file"},
+	"read_file":        {DisplayName: say.Later("读取文件"), Category: "file"},
+	"glob":             {DisplayName: say.Later("查找文件"), Category: "file"},
+	"grep":             {DisplayName: say.Later("搜索代码"), Category: "search"},
+	"websearch":        {DisplayName: say.Later("网络检索"), Category: "search"},
+	"web_search":       {DisplayName: say.Later("网络检索"), Category: "search"},
+	"webfetch":         {DisplayName: say.Later("打开网页"), Category: "search"},
+	"reasoning":        {DisplayName: say.Later("思考过程"), Category: "thinking"},
 }
 
-// HumanizeTool returns a clean Chinese display label and internal flag without exposing
+// HumanizeTool returns a clean display label and internal flag without exposing
 // raw "MCP" or "alex_" prefixes to end users.
 func HumanizeTool(rawTool string) ToolLabel {
 	t := strings.TrimSpace(rawTool)
@@ -77,16 +81,18 @@ func HumanizeTool(rawTool string) ToolLabel {
 		}
 	}
 	if lbl, ok := internalToolLabels[low]; ok {
+		lbl.DisplayName = say.T(lbl.DisplayName)
 		return lbl
 	}
 	if lbl, ok := nativeToolLabels[low]; ok {
+		lbl.DisplayName = say.T(lbl.DisplayName)
 		return lbl
 	}
 	if strings.HasPrefix(low, "alex_") {
-		return ToolLabel{DisplayName: "内部操作", Category: "tool", IsInternal: true}
+		return ToolLabel{DisplayName: say.T("内部操作"), Category: "tool", IsInternal: true}
 	}
 	if t == "" {
-		return ToolLabel{DisplayName: "执行工具", Category: "tool"}
+		return ToolLabel{DisplayName: say.T("执行工具"), Category: "tool"}
 	}
 	return ToolLabel{DisplayName: t, Category: "tool"}
 }
@@ -95,6 +101,7 @@ func HumanizeTool(rawTool string) ToolLabel {
 func AllInternalToolLabels() map[string]ToolLabel {
 	out := make(map[string]ToolLabel, len(internalToolLabels))
 	for k, v := range internalToolLabels {
+		v.DisplayName = say.T(v.DisplayName)
 		out[k] = v
 	}
 	return out

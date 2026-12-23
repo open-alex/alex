@@ -3,9 +3,11 @@ package hub
 import (
 	"context"
 	"encoding/json"
-	"errors"
+
 	"fmt"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
+
 	"io"
 	"net/http"
 	"regexp"
@@ -61,23 +63,23 @@ var resourceID = regexp.MustCompile("^[a-zA-Z0-9_-]{1,256}$")
 // readFeishuAttachments fetches everything a message carries, or nothing: half
 // of it would make the model work on the wrong thing.
 func readFeishuAttachments(ctx context.Context, h *Hub, client FeishuClient, cfg domain.FeishuConfig, ev FeishuInboundEvent) ([]string, error) {
-	const next = "。请到网页上传，再说要做什么"
+	next := say.T("。请到网页上传，再说要做什么")
 	if len(ev.resources) > 6 {
-		return nil, errors.New("一条消息最多带六个附件，请分几次发")
+		return nil, say.Errorf("一条消息最多带六个附件，请分几次发")
 	}
 	cli, ok := client.(*OpenLarkFeishuClient)
 	if !ok || len(ev.resources) == 0 || ev.ownerBinding == "" || ev.ownerBinding != feishuOwnerBinding(cfg) {
-		return nil, errors.New("飞书现在的接法读不到附件" + next)
+		return nil, say.Errorf("飞书现在的接法读不到附件%s", next)
 	}
 	var assets []string
 	for _, part := range ev.resources {
 		id, err := cli.download(ctx, h.assets, ev.MessageID, part)
 		if err != nil {
-			name := "图片"
+			name := say.T("图片")
 			if part.kind != "image" {
-				name = "附件「" + feishuPlainInMD(part.name) + "」"
+				name = say.T("附件「%s」", feishuPlainInMD(part.name))
 			}
-			return nil, fmt.Errorf("%s没读到，%w%s", name, err, next)
+			return nil, say.Errorf("%s没读到，%w%s", name, err, next)
 		}
 		assets = append(assets, id)
 	}
@@ -85,9 +87,9 @@ func readFeishuAttachments(ctx context.Context, h *Hub, client FeishuClient, cfg
 }
 
 func (c *OpenLarkFeishuClient) download(ctx context.Context, assets *AssetStore, id string, part messageResource) (string, error) {
-	failed := errors.New("没能连上飞书")
+	failed := say.Errorf("没能连上飞书")
 	if !resourceID.MatchString(id) || !resourceID.MatchString(part.key) || assets == nil {
-		return "", errors.New("它的编号不对")
+		return "", say.Errorf("它的编号不对")
 	}
 	token, e := c.getTenantToken(ctx)
 	if e != nil {
@@ -106,28 +108,28 @@ func (c *OpenLarkFeishuClient) download(ctx context.Context, assets *AssetStore,
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != 200 {
-		return "", fmt.Errorf("飞书没有让我读（HTTP %d），可能没给机器人读取文件的权限", resp.StatusCode)
+		return "", say.Errorf("飞书没有让我读（HTTP %d），可能没给机器人读取文件的权限", resp.StatusCode)
 	}
 	if resp.ContentLength > assets.maxBytes {
-		return "", fmt.Errorf("文件超过 %d MB", assets.maxBytes>>20)
+		return "", say.Errorf("文件超过 %d MB", assets.maxBytes>>20)
 	}
 	mime := strings.Split(resp.Header.Get("Content-Type"), ";")[0]
 	switch mime {
 	case "image/png", "image/jpeg", "image/webp", "image/gif", "application/pdf", "text/plain", "application/octet-stream":
 	default:
-		return "", errors.New("这种格式我还读不了")
+		return "", say.Errorf("这种格式我还读不了")
 	}
 	name := part.name
 	if part.kind == "image" {
 		if !strings.HasPrefix(mime, "image/") {
-			return "", errors.New("它不是图片")
+			return "", say.Errorf("它不是图片")
 		}
 		name += "." + strings.TrimPrefix(mime, "image/")
 	}
 	a, e := assets.Store(ctx, io.LimitReader(resp.Body, assets.maxBytes+1), name, mime, "", "", domain.VisibilityPrivate)
 	if e != nil {
 		feishuLog("附件没存下来: %v", e)
-		return "", errors.New("没能存下来，可能是文件太大或磁盘满了")
+		return "", say.Errorf("没能存下来，可能是文件太大或磁盘满了")
 	}
 	return a.ID, nil
 }

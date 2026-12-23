@@ -12,6 +12,8 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
+
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -53,9 +55,11 @@ func (h *Hub) resolveApprovalWithSource(ctx context.Context, id domain.ApprovalI
 	if target.Status == domain.ApprovalExpired {
 		return "", store.ErrApprovalExpired
 	}
-	target.Status, target.Resolver, saved = domain.ApprovalDenied, resolver, "已记下，设备回来后跳过"
+	target.Status, target.Resolver, saved = domain.ApprovalDenied, resolver, say.T("已记下，设备回来后跳过")
+	line := say.T("已记下，设备回来后跳过「%s」。")
 	if approved {
-		target.Status, saved = domain.ApprovalApproved, "已记下，设备回来后执行"
+		target.Status, saved = domain.ApprovalApproved, say.T("已记下，设备回来后执行")
+		line = say.T("已记下，设备回来后执行「%s」。")
 	}
 	// Once recorded the answer must go out, even if the browser has hung up.
 	ctx = context.WithoutCancel(ctx)
@@ -65,7 +69,7 @@ func (h *Hub) resolveApprovalWithSource(ctx context.Context, id domain.ApprovalI
 	if errors.Is(err, store.ErrApprovalExpired) {
 		target.Status = domain.ApprovalExpired
 		deliverDecision(ctx, h, target)
-		announceRetired(ctx, h, target, "等你批准的「%s」过了有效期，没有执行。要继续就直接说。", "")
+		announceRetired(ctx, h, target, say.T("等你批准的「%s」过了有效期，没有执行。要继续就直接说。"), "")
 	}
 	if err != nil {
 		return "", err
@@ -73,7 +77,7 @@ func (h *Hub) resolveApprovalWithSource(ctx context.Context, id domain.ApprovalI
 	if deliverDecision(ctx, h, target) {
 		saved = ""
 	} else {
-		noteApproval(ctx, h, target, saved+"「%s」。")
+		noteApproval(ctx, h, target, line)
 	}
 	h.bus.Publish("approval.resolved", map[string]any{"approval_id": id, "approved": approved, "session_id": target.SessionID})
 	if h.feishuLive != nil {
@@ -215,7 +219,7 @@ func undelivered(ctx context.Context, h *Hub, sess domain.Session) (out []domain
 				continue
 			}
 			a.Status = domain.ApprovalExpired
-			announceRetired(ctx, h, a, "你批准的「%s」没等到设备确认就过期了，已作废。要继续就直接说。", "没等到设备确认就过期了")
+			announceRetired(ctx, h, a, say.T("你批准的「%s」没等到设备确认就过期了，已作废。要继续就直接说。"), say.T("没等到设备确认就过期了"))
 			if noticesOn(h.GetFeishuConfig(ctx)) { // the owner believes it ran
 				recordNotice(ctx, h, voidPrefix+string(a.ID), "pending", "")
 			}
@@ -255,11 +259,11 @@ func (h *Hub) expireApprovals(ctx context.Context) {
 // A turn that finished keeps its requests: built-in tools ask, end their turn,
 // and the owner answers afterwards.
 func retireApprovals(ctx context.Context, h *Hub, sess domain.Session, ended domain.SessionStatus) {
-	text := "任务已停下，等你批准的「%s」没有执行。要继续就直接说。"
+	text := say.T("任务已停下，等你批准的「%s」没有执行。要继续就直接说。")
 	switch ended {
 	case domain.SessionFailed, domain.SessionInterrupted, domain.SessionPausedQuota, domain.SessionOutcomeUnknown:
 	case domain.SessionDetachedExternal:
-		text = "对话已转到终端，等你批准的「%s」在这里没有执行。"
+		text = say.T("对话已转到终端，等你批准的「%s」在这里没有执行。")
 	default:
 		return
 	}
@@ -279,7 +283,7 @@ func retireApprovals(ctx context.Context, h *Hub, sess domain.Session, ended dom
 	}
 	for _, a := range undelivered(ctx, h, sess) {
 		if a.Status == domain.ApprovalApproved {
-			retire(a, "任务已停下，设备没有确认收到你的批准，「%s」可能没有执行，请先核对。", "设备没有确认收到，请先核对")
+			retire(a, say.T("任务已停下，设备没有确认收到你的批准，「%s」可能没有执行，请先核对。"), say.T("设备没有确认收到，请先核对"))
 		}
 	}
 }

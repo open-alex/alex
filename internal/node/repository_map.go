@@ -16,6 +16,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/open-alex/alex/internal/collab"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
 )
 
 var gitSegment = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
@@ -166,12 +167,12 @@ func repositoryMap(ctx context.Context, dir string, queries []collab.Query) prot
 	var out protocol.RepositoryInventory
 	roots, e := projectRoots(dir)
 	if e != nil {
-		out.Problem = "本机未授权项目目录"
+		out.Problem = say.T("本机未授权项目目录")
 		return out
 	}
 	roots = slices.Compact(roots)
 	if len(roots) > 24 {
-		out.Problem = "授权目录过多，请缩小范围"
+		out.Problem = say.T("授权目录过多，请缩小范围")
 		return out
 	}
 	refs := map[string]int{}
@@ -267,7 +268,7 @@ func repositoryMap(ctx context.Context, dir string, queries []collab.Query) prot
 	}
 	sort.Slice(out.Copies, func(i, j int) bool { return out.Copies[i].Path < out.Copies[j].Path })
 	if ctx.Err() != nil {
-		out.Problem = "扫描超时"
+		out.Problem = say.T("扫描超时")
 	}
 	return out
 }
@@ -278,7 +279,7 @@ func (d *Daemon) serveRepositoryMap(ctx context.Context, c *websocket.Conn, msg 
 	reply := protocol.WireMessage{ID: msg.ID}
 	var q []collab.Query
 	if json.Unmarshal(msg.Params, &q) != nil || len(q) > 2 {
-		reply.Error = &protocol.WireError{Code: -32602, Message: "范围无效"}
+		reply.Error = wireError(-32602, say.Errorf("范围无效"))
 	} else {
 		reply.Result, _ = json.Marshal(repositoryMap(ctx, d.cfg.NodeDir, q))
 	}

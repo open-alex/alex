@@ -74,7 +74,7 @@ func repositoryCards(state repositoryState, projects []store.Project) []repoCard
 		}
 		c.Summary = strings.Join(c.Tools, " / ")
 		if len(c.Packages) > 0 {
-			c.Summary = strings.TrimSpace(c.Summary + " · " + strings.Join(c.Packages, "、"))
+			c.Summary = strings.TrimSpace(c.Summary + " · " + strings.Join(c.Packages, say.T("、")))
 		}
 		if c.Summary == "" {
 			c.Summary = say.T("未识别技术栈")

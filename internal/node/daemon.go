@@ -23,6 +23,8 @@ import (
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/extension"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
+
 	"github.com/open-alex/alex/internal/version"
 )
 
@@ -40,6 +42,7 @@ type DaemonConfig struct {
 	Clock            Clock
 	WatchdogIdle     time.Duration
 	ShimSocketSeed   string
+	InHub            bool // runs inside the Hub's process and speaks its language already
 }
 
 // Daemon runs on a compute Node, connects outbound over WSS to the Hub,
@@ -394,6 +397,9 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 		if err := json.Unmarshal(data, &msg); err != nil {
 			continue
 		}
+		if !d.cfg.InHub {
+			say.Use(msg.Language)
+		}
 		if err := d.handleWire(ctx, c, msg, regID); err != nil {
 			return err
 		}
@@ -575,7 +581,7 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		if err := d.checkFileAccess(p.SessionID, p.Path, p.ScopeRoots, false); err != nil {
 			_ = d.writeWire(ctx, c, protocol.WireMessage{
 				ID:    msg.ID,
-				Error: &protocol.WireError{Code: -32001, Message: err.Error()},
+				Error: wireError(-32001, err),
 			})
 			return nil
 		}
@@ -583,7 +589,7 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		if err != nil {
 			_ = d.writeWire(ctx, c, protocol.WireMessage{
 				ID:    msg.ID,
-				Error: &protocol.WireError{Code: -32002, Message: err.Error()},
+				Error: wireError(-32002, err),
 			})
 			return nil
 		}
@@ -602,7 +608,7 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		if err := d.checkFileAccess(p.SessionID, p.Path, p.ScopeRoots, true); err != nil {
 			_ = d.writeWire(ctx, c, protocol.WireMessage{
 				ID:    msg.ID,
-				Error: &protocol.WireError{Code: -32001, Message: err.Error()},
+				Error: wireError(-32001, err),
 			})
 			return nil
 		}
@@ -610,7 +616,7 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		if err != nil {
 			_ = d.writeWire(ctx, c, protocol.WireMessage{
 				ID:    msg.ID,
-				Error: &protocol.WireError{Code: -32002, Message: err.Error()},
+				Error: wireError(-32002, err),
 			})
 			return nil
 		}
@@ -630,7 +636,7 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		if err != nil {
 			_ = d.writeWire(ctx, c, protocol.WireMessage{
 				ID:    msg.ID,
-				Error: &protocol.WireError{Code: -32003, Message: err.Error()},
+				Error: wireError(-32003, err),
 			})
 			return nil
 		}
@@ -654,7 +660,7 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 			}
 			_ = d.writeWire(ctx, c, protocol.WireMessage{
 				ID:    msg.ID,
-				Error: &protocol.WireError{Code: code, Message: err.Error()},
+				Error: wireError(code, err),
 			})
 			return nil
 		}
@@ -672,7 +678,7 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		case d.dirSlots <- struct{}{}:
 			go d.serveNative(ctx, c, msg)
 		default:
-			return d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Error: &protocol.WireError{Code: -32003, Message: "节点正在处理其他请求"}})
+			return d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Error: wireError(-32003, say.Errorf("设备正在处理其他请求"))})
 		}
 	case protocol.MethodProjectDir, protocol.MethodRepoScan, protocol.MethodRepositoryMap:
 		select {
@@ -686,7 +692,7 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 				go d.serveProjectDir(ctx, c, msg)
 			}
 		default:
-			return d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Error: &protocol.WireError{Code: -32003, Message: "目录查询繁忙，请稍后重试"}})
+			return d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Error: wireError(-32003, say.Errorf("目录查询繁忙，请稍后重试"))})
 		}
 	case protocol.MethodNodeWorkdirInfo:
 		var info protocol.WorkdirInfo
@@ -718,7 +724,7 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		if err != nil {
 			_ = d.writeWire(ctx, c, protocol.WireMessage{
 				ID:    msg.ID,
-				Error: &protocol.WireError{Code: -32003, Message: err.Error()},
+				Error: wireError(-32003, err),
 			})
 			return nil
 		}
@@ -770,13 +776,19 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 	default:
 		// Without an answer the Hub waits until its timeout.
 		if msg.ID != "" {
-			return d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Error: &protocol.WireError{Code: protocol.CodeUnknownRequest, Message: "这台设备的版本不支持"}})
+			return d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Error: wireError(protocol.CodeUnknownRequest, say.Errorf("这台设备的版本不支持"))})
 		}
 	}
 	return nil
 }
 
-var errNotRunning = errors.New("这轮任务没有在这台设备上运行")
+var errNotRunning = say.Errorf("这轮任务没有在这台设备上运行")
+
+// wireError carries err to the Hub, which shows the owner only sentences that
+// were written for them.
+func wireError(code int, err error) *protocol.WireError {
+	return &protocol.WireError{Code: code, Message: err.Error(), Ours: say.Ours(err)}
+}
 
 // report tells the Hub how its request went. One that does not wait for the
 // answer drops it.
@@ -787,7 +799,7 @@ func (d *Daemon) report(ctx context.Context, c *websocket.Conn, id string, err e
 		if errors.Is(err, errNotRunning) {
 			code = protocol.CodeNotRunning
 		}
-		reply = protocol.WireMessage{ID: id, Error: &protocol.WireError{Code: code, Message: err.Error()}}
+		reply = protocol.WireMessage{ID: id, Error: wireError(code, err)}
 	}
 	return d.writeWire(ctx, c, reply)
 }
@@ -810,7 +822,7 @@ func (d *Daemon) interrupt(ctx context.Context, sid domain.SessionID) error {
 func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandParams) {
 	if d.grant != nil && p.Harness == domain.HarnessAgy {
 		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{
-			"error_class": domain.ErrPolicyBlocked, "message": "当前 agy 不支持节点要求的目录隔离，请使用可限制工作区的执行器。",
+			"error_class": domain.ErrPolicyBlocked, "message": say.T("当前 agy 不支持设备要求的目录隔离，请使用可限制工作区的执行器。"),
 		})
 		return
 	}
@@ -856,7 +868,7 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 	}
 	checkpoint := d.checkpoint(ctx, p, cwd)
 	if p.PriorCommandID != "" && !d.journal.matchesCheckpoint(ctx, p, checkpoint) {
-		fail(fmt.Errorf("未能核实中断前的工作区，停止自动续做"))
+		fail(say.Errorf("未能核实中断前的工作区，停止自动续做"))
 		return
 	}
 	if checkpoint != "" && d.journal.recordCheckpoint(ctx, p, checkpoint) != nil {

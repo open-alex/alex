@@ -13,6 +13,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
 )
 
 const (
@@ -174,7 +175,7 @@ func (m *feishuLiveManager) StartTurn(ctx context.Context, client FeishuRichClie
 			Harness:    string(res.Harness),
 			Model:      model,
 			State:      FeishuTurnStateRunning,
-			Phase:      "正在处理…",
+			Phase:      say.T("正在处理…"),
 			Notice:     res.Notice,
 			WebURL:     webURL,
 			Restricted: target.Restricted,
@@ -432,7 +433,7 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 		if oversized && finalText != "" {
 			// TurnCard keeps concise lead + collapsed trace, remaining body relays via ReplyCards.
 			leadSnap := snap
-			leadSnap.Markdown, _ = truncateFeishuMarkdown(finalText, 900, "…（完整内容见下方接力卡片）")
+			leadSnap.Markdown, _ = truncateFeishuMarkdown(finalText, 900, say.T("…（完整内容见下方接力卡片）"))
 			deliveryErr = sess.Update(bgCtx, leadSnap, opts)
 			relayTarget := target
 			if sess.MessageID() != "" {
@@ -571,7 +572,7 @@ func (m *feishuLiveManager) OnToolStarted(threadID domain.ThreadID, sessionID do
 	if !found {
 		t.snap.Tools = append(t.snap.Tools, step)
 	}
-	t.snap.Phase = "正在" + lbl.DisplayName + "…"
+	t.snap.Phase = say.T("正在%s…", lbl.DisplayName)
 	t.mu.Unlock()
 	t.wake(true)
 }

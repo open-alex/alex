@@ -19,6 +19,8 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
+
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -641,18 +643,18 @@ func (h *Hub) StartFeishu(ctx context.Context) error {
 	}
 	if cfg.Mode == "ws" {
 		if cfg.AppID == "" {
-			err := fmt.Errorf("尚未配置飞书 App ID，请先扫码一键创建或手动填写")
+			err := say.Errorf("尚未配置飞书 App ID，请先扫码一键创建或手动填写")
 			h.recordFeishuConsumeError(true, err)
 			return err
 		}
 		if h.vault == nil {
-			err := fmt.Errorf("Hub Vault 不可用，无法读取飞书 App Secret")
+			err := say.Errorf("Hub Vault 不可用，无法读取飞书 App Secret")
 			h.recordFeishuConsumeError(true, err)
 			return err
 		}
 		secret, _, err := h.vault.GetSecret(ctx, feishuAppSecretVaultKey)
 		if err != nil || strings.TrimSpace(secret) == "" {
-			msgErr := fmt.Errorf("未在 vault 中找到飞书 App Secret，请重新填写或扫码创建")
+			msgErr := say.Errorf("未在 vault 中找到飞书 App Secret，请重新填写或扫码创建")
 			h.recordFeishuConsumeError(true, msgErr)
 			return msgErr
 		}
@@ -1050,42 +1052,42 @@ func (h *Hub) tryHandleFeishuSlashCommand(ctx context.Context, ev FeishuInboundE
 	switch cmd {
 	case "/process", "/thinking":
 		if !isP2P {
-			replyMD = "群聊已锁定关闭过程展示，仅回复最终结论。"
+			replyMD = say.T("群聊已锁定关闭过程展示，仅回复最终结论。")
 		} else {
 			switch arg {
 			case "":
 				if cfg.ShowProcessEnabled() {
-					replyMD = "当前过程显示状态：**开启（显示思考与工具过程）**\n使用 `/process on` 或 `/process off` 切换。"
+					replyMD = say.T("当前过程显示状态：**开启（显示思考与工具过程）**\n使用 `/process on` 或 `/process off` 切换。")
 				} else {
-					replyMD = "当前过程显示状态：**关闭（仅直接回复最终结果）**\n使用 `/process on` 或 `/process off` 切换。"
+					replyMD = say.T("当前过程显示状态：**关闭（仅直接回复最终结果）**\n使用 `/process on` 或 `/process off` 切换。")
 				}
 			case "on", "true", "1", "yes", "开", "开启":
 				on := true
 				cfg.ShowProcess = &on
 				if _, err := h.SaveFeishuConfigWithSecret(ctx, cfg, "", false); err != nil {
-					replyMD, failure = "没保存成："+failureReason(ctx, h, err), err
+					replyMD, failure = say.T("没保存成：%s", failureReason(ctx, h, err)), err
 				} else {
-					replyMD = "已**开启**过程显示：从你的下一条消息开始生效，正在进行的任务保持原来的显示方式。"
+					replyMD = say.T("已**开启**过程显示：从你的下一条消息开始生效，正在进行的任务保持原来的显示方式。")
 				}
 			case "off", "false", "0", "no", "关", "关闭":
 				off := false
 				cfg.ShowProcess = &off
 				if _, err := h.SaveFeishuConfigWithSecret(ctx, cfg, "", false); err != nil {
-					replyMD, failure = "没保存成："+failureReason(ctx, h, err), err
+					replyMD, failure = say.T("没保存成：%s", failureReason(ctx, h, err)), err
 				} else {
-					replyMD = "已**关闭**过程显示：从你的下一条消息开始生效，正在进行的任务保持原来的显示方式。"
+					replyMD = say.T("已**关闭**过程显示：从你的下一条消息开始生效，正在进行的任务保持原来的显示方式。")
 				}
 			default:
-				replyMD = "未识别的参数。请使用 `/process`、`/process on` 或 `/process off`。"
+				replyMD = say.T("未识别的参数。请使用 `/process`、`/process on` 或 `/process off`。")
 			}
 		}
 
 	case "/stop": // the owner's own goes to stopCommand
-		replyMD = "请在本人私聊中控制任务。"
+		replyMD = say.T("请在本人私聊中控制任务。")
 
 	case "/status":
 		if !isP2P {
-			replyMD = "Alex 在线。"
+			replyMD = say.T("Alex 在线。")
 			break
 		}
 		st := h.FeishuStatus(ctx)
@@ -1096,22 +1098,22 @@ func (h *Hub) tryHandleFeishuSlashCommand(ctx context.Context, ev FeishuInboundE
 				online++
 			}
 		}
-		procText := "关闭（简洁结果卡片）"
+		procText := say.T("关闭（简洁结果卡片）")
 		if cfg.ShowProcessEnabled() {
-			procText = "开启（流式过程卡片）"
+			procText = say.T("开启（流式过程卡片）")
 		}
-		wsText := "已停止"
+		wsText := say.T("已停止")
 		if st.Running {
-			wsText = "运行中"
+			wsText = say.T("运行中")
 		}
-		replyMD = fmt.Sprintf("**Alex 飞书状态**\n- 连接状态：%s\n- 过程显示：%s\n- 在线节点：%d/%d\n- 默认档位：`%s`", wsText, procText, online, len(nodes), cfg.DefaultTier)
+		replyMD = say.T("**Alex 飞书状态**\n- 连接状态：%s\n- 过程显示：%s\n- 在线设备：%d/%d\n- 默认档位：`%s`", wsText, procText, online, len(nodes), cfg.DefaultTier)
 
 	case "/help":
 		if !isP2P {
-			replyMD = "可用指令：/status、/help。管理指令请在本人私聊中使用。"
+			replyMD = say.T("可用指令：/status、/help。管理指令请在本人私聊中使用。")
 			break
 		}
-		replyMD = "**可用指令**\n- `/process [on|off]`：查看或切换过程卡片显示\n- `/status`：查看连接、节点与默认档位状态\n- `/stop`：停止当前正在执行的任务\n- `/new`：新开一条对话，后面可以直接写要做的事\n- `/help`：显示本帮助信息"
+		replyMD = say.T("**可用指令**\n- `/process [on|off]`：查看或切换过程卡片显示\n- `/status`：查看连接、设备与默认档位状态\n- `/stop`：停止当前正在执行的任务\n- `/new`：新开一条对话，后面可以直接写要做的事\n- `/help`：显示本帮助信息")
 	}
 	return replyMD, failure
 }
@@ -1192,13 +1194,13 @@ func (h *Hub) HandleFeishuInbound(ctx context.Context, ev FeishuInboundEvent) (S
 func (h *Hub) startFromFeishu(ctx context.Context, cfg domain.FeishuConfig, ev FeishuInboundEvent, reply *feishuReply) (SendResult, error) {
 	bot, client, binding := ev.bot, reply.client, reply.route.OwnerScope
 	if client == nil {
-		return SendResult{}, errors.New("机器人正在重新连接，请稍后再发一次")
+		return SendResult{}, say.Errorf("机器人正在重新连接，请稍后再发一次")
 	}
 	persona := ""
 	if bot != nil {
 		persona = bot.spec.Persona
 		if _, p, e := h.resolveAgentAndPersona(ctx, "", persona); e != nil || p.Name != persona || domain.ComputeHash(feishuOwnerBinding(bot.cfg), string(p.ID)) != bot.scope {
-			return SendResult{}, errors.New("这个机器人用的角色改过或不在了，请到网页核对后再发一次")
+			return SendResult{}, say.Errorf("这个机器人用的角色改过或不在了，请到网页核对后再发一次")
 		}
 	} else if ev.ChatType == "p2p" && ev.MsgType == "text" {
 		if res, handled, err := stopCommand(ctx, h, SendRequest{Channel: "feishu", Prompt: ev.Text, ExternalMsgID: ev.MessageID, ownerBinding: binding, feishuRoute: &reply.route}); handled {
@@ -1225,11 +1227,11 @@ func (h *Hub) startFromFeishu(ctx context.Context, cfg domain.FeishuConfig, ev F
 			return SendResult{}, err
 		}
 		if alone {
-			return SendResult{RouteAction: "status_reply", StatusText: "好，你的下一句话会新开一条对话。"}, nil
+			return SendResult{RouteAction: "status_reply", StatusText: say.T("好，你的下一句话会新开一条对话。")}, nil
 		}
 	}
 	if ev.MsgType == "audio" || ev.MsgType == "media" {
-		userText = "[飞书语音消息暂未启用 ASR 转写，请发送文字]"
+		userText = say.T("[飞书语音消息暂未启用 ASR 转写，请发送文字]")
 	}
 	var assets []string
 	if len(ev.resources) > 0 || ev.MsgType == "image" || ev.MsgType == "file" {
@@ -1238,7 +1240,7 @@ func (h *Hub) startFromFeishu(ctx context.Context, cfg domain.FeishuConfig, ev F
 			return SendResult{}, err
 		}
 		if userText == "" || ev.MsgType == "image" || ev.MsgType == "file" {
-			userText = "请查看随消息提交的附件。"
+			userText = say.T("请查看随消息提交的附件。")
 		}
 	}
 	var extParts []string

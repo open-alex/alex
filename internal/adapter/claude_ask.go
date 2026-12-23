@@ -8,6 +8,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
 )
 
 // Claude gives up on a silent tool after half an hour. The Hub settles every
@@ -36,7 +37,7 @@ func (c *ClaudeAdapter) Ask(sid domain.SessionID, cwd string, request json.RawMe
 		Input map[string]any `json:"input"`
 	}
 	if json.Unmarshal(request, &p) != nil || p.Tool == "" {
-		return refuse("没有说明要做什么，这一步没有执行。")
+		return refuse(say.T("没有说明要做什么，这一步没有执行。"))
 	}
 	shown := map[string]any{"tool": p.Tool, "args": p.Input}
 	if command, _ := p.Input["command"].(string); command != "" {
@@ -55,7 +56,7 @@ func (c *ClaudeAdapter) Ask(sid domain.SessionID, cwd string, request json.RawMe
 	}
 	c.mu.Unlock()
 	if turn == nil {
-		return refuse("这一轮已经结束，这一步没有执行。")
+		return refuse(say.T("这一轮已经结束，这一步没有执行。"))
 	}
 	defer func() {
 		c.mu.Lock()
@@ -71,7 +72,7 @@ func (c *ClaudeAdapter) Ask(sid domain.SessionID, cwd string, request json.RawMe
 		}
 	case <-turn.over:
 	}
-	return refuse("本人没有同意，这一步没有执行。不要换个写法再试，在回答里说明哪一步没有执行。")
+	return refuse(say.T("本人没有同意，这一步没有执行。不要换个写法再试，在回答里说明哪一步没有执行。"))
 }
 
 func refuse(why string) json.RawMessage {

@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
+
 	"io"
 	"os"
 	"path/filepath"
@@ -14,6 +14,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
 )
 
 // Policy lives with the paired node, never in a Hub-supplied RPC parameter.
@@ -22,13 +23,13 @@ func projectRoots(nodeDir string) ([]string, error) {
 	b, err := os.ReadFile(filepath.Join(nodeDir, "project-roots.json"))
 	var paths []string
 	if err != nil || json.Unmarshal(b, &paths) != nil || len(paths) == 0 {
-		return nil, fmt.Errorf("此节点尚未配置可浏览目录，请检查 project-roots.json")
+		return nil, say.Errorf("此设备尚未配置可浏览目录，请检查 project-roots.json")
 	}
 	roots := make([]string, 0, len(paths))
 	for _, p := range paths {
 		root, e := filepath.EvalSymlinks(p)
 		if e != nil || !filepath.IsAbs(root) {
-			return nil, fmt.Errorf("节点的可浏览目录配置无效")
+			return nil, say.Errorf("设备的可浏览目录配置无效")
 		}
 		roots = append(roots, root)
 	}
@@ -48,13 +49,13 @@ func withinProjectRoot(roots []string, path string) string {
 func directoryError(err error) error {
 	switch {
 	case errors.Is(err, os.ErrNotExist):
-		return fmt.Errorf("目录不存在，请检查所选节点和路径")
+		return say.Errorf("目录不存在，请检查所选设备和路径")
 	case errors.Is(err, os.ErrPermission):
-		return fmt.Errorf("节点没有权限读取该目录")
+		return say.Errorf("设备没有权限读取该目录")
 	case errors.Is(err, context.DeadlineExceeded):
-		return fmt.Errorf("目录太大，没来得及读完，请选小一点的目录")
+		return say.Errorf("目录太大，没来得及读完，请选小一点的目录")
 	default:
-		return fmt.Errorf("无法读取该目录，请检查路径或磁盘状态")
+		return say.Errorf("无法读取该目录，请检查路径或磁盘状态")
 	}
 }
 
@@ -80,12 +81,12 @@ func browseProjectDir(ctx context.Context, nodeDir string, q protocol.ProjectDir
 	}
 	if path == "~" || strings.HasPrefix(path, "~/") {
 		if home == "" {
-			return out, fmt.Errorf("无法定位节点的个人目录")
+			return out, say.Errorf("无法定位设备的个人目录")
 		}
 		path = filepath.Join(home, strings.TrimPrefix(path, "~"))
 	}
 	if !filepath.IsAbs(path) || strings.ContainsAny(path, "\x00\r\n") {
-		return out, fmt.Errorf("请输入绝对路径或以 ~/ 开头的路径")
+		return out, say.Errorf("请输入绝对路径或以 ~/ 开头的路径")
 	}
 	path, err = filepath.EvalSymlinks(path)
 	if err != nil {
@@ -93,7 +94,7 @@ func browseProjectDir(ctx context.Context, nodeDir string, q protocol.ProjectDir
 	}
 	root := withinProjectRoot(roots, path)
 	if root == "" {
-		return out, fmt.Errorf("超出该节点允许的目录范围")
+		return out, say.Errorf("超出该设备允许的目录范围")
 	}
 	// Resolve relative to a rooted handle so a renamed symlink cannot
 	// redirect the listing outside the allowed tree between check and open.
@@ -111,7 +112,7 @@ func browseProjectDir(ctx context.Context, nodeDir string, q protocol.ProjectDir
 		return out, directoryError(err)
 	}
 	if !info.IsDir() {
-		return out, fmt.Errorf("所选路径不是目录")
+		return out, say.Errorf("所选路径不是目录")
 	}
 	dir, err := base.Open(rel)
 	if err != nil {
@@ -198,9 +199,9 @@ func (d *Daemon) serveProjectDir(ctx context.Context, c *websocket.Conn, msg pro
 	var q protocol.ProjectDirRequest
 	reply := protocol.WireMessage{ID: msg.ID}
 	if json.Unmarshal(msg.Params, &q) != nil {
-		reply.Error = &protocol.WireError{Code: -32602, Message: "目录请求格式错误"}
+		reply.Error = wireError(-32602, say.Errorf("目录请求格式错误"))
 	} else if res, err := browseProjectDir(ctx, d.cfg.NodeDir, q); err != nil {
-		reply.Error = &protocol.WireError{Code: -32003, Message: err.Error()}
+		reply.Error = wireError(-32003, err)
 	} else {
 		reply.Result, _ = json.Marshal(res)
 	}

@@ -8,6 +8,8 @@ import (
 
 	gast "github.com/yuin/goldmark/ast"
 	extast "github.com/yuin/goldmark/extension/ast"
+
+	"github.com/open-alex/alex/internal/say"
 )
 
 const (
@@ -193,7 +195,7 @@ func buildFeishuSectionElements(plan feishuSectionPlan, opts feishuSectionBuildO
 }
 
 func buildFeishuSectionCollapsiblePanel(sec feishuPlannedSection, adaptedBody string, idx int, margin string) map[string]any {
-	titleText := feishuEscapeInlineMD(feishuTruncatePlain(feishuFallbackTitle(sec.Title, "展开详情"), maxFeishuSectionHeaderTitleRunes))
+	titleText := feishuEscapeInlineMD(feishuTruncatePlain(feishuFallbackTitle(sec.Title, say.T("展开详情")), maxFeishuSectionHeaderTitleRunes))
 	headerMD := fmt.Sprintf("**%s**", titleText)
 	if hint := strings.TrimSpace(sec.Hint); hint != "" {
 		headerMD += fmt.Sprintf("　<font color='grey'>%s</font>", feishuEscapeInlineMD(hint))
@@ -498,14 +500,14 @@ func findFeishuOversizedCodeBlocks(md string) []feishuAppendixBlock {
 			} else {
 				blockText := md[openStart:lineEnd]
 				if bodyLines > appendixCodeMinLines || utf8.RuneCountInString(blockText) > appendixCodeMinRunes {
-					hint := fmt.Sprintf("%d 行", bodyLines)
+					hint := say.T("%d 行", bodyLines)
 					if openLang != "" {
-						hint = fmt.Sprintf("%s · %d 行", openLang, bodyLines)
+						hint = say.T("%s · %d 行", openLang, bodyLines)
 					}
 					blocks = append(blocks, feishuAppendixBlock{
 						start: openStart,
 						stop:  lineEnd,
-						title: "代码附录",
+						title: say.T("代码附录"),
 						hint:  hint,
 					})
 				}
@@ -522,14 +524,14 @@ func findFeishuOversizedCodeBlocks(md string) []feishuAppendixBlock {
 	if fenceChar != 0 {
 		blockText := md[openStart:]
 		if bodyLines > appendixCodeMinLines || utf8.RuneCountInString(blockText) > appendixCodeMinRunes {
-			hint := fmt.Sprintf("%d 行", bodyLines)
+			hint := say.T("%d 行", bodyLines)
 			if openLang != "" {
-				hint = fmt.Sprintf("%s · %d 行", openLang, bodyLines)
+				hint = say.T("%s · %d 行", openLang, bodyLines)
 			}
 			blocks = append(blocks, feishuAppendixBlock{
 				start: openStart,
 				stop:  len(md),
-				title: "代码附录",
+				title: say.T("代码附录"),
 				hint:  hint,
 			})
 		}
@@ -577,8 +579,8 @@ func findFeishuLargeTableBlocks(md string) []feishuAppendixBlock {
 		blocks = append(blocks, feishuAppendixBlock{
 			start: start,
 			stop:  stop,
-			title: "数据表格附录",
-			hint:  fmt.Sprintf("%d 行", rowCount),
+			title: say.T("数据表格附录"),
+			hint:  say.T("%d 行", rowCount),
 		})
 		return gast.WalkSkipChildren, nil
 	}); err != nil {
@@ -591,9 +593,9 @@ func buildFeishuSectionHint(body string) string {
 	runes := utf8.RuneCountInString(strings.TrimSpace(body))
 	hasCode := strings.Contains(body, "```") || strings.Contains(body, "~~~")
 	if hasCode {
-		return fmt.Sprintf("含代码 · 约 %d 字", runes)
+		return say.T("含代码 · 约 %d 字", runes)
 	}
-	return fmt.Sprintf("约 %d 字", runes)
+	return say.T("约 %d 字", runes)
 }
 
 func stripFeishuInlineMarkdown(s string) string {
