@@ -394,6 +394,7 @@ func (h *Hub) StartBackground(ctx context.Context) {
 		}()
 	}
 	go func() {
+		failuresSince(ctx, h) // counts from the first start, not from the first look at the page
 		tick := time.NewTicker(10 * time.Second)
 		defer tick.Stop()
 		for {

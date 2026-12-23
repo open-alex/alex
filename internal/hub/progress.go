@@ -32,6 +32,7 @@ type ProgressItem struct {
 	Verified   bool                `json:"verified,omitempty"` // done, and the receipts prove it
 	Unassigned bool                `json:"unassigned,omitempty"`
 	Notice     *PageNotice         `json:"notice,omitempty"`
+	Message    string              `json:"message_id,omitempty"` // whose failure it is, to say that the owner has seen it
 
 	// What it takes to close a goal that waits for the owner's word: the version
 	// of it he saw, and what he named as proof that it is done.
@@ -82,19 +83,34 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 			latestWait[item.Mission] = item
 		}
 	}
+	failed, e := failedTurns(ctx, h)
+	if e != nil {
+		return p, e
+	}
+	open := make(map[domain.MissionID]bool, len(missions))
+	for _, m := range missions {
+		open[m.ID] = m.Status != domain.MissionCompleted
+	}
 	tm := map[domain.ThreadID]domain.Thread{}
 	running := map[domain.MissionID]domain.Thread{}
 	waiting := map[domain.ThreadID]bool{}
 	needs := map[domain.MissionID]bool{}
 	uncertain := map[domain.MissionID]domain.Thread{}
-	for _, t := range threads {
+	broken := map[domain.ThreadID]failedTurn{}
+	for i, t := range threads {
+		if !open[t.MissionID] { // what is said after a mission is closed is not for it any more
+			t.MissionID, threads[i].MissionID = "", ""
+		}
 		tm[t.ID] = t
-		if t.MissionID != "" && (t.Status == "outcome_unknown" || t.Status == "paused_quota" || t.Status == "waiting_approval") {
+		if t.MissionID != "" && (t.Status == "outcome_unknown" || t.Status == "waiting_approval") {
 			uncertain[t.MissionID] = t
 		}
 		if t.MissionID != "" && (t.Status == "running" || t.Status == "queued" || t.Status == "starting") {
 			running[t.MissionID] = t
 		}
+	}
+	for _, f := range failed {
+		broken[f.Thread] = f
 	}
 	for _, a := range approvals {
 		if a.Kind == ApprovalKindRSIProposal { // advice; nothing waits for it
@@ -189,6 +205,17 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 		if t, ok := running[m.ID]; ok && r.Thread == "" {
 			r.Thread = t.ID
 		}
+		// The last turn is in the conversation it works in. A step that never got
+		// that far left its own record.
+		last, stuck := broken[r.Thread]
+		if it := box.Latest; !stuck && it != nil && it.Status == "failed" && it.SessionID == "" && !c.Since.After(settledAt(*it)) {
+			last, stuck = neverSent(ctx, h, *it), true
+		}
+		active := running[m.ID].ID != ""
+		calledOff := c.Asked && c.Phase == "review" && c.Job == nil && c.WaitID == "" && box.Queued == nil
+		if calledOff && active {
+			r.Detail = ""
+		}
 		switch {
 		case box.Review != nil:
 			r.Thread, r.Phase, r.Generation = box.Review.ThreadID, "unknown", ""
@@ -197,7 +224,7 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 				r.Detail = say.T("旧版本执行结果待核对，当前版本无法派发")
 			}
 			p.Owner = append(p.Owner, r)
-		case uncertain[m.ID].ID != "" && running[m.ID].ID == "":
+		case uncertain[m.ID].ID != "" && !active:
 			t := uncertain[m.ID]
 			r.Thread, r.Phase, r.Generation = t.ID, t.Status, ""
 			r.Detail = unresolvedReason(t.Status)
@@ -211,7 +238,10 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 			p.Doing = append(p.Doing, r)
 		case awaitsWord(ctx, h, m, c):
 			p.Owner = append(p.Owner, askWhetherDone(ctx, h, m, r, reached(c)))
-		case c.Asked || (!c.AskAt.IsZero() && !now.Before(c.AskAt)):
+		case calledOff && !active: // there was a wait, and the owner no longer wants it
+			r.Phase = "idle"
+			p.Idle = append(p.Idle, r)
+		case c.Asked && !calledOff || (!c.AskAt.IsZero() && !now.Before(c.AskAt)):
 			if c.Phase != "review" {
 				r.Detail = say.T("没有新进展 · %s", r.Detail)
 			}
@@ -226,21 +256,36 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 			r.Detail = current.Advance.Summary
 			r.Phase = "review"
 			p.Owner = append(p.Owner, r)
-		case running[m.ID].ID != "" || box.Queued != nil || box.Running != nil || tracked && (c.Phase == "checking" || c.Phase == "repairing" || c.Phase == "closing" || c.Phase == "queued"):
+		case active || box.Queued != nil || box.Running != nil || tracked && (c.Phase == "checking" || c.Phase == "repairing" || c.Phase == "closing" || c.Phase == "queued" || c.Phase == "working" && c.Job != nil):
 			if r.Detail == "" {
 				r.Detail = say.T("正在推进")
 			}
 			p.Doing = append(p.Doing, r)
+		case stuck && last.waits:
+			r.Thread, r.Phase, r.Detail, r.Since, r.Message = last.Thread, last.Phase, last.Detail, last.Since, last.Message
+			p.Owner = append(p.Owner, r)
+		case stuck:
+			r.Phase, r.Detail = "idle", say.T("上一轮没做完，还没有安排下一步。")
+			p.Idle = append(p.Idle, r)
 		case !tracked && current == nil && m.CurrentRevisionNo == 1 && say.Is(m.Ledger.Objective, projectSetupGoal):
 			r.Phase = "idle"
 			r.Detail = say.T("项目已创建，尚未安排工作。")
 			p.Idle = append(p.Idle, r)
-		case tracked && c.Phase == "review" && c.Job == nil && len(c.Evidence) == 0 && current != nil && current.Advance == nil && current.Status == "done" && current.ReplyID != "" && c.AskAt.IsZero():
+		case !tracked && box.Latest == nil:
+			r.Phase, r.Detail = "idle", say.T("目标已记下，还没有安排下一步。")
+			if m.CurrentRevisionNo > 1 {
+				r.Detail = say.T("第 %d 版暂无执行指令，请在事项详情中安排下一步", m.CurrentRevisionNo)
+			}
+			p.Idle = append(p.Idle, r)
+		case stoppedByOwner(ctx, h, r.Thread, current):
+			r.Phase, r.Detail = "idle", say.T("你停止了上一轮，还没有安排下一步。")
+			p.Idle = append(p.Idle, r)
+		case c.Job == nil && len(c.Evidence) == 0 && (c.AskAt.IsZero() || c.Phase == "working") && onlyReplied(ctx, h, r.Thread, current):
 			// A reply is not an approval request. Preserve the unfinished
 			// mission and its handover without claiming verified delivery.
 			r.Phase, r.Generation = "replied", ""
 			r.Detail = say.T("已收到回复，未核实独立交付。")
-			if w, ok := latestWait[m.ID]; ok && w.matches(current) {
+			if w, ok := latestWait[m.ID]; ok && current != nil && w.matches(current) {
 				r.WaitID = w.ID
 				if w.State == "met" {
 					r.Detail = say.T("%s · 已唤醒并收到回复，未核实独立交付。", w.Target)
@@ -253,9 +298,7 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 		default:
 			r.Phase = "review"
 			r.Generation = ""
-			if !tracked && m.CurrentRevisionNo > 1 && box.Latest == nil {
-				r.Detail = say.T("第 %d 版暂无执行指令，请在事项详情中安排下一步", m.CurrentRevisionNo)
-			} else if r.Detail == "" || c.Phase == "working" {
+			if r.Detail == "" || c.Phase == "working" {
 				r.Detail = say.T("已有目标，等待你的下一步指令或验收")
 			}
 			p.Owner = append(p.Owner, r)
@@ -280,16 +323,28 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 		case "outcome_unknown":
 			r.Detail = say.T("会话已中断，执行结果未确认。不会自动重发。")
 			p.Interrupted = append(p.Interrupted, r)
-		case "waiting_approval", "paused_quota":
+		case "waiting_approval":
 			r.Detail = say.T("未关联事项 · %s", unresolvedReason(t.Status))
 			p.Owner = append(p.Owner, r)
-		case "completed", "failed", "interrupted":
+		case "completed":
 			if len(p.Recent) < 15 {
-				r.Detail = map[string]string{"completed": say.T("已结束"), "failed": say.T("失败"), "interrupted": say.T("已停止")}[t.Status]
+				r.Detail = say.T("已结束")
 				p.Recent = append(p.Recent, r)
 			}
 		}
 	}
+	for _, f := range failed {
+		if f.Mission == "" && f.waits && !waiting[f.Thread] {
+			p.Owner = append(p.Owner, f.ProgressItem)
+		}
+	}
+	// A request to go ahead holds up a turn right now, so it comes first.
+	slices.SortStableFunc(p.Owner, func(a, b ProgressItem) int {
+		if (a.Approval != "") != (b.Approval != "") {
+			return cmp.Compare(b.Approval, a.Approval)
+		}
+		return b.Since.Compare(a.Since)
+	})
 	// What is being done comes before what waits for its turn or its device.
 	slices.SortStableFunc(p.Doing, func(a, b ProgressItem) int {
 		held := func(i ProgressItem) int {
@@ -301,6 +356,35 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 		return held(a) - held(b)
 	})
 	return p, nil
+}
+
+func settledAt(it store.MissionMailboxItem) time.Time {
+	if it.ProcessedAt != nil {
+		return *it.ProcessedAt
+	}
+	return it.EnqueuedAt
+}
+
+func lastStatus(ctx context.Context, h *Hub, tid domain.ThreadID) string {
+	if tid == "" {
+		return ""
+	}
+	th, _ := h.store.GetThread(ctx, tid)
+	return th.Status
+}
+
+func stoppedByOwner(ctx context.Context, h *Hub, tid domain.ThreadID, step *store.MissionMailboxItem) bool {
+	ended := lastStatus(ctx, h, tid)
+	return ended == "interrupted" || ended != "completed" && step != nil && step.Status == "interrupted"
+}
+
+// onlyReplied is for a goal whose last turn ended with an answer. One set in a
+// conversation has no step of its own on record.
+func onlyReplied(ctx context.Context, h *Hub, tid domain.ThreadID, step *store.MissionMailboxItem) bool {
+	if step != nil && step.Status == "done" {
+		return step.Advance == nil && step.ReplyID != ""
+	}
+	return lastStatus(ctx, h, tid) == "completed"
 }
 
 // awaitsWord tells whether everything that can be checked of a goal has been,
@@ -323,8 +407,6 @@ func askWhetherDone(ctx context.Context, h *Hub, m domain.Mission, r ProgressIte
 
 func unresolvedReason(status string) string {
 	switch status {
-	case "paused_quota":
-		return say.T("额度不足，等待恢复或切换执行器")
 	case "waiting_approval":
 		return say.T("操作等待审批")
 	default:

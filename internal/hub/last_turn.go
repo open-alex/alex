@@ -1,0 +1,232 @@
+package hub
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
+	"github.com/open-alex/alex/internal/store"
+)
+
+// lastTurn is the latest request made in a conversation and how it went.
+type lastTurn struct {
+	ask     string // the message that made it
+	thread  domain.ThreadID
+	mission domain.MissionID
+	settled bool   // the mission it was for has been closed since
+	status  string // of the conversation
+	title   string
+	node    string
+	began   time.Time
+	ended   time.Time
+	job     string // the scheduled task behind it
+	jobChat domain.ChatID
+	failure string // what the executor said when it broke off
+	seen    bool   // the owner has read that it failed
+}
+
+// lastTurns reads the latest turn of every conversation that where picks. Those
+// of other people never belong to the owner's own work. What he says after a
+// mission is closed is not for that mission any more.
+func lastTurns(ctx context.Context, h *Hub, where string, args ...any) (out []lastTurn, err error) {
+	rows, err := h.store.Reader().QueryContext(ctx, `
+SELECT m.id, t.id, t.mission_id, COALESCE(g.updated_at, ''), t.status, t.title, COALESCE(n.name, i.node_id), t.updated_at, COALESCE(j.name, ''), c.id,
+  COALESCE((SELECT MIN(COALESCE(json_extract(b.item, '$.started_at'), json_extract(b.item, '$.enqueued_at'))) FROM instructions b
+    WHERE b.session_id=i.session_id AND json_extract(b.item, '$.input_message_id')=m.id), ''),
+  CASE WHEN t.status IN ('failed', 'paused_quota') THEN COALESCE((SELECT e.content FROM messages e
+    WHERE e.thread_id=t.id AND e.rowid>m.rowid AND e.sender_type='system' AND e.content LIKE '[error%' ORDER BY e.rowid DESC LIMIT 1), '') ELSE '' END,
+  EXISTS(SELECT 1 FROM system_state s WHERE s.key='`+seenKey+`'||m.id)
+FROM threads t
+JOIN chats home ON home.id=t.chat_id AND home.trust_domain NOT LIKE 'ext:%'
+JOIN instructions i ON i.rowid=(SELECT MAX(x.rowid) FROM sessions s JOIN instructions x ON x.session_id=s.id WHERE s.thread_id=t.id)
+JOIN messages m ON m.id=json_extract(i.item, '$.input_message_id')
+JOIN chats c ON c.id=m.chat_id
+LEFT JOIN triggers j ON m.sender_id='trigger' AND c.external_chat_id='trigger:'||j.id
+LEFT JOIN nodes n ON n.id=i.node_id
+LEFT JOIN missions g ON g.id=t.mission_id AND g.status IN ('completed', 'archived')
+WHERE `+where+`
+ORDER BY rtrim(t.updated_at, 'Z')`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var c lastTurn
+		var began, ended, closed string
+		if err := rows.Scan(&c.ask, &c.thread, &c.mission, &closed, &c.status, &c.title, &c.node, &ended, &c.job, &c.jobChat, &began, &c.failure, &c.seen); err != nil {
+			return nil, err
+		}
+		c.title = cleanThreadTitle(c.title)
+		c.began, _ = time.Parse(time.RFC3339Nano, began)
+		c.ended, _ = time.Parse(time.RFC3339Nano, ended)
+		if at, err := time.Parse(time.RFC3339Nano, closed); err == nil {
+			if c.settled = !c.began.After(at); !c.settled {
+				c.mission = ""
+			}
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+func sqlTime(at time.Time) string {
+	return strings.TrimSuffix(at.UTC().Format(time.RFC3339Nano), "Z")
+}
+
+// jobRuns tells how a run of a scheduled task stands among the others: whether a
+// later one has ended since, and how many failed in a row up to it.
+func jobRuns(ctx context.Context, h *Hub, c lastTurn) (over bool, failed int, err error) {
+	rows, err := h.store.Reader().QueryContext(ctx, `
+SELECT m.id, i.status FROM threads t JOIN sessions s ON s.thread_id=t.id JOIN instructions i ON i.session_id=s.id
+JOIN messages m ON m.id=json_extract(i.item, '$.input_message_id') AND m.sender_id='trigger'
+WHERE t.chat_id=? ORDER BY i.rowid DESC LIMIT 500`, c.jobChat)
+	if err != nil {
+		return false, 0, err
+	}
+	defer func() { _ = rows.Close() }()
+	counted := map[string]bool{}
+	for reached := false; rows.Next(); {
+		var ask, status string
+		if err := rows.Scan(&ask, &status); err != nil {
+			return false, 0, err
+		}
+		reached = reached || ask == c.ask
+		switch {
+		case counted[ask]: // an earlier try at the same run
+		case !reached:
+			over = over || status != "in_flight"
+		case status == "done":
+			return over, failed, rows.Err()
+		case ask == c.ask || status != "interrupted": // stopping one does not make it work
+			failed++
+		}
+		counted[ask] = true
+	}
+	return over, failed, rows.Err()
+}
+
+const (
+	seenKey          = "seen:" // before the message whose failure the owner has read
+	failuresSinceKey = "failures_since"
+	failureShown     = 7 * 24 * time.Hour
+)
+
+// failuresSince is how far back failures are shown. When this came to a Hub that
+// had been running for months, they would all have come up at once.
+func failuresSince(ctx context.Context, h *Hub) time.Time {
+	now := h.now().UTC()
+	saved, _ := h.store.GetSystemState(ctx, failuresSinceKey)
+	first, err := time.Parse(time.RFC3339Nano, saved)
+	if err != nil {
+		first = now.Add(-24 * time.Hour)
+		_ = h.store.SetSystemState(ctx, failuresSinceKey, first.Format(time.RFC3339Nano))
+	}
+	if week := now.Add(-failureShown); week.After(first) {
+		return week
+	}
+	return first
+}
+
+// failedItem is what the owner reads about a turn that did not get done.
+func failedItem(c lastTurn, inARow int) ProgressItem {
+	why, next, _ := stopWords(c.status, c.failure)
+	it := ProgressItem{Mission: c.mission, Thread: c.thread, Message: c.ask, Title: c.title, Phase: "failed", Since: c.ended, Unassigned: c.mission == ""}
+	it.Detail = didNotGetDone(why, next, inARow)
+	if c.job != "" {
+		it.Title = say.T("定时任务「%s」", c.job)
+	}
+	return it
+}
+
+func didNotGetDone(why, next string, inARow int) string {
+	next = strings.ReplaceAll(next, "%s", say.T("打开对话"))
+	if inARow > 1 {
+		return say.T("连续 %d 次没做完：%s。%s。", inARow, why, next)
+	}
+	return say.T("没做完：%s。%s。", why, next)
+}
+
+// failedTurn waits for the owner until he has seen it or it is old. An open
+// goal keeps it on record after that.
+type failedTurn struct {
+	ProgressItem
+	waits bool
+}
+
+// failedTurns lists what did not get done, the latest first. He stopped none of
+// these, and said nothing there since. A scheduled task has one row, however
+// often it failed.
+func failedTurns(ctx context.Context, h *Hub) (out []failedTurn, err error) {
+	since := failuresSince(ctx, h)
+	turns, err := lastTurns(ctx, h, `t.status IN ('failed', 'paused_quota') AND (t.mission_id<>'' OR rtrim(t.updated_at, 'Z')>=?)`, sqlTime(since))
+	if err != nil {
+		return nil, err
+	}
+	slices.Reverse(turns)
+	for _, c := range turns {
+		if c.settled {
+			continue
+		}
+		times := 1
+		if c.job != "" {
+			over, n, err := jobRuns(ctx, h, c)
+			if err != nil {
+				return nil, err
+			}
+			if over {
+				continue
+			}
+			times = n
+		}
+		out = append(out, failedTurn{failedItem(c, times), !c.seen && !c.ended.Before(since)})
+	}
+	return out, nil
+}
+
+// neverSent is a step of a mission that no device took. There is no conversation
+// with an error in it, so its own number stands for it.
+func neverSent(ctx context.Context, h *Hub, step store.MissionMailboxItem) failedTurn {
+	why, next, _ := stopWords(string(domain.SessionFailed), "")
+	it := ProgressItem{Mission: step.MissionID, Thread: step.ThreadID, Message: step.ID, Phase: "failed", Since: settledAt(step)}
+	it.Detail = didNotGetDone(cmp.Or(strings.TrimRight(plainLabel(step.Error, 160), "。."), why), next, 1)
+	_, err := h.store.GetSystemState(ctx, seenKey+step.ID)
+	return failedTurn{it, err != nil && !it.Since.Before(failuresSince(ctx, h))}
+}
+
+// markSeen puts away one failure. The next one is another message.
+func (h *Hub) markSeen(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !h.ownerWorkspace(r) {
+		http.Error(w, say.T("请在本人网页处理"), http.StatusForbidden)
+		return
+	}
+	var body struct {
+		Message string `json:"message_id"`
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body) != nil || body.Message == "" {
+		http.Error(w, say.T("请指明是哪一条"), http.StatusBadRequest)
+		return
+	}
+	var thread domain.ThreadID
+	err := h.store.Reader().QueryRowContext(r.Context(), `SELECT thread_id FROM messages WHERE id=?1
+UNION ALL SELECT COALESCE(json_extract(item, '$.thread_id'), '') FROM instructions WHERE id=?1 LIMIT 1`, body.Message).Scan(&thread)
+	if err != nil {
+		http.Error(w, say.T("没有找到这一条"), http.StatusNotFound)
+		return
+	}
+	if err := h.store.SetSystemState(r.Context(), seenKey+body.Message, h.now().UTC().Format(time.RFC3339Nano)); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	h.bus.Publish("mission.updated", map[string]any{"thread_id": thread})
+	writeJSON(w, 200, map[string]any{"message_id": body.Message})
+}

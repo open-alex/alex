@@ -64,6 +64,9 @@ func TestProgressAfterGoalRevision(t *testing.T) {
 			h, _, mid, _ := controlPair(t)
 			item := store.MissionMailboxItem{ThreadID: "old", Status: tc.status, Instruction: "核查旧站点"}
 			want := item.Instruction
+			if tc.status == "failed" {
+				want = "没能交给设备执行"
+			}
 			if tc.state != "" {
 				want = "旧站点验收结论"
 				item.Advance = &store.MissionAdvance{Revision: 1, State: tc.state, Summary: want}
@@ -82,10 +85,10 @@ func TestProgressAfterGoalRevision(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !hasCard(p.Owner, mid) || hasCard(p.Doing, mid) || hasCard(p.Done, mid) {
-				t.Fatal("new goal should need instructions", p)
+			if !hasCard(p.Idle, mid) || hasCard(p.Owner, mid) || hasCard(p.Doing, mid) || hasCard(p.Done, mid) {
+				t.Fatal("nothing is planned for the new goal yet", p)
 			}
-			for _, row := range p.Owner {
+			for _, row := range p.Idle {
 				if row.Mission == mid && row.Thread != "" {
 					t.Errorf("offered old execution as current: %s", row.Thread)
 				}
@@ -98,7 +101,10 @@ func TestProgressAfterGoalRevision(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for name, text := range map[string]string{"progress": p.summaryText(true), "audit": audit, "handover": report} {
+			if text := p.summaryText(true); strings.Contains(text, want) || !strings.Contains(text, "待开始") {
+				t.Errorf("progress misreported current work: %s", text)
+			}
+			for name, text := range map[string]string{"audit": audit, "handover": report} {
 				if strings.Contains(text, want) || !strings.Contains(text, "第 2 版暂无执行指令") {
 					t.Errorf("%s misreported current work: %s", name, text)
 				}

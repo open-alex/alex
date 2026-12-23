@@ -396,33 +396,24 @@ WHERE o.status='pending'`, voidPrefix)
 // stoppedTurns lists conversations whose last request ended without a result.
 // Steps a mission runs on its own are left out; so is every turn already dealt with.
 func stoppedTurns(ctx context.Context, h *Hub, since time.Time) (out []notice, err error) {
-	rows, err := h.store.Reader().QueryContext(ctx, `
-SELECT m.id, t.id, t.status, t.updated_at, t.title, COALESCE(n.name, i.node_id), COALESCE(j.name, ''), o.id IS NOT NULL,
-  COALESCE((SELECT e.content FROM messages e WHERE e.thread_id=t.id AND e.rowid>m.rowid AND e.sender_type='system' AND e.content LIKE '[error%' ORDER BY e.rowid DESC LIMIT 1), ''),
-  COALESCE((SELECT CASE WHEN json_extract(r.payload_json, '$.text')<>'' THEN 'text ' ELSE '' END || r.status FROM outbox r
-    WHERE r.idempotency_key=`+feishuReplyKey+` OR r.thread_id=t.id AND r.channel='feishu' AND json_extract(r.payload_json, '$.shown.turn')=m.id ORDER BY r.created_at DESC LIMIT 1), '')
-FROM threads t
-JOIN chats home ON home.id=t.chat_id AND home.trust_domain NOT LIKE 'ext:%'
-JOIN instructions i ON i.rowid=(SELECT MAX(x.rowid) FROM sessions s JOIN instructions x ON x.session_id=s.id WHERE s.thread_id=t.id) AND i.source='chat'
-JOIN messages m ON m.id=json_extract(i.item, '$.input_message_id')
-JOIN chats c ON c.id=m.chat_id
-LEFT JOIN triggers j ON m.sender_id='trigger' AND c.external_chat_id='trigger:'||j.id
-LEFT JOIN nodes n ON n.id=i.node_id
-LEFT JOIN outbox o ON o.idempotency_key='notice-'||m.id
-WHERE t.status IN ('failed', 'paused_quota', 'outcome_unknown') AND rtrim(t.updated_at, 'Z')>=? AND COALESCE(o.status, 'pending')='pending'
-ORDER BY t.updated_at`, strings.TrimSuffix(since.Format(time.RFC3339Nano), "Z"))
+	turns, err := lastTurns(ctx, h, `i.source='chat' AND t.status IN ('failed', 'paused_quota', 'outcome_unknown') AND rtrim(t.updated_at, 'Z')>=?`, sqlTime(since))
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = rows.Close() }()
-	for rows.Next() {
-		c := notice{label: say.T("已停下")}
-		var status, at, job, message, shown string
-		if err := rows.Scan(&c.id, &c.thread, &status, &at, &c.title, &c.node, &job, &c.recorded, &message, &shown); err != nil {
+	for _, turn := range turns {
+		c := notice{id: turn.ask, label: say.T("已停下"), thread: turn.thread, title: turn.title, node: turn.node}
+		var status, shown string
+		if err := h.store.Reader().QueryRowContext(ctx, `
+SELECT COALESCE((SELECT status FROM outbox WHERE idempotency_key='notice-'||m.id), ''),
+  COALESCE((SELECT CASE WHEN json_extract(r.payload_json, '$.text')<>'' THEN 'text ' ELSE '' END || r.status FROM outbox r
+    WHERE r.idempotency_key=`+feishuReplyKey+` OR r.thread_id=m.thread_id AND r.channel='feishu' AND json_extract(r.payload_json, '$.shown.turn')=m.id ORDER BY r.created_at DESC LIMIT 1), '')
+FROM messages m WHERE m.id=?`, c.id).Scan(&status, &shown); err != nil {
 			return nil, err
 		}
-		stopped, _ := time.Parse(time.RFC3339Nano, at)
-		if h.now().Sub(stopped) < noticeDelay || shown == "text pending" {
+		if c.recorded = status != ""; c.recorded && status != "pending" || turn.seen {
+			continue
+		}
+		if h.now().Sub(turn.ended) < noticeDelay || shown == "text pending" {
 			continue // may still be picked up again, or the reply worker is about to say it
 		}
 		if strings.HasSuffix(shown, "sent") {
@@ -432,15 +423,14 @@ ORDER BY t.updated_at`, strings.TrimSuffix(since.Format(time.RFC3339Nano), "Z"))
 		} else if old {
 			c.known = say.Later("同一件事，没有再发飞书")
 		}
-		c.title = cleanThreadTitle(c.title)
-		c.why, c.next, c.detail = stopWords(status, message)
-		if job != "" {
-			c.title = say.T("定时任务「%s」", job)
+		c.why, c.next, c.detail = stopWords(turn.status, turn.failure)
+		if turn.job != "" {
+			c.title = say.T("定时任务「%s」", turn.job)
 			c.next += say.T("。这个任务跑成功之前，再失败不再重复提醒")
 		}
 		out = append(out, c)
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // oldNews reports a stop that must not ring: a scheduled task that has worked
@@ -529,8 +519,8 @@ func showNotices(ctx context.Context, h *Hub, items []ProgressItem) {
 }
 
 func pageNotice(ctx context.Context, h *Hub, cfg domain.FeishuConfig, online bool, it ProgressItem) *PageNotice {
-	id := string(it.Approval)
-	if id == "" && (it.Phase == string(domain.SessionPausedQuota) || it.Phase == string(domain.SessionOutcomeUnknown)) {
+	id := cmp.Or(string(it.Approval), it.Message)
+	if id == "" && it.Phase == string(domain.SessionOutcomeUnknown) {
 		id = lastInput(ctx, h, it.Thread)
 	}
 	var status, why, at string

@@ -657,7 +657,7 @@ func (h *Hub) settleIdleTurn(ctx context.Context, mid domain.MissionID, c store.
 	case status == "interrupted":
 		c.Detail = say.T("你停止了这一轮。想接着做，在原对话里说一声。")
 	case status == "failed" || delivery == "failed":
-		c.Detail = say.T("本轮执行失败，请查看原对话后给出处理意见。")
+		c.Detail = say.T("这一轮没做完，原因在原对话里。看过以后可以说下一步。")
 	case reply == "":
 		c.Detail = say.T("本轮已结束，缺少回复回执，请核对原对话。")
 	case author == "condition":

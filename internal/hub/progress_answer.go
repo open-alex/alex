@@ -76,7 +76,7 @@ func conversationsSummary(threads []domain.Thread) string {
 		statuses map[string]string
 	}{
 		{say.T("正在做"), map[string]string{"running": say.T("正在执行"), "starting": say.T("正在执行"), "queued": say.T("排队中"), "waiting_approval": say.T("等审批")}},
-		{say.T("最近的对话"), map[string]string{"completed": say.T("已结束"), "failed": say.T("失败"), "interrupted": say.T("已停止")}},
+		{say.T("最近的对话"), map[string]string{"completed": say.T("已结束"), "failed": say.T("没做完"), "interrupted": say.T("已停止")}},
 	}
 	var parts []string
 	for i, lane := range lanes {

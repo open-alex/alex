@@ -456,7 +456,7 @@ func TestVerifiedDMProgressMatchesWebWithoutModel(t *testing.T) {
 	if _, _, err = h.store.CreateMission(ctx, domain.Mission{Title: marker, AgentID: ag.ID}, "核对进度", nil, nil, "owner"); err != nil {
 		t.Fatal(err)
 	}
-	expect := h.progressSummary(ctx, true)
+	expect := h.progressSummary(ctx, false)
 	if !strings.Contains(expect, marker) {
 		t.Fatalf("web missing goal: %s", expect)
 	}
