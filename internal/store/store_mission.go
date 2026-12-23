@@ -265,14 +265,6 @@ func (s *Store) ListMissions(ctx context.Context, limit int) ([]domain.Mission, 
 	return s.queryMissions(ctx, "ORDER BY updated_at DESC LIMIT ?", limit)
 }
 
-// Limit history, never pending work. An old wait must remain visible even
-// after hundreds of short completed conversations.
-func (s *Store) ProgressMissions(ctx context.Context) ([]domain.Mission, error) {
-	return s.queryMissions(ctx, `WHERE status NOT IN ('archived','completed')
-		OR id IN (SELECT id FROM missions WHERE status='completed' ORDER BY updated_at DESC,id DESC LIMIT 25)
-		ORDER BY updated_at DESC,id DESC`)
-}
-
 func (s *Store) queryMissions(ctx context.Context, clause string, args ...any) ([]domain.Mission, error) {
 	rows, err := s.reader.QueryContext(ctx,
 		`SELECT id, agent_id, title, status, current_revision_no, current_revision_id, ledger_json, created_at, updated_at

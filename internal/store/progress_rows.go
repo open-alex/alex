@@ -1,0 +1,27 @@
+package store
+
+import (
+	"context"
+
+	"github.com/open-alex/alex/internal/domain"
+)
+
+// Limit history, never pending work. An old wait must remain visible even
+// after hundreds of short completed conversations.
+func (s *Store) ProgressMissions(ctx context.Context) ([]domain.Mission, error) {
+	return s.queryMissions(ctx, `WHERE status NOT IN ('archived','completed')
+		OR id IN (SELECT id FROM missions WHERE status='completed' ORDER BY updated_at DESC,id DESC LIMIT 25)
+		ORDER BY updated_at DESC,id DESC`)
+}
+
+// ProgressThreads leaves out finished threads that never ran anything. Those
+// hold questions Alex answered itself, not work.
+func (s *Store) ProgressThreads(ctx context.Context) ([]domain.Thread, error) {
+	return s.queryThreads(ctx, `SELECT `+threadColumns+` FROM threads
+		WHERE status IN ('running','starting','queued','waiting_approval','outcome_unknown','paused_quota')
+		OR id IN (SELECT thread_id FROM approvals WHERE status='pending')
+		OR id IN (SELECT id FROM threads t WHERE mission_id='' AND status IN ('completed','failed','interrupted')
+			AND (status<>'completed' OR EXISTS(SELECT 1 FROM sessions WHERE thread_id=t.id))
+			ORDER BY rtrim(updated_at,'Z') DESC,rowid DESC LIMIT 15)
+		ORDER BY rtrim(updated_at,'Z') DESC,rowid DESC`)
+}

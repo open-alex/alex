@@ -700,8 +700,13 @@ export interface ProgressItem {
   generation?: string;
   title: string;
   detail: string;
-  phase: string;
+  /** "failed" did not get done, "confirm" is done and waits for the owner to say so. */
+  phase: "failed" | "confirm" | (string & {});
   since: string;
+  /** What it is doing right now, from its latest tool run. */
+  step?: string;
+  /** Titles of what waits for this one. */
+  holds?: string[];
   ask_at?: string;
   next_check?: string;
   evidence?: DeliveryCheck[];
