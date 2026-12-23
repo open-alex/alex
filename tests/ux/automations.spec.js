@@ -104,9 +104,7 @@ for (const [width, entry] of [[1440, "domain"], [390, "local"]])
 
 test("连续几轮拿不到用量只提醒，任务照样能跑", async ({ page, request, hubHome }) => {
   await task(request);
-  await post(request, "chat/send", { prompt: "整理值班手册", harness: "fake" });
-  await expect.poll(async () => (await (await request.get("/api/v1/budget")).json()).daily_spend_usd).toBeGreaterThan(0);
-  change(hubHome, "UPDATE system_state SET value=json_set(value,'$.consecutive_usage_unknown',3) WHERE key='budget_state'");
+  change(hubHome, "INSERT INTO system_state(key,value) VALUES('budget_state','{\"consecutive_usage_unknown\":3}')");
   await page.goto("/automations");
   await expect(page.locator("[data-usage-missing]")).toContainText("最近连续 3 轮没有报告用量");
   await capture(page, "usage-missing");

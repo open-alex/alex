@@ -51,6 +51,18 @@ func wantSpent(t *testing.T, h *Hub, tid domain.ThreadID, turns, input int64, us
 	}
 }
 
+// spend has a turn cost this much, from an executor that prices every request.
+func spend(t *testing.T, h *Hub, usd float64) BudgetStatus {
+	t.Helper()
+	if err := h.store.RecordUsage(t.Context(), domain.UsageEvent{Harness: domain.HarnessPi, CostUSD: usd, CreatedAt: h.now()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.noteUsageReported(t.Context(), "ses"); err != nil {
+		t.Fatal(err)
+	}
+	return h.GetBudgetStatus(t.Context())
+}
+
 func claudeSaid(total float64) map[string]any {
 	return map[string]any{"input_tokens": 10, "output_tokens": 5, "cost_usd": total}
 }
@@ -193,6 +205,87 @@ func TestBudgetCountsEachClaudeTurnOnce(t *testing.T) {
 	}
 	turn(false, 0.70, 0.70)
 	turn(true, 0.80, 0.80)
+}
+
+// What was spent counts from the moment it was reported: the Hub may start again before
+// the turn ends, and a report may come after its end.
+func TestBudgetCountsWhateverWasReported(t *testing.T) {
+	for name, play := range map[string]func(*Hub, *stopDevice, protocol.DispatchCommandParams) *Hub{
+		"the Hub starts again before the turn ends": func(h *Hub, mac *stopDevice, cmd protocol.DispatchCommandParams) *Hub {
+			mac.spent(cmd, claudeSaid(0.12))
+			h = rebootHub(t, h, mac, cmd.SessionID)
+			mac.done(cmd)
+			return h
+		},
+		"the report comes after the end": func(h *Hub, mac *stopDevice, cmd protocol.DispatchCommandParams) *Hub {
+			mac.done(cmd)
+			mac.spent(cmd, claudeSaid(0.12))
+			return h
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, mac := ownerDesk(t)
+			if _, err := h.UpdateBudgetConfig(t.Context(), BudgetConfig{DailyCostLimitUSD: 0.10}); err != nil {
+				t.Fatal(err)
+			}
+			chat(t, h, "看一下 README", map[string]string{"harness": "cc"})
+			h = play(h, mac, mac.dispatched(1))
+			if st := h.GetBudgetStatus(t.Context()); !st.Paused || math.Abs(st.DailySpendUSD-0.12) > 1e-9 {
+				t.Fatalf("paused %t at $%.2f", st.Paused, st.DailySpendUSD)
+			}
+		})
+	}
+}
+
+// The day is the owner's, and a total that runs on past midnight belongs to the new
+// day only with what was added there.
+func TestBudgetDayBeginsAtLocalMidnight(t *testing.T) {
+	h, mac := ownerDesk(t)
+	now := time.Date(2026, 12, 23, 23, 50, 0, 0, time.Local)
+	h.SetClock(func() time.Time { return now })
+	res := chat(t, h, "看一下 README", map[string]string{"harness": "cc"})
+	for i, total := range []float64{0.10, 0.25} {
+		if i > 0 {
+			now = now.Add(20 * time.Minute)
+			tell(t, h, res.ThreadID, "再看一遍", nil)
+		}
+		cmd := mac.dispatched(i + 1)
+		mac.spent(cmd, claudeSaid(total))
+		mac.done(cmd)
+	}
+	if st := h.GetBudgetStatus(t.Context()); math.Abs(st.DailySpendUSD-0.15) > 1e-9 || st.DailyDate != "2026-12-24" {
+		t.Fatalf("$%.2f on %s, want $0.15", st.DailySpendUSD, st.DailyDate)
+	}
+}
+
+// A new limit is about the whole day, also when automatic work was allowed to go on
+// before. Only a limit that was raised, and not by enough, leaves that as it is.
+func TestNewLimitCountsAtOnce(t *testing.T) {
+	h, mac := ownerDesk(t)
+	set := func(limit float64, paused bool) {
+		t.Helper()
+		if st, err := h.UpdateBudgetConfig(t.Context(), BudgetConfig{DailyCostLimitUSD: limit}); err != nil || st.Paused != paused {
+			t.Fatalf("limit $%.2f: paused %t, want %t (%v)", limit, st.Paused, paused, err)
+		}
+	}
+	resume := func() {
+		t.Helper()
+		if st, err := h.ResumeBudget(t.Context()); err != nil || st.Paused {
+			t.Fatalf("%+v %v", st, err)
+		}
+	}
+	set(0.35, false)
+	chat(t, h, "看一下 README", map[string]string{"harness": "cc"})
+	cmd := mac.dispatched(1)
+	mac.spent(cmd, claudeSaid(0.40))
+	mac.done(cmd)
+	resume()
+	set(0.35, false) // saved once more as it was
+	set(0.20, true)
+	resume()
+	set(0.30, false)
+	set(1, false)
+	set(0.40, true)
 }
 
 // How full the context is: what the running executor said last, or nothing.

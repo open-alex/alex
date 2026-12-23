@@ -47,12 +47,14 @@ async function widths(page, name, part) {
 test("对话底部每一轮只算一次，换了执行器两家都在；上下文写清用了多少和上限，没报就不显示", async ({ page }) => {
   await page.goto("/c");
   await runBy(page, "Claude Code");
-  await turn(page, "看一下 README", { input_tokens: 1000, cached_tokens: 9000, output_tokens: 500, cost_usd: 0.1, context_tokens: 10_000, context_window: 200_000 });
-  await turn(page, "再看一遍", { input_tokens: 1000, cached_tokens: 19_000, output_tokens: 500, cost_usd: 0.25, context_tokens: 20_000, context_window: 200_000 });
-  await expect(foot(page)).toHaveText("31.0K tok·缓存 93%·估 $0.25");
+  // The last two turns of a conversation recorded with Claude 2.1.354 on 2026-12-23.
+  const claude = { model: "claude-opus-5-6", prefix_reused: true, context_window: 1_000_000 };
+  await turn(page, "看一下 README", { ...claude, input_tokens: 2, cached_tokens: 27_139, cache_write: 1081, output_tokens: 4, cost_usd: 0.09555, context_tokens: 28_222 });
+  await turn(page, "再看一遍", { ...claude, input_tokens: 8, cached_tokens: 85_526, cache_write: 547, output_tokens: 114, cost_usd: 0.1177022, context_tokens: 28_769 });
+  await expect(foot(page)).toHaveText("114.4K tok·缓存 99%·估 $0.12");
   await page.locator("[data-context-ring] button").click();
   const context = page.locator("[data-context-popover]");
-  await expect(context).toContainText("已用 20.0K，上限 200.0K（10%）");
+  await expect(context).toContainText("已用 28.8K，上限 1.00M（3%）");
   await expect(context).not.toContainText("压缩");
   await widths(page, "context");
   await page.keyboard.press("Escape");
@@ -60,7 +62,7 @@ test("对话底部每一轮只算一次，换了执行器两家都在；上下�
   await runBy(page, "Antigravity");
   await turn(page, "换个执行器看", { input_tokens: 2000, output_tokens: 100 });
   await turn(page, "再看最后一段", { input_tokens: 2500, cached_tokens: 1500, output_tokens: 200 });
-  await expect(foot(page)).toHaveText("35.2K tok·缓存 87%·估 $0.25");
+  await expect(foot(page)).toHaveText("118.6K tok·缓存 97%·估 $0.12");
   await expect(page.locator("[data-context-ring]")).toHaveCount(0);
   await widths(page, "both");
 });
@@ -96,7 +98,7 @@ test("预算按真花掉的停，恢复后再花满一份才停；用量页先�
   await page.goto("/telemetry");
   await expect(page.getByText("护栏正常")).toBeVisible();
   await expect(page.getByText("$0.4500 / $0.35")).toBeVisible();
-  const fell = page.getByText("Claude Code 报的累计用量变小过 1 次，已从那里重新算起。经常出现时，这里的数可能不准。");
+  const fell = page.getByText("Claude Code 报的累计用量变小过 1 次，已从能对上的那次接着算。经常出现时，这里的数可能不准。");
   await expect(fell).toBeVisible();
   const order = await page.getByText(/^(总计 Token|输入缓存命中率|用量记录|预估费用)$/).allTextContents();
   expect(order).toEqual(["总计 Token", "输入缓存命中率", "用量记录", "预估费用"]);
@@ -121,6 +123,7 @@ if (n === 2) {
     line({ type: "result", subtype: "error_during_execution", is_error: true, terminal_reason: "aborted_tools", total_cost_usd, usage });
     process.exit(1);
   });
+  line({ type: "assistant", message: { content: [{ type: "text", text: "看到一半" }] } });
   setTimeout(() => {}, 60_000);
 } else line({ type: "result", subtype: "success", is_error: false, terminal_reason: "completed", result: "第 " + n + " 轮答完", total_cost_usd, usage });
 `;
@@ -138,6 +141,7 @@ test.describe("本机的 Claude", () => {
     await expect(page.getByText("第 1 轮答完")).toBeVisible();
     await expect(foot(page)).toHaveText("26.7K tok·缓存 55%·估 $0.06");
     await say("再看一遍");
+    await expect(page.getByText("看到一半")).toBeVisible();
     await button(page, "停止执行").click();
     await expect(page.locator("[data-system-notice]")).toHaveText("已停止。");
     await expect(foot(page)).toHaveText("53.7K tok·缓存 77%·估 $0.07");

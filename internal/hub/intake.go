@@ -180,6 +180,7 @@ func takeUsage(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th doma
 		PrefixReused:      p.PrefixReused,
 		ContextTokens:     p.Context,
 		ContextWindow:     p.Window,
+		CreatedAt:         h.now(),
 	})
 	if err != nil && !store.Refused(err) { // refused: counted already
 		return err
@@ -188,7 +189,9 @@ func takeUsage(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th doma
 	if err != nil {
 		return err
 	}
-	h.noteTurnUsage(string(sess.ID), id, used.CostUSD)
+	if err := h.noteUsageReported(ctx, sess.ID); err != nil {
+		return err
+	}
 	if h.feishuLive != nil {
 		h.feishuLive.OnUsageReported(th.ID, sess.ID, p.Model, used.InputTokens, used.OutputTokens, used.CostUSD)
 	}

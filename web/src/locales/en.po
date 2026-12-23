@@ -341,8 +341,8 @@ msgstr "{0} scan incomplete, view details"
 #. placeholder {0}: HARNESS_DISPLAY[r.key]?.label ?? r.label
 #. placeholder {1}: r.restarts
 #: src/components/telemetry/Breakdown.tsx
-msgid "{0} 报的累计用量变小过 {1} 次，已从那里重新算起。经常出现时，这里的数可能不准。"
-msgstr "Running totals from {0} dropped {1} time(s) and were counted afresh from there. If this keeps happening, these numbers may be off."
+msgid "{0} 报的累计用量变小过 {1} 次，已从能对上的那次接着算。经常出现时，这里的数可能不准。"
+msgstr "Running totals from {0} dropped {1} time(s), and counting went on from the last total that fits. If this keeps happening, these numbers may be off."
 
 #. placeholder {0}: new Date(job!.At).toLocaleString(locale)
 #: src/pages/ProfileSources.tsx
@@ -7623,8 +7623,8 @@ msgid "自定义地址"
 msgstr "Custom address"
 
 #: src/components/telemetry/BudgetCard.tsx
-msgid "花到每日上限时停下自动任务。拿不到用量只提醒，不停"
-msgstr "Stops automatic work at the daily limit. Missing usage numbers are only pointed out"
+msgid "花到每日上限时停下自动任务。Codex 和 Antigravity 不报价格，用多少都不计入花费，上限管不到它们。拿不到用量只提醒，不停"
+msgstr "Stops automatic work at the daily limit. Codex and Antigravity do not report prices, so what they use is not in the cost and the limit does not hold them back. Missing usage numbers are only pointed out"
 
 #: src/components/MissionActions.tsx
 msgid "若项目已托管，留空将采用项目的验收条件"

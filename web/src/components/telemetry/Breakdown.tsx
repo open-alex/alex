@@ -112,7 +112,7 @@ export function Breakdown({ report }: Props) {
           </div>
         )}
         {report.by_harness.map((r) => !!r.restarts && (
-          <p key={r.key} className="mt-2 text-[11.5px] text-[var(--ink-3)]">{t`${HARNESS_DISPLAY[r.key]?.label ?? r.label} 报的累计用量变小过 ${r.restarts} 次，已从那里重新算起。经常出现时，这里的数可能不准。`}</p>
+          <p key={r.key} className="mt-2 text-[11.5px] text-[var(--ink-3)]">{t`${HARNESS_DISPLAY[r.key]?.label ?? r.label} 报的累计用量变小过 ${r.restarts} 次，已从能对上的那次接着算。经常出现时，这里的数可能不准。`}</p>
         ))}
       </CardContent>
     </Card>
