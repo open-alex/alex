@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Layers } from "lucide-react";
 import { api, type ManagedSkill, type SkillSource } from "@/api/client";
 import { Button } from "@/components/affect/button-clean";
+import { FileButton } from "@/components/FileButton";
 import { Card, CardHeader, CardContent } from "@/components/affect/card-clean";
 import { Dialog } from "@/components/affect/dialog-clean";
 import { TextArea } from "@/components/affect/text-area-clean";
@@ -234,14 +235,10 @@ export function SkillCard() {
       >
         {importing ? (
           <div className="flex min-w-0 flex-col gap-3">
-            <input
-              type="file"
+            <FileButton
+              label={t`选择技能文件`}
               accept=".md,.zip,text/markdown"
-              aria-label={t`选择技能文件`}
-              className="max-w-full text-sm"
-              onChange={async (e) => {
-                const f = e.target.files?.[0];
-                if (!f) return;
+              onPick={async ([f]) => {
                 if (f.name.toLowerCase().endsWith(".zip")) {
                   if (f.size > 1 << 20) {
                     setWarning(t`ZIP 超过 1 MiB`);
@@ -271,15 +268,12 @@ export function SkillCard() {
             />
             <details className="text-[13px]">
               <summary className="cursor-pointer">{t`从目录或在线设备选择`}</summary>
-              <label className="my-2 block">{t`技能目录`}<input
-                  type="file"
-                  className="block max-w-full"
-                  aria-label={t`选择技能目录`}
+              <div className="my-2">
+                <FileButton
+                  label={t`选择技能目录`}
                   multiple
                   {...{ webkitdirectory: "" }}
-                  onChange={async (e) => {
-                    const items = Array.from(e.target.files ?? []);
-                    if (!items.length) return;
+                  onPick={async (items) => {
                     if (
                       items.length > 65 ||
                       items.reduce((sum, f) => sum + f.size, 0) > 290000
@@ -309,8 +303,8 @@ export function SkillCard() {
                       setWarning(t`请选择仅含技能说明和受支持文本资源的目录。`);
                     }
                   }}
-                />
-              </label>
+                >{t`选择技能目录`}</FileButton>
+              </div>
               <label>{t`在线设备`}<select
                   className="my-2 block max-w-full rounded border bg-transparent p-2"
                   value={node}
