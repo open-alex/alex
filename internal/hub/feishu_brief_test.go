@@ -76,7 +76,7 @@ func TestFeishuSaysWhatSlowWorkIsAt(t *testing.T) {
 		waitForCondition(t, 5*time.Second, func() bool { return keepsCard(t, h, "om_a") }, "the small card")
 	})
 	t.Run("群里不说做到哪了", func(t *testing.T) {
-		h, _, _, _ := begin(t, 300*time.Millisecond)
+		h := newTestHub(t)
 		for _, target := range []FeishuReplyTarget{{ChatType: "group"}, {ChatType: "p2p", Restricted: true}} {
 			if h.feishuLive.whenSlow(&feishuLiveTurn{target: target, startedAt: time.Now()}) != nil {
 				t.Errorf("%+v", target)

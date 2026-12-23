@@ -243,9 +243,9 @@ func (m *feishuLiveManager) reopen(ctx context.Context, client FeishuRichClient,
 	r := replyTo(ctx, m.hub, p)
 	r.target.ThreadID = string(row.ThreadID)
 	res.ThreadID = row.ThreadID
-	t := m.newTurn(ctx, client, res, r.target, p.Shown.Message != "", row.ID)
+	t := m.newTurn(ctx, client, res, r.target, p.Shown.Message != "" && !p.Shown.Brief, row.ID)
 	if t.startedAt = row.CreatedAt; p.Shown.Message != "" {
-		t.target.ChainAnchorID, t.brief = p.Shown.Message, p.Shown.Brief
+		t.target.ChainAnchorID = p.Shown.Message
 		t.cardSess = client.ReopenTurnCard(p.Shown.Card, p.Shown.Message, m.hub.now().Sub(row.CreatedAt))
 	}
 	return t

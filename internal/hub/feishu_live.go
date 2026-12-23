@@ -47,7 +47,6 @@ type feishuLiveTurn struct {
 	snap     FeishuTurnCardSnapshot
 	opts     FeishuTurnCardOptions
 	cardSess FeishuTurnCardSession
-	brief    bool // the card says no more than what goes on, see feishu_brief.go
 
 	openingCard bool
 	openDone    chan struct{}
@@ -439,7 +438,7 @@ func (m *feishuLiveManager) runTurn(t *feishuLiveTurn) {
 		}
 		snap := cloneTurnSnapshot(t.snap)
 		snap.Elapsed = m.hub.now().Sub(t.startedAt)
-		if t.brief {
+		if !t.showProcess {
 			snap = briefly(snap)
 		}
 		opts := t.opts
@@ -554,7 +553,7 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 	sess := t.cardSess
 	target := t.target
 	outboxID := t.outboxID
-	brief := t.brief
+	showProcess := t.showProcess
 	t.delivered = true
 	t.mu.Unlock()
 
@@ -570,7 +569,7 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 		snap.Markdown = finalText
 	}
 
-	if brief && sess != nil {
+	if !showProcess && sess != nil {
 		snap = briefly(snap)
 		if answersAnew(snap) {
 			_ = sess.Update(bgCtx, answeredBelow(snap), opts)
@@ -726,6 +725,9 @@ func (m *feishuLiveManager) OnToolStarted(_ domain.ThreadID, sessionID domain.Se
 	t.snap.Phase = say.T("正在%s…", lbl.DisplayName)
 	if lbl.DisplayName == tr.Tool {
 		t.snap.Phase = say.T("正在使用工具 %s…", tr.Tool)
+	}
+	if !t.showProcess {
+		t.snap.Phase = say.T("%s（第 %d 步）", t.snap.Phase, len(t.snap.Tools))
 	}
 	t.mu.Unlock()
 	t.wake(true)
