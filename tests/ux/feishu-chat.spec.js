@@ -124,6 +124,48 @@ test("飞书转网页再回飞书，明确追问不被另一条同名旧对话�
   }
 });
 
+test("在飞书引用一条旧回答追问，话进到那条对话，助手也拿到被引用的内容", async ({ page, request }) => {
+  const mock = createServer((req, res) => {
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify({ messages: [] }));
+  });
+  mock.listen(0, "127.0.0.1");
+  await once(mock, "listening");
+  try {
+    const base_url = "http://127.0.0.1:" + mock.address().port;
+    expect((await request.put(config, { data: { mode: "http", base_url, default_tier: "workhorse" } })).ok()).toBeTruthy();
+    const detail = async (id) => (await request.get("/api/v1/threads/" + id)).json();
+    const inbound = async (message_id, text, quoted) => {
+      const res = await request.post(webhook, {
+        data: { chat_id: "oc_quote", chat_type: "p2p", sender_id: "ou_qa", msg_type: "text", message_id, text, ...quoted },
+      });
+      expect(res.ok()).toBeTruthy();
+      const sent = await res.json();
+      await expect.poll(async () => (await detail(sent.thread_id)).session.Status).toBe("completed");
+      return sent;
+    };
+    const first = await inbound("om_plan", "列出发布前的三步");
+    const later = await inbound("om_trip", "/new 查下周的行程");
+    expect(later.thread_id).not.toBe(first.thread_id);
+
+    // Alex answered under om_plan, so Feishu names that message as the root.
+    const words = "第二步改到下午";
+    const quoting = await inbound("om_quoting", words, { parent_id: "om_answer_card", root_id: "om_plan" });
+    expect(quoting.thread_id).toBe(first.thread_id);
+    expect((await detail(later.thread_id)).messages.filter((m) => m.SenderType === "user")).toHaveLength(1);
+
+    const { messages } = await detail(first.thread_id);
+    expect(messages.filter((m) => m.SenderType === "user").map((m) => m.Content)).toEqual(["列出发布前的三步", words]);
+    // The fake assistant says back everything it was given.
+    expect(messages.at(-1).Content).toContain("[quoted assistant]: [fake turn=1");
+    await page.goto("/c/" + first.thread_id);
+    await expect(page.locator("[data-user-message]").last()).toHaveText(words);
+    await capture(page, "feishu-quote");
+  } finally {
+    mock.close();
+  }
+});
+
 test("飞书里派不出去时，原消息下写明原因和下一步，弄好再发一次就做", async ({ page, request }) => {
   const sent = [];
   const mock = createServer(async (req, res) => {
