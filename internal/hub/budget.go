@@ -3,9 +3,12 @@ package hub
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
+	"strconv"
+	"strings"
 	"sync"
+
+	"github.com/open-alex/alex/internal/say"
 )
 
 const (
@@ -15,31 +18,52 @@ const (
 	DefaultMaxConsecutiveUsageUnknown = 3
 )
 
-// ErrBudgetPaused is returned when background work (Mission mailbox / Triggers) is blocked by a budget pause.
-var ErrBudgetPaused = errors.New("budget auto-paused")
-
-// BudgetConfig defines hard daily spend limits and consecutive usage_unknown auto-pause thresholds (P1).
+// BudgetConfig holds what the owner allows. Reaching the daily limit stops
+// automatic work. Turns in a row that report no usage are only pointed out.
 type BudgetConfig struct {
 	DailyCostLimitUSD          float64 `json:"daily_cost_limit_usd"`
 	MaxConsecutiveUsageUnknown int     `json:"max_consecutive_usage_unknown"`
 }
 
-// BudgetState tracks daily spend and consecutive usage_unknown turns across restarts.
+// BudgetState is what has been counted, kept across restarts.
 type BudgetState struct {
-	DailyDate               string  `json:"daily_date"`
-	DailySpendUSD           float64 `json:"daily_spend_usd"`
+	DailyDate     string  `json:"daily_date"`
+	DailySpendUSD float64 `json:"daily_spend_usd"`
+	// What the day had cost when the owner let automatic work go on. It stops
+	// again once another full limit is spent, not after the very next turn.
+	ResumedAtUSD            float64 `json:"resumed_at_usd,omitempty"`
 	ConsecutiveUsageUnknown int     `json:"consecutive_usage_unknown"`
 	TodayUsageUnknownCount  int     `json:"today_usage_unknown_count"`
-	Paused                  bool    `json:"paused"`
-	PauseReason             string  `json:"pause_reason,omitempty"`
-	PausedAt                string  `json:"paused_at,omitempty"`
 }
 
-// BudgetStatus combines persisted configuration and live daily state.
+// BudgetStatus is worked out from the two when it is read, so a new limit, a new
+// day and a change of language count at once.
 type BudgetStatus struct {
 	BudgetConfig
 	BudgetState
-	Warning string `json:"warning,omitempty"`
+	Paused      bool   `json:"paused"`
+	PauseReason string `json:"pause_reason,omitempty"`
+}
+
+func budgetStatus(cfg BudgetConfig, st BudgetState) BudgetStatus {
+	out := BudgetStatus{BudgetConfig: cfg, BudgetState: st}
+	if limit := cfg.DailyCostLimitUSD; limit > 0 && st.DailySpendUSD-st.ResumedAtUSD >= limit {
+		out.Paused = true
+		out.PauseReason = say.T("今天已经花了 %s，每天的上限是 %s", dollars(st.DailySpendUSD), dollars(limit))
+	}
+	return out
+}
+
+// dollars shows cents, and more digits only where cents would read as nothing.
+func dollars(v float64) string {
+	if v < 0.1 {
+		return "$" + strings.TrimSuffix(strings.TrimSuffix(strconv.FormatFloat(v, 'f', 4, 64), "0"), "0")
+	}
+	return fmt.Sprintf("$%.2f", v)
+}
+
+func errBudgetPaused(reason string) error {
+	return say.Errorf("自动任务先停着：%s", reason)
 }
 
 type budgetManager struct {
@@ -64,7 +88,7 @@ func (h *Hub) todayDateStr() string {
 	return h.now().Local().Format("2006-01-02")
 }
 
-// GetBudgetConfig returns persisted budget policy with safe defaults.
+// GetBudgetConfig returns the saved limits, or the defaults.
 func (h *Hub) GetBudgetConfig(ctx context.Context) BudgetConfig {
 	cfg := BudgetConfig{
 		MaxConsecutiveUsageUnknown: DefaultMaxConsecutiveUsageUnknown,
@@ -81,7 +105,7 @@ func (h *Hub) GetBudgetConfig(ctx context.Context) BudgetConfig {
 	return cfg
 }
 
-// UpdateBudgetConfig persists new budget limits and returns current BudgetStatus.
+// UpdateBudgetConfig saves new limits and returns where that leaves things.
 func (h *Hub) UpdateBudgetConfig(ctx context.Context, cfg BudgetConfig) (BudgetStatus, error) {
 	if cfg.DailyCostLimitUSD < 0 {
 		return BudgetStatus{}, fmt.Errorf("daily_cost_limit_usd must be >= 0")
@@ -107,15 +131,7 @@ func (h *Hub) loadBudgetStateLocked(ctx context.Context) BudgetState {
 		_ = json.Unmarshal([]byte(raw), &st)
 	}
 	if st.DailyDate != today {
-		st.DailyDate = today
-		st.DailySpendUSD = 0
-		st.TodayUsageUnknownCount = 0
-		// Clear cost-limit pause automatically at day rollover; keep usage_unknown pause until explicit resume.
-		if st.Paused && st.ConsecutiveUsageUnknown == 0 {
-			st.Paused = false
-			st.PauseReason = ""
-			st.PausedAt = ""
-		}
+		st = BudgetState{DailyDate: today, ConsecutiveUsageUnknown: st.ConsecutiveUsageUnknown}
 	}
 	return st
 }
@@ -128,38 +144,27 @@ func (h *Hub) saveBudgetStateLocked(ctx context.Context, st BudgetState) error {
 	return h.store.SetSystemState(ctx, budgetStateKey, string(b))
 }
 
-// GetBudgetStatus returns combined budget limits, spend, usage_unknown counter, and pause status.
+// GetBudgetStatus returns the limits, what was counted, and whether automatic work is stopped.
 func (h *Hub) GetBudgetStatus(ctx context.Context) BudgetStatus {
 	bm := h.ensureBudget()
 	bm.mu.Lock()
 	st := h.loadBudgetStateLocked(ctx)
 	bm.mu.Unlock()
-	cfg := h.GetBudgetConfig(ctx)
-	res := BudgetStatus{
-		BudgetConfig: cfg,
-		BudgetState:  st,
-	}
-	if st.Paused {
-		res.Warning = "budget paused: " + st.PauseReason
-	}
-	return res
+	return budgetStatus(h.GetBudgetConfig(ctx), st)
 }
 
-// IsBudgetPaused reports whether background automated tasks should pause due to budget policy.
+// IsBudgetPaused reports whether scheduled tasks and missions have to wait.
 func (h *Hub) IsBudgetPaused(ctx context.Context) (bool, string) {
 	st := h.GetBudgetStatus(ctx)
 	return st.Paused, st.PauseReason
 }
 
-// ResumeBudget clears a budget pause and resets consecutive usage_unknown tracking.
+// ResumeBudget lets automatic work go on for another full limit today.
 func (h *Hub) ResumeBudget(ctx context.Context) (BudgetStatus, error) {
 	bm := h.ensureBudget()
 	bm.mu.Lock()
 	st := h.loadBudgetStateLocked(ctx)
-	st.Paused = false
-	st.PauseReason = ""
-	st.PausedAt = ""
-	st.ConsecutiveUsageUnknown = 0
+	st.ResumedAtUSD = st.DailySpendUSD
 	err := h.saveBudgetStateLocked(ctx, st)
 	bm.mu.Unlock()
 	if err != nil {
@@ -191,47 +196,29 @@ func (h *Hub) consumeTurnUsage(sessionID string) (sawUsage bool, costUSD float64
 	return sawUsage, costUSD
 }
 
-// RecordTurnUsageAccounting updates daily spend and consecutive usage_unknown counters.
-// Auto-pauses background Triggers and Mission mailbox dispatch when limits are breached,
-// emitting a `budget.paused` SSE event and appending a Hub alert.
+// RecordTurnUsageAccounting counts a finished turn. It reports true, publishes
+// budget.paused and leaves an alert when this turn reached the daily limit.
 func (h *Hub) RecordTurnUsageAccounting(ctx context.Context, usageKnown bool, costUSD float64) (BudgetStatus, bool) {
 	cfg := h.GetBudgetConfig(ctx)
 	bm := h.ensureBudget()
 	bm.mu.Lock()
 	st := h.loadBudgetStateLocked(ctx)
-	justPaused := false
-
+	before := budgetStatus(cfg, st)
 	if usageKnown {
 		st.ConsecutiveUsageUnknown = 0
-		if costUSD > 0 {
-			st.DailySpendUSD += costUSD
-		}
-		if !st.Paused && cfg.DailyCostLimitUSD > 0 && st.DailySpendUSD >= cfg.DailyCostLimitUSD {
-			st.Paused = true
-			st.PauseReason = fmt.Sprintf("daily cost limit reached ($%.4f >= $%.4f)", st.DailySpendUSD, cfg.DailyCostLimitUSD)
-			st.PausedAt = h.now().Format("2006-01-02T15:04:05Z07:00")
-			justPaused = true
-		}
+		st.DailySpendUSD += max(costUSD, 0)
 	} else {
 		st.ConsecutiveUsageUnknown++
 		st.TodayUsageUnknownCount++
-		if !st.Paused && cfg.MaxConsecutiveUsageUnknown > 0 && st.ConsecutiveUsageUnknown >= cfg.MaxConsecutiveUsageUnknown {
-			st.Paused = true
-			st.PauseReason = fmt.Sprintf("consecutive usage_unknown limit reached (%d/%d)", st.ConsecutiveUsageUnknown, cfg.MaxConsecutiveUsageUnknown)
-			st.PausedAt = h.now().Format("2006-01-02T15:04:05Z07:00")
-			justPaused = true
-		}
 	}
 	_ = h.saveBudgetStateLocked(ctx, st)
 	bm.mu.Unlock()
 
-	out := BudgetStatus{BudgetConfig: cfg, BudgetState: st}
-	if st.Paused {
-		out.Warning = "budget paused: " + st.PauseReason
-	}
+	out := budgetStatus(cfg, st)
+	justPaused := out.Paused && !before.Paused
 	if justPaused {
 		h.mu.Lock()
-		h.alerts = append(h.alerts, "budget paused: "+st.PauseReason)
+		h.alerts = append(h.alerts, "budget paused: "+out.PauseReason)
 		if len(h.alerts) > 5 {
 			h.alerts = h.alerts[len(h.alerts)-5:]
 		}

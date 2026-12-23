@@ -70,7 +70,7 @@ extra = {
     "TestGitTurnSnapshotAndUndoRef": "GitUndo",
     "TestScenariosV04Ops/SchemaV1ToV6Idempotent": "V04_Schema",
     "TestScenariosV04Ops/WireAndRESTStability": "V04_WireREST",
-    "TestScenariosV04Ops/P1_BudgetDailyCapAndUsageUnknownAutoPause": "V04_Budget",
+    "TestScenariosV04Ops/P1_BudgetDailyCapPausesAutomaticWork": "V04_Budget",
     "TestScenariosV04Ops/P1_FeishuAudioDeferredPlaceholder": "V04_AudioPlaceholder",
     "TestScenariosV04Ops/V04_RSIPatrolGatedByApproval": "V04_RSI",
     "TestDailyPatrolSurvivesRestartAndExpiry": "V04_RSIRestart",

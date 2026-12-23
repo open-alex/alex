@@ -853,11 +853,6 @@ func (s *Store) DeleteTrigger(ctx context.Context, id domain.TriggerID) error {
 	return err
 }
 
-func (s *Store) ResumeTrigger(ctx context.Context, id domain.TriggerID) error {
-	_, err := s.writer.ExecContext(ctx, `UPDATE triggers SET enabled=1, paused_by_restore=0 WHERE id=?`, string(id))
-	return err
-}
-
 func (s *Store) RecordTriggerExecution(ctx context.Context, id domain.TriggerID, nextRunAt time.Time, lastErr string, incRun, incCoalesced int) error {
 	if incRun > 0 {
 		_, err := s.writer.ExecContext(ctx,

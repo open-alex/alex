@@ -5,9 +5,10 @@ import { Command, defaultFilter } from "cmdk";
 import { Activity, BookOpen, BarChart3, Clock, FolderKanban, BookMarked, Layers, LayoutGrid, Link2, MessagesSquare, Monitor, Moon, PanelLeft, Search, Settings, Sun, Target } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useLocation } from "wouter";
-import { api, type MessageHit } from "@/api/client";
+import { api, type MessageHit, type ProgressItem } from "@/api/client";
 import { Badge } from "@/components/affect/badge-clean";
 import { stripTitleMarkdown } from "@/components/chat/chatUtils";
+import { originalInstruction, useWorkStatus } from "@/lib/workStatus";
 
 interface Props {
   open: boolean;
@@ -18,6 +19,16 @@ interface Props {
 }
 
 const SENDERS: Record<string, string> = { user: t`我`, assistant: t`助手`, system: t`系统` };
+
+// 每组可以用这几个固定的名字找到。只比对名字，不猜一句话的意思。
+const LANES = [
+  { key: "owner", title: t`等你`, names: [t`等你`, t`等我`, t`需要我`] },
+  { key: "doing", title: t`正在做`, names: [t`正在做`, t`执行中`] },
+  { key: "failed", title: t`刚失败`, names: [t`刚失败`, t`失败`] },
+] as const;
+
+const itemPath = (item: ProgressItem) =>
+  item.mission_id && !item.approval_id ? "/missions/" + item.mission_id : item.thread_id ? "/c/" + item.thread_id : "/";
 
 function hitDate(iso: string): string {
   const at = new Date(iso);
@@ -33,6 +44,14 @@ function hitDate(iso: string): string {
 export function CommandPalette({ open, onOpenChange, onToggleTheme, onToggleSidebar, dark }: Props) {
   const [query, setQuery] = useState("");
   const [, navigate] = useLocation();
+  const progress = useWorkStatus().data;
+  const [row, setRow] = useState("");
+  // cmdk keeps the row it picked first. Once the work is known, Enter takes the first of the tasks.
+  const [known, setKnown] = useState(!!progress);
+  if (known !== !!progress) {
+    setKnown(!!progress);
+    setRow("");
+  }
 
   const words = query.trim();
   const searchQ = useQuery({
@@ -42,7 +61,9 @@ export function CommandPalette({ open, onOpenChange, onToggleTheme, onToggleSide
   });
 
   useEffect(() => {
-    if (!open) setQuery("");
+    if (open) return;
+    setQuery("");
+    setRow("");
   }, [open]);
 
   if (!open) return null;
@@ -58,6 +79,39 @@ export function CommandPalette({ open, onOpenChange, onToggleTheme, onToggleSide
     navigate(`/c/${hit.ThreadID}?reply=${encodeURIComponent(hit.ID)}`, { state: { words: words.split(/\s+/) } });
   };
 
+  const asked = words.toLowerCase();
+  const parts = asked.split(/\s+/);
+  // cmdk keeps the order of groups, and Enter takes the first row. So a lane named in the query
+  // comes before the pages, and a task that only has the words in its title comes after them.
+  const tasks = (first: boolean) => LANES.map(({ key, title, names }) => {
+    if (names.some((name) => name.toLowerCase().startsWith(asked)) !== first) return null;
+    const items = key === "failed" ? progress?.recent.filter((item) => item.phase === "failed") : progress?.[key];
+    const found = (items ?? [])
+      .map((item) => ({ item, name: stripTitleMarkdown(originalInstruction(item.title)) }))
+      .filter((task) => parts.every((part) => [...names, task.name].some((name) => name.toLowerCase().includes(part))));
+    return found.length > 0 && (
+      <Command.Group key={key} heading={`${title} · ${found.length}`} className="alex-cmdk-group">
+        {found.slice(0, words ? 20 : 5).map(({ item, name }) => (
+          <Command.Item
+            key={itemPath(item) + (item.approval_id ?? "")}
+            value={`task-${key}-${item.approval_id ?? item.mission_id ?? item.thread_id}`}
+            onSelect={() => go(itemPath(item))}
+            className="alex-cmdk-item"
+          >
+            <span className="min-w-0 flex-1 truncate">{name}</span>
+            <span className="max-w-[45%] shrink-0 truncate text-[11.5px] text-[var(--ink-3)]">
+              {key === "failed" ? hitDate(item.since) : item.detail}
+            </span>
+          </Command.Item>
+        ))}
+      </Command.Group>
+    );
+  });
+
+  // One block per conversation, in the order the Hub ranked them.
+  const talks = new Map<string, MessageHit[]>();
+  for (const hit of searchQ.data ?? []) talks.set(hit.ThreadID, [...(talks.get(hit.ThreadID) ?? []), hit]);
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-start justify-center bg-black/35 pt-20"
@@ -67,8 +121,10 @@ export function CommandPalette({ open, onOpenChange, onToggleTheme, onToggleSide
     >
       <Command
         className="alex-cmdk-root"
+        value={row}
+        onValueChange={setRow}
         filter={(value, search, keywords) =>
-          value.startsWith("msg-") ? 1 : defaultFilter(value, search.trim(), keywords)
+          /^(msg|task)-/.test(value) ? 1 : defaultFilter(value, search.trim(), keywords)
         }
       >
         <div className="flex items-center border-b border-[var(--border)] px-3">
@@ -85,6 +141,8 @@ export function CommandPalette({ open, onOpenChange, onToggleTheme, onToggleSide
           <Command.Empty className="py-6 text-center text-xs text-[var(--ink-3)]">
             {searchQ.isFetching ? t`搜索中…` : searchQ.isError ? t`消息搜索失败，请稍后重试` : t`没有匹配项`}
           </Command.Empty>
+
+          {tasks(true)}
 
           <Command.Group heading={t`导航`} className="alex-cmdk-group">
             <Command.Item onSelect={() => go("/")} className="alex-cmdk-item">
@@ -171,10 +229,11 @@ export function CommandPalette({ open, onOpenChange, onToggleTheme, onToggleSide
             </Command.Item>
           </Command.Group>
 
-          {/* Last, because cmdk keeps the order of groups and Enter must still open the page named in the query. */}
-          {words.length >= 2 && (searchQ.data?.length ?? 0) > 0 && (
-            <Command.Group heading={t`消息`} className="alex-cmdk-group">
-              {searchQ.data!.map((hit) => (
+          {tasks(false)}
+
+          {words.length >= 2 && [...talks].map(([thread, hits]) => (
+            <Command.Group key={thread} heading={stripTitleMarkdown(hits[0]!.ThreadTitle)} className="alex-cmdk-group" data-search-chat>
+              {hits.map((hit) => (
                 <Command.Item
                   key={hit.ID}
                   value={`msg-${hit.ID}`}
@@ -183,16 +242,15 @@ export function CommandPalette({ open, onOpenChange, onToggleTheme, onToggleSide
                 >
                   <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <div className="flex items-center gap-2 text-[11.5px] text-[var(--ink-3)]">
-                      <span className="min-w-0 flex-1 truncate">{stripTitleMarkdown(hit.ThreadTitle)}</span>
-                      <span className="shrink-0 tabular-nums">{hitDate(hit.CreatedAt)}</span>
                       <Badge size="sm">{hit.External && hit.SenderType === "user" ? t`外部群` : (SENDERS[hit.SenderType] ?? hit.SenderType)}</Badge>
+                      <span className="tabular-nums">{hitDate(hit.CreatedAt)}</span>
                     </div>
                     <div className="line-clamp-2 [overflow-wrap:anywhere]">{hit.Content}</div>
                   </div>
                 </Command.Item>
               ))}
             </Command.Group>
-          )}
+          ))}
         </Command.List>
       </Command>
     </div>

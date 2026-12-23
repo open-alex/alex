@@ -12,89 +12,83 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
 )
 
-func TestBudgetDailyCapAndUsageUnknownAutoPause(t *testing.T) {
+// Turns that report no usage are pointed out and stop nothing. Only a daily limit
+// the owner set, once it is reached, stops automatic work.
+func TestBudgetStopsOnlyAtTheDailyLimit(t *testing.T) {
 	h := newTestHub(t)
 	ctx := t.Context()
-	now := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
+	t.Cleanup(func() { say.Use("") })
+	now := time.Date(2026, 12, 19, 10, 0, 0, 0, time.Local)
 	h.SetClock(func() time.Time { return now })
-
 	sub, unsub := h.Bus().Subscribe()
 	defer unsub()
-
-	// Configure daily limit $1.00 and max consecutive usage_unknown = 3.
-	st, err := h.UpdateBudgetConfig(ctx, BudgetConfig{
-		DailyCostLimitUSD:          1.0,
-		MaxConsecutiveUsageUnknown: 3,
-	})
-	if err != nil || st.Paused {
-		t.Fatalf("unexpected initial budget: %+v err=%v", st, err)
-	}
-
-	// 2 consecutive usage_unknown -> still active.
-	_, p1 := h.RecordTurnUsageAccounting(ctx, false, 0)
-	_, p2 := h.RecordTurnUsageAccounting(ctx, false, 0)
-	if p1 || p2 {
-		t.Fatal("expected active before 3rd consecutive usage_unknown")
-	}
-	// A known-usage turn resets the consecutive counter.
-	sReset, pReset := h.RecordTurnUsageAccounting(ctx, true, 0.25)
-	if pReset || sReset.ConsecutiveUsageUnknown != 0 || sReset.DailySpendUSD != 0.25 {
-		t.Fatalf("expected reset on known usage, got %+v", sReset)
-	}
-	// Now 3 consecutive usage_unknown -> auto-paused!
-	h.RecordTurnUsageAccounting(ctx, false, 0)
-	h.RecordTurnUsageAccounting(ctx, false, 0)
-	sPaused, justPaused := h.RecordTurnUsageAccounting(ctx, false, 0)
-	if !justPaused || !sPaused.Paused || !strings.Contains(sPaused.PauseReason, "usage_unknown") {
-		t.Fatalf("expected auto-pause on 3rd usage_unknown, got %+v justPaused=%v", sPaused, justPaused)
-	}
-
-	// Verify budget.paused SSE event was emitted.
-	var sawPaused bool
-	for drain := true; drain; {
-		select {
-		case ev := <-sub:
-			if ev.Type == "budget.paused" {
-				sawPaused = true
+	announced := func() (n int) {
+		for {
+			select {
+			case ev := <-sub:
+				if ev.Type == "budget.paused" {
+					n++
+				}
+			default:
+				return n
 			}
-		default:
-			drain = false
 		}
 	}
-	if !sawPaused {
-		t.Fatal("expected budget.paused SSE event")
+
+	for range 5 {
+		if st, just := h.RecordTurnUsageAccounting(ctx, false, 0); just || st.Paused {
+			t.Fatalf("stopped for want of usage numbers: %+v", st)
+		}
+	}
+	if _, err := h.UpdateBudgetConfig(ctx, BudgetConfig{DailyCostLimitUSD: 1, MaxConsecutiveUsageUnknown: 3}); err != nil {
+		t.Fatal(err)
+	}
+	if st, just := h.RecordTurnUsageAccounting(ctx, false, 0); just || st.Paused || st.ConsecutiveUsageUnknown != 6 || st.TodayUsageUnknownCount != 6 {
+		t.Fatalf("%+v", st)
+	}
+	if st, _ := h.RecordTurnUsageAccounting(ctx, true, 0.25); st.Paused || st.ConsecutiveUsageUnknown != 0 || st.DailySpendUSD != 0.25 {
+		t.Fatalf("%+v", st)
 	}
 
-	// Mission mailbox dispatch MUST be paused when budget is paused.
+	st, just := h.RecordTurnUsageAccounting(ctx, true, 0.80)
+	if !just || !st.Paused || st.PauseReason != "今天已经花了 $1.05，每天的上限是 $1.00" || announced() != 1 {
+		t.Fatalf("%+v just=%v", st, just)
+	}
+	say.Use("en")
+	if got := h.GetBudgetStatus(ctx).PauseReason; got != "$1.05 spent today, and the daily limit is $1.00" {
+		t.Fatal(got)
+	}
+	say.Use("")
 	ag, _, _ := h.EnsureDefaults(ctx)
 	m, _, _ := h.Store().CreateMission(ctx, domain.Mission{AgentID: ag.ID, Title: "Budget Gated"}, "Goal", nil, nil, "owner")
-	res, err := h.InstructMission(ctx, m.ID, MissionInstructRequest{Instruction: "should wait for budget resume"})
-	if err != nil {
-		t.Fatalf("InstructMission should queue safely while budget paused: %v", err)
-	}
-	if res.Dispatched {
-		t.Fatalf("expected mission dispatch blocked while budget paused, got %+v", res)
+	if res, err := h.InstructMission(ctx, m.ID, MissionInstructRequest{Instruction: "should wait for budget resume"}); err != nil || res.Dispatched {
+		t.Fatalf("a mission has to wait: %+v %v", res, err)
 	}
 
-	// Resume clears pause and resets consecutive counter.
-	resumed, err := h.ResumeBudget(ctx)
-	if err != nil || resumed.Paused || resumed.ConsecutiveUsageUnknown != 0 {
-		t.Fatalf("unexpected resumed budget: %+v err=%v", resumed, err)
+	// Going on lasts for another full limit. It must not end with the next turn.
+	if st, err := h.ResumeBudget(ctx); err != nil || st.Paused {
+		t.Fatalf("%+v %v", st, err)
+	}
+	if st, just := h.RecordTurnUsageAccounting(ctx, true, 0.75); just || st.Paused || st.DailySpendUSD != 1.8 {
+		t.Fatalf("stopped again at once: %+v", st)
+	}
+	if st, just := h.RecordTurnUsageAccounting(ctx, true, 0.5); !just || !st.Paused {
+		t.Fatalf("went on without end: %+v", st)
 	}
 
-	// Daily USD cap auto-pause.
-	sCap, justCap := h.RecordTurnUsageAccounting(ctx, true, 0.80)
-	if !justCap || !sCap.Paused || !strings.Contains(sCap.PauseReason, "daily cost limit") {
-		t.Fatalf("expected daily cost cap pause, got %+v justCap=%v", sCap, justCap)
+	// A higher limit is the other way to go on.
+	if st, err := h.UpdateBudgetConfig(ctx, BudgetConfig{DailyCostLimitUSD: 9, MaxConsecutiveUsageUnknown: 3}); err != nil || st.Paused {
+		t.Fatalf("%+v %v", st, err)
 	}
-
-	// Day rollover clears cost-limit pause automatically.
+	if st, just := h.RecordTurnUsageAccounting(ctx, true, 20); !just || !st.Paused {
+		t.Fatalf("%+v", st)
+	}
 	now = now.Add(24 * time.Hour)
-	nextDay := h.GetBudgetStatus(ctx)
-	if nextDay.Paused || nextDay.DailySpendUSD != 0 {
-		t.Fatalf("expected cost pause cleared on day rollover, got %+v", nextDay)
+	if st := h.GetBudgetStatus(ctx); st.Paused || st.DailySpendUSD != 0 || st.ResumedAtUSD != 0 {
+		t.Fatalf("a new day starts at nothing: %+v", st)
 	}
 }
 

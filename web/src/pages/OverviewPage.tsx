@@ -21,6 +21,7 @@ import { BypassRiskBanner, PermissionModePicker } from "@/components/chat/Permis
 import { ApprovalContent, ApprovalFlags, approvalDeadline } from "@/components/approvals/ApprovalContent";
 import { ChannelLogo, ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
 import { harnessDisplayName, healthBadgeMeta } from "@/components/models/modelUtils";
+import { BudgetNotice } from "@/components/BudgetNotice";
 import { RouteQuestions } from "@/components/RouteQuestions";
 import { routedBy } from "@/lib/routes";
 import { SendHint, sendDraft, sendOnEnter, useTextDraft } from "@/lib/composer";
@@ -227,6 +228,8 @@ export function OverviewPage() {
           )}
 
           <RouteQuestions onPicked={(res) => { setLastRoute(res); follow(res); }} />
+
+          <BudgetNotice />
 
           {noOnlineNodes && (
             <div className="flex flex-wrap items-start gap-3 rounded-xl border border-[var(--danger)]/35 bg-[var(--danger-soft)] px-4 py-3 text-[13px]">

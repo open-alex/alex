@@ -8,8 +8,17 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { once } from "node:events";
 import { DatabaseSync } from "node:sqlite";
+import { devices, seed, tokenOf } from "./seed.js";
 
 export { expect };
+
+async function stop(child) {
+  if (!child || child.exitCode !== null || child.signalCode !== null) return;
+  const exit = once(child, "exit");
+  child.kill("SIGTERM");
+  const timer = setTimeout(() => child.kill("SIGKILL"), 6500);
+  try { await exit; } finally { clearTimeout(timer); }
+}
 
 // Use a real HTTPS hop. A direct loopback request would bypass the production
 // browser identity gate, even with a synthetic cookie.
@@ -60,17 +69,21 @@ export const test = base.extend({
   hubZone: [undefined, { option: true }],
   // A stand-in for the claude program. With it the local device offers cc as well.
   claude: [undefined, { option: true }],
+  // Two months of made-up conversations and four devices, instead of an empty library.
+  volume: [false, { option: true }],
   hubHome: async ({}, use) => {
     const home = await realpath(await mkdtemp(join(tmpdir(), "alex-ux-")));
     try { await use(home); } finally { await rm(home, { recursive: true, force: true }); }
   },
-  site: async ({ hubHome: home, entry, hubZone, claude }, use, info) => {
+  site: async ({ hubHome: home, entry, hubZone, claude, volume }, use, info) => {
     const binary = resolve(process.env.UX_BIN || "./bin/alex");
     if (claude) await writeFile(join(home, "claude"), claude, { mode: 0o700 });
     const options = { cwd: home, env: { PATH: (claude ? home + ":" : "") + process.env.PATH, HOME: home, TMPDIR: tmpdir(), ALEX_HOME: home, ...(hubZone && { TZ: hubZone }) } };
+    const others = [];
     let child, hop, log = "";
     try {
       execFileSync(binary, ["hub", "init"], options);
+      if (volume) seed(home);
       await mkdir(join(home,"nodes","local"),{recursive:true});
       await writeFile(join(home,"nodes","local","project-roots.json"),JSON.stringify([home]));
       if (entry === "domain") hop = await ownerHTTPS(home, options);
@@ -80,7 +93,13 @@ export const test = base.extend({
       const address = () => log.match(/hub listening on (http:\/\/127\.0\.0\.1:\d+)/)?.[1];
       await expect.poll(address).toBeTruthy();
       const url = address();
-      await expect.poll(async () => (await (await fetch(url + "/api/v1/status")).json()).nodes_online).toBe(1);
+      if (volume) for (const { id, name } of devices.filter((d) => d.name !== "local" && !d.away)) {
+        const own = join(home, "devices", id);
+        await mkdir(own, { recursive: true });
+        others.push(spawn(binary, ["node", "up", "--hub-url", url, "--node-id", id, "--name", name, "--harnesses", "fake", "--token", tokenOf({ id })],
+          { cwd: own, env: { ...options.env, HOME: own, ALEX_HOME: own }, stdio: "ignore" }));
+      }
+      await expect.poll(async () => (await (await fetch(url + "/api/v1/status")).json()).nodes_online).toBe(1 + others.length);
       const setup = await fetch(url + "/api/v1/tiers/workhorse", {
         method: "PUT", body: JSON.stringify({ candidates: [{ harness: "fake" }], is_default: true }),
       });
@@ -89,12 +108,7 @@ export const test = base.extend({
       await use({ url: hop?.origin ?? url, token: hop?.token });
     } finally {
       hop?.close();
-      if (child && child.exitCode === null && child.signalCode === null) {
-        const exit = once(child, "exit");
-        child.kill("SIGTERM");
-        const timer = setTimeout(() => child.kill("SIGKILL"), 6500);
-        try { await exit; } finally { clearTimeout(timer); }
-      }
+      await Promise.all([...others, child].map(stop));
       await info.attach("hub.log", { body: log, contentType: "text/plain" });
     }
   },

@@ -112,11 +112,13 @@ assertions:
 | 证据 | 验收内容 |
 |---|---|
 | `V04_SAG2`、`V04_SAG2Pipeline` | 经网关核对密级与链接可见性，覆盖检索、降级与治理 |
-| `V04_Budget`、`V04_AudioPlaceholder` | 连续缺失用量后的暂停和人工恢复，语音消息按暂缓决策返回占位 |
+| `V04_Budget`、`V04_AudioPlaceholder` | 花到每日上限后自动任务暂停和人工恢复，拿不到用量不停，语音消息按暂缓决策返回占位 |
 | `V04_RSI`、`V04_RSIRestart` | 提案需审批，重启保留巡检周期并处理过期 |
 | `V04_LitestreamConfig`、`V04_PortableBackup` | 复制配置排除派生索引，便携包另验个人数据。真实 WAL 复制恢复用 `make litestream-check` |
 | `V04_Schema`、`V04_WireREST` | schema 1 样例升级到 6 后重开并保留会话入口和节点，核对关键方法名、版本及状态端点 |
 | `local/flows.json`、`mbp/flows.json` | 核对浏览器工作流、缺失、失败、重试与跳过。实际客户端和 72 小时连续运行另验 |
+
+浏览器用例默认从空库开始。`tests/ux/seed.js` 另造一个用了两个月的库，有 300 条对话和 4 台设备，一台离线，内容全是编的，不许换成真实备份。`playwright.config.js` 的“有量”项目在这个库里再跑一遍日常主路径，新增用例时在那里加名字，并在 `required.js` 登记条数。
 
 ## 六、CI 运行命令与发布门禁
 

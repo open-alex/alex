@@ -550,9 +550,8 @@ func runTriggerCmd(ctx context.Context, cfg appConfig, args []string) error {
 	case "create":
 		fs := flag.NewFlagSet("trigger create", flag.ContinueOnError)
 		name := fs.String("name", "", "trigger name")
-		kind := fs.String("kind", "cron", "cron|once|event|interval")
+		kind := fs.String("kind", "cron", "cron|once|interval")
 		expr := fs.String("expr", "", "schedule in the Hub's local time (\"0 9 * * *\", @every 5m, +10m, \"2026-12-23 20:00\", RFC3339)")
-		topic := fs.String("topic", "", "event topic (for kind=event)")
 		prompt := fs.String("prompt", "", "prompt to execute")
 		tier := fs.String("tier", "fast", "model tier")
 		coalesce := fs.String("coalesce", "", "coalesce_key for storm dedup")
@@ -567,7 +566,6 @@ func runTriggerCmd(ctx context.Context, cfg appConfig, args []string) error {
 			Name:         *name,
 			Kind:         *kind,
 			ScheduleExpr: *expr,
-			EventTopic:   *topic,
 			Prompt:       *prompt,
 			Tier:         *tier,
 			CoalesceKey:  *coalesce,

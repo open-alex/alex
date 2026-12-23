@@ -50,8 +50,8 @@ export function BudgetCard() {
   return (
     <Card>
       <CardHeader
-        title={t`预算与账单缺失护栏`}
-        description={t`超限或连续缺失账单时自动暂停后台 Trigger 与 Mission 派发`}
+        title={t`每日预算`}
+        description={t`花到每日上限时停下自动任务。拿不到用量只提醒，不停`}
         action={
           <div className="flex items-center gap-2">
             {b && (
@@ -92,13 +92,13 @@ export function BudgetCard() {
                 />
               </div>
               <div className="flex flex-col gap-1">
-                <label className="text-[12px] font-medium text-[var(--ink-2)]">{t`连续 usage_unknown 暂停阈值`}</label>
+                <label className="text-[12px] font-medium text-[var(--ink-2)]">{t`连续几轮拿不到用量时提醒`}</label>
                 <TextField
                   type="number"
                   value={missInput}
                   error={!validCount && t`请输入正整数`}
                   onChange={(e) => setMissInput(e.target.value)}
-                  aria-label={t`连续缺失账单阈值`}
+                  aria-label={t`连续几轮拿不到用量时提醒`}
                 />
               </div>
             </div>
@@ -135,7 +135,7 @@ export function BudgetCard() {
 
               <div className="flex flex-col gap-1.5">
                 <div className="flex items-center justify-between text-[12.5px]">
-                  <span className="text-[var(--ink-2)]">{t`连续 usage_unknown`}</span>
+                  <span className="text-[var(--ink-2)]">{t`连续拿不到用量`}</span>
                   <span className="font-mono font-medium tabular-nums text-[var(--ink)]">
                     {b.consecutive_usage_unknown}/{b.max_consecutive_usage_unknown}
                   </span>
@@ -148,11 +148,7 @@ export function BudgetCard() {
                         key={i}
                         className="h-2 flex-1 rounded-full"
                         style={{
-                          background: hit
-                            ? b.paused
-                              ? "var(--danger)"
-                              : "var(--attention)"
-                            : "var(--sunken)",
+                          background: hit ? "var(--attention)" : "var(--sunken)",
                         }}
                       />
                     );

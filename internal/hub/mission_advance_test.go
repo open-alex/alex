@@ -39,10 +39,11 @@ func TestAdvanceControl(t *testing.T) {
 			t.Fatal("invalid run", r.Code)
 		}
 	}
-	for range 3 {
-		h.RecordTurnUsageAccounting(ctx, false, 0)
+	if _, err := h.UpdateBudgetConfig(ctx, BudgetConfig{DailyCostLimitUSD: 1}); err != nil {
+		t.Fatal(err)
 	}
-	if r := call("advance", body, true); r.Code != 409 || !strings.Contains(r.Body.String(), "预算") {
+	h.RecordTurnUsageAccounting(ctx, true, 1)
+	if r := call("advance", body, true); r.Code != 409 || !strings.Contains(r.Body.String(), "每天的上限是 $1.00") {
 		t.Fatal("budget", r.Body)
 	}
 	a := &store.MissionAdvance{Revision: 1, Phase: "review", Remaining: 1, State: "queued", Note: "先复查"}

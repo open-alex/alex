@@ -45,7 +45,7 @@ export interface TriggerInfo {
   agent_id: string;
   mission_id?: string;
   name: string;
-  kind: "cron" | "once" | "event" | "interval" | string;
+  kind: "cron" | "once" | "interval" | string;
   schedule_expr: string;
   event_topic?: string;
   prompt: string;
@@ -408,9 +408,6 @@ export interface BudgetStatus {
   today_usage_unknown_count?: number;
   paused: boolean;
   pause_reason?: string;
-  paused_at?: string;
-  warning?: string;
-  updated_at?: string;
 }
 
 export interface RSIProposal {

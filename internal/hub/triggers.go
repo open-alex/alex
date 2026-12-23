@@ -91,7 +91,7 @@ func ParseCronNext(expr string, after time.Time) (time.Time, error) {
 			}
 		}
 	}
-	return time.Time{}, fmt.Errorf("no matching time within 1 year for cron %q", expr)
+	return time.Time{}, say.Errorf("%q 一年内都不会到点", expr)
 }
 
 func parseCronField(field string, minVal, maxVal int) (map[int]bool, error) {
@@ -159,21 +159,34 @@ func parseOnceTime(expr string, now time.Time) (time.Time, error) {
 	return time.Time{}, say.Errorf("单次时间要写成 2026-12-23 20:00，或 +10m（10 分钟后），现在是 %q", expr)
 }
 
+// byClock tells whether Alex runs this kind by itself. Earlier versions also took
+// "event" and "webhook", which nothing ever set off.
+func byClock(kind string) bool {
+	return kind == "cron" || kind == "interval" || kind == "once"
+}
+
 // computeInitialNextRun reads clock times in the Hub's own time zone. h.now() is UTC, so convert here.
 func computeInitialNextRun(kind, expr string, now time.Time) (time.Time, error) {
 	now = now.Local()
+	spec := strings.TrimSpace(expr)
 	switch kind {
 	case "cron", "interval":
-		if kind == "interval" && !strings.HasPrefix(expr, "@") {
-			expr = "@every " + strings.TrimSpace(expr)
+		if kind == "interval" && !strings.HasPrefix(spec, "@") {
+			spec = "@every " + spec
 		}
-		return ParseCronNext(expr, now)
+		next, err := ParseCronNext(spec, now)
+		if err != nil && !say.Ours(err) {
+			err = say.Errorf("看不懂时间 %q。定时依次写分（0–59）时（0–23）日 月 周（0–6，0 是周日），每天 9 点是 0 9 * * *；间隔写 15m 或 2h", expr)
+		}
+		return next, err
 	case "once":
-		return parseOnceTime(expr, now)
-	case "event", "webhook":
-		return now, nil
+		next, err := parseOnceTime(spec, now)
+		if err == nil && next.Before(now) {
+			err = say.Errorf("%s 已经过了，换一个以后的时间", spec)
+		}
+		return next, err
 	default:
-		return time.Time{}, fmt.Errorf("unsupported trigger kind %q (cron|once|event|interval)", kind)
+		return time.Time{}, say.Errorf("只能按时间运行：cron（定时）、interval（间隔）或 once（单次），没有 %q", kind)
 	}
 }
 
@@ -189,7 +202,7 @@ func (h *Hub) TickTriggers(ctx context.Context) int {
 		if !tr.Enabled || tr.PausedByRestore {
 			continue
 		}
-		if tr.Kind == "condition" || tr.Kind == "event" || tr.Kind == "webhook" {
+		if !byClock(tr.Kind) {
 			continue
 		}
 		if !tr.NextRunAt.IsZero() && !tr.NextRunAt.After(now) {
@@ -210,51 +223,31 @@ func (h *Hub) FireTriggerByID(ctx context.Context, id domain.TriggerID) (domain.
 	if tr.Kind == "condition" {
 		return tr, false, say.Errorf("条件等待不能手动触发")
 	}
-	if tr.PausedByRestore {
-		return tr, false, fmt.Errorf("trigger %q is paused_by_restore; resume it explicitly first", id)
+	if tr.PausedByRestore && byClock(tr.Kind) {
+		return tr, false, say.Errorf("「%s」是从备份恢复的，还停着。先点「恢复」", tr.Name)
 	}
 	coalesced, err := h.fireTrigger(ctx, tr, "manual")
 	updated, _ := h.store.GetTrigger(ctx, id)
 	return updated, coalesced, err
 }
 
-// EmitTriggerEvent dispatches any enabled event trigger matching topic.
-func (h *Hub) EmitTriggerEvent(ctx context.Context, topic, payload string) int {
-	list, err := h.store.ListTriggers(ctx)
-	if err != nil {
-		return 0
-	}
-	count := 0
-	for _, tr := range list {
-		if !tr.Enabled || tr.PausedByRestore || tr.Kind != "event" {
-			continue
-		}
-		if tr.EventTopic != topic && tr.EventTopic != "*" {
-			continue
-		}
-		trCopy := tr
-		if payload != "" {
-			trCopy.Prompt = tr.Prompt + "\n\nEvent payload (" + topic + "):\n" + payload
-		}
-		if _, err := h.fireTrigger(ctx, trCopy, "event:"+topic); err == nil {
-			count++
-		}
-	}
-	return count
-}
-
 func (h *Hub) fireTrigger(ctx context.Context, tr domain.Trigger, reason string) (coalesced bool, err error) {
 	if paused, pReason := h.IsBudgetPaused(ctx); paused {
-		return false, fmt.Errorf("%w: %s", ErrBudgetPaused, pReason)
+		return false, errBudgetPaused(pReason)
 	}
 	now := h.now()
 	nextRun := tr.NextRunAt
 	switch tr.Kind {
 	case "cron", "interval":
-		if nr, pErr := computeInitialNextRun(tr.Kind, tr.ScheduleExpr, now); pErr == nil {
-			nextRun = nr
-		} else {
-			nextRun = now.Add(time.Hour)
+		if next, err := computeInitialNextRun(tr.Kind, tr.ScheduleExpr, now); err == nil {
+			nextRun = next
+		} else if reason != "manual" {
+			// Earlier versions saved times nobody can read. There is no next one to wait for.
+			tr.Enabled = false
+			_ = h.store.UpdateTrigger(ctx, tr)
+			_ = h.store.RecordTriggerExecution(ctx, tr.ID, nextRun, err.Error(), 0, 0)
+			h.bus.Publish("trigger.updated", map[string]any{"trigger_id": tr.ID})
+			return false, err
 		}
 	case "once":
 		tr.Enabled = false
@@ -292,10 +285,11 @@ func (h *Hub) fireTrigger(ctx context.Context, tr domain.Trigger, reason string)
 		Tier:           tier,
 		Prompt:         prompt,
 	}
-	var res SendResult
 	if tr.Mode == "enqueue" {
-		res, err = h.IntakeSend(ctx, req)
-	} else {
+		req.ThreadID, err = h.store.TriggerThread(ctx, tr.ID)
+	}
+	var res SendResult
+	if err == nil {
 		res, err = h.Send(ctx, req)
 	}
 	errStr := ""

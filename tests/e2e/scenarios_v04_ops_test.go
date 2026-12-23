@@ -124,7 +124,7 @@ INSERT INTO nodes(id, name, auth_token_hash, last_seen_at, created_at) VALUES ('
 		}
 	})
 
-	t.Run("P1_BudgetDailyCapAndUsageUnknownAutoPause", func(t *testing.T) {
+	t.Run("P1_BudgetDailyCapPausesAutomaticWork", func(t *testing.T) {
 		sb := NewSandbox(t, 2, false)
 		h := sb.Hub.Handler()
 
@@ -135,9 +135,7 @@ INSERT INTO nodes(id, name, auth_token_hash, last_seen_at, created_at) VALUES ('
 			t.Fatalf("PATCH /api/v1/budget failed: %d %s", patchRec.Code, patchRec.Body.String())
 		}
 
-		sb.Hub.RecordTurnUsageAccounting(sb.Ctx, false, 0)
-		sb.Hub.RecordTurnUsageAccounting(sb.Ctx, false, 0)
-		sb.Hub.RecordTurnUsageAccounting(sb.Ctx, false, 0)
+		sb.Hub.RecordTurnUsageAccounting(sb.Ctx, true, 2.5)
 
 		getReq := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:9740/api/v1/budget", nil)
 		getRec := httptest.NewRecorder()

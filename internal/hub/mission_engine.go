@@ -255,10 +255,9 @@ func (h *Hub) DispatchNextMissionItem(ctx context.Context, missionID domain.Miss
 // Queued or recovered instructions never inherit another request's identity.
 // Called with missionMu held. Releases it on all paths before any network I/O.
 func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domain.MissionID, webItem string) (*store.MissionMailboxItem, *SendResult, error) {
-	// Budget hard-cap / consecutive usage_unknown auto-pause gate (P1): pause automated mission dispatch.
 	if paused, reason := h.IsBudgetPaused(ctx); paused {
 		h.missionMu.Unlock()
-		return nil, nil, fmt.Errorf("%w: %s", ErrBudgetPaused, reason)
+		return nil, nil, errBudgetPaused(reason)
 	}
 
 	m, revs, err := h.store.GetMission(ctx, missionID)
