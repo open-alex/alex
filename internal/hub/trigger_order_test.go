@@ -210,9 +210,9 @@ func TestReminderAndOwnerInAnyOrder(t *testing.T) {
 				case op == 17 && len(live) == 0:
 					if !kept { // what he said goes first, see TestOwnersWordsOutliveADeviceThatLeaves
 						sendWaiting(t.Context(), h)
-						if look(); len(live) > 0 {
-							break
-						}
+					}
+					if look(); len(live) > 0 { // it left for the device a moment ago
+						break
 					}
 					note("the device is away for a while")
 					mac.away()
