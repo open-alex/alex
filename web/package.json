@@ -19,6 +19,9 @@
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-markdown": "^10.1.0",
+    "remark-breaks": "^4.0.0",
+    "remark-cjk-friendly": "^2.3.5",
+    "remark-cjk-friendly-gfm-strikethrough": "^2.3.4",
     "remark-gfm": "^4.0.1",
     "wouter": "^3.7.0"
   },

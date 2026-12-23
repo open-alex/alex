@@ -3371,6 +3371,11 @@ msgstr "Expand sidebar (⌘B)"
 msgid "展开全文，共 {0} 字"
 msgstr "Show all {0} characters"
 
+#. placeholder {0}: code.trimEnd().split("\n").length
+#: src/components/chat/MarkdownMessage.tsx
+msgid "展开全部 {0} 行"
+msgstr "Show all {0} lines"
+
 #. placeholder {0}: models.length - 12
 #: src/components/models/ExecSheet.tsx
 msgid "展开其余 {0} 个模型"
@@ -5078,6 +5083,7 @@ msgstr "Supported effort levels (Effort)"
 
 #: src/components/approvals/ApprovalContent.tsx
 #: src/components/chat/FoldedText.tsx
+#: src/components/chat/MarkdownMessage.tsx
 #: src/components/models/TierSheet.tsx
 #: src/components/nodes/PairNodeDialog.tsx
 #: src/components/nodes/TopologyStage.tsx

@@ -83,6 +83,17 @@ export function groupThreadsByRecency(threads: ThreadInfo[]): ThreadGroup[] {
   return out;
 }
 
+/** Only what reads as JSON is called that. "[ok] done" begins like it, too. */
+export function isJson(text: string): boolean {
+  if (!/^\s*[{[]/.test(text)) return false;
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function formatDurationMs(ms?: number): string {
   if (!ms || ms <= 0) return "";
   if (ms < 1000) return `${Math.round(ms)}ms`;
