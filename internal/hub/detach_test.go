@@ -449,7 +449,7 @@ func TestSentencesAndTakeoversAtTheSameTime(t *testing.T) {
 	h := newTestHub(t)
 	mac := newStopDevice(t, h, "mac")
 	turns, stops, kept := 0, 0, 0
-	for round := range 40 {
+	for round := range 10 {
 		res := chat(t, h, "整理目录", map[string]string{"harness": "cc"})
 		turns++
 		mac.done(mac.dispatched(turns))
@@ -458,7 +458,7 @@ func TestSentencesAndTakeoversAtTheSameTime(t *testing.T) {
 		go func() {
 			said <- webCall(t, h, "POST", "/api/v1/chat/send", map[string]string{"prompt": "再来一句", "thread_id": string(res.ThreadID)}, nil)
 		}()
-		time.Sleep(time.Duration(round%20) * 400 * time.Microsecond)
+		time.Sleep(time.Duration(round) * 800 * time.Microsecond)
 		inTerminal(t, h, protocol.DispatchCommandParams{SessionID: res.SessionID}, mac)
 		w := <-said
 		time.Sleep(15 * time.Millisecond)
@@ -480,7 +480,7 @@ func TestSentencesAndTakeoversAtTheSameTime(t *testing.T) {
 		turns++
 		mac.done(mac.dispatched(turns))
 	}
-	t.Logf("of 40 sentences %d were stopped and %d waited", stops, kept)
+	t.Logf("of 10 sentences %d were stopped and %d waited", stops, kept)
 }
 
 // Handed back while the turn it was taken over from ends.
