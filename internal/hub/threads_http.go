@@ -1,12 +1,19 @@
 package hub
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
+	"slices"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/say"
+	"github.com/open-alex/alex/internal/store"
 )
 
 type threadLatestSessionSummary struct {
@@ -29,7 +36,20 @@ type threadListItem struct {
 
 func threadHandlers(h *Hub, mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/threads", func(w http.ResponseWriter, r *http.Request) {
-		list, err := h.store.SidebarThreads(r.Context())
+		q := r.URL.Query()
+		limit, _ := strconv.Atoi(q.Get("limit"))
+		if limit <= 0 {
+			limit = 50
+		}
+		page, err := h.store.ListThreadPage(r.Context(), store.ThreadFilter{
+			Title: strings.TrimSpace(q.Get("q")), Node: domain.NodeID(q.Get("node")), Archived: q.Get("archived") == "1",
+			Before: q.Get("before"), Limit: min(limit, 200),
+		})
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		latest, err := h.store.LatestSessions(r.Context(), page.Threads)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -40,11 +60,11 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 				nodeNames[n.ID] = n.Name
 			}
 		}
-		items := make([]threadListItem, 0, len(list))
-		for _, th := range list {
+		items := make([]threadListItem, 0, len(page.Threads))
+		for _, th := range page.Threads {
 			th.Title = cleanThreadTitle(th.Title)
 			item := threadListItem{Thread: th}
-			if sess, sErr := h.store.GetLatestSessionByThread(r.Context(), th.ID); sErr == nil {
+			if sess, ok := latest[th.ID]; ok {
 				item.LatestSession = &threadLatestSessionSummary{
 					SessionID:      sess.ID,
 					NodeID:         sess.NodeID,
@@ -60,7 +80,7 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 			}
 			items = append(items, item)
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"threads": items})
+		writeJSON(w, http.StatusOK, map[string]any{"threads": items, "total": page.Total, "next": page.Next})
 	})
 
 	mux.HandleFunc("/api/v1/threads/", func(w http.ResponseWriter, r *http.Request) {
@@ -121,6 +141,10 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 			writeJSON(w, http.StatusOK, payload)
 			return
 		}
+		if len(parts) == 1 && r.Method == http.MethodPatch {
+			changeThread(h, w, r, tid)
+			return
+		}
 		if len(parts) == 2 && parts[1] == "detach" && r.Method == http.MethodPost {
 			var body struct {
 				Reason string `json:"reason"`
@@ -151,4 +175,80 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 		}
 		http.NotFound(w, r)
 	})
+}
+
+const longestTitle = 200
+
+// changeThread gives a conversation another name, puts it away or brings it back.
+func changeThread(h *Hub, w http.ResponseWriter, r *http.Request, id domain.ThreadID) {
+	var change struct {
+		Title    *string `json:"title"`
+		Archived *bool   `json:"archived"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&change); err != nil {
+		http.Error(w, "invalid json", http.StatusBadRequest)
+		return
+	}
+	if _, err := h.store.GetThread(r.Context(), id); err != nil {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
+	var err error
+	if change.Title != nil {
+		title := cleanThreadTitle(*change.Title)
+		switch {
+		case title == "":
+			http.Error(w, say.T("名字不能是空的"), http.StatusBadRequest)
+			return
+		case utf8.RuneCountInString(title) > longestTitle:
+			http.Error(w, say.T("名字太长，最多 %d 个字", longestTitle), http.StatusBadRequest)
+			return
+		}
+		err = h.store.RenameThread(r.Context(), id, title)
+	}
+	if err == nil && change.Archived != nil {
+		if *change.Archived {
+			var why string
+			if why, err = busyWith(r.Context(), h, id); err == nil && why != "" {
+				http.Error(w, why, http.StatusConflict)
+				return
+			}
+		}
+		if err == nil {
+			err = h.store.ArchiveThread(r.Context(), id, *change.Archived)
+		}
+	}
+	switch {
+	case errors.Is(err, sql.ErrNoRows): // it began to work just now
+		http.Error(w, say.T("这条对话还在做，做完或停下后再归档"), http.StatusConflict)
+	case err != nil:
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+	default:
+		h.bus.Publish("thread.updated", map[string]any{"thread_id": id})
+		writeJSON(w, http.StatusOK, map[string]any{})
+	}
+}
+
+// busyWith says why a conversation cannot be put away. What did not get done
+// may go: putting it away is an answer to it.
+func busyWith(ctx context.Context, h *Hub, id domain.ThreadID) (string, error) {
+	p, err := h.progress(ctx)
+	if err != nil {
+		return "", err
+	}
+	in := func(list []ProgressItem, settled func(ProgressItem) bool) bool {
+		return slices.ContainsFunc(list, func(x ProgressItem) bool { return x.Thread == id && !settled(x) })
+	}
+	never := func(ProgressItem) bool { return false }
+	switch {
+	case in(p.Doing, never):
+		return say.T("这条对话还在做，做完或停下后再归档"), nil
+	case in(p.Owner, func(x ProgressItem) bool { return x.Phase == "failed" && x.Mission == "" }):
+		return say.T("这条对话在等你，先处理再归档"), nil
+	case in(p.Waiting, never):
+		return say.T("这条对话在等条件，取消等待后再归档"), nil
+	case in(p.Interrupted, func(x ProgressItem) bool { return x.Mission == "" }):
+		return say.T("这条对话的事项还没做完，先处理事项再归档"), nil
+	}
+	return "", nil
 }

@@ -112,8 +112,9 @@ func runThreadCmd(ctx context.Context, cfg appConfig, args []string) error {
 	case "ls":
 		var resp struct {
 			Threads []domain.Thread `json:"threads"`
+			Total   int             `json:"total"`
 		}
-		if err := httpDoJSON(ctx, http.MethodGet, cfg.HubURL+"/api/v1/threads", nil, &resp); err != nil {
+		if err := httpDoJSON(ctx, http.MethodGet, cfg.HubURL+"/api/v1/threads?limit=200", nil, &resp); err != nil {
 			return err
 		}
 		if cfg.JSONOut {
@@ -122,6 +123,9 @@ func runThreadCmd(ctx context.Context, cfg appConfig, args []string) error {
 		}
 		for _, th := range resp.Threads {
 			fmt.Printf("%s  [%s/%s]  node=%s  %s\n", th.ID, th.Status, th.SlotState, th.TargetNodeID, th.Title)
+		}
+		if len(resp.Threads) < resp.Total {
+			fmt.Printf("%d of %d conversations\n", len(resp.Threads), resp.Total)
 		}
 		return nil
 

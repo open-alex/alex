@@ -15,13 +15,13 @@ func (s *Store) ProgressMissions(ctx context.Context) ([]domain.Mission, error) 
 }
 
 // ProgressThreads leaves out finished threads that never ran anything. Those
-// hold questions Alex answered itself, not work.
+// hold questions Alex answered itself, not work. What was put away stays away.
 func (s *Store) ProgressThreads(ctx context.Context) ([]domain.Thread, error) {
 	return s.queryThreads(ctx, `SELECT `+threadColumns+` FROM threads
-		WHERE status IN ('running','starting','queued','waiting_approval','outcome_unknown','paused_quota')
+		WHERE archived_at='' AND (status IN ('running','starting','queued','waiting_approval','outcome_unknown','paused_quota')
 		OR id IN (SELECT thread_id FROM approvals WHERE status='pending')
-		OR id IN (SELECT id FROM threads t WHERE mission_id='' AND status IN ('completed','failed','interrupted')
+		OR id IN (SELECT id FROM threads t WHERE archived_at='' AND mission_id='' AND status IN ('completed','failed','interrupted')
 			AND (status<>'completed' OR EXISTS(SELECT 1 FROM sessions WHERE thread_id=t.id))
-			ORDER BY rtrim(updated_at,'Z') DESC,rowid DESC LIMIT 15)
+			ORDER BY rtrim(updated_at,'Z') DESC,rowid DESC LIMIT 15))
 		ORDER BY rtrim(updated_at,'Z') DESC,rowid DESC`)
 }

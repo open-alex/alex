@@ -401,6 +401,16 @@ func (s *Store) migrate(ctx context.Context) error {
 UPDATE approvals SET heard_at=resolved_at WHERE resolved_at IS NOT NULL AND NOT (
  EXISTS (SELECT 1 FROM sessions s WHERE s.id=approvals.session_id AND s.status='waiting_approval')
  AND resolved_at>=(SELECT max(n.created_at) FROM approvals n WHERE n.session_id=approvals.session_id))`},
+		// What the owner put away comes back by itself when somebody speaks in it
+		// or work starts there, whichever way that happens.
+		{"threads", "archived_at", `ALTER TABLE threads ADD COLUMN archived_at TEXT NOT NULL DEFAULT '';
+CREATE TRIGGER IF NOT EXISTS threads_back_on_words AFTER INSERT ON messages WHEN NEW.sender_type='user' BEGIN
+ UPDATE threads SET archived_at='' WHERE id=NEW.thread_id AND archived_at<>'';
+END;
+CREATE TRIGGER IF NOT EXISTS threads_back_on_work AFTER UPDATE OF status ON threads
+WHEN NEW.archived_at<>'' AND NEW.status IN ('queued','starting','running','waiting_approval') BEGIN
+ UPDATE threads SET archived_at='' WHERE id=NEW.id;
+END`},
 	}
 	for _, m := range migrations {
 		if err := s.ensureColumn(ctx, m.table, m.col, m.ddl); err != nil {
