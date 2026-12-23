@@ -13,9 +13,18 @@ import (
 
 // ParseCronNext parses a minimal 5-field cron expression ("min hour dom month dow")
 // or "@hourly" / "@daily" / "@every <duration>" and returns the next firing time strictly after `after`.
-// Hours and days are read in the time zone carried by `after`.
+// Hours and days are read in the time zone carried by `after`, or in the one the
+// expression names, see zonePrefix.
 func ParseCronNext(expr string, after time.Time) (time.Time, error) {
+	zone, expr := inZone(expr)
 	s := strings.TrimSpace(expr)
+	if zone != "" {
+		loc, err := time.LoadLocation(zone)
+		if err != nil {
+			return time.Time{}, say.Errorf("不认得时区「%s」", zone)
+		}
+		after = after.In(loc)
+	}
 	switch {
 	case s == "@hourly":
 		s = "0 * * * *"

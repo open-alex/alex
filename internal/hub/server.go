@@ -1410,6 +1410,7 @@ func (h *Hub) Handler() http.Handler {
 			}
 		}
 		pendingAprs, _ := h.store.ListApprovals(r.Context(), "pending")
+		unread, _ := h.store.UnreadThreads(r.Context())
 		tel, _ := h.store.GetTelemetrySummary(r.Context())
 		detectedURLs, isLoopback := DetectListenURLs(h.listenAddrs())
 		hn, _ := os.Hostname()
@@ -1420,6 +1421,7 @@ func (h *Hub) Handler() http.Handler {
 			"nodes_online":       online,
 			"nodes_total":        len(nodes),
 			"pending_approvals":  len(pendingAprs),
+			"unread_threads":     unread,
 			"telemetry":          tel,
 			"runtime_config":     h.GetRuntimeConfig(r.Context()),
 			"public_hub_url":     h.getPublicHubURL(),

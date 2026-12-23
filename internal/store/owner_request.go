@@ -59,6 +59,8 @@ type OwnerRequest struct {
 	Wait    domain.TriggerID `json:"wait_id,omitempty"`
 	Project string           `json:"project_id,omitempty"`
 	Profile *ProfileWords    `json:"profile,omitempty"`
+
+	Schedule domain.TriggerID `json:"schedule_id,omitempty"`
 }
 
 // ProfileWords is what the owner said about himself, in his own words.

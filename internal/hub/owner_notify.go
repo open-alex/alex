@@ -52,6 +52,9 @@ type noticeState struct {
 	Retry time.Time `json:"retry,omitzero"` // Feishu turned it down and gets it again then
 
 	Message string `json:"message_id,omitempty"` // the card in Feishu, for an owner who replies to it
+
+	Say  domain.MessageID `json:"say,omitempty"`  // it is what this message says, see askedNews
+	Back bool             `json:"back,omitempty"` // and goes to where in Feishu he asked for it
 }
 
 func (s noticeState) String() string {
@@ -118,9 +121,16 @@ func (n *ownerNotices) tick(ctx context.Context) {
 	if err != nil {
 		return // unread settings must not pass for a switch turned off
 	}
+	news, err := askedNews(ctx, h, noticesOn(cfg))
+	if err != nil {
+		return
+	}
 	if !noticesOn(cfg) {
 		if saved != "" {
 			_ = h.store.SetSystemState(ctx, noticeSinceKey, "")
+		}
+		if feishuOwnerBinding(cfg) != "" {
+			n.deliver(ctx, cfg, news, false)
 		}
 		return
 	}
@@ -151,8 +161,14 @@ func (n *ownerNotices) tick(ctx context.Context) {
 	if err != nil {
 		return
 	}
-	cases := make(map[string]notice)
-	for _, c := range slices.Concat(waiting, stopped, voided, missed, answers) {
+	n.deliver(ctx, cfg, slices.Concat(waiting, stopped, voided, missed, answers, news), true)
+}
+
+// deliver sends what is not known yet. If these are all there are, a row that is not
+// among them has been settled.
+func (n *ownerNotices) deliver(ctx context.Context, cfg domain.FeishuConfig, list []notice, all bool) {
+	h, cases := n.hub, make(map[string]notice)
+	for _, c := range list {
 		cases[c.id] = c
 		if c.recorded {
 			continue
@@ -179,7 +195,7 @@ func (n *ownerNotices) tick(ctx context.Context) {
 			if !h.now().Before(c.state.Retry) {
 				due = append(due, c)
 			}
-		} else {
+		} else if ok || all {
 			_, _ = h.store.UpdateOutboxPayload(ctx, row.ID, noticeState{Why: c.known}.String())
 			_, _ = h.store.UpdateOutboxStatus(ctx, row.ID, "canceled", row.RetryCount)
 		}
@@ -216,7 +232,7 @@ func (n *ownerNotices) send(ctx context.Context, client *OpenLarkFeishuClient, o
 			c.state.Card = card.id
 			c.save(ctx, h)
 		}
-		sent, err := sendNotice(ctx, h, client, target, card)
+		sent, err := sendNotice(ctx, h, client, backTo(ctx, h, card.cases[0], target), card)
 		ctx := context.WithoutCancel(ctx)
 		refused := turnedDown(err)
 		if err == nil || refused {
@@ -227,6 +243,9 @@ func (n *ownerNotices) send(ctx context.Context, client *OpenLarkFeishuClient, o
 				c.state.Message = sent
 				c.save(ctx, h)
 				_, _ = h.store.UpdateOutboxStatus(ctx, c.row.ID, "sent", c.row.RetryCount)
+				if c.state.Back { // he asked there and got it there, the page need not call him
+					setSeen(ctx, h, c.thread)
+				}
 			}
 			continue
 		}
@@ -254,6 +273,15 @@ func (n *ownerNotices) send(ctx context.Context, client *OpenLarkFeishuClient, o
 			return
 		}
 	}
+}
+
+// backTo is the topic or the chat in Feishu where the owner asked for something. If it
+// cannot be had, because he took his message back, say, his private chat will do.
+func backTo(ctx context.Context, h *Hub, c notice, private FeishuReplyTarget) FeishuReplyTarget {
+	if p, ok := feishuRoute(ctx, h, c.thread); c.state.Back && c.state.Retry.IsZero() && ok && p.ChatType == "p2p" && p.BotScope == "" {
+		private.ChatID, private.OriginMessageID, private.FeishuThreadID, private.ThreadID = p.ChatID, p.ReplyTo, p.FeishuThreadID, string(c.thread)
+	}
+	return private
 }
 
 func noticePause(misses int) time.Duration {

@@ -55,6 +55,7 @@ func (h *Hub) TickTriggers(ctx context.Context) int {
 			began++
 		}
 	}
+	reportBack(ctx, h, list)
 	return began
 }
 
@@ -139,6 +140,9 @@ func tendTrigger(ctx context.Context, h *Hub, id domain.TriggerID) (began bool) 
 		_ = keepToClock(ctx, h, tr, now)
 		return false
 	}
+	if tr.Action == domain.Remind {
+		return remindOwner(ctx, h, tr, now, false) == nil
+	}
 	if now.Sub(tr.NextRunAt) > triggerPatience {
 		if tr = passOver(ctx, h, tr, now); !goesByClock(tr) || tr.NextRunAt.After(now) {
 			return false
@@ -222,7 +226,7 @@ func beginRun(ctx context.Context, h *Hub, tr *domain.Trigger, past store.Trigge
 	defer release()
 	f := store.Firing{Trigger: tr.ID, Key: key, Traces: traces, At: now, Trial: true}
 	if due {
-		f.Trial, f.Due, f.Last = false, tr.NextRunAt, tr.Kind == "once"
+		f.Trial, f.Due, f.Last, f.Late = false, tr.NextRunAt, tr.Kind == "once", lateWords(*tr, now)
 		if !f.Last {
 			if f.Next, err = computeInitialNextRun(tr.Kind, tr.ScheduleExpr, now); err != nil {
 				return false, err
@@ -259,6 +263,7 @@ func beginRun(ctx context.Context, h *Hub, tr *domain.Trigger, past store.Trigge
 		Tier:           cmp.Or(tr.Tier, defaultTaskTier),
 		Prompt:         cmp.Or(strings.TrimSpace(tr.Prompt), tr.Name),
 	}
+	req.modelPrompt = req.Prompt + aloneNotes(ctx, h, *tr, runs)
 	if tr.State.Left = traces; !traces.New {
 		req.ThreadID = traces.Thread
 	}
@@ -577,6 +582,10 @@ func (h *Hub) FireTriggerByID(ctx context.Context, id domain.TriggerID) (tr doma
 	}
 	if tr.PausedByRestore && byClock(tr.Kind) {
 		return tr, false, say.Errorf("「%s」是从备份恢复的，还停着。先点「恢复」", tr.Name)
+	}
+	if tr.Action == domain.Remind {
+		tr, err = remindNow(ctx, h, tr)
+		return tr, false, err
 	}
 	if paused, why := h.IsBudgetPaused(ctx); paused {
 		return tr, false, errBudgetPaused(why)

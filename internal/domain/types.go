@@ -411,6 +411,7 @@ type Thread struct {
 	QueueRank    int
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
+	Unread       bool // Alex said something here by itself that the owner has not seen
 }
 
 type Session struct {
@@ -551,7 +552,7 @@ type Trigger struct {
 	Mode            string     `json:"mode,omitempty"` // "new_session" | "enqueue"
 	CoalesceKey     string     `json:"coalesce_key,omitempty"`
 	ProjectID       string     `json:"project_id,omitempty"` // where it works, if it matters
-	Report          string     `json:"report,omitempty"`     // where its answer goes: "web" (or empty) | "feishu"
+	Report          string     `json:"report,omitempty"`     // where its answer goes: "web" (or empty) | "feishu" | ReportBack
 	Enabled         bool       `json:"enabled"`
 	PausedByRestore bool       `json:"paused_by_restore"`
 	LastError       string     `json:"last_error,omitempty"`
@@ -560,8 +561,19 @@ type Trigger struct {
 	NextRunAt       time.Time  `json:"next_run_at"`
 	LastRunAt       *time.Time `json:"last_run_at,omitempty"`
 
+	Action   string    `json:"action,omitempty"`    // Remind, or empty to have the prompt carried out
+	NewsOnly bool      `json:"news_only,omitempty"` // it reports back only if there is something to tell
+	AskedIn  MessageID `json:"asked_in,omitempty"`  // the sentence in which the owner asked for it, if he did not set it up on the page
+	Said     string    `json:"said,omitempty"`      // that sentence
+	Thread   ThreadID  `json:"thread_id,omitempty"` // and where he said it
+
 	State TriggerState `json:"-"`
 }
+
+const (
+	Remind     = "remind" // tells the owner the prompt, no executor takes part
+	ReportBack = "back"   // to the conversation in which the owner asked for it
+)
 
 // TriggerState is what Alex keeps about a scheduled task between its runs. It
 // marks a point in time by the row of the message the last run began with, which

@@ -8,6 +8,7 @@ import (
 	"errors"
 
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -58,15 +59,16 @@ func noteOwnerWord(ctx context.Context, h *Hub, req SendRequest, th domain.Threa
 		return ""
 	}
 	_ = h.store.MarkOwnerWord(ctx, msg.ID, entry)
+	aside = heardMeanwhile(ctx, h, th.ID, msg.ID)
 	if req.missionItemID != "" || req.PermissionMode == domain.PermPlan || th.MissionID == "" {
-		return ""
+		return aside
 	}
 	if c, err := h.store.Control(ctx, th.MissionID); err == nil && c.WaitID != "" && asksOwner(h, c, th.ID) {
 		if _, err = h.answerControl(ctx, th.MissionID, ownerAnswer{Generation: c.Generation}, true); err == nil {
-			return answeredWait(ctx, h, c.WaitID)
+			return aside + answeredWait(ctx, h, c.WaitID)
 		}
 	}
-	return ""
+	return aside
 }
 
 // asksOwner tells whether work waits for the owner's answer in a conversation.
@@ -131,6 +133,14 @@ type ownerRequestArgs struct {
 	Released    bool             `json:"released"`
 	Then        string           `json:"then"`
 	AnswerOnly  bool             `json:"answer_only"`
+
+	What       string           `json:"what"`
+	Cron       string           `json:"cron"`
+	Zone       string           `json:"zone"`
+	Today      string           `json:"today"`
+	NewsOnly   bool             `json:"news_only"`
+	ThisDevice bool             `json:"this_device"`
+	Schedule   domain.TriggerID `json:"schedule_id"`
 }
 
 type ownerCall struct {
@@ -153,8 +163,9 @@ func ownerRequest(ctx context.Context, h *Hub, sess domain.Session, th domain.Th
 	act := map[string]func(context.Context) (store.OwnerRequest, error){
 		"goal": c.goal, "wait": c.wait, "extend_wait": c.extendWait, "cancel_wait": c.cancelWait,
 		"take_over": c.takeOver, "create_project": c.createProject, updateProfile: c.updateProfile, "refresh_profile": c.refreshProfile,
+		"schedule": c.schedule, "cancel_schedule": c.cancelSchedule, tellWhenDone: c.tellDone,
 	}[c.q.Action]
-	if act == nil {
+	if act == nil && c.q.Action != listSchedules {
 		return nil, say.Errorf("没有「%s」这个动作", plainLabel(c.q.Action, 40))
 	}
 	live := sess.Status == domain.SessionStarting || sess.Status == domain.SessionRunning || sess.Status == domain.SessionWaitingApproval
@@ -168,11 +179,15 @@ func ownerRequest(ctx context.Context, h *Hub, sess domain.Session, th domain.Th
 	if c.turn.Entry == "" {
 		return nil, errNotOwner
 	}
+	if act == nil {
+		return schedules(ctx, h)
+	}
 	// From here on it no longer matters whether the turn is stopped or the
 	// device goes away. What was begun is finished and recorded.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
-	done, err := h.store.ClaimOwnerRequest(ctx, c.turn.Message, c.q.Action)
+	claim := c.claim()
+	done, err := h.store.ClaimOwnerRequest(ctx, c.turn.Message, claim)
 	if errors.Is(err, store.ErrOwnerRequestDone) {
 		return c.repeated(ctx, done), nil
 	}
@@ -183,12 +198,12 @@ func ownerRequest(ctx context.Context, h *Hub, sess domain.Session, th domain.Th
 		return nil, err
 	}
 	if done, err = act(ctx); err != nil {
-		if e := h.store.ReleaseOwnerRequest(ctx, c.turn.Message, c.q.Action); e != nil {
+		if e := h.store.ReleaseOwnerRequest(ctx, c.turn.Message, claim); e != nil {
 			return nil, errors.Join(err, e)
 		}
 		return nil, err
 	}
-	if err = h.store.FinishOwnerRequest(ctx, c.turn.Message, c.q.Action, done); err != nil {
+	if err = h.store.FinishOwnerRequest(ctx, c.turn.Message, claim, done); err != nil {
 		return nil, err
 	}
 	if err = tellOwner(ctx, h, sess, th, done); err != nil {
@@ -222,9 +237,21 @@ func tellOwner(ctx context.Context, h *Hub, sess domain.Session, th domain.Threa
 		SenderType: "system", SenderID: receiptSender, Direction: "internal", Content: done.Receipt}); err != nil {
 		return err
 	}
-	h.feishuLive.addReceipt(sess.ID, done.Receipt)
+	h.feishuLive.addReceipt(sess.ID, withAddress(h, done.Receipt))
 	h.bus.Publish("mission.updated", map[string]any{"mission_id": done.Mission, "thread_id": th.ID})
 	return nil
+}
+
+// pageLinks are those Alex writes to its own pages, which need no address there.
+var pageLinks = regexp.MustCompile(`\[([^\]\n]*)\]\((/(?:c|missions|projects|automations|progress)(?:[/?][^)\s]*)?)\)`)
+
+// withAddress gives them one for whoever reads them in Feishu.
+func withAddress(h *Hub, text string) string {
+	base := strings.TrimRight(webBase(h), "/")
+	if base == "" {
+		return pageLinks.ReplaceAllString(text, "$1")
+	}
+	return pageLinks.ReplaceAllString(text, "[$1]("+base+"$2)")
 }
 
 func missionLink(mid domain.MissionID) string { return say.T("[事项页](/missions/%s)", string(mid)) }
@@ -636,7 +663,8 @@ func missionReport(ctx context.Context, h *Hub, th domain.Thread, mid domain.Mis
 	// The conversation that asks is running because it asks.
 	p.Doing = slices.DeleteFunc(p.Doing, func(it ProgressItem) bool { return it.Unassigned && it.Thread == th.ID })
 	chat, err := h.store.GetChat(ctx, th.ChatID)
-	out["report"] = p.summaryText(err == nil && chat.Channel != "feishu")
+	web := err == nil && chat.Channel != "feishu"
+	out["report"] = p.summaryText(web) + scheduleLines(ctx, h, web)
 	out["list"] = p.rows(40)
 	if state := profileAnalysis(ctx, h); state != "" && err == nil && chat.Channel != "feishu" {
 		out["profile_analysis"] = state

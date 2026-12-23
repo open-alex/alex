@@ -22,6 +22,7 @@ import (
 // taskView is a scheduled task for the page and the command line.
 type taskView struct {
 	domain.Trigger
+	When    string    `json:"when"`              // when it goes off, in words
 	Waiting string    `json:"waiting,omitempty"` // it is time, but something is missing
 	LastRun *taskPast `json:"last_run,omitempty"`
 }
@@ -61,7 +62,13 @@ func showTrigger(ctx context.Context, h *Hub, tr domain.Trigger) (v taskView, er
 		on := func(run domain.MessageID) bool { return tr.State.Retry != domain.TriggerRetry{Run: run, Over: true} }
 		tr.Enabled = tr.Enabled || waits != nil && on(waits.run) || len(runs) > 0 && runs[0].Live && on(runs[0].Message)
 	}
-	v.Trigger = tr
+	v.Trigger, v.When = tr, sayPlan(tr, now)
+	if tr.Action == domain.Remind {
+		if tr.LastRunAt != nil {
+			v.LastRun = &taskPast{Thread: tr.Thread, Status: "done", Words: say.T("提醒过了"), At: tr.LastRunAt.Local()}
+		}
+		return v, nil
+	}
 	if waits != nil {
 		v.LastRun = &waits.taskPast
 		return v, nil
@@ -132,8 +139,11 @@ func canRun(ctx context.Context, h *Hub, tr domain.Trigger) error {
 
 // checkTrigger refuses what could not work when it is time.
 func checkTrigger(ctx context.Context, h *Hub, tr domain.Trigger) error {
-	if !slices.Contains([]string{"", "web", "feishu"}, tr.Report) {
+	if !slices.Contains([]string{"", "web", "feishu"}, tr.Report) && (tr.Report != domain.ReportBack || tr.AskedIn == "") {
 		return say.Errorf("做完后只能选 web（只在网页看）或 feishu（发到飞书私聊），没有 %q", tr.Report)
+	}
+	if tr.Action == domain.Remind {
+		return nil
 	}
 	if err := canRun(ctx, h, tr); err != nil || tr.ProjectID == "" {
 		return err

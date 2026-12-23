@@ -397,6 +397,10 @@ func (s *Store) migrate(ctx context.Context) error {
 		{"triggers", "coalesced_count", `ALTER TABLE triggers ADD COLUMN coalesced_count INTEGER NOT NULL DEFAULT 0`},
 		{"triggers", "project_id", `ALTER TABLE triggers ADD COLUMN project_id TEXT NOT NULL DEFAULT ''`},
 		{"triggers", "report", `ALTER TABLE triggers ADD COLUMN report TEXT NOT NULL DEFAULT ''`},
+		{"triggers", "action", `ALTER TABLE triggers ADD COLUMN action TEXT NOT NULL DEFAULT ''`},
+		{"triggers", "news_only", `ALTER TABLE triggers ADD COLUMN news_only INTEGER NOT NULL DEFAULT 0`},
+		{"triggers", "asked_in", `ALTER TABLE triggers ADD COLUMN asked_in TEXT NOT NULL DEFAULT ''`},
+		{"threads", "unread", `ALTER TABLE threads ADD COLUMN unread INTEGER NOT NULL DEFAULT 0`},
 		// Until then a task that failed was tried on forever. What it got wrong up to
 		// here must not turn it off now.
 		{"triggers", "state_json", `ALTER TABLE triggers ADD COLUMN state_json TEXT NOT NULL DEFAULT '';

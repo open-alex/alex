@@ -309,7 +309,7 @@ func fillFeishuReply(ctx context.Context, h *Hub, threadID domain.ThreadID, sess
 		return
 	}
 	if done != "" {
-		text += "\n\n" + done
+		text += "\n\n" + withAddress(h, done)
 	}
 	if rows := waitingReplies(ctx, h, turn, key.String); len(rows) > 0 {
 		if _, err := h.store.PatchOutbox(ctx, rows[len(rows)-1].ID, OutboxPayload{Text: text, Shown: feishuShown{State: state}}); err != nil {

@@ -273,6 +273,14 @@ func stopCommand(ctx context.Context, h *Hub, req SendRequest) (res SendResult, 
 
 // stopNamed keeps the command in the conversation it stops.
 func stopNamed(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID, others int) (SendResult, error) {
+	res, err := stopOne(ctx, h, req, tid, others)
+	if err == nil {
+		res.StatusText += schedulesStand(ctx, h)
+	}
+	return res, err
+}
+
+func stopOne(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID, others int) (SendResult, error) {
 	th, err := h.store.GetThread(ctx, tid)
 	if err != nil {
 		return SendResult{}, err

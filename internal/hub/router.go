@@ -400,7 +400,7 @@ func stopEach(ctx context.Context, h *Hub, req SendRequest, running []domain.Thr
 	var said []string
 	var failed error
 	for _, id := range running {
-		one, err := stopNamed(ctx, h, req, id, 0)
+		one, err := stopOne(ctx, h, req, id, 0)
 		if err != nil {
 			failed = cmp.Or(failed, err)
 			one.StatusText = say.T("有一件%s", err.Error())
@@ -410,7 +410,7 @@ func stopEach(ctx context.Context, h *Hub, req SendRequest, running []domain.Thr
 		req.ExternalMsgID = "" // the message is one, its copies are not it
 	}
 	if len(said) > 0 {
-		res.StatusText = strings.Join(said, "\n")
+		res.StatusText = strings.TrimSpace(strings.Join(said, "\n") + "\n\n" + schedulesStand(ctx, h))
 	}
 	if failed != nil {
 		return res, refusal(res.StatusText)

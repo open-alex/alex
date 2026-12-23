@@ -143,6 +143,10 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 			interruptThread(h, w, r, tid)
 			return
 		}
+		if len(parts) == 2 && parts[1] == "seen" && r.Method == http.MethodPost {
+			seenThread(h, w, r, tid)
+			return
+		}
 		http.NotFound(w, r)
 	})
 }

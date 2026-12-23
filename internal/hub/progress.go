@@ -337,7 +337,7 @@ func (h *Hub) progressHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	p.Summary = p.summaryText(false) // Preview of the owner DM, without browser-relative links.
+	p.Summary = p.summaryText(false) + scheduleLines(r.Context(), h, false) // Preview of the owner DM, without browser-relative links.
 	p.CanAnswer = h.ownerWorkspace(r)
 	showNotices(r.Context(), h, p.Owner)
 	writeJSON(w, 200, p)
@@ -348,7 +348,7 @@ func (h *Hub) progressSummary(ctx context.Context, web bool) string {
 	if err != nil {
 		return say.T("暂时无法读取任务进度，请稍后再试。")
 	}
-	return p.summaryText(web)
+	return p.summaryText(web) + scheduleLines(ctx, h, web)
 }
 
 // Keep the summary short without silently dropping a decision. The web
