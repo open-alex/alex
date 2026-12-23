@@ -27,9 +27,10 @@ func claudeAsks(req protocol.AdapterStartRequest) bool {
 	return req.Grant == nil && !req.OneShot && (mode == domain.PermDefault || mode == domain.PermAcceptEdits)
 }
 
-// Ask holds Claude's request until the owner decides or the turn is over, and
-// returns what --permission-prompt-tool expects.
-func (c *ClaudeAdapter) Ask(ctx context.Context, sid domain.SessionID, cwd string, request json.RawMessage) json.RawMessage {
+// Ask holds Claude's request until the owner decides, and returns what
+// --permission-prompt-tool expects. A stop is no decision: answered while it is
+// leaving, Claude would write that the owner refused, and end as if it were done.
+func (c *ClaudeAdapter) Ask(sid domain.SessionID, cwd string, request json.RawMessage) json.RawMessage {
 	var p struct {
 		Tool  string         `json:"tool_name"`
 		Input map[string]any `json:"input"`
@@ -69,7 +70,6 @@ func (c *ClaudeAdapter) Ask(ctx context.Context, sid domain.SessionID, cwd strin
 			return json.RawMessage(`{"behavior":"allow","updatedInput":{}}`)
 		}
 	case <-turn.over:
-	case <-ctx.Done():
 	}
 	return refuse("本人没有同意，这一步没有执行。不要换个写法再试，在回答里说明哪一步没有执行。")
 }

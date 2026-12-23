@@ -24,7 +24,7 @@ func TestClaudeAsksTheOwnerInFeishu(t *testing.T) {
 			s.busyWith(1)
 			told := make(chan string, 1)
 			go func() {
-				told <- string(s.claude.Ask(t.Context(), work.SessionID, "/work", json.RawMessage(`{"tool_name":"Bash","input":{"command":"go test ./...","description":"跑测试"}}`)))
+				told <- string(s.claude.Ask(work.SessionID, "/work", json.RawMessage(`{"tool_name":"Bash","input":{"command":"go test ./...","description":"跑测试"}}`)))
 			}()
 
 			var card string

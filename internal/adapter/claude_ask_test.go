@@ -76,7 +76,9 @@ echo '{"type":"result","result":"完成"}'`), "/opt/alex")
 
 func TestWhatClaudeAsksForAndWhatItIsTold(t *testing.T) {
 	t.Parallel()
-	a := NewClaudeAdapter(script(t, `echo '{"type":"system","subtype":"init","session_id":"native"}'; exec sleep 60`), "")
+	left := filepath.Join(t.TempDir(), "left")
+	a := NewClaudeAdapter(script(t, `trap 'sleep 0.5; echo x >"`+left+`"; exit 130' INT
+echo '{"type":"system","subtype":"init","session_id":"native"}'; while :; do sleep 0.1; done`), "")
 	t.Cleanup(func() { _ = a.Close(t.Context()) })
 	startTurn(t, t.Context(), a, "")
 	if ev := <-a.Events(); ev.Kind != "started" {
@@ -84,7 +86,7 @@ func TestWhatClaudeAsksForAndWhatItIsTold(t *testing.T) {
 	}
 	told := make(chan string, 1)
 	ask := func(request string) {
-		go func() { told <- string(a.Ask(t.Context(), "ses", "/work", json.RawMessage(request))) }()
+		go func() { told <- string(a.Ask("ses", "/work", json.RawMessage(request))) }()
 	}
 	answer := func() string {
 		t.Helper()
@@ -133,13 +135,17 @@ func TestWhatClaudeAsksForAndWhatItIsTold(t *testing.T) {
 	if got := answer(); !strings.HasPrefix(got, `{"behavior":"deny"`) {
 		t.Fatal(got)
 	}
+	// Told any earlier, Claude would write that the owner refused, and finish.
+	if size(left) == 0 {
+		t.Fatal("Claude was answered while it was still leaving")
+	}
 	if _, end := turnEnd(t, a); end.Kind != "error" {
 		t.Fatalf("%+v", end)
 	}
 	if a.ResolveApproval(t.Context(), "ses", ev.ApprovalID, true) == nil {
 		t.Fatal("the stopped turn still waits")
 	}
-	if got := string(a.Ask(t.Context(), "ses", "/work", json.RawMessage(`{"tool_name":"Bash","input":{"command":"make"}}`))); !strings.HasPrefix(got, `{"behavior":"deny"`) {
+	if got := string(a.Ask("ses", "/work", json.RawMessage(`{"tool_name":"Bash","input":{"command":"make"}}`))); !strings.HasPrefix(got, `{"behavior":"deny"`) {
 		t.Fatal(got)
 	}
 	expectNoMore(t, a)

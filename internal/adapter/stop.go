@@ -47,7 +47,7 @@ func newProcesses() *processes { return &processes{eventStream: newEventStream()
 
 // process is one running CLI and everything it starts.
 type process struct {
-	over    <-chan struct{} // closed when it is stopped, and when it has ended
+	over    chan struct{} // of a turn: closed once it and all it started are gone
 	stop    context.CancelFunc
 	leaving func() bool
 	done    func()
@@ -65,7 +65,6 @@ func (p *processes) begin(device context.Context) (context.Context, *process, er
 	ctx, stop := context.WithCancel(device)
 	detach := context.AfterFunc(p.life, stop) //nolint:contextcheck // the adapter can close before its device does
 	return ctx, &process{
-		over:    ctx.Done(),
 		stop:    stop,
 		leaving: func() bool { return device.Err() != nil || p.life.Err() != nil },
 		done:    func() { detach(); stop(); p.running.Done() },
@@ -129,11 +128,13 @@ func (t *turns) start(ctx context.Context, sid domain.SessionID, run func(contex
 	if err != nil {
 		return err
 	}
+	r.over = make(chan struct{})
 	t.mu.Lock()
 	t.active[sid] = r
 	t.mu.Unlock()
 	go func() {
 		defer r.done()
+		defer close(r.over)
 		run(ctx, r)
 		t.mu.Lock()
 		// The next turn may have begun already, and this handle is then its own.

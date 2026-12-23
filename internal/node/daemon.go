@@ -936,7 +936,7 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 			return protocol.MCPProxyResponse{Reason: "socket session mismatch"}
 		}
 		if claude, ok := ad.(*adapter.ClaudeAdapter); ok && r.ToolName == protocol.AskOwnerTool {
-			return protocol.MCPProxyResponse{Allowed: true, Result: claude.Ask(ctx, sid, cwd, r.Arguments)}
+			return protocol.MCPProxyResponse{Allowed: true, Result: claude.Ask(sid, cwd, r.Arguments)}
 		}
 		return d.forwardMCP(ctx, r)
 	})
