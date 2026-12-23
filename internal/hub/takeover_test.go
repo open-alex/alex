@@ -147,13 +147,18 @@ func TestTheSentenceGoesOnWithItsPictureAndSteps(t *testing.T) {
 	}
 }
 
-// Nobody knows how far the deployment got, so nobody starts it again.
+// Nobody knows how far the deployment got, so nobody starts it again. A command
+// in the background may have been cut off before the limit was reported.
 func TestNobodyTakesOverHalfAStep(t *testing.T) {
-	r := newRelay(t, map[string]any{"harness": "cc"})
-	r.begin(nil)
-	r.step("trn_1", "command", "shell", "make deploy", "running")
-	r.limit()
-	r.stays("没有自动换执行器：停下的时候「make deploy」还没有结果")
+	for _, status := range []string{"running", "outcome_unknown"} {
+		t.Run(status, func(t *testing.T) {
+			r := newRelay(t, map[string]any{"harness": "cc"})
+			r.begin(nil)
+			r.step("trn_1", "command", "shell", "make deploy", status)
+			r.limit()
+			r.stays("没有自动换执行器：停下的时候「make deploy」还没有结果")
+		})
+	}
 }
 
 // What was pushed, what may have been pushed and what was not pushed are three

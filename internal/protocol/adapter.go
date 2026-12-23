@@ -62,7 +62,7 @@ type AdapterEvent struct {
 	ToolTarget     string
 	ToolInput      string
 	ToolOutput     string
-	ToolStatus     string // "running", "ok", "error", "denied"
+	ToolStatus     string // "running", "ok", "error", "denied", "outcome_unknown"
 	DurationMS     int64
 	ApprovalID     domain.ApprovalID
 	ApprovalKind   domain.ApprovalKind

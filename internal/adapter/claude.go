@@ -175,6 +175,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	var lastText string
 	var streamedText strings.Builder
 	tools := map[string]string{}
+	tasks := newClaudeTasks()
 	var partial bool
 	var gotResult bool
 	var trouble claudeTrouble
@@ -241,6 +242,10 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 					CLIResumeCmd: fmt.Sprintf("claude --resume %s", sid),
 				})
 			}
+			if id, name, status := tasks.hear(raw); id != "" {
+				summary, _ := raw["summary"].(string)
+				c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "tool_completed", ToolKind: claudeToolKind(name), ToolName: name, ToolCallID: id, ToolOutput: summary, ToolStatus: status})
+			}
 		case "assistant":
 			if msg, ok := raw["message"].(map[string]any); ok {
 				if arr, ok := msg["content"].([]any); ok {
@@ -295,6 +300,9 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 							continue
 						}
 						isErr, _ := m["is_error"].(bool)
+						if !isErr && tasks.goesOn(id, name, raw["tool_use_result"]) {
+							continue
+						}
 						status := "ok"
 						if isErr {
 							status = "error"
@@ -370,6 +378,9 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 		c.emitError(req.SessionID, domain.ErrProtocol, "Claude stream ended without a complete response")
 		return
 	}
+	for id, name := range tasks.away { // Claude ends them together with itself
+		c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "tool_completed", ToolKind: claudeToolKind(name), ToolName: name, ToolCallID: id, ToolStatus: unclear})
+	}
 	c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "message", Text: lastText})
 	c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "completed"})
 }
@@ -401,6 +412,8 @@ func claudeToolKind(name string) string {
 		return ""
 	case strings.HasPrefix(low, "mcp__") || strings.HasPrefix(low, "alex_"):
 		return "mcp"
+	case slices.Contains([]string{"agent", "task", "sendmessage", "workflow"}, low) || strings.HasSuffix(low, "_subagent"):
+		return "agent" // it works out of sight
 	case strings.Contains(low, "bash") || strings.Contains(low, "shell") || strings.Contains(low, "command"):
 		return "command"
 	case strings.Contains(low, "read") || strings.Contains(low, "write") || strings.Contains(low, "edit") || strings.Contains(low, "glob"):
@@ -417,7 +430,7 @@ func extractToolTarget(input any) string {
 	if !ok {
 		return ""
 	}
-	for _, k := range []string{"command", "file_path", "path", "pattern", "query", "url"} {
+	for _, k := range []string{"command", "file_path", "path", "pattern", "query", "url", "description"} {
 		if v, _ := m[k].(string); v != "" {
 			return v
 		}

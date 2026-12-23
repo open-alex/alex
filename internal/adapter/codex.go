@@ -748,6 +748,29 @@ func codexItemEvent(sid domain.SessionID, item map[string]any, started bool) *pr
 		ev.ToolTarget, _ = item["prompt"].(string)
 		ev.ToolInput = ev.ToolTarget
 		return ev
+	case "subAgentActivity":
+		// Newer versions tell of a helper like this, again without what it does.
+		ev.ToolKind = "agent"
+		ev.ToolName = map[any]string{"completed": "helper_done", "interrupted": "helper_stopped"}[item["kind"]]
+		if ev.ToolName == "" {
+			ev.ToolName = "helper_agent"
+		}
+		ev.ToolTarget, _ = item["agentPath"].(string)
+		return ev
+	case "dynamicToolCall": // a tool of whatever program runs Codex
+		ev.ToolKind = "mcp"
+		ev.ToolName, _ = item["tool"].(string)
+		ev.ToolTarget = ev.ToolName
+		if args, exists := item["arguments"]; exists {
+			b, _ := json.Marshal(args)
+			ev.ToolInput = string(b)
+		}
+		if made, says := item["success"].(bool); !started && status == "ok" && !says {
+			ev.ToolStatus = unclear
+		} else if says && !made {
+			ev.ToolStatus = "error"
+		}
+		return ev
 	case "webSearch":
 		ev.ToolKind = "search"
 		ev.ToolName = "web_search"

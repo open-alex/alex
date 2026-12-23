@@ -683,8 +683,8 @@ func (m *feishuLiveManager) OnToolCompleted(_ domain.ThreadID, sessionID domain.
 	switch strings.ToLower(strings.TrimSpace(tr.Status)) {
 	case "failed", "error", "denied":
 		st = "error"
-	case "running":
-		st = "running"
+	case "running", unclear:
+		st = tr.Status
 	}
 	step := FeishuToolStep{
 		ID:          tr.ID,
