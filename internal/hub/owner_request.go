@@ -26,25 +26,27 @@ const ownerRequestTool = "alex_owner_request"
 // receiptSender marks what Alex tells the owner about a request it carried out.
 const receiptSender = "hub-receipt"
 
-// noteOwnerWord keeps that the owner said a message, and where, to look it up.
-// Where never decides what he may do. Only Send calls it, with what the connector
-// proved; a prompt, a channel name or a tool can never reach it.
-//
-// What the owner says where work waits for him is the answer. The wait is over
-// then, or the work could run twice, and the model is told what was answered.
-func noteOwnerWord(ctx context.Context, h *Hub, req SendRequest, th domain.Thread, msg domain.Message, owner bool, said string) (aside string) {
-	if msg.SenderType != "user" {
-		return ""
-	}
-	entry := req.ownerEntry
+// markOwnerWord keeps that the owner said a message, and where, to look it up.
+// Where never decides what he may do. It goes by what the connector proved; a
+// prompt, a channel name or a tool can never reach it.
+func markOwnerWord(ctx context.Context, h *Hub, req SendRequest, id domain.MessageID, owner bool, said string) bool {
+	entry, account := req.ownerEntry, ""
 	if entry == "" && owner {
-		entry = cmp.Or(said, "web")
+		if entry = cmp.Or(said, "web"); req.ownerBinding != webOwner {
+			account = req.ownerBinding
+		}
 	}
-	if entry == "" {
-		return ""
+	if entry != "" {
+		_ = h.store.MarkOwnerWord(ctx, id, entry, account)
 	}
-	_ = h.store.MarkOwnerWord(ctx, msg.ID, entry)
-	if req.missionItemID != "" || req.PermissionMode == domain.PermPlan || th.MissionID == "" {
+	return entry != ""
+}
+
+// noteOwnerWord does so for what goes to the model. What the owner says where
+// work waits for him is the answer. The wait is over then, or the work could run
+// twice, and the model is told what was answered.
+func noteOwnerWord(ctx context.Context, h *Hub, req SendRequest, th domain.Thread, msg domain.Message, owner bool, said string) (aside string) {
+	if msg.SenderType != "user" || !markOwnerWord(ctx, h, req, msg.ID, owner, said) || req.missionItemID != "" || req.PermissionMode == domain.PermPlan || th.MissionID == "" {
 		return ""
 	}
 	c, err := h.store.Control(ctx, th.MissionID)
@@ -202,7 +204,7 @@ func ownerRequest(ctx context.Context, h *Hub, sess domain.Session, th domain.Th
 	if c.turn, err = h.store.SpokenTurn(ctx, sess.ID); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
-	if c.turn.Entry == "" {
+	if c.turn.Entry == "" || formerAccounts(ctx, h, c.turn) {
 		return nil, errNotOwner
 	}
 	goal, err := openGoal(ctx, h, th.MissionID)

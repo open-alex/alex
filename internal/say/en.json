@@ -1379,6 +1379,7 @@
   "飞书一键创建返回错误: %s (%s)": "Creating the Feishu bot returned an error: %s (%s)",
   "飞书创建失败: %s (%s)": "The Feishu bot was not created: %s (%s)",
   "飞书原对话里已经说过": "Already said in the original Feishu chat",
+  "飞书已经不再绑定说这句话的账号": "Feishu is no longer bound to the account that said this",
   "飞书没有让我读（HTTP %d），可能没给机器人读取文件的权限": "Feishu did not let me read it (HTTP %d). The bot may lack permission to read files",
   "飞书没连上": "No connection to Feishu",
   "飞书消息没有编号": "The Feishu message has no ID",

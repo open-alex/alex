@@ -560,6 +560,9 @@ func pickRoute(ctx context.Context, h *Hub, id, choice string, who SendRequest) 
 	}
 	req := w.Request
 	req.modelPrompt, req.feishuRoute, req.quoted, req.ownerBinding = w.ModelPrompt, w.Feishu, w.Quoted, who.ownerBinding
+	if former(ctx, h, req.feishuRoute) { // asked in a chat that is not the owner's any more
+		req.Channel, req.feishuRoute = "web", nil
+	}
 	places, err := reachable(ctx, h, &req)
 	if err != nil {
 		return SendResult{}, req, err

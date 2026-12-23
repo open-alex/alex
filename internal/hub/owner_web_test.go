@@ -286,9 +286,17 @@ const hostedRepo = "/work/repo"
 // default hosted project. The only project and mission carry a private title.
 func ownerSite(t *testing.T) (*Hub, <-chan protocol.DispatchCommandParams) {
 	t.Helper()
+	h, _, cmds := phoneSite(t)
+	return h, cmds
+}
+
+// phoneSite is ownerSite with what Feishu gets to see.
+func phoneSite(t *testing.T) (*Hub, *mockFeishuOpenAPI, <-chan protocol.DispatchCommandParams) {
+	t.Helper()
 	ctx := t.Context()
+	mock := newMockFeishuOpenAPI(t)
 	cmds := make(chan protocol.DispatchCommandParams, 8)
-	h, _ := setupFeishuHubWithDispatch(t, newMockFeishuOpenAPI(t), false, cmds)
+	h, _ := setupFeishuHubWithDispatch(t, mock, false, cmds)
 	t.Cleanup(func() { h.StopFeishu(context.Background()) })
 	h.cfg.HomeDir = t.TempDir()
 	h.cfg.PrivateWeb = privateTestHub(t).cfg.PrivateWeb
@@ -307,7 +315,7 @@ func ownerSite(t *testing.T) (*Hub, <-chan protocol.DispatchCommandParams) {
 	if _, _, err = h.store.CreateMission(ctx, domain.Mission{Title: privateGoal, AgentID: ag.ID}, "核对进度", nil, nil, "owner"); err != nil {
 		t.Fatal(err)
 	}
-	return h, cmds
+	return h, mock, cmds
 }
 
 const privateGoal = "仅本人可见的事项"
@@ -459,9 +467,14 @@ var ownerEntries = map[string]sayFunc{"本机": sayOnWeb(viaLocal), "域名": sa
 // finishReply lets the model answer, so the next sentence has a free slot.
 func finishReply(t *testing.T, h *Hub, cmd protocol.DispatchCommandParams) {
 	t.Helper()
+	answers(t, h, cmd, "好的")
+}
+
+func answers(t *testing.T, h *Hub, cmd protocol.DispatchCommandParams, text string) {
+	t.Helper()
 	for _, ev := range []protocol.NodeEventParams{
 		{EventType: protocol.EventSessionStarted, Payload: json.RawMessage(`{"cli_session_ref":"native-` + string(cmd.SessionID) + `"}`)},
-		{EventType: protocol.EventAssistantMessage, Payload: json.RawMessage(`{"text":"好的","command_id":"` + cmd.CommandID + `"}`)},
+		{EventType: protocol.EventAssistantMessage, Payload: json.RawMessage(`{"text":"` + text + `","command_id":"` + cmd.CommandID + `"}`)},
 		{EventType: protocol.EventSessionCompleted, Payload: json.RawMessage(`{"command_id":"` + cmd.CommandID + `"}`)},
 	} {
 		ev.SessionID = cmd.SessionID

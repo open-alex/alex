@@ -418,7 +418,7 @@ func (s *Store) MoveFollowup(ctx context.Context, f Followup, from ...string) (b
 		return false, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	res, err := tx.ExecContext(ctx, `UPDATE instructions SET item=?,updated_at=? WHERE id=? AND source='followup' AND status IN (SELECT value FROM json_each(?))`, string(raw), nowRFC3339(), f.ID, string(states))
+	res, err := tx.ExecContext(ctx, `UPDATE instructions SET item=?,queue_json=?,updated_at=? WHERE id=? AND source='followup' AND status IN (SELECT value FROM json_each(?))`, string(raw), f.Request, nowRFC3339(), f.ID, string(states))
 	if err != nil {
 		return false, err
 	}

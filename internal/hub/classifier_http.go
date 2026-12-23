@@ -114,7 +114,7 @@ func routeHandlers(h *Hub, mux *http.ServeMux) {
 		}
 		answerRoute(h, w, r, &body, func(ctx context.Context, who SendRequest) (SendResult, error) {
 			res, req, err := pickRoute(ctx, h, r.PathValue("id"), body.Choice, who)
-			if err == nil && req.feishuRoute != nil {
+			if err == nil {
 				followPicked(ctx, h, req, res)
 			}
 			return res, err

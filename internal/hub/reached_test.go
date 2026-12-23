@@ -446,10 +446,15 @@ func noticesIn(t *testing.T, h *Hub, tid domain.ThreadID) (out []string) {
 }
 
 // toldIn lists what Alex says in a conversation by itself.
-func toldIn(t *testing.T, h *Hub, tid domain.ThreadID) (out []string) {
+func toldIn(t *testing.T, h *Hub, tid domain.ThreadID) []string {
+	t.Helper()
+	return systemSays(t, h, tid, "hub-result")
+}
+
+func systemSays(t *testing.T, h *Hub, tid domain.ThreadID, sender string) (out []string) {
 	t.Helper()
 	for _, m := range messagesIn(t, h, tid) {
-		if m.SenderType == "system" && m.SenderID == "hub-result" {
+		if m.SenderType == "system" && m.SenderID == sender {
 			out = append(out, m.Content)
 		}
 	}

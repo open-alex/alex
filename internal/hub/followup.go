@@ -345,10 +345,15 @@ func sendHeld(ctx context.Context, h *Hub, tid domain.ThreadID) (SendResult, []s
 		return SendResult{}, nil
 	}
 	for i, f := range list {
+		gone := formerly(ctx, h, unpack(f).ownerBinding)
+		if gone && f.Status == store.FollowupHeld {
+			giveBack(ctx, h, f, accountGone)
+			list[i].Status = store.FollowupUnsent
+		}
 		if f.Status != store.FollowupSending {
 			continue
 		}
-		if f.Turn == last.Item.ID && h.nodes.IsOnline(last.Item.NodeID) {
+		if f.Turn == last.Item.ID && h.nodes.IsOnline(last.Item.NodeID) && !gone {
 			list[i] = handOverWords(ctx, h, f, last.Item.SessionID, last.Item.NodeID, unpack(f).modelPrompt)
 		}
 		if list[i].Status == store.FollowupSending && !slices.ContainsFunc(turns, func(d store.Delivery) bool { return d.Item.ID == f.Turn }) {
@@ -434,7 +439,7 @@ func giveBack(ctx context.Context, h *Hub, f store.Followup, why string) {
 
 // answerLater goes on answering a Feishu message that was first told to wait.
 func answerLater(ctx context.Context, h *Hub, req SendRequest, res SendResult) {
-	if req.feishuRoute == nil || ctx.Value(answering{}) == req.followup {
+	if req.feishuRoute == nil || former(ctx, h, req.feishuRoute) || ctx.Value(answering{}) == req.followup {
 		return
 	}
 	key := "feishu-reply-" + req.ExternalMsgID
@@ -649,7 +654,7 @@ func saidBefore(ctx context.Context, h *Hub, req *SendRequest) (SendResult, bool
 	f, err := h.store.FollowupBy(ctx, "", req.ExternalMsgID)
 	if err == nil && same(f.ThreadID, f.Text) && f.Status != store.FollowupDropped {
 		if f.Status == store.FollowupUnsent {
-			if err = resend(ctx, h, f.ID); err == nil {
+			if err = resend(ctx, h, f.ID, req.ownerBinding); err == nil {
 				f, err = h.store.FollowupBy(ctx, f.ID, "")
 			}
 		}
@@ -790,7 +795,9 @@ func changeFollowup(ctx context.Context, h *Hub, id string, from []string, chang
 }
 
 // resend sends what was given back. How the last turn ended does not matter now.
-func resend(ctx context.Context, h *Hub, id string) error {
+// The owner may do so on the page with what an account said that he had before.
+// That makes it his word, for the page alone to answer.
+func resend(ctx context.Context, h *Hub, id, by string) error {
 	f, err := h.store.FollowupBy(ctx, id, "")
 	if errors.Is(err, sql.ErrNoRows) {
 		return errFollowupGone
@@ -810,6 +817,11 @@ func resend(ctx context.Context, h *Hub, id string) error {
 	}
 	if _, err = changeFollowup(ctx, h, id, []string{store.FollowupUnsent}, func(f *store.Followup) {
 		f.Status, f.Why, f.Past, f.Narrower = store.FollowupHeld, "", "", false
+		if req := unpack(*f); by == webOwner && formerly(ctx, h, req.ownerBinding) {
+			req.Channel, req.ownerBinding, req.feishuRoute = "web", by, nil
+			f.Request = pack(req)
+			_ = h.store.MarkOwnerWord(ctx, f.Message, "", "") // a turn it began before may have left that account's
+		}
 		if !busy {
 			f.Past = last.Item.ID
 		}
@@ -820,7 +832,7 @@ func resend(ctx context.Context, h *Hub, id string) error {
 }
 
 // drop takes a sentence back that has not gone out.
-func drop(ctx context.Context, h *Hub, id string) error {
+func drop(ctx context.Context, h *Hub, id, _ string) error {
 	f, err := h.store.FollowupBy(ctx, id, "")
 	if err == nil {
 		var release func()
@@ -832,9 +844,11 @@ func drop(ctx context.Context, h *Hub, id string) error {
 }
 
 func followupHandlers(h *Hub, mux *http.ServeMux) {
-	answer := func(do func(context.Context, *Hub, string) error) http.HandlerFunc {
+	answer := func(do func(ctx context.Context, h *Hub, id, by string) error) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
-			if err := do(r.Context(), h, r.PathValue("id")); err != nil {
+			var who SendRequest
+			h.identifyWebRequest(r, &who)
+			if err := do(r.Context(), h, r.PathValue("id"), who.ownerBinding); err != nil {
 				http.Error(w, failureReason(r.Context(), h, err), http.StatusConflict)
 				return
 			}
