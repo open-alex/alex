@@ -295,7 +295,9 @@ func TestCacheCountersAcrossAdaptersAndRange(t *testing.T) {
 //   - Claude: total_cost_usd is what the conversation has cost since it began, usage
 //     is this turn only. Since 2.1.277 a resumed one goes on from where it was.
 //     A stopped turn closes with a report like any other. A killed one has none, and
-//     no later total contains its cost.
+//     no later total contains its cost. A total may hold a request that the saved
+//     conversation lacks: 2.1.346 stopped in the middle of an answer, or any version
+//     killed before it saved. The next one then goes on from the total before that.
 //     https://code.claude.com/docs/en/agent-sdk/cost-tracking
 //   - Antigravity: every counter in a result is the conversation's, and input leaves
 //     cache reads out. https://antigravity.google/docs/cli/headless/
@@ -339,6 +341,11 @@ func TestEachTurnCountsOnce(t *testing.T) {
 			},
 			turns: 4, in: 108919, read: 95084, out: 352, cost: 0.0894102,
 			lastIn: 28377, lastRead: 27104, lastO: 7, lastCost: 0.0119238,
+		},
+		"Claude 停在回答中途，下一轮的累计变小": {
+			rows:  []row{{"a", cc, 10, 0, 0, 1, 0.225}, {"a", cc, 10, 0, 0, 1, 0.2506}, {"a", cc, 10, 0, 0, 1, 0.25}, {"a", cc, 10, 0, 0, 1, 0.26}},
+			turns: 4, in: 40, out: 4, cost: 0.2856, restarts: 1,
+			lastIn: 10, lastO: 1, lastCost: 0.01,
 		},
 		"Antigravity 接着聊": {
 			rows:  []row{{"a", agy, 31932, 0, 0, 64, 0}, {"a", agy, 36657, 28313, 0, 112, 0}},
@@ -448,6 +455,29 @@ ALTER TABLE usage_events DROP COLUMN was_cost`); err != nil {
 	}
 }
 
+// A clock that was set back changes nothing: reports follow each other as they came.
+func TestReportsFollowEachOtherAsTheyCame(t *testing.T) {
+	s, _ := openTestStore(t)
+	now := time.Now().UTC()
+	for i, minutes := range []int{0, -60, -30} {
+		if err := s.RecordUsage(t.Context(), domain.UsageEvent{
+			ID: fmt.Sprint("u", i), SessionID: "a", ThreadID: "thr", Harness: domain.HarnessCC, Model: "m",
+			InputTokens: int64(100 * (i + 1)), CostUSD: 0.1 * float64(i+1), ContextTokens: int64(100 * (i + 1)), ContextWindow: 1000,
+			CreatedAt: now.Add(time.Duration(minutes) * time.Minute),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sum, err := s.GetThreadUsageSummary(t.Context(), "thr", "a")
+	if err != nil || math.Abs(sum.CostUSD-0.3) > 1e-9 || sum.LatestInputTokens != 300 {
+		t.Errorf("%+v %v, want $0.30 and a context of 300", sum, err)
+	}
+	rep, err := s.GetTelemetryUsage(t.Context(), "24h", now)
+	if err != nil || math.Abs(rep.Totals.TotalCostUSD-0.3) > 1e-9 || rep.ByHarness[0].Restarts != 0 || rep.Totals.First.Input != 100 {
+		t.Errorf("%+v %+v %v", rep.Totals, rep.ByHarness, err)
+	}
+}
+
 // A period that begins in the middle of a conversation holds what was used in it,
 // not all the conversation had used before.
 func TestPeriodStartsInTheMiddleOfAConversation(t *testing.T) {
@@ -508,5 +538,8 @@ func TestContextIsWhatTheExecutorReported(t *testing.T) {
 	claude.Model = "claude-haiku-5"
 	want(tell(claude), 0, 0)
 	want(tell(domain.UsageEvent{SessionID: "b", Harness: domain.HarnessAgy, InputTokens: 9000}), 0, 0)
-	want(tell(domain.UsageEvent{SessionID: "c", Harness: domain.HarnessCodex, InputTokens: 9000, ContextTokens: 9000, ContextWindow: 272_000}), 9000, 272_000)
+	codex := domain.UsageEvent{SessionID: "c", Harness: domain.HarnessCodex, InputTokens: 9000, ContextTokens: 9000, ContextWindow: 272_000}
+	want(tell(codex), 9000, 272_000)
+	codex.ContextTokens, codex.ContextWindow = 0, 0 // a helper's
+	want(tell(codex), 9000, 272_000)
 }

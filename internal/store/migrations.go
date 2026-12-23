@@ -328,15 +328,18 @@ CREATE INDEX IF NOT EXISTS idx_threads_chat ON threads(chat_id, updated_at DESC)
 CREATE INDEX IF NOT EXISTS idx_sessions_thread ON sessions(thread_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_messages_thread ON messages(thread_id, created_at ASC);
 CREATE INDEX IF NOT EXISTS idx_approvals_status ON approvals(status, expires_at);
-CREATE INDEX IF NOT EXISTS idx_usage_session ON usage_events(session_id, created_at);
-CREATE INDEX IF NOT EXISTS idx_usage_thread ON usage_events(thread_id, created_at);
-CREATE INDEX IF NOT EXISTS idx_usage_created ON usage_events(created_at);
+DROP INDEX IF EXISTS idx_usage_session;
+CREATE INDEX IF NOT EXISTS idx_usage_in_session ON usage_events(session_id);
+CREATE INDEX IF NOT EXISTS idx_usage_in_thread ON usage_events(thread_id);
+CREATE INDEX IF NOT EXISTS idx_usage_created ON usage_events(created_at, prefix_reused);
 `
 
-// usageBaseline has every running total carry what the one before it had said, for
-// turnUsage to take off. The database does it itself, so that rows an older program
-// writes after a step back are right too. A report without a cost is what a killed
-// Claude turn or one that could not resume leaves, and is no total to go on from.
+// usageBaseline has every running total carry the total it went on from, for turnUsage
+// to take off. The database does it itself, so that rows an older program writes after
+// a step back are right too. The total to go on from is the latest one that is not
+// larger, since a larger one may hold what the saved conversation has lost again, see
+// TestEachTurnCountsOnce. A report without a cost is what a killed Claude turn or one
+// that could not resume leaves, and is no total at all.
 const (
 	usageBaseline = `ALTER TABLE usage_events ADD COLUMN was_input INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE usage_events ADD COLUMN was_cached INTEGER NOT NULL DEFAULT 0;
@@ -347,16 +350,17 @@ ALTER TABLE usage_events ADD COLUMN restarted INTEGER NOT NULL DEFAULT 0;
 CREATE TRIGGER usage_events_baseline AFTER INSERT ON usage_events BEGIN
 ` + noteLastTotal + ` AND usage_events.id=NEW.id;
 END;`
-	noteLastTotal = `UPDATE usage_events SET was_cost=p.cost_usd,
-  was_input=IIF(p.harness='agy',p.input_tokens,0),was_cached=IIF(p.harness='agy',p.cached_input_tokens,0),was_output=IIF(p.harness='agy',p.output_tokens,0),
-  restarted=usage_events.cost_usd<p.cost_usd OR p.harness='agy' AND
-    (usage_events.input_tokens<p.input_tokens OR usage_events.cached_input_tokens<p.cached_input_tokens OR usage_events.output_tokens<p.output_tokens)
-FROM usage_events p
-WHERE usage_events.harness IN ('cc','agy') AND IIF(usage_events.harness='cc',usage_events.cost_usd,usage_events.input_tokens+usage_events.output_tokens)>0
-  AND p.rowid=(SELECT b.rowid FROM usage_events b
-    WHERE b.session_id=usage_events.session_id AND (b.created_at,b.rowid)<(usage_events.created_at,usage_events.rowid)
-      AND IIF(b.harness='cc',b.cost_usd,b.input_tokens+b.output_tokens)>0
-    ORDER BY b.created_at DESC,b.rowid DESC LIMIT 1)`
+	noteLastTotal = `UPDATE usage_events SET was_cost=IFNULL(p.cost_usd,0),was_input=IIF(p.harness='agy',p.input_tokens,0),
+  was_cached=IIF(p.harness='agy',p.cached_input_tokens,0),was_output=IIF(p.harness='agy',p.output_tokens,0),restarted=x.last IS NOT x.base
+FROM (SELECT e.id,
+    (SELECT b.rowid ` + earlierTotals + ` ORDER BY b.rowid DESC LIMIT 1) AS last,
+    (SELECT b.rowid ` + earlierTotals + ` AND b.cost_usd<=e.cost_usd AND (e.harness='cc' OR
+        b.input_tokens<=e.input_tokens AND b.cached_input_tokens<=e.cached_input_tokens AND b.output_tokens<=e.output_tokens)
+      ORDER BY b.rowid DESC LIMIT 1) AS base
+  FROM usage_events e WHERE e.harness IN ('cc','agy') AND IIF(e.harness='cc',e.cost_usd,e.input_tokens+e.output_tokens)>0) x
+  LEFT JOIN usage_events p ON p.rowid=x.base
+WHERE usage_events.id=x.id`
+	earlierTotals = `FROM usage_events b WHERE b.session_id=e.session_id AND b.rowid<e.rowid AND IIF(b.harness='cc',b.cost_usd,b.input_tokens+b.output_tokens)>0`
 )
 
 func newerSchemaError(version int) error {
