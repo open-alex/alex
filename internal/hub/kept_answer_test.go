@@ -1,6 +1,8 @@
 package hub
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -101,5 +103,125 @@ func TestFeishuKeepsTheAnswerFromBeforeATakeover(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// Codex has written its answer and a helper is still at work. The answer is on
+// the page and in Feishu from then on, whatever becomes of the helper, and what
+// the helper does stays with that answer.
+func TestTheAnswerIsThereBeforeTheHelpersAreDone(t *testing.T) {
+	const last = "第二章补了表。"
+	const answer = "手册改好了：第一章重写。\n\n" + last
+	for _, shows := range []bool{true, false} {
+		for _, tc := range []struct {
+			name, told, mark string
+			end              func(t *testing.T, h *Hub, mac *stopDevice, cmd protocol.DispatchCommandParams, tid domain.ThreadID)
+		}{
+			{"the helper is done", "", "DONE", func(t *testing.T, h *Hub, mac *stopDevice, cmd protocol.DispatchCommandParams, _ domain.ThreadID) {
+				mac.event(cmd.SessionID, protocol.EventSessionCompleted, ending(cmd, map[string]any{}))
+			}},
+			{"the helper fails", "助手没做完：额度用完了，约 ", "DONE", func(t *testing.T, h *Hub, mac *stopDevice, cmd protocol.DispatchCommandParams, _ domain.ThreadID) {
+				mac.event(cmd.SessionID, protocol.EventActivityNote, ending(cmd, map[string]any{"kind": protocol.ActivityHelperFailed, "error_class": domain.ErrQuotaExhaust, "text": "You have hit your usage limit.", "resets_at": time.Now().Add(2 * time.Hour).Unix()}))
+				mac.event(cmd.SessionID, protocol.EventSessionCompleted, ending(cmd, map[string]any{}))
+			}},
+			{"the helper fails, and only the report says why", "助手没做完：执行器报了错。\n\nstream closed", "DONE", func(t *testing.T, h *Hub, mac *stopDevice, cmd protocol.DispatchCommandParams, _ domain.ThreadID) {
+				mac.event(cmd.SessionID, protocol.EventActivityNote, ending(cmd, map[string]any{"kind": protocol.ActivityHelperFailed, "error_class": domain.ErrProtocol, "text": "stream closed"}))
+				mac.event(cmd.SessionID, protocol.EventSessionCompleted, ending(cmd, map[string]any{}))
+			}},
+			{"the device restarts", "已经中断", "ERROR", func(t *testing.T, h *Hub, mac *stopDevice, cmd protocol.DispatchCommandParams, _ domain.ThreadID) {
+				mac.drop()
+				mac.connect()
+				mac.heartbeat()
+			}},
+			{"the owner stops it", "system: 已停止。", "", func(t *testing.T, h *Hub, mac *stopDevice, cmd protocol.DispatchCommandParams, tid domain.ThreadID) {
+				mustStop(t, h, tid, "")
+				mac.stopped(1)
+				mac.killed(cmd)
+			}},
+		} {
+			t.Run(tc.name+map[bool]string{true: ", process shown"}[shows], func(t *testing.T) {
+				h, mac, mock := feishuDesk(t)
+				showProcess(t, h, shows)
+				res := tellFeishu(t, h, "om_a", "整理值班手册")
+				cmd := mac.dispatched(1)
+				waitForCondition(t, 3*time.Second, func() bool { return mock.mark("om_a") == "OnIt" && (!shows || keepsCard(t, h, "om_a")) }, "the work to show")
+				step := func(id, target string) {
+					mac.event(cmd.SessionID, protocol.EventToolStarted, ending(cmd, map[string]any{"id": id, "kind": "command", "tool": "command_execution", "target": target}))
+					mac.event(cmd.SessionID, protocol.EventToolCompleted, ending(cmd, map[string]any{"id": id, "kind": "command", "tool": "command_execution", "target": target, "status": "ok"}))
+				}
+				step("trn_main", "cat handbook.md")
+				mac.event(cmd.SessionID, protocol.EventAssistantDelta, ending(cmd, map[string]any{"text": answer}))
+				mac.event(cmd.SessionID, protocol.EventAssistantMessage, ending(cmd, map[string]any{"text": answer}))
+				step("trn_helper", "cat appendix.md")
+				if v := openThread(t, h, res.ThreadID); strings.Count(v.said(), answer) != 1 || v.Session.Status != domain.SessionRunning {
+					t.Fatalf("while the helper is at work the page is at %s and says\n%s", v.Session.Status, v.said())
+				}
+				if mark := mock.mark("om_a"); mark != "OnIt" {
+					t.Errorf("the message is marked %s while the helper is at work", mark)
+				}
+				if shows {
+					waitForCondition(t, 3*time.Second, func() bool { return strings.Contains(mock.shows("card_ck_1"), last) }, "the card to show the answer")
+				}
+				tc.end(t, h, mac, cmd, res.ThreadID)
+				waitForCondition(t, 5*time.Second, func() bool { return len(pendingRows(t, h)) == 0 && mock.mark("om_a") == tc.mark }, "the end of the turn")
+				v, got := openThread(t, h, res.ThreadID), mock.under("om_a")
+				if strings.Count(v.said(), answer) != 1 || !strings.Contains(v.said(), tc.told) {
+					t.Errorf("the page says\n%s", v.said())
+				}
+				if strings.Count("\n"+got+"\n", "\n"+last+"\n") != 1 || strings.HasPrefix(tc.name, "the helper fails") && !strings.Contains(got, strings.Split(tc.told, "\n")[0]) {
+					t.Errorf("under the message: %s", got)
+				}
+				// The next turn must not take over what this one had done.
+				tellFeishu(t, h, "om_b", "附录也看一下")
+				mac.answers(mac.dispatched(2), "附录没有问题")
+				reply := func(text string) (id domain.MessageID) {
+					for _, m := range openThread(t, h, res.ThreadID).Messages {
+						if m.Content == text {
+							id = m.ID
+						}
+					}
+					return id
+				}
+				runs, err := h.store.ListToolRunsBySession(t.Context(), cmd.SessionID, 0)
+				if err != nil || len(runs) != 2 {
+					t.Fatal(runs, err)
+				}
+				for _, run := range runs {
+					if run.MessageID == reply("附录没有问题") || run.MessageID != reply(answer) && tc.mark == "DONE" {
+						t.Errorf("%s is shown with %q, the answer is %q", run.ID, run.MessageID, reply(answer))
+					}
+				}
+			})
+		}
+	}
+}
+
+// The same with the real device program and adapter. Restarting it while a helper
+// was at work used to take the answer along.
+func TestTheAnswerOutlivesTheDeviceProgram(t *testing.T) {
+	const answer = "听到过：整理值班手册"
+	for _, restarts := range []bool{true, false} {
+		t.Run(map[bool]string{true: "it restarts", false: "the helper fails"}[restarts], func(t *testing.T) {
+			s := newResumeSite(t, "网页", domain.HarnessCodex)
+			s.mood("helper")
+			first := s.say("", "整理值班手册")
+			waitForCondition(t, 10*time.Second, func() bool {
+				return strings.Contains(openThread(t, s.hub.Load(), first.ThreadID).said(), answer)
+			}, "the answer, with a helper at work")
+			if v := openThread(t, s.hub.Load(), first.ThreadID); v.Session.Status != domain.SessionRunning {
+				t.Fatalf("the turn is %s", v.Session.Status)
+			}
+			want, told := domain.SessionCompleted, "system: 助手没做完：额度用完了。"
+			if restarts {
+				want, told = domain.SessionOutcomeUnknown, "已经中断"
+				s.leave()
+				s.arrive()
+			} else if err := os.WriteFile(filepath.Join(s.dir, "limit"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if said := s.ends(first.ThreadID, want).said(); strings.Count(said, answer) != 1 || !strings.Contains(said, told) {
+				t.Errorf("the page says\n%s", said)
+			}
+		})
 	}
 }

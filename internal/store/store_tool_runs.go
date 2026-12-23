@@ -127,6 +127,14 @@ func (s *Store) AttachToolRunsToMessage(ctx context.Context, sessionID domain.Se
 	return err
 }
 
+// AttachLaterToolRuns binds what helpers still did after the reply of a turn to
+// that reply. The next one would take it for its own.
+func (s *Store) AttachLaterToolRuns(ctx context.Context, commandID string) error {
+	_, err := s.writer.ExecContext(ctx, `UPDATE tool_runs SET message_id=r.id FROM instructions i JOIN messages r ON r.id=json_extract(i.item,'$.reply_message_id')
+ WHERE i.id=? AND tool_runs.session_id=r.session_id AND tool_runs.message_id='' AND tool_runs.started_at>=r.created_at`, commandID)
+	return err
+}
+
 func (s *Store) ListToolRunsBySession(ctx context.Context, sessionID domain.SessionID, limit int) ([]domain.ToolRun, error) {
 	if limit <= 0 {
 		limit = 200

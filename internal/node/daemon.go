@@ -1102,11 +1102,15 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 			"duration_ms":    ev.DurationMS,
 		})
 	case "activity":
-		d.recordAndSend(ctx, ev.SessionID, protocol.EventActivityNote, map[string]any{
+		payload := map[string]any{
 			"id":   ev.ToolCallID,
 			"kind": ev.ToolKind,
 			"text": protocol.MaskText(ev.Text, protocol.MaxToolEventFieldBytes),
-		})
+		}
+		if ev.ErrorClass != "" {
+			payload["error_class"], payload["resets_at"], payload["text"] = ev.ErrorClass, ev.ResetsAt, protocol.ScrubReport(ev.Text)
+		}
+		d.recordAndSend(ctx, ev.SessionID, protocol.EventActivityNote, payload)
 	case "message":
 		ref := ""
 		if domain.EstimateTokens(ev.Text) > domain.MaxReportTokens {

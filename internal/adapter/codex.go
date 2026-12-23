@@ -370,7 +370,8 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 	var end []protocol.AdapterEvent
 	edits := map[string]any{}            // what each running step is about to write
 	helpers := map[string]bool{}         // by thread, those at work
-	var answered []protocol.AdapterEvent // the end of a turn whose helpers are at work
+	var answered []protocol.AdapterEvent // what ends a turn once its helpers are done as well
+	var lost string                      // why a helper did not get through, if it was told
 	finish := func(events ...protocol.AdapterEvent) {
 		if terminal {
 			return
@@ -380,8 +381,11 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 		waits := !stopping && len(helpers) > 0 && events[len(events)-1].Kind == "completed"
 		cs.helped = waits
 		c.mu.Unlock()
-		if waits {
-			answered = events
+		if waits { // the answer does not wait for them
+			for _, ev := range events[:len(events)-1] {
+				c.emit(ev)
+			}
+			answered = events[len(events)-1:]
 			return
 		}
 		terminal, answered = true, nil
@@ -519,6 +523,15 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 			case "turn/started":
 				helpers[thread] = true
 			case "turn/completed", "thread/closed":
+				turn, _ := params["turn"].(map[string]any)
+				if report, _ := turn["error"].(map[string]any); report != nil && answered != nil {
+					// Codex says no more about that, and the answer has been written.
+					ev := protocol.AdapterEvent{SessionID: req.SessionID, Kind: "activity", ToolKind: protocol.ActivityHelperFailed, ResetsAt: resetsAt}
+					if ev.ErrorClass, ev.Text = codexFailure(report); ev.Text != lost {
+						c.emit(ev)
+					}
+					lost = ev.Text
+				}
 				delete(helpers, thread)
 			}
 			if len(helpers) == 0 && answered != nil {
@@ -531,11 +544,8 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 		}
 		switch method {
 		case "turn/started":
-			if answered != nil { // it goes on by itself with what its helpers found
-				c.emit(answered[0])
-			}
 			lastText.Reset()
-			terminal, partial, answered = false, false, nil
+			terminal, partial, answered, lost = false, false, nil, "" // also when it goes on by itself with what its helpers found
 			if turn, ok := params["turn"].(map[string]any); ok {
 				turnID, _ = turn["id"].(string)
 				c.mu.Lock()
@@ -683,7 +693,6 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 	}
 	if answered != nil {
 		end[0].ErrorMessage = say.T("回答写完了，它的助手还没做完就中断了")
-		end = append(answered[:1], end...)
 	}
 	if c.sessions[req.SessionID] == cs {
 		delete(c.sessions, req.SessionID)

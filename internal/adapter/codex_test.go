@@ -253,19 +253,29 @@ func nextOf(t *testing.T, a *CodexAdapter, kinds ...string) protocol.AdapterEven
 	}
 }
 
+// answered expects the answer of the main turn, although a helper is at work.
+func answered(t *testing.T, a *CodexAdapter) {
+	t.Helper()
+	if ev := nextOf(t, a, "message", "approval", "activity", "completed", "error"); ev.Kind != "message" || ev.Text != "手册写好了" {
+		t.Fatalf("%s %q came before the answer", ev.Kind, ev.Text+ev.ErrorMessage)
+	}
+}
+
 // The main turn has written its answer while a helper is still at work and is
-// yet to ask for something. The turn is over when all of it is.
+// yet to ask for something. The answer is there at once, and the turn is over
+// when all of it is.
 func TestCodexIsDoneWhenItsHelpersAre(t *testing.T) {
 	t.Parallel()
 	a, log := leading(t, `"status":"completed"`, `helper; over; sleep 0.3; ask; helped; read -r end`)
-	ask := nextOf(t, a, "approval", "completed", "error")
+	answered(t, a)
+	ask := nextOf(t, a, "message", "approval", "completed", "error")
 	if ask.Kind != "approval" {
 		t.Fatalf("reported %s before the helper was done", ask.Kind)
 	}
 	if err := a.ResolveApproval(t.Context(), "ses", ask.ApprovalID, true); err != nil {
 		t.Fatal(err)
 	}
-	if text, end := turnEnd(t, a); end.Kind != "completed" || text != "手册写好了" {
+	if text, end := turnEnd(t, a); end.Kind != "completed" || text != "" {
 		t.Fatalf("the turn ended with %q and %+v", text, end)
 	}
 	if raw, _ := os.ReadFile(log); !strings.Contains(string(raw), `"decision":"accept"`) {
@@ -279,15 +289,59 @@ func TestCodexHelperCanBeStopped(t *testing.T) {
 	t.Parallel()
 	alive := filepath.Join(t.TempDir(), "alive")
 	a, _ := leading(t, `"status":"completed"`, `sh -c '`+writing(alive)+`' & helper; over; sleep 0.2; ask; wait`)
+	answered(t, a)
 	nextOf(t, a, "approval")
 	begun := time.Now()
 	stop(t, a)
 	text, end := turnEnd(t, a)
-	if end.Kind != "error" || text != "手册写好了" || time.Since(begun) > 10*time.Second {
+	if end.Kind != "error" || text != "" || time.Since(begun) > 10*time.Second {
 		t.Errorf("after %s the turn ended with %q and %+v", time.Since(begun), text, end)
 	}
 	if grows(alive) {
 		t.Error("the helper is still at it")
+	}
+}
+
+// The device loses Codex while a helper is at work. The answer was out already.
+func TestCodexIsLostWithAHelperAtWork(t *testing.T) {
+	t.Parallel()
+	gone := filepath.Join(t.TempDir(), "gone")
+	a, _ := leading(t, `"status":"completed"`, `helper; over; until [ -e "`+gone+`" ]; do sleep 0.05; done`)
+	answered(t, a)
+	if err := os.WriteFile(gone, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if text, end := turnEnd(t, a); end.Kind != "error" || text != "" || end.ErrorMessage != "回答写完了，它的助手还没做完就中断了" {
+		t.Fatalf("the turn ended with %q and %+v", text, end)
+	}
+	expectNoMore(t, a)
+}
+
+// Somebody has to say that a helper did not get through, because the answer was
+// written before that. The turn itself is fine.
+func TestCodexTellsThatAHelperFailed(t *testing.T) {
+	t.Parallel()
+	const limit = `"error":{"message":"You have hit your usage limit.","codexErrorInfo":"usageLimitExceeded"}`
+	breaks := `tell '{"method":"error","params":{"threadId":"helper","turnId":"sub",` + limit + `,"willRetry":false}}'
+tell '{"method":"turn/completed","params":{"threadId":"helper","turn":{"id":"sub","status":"failed",` + limit + `}}}'; read -r end`
+	a, _ := leading(t, `"status":"completed"`, `helper; over; sleep 0.2; `+breaks)
+	answered(t, a)
+	told := nextOf(t, a, "message", "activity", "completed", "error")
+	if told.Kind != "activity" || told.ToolKind != protocol.ActivityHelperFailed || told.ErrorClass != domain.ErrQuotaExhaust || told.Text != "You have hit your usage limit." {
+		t.Fatalf("%+v", told)
+	}
+	if text, end := turnEnd(t, a); end.Kind != "completed" || text != "" {
+		t.Fatalf("the turn ended with %q and %+v", text, end)
+	}
+	expectNoMore(t, a)
+
+	// The main turn is still at it. It hears of that itself and can say so.
+	a, _ = leading(t, `"status":"completed"`, `helper; `+strings.Replace(breaks, "read -r end", "over; read -r end", 1))
+	if ev := nextOf(t, a, "message", "activity", "completed", "error"); ev.Kind != "message" {
+		t.Fatalf("%+v", ev)
+	}
+	if text, end := turnEnd(t, a); end.Kind != "completed" || text != "" {
+		t.Fatalf("the turn ended with %q and %+v", text, end)
 	}
 }
 

@@ -1223,21 +1223,7 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 		}
 
 	case protocol.EventActivityNote:
-		var p struct {
-			ID   string `json:"id"`
-			Kind string `json:"kind"`
-			Text string `json:"text"`
-		}
-		_ = json.Unmarshal(ev.Payload, &p)
-		busPayload["activity_id"] = p.ID
-		busPayload["activity_kind"] = p.Kind
-		busPayload["text"] = p.Text
-		if p.Kind == protocol.ActivityNotice {
-			keepNotice(ctx, h, ev, th, sess, meta, p.Text)
-		}
-		if h.feishuLive != nil {
-			h.feishuLive.OnActivityNote(th.ID, sess.ID, p.Kind, p.Text)
-		}
+		takeActivity(ctx, h, ev, th, sess, meta, busPayload)
 
 	case protocol.EventAssistantMessage:
 		var p struct {

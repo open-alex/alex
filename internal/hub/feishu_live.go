@@ -775,6 +775,7 @@ func (m *feishuLiveManager) OnAssistantMessage(_ domain.ThreadID, sessionID doma
 	t.finalText = text
 	t.snap.Markdown = text
 	t.mu.Unlock()
+	t.wake(false) // its helpers may take a while yet
 	return true
 }
 

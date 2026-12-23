@@ -56,6 +56,12 @@ codex)
 			echo '{"method":"turn/started","params":{"turn":{"id":"tu"}}}'
 			case $mood in
 			busy) sleep 60 </dev/null >/dev/null 2>&1 & ;;
+			helper)
+				echo '{"method":"turn/started","params":{"threadId":"helper","turn":{"id":"sub"}}}'
+				echo '{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"'$(answer)'"}}}'
+				echo '{"method":"turn/completed","params":{"turn":{"id":"tu","status":"completed"}}}'
+				until [ -e limit ]; do sleep 0.05; done
+				echo '{"method":"turn/completed","params":{"threadId":"helper","turn":{"id":"sub","status":"failed","error":{"message":"You have hit your usage limit.","codexErrorInfo":"usageLimitExceeded"}}}}' ;;
 			fine)
 				echo '{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"'$(answer)'"}}}'
 				echo '{"method":"turn/completed","params":{"turn":{"id":"tu","status":"completed"}}}' ;;

@@ -321,6 +321,7 @@
   "加密库没有打开，key 存不了": "The vault is not open, so the key cannot be stored",
   "助手交回结果": "A helper reported back",
   "助手停下了": "A helper stopped",
+  "助手没做完：%s。": "A helper did not finish: %s.",
   "升级回执不匹配，请核对演练站": "The upgrade’s receipt does not match. Check the staging site",
   "协调回合中断，请核对执行错误": "The coordinating turn was interrupted. Check the error",
   "单次 print 模式，暂不支持每会话 UDS MCP 挂载": "Single-run print mode, no per-session UDS MCP yet",

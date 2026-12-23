@@ -144,6 +144,36 @@ func tellLeftOut(ctx context.Context, h *Hub, ev protocol.NodeEventParams) {
 	h.bus.Publish("thread.updated", map[string]any{"thread_id": th.ID})
 }
 
+// takeActivity passes on what a turn is doing between its steps. What the owner
+// has to know about later as well stays in the conversation.
+func takeActivity(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th domain.Thread, sess domain.Session, meta turnMeta, bus map[string]any) {
+	var p struct {
+		ID         string            `json:"id"`
+		Kind       string            `json:"kind"`
+		Text       string            `json:"text"`
+		ErrorClass domain.ErrorClass `json:"error_class"`
+		ResetsAt   int64             `json:"resets_at"`
+	}
+	_ = json.Unmarshal(ev.Payload, &p)
+	switch p.Kind {
+	case protocol.ActivityNotice:
+		keepNotice(ctx, h, ev, th, sess, meta, p.Text)
+	case protocol.ActivityHelperFailed:
+		s := whyStopped(string(domain.SessionFailed), trouble{p.ErrorClass, p.ResetsAt, p.Text}.String(), h.now())
+		text := say.T("助手没做完：%s。", s.Why)
+		if s.Open && s.Detail != "" {
+			text += "\n\n" + s.Detail
+		}
+		keepNotice(ctx, h, ev, th, sess, meta, text)
+		h.feishuLive.addReceipt(sess.ID, text)
+		p.Text = "" // it is not what the turn is at
+	}
+	bus["activity_id"], bus["activity_kind"], bus["text"] = p.ID, p.Kind, p.Text
+	if h.feishuLive != nil {
+		h.feishuLive.OnActivityNote(th.ID, sess.ID, p.Kind, p.Text)
+	}
+}
+
 // keepNotice puts into the conversation why a turn is still running.
 func keepNotice(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th domain.Thread, sess domain.Session, meta turnMeta, text string) {
 	_, _ = h.store.AppendMessage(ctx, domain.Message{ID: domain.MessageID(recordID("msg_", commandID(meta.ID, meta.Command), ev)),

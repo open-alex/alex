@@ -107,6 +107,9 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 		cutOff = unclear
 	}
 	_, _ = h.store.FinalizeRunningToolRuns(ctx, sess.ID, cutOff, h.now())
+	if st == domain.SessionCompleted {
+		_ = h.store.AttachLaterToolRuns(ctx, commandID(meta.ID, meta.Command))
+	}
 	h.releaseWorkdir(sess.ID)
 	h.mu.Lock()
 	savedPrompt := h.turnPrompt[sess.ID]
