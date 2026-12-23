@@ -1330,6 +1330,11 @@ func (h *Hub) HandleFeishuRecall(ctx context.Context, externalMsgID string) (dom
 	if err != nil {
 		return domain.Message{}, err
 	}
+	if said, e := h.store.GetMessageByExternalID(ctx, externalMsgID); e == nil {
+		if err := h.store.RenameBegunWith(ctx, said, say.T("首条消息已撤回"), titleFrom(said.Content), shorten(said.Content, 48)); err != nil {
+			return domain.Message{}, err
+		}
+	}
 	msg, err := h.store.RecallMessageByExternalID(ctx, externalMsgID)
 	if forgot {
 		h.bus.Publish("intake.asked", map[string]any{})

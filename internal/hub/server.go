@@ -641,17 +641,13 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 		return SendResult{}, err
 	}
 	if req.ThreadID == "" {
-		title := cleanThreadTitle(cmp.Or(req.title, req.Prompt))
-		if len([]rune(title)) > 48 {
-			title = string([]rune(title)[:48]) + "..."
-		}
 		th, err = h.store.CreateThread(ctx, domain.Thread{
 			ChatID:       chat.ID,
 			AgentID:      ag.ID,
 			PersonaID:    per.ID,
 			MissionID:    req.MissionID,
 			TargetNodeID: node.ID,
-			Title:        title,
+			Title:        titleFrom(cmp.Or(req.title, req.Prompt)),
 			Status:       "open",
 			SlotState:    domain.SlotIdle,
 		})

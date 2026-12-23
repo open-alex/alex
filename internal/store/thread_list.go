@@ -109,6 +109,15 @@ func (s *Store) LatestSessions(ctx context.Context, threads []domain.Thread) (ma
 	return out, rows.Err()
 }
 
+// RenameBegunWith gives the conversation that begins with a message another
+// name, if it still goes by one of those made of that message.
+func (s *Store) RenameBegunWith(ctx context.Context, m domain.Message, title string, made ...string) error {
+	names, _ := json.Marshal(made)
+	_, err := s.writer.ExecContext(ctx, `UPDATE threads SET title=? WHERE id=? AND title IN (SELECT value FROM json_each(?))
+		AND ?=(SELECT id FROM messages WHERE thread_id=threads.id AND sender_type='user' ORDER BY rowid LIMIT 1)`, title, string(m.ThreadID), string(names), string(m.ID))
+	return err
+}
+
 // ChangeThread gives a conversation another name, unless that is empty, and
 // puts it away or brings it back. It keeps its place in the list. One that got
 // busy meanwhile is not put away nor renamed, and sql.ErrNoRows says so.

@@ -21,6 +21,15 @@ func shorten(text string, n int) string {
 	return string(runes)
 }
 
+// titleFrom names a conversation after its first sentence.
+func titleFrom(said string) string {
+	title := []rune(cleanThreadTitle(said))
+	if len(title) > 48 {
+		return string(title[:48]) + "..."
+	}
+	return string(title)
+}
+
 func (h *Hub) projectPolicy(w http.ResponseWriter, r *http.Request) {
 	if !h.ownerWorkspace(r) {
 		http.Error(w, say.T("请在本人网页管理项目托管范围"), http.StatusForbidden)

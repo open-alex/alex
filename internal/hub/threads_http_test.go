@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"encoding/json"
 	"net/http"
 	"net/url"
@@ -196,5 +197,73 @@ func TestOnlyWhatIsSettledIsPutAway(t *testing.T) {
 	}
 	if hits, err := h.store.ListThreadPage(t.Context(), store.ThreadFilter{Title: "等着", Limit: 5}); err != nil || hits.Total != 1 {
 		t.Errorf("%+v %v", hits, err)
+	}
+}
+
+// A conversation goes by its first sentence. Once that is taken back, neither
+// the list nor the search shows it; a name of the owner's own stays.
+func TestWhatIsTakenBackIsNoLongerTheName(t *testing.T) {
+	const long = "登录口令是 八个八和一个九\n先别告诉别人，到了公司再去改成新的，改好以后记得把旧的从所有设备上删掉，再告诉我一声就好"
+	begin := func(t *testing.T, text string) (*Hub, SendResult) {
+		h, mac := ownerDesk(t)
+		res := tellFeishu(t, h, "om_first", text)
+		mac.dispatched(1)
+		mac.rest(1)
+		return h, res
+	}
+	for name, c := range map[string]struct {
+		text, own, recall string
+		receipt, stays    bool
+	}{
+		"short":                      {text: "登录口令是 八个八", recall: "om_first"},
+		"longer than a name":         {text: long, recall: "om_first"},
+		"only a receipt":             {text: long, recall: "om_first", receipt: true},
+		"with a name of the owner's": {text: "登录口令是 八个八", own: "八个八的事", recall: "om_first", stays: true},
+		"something said later":       {text: "登录口令是 八个八", recall: "om_later", stays: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, res := begin(t, c.text)
+			var err error
+			if c.receipt {
+				if res, err = h.receipt(t.Context(), SendRequest{Channel: "feishu", ExternalMsgID: "om_receipt", Prompt: c.text}, "", "记下了"); err != nil {
+					t.Fatal(err)
+				}
+				c.recall = "om_receipt"
+			}
+			was, err := h.store.GetThread(t.Context(), res.ThreadID)
+			if err != nil || !strings.HasPrefix(was.Title, "登录口令是 八个八") {
+				t.Fatalf("%+v %v", was, err)
+			}
+			if c.recall == "om_later" {
+				if _, err := h.store.SayMessage(t.Context(), domain.Message{ChatID: was.ChatID, ThreadID: was.ID, SenderType: "user", SenderID: "feishu", Direction: "inbound", Content: c.text, ExternalMsgID: c.recall}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := h.store.AppendMessage(t.Context(), domain.Message{ChatID: was.ChatID, ThreadID: was.ID, SenderType: "assistant", SenderID: "Alex", Direction: "outbound", Content: "好，记住了"}); err != nil {
+				t.Fatal(err)
+			}
+			want := cmp.Or(c.own, was.Title)
+			if c.own != "" {
+				if w := webCall(t, h, http.MethodPatch, "/api/v1/threads/"+string(res.ThreadID), map[string]any{"title": c.own}, nil); w.Code != http.StatusOK {
+					t.Fatalf("%d %s", w.Code, w.Body)
+				}
+			}
+			if _, err := h.HandleFeishuRecall(t.Context(), c.recall); err != nil {
+				t.Fatal(err)
+			}
+			now, err := h.store.GetThread(t.Context(), res.ThreadID)
+			if err != nil || c.stays && now.Title != want || !c.stays && (now.Title == "" || strings.Contains(now.Title, "口令") || strings.Contains(now.Title, "八")) {
+				t.Errorf("goes by %q, %v", now.Title, err)
+			}
+			if c.receipt { // the other conversation still says it
+				return
+			}
+			for _, path := range []string{"/api/v1/threads?q=", "/api/v1/search?q="} {
+				w := webCall(t, h, http.MethodGet, path+url.QueryEscape("八个八"), nil, nil)
+				if shown := strings.Contains(w.Body.String(), string(res.ThreadID)); w.Code != http.StatusOK || shown != c.stays {
+					t.Errorf("%s: %d %.300s", path, w.Code, w.Body)
+				}
+			}
+		})
 	}
 }

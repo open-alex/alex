@@ -1430,6 +1430,7 @@
   "飞书现在的接法读不到附件%s": "The way Feishu is connected now cannot read attachments%s",
   "飞书端": "Feishu",
   "飞书返回「%s」（%d）": "Feishu answered “%s” (%d)",
+  "首条消息已撤回": "First message recalled",
   "验收条件已变化": "The acceptance criteria have changed",
   "验收样本不是普通文件": "An acceptance sample is not a regular file",
   "验收目录未隔离": "The acceptance directory is not isolated",
