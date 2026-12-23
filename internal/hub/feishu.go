@@ -1252,7 +1252,7 @@ func (h *Hub) startFromFeishu(ctx context.Context, cfg domain.FeishuConfig, ev F
 			return SendResult{}, err
 		}
 		if ev.wordless() {
-			title, userText = pictureTitle(h, ev.resources), say.T("请查看随消息提交的附件。")
+			title, userText = pictureTitle(h, ev.resources), say.T(feishuOnlyParts)
 		}
 	}
 	var extParts []string

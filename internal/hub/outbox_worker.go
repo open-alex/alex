@@ -27,6 +27,8 @@ type OutboxPayload struct {
 	Kept  *feishuKept       `json:"kept,omitempty"`  // the message itself, until something has come of it
 	With  string            `json:"with,omitempty"`  // the message it was put together with, which gets the answer
 	About []domain.ThreadID `json:"about,omitempty"` // the conversations a progress answer lists
+	Card  string            `json:"card,omitempty"`  // the message with what Alex says about it by itself: a question, or how a stop goes
+	Stops []feishuStop      `json:"stops,omitempty"` // what it stopped
 	Shown feishuShown       `json:"shown,omitzero"`
 }
 
@@ -53,6 +55,7 @@ type OutboxDrainStats struct {
 type OutboxWorker struct {
 	botFn    func(context.Context, string) FeishuClient
 	settle   func(context.Context, FeishuRichClient, domain.OutboxEntry, OutboxPayload) error // brings what the owner sees of a message to its end
+	follow   func(context.Context, FeishuRichClient, domain.OutboxEntry, OutboxPayload)       // looks whether what was to stop has stopped
 	store    *store.Store
 	senderFn func(ctx context.Context) FeishuClient
 	cfg      OutboxWorkerConfig
@@ -216,6 +219,9 @@ func (w *OutboxWorker) DrainOnce(ctx context.Context) (OutboxDrainStats, error) 
 			}
 		}
 		if strings.TrimSpace(payload.Text) == "" {
+			if rich, ok := client.(FeishuRichClient); ok && payload.Card != "" && len(payload.Stops) > 0 && w.follow != nil {
+				w.follow(ctx, rich, entry, payload)
+			}
 			// Waiting for assistant reply text to be attached.
 			stats.Skipped++
 			continue
@@ -351,6 +357,9 @@ func (h *Hub) ensureOutboxWorker() *OutboxWorker {
 		h.outboxWorker.botFn = h.botClient
 		h.outboxWorker.settle = func(ctx context.Context, client FeishuRichClient, row domain.OutboxEntry, p OutboxPayload) error {
 			return h.feishuLive.settle(ctx, client, row, p)
+		}
+		h.outboxWorker.follow = func(ctx context.Context, client FeishuRichClient, row domain.OutboxEntry, p OutboxPayload) {
+			followStop(ctx, h, client, row, p)
 		}
 	}
 	return h.outboxWorker

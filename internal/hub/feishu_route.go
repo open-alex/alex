@@ -181,9 +181,9 @@ func (r *feishuReply) ask(ctx context.Context, q *RouteQuestion) {
 	r.say(ctx, FeishuTurnStateCompleted, "", text, buttons...)
 }
 
-// followPicked goes on answering a Feishu message once the owner has chosen
-// what it was about, on the card or on the page.
-func followPicked(ctx context.Context, h *Hub, req SendRequest, res SendResult) {
+// picked goes on answering a Feishu message once the owner has chosen what it
+// was about. It returns what the card with the question says from then on.
+func picked(ctx context.Context, h *Hub, req SendRequest, res SendResult, card string) (text string) {
 	cfg, err := readFeishuConfig(ctx, h)
 	key := "feishu-reply-" + req.ExternalMsgID
 	row, e := h.store.OutboxByKey(ctx, key)
@@ -192,12 +192,55 @@ func followPicked(ctx context.Context, h *Hub, req SendRequest, res SendResult) 
 	}
 	if err != nil {
 		feishuLog("消息 %s 选好了，但接不上原来的回复: %v", req.feishuRoute.ReplyTo, err)
-		return
+		return ""
 	}
 	r := replyTo(ctx, h, *req.feishuRoute)
 	// The question went out under the plain key, and Feishu sends each key once.
 	r.id, r.key = row.ID, key+":picked"
+	rich, ok := r.client.(FeishuRichClient)
+	if ok = ok && card != ""; ok {
+		r.route.Card = card
+	}
+	switch {
+	case ok && res.RouteAction == "stopped":
+		r.link(ctx, res)
+		text, going := howStopsGo(ctx, h, r.route.Stops)
+		if len(r.route.Stops) == 0 {
+			text = res.StatusText
+		}
+		if !going {
+			r.mark(ctx, rich, FeishuReactionDone)
+		} else {
+			r.mark(ctx, rich, FeishuReactionProcessing)
+		}
+		if err = r.said(ctx, going); err != nil {
+			feishuLog("消息 %s 的回复没记下来: %v", r.route.ReplyTo, err)
+		}
+		return text
+	case ok && res.RouteAction == "status_reply":
+		r.mark(ctx, rich, FeishuReactionDone)
+		_ = r.said(ctx, false)
+		return res.StatusText
+	case res.RouteAction == "dropped":
+		text = say.T("你在网页上放下了这句，没有发出去。")
+	}
 	r.answer(ctx, cfg, res)
+	return text
+}
+
+// followPicked is for a choice made on the page. The question in Feishu must not
+// go on asking.
+func followPicked(ctx context.Context, h *Hub, req SendRequest, res SendResult) {
+	row, _ := h.store.OutboxByKey(ctx, "feishu-reply-"+req.ExternalMsgID)
+	var p OutboxPayload
+	_ = json.Unmarshal([]byte(row.PayloadJSON), &p)
+	text := cmp.Or(picked(ctx, h, req, res, p.Card), say.T("已经在网页上选好了。"))
+	r := replyTo(ctx, h, *req.feishuRoute)
+	if rich, ok := r.client.(FeishuRichClient); ok && p.Card != "" {
+		if err := rich.PatchCard(context.WithoutCancel(ctx), p.Card, feishuTextCard(rich, r.target, text)); err != nil {
+			feishuLog("在网页上选好了，但飞书里那张反问没改成: %v", err)
+		}
+	}
 }
 
 func routeFromCard(ctx context.Context, h *Hub, event *callback.CardActionTriggerEvent, cfg domain.FeishuConfig, budget time.Duration) *callback.CardActionTriggerResponse {
@@ -219,7 +262,13 @@ func routeFromCard(ctx context.Context, h *Hub, event *callback.CardActionTrigge
 	if label == "" || w.Feishu == nil {
 		return toast("error", say.T("没有这个选项"))
 	}
-	card := BuildFeishuReplyCards(FeishuReplyCardInput{ChatType: "p2p", Markdown: say.T("你选了：%s", label)}, FeishuCardLinkOptions{WebBaseURL: webBase(h), Brand: cfg.Brand})[0]
+	says := func(text string) map[string]any {
+		return BuildFeishuReplyCards(FeishuReplyCardInput{ChatType: "p2p", Markdown: text}, FeishuCardLinkOptions{WebBaseURL: webBase(h), Brand: cfg.Brand})[0]
+	}
+	card, question := says(say.T("你选了：%s", label)), ""
+	if event.Event.Context != nil {
+		question = event.Event.Context.OpenMessageID
+	}
 	ctx = context.WithoutCancel(ctx)
 	done := make(chan error, 1)
 	go func() {
@@ -227,7 +276,9 @@ func routeFromCard(ctx context.Context, h *Hub, event *callback.CardActionTrigge
 		defer cancel()
 		res, req, err := pickRoute(ctx, h, id, choice, SendRequest{ownerBinding: feishuOwnerBinding(cfg)})
 		if err == nil {
-			followPicked(ctx, h, req, res)
+			if text := picked(ctx, h, req, res, question); text != "" {
+				card = says(text)
+			}
 		}
 		done <- err
 	}()
@@ -244,13 +295,11 @@ func routeFromCard(ctx context.Context, h *Hub, event *callback.CardActionTrigge
 	go func() {
 		ctx, cancel := context.WithTimeout(ctx, feishuCardActionAsyncTimeout)
 		defer cancel()
-		text := ""
 		if err := <-done; err != nil {
-			text = say.T("「%s」没办成：%s", label, failureReason(ctx, h, err))
-			card = BuildFeishuReplyCards(FeishuReplyCardInput{ChatType: "p2p", Markdown: text}, FeishuCardLinkOptions{WebBaseURL: webBase(h), Brand: cfg.Brand})[0]
+			card = says(say.T("「%s」没办成：%s", label, failureReason(ctx, h, err)))
 		}
-		if rich, ok := h.getFeishuClient(ctx).(FeishuRichClient); ok && event.Event.Context != nil {
-			_ = rich.PatchCard(ctx, event.Event.Context.OpenMessageID, card)
+		if rich, ok := h.getFeishuClient(ctx).(FeishuRichClient); ok && question != "" {
+			_ = rich.PatchCard(ctx, question, card)
 		}
 	}()
 	return toast("info", say.T("正在处理，稍等"))

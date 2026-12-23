@@ -277,20 +277,28 @@ func stopNamed(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID
 	if err != nil {
 		return SendResult{}, err
 	}
+	name, rest := nameOfWork(ctx, h, th), ""
 	if _, err = h.store.AppendMessage(ctx, domain.Message{ChatID: th.ChatID, ThreadID: tid, SenderType: "user", SenderID: req.Channel, Direction: "inbound", Content: req.Prompt, ExternalMsgID: req.ExternalMsgID}); err != nil {
 		return SendResult{}, err
 	}
 	res := SendResult{ChatID: th.ChatID, ThreadID: tid, RouteAction: "stopped"}
+	if req.feishuRoute != nil {
+		h.feishuLive.stopSaid(tid)
+	}
 	res.StatusText, err = h.InterruptThread(ctx, tid, "said")
 	if err != nil {
 		res.StatusText = ""
 		return res, err
 	}
 	if req.ThreadID == "" {
-		res.StatusText = say.T("停的是「%s」。%s", plainLabel(cleanThreadTitle(th.Title), 48), res.StatusText)
+		res.StatusText = say.T("停的是「%s」。%s", name, res.StatusText)
 	}
 	if others > 0 {
-		res.StatusText += say.T("另外还有 %d 件在跑，没有动。", others)
+		rest = say.T("另外还有 %d 件在跑，没有动。", others)
+	}
+	res.StatusText += rest
+	if req.feishuRoute != nil && req.ThreadID == "" {
+		req.feishuRoute.Stops = append(req.feishuRoute.Stops, feishuStop{tid, name, rest})
 	}
 	return res, nil
 }
@@ -303,7 +311,7 @@ func askWhichToStop(ctx context.Context, h *Hub, threads []domain.ThreadID) (str
 		if err != nil {
 			return "", err
 		}
-		fmt.Fprintf(&text, "\n- [%s](%s/c/%s)", plainLabel(cleanThreadTitle(th.Title), 48), webBase(h), id)
+		fmt.Fprintf(&text, "\n- [%s](%s/c/%s)", nameOfWork(ctx, h, th), webBase(h), id)
 	}
 	return text.String(), nil
 }

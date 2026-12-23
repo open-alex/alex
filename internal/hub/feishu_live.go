@@ -56,6 +56,7 @@ type feishuLiveTurn struct {
 	finalText   string
 	receipts    []string // what Alex did on request in this turn
 	delivered   bool
+	stopSaid    bool // the owner reads elsewhere that it was stopped
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -118,14 +119,30 @@ func (m *feishuLiveManager) Stop() {
 }
 
 // DeliverInstantReply sends a static Schema 2.0 reply card immediately (e.g. status_reply)
-// and marks the original message as done or failed. Returns nil only when confirmed delivered.
-func (m *feishuLiveManager) DeliverInstantReply(ctx context.Context, client FeishuRichClient, target FeishuReplyTarget, state FeishuTurnState, markdown, idemKey string, buttons ...map[string]any) error {
+// and marks the original message accordingly. It returns the message that shows the card, and no error only when
+// that is confirmed.
+func (m *feishuLiveManager) DeliverInstantReply(ctx context.Context, client FeishuRichClient, target FeishuReplyTarget, state FeishuTurnState, markdown, idemKey string, buttons ...map[string]any) (string, error) {
 	defer m.reactions.Forget(target.OriginMessageID)
+	id, err := client.SendReplyCards(ctx, target, instantCards(client, target, state, markdown, buttons...), idemKey)
+	reaction := FeishuReactionDone
+	switch {
+	case err != nil || state == FeishuTurnStateFailed:
+		reaction = FeishuReactionFailed
+	case len(buttons) > 0:
+		reaction = FeishuReactionWaitingHuman // nothing is done before the owner has chosen
+	case state == FeishuTurnStateRunning:
+		reaction = FeishuReactionProcessing
+	}
+	m.reactions.SetState(ctx, client, target.OriginMessageID, reaction)
+	return id, err
+}
+
+func instantCards(client FeishuRichClient, target FeishuReplyTarget, state FeishuTurnState, markdown string, buttons ...map[string]any) []map[string]any {
 	webURL := ""
 	if !target.Restricted && target.WebBaseURL != "" && target.ThreadID != "" {
 		webURL = strings.TrimRight(target.WebBaseURL, "/") + "/c/" + target.ThreadID
 	}
-	cards := BuildFeishuReplyCards(FeishuReplyCardInput{
+	return BuildFeishuReplyCards(FeishuReplyCardInput{
 		Markdown:   markdown,
 		State:      state,
 		WebURL:     webURL,
@@ -137,15 +154,6 @@ func (m *feishuLiveManager) DeliverInstantReply(ctx context.Context, client Feis
 		Brand:        client.Brand(),
 		LinkOpenMode: target.LinkOpenMode,
 	})
-	_, err := client.SendReplyCards(ctx, target, cards, idemKey)
-	reaction := FeishuReactionDone
-	if err != nil || state == FeishuTurnStateFailed {
-		reaction = FeishuReactionFailed
-	} else if len(buttons) > 0 {
-		reaction = FeishuReactionWaitingHuman // nothing is done before the owner has chosen
-	}
-	m.reactions.SetState(ctx, client, target.OriginMessageID, reaction)
-	return err
 }
 
 // StartTurn registers an active Feishu live turn and launches its background lifecycle goroutine.
@@ -548,7 +556,7 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 		} else {
 			deliveryErr = sess.Update(bgCtx, snap, opts)
 		}
-	} else if snap.State != FeishuTurnStateMerged { // without a card there is nothing to close
+	} else if snap.State != FeishuTurnStateMerged && (snap.State != FeishuTurnStateCanceled || finalText != "") { // without a card there is nothing to close
 		// Quiet mode (show_process=false) or OpenTurnCard failed: deliver via static Schema 2.0 reply card(s).
 		if finalText == "" && snap.State == FeishuTurnStateFailed {
 			finalText = snap.ErrorMessage
@@ -777,6 +785,8 @@ func (m *feishuLiveManager) OnSessionTerminal(ctx context.Context, _ domain.Thre
 		// Without them half an answer looks like a whole one.
 		if text := cmp.Or(strings.TrimSpace(t.finalText), strings.TrimSpace(t.snap.Markdown)); text != "" {
 			words = closeMarkdownFences(text) + "\n\n> " + words
+		} else if t.stopSaid && t.cardSess == nil && !t.openingCard {
+			words = ""
 		}
 		t.finalText = words
 	case words != "":

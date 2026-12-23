@@ -15,6 +15,9 @@ import (
 // long, and without the question nobody can tell what the picture is for.
 const feishuPatience = 10 * time.Second
 
+// feishuOnlyParts is what the model hears when nothing was said about a picture.
+var feishuOnlyParts = say.Later("请查看随消息提交的附件。")
+
 // feishuKept is a message as it came. Feishu takes it for delivered, so it stays
 // in its row until something has come of it.
 type feishuKept struct {

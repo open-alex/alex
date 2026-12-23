@@ -185,6 +185,9 @@ func takeUpReplies(ctx context.Context, h *Hub) {
 }
 
 func takeUpReply(ctx context.Context, h *Hub, row domain.OutboxEntry, p OutboxPayload) error {
+	if len(p.Stops) > 0 {
+		return nil // the outbox worker sees to it, see followStop
+	}
 	text, state := say.T(feishuNeverStarted), FeishuTurnStateFailed
 	if p.Shown.Turn == "" {
 		age := h.startedAt.Sub(row.CreatedAt)
