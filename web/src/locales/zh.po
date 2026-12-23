@@ -99,6 +99,10 @@ msgstr "---\n"
 msgid "、"
 msgstr "、"
 
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "。"
+msgstr "。"
+
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "（只读引导下载令牌已同步作废）"
 msgstr "（只读引导下载令牌已同步作废）"
@@ -610,10 +614,6 @@ msgstr "{score}，停任务前先问你"
 msgid "{sec} 秒"
 msgstr "{sec} 秒"
 
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "{text}。这一轮的改动已经提交过，那次提交还在，改回来的内容还没有提交。"
-msgstr "{text}。这一轮的改动已经提交过，那次提交还在，改回来的内容还没有提交。"
-
 #: src/components/models/ClassifierPanel.tsx
 msgid "{what}，会发到你内网里的另一台机器。{chats}"
 msgstr "{what}，会发到你内网里的另一台机器。{chats}"
@@ -973,6 +973,10 @@ msgstr "上传中…"
 #: src/pages/ChatPage.tsx
 msgid "上传失败"
 msgstr "上传失败"
+
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "上次撤销停在一半，就这样算了？"
+msgstr "上次撤销停在一半，就这样算了？"
 
 #. placeholder {0}: w.note
 #: src/components/WaitContext.tsx
@@ -2250,6 +2254,16 @@ msgstr "初判"
 msgid "初始目标描述"
 msgstr "初始目标描述"
 
+#. placeholder {0}: plan.aside_files
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "删掉和改掉的 {0} 个文件不会真的删除，现在的样子会留在设备上的 {aside} 里，按原来的路径放着。"
+msgstr "删掉和改掉的 {0} 个文件不会真的删除，现在的样子会留在设备上的 {aside} 里，按原来的路径放着。"
+
+#. placeholder {0}: formatBytes(aside_bytes)
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "删掉和改掉的 {aside_files} 个文件没有真的删除，撤销前的样子留在设备上的 {aside}（{0}），按原来的路径放着，要拿回来就从那里复制"
+msgstr "删掉和改掉的 {aside_files} 个文件没有真的删除，撤销前的样子留在设备上的 {aside}（{0}），按原来的路径放着，要拿回来就从那里复制"
+
 #: src/components/chat/WaitingMessage.tsx
 msgid "删除"
 msgstr "删除"
@@ -3117,6 +3131,10 @@ msgstr "失败"
 msgid "存下并试一下"
 msgstr "存下并试一下"
 
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "它们撤销前的内容在设备上的 {aside} 里，按原来的路径放着，不会删。把现在的内容挪开后再点“撤销上轮”，会接着恢复。"
+msgstr "它们撤销前的内容在设备上的 {aside} 里，按原来的路径放着，不会删。把现在的内容挪开后再点“撤销上轮”，会接着恢复。"
+
 #: src/pages/FeishuAccess.tsx
 msgid "它答了你，这条提示就会消失。"
 msgstr "它答了你，这条提示就会消失。"
@@ -3363,6 +3381,10 @@ msgstr "尚未配对设备"
 msgid "尚未配对设备，请先在「设备」页面配对设备。"
 msgstr "尚未配对设备，请先在「设备」页面配对设备。"
 
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "就停在这里了。撤销前的内容留在设备上的 {aside}，按原来的路径放着。"
+msgstr "就停在这里了。撤销前的内容留在设备上的 {aside}，按原来的路径放着。"
+
 #: src/components/models/modelUtils.ts
 msgid "就绪"
 msgstr "就绪"
@@ -3371,6 +3393,10 @@ msgstr "就绪"
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "就绪 · {0} 模型"
 msgstr "就绪 · {0} 模型"
+
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "就这样算了"
+msgstr "就这样算了"
 
 #: src/components/approvals/ApprovalContent.tsx
 #: src/components/models/TierSheet.tsx
@@ -8372,6 +8398,10 @@ msgid "这一轮没做完就断了"
 msgstr "这一轮没做完就断了"
 
 #: src/components/chat/WorktreeDrawer.tsx
+msgid "这一轮的改动已经提交过，那次提交还在，改回来的内容还没有提交"
+msgstr "这一轮的改动已经提交过，那次提交还在，改回来的内容还没有提交"
+
+#: src/components/chat/WorktreeDrawer.tsx
 msgid "这一轮进行时你自己改的文件也算在内，请核对。Git 忽略的文件没有记录，不会改回。"
 msgstr "这一轮进行时你自己改的文件也算在内，请核对。Git 忽略的文件没有记录，不会改回。"
 
@@ -8386,6 +8416,18 @@ msgstr "这个文件改了什么没有列出来。"
 #: src/api/webAccess.ts
 msgid "这个身份只有查看权限。请使用可操作的身份登录。"
 msgstr "这个身份只有查看权限。请使用可操作的身份登录。"
+
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "这些只在这个目录里，强制清理会一起丢掉："
+msgstr "这些只在这个目录里，强制清理会一起丢掉："
+
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "这些文件刚刚已经恢复成撤销前的样子，没有留下什么。"
+msgstr "这些文件刚刚已经恢复成撤销前的样子，没有留下什么。"
+
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "这些文件没能恢复成撤销前的样子，因为那里又有了别的内容："
+msgstr "这些文件没能恢复成撤销前的样子，因为那里又有了别的内容："
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "这些文件的暂存内容回到这一轮之前："

@@ -53,6 +53,8 @@ const test = base.extend({
 });
 test.use({ entry: "domain", claude });
 
+// A path is long and has no spaces. All of it is to be read.
+const fits = async (box) => expect(await box.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
 const button = (p, name) => p.getByRole("button", { name, exact: true });
 
 async function changesTab(page, thread) {
@@ -63,6 +65,15 @@ async function changesTab(page, thread) {
   await expect(panel.getByRole("button", { name: /calc\.go/ })).toBeVisible();
   return panel;
 }
+
+// Somebody else holds the checkout, so that the next one gets a directory of its own.
+const guard = (here, repo) => here("chat/send", { prompt: "守候 [FAKE:APPROVAL]", cwd: repo.path, tier: "workhorse" });
+async function leaves(here, { thread_id }) {
+  const { approvals } = await here("threads/" + thread_id);
+  await here("approvals/" + approvals[0].ID + "/resolve", { approved: true });
+  await expect.poll(async () => (await here("threads/" + thread_id)).session.Status).toBe("completed");
+}
+const busy = "合并失败：主目录里另一条对话正在做，等它做完再合并";
 
 const ownDir = (repo) => repo.git("worktree", "list", "--porcelain").split("\n").filter((l) => l.startsWith("worktree "))[1].slice(9);
 const changed = (repo) => repo.git("status", "--porcelain").split("\n").map((l) => l.trim());
@@ -78,6 +89,8 @@ for (const width of [390, 1066, 1440]) {
     await expect(panel).toContainText("改回这一轮之前的 1 个文件：calc.go");
     await expect(panel).toContainText("这一轮新加、会删掉的 1 个文件：说明.md");
     await expect(panel).toContainText("这一轮进行时你自己改的文件也算在内，请核对");
+    await expect(panel).toContainText(/删掉和改掉的 2 个文件不会真的删除，现在的样子会留在设备上的 \S+\/ledger\/\.git\/alex\/undone 里/);
+    await fits(panel.getByText("不会真的删除"));
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
     await capture(page, "undo-plan-" + width);
     await button(panel, "取消").click();
@@ -91,9 +104,41 @@ for (const width of [390, 1066, 1440]) {
     expect(await repo.read("mine.txt")).toBe("one\ntwo\n");
     expect(changed(repo)).toEqual(["M mine.txt"]);
     await expect(button(panel, "撤销上轮")).toHaveCount(0);
+    const says = await panel.getByText("没有真的删除").textContent();
+    const [, place, size] = says.match(/删掉和改掉的 2 个文件没有真的删除，撤销前的样子留在设备上的 (\S+\/undone\/[\d-]+)（(\d+ B)）/);
+    expect(size).toBe(Buffer.byteLength(after + "说明\n") + " B");
+    expect(await readFile(join(place, "calc.go"), "utf8")).toBe(after);
+    expect(await readFile(join(place, "说明.md"), "utf8")).toBe("说明\n");
+    await fits(panel.getByText("没有真的删除"));
     await capture(page, "undone-" + width);
   });
 }
+
+// What the device does about it is tested there. Here it only has to be asked for.
+for (const width of [390, 1066, 1440])
+  test(width + "px 上次撤销停在一半：说清哪些文件、内容在哪里，可以就这样算了", async ({ page, here, repo }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const { thread_id } = await here("chat/send", { prompt: "改第一行", harness: "cc", cwd: repo.path });
+    const panel = await changesTab(page, thread_id);
+    const aside = repo.path + "/.git/alex/undone/20260102-030405-6", asked = [];
+    await page.route("**/undo", async (route) => {
+      const body = route.request().postDataJSON();
+      if (body) asked.push(body);
+      await route.fulfill({ json: { turn: "a1", aside, stuck: ["calc.go", "说明.md"], done: !!body } });
+    });
+    await button(panel, "撤销上轮").click();
+    await expect(panel).toContainText("上次撤销停在一半，就这样算了？");
+    const names = panel.getByText("这些文件没能恢复成撤销前的样子，因为那里又有了别的内容：").locator("..");
+    for (const name of ["calc.go", "说明.md"]) await expect(names).toContainText(name);
+    await expect(panel).toContainText(`它们撤销前的内容在设备上的 ${aside} 里，按原来的路径放着，不会删。`);
+    await expect(button(panel, "确认撤销")).toHaveCount(0);
+    await fits(panel.getByText("它们撤销前的内容在设备上的"));
+    await capture(page, "undo-stuck-" + width);
+    await button(panel, "就这样算了").click();
+    await expect(panel).toContainText(`就停在这里了。撤销前的内容留在设备上的 ${aside}`);
+    await fits(panel.getByText("就停在这里了"));
+    expect(asked).toEqual([{ turn: "a1", leave: true }]);
+  });
 
 for (const [when, where] of [["点撤销之前", "return 8 "], ["看过清单之后", "return 42 "]])
   test(when + "又手改过这一轮的文件，不撤销，说清是哪个文件，一个字都不动", async ({ page, here, repo }) => {
@@ -129,8 +174,7 @@ test("仓库正合并到一半时做的一轮，不给撤销，写明原因", as
 for (const width of [390, 1066])
   test(width + "px 对话有自己的目录：只撤最后一轮；合并前列出会一起删掉的被忽略文件", async ({ page, here, repo }) => {
     await page.setViewportSize({ width, height: 900 });
-    // Somebody else holds the checkout, so this one gets a directory of its own.
-    await here("chat/send", { prompt: "守候 [FAKE:APPROVAL]", cwd: repo.path, tier: "workhorse" });
+    const other = await guard(here, repo);
     const { thread_id } = await here("chat/send", { prompt: "改第一行", harness: "cc", cwd: repo.path });
     await changesTab(page, thread_id);
     await here("chat/send", { thread_id, prompt: "出报告", harness: "cc" });
@@ -156,6 +200,14 @@ for (const width of [390, 1066])
     await expect(going).toHaveCount(0);
     await panel.getByLabel("合并后留着这个目录").uncheck();
     await capture(page, "merge-ignored-" + width);
+    // What it brings over now would be the other one's to undo.
+    await button(panel, "确认合并").click();
+    await expect(panel).toContainText(busy);
+    expect(await repo.read("calc.go")).toBe(before);
+    await capture(page, "merge-busy-" + width);
+    await leaves(here, other);
+    await panel.getByRole("button", { name: /合并到/ }).click();
+    await expect(going).toContainText("out/");
     // One more since the list was shown: that was not agreed to.
     await writeFile(join(own, "out.log"), "new\n");
     await writeFile(join(repo.path, ".git", "info", "exclude"), "out.log\n");
@@ -170,7 +222,7 @@ for (const width of [390, 1066])
   });
 
 test("看过清单之后，要一起删掉的目录里又多了文件，名字没变也要重新确认", async ({ page, here, repo }) => {
-  await here("chat/send", { prompt: "守候 [FAKE:APPROVAL]", cwd: repo.path, tier: "workhorse" });
+  const other = await guard(here, repo);
   const { thread_id } = await here("chat/send", { prompt: "改第一行", harness: "cc", cwd: repo.path });
   await changesTab(page, thread_id);
   const out = join(ownDir(repo), "out");
@@ -179,6 +231,7 @@ test("看过清单之后，要一起删掉的目录里又多了文件，名字�
   const panel = await changesTab(page, thread_id);
   const merge = panel.getByRole("button", { name: /合并到/ });
   const going = panel.getByText("Git 忽略的这些不在改动里，会跟着目录一起删掉：").locator("..");
+  await leaves(here, other);
   await merge.click();
   await expect(going).toContainText("out/");
   await writeFile(join(out, "report.html"), "刚写好\n");

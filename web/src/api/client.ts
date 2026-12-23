@@ -467,6 +467,10 @@ export interface WorktreeDiffResponse {
   ignored?: string[];
   /** Agrees to that list, as it was shown. */
   ignored_key?: string;
+  /** What else is nowhere but there, in words. */
+  losses?: string[];
+  /** Agrees to both. */
+  losses_key?: string;
 }
 
 export interface WorktreeMergeResponse {
@@ -494,6 +498,12 @@ export interface UndoTurnResponse {
   index?: boolean;
   /** The changes are in a commit, which stays. */
   committed?: boolean;
+  /** Where the files are kept that were changed or removed, or will be. */
+  aside?: string;
+  aside_files?: number;
+  aside_bytes?: number;
+  /** An undo before this one could not give these back. They are aside. */
+  stuck?: string[];
 }
 
 export interface HarnessUsage {
@@ -1106,8 +1116,9 @@ export const api = {
       body: JSON.stringify({ force, agreed }),
     }),
   undoPlan: (sessionId: string) => reqJSON<UndoTurnResponse>(`/api/v1/sessions/${encodeURIComponent(sessionId)}/undo`),
-  undoTurn: (sessionId: string, turn: string) =>
-    reqJSON<UndoTurnResponse>(`/api/v1/sessions/${encodeURIComponent(sessionId)}/undo`, { method: "POST", body: JSON.stringify({ turn }) }),
+  /** leave lets go of one that got stuck, without another try. */
+  undoTurn: (sessionId: string, turn: string, leave: boolean) =>
+    reqJSON<UndoTurnResponse>(`/api/v1/sessions/${encodeURIComponent(sessionId)}/undo`, { method: "POST", body: JSON.stringify({ turn, leave }) }),
   sendChat: (body: SendChatPayload) =>
     reqJSON<SendChatResult>("/api/v1/chat/send", { method: "POST", headers: webHeaders, body: JSON.stringify(body) }),
   intakeSend: (body: SendChatPayload) =>
