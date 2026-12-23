@@ -17,7 +17,7 @@ async function answer(method, params) {
   if (params.name === "approve") {
     appendFileSync(log, JSON.stringify(params.arguments) + "\n");
     await new Promise(done => setTimeout(done, hold * 1000));
-    text = JSON.stringify({ behavior: "allow", updatedInput: params.arguments.input });
+    text = JSON.stringify({ behavior: "allow", updatedInput: {} });
   }
   return { content: [{ type: "text", text }] };
 }

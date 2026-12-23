@@ -31,6 +31,10 @@ const MCP_TOOL_LABELS: Record<string, string> = {
   alex_send_to_session: t`跨会话发送`,
   alex_ask_approval: t`人工审批`,
   alex_manage_mission: t`更新事项`,
+  write: t`写入文件`,
+  edit: t`编辑文件`,
+  webfetch: t`打开网页`,
+  websearch: t`网络检索`,
 };
 
 function cleanThreadTitle(raw?: string): string | undefined {

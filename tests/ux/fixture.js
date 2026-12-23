@@ -58,20 +58,23 @@ export const test = base.extend({
   entry: ["local", { option: true }],
   // The Hub's own time zone, for specs where it differs from the browser's.
   hubZone: [undefined, { option: true }],
+  // A stand-in for the claude program. With it the local device offers cc as well.
+  claude: [undefined, { option: true }],
   hubHome: async ({}, use) => {
     const home = await realpath(await mkdtemp(join(tmpdir(), "alex-ux-")));
     try { await use(home); } finally { await rm(home, { recursive: true, force: true }); }
   },
-  site: async ({ hubHome: home, entry, hubZone }, use, info) => {
+  site: async ({ hubHome: home, entry, hubZone, claude }, use, info) => {
     const binary = resolve(process.env.UX_BIN || "./bin/alex");
-    const options = { cwd: home, env: { PATH: process.env.PATH, HOME: home, TMPDIR: tmpdir(), ALEX_HOME: home, ...(hubZone && { TZ: hubZone }) } };
+    if (claude) await writeFile(join(home, "claude"), claude, { mode: 0o700 });
+    const options = { cwd: home, env: { PATH: (claude ? home + ":" : "") + process.env.PATH, HOME: home, TMPDIR: tmpdir(), ALEX_HOME: home, ...(hubZone && { TZ: hubZone }) } };
     let child, hop, log = "";
     try {
       execFileSync(binary, ["hub", "init"], options);
       await mkdir(join(home,"nodes","local"),{recursive:true});
       await writeFile(join(home,"nodes","local","project-roots.json"),JSON.stringify([home]));
       if (entry === "domain") hop = await ownerHTTPS(home, options);
-      child = spawn(binary, ["hub", "serve", "--addr", "127.0.0.1:0", "--local-harnesses", "fake",
+      child = spawn(binary, ["hub", "serve", "--addr", "127.0.0.1:0", "--local-harnesses", claude ? "fake,cc" : "fake",
         ...(hop ? ["--owner-origin", hop.origin, "--trusted-proxy", "127.0.0.1/32"] : [])], options);
       child.stderr.on("data", chunk => { log += chunk; });
       const address = () => log.match(/hub listening on (http:\/\/127\.0\.0\.1:\d+)/)?.[1];

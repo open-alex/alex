@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -19,6 +20,7 @@ type ClaudeAdapter struct {
 	BinaryPath  string
 	ShimBinPath string
 	*turns
+	asked map[domain.ApprovalID]*question // guarded by turns.mu
 }
 
 func NewClaudeAdapter(binPath, shimBinPath string) *ClaudeAdapter {
@@ -29,6 +31,7 @@ func NewClaudeAdapter(binPath, shimBinPath string) *ClaudeAdapter {
 		BinaryPath:  binPath,
 		ShimBinPath: shimBinPath,
 		turns:       newTurns(),
+		asked:       make(map[domain.ApprovalID]*question),
 	}
 }
 
@@ -89,15 +92,15 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	}
 
 	if c.ShimBinPath != "" && req.MCPSocketPath != "" {
-		cfg := map[string]any{
-			"mcpServers": map[string]any{
-				"alex": map[string]any{
-					"command": c.ShimBinPath,
-					"args":    []string{"mcp-shim", "--socket", req.MCPSocketPath, "--session", string(req.SessionID)},
-				},
-			},
+		shim := []string{"mcp-shim", "--socket", req.MCPSocketPath, "--session", string(req.SessionID)}
+		servers := map[string]any{"alex": map[string]any{"command": c.ShimBinPath, "args": shim}}
+		asks := claudeAsks(req)
+		if asks {
+			servers[protocol.OwnerServer] = map[string]any{
+				"command": c.ShimBinPath, "args": append(slices.Clone(shim), "--ask"), "timeout": askTimeout.Milliseconds(),
+			}
 		}
-		if b, err := json.Marshal(cfg); err == nil {
+		if b, err := json.Marshal(map[string]any{"mcpServers": servers}); err == nil {
 			// One file per turn: the turn before may still be removing its own.
 			if f, err := os.CreateTemp("", "alex-mcp-*.json"); err == nil {
 				defer func() { _ = os.Remove(f.Name()) }()
@@ -107,6 +110,12 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 						args = append(args, "--strict-mcp-config")
 					}
 					args = append(args, "--mcp-config", f.Name(), "--allowedTools", "mcp__alex__*")
+					if asks {
+						// With someone to ask, Claude also gets tools that ask by showing
+						// choices or a plan. There is nowhere to show those.
+						args = append(args, "--permission-prompt-tool", "mcp__"+protocol.OwnerServer+"__"+protocol.AskOwnerTool,
+							"--disallowedTools", "AskUserQuestion,EnterPlanMode,ExitPlanMode")
+					}
 				}
 			}
 		}
@@ -366,10 +375,6 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 
 func (c *ClaudeAdapter) Steer(_ context.Context, sessionID domain.SessionID, prompt string) error {
 	return fmt.Errorf("claude -p mid-turn steer queued for next turn (%s: %s)", sessionID, prompt)
-}
-
-func (c *ClaudeAdapter) ResolveApproval(_ context.Context, _ domain.SessionID, _ domain.ApprovalID, _ bool) error {
-	return nil
 }
 
 func (c *ClaudeAdapter) emitError(sid domain.SessionID, cls domain.ErrorClass, msg string) {

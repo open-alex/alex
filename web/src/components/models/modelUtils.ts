@@ -116,6 +116,15 @@ export function healthBadgeMeta(
   return { label: t`不可用`, tone: "danger" };
 }
 
+/** 干活途中碰到要批准的步骤却没法来问你的执行器，说明原因；能问的返回空。asks 只有新版设备的 Claude 会报。 */
+export function cannotAsk(h: NodeHarness): string {
+  if (h.Harness === "agy") return t`不能中途问你，碰到要批准的步骤按它自己的规则处理。`;
+  if (h.Harness !== "cc" || h.Capabilities?.asks) return "";
+  return h.Capabilities?.asks === false
+    ? t`这台设备限定了目录，它在这里不能运行命令，也不能中途问你。`
+    : t`这台设备的 Alex 版本较旧，它在这里不能中途问你，要批准的步骤会跳过。`;
+}
+
 export function pickDefaultHarness(hs: NodeHarness[]): NodeHarness | undefined {
   for (const want of ["codex", "cc", "agy", "fake"]) {
     const m = hs.find((h) => h.Harness === want && (!h.Status || h.Status === "ready"));

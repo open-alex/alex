@@ -36,6 +36,25 @@ type ToolPolicy struct {
 	Meta               map[string]any `json:"_meta,omitempty"`
 }
 
+// AskOwnerTool is what Claude asks before a step that needs approval. It has a
+// server of its own, OwnerServer: among the tools the model may call it would
+// change their hash and send every conversation to a new session.
+const (
+	OwnerServer  = "owner"
+	AskOwnerTool = "approve"
+)
+
+func AskOwnerTools() []ToolPolicy {
+	return []ToolPolicy{{Name: AskOwnerTool, Description: "Ask the owner whether a step may run.", InputSchema: map[string]any{
+		"type":     "object",
+		"required": []string{"tool_name", "input"},
+		"properties": map[string]any{
+			"tool_name": map[string]any{"type": "string"},
+			"input":     map[string]any{"type": "object"},
+		},
+	}}}
+}
+
 // RegisteredMCPTools lists every MCP tool exposed by `alex mcp-shim` in deterministic sorted order.
 // Note: There is intentionally NO delete tool for missions (missions are append-only).
 func RegisteredMCPTools() []ToolPolicy {

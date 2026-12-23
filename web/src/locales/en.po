@@ -1078,6 +1078,10 @@ msgstr "Not supported"
 msgid "不绑定也可直接对话、查状态或做摘要。"
 msgstr "Without a directory you can still chat, check status or get summaries."
 
+#: src/components/models/modelUtils.ts
+msgid "不能中途问你，碰到要批准的步骤按它自己的规则处理。"
+msgstr "Cannot ask you midway. Steps that need approval follow its own rules."
+
 #: src/pages/InstructionCard.tsx
 msgid "与个人档案的绑定独立。"
 msgstr "Separate from the profile binding."
@@ -4325,6 +4329,10 @@ msgstr "Open chat"
 msgid "打开开放平台控制台创建应用，在「添加应用能力」里启用「机器人」。"
 msgstr "Open the developer console, create an app, and turn on “Bot” under “Add app capabilities”."
 
+#: src/components/approvals/approvalPresenter.ts
+msgid "打开网页"
+msgstr "Open a web page"
+
 #: src/pages/ChannelsPage.tsx
 msgid "打开飞书开放平台"
 msgstr "Open the Feishu developer platform"
@@ -7387,6 +7395,7 @@ msgstr "Edited files"
 msgid "编辑关联"
 msgstr "Edit links"
 
+#: src/components/approvals/approvalPresenter.ts
 #: src/components/chat/chatUtils.ts
 msgid "编辑文件"
 msgstr "Edit file"
@@ -7417,6 +7426,7 @@ msgstr "Edit settings"
 msgid "编辑项目"
 msgstr "Edit project"
 
+#: src/components/approvals/approvalPresenter.ts
 #: src/components/chat/chatUtils.ts
 msgid "网络检索"
 msgstr "Web search"
@@ -8268,6 +8278,10 @@ msgstr "If you said this, select “This is me” and it will listen only to thi
 msgid "这句话该去哪儿"
 msgstr "Where should this go?"
 
+#: src/components/models/modelUtils.ts
+msgid "这台设备的 Alex 版本较旧，它在这里不能中途问你，要批准的步骤会跳过。"
+msgstr "Alex on this device is older. Here it cannot ask you midway, and steps that need approval are skipped."
+
 #: src/components/nodes/NodeVersion.tsx
 msgid "这台设备要更新"
 msgstr "This device needs an update"
@@ -8279,6 +8293,10 @@ msgstr "Alex isn’t installed on this device yet?"
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "这台设备还没安装 Alex？去安装"
 msgstr "Alex isn’t installed on this device yet? Install it"
+
+#: src/components/models/modelUtils.ts
+msgid "这台设备限定了目录，它在这里不能运行命令，也不能中途问你。"
+msgstr "This device is limited to certain directories. Here it can neither run commands nor ask you midway."
 
 #: src/pages/ProjectRepositories.tsx
 msgid "这是助理的关联建议。请核对依据、主仓和工作目录，保存后才生效。"

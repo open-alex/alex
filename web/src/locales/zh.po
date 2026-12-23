@@ -1078,6 +1078,10 @@ msgstr "不支持"
 msgid "不绑定也可直接对话、查状态或做摘要。"
 msgstr "不绑定也可直接对话、查状态或做摘要。"
 
+#: src/components/models/modelUtils.ts
+msgid "不能中途问你，碰到要批准的步骤按它自己的规则处理。"
+msgstr "不能中途问你，碰到要批准的步骤按它自己的规则处理。"
+
 #: src/pages/InstructionCard.tsx
 msgid "与个人档案的绑定独立。"
 msgstr "与个人档案的绑定独立。"
@@ -4325,6 +4329,10 @@ msgstr "打开对话"
 msgid "打开开放平台控制台创建应用，在「添加应用能力」里启用「机器人」。"
 msgstr "打开开放平台控制台创建应用，在「添加应用能力」里启用「机器人」。"
 
+#: src/components/approvals/approvalPresenter.ts
+msgid "打开网页"
+msgstr "打开网页"
+
 #: src/pages/ChannelsPage.tsx
 msgid "打开飞书开放平台"
 msgstr "打开飞书开放平台"
@@ -7387,6 +7395,7 @@ msgstr "编辑了文件"
 msgid "编辑关联"
 msgstr "编辑关联"
 
+#: src/components/approvals/approvalPresenter.ts
 #: src/components/chat/chatUtils.ts
 msgid "编辑文件"
 msgstr "编辑文件"
@@ -7417,6 +7426,7 @@ msgstr "编辑配置"
 msgid "编辑项目"
 msgstr "编辑项目"
 
+#: src/components/approvals/approvalPresenter.ts
 #: src/components/chat/chatUtils.ts
 msgid "网络检索"
 msgstr "网络检索"
@@ -8268,6 +8278,10 @@ msgstr "这句是你说的就点「这是我」，以后只听这个账号的。
 msgid "这句话该去哪儿"
 msgstr "这句话该去哪儿"
 
+#: src/components/models/modelUtils.ts
+msgid "这台设备的 Alex 版本较旧，它在这里不能中途问你，要批准的步骤会跳过。"
+msgstr "这台设备的 Alex 版本较旧，它在这里不能中途问你，要批准的步骤会跳过。"
+
 #: src/components/nodes/NodeVersion.tsx
 msgid "这台设备要更新"
 msgstr "这台设备要更新"
@@ -8279,6 +8293,10 @@ msgstr "这台设备还没安装 Alex？"
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "这台设备还没安装 Alex？去安装"
 msgstr "这台设备还没安装 Alex？去安装"
+
+#: src/components/models/modelUtils.ts
+msgid "这台设备限定了目录，它在这里不能运行命令，也不能中途问你。"
+msgstr "这台设备限定了目录，它在这里不能运行命令，也不能中途问你。"
 
 #: src/pages/ProjectRepositories.tsx
 msgid "这是助理的关联建议。请核对依据、主仓和工作目录，保存后才生效。"

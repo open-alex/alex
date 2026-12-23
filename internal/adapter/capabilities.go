@@ -84,18 +84,20 @@ func TranslatePermission(harness domain.HarnessKind, raw domain.PermissionMode) 
 		case domain.PermPlan:
 			return PermissionTranslation{Canonical: canon, NativeMode: "plan", NativeArgs: []string{"--permission-mode", "plan"}}
 		default:
-			return PermissionTranslation{Canonical: canon, NativeMode: "default"}
+			// Left out, the owner's own settings file would decide.
+			return PermissionTranslation{Canonical: canon, NativeMode: "default", NativeArgs: []string{"--permission-mode", "default"}}
 		}
 	case domain.HarnessAgy:
+		const cannotAsk = "它不能中途问你，碰到要批准的步骤按它自己的规则处理"
 		switch canon {
 		case domain.PermBypass:
 			return PermissionTranslation{Canonical: canon, NativeMode: "dangerously-skip-permissions", NativeArgs: []string{"--dangerously-skip-permissions"}}
 		case domain.PermAcceptEdits:
-			return PermissionTranslation{Canonical: canon, NativeMode: "accept-edits", NativeArgs: []string{"--mode", "accept-edits"}, Degraded: true, Note: "agy -p 无双向审批流，自动编辑模式下按其原生策略执行"}
+			return PermissionTranslation{Canonical: canon, NativeMode: "accept-edits", NativeArgs: []string{"--mode", "accept-edits"}, Degraded: true, Note: cannotAsk}
 		case domain.PermPlan:
 			return PermissionTranslation{Canonical: canon, NativeMode: "plan", NativeArgs: []string{"--mode", "plan"}}
 		default:
-			return PermissionTranslation{Canonical: canon, NativeMode: "default"}
+			return PermissionTranslation{Canonical: canon, NativeMode: "default", Degraded: true, Note: cannotAsk}
 		}
 	case HarnessPi:
 		return PermissionTranslation{Canonical: canon, NativeMode: "no-tools", NativeArgs: []string{"--no-tools", "--no-mcp"}, Degraded: true, Note: "Pi 仅提供文本对话，不调用本机工具或 MCP"}
@@ -153,7 +155,7 @@ func BuildCapabilitiesMatrix() []HarnessCapabilityMatrix {
 		notes       string
 	}{
 		{kind: domain.HarnessCodex, label: "Codex", supportsMCP: true, notes: "原生 app-server 双向审批与图像输入"},
-		{kind: domain.HarnessCC, label: "Claude", supportsMCP: true, notes: "原生流式输出与 MCP 配置隔离"},
+		{kind: domain.HarnessCC, label: "Claude", supportsMCP: true, notes: "原生流式输出与 MCP 配置隔离，要批准的步骤会来问你；限定了目录的设备除外"},
 		{kind: domain.HarnessAgy, label: "AGY", supportsMCP: false, notes: "单次 print 模式，暂不支持每会话 UDS MCP 挂载"},
 		{kind: HarnessPi, label: "Pi", supportsMCP: false, notes: "开源 API 兜底执行器（零 CLI ENV 凭据泄漏）"},
 	}

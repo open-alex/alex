@@ -77,7 +77,7 @@ test("中途按 Ctrl+C 会收干净，没跑完的写没跑", async () => {
   const [code] = await once(run, "close");
   assert.equal(code, 130, text);
   const [score] = results(dir);
-  assert.equal(score.items.length, 24, "两家的每一项都要有下落");
+  assert.equal(score.items.length, 28, "两家的每一项都要有下落");
   assert.match(score.items.find(i => i.id === "now").state, /通过|没过/);
   for (const it of score.items) if (it.cli === "claude" || ["crash", "usage"].includes(it.id)) {
     assert.deepEqual([it.state, it.detail], ["没跑", "手动停了"], it.id);
@@ -103,7 +103,7 @@ test("替身能把两家的每一项走完，但取样只写没拿到", () => {
   assert.ok(score.standin && score.version && score.commit, run.text);
   for (const cli of ["codex", "claude"]) {
     const items = score.items.filter(i => i.cli === cli);
-    assert.equal(items.length, 12);
+    assert.equal(items.length, 14);
     for (const it of items) {
       if (it.sample) {
         assert.equal(it.state, it.id === "steer" && cli === "claude" ? "不适用" : "没拿到", it.id);
@@ -174,7 +174,7 @@ exit 0
   assert.equal(run.code, 1, run.text);
   assert.ok(Date.now() - from < 15000, "它已经退出了，不该再等");
   const [score] = results(dir);
-  assert.equal(score.items.length, 24, "两家的每一项都要有下落");
+  assert.equal(score.items.length, 28, "两家的每一项都要有下落");
   for (const it of score.items.filter(i => i.state !== "不适用")) {
     assert.equal(it.state, it.sample ? "没跑" : "没过", it.id);
     assert.match(it.detail, /panic: 数据库打不开/);

@@ -138,15 +138,18 @@ func TestSocketPathUsesPrivateTempDirWhenShort(t *testing.T) {
 }
 
 func TestGrantedNodeAdvertisesOnlyContainedTools(t *testing.T) {
-	list := []domain.NodeHarness{{Harness: domain.HarnessCC}, {Harness: domain.HarnessAgy}, {Harness: domain.HarnessCodex}}
+	list := []domain.NodeHarness{{Harness: domain.HarnessCC, Capabilities: map[string]any{"catalog": 1}}, {Harness: domain.HarnessAgy}, {Harness: domain.HarnessCodex}}
 	d := &Daemon{}
-	if len(d.availableHarnesses(list)) != 3 {
-		t.Fatal("ordinary node lost capabilities")
+	if got := d.availableHarnesses(list); len(got) != 3 || got[0].Capabilities["asks"] != true || got[0].Capabilities["catalog"] == nil {
+		t.Fatalf("ordinary node lost capabilities %+v", got)
 	}
 	d.grant = &protocol.WorkspaceGrant{}
 	got := d.availableHarnesses(list)
 	if len(got) != 2 || got[0].Harness != domain.HarnessCC || got[1].Harness != domain.HarnessCodex || list[1].Harness != domain.HarnessAgy {
 		t.Fatalf("bad filtered list %+v", got)
+	}
+	if got[0].Capabilities["asks"] != false {
+		t.Fatal("this device pretends Claude can ask")
 	}
 }
 
