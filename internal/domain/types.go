@@ -572,7 +572,8 @@ type TriggerState struct {
 	Told    int64 `json:"told,omitempty"`    // answers from before do not go to Feishu
 
 	Waits   string        `json:"waits,omitempty"`   // why it has not begun yet although it is time
-	Skipped int           `json:"skipped,omitempty"` // times in a row that it was due while its last run went on
+	Skipped int           `json:"skipped,omitempty"` // times in a row that it was due while a run was in its way
+	Held    time.Time     `json:"held,omitzero"`     // since when another task has been in its way
 	Fault   *TriggerFault `json:"fault,omitempty"`
 }
 

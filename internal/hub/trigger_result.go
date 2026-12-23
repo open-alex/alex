@@ -114,8 +114,8 @@ func whatNow(ctx context.Context, h *Hub, tr domain.Trigger) (hung domain.Thread
 		if err != nil {
 			return "", "", err
 		}
-		if len(runs) > 0 && runs[0].Live {
-			return runs[0].Thread, say.T("%s看看它停在哪，不要了就停掉"), nil
+		if _, hung, err = inTheWay(ctx, h, tr, runs); err != nil || hung != "" {
+			return hung, say.T("%s看看它停在哪，不要了就停掉"), err
 		}
 	}
 	switch {

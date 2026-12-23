@@ -602,6 +602,33 @@ func TestTaskTurnedOffDoesNotBeginOnceThereIsRoom(t *testing.T) {
 	}
 }
 
+// Two tasks take turns and the other one is at it for long. That it waits is no news
+// before it has cost it a few times and an hour, and then it is named as the owner
+// named it.
+func TestOwnerHearsOfAnotherTaskThatHoldsUpThisOne(t *testing.T) {
+	r := started(t)
+	long := r.task(map[string]any{"name": "整理相册", "kind": "once", "schedule_expr": "+1000h", "coalesce_key": "nightly", "report": "web"})
+	if _, _, err := r.h.FireTriggerByID(t.Context(), long); err != nil {
+		t.Fatal(err)
+	}
+	id := r.task(map[string]any{"schedule_expr": "5m", "coalesce_key": "nightly"})
+	began := r.now()
+	for r.now().Sub(began) < 90*time.Minute && len(r.cards()) == 0 {
+		r.forward(5 * time.Minute)
+		r.h.TickTriggers(t.Context())
+		r.wait(time.Minute)
+		r.forward(-time.Minute)
+	}
+	if got := r.now().Sub(began); got < time.Hour {
+		t.Errorf("told after %s", got)
+	}
+	r.want(1, "晨报", "没跑成", "整理相册")
+	got := listed(t, r.h, id)
+	if said := r.cards()[0] + got.LastError + got.Waiting; strings.Contains(said, "合并键") || !strings.Contains(got.Waiting, "整理相册") {
+		t.Errorf("the owner reads %s", said)
+	}
+}
+
 // The key is changed while a run goes on. That run is still in the way of the next.
 // If the button was pressed during it, the task goes off once more after it.
 func TestChangingTheKeyDoesNotLetATaskRunBesideItself(t *testing.T) {

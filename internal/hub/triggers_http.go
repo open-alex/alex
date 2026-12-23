@@ -132,7 +132,7 @@ func startOver(ctx context.Context, h *Hub, was, tr domain.Trigger) (domain.Trig
 		answered = runs[i].Row
 	}
 	if tr.Enabled || was.Enabled {
-		tr.State.Counted, tr.State.Fault, tr.State.Waits, tr.State.Skipped, tr.LastError = last, nil, "", 0, ""
+		tr.State.Counted, tr.State.Fault, tr.State.Waits, tr.State.Skipped, tr.State.Held, tr.LastError = last, nil, "", 0, time.Time{}, ""
 	}
 	if tr.ProjectID != was.ProjectID {
 		tr.State.Anew = last

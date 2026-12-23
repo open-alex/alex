@@ -72,6 +72,15 @@ func (s *Store) InLine(ctx context.Context, key string, id domain.TriggerID) (in
 	return in, err
 }
 
+// KeyHolder is the task that has a key now or gets it next, or empty.
+func (s *Store) KeyHolder(ctx context.Context, key string) (id domain.TriggerID, err error) {
+	err = s.reader.QueryRowContext(ctx, `SELECT trigger_id FROM trigger_runs WHERE key=?`, key).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return id, err
+}
+
 // GetInLine gives a task the place behind the run that has a key now.
 func (s *Store) GetInLine(ctx context.Context, key string, id domain.TriggerID) error {
 	_, err := s.writer.ExecContext(ctx, `UPDATE trigger_runs SET trailing=? WHERE key=? AND state='active'`, id, key)
@@ -313,7 +322,7 @@ func (f *Firing) save(ctx context.Context, tx *sql.Tx) error {
 	}
 	const off = `json_extract(NULLIF(state_json,''),'$.fault.kind')='stopped'` // and still is, for the same reason
 	res, err := tx.ExecContext(ctx, `UPDATE triggers SET run_count=run_count+1,last_run_at=?1,last_error=CASE WHEN `+off+` THEN last_error ELSE '' END,
- state_json=COALESCE(json_remove(NULLIF(state_json,''),'$.waits','$.skipped',CASE WHEN `+off+` THEN '$.waits' ELSE '$.fault' END),''),
+ state_json=COALESCE(json_remove(NULLIF(state_json,''),'$.waits','$.skipped','$.held',CASE WHEN `+off+` THEN '$.waits' ELSE '$.fault' END),''),
  next_run_at=CASE WHEN ?2='' OR ?4 THEN next_run_at ELSE ?3 END,enabled=CASE WHEN ?2<>'' AND ?4 THEN 0 ELSE enabled END
  WHERE id=?5 AND (?2='' OR next_run_at=?2 AND enabled=1 AND paused_by_restore=0)`, dueTime(f.At), f.due(), dueTime(f.Next), f.Last, f.Trigger)
 	if err != nil {

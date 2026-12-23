@@ -3,6 +3,7 @@ package hub
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"slices"
@@ -282,15 +283,21 @@ func waitTrigger(ctx context.Context, h *Hub, tr domain.Trigger, why string) {
 
 // heldUp is for a task that is due while its last run goes on. That time keeps its
 // turn until then, or the latest one if there were several. An interval counts
-// from the last run, so it only begins to count anew. After a few times in a row
-// that run may well hang, and the owner has to hear of it.
+// from the last run, so it only begins to count anew. After a few times in a row and
+// an hour that run may well hang, and the owner has to hear of it.
 func heldUp(ctx context.Context, h *Hub, tr domain.Trigger, runs []store.TriggerRun, now time.Time) {
-	due, waits, keyed := tr.NextRunAt, tr.State.Waits, strings.TrimSpace(tr.CoalesceKey) != ""
-	why, held := say.T("上一轮还没跑完"), time.Hour
-	if keyed && !slices.ContainsFunc(runs, func(r store.TriggerRun) bool { return r.Live }) {
-		why = say.T("合并键相同的另一个任务还没跑完")
-	} else if tr.LastRunAt != nil {
+	due, waits := tr.NextRunAt, tr.State.Waits
+	why, held := say.T("上一轮还没跑完"), time.Duration(0)
+	if tr.LastRunAt != nil {
 		held = now.Sub(*tr.LastRunAt)
+	}
+	if other, _, err := inTheWay(ctx, h, tr, runs); err != nil {
+		return
+	} else if other.ID != tr.ID {
+		if tr.State.Held.IsZero() || tr.State.Held.After(now) {
+			tr.State.Held = now
+		}
+		why, held = say.T("和它不能同时跑的「%s」还没跑完", other.Name), now.Sub(tr.State.Held)
 	}
 	skip := func(next time.Time) {
 		tr.CoalescedCount++
@@ -315,6 +322,32 @@ func heldUp(ctx context.Context, h *Hub, tr domain.Trigger, runs []store.Trigger
 	if !tr.NextRunAt.Equal(due) || tr.State.Waits != waits {
 		saveTrigger(ctx, h, tr)
 	}
+}
+
+// inTheWay is the run a task has to let end first and whose that is: its own, or
+// one of another task with the same key.
+func inTheWay(ctx context.Context, h *Hub, tr domain.Trigger, runs []store.TriggerRun) (domain.Trigger, domain.ThreadID, error) {
+	for _, r := range runs {
+		if r.Live {
+			return tr, r.Thread, nil
+		}
+	}
+	key := strings.TrimSpace(tr.CoalesceKey)
+	id, err := h.store.KeyHolder(ctx, key)
+	if err != nil || key == "" || id == "" || id == tr.ID {
+		return tr, "", err
+	}
+	other, err := h.store.GetTrigger(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) { // what it began goes on
+		other, err = domain.Trigger{ID: id, Name: say.T("已删掉的任务")}, nil
+	}
+	if err != nil {
+		return other, "", err
+	}
+	if runs, err = h.store.TriggerRuns(ctx, id); err == nil && len(runs) > 0 && runs[0].Live {
+		return other, runs[0].Thread, nil
+	}
+	return other, "", err
 }
 
 // keepsItsTurn tells the tasks that go off late rather than not at all.
