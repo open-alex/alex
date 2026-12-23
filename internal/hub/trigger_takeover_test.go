@@ -10,10 +10,12 @@ import (
 	"github.com/open-alex/alex/internal/protocol"
 )
 
-// twoExecutors gives the model tier of the tasks a second one to go on with.
+// twoExecutors gives the model tier of the tasks a second one to go on with. One
+// that failed is asked again when some time has passed on the clock of the test.
 func twoExecutors(t *testing.T, h *Hub) {
 	t.Helper()
-	if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}, {"harness": "agy"}}, "is_default": true}, nil); w.Code != http.StatusOK {
+	h.circuit.nowFn = h.now
+	if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}, {"harness": "fake"}}, "is_default": true}, nil); w.Code != http.StatusOK {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 }
@@ -40,7 +42,7 @@ func TestTaskAnotherExecutorTookOverIsOneRun(t *testing.T) {
 			}
 			mac.failed(mac.dispatched(1), domain.ErrRateLimit)
 			second := mac.dispatched(2)
-			if second.Harness != domain.HarnessAgy {
+			if second.Harness != domain.HarnessFake {
 				t.Fatalf("taken over by %s", second.Harness)
 			}
 			settledOld := func() bool { got := listed(t, h, id).LastRun; return got != nil && got.Status == "running" }
