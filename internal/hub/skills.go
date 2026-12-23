@@ -7,6 +7,7 @@ import (
 	"errors"
 
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 
@@ -200,28 +201,75 @@ func (h *Hub) skillSettings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"library": v, "nodes": states, "digest": protocol.SkillDigest(v.active())})
 }
 
-func (h *Hub) selectSkills(ctx context.Context, n domain.NodeID, harness domain.HarnessKind, owner bool, scope string) ([]protocol.Skill, string, error) {
-	if harness != domain.HarnessCodex && harness != domain.HarnessCC && harness != domain.HarnessPi {
-		return nil, "", nil
-	}
+// chosenSkills is what one turn gets of the skills the owner has enabled. A
+// device under a workspace grant lays them out in a home of their own, any
+// other one is told their text along with the owner's instructions.
+type chosenSkills struct {
+	list   []protocol.Skill
+	digest string // set even without skills if the device has to set a home up
+	text   string
+	aside  string // what the owner is told about the ones that stay behind
+}
+
+// Beyond this the device itself refuses to put skills into a prompt.
+const maxSkillText = 128 << 10
+
+func (h *Hub) selectSkills(ctx context.Context, n domain.NodeID, harness domain.HarnessKind, owner bool, scope string) (c chosenSkills, err error) {
 	var skills []protocol.Skill
 	if owner {
 		library, e := h.skillLibrary(ctx)
 		if e != nil {
-			return nil, "", e
+			return c, e
 		}
 		skills = library.forScope(scope)
 	}
-	if h.nodes.managedVersion(n) < 2 {
-		if len(skills) > 0 || h.nodes.managedCodex(n) {
-			return nil, "", say.Errorf("此设备尚未支持受管 Codex 技能，请升级并配置独立工作区")
-		}
-		return nil, "", nil
+	granted := h.nodes.managedCodex(n) && slices.Contains([]domain.HarnessKind{domain.HarnessCodex, domain.HarnessCC, domain.HarnessPi}, harness)
+	if granted && h.nodes.managedVersion(n) < 2 {
+		return c, say.Errorf("这台设备还不能隔离运行助手，请更新设备上的 Alex 后再发一次")
 	}
+	var needFiles, tooLong []string
+	size := 0
 	for _, s := range skills {
-		if len(s.Files) > 0 && harness != domain.HarnessCodex {
-			return nil, "", say.Errorf("技能 %s 含资源文件，请切换到受管 Codex", s.Name)
+		size += len(s.Markdown())
+		switch files := granted && harness == domain.HarnessCodex; {
+		case len(s.Files) > 0 && !files:
+			needFiles = append(needFiles, s.Name)
+		case size > maxSkillText && !files:
+			tooLong = append(tooLong, s.Name)
+		case granted:
+			c.list = append(c.list, s)
+		default:
+			c.text += "\n\n[已授权的操作规程]\n" + s.Markdown()
 		}
 	}
-	return skills, protocol.SkillDigest(skills), nil
+	if len(needFiles) > 0 {
+		c.aside = say.T("这一轮没有带上技能 %s：它带着资源文件，只有限定了工作区的设备上的 Codex 能用。其他照常。", strings.Join(needFiles, "、"))
+	}
+	if len(tooLong) > 0 {
+		c.aside = strings.TrimSpace(c.aside + "\n" + say.T("这一轮没有带上技能 %s：启用的技能加起来太长了。其他照常。", strings.Join(tooLong, "、")))
+	}
+	if granted {
+		c.digest = protocol.SkillDigest(c.list)
+	}
+	return c, nil
+}
+
+// tellAside puts what a session does without into its conversation, once. It
+// returns the words if they are new.
+func tellAside(ctx context.Context, h *Hub, th domain.Thread, sid domain.SessionID, aside string) (string, error) {
+	key := "skills-aside:" + string(sid)
+	told, err := h.store.GetSystemState(ctx, key)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", err
+	}
+	if told == aside {
+		return "", nil
+	}
+	if aside != "" {
+		if _, err := h.store.AppendMessage(ctx, domain.Message{ChatID: th.ChatID, ThreadID: th.ID, SessionID: sid,
+			SenderType: "system", SenderID: "hub", Direction: "internal", Content: aside}); err != nil {
+			return "", err
+		}
+	}
+	return aside, h.store.SetSystemState(ctx, key, aside)
 }

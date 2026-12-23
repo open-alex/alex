@@ -785,6 +785,10 @@ msgstr "CLI 默认: {0}"
 msgid "coalesce_key（可选）"
 msgstr "coalesce_key（可选）"
 
+#: src/pages/SkillCard.tsx
+msgid "Codex 能用带资源文件的技能"
+msgstr "Codex 能用带资源文件的技能"
+
 #: src/components/TriggerDrawer.tsx
 msgid "cron（定时）"
 msgstr "cron（定时）"
@@ -1124,10 +1128,6 @@ msgstr "临时对话和独立事项无需选择项目。"
 #: src/pages/RepositoryTreeView.tsx
 msgid "主仓"
 msgstr "主仓"
-
-#: src/pages/SkillCard.tsx
-msgid "主助理 · Codex 支持说明与文本资源，受管 Claude Code 和 Pi 支持纯文字规程。"
-msgstr "主助理 · Codex 支持说明与文本资源，受管 Claude Code 和 Pi 支持纯文字规程。"
 
 #: src/pages/SkillCard.tsx
 msgid "主助理 · 默认人格。群聊不可用。"
@@ -2605,6 +2605,10 @@ msgstr "只在支持的私有上下文请求中按需加载，不会读取个人
 msgid "只扫描了部分目录"
 msgstr "只扫描了部分目录"
 
+#: src/pages/SkillCard.tsx
+msgid "只能用纯文字的技能"
+msgstr "只能用纯文字的技能"
+
 #: src/pages/ProfileSources.tsx
 msgid "只读当前设备系统用户的交互记录。排除脚本、子代理、引用与敏感文本。清点仅返回目录标签与计数，选择真实模型时才会传出筛选脱敏的本人发言。"
 msgstr "只读当前设备系统用户的交互记录。排除脚本、子代理、引用与敏感文本。清点仅返回目录标签与计数，选择真实模型时才会传出筛选脱敏的本人发言。"
@@ -2798,6 +2802,10 @@ msgstr "启用"
 msgctxt "按钮"
 msgid "启用"
 msgstr "启用"
+
+#: src/pages/SkillCard.tsx
+msgid "启用后，你自己的对话都会带上这份操作说明。带资源文件的只有 Codex 能用。"
+msgstr "启用后，你自己的对话都会带上这份操作说明。带资源文件的只有 Codex 能用。"
 
 #: src/pages/ExtensionCard.tsx
 msgid "启用扩展"
@@ -5063,10 +5071,6 @@ msgstr "支持工具挂载"
 #: src/pages/AutomationsPage.tsx
 msgid "支持手机扫码一键建应用、手动 3 步引导及连通性测试；外部文本自动以随机 nonce 包裹防注入。"
 msgstr "支持手机扫码一键建应用、手动 3 步引导及连通性测试；外部文本自动以随机 nonce 包裹防注入。"
-
-#: src/pages/SkillCard.tsx
-msgid "支持托管 Codex"
-msgstr "支持托管 Codex"
 
 #: src/pages/TransitionCard.tsx
 msgid "支持托管，暂无执行回执"
@@ -7762,6 +7766,12 @@ msgctxt "导航"
 msgid "设备"
 msgstr "设备"
 
+#. placeholder {0}: data.nodes.filter((n) => n.managed).length
+#. placeholder {1}: data.nodes.length
+#: src/pages/SkillCard.tsx
+msgid "设备 · {0}/{1} 能用带资源文件的技能"
+msgstr "设备 · {0}/{1} 能用带资源文件的技能"
+
 #. placeholder {0}: i + 1
 #: src/pages/ProjectsPage.tsx
 msgid "设备 {0}"
@@ -7818,12 +7828,6 @@ msgstr "设备已登记的检查名"
 #: src/pages/ExtensionCard.tsx
 msgid "设备插件 · 文本处理"
 msgstr "设备插件 · 文本处理"
-
-#. placeholder {0}: data.nodes.filter((n) => n.managed).length
-#. placeholder {1}: data.nodes.length
-#: src/pages/SkillCard.tsx
-msgid "设备环境 · {0}/{1} 支持隔离"
-msgstr "设备环境 · {0}/{1} 支持隔离"
 
 #: src/pages/CapabilityList.tsx
 #: src/pages/ModelsPage.tsx
@@ -8340,6 +8344,10 @@ msgstr "这一轮没做完就断了"
 msgid "这个对话没有绑定目录。"
 msgstr "这个对话没有绑定目录。"
 
+#: src/pages/SkillCard.tsx
+msgid "这个技能带着资源文件，{cannot} 上用不了。派到那里的对话照常进行，只是不带它。"
+msgstr "这个技能带着资源文件，{cannot} 上用不了。派到那里的对话照常进行，只是不带它。"
+
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "这个文件改了什么没有列出来。"
 msgstr "这个文件改了什么没有列出来。"
@@ -8804,10 +8812,6 @@ msgstr "需要两台不同且执行器可用的在线设备"
 #: src/pages/OverviewPage.tsx
 msgid "需要你"
 msgstr "需要你"
-
-#: src/pages/SkillCard.tsx
-msgid "需要升级或授权工作区"
-msgstr "需要升级或授权工作区"
 
 #: src/components/chat/threadActivity.ts
 msgid "需要审批"

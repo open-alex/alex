@@ -2,7 +2,11 @@ package hub
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
 )
 
 func TestManagedSkillLibrary(t *testing.T) {
@@ -37,4 +41,95 @@ func TestManagedSkillLibrary(t *testing.T) {
 	if len(post("disable", 4, "", 200).active()) != 0 {
 		t.Fatal("failed to disable")
 	}
+}
+
+// The device beside the Hub has no workspace grant, so it cannot set skills up
+// by itself. That must cost the owner neither the conversation nor the skill.
+func TestSkillsReachADeviceThatCannotSetThemUp(t *testing.T) {
+	k := newTalk(t)
+	node, err := k.h.store.GetNode(t.Context(), "nod_test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	node.Harnesses = append(node.Harnesses, domain.NodeHarness{Harness: domain.HarnessAgy, Status: "ready"})
+	if err = k.h.store.UpsertNode(t.Context(), node); err != nil {
+		t.Fatal(err)
+	}
+	revision := 0
+	enable := func(name, content string, files map[string]string) {
+		t.Helper()
+		k.call("POST", "/api/v1/settings/skills", map[string]any{"action": "import", "revision": revision, "files": files,
+			"markdown": "---\nname: " + name + "\ndescription: 说明\n---\n" + content})
+		k.call("POST", "/api/v1/settings/skills", map[string]any{"action": "enable", "revision": revision + 1, "name": name})
+		revision += 2
+	}
+	k.answers(k.send("先聊一句", nil, nil), "好")
+	enable("day-log", "写日报时先列产物", nil)
+
+	for _, harness := range []string{"codex", "cc", "agy"} {
+		cmd := k.send("写今天的日报", map[string]any{"harness": harness}, nil)
+		k.wantIn(cmd.PrefixBlock, "写日报时先列产物")
+		if cmd.SkillDigest != "" || len(cmd.Skills) > 0 {
+			t.Errorf("%s: the device was asked to set up skills it would refuse: %+v", harness, cmd.Skills)
+		}
+		k.answers(cmd, "写好了")
+		again := k.send("再短一点", map[string]any{"harness": harness}, nil)
+		if again.SessionID != cmd.SessionID || again.ResumeRef == "" {
+			t.Errorf("%s lost its session although the skills are the same", harness)
+		}
+		k.answers(again, "短了")
+	}
+
+	// A skill with files of its own needs a device that can lay them out.
+	enable("brand-kit", "照模板排版", map[string]string{"templates/page.md": "页眉"})
+	aside := func() (n int) {
+		for _, m := range k.page() {
+			if m.SenderType == "system" && strings.Contains(m.Content, "没有带上技能 brand-kit") {
+				n++
+			}
+		}
+		return n
+	}
+	cmd := k.send("排个版", nil, nil)
+	k.wantIn(cmd.PrefixBlock, "写日报时先列产物")
+	k.wantOut(cmd.PrefixBlock, "照模板排版")
+	if aside() != 1 {
+		t.Errorf("the owner was told %d times that a skill is missing, want once", aside())
+	}
+	k.answers(cmd, "排好了")
+	k.answers(k.send("再排一次", nil, nil), "好")
+	if aside() != 1 {
+		t.Errorf("told %d times in the same session", aside())
+	}
+}
+
+// Under a grant the device lays the skills out itself, except what the chosen
+// executor has no use for.
+func TestSkillsAreLaidOutUnderAGrant(t *testing.T) {
+	k := newTalk(t)
+	device := k.h.nodes.conns["nod_test"]
+	device.registered, device.managedCodex, device.managedVersion = true, true, 2
+	for i, s := range []struct {
+		name  string
+		files map[string]string
+	}{{"day-log", nil}, {"brand-kit", map[string]string{"templates/page.md": "页眉"}}} {
+		k.call("POST", "/api/v1/settings/skills", map[string]any{"action": "import", "revision": i * 2, "files": s.files, "markdown": "---\nname: " + s.name + "\ndescription: 说明\n---\n照做"})
+		k.call("POST", "/api/v1/settings/skills", map[string]any{"action": "enable", "revision": i*2 + 1, "name": s.name})
+	}
+	names := func(cmd protocol.DispatchCommandParams) (list []string) {
+		for _, s := range cmd.Skills {
+			list = append(list, s.Name)
+		}
+		return list
+	}
+	cmd := k.send("排个版", nil, nil)
+	if got := names(cmd); len(got) != 2 || cmd.SkillDigest != protocol.SkillDigest(cmd.Skills) {
+		t.Fatalf("Codex got %v", got)
+	}
+	k.answers(cmd, "好")
+	cmd = k.send("排个版", map[string]any{"harness": "cc"}, nil)
+	if got := names(cmd); len(got) != 1 || got[0] != "day-log" || cmd.SkillDigest != protocol.SkillDigest(cmd.Skills) {
+		t.Fatalf("Claude got %v", got)
+	}
+	k.wantOut(cmd.PrefixBlock, "照做")
 }

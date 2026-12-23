@@ -785,6 +785,10 @@ msgstr "CLI default: {0}"
 msgid "coalesce_key（可选）"
 msgstr "coalesce_key (optional)"
 
+#: src/pages/SkillCard.tsx
+msgid "Codex 能用带资源文件的技能"
+msgstr "Codex can use skills with resource files"
+
 #: src/components/TriggerDrawer.tsx
 msgid "cron（定时）"
 msgstr "cron (scheduled)"
@@ -1124,10 +1128,6 @@ msgstr "Temporary chats and standalone missions do not need a project."
 #: src/pages/RepositoryTreeView.tsx
 msgid "主仓"
 msgstr "Main"
-
-#: src/pages/SkillCard.tsx
-msgid "主助理 · Codex 支持说明与文本资源，受管 Claude Code 和 Pi 支持纯文字规程。"
-msgstr "Main assistant · Codex supports instructions and text resources; managed Claude Code and Pi support plain-text procedures only."
 
 #: src/pages/SkillCard.tsx
 msgid "主助理 · 默认人格。群聊不可用。"
@@ -2605,6 +2605,10 @@ msgstr "Loaded on demand, and only for supported private-context requests. Perso
 msgid "只扫描了部分目录"
 msgstr "Only some directories were scanned"
 
+#: src/pages/SkillCard.tsx
+msgid "只能用纯文字的技能"
+msgstr "Can use text-only skills"
+
 #: src/pages/ProfileSources.tsx
 msgid "只读当前设备系统用户的交互记录。排除脚本、子代理、引用与敏感文本。清点仅返回目录标签与计数，选择真实模型时才会传出筛选脱敏的本人发言。"
 msgstr "Reads only interaction records of the current device’s system user. Scripts, subagents, quotes and sensitive text are excluded. The inventory returns only directory labels and counts; filtered, redacted owner messages leave the device only when you choose real models."
@@ -2798,6 +2802,10 @@ msgstr "On"
 msgctxt "按钮"
 msgid "启用"
 msgstr "Turn on"
+
+#: src/pages/SkillCard.tsx
+msgid "启用后，你自己的对话都会带上这份操作说明。带资源文件的只有 Codex 能用。"
+msgstr "Once enabled, your own conversations carry these instructions. Only Codex can use the ones with resource files."
 
 #: src/pages/ExtensionCard.tsx
 msgid "启用扩展"
@@ -5063,10 +5071,6 @@ msgstr "Supports tool mounting"
 #: src/pages/AutomationsPage.tsx
 msgid "支持手机扫码一键建应用、手动 3 步引导及连通性测试；外部文本自动以随机 nonce 包裹防注入。"
 msgstr "Supports one-scan app creation from your phone, a 3-step manual guide and a connection test. External text is wrapped in a random nonce to block injection."
-
-#: src/pages/SkillCard.tsx
-msgid "支持托管 Codex"
-msgstr "Supports hosted Codex"
 
 #: src/pages/TransitionCard.tsx
 msgid "支持托管，暂无执行回执"
@@ -7762,6 +7766,12 @@ msgctxt "导航"
 msgid "设备"
 msgstr "Devices"
 
+#. placeholder {0}: data.nodes.filter((n) => n.managed).length
+#. placeholder {1}: data.nodes.length
+#: src/pages/SkillCard.tsx
+msgid "设备 · {0}/{1} 能用带资源文件的技能"
+msgstr "Devices · {0}/{1} can use skills with resource files"
+
 #. placeholder {0}: i + 1
 #: src/pages/ProjectsPage.tsx
 msgid "设备 {0}"
@@ -7818,12 +7828,6 @@ msgstr "Check name registered on the device"
 #: src/pages/ExtensionCard.tsx
 msgid "设备插件 · 文本处理"
 msgstr "Device plugin · text processing"
-
-#. placeholder {0}: data.nodes.filter((n) => n.managed).length
-#. placeholder {1}: data.nodes.length
-#: src/pages/SkillCard.tsx
-msgid "设备环境 · {0}/{1} 支持隔离"
-msgstr "Device environment · {0}/{1} support isolation"
 
 #: src/pages/CapabilityList.tsx
 #: src/pages/ModelsPage.tsx
@@ -8340,6 +8344,10 @@ msgstr "This turn was cut off"
 msgid "这个对话没有绑定目录。"
 msgstr "This conversation has no folder."
 
+#: src/pages/SkillCard.tsx
+msgid "这个技能带着资源文件，{cannot} 上用不了。派到那里的对话照常进行，只是不带它。"
+msgstr "This skill comes with resource files and cannot be used on {cannot}. Conversations there go on as usual, just without it."
+
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "这个文件改了什么没有列出来。"
 msgstr "What changed in this file is not listed."
@@ -8804,10 +8812,6 @@ msgstr "Needs two different online devices with a usable executor"
 #: src/pages/OverviewPage.tsx
 msgid "需要你"
 msgstr "Needs you"
-
-#: src/pages/SkillCard.tsx
-msgid "需要升级或授权工作区"
-msgstr "Needs an upgrade or an authorized workspace"
 
 #: src/components/chat/threadActivity.ts
 msgid "需要审批"

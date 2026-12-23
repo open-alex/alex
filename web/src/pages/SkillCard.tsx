@@ -84,13 +84,17 @@ export function SkillCard() {
     save.reset();
     setEdit({ action, revision: data.library.revision, item });
   }
+  // Resource files need a device that can lay them out. The rest goes along as text.
+  const cannot = Object.keys(edit?.item?.files ?? {}).length
+    ? (data?.nodes ?? []).filter((n) => !n.managed).map((n) => n.name).join("、")
+    : "";
   const importing = edit?.action === "import" || edit?.action === "replace";
   return (
     <Card>
       <CardHeader
         icon={<Layers className="size-4" />}
         title={t`能力管理`}
-        description={t`主助理 · Codex 支持说明与文本资源，受管 Claude Code 和 Pi 支持纯文字规程。`}
+        description={t`启用后，你自己的对话都会带上这份操作说明。带资源文件的只有 Codex 能用。`}
         action={
           <Button
             size="sm"
@@ -153,7 +157,7 @@ export function SkillCard() {
               </details>
             ))}
             <details className="text-[13px]">
-              <summary className="cursor-pointer">{t`设备环境 · ${data.nodes.filter((n) => n.managed).length}/${data.nodes.length} 支持隔离`}</summary>
+              <summary className="cursor-pointer">{t`设备 · ${data.nodes.filter((n) => n.managed).length}/${data.nodes.length} 能用带资源文件的技能`}</summary>
               <p className={muted}>{t`能力库摘要 ${data.digest.slice(0, 12)}。设备回执表示已完成配置准备，不代表模型调用了技能。`}</p>
               {data.nodes.map((n) => (
                 <div
@@ -163,9 +167,9 @@ export function SkillCard() {
                   <span>{n.name}</span>
                   <span className={muted}>
                     {n.managed
-                      ? t`支持托管 Codex`
+                      ? t`Codex 能用带资源文件的技能`
                       : n.online
-                        ? t`需要升级或授权工作区`
+                        ? t`只能用纯文字的技能`
                         : t`离线`}
                   </span>
                   {n.receipt && (
@@ -407,6 +411,11 @@ export function SkillCard() {
                   <option value="feishu">{t`仅飞书本人私聊`}</option>
                 </select>
               </label>
+            )}
+            {edit?.action === "enable" && cannot && (
+              <p role="note" className="mb-3 text-[13px] text-[var(--ink-2)]">
+                {t`这个技能带着资源文件，${cannot} 上用不了。派到那里的对话照常进行，只是不带它。`}
+              </p>
             )}
             <strong>{edit?.item?.name}</strong>
             <p>{t`主助理 · 默认人格。群聊不可用。`}</p>

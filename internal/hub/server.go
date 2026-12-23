@@ -390,7 +390,7 @@ type SendResult struct {
 	RouteBackend    string             `json:"route_backend,omitempty"`
 	RouteConfidence float64            `json:"route_confidence,omitempty"`
 	StatusText      string             `json:"status_text,omitempty"`
-	Notice          string             `json:"notice,omitempty"` // why the turn runs in a new session
+	Notice          string             `json:"notice,omitempty"` // why the turn runs in a new session, or without a skill
 	Asking          *RouteQuestion     `json:"asking,omitempty"` // Alex does not know what is meant and has done nothing yet
 }
 
@@ -705,10 +705,11 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	}
 	mainAssistant := ag.Name == h.cfg.DefaultAgent && per.ID == ag.DefaultPersonaID
 	extensionOwner := mainAssistant && ownerBrowser
-	skills, digest, err := h.selectSkills(ctx, node.ID, harness, mainAssistant && (ownerDM || ownerBrowser), said)
+	skills, err := h.selectSkills(ctx, node.ID, harness, mainAssistant && (ownerDM || ownerBrowser), said)
 	if err != nil {
 		return SendResult{}, err
 	}
+	ag.SystemPrompt += skills.text
 	if extensionOwner {
 		links, e := h.connections(ctx)
 		if e != nil {
@@ -722,8 +723,8 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 			ag.SystemPrompt += fmt.Sprintf("\n[Alex 本人扩展修订] %d/%d", links.Revision, expr.Revision)
 		}
 	}
-	if digest != "" {
-		ag.SystemPrompt += "\n\n[Alex 托管技能版本] " + digest
+	if skills.digest != "" {
+		ag.SystemPrompt += "\n\n[Alex 托管技能版本] " + skills.digest
 	}
 	if priorSess != nil && fresh == "" && priorSess.PrefixHash != "" && priorSess.PrefixHash != FreezePrefix(priorSess.ID, ag.SystemPrompt, personaStyle(per)).PrefixHash {
 		fresh = say.T("全局指令、角色或技能和上一轮不同")
@@ -877,10 +878,11 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	if priorSess != nil && sess.CLISessionRef == "" {
 		note, notice, err = handOver(ctx, h, handoff{thread: th, from: *priorSess, to: sess, said: words[0].ID, why: fresh, clean: clean,
 			allowed: owner && th.AgentID == ag.ID && th.PersonaID == per.ID, private: privateContext})
-		if err != nil {
-			h.releaseWorkdir(sess.ID)
-			return SendResult{}, err
-		}
+	}
+	aside, e := tellAside(ctx, h, th, sess.ID, skills.aside)
+	if err = cmp.Or(err, e); err != nil {
+		h.releaseWorkdir(sess.ID)
+		return SendResult{}, err
 	}
 	// A resumed CLI already has the transcript. Queue state, global alerts,
 	// message echoes and unmodified personal data do not belong in a turn.
@@ -908,7 +910,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 		}
 	}
 	dispatch := protocol.DispatchCommandParams{
-		Skills: skills, SkillDigest: digest, SkillScope: said,
+		Skills: skills.list, SkillDigest: skills.digest, SkillScope: said,
 		ChatNetwork:    chatNetwork,
 		CommandID:      domain.NewID("cmd"),
 		SessionID:      sess.ID,
@@ -946,7 +948,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 		NodeID:       node.ID,
 		Dispatch:     dispatch,
 	}
-	if err := h.queueTurn(ctx, turn, th.MissionID, inputMsg, req, external || privateContext != "" || note != "" || rules != "" || len(skills) > 0); err != nil {
+	if err := h.queueTurn(ctx, turn, th.MissionID, inputMsg, req, external || privateContext != "" || note != "" || rules != "" || skills.text != "" || len(skills.list) > 0); err != nil {
 		closeUnsent(ctx, h, turn, err)
 		return SendResult{}, err
 	}
@@ -976,7 +978,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 		FallbackUsed: fallbackUsed,
 		WorktreeMode: wtMode,
 		PrefixHash:   snap.PrefixHash,
-		Notice:       notice,
+		Notice:       strings.TrimSpace(notice + "\n\n" + aside),
 	}
 	acquired, qPos := h.slots.TryAcquire(turn)
 	if !acquired {
