@@ -88,6 +88,7 @@ type FeishuTurnCardOptions struct {
 	WebBaseURL      string
 	Brand           string
 	LinkOpenMode    string
+	Again           int // tells it from the cards its message had before
 }
 
 // FeishuCardLinkOptions controls AppLink wrapping for links rendered inside Feishu cards.

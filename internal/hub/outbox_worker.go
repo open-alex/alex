@@ -224,6 +224,10 @@ func (w *OutboxWorker) DrainOnce(ctx context.Context) (OutboxDrainStats, error) 
 			continue
 		}
 
+		key := entry.IdempotencyKey
+		if payload.Shown.Again > 0 && key != "" {
+			key += fmt.Sprint(":", payload.Shown.Again)
+		}
 		now := w.now()
 		w.mu.Lock()
 		if w.inFlight[entry.ID] {
@@ -231,7 +235,7 @@ func (w *OutboxWorker) DrainOnce(ctx context.Context) (OutboxDrainStats, error) 
 			stats.Skipped++
 			continue
 		}
-		if entry.IdempotencyKey != "" && w.sentKeys[entry.IdempotencyKey] {
+		if key != "" && w.sentKeys[key] {
 			w.mu.Unlock()
 			if updated, _ := w.store.UpdateOutboxStatus(ctx, entry.ID, "sent", entry.RetryCount); updated {
 				stats.Sent++
@@ -254,7 +258,7 @@ func (w *OutboxWorker) DrainOnce(ctx context.Context) (OutboxDrainStats, error) 
 		if settles {
 			sendErr = w.settle(ctx, richCli, entry, payload)
 		} else if ok && strings.TrimSpace(payload.ChatType) != "" {
-			sendErr = richCli.ReplyRichText(ctx, payload.ChatID, payload.ReplyTo, payload.ChatType, payload.Text, entry.IdempotencyKey)
+			sendErr = richCli.ReplyRichText(ctx, payload.ChatID, payload.ReplyTo, payload.ChatType, payload.Text, key)
 		} else {
 			sendErr = client.ReplyMessage(ctx, payload.ChatID, payload.ReplyTo, payload.Text)
 		}
@@ -266,8 +270,8 @@ func (w *OutboxWorker) DrainOnce(ctx context.Context) (OutboxDrainStats, error) 
 			return stats, ctx.Err()
 		}
 		if sendErr == nil {
-			if entry.IdempotencyKey != "" {
-				w.sentKeys[entry.IdempotencyKey] = true
+			if key != "" {
+				w.sentKeys[key] = true
 			}
 			delete(w.nextAttempt, entry.ID)
 			w.mu.Unlock()

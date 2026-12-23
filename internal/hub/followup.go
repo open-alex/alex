@@ -493,12 +493,14 @@ func answerLater(ctx context.Context, h *Hub, req SendRequest, res SendResult) {
 		return
 	}
 	key := "feishu-reply-" + req.ExternalMsgID
+	again := 0
 	row, err := h.store.OutboxByKey(ctx, key)
 	if errors.Is(err, sql.ErrNoRows) { // the "retry" button of a card has no message of its own
 		payload, _ := json.Marshal(req.feishuRoute)
 		row, err = h.store.CreateOutbox(ctx, domain.OutboxEntry{Channel: "feishu", IdempotencyKey: key, PayloadJSON: string(payload)})
 	} else if err == nil {
-		err = h.store.ReopenOutbox(ctx, row.ID)
+		h.feishuLive.lastWords(ctx, row.ID)
+		again, err = h.store.ReopenOutbox(ctx, row.ID)
 	}
 	cfg, e := readFeishuConfig(ctx, h)
 	if err = cmp.Or(err, e); err != nil {
@@ -507,7 +509,7 @@ func answerLater(ctx context.Context, h *Hub, req SendRequest, res SendResult) {
 	}
 	r := replyTo(ctx, h, *req.feishuRoute)
 	// That it waits went out under the plain key, and Feishu sends each key once.
-	r.id, r.key = row.ID, key+":"+string(domain.NewID("later"))
+	r.id, r.key, r.route.Shown.Again = row.ID, key+":"+string(domain.NewID("later")), again
 	r.answer(ctx, cfg, res)
 }
 

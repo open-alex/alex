@@ -1,7 +1,6 @@
 package hub
 
 import (
-	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -58,17 +57,13 @@ func (m *mockFeishuOpenAPI) shows(card string) string {
 }
 
 // How often a text reached Feishu under a message, as a new one or in its card.
-// What is sent twice under one number shows there once.
-func timesTold(m *mockFeishuOpenAPI, text string) int {
-	told := map[string]bool{}
-	for i, c := range m.snapshotCalls() {
-		if (strings.HasSuffix(c.Path, "/reply") || c.Method == http.MethodPut || c.Method == http.MethodPatch || c.Path == "/open-apis/im/v1/messages") && strings.Contains(cardWords(c.Body), text) {
-			var sent struct{ UUID string }
-			_ = json.Unmarshal([]byte(c.Body), &sent)
-			told[cmp.Or(sent.UUID, fmt.Sprint(i))] = true
+func timesTold(m *mockFeishuOpenAPI, text string) (n int) {
+	for _, c := range m.snapshotCalls() {
+		if !c.Known && (strings.HasSuffix(c.Path, "/reply") || c.Method == http.MethodPut || c.Method == http.MethodPatch || c.Path == "/open-apis/im/v1/messages") && strings.Contains(cardWords(c.Body), text) {
+			n++
 		}
 	}
-	return len(told)
+	return n
 }
 
 func pendingRows(t *testing.T, h *Hub) []domain.OutboxEntry {

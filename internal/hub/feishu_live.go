@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -159,8 +160,13 @@ func (m *feishuLiveManager) StartTurn(ctx context.Context, client FeishuRichClie
 
 func (m *feishuLiveManager) newTurn(ctx context.Context, client FeishuRichClient, res SendResult, target FeishuReplyTarget, showProcess bool, outboxID domain.OutboxID) *feishuLiveTurn {
 	var mark string // left there when the message was first answered with a question
-	_ = m.hub.store.Reader().QueryRowContext(ctx, `SELECT coalesce(json_extract(payload_json,'$.shown.reaction'),'') FROM outbox WHERE id=?`, outboxID).Scan(&mark)
+	var again int
+	_ = m.hub.store.Reader().QueryRowContext(ctx, `SELECT coalesce(json_extract(payload_json,'$.shown.reaction'),''), coalesce(json_extract(payload_json,'$.shown.again'),0) FROM outbox WHERE id=?`, outboxID).Scan(&mark, &again)
 	m.reactions.keep(target.OriginMessageID, outboxID, mark)
+	seed := cmp.Or(string(outboxID), domain.NewID("fsh"))
+	if again > 0 {
+		seed += fmt.Sprint(":", again)
+	}
 	webURL := ""
 	if !target.Restricted && target.WebBaseURL != "" {
 		webURL = strings.TrimRight(target.WebBaseURL, "/") + "/c/" + string(res.ThreadID)
@@ -176,7 +182,7 @@ func (m *feishuLiveManager) newTurn(ctx context.Context, client FeishuRichClient
 		threadID:    res.ThreadID,
 		sessionID:   res.SessionID,
 		outboxID:    outboxID,
-		seed:        cmp.Or(string(outboxID), domain.NewID("fsh")),
+		seed:        seed,
 		client:      client,
 		target:      target,
 		showProcess: showProcess,
@@ -197,6 +203,7 @@ func (m *feishuLiveManager) newTurn(ctx context.Context, client FeishuRichClient
 			WebBaseURL:   target.WebBaseURL,
 			Brand:        client.Brand(),
 			LinkOpenMode: target.LinkOpenMode,
+			Again:        again,
 		},
 		openDone: make(chan struct{}),
 		ctx:      turnCtx,
@@ -243,6 +250,23 @@ func (m *feishuLiveManager) cardOf(row domain.OutboxID) *feishuLiveTurn {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.unfinished(func(t *feishuLiveTurn) bool { return row != "" && t.outboxID == row })
+}
+
+// lastWords waits until the card of a message that is over has said so. It would
+// otherwise close the row for whatever comes next.
+func (m *feishuLiveManager) lastWords(ctx context.Context, row domain.OutboxID) {
+	m.mu.Lock()
+	i := slices.IndexFunc(m.turns, func(t *feishuLiveTurn) bool { return t.outboxID == row && t.over() })
+	if i < 0 {
+		m.mu.Unlock()
+		return
+	}
+	said := m.turns[i].ctx
+	m.mu.Unlock()
+	select {
+	case <-said.Done():
+	case <-ctx.Done():
+	}
 }
 
 // letGo keeps the card of a message from taking what a session says from here on.

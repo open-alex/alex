@@ -1,7 +1,9 @@
 package hub
 
 import (
+	"net/http"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -39,6 +41,24 @@ func (d *refusedDesk) busy(on bool) {
 	if d.mac.full = nil; on {
 		d.mac.full = &protocol.WireError{Code: protocol.CodeBusy, Message: "session busy or node stopping"}
 	}
+}
+
+// withoutClaude takes Claude Code away from the device until back is called.
+func (d *refusedDesk) withoutClaude() (back func()) {
+	d.Helper()
+	node, err := d.h.store.GetNode(d.Context(), d.mac.id)
+	if err != nil {
+		d.Fatal(err)
+	}
+	runs := func(list []domain.NodeHarness) {
+		node.Harnesses = list
+		if err := d.h.store.UpsertNode(d.Context(), node); err != nil {
+			d.Fatal(err)
+		}
+	}
+	all := node.Harnesses
+	runs(all[:1])
+	return func() { runs(all) }
 }
 
 func (d *refusedDesk) says(id, text string) { tellFeishu(d.T, d.h, id, text+" #"+string(d.thread)) }
@@ -193,22 +213,11 @@ func TestAFeishuSentenceKeepsItsCardUntilItIsAnswered(t *testing.T) {
 		"given back, and another with it": func(d *refusedDesk) int {
 			d.turnedAway()
 			d.busy(false)
-			node, err := d.h.store.GetNode(d.Context(), d.mac.id)
-			if err != nil {
-				d.Fatal(err)
-			}
-			runs := func(list []domain.NodeHarness) {
-				node.Harnesses = list
-				if err := d.h.store.UpsertNode(d.Context(), node); err != nil {
-					d.Fatal(err)
-				}
-			}
-			all := node.Harnesses
-			runs(all[:1]) // Claude is gone from the device
+			back := d.withoutClaude()
 			d.says("om_c", "再加一章")
 			d.reads("om_b", "", "没有送到")
 			d.reads("om_c", "DONE", "没有送到")
-			runs(all) // it is back, and the first one goes out after all
+			back() // the first one goes out after all
 			d.followup("POST", "/resend")
 			d.mac.answers(d.mac.dispatched(3), "标题改短了")
 			d.reads("om_b", "DONE", "标题改短了")
@@ -310,6 +319,96 @@ func TestASentenceFromAGroupThatWasTurnedAwayIsAnsweredThere(t *testing.T) {
 	flushAll(t, h)
 	mac.answers(mac.dispatched(2), "下午三点")
 	d.reads("om_g", "DONE", "下午三点")
+}
+
+// The owner sends it after all while Feishu is still being told that it is not sent.
+func TestASentenceSentAfterAllIsAnsweredAfterItsLastWords(t *testing.T) {
+	d := newRefusedDesk(t, false, true)
+	d.mac.dispatched(1)
+	d.waits("om_a")
+	d.busy(false)
+	back := d.withoutClaude()
+	var first sync.Once
+	telling, told := make(chan struct{}), make(chan struct{})
+	d.mock.mu.Lock()
+	d.mock.onSendInteractive = func(string) { first.Do(func() { close(telling); <-told }) }
+	d.mock.mu.Unlock()
+	flushAll(t, d.h)
+	<-telling
+	back()
+	sent := make(chan int)
+	go func() {
+		sent <- webCall(t, d.h, "POST", "/api/v1/followups/"+waitingIn(t, d.h, d.thread)[0].ID+"/resend", nil, nil).Code
+	}()
+	d.mac.answers(d.mac.dispatched(2), "手册分三章")
+	time.Sleep(100 * time.Millisecond)
+	close(told)
+	if code := <-sent; code != 200 {
+		t.Fatal(code)
+	}
+	d.reads("om_a", "DONE", "手册分三章")
+	waitForCondition(t, 3*time.Second, func() bool { return !d.h.feishuLive.holds(d.row("om_a")) && len(pendingRows(t, d.h)) == 0 }, "the message to be settled")
+	d.reads("om_a", "DONE", "手册分三章")
+}
+
+// What does not get through at once is sent again, and not under the number of
+// what the message was told first.
+func TestThatASentenceIsNotSentIsToldOnceFeishuListens(t *testing.T) {
+	d := newRefusedDesk(t, false, false)
+	first := d.mac.dispatched(1)
+	d.says("om_b", "把标题改短")
+	d.reads("om_b", "DONE", "等它做完就发")
+	d.withoutClaude()
+	refuse := func(code int) {
+		d.mock.mu.Lock()
+		defer d.mock.mu.Unlock()
+		d.mock.replyErrByMsgID["om_b"], d.mock.createFail = code, code != 0
+	}
+	refuse(230013)
+	d.mac.answers(first, "手册分三章")
+	waitForCondition(t, 5*time.Second, func() bool {
+		row, err := d.h.store.OutboxByKey(t.Context(), "feishu-reply-om_b")
+		return err == nil && row.Status == "pending" && strings.Contains(row.PayloadJSON, "没有送到")
+	}, "the words to be kept")
+	refuse(0)
+	refused := cardsUnder(d.mock, "om_b")
+	if rows := pendingRows(t, d.h); len(rows) != 0 || cardsUnder(d.mock, "om_b") != refused+1 {
+		t.Fatalf("%+v, and under the message:\n%s", rows, d.mock.under("om_b"))
+	}
+}
+
+// Feishu and the outbox worker both leave out what they have seen under a number.
+func TestTheWorkerSendsWhatARowSaysTheSecondTime(t *testing.T) {
+	mock := newMockFeishuOpenAPI(t)
+	h, _ := setupFeishuLiveHub(t, mock, true)
+	row, err := h.store.CreateOutbox(t.Context(), domain.OutboxEntry{Channel: "feishu", IdempotencyKey: "feishu-reply-om_a", PayloadJSON: `{"inbound":true,"chat_id":"oc_dm","chat_type":"p2p","reply_to":"om_a","text":"等它做完就发"}`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pendingRows(t, h)
+	if _, err = h.store.ReopenOutbox(t.Context(), row.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = h.store.PatchOutbox(t.Context(), row.ID, OutboxPayload{Text: "手册分三章"}); err != nil {
+		t.Fatal(err)
+	}
+	if rows := pendingRows(t, h); len(rows) != 0 || !strings.Contains(mock.under("om_a"), "手册分三章") {
+		t.Fatalf("%+v, and under the message:\n%s", rows, mock.under("om_a"))
+	}
+}
+
+// Another hand left the mark, so its emoji is not known here.
+func TestAMessageThatIsNotAnsweredLosesItsMark(t *testing.T) {
+	mock := newMockFeishuOpenAPI(t)
+	h, client := setupFeishuLiveHub(t, mock, true)
+	h.feishuLive.reactions.keep("om_a", "", "rx_9")
+	h.feishuLive.reactions.SetState(t.Context(), client, "om_a", FeishuReactionStopped)
+	for _, c := range mock.snapshotCalls() {
+		if c.Method == http.MethodDelete && strings.HasSuffix(c.Path, "/messages/om_a/reactions/rx_9") {
+			return
+		}
+	}
+	t.Fatal("it is still there")
 }
 
 // Whoever shows a message a second time goes on with the card it has.

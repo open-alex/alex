@@ -159,8 +159,9 @@ func followPicked(ctx context.Context, h *Hub, req SendRequest, res SendResult) 
 	cfg, err := readFeishuConfig(ctx, h)
 	key := "feishu-reply-" + req.ExternalMsgID
 	row, e := h.store.OutboxByKey(ctx, key)
+	again := 0
 	if err = cmp.Or(err, e); err == nil {
-		err = h.store.ReopenOutbox(ctx, row.ID)
+		again, err = h.store.ReopenOutbox(ctx, row.ID)
 	}
 	if err != nil {
 		feishuLog("消息 %s 选好了，但接不上原来的回复: %v", req.feishuRoute.ReplyTo, err)
@@ -168,7 +169,7 @@ func followPicked(ctx context.Context, h *Hub, req SendRequest, res SendResult) 
 	}
 	r := replyTo(ctx, h, *req.feishuRoute)
 	// The question went out under the plain key, and Feishu sends each key once.
-	r.id, r.key = row.ID, key+":picked"
+	r.id, r.key, r.route.Shown.Again = row.ID, key+":picked", again
 	r.answer(ctx, cfg, res)
 }
 
