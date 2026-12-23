@@ -84,7 +84,11 @@ func codexEdit(changes any) map[string]any {
 	if len(list) == 0 {
 		return nil
 	}
-	return map[string]any{"path": strings.Join(paths, "\n"), "diff": strings.Join(diffs, "\n\n")}
+	key := "path"
+	if len(paths) == 1 && !strings.Contains(paths[0], " -> ") {
+		key = "file_path" // the title then has room for the name of the file
+	}
+	return map[string]any{key: strings.Join(paths, "\n"), "diff": strings.Join(diffs, "\n\n")}
 }
 
 func (cs *codexSession) sendRPC(msg map[string]any) error {
