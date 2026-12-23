@@ -1237,7 +1237,6 @@
   "项目策略已变化，请核对收尾范围。": "The project’s policy has changed. Check how far it may go.",
   "项目读取失败": "The project could not be read",
   "预算保护已暂停执行，请先在可观测页检查预算": "The budget guard has paused all runs. Check the budget under Usage & health first",
-  "预算保护已暂停自动派发": "The budget guard has paused automatic dispatch",
   "预算或设备不可用，本轮未执行": "The budget or the device is unavailable, so this round did not run",
   "额度不足，等待恢复或切换执行器": "Out of quota. Waiting for it to come back or for another executor",
   "飞书一键创建初始化失败: %w": "Creating the Feishu bot could not start: %w",

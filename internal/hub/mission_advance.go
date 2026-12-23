@@ -77,8 +77,8 @@ func (h *Hub) advanceMission(w http.ResponseWriter, r *http.Request, mid domain.
 			return
 		}
 	}
-	if paused, _ := h.IsBudgetPaused(ctx); paused {
-		http.Error(w, say.T("预算保护已暂停自动派发"), http.StatusConflict)
+	if paused, reason := h.IsBudgetPaused(ctx); paused {
+		http.Error(w, errBudgetPaused(reason).Error(), http.StatusConflict)
 		return
 	}
 	node, err := h.nodes.SelectNode(ctx, domain.NodeID(req.Node), req.Harness, nil)
