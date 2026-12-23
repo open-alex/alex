@@ -256,7 +256,6 @@ for (const width of [390, 1440]) {
           })),
         }),
       );
-      await page.goto("/");
       await page.route("**/api/v1/projects", (r) =>
         r.fulfill({ json: projects }),
       );
@@ -276,6 +275,7 @@ for (const width of [390, 1440]) {
           },
         }),
       );
+      await page.goto("/");
       if (width === 390)
         await page.getByRole("button", { name: "更多页面" }).click();
       else await page.getByRole("button", { name: "切换主题" }).click();
