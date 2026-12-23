@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os/exec"
@@ -29,6 +30,7 @@ type codexSession struct {
 	stopping            bool
 	resolvedModel       string
 	pendingReq          map[domain.ApprovalID]json.RawMessage // request ID awaiting decision
+	steers              map[int64]chan error                  // added words Codex has not answered yet
 	hasTotalUsage       bool
 	prevTotalIn         int64
 	prevTotalCached     int64
@@ -137,6 +139,7 @@ func (c *CodexAdapter) StartOrResume(ctx context.Context, req protocol.AdapterSt
 		stdin:         stdin,
 		resolvedModel: req.Model,
 		pendingReq:    make(map[domain.ApprovalID]json.RawMessage),
+		steers:        make(map[int64]chan error),
 	}
 	c.mu.Lock()
 	c.sessions[req.SessionID] = cs
@@ -329,7 +332,20 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 
 		// Handle response to thread/start or thread/resume.
 		if method == "" {
-			if rpcErr, ok := msg["error"].(map[string]any); ok {
+			rpcErr, refused := msg["error"].(map[string]any)
+			c.mu.Lock()
+			answer, added := cs.steers[int64FromAny(msg["id"])]
+			delete(cs.steers, int64FromAny(msg["id"]))
+			c.mu.Unlock()
+			if added { // about those words only, the turn goes on
+				var err error
+				if refused {
+					err = fmt.Errorf("codex: %v", rpcErr["message"])
+				}
+				answer <- err
+				continue
+			}
+			if refused {
 				c.mu.Lock()
 				stopping, opened := cs.stopping, cs.threadID != ""
 				if cs.requested != 0 && int64FromAny(msg["id"]) == cs.requested {
@@ -531,36 +547,45 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 	if c.sessions[req.SessionID] == cs {
 		delete(c.sessions, req.SessionID)
 	}
+	for _, answer := range cs.steers {
+		answer <- errors.New("codex ended before it took the words in")
+	}
 	c.mu.Unlock()
 	for _, ev := range end {
 		c.emit(ev)
 	}
 }
 
-func (c *CodexAdapter) activeTurn(sessionID domain.SessionID) (*codexSession, string, string) {
+// Steer returns once Codex has said whether it takes the words in.
+func (c *CodexAdapter) Steer(ctx context.Context, sessionID domain.SessionID, prompt string) error {
+	id, answer := c.seq.Add(1), make(chan error, 1)
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	if cs := c.sessions[sessionID]; cs != nil && cs.threadID != "" && cs.turnID != "" {
-		return cs, cs.threadID, cs.turnID
-	}
-	return nil, "", ""
-}
-
-func (c *CodexAdapter) Steer(_ context.Context, sessionID domain.SessionID, prompt string) error {
-	cs, thread, turn := c.activeTurn(sessionID)
-	if cs == nil {
+	cs := c.sessions[sessionID]
+	if cs == nil || cs.threadID == "" || cs.turnID == "" {
+		c.mu.Unlock()
 		return fmt.Errorf("codex active turn not found for %s", sessionID)
 	}
-	return cs.sendRPC(map[string]any{
+	thread, turn := cs.threadID, cs.turnID
+	cs.steers[id] = answer
+	c.mu.Unlock()
+	if err := cs.sendRPC(map[string]any{
 		"jsonrpc": "2.0",
-		"id":      c.seq.Add(1),
+		"id":      id,
 		"method":  "turn/steer",
 		"params": map[string]any{
 			"threadId":       thread,
 			"expectedTurnId": turn,
 			"input":          []map[string]any{{"type": "text", "text": prompt}},
 		},
-	})
+	}); err != nil {
+		return err
+	}
+	select {
+	case err := <-answer:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // Interrupt asks Codex to end the turn, so that its session records why, and
