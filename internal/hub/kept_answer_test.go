@@ -87,7 +87,7 @@ func TestFeishuKeepsTheAnswerFromBeforeATakeover(t *testing.T) {
 				}
 				tellFeishu(t, h, "om_a", "整理值班手册")
 				cmd := mac.dispatched(1)
-				waitForCondition(t, 3*time.Second, func() bool { return mock.mark("om_a") == "OnIt" && (!shows || keepsCard(t, h, "om_a")) }, "the work to show")
+				waitForCondition(t, 3*time.Second, func() bool { return keepsMark(t, h, "om_a") && (!shows || keepsCard(t, h, "om_a")) }, "the work to show")
 				mac.event(cmd.SessionID, protocol.EventAssistantDelta, ending(cmd, map[string]any{"text": first}))
 				mac.event(cmd.SessionID, protocol.EventAssistantMessage, ending(cmd, map[string]any{"text": first}))
 				mac.event(cmd.SessionID, protocol.EventSessionError, ending(cmd, map[string]any{"error_class": domain.ErrRateLimit, "message": "429"}))
@@ -160,7 +160,7 @@ func TestTheAnswerIsThereBeforeTheHelpersAreDone(t *testing.T) {
 				showProcess(t, h, shows)
 				res := tellFeishu(t, h, "om_a", "整理值班手册")
 				cmd := mac.dispatched(1)
-				waitForCondition(t, 3*time.Second, func() bool { return mock.mark("om_a") == "OnIt" && (!shows || keepsCard(t, h, "om_a")) }, "the work to show")
+				waitForCondition(t, 3*time.Second, func() bool { return keepsMark(t, h, "om_a") && (!shows || keepsCard(t, h, "om_a")) }, "the work to show")
 				step := func(id, target string) {
 					mac.event(cmd.SessionID, protocol.EventToolStarted, ending(cmd, map[string]any{"id": id, "kind": "command", "tool": "command_execution", "target": target}))
 					mac.event(cmd.SessionID, protocol.EventToolCompleted, ending(cmd, map[string]any{"id": id, "kind": "command", "tool": "command_execution", "target": target, "status": "ok"}))

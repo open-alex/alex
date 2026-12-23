@@ -102,7 +102,7 @@ func TestFeishuAnswersAnAddedWordOnce(t *testing.T) {
 					waitForCondition(t, 3*time.Second, func() bool { return strings.Contains(mock.shows("card_ck_1"), "回在后一句下面") }, "the first card to be closed")
 				}
 				if restarted {
-					waitForCondition(t, 3*time.Second, func() bool { return !shows || keepsCard(t, h, "om_b") }, "the second card")
+					waitForCondition(t, 3*time.Second, func() bool { return keepsMark(t, h, "om_b") && (!shows || keepsCard(t, h, "om_b")) }, "the second card")
 					h = rebootHub(t, h, mac, cmd.SessionID)
 				}
 				mac.answers(cmd, "手册分三章")
@@ -575,7 +575,7 @@ func TestFeishuShowsNoAnswerOfAnotherTurn(t *testing.T) {
 				t.Fatalf("%+v", last)
 			}
 			last := laptop.dispatched(2)
-			waitForCondition(t, 3*time.Second, func() bool { return mock.mark("om_b") == "OnIt" && (!shows || keepsCard(t, h, "om_b")) }, "the work to show")
+			waitForCondition(t, 3*time.Second, func() bool { return keepsMark(t, h, "om_b") && (!shows || keepsCard(t, h, "om_b")) }, "the work to show")
 			mac.connect()
 			mac.answers(first, other)
 			h = rebootHub(t, h, laptop, last.SessionID)
@@ -601,7 +601,7 @@ func TestFeishuShowsNoAnswerOfAnotherTurn(t *testing.T) {
 			res := tellFeishu(t, h, "om_a", "整理值班手册")
 			first := mac.dispatched(1)
 			mac.works(first, "cli-1")
-			waitForCondition(t, 3*time.Second, func() bool { return mock.mark("om_a") == "OnIt" && (!shows || keepsCard(t, h, "om_a")) }, "the work to show")
+			waitForCondition(t, 3*time.Second, func() bool { return keepsMark(t, h, "om_a") && (!shows || keepsCard(t, h, "om_a")) }, "the work to show")
 			h = rebootHub(t, h, mac, first.SessionID)
 			mac.event(first.SessionID, protocol.EventSessionError, ending(first, broken))
 			tell(t, h, res.ThreadID, "附录也看一下", nil)
