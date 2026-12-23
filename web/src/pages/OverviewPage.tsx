@@ -4,6 +4,7 @@ import { missionDisplay, useWorkStatus } from "@/lib/workStatus";
 import { threadActivity, type Activity } from "@/components/chat/threadActivity";
 import { ProgressStrip } from "./ProgressPage";
 import { OwnerNotice } from "@/components/OwnerNotice";
+import { isUnread, Reading, Unread } from "@/components/Unread";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUp, CheckCircle2, Compass, Monitor, ServerOff, Stamp, Target, X } from "lucide-react";
@@ -155,6 +156,7 @@ export function OverviewPage() {
   const slotCap = st?.slot_status.slot_cap ?? 2;
   const nodesOnline = st?.nodes_online ?? 0;
   const noOnlineNodes = !!st && nodesOnline === 0;
+  const channels = [feishuStQ, triggersQ, classifierQ];
   const sending = useIsMutating(SENDING) > 0;
   const canSend = !noOnlineNodes && !!prompt.trim() && !sending;
   // 连按两下时，第二下赶在页面重画之前，canSend 还是旧的，所以发的那一刻再查一次。
@@ -165,21 +167,21 @@ export function OverviewPage() {
   const enabledTriggers = triggers.filter((t) => t.enabled && !t.paused_by_restore).length;
   const pausedRestoreTriggers = triggers.filter((t) => t.paused_by_restore).length;
   const feishuRunning = feishuStQ.data?.running ?? false;
-  const classifier = classifierQ.data?.on ? classifierQ.data.candidates[0]?.model || t`已开启` : t`未开启`;
+  const classifier = !classifierQ.data ? "—" : classifierQ.data.on ? classifierQ.data.candidates[0]?.model || t`已开启` : t`未开启`;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--hairline)] px-5 max-md:px-4">
         <div className="flex min-w-0 items-center gap-2">
           <span className="text-[13.5px] font-semibold">{t`总台`}</span>
-          <Badge size="sm" tone="info" dot={activeSlots > 0} live={activeSlots > 0}>{t`正在做 ${activeSlots}/${slotCap}`}
+          <Badge size="sm" tone="info" dot={activeSlots > 0} live={activeSlots > 0}>{st ? t`正在做 ${activeSlots}/${slotCap}` : t`正在做 —`}
           </Badge>
           <Badge size="sm" className="hidden xl:inline-flex">{t`有缓存读取的记录 ${st?.telemetry.event_count ? reusePct+"%" : "—"}`}</Badge><Badge size="sm" className="hidden sm:inline-flex">{t`分类器: ${classifier}`}</Badge>
         </div>
         <span className="hidden shrink-0 text-[12px] text-[var(--ink-3)] sm:inline">
           {st
-            ? t`${feishuStQ.data?.configured ? (feishuRunning ? t`飞书运行中` : feishuStQ.data?.last_error ? t`飞书异常` : t`飞书已停止`) : t`飞书未接入`} · ${st.nodes_online}/${st.nodes_total} 设备在线`
-            : t`加载中…`}
+            ? t`${!feishuStQ.data ? t`飞书 —` : feishuStQ.data.configured ? (feishuRunning ? t`飞书运行中` : feishuStQ.data?.last_error ? t`飞书异常` : t`飞书已停止`) : t`飞书未接入`} · ${st.nodes_online}/${st.nodes_total} 设备在线`
+            : isUnread(statusQ) ? t`没读到` : t`加载中…`}
         </span>
       </header>
 
@@ -327,10 +329,10 @@ export function OverviewPage() {
                   action={<Link href="/c" className="text-[12px] text-[var(--working-fg)] no-underline hover:underline">{t`全部对话`}</Link>}
                 />
                 <CardContent>
-                  {threadsQ.isLoading ? (
-                    <div className="flex items-center gap-2 py-2 text-[var(--ink-3)]"><Spinner size={14} />{" "}{t`加载中…`}</div>
+                  {!threadsQ.data ? (
+                    <Reading of={threadsQ} />
                   ) : threads.length === 0 ? (
-                    <EmptyState bare title={t`还没有会话`} text={t`在下方输入框发送第一条任务，或先启动设备。`} />
+                    <EmptyState bare title={t`还没有对话`} text={t`在下方输入框发送第一条任务，或先启动设备。`} />
                   ) : (
                     <div className="flex flex-col divide-y divide-[var(--hairline)]">
                       {threads.slice(0, 8).map((th) => {
@@ -388,6 +390,7 @@ export function OverviewPage() {
                 />
                 <CardContent>
                   <div className="flex flex-col gap-2.5 text-[12.5px]">
+                    {channels.some(isUnread) && <Unread of={channels} />}
                     <Link href="/channels" className="flex items-center justify-between gap-2 no-underline hover:opacity-85">
                       <span className="flex items-center gap-2 text-[var(--ink-2)]">
                         <ChannelLogo channel="feishu" size="sm" variant="tile" />
@@ -398,13 +401,13 @@ export function OverviewPage() {
                         tone={feishuRunning ? "success" : feishuStQ.data?.last_error ? "danger" : "neutral"}
                         dot
                       >
-                        {feishuRunning ? t`运行中` : feishuStQ.data?.last_error ? t`异常` : feishuStQ.data?.configured ? t`已停止` : t`未接入`}
+                        {!feishuStQ.data ? "—" : feishuRunning ? t`运行中` : feishuStQ.data?.last_error ? t`异常` : feishuStQ.data?.configured ? t`已停止` : t`未接入`}
                       </Badge>
                     </Link>
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[var(--ink-2)]">{t`活跃触发器`}</span>
                       <span className="font-mono text-[12px] tabular-nums text-[var(--ink-3)]">
-                        {t`${enabledTriggers} 启用${pausedRestoreTriggers > 0 ? t` · ${pausedRestoreTriggers} 待恢复` : ""}`}
+                        {triggersQ.data ? t`${enabledTriggers} 启用${pausedRestoreTriggers > 0 ? t` · ${pausedRestoreTriggers} 待恢复` : ""}` : "—"}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2">
@@ -421,7 +424,9 @@ export function OverviewPage() {
                   action={<Link href="/nodes" className="text-[12px] text-[var(--working-fg)] no-underline hover:underline">{t`管理`}</Link>}
                 />
                 <CardContent>
-                  {nodes.length === 0 ? (
+                  {!nodesQ.data ? (
+                    <Reading of={nodesQ} />
+                  ) : nodes.length === 0 ? (
                     <div className="text-[12.5px] text-[var(--ink-3)]">{t`尚未配对任何设备。`}</div>
                   ) : (
                     <div className="flex flex-col gap-3">
@@ -479,7 +484,9 @@ export function OverviewPage() {
                   action={<Link href="/missions" className="text-[12px] text-[var(--working-fg)] no-underline hover:underline">{t`详情`}</Link>}
                 />
                 <CardContent>
-                  {missions.length === 0 ? (
+                  {!missionsQ.data ? (
+                    <Reading of={missionsQ} />
+                  ) : missions.length === 0 ? (
                     <div className="text-[12.5px] text-[var(--ink-3)]">{t`没有未完结的事项。`}</div>
                   ) : (
                     <div className="flex flex-col gap-2">

@@ -35,7 +35,7 @@ export function TopologyStage({
   slotActive,
   slotCap,
   feishuRunning = false,
-  feishuConfigured = false,
+  feishuConfigured,
   feishuError = false,
 }: Props) {
   const [open, setOpen] = useState(true);
@@ -57,7 +57,7 @@ export function TopologyStage({
       ? t`连接异常`
       : feishuConfigured
         ? t`已停止`
-        : t`未接入`;
+        : feishuConfigured === false ? t`未接入` : "—";
 
   const ingressItems = [
     { key: "web", label: "Web ADE", sub: t`本机控制台`, active: true, error: false },

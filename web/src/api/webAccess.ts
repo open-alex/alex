@@ -64,8 +64,15 @@ export function observeAccess(onChange: NonNullable<typeof listener>) {
   };
 }
 
-/** 实时更新重连前先问一次。登录过期时顶部会写明，调用方就别再连了。 */
-export async function checkLogin(): Promise<"ok" | "expired" | "down"> {
+let asking: ReturnType<typeof askLogin> | undefined;
+
+/** 实时更新重连前先问一次。登录过期时顶部会写明，调用方就别再连了。同时来问的只问一次。 */
+export const checkLogin = () => (asking ??= askLogin().finally(() => (asking = undefined)));
+
+/** 已经知道登录过期了。 */
+export const loginExpired = () => !!access?.expired;
+
+async function askLogin(): Promise<"ok" | "expired" | "down"> {
   let value: Access;
   try {
     const res = await ask(undefined, AbortSignal.timeout(10_000));
@@ -137,6 +144,7 @@ export async function hubRequest(path: string, init: RequestInit = {}) {
     headers.set("X-Alex-Web", "1");
     init = { ...init, headers };
   }
+  const expired = loginExpired();
   const response = await fetch(path, {
     ...init,
     ...(identity && {
@@ -155,10 +163,13 @@ export async function hubRequest(path: string, init: RequestInit = {}) {
   ) {
     throw needsLogin(!!identity);
   }
+  // 实时更新还连着时，过期是在这里先发现的。别处重新登录过，下一次读到就收回。
+  if (response.ok && expired) void checkLogin();
   if (
     response.status === 401 &&
     response.headers.get("X-Alex-Access") === "session-expired"
   ) {
+    if (access?.owner_session && !loginExpired()) void checkLogin();
     throw new Error(t`登录已过期。请刷新页面登录，未重新发送操作。`);
   }
   return response;

@@ -1,6 +1,6 @@
 import { followLanguage } from "@/i18n";
 import { t } from "@lingui/core/macro";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
   BarChart3,
@@ -146,6 +146,14 @@ export function Shell({ children }: { children: ReactNode }) {
   }, []);
 
   const statusQ = useQuery({ queryKey: ["status"], queryFn: api.status, refetchInterval: 10000 });
+  const qc = useQueryClient();
+  const lost = statusQ.isError;
+  const wasLost = useRef(false);
+  useEffect(() => {
+    // Live updates may take up to half a minute more to connect. What happened meanwhile must not wait for them.
+    if (wasLost.current && !lost) void qc.invalidateQueries();
+    wasLost.current = lost;
+  }, [lost, qc]);
   const config = statusQ.data?.runtime_config;
   useEffect(() => { if (config) followLanguage(config.language ?? "zh"); }, [config]);
   const approvalsQ = useQuery({ queryKey: ["approvals", "pending"], queryFn: () => api.approvals("pending"), refetchInterval: 10000 });
@@ -184,7 +192,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const todayCost = usageTotals?.total_cost_usd ?? 0;
   const compactUsageLine = todayTokens > 0
     ? `${formatCompactTokens(todayTokens)}${usageTotals?.input_tokens ? t` · ${cachePct}% 缓存` : " tok"}`
-    : "0 tok";
+    : usageQ.data ? "0 tok" : "—";
 
   return (
     <div className="flex h-dvh w-full overflow-hidden bg-[var(--canvas)] text-[var(--ink)]">
@@ -349,7 +357,7 @@ export function Shell({ children }: { children: ReactNode }) {
                   className="size-1.5 shrink-0 rounded-full"
                   style={{ background: nodesOnline > 0 ? "var(--success)" : "var(--ink-3)" }}
                 />
-                <span className="truncate tabular-nums">{t`设备 ${nodesOnline}/${nodesTotal}`}</span>
+                <span className="truncate tabular-nums">{statusQ.data ? t`设备 ${nodesOnline}/${nodesTotal}` : t`设备 —`}</span>
               </Link>
 {feishuQ.data?.configured && <>
               <span aria-hidden="true" className="opacity-45">·</span>
@@ -449,7 +457,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
       {/* Main seamless full-bleed workspace (zero margin/radius/border/shadow) */}
       <main className="flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--surface)] pb-14 md:pb-0">
-        <RemoteAccess />
+        <RemoteAccess lost={lost} readAt={statusQ.dataUpdatedAt} />
         {children}
       </main>
 

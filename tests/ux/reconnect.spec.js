@@ -381,6 +381,8 @@ const savedDrafts = (page) => page.evaluate(() => Object.keys(sessionStorage).fi
 test("登录其实已经过期，点退出登录也能回到登录页，没发的字清掉", async ({ page, site }) => {
   await chat(page, site, "退出前的一句");
   await box(page).fill("还没发的私密草稿");
+  // 页面还没来得及发现过期。发现了按钮就是“重新登录”，字要留着。
+  await page.route(site.origin + ACCESS, (r) => r.abort());
   site.expire();
   await button(page, "退出登录").click();
   await expect(page.getByLabel("访问令牌")).toBeVisible();
@@ -418,4 +420,92 @@ test("在设置的技能一栏登录过期，重新登录后还在这一栏", as
   await login(page, site);
   await expect(page).toHaveURL(skills);
   await expect(button(page, "导入技能")).toBeVisible();
+});
+
+const lost = (page) => page.locator("[data-connection-lost]");
+
+for (const width of [390, 1440]) {
+  test(width + "px 首页开着时断开，顶部写明下面是几点的内容，接上自己消失，断开那会儿的事也补上", async ({ page, site }) => {
+    test.setTimeout(90000);
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto(site.origin + "/");
+    await login(page, site);
+    await site.say("", "先记一句");
+    const row = (text) => page.locator('main a[href^="/c/thr_"]').filter({ hasText: text });
+    await expect(row("先记一句")).toBeVisible();
+    await waitLive(site);
+    await expect(lost(page)).toHaveCount(0);
+    const before = await page.locator("[data-remote-access]").boundingBox();
+
+    await site.stop();
+    await expect(lost(page)).toHaveText(/^连不上 Alex，下面是 \d\d:\d\d 的内容，正在重连$/, { timeout: 15000 });
+    await expect(row("先记一句")).toBeVisible();
+    expect((await page.locator("[data-remote-access]").boundingBox()).height, "提示就在登录条里，下面的内容不跳").toBe(before.height);
+    await expect(button(page, "退出登录")).toBeHidden();
+    await shot(page, "lost-" + width);
+    // 断着的时候点开别的页，也只说没读到。
+    if (width === 1440) {
+      await page.getByRole("link", { name: "项目", exact: true }).click();
+      await expect(page.locator("main")).toContainText("没读到");
+      await expect(page.locator("main")).not.toContainText("把相关工作放进一个项目");
+      await shot(page, "lost-projects");
+      await page.goBack();
+    }
+
+    await site.start();
+    await site.say("", "断开后电脑上说的");
+    await expect(lost(page)).toHaveCount(0, { timeout: 35000 });
+    await expect(row("断开后电脑上说的")).toBeVisible({ timeout: 35000 });
+    await expect(button(page, "退出登录")).toBeVisible();
+  });
+}
+
+test("手机没信号时一样写明，有信号自己消失", async ({ page, site, context }) => {
+  test.setTimeout(60000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await chat(page, site, "没信号之前的一句");
+  await waitLive(site);
+  await context.setOffline(true);
+  site.cut();
+  await expect(lost(page)).toContainText("连不上 Alex", { timeout: 15000 });
+  await context.setOffline(false);
+  await expect(lost(page)).toHaveCount(0, { timeout: 15000 });
+});
+
+test("登录过期不说成连不上", async ({ page, site }) => {
+  test.setTimeout(60000);
+  await chat(page, site, "过期前的一句");
+  await waitLive(site);
+  site.expire(); // 实时更新还连着，只有读取被拒
+  await expect(page.locator("[data-remote-access]")).toContainText("登录已过期", { timeout: 20000 });
+  await expect(lost(page)).toHaveCount(0);
+});
+
+test("各页读不到时都写没读到，不写成没有，重试能读回来", async ({ page, site }) => {
+  test.setTimeout(120000);
+  await page.goto(site.origin + "/");
+  await login(page, site);
+  await expect(page.getByText("现在的进度")).toBeVisible();
+  const nothing = /暂无|还没有|尚未|当前没有|没有未完结|没有需要|未接入|未开启|找不到|把一次讨论|把相关工作|没有匹配|没有可用|没有人|\b0\/0\b|0 启用|0 触发器|boom/;
+  const api = (url) => url.pathname.startsWith("/api/v1/") && ![LIVE, ACCESS].includes(url.pathname);
+  const wrong = [];
+  for (const path of ["/", "/progress", "/missions", "/projects", "/nodes", "/models", "/repositories", "/channels", "/knowledge", "/telemetry"]) {
+    await page.route(api, (r) => r.fulfill({ status: 500, body: "boom" }));
+    await page.goto(site.origin + path);
+    const retry = page.locator("main").getByRole("button", { name: "重试" });
+    const offered = await retry.first().waitFor({ timeout: 6000 }).then(() => true, () => false);
+    await shot(page, "unread" + path.replace("/", "-"));
+    const text = await page.locator("main").innerText();
+    if (nothing.test(text)) wrong.push(path + " 写成 " + text.match(nothing)[0]);
+    await page.unroute(api);
+    if (!offered) {
+      wrong.push(path + " 没有重试");
+      continue;
+    }
+    await expect(async () => {
+      if (await retry.count()) await retry.first().click({ timeout: 500 });
+      expect(await page.locator("main").innerText()).not.toMatch(/没读到|boom/);
+    }).toPass({ timeout: 10000 });
+  }
+  expect(wrong).toEqual([]);
 });

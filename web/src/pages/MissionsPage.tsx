@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { useRef, useState } from "react";
 import { Link, useParams, useSearch } from "wouter";
+import { isUnread, Unread } from "@/components/Unread";
 import { api, type MissionDetail } from "@/api/client";
 import { DeliveryChecklist } from "@/components/DeliveryChecklist";
 import { useDraftById } from "@/lib/useDraftById";
@@ -215,9 +216,8 @@ export function MissionsPage() {
     <div className="min-w-0 flex-1 overflow-y-auto">
       <div className="workspace">
         <WorkHeader view={id ? "detail" : "list"} listUrl={listUrl} />
-        {list.isError && !list.data ? (
-          <div role="alert">{t`事项列表加载失败。`}<Button onClick={() => void list.refetch()}>{t`重试`}</Button>
-          </div>
+        {isUnread(list) ? (
+          <Unread of={list} />
         ) : list.isLoading ? (
           <p>{t`正在加载…`}</p>
         ) : !missions.length && !id ? (
@@ -249,7 +249,7 @@ export function MissionsPage() {
                 </div>
               </details>
             </div>
-            {detail.isError && !detail.data ? (
+            {isUnread(detail) ? (
               <div role="alert">{t`事项加载失败，请检查链接或选择其他事项。`}{missionList}
                 <Button size="sm" onClick={() => void detail.refetch()}>{t`重试`}</Button>
               </div>

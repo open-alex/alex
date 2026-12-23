@@ -3,6 +3,7 @@ import { t } from "@lingui/core/macro";
 import { WorkHeader } from "./WorkHeader";
 import { workCode } from "@/lib/workStatus";
 import { OwnerNotice } from "@/components/OwnerNotice";
+import { isUnread, Unread } from "@/components/Unread";
 import { WaitContext } from "@/components/WaitContext";
 import {
   waitForMission,
@@ -85,7 +86,8 @@ const date = (v?: string) =>
       })
     : "";
 export function ProgressStrip() {
-  const { data, error } = useProgress();
+  const query = useProgress();
+  const data = query.data;
   return (
     <div
       data-progress-strip
@@ -105,9 +107,9 @@ export function ProgressStrip() {
             </strong>
           </span>
           <span className={"truncate " + small}>
-            {error
-              ? t`读取失败，可重试`
-              : (data?.[id][0]?.title ?? (data ? t`暂无` : t`正在读取…`))}
+            {data
+              ? (data[id][0]?.title ?? t`暂无`)
+              : isUnread(query) ? t`没读到` : t`正在读取…`}
           </span>
         </Link>
       ))}
@@ -159,8 +161,9 @@ export function ProgressPage() {
               {notice}
             </div>
           )}
-          {query.isPending && <p role="status">{t`正在读取进度…`}</p>}
-          {query.isError && (
+          {query.isLoading && <p role="status">{t`正在读取进度…`}</p>}
+          {isUnread(query) && <Unread of={query} />}
+          {query.isError && data && (
             <div role="alert">{t`进度读取失败。`}<Button onClick={() => void query.refetch()}>{t`重试`}</Button>
             </div>
           )}

@@ -7,6 +7,7 @@ import { KnowledgePatrol } from "./KnowledgePatrol";
 import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { BookOpen, ChevronRight, FileText, Plus, Search } from "lucide-react";
+import { isUnread, Unread } from "@/components/Unread";
 import { api, type KnowledgeEntry } from "@/api/client";
 import { Button } from "@/components/affect/button-clean";
 import { Dialog } from "@/components/affect/dialog-clean";
@@ -220,11 +221,8 @@ export function KnowledgePage() {
               {notice}
             </p>
           )}
-          {query.isError ? (
-            <div role="alert">
-              {query.error.message}{" "}
-              <Button variant="secondary" onClick={() => void query.refetch()}>{t`重试`}</Button>
-            </div>
+          {isUnread(query) ? (
+            <Unread of={query} />
           ) : !query.data ? (
             <p>{t`正在加载知识库…`}</p>
           ) : (

@@ -23,6 +23,8 @@ const queryClient = new QueryClient({
     mutations: { networkMode: "always" },
   },
 });
+// 能不能连上 Alex 就看它，没有网络也照问。
+queryClient.setQueryDefaults(["status"], { networkMode: "always" });
 
 export function App() {
   return (

@@ -2,6 +2,7 @@ import { t } from "@lingui/core/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, ChevronRight, Layers, RefreshCw, Search } from "lucide-react";
 import { useMemo, useState } from "react";
+import { isUnread, Unread } from "@/components/Unread";
 import { api, type HarnessUsage, type ModelTier, type NodeInfo } from "@/api/client";
 import { Badge } from "@/components/affect/badge-clean";
 import { Button } from "@/components/affect/button-clean";
@@ -145,7 +146,7 @@ export function ModelsPage() {
       <div className="flex-1 overflow-y-auto px-6 py-5 max-md:px-4">
         <div className="mx-auto flex max-w-[1120px] flex-col gap-5">
           {/* 1. Verdict Banner (Alex AiBanner) */}
-          <div
+          {nodesQ.data && tiersQ.data && <div
             className={`flex flex-wrap items-start justify-between gap-3 rounded-xl border px-4 py-3 text-[13px] ${
               bannerTone === "danger"
                 ? "border-[var(--danger)]/35 bg-[var(--danger-soft)]"
@@ -179,9 +180,11 @@ export function ModelsPage() {
               </div>
             </div>
             {refreshMsg && <Badge size="sm" tone="success" dot>{refreshMsg}</Badge>}
-          </div>
+          </div>}
 
-          {nodesQ.isLoading || tiersQ.isLoading ? (
+          {[nodesQ, tiersQ].some(isUnread) ? (
+            <Unread of={[nodesQ, tiersQ]} />
+          ) : nodesQ.isLoading || tiersQ.isLoading ? (
             <div className="flex items-center gap-2 py-6 text-[var(--ink-3)]">
               <Spinner size={14} />{" "}{t`正在加载设备矩阵与多层模型配置…`}</div>
           ) : (
