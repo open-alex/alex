@@ -69,7 +69,7 @@ export function PermissionCard() {
         <ul className="m-0 flex list-disc flex-col gap-1 pl-4 text-[12.5px] leading-relaxed text-[var(--ink-2)]">
           <li>{t`已有的对话不变。要改哪一条，在它的输入框下面选。`}</li>
           <li>{t`「自动」可能不问你就推送到当前仓库。`}</li>
-          <li>{t`选「完全放开」后，Alex 也不再核对改动，托管项目不会自动检查和交付。`}</li>
+          <li>{t`选「完全放开」后，托管项目不会自动检查和交付。改了哪些文件仍会记下，你在对话里说一声，就检查并提交。`}</li>
           <li>{t`群聊和外人始终只读。限定了目录的设备按它自己的规则来，不能用「完全放开」。`}</li>
         </ul>
 

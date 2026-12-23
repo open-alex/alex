@@ -197,7 +197,7 @@ export function BypassRiskBanner({
       <div className="flex min-w-0 flex-1 items-center gap-2">
         <AlertTriangle className="size-3.5 shrink-0" strokeWidth={1.75} />
         <span className="min-w-0 leading-snug"><Trans>
-          <strong>完全放开：</strong>这条对话改文件、跑命令、联网都不再问你，也不再检查。
+          <strong>完全放开：</strong>这条对话改文件、跑命令、联网都不再问你，也不再检查。托管项目里改了哪些文件仍会记下，说一声就检查并提交。
         </Trans></span>
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-1.5">

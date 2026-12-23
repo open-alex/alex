@@ -707,8 +707,8 @@ msgid "<0>{0}</0> 已换取独立设备凭证，正在建立 WSS 连接并上报
 msgstr "<0>{0}</0> has exchanged for its own device credentials and is opening a WSS connection and reporting executor status…"
 
 #: src/components/chat/PermissionModePicker.tsx
-msgid "<0>完全放开：</0>这条对话改文件、跑命令、联网都不再问你，也不再检查。"
-msgstr "<0>Full access:</0> this conversation changes files, runs commands and goes online without asking or checking."
+msgid "<0>完全放开：</0>这条对话改文件、跑命令、联网都不再问你，也不再检查。托管项目里改了哪些文件仍会记下，说一声就检查并提交。"
+msgstr "<0>Full access:</0> this chat edits files, runs commands and goes online without asking you, and nothing is checked. In hosted projects Alex still notes which files changed; say so to have them checked and committed."
 
 #: src/pages/ChannelsPage.tsx
 msgid "<0>手机端</0>：打开飞书 / Lark App 扫左侧二维码并确认创建。"
@@ -8613,8 +8613,8 @@ msgid "适用端 · {0}"
 msgstr "Works with · {0}"
 
 #: src/pages/PermissionCard.tsx
-msgid "选「完全放开」后，Alex 也不再核对改动，托管项目不会自动检查和交付。"
-msgstr "With Full access Alex no longer reviews changes either. Hosted projects are not checked or delivered automatically."
+msgid "选「完全放开」后，托管项目不会自动检查和交付。改了哪些文件仍会记下，你在对话里说一声，就检查并提交。"
+msgstr "With Full access, hosted projects are not checked and delivered by themselves. Alex still notes which files changed; say so in the chat to have them checked and committed."
 
 #: src/pages/ProjectRepositories.tsx
 msgid "选中建议仓库"
