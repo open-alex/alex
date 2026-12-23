@@ -2,13 +2,19 @@ package hub
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/coder/websocket"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/node"
 	"github.com/open-alex/alex/internal/protocol"
 )
 
@@ -111,5 +117,87 @@ func TestUndoOnAnotherDevice(t *testing.T) {
 	// Nothing is undone that nobody has looked at.
 	if w := webCall(t, h, http.MethodPost, "/api/v1/sessions/ses_far/undo", nil, nil); w.Code != http.StatusBadRequest {
 		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+}
+
+// While a turn writes there, its directory is neither merged nor removed, not
+// even by force.
+func TestTheDirectoryOfARunningTurnStays(t *testing.T) {
+	h := newTestHub(t)
+	h.cfg.HomeDir = t.TempDir()
+	mac := newStopDevice(t, h, "mac")
+	res := chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
+	turn := mac.dispatched(1)
+	here, err := h.store.GetNodeByName(t.Context(), "mac")
+	if err != nil {
+		t.Fatal(err)
+	}
+	here.Labels = map[string]string{"local": "true"}
+	if err := h.store.UpsertNode(t.Context(), here); err != nil {
+		t.Fatal(err)
+	}
+
+	repo := t.TempDir()
+	git := func(dir string, args ...string) {
+		t.Helper()
+		if out, err := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@t"}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	put := func(dir, name, text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git(repo, "init", "-q")
+	put(repo, ".gitignore", "report\n")
+	git(repo, "add", ".")
+	git(repo, "commit", "-qm", "start")
+	own := filepath.Join(h.cfg.HomeDir, "nodes", "local", "worktrees", string(turn.SessionID))
+	if err := node.CreateWorktree(t.Context(), repo, own); err != nil {
+		t.Fatal(err)
+	}
+	j, err := node.OpenJournal(t.Context(), filepath.Join(h.cfg.HomeDir, "nodes", "local", "journal.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = j.RecordWorktree(t.Context(), own, repo, string(turn.SessionID))
+	if err := errors.Join(err, j.Close()); err != nil {
+		t.Fatal(err)
+	}
+	put(own, "手册.md", "写了一半\n")
+	put(own, "report", "only here\n")
+
+	call := func(what string, body map[string]any, code int, want string) {
+		t.Helper()
+		w := webCall(t, h, http.MethodPost, "/api/v1/sessions/"+string(turn.SessionID)+"/worktree/"+what, body, nil)
+		if w.Code != code || !strings.Contains(w.Body.String(), want) {
+			t.Fatalf("%s: %d %s", what, w.Code, w.Body)
+		}
+	}
+	call("merge", nil, http.StatusConflict, "这条对话还在做，先停下它再合并")
+	call("clean", map[string]any{"force": true}, http.StatusConflict, "这条对话还在做，先停下它再清理")
+	mac.done(turn)
+	for !h.AtRest(t.Context(), res.ThreadID) {
+		if t.Context().Err() != nil {
+			t.Fatal("the turn never ended")
+		}
+	}
+
+	// What goes with it is on the page, and the answer names it.
+	call("merge", nil, http.StatusConflict, "report")
+	call("clean", map[string]any{"force": true}, http.StatusConflict, "report")
+	w := webCall(t, h, http.MethodGet, "/api/v1/sessions/"+string(turn.SessionID)+"/worktree/diff", nil, nil)
+	var shown struct {
+		Ignored []string `json:"ignored"`
+		Key     string   `json:"ignored_key"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &shown); err != nil || !slices.Equal(shown.Ignored, []string{"report"}) {
+		t.Fatalf("%s %v", w.Body, err)
+	}
+	call("merge", map[string]any{"agreed": shown.Key}, http.StatusOK, `"cleaned":true`)
+	if b, err := os.ReadFile(filepath.Join(repo, "手册.md")); err != nil || string(b) != "写了一半\n" {
+		t.Fatalf("%q %v", b, err)
 	}
 }

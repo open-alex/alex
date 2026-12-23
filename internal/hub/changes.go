@@ -15,11 +15,15 @@ import (
 // changesOf is what the work of a session changed in the files of its device.
 func changesOf(ctx context.Context, h *Hub, sess domain.Session) (out node.WorktreeDiff, err error) {
 	err = askChanges(ctx, h, sess, protocol.MethodTurnChanges, "", &out)
-	if err != nil {
-		// A directory of its own on this very machine can be read without the device.
-		if rec, e := h.findWorktreeForSession(ctx, sess); e == nil {
-			return node.DiffWorktree(ctx, rec)
+	// A directory of its own on this very machine can be read without the device.
+	if rec, e := h.findWorktreeForSession(ctx, sess); e == nil {
+		if err != nil {
+			out, err = node.DiffWorktree(ctx, rec)
 		}
+		if err == nil {
+			err = out.AddIgnored(ctx)
+		}
+		return out, err
 	}
 	switch {
 	case errors.Is(err, errNodeOffline):

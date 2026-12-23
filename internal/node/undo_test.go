@@ -222,7 +222,7 @@ func TestUndoInADirectoryOfItsOwn(t *testing.T) {
 	}
 
 	// Once the directory is gone, there is nothing to see and nothing to undo.
-	if err := CleanWorktree(t.Context(), WorktreeRecord{RepoRoot: r.repo, WorktreePath: own, JournalPath: filepath.Join(r.d.cfg.NodeDir, "journal.db")}, true); err != nil {
+	if err := CleanWorktree(t.Context(), WorktreeRecord{RepoRoot: r.repo, WorktreePath: own, JournalPath: filepath.Join(r.d.cfg.NodeDir, "journal.db")}, true, ""); err != nil {
 		t.Fatal(err)
 	}
 	if diff := r.wantFiles(); diff.CanUndo {
