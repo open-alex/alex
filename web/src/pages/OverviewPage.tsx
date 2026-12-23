@@ -25,6 +25,8 @@ import { BudgetNotice } from "@/components/BudgetNotice";
 import { RouteQuestions } from "@/components/RouteQuestions";
 import { routedBy } from "@/lib/routes";
 import { SendHint, sendDraft, sendOnEnter, useTextDraft } from "@/lib/composer";
+import { useAttachments } from "@/lib/attachments";
+import { PendingAttachmentChips } from "@/components/chat/MediaAttachments";
 import { NodeState } from "@/components/nodes/NodeVersion";
 import { EMPTY_OVERRIDE, hasComposerOverride, TierComposerBar, type ComposerOverride } from "@/components/TierComposerBar";
 
@@ -65,6 +67,7 @@ export function OverviewPage() {
   const qc = useQueryClient();
   const [, navigate] = useLocation();
   const [prompt, setPrompt] = useTextDraft("home");
+  const files = useAttachments("home");
   const [autoRoute, setAutoRoute] = useState(true);
   const [selectedTierId, setSelectedTierId] = useState("");
   const [override, setOverride] = useState<ComposerOverride>(EMPTY_OVERRIDE);
@@ -118,10 +121,12 @@ export function OverviewPage() {
   const sendMut = useMutation({
     ...SENDING,
     onMutate: () => prompt,
-    mutationFn: () => {
+    mutationFn: async () => {
+      const sent = files.items;
       const overridden = hasComposerOverride(override);
       const payload = {
-        prompt: prompt.trim(),
+        prompt: prompt.trim() || t`请查看附件内容并给出分析。`,
+        asset_ids: files.assetIds.length ? files.assetIds : undefined,
         tier: selectedTierId || undefined,
         node: overridden && override.node ? override.node : undefined,
         harness: overridden && override.harness ? override.harness : undefined,
@@ -129,7 +134,9 @@ export function OverviewPage() {
         effort: overridden && override.effort ? override.effort : undefined,
         permission_mode: permissionMode,
       };
-      return sendDraft("home", [], (external_msg_id) => (autoRoute ? api.intakeSend : api.sendChat)({ ...payload, external_msg_id }));
+      const res = await sendDraft("home", files.assetIds, (external_msg_id) => (autoRoute ? api.intakeSend : api.sendChat)({ ...payload, external_msg_id }));
+      files.remove(sent);
+      return res;
     },
     onSuccess: (res, _, sent) => {
       setPrompt((current) => (current === sent ? "" : current));
@@ -156,7 +163,7 @@ export function OverviewPage() {
   const nodesOnline = st?.nodes_online ?? 0;
   const noOnlineNodes = !!st && nodesOnline === 0;
   const sending = useIsMutating(SENDING) > 0;
-  const canSend = !noOnlineNodes && !!prompt.trim() && !sending;
+  const canSend = !noOnlineNodes && (!!prompt.trim() || files.assetIds.length > 0) && files.ready && !sending;
   // 连按两下时，第二下赶在页面重画之前，canSend 还是旧的，所以发的那一刻再查一次。
   const send = () => {
     if (canSend && !qc.isMutating(SENDING)) sendMut.mutate();
@@ -523,9 +530,11 @@ export function OverviewPage() {
                 : "border-[var(--border-strong)]"
             }`}
           >
+          <PendingAttachmentChips items={files.items} onRemove={(it) => files.remove([it])} />
           <TextArea
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
+            onPaste={files.onPaste}
             disabled={noOnlineNodes}
             placeholder={
               noOnlineNodes

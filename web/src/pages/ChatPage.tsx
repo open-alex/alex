@@ -36,11 +36,10 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  type ClipboardEvent,
   type DragEvent,
 } from "react";
 import { SendHint, sendDraft, sendOnEnter, useTextDraft } from "@/lib/composer";
-import { useDraftById } from "@/lib/useDraftById";
+import { useAttachments } from "@/lib/attachments";
 import { useLocation, useParams, useSearch } from "wouter";
 import { useHistoryState } from "wouter/use-browser-location";
 import {
@@ -73,10 +72,8 @@ import { scrollToMessage } from "@/components/chat/scrollToMessage";
 import { useChatStream } from "@/components/chat/useChatStream";
 import { MarkdownMessage, WrappableCodeBlock } from "@/components/chat/MarkdownMessage";
 import {
-  isSafeInlineImage,
   MessageAttachments,
   PendingAttachmentChips,
-  type PendingAttachment,
 } from "@/components/chat/MediaAttachments";
 import { ContextUsageRing } from "@/components/chat/ContextUsageRing";
 import { ModelNodePopover } from "@/components/chat/ModelNodePopover";
@@ -188,8 +185,14 @@ export function ChatPage() {
   const [showScrollDown, setShowScrollDown] = useState(false);
 
   // Multimedia upload state
-  const [pendingFiles, setPendingFiles] = useDraftById<PendingAttachment[]>(threadId, []);
-  const previews = useRef(new Set<string>());
+  const {
+    items: pendingFiles,
+    add: queueFiles,
+    remove: removeFiles,
+    onPaste: handlePaste,
+    assetIds: uploadedAssetIds,
+    ready: attachmentsReady,
+  } = useAttachments(draftId);
   const [dragActive, setDragActive] = useState(false);
   const dragDepthRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -324,74 +327,6 @@ export function ChatPage() {
     return () => window.cancelAnimationFrame(id);
   }, [activeId, detailQ.data?.messages?.length, handleStreamScroll]);
 
-  useEffect(() => {
-    const urls = previews.current;
-    return () => {
-      for (const url of urls) URL.revokeObjectURL(url);
-      urls.clear();
-    };
-  }, []);
-
-  const releasePreview = (item: PendingAttachment) => {
-    if (item.previewUrl && previews.current.delete(item.previewUrl)) URL.revokeObjectURL(item.previewUrl);
-  };
-
-  const queueFiles = useCallback((files: FileList | File[]) => {
-    const arr = Array.from(files);
-    if (arr.length === 0) return;
-
-    for (const file of arr) {
-      const localId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-      const previewUrl = isSafeInlineImage(file.type) ? URL.createObjectURL(file) : undefined;
-      if (previewUrl) previews.current.add(previewUrl);
-      setPendingFiles((prev) => [
-        ...prev,
-        { localId, file, previewUrl, uploading: true },
-      ]);
-
-      api
-        .uploadAsset(file)
-        .then((meta) => {
-          setPendingFiles((prev) =>
-            prev.map((it) =>
-              it.localId === localId ? { ...it, assetId: meta.id, uploading: false } : it,
-            ),
-          );
-        })
-        .catch((err: unknown) => {
-          const msg = err instanceof Error ? err.message : t`上传失败`;
-          setPendingFiles((prev) =>
-            prev.map((it) =>
-              it.localId === localId ? { ...it, uploading: false, error: msg } : it,
-            ),
-          );
-        });
-    }
-  }, [setPendingFiles]);
-
-  const removePending = (localId: string) => {
-    const hit = pendingFiles.find(item => item.localId === localId);
-    if (hit) releasePreview(hit);
-    setPendingFiles(prev => prev.filter(item => item.localId !== localId));
-  };
-
-  const handlePaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
-    const items = e.clipboardData?.items;
-    if (!items) return;
-    const files: File[] = [];
-    for (let i = 0; i < items.length; i++) {
-      const item = items[i];
-      if (item.kind === "file" && item.type.startsWith("image/")) {
-        const f = item.getAsFile();
-        if (f) files.push(f);
-      }
-    }
-    if (files.length > 0) {
-      e.preventDefault();
-      queueFiles(files);
-    }
-  };
-
   const handleDragEnter = (e: DragEvent<HTMLDivElement>) => {
     if (!Array.from(e.dataTransfer.types).includes("Files")) return;
     e.preventDefault();
@@ -430,16 +365,11 @@ export function ChatPage() {
     onError: (e: Error) => setErrMsg(e.message),
   });
 
-  const uploadedAssetIds = useMemo(
-    () => pendingFiles.map((f) => f.assetId).filter((id): id is string => Boolean(id)),
-    [pendingFiles],
-  );
-  const attachmentsReady = pendingFiles.every(f => !f.uploading && !f.error && f.assetId);
   const threadUnavailable = !!activeId && !detailQ.data;
 
   const sendMut = useMutation({
     ...SENDING,
-    onMutate: () => ({ threadId, draft, pendingFiles, setDraft, setPendingFiles }),
+    onMutate: () => ({ threadId, draft, pendingFiles, setDraft, removeFiles }),
     mutationFn: () => {
       const overridden = hasComposerOverride(override);
       const effectiveCwd = cwd.trim() || undefined;
@@ -483,8 +413,7 @@ export function ChatPage() {
       void qc.invalidateQueries({ queryKey: ["status"] });
       if (!sent) return;
       sent.setDraft(current => current === sent.draft ? "" : current);
-      sent.pendingFiles.forEach(releasePreview);
-      sent.setPendingFiles(items => items.filter(item => !sent.pendingFiles.includes(item)));
+      sent.removeFiles(sent.pendingFiles);
       if (sent.threadId !== threadId) return;
       setErrMsg(null);
       setForceNewOnDetached(false);
@@ -815,8 +744,8 @@ export function ChatPage() {
         <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-[var(--surface)]/80 backdrop-blur-[2px]">
           <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--card)] px-8 py-6 text-[var(--ink)]">
             <Upload className="size-6 text-[var(--ink-2)]" strokeWidth={1.75} />
-            <div className="text-[14px] font-medium">{t`松开以上传图片、音视频或文件`}</div>
-            <div className="text-[12px] text-[var(--ink-3)]">{t`支持 PNG / JPG / WebP / GIF / Audio / Video / PDF`}</div>
+            <div className="text-[14px] font-medium">{t`松开就加进来`}</div>
+            <div className="text-[12px] text-[var(--ink-3)]">{t`什么文件都行，单个不超过 32 MB`}</div>
           </div>
         </div>
       )}
@@ -1229,7 +1158,7 @@ export function ChatPage() {
                 <div className="rounded-md bg-[var(--fill)] px-2.5 py-1 text-[11.5px] text-[var(--ink-2)]">{t`配置已变更，发送后将开启新会话并继承工作状态`}</div>
               )}
 
-              <PendingAttachmentChips items={pendingFiles} onRemove={removePending} />
+              <PendingAttachmentChips items={pendingFiles} onRemove={(it) => removeFiles([it])} />
 
               <div className="flex items-start gap-1.5">
                 <div className="min-w-0 flex-1">
@@ -1276,7 +1205,6 @@ export function ChatPage() {
                     ref={fileInputRef}
                     type="file"
                     multiple
-                    accept="image/*,audio/*,video/*,.pdf,.txt,.md,.json,.csv,.zip"
                     className="hidden"
                     onChange={(e) => {
                       if (e.target.files) queueFiles(e.target.files);
