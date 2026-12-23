@@ -69,7 +69,7 @@ func TestSearchOrder(t *testing.T) {
 	if err := s.SetChatTrustDomain(ctx, chat.ID, "ext:oc_example", nil); err != nil {
 		t.Fatal(err)
 	}
-	group, err := s.CreateThread(ctx, domain.Thread{ChatID: chat.ID, Title: "外部群的对话"})
+	group, err := s.CreateThread(ctx, domain.Thread{ChatID: chat.ID, Title: "外部群的对话"}, ByOwner)
 	if err != nil {
 		t.Fatal(err)
 	}

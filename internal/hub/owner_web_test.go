@@ -737,7 +737,7 @@ func TestDomainOwnerLinksConversationToMission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	th, err := h.store.CreateThread(t.Context(), domain.Thread{ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, Title: "补充说明", Status: "completed", SlotState: domain.SlotReleased})
+	th, err := h.store.CreateThread(t.Context(), domain.Thread{ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, Title: "补充说明", Status: "completed", SlotState: domain.SlotReleased}, store.ByOwner)
 	if err != nil {
 		t.Fatal(err)
 	}

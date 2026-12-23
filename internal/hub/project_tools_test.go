@@ -26,7 +26,7 @@ func TestProjectAgentProposal(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	th, e := h.store.CreateThread(ctx, domain.Thread{ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID})
+	th, e := h.store.CreateThread(ctx, domain.Thread{ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID}, store.ByOwner)
 	if e != nil {
 		t.Fatal(e)
 	}

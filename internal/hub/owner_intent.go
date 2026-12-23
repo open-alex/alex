@@ -153,7 +153,7 @@ func (h *Hub) receipt(ctx context.Context, req SendRequest, mid domain.MissionID
 		if e != nil {
 			return out, e
 		}
-		th, err = h.store.CreateThread(ctx, domain.Thread{ChatID: ch.ID, AgentID: ag.ID, PersonaID: per.ID, MissionID: mid, Title: shorten(req.Prompt, 48), Status: "completed", SlotState: domain.SlotReleased})
+		th, err = h.store.CreateThread(ctx, domain.Thread{ChatID: ch.ID, AgentID: ag.ID, PersonaID: per.ID, MissionID: mid, Title: shorten(req.Prompt, 48), Status: "completed", SlotState: domain.SlotReleased}, originOf(ctx, h, req))
 	} else {
 		th, err = h.store.GetThread(ctx, req.ThreadID)
 	}

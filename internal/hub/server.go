@@ -326,7 +326,8 @@ type SendRequest struct {
 	coordinator          bool
 	others               bool // a step of a goal that neither the owner nor Alex asked for
 	reading              *reading
-	title                string // for a conversation this begins, when its first sentence says little about it
+	begun                store.Origin // of a conversation this begins, when the request itself does not tell
+	title                string       // for a conversation this begins, when its first sentence says little about it
 	observedProject      store.HostedProject
 	coalesceKey          string
 	quoted               *quote                // what the owner replied to in Feishu
@@ -648,15 +649,9 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 			title = string([]rune(title)[:48]) + "..."
 		}
 		th, err = h.store.CreateThread(ctx, domain.Thread{
-			ChatID:       chat.ID,
-			AgentID:      ag.ID,
-			PersonaID:    per.ID,
-			MissionID:    req.MissionID,
-			TargetNodeID: node.ID,
-			Title:        title,
-			Status:       "open",
-			SlotState:    domain.SlotIdle,
-		})
+			ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, MissionID: req.MissionID,
+			TargetNodeID: node.ID, Title: title, Status: "open", SlotState: domain.SlotIdle,
+		}, originOf(ctx, h, req))
 		if err != nil {
 			return SendResult{}, err
 		}

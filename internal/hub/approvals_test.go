@@ -52,7 +52,7 @@ func newApprovalRig(t *testing.T) *approvalRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.th, err = r.h.store.CreateThread(ctx, domain.Thread{ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, TargetNodeID: "nod_laptop", Title: "推送发布分支", Status: "running", SlotState: domain.SlotActive})
+	r.th, err = r.h.store.CreateThread(ctx, domain.Thread{ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, TargetNodeID: "nod_laptop", Title: "推送发布分支", Status: "running", SlotState: domain.SlotActive}, store.ByOwner)
 	if err != nil {
 		t.Fatal(err)
 	}

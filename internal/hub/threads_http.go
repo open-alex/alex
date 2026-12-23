@@ -24,6 +24,8 @@ type threadLatestSessionSummary struct {
 type threadListItem struct {
 	domain.Thread
 	LatestSession *threadLatestSessionSummary `json:"latest_session,omitempty"`
+	BegunBy       string                      `json:"begun_by,omitempty"`
+	CameFrom      *openedFrom                 `json:"came_from,omitempty"`
 }
 
 func threadHandlers(h *Hub, mux *http.ServeMux) {
@@ -40,9 +42,10 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 			}
 		}
 		items := make([]threadListItem, 0, len(list))
+		begun := originsOf(r.Context(), h, list)
 		for _, th := range list {
 			th.Title = cleanThreadTitle(th.Title)
-			item := threadListItem{Thread: th}
+			item := threadListItem{Thread: th, BegunBy: begun[th.ID].By, CameFrom: cameFrom(r.Context(), h, th, begun[th.ID])}
 			if sess, sErr := h.store.GetLatestSessionByThread(r.Context(), th.ID); sErr == nil {
 				item.LatestSession = &threadLatestSessionSummary{
 					SessionID:      sess.ID,
@@ -103,6 +106,9 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 				"where":               placeOf(r.Context(), h, th),
 				"routes":              routesIn(r.Context(), h, tid),
 				"followups":           followupsIn(r.Context(), h, tid),
+			}
+			if from := cameFrom(r.Context(), h, th, originsOf(r.Context(), h, []domain.Thread{th})[tid]); from != nil {
+				payload["came_from"] = from
 			}
 			if h.ownerWorkspace(r) && h.localProfileAllowed(r.Context(), th) {
 				if report, err := h.coverageReport(r.Context(), tid); err == nil && report != "" {

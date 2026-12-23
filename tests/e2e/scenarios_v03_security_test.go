@@ -60,7 +60,7 @@ func TestScenariosV03Security(t *testing.T) {
 	// Give the underlying persona wildcard tools to prove external group policy still caps it!
 	wildPersona := domain.Persona{ID: "per_wildcard", AgentID: ag.ID, Name: "wild", ToolAllow: []string{"*"}}
 	_ = st.CreatePersona(ctx, wildPersona)
-	extThread, err := st.CreateThread(ctx, domain.Thread{ChatID: extChat.ID, AgentID: ag.ID, PersonaID: wildPersona.ID})
+	extThread, err := st.CreateThread(ctx, domain.Thread{ChatID: extChat.ID, AgentID: ag.ID, PersonaID: wildPersona.ID}, store.ByOwner)
 	if err != nil {
 		t.Fatal(err)
 	}

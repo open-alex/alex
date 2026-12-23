@@ -64,7 +64,7 @@ func TestCIWaitResumesOriginalThreadOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	mid := m.ID
-	th, err := h.store.CreateThread(ctx, domain.Thread{ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, MissionID: mid, Title: prompt, Status: "completed"})
+	th, err := h.store.CreateThread(ctx, domain.Thread{ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, MissionID: mid, Title: prompt, Status: "completed"}, store.ByOwner)
 	if err != nil {
 		t.Fatal(err)
 	}

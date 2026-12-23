@@ -254,7 +254,7 @@ func TestResumeRequiresTheSamePolicyAndGoal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	th, err := h.store.CreateThread(ctx, domain.Thread{ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, MissionID: m.ID})
+	th, err := h.store.CreateThread(ctx, domain.Thread{ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, MissionID: m.ID}, store.ByOwner)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -28,7 +28,7 @@ func TestReconcileOrphanSessionsRespectsActiveAndGraceAge(t *testing.T) {
 	}
 	chat, _ := h.store.UpsertChat(ctx, domain.Chat{Channel: "web", ExternalChatID: "rec", AgentID: ag.ID, PersonaID: per.ID})
 	mkSess := func(sid, tid, nid string, updated time.Time) {
-		_, _ = h.store.CreateThread(ctx, domain.Thread{ID: domain.ThreadID(tid), ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, Status: "running", SlotState: domain.SlotActive})
+		_, _ = h.store.CreateThread(ctx, domain.Thread{ID: domain.ThreadID(tid), ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, Status: "running", SlotState: domain.SlotActive}, store.ByOwner)
 		_, _ = h.store.CreateSession(ctx, domain.Session{
 			ID: domain.SessionID(sid), ThreadID: domain.ThreadID(tid), NodeID: domain.NodeID(nid),
 			Harness: domain.HarnessCodex, Status: domain.SessionRunning, UpdatedAt: updated,
@@ -95,7 +95,7 @@ func TestToolRunEventsPersistAttachAndStreamSSE(t *testing.T) {
 		t.Fatal(err)
 	}
 	chat, _ := h.store.UpsertChat(ctx, domain.Chat{Channel: "web", ExternalChatID: "tr", AgentID: ag.ID, PersonaID: per.ID})
-	th, _ := h.store.CreateThread(ctx, domain.Thread{ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID})
+	th, _ := h.store.CreateThread(ctx, domain.Thread{ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID}, store.ByOwner)
 	sess, _ := h.store.CreateSession(ctx, domain.Session{
 		ID: "ses_tr", ThreadID: th.ID, NodeID: "nod_1", Harness: domain.HarnessCodex, Status: domain.SessionRunning,
 	})
@@ -171,7 +171,7 @@ func TestFinalizeOrphanedToolRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	chat, _ := h.store.UpsertChat(ctx, domain.Chat{Channel: "web", ExternalChatID: "fin", AgentID: ag.ID, PersonaID: per.ID})
-	th, _ := h.store.CreateThread(ctx, domain.Thread{ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID})
+	th, _ := h.store.CreateThread(ctx, domain.Thread{ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID}, store.ByOwner)
 
 	mk := func(sid string, st domain.SessionStatus, trID string) {
 		_, _ = h.store.CreateSession(ctx, domain.Session{

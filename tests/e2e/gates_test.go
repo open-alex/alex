@@ -18,6 +18,7 @@ import (
 	"github.com/open-alex/alex/internal/hub"
 	"github.com/open-alex/alex/internal/node"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/store"
 )
 
 func verifyDoctor(t *testing.T, sb *Sandbox) {
@@ -147,7 +148,7 @@ func verifyDuplicateWireDispatch(t *testing.T, sb *Sandbox) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	th, err := sb.Store.CreateThread(sb.Ctx, domain.Thread{AgentID: ag.ID, PersonaID: per.ID, ChatID: ch.ID})
+	th, err := sb.Store.CreateThread(sb.Ctx, domain.Thread{AgentID: ag.ID, PersonaID: per.ID, ChatID: ch.ID}, store.ByOwner)
 	if err != nil {
 		t.Fatal(err)
 	}

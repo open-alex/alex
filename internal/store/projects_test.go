@@ -22,7 +22,7 @@ func TestProjectLinkAndAcceptance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	th, err := s.CreateThread(ctx, domain.Thread{ChatID: ch.ID, AgentID: "agent"})
+	th, err := s.CreateThread(ctx, domain.Thread{ChatID: ch.ID, AgentID: "agent"}, ByOwner)
 	if err != nil {
 		t.Fatal(err)
 	}

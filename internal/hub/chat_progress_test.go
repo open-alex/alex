@@ -7,6 +7,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/store"
 )
 
 func TestPublicProgressBoundaries(t *testing.T) {
@@ -20,7 +21,7 @@ func TestPublicProgressBoundaries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	th, err := h.store.CreateThread(ctx, domain.Thread{ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID})
+	th, err := h.store.CreateThread(ctx, domain.Thread{ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID}, store.ByOwner)
 	if err != nil {
 		t.Fatal(err)
 	}
