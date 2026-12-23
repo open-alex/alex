@@ -57,13 +57,16 @@ func buildPrograms() error {
 	if err := os.MkdirAll(filepath.Join(built.repo, "scripts"), 0o755); err != nil {
 		return err
 	}
-	script, err := os.ReadFile("release.py")
-	if err != nil {
-		return err
+	for _, name := range []string{"release.py", "ci_result.py"} {
+		script, err := os.ReadFile(name)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(built.repo, "scripts", name), script, 0o755); err != nil {
+			return err
+		}
 	}
-	if err := os.WriteFile(filepath.Join(built.repo, "scripts", "release.py"), script, 0o755); err != nil {
-		return err
-	}
+	var err error
 	git := func(args ...string) (string, error) {
 		cmd := exec.Command("git", append([]string{"-c", "user.name=test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false"}, args...)...)
 		cmd.Dir = built.repo
@@ -189,6 +192,8 @@ func newStation(t *testing.T) *station {
 	s.write("fake/ssh", "#!/bin/sh\nwhile [ $# -gt 1 ]; do shift; done\nexec sh -c \"$1\"\n")
 	s.write("fake/scp", "#!/bin/sh\nwhile [ $# -gt 2 ]; do shift; done\nexec cp \"$1\" \"${2#*:}\"\n")
 	s.write("fake/launch", fakeLaunch)
+	s.write("fake/gh", "#!/bin/sh\ncat \"$FAKE_SERVICES/../github-$2\"\n")
+	s.onGitHub("completed", "success")
 	s.agent("hub", s.home, s.program, "hub", "serve", "--addr", address, "--local-node=false")
 	s.agent("node", s.home, s.program, "node", "up", "--name", "workstation", "--harnesses", "fake", "--hub-url", s.url)
 
@@ -313,6 +318,13 @@ func (s *station) agent(name, home string, args ...string) {
 	}
 	s.write("agents/"+label+name+".plist", `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict>`+env+
 		"<key>ProgramArguments</key><array><string>"+strings.Join(args, "</string><string>")+"</string></array></dict></plist>")
+}
+
+// onGitHub is what the checks of whatever was pushed last have come to.
+func (s *station) onGitHub(status, conclusion string) {
+	s.Helper()
+	s.write("github-list", fmt.Sprintf(`[{"databaseId":7,"status":%q,"conclusion":%q,"url":"https://example.invalid/runs/7"}]`, status, conclusion))
+	s.write("github-view", "check\tTests\t2026-12-23T00:00:00Z --- FAIL: TestOnLinux (0.00s)\ncheck\tTests\t2026-12-23T00:00:00Z ok  \tstore\n")
 }
 
 func (s *station) write(name, body string) {
@@ -793,12 +805,15 @@ func TestReleaseUpdatesTheOtherDevice(t *testing.T) {
 	}
 	s.expect(out, "已换到 "+built.next[:8], "laptop 没有更新", "Operation timed out")
 	s.expectLive(built.next)
-	// One that went to sleep keeps the connection and never answers.
+	// One that went to sleep keeps the connection and never answers. It does not
+	// keep the outcome on GitHub from being looked at either.
 	s.write("fake/ssh", "#!/bin/sh\nexec sleep 60\n")
+	s.onGitHub("completed", "failure")
 	if out, err = s.release("", 30, "--evidence", evidence, "apply"); err == nil {
 		t.Error("a sleeping device is reported as done")
 	}
-	s.expect(out, "laptop 没有更新", "没有回音")
+	s.expect(out, "laptop 没有更新", "没有回音", "GitHub 上的检查没有通过", "TestOnLinux")
+	s.onGitHub("completed", "success")
 	s.write("fake/ssh", online)
 	// Without this line the new program would not find who this device is.
 	agent := s.read("agents/" + service + ".plist")
@@ -861,6 +876,43 @@ func (s *station) programs() map[string]string {
 		}
 	}
 	return found
+}
+
+// The regression runs on this Mac, the checks on GitHub on Linux. For a day the
+// one passed and the other did not, and nobody looked.
+func TestReleaseLooksAtTheChecksOnGitHub(t *testing.T) {
+	s := newStation(t)
+	evidence := s.evidence(built.update, built.next)
+	s.onGitHub("completed", "failure")
+	out, err := s.release("", 30, "--evidence", evidence, "apply")
+	if err == nil {
+		t.Error("released what is known to fail on Linux")
+	}
+	s.expect(out, "GitHub 上的检查没有通过", "正式站没有动", "https://example.invalid/runs/7", "TestOnLinux")
+	s.expectLive(built.old)
+
+	// Nothing is known before it is pushed. That holds up no urgent fix, but has to be made up for.
+	s.write("github-list", "[]")
+	out, err = s.release("", 30, "--evidence", evidence, "apply")
+	if err == nil {
+		t.Error("a release nobody checked on Linux counts as complete")
+	}
+	s.expect(out, "已换到 "+built.next[:8], "还没有推送", "再跑一次同一条命令")
+	s.expectLive(built.next)
+
+	s.onGitHub("completed", "failure")
+	out, err = s.release("", 30, "--evidence", evidence, "apply")
+	if err == nil {
+		t.Error("the failure on Linux went unnoticed")
+	}
+	s.expect(out, "不用换", "GitHub 上的检查没有通过", "TestOnLinux")
+
+	s.onGitHub("completed", "success")
+	out, err = s.release("", 30, "--evidence", evidence, "apply")
+	if err != nil {
+		t.Errorf("%v\n%s", err, out)
+	}
+	s.expect(out, "不用换", "GitHub 上的检查通过了")
 }
 
 // The trial opens a copy of private data. A killed check must not leave that

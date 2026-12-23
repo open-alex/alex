@@ -67,3 +67,8 @@ regression-watch:
 .PHONY: litestream-check
 litestream-check:
 	go test -tags litestream -count=1 -v ./internal/hub -run '^TestLitestreamRestoreWAL$$'
+
+# 推送后运行，等 GitHub 上的检查跑完，没过就列出哪里没过。
+.PHONY: ci-result
+ci-result:
+	@python3 scripts/ci_result.py

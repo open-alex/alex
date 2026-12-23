@@ -30,6 +30,8 @@ import zipfile
 from pathlib import Path
 from types import SimpleNamespace
 
+import ci_result
+
 REPO = Path(__file__).resolve().parent.parent
 TABLES = ("chats", "threads", "sessions", "messages", "instructions", "missions", "tasks", "projects", "triggers", "approvals")
 DATABASE = ("alex.db-wal", "alex.db")
@@ -246,6 +248,30 @@ def free_to_switch(site, now, broken, interrupt):
     require(broken or not absent, f"设备 {'、'.join(absent)} 现在就不在线，换完没法确认它连得回来，正式站没有动")
 
 
+# ---- GitHub 上的检查 ----
+# 回归跑在 macOS 上，这一份跑在 Linux 上。两边不一样时，只看回归发现不了。
+
+
+def not_known_to_fail(commit):
+    """换之前：已经知道没过就不换。没推送、没跑完或查不到，不拦着急用的修复，换完再看。"""
+    try:
+        found = ci_result.latest(commit)
+    except ci_result.Unknown:
+        found = None
+    require(not ci_result.failed(found), found and ci_result.verdict(commit, found) + "\n正式站没有动。")
+
+
+def seen_on_github(commit):
+    """换完以后：看到通过才算发布完。"""
+    say("在等 GitHub 上的检查跑完。正式站已经换好，这时中断不影响它。")
+    try:
+        found = ci_result.wait(commit)
+    except ci_result.Unknown as error:
+        raise Stop(f"正式站已经换好，但没看到 GitHub 上的检查结果：{error}。推送后再跑一次同一条命令，只补这一步。")
+    require(not ci_result.failed(found), ci_result.verdict(commit, found) + "\n正式站已经换好，带着这个问题在运行。修好后再发一版。")
+    say(ci_result.verdict(commit, found))
+
+
 # ---- 检查和试装 ----
 
 
@@ -360,6 +386,8 @@ def check(site, evidence, last, keep, interrupt):
         return None
     ancestor = subprocess.run(["git", "-C", str(REPO), "merge-base", "--is-ancestor", installed, commit], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     require(ancestor.returncode == 0, f"候选提交 {commit[:8]} 不包含正式站现在的提交 {installed[:8]}，换过去会丢掉已经上线的改动")
+    if not broken:
+        not_known_to_fail(commit)
     if keep:
         free_to_switch(site, now, broken, interrupt)
 
@@ -527,7 +555,16 @@ def main():
         if checked:
             switch(site, *checked)
         program, commit = candidate(evidence)
-        update_devices(site, program, commit, args.interrupt)
+        left = []
+        try:
+            update_devices(site, program, commit, args.interrupt)
+        except Stop as error:
+            left.append(str(error))
+    try:
+        seen_on_github(commit)
+    except Stop as error:
+        left.append(str(error))
+    require(not left, "\n".join(left))
 
 
 if __name__ == "__main__":
