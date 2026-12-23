@@ -552,7 +552,7 @@ func runNodeCmd(ctx context.Context, cfg appConfig, args []string) error {
 			if tok = readLine(nodeDir, "token"); tok == "" {
 				var err error
 				if tok, err = replaceLostToken(ctx, cfg, hubBaseURL, nodeName, nodeDir); tok == "" {
-					if err == nil && !answers(ctx, hubBaseURL) {
+					if _, known := os.Stat(nodeDir); known == nil && err == nil && !answers(ctx, hubBaseURL) {
 						return say.Errorf("这里没有「%s」的凭据，要向 Hub 补，但 %s 没有回应。先启动 Hub，再运行这条命令", nodeName, hubBaseURL)
 					}
 					return errors.Join(say.Errorf("这里没有「%s」的凭据，启动不了。在网页「设备」页点「配对设备」填同一个名字，再到这里运行给出的命令", nodeName), err)

@@ -371,6 +371,8 @@ func TestStartingWithoutADeviceLeavesNothingBehind(t *testing.T) {
 	for _, args := range [][]string{nil, {"--name", "laptop"}, {"--name", "laptop", "--pair-token", "alex_pair_x"}} {
 		if err := up(args...); err == nil || errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("%v: started without credentials: %v", args, err)
+		} else if len(args) < 3 && (!strings.Contains(err.Error(), "配对设备") || strings.Contains(err.Error(), "先启动 Hub")) {
+			t.Errorf("%v: nothing here says that a Hub ever knew this computer: %v", args, err)
 		}
 	}
 	if left, err := os.ReadDir(home); err != nil || len(left) != 0 {
