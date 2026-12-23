@@ -22,8 +22,8 @@ func TestConversationIsNamedAfterItsFirstAnswer(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(h.nodes.ServeWS))
 	defer srv.Close()
 	d, err := node.NewDaemon(t.Context(), node.DaemonConfig{NodeID: "nod_mac", NodeName: "mac", NodeDir: t.TempDir(), BearerToken: "t",
-		HubWSURL: "ws" + strings.TrimPrefix(srv.URL, "http"), Harnesses: []domain.NodeHarness{{Harness: domain.HarnessFake, Status: "ready"}},
-		Adapters: map[domain.HarnessKind]protocol.HarnessAdapter{domain.HarnessFake: adapter.NewFakeAdapter("")}})
+		HubWSURL: "ws" + strings.TrimPrefix(srv.URL, "http"), Harnesses: []domain.NodeHarness{{Harness: domain.HarnessFake, Status: "ready"}, {Harness: domain.HarnessCC, Status: "ready"}, {Harness: domain.HarnessCodex, Status: "ready"}},
+		Adapters: map[domain.HarnessKind]protocol.HarnessAdapter{domain.HarnessFake: adapter.NewFakeAdapter(""), domain.HarnessCC: adapter.NewFakeAdapter(""), domain.HarnessCodex: adapter.NewFakeAdapter("")}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,6 +34,7 @@ func TestConversationIsNamedAfterItsFirstAnswer(t *testing.T) {
 	}
 
 	const said = "这啥意思 [FAKE:TITLE:报税退回的原因]"
+	on := domain.HarnessFake
 	named := func(th domain.Thread, words ...string) string {
 		t.Helper()
 		if th.Title == "" {
@@ -49,23 +50,41 @@ func TestConversationIsNamedAfterItsFirstAnswer(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		nameThread(t.Context(), h, th.ID)
+		nameThread(t.Context(), h, th.ID, on)
 		if th, err = h.store.GetThread(t.Context(), th.ID); err != nil {
 			t.Fatal(err)
 		}
 		return th.Title
 	}
 
-	// The tiers come with Codex and Claude, and this device has neither.
-	if got := named(domain.Thread{}, said, "税号填错了。"); got != titleFrom(said) {
-		t.Fatalf("nobody could say, yet it is called %q", got)
+	cc, codex, fake := domain.ModelCandidate{Harness: domain.HarnessCC}, domain.ModelCandidate{Harness: domain.HarnessCodex}, domain.ModelCandidate{Harness: domain.HarnessFake}
+	gone := fake
+	gone.AllowedNodeIDs = []domain.NodeID{"nod_gone"}
+	for _, c := range []struct {
+		why   string
+		on    domain.HarnessKind
+		fast  []domain.ModelCandidate // none: as it came
+		named bool
+	}{
+		{"Claude names what Claude heard", domain.HarnessCC, nil, true},
+		{"nobody picked Claude to hear what Codex heard", domain.HarnessCodex, nil, false},
+		{"he put Claude into this tier", domain.HarnessCodex, []domain.ModelCandidate{cc, codex}, true},
+		{"Codex costs too much for a title", domain.HarnessCodex, []domain.ModelCandidate{codex}, false},
+		{"it is passed over, not asked first", domain.HarnessFake, []domain.ModelCandidate{codex, fake}, true},
+		{"nobody knows what Pi costs", domain.HarnessPi, []domain.ModelCandidate{{Harness: domain.HarnessPi}}, false},
+		{"one without a device costs nothing", domain.HarnessFake, []domain.ModelCandidate{gone, fake}, true},
+	} {
+		if c.fast != nil {
+			if _, err := h.UpdateModelTier(t.Context(), "fast", domain.ModelTier{Candidates: c.fast}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		on = c.on
+		if got := named(domain.Thread{}, said, "税号填错了。"); (got == "报税退回的原因") != c.named || !c.named && got != titleFrom(said) {
+			t.Errorf("%s, yet it is called %q", c.why, got)
+		}
 	}
-	if _, err := h.UpdateModelTier(t.Context(), "fast", domain.ModelTier{Candidates: []domain.ModelCandidate{{Harness: domain.HarnessCodex}, {Harness: domain.HarnessFake}}}); err != nil {
-		t.Fatal(err)
-	}
-	if got := named(domain.Thread{}, said, "税号填错了。"); got != "报税退回的原因" {
-		t.Fatalf("called %q", got)
-	}
+	on = domain.HarnessFake
 	// What he takes back is not to live on in a name made of it.
 	const back = "这张不对 [FAKE:TITLE:发票抬头重开]"
 	th, err := h.store.CreateThread(t.Context(), domain.Thread{Title: titleFrom(back)})
@@ -78,7 +97,7 @@ func TestConversationIsNamedAfterItsFirstAnswer(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	nameThread(t.Context(), h, th.ID)
+	nameThread(t.Context(), h, th.ID, on)
 	if th, _ = h.store.GetThread(t.Context(), th.ID); th.Title != "发票抬头重开" {
 		t.Fatalf("called %q", th.Title)
 	}

@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -11,10 +12,19 @@ import (
 )
 
 const (
-	titleKey = "thread-title"
-	// Nobody waits for a title, and giving up early pays for a second model.
+	titleKey      = "thread-title"
 	titlePatience = 35 * time.Second // the device itself gives up after 30
+	titleOverhead = 3000             // tokens; a title is not worth more
 )
+
+// askOverhead is about how many input tokens an executor adds of its own accord
+// to a question asked outside of any conversation, measured on 2026-12-24. One
+// that is not listed has not been measured.
+var askOverhead = map[domain.HarnessKind]int{
+	domain.HarnessCC:    1500,
+	domain.HarnessCodex: 10000,
+	domain.HarnessFake:  0,
+}
 
 // titleFrom is what a conversation is called before it has an answer.
 func titleFrom(said string) string {
@@ -25,11 +35,32 @@ func titleFrom(said string) string {
 	return title
 }
 
+// titleCandidate is who names a conversation that ran on an executor: the first
+// of the tier for small work that adds little to a question and has a device.
+// The words went to that executor's company already. Another one gets them only
+// if the owner put this tier together himself.
+func titleCandidate(ctx context.Context, h *Hub, on domain.HarnessKind) (c ClassifierCandidate, node domain.NodeID, ok bool) {
+	fast := func(t domain.ModelTier) bool { return t.ID == "fast" }
+	tiers, came := h.GetModelTiers(ctx), DefaultModelTiers()
+	list := tiers[slices.IndexFunc(tiers, fast)].Candidates
+	his := !reflect.DeepEqual(list, came[slices.IndexFunc(came, fast)].Candidates)
+	for _, m := range list {
+		if n, known := askOverhead[m.Harness]; !known || n > titleOverhead || m.Harness != on && !his {
+			continue
+		}
+		c.ModelCandidate = m
+		if node, err := nodeForQuestion(ctx, h, c); err == nil {
+			return c, node, true
+		}
+	}
+	return c, "", false
+}
+
 // nameThread names a conversation after its first answer. "What does this mean"
-// says nothing in a list, and a pasted log starts with its first line. It asks
-// the tier the owner keeps for small work. The first words stay when none of its
-// candidates can say, and so does a title that did not come from them.
-func nameThread(ctx context.Context, h *Hub, id domain.ThreadID) {
+// says nothing in a list, and a pasted log starts with its first line. One
+// question is all a title is worth, so the first words stay when it gets no
+// answer. So does a title that did not come from them.
+func nameThread(ctx context.Context, h *Hub, id domain.ThreadID, on domain.HarnessKind) {
 	th, err := h.store.GetThread(ctx, id)
 	if err != nil || th.MissionID != "" {
 		return
@@ -59,19 +90,17 @@ func nameThread(ctx context.Context, h *Hub, id domain.ThreadID) {
 	if said == "" || answer == "" {
 		return
 	}
-	tiers := h.GetModelTiers(ctx)
-	fast := tiers[slices.IndexFunc(tiers, func(t domain.ModelTier) bool { return t.ID == "fast" })]
-	for _, c := range fast.Candidates {
-		got, err := askExecutor(ctx, h, ClassifierCandidate{ModelCandidate: c}, titleKey, titlePrompt(said, answer), titlePatience)
-		if err != nil {
-			continue
-		}
-		if title := readTitle(got.Text); title != "" {
-			if ok, _ := h.store.NameThread(ctx, first, th.Title, title); ok {
-				h.bus.Publish("thread.updated", map[string]any{"thread_id": id})
-			}
-		}
+	c, node, ok := titleCandidate(ctx, h, on)
+	if !ok {
 		return
+	}
+	got, err := askExecutor(ctx, h, node, c, titleKey, titlePrompt(said, answer), titlePatience)
+	title := readTitle(got.Text)
+	if err != nil || title == "" {
+		return
+	}
+	if ok, _ := h.store.NameThread(ctx, first, th.Title, title); ok {
+		h.bus.Publish("thread.updated", map[string]any{"thread_id": id})
 	}
 }
 

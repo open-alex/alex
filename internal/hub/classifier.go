@@ -429,7 +429,11 @@ func askCandidate(ctx context.Context, h *Hub, c ClassifierCandidate, q decide.Q
 		}
 		return e.Ask(ctx, q)
 	}
-	got, err := askExecutor(ctx, h, c, classifierKey, decide.Prompt(q), executorPatience)
+	node, err := nodeForQuestion(ctx, h, c)
+	if err != nil {
+		return decide.Answer{}, err
+	}
+	got, err := askExecutor(ctx, h, node, c, classifierKey, decide.Prompt(q), executorPatience)
 	if err != nil {
 		return decide.Answer{}, err
 	}
@@ -440,11 +444,7 @@ func askCandidate(ctx context.Context, h *Hub, c ClassifierCandidate, q decide.Q
 
 // askExecutor puts one question to an executor outside of any conversation. The
 // use goes on record under what it was for.
-func askExecutor(ctx context.Context, h *Hub, c ClassifierCandidate, purpose domain.SessionID, prompt string, patience time.Duration) (got protocol.AskOnceResult, err error) {
-	node, err := nodeForQuestion(ctx, h, c)
-	if err != nil {
-		return got, err
-	}
+func askExecutor(ctx context.Context, h *Hub, node domain.NodeID, c ClassifierCandidate, purpose domain.SessionID, prompt string, patience time.Duration) (got protocol.AskOnceResult, err error) {
 	raw, err := h.nodes.callRPC(ctx, node, protocol.MethodAskOnce, protocol.AskOnceParams{Harness: c.Harness, Model: c.Model, Effort: c.Effort, Prompt: prompt}, patience)
 	if err != nil {
 		var said *protocol.WireError
