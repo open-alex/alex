@@ -382,3 +382,35 @@ func TestStartingWithoutADeviceLeavesNothingBehind(t *testing.T) {
 		t.Errorf("does not say which devices there are: %v", err)
 	}
 }
+
+// The disk of a device was put back to an earlier day.
+func TestADeviceWithOlderRecordsGoesOn(t *testing.T) {
+	home := t.TempDir()
+	command(t, home, "init")
+	first := serve(t, home)
+	thread := first.say("", "第一天")
+	first.stop()
+	// The records as they were just before that turn ended, when the Hub had
+	// confirmed none of them yet.
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(home, "nodes", "local", "journal.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(`DELETE FROM outbound_events WHERE event_type='session.completed'; UPDATE outbound_events SET hub_acked=0; UPDATE sqlite_sequence SET seq=(SELECT max(node_event_seq) FROM outbound_events)`); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	again := serve(t, home)
+	defer again.stop()
+	again.until("the device", again.online)
+	for end := time.Now().Add(time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		var detail struct{ Session struct{ Status string } }
+		if err := httpDoJSON(t.Context(), http.MethodGet, again.url+"/api/v1/threads/"+string(thread), nil, &detail); err != nil || detail.Session.Status != "completed" {
+			t.Fatalf("the finished conversation is %q now: %v", detail.Session.Status, err)
+		}
+	}
+	again.say(thread, "第二天")
+}

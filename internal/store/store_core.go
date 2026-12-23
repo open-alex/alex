@@ -213,9 +213,9 @@ func (s *Store) UpdateNodeAckSeq(ctx context.Context, nodeID domain.NodeID, seq 
 	return err
 }
 
-// ForgetNodeAckSeq makes Alex take the records of a device from the first one on.
-func (s *Store) ForgetNodeAckSeq(ctx context.Context, nodeID domain.NodeID) error {
-	_, err := s.writer.ExecContext(ctx, `UPDATE nodes SET last_hub_event_seq=0 WHERE id=?`, string(nodeID))
+// SetNodeAckSeq takes back what was confirmed to a device to the last record it still has.
+func (s *Store) SetNodeAckSeq(ctx context.Context, nodeID domain.NodeID, seq int64) error {
+	_, err := s.writer.ExecContext(ctx, `UPDATE nodes SET last_hub_event_seq=? WHERE id=?`, seq, string(nodeID))
 	return err
 }
 

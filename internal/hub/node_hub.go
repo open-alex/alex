@@ -331,9 +331,11 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 		cur, err := nh.store.GetNode(ctx, nodeID)
 		if err == nil {
 			// The device numbers its records. One that has fewer of them than were
-			// confirmed lost its files and starts over, and so does a restored Hub's own.
-			if p.LastNodeEventSeq < cur.LastHubEventSeq && nh.store.ForgetNodeAckSeq(ctx, nodeID) == nil {
-				cur.LastHubEventSeq = 0
+			// confirmed lost the last ones or its files, and so does a restored Hub's
+			// own. Its next record is new although the number was used before, and what
+			// it still has was confirmed.
+			if p.LastNodeEventSeq < cur.LastHubEventSeq && nh.store.SetNodeAckSeq(ctx, nodeID, p.LastNodeEventSeq) == nil {
+				cur.LastHubEventSeq = p.LastNodeEventSeq
 			}
 			if len(p.Labels) > 0 {
 				if cur.Labels == nil {

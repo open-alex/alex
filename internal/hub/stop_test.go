@@ -41,6 +41,7 @@ type stopDevice struct {
 	mu   sync.Mutex
 	conn *websocket.Conn
 	seq  int64
+	from int64 // the last of its records the Hub has, as told when it signed in
 	got  []protocol.WireMessage
 }
 
@@ -105,6 +106,9 @@ func (d *stopDevice) read(c *websocket.Conn, ready chan struct{}) {
 			continue
 		}
 		if msg.ID == "register" {
+			var res protocol.NodeRegisterResult
+			_ = json.Unmarshal(msg.Result, &res)
+			d.from = res.LastHubAckedSeq
 			close(ready)
 			continue
 		}

@@ -343,7 +343,11 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 	}()
 
 	d.eventMu.Lock()
-	lastSeq, _ := d.journal.LastSeq(ctx)
+	lastSeq, err := d.journal.LastSeq(ctx)
+	if err != nil {
+		d.eventMu.Unlock()
+		return fmt.Errorf("read journal: %w", err) // 0 would say that all records are gone
+	}
 	activeAtRegister := d.snapshotActiveSessions()
 	d.mu.Lock()
 	harnesses := d.cfg.Harnesses
