@@ -769,7 +769,7 @@ func (m *feishuLiveManager) OnAssistantMessage(_ domain.ThreadID, sessionID doma
 	if t == nil {
 		return false
 	}
-	_, turn := noted(t.ctx, m.hub, t.outboxID)
+	_, turn := replyRow(t.ctx, m.hub, t.outboxID)
 	text = wholeAnswer(t.ctx, m.hub, turn, text)
 	t.mu.Lock()
 	t.finalText = text
