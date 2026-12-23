@@ -69,6 +69,8 @@ const steps = [
     return pass(projects.some(p => p.name === "蓝鲸") && projects.length === 1, `项目：${projects.map(p => p.name).join("、") || "没有"}；${got.note}`);
   }],
   ["busy", "现在在忙什么", async (t, seen, text) => {
+    // 单独跑这一句时手上什么都没有，答“空闲”也对，看不出它查没查。先放一件进去。
+    if (!seen.goal) await t.api("missions", { title: "支付告警降噪", goal: "把支付告警降噪做完" });
     const { thread_id: id } = await say(t, "chat/send", text);
     const got = await after(t, id);
     return pass(got.tools.includes("mission_status") && /支付告警/.test(got.answer), got.note);
