@@ -288,6 +288,10 @@ def candidate(evidence):
         require((evidence / "local/report/index.html").is_file(), "缺浏览器报告")
         gates = json.loads((evidence / "gates.json").read_text())
         require(not gates["failed"] and not gates["missing"] and not gates["unexpected"], "Go 用例没有全部通过")
+        linux = evidence / "linux/gates.json"  # 本机没有开容器服务时没有这一份，靠 GitHub 上的检查
+        if linux.exists():
+            gates = json.loads(linux.read_text())
+            require(not gates["failed"] and not gates["missing"] and not gates["unexpected"], "Go 用例在 Linux 上没有全部通过")
         require("0 issues." in (evidence / "lint.log").read_text(), "静态检查没有通过")
         score = json.loads((evidence / "candidate.json").read_text())
         require("Eval Compare: PASS" in (evidence / "eval.log").read_text() and score["passed_tasks"] == score["total_tasks"] and not score["security_bypass"], "评测没有通过")

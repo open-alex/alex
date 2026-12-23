@@ -621,6 +621,17 @@ func TestReleaseChecksWithoutTouchingTheStation(t *testing.T) {
 	}
 	s.expect(out, "Go 用例没有全部通过")
 
+	onLinux := filepath.Join(s.evidence(built.update, built.next), "linux")
+	s.write(filepath.Join(filepath.Base(untested), "linux/gates.json"), `{"missing":["G07"],"failed":["TestScenariosS"],"skipped":[],"unexpected":[]}`)
+	out, err = s.release("", 30, "--evidence", untested, "apply")
+	if err == nil {
+		t.Error("candidate that failed on Linux accepted")
+	}
+	s.expect(out, "在 Linux 上没有全部通过")
+	if err := os.RemoveAll(onLinux); err != nil {
+		t.Fatal(err)
+	}
+
 	s.write("never-starts", fmt.Sprintf("#!/bin/sh\n[ \"$1 $2\" = 'hub serve' ] && { echo 端口配置损坏 >&2; exit 1; }\nexec '%s' \"$@\"\n", built.update))
 	out, err = s.release("", 30, "--evidence", s.evidence(filepath.Join(s.dir, "never-starts"), built.next), "apply")
 	if err == nil {

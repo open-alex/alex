@@ -68,6 +68,11 @@ regression-watch:
 litestream-check:
 	go test -tags litestream -count=1 -v ./internal/hub -run '^TestLitestreamRestoreWAL$$'
 
+# GitHub 在 Linux 上跑的检查，推送前在本机的 Linux 容器里跑一遍。regression 会顺带跑。
+.PHONY: linux
+linux:
+	bash tests/linux.sh "$(CURDIR)/.alex-test/linux-$(shell date +%Y%m%d-%H%M%S)"
+
 # 推送后运行，等 GitHub 上的检查跑完，没过就列出哪里没过。
 .PHONY: ci-result
 ci-result:

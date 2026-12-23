@@ -45,9 +45,13 @@ python3 scripts/release.py --site SITE.json --evidence EVIDENCE_DIR apply
 
 正式站换好后更新 `remotes`。某台设备关机、休眠、还有事在跑，或者它的服务没写 `ALEX_HOME`，只会说明它没有更新，不影响正式站；之后再跑一次同一条命令，只补没更新的设备。换完打开「设备」页核对：Alex 和每台设备都写着版本和提交号，不同的会标出来。不在 `remotes` 里的设备要各自更新，程序用 `make build-releases` 生成。
 
-## 回看 GitHub 上的检查
+## 推送前后看 Linux 上的结果
 
-回归跑在 macOS 上，GitHub 上的检查跑在 Linux 上，两边会不一样。推送到 `main` 后运行：
+正式站跑在 macOS 上，GitHub 上的检查跑在 Linux 上，设备两种都有，两边会不一样。
+
+推送前，`make regression` 会顺带在本机的 Linux 容器里跑同一份 Go 用例和发布程序检查，结果在证据目录的 `linux.log` 和 `linux/gates.json`。它需要 macOS 的 `container` 服务和 `golang:bookworm` 镜像，都不会自动启动或下载。缺了哪样，`linux.log` 会写明，回归不因此失败。单独跑用 `make linux`。
+
+推送到 `main` 后运行：
 
 ```sh
 make ci-result
@@ -55,7 +59,7 @@ make ci-result
 
 它等检查跑完，没过就列出没过的用例。退出码 0 是通过，1 是没过，2 是没看到结果。
 
-`apply` 换完也会等这个结果，看到通过才算发布完，平时约 10 分钟。这时正式站已经换好，中断不影响它。还没推送时它会说明并以失败退出，推送后再跑一次同一条命令，只补这一步。两处都用 `gh` 读结果，需要先登录。
+`apply` 换完也会等这个结果，看到通过才算发布完，通常要几分钟。这时正式站已经换好，中断不影响它。还没推送时它会说明并以失败退出，推送后再跑一次同一条命令，只补这一步。两处都用 `gh` 读结果，需要先登录。
 
 ## 没有换成怎么办
 
