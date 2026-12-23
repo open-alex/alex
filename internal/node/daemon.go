@@ -135,7 +135,6 @@ type sessionAccess struct {
 	socket     *UDSServer
 	roots      []string
 	readOnly   bool
-	waiting    bool // its executor has not begun
 	stopped    bool // the owner asked for this turn to end
 	stuck      bool // its CLI never got going and is being ended
 	checkpoint bool
@@ -747,8 +746,6 @@ func (d *Daemon) interrupt(ctx context.Context, sid domain.SessionID) error {
 	d.mu.Unlock()
 	if !running || ad == nil {
 		return errNotRunning
-	} else if a.waiting {
-		return nil
 	}
 	return ad.Interrupt(ctx, sid)
 }
@@ -782,7 +779,7 @@ func (d *Daemon) wait(ctx context.Context, p protocol.DispatchCommandParams, unt
 	if d.closed {
 		return
 	}
-	a.waiting, a.stopped = true, d.access[p.SessionID].stopped
+	a.stopped = d.access[p.SessionID].stopped
 	d.access[p.SessionID] = a
 	time.AfterFunc(enterPause, func() { d.execDispatch(ctx, p, until) })
 }
@@ -978,7 +975,7 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 		return
 	}
 	d.access[p.SessionID] = sessionAccess{
-		waiting: true, stopped: d.access[p.SessionID].stopped, harness: p.Harness, socket: socket, checkpoint: checkpoint != "", change: observed,
+		harness: p.Harness, socket: socket, checkpoint: checkpoint != "", change: observed, stopped: d.access[p.SessionID].stopped,
 		roots: append([]string(nil), scopes...), readOnly: p.PermissionMode == domain.PermPlan,
 	}
 	d.mu.Unlock()
@@ -1035,13 +1032,9 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 		return
 	}
 	d.mu.Lock()
-	a, running := d.access[p.SessionID]
-	if running {
-		a.waiting = false
-		d.access[p.SessionID] = a
-	}
+	stopped := d.access[p.SessionID].stopped
 	d.mu.Unlock()
-	if a.stopped { // while it was being started
+	if stopped { // while it was being started, when there may have been nothing to stop
 		_ = ad.Interrupt(ctx, p.SessionID)
 	}
 }
