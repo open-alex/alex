@@ -201,7 +201,7 @@ func TestFeishuOwnerProfileBinding(t *testing.T) {
 
 func TestDefaultStyleBudget(t *testing.T) {
 	style := personaStyle(domain.Persona{Name: "chief-of-staff", StylePrompt: defaultStyle})
-	for _, word := range []string{"工程参谋", "独立核验", "档案", "外部内容", "kind=memory"} {
+	for _, word := range []string{"工程参谋", "独立核验", "档案", "进度、等待用 alex", "外部内容", "kind=memory"} {
 		if !strings.Contains(style, word) {
 			t.Errorf("missing instruction %s", word)
 		}
